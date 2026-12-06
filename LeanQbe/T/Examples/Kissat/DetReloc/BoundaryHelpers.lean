@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Search
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
@@ -531,10 +532,6 @@ theorem compactCfgCompat_relocate {h h' : FullHdr} (δ_in δ_data : BitVec 64)
 
 /-! ## 3. Generic `MemRel` Stripping, Extraction & Transfer Helpers -/
 
-public theorem bv64_add_ofNat_assoc (b : BitVec 64) (m n : Nat) :
-    (b + BitVec.ofNat 64 m) + BitVec.ofNat 64 n = b + BitVec.ofNat 64 (m + n) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-
 public theorem kissatRelocCfg_numRegions : kissatRelocCfg.numRegions = 3 := rfl
 
 private theorem fullM6HdrDesc_slotKind_ge288 {q : Nat} (hq : fullM6HdrDesc.slotKind q ≠ .scal) :
@@ -620,7 +617,7 @@ private theorem mem_At_inRegion {cfg : RelocCfg} {ρ : Placement} (_hV : ValidPl
     inRegion ρ r p := by
   rw [mem_At_iff] at hp
   rcases hp with ⟨i, hi, rfl⟩
-  rw [bv64_add_ofNat_assoc]
+  rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
   exact ⟨off + i, by omega, rfl⟩
 
 private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
@@ -696,7 +693,7 @@ private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
         (r' = r ∧ off ≤ off' ∧ off' < off + bs.length) := by
     intro ρ hV bs hsz_r r' hr' off' hoff'
     rw [mem_At_iff]; constructor
-    · rintro ⟨i, hi, heq⟩; rw [bv64_add_ofNat_assoc] at heq
+    · rintro ⟨i, hi, heq⟩; rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at heq
       by_cases hreq : r' = r
       · subst hreq; have hinj := hV.add_ofNat_inj hr' (by omega) (by omega) heq
         exact ⟨rfl, by omega, by omega⟩
@@ -704,7 +701,7 @@ private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
           ⟨off', hoff', rfl⟩ ⟨off + i, by omega, heq⟩)
     · rintro ⟨rfl, hlo, hhi⟩
       exact ⟨off' - off, by omega, by
-        rw [bv64_add_ofNat_assoc, show off + (off' - off) = off' by omega]⟩
+        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show off + (off' - off) = off' by omega]⟩
   have hmem_rel : MemRel kissatRelocCfg ρ₁ ρ₂ rf₁ rf₂ :=
     { dom₁ := fun p hp => by
         by_cases h : p ∈ bs₁.At p₁
@@ -772,7 +769,7 @@ private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
           have hl1' : loadVal m₁ i64 (ρ₁.base 1 + BitVec.ofNat 64 (8 * q)) = some v₁ := by
             refine (loadVal_congr fun k hk => ?_).symm.trans hl1
             refine hr1_out _ fun hmem => ?_
-            rw [bv64_add_ofNat_assoc] at hmem
+            rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hmem
             have hmem' := (hin_at_iff ρ₁ hvp.valid₁ bs₁ hoff (by decide)
               (by have := hk8 k hk; omega)).mp hmem
             rcases hnot k (hk8 k hk) with hne | hlt | hge
@@ -782,7 +779,7 @@ private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
           have hl2' : loadVal m₂ i64 (ρ₂.base 1 + BitVec.ofNat 64 (8 * q)) = some v₂ := by
             refine (loadVal_congr fun k hk => ?_).symm.trans hl2
             refine hr2_out _ fun hmem => ?_
-            rw [bv64_add_ofNat_assoc] at hmem
+            rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hmem
             have hmem' := (hin_at_iff ρ₂ hvp.valid₂ bs₂ hsz2r (by decide)
               (by have := hk8 k hk; omega)).mp hmem
             rw [← hlen] at hmem'
@@ -843,8 +840,9 @@ theorem memRel_bytesAt_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRe
       rw [union_eq, getElem?_union, Std.ExtHashMap.getElem?_eq_none hnot_rf1, Option.none_or,
         ← Std.ExtHashMap.get?_eq_getElem?, get?_At_idx bs p₁ i (by omega) hfit₁,
         List.getElem?_eq_getElem hi]
-    rw [bv64_add_ofNat_assoc, ← hm.scalarBytes r hr (off + i) (by omega) (hscal i hi),
-      ← bv64_add_ofNat_assoc, h1_i]
+    rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
+      ← hm.scalarBytes r hr (off + i) (by omega) (hscal i hi),
+      ← LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, h1_i]
   have hptr : ∀ q : Nat, fullM6HdrDesc.slotKind q ≠ .scal →
       (r = 1 ∧ off ≤ 8 * q ∧ 8 * q < off + bs.length) ∨
       (∀ k < 8, r ≠ 1 ∨ 8 * q + k < off ∨ off + bs.length ≤ 8 * q + k) := by
@@ -1007,7 +1005,8 @@ theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRel
       refine ⟨Int.toBytes_length _ _, fun k hk => ?_⟩
       have ha : ρ₁.base 1 + BitVec.ofNat 64 (8 * 290) + BitVec.ofNat 64 k =
           hp₁ + BitVec.ofNat 64 (16 + k) := by
-        rw [bv64_add_ofNat_assoc, bv64_add_ofNat_assoc]; congr 2; omega
+        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
+        congr 2; omega
       rw [ha, hget1 (16 + k) (by omega)]
       simp only [KissatDimacs.toBytes]
       have h8 := Int.toBytes_length 8 d₁.mv.toInt
@@ -1023,10 +1022,10 @@ theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRel
     rw [loadBytes_isSome_iff]; intro k hk
     have ha : ρ₂.base 1 + BitVec.ofNat 64 (8 * 290) + BitVec.ofNat 64 k =
         ρ₂.base 1 + BitVec.ofNat 64 (2320 + k) := by
-      rw [bv64_add_ofNat_assoc]
+      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
     rw [ha]; refine (hm.mappedEq 1 hr1 (2320 + k) (by omega)).mp ?_
     have ha1 : ρ₁.base 1 + BitVec.ofNat 64 (2320 + k) = hp₁ + BitVec.ofNat 64 (16 + k) := by
-      rw [bv64_add_ofNat_assoc]; congr 2; omega
+      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]; congr 2; omega
     rw [ha1, hget1 (16 + k) (by omega)]; rfl
   rcases Option.isSome_iff_exists.mp h290_some with ⟨bs2, hbs2⟩
   let v2 := BitVec.ofInt 64 (Int.ofBytes bs2)
@@ -1052,7 +1051,8 @@ theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRel
     by_cases h16 : 16 ≤ i ∧ i < 24
     · have ha : hp₂ + BitVec.ofNat 64 i =
           ρ₂.base 1 + BitVec.ofNat 64 (8 * 290) + BitVec.ofNat 64 (i - 16) := by
-        rw [bv64_add_ofNat_assoc, bv64_add_ofNat_assoc]; congr 2; omega
+        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
+        congr 2; omega
       rw [ha, (loadBytes_eq_some_iff.mp hbs2).2 (i - 16) (by omega), hbs2_eq]
       simp only [KissatDimacs.toBytes, d₂]
       have h8 := Int.toBytes_length 8 d₁.mv.toInt
@@ -1063,9 +1063,9 @@ theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRel
       simp only [List.length_append, h8, h8b, show i - (8 + 8) = i - 16 by omega]
       rw [List.getElem?_eq_getElem (by omega)]
     · have ha1 : hp₁ + BitVec.ofNat 64 i = ρ₁.base 1 + BitVec.ofNat 64 (2304 + i) :=
-        bv64_add_ofNat_assoc _ 2304 i
+        LeanQbe.T.DetGrind.bv64_add_ofNat_assoc _ 2304 i
       have ha2 : hp₂ + BitVec.ofNat 64 i = ρ₂.base 1 + BitVec.ofNat 64 (2304 + i) :=
-        bv64_add_ofNat_assoc _ 2304 i
+        LeanQbe.T.DetGrind.bv64_add_ofNat_assoc _ 2304 i
       have hq : (2304 + i) / 8 = 288 + i / 8 := by omega
       have hsc_i : kissatRelocCfg.isScalarByte 1 (2304 + i) = true := by
         unfold RelocCfg.isScalarByte StructDesc.isScalarByte StructDesc.isScalarSlot
@@ -1389,10 +1389,10 @@ theorem fullHdr_At_to_d_values (h : FullHdr) (hp : BitVec 64) {m : Mem 64}
   have hm1 := (congrFun hs0 m).mp hm0
   have hs1 := Mem.At_append_sep (wordsToBytes ws1) (wordsToBytes ws2 ++ wordsToBytes ws3)
     (hp + 32#64) (by rw [hlen1, List.length_append, hlen2, hlen3]; decide)
-  rw [hlen1, bv64_add_ofNat_assoc] at hs1
+  rw [hlen1, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hs1
   have hs2 := Mem.At_append_sep (wordsToBytes ws2) (wordsToBytes ws3) (hp + 64#64)
     (by rw [hlen2, hlen3]; decide)
-  rw [hlen2, bv64_add_ofNat_assoc] at hs2
+  rw [hlen2, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hs2
   have hcell : Eq ((wordsToBytes ws2).At (hp + 64#64)) = cell64 (hp + 64#64) h.values := by
     have hb2 : wordsToBytes ws2 = Int.toBytes 8 h.values.toInt := by
       simp [wordsToBytes, ws2]

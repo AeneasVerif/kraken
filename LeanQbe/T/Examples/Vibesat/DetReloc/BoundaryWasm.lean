@@ -69,10 +69,6 @@ open LeanQbe.T.Examples.Vibesat.Proofs.Full
 
 /-! ## 0. Partition, Early Exit (`fuel = 0` / `wlen < 3456`) & `runEnv` Helpers -/
 
-private theorem bv64_add_ofNat_assoc_vb (b : BitVec 64) (m n : Nat) :
-    (b + BitVec.ofNat 64 m) + BitVec.ofNat 64 n = b + BitVec.ofNat 64 (m + n) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-
 private theorem mem_filter_iff_vb {m : Mem 64} {pred : BitVec 64 → Bool} {a : BitVec 64} :
     a ∈ (m.filter fun k _ => pred k) ↔ a ∈ m ∧ pred a = true := by
   simp only [Std.ExtHashMap.mem_iff_isSome_getElem?, Std.ExtHashMap.getElem?_filter,
@@ -170,7 +166,7 @@ private theorem dom_bytes_region012 {ρ : Placement} (hV : ValidPlacement vibesa
     by_cases hi1 : i < 3456
     · exact ⟨1, by decide, i, by omega, rfl⟩
     · refine ⟨2, by decide, i - 3456, by omega, ?_⟩
-      rw [hcarve, bv64_add_ofNat_assoc_vb, show 3456 + (i - 3456) = i by omega]
+      rw [hcarve, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (i - 3456) = i by omega]
 
 private theorem vibesat_totalRegionSize_v {carve : Bool} (inPtr workPtr : BitVec 64)
     {inLen wlen : Nat} (hsh : VibesatCarveShape carve wlen) :
@@ -500,7 +496,7 @@ private theorem kInPtr_rel_v {ρ₁ ρ₂ : Placement}
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
       Nat.mod_eq_of_lt (by omega)]
   refine ⟨⟨by omega, by omega⟩, hshift, ?_, by omega⟩
-  rw [he2, ho2_eq, bv64_add_ofNat_assoc_vb]
+  rw [he2, ho2_eq, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
 
 private theorem sep_eq_subst_v {P Q : Mem 64 → Prop} {r m : Mem 64}
     (h1 : (P ⋆ Eq r) m) (h2 : Q r) : (P ⋆ Q) m :=
@@ -1213,7 +1209,7 @@ private theorem wasmMemInv_recombine_region {carve : Bool} {inPtr workPtr memLen
     have h2 := region_split (a := b3) (n1 := gap1) (n2 := 24 + tailRem) (by
       have hb3_nat : b3.toNat = workPtr.toNat + off_w + wbytes := by
         dsimp only [b3, b2, off_w, wbytes]
-        rw [bv64_add_ofNat_assoc_vb, BitVec.toNat_add, BitVec.toNat_ofNat,
+        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, BitVec.toNat_add, BitVec.toNat_ofNat,
           Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
         omega
       omega)
@@ -1227,7 +1223,7 @@ private theorem wasmMemInv_recombine_region {carve : Bool} {inPtr workPtr memLen
       (n2 := wbytes + (gap1 + (24 + tailRem))) (by omega)
     have hvm_eq : b3 + BitVec.ofNat 64 gap1 = vm := by
       dsimp only [b3, b2, vm, gap1]
-      rw [bv64_add_ofNat_assoc_vb, bv64_add_ofNat_assoc_vb,
+      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
         show off_w + (wbytes + (off_v - (off_w + wbytes))) = off_v by omega]
     have ht : (bytes inPtr cnfBytes ⋆
         (region workPtr off_w ⋆ (region b2 wbytes ⋆
@@ -1449,7 +1445,7 @@ public theorem vibesat_solve_bytes_wasm_reloc_canon {wm : WModule} {topoMod : Mo
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     exact ⟨by decide, Nat.zero_le _, by rw [hclen_nat]; exact Nat.le_refl _⟩
   have hbc : ScalRel vibesatRelocCfg ρ₁ ρ₂ (.baseCap 1 0) i64 (BitVec.ofNat 64 ka) := by
-    have hwf1 := hbuf₁.2.2.2.2.1; have hwf2 := hbuf₂.2.2.2.2.1
+    have hwf1 := hbuf₁.workHeadroom; have hwf2 := hbuf₂.workHeadroom
     have hka_nat : (BitVec.ofNat 64 ka).toNat = ka := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hle_tot : ka ≤ totalRegionSize vibesatRelocCfg ρ₁ := by

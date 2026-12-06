@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.RelocMemLemmas
+import LeanQbe.T.Det.DetTactics
 
 /-!
 # Environment Relation and Operation Soundness (`RelocOpLemmas`)
@@ -296,20 +297,13 @@ theorem evalArgs_some_of_checkArgSubtypes {cfg : RelocCfg} {ρ₁ ρ₂ : Placem
   | _ :: _, (_, _), [], (_, _), hchk, _ => by cases hchk
   | t :: _, (a, as), k :: ks, (x₁, xs₁), hchk, he₁ => by
       dsimp only [checkArgSubtypes] at hchk
-      cases hai : argInfo nv env t a with
-      | none => rw [hai] at hchk; cases hchk
-      | some vi =>
-        rw [hai] at hchk; simp only [Bool.and_eq_true] at hchk
-        dsimp only [evalArgs] at he₁ ⊢
-        cases ha1 : evalArg vs₁ a with
-        | none => rw [ha1] at he₁; cases he₁
-        | some a₁ =>
-          cases has1 : evalArgs vs₁ as with
-          | none => rw [ha1, has1] at he₁; cases he₁
-          | some as₁ =>
-            obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-            obtain ⟨as₂, has2⟩ := evalArgs_some_of_checkArgSubtypes henv hchk.2 has1
-            exact ⟨(a₂, as₂), by rw [ha2, has2]; rfl⟩
+      peel1 hchk => vi hai
+      simp only [Bool.and_eq_true] at hchk
+      dsimp only [evalArgs] at he₁ ⊢
+      peel1 he₁ => a₁ ha1; peel1 he₁ => as₁ has1
+      obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+      obtain ⟨as₂, has2⟩ := evalArgs_some_of_checkArgSubtypes henv hchk.2 has1
+      exact ⟨(a₂, as₂), by simp [ha2, has2]⟩
 
 theorem evalArgs_some_of_checkAllScalArgs {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
@@ -321,20 +315,13 @@ theorem evalArgs_some_of_checkAllScalArgs {cfg : RelocCfg} {ρ₁ ρ₂ : Placem
   | [], (), (), _, _ => ⟨(), rfl⟩
   | t :: _, (a, as), (x₁, xs₁), hchk, he₁ => by
       dsimp only [checkAllScalArgs] at hchk
-      cases hai : argInfo nv env t a with
-      | none => rw [hai] at hchk; cases hchk
-      | some vi =>
-        rw [hai] at hchk; simp only [Bool.and_eq_true] at hchk
-        dsimp only [evalArgs] at he₁ ⊢
-        cases ha1 : evalArg vs₁ a with
-        | none => rw [ha1] at he₁; cases he₁
-        | some a₁ =>
-          cases has1 : evalArgs vs₁ as with
-          | none => rw [ha1, has1] at he₁; cases he₁
-          | some as₁ =>
-            obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-            obtain ⟨as₂, has2⟩ := evalArgs_some_of_checkAllScalArgs henv hchk.2 has1
-            exact ⟨(a₂, as₂), by rw [ha2, has2]; rfl⟩
+      peel1 hchk => vi hai
+      simp only [Bool.and_eq_true] at hchk
+      dsimp only [evalArgs] at he₁ ⊢
+      peel1 he₁ => a₁ ha1; peel1 he₁ => as₁ has1
+      obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+      obtain ⟨as₂, has2⟩ := evalArgs_some_of_checkAllScalArgs henv hchk.2 has1
+      exact ⟨(a₂, as₂), by simp [ha2, has2]⟩
 
 theorem argInfo_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂)
@@ -399,34 +386,18 @@ theorem checkArgSubtypes_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : 
   | _ :: _, (_, _), [], (_, _), (_, _), hchk, _, _ => by cases hchk
   | t :: _, (a, as), k :: ks, (x₁, xs₁), (x₂, xs₂), hchk, he₁, he₂ => by
       dsimp only [checkArgSubtypes] at hchk
-      cases hai : argInfo nv env t a with
-      | none => rw [hai] at hchk; cases hchk
-      | some vi =>
-        rw [hai] at hchk; simp only [Bool.and_eq_true] at hchk
-        dsimp only [evalArgs] at he₁ he₂
-        cases ha1 : evalArg vs₁ a with
-        | none => rw [ha1] at he₁; cases he₁
-        | some a₁ =>
-          cases has1 : evalArgs vs₁ as with
-          | none => rw [ha1, has1] at he₁; cases he₁
-          | some as₁ =>
-            rw [ha1, has1] at he₁
-            simp only [Option.bind_eq_bind, Option.bind_some, Option.some.injEq,
-              Prod.mk.injEq] at he₁
-            rcases he₁ with ⟨rfl, rfl⟩
-            cases ha2 : evalArg vs₂ a with
-            | none => rw [ha2] at he₂; cases he₂
-            | some a₂ =>
-              cases has2 : evalArgs vs₂ as with
-              | none => rw [ha2, has2] at he₂; cases he₂
-              | some as₂ =>
-                rw [ha2, has2] at he₂
-                simp only [Option.bind_eq_bind, Option.bind_some, Option.some.injEq,
-                  Prod.mk.injEq] at he₂
-                rcases he₂ with ⟨rfl, rfl⟩
-                have hv := (argInfo_sound henv hai ha1 ha2).1
-                exact ⟨ValRel.le_sound hchk.1 hv,
-                  checkArgSubtypes_sound henv hchk.2 has1 has2⟩
+      peel1 hchk => vi hai
+      simp only [Bool.and_eq_true] at hchk
+      dsimp only [evalArgs] at he₁ he₂
+      peel1 he₁ => a₁ ha1; peel1 he₁ => as₁ has1
+      simp only [Option.some.injEq, Prod.mk.injEq] at he₁
+      rcases he₁ with ⟨rfl, rfl⟩
+      peel1 he₂ => a₂ ha2; peel1 he₂ => as₂ has2
+      simp only [Option.some.injEq, Prod.mk.injEq] at he₂
+      rcases he₂ with ⟨rfl, rfl⟩
+      have hv := (argInfo_sound henv hai ha1 ha2).1
+      exact ⟨ValRel.le_sound hchk.1 hv,
+        checkArgSubtypes_sound henv hchk.2 has1 has2⟩
 
 theorem checkAllScalArgs_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂) :
@@ -438,37 +409,21 @@ theorem checkAllScalArgs_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : 
   | [], (), (), (), _, _, _ => rfl
   | t :: _, (a, as), (x₁, xs₁), (x₂, xs₂), hchk, he₁, he₂ => by
       dsimp only [checkAllScalArgs] at hchk
-      cases hai : argInfo nv env t a with
-      | none => rw [hai] at hchk; cases hchk
-      | some vi =>
-        rw [hai] at hchk; simp only [Bool.and_eq_true] at hchk
-        dsimp only [evalArgs] at he₁ he₂
-        cases ha1 : evalArg vs₁ a with
-        | none => rw [ha1] at he₁; cases he₁
-        | some a₁ =>
-          cases has1 : evalArgs vs₁ as with
-          | none => rw [ha1, has1] at he₁; cases he₁
-          | some as₁ =>
-            rw [ha1, has1] at he₁
-            simp only [Option.bind_eq_bind, Option.bind_some, Option.some.injEq,
-              Prod.mk.injEq] at he₁
-            rcases he₁ with ⟨rfl, rfl⟩
-            cases ha2 : evalArg vs₂ a with
-            | none => rw [ha2] at he₂; cases he₂
-            | some a₂ =>
-              cases has2 : evalArgs vs₂ as with
-              | none => rw [ha2, has2] at he₂; cases he₂
-              | some as₂ =>
-                rw [ha2, has2] at he₂
-                simp only [Option.bind_eq_bind, Option.bind_some, Option.some.injEq,
-                  Prod.mk.injEq] at he₂
-                rcases he₂ with ⟨rfl, rfl⟩
-                have hv := (argInfo_sound henv hai ha1 ha2).1
-                have heq_a : a₁ = a₂ := by
-                  cases hk : vi.kind <;> rw [hk] at hchk hv <;> simp [RKind.isScal] at hchk
-                  exact hv.1
-                have heq_as := checkAllScalArgs_sound henv hchk.2 has1 has2
-                rw [heq_a, heq_as]
+      peel1 hchk => vi hai
+      simp only [Bool.and_eq_true] at hchk
+      dsimp only [evalArgs] at he₁ he₂
+      peel1 he₁ => a₁ ha1; peel1 he₁ => as₁ has1
+      simp only [Option.some.injEq, Prod.mk.injEq] at he₁
+      rcases he₁ with ⟨rfl, rfl⟩
+      peel1 he₂ => a₂ ha2; peel1 he₂ => as₂ has2
+      simp only [Option.some.injEq, Prod.mk.injEq] at he₂
+      rcases he₂ with ⟨rfl, rfl⟩
+      have hv := (argInfo_sound henv hai ha1 ha2).1
+      have heq_a : a₁ = a₂ := by
+        cases hk : vi.kind <;> rw [hk] at hchk hv <;> simp [RKind.isScal] at hchk
+        exact hv.1
+      have heq_as := checkAllScalArgs_sound henv hchk.2 has1 has2
+      rw [heq_a, heq_as]
 
 theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} {ref : BranchRef}

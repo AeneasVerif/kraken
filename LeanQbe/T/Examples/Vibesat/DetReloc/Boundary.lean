@@ -681,10 +681,11 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
       Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (by decide : 8 ∣ 64) (Nat.dvd_of_mod_eq_zero h))
     have hr1 := vibesat_solve_bytes_early_eq (cnfPtr := inPtr₁) (workPtr := workPtr₁)
       (cnfLen := cnfBytes.length) (wlen := wInit₁.length) (m := m₁) hv hsub hacyc hext hexits
-      hwf hnm hmem hty hfEntry hnd (hearly.elim .inl fun h => .inr ⟨hm8 _ hbuf₁.2.2.1, h⟩)
+      hwf hnm hmem hty hfEntry hnd (hearly.elim .inl fun h => .inr ⟨hm8 _ hbuf₁.workAlign64, h⟩)
     have hr2 := vibesat_solve_bytes_early_eq (cnfPtr := inPtr₂) (workPtr := workPtr₂)
       (cnfLen := cnfBytes.length) (wlen := wInit₂.length) (m := m₂) hv hsub hacyc hext hexits
-      hwf hnm hmem hty hfEntry hnd (hearly.elim .inl fun h => .inr ⟨hm8 _ hbuf₂.2.2.1, hw_len ▸ h⟩)
+      hwf hnm hmem hty hfEntry hnd
+      (hearly.elim .inl fun h => .inr ⟨hm8 _ hbuf₂.workAlign64, hw_len ▸ h⟩)
     have hdj1 := bytes_At_inter_empty hbuf₁.in_fit hbuf₁.work_fit hdj₁
     have hdj2 := bytes_At_inter_empty hbuf₂.in_fit hbuf₂.work_fit hdj₂
     dsimp only [res₁, res₂]; rw [hr1, hr2]
@@ -937,13 +938,13 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
                 ((cnfBytes.At inPtr₁).union (wPost₁.At workPtr₁))).1.1 = 10#64 := by
               dsimp only [res₁] at h10; rw [← hs1]; exact h10
             have hbuf_ka1 : DetBuffersFit inPtr₁ workPtr₁ cnfBytes.length ka :=
-              ⟨hbuf₁.1, hbuf₁.2.1, hbuf₁.2.2.1, hbuf₁.2.2.2.1,
-                by have := hbuf₁.2.2.2.2.1; dsimp only [ka]; omega,
-                by have := hbuf₁.2.2.2.2.2; dsimp only [ka]; omega⟩
+              ⟨hbuf₁.inNe0, hbuf₁.workNe0, hbuf₁.workAlign64, hbuf₁.inHeadroom,
+                by have := hbuf₁.workHeadroom; dsimp only [ka]; omega,
+                by have := hbuf₁.tot56; dsimp only [ka]; omega⟩
             have hbuf_ka2 : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length ka :=
-              ⟨hbuf₂.1, hbuf₂.2.1, hbuf₂.2.2.1, hbuf₂.2.2.2.1,
-                by have := hbuf₂.2.2.2.2.1; dsimp only [ka]; omega,
-                by have := hbuf₂.2.2.2.2.2; dsimp only [ka]; omega⟩
+              ⟨hbuf₂.inNe0, hbuf₂.workNe0, hbuf₂.workAlign64, hbuf₂.inHeadroom,
+                by have := hbuf₂.workHeadroom; dsimp only [ka]; omega,
+                by have := hbuf₂.tot56; dsimp only [ka]; omega⟩
             have hiw1 := vibesat_solve_bytes_wasm_ne0_implies_init_ne0 hv hsub hacyc hext hexits
               hwf hnm hmem hty hfEntry hnd hops_g hbuf_ka1 (hsh_i.2 rfl).2.1 hfl0
               (fun h => by rw [h10_1] at h; exact absurd h (by decide))

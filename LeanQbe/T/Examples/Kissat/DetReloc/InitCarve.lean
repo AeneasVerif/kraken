@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Det.RelocBoundary
 public import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
+import LeanQbe.T.Det.DetTactics
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_ptrs
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_arenas
 import Kraken.Mem
@@ -157,9 +158,6 @@ theorem delta_data_eq_delta_hdr {ρ₁ ρ₂ : Placement}
   simp only [Placement.delta, h1, h2]
   constructor <;> bv_omega
 
-private theorem bv_add_right_comm (a b c : BitVec 64) : a + b + c = a + c + b := by
-  rw [BitVec.add_assoc, BitVec.add_comm b c, ← BitVec.add_assoc]
-
 theorem relocateFullHdr_zero (hd : FullHdr) : relocateFullHdr hd 0#64 0#64 = hd := by
   unfold relocateFullHdr
   simp only [BitVec.add_zero]
@@ -176,7 +174,7 @@ theorem initPtrsUpd_relocate (hd : FullHdr) (hdr_addr δ_in δ_data : BitVec 64)
     initPtrsUpd (relocateFullHdr hd δ_in δ_data) (hdr_addr + δ_data) mx =
       relocateFullHdr (initPtrsUpd hd hdr_addr mx) δ_in δ_data := by
   have hsh : ∀ x y : BitVec 64, x + δ_data + y = x + y + δ_data :=
-    fun x y => bv_add_right_comm x δ_data y
+    fun x y => LeanQbe.T.DetGrind.bv_add_right_comm x δ_data y
   simp only [initPtrsUpd, relocateFullHdr, hsh]
 
 /-- Pure carve relocation commutativity for `kissat_init_arenas`: shifting `hdr_addr` by `δ_data`
@@ -187,7 +185,7 @@ theorem initArenasUpd_relocate (hd : FullHdr) (hdr_addr δ_in δ_data : BitVec 6
     initArenasUpd (relocateFullHdr hd δ_in δ_data) (hdr_addr + δ_data) mx avail_dyn =
       relocateFullHdr (initArenasUpd hd hdr_addr mx avail_dyn) δ_in δ_data := by
   have hsh : ∀ x y : BitVec 64, x + δ_data + y = x + y + δ_data :=
-    fun x y => bv_add_right_comm x δ_data y
+    fun x y => LeanQbe.T.DetGrind.bv_add_right_comm x δ_data y
   dsimp only [initArenasUpd]
   rw [initPtrsUpd_relocate]
   simp only [relocateFullHdr, hsh]

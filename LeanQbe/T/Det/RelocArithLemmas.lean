@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.RelocCmpLemmas
+import LeanQbe.T.Det.DetTactics
 
 /-!
 # Relocatable-IR Arithmetic & Boolean Operation Soundness (`RelocArithLemmas`)
@@ -21,26 +22,16 @@ public section
 
 private theorem bv64_sub_cancel_delta {a₁ b₁ δ : BitVec 64} :
     a₁ - b₁ = (a₁ + δ) - (b₁ + δ) := by
-  have h0 : δ + -δ = 0#64 := by rw [← BitVec.sub_eq_add_neg, BitVec.sub_self]
-  simp only [BitVec.sub_eq_add_neg, BitVec.neg_add]
-  calc a₁ + -b₁ = 0#64 + (a₁ + -b₁) := (BitVec.zero_add _).symm
-    _ = (δ + -δ) + (a₁ + -b₁) := by rw [h0]
-    _ = a₁ + δ + (-b₁ + -δ) := by ac_rfl
+  bv_omega
 
 private theorem bv64_sub_ofNat_offset {off : Nat} {b : BitVec 64} (hle : b.toNat ≤ off)
     (base : BitVec 64) :
     base + BitVec.ofNat 64 off - b = base + BitVec.ofNat 64 (off - b.toNat) := by
-  have hb_of : BitVec.ofNat 64 b.toNat = b :=
-    BitVec.eq_of_toNat_eq (Nat.mod_eq_of_lt b.isLt)
-  have h1 : BitVec.ofNat 64 (off - b.toNat) + BitVec.ofNat 64 b.toNat = BitVec.ofNat 64 off := by
-    rw [← BitVec.ofNat_add, Nat.sub_add_cancel hle]
-  rw [hb_of] at h1
-  rw [← h1, ← BitVec.add_assoc, BitVec.add_sub_cancel]
+  bv_omega
 
 private theorem bv64_sub_same_base (base a b : BitVec 64) :
     (base + a) - (base + b) = a - b := by
-  rw [BitVec.add_comm base a, BitVec.add_comm base b]
-  exact (bv64_sub_cancel_delta (a₁ := a) (b₁ := b) (δ := base)).symm
+  bv_omega
 
 private theorem checkSubBits_ptrDiff_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     {nv : Nat} {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
@@ -88,49 +79,36 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv vis)
         (pushTup r₁ vs₁) (pushTup r₂ vs₂) := by
   dsimp only [evalOp, evalArgs] at he₁ he₂
-  cases ha1 : evalArg vs₁ a with
-  | none => rw [ha1] at he₁; cases he₁
-  | some a₁ =>
-    cases hb1 : evalArg vs₁ b with
-    | none => rw [ha1, hb1] at he₁; cases he₁
-    | some b₁ =>
-      cases ha2 : evalArg vs₂ a with
-      | none => rw [ha2] at he₂; cases he₂
-      | some a₂ =>
-        cases hb2 : evalArg vs₂ b with
-        | none => rw [ha2, hb2] at he₂; cases he₂
-        | some b₂ =>
-          rw [ha1, hb1] at he₁; rw [ha2, hb2] at he₂
-          simp only [Option.bind_eq_bind, Option.bind_some, OpCode.eval?, Ty.hasFloat,
-            Bool.false_eq_true, ↓reduceIte, lift2, Option.some.injEq] at he₁ he₂
-          subst he₁; subst he₂
-          dsimp only [checkOpCode] at hchk
-          cases hai : argInfo nv env (.bits n) a with
-          | none => rw [hai] at hchk; cases hchk
-          | some va =>
-            cases hbi : argInfo nv env (.bits n) b with
-            | none =>
-              rw [hai, hbi] at hchk
-              rcases va with ⟨ka, _, _, _⟩
-              cases ka with
-              | scal sa => cases sa <;> cases hchk
-              | ptr _ bnd => cases bnd <;> cases hchk
-              | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
-            | some vb =>
-              rw [hai, hbi] at hchk
-              have hva := (argInfo_sound henv hai ha1 ha2).1
-              have hvb := (argInfo_sound henv hbi hb1 hb2).1
-              have hfin : ∀ k, vis = [.ofKind k] →
-                  ValRel cfg ρ₁ ρ₂ k (.bits n) (a₁ - b₁) (a₂ - b₂) →
-                  vis.length = 1 ∧
-                    RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv vis)
-                      (pushTup (as := [.bits n]) (a₁ - b₁, ()) vs₁)
-                      (pushTup (as := [.bits n]) (a₂ - b₂, ()) vs₂) := by
-                intro k rfl hv; exact ⟨rfl, henv.push_ofKind hv⟩
-              rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
-              dsimp only at hchk hva hvb
-              cases ka with
-              | scal sa =>
+  peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
+  peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
+  simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
+    Option.some.injEq] at he₁ he₂
+  subst he₁; subst he₂
+  dsimp only [checkOpCode] at hchk
+  peel1 hchk => va hai
+  cases hbi : argInfo nv env (.bits n) b with
+  | none =>
+    rw [hbi] at hchk
+    rcases va with ⟨ka, _, _, _⟩
+    cases ka with
+    | scal sa => cases sa <;> cases hchk
+    | ptr _ bnd => cases bnd <;> cases hchk
+    | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
+  | some vb =>
+    rw [hbi] at hchk
+    have hva := (argInfo_sound henv hai ha1 ha2).1
+    have hvb := (argInfo_sound henv hbi hb1 hb2).1
+    have hfin : ∀ k, vis = [.ofKind k] →
+        ValRel cfg ρ₁ ρ₂ k (.bits n) (a₁ - b₁) (a₂ - b₂) →
+        vis.length = 1 ∧
+          RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv vis)
+            (pushTup (as := [.bits n]) (a₁ - b₁, ()) vs₁)
+            (pushTup (as := [.bits n]) (a₂ - b₂, ()) vs₂) := by
+      intro k rfl hv; exact ⟨rfl, henv.push_ofKind hv⟩
+    rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
+    dsimp only at hchk hva hvb
+    cases ka with
+    | scal sa =>
                 cases kb with
                 | scal sb =>
                   cases hchk; apply hfin _ rfl
@@ -496,69 +474,56 @@ theorem checkAddBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv vis)
         (pushTup r₁ vs₁) (pushTup r₂ vs₂) := by
   dsimp only [evalOp, evalArgs] at he₁ he₂
-  cases ha1 : evalArg vs₁ a with
-  | none => rw [ha1] at he₁; cases he₁
-  | some a₁ =>
-    cases hb1 : evalArg vs₁ b with
-    | none => rw [ha1, hb1] at he₁; cases he₁
-    | some b₁ =>
-      cases ha2 : evalArg vs₂ a with
-      | none => rw [ha2] at he₂; cases he₂
-      | some a₂ =>
-        cases hb2 : evalArg vs₂ b with
-        | none => rw [ha2, hb2] at he₂; cases he₂
-        | some b₂ =>
-          rw [ha1, hb1] at he₁; rw [ha2, hb2] at he₂
-          simp only [Option.bind_eq_bind, Option.bind_some, OpCode.eval?, Ty.hasFloat,
-            Bool.false_eq_true, ↓reduceIte, lift2, Option.some.injEq] at he₁ he₂
-          subst he₁; subst he₂
-          dsimp only [checkOpCode] at hchk
-          cases hai : argInfo nv env (.bits n) a with
-          | none => rw [hai] at hchk; cases hchk
-          | some va =>
-            cases hbi : argInfo nv env (.bits n) b with
-            | none => rw [hai, hbi] at hchk; rcases va with ⟨ka, _, _, _⟩; cases ka <;> cases hchk
-            | some vb =>
-              rw [hai, hbi] at hchk
-              have hva := (argInfo_sound henv hai ha1 ha2).1
-              have hvb := (argInfo_sound henv hbi hb1 hb2).1
-              rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
-              dsimp only at hchk hva hvb
-              have hptr : ∀ (ka' kb' : RKind),
-                  ValRel cfg ρ₁ ρ₂ ka' (.bits n) a₁ a₂ →
-                  ValRel cfg ρ₁ ρ₂ kb' (.bits n) b₁ b₂ →
-                  (if (n != 64) = true then none
-                   else match checkAddPtrScal cfg ka' kb' with
-                   | some k => some [.ofKind k]
-                   | none => (checkAddPtrScal cfg kb' ka').map fun k => [.ofKind k]) =
-                    some vis →
-                  vis.length = 1 ∧
-                    RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv vis)
-                      (pushTup (as := [.bits n]) (a₁ + b₁, ()) vs₁)
-                      (pushTup (as := [.bits n]) (a₂ + b₂, ()) vs₂) := by
-                intro ka' kb' ha' hb' hc
-                split at hc
-                · cases hc
-                · next hn64 =>
-                  have hn64' : n = 64 := by
-                    cases hbeq : (n == 64)
-                    · simp [bne, hbeq] at hn64
-                    · exact beq_iff_eq.mp hbeq
-                  subst hn64'
-                  cases h1 : checkAddPtrScal cfg ka' kb' with
-                  | some kr =>
-                    rw [h1] at hc; cases hc
-                    exact ⟨rfl, henv.push_ofKind (checkAddPtrScal_sound hvp h1 ha' hb')⟩
-                  | none =>
-                    rw [h1] at hc
-                    cases h2 : checkAddPtrScal cfg kb' ka' with
-                    | none => rw [h2] at hc; cases hc
-                    | some kr =>
-                      rw [h2] at hc; cases hc
-                      rw [BitVec.add_comm a₁ b₁, BitVec.add_comm a₂ b₂]
-                      exact ⟨rfl, henv.push_ofKind (checkAddPtrScal_sound hvp h2 hb' ha')⟩
-              cases ka with
-              | scal sa =>
+  peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
+  peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
+  simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
+    Option.some.injEq] at he₁ he₂
+  subst he₁; subst he₂
+  dsimp only [checkOpCode] at hchk
+  peel1 hchk => va hai
+  cases hbi : argInfo nv env (.bits n) b with
+  | none => rw [hbi] at hchk; rcases va with ⟨ka, _, _, _⟩; cases ka <;> cases hchk
+  | some vb =>
+    rw [hbi] at hchk
+    have hva := (argInfo_sound henv hai ha1 ha2).1
+    have hvb := (argInfo_sound henv hbi hb1 hb2).1
+    rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
+    dsimp only at hchk hva hvb
+    have hptr : ∀ (ka' kb' : RKind),
+        ValRel cfg ρ₁ ρ₂ ka' (.bits n) a₁ a₂ →
+        ValRel cfg ρ₁ ρ₂ kb' (.bits n) b₁ b₂ →
+        (if (n != 64) = true then none
+         else match checkAddPtrScal cfg ka' kb' with
+         | some k => some [.ofKind k]
+         | none => (checkAddPtrScal cfg kb' ka').map fun k => [.ofKind k]) =
+          some vis →
+        vis.length = 1 ∧
+          RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv vis)
+            (pushTup (as := [.bits n]) (a₁ + b₁, ()) vs₁)
+            (pushTup (as := [.bits n]) (a₂ + b₂, ()) vs₂) := by
+      intro ka' kb' ha' hb' hc
+      split at hc
+      · cases hc
+      · next hn64 =>
+        have hn64' : n = 64 := by
+          cases hbeq : (n == 64)
+          · simp [bne, hbeq] at hn64
+          · exact beq_iff_eq.mp hbeq
+        subst hn64'
+        cases h1 : checkAddPtrScal cfg ka' kb' with
+        | some kr =>
+          rw [h1] at hc; cases hc
+          exact ⟨rfl, henv.push_ofKind (checkAddPtrScal_sound hvp h1 ha' hb')⟩
+        | none =>
+          rw [h1] at hc
+          cases h2 : checkAddPtrScal cfg kb' ka' with
+          | none => rw [h2] at hc; cases hc
+          | some kr =>
+            rw [h2] at hc; cases hc
+            rw [BitVec.add_comm a₁ b₁, BitVec.add_comm a₂ b₂]
+            exact ⟨rfl, henv.push_ofKind (checkAddPtrScal_sound hvp h2 hb' ha')⟩
+    cases ka with
+    | scal sa =>
                 cases kb with
                 | scal sb =>
                   cases hchk
@@ -603,42 +568,28 @@ theorem checkAndBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv vis)
         (pushTup r₁ vs₁) (pushTup r₂ vs₂) := by
   dsimp only [evalOp, evalArgs] at he₁ he₂
-  cases ha1 : evalArg vs₁ a with
-  | none => rw [ha1] at he₁; cases he₁
-  | some a₁ =>
-    cases hb1 : evalArg vs₁ b with
-    | none => rw [ha1, hb1] at he₁; cases he₁
-    | some b₁ =>
-      cases ha2 : evalArg vs₂ a with
-      | none => rw [ha2] at he₂; cases he₂
-      | some a₂ =>
-        cases hb2 : evalArg vs₂ b with
-        | none => rw [ha2, hb2] at he₂; cases he₂
-        | some b₂ =>
-          rw [ha1, hb1] at he₁; rw [ha2, hb2] at he₂
-          simp only [Option.bind_eq_bind, Option.bind_some, OpCode.eval?, lift2,
-            Option.some.injEq] at he₁ he₂
-          subst he₁; subst he₂
-          dsimp only [checkOpCode] at hchk
-          cases hai : argInfo nv env (.bits n) a with
-          | none => rw [hai] at hchk; cases hchk
-          | some va =>
-            cases hbi : argInfo nv env (.bits n) b with
-            | none =>
-              rw [hai, hbi] at hchk
-              rcases va with ⟨ka, _, _, _⟩
-              cases ka with
-              | scal sa => cases sa <;> cases hchk
-              | _ => cases hchk
-            | some vb =>
-              rw [hai, hbi] at hchk
-              have hva := (argInfo_sound henv hai ha1 ha2).1
-              have hvb := (argInfo_sound henv hbi hb1 hb2).1
-              rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
-              dsimp only at hchk hva hvb
-              cases ka with
-              | scal sa =>
-                cases kb with
+  peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
+  peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
+  simp only [OpCode.eval?, lift2, Option.some.injEq] at he₁ he₂
+  subst he₁; subst he₂
+  dsimp only [checkOpCode] at hchk
+  peel1 hchk => va hai
+  cases hbi : argInfo nv env (.bits n) b with
+  | none =>
+    rw [hbi] at hchk
+    rcases va with ⟨ka, _, _, _⟩
+    cases ka with
+    | scal sa => cases sa <;> cases hchk
+    | _ => cases hchk
+  | some vb =>
+    rw [hbi] at hchk
+    have hva := (argInfo_sound henv hai ha1 ha2).1
+    have hvb := (argInfo_sound henv hbi hb1 hb2).1
+    rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
+    dsimp only at hchk hva hvb
+    cases ka with
+    | scal sa =>
+      cases kb with
                 | scal sb =>
                   cases hchk
                   rcases hva with ⟨rfl, hsa⟩; rcases hvb with ⟨rfl, hsb⟩
@@ -825,68 +776,53 @@ theorem checkShlBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv vis)
         (pushTup r₁ vs₁) (pushTup r₂ vs₂) := by
   dsimp only [evalOp, evalArgs] at he₁ he₂
-  cases ha1 : evalArg vs₁ a with
-  | none => rw [ha1] at he₁; cases he₁
-  | some a₁ =>
-    cases hb1 : evalArg vs₁ b with
-    | none => rw [ha1, hb1] at he₁; cases he₁
-    | some b₁ =>
-      cases ha2 : evalArg vs₂ a with
-      | none => rw [ha2] at he₂; cases he₂
-      | some a₂ =>
-        cases hb2 : evalArg vs₂ b with
-        | none => rw [ha2, hb2] at he₂; cases he₂
-        | some b₂ =>
-          rw [ha1, hb1] at he₁; rw [ha2, hb2] at he₂
-          simp only [Option.bind_eq_bind, Option.bind_some, OpCode.eval?, Ty.hasFloat,
-            Bool.false_eq_true, ↓reduceIte, lift2, Option.some.injEq] at he₁ he₂
-          subst he₁; subst he₂
-          dsimp only [checkOpCode] at hchk
-          cases hai : argInfo nv env (.bits n) a with
-          | none => rw [hai] at hchk; cases hchk
-          | some va =>
-            cases hbi : argInfo nv env (.bits n) b with
-            | none => rw [hai, hbi] at hchk; rcases va with ⟨ka, _, _, _⟩; cases ka <;> cases hchk
-            | some vb =>
-              rw [hai, hbi] at hchk
-              have hva := (argInfo_sound henv hai ha1 ha2).1
-              have hvb := (argInfo_sound henv hbi hb1 hb2).1
-              rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
-              cases ka with
-              | scal sa =>
-                cases kb with
-                | scal sb =>
-                  cases hchk
-                  rcases hva with ⟨rfl, hsa⟩; rcases hvb with ⟨rfl, hsb⟩
-                  refine ⟨rfl, henv.push_ofKind ⟨rfl, ?_⟩⟩
-                  cases sa with
-                  | range lo hi st =>
-                    cases sb with
-                    | range k k' _ =>
-                      dsimp only [ScalRel] at hsa hsb; dsimp only; split
-                      · next hcond =>
-                        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcond
-                        rcases hcond with ⟨⟨⟨rfl, hkn⟩, _⟩, hhi_lt⟩
-                        rcases hsa with ⟨hlo, hhi, hdvd⟩; rcases hsb with ⟨hbl, hbh, _⟩
-                        have hbk : b₁.toNat = k := by omega
-                        have hmod : b₁.toNat % n = k := by rw [hbk, Nat.mod_eq_of_lt hkn]
-                        have hsh : (a₁ <<< (b₁.toNat % n)).toNat = a₁.toNat * 2 ^ k := by
-                          rw [hmod, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-                          have : a₁.toNat * 2 ^ k ≤ hi * 2 ^ k := Nat.mul_le_mul_right _ hhi
-                          exact Nat.mod_eq_of_lt (by omega)
-                        dsimp only [ScalRel]; rw [hsh]
-                        refine ⟨Nat.mul_le_mul_right _ hlo, Nat.mul_le_mul_right _ hhi, ?_⟩
-                        rw [← Nat.sub_mul]
-                        exact Nat.mul_dvd_mul_right hdvd (2 ^ k)
-                      · trivial
-                    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
-                      | invBaseCap _ => trivial
-                  | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
-                    | invBaseCap _ => trivial
-                | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
-                  cases hchk
-              | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
-                cases hchk
+  peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
+  peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
+  simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
+    Option.some.injEq] at he₁ he₂
+  subst he₁; subst he₂
+  dsimp only [checkOpCode] at hchk
+  peel1 hchk => va hai
+  cases hbi : argInfo nv env (.bits n) b with
+  | none => rw [hbi] at hchk; rcases va with ⟨ka, _, _, _⟩; cases ka <;> cases hchk
+  | some vb =>
+    rw [hbi] at hchk
+    have hva := (argInfo_sound henv hai ha1 ha2).1
+    have hvb := (argInfo_sound henv hbi hb1 hb2).1
+    rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
+    cases ka with
+    | scal sa =>
+      cases kb with
+      | scal sb =>
+        cases hchk
+        rcases hva with ⟨rfl, hsa⟩; rcases hvb with ⟨rfl, hsb⟩
+        refine ⟨rfl, henv.push_ofKind ⟨rfl, ?_⟩⟩
+        cases sa with
+        | range lo hi st =>
+          cases sb with
+          | range k k' _ =>
+            dsimp only [ScalRel] at hsa hsb; dsimp only; split
+            · next hcond =>
+              simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcond
+              rcases hcond with ⟨⟨⟨rfl, hkn⟩, _⟩, hhi_lt⟩
+              rcases hsa with ⟨hlo, hhi, hdvd⟩; rcases hsb with ⟨hbl, hbh, _⟩
+              have hbk : b₁.toNat = k := by omega
+              have hmod : b₁.toNat % n = k := by rw [hbk, Nat.mod_eq_of_lt hkn]
+              have hsh : (a₁ <<< (b₁.toNat % n)).toNat = a₁.toNat * 2 ^ k := by
+                rw [hmod, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+                have : a₁.toNat * 2 ^ k ≤ hi * 2 ^ k := Nat.mul_le_mul_right _ hhi
+                exact Nat.mod_eq_of_lt (by omega)
+              dsimp only [ScalRel]; rw [hsh]
+              refine ⟨Nat.mul_le_mul_right _ hlo, Nat.mul_le_mul_right _ hhi, ?_⟩
+              rw [← Nat.sub_mul]
+              exact Nat.mul_dvd_mul_right hdvd (2 ^ k)
+            · trivial
+          | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => trivial
+        | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => trivial
+      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+        cases hchk
+    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      cases hchk
 
 theorem checkLshrBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     {nv : Nat} {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
@@ -900,36 +836,23 @@ theorem checkLshrBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv vis)
         (pushTup r₁ vs₁) (pushTup r₂ vs₂) := by
   dsimp only [evalOp, evalArgs] at he₁ he₂
-  cases ha1 : evalArg vs₁ a with
-  | none => rw [ha1] at he₁; cases he₁
-  | some a₁ =>
-    cases hb1 : evalArg vs₁ b with
-    | none => rw [ha1, hb1] at he₁; cases he₁
-    | some b₁ =>
-      cases ha2 : evalArg vs₂ a with
-      | none => rw [ha2] at he₂; cases he₂
-      | some a₂ =>
-        cases hb2 : evalArg vs₂ b with
-        | none => rw [ha2, hb2] at he₂; cases he₂
-        | some b₂ =>
-          rw [ha1, hb1] at he₁; rw [ha2, hb2] at he₂
-          simp only [Option.bind_eq_bind, Option.bind_some, OpCode.eval?, Ty.hasFloat,
-            Bool.false_eq_true, ↓reduceIte, lift2, Option.some.injEq] at he₁ he₂
-          subst he₁; subst he₂
-          dsimp only [checkOpCode] at hchk
-          cases hai : argInfo nv env (.bits n) a with
-          | none => rw [hai] at hchk; cases hchk
-          | some va =>
-            cases hbi : argInfo nv env (.bits n) b with
-            | none => rw [hai, hbi] at hchk; rcases va with ⟨ka, _, _, _⟩; cases ka <;> cases hchk
-            | some vb =>
-              rw [hai, hbi] at hchk
-              have hva := (argInfo_sound henv hai ha1 ha2).1
-              have hvb := (argInfo_sound henv hbi hb1 hb2).1
-              rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
-              cases ka with
-              | scal sa =>
-                cases kb with
+  peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
+  peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
+  simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
+    Option.some.injEq] at he₁ he₂
+  subst he₁; subst he₂
+  dsimp only [checkOpCode] at hchk
+  peel1 hchk => va hai
+  cases hbi : argInfo nv env (.bits n) b with
+  | none => rw [hbi] at hchk; rcases va with ⟨ka, _, _, _⟩; cases ka <;> cases hchk
+  | some vb =>
+    rw [hbi] at hchk
+    have hva := (argInfo_sound henv hai ha1 ha2).1
+    have hvb := (argInfo_sound henv hbi hb1 hb2).1
+    rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
+    cases ka with
+    | scal sa =>
+      cases kb with
                 | scal sb =>
                   cases hchk
                   rcases hva with ⟨rfl, hsa⟩; rcases hvb with ⟨rfl, hsb⟩
@@ -1030,36 +953,23 @@ theorem checkMulBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv vis)
         (pushTup r₁ vs₁) (pushTup r₂ vs₂) := by
   dsimp only [evalOp, evalArgs] at he₁ he₂
-  cases ha1 : evalArg vs₁ a with
-  | none => rw [ha1] at he₁; cases he₁
-  | some a₁ =>
-    cases hb1 : evalArg vs₁ b with
-    | none => rw [ha1, hb1] at he₁; cases he₁
-    | some b₁ =>
-      cases ha2 : evalArg vs₂ a with
-      | none => rw [ha2] at he₂; cases he₂
-      | some a₂ =>
-        cases hb2 : evalArg vs₂ b with
-        | none => rw [ha2, hb2] at he₂; cases he₂
-        | some b₂ =>
-          rw [ha1, hb1] at he₁; rw [ha2, hb2] at he₂
-          simp only [Option.bind_eq_bind, Option.bind_some, OpCode.eval?, Ty.hasFloat,
-            Bool.false_eq_true, ↓reduceIte, lift2, Option.some.injEq] at he₁ he₂
-          subst he₁; subst he₂
-          dsimp only [checkOpCode] at hchk
-          cases hai : argInfo nv env (.bits n) a with
-          | none => rw [hai] at hchk; cases hchk
-          | some va =>
-            cases hbi : argInfo nv env (.bits n) b with
-            | none => rw [hai, hbi] at hchk; rcases va with ⟨ka, _, _, _⟩; cases ka <;> cases hchk
-            | some vb =>
-              rw [hai, hbi] at hchk
-              have hva := (argInfo_sound henv hai ha1 ha2).1
-              have hvb := (argInfo_sound henv hbi hb1 hb2).1
-              rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
-              cases ka with
-              | scal sa =>
-                cases kb with
+  peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
+  peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
+  simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
+    Option.some.injEq] at he₁ he₂
+  subst he₁; subst he₂
+  dsimp only [checkOpCode] at hchk
+  peel1 hchk => va hai
+  cases hbi : argInfo nv env (.bits n) b with
+  | none => rw [hbi] at hchk; rcases va with ⟨ka, _, _, _⟩; cases ka <;> cases hchk
+  | some vb =>
+    rw [hbi] at hchk
+    have hva := (argInfo_sound henv hai ha1 ha2).1
+    have hvb := (argInfo_sound henv hbi hb1 hb2).1
+    rcases va with ⟨ka, _, _, _⟩; rcases vb with ⟨kb, _, _, _⟩
+    cases ka with
+    | scal sa =>
+      cases kb with
                 | scal sb =>
                   cases hchk
                   rcases hva with ⟨rfl, hsa⟩; rcases hvb with ⟨rfl, hsb⟩
@@ -1115,95 +1025,78 @@ theorem checkCmpBool_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv vis)
         (pushTup r₁ vs₁) (pushTup r₂ vs₂) := by
   dsimp only [evalOp, evalArgs] at he₁ he₂
-  cases ha1 : evalArg vs₁ a with
-  | none => rw [ha1] at he₁; cases he₁
-  | some a₁ =>
-    cases hb1 : evalArg vs₁ b with
-    | none => rw [ha1, hb1] at he₁; cases he₁
-    | some b₁ =>
-      cases ha2 : evalArg vs₂ a with
-      | none => rw [ha2] at he₂; cases he₂
-      | some a₂ =>
-        cases hb2 : evalArg vs₂ b with
-        | none => rw [ha2, hb2] at he₂; cases he₂
-        | some b₂ =>
-          rw [ha1, hb1] at he₁; rw [ha2, hb2] at he₂
-          simp only [Option.bind_eq_bind, Option.bind_some, OpCode.eval?, Ty.hasFloat,
-            Bool.false_eq_true, ↓reduceIte, liftCmp, cast_eq, Option.some.injEq] at he₁ he₂
-          subst he₁; subst he₂
-          dsimp only [checkOpCode] at hchk
-          cases hai : argInfo nv env .bool a with
-          | none => rw [hai] at hchk; cases hchk
-          | some va =>
-            cases hbi : argInfo nv env .bool b with
-            | none => rw [hai, hbi] at hchk; cases hchk
-            | some vb =>
-              rw [hai, hbi] at hchk; dsimp only at hchk
-              split at hchk
-              · next hcond =>
-                simp only [Bool.and_eq_true] at hcond
-                cases hchk
-                obtain ⟨hva, _, hbra⟩ := argInfo_sound henv hai ha1 ha2
-                obtain ⟨hvb, _, hbrb⟩ := argInfo_sound henv hbi hb1 hb2
-                have hea : a₁ = a₂ := by
-                  cases hk : va.kind <;> rw [hk] at hcond hva <;> simp [RKind.isScal] at hcond
-                  exact hva.1
-                have heb : b₁ = b₂ := by
-                  cases hk : vb.kind <;> rw [hk] at hcond hvb <;> simp [RKind.isScal] at hcond
-                  exact hvb.1
-                subst hea; subst heb
-                obtain ⟨hat, haf, hakb⟩ := hbra rfl
-                obtain ⟨hbt, hbf, hbkb⟩ := hbrb rfl
-                simp only [cast_eq] at hat haf hakb hbt hbf hbkb
-                have hnoRef : ∀ (vi' : VarInfo), vi' = .ofKind (.scal .any) →
-                    ([vi']).length = 1 ∧
-                      RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv [vi'])
-                        (pushTup (as := [.bool]) (o.evalBool a₁ b₁, ()) vs₁)
-                        (pushTup (as := [.bool]) (o.evalBool a₁ b₁, ()) vs₂) := by
-                  intro _ rfl
-                  exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
-                cases a with
-                | var _ =>
-                  cases b with
-                  | var _ => cases o <;> exact hnoRef _ rfl
-                  | imm bv =>
-                    dsimp only [evalArg] at hb1; cases hb1
-                    cases b₁ <;> cases o <;> try exact hnoRef _ rfl
-                    all_goals
-                      refine ⟨rfl, henv.push ⟨rfl, trivial⟩ (fun _ => ?_)⟩
-                      simp only [cast_eq]
-                      refine ⟨fun hres ref href => by
-                          cases a₁ <;> simp [CmpOp.evalBool] at hres <;>
-                            first | exact hat rfl ref href | exact haf rfl ref href,
-                        fun hres ref href => by
-                          cases a₁ <;> simp [CmpOp.evalBool] at hres <;>
-                            first | exact hat rfl ref href | exact haf rfl ref href,
-                        fun kb hkb => ?_⟩
-                      first
-                      | (have := hakb kb hkb; subst this; cases a₁ <;> rfl)
-                      | (rw [Option.map_eq_some_iff] at hkb; rcases hkb with ⟨kb0, hkb0, rfl⟩
-                         have := hakb kb0 hkb0; subst this; cases a₁ <;> rfl)
-                | imm av =>
-                  dsimp only [evalArg] at ha1; cases ha1
-                  cases b with
-                  | imm _ => cases a₁ <;> cases o <;> exact hnoRef _ rfl
-                  | var _ =>
-                    cases a₁ <;> cases o <;> try exact hnoRef _ rfl
-                    all_goals
-                      refine ⟨rfl, henv.push ⟨rfl, trivial⟩ (fun _ => ?_)⟩
-                      simp only [cast_eq]
-                      refine ⟨fun hres ref href => by
-                          cases b₁ <;> simp [CmpOp.evalBool] at hres <;>
-                            first | exact hbt rfl ref href | exact hbf rfl ref href,
-                        fun hres ref href => by
-                          cases b₁ <;> simp [CmpOp.evalBool] at hres <;>
-                            first | exact hbt rfl ref href | exact hbf rfl ref href,
-                        fun kb hkb => ?_⟩
-                      first
-                      | (have := hbkb kb hkb; subst this; cases b₁ <;> rfl)
-                      | (rw [Option.map_eq_some_iff] at hkb; rcases hkb with ⟨kb0, hkb0, rfl⟩
-                         have := hbkb kb0 hkb0; subst this; cases b₁ <;> rfl)
-              · cases hchk
+  peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
+  peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
+  simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp, cast_eq,
+    Option.some.injEq] at he₁ he₂
+  subst he₁; subst he₂
+  dsimp only [checkOpCode] at hchk
+  peel1 hchk => va hai; peel1 hchk => vb hbi
+  split at hchk
+  · next hcond =>
+    simp only [Bool.and_eq_true] at hcond
+    cases hchk
+    obtain ⟨hva, _, hbra⟩ := argInfo_sound henv hai ha1 ha2
+    obtain ⟨hvb, _, hbrb⟩ := argInfo_sound henv hbi hb1 hb2
+    have hea : a₁ = a₂ := by
+      cases hk : va.kind <;> rw [hk] at hcond hva <;> simp [RKind.isScal] at hcond
+      exact hva.1
+    have heb : b₁ = b₂ := by
+      cases hk : vb.kind <;> rw [hk] at hcond hvb <;> simp [RKind.isScal] at hcond
+      exact hvb.1
+    subst hea; subst heb
+    obtain ⟨hat, haf, hakb⟩ := hbra rfl
+    obtain ⟨hbt, hbf, hbkb⟩ := hbrb rfl
+    simp only [cast_eq] at hat haf hakb hbt hbf hbkb
+    have hnoRef : ∀ (vi' : VarInfo), vi' = .ofKind (.scal .any) →
+        ([vi']).length = 1 ∧
+          RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (insertVarInfos env nv [vi'])
+            (pushTup (as := [.bool]) (o.evalBool a₁ b₁, ()) vs₁)
+            (pushTup (as := [.bool]) (o.evalBool a₁ b₁, ()) vs₂) := by
+      intro _ rfl
+      exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
+    cases a with
+    | var _ =>
+      cases b with
+      | var _ => cases o <;> exact hnoRef _ rfl
+      | imm bv =>
+        dsimp only [evalArg] at hb1; cases hb1
+        cases b₁ <;> cases o <;> try exact hnoRef _ rfl
+        all_goals
+          refine ⟨rfl, henv.push ⟨rfl, trivial⟩ (fun _ => ?_)⟩
+          simp only [cast_eq]
+          refine ⟨fun hres ref href => by
+              cases a₁ <;> simp [CmpOp.evalBool] at hres <;>
+                first | exact hat rfl ref href | exact haf rfl ref href,
+            fun hres ref href => by
+              cases a₁ <;> simp [CmpOp.evalBool] at hres <;>
+                first | exact hat rfl ref href | exact haf rfl ref href,
+            fun kb hkb => ?_⟩
+          first
+          | (have := hakb kb hkb; subst this; cases a₁ <;> rfl)
+          | ((try dsimp only [Option.map] at hkb); peel1 hkb => kb0 hkb0; cases hkb
+             have := hakb kb0 hkb0; subst this; cases a₁ <;> rfl)
+    | imm av =>
+      dsimp only [evalArg] at ha1; cases ha1
+      cases b with
+      | imm _ => cases a₁ <;> cases o <;> exact hnoRef _ rfl
+      | var _ =>
+        cases a₁ <;> cases o <;> try exact hnoRef _ rfl
+        all_goals
+          refine ⟨rfl, henv.push ⟨rfl, trivial⟩ (fun _ => ?_)⟩
+          simp only [cast_eq]
+          refine ⟨fun hres ref href => by
+              cases b₁ <;> simp [CmpOp.evalBool] at hres <;>
+                first | exact hbt rfl ref href | exact hbf rfl ref href,
+            fun hres ref href => by
+              cases b₁ <;> simp [CmpOp.evalBool] at hres <;>
+                first | exact hbt rfl ref href | exact hbf rfl ref href,
+            fun kb hkb => ?_⟩
+          first
+          | (have := hbkb kb hkb; subst this; cases b₁ <;> rfl)
+          | ((try dsimp only [Option.map] at hkb); peel1 hkb => kb0 hkb0; cases hkb
+             have := hbkb kb0 hkb0; subst this; cases b₁ <;> rfl)
+  · cases hchk
 
 
 end

@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Det.Reloc
 public import LeanQbe.T.Det.OpDet
+import LeanQbe.T.Det.DetTactics
 
 /-!
 # Single-Pass `Trie`-Indexed Relocation Checker (`relocCheck`)
@@ -1120,109 +1121,65 @@ theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : Bl
     tf.opsDet = true
   | .let_ op k, h => by
       dsimp only [relocCheckFlatAux] at h
-      cases hcop : checkOp cfg nv env op with
-      | none => rw [hcop] at h; cases h
-      | some vis =>
-        rw [hcop] at h; dsimp only at h
-        split at h
-        · have hdet : opCodeIsDet op.code = true := by
-            dsimp only [checkOp] at hcop
-            cases hd : opCodeIsDet op.code
-            · simp [hd] at hcop
-            · rfl
-          dsimp only [TFlat.opsDet]
-          rw [hdet, Bool.true_and]
-          exact relocCheckFlatAux_opsDet k h
-        · cases h
+      peel1 h => vis hcop
+      split at h
+      · have hdet : opCodeIsDet op.code = true := by
+          dsimp only [checkOp] at hcop
+          cases hd : opCodeIsDet op.code
+          · simp [hd] at hcop
+          · rfl
+        dsimp only [TFlat.opsDet]
+        rw [hdet, Bool.true_and]
+        exact relocCheckFlatAux_opsDet k h
+      · cases h
   | .load _ a k, h => by
       dsimp only [relocCheckFlatAux] at h
-      cases hai : argInfo nv env i64 a with
-      | none => rw [hai] at h; cases h
-      | some ai =>
-        rw [hai] at h; dsimp only at h
-        cases hld : (if hdrOnly then (checkLoadAddrHdr cfg _ ai.kind).map fun rk => (rk, none)
-            else checkLoadAddr cfg _ ai.kind) with
-        | none => rw [hld] at h; cases h
-        | some p =>
-          rw [hld] at h; dsimp only at h
-          exact relocCheckFlatAux_opsDet k h
+      peel_det h <;> exact relocCheckFlatAux_opsDet k h
   | .store v a k, h => by
       dsimp only [relocCheckFlatAux] at h
-      cases hvi : argInfo nv env _ v with
-      | none => rw [hvi] at h; cases h
-      | some vi =>
-        cases hai : argInfo nv env i64 a with
-        | none => rw [hvi, hai] at h; cases h
-        | some ai =>
-          rw [hvi, hai] at h; dsimp only at h
-          cases hst : (if hdrOnly then
-              if checkStoreAddrHdr cfg _ vi.kind ai.kind then some none else none
-            else checkStoreAddr cfg _ vi.kind ai.kind) with
-          | none => rw [hst] at h; cases h
-          | some refK? =>
-            rw [hst] at h; dsimp only at h
-            exact relocCheckFlatAux_opsDet k h
+      peel_det h <;> exact relocCheckFlatAux_opsDet k h
   | .call f _ _ k, h => by
       dsimp only [relocCheckFlatAux] at h
-      cases hsig : sigs f with
-      | none => rw [hsig] at h; cases h
-      | some sig =>
-        rw [hsig] at h; dsimp only at h
-        split at h
-        · exact relocCheckFlatAux_opsDet k h
-        · cases h
+      peel_det h
+      exact relocCheckFlatAux_opsDet k h
   | .jnz c t e, h => by
       dsimp only [relocCheckFlatAux] at h
-      cases hci : argInfo nv env .bool c with
-      | none => rw [hci] at h; cases h
-      | some ci =>
-        rw [hci] at h; dsimp only at h
-        split at h
-        · cases hkb : ci.knownBool with
-          | some b =>
-            rw [hkb] at h
-            cases b with
-            | true =>
-              dsimp only at h
-              split at h
-              · next he_det =>
-                dsimp only [TFlat.opsDet]
-                rw [relocCheckFlatAux_opsDet t h, he_det]; rfl
-              · cases h
-            | false =>
-              dsimp only at h
-              split at h
-              · next ht_det =>
-                dsimp only [TFlat.opsDet]
-                rw [ht_det, relocCheckFlatAux_opsDet e h]; rfl
-              · cases h
-          | none =>
-            rw [hkb] at h; dsimp only at h
-            cases ht : relocCheckFlatAux cfg sigs hints retKinds ls nv
-                (applyBranchRefs env ci.trueRefs) hid t hdrOnly with
-            | none => rw [ht] at h; cases h
-            | some hid1 =>
-              rw [ht] at h
+      peel1 h => ci hci
+      split at h
+      · cases hkb : ci.knownBool with
+        | some b =>
+          rw [hkb] at h
+          cases b with
+          | true =>
+            dsimp only at h
+            split at h
+            · next he_det =>
               dsimp only [TFlat.opsDet]
-              rw [relocCheckFlatAux_opsDet t ht, relocCheckFlatAux_opsDet e h]; rfl
-        · cases h
+              rw [relocCheckFlatAux_opsDet t h, he_det]; rfl
+            · cases h
+          | false =>
+            dsimp only at h
+            split at h
+            · next ht_det =>
+              dsimp only [TFlat.opsDet]
+              rw [ht_det, relocCheckFlatAux_opsDet e h]; rfl
+            · cases h
+        | none =>
+          rw [hkb] at h; dsimp only at h
+          peel1 h => hid1 ht
+          dsimp only [TFlat.opsDet]
+          rw [relocCheckFlatAux_opsDet t ht, relocCheckFlatAux_opsDet e h]; rfl
+      · cases h
   | .jump _ _, _ => rfl
   | .ret _, _ => rfl
   | .exit _ _, _ => rfl
   | .hlt, _ => rfl
   | .group bodies k, h => by
       dsimp only [relocCheckFlatAux] at h
-      cases hps : pushLabelSpecs hints _ hid [] with
-      | none => rw [hps] at h; cases h
-      | some frame =>
-        rw [hps] at h; dsimp only at h
-        cases hb : relocCheckBlocksAux cfg sigs hints retKinds (frame :: ls) nv env
-            hid (hid + _) bodies hdrOnly with
-        | none => rw [hb] at h; cases h
-        | some hid2 =>
-          rw [hb] at h
-          dsimp only [TFlat.opsDet]
-          rw [relocCheckBlocksAux_opsDet bodies hb, relocCheckFlatAux_opsDet k h]; rfl
+      peel1 h => frame hps
+      peel1 h => hid2 hb
+      dsimp only [TFlat.opsDet]
+      rw [relocCheckBlocksAux_opsDet bodies hb, relocCheckFlatAux_opsDet k h]; rfl
 
 theorem relocCheckBlocksAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : BlockHints}
     {retKinds : List RKind} {rs : List Ty}
@@ -1237,15 +1194,10 @@ theorem relocCheckBlocksAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : 
       generalize hks : (match hints.find? hintId with
         | some ks => ks
         | none => ts.map fun _ => .scal .any) = ks at h
-      split at h
-      · cases hb : relocCheckFlatAux cfg sigs hints retKinds ls (nv + ts.length)
-            (insertRKinds env nv ks) curHid b hdrOnly with
-        | none => rw [hb] at h; cases h
-        | some nextHid =>
-          rw [hb] at h
-          dsimp only [TBlocks.opsDet]
-          rw [relocCheckFlatAux_opsDet b hb, relocCheckBlocksAux_opsDet bs h]; rfl
-      · cases h
+      peel_det h
+      rename_i nextHid hb
+      dsimp only [TBlocks.opsDet]
+      rw [relocCheckFlatAux_opsDet b hb, relocCheckBlocksAux_opsDet bs h]; rfl
 end
 
 theorem Fn.opsDet_of_relocCheck {cfg : RelocCfg} {sigs : SigLookup} {hints : BlockHints}

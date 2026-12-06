@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Det.RelocOpLemmas
 public import LeanQbe.T.Det.RelocExtend
 public import LeanQbe.T.Det.FlatInterpDet
+import LeanQbe.T.Det.DetTactics
 
 /-!
 # Lock-Step Relocation Soundness Metatheorem (`relocCheck_sound`, Theorem A + B Composition)
@@ -338,250 +339,159 @@ theorem relocCheckFlatAux_lockstep {cfg : RelocCfg} {sigs : SigLookup} {M : Modu
       | let_ op k =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
-        cases hop1 : evalOp vs₁ op with
-        | none => rw [hop1] at h1; cases h1
-        | some opR₁ =>
-          rw [hop1] at h1
-          cases hop2 : evalOp vs₂ op with
-          | none => rw [hop2] at hne2; exact False.elim (hne2 rfl)
-          | some opR₂ =>
-            rw [hop2] at hne2; dsimp only at hne2 ⊢
-            cases hcop : checkOp cfg nv env op with
-            | none => rw [hcop] at hchk; cases hchk
-            | some vis =>
-              rw [hcop] at hchk; dsimp only at hchk
-              split at hchk
-              · obtain ⟨_, henv'⟩ := checkOp_sound hg henv op hcop hop1 hop2
-                exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv' hm hchk h1 hne2
-              · cases hchk
+        peel1 h1 => opR₁ hop1
+        peel1 hne2 => opR₂ hop2
+        peel1 hchk => vis hcop
+        split at hchk
+        · obtain ⟨_, henv'⟩ := checkOp_sound hg henv op hcop hop1 hop2
+          exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv' hm hchk h1 hne2
+        · cases hchk
       | load t a k =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
-        cases ha1 : evalArg vs₁ a with
-        | none => rw [ha1] at h1; cases h1
-        | some a₁ =>
-          rw [ha1] at h1; dsimp only at h1
-          cases hl1 : loadVal m₁ t a₁ with
-          | none => rw [hl1] at h1; cases h1
-          | some v₁ =>
-            rw [hl1] at h1
-            cases ha2 : evalArg vs₂ a with
-            | none => rw [ha2] at hne2; exact False.elim (hne2 rfl)
-            | some a₂ =>
-              rw [ha2] at hne2; dsimp only at hne2 ⊢
-              cases hl2 : loadVal m₂ t a₂ with
-              | none => rw [hl2] at hne2; exact False.elim (hne2 rfl)
-              | some v₂ =>
-                rw [hl2] at hne2; dsimp only at hne2 ⊢
-                cases hai : argInfo nv env i64 a with
-                | none => rw [hai] at hchk; cases hchk
-                | some ai =>
-                  rw [hai] at hchk; dsimp only at hchk
-                  cases hld : checkLoadAddr cfg t ai.kind with
-                  | none => rw [hld] at hchk; cases hchk
-                  | some p =>
-                    rcases p with ⟨resK, refK?⟩
-                    rw [hld] at hchk
-                    have ha_rel := (argInfo_sound henv hai ha1 ha2).1
-                    obtain ⟨hv_rel, href⟩ := load_reloc_sound hg hm hld ha_rel hl1 hl2
-                    have henv1 := henv.refineAddrRef ha1 ha2 href
-                    have henv2 := henv1.push_ofKind hv_rel
-                    exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv2 hm hchk h1 hne2
+        peel1 h1 => a₁ ha1
+        peel1 h1 => v₁ hl1
+        peel1 hne2 => a₂ ha2
+        peel1 hne2 => v₂ hl2
+        peel1 hchk => ai hai
+        peel1 hchk => p hld
+        rcases p with ⟨resK, refK?⟩
+        have ha_rel := (argInfo_sound henv hai ha1 ha2).1
+        obtain ⟨hv_rel, href⟩ := load_reloc_sound hg hm hld ha_rel hl1 hl2
+        have henv1 := henv.refineAddrRef ha1 ha2 href
+        have henv2 := henv1.push_ofKind hv_rel
+        exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv2 hm hchk h1 hne2
       | store v a k =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
-        cases hv1 : evalArg vs₁ v with
-        | none => rw [hv1] at h1; cases h1
-        | some v₁ =>
-          cases ha1 : evalArg vs₁ a with
-          | none => rw [hv1, ha1] at h1; cases h1
-          | some a₁ =>
-            rw [hv1, ha1] at h1; dsimp only at h1
-            cases hs1 : m₁.loadInt a₁ _ with
-            | none => rw [hs1] at h1; cases h1
-            | some i₁ =>
-              rw [hs1] at h1
-              cases hv2 : evalArg vs₂ v with
-              | none => rw [hv2] at hne2; exact False.elim (hne2 rfl)
-              | some v₂ =>
-                cases ha2 : evalArg vs₂ a with
-                | none => rw [hv2, ha2] at hne2; exact False.elim (hne2 rfl)
-                | some a₂ =>
-                  rw [hv2, ha2] at hne2; dsimp only at hne2 ⊢
-                  cases hs2 : m₂.loadInt a₂ _ with
-                  | none => rw [hs2] at hne2; exact False.elim (hne2 rfl)
-                  | some i₂ =>
-                    rw [hs2] at hne2; dsimp only at hne2 ⊢
-                    cases hvi : argInfo nv env _ v with
-                    | none => rw [hvi] at hchk; cases hchk
-                    | some vi =>
-                      cases hai : argInfo nv env i64 a with
-                      | none => rw [hvi, hai] at hchk; cases hchk
-                      | some ai =>
-                        rw [hvi, hai] at hchk; dsimp only at hchk
-                        cases hst : checkStoreAddr cfg _ vi.kind ai.kind with
-                        | none => rw [hst] at hchk; cases hchk
-                        | some refK? =>
-                          rw [hst] at hchk
-                          have hv_rel := (argInfo_sound henv hvi hv1 hv2).1
-                          have ha_rel := (argInfo_sound henv hai ha1 ha2).1
-                          obtain ⟨hm', href⟩ :=
-                            store_reloc_sound hg hm hst hv_rel ha_rel hs1 hs2
-                          have henv' := henv.refineAddrRef ha1 ha2 href
-                          exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv' hm' hchk h1 hne2
+        peel1 h1 => v₁ hv1
+        peel1 h1 => a₁ ha1
+        peel1 h1 => i₁ hs1
+        peel1 hne2 => v₂ hv2
+        peel1 hne2 => a₂ ha2
+        peel1 hne2 => i₂ hs2
+        peel1 hchk => vi hvi
+        peel1 hchk => ai hai
+        peel1 hchk => refK? hst
+        have hv_rel := (argInfo_sound henv hvi hv1 hv2).1
+        have ha_rel := (argInfo_sound henv hai ha1 ha2).1
+        obtain ⟨hm', href⟩ := store_reloc_sound hg hm hst hv_rel ha_rel hs1 hs2
+        have henv' := henv.refineAddrRef ha1 ha2 href
+        exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv' hm' hchk h1 hne2
       | call f bs args k =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
-        cases ha1 : evalArgs vs₁ args with
-        | none => rw [ha1] at h1; cases h1
-        | some vargs₁ =>
-          rw [ha1] at h1; dsimp only at h1
-          cases hlook : lookupFn M f _ bs with
-          | none => rw [hlook] at h1; cases h1
-          | some calleeBody =>
-            rw [hlook] at h1; dsimp only at h1
-            cases hc1 : interpFlat M fuel [] (pushTup vargs₁ []) (reifyFunc calleeBody) m₁ with
-            | outOfFuel => rw [hc1] at h1; cases h1
-            | ub => rw [hc1] at h1; cases h1
-            | exit _ _ _ => rw [hc1] at h1; cases h1
-            | ok rets₁ m_mid₁ =>
-              rw [hc1] at h1
-              cases ha2 : evalArgs vs₂ args with
-              | none => rw [ha2] at hne2; exact False.elim (hne2 rfl)
-              | some vargs₂ =>
-                rw [ha2] at hne2; dsimp only at hne2 ⊢
-                rw [hlook] at hne2; dsimp only at hne2 ⊢
-                cases hsig : sigs f with
-                | none => rw [hsig] at hchk; cases hchk
-                | some sig =>
-                  rw [hsig] at hchk; dsimp only at hchk
-                  split at hchk
-                  · next hcond =>
-                    simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-                    rcases hcond with ⟨⟨_, _⟩, hsub⟩
-                    have hargs_rel := checkArgSubtypes_sound henv hsub ha1 ha2
-                    obtain ⟨hints_c, hc_chk⟩ := hcal f _ bs calleeBody sig hlook hsig
-                    dsimp only [Func.relocCheck, relocCheckFlat] at hc_chk
-                    split at hc_chk
-                    · obtain ⟨hid_c', hc_aux⟩ := Option.isSome_iff_exists.mp hc_chk
-                      have hne_c2 :
-                          interpFlat M fuel [] (pushTup vargs₂ [])
-                            (reifyFunc calleeBody) m₂ ≠ .ub := by
-                        intro hub; rw [hub] at hne2; exact hne2 rfl
-                      obtain ⟨rets₂, m_mid₂, hc2, hrets_rel, hm_mid⟩ :=
-                        relocCheckFlatAux_lockstep hcal hg fuel .nil (RelocEnvRel.init hargs_rel) hm
-                          hc_aux hc1 hne_c2
-                      rw [hc2] at hne2 ⊢
-                      have henv' := RelocEnvRel.pushRKinds henv hrets_rel
-                      exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv' hm_mid hchk h1 hne2
-                    · cases hc_chk
-                  · cases hchk
+        peel1 h1 => vargs₁ ha1
+        peel1 h1 => calleeBody hlook
+        cases hc1 : interpFlat M fuel [] (pushTup vargs₁ []) (reifyFunc calleeBody) m₁ with
+        | outOfFuel => rw [hc1] at h1; cases h1
+        | ub => rw [hc1] at h1; cases h1
+        | exit _ _ _ => rw [hc1] at h1; cases h1
+        | ok rets₁ m_mid₁ =>
+          rw [hc1] at h1
+          peel1 hne2 => vargs₂ ha2
+          rw [hlook] at hne2; dsimp only at hne2 ⊢
+          peel1 hchk => sig hsig
+          split at hchk
+          · next hcond =>
+            simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+            rcases hcond with ⟨⟨_, _⟩, hsub⟩
+            have hargs_rel := checkArgSubtypes_sound henv hsub ha1 ha2
+            obtain ⟨hints_c, hc_chk⟩ := hcal f _ bs calleeBody sig hlook hsig
+            dsimp only [Func.relocCheck, relocCheckFlat] at hc_chk
+            split at hc_chk
+            · obtain ⟨hid_c', hc_aux⟩ := Option.isSome_iff_exists.mp hc_chk
+              have hne_c2 :
+                  interpFlat M fuel [] (pushTup vargs₂ [])
+                    (reifyFunc calleeBody) m₂ ≠ .ub := by
+                intro hub; rw [hub] at hne2; exact hne2 rfl
+              obtain ⟨rets₂, m_mid₂, hc2, hrets_rel, hm_mid⟩ :=
+                relocCheckFlatAux_lockstep hcal hg fuel .nil (RelocEnvRel.init hargs_rel) hm
+                  hc_aux hc1 hne_c2
+              rw [hc2] at hne2 ⊢
+              have henv' := RelocEnvRel.pushRKinds henv hrets_rel
+              exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv' hm_mid hchk h1 hne2
+            · cases hc_chk
+          · cases hchk
       | jnz c t e =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
-        cases hc1 : evalArg vs₁ c with
-        | none => rw [hc1] at h1; cases h1
-        | some b₁ =>
-          rw [hc1] at h1
-          cases hc2 : evalArg vs₂ c with
-          | none => rw [hc2] at hne2; exact False.elim (hne2 rfl)
-          | some b₂ =>
-            rw [hc2] at hne2
-            cases hci : argInfo nv env .bool c with
-            | none => rw [hci] at hchk; cases hchk
-            | some ci =>
-              rw [hci] at hchk; dsimp only at hchk
+        peel1 h1 => b₁ hc1
+        peel1 hne2 => b₂ hc2
+        peel1 hchk => ci hci
+        split at hchk
+        · next hsc =>
+          obtain ⟨hcv, _, hcb⟩ := argInfo_sound henv hci hc1 hc2
+          have hb_eq : b₁ = b₂ := by
+            cases hk : ci.kind <;> rw [hk] at hsc hcv <;> simp [RKind.isScal] at hsc
+            exact hcv.1
+          subst hb_eq
+          obtain ⟨ht_refs, hf_refs, hkb⟩ := hcb rfl
+          simp only [cast_eq] at ht_refs hf_refs hkb
+          cases hkn : ci.knownBool with
+          | some b =>
+            rw [hkn] at hchk
+            have hb_val : b₁ = b := hkb b hkn
+            subst hb_val
+            cases b₁ with
+            | true =>
+              dsimp only at hchk h1 hne2 ⊢
               split at hchk
-              · next hsc =>
-                obtain ⟨hcv, _, hcb⟩ := argInfo_sound henv hci hc1 hc2
-                have hb_eq : b₁ = b₂ := by
-                  cases hk : ci.kind <;> rw [hk] at hsc hcv <;> simp [RKind.isScal] at hsc
-                  exact hcv.1
-                subst hb_eq
-                obtain ⟨ht_refs, hf_refs, hkb⟩ := hcb rfl
-                simp only [cast_eq] at ht_refs hf_refs hkb
-                cases hkn : ci.knownBool with
-                | some b =>
-                  rw [hkn] at hchk
-                  have hb_val : b₁ = b := hkb b hkn
-                  subst hb_val
-                  cases b₁ with
-                  | true =>
-                    dsimp only at hchk h1 hne2 ⊢
-                    split at hchk
-                    · exact relocCheckFlatAux_lockstep hcal hg fuel hfr
-                        (henv.refineBranchRefs (ht_refs rfl)) hm hchk h1 hne2
-                    · cases hchk
-                  | false =>
-                    dsimp only at hchk h1 hne2 ⊢
-                    split at hchk
-                    · exact relocCheckFlatAux_lockstep hcal hg fuel hfr
-                        (henv.refineBranchRefs (hf_refs rfl)) hm hchk h1 hne2
-                    · cases hchk
-                | none =>
-                  rw [hkn] at hchk; dsimp only at hchk
-                  cases ht : relocCheckFlatAux cfg sigs hints retKinds ls_chk nv
-                      (applyBranchRefs env ci.trueRefs) hid t with
-                  | none => rw [ht] at hchk; cases hchk
-                  | some hid1 =>
-                    rw [ht] at hchk
-                    cases b₁ with
-                    | true =>
-                      dsimp only at h1 hne2 ⊢
-                      exact relocCheckFlatAux_lockstep hcal hg fuel hfr
-                        (henv.refineBranchRefs (ht_refs rfl)) hm ht h1 hne2
-                    | false =>
-                      dsimp only at h1 hne2 ⊢
-                      exact relocCheckFlatAux_lockstep hcal hg fuel hfr
-                        (henv.refineBranchRefs (hf_refs rfl)) hm hchk h1 hne2
+              · exact relocCheckFlatAux_lockstep hcal hg fuel hfr
+                  (henv.refineBranchRefs (ht_refs rfl)) hm hchk h1 hne2
               · cases hchk
+            | false =>
+              dsimp only at hchk h1 hne2 ⊢
+              split at hchk
+              · exact relocCheckFlatAux_lockstep hcal hg fuel hfr
+                  (henv.refineBranchRefs (hf_refs rfl)) hm hchk h1 hne2
+              · cases hchk
+          | none =>
+            rw [hkn] at hchk; dsimp only at hchk
+            peel1 hchk => hid1 ht
+            cases b₁ with
+            | true =>
+              dsimp only at h1 hne2 ⊢
+              exact relocCheckFlatAux_lockstep hcal hg fuel hfr
+                (henv.refineBranchRefs (ht_refs rfl)) hm ht h1 hne2
+            | false =>
+              dsimp only at h1 hne2 ⊢
+              exact relocCheckFlatAux_lockstep hcal hg fuel hfr
+                (henv.refineBranchRefs (hf_refs rfl)) hm hchk h1 hne2
+        · cases hchk
       | jump j args =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
-        cases ha1 : evalArgs vs₁ args with
-        | none => rw [ha1] at h1; cases h1
-        | some vargs₁ =>
-          rw [ha1] at h1; dsimp only at h1
-          cases ha2 : evalArgs vs₂ args with
-          | none => rw [ha2] at hne2; exact False.elim (hne2 rfl)
-          | some vargs₂ =>
-            rw [ha2] at hne2; dsimp only at hne2 ⊢
-            cases hlk : lookupLabelSpec ls_chk j with
-            | none => rw [hlk] at hchk; cases hchk
-            | some spec =>
-              rcases spec with ⟨ts', ks⟩
-              rw [hlk] at hchk; dsimp only at hchk
-              split at hchk
-              · next hcond =>
-                simp only [Bool.and_eq_true, Ty.listBeq_iff_eq, beq_iff_eq] at hcond
-                rcases hcond with ⟨⟨rfl, _⟩, hsub⟩
-                obtain ⟨b, vs_tgt₁, vs_tgt₂, ls_tgt₁, ls_tgt₂, ls_tgt_chk, nv_f, env_f,
-                  hid_b, hid_b', hll1, hll2, _, henv_f, hfr_tgt, hbchk⟩ := hfr.lookup hlk
-                rw [hll1] at h1; rw [hll2] at hne2 ⊢; dsimp only at h1 hne2 ⊢
-                cases hdec : listTyDecEq ts' ts' with
-                | isFalse hne => exact False.elim (hne rfl)
-                | isTrue heq =>
-                  rw [hdec] at h1 hne2; dsimp only at h1 hne2 ⊢
-                  have hargs_rel := checkArgSubtypes_sound henv hsub ha1 ha2
-                  have henv_tgt := RelocEnvRel.pushRKinds henv_f hargs_rel
-                  exact relocCheckFlatAux_lockstep hcal hg fuel hfr_tgt henv_tgt hm hbchk h1 hne2
-              · cases hchk
+        peel1 h1 => vargs₁ ha1
+        peel1 hne2 => vargs₂ ha2
+        peel1 hchk => spec hlk
+        rcases spec with ⟨ts', ks⟩
+        split at hchk
+        · next hcond =>
+          simp only [Bool.and_eq_true, Ty.listBeq_iff_eq, beq_iff_eq] at hcond
+          rcases hcond with ⟨⟨rfl, _⟩, hsub⟩
+          obtain ⟨b, vs_tgt₁, vs_tgt₂, ls_tgt₁, ls_tgt₂, ls_tgt_chk, nv_f, env_f,
+            hid_b, hid_b', hll1, hll2, _, henv_f, hfr_tgt, hbchk⟩ := hfr.lookup hlk
+          rw [hll1] at h1; rw [hll2] at hne2 ⊢; dsimp only at h1 hne2 ⊢
+          cases hdec : listTyDecEq ts' ts' with
+          | isFalse hne => exact False.elim (hne rfl)
+          | isTrue heq =>
+            rw [hdec] at h1 hne2; dsimp only at h1 hne2 ⊢
+            have hargs_rel := checkArgSubtypes_sound henv hsub ha1 ha2
+            have henv_tgt := RelocEnvRel.pushRKinds henv_f hargs_rel
+            exact relocCheckFlatAux_lockstep hcal hg fuel hfr_tgt henv_tgt hm hbchk h1 hne2
+        · cases hchk
       | ret vs' =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
-        cases ha1 : evalArgs vs₁ vs' with
-        | none => rw [ha1] at h1; cases h1
-        | some rets₁ =>
-          rw [ha1] at h1; cases h1
-          cases ha2 : evalArgs vs₂ vs' with
-          | none => rw [ha2] at hne2; exact False.elim (hne2 rfl)
-          | some rets₂ =>
-            dsimp only
-            split at hchk
-            · next hcond =>
-              simp only [Bool.and_eq_true] at hcond
-              exact ⟨rets₂, m₂, rfl, checkArgSubtypes_sound henv hcond.2 ha1 ha2, hm⟩
-            · cases hchk
+        peel1 h1 => rets₁ ha1
+        cases h1
+        peel1 hne2 => rets₂ ha2
+        split at hchk
+        · next hcond =>
+          simp only [Bool.and_eq_true] at hcond
+          exact ⟨rets₂, m₂, rfl, checkArgSubtypes_sound henv hcond.2 ha1 ha2, hm⟩
+        · cases hchk
       | exit f args =>
         dsimp only [interpFlat] at h1
         cases he : evalArgs vs₁ args <;> rw [he] at h1 <;> cases h1
@@ -590,19 +500,12 @@ theorem relocCheckFlatAux_lockstep {cfg : RelocCfg} {sigs : SigLookup} {M : Modu
       | group bodies k =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
-        cases hps : pushLabelSpecs hints _ hid [] with
-        | none => rw [hps] at hchk; cases hchk
-        | some frame =>
-          rw [hps] at hchk; dsimp only at hchk
-          cases hb : relocCheckBlocksAux cfg sigs hints retKinds (frame :: ls_chk) nv env
-              hid (hid + _) bodies with
-          | none => rw [hb] at hchk; cases hchk
-          | some hid2 =>
-            rw [hb] at hchk
-            have hent := relocCheckBlocksAux_entriesRel hps hb
-            have hfr' := RelocFramesRel.cons (pushTBlocks bodies []) vs₁ vs₂ frame ls₁ ls₂
-              ls_chk nv env henv hent hfr
-            exact relocCheckFlatAux_lockstep hcal hg fuel hfr' henv hm hchk h1 hne2
+        peel1 hchk => frame hps
+        peel1 hchk => hid2 hb
+        have hent := relocCheckBlocksAux_entriesRel hps hb
+        have hfr' := RelocFramesRel.cons (pushTBlocks bodies []) vs₁ vs₂ frame ls₁ ls₂
+          ls_chk nv env henv hent hfr
+        exact relocCheckFlatAux_lockstep hcal hg fuel hfr' henv hm hchk h1 hne2
 
 /-! ## 3. Function- & Module-Level Soundness (`FnRelocLockstep`, `FnRelocOK`) -/
 

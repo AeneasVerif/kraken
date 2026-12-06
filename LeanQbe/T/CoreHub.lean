@@ -38,6 +38,7 @@ public import LeanQbe.T.DceParam
 public import LeanQbe.T.DceParamLemmas
 public import LeanQbe.T.DebugAsmCommon
 public import LeanQbe.T.Det.ClaimTypes
+public import LeanQbe.T.Det.DetTactics
 public import LeanQbe.T.Det.FlatInterpDet
 public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Det.InlineDet

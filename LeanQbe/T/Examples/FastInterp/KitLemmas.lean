@@ -7,10 +7,12 @@ module
 public import LeanQbe.T.Examples.FastInterp.Kit
 public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Det.ClaimTypes
+public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Logic.Bytes
 public import Kraken.Mem
 public import Kraken.Separation
+import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.MemLemmas
 
@@ -494,17 +496,14 @@ public theorem fiInnerPlacement_disjoint {len1 len2 outlen : Nat}
   have hin16 : fiInnerInPtr.toNat = 16 := rfl
   rw [hin16, hw_nat]; omega
 
-/-! ## 6. Shared Wrapper-Proof & Determinism-Bridge Helpers -/
+/-! ## 6. Shared FastInterp Wrapper & Determinism Bridge Helpers -/
 
+/-- `BitVec.ofNat 64 n - 16#64 = BitVec.ofNat 64 (n - 16)` whenever `16 ≤ n < 2^64`. -/
 public theorem bv64_sub16_ofNat {n : Nat} (h16 : 16 ≤ n) (hlt : n < 2 ^ 64) :
-    BitVec.ofNat 64 n - 16#64 = BitVec.ofNat 64 (n - 16) := by
-  apply BitVec.eq_of_toNat_eq
-  have hn : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  have hle : (16#64 : BitVec 64) ≤ BitVec.ofNat 64 n :=
-    BitVec.le_def.mpr (by rw [hn]; exact h16)
-  rw [BitVec.toNat_sub_of_le hle, hn, show (16#64 : BitVec 64).toNat = 16 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    BitVec.ofNat 64 n - 16#64 = BitVec.ofNat 64 (n - 16) :=
+  LeanQbe.T.DetGrind.bv64_sub16_ofNat_lt h16 hlt
 
+/-- Alignment-pad subtraction `n - (fiAlign64Bv po - po)` as `BitVec.ofNat 64`. -/
 public theorem bv64_sub_pad_of_le {po n : BitVec 64}
     (hfit : po.toNat + n.toNat < 2 ^ 64) (hle : (fiAlign64Bv po - po).toNat ≤ n.toNat) :
     n - (fiAlign64Bv po - po) = BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) := by
@@ -514,6 +513,7 @@ public theorem bv64_sub_pad_of_le {po n : BitVec 64}
   rw [BitVec.toNat_sub_of_le hle_bv, hsub, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt (by have := n.isLt; omega)]
 
+/-- Canonical `(0, len1, len1, len2, len1+len2, n)` no-wrap bound for `fiPtrOut len1 len2`. -/
 public theorem fiCanon_po_n_fit {len1 len2 n : Nat} (hfit : len1 + len2 + n < 2 ^ 64) :
     (fiPtrOut len1 len2).toNat + (BitVec.ofNat 64 n).toNat < 2 ^ 64 := by
   unfold fiPtrOut
@@ -521,10 +521,12 @@ public theorem fiCanon_po_n_fit {len1 len2 n : Nat} (hfit : len1 + len2 + n < 2 
     Nat.mod_eq_of_lt (by omega)]
   exact hfit
 
+/-- Boolean `!xs.elem s` implies list non-membership `s ∉ xs`. -/
 public theorem not_mem_of_elem_false {xs : List String} {s : String} (h : !xs.elem s = true) :
     s ∉ xs := by
   intro hm; rw [List.elem_eq_true_of_mem hm] at h; cases h
 
+/-- Carve a prefix sub-region `wcap.toNat ≤ avail` out of `region w avail`. -/
 public theorem region_carve_split {w wcap : BitVec 64} {avail : Nat}
     (hle : wcap.toNat ≤ avail) (havail : avail ≤ 2 ^ 64) :
     region w avail = (region w wcap.toNat ⋆ region (w + wcap) (avail - wcap.toNat)) := by
@@ -532,32 +534,69 @@ public theorem region_carve_split {w wcap : BitVec 64} {avail : Nat}
   conv => lhs; rw [heq]
   rw [region_split (by omega), BitVec.ofNat_toNat, BitVec.setWidth_eq]
 
+/-- Coerce `x.toBitVec = y` (`UInt64`, `BitVec 64`) into `x = UInt64.ofBitVec y`. -/
 public theorem u64_eq_of_bv64 {x : UInt64} {y : BitVec 64} (h : x.toBitVec = y) :
     x = UInt64.ofBitVec y :=
   congrArg UInt64.ofBitVec h
 
+/-- Recover function-name equality `K.fns.map Fn.name = M.fns.map Fn.name` from `Fn.sig` eq. -/
 public theorem names_eq_of_fnSigs_eq {K M : Module}
     (hSigs : K.fns.map Fn.sig = M.fns.map Fn.sig) :
     K.fns.map Fn.name = M.fns.map Fn.name := by
   have := congrArg (List.map Prod.fst) hSigs
   simpa [List.map_map, Function.comp_def, Fn.sig] using this
 
+/-- Lookup byte `i < bs.length` under `(bytes p bs ⋆ R) m`. -/
 public theorem bytesAt_get?_of_sep {p : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes p bs ⋆ R) m) {i : Nat} (hi : i < bs.length) :
-    m.get? (p + BitVec.ofNat 64 i) = some bs[i] := by
-  rw [sep_iff] at hm
-  rcases hm with ⟨_, rf, hu, hdj, rfl, _⟩
-  have hnot : p + BitVec.ofNat 64 i ∉ rf := by
-    intro hmr
-    have hbot := Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hdj (p + BitVec.ofNat 64 i)
-    rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff] at hbot
-    exact hbot ⟨(mem_At_iff bs p _).mpr ⟨i, hi, rfl⟩, hmr⟩
-  rw [← hu]
-  change ((bs.At p).union rf)[p + BitVec.ofNat 64 i]? = _
-  rw [Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union,
-    Std.ExtHashMap.getElem?_eq_none hnot, Option.none_or,
-    ← Std.ExtHashMap.get?_eq_getElem?, get?_At_idx bs p i (by omega) hlen,
-    List.getElem?_eq_getElem hi]
+    m.get? (p + BitVec.ofNat 64 i) = some bs[i] :=
+  LeanQbe.T.DetGrind.bytesAt_get?_of_sep hlen hm hi
+
+/-- Extract `bs` out of `mem'` via `MemRefines mem' m'` and `(bytes p bs ⋆ R) m'`. -/
+public theorem memRefines_extract_of_bytes {mem' : ByteArray} {m' : Mem 64}
+    {p : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop}
+    (href : _root_.LeanQbe.T.FastInterp.MemRefines mem' m') (hsz : mem'.size < USize.size)
+    (hfit : p.toNat + bs.length ≤ mem'.size)
+    (hm : (bytes p bs ⋆ R) m') :
+    (mem'.extract p.toNat (p.toNat + bs.length)).data.toList = bs := by
+  have husize : USize.size ≤ 2 ^ 64 := USize.size_le
+  have hlen64 : bs.length ≤ 2 ^ 64 := by omega
+  have hex_eq : (mem'.extract p.toNat (p.toNat + bs.length)).data.toList =
+      (mem'.data.toList.drop p.toNat).take bs.length := by
+    rw [ByteArray.data_extract, Array.toList_extract, List.extract_eq_take_drop,
+      Nat.add_sub_cancel_left]
+  rw [hex_eq]
+  have hlen_ex : ((mem'.data.toList.drop p.toNat).take bs.length).length = bs.length := by
+    rw [List.length_take, List.length_drop, Array.length_toList]
+    change min bs.length (mem'.size - p.toNat) = bs.length
+    omega
+  apply List.ext_getElem hlen_ex
+  intro i hi1 hi2
+  rw [List.getElem_take, List.getElem_drop]
+  have hget : m'.get? (p + BitVec.ofNat 64 i) = some (bs[i]'hi2) :=
+    bytesAt_get?_of_sep hlen64 hm hi2
+  obtain ⟨hlt, hbyte⟩ := href (p + BitVec.ofNat 64 i) (bs[i]'hi2) hget
+  have htoNat : (p + BitVec.ofNat 64 i).toNat = p.toNat + i := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega)]
+  have hlt1 : p.toNat + i < mem'.data.size := by change p.toNat + i < mem'.size; omega
+  have hidx : mem'.data.toList[p.toNat + i]'(by rw [Array.length_toList]; exact hlt1) =
+      mem'[((p + BitVec.ofNat 64 i).toNat)]'hlt := by
+    change mem'.data[p.toNat + i]'hlt1 = mem'.data[(p + BitVec.ofNat 64 i).toNat]'hlt
+    congr 1; exact htoNat.symm
+  exact hidx.trans hbyte
+
+/-- Concatenate adjacent separated byte blocks `(bytes p xs ⋆ bytes (p + xs.length) ys ⋆ R)`. -/
+public theorem bytes_join_sep {p : BitVec 64} {xs ys : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hlen : xs.length + ys.length ≤ 2 ^ 64)
+    (hm : (bytes p xs ⋆ bytes (p + BitVec.ofNat 64 xs.length) ys ⋆ R) m) :
+    (bytes p (xs ++ ys) ⋆ R) m := by
+  have happ : Eq ((xs ++ ys).At p) = Eq (xs.At p) ⋆ Eq (ys.At (p + BitVec.ofNat 64 xs.length)) :=
+    Mem.At_append_sep xs ys p hlen
+  unfold bytes at hm ⊢
+  rw [happ]
+  exact sep_cast hm (by ac_rfl)
 
 end LeanQbe.T.Examples.FastInterp

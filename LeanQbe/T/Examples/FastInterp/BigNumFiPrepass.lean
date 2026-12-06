@@ -341,11 +341,8 @@ private theorem bignumFi_wp (Γ : Env)
     rw [BitVec.ult, decide_eq_false_iff_not, hlen1,
       show (16#64 : BitVec 64).toNat = 16 from rfl] at hge
     have h16 : 16 ≤ bs1.length := by omega
-    have hb1_eq : BitVec.ofNat 64 bs1.length - 16 = BitVec.ofNat 64 (bs1.length - 16) := by
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hlen1]; exact h16)), hlen1,
-        show (16 : BitVec 64).toNat = 16 from rfl, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega)]
+    have hb1_eq : BitVec.ofNat 64 bs1.length - 16 = BitVec.ofNat 64 (bs1.length - 16) :=
+      bv64_sub16_ofNat h16 hbs1_lt
     have hb1_nat : (BitVec.ofNat 64 bs1.length - 16).toNat = bs1.length - 16 := by
       rw [hb1_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     refine ⟨fun hbad1 => ?_, fun hok1 => ?_⟩
@@ -384,12 +381,8 @@ private theorem bignumFi_wp (Γ : Env)
           have hsub_pad : n - (fiAlign64Bv (fiPtrOut bs1.length bs2.length) -
               fiPtrOut bs1.length bs2.length) =
               BitVec.ofNat 64 (n.toNat - fiAlign64PadNat (bs1.length + bs2.length)) := by
-            have hsn := fiAlign64Bv_sub_toNat_of_le hpo_fit hle
-            have hleb : fiAlign64Bv (fiPtrOut bs1.length bs2.length) -
-                fiPtrOut bs1.length bs2.length ≤ n := BitVec.le_def.mpr hle
-            apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_sub_of_le hleb, hsn, hpo_nat, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by have := n.isLt; omega)]
+            rw [← hpo_nat]
+            exact bv64_sub_pad_of_le hpo_fit hle
           have hpay_len : (FiHdr.payload bs1).length = bs1.length - 16 := by
             simp [FiHdr.payload, fiHdrSize]
           have hpay_len8 : (FiHdr.payload bs1).length % 8 = 0 := by rw [hpay_len]; exact hok1

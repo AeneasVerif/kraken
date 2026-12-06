@@ -213,52 +213,6 @@ public theorem kissatFiObs_eq_list (len1 len2 : Nat) (rc : UInt64) (out : ByteAr
   · simp only [h10, Bool.false_eq_true, ↓reduceIte]
     exact ⟨trivial, rfl⟩
 
-public theorem memRefines_extract_of_bytes {mem' : ByteArray} {m' : Mem 64}
-    {p : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop}
-    (href : MemRefines mem' m') (hsz : mem'.size < USize.size)
-    (hfit : p.toNat + bs.length ≤ mem'.size)
-    (hm : (bytes p bs ⋆ R) m') :
-    (mem'.extract p.toNat (p.toNat + bs.length)).data.toList = bs := by
-  have husize : USize.size ≤ 2 ^ 64 := USize.size_le
-  have hlen64 : bs.length ≤ 2 ^ 64 := by omega
-  have hex_eq : (mem'.extract p.toNat (p.toNat + bs.length)).data.toList =
-      (mem'.data.toList.drop p.toNat).take bs.length := by
-    rw [ByteArray.data_extract, Array.toList_extract, List.extract_eq_take_drop,
-      Nat.add_sub_cancel_left]
-  rw [hex_eq]
-  have hlen_ex : ((mem'.data.toList.drop p.toNat).take bs.length).length = bs.length := by
-    rw [List.length_take, List.length_drop, Array.length_toList]
-    change min bs.length (mem'.size - p.toNat) = bs.length
-    omega
-  apply List.ext_getElem hlen_ex
-  intro i hi1 hi2
-  rw [List.getElem_take, List.getElem_drop]
-  have hget : m'.get? (p + BitVec.ofNat 64 i) = some (bs[i]'hi2) :=
-    bytesAt_get?_of_sep hlen64 hm hi2
-  obtain ⟨hlt, hbyte⟩ := href (p + BitVec.ofNat 64 i) (bs[i]'hi2) hget
-  have htoNat : (p + BitVec.ofNat 64 i).toNat = p.toNat + i := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  have hlt1 : p.toNat + i < mem'.data.size := by
-    change p.toNat + i < mem'.size; omega
-  have hidx : mem'.data.toList[p.toNat + i]'(by
-      rw [Array.length_toList]; exact hlt1) =
-      mem'[((p + BitVec.ofNat 64 i).toNat)]'hlt := by
-    change mem'.data[p.toNat + i]'hlt1 = mem'.data[(p + BitVec.ofNat 64 i).toNat]'hlt
-    congr 1; exact htoNat.symm
-  exact hidx.trans hbyte
-
-private theorem bytes_join_sep {p : BitVec 64} {xs ys : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hlen : xs.length + ys.length ≤ 2 ^ 64)
-    (hm : (bytes p xs ⋆ bytes (p + BitVec.ofNat 64 xs.length) ys ⋆ R) m) :
-    (bytes p (xs ++ ys) ⋆ R) m := by
-  have happ : Eq ((xs ++ ys).At p) = Eq (xs.At p) ⋆ Eq (ys.At (p + BitVec.ofNat 64 xs.length)) :=
-    Mem.At_append_sep xs ys p hlen
-  unfold bytes at hm ⊢
-  rw [happ]
-  exact sep_cast hm (by ac_rfl)
-
 /-! ## 3. Lifting `kissat_solve_bytes` Across `kissat_solve_fi` + Outer Frame -/
 
 private theorem not_mem_kissat_fi_bool :

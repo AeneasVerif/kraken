@@ -157,7 +157,7 @@ private theorem filter_inDom012B_union_canon_drop {inPtr workPtr : BitVec 64}
             change vibesatWasmMemOff wInit.length - 3456 = ka - 3456; rw [← hka]
           rw [hs2]; omega
         · change _ = (workPtr + 3456#64) + BitVec.ofNat 64 (i - 3456)
-          rw [bv64_add_ofNat_assoc_bnd, show 3456 + (i - 3456) = i by omega]
+          rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (i - 3456) = i by omega]
   · rw [mem_At_iff, List.length_drop] at ha
     rcases ha with ⟨i, hi, rfl⟩
     have hka_nat : (workPtr + BitVec.ofNat 64 ka).toNat = workPtr.toNat + ka := by
@@ -336,7 +336,7 @@ private theorem memRel_vibesat_34 {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : Bit
           (workPtr + BitVec.ofNat 64 (ka + i)) =
         some ((w.drop ka)[i]'(by rw [List.length_drop, hwl]; exact hi)) := by
     intro workPtr w hwl hfit i hi
-    rw [← bv64_add_ofNat_assoc_bnd workPtr ka i,
+    rw [← LeanQbe.T.DetGrind.bv64_add_ofNat_assoc workPtr ka i,
       get?_At_idx (w.drop ka) (workPtr + BitVec.ofNat 64 ka) i
         (by have := hbuf₁.work_fit; omega)
         (by rw [List.length_drop, hwl]; have := hbuf₁.work_fit; omega),
@@ -369,7 +369,7 @@ private theorem memRel_vibesat_34 {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : Bit
     · refine ⟨4, by decide, ka + i - vibesatVmBaseOff wPost₁.length,
         by show _ < wPost₁.length - vibesatVmBaseOff wPost₁.length; omega, ?_, .inr rfl⟩
       simp only [show (4 : Nat) ≠ 3 by decide, ↓reduceIte]
-      rw [bv64_add_ofNat_assoc_bnd, bv64_add_ofNat_assoc_bnd]
+      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
       congr 1; exact BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_ofNat]; omega)
   have hfr_abs : ∀ r (hr : r < 5) sd (hsd : vibesatRelocCfg.struct? r = some sd) fr,
       fr ∈ sd.fieldRanges → False := fun r hr sd hsd fr hfr => by
@@ -398,7 +398,7 @@ private theorem memRel_vibesat_34 {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : Bit
         · have ho3 : o < vibesatVmBaseOff wPost₁.length - ka := ho
           change (m34_1.get? (workPtr₁ + BitVec.ofNat 64 ka + BitVec.ofNat 64 o)).isSome = true ↔
             (m34_2.get? (workPtr₂ + BitVec.ofNat 64 ka + BitVec.ofNat 64 o)).isSome = true
-          rw [bv64_add_ofNat_assoc_bnd, bv64_add_ofNat_assoc_bnd,
+          rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
             hloc rfl hm34_1_fit o (by omega), hloc hw_len.symm hm34_2_fit o (by omega)]
           simp only [Option.isSome_some]
         · have ho4 : o < wPost₁.length - vibesatVmBaseOff wPost₁.length := ho
@@ -406,7 +406,7 @@ private theorem memRel_vibesat_34 {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : Bit
               BitVec.ofNat 64 o)).isSome = true ↔
             (m34_2.get? (workPtr₂ + BitVec.ofNat 64 (vibesatVmBaseOff wPost₁.length) +
               BitVec.ofNat 64 o)).isSome = true
-          rw [bv64_add_ofNat_assoc_bnd, bv64_add_ofNat_assoc_bnd,
+          rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
             show vibesatVmBaseOff wPost₁.length + o =
               ka + (vibesatVmBaseOff wPost₁.length - ka + o) by omega,
             hloc rfl hm34_1_fit _ (by omega), hloc hw_len.symm hm34_2_fit _ (by omega)]
@@ -420,7 +420,7 @@ private theorem memRel_vibesat_34 {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : Bit
         · have ho3 : o < vibesatVmBaseOff wPost₁.length - ka := ho
           change m34_1.get? (workPtr₁ + BitVec.ofNat 64 ka + BitVec.ofNat 64 o) =
             m34_2.get? (workPtr₂ + BitVec.ofNat 64 ka + BitVec.ofNat 64 o)
-          rw [bv64_add_ofNat_assoc_bnd, bv64_add_ofNat_assoc_bnd,
+          rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
             hloc rfl hm34_1_fit o (by omega), hloc hw_len.symm hm34_2_fit o (by omega)]
           simp only [Option.some.injEq, List.getElem_drop]
           have hsc_v : isVibesatScalarOff wPost₁.length (ka + o) = true := by
@@ -449,7 +449,7 @@ private theorem memRel_vibesat_34 {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : Bit
               BitVec.ofNat 64 o) =
             m34_2.get? (workPtr₂ + BitVec.ofNat 64 (vibesatVmBaseOff wPost₁.length) +
               BitVec.ofNat 64 o)
-          rw [bv64_add_ofNat_assoc_bnd, bv64_add_ofNat_assoc_bnd,
+          rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
             show vibesatVmBaseOff wPost₁.length + o =
               ka + (vibesatVmBaseOff wPost₁.length - ka + o) by omega,
             hloc rfl hm34_1_fit _ (by omega), hloc hw_len.symm hm34_2_fit _ (by omega)]
@@ -533,9 +533,9 @@ private theorem memRel_vibesat_34 {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : Bit
               (by rw [List.length_append]; omega) (xs := w1) (ys := wVm0 ++ wRest)
             have h1 := bytes_append_sep_bnd (b1 := workPtr + BitVec.ofNat 64 offV) hvm0_l
               (by omega) (xs := wVm0) (ys := wRest)
-            rw [← List.append_assoc, hwD_app, bv64_add_ofNat_assoc_bnd,
+            rw [← List.append_assoc, hwD_app, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
               show ka + (offV - ka) = offV by omega] at h0
-            rw [bv64_add_ofNat_assoc_bnd] at h1
+            rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at h1
             have hEq : bytes (workPtr + BitVec.ofNat 64 offV) wVm0 =
                 cell64 (workPtr + BitVec.ofNat 64 offV) (workPtr + BitVec.ofNat 64 ka) := by
               rw [hvm0_eq]; rfl
@@ -604,9 +604,9 @@ public theorem memRel_vibesat_true_of_post
       DetBuffersFit inPtr workPtr cnfBytes.length ka ∧
       DisjointBytes inPtr cnfBytes.length workPtr ka := by
     intro inPtr workPtr wlen hb hd hle
-    have hwf_ka : workPtr.toNat + ka + 2 ^ 40 < 2 ^ 64 := by have := hb.2.2.2.2.1; omega
-    have hin_ka : cnfBytes.length + ka < 2 ^ 56 := by have := hb.2.2.2.2.2; omega
-    refine ⟨⟨hb.1, hb.2.1, hb.2.2.1, hb.2.2.2.1, hwf_ka, hin_ka⟩, ?_⟩
+    have hwf_ka : workPtr.toNat + ka + 2 ^ 40 < 2 ^ 64 := by have := hb.workHeadroom; omega
+    have hin_ka : cnfBytes.length + ka < 2 ^ 56 := by have := hb.tot56; omega
+    refine ⟨⟨hb.inNe0, hb.workNe0, hb.workAlign64, hb.inHeadroom, hwf_ka, hin_ka⟩, ?_⟩
     rcases hd with h | h | h | h <;> first
       | exact .inl h | exact .inr (.inl (by omega))
       | exact .inr (.inr (.inl h)) | exact .inr (.inr (.inr (by omega)))

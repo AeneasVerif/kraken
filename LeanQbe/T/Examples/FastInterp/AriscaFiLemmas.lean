@@ -209,11 +209,8 @@ private theorem arisca_check_fi_fresh_bool :
     !ariscaModule.names.elem "arisca_check_fi" = true := by
   t_kernel_rfl
 
-private theorem arisca_check_fi_fresh : "arisca_check_fi" ∉ ariscaModule.names := by
-  intro hmem
-  have h := arisca_check_fi_fresh_bool
-  rw [List.elem_eq_true_of_mem hmem] at h
-  cases h
+private theorem arisca_check_fi_fresh : "arisca_check_fi" ∉ ariscaModule.names :=
+  not_mem_of_elem_false arisca_check_fi_fresh_bool
 
 private theorem ariscaCheckBytesExtern_mem_sigs :
     ariscaCheckBytesExtern.sig ∈ ariscaModule.sigs :=
