@@ -8,6 +8,7 @@ public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.ByteArrayLE
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.SuperOpSpec
+public import LeanQbe.T.FastInterp.LimbKernel
 import Std.Data.HashMap
 
 /-!
@@ -28,14 +29,21 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.FastInterp
 
-/-- Packed 8-byte little-endian FastInterp program with deduplicated 64-bit constant pool and
-cold `Instr` fallback table (`0` proof dependencies, `M1`-clean). -/
+/-- Reserved secondary opcode for `LimbKernel` macro-op dispatch (`112`, outside `0..40` primary
+table so primary `stepPacked` stays at `<= 42` literals). -/
+public abbrev limbOpcode : UInt8 := 112
+
+/-- Packed 8-byte little-endian FastInterp program with deduplicated 64-bit constant pool,
+cold `Instr` fallback table, validated `LimbKernelDesc` side-table, and uninit-entry dirty-frame
+eligibility flag (`0` proof dependencies, `M1`-clean). -/
 public structure PackedProg where
   words : ByteArray
   consts : ByteArray
   cold : Array Instr
   fns : Array FnInfo
   fnNames : Array String
+  limbs : Array LimbKernelDesc := #[]
+  dirtyOk : Bool := false
   deriving Inhabited
 
 /-- Maximum packed bytecode size (`< 2^32`, guaranteeing `8 * code.size < 2^32 ≤ USize.size`). -/
@@ -304,15 +312,63 @@ Layout: `op:u8 | b1:u8 | b2:u8 | b3:u8 | imm32:u32` (with optional `b4` at `off+
   else
     none
 
-/-- Metadata validation for `PackedProg` against `Prog`. -/
+/-- Check that every slot read by `src` is marked live in liveness row `row`. -/
+@[expose] public def limbSrcSlotsLive (row : Array Bool) (src : LimbSrc) : Bool :=
+  match src with
+  | .zero => true
+  | .uncond ptr => row.getD ptr.toNat false
+  | .cond ptr len => row.getD ptr.toNat false && row.getD len.toNat false
+
+/-- Check that every input slot of `desc` is marked live at `desc.headerOff` in `row`. -/
+@[expose] public def limbDescSlotsLive (row : Array Bool) (desc : LimbKernelDesc) : Bool :=
+  row.getD desc.sIdx.toNat false &&
+  row.getD desc.sLim.toNat false &&
+  row.getD desc.sCarry.toNat false &&
+  row.getD desc.sOut.toNat false &&
+  limbSrcSlotsLive row desc.srcA &&
+  limbSrcSlotsLive row desc.srcB
+
+/-- Validate that `desc` is a verified `LimbKernel` inside `fn` (checking `checkFnLive`,
+`checkLimbKernelAt`, and header-entry slot liveness; does not require `checkKernelNoInteriorTargets`
+since rotated pre-header skip jumps target `exitOff`). -/
+@[expose] public def checkLimbDescInFn (P : Prog) (fn : FnInfo) (desc : LimbKernelDesc) : Bool :=
+  let slice := extractSlice P.code fn
+  if !slice.any isCarryInstr then false
+  else
+    let liveIn := computeLiveHints P.fns fn slice
+    checkFnLive P.fns fn slice liveIn &&
+    decide (checkLimbKernelAt P.fns fn slice liveIn desc.headerOff = some desc) &&
+    limbDescSlotsLive (liveIn.getD desc.headerOff #[]) desc
+
+@[expose] public def anyBelow (n : Nat) (p : Nat → Bool) : Bool :=
+  match n with
+  | 0 => false
+  | k + 1 => anyBelow k p || p k
+
+/-- Validate every `LimbKernelDesc` entry in the `PackedProg.limbs` side-table against `P`. -/
+@[expose] public def checkLimbSideTable (P : Prog) (limbs : Array LimbKernelDesc) : Bool :=
+  allBelow limbs.size fun i =>
+    match limbs[i]? with
+    | none => false
+    | some desc =>
+      anyBelow P.fns.size fun fnIdx =>
+        match P.fns[fnIdx]? with
+        | none => false
+        | some fn => checkLimbDescInFn P fn desc
+
+/-- Metadata validation for `PackedProg` against `Prog`, including `limbs` side-table validation
+and the `dirtyOk` uninit-entry liveness gate (`P.wf && progClosed P && checkProgLiveEntry P`). -/
 @[expose] public def checkMeta (P : Prog) (pp : PackedProg) : Bool :=
   decide (P.code.size < packCodeLimit) &&
   decide (pp.words.size == P.code.size * 8) &&
   decide (pp.consts.size % 8 == 0) &&
   decide (pp.consts.size < packWordsLimit) &&
   decide (pp.cold.size < packWordsLimit) &&
+  decide (pp.limbs.size < packWordsLimit) &&
   (pp.fns == P.fns) &&
-  (pp.fnNames == P.fnNames)
+  (pp.fnNames == P.fnNames) &&
+  checkLimbSideTable P pp.limbs &&
+  (!pp.dirtyOk || (P.wf && progClosed P && checkProgLiveEntry P))
 
 @[expose] public def checkLoop (P : Prog) (pp : PackedProg) (hm : checkMeta P pp = true)
     (i : Nat) : Bool :=
@@ -336,17 +392,65 @@ and exact `decodePacked` recovery of every instruction `P.code[pc]` (`0` axioms,
 
 /-! ## Structural Validator Soundness and Opcode Projection Lemmas -/
 
+private theorem pack_allBelow_iff (n : Nat) (p : Nat → Bool) :
+    allBelow n p = true ↔ ∀ i, i < n → p i = true := by
+  induction n with
+  | zero => simp [allBelow]
+  | succ k ih =>
+    simp only [allBelow, Bool.and_eq_true, ih]
+    constructor
+    · rintro ⟨h1, h2⟩ i hi
+      rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hlt | rfl
+      · exact h1 i hlt
+      · exact h2
+    · intro h
+      exact ⟨fun i hi => h i (Nat.lt_succ_of_lt hi), h k (Nat.lt_succ_self k)⟩
+
+private theorem pack_anyBelow_iff (n : Nat) (p : Nat → Bool) :
+    anyBelow n p = true ↔ ∃ i, i < n ∧ p i = true := by
+  induction n with
+  | zero => simp [anyBelow]
+  | succ k ih =>
+    simp only [anyBelow, Bool.or_eq_true, ih]
+    constructor
+    · rintro (⟨i, hi, hp⟩ | hp)
+      · exact ⟨i, Nat.lt_succ_of_lt hi, hp⟩
+      · exact ⟨k, Nat.lt_succ_self k, hp⟩
+    · rintro ⟨i, hi, hp⟩
+      rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hlt | rfl
+      · exact Or.inl ⟨i, hlt, hp⟩
+      · exact Or.inr hp
+
+public theorem checkLimbSideTable_sound {P : Prog} {limbs : Array LimbKernelDesc}
+    (h : checkLimbSideTable P limbs = true) {i : Nat} (hi : i < limbs.size) :
+    ∃ (fnIdx : Nat) (hfn : fnIdx < P.fns.size),
+      let fn := P.fns[fnIdx]'hfn
+      let slice := extractSlice P.code fn
+      let liveIn := computeLiveHints P.fns fn slice
+      checkFnLive P.fns fn slice liveIn = true ∧
+      checkLimbKernelAt P.fns fn slice liveIn (limbs[i]'hi).headerOff = some (limbs[i]'hi) ∧
+      limbDescSlotsLive (liveIn.getD (limbs[i]'hi).headerOff #[]) (limbs[i]'hi) = true := by
+  have hall := (pack_allBelow_iff limbs.size _).mp h i hi
+  rw [Array.getElem?_eq_getElem hi] at hall
+  obtain ⟨fnIdx, hfn, hmatch⟩ := (pack_anyBelow_iff P.fns.size _).mp hall
+  rw [Array.getElem?_eq_getElem hfn] at hmatch
+  dsimp only [checkLimbDescInFn] at hmatch
+  split at hmatch
+  · cases hmatch
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at hmatch
+    exact ⟨fnIdx, hfn, hmatch.1.1, hmatch.1.2, hmatch.2⟩
+
 public theorem checkMeta_code_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     P.code.size < packCodeLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.1.1.1
+  exact h.1.1.1.1.1.1.1.1.1
 
 public theorem checkMeta_words_size {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.words.size = P.code.size * 8 := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-  exact h.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.1.2
 
 public theorem checkMeta_words_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.words.size < packWordsLimit := by
@@ -360,31 +464,52 @@ public theorem checkMeta_consts_mod {P : Prog} {pp : PackedProg} (h : checkMeta 
     pp.consts.size % 8 = 0 := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-  exact h.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.2
 
 public theorem checkMeta_consts_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.consts.size < packWordsLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.2
+  exact h.1.1.1.1.1.1.2
 
 public theorem checkMeta_cold_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.cold.size < packWordsLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.2
+  exact h.1.1.1.1.1.2
+
+public theorem checkMeta_limbs_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
+    pp.limbs.size < packWordsLimit := by
+  unfold checkMeta at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h.1.1.1.1.2
 
 public theorem checkMeta_fns_eq {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.fns = P.fns := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1.2
+  exact h.1.1.1.2
 
 public theorem checkMeta_fnNames_eq {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.fnNames = P.fnNames := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
-  exact h.2
+  exact h.1.1.2
+
+public theorem checkMeta_limbs_valid {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
+    checkLimbSideTable P pp.limbs = true := by
+  unfold checkMeta at h
+  simp only [Bool.and_eq_true] at h
+  exact h.1.2
+
+public theorem checkMeta_dirtyOk_sound {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true)
+    (hdir : pp.dirtyOk = true) :
+    P.wf = true ∧ progClosed P = true ∧ checkProgLiveEntry P = true := by
+  unfold checkMeta at h
+  simp only [Bool.and_eq_true, Bool.or_eq_true, hdir, Bool.not_true] at h
+  rcases h.2 with hf | hok
+  · cases hf
+  · exact ⟨hok.1.1, hok.1.2, hok.2⟩
 
 private theorem checkLoop_sound (P : Prog) (pp : PackedProg) (hm : checkMeta P pp = true) :
     ∀ i : Nat, checkLoop P pp hm i = true →
@@ -906,6 +1031,9 @@ public def packProg (P : Prog) : PackedProg := Id.run do
         return w
     else
       st.words
-  return ⟨words, st.consts, st.cold, P.fns, P.fnNames⟩
+  let limbs := (recognizeProgLimbKernels P).map Prod.snd
+  let limbsOk := if checkLimbSideTable P limbs then limbs else #[]
+  let dirtyOk := P.wf && progClosed P && checkProgLiveEntry P
+  return ⟨words, st.consts, st.cold, P.fns, P.fnNames, limbsOk, dirtyOk⟩
 
 end LeanQbe.T.FastInterp
