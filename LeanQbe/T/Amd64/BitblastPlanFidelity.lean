@@ -8,6 +8,7 @@ public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
 public import LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked
+import LeanQbe.T.Examples.Kissat.Proofs.Full
 import LeanQbe.T.Amd64.KissatAbi
 import LeanQbe.T.FlatLemmas
 

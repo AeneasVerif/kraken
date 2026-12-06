@@ -23,7 +23,6 @@ namespace LeanQbe.T.Amd64.BitblastKbNv
 
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.BitblastPlanFidelity
 open LeanQbe.T.Amd64.Examples.BenchWindow
-open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
 open LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked

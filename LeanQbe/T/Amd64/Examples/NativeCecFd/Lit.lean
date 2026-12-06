@@ -27,6 +27,18 @@ public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc12
 public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc13
 public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc14
 public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc15
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc16
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc17
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc18
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc19
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc20
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc21
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc22
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc23
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc24
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc25
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc26
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc27
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Meta
@@ -50,6 +62,18 @@ meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc12
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc13
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc14
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc15
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc16
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc17
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc18
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc19
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc20
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc21
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc22
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc23
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc24
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc25
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc26
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc27
 
 /-!
 # Pass-2 Literal Assembly for X64 `NativeCecFd` (`56` Shards)

@@ -577,6 +577,8 @@ public import LeanQbe.T.Examples.Cec.FrontDoorLinkedBridge
 public import LeanQbe.T.Examples.Cec.HybLink
 public import LeanQbe.T.Examples.Cec.HybLinkedPlanBridge
 public import LeanQbe.T.Examples.Cec.KissatLink
+public import LeanQbe.T.Examples.Cec.KissatLinkMod
+public import LeanQbe.T.Examples.Cec.KissatLinkSpec
 public import LeanQbe.T.Examples.Cec.KittenPlanBridge
 public import LeanQbe.T.Examples.Cec.LinkedPlanBridge
 public import LeanQbe.T.Examples.Cec.Model.Checker

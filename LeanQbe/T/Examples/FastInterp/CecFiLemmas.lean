@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.FastInterp.CecFi
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.Cec.KissatLink
+public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Native.CecFrontDoorProc
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Frontend.C0.ProjectElab
