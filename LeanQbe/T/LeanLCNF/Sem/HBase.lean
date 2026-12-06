@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.LeanLCNF.Basic
 public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Sem.GrindAttr
 public import LeanQbe.T.LeanLCNF.Sem.SpecNorm
 public import LeanQbe.T.LinkLfp
 public import LeanQbe.T.WPLemmas
@@ -107,6 +108,17 @@ abbrev HValEnv : Type := Nat → Option (LcTy × Word)
 @[expose] def HValEnv.set (ρ : HValEnv) (x : Nat) (ty : LcTy) (w : Word) : HValEnv :=
   fun i => if i = x then some (ty, w) else ρ i
 
+@[scoped grind =] theorem hValEnv_empty_apply (x : Nat) : HValEnv.empty x = none := rfl
+
+@[scoped grind =] theorem hValEnv_set_self (ρ : HValEnv) (x : Nat) (ty : LcTy) (w : Word) :
+    (ρ.set x ty w) x = some (ty, w) := by
+  simp [HValEnv.set]
+
+@[scoped grind =] theorem hValEnv_set_ne (ρ : HValEnv) {x y : Nat} (hne : y ≠ x)
+    (ty : LcTy) (w : Word) :
+    (ρ.set x ty w) y = ρ y := by
+  simp [HValEnv.set, hne]
+
 /-- Bind parameters left-to-right (matching `LCtx.bindAll`). -/
 @[expose] def HValEnv.bindAll (ρ : HValEnv) : List LcParam → List Word → HValEnv
   | p :: ps, w :: ws => (ρ.set p.id p.ty w).bindAll ps ws
@@ -125,6 +137,12 @@ abbrev HValEnv : Type := Nat → Option (LcTy × Word)
 @[expose] def HValEnv.evalArgOwn (ρ : HValEnv) : LcArg → Option Word
   | .erased => some (Word.i64 1#64)
   | .var x => (ρ x).map Prod.snd
+
+@[scoped grind =] theorem hValEnv_evalArgOwn_erased (ρ : HValEnv) :
+    ρ.evalArgOwn .erased = some (Word.i64 1#64) := rfl
+
+@[scoped grind =] theorem hValEnv_evalArgOwn_var (ρ : HValEnv) (x : Nat) :
+    ρ.evalArgOwn (.var x) = (ρ x).map Prod.snd := rfl
 
 /-- Look up a 64-bit word for variable `x`. -/
 @[expose] def HValEnv.getBV64? (ρ : HValEnv) (x : Nat) : Option (BitVec 64) :=
@@ -199,6 +217,18 @@ abbrev HJEnv : Type := Nat → List Word → HState → Prop
 
 @[expose] def HJEnv.set (J : HJEnv) (j : Nat) (Jj : List Word → HState → Prop) : HJEnv :=
   fun i => if i = j then Jj else J i
+
+@[scoped grind =] theorem hJEnv_empty_apply (j : Nat) (as : List Word) (σ : HState) :
+    HJEnv.empty j as σ = False := rfl
+
+@[scoped grind =] theorem hJEnv_set_self (J : HJEnv) (j : Nat) (Jj : List Word → HState → Prop) :
+    (J.set j Jj) j = Jj := by
+  simp [HJEnv.set]
+
+@[scoped grind =] theorem hJEnv_set_ne (J : HJEnv) {j i : Nat} (hne : i ≠ j)
+    (Jj : List Word → HState → Prop) :
+    (J.set j Jj) i = J i := by
+  simp [HJEnv.set, hne]
 
 /-- Pointwise refinement order on Tier-H specs, call environments, and join environments. -/
 @[expose] def HSpec.le (S₁ S₂ : HSpec) : Prop :=

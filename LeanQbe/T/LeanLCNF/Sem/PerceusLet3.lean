@@ -99,11 +99,8 @@ theorem find?_filter_ne {α : Type} (l : List (Nat × α)) {x y : Nat} (hne : y 
       cases (hd.1 == y) <;> simp [ih]
 
 theorem bv_and_one_eq_zero_of_wf {o : LcnfObj} (hwf : o.Wf) :
-    o.addr &&& 1#64 = 0#64 := by
-  have hmod : o.addr.toNat % 8 = 0 := hwf.2.1
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_and]
-  omega
+    o.addr &&& 1#64 = 0#64 :=
+  bv64_and1_eq_zero_of_mod8 hwf.2.1
 
 theorem word_toWidth_eq_self {ty : LcTy} {pv : PVal} {w : Word} {objs : List LcnfObj}
     (hvr : ValRep ty pv w objs) : Word.toWidth ty.width w = some w := by

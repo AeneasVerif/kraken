@@ -58,16 +58,9 @@ theorem natPrim_pred_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
         ((hagr.mono (by omega : n ≤ n + 2)).trans hagr1)
         (hJagr.mono (by omega : n ≤ n + 2)) rEv hinv' hm' hK
     · intro j body n2 J' hn2 hbody _ hjok
-      rw [lm_bind_run] at hbody
-      rcases hbody with ⟨slowE, n3, hslowE, hrest⟩
+      lm_bind hbody => slowE n3 hslowE
       have hn23 : n2 ≤ n3 := rtCall1_mono (fun _ => pure_mono _) n2 slowE n3 hslowE
-      rw [lm_bind_run] at hrest
-      rcases hrest with ⟨fastE, n4, hfastE, hpure⟩
-      rw [lm_pure_run] at hpure
-      injection hpure with hpr
-      have hbod : LExpr.jnz sArg fastE slowE = body := congrArg Prod.fst hpr
-      have hn4 : n4 = n' := congrArg Prod.snd hpr
-      subst hbod; subst hn4
+      lm_bind_pure hbody => fastE hfastE
       refine wp_jnz hsEv ?_ ?_
       · intro htrue
         have hsc : (va &&& 1#64) ≠ 0#64 := of_decide_eq_true htrue
@@ -76,12 +69,7 @@ theorem natPrim_pred_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
         have ha1 : LArg.eval ρ1 i64 aArg = some va := (hagr1.eval haId).trans haEv
         refine cmpOp_wp hfastE ha1 (LArg.eval_imm_self ρ1 i64 1#64) ?_
         intro zArg ek2 ρ2 hek2 _ hagr2 hzEv
-        rw [lm_bind_run] at hek2
-        rcases hek2 with ⟨subE, _, hsubE, hp2⟩
-        rw [lm_pure_run] at hp2
-        injection hp2 with hpr2
-        have hbod2 : LExpr.jnz zArg (j (imm64 1)) subE = ek2 := congrArg Prod.fst hpr2
-        subst hbod2
+        lm_bind_pure hek2 => subE hsubE
         have hzEq : CmpOp.evalBits .eq va 1#64 = decide (va = 1#64) := rfl
         rw [hzEq] at hzEv
         refine wp_jnz hzEv ?_ ?_
@@ -617,7 +605,7 @@ theorem natPrim_div_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · intro hzF
       have hyNe : vb >>> 1 ≠ 0#64 := of_decide_eq_false hzF
       have hyNatNe : (vb >>> 1).toNat ≠ 0 := fun h =>
-        hyNe (BitVec.eq_of_toNat_eq (by simpa using h))
+        hyNe (by bv_omega)
       rw [ite_eq_right hyNatNe] at hwp
       have ha3 : LArg.eval ρ3 i64 aArg = some va :=
         (hagr3.eval (argIdsBelow_mono (by omega) hna2)).trans ((hagr1.eval hna2).trans ha2)
@@ -717,7 +705,7 @@ theorem natPrim_mod_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · intro hzF
       have hyNe : vb >>> 1 ≠ 0#64 := of_decide_eq_false hzF
       have hyNatNe : (vb >>> 1).toNat ≠ 0 := fun h =>
-        hyNe (BitVec.eq_of_toNat_eq (by simpa using h))
+        hyNe (by bv_omega)
       rw [ite_eq_right hyNatNe] at hwp
       refine lshr64_wp heMod ha3 (LArg.eval_imm_self ρ3 i64 1#64) ?_
       intro xArg ek3 ρ4 hek3 _ hagr4 hxEv

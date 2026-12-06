@@ -279,6 +279,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_decode_step
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_len
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_write
 public import LeanQbe.T.LeanLCNF.Sem.E2E
+public import LeanQbe.T.LeanLCNF.Sem.GrindAttr
 public import LeanQbe.T.LeanLCNF.Sem.H
 public import LeanQbe.T.LeanLCNF.Sem.HBase
 public import LeanQbe.T.LeanLCNF.Sem.HPrim
@@ -328,6 +329,7 @@ public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims
 public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims1
 public import LeanQbe.T.LeanLCNF.Sem.PerceusSim
 public import LeanQbe.T.LeanLCNF.Sem.RcCheck
+public import LeanQbe.T.LeanLCNF.Sem.RcHeapStep
 public import LeanQbe.T.LeanLCNF.Sem.SpecNorm
 public import LeanQbe.T.LeanLCNF.Sem.SpecNormEnv
 public import LeanQbe.T.LeanLCNF.Sem.Tactic
