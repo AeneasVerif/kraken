@@ -28,65 +28,6 @@ namespace IfOptImpl
 
 /-! ## Safe opcode totality -/
 
-theorem OpCode.wp_of_isSafeOp {sig rs : List Ty} (code : OpCode sig rs)
-    (hs : isSafeOp code = true) (args : Tup Val sig) {P : Tup Val rs → Prop}
-    (hP : ∀ r, P r) : code.wp args P := by
-  cases code with
-  | copy _ => exact hP _
-  | add t | sub t | mul t | shl t | lshr t | ashr t | rotl t | rotr t =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hf : t.hasFloat = false := by cases h : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp]; simp [hf, hP]
-  | neg t =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hf : t.hasFloat = false := by cases h : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp]; simp [hf, hP]
-  | cmp o t m h =>
-    subst h
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hf : t.hasFloat = false := by cases h : t.hasFloat <;> simp_all
-    dsimp only [OpCode.wp]; simp [hf, hP]
-  | zext m n | sext m n =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hle : m ≤ n := of_decide_eq_true hs
-    exact ⟨hle, hP _⟩
-  | trunc m n =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    have hle : n ≤ m := of_decide_eq_true hs
-    exact ⟨hle, hP _⟩
-  | and _ | or _ | xor _ | not _ | ternlog _ _ | fshl _ | fshr _
-  | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | select _
-  | ofBool _ | addc _ | subb _ | umulw _ | smulw _ | udiv0 _ | sdiv0 _
-  | mkpair _ _ | unpair _ _ | bitcast _ _ _ | sha256rnds2 | sha256msg1 | sha256msg2 =>
-    exact hP _
-  | blend _ _ _ =>
-    rw [OpCode.wp_blend]
-    exact hP _
-  | bswap t =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    rw [OpCode.wp_bswap, hs]
-    exact hP _
-  | shufd t _ =>
-    rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hs
-    exact ⟨hs.1, hs.2, hP _⟩
-  | shufb t | alignr t _ | blendw t _ =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [isSafeOp] at hs
-    simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hs
-    exact ⟨hs.1, hs.2, hP _⟩
-  | udiv _ | sdiv _ | urem _ | srem _
-  | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ =>
-    dsimp only [isSafeOp] at hs; cases hs
-
 /-- Every whitelisted safe opcode evaluates deterministically and UB-freely to a unique tuple. -/
 theorem OpCode.wp_isSafeOp_iff {sig rs : List Ty} (code : OpCode sig rs)
     (hs : isSafeOp code = true) (args : Tup Val sig) :
@@ -148,6 +89,11 @@ theorem OpCode.wp_isSafeOp_iff {sig rs : List Ty} (code : OpCode sig rs)
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
   | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ =>
     dsimp only [isSafeOp] at hs; cases hs
+
+theorem OpCode.wp_of_isSafeOp {sig rs : List Ty} (code : OpCode sig rs)
+    (hs : isSafeOp code = true) (args : Tup Val sig) {P : Tup Val rs → Prop}
+    (hP : ∀ r, P r) : code.wp args P :=
+  let ⟨_, h⟩ := OpCode.wp_isSafeOp_iff code hs args; (h P).mpr (hP _)
 
 /-! ## Semantic invariant `IGood` over `FEnv` / `FKey` -/
 
@@ -1506,90 +1452,79 @@ theorem hasDiamondShape_of_checkDiamond {V₁ V₂ : Ty → Type} {L₁ L₂ : L
     (fun ht he _ hsp => hasStoreStepShapes_of_checkStoreArms bitsOnly (.loc jId jTs) _ ht he hsp)
     next plan hwf hc
 
+local macro "rhs_shape" e:Lean.Parser.Tactic.elimTarget "," h:ident ","
+    wfRhs:Lean.Parser.Tactic.elimTarget "," pat:Lean.Parser.Tactic.rcasesPatLo ","
+    body:tacticSeq : tactic =>
+  `(tactic| cases $e <;> first | exact False.elim $h | (rcases $wfRhs with $pat; ($body)))
+
 private theorem hasArmShape_of_rhs {rs : List Ty} (jTs : List Ty) :
     ∀ (p : ArmPlan) {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
       {e₁ : Expr (IVal V₁) (JLabel L₁) rs} {e₂ : Expr (IVal V₂) (JLabel L₂) rs},
     Wf G D e₁ e₂ → HasArmShape jTs p e₂ → HasArmShape jTs p e₁
-  | .jump, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h | (rcases hwf.rhs_jump with ⟨_, _, rfl, _, _⟩; exact h)
-  | .ret, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h | (rcases hwf.rhs_ret with ⟨_, rfl, _⟩; exact h)
+  | .jump, _, _, _, e₂, hwf, h => by rhs_shape e₂, h, hwf.rhs_jump, ⟨_, _, rfl, _, _⟩, exact h
+  | .ret, _, _, _, e₂, hwf, h => by rhs_shape e₂, h, hwf.rhs_ret, ⟨_, rfl, _⟩, exact h
   | .let_ rest, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h |
-      (rcases hwf.rhs_let with ⟨_, _, rfl, _, hk⟩;
-       exact fun xs₁ => hasArmShape_of_rhs jTs rest (hk xs₁ (dummyIVals _ 0)) (h (dummyIVals _ 0)))
+    rhs_shape e₂, h, hwf.rhs_let, ⟨_, _, rfl, _, hk⟩,
+      exact fun xs₁ => hasArmShape_of_rhs jTs rest (hk xs₁ (dummyIVals _ 0)) (h (dummyIVals _ 0))
   | .jnz pT pE, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h |
-      (rcases hwf.rhs_jnz with ⟨_, _, _, rfl, _, ht, he⟩;
-       exact ⟨hasArmShape_of_rhs jTs pT ht h.1, hasArmShape_of_rhs jTs pE he h.2⟩)
+    rhs_shape e₂, h, hwf.rhs_jnz, ⟨_, _, _, rfl, _, ht, he⟩,
+      exact ⟨hasArmShape_of_rhs jTs pT ht h.1, hasArmShape_of_rhs jTs pE he h.2⟩
 
 private theorem hasStoreTailShape_of_rhs {rs : List Ty} (jTs : List Ty) :
     ∀ (p : StoreTail) {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
       {e₁ : Expr (IVal V₁) (JLabel L₁) rs} {e₂ : Expr (IVal V₂) (JLabel L₂) rs},
     Wf G D e₁ e₂ → HasStoreTailShape jTs p e₂ → HasStoreTailShape jTs p e₁
-  | .jump, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h | (rcases hwf.rhs_jump with ⟨_, _, rfl, _, _⟩; exact h)
-  | .ret, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h | (rcases hwf.rhs_ret with ⟨_, rfl, _⟩; exact h)
+  | .jump, _, _, _, e₂, hwf, h => by rhs_shape e₂, h, hwf.rhs_jump, ⟨_, _, rfl, _, _⟩, exact h
+  | .ret, _, _, _, e₂, hwf, h => by rhs_shape e₂, h, hwf.rhs_ret, ⟨_, rfl, _⟩, exact h
   | .let_ rest, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h |
-      (rcases hwf.rhs_let with ⟨_, _, rfl, _, hk⟩;
-       exact fun xs₁ =>
-         hasStoreTailShape_of_rhs jTs rest (hk xs₁ (dummyIVals _ 0)) (h (dummyIVals _ 0)))
+    rhs_shape e₂, h, hwf.rhs_let, ⟨_, _, rfl, _, hk⟩,
+      exact fun xs₁ =>
+        hasStoreTailShape_of_rhs jTs rest (hk xs₁ (dummyIVals _ 0)) (h (dummyIVals _ 0))
 
 theorem hasStoreStepShape_of_rhs {rs : List Ty} (jTs : List Ty) (st : Ty) :
     ∀ (p : StoreStep) {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
       {e₁ : Expr (IVal V₁) (JLabel L₁) rs} {e₂ : Expr (IVal V₂) (JLabel L₂) rs},
     Wf G D e₁ e₂ → HasStoreStepShape jTs st p e₂ → HasStoreStepShape jTs st p e₁
   | .let_ rest, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h |
-      (rcases hwf.rhs_let with ⟨_, _, rfl, _, hk⟩;
-       exact fun xs₁ =>
-         hasStoreStepShape_of_rhs jTs st rest (hk xs₁ (dummyIVals _ 0)) (h (dummyIVals _ 0)))
+    rhs_shape e₂, h, hwf.rhs_let, ⟨_, _, rfl, _, hk⟩,
+      exact fun xs₁ =>
+        hasStoreStepShape_of_rhs jTs st rest (hk xs₁ (dummyIVals _ 0)) (h (dummyIVals _ 0))
   | .loadEmit rest, _, _, _, e₂, hwf, h
   | .loadReuse _ rest, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h |
-      (rcases hwf.rhs_load with ⟨_, _, rfl, _, hk⟩;
-       exact fun v₁ =>
-         hasStoreStepShape_of_rhs jTs st rest
-           (hk v₁ (.imm default, .var 0)) (h (.imm default, .var 0)))
+    rhs_shape e₂, h, hwf.rhs_load, ⟨_, _, rfl, _, hk⟩,
+      exact fun v₁ =>
+        hasStoreStepShape_of_rhs jTs st rest
+          (hk v₁ (.imm default, .var 0)) (h (.imm default, .var 0))
   | .store tail, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h |
-      (rcases hwf.rhs_store with ⟨_, _, _, rfl, _, _, hk⟩;
-       exact ⟨h.1, hasStoreTailShape_of_rhs jTs tail hk h.2⟩)
+    rhs_shape e₂, h, hwf.rhs_store, ⟨_, _, _, rfl, _, _, hk⟩,
+      exact ⟨h.1, hasStoreTailShape_of_rhs jTs tail hk h.2⟩
 
 theorem hasDiamondShape_of_rhs {rs : List Ty} (jTs : List Ty) :
     ∀ (plan : DiamondPlan) {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
       {e₁ : Expr (IVal V₁) (JLabel L₁) rs} {e₂ : Expr (IVal V₂) (JLabel L₂) rs},
     Wf G D e₁ e₂ → HasDiamondShape jTs plan e₂ → HasDiamondShape jTs plan e₁
   | .jnz pT pE, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h |
-      (rcases hwf.rhs_jnz with ⟨_, _, _, rfl, _, ht, he⟩;
-       exact ⟨hasArmShape_of_rhs jTs pT ht h.1, hasArmShape_of_rhs jTs pE he h.2⟩)
+    rhs_shape e₂, h, hwf.rhs_jnz, ⟨_, _, _, rfl, _, ht, he⟩,
+      exact ⟨hasArmShape_of_rhs jTs pT ht h.1, hasArmShape_of_rhs jTs pE he h.2⟩
   | .jnzStore sp, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h |
-      (rcases hwf.rhs_jnz with ⟨_, _, _, rfl, _, ht, he⟩;
-       exact ⟨hasStoreStepShape_of_rhs jTs sp.storeTy sp.armT ht h.1,
-              hasStoreStepShape_of_rhs jTs sp.storeTy sp.armE he h.2⟩)
+    rhs_shape e₂, h, hwf.rhs_jnz, ⟨_, _, _, rfl, _, ht, he⟩,
+      exact ⟨hasStoreStepShape_of_rhs jTs sp.storeTy sp.armT ht h.1,
+             hasStoreStepShape_of_rhs jTs sp.storeTy sp.armE he h.2⟩
   | .let_ rest, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h |
-      (rcases hwf.rhs_let with ⟨_, _, rfl, _, hk⟩;
-       exact fun xs₁ =>
-         hasDiamondShape_of_rhs jTs rest (hk xs₁ (dummyIVals _ 0)) (h (dummyIVals _ 0)))
+    rhs_shape e₂, h, hwf.rhs_let, ⟨_, _, rfl, _, hk⟩,
+      exact fun xs₁ =>
+        hasDiamondShape_of_rhs jTs rest (hk xs₁ (dummyIVals _ 0)) (h (dummyIVals _ 0))
   | .load rest, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h |
-      (rcases hwf.rhs_load with ⟨_, _, rfl, _, hk⟩;
-       exact fun v₁ =>
-         hasDiamondShape_of_rhs jTs rest (hk v₁ (.imm default, .var 0)) (h (.imm default, .var 0)))
+    rhs_shape e₂, h, hwf.rhs_load, ⟨_, _, rfl, _, hk⟩,
+      exact fun v₁ =>
+        hasDiamondShape_of_rhs jTs rest (hk v₁ (.imm default, .var 0)) (h (.imm default, .var 0))
   | .store rest, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h |
-      (rcases hwf.rhs_store with ⟨_, _, _, rfl, _, _, hk⟩;
-       exact hasDiamondShape_of_rhs jTs rest hk h)
+    rhs_shape e₂, h, hwf.rhs_store, ⟨_, _, _, rfl, _, _, hk⟩,
+      exact hasDiamondShape_of_rhs jTs rest hk h
   | .call rest, _, _, _, e₂, hwf, h => by
-    cases e₂ <;> first | exact False.elim h |
-      (rcases hwf.rhs_call with ⟨_, _, rfl, _, hk⟩;
-       exact fun xs₁ =>
-         hasDiamondShape_of_rhs jTs rest (hk xs₁ (dummyIVals _ 0)) (h (dummyIVals _ 0)))
+    rhs_shape e₂, h, hwf.rhs_call, ⟨_, _, rfl, _, hk⟩,
+      exact fun xs₁ =>
+        hasDiamondShape_of_rhs jTs rest (hk xs₁ (dummyIVals _ 0)) (h (dummyIVals _ 0))
 
 
 end WfSelect

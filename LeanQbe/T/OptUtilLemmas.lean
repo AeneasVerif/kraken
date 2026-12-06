@@ -32,7 +32,7 @@ namespace LeanQbe.T
 
 /-! ## Symbolic `FKey` equality, valuation updates, and key bounds -/
 
-theorem valBeq_iff_eq : {t : Ty} → {a b : Val t} → valBeq t a b = true ↔ a = b
+@[grind =] theorem valBeq_iff_eq : {t : Ty} → {a b : Val t} → valBeq t a b = true ↔ a = b
   | .bool, a, b => by dsimp only [valBeq]; simp
   | .bits _, a, b => by dsimp only [valBeq]; simp
   | .float _, a, b => by dsimp only [valBeq]; simp
@@ -40,7 +40,7 @@ theorem valBeq_iff_eq : {t : Ty} → {a b : Val t} → valBeq t a b = true ↔ a
     dsimp only [valBeq]
     simp only [Bool.and_eq_true, valBeq_iff_eq (t := s), valBeq_iff_eq (t := u), Prod.mk.injEq]
 
-theorem fKeyBeq_iff_eq {t : Ty} : {a b : FKey t} → fKeyBeq a b = true ↔ a = b
+@[grind =] theorem fKeyBeq_iff_eq {t : Ty} : {a b : FKey t} → fKeyBeq a b = true ↔ a = b
   | .var i, .var j => by dsimp only [fKeyBeq]; simp
   | .imm a, .imm b => by dsimp only [fKeyBeq]; simp [valBeq_iff_eq]
   | .var _, .imm _ | .imm _, .var _ => by dsimp only [fKeyBeq]; simp
@@ -64,11 +64,11 @@ abbrev FEnv := (t : Ty) → Nat → Val t
   | [], (), t', i => ρ t' i
   | _ :: _, (x, xs), t', i => fupdTup (fupd ρ b x) (b + 1) xs t' i
 
-theorem fupd_eq (ρ : FEnv) {t : Ty} (b : Nat) (v : Val t) : fupd ρ b v t b = v := by
+@[grind =] theorem fupd_eq (ρ : FEnv) {t : Ty} (b : Nat) (v : Val t) : fupd ρ b v t b = v := by
   dsimp only [fupd]; simp only [↓reduceIte]
   cases h : tyDecEq t t with | isTrue _ => rfl | isFalse hne => exact absurd rfl hne
 
-theorem fupd_ne (ρ : FEnv) {t t' : Ty} {b i : Nat} (v : Val t) (h : i ≠ b) :
+@[grind =] theorem fupd_ne (ρ : FEnv) {t t' : Ty} {b i : Nat} (v : Val t) (h : i ≠ b) :
     fupd ρ b v t' i = ρ t' i := by
   dsimp only [fupd]; simp [h]
 
@@ -126,7 +126,7 @@ theorem toArgTup_zip_val :
     | head => rfl
     | tail _ hp => exact toArgTup_zip_val xs _ hp
 
-theorem toArgTup_vals : {ts : List Ty} → (xs : Tup Val ts) → vals (toArgTup xs) = xs
+@[grind =] theorem toArgTup_vals : {ts : List Ty} → (xs : Tup Val ts) → vals (toArgTup xs) = xs
   | [], () => rfl
   | _ :: _, (_, xs) => Prod.ext rfl (toArgTup_vals xs)
 
@@ -249,7 +249,7 @@ theorem mem_zip_argRel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
 
 /-! ## `Trie Unit`, `trieUnion`, `anyLive`, and `addArgKeys` lemmas -/
 
-theorem find?_trieUnion : ∀ (t₁ t₂ : Trie Unit) (x : Nat),
+@[grind =] theorem find?_trieUnion : ∀ (t₁ t₂ : Trie Unit) (x : Nat),
     (trieUnion t₁ t₂).find? x = (t₁.find? x).or (t₂.find? x)
   | .empty, t₂, x => by dsimp only [trieUnion]; simp
   | .node _ _ _, .empty, _ => by dsimp only [trieUnion]; simp
