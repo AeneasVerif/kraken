@@ -161,12 +161,7 @@ theorem setWidth_bit1_getLsbD (len : Nat) (cin : BitVec 1) {i : Nat} (hi : i < l
   simp only [hi, decide_true, Bool.true_and]
   by_cases h0 : i = 0
   · subst h0; simp
-  · have hcin01 : cin = 0#1 ∨ cin = 1#1 := by
-      have : cin.toNat < 2 := cin.isLt
-      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ this) with h00 | h11
-      · left; apply BitVec.eq_of_toNat_eq; simp; omega
-      · right; apply BitVec.eq_of_toNat_eq; simp; omega
-    rcases hcin01 with rfl | rfl <;> simp [h0]
+  · rcases (by bv_omega : cin = 0#1 ∨ cin = 1#1) with rfl | rfl <;> simp [h0]
 
 /-- Common prefix invariant for word-level prefix state `(g, p : BitVec n)` against `a', b'`
 (when `cin = false`, `span i` is the window size `[i + 1 - span i .. i]`). -/

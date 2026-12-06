@@ -259,18 +259,14 @@ public theorem lrat_check_bytes_wp (Γ : Env)
             show (-8 : BitVec 64) = -(BitVec.ofNat 64 (2 ^ 3)) from rfl,
             bv_align_pow2 (by decide) (by dsimp [t_raw]; omega)],
         show (80 : BitVec 64) + (BitVec.ofNat 64 v_bytes + BitVec.ofNat 64 t_bytes) =
-            BitVec.ofNat 64 fixed by
-          rw [bv_add_ofNat v_bytes t_bytes,
-            show (80 : BitVec 64) = BitVec.ofNat 64 80 from rfl, bv_add_ofNat]; congr 1; omega]
+            BitVec.ofNat 64 fixed by c0_bv_omega]
       c0_hsplit
-      · have hlt_fixed : work_len < fixed := by
-          rwa [Nat.mod_eq_of_lt (by omega : work_len < 2 ^ 64), Nat.mod_eq_of_lt hfix64] at hc
+      · have hlt_fixed : work_len < fixed := by c0_bv_omega
         c0_hstraight; refine hQ 0 m1 ?_ hcollapse_init
         rw [runLratCheckBytes_of_header hnot_lt128 hhdr_eq]; dsimp only
         dsimp only [fixed, v_bytes, t_bytes, t_raw] at hlt_fixed
         simp only [hlt_fixed, ↓reduceIte]; rfl
-      · have hnot_lt_fixed : ¬ work_len < fixed := by
-          rwa [Nat.mod_eq_of_lt (by omega : work_len < 2 ^ 64), Nat.mod_eq_of_lt hfix64] at hc
+      · have hnot_lt_fixed : ¬ work_len < fixed := by c0_bv_omega
         c0_hstraight
         let rem := work_len - fixed; let c_half := rem / 16
         let p_cap := prfBytes.length % 268435456; let want := nc + p_cap + 32
@@ -407,24 +403,20 @@ public theorem lrat_check_bytes_wp (Γ : Env)
                   (fun J j m ⟨hj_le, hm_j⟩ ih_zcb => by
                     c0_hstraight; have hjl64 : j < 2 ^ 64 := by dsimp [c] at hj_le; omega
                     c0_hsplit
-                    · have hj_lt : j < c.cap := by
-                        rwa [Nat.mod_eq_of_lt hjl64, Nat.mod_eq_of_lt (by exact hcap_lt64)] at hc
+                    · have hj_lt : j < c.cap := by c0_bv_omega
                       obtain ⟨hok_j, hm_j''⟩ := store_word8Array (i := j) 0
                         (by simp [hcs0]; omega) (hm_j : (word8Array c.cb _ ⋆ RestZcb) m)
                       rw [replicate_zero_set (hcs0 ▸ hj_lt)] at hm_j''; c0_hstep; c0_hstep
                       rw [show work_ptr + (80 : BitVec 64) + BitVec.ofNat 64 v_bytes +
                             BitVec.ofNat 64 t_bytes = c.cb from rfl,
                         show c.cb + BitVec.ofNat 64 j <<< (OfNat.ofNat 3 : Nat) =
-                            c.cb + BitVec.ofNat 64 (8 * j) from by
-                          congr 1; rw [bv_shl_ofNat hjl64 (by decide)]
-                          congr 1; simp [Nat.shiftLeft_eq]; omega]
+                            c.cb + BitVec.ofNat 64 (8 * j) from by congr 1; c0_bv_omega]
                       refine ⟨hok_j, ?_⟩; c0_hstraight; dsimp only
                       rw [show BitVec.ofNat 64 j + (1 : BitVec 64) = BitVec.ofNat 64 (j + 1) from
-                        bv_add_ofNat j 1]
+                        by c0_bv_omega]
                       exact ih_zcb (j + 1) _ (by omega) ⟨by omega, hm_j''⟩
                     · have hj_eq : j = c.cap := by
-                        rw [Nat.mod_eq_of_lt hjl64, Nat.mod_eq_of_lt (by exact hcap_lt64)] at hc
-                        exact Nat.le_antisymm hj_le (Nat.not_lt.mp hc)
+                        dsimp only [c] at hj_le hcap_lt64 ⊢; c0_bv_omega [hj_le, hjl64, hcap_lt64]
                       subst hj_eq; rw [List.drop_of_length_le (by omega), List.append_nil] at hm_j
                       c0_hstraight
                       exact hJzcb_done _ (by

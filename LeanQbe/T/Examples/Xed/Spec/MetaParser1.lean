@@ -408,6 +408,15 @@ public theorem parseLineList_pretty {α : Type} (wf : α → Prop)
     have hrest : ∀ y ∈ xs, wf y := fun y hy => hxs y (List.mem_cons_of_mem x hy)
     simp only [List.map_cons, parseLineList, hLine x hx, ih hrest, bind, Except.bind]
 
+/-- Deduplicates `tokSplit (joinWith " " toks) = toks` setup in line round-trip proofs. -/
+local macro "xed_tok_roundtrip" toks:term "," t:ident ht:ident " => " safeTac:tactic :
+    tactic => `(tactic| (
+  have htoks : ∀ $t:ident ∈ $toks, CanonicalTok $t := by
+    intro $t:ident $ht:ident
+    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at $ht:ident
+    $safeTac
+  rw [tokSplit_join_canonical _ htoks]))
+
 -- ============================================================================
 -- 2. `all-state.txt` Parser & Pretty-Printer
 -- ============================================================================
@@ -439,12 +448,8 @@ public theorem parseLineList_pretty {α : Type} (wf : α → Prop)
 public theorem parseStateLine_pretty (m : StateMacro) (hm : StateMacroWf m) :
     parseStateLine (prettyStateLine m) = .ok m := by
   unfold parseStateLine prettyStateLine
-  have htoks : ∀ t ∈ (m.name :: m.tokens), CanonicalTok t := by
-    intro t ht
-    rcases List.mem_cons.mp ht with rfl | ht'
-    · exact hm.1.1
-    · exact (hm.2.2 t ht').1
-  rw [tokSplit_join_canonical _ htoks]
+  xed_tok_roundtrip (m.name :: m.tokens), t ht =>
+    (rcases ht with rfl | ht' <;> first | exact hm.1.1 | exact (hm.2.2 t ht').1)
   rcases m with ⟨nm, toks⟩
   cases toks with
   | nil => exact False.elim (hm.2.1 rfl)
@@ -762,47 +767,18 @@ private theorem prettyRegToks_safe (r : RegDecl) (hr : RegDeclWf r) :
     prettyRegToks r ≠ [] ∧ ∀ t ∈ prettyRegToks r, SafeTok t := by
   rcases hr with ⟨hn, hc, he1, he2, hk, hp, _, _, _, _⟩
   unfold prettyRegToks
-  split
-  · refine ⟨by simp, fun t ht => ?_⟩
-    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with (rfl | rfl | rfl) | (rfl | rfl | rfl | rfl)
-    · exact hn
-    · exact hc
-    · exact regWidth_safe r.width
-    · exact prettyEnclosing_safe _ r.enclSecondary (he1 _ ‹_›) he2
-    · exact (prettyNat_safe _).1
-    · exact hk _ ‹_›
-    · exact hp _ ‹_›
-  · refine ⟨by simp, fun t ht => ?_⟩
-    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with (rfl | rfl | rfl) | (rfl | rfl | rfl)
-    · exact hn
-    · exact hc
-    · exact regWidth_safe r.width
-    · exact prettyEnclosing_safe _ r.enclSecondary (he1 _ ‹_›) he2
-    · exact (prettyNat_safe _).1
-    · exact hk _ ‹_›
-  · refine ⟨by simp, fun t ht => ?_⟩
-    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with (rfl | rfl | rfl) | (rfl | rfl)
-    · exact hn
-    · exact hc
-    · exact regWidth_safe r.width
-    · exact prettyEnclosing_safe _ r.enclSecondary (he1 _ ‹_›) he2
-    · exact (prettyNat_safe _).1
-  · refine ⟨by simp, fun t ht => ?_⟩
-    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with (rfl | rfl | rfl) | rfl
-    · exact hn
-    · exact hc
-    · exact regWidth_safe r.width
-    · exact prettyEnclosing_safe _ r.enclSecondary (he1 _ ‹_›) he2
-  · refine ⟨by simp, fun t ht => ?_⟩
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl
-    · exact hn
-    · exact hc
-    · exact regWidth_safe r.width
+  split <;> refine ⟨by simp, ?_⟩ <;>
+    (intro t ht
+     simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ht
+     first
+     | (rcases ht with (rfl | rfl | rfl) | (rfl | rfl | rfl | rfl))
+     | (rcases ht with (rfl | rfl | rfl) | (rfl | rfl | rfl))
+     | (rcases ht with (rfl | rfl | rfl) | (rfl | rfl))
+     | (rcases ht with (rfl | rfl | rfl) | rfl)
+     | (rcases ht with rfl | rfl | rfl)) <;>
+    first | exact hn | exact hc | exact regWidth_safe r.width |
+      exact prettyEnclosing_safe _ r.enclSecondary (he1 _ ‹_›) he2 |
+      exact (prettyNat_safe _).1 | exact hk _ ‹_› | exact hp _ ‹_›
 
 public theorem parseRegLine_pretty (r : RegDecl) (hr : RegDeclWf r) :
     parseRegLine (prettyRegLine r) = .ok r := by
@@ -814,45 +790,33 @@ public theorem parseRegLine_pretty (r : RegDecl) (hr : RegDeclWf r) :
   cases encl with
   | none =>
     simp only [Option.isSome_none, Bool.false_eq_true, imp_false, Bool.not_eq_true] at hse hre
-    cases encl2 with
-    | some _ => contradiction
+    cases encl2 <;> try contradiction
+    cases rid <;> try contradiction
+    cases kind with
+    | some _ => simp only [Option.isSome_some, true_implies] at hkr; contradiction
     | none =>
-      cases rid with
-      | some _ => contradiction
-      | none =>
-        cases kind with
-        | some _ => simp only [Option.isSome_some, true_implies] at hkr; contradiction
-        | none =>
-          cases pr with
-          | some _ => simp only [Option.isSome_some, true_implies] at hpk; contradiction
-          | none => simp [prettyRegToks, parseRegWidth_pretty, bind, Except.bind]
+      cases pr with
+      | some _ => simp only [Option.isSome_some, true_implies] at hpk; contradiction
+      | none => simp [prettyRegToks, parseRegWidth_pretty, bind, Except.bind]
   | some e1 =>
     cases rid with
     | none =>
       simp only [Option.isSome_none, Bool.false_eq_true, imp_false, Bool.not_eq_true] at hkr
-      cases kind with
-      | some _ => contradiction
+      cases kind <;> try contradiction
+      cases pr with
+      | some _ => simp only [Option.isSome_some, true_implies] at hpk; contradiction
       | none =>
-        cases pr with
-        | some _ => simp only [Option.isSome_some, true_implies] at hpk; contradiction
-        | none =>
-          simp [prettyRegToks, parseRegWidth_pretty, bind, Except.bind,
-            parseEnclosing_pretty e1 encl2 (he1 e1 rfl) he2]
+        simp [prettyRegToks, parseRegWidth_pretty, bind, Except.bind,
+          parseEnclosing_pretty e1 encl2 (he1 e1 rfl) he2]
     | some n =>
       cases kind with
       | none =>
         simp only [Option.isSome_none, Bool.false_eq_true, imp_false, Bool.not_eq_true] at hpk
-        cases pr with
-        | some _ => contradiction
-        | none =>
-          simp [prettyRegToks, parseRegWidth_pretty, parseNat_prettyNat, bind, Except.bind,
-            parseEnclosing_pretty e1 encl2 (he1 e1 rfl) he2]
+        cases pr <;> try contradiction
+        simp [prettyRegToks, parseRegWidth_pretty, parseNat_prettyNat, bind, Except.bind,
+          parseEnclosing_pretty e1 encl2 (he1 e1 rfl) he2]
       | some k =>
-        cases pr with
-        | none =>
-          simp [prettyRegToks, parseRegWidth_pretty, parseNat_prettyNat, bind, Except.bind,
-            parseEnclosing_pretty e1 encl2 (he1 e1 rfl) he2]
-        | some p =>
+        cases pr <;>
           simp [prettyRegToks, parseRegWidth_pretty, parseNat_prettyNat, bind, Except.bind,
             parseEnclosing_pretty e1 encl2 (he1 e1 rfl) he2]
 
@@ -948,7 +912,7 @@ private theorem digitChar_ne_s (d : Nat) : 's' ≠ digitChar d := by
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => decide
   | _ + 10 => change 's' ≠ '9'; decide
 
-private theorem parseWidthAtom_pretty (a : WidthAtom) :
+@[local grind =] private theorem parseWidthAtom_pretty (a : WidthAtom) :
     parseWidthAtom (prettyWidthAtom a) = .ok a := by
   cases a with
   | bytes n =>
@@ -990,27 +954,20 @@ public theorem parseWidthLine_pretty (w : WidthDecl) (hw : WidthDeclWf w) :
   rcases w with ⟨nm, xt, w16, sc⟩
   cases sc with
   | none =>
-    have htoks : ∀ t ∈ [nm, xt, prettyWidthAtom w16], CanonicalTok t := by
-      intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-      rcases ht with rfl | rfl | rfl
-      · exact hw.1.1
-      · exact hw.2.1
-      · exact (prettyWidthAtom_safe w16).1
-    simp [prettyWidthToks, tokSplit_join_canonical _ htoks, parseWidthAtom_pretty,
-      bind, Except.bind]
+    dsimp only [prettyWidthToks]
+    xed_tok_roundtrip [nm, xt, prettyWidthAtom w16], t ht =>
+      (rcases ht with rfl | rfl | rfl <;>
+        first | exact hw.1.1 | exact hw.2.1 | exact (prettyWidthAtom_safe w16).1)
+    simp [parseWidthAtom_pretty, bind, Except.bind]
   | some p =>
     rcases p with ⟨w32, w64⟩
-    have htoks : ∀ t ∈ [nm, xt, prettyWidthAtom w16, prettyWidthAtom w32,
-        prettyWidthAtom w64], CanonicalTok t := by
-      intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-      rcases ht with rfl | rfl | rfl | rfl | rfl
-      · exact hw.1.1
-      · exact hw.2.1
-      · exact (prettyWidthAtom_safe w16).1
-      · exact (prettyWidthAtom_safe w32).1
-      · exact (prettyWidthAtom_safe w64).1
-    simp [prettyWidthToks, tokSplit_join_canonical _ htoks, parseWidthAtom_pretty,
-      bind, Except.bind]
+    dsimp only [prettyWidthToks]
+    xed_tok_roundtrip [nm, xt, prettyWidthAtom w16, prettyWidthAtom w32, prettyWidthAtom w64],
+      t ht =>
+      (rcases ht with rfl | rfl | rfl | rfl | rfl <;>
+        first | exact hw.1.1 | exact hw.2.1 | exact (prettyWidthAtom_safe w16).1 |
+          exact (prettyWidthAtom_safe w32).1 | exact (prettyWidthAtom_safe w64).1)
+    simp [parseWidthAtom_pretty, bind, Except.bind]
 
 public theorem parseWidths_pretty (ws : List WidthDecl) (hws : ∀ w ∈ ws, WidthDeclWf w) :
     parseWidths (prettyWidths ws) = .ok ws := by
@@ -1078,13 +1035,8 @@ public theorem parseExtraWidthLine_pretty (e : ExtraWidthDecl) (he : ExtraWidthD
   unfold parseExtraWidthLine prettyExtraWidthLine
   have hk : SafeTok (prettyExtraWidthKind e.kind) := by
     cases e.kind <;> exact safeTok_of_isSafeTok (by decide)
-  have htoks : ∀ t ∈ [prettyExtraWidthKind e.kind, e.name, e.width], CanonicalTok t := by
-    intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl
-    · exact hk.1
-    · exact he.1.1
-    · exact he.2.1
-  rw [tokSplit_join_canonical _ htoks]
+  xed_tok_roundtrip [prettyExtraWidthKind e.kind, e.name, e.width], t ht =>
+    (rcases ht with rfl | rfl | rfl <;> first | exact hk.1 | exact he.1.1 | exact he.2.1)
   rcases e with ⟨k, nm, w⟩
   cases k <;> simp [prettyExtraWidthKind, parseExtraWidthKind, bind, Except.bind]
 
@@ -1131,13 +1083,9 @@ public theorem parseExtraWidths_pretty (es : List ExtraWidthDecl)
 public theorem parseElemTypeLine_pretty (e : ElemType) (he : ElemTypeWf e) :
     parseElemTypeLine (prettyElemTypeLine e) = .ok e := by
   unfold parseElemTypeLine prettyElemTypeLine
-  have htoks : ∀ t ∈ [e.name, e.baseType, prettyNat e.bits], CanonicalTok t := by
-    intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl
-    · exact he.1.1
-    · exact he.2.1
-    · exact (prettyNat_safe e.bits).1.1
-  rw [tokSplit_join_canonical _ htoks]
+  xed_tok_roundtrip [e.name, e.baseType, prettyNat e.bits], t ht =>
+    (rcases ht with rfl | rfl | rfl <;>
+      first | exact he.1.1 | exact he.2.1 | exact (prettyNat_safe e.bits).1.1)
   dsimp only
   simp [parseNat_prettyNat]
 
@@ -1182,13 +1130,9 @@ public theorem parseElemTypes_pretty (es : List ElemType) (hes : ∀ e ∈ es, E
 public theorem parsePtrNameLine_pretty (p : PtrName) (hp : PtrNameWf p) :
     parsePtrNameLine (prettyPtrNameLine p) = .ok p := by
   unfold parsePtrNameLine prettyPtrNameLine
-  have htoks : ∀ t ∈ [prettyNat p.bytes, p.intelName, p.attSuffix], CanonicalTok t := by
-    intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl
-    · exact (prettyNat_safe p.bytes).1.1
-    · exact hp.1.1
-    · exact hp.2.1
-  rw [tokSplit_join_canonical _ htoks]
+  xed_tok_roundtrip [prettyNat p.bytes, p.intelName, p.attSuffix], t ht =>
+    (rcases ht with rfl | rfl | rfl <;>
+      first | exact (prettyNat_safe p.bytes).1.1 | exact hp.1.1 | exact hp.2.1)
   dsimp only
   simp [parseNat_prettyNat]
 

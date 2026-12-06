@@ -27,6 +27,13 @@ section Iter
 public section
 set_option linter.unusedVariables false
 
+local macro "oom_leaf" hoom:ident hoom2:ident hinv':ident hg:ident
+    htl':ident hdl':ident hfl':ident hvl':ident hco':ident : tactic => `(tactic| (
+  subst_vars
+  first
+    | exact $hoom _ _ _ _ _ _ _ _ $hinv' $hg $htl' $hdl' $hfl' $hvl' $hco' ‹_›
+    | exact $hoom2 _ _ _ _ _ _ _ _ _ $hinv' $hg $htl' $hdl' $hfl' $hvl' $hco' ‹_›))
+
 theorem iter_done {Γ : Env}
     {Q : Post [i64]} {X : XPost} {c s p : BitVec 64} {cx : RxCtx}
     {ws hts tbs dcs fss vss : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -175,21 +182,9 @@ theorem iter_leaf {Γ : Env}
       htop.2]; rfl
   sym =>
     fsteps_nogrp
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
     · ftactic =>
         rename_i hfsp0 hfuel m1 hm0 hkc1 hvc1
         obtain ⟨hi1', hg1', hn1, ho1⟩ := set_fuel hinv' (cx'.h.fuel - 1#64)
@@ -377,21 +372,9 @@ theorem iter_expand3 {Γ : Env}
       htop.2]; rfl
   sym =>
     fsteps_nogrp
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
     · ftactic =>
         rename_i hfsp0 hfuel m1 hm0 hkc1 hvc1
         obtain ⟨hi1', hg1', hn1, ho1⟩ := set_fuel hinv' (cx'.h.fuel - 1#64)
@@ -579,21 +562,9 @@ theorem iter_expand4 {Γ : Env}
       htop.2]; rfl
   sym =>
     fsteps_nogrp
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
     · ftactic =>
         rename_i hfsp0 hfuel m1 hm0 hkc1 hvc1
         obtain ⟨hi1', hg1', hn1, ho1⟩ := set_fuel hinv' (cx'.h.fuel - 1#64)
@@ -781,21 +752,9 @@ theorem iter_expand5 {Γ : Env}
       htop.2]; rfl
   sym =>
     fsteps_nogrp
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
     · ftactic =>
         rename_i hfsp0 hfuel m1 hm0 hkc1 hvc1
         obtain ⟨hi1', hg1', hn1, ho1⟩ := set_fuel hinv' (cx'.h.fuel - 1#64)
@@ -983,21 +942,9 @@ theorem iter_expand6 {Γ : Env}
       htop.2]; rfl
   sym =>
     fsteps_nogrp
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
     · ftactic =>
         rename_i hfsp0 hfuel m1 hm0 hkc1 hvc1
         obtain ⟨hi1', hg1', hn1, ho1⟩ := set_fuel hinv' (cx'.h.fuel - 1#64)
@@ -1185,21 +1132,9 @@ theorem iter_expand7 {Γ : Env}
       htop.2]; rfl
   sym =>
     fsteps_nogrp
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
     · ftactic =>
         rename_i hfsp0 hfuel m1 hm0 hkc1 hvc1
         obtain ⟨hi1', hg1', hn1, ho1⟩ := set_fuel hinv' (cx'.h.fuel - 1#64)

@@ -114,12 +114,135 @@ private def runExecOnBytes (workCap : Nat) (probBA hintsBA : ByteArray) :
   let resOutsE := obsE.consumeMData.getArg! 1
   return (res, sb0, sb1, resOutsE, hPost)
 
+private def evalNatK (e : Lean.Expr) : MetaM Nat := do
+  if let some n := e.consumeMData.rawNatLit? then
+    return n
+  match Kernel.whnf (← getEnv) {} e with
+  | .ok w =>
+    let some n := w.consumeMData.rawNatLit?
+      | throwError "native_bv: expected Nat literal, got{indentExpr w}"
+    return n
+  | .error _ => throwError "native_bv: kernel reduction failed on{indentExpr e}"
+
+private inductive BvWorkItem where
+  | visit (e : Lean.Expr)
+  | cache (key : Lean.Expr)
+  | mkNot (key : Lean.Expr)
+  | mkBin (key : Lean.Expr) (op : {w : Nat} → BvExpr w → BvExpr w → BvExpr w)
+  | mkExtract (key : Lean.Expr) (lo w' : Nat)
+  | mkConcat (key : Lean.Expr)
+
+private structure BvDecodeState where
+  stack : Array BvWorkItem := #[]
+  vals : Array CombCircuit := #[]
+  memo : Std.HashMap Lean.Expr CombCircuit := {}
+
+private abbrev BvDecodeM := StateT BvDecodeState MetaM
+
+private def pushVal (key : Lean.Expr) (c : CombCircuit) : BvDecodeM Unit :=
+  modify fun st => { st with vals := st.vals.push c, memo := st.memo.insert key c }
+
+private def popVal : BvDecodeM CombCircuit := do
+  let st ← get
+  let some c := st.vals.back? | throwError "native_bv: empty decode value stack"
+  set { st with vals := st.vals.pop }
+  return c
+
+private def binOpOfConst? (n : Name) : Option ({w : Nat} → BvExpr w → BvExpr w → BvExpr w) :=
+  if n == ``bvAnd then some (@bvAnd)
+  else if n == ``bvOr then some (@bvOr)
+  else if n == ``bvXor then some (@bvXor)
+  else if n == ``bvAddRipple then some (@bvAddRipple)
+  else if n == ``bvAdd then some (@bvAdd)
+  else if n == ``bvAddCla then some (@bvAddCla)
+  else if n == ``bvSub then some (@bvSub)
+  else if n == ``bvMul then some (@bvMul)
+  else if n == ``bvMulArray then some (@bvMulArray)
+  else if n == ``bvShl then some (@bvShl)
+  else if n == ``bvShr then some (@bvShr)
+  else none
+
+private def decodeBvCombCircuitM (wE cE : Lean.Expr) : MetaM CombCircuit := do
+  let init : BvDecodeState := { stack := #[.visit cE] }
+  let ((), st) ← StateT.run (go wE) init
+  let some c := st.vals.back? | throwError "native_bv: missing decoded CombCircuit"
+  return c
+where
+  go (_wE : Lean.Expr) : BvDecodeM Unit := do
+    while !(← get).stack.isEmpty do
+      let st ← get
+      let some item := st.stack.back? | break
+      set { st with stack := st.stack.pop }
+      match item with
+      | .cache key =>
+        let c ← popVal
+        pushVal key c
+      | .mkNot key =>
+        let cx ← popVal
+        pushVal key (bvNot (⟨cx, rfl⟩ : BvExpr cx.outs.length)).circuit
+      | .mkBin key op =>
+        let cy ← popVal
+        let cx ← popVal
+        if h : cy.outs.length = cx.outs.length then
+          pushVal key (op (⟨cx, rfl⟩ : BvExpr cx.outs.length) ⟨cy, h⟩).circuit
+        else
+          throwError "native_bv: width mismatch in binary op ({cx.outs.length} vs {cy.outs.length})"
+      | .mkExtract key lo w' =>
+        let cx ← popVal
+        pushVal key (bvExtract lo w' (⟨cx, rfl⟩ : BvExpr cx.outs.length)).circuit
+      | .mkConcat key =>
+        let clo ← popVal
+        let chi ← popVal
+        pushVal key (bvConcat (⟨chi, rfl⟩ : BvExpr chi.outs.length)
+          (⟨clo, rfl⟩ : BvExpr clo.outs.length)).circuit
+      | .visit e =>
+        let e' := e.consumeMData
+        if let some c := (← get).memo[e']? then
+          modify fun s => { s with vals := s.vals.push c }
+          continue
+        match e'.getAppFn.constName?, e'.getAppArgs with
+        | some ``bvInput, #[offE, widE] =>
+          let off ← liftM (evalNatK offE)
+          let wid ← liftM (evalNatK widE)
+          pushVal e' (bvInput off wid).circuit
+        | some ``bvConst, #[widE, valE] =>
+          let wid ← liftM (evalNatK widE)
+          let val ← liftM (evalNatK (mkApp2 (mkConst ``BitVec.toNat) widE valE))
+          pushVal e' (bvConst (BitVec.ofNat wid val)).circuit
+        | some ``bvNot, #[_, x] =>
+          modify fun s => { s with stack := s.stack.push (.mkNot e') |>.push (.visit x) }
+        | some ``bvExtract, #[_, loE, w'E, x] =>
+          let lo ← liftM (evalNatK loE)
+          let w' ← liftM (evalNatK w'E)
+          modify fun s =>
+            { s with stack := s.stack.push (.mkExtract e' lo w') |>.push (.visit x) }
+        | some ``bvConcat, #[_, _, hi, lo] =>
+          modify fun s =>
+            { s with stack := s.stack.push (.mkConcat e') |>.push (.visit lo) |>.push (.visit hi) }
+        | some fn, #[_, x, y] =>
+          if let some op := binOpOfConst? fn then
+            modify fun s =>
+              { s with stack := s.stack.push (.mkBin e' op) |>.push (.visit y) |>.push (.visit x) }
+          else if let some u ← liftM (Meta.unfoldDefinition? e') then
+            modify fun s => { s with stack := s.stack.push (.cache e') |>.push (.visit u) }
+          else
+            let wArg ← liftM (Meta.inferType e')
+            let wArg := (wArg.consumeMData.getAppArgs.getD 0 _wE)
+            let c ← liftM (decodeCombCircuitM (mkApp2 (mkConst ``BvExpr.circuit) wArg e'))
+            pushVal e' c
+        | _, _ =>
+          if let some u ← liftM (Meta.unfoldDefinition? e') then
+            modify fun s => { s with stack := s.stack.push (.cache e') |>.push (.visit u) }
+          else
+            let wArg ← liftM (Meta.inferType e')
+            let wArg := (wArg.consumeMData.getAppArgs.getD 0 _wE)
+            let c ← liftM (decodeCombCircuitM (mkApp2 (mkConst ``BvExpr.circuit) wArg e'))
+            pushVal e' c
+
 private def runExecBv (workCap : Nat) (wE c0E c1E : Lean.Expr) (hintsBA : ByteArray) :
     MetaM (ExecResult × Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr) := do
-  let (c0, c1) ← withTheReader Core.Context (fun c => { c with maxRecDepth := 16384 }) do
-    let c0 ← decodeCombCircuitM (mkApp2 (mkConst ``BvExpr.circuit) wE c0E)
-    let c1 ← decodeCombCircuitM (mkApp2 (mkConst ``BvExpr.circuit) wE c1E)
-    pure (c0, c1)
+  let c0 ← decodeBvCombCircuitM wE c0E
+  let c1 ← decodeBvCombCircuitM wE c1E
   unless checkCombCircuitPairWf c0 c1 && c0.nodes.length < 4096 && c1.nodes.length < 4096 do
     throwError "native_bv: checkBvPairFastWf failed"
   let probBA := (fastCombMiterSized c0 c1).toByteArray

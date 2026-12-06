@@ -267,24 +267,16 @@ private abbrev TableValid (mv : Nat) (table : List (Option (List (BitVec 64)))) 
 private theorem tableValid_set_none {mv : Nat} {table : List (Option (List (BitVec 64)))}
     (ht : TableValid mv table) (did : Nat) : TableValid mv (table.set did none) := by
   refine ⟨fun alits h0 => ?_, fun i lits hi => ?_⟩
-  · by_cases hz : 0 = did
-    · subst hz; by_cases hlt : 0 < table.length <;> simp_all
-    · rw [List.getElem?_set_ne (Ne.symm hz)] at h0; exact ht.1 alits h0
-  · by_cases h : i = did
-    · subst h; by_cases hlt : i < table.length <;> simp_all
-    · rw [List.getElem?_set_ne (Ne.symm h)] at hi; exact ht.2 i lits hi
+  · have := ht.1 alits; by_cases hz : 0 = did <;> grind
+  · have := ht.2 i lits; by_cases h : i = did <;> grind
 
 private theorem tableValid_set_some {mv : Nat} {table : List (Option (List (BitVec 64)))}
     (ht : TableValid mv table) {id : Nat} (hid_pos : 0 < id)
     {clits : List (BitVec 64)} (hval : ∀ x ∈ clits, IsValidLit mv x) :
     TableValid mv (table.set id (some clits)) := by
   refine ⟨fun alits h0 => ?_, fun i lits hi => ?_⟩
-  · rw [List.getElem?_set_ne (by omega)] at h0; exact ht.1 alits h0
-  · by_cases h : i = id
-    · subst h; by_cases hlt : i < table.length
-      · rw [List.getElem?_set_self hlt] at hi; cases hi; exact hval
-      · rw [List.getElem?_eq_none (by rw [List.length_set]; omega)] at hi; nomatch hi
-    · rw [List.getElem?_set_ne (Ne.symm h)] at hi; exact ht.2 i lits hi
+  · have := ht.1 alits; grind
+  · have := ht.2 i lits; by_cases h : i = id <;> grind
 
 private theorem initClauseTable_valid {mv cap : Nat} {clauses : List (List (BitVec 64))}
     (hvalid : ∀ cl ∈ clauses, ∀ x ∈ cl, IsValidLit mv x) :

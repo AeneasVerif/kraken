@@ -27,6 +27,22 @@ section Iter
 public section
 set_option linter.unusedVariables false
 
+local macro "oom_leaf" hoom:ident hoom2:ident hinv':ident hg:ident
+    htl':ident hdl':ident hfl':ident hvl':ident hco':ident : tactic => `(tactic| (
+  subst_vars
+  first
+    | exact $hoom _ _ _ _ _ _ _ _ $hinv' $hg $htl' $hdl' $hfl' $hvl' $hco' ‹_›
+    | exact $hoom2 _ _ _ _ _ _ _ _ _ $hinv' $hg $htl' $hdl' $hfl' $hvl' $hco' ‹_›))
+
+local macro "ready_done_contra" fsp:ident htop:ident Ks:ident : tactic => `(tactic| (
+  rename_i hc
+  exfalso
+  have hbt := congrArg BitVec.toNat hc
+  rw [toNat_getElem, show (2 % 2 ^ 64 * ((2 ^ 64 - 1 % 2 ^ 64 + ($fsp).toNat) % 2 ^ 64) + 1) % 2
+      ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = 2 * (ctxsFr $Ks).length + 1 by omega,
+      ($htop).2] at hbt
+  simp at hbt))
+
 theorem iter_ready3 {Γ : Env} (hAc : Γ.Has "rx_ac" acSpec) (hCatd : Γ.Has "rx_catd" catdSpec)
     {Q : Post [i64]} {X : XPost} {c s p : BitVec 64} {cx : RxCtx}
     {ws hts tbs dcs fss vss : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -98,28 +114,10 @@ theorem iter_ready3 {Γ : Env} (hAc : Γ.Has "rx_ac" acSpec) (hCatd : Γ.Has "rx
         by omega]; exact htop.1
   sym =>
     fsteps_nogrp
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        rename_i hc
-        exfalso
-        have := congrArg BitVec.toNat hc
-        rw [toNat_getElem, show (2 % 2 ^ 64 * ((2 ^ 64 - 1 % 2 ^ 64 + fsp.toNat) % 2 ^ 64) + 1) % 2
-            ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = 2 * (ctxsFr Ks).length + 1 by omega, htop.2] at this
-        simp at this
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => ready_done_contra fsp htop Ks
     · ftactic =>
         rename_i hfsp0 hfuel m1 hm0 hkc1 hvc1
         obtain ⟨hi1', hg1', hn1, ho1⟩ := set_fuel hinv' (cx'.h.fuel - 1#64)
@@ -284,28 +282,10 @@ theorem iter_ready4 {Γ : Env} (hAc : Γ.Has "rx_ac" acSpec)
         by omega]; exact htop.1
   sym =>
     fsteps_nogrp
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        rename_i hc
-        exfalso
-        have := congrArg BitVec.toNat hc
-        rw [toNat_getElem, show (2 % 2 ^ 64 * ((2 ^ 64 - 1 % 2 ^ 64 + fsp.toNat) % 2 ^ 64) + 1) % 2
-            ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = 2 * (ctxsFr Ks).length + 1 by omega, htop.2] at this
-        simp at this
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => ready_done_contra fsp htop Ks
     · ftactic =>
         rename_i hfsp0 hfuel m1 hm0 hkc1 hvc1
         obtain ⟨hi1', hg1', hn1, ho1⟩ := set_fuel hinv' (cx'.h.fuel - 1#64)
@@ -456,28 +436,10 @@ theorem iter_ready5 {Γ : Env} (hInterd : Γ.Has "rx_interd" interdSpec)
         by omega]; exact htop.1
   sym =>
     fsteps_nogrp
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        rename_i hc
-        exfalso
-        have := congrArg BitVec.toNat hc
-        rw [toNat_getElem, show (2 % 2 ^ 64 * ((2 ^ 64 - 1 % 2 ^ 64 + fsp.toNat) % 2 ^ 64) + 1) % 2
-            ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = 2 * (ctxsFr Ks).length + 1 by omega, htop.2] at this
-        simp at this
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => ready_done_contra fsp htop Ks
     · ftactic =>
         rename_i hfsp0 hfuel m1 hm0 hkc1 hvc1
         obtain ⟨hi1', hg1', hn1, ho1⟩ := set_fuel hinv' (cx'.h.fuel - 1#64)
@@ -629,28 +591,10 @@ theorem iter_ready6 {Γ : Env} (hCompl : Γ.Has "rx_compl" complSpec)
         by omega]; exact htop.1
   sym =>
     fsteps_nogrp
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        rename_i hc
-        exfalso
-        have := congrArg BitVec.toNat hc
-        rw [toNat_getElem, show (2 % 2 ^ 64 * ((2 ^ 64 - 1 % 2 ^ 64 + fsp.toNat) % 2 ^ 64) + 1) % 2
-            ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = 2 * (ctxsFr Ks).length + 1 by omega, htop.2] at this
-        simp at this
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => ready_done_contra fsp htop Ks
     · ftactic =>
         rename_i hfsp0 hfuel m1 hm0 hkc1 hvc1
         obtain ⟨hi1', hg1', hn1, ho1⟩ := set_fuel hinv' (cx'.h.fuel - 1#64)
@@ -801,28 +745,10 @@ theorem iter_ready7 {Γ : Env} (hCatd : Γ.Has "rx_catd" catdSpec)
         by omega]; exact htop.1
   sym =>
     fsteps_nogrp
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        subst_vars
-        first
-          | exact hoom _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-          | exact hoom2 _ _ _ _ _ _ _ _ _ hinv' hg htl' hdl' hfl' hvl' hco' ‹_›
-    · tactic =>
-        rename_i hc
-        exfalso
-        have := congrArg BitVec.toNat hc
-        rw [toNat_getElem, show (2 % 2 ^ 64 * ((2 ^ 64 - 1 % 2 ^ 64 + fsp.toNat) % 2 ^ 64) + 1) % 2
-            ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = 2 * (ctxsFr Ks).length + 1 by omega, htop.2] at this
-        simp at this
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => oom_leaf hoom hoom2 hinv' hg htl' hdl' hfl' hvl' hco'
+    · tactic => ready_done_contra fsp htop Ks
     · ftactic =>
         rename_i hfsp0 hfuel m1 hm0 hkc1 hvc1
         obtain ⟨hi1', hg1', hn1, ho1⟩ := set_fuel hinv' (cx'.h.fuel - 1#64)

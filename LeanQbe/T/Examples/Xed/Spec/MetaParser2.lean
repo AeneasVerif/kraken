@@ -242,12 +242,12 @@ public theorem stripPrefixStr_eq (a b : String) :
   rw [startsWithStr_eq]
   simp [String.toList_append, String.ofList_toList]
 
-public theorem endsWithStr_eq (a suf : String) :
+@[grind =] public theorem endsWithStr_eq (a suf : String) :
     endsWithStr (a ++ suf) suf = true := by
   unfold endsWithStr
   simp [String.toList_append, List.reverse_append]
 
-public theorem stripSuffixStr_eq (a suf : String) :
+@[grind =] public theorem stripSuffixStr_eq (a suf : String) :
     stripSuffixStr suf (a ++ suf) = some a := by
   unfold stripSuffixStr
   rw [endsWithStr_eq]
