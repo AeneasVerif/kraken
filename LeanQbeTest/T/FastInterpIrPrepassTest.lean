@@ -598,7 +598,9 @@ private def mkU64LEBA (xs : List UInt64) : ByteArray :=
 /-! ## 3c. Synthetic `.prefetch` in `455`-Fn `KissatFi` (`0` Traps, Raw & Prepass) -/
 
 private def isKissatPfTarget (nm : Sym) : Bool :=
-  nm == "kissat_solve_fi" || nm == "kissat_solve_bytes" || nm == "kissat_search_propagate"
+  nm == "kissat_solve_fi" || nm == "kissat_solve_bytes" || nm == "kissat_search_propagate" ||
+  nm == "kissat_propagate_ignore_hot" || nm == "kissat_propagate_ignore" ||
+  nm == "kissat_propagate_beyond_conflicts"
 
 private def addSyntheticPrefetchBody (nm : Sym) :
     (as rs : List Ty) → Func as rs → Func as rs
@@ -779,6 +781,8 @@ private def php32CnfStr : String :=
   "p cnf 6 9\n1 2 0\n3 4 0\n5 6 0\n-1 -3 0\n-1 -5 0\n-3 -5 0\n-2 -4 0\n-2 -6 0\n-4 -6 0\n"
 
 #guard
+  let pfBase := kissatFiMod.fns.foldl
+    (fun acc fn => acc + countPrefetchTF (reifyFunc fn.body)) 0
   let pfBefore := kissatFiPrefetchMod.fns.foldl
     (fun acc fn => acc + countPrefetchTF (reifyFunc fn.body)) 0
   let optFlatFns := kissatFiPrefetchMod.fns.map fun fn =>
@@ -796,7 +800,7 @@ private def php32CnfStr : String :=
     let phpBs1 := kissatFiInput1 100000000 php32CnfStr.toUTF8
     let work := 256 * 1024
     let checks :=
-      pfBefore == 6 && pfAfter == 0 &&
+      pfBase == 6 && pfBefore == pfBase + 6 && pfAfter == 0 &&
       pRaw.fns.size == 455 && pRaw.wf &&
       pOpt.fns.size == 455 && pOpt.wf &&
       pFlat == pOpt &&

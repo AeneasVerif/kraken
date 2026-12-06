@@ -485,38 +485,10 @@ theorem loopRotateFlat_eq {as rs : List Ty} (tf : TFlat rs)
     · rename_i _ hnone; rw [hnone]; exact hr.symm
   · exact hr.symm
 
-/-- `denoteFunc (loopRotateFlat as tf cfg) = Func.loopRotate (denoteFunc tf) cfg`
-under `wfCheck = true`. -/
-theorem denoteFunc_loopRotateFlat {as rs : List Ty} (tf : TFlat rs)
-    (cfg : LoopRotate.RotConfig := LoopRotate.defaultRotConfig)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (loopRotateFlat as tf cfg) =
-      Func.loopRotate (denoteFunc (as := as) tf) cfg :=
-  denoteFunc_of_flat_eq (flat := fun tf => loopRotateFlat as tf cfg)
-    (phoas := fun f => Func.loopRotate f cfg) (fun hf => Func.loopRotate_wf hf cfg) tf hwf
-    (loopRotateFlat_eq tf cfg hwf)
-
-/-- `loopRotateFlat` preserves `wfCheck`. -/
-theorem loopRotateFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
-    (cfg : LoopRotate.RotConfig := LoopRotate.defaultRotConfig)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (loopRotateFlat as tf cfg).wfCheck (pushTypes as []) [] = true :=
-  wfCheck_of_flat_eq (flat := fun tf => loopRotateFlat as tf cfg)
-    (phoas := fun f => Func.loopRotate f cfg) (fun hf => Func.loopRotate_wf hf cfg) tf hwf
-    (loopRotateFlat_eq tf cfg hwf)
-
-/-- `(loopRotateFlatFn f cfg).toFn = ⟨f.name, f.as, f.rs, Func.loopRotate f.toFn.body cfg⟩`
-under `wfCheck = true`. -/
-theorem loopRotateFlatFn_toFn (f : TFlatFn) (hwf : f.wfCheck = true)
-    (cfg : LoopRotate.RotConfig := LoopRotate.defaultRotConfig) :
-    (loopRotateFlatFn f cfg).toFn = ⟨f.name, f.as, f.rs, Func.loopRotate f.toFn.body cfg⟩ := by
-  dsimp only [TFlatFn.toFn, loopRotateFlatFn]; rw [denoteFunc_loopRotateFlat f.body cfg hwf]
-
-/-- `loopRotateFlatFn` preserves `TFlatFn.wfCheck`. -/
-theorem loopRotateFlatFn_wfCheck (f : TFlatFn) (hwf : f.wfCheck = true)
-    (cfg : LoopRotate.RotConfig := LoopRotate.defaultRotConfig) :
-    (loopRotateFlatFn f cfg).wfCheck = true :=
-  loopRotateFlat_wfCheck f.body cfg hwf
+flat_pass_corollaries_tail cfg : LoopRotate.RotConfig := LoopRotate.defaultRotConfig,
+  loopRotateFlat, Func.loopRotate, Func.loopRotate_wf,
+  loopRotateFlat_eq, denoteFunc_loopRotateFlat, loopRotateFlat_wfCheck,
+  loopRotateFlatFn, loopRotateFlatFn_toFn, loopRotateFlatFn_wfCheck
 
 end OptFlatLoop
 end LeanQbe.T

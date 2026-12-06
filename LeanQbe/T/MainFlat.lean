@@ -115,15 +115,29 @@ def mergeRetsFlat {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
 /-- Native `TFlat` `simplifyGroupFast` matching
 `reifyFunc (Func.simplifyGroupFast (denoteFunc tf))`. -/
 def simplifyGroupFastFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
-  if hasSimpGroup (tflatLoops tf ≤ 1) tf then
+  if hasSimpGroup tf then
     OptFlatSimplifyGroup.simplifyGroupPlanFlat as tf
+  else tf
+
+/-- Native `TFlat` `peelFastWith` matching
+`reifyFunc (Func.peelFastWith budget maxSize (denoteFunc tf))`. -/
+def peelFastWithFlat (budget maxSize : Nat) (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
+    TFlat rs :=
+  if 0 < tflatLoops tf && tflatLoops tf ≤ 1 && tflatSize tf ≤ maxSize then
+    OptFlatPeel.peelFlat as tf budget
   else tf
 
 /-- Native `TFlat` `peelFast` matching `reifyFunc (Func.peelFast (denoteFunc tf) budget)`. -/
 def peelFastFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) (budget : Nat := 24) :
     TFlat rs :=
-  if tflatLoops tf ≤ 1 && tflatSize tf ≤ 40 then
-    OptFlatPeel.peelFlat as tf budget
+  peelFastWithFlat budget 40 as tf
+
+/-- Config-gated multi-round `dcePWithFlat` (skips extra rounds when
+`cfg.skipLeafLoopPasses && !hasAnyGroup tf`). -/
+def dcePFlatCfg (cfg : OptConfig) (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  if cfg.dceP then
+    let rds := if cfg.skipLeafLoopPasses && !hasAnyGroup tf then 0 else cfg.dcePRounds
+    OptFlatCfg.dcePWithFlat true false rds as tf
   else tf
 
 /-- Native `TFlat` `licm` (pure + read-only hoisting) via `OptFlatLoop.licmFlat`. -/
@@ -173,73 +187,128 @@ def tailDupFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
 
 /-! ## 3. End-to-End `earlyOptFlat`, `midStageFlat`, `compileFlatFn`, `compileModuleFlat` -/
 
+/-- First-order mirror of `Fn.earlyOptWith cfg`. -/
+def earlyOptFlatWith (cfg : OptConfig) (f : TFlatFn) : TFlatFn :=
+  ⟨f.name, f.as, f.rs,
+    if !cfg.enableEarly then f.body
+    else
+      let tf0 := OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as
+        (OptFlatValue.gvnFlat f.as (OptFlatValue.copyFlat f.as
+          (OptFlatValue.canonFlat f.as (OptFlatValue.foldFlat f.as f.body)))))
+      let tf1 :=
+        if cfg.ifOpt && (!cfg.skipLeafLoopPasses || hasAnyGroup tf0) then
+          OptFlatCfg.ifOptFlat false f.as tf0
+        else tf0
+      let tf2 := if cfg.simplifyGroup then simplifyGroupFastFlat f.as tf1 else tf1
+      let tf3 :=
+        if cfg.peel then peelFastWithFlat cfg.peelBudget cfg.peelMaxSize f.as tf2 else tf2
+      let tf4 :=
+        if cfg.zeroPeel && (!cfg.skipLeafLoopPasses || hasAnyGroup tf3) then
+          TFlat.zeroPeelWith { peelBudget := cfg.zeroPeelBudget } tf3
+        else tf3
+      let tf5 := OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as tf4)
+      dcePFlatCfg cfg f.as tf5⟩
+
 /-- First-order mirror of `Fn.earlyOpt`. -/
 def earlyOptFlat (f : TFlatFn) : TFlatFn :=
-  let tf0 := OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as
-    (OptFlatValue.gvnFlat f.as (OptFlatValue.copyFlat f.as
-      (OptFlatValue.canonFlat f.as (OptFlatValue.foldFlat f.as f.body)))))
-  let tf1 := OptFlatCfg.ifOptFlat false f.as tf0
-  let tf2 := simplifyGroupFastFlat f.as tf1
-  let tf3 := peelFastFlat f.as tf2 24
-  let tf4 := TFlat.zeroPeelWith { peelBudget := 24 } tf3
-  let tf5 := OptFlatCfg.dcePFlat f.as
-    (OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as tf4))
-  ⟨f.name, f.as, f.rs, tf5⟩
+  earlyOptFlatWith {} f
 
-/-- `lateTailCleanFlat` parameterized by optional precomputed `(p3, p4)` `CrossPlan` pair.
-Reduces definitionally to `lateTailCleanFlat as tf` when `p34? = none`. -/
+/-- Config- and plan-parameterized native `TFlat` post-`tailDup` cleanup matching
+`reifyFunc (Func.lateTailCleanWithCfg cfg p34? (denoteFunc tf))`. -/
+def lateTailCleanFlatWithCfg (cfg : OptConfig)
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  let loops := tflatLoops tf
+  if loops > 0 || tflatSize tf ≥ cfg.lateTailMinSize then
+    let tf1 := if cfg.gvn then OptFlatValue.gvnFlat as tf else tf
+    let tf2 := if cfg.memLoad then OptFlatMem.memLoadFlat as tf1 else tf1
+    let tf3 :=
+      if cfg.licm && (!cfg.skipLeafLoopPasses || hasAnyGroup tf) then
+        OptFlatLoop.licmPureFlat as tf2
+      else tf2
+    let tf4 := OptFlatValue.foldFlat as tf3
+    let tf5 :=
+      if cfg.pathCond && loops > 0 && tflatSize tf ≥ cfg.pathCondMinSize then
+        OptFlatValue.foldFlat as (OptFlatPathCond.pathCondOptFlatWith p34? as tf4)
+      else tf4
+    if cfg.dceP then
+      let rds := if cfg.skipLeafLoopPasses && !hasAnyGroup tf then 0 else cfg.dcePRounds
+      OptFlatCfg.dcePWithFlat true false rds as tf5
+    else tf5
+  else tf
+
+/-- `lateTailCleanFlat` parameterized by an optional precomputed `(p3, p4)` `CrossPlan` pair. -/
 def lateTailCleanFlatWith
     (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
     (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
-  if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
-    let tf1 := OptFlatValue.foldFlat as (OptFlatLoop.licmPureFlat as
-      (OptFlatMem.memLoadFlat as (OptFlatValue.gvnFlat as tf)))
-    let tf2 :=
-      if tflatLoops tf > 0 && tflatSize tf ≥ 400 then
-        OptFlatValue.foldFlat as (OptFlatPathCond.pathCondOptFlatWith p34? as tf1)
-      else tf1
-    OptFlatCfg.dcePFlat as tf2
-  else tf
+  lateTailCleanFlatWithCfg {} p34? as tf
 
-/-- Native `TFlat` post-`tailDup` cleanup (`gvn → memLoad → licmPure → fold [→ pathCondOpt →
-fold] → dceP`) matching `reifyFunc (Func.lateTailClean (denoteFunc tf))`. -/
+/-- Native `TFlat` post-`tailDup` cleanup matching
+`reifyFunc (Func.lateTailClean (denoteFunc tf))`. -/
 def lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   lateTailCleanFlatWith none as tf
 
-/-- Shared parameterized mid-end pipeline (`legal → ... → lateCondThread`) on `TFlatFn`. -/
-@[reducible] def midStageFlatPlans (lt : LegalTarget)
+/-- Config- and plan-parameterized post-`earlyOpt` first-order mid-end mirror of
+`Fn.midStageWithCfg cfg lt p12? p34?`. -/
+def midStageFlatCore (cfg : OptConfig) (lt : LegalTarget)
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
     (ef : TFlatFn) : TFlatFn :=
   let as' := lt.legalSig ef.as
   let rs' := lt.legalSig ef.rs
   let tf0 := legalFlat lt (as := ef.as) ef.body
-  let tf1 := OptFlatValue.copyFlat as' (OptFlatMem.divConstFlat as'
-    (OptFlatValue.canonFlat as' (OptFlatValue.foldFlat as' tf0)))
-  let tf2 := OptFlatValue.foldFlat as' (OptFlatMem.assumeBitsFlat as'
-    (OptFlatValue.gvnFlat as' (OptFlatMem.memLoadFlat as' tf1)))
-  let tf3 := OptFlatValue.gvnFlat as' (addrRangeOptFlatWith lt.foldAddrDisp as'
-    (OptFlatValue.foldFlat as' (assumeElimFlat (OptFlatCfg.deadLoadElimFlat as'
-      (simplifyGroupFastFlat as' (OptFlatCfg.ifOptFlat true as' tf2))))))
-  let tf4 := loopRotateFlat as' (OptFlatCfg.dcePFlat as' (licmFlat as' tf3))
-  let tf5 := mergeRetsFlat (lateTailCleanFlatWith p34? as' (tailDupFlat as'
-    (OptFlatCfg.dcePFlat as' (OptFlatValue.foldFlat as'
-      (condThreadLateOptFlatWith p12? as' tf4)))))
-  ⟨ef.name, as', rs', tf5⟩
+  ⟨ef.name, as', rs',
+    if !cfg.enableLate then tf0
+    else
+      let tf1a := OptFlatValue.canonFlat as' (OptFlatValue.foldFlat as' tf0)
+      let tf1b := if cfg.divConst then OptFlatMem.divConstFlat as' tf1a else tf1a
+      let tf1 := OptFlatValue.copyFlat as' tf1b
+      let tf2a := if cfg.memLoad then OptFlatMem.memLoadFlat as' tf1 else tf1
+      let tf2b := if cfg.gvn then OptFlatValue.gvnFlat as' tf2a else tf2a
+      let tf2c := if cfg.assumeBits then OptFlatMem.assumeBitsFlat as' tf2b else tf2b
+      let tf2 := OptFlatValue.foldFlat as' tf2c
+      let tf3a := if cfg.ifOpt then OptFlatCfg.ifOptFlat true as' tf2 else tf2
+      let tf3b := if cfg.simplifyGroup then simplifyGroupFastFlat as' tf3a else tf3a
+      let tf3c := if cfg.deadLoadElim then OptFlatCfg.deadLoadElimFlat as' tf3b else tf3b
+      let tf3d := if cfg.assumeElim then assumeElimFlat tf3c else tf3c
+      let tf3e := OptFlatValue.foldFlat as' tf3d
+      let tf3f := if cfg.addrRange then addrRangeOptFlatWith lt.foldAddrDisp as' tf3e else tf3e
+      let tf3 := if cfg.gvn then OptFlatValue.gvnFlat as' tf3f else tf3f
+      let tf4a :=
+        if cfg.licm && (!cfg.skipLeafLoopPasses || hasAnyGroup tf3) then licmFlat as' tf3 else tf3
+      let tf4b := dcePFlatCfg cfg as' tf4a
+      let tf4 :=
+        if cfg.loopRotate && (!cfg.skipLeafLoopPasses || 0 < tflatLoops tf4b) then
+          loopRotateFlat as' tf4b
+        else tf4b
+      let tf5a := if cfg.condThread then condThreadLateOptFlatWith p12? as' tf4 else tf4
+      let tf5b := OptFlatValue.foldFlat as' tf5a
+      let tf5c := dcePFlatCfg cfg as' tf5b
+      let tf5d :=
+        if cfg.tailDup && (!cfg.skipLeafLoopPasses || hasAnyGroup tf5c) then
+          tailDupFlat as' tf5c
+        else tf5c
+      let tf5e := lateTailCleanFlatWithCfg cfg p34? as' tf5d
+      if cfg.mergeRets then mergeRetsFlat tf5e else tf5e⟩
+
+/-- First-order mirror of `Fn.midFromEarlyWithCfg cfg lt crossData ef`. -/
+def midStageFlatWithCfg (cfg : OptConfig) (lt : LegalTarget) (crossData : List Nat)
+    (ef : TFlatFn) : TFlatFn :=
+  if !cfg.enableLate || crossData.isEmpty then
+    midStageFlatCore cfg lt none none ef
+  else
+    match CondThreadOpt.decodeCrossPlans crossData with
+    | none => midStageFlatCore cfg lt none none ef
+    | some (p1, p2, p34?) => midStageFlatCore cfg lt (some (p1, p2)) p34? ef
 
 /-- First-order mirror of `Fn.midFromEarly` (matching `Fn.midStage` stages verbatim). -/
 def midStageFlat (lt : LegalTarget) (ef : TFlatFn) : TFlatFn :=
-  midStageFlatPlans lt none none ef
+  midStageFlatCore {} lt none none ef
 
 /-- First-order mirror of `Fn.midFromEarlyWith`: decodes optional `crossData` hints to bypass
 kernel `planCrossOpt` synthesis while staying definitionally equal to `midStageFlat lt ef` when
 `crossData = []` or decoding returns `none`. -/
 def midStageFlatWith (lt : LegalTarget) (crossData : List Nat) (ef : TFlatFn) : TFlatFn :=
-  if crossData.isEmpty then
-    midStageFlat lt ef
-  else
-    match CondThreadOpt.decodeCrossPlans crossData with
-    | none => midStageFlat lt ef
-    | some (p1, p2, p34?) => midStageFlatPlans lt (some (p1, p2)) p34? ef
+  midStageFlatWithCfg {} lt crossData ef
 
 /-- Run `Rega.lowerFlatFn` followed by the target's optional `postPair` peephole pass. -/
 def lowerFlatFnPost (I : Isa) (h : I.Hints) (ext : Rega.Ext) (mf : TFlatFn) :
@@ -247,6 +316,15 @@ def lowerFlatFnPost (I : Isa) (h : I.Hints) (ext : Rega.Ext) (mf : TFlatFn) :
   match Rega.lowerFlatFn I h ext mf with
   | .ok c => .ok (I.postPair c)
   | .error e => .error e
+
+/-- Config-parameterized single-function compilation (`earlyOptFlatWith cfg →
+midStageFlatWithCfg cfg → TFlat.ext → Rega.lowerFlatFn → I.postPair`). -/
+def compileFlatFnWithCfg (cfg : OptConfig) (I : Isa) (lt : LegalTarget) (h : I.Hints)
+    (f : TFlatFn) : Except String (List I.Directive) :=
+  if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
+  else
+    let mf := midStageFlatWithCfg cfg lt h.crossData (earlyOptFlatWith cfg f)
+    lowerFlatFnPost I h (TFlat.ext mf.body) mf
 
 /-- Compile a single `TFlatFn` through `earlyOptFlat → midStageFlat → TFlat.ext →
 `Rega.lowerFlatFn → I.postPair`. -/
@@ -256,6 +334,31 @@ def compileFlatFn (I : Isa) (lt : LegalTarget) (h : I.Hints) (f : TFlatFn) :
   else
     let mf := midStageFlat lt (earlyOptFlat f)
     lowerFlatFnPost I h (TFlat.ext mf.body) mf
+
+/-- Config-parameterized first-order mirror of `compileModuleWithCfg` over `List TFlatFn`. -/
+def compileModuleFlatWithCfg (cfg : OptConfig) (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat) :
+    List TFlatFn → List I.Hints → Except String (List I.Directive × List (Sym × Nat))
+  | [], [] => .ok ([], [])
+  | f :: fs, h :: hs =>
+    if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
+    else
+      let ef := earlyOptFlatWith cfg f
+      if ef.supportsSource lt then
+        let mf := midStageFlatWithCfg cfg lt h.crossData ef
+        let ext := TFlat.ext mf.body
+        match Rega.lowerFlatFn I h ext mf,
+              checkAndBoundExt I raBytes exits nX extCallees h ext with
+        | .ok c, some b =>
+          match compileModuleFlatWithCfg cfg I lt raBytes
+              (((mf.name, mf.as, mf.rs), b) :: extCallees) exits nX fs hs with
+          | .ok (cs, bs) => .ok (I.postPair c ++ cs, (f.name, b) :: bs)
+          | .error e => .error e
+        | .error e, _ => .error s!"{f.name}: {e}"
+        | _, none => .error s!"{f.name}: unknown callee, undeclared exit, or stack overflow"
+      else
+        .error s!"{f.name}: unsupported source op for target"
+  | _, _ => .error "compileModuleFlatWithCfg: fn/hints length mismatch"
 
 /-- First-order mirror of `compileModule` over `List TFlatFn`. -/
 def compileModuleFlat (I : Isa) (lt : LegalTarget) (raBytes : Nat)

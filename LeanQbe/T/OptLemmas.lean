@@ -40,88 +40,87 @@ public section
 
 namespace LeanQbe.T
 
-private structure OptPass where
-  run : ∀ {as rs : List Ty}, Func as rs → Func as rs
-  wf : ∀ {as rs : List Ty} {f : Func as rs}, f.Wf → (run f).Wf
-  sp : ∀ {as rs : List Ty} {f : Func as rs}, f.Wf → ∀ {Γ : Env} {xs : Tup Val as}
-    {m : Mem 64} {Q : Post rs} {X : XPost},
-    Func.spec Γ f xs m Q X → Func.spec Γ (run f) xs m Q X
+/-! ## Verified `FuncPass` Pipeline Composition Helper -/
 
-private abbrev OptPass.runList : List OptPass → ∀ {as rs : List Ty}, Func as rs → Func as rs
-  | [], _, _, f => f
-  | p :: ps, _, _, f => OptPass.runList ps (p.run f)
+private structure FuncPass (as rs : List Ty) where
+  run : Func as rs → Func as rs
+  wf : ∀ {f : Func as rs}, f.Wf → (run f).Wf
+  spec : ∀ {f : Func as rs}, f.Wf → ∀ {Γ : Env} {xs : Tup Val as} {m : Mem 64}
+    {Q : Post rs} {X : XPost}, Func.spec Γ f xs m Q X → Func.spec Γ (run f) xs m Q X
 
-private theorem OptPass.runList_wf : (ps : List OptPass) → ∀ {as rs : List Ty} {f : Func as rs},
-    f.Wf → (OptPass.runList ps f).Wf
-  | [], _, _, _, hf => hf
-  | p :: ps, _, _, _, hf => OptPass.runList_wf ps (p.wf hf)
+private def FuncPass.when {as rs : List Ty} (en : Bool) (p : FuncPass as rs) : FuncPass as rs where
+  run f := if en then p.run f else f
+  wf hf := by
+    cases en
+    · exact hf
+    · exact p.wf hf
+  spec := fun {_} hf {_ _ _ _ _} hs => by
+    cases en
+    · exact hs
+    · exact p.spec hf hs
 
-private theorem OptPass.runList_spec (ps : List OptPass) {as rs : List Ty} {f : Func as rs}
-    (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
-    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (OptPass.runList ps f) xs m Q X := by
-  induction ps generalizing f with
-  | nil => exact h
-  | cons p ps ih => exact ih (p.wf hf) (p.sp hf h)
+private def FuncPass.whenPred {as rs : List Ty} (en : Bool) (pred : Func as rs → Bool)
+    (p : FuncPass as rs) : FuncPass as rs where
+  run f := if en && pred f then p.run f else f
+  wf {f} hf := by
+    by_cases h : (en && pred f) = true <;>
+      simp only [h, ↓reduceIte, Bool.false_eq_true]
+    · exact p.wf hf
+    · exact hf
+  spec {f} hf {_ _ _ _ _} hs := by
+    by_cases h : (en && pred f) = true <;>
+      simp only [h, ↓reduceIte, Bool.false_eq_true]
+    · exact p.spec hf hs
+    · exact hs
 
-private abbrev opRenorm : OptPass :=
-  ⟨Func.renorm, fun _ => Func.renorm_wf _, fun {_ _ _} hf {_ _ _ _ _} h => Func.renorm_spec hf h⟩
-private abbrev opFold : OptPass := ⟨Func.fold, Func.fold_wf, Func.fold_spec⟩
-private abbrev opCopy : OptPass := ⟨Func.copy, Func.copy_wf, Func.copy_spec⟩
-private abbrev opCanon : OptPass := ⟨Func.canon, Func.canon_wf, Func.canon_spec⟩
-private abbrev opGvn : OptPass := ⟨Func.gvn, Func.gvn_wf, Func.gvn_spec⟩
-private abbrev opDceP : OptPass :=
-  ⟨(Func.dceP ·), Func.dceP_wf, fun {_ _ _} hf {_ _ _ _ _} h => Func.dceP_spec hf h⟩
-private abbrev opDivConst : OptPass := ⟨Func.divConst, Func.divConst_wf, Func.divConst_spec⟩
-private abbrev opMemLoad : OptPass := ⟨Func.memLoad, Func.memLoad_wf, Func.memLoad_spec⟩
-private abbrev opAssumeBits : OptPass := ⟨Func.assumeBits, Func.assumeBits_wf, Func.assumeBits_spec⟩
-private abbrev opAssumeElim : OptPass := ⟨Func.assumeElim, Func.assumeElim_wf, Func.assumeElim_spec⟩
-private abbrev opDeadLoadElim : OptPass :=
-  ⟨Func.deadLoadElim, Func.deadLoadElim_wf, Func.deadLoadElim_spec⟩
-private abbrev opAddrRange (b : Bool) : OptPass :=
-  ⟨Func.addrRangeOptWith b, Func.addrRangeOptWith_wf b, Func.addrRangeOptWith_spec b⟩
-private abbrev opLicm : OptPass := ⟨Func.licm, Func.licm_wf, Func.licm_spec⟩
-private abbrev opLicmPure : OptPass := ⟨Func.licmPure, Func.licmPure_wf, Func.licmPure_spec⟩
-private abbrev opIfOpt : OptPass := ⟨Func.ifOpt, Func.ifOpt_wf, Func.ifOpt_spec⟩
-private abbrev opIfOptBits : OptPass := ⟨Func.ifOptBits, Func.ifOptBits_wf, Func.ifOptBits_spec⟩
-private abbrev opZeroPeel (cfg : ZeroPeelConfig) : OptPass :=
-  ⟨(Func.zeroPeelWith cfg ·), Func.zeroPeelWith_wf cfg, Func.zeroPeelWith_spec cfg⟩
-private abbrev opLoopRotate (cfg : LoopRotate.RotConfig) : OptPass :=
-  ⟨(Func.loopRotate · cfg), (Func.loopRotate_wf · cfg),
-    fun {_ _ _} hf {_ _ _ _ _} h => Func.loopRotate_spec hf cfg h⟩
-private abbrev opCondThreadLateOpt : OptPass :=
-  ⟨Func.condThreadLateOpt, fun _ => Func.condThreadLateOpt_wf _, Func.condThreadLateOpt_spec⟩
-private abbrev opCondThreadWith (p? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) :
-    OptPass :=
-  ⟨Func.condThreadLateOptWith p?, fun _ => Func.condThreadLateOptWith_wf p? _,
-    Func.condThreadLateOptWith_spec p?⟩
-private abbrev opPathCond : OptPass :=
-  ⟨Func.pathCondOpt, Func.pathCondOpt_wf, Func.pathCondOpt_spec⟩
-private abbrev opPathCondWith (p? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) :
-    OptPass :=
-  ⟨Func.pathCondOptWith p?, Func.pathCondOptWith_wf p?, Func.pathCondOptWith_spec p?⟩
-private abbrev opTailDup : OptPass :=
-  ⟨(Func.tailDup · {}), (Func.tailDup_wf · {}),
-    fun {_ _ _} hf {_ _ _ _ _} h => Func.tailDup_spec hf {} h⟩
+private def FuncPass.runList {as rs : List Ty} (ps : List (FuncPass as rs)) (f : Func as rs) :
+    Func as rs :=
+  ps.foldl (fun cur p => p.run cur) f
+
+private theorem FuncPass.runList_wf {as rs : List Ty} :
+    ∀ (ps : List (FuncPass as rs)) {f : Func as rs}, f.Wf → (FuncPass.runList ps f).Wf
+  | [], _, hf => hf
+  | p :: ps, _, hf => FuncPass.runList_wf ps (p.wf hf)
+
+private theorem FuncPass.runList_spec {as rs : List Ty} :
+    ∀ (ps : List (FuncPass as rs)) {f : Func as rs}, f.Wf → ∀ {Γ : Env}
+      {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost},
+      Func.spec Γ f xs m Q X → Func.spec Γ (FuncPass.runList ps f) xs m Q X
+  | [], _, _, _, _, _, _, _, hs => hs
+  | p :: ps, _, hf, _, _, _, _, _, hs => FuncPass.runList_spec ps (p.wf hf) (p.spec hf hs)
+
+private abbrev fpOf {as rs : List Ty} (run : Func as rs → Func as rs)
+    (wf : ∀ {f : Func as rs}, f.Wf → (run f).Wf)
+    (spec : ∀ {f : Func as rs}, f.Wf → ∀ {Γ xs m Q X},
+      Func.spec Γ f xs m Q X → Func.spec Γ (run f) xs m Q X) : FuncPass as rs :=
+  ⟨run, wf, spec⟩
+
+private def optPasses (as rs : List Ty) : List (FuncPass as rs) :=
+  [ fpOf Func.fold Func.fold_wf Func.fold_spec
+  , fpOf Func.copy Func.copy_wf Func.copy_spec
+  , fpOf Func.gvn Func.gvn_wf Func.gvn_spec
+  , fpOf Func.copy Func.copy_wf Func.copy_spec
+  , fpOf Func.fold Func.fold_wf Func.fold_spec
+  , fpOf (Func.dceP · 0) (fun hf => Func.dceP_wf hf)
+      (fun {_} hf {_ _ _ _ _} h => Func.dceP_spec hf h) ]
 
 /-- The legacy mid-end pipeline preserves well-formedness across every pass. -/
 theorem Func.opt_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) : (Func.opt f).Wf :=
-  OptPass.runList_wf [opFold, opCopy, opGvn, opCopy, opFold, opDceP] hf
+  FuncPass.runList_wf (optPasses as rs) hf
 
 /-- The legacy mid-end pipeline refines function contracts across every pass. -/
 theorem Func.opt_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.opt f) xs m Q X :=
-  OptPass.runList_spec [opFold, opCopy, opGvn, opCopy, opFold, opDceP] hf h
+  FuncPass.runList_spec (optPasses as rs) hf h
 
 /-- `Func.simplifyGroupFast` preserves well-formedness. -/
 theorem Func.simplifyGroupFast_wf {as rs : List Ty} (f : Func as rs) :
     (Func.simplifyGroupFast f).Wf := by
   rw [Func.simplifyGroupFast_eq]
   dsimp only
-  by_cases h : hasSimpGroup (tflatLoops (reifyFunc f) ≤ 1) (reifyFunc f) <;>
-    simp only [h, ↓reduceIte, Bool.false_eq_true]
-  · exact Func.renorm_wf _
-  · exact Func.renorm_wf f
+  by_cases h : hasSimpGroup (reifyFunc f) <;>
+    simp only [h, ↓reduceIte, Bool.false_eq_true] <;> exact Func.renorm_wf _
 
 /-- `Func.simplifyGroupFast` refines function contracts. -/
 theorem Func.simplifyGroupFast_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
@@ -131,33 +130,46 @@ theorem Func.simplifyGroupFast_spec {as rs : List Ty} {f : Func as rs} (hf : f.W
   have hsp := Func.renorm_spec hf h
   rw [Func.simplifyGroupFast_eq]
   dsimp only
-  by_cases hc : hasSimpGroup (tflatLoops (reifyFunc f) ≤ 1) (reifyFunc f) <;>
+  by_cases hc : hasSimpGroup (reifyFunc f) <;>
     simp only [hc, ↓reduceIte, Bool.false_eq_true]
   · exact Func.renorm_spec (Func.simplifyGroupPlan_wf hwf) (Func.simplifyGroupPlan_spec hwf hsp)
+  · exact hsp
+
+/-- `Func.peelFastWith` preserves well-formedness. -/
+theorem Func.peelFastWith_wf (budget maxSize : Nat) {as rs : List Ty} (f : Func as rs) :
+    (Func.peelFastWith budget maxSize f).Wf := by
+  rw [Func.peelFastWith_eq budget maxSize]
+  dsimp only
+  by_cases h : (0 < tflatLoops (reifyFunc f) && tflatLoops (reifyFunc f) ≤ 1 &&
+      tflatSize (reifyFunc f) ≤ maxSize) = true <;>
+    simp only [h, ↓reduceIte, Bool.false_eq_true] <;> exact Func.renorm_wf _
+
+/-- `Func.peelFastWith` refines function contracts. -/
+theorem Func.peelFastWith_spec (budget maxSize : Nat) {as rs : List Ty} {f : Func as rs}
+    (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.peelFastWith budget maxSize f) xs m Q X := by
+  have hwf := Func.renorm_wf f
+  have hsp := Func.renorm_spec hf h
+  rw [Func.peelFastWith_eq budget maxSize]
+  dsimp only
+  by_cases hc : (0 < tflatLoops (reifyFunc f) && tflatLoops (reifyFunc f) ≤ 1 &&
+      tflatSize (reifyFunc f) ≤ maxSize) = true <;>
+    simp only [hc, ↓reduceIte, Bool.false_eq_true]
+  · exact Func.renorm_spec (Func.peel_wf hwf budget) (Func.peel_spec hwf budget hsp)
   · exact hsp
 
 /-- `Func.peelFast` preserves well-formedness. -/
 theorem Func.peelFast_wf {as rs : List Ty} (f : Func as rs) (budget : Nat := 24) :
     (Func.peelFast f budget).Wf := by
-  rw [Func.peelFast_eq f budget]
-  dsimp only
-  by_cases h : (tflatLoops (reifyFunc f) ≤ 1 && tflatSize (reifyFunc f) ≤ 40) = true <;>
-    simp only [h, ↓reduceIte, Bool.false_eq_true]
-  · exact Func.renorm_wf _
-  · exact Func.renorm_wf f
+  rw [Func.peelFast_def f budget]
+  exact Func.peelFastWith_wf budget 40 f
 
 /-- `Func.peelFast` refines function contracts. -/
 theorem Func.peelFast_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost} (budget : Nat := 24)
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.peelFast f budget) xs m Q X := by
-  have hwf := Func.renorm_wf f
-  have hsp := Func.renorm_spec hf h
-  rw [Func.peelFast_eq f budget]
-  dsimp only
-  by_cases hc : (tflatLoops (reifyFunc f) ≤ 1 && tflatSize (reifyFunc f) ≤ 40) = true <;>
-    simp only [hc, ↓reduceIte, Bool.false_eq_true]
-  · exact Func.renorm_spec (Func.peel_wf hwf budget) (Func.peel_spec hwf budget hsp)
-  · exact hsp
+  rw [Func.peelFast_def f budget]
+  exact Func.peelFastWith_spec budget 40 hf h
 
 theorem Blocks.mergeRets_get {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (exit_lbl : L rs) :
@@ -282,93 +294,214 @@ theorem Func.mergeRets_spec {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) {Γ 
     exact Expr.mergeRets_wp hexit (f Val Cont xs) m h
   · exact h
 
-private abbrev opSimplifyGroupFast : OptPass :=
-  ⟨Func.simplifyGroupFast, fun _ => Func.simplifyGroupFast_wf _, Func.simplifyGroupFast_spec⟩
-private abbrev opPeelFast (b : Nat) : OptPass :=
-  ⟨(Func.peelFast · b), fun _ => Func.peelFast_wf _ b,
-    fun {_ _ _} hf {_ _ _ _ _} h => Func.peelFast_spec hf b h⟩
-private abbrev opMergeRets : OptPass := ⟨Func.mergeRets, Func.mergeRets_wf, Func.mergeRets_spec⟩
+private def earlyCorePasses (as rs : List Ty) : List (FuncPass as rs) :=
+  [ fpOf Func.fold Func.fold_wf Func.fold_spec
+  , fpOf Func.canon Func.canon_wf Func.canon_spec
+  , fpOf Func.copy Func.copy_wf Func.copy_spec
+  , fpOf Func.gvn Func.gvn_wf Func.gvn_spec
+  , fpOf Func.copy Func.copy_wf Func.copy_spec
+  , fpOf Func.fold Func.fold_wf Func.fold_spec ]
 
 /-- `Func.earlyCore` preserves well-formedness. -/
 theorem Func.earlyCore_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.earlyCore f).Wf := by
   rw [Func.earlyCore_eq]
-  exact OptPass.runList_wf [opFold, opCanon, opCopy, opGvn, opCopy, opFold] hf
+  exact FuncPass.runList_wf (earlyCorePasses as rs) hf
 
 /-- `Func.earlyCore` refines function contracts. -/
 theorem Func.earlyCore_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.earlyCore f) xs m Q X := by
   rw [Func.earlyCore_eq]
-  exact OptPass.runList_spec [opFold, opCanon, opCopy, opGvn, opCopy, opFold] hf h
+  exact FuncPass.runList_spec (earlyCorePasses as rs) hf h
 
-private abbrev opEarlyCore : OptPass := ⟨Func.earlyCore, Func.earlyCore_wf, Func.earlyCore_spec⟩
+private def fpDcePCfg {as rs : List Ty} (cfg : OptConfig) : FuncPass as rs where
+  run f :=
+    if cfg.dceP then
+      let rds := if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc f) then 0 else cfg.dcePRounds
+      Func.dceP f rds
+    else f
+  wf hf := by
+    cases cfg.dceP
+    · exact hf
+    · exact Func.dceP_wf hf _
+  spec := fun {_} hf {_ _ _ _ _} hs => by
+    cases cfg.dceP
+    · exact hs
+    · exact Func.dceP_spec hf hs _
+
+private def fpRenorm {as rs : List Ty} : FuncPass as rs where
+  run := Func.renorm
+  wf _ := Func.renorm_wf _
+  spec := fun {_} hf {_ _ _ _ _} hs => Func.renorm_spec hf hs
+
+private def earlyOptPasses (cfg : OptConfig) (as rs : List Ty) : List (FuncPass as rs) :=
+  [ fpOf Func.earlyCore Func.earlyCore_wf Func.earlyCore_spec
+  , FuncPass.whenPred cfg.ifOpt
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (fpOf Func.ifOpt Func.ifOpt_wf Func.ifOpt_spec)
+  , FuncPass.when cfg.simplifyGroup
+      (fpOf Func.simplifyGroupFast (fun {_} _ => Func.simplifyGroupFast_wf _)
+        Func.simplifyGroupFast_spec)
+  , FuncPass.when cfg.peel
+      (fpOf (Func.peelFastWith cfg.peelBudget cfg.peelMaxSize)
+        (fun {_} _ => Func.peelFastWith_wf _ _ _)
+        (Func.peelFastWith_spec _ _))
+  , FuncPass.whenPred cfg.zeroPeel
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (fpOf (Func.zeroPeelWith { peelBudget := cfg.zeroPeelBudget })
+        (Func.zeroPeelWith_wf _) (Func.zeroPeelWith_spec _))
+  , fpOf Func.copy Func.copy_wf Func.copy_spec
+  , fpOf Func.fold Func.fold_wf Func.fold_spec
+  , fpDcePCfg cfg
+  , fpRenorm ]
+
+/-- Config-parameterized pre-`Legal` mid-end (`Func.earlyOptWith`) preserves well-formedness. -/
+theorem Func.earlyOptWith_wf (cfg : OptConfig) {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) :
+    (Func.earlyOptWith cfg f).Wf := by
+  rw [Func.earlyOptWith_eq]
+  cases !cfg.enableEarly <;> exact Func.renorm_wf _
+
+/-- Config-parameterized pre-`Legal` mid-end (`Func.earlyOptWith`) refines function contracts. -/
+theorem Func.earlyOptWith_spec (cfg : OptConfig) {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.earlyOptWith cfg f) xs m Q X := by
+  rw [Func.earlyOptWith_eq]
+  by_cases he : cfg.enableEarly = true
+  · simp only [he, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    exact FuncPass.runList_spec (earlyOptPasses cfg as rs) hf h
+  · simp only [he, Bool.not_false, ↓reduceIte]
+    exact Func.renorm_spec hf h
 
 /-- Pre-`Legal` mid-end (`Func.earlyOpt`) preserves well-formedness. -/
-theorem Func.earlyOpt_wf {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) :
+theorem Func.earlyOpt_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.earlyOpt f).Wf := by
   rw [Func.earlyOpt_eq]
-  exact Func.renorm_wf _
+  exact Func.earlyOptWith_wf {} hf
 
 /-- Pre-`Legal` mid-end (`Func.earlyOpt`) refines function contracts across every pass. -/
 theorem Func.earlyOpt_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.earlyOpt f) xs m Q X := by
   rw [Func.earlyOpt_eq]
-  exact OptPass.runList_spec [opEarlyCore, opIfOpt, opSimplifyGroupFast, opPeelFast 24,
-    opZeroPeel { peelBudget := 24 }, opCopy, opFold, opDceP, opRenorm] hf h
+  exact Func.earlyOptWith_spec {} hf h
+
+private def lateCorePrePasses (cfg : OptConfig) (as rs : List Ty) : List (FuncPass as rs) :=
+  [ fpOf Func.fold Func.fold_wf Func.fold_spec
+  , fpOf Func.canon Func.canon_wf Func.canon_spec
+  , FuncPass.when cfg.divConst (fpOf Func.divConst Func.divConst_wf Func.divConst_spec)
+  , fpOf Func.copy Func.copy_wf Func.copy_spec ]
+
+/-- `Func.lateCorePreWith` preserves well-formedness. -/
+theorem Func.lateCorePreWith_wf (cfg : OptConfig) {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+    (Func.lateCorePreWith cfg f).Wf := by
+  rw [Func.lateCorePreWith_eq]
+  exact FuncPass.runList_wf (lateCorePrePasses cfg as rs) hf
+
+/-- `Func.lateCorePreWith` refines function contracts. -/
+theorem Func.lateCorePreWith_spec (cfg : OptConfig) {as rs : List Ty} {f : Func as rs}
+    (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCorePreWith cfg f) xs m Q X := by
+  rw [Func.lateCorePreWith_eq]
+  exact FuncPass.runList_spec (lateCorePrePasses cfg as rs) hf h
 
 /-- `Func.lateCorePre` preserves well-formedness. -/
 theorem Func.lateCorePre_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.lateCorePre f).Wf := by
-  rw [Func.lateCorePre_eq]
-  exact OptPass.runList_wf [opFold, opCanon, opDivConst, opCopy] hf
+  rw [Func.lateCorePre_def]
+  exact Func.lateCorePreWith_wf {} hf
 
 /-- `Func.lateCorePre` refines function contracts. -/
 theorem Func.lateCorePre_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCorePre f) xs m Q X := by
-  rw [Func.lateCorePre_eq]
-  exact OptPass.runList_spec [opFold, opCanon, opDivConst, opCopy] hf h
+  rw [Func.lateCorePre_def]
+  exact Func.lateCorePreWith_spec {} hf h
+
+private def lateCorePostPasses (cfg : OptConfig) (as rs : List Ty) : List (FuncPass as rs) :=
+  [ FuncPass.when cfg.memLoad (fpOf Func.memLoad Func.memLoad_wf Func.memLoad_spec)
+  , FuncPass.when cfg.gvn (fpOf Func.gvn Func.gvn_wf Func.gvn_spec)
+  , FuncPass.when cfg.assumeBits (fpOf Func.assumeBits Func.assumeBits_wf Func.assumeBits_spec)
+  , fpOf Func.fold Func.fold_wf Func.fold_spec ]
+
+/-- `Func.lateCorePostWith` preserves well-formedness. -/
+theorem Func.lateCorePostWith_wf (cfg : OptConfig) {as rs : List Ty} {f : Func as rs}
+    (hf : f.Wf) : (Func.lateCorePostWith cfg f).Wf := by
+  rw [Func.lateCorePostWith_eq]
+  exact FuncPass.runList_wf (lateCorePostPasses cfg as rs) hf
+
+/-- `Func.lateCorePostWith` refines function contracts. -/
+theorem Func.lateCorePostWith_spec (cfg : OptConfig) {as rs : List Ty} {f : Func as rs}
+    (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCorePostWith cfg f) xs m Q X := by
+  rw [Func.lateCorePostWith_eq]
+  exact FuncPass.runList_spec (lateCorePostPasses cfg as rs) hf h
 
 /-- `Func.lateCorePost` preserves well-formedness. -/
 theorem Func.lateCorePost_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.lateCorePost f).Wf := by
-  rw [Func.lateCorePost_eq]
-  exact OptPass.runList_wf [opMemLoad, opGvn, opAssumeBits, opFold] hf
+  rw [Func.lateCorePost_def]
+  exact Func.lateCorePostWith_wf {} hf
 
 /-- `Func.lateCorePost` refines function contracts. -/
 theorem Func.lateCorePost_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCorePost f) xs m Q X := by
-  rw [Func.lateCorePost_eq]
-  exact OptPass.runList_spec [opMemLoad, opGvn, opAssumeBits, opFold] hf h
-
-private abbrev opLateCorePre : OptPass :=
-  ⟨Func.lateCorePre, Func.lateCorePre_wf, Func.lateCorePre_spec⟩
-private abbrev opLateCorePost : OptPass :=
-  ⟨Func.lateCorePost, Func.lateCorePost_wf, Func.lateCorePost_spec⟩
+  rw [Func.lateCorePost_def]
+  exact Func.lateCorePostWith_spec {} hf h
 
 /-- `Func.lateCore` preserves well-formedness. -/
 theorem Func.lateCore_wf {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) :
     (Func.lateCore f).Wf := by
   rw [Func.lateCore_eq]
-  exact OptPass.runList_wf [opMemLoad, opGvn, opAssumeBits, opFold] (Func.renorm_wf _)
+  exact FuncPass.runList_wf (lateCorePostPasses {} as rs) (Func.renorm_wf _)
 
 /-- `Func.lateCore` refines function contracts. -/
 theorem Func.lateCore_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCore f) xs m Q X := by
   rw [Func.lateCore_eq, ← Func.lateCorePre_eq, ← Func.lateCorePost_eq]
-  exact OptPass.runList_spec [opLateCorePre, opRenorm, opLateCorePost] hf h
+  exact FuncPass.runList_spec
+    [ fpOf Func.lateCorePre Func.lateCorePre_wf Func.lateCorePre_spec
+    , fpRenorm
+    , fpOf Func.lateCorePost Func.lateCorePost_wf Func.lateCorePost_spec ] hf h
+
+private def lateCfgPrePasses (cfg : OptConfig) (foldAddrDisp : Bool) (as rs : List Ty) :
+    List (FuncPass as rs) :=
+  [ FuncPass.when cfg.ifOpt
+      (fpOf Func.ifOptBits (fun hf => Func.ifOptBits_wf hf) Func.ifOptBits_spec)
+  , FuncPass.when cfg.simplifyGroup
+      (fpOf Func.simplifyGroupFast (fun {_} _ => Func.simplifyGroupFast_wf _)
+        Func.simplifyGroupFast_spec)
+  , FuncPass.when cfg.deadLoadElim
+      (fpOf Func.deadLoadElim Func.deadLoadElim_wf Func.deadLoadElim_spec)
+  , FuncPass.when cfg.assumeElim
+      (fpOf Func.assumeElim (fun hf => Func.assumeElim_wf hf) Func.assumeElim_spec)
+  , fpOf Func.fold Func.fold_wf Func.fold_spec
+  , FuncPass.when cfg.addrRange
+      (fpOf (Func.addrRangeOptWith foldAddrDisp)
+        (Func.addrRangeOptWith_wf foldAddrDisp) (Func.addrRangeOptWith_spec foldAddrDisp))
+  , FuncPass.when cfg.gvn (fpOf Func.gvn Func.gvn_wf Func.gvn_spec) ]
+
+/-- `Func.lateCfgPreWithCfg` preserves well-formedness. -/
+theorem Func.lateCfgPreWithCfg_wf (cfg : OptConfig) (foldAddrDisp : Bool) {as rs : List Ty}
+    {f : Func as rs} (hf : f.Wf) : (Func.lateCfgPreWithCfg cfg foldAddrDisp f).Wf := by
+  rw [Func.lateCfgPreWithCfg_eq]
+  exact FuncPass.runList_wf (lateCfgPrePasses cfg foldAddrDisp as rs) hf
+
+/-- `Func.lateCfgPreWithCfg` refines function contracts. -/
+theorem Func.lateCfgPreWithCfg_spec (cfg : OptConfig) (foldAddrDisp : Bool) {as rs : List Ty}
+    {f : Func as rs} (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64}
+    {Q : Post rs} {X : XPost} (h : Func.spec Γ f xs m Q X) :
+    Func.spec Γ (Func.lateCfgPreWithCfg cfg foldAddrDisp f) xs m Q X := by
+  rw [Func.lateCfgPreWithCfg_eq]
+  exact FuncPass.runList_spec (lateCfgPrePasses cfg foldAddrDisp as rs) hf h
 
 /-- `Func.lateCfgPreWith` preserves well-formedness. -/
 theorem Func.lateCfgPreWith_wf (foldAddrDisp : Bool) {as rs : List Ty} {f : Func as rs}
-    (_hf : f.Wf) : (Func.lateCfgPreWith foldAddrDisp f).Wf := by
+    (hf : f.Wf) : (Func.lateCfgPreWith foldAddrDisp f).Wf := by
   rw [Func.lateCfgPreWith_eq]
-  exact OptPass.runList_wf
-    [opDeadLoadElim, opAssumeElim, opFold, opAddrRange foldAddrDisp, opGvn]
-    (Func.simplifyGroupFast_wf (Func.ifOptBits f))
+  exact Func.lateCfgPreWithCfg_wf {} foldAddrDisp hf
 
 /-- `Func.lateCfgPreWith` refines function contracts. -/
 theorem Func.lateCfgPreWith_spec (foldAddrDisp : Bool) {as rs : List Ty} {f : Func as rs}
@@ -376,15 +509,12 @@ theorem Func.lateCfgPreWith_spec (foldAddrDisp : Bool) {as rs : List Ty} {f : Fu
     (h : Func.spec Γ f xs m Q X) :
     Func.spec Γ (Func.lateCfgPreWith foldAddrDisp f) xs m Q X := by
   rw [Func.lateCfgPreWith_eq]
-  exact OptPass.runList_spec [opIfOptBits, opSimplifyGroupFast, opDeadLoadElim,
-    opAssumeElim, opFold, opAddrRange foldAddrDisp, opGvn] hf h
+  exact Func.lateCfgPreWithCfg_spec {} foldAddrDisp hf h
 
 /-- `Func.lateCfgPre` preserves well-formedness. -/
 theorem Func.lateCfgPre_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.lateCfgPre f).Wf := by
   rw [Func.lateCfgPre_eq]
-  dsimp only [Func.addrRangeOpt]
-  rw [← Func.lateCfgPreWith_eq false]
   exact Func.lateCfgPreWith_wf false hf
 
 /-- `Func.lateCfgPre` refines function contracts. -/
@@ -392,43 +522,72 @@ theorem Func.lateCfgPre_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ 
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCfgPre f) xs m Q X := by
   rw [Func.lateCfgPre_eq]
-  dsimp only [Func.addrRangeOpt]
-  rw [← Func.lateCfgPreWith_eq false]
   exact Func.lateCfgPreWith_spec false hf h
+
+private def lateCfgPostPasses (cfg : OptConfig) (as rs : List Ty) : List (FuncPass as rs) :=
+  [ FuncPass.whenPred cfg.licm
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (fpOf Func.licm Func.licm_wf Func.licm_spec)
+  , fpDcePCfg cfg ]
+
+/-- `Func.lateCfgPostWith` preserves well-formedness. -/
+theorem Func.lateCfgPostWith_wf (cfg : OptConfig) {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+    (Func.lateCfgPostWith cfg f).Wf := by
+  rw [Func.lateCfgPostWith_eq]
+  exact FuncPass.runList_wf (lateCfgPostPasses cfg as rs) hf
+
+/-- `Func.lateCfgPostWith` refines function contracts. -/
+theorem Func.lateCfgPostWith_spec (cfg : OptConfig) {as rs : List Ty} {f : Func as rs}
+    (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCfgPostWith cfg f) xs m Q X := by
+  rw [Func.lateCfgPostWith_eq]
+  exact FuncPass.runList_spec (lateCfgPostPasses cfg as rs) hf h
 
 /-- `Func.lateCfgPost` preserves well-formedness. -/
 theorem Func.lateCfgPost_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.lateCfgPost f).Wf := by
   rw [Func.lateCfgPost_eq]
-  exact Func.dceP_wf (Func.licm_wf hf)
+  exact Func.lateCfgPostWith_wf {} hf
 
 /-- `Func.lateCfgPost` refines function contracts. -/
 theorem Func.lateCfgPost_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCfgPost f) xs m Q X := by
   rw [Func.lateCfgPost_eq]
-  exact OptPass.runList_spec [opLicm, opDceP] hf h
+  exact Func.lateCfgPostWith_spec {} hf h
+
+private def fpLoopRotate {as rs : List Ty} (cfg : OptConfig) : FuncPass as rs :=
+  FuncPass.whenPred cfg.loopRotate
+    (fun g => !cfg.skipLeafLoopPasses || 0 < tflatLoops (reifyFunc g))
+    (fpOf Func.loopRotate Func.loopRotate_wf
+      (fun {_} hf {_ _ _ _ _} h => Func.loopRotate_spec hf _ h))
+
+/-- `Func.lateLoopRotateWith` preserves well-formedness. -/
+theorem Func.lateLoopRotateWith_wf (cfg : OptConfig) {as rs : List Ty} {f : Func as rs}
+    (hf : f.Wf) : (Func.lateLoopRotateWith cfg f).Wf := by
+  rw [Func.lateLoopRotateWith_eq]
+  exact (fpLoopRotate cfg).wf (Func.lateCfgPostWith_wf cfg hf)
+
+/-- `Func.lateLoopRotateWith` refines function contracts. -/
+theorem Func.lateLoopRotateWith_spec (cfg : OptConfig) {as rs : List Ty} {f : Func as rs}
+    (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateLoopRotateWith cfg f) xs m Q X := by
+  rw [Func.lateLoopRotateWith_eq]
+  exact (fpLoopRotate cfg).spec (Func.lateCfgPostWith_wf cfg hf)
+    (Func.lateCfgPostWith_spec cfg hf h)
 
 /-- `Func.lateLoopRotate` preserves well-formedness. -/
 theorem Func.lateLoopRotate_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.lateLoopRotate f).Wf := by
   rw [Func.lateLoopRotate_eq]
-  exact Func.loopRotate_wf (Func.lateCfgPost_wf hf)
+  exact Func.lateLoopRotateWith_wf {} hf
 
 /-- `Func.lateLoopRotate` refines function contracts. -/
 theorem Func.lateLoopRotate_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateLoopRotate f) xs m Q X := by
   rw [Func.lateLoopRotate_eq]
-  exact OptPass.runList_spec
-    [⟨Func.lateCfgPost, Func.lateCfgPost_wf, Func.lateCfgPost_spec⟩,
-      opLoopRotate LoopRotate.defaultRotConfig] hf h
-
-private abbrev opLateCfgPre : OptPass := ⟨Func.lateCfgPre, Func.lateCfgPre_wf, Func.lateCfgPre_spec⟩
-private abbrev opLateCfgPost : OptPass :=
-  ⟨Func.lateCfgPost, Func.lateCfgPost_wf, Func.lateCfgPost_spec⟩
-private abbrev opLateLoopRotate : OptPass :=
-  ⟨Func.lateLoopRotate, Func.lateLoopRotate_wf, Func.lateLoopRotate_spec⟩
+  exact Func.lateLoopRotateWith_spec {} hf h
 
 /-- `Func.lateCfg` preserves well-formedness. -/
 theorem Func.lateCfg_wf {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) :
@@ -441,71 +600,70 @@ theorem Func.lateCfg_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : E
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCfg f) xs m Q X := by
   rw [Func.lateCfg_def]
-  exact OptPass.runList_spec [opRenorm, opLateCfgPre, opRenorm, opLateCfgPost] hf h
+  exact FuncPass.runList_spec
+    [ fpRenorm
+    , fpOf Func.lateCfgPre Func.lateCfgPre_wf Func.lateCfgPre_spec
+    , fpRenorm
+    , fpOf Func.lateCfgPost Func.lateCfgPost_wf Func.lateCfgPost_spec ] hf h
 
-/-- `Func.lateTailClean` preserves well-formedness. -/
-theorem Func.lateTailClean_wf {as rs : List Ty} (f : Func as rs) :
-    (Func.lateTailClean f).Wf := by
-  rw [Func.lateTailClean_eq]
+private def lateTailCleanPasses (cfg : OptConfig)
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    (loops size : Nat) (hasG : Bool) (as rs : List Ty) : List (FuncPass as rs) :=
+  [ FuncPass.when cfg.gvn (fpOf Func.gvn Func.gvn_wf Func.gvn_spec)
+  , FuncPass.when cfg.memLoad (fpOf Func.memLoad Func.memLoad_wf Func.memLoad_spec)
+  , FuncPass.when (cfg.licm && (!cfg.skipLeafLoopPasses || hasG))
+      (fpOf Func.licmPure Func.licmPure_wf Func.licmPure_spec)
+  , fpOf Func.fold Func.fold_wf Func.fold_spec
+  , FuncPass.when (cfg.pathCond && loops > 0 && size ≥ cfg.pathCondMinSize)
+      (fpOf (fun g => Func.fold (Func.pathCondOptWith p34? g))
+        (fun hf => Func.fold_wf (Func.pathCondOptWith_wf p34? hf))
+        (fun {_} hf {_ _ _ _ _} hs => Func.fold_spec (Func.pathCondOptWith_wf p34? hf)
+          (Func.pathCondOptWith_spec p34? hf hs)))
+  , FuncPass.when cfg.dceP
+      (fpOf (Func.dceP · (if cfg.skipLeafLoopPasses && !hasG then 0 else cfg.dcePRounds))
+        (fun hf => Func.dceP_wf hf _) (fun {_} hf {_ _ _ _ _} hs => Func.dceP_spec hf hs _))
+  , fpRenorm ]
+
+/-- `Func.lateTailCleanWithCfg` preserves well-formedness. -/
+theorem Func.lateTailCleanWithCfg_wf (cfg : OptConfig)
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} (f : Func as rs) :
+    (Func.lateTailCleanWithCfg cfg p34? f).Wf := by
+  rw [Func.lateTailCleanWithCfg_eq]
   dsimp only
-  by_cases h : (tflatLoops (reifyFunc f) > 0 || tflatSize (reifyFunc f) ≥ 32) = true
-  · simp [h, Func.renorm_wf]
-  · simp [h]
-    exact Func.wf_of_denote _ rfl
+  split
+  · exact Func.renorm_wf _
+  · exact Func.wf_of_denote _ rfl
 
-/-- `Func.lateTailClean` refines function contracts. -/
-theorem Func.lateTailClean_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
+/-- `Func.lateTailCleanWithCfg` refines function contracts. -/
+theorem Func.lateTailCleanWithCfg_spec (cfg : OptConfig)
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
-    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateTailClean f) xs m Q X := by
+    (h : Func.spec Γ f xs m Q X) :
+    Func.spec Γ (Func.lateTailCleanWithCfg cfg p34? f) xs m Q X := by
   have hdenWf : (denoteFunc (as := as) (reifyFunc f)).Wf := Func.wf_of_denote _ rfl
   have hdenSp : Func.spec Γ (denoteFunc (as := as) (reifyFunc f)) xs m Q X :=
     Func.renorm_spec hf h
-  rw [Func.lateTailClean_eq]; dsimp only
-  by_cases hc : (tflatLoops (reifyFunc f) > 0 || tflatSize (reifyFunc f) ≥ 32) = true
+  rw [Func.lateTailCleanWithCfg_eq]
+  dsimp only
+  by_cases hc :
+      (tflatLoops (reifyFunc f) > 0 || tflatSize (reifyFunc f) ≥ cfg.lateTailMinSize) = true
   · simp only [hc, ↓reduceIte]
-    by_cases hp : (tflatLoops (reifyFunc f) > 0 && tflatSize (reifyFunc f) ≥ 400) = true
-    · simp only [hp, ↓reduceIte]
-      exact OptPass.runList_spec
-        [opGvn, opMemLoad, opLicmPure, opFold, opPathCond, opFold, opDceP, opRenorm]
-        hdenWf hdenSp
-    · simp only [hp, Bool.false_eq_true, ↓reduceIte]
-      with_reducible exact
-        (OptPass.runList_spec [opGvn, opMemLoad, opLicmPure, opFold, opDceP, opRenorm]
-          hdenWf hdenSp)
+    exact FuncPass.runList_spec
+      (lateTailCleanPasses cfg p34? (tflatLoops (reifyFunc f)) (tflatSize (reifyFunc f))
+        (hasAnyGroup (reifyFunc f)) as rs)
+      hdenWf hdenSp
   · simp only [hc, Bool.false_eq_true, ↓reduceIte]
     exact hdenSp
-
-private abbrev opLateTailClean : OptPass :=
-  ⟨Func.lateTailClean, fun _ => Func.lateTailClean_wf _, Func.lateTailClean_spec⟩
-
-/-- `Func.lateCondThread` preserves well-formedness. -/
-theorem Func.lateCondThread_wf {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) :
-    (Func.lateCondThread f).Wf := by
-  rw [Func.lateCondThread_eq]
-  exact Func.mergeRets_wf (Func.lateTailClean_wf
-    (Func.tailDup (Func.dceP (Func.fold (Func.condThreadLateOpt f)))))
-
-/-- `Func.lateCondThread` refines function contracts. -/
-theorem Func.lateCondThread_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
-    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
-    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCondThread f) xs m Q X := by
-  rw [Func.lateCondThread_eq]
-  exact OptPass.runList_spec
-    [opCondThreadLateOpt, opFold, opDceP, opTailDup, opLateTailClean, opMergeRets] hf h
 
 /-- `Func.lateTailCleanWith` preserves well-formedness. -/
 theorem Func.lateTailCleanWith_wf
     (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
     {as rs : List Ty} (f : Func as rs) :
     (Func.lateTailCleanWith p34? f).Wf := by
-  unfold Func.lateTailCleanWith
-  cases p34? with
-  | none => exact Func.lateTailClean_wf f
-  | some p34 =>
-    dsimp only
-    split
-    · exact Func.renorm_wf _
-    · exact Func.wf_of_denote (reifyFunc f) rfl
+  rw [Func.lateTailCleanWith_eq]
+  exact Func.lateTailCleanWithCfg_wf {} p34? f
 
 /-- `Func.lateTailCleanWith` refines function contracts. -/
 theorem Func.lateTailCleanWith_spec
@@ -513,41 +671,66 @@ theorem Func.lateTailCleanWith_spec
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateTailCleanWith p34? f) xs m Q X := by
-  unfold Func.lateTailCleanWith
-  cases p34? with
-  | none => exact Func.lateTailClean_spec hf h
-  | some p34 =>
-    dsimp only
-    have hdenWf : (denoteFunc (as := as) (reifyFunc f)).Wf := Func.wf_of_denote (reifyFunc f) rfl
-    have hdenSp : Func.spec Γ (denoteFunc (as := as) (reifyFunc f)) xs m Q X :=
-      Func.renorm_spec hf h
-    by_cases hc : (tflatLoops (reifyFunc f) > 0 || tflatSize (reifyFunc f) ≥ 32) = true
-    · simp only [hc, ↓reduceIte]
-      by_cases hp : (tflatLoops (reifyFunc f) > 0 && tflatSize (reifyFunc f) ≥ 400) = true
-      · simp only [hp, ↓reduceIte]
-        exact OptPass.runList_spec [opGvn, opMemLoad, opLicmPure, opFold,
-          opPathCondWith (some p34), opFold, opDceP, opRenorm] hdenWf hdenSp
-      · simp only [hp, Bool.false_eq_true, ↓reduceIte]
-        with_reducible exact
-          (OptPass.runList_spec [opGvn, opMemLoad, opLicmPure, opFold, opDceP, opRenorm]
-            hdenWf hdenSp)
-    · simp only [hc, Bool.false_eq_true, ↓reduceIte]
-      exact hdenSp
+  rw [Func.lateTailCleanWith_eq]
+  exact Func.lateTailCleanWithCfg_spec {} p34? hf h
 
-private abbrev opLateTailCleanWith
-    (p? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) : OptPass :=
-  ⟨Func.lateTailCleanWith p?, fun _ => Func.lateTailCleanWith_wf p? _,
-    Func.lateTailCleanWith_spec p?⟩
+/-- `Func.lateTailClean` preserves well-formedness. -/
+theorem Func.lateTailClean_wf {as rs : List Ty} (f : Func as rs) :
+    (Func.lateTailClean f).Wf := by
+  rw [Func.lateTailClean_eq]
+  exact Func.lateTailCleanWithCfg_wf {} none f
+
+/-- `Func.lateTailClean` refines function contracts. -/
+theorem Func.lateTailClean_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
+    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateTailClean f) xs m Q X := by
+  rw [Func.lateTailClean_eq]
+  exact Func.lateTailCleanWithCfg_spec {} none hf h
+
+private def lateCondThreadPasses (cfg : OptConfig)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (as rs : List Ty) :
+    List (FuncPass as rs) :=
+  [ FuncPass.when cfg.condThread
+      (fpOf (Func.condThreadLateOptWith p12?)
+        (fun {_} _ => Func.condThreadLateOptWith_wf p12? _)
+        (Func.condThreadLateOptWith_spec p12?))
+  , fpOf Func.fold Func.fold_wf Func.fold_spec
+  , fpDcePCfg cfg
+  , FuncPass.whenPred cfg.tailDup
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (fpOf (Func.tailDup · {}) (fun hf => Func.tailDup_wf hf {})
+        (fun {_} hf {_ _ _ _ _} hs => tailDup_wp hf {} hs))
+  , fpOf (Func.lateTailCleanWithCfg cfg p34?)
+      (fun {_} _ => Func.lateTailCleanWithCfg_wf cfg p34? _)
+      (Func.lateTailCleanWithCfg_spec cfg p34?)
+  , FuncPass.when cfg.mergeRets
+      (fpOf Func.mergeRets Func.mergeRets_wf Func.mergeRets_spec) ]
+
+/-- `Func.lateCondThreadWithCfg` preserves well-formedness. -/
+theorem Func.lateCondThreadWithCfg_wf (cfg : OptConfig)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+    (Func.lateCondThreadWithCfg cfg p12? p34? f).Wf := by
+  rw [Func.lateCondThreadWithCfg_eq]
+  exact FuncPass.runList_wf (lateCondThreadPasses cfg p12? p34? as rs) hf
+
+/-- `Func.lateCondThreadWithCfg` refines function contracts. -/
+theorem Func.lateCondThreadWithCfg_spec (cfg : OptConfig)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
+    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) :
+    Func.spec Γ (Func.lateCondThreadWithCfg cfg p12? p34? f) xs m Q X := by
+  rw [Func.lateCondThreadWithCfg_eq]
+  exact FuncPass.runList_spec (lateCondThreadPasses cfg p12? p34? as rs) hf h
 
 /-- `Func.lateCondThreadWith` preserves well-formedness. -/
 theorem Func.lateCondThreadWith_wf
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.lateCondThreadWith p12? p34? f).Wf := by
-  unfold Func.lateCondThreadWith
-  cases p12? <;> cases p34?
-  · exact Func.lateCondThread_wf hf
-  all_goals exact Func.mergeRets_wf (Func.lateTailCleanWith_wf _ _)
+  rw [Func.lateCondThreadWith_eq]
+  exact Func.lateCondThreadWithCfg_wf {} p12? p34? hf
 
 /-- `Func.lateCondThreadWith` refines function contracts. -/
 theorem Func.lateCondThreadWith_spec
@@ -556,37 +739,88 @@ theorem Func.lateCondThreadWith_spec
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) :
     Func.spec Γ (Func.lateCondThreadWith p12? p34? f) xs m Q X := by
-  unfold Func.lateCondThreadWith
-  cases p12? <;> cases p34?
-  · exact Func.lateCondThread_spec hf h
-  all_goals
-    dsimp only
-    with_reducible exact
-      (OptPass.runList_spec
-        [opCondThreadWith _, opFold, opDceP, opTailDup, opLateTailCleanWith _, opMergeRets]
-        hf h)
+  rw [Func.lateCondThreadWith_eq]
+  exact Func.lateCondThreadWithCfg_spec {} p12? p34? hf h
+
+/-- `Func.lateCondThread` preserves well-formedness. -/
+theorem Func.lateCondThread_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+    (Func.lateCondThread f).Wf := by
+  rw [Func.lateCondThread_eq]
+  exact Func.lateCondThreadWithCfg_wf {} none none hf
+
+/-- `Func.lateCondThread` refines function contracts. -/
+theorem Func.lateCondThread_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
+    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCondThread f) xs m Q X := by
+  rw [Func.lateCondThread_eq]
+  exact Func.lateCondThreadWithCfg_spec {} none none hf h
+
+private def fpRenormStage {as rs : List Ty} (p : FuncPass as rs) : FuncPass as rs where
+  run f := Func.renorm (p.run f)
+  wf _ := Func.renorm_wf _
+  spec := fun {_} hf {_ _ _ _ _} hs => Func.renorm_spec (p.wf hf) (p.spec hf hs)
+
+private def lateOptPasses (cfg : OptConfig) (as rs : List Ty) : List (FuncPass as rs) :=
+  [ fpRenormStage (fpOf (Func.lateCorePreWith cfg) (Func.lateCorePreWith_wf cfg)
+      (Func.lateCorePreWith_spec cfg))
+  , fpRenormStage (fpOf (Func.lateCorePostWith cfg) (Func.lateCorePostWith_wf cfg)
+      (Func.lateCorePostWith_spec cfg))
+  , fpRenormStage (fpOf (Func.lateCfgPreWithCfg cfg false)
+      (Func.lateCfgPreWithCfg_wf cfg false) (Func.lateCfgPreWithCfg_spec cfg false))
+  , fpRenormStage (fpOf (Func.lateCfgPostWith cfg) (Func.lateCfgPostWith_wf cfg)
+      (Func.lateCfgPostWith_spec cfg))
+  , fpRenormStage (fpLoopRotate cfg)
+  , fpRenormStage (FuncPass.when cfg.condThread
+      (fpOf Func.condThreadLateOpt (fun {_} _ => Func.condThreadLateOpt_wf _)
+        Func.condThreadLateOpt_spec))
+  , fpRenormStage ⟨fun f =>
+      let f6a := Func.fold f
+      if cfg.dceP then
+        let rds :=
+          if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc f6a) then 0 else cfg.dcePRounds
+        Func.dceP f6a rds
+      else f6a,
+      fun hf => (fpDcePCfg cfg).wf (Func.fold_wf hf),
+      fun {_} hf {_ _ _ _ _} hs => (fpDcePCfg cfg).spec (Func.fold_wf hf) (Func.fold_spec hf hs)⟩
+  , fpRenormStage (FuncPass.whenPred cfg.tailDup
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (fpOf (Func.tailDup · {}) (fun hf => Func.tailDup_wf hf {})
+        (fun {_} hf {_ _ _ _ _} hs => tailDup_wp hf {} hs)))
+  , fpRenormStage (fpOf (Func.lateTailCleanWithCfg cfg none)
+      (fun {_} _ => Func.lateTailCleanWithCfg_wf cfg none _)
+      (Func.lateTailCleanWithCfg_spec cfg none))
+  , fpRenormStage (FuncPass.when cfg.mergeRets
+      (fpOf Func.mergeRets Func.mergeRets_wf Func.mergeRets_spec)) ]
+
+/-- Post-`Legal` mid-end (`Func.lateOptWithCfg`) preserves well-formedness. -/
+theorem Func.lateOptWithCfg_wf (cfg : OptConfig) {as rs : List Ty} {f : Func as rs}
+    (_hf : f.Wf) : (Func.lateOptWithCfg cfg f).Wf := by
+  rw [Func.lateOptWithCfg_eq]
+  cases !cfg.enableLate <;> exact Func.renorm_wf _
+
+/-- Post-`Legal` mid-end (`Func.lateOptWithCfg`) refines function contracts. -/
+theorem Func.lateOptWithCfg_spec (cfg : OptConfig) {as rs : List Ty} {f : Func as rs}
+    (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateOptWithCfg cfg f) xs m Q X := by
+  rw [Func.lateOptWithCfg_eq]
+  by_cases hl : cfg.enableLate = true
+  · simp only [hl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    exact FuncPass.runList_spec (lateOptPasses cfg as rs) hf h
+  · simp only [hl, Bool.not_false, ↓reduceIte]
+    exact Func.renorm_spec hf h
 
 /-- Post-`Legal` mid-end (`Func.lateOpt`) preserves well-formedness. -/
-theorem Func.lateOpt_wf {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) :
+theorem Func.lateOpt_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.lateOpt f).Wf := by
   rw [Func.lateOpt_eq]
-  exact Func.renorm_wf _
-
-section LateOptIrred
-
-attribute [local irreducible] Func.renorm Func.tailDup Func.dceP Func.fold Func.condThreadLateOpt
+  exact Func.lateOptWithCfg_wf {} hf
 
 /-- Post-`Legal` mid-end (`Func.lateOpt`) refines function contracts across every pass. -/
 theorem Func.lateOpt_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateOpt f) xs m Q X := by
   rw [Func.lateOpt_eq]
-  exact OptPass.runList_spec [opLateCorePre, opRenorm, opLateCorePost, opRenorm, opLateCfgPre,
-    opRenorm, opLateCfgPost, opRenorm, opLateLoopRotate, opRenorm, opCondThreadLateOpt, opRenorm,
-    opFold, opDceP, opRenorm, opTailDup, opRenorm, opLateTailClean, opRenorm, opMergeRets,
-    opRenorm] hf h
-
-end LateOptIrred
+  exact Func.lateOptWithCfg_spec {} hf h
 
 /-- `Fn.renorm` unconditionally produces a well-formed function body. -/
 theorem Fn.renorm_wf (fn : Fn) : (Fn.renorm fn).Wf :=

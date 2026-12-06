@@ -222,6 +222,9 @@ decrement before returning on conflict inside `kissat_search_propagate`. -/
                    outerBin OpCode.add (Arg.var prop) (Arg.imm 1) fun p1 =>
                    Expr.jump j0.1 (Arg.var p1, Arg.var te, Arg.var wstkP, Arg.var fuel1,
                      Arg.var unass, Arg.var unfl, Arg.var tk1, ())) <|
+                  outerBin OpCode.mul (Arg.var off.1) (Arg.imm 4) fun pfOff =>
+                  outerBin OpCode.add (Arg.var wstkP) (Arg.var pfOff) fun pfPtr =>
+                  cLet (OpCode.prefetch .t0) (Arg.var pfPtr, ()) fun _ =>
                   outerBin OpCode.add (Arg.var ticks) (Arg.imm 1) fun tk1 =>
                   outerBin OpCode.add (Arg.var sz.1) (Arg.imm 31) fun sz31 =>
                   outerBin OpCode.lshr (Arg.var sz31) (Arg.imm 5) fun szs =>

@@ -646,7 +646,7 @@ def callsFnInlined? : Option Fn :=
   let f := toTf fnOptIfFPathMerge
   let tf1 := OptFlatCfg.ifOptFlat false f.as (earlyPreIfF f.as f.body)
   let tf2 := simplifyGroupFastFlat f.as tf1
-  hasSimpGroup (decide (tflatLoops tf1 ≤ 1)) tf1 &&
+  hasSimpGroup tf1 &&
     (SgpImpl.buildPlan 0 tf1).2.changed && !(tflatEq tf1 tf2)
 
 #guard
@@ -675,7 +675,7 @@ def callsFnInlined? : Option Fn :=
 #guard
   let st := midAt LegalTarget.x64 fnOptMidSimpIfT.as (reifyFunc fnOptMidSimpIfT.body)
   !(tflatEq st.tfPreIfT st.tfIfT) &&
-    hasSimpGroup (decide (tflatLoops st.tfIfT ≤ 1)) st.tfIfT &&
+    hasSimpGroup st.tfIfT &&
     (SgpImpl.buildPlan 0 st.tfIfT).2.changed &&
     !(tflatEq st.tfIfT st.tfMidSimp)
 
