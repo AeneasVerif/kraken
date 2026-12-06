@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.ExportCnfFmt
 public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.LratBytes
-public import LeanQbe.T.Examples.LratBytesDimacsLemmas
+public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Logic.ByteArrayDecimal
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
@@ -438,17 +438,19 @@ theorem parseDimacs_emitDimacsBytes_canonical {clauses : List (List Nat)}
     parseDimacs (emitDimacsBytes (cnfMaxVar (kissatCnfToDimacs clauses)) clauses) =
       some (kissatCnfToDimacs clauses) := by
   rw [emitDimacsBytes_eq_encodeDimacs rfl]
-  refine parseDimacs_encodeDimacs ⟨hmv, by simp [kissatCnfToDimacs, hnc], ?_⟩
-  intro cl hcl l hl
-  have htl : (kissatCnfToDimacs clauses).clauses.toList = clauses.map kissatClauseToDimacs := by
-    simp [kissatCnfToDimacs]
-  rw [htl, List.mem_map] at hcl
-  obtain ⟨kcl, _, rfl⟩ := hcl
-  unfold kissatClauseToDimacs at hl
-  rw [CNF.Clause.literals_ofLiterals, List.mem_map] at hl
-  obtain ⟨kl, _, rfl⟩ := hl
-  unfold kissatLitToDimacs
-  omega
+  exact Dimacs.parseDimacs_encodeDimacs
+    ⟨hmv, by simpa [kissatCnfToDimacs, show Dimacs.dimacsBound = dimacsBound from rfl] using hnc,
+      by
+    intro cl hcl l hl
+    have htl : (kissatCnfToDimacs clauses).clauses.toList = clauses.map kissatClauseToDimacs := by
+      simp [kissatCnfToDimacs]
+    rw [htl, List.mem_map] at hcl
+    obtain ⟨kcl, _, rfl⟩ := hcl
+    unfold kissatClauseToDimacs at hl
+    rw [CNF.Clause.literals_ofLiterals, List.mem_map] at hl
+    obtain ⟨kl, _, rfl⟩ := hl
+    unfold kissatLitToDimacs
+    omega⟩
 
 /-! ### General `mv ≥ cnfMaxVar` Round-Trip (`parseDimacs_emitDimacsBytes`) -/
 
@@ -569,7 +571,7 @@ private theorem parseClause_ws_step {mv : Nat} {w : UInt8} {bs : List UInt8}
     (hw : isDimacsWs w = true) : parseClause mv (w :: bs) = parseClause mv bs := by
   unfold parseClause
   rw [parseClauseAux_ws_step hw]
-  exact parseClauseAux_fuel_irrel (by simp; omega) (by omega)
+  exact Dimacs.parseClauseAux_fuel_irrel (by simp; omega) (by omega)
 
 private theorem parseClauseAux_succ_eq_gen (fuel mv : Nat) (acc : List (Literal Nat))
     (bs : List UInt8) :

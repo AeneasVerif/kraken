@@ -351,7 +351,7 @@ private theorem treeMap_insert {α β : Type} (f : α → β) (t : RadixTree α)
     treeMap f (t.insert idx x) = (treeMap f t).insert idx (f x) :=
   treeMap_insertAux f 16 t idx x
 
-private theorem wordsToBytesLE_eq (ws : List Nat) :
+public theorem wordsToBytesLE_eq (ws : List Nat) :
     wordsToBytesLE ws = BVProg.wordsToBytesLE ws := by
   induction ws with
   | nil => rfl

@@ -885,6 +885,7 @@ public import LeanQbe.T.Examples.Native.AriscaCheck
 public import LeanQbe.T.Examples.Native.AriscaInterp
 public import LeanQbe.T.Examples.Native.AriscaWasm
 public import LeanQbe.T.Examples.Native.BvSolve
+public import LeanQbe.T.Examples.Native.BvWordsEncode
 public import LeanQbe.T.Examples.Native.CecCircuit
 public import LeanQbe.T.Examples.Native.CecFrontDoorProc
 public import LeanQbe.T.Examples.Native.CecProc
@@ -911,6 +912,7 @@ public import LeanQbe.T.Examples.Vibesat.DetReloc.DetWasmWP
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Placement
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Target
 public import LeanQbe.T.Examples.Vibesat.Link.Common
+public import LeanQbe.T.Examples.Vibesat.Link.LinkElab
 public import LeanQbe.T.Examples.Vibesat.Link.TailInl
 public import LeanQbe.T.Examples.Vibesat.NvVxg1.UTbl0
 public import LeanQbe.T.Examples.Vibesat.NvVxg1.UTbl1
