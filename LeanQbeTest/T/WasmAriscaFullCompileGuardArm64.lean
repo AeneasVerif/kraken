@@ -8,7 +8,7 @@ meta import LeanQbe.T.Driver
 meta import LeanQbe.T.TopoSort
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Arm64.Isa
-meta import LeanQbe.T.Wasm.Normalize
+meta import LeanQbe.T.Wasm.Pipeline
 meta import LeanQbe.T.Examples.Arisca.WasmFull.Module
 
 /-!

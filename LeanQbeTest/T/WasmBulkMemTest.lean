@@ -3,12 +3,14 @@ module
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.BytesUnaligned
 public import LeanQbe.T.Wasm.Decode
+public import LeanQbe.T.Wasm.Pipeline
 public import LeanQbe.T.Wasm.Safety
 public import LeanQbe.T.Main
 public import LeanQbe.T.MainLinkScc
 public import LeanQbe.T.MainCertProof
 public import LeanQbeTest.T.WasmCertKit
 meta import LeanQbe.T.Wasm.Decode
+meta import LeanQbe.T.Wasm.Pipeline
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.MainLinkScc
 meta import LeanQbe.T.Module

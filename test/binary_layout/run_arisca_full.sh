@@ -26,7 +26,7 @@ timeout 600 "${RUN_SCOPE[@]}" lake build --wfail \
   LeanQbe.T.MainCertBinaryHost \
   LeanQbe.T.Driver \
   LeanQbe.T.TopoSort \
-  LeanQbe.T.Wasm.Normalize \
+  LeanQbe.T.Wasm.Pipeline \
   LeanQbe.T.Amd64.PrintATTAlign \
   LeanQbe.T.Amd64.Isa \
   LeanQbe.T.Arm64.Isa \
@@ -72,7 +72,7 @@ echo "[3/5] Emitting host (47 fns) + guest assembly for x86-64 and AArch64..."
   cat <<'EOF'
 import LeanQbe.T.Driver
 import LeanQbe.T.TopoSort
-import LeanQbe.T.Wasm.Normalize
+import LeanQbe.T.Wasm.Pipeline
 import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintATTAlign
 import LeanQbe.T.Examples.Arisca.WasmFull.Module
@@ -210,7 +210,7 @@ if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
     cat <<'EOF'
 import LeanQbe.T.Driver
 import LeanQbe.T.TopoSort
-import LeanQbe.T.Wasm.Normalize
+import LeanQbe.T.Wasm.Pipeline
 import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Examples.Arisca.WasmFull.Module
 import Kraken.AArch64.Print

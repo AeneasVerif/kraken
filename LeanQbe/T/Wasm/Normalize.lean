@@ -3,8 +3,6 @@ module
 public import LeanQbe.T.Wasm.Ast
 public import LeanQbe.T.Wasm.Validate
 public import LeanQbe.T.Wasm.Decode
-public import LeanQbe.T.Wasm.Lower
-public import LeanQbe.T.Wasm.Safety
 
 /-!
 # Untrusted WebAssembly Normalizer (`LeanQbe.T.Wasm.Normalize`)
@@ -21,9 +19,8 @@ core `WModule`s accepted by `LeanQbe.T.Wasm.validateModule`:
 * Optional unused empty `Sec 4 (Table)` / empty `Sec 9 (Elem)` (`0` elements, `0`
   `call_indirect`) stripped cleanly.
 
-Exports `decodeNormalizeWasm`, `decodeNormalizeAndLowerWasm`, and the soundness bridge
-theorem `decodeNormalizeAndLowerWasm_ok`, connecting directly into
-`LeanQbe.T.Wasm.wasm_preserves_host_mem` and `lowerModule_semScc` with standard axioms.
+Exports `decodeNormalizeWasm` (see `LeanQbe.T.Wasm.Pipeline` for `decodeNormalizeAndLowerWasm`,
+`decodeNormalizeAndLowerWasm_ok`, and `decodeNormalizeAndLowerWasm_semScc`).
 -/
 
 set_option autoImplicit false
@@ -1267,39 +1264,5 @@ returning the transformed `RawWModule` and deterministic summary counters. -/
     Except String WModule := do
   let raw ← decodeRawWasmBytes bs
   normalizeRawModule cfg raw
-
-/-- Decode raw `.wasm` binary bytes, normalize to core `WModule`, validate via
-`validateModule`, and lower into a verified `LeanQbe.T.Module`. -/
-@[expose] def decodeNormalizeAndLowerWasm (cfg : WNormConfig := {}) (bs : ByteArray) :
-    Except String (WModule × Module) :=
-  match decodeNormalizeWasm cfg bs with
-  | .error e => .error e
-  | .ok wm =>
-    if validateModule wm then
-      .ok (wm, lowerModule wm)
-    else
-      .error "decodeNormalizeAndLowerWasm: module validation failed"
-
-/-- Soundness bridge: any module accepted by `decodeNormalizeAndLowerWasm` satisfies
-`validateModule wm = true` and `mod = lowerModule wm`, connecting directly to
-`wasm_preserves_host_mem` and `lowerModule_semScc`. -/
-theorem decodeNormalizeAndLowerWasm_ok {cfg : WNormConfig} {bs : ByteArray}
-    {wm : WModule} {mod : Module}
-    (h : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, mod)) :
-    validateModule wm = true ∧ mod = lowerModule wm := by
-  simp only [decodeNormalizeAndLowerWasm] at h
-  cases hdec : decodeNormalizeWasm cfg bs <;> simp_all
-  split at h <;> simp_all
-  obtain ⟨rfl, rfl⟩ := h
-  rfl
-
-/-- Universal `Env.semScc` soundness corollary for normalized WebAssembly binaries. -/
-theorem decodeNormalizeAndLowerWasm_semScc {cfg : WNormConfig} {bs : ByteArray}
-    {wm : WModule} {mod : Module}
-    (h : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, mod)) (Γext : Env) :
-    ∀ i, Env.le (Env.restrict (WasmSandboxEnv wm i) (mod.fns.map Fn.sig))
-      (Env.semScc mod Γext) := by
-  obtain ⟨hv, rfl⟩ := decodeNormalizeAndLowerWasm_ok h
-  exact lowerModule_semScc hv Γext
 
 end LeanQbe.T.Wasm

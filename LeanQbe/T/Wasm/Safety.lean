@@ -8,7 +8,7 @@ public import LeanQbe.T.Wasm.BulkSafety
 Proves universal total-correctness memory safety and host-frame preservation for ANY WebAssembly
 module lowered via `LeanQbe.T.Wasm.lowerModule`:
 
-* `WasmMemInv` & `WasmPost` (exported from `LeanQbe.T.Wasm.BulkSafety`): separates guest VM context
+* `WasmMemInv` & `WasmPost` (exported from `LeanQbe.T.Wasm.Contract`): separates guest VM context
   `vmCtx ↦ [memBase, memLen, memCap]` and pre-allocated guest backing `region memBase memCap.toNat`
   from arbitrary host memory frame `R : Mem 64 → Prop`, while guaranteeing monotone growth
   (`memLen ≤ memLen'`), monotone fuel (`remFuel ≤ fuel`), and status `{0#32, 1#32, 2#32}`.
@@ -158,20 +158,6 @@ private theorem emitStoreCast_wp {Γ : Env} {X : XPost} {hasMem : Bool}
   have htrap := wp_mkTrapExpr (Γ := Γ) (X := X) retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm
   cases srcTy <;> cases width <;> simp only [emitStoreCast] <;>
     first | exact htrap | exact hk _ | (wasm_wp_let; exact hk _)
-
-private theorem emitSelectFlag_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {trap : Expr Val Cont rs} (htrap : wp Γ Q X trap m) (c : Arg Val .bool) (v1 v2 : SVal Val)
-    (k : SVal Val → Expr Val Cont rs) (hk : ∀ y, wp Γ Q X (k y) m) :
-    wp Γ Q X (emitSelectFlag trap c v1 v2 k) m := by
-  cases v1 <;> cases v2 <;> simp only [emitSelectFlag] <;>
-    first | exact htrap | ((repeat' wasm_wp_let); exact hk _)
-
-private theorem emitSelect_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {trap : Expr Val Cont rs} (htrap : wp Γ Q X trap m) (c : Arg Val T.i32) (v1 v2 : SVal Val)
-    (k : SVal Val → Expr Val Cont rs) (hk : ∀ y, wp Γ Q X (k y) m) :
-    wp Γ Q X (emitSelect trap c v1 v2 k) m := by
-  cases v1 <;> cases v2 <;> simp only [emitSelect] <;>
-    first | exact htrap | ((repeat' wasm_wp_let); exact hk _)
 
 private theorem emitEqzFlag_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (w : WValTy) (x : Arg Val w.toTy) (k : Arg Val .bool → Expr Val Cont rs)

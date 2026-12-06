@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Placement
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryHelpers
-public import LeanQbe.T.Wasm.BulkSafety
+public import LeanQbe.T.Wasm.Contract
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.FlatLemmas

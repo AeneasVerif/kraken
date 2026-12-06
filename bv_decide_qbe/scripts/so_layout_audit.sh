@@ -373,7 +373,7 @@ if [ "$AUDIT_ARISCA" -eq 1 ]; then
         LeanQbe.T.Arm64.BitblastAriscaCert
         LeanQbe.T.Driver
         LeanQbe.T.TopoSort
-        LeanQbe.T.Wasm.Normalize
+        LeanQbe.T.Wasm.Pipeline
       )
     fi
     timeout 1200 "${LEAN_SCOPE[@]}" lake build --wfail "${ARISCA_LEAN_MODS[@]}"

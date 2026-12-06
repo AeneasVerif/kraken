@@ -167,7 +167,7 @@ target arisca_guest_wasm (pkg : NPackage __name__) : FilePath := do
 target arisca_guest_obj (pkg : NPackage __name__) : FilePath := do
   let arch := hostArch
   let needMods : Array Lean.Name :=
-    #[ `LeanQbe.T.Driver, `LeanQbe.T.TopoSort, `LeanQbe.T.Wasm.Normalize, `EmitCommon ] ++
+    #[ `LeanQbe.T.Driver, `LeanQbe.T.TopoSort, `LeanQbe.T.Wasm.Pipeline, `EmitCommon ] ++
       if arch == "arm64" then
       #[ `LeanQbe.T.Arm64.Isa
        , `LeanQbe.T.Arm64.AsmV2.ElfLower ]
