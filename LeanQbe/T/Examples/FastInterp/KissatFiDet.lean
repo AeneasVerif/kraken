@@ -480,13 +480,21 @@ private theorem kissatFi_inner_runEnv_framed {bs1 bs2 : List UInt8} {n : Nat}
     fullEnv_solve_bytes_of ⟨(cnf, cap), emp,
       ⟨rfl, rfl, hbuf'.in_fit, by simpa using hbuf'.work_fit⟩,
       hm_sep, fun _ _ _ _ _ => trivial⟩
-  obtain ⟨_, fuel_k, hrun_sub⟩ := detOutcome_spec full_moduleOk rfl fullSolveBytesFn_mem hQ_sub
+  obtain ⟨_, fuel_k, hrun_sub⟩ := detOutcome_spec full_moduleOk rfl fnSolveBytes_mem hQ_sub
   have hF := kissatFi_inner_frame_split h16 hpad h56
   obtain ⟨m_full', hrun_full, hF'⟩ := interpFn_frame_sep hF hrun_sub
+  have hlk : lookupFn kissatModule "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64] =
+      some fnSolveBytes.body :=
+    (fun {M : Module} {fn : Fn} (hnd : M.namesNodup) (hfn : fn ∈ M.fns)
+        {nm : Sym} {as rs : List Ty}
+        (hnm : fn.name = nm) (has : fn.as = as) (hrs : fn.rs = rs) =>
+      (by subst hnm; subst has; subst hrs; exact lookupFn_of_mem hnd hfn
+        : lookupFn M nm as rs = some (has ▸ hrs ▸ fn.body)))
+      full_moduleOk.nodup fnSolveBytes_mem rfl rfl rfl
   refine ⟨m_full', hF', Or.inr ?_⟩
   rw [← hcnf_len]
   refine ⟨fnSolveBytes.body, fuel_k, .ok res.1 m_full',
-    lookupFn_of_mem full_moduleOk.nodup fullSolveBytesFn_mem, hrun_full,
+    hlk, hrun_full,
     (fun h => by cases h), ⟨rfl, rfl⟩⟩
 
 /-- **IR-Level Wrapper Framing Theorem (`kissatFi_detOutcome_eq_inner`)**: for BOTH un-inlined
@@ -1005,7 +1013,12 @@ public theorem kissatFi_eq_native_zero_work
       exact Or.inr ⟨fullSolveBytesFn.body, f',
         .ok (detOutcome kissatModule fullSolveBytesFn args' m').1
           (detOutcome kissatModule fullSolveBytesFn args' m').2,
-        lookupFn_of_mem full_moduleOk.nodup fullSolveBytesFn_mem, hrun',
+        (fun {M : Module} {fn : Fn} (hnd : M.namesNodup) (hfn : fn ∈ M.fns)
+            {nm : Sym} {as rs : List Ty}
+            (hnm : fn.name = nm) (has : fn.as = as) (hrs : fn.rs = rs) =>
+          (by subst hnm; subst has; subst hrs; exact lookupFn_of_mem hnd hfn
+            : lookupFn M nm as rs = some (has ▸ hrs ▸ fn.body)))
+          full_moduleOk.nodup fullSolveBytesFn_mem rfl rfl rfl, hrun',
         (fun h => by cases h), ⟨hq, rfl, rfl⟩⟩)
     args_nat m_nat _ hQ_nat s ra R (A.argsIn_of_args5 hargs) hra hspE hmem_e
   refine eventually_weaken _ _ _ _ (fun st hst => ?_) hev_nat

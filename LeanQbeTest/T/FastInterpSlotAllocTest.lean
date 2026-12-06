@@ -37,9 +37,9 @@ Verifies `PR-FI8b1` (`LeanQbe.T.FastInterp.SlotAlloc`, `SlotAllocWfLemmas`, `Slo
    across raw, `slotAlloc`, `slotAlloc.fuse`, and `fiPrepass + slotAlloc.fuse`.
 3. `zext`-before-`shlI 2` & `incjlt` synergy test confirming `slotAlloc` eliminates `.zext`
    (`zext -> 0`), shrinks `numSlots`, and unlocks `ld4x` + `incjlt` when `fuse (slotAlloc P)` runs.
-4. Real `422`-function `kissatFiOptDualMod`:
+4. Real `455`-function `kissatFiOptDualMod`:
    - Opaque theorem instantiation `kissatOptDual_slotAlloc_fuse_sound` (zero kernel unfolding).
-   - Live `#guard` verifying `422/422` functions pass `allocFn` + `checkFnSlotAlloc`, exact
+   - Live `#guard` verifying `455/455` functions pass `allocFn` + `checkFnSlotAlloc`, exact
      `sumSlots` (`24313 -> 6258`), `maxSlots` (`279 -> 62`), `numSlots ≤ 16` (`68 -> 278`),
      `.zext` (`4117 -> 0`), `.mov` (`13339 -> 2602`), `SA+FUSE` code size (`82101 -> 65366`),
      `divConstFlat` reduction (`.udiv = 8`, `.urem = 3`),
@@ -390,10 +390,10 @@ private def zextBlockProg : Prog := {
     runRes pSaF "zext_loop" [0, 4] == some [100]
   | .error _ => false
 
-/-! ## 4. Real `422`-Fn Kissat (`kissatFiOptDualMod`): Opaque Theorem + Live `#guard` -/
+/-! ## 4. Real `455`-Fn Kissat (`kissatFiOptDualMod`): Opaque Theorem + Live `#guard` -/
 
 /-- Opaque theorem instantiation proving `Verified6.slotAlloc` + `Verified6.fuse` compose on
-`422`-fn `kissatFiOptDualMod` with zero kernel unfolding (`<= std3`). -/
+`455`-fn `kissatFiOptDualMod` with zero kernel unfolding (`<= std3`). -/
 private theorem kissatOptDual_slotAlloc_fuse_sound {prog : Prog}
     (hc : FastInterp.compile kissatFiOptDualMod = .ok prog)
     (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
@@ -484,7 +484,7 @@ private def r3sat75_320_sat : String :=
   "-48 -56 19 0\n24 34 74 0\n26 -29 32 0\n-45 44 14 0\n"
 
 /-- Verify that every unchanged function in `Psa` genuinely passed `allocFn` + `checkFnSlotAlloc`
-(no silent identity fallback on any of the 422 Kissat functions). -/
+(no silent identity fallback on any of the 455 Kissat functions). -/
 private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
   if P.fns.size != Psa.fns.size then return false
   for i in [:P.fns.size] do
@@ -510,7 +510,7 @@ private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
     let vSa := v0.slotAllocWith Psa rfl
     let vSaF := vSa.fuseWith PsaF rfl
     let statsOk :=
-      P.fns.size == 422 &&
+      P.fns.size == 455 &&
       noFallbackCheck P Psa &&
       sumSlots P == 23804 && sumSlots Psa == 7306 &&
       maxSlots P == 272 && maxSlots Psa == 77 &&

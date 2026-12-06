@@ -16,7 +16,7 @@ meta import LeanQbe.T.Frontend.C0.Elab
 # CEC v2 & Front-Door FastInterp Base-0 Thin Wrappers (`FastInterp.CecFi`)
 
 Definitions only (`0` theorems, `0` edits to `Cec/Src/` or `Cec/Build/`, `0` `Proofs`/`Lemmas`/
-`Native` imports; parametric over any linked CEC module so 523/544-fn modules are never unfolded):
+`Native` imports; parametric over any linked CEC module so 556/577-fn modules are never unfolded):
 - `cec_check_fi`: thin 6-argument base-0 C0 adapter checking `len1 >= 16` and `w - po <= n` for
   64-aligned `w = (po + 63) & ~63` (satisfying Cec's strict `(work & 7) == 0` test!), forwarding
   to `cec_check_bytes(p1 + 16, len1 - 16, p2, len2, w, n - (w - po))`.

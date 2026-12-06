@@ -36,8 +36,8 @@ and `fuse_ms` breakouts), `initMem_ms`, and `runSafe_ms`:
 - `collatz`: `collatzMod` wrapped via `FiHdr` (`[u64 n][u64 fuel]`), e.g. `collatz(27, 200)` × N.
 - `lrat`: `lratBytesModule` on built-in accept/reject vectors or `--cnf` + `--lrat` files.
 - `arisca`: `ariscaFiMod` on built-in `2×2` unsigned multiplier or `--aig` + `--art` files.
-- `bv`: `486`-fn `bvFiModOf (kbPlanLinkedMod kissatUnsatPkg)` on `BCONST false` or `--prog` file.
-- `kissat`: `422`-fn `kissatFiMod` on one or more DIMACS `.cnf` files (`--work-mib`, `--fuel`,
+- `bv`: `519`-fn `bvFiModOf (kbPlanLinkedMod kissatUnsatPkg)` on `BCONST false` or `--prog` file.
+- `kissat`: `455`-fn `kissatFiMod` on one or more DIMACS `.cnf` files (`--work-mib`, `--fuel`,
   `--iters`, optional linear-time SAT model re-check via `kissatFiRecheckModelBA`).
 - `bignum`: `81`-fn `bignumFiMod` (`rtC0CoreMod` + `bignum_fi`) exercising `bn_mul` (`n=16, 64`),
   `bn_add` (`n=64`), and `bn_divmod` (`64/32`) against pure Lean `Nat` oracles & checksums.
@@ -1210,7 +1210,7 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool
       pure ok3
   ok := ok && rc3
 
-  -- 4. Bitblast (`486`-fn `bvFi_verified6` + optional `fiPrepass` + `slotAlloc` + `fuse`).
+  -- 4. Bitblast (`519`-fn `bvFi_verified6` + optional `fiPrepass` + `slotAlloc` + `fuse`).
   let rc4 ← withPreparedModInl doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode
     bvFiConcreteMod bvFiPlan bvFi_verified6 (by intros; trivial)
     bvFiOptNoInl_verified6 (by intros; trivial)
@@ -1237,7 +1237,7 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool
       pure ok4
   ok := ok && rc4
 
-  -- 5. Kissat (`422`-fn `kissatFiMod` + optional `fiPrepass` + `slotAlloc` + `fuse` + `pack64`).
+  -- 5. Kissat (`455`-fn `kissatFiMod` + optional `fiPrepass` + `slotAlloc` + `fuse` + `pack64`).
   let kissatRc ← withPreparedKissat doPrepass doSlotAlloc doFuse doParallel doPack64
     (fun e => do IO.eprintln s!"FAIL [kissat compile]: {e}"; return 1)
     fun optNs rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt hPre => do

@@ -31,7 +31,7 @@ direct `base = 0` layout, runtime compilation `hc : FastInterp.compile M = .ok P
    (`accept = 1`, `reject = 0`).
 2. Live `Verified6.ofSpec` + `runFastInterpRc` / `runFastInterpWith` on `ariscaFiMod`
    (`2×2` unsigned multiplier -> `rc = 20`).
-3. Live `Verified6.ofSpec` + `runFastInterpRc` on `486`-fn `bvFiModOf (kbPlanLinkedMod
+3. Live `Verified6.ofSpec` + `runFastInterpRc` on `519`-fn `bvFiModOf (kbPlanLinkedMod
    kissatUnsatPkg)` (`BCONST false` -> `rc = 20`, runtime-compiled in `#guard`).
 4. Live `Verified6.ofSpec` + `runFastInterpRc` / `runFastInterp` / `runFastInterp_eq_expected` on
    verified `collatzMod` (`collatz(6, 8) = 1`, `collatz(27, 200) = 1`, `collatz(27, 50) = 0`) and
@@ -110,7 +110,7 @@ private def mul2ArtBytes : List UInt8 :=
       rc == 20 && chk
     else false
 
-/-! ## 3. Live `Verified6` Execution: `486`-Fn `bvFi` (`BCONST false` -> `rc = 20`) -/
+/-! ## 3. Live `Verified6` Execution: `519`-Fn `bvFi` (`BCONST false` -> `rc = 20`) -/
 
 private def trivUnsatProgBytes : List UInt8 :=
   BVProg.wordsToBytesLE [0x31505642, 1, 0, 1, 0, 0, 0, 0, 25, 1, 0, 0, 0]

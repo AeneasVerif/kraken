@@ -459,10 +459,18 @@ private theorem kbPlanLinked_interpModule_kissat
   | mk nmK asK rsK bodyK =>
     dsimp only at hnmK hasK hrsK
     subst hnmK; subst hasK; subst hrsK
+    have hlk : lookupFn kissatModule "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64] =
+        some fnSolveBytes.body :=
+      (fun {M : Module} {fn : Fn} (hnd : M.namesNodup) (hfn : fn ∈ M.fns)
+          {nm : Sym} {as rs : List Ty}
+          (hnm : fn.name = nm) (has : fn.as = as) (hrs : fn.rs = rs) =>
+        (by subst hnm; subst has; subst hrs; exact lookupFn_of_mem hnd hfn
+          : lookupFn M nm as rs = some (has ▸ hrs ▸ fn.body)))
+        full_moduleOk.nodup fnSolveBytes_mem rfl rfl rfl
     have hspec : (fullEnv.orRun kissatModule) "kissat_solve_bytes"
         [i64, i64, i64, i64, i64] [i64] args m
         (fun r' m'' => r' = r ∧ m'' = m') (fun _ _ _ _ => False) :=
-      Or.inr ⟨fnSolveBytes.body, f, .ok r m', lookupFn_of_mem full_moduleOk.nodup fnSolveBytes_mem,
+      Or.inr ⟨fnSolveBytes.body, f, .ok r m', hlk,
         hrun, (fun h => by cases h), ⟨rfl, rfl⟩⟩
     have hwpK := hK_ok.ofModule.wp_mem hfnK
       ⟨List.mem_append_left _ (List.mem_map_of_mem hfnK), hspec⟩

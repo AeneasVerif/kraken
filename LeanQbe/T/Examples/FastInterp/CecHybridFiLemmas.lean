@@ -21,7 +21,7 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 
 Proofs for `FastInterp.CecHybridFi` (`0` definitions, `<= std3` axioms, `0` ISA imports,
 parametric over any validated `pkg : AriscaWasmGuestPkg` and any verified Kissat module `K` —
-NEVER unfolds the 587-fn host or 310-fn Wasm guest):
+NEVER unfolds the 620-fn host or 310-fn Wasm guest):
 1. Structural facts: `cec_hyb_check_fi_{sig,wf,callsOk}`, `cecHybFiWrapMod_checkAcyclic`,
    `cecHybClosedModOf_{externs,exits}`, `cecHybFiModOf_{externs,exits,entry_mem}`,
    `cecHybFiClosedModOf_{externs,exits,entry_mem}`.
