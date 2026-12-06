@@ -38,37 +38,6 @@ namespace LeanQbe.T
 
 /-! ## 1. Direct `TFlat` Passes (`assumeElim`, `mergeRets`, `divConst`, CFG/Loop Gates) -/
 
-/-- True iff `tf` is `.hlt`. -/
-def TFlat.isHlt {rs : List Ty} : TFlat rs → Bool
-  | .hlt => true
-  | _ => false
-
-/-- Simplify `.jnz c t .hlt → t` and `.jnz c .hlt e → e` on `TFlat`. -/
-def TFlat.mkJnzAssume {rs : List Ty} (c : Arg K .bool) (t e : TFlat rs) : TFlat rs :=
-  if e.isHlt then t
-  else if t.isHlt then e
-  else .jnz c t e
-
-mutual
-/-- Eliminate impossible branches leading to `.hlt` directly on `TFlat rs`. -/
-def TFlat.assumeElim {rs : List Ty} : TFlat rs → TFlat rs
-  | .let_ op k => .let_ op k.assumeElim
-  | .load t a k => .load t a k.assumeElim
-  | .store v a k => .store v a k.assumeElim
-  | .call f bs args k => .call f bs args k.assumeElim
-  | .jnz c t e => TFlat.mkJnzAssume c t.assumeElim e.assumeElim
-  | .jump j args => .jump j args
-  | .ret vs => .ret vs
-  | .exit f args => .exit f args
-  | .hlt => .hlt
-  | .group bodies k => .group bodies.assumeElim k.assumeElim
-
-/-- Block-list companion of `TFlat.assumeElim`. -/
-def TBlocks.assumeElim {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
-  | _, .nil => .nil
-  | _, .cons b bs => .cons b.assumeElim bs.assumeElim
-end
-
 /-- Direct `TFlat` `assumeElim` entry point. -/
 def assumeElimFlat {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   tf.assumeElim

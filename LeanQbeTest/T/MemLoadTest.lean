@@ -411,6 +411,46 @@ theorem assumeGroup_out : Func.assumeElim assumeGroupProg = fun _ _ p =>
 
 theorem assumeGroup_wf : (Func.assumeElim assumeGroupProg).Wf := Func.assumeElim_wf (by t_wf_reify)
 
+/-- Semantic `.hlt` generalization: prefixed `.let_`/`.load`/`.store`/`.group` arms before `.hlt`
+collapse bottom-up, whereas `.call` before `.hlt` is preserved because callees may exit via `X`. -/
+def assumePrefixedProg : Func [i64, .bool] [i64] := fun _ _ p =>
+  let ptr := p.1
+  let cond := p.2.1
+  .jnz (.var cond)
+    (.ret (.var ptr, ()))
+    (.load i64 (.var ptr) fun v =>
+     .let_ (op2 (.add i64) (.var v) (.imm 1)) fun (w, ()) =>
+     .store (.var w) (.var ptr)
+       (.group (sig := [[i64]])
+         (fun (_, ()) => .cons (fun _ => .hlt) .nil)
+         (fun _ => .hlt)))
+
+theorem assumePrefixed_out : Func.assumeElim assumePrefixedProg = fun _ _ p =>
+    .ret (.var p.1, ()) := by
+  t_kernel_rfl
+
+theorem assumePrefixed_spec (Γ : Env) (ptr : BitVec 64) (cond : Bool) (m : Mem 64)
+    (hcond : cond = true) :
+    Func.spec Γ (Func.assumeElim assumePrefixedProg) (ptr, cond, ()) m
+      (fun (r, ()) m' => r = ptr ∧ m' = m)
+      (fun _ _ _ _ => False) := by
+  subst hcond
+  apply Func.assumeElim_spec (by t_wf_reify)
+  exact ⟨fun _ => ⟨rfl, rfl⟩, fun h => by cases h⟩
+
+def assumeCallHltProg : Func [i64, .bool] [i64] := fun _ _ p =>
+  let x := p.1
+  let cond := p.2.1
+  .jnz (.var cond)
+    (.ret (.var x, ()))
+    (.call "abort_fn" (as := []) (bs := []) () fun _ => .hlt)
+
+theorem assumeCallHlt_unchanged : Func.assumeElim assumeCallHltProg = fun _ _ p =>
+    .jnz (.var p.2.1)
+      (.ret (.var p.1, ()))
+      (.call "abort_fn" (as := []) (bs := []) () fun _ => .hlt) := by
+  t_kernel_rfl
+
 /-! ## 7. Axiom audit -/
 
 #print axioms LeanQbe.T.memLoad_wp

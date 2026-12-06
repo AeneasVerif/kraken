@@ -645,4 +645,18 @@ theorem hltDeadLoadProg_wf : hltDeadLoadProg.Wf := by t_wf_reify
 theorem hltDeadLoadProg_lateOpt_wf : (Func.lateOpt hltDeadLoadProg).Wf :=
   Func.lateOpt_wf hltDeadLoadProg_wf
 
+/-- Prefixed `.let_` + `.load` before `.hlt` collapses in `assumeElim`, then `deadLoadElim` drops
+the now-dead preceding `.load`. -/
+def hltPrefixedDeadLoadProg : Func [i64, .bool] [i64] := fun _ _ (ptr, cond, ()) =>
+  .load i64 (.var ptr) fun v =>
+  .jnz (.var cond)
+    (.ret (.imm 9#64, ()))
+    (.let_ (op2 (.add i64) (.var v) (.imm 1)) fun (w, ()) =>
+     .store (.var w) (.var ptr) .hlt)
+
+theorem hltPrefixedDeadLoad_lateOpt_out :
+    Func.lateOpt hltPrefixedDeadLoadProg = fun _ _ (_ptr, _cond, ()) =>
+      .ret (.imm 9#64, ()) := by
+  t_kernel_rfl
+
 end LeanQbe.T.OptTest

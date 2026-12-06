@@ -24,11 +24,14 @@ public import LeanQbe.T.Flat
      * `.group bodies k`: entry `k` inherits the current cache, while `bodies` receives the subset
        of `cache` disjoint from the group's entry summary (`sk` when `bodies` is acyclic,
        `sb.join sk` otherwise).
-2. **`Func.assumeElim`**: rewrites `.jnz c t .hlt → t` and `.jnz c .hlt e → e` bottom-up across
-   `Expr` and `Blocks`.
+2. **`Func.assumeElim` / `TFlat.assumeElim`**: rewrites `.jnz c t .hlt → t` and
+   `.jnz c .hlt e → e` bottom-up across `Expr`, `Blocks`, `TFlat`, and `TBlocks`, collapsing
+   prefixed non-call unreachable subtrees (`.let_`, `.load`, `.store`, `.group`, `.jnz`) to
+   `.hlt` while keeping `.call` intact since callees may exit via `X`.
 
 Correctness (`LeanQbe/T/MemLoadLemmas.lean`): `Func.memLoad_wf`, `Func.memLoad_spec`,
-`Func.deadLoadElim_wf`, `Func.deadLoadElim_spec`, `Func.assumeElim_wf`, `Func.assumeElim_spec`.
+`Func.deadLoadElim_wf`, `Func.deadLoadElim_spec`, `TFlat.wfCheck_assumeElim`,
+`TFlat.assumeElim_wp`, `Func.assumeElim_wf`, `Func.assumeElim_spec`.
 -/
 
 set_option autoImplicit false
@@ -445,7 +448,9 @@ mutual
 def assumeElim {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} : Expr V L rs → Expr V L rs
   | .let_ op k => .let_ op fun xs => assumeElim (k xs)
   | .load t a k => .load t a fun v => assumeElim (k v)
-  | .store v a k => .store v a (assumeElim k)
+  | .store v a k =>
+    let k' := assumeElim k
+    if k'.isHlt then .hlt else .store v a k'
   | .call f args k => .call f args fun xs => assumeElim (k xs)
   | .jnz c t e => mkJnzAssume c (assumeElim t) (assumeElim e)
   | .jump j args => .jump j args
@@ -461,8 +466,52 @@ def assumeElimB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | _, .cons b bs => .cons (fun xs => assumeElim (b xs)) (assumeElimB bs)
 end
 
-/-- Run `assumeElim` on a closed `Func`. -/
+/-- True iff every non-call path of `tf : TFlat rs` unconditionally reaches `.hlt`. -/
+def TFlat.isHlt {rs : List Ty} : TFlat rs → Bool
+  | .hlt => true
+  | .let_ _ k | .load _ _ k | .store _ _ k | .group _ k => k.isHlt
+  | .jnz _ t e => t.isHlt && e.isHlt
+  | _ => false
+
+/-- Simplify `.jnz c t .hlt → t` and `.jnz c .hlt e → e` on `TFlat` (collapsing both-halting to
+`.hlt`). -/
+def TFlat.mkJnzAssume {rs : List Ty} (c : Arg K .bool) (t e : TFlat rs) : TFlat rs :=
+  if e.isHlt then if t.isHlt then .hlt else t
+  else if t.isHlt then e
+  else .jnz c t e
+
+mutual
+/-- Eliminate impossible branches leading to `.hlt` directly on `TFlat rs`, collapsing prefixed
+non-call subtrees (`.let_`, `.load`, `.store`, `.group`, `.jnz`) bottom-up to `.hlt` while keeping
+`.call` intact since callees may exit abnormally via `X`. -/
+def TFlat.assumeElim {rs : List Ty} : TFlat rs → TFlat rs
+  | .let_ op k =>
+    let k' := k.assumeElim
+    if k'.isHlt then .hlt else .let_ op k'
+  | .load t a k =>
+    let k' := k.assumeElim
+    if k'.isHlt then .hlt else .load t a k'
+  | .store v a k =>
+    let k' := k.assumeElim
+    if k'.isHlt then .hlt else .store v a k'
+  | .call f bs args k => .call f bs args k.assumeElim
+  | .jnz c t e => TFlat.mkJnzAssume c t.assumeElim e.assumeElim
+  | .jump j args => .jump j args
+  | .ret vs => .ret vs
+  | .exit f args => .exit f args
+  | .hlt => .hlt
+  | .group bodies k =>
+    let k' := k.assumeElim
+    if k'.isHlt then .hlt else .group bodies.assumeElim k'
+
+/-- Block-list companion of `TFlat.assumeElim`. -/
+def TBlocks.assumeElim {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
+  | _, .nil => .nil
+  | _, .cons b bs => .cons b.assumeElim bs.assumeElim
+end
+
+/-- Run semantic `assumeElim` on a closed `Func` via `TFlat.assumeElim`. -/
 def Func.assumeElim {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  fun V L xs => LeanQbe.T.assumeElim (f V L xs)
+  denoteFunc (TFlat.assumeElim (reifyFunc f))
 
 end LeanQbe.T

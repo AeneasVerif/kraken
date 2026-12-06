@@ -969,4 +969,10 @@ theorem OpCode.wp_exists : {sig rs : List Ty} → (c : OpCode sig rs) → (args 
   | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw
   | _, _, .prefetch _, (_, ()), _, hw => ⟨_, hw⟩
 
+/-- Any satisfied `OpCode.wp` with postcondition `False` derives `False`. -/
+theorem OpCode.wp_false {sig rs : List Ty} (c : OpCode sig rs) (args : Tup Val sig)
+    (hw : c.wp args (fun _ => False)) : False :=
+  let ⟨_, hf⟩ := c.wp_exists args hw
+  hf
+
 end LeanQbe.T

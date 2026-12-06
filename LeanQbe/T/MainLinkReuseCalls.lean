@@ -14,6 +14,7 @@ import LeanQbe.T.DivConstLemmas
 import LeanQbe.T.DceLemmas
 import LeanQbe.T.DceParamLemmas
 import LeanQbe.T.MemLoadLemmas
+import LeanQbe.T.PassFlatKit
 import LeanQbe.T.SimplifyGroupPlanLemmas
 import LeanQbe.T.PeelLemmas
 import LeanQbe.T.LicmLemmas
@@ -572,25 +573,58 @@ theorem Func.dceP_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : 
     ((Func.dceP f rounds) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits :=
   Func.dcePWith_callsOk true false rounds hf hc
 
-private theorem assumeElimB_get_eq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    {sig : List (List Ty)} → (bs : Blocks V L rs sig) → ∀ {ts} (i : Member ts sig) (xs : Tup V ts),
-    (assumeElimB bs).get i xs = assumeElim (bs.get i xs)
-  | _, .cons _ _, _, .here, _ => rfl
-  | _, .cons _ bs, _, .there i, xs => assumeElimB_get_eq bs i xs
+mutual
+private theorem callsOkTF_assumeElim {a : List SigEntry} {x : List Sym} {rs : List Ty} :
+    (tf : TFlat rs) → PassFlatKit.callsOkTF a x tf → PassFlatKit.callsOkTF a x tf.assumeElim
+  | .let_ _ k, h => by
+    dsimp only [TFlat.assumeElim]
+    split
+    · trivial
+    · exact callsOkTF_assumeElim k h
+  | .load _ _ k, h => by
+    dsimp only [TFlat.assumeElim]
+    split
+    · trivial
+    · exact callsOkTF_assumeElim k h
+  | .store _ _ k, h => by
+    dsimp only [TFlat.assumeElim]
+    split
+    · trivial
+    · exact callsOkTF_assumeElim k h
+  | .call _ _ _ k, h => ⟨h.1, callsOkTF_assumeElim k h.2⟩
+  | .jnz _ t e, h => by
+    dsimp only [TFlat.assumeElim, TFlat.mkJnzAssume]
+    split
+    · split
+      · trivial
+      · exact callsOkTF_assumeElim t h.1
+    · split
+      · exact callsOkTF_assumeElim e h.2
+      · exact ⟨callsOkTF_assumeElim t h.1, callsOkTF_assumeElim e h.2⟩
+  | .jump _ _, h | .ret _, h | .exit _ _, h | .hlt, h => h
+  | .group bs k, h => by
+    dsimp only [TFlat.assumeElim]
+    split
+    · trivial
+    · exact ⟨callsOkBs_assumeElim bs h.1, callsOkTF_assumeElim k h.2⟩
+
+private theorem callsOkBs_assumeElim {a : List SigEntry} {x : List Sym} {rs : List Ty} :
+    {sig : List (List Ty)} → (tb : TBlocks rs sig) →
+    PassFlatKit.callsOkBs a x tb → PassFlatKit.callsOkBs a x tb.assumeElim
+  | _, .nil, h => h
+  | _, .cons b bs, h => ⟨callsOkTF_assumeElim b h.1, callsOkBs_assumeElim bs h.2⟩
+end
 
 /-- `Func.assumeElim` preserves `Expr.callsOk`. -/
 theorem Func.assumeElim_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
-    {f : Func as rs}
+    {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.assumeElim f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  refine expr_callsOk _root_.LeanQbe.T.assumeElim hc (fun _ _ ih => ih _) (fun _ _ _ ih => ih)
-    (fun _ _ _ ih => ih) (fun _ _ _ hm ih => ⟨hm, ih _⟩) (fun _ _ _ iht ihe => ?_)
-    (fun _ _ => trivial) (fun _ => trivial) (fun _ _ hx => hx) trivial
-    (fun _ _ ihb ihk =>
-      ⟨blocks_callsOk_of_get_rw _ fun i => by rw [assumeElimB_get_eq]; exact ihb i _, ihk⟩)
-  dsimp only [_root_.LeanQbe.T.assumeElim, mkJnzAssume]
-  split; exact iht; split; exact ihe; exact ⟨iht, ihe⟩
+  dsimp only [Func.assumeElim]
+  rw [PassFlatKit.denoteFunc_callsOk_iff
+    (TFlat.wfCheck_assumeElim (PassFlatKit.reifyFunc_wfCheck hf))]
+  exact callsOkTF_assumeElim (reifyFunc f) ((PassFlatKit.callsOkTF_reify_iff hf).2 hc)
 
 /-- `Func.mergeRets` preserves `Expr.callsOk`. -/
 theorem Func.mergeRets_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
@@ -1096,8 +1130,7 @@ private def lateCfgPreCallsPasses (allowed : List SigEntry) (exits : List Sym)
       (cpOf Func.simplifyGroupFast (fun {_} _ => Func.simplifyGroupFast_wf _)
         Func.simplifyGroupFast_callsOk)
   , CallsPass.when cfg.assumeElim
-      (cpOf Func.assumeElim (fun hf => Func.assumeElim_wf hf)
-        (fun _ hc => Func.assumeElim_callsOk hc))
+      (cpOf Func.assumeElim (fun hf => Func.assumeElim_wf hf) Func.assumeElim_callsOk)
   , CallsPass.when cfg.deadLoadElim
       (cpOf Func.deadLoadElim Func.deadLoadElim_wf Func.deadLoadElim_callsOk)
   , cpOf Func.fold Func.fold_wf Func.fold_callsOk

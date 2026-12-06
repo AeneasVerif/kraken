@@ -7,6 +7,7 @@ import LeanQbe.T.PassFlatKit
 import LeanQbe.T.LegalFlatLemmas
 import LeanQbe.T.RegaFlatLemmas
 import LeanQbe.T.OptLemmas
+import LeanQbe.T.MemLoadLemmas
 import LeanQbe.T.LegalLemmas
 import LeanQbe.T.OptFlatSimKit
 import LeanQbe.T.OptFlatPlanKitLemmas
@@ -70,141 +71,6 @@ private theorem denoteArgs_ex {V : Ty → Type} {Γ vs} (hΓ : CtxTypes Γ vs)
     {ts : List Ty} {args : Tup (Arg K) ts} (hc : checkArgs Γ args = true) :
     ∃ args' : Tup (Arg V) ts, denoteArgs vs args = some args' :=
   Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hc)
-
-local macro "ishlt_a" hΓ:ident "," hc:term : tactic => `(tactic| (
-  obtain ⟨_, ha⟩ := denoteArg_ex (V := _) $hΓ $hc; dsimp only [denote]; rw [ha]; rfl))
-
-local macro "ishlt_as" hΓ:ident "," hc:term : tactic => `(tactic| (
-  obtain ⟨_, ha⟩ := denoteArgs_ex (V := _) $hΓ $hc; dsimp only [denote]; rw [ha]; rfl))
-
-private theorem denote_isHlt_of_wf {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    {Γ : List Ty} {Δ : List (List Ty)}
-    {vs : List ((t : Ty) × V t)} {ls : List ((ts : List Ty) × L ts)}
-    (hΓ : CtxTypes Γ vs) (hΔ : CtxTypes Δ ls) :
-    (tf : TFlat rs) → tf.wfCheck Γ Δ = true → (denote V L tf vs ls).isHlt = tf.isHlt
-  | .let_ _ _, hwf => by ishlt_as hΓ, (wf_let hwf).1
-  | .call _ _ _ _, hwf => by ishlt_as hΓ, (wf_call hwf).1
-  | .load _ _ _, hwf => by ishlt_a hΓ, (wf_load hwf).1
-  | .store _ _ _, hwf => by
-    have ⟨hv, ha, _⟩ := wf_store hwf
-    obtain ⟨_, hv'⟩ := denoteArg_ex (V := V) hΓ hv; obtain ⟨_, ha'⟩ := denoteArg_ex (V := V) hΓ ha
-    dsimp only [denote]; rw [hv', ha']; rfl
-  | .jnz _ _ _, hwf => by ishlt_a hΓ, (wf_jnz hwf).1
-  | .jump _ _, hwf => by
-    have ⟨hj, ha⟩ := wf_jump hwf
-    obtain ⟨_, hj'⟩ := Option.isSome_iff_exists.1 (lookupL_isSome_of_check hΔ hj)
-    obtain ⟨_, ha'⟩ := denoteArgs_ex (V := V) hΓ ha; dsimp only [denote]; rw [hj', ha']; rfl
-  | .ret _, hwf | .exit _ _, hwf => by ishlt_as hΓ, hwf
-  | .hlt, _ | .group _ _, _ => rfl
-
-mutual
-private theorem assumeElim_wfCheckAux {rs : List Ty} :
-    (tf : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
-    tf.wfCheck Γ Δ = true → tf.assumeElim.wfCheck Γ Δ = true
-  | .let_ _ k, _, _, hwf | .load _ _ k, _, _, hwf
-  | .store _ _ k, _, _, hwf | .call _ _ _ k, _, _, hwf => by
-    dsimp only [TFlat.wfCheck, TFlat.assumeElim] at hwf ⊢
-    simp only [Bool.and_eq_true] at hwf ⊢
-    exact ⟨hwf.1, assumeElim_wfCheckAux k hwf.2⟩
-  | .jnz c t e, _, _, hwf => by
-    have ⟨hc, ht0, he0⟩ := wf_jnz hwf
-    have ht := assumeElim_wfCheckAux t ht0; have he := assumeElim_wfCheckAux e he0
-    dsimp only [TFlat.assumeElim, TFlat.mkJnzAssume]
-    by_cases hhe : e.assumeElim.isHlt = true
-    · simp only [hhe, ↓reduceIte]; exact ht
-    · by_cases hht : t.assumeElim.isHlt = true
-      · simp only [hhe, hht, Bool.false_eq_true, ↓reduceIte]; exact he
-      · simp only [hhe, hht, Bool.false_eq_true, ↓reduceIte, TFlat.wfCheck, Bool.and_eq_true]
-        exact ⟨⟨hc, ht⟩, he⟩
-  | .jump _ _, _, _, hwf | .ret _, _, _, hwf | .exit _ _, _, _, hwf | .hlt, _, _, hwf => hwf
-  | .group bodies k, _, _, hwf => by
-    have ⟨hb, hk⟩ := wf_group hwf
-    simp only [TFlat.assumeElim, TFlat.wfCheck, Bool.and_eq_true]
-    exact ⟨assumeElimB_wfCheckAux bodies hb, assumeElim_wfCheckAux k hk⟩
-
-private theorem assumeElimB_wfCheckAux {rs : List Ty} :
-    {sig : List (List Ty)} → (tb : TBlocks rs sig) →
-    {Γ : List Ty} → {Δ : List (List Ty)} →
-    tb.wfCheck Γ Δ = true → tb.assumeElim.wfCheck Γ Δ = true
-  | _, .nil, _, _, hwf => hwf
-  | _, .cons b bs, _, _, hwf => by
-    have ⟨hb, hbs⟩ := wf_cons hwf
-    simp only [TBlocks.assumeElim, TBlocks.wfCheck, Bool.and_eq_true]
-    exact ⟨assumeElim_wfCheckAux b hb, assumeElimB_wfCheckAux bs hbs⟩
-end
-
-mutual
-private theorem denote_assumeElim_eq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    (tf : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
-    {vs : List ((t : Ty) × V t)} → {ls : List ((ts : List Ty) × L ts)} →
-    CtxTypes Γ vs → CtxTypes Δ ls → tf.wfCheck Γ Δ = true →
-    denote V L tf.assumeElim vs ls = assumeElim (denote V L tf vs ls)
-  | .let_ op k, _, _, vs, ls, hΓ, hΔ, hwf => by
-    have ⟨ha, hk⟩ := wf_let hwf; obtain ⟨_, ha'⟩ := denoteArgs_ex (V := V) hΓ ha
-    dsimp only [TFlat.assumeElim, denote, assumeElim]; rw [ha']; dsimp only
-    exact congrArg (Expr.let_ _) (funext fun xs =>
-      denote_assumeElim_eq k (ctxTypes_pushTup_rev xs hΓ) hΔ hk)
-  | .load t a k, _, _, vs, ls, hΓ, hΔ, hwf => by
-    have ⟨ha, hk⟩ := wf_load hwf; obtain ⟨_, ha'⟩ := denoteArg_ex (V := V) hΓ ha
-    dsimp only [TFlat.assumeElim, denote, assumeElim]; rw [ha']; dsimp only
-    exact congrArg (Expr.load t _) (funext fun v => denote_assumeElim_eq k (.cons hΓ) hΔ hk)
-  | .store v a k, _, _, vs, ls, hΓ, hΔ, hwf => by
-    have ⟨hv, ha, hk⟩ := wf_store hwf
-    obtain ⟨_, hv'⟩ := denoteArg_ex (V := V) hΓ hv; obtain ⟨_, ha'⟩ := denoteArg_ex (V := V) hΓ ha
-    dsimp only [TFlat.assumeElim, denote, assumeElim]; rw [hv', ha']; dsimp only
-    exact congrArg (Expr.store _ _) (denote_assumeElim_eq k hΓ hΔ hk)
-  | .call f bs args k, _, _, vs, ls, hΓ, hΔ, hwf => by
-    have ⟨ha, hk⟩ := wf_call hwf; obtain ⟨_, ha'⟩ := denoteArgs_ex (V := V) hΓ ha
-    dsimp only [TFlat.assumeElim, denote, assumeElim]; rw [ha']; dsimp only
-    exact congrArg (Expr.call f _) (funext fun xs =>
-      denote_assumeElim_eq k (ctxTypes_pushTup_rev xs hΓ) hΔ hk)
-  | .jnz c t e, _, _, vs, ls, hΓ, hΔ, hwf => by
-    have ⟨hc, ht, he⟩ := wf_jnz hwf; obtain ⟨_, hc'⟩ := denoteArg_ex (V := V) hΓ hc
-    have iht := denote_assumeElim_eq t hΓ hΔ ht; have ihe := denote_assumeElim_eq e hΓ hΔ he
-    have hth : (assumeElim (denote V L t vs ls)).isHlt = t.assumeElim.isHlt := by
-      rw [← iht]; exact denote_isHlt_of_wf hΓ hΔ t.assumeElim (assumeElim_wfCheckAux t ht)
-    have heh : (assumeElim (denote V L e vs ls)).isHlt = e.assumeElim.isHlt := by
-      rw [← ihe]; exact denote_isHlt_of_wf hΓ hΔ e.assumeElim (assumeElim_wfCheckAux e he)
-    dsimp only [TFlat.assumeElim, TFlat.mkJnzAssume, denote]; rw [hc']; dsimp only
-    unfold assumeElim; dsimp only [mkJnzAssume]
-    cases hhe : e.assumeElim.isHlt with
-    | true => simp only [heh.trans hhe, ↓reduceIte, iht]
-    | false =>
-      cases hht : t.assumeElim.isHlt with
-      | true => simp only [heh.trans hhe, hth.trans hht, Bool.false_eq_true, ↓reduceIte, ihe]
-      | false =>
-        simp only [heh.trans hhe, hth.trans hht, Bool.false_eq_true, ↓reduceIte, denote, hc', iht,
-          ihe]
-  | .jump (ts := ts) j args, _, _, vs, ls, hΓ, hΔ, hwf => by
-    have ⟨hj, ha⟩ := wf_jump hwf
-    obtain ⟨_, hj'⟩ := Option.isSome_iff_exists.1 (lookupL_isSome_of_check hΔ hj)
-    obtain ⟨_, ha'⟩ := denoteArgs_ex (V := V) hΓ ha
-    dsimp only [TFlat.assumeElim, denote]; rw [hj', ha']; rfl
-  | .ret _, _, _, vs, _, hΓ, _, hwf | .exit _ _, _, _, vs, _, hΓ, _, hwf => by
-    obtain ⟨_, ha'⟩ := denoteArgs_ex (V := V) hΓ hwf
-    dsimp only [TFlat.assumeElim, denote]; rw [ha']; rfl
-  | .hlt, _, _, _, _, _, _, _ => rfl
-  | .group bodies k, _, _, vs, ls, hΓ, hΔ, hwf => by
-    have ⟨hb, hk⟩ := wf_group hwf
-    dsimp only [TFlat.assumeElim, denote, assumeElim]
-    exact congr (congrArg Expr.group (funext fun Js =>
-        denoteB_assumeElim_eq bodies hΓ (ctxTypes_pushTup_rev Js hΔ) hb))
-      (funext fun Js => denote_assumeElim_eq k hΓ (ctxTypes_pushTup_rev Js hΔ) hk)
-
-private theorem denoteB_assumeElim_eq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    {sig : List (List Ty)} → (tb : TBlocks rs sig) →
-    {Γ : List Ty} → {Δ : List (List Ty)} →
-    {vs : List ((t : Ty) × V t)} → {ls : List ((ts : List Ty) × L ts)} →
-    CtxTypes Γ vs → CtxTypes Δ ls → tb.wfCheck Γ Δ = true →
-    denoteB V L tb.assumeElim vs ls = assumeElimB (denoteB V L tb vs ls)
-  | _, .nil, _, _, _, _, _, _, _ => rfl
-  | _, .cons b bs, _, _, vs, ls, hΓ, hΔ, hwf => by
-    have ⟨hb, hbs⟩ := wf_cons hwf
-    dsimp only [TBlocks.assumeElim, denoteB, assumeElimB]
-    exact congr (congrArg Blocks.cons (funext fun xs =>
-        denote_assumeElim_eq b (ctxTypes_pushTup_rev xs hΓ) hΔ hb))
-      (denoteB_assumeElim_eq bs hΓ hΔ hbs)
-end
 
 /-! ## Private `mergeRets` Proofs -/
 
@@ -397,19 +263,12 @@ private theorem reifyBridge_wfCheck {as rs : List Ty} {P : Func as rs → Func a
     (reifyFunc (P (denoteFunc (as := as) tf))).wfCheck (pushTypes as []) [] = true :=
   wfCheck_reifyBridge (hP (Func.wf_of_denote tf rfl))
 
-/-- `TFlat.assumeElim` preserves `wfCheck`. -/
-theorem TFlat.wfCheck_assumeElim {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
-    {tf : TFlat rs} (hwf : tf.wfCheck Γ Δ = true) :
-    tf.assumeElim.wfCheck Γ Δ = true :=
-  assumeElim_wfCheckAux tf hwf
-
 /-- `denoteFunc (assumeElimFlat tf) = Func.assumeElim (denoteFunc tf)` under `wfCheck = true`. -/
 theorem denoteFunc_assumeElimFlat {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     denoteFunc (as := as) (assumeElimFlat tf) = Func.assumeElim (denoteFunc (as := as) tf) := by
-  funext V L xs
-  dsimp only [assumeElimFlat, Func.assumeElim, denoteFunc]
-  exact denote_assumeElim_eq tf (ctxTypes_pushTup_rev xs .nil) .nil hwf
+  dsimp only [assumeElimFlat, Func.assumeElim]
+  rw [reifyFunc_denoteFunc_eq tf hwf]
 
 /-- `assumeElimFlat tf = reifyFunc (Func.assumeElim (denoteFunc tf))` under `wfCheck = true`. -/
 theorem assumeElimFlat_eq {as rs : List Ty} (tf : TFlat rs)
