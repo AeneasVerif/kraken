@@ -1256,6 +1256,17 @@ def countPlocGprsArr {I : Isa} (banksArr : Array Bank) (homeArr : Array (Home I.
     | .slot _ .w64 => if useSlot p then n else n + 1
     | _ => if (banksArr.getD p .gpr).isVec then n else n + 1) 0
 
+structure FastEmitOut (I : Isa) where
+  destArr : Array (Option I.Loc)
+  entArr : Array (Option (Entry I.Reg I.VReg I.Cond))
+  preArr : Array (Option (PreStep I.Reg I.VReg I.Cond))
+  variantArr : Array (Option VariantHint)
+  usedCs : List Nat
+  finalSlots : Nat
+  regInA : Array (List (Nat × Nat × Bool))
+  evInA : Array (List Nat)
+  lpA : Array (List (Nat × Nat))
+
 end Spill
 end LeanQbe.T
 end

@@ -336,7 +336,6 @@ M5_KRAKEN_READONLY_ALLOWLIST: dict[str, frozenset[str]] = {
     "LeanQbe/T/Logic/MemLemmas.lean": frozenset(
         {
             "Kraken.Separation",
-            "Kraken.Mem",
         }
     ),
     "LeanQbe/T/OpsLemmas.lean": frozenset(

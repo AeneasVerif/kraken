@@ -2191,5 +2191,52 @@ theorem gprSym_match {G : VCtx} {w : BitVec 64} {sa' sa : SymArg} (h : GprSym G 
       rw [h.2]; cases ‹Bool› <;> rfl
     · simp at hm
 
+theorem asZext32_ok {G : VCtx} {defs : Trie DefFact}
+    (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {v idx : Nat}
+    (h : asZext32? defs v = some idx) :
+    ∀ vv : BitVec 64, ⟨i64, vv, v⟩ ∈ G →
+      ∃ vi : BitVec 32, ⟨.bits 32, vi, idx⟩ ∈ G ∧ vv = vi.setWidth 64 := by
+  intro vv hmv
+  unfold asZext32? at h
+  cases hdv : defs.find? v with
+  | none => simp [hdv] at h
+  | some df =>
+    rw [hdv] at h
+    cases df with
+    | zextVar m n idx0 =>
+      dsimp only at h; split at h
+      · rename_i hc; simp only [Bool.and_eq_true, Nat.beq_eq] at hc
+        rcases hc with ⟨rfl, rfl⟩
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨_, _, _, hok⟩ := hdefs v _ hdv
+        obtain ⟨vi32, hmi, hvv⟩ := hok vv hmv
+        exact ⟨vi32, hmi, by simp [hvv, BitVec.zeroExtend]⟩
+      · simp at h
+    | _ => simp at h
+
+theorem zextAddrSumVar_ok {G : VCtx} {defs : Trie DefFact}
+    (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {b i sh rb ridx zv : Nat}
+    {d : BitVec 64} {vb0 vi0 : BitVec 64} (hb0 : ⟨i64, vb0, b⟩ ∈ G) (hi0 : ⟨i64, vi0, i⟩ ∈ G)
+    (h : zextAddrSumVar? defs b i sh = some (rb, ridx, zv)) :
+    ∃ (vb : BitVec 64) (vi : BitVec 32),
+      ⟨i64, vb, rb⟩ ∈ G ∧ ⟨.bits 32, vi, ridx⟩ ∈ G ∧
+      vb0 + (vi0 <<< sh) + d = vb + (vi.setWidth 64 <<< sh) + d := by
+  unfold zextAddrSumVar? at h
+  cases hi : asZext32? defs i with
+  | some idx =>
+    rw [hi] at h; simp only [Option.some.injEq, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl, rfl⟩
+    obtain ⟨vi, hmi, hvi⟩ := asZext32_ok hdefs hi vi0 hi0
+    exact ⟨vb0, vi, hb0, hmi, by simp [hvi]⟩
+  | none =>
+    rw [hi] at h; dsimp only at h
+    split at h
+    · rename_i hsh0; obtain rfl : sh = 0 := Nat.beq_eq.mp hsh0
+      obtain ⟨idx, hbz, he⟩ := Option.map_eq_some_iff.mp h
+      simp only [Prod.mk.injEq] at he; rcases he with ⟨rfl, rfl, rfl⟩
+      obtain ⟨vb, hmb, hvb⟩ := asZext32_ok hdefs hbz vb0 hb0
+      exact ⟨vi0, vb, hi0, hmb, by simp [hvb, BitVec.add_comm]⟩
+    · simp at h
+
 end Rega
 end LeanQbe.T

@@ -24,39 +24,39 @@ architecture crate or earlier untyped-IR module:
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 
 /-! ## Mid-end pipeline -/
 
-/-- Run legacy source-level PHOAS optimizations (`copy`, `gvn`, `fold`, `dce`) on a typed
-function. -/
-def Fn.opt (f : Fn) : Fn :=
-  ⟨f.name, f.as, f.rs, Func.opt f.body⟩
-
 /-- Run pre-`Legal` mid-end optimizations (`Func.earlyOpt`) on a named function. -/
-def Fn.earlyOpt (f : Fn) : Fn :=
+@[expose] def Fn.earlyOpt (f : Fn) : Fn :=
   ⟨f.name, f.as, f.rs, Func.earlyOpt f.body⟩
 
 /-- Run post-`Legal` mid-end optimizations (`Func.lateOpt`) on a named function. -/
-def Fn.lateOpt (f : Fn) : Fn :=
+@[expose] def Fn.lateOpt (f : Fn) : Fn :=
   ⟨f.name, f.as, f.rs, Func.lateOpt f.body⟩
 
 /-- Data wrapper keeping materialized mid-end `Func` closures out of LCNF eta-expansion. -/
 structure MidBody (as rs : List Ty) where
   body : Func as rs
 
-/-- Materialize the post-`earlyOpt` mid-end pipeline (`Legal lt → lateCorePre → renorm →
-lateCorePost → renorm → lateCfgPre → renorm → lateCfgPost → loopRotate → renorm →
-lateCondThread → renorm`), using `Fn.renorm` at every stage boundary so PHOAS closures stay flat. -/
-def Fn.midStage (lt : LegalTarget) (ef : Fn) :
-    MidBody (lt.legalSig ef.as) (lt.legalSig ef.rs) :=
+/-- Shared pre-`lateCondThread` prefix (`legal → lateCorePre → lateCorePost → lateCfgPreWith →
+lateLoopRotate`) materialized at each stage boundary via `Fn.renorm`. -/
+@[expose, reducible] def Fn.midStagePre (lt : LegalTarget) (ef : Fn) : Fn :=
   let lf := ef.legal lt
   let s1 := Fn.renorm ⟨lf.name, lf.as, lf.rs, Func.lateCorePre lf.body⟩
   let s2 := Fn.renorm ⟨s1.name, s1.as, s1.rs, Func.lateCorePost s1.body⟩
   let s3 := Fn.renorm ⟨s2.name, s2.as, s2.rs, Func.lateCfgPreWith lt.foldAddrDisp s2.body⟩
-  let s4 := Fn.renorm ⟨s3.name, s3.as, s3.rs, Func.lateLoopRotate s3.body⟩
+  Fn.renorm ⟨s3.name, s3.as, s3.rs, Func.lateLoopRotate s3.body⟩
+
+/-- Materialize the post-`earlyOpt` mid-end pipeline (`Legal lt → lateCorePre → renorm →
+lateCorePost → renorm → lateCfgPre → renorm → lateCfgPost → loopRotate → renorm →
+lateCondThread → renorm`), using `Fn.renorm` at every stage boundary so PHOAS closures stay flat. -/
+@[expose] def Fn.midStage (lt : LegalTarget) (ef : Fn) :
+    MidBody (lt.legalSig ef.as) (lt.legalSig ef.rs) :=
+  let s4 := Fn.midStagePre lt ef
   ⟨(Fn.renorm ⟨s4.name, s4.as, s4.rs, Func.lateCondThread s4.body⟩).body⟩
 
 theorem Fn.midStage_eq (lt : LegalTarget) (ef : Fn) :
@@ -64,33 +64,33 @@ theorem Fn.midStage_eq (lt : LegalTarget) (ef : Fn) :
       Func.renorm (Func.lateCondThread (Func.renorm (Func.lateLoopRotate
         (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (Func.renorm (Func.lateCorePost
           (Func.renorm (Func.lateCorePre (Func.legal lt ef.body)))))))))) := by
-  dsimp only [Fn.midStage, Fn.renorm, Fn.legal, Func.renorm]
+  dsimp only [Fn.midStage, Fn.midStagePre, Fn.renorm, Fn.legal, Func.renorm]
 
 attribute [irreducible] Fn.midStage
 
 /-- Wrapper exposing `(ef.name, lt.legalSig ef.as, lt.legalSig ef.rs)` transparently while
 keeping `Fn.midStage` irreducible to tactics/elaboration. -/
-def Fn.midFromEarly (lt : LegalTarget) (ef : Fn) : Fn :=
+@[expose] def Fn.midFromEarly (lt : LegalTarget) (ef : Fn) : Fn :=
   ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, (Fn.midStage lt ef).body⟩
 
 /-- Run the staged mid-end pipeline (`earlyOpt → Legal lt → lateOpt`) on a typed function,
 materializing each stage boundary via `Fn.renorm`. -/
-def Fn.mid (lt : LegalTarget) (f : Fn) : Fn :=
+@[expose] def Fn.mid (lt : LegalTarget) (f : Fn) : Fn :=
   Fn.midFromEarly lt f.earlyOpt
 
 /-! ## PHOAS `Rega.Ext` collection -/
 
-def addCalleeSig (g : Sym) (as bs : List Ty) (cs : List SigEntry) : List SigEntry :=
+@[expose] def addCalleeSig (g : Sym) (as bs : List Ty) (cs : List SigEntry) : List SigEntry :=
   let e : SigEntry := (g, as, bs)
   if cs.any (SigEntry.beq e) then cs else e :: cs
 
-def addExitSym (g : Sym) (xs : List Sym) : List Sym :=
+@[expose] def addExitSym (g : Sym) (xs : List Sym) : List Sym :=
   if xs.contains g then xs else g :: xs
 
 mutual
 /-- Collect deduplicated `(calleeSym, as, bs)` signatures and exit targets reachable during
 `Rega.lowerExpr` traversal (pruning the statically dead arm of `.jnz (.imm b)`). -/
-def Expr.extAux {rs : List Ty} :
+@[expose] def Expr.extAux {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs →
     List SigEntry → List Sym → List SigEntry × List Sym
   | .let_ (ts := ts) _ k, cs, xs => Expr.extAux (k (Tup.units ts)) cs xs
@@ -111,7 +111,7 @@ def Expr.extAux {rs : List Ty} :
     Blocks.extAux (bodies ls) cs₁ xs₁
 
 /-- Mutual helper for `Expr.extAux` over `Blocks`. -/
-def Blocks.extAux {rs : List Ty} :
+@[expose] def Blocks.extAux {rs : List Ty} :
     {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig →
     List SigEntry → List Sym → List SigEntry × List Sym
   | _, .nil, cs, xs => (cs, xs)
@@ -121,23 +121,19 @@ def Blocks.extAux {rs : List Ty} :
 end
 
 /-- Extract `Rega.Ext` (callee signatures and exit targets) from a typed function `f`. -/
-def Fn.ext (f : Fn) : Rega.Ext :=
+@[expose] def Fn.ext (f : Fn) : Rega.Ext :=
   let (cs, xs) := Expr.extAux (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)) [] []
   ⟨cs.reverse, xs.reverse⟩
 
 /-- Parameterized staged post-`Legal` mid-end accepting optional precomputed `CrossPlan` pairs
 `p12?` and `p34?`. When both are `none`, reduces definitionally to `Fn.midStage lt ef`. -/
-def Fn.midStageWith (lt : LegalTarget)
+@[expose] def Fn.midStageWith (lt : LegalTarget)
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
     MidBody (lt.legalSig ef.as) (lt.legalSig ef.rs) :=
   match p12?, p34? with
   | none, none => Fn.midStage lt ef
   | _, _ =>
-    let lf := ef.legal lt
-    let s1 := Fn.renorm ⟨lf.name, lf.as, lf.rs, Func.lateCorePre lf.body⟩
-    let s2 := Fn.renorm ⟨s1.name, s1.as, s1.rs, Func.lateCorePost s1.body⟩
-    let s3 := Fn.renorm ⟨s2.name, s2.as, s2.rs, Func.lateCfgPreWith lt.foldAddrDisp s2.body⟩
-    let s4 := Fn.renorm ⟨s3.name, s3.as, s3.rs, Func.lateLoopRotate s3.body⟩
+    let s4 := Fn.midStagePre lt ef
     ⟨(Fn.renorm ⟨s4.name, s4.as, s4.rs, Func.lateCondThreadWith p12? p34? s4.body⟩).body⟩
 
 theorem Fn.midStageWith_eq (lt : LegalTarget)
@@ -151,13 +147,13 @@ theorem Fn.midStageWith_eq (lt : LegalTarget)
   · rw [Fn.midStage_eq]
     unfold Func.lateCondThreadWith
     rfl
-  all_goals dsimp only [Fn.renorm, Fn.legal, Func.renorm]
+  all_goals dsimp only [Fn.midStagePre, Fn.renorm, Fn.legal, Func.renorm]
 
 attribute [irreducible] Fn.midStageWith
 
 /-- `Fn.midFromEarly` parameterized by `Hints.crossData`. When `crossData = []` or decoding
 fails, reduces to `Fn.midFromEarly lt ef`. -/
-def Fn.midFromEarlyWith (lt : LegalTarget) (crossData : List Nat) (ef : Fn) : Fn :=
+@[expose] def Fn.midFromEarlyWith (lt : LegalTarget) (crossData : List Nat) (ef : Fn) : Fn :=
   ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs,
     if crossData.isEmpty then (Fn.midStage lt ef).body
     else
@@ -166,64 +162,66 @@ def Fn.midFromEarlyWith (lt : LegalTarget) (crossData : List Nat) (ef : Fn) : Fn
       | some (p1, p2, p34?) => (Fn.midStageWith lt (some (p1, p2)) p34? ef).body⟩
 
 /-- `Fn.mid` parameterized by `Hints.crossData`. Reduces to `f.mid lt` when `crossData = []`. -/
-def Fn.midWith (lt : LegalTarget) (crossData : List Nat) (f : Fn) : Fn :=
+@[expose] def Fn.midWith (lt : LegalTarget) (crossData : List Nat) (f : Fn) : Fn :=
   Fn.midFromEarlyWith lt crossData f.earlyOpt
 
 /-! ## Certified backend compilation and module linking -/
 
-/-- Compile a single function with mid-end (`Opt → Legal lt → Opt`), external `hints`, and the
-target's optional `postPair` peephole pass. -/
-def compileFn (I : Isa) (lt : LegalTarget) (hints : I.Hints) (f : Fn) :
-    Except String (List I.Directive) :=
-  let mf := f.mid lt
+/-- Shared single-function backend lowering (`midFn → Rega.lowerFn → I.postPair`). -/
+@[expose, reducible] def compileFnWithMid (I : Isa) (midFn : I.Hints → Fn → Fn)
+    (hints : I.Hints) (f : Fn) : Except String (List I.Directive) :=
+  let mf := midFn hints f
   match Rega.lowerFn I hints mf.ext mf with
   | .ok c => .ok (I.postPair c)
   | .error e => .error e
+
+/-- Compile a single function with mid-end (`Opt → Legal lt → Opt`), external `hints`, and the
+target's optional `postPair` peephole pass. -/
+@[expose] def compileFn (I : Isa) (lt : LegalTarget) (hints : I.Hints) (f : Fn) :
+    Except String (List I.Directive) :=
+  compileFnWithMid I (fun _ fn => fn.mid lt) hints f
 
 /-- Compile a single function using optional precomputed `CrossPlan` oracle hints
 (`hints.crossData`). Reduces definitionally to `compileFn I lt hints f` when
 `hints.crossData = []`. -/
-def compileFnWith (I : Isa) (lt : LegalTarget) (hints : I.Hints) (f : Fn) :
+@[expose] def compileFnWith (I : Isa) (lt : LegalTarget) (hints : I.Hints) (f : Fn) :
     Except String (List I.Directive) :=
-  let mf := Fn.midWith lt hints.crossData f
-  match Rega.lowerFn I hints mf.ext mf with
-  | .ok c => .ok (I.postPair c)
-  | .error e => .error e
+  compileFnWithMid I (fun h fn => Fn.midWith lt h.crossData fn) hints f
+
+/-- Shared sequential list compiler parameterized by per-function compilation step. -/
+@[expose, reducible] def compileList (I : Isa)
+    (step : I.Hints → Fn → Except String (List I.Directive)) :
+    List Fn → List I.Hints → Except String (List I.Directive)
+  | [], [] => .ok []
+  | f :: fs, h :: hs =>
+    match step h f, compileList I step fs hs with
+    | .ok c, .ok cs => .ok (c ++ cs)
+    | .error e, _ => .error s!"{f.name}: {e}"
+    | _, .error e => .error e
+  | _, _ => .error "compile: fn/hints length mismatch"
 
 /-- Compile a list of functions with aligned externally provided `hints`. -/
-def compile (I : Isa) (lt : LegalTarget) :
-    List Fn → List I.Hints → Except String (List I.Directive)
-  | [], [] => .ok []
-  | f :: fs, h :: hs =>
-    match compileFn I lt h f, compile I lt fs hs with
-    | .ok c, .ok cs => .ok (c ++ cs)
-    | .error e, _ => .error s!"{f.name}: {e}"
-    | _, .error e => .error e
-  | _, _ => .error "compile: fn/hints length mismatch"
+@[expose] def compile (I : Isa) (lt : LegalTarget) :
+    List Fn → List I.Hints → Except String (List I.Directive) :=
+  compileList I (compileFn I lt)
 
 /-- `compile` using `compileFnWith` (`hints.crossData`-aware). -/
-def compileWith (I : Isa) (lt : LegalTarget) :
-    List Fn → List I.Hints → Except String (List I.Directive)
-  | [], [] => .ok []
-  | f :: fs, h :: hs =>
-    match compileFnWith I lt h f, compileWith I lt fs hs with
-    | .ok c, .ok cs => .ok (c ++ cs)
-    | .error e, _ => .error s!"{f.name}: {e}"
-    | _, .error e => .error e
-  | _, _ => .error "compile: fn/hints length mismatch"
+@[expose] def compileWith (I : Isa) (lt : LegalTarget) :
+    List Fn → List I.Hints → Except String (List I.Directive) :=
+  compileList I (compileFnWith I lt)
 
 /-- Look up a stack bound keyed by legalized `SigEntry := Sym × List Ty × List Ty` via
 `SigEntry.beq` (avoiding slow kernel `DecidableEq` on `List Ty`). -/
-def lookupBound (bounds : List (SigEntry × Nat)) (g : SigEntry) : Option Nat :=
+@[expose] def lookupBound (bounds : List (SigEntry × Nat)) (g : SigEntry) : Option Nat :=
   (bounds.find? (fun p => SigEntry.beq p.1 g)).map Prod.snd
 
 /-- Look up a stack bound by function name in the output of `compileModule`. -/
-def lookupFnBound (bounds : List (Sym × Nat)) (g : Sym) : Option Nat :=
+@[expose] def lookupFnBound (bounds : List (Sym × Nat)) (g : Sym) : Option Nat :=
   (bounds.find? (fun p => p.1 == g)).map Prod.snd
 
 /-- Compute the required stack bound for a caller with frame size `F`, checking that every
 reachable callee signature `(g, as, bs)` is present in `bounds`. -/
-def calleesBound (F raBytes : Nat) (bounds : List (SigEntry × Nat)) :
+@[expose] def calleesBound (F raBytes : Nat) (bounds : List (SigEntry × Nat)) :
     List SigEntry → Option Nat
   | [] => some F
   | g :: gs =>
@@ -232,7 +230,7 @@ def calleesBound (F raBytes : Nat) (bounds : List (SigEntry × Nat)) :
     | _, _ => none
 
 /-- Compute and check the stack bound given pre-extracted `ext : Rega.Ext` and `h : I.Hints`. -/
-def checkAndBoundExt (I : Isa) (raBytes : Nat) (exits : List Sym) (nX : Nat)
+@[expose] def checkAndBoundExt (I : Isa) (raBytes : Nat) (exits : List Sym) (nX : Nat)
     (bounds : List (SigEntry × Nat)) (h : I.Hints) (ext : Rega.Ext) : Option Nat :=
   match calleesBound (Rega.effFrame I h ext) raBytes bounds ext.callees with
   | none => none
@@ -243,19 +241,19 @@ def checkAndBoundExt (I : Isa) (raBytes : Nat) (exits : List Sym) (nX : Nat)
     else none
 
 /-- Compute and check the stack bound of a pre-lowered mid-end function `mf = f.mid lt`. -/
-def checkAndBoundMid (I : Isa) (raBytes : Nat) (exits : List Sym) (nX : Nat)
+@[expose] def checkAndBoundMid (I : Isa) (raBytes : Nat) (exits : List Sym) (nX : Nat)
     (bounds : List (SigEntry × Nat)) (h : I.Hints) (mf : Fn) : Option Nat :=
   checkAndBoundExt I raBytes exits nX bounds h mf.ext
 
 /-- Compute and check the stack bound of `f` under legalization target `lt` and hints `h`. -/
-def checkAndBound (I : Isa) (lt : LegalTarget) (raBytes : Nat) (exits : List Sym) (nX : Nat)
-    (bounds : List (SigEntry × Nat)) (f : Fn) (h : I.Hints) : Option Nat :=
+@[expose] def checkAndBound (I : Isa) (lt : LegalTarget) (raBytes : Nat) (exits : List Sym)
+    (nX : Nat) (bounds : List (SigEntry × Nat)) (f : Fn) (h : I.Hints) : Option Nat :=
   checkAndBoundMid I raBytes exits nX bounds h (f.mid lt)
 
 /-- Compile an acyclic callee-first list of functions with externally supplied `hints`, checking
 source support (`supportsSource`), callee bounds (by legalized `SigEntry`), exit targets, and
 64-bit stack bounds incrementally. -/
-def compileModule (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[expose] def compileModule (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat) :
     List Fn → List I.Hints → Except String (List I.Directive × List (Sym × Nat))
   | [], [] => .ok ([], [])
@@ -279,29 +277,29 @@ def compileModule (I : Isa) (lt : LegalTarget) (raBytes : Nat)
 /-! ## Cross-function label hygiene, fast `Nodup`, and kernel check helpers -/
 
 /-- Check whether a character list contains adjacent `'.' :: 'L'`. -/
-def hasDotLChars : List Char → Bool
+@[expose] def hasDotLChars : List Char → Bool
   | '.' :: 'L' :: _ => true
   | _ :: cs => hasDotLChars cs
   | [] => false
 
 /-- Structural check forbidding `".L"` anywhere in a symbol name, guaranteeing cross-function
 disjointness of `Rega.lname f a` and `g` without scanning internal block labels. -/
-def fnNameOk (s : Sym) : Bool :=
+@[expose] def fnNameOk (s : Sym) : Bool :=
   !(hasDotLChars s.toList)
 
 /-- Fast kernel-reducible `Nodup` check on strings (reversing each string once so suffixes like
 `.L14` vs `.L15` mismatch on the first character without building `Decidable` proof terms). -/
-def stringsNodup (ss : List String) : Bool :=
+@[expose] def stringsNodup (ss : List String) : Bool :=
   listNodup (ss.map fun (s : String) => s.toList.reverse)
 
 /-- Convenience `labelsNodup` checker built from `stringsNodup` for directive types with an
 optional label extractor. -/
-def labelsNodupBy {D : Type} (labelOf? : D → Option Sym) (prog : List D) : Bool :=
+@[expose] def labelsNodupBy {D : Type} (labelOf? : D → Option Sym) (prog : List D) : Bool :=
   stringsNodup (prog.filterMap labelOf?)
 
 /-- Kernel-reducible result check using structural `fnNameOk` + `stringsNodup (fnNames ++ exits)`
 so cross-function label uniqueness requires no O(L²) scan over internal `.L` block labels. -/
-def checkCompileResult {D : Type} (label : Sym → D) (progSmall : List D → Bool)
+@[expose] def checkCompileResult {D : Type} (label : Sym → D) (progSmall : List D → Bool)
     (res : Except String (List D × List (Sym × Nat)))
     (fnNames exits : List Sym) (maxBound : Nat) : Bool :=
   match res with
@@ -317,7 +315,7 @@ def checkCompileResult {D : Type} (label : Sym → D) (progSmall : List D → Bo
 
 /-- Variant of `checkCompileResult` using an explicit `labelsNodup` predicate over the emitted
 directive stream (e.g. for targets that verify label uniqueness via `stringsNodup`). -/
-def checkCompileResultWithLabels {D : Type} (label : Sym → D)
+@[expose] def checkCompileResultWithLabels {D : Type} (label : Sym → D)
     (labelsNodup progSmall : List D → Bool)
     (res : Except String (List D × List (Sym × Nat)))
     (fnNames exits : List Sym) (maxBound : Nat) : Bool :=
@@ -331,12 +329,13 @@ def checkCompileResultWithLabels {D : Type} (label : Sym → D)
     fnNames.all (fun nm => (lookupFnBound bounds nm).isSome)
 
 /-- Extract the directive stream from a `compileModule` result. -/
-def extractCode {D : Type} : Except String (List D × List (Sym × Nat)) → List D
+@[expose] def extractCode {D : Type} : Except String (List D × List (Sym × Nat)) → List D
   | .ok (c, _) => c
   | .error _ => []
 
 /-- Extract the stack-bound map from a `compileModule` result. -/
-def extractBounds {D : Type} : Except String (List D × List (Sym × Nat)) → List (Sym × Nat)
+@[expose] def extractBounds {D : Type} :
+    Except String (List D × List (Sym × Nat)) → List (Sym × Nat)
   | .ok (_, b) => b
   | .error _ => []
 
@@ -344,7 +343,7 @@ attribute [irreducible] extractCode extractBounds
 
 /-- Reducible boolean tag for whether `I.postPair?` is installed (used to index `PostPairOkAux`
 with a 0-argument `Bool` constructor so typeclass synthesis matches identity targets cleanly). -/
-@[reducible] def Isa.hasPostPair (I : Isa) : Bool :=
+@[expose, reducible] def Isa.hasPostPair (I : Isa) : Bool :=
   match I.postPair? with
   | none => false
   | some _ => true

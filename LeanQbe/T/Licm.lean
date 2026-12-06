@@ -873,14 +873,6 @@ end
   else
     f
 
-/-- Read-only loop load hoisting and dominating load forwarding on a closed function `Func`. -/
-@[expose] def Func.licmRoLoad {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  let plan := Licm.buildRoPlan as.length (reifyFunc f)
-  if plan.hasChanges then
-    fun V L xs => roSweep as.length (envInsertTup .empty 0 xs) plan (f V L xs)
-  else
-    f
-
 /-- Run Loop-Invariant Code Motion (`LICM`) on a closed function `Func`: pure invariant hoisting,
 read-only loop load hoisting/forwarding, and a follow-up pure pass when loads move. -/
 @[expose] def Func.licm {as rs : List Ty} (f : Func as rs) : Func as rs :=

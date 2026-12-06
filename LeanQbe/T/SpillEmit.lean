@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Live
-public import LeanQbe.T.SpillFlags
 
 /-!
 # Register Allocation Emission, Parallel Moves, and `Spill` Context (`SpillEmit`, untrusted)
@@ -20,7 +19,7 @@ set_option autoImplicit false
 namespace LeanQbe.T
 namespace Spill
 
-open Live Rega SpillFlags
+open Live Rega
 
 inductive Home (Cond : Type) where
   | none | gpr (r : Nat) | vec (v : Nat) | flag (c : Cond) | slot (s : Nat) (w : SlotWidth)
@@ -236,7 +235,7 @@ public section
 namespace LeanQbe.T
 namespace Spill
 
-open Live Rega SpillFlags
+open Live Rega
 
 @[inline] def isSelectOpCode {sig ts : List Ty} : OpCode sig ts → Bool
   | .select _ => true

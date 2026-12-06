@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.SpillFast
+public import LeanQbe.T.SpillCoalesce
 
 /-!
 # `Base + ConstDisp` Rematerialization Oracle (`SpillRemat`, untrusted)
@@ -19,7 +19,7 @@ public section
 namespace LeanQbe.T
 namespace Spill
 
-open Live Rega SpillFlags
+open Live Rega
 
 def mapRematVars (rematRoot : Trie Nat) (xs : List Nat) : List Nat :=
   dedup (xs.map fun x => rematRoot.getD x x)
@@ -168,10 +168,6 @@ def fillLiveRemat (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
     (rematRoot : Trie Nat) (t : Tree) : List Nat × Tree :=
   let (lv, _, t') := fillLiveAux lTrie addrDeps rmwDeps (mapRematVars rematRoot) t
   (lv, t')
-
-def fillLiveRematB (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
-    (rematRoot : Trie Nat) (bs : TreeBlocks) : TreeBlocks :=
-  fillLiveAuxB lTrie addrDeps rmwDeps (mapRematVars rematRoot) bs
 
 def liveLabelsRemat (bs0 : List (Nat × List (Nat × Ty) × Tree))
     (addrDeps rmwDeps : Trie (List Nat)) (rematRoot : Trie Nat) : Trie (List Nat) :=

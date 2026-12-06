@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Arm64.IselPairLemmas
-public import LeanQbe.T.Arm64.IselPairLemmas2
 
 /-!
 # Arm64 Pairing Pure-Code Proofs, Target Assembly & `lowerFn_pair_correct` (`IselPairLemmas3`)
@@ -17,7 +16,7 @@ public import LeanQbe.T.Arm64.IselPairLemmas2
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Arm64
 
@@ -27,15 +26,15 @@ open LeanQbe.T
 /-! ## 1. `PureIns`, `PureB`, and `NonPair` Combinators -/
 
 /-- Pure instruction list with length at most `bound`. -/
-def PureIns (bound : Nat) (is : List Instr) : Prop :=
+@[expose] def PureIns (bound : Nat) (is : List Instr) : Prop :=
   is.length ≤ bound ∧ ∀ i ∈ is, isPureInstr i = true
 
 /-- Pure directive list of length `< 2 ^ 64` (ready for `lift_local_fallsTo`). -/
-def PureB (c : List Directive) : Prop :=
+@[expose] def PureB (c : List Directive) : Prop :=
   c.length < 2 ^ 64 ∧ ∀ d ∈ c, isPureDir d = true
 
 /-- Non-empty directive list containing no `pairCand?` instruction (`nonpair_infix_map`). -/
-def NonPair (c : List Directive) : Prop :=
+@[expose] def NonPair (c : List Directive) : Prop :=
   c ≠ [] ∧ ∀ d ∈ c, pairCand? d = none
 
 theorem PureIns.mono {m n : Nat} {is : List Instr} (hmn : m ≤ n) (h : PureIns m is) :

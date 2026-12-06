@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.LegalWpSimdLemmas
+public import LeanQbe.T.LegalWpBaseLemmas
 
 /-!
 # Legalization scalar widening, `TreeRel` bridges, and `legalOp_wp` helpers (Part 3a)

@@ -70,13 +70,11 @@ structure EvalModuleData where
   finalExtLit : Lean.Expr
   deriving Inhabited
 
-private def matFn (fn : Fn) : Fn := ⟨fn.name, fn.as, fn.rs, denoteFunc (reifyFunc fn.body)⟩
-
 /-- Independent per-function meta prepass (`earlyOpt → supportsSource → legal → lateOpt →
 `hintsOf` → `mf.ext`), safe to evaluate across worker tasks before sequential linking. -/
 def evalOneFnStage1 (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints) (f : Fn) :
     Except String (Sym × I.Hints × Fn × Rega.Ext) :=
-  let ef := matFn f.earlyOpt
+  let ef := Fn.renorm f.earlyOpt
   if !ef.body.supportsSource lt then .error s!"{f.name}: unsupported source op for target"
   else let mf := Fn.midFromEarly lt ef; .ok (f.name, hintsOf mf, mf, mf.ext)
 

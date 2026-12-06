@@ -340,9 +340,11 @@ theorem compileRec_of_compileModuleRecAux {I : Isa} {lt : LegalTarget} {raBytes 
       · rename_i cs brest srest hrest
         simp only [Except.ok.injEq, Prod.mk.injEq] at h
         rcases h with ⟨rfl, _, _⟩
-        have h1 : compileFn I lt hint f = .ok (I.postPair c) := by simp [compileFn, hl]
+        have h1 : compileFn I lt hint f = .ok (I.postPair c) := by
+          simp [compileFn, compileFnWithMid, hl]
         have h2 := compileRec_of_compileModuleRecAux hrest
-        simp [compile, h1, h2]
+        dsimp only [compile] at h2 ⊢
+        simp [compileList, h1, h2]
       · simp at h
     · simp at h
     · simp at h

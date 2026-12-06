@@ -580,9 +580,6 @@ def gatherAtFast {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array 
   gatherAtFast c bArr fArr jnzMap none rematRoot rematOpIps blkZ32 lazyTruncVars
     lps (hashSetOfList lps) lr (hashSetOfList lr) mult 0 isZ32 none [] t acc
 
-def sumWeights (ws : List (Nat × List Nat)) : Trie Nat :=
-  ws.foldl (fun t (w, vs) => vs.foldl (fun t x => t.insert x (t.getD x 0 + w)) t) .empty
-
 def decPts (pids : List Nat) (pb : Trie Nat) : Trie Nat :=
   pids.foldl (fun pb p => pb.insert p (pb.getD p 0 - 1)) pb
 

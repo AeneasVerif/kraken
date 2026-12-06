@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.LegalOpWpLemmas2
+public import LeanQbe.T.LegalWpSimdLemmas1
 import LeanQbe.T.OpsLemmas
 import Kraken.Mem
 

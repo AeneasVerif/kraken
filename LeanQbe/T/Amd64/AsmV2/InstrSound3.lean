@@ -1,17 +1,13 @@
 module
 
-public import LeanQbe.T.Amd64.AsmV2.InstrSound2
+public import LeanQbe.T.Amd64.AsmV2.InstrSound
 
 /-!
 # Per-Family Instruction Encoding Soundness, Part 3 (`InstrSound3`, `<= std3`)
 
 Zero `bv_decide`, zero `native_decide`, zero `sorry`. Proves:
-1. Shared helpers (`validPacket_legacy_0f_srm`, `rex_eq_1_of_mkRex`, `rmMatches_w8_of_roleOp`,
-   `regSBMatches_of_mkRex`).
-2. Kernel-checked `hasFormSpec = true` proofs for `MOV`, `MOVSX`/`MOVSXD`, `MOVZX`, `SETcc`,
-   `CMOVcc`, and `LEA`.
-3. `XedKrakenDecodeRel` soundness for `encodeMovOp`, `encodeMovsxOp`, `encodeMovzxOp`,
-   `setcc`, `cmovcc`, and `lea`.
+1. Kernel-checked `hasFormSpec = true` proofs for `MOV` and `MOVSX`/`MOVSXD`.
+2. `XedKrakenDecodeRel` soundness for `encodeMovOp` and `encodeMovsxOp`.
 -/
 
 set_option autoImplicit false
@@ -22,136 +18,7 @@ namespace LeanQbe.T.Amd64.AsmV2
 
 open Kraken
 
-/-! ## 1. Shared Helpers (`BSWAP`/`MOV`/`MOVSX`/`MOVZX`/`CondCode`) -/
-
-@[expose] def allConds : List CondCode :=
-  [.o, .no, .c, .nc, .z, .nz, .be, .a, .s, .ns, .p, .np, .l, .ge, .le, .g]
-
-theorem mem_allConds (cc : CondCode) : cc ∈ allConds := by
-  cases cc <;> simp [allConds]
-
-theorem validPacket_legacy_0f_srm {p : EncPacket}
-    (hsp : ∃ h66 hF3 rex?, p.spine = .legacy h66 hF3 rex?)
-    (hop : p.opcodes = [0x0F])
-    (hsrm : ∃ base r, p.srm? = some (base, r) ∧
-      let b1 := UInt8.ofNat (base.toNat + (regLo3 r).toNat)
-      b1 ≠ 0x38 ∧ b1 ≠ 0x3A ∧ base.toNat % 8 = 0 ∧ base.toNat / 8 < 32)
-    (hmod : p.modrm? = none)
-    (hlen : 1 ≤ (encodePacket p).length ∧ (encodePacket p).length ≤ 15) :
-    validPacket p = true := by
-  unfold validPacket
-  rcases hsp with ⟨h66, hF3, rex?, hspEq⟩
-  rcases hsrm with ⟨base, r, hsEq, h38, h3a, hmod8, hdiv⟩
-  rw [hspEq, hop, hsEq, hmod]
-  simp only [List.isEmpty_nil, beq_self_eq_true, ↓reduceIte, Option.all_some,
-    Option.all_none, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨⟨⟨by decide, ?_, ?_⟩, ?_, ?_⟩, hlen⟩
-  · simpa [bne, beq_iff_eq] using h38
-  · simpa [bne, beq_iff_eq] using h3a
-  · simp [hmod8]
-  · simp [hdiv]
-
-theorem rex_eq_1_of_mkRex {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
-    {env : FieldEnv} {h66 hF3 wBit rBit xBit bBit n8 : Bool}
-    (hfin : FinalEnvAt p d isOne isRel env)
-    (hsp : p.spine = .legacy h66 hF3 (mkRex? wBit rBit xBit bBit n8))
-    (hneed : (wBit || rBit || xBit || bBit || n8) = true) :
-    env.get "REX" = 1 := by
-  have hsp' : p.spine = .legacy h66 hF3 (some (wBit, rBit, xBit, bBit)) := by
-    rw [hsp, mkRex?]; simp only [hneed, ↓reduceIte]
-  exact (legacySpine_fields_of_final hfin hsp').1
-
-theorem expectedEosz_mkRex (w : Width) (hF3 rBit xBit bBit n8 : Bool) (hw : w ≠ .W8) :
-    expectedEosz (.legacy (w == .W16) hF3 (mkRex? (w == .W64) rBit xBit bBit n8)) =
-    widthEosz w := by
-  unfold mkRex? expectedEosz widthEosz
-  by_cases hc : ((w == .W64) || rBit || xBit || bBit || n8) = true
-  · simp only [hc, ↓reduceIte]
-    cases w with
-    | W8 => exact absurd rfl hw
-    | W16 | W32 | W64 => rfl
-  · have hcf : ((w == .W64) || rBit || xBit || bBit || n8) = false := Bool.eq_false_iff.mpr hc
-    simp only [hcf, Bool.false_eq_true, ↓reduceIte]
-    simp only [Bool.or_eq_true] at hc
-    cases w with
-    | W8 => exact absurd rfl hw
-    | W16 | W32 => rfl
-    | W64 => exact absurd (Or.inl (Or.inl (Or.inl (Or.inl (width_beq_refl .W64))))) hc
-
-theorem rmMatches_w8_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
-    {env : FieldEnv} {o : XedDecOp} {rm : RegOrMem .W8} {pRm : Rm}
-    {resRip : Nat → ConstExpr → Except String (BitVec 32)} {g : BitVec 3}
-    {h66 hF3 wBit rBit : Bool} {pc : Int64} {sz : Nat} {labels : Kraken.Label → Int64}
-    (hfin : FinalEnvAt p d isOne isRel env)
-    (hsp : p.spine = .legacy h66 hF3
-      (mkRex? wBit rBit (rmRexXB pRm).1 (rmRexXB pRm).2 (rmNeed8 .W8 pRm)))
-    (hmod : p.modrm? = some (g, pRm))
-    (hrm : resolveRm (fun _ disp => resRip sz disp) 0 rm = .ok pRm)
-    (hrole : RoleOpMatches env (if isMemRm pRm then .mem else .reg8B) o)
-    (hmw : ∀ ma, pRm = .mem ma → ∀ m, o.mem? = some m → o.width = "b")
-    (hrip : RipResInv resRip pc sz labels) :
-    xedRmMatches rm o env pc sz labels := by
-  have hrex := rexr_of_legacy_mkRex hfin hsp
-  cases rm with
-  | reg r =>
-    have hrm' := hrm; simp only [resolveRm, bind, Except.bind] at hrm'
-    cases hr : resolveReg64 r with
-    | error _ => rw [hr] at hrm'; cases hrm'
-    | ok r64 =>
-      rw [hr] at hrm'; simp only [Except.ok.injEq] at hrm'; subst hrm'
-      have hmf := modrm_fields_of_final hfin hmod
-      have hrexb : env.get "REXB" = (if regHi1 r64 then 1 else 0) := by
-        have h' := hrex.2.2; rw [rmRexXB] at h'; exact h'
-      have hrex1 : Width.W8 = .W8 → (regHi1 r64 || isLow8Rex r64) = true →
-          env.get "REX" = 1 := by
-        intro _ hx
-        apply rex_eq_1_of_mkRex hfin hsp
-        rcases Bool.or_eq_true _ _ |>.mp hx with hhi | hlo
-        · simp [rmRexXB, hhi]
-        · simp [rmNeed8, width_beq_refl .W8, hlo]
-      simp only [isMemRm] at hrole
-      exact roleOp_regB_matches (resolveReg64_spec hr) hrexb hmf.2.2
-        (by simpa [width_beq_refl .W8] using hrole)
-        (fun hbad => absurd rfl hbad) hrex1
-  | mem a =>
-    have hrm' := hrm; simp only [resolveRm, bind, Except.bind] at hrm'
-    cases hma : resolveMemAddr (fun _ disp => resRip sz disp) 0 a with
-    | error _ => rw [hma] at hrm'; cases hrm'
-    | ok ma =>
-      rw [hma] at hrm'; simp only [Except.ok.injEq] at hrm'; subst hrm'
-      have hxb : env.get "REXX" = (if (addrRexXB ma).1 then 1 else 0) ∧
-          env.get "REXB" = (if (addrRexXB ma).2 then 1 else 0) := by
-        have h' := hrex.2; rw [rmRexXB] at h'; exact h'
-      obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin hmod hma hxb
-        (fun c d32 _ _ hr => hrip c d32 hr) (by simpa [isMemRm] using hrole)
-      exact ⟨m, hm, hxm, hmw ma rfl m hm⟩
-
-theorem regSBMatches_of_mkRex {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
-    {env : FieldEnv} {o : XedDecOp} {w : Width} {r : Reg w} {r64 : Reg64} {base : UInt8}
-    {hF3 rBit xBit e8 : Bool}
-    (hfin : FinalEnvAt p d isOne isRel env) (hdf : d.hasDf64 = false) (hf64 : d.hasForce64 = false)
-    (hsp : p.spine = .legacy (w == .W16) hF3
-      (mkRex? (w == .W64) rBit xBit (regHi1 r64) (rmNeed8 w (.reg r64) || e8)))
-    (hsrm : p.srm? = some (base, r64)) (hr : resolveReg64 r = .ok r64)
-    (hrole : RoleOpMatches env (if w == .W8 then .reg8SB else .regvSB) o) :
-    ∃ nm, o.reg? = some nm ∧ xedRegMatches r nm := by
-  have hrex := rexr_of_legacy_mkRex hfin hsp
-  have hsrmF := hfin.2.2.1
-  rw [hsrm] at hsrmF
-  have heosz : w ≠ .W8 → env.get "EOSZ" = widthEosz w := by
-    intro hw
-    have he := hfin.1.2.2.2.2.2.1 (by simp [hdf, hf64])
-    rw [he, hsp]
-    exact expectedEosz_mkRex w hF3 rBit xBit (regHi1 r64) (rmNeed8 w (.reg r64) || e8) hw
-  have hrex1 : w = .W8 → (regHi1 r64 || isLow8Rex r64) = true → env.get "REX" = 1 := by
-    intro hw hx
-    apply rex_eq_1_of_mkRex hfin hsp
-    rcases Bool.or_eq_true _ _ |>.mp hx with hhi | hlo
-    · simp [hhi]
-    · simp [rmNeed8, hw, width_beq_refl .W8, hlo]
-  exact roleOp_regSB_matches (resolveReg64_spec hr) hrex.2.2 hsrmF hrole heosz hrex1
-
-/-! ## 2. Descriptors & `hasFormSpec` Membership (`MOV`/`MOVSX`/`MOVZX`/`SETcc`/`CMOVcc`/`LEA`) -/
+/-! ## 1. Descriptors & `hasFormSpec` Membership (`MOV`/`MOVSX`/`MOVSXD`) -/
 
 @[expose] def movRmImmDesc (isW8 isMem : Bool) : XedFormDesc :=
   ⟨⟨"MOV", false, [if isW8 then 0xC6 else 0xC7], none, some (!isMem), some 0,
@@ -200,35 +67,6 @@ theorem regSBMatches_of_mkRex {p : EncPacket} {d : XedFormDesc} {isOne isRel : B
       ⟨⟨"MOVSXD", false, [0x63], none, some false, none, none, false, some true, 0, .none⟩,
         0, false, false, false, [.reg64R, .mem]⟩
 
-@[expose] def movzxDesc (isW16 isW64 isMem : Bool) : XedFormDesc :=
-  if !isW16 then
-    ⟨⟨"MOVZX", false, [0x0F, 0xB6], none, some (!isMem), none, none, false, none, 0, .none⟩,
-      1, false, false, false, [.regvR, if isMem then .mem else .reg8B]⟩
-  else if !isMem then
-    ⟨⟨"MOVZX", false, [0x0F, 0xB7], none, some true, none, none, false, none, 0, .none⟩,
-      1, false, false, false, [.regvR, .reg16B]⟩
-  else if isW64 then
-    ⟨⟨"MOVZX", false, [0x0F, 0xB7], none, some false, none, none, false, some true, 0, .none⟩,
-      1, false, false, false, [.reg64R, .mem]⟩
-  else
-    ⟨⟨"MOVZX", false, [0x0F, 0xB7], none, some false, none,
-        some false, false, some false, 0, .none⟩,
-      1, false, false, false, [.reg32R, .mem]⟩
-
-@[expose] def setccDesc (cc : CondCode) (isMem : Bool) : XedFormDesc :=
-  ⟨⟨"SET" ++ condIclass cc, false, [0x0F, UInt8.ofNat (0x90 + (encCond cc).toNat)],
-      none, some (!isMem), none, none, false, none, 0, .none⟩,
-    1, false, false, false, [if isMem then .mem else .reg8B]⟩
-
-@[expose] def cmovccDesc (cc : CondCode) (isMem : Bool) : XedFormDesc :=
-  ⟨⟨"CMOV" ++ condIclass cc, false, [0x0F, UInt8.ofNat (0x40 + (encCond cc).toNat)],
-      none, some (!isMem), none, none, false, none, 0, .none⟩,
-    1, false, false, false, [.regvR, if isMem then .mem else .regvB]⟩
-
-@[expose] def leaDesc : XedFormDesc :=
-  ⟨⟨"LEA", false, [0x8D], none, some false, none, none, false, none, 0, .none⟩,
-    0, false, false, false, [.regvR, .mem]⟩
-
 private def movDescs_ok : Bool :=
   let c := [ruleChunk14, ruleChunk15]
   [false, true].all (fun w8 =>
@@ -238,26 +76,14 @@ private def movDescs_ok : Bool :=
       hasFormInChunks c (movRmImmDesc w8 m) &&
       hasFormInChunks c (movRegRmDesc w8 m)))
 
-private def movsxZxDescs_ok : Bool :=
+private def movsxDescs_ok : Bool :=
   let c := [ruleChunk14, ruleChunk15, ruleChunk16]
   [Width.W8, .W16, .W32].all (fun ws =>
     [false, true].all (fun w64 =>
-      [false, true].all (fun m => hasFormInChunks c (movsxDesc ws w64 m)))) &&
-  [false, true].all (fun w16 =>
-    [false, true].all (fun w64 =>
-      [false, true].all (fun m => hasFormInChunks c (movzxDesc w16 w64 m))))
-
-private def ccLeaDescs_ok : Bool :=
-  let cCc := [ruleChunk6, ruleChunk7, ruleChunk8, ruleChunk9]
-  allConds.all (fun cc =>
-    [false, true].all (fun m =>
-      hasFormInChunks cCc (setccDesc cc m) &&
-      hasFormInChunks cCc (cmovccDesc cc m))) &&
-  hasFormInChunks [ruleChunk15] leaDesc
+      [false, true].all (fun m => hasFormInChunks c (movsxDesc ws w64 m))))
 
 private theorem movDescs_ok_eq : movDescs_ok = true := by decide
-private theorem movsxZxDescs_ok_eq : movsxZxDescs_ok = true := by decide
-private theorem ccLeaDescs_ok_eq : ccLeaDescs_ok = true := by decide
+private theorem movsxDescs_ok_eq : movsxDescs_ok = true := by decide
 
 private theorem movDescs_ok_parts (w8 : Bool) :
     hasFormInChunks [ruleChunk14, ruleChunk15] (movShortImmDesc w8) = true ∧
@@ -269,25 +95,12 @@ private theorem movDescs_ok_parts (w8 : Bool) :
   have hw := h w8 (by cases w8 <;> simp)
   exact ⟨hw.1.1, hw.1.2, fun m => hw.2 m (by cases m <;> simp)⟩
 
-private theorem movsxZxDescs_ok_parts :
-    (∀ ws, ws ∈ [Width.W8, .W16, .W32] → ∀ w64 m,
-      hasFormInChunks [ruleChunk14, ruleChunk15, ruleChunk16] (movsxDesc ws w64 m) = true) ∧
-    (∀ w16 w64 m,
-      hasFormInChunks [ruleChunk14, ruleChunk15, ruleChunk16] (movzxDesc w16 w64 m) = true) := by
-  have h := movsxZxDescs_ok_eq
-  simp only [movsxZxDescs_ok, Bool.and_eq_true, List.all_eq_true] at h
-  exact ⟨fun ws hws w64 m => ((h.1 ws hws) w64 (by cases w64 <;> simp)) m (by cases m <;> simp),
-    fun w16 w64 m => ((h.2 w16 (by cases w16 <;> simp)) w64 (by cases w64 <;> simp)) m
-      (by cases m <;> simp)⟩
-
-private theorem ccLeaDescs_ok_parts :
-    (∀ cc m,
-      hasFormInChunks [ruleChunk6, ruleChunk7, ruleChunk8, ruleChunk9] (setccDesc cc m) = true ∧
-      hasFormInChunks [ruleChunk6, ruleChunk7, ruleChunk8, ruleChunk9] (cmovccDesc cc m) = true) ∧
-    hasFormInChunks [ruleChunk15] leaDesc = true := by
-  have h := ccLeaDescs_ok_eq
-  simp only [ccLeaDescs_ok, Bool.and_eq_true, List.all_eq_true] at h
-  exact ⟨fun cc m => (h.1 cc (mem_allConds cc)) m (by cases m <;> simp), h.2⟩
+private theorem movsxDescs_ok_parts (ws : Width) (hws : ws ∈ [Width.W8, .W16, .W32])
+    (w64 m : Bool) :
+    hasFormInChunks [ruleChunk14, ruleChunk15, ruleChunk16] (movsxDesc ws w64 m) = true := by
+  have h := movsxDescs_ok_eq
+  simp only [movsxDescs_ok, List.all_eq_true] at h
+  exact ((h ws hws) w64 (by cases w64 <;> simp)) m (by cases m <;> simp)
 
 theorem hasFormSpec_movRmImm (w8 m : Bool) : hasFormSpec (movRmImmDesc w8 m) = true :=
   hasFormSpec_of_chunks [ruleChunk14, ruleChunk15]
@@ -323,37 +136,7 @@ theorem hasFormSpec_movsx {ws : Width} (hws : ws ∈ [Width.W8, .W16, .W32]) (w6
     (fun c hc => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
       rcases hc with rfl | rfl | rfl <;> simp [ruleChunksList])
-    (movsxZxDescs_ok_parts.1 ws hws w64 m)
-
-theorem hasFormSpec_movzx (w16 w64 m : Bool) : hasFormSpec (movzxDesc w16 w64 m) = true :=
-  hasFormSpec_of_chunks [ruleChunk14, ruleChunk15, ruleChunk16]
-    (fun c hc => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-      rcases hc with rfl | rfl | rfl <;> simp [ruleChunksList])
-    (movsxZxDescs_ok_parts.2 w16 w64 m)
-
-theorem hasFormSpec_setcc (cc : CondCode) (m : Bool) :
-    hasFormSpec (setccDesc cc m) = true :=
-  hasFormSpec_of_chunks [ruleChunk6, ruleChunk7, ruleChunk8, ruleChunk9]
-    (fun c hc => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-      rcases hc with rfl | rfl | rfl | rfl <;> simp [ruleChunksList])
-    (ccLeaDescs_ok_parts.1 cc m).1
-
-theorem hasFormSpec_cmovcc (cc : CondCode) (m : Bool) :
-    hasFormSpec (cmovccDesc cc m) = true :=
-  hasFormSpec_of_chunks [ruleChunk6, ruleChunk7, ruleChunk8, ruleChunk9]
-    (fun c hc => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-      rcases hc with rfl | rfl | rfl | rfl <;> simp [ruleChunksList])
-    (ccLeaDescs_ok_parts.1 cc m).2
-
-theorem hasFormSpec_lea : hasFormSpec leaDesc = true :=
-  hasFormSpec_of_chunks [ruleChunk15]
-    (fun c hc => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-      subst hc; simp [ruleChunksList])
-    ccLeaDescs_ok_parts.2
+    (movsxDescs_ok_parts ws hws w64 m)
 
 private theorem spine_legacy_len_le_3 (h66 hF3 : Bool) (rx : Option (Bool × Bool × Bool × Bool)) :
     (encodeSpine (.legacy h66 hF3 rx)).length ≤ 3 := by
@@ -1099,22 +882,6 @@ theorem encodeMovOp_sound {w : Width} {dst : Dst w} {src : Operand w}
               memMatches_of_roleOp hfin rfl rfl rfl rfl ha ho1 hmw1 hrip⟩
 
 /-! ## 4. `MOVSX` / `MOVSXD` & `MOVZX` Soundness -/
-
-theorem resolveRm_reg_eq {w : Width} {rr : Nat → ConstExpr → Except String (BitVec 32)}
-    {d : Nat} {r : Reg w} {m : Rm} (h : resolveRm rr d (RegOrMem.reg r) = .ok m) :
-    ∃ r64, resolveReg64 r = .ok r64 ∧ m = .reg r64 := by
-  simp only [resolveRm, bind, Except.bind] at h
-  cases hr : resolveReg64 r with
-  | error _ => rw [hr] at h; cases h
-  | ok r64 => rw [hr] at h; simp only [Except.ok.injEq] at h; exact ⟨r64, rfl, h.symm⟩
-
-theorem resolveRm_mem_eq {w : Width} {rr : Nat → ConstExpr → Except String (BitVec 32)}
-    {d : Nat} {a : AddrExpr} {m : Rm} (h : resolveRm rr d (@RegOrMem.mem w a) = .ok m) :
-    ∃ ma, resolveMemAddr rr d a = .ok ma ∧ m = .mem ma := by
-  simp only [resolveRm, bind, Except.bind] at h
-  cases ha : resolveMemAddr rr d a with
-  | error _ => rw [ha] at h; cases h
-  | ok ma => rw [ha] at h; simp only [Except.ok.injEq] at h; exact ⟨ma, rfl, h.symm⟩
 
 private theorem option_elim_mkRex_false (r x b n8 : Bool) :
     (mkRex? false r x b n8).elim (Option.all (· == false) (some false))

@@ -112,7 +112,8 @@ def TFlat.mergeRets {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
 def mergeRetsFlat {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   tf.mergeRets
 
-/-- Native `TFlat` `simplifyGroupFast` matching `reifyFunc (Func.simplifyGroupFast (denoteFunc tf))`. -/
+/-- Native `TFlat` `simplifyGroupFast` matching
+`reifyFunc (Func.simplifyGroupFast (denoteFunc tf))`. -/
 def simplifyGroupFastFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   if hasSimpGroup (tflatLoops tf ≤ 1) tf then
     OptFlatSimplifyGroup.simplifyGroupPlanFlat as tf
@@ -136,7 +137,8 @@ def loopRotateFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
 
 /-! ## 2. Native `OptFlat{AddrRange,PathCond}` & Gated Bridges (`condThreadPass`, `tailDup`) -/
 
-/-- Native `TFlat` loop-aware address reassociation and range-check collapse (`addrRangeOptWith`). -/
+/-- Native `TFlat` loop-aware address reassociation and range-check collapse
+(`addrRangeOptWith`). -/
 def addrRangeOptFlatWith (foldDisp : Bool) (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
     TFlat rs :=
   OptFlatAddrRange.addrRangeOptFlatWith foldDisp as tf
@@ -153,18 +155,16 @@ def pathCondOptFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
 def condThreadPassFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   OptFlatBranch.condThreadPassFlat as tf
 
-/-- `condThreadLateOpt` (`OptFlatPathCond.pathCondOptFlat` + `TFlat`-gated `condThreadPassFlat`). -/
-def condThreadLateOptFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
-  condThreadPassFlat as (pathCondOptFlat as tf)
-
 /-- `condThreadLateOptFlat` parameterized by optional precomputed `CrossPlan` pair.
 Reduces definitionally to `condThreadLateOptFlat as tf` when `plans? = none`. -/
 def condThreadLateOptFlatWith
     (plans? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
     (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
-  match plans? with
-  | none => condThreadLateOptFlat as tf
-  | some ps => condThreadPassFlat as (OptFlatPathCond.pathCondOptFlatWith (some ps) as tf)
+  condThreadPassFlat as (OptFlatPathCond.pathCondOptFlatWith plans? as tf)
+
+/-- `condThreadLateOpt` (`OptFlatPathCond.pathCondOptFlat` + `TFlat`-gated `condThreadPassFlat`). -/
+def condThreadLateOptFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  condThreadLateOptFlatWith none as tf
 
 /-- Native `TFlat` `tailDup` matching `reifyFunc (Func.tailDup (denoteFunc tf) cfg)`. -/
 def tailDupFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
@@ -186,39 +186,30 @@ def earlyOptFlat (f : TFlatFn) : TFlatFn :=
     (OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as tf4))
   ⟨f.name, f.as, f.rs, tf5⟩
 
-/-- Native `TFlat` post-`tailDup` cleanup (`gvn → memLoad → licmPure → fold [→ pathCondOpt →
-fold] → dceP`) matching `reifyFunc (Func.lateTailClean (denoteFunc tf))`. -/
-def lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
-  if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
-    let tf1 := OptFlatValue.foldFlat as (OptFlatLoop.licmPureFlat as
-      (OptFlatMem.memLoadFlat as (OptFlatValue.gvnFlat as tf)))
-    let tf2 :=
-      if tflatLoops tf > 0 && tflatSize tf ≥ 400 then
-        OptFlatValue.foldFlat as (pathCondOptFlat as tf1)
-      else tf1
-    OptFlatCfg.dcePFlat as tf2
-  else tf
-
 /-- `lateTailCleanFlat` parameterized by optional precomputed `(p3, p4)` `CrossPlan` pair.
 Reduces definitionally to `lateTailCleanFlat as tf` when `p34? = none`. -/
 def lateTailCleanFlatWith
     (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
     (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
-  match p34? with
-  | none => lateTailCleanFlat as tf
-  | some p34 =>
-    if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
-      let tf1 := OptFlatValue.foldFlat as (OptFlatLoop.licmPureFlat as
-        (OptFlatMem.memLoadFlat as (OptFlatValue.gvnFlat as tf)))
-      let tf2 :=
-        if tflatLoops tf > 0 && tflatSize tf ≥ 400 then
-          OptFlatValue.foldFlat as (OptFlatPathCond.pathCondOptFlatWith (some p34) as tf1)
-        else tf1
-      OptFlatCfg.dcePFlat as tf2
-    else tf
+  if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
+    let tf1 := OptFlatValue.foldFlat as (OptFlatLoop.licmPureFlat as
+      (OptFlatMem.memLoadFlat as (OptFlatValue.gvnFlat as tf)))
+    let tf2 :=
+      if tflatLoops tf > 0 && tflatSize tf ≥ 400 then
+        OptFlatValue.foldFlat as (OptFlatPathCond.pathCondOptFlatWith p34? as tf1)
+      else tf1
+    OptFlatCfg.dcePFlat as tf2
+  else tf
 
-/-- First-order mirror of `Fn.midFromEarly` (matching `Fn.midStage` stages verbatim). -/
-def midStageFlat (lt : LegalTarget) (ef : TFlatFn) : TFlatFn :=
+/-- Native `TFlat` post-`tailDup` cleanup (`gvn → memLoad → licmPure → fold [→ pathCondOpt →
+fold] → dceP`) matching `reifyFunc (Func.lateTailClean (denoteFunc tf))`. -/
+def lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  lateTailCleanFlatWith none as tf
+
+/-- Shared parameterized mid-end pipeline (`legal → ... → lateCondThread`) on `TFlatFn`. -/
+@[reducible] def midStageFlatPlans (lt : LegalTarget)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    (ef : TFlatFn) : TFlatFn :=
   let as' := lt.legalSig ef.as
   let rs' := lt.legalSig ef.rs
   let tf0 := legalFlat lt (as := ef.as) ef.body
@@ -230,9 +221,14 @@ def midStageFlat (lt : LegalTarget) (ef : TFlatFn) : TFlatFn :=
     (OptFlatValue.foldFlat as' (assumeElimFlat (OptFlatCfg.deadLoadElimFlat as'
       (simplifyGroupFastFlat as' (OptFlatCfg.ifOptFlat true as' tf2))))))
   let tf4 := loopRotateFlat as' (OptFlatCfg.dcePFlat as' (licmFlat as' tf3))
-  let tf5 := mergeRetsFlat (lateTailCleanFlat as' (tailDupFlat as' (OptFlatCfg.dcePFlat as'
-    (OptFlatValue.foldFlat as' (condThreadLateOptFlat as' tf4)))))
+  let tf5 := mergeRetsFlat (lateTailCleanFlatWith p34? as' (tailDupFlat as'
+    (OptFlatCfg.dcePFlat as' (OptFlatValue.foldFlat as'
+      (condThreadLateOptFlatWith p12? as' tf4)))))
   ⟨ef.name, as', rs', tf5⟩
+
+/-- First-order mirror of `Fn.midFromEarly` (matching `Fn.midStage` stages verbatim). -/
+def midStageFlat (lt : LegalTarget) (ef : TFlatFn) : TFlatFn :=
+  midStageFlatPlans lt none none ef
 
 /-- First-order mirror of `Fn.midFromEarlyWith`: decodes optional `crossData` hints to bypass
 kernel `planCrossOpt` synthesis while staying definitionally equal to `midStageFlat lt ef` when
@@ -243,22 +239,7 @@ def midStageFlatWith (lt : LegalTarget) (crossData : List Nat) (ef : TFlatFn) : 
   else
     match CondThreadOpt.decodeCrossPlans crossData with
     | none => midStageFlat lt ef
-    | some (p1, p2, p34?) =>
-      let as' := lt.legalSig ef.as
-      let rs' := lt.legalSig ef.rs
-      let tf0 := legalFlat lt (as := ef.as) ef.body
-      let tf1 := OptFlatValue.copyFlat as' (OptFlatMem.divConstFlat as'
-        (OptFlatValue.canonFlat as' (OptFlatValue.foldFlat as' tf0)))
-      let tf2 := OptFlatValue.foldFlat as' (OptFlatMem.assumeBitsFlat as'
-        (OptFlatValue.gvnFlat as' (OptFlatMem.memLoadFlat as' tf1)))
-      let tf3 := OptFlatValue.gvnFlat as' (addrRangeOptFlatWith lt.foldAddrDisp as'
-        (OptFlatValue.foldFlat as' (assumeElimFlat (OptFlatCfg.deadLoadElimFlat as'
-          (simplifyGroupFastFlat as' (OptFlatCfg.ifOptFlat true as' tf2))))))
-      let tf4 := loopRotateFlat as' (OptFlatCfg.dcePFlat as' (licmFlat as' tf3))
-      let tf5 := mergeRetsFlat (lateTailCleanFlatWith p34? as' (tailDupFlat as'
-        (OptFlatCfg.dcePFlat as' (OptFlatValue.foldFlat as'
-          (condThreadLateOptFlatWith (some (p1, p2)) as' tf4)))))
-      ⟨ef.name, as', rs', tf5⟩
+    | some (p1, p2, p34?) => midStageFlatPlans lt (some (p1, p2)) p34? ef
 
 /-- Run `Rega.lowerFlatFn` followed by the target's optional `postPair` peephole pass. -/
 def lowerFlatFnPost (I : Isa) (h : I.Hints) (ext : Rega.Ext) (mf : TFlatFn) :

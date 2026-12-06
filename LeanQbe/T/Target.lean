@@ -16,9 +16,12 @@ ABI frames (`Frame*`), and `Main`. Representation-agnostic (PHOAS-first; zero `K
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
+
+section
+@[expose] public section
 
 /-! ## 1. 8-Byte Stack-Slot Granules (reusing `region`/`cell64`/`array64` from `Logic.Mem`) -/
 
@@ -243,7 +246,10 @@ inductive PDst (Reg VReg Cond : Type) : Ty → Type where
 @[simp] def PDst.vecs {R V C : Type} {t : Ty} : PDst R V C t → List V
   | .vec v => [v] | _ => []
 
-def tupFlatMap {F : Ty → Type} {α : Type} (f : {t : Ty} → F t → List α) :
+end
+end
+
+@[expose] def tupFlatMap {F : Ty → Type} {α : Type} (f : {t : Ty} → F t → List α) :
     {ts : List Ty} → Tup F ts → List α
   | [], () => []
   | _ :: _, (x, xs) => f x ++ tupFlatMap f xs
@@ -256,16 +262,16 @@ def tupFlatMap {F : Ty → Type} {α : Type} (f : {t : Ty} → F t → List α) 
     {t : Ty} {ts : List Ty} (xs : Tup F (t :: ts)) :
     tupFlatMap (F := F) f (ts := t :: ts) xs = f xs.1 ++ tupFlatMap (F := F) f xs.2 := rfl
 
-def tupArgGprs {R V C : Type} {ts : List Ty} (xs : Tup (PArg R V C) ts) : List R :=
+@[expose] def tupArgGprs {R V C : Type} {ts : List Ty} (xs : Tup (PArg R V C) ts) : List R :=
   tupFlatMap PArg.gprs xs
 
-def tupArgVecs {R V C : Type} {ts : List Ty} (xs : Tup (PArg R V C) ts) : List V :=
+@[expose] def tupArgVecs {R V C : Type} {ts : List Ty} (xs : Tup (PArg R V C) ts) : List V :=
   tupFlatMap PArg.vecs xs
 
-def tupDstGprs {R V C : Type} {ts : List Ty} (xs : Tup (PDst R V C) ts) : List R :=
+@[expose] def tupDstGprs {R V C : Type} {ts : List Ty} (xs : Tup (PDst R V C) ts) : List R :=
   tupFlatMap PDst.gprs xs
 
-def tupDstVecs {R V C : Type} {ts : List Ty} (xs : Tup (PDst R V C) ts) : List V :=
+@[expose] def tupDstVecs {R V C : Type} {ts : List Ty} (xs : Tup (PDst R V C) ts) : List V :=
   tupFlatMap PDst.vecs xs
 
 theorem tupArgGprs_nil {R V C : Type} (xs : Tup (PArg R V C) []) :
@@ -298,7 +304,7 @@ theorem tupDstVecs_cons {R V C : Type} {t : Ty} {ts : List Ty}
 
 /-- Scalar opcode gate (`module` `rfl`-safe via `contains`/`Nat.ble`):
 splits `hasBitCounts` from `hasPopcnt`. -/
-def defaultSupportsScalarOp (ws : List Nat) (hasBitCounts hasPopcnt hasDiv0 : Bool)
+@[expose] def defaultSupportsScalarOp (ws : List Nat) (hasBitCounts hasPopcnt hasDiv0 : Bool)
     {sig rs : List Ty} (code : OpCode sig rs)
     (_args : Tup (Arg (fun _ => Unit)) sig) : Bool :=
   match sig, rs, code with
@@ -319,6 +325,9 @@ def defaultSupportsScalarOp (ws : List Nat) (hasBitCounts hasPopcnt hasDiv0 : Bo
   | _, _, .trunc m n => ws.contains m && ws.contains n && Nat.ble (n + 1) m
   | _, _, .bitcast (.bits m) (.bits n) _ => ws.contains m && ws.contains n
   | _, _, _ => false
+
+section
+@[expose] public section
 
 /-- Cached intra-block scratch-register (`.X16`) address base expression for `armSetupAddrScr`. -/
 inductive ScrAddr (Reg : Type) where
@@ -676,25 +685,28 @@ abbrev Isa.Hints (I : Isa) : Type := _root_.LeanQbe.T.Hints I.Reg I.VReg I.Cond
 @[reducible] def Isa.supportsTestMemZextIdx (I : Isa) (t : Ty) : Bool :=
   I.gpr.testMemZextIdx?.isSome && I.supportsTestMem t
 
+end
+end
+
 /-! ## 4. ABI Register Assignment and PHOAS-First `backendOk` -/
 
 inductive AbiReg (Reg VReg : Type) : Ty → Type where
   | gpr {t : Ty} (r : Reg) : AbiReg Reg VReg t
   | vec {t : Ty} (v : VReg) : AbiReg Reg VReg t
 
-def Isa.isLegalTy (I : Isa) : Ty → Bool
+@[expose] def Isa.isLegalTy (I : Isa) : Ty → Bool
   | .bool => true
   | .bits n => I.frame.bitWidths.contains n
   | .float _ => false
   | .pair a b => I.vec.isAbiVec (.pair a b)
 
-def Isa.hasBank (I : Isa) : Ty → Bool
+@[expose] def Isa.hasBank (I : Isa) : Ty → Bool
   | .bool => true
   | .bits n => I.frame.bitWidths.contains n
   | .float _ => false
   | .pair a b => (I.vec.vecSlotWidth (.pair a b)).isSome
 
-def Isa.assignSig (I : Isa) :
+@[expose] def Isa.assignSig (I : Isa) :
     (ts : List Ty) → List I.Reg → List I.VReg → Option (Tup (AbiReg I.Reg I.VReg) ts)
   | [], _, _ => some ()
   | .bool :: ts, r :: gs, vs => (I.assignSig ts gs vs).map (.gpr r, ·)
@@ -704,19 +716,20 @@ def Isa.assignSig (I : Isa) :
     if I.vec.isAbiVec (.pair a b) then (I.assignSig ts gs vs).map (.vec v, ·) else none
   | _, _, _ => none
 
-def Isa.assignArgs (I : Isa) (as : List Ty) :=
+@[expose] def Isa.assignArgs (I : Isa) (as : List Ty) :=
   I.assignSig as I.frame.argRegs I.vec.vecArgRegs
 
-def Isa.assignRets (I : Isa) (rs : List Ty) :=
+@[expose] def Isa.assignRets (I : Isa) (rs : List Ty) :=
   I.assignSig rs I.frame.retRegs I.vec.vecRetRegs
 
-def Isa.supportsOp (I : Isa) {sig rs : List Ty} (code : OpCode sig rs)
+@[expose] def Isa.supportsOp (I : Isa) {sig rs : List Ty} (code : OpCode sig rs)
     (args : Tup (Arg (fun _ => Unit)) sig) : Bool :=
   sig.all I.hasBank && rs.all I.hasBank &&
     (I.gpr.supportsScalarOp code args || I.vec.supportsVecOp code args)
 
 mutual
-def Expr.backendOk (I : Isa) {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
+@[expose] def Expr.backendOk (I : Isa) {rs : List Ty} :
+    Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ (ts := ts) op k =>
     I.supportsOp op.code op.args && (k (Tup.units ts)).backendOk I
   | .load t _ k => I.isLegalTy i64 && I.isLegalTy t && (k ()).backendOk I
@@ -732,13 +745,13 @@ def Expr.backendOk (I : Isa) {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Uni
     sig.all (·.all I.isLegalTy) &&
       (bodies (Tup.units sig)).backendOk I && (k (Tup.units sig)).backendOk I
 
-def Blocks.backendOk (I : Isa) {rs : List Ty} :
+@[expose] def Blocks.backendOk (I : Isa) {rs : List Ty} :
     {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Bool
   | _, .nil => true
   | _, .cons (ts := ts) b bs => (b (Tup.units ts)).backendOk I && bs.backendOk I
 end
 
-def Fn.backendOk (I : Isa) (fn : Fn) : Bool :=
+@[expose] def Fn.backendOk (I : Isa) (fn : Fn) : Bool :=
   (I.assignArgs fn.as).isSome && (I.assignRets fn.rs).isSome &&
     (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as)).backendOk I
 
@@ -749,12 +762,12 @@ theorem Fn.assign_of_backendOk {I : Isa} {fn : Fn} (h : fn.backendOk I = true) :
 
 /-! ## 5. Machine Semantics, Value Invariants, `Target`, and `FnSpec` -/
 
-def GprHolds (regVal : BitVec 64) : (t : Ty) → Val t → Prop
+@[expose] def GprHolds (regVal : BitVec 64) : (t : Ty) → Val t → Prop
   | .bool, b => regVal.setWidth 8 = BitVec.ofNat 8 b.toNat
   | .bits n, v => n ≤ 64 ∧ regVal.setWidth n = v
   | _, _ => False
 
-def AbiGprHolds (regVal : BitVec 64) : (t : Ty) → Val t → Prop
+@[expose] def AbiGprHolds (regVal : BitVec 64) : (t : Ty) → Val t → Prop
   | .bool, b => regVal = BitVec.ofNat 64 b.toNat
   | .bits n, v => n ≤ 64 ∧ regVal = v.setWidth 64
   | _, _ => False
@@ -772,7 +785,7 @@ theorem AbiGprHolds.toGprHolds {w : BitVec 64} {t : Ty} {v : Val t}
     simp [show (i : Nat) < n from hi, show (i : Nat) < 64 by omega]
   | float _ | pair _ _ => exact h
 
-def VecHolds (vecVal : BitVec 512) (t : Ty) (v : Val t) : Prop :=
+@[expose] def VecHolds (vecVal : BitVec 512) (t : Ty) (v : Val t) : Prop :=
   t.size ≤ 512 ∧ vecVal.setWidth t.size = toBits t v
 
 structure Machine (Reg VReg Cond Directive : Type) where
@@ -798,61 +811,59 @@ structure Machine (Reg VReg Cond Directive : Type) where
 namespace Machine
 variable {R V C D : Type} (M : Machine R V C D)
 
-def Run (h : M.Host) (k : Nat) (s : M.MData) (post : M.State → Prop) : Prop :=
+@[expose] def Run (h : M.Host) (k : Nat) (s : M.MData) (post : M.State → Prop) : Prop :=
   Eventually (M.step h) post (M.mkState s (M.addrOf h k))
 
-def KeepsGpr (s s' : M.MData) (clob : List R) : Prop :=
+@[expose] def KeepsGpr (s s' : M.MData) (clob : List R) : Prop :=
   ∀ r, r ∉ clob → M.getGpr s' r = M.getGpr s r
 
-def KeepsVec (s s' : M.MData) (clob : List V) : Prop :=
+@[expose] def KeepsVec (s s' : M.MData) (clob : List V) : Prop :=
   ∀ v, v ∉ clob → M.getVec s' v = M.getVec s v
 
-def UpdFlags (condReads : C → FlagMask) (s s' : M.MData) (mask : FlagMask) : Prop :=
+@[expose] def UpdFlags (condReads : C → FlagMask) (s s' : M.MData) (mask : FlagMask) : Prop :=
   ∀ c, FlagMask.disjoint (condReads c) mask = true → M.evalCond s' c = M.evalCond s c
 
-abbrev KeepsFlags := @UpdFlags R V C D M
-
-def Frame (condReads : C → FlagMask) (s s' : M.MData)
+@[expose] def Frame (condReads : C → FlagMask) (s s' : M.MData)
     (gClob : List R) (vClob : List V) (fClob : FlagMask) : Prop :=
   M.KeepsGpr s s' gClob ∧ M.KeepsVec s s' vClob ∧ M.UpdFlags condReads s s' fClob
 
-def FallsTo (condReads : C → FlagMask) (h : M.Host) (k : Nat) (c : List D)
+@[expose] def FallsTo (condReads : C → FlagMask) (h : M.Host) (k : Nat) (c : List D)
     (gClob : List R) (vClob : List V) (fClob : FlagMask)
     (s : M.MData) (Q : M.MData → Prop) (post : M.State → Prop) : Prop :=
   c.IsInfixAt (M.prog h) k →
     (∀ s', Q s' → M.Frame condReads s s' gClob vClob fClob → M.Run h (k + c.length) s' post) →
     M.Run h k s post
 
-def PArgHolds (s : M.MData) : (t : Ty) → PArg R V C t → Val t → Prop
+@[expose] def PArgHolds (s : M.MData) : (t : Ty) → PArg R V C t → Val t → Prop
   | t, .gpr r, v => GprHolds (M.getGpr s r) t v
   | t, .vec vr, v => VecHolds (M.getVec s vr) t v
   | .bool, .flag c, b => M.evalCond s c = b
   | _, .imm c, v => c = v
 
-def PDstHolds (s : M.MData) : (t : Ty) → PDst R V C t → Val t → Prop
+@[expose] def PDstHolds (s : M.MData) : (t : Ty) → PDst R V C t → Val t → Prop
   | t, .gpr r, v => GprHolds (M.getGpr s r) t v
   | t, .vec vr, v => VecHolds (M.getVec s vr) t v
   | .bool, .flag c, b => M.evalCond s c = b
 
-def AbiHolds (s : M.MData) : (t : Ty) → AbiReg R V t → Val t → Prop
+@[expose] def AbiHolds (s : M.MData) : (t : Ty) → AbiReg R V t → Val t → Prop
   | t, .gpr r, v => AbiGprHolds (M.getGpr s r) t v
   | t, .vec vr, v => VecHolds (M.getVec s vr) t v
 end Machine
 
 /-- Machine flags in `s` match comparing `va` against `vb` (`sub va vb`), or zero-equality
 (`==`, `!=`) only when `eqNeOnly = true`. -/
-def FlagCmpOk {R V C D : Type} (M : Machine R V C D) (g : GprIsa R V C D)
+@[expose] def FlagCmpOk {R V C D : Type} (M : Machine R V C D) (g : GprIsa R V C D)
     (s : M.MData) {w : Nat} (va vb : BitVec w) (eqNeOnly : Bool) : Prop :=
   ∀ co cc, (!eqNeOnly || co == .eq || co == .ne) = true → g.condOfCmp? co = some cc →
     M.evalCond s cc = co.evalBits va vb
 
 /-- Known scratch-register 64-bit constants in machine state `s`. -/
-def ScrOk {R V C D : Type} (M : Machine R V C D) (scratch : List R)
+@[expose] def ScrOk {R V C D : Type} (M : Machine R V C D) (scratch : List R)
     (scr : List (R × BitVec 64)) (s : M.MData) : Prop :=
   ∀ p ∈ scr, p.1 ∈ scratch ∧ M.getGpr s p.1 = p.2
 
 /-- Known scratch-register (`sr?`) cached address expression in machine state `s`. -/
-def ScrAddrOk {R V C D : Type} (M : Machine R V C D) (scratch : List R)
+@[expose] def ScrAddrOk {R V C D : Type} (M : Machine R V C D) (scratch : List R)
     (sr? : Option R) (sa : Option (ScrAddr R)) (s : M.MData) : Prop :=
   match sa with
   | none => True
@@ -1541,199 +1552,6 @@ structure FrameTarget {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
     (condReads : C → FlagMask) : Type extends FramePreds M where
   spec : FrameSpec M f condReads toFramePreds
 
-namespace FrameTarget
-variable {R V C D : Type} {M : Machine R V C D} {f : FrameIsa R D} {condReads : C → FlagMask}
-
-theorem sp_disj (ft : FrameTarget M f condReads) :
-    f.sp ∉ f.scratch ∧ f.sp ∉ f.allocatable ∧ f.sp ∉ f.calleeSaved ∧
-    f.sp ∉ f.argRegs ∧ f.sp ∉ f.retRegs ∧ f.sp ∉ f.raRegs :=
-  ft.spec.sp_disj
-
-theorem scratch_disj (ft : FrameTarget M f condReads) : ∀ r ∈ f.scratch,
-    r ∉ f.allocatable ∧ r ∉ f.calleeSaved ∧ r ∉ f.argRegs ∧ r ∉ f.retRegs :=
-  ft.spec.scratch_disj
-
-theorem cs_disj (ft : FrameTarget M f condReads) :
-    ∀ r ∈ f.calleeSaved, r ∉ f.allocatable ∧ r ∉ f.argRegs ∧ r ∉ f.retRegs :=
-  ft.spec.cs_disj
-
-theorem ra_disj (ft : FrameTarget M f condReads) : ∀ r ∈ f.raRegs,
-    r ∉ f.allocatable ∧ r ∉ f.scratch ∧ r ∉ f.calleeSaved ∧ r ∉ f.argRegs ∧ r ∉ f.retRegs :=
-  ft.spec.ra_disj
-
-theorem argRegs_nodup (ft : FrameTarget M f condReads) : f.argRegs.Nodup :=
-  ft.spec.argRegs_nodup
-
-theorem retRegs_nodup (ft : FrameTarget M f condReads) : f.retRegs.Nodup :=
-  ft.spec.retRegs_nodup
-
-theorem retAddr_region (ft : FrameTarget M f condReads) :
-    ∀ a ra m, ft.RetAddr a ra m → region a f.raBytes m :=
-  ft.spec.retAddr_region
-
-theorem raReg_of_raRegs (ft : FrameTarget M f condReads) : ∀ s s' ra,
-    (∀ r ∈ f.raRegs, M.getGpr s' r = M.getGpr s r) → ft.raReg s ra → ft.raReg s' ra :=
-  ft.spec.raReg_of_raRegs
-
-theorem slots_le_frameSize (ft : FrameTarget M f condReads) : ∀ ns, 8 * ns ≤ f.frameSize ns :=
-  ft.spec.slots_le_frameSize
-
-theorem spOk_frame (ft : FrameTarget M f condReads) :
-    ∀ sp ns, ft.spEntry sp → ft.spOk (sp - BitVec.ofNat 64 (f.frameSize ns)) :=
-  ft.spec.spOk_frame
-
-theorem spEntry_call (ft : FrameTarget M f condReads) : ∀ sp ns, ft.spEntry sp →
-    ft.spEntry (sp - BitVec.ofNat 64 (f.frameSize ns) - BitVec.ofNat 64 f.raBytes) :=
-  ft.spec.spEntry_call
-
-theorem labelAddr_eq (ft : FrameTarget M f condReads) : ∀ {h} {k : Nat} {l},
-    (M.prog h)[k]? = some (f.label l) →
-    (∀ j < k, (M.prog h)[j]? ≠ some (f.label l)) → M.labelAddr h l = M.addrOf h k :=
-  ft.spec.labelAddr_eq
-
-theorem label_spec (ft : FrameTarget M f condReads) : ∀ {h} {k : Nat} {l s post},
-    (M.prog h)[k]? = some (f.label l) → M.Run h (k + 1) s post → M.Run h k s post :=
-  ft.spec.label_spec
-
-theorem prologue_spec (ft : FrameTarget M f condReads) : ∀ {h k ns s ra G post},
-    ft.raReg s ra → ft.spEntry (M.getGpr s f.sp) → f.frameSize ns + f.raBytes ≤ 2 ^ 64 →
-    (M.mem s =⋆ ft.RetAddr (M.getGpr s f.sp) ra ⋆
-      region (M.getGpr s f.sp - BitVec.ofNat 64 (f.frameSize ns)) (f.frameSize ns) ⋆ G) →
-    M.FallsTo condReads h k (f.prologue ns).1 (f.sp :: f.raRegs ++ f.scratch) [] (f.prologue ns).2 s
-      (fun s' => M.getGpr s' f.sp = M.getGpr s f.sp - BitVec.ofNat 64 (f.frameSize ns) ∧
-        (M.mem s' =⋆ ft.Saved (M.getGpr s f.sp) ra ns ⋆
-          region (M.getGpr s f.sp - BitVec.ofNat 64 (f.frameSize ns)) (8 * ns) ⋆ G)) post :=
-  ft.spec.prologue_spec
-
-theorem epilogue_spec (ft : FrameTarget M f condReads) : ∀ {h k ns s ra G post},
-    ft.spOk (M.getGpr s f.sp) → f.frameSize ns + f.raBytes ≤ 2 ^ 64 →
-    (M.mem s =⋆ ft.Saved (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize ns)) ra ns ⋆ G) →
-    M.FallsTo condReads h k (f.epilogue ns).1 (f.sp :: f.raRegs ++ f.scratch) [] (f.epilogue ns).2 s
-      (fun s' => M.getGpr s' f.sp = M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize ns) ∧
-        ft.raReg s' ra ∧
-        (M.mem s' =⋆ ft.RetAddr (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize ns)) ra ⋆
-          region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * ns))
-            (f.frameSize ns - 8 * ns) ⋆ G)) post :=
-  ft.spec.epilogue_spec
-
-theorem slotSt_spec (ft : FrameTarget M f condReads) : ∀ {h k i r s G post},
-    r ∉ f.scratch → ft.spOk (M.getGpr s f.sp) →
-    (M.mem s =⋆ region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * i)) 8 ⋆ G) →
-    M.FallsTo condReads h k (f.slotSt i r) f.scratch [] FlagMask.none s
-      (fun s' => M.mem s' =⋆
-        cell64 (M.getGpr s f.sp + BitVec.ofNat 64 (8 * i)) (M.getGpr s r) ⋆ G) post :=
-  ft.spec.slotSt_spec
-
-theorem slotLd_spec (ft : FrameTarget M f condReads) : ∀ {h k i rd v s G post},
-    rd ∉ f.scratch → ft.spOk (M.getGpr s f.sp) →
-    (M.mem s =⋆ cell64 (M.getGpr s f.sp + BitVec.ofNat 64 (8 * i)) v ⋆ G) →
-    M.FallsTo condReads h k (f.slotLd rd i) (rd :: f.scratch) [] FlagMask.none s
-      (fun s' => M.getGpr s' rd = v ∧ M.mem s' = M.mem s) post :=
-  ft.spec.slotLd_spec
-
-theorem canonAbi_spec (ft : FrameTarget M f condReads) : ∀ {h k t r v s post},
-    (t = .bool ∨ ∃ n ∈ f.bitWidths, t = .bits n) → r ∉ f.scratch →
-    GprHolds (M.getGpr s r) t v →
-    M.FallsTo condReads h k (f.canonAbi t r).1 (r :: f.scratch) [] (f.canonAbi t r).2 s
-      (fun s' => AbiGprHolds (M.getGpr s' r) t v ∧ M.mem s' = M.mem s) post :=
-  ft.spec.canonAbi_spec
-
-theorem call_spec (ft : FrameTarget M f condReads) : ∀ {h k sym s G post},
-    (f.call sym).IsInfixAt (M.prog h) k →
-    (M.mem s =⋆ region (M.getGpr s f.sp - BitVec.ofNat 64 f.raBytes) f.raBytes ⋆ G) →
-    (∀ s', M.getGpr s' f.sp = M.getGpr s f.sp - BitVec.ofNat 64 f.raBytes →
-      M.Frame condReads s s' (f.sp :: f.raRegs ++ f.scratch) [] FlagMask.all →
-      ft.raReg s' (M.addrOf h (k + (f.call sym).length)) →
-      (M.mem s' =⋆
-        ft.RetAddr (M.getGpr s' f.sp) (M.addrOf h (k + (f.call sym).length)) ⋆ G) →
-      Eventually (M.step h) post (M.mkState s' (M.labelAddr h sym))) →
-    M.Run h k s post :=
-  ft.spec.call_spec
-
-theorem exitJmp_spec (ft : FrameTarget M f condReads) : ∀ {h k sym s post},
-    (f.exitJmp sym).IsInfixAt (M.prog h) k →
-    (∀ s', M.Frame condReads s s' f.scratch [] FlagMask.none → M.mem s' = M.mem s →
-      Eventually (M.step h) post (M.mkState s' (M.labelAddr h sym))) →
-    M.Run h k s post :=
-  ft.spec.exitJmp_spec
-
-theorem ret_spec (ft : FrameTarget M f condReads) : ∀ {h k s ra R post},
-    f.ret.IsInfixAt (M.prog h) k → ft.raReg s ra →
-    (M.mem s =⋆ ft.RetAddr (M.getGpr s f.sp) ra ⋆ R) →
-    (∀ s', M.KeepsGpr s s' (f.sp :: f.scratch) → M.KeepsVec s s' [] →
-      M.getGpr s' f.sp = M.getGpr s f.sp + BitVec.ofNat 64 f.raBytes →
-      M.mem s' = M.mem s → Eventually (M.step h) post (M.mkState s' ra)) →
-    M.Run h k s post :=
-  ft.spec.ret_spec
-
-theorem saveRegs_spec (ft : FrameTarget M f condReads) : ∀ {fn h k i rs s G post},
-    f.saveRegs? = some fn → 8 * i + 8 * rs.length ≤ 2 ^ 64 →
-    (∀ r ∈ rs, r ∉ f.scratch) → ft.spOk (M.getGpr s f.sp) →
-    (M.mem s =⋆ region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * i)) (8 * rs.length) ⋆ G) →
-    M.FallsTo condReads h k (fn i rs) f.scratch [] FlagMask.none s
-      (fun s' => M.mem s' =⋆
-        array64 (M.getGpr s f.sp + BitVec.ofNat 64 (8 * i)) (rs.map (M.getGpr s)) ⋆ G)
-      post :=
-  ft.spec.saveRegs_spec
-
-theorem restoreRegs_spec (ft : FrameTarget M f condReads) : ∀ {fn h k i rs s₀ s G post},
-    f.restoreRegs? = some fn →
-    rs.Nodup → (∀ r ∈ rs, r ∈ f.calleeSaved) → ft.spOk (M.getGpr s f.sp) →
-    (M.mem s =⋆
-      array64 (M.getGpr s f.sp + BitVec.ofNat 64 (8 * i)) (rs.map (M.getGpr s₀)) ⋆ G) →
-    M.FallsTo condReads h k (fn i rs) (rs ++ f.scratch) [] FlagMask.none s
-      (fun s' => (∀ r ∈ rs, M.getGpr s' r = M.getGpr s₀ r) ∧ M.mem s' = M.mem s) post :=
-  ft.spec.restoreRegs_spec
-
-theorem pushPrologue_spec (ft : FrameTarget M f condReads) :
-    ∀ {fn h k nslots saved s ra G post},
-    f.pushPrologue? = some fn →
-    ft.raReg s ra → ft.spEntry (M.getGpr s f.sp) →
-    saved.Nodup → (∀ r ∈ saved, r ∈ f.calleeSaved) →
-    f.frameSize (nslots + saved.length) + f.raBytes ≤ 2 ^ 64 →
-    (M.mem s =⋆ ft.RetAddr (M.getGpr s f.sp) ra ⋆
-      region (M.getGpr s f.sp - BitVec.ofNat 64 (f.frameSize (nslots + saved.length)))
-        (f.frameSize (nslots + saved.length)) ⋆ G) →
-    M.FallsTo condReads h k (fn nslots saved).1 (f.sp :: f.raRegs ++ f.scratch) []
-      (fn nslots saved).2 s
-      (fun s' => M.getGpr s' f.sp =
-          M.getGpr s f.sp - BitVec.ofNat 64 (f.frameSize (nslots + saved.length)) ∧
-        (M.mem s' =⋆ ft.RetAddr (M.getGpr s f.sp) ra ⋆
-          region (M.getGpr s' f.sp) (8 * nslots) ⋆
-          region (M.getGpr s' f.sp + BitVec.ofNat 64 (8 * nslots))
-            (f.frameSize (nslots + saved.length) - 8 * (nslots + saved.length)) ⋆
-          array64 (M.getGpr s f.sp - BitVec.ofNat 64 (8 * saved.length))
-            (saved.reverse.map (M.getGpr s)) ⋆ G)) post :=
-  ft.spec.pushPrologue_spec
-
-theorem popEpilogue_spec (ft : FrameTarget M f condReads) :
-    ∀ {fn h k nslots saved s₀ s ra G post},
-    f.popEpilogue? = some fn →
-    saved.Nodup → (∀ r ∈ saved, r ∈ f.calleeSaved) →
-    ft.spOk (M.getGpr s f.sp) →
-    f.frameSize (nslots + saved.length) + f.raBytes ≤ 2 ^ 64 →
-    (M.mem s =⋆
-      ft.RetAddr (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length))) ra ⋆
-      region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * nslots))
-        (f.frameSize (nslots + saved.length) - 8 * (nslots + saved.length)) ⋆
-      array64 (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length)) -
-          BitVec.ofNat 64 (8 * saved.length))
-        (saved.reverse.map (M.getGpr s₀)) ⋆ G) →
-    M.FallsTo condReads h k (fn nslots saved).1
-      (saved ++ (f.sp :: f.raRegs ++ f.scratch)) [] (fn nslots saved).2 s
-      (fun s' => M.getGpr s' f.sp =
-          M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length)) ∧
-        ft.raReg s' ra ∧
-        (∀ r ∈ saved, M.getGpr s' r = M.getGpr s₀ r) ∧
-        (M.mem s' =⋆
-          ft.RetAddr (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length)))
-            ra ⋆
-          region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * nslots))
-            (f.frameSize (nslots + saved.length) - 8 * nslots) ⋆ G)) post :=
-  ft.spec.popEpilogue_spec
-
-end FrameTarget
-
 structure VecTarget {R V C D : Type} (M : Machine R V C D) (v : VecIsa R V C D)
     (condReads : C → FlagMask) (sp : R) (scratch : List R) (spOk : BitVec 64 → Prop) : Prop where
   vecScratch_disj : ∀ r ∈ v.vecScratch,
@@ -2113,32 +1931,32 @@ structure Target extends Isa where
 namespace Target
 variable (T : Target)
 
-def LabelsUnique (h : T.mach.Host) : Prop :=
+@[expose] def LabelsUnique (h : T.mach.Host) : Prop :=
   ∀ (i j : Nat) l,
     (T.mach.prog h)[i]? = some (T.frame.label l) →
     (T.mach.prog h)[j]? = some (T.frame.label l) → i = j
 
-def Defined (h : T.mach.Host) (l : Sym) : Prop :=
+@[expose] def Defined (h : T.mach.Host) (l : Sym) : Prop :=
   ∃ k : Nat, (T.mach.prog h)[k]? = some (T.frame.label l)
 
-def ArgsIn {as : List Ty} (args : Tup Val as) (s : T.mach.MData) : Prop :=
+@[expose] def ArgsIn {as : List Ty} (args : Tup Val as) (s : T.mach.MData) : Prop :=
   ∃ locs, T.toIsa.assignArgs as = some locs ∧ TRel (T.mach.AbiHolds s) locs args
 
-def RetsIn {bs : List Ty} (rets : Tup Val bs) (s : T.mach.MData) : Prop :=
+@[expose] def RetsIn {bs : List Ty} (rets : Tup Val bs) (s : T.mach.MData) : Prop :=
   ∃ locs, T.toIsa.assignRets bs = some locs ∧ TRel (T.mach.AbiHolds s) locs rets
 
-def Entry (sp : BitVec 64) (ra : T.mach.Addr) (n : Nat) : Mem 64 → Prop :=
+@[expose] def Entry (sp : BitVec 64) (ra : T.mach.Addr) (n : Nat) : Mem 64 → Prop :=
   region (sp - BitVec.ofNat 64 n) n ⋆ T.frameSpec.RetAddr sp ra
 
-def Exit (sp : BitVec 64) (n : Nat) : Mem 64 → Prop :=
+@[expose] def Exit (sp : BitVec 64) (n : Nat) : Mem 64 → Prop :=
   region (sp - BitVec.ofNat 64 n) (n + T.frame.raBytes)
 
-def Restored (s s' : T.mach.MData) : Prop :=
+@[expose] def Restored (s s' : T.mach.MData) : Prop :=
   (∀ r ∈ T.frame.calleeSaved, T.mach.getGpr s' r = T.mach.getGpr s r) ∧
     T.mach.getGpr s' T.frame.sp = T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 T.frame.raBytes
 
-def FnSpec (h : T.mach.Host) (sym : Sym) {as bs : List Ty} (spec : Spec as bs) (n nX : Nat) :
-    Prop :=
+@[expose] def FnSpec (h : T.mach.Host) (sym : Sym) {as bs : List Ty} (spec : Spec as bs)
+    (n nX : Nat) : Prop :=
   ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
   ∀ (s : T.mach.MData) (ra : T.mach.Addr) (R : Mem 64 → Prop),
     T.ArgsIn args s → T.frameSpec.raReg s ra → T.frameSpec.spEntry (T.mach.getGpr s T.frame.sp) →
@@ -2173,3 +1991,5 @@ theorem core_bitcount_and_fp_gates (n : Nat) (f : Fmt)
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end LeanQbe.T
+
+end

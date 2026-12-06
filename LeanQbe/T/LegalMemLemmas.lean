@@ -1,5 +1,6 @@
 module
 
+public import LeanQbe.T.LegalOpWpLemmas2
 public import LeanQbe.T.LegalMemLemmas1
 
 /-!

@@ -324,8 +324,9 @@ theorem compileSeqLoop_compile {α β : Type _} {I : Isa} {lt : LegalTarget} (to
           | error _ => simp [hrest] at h
           | ok _ =>
               simp only [hrest, Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _⟩
-              simp only [List.map_cons, compile]
-              rw [hstep x hint p.1 p.2 hst, compileSeqLoop_compile toFn hstep hrest]
+              have hrec := compileSeqLoop_compile toFn hstep hrest
+              dsimp only [compile] at hrec ⊢
+              simp only [List.map_cons, compileList, hstep x hint p.1 p.2 hst, hrec]
 
 theorem compileSeqLoop_supp_of {α β : Type _} {I : Isa} {lt : LegalTarget} (toFn : α → Fn)
     {unit : β} {combine : β → β → β}

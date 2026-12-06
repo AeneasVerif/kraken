@@ -317,23 +317,6 @@ def scanElideBlocks (I : Isa) (defs : Trie DefFact) (st : ElideScan) :
     scanElideBlocks I defs (scanElideTree I defs st b roots0) bs roots0
 end
 
-def defFactRoots : DefFact → List Nat
-  | .imm64 _ => []
-  | .addImm64 b _ => [b]
-  | .scaleOff i _ _ => [i]
-  | .addrSum b i _ _ => if Nat.beq b i then [b] else [b, i]
-  | .zextVar 32 64 idx => [idx]
-  | _ => []
-
-def supportsDefFact (I : Isa) (df : DefFact) (ts : List Ty) : Bool :=
-  match df with
-  | .addImm64 _ disp => ts.all (I.supportsAddrDisp · disp)
-  | .addrSum _ _ sh disp =>
-    match AddrScale.ofShift? sh with
-    | some sc => ts.all (I.supportsAddrIdx · sc disp)
-    | none => false
-  | _ => false
-
 def resolveZextVarRoot (zextOk gprZOnly : Bool) (defs : Trie DefFact) (zx bad : Trie Bool)
     (v : Nat) : List Nat :=
   if zextOk && !bad.getD v false then
@@ -1411,10 +1394,6 @@ end
   let (lv, _, t') := fillLiveAux lTrie addrDeps rmwDeps id t
   (lv, t')
 
-def fillLiveB (lTrie : Trie (List Nat)) (addrDeps : Trie (List Nat) := .empty)
-    (rmwDeps : Trie (List Nat) := .empty) (bs : TreeBlocks) : TreeBlocks :=
-  fillLiveAuxB lTrie addrDeps rmwDeps id bs
-
 /-- Compact transfer-function skeleton for a block body, collapsing straight-line chains into a
 single `(kill, gen)` summary while preserving exact `fillLive` live-set element order. -/
 inductive LiveSkel where
@@ -1521,9 +1500,6 @@ end
 
 @[expose] def acrossCalls (t : Tree) : List Nat :=
   (acrossCallsGo t ([], {})).1.reverse
-
-def acrossCallsB (bs : TreeBlocks) : List Nat :=
-  (acrossCallsGoB bs ([], {})).1.reverse
 
 def loopBlocks (bs : List (Nat × List (Nat × Ty) × Tree)) : Trie Bool :=
   let adj := bs.foldl (fun a (l, _, tb) => a.insert l (allJumps tb)) (.empty : Trie (List Nat))

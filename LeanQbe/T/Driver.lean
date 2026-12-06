@@ -42,11 +42,9 @@ def runProgram (tool name : String)
       IO.eprintln s!"{tool}: {e}"
       pure 1
 
-/-- Materialize `fn.body` once into a concrete `TFlat`-backed `Fn` (kept for compatibility with
-external bench drivers). -/
-def matFn (fn : Fn) : Fn :=
-  let tf := reifyFunc fn.body
-  ⟨fn.name, fn.as, fn.rs, denoteFunc tf⟩
+/-- Materialize `fn.body` once into a concrete `TFlat`-backed `Fn` (alias for `Fn.renorm`, kept
+for compatibility with external bench drivers). -/
+abbrev matFn : Fn → Fn := Fn.renorm
 
 /-- Reify a PHOAS `Fn` once into a first-order `TFlatFn`. -/
 def toFlatFn (fn : Fn) : TFlatFn :=

@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.SpillEmit
 public import LeanQbe.T.SpillCoalesce
+public import LeanQbe.T.SpillFlags
 
 /-!
 # Fast Array-Backed Helpers for `Spill.hints` (untrusted)
@@ -1562,17 +1563,6 @@ def usedSlotCountArr {I : Isa} (preArr : Array (Option (PreStep I.Reg I.VReg I.C
     match en? with
     | some en => maxSlotInLocs (en.live.map Prod.snd) (maxSlotInLocs en.ploc m)
     | none => m) m1
-
-structure FastEmitOut (I : Isa) where
-  destArr : Array (Option I.Loc)
-  entArr : Array (Option (Entry I.Reg I.VReg I.Cond))
-  preArr : Array (Option (PreStep I.Reg I.VReg I.Cond))
-  variantArr : Array (Option VariantHint)
-  usedCs : List Nat
-  finalSlots : Nat
-  regInA : Array (List (Nat × Nat × Bool))
-  evInA : Array (List Nat)
-  lpA : Array (List (Nat × Nat))
 
 /-- Fast `Array`-only `emitWithRefine` core avoiding `Trie` roundtrips on intermediate passes. -/
 def emitWithRefineArr {I : Isa} (c0 : Ctx I) (nv nl nip : Nat) (banksArr : Array Bank)
