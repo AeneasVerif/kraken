@@ -498,7 +498,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.DeduceStepHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsBinHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsBinPushHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsLargeCore
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsLargeHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsLargeLoops1
+public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsLargeLoops2
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.kissat_analyze_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.kissat_analyze_reason
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.kissat_binary_on_the_fly_strengthen
@@ -759,6 +762,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_zero_tables_part2
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ana
+public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1AnaClauseHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1AsgnHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Bt
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1FlipHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
