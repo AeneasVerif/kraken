@@ -21,17 +21,17 @@ or Arm64 imports, `0` `ModuleOk` hypotheses, `<= std3`).
 
 ## Plain-English Claim
 All three multi-hundred-function SAT/BV/Wasm solvers prove **Theorem B** at QBE IR level:
-1. `kissat_reloc_checked_420`: `414` Kissat phase functions + `6` `.hdr`-only entry wrappers pass
+1. `kissat_reloc_checked_420`: `447` Kissat phase functions + `6` `.hdr`-only entry wrappers pass
    decidable 3-region `CalleeRelocChecked kissatRelocCfg kissatPhaseTbl.lookup kissatModule`.
 2. `kissat_solve_bytes_det_ir`: Exists pure buffer-address-free `F(cnfBytes, workInit, fuel)`
    predicting `detOutcome kissatModule fnSolveBytes` return code, SAT model, and scalar bytes
    across ALL `DetBuffersOk` placements `(inPtr, workPtr)`.
-3. `bv_solve_bytes_det_ir`: Same `∃ F` buffer-address-free IR determinism over `485`-fn
+3. `bv_solve_bytes_det_ir`: Same `∃ F` buffer-address-free IR determinism over `518`-fn
    `kbLinkedMod` (`Bitblast + Kissat` `[0, 2304)` overlay).
 4. `vibesat_reloc_extendRegions`: Reuses all Kissat leaf checks across Vibesat's 5-region config
    with ZERO re-checking via `CalleeRelocChecked.extendRegions`.
 5. `vibesat_solve_bytes_det_ir`: Guest-parametric QBE-IR determinism (`∃ F`) for any validated
-   acyclic reloc-checked Wasm `XorGauss` guest linked with `439`-fn Vibesat host.
+   acyclic reloc-checked Wasm `XorGauss` guest linked with `472`-fn Vibesat host.
 
 ## Trusted Definitions (TCB)
 * `DetBuffersOk`, `readU64LE`, `extractSolverModel`, `isKissatScalarOff`, `kissatScalarBytesEq`,
@@ -102,11 +102,11 @@ public theorem kissatScalarBytesEq_def (w1 w2 : List UInt8) :
   Iff.rfl
 
 /-- Scalar-offset predicate for Vibesat work buffers (excludes Kissat `FullHdr` slots and, when
-`1048576 ≤ wlen`, the 8-byte `WasmVmCtx.mem_base` slot at `vibesatVmBaseOff wlen`). -/
+`1051876 ≤ wlen`, the 8-byte `WasmVmCtx.mem_base` slot at `vibesatVmBaseOff wlen`). -/
 public theorem isVibesatScalarOff_def (wlen off : Nat) :
     isVibesatScalarOff wlen off =
       (isKissatScalarOff off &&
-       !(1048576 ≤ wlen && vibesatVmBaseOff wlen ≤ off && off < vibesatVmBaseOff wlen + 8)) := rfl
+       !(1051876 ≤ wlen && vibesatVmBaseOff wlen ≤ off && off < vibesatVmBaseOff wlen + 8)) := rfl
 
 /-- Scalar-byte equality between two Vibesat work buffers. -/
 public theorem vibesatScalarBytesEq_def (w1 w2 : List UInt8) :
@@ -139,7 +139,7 @@ public theorem FnRelocLockstep_def (cfg : RelocCfg) (M : Module) (fn : Fn) (sig 
 
 end KeyDefinitions
 
-/-- All `414` phase functions of `kissatModule` pass decidable `CalleeRelocChecked`. -/
+/-- All `447` phase functions of `kissatModule` pass decidable `CalleeRelocChecked`. -/
 public theorem kissat_reloc_checked_420 :
     CalleeRelocChecked kissatRelocCfg kissatPhaseTbl.lookup kissatModule :=
   kissat_calleeRelocChecked

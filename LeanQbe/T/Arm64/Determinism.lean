@@ -18,9 +18,9 @@ import Kraken.Separation
 # AAPCS64 Arm64 Machine-Level Determinism Instantiations (`Arm64.Determinism`)
 
 Thin ISA instantiations of Theorem B determinism over arbitrary `[hh : Host]`:
-1. Kissat 4.0.4 (`421` fns, `Build.Arm64.Full.fullCert`): `kissat_solve_bytes_det_arm64` & 0-work.
-2. Bitblast + Kissat (`485` fns, `KLinked.kbCert`): `bv_solve_bytes_det_arm64` & zero-work.
-3. Vibesat (`439` host fns + acyclic Wasm guest, `vibesatArm64HostCert`):
+1. Kissat 4.0.4 (`454` fns, `Build.Arm64.Full.fullCert`): `kissat_solve_bytes_det_arm64` & 0-work.
+2. Bitblast + Kissat (`518` fns, `KLinked.kbCert`): `bv_solve_bytes_det_arm64` & zero-work.
+3. Vibesat (`472` host fns + acyclic Wasm guest, `vibesatArm64HostCert`):
    `vibesat_solve_bytes_det_arm64` & zero-work.
 -/
 
@@ -74,9 +74,9 @@ private theorem arm64_exit_sep_of_mem {s : MachineData} {b : Nat} {P R : Mem 64 
   exact sep_iff.mpr ⟨mpe, mr, hu, hdj,
     sep_iff.mpr ⟨mp, me, hu', hdj', hmp, arm64KissatAbi.exitFrame_of_exit hme⟩, hmr⟩
 
-/-! ### 1. Kissat (`kissat_solve_bytes`, `421` fns, `fullCert`, arbitrary `Host`) -/
+/-! ### 1. Kissat (`kissat_solve_bytes`, `454` fns, `fullCert`, arbitrary `Host`) -/
 
-/-- Arbitrary-`Host` AAPCS64 Arm64 buffer-address-independent determinism for 421-fn Kissat
+/-- Arbitrary-`Host` AAPCS64 Arm64 buffer-address-independent determinism for 454-fn Kissat
 `fullCert`. -/
 theorem kissat_solve_bytes_det_arm64 :
     ∃ F : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 × List UInt8 × List UInt8,
@@ -191,9 +191,9 @@ theorem kissat_solve_bytes_zero_work_det_arm64 :
   rcases hpost with ⟨hpc, hx0', hcal, hsp', wOut, hwl, hmod, _, hmemOut⟩
   exact ⟨hpc, hx0', hcal, hsp', wOut, hwl.trans hw_len, hmod, hmemOut⟩
 
-/-! ### 2. Bitblast (`bv_solve_bytes`, `485` fns, `KLinked.kbCert`, arbitrary `Host`) -/
+/-! ### 2. Bitblast (`bv_solve_bytes`, `518` fns, `KLinked.kbCert`, arbitrary `Host`) -/
 
-/-- Arbitrary-`Host` AAPCS64 Arm64 buffer-address-independent determinism for 485-fn Bitblast +
+/-- Arbitrary-`Host` AAPCS64 Arm64 buffer-address-independent determinism for 518-fn Bitblast +
 Kissat `KLinked.kbCert`. -/
 theorem bv_solve_bytes_det_arm64 :
     ∃ F : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 × BitVec 64 × List UInt8,
@@ -292,10 +292,10 @@ theorem bv_solve_bytes_zero_work_det_arm64 :
   rcases hpost with ⟨hpc, hx0', hcal, hsp', wOut, hwl, h10, hmemOut⟩
   exact ⟨hpc, hx0', hcal, hsp', wOut, hwl.trans hw_len, h10, hmemOut⟩
 
-/-! ### 3. Vibesat (`vibesat_solve_bytes`, `439` host fns + acyclic Wasm guest, arbitrary `Host`) -/
+/-! ### 3. Vibesat (`vibesat_solve_bytes`, `472` host fns + acyclic Wasm guest, arbitrary `Host`) -/
 
 /-- Guest-parametric arbitrary-`Host` AAPCS64 Arm64 buffer-address-independent determinism for
-439-fn `vibesatArm64HostCert` composed with any acyclic reloc-checked Wasm `XorGauss` guest. -/
+472-fn `vibesatArm64HostCert` composed with any acyclic reloc-checked Wasm `XorGauss` guest. -/
 theorem vibesat_solve_bytes_det_arm64 {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))

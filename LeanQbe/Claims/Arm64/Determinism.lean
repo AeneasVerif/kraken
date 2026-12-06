@@ -17,9 +17,9 @@ public import LeanQbe.T.Det.ClaimTypes
 All three compiled SAT/BV/Wasm solvers prove **Theorem B** on AAPCS64 AArch64: there exists a
 pure buffer-address-independent function `F` predicting return code, SAT model (when `X0 = 10#64`),
 and scalar work-buffer output across ALL valid buffer placements `(cnfPtr, workPtr)` and ALL hosts:
-1. `kissat_solve_bytes_det_arm64` & `kissat_solve_bytes_zero_work_det_arm64` (`421`-fn `fullCert`).
-2. `bv_solve_bytes_det_arm64` & `bv_solve_bytes_zero_work_det_arm64` (`485`-fn `KLinked.kbCert`).
-3. `vibesat_solve_bytes_det_arm64` & `vibesat_solve_bytes_zero_work_det_arm64` (`439`-fn
+1. `kissat_solve_bytes_det_arm64` & `kissat_solve_bytes_zero_work_det_arm64` (`454`-fn `fullCert`).
+2. `bv_solve_bytes_det_arm64` & `bv_solve_bytes_zero_work_det_arm64` (`518`-fn `KLinked.kbCert`).
+3. `vibesat_solve_bytes_det_arm64` & `vibesat_solve_bytes_zero_work_det_arm64` (`472`-fn
    `vibesatArm64HostCert` + any acyclic reloc-checked Wasm `XorGauss` guest).
 
 ## Trusted Definitions (TCB)
@@ -93,9 +93,9 @@ public theorem arm64KissatAbi_det_def (s s' : MachineData) (a0 a1 a2 a3 a4 : Bit
 
 end KeyDefinitions
 
-/-! ### 1. Kissat (`kissat_solve_bytes`, `421` fns, `fullCert`, arbitrary `Host`) -/
+/-! ### 1. Kissat (`kissat_solve_bytes`, `454` fns, `fullCert`, arbitrary `Host`) -/
 
-/-- Arbitrary-`Host` AAPCS64 Arm64 buffer-address-independent determinism for 421-fn Kissat. -/
+/-- Arbitrary-`Host` AAPCS64 Arm64 buffer-address-independent determinism for 454-fn Kissat. -/
 public theorem kissat_solve_bytes_det_arm64 :
     ∃ F : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 × List UInt8 × List UInt8,
       ∀ [Host] (k₀ : Nat),
@@ -162,9 +162,9 @@ public theorem kissat_solve_bytes_zero_work_det_arm64 :
             ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Arm64.Determinism.kissat_solve_bytes_zero_work_det_arm64
 
-/-! ### 2. Bitblast (`bv_solve_bytes`, `485` fns, `KLinked.kbCert`, arbitrary `Host`) -/
+/-! ### 2. Bitblast (`bv_solve_bytes`, `518` fns, `KLinked.kbCert`, arbitrary `Host`) -/
 
-/-- Arbitrary-`Host` AAPCS64 Arm64 buffer-address-independent determinism for 485-fn Bitblast +
+/-- Arbitrary-`Host` AAPCS64 Arm64 buffer-address-independent determinism for 518-fn Bitblast +
 Kissat `KLinked.kbCert`. -/
 public theorem bv_solve_bytes_det_arm64 :
     ∃ F : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 × BitVec 64 × List UInt8,
@@ -235,10 +235,10 @@ public theorem bv_solve_bytes_zero_work_det_arm64 :
             ⟨s, Labels.label "bv_solve_bytes"⟩ :=
   LeanQbe.T.Arm64.Determinism.bv_solve_bytes_zero_work_det_arm64
 
-/-! ### 3. Vibesat (`vibesat_solve_bytes`, `439` host fns + acyclic Wasm guest, arbitrary `Host`) -/
+/-! ### 3. Vibesat (`vibesat_solve_bytes`, `472` host fns + acyclic Wasm guest, arbitrary `Host`) -/
 
 /-- Guest-parametric arbitrary-`Host` AAPCS64 Arm64 buffer-address-independent determinism for
-439-fn `vibesatArm64HostCert` + acyclic Wasm guest. -/
+472-fn `vibesatArm64HostCert` + acyclic Wasm guest. -/
 public theorem vibesat_solve_bytes_det_arm64 {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
