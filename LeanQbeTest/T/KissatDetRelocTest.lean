@@ -16,20 +16,20 @@ import LeanQbe.T.FlatLemmas
 meta import LeanQbe.T.FlatLemmas
 
 /-!
-# PR-3a Core & Kissat `420/421` Relocation Determinism Test Suite (`KissatDetRelocTest`)
+# PR-3a Core & Kissat `453/454` Relocation Determinism Test Suite (`KissatDetRelocTest`)
 
 Exercises all new generic `LeanQbe.T.Det.Reloc*` / `RelocBoundary` features and the composed
-`420/421` Kissat `t_kernel_rfl` certificates + `InitCarve` lemma:
+`453/454` Kissat `t_kernel_rfl` certificates + `InitCarve` lemma:
 1. **`ScalInfo.totalCap` wrap guards** (`work_cap > ~0 - work_ptr` and `work_ptr > ~0 - work_cap`),
    plus negative rejection when `work_cap` is `.scal .any`.
 2. **Constant-`jnz` dead-branch pruning** (`VarInfo.knownBool`) skipping an unrelocatable pointer
    leak in a statically dead `root == 0` branch (plus negative rejection when `root` can be `0`).
 3. **`Fn.relocCheck_extendRegions` / `Fn.relocCheckEntry_extendRegions` /
-   `CalleeRelocChecked.extendRegions`**: lifting synthetic and all `414` Kissat phase certs to a
+   `CalleeRelocChecked.extendRegions`**: lifting synthetic and all `447` Kissat phase certs to a
    5-region Vibesat-like partition (`R_IN, R_HDR, R_DATA, R_WASM, R_VMCTX`) with ZERO re-checking.
 4. **`CalleeRelocChecked.of_fnSubsets`**: composing sharded per-subsystem certificates on a
-   synthetic 2-shard module AND confirming `kissat_calleeRelocChecked` (`414` phase fns) +
-   all `6` `.hdr`-only `relocCheckEntry` wrappers = `420/421` relocatable Kissat functions.
+   synthetic 2-shard module AND confirming `kissat_calleeRelocChecked` (`447` phase fns) +
+   all `6` `.hdr`-only `relocCheckEntry` wrappers = `453/454` relocatable Kissat functions.
 5. **`Fn.relocCheckEntry_sound` + `detFunc_of_reloc`**: concrete `.hdr`-only entry wrapper with
    `optHdr` null-check refinement, `totalCap` wrap guard, ZERO `GoodPair` hypothesis, and pure
    functional packaging `∃ F, ∀ ...`.
@@ -148,9 +148,9 @@ theorem fnWrapGuards_entry_extended5 :
     fnWrapGuards.relocCheckEntry synthCfg5 (fun _ => none) .empty sigWrapGuardsOk = true :=
   Fn.relocCheckEntry_extendRegions (extra := vibesatExtraRegions) fnWrapGuards_relocCheckEntry
 
-/-- Lifting ALL `414` Kissat phase relocation certificates to a 5-region Vibesat-like partition
+/-- Lifting ALL `447` Kissat phase relocation certificates to a 5-region Vibesat-like partition
 (`R_IN, R_HDR, R_DATA, R_WASM, R_VMCTX`) in one line with ZERO re-checking! -/
-theorem kissat_all414_extended5 :
+theorem kissat_all447_extended5 :
     CalleeRelocChecked ⟨kissatRelocCfg.regions ++ vibesatExtraRegions⟩
       kissatPhaseTbl.lookup LeanQbe.T.Examples.Kissat.Src.Full.kissatModule :=
   kissat_calleeRelocChecked_extendRegions vibesatExtraRegions
@@ -159,10 +159,10 @@ theorem kissat_all414_extended5 :
 theorem kissat_solve_bytes_entry_extended5 :
     fnSolveBytes.relocCheckEntry ⟨kissatRelocCfg.regions ++ vibesatExtraRegions⟩
       kissatEntryTbl.lookup .empty
-      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal] [kScal]) = true :=
+      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal] [kScal]) = true :=
   Fn.relocCheckEntry_extendRegions (extra := vibesatExtraRegions) solve_bytes_relocCheckEntry
 
-/-! ## 5. Sharded Composition (`CalleeRelocChecked.of_fnSubsets`) + `420/421` Kissat Count -/
+/-! ## 5. Sharded Composition (`CalleeRelocChecked.of_fnSubsets`) + `453/454` Kissat Count -/
 
 /-- Leaf helper reading scalar `h->word1` (offset 8 in `synthHdrDesc`). -/
 def fnLeafRead : Fn :=
@@ -206,12 +206,12 @@ theorem synth_calleeRelocChecked_sharded :
       · exact ⟨fun _ => .empty, synth_shardA⟩
       · exact ⟨fun _ => .empty, synth_shardB⟩)
 
-/-- Exact count witness confirming all `420/421` relocatable Kissat functions are certified
-(`414` phase fns in `kissat_calleeRelocChecked` + `6` `relocCheckEntry` wrappers;
+/-- Exact count witness confirming all `453/454` relocatable Kissat functions are certified
+(`447` phase fns in `kissat_calleeRelocChecked` + `6` `relocCheckEntry` wrappers;
 only `kissat_init_ptrs` is carved via `InitCarve`). -/
-theorem kissat_420_of_421_verified :
-    (kissatShardSubsets.map List.length).sum + 6 = 420 ∧
-    LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.fns.length = 421 ∧
+theorem kissat_453_of_454_verified :
+    (kissatShardSubsets.map List.length).sum + 6 = 453 ∧
+    LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.fns.length = 454 ∧
     kissatPhaseTbl.lookup "kissat_init_ptrs" = none :=
   ⟨by rw [kissatShardSubsets_count], by t_kernel_rfl, kissatPhaseTbl_init_ptrs_none⟩
 
@@ -224,12 +224,12 @@ theorem kissat_all6_entry_certs :
     fnInitState.relocCheckEntry kissatRelocCfg kissatEntryTbl.lookup .empty
       (mkSig [kInPtr, kInPtr, kHdr, kScal, kScal] [kScal]) = true ∧
     fnInitWorkspace.relocCheckEntry kissatRelocCfg kissatEntryTbl.lookup .empty
-      (mkSig [kInPtr, kInPtr, kWork, .scal (.totalCap 0), kScal] [.optHdr 1 2304]) = true ∧
+      (mkSig [kInPtr, kInPtr, kWork, .scal (.baseCap 1 0), kScal] [.optHdr 1 2304]) = true ∧
     fnSolveBytesSeeded.relocCheckEntry kissatRelocCfg kissatEntryTbl.lookup .empty
-      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal, kScal]
+      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal, kScal]
         [kScal]) = true ∧
     fnSolveBytes.relocCheckEntry kissatRelocCfg kissatEntryTbl.lookup .empty
-      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal] [kScal]) =
+      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal] [kScal]) =
       true :=
   ⟨init_arenas_relocCheckEntry, init_state_impl_relocCheckEntry, init_state_relocCheckEntry,
    init_workspace_relocCheckEntry, solve_bytes_seeded_relocCheckEntry, solve_bytes_relocCheckEntry⟩
@@ -337,7 +337,7 @@ theorem initCarve_union_boundary {Γ : Env} {M : Module}
 #print axioms fnWrapGuards_relocCheck
 #print axioms fnConstJnzDead_sound
 #print axioms fnEntryDemo_reloc_any_valid
-#print axioms kissat_420_of_421_verified
+#print axioms kissat_453_of_454_verified
 #print axioms initCarve_union_boundary
 
 end LeanQbeTest.T.KissatDetRelocTest

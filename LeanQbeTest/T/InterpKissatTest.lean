@@ -20,7 +20,7 @@ This module validates the verified, fuel-indexed Lean executable interpreter for
 (`LeanQbe.T.FlatInterp`):
 1. Compile-time `#guard` execution checks on mathematical routines (`plain_isqrt`, `plain_ilog10`),
 2. Compile-time `#guard` execution checks on end-to-end SAT / UNSAT DIMACS payloads across
-   `Plain` (59 fns) and `Src.Full.kissatModule` (418 fns),
+   `Plain` (59 fns) and `Src.Full.kissatModule` (454 fns),
 3. Standalone audit restatements of all headline interpreter soundness theorems (`interpFlat_sound`,
    `interpModule_sound`, `interpModule_not_ub`, `interpModule_ok_witness`, `ModuleOk.env_sound`),
 4. `#print axioms` assertions verifying that the entire semantic and operational verification
@@ -159,7 +159,7 @@ private def testPlainSat : Bool :=
 #guard testPlainUnsat
 #guard testPlainSat
 
-/-! ## 4. Executable Smoke Tests: `Src.Full.kissatModule` (418 fns) UNSAT / SAT Execution -/
+/-! ## 4. Executable Smoke Tests: `Src.Full.kissatModule` (454 fns) UNSAT / SAT Execution -/
 
 private def srcFullCnfPtr : BitVec 64 := 0x1000#64
 private def srcFullWorkLen : Nat := 8192

@@ -29,9 +29,9 @@ open LeanQbe.T.Examples.Kissat.Src
 def shard03Fns : List Fn :=
   PropSearch.fns ++ Parse.fns ++ Collect.fns ++ Compact.fns ++ Reduce.fns
 
-def propLoopHints (i1 i2 i3 i4 : Nat) : BlockHints :=
+def propLoopHints (i0 i1 i2 i3 i4 : Nat) : BlockHints :=
   (((((Trie.empty
-    |>.insert 0 [kScal, kScal, kDataPtr, kScal, kScal, kScal, kScal])
+    |>.insert i0 [kScal, kScal, kDataPtr, kScal, kScal, kScal, kScal])
     |>.insert i1 [kDataPtr, kScal])
     |>.insert i2 [kDataPtr, kScal, kScal, kScal, kScal])
     |>.insert i3 [kDataPtr, kScal, kScal, kScal])
@@ -44,10 +44,10 @@ def shard03Hints : Sym → BlockHints
         |>.insert 1 [kDataPtr])
         |>.insert 3 [kDataPtr])
         |>.insert 5 [kDataPtr])
-  | "kissat_propagate_ignore_hot" => propLoopHints 5 8 11 13
-  | "kissat_propagate_ignore" => propLoopHints 5 8 11 13
-  | "kissat_search_propagate" => propLoopHints 4 6 9 11
-  | "kissat_propagate_beyond_conflicts" => propLoopHints 5 8 11 13
+  | "kissat_propagate_ignore_hot" => propLoopHints 0 5 8 11 13
+  | "kissat_propagate_ignore" => propLoopHints 0 5 8 11 13
+  | "kissat_search_propagate" => propLoopHints 1 5 9 12 14
+  | "kissat_propagate_beyond_conflicts" => propLoopHints 0 5 8 11 13
   | "kissat_sort_reducibles" =>
       (((Trie.empty
         |>.insert 4 [kScal, kDataPtr, kDataPtr, kScal])

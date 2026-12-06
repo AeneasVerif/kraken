@@ -24,7 +24,18 @@ open LeanQbe.T.Examples.Kissat.Src
 
 def shard09Fns : List Fn := Sweep.fns
 
-def shard09Hints (_ : Sym) : BlockHints := .empty
+def shard09Hints : Sym → BlockHints
+  | "kissat_sweep_substitute_literal" =>
+      ((((((((Trie.empty
+        |>.insert 2 [kDataPtr, kScal, kScal, kScal, kScal])
+        |>.insert 8 [kDataPtr, kScal, kScal, kScal, kScal])
+        |>.insert 9 [kDataPtr, kScal, kScal, kScal, kScal])
+        |>.insert 12 [kDataPtr, kScal, kScal])
+        |>.insert 15 [kDataPtr, kScal, kScal])
+        |>.insert 16 [kDataPtr, kScal, kScal])
+        |>.insert 17 [kDataPtr, kScal, kScal])
+        |>.insert 18 [kDataPtr, kScal, kScal])
+  | _ => .empty
 
 end
 

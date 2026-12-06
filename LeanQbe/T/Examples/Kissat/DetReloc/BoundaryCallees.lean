@@ -777,10 +777,10 @@ private theorem cal_preprocess {ρ₁ ρ₂ : Placement}
   rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
   rcases hargs with ⟨hhp, _⟩
   obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
-  rcases hdet with ⟨F0, h, ext, vs, R, hAll, hm6, hb, hl, hsp, hcl, hm1, _⟩
+  rcases hdet with ⟨F0, h, ext, vs, R, hAll, hSwp, hm6, hb, hl, hsp, hcl, hm1, _⟩
   have hvp : ValidPair kissatRelocCfg ρ₁ ρ := ⟨hV₁, hV, hsz'⟩
   obtain ⟨_, rf2, _, hm2, _⟩ :=
-    memRel_m6Mem_strip hvp hm hm6.2 hl (fun a _ => hAll a) hm1
+    memRel_m6SwpMem_strip hvp hm hm6.2 hl (fun a _ => hAll a) hSwp hm1
   exact ⟨fun _ _ => True, fullEnv_has_preprocess _ _ _ _
     ⟨F0, _, ext, vs, Eq rf2, m6Geom_relocate hV rfl hm6.2,
       searchHdrBounds_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hb,
@@ -805,10 +805,10 @@ private theorem cal_search {ρ₁ ρ₂ : Placement}
   rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
   rcases hargs with ⟨hhp, _⟩
   obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
-  rcases hdet with ⟨F0, h, ext, vs, R, hAll, hm6, hb, hl, hsp, hcl, hm1, _⟩
+  rcases hdet with ⟨F0, h, ext, vs, R, hAll, hSwp, hm6, hb, hl, hsp, hcl, hm1, _⟩
   have hvp : ValidPair kissatRelocCfg ρ₁ ρ := ⟨hV₁, hV, hsz'⟩
   obtain ⟨_, rf2, _, hm2, _⟩ :=
-    memRel_m6Mem_strip hvp hm hm6.2 hl (fun a _ => hAll a) hm1
+    memRel_m6SwpMem_strip hvp hm hm6.2 hl (fun a _ => hAll a) hSwp hm1
   exact ⟨fun _ _ => True, fullEnv_has_search _ _ _ _
     ⟨F0, _, ext, vs, Eq rf2, m6Geom_relocate hV rfl hm6.2,
       searchHdrBounds_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hb,

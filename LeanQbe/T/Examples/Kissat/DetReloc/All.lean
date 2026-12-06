@@ -22,17 +22,17 @@ public import LeanQbe.T.Examples.Kissat.DetReloc.Check12
 import LeanQbe.T.FlatLemmas
 
 /-!
-# Composed `420/421` Kissat Relocation Certificate (`Kissat.DetReloc.All`)
+# Composed `453/454` Kissat Relocation Certificate (`Kissat.DetReloc.All`)
 
 Composes all `12` sharded `t_kernel_rfl` certificates (`Check01..Check12`) via
 `CalleeRelocChecked.of_fnSubsets` with ZERO re-checking:
-- **`414` phase functions:** `kissat_calleeRelocChecked` + `kissat_fnRelocLockstep` +
+- **`447` phase functions:** `kissat_calleeRelocChecked` + `kissat_fnRelocLockstep` +
   `kissat_calleeRelocChecked_extendRegions` (1-line Vibesat 5-region reuse).
 - **`6` `.hdr`-only init/entry wrappers:** `init_arenas_relocCheckEntry`,
   `init_state_impl_relocCheckEntry`, `init_state_relocCheckEntry`,
   `init_workspace_relocCheckEntry`, `solve_bytes_seeded_relocCheckEntry`,
   `solve_bytes_relocCheckEntry` (re-exported from `Check02` and `Check12`).
-- Only `kissat_init_ptrs` (`1/421`) performs the cross-region carve (handled in `InitCarve.lean`).
+- Only `kissat_init_ptrs` (`1/454`) performs the cross-region carve (handled in `InitCarve.lean`).
 -/
 
 set_option autoImplicit false
@@ -151,20 +151,20 @@ private theorem kissatShardSubsets_checked :
   · exact ⟨shard11Hints, shard11_relocChecked⟩
   · exact ⟨shard12Hints, shard12_relocChecked⟩
 
-/-- Composed module-wide `CalleeRelocChecked` covering all `414` Kissat phase functions
-(all `421` fns in `kissatModule` except the `6` `relocCheckEntry` wrappers and `kissat_init_ptrs`),
+/-- Composed module-wide `CalleeRelocChecked` covering all `447` Kissat phase functions
+(all `454` fns in `kissatModule` except the `6` `relocCheckEntry` wrappers and `kissat_init_ptrs`),
 assembled from `12` sharded `t_kernel_rfl` certificates with ZERO re-checking. -/
 theorem kissat_calleeRelocChecked :
     CalleeRelocChecked kissatRelocCfg kissatPhaseTbl.lookup kissatModule :=
   CalleeRelocChecked.of_fnSubsets kissatShardSubsets_cover kissatShardSubsets_checked
 
 /-- 1-line region-extension lift for Vibesat's 5-region partition (`R_IN, R_HDR, R_DATA, R_WASM,
-R_VMCTX`) — reuses all `414` Kissat phase certificates with ZERO extra `t_kernel_rfl` work! -/
+R_VMCTX`) — reuses all `447` Kissat phase certificates with ZERO extra `t_kernel_rfl` work! -/
 theorem kissat_calleeRelocChecked_extendRegions (extra : List RegionSpec) :
     CalleeRelocChecked ⟨kissatRelocCfg.regions ++ extra⟩ kissatPhaseTbl.lookup kissatModule :=
   CalleeRelocChecked.extendRegions kissat_calleeRelocChecked
 
-/-- Every one of the `414` phase functions in `kissatModule` satisfies strong same-fuel lockstep
+/-- Every one of the `447` phase functions in `kissatModule` satisfies strong same-fuel lockstep
 relocation (`FnRelocLockstep`). -/
 theorem kissat_fnRelocLockstep {fn : Fn} (hfn : fn ∈ kissatModule.fns) {sig : RelocSig}
     (hsig : kissatPhaseTbl.lookup fn.name = some sig) :
@@ -210,11 +210,11 @@ theorem fnSolveBytesSeeded_name : fnSolveBytesSeeded.name = "kissat_solve_bytes_
 theorem fnSolveBytes_name : fnSolveBytes.name = "kissat_solve_bytes" := rfl
 
 theorem kissatShardSubsets_count :
-    (kissatShardSubsets.map List.length).sum = 414 := by
+    (kissatShardSubsets.map List.length).sum = 447 := by
   t_kernel_rfl
 
 theorem kissatPhaseFns_count :
-    (kissatModule.fns.filter fun fn => (kissatPhaseTbl.lookup fn.name).isSome).length = 414 := by
+    (kissatModule.fns.filter fun fn => (kissatPhaseTbl.lookup fn.name).isSome).length = 447 := by
   t_kernel_rfl
 
 end

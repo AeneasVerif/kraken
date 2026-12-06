@@ -185,7 +185,8 @@ public theorem kissat_solve_bytes_fuel0_eq
       refine wp_jnz_true rfl (by c0_hstraight; exact hQ)
     · exact nomatch hfalse.2
   have hsig_mem : ("kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64]) ∈
-      kissatModule.sigs := by decide
+      kissatModule.sigs :=
+    List.mem_append_left _ (List.mem_map.mpr ⟨fnSolveBytesSeeded, fnSolveBytesSeeded_mem, rfl⟩)
   have hCall : (Env.ofModule kissatModule env0).Has "kissat_solve_bytes_seeded" fuel0Spec :=
     fun xs m Q X hspec =>
       ⟨hsig_mem, (Env.Sat.ofTable_self hnd).has List.mem_cons_self hxf xs m Q X hspec⟩

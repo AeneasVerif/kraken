@@ -30,9 +30,9 @@ meta import LeanQbe.T.Examples.Kissat.Src.Full
 
 End-to-end validation and axiom audit for `LeanQbe.T.Det.{OpDet,FlatInterpDet,TargetLift}`:
 1. Kernel-checked `opsDet = true` on `certMod` (6 fns), `cecCoreModule` (39 fns),
-   `bitblastModule` (64 fns), and `kissatModule` (421 fns) via `Module.opsDet_of_exprOpsDet`.
+   `bitblastModule` (64 fns), and `kissatModule` (454 fns) via `Module.opsDet_of_exprOpsDet`.
 2. Operational determinism (`Module.det`, `Module.det_unique`, `Module.det_exists`,
-   `detOutcome_spec`, `interpFn_terminates_of_wp`) instantiated on the 421-function
+   `detOutcome_spec`, `interpFn_terminates_of_wp`) instantiated on the 454-function
    `full_moduleOk : ModuleOk fullEnv kissatModule` at `"kissat_solve_bytes"`.
 3. Dual-architecture machine-level lifting (`LinkedCert.det_eventually`,
    `LinkedCertScc.det_eventually`, `compile_sound_det`) on both SysV x86-64 (`x64Target`)
@@ -103,7 +103,7 @@ theorem bitblastModule_opsDet : bitblastModule.opsDet = true := by
   have ha := fns_exprOpsDet_append ha h6
   exact fns_exprOpsDet_append ha h7
 
-/-- `kissatModule` (421 fns) satisfies `opsDet = true` (per-segment kernel check). -/
+/-- `kissatModule` (454 fns) satisfies `opsDet = true` (per-segment kernel check). -/
 theorem kissatModule_opsDet : kissatModule.opsDet = true := by
   refine Module.opsDet_of_exprOpsDet kissatModule_wf ?_
   change kissatFns.all Fn.exprOpsDet = true
@@ -151,7 +151,7 @@ theorem kissatModule_opsDet : kissatModule.opsDet = true := by
   have h := fns_exprOpsDet_append h (by t_kernel_rfl : Walk.fns.all Fn.exprOpsDet = true)
   exact fns_exprOpsDet_append h (by t_kernel_rfl : Search.fns.all Fn.exprOpsDet = true)
 
-/-! ## 2. Real 421-fn `kissatModule` Operational Determinism (`Module.det`) -/
+/-! ## 2. Real 454-fn `kissatModule` Operational Determinism (`Module.det`) -/
 
 /-- Closed `fullEnv.orRun kissatModule` inherits `ModuleOk` via `Module.det`. -/
 theorem kissat_moduleOk_orRun : ModuleOk (fullEnv.orRun kissatModule) kissatModule :=

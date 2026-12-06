@@ -137,8 +137,8 @@ public theorem kissat_solve_bytes_lt3456_eq
   have hw_bv : (BitVec.ofNat 64 wlen).toNat < 3456 := by
     rw [BitVec.toNat_ofNat]; exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) hwlt
   have hsig_mem : ("kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64]) ∈
-      kissatModule.sigs := by
-    decide
+      kissatModule.sigs :=
+    List.mem_append_left _ (List.mem_map.mpr ⟨fnSolveBytesSeeded, fnSolveBytesSeeded_mem, rfl⟩)
   have hCall : (Env.ofModule kissatModule ltSeededEnv).Has "kissat_solve_bytes_seeded"
       ltSeededSpec := fun xs m Q X hspec =>
     ⟨hsig_mem, ltSeededEnv_has xs m Q X hspec⟩

@@ -31,8 +31,12 @@ def shard05Fns : List Fn :=
   Extend.fns ++ Lucky.fns ++ Vivify.fns ++ Backbone.fns ++ Transitive.fns ++ Substitute.fns
 
 def shard05Hints : Sym → BlockHints
-  | "kissat_vivify_sort_sift" => Trie.empty.insert 30 [kDataPtr]
+  | "kissat_vivify_sort_sift" => Trie.empty.insert 20 [kDataPtr]
   | "kissat_vivify_sort_schedule" => Trie.empty.insert 1 [kDataPtr]
+  | "kissat_substitute_binaries" =>
+      ((Trie.empty
+        |>.insert 1 [kDataPtr, kDataPtr, kScal, kScal])
+        |>.insert 16 [kDataPtr, kDataPtr, kScal])
   | _ => .empty
 
 end

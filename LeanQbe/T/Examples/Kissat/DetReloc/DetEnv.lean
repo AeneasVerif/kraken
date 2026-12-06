@@ -40,8 +40,8 @@ import LeanQbe.T.FlatLemmas
 Defines `detEnv ρ₁ : Env` overriding `Proofs.Full.fullEnv` on ONLY `12` functions (`7` boundary
 phases carrying `AllDataArrsInRData ρ₁ h` / `InRData` + `5` init/solve wrappers carrying placement
 bounds), and proves `kissatDetModuleOk ρ₁ : ModuleOk (detEnv ρ₁) kissatModule` by:
-- Reusing `Proofs.Full.full_moduleOk` + `wp_env_agree_of_callsOk` (`t_kernel_rfl`) across ALL `416`
-  non-wrapper functions (`409` untouched + `7` leaf phases);
+- Reusing `Proofs.Full.full_moduleOk` + `wp_env_agree_of_callsOk` (`t_kernel_rfl`) across ALL `449`
+  non-wrapper functions (`442` untouched + `7` leaf phases);
 - Explicit FrameCalc WP proofs for the `5` init/solve wrappers.
 
 Zero `Kissat.Proof.*` imports (`module`, `<= std3`).
@@ -98,6 +98,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Search
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
       AllDataArrsInRData ρ₁ h ∧
+      SwpSchedInRData ρ₁ h ∧
       M6Geom hp ext ∧ SearchHdrBounds h ∧ ArrLensOk h preprocessArrs vs ∧
       SearchSparseInv F0 h vs ∧ h.cur_level = 0#64 ∧
       (SearchPrepMem hp h ext vs ⋆ R) m ∧
@@ -116,6 +117,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Search
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
       AllDataArrsInRData ρ₁ h ∧
+      SwpSchedInRData ρ₁ h ∧
       M6Geom hp ext ∧ SearchHdrBounds h ∧ ArrLensOk h searchArrs vs ∧
       SearchSparseInv F0 h vs ∧ h.cur_level = 0#64 ∧
       (SearchMem hp h ext vs ⋆ R) m ∧
@@ -503,12 +505,12 @@ private theorem detParseDimacsBodySpec_le (ρ₁ : Placement) :
 
 private theorem detPreprocessSpec_le (ρ₁ : Placement) :
     (detPreprocessSpec ρ₁).Le Spec.Search.preprocessSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, _, hm6, hb, hl, hsp, hcl, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, _, _, hm6, hb, hl, hsp, hcl, hm, hQ⟩
   exact ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
 
 private theorem detSearchSpec_le (ρ₁ : Placement) :
     (detSearchSpec ρ₁).Le Spec.Search.searchSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, _, hm6, hb, hl, hsp, hcl, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, _, _, hm6, hb, hl, hsp, hcl, hm, hQ⟩
   exact ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
 
 private theorem det_searchPrepArrs_nodup : Spec.Search.preprocessArrs.Nodup := by decide
@@ -554,24 +556,26 @@ private theorem det_coreWitness_congr_hdr {F0 : CNF Nat} {F_cur : List (List Nat
       rw [hcv, hal, hwl, hdm, har, hwv, hws]; exact hw.watches
     cur_level_le := hcl ▸ hte ▸ hw.cur_level_le, trail_lits_lt := hte ▸ hcv ▸ htr ▸ hw.trail_lits_lt
     trail_vars_nodup := hte ▸ htr ▸ hw.trail_vars_nodup, vals_domain := hcv ▸ hva ▸ hw.vals_domain
-    vals_true_iff := hte ▸ hcv ▸ hva ▸ htr ▸ hw.vals_true_iff
-    vals_false_iff := hte ▸ hcv ▸ hva ▸ htr ▸ hw.vals_false_iff
-    lvl_le := hte ▸ hcl ▸ hlv ▸ htr ▸ hw.lvl_le
+    vals_neg_iff := hcv ▸ hva ▸ hw.vals_neg_iff
+    trail_vals_true := hte ▸ hva ▸ htr ▸ hw.trail_vals_true
+    vals_pos_on_trail := hte ▸ hcv ▸ hva ▸ hlv ▸ htr ▸ hw.vals_pos_on_trail
+    vals_lvl_le := hcv ▸ hcl ▸ hva ▸ hlv ▸ hw.vals_lvl_le
     dec_earliest := hte ▸ hlv ▸ hrs ▸ htr ▸ hw.dec_earliest
     levels_inhabited := hcl ▸ hte ▸ hlv ▸ htr ▸ hw.levels_inhabited
-    level0_sound := hte ▸ hlv ▸ htr ▸ hw.level0_sound
+    vals_level0_sound := hcv ▸ hva ▸ hlv ▸ hw.vals_level0_sound
     trail_pos_inv := hte ▸ htp ▸ htr ▸ hw.trail_pos_inv
-    level0_rsn_none := hte ▸ hlv ▸ hrs ▸ htr ▸ hw.level0_rsn_none
+    vals_level0_rsn_none := hcv ▸ hva ▸ hlv ▸ hrs ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hcl ▸ hte ▸ hft ▸ hw.frame_trail_lt
     frame_trail_mono := hcl ▸ hft ▸ hw.frame_trail_mono
     frame_trail_before_lt := hcl ▸ hft ▸ hlv ▸ htr ▸ hw.frame_trail_before_lt
-    reason_inv := by rw [hte, hcv, hal, hrs, htr, hlv, har]; exact hw.reason_inv
+    reason_inv := by rw [hte, hcv, hal, hrs, htr, hlv, hva, har]; exact hw.reason_inv
     reason_lit_mem := by rw [hte, hrs, htr, har]; exact hw.reason_lit_mem
     srch_ok := by rw [hal, har]; exact hw.srch_ok }
 
 private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 → Prop) :
     (parseDimacsBodySpecIn (fun cp cbs => InRIn ρ₁ cp cbs.length)
-      (extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h) preprocessArrs Pad)).Le
+      (extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+        preprocessArrs Pad)).Le
       (detParseDimacsBodySpec ρ₁) := by
   rintro ⟨hp, cend, ⟨⟩⟩ m Q X ⟨h, ext, vs, cnf_ptr, cnfBytes, i0, R,
     hInCnf, hcend, hfit, hi0, hhdr, hcv, hdcur, hcl0, hte0, hpr0, hal0, hoom0, hprob0, hinc0,
@@ -579,7 +583,7 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
   rw [sep_iff] at hm
   obtain ⟨m_l, m_r, hu_o, hd_o, hm_l, h_r⟩ := hm
   rw [sep_iff] at hm_l
-  obtain ⟨m_pm, m_ex, hu_i, hd_i, hm_pm, ⟨hAll, vs_ex, hl_ex, hm_ex⟩⟩ := hm_l
+  obtain ⟨m_pm, m_ex, hu_i, hd_i, hm_pm, ⟨⟨hAll, hSwp⟩, vs_ex, hl_ex, hm_ex⟩⟩ := hm_l
   have hm_raw : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h ext vs ⋆
       (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))) m := by
     have hm1 : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h ext vs) ⋆
@@ -594,13 +598,14 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
   have hsub : Spec.Parse.parseArrs ⊆ Spec.Search.preprocessArrs := by decide
   have hpnd : Spec.Parse.parseArrs.Nodup := by decide
   have hm00 : ((Eq (h.At hp) ⋆ ArrSet h Spec.Search.preprocessArrs vs) ⋆
-      (array64 (hp - 2304#64) ext ⋆ (bytes cnf_ptr cnfBytes ⋆
+      (array64 (hp - 2304#64) ext ⋆ (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆
         (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))))) m := by
     dsimp only [Spec.Search.SearchPrepMem] at hm_raw; exact sep_cast hm_raw (by ac_rfl)
   have hm0 := Proofs.Full.arrSet_carve_mem hsub det_searchPrepArrs_nodup hpnd hp h vs hm00
   have hm_in : (bytes cnf_ptr cnfBytes ⋆ Spec.Parse.ParseM6Mem hp h ext vs ⋆
       (ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
-        (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R)))) m := by
+        (swpSchedRegion h ⋆
+          (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))))) m := by
     dsimp only [Spec.Parse.ParseM6Mem]; exact sep_cast hm0 (by ac_rfl)
   have hpb : Spec.Parse.ParseHdrBounds h :=
     { dense := hsb.dense, mv_lt := hsb.mv_lt, mv_le_max := by have := hsb.bva_sum; omega
@@ -620,21 +625,24 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
       inconsistent_zero := hinc0, values_zero := hvals0, wvec_zero := hwvec0, sparse := hpsp }
   refine ⟨cnf_ptr, cnfBytes, i0, h, ext, vs,
     ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
-      (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R)),
+      (swpSchedRegion h ⋆
+        (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))),
     hInCnf, hAll, hpre, hm_in, ?_⟩
   intro r h' ext' vs' m' hpst hm'
   let vs'' := Proofs.Full.patchArr Spec.Parse.parseArrs vs' vs
   have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' Spec.Parse.parseArrs vs') ⋆
       (ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
-        (array64 (hp - 2304#64) ext' ⋆ (bytes cnf_ptr cnfBytes ⋆
+        (array64 (hp - 2304#64) ext' ⋆ (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆
           (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R)))))) m' := by
     dsimp only [Spec.Parse.ParseM6Mem] at hm'; exact sep_cast hm' (by ac_rfl)
   have hm2 := Proofs.Full.arrSet_merge_mem hsub det_searchPrepArrs_nodup hpnd hp (h := h) (h' := h')
     hpst.cfg hm1
+  rw [← swpSchedRegion_cfgEq hpst.cfg] at hm2
   have hm_out : (bytes cnf_ptr cnfBytes ⋆ Spec.Search.SearchPrepMem hp h' ext' vs'' ⋆
       (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))) m' := by
     dsimp only [Spec.Search.SearchPrepMem]; exact sep_cast hm2 (by ac_rfl)
   have hAll' : AllDataArrsInRData ρ₁ h' := hAll.congr_cfgEq hpst.cfg
+  have hSwp' : SwpSchedInRData ρ₁ h' := hSwp.congr_cfgEq hpst.cfg
   have har' : ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex =
       ArrSet h' (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex :=
     ArrSet.congr_hdr hpst.cfg
@@ -648,8 +656,9 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
       ArrSet h' (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ Pad) ⋆ R) m' :=
     sep_cast hm_out (by ac_rfl)
   have hm'_ex : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h' ext' vs'' ⋆
-      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h) preprocessArrs Pad hp h') ⋆ R) m' :=
-    sep_mono (fun _ hx => sep_mono_r (fun _ hy => ⟨hAll', vs_ex, hl_ex', hy⟩)
+      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+        preprocessArrs Pad hp h') ⋆ R) m' :=
+    sep_mono (fun _ hx => sep_mono_r (fun _ hy => ⟨⟨hAll', hSwp'⟩, vs_ex, hl_ex', hy⟩)
       (sep_cast hx (by ac_rfl))) hm'_l
   refine hQ r h' ext' vs'' m' hpst.m6 hpst.cfg hsb'
     (Proofs.Full.arrLensOk_patch hpst.cfg hpst.lens hlen)
@@ -677,61 +686,75 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
         rw [show vs''.arena = vs'.arena from hmem .arena (by decide),
             show vs''.last_learned = vs'.last_learned from hmem .last_learned (by decide)]
         exact hw'.last_learned
-      extend_len_le := hw'.extend_len_le, dense_zero := hw'.dense_zero }⟩, hcl0'⟩
+      extend_len_le := hw'.extend_len_le, dense_zero := hw'.dense_zero
+      swp_sched_len_le := by
+        rw [show vs''.glue_used = vs'.glue_used from hmem .glue_used (by decide),
+            hpst.glue_used23_eq, hmv]
+        exact hw.swp_sched_len_le }⟩, hcl0'⟩
 
 private theorem detPreprocess_search_le (ρ₁ : Placement) (Pad : Mem 64 → Prop) :
     (preprocessSpecWith
-      (extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h) preprocessArrs Pad)).Le
+      (extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+        preprocessArrs Pad)).Le
       (detPreprocessSpec ρ₁) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
   have hm_all : ((SearchPrepMem hp h ext vs ⋆
-      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h) preprocessArrs Pad hp h) ⋆ R) m ∧
-      AllDataArrsInRData ρ₁ h := by
+      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+        preprocessArrs Pad hp h) ⋆ R) m ∧
+      (AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h) := by
     rw [sep_iff] at hm
     obtain ⟨ml, mr, hul, hdl, hml, hmr⟩ := hm
     rw [sep_iff] at hml
-    obtain ⟨mp, me, hup, hdp, hmp, ⟨hAll, vs_ex, hl_ex, hm_ex⟩⟩ := hml
+    obtain ⟨mp, me, hup, hdp, hmp, ⟨hOk, vs_ex, hl_ex, hm_ex⟩⟩ := hml
     exact ⟨sep_iff.mpr ⟨ml, mr, hul, hdl, sep_iff.mpr ⟨mp, me, hup, hdp, hmp,
-      ⟨hAll, vs_ex, hl_ex, hm_ex⟩⟩, hmr⟩, hAll⟩
-  obtain ⟨hm', hAll⟩ := hm_all
+      ⟨hOk, vs_ex, hl_ex, hm_ex⟩⟩, hmr⟩, hOk⟩
+  obtain ⟨hm', ⟨hAll, hSwp⟩⟩ := hm_all
   refine ⟨F0, h, ext, vs,
-    extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h) preprocessArrs Pad hp h ⋆ R,
-    hAll, hm6, hb, hl, hsp, hcl, sep_cast hm' (by ac_rfl),
+    extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+      preprocessArrs Pad hp h ⋆ R,
+    hAll, hSwp, hm6, hb, hl, hsp, hcl, sep_cast hm' (by ac_rfl),
     fun r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20 h1 h10 hm'' => ?_⟩
   refine hQ r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20 h1 h10 ?_
   have hm''_l : ((SearchPrepMem hp h' ext' vs' ⋆
-      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h) preprocessArrs Pad hp h) ⋆ R) m' :=
+      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+        preprocessArrs Pad hp h) ⋆ R) m' :=
     sep_cast hm'' (by ac_rfl)
   refine sep_mono (fun _ hx => sep_mono_r (fun _ hy =>
-    extraArrFrame_ok (fun _ h1 h2 _ hc h1ok => h1ok.congr_compat hc) preprocessArrs Pad
-      hp h h' hc' _ hy) hx) hm''_l
+    extraArrFrame_ok
+      (fun _ h1 h2 _ hc h1ok => ⟨h1ok.1.congr_compat hc, h1ok.2.congr_compat hc⟩)
+      preprocessArrs Pad hp h h' hc' _ hy) hx) hm''_l
 
 private theorem detSearch_search_le (ρ₁ : Placement) (Pad : Mem 64 → Prop) :
     (searchSpecWith
-      (extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h) searchArrs Pad)).Le
+      (extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+        searchArrs Pad)).Le
       (detSearchSpec ρ₁) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
   have hm_all : ((SearchMem hp h ext vs ⋆
-      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h) searchArrs Pad hp h) ⋆ R) m ∧
-      AllDataArrsInRData ρ₁ h := by
+      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+        searchArrs Pad hp h) ⋆ R) m ∧
+      (AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h) := by
     rw [sep_iff] at hm
     obtain ⟨ml, mr, hul, hdl, hml, hmr⟩ := hm
     rw [sep_iff] at hml
-    obtain ⟨mp, me, hup, hdp, hmp, ⟨hAll, vs_ex, hl_ex, hm_ex⟩⟩ := hml
+    obtain ⟨mp, me, hup, hdp, hmp, ⟨hOk, vs_ex, hl_ex, hm_ex⟩⟩ := hml
     exact ⟨sep_iff.mpr ⟨ml, mr, hul, hdl, sep_iff.mpr ⟨mp, me, hup, hdp, hmp,
-      ⟨hAll, vs_ex, hl_ex, hm_ex⟩⟩, hmr⟩, hAll⟩
-  obtain ⟨hm', hAll⟩ := hm_all
+      ⟨hOk, vs_ex, hl_ex, hm_ex⟩⟩, hmr⟩, hOk⟩
+  obtain ⟨hm', ⟨hAll, hSwp⟩⟩ := hm_all
   refine ⟨F0, h, ext, vs,
-    extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h) searchArrs Pad hp h ⋆ R,
-    hAll, hm6, hb, hl, hsp, hcl, sep_cast hm' (by ac_rfl),
+    extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+      searchArrs Pad hp h ⋆ R,
+    hAll, hSwp, hm6, hb, hl, hsp, hcl, sep_cast hm' (by ac_rfl),
     fun r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h10 hm'' => ?_⟩
   refine hQ r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h10 ?_
   have hm''_l : ((SearchMem hp h' ext' vs' ⋆
-      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h) searchArrs Pad hp h) ⋆ R) m' :=
+      extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
+        searchArrs Pad hp h) ⋆ R) m' :=
     sep_cast hm'' (by ac_rfl)
   refine sep_mono (fun _ hx => sep_mono_r (fun _ hy =>
-    extraArrFrame_ok (fun _ h1 h2 _ hc h1ok => h1ok.congr_compat hc) searchArrs Pad
-      hp h h' hc' _ hy) hx) hm''_l
+    extraArrFrame_ok
+      (fun _ h1 h2 _ hc h1ok => ⟨h1ok.1.congr_compat hc, h1ok.2.congr_compat hc⟩)
+      searchArrs Pad hp h h' hc' _ hy) hx) hm''_l
 
 /-! ## 5. Explicit Wrapper WP Proofs (`detEnv ρ₁`) -/
 
@@ -990,7 +1013,8 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
       (n2 := wlen - alignPad work_ptr) (by omega)
     have heq : alignPad work_ptr + (wlen - alignPad work_ptr) = wlen := by omega
     rw [heq] at hsp; rw [hsp, ← hav_eq] at hm0; dsimp only [work_base]; framecalc using hm0
-  let Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop := fun _ h _ => AllDataArrsInRData ρ₁ h
+  let Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop :=
+    fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h
   have hParseBody : ∀ Pad, (detEnv ρ₁).Has "kissat_parse_dimacs_body"
       (parseDimacsBodySpecIn (fun cp cbs => InRIn ρ₁ cp cbs.length)
         (extraArrFrame Ok preprocessArrs Pad)) :=
@@ -1036,6 +1060,8 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
     rw [hav_eq] at hav3456 hsOk hm' hav_hdr
     have hAll0 : AllDataArrsInRData ρ₁ h0 :=
       AllDataArrsInRData_of_initStateHdrOk hcarve_hdr hav_hdr hsOk
+    have hSwp0 : SwpSchedInRData ρ₁ h0 :=
+      SwpSchedInRData_of_initStateHdrOk hcarve_hdr hav_hdr hsOk
     have hm_ws' : (bytes cnf_ptr cnfBytes ⋆
         array64 (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)) ext0 ⋆
         Eq (h0.At (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + 2304#64)) ⋆
@@ -1043,7 +1069,7 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
         (region work_ptr (alignPad work_ptr) ⋆ R)) m' :=
       hm'
     exact det_init_workspace_to_after_init_wp hParseBody hPrep hSearch hExtend hCheck
-      hInCnf hAll0 hfit_cnf hfit_w hfit_w' hwlen hav3456 hext0 hsOk hm_ws' hk_done
+      hInCnf hAll0 hSwp0 hfit_cnf hfit_w hfit_w' hwlen hav3456 hext0 hsOk hm_ws' hk_done
 
 private theorem kissat_solve_bytes_det_wp (ρ₁ : Placement) :
     ∀ xs m Q X, detSolveBytesSpec ρ₁ xs m Q X →
@@ -1058,7 +1084,7 @@ private theorem kissat_solve_bytes_det_wp (ρ₁ : Placement) :
   c0_hfast_nogrp
   exact hk r m' hpost (hsat rfl) hm'
 
-/-! ## 6. Closed `421`-Function `ModuleOk (detEnv ρ₁) kissatModule` -/
+/-! ## 6. Closed `454`-Function `ModuleOk (detEnv ρ₁) kissatModule` -/
 
 private theorem fn_eq_of_name_eq :
     ∀ {fs : List Fn}, (fs.map Fn.name).Nodup →
@@ -1230,7 +1256,7 @@ private theorem detEnv_to_fullEnv_of_sig {ρ₁ : Placement} {f : Sym} {as bs : 
           (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl (by unfold detCheckModelSpec; xfree)
           hnew))
 
-/-- Closed `421`-function `ModuleOk (detEnv ρ₁) Src.Full.kissatModule`. -/
+/-- Closed `454`-function `ModuleOk (detEnv ρ₁) Src.Full.kissatModule`. -/
 public theorem kissatDetModuleOk (ρ₁ : Placement) :
     ModuleOk (detEnv ρ₁) kissatModule := by
   refine ⟨full_moduleOk.nodup, fun pre fn post hsplit => ?_⟩
