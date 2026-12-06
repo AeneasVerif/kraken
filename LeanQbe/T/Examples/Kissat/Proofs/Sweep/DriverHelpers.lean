@@ -8,13 +8,13 @@ public import LeanQbe.T.Examples.Kissat.Spec.Sweep.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.PartHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper

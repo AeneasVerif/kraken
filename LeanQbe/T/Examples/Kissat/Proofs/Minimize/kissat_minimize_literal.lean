@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # `kissat_minimize_literal` FrameCalc WP Soundness (`Proofs.Minimize`)
@@ -143,9 +144,9 @@ public theorem kissat_minimize_literal_wp (Γ : Env)
       DfsMem hp h d_f rsns lvl ar ws2 R m_f → Q (false, ()) m_f :=
     fun d_f m_f hsi_f hm_f => dfs_false_post hQ hsi_f hm_f
   have hrsn_bd : ((root_lit >>> 1).setWidth 64 * 4#64).toNat / 4 < rsns.length := by
-    have := hpre.lit_lt; have := hb.rsns_len; rw [← bv32_lshr_1] at *; bv_omega
+    have := hpre.lit_lt; have := hb.rsns_len; rw [← Common.bv32_shr1_toNat] at *; bv_omega
   have hrl_lvl_bd : ((root_lit >>> 1).setWidth 64 * 4#64).toNat / 4 < lvl.length := by
-    have := hpre.lit_lt; have := hb.lvl_len; rw [← bv32_lshr_1] at *; bv_omega
+    have := hpre.lit_lt; have := hb.lvl_len; rw [← Common.bv32_shr1_toNat] at *; bv_omega
   unfold Func.wp kissat_minimize_literal_body
   dsimp only [kissat_minimize_literal_body]
   sym =>
@@ -361,12 +362,12 @@ public theorem kissat_minimize_literal_wp (Γ : Env)
                       · ftactic =>
                           have hrl_lvl_v : (root_lit >>> 1).toNat < lvl.length := by
                             have := hpre.lit_lt; have := hb.lvl_len
-                            rw [← bv32_lshr_1] at *; omega
+                            rw [← Common.bv32_shr1_toNat] at *; omega
                           have hrl_ss :
                               ((lvl[(root_lit >>> 1).toNat]'hrl_lvl_v).setWidth 64 * 4#64
                                 ).toNat / 4 < ws2.length := by
                             have h_eq : lvl[(root_lit >>> 1).toNat]?.getD 0#32 =
-                                lvl[root_lit.toNat / 2]?.getD 0#32 := by rw [bv32_lshr_1]
+                                lvl[root_lit.toNat / 2]?.getD 0#32 := by rw [Common.bv32_shr1_toNat]
                             rw [List.getElem?_eq_getElem hrl_lvl_v, Option.getD_some] at h_eq
                             have hlt_cv : (lvl[root_lit.toNat / 2]?.getD 0#32).toNat <
                                 h.cur_vars.toNat := by

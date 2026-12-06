@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Deps
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Memory, Call Wrappers & Exit Helpers for `kissat_walk_run`
@@ -918,7 +919,7 @@ private theorem walk_false_lit_entailed {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hcl0 : h.cur_level = 0#64) {l : Nat} (hlt : l < 2 * h.cur_vars.toNat)
     (hfals : vs.values[l]?.getD 0#8 = 0xFF#8) :
     (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]) := by
-  have hl1 : l ^^^ 1 < 2 * h.cur_vars.toNat := by grind [Dense.nat_xor1_div2]
+  have hl1 : l ^^^ 1 < 2 * h.cur_vars.toNat := by grind [Proofs.Common.nat_xor1_div2]
   have h1 := (hw.vals_neg_iff l hlt).mp hfals
   have hcl : h.cur_level.toNat = 0 := by rw [hcl0]; rfl
   have hle := hw.vals_lvl_le _ hl1 h1

@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_extend_stack` (`Proofs.Extend.kissat_extend_stack`)
@@ -28,6 +29,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Extend
 open LeanQbe.T.Examples.Kissat.Src.Extend
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem extend_stack_compact_fill
     {Γ : Env} {Q : Cont []} {X : XPost}

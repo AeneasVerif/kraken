@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Deduce
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-! WP Soundness Proof for `kissat_deduce_first_uip_clause` against `deduceFirstUipSpec`. -/
 
@@ -27,6 +28,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
 open LeanQbe.T.Examples.Kissat.Src.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private abbrev dedOp64 (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64)
     (k : Val i64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=

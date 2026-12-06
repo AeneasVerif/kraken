@@ -12,7 +12,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.SimHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
@@ -21,6 +22,7 @@ import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # V2 Cone Extraction Invariants & Pure Transitions (`Proofs.Sweep.ConeBase`)
@@ -50,6 +52,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Sweep
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Forward
 open LeanQbe.T.Examples.Kissat.Proofs.Kitten
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Header State, Read-Only Framing, `ArrLensOk`, & `ArrSet` Helpers -/
 

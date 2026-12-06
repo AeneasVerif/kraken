@@ -14,7 +14,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WitnessHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.ArenaSplitHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
@@ -22,7 +21,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Inner-Step AST Blocks & WP Lemmas (`Proofs.PropSearch.InnerHelpers`)
@@ -60,8 +59,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+open LeanQbe.T.Examples.Kissat.Proofs.Common
+open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open scoped LeanQbe.T.FC
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
@@ -245,7 +245,7 @@ public theorem bv64_idx_add_toNat {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^
 public theorem bv64_add_u32_toNat {a : BitVec 64} {b : BitVec 32}
     (h : a.toNat + b.toNat < 2 ^ 64) :
     (a + b.setWidth 64).toNat = a.toNat + b.toNat := by
-  rw [bv64_add_toNat (by rw [Dense.bv32_setWidth64_toNat]; exact h), Dense.bv32_setWidth64_toNat]
+  rw [bv64_add_toNat (by rw [Common.bv32_setWidth64_toNat]; exact h), Common.bv32_setWidth64_toNat]
 
 public theorem bv64_mul4_toNat {a : BitVec 64} (h : 4 * a.toNat < 2 ^ 64) :
     (a * 4#64).toNat = 4 * a.toNat := by
@@ -1123,8 +1123,8 @@ public theorem maxLvlExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64
                       cr32.toNat + 3 + bi.toNat := by
                     have := cr32.isLt
                     have h3 := bv64_add3_toNat (a := cr32.setWidth 64)
-                      (by rw [Dense.bv32_setWidth64_toNat]; omega)
-                    rw [Dense.bv32_setWidth64_toNat] at h3
+                      (by rw [Common.bv32_setWidth64_toNat]; omega)
+                    rw [Common.bv32_setWidth64_toNat] at h3
                     exact (bv64_add_toNat (a := cr32.setWidth 64 + 3#64) (b := bi)
                       (by rw [h3]; omega)).trans (by rw [h3])
                   have har_lt : ((cr32.setWidth 64 + 3#64) + bi).toNat < ar.length := by
@@ -1338,17 +1338,17 @@ public theorem replScanPhaseExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
           have hrepl_lt : repl.toNat < 2 * cv := by
             rw [hrepl_eq]; exact hlits_bd ri.toNat hlo hri_lt
           have hvr_lt : (repl.setWidth 64).toNat < vals.length := by
-            rw [Dense.bv32_setWidth64_toNat]; omega
+            rw [Common.bv32_setWidth64_toNat]; omega
           let vr := vals[(repl.setWidth 64).toNat]'hvr_lt
           have hvr_raw : vr = vals[(ar[cbase.toNat + ri.toNat]'(by omega)).toNat]'(by
-              rw [← hrepl_raw, ← Dense.bv32_setWidth64_toNat repl]; exact hvr_lt) := by
-            dsimp only [vr]; congr 1; rw [Dense.bv32_setWidth64_toNat, hrepl_raw]
+              rw [← hrepl_raw, ← Common.bv32_setWidth64_toNat repl]; exact hvr_lt) := by
+            dsimp only [vr]; congr 1; rw [Common.bv32_setWidth64_toNat, hrepl_raw]
           have hvr_eq : vr = vals[repl.toNat]?.getD 0#8 := by
             dsimp only [vr]
             rw [List.getElem?_eq_getElem
-                (by rw [Dense.bv32_setWidth64_toNat] at hvr_lt; exact hvr_lt),
+                (by rw [Common.bv32_setWidth64_toNat] at hvr_lt; exact hvr_lt),
               Option.getD_some]
-            have hw : (repl.setWidth 64).toNat = repl.toNat := Dense.bv32_setWidth64_toNat repl
+            have hw : (repl.setWidth 64).toNat = repl.toNat := Common.bv32_setWidth64_toNat repl
             simp only [hw]
           have hdom := hvals_dom repl.toNat hrepl_lt
           rw [← hvr_eq] at hdom
@@ -1357,7 +1357,7 @@ public theorem replScanPhaseExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
             · ftactic =>
                 have hc_raw : (0#32).sle (BitVec.signExtend 32
                     (vals[(ar[cbase.toNat + ri.toNat]'(by omega)).toNat]'(by
-                      rw [← hrepl_raw, ← Dense.bv32_setWidth64_toNat repl]; exact hvr_lt))) =
+                      rw [← hrepl_raw, ← Common.bv32_setWidth64_toNat repl]; exact hvr_lt))) =
                     true := by assumption
                 rw [← hvr_raw] at hc_raw
                 have hsge := (bv8_sge0_true_iff hdom).mp hc_raw
@@ -1375,7 +1375,7 @@ public theorem replScanPhaseExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
             · ftactic =>
                 have hc_raw : (0#32).sle (BitVec.signExtend 32
                     (vals[(ar[cbase.toNat + ri.toNat]'(by omega)).toNat]'(by
-                      rw [← hrepl_raw, ← Dense.bv32_setWidth64_toNat repl]; exact hvr_lt))) =
+                      rw [← hrepl_raw, ← Common.bv32_setWidth64_toNat repl]; exact hvr_lt))) =
                     false := by assumption
                 have hc_f : (0#32).sle (BitVec.signExtend 32 vr) = false := by
                   rwa [hvr_raw]
@@ -1469,5 +1469,26 @@ public theorem replScanExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
         rfl (Nat.le_of_lt hsrch_lt) (Nat.le_refl _)
         hcbase_max hcsz_bd (fun k _ hk2 => hlits_bd k hk2) hvals_bd hvals_dom hm
         fun ri repl found ht hf => hJ2 (ri, repl, found) ⟨ht, hf⟩
+
+
+/-- Register state of the `7`-argument inner watch scan loop (`J_322`). -/
+public structure PropInnerState where
+  tend : BitVec 64
+  unass : BitVec 64
+  unfl : BitVec 64
+  ticks : BitVec 64
+  p : BitVec 64
+  q : BitVec 64
+  di : BitVec 64
+  deriving DecidableEq, Repr
+
+/-- Tuple projection of `PropInnerState` matching `J_322`'s C0 block signature. -/
+@[expose] public def PropInnerState.proj (st : PropInnerState) :
+    Tup Val [i64, i64, i64, i64, i64, i64, i64] :=
+  (st.tend, st.unass, st.unfl, st.ticks, st.p, st.q, st.di, ())
+
+/-- Termination measure for `J_322` (`end_v - p`). -/
+@[expose] public def PropInnerState.measure (end_v : Nat) (st : PropInnerState) : Nat :=
+  end_v - st.p.toNat
 
 end LeanQbe.T.Examples.Kissat.Proofs.PropSearch

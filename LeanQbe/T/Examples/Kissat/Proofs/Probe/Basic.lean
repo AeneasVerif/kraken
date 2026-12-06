@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Transitive.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

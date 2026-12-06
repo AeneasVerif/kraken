@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_remove_duplicated_binaries`
@@ -1127,10 +1128,10 @@ public theorem kissat_remove_duplicated_binaries_wp_framed (Γ : Env)
               let offv : BitVec 64 := BitVec.setWidth 64 vsL.watch_vec[2 * l.toNat]
               let szv : BitVec 64 := BitVec.setWidth 64 vsL.watch_vec[2 * l.toNat + 1]
               have hoff_n : offv.toNat = watchOff vsL.watch_vec l.toNat := by
-                dsimp only [offv]; rw [Dense.bv32_setWidth64_toNat]
+                dsimp only [offv]; rw [Common.bv32_setWidth64_toNat]
                 unfold watchOff; rw [List.getElem?_eq_getElem h2l_lt, Option.getD_some]
               have hsz_n : szv.toNat = watchSize vsL.watch_vec l.toNat := by
-                dsimp only [szv]; rw [Dense.bv32_setWidth64_toNat]
+                dsimp only [szv]; rw [Common.bv32_setWidth64_toNat]
                 unfold watchSize; rw [List.getElem?_eq_getElem h2l1_lt, Option.getD_some]
               have hend_n : (offv + szv).toNat = offv.toNat + szv.toNat := by
                 rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt (by rw [hoff_n, hsz_n]; omega)
@@ -1138,7 +1139,7 @@ public theorem kissat_remove_duplicated_binaries_wp_framed (Γ : Env)
                   (vsL.watch_vec[2 * l.toNat].toNat + vsL.watch_vec[2 * l.toNat + 1].toNat) %
                     2 ^ 64 := by
                 rw [BitVec.toNat_add]; dsimp only [offv, szv]
-                rw [Dense.bv32_setWidth64_toNat, Dense.bv32_setWidth64_toNat]
+                rw [Common.bv32_setWidth64_toNat, Common.bv32_setWidth64_toNat]
               have hl_fl_lt : (l >>> 1#64).toNat < vsL.flags.length :=
                 dedup_shr1_lt l (by decide) (by omega)
               sym =>
@@ -1245,7 +1246,7 @@ public theorem kissat_remove_duplicated_binaries_wp_framed (Γ : Env)
                             have hot_lt0 : ot.toNat < 2 * h0.cur_vars.toNat := by
                               rw [← hcvL]; exact hot_lt
                             have hot_zext : (BitVec.setWidth 64 ot).toNat = ot.toNat :=
-                              Dense.bv32_setWidth64_toNat ot
+                              Common.bv32_setWidth64_toNat ot
                             have hrem_p1 : DenseWatchSliceOk F_cur hL.cur_vars.toNat
                                 hL.arena_len.toNat vsL.arena vsL.watch_stk l.toNat
                                 (p + 1).toNat ((offv + szv).toNat - (p + 1).toNat) := by

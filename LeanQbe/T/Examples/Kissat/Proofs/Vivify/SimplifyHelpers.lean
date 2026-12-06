@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.SortHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto

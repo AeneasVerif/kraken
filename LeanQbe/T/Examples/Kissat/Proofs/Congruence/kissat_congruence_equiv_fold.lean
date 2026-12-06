@@ -16,7 +16,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 

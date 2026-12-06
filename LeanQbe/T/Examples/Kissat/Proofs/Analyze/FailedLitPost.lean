@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.FailedLitTheory
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc Helpers for `kissat_analyze_failed_literal` — Part 0 (`FailedLitSteps0.lean`)
@@ -33,6 +34,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Focused Memory View & Shared Pure Helpers -/
 
@@ -449,7 +451,7 @@ private theorem fl_post_assign_step_wp {Γ Q X}
   have hmv_k : h_k.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hinv_k.cfg
   have hk_tmp : k.toNat < vs_k.tmp_lits.length := by rw [hinv_k.len.tmp_lits_len, hmv_k]; omega
   have hk_mod4 : (k * 4#64).toNat % 4 = 0 := fl_bv64_mul4_mod4 (by omega)
-  have hk_div4 : (k * 4#64).toNat / 4 = k.toNat := bv64_mul4_div4 (by omega)
+  have hk_div4 : (k * 4#64).toNat / 4 = k.toNat := bv64_mul4_div4_mul (by omega)
   let u := vs_k.tmp_lits[k.toNat]'hk_tmp
   have hu_eq : u.toNat = (tmp_t[k.toNat]?.getD 0#32).toNat := by
     have hk_t : k.toNat < tmp_t.length := by rw [← hinv_k.tmp]; exact hk_tmp
@@ -523,7 +525,7 @@ private theorem fl_post_assign_step_wp {Γ Q X}
                     simpa only [hu_get, hu_z64] using h1
                   have hu_z : vs_k.values[u.toNat]?.getD 0#8 = 0#8 := by
                     rw [List.getElem?_eq_getElem hu_val', Option.getD_some]
-                    exact (bv8_sext32_eq0_iff _).mp heq0
+                    exact (bv8_sext32_eq0_iff_all _).mp heq0
                   have hte_lt : h_k.trail_end.toNat < h_k.max_vars.toNat := by
                     have := failedLitOtfs_trail_end_lt_of_unassigned
                       hinv_k.sp.toFailedLitOtfsCoreInvW hu_lt hu_z
@@ -755,7 +757,7 @@ public theorem fl_post_loop_wp {Γ Q X}
         have hucnt_mod4 : (ucnt_f * 4#64).toNat % 4 = 0 := fl_bv64_mul4_mod4 (by omega)
         have hucnt_idx : ucnt_f.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ucnt_f.toNat :=
           idx_mul4_div4 (by omega)
-        have hucnt1_to : (ucnt_f + 1).toNat = ucnt_f.toNat + 1 := bv64_add1_toNat hucnt_lt
+        have hucnt1_to : (ucnt_f + 1).toNat = ucnt_f.toNat + 1 := bv64_add1_toNat_lt hucnt_lt
         dsimp only [FlFocusMem] at hm_f
         sym =>
           fsteps_nogrp
@@ -833,7 +835,7 @@ public theorem fl_post_loop_wp {Γ Q X}
                               · ftactic =>
                                   have hk_lt : k.toNat < (ucnt_f + 1).toNat := by assumption
                                   have hk1 : (k + 1).toNat = k.toNat + 1 :=
-                                    bv64_add1_toNat (by omega)
+                                    bv64_add1_toNat_lt (by omega)
                                   exact fl_post_assign_step_wp hAssign hpre.lengths.max_vars_lt
                                     hcv_le hucnt_lt hucnt1_to hk_lt hbp.m6 hbp.ext_w2a htmp_t
                                     hinv_k hm_k

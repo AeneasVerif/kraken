@@ -10,6 +10,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Add-Clause & Post-Add-Clause Phases for `kissat_learn_clause` (`Proofs.Learn.LearnClausePost`)
@@ -39,6 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. `kissat_new_clause` Call Wrapper (`learn_add_call_wp`) -/
 

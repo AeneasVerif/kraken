@@ -10,7 +10,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -44,6 +45,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Post-Copy QBE AST Shorthands -/
 

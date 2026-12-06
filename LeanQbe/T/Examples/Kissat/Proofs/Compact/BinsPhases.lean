@@ -13,6 +13,7 @@ public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Binary-Watch Compaction Phase Helpers (`Proofs.Compact.BinsPhases`)
@@ -32,6 +33,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Src.Compact
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 public theorem bv64_mul4_eq {x : BitVec 64} (h : 4 * x.toNat < 2 ^ 64) :
     (x * 4#64).toNat / 4 = x.toNat :=
@@ -235,7 +237,7 @@ private theorem kissat_compact_binaries_post_p {Γ : Env} {Q : Post []} {X : XPo
   unfold dimacsBound at hmx hwc
   have hov_le : old_cv.toNat ≤ h.max_vars.toNat := hcv_eq ▸ hcv_le
   have hl1_eq : (l + 1#64).toNat = l.toNat + 1 := bv64_add1_toNat (by omega)
-  have h2l_eq : (l <<< (1 : Nat)).toNat = 2 * l.toNat := bv64_shl1_toNat (by omega)
+  have h2l_eq : (l <<< (1 : Nat)).toNat = 2 * l.toNat := bv64_shl1_bv_toNat (by omega)
   have h2l1_eq : (l <<< (1 : Nat) + 1#64).toNat = 2 * l.toNat + 1 :=
     bv64_shl1_add1_nat (by omega)
   have h2l_lt : 2 * l.toNat < wvecL.length := by omega

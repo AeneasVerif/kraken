@@ -21,6 +21,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_vivify_instantiate` (`Proofs.Vivify.kissat_vivify_instantiate`)
@@ -40,10 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack open LeanQbe.T.Examples.Kissat.Spe
 open LeanQbe.T.Examples.Kissat.Spec.Dense open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Tiers open LeanQbe.T.Examples.Kissat.Spec.Vivify
 open LeanQbe.T.Examples.Kissat.Src.Vivify open LeanQbe.T.Examples.Kissat.Proofs.Dense
-open LeanQbe.T.Examples.Kissat.Proofs.Forward
-
-private theorem inst_lshr1 (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+open LeanQbe.T.Examples.Kissat.Proofs.Forward open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem inst_kp_false_lvl0 {vals : List (BitVec 8)} {lvl : List (BitVec 32)}
     {lit cl v : BitVec 32} (hdom : vals[cl.toNat]?.getD 0#8 = 0#8 ∨
@@ -177,7 +175,7 @@ private theorem inst_bin_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp ar_
         have hcl_lt : cl.toNat < 2 * h.cur_vars.toNat := by
           have := hlits_lt ki.toNat hlt_ki; rwa [hcl_get] at this
         have hcl_v : cl.toNat < vals.length := by omega
-        have hcl_l : (cl >>> 1#32).toNat < lvl.length := by rw [inst_lshr1]; omega
+        have hcl_l : (cl >>> 1#32).toNat < lvl.length := by rw [bv32_lshr1_toNat]; omega
         have hcl_l2 : cl.toNat / 2 < lvl.length := by omega
         have hki1 : (ki + 1#32).toNat = ki.toNat + 1 := by bv_omega
         refine wp_join_group (ts := [i32, i32]) (fun (b0', b1', ()) mo => mo = m ∧
@@ -600,7 +598,7 @@ private theorem inst_filter_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp 
         have hcl_lt : cl.toNat < 2 * h.cur_vars.toNat := by
           have := hlits_lt ki.toNat hlt_ki; rwa [hcl_get] at this
         have hcl_v : cl.toNat < vals.length := by omega
-        have hcl_l : (cl >>> 1#32).toNat < lvl.length := by rw [inst_lshr1]; omega
+        have hcl_l : (cl >>> 1#32).toNat < lvl.length := by rw [bv32_lshr1_toNat]; omega
         have hcl_l2 : cl.toNat / 2 < lvl.length := by omega
         have hki1 : (ki + 1#32).toNat = ki.toNat + 1 := by bv_omega
         refine wp_join_group (ts := [i32])
@@ -2426,7 +2424,7 @@ public theorem kissat_vivify_instantiate_wp (Γ : Env)
         have hlvl_len : vs.level.length = h.max_vars.toNat := hlen .level (by decide)
         have hrsn_len : vs.reason.length = h.max_vars.toNat := hlen .reason (by decide)
         have hlit_v : lit.toNat < vs.values.length := by omega
-        have hlit_div : (lit >>> 1#32).toNat = lit.toNat / 2 := inst_lshr1 lit
+        have hlit_div : (lit >>> 1#32).toNat = lit.toNat / 2 := bv32_lshr1_toNat lit
         have hlit_l : (lit >>> 1#32).toNat < vs.level.length := by omega
         have hlit_r : (lit >>> 1#32).toNat < vs.reason.length := by omega
         have hfdec_mem0 := inst_dec_neg_mem_of_hdec hw hfd (hdec hcur_eq)

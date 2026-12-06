@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_analyze_reason
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_analyze_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_record_glue_used
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Helpers for `kissat_analyze_reason` (`Proofs.Deduce.AnalyzeReasonHelpers`)
@@ -32,6 +33,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure BitVec, Header, List & `AnalyzeRsnOk` Bridges -/
 

@@ -33,6 +33,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Small-Footprint & Framed Callee Contracts for `Proofs.Substitute` (`Proofs.Substitute.Deps`)
@@ -68,6 +69,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Extend
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
 open LeanQbe.T.Examples.Kissat.Proofs.Dense

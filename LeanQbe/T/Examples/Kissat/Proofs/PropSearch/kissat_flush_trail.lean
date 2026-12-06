@@ -14,11 +14,12 @@ public import LeanQbe.T.Examples.Kissat.Src.PropSearch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WitnessHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_flush_trail` (`Proofs.PropSearch.kissat_flush_trail`)

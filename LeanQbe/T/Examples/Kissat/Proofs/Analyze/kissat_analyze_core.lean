@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.CoreDeps
 import LeanQbe.T.Examples.Kissat.Proofs.Analyze.AnalyzeCoreSteps
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_analyze_core` (`Proofs.Analyze.kissat_analyze_core`)
@@ -37,6 +38,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-- Parametric framed `Func.wp` proof for `Src.Analyze.kissat_analyze_core_body`. -/
 public theorem kissat_analyze_core_wp_framed (Γ : Env)
@@ -111,7 +113,7 @@ public theorem kissat_analyze_core_wp_framed (Γ : Env)
                 have hit_lt : iter.toNat < iter_lim.toNat := by
                   have h1' : iter.toNat < (h.cur_vars + 64#64).toNat := by assumption
                   exact h1'
-                have hit1_to : (iter + 1#64).toNat = iter.toNat + 1 := bv64_add1_toNat hit_lt
+                have hit1_to : (iter + 1#64).toNat = iter.toNat + 1 := bv64_add1_toNat_lt hit_lt
                 refine wp_call_of_spec _ _ (hOneLit (hp, PUnit.unit) m1 _ _
                   ⟨F0, F_cur, cut1, h1, ext1, vs1, R, hcut1, hlp1, hcf1, hm1, ?_⟩)
                 intro ol h2 vs2 m2 hcfg2 hol hcv2 hfl2 hgu2 h20_2 h1_2 h2_2 h0_2 hm2

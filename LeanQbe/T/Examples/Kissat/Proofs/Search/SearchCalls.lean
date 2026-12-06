@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!

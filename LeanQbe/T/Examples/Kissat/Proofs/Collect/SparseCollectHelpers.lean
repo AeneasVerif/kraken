@@ -12,7 +12,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_clauses_rang
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectPhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectSweepStep
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Post-Flush, Reason-Scan, & Keep-Step Helpers (`Proofs.Collect.SparseCollectHelpers`)
@@ -38,6 +39,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pre-Sweep & Post-Flush Helpers -/
 

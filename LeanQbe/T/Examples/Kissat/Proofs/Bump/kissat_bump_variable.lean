@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_bump_variable` (`Proofs.Bump.kissat_bump_variable`)
@@ -26,13 +27,14 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Bump
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Src.Bump
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Bump
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-- Framed WP soundness proof for `kissat_bump_variable`. -/
 public theorem kissat_bump_variable_wp_framed (Γ : Env)

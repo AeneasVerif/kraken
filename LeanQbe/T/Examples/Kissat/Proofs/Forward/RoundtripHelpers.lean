@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Deps
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Pure Helpers for `kissat_forward_dense_roundtrip` (`Proofs.Forward.RoundtripHelpers`)
@@ -27,6 +28,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Forward
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Header Normalization & Bounds Helpers -/

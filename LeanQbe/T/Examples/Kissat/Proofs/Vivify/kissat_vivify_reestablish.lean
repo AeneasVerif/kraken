@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_vivify_reestablish`
@@ -46,7 +47,7 @@ private theorem reest_vals_ne0_lvl_le {h : FullHdr} {vs : ArrVals}
   · exact hbti.vals_lvl_le l hl h1
   · have h1 := (hbti.vals_neg_iff l hl).mp hff
     have hlv := hbti.vals_lvl_le (l ^^^ 1) (xor1_lt_two_mul hl) h1
-    rwa [Clause.nat_xor1_div2] at hlv
+    rwa [Common.nat_xor1_div2] at hlv
 
 private theorem reest_backtrackOk {h : FullHdr} {vs : ArrVals} {tlvl : BitVec 64}
     (hmv : h.max_vars.toNat < 2 * dimacsBound) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)

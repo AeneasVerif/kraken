@@ -12,6 +12,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_clauses_rang
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.FlushBinHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Phase Invariants & Bridges for `kissat_sparse_collect_impl`
@@ -34,6 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Collect
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 

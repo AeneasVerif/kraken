@@ -14,10 +14,11 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_try_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_update_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 
 /-!
 # Helpers for `kissat_factor` (`Proofs.Factor.FactorTopHelpers`)

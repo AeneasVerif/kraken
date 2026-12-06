@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # `c0_sat` & Shared Resolution-Loop Invariants for `kissat_eliminate_variable`
@@ -39,6 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. `c0_sat` Sub-Block Expressions (`@[expose] public def`) -/
 
@@ -280,9 +282,6 @@ public structure EvSideBounds (F_cur : List (List Nat)) (r_off : BitVec 64)
   b_ok : ∀ j < b_n.toNat,
     BveSlotOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs2.arena (a_lit.toNat ^^^ 1)
       (vsG.scratch_buf[b_off.toNat + j]?.getD 0#32)
-
-public theorem nat_xor1_xor1 (n : Nat) : (n ^^^ 1) ^^^ 1 = n := by
-  apply Nat.eq_of_testBit_eq; intro k; simp [Nat.testBit_xor]
 
 public theorem nat_two_mul_xor1 (n : Nat) : (2 * n) ^^^ 1 = 2 * n + 1 := by
   apply Nat.eq_of_testBit_eq; intro k

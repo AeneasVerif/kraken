@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.FailedLitSteps1
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_analyze_failed_literal`
@@ -35,6 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure Helpers for Early Exit & Unit Recording -/
 
@@ -91,7 +93,7 @@ private theorem fl_unit_push_ok {F_cur : List (List Nat)} {cut : Nat}
     rw [hsng, htrl_t'] at hact_t'_0; rwa [hunit_to]
   have hunit_lt : (lit' ^^^ 1#32).toNat < 2 * h.cur_vars.toNat := by
     rw [hunit_to]; exact litNeg_lt_two_mul hlit'_lt
-  have huc1 : (ucnt + 1#64).toNat = ucnt.toNat + 1 := bv64_add1_toNat huc_lt
+  have huc1 : (ucnt + 1#64).toNat = ucnt.toNat + 1 := bv64_add1_toNat_lt huc_lt
   have hok2 := fl_stateOk_set_tmp hok_lp
     (tmp' := vs_lp.tmp_lits.set ucnt.toNat (lit' ^^^ 1#32))
     (by rw [List.length_set, hok_lp.len.tmp_lits_len, hmv_lp])
@@ -243,7 +245,7 @@ private theorem fl_unit_push_wp {Γ Q X} {F : BitVec 64 → FullHdr → Mem 64 �
         have huc_tmp : ucnt.toNat < vs_lp.tmp_lits.length := by
           rw [hok_lp.len.tmp_lits_len, hmv_lp]; omega
         have huc_mod4 : (ucnt * 4#64).toNat % 4 = 0 := fl_bv64_mul4_mod4 (by omega)
-        have huc_div4 : (ucnt * 4#64).toNat / 4 = ucnt.toNat := bv64_mul4_div4 (by omega)
+        have huc_div4 : (ucnt * 4#64).toNat / 4 = ucnt.toNat := bv64_mul4_div4_mul (by omega)
         dsimp only
         sym =>
           fsteps_nogrp

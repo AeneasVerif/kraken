@@ -9,6 +9,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Canonical WP Proof for `kissat_reorder_impl` (`Proofs.Reorder.kissat_reorder_impl`)
@@ -38,6 +39,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Reorder
 open LeanQbe.T.Examples.Kissat.Src.Reorder
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_add1_toNat bv64_mul4_div4
 
 /-- Re-associate right-nested `fsteps_nogrp` heap back to `ReorderFlatMem` in O(1) heartbeats. -/
 private theorem reorderFlatMem_of_rassoc {hp : BitVec 64} {h : FullHdr} {vs0 : ArrVals}
@@ -143,7 +145,7 @@ private theorem reorder_loop3_watch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have htmk_len := hok.tmk_len
   have htrc_len := hok.trc_len
   have hnlits : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat :=
-    bv64_shl1_toNat (by omega)
+    bv64_shl1_lt63_toNat (by omega)
   have hlvar_lt : (lit >>> (1#64 : BitVec 64)).toNat < h.cur_vars.toNat := by
     change (lit >>> (1 : Nat)).toNat < h.cur_vars.toNat
     rw [bv64_lshr1_toNat]; omega
@@ -368,7 +370,7 @@ private theorem reorder_loop34_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have htmk_len := hok.tmk_len
   have htrc_len := hok.trc_len
   have hnlits : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat :=
-    bv64_shl1_toNat (by omega)
+    bv64_shl1_lt63_toNat (by omega)
   dsimp only [reorderLoop34Expr, reorderAfter1Expr, reorderLoop1Expr, kissat_reorder_impl_body,
     eSkipLet, eLet64, eLd64, eJnzT, eJnzE, eGrpBody1, eGrpHead1, Blocks.get, ↓reduceDIte]
   refine wp_while_state1 (fun lit : BitVec 64 => lit)
@@ -409,7 +411,7 @@ private theorem reorder_loop34_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 fsteps_nogrp
                 · ftactic =>
                     have hsh_lit : (lit <<< (1 : Nat)).toNat = 2 * lit.toNat :=
-                      bv64_shl1_toNat (by omega)
+                      bv64_shl1_lt63_toNat (by omega)
                     let offN : Nat := (vs0.watch_vec[2 * lit.toNat]'(by omega)).toNat
                     let wszN : Nat := (vs0.watch_vec[2 * lit.toNat + 1]'(by omega)).toNat
                     let wend : Nat := offN + wszN

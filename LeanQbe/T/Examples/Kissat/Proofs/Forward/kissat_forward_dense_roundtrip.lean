@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_forward_dense_roundtrip`
@@ -882,11 +883,11 @@ public theorem kissat_forward_dense_roundtrip_wp_framed (Γ : Env) (F : FwdExtra
                               let szv := (wvec1[2 * l.toNat + 1]'h1_lt).setWidth 64
                               have hoff_eq : offv.toNat = watchOff wvec1 l.toNat := by
                                 dsimp only [offv]; unfold watchOff
-                                rw [Dense.bv32_setWidth64_toNat, List.getElem?_eq_getElem h0_lt,
+                                rw [Common.bv32_setWidth64_toNat, List.getElem?_eq_getElem h0_lt,
                                   Option.getD_some]
                               have hsz_eq : szv.toNat = watchSize wvec1 l.toNat := by
                                 dsimp only [szv]; unfold watchSize
-                                rw [Dense.bv32_setWidth64_toNat, List.getElem?_eq_getElem h1_lt,
+                                rw [Common.bv32_setWidth64_toNat, List.getElem?_eq_getElem h1_lt,
                                   Option.getD_some]
                               have hws_bd : offv.toNat + szv.toNat ≤ wstk1.length := by
                                 have := hlay1.bounds l.toNat hl_lt

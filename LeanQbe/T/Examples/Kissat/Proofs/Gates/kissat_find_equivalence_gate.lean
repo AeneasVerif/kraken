@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Gates.BasicM8
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_find_equivalence_gate`
@@ -24,11 +25,12 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Gates
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Src.Gates
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-- Canonical FrameCalc WP proof for `kissat_find_equivalence_gate` via
 `kissat_find_equivalence_gate_dir`. -/

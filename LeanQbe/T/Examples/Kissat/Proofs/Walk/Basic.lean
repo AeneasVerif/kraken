@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Walk.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Decide.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
@@ -17,6 +16,8 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure, BitVec, `ArrSet` & Witness Helpers for `Proofs.Walk` (`Proofs.Walk.Basic`)
@@ -42,6 +43,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Decide
 open LeanQbe.T.Examples.Kissat.Spec.Forward
 open LeanQbe.T.Examples.Kissat.Spec.Walk
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Decide
 open LeanQbe.T.Examples.Kissat.Proofs.Clause

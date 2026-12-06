@@ -98,9 +98,6 @@ public theorem tr_vals_zero_of_domain {v : BitVec 8} {z : BitVec 32}
     v = 0#8 := by
   subst hz; rcases hdom with rfl | rfl | rfl <;> first | rfl | exact absurd heq (by decide)
 
-public theorem litNeg_lt_two_mul {l mv : Nat} (hl : l < 2 * mv) : (l ^^^ 1) < 2 * mv := by
-  change litNeg l < 2 * mv; rw [litNeg_eq]; grind
-
 public theorem tr_xor1_div2 (n : Nat) : (n ^^^ 1) / 2 = n / 2 :=
   litVar_litNeg n
 

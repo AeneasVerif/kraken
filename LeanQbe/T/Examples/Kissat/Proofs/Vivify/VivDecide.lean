@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Decision + `kissat_assign` Preservation for Vivify (`Proofs.Vivify.VivDecide`)
@@ -33,6 +34,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Vivify
 open LeanQbe.T.Examples.Kissat.Spec.Decide
 open LeanQbe.T.Examples.Kissat.Proofs.Decide
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-- `CoreWitnessInv` only reads `9` arrays and `7` header fields. -/
 public theorem viv_core_congr {F0 : CNF Nat} {F_cur : List (List Nat)} {h h' : FullHdr}

@@ -19,7 +19,6 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 
 /-!
 # Shard 3 Adapter Base Helpers (`Proofs.Full.Adapters3Base`)

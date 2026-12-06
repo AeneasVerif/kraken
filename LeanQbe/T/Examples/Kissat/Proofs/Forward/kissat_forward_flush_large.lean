@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_flush_large
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
 public import LeanQbe.T.Examples.Kissat.Src.Forward
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ElimVarHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Second-Half Callee Bridges & Resolvent Helpers for `kissat_eliminate_variable`
@@ -36,6 +37,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Forward
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Additional Carve Tags & Separation-Logic Reassociation Helpers -/
 

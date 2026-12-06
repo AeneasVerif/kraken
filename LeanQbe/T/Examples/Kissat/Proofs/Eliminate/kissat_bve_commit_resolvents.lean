@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_bve_commit_resolvents`
@@ -636,7 +637,7 @@ private theorem commit_after_copy {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hcv_eq : hL.cur_vars = h0.cur_vars := hst.frame.hdr.cur_vars
   have halA_n : hA.arena_len.toNat = hL.arena_len.toNat + 3 + nsz := by
     change (hL.arena_len + 3#64 + nsz_bv.setWidth 64).toNat = _
-    rw [BitVec.toNat_add, BitVec.toNat_add, Dense.bv32_setWidth64_toNat, hsz_eq]
+    rw [BitVec.toNat_add, BitVec.toNat_add, Common.bv32_setWidth64_toNat, hsz_eq]
     have h3 : (3#64 : BitVec 64).toNat = 3 := rfl
     rw [h3, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   have hbits := elim_arenaHdrWord_bits 0#32 false
@@ -2080,7 +2081,7 @@ public theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
                         rw [BitVec.toNat_add]; simp; omega
                       have hp_next_n : (p + 1#64 + (vs0.scratch_buf[p.toNat]).setWidth 64).toNat =
                           p.toNat + 1 + sz := by
-                        rw [BitVec.toNat_add, hp1_n, Dense.bv32_setWidth64_toNat, hsz_eq]
+                        rw [BitVec.toNat_add, hp1_n, Common.bv32_setWidth64_toNat, hsz_eq]
                         exact Nat.mod_eq_of_lt (by omega)
                       have hmFlt0 := commit_carve_flt hcfgL hmL
                       rw [hscr_L] at hmFlt0; clear hmL

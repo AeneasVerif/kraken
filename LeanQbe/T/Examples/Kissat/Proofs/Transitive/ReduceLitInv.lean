@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Outer, Compaction, and BFS Invariants for `kissat_transitive_reduce_literal`
@@ -26,6 +28,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Transitive
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem watchSlice_ne_sentinel {F_cur : List (List Nat)} {cv alen : Nat}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}

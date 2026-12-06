@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_eagerly_subsume_last_learned`
@@ -35,6 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Src.Learn
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private structure EsubSt where
   ag : BitVec 64
@@ -338,7 +340,7 @@ private theorem esub_phase34_wp {Γ : Env} {Q : Post []} {X : XPost}
                     have hk_pos : 0 < kv.toNat := by assumption
                     have hk1_lt : kv.toNat - 1 < llk.length := by omega
                     have hk_lt : kv.toNat < llk.length := by omega
-                    have hk_sub : (kv - 1#64).toNat = kv.toNat - 1 := bv64_sub1_toNat hk_pos
+                    have hk_sub : (kv - 1#64).toNat = kv.toNat - 1 := bv64_sub1_toNat_of_pos hk_pos
                     sym =>
                       fsteps_nogrp
                       ftactic =>
@@ -775,7 +777,7 @@ private theorem esub_loop2b_wp {Γ : Env} {Q : Post []} {X : XPost} {J : Cont [.
           have hrj_lt : rj.toNat < csz.toNat := by assumption
           have hrj_ar : cr.toNat + 3 + rj.toNat < st2.ar.length := by omega
           have hrj1 : (rj + 1).toNat = rj.toNat + 1 :=
-            bv32_add1_toNat (by have := csz.isLt; omega)
+            bv32_add1_bv_toNat (by have := csz.isLt; omega)
           have hrj_idx : ((cr.setWidth 64 + 3#64 + rj.setWidth 64) * 4#64).toNat / 4 =
               cr.toNat + 3 + rj.toNat := by
             have := cr.isLt; have := rj.isLt; bv_omega
@@ -1084,7 +1086,7 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
                                                         hng _ hlit_mem
                                                       omega
                                                     have hj1 : (jv + 1#32).toNat = jv.toNat + 1 :=
-                                                      bv32_add1_toNat
+                                                      bv32_add1_bv_toNat
                                                         (by have := csz.isLt; omega)
                                                     refine wp_join_state (ts := [i64, i64])
                                                       (fun st : BitVec 64 × BitVec 64 =>

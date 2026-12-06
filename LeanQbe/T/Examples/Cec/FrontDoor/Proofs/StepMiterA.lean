@@ -7,8 +7,7 @@ module
 public import LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Inv
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Common
-public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Header
-public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.ParseAigerEnd
+public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiterCommon
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
@@ -40,57 +39,9 @@ open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
 
-private theorem align8_bv64_mask (x : BitVec 64) :
-    (x &&& 0xFFFFFFFFFFFFFFF8#64) = (x >>> 3) <<< 3 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
-  have hmask : ∀ k < 64, (0xFFFFFFFFFFFFFFF8#64 : BitVec 64).getLsbD k = decide (3 ≤ k) := by
-    decide
-  rw [hmask i hi]
-  by_cases h3 : i < 3
-  · have hd : decide (3 ≤ i) = false := decide_eq_false (by omega)
-    simp [hd, h3]
-  · have hge : 3 ≤ i := by omega
-    have hd : decide (3 ≤ i) = true := decide_eq_true hge
-    have hlt : ¬ i < 3 := by omega
-    have hi3 : 3 + (i - 3) = i := by omega
-    simp [hd, hlt, hi, hi3]
-
-public theorem align8_bv64 (k : Nat) (hk : k + 7 < 2 ^ 64) :
-    (BitVec.ofNat 64 k + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64 = BitVec.ofNat 64 (align8Nat k) := by
-  rw [align8_bv64_mask]
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_add,
-    BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt (by omega : k < 2 ^ 64), Nat.mod_eq_of_lt (by omega : 7 < 2 ^ 64),
-    Nat.mod_eq_of_lt hk]
-  have hDiv : (k + 7) >>> 3 = (k + 7) / 8 := Nat.shiftRight_eq_div_pow _ 3
-  have hMul : ((k + 7) / 8) <<< 3 = ((k + 7) / 8) * 8 := by
-    rw [Nat.shiftLeft_eq, show (2 ^ 3 : Nat) = 8 by decide]
-  rw [hDiv, hMul]
-  have hLt : ((k + 7) / 8) * 8 < 2 ^ 64 := by omega
-  have hLt2 : align8Nat k < 2 ^ 64 := by unfold align8Nat; omega
-  rw [Nat.mod_eq_of_lt hLt, Nat.mod_eq_of_lt hLt2]
-  unfold align8Nat; rfl
-
-public theorem fdRd32At_drop_zero (bs : List UInt8) (pos : Nat) (h : pos + 4 ≤ bs.length) :
-    rd32LE bs pos = some (fdRd32At (bs.drop pos) 0, pos + 4) := by
-  simp only [rd32LE, h, ↓reduceDIte, fdRd32At, Nat.zero_add, List.getD_eq_getElem?_getD,
-    List.getElem?_eq_getElem (by simp; omega : 0 < (bs.drop pos).length),
-    List.getElem?_eq_getElem (by simp; omega : 1 < (bs.drop pos).length),
-    List.getElem?_eq_getElem (by simp; omega : 2 < (bs.drop pos).length),
-    List.getElem?_eq_getElem (by simp; omega : 3 < (bs.drop pos).length),
-    Option.getD_some, List.getElem_drop, Nat.add_zero]
-
 private theorem rd32LE_bv_at (bs : List UInt8) (pos : Nat) (h : pos + 4 ≤ bs.length) :
     rd32LE bs pos = some (UInt32.ofBitVec (fdRd32At (bs.drop pos) 0).toBitVec, pos + 4) := by
   rw [fdRd32At_drop_zero bs pos h]
-
-public theorem fdRd32At_take4 (bs : List UInt8) :
-    fdRd32At (bs.take 4) 0 = fdRd32At bs 0 := by
-  simp only [fdRd32At, Nat.zero_add, List.getD_eq_getElem?_getD, List.getElem?_take]
-  simp
 
 public theorem parseRMap_empty_ok {bs : List UInt8} {I0 L0 L1 : Nat}
     (he : bs.length = 0) (hL : L0 = L1) :
@@ -824,12 +775,6 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                           nm).set_n_pi_const nPc32.toBitVec).At cx) ⋆
                                           bytesMem s.rmap_ptr rmapBs ⋆ R) _
                                         dsimp only [nPc32]; framecalc)
-
-public theorem align8Nat_le (n : Nat) : n ≤ align8Nat n := by
-  unfold align8Nat; omega
-
-public theorem align8Nat_le_add7 (n : Nat) : align8Nat n ≤ n + 7 := by
-  unfold align8Nat; omega
 
 private theorem split_region_head {a : BitVec 64} {n m1 : Nat}
     (hle : m1 ≤ n) (hn : n ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}

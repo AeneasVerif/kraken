@@ -14,7 +14,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase2
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -42,7 +41,6 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase1
@@ -1208,7 +1206,7 @@ public theorem phase3_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               have hmv_lt := hdb'.max_vars_lt
               have h2v_val : (v3 <<< 1).toNat < vs'.values.length := by
                 unfold Ref.dimacsBound at hmv_lt
-                rw [Dense.bv64_shl1_toNat (by omega)]; omega
+                rw [LeanQbe.T.bv64_shl1_toNat (by omega)]; omega
               sym =>
                 fsteps_nogrp
                 · ftactic =>

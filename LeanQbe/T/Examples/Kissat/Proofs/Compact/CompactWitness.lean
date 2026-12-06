@@ -7,7 +7,8 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Witness Reconstruction Helpers for `kissat_compact` (`Proofs.Compact.CompactWitness`)
@@ -151,10 +152,10 @@ private theorem two_mul_xor1 (k : Nat) : (2 * k) ^^^ 1 = 2 * k + 1 := by
   | zero => simp
   | succ j =>
     simp only [Nat.testBit_succ]
-    rw [Dense.nat_xor1_div2, show (2 * k + 1) / 2 = (2 * k) / 2 from by omega]
+    rw [Common.nat_xor1_div2, show (2 * k + 1) / 2 = (2 * k) / 2 from by omega]
 
 private theorem two_mul_add1_xor1 (k : Nat) : (2 * k + 1) ^^^ 1 = 2 * k := by
-  rw [← two_mul_xor1 k, Dense.nat_xor1_xor1]
+  rw [← two_mul_xor1 k, Common.nat_xor1_xor1]
 
 /-- Builds a full post-compaction `CoreWitnessInv` for `stateClausesCore h vs` from
 `CompactUnmapBinsOk`, `CompactArenaOk`, and root-level fixed-unit invariants (`trail_end = 0`,
@@ -478,7 +479,7 @@ public theorem compactVars_witness_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
         compactUnmapLit vs5.work_stk2 l ^^^ 1 := by
       let nv := l / 2
       unfold compactUnmapLit
-      rw [Dense.nat_xor1_div2]
+      rw [Common.nat_xor1_div2]
       change 2 * (vs5.work_stk2[nv]?.getD 0#32).toNat + (l ^^^ 1) % 2 =
         (2 * (vs5.work_stk2[nv]?.getD 0#32).toNat + l % 2) ^^^ 1
       rcases Nat.mod_two_eq_zero_or_one l with hm | hm

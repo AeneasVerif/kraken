@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_flush_delayed_watches`
@@ -46,6 +47,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 open LeanQbe.T.Examples.Kissat.Src.PropSearch
@@ -147,7 +149,7 @@ private theorem watches_slow_call {hp di : BitVec 64} {F_cur : List (List Nat)}
   have hm_d := flushMem_to_delayed hfl.cfg heqL hm
   rw [← heqL] at hm_d
   refine ⟨F_cur, hL, vsL, idx, dlen, skip_lit, R, hfl.bounds, hfl.lens, hfl.layout,
-    bv64_ofNat_toNat_lt (by omega), hdi, hidx_lt, by rw [hdl_cap]; exact hdlen_cap, hdok_L,
+    bv64_ofNat_toNat (by omega), hdi, hidx_lt, by rw [hdl_cap]; exact hdlen_cap, hdok_L,
     hm_d, fun ok wlen' wu' wvec' wstk' wsort' m' hp1 hm1 => ?_⟩
   have hL_comp : (hL.set_wlen wlen').set_wusable wu' = flushHdr h0 wlen' wu' := by
     rw [heqL]; exact flushHdr_comp h0 hL.wlen hL.wusable wlen' wu'
@@ -270,10 +272,10 @@ public theorem kissat_flush_delayed_watches_wp (Γ : Env)
                                   BitVec.ofNat 64 (3 * (idx + 1)) := by
                                 apply BitVec.eq_of_toNat_eq
                                 have hbv : (BitVec.ofNat 64 (3 * idx)).toNat = 3 * idx :=
-                                  bv64_ofNat_toNat_lt (by omega)
+                                  bv64_ofNat_toNat (by omega)
                                 change (BitVec.ofNat 64 (3 * idx) + 3#64).toNat = _
                                 rw [bv64_add3_toNat (by omega), hbv,
-                                  bv64_ofNat_toNat_lt (by omega)]
+                                  bv64_ofNat_toNat (by omega)]
                                 omega
                               rw [hj_next]
                               exact hRec (idx + 1, h', wvec', wstk') m' (by omega)

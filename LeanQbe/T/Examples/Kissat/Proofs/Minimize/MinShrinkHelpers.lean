@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.Basic
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Structural & Invariant Helpers for `kissat_shrink_and_minimize_impl`
@@ -26,6 +27,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure Permutation, Literal Bound, & State Projection Helpers -/
 
@@ -247,7 +249,7 @@ public theorem minShrink_mark_step {F_cur : List (List Nat)} {h : FullHdr}
   have hmv := hbds.mv_lt
   have hcv32 : h.cur_vars.toNat < 2 ^ 32 := by omega
   have hv_nat : v = (b.tmp[i]?.getD 0#32).toNat / 2 := by
-    dsimp only [v]; rw [bv32_lshr_1, List.getElem?_eq_getElem hi_arr, Option.getD_some]
+    dsimp only [v]; rw [bv32_shr1_toNat, List.getElem?_eq_getElem hi_arr, Option.getD_some]
   have hl_spec := hlits i hi_lt
   have hv_lt : v < h.cur_vars.toNat := by rw [hv_nat]; omega
   have hmrk_cv : h.cur_vars.toNat ≤ b.mrk.length := by

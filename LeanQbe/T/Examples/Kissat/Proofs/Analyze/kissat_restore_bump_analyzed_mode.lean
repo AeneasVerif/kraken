@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_restore_bump_analyzed_mode`
@@ -29,6 +30,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
 open LeanQbe.T.Examples.Kissat.Src.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem restoreRest_upd_mrk_ws1 (h : FullHdr) (vs : ArrVals)
     (mrk : List (BitVec 8)) (ws1 : List (BitVec 32)) :
@@ -201,10 +203,10 @@ public theorem kissat_restore_bump_analyzed_mode_wp_framed (Γ : Env)
                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat hk_lt
+                            have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat_lt hk_lt
                             omega
                           ftactic =>
-                            have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat hk_lt
+                            have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat_lt hk_lt
                             exact ⟨by omega, hst2⟩
                       · intro _ hJ1
                         sym =>
@@ -355,11 +357,11 @@ public theorem kissat_restore_bump_analyzed_mode_wp_framed (Γ : Env)
                                           fsteps_nogrp
                                           ftactic =>
                                             have hti1 : (ti + 1).toNat = ti.toNat + 1 :=
-                                              bv64_add1_toNat hti_lt
+                                              bv64_add1_toNat_lt hti_lt
                                             omega
                                           ftactic =>
                                             have hti1 : (ti + 1).toNat = ti.toNat + 1 :=
-                                              bv64_add1_toNat hti_lt
+                                              bv64_add1_toNat_lt hti_lt
                                             exact ⟨by omega, hst3⟩
                                       · intro _ hJ2
                                         sym =>

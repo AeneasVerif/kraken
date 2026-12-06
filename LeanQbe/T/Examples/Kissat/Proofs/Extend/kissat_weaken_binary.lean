@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_weaken_binary` (`Proofs.Extend.kissat_weaken_binary`)
@@ -28,6 +29,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Extend
 open LeanQbe.T.Examples.Kissat.Src.Extend
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 public theorem kissat_weaken_binary_wp (Γ : Env) :
     ∀ xs m Q X, weakenBinarySpec xs m Q X →
@@ -41,7 +43,7 @@ public theorem kissat_weaken_binary_wp (Γ : Env) :
   have hll := hok.lvl_len
   have hex := hok.ext_len
   have hnlits : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat :=
-    bv64_shl1_toNat (by omega)
+    bv64_shl1_lt63_toNat (by omega)
   unfold Func.wp kissat_weaken_binary_body
   sym =>
     fsteps_nogrp

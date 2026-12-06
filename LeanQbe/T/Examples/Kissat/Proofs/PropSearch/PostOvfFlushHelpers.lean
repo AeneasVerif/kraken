@@ -9,15 +9,14 @@ public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_delayed_slo
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_delayed_watches
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_propagate_watch_overflow
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.kissat_flush_delayed_slow
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WatchFlushHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WitnessHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.ArenaSplitHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerBin
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerLargeHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerLoop
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfCompact
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfTail
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerState
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerExprs
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfExprs
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -1160,5 +1159,141 @@ public theorem arrSet_pack_wvec_r {hMem h : FullHdr} {ctx : PropStaticCtx} {vs :
     ArrayFieldTag.elemTy, ArrVals.get]
   rw [← hwv]
   framecalc
+
+
+private theorem bv64_add_neg_self (x : BitVec 64) : x + -x = 0#64 := by
+  rw [← BitVec.sub_eq_add_neg, BitVec.sub_self]
+
+private theorem bv64_neg_add_self (x : BitVec 64) : -x + x = 0#64 := by
+  rw [BitVec.add_comm, bv64_add_neg_self]
+
+public theorem bv64_unfl_compose (a b c d : BitVec 64) :
+    (a + (b - c)) + (d - b) = a + (d - c) := by
+  rw [BitVec.add_assoc]
+  congr 1
+  rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg,
+    BitVec.add_comm b (-c), BitVec.add_assoc (-c) b (d + -b), BitVec.add_comm d (-b),
+    ← BitVec.add_assoc b (-b) d, bv64_add_neg_self, BitVec.zero_add,
+    BitVec.add_comm (-c) d]
+
+private theorem bv64_neg_sub_rev (x y : BitVec 64) : -(x - y) = y + -x := by
+  rw [BitVec.neg_sub, BitVec.add_comm]
+
+public theorem bv64_unass_compose (a b c d : BitVec 64) :
+    (a - (b - c)) - (d - b) = a - (d - c) := by
+  have hadd : (a - (b - c)) - (d - b) = a + (-(b - c) + -(d - b)) := by
+    rw [BitVec.sub_eq_add_neg a (b - c), BitVec.sub_eq_add_neg, BitVec.add_assoc]
+  have hrhs : a - (d - c) = a + -(d - c) := BitVec.sub_eq_add_neg a (d - c)
+  rw [hadd, hrhs]
+  congr 1
+  rw [bv64_neg_sub_rev b c, bv64_neg_sub_rev d b, bv64_neg_sub_rev d c,
+    BitVec.add_comm c (-b), BitVec.add_assoc (-b) c (b + -d), ← BitVec.add_assoc c b (-d),
+    BitVec.add_comm c b, ← BitVec.add_assoc (-b) (b + c) (-d), ← BitVec.add_assoc (-b) b c,
+    bv64_neg_add_self, BitVec.zero_add]
+
+public structure PropOvfJ1Inv (mode : PropSearchMode) (F0 : CNF Nat)
+    (F_cur : List (List Nat)) (ctx : PropStaticCtx) (hOuter : FullHdr) (vsOuter : ArrVals)
+    (notLit32 : BitVec 32) (te ua uf tk off p q ed di brk : BitVec 64)
+    (hMem h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop) (m : Mem 64) : Prop where
+  ctx_valid : ctx.Valid mode h
+  cfg_mem : hOuter.CfgEq hMem
+  mem_pres : PropSearchHdrPres hOuter hMem
+  mem_tp : hMem.trail_end.toNat ≤ hMem.cur_vars.toNat ∧
+    hMem.propagated.toNat ≤ hMem.trail_end.toNat
+  mem_sync :
+    hMem.wlen = h.wlen ∧ hMem.wusable = h.wusable ∧ hMem.oom = 0#64 ∧
+    hMem.probing = hOuter.probing ∧ hMem.dense_mode = 0#64 ∧
+    hMem.inconsistent = hOuter.inconsistent ∧ hMem.cur_level = hOuter.cur_level ∧
+    hMem.cur_vars = hOuter.cur_vars ∧ hMem.max_vars = hOuter.max_vars ∧
+    hMem.arena_len = hOuter.arena_len ∧ hMem.search_ticks = hOuter.search_ticks ∧
+    hMem.confl_type = h.confl_type ∧ hMem.confl_ref = h.confl_ref ∧
+    hMem.confl_lit0 = h.confl_lit0 ∧ hMem.confl_lit1 = h.confl_lit1
+  cfg_eq : hOuter.CfgEq h
+  hdr_pres : PropSearchHdrPres hOuter h
+  hdr_sync :
+    h.trail_end = te ∧ h.cur_vars = hOuter.cur_vars ∧ h.max_vars = hOuter.max_vars ∧
+    h.arena_len = hOuter.arena_len ∧ h.cur_level = hOuter.cur_level ∧
+    h.dense_mode = 0#64 ∧ h.inconsistent = hOuter.inconsistent ∧ h.oom = 0#64 ∧
+    h.probing = hOuter.probing ∧ h.search_ticks = hOuter.search_ticks
+  brk_cases :
+    if mode.stopOnConfl then brk = 0#64 ∨ brk = 1#64 ∨ brk = 2#64
+    else brk = 0#64 ∨ brk = 2#64
+  confl_pres :
+    (mode.stopOnConfl = false →
+      h.confl_type = hOuter.confl_type ∧ h.confl_ref = hOuter.confl_ref ∧
+      h.confl_lit0 = hOuter.confl_lit0 ∧ h.confl_lit1 = hOuter.confl_lit1) ∧
+    (brk = 0#64 →
+      h.confl_type = hOuter.confl_type ∧ h.confl_ref = hOuter.confl_ref ∧
+      h.confl_lit0 = hOuter.confl_lit0 ∧ h.confl_lit1 = hOuter.confl_lit1)
+  on_confl : brk = 1#64 →
+    mode.stopOnConfl = true ∧ PropConflictOkW F_cur h vs ∧
+    (h.confl_type = 2#64 →
+      h.confl_ref.toNat < 0x80000000 ∧ (mode.useIgnore = true → h.confl_ref ≠ ctx.ignore_ref))
+  bounds : PropSearchHdrBounds h
+  lens : ArrLensOk h propSearchArrs vs
+  unowned : ∀ a, a ∉ propSearchArrs → vs.get a = vsOuter.get a
+  nw : CoreWitnessInv F0 F_cur (emptyWatchHdr h) (emptyWatchArrs h vs)
+  nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
+  perm_eq : ArenaPermEq hOuter.arena_len.toNat vsOuter.arena vs.arena
+  trail_ext : PropTrailExt hOuter h vsOuter vs
+  rsns_pres : PropTrailRsnsPres hOuter vsOuter vs
+  vals_lvl_pres : PropValsLvlPres hOuter vsOuter vs
+  no_large : PropNoLarge hOuter vsOuter →
+    InnerNoLarge h vs notLit32.toNat off.toNat q.toNat p.toNat ed.toNat di
+  delayed_zero : hOuter.delayed_cap = 0#64 → vs.delayed = vsOuter.delayed
+  unfl_eq : h.cur_level = 0#64 → uf = hOuter.unflushed + (te - hOuter.trail_end)
+  unass_eq : ua = hOuter.unassigned - (te - hOuter.trail_end)
+  not_lt : notLit32.toNat < 2 * h.cur_vars.toNat
+  split_w : SplitWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+    vs.arena vs.watch_vec vs.watch_stk notLit32.toNat off.toNat q.toNat p.toNat ed.toNat
+  split_pairs : SplitLargePairsOk h.cur_vars.toNat h.arena_len.toNat 0#64 vs.arena
+    vs.watch_stk notLit32.toNat off.toNat q.toNat p.toNat ed.toNat
+  other_wlp : ∀ l < 2 * h.cur_vars.toNat, l ≠ notLit32.toNat →
+    arenaWatchLargePairsOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena 0#64
+      h.cur_vars.toNat l
+      (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))
+  del_ok : DelayedWatchesOk h.cur_vars.toNat h.arena_len.toNat vs.arena vs.delayed
+    (di.toNat / 3) notLit32.toNat
+  del_pairs : DelayedWatchesPairsOk h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_vec
+    vs.watch_stk vs.delayed 0 (di.toNat / 3) notLit32.toNat
+  del_mul3 : di.toNat % 3 = 0
+  del_bound : di.toNat / 3 ≤ h.delayed_cap.toNat
+  mem : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m
+
+public structure PropOvfJ2Inv (mode : PropSearchMode) (F0 : CNF Nat)
+    (F_cur : List (List Nat)) (ctx : PropStaticCtx) (hOuter : FullHdr) (vsOuter : ArrVals)
+    (notLit32 : BitVec 32) (te ua uf tk off p q ed di brk : BitVec 64) (ovf : Bool)
+    (R : Mem 64 → Prop) (m : Mem 64) : Prop where
+  outer_trail_not : ∃ k < hOuter.trail_end.toNat,
+    (vsOuter.trail[k]?.getD 0#32).toNat = notLit32.toNat ^^^ 1
+  on_false : ovf = false →
+    ∃ hMem h vs, PropOvfJ1Inv mode F0 F_cur ctx hOuter vsOuter notLit32
+      te ua uf tk off p q ed di brk hMem h vs R m ∧ brk ≠ 2#64
+  on_true : ovf = true → brk = 0#64 ∧
+    ∃ hSlice vsInit hMem h vs,
+      PropInnerInv mode F0 F_cur ctx hSlice vsInit hMem notLit32 off.toNat ed.toNat
+        h vs ⟨te, ua, uf, tk, p, q, di⟩ ∧
+      PropSearchHdrPres hOuter hSlice ∧ PropSearchHdrPres hOuter hMem ∧
+      PropSearchHdrPres hOuter h ∧
+      hSlice.arena_len = hOuter.arena_len ∧ hSlice.cur_vars = hOuter.cur_vars ∧
+      hSlice.cur_level = hOuter.cur_level ∧
+      (hSlice.cur_level = 0#64 →
+        hSlice.unflushed = hOuter.unflushed + (hSlice.trail_end - hOuter.trail_end)) ∧
+      hSlice.unassigned = hOuter.unassigned - (hSlice.trail_end - hOuter.trail_end) ∧
+      hMem.confl_lit0 = hOuter.confl_lit0 ∧ hMem.confl_lit1 = hOuter.confl_lit1 ∧
+      hSlice.confl_lit0 = hOuter.confl_lit0 ∧ hSlice.confl_lit1 = hOuter.confl_lit1 ∧
+      hSlice.search_ticks = hOuter.search_ticks ∧ hMem.search_ticks = hOuter.search_ticks ∧
+      hSlice.confl_type = hOuter.confl_type ∧ hSlice.confl_ref = hOuter.confl_ref ∧
+      (hOuter.delayed_cap = 0#64 → vsInit.delayed = vsOuter.delayed) ∧
+      ArenaPermEq hOuter.arena_len.toNat vsOuter.arena vsInit.arena ∧
+      PropTrailExt hOuter hSlice vsOuter vsInit ∧
+      PropTrailRsnsPres hOuter vsOuter vsInit ∧
+      PropValsLvlPres hOuter vsOuter vsInit ∧
+      (PropNoLarge hOuter vsOuter → PropNoLarge hSlice vsInit) ∧
+      (∀ a, a ∉ propSearchArrs → vsInit.get a = vsOuter.get a) ∧
+      (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m
+
+@[expose] public def ovfMeasure (ed p : BitVec 64) (ovf : Bool) : Nat :=
+  2 * (ed.toNat - p.toNat) + (if ovf then 1 else 0)
 
 end LeanQbe.T.Examples.Kissat.Proofs.PropSearch

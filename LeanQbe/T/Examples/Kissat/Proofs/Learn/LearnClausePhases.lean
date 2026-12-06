@@ -9,6 +9,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Modular Phases for `kissat_learn_clause` (`Proofs.Learn.LearnClausePhases`)
@@ -40,6 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
 
 /-! ## 1. Unit Branch (`tmp_len == 1`: `learn_unit_wp`) -/
 
@@ -414,7 +416,7 @@ public theorem learn_ins_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hj_idx : (j * 4#64).toNat / 4 = j.toNat := bv64_mul4_div4 (by omega)
         have hj_bd : (j * 4#64).toNat / 4 < t3.length := by rwa [hj_idx]
         have hjm1 : (j - 1#64).toNat + 1 = j.toNat := by
-          rw [bv64_sub1_toNat (by omega)]; omega
+          rw [bv64_sub1_toNat_of_pos (by omega)]; omega
         refine wp_join_state0 (fun _ : Unit => fun m4 =>
           m4 = m3 ∧
           (j.toNat = 1 ∨ lcLv vs.level x ≤ lcLv vs.level (t3[(j - 1#64).toNat]?.getD 0#32)))
