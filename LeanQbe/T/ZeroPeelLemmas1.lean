@@ -1427,6 +1427,186 @@ public theorem wideBody_withBase_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     dsimp only [lookupL, listGet?]; exact castListTy_self [i64] JWide
   exact mkStoreChain_wp hunroll (by omega) hPtr0 hISucc hL0 hOk hPost
 
+public theorem wfCheck_stripJnzFalse {rs : List Ty} :
+    (tf : TFlat rs) → (G : List Ty) → (D : List (List Ty)) →
+    tf.wfCheck G D = true → (stripJnzFalse tf).wfCheck G D = true
+  | .let_ _ k, G, D, h => by
+    dsimp only [stripJnzFalse]; rw [wfCheck_let_eq, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, wfCheck_stripJnzFalse k _ D h.2⟩
+  | .jnz _ _ _, G, D, h => by
+    dsimp only [stripJnzFalse]; rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h
+    exact h.2
+  | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
+  | .jump _ _, _, _, h | .ret _, _, _, h | .exit _ _, _, _, h
+  | .hlt, _, _, h | .group _ _, _, _, h => h
+
+private theorem zpJumps_group {l : Nat} {rs : List Ty} {sig : List (List Ty)}
+    (bs : TBlocks rs sig) (k : TFlat rs) :
+    zpJumps l (.group bs k) = zpJumpsB (l + sig.length) bs + zpJumps (l + sig.length) k := rfl
+
+private theorem zpJumpsB_cons {l : Nat} {rs : List Ty} {ts : List Ty} {sig : List (List Ty)}
+    (b : TFlat rs) (bs : TBlocks rs sig) :
+    zpJumpsB l (.cons (ts := ts) b bs) = zpJumps l b + zpJumpsB l bs := rfl
+
+mutual
+public theorem wfCheck_unshiftLabelsTFlat {rs : List Ty} (G : List Ty) (ts0 : List Ty)
+    (DPre DPost : List (List Ty)) : (tf : TFlat rs) →
+    zpJumps DPre.length tf = 0 →
+    (unshiftLabelsTFlat DPre.length tf).wfCheck G (DPre ++ DPost) =
+      tf.wfCheck G (DPre ++ ts0 :: DPost)
+  | .let_ _ k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_let_eq, wfCheck_let_eq]
+    exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
+  | .load _ _ k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_load_eq, wfCheck_load_eq]
+    exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
+  | .store _ _ k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_store_eq, wfCheck_store_eq]
+    exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
+  | .call _ _ _ k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_call_eq, wfCheck_call_eq]
+    exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
+  | .jnz _ t e, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_jnz_eq, wfCheck_jnz_eq]
+    have hzt : zpJumps DPre.length t = 0 := by dsimp only [zpJumps] at hz; omega
+    have hze : zpJumps DPre.length e = 0 := by dsimp only [zpJumps] at hz; omega
+    rw [wfCheck_unshiftLabelsTFlat G ts0 DPre DPost t hzt,
+      wfCheck_unshiftLabelsTFlat G ts0 DPre DPost e hze]
+  | .jump j _, hz => by
+    have hjNe : j ≠ DPre.length := by
+      dsimp only [zpJumps] at hz
+      intro hEq; simp [hEq] at hz
+    unfold unshiftLabelsTFlat
+    by_cases hj : DPre.length < j
+    · simp only [gt_iff_lt, hj, ↓reduceIte, wfCheck_jump_eq]
+      have hGe := listGet?_append_mid_ge DPre [ts0] DPost (j - 1) (by omega)
+      rw [show (j - 1) + [ts0].length = j by simp; omega, List.singleton_append] at hGe
+      rw [hGe]
+    · have hlt : j < DPre.length := by omega
+      simp only [gt_iff_lt, hj, ↓reduceIte, wfCheck_jump_eq]
+      have hLt := listGet?_append_mid_lt DPre [ts0] DPost j hlt
+      rw [List.singleton_append] at hLt
+      rw [hLt]
+  | .ret _, _ | .exit _ _, _ | .hlt, _ => by unfold unshiftLabelsTFlat; rfl
+  | .group (sig := sig) bs k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_group_eq, wfCheck_group_eq]
+    have hzb : zpJumpsB (DPre.length + sig.length) bs = 0 := by
+      rw [zpJumps_group] at hz; omega
+    have hzk : zpJumps (DPre.length + sig.length) k = 0 := by
+      rw [zpJumps_group] at hz; omega
+    have hb := wfCheckB_unshiftLabelsTBlocks G ts0 (pushTypes sig DPre) DPost bs
+      (by rw [pushTypes_length]; exact hzb)
+    have hk := wfCheck_unshiftLabelsTFlat G ts0 (pushTypes sig DPre) DPost k
+      (by rw [pushTypes_length]; exact hzk)
+    rw [pushTypes_length] at hb hk
+    rw [pushTypes_append, pushTypes_append, hb, hk]
+
+public theorem wfCheckB_unshiftLabelsTBlocks {rs : List Ty} (G : List Ty) (ts0 : List Ty)
+    (DPre DPost : List (List Ty)) :
+    {sig : List (List Ty)} → (bs : TBlocks rs sig) →
+    zpJumpsB DPre.length bs = 0 →
+    (unshiftLabelsTBlocks DPre.length bs).wfCheck G (DPre ++ DPost) =
+      bs.wfCheck G (DPre ++ ts0 :: DPost)
+  | _, .nil, _ => by unfold unshiftLabelsTBlocks; rfl
+  | _, .cons b bs, hz => by
+    unfold unshiftLabelsTBlocks
+    have hzb : zpJumps DPre.length b = 0 := by rw [zpJumpsB_cons] at hz; omega
+    have hzbs : zpJumpsB DPre.length bs = 0 := by rw [zpJumpsB_cons] at hz; omega
+    rw [wfCheckB_cons_eq, wfCheckB_cons_eq,
+      wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost b hzb,
+      wfCheckB_unshiftLabelsTBlocks G ts0 DPre DPost bs hzbs]
+end
+
+mutual
+public theorem denote_unshiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+    {ts0 : List Ty} (J0 : L ts0) :
+    (tf : TFlat rs) → (vs : List ((t : Ty) × V t)) →
+    (lsPre lsPost : List ((ts : List Ty) × L ts)) →
+    zpJumps lsPre.length tf = 0 →
+    denote V L (unshiftLabelsTFlat lsPre.length tf) vs (lsPre ++ lsPost) =
+      denote V L tf vs (lsPre ++ ⟨ts0, J0⟩ :: lsPost)
+  | .let_ op k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_let_eq, denote_let_eq]
+    cases denoteArgs vs op.args with
+    | none => rfl
+    | some _ =>
+      dsimp only; congr 1; funext res
+      exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
+  | .load t a k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_load_eq, denote_load_eq]
+    cases denoteArg vs a with
+    | none => rfl
+    | some _ =>
+      dsimp only; congr 1; funext v
+      exact denote_unshiftLabelsTFlat V L J0 k (⟨t, v⟩ :: vs) lsPre lsPost hz
+  | .store v a k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_store_eq, denote_store_eq,
+      denote_unshiftLabelsTFlat V L J0 k vs lsPre lsPost hz]
+  | .call f bs args k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_call_eq, denote_call_eq]
+    cases denoteArgs vs args with
+    | none => rfl
+    | some _ =>
+      dsimp only; congr 1; funext res
+      exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
+  | .jnz c t e, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_jnz_eq, denote_jnz_eq]
+    have hzt : zpJumps lsPre.length t = 0 := by dsimp only [zpJumps] at hz; omega
+    have hze : zpJumps lsPre.length e = 0 := by dsimp only [zpJumps] at hz; omega
+    rw [denote_unshiftLabelsTFlat V L J0 t vs lsPre lsPost hzt,
+      denote_unshiftLabelsTFlat V L J0 e vs lsPre lsPost hze]
+  | .jump (ts := ts) j args, vs, lsPre, lsPost, hz => by
+    have hjNe : j ≠ lsPre.length := by
+      dsimp only [zpJumps] at hz
+      intro hEq; simp [hEq] at hz
+    unfold unshiftLabelsTFlat
+    by_cases hj : lsPre.length < j
+    · simp only [gt_iff_lt, hj, ↓reduceIte, denote_jump_eq]
+      have hGe := lookupL_append_mid_ge lsPre [⟨ts0, J0⟩] lsPost ts (i := j - 1) (by omega)
+      rw [show (j - 1) + ([⟨ts0, J0⟩] : List ((ts : List Ty) × L ts)).length = j by simp; omega,
+        List.singleton_append] at hGe
+      rw [hGe]
+    · have hlt : j < lsPre.length := by omega
+      simp only [gt_iff_lt, hj, ↓reduceIte, denote_jump_eq]
+      have hLt := lookupL_append_mid_lt lsPre [⟨ts0, J0⟩] lsPost ts hlt
+      rw [List.singleton_append] at hLt
+      rw [hLt]
+  | .ret _, _, _, _, _ | .exit _ _, _, _, _, _ | .hlt, _, _, _, _ => by
+    unfold unshiftLabelsTFlat; rfl
+  | .group (sig := sig) bs k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_group_eq, denote_group_eq]
+    have hzb : zpJumpsB (lsPre.length + sig.length) bs = 0 := by
+      rw [zpJumps_group] at hz; omega
+    have hzk : zpJumps (lsPre.length + sig.length) k = 0 := by
+      rw [zpJumps_group] at hz; omega
+    congr 1
+    · funext Js
+      have hb := denoteB_unshiftLabelsTBlocks V L J0 bs vs (pushTup Js lsPre) lsPost
+        (by rw [pushTup_length]; exact hzb)
+      rw [pushTup_length] at hb
+      rw [pushTup_append, pushTup_append]; exact hb
+    · funext Js
+      have hk := denote_unshiftLabelsTFlat V L J0 k vs (pushTup Js lsPre) lsPost
+        (by rw [pushTup_length]; exact hzk)
+      rw [pushTup_length] at hk
+      rw [pushTup_append, pushTup_append]; exact hk
+
+public theorem denoteB_unshiftLabelsTBlocks (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+    {ts0 : List Ty} (J0 : L ts0) :
+    {sig : List (List Ty)} → (bs : TBlocks rs sig) → (vs : List ((t : Ty) × V t)) →
+    (lsPre lsPost : List ((ts : List Ty) × L ts)) →
+    zpJumpsB lsPre.length bs = 0 →
+    denoteB V L (unshiftLabelsTBlocks lsPre.length bs) vs (lsPre ++ lsPost) =
+      denoteB V L bs vs (lsPre ++ ⟨ts0, J0⟩ :: lsPost)
+  | _, .nil, _, _, _, _ => by unfold unshiftLabelsTBlocks; rfl
+  | _, .cons b bs, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTBlocks; rw [denoteB_cons_eq, denoteB_cons_eq]
+    have hzb : zpJumps lsPre.length b = 0 := by rw [zpJumpsB_cons] at hz; omega
+    have hzbs : zpJumpsB lsPre.length bs = 0 := by rw [zpJumpsB_cons] at hz; omega
+    congr 1
+    · funext xs; exact denote_unshiftLabelsTFlat V L J0 b (pushTup xs vs) lsPre lsPost hzb
+    · exact denoteB_unshiftLabelsTBlocks V L J0 bs vs lsPre lsPost hzbs
+end
 
 end ZeroPeel
 
