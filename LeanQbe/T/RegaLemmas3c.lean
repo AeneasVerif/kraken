@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.RegaLemmas3a
+public import LeanQbe.T.RegaLemmas2
 
 /-!
 # `RegaLemmas` Part 3c: Bool-Def Deferral, Shift-ALU, LEA Arith, and Flag-Cmp Reuse

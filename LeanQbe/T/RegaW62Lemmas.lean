@@ -1,8 +1,6 @@
 module
 
 public import LeanQbe.T.RegaLemmas1
-public import LeanQbe.T.RegaLemmasCmpReuse
-public import LeanQbe.T.RegaLemmas2
 public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.Logic.MemLemmas
 

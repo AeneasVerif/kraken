@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.RegaW62Lemmas2
+public import LeanQbe.T.RegaLemmasCmpReuse
 
 /-!
 # `RegaLemmas` Part 3a: Loads/Stores, Fused Compares, and LEA Sub-Lemmas

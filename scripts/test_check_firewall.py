@@ -718,10 +718,18 @@ class TestModsysFirewalls(unittest.TestCase):
             )
             wf(
                 "LeanQbe/T/Logic/MemLemmas.lean",
-                "module\nimport all Kraken.Separation\nimport all Kraken.Mem\n",
+                "module\nimport all Kraken.Separation\n",
             )
             wf("LeanQbe/T/OpsLemmas.lean", "module\nimport all Kraken.Mem\n")
             self.assertEqual(cf.main(["--root", str(root)]), 0)
+
+            # Retired allowlist entry (`MemLemmas -> Kraken.Mem`) now fails strict mode.
+            wf(
+                "LeanQbe/T/Logic/MemLemmas.lean",
+                "module\nimport all Kraken.Separation\nimport all Kraken.Mem\n",
+            )
+            self.assertEqual(cf.main(["--root", str(root)]), 1)
+            wf("LeanQbe/T/Logic/MemLemmas.lean", "module\nimport all Kraken.Separation\n")
 
             # Any new import all in LeanQbe or LeanQbeTest fails default strict mode.
             wf("LeanQbeTest/T/NewTest.lean", "module\nimport all Std.Data.HashMap\n")

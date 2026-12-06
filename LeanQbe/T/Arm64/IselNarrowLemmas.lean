@@ -2,8 +2,7 @@ module
 
 public import LeanQbe.T.Arm64.IselNarrow
 public import LeanQbe.T.Arm64.IselShiftLemmas
-public import LeanQbe.T.Arm64.IselLemmas3
-import LeanQbe.T.Arm64.IselFlagHooksLemmas
+public import LeanQbe.T.Arm64.IselLemmas30
 import Kraken.AArch64.Parser
 
 /-!

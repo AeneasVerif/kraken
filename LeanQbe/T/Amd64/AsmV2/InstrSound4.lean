@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.Amd64.AsmV2.InstrSound3
+public import LeanQbe.T.Amd64.AsmV2.InstrSound
 
 /-!
 # Per-Family Instruction Encoding Soundness, Part 4 (`InstrSound4`, `<= std3`)
@@ -20,7 +20,99 @@ namespace LeanQbe.T.Amd64.AsmV2
 
 open Kraken
 
-/-! ## 1. Descriptor Definitions & Kernel Verification (`TEST`, `IMUL`) -/
+/-! ## 1. Descriptor Definitions & Kernel Verification (`MOVZX`, `SETcc`, `CMOVcc`, `LEA`, `TEST`,
+`IMUL`) -/
+
+@[expose] def movzxDesc (isW16 isW64 isMem : Bool) : XedFormDesc :=
+  if !isW16 then
+    ⟨⟨"MOVZX", false, [0x0F, 0xB6], none, some (!isMem), none, none, false, none, 0, .none⟩,
+      1, false, false, false, [.regvR, if isMem then .mem else .reg8B]⟩
+  else if !isMem then
+    ⟨⟨"MOVZX", false, [0x0F, 0xB7], none, some true, none, none, false, none, 0, .none⟩,
+      1, false, false, false, [.regvR, .reg16B]⟩
+  else if isW64 then
+    ⟨⟨"MOVZX", false, [0x0F, 0xB7], none, some false, none, none, false, some true, 0, .none⟩,
+      1, false, false, false, [.reg64R, .mem]⟩
+  else
+    ⟨⟨"MOVZX", false, [0x0F, 0xB7], none, some false, none,
+        some false, false, some false, 0, .none⟩,
+      1, false, false, false, [.reg32R, .mem]⟩
+
+@[expose] def setccDesc (cc : CondCode) (isMem : Bool) : XedFormDesc :=
+  ⟨⟨"SET" ++ condIclass cc, false, [0x0F, UInt8.ofNat (0x90 + (encCond cc).toNat)],
+      none, some (!isMem), none, none, false, none, 0, .none⟩,
+    1, false, false, false, [if isMem then .mem else .reg8B]⟩
+
+@[expose] def cmovccDesc (cc : CondCode) (isMem : Bool) : XedFormDesc :=
+  ⟨⟨"CMOV" ++ condIclass cc, false, [0x0F, UInt8.ofNat (0x40 + (encCond cc).toNat)],
+      none, some (!isMem), none, none, false, none, 0, .none⟩,
+    1, false, false, false, [.regvR, if isMem then .mem else .regvB]⟩
+
+@[expose] def leaDesc : XedFormDesc :=
+  ⟨⟨"LEA", false, [0x8D], none, some false, none, none, false, none, 0, .none⟩,
+    0, false, false, false, [.regvR, .mem]⟩
+
+private def movzxDescs_ok : Bool :=
+  let c := [ruleChunk14, ruleChunk15, ruleChunk16]
+  [false, true].all (fun w16 =>
+    [false, true].all (fun w64 =>
+      [false, true].all (fun m => hasFormInChunks c (movzxDesc w16 w64 m))))
+
+private def ccLeaDescs_ok : Bool :=
+  let cCc := [ruleChunk6, ruleChunk7, ruleChunk8, ruleChunk9]
+  allConds.all (fun cc =>
+    [false, true].all (fun m =>
+      hasFormInChunks cCc (setccDesc cc m) &&
+      hasFormInChunks cCc (cmovccDesc cc m))) &&
+  hasFormInChunks [ruleChunk15] leaDesc
+
+private theorem movzxDescs_ok_eq : movzxDescs_ok = true := by decide
+private theorem ccLeaDescs_ok_eq : ccLeaDescs_ok = true := by decide
+
+private theorem movzxDescs_ok_parts (w16 w64 m : Bool) :
+    hasFormInChunks [ruleChunk14, ruleChunk15, ruleChunk16] (movzxDesc w16 w64 m) = true := by
+  have h := movzxDescs_ok_eq
+  simp only [movzxDescs_ok, List.all_eq_true] at h
+  exact ((h w16 (by cases w16 <;> simp)) w64 (by cases w64 <;> simp)) m (by cases m <;> simp)
+
+private theorem ccLeaDescs_ok_parts :
+    (∀ cc m,
+      hasFormInChunks [ruleChunk6, ruleChunk7, ruleChunk8, ruleChunk9] (setccDesc cc m) = true ∧
+      hasFormInChunks [ruleChunk6, ruleChunk7, ruleChunk8, ruleChunk9] (cmovccDesc cc m) = true) ∧
+    hasFormInChunks [ruleChunk15] leaDesc = true := by
+  have h := ccLeaDescs_ok_eq
+  simp only [ccLeaDescs_ok, Bool.and_eq_true, List.all_eq_true] at h
+  exact ⟨fun cc m => (h.1 cc (mem_allConds cc)) m (by cases m <;> simp), h.2⟩
+
+theorem hasFormSpec_movzx (w16 w64 m : Bool) : hasFormSpec (movzxDesc w16 w64 m) = true :=
+  hasFormSpec_of_chunks [ruleChunk14, ruleChunk15, ruleChunk16]
+    (fun c hc => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+      rcases hc with rfl | rfl | rfl <;> simp [ruleChunksList])
+    (movzxDescs_ok_parts w16 w64 m)
+
+theorem hasFormSpec_setcc (cc : CondCode) (m : Bool) :
+    hasFormSpec (setccDesc cc m) = true :=
+  hasFormSpec_of_chunks [ruleChunk6, ruleChunk7, ruleChunk8, ruleChunk9]
+    (fun c hc => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+      rcases hc with rfl | rfl | rfl | rfl <;> simp [ruleChunksList])
+    (ccLeaDescs_ok_parts.1 cc m).1
+
+theorem hasFormSpec_cmovcc (cc : CondCode) (m : Bool) :
+    hasFormSpec (cmovccDesc cc m) = true :=
+  hasFormSpec_of_chunks [ruleChunk6, ruleChunk7, ruleChunk8, ruleChunk9]
+    (fun c hc => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+      rcases hc with rfl | rfl | rfl | rfl <;> simp [ruleChunksList])
+    (ccLeaDescs_ok_parts.1 cc m).2
+
+theorem hasFormSpec_lea : hasFormSpec leaDesc = true :=
+  hasFormSpec_of_chunks [ruleChunk15]
+    (fun c hc => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+      subst hc; simp [ruleChunksList])
+    ccLeaDescs_ok_parts.2
 
 @[expose] def testAlDesc (isW8 : Bool) : XedFormDesc :=
   ⟨⟨"TEST", false, [if isW8 then 0xA8 else 0xA9], none, none, none,

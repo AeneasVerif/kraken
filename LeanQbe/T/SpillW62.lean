@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.SpillEmit
+public import LeanQbe.T.SpillFlags
 public import LeanQbe.T.LiveW62
 
 /-!

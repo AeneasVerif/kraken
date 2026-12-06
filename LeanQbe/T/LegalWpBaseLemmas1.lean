@@ -101,11 +101,6 @@ theorem valsTup_tupToSplit_encode (target : LegalTarget) {a b : Ty}
     valsTup (tupToSplit h xs) = encodeVal target (.pair a b) p := by
   rw [valsTup_tupToSplit h, hxs, encodeVal_pair_split target h]
 
-theorem supportsTy_mask (target : LegalTarget) : ∀ (t : Ty), target.supportsTy t.mask = true
-  | .bool | .bits _ | .float _ => rfl
-  | .pair a b => by
-      simp [LegalTarget.supportsTy, supportsTy_mask target a, supportsTy_mask target b]
-
 theorem legalTys_eq_singleton_of_isLegalTy (target : LegalTarget) :
     ∀ {t : Ty}, target.isLegalTy t = true → target.legalTys t = [t]
   | .bool, _ => rfl
@@ -284,14 +279,6 @@ theorem DGoodWp.pushUnlegal (target : LegalTarget) {D : Ctx Cont (LLab target Co
     rcases List.mem_cons.1 hm with hhead | htail
     · cases hhead; exact hj
     · exact DGoodWp.pushUnlegal target hd js _ _ _ htail xs m hj
-
-theorem legalBlocks_get (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    {sig : List (List Ty)} → (bs : Blocks (LVar target V) (LLab target L) rs sig) →
-    {ts : List Ty} → (i : Member ts sig) → (xs : Tup V (target.legalSig ts)) →
-    (legalBlocks target bs).get (Member.map target.legalSig i) xs =
-      legalExpr target (bs.get i (splitParams target ts xs))
-  | _ :: _, .cons _ _, _, .here, _ => rfl
-  | _ :: _, .cons _ bs, _, .there i, xs => legalBlocks_get target bs i xs
 
 theorem toTBlocks_get (target : LegalTarget) {rs : List Ty} :
     {sig : List (List Ty)} → (bs : Blocks K KL rs sig) →

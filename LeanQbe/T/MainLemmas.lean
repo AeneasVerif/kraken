@@ -671,9 +671,10 @@ theorem compileWith_of_compileModule {I : Isa} {lt : LegalTarget} {raBytes : Nat
         simp only [Except.ok.injEq, Prod.mk.injEq] at h
         rcases h with ⟨rfl, rfl⟩
         have h1 : compileFnWith I lt hint f = .ok (I.postPair c) := by
-          dsimp only [compileFnWith, Fn.midWith]; rw [hl]
+          dsimp only [compileFnWith, compileFnWithMid, Fn.midWith]; rw [hl]
         have h2 := compileWith_of_compileModule hrest
-        dsimp only [compileWith]; simp [h1, h2]
+        dsimp only [compileWith] at h2
+        dsimp only [compileWith, compileList]; simp [h1, h2]
       · simp at h
     · simp at h
     · simp at h
@@ -888,7 +889,7 @@ theorem compileFnWith_correct (T : Target) [PostPairOk T] (host : T.mach.Host) (
     (hex : ∀ g, g ∈ (Fn.midWith lt hints.crossData f).ext.exits → T.Defined host g ∧ nX ≤ n) :
     T.FnSpec host f.name
       (legalEnv lt (Env.ofModule M Γ) f.name (lt.legalSig f.as) (lt.legalSig f.rs)) n nX := by
-  dsimp only [compileFnWith] at hl
+  dsimp only [compileFnWith, compileFnWithMid] at hl
   cases hlow : Rega.lowerFn T.toIsa hints (Fn.midWith lt hints.crossData f).ext
       (Fn.midWith lt hints.crossData f) with
   | error e => simp [hlow] at hl
@@ -920,7 +921,7 @@ theorem compileFn_correct (T : Target) [PostPairOk T] (host : T.mach.Host) (lt :
     (hex : ∀ g, g ∈ (f.mid lt).ext.exits → T.Defined host g ∧ nX ≤ n) :
     T.FnSpec host f.name
       (legalEnv lt (Env.ofModule M Γ) f.name (lt.legalSig f.as) (lt.legalSig f.rs)) n nX := by
-  dsimp only [compileFn] at hl
+  dsimp only [compileFn, compileFnWithMid] at hl
   cases hlow : Rega.lowerFn T.toIsa hints (f.mid lt).ext (f.mid lt) with
   | error e => simp [hlow] at hl
   | ok origCode =>
@@ -1091,7 +1092,8 @@ private theorem compile_sound_aux (T : Target) [PostPairOk T] (host : T.mach.Hos
           have hfspec : T.FnSpec host f.name
               (legalEnv lt (Env.ofModule M Γ) f.name (lt.legalSig f.as) (lt.legalSig f.rs)) b nX :=
             compileFnWith_correct T host lt M hnd hfM hint Γ b nX bound
-              hfwf hfsupp (by dsimp only [compileFnWith]; rw [hl]) hc_inf hu hfr hn hfwp hcal hex
+              hfwf hfsupp (by dsimp only [compileFnWith, compileFnWithMid]; rw [hl]) hc_inf hu hfr
+              hn hfwp hcal hex
           rcases List.mem_cons.mp hp with rfl | hp'
           · exact ⟨f, List.mem_cons_self, rfl, hfdef, hfspec⟩
           · have hext' : ∀ q ∈ ((Fn.midWith lt hint.crossData f).sig, b) :: extCallees,

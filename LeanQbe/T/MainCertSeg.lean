@@ -418,10 +418,12 @@ theorem midStageFlat_eq_clean_path {lt : LegalTarget} {ef : TFlatFn}
     (h5 : mergeRetsFlat (OptFlatCfg.dcePFlat (lt.legalSig ef.as)
       (OptFlatValue.foldFlat (lt.legalSig ef.as) t5e)) = t5) :
     midStageFlat lt ef = ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, t5⟩ := by
-  dsimp only [midStageFlat, condThreadLateOptFlat]
+  dsimp only [midStageFlat, midStageFlatPlans, condThreadLateOptFlat, condThreadLateOptFlatWith,
+    OptFlatPathCond.pathCondOptFlatWith]
   dsimp only [TailDup.defaultConfig] at h5c
+  dsimp only [pathCondOptFlat] at h5a h5e
   rw [h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b, h5c]
-  dsimp only [lateTailCleanFlat]
+  dsimp only [lateTailCleanFlat, lateTailCleanFlatWith, OptFlatPathCond.pathCondOptFlatWith]
   simp only [hg, hp, ↓reduceIte, h5d, h5e, h5]
 
 /-- Decompose `midStageFlat lt ef` into 13 kernel-checkable per-pass equalities (when post-`gvn`
@@ -450,8 +452,10 @@ theorem midStageFlat_eq {lt : LegalTarget} {ef : TFlatFn}
       (tailDupFlat (lt.legalSig ef.as) (OptFlatCfg.dcePFlat (lt.legalSig ef.as)
         (OptFlatValue.foldFlat (lt.legalSig ef.as) t5b)) TailDup.defaultConfig)) = t5) :
     midStageFlat lt ef = ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, t5⟩ := by
-  dsimp only [midStageFlat, condThreadLateOptFlat]
-  dsimp only [TailDup.defaultConfig] at h5
+  dsimp only [midStageFlat, midStageFlatPlans, condThreadLateOptFlat, condThreadLateOptFlatWith,
+    OptFlatPathCond.pathCondOptFlatWith]
+  dsimp only [TailDup.defaultConfig, lateTailCleanFlat] at h5
+  dsimp only [pathCondOptFlat] at h5a
   rw [h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b, h5]
 
 /-- Lift `midStageFlat lt ef = mf` to `midStageFlatWith lt crossData ef = mf` when
@@ -502,7 +506,7 @@ theorem midStageFlatWith_eq_plans_clean {lt : LegalTarget} {crossData : List Nat
     midStageFlatWith lt crossData ef = ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, t5⟩ := by
   dsimp only [midStageFlatWith]
   cases hcdEmpty : crossData.isEmpty
-  · simp only [Bool.false_eq_true, ↓reduceIte, hdec, condThreadLateOptFlatWith]
+  · simp only [Bool.false_eq_true, ↓reduceIte, hdec, midStageFlatPlans, condThreadLateOptFlatWith]
     dsimp only [TailDup.defaultConfig] at h5c
     rw [h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b, h5c]
     dsimp only [lateTailCleanFlatWith]
@@ -543,7 +547,7 @@ theorem midStageFlatWith_eq_plans {lt : LegalTarget} {crossData : List Nat} {ef 
     midStageFlatWith lt crossData ef = ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, t5⟩ := by
   dsimp only [midStageFlatWith]
   cases hcdEmpty : crossData.isEmpty
-  · simp only [Bool.false_eq_true, ↓reduceIte, hdec, condThreadLateOptFlatWith]
+  · simp only [Bool.false_eq_true, ↓reduceIte, hdec, midStageFlatPlans, condThreadLateOptFlatWith]
     dsimp only [TailDup.defaultConfig] at h5
     rw [h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b, h5]
   · exfalso

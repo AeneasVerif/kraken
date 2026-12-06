@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LegalOpWpLemmas1
+public import LeanQbe.T.LegalWpSimdLemmas
 
 /-!
 # Legalization `legalOp_wp` div/pair/SIMD/float cases (Part 3b-ii)
@@ -13,19 +14,6 @@ public section
 namespace LeanQbe.T
 
 section LegalWp
-
-/-- Partition predicate splitting `OpCode` cases across Part 1 (`copy`..`smulw`) and Part 2. -/
-@[expose] def isLegalOpPart2 : {as rs : List Ty} → OpCode as rs → Bool
-  | _, _, .udiv _ | _, _, .sdiv _ | _, _, .urem _ | _, _, .srem _
-  | _, _, .udiv0 _ | _, _, .sdiv0 _ | _, _, .mkpair _ _ | _, _, .unpair _ _
-  | _, _, .bitcast _ _ _ | _, _, .shufd _ _ | _, _, .shufb _
-  | _, _, .alignr _ _ | _, _, .blendw _ _ | _, _, .sha256rnds2
-  | _, _, .sha256msg1 | _, _, .sha256msg2 | _, _, .fadd _ | _, _, .fsub _
-  | _, _, .fmul _ | _, _, .fdiv _ | _, _, .ffma _ | _, _, .fsqrt _
-  | _, _, .fneg _ | _, _, .fabs _ | _, _, .fcmp _ _ _ _
-  | _, _, .fptoui _ _ | _, _, .fptosi _ _ | _, _, .uitofp _ _
-  | _, _, .sitofp _ _ | _, _, .fcvt _ _ | _, _, .prefetch _ => true
-  | _, _, _ => false
 
 private theorem legalOp_prefetch_wp (target : LegalTarget)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}

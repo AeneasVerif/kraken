@@ -351,27 +351,6 @@ private theorem expectedLegacyMap_0f (b : UInt8) (hb : b ≠ 0x38 ∧ b ≠ 0x3A
   · rfl
   · next h => exact absurd rfl (h [b])
 
-theorem rexr_of_legacy_mkRex {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
-    {env : FieldEnv} {h66 hF3 wBit rBit xBit bBit n8 : Bool}
-    (hfin : FinalEnvAt p d isOne isRel env)
-    (hsp : p.spine = .legacy h66 hF3 (mkRex? wBit rBit xBit bBit n8)) :
-    env.get "REXR" = (if rBit then 1 else 0) ∧
-    env.get "REXX" = (if xBit then 1 else 0) ∧
-    env.get "REXB" = (if bBit then 1 else 0) := by
-  by_cases hc : (wBit || rBit || xBit || bBit || n8) = true
-  · have hsp' : p.spine = .legacy h66 hF3 (some (wBit, rBit, xBit, bBit)) := by
-      rw [hsp, mkRex?]; simp only [hc, ↓reduceIte]
-    have hspF := legacySpine_fields_of_final hfin hsp'
-    exact ⟨hspF.2.2.1, hspF.2.2.2.1, hspF.2.2.2.2⟩
-  · have hsp' : p.spine = .legacy h66 hF3 none := by
-      rw [hsp, mkRex?]; simp only [Bool.eq_false_iff.mpr hc, Bool.false_eq_true, ↓reduceIte]
-    have hspF := legacySpine_fields_of_final hfin hsp'
-    simp only [Bool.or_eq_true, not_or] at hc
-    have hrF : rBit = false := Bool.eq_false_iff.mpr fun h => hc.1.1.1.2 h
-    have hxF : xBit = false := Bool.eq_false_iff.mpr fun h => hc.1.1.2 h
-    have hbF : bBit = false := Bool.eq_false_iff.mpr fun h => hc.1.2 h
-    simp [hspF, hrF, hxF, hbF]
-
 theorem rexw_of_legacy_mkRex {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {h66 hF3 wBit rBit xBit bBit n8 : Bool}
     (hfin : FinalEnvAt p d isOne isRel env)

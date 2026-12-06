@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LegalOpWpLemmas1a
+public import LeanQbe.T.LegalWpSimdLemmas1
 
 /-!
 # Legalization scalar widening identities & modular `legalOp_wp` helpers (Part 3a)
