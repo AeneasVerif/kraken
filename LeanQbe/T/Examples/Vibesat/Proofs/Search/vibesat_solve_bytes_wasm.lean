@@ -95,12 +95,12 @@ private theorem vibesatWasmL30_wp {Γ : Env}
       (region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
         1152 ⋆
        region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes -
-         2304#64) 2304 ⋆ ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+         2304#64) 2304 ⋆ ArrRegionSet h0 ArrayFieldTag.all ⋆ swpSchedRegion h0 ⋆ Pad) m_body →
       region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)) (wlen - alignPad work_ptr) m_body)
     (hm : (bytes cnf_ptr cnfBytes ⋆
       Eq (h1.At (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)) ⋆
       array64 (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes -
-        2304#64) ext1 ⋆ ArrSet h1 ArrayFieldTag.all vs1 ⋆ Pad ⋆
+        2304#64) ext1 ⋆ ArrSet h1 ArrayFieldTag.all vs1 ⋆ swpSchedRegion h0 ⋆ Pad ⋆
       region work_ptr (alignPad work_ptr) ⋆ wasmOptFrame vmCtx memBase memLen1 memCap R) m)
     (hk : ∀ r' memLen' m',
       memLen.toNat ≤ memLen'.toNat →
@@ -182,7 +182,7 @@ private theorem vibesatWasmL30_wp {Γ : Env}
             array (t := i32) h1.flags vs1.flags ⋆ array (t := i32) h1.extend_stk vs1.extend_stk ⋆
             (bytes cnf_ptr cnfBytes ⋆ array64 (hp - 2304#64) ext1 ⋆
               ArrSet h1 (ArrayFieldTag.all.filter (· ∉ [.values, .flags, .extend_stk])) vs1 ⋆
-              Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
+              swpSchedRegion h0 ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
               wasmOptFrame vmCtx memBase memLen1 memCap R)) m := by
           dsimp only [hp]
           rw [ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp] at hm
@@ -192,7 +192,7 @@ private theorem vibesatWasmL30_wp {Γ : Env}
         refine ⟨h1, vs1.values, vs1.flags, vs1.extend_stk,
           bytes cnf_ptr cnfBytes ⋆ array64 (hp - 2304#64) ext1 ⋆
             ArrSet h1 (ArrayFieldTag.all.filter (· ∉ [.values, .flags, .extend_stk])) vs1 ⋆
-            Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
+            swpSchedRegion h0 ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
             wasmOptFrame vmCtx memBase memLen1 memCap R,
           hok_ext, hm_ext, ?_⟩
         intro vals2 m2 hlen2 hm2
@@ -207,7 +207,7 @@ private theorem vibesatWasmL30_wp {Γ : Env}
             (as := ArrayFieldTag.all.filter (· ∉ [.values, .flags, .extend_stk]))
             (a := .values) (by decide) vals2
         have hm2_all : (bytes cnf_ptr cnfBytes ⋆ Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
-            ArrSet h1 ArrayFieldTag.all vs2 ⋆ Pad ⋆
+            ArrSet h1 ArrayFieldTag.all vs2 ⋆ swpSchedRegion h0 ⋆ Pad ⋆
             region work_ptr (alignPad work_ptr) ⋆
             wasmOptFrame vmCtx memBase memLen1 memCap R) m2 := by
           rw [ArrSet.carve [.values, .flags, .extend_stk]
@@ -249,7 +249,7 @@ private theorem vibesatWasmL30_wp {Γ : Env}
             refine ⟨h_mv.d, cnfBytes, vs2.values.map UInt8.ofBitVec,
               region (hp + 32#64) 1120 ⋆ array64 (hp - 2304#64) ext1 ⋆
                 ArrSet h1 (ArrayFieldTag.all.filter (· ≠ .values)) vs2 ⋆
-                Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
+                swpSchedRegion h0 ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
                 wasmOptFrame vmCtx memBase memLen1 memCap R,
               rfl, hfit_cnf, hvals_ge, hvals_le, ?_, ?_⟩
             · have hval_b : ∀ m_v, arrAtom h1 .values vs2 m_v →
@@ -272,20 +272,20 @@ private theorem vibesatWasmL30_wp {Γ : Env}
                   (Eq (h_mv.At hp) ⋆ (arrAtom h1 .values vs2 ⋆
                     (bytes cnf_ptr cnfBytes ⋆ array64 (hp - 2304#64) ext1 ⋆
                       ArrSet h1 (ArrayFieldTag.all.filter (· ≠ .values)) vs2 ⋆
-                      Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
+                      swpSchedRegion h0 ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
                       wasmOptFrame vmCtx memBase memLen1 memCap R))) m_x →
                   (bytes cnf_ptr cnfBytes ⋆ Eq (h_mv.d.At hp) ⋆
                     bytes h1.values (vs2.values.map UInt8.ofBitVec) ⋆
                     (region (hp + 32#64) 1120 ⋆ array64 (hp - 2304#64) ext1 ⋆
                       ArrSet h1 (ArrayFieldTag.all.filter (· ≠ .values)) vs2 ⋆
-                      Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
+                      swpSchedRegion h0 ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
                       wasmOptFrame vmCtx memBase memLen1 memCap R)) m_x := by
                 intro m_x hm_x
                 have hm' : ((Eq (h_mv.d.At hp) ⋆ region (hp + 32#64) 1120) ⋆
                     (bytes h1.values (vs2.values.map UInt8.ofBitVec) ⋆
                     (bytes cnf_ptr cnfBytes ⋆ array64 (hp - 2304#64) ext1 ⋆
                       ArrSet h1 (ArrayFieldTag.all.filter (· ≠ .values)) vs2 ⋆
-                      Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
+                      swpSchedRegion h0 ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
                       wasmOptFrame vmCtx memBase memLen1 memCap R))) m_x :=
                   sep_mono2 hhdr_split (fun _ hv => sep_mono hval_b hv) m_x hm_x
                 framecalc using hm'
@@ -296,8 +296,10 @@ private theorem vibesatWasmL30_wp {Γ : Env}
             dsimp only [hp] at hm_chk
             have hm_opt : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
                 wasmOptFrame vmCtx memBase memLen1 memCap R) m_chk :=
-              restore_work_region_from_vals (R := wasmOptFrame vmCtx memBase memLen1 memCap R)
-                hwlen hfit_w hmd0 hm61 hc1 hb1 hl2 hreg (by framecalc using hm_chk)
+              restore_work_region_from_vals (Pad := swpSchedRegion h0 ⋆ Pad)
+                (R := wasmOptFrame vmCtx memBase memLen1 memCap R)
+                hwlen hfit_w hmd0 hm61 hc1 hb1 hl2 (fun mb hmb => hreg mb (by framecalc using hmb))
+                (by framecalc using hm_chk)
             have hm_wasm : WasmMemInv (vmCtx != 0#64) vmCtx memBase memLen1 memCap
                 (fun hm => (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) hm) m_chk :=
               wasmMemInv_unpack hcap1 (by framecalc using hm_opt)
@@ -332,8 +334,10 @@ private theorem vibesatWasmL30_wp {Γ : Env}
     · ftactic =>
         have hm_opt : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
             wasmOptFrame vmCtx memBase memLen1 memCap R) m :=
-          restore_work_region_from_hdr (R := wasmOptFrame vmCtx memBase memLen1 memCap R)
-            hwlen hfit_w hmd0 hm61 hc1 hb1 hl1 hreg (by framecalc using hm)
+          restore_work_region_from_hdr (Pad := swpSchedRegion h0 ⋆ Pad)
+            (R := wasmOptFrame vmCtx memBase memLen1 memCap R)
+            hwlen hfit_w hmd0 hm61 hc1 hb1 hl1 (fun mb hmb => hreg mb (by framecalc using hmb))
+            (by framecalc using hm)
         have hm_wasm : WasmMemInv (vmCtx != 0#64) vmCtx memBase memLen1 memCap
             (fun hm => (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) hm) m :=
           wasmMemInv_unpack hcap1 (by framecalc using hm_opt)
@@ -355,8 +359,8 @@ private def WasmL30Inv (cnf_ptr work_ptr vmCtx memBase memLen memCap : BitVec 64
     (r = 20#64 → (Ref.shiftDownCnf cnf).Unsat) ∧
     (r = 10#64 → h'.extend_len.toNat ≤ h'.extend_cap.toNat) ∧
     (bytes cnf_ptr cnfBytes ⋆ Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
-      ArrSet h' ArrayFieldTag.all vs' ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
-      wasmOptFrame vmCtx memBase memLen' memCap R) m
+      ArrSet h' ArrayFieldTag.all vs' ⋆ swpSchedRegion h0 ⋆ Pad ⋆
+      region work_ptr (alignPad work_ptr) ⋆ wasmOptFrame vmCtx memBase memLen' memCap R) m
 
 private theorem wasmPostPrep_wp {Γ : Env}
     (hSearch : Γ.Has "vibesat_search_m6" searchSpec)
@@ -379,8 +383,8 @@ private theorem wasmPostPrep_wp {Γ : Env}
       Eq (h2.At (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)) ⋆
       array64 (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
         BitVec.ofNat 64 fullM6ExtBytes - 2304#64) ext2 ⋆
-      ArrSet h2 ArrayFieldTag.all vs2 ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
-      wasmOptFrame vmCtx memBase memLen2 memCap R) m2)
+      ArrSet h2 ArrayFieldTag.all vs2 ⋆ swpSchedRegion h0 ⋆ Pad ⋆
+      region work_ptr (alignPad work_ptr) ⋆ wasmOptFrame vmCtx memBase memLen2 memCap R) m2)
     (hJ : ∀ rv m',
       WasmL30Inv cnf_ptr work_ptr vmCtx memBase memLen memCap cnfBytes h0 cnf Pad R rv m' →
       J (rv, ()) m')
@@ -449,9 +453,13 @@ private theorem wasmPostPrep_wp {Γ : Env}
                       dsimp only [h2_rng]
                       rw [← ArrSet.congr_hdr (h := h2) (h' := h2_rng) (as := searchArrs) rfl,
                         ← ArrSet.congr_hdr (h := h2) (h' := h2_rng)
-                          (as := ArrayFieldTag.all.filter (· ∉ searchArrs)) rfl]
+                          (as := ArrayFieldTag.all.filter (· ∉ searchArrs)) rfl,
+                        hcr.swpSchedRegion_eq]
                       simp only [sep_assoc]
-                      rw [← sep_assoc (ArrSet h2 searchArrs vs2),
+                      rw [← sep_assoc (swpSchedRegion h0) _ _,
+                        sep_comm (swpSchedRegion h0) _,
+                        sep_assoc _ (swpSchedRegion h0) _,
+                        ← sep_assoc (ArrSet h2 searchArrs vs2),
                         ← ArrSet.carve searchArrs (by decide) ArrayFieldTag.all_nodup
                           searchArrs_nodup]
                       framecalc
@@ -460,6 +468,7 @@ private theorem wasmPostPrep_wp {Γ : Env}
                           BitVec.ofNat 64 fullM6ExtBytes)
                         (ext' := ext3) (m' := m3) hcomp3 hl2r hl3
                         (by unfold SearchMem at hm3 ⊢; framecalc using hm3)
+                      rw [(hcr.trans hcomp3).swpSchedRegion_eq] at hm3'
                       sym =>
                         fsteps_nogrp
                         ftactic =>
@@ -494,13 +503,14 @@ private theorem wasmPostParse_wp {Γ : Env}
       (region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
         1152 ⋆
        region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes -
-         2304#64) 2304 ⋆ ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+         2304#64) 2304 ⋆ ArrRegionSet h0 ArrayFieldTag.all ⋆ swpSchedRegion h0 ⋆ Pad) m_body →
       region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)) (wlen - alignPad work_ptr) m_body)
     (hm1 : (bytes cnf_ptr cnfBytes ⋆
       Eq (h1.At (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)) ⋆
       array64 (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
         BitVec.ofNat 64 fullM6ExtBytes - 2304#64) ext1 ⋆
-      ArrSet h1 ArrayFieldTag.all vs1 ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
+      ArrSet h1 ArrayFieldTag.all vs1 ⋆ swpSchedRegion h0 ⋆
+      Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
       wasmOptFrame vmCtx memBase memLen memCap R) m1)
     (hk : ∀ r' memLen' m',
       memLen.toNat ≤ memLen'.toNat →
@@ -600,7 +610,9 @@ private theorem wasmPostParse_wp {Γ : Env}
     (hp := work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
     (R := bytes cnf_ptr cnfBytes ⋆ Pad ⋆
       region work_ptr (alignPad work_ptr) ⋆ wasmOptFrame vmCtx memBase memLen memCap R)
-    (h := h1) (vs := vs1) (m := m1) (by framecalc using hm1)
+    (h := h1) (ext := ext1) (vs := vs1) (m := m1) (by
+      rw [← hcomp1.swpSchedRegion_eq] at hm1
+      framecalc using hm1)
   have hm_prep_opt : (SearchPrepMem (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
         BitVec.ofNat 64 fullM6ExtBytes) h1 ext1 vs1 ⋆
       wasmOptFrame vmCtx memBase memLen memCap (R_prep ⋆ R)) m1 := by
@@ -622,14 +634,15 @@ private theorem wasmPostParse_wp {Γ : Env}
       dsimp only [R_prep] at hm2_opt
       unfold SearchPrepMem at hm2_opt ⊢
       framecalc using hm2_opt)
+  rw [(hcomp1.trans hcomp2).swpSchedRegion_eq] at hm2'
   sym =>
     fsteps_nogrp
     · ftactic =>
         have heq20 : pp = 20#64 := by assumption
-        have hm_opt := restore_work_region_from_hdr
+        have hm_opt := restore_work_region_from_hdr (Pad := swpSchedRegion h0 ⋆ Pad)
           (m := m2) (R := wasmOptFrame vmCtx memBase memLen2 memCap R)
-          hwlen hfit_w hmd0 hm62 (hcomp1.trans hcomp2) hb2 hl2' hreg
-          (by framecalc using hm2')
+          hwlen hfit_w hmd0 hm62 (hcomp1.trans hcomp2) hb2 hl2'
+          (fun mb hmb => hreg mb (by framecalc using hmb)) (by framecalc using hm2')
         exact hk_done.1 20#64 memLen2 m2 hml2 (.inr (.inr rfl))
           (fun _ => ⟨cnf, hparse,
             Ref.shiftDownCnf_unsat (parseDimacs_cnfVarsPos hparse) (h20_2 heq20)⟩)
@@ -681,13 +694,14 @@ private theorem wasmAfterInit_wp {Γ : Env}
       (region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
         1152 ⋆
        region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes -
-         2304#64) 2304 ⋆ ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+         2304#64) 2304 ⋆ ArrRegionSet h0 ArrayFieldTag.all ⋆ swpSchedRegion h0 ⋆ Pad) m_body →
       region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)) (wlen - alignPad work_ptr) m_body)
     (hm' : (bytes cnf_ptr cnfBytes ⋆
       Eq (h0.At (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)) ⋆
       array64 (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
         BitVec.ofNat 64 fullM6ExtBytes - 2304#64) ext0 ⋆
-      ArrSet h0 ArrayFieldTag.all vs0 ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
+      ArrSet h0 ArrayFieldTag.all vs0 ⋆ swpSchedRegion h0 ⋆
+      Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
       wasmOptFrame vmCtx memBase memLen memCap R) m')
     (hk : ∀ r' memLen' m'',
       memLen.toNat ≤ memLen'.toNat →
@@ -825,6 +839,7 @@ private theorem wasmAfterInit_wp {Γ : Env}
     (by
       unfold SearchPrepMem at hm1 ⊢
       framecalc using hm1)
+  rw [hcomp1.swpSchedRegion_eq] at hm1_all
   have hunit_force : vibesatUnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen →
       pb = 20#64 := by
     rintro ⟨mv, nc, i0, _, _, _, _, hi0, hph_u, hu⟩
@@ -849,9 +864,9 @@ private theorem wasmAfterInit_wp {Γ : Env}
           · exact .inl rfl
           · exact absurd rfl (by assumption)
           · exact .inr (.inr rfl)
-        have hm_opt := restore_work_region_from_hdr
+        have hm_opt := restore_work_region_from_hdr (Pad := swpSchedRegion h0 ⋆ Pad)
           (m := m1) (R := wasmOptFrame vmCtx memBase memLen memCap R)
-          hwlen hfit_w hmd0 hm61 hcomp1 hb1 hl1' hreg
+          hwlen hfit_w hmd0 hm61 hcomp1 hb1 hl1' (fun mb hmb => hreg mb (by framecalc using hmb))
           (by framecalc using hm1_all)
         refine hk_done.1 pb memLen m1 (Nat.le_refl _) hpb' h20_1 hunit_force
           (fun h10 => by
@@ -1026,7 +1041,7 @@ public theorem vibesat_solve_bytes_wasm_wp (Γ : Env)
         BitVec.ofNat 64 fullM6ExtBytes) 1152 ⋆
        region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
         BitVec.ofNat 64 fullM6ExtBytes - 2304#64) 2304 ⋆
-       ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+       ArrRegionSet h0 ArrayFieldTag.all ⋆ swpSchedRegion h0 ⋆ Pad) m_body →
       region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr))
         (wlen - alignPad work_ptr) m_body := by
     intro m_body hbdy

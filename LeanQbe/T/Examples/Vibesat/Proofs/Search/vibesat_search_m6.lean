@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_simplify
 public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_search
@@ -75,6 +77,7 @@ private theorem has_rename_eq {Γ : Env} {as bs : List Ty} {S : Spec as bs}
 /-- Frame-parameterized WP soundness proof for `vibesat_search_m6`. -/
 public theorem vibesat_search_m6_wp_framed (Γ : Env)
     (F : BitVec 64 → FullHdr → Mem 64 → Prop) (hF : CompactCfgFrame F)
+    (hFlush : Γ.Has "kissat_flush_trail" (searchFlushTrailSpecWith F))
     (hLucky : Γ.Has "kissat_lucky" (searchLuckySpecWith F))
     (hClassify : Γ.Has "kissat_classify" (searchM6ScalarSpecWith [] F))
     (hSetWm : Γ.Has "kissat_set_watermark" (searchM6ScalarSpecWith [i64, i64] F))
@@ -86,6 +89,7 @@ public theorem vibesat_search_m6_wp_framed (Γ : Env)
     (hRestart : Γ.Has "kissat_restart" (restartSpecWith F))
     (hReorder : Γ.Has "kissat_reorder" (reorderSpecWith F))
     (hRephase : Γ.Has "kissat_rephase" (rephaseSpecWith F))
+    (hHasElim : Γ.Has "kissat_has_elim_candidates" (searchHasElimCandsSpecWith F))
     (hSimp : Γ.Has "vibesat_simplify_m6" (searchSimplifySpecWith F))
     (hDec : Γ.Has "kissat_decide" (decideSpecWith F)) :
     ∀ xs m Q X, searchSpecWith F xs m Q X → Func.wp Γ vibesat_search_m6_body xs m Q X := by
@@ -93,6 +97,7 @@ public theorem vibesat_search_m6_wp_framed (Γ : Env)
   unfold Func.wp
   refine (wp_renameCall (vibesat_search_m6_rel xs)).1 ?_
   exact kissat_search_wp_framed (renameEnv Γ "kissat_simplify" "vibesat_simplify_m6") F hF
+    (has_rename_ne (by decide) hFlush)
     (has_rename_ne (by decide) hLucky)
     (has_rename_ne (by decide) hClassify)
     (has_rename_ne (by decide) hSetWm)
@@ -104,12 +109,14 @@ public theorem vibesat_search_m6_wp_framed (Γ : Env)
     (has_rename_ne (by decide) hRestart)
     (has_rename_ne (by decide) hReorder)
     (has_rename_ne (by decide) hRephase)
+    (has_rename_ne (by decide) hHasElim)
     (has_rename_eq hSimp)
     (has_rename_ne (by decide) hDec)
     xs m Q X hs
 
 /-- WP soundness proof for `vibesat_search_m6` against `Kissat.Spec.Search.searchSpec`. -/
 public theorem vibesat_search_m6_wp (Γ : Env)
+    (hFlush : Γ.Has "kissat_flush_trail" Kissat.Spec.PropSearch.flushTrailSpec)
     (hLucky : Γ.Has "kissat_lucky" luckySpec)
     (hClassify : Γ.Has "kissat_classify" (m6ScalarUpdateSpec []))
     (hSetWm : Γ.Has "kissat_set_watermark" (m6ScalarUpdateSpec [i64, i64]))
@@ -121,6 +128,8 @@ public theorem vibesat_search_m6_wp (Γ : Env)
     (hRestart : Γ.Has "kissat_restart" restartSpec)
     (hReorder : Γ.Has "kissat_reorder" reorderSpec)
     (hRephase : Γ.Has "kissat_rephase" rephaseSpec)
+    (hHasElim : Γ.Has "kissat_has_elim_candidates"
+      Kissat.Spec.Eliminate.hasElimCandidatesSpec)
     (hSimp : Γ.Has "vibesat_simplify_m6" simplifySpec)
     (hDec : Γ.Has "kissat_decide" decideSpec) :
     ∀ xs m Q X, searchSpec xs m Q X → Func.wp Γ vibesat_search_m6_body xs m Q X := by
@@ -128,6 +137,7 @@ public theorem vibesat_search_m6_wp (Γ : Env)
   unfold Func.wp
   refine (wp_renameCall (vibesat_search_m6_rel xs)).1 ?_
   exact kissat_search_wp (renameEnv Γ "kissat_simplify" "vibesat_simplify_m6")
+    (has_rename_ne (by decide) hFlush)
     (has_rename_ne (by decide) hLucky)
     (has_rename_ne (by decide) hClassify)
     (has_rename_ne (by decide) hSetWm)
@@ -139,6 +149,7 @@ public theorem vibesat_search_m6_wp (Γ : Env)
     (has_rename_ne (by decide) hRestart)
     (has_rename_ne (by decide) hReorder)
     (has_rename_ne (by decide) hRephase)
+    (has_rename_ne (by decide) hHasElim)
     (has_rename_eq hSimp)
     (has_rename_ne (by decide) hDec)
     xs m Q X hs

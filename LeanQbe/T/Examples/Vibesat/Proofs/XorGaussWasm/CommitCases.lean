@@ -137,7 +137,7 @@ public theorem vg_commit_tail_wp {Γ : Env}
           refine ⟨F0, F_cur, h, ext, vs, wasmMemBytes memBase wmem ⋆ R,
             hx.geom, hx.bounds, hx.lens, hx.inv,
             (by unfold SearchPrepMem FullHdr.At; exact sep_cast hm (by ac_rfl)), ?_⟩
-          intro r h' ext' vs' m' hm6' hc' hb' hl' hw' _ hcl' hfl' _ hr' _ hr1 _ hm'
+          intro r h' ext' vs' m' hm6' hc' hb' hl' hw' _ hcl' hfl' _ _ hr' _ hr1 _ hm'
           have hcl0' : h'.cur_level = 0#64 := hcl'.trans hx.level0
           have hm'' : (SearchPrepMem hp h' ext' vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' :=
             sep_cast hm' (by ac_rfl)
@@ -550,7 +550,7 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
   have hTakeLe : outK ≤ vs.tmp_lits.length := hTake
   have hRestInv : (array (t := i32) h.tmp_lits vs.tmp_lits ⋆
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆
+        ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆
         wasmMemBytes memBase wmem ⋆ R)) m := by
     rw [searchPrepMem_carve_tmp] at hm
     exact sep_cast hm (by ac_rfl)
@@ -564,7 +564,7 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
         ((BitVec.ofNat 32 (ovs[j]?.getD 0) <<< 1) ||| ((m32 >>> j) &&& 1#32))) ∧
       (array (t := i32) h.tmp_lits st.1 ⋆
         (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆
+          ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆
           wasmMemBytes memBase wmem ⋆ R)) mCur) ?_ ?_
   · intro Jk hJk
     sym =>
@@ -592,7 +592,8 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
             simp [Nat.mul_comm, Nat.mod_eq_of_lt hk32]
           have hmCurW : (wasmMemBytes memBase wmem ⋆ (array (t := i32) h.tmp_lits tmpCur ⋆
               Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-              ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ R)) mCur := sep_cast hmCur (by ac_rfl)
+              ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆ R)) mCur :=
+            sep_cast hmCur (by ac_rfl)
           rw [wp_load]
           refine ⟨rdU32At wmem (ovOff + 4 * k),
             load_wmem_u32_at hOvK4Bnd hw64 hOvKAddr hmCurW, ?_⟩
@@ -636,10 +637,10 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
                     (Eq (h.toBytes.At hp) ⋆
                       (array64 (hp - 2304#64) ext ⋆
                         (ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆
-                          (wasmMemBytes memBase wmem ⋆ R))))) m' →
+                          (swpSchedRegion h ⋆ (wasmMemBytes memBase wmem ⋆ R)))))) m' →
                   (array (t := i32) h.tmp_lits tmpNext ⋆
                     (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-                      ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆
+                      ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆
                       wasmMemBytes memBase wmem ⋆ R)) m' := by
                 intro l m' hlEq hlMem
                 unfold FullHdr.At
@@ -1029,7 +1030,7 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
                           have hmCarved : (array (t := i32) hCur.tmp_lits vsTmp.tmp_lits ⋆
                               (Eq (hCur.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
                                 ArrSet hCur (preprocessArrs.erase .tmp_lits) vsTmp ⋆
-                                wasmMemBytes memBase wmem ⋆ R)) mTmp := by
+                                swpSchedRegion hCur ⋆ wasmMemBytes memBase wmem ⋆ R)) mTmp := by
                             rw [searchPrepMem_carve_tmp] at hmTmpF
                             exact sep_cast hmTmpF (by ac_rfl)
                           sym =>

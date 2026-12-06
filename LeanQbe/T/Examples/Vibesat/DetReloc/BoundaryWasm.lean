@@ -867,14 +867,14 @@ private theorem cal_vibesat_preprocess_m6 {wm : WModule} {topoMod : Module} {wf 
     (by unfold detVibesatPreprocessSpec; xfree) h1
   rcases hargs with ⟨hhp, hvm, _⟩
   obtain ⟨rfl, rfl⟩ := kHdr_eq_v hhp
-  rcases hdet with ⟨F0, h, ext, vs, memBase₁, memLen, memCap, R, hAll, hmb, hm6, hb, hl,
+  rcases hdet with ⟨F0, h, ext, vs, memBase₁, memLen, memCap, R, hAll, hSwp, hmb, hm6, hb, hl,
     hsp, hcl, hm1, _⟩
   have hvp' : ValidPair vibesatRelocCfg ρ₁ ρ := ⟨hvp.valid₁, hV, hsz'⟩
   have hvp3 : ValidPair kissatRelocCfg ρ₁ ρ := validPair_vibesat_to_kissat hvp'
   obtain ⟨rf1, rf2, hrem1, hwm2, hmrel1⟩ :=
     memRel_wasmMemInv_strip hvp' hm hvm hmb hm1
   obtain ⟨_, rf2', _, hm2', _⟩ :=
-    memRel_vibesat_m6Mem_strip hvp' hmrel1 hm6.2 hl (fun a _ => hAll a) hrem1
+    memRel_vibesat_m6SwpMem_strip hvp' hmrel1 hm6.2 hl (fun a _ => hAll a) hSwp hrem1
   have hvm_ne : vm ≠ 0#64 → vm₁ ≠ 0#64 := by
     intro hne h0
     dsimp only [kOptVmCtx, ValRel] at hvm
@@ -885,6 +885,7 @@ private theorem cal_vibesat_preprocess_m6 {wm : WModule} {topoMod : Module} {wf 
   refine ⟨fun _ _ => True, vibesatDetEnv_has_preprocess topoMod ρ _ _ _ _
     ⟨F0, _, ext, vs, if vm₁ = 0#64 then memBase₁ else ρ.base 3, memLen, memCap, Eq rf2',
      fun a => DataArrInRData.relocate hvp3 (hAll a),
+     SwpSchedInRData.relocate hvp3 hSwp,
      fun hne => ⟨by simp [hvm_ne hne], by rw [← hsz' 3 (by decide)]; exact (hmb (hvm_ne hne)).2⟩,
      m6Geom_relocate (validPlacement_vibesat_to_kissat hV) rfl hm6.2,
      searchHdrBounds_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hb,
@@ -927,13 +928,15 @@ private theorem cal_vibesat_search_m6 {wm : WModule} {topoMod : Module} {wf : WF
     (by unfold detSearchSpec; xfree) h1
   rcases hargs with ⟨hhp, _⟩
   obtain ⟨rfl, rfl⟩ := kHdr_eq_v hhp
-  rcases hdet with ⟨F0, h, ext, vs, R, hAll, hm6, hb, hl, hsp, hcl, hm1, _⟩
+  rcases hdet with ⟨F0, h, ext, vs, R, hAll, hSwp, hm6, hb, hl, hsp, hcl, hm1, _⟩
   have hvp' : ValidPair vibesatRelocCfg ρ₁ ρ := ⟨hvp.valid₁, hV, hsz'⟩
+  have hvp3 : ValidPair kissatRelocCfg ρ₁ ρ := validPair_vibesat_to_kissat hvp'
   obtain ⟨_, rf2, _, hm2, _⟩ :=
-    memRel_vibesat_m6Mem_strip hvp' hm hm6.2 hl (fun a _ => hAll a) hm1
+    memRel_vibesat_m6SwpMem_strip hvp' hm hm6.2 hl (fun a _ => hAll a) hSwp hm1
   exact ⟨fun _ _ => True, vibesatDetEnv_has_search topoMod ρ _ _ _ _
     ⟨F0, _, ext, vs, Eq rf2,
-      fun a => DataArrInRData.relocate (validPair_vibesat_to_kissat hvp') (hAll a),
+      fun a => DataArrInRData.relocate hvp3 (hAll a),
+      SwpSchedInRData.relocate hvp3 hSwp,
       m6Geom_relocate (validPlacement_vibesat_to_kissat hV) rfl hm6.2,
       searchHdrBounds_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hb,
       arrLensOk_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hl,

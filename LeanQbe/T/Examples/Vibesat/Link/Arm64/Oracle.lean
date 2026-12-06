@@ -13,67 +13,67 @@ namespace LeanQbe.T.Examples.Vibesat.Link.Arm64.Oracle
 open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 
 @[expose] def _regs : Array armIsa.Reg := #[
-  ((XRegOrSp.reg (XReg.X24))), ((XRegOrSp.reg (XReg.X1))), ((XRegOrSp.reg (XReg.X25))),
-  ((XRegOrSp.reg (XReg.X2))), ((XRegOrSp.reg (XReg.X0))), ((XRegOrSp.reg (XReg.X29))),
-  ((XRegOrSp.reg (XReg.X3))), ((XRegOrSp.reg (XReg.X5))), ((XRegOrSp.reg (XReg.X4))),
-  ((XRegOrSp.reg (XReg.X19))), ((XRegOrSp.reg (XReg.X20))), ((XRegOrSp.reg (XReg.X21))),
-  ((XRegOrSp.reg (XReg.X22))), ((XRegOrSp.reg (XReg.X23))), ((XRegOrSp.reg (XReg.X26))),
-  ((XRegOrSp.reg (XReg.X27))), ((XRegOrSp.reg (XReg.X28))), ((XRegOrSp.reg (XReg.X6))),
-  ((XRegOrSp.reg (XReg.X7))), ((XRegOrSp.reg (XReg.X8))), ((XRegOrSp.reg (XReg.X9)))]
+  (XRegOrSp.reg (XReg.X24)), (XRegOrSp.reg (XReg.X1)), (XRegOrSp.reg (XReg.X25)),
+  (XRegOrSp.reg (XReg.X2)), (XRegOrSp.reg (XReg.X0)), (XRegOrSp.reg (XReg.X29)),
+  (XRegOrSp.reg (XReg.X3)), (XRegOrSp.reg (XReg.X5)), (XRegOrSp.reg (XReg.X4)),
+  (XRegOrSp.reg (XReg.X19)), (XRegOrSp.reg (XReg.X20)), (XRegOrSp.reg (XReg.X21)),
+  (XRegOrSp.reg (XReg.X22)), (XRegOrSp.reg (XReg.X23)), (XRegOrSp.reg (XReg.X26)),
+  (XRegOrSp.reg (XReg.X27)), (XRegOrSp.reg (XReg.X28)), (XRegOrSp.reg (XReg.X6)),
+  (XRegOrSp.reg (XReg.X7)), (XRegOrSp.reg (XReg.X8)), (XRegOrSp.reg (XReg.X9))]
 @[expose] def _vregs : Array armIsa.VReg := #[]
 @[expose] def _conds : Array armIsa.Cond := #[]
 @[expose] def _locs : Array (Loc armIsa.Reg armIsa.VReg armIsa.Cond) := #[
-  (.gpr ((XRegOrSp.reg (XReg.X0)))), (.gpr ((XRegOrSp.reg (XReg.X2)))),
-  (.gpr ((XRegOrSp.reg (XReg.X1)))), (.flag (LeanQbe.T.Arm64.ArmCond.eq)),
-  (.flag (LeanQbe.T.Arm64.ArmCond.ne)), (.gpr ((XRegOrSp.reg (XReg.X3)))),
-  (.flag (LeanQbe.T.Arm64.ArmCond.cs)), (.gpr ((XRegOrSp.reg (XReg.X4)))),
-  (.gpr ((XRegOrSp.reg (XReg.X5)))), (.flag (LeanQbe.T.Arm64.ArmCond.hi)),
-  (.gpr ((XRegOrSp.reg (XReg.X20)))), (.gpr ((XRegOrSp.reg (XReg.X6)))),
-  (.gpr ((XRegOrSp.reg (XReg.X25)))), (.flag (LeanQbe.T.Arm64.ArmCond.ls)),
-  (.gpr ((XRegOrSp.reg (XReg.X19)))), (.gpr ((XRegOrSp.reg (XReg.X7)))),
-  (.gpr ((XRegOrSp.reg (XReg.X28)))), (.gpr ((XRegOrSp.reg (XReg.X26)))),
-  (.gpr ((XRegOrSp.reg (XReg.X21)))), (.gpr ((XRegOrSp.reg (XReg.X22)))),
-  (.gpr ((XRegOrSp.reg (XReg.X29)))), (.flag (LeanQbe.T.Arm64.ArmCond.cc)),
-  (.flag (LeanQbe.T.Arm64.ArmCond.gt)), (.gpr ((XRegOrSp.reg (XReg.X27)))),
-  (.gpr ((XRegOrSp.reg (XReg.X23)))), (.slot 6 .w64), (.slot 3 .w64),
-  (.gpr ((XRegOrSp.reg (XReg.X24)))), (.slot 4 .w64), (.slot 7 .w64), (.slot 5 .w64),
-  (.slot 2 .w64), (.slot 1 .w64), (.flag (LeanQbe.T.Arm64.ArmCond.le)), (.slot 8 .w64),
+  (.gpr (XRegOrSp.reg (XReg.X0))), (.gpr (XRegOrSp.reg (XReg.X2))),
+  (.gpr (XRegOrSp.reg (XReg.X1))), (.flag LeanQbe.T.Arm64.ArmCond.eq),
+  (.flag LeanQbe.T.Arm64.ArmCond.ne), (.gpr (XRegOrSp.reg (XReg.X3))),
+  (.flag LeanQbe.T.Arm64.ArmCond.cs), (.gpr (XRegOrSp.reg (XReg.X4))),
+  (.gpr (XRegOrSp.reg (XReg.X5))), (.flag LeanQbe.T.Arm64.ArmCond.hi),
+  (.gpr (XRegOrSp.reg (XReg.X20))), (.gpr (XRegOrSp.reg (XReg.X6))),
+  (.gpr (XRegOrSp.reg (XReg.X25))), (.flag LeanQbe.T.Arm64.ArmCond.ls),
+  (.gpr (XRegOrSp.reg (XReg.X19))), (.gpr (XRegOrSp.reg (XReg.X7))),
+  (.gpr (XRegOrSp.reg (XReg.X28))), (.gpr (XRegOrSp.reg (XReg.X26))),
+  (.gpr (XRegOrSp.reg (XReg.X21))), (.gpr (XRegOrSp.reg (XReg.X22))),
+  (.gpr (XRegOrSp.reg (XReg.X29))), (.flag LeanQbe.T.Arm64.ArmCond.cc),
+  (.flag LeanQbe.T.Arm64.ArmCond.gt), (.gpr (XRegOrSp.reg (XReg.X27))),
+  (.gpr (XRegOrSp.reg (XReg.X23))), (.slot 6 .w64), (.slot 3 .w64),
+  (.gpr (XRegOrSp.reg (XReg.X24))), (.slot 4 .w64), (.slot 7 .w64), (.slot 5 .w64),
+  (.slot 2 .w64), (.slot 1 .w64), (.flag LeanQbe.T.Arm64.ArmCond.le), (.slot 8 .w64),
   (.slot 14 .w64), (.slot 13 .w64), (.slot 12 .w64), (.slot 9 .w64), (.slot 11 .w64),
   (.slot 10 .w64), (.slot 0 .w64), (.slot 15 .w64), (.slot 18 .w64), (.slot 17 .w64),
-  (.slot 16 .w64), (.gpr ((XRegOrSp.reg (XReg.X9)))), (.gpr ((XRegOrSp.reg (XReg.X8))))]
+  (.slot 16 .w64), (.gpr (XRegOrSp.reg (XReg.X9))), (.gpr (XRegOrSp.reg (XReg.X8)))]
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
   decHints _regs _vregs _conds _locs chunks
 
-@[expose] def hint_vg_rd32 : armIsa.Hints := _decH #["13000010000000700000"]
+@[expose] def hint_vg_rd32 : armIsa.Hints := _decH #["1300001000000070000000"]
 @[expose] def ext_vg_rd32 : List (SigEntry × Nat) := []
 
-@[expose] def hint_vg_wr32 : armIsa.Hints := _decH #["000010000000700000"]
+@[expose] def hint_vg_wr32 : armIsa.Hints := _decH #["00001000000070000000"]
 @[expose] def ext_vg_wr32 : List (SigEntry × Nat) := []
 
-@[expose] def hint_vg_rd16 : armIsa.Hints := _decH #["2300000010000000F00000"]
+@[expose] def hint_vg_rd16 : armIsa.Hints := _decH #["2300000010000000F0000000"]
 @[expose] def ext_vg_rd16 : List (SigEntry × Nat) := []
 
-@[expose] def hint_vg_wr16 : armIsa.Hints := _decH #["1410011610000000F00000"]
+@[expose] def hint_vg_wr16 : armIsa.Hints := _decH #["1410011610000000F0000000"]
 @[expose] def ext_vg_wr16 : List (SigEntry × Nat) := []
 
-@[expose] def hint_vg_rd8 : armIsa.Hints := _decH #["2300000010000000F00000"]
+@[expose] def hint_vg_rd8 : armIsa.Hints := _decH #["2300000010000000F0000000"]
 @[expose] def ext_vg_rd8 : List (SigEntry × Nat) := []
 
-@[expose] def hint_vg_wr8 : armIsa.Hints := _decH #["1410011610000000F00000"]
+@[expose] def hint_vg_wr8 : armIsa.Hints := _decH #["1410011610000000F0000000"]
 @[expose] def ext_vg_wr8 : List (SigEntry × Nat) := []
 
 @[expose] def hint_vg_popcnt32 : armIsa.Hints := _decH #[
-  "C120200020000000200000000000000000iH0d/V00000"]
+  "C12020002000000020000000000716060616061606000000iH0d/V0000000"]
 @[expose] def ext_vg_popcnt32 : List (SigEntry × Nat) := []
 
 @[expose] def hint_vg_expected_mask : armIsa.Hints := _decH #[
-  "D230304020103010300040004001001000110000005000jsaH00000"]
+  "D230304020103010300040004001001000110000005000jsaH0000000"]
 @[expose] def ext_vg_expected_mask : List (SigEntry × Nat) := []
 
 @[expose] def hint_vg_clear_marks : armIsa.Hints := _decH #[
   "I3405260506170708585857250706193725094000000013614052153010036140521530100361405215301",
-  "000ZiWXtjxkuWXG0XWWnWWWWWWWe20mWemWWWWWYa10XaWepavcfXWG0kl/kl/////vtT00000"]
+  "005A656P606E6ZiWXtjxkuWXG0XWWnWWWWWWWe20mWemWWWWWYa10XaWepavcfXWG0kl/kl/////vtT0000000"]
 @[expose] def ext_vg_clear_marks : List (SigEntry × Nat) := []
 
 @[expose] def hint_vibesat_export_vin1 : armIsa.Hints := _decH #[
@@ -89,11 +89,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "Z3J5RaAHa9CMS6TEP8U1IH010366T5RaRCEPaSN8U2OE60200BaSNBAaUGOE5RMSb076TaRCEP8U3O0IB0303E",
   "aSNBAaUGOEb4IbKJ5RbLKMSb076TaRCEP8U3O05Ea030H86Td0O5RaRCEPd1EaSN8U08000O0200192351B834",
   "1362373334YM224322321C43133010205412241A2242H221002210V224412316ZN43372141632830631422",
-  "24102260522730427328204273282B22356224662237922171bC51eWWWWWWbmWZmWXWqWWeWiWWWWWacWWmu",
-  "WWadWXeWWXgreWWXWWaaaaWWeWW10mWWWaWWmWeWXWWXWWWYWWWWeWWWWXaYWWWWWWXXamWXWXWaWWWWWnWXWW",
-  "WWWWaWWW00amaWWWYeamaYfWfaaoWoeWoWWXaYWeaWYWXWoXWnWXYaWmoeWWmWmYmWWWaemWqWWWWYoWYWK0YW",
-  "omWWWWWWWWWWWWWWWWWmWfnWWWWWWWWaWiWWaWYWWWeeWWZaWWWWeWWWYWWWYWWWWWWZfa00l/ohp///xlolpv",
-  "b/Wpoe+fl+h//ytx/lp/x/y+hymz/zZt+khl/+l+lul///pkl+Z////uh/v+70mW008B9ABCD02EFG5"]
+  "24102260522730427328204273282B2235622466223792217Y07606060626260626A636063606360636067",
+  "6367646F60676169646J636T5116C61636160666363626J6667636B626563626762696265636160626R606",
+  "06263626eWWWWWWbmWZmWXWqWWeWiWWWWWacWWmuWWadWXeWWXgreWWXWWaaaaWWeWW10mWWWaWWmWeWXWWXWW",
+  "WYWWWWeWWWWXaYWWWWWWXXamWXWXWaWWWWWnWXWWWWWWaWWW00amaWWWYeamaYfWfaaoWoeWoWWXaYWeaWYWXW",
+  "oXWnWXYaWmoeWWmWmYmWWWaemWqWWWWYoWYWK0YWomWWWWWWWWWWWWWWWWWmWfnWWWWWWWWaWiWWaWYWWWeeWW",
+  "ZaWWWWeWWWYWWWYWWWWWWZfa00l/ohp///xlolpvb/Wpoe+fl+h//ytx/lp/x/y+hymz/zZt+khl/+l+lul///",
+  "pkl+Z////uh/v+70mW008B9ABCD02EFG500"]
 @[expose] def ext_vibesat_export_vin1 : List (SigEntry × Nat) :=
   [(("kissat_arena_next", [i64, i32], [i32]), 0),
    (("vg_wr32", [i64, i64, i32], []), 0),
@@ -103,8 +105,9 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "X86O1C041R0R1212160303030304030L060R043E0202100D04061808040E09140R100D000A003X11H09800",
   "100010068NCCAO5I6G7K1H6010278NCCAO5I6G7KEH070001A8NCCAO5I6G7KEHJJGRHE0A0002A8NCCAO5I6G",
   "7KEHJJGRHE0A000298NCCAO5I6G7KEHJJGR0900039AO5IVR8NCC6G7KEHJJ2AE90222CX70AO5IVR8NCC6G7K",
-  "EHJJX3EX800CXW0004080F80560G30B1A2094120C4120A40fuWWaWmWWYWWWWWWWW50YWWWWWYWWeWWWWmaaW",
-  "WW00XWYWeeXaXbWWmgeoYrWWG0eaWWWmWZWWWWWWWWe00Xy/x/llytzr/+/Zkxur/+V0000B9ABCD02EFG5"]
+  "EHJJX3EX800CXW0004080F80560G30B1A2094120C4120A49961616T686C636A6I6fuWWaWmWWYWWWWWWWW50",
+  "YWWWWWYWWeWWWWmaaWWW00XWYWeeXaXbWWmgeoYrWWG0eaWWWmWZWWWWWWWWe00Xy/x/llytzr/+/Zkxur/+V0",
+  "000B9ABCD02EFG500"]
 @[expose] def ext_vg_check_base_recs : List (SigEntry × Nat) :=
   [(("vg_rd8", [i64, i64], [i32]), 0),
    (("vg_rd32", [i64, i64], [i32]), 0)]
@@ -118,9 +121,10 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "X8Y2O5IYJJLSJQYIVDUX4KHX2PPQH4TRGY5X7XGX9XQX07X3FX49X5NX6YNC1NMXmW1111PYKX8Y2O5IYJJLSJ",
   "QYIVDUX4KHX2PPQH4TRGY5X7XGX9XQX07X3FX49X5NX6YNCYLNYQRYRA1EPyXmW111T083740930B1004023E6",
   "223C4623825239F1A3433343D935136CC2054S2304020A42221C2223D02314420D41209402211123B44224",
-  "12226E843A1322322422221332234G224AH224192240122073224B862282C62F9022450ZWuWhWWWWWWYyWW",
-  "WWWbgW00eWWeWWXWoWWWWWWWWWWWWWWWeYYWWW00YWWWfWmaWmaeWmqfeeWWmaaXXWeqWbXaXXWWY00eXYaXXW",
-  "WWWXaeWXWWWaWcWimWWWWWWm00Zx//yj+lt+ltl+ktjll/+/ntzz/ct/nztmn//xV000FB9ABCD02EFG5"]
+  "12226E843A1322322422221332234G224AH224192240122073224B862282C62F902245P06264616D656E6B",
+  "6261656361656C60606R676365616667626ZWuWhWWWWWWYyWWWWWbgW00eWWeWWXWoWWWWWWWWWWWWWWWeYYW",
+  "WW00YWWWfWmaWmaeWmqfeeWWmaaXXWeqWbXaXXWWY00eXYaXXWWWWXaeWXWWWaWcWimWWWWWWm00Zx//yj+lt+",
+  "ltl+ktjll/+/ntzz/ct/nztmn//xV000FB9ABCD02EFG500"]
 @[expose] def ext_vg_check_clause_evs : List (SigEntry × Nat) :=
   [(("vg_rd32", [i64, i64], [i32]), 0),
    (("vg_rd16", [i64, i64], [i32]), 0),
@@ -131,8 +135,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def hint_vg_check_bin_evs : armIsa.Hints := _decH #[
   "XC421G021H02120K02020H0H041A0A12121A1I0D060A0A1402200H040H2214021A1K020K04000J0004120H",
   "0O0920010001009GV7N4Q5EHKHX09GLHLX91O9010D060F605309102334020G4743213153230E620B4120C4",
-  "1200412024B20E4D2054I2242242512E00hWWWWWWWW00eYWWWWWWWWWWWW00aWeeWmaXXeWWmW00YWWXWWaWW",
-  "eXW00l/p/dd+/nzzl/+//V0004B9ABCD02EFG5"]
+  "1200412024B20E4D2054I2242242512E0H06262626161656161616763626A61626E6hWWWWWWWW00eYWWWWW",
+  "WWWWWWW00aWeeWmaXXeWWmW00YWWXWWaWWeXW00l/p/dd+/nzzl/+//V0004B9ABCD02EFG500"]
 @[expose] def ext_vg_check_bin_evs : List (SigEntry × Nat) :=
   [(("vg_rd32", [i64, i64], [i32]), 0),
    (("vg_rd16", [i64, i64], [i32]), 0),
@@ -160,11 +164,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "581H03DH74324391523441233402214063412372690228432213C63EA3G73A44224214004244B224522217",
   "3223C72304522406231DK2240422D1022D16226B32304222406231DL2240422D1022D1B22FG02212022131",
   "225602256G221892233C42152641224D02263122490224H242BF3D3S42152641224D02263122490224H242",
-  "BF3D3A42BF21E3XN6YQ6XF6aWZiWcWWmWWYYWWcWWWWWcWiWWWWWWWuXmuWWWnmeWWWWWWWWmuWYqWeWWWW00X",
-  "WWaWWWWaWWWeWWWWWWWWYWWWWWaWWWaWWWWWmWWWWWWWWWWWWWWWWWWWWWWWW00mWYeWYmYWaWaemYgWaeWXaW",
-  "XXWYeWWYeWaaWfWWWbWaqWqWreWWYWmWWWWWWW00XaWYWWWWWWYWWcXWWWXYWaaWWXWWWeWmuWeWemWWWuXyWa",
-  "WeeWWXmZgamW00Zh/+g/vl/w/vht/pk/xh/tl/yt/zz/vl//vd/tt/b///r/st+p+rd//vw////////V000JB9",
-  "ABCD02EFG5"]
+  "BF3D3A42BF21EXS06262626262606161616060606060616160606060676664626361626A6160686M626162",
+  "6262676A6460626A60616262676A6460636G666D686I6O6C6aWZiWcWWmWWYYWWcWWWWWcWiWWWWWWWuXmuWW",
+  "WnmeWWWWWWWWmuWYqWeWWWW00XWWaWWWWaWWWeWWWWWWWWYWWWWWaWWWaWWWWWmWWWWWWWWWWWWWWWWWWWWWWW",
+  "W00mWYeWYmYWaWaemYgWaeWXaWXXWYeWWYeWaaWfWWWbWaqWqWreWWYWmWWWWWWW00XaWYWWWWWWYWWcXWWWXY",
+  "WaaWWXWWWeWmuWeWemWWWuXyWaWeeWWXmZgamW00Zh/+g/vl/w/vht/pk/xh/tl/yt/zz/vl//vd/tt/b///r/",
+  "st+p+rd//vw////////V000JB9ABCD02EFG500"]
 @[expose] def ext_vg_check_deriv_steps : List (SigEntry × Nat) :=
   [(("vg_rd32", [i64, i64], [i32]), 0),
    (("vg_rd8", [i64, i64], [i32]), 0),
@@ -176,10 +181,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "CNE4X05O7NOEX0GKV6JX1GBAUHRR0CY0007CY2QX0GKV4X05O6J7NOEXCCNEY0AY1H0C4000CNE4X05O7NY0AX",
   "CCOEY1HY2QX0GKV6J18CXW0100CNE4X05O7NY0AXCCOEY1HY2QX0GKV6J1BCXW010A7Y2QX0GKV4X05O6J7N07",
   "4000BY2QX0GKV4X05O6X97NOEXCCY1HY0A1IB4101DY2QX0GKV4X05O6X97NOEXCCZ2IY1HY0AZ4J0D400F080",
-  "B80F60C30D152314A23211209422004220E4220G4H2212X22331XO230CA22C05200412014A22C0622120mW",
-  "eiWWWWWWWuWbgrWWWWWWoWWXWWWWWWbW00YWaWWWeWWfaeWmWWWWWWWWWWWWWfamWWWWW00faYYWWaqXWWaWgW",
-  "WWWbWeWmWYWWaogWWXWaH0aWWWmWWWeXWWWaWWdWlafnWWWWWWWWW40Z//jtvx//odz//p/X////mvl+l/v/xs",
-  "xh//z/sD0004A9ABCD02EFG"]
+  "B80F60C30D152314A23211209422004220E4220G4H2212X22331XO230CA22C05200412014A22C062212X33",
+  "6567626262626J6161616260606160616060606260606060606G6F606A6I656661696mWeiWWWWWWWuWbgrW",
+  "WWWWWoWWXWWWWWWbW00YWaWWWeWWfaeWmWWWWWWWWWWWWWfamWWWWW00faYYWWaqXWWaWgWWWWbWeWmWYWWaog",
+  "WWXWaH0aWWWmWWWeXWWWaWWdWlafnWWWWWWWWW40Z//jtvx//odz//p/X////mvl+l/v/xsxh//z/sD0004A9A",
+  "BCD02EFG00"]
 @[expose] def ext_vibesat_verify_vxg1 : List (SigEntry × Nat) :=
   [(("vg_rd32", [i64, i64], [i32]), 0),
    (("vg_check_base_recs", [i64, i64, i64, i64, i64], [.bool]), 96),
@@ -197,89 +203,92 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "XKX0XIK4C7R5H6NGOXHGCIXJX9RJXAAXOE0EgiL001EQJXKX0XIK4C7R5H6NGOXHGCIXJX9RJXAAXOE0EgiL00",
   "0EQJXKX0XIK4C7R5H6NGOXHGXOECIXJX9RJXAA17EayL110EQJXKX0XIK4C7R5H6NGOXHGXOECIXJX9RJXAA17",
   "EayL115EQJXKX0XIK4C7R5H6NGOXHGCIXJX9RJXAAXOE0EgiL00584C7R5H6NCIGOa9AaBJ08d200A14C01000",
-  "4080060F30E1024Y7431130452241Y822400mfWWgWeWWWWWWWWaWWWWWWXkWWYyXkWtWhmWWWWWWWWWWYfeyc",
-  "G0YWeaWmWWmWeWWaWWWWeWWaWWWWWWWWWWYWmWYWWWmaWWWWW00YnWaWWeYgWbWWWYeYWWaWWYmWWWWWWWWWnW",
-  "fWXbgWfYeWWWe50ZWWWWaYWeeaaYYXXWmWWWWWWWmWWWWYiW00dz/uz/p//dvZ/n+Z/vlx//p//ul////////+",
-  "y/blynZ/bvl///lL0002B9ABCD02EFG5"]
+  "4080060F30E1024Y7431130452241Y82240OH6C666462686C666G62676267626762606E626J636X2666D6m",
+  "fWWgWeWWWWWWWWaWWWWWWXkWWYyXkWtWhmWWWWWWWWWWYfeycG0YWeaWmWWmWeWWaWWWWeWWaWWWWWWWWWWYWm",
+  "WYWWWmaWWWWW00YnWaWWeYgWbWWWYeYWWaWWYmWWWWWWWWWnWfWXbgWfYeWWWe50ZWWWWaYWeeaaYYXXWmWWWW",
+  "WWWmWWWWYiW00dz/uz/p//dvZ/n+Z/vlx//p//ul////////+y/blynZ/bvl///lL0002B9ABCD02EFG500"]
 @[expose] def ext_vibesat_commit_vxg1 : List (SigEntry × Nat) :=
   [(("vg_popcnt32", [i32], [i32]), 0),
    (("kissat_has_ternary", [i64, i32, i32, i32], [.bool]), 0),
-   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 192),
+   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 208),
    (("kissat_has_binary", [i64, i32, i32], [.bool]), 0),
    (("kissat_new_binary_clause", [i64, i32, i32], [i64]), 208),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 176),
-   (("kissat_search_propagate", [i64], [i64]), 864)]
+   (("kissat_assign_unit", [i64, i32], [.bool]), 192),
+   (("kissat_search_propagate", [i64], [i64]), 848)]
 
 @[expose] def hint_vibesat_xorgauss_wasm_fuel : armIsa.Hints := _decH #[
   "S3303031504150415041503081115030L090601010L640L0L023303071001000109020H3X3234318304327",
-  "31133H060830610I414356368040H30I43228612265120840XeenY00mWWWWWW00XYqYYqXYaeL000Z///nut",
-  "vWtzxtkL00070"]
+  "31133H060830610I414356368040H30I43228612265120841X36XeenY00mWWWWWW00XYqYYqXYaeL000Z///",
+  "nutvWtzxtkL0007000"]
 @[expose] def ext_vibesat_xorgauss_wasm_fuel : List (SigEntry × Nat) :=
   [(("vibesat_export_vin1", [i64, i64, i64], [.bool, i32, i32]), 160),
    (("vibesat_wasm_xorgauss", [i64, i64, i32, i32, i32], [i32, i64, i32]), 864),
    (("vibesat_verify_vxg1", [i64, i64, i64, i64, i32], [i32, i64, i32]), 384),
-   (("vibesat_commit_vxg1", [i64, i64, i64, i32, i32], [i64]), 976)]
+   (("vibesat_commit_vxg1", [i64, i64, i64, i32, i32], [i64]), 960)]
 
-@[expose] def hint_vibesat_xorgauss_wasm : armIsa.Hints := _decH #["000000000000300000"]
+@[expose] def hint_vibesat_xorgauss_wasm : armIsa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_vibesat_xorgauss_wasm : List (SigEntry × Nat) :=
-  [(("vibesat_xorgauss_wasm_fuel", [i64, i64, i64], [i64]), 1040)]
+  [(("vibesat_xorgauss_wasm_fuel", [i64, i64, i64], [i64]), 1024)]
 
 @[expose] def hint_vibesat_preprocess_m6 : armIsa.Hints := _decH #[
-  "Y7300410031A13031004130004000310041004330300041303030001065004100413040004000410030410",
-  "0310031303030004000400030003530004000400032304000400040003700100010824E5X902000024E5X9",
-  "02000224E5X902000724E5X902000714E01000E14E0100040209492301X120A4XT22100XaWWWWWWmmaWWWe",
-  "eoamWWWZWemWYWeH0aaWWWYYWWWWaWWWWWWWWWW00aoXeaoeWWYfarYYYnaYnXWWWYYqomXYaoeqY4000d////",
-  "sxylsxl//xjsXxxwztuzz///xwcu/zxsxkdxN000129A"]
+  "YJ300410031A1303100413000400031B1817044103000L010101040105000L200410040433030004130303",
+  "00010650040410041304000400041003041003100313030300040004000300035300040004000300039001",
+  "00010824E5X0152010054EV7RBT85X02505020434E5X0XHX903000034E5X0XHX903000334E5X0XHX903000",
+  "724E5X002000024E5X002000814E0100060209492311XK2306E20A4X52260R22114XC65625116fWWWWWWaa",
+  "XWWWYWafYeWWWXmWnWWWXmgmWYWeH0XXWWWWmWWWWWYWWWWWWaWYWWWWWWWW00faoWWWofbemmqfWqeYmWWXXg",
+  "feWgaYWXaXWaoeqY40emWmWWWWWW00Z////jsx//+xjmk++tj+dlw///zzZil/htvdytz/sxkdxN000229A00"]
 @[expose] def ext_vibesat_preprocess_m6 : List (SigEntry × Nat) :=
-  [(("kissat_lucky", [i64], [i64]), 1376),
-   (("kissat_search_propagate", [i64], [i64]), 864),
-   (("kissat_sparse_collect", [i64], [i64]), 400),
-   (("kissat_compact", [i64], [i64]), 928),
-   (("vibesat_xorgauss_wasm", [i64, i64], [i64]), 1056),
-   (("kissat_scale_delta_probe", [i64, i64], [i64]), 32),
-   (("kissat_probe", [i64, .bool], [i64]), 1200),
-   (("kissat_compacting", [i64], [.bool]), 0)]
+  [(("kissat_lucky", [i64], [i64]), 1424),
+   (("kissat_search_propagate", [i64], [i64]), 848),
+   (("kissat_sparse_collect", [i64], [i64]), 416),
+   (("kissat_compact", [i64], [i64]), 912),
+   (("vibesat_xorgauss_wasm", [i64, i64], [i64]), 1040),
+   (("kissat_scale_delta_probe", [i64, i64], [i64]), 48),
+   (("kissat_probe", [i64, .bool], [i64]), 1200)]
 
 @[expose] def hint_vibesat_simplify_m6 : armIsa.Hints := _decH #[
-  "J40041310041003131004000423040004000400500100010034E6X05203000124E6X002000414E01000414",
-  "E01000502094223131230102210F22310mWemW10aWWaWWa80ebWoXXYXW4000/xln+xzzxz/N000219"]
+  "H4004101310041003200413100400040000500100010024E6102000124E6X002000414E01000214E010004",
+  "020944231342304022400eWYWaeWa40moWWWX10XWmeWnWmWG000X+j+/l+z+/+V00021900"]
 @[expose] def ext_vibesat_simplify_m6 : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 144),
    (("kissat_probe", [i64, .bool], [i64]), 1200),
-   (("kissat_eliminate", [i64, .bool], [i64]), 1232),
-   (("kissat_compacting", [i64], [.bool]), 0),
-   (("kissat_compact", [i64], [i64]), 928)]
+   (("kissat_has_elim_candidates", [i64], [.bool]), 0),
+   (("kissat_eliminate", [i64, .bool], [i64]), 1424)]
 
 @[expose] def hint_vibesat_search_m6 : armIsa.Hints := _decH #[
-  "YF2303I004300313030003000302040201060013040203020106020201060214140003000D0J0I0I000010",
-  "04000209000000040209000013040004020600020004000013041300030000000013043004900100010214",
-  "E3IJA1030314E3IJA103035SITJUA4EX600500045SITJUA4EX6012501134SITJUA4E0400024SITJUA4E040",
-  "0024SITJUA4E04000444ESITJUA04000302094XP2301422100d//wb0000YXeWWWmgWmemgWnWYYWWnamWaYm",
-  "efaqmmWWWWA0eWWWWWWWWWWWWWWWWWWWWWWWWWWW00/xyl//k/Z+lY/Z+b/xx/+zsxxtu/ljss+/////300014",
-  "9ABC"]
+  "YO2003100410120L13130310G0043003130300030003020402010600130402030201060202010602141400",
+  "03000D0J0I0I00001004000209000000040209000013040004020600020004100013041300030000000013",
+  "043004B00100010014E01000114E01000514E3IJA1030314E3IJA103035X9IXAJXBA4EXJ00500045X9IXAJ",
+  "XBA4EXJ012501134X9IXAJXBA4E0400024X9IXAJXBA4E0400024X9IXAJXBA4E04000444EX9IXAJXBA04000",
+  "302094YF2301422109YE6X361616D6C6R6I636///XeWWYn1080YXeWWWmgWYXYXeYaWeeWYaoWWmgXXaooYWW",
+  "WWYmmea40XWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW00/xyl//k/Z/vyhylut/ll/xsxlk/Zzzswxx////u+/l",
+  "tN000149ABC00"]
 @[expose] def ext_vibesat_search_m6 : List (SigEntry × Nat) :=
-  [(("kissat_lucky", [i64], [i64]), 1376),
+  [(("kissat_flush_trail", [i64], [i64]), 864),
+   (("kissat_lucky", [i64], [i64]), 1424),
    (("kissat_classify", [i64], []), 0),
    (("kissat_set_watermark", [i64, i64, i64], []), 32),
-   (("kissat_search_propagate", [i64], [i64]), 864),
+   (("kissat_search_propagate", [i64], [i64]), 848),
    (("kissat_reduce", [i64, .bool], [i64]), 992),
    (("kissat_restarting", [i64], [i64]), 64),
-   (("kissat_reorder", [i64, i64], [i64]), 288),
-   (("kissat_rephase", [i64], []), 672),
-   (("vibesat_simplify_m6", [i64, .bool, .bool], [i64]), 1264),
-   (("kissat_decide", [i64], [i64]), 96),
+   (("kissat_reorder", [i64, i64], [i64]), 256),
+   (("kissat_rephase", [i64], []), 1120),
+   (("vibesat_simplify_m6", [i64, .bool, .bool], [i64]), 1456),
+   (("kissat_has_elim_candidates", [i64], [.bool]), 0),
+   (("kissat_decide", [i64], [i64]), 112),
    (("kissat_restart", [i64], []), 160),
-   (("kissat_switch_search_mode", [i64], []), 128),
+   (("kissat_switch_search_mode", [i64], []), 112),
    (("kissat_analyze", [i64], [i64]), 1168)]
 
 @[expose] def hint_vibesat_solve_bytes_wasm : armIsa.Hints := _decH #[
   "R630303000900090000000B0L010502131407130304331000251300200100010944AOX9PETX01040105020",
-  "A4K43013270209452318G22810YoWYWWWWWW00aWmWWWWW00YWgnaYXaL0Xeo00Z/+//x/YztvuoL000329A"]
+  "A4K43013270209452318G2281A662626060606260606R6YoWYWWWWWW00aWmWWWWW00YWgnaYXaL0Xeo00Z/+",
+  "//x/YztvuoL000329A00"]
 @[expose] def ext_vibesat_solve_bytes_wasm : List (SigEntry × Nat) :=
   [(("kissat_init_workspace", [i64, i64, i64, i64, i64], [i64]), 64),
-   (("kissat_parse_dimacs_body", [i64, i64], [i64]), 944),
-   (("vibesat_preprocess_m6", [i64, i64], [i64]), 1408),
-   (("vibesat_search_m6", [i64], [i64]), 1424),
+   (("kissat_parse_dimacs_body", [i64, i64], [i64]), 912),
+   (("vibesat_preprocess_m6", [i64, i64], [i64]), 1472),
+   (("vibesat_search_m6", [i64], [i64]), 1504),
    (("kissat_extend", [i64], []), 16),
    (("kissat_check_model", [i64, i64, i64, i64, i64], [i64]), 48)]
 
@@ -288,10 +297,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "0F0B0B061B0B7B0F060L3B0L500100010644052L187258402079XBX6R84052L187X1XEX6XFX6X90900009X",
   "BX6R84052L187X1XEX6XFX6X91B901009XBX6R84052L187X1XEX6XFX6X91F9010DX8230J8239I0G3473143",
   "5132336837K33638H020I40A263241215232286022H81223202384040H42692A263241215232286122483A",
-  "2632412152322860E2742412152322862K72J00XeXmWgrgWWWmWWWWWWWWW00mXWWWWWWmYXYYWWYWWW00eWq",
-  "WWWWmeWWnXWWXYXaL0mYWWWeeWWWeembmXeo00Z///d+Z///+ld/+iawlzvuoL000A0"]
+  "2632412152322860E2742412152322862K72J0R66262606060626064606061646063606363606067636165",
+  "6F606A6XeXmWgrgWWWmWWWWWWWWW00mXWWWWWWmYXYYWWYWWW00eWqWWWWmeWWnXWWXYXaL0mYWWWeeWWWeemb",
+  "mXeo00Z///d+Z///+ld/+iawlzvuoL000A000"]
 @[expose] def ext_vibesat_solve_bytes : List (SigEntry × Nat) :=
-  [(("vibesat_solve_bytes_wasm", [i64, i64, i64, i64, i64, i64], [i64]), 1472),
+  [(("vibesat_solve_bytes_wasm", [i64, i64, i64, i64, i64, i64], [i64]), 1552),
    (("kissat_parse_header", [i64, i64, i64], [.bool]), 0),
    (("kissat_fixed_bytes", [i64], [i64]), 0)]
 
@@ -307,31 +317,32 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   [(("kissat_arena_next", [i64, i32], [i32]), 0),
    (("kissat_has_binary", [i64, i32, i32], [.bool]), 0),
    (("kissat_has_ternary", [i64, i32, i32, i32], [.bool]), 0),
-   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 192),
+   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 208),
    (("kissat_new_binary_clause", [i64, i32, i32], [i64]), 208),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 176),
-   (("kissat_search_propagate", [i64], [i64]), 864),
+   (("kissat_assign_unit", [i64, i32], [.bool]), 192),
+   (("kissat_search_propagate", [i64], [i64]), 848),
    (("vibesat_wasm_xorgauss", [i64, i64, i32, i32, i32], [i32, i64, i32]), 864),
-   (("kissat_lucky", [i64], [i64]), 1376),
-   (("kissat_sparse_collect", [i64], [i64]), 400),
-   (("kissat_compact", [i64], [i64]), 928),
-   (("kissat_scale_delta_probe", [i64, i64], [i64]), 32),
+   (("kissat_lucky", [i64], [i64]), 1424),
+   (("kissat_sparse_collect", [i64], [i64]), 416),
+   (("kissat_compact", [i64], [i64]), 912),
+   (("kissat_scale_delta_probe", [i64, i64], [i64]), 48),
    (("kissat_probe", [i64, .bool], [i64]), 1200),
-   (("kissat_compacting", [i64], [.bool]), 0),
    (("kissat_backtrack", [i64, i64], []), 144),
-   (("kissat_eliminate", [i64, .bool], [i64]), 1232),
+   (("kissat_has_elim_candidates", [i64], [.bool]), 0),
+   (("kissat_eliminate", [i64, .bool], [i64]), 1424),
+   (("kissat_flush_trail", [i64], [i64]), 864),
    (("kissat_classify", [i64], []), 0),
    (("kissat_set_watermark", [i64, i64, i64], []), 32),
    (("kissat_reduce", [i64, .bool], [i64]), 992),
    (("kissat_restarting", [i64], [i64]), 64),
-   (("kissat_reorder", [i64, i64], [i64]), 288),
-   (("kissat_rephase", [i64], []), 672),
-   (("kissat_decide", [i64], [i64]), 96),
+   (("kissat_reorder", [i64, i64], [i64]), 256),
+   (("kissat_rephase", [i64], []), 1120),
+   (("kissat_decide", [i64], [i64]), 112),
    (("kissat_restart", [i64], []), 160),
-   (("kissat_switch_search_mode", [i64], []), 128),
+   (("kissat_switch_search_mode", [i64], []), 112),
    (("kissat_analyze", [i64], [i64]), 1168),
    (("kissat_init_workspace", [i64, i64, i64, i64, i64], [i64]), 64),
-   (("kissat_parse_dimacs_body", [i64, i64], [i64]), 944),
+   (("kissat_parse_dimacs_body", [i64, i64], [i64]), 912),
    (("kissat_extend", [i64], []), 16),
    (("kissat_check_model", [i64, i64, i64, i64, i64], [i64]), 48),
    (("kissat_parse_header", [i64, i64, i64], [.bool]), 0),

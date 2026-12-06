@@ -13,7 +13,7 @@ import LeanQbe.T.FlatLemmas
 /-!
 # Sharded 5-Region Relocation Checking for Vibesat (`Vibesat.DetReloc.Check`)
 
-Reuses `415/416` Kissat leaf functions with ZERO extra `t_kernel_rfl` work via
+Reuses `449/454` Kissat leaf functions with ZERO extra `t_kernel_rfl` work via
 `Kissat.DetReloc.kissat_calleeRelocChecked_extendRegions` (`RelocExtend.lean`) and
 `Fn.relocCheckEntry_extendRegions`, and runs `t_kernel_rfl` on ONLY the `22` Vibesat-only
 functions (`18` `XorGaussWasm` + `3` `Vibesat.Src.Search` phase fns + `1` `vibesat_solve_bytes_wasm`
@@ -615,7 +615,7 @@ private theorem kissat40_noSearch3 :
 
 /-- Composed `CalleeRelocChecked` for ANY closed linked `M_full = { fns := topoMod.fns ++
 vibesatHostFns, externs := [], exits := [] }` whose guest passes decidable `fnsRelocChecked`,
-reusing all `411` Kissat leaf phase functions via `extendRegions` (`0` Kissat re-checking). -/
+reusing all `449` Kissat leaf functions via `extendRegions` (`0` Kissat re-checking). -/
 theorem vibesat_calleeRelocChecked
     {topoMod : Module} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
     (hnd_k : Kissat.Src.Full.kissatModule.namesNodup)

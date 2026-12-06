@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_simplify
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compacting
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_simplify
@@ -62,31 +61,30 @@ private theorem renameEnv_self (Γ : Env) (s : Sym) : renameEnv Γ s s = Γ := b
 
 /-- Frame-parameterized WP soundness proof for `vibesat_simplify_m6`. -/
 public theorem vibesat_simplify_m6_wp_framed (Γ : Env)
-    (F : BitVec 64 → FullHdr → Mem 64 → Prop)
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop) (hF : CompactCfgFrame F)
     (hBack : Γ.Has "kissat_backtrack" (backtrackSpecWith F))
     (hProbe : Γ.Has "kissat_probe" (probeSpecWith F))
-    (hElim : Γ.Has "kissat_eliminate" (eliminateSpecWith F))
-    (hCompacting : Γ.Has "kissat_compacting" (prepCompactNeededSpecWith F))
-    (hCompact : Γ.Has "kissat_compact" (prepCompactSpecWith F)) :
+    (hHasElim : Γ.Has "kissat_has_elim_candidates" (prepHasElimCandsSpecWith F))
+    (hElim : Γ.Has "kissat_eliminate" (eliminateSpecWith F)) :
     ∀ xs m Q X, simplifySpecWith F xs m Q X → Func.wp Γ vibesat_simplify_m6_body xs m Q X := by
   intro xs m Q X hs
   unfold Func.wp
   refine (wp_renameCall (vibesat_simplify_m6_rel xs)).1 ?_
   rw [renameEnv_self]
-  exact kissat_simplify_wp_framed Γ F hBack hProbe hElim hCompacting hCompact xs m Q X hs
+  exact kissat_simplify_wp_framed Γ F hF hBack hProbe hHasElim hElim xs m Q X hs
 
 /-- WP soundness proof for `vibesat_simplify_m6` against `Kissat.Spec.Search.simplifySpec`. -/
 public theorem vibesat_simplify_m6_wp (Γ : Env)
     (hBack : Γ.Has "kissat_backtrack" backtrackSpec)
     (hProbe : Γ.Has "kissat_probe" probeSpec)
-    (hElim : Γ.Has "kissat_eliminate" eliminateSpec)
-    (hCompacting : Γ.Has "kissat_compacting" compactNeededSpec)
-    (hCompact : Γ.Has "kissat_compact" compactSpec) :
+    (hHasElim : Γ.Has "kissat_has_elim_candidates"
+      Kissat.Spec.Eliminate.hasElimCandidatesSpec)
+    (hElim : Γ.Has "kissat_eliminate" eliminateSpec) :
     ∀ xs m Q X, simplifySpec xs m Q X → Func.wp Γ vibesat_simplify_m6_body xs m Q X := by
   intro xs m Q X hs
   unfold Func.wp
   refine (wp_renameCall (vibesat_simplify_m6_rel xs)).1 ?_
   rw [renameEnv_self]
-  exact kissat_simplify_wp Γ hBack hProbe hElim hCompacting hCompact xs m Q X hs
+  exact kissat_simplify_wp Γ hBack hProbe hHasElim hElim xs m Q X hs
 
 end LeanQbe.T.Examples.Vibesat.Proofs.Search

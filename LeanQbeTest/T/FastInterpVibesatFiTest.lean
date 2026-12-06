@@ -27,7 +27,7 @@ meta import LeanQbe.T.Notation
 Exercises and audits all `sd4b-vibesat-fi` deliverables (`0` `public import`s for `[M6]`
 leaf-test hygiene, `0` ISA imports, `<= std3` axioms, `0` unsafe):
 1. Lowering, signature, `checkAcyclic`, sizing, `fiSupported`, and runtime `FastInterp.compile`
-   + pure-Lean bytecode VM execution checks on `vibesatFiAllMod` (`451` fns including the shipped
+   + pure-Lean bytecode VM execution checks on `vibesatFiAllMod` (`484` fns including the shipped
    `11`-fn Wasm `XorGauss` guest linked via `linkGuestWithHost`, testing UNSAT `20`, SAT `10`, and
    `vibesatFiRecheckModelBA`).
 2. Strict mock callee (`vibesat_solve_bytes`) base-0 `interpFn` checks verifying null/short/OOB
@@ -164,7 +164,7 @@ private def checkDummyVerified6 {prog : Prog}
     List.mem_cons_self rfl rfl rfl List.mem_cons_self dummy_disj dummy_fresh hc
 
 -- End-to-end runtime bytecode compilation + verified pure-Lean VM execution checks (`20` UNSAT,
--- `10` SAT + `vibesatFiRecheckModelBA`) plus full `451`-fn `vibesatFiAllMod` compile check.
+-- `10` SAT + `vibesatFiRecheckModelBA`) plus full `484`-fn `vibesatFiAllMod` compile check.
 #guard
   let unsatCnf : ByteArray := vibesatFiInput1 100000 ("p cnf 1 2\n1 0\n-1 0\n").toUTF8
   let satCnfBytes : ByteArray := ("p cnf 2 2\n1 2 0\n-1 2 0\n").toUTF8
@@ -180,7 +180,7 @@ private def checkDummyVerified6 {prog : Prog}
           let rcU := runFastInterpRc v unsatCnf ByteArray.empty work trivial h1
           let resS := runFastInterp v satCnf ByteArray.empty work trivial h2
           let obsS := vibesatFiObs satCnf.size 0 resS.1 resS.2
-          prog.fns.size == 441 &&
+          prog.fns.size == 474 &&
           rcU == 20 &&
           resS.1 == 10 &&
           vibesatFiRecheckModelBA satCnfBytes obsS.model
@@ -192,7 +192,7 @@ private def checkDummyVerified6 {prog : Prog}
     vibesatFiAllMod.exits.isEmpty &&
     vibesatFiAllMod.fiSupported &&
     match FastInterp.compile vibesatFiAllMod with
-    | .ok prog => prog.fns.size == 451 && (prog.findFn "vibesat_solve_fi").isSome
+    | .ok prog => prog.fns.size == 484 && (prog.findFn "vibesat_solve_fi").isSome
     | .error _ => false
   dummyOk && allOk
 

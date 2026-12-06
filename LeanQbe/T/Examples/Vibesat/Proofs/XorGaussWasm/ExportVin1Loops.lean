@@ -46,7 +46,7 @@ public abbrev ExportCarvedMem (hp : BitVec 64) (h : FullHdr)
   Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
     array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.arena vs.arena ⋆
     array (t := i32) h.watch_stk vs.watch_stk ⋆ array64 (hp - 2304#64) ext ⋆
-    ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs
+    ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ swpSchedRegion h
 
 public theorem exportCarvedMem_eq (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) :
@@ -140,7 +140,8 @@ public theorem export_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   refine wp_call_of_spec _ _ (hNext (hp, cref, ()) m' _ X ⟨h, vs.arena,
     array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
       array (t := i32) h.watch_stk vs.watch_stk ⋆ array64 (hp - 2304#64) ext ⋆
-      ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ bytes memBase w ⋆ R,
+      ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆
+      swpSchedRegion h ⋆ bytes memBase w ⋆ R,
     haOk, by
       have hm2 := hm.2
       dsimp only [ExportCarvedMem] at hm2

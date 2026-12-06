@@ -953,6 +953,57 @@ theorem memRel_vibesat_m6Mem_strip {ρ₁ ρ₂ : Placement}
     (fun _ hmp => dom_m6Mem hvp.valid₂ hext hl2 hd2 hmp)
     (fun hm0' h1_0' => memRel_m6Mem_strip hvp3 hm0' hext hl hrdata h1_0') h1
 
+private theorem dom_swpSched {ρ : Placement} (hV : ValidPlacement vibesatRelocCfg ρ)
+    {h : FullHdr} (hswp : SwpSchedInRData ρ h) {mp : Mem 64}
+    (hmp : swpSchedRegion h mp) : ∀ a ∈ mp, inDom kissatRelocCfg ρ a := by
+  obtain ⟨bs, hbs_len, hbs⟩ := hmp
+  exact dom_bytes_of_inRegion hV (r := 2) (by decide) hswp.1 (hbs_len ▸ hswp.2) hbs.symm
+
+private theorem dom_m6SwpMem {ρ : Placement} (hV : ValidPlacement vibesatRelocCfg ρ)
+    {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {as : List ArrayFieldTag}
+    (hext : ext.length = 288) (hl : ArrLensOk h as vs)
+    (hrdata : ∀ a ∈ as, DataArrInRData ρ h a) (hswp : SwpSchedInRData ρ h) {mp : Mem 64}
+    (hmp : (Eq (h.At (ρ.base 1 + 2304#64)) ⋆
+      array64 ((ρ.base 1 + 2304#64) - 2304#64) ext ⋆ ArrSet h as vs ⋆
+      swpSchedRegion h) mp) :
+    ∀ a ∈ mp, inDom kissatRelocCfg ρ a := by
+  intro a ha
+  rcases sep_iff.mp hmp with ⟨mm6, mswp, hu, _, hmm6, hmswp⟩
+  rw [← hu, union_eq, mem_union_iff] at ha
+  rcases ha with ha | ha
+  · exact dom_m6Mem hV hext hl hrdata hmm6 a ha
+  · exact dom_swpSched hV hswp hmswp a ha
+
+theorem memRel_vibesat_m6SwpMem_strip {ρ₁ ρ₂ : Placement}
+    (hvp : ValidPair vibesatRelocCfg ρ₁ ρ₂)
+    {m₁ m₂ : Mem 64} (hm : MemRel vibesatRelocCfg ρ₁ ρ₂ m₁ m₂)
+    {h₁ : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {as : List ArrayFieldTag}
+    (hext : ext.length = 288)
+    (hl : ArrLensOk h₁ as vs) (hrdata : ∀ a ∈ as, DataArrInRData ρ₁ h₁ a)
+    (hswp : SwpSchedInRData ρ₁ h₁)
+    {Q_rem : Mem 64 → Prop}
+    (h1 : ((Eq (h₁.At (ρ₁.base 1 + 2304#64)) ⋆
+      array64 ((ρ₁.base 1 + 2304#64) - 2304#64) ext ⋆ ArrSet h₁ as vs ⋆
+      swpSchedRegion h₁) ⋆ Q_rem) m₁) :
+    let h₂ := relocateFullHdr h₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)
+    ∃ rf₁ rf₂ : Mem 64,
+      Q_rem rf₁ ∧
+      ((Eq (h₂.At (ρ₂.base 1 + 2304#64)) ⋆
+        array64 ((ρ₂.base 1 + 2304#64) - 2304#64) ext ⋆ ArrSet h₂ as vs ⋆
+        swpSchedRegion h₂) ⋆ Eq rf₂) m₂ ∧
+      MemRel vibesatRelocCfg ρ₁ ρ₂ rf₁ rf₂ := by
+  have hvp3 := validPair_vibesat_to_kissat hvp
+  have hl2 : ArrLensOk (relocateFullHdr h₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)) as vs :=
+    arrLensOk_relocate h₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2) hl
+  have hd2 : ∀ a ∈ as,
+      DataArrInRData ρ₂ (relocateFullHdr h₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)) a := fun a ha =>
+    DataArrInRData.relocate hvp3 (hrdata a ha)
+  have hswp2 := SwpSchedInRData.relocate hvp3 hswp
+  exact memRel_vibesat_lift012 hvp hm
+    (fun _ hmp => dom_m6SwpMem hvp.valid₁ hext hl hrdata hswp hmp)
+    (fun _ hmp => dom_m6SwpMem hvp.valid₂ hext hl2 hd2 hswp2 hmp)
+    (fun hm0' h1_0' => memRel_m6SwpMem_strip hvp3 hm0' hext hl hrdata hswp h1_0') h1
+
 theorem memRel_vibesat_wmMem_false_strip {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair vibesatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel vibesatRelocCfg ρ₁ ρ₂ m₁ m₂)

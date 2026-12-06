@@ -268,12 +268,12 @@ public theorem prepFrame_set_hdr
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)
     {hp : BitVec 64} (h h' : FullHdr) {ext : List (BitVec 64)} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} (hc : h.CfgEq h')
-    (hm : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h preprocessArrs vs ⋆ F hp h ⋆ R)
-      m) :
+    (hm : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h preprocessArrs vs ⋆
+      swpSchedRegion h ⋆ F hp h ⋆ R) m) :
     (SearchPrepMem hp h' ext vs ⋆ F hp h' ⋆ R) m := by
   have hm1 : (SearchPrepMem hp h' ext vs ⋆ (F hp h ⋆ R)) m := by
     unfold SearchPrepMem
-    rw [← ArrSet.congr_hdr hc]
+    rw [← ArrSet.congr_hdr hc, swpSchedRegion_cfgEq hc]
     exact sep_cast hm (by ac_rfl)
   exact sep_cast (sep_mono_r (P := SearchPrepMem hp h' ext vs) (Q := F hp h ⋆ R)
     (Q' := F hp h' ⋆ R) (fun _ hx => sep_mono (fun _ hy => hF hp h h' (.of_cfgEq hc) _ hy) hx)
@@ -281,7 +281,8 @@ public theorem prepFrame_set_hdr
 
 public theorem prepAll_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h ArrayFieldTag.all vs ⋆ R) m) :
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h ArrayFieldTag.all vs ⋆
+      swpSchedRegion h ⋆ R) m) :
     (SearchPrepMem hp h ext vs ⋆
       ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs ⋆ R) m := by
   have hsub : preprocessArrs ⊆ ArrayFieldTag.all := by decide
@@ -298,7 +299,8 @@ public theorem prepAll_merge {hp : BitVec 64} {h h' : FullHdr} {ext' : List (Bit
     let vs'' := ArrVals.ofFn fun a => if a ∈ preprocessArrs then vs' a else vs a
     (∀ a ∈ preprocessArrs, vs'' a = vs' a) ∧
     ArrLensOk h' ArrayFieldTag.all vs'' ∧
-    (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' ArrayFieldTag.all vs'' ⋆ R) m' := by
+    (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' ArrayFieldTag.all vs'' ⋆
+      swpSchedRegion h' ⋆ R) m' := by
   intro vs''
   have hsub : preprocessArrs ⊆ ArrayFieldTag.all := by decide
   have heq_in : ∀ a ∈ preprocessArrs, vs'' a = vs' a := fun _ ha => arrVals_merge_eq_left ha
@@ -323,7 +325,8 @@ public theorem prepAll_merge {hp : BitVec 64} {h h' : FullHdr} {ext' : List (Bit
 
 public theorem searchAll_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h ArrayFieldTag.all vs ⋆ R) m) :
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h ArrayFieldTag.all vs ⋆
+      swpSchedRegion h ⋆ R) m) :
     (SearchMem hp h ext vs ⋆
       ArrSet h (ArrayFieldTag.all.filter (· ∉ searchArrs)) vs ⋆ R) m := by
   have hsub : searchArrs ⊆ ArrayFieldTag.all := by decide
@@ -339,7 +342,8 @@ public theorem searchAll_merge {hp : BitVec 64} {h h' : FullHdr} {ext' : List (B
       ArrSet h (ArrayFieldTag.all.filter (· ∉ searchArrs)) vs ⋆ R) m') :
     let vs'' := ArrVals.ofFn fun a => if a ∈ searchArrs then vs' a else vs a
     ArrLensOk h' ArrayFieldTag.all vs'' ∧
-    (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' ArrayFieldTag.all vs'' ⋆ R) m' := by
+    (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' ArrayFieldTag.all vs'' ⋆
+      swpSchedRegion h' ⋆ R) m' := by
   intro vs''
   have hsub : searchArrs ⊆ ArrayFieldTag.all := by decide
   have heq_in : ∀ a ∈ searchArrs, vs'' a = vs' a := fun _ ha => arrVals_merge_eq_left ha
@@ -373,6 +377,7 @@ public theorem searchSparseInv_congr_prep {F0 : CNF Nat} {h : FullHdr} {vs vs' :
   have hlm : vs'.lit_mark = vs.lit_mark := heq .lit_mark (by decide)
   have har : vs'.arena = vs.arena := heq .arena (by decide)
   have hll : vs'.last_learned = vs.last_learned := heq .last_learned (by decide)
+  have hgu : vs'.glue_used = vs.glue_used := heq .glue_used (by decide)
   exact ⟨F_cur,
     { witness := coreWitnessInv_congr_compact hc hw.witness
       watch_ok := LeanQbe.T.Examples.Kissat.Proofs.Dense.denseWatchLargeOk_congr
@@ -382,6 +387,7 @@ public theorem searchSparseInv_congr_prep {F0 : CNF Nat} {h : FullHdr} {vs vs' :
       arena_nodup := har ▸ hw.arena_nodup
       last_learned := har ▸ hll ▸ hw.last_learned
       extend_len_le := hw.extend_len_le
-      dense_zero := hw.dense_zero }⟩
+      dense_zero := hw.dense_zero
+      swp_sched_len_le := hgu ▸ hw.swp_sched_len_le }⟩
 
 end LeanQbe.T.Examples.Vibesat.Proofs.Search

@@ -27,7 +27,7 @@ Proves:
 - `vibesat_solve_bytes_wasm_det_wp`: placement-aware WP for `vibesat_solve_bytes_wasm`
   establishing `detVibesatSolveBytesWasmSpec ρ₁` (`(vp - work_ptr).toNat + 2 * mv_w.toNat ≤ wlen`)
 - `vibesatDetModuleOk`: closed `ModuleOk (vibesatDetEnv topoMod ρ₁) (vibesatLinkedMod topoMod)`
-  covering the Wasm guest + all `439` Vibesat host functions.
+  covering the Wasm guest + all `472` Vibesat host functions.
 
 Zero `Kissat.Proof.*` imports, zero `Amd64`/`Arm64` imports (`module`, `<= std3`).
 -/
@@ -83,17 +83,20 @@ private theorem det_coreWitness_congr_arrs {F0 : CNF Nat} {F_cur : List (List Na
       rw [har, hwv, hws]; exact hw.watches
     cur_level_le := hw.cur_level_le, trail_lits_lt := htr ▸ hw.trail_lits_lt
     trail_vars_nodup := htr ▸ hw.trail_vars_nodup, vals_domain := hva ▸ hw.vals_domain
-    vals_true_iff := hva ▸ htr ▸ hw.vals_true_iff
-    vals_false_iff := hva ▸ htr ▸ hw.vals_false_iff
-    lvl_le := hlv ▸ htr ▸ hw.lvl_le, dec_earliest := hlv ▸ hrs ▸ htr ▸ hw.dec_earliest
-    levels_inhabited := hlv ▸ htr ▸ hw.levels_inhabited
-    level0_sound := hlv ▸ htr ▸ hw.level0_sound, trail_pos_inv := htp ▸ htr ▸ hw.trail_pos_inv
-    level0_rsn_none := hlv ▸ hrs ▸ htr ▸ hw.level0_rsn_none
+    vals_neg_iff := hva ▸ hw.vals_neg_iff
+    trail_vals_true := hva ▸ htr ▸ hw.trail_vals_true
+    vals_pos_on_trail := hva ▸ hlv ▸ htr ▸ hw.vals_pos_on_trail
+    vals_lvl_le := hva ▸ hlv ▸ hw.vals_lvl_le
+    dec_earliest := htr ▸ hlv ▸ hrs ▸ hw.dec_earliest
+    levels_inhabited := htr ▸ hlv ▸ hw.levels_inhabited
+    vals_level0_sound := hva ▸ hlv ▸ hw.vals_level0_sound
+    trail_pos_inv := htr ▸ htp ▸ hw.trail_pos_inv
+    vals_level0_rsn_none := hva ▸ hlv ▸ hrs ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hft ▸ hw.frame_trail_lt, frame_trail_mono := hft ▸ hw.frame_trail_mono
-    frame_trail_before_lt := hft ▸ hlv ▸ htr ▸ hw.frame_trail_before_lt
-    reason_inv := by rw [hrs, htr, hlv, har]; exact hw.reason_inv
-    reason_lit_mem := by rw [hrs, htr, har]; exact hw.reason_lit_mem
-    srch_ok := by rw [har]; exact hw.srch_ok }
+    frame_trail_before_lt := hft ▸ htr ▸ hlv ▸ hw.frame_trail_before_lt
+    reason_inv := hva ▸ hrs ▸ htr ▸ hlv ▸ har ▸ hw.reason_inv
+    reason_lit_mem := htr ▸ hrs ▸ har ▸ hw.reason_lit_mem
+    srch_ok := har ▸ hw.srch_ok }
 
 private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
     (hParseBody : Γ.Has "kissat_parse_dimacs_body" (detParseDimacsBodySpec ρ₁))
@@ -106,7 +109,7 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
     {Pad R : Mem 64 → Prop} {h0 : FullHdr} {ext0 : List (BitVec 64)} {vs0 : ArrVals}
     {j : Nat} {rest : List UInt8} {m' : Mem 64} {Q : Post [i64]} {X : XPost}
     (hInCnf : InRIn ρ₁ cnf_ptr cnfBytes.length)
-    (hAll0 : AllDataArrsInRData ρ₁ h0)
+    (hAll0 : AllDataArrsInRData ρ₁ h0) (hSwp0 : SwpSchedInRData ρ₁ h0)
     (hwp_base : work_ptr = ρ₁.base 1) (hwlen_eq : wlen = 3456 + ρ₁.size 2)
     (hcarve : ρ₁.base 2 = ρ₁.base 1 + 3456#64)
     (hpad0 : alignPad work_ptr = 0)
@@ -134,13 +137,14 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
       (region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
         1152 ⋆
        region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes -
-         2304#64) 2304 ⋆ ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+         2304#64) 2304 ⋆ ArrRegionSet h0 ArrayFieldTag.all ⋆ swpSchedRegion h0 ⋆ Pad) m_body →
       region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)) (wlen - alignPad work_ptr) m_body)
     (hm' : (bytes cnf_ptr cnfBytes ⋆
       Eq (h0.At (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)) ⋆
       array64 (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
         BitVec.ofNat 64 fullM6ExtBytes - 2304#64) ext0 ⋆
-      ArrSet h0 ArrayFieldTag.all vs0 ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
+      ArrSet h0 ArrayFieldTag.all vs0 ⋆ swpSchedRegion h0 ⋆ Pad ⋆
+      region work_ptr (alignPad work_ptr) ⋆
       wasmOptFrame vmCtx memBase memLen memCap R) m')
     (hk : ∀ r' memLen' m'',
       memLen.toNat ≤ memLen'.toNat →
@@ -276,11 +280,11 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
   have hprepnd : preprocessArrs.Nodup := by decide
   let R_pb : Mem 64 → Prop :=
     ArrSet h0 (preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs0 ⋆
-      ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0 ⋆ Pad ⋆
+      ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0 ⋆ swpSchedRegion h0 ⋆ Pad ⋆
       region work_ptr (alignPad work_ptr) ⋆ wasmOptFrame vmCtx memBase memLen memCap R
   have hm_pb0 : (Eq (h0.At hp) ⋆ ArrSet h0 preprocessArrs vs0 ⋆
       array64 (hp - 2304#64) ext0 ⋆ bytes cnf_ptr cnfBytes ⋆
-      ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0 ⋆ Pad ⋆
+      ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0 ⋆ swpSchedRegion h0 ⋆ Pad ⋆
       region work_ptr (alignPad work_ptr) ⋆
       wasmOptFrame vmCtx memBase memLen memCap R) m' := by
     dsimp only [SearchPrepMem] at hm_pb
@@ -314,6 +318,7 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
     arrVals_merge_eq_left ha
   have heq_p_out : ∀ a ∉ Spec.Parse.parseArrs, vs1 a = vs0 a := fun _ ha =>
     arrVals_merge_eq_right ha
+  have hcomp1 : CompactCfgCompat h0 h1_raw := .of_cfgEq hpst.cfg
   have hm1_prep : (SearchPrepMem hp h1_raw ext1 vs1 ⋆
       ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0 ⋆
       (bytes cnf_ptr cnfBytes ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
@@ -330,7 +335,7 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
       simp only [List.mem_filter, decide_eq_true_eq] at ha
       exact (heq_p_out a ha.2).symm
     rw [hs_in, hs_out] at hm1_raw
-    rw [ArrSet.carve Spec.Parse.parseArrs hsub hprepnd hpnd]
+    rw [ArrSet.carve Spec.Parse.parseArrs hsub hprepnd hpnd, hcomp1.swpSchedRegion_eq]
     framecalc using hm1_raw
   have hl1_prep : ArrLensOk h1_raw preprocessArrs vs1 := by
     intro a ha
@@ -338,9 +343,9 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
     · rw [heq_p_in a hp_m]; exact hpst.lens a hp_m
     · rw [heq_p_out a hp_m, expectedArrLen_congr_hdr hpst.cfg a]
       exact hl0 a (ArrayFieldTag.mem_all a)
-  have hcomp1 : CompactCfgCompat h0 h1_raw := .of_cfgEq hpst.cfg
   obtain ⟨heq_in1, hl1', hm1_all⟩ := prepAll_merge
     (hp := hp) (ext' := ext1) (m' := m1) hcomp1 hl0 hl1_prep hm1_prep
+  rw [hcomp1.swpSchedRegion_eq] at hm1_all
   have hmv_cfg : h1_raw.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hpst.cfg
   have hb1 : SearchHdrBounds h1_raw :=
     { dense := hpst.bounds.dense, tmp_len_le := hpst.bounds.tmp_len_le
@@ -386,9 +391,10 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
           · exact .inl rfl
           · exact absurd rfl (by assumption)
           · exact .inr (.inr rfl)
-        have hm_opt := restore_work_region_from_hdr
+        have hm_opt := restore_work_region_from_hdr (Pad := swpSchedRegion h0 ⋆ Pad)
           (m := m1) (R := wasmOptFrame vmCtx memBase memLen memCap R)
-          hwlen hfit_w hmd0 hpst.m6 hcomp1 hb1 hl1' hreg
+          hwlen hfit_w hmd0 hpst.m6 hcomp1 hb1 hl1'
+          (fun mb hmb => hreg mb (by framecalc using hmb))
           (by framecalc using hm1_all)
         refine hk_done.1 pb memLen m1 (Nat.le_refl _) hpb' hpst.r20_unsat hunit_force
           (fun h10 => by
@@ -429,6 +435,7 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
           have hll : vs1.last_learned = vs1_raw.last_learned := heq_p_in .last_learned (by decide)
           have hwv : vs1.watch_vec = vs1_raw.watch_vec := heq_p_in .watch_vec (by decide)
           have hws : vs1.watch_stk = vs1_raw.watch_stk := heq_p_in .watch_stk (by decide)
+          have hgu : vs1.glue_used = vs1_raw.glue_used := heq_p_in .glue_used (by decide)
           exact ⟨Fc,
             { witness := det_coreWitness_congr_arrs
                 (heq_p_in .values (by decide)) (heq_p_in .level (by decide))
@@ -442,10 +449,13 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
               arena_nodup := har ▸ hcw.arena_nodup
               last_learned := har ▸ hll ▸ hcw.last_learned
               extend_len_le := hcw.extend_len_le
-              dense_zero := hcw.dense_zero }⟩
+              dense_zero := hcw.dense_zero
+              swp_sched_len_le := by
+                rw [hgu, hpst.glue_used23_eq, hmv_cfg]
+                exact hw_sp.swp_sched_len_le }⟩
         have hsp1' := searchSparseInv_congr_prep heq_in1 hsp1_patch
         have hmv_eq : h1_raw.d.mv = h0.d.mv := congrArg FullHdrCfg.mv hpst.cfg
-        exact vibesatWasmPostParse_det_wp hPrep hSearch hExtend hCheck hAll0
+        exact vibesatWasmPostParse_det_wp hPrep hSearch hExtend hCheck hAll0 hSwp0
           hwp_base hwlen_eq hcarve hpad0 hvm_ok hfit_cnf hfit_w64 hfit_w hwlen hmd0 hb0 hparse
           hmv_eq hcap0 hpst.m6 hcomp1 hb1 hl1' hsp1' hlvl1 hreg (by framecalc using hm1_all)
           hk_nu.1 rfl
@@ -589,9 +599,19 @@ private theorem vibesat_solve_bytes_wasm_det_wp (Γ : Env) (ρ₁ : Placement)
     rw [hav_eq] at hav3456 hsOk hm' hav_hdr
     have hAll0 : AllDataArrsInRData ρ₁ h0 :=
       AllDataArrsInRData_of_initStateHdrOk hcarve_hdr hav_hdr hsOk
+    have hSwp0 : SwpSchedInRData ρ₁ h0 :=
+      SwpSchedInRData_of_initStateHdrOk hcarve_hdr hav_hdr hsOk
     let hp := work_base + BitVec.ofNat 64 fullM6ExtBytes
     let vs0 := vibesatInitVsOfDynArrs h0 a
-    let Pad := Spec.Internal.initPad h0 ((wlen - alignPad work_ptr) - 2304)
+    let mx0 := h0.max_vars.toNat
+    let used0 := Spec.Internal.fullFixedBytes mx0 + 4 * h0.arena_cap.toNat + 4 * h0.wcap.toNat +
+      12 * h0.delayed_cap.toNat + 4 * h0.red_cap.toNat + 4 * h0.extend_cap.toNat +
+      4 * h0.scratch_cap.toNat
+    let Pad : Mem 64 → Prop :=
+      Spec.Internal.initPadBytes h0 ⋆ Spec.Internal.initPadU32A h0 ⋆
+        Spec.Internal.initPadU32B h0 ⋆ Spec.Internal.initPadU32C h0 ⋆
+        region (h0.scratch_buf + BitVec.ofNat 64 (4 * h0.scratch_cap.toNat))
+          (((wlen - alignPad work_ptr) - 2304) - used0)
     have hhp_ne : hp ≠ 0#64 := by
       have hp_to : hp.toNat = work_ptr.toNat + 2304 := by
         dsimp only [hp]; rw [hwb_eq, ← hwp_base]
@@ -654,9 +674,21 @@ private theorem vibesat_solve_bytes_wasm_det_wp (Γ : Env) (ρ₁ : Placement)
            | rfl | exact htrl | exact htpos | exact htmp | exact hmclr | exact hshrk
            | exact hws | exact hws1 | exact hws2 | exact har | exact hwc | exact hdel
            | exact hred | exact hext | exact hsbuf)
+    have hswp_eq : swpSchedRegion h0 =
+        region (h0.last_learned + 64#64) (Spec.Internal.u32FullBytes mx0) := by
+      unfold swpSchedRegion swpSchedBytes Spec.Internal.u32FullBytes
+      have h1 : h0.arena = (Spec.Internal.initPtrsUpd h0 hp mx0).arena :=
+        congrArg FullHdr.arena hpt.symm
+      have h2 : h0.last_learned = (Spec.Internal.initPtrsUpd h0 hp mx0).last_learned :=
+        congrArg FullHdr.last_learned hpt.symm
+      have har_eq : h0.arena =
+          h0.last_learned + 64#64 +
+            BitVec.ofNat 64 (((4 * (h0.max_vars.toNat + 1) + 7) / 8) * 8) := by
+        rw [h1, h2]; rfl
+      rw [har_eq, BitVec.add_sub_cancel]
     have hreg : ∀ m_body,
-        (region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆ ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad)
-          m_body →
+        (region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆
+          ArrRegionSet h0 ArrayFieldTag.all ⋆ swpSchedRegion h0 ⋆ Pad) m_body →
         region work_base (wlen - alignPad work_ptr) m_body := by
       intro m_body hbdy
       have hg : Proofs.Internal.InitGeom h0 hp ((wlen - alignPad work_ptr) - 2304) :=
@@ -666,10 +698,17 @@ private theorem vibesat_solve_bytes_wasm_det_wp (Γ : Env) (ρ₁ : Placement)
           hsize := hsOk.hsize, ptrs_eq := hsOk.ptrs_eq, watch_stk_eq := hsOk.watch_stk_eq
           delayed_eq := hsOk.delayed_eq, red_refs_eq := hsOk.red_refs_eq
           extend_stk_eq := hsOk.extend_stk_eq, scratch_buf_eq := hsOk.scratch_buf_eq }
+      have hbdy0 : (region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆
+          ArrRegionSet h0 ArrayFieldTag.all ⋆
+            Spec.Internal.initPad h0 ((wlen - alignPad work_ptr) - 2304)) m_body := by
+        dsimp only [Spec.Internal.initPad, Pad] at hbdy ⊢
+        rw [hswp_eq] at hbdy
+        framecalc using hbdy
       have hbdy1 : ((region hp 1152 ⋆ region work_base 2304) ⋆
-          (ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad)) m_body := by
+          (ArrRegionSet h0 ArrayFieldTag.all ⋆
+            Spec.Internal.initPad h0 ((wlen - alignPad work_ptr) - 2304))) m_body := by
         have hwb : hp - 2304#64 = work_base := BitVec.add_sub_cancel work_base 2304#64
-        rw [← hwb]; framecalc using hbdy
+        rw [← hwb]; framecalc using hbdy0
       have hm1 : ((region hp 1152 ⋆ region work_base 2304) ⋆
           region (hp + 1152#64) (((wlen - alignPad work_ptr) - 2304) - 1152)) m_body :=
         sep_mono_r (fun _ hx => Proofs.Internal.initArrsRegionsMem_to_region hg
@@ -691,7 +730,8 @@ private theorem vibesat_solve_bytes_wasm_det_wp (Γ : Env) (ρ₁ : Placement)
         rwa [← hsum2] at hsp
       rw [hsp_wb, hsp_hp]; framecalc using hm1
     have hm_out : (bytes cnf_ptr cnfBytes ⋆ Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
-        ArrSet h0 ArrayFieldTag.all vs0 ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
+        ArrSet h0 ArrayFieldTag.all vs0 ⋆ swpSchedRegion h0 ⋆ Pad ⋆
+        region work_ptr (alignPad work_ptr) ⋆
         wasmOptFrame vmCtx memBase memLen memCap R) m' := by
       have hwb_sub : hp - 2304#64 = work_base := BitVec.add_sub_cancel work_base 2304#64
       rw [hwb_sub]
@@ -700,14 +740,17 @@ private theorem vibesat_solve_bytes_wasm_det_wp (Γ : Env) (ρ₁ : Placement)
             (region work_ptr (alignPad work_ptr) ⋆
               wasmOptFrame vmCtx memBase memLen memCap R))) m' := by
         dsimp only [work_base, hp] at *; framecalc using hm'
-      have hm2' : ((ArrSet h0 ArrayFieldTag.all vs0 ⋆ Pad) ⋆
+      have hm2' : ((ArrSet h0 ArrayFieldTag.all vs0 ⋆
+            Spec.Internal.initPad h0 ((wlen - alignPad work_ptr) - 2304)) ⋆
           (bytes cnf_ptr cnfBytes ⋆ array64 work_base ext0 ⋆ Eq (h0.At hp) ⋆
             (region work_ptr (alignPad work_ptr) ⋆
               wasmOptFrame vmCtx memBase memLen memCap R))) m' :=
         sep_mono (fun _ hx => vibesat_init_arrs_to_arrSet a hx) hm1'
+      dsimp only [Spec.Internal.initPad] at hm2'
+      dsimp only [Pad]; rw [hswp_eq]
       framecalc using hm2'
     dsimp only [hp, work_base] at hhp_ne hm60 hm_out hreg ⊢
-    exact vibesatWasmAfterInit_det_wp hParseBody hPrep hSearch hExtend hCheck hInCnf hAll0
+    exact vibesatWasmAfterInit_det_wp hParseBody hPrep hSearch hExtend hCheck hInCnf hAll0 hSwp0
       hwp_base hwlen_eq hcarve hpad0 hvm_ok hfit_cnf hfit_w hfit_w' hwlen hcap0 hhp_ne hm60 hsb0
       hmd_le hlen0 (vibesat_init_sparse_inv_empty hsOk a) hsOk.parse_ok hsOk.j_le hsOk.drop_eq
       hcv_eq hsOk.d_cur_eq hal_eq hte_eq hpr_eq hcl hoom hinc hprob rfl rfl hreg
@@ -1208,7 +1251,7 @@ public theorem vibesatDetModuleOk {wm : WModule} (hv : validateModule wm = true)
                   (by simp [vibesatDetSpecs]) (vibesatDetSpecs_nodup ρ₁) rfl
                   (by unfold detSearchSpec; xfree) hspec
                 have hsr' : searchSpec xs m Q X := by
-                  rcases hsr_d with ⟨F0, h, ext, vs, R, _, hm6, hb, hl, hsp, hcl, hm, hQ⟩
+                  rcases hsr_d with ⟨F0, h, ext, vs, R, _, _, hm6, hb, hl, hsp, hcl, hm, hQ⟩
                   exact ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
                 refine vibesatHostEnv_le_full topoMod _ _ _ _ _ _ _ ?_
                 exact Env.ofTable_of_mem (e := ⟨"vibesat_search_m6", [i64], [i64],

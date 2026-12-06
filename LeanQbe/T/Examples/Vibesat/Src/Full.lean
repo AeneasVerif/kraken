@@ -53,8 +53,8 @@ public import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
 /-!
 # Flat Vibesat Host + Linked Wasm Solver Modules (`Vibesat.Src.Full`)
 
-Combines the `40` upstream Kissat leaf `Src/*.lean` modules (`413` functions) with
-`Vibesat.Src.XorGaussWasm` (`8` functions) and `Vibesat.Src.Search` (`5` functions):
+Combines the `40` upstream Kissat leaf `Src/*.lean` modules (`449` functions) with
+`Vibesat.Src.XorGaussWasm` (`18` functions) and `Vibesat.Src.Search` (`5` functions):
 - `vibesatHostModule`: open host module (`externs := [vibesat_wasm_extern]`, `exits := []`).
 - `topoSortFns`: Kahn topological sort (callees before callers) for lowered Wasm `Mod.fns`.
 - `linkGuestWithHost` / `vibesatAllModule`: closed combined module (`externs := []`, `exits := []`).
