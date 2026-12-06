@@ -10,10 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Proof of `kissat_mark_added_literal` (`Proofs.Limits.kissat_mark_added_literal`)
@@ -26,7 +23,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Limits
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Limits
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Limits
@@ -65,7 +62,9 @@ public theorem kissat_mark_added_literal_wp (Γ : Env)
         sym =>
           all_goals ftactic =>
             first
-              | (c0_hcall hGet
+              | (refine wp_call_of_spec _ _ ?_
+                 dsimp only [LeanQbe.T.vals, Arg.val]
+                 apply hGet
                  have hm_get := ‹(Eq (h.toBytes.At hp) ⋆ _) _›
                  rw [← sep_assoc (array h.flags _),
                    sep_comm (array h.flags _) (array h.glue_used _),
@@ -74,7 +73,9 @@ public theorem kissat_mark_added_literal_wp (Γ : Env)
                  sym =>
                    fsteps_nogrp
                    ftactic =>
-                     c0_hcall hSet
+                     refine wp_call_of_spec _ _ ?_
+                     dsimp only [LeanQbe.T.vals, Arg.val]
+                     apply hSet
                      refine ⟨h, gu, _, by omega, hm_get, ?_⟩
                      intro m' gu' hm'
                      sym =>

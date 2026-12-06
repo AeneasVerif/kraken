@@ -8,9 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_next_lit
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_skip_clause` (`Proofs.Dimacs.kissat_skip_clause`)
@@ -26,7 +24,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dimacs
@@ -79,7 +77,9 @@ theorem kissat_skip_clause_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           ftactic =>
-            c0_hcall hNL
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [LeanQbe.T.vals, Arg.val]
+            apply hNL
             · refine ⟨{ d with cur := cnf_ptr + BitVec.ofNat 64 j, val := curVal },
                 cnf_ptr, bs, j, R, rfl, rfl, hbound, hjl, hmL, ?_⟩
               rw [show Dimacs.parseClauseAux = parseClauseAux from rfl] at hpc

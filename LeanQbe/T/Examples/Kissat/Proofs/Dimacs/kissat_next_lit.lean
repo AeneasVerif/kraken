@@ -9,9 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_read_nat
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_next_lit` (`Proofs.Dimacs.kissat_next_lit`)
@@ -26,7 +24,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec.Dimacs
 open LeanQbe.T.Examples.Kissat.Src.Dimacs
@@ -69,7 +67,9 @@ theorem kissat_next_lit_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hSwc
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hSwc
       · refine ⟨cnf_ptr, bs, i0, Eq (d.At d_ptr) ⋆ R, hcur, rfl, hbound, hi0,
           by framecalc, fun j hij hjl hdrop => ?_⟩
         sym =>
@@ -92,7 +92,9 @@ theorem kissat_next_lit_wp (Γ : Env)
               unfold nextLitPure at hQ
               rw [hsw, hb45] at hQ
               simp only [beq_self_eq_true, ↓reduceIte] at hQ
-              c0_hcall hNat
+              refine wp_call_of_spec _ _ ?_
+              dsimp only [LeanQbe.T.vals, Arg.val]
+              apply hNat
               · refine ⟨{ d with cur := cnf_ptr + BitVec.ofNat 64 (j + 1) },
                   cnf_ptr, bs, j + 1, R, rfl, rfl, hbound, hj_lt,
                   by framecalc, ?_⟩
@@ -151,7 +153,9 @@ theorem kissat_next_lit_wp (Γ : Env)
                 rw [← hdrop, drop_eq_cons_of_lt hj_lt]
               have hnb45 : bs[j] ≠ 45 := by
                 have := ofInt_ofBytes_take1 bs j hj_lt; grind (instances := 0)
-              c0_hcall hNat
+              refine wp_call_of_spec _ _ ?_
+              dsimp only [LeanQbe.T.vals, Arg.val]
+              apply hNat
               · refine ⟨{ d with cur := cnf_ptr + BitVec.ofNat 64 j },
                   cnf_ptr, bs, j, R, rfl, rfl, hbound, Nat.le_of_lt hj_lt,
                   by framecalc, ?_⟩
