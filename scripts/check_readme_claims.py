@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -226,18 +227,111 @@ def check_live_counts(
     return errors
 
 
+_CLAIMS_HEADLINES_DEFAULTS: tuple[tuple[str, str], ...] = (
+    ("LeanQbe/Claims/Core/", "scripts/headlines.d/claims_core.txt"),
+    ("LeanQbe/Claims/X64/", "scripts/headlines.d/claims_x64.txt"),
+    ("LeanQbe/Claims/Arm64/", "scripts/headlines.d/claims_arm64.txt"),
+)
+
+
+def derive_module_from_file(rel_file: str) -> str:
+    """Derive Lean module name from a repo-relative `.lean` path."""
+    if rel_file.endswith(".lean"):
+        return rel_file[:-5].replace("/", ".")
+    return ""
+
+
+def default_headlines_file_for_path(rel_file: str) -> str:
+    """Return the default headlines file for a `LeanQbe/Claims/{Core,X64,Arm64}/` path, or ''."""
+    for prefix, hfile in _CLAIMS_HEADLINES_DEFAULTS:
+        if rel_file.startswith(prefix):
+            return hfile
+    return ""
+
+
+def resolve_claim_defaults(claim: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of `claim` with schema defaults applied (module, axioms, forbid_hypotheses, headlines_file)."""
+    out = dict(claim)
+    rel_file = out.get("file", "")
+    if not out.get("module") and rel_file:
+        out["module"] = derive_module_from_file(rel_file)
+    if "axioms" not in out:
+        out["axioms"] = "std3"
+    if "forbid_hypotheses" not in out:
+        out["forbid_hypotheses"] = ["ModuleOk"]
+    if "headlines_file" not in out:
+        out["headlines_file"] = default_headlines_file_for_path(rel_file)
+    return out
+
+
+def compact_claim(claim: dict[str, Any]) -> dict[str, Any]:
+    """Strip redundant default fields and `module.` theorem prefixes from a claim dict."""
+    resolved = resolve_claim_defaults(claim)
+    out = dict(claim)
+    rel_file = resolved.get("file", "")
+    mod = resolved.get("module", "")
+    if rel_file and out.get("module") == derive_module_from_file(rel_file):
+        out.pop("module", None)
+    if out.get("axioms") == "std3":
+        out.pop("axioms", None)
+    if out.get("forbid_hypotheses") == ["ModuleOk"]:
+        out.pop("forbid_hypotheses", None)
+    default_hl = default_headlines_file_for_path(rel_file)
+    if default_hl and out.get("headlines_file") == default_hl:
+        out.pop("headlines_file", None)
+    if mod and isinstance(out.get("theorems"), list):
+        prefix = mod + "."
+        out["theorems"] = [
+            t[len(prefix) :] if isinstance(t, str) and t.startswith(prefix) else t
+            for t in out["theorems"]
+        ]
+    return out
+
+
+def format_manifest_compact(manifest: dict[str, Any]) -> str:
+    """Serialize manifest with compact 1-line-per-claim JSON (`separators=(',', ':')`)."""
+    compacted = dict(manifest)
+    compacted["claims"] = [compact_claim(c) for c in manifest.get("claims", [])]
+    lines: list[str] = ["{"]
+    keys = list(compacted.keys())
+    for idx, k in enumerate(keys):
+        comma = "," if idx + 1 < len(keys) else ""
+        v = compacted[k]
+        if k == "claims":
+            lines.append('  "claims": [')
+            for c_idx, claim in enumerate(v):
+                c_comma = "," if c_idx + 1 < len(v) else ""
+                c_json = json.dumps(claim, ensure_ascii=True, separators=(",", ":"))
+                lines.append(f"    {c_json}{c_comma}")
+            lines.append(f"  ]{comma}")
+        elif isinstance(v, (dict, list)):
+            formatted = json.dumps(v, ensure_ascii=True, indent=2)
+            indented = "\n".join(
+                ("  " + ln if i > 0 else ln) for i, ln in enumerate(formatted.splitlines())
+            )
+            lines.append(f'  {json.dumps(k)}: {indented}{comma}')
+        else:
+            lines.append(f'  {json.dumps(k)}: {json.dumps(v, ensure_ascii=True)}{comma}')
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
 def _landed_identifiers(root: Path, claims: list[dict[str, Any]]) -> set[str]:
     """Collect theorem identifiers backed by a 'landed' claim whose file exists on disk."""
     landed: set[str] = set()
-    for claim in claims:
+    for raw_claim in claims:
+        claim = resolve_claim_defaults(raw_claim)
         if claim.get("status") != "landed":
             continue
         rel_file = claim.get("file", "")
         if not rel_file or not (root / rel_file).is_file():
             continue
+        mod = (claim.get("module") or "").strip()
         for thm in claim.get("theorems", []):
             landed.add(thm)
             landed.add(thm.rsplit(".", 1)[-1])
+            if mod and not thm.startswith(mod + "."):
+                landed.add(f"{mod}.{thm}")
         for extra in claim.get("satisfies_identifiers", []):
             landed.add(extra)
     return landed
@@ -608,7 +702,8 @@ def check_manifest_claims(
     errors: list[str] = []
     parsed_cache: dict[Path, list[dict[str, Any]]] = {}
 
-    for claim in claims:
+    for raw_claim in claims:
+        claim = resolve_claim_defaults(raw_claim)
         cid = claim.get("id", "<unknown>")
         status = claim.get("status", "")
         if require_v2_meta or "status" in claim:
@@ -784,7 +879,8 @@ def check_headlines(root: Path, claims: list[dict[str, Any]]) -> list[str]:
     errors: list[str] = []
     cache: dict[Path, set[tuple[str, str]]] = {}
 
-    for claim in claims:
+    for raw_claim in claims:
+        claim = resolve_claim_defaults(raw_claim)
         if claim.get("axioms") != "std3":
             continue
         cid = claim.get("id", "<unknown>")
@@ -804,10 +900,12 @@ def check_headlines(root: Path, claims: list[dict[str, Any]]) -> list[str]:
         for thm in claim.get("theorems", []):
             if mod:
                 if "." in thm:
-                    found = (mod, thm) in entries
+                    found = (mod, thm) in entries or (mod, f"{mod}.{thm}") in entries
                 else:
-                    found = (mod, thm) in entries or any(
-                        m == mod and c.endswith("." + thm) for m, c in entries
+                    found = (
+                        (mod, thm) in entries
+                        or (mod, f"{mod}.{thm}") in entries
+                        or any(m == mod and c.endswith("." + thm) for m, c in entries)
                     )
             else:
                 found = any(
@@ -1011,7 +1109,47 @@ def check_readme_stack_bounds(root: Path, readme_path: Path, readme_text: str) -
     return errors
 
 
-def run_checks(root: Path, fast: bool, verify_headlines: bool) -> list[str]:
+def check_manifest_sync(
+    root: Path, manifest: dict[str, Any], *, max_behind: int = 50
+) -> list[str]:
+    """Check 10 (`--check-sync`): Verify `base_commit` is valid, an ancestor of HEAD, and not stale."""
+    errors: list[str] = []
+    base = (manifest.get("base_commit") or "").strip()
+    if not base:
+        return [f"{MANIFEST_REL_PATH}: missing or empty 'base_commit'"]
+
+    def _run_git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    if _run_git("rev-parse", "--verify", f"{base}^{{commit}}").returncode != 0:
+        return [f"{MANIFEST_REL_PATH}: base_commit '{base}' is not a valid commit in git history"]
+    if _run_git("merge-base", "--is-ancestor", base, "HEAD").returncode != 0:
+        return [f"{MANIFEST_REL_PATH}: base_commit '{base}' is not an ancestor of HEAD"]
+    cnt_res = _run_git("rev-list", "--count", f"{base}..HEAD")
+    if cnt_res.returncode != 0 or not cnt_res.stdout.strip().isdigit():
+        return [f"{MANIFEST_REL_PATH}: failed to count commits from base_commit '{base}' to HEAD"]
+    behind = int(cnt_res.stdout.strip())
+    if behind > max_behind:
+        errors.append(
+            f"{MANIFEST_REL_PATH}: stale base_commit '{base[:12]}' is {behind} commits behind "
+            f"HEAD (limit <= {max_behind}); refresh base_commit"
+        )
+    return errors
+
+
+def run_checks(
+    root: Path,
+    fast: bool,
+    verify_headlines: bool,
+    *,
+    check_sync: bool = False,
+    max_behind: int = 50,
+) -> list[str]:
     """Run requested README/claims checks against `root` and return list of error strings."""
     manifest_path = root / MANIFEST_REL_PATH
     if not manifest_path.is_file():
@@ -1022,7 +1160,7 @@ def run_checks(root: Path, fast: bool, verify_headlines: bool) -> list[str]:
     except json.JSONDecodeError as exc:
         return [f"invalid JSON in {MANIFEST_REL_PATH}: {exc}"]
 
-    claims = manifest.get("claims", [])
+    claims = [resolve_claim_defaults(c) for c in manifest.get("claims", [])]
     errors: list[str] = []
 
     if fast:
@@ -1060,25 +1198,64 @@ def run_checks(root: Path, fast: bool, verify_headlines: bool) -> list[str]:
     if verify_headlines:
         errors.extend(check_headlines(root, claims))
 
+    if check_sync:
+        errors.extend(check_manifest_sync(root, manifest, max_behind=max_behind))
+
     return errors
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check LeanQbe-README.md claims and manifest.")
-    parser.add_argument("--root", required=True, help="Repository root directory")
+    parser.add_argument(
+        "--root",
+        default=str(Path(__file__).resolve().parent.parent),
+        help="Repository root directory (defaults to parent of scripts/)",
+    )
     parser.add_argument("--fast", action="store_true", help="Run fast preflight checks (1-5)")
     parser.add_argument(
         "--verify-headlines",
         action="store_true",
         help="Verify std3 manifest theorems appear in scripts/headlines.d/*.txt",
     )
+    parser.add_argument(
+        "--check-sync",
+        action="store_true",
+        help="Verify manifest base_commit is an ancestor of HEAD and not stale",
+    )
+    parser.add_argument(
+        "--max-behind",
+        type=int,
+        default=50,
+        help="Maximum commits base_commit may trail HEAD under --check-sync (default: 50)",
+    )
+    parser.add_argument(
+        "--compact",
+        action="store_true",
+        help="Rewrite docs/claims_manifest.json in canonical compact form and exit",
+    )
     args = parser.parse_args(argv)
 
-    run_fast = args.fast or not args.verify_headlines
-    run_headlines = args.verify_headlines or not args.fast
-
     root = Path(args.root).resolve()
-    errors = run_checks(root, fast=run_fast, verify_headlines=run_headlines)
+    if args.compact:
+        manifest_path = root / MANIFEST_REL_PATH
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        out_text = format_manifest_compact(manifest)
+        manifest_path.write_text(out_text, encoding="utf-8")
+        print(f"compacted {MANIFEST_REL_PATH}: {len(out_text.encode('utf-8'))} B")
+        return 0
+
+    explicit_mode = args.fast or args.verify_headlines or args.check_sync
+    run_fast = args.fast or not explicit_mode
+    run_headlines = args.verify_headlines or not explicit_mode
+    run_sync = args.check_sync
+
+    errors = run_checks(
+        root,
+        fast=run_fast,
+        verify_headlines=run_headlines,
+        check_sync=run_sync,
+        max_behind=args.max_behind,
+    )
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
@@ -1093,6 +1270,8 @@ def main(argv: list[str] | None = None) -> int:
         modes.append("fast")
     if run_headlines:
         modes.append("verify-headlines")
+    if run_sync:
+        modes.append("check-sync")
     print(f"check_readme_claims ({'+'.join(modes)}): OK")
     return 0
 

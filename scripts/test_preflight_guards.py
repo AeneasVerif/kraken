@@ -1123,6 +1123,48 @@ class TestPreflightGuards(unittest.TestCase):
         audit = c0_layout.audit_scopes(REPO_ROOT)
         self.assertTrue(audit["ok"], f"Unexpected audit violations: {audit['violations']}")
 
+    def test_preflight_triggers_claims_parity_when_claims_change(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            for name in (
+                "preflight.sh",
+                "lean_imports.py",
+                "c0_layout.py",
+                "c0_legacy_baseline.json",
+                "check_claims_parity.py",
+            ):
+                shutil.copy2(SCRIPTS_DIR / name, scripts / name)
+            (scripts / "check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+            (scripts / "sync_hubs.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+            (root / "LeanQbe/Claims/X64/Machine.lean").parent.mkdir(parents=True, exist_ok=True)
+            (root / "LeanQbe/Claims/Arm64/Machine.lean").parent.mkdir(parents=True, exist_ok=True)
+            (root / "LeanQbe/Claims/X64/Machine.lean").write_text("module\n", encoding="utf-8")
+            (root / "LeanQbe/Claims/Arm64/Machine.lean").write_text("module\n", encoding="utf-8")
+            _git(root, "init")
+            _git(root, "config", "user.name", "Test")
+            _git(root, "config", "user.email", "test@example.com")
+            _git(root, "config", "commit.gpgsign", "false")
+            _git(root, "add", "-A")
+            _git(root, "commit", "-m", "base")
+            base_sha = _git(root, "rev-parse", "HEAD").stdout.strip()
+
+            (root / "LeanQbe/Claims/X64/OnlyX64.lean").write_text(
+                "module\ntheorem bad_x64_only : True := trivial\n", encoding="utf-8"
+            )
+            res = subprocess.run(
+                ["timeout", "30", "bash", str(scripts / "preflight.sh"), base_sha],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=35,
+                check=False,
+            )
+            self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("LeanQbe/Claims/ X64/Arm64 parity guard", res.stdout)
+            self.assertIn("missing Arm64 counterpart", res.stderr)
+
 
 class TestNativeStaticGuard(unittest.TestCase):
     """Positive and negative regression tests for `native/check.sh --static-only`."""
@@ -1554,6 +1596,72 @@ class TestNativeStaticGuard(unittest.TestCase):
             res = run(overrides)
             self.assertNotEqual(res.returncode, 0, f"{needle}: {res.stdout}{res.stderr}")
             self.assertIn(needle, res.stderr, f"{needle}: {res.stdout}{res.stderr}")
+
+    def test_verified_kernel_hex_static_guard(self) -> None:
+        good_native = (
+            "module\n"
+            '@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
+            "private opaque okPrim : IO Unit\n"
+        )
+        vk_src = (
+            "module\nimport Init\nimport LeanQbeNative\n"
+            "private def lratX64Hex : String := String.join\n"
+            '  [ "deadbeef"\n'
+            "  ]\n"
+            "private def lratArm64Hex : String := String.join\n"
+            '  [ "cafebabe"\n'
+            "  ]\n"
+            "private def lratImage : Arch → IO (ByteArray × Nat)\n"
+            '  | .x86_64 => do return (← hexDecodeIO "lratX64Hex" lratX64Hex, 2)\n'
+            '  | .aarch64 => do return (← hexDecodeIO "lratArm64Hex" lratArm64Hex, 1)\n'
+            '  assertTrue "x64 lrat text.size == 4" (xText.size == 4)\n'
+            '  assertTrue "x64 lrat fnv1a64 parity" (fnv1a64 xText == 0x2f158107e8c03343)\n'
+            '  assertTrue "arm64 lrat text.size == 4" (aText.size == 4)\n'
+            '  assertTrue "arm64 lrat fnv1a64 parity" (fnv1a64 aText == 0xbf07036bb66d5e67)\n'
+        )
+        # Check computed FNV-1a-64 directly in Python to keep test exact.
+        def fnv(bs: bytes) -> int:
+            h = 0xCBF29CE484222325
+            for b in bs:
+                h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+            return h
+
+        vk_src = vk_src.replace("0x2f158107e8c03343", f"{fnv(bytes.fromhex('deadbeef')):#018x}")
+        vk_src = vk_src.replace("0xbf07036bb66d5e67", f"{fnv(bytes.fromhex('cafebabe')):#018x}")
+        bridge_stub = 'module\n-- native/Test/VerifiedKernelTest.lean\n'
+
+        ok = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": good_native,
+                "native/Test/VerifiedKernelTest.lean": vk_src,
+                "LeanQbeTest/T/AsmV2NativeBridgeX64Test.lean": bridge_stub,
+                "LeanQbeTest/T/AsmV2NativeBridgeArm64Test.lean": bridge_stub,
+            }
+        )
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertIn("verified-kernel hex static guard: OK", ok.stdout)
+
+        bad_fnv = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": good_native,
+                "native/Test/VerifiedKernelTest.lean": vk_src.replace("deadbeef", "deadbeee"),
+                "LeanQbeTest/T/AsmV2NativeBridgeX64Test.lean": bridge_stub,
+                "LeanQbeTest/T/AsmV2NativeBridgeArm64Test.lean": bridge_stub,
+            }
+        )
+        self.assertNotEqual(bad_fnv.returncode, 0)
+        self.assertIn("FNV-1a-64", bad_fnv.stderr)
+
+        missing_hook = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": good_native,
+                "native/Test/VerifiedKernelTest.lean": vk_src,
+                "LeanQbeTest/T/AsmV2NativeBridgeX64Test.lean": "module\n",
+                "LeanQbeTest/T/AsmV2NativeBridgeArm64Test.lean": bridge_stub,
+            }
+        )
+        self.assertNotEqual(missing_hook.returncode, 0)
+        self.assertIn("missing live VerifiedKernelTest.lean hex parity guard", missing_hook.stderr)
 
 
 class TestL2AuditNativeExclusion(unittest.TestCase):

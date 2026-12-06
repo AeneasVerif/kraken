@@ -247,9 +247,9 @@ step_3c3_claims_parity() {
   local claims_changed
   claims_changed="$({
     if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
-      git diff --name-only "$BASE" -- LeanQbe/Claims/ 2>/dev/null || true
+      git diff --name-only "$BASE" -- LeanQbe/Claims/ scripts/check_claims_parity.py 2>/dev/null || true
     else
-      git diff --name-only HEAD -- LeanQbe/Claims/ 2>/dev/null || true
+      git diff --name-only HEAD -- LeanQbe/Claims/ scripts/check_claims_parity.py 2>/dev/null || true
     fi
     git ls-files --others --exclude-standard LeanQbe/Claims/ 2>/dev/null || true
   } | head -n 1 || true)"

@@ -79,6 +79,8 @@ class TestRdepsScope(unittest.TestCase):
         self.assertIsNone(rs.compute_rdeps(REPO_ROOT, ["LeanQbe.lean"]))
         # Widely imported core file exceeds max_rdeps
         self.assertIsNone(rs.compute_rdeps(REPO_ROOT, ["LeanQbe/T/IL.lean"], max_rdeps=250))
+        # Standalone native/ & attest/ packages must fail closed so full/bridge tests run
+        self.assertIsNone(rs.compute_rdeps(REPO_ROOT, ["native/Test/VerifiedKernelTest.lean"]))
 
     def test_exe_root_mapping(self) -> None:
         tgts = rs.modules_to_lake_targets(["Main", "MainArm64", "LeanQbeTest.T.Smoke"])

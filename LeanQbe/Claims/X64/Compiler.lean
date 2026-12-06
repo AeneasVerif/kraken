@@ -248,12 +248,26 @@ theorem isEven_4_x64_nonvacuous :
     Eventually (step1 Host.exe) (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 1#64)
       ⟨LinkRec.evenOddState 4 4#64, Labels.label "isEven"⟩ := LinkRec.isEven_4_x64_nonvacuous
 
+/-- Unconditional concrete run: `isEven(5) = 0`. -/
+theorem isEven_5_x64_nonvacuous :
+    letI : Host := LinkRec.evenOddCompiled.host
+    Eventually (step1 Host.exe) (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 0#64)
+      ⟨LinkRec.evenOddState 5 5#64, Labels.label "isEven"⟩ := LinkRec.isEven_5_x64_nonvacuous
+
 /-- Unconditional concrete run: `recSum(3, 5) = 6`. -/
 theorem recSum_normal_x64_nonvacuous :
     letI : Host := LinkRec.recSumCompiled.host
     Eventually (step1 Host.exe) (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 6#64)
       ⟨LinkRec.recSumState 5 3#64 5#64, Labels.label "recSum"⟩ :=
   LinkRec.recSum_normal_x64_nonvacuous
+
+/-- Unconditional concrete run: `recSum(5, 2)` exits via `out_of_fuel(3)`. -/
+theorem recSum_out_of_fuel_x64_nonvacuous :
+    letI : Host := LinkRec.recSumCompiled.host
+    Eventually (step1 Host.exe)
+      (fun st => st.pc = Labels.label "out_of_fuel" ∧ st.data.regs.get64 .rdi = 3#64)
+      ⟨LinkRec.recSumState 2 5#64 2#64, Labels.label "recSum"⟩ :=
+  LinkRec.recSum_out_of_fuel_x64_nonvacuous
 
 /-- Unconditional concrete run: `tracer(40, 2, 0x1000) = 42`. -/
 theorem tracer_x64_nonvacuous :

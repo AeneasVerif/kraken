@@ -55,6 +55,49 @@ section KeyDefinitions
 /-- Unboxed tagged-scalar Lean `Nat` representation (`2 * n + 1` in lower 64 bits). -/
 public theorem boxNat_def (n : Nat) : boxNat n = BitVec.ofNat 64 (2 * n + 1) := rfl
 
+/-- `armTarget.Defined h l`: label `l` occurs in `h.prog`. -/
+public theorem armTarget_Defined_def (h : _root_.Host) (l : Sym) :
+    armTarget.Defined h l ↔
+      ∃ k : Nat, (armTarget.mach.prog h)[k]? = some (armTarget.frame.label l) := Iff.rfl
+
+/-- `armTarget.FnSpec h sym spec n nX`: machine execution satisfies `spec` on valid AAPCS64
+entry states with `n`-byte stack + frame `R`, returning via `Q` or exiting cleanly (`≥ nX`). -/
+public theorem armTarget_FnSpec_def (h : _root_.Host) (sym : Sym) {as bs : List Ty}
+    (spec : Spec as bs) (n nX : Nat) :
+    armTarget.FnSpec h sym spec n nX ↔
+      ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+      ∀ (s : armTarget.mach.MData) (ra : armTarget.mach.Addr) (R : Mem 64 → Prop),
+        armTarget.ArgsIn args s → armTarget.frameSpec.raReg s ra →
+        armTarget.frameSpec.spEntry (armTarget.mach.getGpr s armTarget.frame.sp) →
+        (armTarget.mach.mem s =⋆ Eq m ⋆
+          armTarget.Entry (armTarget.mach.getGpr s armTarget.frame.sp) ra n ⋆ R) →
+        Eventually (armTarget.mach.step h) (fun st =>
+          (armTarget.mach.pc st = ra ∧ ∃ rets m', Q rets m' ∧
+            armTarget.RetsIn rets (armTarget.mach.data st) ∧
+            armTarget.Restored s (armTarget.mach.data st) ∧
+            (armTarget.mach.mem (armTarget.mach.data st) =⋆
+              Eq m' ⋆ armTarget.Exit (armTarget.mach.getGpr s armTarget.frame.sp) n ⋆ R)) ∨
+          (∃ sym' cs xs m', X sym' cs xs m' ∧ armTarget.Defined h sym' ∧
+            armTarget.mach.pc st = armTarget.mach.labelAddr h sym' ∧
+            armTarget.ArgsIn xs (armTarget.mach.data st) ∧
+            armTarget.frameSpec.spEntry
+              (armTarget.mach.getGpr (armTarget.mach.data st) armTarget.frame.sp) ∧
+            ∃ (ra' : armTarget.mach.Addr) (n' : Nat) (F : Mem 64 → Prop),
+              nX ≤ n' ∧ n' + armTarget.frame.raBytes ≤ 2 ^ 64 ∧
+              armTarget.frameSpec.raReg (armTarget.mach.data st) ra' ∧
+              (armTarget.mach.mem (armTarget.mach.data st) =⋆ Eq m' ⋆
+                armTarget.Entry (armTarget.mach.getGpr (armTarget.mach.data st) armTarget.frame.sp)
+                  ra' n' ⋆ F ⋆ R)))
+          (armTarget.mach.mkState s (armTarget.mach.labelAddr h sym)) := Iff.rfl
+
+/-- Core runtime slab separation invariant (`rtC0Inv`): extraArgs, globals, freelist, header,
+workBuf, small pools, large freelist, and remaining bump region `st.rem`. -/
+public theorem rtC0Inv_def (rt : BitVec 64) (st : RtC0State) :
+    rtC0Inv rt st = (array64 rt st.extraArgs ⋆ array64 (rt + BitVec.ofNat 64 rtGlobalsOff)
+        st.globals ⋆ array64 (rt + 33024#64) st.freeList ⋆ LcnfC0Rt.At rt st.hdr ⋆
+        array64 st.hdr.s_work st.workBuf ⋆ smallPoolsAt st.freeList st.smallPools rtNumClasses ⋆
+        largeFreeList st.hdr.s_large_free st.largeNodes ⋆ region st.hdr.s_cur st.rem) := rfl
+
 /-- `lcnfAllocRemSpec`: 8B-aligned heap allocation via freelist/large_free/bump preserving `R`,
 metadata, and `st.rem - align8 sz ≤ st'.rem`. -/
 public theorem lcnfAllocRemSpec_def (rt sz : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost) :
