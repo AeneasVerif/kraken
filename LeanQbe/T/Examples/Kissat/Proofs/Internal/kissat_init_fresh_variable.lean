@@ -456,7 +456,7 @@ public theorem kissat_init_fresh_variable_wp_gen (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hMark
+      apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMark
       dsimp only [markAddedLiteralSpec]
       have hle : (fv <<< (1 : Nat)).toNat / 2 ≤ fv.toNat := by
         rw [BitVec.toNat_shiftLeft]

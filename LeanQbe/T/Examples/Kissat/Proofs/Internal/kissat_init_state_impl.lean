@@ -463,10 +463,10 @@ private theorem init_state_post_arenas (Γ : Env)
     Nat.lt_trans (fullFixedBytes_lt hmax_lt) (by decide)
   have hadyn_to : (avail - BitVec.ofNat 64 (fullFixedBytes max_v.toNat) - dn).toNat =
       avail.toNat - fullFixedBytes max_v.toNat - dn.toNat := by grind
-  c0_hcall hArenas
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hArenas
   refine ⟨_, _, hmax_lt, hdc_lt, hec_lt, hm', ?_⟩
   intro m1 hm1
-  c0_hcall hInitHdr
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hInitHdr
   refine ⟨_, _, hm1, ?_⟩
   intro m3 hm3
   have hadyn_40 : 40 ≤ (avail - BitVec.ofNat 64 (fullFixedBytes max_v.toNat) - dn).toNat := by
@@ -502,7 +502,7 @@ private theorem init_state_post_arenas (Γ : Env)
       rfl
     rw [hpt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt
       (Nat.lt_of_le_of_lt (fullMinDepthOf_le _) (by decide))]
-  c0_hcall hZt1
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hZt1
   refine ⟨_, vals, wvals, lmrk, wvec, repr, tmk, trc, dynArr.wstk, mstk, gu, ll, _,
     hsOk.max_vars_lt, by rw [hmdepth_eq]; exact fullMinDepthOf_le _,
     hsOk.wcap_lt, hv, hwv, hlm, hwvc, hrp, htm, htr, dynArr.ok.2.2.2.2.2.2.2.2.2.1,
@@ -525,7 +525,7 @@ private theorem init_state_post_arenas (Γ : Env)
        then dynArr.wstk.set 0 0#32 else dynArr.wstk)) ⋆ _) m4 at hm4_z
   have hm4_zt2 := sep_st_for_zt2 hm4_z
   rw [prePart2Arrs_eq] at hm4_zt2
-  c0_hcall hZt2
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hZt2
   refine ⟨_, mrk, ph, ptgt, pbst, wbst, fl, lvl, rsns, hpa, pos, qp, qn, qs, ftrl,
     fdec, sc_arr, sig_arr, _, hsOk.max_vars_lt,
     hmk, hph, hpt, hpb, hwb, hfl, hlv, hrs, hhp, hps, hqp, hqn, hqs, hft, hfd,
@@ -608,7 +608,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
   have hav64 : avail.toNat ≤ 2 ^ 64 := Nat.le_of_lt avail.isLt
   obtain ⟨d0, hm0⟩ := sep_st_split_init h1152 hav64 hm
   c0_hstraight
-  c0_hcall hHdr
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hHdr
   refine ⟨d0, cnfBytes,
     (region (hdr_addr + 32#64) 1120 ⋆ region (hdr_addr + 1152#64) (avail.toNat - 1152) ⋆ R),
     hcend, hcfit, hm0, ?_⟩
@@ -637,7 +637,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
       c0_hstraight
       refine ⟨BitVec.ofNat 64 nc, hld_nc, ?_⟩
       c0_hstraight
-      c0_hcall hFixed
+      apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hFixed
       refine ⟨by rw [hmv_bv]; unfold dimacsBound at hmv_lt ⊢; omega, ?_⟩
       have hf0_lt : fullFixedBytes mv < 2 ^ 64 := by
         have hlt := fullFixedBytes_lt (mx := mv) (by unfold dimacsBound; omega)
@@ -650,13 +650,13 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
           (fun mv' nc' rest' hp => by
             rw [hparse] at hp; rcases Option.some.inj hp with ⟨rfl, rfl, rfl⟩; grind)
       · have hge_tot : fullFixedBytes mv + nc * 40 + 136 ≤ avail.toNat := by grind
-        c0_hcall hMaxV
+        apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMaxV
         refine ⟨by rw [hmv_bv]; exact hmv_lt, by rw [hnc_bv]; exact hnc_lt,
           by rw [hmv_bv]; exact hf0_bv, by rw [hmv_bv, hnc_bv, hf0_bv]; exact hge_tot, ?_⟩
         intro max_v hmax_ge' hmax_lt hmax_sz
         rw [hmv_bv] at hmax_ge'
         rw [hnc_bv] at hmax_sz
-        c0_hcall hFixed
+        apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hFixed
         refine ⟨hmax_lt, ?_⟩
         have hfx_lt : fullFixedBytes max_v.toNat < 2 ^ 64 :=
           Nat.lt_trans (fullFixedBytes_lt hmax_lt) (by decide)
@@ -683,12 +683,12 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
           have hdb_le : 12 * dc.toNat + 40 ≤ rem.toNat := by
             rcases hdc_or with rfl | rfl <;> grind
           c0_hsteps_nogrp
-          c0_hcall hExt
+          apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hExt
           refine fun ext_cap hec_bnd hec_0 hec_sz => ?_
           have hec_lt : ext_cap.toNat < dimacsBound := by
             unfold dimacsBound; omega
           c0_hsteps_nogrp
-          c0_hcall hScr
+          apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hScr
           refine fun scr_cap hsc_bnd hsc_0 hsc_sz => ?_
           have hsc_lt : scr_cap.toNat < dimacsBound := by
             unfold dimacsBound; omega

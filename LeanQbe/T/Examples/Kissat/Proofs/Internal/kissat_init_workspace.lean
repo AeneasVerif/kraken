@@ -186,7 +186,7 @@ private theorem init_ws_tiers_ok {Γ : Env} (hTiers : Γ.Has "kissat_tiers_init"
   have hm'_wm : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       region (hp + 1152#64) (avail - 3456) ⋆ R) m' := by
     rw [heq_base]; exact hm'_ext
-  c0_hcall hTiers
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hTiers
   let rf := (bytes hp ((FullHdr.toBytes hd).take 560) ⋆
     bytes (hp + 568#64) ((FullHdr.toBytes hd).drop 568) ⋆
     (bytes cnf_ptr cnfBytes ⋆ region (hp + 1152#64) (avail - 3456) ⋆ R))
@@ -244,7 +244,7 @@ private theorem init_ws_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers_ini
   have hm'_wm : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       initStateArrsMem hd (avail - 2304) a ⋆ R) m' := by
     rw [heq_base]; exact hm'_ext
-  c0_hcall hTiers
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hTiers
   let rf := (bytes hp ((FullHdr.toBytes hd).take 560) ⋆
     bytes (hp + 568#64) ((FullHdr.toBytes hd).drop 568) ⋆
     (bytes cnf_ptr cnfBytes ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R))
@@ -326,7 +326,7 @@ public theorem kissat_init_workspace_wp (Γ : Env)
     ⟨cnfBytes, R, hcend, hcfit, hwfit, hm, hFail, hOk⟩
   refine kissat_init_workspace_wp_gen Γ hwfit hm (fun hlt => hFail m hm (Or.inl hlt))
     fun hav3456 hhp_to hrem_to hreg hsp => ?_
-  c0_hcall hInit
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hInit
   refine ⟨cnfBytes, (region work_base 2304 ⋆ R), hcend, hcfit,
     by rw [hhp_to, hrem_to]; omega, by rw [hrem_to]; omega, hsp, ?_, ?_⟩
   · intro m' hm' hNoHdr
@@ -354,7 +354,7 @@ public theorem kissat_init_workspace_full_wp (Γ : Env)
     ⟨cnfBytes, R, hcend, hcfit, hwfit, hm, hFail, hOk⟩
   refine kissat_init_workspace_wp_gen Γ hwfit hm (fun hlt => hFail m hm (Or.inl hlt))
     fun hav3456 hhp_to hrem_to hreg hsp => ?_
-  c0_hcall hInit
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hInit
   refine ⟨cnfBytes, (region work_base 2304 ⋆ R), hcend, hcfit,
     by rw [hhp_to, hrem_to]; omega, by rw [hrem_to]; omega, hsp, ?_, ?_⟩
   · intro m' hm' hNoHdr
