@@ -27,7 +27,8 @@ namespace LeanQbe.T.FC.Ext
 
 public section
 
-theorem getD_eq_getElem {α : Type _} (xs : List α) {i : Nat} (hi : i < xs.length) (d : α) :
+@[scoped grind =] theorem getD_eq_getElem {α : Type _} (xs : List α) {i : Nat} (hi : i < xs.length)
+    (d : α) :
     xs[i]?.getD d = xs[i] := by
   rw [List.getElem?_eq_getElem hi, Option.getD_some]
 
@@ -35,17 +36,58 @@ theorem getElem_eq_getD {α : Type _} (xs : List α) {i : Nat} (hi : i < xs.leng
     xs[i] = xs[i]?.getD d :=
   (getD_eq_getElem xs hi d).symm
 
-theorem getElem?_set_of_lt {α : Type _} (xs : List α) {i : Nat} (v : α) (hi : i < xs.length) :
+@[scoped grind =] theorem getElem?_set_of_lt {α : Type _} (xs : List α) {i : Nat} (v : α)
+    (hi : i < xs.length) :
     (xs.set i v)[i]? = some v :=
   List.getElem?_set_self hi
 
-theorem getD_set_eq {α : Type _} (xs : List α) {i : Nat} (v d : α) (hi : i < xs.length) :
+@[scoped grind =] theorem getD_set_eq {α : Type _} (xs : List α) {i : Nat} (v d : α)
+    (hi : i < xs.length) :
     (xs.set i v)[i]?.getD d = v := by
   rw [List.getElem?_set_self hi, Option.getD_some]
 
-theorem getD_set_ne {α : Type _} (xs : List α) {i j : Nat} (v d : α) (hne : i ≠ j) :
+@[scoped grind =] theorem getD_set_ne {α : Type _} (xs : List α) {i j : Nat} (v d : α)
+    (hne : i ≠ j) :
     (xs.set i v)[j]?.getD d = xs[j]?.getD d := by
   rw [List.getElem?_set_ne hne]
+
+@[scoped grind =] theorem getElem?_take_of_lt {α : Type _} (xs : List α) {n i : Nat}
+    (hi : i < n) :
+    (xs.take n)[i]? = xs[i]? := by
+  simp [hi]
+
+@[scoped grind =] theorem getElem?_replicate_of_lt {α : Type _} {n i : Nat} (a : α)
+    (hi : i < n) :
+    (List.replicate n a)[i]? = some a := by
+  simp [hi]
+
+@[scoped grind =] theorem getD_take_eq {α : Type _} (xs : List α) {n i : Nat} (d : α)
+    (hi : i < n) :
+    (xs.take n)[i]?.getD d = xs[i]?.getD d := by
+  rw [getElem?_take_of_lt xs hi]
+
+@[scoped grind =] theorem getD_drop_eq {α : Type _} (xs : List α) (k i : Nat) (d : α) :
+    (xs.drop k)[i]?.getD d = xs[k + i]?.getD d := by
+  rw [List.getElem?_drop]
+
+@[scoped grind =] theorem getD_append_left {α : Type _} (xs ys : List α) {i : Nat} (d : α)
+    (hi : i < xs.length) :
+    (xs ++ ys)[i]?.getD d = xs[i]?.getD d := by
+  rw [List.getElem?_append_left hi]
+
+@[scoped grind =] theorem getD_append_right {α : Type _} (xs ys : List α) {i : Nat} (d : α)
+    (hi : xs.length ≤ i) :
+    (xs ++ ys)[i]?.getD d = ys[i - xs.length]?.getD d := by
+  rw [List.getElem?_append_right hi]
+
+@[scoped grind =] theorem getD_replicate_eq {α : Type _} {n i : Nat} (a d : α) (hi : i < n) :
+    (List.replicate n a)[i]?.getD d = a := by
+  rw [getElem?_replicate_of_lt a hi, Option.getD_some]
+
+@[scoped grind =] theorem getD_list_eq_getElem?_getD {α : Type _} (xs : List α) (i : Nat)
+    (d : α) :
+    xs.getD i d = xs[i]?.getD d :=
+  List.getD_eq_getElem?_getD
 
 theorem bv32_ofNat_toNat {n : Nat} (h : n < 2 ^ 32) : (BitVec.ofNat 32 n).toNat = n := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
@@ -79,8 +121,13 @@ theorem bv64_mul4_mod4 {i : BitVec 64} (h : 4 * i.toNat < 2 ^ 64) :
   rw [BitVec.toNat_mul, show (4#64).toNat = 4 from rfl, Nat.mul_comm, Nat.mod_eq_of_lt h,
     Nat.mul_mod_right]
 
-/-- Discharger for `flist` (`assumption | omega | wnf_omega`). -/
-macro "flistDisch" : tactic => `(tactic| first | assumption | omega | wnf_omega)
+/-- Discharger for `flist` (`assumption | omega | wnf_omega`) after simplifying list lengths. -/
+macro "flistDisch" : tactic =>
+  `(tactic| (
+    try simp only [List.length_set, List.length_take, List.length_drop,
+      List.length_append, List.length_replicate, List.length_cons, List.length_nil,
+      Nat.lt_min] at *
+    first | assumption | omega | wnf_omega))
 
 /-- Simplify `List.getElem?`/`Option.getD`/`List.set` chains, discharging index/length side
 conditions via `assumption | omega | wnf_omega`. -/
@@ -98,33 +145,60 @@ open Lean Elab Tactic
 
 @[tactic tacFlist] public def evalFlist : Tactic := fun stx => do
   let `(tactic| flist $[$loc?]?) := stx | throwUnsupportedSyntax
-  match loc? with
-  | none =>
-    evalTactic (← `(tactic|
-      try simp (discharger := flistDisch) only [
-        List.getElem?_eq_getElem, Option.getD_some,
-        List.getElem?_set_self, List.getElem?_set_ne,
-        List.getElem_set_self, List.getElem_set_ne,
-        List.length_set,
-        LeanQbe.T.FC.Ext.getD_eq_getElem,
-        LeanQbe.T.FC.Ext.getD_set_eq,
-        LeanQbe.T.FC.Ext.getD_set_ne,
-        LeanQbe.T.FC.Ext.getElem?_set_of_lt
-      ]))
-  | some loc =>
-    let locHyp : TSyntax `Lean.Parser.Tactic.location := ⟨loc⟩
-    evalTactic (← `(tactic|
-      try simp (discharger := flistDisch) only [
-        List.getElem?_eq_getElem, Option.getD_some,
-        List.getElem?_set_self, List.getElem?_set_ne,
-        List.getElem_set_self, List.getElem_set_ne,
-        List.length_set,
-        LeanQbe.T.FC.Ext.getD_eq_getElem,
-        LeanQbe.T.FC.Ext.getD_set_eq,
-        LeanQbe.T.FC.Ext.getD_set_ne,
-        LeanQbe.T.FC.Ext.getElem?_set_of_lt
-      ] $locHyp))
-  evalTactic (← `(tactic| all_goals (try simp only [and_self, true_and, and_true]; try wnf_omega)))
+  focus do
+    match loc? with
+    | none =>
+      evalTactic (← `(tactic|
+        try simp (discharger := flistDisch) only [
+          List.getD_eq_getElem?_getD,
+          List.getElem?_eq_getElem, Option.getD_some,
+          List.getElem?_set_self, List.getElem?_set_ne,
+          List.getElem_set_self, List.getElem_set_ne,
+          List.getElem_take, List.getElem_drop,
+          List.getElem_append_left, List.getElem_append_right,
+          List.getElem?_append_left, List.getElem?_append_right,
+          List.getElem_replicate,
+          List.length_set, List.length_take, List.length_drop,
+          List.length_append, List.length_replicate, List.length_cons, List.length_nil,
+          LeanQbe.T.FC.Ext.getD_eq_getElem,
+          LeanQbe.T.FC.Ext.getD_set_eq,
+          LeanQbe.T.FC.Ext.getD_set_ne,
+          LeanQbe.T.FC.Ext.getElem?_set_of_lt,
+          LeanQbe.T.FC.Ext.getElem?_take_of_lt,
+          LeanQbe.T.FC.Ext.getElem?_replicate_of_lt,
+          LeanQbe.T.FC.Ext.getD_take_eq,
+          LeanQbe.T.FC.Ext.getD_drop_eq,
+          LeanQbe.T.FC.Ext.getD_append_left,
+          LeanQbe.T.FC.Ext.getD_append_right,
+          LeanQbe.T.FC.Ext.getD_replicate_eq
+        ]))
+    | some loc =>
+      let locHyp : TSyntax `Lean.Parser.Tactic.location := ⟨loc⟩
+      evalTactic (← `(tactic|
+        try simp (discharger := flistDisch) only [
+          List.getD_eq_getElem?_getD,
+          List.getElem?_eq_getElem, Option.getD_some,
+          List.getElem?_set_self, List.getElem?_set_ne,
+          List.getElem_set_self, List.getElem_set_ne,
+          List.getElem_take, List.getElem_drop,
+          List.getElem_append_left, List.getElem_append_right,
+          List.getElem?_append_left, List.getElem?_append_right,
+          List.getElem_replicate,
+          List.length_set, List.length_take, List.length_drop,
+          List.length_append, List.length_replicate, List.length_cons, List.length_nil,
+          LeanQbe.T.FC.Ext.getD_eq_getElem,
+          LeanQbe.T.FC.Ext.getD_set_eq,
+          LeanQbe.T.FC.Ext.getD_set_ne,
+          LeanQbe.T.FC.Ext.getElem?_set_of_lt,
+          LeanQbe.T.FC.Ext.getElem?_take_of_lt,
+          LeanQbe.T.FC.Ext.getElem?_replicate_of_lt,
+          LeanQbe.T.FC.Ext.getD_take_eq,
+          LeanQbe.T.FC.Ext.getD_drop_eq,
+          LeanQbe.T.FC.Ext.getD_append_left,
+          LeanQbe.T.FC.Ext.getD_append_right,
+          LeanQbe.T.FC.Ext.getD_replicate_eq
+        ] $locHyp))
+    evalTactic (← `(tactic| try simp only [and_self, true_and, and_true]; try wnf_omega))
 
 end
 
