@@ -21,11 +21,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1FlipHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Solve
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2SolvePrelude
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # FrameCalc `Func.wp` Proof for `kitten_solve` (`Proofs.Kitten.kitten_solve`)
@@ -42,7 +39,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open Std Std.Sat Std.ExtHashMap
 open scoped LeanQbe.T.FC
-open LeanQbe.T LeanQbe.T.C0HeadStep
+open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Src.Kitten
@@ -327,7 +324,7 @@ private theorem k2_solve_confl_lvl0_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (Expr.ret (Arg.imm 20, ()))))) m_f := by
   obtain ⟨hc_lt, hc_fals⟩ := hsi_m.confl_ok hconfl_ne
   have huns := kitten_conflict_unsat_lvl0 hsi_m.inv hlvl0_m hc_lt hc_fals
-  c0_hcall hRecIncons
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hRecIncons
   refine ⟨E, P, km, Eq ({ h with fuel := fuel_m - 1#64 }.At hp) ⋆ Rtail,
     hE, hsi_m.inv, hsi_m.sync, hmv_m, hlvl0_m, Or.inr hc_lt, fun _ => hc_fals,
     by rw [kittenMem_eq_solve]; exact hm_f,
@@ -407,7 +404,7 @@ private theorem k2_solve_confl_analyze_wp {Γ : Env} {Q : Post [i64]} {X : XPost
   have hlvl_pos : 0 < km.lvl.toNat := by bv_omega
   obtain ⟨hc_lt, hc_fals⟩ := hsi_m.confl_ok hconfl_ne
   obtain ⟨iw, hiw, hiw_lvl⟩ := hsi_m.topne hconfl_ne hlvl_pos
-  c0_hcall hAna
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAna
   refine ⟨E, P, km, Eq (h.At hp) ⋆ Rtail,
     ⟨hE, hsi_m.inv, hmv_m, hsi_m.sync, hlvl_pos,
      ⟨iw, hiw, BitVec.eq_of_toNat_eq hiw_lvl⟩, hc_lt, hc_fals⟩,
@@ -425,7 +422,7 @@ private theorem k2_solve_confl_analyze_wp {Γ : Env} {Q : Post [i64]} {X : XPost
         obtain ⟨hinv_a, hsync_a, hframe_a, hup_a, htop_a, hab_a, hlate_a⟩ :=
           k2_solveLoopInv_of_analyze hsi_m.inv hsi_m.sync hsi_m.frame
             hsi_m.lvlup hsi_m.assumpBelow hsi_m.late hpost_a
-        c0_hcall hProp
+        apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hProp
         refine ⟨E, P, ks_a, Eq (h.At hp) ⋆ Rtail,
           ⟨hE, hinv_a, hmv_a, hsync_a⟩,
           by rw [kittenMem_eq_solve]; exact hm_a,
@@ -643,7 +640,7 @@ private theorem k2_solve_assump_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   rw [List.getElem?_eq_getElem halit_vl, hav2]
                 have hav2' : ks.vals[(ks.assump[ks.lvl.toNat]?.getD 0#32).toNat]? = some 2#8 := by
                   rw [halit_eq]; exact hav2_lit
-                c0_hcall hCompFail
+                apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hCompFail
                 refine ⟨E, P, ks, Eq (h.At hp) ⋆ Rtail,
                   hE, hsi.inv, hsi.sync, hmv, Or.inr halit_lt, fun _ => hav2_lit,
                   by rw [kittenMem_eq_solve]; exact hm_a,
@@ -877,7 +874,7 @@ private theorem k2_solve_decide_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   (((kittenHdrWords km).set (36 / 4) pick3)[2] + 1#32) =
                   kittenHdrWords ks_l := rfl
             rw [hlvl_eq', hhdr_d] at hm_d
-            c0_hcall hAssign
+            apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAssign
             refine ⟨E, P, ks_l, Eq (h.At hp) ⋆ Rtail,
               hE, hinv_l, hsync_l, hmv_m, hlit_d.2, hte_lt, hlit_0,
               fun h0 => absurd h0 hlvl_ne0, fun _ _ => hdec_l, Or.inl rfl,
@@ -885,7 +882,7 @@ private theorem k2_solve_decide_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             have hksA : ksA = kittenAssignStep ks_l lit_d 0xFFFFFFFF#32 :=
               hpost_a.step_non_lvl0 (Or.inr rfl)
             subst hksA
-            c0_hcall hProp
+            apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hProp
             refine ⟨E, P, kittenAssignStep ks_l lit_d 0xFFFFFFFF#32,
               Eq (h.At hp) ⋆ Rtail, ⟨hE, hinv_d, hmv_m, hsync_d⟩, hmA,
               fun confl_p2 ks_p2 m_p2 hpost_p2 hm_p2 => ?_⟩
@@ -1010,7 +1007,7 @@ public theorem kitten_solve_full_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hMaxV
+      apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMaxV
       refine k2_maxv_spec_elim ?_
       sym =>
         fstep; fstep; fstep
@@ -1164,7 +1161,8 @@ public theorem kitten_solve_full_wp (Γ : Env)
                                     k2_decide_step_preserves hE.1 hsi_a.inv hsi_a.sync hsi_a.frame
                                       hsi_a.lvlup hsi_a.assumpBelow hsi_a.late hdec_lt hdec_0
                                       (Or.inl ⟨hlvl_lt, hdec_eq⟩)
-                                  c0_hcall hAssign
+                                  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]
+                                  apply hAssign
                                   refine ⟨E, P, ks_l, Eq (h.At hp) ⋆ Rtail,
                                     hE, hinv_l, hsync_l, hmv_a, hdec_lt, hte_lt, hdec_0,
                                     fun h0 => absurd h0 hlvl_ne0, fun _ _ => hdec_l, Or.inl rfl,
@@ -1173,7 +1171,8 @@ public theorem kitten_solve_full_wp (Γ : Env)
                                   have hksA : ksA = kittenAssignStep ks_l dec_lit 0xFFFFFFFF#32 :=
                                     hpost_a.step_non_lvl0 (Or.inr rfl)
                                   subst hksA
-                                  c0_hcall hProp
+                                  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]
+                                  apply hProp
                                   refine ⟨E, P, kittenAssignStep ks_l dec_lit 0xFFFFFFFF#32,
                                     Eq (h.At hp) ⋆ Rtail, ⟨hE, hinv_d, hmv_a, hsync_d⟩, hmA,
                                     fun confl_p2 ks_p2 m_p2 hpost_p2 hm_p2 => ?_⟩

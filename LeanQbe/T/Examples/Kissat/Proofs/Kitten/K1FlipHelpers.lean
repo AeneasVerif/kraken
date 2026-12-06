@@ -11,11 +11,8 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Watch
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # FrameCalc Helpers for `kitten_flip_literal` (`Proofs.Kitten.K1FlipHelpers`)
@@ -32,7 +29,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open Std.ExtHashMap
 open scoped LeanQbe.T.FC
-open LeanQbe.T LeanQbe.T.C0HeadStep
+open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Src.Kitten
@@ -280,7 +277,7 @@ public theorem k1_flip_break {Γ : Env} {Q : Post [.bool]} {X : XPost}
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hAddTicks
+      apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAddTicks
       refine ⟨E, ksB, Rfr, hE, hshB,
         Eq.mp (congrFun (kittenMem_eq_flip_fr E kPtr ksB Rfr).symm m) hm,
         fun tk' m2 hm2 => ?_⟩
@@ -581,21 +578,20 @@ private theorem k1_flip_scan {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   · ftactic =>
                       exact ⟨hm2.trans hm_eq, by rw [hr1']; omega, by rw [hr1']; omega⟩
               · intro Js_5 hJs5
-                c0_hsplit
-                · have hne : cand ≠ lit := by assumption
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hsw1 : BitVec.setWidth 32 (ksW.vals[cand.toNat]'hcand_mv2) =
-                            BitVec.ofNat 32 1 := by assumption
-                        have hc8 := k1_flip_u8_of_sw32 (by decide) hsw1
-                        have hc_val1 : ksW.vals[cand.toNat]?.getD 0#8 = 1#8 := by
-                          rw [List.getElem?_eq_getElem hcand_mv2, Option.getD_some, hc8]
-                        have hc_some := k1_flip_vals_some hshW
-                          (by rw [← hshW.vals_len]; exact hcand_mv2) hc_val1
-                        exact ⟨hm_eq, Or.inr ⟨hr2, hr_lt, hcand_get.symm, hne, hc_some⟩⟩
-                    · ftactic => exact rfl
-                · c0_hfast; exact hJs5 _ rfl
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      have hne : cand ≠ lit := by assumption
+                      have hsw1 : BitVec.setWidth 32 (ksW.vals[cand.toNat]'hcand_mv2) =
+                          BitVec.ofNat 32 1 := by assumption
+                      have hc8 := k1_flip_u8_of_sw32 (by decide) hsw1
+                      have hc_val1 : ksW.vals[cand.toNat]?.getD 0#8 = 1#8 := by
+                        rw [List.getElem?_eq_getElem hcand_mv2, Option.getD_some, hc8]
+                      have hc_some := k1_flip_vals_some hshW
+                        (by rw [← hshW.vals_len]; exact hcand_mv2) hc_val1
+                      exact ⟨hm_eq, Or.inr ⟨hr2, hr_lt, hcand_get.symm, hne, hc_some⟩⟩
+                  · ftactic => exact rfl
+                  · ftactic => exact rfl
       · ftactic => exact ⟨hm_eq, Or.inl rfl⟩
 
 private theorem k1_flip_reloc_stores {Γ : Env} {ts : List Ty} {Q : Post ts} {X : XPost}

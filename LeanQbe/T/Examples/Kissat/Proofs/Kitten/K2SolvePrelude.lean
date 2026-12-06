@@ -12,11 +12,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Solve
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Analyze
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # V2 Prelude WP Proof for `kitten_solve` (`Proofs.Kitten.K2SolvePrelude`)
@@ -33,7 +30,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open Std Std.Sat Std.ExtHashMap
 open scoped LeanQbe.T.FC
-open LeanQbe.T LeanQbe.T.C0HeadStep
+open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Src.Kitten
@@ -972,7 +969,7 @@ private theorem k2_pre_rec_incons_finish {Γ : Env} {Q : Post [i64]} {X : XPost}
               args := (Arg.var kPtr, Arg.var p8.fst, ()) } fun p9 =>
           Expr.store (t := i32) (Arg.imm 20) (Arg.var p9.fst) (Expr.ret (Arg.imm 20, ()))))) m := by
   have huns := kitten_conflict_unsat_lvl0 hinv hlvl0 hcid_lt hcid_fals
-  c0_hcall hRecIncons
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hRecIncons
   refine ⟨E, P, ks, Eq (h.At hp) ⋆ Rtail,
     hE, hinv, hsync, hmv, hlvl0, Or.inr hcid_lt, fun _ => hcid_fals,
     by rw [kittenMem_eq_pre]; exact hm,
@@ -1103,7 +1100,7 @@ private theorem k2_pre_loop3_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   intro heq; rw [heq] at huc_lt
                   have hff : (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 := by decide
                   omega
-                c0_hcall hAssign
+                apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAssign
                 refine ⟨E, P, ks, Eq (h.At hp) ⋆ Rtail,
                   hE, hinv, hsync, hmv, hu_lt, hte_lt, hv0,
                   fun _ hff => absurd hff huc_ne,
@@ -1444,7 +1441,7 @@ public theorem k2_solve_v2_prelude_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     refine k2_pre_loop3_wp hRecIncons hAssign hE hfin hno_inc
                       hinv_t hmv0 hsync_t rfl hframe_t (by rw [hnu_f]; exact Nat.le_refl _) hm5
                       fun ks3 m3 hinv3 hmv3 hsync3 hlvl3 hframe3 hm3 => ?_
-                    c0_hcall hProp
+                    apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hProp
                     refine ⟨E, P, ks3, Eq (h.At hp) ⋆ Rtail,
                       ⟨hE, hinv3, hmv3, hsync3⟩,
                       by rw [kittenMem_eq_pre]; exact hm3,
