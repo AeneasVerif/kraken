@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Forward
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
 public import LeanQbe.T.Examples.Kissat.Src.Forward
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -42,7 +43,7 @@ open LeanQbe.T.Examples.Kissat.Src.Forward
 @[expose] public def deps : List SpecEntry :=
   Spec.Arena.specs ++ Spec.Clause.specs ++ Spec.Dense.specs ++ Spec.Limits.specs ++
     Spec.Backbone.specs ++
-    [ ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩
+    [ ⟨"kissat_factor_flush_large", [i64], [], Spec.Watch.factorFlushLargeSpec, true⟩
     , ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩
     , ⟨"kissat_unwatch_large", [i64, i32, i32], [], unwatchLargeSpec, true⟩
     , ⟨"kissat_flush_binary_watches", [i64], [], flushBinaryWatchesSpec, true⟩ ]
@@ -85,10 +86,10 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
     Env.Sat.has hBk
       (e := ⟨"kissat_count_watches", [i64, i32], [i64], Spec.Backbone.countWatchesSpec, true⟩)
       (by simp [Spec.Backbone.specs]) (by xfree)
-  have hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec :=
+  have hFactorFlush : Γ.Has "kissat_factor_flush_large" Spec.Watch.factorFlushLargeSpec :=
     Env.Sat.has hDeps
-      (e := ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩)
-      (by simp [deps]) defragVectorsSpec_xfree
+      (e := ⟨"kissat_factor_flush_large", [i64], [], Spec.Watch.factorFlushLargeSpec, true⟩)
+      (by simp [deps]) (by unfold Spec.Watch.factorFlushLargeSpec; xfree)
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩)
@@ -107,7 +108,7 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
   simp only [Src.Forward.fns, Spec.Forward.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_remove_duplicated_binaries_wp Γ hUnit⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_flush_large_wp Γ hDefrag⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_flush_large_wp Γ hFactorFlush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_dense_roundtrip_wp Γ hFlushL hFlushBin hPush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_reconnect_irredundant_wp Γ hFlushL hNext hDec hPush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_scan_literal_wp Γ hCount hMarkRem hDec⟩

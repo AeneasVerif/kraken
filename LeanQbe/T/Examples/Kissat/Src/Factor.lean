@@ -269,6 +269,7 @@ u32 kissat_factor_scan_candidates(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_
   u32 *cnt = (u32 *)h->wsort; u32 *cntd = (u32 *)h->work_stk1;
   u32 *fl = (u32 *)h->flags; u32 *ql = (u32 *)h->work_stk2;
   u32 *deg = (u32 *)h->repr;
+  u64 max_lits = h->max_vars << 1ULL;
   u32 nql = 0u; u32 ncntd = 0u; u32 qi = 0u;
   u64 ticks = 1ULL + kissat_factor_clause_lines((u64)cur_qn);
   while (qi < cur_qn) {
@@ -290,7 +291,7 @@ u32 kissat_factor_scan_candidates(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_
           if ((u64)cand <= init_lits && (lm[cand] & (u8)1) == (u8)0 &&
               (fl[cand >> 1] & FL_ACTIVE) != 0u) {
             if (cnt[cand] == 0u) {
-              if ((u64)ncntd < (h->max_vars << 1)) { cntd[ncntd] = cand; ncntd = ncntd + 1u; }
+              if ((u64)ncntd < max_lits) { cntd[ncntd] = cand; ncntd = ncntd + 1u; }
             }
             if (cnt[cand] < 0xFFFFFFFFu) { cnt[cand] = cnt[cand] + 1u; }
           }
@@ -349,7 +350,7 @@ u32 kissat_factor_scan_candidates(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_
               nql = (u32)(mxv + 1ULL);
             }
             if (cnt[cand] == 0u) {
-              if ((u64)ncntd < (h->max_vars << 1)) { cntd[ncntd] = cand; ncntd = ncntd + 1u; }
+              if ((u64)ncntd < max_lits) { cntd[ncntd] = cand; ncntd = ncntd + 1u; }
             }
             if (cnt[cand] < 0xFFFFFFFFu) { cnt[cand] = cnt[cand] + 1u; }
           }

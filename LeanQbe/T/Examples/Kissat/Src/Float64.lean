@@ -248,15 +248,13 @@ u64 f64u_div(u64 a, u64 b) {
   }
   u64 pos = 1023ULL + ean;
   u64 neg = ebn + neg_exp;
-  u64 q = 0ULL;
-  u64 r = ma;
-  u64 i = 0ULL;
-  while (i < 56ULL) {
-    q = q << 1;
-    if (r >= mb) { r = r - mb; q = q | 1ULL; }
-    r = r << 1;
-    i = i + 1ULL;
-  }
+  u64 q = 1ULL;
+  u64 r = ma - mb;
+  u64 n1 = r << 11; u64 d1 = n1 / mb; r = n1 - d1 * mb; q = (q << 11) | d1;
+  u64 n2 = r << 11; u64 d2 = n2 / mb; r = n2 - d2 * mb; q = (q << 11) | d2;
+  u64 n3 = r << 11; u64 d3 = n3 / mb; r = n3 - d3 * mb; q = (q << 11) | d3;
+  u64 n4 = r << 11; u64 d4 = n4 / mb; r = n4 - d4 * mb; q = (q << 11) | d4;
+  u64 n5 = r << 11; u64 d5 = n5 / mb; r = n5 - d5 * mb; q = (q << 11) | d5;
   if (r != 0ULL) { q = q | 1ULL; }
   if (pos <= neg) {
     u64 sh = (neg - pos) + 1ULL;

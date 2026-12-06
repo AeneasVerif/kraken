@@ -822,7 +822,7 @@ private theorem leafCerts_deps_sat {Γ : Env} (hLeaf : Γ.Sat fullLeafSpecs)
       intro e he
       simp only [List.mem_cons, List.not_mem_nil, or_false] at he
       rcases he with rfl | rfl | rfl | rfl
-      · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) forward_defragVectors_le
+      · exact s.watch _ (by simp [Spec.Watch.specs])
       · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) forward_pushWatch_le
       · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) forward_unwatchLarge_le
       · exact Env.Sat.has_of_le s.collect (by simp [Spec.Collect.specs])

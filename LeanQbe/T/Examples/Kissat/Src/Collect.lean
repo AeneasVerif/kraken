@@ -47,6 +47,7 @@ extern bool kissat_push_watch_impl(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt)
 extern void kissat_defrag_vectors(FullHdr *h);
 extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
 extern void kissat_pop_watch(FullHdr *h, u32 lit, u32 cnt);
+extern void kissat_factor_flush_large(FullHdr *h);
 extern void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
 extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
 
@@ -224,45 +225,7 @@ void kissat_watch_large_clauses(FullHdr *h) {
 }
 
 void kissat_flush_large_connected(FullHdr *h) {
-  u64 nlits = h->cur_vars << 1;
-  u32 *wvec = (u32 *)h->watch_vec;
-  u32 *wstk = (u32 *)h->watch_stk;
-  u64 l = 0ULL;
-  while (l < nlits) {
-    u64 off = (u64)wvec[l << 1];
-    u64 sz = (u64)wvec[(l << 1) + 1ULL];
-    if (sz == 0ULL) {
-      wvec[l << 1] = 0u;
-      l = l + 1ULL;
-      continue;
-    }
-    u64 p = off;
-    u64 q = off;
-    u64 end = off + sz;
-    while (p < end) {
-      u32 w0 = wstk[p];
-      if ((w0 & PW_BIN_FLAG) != 0u) {
-        wstk[q] = w0; q = q + 1ULL;
-        p = p + 1ULL;
-      } else {
-        p = p + 2ULL;
-      }
-    }
-    u64 k = q;
-    while (k < end) { wstk[k] = 0xFFFFFFFFu; k = k + 1ULL; }
-    if (q == off) {
-      wvec[l << 1] = 0u;
-      wvec[(l << 1) + 1ULL] = 0u;
-    } else {
-      wvec[(l << 1) + 1ULL] = (u32)(q - off);
-    }
-    h->wusable = h->wusable + (end - q);
-    l = l + 1ULL;
-  }
-  if ((h->wlen > 262144ULL || h->wlen * 4ULL >= h->wcap * 3ULL) &&
-      h->wusable * 4ULL >= h->wlen * 3ULL) {
-    kissat_defrag_vectors_impl(h);
-  }
+  kissat_factor_flush_large(h);
 }
 
 void kissat_flush_large_watches_dedup(FullHdr *h) {

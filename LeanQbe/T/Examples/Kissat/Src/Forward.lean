@@ -37,7 +37,7 @@ kissat_c0! forward "#include \"kissat_internal.h\"
 extern void kissat_dec_clause_count(FullHdr *h, u32 hdr);
 extern void kissat_mark_added_literal(FullHdr *h, u32 lit);
 extern u32 kissat_arena_next(FullHdr *h, u32 cref);
-extern void kissat_defrag_vectors(FullHdr *h);
+extern void kissat_factor_flush_large(FullHdr *h);
 extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
 extern u64 kissat_new_binary_clause(FullHdr *h, u32 a, u32 b);
 extern bool kissat_assign_unit(FullHdr *h, u32 lit);
@@ -94,35 +94,7 @@ bool kissat_remove_duplicated_binaries(FullHdr *h) {
 }
 
 void kissat_forward_flush_large(FullHdr *h) {
-  u64 nlits = h->cur_vars << 1;
-  u32 *wvec = (u32 *)h->watch_vec;
-  u32 *wstk = (u32 *)h->watch_stk;
-  u64 l = 0ULL;
-  while (l < nlits) {
-    u64 off = (u64)wvec[l << 1];
-    u64 sz = (u64)wvec[(l << 1) + 1ULL];
-    if (sz > 0ULL) {
-      u64 p = off;
-      u64 q = off;
-      u64 end = off + sz;
-      while (p < end) {
-        u32 w0 = wstk[p];
-        p = p + 1ULL;
-        if ((w0 & PW_BIN_FLAG) != 0u) {
-          wstk[q] = w0;
-          q = q + 1ULL;
-        } else if (p < end) {
-          p = p + 1ULL;
-        }
-      }
-      u64 c = q;
-      while (c < end) { wstk[c] = 0xFFFFFFFFu; c = c + 1ULL; }
-      wvec[(l << 1) + 1ULL] = (u32)(q - off);
-      h->wusable = h->wusable + (end - q);
-    }
-    l = l + 1ULL;
-  }
-  if (h->wusable * 2ULL > h->wcap) { kissat_defrag_vectors(h); }
+  kissat_factor_flush_large(h);
 }
 
 void kissat_forward_dense_roundtrip(FullHdr *h) {
