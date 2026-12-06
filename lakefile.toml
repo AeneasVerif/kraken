@@ -136,6 +136,8 @@ globs = [
   "LeanQbe.T.Arm64.Isa",
   "LeanQbe.T.Arm64.Isel",
   "LeanQbe.T.Arm64.IselBitLemmas",
+  "LeanQbe.T.Arm64.IselBitfield",
+  "LeanQbe.T.Arm64.IselBitfieldLemmas",
   "LeanQbe.T.Arm64.IselCcmp",
   "LeanQbe.T.Arm64.IselCcmpLemmas",
   "LeanQbe.T.Arm64.IselCore",

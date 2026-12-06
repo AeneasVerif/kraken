@@ -318,6 +318,8 @@ public import LeanQbe.T.Arm64.FrameLemmas
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Arm64.Isel
 public import LeanQbe.T.Arm64.IselBitLemmas
+public import LeanQbe.T.Arm64.IselBitfield
+public import LeanQbe.T.Arm64.IselBitfieldLemmas
 public import LeanQbe.T.Arm64.IselCcmp
 public import LeanQbe.T.Arm64.IselCcmpLemmas
 public import LeanQbe.T.Arm64.IselCore
