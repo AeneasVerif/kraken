@@ -40,15 +40,10 @@ public theorem stepCarry_eq_evalAddc (a b c : UInt64) :
   unfold stepCarry evalAddc
   simp
 
-public theorem u64_and_allOnes (x : UInt64) : x &&& 0xffffffffffffffff = x := by
-  apply UInt64.eq_of_toBitVec_eq
-  have h1 : (0xffffffffffffffff : UInt64).toBitVec = BitVec.allOnes 64 := by decide
-  rw [UInt64.toBitVec_and, h1, BitVec.and_allOnes]
-
 public theorem stepCarry_eq_evalSubb (a b c : UInt64) :
     stepCarry .sub a b c = evalSubb 0xffffffffffffffff a b c := by
   unfold stepCarry evalSubb
-  simp [u64_and_allOnes]
+  simp [u64_and_allOnes_eq]
 
 private theorem rangeOkU64_iff_safe {lo hi base : UInt64} {memSize : Nat}
     (hsz : memSize < USize.size) :
@@ -56,31 +51,26 @@ private theorem rangeOkU64_iff_safe {lo hi base : UInt64} {memSize : Nat}
   have husz : USize.size ≤ 2 ^ 64 := USize.size_le
   have hszNat : memSize.toUInt64.toNat = memSize := by
     rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hshr_of : ∀ (hb : base ≤ memSize.toUInt64),
+      ((memSize.toUInt64 - base) >>> 3).toNat = (memSize - base.toNat) / 8 := fun hb => by
+    have hm : UInt64.toNat 3 % 64 = 3 := by decide
+    rw [UInt64.toNat_shiftRight, hm, UInt64.toNat_sub_of_le _ _ hb, hszNat]
+    simp [Nat.shiftRight_eq_div_pow]
   constructor
   · intro hok hlt
     have hltD : decide (lo < hi) = true := decide_eq_true hlt
     unfold rangeOkU64 at hok
     simp only [hltD, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at hok
-    rcases hok with ⟨hb, hhi⟩
-    have hbNat : base.toNat ≤ memSize.toUInt64.toNat := hb
-    have hsub : (memSize.toUInt64 - base).toNat = memSize - base.toNat := by
-      rw [UInt64.toNat_sub_of_le _ _ hb, hszNat]
-    have hshr : ((memSize.toUInt64 - base) >>> 3).toNat = (memSize - base.toNat) / 8 := by
-      have hm : UInt64.toNat 3 % 64 = 3 := by decide
-      rw [UInt64.toNat_shiftRight, hm, hsub]; simp [Nat.shiftRight_eq_div_pow]
-    have hhiNat : hi.toNat ≤ ((memSize.toUInt64 - base) >>> 3).toNat := hhi
+    have hbNat : base.toNat ≤ memSize := by rw [← hszNat]; exact hok.1
+    have hshr := hshr_of hok.1
+    have hhiNat : hi.toNat ≤ ((memSize.toUInt64 - base) >>> 3).toNat := hok.2
     omega
   · intro hp
     unfold rangeOkU64
     by_cases hlt : lo < hi
     · have hfit := hp hlt
-      have hbNat : base.toNat ≤ memSize.toUInt64.toNat := by omega
-      have hb : base ≤ memSize.toUInt64 := hbNat
-      have hsub : (memSize.toUInt64 - base).toNat = memSize - base.toNat := by
-        rw [UInt64.toNat_sub_of_le _ _ hb, hszNat]
-      have hshr : ((memSize.toUInt64 - base) >>> 3).toNat = (memSize - base.toNat) / 8 := by
-        have hm : UInt64.toNat 3 % 64 = 3 := by decide
-        rw [UInt64.toNat_shiftRight, hm, hsub]; simp [Nat.shiftRight_eq_div_pow]
+      have hb : base ≤ memSize.toUInt64 := show base.toNat ≤ memSize.toUInt64.toNat by omega
+      have hshr := hshr_of hb
       have hhi : hi ≤ (memSize.toUInt64 - base) >>> 3 := by
         show hi.toNat ≤ ((memSize.toUInt64 - base) >>> 3).toNat; omega
       simp [hb, hhi]
@@ -135,7 +125,7 @@ private theorem memLoad8_eq_loadBytes {m : Mem 64} {addr v : UInt64}
   rw [mem_loadInt_def, Option.map_eq_some_iff] at hz
   obtain ⟨bs, hbs, rfl⟩ := hz
   refine ⟨bs, hbs, ?_⟩
-  rw [u64_and_allOnes, int_ofBytes_eq_nat_ofBytes, Int.toNat_natCast]
+  rw [u64_and_allOnes_eq, int_ofBytes_eq_nat_ofBytes, Int.toNat_natCast]
 
 private theorem readLimbFast_eq_mem64 {mem : ByteArray} {m : Mem 64} (src : LimbSrc)
     (f : List UInt64) (i lim : UInt64) (hsz : mem.size < USize.size) (hlt : i < lim)
@@ -326,19 +316,6 @@ public theorem carryLoopCore_refines_mem64 {op : CarryOp} {srcA srcB : LimbSrc} 
             (by omega) href1 hloop
           exact ⟨ihRes.1, ihRes.2.1, ihRes.2.2.trans hsz'⟩
 
-public theorem frameGet_frameSet_same (f : List UInt64) (s : Slot) (v : UInt64)
-    (hs : s.toNat < f.length) :
-    AVM.frameGet (AVM.frameSet f s v) s = v := by
-  simp only [AVM.frameGet, AVM.frameSet, List.getD_eq_getElem?_getD, List.getElem?_set,
-    hs, ↓reduceIte]; rfl
-
-public theorem frameGet_frameSet_other (f : List UInt64) {d s : Slot} (v : UInt64)
-    (hne : d ≠ s) :
-    AVM.frameGet (AVM.frameSet f d v) s = AVM.frameGet f s := by
-  have hneN : d.toNat ≠ s.toNat := fun h => hne (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h))
-  simp only [AVM.frameGet, AVM.frameSet, List.getD_eq_getElem?_getD, List.getElem?_set,
-    hneN, ↓reduceIte]
-
 public theorem runLimbKernelRaw_refines_execAVM {desc : LimbKernelDesc} {fnEntry : Nat}
     {s : AVM.State} {mem : ByteArray} {i' c' : UInt64} {mem' : ByteArray} {sExec : AVM.State}
     (hrot : desc.isRotated = false)
@@ -401,12 +378,12 @@ public theorem runLimbKernelRaw_refines_execAVM {desc : LimbKernelDesc} {fnEntry
         have hfIdx : AVM.frameGet
             (AVM.frameSet (AVM.frameSet s.frame desc.sIdx (AVM.frameGet s.frame desc.sLim))
               desc.sCarry cAbs) desc.sIdx = AVM.frameGet s.frame desc.sLim := by
-          rw [frameGet_frameSet_other _ _ hsIdxNe.symm]
-          exact frameGet_frameSet_same _ _ _ hsIdxLen
+          rw [frameGet_frameSet_ne _ (slot_toNat_ne_of_ne hsIdxNe.symm)]
+          exact frameGet_frameSet_self _ hsIdxLen
         have hfCarry : AVM.frameGet
             (AVM.frameSet (AVM.frameSet s.frame desc.sIdx (AVM.frameGet s.frame desc.sLim))
               desc.sCarry cAbs) desc.sCarry = cAbs :=
-          frameGet_frameSet_same _ _ _
+          frameGet_frameSet_self _
             (by simp only [AVM.frameSet, List.length_set]; exact hFrameLen)
         have hcEq : c' = cAbs := by rw [← hcore.1, ← congrArg Prod.fst hpair.2]
         have hmRef : MemRefines mem' mAbs := by
@@ -517,17 +494,17 @@ public theorem runLimbKernelRot_refines_execAVM
                   subst hexec
                   obtain ⟨hF, hR, hS⟩ := carryLoopCore_refines_mem64 _ _ _ _ _ _ _
                     hSafeRest rfl hMem1Ref htail
-                  exact ⟨(by rw [frameGet_frameSet_other _ _ hsIdxNe.symm]
-                             exact frameGet_frameSet_same _ _ _ hsIdxLen),
-                    (by rw [frameGet_frameSet_same _ _ _ (by simp [AVM.frameSet, hsCarryLen])]
+                  exact ⟨(by rw [frameGet_frameSet_ne _ (slot_toNat_ne_of_ne hsIdxNe.symm)]
+                             exact frameGet_frameSet_self _ hsIdxLen),
+                    (by rw [frameGet_frameSet_self _ (by simp [AVM.frameSet, hsCarryLen])]
                         exact hF.symm), hF ▸ hR, hS.trans hMem1Sz⟩
               · rw [runLimbKernelRaw_ge hChkRest1 hlt1] at hraw
                 simp only [Option.some.injEq, Prod.mk.injEq] at hraw
                 rcases hraw with ⟨rfl, rfl, rfl⟩
                 simp only [hlt1, ↓reduceIte, Option.some.injEq] at hexec; subst hexec
-                exact ⟨(by rw [frameGet_frameSet_other _ _ hsIdxNe.symm]
-                           exact frameGet_frameSet_same _ _ _ hsIdxLen),
-                  frameGet_frameSet_same _ _ _ (by simp [AVM.frameSet, hsCarryLen]),
+                exact ⟨(by rw [frameGet_frameSet_ne _ (slot_toNat_ne_of_ne hsIdxNe.symm)]
+                           exact frameGet_frameSet_self _ hsIdxLen),
+                  frameGet_frameSet_self _ (by simp [AVM.frameSet, hsCarryLen]),
                   hMem1Ref, hMem1Sz⟩
     · simp [hsz] at hchk
   · simp [hchk] at hraw
@@ -1261,14 +1238,14 @@ private theorem stepAddM_exec {P : Prog} {fn : FnInfo} {ns : Nat} {sIdx d a b ba
         have hvA : AVM.frameGet f0 base = vA := by simpa [evalSymVal] using hevA
         have hvB : AVM.frameGet f0 sIdx <<< 3 = vB := by simpa [evalSymVal] using hevB
         rw [hstep]; dsimp only [Instr.sem, AVM.dstep]
-        rw [u64_and_allOnes, hfgA, hfgB, ← hvA, ← hvB]
+        rw [u64_and_allOnes_eq, hfgA, hfgB, ← hvA, ← hvB]
         rfl
       · obtain ⟨_, vA, hevA, hfgA⟩ := symVal_get_eq hrel hva (by simp)
         obtain ⟨_, vB, hevB, hfgB⟩ := symVal_get_eq hrel hvb (by simp)
         have hvA : AVM.frameGet f0 sIdx <<< 3 = vA := by simpa [evalSymVal] using hevA
         have hvB : AVM.frameGet f0 base = vB := by simpa [evalSymVal] using hevB
         rw [hstep]; dsimp only [Instr.sem, AVM.dstep]
-        rw [u64_and_allOnes, hfgA, hfgB, ← hvA, ← hvB, UInt64.add_comm]; rfl
+        rw [u64_and_allOnes_eq, hfgA, hfgB, ← hvA, ← hvB, UInt64.add_comm]; rfl
     exact finishSetSlot_exec hrel hpc hmono hsym (Or.inr ⟨by simp, by simp⟩)
       hstepEq (fun _ => by simp [evalSymVal])
   · have hbeq : (si == sIdx) = false := Bool.eq_false_iff.mpr (mt beq_iff_eq.mp hsi)
@@ -1326,7 +1303,7 @@ public theorem stepSymSimple_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
       exact stepIdxUnOp_exec hrel hpc hmono hsym ⟨by simp, by simp⟩
         (val := AVM.frameGet f0 sIdx <<< 3)
         (fun v hfg hv => by
-          rw [hstep]; dsimp only [Instr.sem, AVM.dstep]; rw [u64_and_allOnes, hfg, ← hv]; rfl)
+          rw [hstep]; dsimp only [Instr.sem, AVM.dstep]; rw [u64_and_allOnes_eq, hfg, ← hv]; rfl)
         (fun _ => by simp [evalSymVal])
     · simp [hcondB] at hsym
   · rename_i d a imm m
@@ -1337,7 +1314,7 @@ public theorem stepSymSimple_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
         (val := AVM.frameGet f0 sIdx <<< 3)
         (fun v hfg hv => by
           rw [hstep]; dsimp only [Instr.sem, AVM.dstep]
-          rw [u64_and_allOnes, hfg, ← hv, ← u64_shl3_eq_mul8])
+          rw [u64_and_allOnes_eq, hfg, ← hv, ← u64_shl3_eq_mul8])
         (fun _ => by simp [evalSymVal])
     · simp [hcondB] at hsym
   · rename_i d a b m
@@ -1475,7 +1452,7 @@ public theorem stepSymSimple_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
       exact stepIdxUnOp_exec hrel hpc hmono hsym ⟨by simp, by simp⟩
         (val := AVM.frameGet f0 sIdx + 1)
         (fun v hfg hv => by
-          rw [hstep]; dsimp only [Instr.sem, AVM.dstep]; rw [u64_and_allOnes, hfg, ← hv])
+          rw [hstep]; dsimp only [Instr.sem, AVM.dstep]; rw [u64_and_allOnes_eq, hfg, ← hv])
         (fun _ => by simp [evalSymVal])
     · simp [hcondB] at hsym
   · cases hsym

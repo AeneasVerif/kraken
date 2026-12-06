@@ -104,6 +104,88 @@ private theorem bv0_encVal_eq_zero (x : Val (.bits 0)) : encVal (t := .bits 0) x
   subst hx
   decide
 
+local macro "wf2_lt" : term =>
+  `(fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+
+local macro "wf3_lt" : term =>
+  `(fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+
+local macro "wf4_lt" : term =>
+  `(fun _ _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+
+local macro "wf4_pair_lt" : term =>
+  `(fun _ _ _ _ h => by
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨by omega, by omega⟩)
+
+local macro "wf5_pair_lt" : term =>
+  `(fun _ _ _ _ _ h => by
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨by omega, by omega⟩)
+
+private theorem reachIn_emitBitwiseComm {P : Prog} {info : FnInfo}
+    (hwf : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true)
+    (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
+    {t : Ty} {c : OpCode [t, t] [t]} (a b : Arg K t) (va vb vr : Val t)
+    (mkM : Slot → Slot → Slot → Instr) (mkI : Slot → Slot → UInt64 → Instr)
+    (fn : UInt64 → UInt64 → UInt64)
+    (hsemM : ∀ d sa sb, (mkM d sa sb).sem = .bin fn d sa sb)
+    (hsemI : ∀ d sa imm, (mkI d sa imm).sem = .binI fn d sa imm)
+    (hwfM : ∀ d sa sb, (mkM d sa sb).wf P.fns info = true → d.toNat < info.numSlots.toNat)
+    (hwfI : ∀ d sa imm, (mkI d sa imm).wf P.fns info = true → d.toNat < info.numSlots.toNat)
+    (hc1 : fn (encVal va) (encVal vb) = encVal vr)
+    (hc2 : fn (encVal vb) (encVal va) = encVal vr)
+    (hemit : emitOp vs.length ⟨c, (a, b, ())⟩ = emitBinComm vs.length a b mkM mkI)
+    (hcode : CodeSliceAt P.code s.pc (emitOp vs.length ⟨c, (a, b, ())⟩))
+    (hlo : info.entry.toNat ≤ s.pc)
+    (hhi : s.pc + (emitOp vs.length ⟨c, (a, b, ())⟩).length ≤ info.entry.toNat + info.codeLen.toNat)
+    (hrel : EnvRel vs s.frame) (hdepth : vs.length ≤ info.numSlots.toNat)
+    (hlen : s.frame.length = info.numSlots.toNat)
+    (ha : evalArg vs a = some va) (hb : evalArg vs b = some vb) :
+    ∃ frame',
+      ReachIn P (emitOp vs.length ⟨c, (a, b, ())⟩).length s
+        { s with pc := s.pc + (emitOp vs.length ⟨c, (a, b, ())⟩).length, frame := frame' } ∧
+      frame'.length = info.numSlots.toNat ∧
+      vs.length + 1 ≤ info.numSlots.toNat ∧
+      EnvRel (pushTup (as := [t]) (vr, ()) vs) frame' ∧
+      (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
+  rw [hemit] at hcode hhi ⊢
+  exact reachIn_emitBinComm hwf h65 s vs a b va vb vr mkM mkI fn hsemM hsemI hwfM hwfI
+    hc1 hc2 hcode hlo hhi hrel hdepth hlen ha hb
+
+private theorem reachIn_emitBitUn {P : Prog} {info : FnInfo}
+    (hwf : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true)
+    (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
+    (n : Nat) (a : Arg K (.bits n)) (va vr : Val (.bits n))
+    (insNz : Slot → Slot → Instr) (fn : UInt64 → UInt64)
+    (hsem : ∀ d sa, (insNz d sa).sem = .un fn d sa)
+    (hwfIns : ∀ d sa, (insNz d sa).wf P.fns info = true → d.toNat < info.numSlots.toNat)
+    (hzero : n = 0 → encVal vr = 0)
+    (hnz : 0 < n → fn (encVal va) = encVal vr)
+    (hcode : CodeSliceAt P.code s.pc
+      (if n == 0 then [.movI (UInt16.ofNat vs.length) 0] else emitUnary vs.length a insNz))
+    (hlo : info.entry.toNat ≤ s.pc)
+    (hhi : s.pc + (if n == 0 then [.movI (UInt16.ofNat vs.length) 0]
+        else emitUnary vs.length a insNz).length ≤ info.entry.toNat + info.codeLen.toNat)
+    (hrel : EnvRel vs s.frame) (hdepth : vs.length ≤ info.numSlots.toNat)
+    (hlen : s.frame.length = info.numSlots.toNat) (ha : evalArg vs a = some va) :
+    ∃ frame',
+      ReachIn P (if n == 0 then [.movI (UInt16.ofNat vs.length) 0]
+          else emitUnary vs.length a insNz).length s
+        { s with pc := s.pc + (if n == 0 then [.movI (UInt16.ofNat vs.length) 0]
+            else emitUnary vs.length a insNz).length, frame := frame' } ∧
+      frame'.length = info.numSlots.toNat ∧
+      vs.length + 1 ≤ info.numSlots.toNat ∧
+      EnvRel (pushTup (as := [.bits n]) (vr, ()) vs) frame' ∧
+      (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
+  by_cases hn0 : n = 0
+  · subst hn0
+    simp only [beq_self_eq_true, ↓reduceIte] at hcode hhi ⊢
+    exact reachIn_emitMovI_zero hwf h65 s vs (.bits 0) vr (hzero rfl) hcode hlo hhi hrel hdepth hlen
+  · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
+    have hne0 : (n == 0) = false := beq_false_of_ne hn0
+    simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode hhi ⊢
+    exact reachIn_emitUnary hwf h65 s vs a va vr insNz fn hsem hwfIns (hnz hpos)
+      hcode hlo hhi hrel hdepth hlen ha
+
 /-! ## Category Helpers (`arith`, `shift`, `bit`, `cast`, `wideDiv`) -/
 
 private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
@@ -154,8 +236,8 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
       have hx2 : encVal vb ^^^ encVal va = encVal vr := by rw [UInt64.xor_comm, hx1]
       exact reachIn_emitBinComm hwf h65 s vs a b va vb vr .xor .xorI (· ^^^ ·)
         (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
+        wf3_lt
         hx1 hx2 hcode hlo hhi hrel hdepth hlen ha hb
     | bits n =>
       simp only [Ty.wordSupported, decide_eq_true_eq] at hsup
@@ -169,8 +251,8 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
         (fun d sa imm => .addI d sa imm (widthMask n))
         (fun x y => (x + y) &&& widthMask n)
         (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
+        wf3_lt
         hx1 hx2 hcode hlo hhi hrel hdepth hlen ha hb
     | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
   | sub t =>
@@ -188,8 +270,8 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
       have hx2 : encVal vb ^^^ encVal va = encVal vr := by rw [UInt64.xor_comm, hx1]
       exact reachIn_emitBinComm hwf h65 s vs a b va vb vr .xor .xorI (· ^^^ ·)
         (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
+        wf3_lt
         hx1 hx2 hcode hlo hhi hrel hdepth hlen ha hb
     | bits n =>
       simp only [Ty.wordSupported, decide_eq_true_eq] at hsup
@@ -201,8 +283,8 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
         (fun d sa imm => .subI d sa imm (widthMask n))
         (fun x y => (x - y) &&& widthMask n)
         (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
+        wf3_lt
         hx hcode hlo hhi hrel hdepth hlen ha hb
     | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
   | mul t =>
@@ -220,8 +302,8 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
       have hx2 : encVal vb &&& encVal va = encVal vr := by rw [UInt64.and_comm, hx1]
       exact reachIn_emitBinComm hwf h65 s vs a b va vb vr .and .andI (· &&& ·)
         (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
+        wf3_lt
         hx1 hx2 hcode hlo hhi hrel hdepth hlen ha hb
     | bits n =>
       simp only [Ty.wordSupported, decide_eq_true_eq] at hsup
@@ -235,8 +317,8 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
         (fun d sa imm => .mulI d sa imm (widthMask n))
         (fun x y => (x * y) &&& widthMask n)
         (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
+        wf3_lt
         hx1 hx2 hcode hlo hhi hrel hdepth hlen ha hb
     | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
   | neg t =>
@@ -260,7 +342,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
       exact reachIn_emitUnary hwf h65 s vs a va vr
         (fun d sa => .negM d sa (widthMask n)) (fun x => (0 - x) &&& widthMask n)
         (fun _ _ => rfl)
-        (fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf2_lt
         hx hcode hlo hhi hrel hdepth hlen ha
     | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
   | and t =>
@@ -271,15 +353,11 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hx1 : encVal va &&& encVal vb = encVal vr := by
       rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
-    have hx2 : encVal vb &&& encVal va = encVal vr := by rw [UInt64.and_comm, hx1]
-    cases t with
-    | bool | bits _ =>
-      exact reachIn_emitBinComm hwf h65 s vs a b va vb vr .and .andI (· &&& ·)
-        (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        hx1 hx2 hcode hlo hhi hrel hdepth hlen ha hb
-    | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
+    exact reachIn_emitBitwiseComm hwf h65 s vs (c := .and t) a b va vb vr .and .andI (· &&& ·)
+      (fun _ _ _ => rfl) (fun _ _ _ => rfl) wf3_lt wf3_lt
+      hx1 (by rw [UInt64.and_comm, hx1])
+      (by cases t <;> first | rfl | simp [Ty.wordSupported] at hsup)
+      hcode hlo hhi hrel hdepth hlen ha hb
   | or t =>
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
@@ -288,15 +366,11 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hx1 : encVal va ||| encVal vb = encVal vr := by
       rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
-    have hx2 : encVal vb ||| encVal va = encVal vr := by rw [UInt64.or_comm, hx1]
-    cases t with
-    | bool | bits _ =>
-      exact reachIn_emitBinComm hwf h65 s vs a b va vb vr .or .orI (· ||| ·)
-        (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        hx1 hx2 hcode hlo hhi hrel hdepth hlen ha hb
-    | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
+    exact reachIn_emitBitwiseComm hwf h65 s vs (c := .or t) a b va vb vr .or .orI (· ||| ·)
+      (fun _ _ _ => rfl) (fun _ _ _ => rfl) wf3_lt wf3_lt
+      hx1 (by rw [UInt64.or_comm, hx1])
+      (by cases t <;> first | rfl | simp [Ty.wordSupported] at hsup)
+      hcode hlo hhi hrel hdepth hlen ha hb
   | xor t =>
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     rcases evalArgs_two hxs with ⟨ha, hb⟩
@@ -305,15 +379,11 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
     have hx1 : encVal va ^^^ encVal vb = encVal vr := by
       rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
-    have hx2 : encVal vb ^^^ encVal va = encVal vr := by rw [UInt64.xor_comm, hx1]
-    cases t with
-    | bool | bits _ =>
-      exact reachIn_emitBinComm hwf h65 s vs a b va vb vr .xor .xorI (· ^^^ ·)
-        (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        hx1 hx2 hcode hlo hhi hrel hdepth hlen ha hb
-    | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
+    exact reachIn_emitBitwiseComm hwf h65 s vs (c := .xor t) a b va vb vr .xor .xorI (· ^^^ ·)
+      (fun _ _ _ => rfl) (fun _ _ _ => rfl) wf3_lt wf3_lt
+      hx1 (by rw [UInt64.xor_comm, hx1])
+      (by cases t <;> first | rfl | simp [Ty.wordSupported] at hsup)
+      hcode hlo hhi hrel hdepth hlen ha hb
   | not t =>
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
@@ -327,7 +397,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
         exact hsim.1
       exact reachIn_emitUnary hwf h65 s vs a va vr
         (fun d sa => .notM d sa 1) (fun x => (~~~x) &&& 1) (fun _ _ => rfl)
-        (fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf2_lt
         hx hcode hlo hhi hrel hdepth hlen ha
     | bits n =>
       simp only [Ty.wordSupported, decide_eq_true_eq] at hsup
@@ -336,7 +406,7 @@ private theorem reachIn_emitOp_arith {P : Prog} {info : FnInfo}
         exact hsim.1
       exact reachIn_emitUnary hwf h65 s vs a va vr
         (fun d sa => .notM d sa (widthMask n)) (fun x => (~~~x) &&& widthMask n) (fun _ _ => rfl)
-        (fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf2_lt
         hx hcode hlo hhi hrel hdepth hlen ha
     | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
   | _ => cases hc
@@ -387,8 +457,8 @@ private theorem reachIn_emitOp_shift {P : Prog} {info : FnInfo}
         (fun x y => (x <<< (y % (UInt8.ofNat n).toUInt64)) &&& widthMask n)
         (fun amt x => (x <<< amt.toUInt64) &&& widthMask n)
         (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
+        wf3_lt
         (fun hn0 => by subst hn0; exact bv0_encVal_eq_zero vr)
         (fun hn0 => by
           have hne0 : (n == 0) = false := beq_false_of_ne (by omega)
@@ -421,8 +491,8 @@ private theorem reachIn_emitOp_shift {P : Prog} {info : FnInfo}
         (fun d sa sb => .lshr d sa sb (UInt8.ofNat n)) .lshrI
         (fun x y => x >>> (y % (UInt8.ofNat n).toUInt64)) (fun amt x => x >>> amt.toUInt64)
         (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
+        wf3_lt
         (fun hn0 => by subst hn0; exact bv0_encVal_eq_zero vr)
         (fun hn0 => by
           have hne0 : (n == 0) = false := beq_false_of_ne (by omega)
@@ -455,8 +525,8 @@ private theorem reachIn_emitOp_shift {P : Prog} {info : FnInfo}
         (evalAshr (UInt8.ofNat n) (widthMask n))
         (fun amt => evalAshrI amt (UInt8.ofNat (64 - n)) (widthMask n))
         (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
+        wf3_lt
         (fun hn0 => by subst hn0; exact bv0_encVal_eq_zero vr)
         (fun hn0 => by
           rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc, evalAshr_eq_ashrWord hn0 hsup va vb]
@@ -487,8 +557,8 @@ private theorem reachIn_emitOp_shift {P : Prog} {info : FnInfo}
         (evalRotl (UInt8.ofNat n) (widthMask n))
         (fun amt => evalRotlI amt (UInt8.ofNat n) (widthMask n))
         (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
+        wf3_lt
         (fun hn0 => by subst hn0; exact bv0_encVal_eq_zero vr)
         (fun hn0 => by
           rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc, evalRotl_eq_rotlWord hn0 hsup va vb]
@@ -519,8 +589,8 @@ private theorem reachIn_emitOp_shift {P : Prog} {info : FnInfo}
         (evalRotr (UInt8.ofNat n) (widthMask n))
         (fun amt => evalRotrI amt (UInt8.ofNat n) (widthMask n))
         (fun _ _ _ => rfl) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
+        wf3_lt
         (fun hn0 => by subst hn0; exact bv0_encVal_eq_zero vr)
         (fun hn0 => by
           rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc, evalRotr_eq_rotrWord hn0 hsup va vb]
@@ -591,7 +661,7 @@ private theorem reachIn_emitOp_bit {P : Prog} {info : FnInfo}
         exact reachIn_emitUnary hwf h65 s vs a va vr
           (fun d sa => .bswap d sa (UInt8.ofNat (64 - n)))
           (fun x => bswap64 x >>> (UInt8.ofNat (64 - n)).toUInt64) (fun _ _ => rfl)
-          (fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+          wf2_lt
           hx hcode hlo hhi hrel hdepth hlen ha
     | bool | float _ | pair _ _ => simp [Ty.wordSupported, Ty.bswapOk] at hsup hsim
   | clz n =>
@@ -600,81 +670,36 @@ private theorem reachIn_emitOp_bit {P : Prog} {info : FnInfo}
     dsimp only [evalWord, encWordTup] at hsim
     simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
-    change CodeSliceAt P.code s.pc (if n == 0 then _ else _) at hcode
-    change s.pc + List.length (if n == 0 then _ else _) ≤ _ at hhi
-    change ∃ frame', ReachIn P (List.length (if n == 0 then _ else _)) s
-        { s with
-          pc := s.pc + List.length (if n == 0 then _ else _)
-          frame := frame' } ∧ _
-    by_cases hn0 : n = 0
-    · subst hn0
-      simp only [beq_self_eq_true, ↓reduceIte] at hcode hhi ⊢
-      exact reachIn_emitMovI_zero hwf h65 s vs (.bits 0) vr (bv0_encVal_eq_zero vr)
-        hcode hlo hhi hrel hdepth hlen
-    · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
-      have hne0 : (n == 0) = false := beq_false_of_ne hn0
-      simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode hhi ⊢
-      have hx : clz64 (encVal va) - (UInt8.ofNat (64 - n)).toUInt64 = encVal vr := by
-        rw [encVal_eq_enc, encVal_eq_enc, clz64_sub_eq_clzAux hpos hsup va]
-        exact hsim.1
-      exact reachIn_emitUnary hwf h65 s vs a va vr
-        (fun d sa => .clz d sa (UInt8.ofNat (64 - n)))
-        (fun x => clz64 x - (UInt8.ofNat (64 - n)).toUInt64) (fun _ _ => rfl)
-        (fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        hx hcode hlo hhi hrel hdepth hlen ha
+    exact reachIn_emitBitUn hwf h65 s vs n a va vr
+      (fun d sa => .clz d sa (UInt8.ofNat (64 - n)))
+      (fun x => clz64 x - (UInt8.ofNat (64 - n)).toUInt64) (fun _ _ => rfl) wf2_lt
+      (fun hn0 => by subst hn0; exact bv0_encVal_eq_zero vr)
+      (fun hpos => by
+        rw [encVal_eq_enc, encVal_eq_enc, clz64_sub_eq_clzAux hpos hsup va]; exact hsim.1)
+      hcode hlo hhi hrel hdepth hlen ha
   | ctz n =>
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
     simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
-    change CodeSliceAt P.code s.pc (if n == 0 then _ else _) at hcode
-    change s.pc + List.length (if n == 0 then _ else _) ≤ _ at hhi
-    change ∃ frame', ReachIn P (List.length (if n == 0 then _ else _)) s
-        { s with
-          pc := s.pc + List.length (if n == 0 then _ else _)
-          frame := frame' } ∧ _
-    by_cases hn0 : n = 0
-    · subst hn0
-      simp only [beq_self_eq_true, ↓reduceIte] at hcode hhi ⊢
-      exact reachIn_emitMovI_zero hwf h65 s vs (.bits 0) vr (bv0_encVal_eq_zero vr)
-        hcode hlo hhi hrel hdepth hlen
-    · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
-      have hne0 : (n == 0) = false := beq_false_of_ne hn0
-      simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode hhi ⊢
-      have hx : evalCtz (UInt8.ofNat n) (encVal va) = encVal vr := by
-        rw [encVal_eq_enc, encVal_eq_enc, evalCtz_eq_ctzAux hpos hsup va]
-        exact hsim.1
-      exact reachIn_emitUnary hwf h65 s vs a va vr
-        (fun d sa => .ctz d sa (UInt8.ofNat n)) (evalCtz (UInt8.ofNat n)) (fun _ _ => rfl)
-        (fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        hx hcode hlo hhi hrel hdepth hlen ha
+    exact reachIn_emitBitUn hwf h65 s vs n a va vr
+      (fun d sa => .ctz d sa (UInt8.ofNat n)) (evalCtz (UInt8.ofNat n)) (fun _ _ => rfl) wf2_lt
+      (fun hn0 => by subst hn0; exact bv0_encVal_eq_zero vr)
+      (fun hpos => by
+        rw [encVal_eq_enc, encVal_eq_enc, evalCtz_eq_ctzAux hpos hsup va]; exact hsim.1)
+      hcode hlo hhi hrel hdepth hlen ha
   | popcnt n =>
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
     have ha := evalArgs_one hxs
     dsimp only [evalWord, encWordTup] at hsim
     simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
     simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
-    change CodeSliceAt P.code s.pc (if n == 0 then _ else _) at hcode
-    change s.pc + List.length (if n == 0 then _ else _) ≤ _ at hhi
-    change ∃ frame', ReachIn P (List.length (if n == 0 then _ else _)) s
-        { s with
-          pc := s.pc + List.length (if n == 0 then _ else _)
-          frame := frame' } ∧ _
-    by_cases hn0 : n = 0
-    · subst hn0
-      simp only [beq_self_eq_true, ↓reduceIte] at hcode hhi ⊢
-      exact reachIn_emitMovI_zero hwf h65 s vs (.bits 0) vr (bv0_encVal_eq_zero vr)
-        hcode hlo hhi hrel hdepth hlen
-    · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
-      have hne0 : (n == 0) = false := beq_false_of_ne hn0
-      simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode hhi ⊢
-      have hx : popcnt64 (encVal va) = encVal vr := by
-        rw [encVal_eq_enc, encVal_eq_enc, popcnt64_eq_popcntAux hpos hsup va]
-        exact hsim.1
-      exact reachIn_emitUnary hwf h65 s vs a va vr .popcnt popcnt64 (fun _ _ => rfl)
-        (fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
-        hx hcode hlo hhi hrel hdepth hlen ha
+    exact reachIn_emitBitUn hwf h65 s vs n a va vr .popcnt popcnt64 (fun _ _ => rfl) wf2_lt
+      (fun hn0 => by subst hn0; exact bv0_encVal_eq_zero vr)
+      (fun hpos => by
+        rw [encVal_eq_enc, encVal_eq_enc, popcnt64_eq_popcntAux hpos hsup va]; exact hsim.1)
+      hcode hlo hhi hrel hdepth hlen ha
   | _ => cases hc
 
 private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
@@ -748,7 +773,7 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
     | bool | bits _ =>
       exact reachIn_emitTern hwf h65 s vs cond a b vc va vb vr .select
         (fun cv av bv => if cv != 0 then av else bv) (fun _ _ _ _ => rfl)
-        (fun _ _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf4_lt
         hf hcode hlo hhi hrel hdepth hlen hc0 ha hb
     | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
   | zext m n =>
@@ -771,7 +796,7 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
     have hf : id (encVal va) = encVal vr := by
       rw [encVal_eq_enc, encVal_eq_enc]; exact hsim.1
     exact reachIn_emitUnary hwf h65 s vs a va vr .zext id (fun _ _ => rfl)
-      (fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+      wf2_lt
       hf hcode hlo hhi hrel hdepth hlen ha
   | sext m n =>
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
@@ -806,7 +831,7 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
       exact reachIn_emitUnary hwf h65 s vs a va vr
         (fun d sa => .sext d sa (UInt8.ofNat (64 - m)) (widthMask n))
         (evalSext (UInt8.ofNat (64 - m)) (widthMask n)) (fun _ _ => rfl)
-        (fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf2_lt
         hf hcode hlo hhi hrel hdepth hlen ha
   | trunc m n =>
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
@@ -829,7 +854,7 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
       rw [widthMask_eq_mask64 (by omega), encVal_eq_enc, encVal_eq_enc]; exact hsim.1
     exact reachIn_emitUnary hwf h65 s vs a va vr
       (fun d sa => .trunc d sa (widthMask n)) (· &&& widthMask n) (fun _ _ => rfl)
-      (fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+      wf2_lt
       hf hcode hlo hhi hrel hdepth hlen ha
   | ofBool n =>
     rcases args with ⟨c0, ⟨⟩⟩; rcases xs with ⟨vc, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
@@ -841,7 +866,7 @@ private theorem reachIn_emitOp_cast {P : Prog} {info : FnInfo}
       rw [widthMask_eq_mask64 hsup, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
     exact reachIn_emitUnary hwf h65 s vs c0 vc vr
       (fun d sa => .trunc d sa (widthMask n)) (· &&& widthMask n) (fun _ _ => rfl)
-      (fun _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+      wf2_lt
       hf hcode hlo hhi hrel hdepth hlen ha
   | bitcast t u hsz =>
     rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
@@ -893,9 +918,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     exact reachIn_emitTern2 hwf h65 s vs a b c0 va vb vc r0 r1
       (fun d0 d1 s0 s1 s2 => .addc d0 d1 s0 s1 s2 (UInt8.ofNat n) (widthMask n))
       (evalAddc (UInt8.ofNat n) (widthMask n)) (fun _ _ _ _ _ => rfl)
-      (fun _ _ _ _ _ h => by
-        simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h
-        exact ⟨by omega, by omega⟩)
+      wf5_pair_lt
       hf hcode hlo hhi hrel hdepth hlen ha hb hc0
   | subb n =>
     rcases args with ⟨a, b, c0, ⟨⟩⟩; rcases xs with ⟨va, vb, vc, ⟨⟩⟩
@@ -912,9 +935,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     exact reachIn_emitTern2 hwf h65 s vs a b c0 va vb vc r0 r1
       (fun d0 d1 s0 s1 s2 => .subb d0 d1 s0 s1 s2 (widthMask n))
       (evalSubb (widthMask n)) (fun _ _ _ _ _ => rfl)
-      (fun _ _ _ _ _ h => by
-        simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h
-        exact ⟨by omega, by omega⟩)
+      wf5_pair_lt
       hf hcode hlo hhi hrel hdepth hlen ha hb hc0
   | umulw n =>
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨r0, r1, ⟨⟩⟩
@@ -944,9 +965,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
       exact reachIn_emitBin2 hwf h65 s vs a b va vb r0 r1
         (fun d0 d1 sa sb => .umulw d0 d1 sa sb (UInt8.ofNat n) (widthMask n))
         (evalUmulw (UInt8.ofNat n) (widthMask n)) (fun _ _ _ _ => rfl)
-        (fun _ _ _ _ h => by
-          simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h
-          exact ⟨by omega, by omega⟩)
+        wf4_pair_lt
         hf hcode hlo hhi hrel hdepth hlen ha hb
   | smulw n =>
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨r0, r1, ⟨⟩⟩
@@ -977,9 +996,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
         (fun d0 d1 sa sb => .smulw d0 d1 sa sb (UInt8.ofNat n) (UInt8.ofNat (64 - n)) (widthMask n))
         (evalSmulw (UInt8.ofNat n) (UInt8.ofNat (64 - n)) (widthMask n))
         (fun _ _ _ _ => rfl)
-        (fun _ _ _ _ h => by
-          simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h
-          exact ⟨by omega, by omega⟩)
+        wf4_pair_lt
         hf hcode hlo hhi hrel hdepth hlen ha hb
   | udiv n =>
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
@@ -1014,7 +1031,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
         rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc, hsim.1]
       exact reachIn_emitBinNoImm_trap hwf h65 s vs a b va vb vr .udiv
         (fun x y => if y == 0 then none else some (x / y)) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
         hf hcode hlo hhi hrel hdepth hlen ha hb
   | sdiv n =>
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
@@ -1044,7 +1061,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     exact reachIn_emitBinNoImm_trap hwf h65 s vs a b va vb vr
       (fun d sa sb => .sdiv d sa sb (UInt8.ofNat (64 - n)) (widthMask n))
       (evalSdiv (UInt8.ofNat (64 - n)) (widthMask n)) (fun _ _ _ => rfl)
-      (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+      wf3_lt
       hf hcode hlo hhi hrel hdepth hlen ha hb
   | urem n =>
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
@@ -1079,7 +1096,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
         rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc, hsim.1]
       exact reachIn_emitBinNoImm_trap hwf h65 s vs a b va vb vr .urem
         (fun x y => if y == 0 then none else some (x % y)) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
         hf hcode hlo hhi hrel hdepth hlen ha hb
   | srem n =>
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
@@ -1109,7 +1126,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
     exact reachIn_emitBinNoImm_trap hwf h65 s vs a b va vb vr
       (fun d sa sb => .srem d sa sb (UInt8.ofNat (64 - n)) (widthMask n))
       (evalSrem (UInt8.ofNat (64 - n)) (widthMask n)) (fun _ _ _ => rfl)
-      (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+      wf3_lt
       hf hcode hlo hhi hrel hdepth hlen ha hb
   | udiv0 n =>
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
@@ -1134,7 +1151,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
         rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
       exact reachIn_emitBinNoImm hwf h65 s vs a b va vb vr .udiv0
         (fun x y => if y == 0 then 0 else x / y) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
         hf hcode hlo hhi hrel hdepth hlen ha hb
   | sdiv0 n =>
     rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
@@ -1163,7 +1180,7 @@ private theorem reachIn_emitOp_wideDiv {P : Prog} {info : FnInfo}
       exact reachIn_emitBinNoImm hwf h65 s vs a b va vb vr
         (fun d sa sb => .sdiv0 d sa sb (UInt8.ofNat (64 - n)) (widthMask n))
         (evalSdiv0 (UInt8.ofNat (64 - n)) (widthMask n)) (fun _ _ _ => rfl)
-        (fun _ _ _ h => by simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at h; omega)
+        wf3_lt
         hf hcode hlo hhi hrel hdepth hlen ha hb
   | _ => cases hc
 

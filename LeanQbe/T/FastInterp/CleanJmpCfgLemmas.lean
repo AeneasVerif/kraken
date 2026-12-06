@@ -716,7 +716,7 @@ private theorem packSlicesZero_cfgStep_aux {P : Prog} (hwf : P.wf = true)
               have hlen1 : (AVM.writeSlice sf.frame sf.retBase.toNat
                   (AVM.readSlice s.frame resBase.toNat s.retCount)).length =
                   P.fns[cIdx].numSlots.toNat := by
-                simp [writeSlice_length_eq, hsf_len]
+                simp [writeSlice_length, hsf_len]
               have hrel1 : StateCfgRel P slices slices' hrel
                   { pc := sf.pc,
                     frame := AVM.writeSlice sf.frame sf.retBase.toNat

@@ -2,9 +2,12 @@ module
 
 public import LeanQbe.T.FastInterp.Compile
 public import LeanQbe.T.FastInterp.Descr
+public import LeanQbe.T.FastInterp.AVMFrameLemmas
 public import LeanQbe.T.FastInterp.CodeLemmas
 public import LeanQbe.T.FastInterp.WordDescrLemmas
 public import LeanQbe.T.FlatInterp
+import LeanQbe.T.Logic.FrameCalc.FcFields
+meta import LeanQbe.T.Logic.FrameCalc.FcFields
 
 /-!
 # Frame, Environment, and Step-Composition Lemmas (`LeanQbe.T.FastInterp.EnvRelLemmas`)
@@ -61,125 +64,13 @@ theorem reachIn_of_eq {P : Prog} {k : Nat} {s1 s2 s3 : AVM.State}
     (h1 : ReachIn P k s1 s2) (h2 : s2 = s3) : ReachIn P k s1 s3 := by
   subst h2; exact h1
 
-/-! ## Frame Operations (`frameGet`, `frameSet`, `writeSlice`, `readSlice`, `initFrame`) -/
-
-theorem frameSet_length (f : List UInt64) (s : Slot) (v : UInt64) :
-    (AVM.frameSet f s v).length = f.length :=
-  List.length_set
-
-theorem frameGet_of_getElem? {f : List UInt64} {s : Slot} {v : UInt64}
-    (h : f[s.toNat]? = some v) : AVM.frameGet f s = v := by
-  dsimp only [AVM.frameGet, List.getD]
-  rw [h]; rfl
-
-theorem frameGet_frameSet_self {f : List UInt64} {s : Slot} (v : UInt64)
-    (hs : s.toNat < f.length) :
-    AVM.frameGet (AVM.frameSet f s v) s = v := by
-  apply frameGet_of_getElem?
-  dsimp only [AVM.frameSet]
-  rw [List.getElem?_set_self hs]
-
-theorem frameGet_frameSet_ne {f : List UInt64} {s1 s2 : Slot} (v : UInt64)
-    (hne : s1.toNat ≠ s2.toNat) :
-    AVM.frameGet (AVM.frameSet f s1 v) s2 = AVM.frameGet f s2 := by
-  dsimp only [AVM.frameGet, AVM.frameSet, List.getD]
-  rw [List.getElem?_set_ne hne]
-
-theorem writeSlice_length (f : List UInt64) (base : Nat) (xs : List UInt64) :
-    (AVM.writeSlice f base xs).length = f.length := by
-  induction xs generalizing f base with
-  | nil => rfl
-  | cons _ _ ih =>
-    dsimp only [AVM.writeSlice]
-    rw [ih, List.length_set]
-
-theorem writeSlice_getElem?_lt (f : List UInt64) (base : Nat) (xs : List UInt64)
-    {j : Nat} (hj : j < base) :
-    (AVM.writeSlice f base xs)[j]? = f[j]? := by
-  induction xs generalizing f base with
-  | nil => rfl
-  | cons _ _ ih =>
-    dsimp only [AVM.writeSlice]
-    rw [ih _ (base + 1) (by omega), List.getElem?_set_ne (by omega)]
-
-theorem writeSlice_getElem?_ge (f : List UInt64) (base : Nat) (xs : List UInt64)
-    {j : Nat} (hj : base + xs.length ≤ j) :
-    (AVM.writeSlice f base xs)[j]? = f[j]? := by
-  induction xs generalizing f base with
-  | nil => rfl
-  | cons _ xs ih =>
-    dsimp only [AVM.writeSlice]
-    simp only [List.length_cons] at hj
-    rw [ih _ (base + 1) (by omega), List.getElem?_set_ne (by omega)]
-
-theorem writeSlice_getElem?_in (f : List UInt64) (base : Nat) (xs : List UInt64)
-    (hbd : base + xs.length ≤ f.length) {k : Nat} (hk : k < xs.length) :
-    (AVM.writeSlice f base xs)[base + k]? = xs[k]? := by
-  induction xs generalizing f base k with
-  | nil => cases hk
-  | cons x xs ih =>
-    dsimp only [AVM.writeSlice]
-    simp only [List.length_cons] at hbd hk
-    cases k with
-    | zero =>
-      rw [show base + 0 = base by omega, writeSlice_getElem?_lt _ (base + 1) xs (by omega),
-        List.getElem?_set_self (by omega)]
-      rfl
-    | succ k' =>
-      rw [show base + (k' + 1) = (base + 1) + k' by omega,
-        ih (f.set base x) (base + 1) (by rw [List.length_set]; omega) (by omega)]
-      rfl
-
-theorem readSlice_length (f : List UInt64) (base k : Nat) :
-    (AVM.readSlice f base k).length = k := by
-  induction k generalizing base with
-  | zero => rfl
-  | succ _ ih =>
-    dsimp only [AVM.readSlice, List.length_cons]
-    rw [ih]
-
-theorem readSlice_eq_of_getElem? (f : List UInt64) (base : Nat) :
-    {xs : List UInt64} →
-    (∀ k, k < xs.length → f[base + k]? = xs[k]?) →
-    AVM.readSlice f base xs.length = xs
-  | [], _ => rfl
-  | x :: xs, h => by
-    dsimp only [List.length_cons, AVM.readSlice]
-    have h0 := h 0 (Nat.zero_lt_succ _)
-    rw [Nat.add_zero] at h0
-    have hd : f.getD base 0 = x := by
-      dsimp only [List.getD]
-      rw [h0]; rfl
-    rw [hd, readSlice_eq_of_getElem? f (base + 1) (fun k hk => by
-      have hk' := h (k + 1) (Nat.succ_lt_succ hk)
-      rw [show base + (k + 1) = (base + 1) + k by omega] at hk'
-      exact hk')]
-
-theorem readSlice_writeSlice (f : List UInt64) (base : Nat) (xs : List UInt64)
-    (hbd : base + xs.length ≤ f.length) :
-    AVM.readSlice (AVM.writeSlice f base xs) base xs.length = xs := by
-  apply readSlice_eq_of_getElem?
-  intro k hk
-  exact writeSlice_getElem?_in f base xs hbd hk
+/-! ## Tuple Encoding Length (`encTup_length`) -/
 
 theorem encTup_length : {ts : List Ty} → (xs : Tup Val ts) → (encTup xs).length = ts.length
   | [], () => rfl
   | _ :: _, (_, xs) => by
     simp only [encTup, List.length_cons]
     rw [encTup_length xs]
-
-theorem initFrame_length (numSlots : Nat) (args : List UInt64) :
-    (AVM.initFrame numSlots args).length = numSlots := by
-  dsimp only [AVM.initFrame]
-  simp only [List.length_append, List.length_take, List.length_replicate]
-  omega
-
-theorem initFrame_getElem?_lt (numSlots : Nat) (args : List UInt64)
-    {k : Nat} (hk : k < min args.length numSlots) :
-    (AVM.initFrame numSlots args)[k]? = args[k]? := by
-  dsimp only [AVM.initFrame]
-  have hlt : k < (args.take numSlots).length := by rw [List.length_take]; omega
-  rw [List.getElem?_append_left hlt, List.getElem?_take_of_lt (by omega)]
 
 /-! ## Slot Arithmetic & Environment Relation (`EnvRel`) -/
 
@@ -199,8 +90,10 @@ def EnvRel (vs : List ((t : Ty) × Val t)) (frame : List UInt64) : Prop :=
     ∀ i, i < vs.length → ∀ t v, vs[i]? = some ⟨t, v⟩ →
       frame[vs.length - 1 - i]? = some (encVal v)
 
+fc_fields EnvRel => len_le, slot_eq
+
 theorem envRel_length {vs : List ((t : Ty) × Val t)} {frame : List UInt64}
-    (h : EnvRel vs frame) : vs.length ≤ frame.length := h.1
+    (h : EnvRel vs frame) : vs.length ≤ frame.length := h.len_le
 
 theorem envRel_of_agree {vs : List ((t : Ty) × Val t)} {f1 f2 : List UInt64}
     (hrel : EnvRel vs f1) (hle : f1.length ≤ f2.length)
@@ -320,40 +213,8 @@ theorem envRel_initFrame {ts : List Ty} (args : Tup Val ts) {numSlots : Nat}
     (by rw [initFrame_length]; simp only [List.length_nil, Nat.zero_add]; exact hle)
     (by simp only [List.length_nil, Nat.zero_add]; omega)
   simp only [List.length_nil] at hpush
-  suffices heq : AVM.writeSlice (AVM.initFrame numSlots []) 0 (encTup args) =
-      AVM.initFrame numSlots (encTup args) by
-    rwa [heq] at hpush
-  apply List.ext_getElem
-  · rw [writeSlice_length, initFrame_length, initFrame_length]
-  · intro i h1 h2
-    have hlen : (AVM.initFrame numSlots (encTup args)).length = numSlots := initFrame_length _ _
-    have hlt : i < numSlots := by rw [← hlen]; exact h2
-    by_cases hi : i < ts.length
-    · have ha : i < (encTup args).length := by rw [encTup_length]; exact hi
-      have hget1 := writeSlice_getElem?_in (AVM.initFrame numSlots []) 0 (encTup args)
-        (by rw [initFrame_length, encTup_length, Nat.zero_add]; exact hle) ha
-      rw [Nat.zero_add] at hget1
-      have hget2 := initFrame_getElem?_lt numSlots (encTup args)
-        (by rw [encTup_length]; exact Nat.lt_min.mpr ⟨hi, hlt⟩)
-      have h1' : (AVM.writeSlice (AVM.initFrame numSlots []) 0 (encTup args))[i]? =
-          (AVM.initFrame numSlots (encTup args))[i]? := hget1.trans hget2.symm
-      rw [List.getElem?_eq_getElem h1, List.getElem?_eq_getElem h2] at h1'
-      exact Option.some.inj h1'
-    · have hget1 := writeSlice_getElem?_ge (AVM.initFrame numSlots []) 0 (encTup args) (j := i)
-        (by rw [encTup_length, Nat.zero_add]; omega)
-      have h2' : (AVM.initFrame numSlots [])[i]? = some 0 := by
-        dsimp only [AVM.initFrame]
-        simp [hlt]
-      have h3' : (AVM.initFrame numSlots (encTup args))[i]? = some 0 := by
-        dsimp only [AVM.initFrame]
-        have htake : (List.take numSlots (encTup args)).length = ts.length := by
-          rw [List.length_take, encTup_length]; omega
-        rw [List.getElem?_append_right (by rw [htake]; omega), htake, List.getElem?_replicate]
-        simp [show i - ts.length < numSlots - (encTup args).length by rw [encTup_length]; omega]
-      have h1' : (AVM.writeSlice (AVM.initFrame numSlots []) 0 (encTup args))[i]? =
-          (AVM.initFrame numSlots (encTup args))[i]? := (hget1.trans h2').trans h3'.symm
-      rw [List.getElem?_eq_getElem h1, List.getElem?_eq_getElem h2] at h1'
-      exact Option.some.inj h1'
+  rwa [← initFrame_eq_writeSlice_zero numSlots (encTup args)
+    (by rw [encTup_length]; exact hle)] at hpush
 
 /-! ## Environment Evaluation & Operand Materialization -/
 

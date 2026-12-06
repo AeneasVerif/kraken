@@ -8,6 +8,7 @@ public import LeanQbe.T.FastInterp.VM
 public import LeanQbe.T.FastInterp.VMSuperLemmas
 public import LeanQbe.T.FastInterp.FrameLemmas
 public import LeanQbe.T.FastInterp.Descr
+public import LeanQbe.T.FastInterp.AVMFrameLemmas
 public import LeanQbe.T.FastInterp.MemLemmas
 import LeanQbe.T.Native.InterpArenaBytes
 import LeanQbe.T.OpsLemmas
@@ -254,8 +255,8 @@ private theorem sim_ld_k {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
           frame := AVM.frameSet a.frame d (UInt64.ofNat (Nat.ofBytes bs) &&& mask) } := by
   have hdOk := hfr.slotOk hd
   have haOk := hfr.slotOk ha
-  have hmem := hrel.2.2.1
-  have href := hrel.2.2.2.1
+  have hmem := hrel.mem_sz
+  have href := hrel.mem_ref
   rw [hsem] at hnottrap ⊢
   unfold AVM.dstep at hnottrap ⊢
   dsimp only at hnottrap ⊢
@@ -287,8 +288,8 @@ private theorem sim_ldBool {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInf
         ⟨c.pc + 1, Frame.set c.hi d v hdOk hfr.hi_lt_usize, c.mem, c.stk, c.retCount⟩ := by
   have hdOk := hfr.slotOk hd
   have haOk := hfr.slotOk ha
-  have hmem := hrel.2.2.1
-  have href := hrel.2.2.2.1
+  have hmem := hrel.mem_sz
+  have href := hrel.mem_ref
   unfold Instr.sem at hnottrap ⊢
   unfold AVM.dstep at hnottrap ⊢
   dsimp only at hnottrap ⊢
@@ -343,8 +344,8 @@ private theorem sim_st_prep {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnIn
           mem := a.mem.storeBytes addr.toBitVec (Nat.toBytes k vv.toNat) } := by
   have hvOk := hfr.slotOk hv
   have haOk := hfr.slotOk ha
-  have hmem := hrel.2.2.1
-  have href := hrel.2.2.2.1
+  have hmem := hrel.mem_sz
+  have href := hrel.mem_ref
   unfold AVM.dstep at hnottrap ⊢
   dsimp only at hnottrap ⊢
   rw [← hfr.get hv hvOk hfr.hi_lt_usize, ← hfr.get ha haOk hfr.hi_lt_usize] at hnottrap ⊢
@@ -410,74 +411,7 @@ private theorem sim_jnz {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
       · dsimp only; rw [hpc1, hapc]
       · exact ⟨fn, hfn, hfr, Nat.le_trans hle (Nat.le_succ _), hnext, hr⟩
 
-private theorem writeSlice_spec (base : Nat) (f xs : List UInt64)
-    (hlen : base + xs.length ≤ f.length) :
-    (AVM.writeSlice f base xs).length = f.length ∧
-    ∀ j, j < f.length →
-      (AVM.writeSlice f base xs)[j]? =
-        if base ≤ j ∧ j < base + xs.length then xs[j - base]? else f[j]? := by
-  induction xs generalizing base f with
-  | nil =>
-    refine ⟨rfl, fun j _ => ?_⟩
-    simp only [AVM.writeSlice, List.length_nil, Nat.add_zero]
-    simp [show ¬ (base ≤ j ∧ j < base) from by omega]
-  | cons x xs ih =>
-    simp only [AVM.writeSlice, List.length_cons] at hlen ⊢
-    obtain ⟨hlen', hget⟩ := ih (base + 1) (f.set base x) (by rw [List.length_set]; omega)
-    refine ⟨hlen'.trans (List.length_set), fun j hj => ?_⟩
-    have hj_set : j < (f.set base x).length := by rw [List.length_set]; exact hj
-    rw [hget j hj_set]
-    by_cases hj_lo : j < base
-    · have h1 : ¬ (base + 1 ≤ j ∧ j < base + 1 + xs.length) := by omega
-      have h2 : ¬ (base ≤ j ∧ j < base + (xs.length + 1)) := by omega
-      simp only [h1, h2, ↓reduceIte, List.getElem?_set_ne (by omega : base ≠ j)]
-    · by_cases hj_eq : j = base
-      · subst hj_eq
-        have h1 : ¬ (j + 1 ≤ j ∧ j < j + 1 + xs.length) := by omega
-        have h2 : j ≤ j ∧ j < j + (xs.length + 1) := by omega
-        simp only [h1, h2, ↓reduceIte, List.getElem?_set_self hj]; simp
-      · have hgt : base + 1 ≤ j := by omega
-        by_cases hj_hi : j < base + (xs.length + 1)
-        · have h1 : base + 1 ≤ j ∧ j < base + 1 + xs.length := by omega
-          have h2 : base ≤ j ∧ j < base + (xs.length + 1) := by omega
-          simp only [h1, h2, and_self, ↓reduceIte]
-          have hsub : j - base = (j - (base + 1)) + 1 := by omega
-          rw [hsub, List.getElem?_cons_succ]
-        · have h1 : ¬ (base + 1 ≤ j ∧ j < base + 1 + xs.length) := by omega
-          have h2 : ¬ (base ≤ j ∧ j < base + (xs.length + 1)) := by omega
-          simp only [h1, h2, ↓reduceIte, List.getElem?_set_ne (by omega : base ≠ j)]
-
-private theorem readSlice_length (f : List UInt64) (base count : Nat) :
-    (AVM.readSlice f base count).length = count := by
-  induction count generalizing base with
-  | zero => rfl
-  | succ k ih => simp [AVM.readSlice, ih]
-
-private theorem initFrame_eq_writeSlice_zero (numSlots : Nat) (args : List UInt64)
-    (hle : args.length ≤ numSlots) :
-    AVM.initFrame numSlots args = AVM.writeSlice (AVM.initFrame numSlots []) 0 args := by
-  have hinit0_len : (AVM.initFrame numSlots []).length = numSlots := by
-    unfold AVM.initFrame; simp
-  obtain ⟨hwlen, hwget⟩ := writeSlice_spec 0 (AVM.initFrame numSlots []) args (by omega)
-  have hinit_len : (AVM.initFrame numSlots args).length = numSlots := by
-    unfold AVM.initFrame
-    rw [List.length_append, List.length_take, List.length_replicate]
-    omega
-  apply List.ext_getElem (by rw [hinit_len, hwlen, hinit0_len])
-  intro j hj1 hj2
-  have hj : j < numSlots := by omega
-  have hg := hwget j (by omega)
-  rw [← Option.some.injEq, ← List.getElem?_eq_getElem hj1, ← List.getElem?_eq_getElem hj2, hg]
-  unfold AVM.initFrame
-  simp only [List.take_nil, Nat.sub_zero, List.nil_append, Nat.zero_le, true_and,
-    Nat.zero_add, List.getElem?_append, List.length_take]
-  by_cases hj_args : j < args.length
-  · have hmin : j < min numSlots args.length := by omega
-    simp only [hj_args, hmin, ↓reduceIte, List.getElem?_take_of_lt hj]
-  · have hmin : ¬ j < min numSlots args.length := by omega
-    simp only [hj_args, hmin, ↓reduceIte]
-    have hlt_sub : j - min numSlots args.length < numSlots - args.length := by omega
-    simp [hj, hlt_sub]
+/-! ## 2. Frame & Program Initialization Lemmas -/
 
 private theorem sim_call {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
     (hwf : Prog.wf P = true) (hrel : StateRel P a c)
@@ -837,7 +771,7 @@ private theorem stepSafe_eq_dstep_alu2 {P : Prog} {a : AVM.State} {c : VM.State}
   have h_uget : P.code.uget c.pc hpc = ins := by
     have := Array.getElem?_eq_some_iff.mp hget
     simpa [Array.uget, ← hrel.2.1] using this.2
-  have hmem := hrel.2.2.1; have href := hrel.2.2.2.1; have hhi := hfr.hi_lt_usize
+  have hmem := hrel.mem_sz; have href := hrel.mem_ref; have hhi := hfr.hi_lt_usize
   cases ins <;> (simp only at hcase hins_wf; try exact False.elim hcase)
   all_goals unfold Instr.wf at hins_wf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hins_wf
   case select d sc sa sb =>
@@ -1025,7 +959,7 @@ private theorem sim_st_finish {P : Prog} {a : AVM.State} {c : VM.State} {fn : Fn
         pc := a.pc + 1
         mem := a.mem.storeBytes addr.toBitVec (Nat.toBytes k vv.toNat) }
       ⟨c.pc + 1, c.hi, mem', c.stk, c.retCount⟩ := by
-  have hmem := hrel.2.2.1; have href := hrel.2.2.2.1
+  have hmem := hrel.mem_sz; have href := hrel.mem_ref
   have hadr := addr_toUSize_toNat hk (memRefines_loadBytes href hmem hk hload).1 hmem
   rw [hadr.1] at hspec
   have hsz : mem'.size = c.mem.size := by rw [hspec]; exact writeBytesNatIn_size ..
@@ -1056,7 +990,7 @@ private theorem stepSafe_eq_dstep_mem {P : Prog} {a : AVM.State} {c : VM.State} 
   have h_uget : P.code.uget c.pc hpc = ins := by
     have := Array.getElem?_eq_some_iff.mp hget
     simpa [Array.uget, ← hrel.2.1] using this.2
-  have hmem := hrel.2.2.1; have href := hrel.2.2.2.1; have hhi := hfr.hi_lt_usize
+  have hmem := hrel.mem_sz; have href := hrel.mem_ref; have hhi := hfr.hi_lt_usize
   cases ins <;> (simp only at hcase hins_wf; try exact False.elim hcase)
   all_goals unfold Instr.wf at hins_wf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hins_wf
   case ld1 d sa m =>

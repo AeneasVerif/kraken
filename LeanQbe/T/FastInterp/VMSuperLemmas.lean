@@ -12,6 +12,8 @@ public import LeanQbe.T.FastInterp.MemLemmas
 import LeanQbe.T.Native.InterpArenaBytes
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.FcFields
+meta import LeanQbe.T.Logic.FrameCalc.FcFields
 
 /-!
 # Superinstruction Concrete VM Refinement (`LeanQbe.T.FastInterp.VMSuperLemmas`)
@@ -62,6 +64,8 @@ indexed by the active callee's `retCount`. -/
     a.pc < fn.entry.toNat + fn.codeLen.toNat ∧
     a.retCount = fn.retCount.toNat) ∧
   StackRel P a.retCount a.stk c.stk
+
+fc_fields StateRel => closed, pc_eq, mem_sz, mem_ref, ret_eq, fn_ok, stk_rel
 
 /-! ## 3. Shared Step-Preservation Helpers -/
 

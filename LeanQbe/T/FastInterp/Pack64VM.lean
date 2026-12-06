@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.VM
+import LeanQbe.T.FastInterp.AVMFrameLemmas
 
 /-!
 # Fuel-Free Packed 8-Byte Bytecode VM Soundness & Loop (`Pack64VM`)
@@ -17,11 +18,6 @@ fuel-free `runPackedLoop` / `runPackedSafe` entry points.
 set_option autoImplicit false
 
 namespace LeanQbe.T.FastInterp
-
-private theorem u64_and_allOnes (x : UInt64) : x &&& 0xffffffffffffffff = x := by
-  apply UInt64.eq_of_toBitVec_eq
-  change x.toBitVec &&& BitVec.allOnes 64 = x.toBitVec
-  exact BitVec.and_allOnes
 
 private theorem ld1_and_ff (mem : ByteArray) (off : USize) (h : off.toNat < mem.size) :
     ld1 mem off h &&& 0xff = ld1 mem off h := by
@@ -154,11 +150,19 @@ local macro "pack_close" : tactic =>
     | done
     | (dsimp only [VM.stepSafeAux]
        simp only [pg1, pg2, pg3, pg4, pg5, ld1_and_ff, ld4_and_ffffffff,
-         u64_and_allOnes, u64_mod64_eq_and63, vmEvalCmp_eq_0, vmEvalCmp_eq_1, vmEvalCmp_eq_2,
+         u64_and_allOnes_eq, u64_mod64_eq_and63, vmEvalCmp_eq_0, vmEvalCmp_eq_1, vmEvalCmp_eq_2,
          vmEvalCmp_eq_3, vmEvalCmp_eq_4, vmEvalCmp_eq_5, vmEvalCmp_eq_sge8,
          vmEvalCmp_eq_sge64, vmEvalCmp_eq_slt64, br_decide_eq,
          Bool.false_eq_true, ↓reduceIte, ↓reduceDIte]
        try rfl))
+
+local macro "pack_op" hs:term:max hdec:term:max : tactic =>
+  `(tactic| (
+    have hs_ := $hs
+    refine PackedStepRel.one hs_ _ (by
+      have h_ins := $hdec
+      rw [stepLoop_of_instr_eq hs_ h_ins (cast_hins h_ins hs_.hins)]
+      all_goals first | (pack_close; done) | rfl)))
 
 set_option linter.unusedSimpArgs false in
 private theorem stepPackSecondary_sound (P : Prog) (pp : PackedProg)
@@ -178,127 +182,51 @@ private theorem stepPackSecondary_sound (P : Prog) (pp : PackedProg)
   let hdecBase (op : UInt8) (hOp : pb0 pp.words hf = op) (hns : superDescOfOp? op = none) :
       decodeWord pp.words pp.consts pp.cold (pc * 8) hf hz = some (P.code.uget pc hpc) :=
     decodeBase_of_op hchk rfl hpc hf hOp hns
+  let stepP (op : UInt8) (a b : BaseKind) (hOp : pb0 pp.words hf = op)
+      (h : superDescOfOp? op = some ⟨op, .pair a b⟩)
+      (ha : a.isFallthrough = true := by rfl) :=
+    stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf a b ha
+      ⟨⟨op, .pair a b⟩, by rw [hOp]; exact h, rfl⟩
+  let stepT (op : UInt8) (a b c : BaseKind) (hOp : pb0 pp.words hf = op)
+      (h : superDescOfOp? op = some ⟨op, .triple a b c⟩)
+      (ha : a.isFallthrough = true := by rfl) (hb : b.isFallthrough = true := by rfl) :=
+    stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf a b c ha hb
+      ⟨⟨op, .triple a b c⟩, by rw [hOp]; exact h, rfl⟩
   unfold stepPackSecondary
   dsimp only
   split
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op41 hOp (hdecBase 41 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op42 hOp (hdecBase 42 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .movI32 .movI32 rfl
-      ⟨⟨43, .pair .movI32 .movI32⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op44 hOp (hdecBase 44 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
+  · next hOp => pack_op hs (dec_op41 hOp (hdecBase 41 hOp rfl))
+  · next hOp => pack_op hs (dec_op42 hOp (hdecBase 42 hOp rfl))
+  · next hOp => exact stepP 43 .movI32 .movI32 hOp rfl
+  · next hOp => pack_op hs (dec_op44 hOp (hdecBase 44 hOp rfl))
   · next hOp =>
     refine PackedStepRel.one hs _ (by
       rw [stepLoop_of_instr_eq hs (dec_op45 hOp (hdecBase 45 hOp rfl)) (by trivial)] <;> rfl
     )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op46 hOp (hdecBase 46 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op47 hOp (hdecBase 47 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op48 hOp (hdecBase 48 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .st8 .addI64 .jmp rfl rfl ⟨⟨49, .triple .st8 .addI64 .jmp⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op50 hOp (hdecBase 50 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op51 hOp (hdecBase 51 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .addI64 .ld8 rfl
-      ⟨⟨52, .pair .addI64 .ld8⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .lshrI .juge rfl
-      ⟨⟨53, .pair .lshrI .juge⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .addM64 .ld1 .jeqI8 rfl rfl ⟨⟨54, .triple .addM64 .ld1 .jeqI8⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .movI32 .jmp rfl
-      ⟨⟨55, .pair .movI32 .jmp⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .cmpIuge32 .jnz rfl
-      ⟨⟨56, .pair .cmpIuge32 .jnz⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op57 hOp (hdecBase 57 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op58 hOp (hdecBase 58 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .st8 .addI32 .jmp rfl rfl ⟨⟨59, .triple .st8 .addI32 .jmp⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .addM64 .ld8 .subb rfl rfl ⟨⟨60, .triple .addM64 .ld8 .subb⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op61 hOp (hdecBase 61 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .ld4x .addI64 rfl
-      ⟨⟨62, .pair .ld4x .addI64⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .ld4x .st4 rfl
-      ⟨⟨63, .pair .ld4x .st4⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .addM64 .ld4x rfl
-      ⟨⟨64, .pair .addM64 .ld4x⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op65 hOp (hdecBase 65 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op66 hOp (hdecBase 66 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op67 hOp (hdecBase 67 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op68 hOp (hdecBase 68 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)] <;> rfl
-    )
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .ld4 .addI64 .andI32 rfl rfl ⟨⟨69, .triple .ld4 .addI64 .andI32⟩, by rw [hOp]; rfl, rfl⟩
+  · next hOp => pack_op hs (dec_op46 hOp (hdecBase 46 hOp rfl))
+  · next hOp => pack_op hs (dec_op47 hOp (hdecBase 47 hOp rfl))
+  · next hOp => pack_op hs (dec_op48 hOp (hdecBase 48 hOp rfl))
+  · next hOp => exact stepT 49 .st8 .addI64 .jmp hOp rfl
+  · next hOp => pack_op hs (dec_op50 hOp (hdecBase 50 hOp rfl))
+  · next hOp => pack_op hs (dec_op51 hOp (hdecBase 51 hOp rfl))
+  · next hOp => exact stepP 52 .addI64 .ld8 hOp rfl
+  · next hOp => exact stepP 53 .lshrI .juge hOp rfl
+  · next hOp => exact stepT 54 .addM64 .ld1 .jeqI8 hOp rfl
+  · next hOp => exact stepP 55 .movI32 .jmp hOp rfl
+  · next hOp => exact stepP 56 .cmpIuge32 .jnz hOp rfl
+  · next hOp => pack_op hs (dec_op57 hOp (hdecBase 57 hOp rfl))
+  · next hOp => pack_op hs (dec_op58 hOp (hdecBase 58 hOp rfl))
+  · next hOp => exact stepT 59 .st8 .addI32 .jmp hOp rfl
+  · next hOp => exact stepT 60 .addM64 .ld8 .subb hOp rfl
+  · next hOp => pack_op hs (dec_op61 hOp (hdecBase 61 hOp rfl))
+  · next hOp => exact stepP 62 .ld4x .addI64 hOp rfl
+  · next hOp => exact stepP 63 .ld4x .st4 hOp rfl
+  · next hOp => exact stepP 64 .addM64 .ld4x hOp rfl
+  · next hOp => pack_op hs (dec_op65 hOp (hdecBase 65 hOp rfl))
+  · next hOp => pack_op hs (dec_op66 hOp (hdecBase 66 hOp rfl))
+  · next hOp => pack_op hs (dec_op67 hOp (hdecBase 67 hOp rfl))
+  · next hOp => pack_op hs (dec_op68 hOp (hdecBase 68 hOp rfl))
+  · next hOp => exact stepT 69 .ld4 .addI64 .andI32 hOp rfl
   · next hOp =>
     refine PackedStepRel.one hs _ (by
       have h := dec_op70 hOp (hdecBase 70 hOp rfl)
@@ -307,83 +235,23 @@ private theorem stepPackSecondary_sound (P : Prog) (pp : PackedProg)
       exact (execCall_congr_fns (checkMeta_fns_eq hm)
         _ _ _ _ _ _ _ _ _ _ _ _ _ _ _).symm
     )
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .shlI32 .ld1x .jeqI8 rfl rfl ⟨⟨71, .triple .shlI32 .ld1x .jeqI8⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op72 hOp (hdecBase 72 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .addM64 .ld8 rfl
-      ⟨⟨73, .pair .addM64 .ld8⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op74 hOp (hdecBase 74 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op75 hOp (hdecBase 75 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .ld4x .ld1x .jneI8 rfl rfl ⟨⟨76, .triple .ld4x .ld1x .jneI8⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op77 hOp (hdecBase 77 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op78 hOp (hdecBase 78 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .ld1x .cmpIsge8 .jnz rfl rfl ⟨⟨79, .triple .ld1x .cmpIsge8 .jnz⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op80 hOp (hdecBase 80 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op81 hOp (hdecBase 81 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op82 hOp (hdecBase 82 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op83 hOp (hdecBase 83 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op84 hOp (hdecBase 84 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op85 hOp (hdecBase 85 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op86 hOp (hdecBase 86 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op87 hOp (hdecBase 87 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)] <;> rfl
-    )
+  · next hOp => exact stepT 71 .shlI32 .ld1x .jeqI8 hOp rfl
+  · next hOp => pack_op hs (dec_op72 hOp (hdecBase 72 hOp rfl))
+  · next hOp => exact stepP 73 .addM64 .ld8 hOp rfl
+  · next hOp => pack_op hs (dec_op74 hOp (hdecBase 74 hOp rfl))
+  · next hOp => pack_op hs (dec_op75 hOp (hdecBase 75 hOp rfl))
+  · next hOp => exact stepT 76 .ld4x .ld1x .jneI8 hOp rfl
+  · next hOp => pack_op hs (dec_op77 hOp (hdecBase 77 hOp rfl))
+  · next hOp => pack_op hs (dec_op78 hOp (hdecBase 78 hOp rfl))
+  · next hOp => exact stepT 79 .ld1x .cmpIsge8 .jnz hOp rfl
+  · next hOp => pack_op hs (dec_op80 hOp (hdecBase 80 hOp rfl))
+  · next hOp => pack_op hs (dec_op81 hOp (hdecBase 81 hOp rfl))
+  · next hOp => pack_op hs (dec_op82 hOp (hdecBase 82 hOp rfl))
+  · next hOp => pack_op hs (dec_op83 hOp (hdecBase 83 hOp rfl))
+  · next hOp => pack_op hs (dec_op84 hOp (hdecBase 84 hOp rfl))
+  · next hOp => pack_op hs (dec_op85 hOp (hdecBase 85 hOp rfl))
+  · next hOp => pack_op hs (dec_op86 hOp (hdecBase 86 hOp rfl))
+  · next hOp => pack_op hs (dec_op87 hOp (hdecBase 87 hOp rfl))
   · next hOp =>
     refine PackedStepRel.one hs _ (by
       have h := dec_op88 hOp (hdecBase 88 hOp rfl)
@@ -392,121 +260,29 @@ private theorem stepPackSecondary_sound (P : Prog) (pp : PackedProg)
       simp only [pg2, vmEvalCmp_eq_sge8]
       rfl
     )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op89 hOp (hdecBase 89 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op90 hOp (hdecBase 90 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op91 hOp (hdecBase 91 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op92 hOp (hdecBase 92 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op93 hOp (hdecBase 93 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op94 hOp (hdecBase 94 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op95 hOp (hdecBase 95 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op96 hOp (hdecBase 96 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op97 hOp (hdecBase 97 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op98 hOp (hdecBase 98 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op99 hOp (hdecBase 99 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op100 hOp (hdecBase 100 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op101 hOp (hdecBase 101 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op102 hOp (hdecBase 102 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op103 hOp (hdecBase 103 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)] <;> rfl
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op104 hOp (hdecBase 104 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op105 hOp (hdecBase 105 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op106 hOp (hdecBase 106 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op107 hOp (hdecBase 107 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op108 hOp (hdecBase 108 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op109 hOp (hdecBase 109 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op110 hOp (hdecBase 110 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op111 hOp (hdecBase 111 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
+  · next hOp => pack_op hs (dec_op89 hOp (hdecBase 89 hOp rfl))
+  · next hOp => pack_op hs (dec_op90 hOp (hdecBase 90 hOp rfl))
+  · next hOp => pack_op hs (dec_op91 hOp (hdecBase 91 hOp rfl))
+  · next hOp => pack_op hs (dec_op92 hOp (hdecBase 92 hOp rfl))
+  · next hOp => pack_op hs (dec_op93 hOp (hdecBase 93 hOp rfl))
+  · next hOp => pack_op hs (dec_op94 hOp (hdecBase 94 hOp rfl))
+  · next hOp => pack_op hs (dec_op95 hOp (hdecBase 95 hOp rfl))
+  · next hOp => pack_op hs (dec_op96 hOp (hdecBase 96 hOp rfl))
+  · next hOp => pack_op hs (dec_op97 hOp (hdecBase 97 hOp rfl))
+  · next hOp => pack_op hs (dec_op98 hOp (hdecBase 98 hOp rfl))
+  · next hOp => pack_op hs (dec_op99 hOp (hdecBase 99 hOp rfl))
+  · next hOp => pack_op hs (dec_op100 hOp (hdecBase 100 hOp rfl))
+  · next hOp => pack_op hs (dec_op101 hOp (hdecBase 101 hOp rfl))
+  · next hOp => pack_op hs (dec_op102 hOp (hdecBase 102 hOp rfl))
+  · next hOp => pack_op hs (dec_op103 hOp (hdecBase 103 hOp rfl))
+  · next hOp => pack_op hs (dec_op104 hOp (hdecBase 104 hOp rfl))
+  · next hOp => pack_op hs (dec_op105 hOp (hdecBase 105 hOp rfl))
+  · next hOp => pack_op hs (dec_op106 hOp (hdecBase 106 hOp rfl))
+  · next hOp => pack_op hs (dec_op107 hOp (hdecBase 107 hOp rfl))
+  · next hOp => pack_op hs (dec_op108 hOp (hdecBase 108 hOp rfl))
+  · next hOp => pack_op hs (dec_op109 hOp (hdecBase 109 hOp rfl))
+  · next hOp => pack_op hs (dec_op110 hOp (hdecBase 110 hOp rfl))
+  · next hOp => pack_op hs (dec_op111 hOp (hdecBase 111 hOp rfl))
   · exfalso
     rcases hsec with ⟨hgt, hne⟩
     have hns : superDescOfOp? (pb0 pp.words hf) = none := by
@@ -545,6 +321,16 @@ public theorem stepPacked_sound (P : Prog) (pp : PackedProg)
   let hdecBase (op : UInt8) (hOp : pb0 pp.words hf = op) (hns : superDescOfOp? op = none) :
       decodeWord pp.words pp.consts pp.cold (pc * 8) hf hz = some (P.code.uget pc hpc) :=
     decodeBase_of_op hchk rfl hpc hf hOp hns
+  let stepP (op : UInt8) (a b : BaseKind) (hOp : pb0 pp.words hf = op)
+      (h : superDescOfOp? op = some ⟨op, .pair a b⟩)
+      (ha : a.isFallthrough = true := by rfl) :=
+    stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf a b ha
+      ⟨⟨op, .pair a b⟩, by rw [hOp]; exact h, rfl⟩
+  let stepT (op : UInt8) (a b c : BaseKind) (hOp : pb0 pp.words hf = op)
+      (h : superDescOfOp? op = some ⟨op, .triple a b c⟩)
+      (ha : a.isFallthrough = true := by rfl) (hb : b.isFallthrough = true := by rfl) :=
+    stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf a b c ha hb
+      ⟨⟨op, .triple a b c⟩, by rw [hOp]; exact h, rfl⟩
   unfold stepPacked
   dsimp only
   split
@@ -554,177 +340,51 @@ public theorem stepPacked_sound (P : Prog) (pp : PackedProg)
       rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]
       rw [br_decide_eq]; dsimp only [VM.stepSafeAux]; unfold pg1 pg2; rfl
     )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op1 hOp (hdecBase 1 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .shlI64 .addM64 .ld8 rfl rfl ⟨⟨2, .triple .shlI64 .addM64 .ld8⟩, by rw [hOp]; rfl, rfl⟩
+  · next hOp => pack_op hs (dec_op1 hOp (hdecBase 1 hOp rfl))
+  · next hOp => exact stepT 2 .shlI64 .addM64 .ld8 hOp rfl
   · next hOp =>
     refine PackedStepRel.one hs _ (by
       have h := dec_op3 hOp (hdecBase 3 hOp rfl)
       rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]
       rw [br_decide_eq]; dsimp only [VM.stepSafeAux]; unfold pg1 pg2; rfl
     )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op4 hOp (hdecBase 4 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .shlI64 .addM64 rfl
-      ⟨⟨5, .pair .shlI64 .addM64⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op6 hOp (hdecBase 6 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .shlI64 .addM64 .ld4 rfl rfl ⟨⟨7, .triple .shlI64 .addM64 .ld4⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .addI32 .jmp rfl
-      ⟨⟨8, .pair .addI32 .jmp⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op9 hOp (hdecBase 9 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op10 hOp (hdecBase 10 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)] <;> rfl
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op11 hOp (hdecBase 11 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op12 hOp (hdecBase 12 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op13 hOp (hdecBase 13 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .shlI64 .or .st8 rfl rfl ⟨⟨14, .triple .shlI64 .or .st8⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .lshrI .addI64 .jmp rfl rfl ⟨⟨15, .triple .lshrI .addI64 .jmp⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op16 hOp (hdecBase 16 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op17 hOp (hdecBase 17 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op18 hOp (hdecBase 18 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .addI64 .jmp rfl
-      ⟨⟨19, .pair .addI64 .jmp⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .addI64 .ld4 rfl
-      ⟨⟨20, .pair .addI64 .ld4⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op21 hOp (hdecBase 21 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op22 hOp (hdecBase 22 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .cmpIult32 .jnz rfl
-      ⟨⟨23, .pair .cmpIult32 .jnz⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .movI32 .st4 rfl
-      ⟨⟨24, .pair .movI32 .st4⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op25 hOp (hdecBase 25 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op26 hOp (hdecBase 26 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op27 hOp (hdecBase 27 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op28 hOp (hdecBase 28 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op29 hOp (hdecBase 29 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .addM64 .ld4 rfl
-      ⟨⟨30, .pair .addM64 .ld4⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op31 hOp (hdecBase 31 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op32 hOp (hdecBase 32 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .addI32 .shlI64 .addM64 rfl rfl ⟨⟨33, .triple .addI32 .shlI64 .addM64⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op34 hOp (hdecBase 34 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op35 hOp (hdecBase 35 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperPair_sound P pp hchk pp.words rfl pc hi mem ctl hp hf .mov .jmp rfl
-      ⟨⟨36, .pair .mov .jmp⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op37 hOp (hdecBase 37 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .addM64 .ld8 .st8 rfl rfl ⟨⟨38, .triple .addM64 .ld8 .st8⟩, by rw [hOp]; rfl, rfl⟩
-  · next hOp =>
-    refine PackedStepRel.one hs _ (by
-      have h := dec_op39 hOp (hdecBase 39 hOp rfl)
-      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]; pack_close
-    )
-  · next hOp =>
-    exact stepSuperTriple_sound P pp hchk pp.words rfl pc hi mem ctl hp hf
-      .addM64 .movI32 .st1 rfl rfl ⟨⟨40, .triple .addM64 .movI32 .st1⟩, by rw [hOp]; rfl, rfl⟩
+  · next hOp => pack_op hs (dec_op4 hOp (hdecBase 4 hOp rfl))
+  · next hOp => exact stepP 5 .shlI64 .addM64 hOp rfl
+  · next hOp => pack_op hs (dec_op6 hOp (hdecBase 6 hOp rfl))
+  · next hOp => exact stepT 7 .shlI64 .addM64 .ld4 hOp rfl
+  · next hOp => exact stepP 8 .addI32 .jmp hOp rfl
+  · next hOp => pack_op hs (dec_op9 hOp (hdecBase 9 hOp rfl))
+  · next hOp => pack_op hs (dec_op10 hOp (hdecBase 10 hOp rfl))
+  · next hOp => pack_op hs (dec_op11 hOp (hdecBase 11 hOp rfl))
+  · next hOp => pack_op hs (dec_op12 hOp (hdecBase 12 hOp rfl))
+  · next hOp => pack_op hs (dec_op13 hOp (hdecBase 13 hOp rfl))
+  · next hOp => exact stepT 14 .shlI64 .or .st8 hOp rfl
+  · next hOp => exact stepT 15 .lshrI .addI64 .jmp hOp rfl
+  · next hOp => pack_op hs (dec_op16 hOp (hdecBase 16 hOp rfl))
+  · next hOp => pack_op hs (dec_op17 hOp (hdecBase 17 hOp rfl))
+  · next hOp => pack_op hs (dec_op18 hOp (hdecBase 18 hOp rfl))
+  · next hOp => exact stepP 19 .addI64 .jmp hOp rfl
+  · next hOp => exact stepP 20 .addI64 .ld4 hOp rfl
+  · next hOp => pack_op hs (dec_op21 hOp (hdecBase 21 hOp rfl))
+  · next hOp => pack_op hs (dec_op22 hOp (hdecBase 22 hOp rfl))
+  · next hOp => exact stepP 23 .cmpIult32 .jnz hOp rfl
+  · next hOp => exact stepP 24 .movI32 .st4 hOp rfl
+  · next hOp => pack_op hs (dec_op25 hOp (hdecBase 25 hOp rfl))
+  · next hOp => pack_op hs (dec_op26 hOp (hdecBase 26 hOp rfl))
+  · next hOp => pack_op hs (dec_op27 hOp (hdecBase 27 hOp rfl))
+  · next hOp => pack_op hs (dec_op28 hOp (hdecBase 28 hOp rfl))
+  · next hOp => pack_op hs (dec_op29 hOp (hdecBase 29 hOp rfl))
+  · next hOp => exact stepP 30 .addM64 .ld4 hOp rfl
+  · next hOp => pack_op hs (dec_op31 hOp (hdecBase 31 hOp rfl))
+  · next hOp => pack_op hs (dec_op32 hOp (hdecBase 32 hOp rfl))
+  · next hOp => exact stepT 33 .addI32 .shlI64 .addM64 hOp rfl
+  · next hOp => pack_op hs (dec_op34 hOp (hdecBase 34 hOp rfl))
+  · next hOp => pack_op hs (dec_op35 hOp (hdecBase 35 hOp rfl))
+  · next hOp => exact stepP 36 .mov .jmp hOp rfl
+  · next hOp => pack_op hs (dec_op37 hOp (hdecBase 37 hOp rfl))
+  · next hOp => exact stepT 38 .addM64 .ld8 .st8 hOp rfl
+  · next hOp => pack_op hs (dec_op39 hOp (hdecBase 39 hOp rfl))
+  · next hOp => exact stepT 40 .addM64 .movI32 .st1 hOp rfl
   · next hOp =>
     have hdec := hdecBase 255 hOp rfl
     exact PackedStepRel.one hs _ (stepPackCold_eq_stepLoop (env := ⟨pp.fns, pp.consts, pp.cold⟩)
