@@ -14,6 +14,149 @@ namespace LeanQbe.T
 
 section LegalIsLegal
 
+private theorem legalOp_fsh_widened_isLegal (target : LegalTarget) {Δ : List (List Ty)}
+    {rs : List Ty} (hv : target.valid = true) {Γ : List (Ty × VarKind)} {n : Nat}
+    (hw : target.widenWidth n ∈ target.bitWidths)
+    (hlegW : target.isLegalTy (.bits (target.widenWidth n)) = true)
+    (oc1 oc2 : OpCode [.bits (target.widenWidth n), .bits (target.widenWidth n)]
+      [.bits (target.widenWidth n)])
+    (hnp1 : oc1.isPackBridge = false) (hnp2 : oc2.isPackBridge = false)
+    (hop1 : ∀ u, target.isLegalOp oc1 u = true) (hop2 : ∀ u, target.isLegalOp oc2 u = true)
+    (c' x1 x2 : Arg K (.bits (target.widenWidth n)))
+    (hc' : ArgNormal target Γ (.bits (target.widenWidth n)) c')
+    (hx1 : ArgNormal target Γ (.bits (target.widenWidth n)) x1)
+    (hx2 : ArgNormal target Γ (.bits (target.widenWidth n)) x2)
+    (k : LVar target K (.bits n) → Expr K KL rs)
+    (hk : IsLegalCont target Γ Δ (fun Γ' res => ArgsNormal target Γ' res) k)
+    (rTy : LVar target K (.bits n) = (Arg K (.bits (target.widenWidth n)) × Unit) := rfl) :
+    (toTFlat (emitCountMod n (target.widenWidth n) c' fun cm =>
+        .let_ (op2 (.sub (.bits (target.widenWidth n))) (.imm (BitVec.ofNat _ n)) cm)
+          fun (sub, _) =>
+        .let_ (op2 oc1 x1 cm) fun (hi, _) =>
+        .let_ (op2 oc2 x2 (.var sub)) fun (lo, _) =>
+        .let_ (op2 (.or (.bits (target.widenWidth n))) (.var hi) (.var lo)) fun (o, _) =>
+        emitMaskToN n (target.widenWidth n) (.var o) fun r => k (rTy ▸ (r, ())))
+      Γ.length Δ.length).isLegal target Γ Δ = true := by
+  cases rTy
+  refine emitCountMod_isLegal target hv hw c' hc' fun Γ1 cm hExt1 hcm => ?_
+  refine isLegal_let_op2_normal target (.sub (.bits (target.widenWidth n))) (.imm _) cm _ rfl
+    (by simp [LegalTarget.isLegalOp, hw]) hlegW hcm hlegW ?_
+  let Γ2 := (.bits (target.widenWidth n), VarKind.normal) :: Γ1
+  have h12 : CtxExtends Γ Γ2 := hExt1.trans (CtxExtends.cons _ _)
+  refine isLegal_let_op2_normal target oc1 x1 cm _ hnp1 (hop1 _)
+    (hx1.mono h12) (hcm.mono (CtxExtends.cons _ _)) hlegW ?_
+  let Γ3 := (.bits (target.widenWidth n), VarKind.normal) :: Γ2
+  have h13 : CtxExtends Γ Γ3 := h12.trans (CtxExtends.cons _ _)
+  refine isLegal_let_op2_normal target oc2 x2 (.var Γ1.length) _ hnp2 (hop2 _)
+    (hx2.mono h13) ((ArgNormal.head target Γ1 hlegW).mono (CtxExtends.cons _ _)) hlegW ?_
+  let Γ4 := (.bits (target.widenWidth n), VarKind.normal) :: Γ3
+  refine isLegal_let_op2_normal target (.or (.bits (target.widenWidth n))) (.var Γ2.length)
+    (.var Γ3.length) _ rfl (by simp [LegalTarget.isLegalOp, hw])
+    ((ArgNormal.head target Γ2 hlegW).mono (CtxExtends.cons _ _))
+    (ArgNormal.head target Γ3 hlegW) hlegW ?_
+  let Γ5 := (.bits (target.widenWidth n), VarKind.normal) :: Γ4
+  have h15 : CtxExtends Γ Γ5 := h13.trans ((CtxExtends.cons _ _).trans (CtxExtends.cons _ _))
+  exact emitMaskToN_isLegal target hw (.var Γ4.length) (ArgNormal.head target Γ4 hlegW)
+    fun Γ6 r hExt6 hr => hk Γ6 (r, ()) (h15.trans hExt6) ⟨hr, trivial⟩
+
+private theorem legalOp_mulw_tail_isLegal (target : LegalTarget) {Δ : List (List Ty)}
+    {rs : List Ty} {Γ Γ0 : List (Ty × VarKind)} (hPre : CtxExtends Γ Γ0) {n : Nat}
+    (hw : target.widenWidth n ∈ target.bitWidths)
+    (hlegW : target.isLegalTy (.bits (target.widenWidth n)) = true)
+    (code : OpCode [.bits (target.widenWidth n), .bits (target.widenWidth n)]
+      [.bits (target.widenWidth n), .bits (target.widenWidth n)])
+    (hnp : code.isPackBridge = false) (hcode : target.isLegalOp code false = true)
+    (a' b' : Arg K (.bits (target.widenWidth n)))
+    (ha : ArgNormal target Γ0 (.bits (target.widenWidth n)) a')
+    (hb : ArgNormal target Γ0 (.bits (target.widenWidth n)) b')
+    (k : LVar target K (.bits n) → LVar target K (.bits n) → Expr K KL rs)
+    (hk : ∀ (Γ' : List (Ty × VarKind)) (r₁ r₂ : LVar target K (.bits n)),
+      CtxExtends Γ Γ' → ArgsNormal target Γ' r₁ → ArgsNormal target Γ' r₂ →
+      (toTFlat (k r₁ r₂) Γ'.length Δ.length).isLegal target Γ' Δ = true)
+    (rTy : LVar target K (.bits n) = (Arg K (.bits (target.widenWidth n)) × Unit) := rfl) :
+    (toTFlat (.let_ (op2 code a' b') fun (lo, hi, _) =>
+        emitMaskToN n (target.widenWidth n) (.var lo) fun lo' =>
+        .let_ (op2 (.lshr (.bits (target.widenWidth n))) (.var lo) (.imm (BitVec.ofNat _ n)))
+          fun (loHi, _) =>
+        .let_ (op2 (.shl (.bits (target.widenWidth n))) (.var hi)
+            (.imm (BitVec.ofNat _ (target.widenWidth n - n)))) fun (hiSh, _) =>
+        .let_ (op2 (.or (.bits (target.widenWidth n))) (.var loHi) (.var hiSh)) fun (hi', _) =>
+        emitMaskToN n (target.widenWidth n) (.var hi') fun hi'' =>
+        k (rTy ▸ (lo', ())) (rTy ▸ (hi'', ())))
+      Γ0.length Δ.length).isLegal target Γ0 Δ = true := by
+  cases rTy
+  refine isLegal_let_op2_2res target code a' b' _ hnp hcode ha hb hlegW hlegW ?_
+  let Γ1 := pushNormal [.bits (target.widenWidth n), .bits (target.widenWidth n)] Γ0
+  have h1 : CtxExtends Γ Γ1 := hPre.trans (CtxExtends.pushNormal _ _)
+  have hvt := ArgsNormal_varsTup_levels target
+    [.bits (target.widenWidth n), .bits (target.widenWidth n)] Γ0
+    (by simp [LegalTarget.isLegalSig, hlegW])
+  refine emitMaskToN_isLegal target hw (.var Γ0.length) hvt.1 fun Γ2 lo hExt2 hlo => ?_
+  refine isLegal_let_op2_normal target (.lshr (.bits (target.widenWidth n))) (.var Γ0.length)
+    (.imm _) _ rfl (by simp [LegalTarget.isLegalOp, hw]) (hvt.1.mono hExt2) hlegW hlegW ?_
+  let Γ3 := (.bits (target.widenWidth n), VarKind.normal) :: Γ2
+  refine isLegal_let_op2_normal target (.shl (.bits (target.widenWidth n)))
+    (.var (Γ0.length + 1)) (.imm _) _ rfl
+    (by simp [LegalTarget.isLegalOp, hw]) (hvt.2.1.mono (hExt2.trans (CtxExtends.cons _ _)))
+    hlegW hlegW ?_
+  let Γ4 := (.bits (target.widenWidth n), VarKind.normal) :: Γ3
+  refine isLegal_let_op2_normal target (.or (.bits (target.widenWidth n))) (.var Γ2.length)
+    (.var Γ3.length) _ rfl (by simp [LegalTarget.isLegalOp, hw])
+    ((ArgNormal.head target Γ2 hlegW).mono (CtxExtends.cons _ _))
+    (ArgNormal.head target Γ3 hlegW) hlegW ?_
+  let Γ5 := (.bits (target.widenWidth n), VarKind.normal) :: Γ4
+  have h15 : CtxExtends Γ Γ5 :=
+    h1.trans (hExt2.trans
+      ((CtxExtends.cons _ _).trans ((CtxExtends.cons _ _).trans (CtxExtends.cons _ _))))
+  refine emitMaskToN_isLegal target hw (.var Γ4.length) (ArgNormal.head target Γ4 hlegW)
+    fun Γ6 hi hExt6 hhi => ?_
+  have hlo' := hlo.mono
+    ((CtxExtends.cons _ _).trans ((CtxExtends.cons _ _).trans ((CtxExtends.cons _ _).trans hExt6)))
+  exact hk Γ6 (lo, ()) (hi, ()) (h15.trans hExt6) ⟨hlo', trivial⟩ ⟨hhi, trivial⟩
+
+private theorem legalOp_bit1_same_isLegal (target : LegalTarget) {Δ : List (List Ty)}
+    {rs : List Ty} {Γ Γ0 : List (Ty × VarKind)} (hPre : CtxExtends Γ Γ0) {n : Nat}
+    (hlegW : target.isLegalTy (.bits (target.widenWidth n)) = true)
+    (oc : OpCode [.bits (target.widenWidth n)] [.bits (target.widenWidth n)])
+    (hnp : oc.isPackBridge = false) (hoc : ∀ u, target.isLegalOp oc u = true)
+    (x : Arg K (.bits (target.widenWidth n)))
+    (hx : ArgNormal target Γ0 (.bits (target.widenWidth n)) x)
+    (k : LVar target K (.bits n) → Expr K KL rs)
+    (hk : IsLegalCont target Γ Δ (fun Γ' res => ArgsNormal target Γ' res) k)
+    (rTy : LVar target K (.bits n) = (Arg K (.bits (target.widenWidth n)) × Unit) := rfl) :
+    (toTFlat (.let_ (op1 oc x) fun (r, _) => k (rTy ▸ (.var r, ())))
+      Γ0.length Δ.length).isLegal target Γ0 Δ = true := by
+  cases rTy
+  refine isLegal_let_op1_normal target oc x _ hnp (hoc _) hx hlegW ?_
+  exact hk _ (.var Γ0.length, ()) (hPre.trans (CtxExtends.cons _ _))
+    ⟨ArgNormal.head target Γ0 hlegW, trivial⟩
+
+private theorem legalOp_bit1_post_isLegal (target : LegalTarget) {Δ : List (List Ty)}
+    {rs : List Ty} {Γ Γ0 : List (Ty × VarKind)} (hPre : CtxExtends Γ Γ0) {n : Nat}
+    (hlegW : target.isLegalTy (.bits (target.widenWidth n)) = true)
+    (oc1 : OpCode [.bits (target.widenWidth n)] [.bits (target.widenWidth n)])
+    (hnp1 : oc1.isPackBridge = false) (hoc1 : ∀ u, target.isLegalOp oc1 u = true)
+    (oc2 : OpCode [.bits (target.widenWidth n), .bits (target.widenWidth n)]
+      [.bits (target.widenWidth n)])
+    (hnp2 : oc2.isPackBridge = false) (hoc2 : ∀ u, target.isLegalOp oc2 u = true)
+    (x : Arg K (.bits (target.widenWidth n)))
+    (hx : ArgNormal target Γ0 (.bits (target.widenWidth n)) x)
+    (imm : BitVec (target.widenWidth n))
+    (k : LVar target K (.bits n) → Expr K KL rs)
+    (hk : IsLegalCont target Γ Δ (fun Γ' res => ArgsNormal target Γ' res) k)
+    (rTy : LVar target K (.bits n) = (Arg K (.bits (target.widenWidth n)) × Unit) := rfl) :
+    (toTFlat (.let_ (op1 oc1 x) fun (r, _) =>
+        .let_ (op2 oc2 (.var r) (.imm imm)) fun (r2, _) => k (rTy ▸ (.var r2, ())))
+      Γ0.length Δ.length).isLegal target Γ0 Δ = true := by
+  cases rTy
+  refine isLegal_let_op1_normal target oc1 x _ hnp1 (hoc1 _) hx hlegW ?_
+  let Γ1 := (.bits (target.widenWidth n), VarKind.normal) :: Γ0
+  refine isLegal_let_op2_normal target oc2 (.var Γ0.length) (.imm _) _ hnp2 (hoc2 _)
+    (ArgNormal.head target Γ0 hlegW) hlegW hlegW ?_
+  exact hk _ (.var Γ1.length, ())
+    (hPre.trans ((CtxExtends.cons _ _).trans (CtxExtends.cons _ _)))
+    ⟨ArgNormal.head target Γ1 hlegW, trivial⟩
+
 theorem legalOp_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
     (hv : target.valid = true) {Γ : List (Ty × VarKind)} {LG : Ctx K (LVar target K)}
     (hc : CLegal target Γ LG) {ts : List Ty} {op₁ : Op K ts} {op₂ : Op (LVar target K) ts}
@@ -282,7 +425,7 @@ theorem legalOp_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List 
         (fun _ hP => by simp [Ty.hasFloat] at hP)
         t ⟨hsupp, by simp [hff]⟩ (legalArg target a) (legalArg target b) (some b) ha hb
           (hcont1 k hk)
-  | fshl n =>
+  | fshl n | fshr n =>
     rcases args₂ with ⟨a, b, c, ⟨⟩⟩
     have ha := (legalArg_isNormal hc hsupp (ArgRel_triple hargs).1).1
     have hb := (legalArg_isNormal hc hsupp (ArgRel_triple hargs).2.1).1
@@ -293,94 +436,35 @@ theorem legalOp_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List 
       simpa [LegalTarget.isLegalTy] using hw
     simp only [legalOp]
     by_cases hn0 : (n == 0) = true
-    · simp only [hn0, ↓reduceIte];
-        exact hcont1 k hk Γ (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
+    · simp only [hn0, ↓reduceIte]
+      exact hcont1 k hk Γ (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
     · simp only [hn0, Bool.false_eq_true, ↓reduceIte]
       by_cases hnw : (n == target.widenWidth n) = true
       · simp only [hnw, ↓reduceIte]
-        refine isLegal_let_op3_normal target (.fshl (target.widenWidth n)) (legalArg target a).1
+        refine isLegal_let_op3_normal target _ (legalArg target a).1
           (legalArg target b).1 (legalArg target c).1 _ rfl
           (by simp [LegalTarget.isLegalOp, hw, hwpos]) ha hb hc' hlegW ?_
         exact hcont1 k hk _ (.var Γ.length, ()) (CtxExtends.cons _ _)
           ⟨ArgNormal.head target Γ hlegW, trivial⟩
       · simp only [hnw, Bool.false_eq_true, ↓reduceIte]
-        refine emitCountMod_isLegal target hv hw (legalArg target c).1 hc' fun Γ1 cm hExt1 hcm => ?_
-        refine isLegal_let_op2_normal target (.sub (.bits (target.widenWidth n))) (.imm _) cm _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) hlegW hcm hlegW ?_
-        let Γ2 := (.bits (target.widenWidth n), VarKind.normal) :: Γ1
-        have h12 : CtxExtends Γ Γ2 := hExt1.trans (CtxExtends.cons _ _)
-        refine isLegal_let_op2_normal target (.shl (.bits (target.widenWidth n)))
-          (legalArg target a).1 cm _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) (ha.mono h12) (hcm.mono (CtxExtends.cons _ _)) hlegW
-            ?_
-        let Γ3 := (.bits (target.widenWidth n), VarKind.normal) :: Γ2
-        have h13 : CtxExtends Γ Γ3 := h12.trans (CtxExtends.cons _ _)
-        refine isLegal_let_op2_normal target (.lshr (.bits (target.widenWidth n)))
-          (legalArg target b).1 (.var Γ1.length) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) (hb.mono h13)
-            ((ArgNormal.head target Γ1 hlegW).mono (CtxExtends.cons _ _)) hlegW ?_
-        let Γ4 := (.bits (target.widenWidth n), VarKind.normal) :: Γ3
-        refine isLegal_let_op2_normal target (.or (.bits (target.widenWidth n))) (.var Γ2.length)
-          (.var Γ3.length) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw])
-            ((ArgNormal.head target Γ2 hlegW).mono (CtxExtends.cons _ _))
-          (ArgNormal.head target Γ3 hlegW) hlegW ?_
-        let Γ5 := (.bits (target.widenWidth n), VarKind.normal) :: Γ4
-        have h15 : CtxExtends Γ Γ5 := h13.trans ((CtxExtends.cons _ _).trans (CtxExtends.cons _ _))
-        exact emitMaskToN_isLegal target hw (.var Γ4.length) (ArgNormal.head target Γ4 hlegW)
-          fun Γ6 r hExt6 hr => hcont1 k hk Γ6 (r, ()) (h15.trans hExt6) ⟨hr, trivial⟩
-  | fshr n =>
-    rcases args₂ with ⟨a, b, c, ⟨⟩⟩
-    have ha := (legalArg_isNormal hc hsupp (ArgRel_triple hargs).1).1
-    have hb := (legalArg_isNormal hc hsupp (ArgRel_triple hargs).2.1).1
-    have hc' := (legalArg_isNormal hc hsupp (ArgRel_triple hargs).2.2).1
-    have hw := widenWidth_mem_of_supports hsupp
-    have hwpos : 0 < target.widenWidth n := (valid_bitWidth_spec hv hw).1
-    have hlegW : target.isLegalTy (.bits (target.widenWidth n)) = true := by
-      simpa [LegalTarget.isLegalTy] using hw
-    simp only [legalOp]
-    by_cases hn0 : (n == 0) = true
-    · simp only [hn0, ↓reduceIte];
-        exact hcont1 k hk Γ (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
-    · simp only [hn0, Bool.false_eq_true, ↓reduceIte]
-      by_cases hnw : (n == target.widenWidth n) = true
-      · simp only [hnw, ↓reduceIte]
-        refine isLegal_let_op3_normal target (.fshr (target.widenWidth n)) (legalArg target a).1
-          (legalArg target b).1 (legalArg target c).1 _ rfl
-          (by simp [LegalTarget.isLegalOp, hw, hwpos]) ha hb hc' hlegW ?_
-        exact hcont1 k hk _ (.var Γ.length, ()) (CtxExtends.cons _ _)
-          ⟨ArgNormal.head target Γ hlegW, trivial⟩
-      · simp only [hnw, Bool.false_eq_true, ↓reduceIte]
-        refine emitCountMod_isLegal target hv hw (legalArg target c).1 hc' fun Γ1 cm hExt1 hcm => ?_
-        refine isLegal_let_op2_normal target (.sub (.bits (target.widenWidth n))) (.imm _) cm _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) hlegW hcm hlegW ?_
-        let Γ2 := (.bits (target.widenWidth n), VarKind.normal) :: Γ1
-        have h12 : CtxExtends Γ Γ2 := hExt1.trans (CtxExtends.cons _ _)
-        refine isLegal_let_op2_normal target (.lshr (.bits (target.widenWidth n)))
-          (legalArg target b).1 cm _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) (hb.mono h12) (hcm.mono (CtxExtends.cons _ _)) hlegW
-            ?_
-        let Γ3 := (.bits (target.widenWidth n), VarKind.normal) :: Γ2
-        have h13 : CtxExtends Γ Γ3 := h12.trans (CtxExtends.cons _ _)
-        refine isLegal_let_op2_normal target (.shl (.bits (target.widenWidth n)))
-          (legalArg target a).1 (.var Γ1.length) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) (ha.mono h13)
-            ((ArgNormal.head target Γ1 hlegW).mono (CtxExtends.cons _ _)) hlegW ?_
-        let Γ4 := (.bits (target.widenWidth n), VarKind.normal) :: Γ3
-        refine isLegal_let_op2_normal target (.or (.bits (target.widenWidth n))) (.var Γ2.length)
-          (.var Γ3.length) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw])
-            ((ArgNormal.head target Γ2 hlegW).mono (CtxExtends.cons _ _))
-          (ArgNormal.head target Γ3 hlegW) hlegW ?_
-        let Γ5 := (.bits (target.widenWidth n), VarKind.normal) :: Γ4
-        have h15 : CtxExtends Γ Γ5 := h13.trans ((CtxExtends.cons _ _).trans (CtxExtends.cons _ _))
-        exact emitMaskToN_isLegal target hw (.var Γ4.length) (ArgNormal.head target Γ4 hlegW)
-          fun Γ6 r hExt6 hr => hcont1 k hk Γ6 (r, ()) (h15.trans hExt6) ⟨hr, trivial⟩
+        first
+        | exact legalOp_fsh_widened_isLegal target hv hw hlegW
+            (.shl (.bits (target.widenWidth n))) (.lshr (.bits (target.widenWidth n))) rfl rfl
+            (fun _ => by simp [LegalTarget.isLegalOp, hw])
+            (fun _ => by simp [LegalTarget.isLegalOp, hw])
+            (legalArg target c).1 (legalArg target a).1 (legalArg target b).1
+            hc' ha hb _ (hcont1 k hk)
+        | exact legalOp_fsh_widened_isLegal target hv hw hlegW
+            (.lshr (.bits (target.widenWidth n))) (.shl (.bits (target.widenWidth n))) rfl rfl
+            (fun _ => by simp [LegalTarget.isLegalOp, hw])
+            (fun _ => by simp [LegalTarget.isLegalOp, hw])
+            (legalArg target c).1 (legalArg target b).1 (legalArg target a).1
+            hc' hb ha _ (hcont1 k hk)
   | bswap t =>
     rcases args₂ with ⟨a, ⟨⟩⟩
     exact legalBswapTree_isLegal target hv t hsupp (legalArg target a)
       (legalArg_isNormal hc hsupp (ArgRel_single hargs)) (hcont1 k hk)
-  | clz n =>
+  | clz n | rbit n =>
     rcases args₂ with ⟨a, ⟨⟩⟩
     have ha := (legalArg_isNormal hc hsupp (ArgRel_single hargs)).1
     have hw := widenWidth_mem_of_supports hsupp
@@ -389,26 +473,24 @@ theorem legalOp_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List 
       simpa [LegalTarget.isLegalTy] using hw
     simp only [legalOp]
     by_cases hn0 : (n == 0) = true
-    · simp only [hn0, ↓reduceIte];
-        exact hcont1 k hk Γ (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
+    · simp only [hn0, ↓reduceIte]
+      exact hcont1 k hk Γ (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
     · simp only [hn0, Bool.false_eq_true, ↓reduceIte]
       by_cases hnw : (n == target.widenWidth n) = true
       · simp only [hnw, ↓reduceIte]
-        refine isLegal_let_op1_normal target (.clz (target.widenWidth n)) (legalArg target a).1 _
-          rfl
-          (by simp [LegalTarget.isLegalOp, hw, hwpos]) ha hlegW ?_
-        exact hcont1 k hk _ (.var Γ.length, ()) (CtxExtends.cons _ _)
-          ⟨ArgNormal.head target Γ hlegW, trivial⟩
+        exact legalOp_bit1_same_isLegal target (CtxExtends.refl Γ) hlegW _ (by rfl)
+          (fun _ => by simp [LegalTarget.isLegalOp, hw, hwpos])
+          (legalArg target a).1 ha _ (hcont1 k hk)
       · simp only [hnw, Bool.false_eq_true, ↓reduceIte]
-        refine isLegal_let_op1_normal target (.clz (target.widenWidth n)) (legalArg target a).1 _
-          rfl
-          (by simp [LegalTarget.isLegalOp, hw, hwpos]) ha hlegW ?_
-        let Γ1 := (.bits (target.widenWidth n), VarKind.normal) :: Γ
-        refine isLegal_let_op2_normal target (.sub (.bits (target.widenWidth n))) (.var Γ.length)
-          (.imm _) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) (ArgNormal.head target Γ hlegW) hlegW hlegW ?_
-        exact hcont1 k hk _ (.var Γ1.length, ()) ((CtxExtends.cons _ _).trans (CtxExtends.cons _ _))
-          ⟨ArgNormal.head target Γ1 hlegW, trivial⟩
+        first
+        | exact legalOp_bit1_post_isLegal target (CtxExtends.refl Γ) hlegW
+            (.clz (target.widenWidth n)) rfl (fun _ => by simp [LegalTarget.isLegalOp, hw, hwpos])
+            (.sub (.bits (target.widenWidth n))) rfl (fun _ => by simp [LegalTarget.isLegalOp, hw])
+            (legalArg target a).1 ha _ _ (hcont1 k hk)
+        | exact legalOp_bit1_post_isLegal target (CtxExtends.refl Γ) hlegW
+            (.rbit (target.widenWidth n)) rfl (fun _ => by simp [LegalTarget.isLegalOp, hw, hwpos])
+            (.lshr (.bits (target.widenWidth n))) rfl (fun _ => by simp [LegalTarget.isLegalOp, hw])
+            (legalArg target a).1 ha _ _ (hcont1 k hk)
   | cls n =>
     rcases args₂ with ⟨a, ⟨⟩⟩
     have ha := (legalArg_isNormal hc hsupp (ArgRel_single hargs)).1
@@ -418,56 +500,20 @@ theorem legalOp_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List 
       simpa [LegalTarget.isLegalTy] using hw
     simp only [legalOp]
     by_cases hn0 : (n == 0) = true
-    · simp only [hn0, ↓reduceIte];
-        exact hcont1 k hk Γ (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
+    · simp only [hn0, ↓reduceIte]
+      exact hcont1 k hk Γ (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
     · simp only [hn0, Bool.false_eq_true, ↓reduceIte]
       by_cases hnw : (n == target.widenWidth n) = true
       · simp only [hnw, ↓reduceIte]
-        refine isLegal_let_op1_normal target (.cls (target.widenWidth n)) (legalArg target a).1 _
-          rfl
-          (by simp [LegalTarget.isLegalOp, hw, hwpos]) ha hlegW ?_
-        exact hcont1 k hk _ (.var Γ.length, ()) (CtxExtends.cons _ _)
-          ⟨ArgNormal.head target Γ hlegW, trivial⟩
+        exact legalOp_bit1_same_isLegal target (CtxExtends.refl Γ) hlegW
+          (.cls (target.widenWidth n)) rfl (fun _ => by simp [LegalTarget.isLegalOp, hw, hwpos])
+          (legalArg target a).1 ha _ (hcont1 k hk)
       · simp only [hnw, Bool.false_eq_true, ↓reduceIte]
         refine emitSextToW_isLegal target hw (legalArg target a).1 ha fun Γ1 sa hExt1 hsa => ?_
-        refine isLegal_let_op1_normal target (.cls (target.widenWidth n)) sa _ rfl
-          (by simp [LegalTarget.isLegalOp, hw, hwpos]) hsa hlegW ?_
-        let Γ2 := (.bits (target.widenWidth n), VarKind.normal) :: Γ1
-        refine isLegal_let_op2_normal target (.sub (.bits (target.widenWidth n))) (.var Γ1.length)
-          (.imm _) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) (ArgNormal.head target Γ1 hlegW) hlegW hlegW ?_
-        exact hcont1 k hk _ (.var Γ2.length, ())
-          (hExt1.trans ((CtxExtends.cons _ _).trans (CtxExtends.cons _ _)))
-          ⟨ArgNormal.head target Γ2 hlegW, trivial⟩
-  | rbit n =>
-    rcases args₂ with ⟨a, ⟨⟩⟩
-    have ha := (legalArg_isNormal hc hsupp (ArgRel_single hargs)).1
-    have hw := widenWidth_mem_of_supports hsupp
-    have hwpos : 0 < target.widenWidth n := (valid_bitWidth_spec hv hw).1
-    have hlegW : target.isLegalTy (.bits (target.widenWidth n)) = true := by
-      simpa [LegalTarget.isLegalTy] using hw
-    simp only [legalOp]
-    by_cases hn0 : (n == 0) = true
-    · simp only [hn0, ↓reduceIte];
-        exact hcont1 k hk Γ (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
-    · simp only [hn0, Bool.false_eq_true, ↓reduceIte]
-      by_cases hnw : (n == target.widenWidth n) = true
-      · simp only [hnw, ↓reduceIte]
-        refine isLegal_let_op1_normal target (.rbit (target.widenWidth n)) (legalArg target a).1 _
-          rfl
-          (by simp [LegalTarget.isLegalOp, hw, hwpos]) ha hlegW ?_
-        exact hcont1 k hk _ (.var Γ.length, ()) (CtxExtends.cons _ _)
-          ⟨ArgNormal.head target Γ hlegW, trivial⟩
-      · simp only [hnw, Bool.false_eq_true, ↓reduceIte]
-        refine isLegal_let_op1_normal target (.rbit (target.widenWidth n)) (legalArg target a).1 _
-          rfl
-          (by simp [LegalTarget.isLegalOp, hw, hwpos]) ha hlegW ?_
-        let Γ1 := (.bits (target.widenWidth n), VarKind.normal) :: Γ
-        refine isLegal_let_op2_normal target (.lshr (.bits (target.widenWidth n))) (.var Γ.length)
-          (.imm _) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) (ArgNormal.head target Γ hlegW) hlegW hlegW ?_
-        exact hcont1 k hk _ (.var Γ1.length, ()) ((CtxExtends.cons _ _).trans (CtxExtends.cons _ _))
-          ⟨ArgNormal.head target Γ1 hlegW, trivial⟩
+        exact legalOp_bit1_post_isLegal target hExt1 hlegW
+          (.cls (target.widenWidth n)) rfl (fun _ => by simp [LegalTarget.isLegalOp, hw, hwpos])
+          (.sub (.bits (target.widenWidth n))) rfl (fun _ => by simp [LegalTarget.isLegalOp, hw])
+          sa hsa _ _ (hcont1 k hk)
   | ctz n =>
     rcases args₂ with ⟨a, ⟨⟩⟩
     have ha := (legalArg_isNormal hc hsupp (ArgRel_single hargs)).1
@@ -477,25 +523,22 @@ theorem legalOp_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List 
       simpa [LegalTarget.isLegalTy] using hw
     simp only [legalOp]
     by_cases hn0 : (n == 0) = true
-    · simp only [hn0, ↓reduceIte];
-        exact hcont1 k hk Γ (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
+    · simp only [hn0, ↓reduceIte]
+      exact hcont1 k hk Γ (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
     · simp only [hn0, Bool.false_eq_true, ↓reduceIte]
       by_cases hnw : (n == target.widenWidth n) = true
       · simp only [hnw, ↓reduceIte]
-        refine isLegal_let_op1_normal target (.ctz (target.widenWidth n)) (legalArg target a).1 _
-          rfl
-          (by simp [LegalTarget.isLegalOp, hw, hwpos]) ha hlegW ?_
-        exact hcont1 k hk _ (.var Γ.length, ()) (CtxExtends.cons _ _)
-          ⟨ArgNormal.head target Γ hlegW, trivial⟩
+        exact legalOp_bit1_same_isLegal target (CtxExtends.refl Γ) hlegW
+          (.ctz (target.widenWidth n)) rfl (fun _ => by simp [LegalTarget.isLegalOp, hw, hwpos])
+          (legalArg target a).1 ha _ (hcont1 k hk)
       · simp only [hnw, Bool.false_eq_true, ↓reduceIte]
         refine isLegal_let_op2_normal target (.or (.bits (target.widenWidth n)))
           (legalArg target a).1 (.imm _) _ rfl
           (by simp [LegalTarget.isLegalOp, hw]) ha hlegW hlegW ?_
         let Γ1 := (.bits (target.widenWidth n), VarKind.normal) :: Γ
-        refine isLegal_let_op1_normal target (.ctz (target.widenWidth n)) (.var Γ.length) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw, hwpos]) (ArgNormal.head target Γ hlegW) hlegW ?_
-        exact hcont1 k hk _ (.var Γ1.length, ()) ((CtxExtends.cons _ _).trans (CtxExtends.cons _ _))
-          ⟨ArgNormal.head target Γ1 hlegW, trivial⟩
+        exact legalOp_bit1_same_isLegal target (CtxExtends.cons _ _) hlegW
+          (.ctz (target.widenWidth n)) rfl (fun _ => by simp [LegalTarget.isLegalOp, hw, hwpos])
+          (.var Γ.length) (ArgNormal.head target Γ hlegW) _ (hcont1 k hk)
   | popcnt n =>
     rcases args₂ with ⟨a, ⟨⟩⟩
     have ha := (legalArg_isNormal hc hsupp (ArgRel_single hargs)).1
@@ -505,14 +548,12 @@ theorem legalOp_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List 
       simpa [LegalTarget.isLegalTy] using hw
     simp only [legalOp]
     by_cases hn0 : (n == 0) = true
-    · simp only [hn0, ↓reduceIte];
-        exact hcont1 k hk Γ (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
+    · simp only [hn0, ↓reduceIte]
+      exact hcont1 k hk Γ (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
     · simp only [hn0, Bool.false_eq_true, ↓reduceIte]
-      refine isLegal_let_op1_normal target (.popcnt (target.widenWidth n)) (legalArg target a).1 _
-        rfl
-        (by simp [LegalTarget.isLegalOp, hw, hwpos]) ha hlegW ?_
-      exact hcont1 k hk _ (.var Γ.length, ()) (CtxExtends.cons _ _)
-        ⟨ArgNormal.head target Γ hlegW, trivial⟩
+      exact legalOp_bit1_same_isLegal target (CtxExtends.refl Γ) hlegW
+        (.popcnt (target.widenWidth n)) rfl (fun _ => by simp [LegalTarget.isLegalOp, hw, hwpos])
+        (legalArg target a).1 ha _ (hcont1 k hk)
   | cmp o t m h =>
     subst h
     rcases args₂ with ⟨a, b, ⟨⟩⟩
@@ -753,7 +794,7 @@ theorem legalOp_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List 
         exact hcont2 k hk Γ2 (d, ()) (.var (Γ.length + 1), ())
           ((CtxExtends.pushNormal _ _).trans hExt2)
           ⟨hd, trivial⟩ ⟨hvt.2.1.mono hExt2, trivial⟩
-  | umulw n =>
+  | umulw n | smulw n =>
     rcases args₂ with ⟨a, b, ⟨⟩⟩
     have ha := (legalArg_isNormal hc hsupp (ArgRel_pair hargs).1).1
     have hb := (legalArg_isNormal hc hsupp (ArgRel_pair hargs).2).1
@@ -769,119 +810,24 @@ theorem legalOp_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List 
     · simp only [hn0, Bool.false_eq_true, ↓reduceIte]
       by_cases hnw : (n == target.widenWidth n) = true
       · simp only [hnw, ↓reduceIte]
-        refine isLegal_let_op2_2res target (.umulw (target.widenWidth n)) (legalArg target a).1
-          (legalArg target b).1 _ rfl
+        refine isLegal_let_op2_2res target _ (legalArg target a).1 (legalArg target b).1 _ (by rfl)
           (by simp [LegalTarget.isLegalOp, hw, hwpos]) ha hb hlegW hlegW ?_
-        have hvt :=
-          ArgsNormal_varsTup_levels target
+        have hvt := ArgsNormal_varsTup_levels target
           [.bits (target.widenWidth n), .bits (target.widenWidth n)] Γ
           (by simp [LegalTarget.isLegalSig, hlegW])
         exact hcont2 k hk _ (.var Γ.length, ()) (.var (Γ.length + 1), ())
-          (CtxExtends.pushNormal _ _)
-          ⟨hvt.1, trivial⟩ ⟨hvt.2.1, trivial⟩
+          (CtxExtends.pushNormal _ _) ⟨hvt.1, trivial⟩ ⟨hvt.2.1, trivial⟩
       · simp only [hnw, Bool.false_eq_true, ↓reduceIte]
-        refine isLegal_let_op2_2res target (.umulw (target.widenWidth n)) (legalArg target a).1
-          (legalArg target b).1 _ rfl
-          (by simp [LegalTarget.isLegalOp, hw, hwpos]) ha hb hlegW hlegW ?_
-        let Γ1 := pushNormal [.bits (target.widenWidth n), .bits (target.widenWidth n)] Γ
-        have h1 : CtxExtends Γ Γ1 := CtxExtends.pushNormal _ _
-        have hvt :=
-          ArgsNormal_varsTup_levels target
-          [.bits (target.widenWidth n), .bits (target.widenWidth n)] Γ
-          (by simp [LegalTarget.isLegalSig, hlegW])
-        refine emitMaskToN_isLegal target hw (.var Γ.length) hvt.1 fun Γ2 lo hExt2 hlo => ?_
-        refine isLegal_let_op2_normal target (.lshr (.bits (target.widenWidth n))) (.var Γ.length)
-          (.imm _) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) (hvt.1.mono hExt2) hlegW hlegW ?_
-        let Γ3 := (.bits (target.widenWidth n), VarKind.normal) :: Γ2
-        refine isLegal_let_op2_normal target (.shl (.bits (target.widenWidth n)))
-          (.var (Γ.length + 1)) (.imm _) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) (hvt.2.1.mono (hExt2.trans (CtxExtends.cons _ _)))
-            hlegW hlegW ?_
-        let Γ4 := (.bits (target.widenWidth n), VarKind.normal) :: Γ3
-        refine isLegal_let_op2_normal target (.or (.bits (target.widenWidth n))) (.var Γ2.length)
-          (.var Γ3.length) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw])
-            ((ArgNormal.head target Γ2 hlegW).mono (CtxExtends.cons _ _))
-          (ArgNormal.head target Γ3 hlegW) hlegW ?_
-        let Γ5 := (.bits (target.widenWidth n), VarKind.normal) :: Γ4
-        have h15 : CtxExtends Γ Γ5 :=
-          h1.trans
-          (hExt2.trans
-          ((CtxExtends.cons _ _).trans ((CtxExtends.cons _ _).trans (CtxExtends.cons _ _))))
-        refine emitMaskToN_isLegal target hw (.var Γ4.length) (ArgNormal.head target Γ4 hlegW)
-          fun Γ6 hi hExt6 hhi => ?_
-        have hlo' :=
-          hlo.mono
-          ((CtxExtends.cons _ _).trans
-          ((CtxExtends.cons _ _).trans ((CtxExtends.cons _ _).trans hExt6)))
-        exact hcont2 k hk Γ6 (lo, ()) (hi, ()) (h15.trans hExt6) ⟨hlo', trivial⟩ ⟨hhi, trivial⟩
-  | smulw n =>
-    rcases args₂ with ⟨a, b, ⟨⟩⟩
-    have ha := (legalArg_isNormal hc hsupp (ArgRel_pair hargs).1).1
-    have hb := (legalArg_isNormal hc hsupp (ArgRel_pair hargs).2).1
-    have hw := widenWidth_mem_of_supports hsupp
-    have hwpos : 0 < target.widenWidth n := (valid_bitWidth_spec hv hw).1
-    have hlegW : target.isLegalTy (.bits (target.widenWidth n)) = true := by
-      simpa [LegalTarget.isLegalTy] using hw
-    simp only [legalOp]
-    by_cases hn0 : (n == 0) = true
-    · simp only [hn0, ↓reduceIte]
-      exact hcont2 k hk Γ (.imm _, ()) (.imm _, ()) (CtxExtends.refl Γ) ⟨hlegW, trivial⟩
-        ⟨hlegW, trivial⟩
-    · simp only [hn0, Bool.false_eq_true, ↓reduceIte]
-      by_cases hnw : (n == target.widenWidth n) = true
-      · simp only [hnw, ↓reduceIte]
-        refine isLegal_let_op2_2res target (.smulw (target.widenWidth n)) (legalArg target a).1
-          (legalArg target b).1 _ rfl
-          (by simp [LegalTarget.isLegalOp, hw, hwpos]) ha hb hlegW hlegW ?_
-        have hvt :=
-          ArgsNormal_varsTup_levels target
-          [.bits (target.widenWidth n), .bits (target.widenWidth n)] Γ
-          (by simp [LegalTarget.isLegalSig, hlegW])
-        exact hcont2 k hk _ (.var Γ.length, ()) (.var (Γ.length + 1), ())
-          (CtxExtends.pushNormal _ _)
-          ⟨hvt.1, trivial⟩ ⟨hvt.2.1, trivial⟩
-      · simp only [hnw, Bool.false_eq_true, ↓reduceIte]
-        refine emitSextToW_isLegal target hw (legalArg target a).1 ha fun Γa sa hExta hsa => ?_
-        refine emitSextToW_isLegal target hw ((legalArg target b).1) (hb.mono hExta) fun Γb sb hExtb
-          hsb => ?_
-        have hab := hExta.trans hExtb
-        refine isLegal_let_op2_2res target (.smulw (target.widenWidth n)) sa sb _ rfl
-          (by simp [LegalTarget.isLegalOp, hw, hwpos]) (hsa.mono hExtb) hsb hlegW hlegW ?_
-        let Γ1 := pushNormal [.bits (target.widenWidth n), .bits (target.widenWidth n)] Γb
-        have h1 : CtxExtends Γ Γ1 := hab.trans (CtxExtends.pushNormal _ _)
-        have hvt :=
-          ArgsNormal_varsTup_levels target
-          [.bits (target.widenWidth n), .bits (target.widenWidth n)] Γb
-          (by simp [LegalTarget.isLegalSig, hlegW])
-        refine emitMaskToN_isLegal target hw (.var Γb.length) hvt.1 fun Γ2 lo hExt2 hlo => ?_
-        refine isLegal_let_op2_normal target (.lshr (.bits (target.widenWidth n))) (.var Γb.length)
-          (.imm _) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) (hvt.1.mono hExt2) hlegW hlegW ?_
-        let Γ3 := (.bits (target.widenWidth n), VarKind.normal) :: Γ2
-        refine isLegal_let_op2_normal target (.shl (.bits (target.widenWidth n)))
-          (.var (Γb.length + 1)) (.imm _) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw]) (hvt.2.1.mono (hExt2.trans (CtxExtends.cons _ _)))
-            hlegW hlegW ?_
-        let Γ4 := (.bits (target.widenWidth n), VarKind.normal) :: Γ3
-        refine isLegal_let_op2_normal target (.or (.bits (target.widenWidth n))) (.var Γ2.length)
-          (.var Γ3.length) _ rfl
-          (by simp [LegalTarget.isLegalOp, hw])
-            ((ArgNormal.head target Γ2 hlegW).mono (CtxExtends.cons _ _))
-          (ArgNormal.head target Γ3 hlegW) hlegW ?_
-        let Γ5 := (.bits (target.widenWidth n), VarKind.normal) :: Γ4
-        have h15 : CtxExtends Γ Γ5 :=
-          h1.trans
-          (hExt2.trans
-          ((CtxExtends.cons _ _).trans ((CtxExtends.cons _ _).trans (CtxExtends.cons _ _))))
-        refine emitMaskToN_isLegal target hw (.var Γ4.length) (ArgNormal.head target Γ4 hlegW)
-          fun Γ6 hi hExt6 hhi => ?_
-        have hlo' :=
-          hlo.mono
-          ((CtxExtends.cons _ _).trans
-          ((CtxExtends.cons _ _).trans ((CtxExtends.cons _ _).trans hExt6)))
-        exact hcont2 k hk Γ6 (lo, ()) (hi, ()) (h15.trans hExt6) ⟨hlo', trivial⟩ ⟨hhi, trivial⟩
+        first
+        | exact legalOp_mulw_tail_isLegal target (CtxExtends.refl Γ) hw hlegW
+            (.umulw (target.widenWidth n)) rfl (by simp [LegalTarget.isLegalOp, hw, hwpos])
+            (legalArg target a).1 (legalArg target b).1 ha hb _ (hcont2 k hk)
+        | (refine emitSextToW_isLegal target hw (legalArg target a).1 ha fun Γa sa hExta hsa => ?_
+           refine emitSextToW_isLegal target hw (legalArg target b).1 (hb.mono hExta)
+             fun Γb sb hExtb hsb => ?_
+           exact legalOp_mulw_tail_isLegal target (hExta.trans hExtb) hw hlegW
+             (.smulw (target.widenWidth n)) rfl (by simp [LegalTarget.isLegalOp, hw, hwpos])
+             sa sb (hsa.mono hExtb) hsb _ (hcont2 k hk))
   | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | mkpair _ _ | unpair _ _
   | bitcast _ _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2
   | sha256msg1 | sha256msg2 | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _
