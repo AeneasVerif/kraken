@@ -94,13 +94,8 @@ public inductive ByteSteps (img : CodeImage) (baseAddr : Int64) :
 public theorem byte_eventually_exists_steps {img : CodeImage} {baseAddr : Int64}
     {P : MachineState → Prop} {st₀ : MachineState}
     (hev : Eventually (byteStep1 img baseAddr) P st₀) :
-    ∃ st', ByteSteps img baseAddr st₀ st' ∧ P st' := by
-  induction hev with
-  | done s hp => exact ⟨s, .refl s, hp⟩
-  | step s _ hs _ ih =>
-    obtain ⟨m, hr, hmid⟩ := byteStepRel_exists hs
-    obtain ⟨st', hsteps, hp⟩ := ih m hmid
-    exact ⟨st', .step hr hsteps, hp⟩
+    ∃ st', ByteSteps img baseAddr st₀ st' ∧ P st' :=
+  custom_eventually_exists_steps ByteSteps.refl ByteSteps.step byteStepRel_exists hev
 
 private theorem stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
     (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
@@ -119,30 +114,20 @@ public theorem byte_stepRel_stutter_of_ra_outside {img : CodeImage} {baseAddr ra
   rw [stepB_done_of_ra_outside hra hpc]
   simp [x64EffectsReach]
 
-private theorem byteSteps_stutter_of_pc_eq {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st st' : MachineState}
-    (hsteps : ByteSteps img baseAddr st st') (hpc : st.pc = ra) : st' = st := by
-  induction hsteps with
-  | refl _ => rfl
-  | step hs _ ih =>
-    have heq := (byte_stepRel_stutter_of_ra_outside hra _ _ hpc).mp hs
-    subst heq; exact ih hpc
+private theorem byteSteps_to_steps {img : CodeImage} {baseAddr : Int64} {st st' : MachineState}
+    (h : ByteSteps img baseAddr st st') :
+    Steps (fun (_ : Unit) => byteStepRel img baseAddr) () st st' := by
+  induction h with
+  | refl _ => exact .refl _
+  | step hr _ ih => exact .step hr ih
 
 public theorem byte_eventually_sound_at_ra {img : CodeImage} {baseAddr ra : Int64}
     (hra : RaOutsideImage baseAddr img.text.size ra) {P : MachineState → Prop}
     {st₀ st' : MachineState}
     (hev : Eventually (byteStep1 img baseAddr) (fun st => st.pc = ra ∧ P st) st₀)
-    (hsteps : ByteSteps img baseAddr st₀ st') (hpc : st'.pc = ra) : P st' := by
-  induction hev with
-  | done s hp =>
-    have heq := byteSteps_stutter_of_pc_eq hra hsteps hp.1
-    rw [heq]; exact hp.2
-  | step _ _ hs _ ih =>
-    cases hsteps with
-    | refl =>
-      have hstut := (byte_stepRel_stutter_of_ra_outside hra st' st' hpc).mpr rfl
-      exact ih st' (byteStepRel_sound hs hstut) (.refl st')
-    | step hsr hrest => exact ih _ (byteStepRel_sound hs hsr) hrest
+    (hsteps : ByteSteps img baseAddr st₀ st') (hpc : st'.pc = ra) : P st' :=
+  custom_eventually_sound_at_ra byteSteps_to_steps byteStepRel_sound
+    (byte_stepRel_stutter_of_ra_outside hra) hev hsteps hpc
 
 /-! ## 2. Closed Host-Free Byte-Fetching Semantics `byteSem : NativeSem` -/
 
@@ -336,16 +321,11 @@ private theorem directivesInterp_inert_of_size_zero (h : _root_.Host)
   simpa only [List.append_nil, _root_.Directives.interp] using h1
 
 private theorem eventually_host_pc_eq_of_step_done [Layout] {e : _root_.Executable}
-    {ra : Int64} {P : MachineState → Prop} (hP : ∀ st, P st → st.pc = ra) :
-    ∀ {st : MachineState}, Eventually (step1 e) P st →
-      _root_.Executable.step e st .done = .done st → st.pc = ra
-  | _, .done _ hp, _ => hP _ hp
-  | st, .step _ Q hs hcont, hdone => by
-    have hq : Q st := by
-      change (_root_.Executable.step e st .done).All Q at hs
-      rw [hdone] at hs
-      exact hs
-    exact eventually_host_pc_eq_of_step_done hP (hcont st hq) hdone
+    {ra : Int64} {P : MachineState → Prop} (hP : ∀ st, P st → st.pc = ra)
+    {st : MachineState} (hev : Eventually (step1 e) P st)
+    (hdone : _root_.Executable.step e st .done = .done st) : st.pc = ra :=
+  eventually_pc_eq_of_step_done hP hev fun {Q} hs => by
+    change (_root_.Executable.step e st .done).All Q at hs; rwa [hdone] at hs
 
 private theorem host_addrOf_eq_base_add
     {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr} {img : CodeImage}
@@ -530,30 +510,6 @@ private theorem stepB_eq_host_step_of_pos_dir
         · rename_i hr; exact absurd hinRange hr
       exact hleft.trans (hinterp'.symm.trans hright.symm)
 
-private theorem mem_takeWhile_pred {α : Type _} (p : α → Bool) {xs : List α} {x : α}
-    (hx : x ∈ xs.takeWhile p) : p x = true ∧ x ∈ xs := by
-  induction xs with
-  | nil => cases hx
-  | cons y ys ih =>
-    simp only [List.takeWhile_cons] at hx
-    cases hp : p y <;> rw [hp] at hx
-    · simp at hx
-    · simp only [↓reduceIte, List.mem_cons] at hx
-      rcases hx with rfl | hx
-      · exact ⟨hp, List.mem_cons_self⟩
-      · obtain ⟨hpx, hmem⟩ := ih hx
-        exact ⟨hpx, List.mem_cons_of_mem _ hmem⟩
-
-private theorem mem_dropWhile_mem {α : Type _} (p : α → Bool) {xs : List α} {x : α}
-    (hx : x ∈ xs.dropWhile p) : x ∈ xs := by
-  induction xs with
-  | nil => cases hx
-  | cons y ys ih =>
-    simp only [List.dropWhile_cons] at hx
-    cases hp : p y <;> rw [hp] at hx
-    · exact hx
-    · exact List.mem_cons_of_mem _ (ih hx)
-
 private theorem stepB_eq_host_step_of_eventually
     {img : CodeImage} {baseAddr ra : Int64} {h : _root_.Host}
     (hload : X64V2CodeLoaded XedKrakenDecodeRel img baseAddr h)
@@ -638,16 +594,17 @@ private theorem eventually_byte_of_eventually_host
     (hra : RaOutsideImage baseAddr img.text.size ra)
     {P : MachineState → Prop} (hP : ∀ st, P st → st.pc = ra)
     {st₀ : MachineState} (hev : Eventually (@step1 h.layout (@Host.exe h)) P st₀) :
-    Eventually (byteStep1 img baseAddr) P st₀ := by
-  induction hev with
-  | done s hp => exact .done s hp
-  | step s Q hs hcont ih =>
-    have heq := stepB_eq_host_step_of_eventually hload hno hra hP (.step s Q hs hcont)
-    have hs' : byteStep1 img baseAddr s Q := by
-      unfold byteStep1
-      rw [← heq]
-      exact hs
-    exact .step s Q hs' (fun st₁ hq => ih st₁ hq)
+    Eventually (byteStep1 img baseAddr) P st₀ :=
+  eventually_of_step_sim (fun s Q hevs hs => by
+    unfold byteStep1
+    rwa [← stepB_eq_host_step_of_eventually hload hno hra hP hevs]) hev
+
+private theorem x64Steps_to_steps {h : _root_.Host} {st st' : MachineState}
+    (hs : X64Steps h st st') :
+    Steps (fun (_ : Unit) => @x64StepRel h.layout (@Host.exe h)) () st st' := by
+  induction hs with
+  | refl _ => exact .refl _
+  | step hr _ ih => exact .step hr ih
 
 private theorem x64Steps_of_byteSteps
     {img : CodeImage} {baseAddr ra : Int64} {h : _root_.Host}
@@ -658,24 +615,19 @@ private theorem x64Steps_of_byteSteps
     {st₀ st' : MachineState}
     (hbsteps : ByteSteps img baseAddr st₀ st')
     (hev : Eventually (@step1 h.layout (@Host.exe h)) P st₀) :
-    X64Steps h st₀ st' := by
-  induction hbsteps with
-  | refl s => exact .refl s
-  | @step s st₁ st₂ hb hrest ih =>
-    have heq := stepB_eq_host_step_of_eventually hload hno hra hP hev
-    have hrel : @x64StepRel h.layout (@Host.exe h) s st₁ := by
+    X64Steps h st₀ st' :=
+  steps_transfer_of_eventually (BSteps1 := ByteSteps img baseAddr) (BSteps2 := X64Steps h)
+    (relA := @x64StepRel h.layout (@Host.exe h))
+    byteSteps_to_steps Steps.refl Steps.step hP
+    (fun hs hr => @x64StepRel_sound h.layout (@Host.exe h) _ _ _ hs hr)
+    (byte_stepRel_stutter_of_ra_outside hra)
+    (fun hevs hb => show @x64StepRel h.layout (@Host.exe h) _ _ by
       unfold x64StepRel
-      rw [heq]
-      exact hb
-    have hev₁ : Eventually (@step1 h.layout (@Host.exe h)) P st₁ := by
-      cases hev with
-      | done _ hp =>
-        have hstut := (byte_stepRel_stutter_of_ra_outside hra _ _ (hP _ hp)).mp hb
-        subst hstut
-        exact .done _ hp
-      | step _ Q hs hcont =>
-        exact hcont st₁ (@x64StepRel_sound h.layout (@Host.exe h) s st₁ Q hs hrel)
-    exact .step hrel (ih hev₁)
+      rwa [stepB_eq_host_step_of_eventually hload hno hra hP hevs])
+    (fun hevs hb => show @x64StepRel h.layout (@Host.exe h) _ _ by
+      unfold x64StepRel
+      rwa [stepB_eq_host_step_of_eventually hload hno hra hP hevs])
+    hbsteps hev
 
 private theorem byteSteps_of_x64Steps
     {img : CodeImage} {baseAddr ra : Int64} {h : _root_.Host}
@@ -686,24 +638,17 @@ private theorem byteSteps_of_x64Steps
     {st₀ st' : MachineState}
     (hsteps : X64Steps h st₀ st')
     (hev : Eventually (@step1 h.layout (@Host.exe h)) P st₀) :
-    ByteSteps img baseAddr st₀ st' := by
-  induction hsteps with
-  | refl s => exact .refl s
-  | @step s st₁ st₂ hrel hrest ih =>
-    have heq := stepB_eq_host_step_of_eventually hload hno hra hP hev
-    have hb : byteStepRel img baseAddr s st₁ := by
+    ByteSteps img baseAddr st₀ st' :=
+  steps_transfer_of_eventually (BSteps1 := X64Steps h) (BSteps2 := ByteSteps img baseAddr)
+    (relA := @x64StepRel h.layout (@Host.exe h))
+    x64Steps_to_steps ByteSteps.refl ByteSteps.step hP
+    (fun hs hr => @x64StepRel_sound h.layout (@Host.exe h) _ _ _ hs hr)
+    (x64_stepRel_stutter_of_ra_outside hload hra)
+    (fun hevs hrel => by
       unfold byteStepRel
-      rw [← heq]
-      exact hrel
-    have hev₁ : Eventually (@step1 h.layout (@Host.exe h)) P st₁ := by
-      cases hev with
-      | done _ hp =>
-        have hstut := (x64_stepRel_stutter_of_ra_outside hload hra _ _ (hP _ hp)).mp hrel
-        subst hstut
-        exact .done _ hp
-      | step _ Q hs hcont =>
-        exact hcont st₁ (@x64StepRel_sound h.layout (@Host.exe h) s st₁ Q hs hrel)
-    exact .step hb (ih hev₁)
+      rwa [← stepB_eq_host_step_of_eventually hload hno hra hP hevs])
+    (fun _ hrel => hrel)
+    hsteps hev
 
 /-- **PR-12 / PR-17 Specification Bridge (`<= std3`):** any `CodeImage.Spec` under
 `x64V2HostNativeSem XedKrakenDecodeRel hostOf maxNativeStack` on an image with `< 2^63` text bytes

@@ -256,6 +256,14 @@ theorem armWp_cons [Host] {d : Directive} {p : _root_.Program}
     _root_.Program.wp (d :: p) Q E s :=
   _root_.Program.wp_cons (_root_.Program.wp_mono hp (fun _ _ he => he) hd)
 
+theorem arm_wp_step_dir [Host] {E : Int64 → MachineData → Prop}
+    {dir : Directive} {rest : _root_.Program} {s : MachineData}
+    {P Q : MachineData → Prop}
+    (hd : armDirFallsTo dir s P)
+    (hk : ∀ s', P s' → _root_.Program.wp rest Q E s') :
+    _root_.Program.wp (dir :: rest) Q E s :=
+  armWp_cons (armDirFallsTo_wp hd) hk
+
 theorem armWp_append [Host] {p q : _root_.Program}
     {Qp Q : MachineData → Prop} {E : Int64 → MachineData → Prop} {s : MachineData}
     (hp : _root_.Program.wp p Qp E s) (hq : ∀ s', Qp s' → _root_.Program.wp q Q E s') :

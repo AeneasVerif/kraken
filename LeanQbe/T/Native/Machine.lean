@@ -140,6 +140,106 @@ public theorem eventually_sound_at_ra {E S Addr : Type}
     | refl => exact ih st' (hsound hs ((hstutter st' st' hpc).mpr rfl)) (.refl st')
     | step hsr hrest => exact ih _ (hsound hs hsr) hrest
 
+public theorem int64_add_ofNat_zero (x : Int64) : x + Int64.ofNat 0 = x := by
+  apply Int64.toBitVec_inj.mp
+  simp
+
+public theorem mem_takeWhile_pred {α : Type _} (p : α → Bool) {xs : List α} {x : α}
+    (hx : x ∈ xs.takeWhile p) : p x = true ∧ x ∈ xs := by
+  induction xs with
+  | nil => cases hx
+  | cons y ys ih =>
+    simp only [List.takeWhile_cons] at hx
+    cases hp : p y <;> rw [hp] at hx
+    · simp at hx
+    · simp only [↓reduceIte, List.mem_cons] at hx
+      rcases hx with rfl | hx
+      · exact ⟨hp, List.mem_cons_self⟩
+      · obtain ⟨hpx, hmem⟩ := ih hx
+        exact ⟨hpx, List.mem_cons_of_mem _ hmem⟩
+
+public theorem mem_dropWhile_mem {α : Type _} (p : α → Bool) {xs : List α} {x : α}
+    (hx : x ∈ xs.dropWhile p) : x ∈ xs := by
+  induction xs with
+  | nil => cases hx
+  | cons y ys ih =>
+    simp only [List.dropWhile_cons] at hx
+    cases hp : p y <;> rw [hp] at hx
+    · exact hx
+    · exact List.mem_cons_of_mem _ (ih hx)
+
+public theorem eventually_pc_eq_of_step_done {S Addr : Type}
+    {step1 : S → (S → Prop) → Prop} {pc : S → Addr} {ra : Addr} {P : S → Prop}
+    (hP : ∀ st, P st → pc st = ra) :
+    ∀ {st : S}, Eventually step1 P st → (∀ {Q}, step1 st Q → Q st) → pc st = ra
+  | _, .done _ hp, _ => hP _ hp
+  | st, .step _ _ hs hcont, hdone =>
+    eventually_pc_eq_of_step_done hP (hcont st (hdone hs)) hdone
+
+public theorem eventually_of_step_sim {S : Type}
+    {stepA stepB : S → (S → Prop) → Prop} {P : S → Prop}
+    (hsim : ∀ s Q, Eventually stepA P s → stepA s Q → stepB s Q)
+    {st₀ : S} (hev : Eventually stepA P st₀) : Eventually stepB P st₀ := by
+  induction hev with
+  | done s hp => exact .done s hp
+  | step s Q hs hcont ih => exact .step s Q (hsim s Q (.step s Q hs hcont) hs) ih
+
+public theorem custom_eventually_exists_steps {S : Type}
+    {step1 : S → (S → Prop) → Prop} {stepRel BSteps : S → S → Prop}
+    (brefl : ∀ s, BSteps s s)
+    (bstep : ∀ {s s₁ s₂}, stepRel s s₁ → BSteps s₁ s₂ → BSteps s s₂)
+    (hexists : ∀ {s P}, step1 s P → ∃ st', stepRel s st' ∧ P st')
+    {P : S → Prop} {st₀ : S} (hev : Eventually step1 P st₀) :
+    ∃ st', BSteps st₀ st' ∧ P st' := by
+  have h : ∃ st', Steps (fun (_ : Unit) => stepRel) () st₀ st' ∧ P st' :=
+    eventually_exists_steps (step1 := fun _ => step1) (stepRel := fun _ => stepRel)
+      (fun hs => hexists hs) hev
+  rcases h with ⟨st', hsteps, hp⟩
+  refine ⟨st', ?_, hp⟩
+  clear hev hp
+  induction hsteps with
+  | refl s => exact brefl s
+  | step hr _ ih => exact bstep hr ih
+
+public theorem custom_eventually_sound_at_ra {S Addr : Type}
+    {step1 : S → (S → Prop) → Prop} {stepRel BSteps : S → S → Prop} {pc : S → Addr}
+    (toSteps : ∀ {s s'}, BSteps s s' → Steps (fun (_ : Unit) => stepRel) () s s')
+    (hsound : ∀ {s st' P}, step1 s P → stepRel s st' → P st')
+    {ra : Addr} (hstut : ∀ st st', pc st = ra → (stepRel st st' ↔ st' = st))
+    {P : S → Prop} {st₀ st' : S}
+    (hev : Eventually step1 (fun st => pc st = ra ∧ P st) st₀)
+    (hb : BSteps st₀ st') (hpc : pc st' = ra) : P st' :=
+  eventually_sound_at_ra (step1 := fun _ => step1) (stepRel := fun _ => stepRel)
+    (fun hs hr => hsound hs hr) hstut hev (toSteps hb) hpc
+
+public theorem steps_transfer_of_eventually {S Addr : Type}
+    {step1A : S → (S → Prop) → Prop} {relA rel1 rel2 BSteps1 BSteps2 : S → S → Prop}
+    {pc : S → Addr} {ra : Addr} {P : S → Prop}
+    (toSteps1 : ∀ {s s'}, BSteps1 s s' → Steps (fun (_ : Unit) => rel1) () s s')
+    (b2refl : ∀ s, BSteps2 s s)
+    (b2step : ∀ {s s₁ s₂}, rel2 s s₁ → BSteps2 s₁ s₂ → BSteps2 s s₂)
+    (hP : ∀ st, P st → pc st = ra)
+    (hsoundA : ∀ {s st' Q}, step1A s Q → relA s st' → Q st')
+    (hstut1 : ∀ st st', pc st = ra → (rel1 st st' ↔ st' = st))
+    (h12 : ∀ {s st'}, Eventually step1A P s → rel1 s st' → rel2 s st')
+    (h1A : ∀ {s st'}, Eventually step1A P s → rel1 s st' → relA s st')
+    {st₀ st' : S} (hb : BSteps1 st₀ st') (hev : Eventually step1A P st₀) :
+    BSteps2 st₀ st' := by
+  have hst := toSteps1 hb
+  clear hb
+  induction hst with
+  | refl s => exact b2refl s
+  | @step s st₁ st₂ h1 _ ih =>
+    have h2 : rel2 s st₁ := h12 hev h1
+    have hev₁ : Eventually step1A P st₁ := by
+      cases hev with
+      | done _ hp =>
+        have hstut := (hstut1 _ _ (hP _ hp)).mp h1
+        subst hstut; exact .done _ hp
+      | step _ Q hs hcont =>
+        exact hcont st₁ (hsoundA hs (h1A (.step _ Q hs hcont) h1))
+    exact b2step h2 (ih hev₁)
+
 /-! ## 2. Shared Loader-Level `ImageOk` -/
 
 /-- Loader-level validity of `img` for the entry points `exports`: the text is smaller than

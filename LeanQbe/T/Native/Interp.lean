@@ -26,22 +26,6 @@ namespace LeanQbe.T.Native
 
 open LeanQbe.T
 
-private theorem ite_true_of {α : Type} {c : Prop} [Decidable c] {a b : α} (h : c) :
-    (if c then a else b) = a := by
-  split <;> first | rfl | contradiction
-
-private theorem ite_false_of {α : Type} {c : Prop} [Decidable c] {a b : α} (h : ¬c) :
-    (if c then a else b) = b := by
-  split <;> first | contradiction | rfl
-
-private theorem dite_true_of {α : Type} {c : Prop} [Decidable c] {f : c → α} {g : ¬c → α}
-    (h : c) : (if h' : c then f h' else g h') = f h := by
-  split <;> first | rfl | contradiction
-
-private theorem dite_false_of {α : Type} {c : Prop} [Decidable c] {f : c → α} {g : ¬c → α}
-    (h : ¬c) : (if h' : c then f h' else g h') = g h := by
-  split <;> first | contradiction | rfl
-
 /-! ## 1. Spec-Level Call Execution & `Mem 64` Output Read-Back -/
 
 @[expose] public def readOutsMemLoop (m : Mem 64)
@@ -480,127 +464,143 @@ private theorem specPushTBlocks_append {rs : List Ty} :
     rw [specPushTBlocks_append bs (⟨ts, b⟩ :: acc), specPushTBlocks_append bs [⟨ts, b⟩]]
     simp only [List.append_assoc, List.singleton_append]
 
-private def mkSpecJs (fm : FlatModule) (fuel : Nat) {rs : List Ty} (Q : Post rs) (X : XPost)
+private def mkFrameJs {rs : List Ty}
+    (mkJ : List (GroupFrame rs) → List ((t : Ty) × Val t) → {ts : List Ty} →
+      TFlat rs → Cont ts)
     {sig : List (List Ty)} (bodies : TBlocks rs sig)
     (frame_ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t)) :
     Tup Cont sig :=
   match sig, bodies with
   | [], .nil => ()
-  | _ :: _, .cons b bs =>
-      (fun xs m' => ∀ f ≤ fuel, SpecOk Q X (specInterpFlat fm f frame_ls (pushTup xs vs) b m'),
-       mkSpecJs fm fuel Q X bs frame_ls vs)
+  | ts :: _, .cons b bs => (mkJ frame_ls vs (ts := ts) b, mkFrameJs mkJ bs frame_ls vs)
 
-public inductive SpecFrameEntriesRel (fm : FlatModule) (fuel : Nat) {rs : List Ty}
-    (Q : Post rs) (X : XPost) (ls_tgt : List (GroupFrame rs)) (vs_saved : List ((t : Ty) × Val t)) :
+public inductive FrameEntriesRelP {rs : List Ty}
+    (Pred : List (GroupFrame rs) → List ((t : Ty) × Val t) → {ts : List Ty} →
+      TFlat rs → Cont ts → Prop)
+    (ls_tgt : List (GroupFrame rs)) (vs_saved : List ((t : Ty) × Val t)) :
     List ((_ts : List Ty) × TFlat rs) → List ((ts : List Ty) × Cont ts) → Prop
-  | nil : SpecFrameEntriesRel fm fuel Q X ls_tgt vs_saved [] []
+  | nil : FrameEntriesRelP Pred ls_tgt vs_saved [] []
   | cons {ts : List Ty} (b : TFlat rs) (J : Cont ts)
       {entries : List ((_ts : List Ty) × TFlat rs)} {seg : List ((ts : List Ty) × Cont ts)} :
-      (∀ f ≤ fuel, ∀ xs m', J xs m' →
-        SpecOk Q X (specInterpFlat fm f ls_tgt (pushTup xs vs_saved) b m')) →
-      SpecFrameEntriesRel fm fuel Q X ls_tgt vs_saved entries seg →
-      SpecFrameEntriesRel fm fuel Q X ls_tgt vs_saved (⟨ts, b⟩ :: entries) (⟨ts, J⟩ :: seg)
+      Pred ls_tgt vs_saved b J →
+      FrameEntriesRelP Pred ls_tgt vs_saved entries seg →
+      FrameEntriesRelP Pred ls_tgt vs_saved (⟨ts, b⟩ :: entries) (⟨ts, J⟩ :: seg)
 
-private theorem specFrameEntriesRel_mono {fm : FlatModule} {fuel fuel' : Nat} (hle : fuel ≤ fuel')
-    {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem frameEntriesRelP_map {rs : List Ty}
+    {P₁ P₂ : List (GroupFrame rs) → List ((t : Ty) × Val t) → {ts : List Ty} →
+      TFlat rs → Cont ts → Prop}
     {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
+    (hmap : ∀ {ts : List Ty} (b : TFlat rs) (J : Cont ts),
+      P₁ ls_tgt vs_saved b J → P₂ ls_tgt vs_saved b J)
     {entries : List ((_ts : List Ty) × TFlat rs)} {seg : List ((ts : List Ty) × Cont ts)}
-    (h : SpecFrameEntriesRel fm fuel' Q X ls_tgt vs_saved entries seg) :
-    SpecFrameEntriesRel fm fuel Q X ls_tgt vs_saved entries seg := by
+    (h : FrameEntriesRelP P₁ ls_tgt vs_saved entries seg) :
+    FrameEntriesRelP P₂ ls_tgt vs_saved entries seg := by
   induction h with
   | nil => exact .nil
-  | cons b J hJ _ ih => exact .cons b J (fun f hf => hJ f (Nat.le_trans hf hle)) ih
+  | cons b J hJ _ ih => exact .cons b J (hmap b J hJ) ih
 
-private theorem specFrameEntriesRel_append {fm : FlatModule} {fuel : Nat} {rs : List Ty}
-    {Q : Post rs} {X : XPost} {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
+private theorem frameEntriesRelP_append {rs : List Ty}
+    {Pred : List (GroupFrame rs) → List ((t : Ty) × Val t) → {ts : List Ty} →
+      TFlat rs → Cont ts → Prop}
+    {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
     {e1 e2 : List ((_ts : List Ty) × TFlat rs)} {s1 s2 : List ((ts : List Ty) × Cont ts)}
-    (h1 : SpecFrameEntriesRel fm fuel Q X ls_tgt vs_saved e1 s1)
-    (h2 : SpecFrameEntriesRel fm fuel Q X ls_tgt vs_saved e2 s2) :
-    SpecFrameEntriesRel fm fuel Q X ls_tgt vs_saved (e1 ++ e2) (s1 ++ s2) := by
+    (h1 : FrameEntriesRelP Pred ls_tgt vs_saved e1 s1)
+    (h2 : FrameEntriesRelP Pred ls_tgt vs_saved e2 s2) :
+    FrameEntriesRelP Pred ls_tgt vs_saved (e1 ++ e2) (s1 ++ s2) := by
   induction h1 generalizing e2 s2 with
   | nil => exact h2
   | cons b J hJ _ ih => simp only [List.cons_append]; exact .cons b J hJ (ih h2)
 
-private theorem specFrameEntriesRel_ofTBlocks (fm : FlatModule) (fuel : Nat) {rs : List Ty}
-    (Q : Post rs) (X : XPost) (frame_ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t)) :
+private theorem frameEntriesRelP_ofTBlocks {rs : List Ty}
+    {Pred : List (GroupFrame rs) → List ((t : Ty) × Val t) → {ts : List Ty} →
+      TFlat rs → Cont ts → Prop}
+    (mkJ : List (GroupFrame rs) → List ((t : Ty) × Val t) → {ts : List Ty} →
+      TFlat rs → Cont ts)
+    (hmk : ∀ ls vs {ts : List Ty} (b : TFlat rs),
+      Pred ls vs (ts := ts) b (mkJ ls vs (ts := ts) b))
+    (frame_ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t)) :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
-    SpecFrameEntriesRel fm fuel Q X frame_ls vs
-      (specPushTBlocks bodies []) (pushTup (mkSpecJs fm fuel Q X bodies frame_ls vs) [])
+    FrameEntriesRelP Pred frame_ls vs
+      (specPushTBlocks bodies []) (pushTup (mkFrameJs mkJ bodies frame_ls vs) [])
   | [], .nil => .nil
   | ts :: _, .cons b bs => by
-    change SpecFrameEntriesRel fm fuel Q X frame_ls vs
-      (specPushTBlocks bs [⟨ts, b⟩]) (pushTup (mkSpecJs fm fuel Q X bs frame_ls vs) [⟨ts, _⟩])
+    change FrameEntriesRelP Pred frame_ls vs
+      (specPushTBlocks bs [⟨ts, b⟩]) (pushTup (mkFrameJs mkJ bs frame_ls vs) [⟨ts, _⟩])
     rw [specPushTBlocks_append bs [⟨ts, b⟩],
-      pushTup_append (mkSpecJs fm fuel Q X bs frame_ls vs) [⟨ts, _⟩]]
-    exact specFrameEntriesRel_append
-      (specFrameEntriesRel_ofTBlocks fm fuel Q X frame_ls vs bs)
-      (.cons b _ (fun f hf xs m' hj => hj f hf) .nil)
+      pushTup_append (mkFrameJs mkJ bs frame_ls vs) [⟨ts, _⟩]]
+    exact frameEntriesRelP_append
+      (frameEntriesRelP_ofTBlocks mkJ hmk frame_ls vs bs)
+      (.cons b (mkJ frame_ls vs (ts := ts) b) (hmk frame_ls vs (ts := ts) b) .nil)
 
-private theorem specFrameEntriesRel_length {fm : FlatModule} {fuel : Nat} {rs : List Ty}
-    {Q : Post rs} {X : XPost} {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
+private theorem frameEntriesRelP_length {rs : List Ty}
+    {Pred : List (GroupFrame rs) → List ((t : Ty) × Val t) → {ts : List Ty} →
+      TFlat rs → Cont ts → Prop}
+    {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
     {entries : List ((_ts : List Ty) × TFlat rs)} {seg : List ((ts : List Ty) × Cont ts)}
-    (h : SpecFrameEntriesRel fm fuel Q X ls_tgt vs_saved entries seg) :
+    (h : FrameEntriesRelP Pred ls_tgt vs_saved entries seg) :
     entries.length = seg.length := by
-  induction h with
-  | nil => rfl
-  | cons _ _ _ _ ih => simp [ih]
+  induction h with | nil => rfl | cons _ _ _ _ ih => simp [ih]
 
-private theorem specFrameEntriesRel_listGet? {fm : FlatModule} {fuel : Nat} {rs : List Ty}
-    {Q : Post rs} {X : XPost} {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
+private theorem frameEntriesRelP_listGet? {rs : List Ty}
+    {Pred : List (GroupFrame rs) → List ((t : Ty) × Val t) → {ts : List Ty} →
+      TFlat rs → Cont ts → Prop}
+    {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
     {entries : List ((_ts : List Ty) × TFlat rs)} {seg : List ((ts : List Ty) × Cont ts)}
-    (hrel : SpecFrameEntriesRel fm fuel Q X ls_tgt vs_saved entries seg) :
+    (hrel : FrameEntriesRelP Pred ls_tgt vs_saved entries seg) :
     ∀ idx, match listGet? entries idx, listGet? seg idx with
-      | some ⟨ts, b⟩, some ⟨ts', J⟩ =>
-          ∃ h : ts = ts', ∀ f ≤ fuel, ∀ xs m', (h ▸ J) xs m' →
-            SpecOk Q X (specInterpFlat fm f ls_tgt (pushTup xs vs_saved) b m')
+      | some ⟨ts, b⟩, some ⟨ts', J⟩ => ∃ h : ts = ts', Pred ls_tgt vs_saved b (h ▸ J)
       | none, none => True
       | _, _ => False
   | 0 => by cases hrel with | nil => trivial | cons b J hJ _ => exact ⟨rfl, hJ⟩
   | idx + 1 => by
     cases hrel with
     | nil => trivial
-    | cons _ _ _ hrest => exact specFrameEntriesRel_listGet? hrest idx
+    | cons _ _ _ hrest => exact frameEntriesRelP_listGet? hrest idx
 
-public inductive SpecFramesRel (fm : FlatModule) (fuel : Nat) {rs : List Ty}
-    (Q : Post rs) (X : XPost) :
+public inductive FramesRelP {rs : List Ty}
+    (Pred : List (GroupFrame rs) → List ((t : Ty) × Val t) → {ts : List Ty} →
+      TFlat rs → Cont ts → Prop) :
     List (GroupFrame rs) → List ((ts : List Ty) × Cont ts) → Prop
-  | nil : SpecFramesRel fm fuel Q X [] []
+  | nil : FramesRelP Pred [] []
   | cons (frame : GroupFrame rs) (rest : List (GroupFrame rs))
       (seg : List ((ts : List Ty) × Cont ts)) (ls_d' : List ((ts : List Ty) × Cont ts)) :
-      SpecFrameEntriesRel fm fuel Q X (frame :: rest) frame.vs frame.entries seg →
-      SpecFramesRel fm fuel Q X rest ls_d' →
-      SpecFramesRel fm fuel Q X (frame :: rest) (seg ++ ls_d')
+      FrameEntriesRelP Pred (frame :: rest) frame.vs frame.entries seg →
+      FramesRelP Pred rest ls_d' →
+      FramesRelP Pred (frame :: rest) (seg ++ ls_d')
 
-private theorem specFramesRel_mono {fm : FlatModule} {fuel fuel' : Nat} (hle : fuel ≤ fuel')
-    {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem framesRelP_map {rs : List Ty}
+    {P₁ P₂ : List (GroupFrame rs) → List ((t : Ty) × Val t) → {ts : List Ty} →
+      TFlat rs → Cont ts → Prop}
+    (hmap : ∀ ls vs {ts : List Ty} (b : TFlat rs) (J : Cont ts),
+      P₁ ls vs b J → P₂ ls vs b J)
     {ls_i : List (GroupFrame rs)} {ls_d : List ((ts : List Ty) × Cont ts)}
-    (h : SpecFramesRel fm fuel' Q X ls_i ls_d) : SpecFramesRel fm fuel Q X ls_i ls_d := by
+    (h : FramesRelP P₁ ls_i ls_d) : FramesRelP P₂ ls_i ls_d := by
   induction h with
   | nil => exact .nil
   | cons frame rest seg ls_d' hEntries _ ih =>
-    exact .cons frame rest seg ls_d' (specFrameEntriesRel_mono hle hEntries) ih
+    exact .cons frame rest seg ls_d' (frameEntriesRelP_map (hmap _ _) hEntries) ih
 
-private theorem specFramesRel_lookup {fm : FlatModule} {fuel : Nat} {rs : List Ty}
-    {Q : Post rs} {X : XPost} {ls_i : List (GroupFrame rs)}
-    {ls_d : List ((ts : List Ty) × Cont ts)} (hrel : SpecFramesRel fm fuel Q X ls_i ls_d) :
+private theorem framesRelP_lookup {rs : List Ty}
+    {Pred : List (GroupFrame rs) → List ((t : Ty) × Val t) → {ts : List Ty} →
+      TFlat rs → Cont ts → Prop}
+    {ls_i : List (GroupFrame rs)} {ls_d : List ((ts : List Ty) × Cont ts)}
+    (hrel : FramesRelP Pred ls_i ls_d) :
     ∀ (ts : List Ty) (j : Nat) (j' : Cont ts),
     lookupL ls_d ts j = some j' →
     ∃ b vs_tgt ls_tgt,
-      specLookupLabel ls_i j = some ⟨ts, b, vs_tgt, ls_tgt⟩ ∧
-      (∀ f ≤ fuel, ∀ xs m', j' xs m' →
-        SpecOk Q X (specInterpFlat fm f ls_tgt (pushTup xs vs_tgt) b m')) := by
+      specLookupLabel ls_i j = some ⟨ts, b, vs_tgt, ls_tgt⟩ ∧ Pred ls_tgt vs_tgt b j' := by
   induction hrel with
   | nil => intro ts j j' hj; dsimp only [lookupL] at hj; contradiction
   | cons frame rest seg ls_d' hEntries _ ih =>
     intro ts j j' hj
-    have hlen : frame.entries.length = seg.length := specFrameEntriesRel_length hEntries
+    have hlen : frame.entries.length = seg.length := frameEntriesRelP_length hEntries
     dsimp only [specLookupLabel]
     by_cases hj_lt : j < frame.entries.length
     · rw [ite_true_of hj_lt]
       have hj_lt_seg : j < seg.length := hlen ▸ hj_lt
       unfold lookupL at hj
       rw [listGet?_append_left seg ls_d' j hj_lt_seg] at hj
-      have hget := specFrameEntriesRel_listGet? hEntries j
+      have hget := frameEntriesRelP_listGet? hEntries j
       cases hg1 : listGet? frame.entries j with
       | none =>
         cases hg2 : listGet? seg j with
@@ -627,19 +627,80 @@ private theorem specFramesRel_lookup {fm : FlatModule} {fuel : Nat} {rs : List T
       rw [hlen]
       exact ih ts (j - seg.length) j' hj
 
-private theorem closed_of_mkSpecJs (fm : FlatModule) (fuel : Nat) {rs : List Ty}
+@[reducible] public def SpecPred (fm : FlatModule) (fuel : Nat) {rs : List Ty}
+    (Q : Post rs) (X : XPost) (ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t))
+    {ts : List Ty} (b : TFlat rs) (J : Cont ts) : Prop :=
+  ∀ f ≤ fuel, ∀ xs m', J xs m' → SpecOk Q X (specInterpFlat fm f ls (pushTup xs vs) b m')
+
+private def specMkJ (fm : FlatModule) (fuel : Nat) {rs : List Ty} (Q : Post rs) (X : XPost)
+    (frame_ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t)) {ts : List Ty}
+    (b : TFlat rs) : Cont ts :=
+  fun xs m' => ∀ f ≤ fuel, SpecOk Q X (specInterpFlat fm f frame_ls (pushTup xs vs) b m')
+
+private def mkSpecJs (fm : FlatModule) (fuel : Nat) {rs : List Ty} (Q : Post rs) (X : XPost)
+    {sig : List (List Ty)} (bodies : TBlocks rs sig)
+    (frame_ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t)) :
+    Tup Cont sig :=
+  mkFrameJs (specMkJ fm fuel Q X) bodies frame_ls vs
+
+public abbrev SpecFrameEntriesRel (fm : FlatModule) (fuel : Nat) {rs : List Ty}
+    (Q : Post rs) (X : XPost) :=
+  FrameEntriesRelP (SpecPred fm fuel Q X)
+
+public abbrev SpecFramesRel (fm : FlatModule) (fuel : Nat) {rs : List Ty}
+    (Q : Post rs) (X : XPost) :=
+  FramesRelP (SpecPred fm fuel Q X)
+
+private theorem specFramesRel_mono {fm : FlatModule} {fuel fuel' : Nat} (hle : fuel ≤ fuel')
+    {rs : List Ty} {Q : Post rs} {X : XPost}
+    {ls_i : List (GroupFrame rs)} {ls_d : List ((ts : List Ty) × Cont ts)}
+    (h : SpecFramesRel fm fuel' Q X ls_i ls_d) : SpecFramesRel fm fuel Q X ls_i ls_d :=
+  framesRelP_map (fun _ _ {_} _ _ hJ f hf => hJ f (Nat.le_trans hf hle)) h
+
+private theorem closed_of_mkFrameJs {rs : List Ty}
+    (mkJ : List (GroupFrame rs) → List ((t : Ty) × Val t) → {ts : List Ty} →
+      TFlat rs → Cont ts)
     (Γ : Env) (Q : Post rs) (X : XPost) (frame_ls : List (GroupFrame rs))
     (vs : List ((t : Ty) × Val t)) (ls_d' : List ((ts : List Ty) × Cont ts)) :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
     (∀ {ts : List Ty} (b : TFlat rs) (xs : Tup Val ts) (m' : Mem 64),
       wp Γ Q X (denote Val Cont b (pushTup xs vs) ls_d') m' →
-      ∀ f ≤ fuel, SpecOk Q X (specInterpFlat fm f frame_ls (pushTup xs vs) b m')) →
-    Closed Γ Q X (denoteB Val Cont bodies vs ls_d') (mkSpecJs fm fuel Q X bodies frame_ls vs)
+      mkJ frame_ls vs b xs m') →
+    Closed Γ Q X (denoteB Val Cont bodies vs ls_d') (mkFrameJs mkJ bodies frame_ls vs)
   | [], .nil, _ => trivial
   | _ :: _, .cons b bs, hIH =>
-    ⟨fun xs m' hwp f hf => hIH b xs m' hwp f hf,
-     closed_of_mkSpecJs fm fuel Γ Q X frame_ls vs ls_d' bs
-       (fun b' xs m' hwp f hf => hIH b' xs m' hwp f hf)⟩
+    ⟨fun xs m' hwp => hIH b xs m' hwp,
+     closed_of_mkFrameJs mkJ Γ Q X frame_ls vs ls_d' bs hIH⟩
+
+private meta def mkHypLoc (nm : Lean.Name) :
+    Lean.TSyntax [`Lean.Parser.Tactic.locationWildcard, `Lean.Parser.Tactic.locationHyp] :=
+  ⟨Lean.Syntax.node .none ``Lean.Parser.Tactic.locationHyp
+    #[Lean.Syntax.node .none `null #[(Lean.mkIdent nm).raw]]⟩
+
+local syntax "tflat_wp_arg " ident ident " : " term : tactic
+macro_rules
+  | `(tactic| tflat_wp_arg $h:ident $v:ident : $e:term) => do
+    let hw := Lean.mkIdent `hwp
+    let loc := mkHypLoc `hwp
+    `(tactic| (
+      cases $h:ident : $e
+      · rw [$h:ident] at $loc; exact False.elim $hw
+      rename_i $v:ident
+      rw [$h:ident] at $loc
+      try dsimp only [wp] at $loc))
+
+local syntax "tflat_fuel_arg " ident ident " : " term : tactic
+macro_rules
+  | `(tactic| tflat_fuel_arg $h:ident $v:ident : $e:term) => do
+    let htId := Lean.mkIdent `ht
+    let loc := mkHypLoc `ht
+    `(tactic| (
+      cases $h:ident : $e
+      · rfl
+      rename_i $v:ident
+      rw [$h:ident] at $loc
+      try rw [$h:ident]
+      try dsimp only at $htId ⊢))
 
 public theorem specInterpFlat_sound (fm : FlatModule) (Γ : Env)
     (hEnv : FlatModuleEnvSound Γ fm) :
@@ -662,101 +723,73 @@ public theorem specInterpFlat_sound (fm : FlatModule) (Γ : Env)
       cases tf with
       | let_ op k =>
         dsimp only [denote] at hwp
-        cases hargs : denoteArgs vs op.args with
-        | none => rw [hargs] at hwp; exact False.elim hwp
-        | some dargs =>
-          rw [hargs] at hwp; dsimp only [wp] at hwp
-          have heval_args := specEvalArgs_of_denoteArgs hargs
-          rcases OpCode.eval?_of_wp op.code (vals dargs) hwp with ⟨r, heval_op, hwp_k⟩
-          have heval : specEvalOp vs op = some r := by
-            dsimp only [specEvalOp]; rw [heval_args]; exact heval_op
-          dsimp only [specInterpFlat]; rw [heval]; dsimp only
-          exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup r vs) k m hrel_fuel hwp_k
+        tflat_wp_arg hargs dargs : denoteArgs vs op.args
+        have heval_args := specEvalArgs_of_denoteArgs hargs
+        rcases OpCode.eval?_of_wp op.code (vals dargs) hwp with ⟨r, heval_op, hwp_k⟩
+        have heval : specEvalOp vs op = some r := by
+          dsimp only [specEvalOp]; rw [heval_args]; exact heval_op
+        dsimp only [specInterpFlat]; rw [heval]; dsimp only
+        exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup r vs) k m hrel_fuel hwp_k
       | load t a k =>
         dsimp only [denote] at hwp
-        cases ha : denoteArg vs a with
-        | none => rw [ha] at hwp; exact False.elim hwp
-        | some da =>
-          rw [ha] at hwp; dsimp only [wp] at hwp
-          rcases hwp with ⟨v, hload, hwp_k⟩
-          dsimp only [specInterpFlat]; rw [specEvalArg_of_denoteArg ha]; dsimp only
-          rw [hload]; dsimp only
-          exact ih fuel hlt_fuel Q X ls_i ls_d (⟨t, v⟩ :: vs) k m hrel_fuel hwp_k
+        tflat_wp_arg ha da : denoteArg vs a
+        rcases hwp with ⟨v, hload, hwp_k⟩
+        dsimp only [specInterpFlat]; rw [specEvalArg_of_denoteArg ha]; dsimp only
+        rw [hload]; dsimp only
+        exact ih fuel hlt_fuel Q X ls_i ls_d (⟨t, v⟩ :: vs) k m hrel_fuel hwp_k
       | @store t v a k =>
         dsimp only [denote] at hwp
-        cases hv : denoteArg vs v with
-        | none => rw [hv] at hwp; exact False.elim hwp
-        | some dv =>
-          cases ha : denoteArg vs a with
-          | none => rw [hv, ha] at hwp; exact False.elim hwp
-          | some da =>
-            rw [hv, ha] at hwp; dsimp only [wp] at hwp
-            rcases hwp with ⟨⟨i, hload_int⟩, hwp_k⟩
-            dsimp only [specInterpFlat]
-            rw [specEvalArg_of_denoteArg hv, specEvalArg_of_denoteArg ha]; dsimp only
-            rw [hload_int]; dsimp only
-            exact ih fuel hlt_fuel Q X ls_i ls_d vs k (storeMem m t da.val dv.val) hrel_fuel hwp_k
+        tflat_wp_arg hv dv : denoteArg vs v
+        tflat_wp_arg ha da : denoteArg vs a
+        rcases hwp with ⟨⟨i, hload_int⟩, hwp_k⟩
+        dsimp only [specInterpFlat]
+        rw [specEvalArg_of_denoteArg hv, specEvalArg_of_denoteArg ha]; dsimp only
+        rw [hload_int]; dsimp only
+        exact ih fuel hlt_fuel Q X ls_i ls_d vs k (storeMem m t da.val dv.val) hrel_fuel hwp_k
       | call f bs args k =>
         dsimp only [denote] at hwp
-        cases hargs : denoteArgs vs args with
-        | none => rw [hargs] at hwp; exact False.elim hwp
-        | some dargs =>
-          rw [hargs] at hwp; dsimp only [wp] at hwp
-          rcases hwp with ⟨P, E, hΓ, hP, hE⟩
-          rcases hEnv f _ bs (vals dargs) m P E hΓ with ⟨calleeTf, hlook, hwp_callee⟩
-          have hcall_sound := ih fuel hlt_fuel P E [] [] (pushTup (vals dargs) [])
-            calleeTf m .nil hwp_callee
-          dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs, hlook]; dsimp only
-          cases hres : specInterpFlat fm fuel [] (pushTup (vals dargs) []) calleeTf m with
-          | ok rets m' =>
-            rw [hres] at hcall_sound; dsimp only [SpecOk] at hcall_sound
-            exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup rets vs) k m' hrel_fuel
-              (hP rets m' hcall_sound)
-          | outOfFuel => dsimp only [SpecOk]
-          | ub => rw [hres] at hcall_sound; exact False.elim hcall_sound
-          | exit sym eargs m' =>
-            rw [hres] at hcall_sound; dsimp only [SpecOk] at hcall_sound ⊢
-            exact hE sym _ eargs m' hcall_sound
+        tflat_wp_arg hargs dargs : denoteArgs vs args
+        rcases hwp with ⟨P, E, hΓ, hP, hE⟩
+        rcases hEnv f _ bs (vals dargs) m P E hΓ with ⟨calleeTf, hlook, hwp_callee⟩
+        have hcall_sound := ih fuel hlt_fuel P E [] [] (pushTup (vals dargs) [])
+          calleeTf m .nil hwp_callee
+        dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs, hlook]; dsimp only
+        cases hres : specInterpFlat fm fuel [] (pushTup (vals dargs) []) calleeTf m with
+        | ok rets m' =>
+          rw [hres] at hcall_sound; dsimp only [SpecOk] at hcall_sound
+          exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup rets vs) k m' hrel_fuel
+            (hP rets m' hcall_sound)
+        | outOfFuel => dsimp only [SpecOk]
+        | ub => rw [hres] at hcall_sound; exact False.elim hcall_sound
+        | exit sym eargs m' =>
+          rw [hres] at hcall_sound; dsimp only [SpecOk] at hcall_sound ⊢
+          exact hE sym _ eargs m' hcall_sound
       | jnz c t e =>
         dsimp only [denote] at hwp
-        cases hc : denoteArg vs c with
-        | none => rw [hc] at hwp; exact False.elim hwp
-        | some dc =>
-          rw [hc] at hwp; dsimp only [wp] at hwp
-          dsimp only [specInterpFlat]; rw [specEvalArg_of_denoteArg hc]
-          cases hval : dc.val with
-          | true => dsimp only; exact ih fuel hlt_fuel Q X ls_i ls_d vs t m hrel_fuel (hwp.1 hval)
-          | false => dsimp only; exact ih fuel hlt_fuel Q X ls_i ls_d vs e m hrel_fuel (hwp.2 hval)
+        tflat_wp_arg hc dc : denoteArg vs c
+        dsimp only [specInterpFlat]; rw [specEvalArg_of_denoteArg hc]
+        cases hval : dc.val with
+        | true => dsimp only; exact ih fuel hlt_fuel Q X ls_i ls_d vs t m hrel_fuel (hwp.1 hval)
+        | false => dsimp only; exact ih fuel hlt_fuel Q X ls_i ls_d vs e m hrel_fuel (hwp.2 hval)
       | jump j args =>
         dsimp only [denote] at hwp
-        cases hj : lookupL ls_d _ j with
-        | none => rw [hj] at hwp; exact False.elim hwp
-        | some j' =>
-          cases hargs : denoteArgs vs args with
-          | none => rw [hj, hargs] at hwp; exact False.elim hwp
-          | some dargs =>
-            rw [hj, hargs] at hwp; dsimp only [wp] at hwp
-            rcases specFramesRel_lookup hrel _ j j' hj with ⟨b, vs_tgt, ls_tgt, hlook, hcont⟩
-            dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs, hlook]; dsimp only
-            cases listTyDecEq _ _ with
-            | isTrue heq => cases heq; dsimp only; exact hcont fuel hle_fuel (vals dargs) m hwp
-            | isFalse _ => contradiction
+        tflat_wp_arg hj j' : lookupL ls_d _ j
+        tflat_wp_arg hargs dargs : denoteArgs vs args
+        rcases framesRelP_lookup hrel _ j j' hj with ⟨b, vs_tgt, ls_tgt, hlook, hcont⟩
+        dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs, hlook]; dsimp only
+        cases listTyDecEq _ _ with
+        | isTrue heq => cases heq; dsimp only; exact hcont fuel hle_fuel (vals dargs) m hwp
+        | isFalse _ => contradiction
       | ret vs' =>
         dsimp only [denote] at hwp
-        cases hvs' : denoteArgs vs vs' with
-        | none => rw [hvs'] at hwp; exact False.elim hwp
-        | some dargs =>
-          rw [hvs'] at hwp; dsimp only [wp] at hwp
-          dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hvs']; dsimp only [SpecOk]
-          exact hwp
+        tflat_wp_arg hvs' dargs : denoteArgs vs vs'
+        dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hvs']; dsimp only [SpecOk]
+        exact hwp
       | exit f args =>
         dsimp only [denote] at hwp
-        cases hargs : denoteArgs vs args with
-        | none => rw [hargs] at hwp; exact False.elim hwp
-        | some dargs =>
-          rw [hargs] at hwp; dsimp only [wp] at hwp
-          dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs]; dsimp only [SpecOk]
-          exact hwp
+        tflat_wp_arg hargs dargs : denoteArgs vs args
+        dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs]; dsimp only [SpecOk]
+        exact hwp
       | hlt => exact False.elim hwp
       | group bodies k =>
         dsimp only [denote, wp] at hwp
@@ -764,12 +797,14 @@ public theorem specInterpFlat_sound (fm : FlatModule) (Γ : Env)
         let Js := mkSpecJs fm fuel Q X bodies (frame :: ls_i) vs
         have hrel_frame : SpecFrameEntriesRel fm fuel Q X (frame :: ls_i) vs
             (specPushTBlocks bodies []) (pushTup Js []) :=
-          specFrameEntriesRel_ofTBlocks fm fuel Q X (frame :: ls_i) vs bodies
+          frameEntriesRelP_ofTBlocks (specMkJ fm fuel Q X)
+            (fun _ _ {_} _ f hf _ _ hj => hj f hf) (frame :: ls_i) vs bodies
         have hrel' : SpecFramesRel fm fuel Q X (frame :: ls_i) (pushTup Js ls_d) := by
           rw [pushTup_append Js ls_d]
           exact .cons frame ls_i (pushTup Js []) ls_d hrel_frame hrel_fuel
         have hclosed : Closed Γ Q X (denoteB Val Cont bodies vs (pushTup Js ls_d)) Js := by
-          apply closed_of_mkSpecJs fm fuel Γ Q X (frame :: ls_i) vs (pushTup Js ls_d) bodies
+          apply closed_of_mkFrameJs (specMkJ fm fuel Q X) Γ Q X (frame :: ls_i) vs
+            (pushTup Js ls_d) bodies
           intro ts b' xs' m' hwp_b f hf
           exact ih f (Nat.lt_succ_of_le (Nat.le_trans hf (Nat.le_refl fuel))) Q X (frame :: ls_i)
             (pushTup Js ls_d) (pushTup xs' vs) b' m' (specFramesRel_mono hf hrel') hwp_b
@@ -883,86 +918,54 @@ private theorem specInterpFlat_fuel_mono (fm : FlatModule) :
     cases tf with
     | let_ op k =>
       dsimp only [specInterpFlat] at ht ⊢
-      cases hop : specEvalOp vs op with
-      | none => rfl
-      | some r =>
-        rw [hop] at ht; dsimp only at ht ⊢
-        exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls (pushTup r vs) k m ht
+      tflat_fuel_arg hop r : specEvalOp vs op
+      exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls (pushTup r vs) k m ht
     | load t a k =>
       dsimp only [specInterpFlat] at ht ⊢
-      cases ha : specEvalArg vs a with
-      | none => rfl
-      | some a_val =>
-        rw [ha] at ht; dsimp only at ht ⊢
-        cases hld : loadVal m t a_val with
-        | none => rfl
-        | some v =>
-          rw [hld] at ht; dsimp only at ht ⊢
-          exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls (⟨t, v⟩ :: vs) k m ht
+      tflat_fuel_arg ha a_val : specEvalArg vs a
+      tflat_fuel_arg hld v : loadVal m t a_val
+      exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls (⟨t, v⟩ :: vs) k m ht
     | @store t v a k =>
       dsimp only [specInterpFlat] at ht ⊢
-      cases hv : specEvalArg vs v with
-      | none => rfl
-      | some v_val =>
-        cases ha : specEvalArg vs a with
-        | none => rfl
-        | some a_val =>
-          rw [hv, ha] at ht; dsimp only at ht ⊢
-          cases hld : m.loadInt a_val t.bytes with
-          | none => rfl
-          | some _ =>
-            rw [hld] at ht; dsimp only at ht ⊢
-            exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls vs k _ ht
+      tflat_fuel_arg hv v_val : specEvalArg vs v
+      tflat_fuel_arg ha a_val : specEvalArg vs a
+      tflat_fuel_arg hld u : m.loadInt a_val t.bytes
+      exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls vs k _ ht
     | call f bs args k =>
       dsimp only [specInterpFlat] at ht ⊢
-      cases hargs : specEvalArgs vs args with
-      | none => rfl
-      | some vargs =>
-        rw [hargs] at ht; dsimp only at ht ⊢
-        cases hlook : lookupFnLinear fm f _ bs with
-        | none => rfl
-        | some calleeTf =>
-          rw [hlook] at ht; dsimp only at ht ⊢
-          cases h1 : specInterpFlat fm f₁ [] (pushTup vargs []) calleeTf m with
-          | outOfFuel => rw [h1] at ht; exact False.elim ht
-          | ub =>
-            rw [h1] at ht
-            rw [specInterpFlat_fuel_mono fm f₁ f₂ hle' [] (pushTup vargs []) calleeTf m
-              (by rw [h1]; trivial), h1]
-          | exit sym eargs m' =>
-            rw [h1] at ht
-            rw [specInterpFlat_fuel_mono fm f₁ f₂ hle' [] (pushTup vargs []) calleeTf m
-              (by rw [h1]; trivial), h1]
-          | ok rets m' =>
-            rw [h1] at ht
-            rw [specInterpFlat_fuel_mono fm f₁ f₂ hle' [] (pushTup vargs []) calleeTf m
-              (by rw [h1]; trivial), h1]
-            dsimp only at ht ⊢
-            exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls (pushTup rets vs) k m' ht
+      tflat_fuel_arg hargs vargs : specEvalArgs vs args
+      tflat_fuel_arg hlook calleeTf : lookupFnLinear fm f _ bs
+      cases h1 : specInterpFlat fm f₁ [] (pushTup vargs []) calleeTf m with
+      | outOfFuel => rw [h1] at ht; exact False.elim ht
+      | ub =>
+        rw [h1] at ht
+        rw [specInterpFlat_fuel_mono fm f₁ f₂ hle' [] (pushTup vargs []) calleeTf m
+          (by rw [h1]; trivial), h1]
+      | exit sym eargs m' =>
+        rw [h1] at ht
+        rw [specInterpFlat_fuel_mono fm f₁ f₂ hle' [] (pushTup vargs []) calleeTf m
+          (by rw [h1]; trivial), h1]
+      | ok rets m' =>
+        rw [h1] at ht
+        rw [specInterpFlat_fuel_mono fm f₁ f₂ hle' [] (pushTup vargs []) calleeTf m
+          (by rw [h1]; trivial), h1]
+        dsimp only at ht ⊢
+        exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls (pushTup rets vs) k m' ht
     | jnz c t e =>
       dsimp only [specInterpFlat] at ht ⊢
-      cases hc : specEvalArg vs c with
-      | none => rfl
-      | some b =>
-        rw [hc] at ht
-        cases b <;> exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls vs _ m ht
+      tflat_fuel_arg hc b : specEvalArg vs c
+      cases b <;> exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls vs _ m ht
     | jump j args =>
       dsimp only [specInterpFlat] at ht ⊢
-      cases hargs : specEvalArgs vs args with
-      | none => rfl
-      | some vargs =>
-        rw [hargs] at ht; dsimp only at ht ⊢
-        cases hlook : specLookupLabel ls j with
-        | none => rfl
-        | some frame =>
-          rcases frame with ⟨ts', b, vs_tgt, ls_tgt⟩
-          rw [hlook] at ht; dsimp only at ht ⊢
-          cases hdec : listTyDecEq ts' _ with
-          | isTrue hts =>
-            rw [hdec] at ht; dsimp only at ht ⊢
-            exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls_tgt
-              (pushTup (hts ▸ vargs) vs_tgt) b m ht
-          | isFalse _ => rfl
+      tflat_fuel_arg hargs vargs : specEvalArgs vs args
+      tflat_fuel_arg hlook frame : specLookupLabel ls j
+      rcases frame with ⟨ts', b, vs_tgt, ls_tgt⟩
+      cases hdec : listTyDecEq ts' _ with
+      | isTrue hts =>
+        rw [hdec] at ht; dsimp only at ht ⊢
+        exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls_tgt
+          (pushTup (hts ▸ vargs) vs_tgt) b m ht
+      | isFalse _ => rfl
     | ret _ => rfl
     | exit _ _ => rfl
     | hlt => rfl
@@ -983,133 +986,21 @@ private theorem termOk_terminates {rs : List Ty} {Q : Post rs} {X : XPost}
   | outOfFuel | ub => simp [TermOk] at h
   | ok _ _ | exit _ _ _ => trivial
 
+private abbrev TermPred (fm : FlatModule) {rs : List Ty}
+    (Q : Post rs) (X : XPost) (ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t))
+    {ts : List Ty} (b : TFlat rs) (J : Cont ts) : Prop :=
+  ∀ xs m', J xs m' → ∃ f res, specInterpFlat fm f ls (pushTup xs vs) b m' = res ∧ TermOk Q X res
+
+private def termMkJ (fm : FlatModule) {rs : List Ty} (Q : Post rs) (X : XPost)
+    (frame_ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t)) {ts : List Ty}
+    (b : TFlat rs) : Cont ts :=
+  fun xs m' => ∃ f res, specInterpFlat fm f frame_ls (pushTup xs vs) b m' = res ∧ TermOk Q X res
+
 private def mkTermJs (fm : FlatModule) {rs : List Ty} (Q : Post rs) (X : XPost)
     {sig : List (List Ty)} (bodies : TBlocks rs sig)
     (frame_ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t)) :
     Tup Cont sig :=
-  match sig, bodies with
-  | [], .nil => ()
-  | _ :: _, .cons b bs =>
-      (fun xs m' => ∃ f res, specInterpFlat fm f frame_ls (pushTup xs vs) b m' = res ∧
-        TermOk Q X res,
-       mkTermJs fm Q X bs frame_ls vs)
-
-private inductive SpecFrameEntriesTermRel (fm : FlatModule) {rs : List Ty}
-    (Q : Post rs) (X : XPost) (ls_tgt : List (GroupFrame rs)) (vs_saved : List ((t : Ty) × Val t)) :
-    List ((_ts : List Ty) × TFlat rs) → List ((ts : List Ty) × Cont ts) → Prop
-  | nil : SpecFrameEntriesTermRel fm Q X ls_tgt vs_saved [] []
-  | cons {ts : List Ty} (b : TFlat rs) (J : Cont ts)
-      {entries : List ((_ts : List Ty) × TFlat rs)} {seg : List ((ts : List Ty) × Cont ts)} :
-      (∀ xs m', J xs m' → ∃ f res,
-        specInterpFlat fm f ls_tgt (pushTup xs vs_saved) b m' = res ∧ TermOk Q X res) →
-      SpecFrameEntriesTermRel fm Q X ls_tgt vs_saved entries seg →
-      SpecFrameEntriesTermRel fm Q X ls_tgt vs_saved (⟨ts, b⟩ :: entries) (⟨ts, J⟩ :: seg)
-
-private theorem specFrameEntriesTermRel_append {fm : FlatModule} {rs : List Ty}
-    {Q : Post rs} {X : XPost} {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
-    {e1 e2 : List ((_ts : List Ty) × TFlat rs)} {s1 s2 : List ((ts : List Ty) × Cont ts)}
-    (h1 : SpecFrameEntriesTermRel fm Q X ls_tgt vs_saved e1 s1)
-    (h2 : SpecFrameEntriesTermRel fm Q X ls_tgt vs_saved e2 s2) :
-    SpecFrameEntriesTermRel fm Q X ls_tgt vs_saved (e1 ++ e2) (s1 ++ s2) := by
-  induction h1 generalizing e2 s2 with
-  | nil => exact h2
-  | cons b J hJ _ ih => simp only [List.cons_append]; exact .cons b J hJ (ih h2)
-
-private theorem specFrameEntriesTermRel_ofTBlocks (fm : FlatModule) {rs : List Ty}
-    (Q : Post rs) (X : XPost) (frame_ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t)) :
-    {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
-    SpecFrameEntriesTermRel fm Q X frame_ls vs
-      (specPushTBlocks bodies []) (pushTup (mkTermJs fm Q X bodies frame_ls vs) [])
-  | [], .nil => .nil
-  | ts :: _, .cons b bs => by
-    change SpecFrameEntriesTermRel fm Q X frame_ls vs
-      (specPushTBlocks bs [⟨ts, b⟩]) (pushTup (mkTermJs fm Q X bs frame_ls vs) [⟨ts, _⟩])
-    rw [specPushTBlocks_append bs [⟨ts, b⟩],
-      pushTup_append (mkTermJs fm Q X bs frame_ls vs) [⟨ts, _⟩]]
-    exact specFrameEntriesTermRel_append
-      (specFrameEntriesTermRel_ofTBlocks fm Q X frame_ls vs bs)
-      (.cons b _ (fun _ _ hj => hj) .nil)
-
-private theorem specFrameEntriesTermRel_length {fm : FlatModule} {rs : List Ty}
-    {Q : Post rs} {X : XPost} {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
-    {entries : List ((_ts : List Ty) × TFlat rs)} {seg : List ((ts : List Ty) × Cont ts)}
-    (h : SpecFrameEntriesTermRel fm Q X ls_tgt vs_saved entries seg) :
-    entries.length = seg.length := by
-  induction h with | nil => rfl | cons _ _ _ _ ih => simp [ih]
-
-private theorem specFrameEntriesTermRel_listGet? {fm : FlatModule} {rs : List Ty}
-    {Q : Post rs} {X : XPost} {ls_tgt : List (GroupFrame rs)} {vs_saved : List ((t : Ty) × Val t)}
-    {entries : List ((_ts : List Ty) × TFlat rs)} {seg : List ((ts : List Ty) × Cont ts)}
-    (hrel : SpecFrameEntriesTermRel fm Q X ls_tgt vs_saved entries seg) :
-    ∀ idx, match listGet? entries idx, listGet? seg idx with
-      | some ⟨ts, b⟩, some ⟨ts', J⟩ =>
-          ∃ h : ts = ts', ∀ xs m', (h ▸ J) xs m' → ∃ f res,
-            specInterpFlat fm f ls_tgt (pushTup xs vs_saved) b m' = res ∧ TermOk Q X res
-      | none, none => True
-      | _, _ => False
-  | 0 => by cases hrel with | nil => trivial | cons b J hJ _ => exact ⟨rfl, hJ⟩
-  | idx + 1 => by
-    cases hrel with
-    | nil => trivial
-    | cons _ _ _ hrest => exact specFrameEntriesTermRel_listGet? hrest idx
-
-private inductive SpecFramesTermRel (fm : FlatModule) {rs : List Ty}
-    (Q : Post rs) (X : XPost) :
-    List (GroupFrame rs) → List ((ts : List Ty) × Cont ts) → Prop
-  | nil : SpecFramesTermRel fm Q X [] []
-  | cons (frame : GroupFrame rs) (rest : List (GroupFrame rs))
-      (seg : List ((ts : List Ty) × Cont ts)) (ls_d' : List ((ts : List Ty) × Cont ts)) :
-      SpecFrameEntriesTermRel fm Q X (frame :: rest) frame.vs frame.entries seg →
-      SpecFramesTermRel fm Q X rest ls_d' →
-      SpecFramesTermRel fm Q X (frame :: rest) (seg ++ ls_d')
-
-private theorem specFramesTermRel_lookup {fm : FlatModule} {rs : List Ty}
-    {Q : Post rs} {X : XPost} {ls_i : List (GroupFrame rs)}
-    {ls_d : List ((ts : List Ty) × Cont ts)}
-    (hrel : SpecFramesTermRel fm Q X ls_i ls_d) :
-    ∀ (ts : List Ty) (j : Nat) (j' : Cont ts),
-    lookupL ls_d ts j = some j' →
-    ∃ b vs_tgt ls_tgt,
-      specLookupLabel ls_i j = some ⟨ts, b, vs_tgt, ls_tgt⟩ ∧
-      (∀ xs m', j' xs m' → ∃ f res,
-        specInterpFlat fm f ls_tgt (pushTup xs vs_tgt) b m' = res ∧ TermOk Q X res) := by
-  induction hrel with
-  | nil => intro ts j j' hj; dsimp only [lookupL] at hj; contradiction
-  | cons frame rest seg ls_d' hEntries _ ih =>
-    intro ts j j' hj
-    have hlen : frame.entries.length = seg.length := specFrameEntriesTermRel_length hEntries
-    dsimp only [specLookupLabel]
-    by_cases hj_lt : j < frame.entries.length
-    · rw [ite_true_of hj_lt]
-      have hj_lt_seg : j < seg.length := hlen ▸ hj_lt
-      unfold lookupL at hj
-      rw [listGet?_append_left seg ls_d' j hj_lt_seg] at hj
-      have hget := specFrameEntriesTermRel_listGet? hEntries j
-      cases hg1 : listGet? frame.entries j with
-      | none =>
-        cases hg2 : listGet? seg j with
-        | none => rw [hg2] at hj; contradiction
-        | some _ => rw [hg1, hg2] at hget; contradiction
-      | some entry =>
-        cases hg2 : listGet? seg j with
-        | none => rw [hg1, hg2] at hget; contradiction
-        | some entry' =>
-          rcases entry with ⟨ts_e, b⟩
-          rcases entry' with ⟨ts_s, J⟩
-          rw [hg1, hg2] at hget
-          rcases hget with ⟨rfl, hJ⟩
-          rw [hg2] at hj
-          dsimp only [castListTy] at hj
-          revert hj
-          cases listTyDecEq ts_e ts with
-          | isTrue heq => intro hj; cases hj; cases heq; exact ⟨b, frame.vs, frame :: rest, rfl, hJ⟩
-          | isFalse _ => intro hj; contradiction
-    · rw [ite_false_of hj_lt]
-      have hle_seg : seg.length ≤ j := by rw [← hlen]; exact Nat.le_of_not_lt hj_lt
-      unfold lookupL at hj
-      rw [listGet?_append_right seg ls_d' j hle_seg] at hj
-      rw [hlen]
-      exact ih ts (j - seg.length) j' hj
+  mkFrameJs (termMkJ fm Q X) bodies frame_ls vs
 
 private abbrev CallsTerm (fm : FlatModule) (Γ : Env) : Prop :=
   ∀ (f : Sym) (as bs : List Ty) (xs : Tup Val as) (m : Mem 64)
@@ -1123,145 +1014,118 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
     (hCalls : CallsTerm fm Γ) {rs : List Ty} (Q : Post rs) (X : XPost)
     (ls_i : List (GroupFrame rs)) (ls_d : List ((ts : List Ty) × Cont ts))
     (vs : List ((t : Ty) × Val t)) (tf : TFlat rs) (m : Mem 64)
-    (hrel : SpecFramesTermRel fm Q X ls_i ls_d)
+    (hrel : FramesRelP (TermPred fm Q X) ls_i ls_d)
     (hwp : wp Γ Q X (denote Val Cont tf vs ls_d) m) :
     ∃ fuel res, specInterpFlat fm fuel ls_i vs tf m = res ∧ TermOk Q X res := by
   cases tf with
   | let_ op k =>
     dsimp only [denote] at hwp
-    cases hargs : denoteArgs vs op.args with
-    | none => rw [hargs] at hwp; exact False.elim hwp
-    | some dargs =>
-      rw [hargs] at hwp; dsimp only [wp] at hwp
-      rcases OpCode.eval?_of_wp op.code (vals dargs) hwp with ⟨r, heval_op, hwp_k⟩
-      obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d
-        (pushTup r vs) k m hrel hwp_k
-      have heval : specEvalOp vs op = some r := by
-        dsimp only [specEvalOp]; rw [specEvalArgs_of_denoteArgs hargs]; exact heval_op
-      refine ⟨f + 1, res, ?_, hok⟩
-      dsimp only [specInterpFlat]; rw [heval]; exact hrun
+    tflat_wp_arg hargs dargs : denoteArgs vs op.args
+    rcases OpCode.eval?_of_wp op.code (vals dargs) hwp with ⟨r, heval_op, hwp_k⟩
+    obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d
+      (pushTup r vs) k m hrel hwp_k
+    have heval : specEvalOp vs op = some r := by
+      dsimp only [specEvalOp]; rw [specEvalArgs_of_denoteArgs hargs]; exact heval_op
+    refine ⟨f + 1, res, ?_, hok⟩
+    dsimp only [specInterpFlat]; rw [heval]; exact hrun
   | load t a k =>
     dsimp only [denote] at hwp
-    cases ha : denoteArg vs a with
-    | none => rw [ha] at hwp; exact False.elim hwp
-    | some da =>
-      rw [ha] at hwp; dsimp only [wp] at hwp
-      rcases hwp with ⟨v, hload, hwp_k⟩
-      obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d
-        (⟨t, v⟩ :: vs) k m hrel hwp_k
-      refine ⟨f + 1, res, ?_, hok⟩
-      dsimp only [specInterpFlat]
-      rw [specEvalArg_of_denoteArg ha]; dsimp only
-      rw [hload]; exact hrun
+    tflat_wp_arg ha da : denoteArg vs a
+    rcases hwp with ⟨v, hload, hwp_k⟩
+    obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d
+      (⟨t, v⟩ :: vs) k m hrel hwp_k
+    refine ⟨f + 1, res, ?_, hok⟩
+    dsimp only [specInterpFlat]
+    rw [specEvalArg_of_denoteArg ha]; dsimp only
+    rw [hload]; exact hrun
   | @store t v a k =>
     dsimp only [denote] at hwp
-    cases hv : denoteArg vs v with
-    | none => rw [hv] at hwp; exact False.elim hwp
-    | some dv =>
-      cases ha : denoteArg vs a with
-      | none => rw [hv, ha] at hwp; exact False.elim hwp
-      | some da =>
-        rw [hv, ha] at hwp; dsimp only [wp] at hwp
-        rcases hwp with ⟨⟨i, hload_int⟩, hwp_k⟩
-        obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d vs k
-          (storeMem m t da.val dv.val) hrel hwp_k
-        refine ⟨f + 1, res, ?_, hok⟩
-        dsimp only [specInterpFlat]
-        rw [specEvalArg_of_denoteArg hv, specEvalArg_of_denoteArg ha]; dsimp only
-        rw [hload_int]; exact hrun
+    tflat_wp_arg hv dv : denoteArg vs v
+    tflat_wp_arg ha da : denoteArg vs a
+    rcases hwp with ⟨⟨i, hload_int⟩, hwp_k⟩
+    obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d vs k
+      (storeMem m t da.val dv.val) hrel hwp_k
+    refine ⟨f + 1, res, ?_, hok⟩
+    dsimp only [specInterpFlat]
+    rw [specEvalArg_of_denoteArg hv, specEvalArg_of_denoteArg ha]; dsimp only
+    rw [hload_int]; exact hrun
   | call f bs args k =>
     dsimp only [denote] at hwp
-    cases hargs : denoteArgs vs args with
-    | none => rw [hargs] at hwp; exact False.elim hwp
-    | some dargs =>
-      rw [hargs] at hwp; dsimp only [wp] at hwp
-      rcases hwp with ⟨P, E, hΓ, hP, hE⟩
-      rcases hCalls f _ bs (vals dargs) m P E hΓ with ⟨calleeTf, hlook, fc, resc, hrunc, hokc⟩
-      cases resc with
-      | outOfFuel => exact False.elim hokc
-      | ub => exact False.elim hokc
-      | exit g eargs m' =>
-        refine ⟨fc + 1, .exit g eargs m', ?_, hE g _ eargs m' hokc⟩
-        dsimp only [specInterpFlat]
-        rw [specEvalArgs_of_denoteArgs hargs, hlook]; dsimp only
-        rw [hrunc]
-      | ok rets m' =>
-        obtain ⟨fk, res, hrunk, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d
-          (pushTup rets vs) k m' hrel (hP rets m' hokc)
-        let fm_ := max fc fk
-        have htc : interpResultTerminates
-            (specInterpFlat fm fc [] (pushTup (vals dargs) []) calleeTf m) := by
-          rw [hrunc]; trivial
-        have htk :
-            interpResultTerminates (specInterpFlat fm fk ls_i (pushTup rets vs) k m') := by
-          rw [hrunk]; exact termOk_terminates hok
-        have hcm := specInterpFlat_fuel_mono fm fc fm_ (Nat.le_max_left _ _) []
-          (pushTup (vals dargs) []) calleeTf m htc
-        have hkm := specInterpFlat_fuel_mono fm fk fm_ (Nat.le_max_right _ _) ls_i
-          (pushTup rets vs) k m' htk
-        refine ⟨fm_ + 1, res, ?_, hok⟩
-        dsimp only [specInterpFlat]
-        rw [specEvalArgs_of_denoteArgs hargs, hlook]; dsimp only
-        rw [hcm, hrunc]; dsimp only
-        rw [hkm, hrunk]
+    tflat_wp_arg hargs dargs : denoteArgs vs args
+    rcases hwp with ⟨P, E, hΓ, hP, hE⟩
+    rcases hCalls f _ bs (vals dargs) m P E hΓ with ⟨calleeTf, hlook, fc, resc, hrunc, hokc⟩
+    cases resc with
+    | outOfFuel => exact False.elim hokc
+    | ub => exact False.elim hokc
+    | exit g eargs m' =>
+      refine ⟨fc + 1, .exit g eargs m', ?_, hE g _ eargs m' hokc⟩
+      dsimp only [specInterpFlat]
+      rw [specEvalArgs_of_denoteArgs hargs, hlook]; dsimp only
+      rw [hrunc]
+    | ok rets m' =>
+      obtain ⟨fk, res, hrunk, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d
+        (pushTup rets vs) k m' hrel (hP rets m' hokc)
+      let fm_ := max fc fk
+      have htc : interpResultTerminates
+          (specInterpFlat fm fc [] (pushTup (vals dargs) []) calleeTf m) := by
+        rw [hrunc]; trivial
+      have htk :
+          interpResultTerminates (specInterpFlat fm fk ls_i (pushTup rets vs) k m') := by
+        rw [hrunk]; exact termOk_terminates hok
+      have hcm := specInterpFlat_fuel_mono fm fc fm_ (Nat.le_max_left _ _) []
+        (pushTup (vals dargs) []) calleeTf m htc
+      have hkm := specInterpFlat_fuel_mono fm fk fm_ (Nat.le_max_right _ _) ls_i
+        (pushTup rets vs) k m' htk
+      refine ⟨fm_ + 1, res, ?_, hok⟩
+      dsimp only [specInterpFlat]
+      rw [specEvalArgs_of_denoteArgs hargs, hlook]; dsimp only
+      rw [hcm, hrunc]; dsimp only
+      rw [hkm, hrunk]
   | jnz c t e =>
     dsimp only [denote] at hwp
-    cases hc : denoteArg vs c with
-    | none => rw [hc] at hwp; exact False.elim hwp
-    | some dc =>
-      rw [hc] at hwp; dsimp only [wp] at hwp
-      cases hval : dc.val with
-      | true =>
-        obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d vs t
-          m hrel (hwp.1 hval)
-        refine ⟨f + 1, res, ?_, hok⟩
-        dsimp only [specInterpFlat]; rw [specEvalArg_of_denoteArg hc, hval]; exact hrun
-      | false =>
-        obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d vs e
-          m hrel (hwp.2 hval)
-        refine ⟨f + 1, res, ?_, hok⟩
-        dsimp only [specInterpFlat]; rw [specEvalArg_of_denoteArg hc, hval]; exact hrun
+    tflat_wp_arg hc dc : denoteArg vs c
+    cases hval : dc.val with
+    | true =>
+      obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d vs t
+        m hrel (hwp.1 hval)
+      refine ⟨f + 1, res, ?_, hok⟩
+      dsimp only [specInterpFlat]; rw [specEvalArg_of_denoteArg hc, hval]; exact hrun
+    | false =>
+      obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d vs e
+        m hrel (hwp.2 hval)
+      refine ⟨f + 1, res, ?_, hok⟩
+      dsimp only [specInterpFlat]; rw [specEvalArg_of_denoteArg hc, hval]; exact hrun
   | jump j args =>
     dsimp only [denote] at hwp
-    cases hj : lookupL ls_d _ j with
-    | none => rw [hj] at hwp; exact False.elim hwp
-    | some j' =>
-      cases hargs : denoteArgs vs args with
-      | none => rw [hj, hargs] at hwp; exact False.elim hwp
-      | some dargs =>
-        rw [hj, hargs] at hwp; dsimp only [wp] at hwp
-        rcases specFramesTermRel_lookup hrel _ j j' hj with ⟨b, vs_tgt, ls_tgt, hlook, hcont⟩
-        obtain ⟨f, res, hrun, hok⟩ := hcont (vals dargs) m hwp
-        refine ⟨f + 1, res, ?_, hok⟩
-        dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs, hlook]; dsimp only
-        cases listTyDecEq _ _ with
-        | isTrue heq => cases heq; exact hrun
-        | isFalse hne => exact absurd rfl hne
+    tflat_wp_arg hj j' : lookupL ls_d _ j
+    tflat_wp_arg hargs dargs : denoteArgs vs args
+    rcases framesRelP_lookup hrel _ j j' hj with ⟨b, vs_tgt, ls_tgt, hlook, hcont⟩
+    obtain ⟨f, res, hrun, hok⟩ := hcont (vals dargs) m hwp
+    refine ⟨f + 1, res, ?_, hok⟩
+    dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs, hlook]; dsimp only
+    cases listTyDecEq _ _ with
+    | isTrue heq => cases heq; exact hrun
+    | isFalse hne => exact absurd rfl hne
   | ret vs' =>
     dsimp only [denote] at hwp
-    cases hvs' : denoteArgs vs vs' with
-    | none => rw [hvs'] at hwp; exact False.elim hwp
-    | some dargs =>
-      rw [hvs'] at hwp; dsimp only [wp] at hwp
-      refine ⟨1, .ok (vals dargs) m, ?_, hwp⟩
-      dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hvs']
+    tflat_wp_arg hvs' dargs : denoteArgs vs vs'
+    refine ⟨1, .ok (vals dargs) m, ?_, hwp⟩
+    dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hvs']
   | exit f args =>
     dsimp only [denote] at hwp
-    cases hargs : denoteArgs vs args with
-    | none => rw [hargs] at hwp; exact False.elim hwp
-    | some dargs =>
-      rw [hargs] at hwp; dsimp only [wp] at hwp
-      refine ⟨1, .exit f (vals dargs) m, ?_, hwp⟩
-      dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs]
+    tflat_wp_arg hargs dargs : denoteArgs vs args
+    refine ⟨1, .exit f (vals dargs) m, ?_, hwp⟩
+    dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs]
   | hlt => exact False.elim hwp
   | group bodies k =>
     dsimp only [denote, wp] at hwp
     let frame := specGroupFrame bodies vs
     let Js := mkTermJs fm Q X bodies (frame :: ls_i) vs
-    have hrel_frame : SpecFrameEntriesTermRel fm Q X (frame :: ls_i) vs
+    have hrel_frame : FrameEntriesRelP (TermPred fm Q X) (frame :: ls_i) vs
         (specPushTBlocks bodies []) (pushTup Js []) :=
-      specFrameEntriesTermRel_ofTBlocks fm Q X (frame :: ls_i) vs bodies
-    have hrel' : SpecFramesTermRel fm Q X (frame :: ls_i) (pushTup Js ls_d) := by
+      frameEntriesRelP_ofTBlocks (termMkJ fm Q X) (fun _ _ {_} _ _ _ hj => hj) (frame :: ls_i) vs
+        bodies
+    have hrel' : FramesRelP (TermPred fm Q X) (frame :: ls_i) (pushTup Js ls_d) := by
       rw [pushTup_append Js ls_d]
       exact .cons frame ls_i (pushTup Js []) ls_d hrel_frame hrel
     have hclosed := closed_of_mkTermJs fm Γ hCalls Q X (frame :: ls_i) vs (pushTup Js ls_d)
@@ -1273,12 +1137,12 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
 private theorem closed_of_mkTermJs (fm : FlatModule) (Γ : Env) (hCalls : CallsTerm fm Γ)
     {rs : List Ty} (Q : Post rs) (X : XPost) (frame_ls : List (GroupFrame rs))
     (vs : List ((t : Ty) × Val t)) (ls_d' : List ((ts : List Ty) × Cont ts))
-    (hrel : SpecFramesTermRel fm Q X frame_ls ls_d') :
+    (hrel : FramesRelP (TermPred fm Q X) frame_ls ls_d') :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
     Closed Γ Q X (denoteB Val Cont bodies vs ls_d') (mkTermJs fm Q X bodies frame_ls vs)
   | [], .nil => trivial
   | _ :: _, .cons b bs => by
-    dsimp only [denoteB, Closed, mkTermJs]
+    dsimp only [denoteB, Closed, mkTermJs, mkFrameJs]
     refine ⟨fun xs m' hwp_b => ?_, closed_of_mkTermJs fm Γ hCalls Q X frame_ls vs ls_d' hrel bs⟩
     exact specInterpFlat_exists_of_wp fm Γ hCalls Q X frame_ls ls_d' (pushTup xs vs) b m' hrel
       hwp_b
