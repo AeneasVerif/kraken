@@ -2063,7 +2063,334 @@ theorem cmpMemZextIdxRes_with_flags {G : VCtx} {nv k w : Nat} (hw : w ≤ 64)
     (fun lf hcmo =>
       T.gprSpecExt.cmpMemZextIdx_flags_spec hcmo hcm hrb hri hpb_ns hdg hvb hvi hlm hpb)
 
+theorem tryMoveZextOp?_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
+    {s : T.mach.MData} {σ : List (BitVec 64)} {sig ts : List Ty}
+    {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts} {P : Tup Val ts → Prop}
+    {c : List T.Directive} {clob : FlagMask} {isZ z32 : Bool}
+    (hA : Agree T G nv st s σ)
+    (hargs : TRel (ArgRel G) args₁ args)
+    (hwp : code.wp (vals args₁) P)
+    (hinf : c.IsInfixAt (T.mach.prog host) k)
+    (h : tryMoveZextOp? T.toIsa st code args dsts = some (c, clob, isZ, z32))
+    (fin : z32 = false → ∀ s',
+      (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') dsts rvs ∧
+        (isZ = true → ∀ {t0} {ht : ts = [t0]} {rd}, dsts = ht ▸ (.gpr rd, ()) →
+          AbiGprHolds (T.mach.getGpr s' rd) t0 (ht ▸ rvs).1)) →
+      T.mach.mem s' = T.mach.mem s →
+      T.mach.Frame T.gpr.condReads s s' (tupDstGprs dsts ++ T.frame.scratch) [] clob →
+      T.mach.Run host (k + c.length) s' post)
+    (fin32 : z32 = true → ∀ {rd} (ht : ts = [.bits 32]),
+      dsts = (ht ▸ (PDst.gpr rd, ())) → ∀ s' (rv : BitVec 32), P (ht ▸ (rv, ())) →
+      T.mach.getGpr s' rd = rv.setWidth 64 → T.mach.mem s' = T.mach.mem s →
+      T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
+      T.mach.Run host (k + c.length) s' post) :
+    T.mach.Run host k s post := by
+  have widenFr : ∀ {rd : T.Reg} {s' : T.mach.MData},
+      T.mach.Frame T.gpr.condReads s s' [rd] [] FlagMask.none →
+      T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] FlagMask.none :=
+    fun hfr => ⟨fun r hr => hfr.1 r (fun h => by
+      simp only [List.mem_singleton] at h; exact hr (by simp [h])),
+      hfr.2.1, hfr.2.2⟩
+  cases code with
+  | zext m n =>
+    rcases args with ⟨a, ⟨⟩⟩; rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
+    cases a with
+    | imm _ => simp [tryMoveZextOp?] at h
+    | var x =>
+      cases d0 with
+      | vec _ => simp [tryMoveZextOp?] at h
+      | gpr rd =>
+        dsimp only [tryMoveZextOp?] at h
+        split at h
+        · rename_i hgd
+          simp only [Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq] at hgd
+          obtain ⟨⟨hm32, hn64⟩, _⟩ := hgd
+          obtain ⟨rs, hrs, heq⟩ := Option.map_eq_some_iff.mp h
+          simp only [Prod.mk.injEq] at heq
+          rcases heq with ⟨rfl, rfl, rfl, rfl⟩
+          rcases hargs with _ | ⟨ha, -⟩
+          cases ha with | var hmx =>
+          rename_i vx
+          obtain ⟨-, hsymZ⟩ := findGprZFor_ok hA hrs
+          have habX : AbiGprHolds (T.mach.getGpr s rs) (.bits m) vx := hsymZ _ _ hmx
+          simp only [OpCode.wp_zext, vals, Arg.val] at hwp
+          obtain ⟨hmn, hP⟩ := hwp
+          refine T.gprSpec.mov_spec hinf fun s' ⟨hgr, hm⟩ hfr => ?_
+          have hgrEq : T.mach.getGpr s' rd = (vx.zeroExtend n).setWidth 64 := by
+            rw [hgr, habX.2, BitVec.zeroExtend_eq_setWidth, setWidth_widen_64 vx hmn]
+          have habR : AbiGprHolds (T.mach.getGpr s' rd) (.bits n) (vx.zeroExtend n) := ⟨hn64, hgrEq⟩
+          have hghR : GprHolds (T.mach.getGpr s' rd) (.bits n) (vx.zeroExtend n) :=
+            ⟨hn64, by rw [hgrEq, BitVec.setWidth_setWidth_of_le _ hn64, BitVec.setWidth_eq]⟩
+          by_cases h32 : Nat.beq n 32 = true
+          · have hn32 : n = 32 := Nat.beq_eq.mp h32
+            subst hn32
+            exact fin32 h32 rfl rfl s' (vx.zeroExtend 32) hP hgrEq hm (widenFr hfr)
+          · have h32f : Nat.beq n 32 = false := Bool.eq_false_iff.mpr h32
+            refine fin h32f s' ⟨(vx.zeroExtend n, ()), hP, .cons hghR .nil, ?_⟩ hm
+              (by simpa [tupDstGprs, tupFlatMap, PDst.gprs] using widenFr hfr)
+            intro _ t0 ht rd' hdr'
+            cases ht; have hpr : rd = rd' := PDst.gpr.inj (Prod.mk.inj hdr').1
+            subst hpr; exact habR
+        · simp at h
+  | ofBool n =>
+    rcases args with ⟨a, ⟨⟩⟩; rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
+    cases a with
+    | imm _ => simp [tryMoveZextOp?] at h
+    | var x =>
+      cases d0 with
+      | vec _ => simp [tryMoveZextOp?] at h
+      | gpr rd =>
+        dsimp only [tryMoveZextOp?] at h
+        split at h
+        · rename_i hgd
+          simp only [Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq] at hgd
+          obtain ⟨⟨hn0, hn64⟩, _⟩ := hgd
+          obtain ⟨rs, hrs, heq⟩ := Option.map_eq_some_iff.mp h
+          simp only [Prod.mk.injEq] at heq
+          rcases heq with ⟨rfl, rfl, rfl, rfl⟩
+          rcases hargs with _ | ⟨ha, -⟩
+          cases ha with | var hmx =>
+          rename_i vb
+          obtain ⟨-, hsymZ⟩ := findGprZFor_ok hA hrs
+          have habX : AbiGprHolds (T.mach.getGpr s rs) .bool vb := hsymZ _ _ hmx
+          simp only [OpCode.wp_ofBool, vals, Arg.val] at hwp
+          refine T.gprSpec.mov_spec hinf fun s' ⟨hgr, hm⟩ hfr => ?_
+          have hgrEq : T.mach.getGpr s' rd = (BitVec.ofNat n vb.toNat).setWidth 64 := by
+            rw [hgr, habX]
+            have h1lt : 1 < 2 ^ n := Nat.one_lt_two_pow_iff.mpr (by omega)
+            cases vb <;> apply BitVec.eq_of_toNat_eq <;> simp [Nat.mod_eq_of_lt h1lt]
+          have habR : AbiGprHolds (T.mach.getGpr s' rd) (.bits n) (BitVec.ofNat n vb.toNat) :=
+            ⟨hn64, hgrEq⟩
+          have hghR : GprHolds (T.mach.getGpr s' rd) (.bits n) (BitVec.ofNat n vb.toNat) :=
+            ⟨hn64, by rw [hgrEq, BitVec.setWidth_setWidth_of_le _ hn64, BitVec.setWidth_eq]⟩
+          by_cases h32 : Nat.beq n 32 = true
+          · have hn32 : n = 32 := Nat.beq_eq.mp h32
+            subst hn32
+            exact fin32 h32 rfl rfl s' (BitVec.ofNat 32 vb.toNat) hwp hgrEq hm (widenFr hfr)
+          · have h32f : Nat.beq n 32 = false := Bool.eq_false_iff.mpr h32
+            refine fin h32f s' ⟨(BitVec.ofNat n vb.toNat, ()), hwp, .cons hghR .nil, ?_⟩ hm
+              (by simpa [tupDstGprs, tupFlatMap, PDst.gprs] using widenFr hfr)
+            intro _ t0 ht rd' hdr'
+            cases ht; have hpr : rd = rd' := PDst.gpr.inj (Prod.mk.inj hdr').1
+            subst hpr; exact habR
+        · simp at h
+  | copy t =>
+    cases t with
+    | bool =>
+      rcases args with ⟨a, ⟨⟩⟩; rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
+      cases a with
+      | imm _ => simp [tryMoveZextOp?] at h
+      | var x =>
+        cases d0 with
+        | vec _ | flag _ => simp [tryMoveZextOp?] at h
+        | gpr rd =>
+          dsimp only [tryMoveZextOp?] at h
+          split at h
+          · obtain ⟨rs, hrs, heq⟩ := Option.map_eq_some_iff.mp h
+            simp only [Prod.mk.injEq] at heq
+            rcases heq with ⟨rfl, rfl, rfl, rfl⟩
+            rcases hargs with _ | ⟨ha, -⟩
+            cases ha with | var hmx =>
+            rename_i vb
+            obtain ⟨-, hsymZ⟩ := findGprZFor_ok hA hrs
+            have habX : AbiGprHolds (T.mach.getGpr s rs) .bool vb := hsymZ _ _ hmx
+            simp only [OpCode.wp_copy, vals, Arg.val] at hwp
+            refine T.gprSpec.mov_spec hinf fun s' ⟨hgr, hm⟩ hfr => ?_
+            have habR : AbiGprHolds (T.mach.getGpr s' rd) .bool vb := by rw [hgr]; exact habX
+            have hghR : GprHolds (T.mach.getGpr s' rd) .bool vb := by
+              change (T.mach.getGpr s' rd).setWidth 8 = BitVec.ofNat 8 vb.toNat
+              rw [habR]; cases vb <;> decide
+            refine fin rfl s' ⟨(vb, ()), hwp, .cons hghR .nil, ?_⟩ hm
+              (by simpa [tupDstGprs, tupFlatMap, PDst.gprs] using widenFr hfr)
+            intro _ t0 ht rd' hdr'
+            cases ht; have hpr : rd = rd' := PDst.gpr.inj (Prod.mk.inj hdr').1
+            subst hpr; exact habR
+          · simp at h
+    | _ => simp [tryMoveZextOp?] at h
+  | _ => simp [tryMoveZextOp?] at h
+
+theorem tryMulAdd_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
+    {s : T.mach.MData} {σ : List (BitVec 64)} {sig ts : List Ty}
+    {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts} {P : Tup Val ts → Prop}
+    {c : List T.Directive} {clob : FlagMask} {z32 : Bool}
+    (hA : Agree T G nv st s σ)
+    (hargs : TRel (ArgRel G) args₁ args)
+    (hdg : ∀ r ∈ tupDstGprs dsts, r ∉ T.frame.scratch)
+    (hwp : code.wp (vals args₁) P)
+    (hinf : c.IsInfixAt (T.mach.prog host) k)
+    (h : tryMulAdd T.toIsa st code args dsts = some (c, clob, z32))
+    (fin : z32 = false → ∀ s', (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') dsts rvs) →
+      T.mach.mem s' = T.mach.mem s →
+      T.mach.Frame T.gpr.condReads s s' (tupDstGprs dsts ++ T.frame.scratch) [] clob →
+      T.mach.Run host (k + c.length) s' post)
+    (fin32 : z32 = true → ∀ {rd} (ht : ts = [.bits 32]),
+      dsts = (ht ▸ (PDst.gpr rd, ())) → ∀ s' (rv : BitVec 32), P (ht ▸ (rv, ())) →
+      T.mach.getGpr s' rd = rv.setWidth 64 → T.mach.mem s' = T.mach.mem s →
+      T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
+      T.mach.Run host (k + c.length) s' post) :
+    T.mach.Run host k s post := by
+  unfold tryMulAdd at h
+  cases hma : T.gpr.mulAdd? with
+  | none => simp [hma] at h
+  | some mulAddFn =>
+    rw [hma] at h
+    cases code with
+    | add t =>
+      cases t with
+      | bits w =>
+        rcases args with ⟨aa, ba, ⟨⟩⟩; rcases args₁ with ⟨aa₁, ba₁, ⟨⟩⟩
+        rcases dsts with ⟨d0, ⟨⟩⟩
+        cases aa with | imm _ => dsimp only at h; cases h | var a =>
+        cases ba with | imm _ => dsimp only at h; cases h | var b =>
+        cases d0 with | vec _ => dsimp only at h; cases h | gpr rd =>
+        dsimp only at h; split at h; · simp at h
+        rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
+        cases ha with | var hmaG => cases hb with | var hmbG =>
+        rename_i va vb
+        simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
+          ite_false] at hwp
+        have hrdNS : rd ∉ T.frame.scratch := hdg rd (by simp [tupDstGprs, tupFlatMap, PDst.gprs])
+        have runAdd : ∀ (mVar accVar : Nat) (vm va' : BitVec w),
+            ⟨.bits w, vm, mVar⟩ ∈ G → ⟨.bits w, va', accVar⟩ ∈ G →
+            P (va' + vm, ()) →
+            (match st.defs.find? mVar with
+             | some (.mulVarVar w' x y) =>
+               if Nat.beq w' w then
+                 (findGprFor T.toIsa true st.regs (.var x)).bind fun rx =>
+                   (findGprFor T.toIsa true st.regs (.var y)).bind fun ry =>
+                     (findGprFor T.toIsa true st.regs (.var accVar)).bind fun ra =>
+                       (mulAddFn w false rx ry ra rd).map fun (c, cl) =>
+                         (c, cl, Nat.beq w 32 && T.toIsa.gpr.zeroUpper32MulAdd)
+               else none
+             | _ => none) = some (c, clob, z32) →
+            T.mach.Run host k s post := by
+          intro mVar accVar vm va' hmmG hmaG' hP hgo
+          cases hdef : st.defs.find? mVar with
+          | none => simp [hdef] at hgo
+          | some df =>
+            cases df with
+            | mulVarVar w' x y =>
+              simp only [hdef] at hgo
+              split at hgo
+              · rename_i hweq
+                obtain rfl : w' = w := Nat.beq_eq.mp hweq
+                obtain ⟨rx, hrx, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+                obtain ⟨ry, hry, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+                obtain ⟨ra, hra, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+                obtain ⟨⟨c0, cl0⟩, hfn, hex⟩ := Option.map_eq_some_iff.mp hgo
+                simp only [Prod.mk.injEq] at hex
+                rcases hex with ⟨rfl, rfl, rfl⟩
+                obtain ⟨-, hfun⟩ := hA.defs mVar _ hdef
+                obtain ⟨vx, vy, hmx, hmy, hvmEq⟩ := hfun vm hmmG
+                obtain ⟨hrxNS, hgx⟩ := findGprFor_ok hA hrx
+                obtain ⟨hryNS, hgy⟩ := findGprFor_ok hA hry
+                obtain ⟨hraNS, hga⟩ := findGprFor_ok hA hra
+                have hrxH := hgx _ _ hmx
+                have hryH := hgy _ _ hmy
+                have hraH := hga _ _ hmaG'
+                rw [hvmEq] at hP
+                refine T.gprSpecExt.mulAdd_spec hma hfn hrxNS hryNS hraNS hrdNS hrxH hryH hraH hinf
+                  fun s' ⟨hrdH, hz32, hm⟩ hfr => ?_
+                by_cases hz : (Nat.beq w' 32 && T.toIsa.gpr.zeroUpper32MulAdd) = true
+                · have hzb := hz; simp only [Bool.and_eq_true] at hzb
+                  obtain ⟨hw32, hzu⟩ := hzb
+                  obtain rfl := Nat.beq_eq.mp hw32
+                  exact fin32 hz rfl rfl s' _ hP (hz32 rfl hzu) hm hfr
+                · have hzf : (Nat.beq w' 32 && T.toIsa.gpr.zeroUpper32MulAdd) = false :=
+                    Bool.eq_false_iff.mpr hz
+                  exact fin hzf s' ⟨(_, ()), hP, .cons hrdH .nil⟩ hm
+                    (by simpa [tupDstGprs, tupFlatMap, PDst.gprs] using hfr)
+              · simp at hgo
+            | _ => simp [hdef] at hgo
+        rcases orElse_eq_some h with h1 | h2
+        · exact runAdd a b va vb hmaG hmbG (by rw [BitVec.add_comm]; exact hwp) h1
+        · exact runAdd b a vb va hmbG hmaG hwp h2
+      | _ => dsimp only at h; cases h
+    | sub t =>
+      cases t with
+      | bits w =>
+        rcases args with ⟨aa, ba, ⟨⟩⟩; rcases args₁ with ⟨aa₁, ba₁, ⟨⟩⟩
+        rcases dsts with ⟨d0, ⟨⟩⟩
+        cases aa with | imm _ => dsimp only at h; cases h | var a =>
+        cases ba with | imm _ => dsimp only at h; cases h | var b =>
+        cases d0 with | vec _ => dsimp only at h; cases h | gpr rd =>
+        dsimp only at h; split at h; · simp at h
+        rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
+        cases ha with | var hmaG => cases hb with | var hmbG =>
+        rename_i va vb
+        simp only [OpCode.wp_sub, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
+          ite_false] at hwp
+        have hrdNS : rd ∉ T.frame.scratch := hdg rd (by simp [tupDstGprs, tupFlatMap, PDst.gprs])
+        cases hdef : st.defs.find? b with
+        | none => simp [hdef] at h
+        | some df =>
+          cases df with
+          | mulVarVar w' x y =>
+            simp only [hdef] at h
+            split at h
+            · rename_i hweq
+              obtain rfl : w' = w := Nat.beq_eq.mp hweq
+              obtain ⟨rx, hrx, h⟩ := Option.bind_eq_some_iff.mp h
+              obtain ⟨ry, hry, h⟩ := Option.bind_eq_some_iff.mp h
+              obtain ⟨ra, hra, h⟩ := Option.bind_eq_some_iff.mp h
+              obtain ⟨⟨c0, cl0⟩, hfn, hex⟩ := Option.map_eq_some_iff.mp h
+              simp only [Prod.mk.injEq] at hex
+              rcases hex with ⟨rfl, rfl, rfl⟩
+              obtain ⟨-, hfun⟩ := hA.defs b _ hdef
+              obtain ⟨vx, vy, hmx, hmy, hvmEq⟩ := hfun vb hmbG
+              obtain ⟨hrxNS, hgx⟩ := findGprFor_ok hA hrx
+              obtain ⟨hryNS, hgy⟩ := findGprFor_ok hA hry
+              obtain ⟨hraNS, hga⟩ := findGprFor_ok hA hra
+              have hrxH := hgx _ _ hmx
+              have hryH := hgy _ _ hmy
+              have hraH := hga _ _ hmaG
+              rw [hvmEq] at hwp
+              refine T.gprSpecExt.mulAdd_spec hma hfn hrxNS hryNS hraNS hrdNS hrxH hryH hraH hinf
+                fun s' ⟨hrdH, hz32, hm⟩ hfr => ?_
+              by_cases hz : (Nat.beq w' 32 && T.toIsa.gpr.zeroUpper32MulAdd) = true
+              · have hzb := hz; simp only [Bool.and_eq_true] at hzb
+                obtain ⟨hw32, hzu⟩ := hzb
+                obtain rfl := Nat.beq_eq.mp hw32
+                exact fin32 hz rfl rfl s' _ hwp (hz32 rfl hzu) hm hfr
+              · have hzf : (Nat.beq w' 32 && T.toIsa.gpr.zeroUpper32MulAdd) = false :=
+                  Bool.eq_false_iff.mpr hz
+                exact fin hzf s' ⟨(_, ()), hwp, .cons hrdH .nil⟩ hm
+                  (by simpa [tupDstGprs, tupFlatMap, PDst.gprs] using hfr)
+            · simp at h
+          | _ => simp [hdef] at h
+      | _ => dsimp only at h; cases h
+    | _ => simp at h
+
 end Lemmas
+
+theorem sext_and_eq_zero_iff {m n : Nat} (hmn : m ≤ n) (vu : BitVec m) (c : BitVec n)
+    (hc : (c.truncate m).zeroExtend n = c) :
+    (vu &&& c.truncate m = 0#m) ↔ (vu.signExtend n &&& c = 0#n) := by
+  change (vu &&& c.setWidth m = 0#m) ↔ (vu.signExtend n &&& c = 0#n)
+  constructor
+  · intro h
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero, Bool.and_eq_false_iff]
+    by_cases hjm : j < m
+    · have hb := congrArg (fun x => x.getLsbD j) h
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, BitVec.getLsbD_zero,
+        hjm, decide_true, Bool.true_and, Bool.and_eq_false_iff] at hb
+      rcases hb with hb | hb
+      · left; simp only [BitVec.getLsbD_signExtend, hj, hjm, decide_true, Bool.true_and, ↓reduceIte]
+        exact hb
+      · exact Or.inr hb
+    · right
+      rw [← hc]
+      simp [BitVec.getLsbD_setWidth, hjm]
+  · intro h
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    have hb := congrArg (fun x => x.getLsbD j) h
+    have hjn : j < n := Nat.lt_of_lt_of_le hj hmn
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_signExtend, BitVec.getLsbD_setWidth,
+      BitVec.getLsbD_zero, hj, hjn, decide_true, Bool.true_and, ↓reduceIte] at hb ⊢
+    exact hb
 
 theorem zext_and_eq_zero_iff {m n : Nat} (hmn : m ≤ n) (vu : BitVec m) (ov : BitVec n) :
     (vu &&& ov.truncate m = 0#m) ↔ (vu.zeroExtend n &&& ov = 0#n) := by

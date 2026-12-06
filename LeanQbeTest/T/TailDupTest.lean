@@ -464,6 +464,46 @@ meta def plainTailDupReport : List (String × Bool × Nat × Nat × Nat × Nat) 
 #guard plainTailDupReport.foldl (fun a r => a + r.2.2.2.2.1) 0 >
   plainTailDupReport.foldl (fun a r => a + r.2.2.2.2.2) 0
 
+/-- Same-group `6`-predecessor `.jnz` loop latch exiting directly via `.ret`: duplicated into all
+`6` continue paths (`OPT-14` sibling back-edge latch + `.ret` exit arm). -/
+def sixPredRetLatchLoop : Func [i64, i64] [i64] := fun _ _ (tag, n, ()) =>
+  .group (sig := [[i64, i64], [i64, i64]])
+    (fun (hdr, latch, ()) =>
+      .cons (fun (i, acc, ()) =>
+        .let_ (op2 (.eq i64) (.var tag) (.imm 0)) fun (c0, ()) =>
+        .jnz (.var c0) (.jump latch (.var i, .var acc, ()))
+          (.let_ (op2 (.eq i64) (.var tag) (.imm 1)) fun (c1, ()) =>
+           .jnz (.var c1)
+             (.let_ (op2 (.add i64) (.var acc) (.imm 1)) fun (a1, ()) =>
+               .jump latch (.var i, .var a1, ()))
+             (.let_ (op2 (.eq i64) (.var tag) (.imm 2)) fun (c2, ()) =>
+              .jnz (.var c2)
+                (.let_ (op2 (.add i64) (.var acc) (.imm 2)) fun (a2, ()) =>
+                  .jump latch (.var i, .var a2, ()))
+                (.let_ (op2 (.eq i64) (.var tag) (.imm 3)) fun (c3, ()) =>
+                 .jnz (.var c3)
+                   (.let_ (op2 (.add i64) (.var acc) (.imm 3)) fun (a3, ()) =>
+                     .jump latch (.var i, .var a3, ()))
+                   (.let_ (op2 (.eq i64) (.var tag) (.imm 4)) fun (c4, ()) =>
+                    .jnz (.var c4)
+                      (.let_ (op2 (.add i64) (.var acc) (.imm 4)) fun (a4, ()) =>
+                        .jump latch (.var i, .var a4, ()))
+                      (.let_ (op2 (.add i64) (.var acc) (.imm 5)) fun (a5, ()) =>
+                        .jump latch (.var i, .var a5, ())))))))
+      (.cons (fun (li, lacc, ()) =>
+        .let_ (op2 (.sub i64) (.var li) (.imm 1)) fun (i', ()) =>
+        .let_ (op2 (.ne i64) (.var i') (.imm 0)) fun (nz, ()) =>
+        .jnz (.var nz) (.jump hdr (.var i', .var lacc, ())) (.ret (.var lacc, ()))) .nil))
+    (fun (hdr, _, ()) => .jump hdr (.var n, .imm 0, ()))
+
+theorem sixPredRetLatchLoop_wf : sixPredRetLatchLoop.Wf := by t_wf_reify
+theorem sixPredRetLatchLoop_td_wf : (Func.tailDup sixPredRetLatchLoop).Wf :=
+  Func.tailDup_wf sixPredRetLatchLoop_wf
+
+#guard Func.checkTFlat (Func.tailDup sixPredRetLatchLoop) == true
+#guard countTFlatBlocks (reifyFunc (Func.tailDup sixPredRetLatchLoop)) == 1
+#guard countTFlatBlocks (reifyFunc (Func.tailDup sixPredRetLatchLoop { maxLatchPreds := 3 })) == 2
+
 /-! ## 6. Axiom Audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
 #print axioms LeanQbe.T.Func.tailDupWithPlan_wf

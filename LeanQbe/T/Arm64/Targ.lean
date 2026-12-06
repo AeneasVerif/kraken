@@ -181,6 +181,10 @@ private theorem armGprSpecExt : GprTargetExt armMach armGpr armScratch where
     simpa only [hev] using
       @armShiftedAlu_scrReg_spec sr h k w code ra rb (armAluShift sh) n rd c clob
         hsr hc hra hrb hrd s va vb ha hb post
+  mulAdd_spec := fun {fn h k w isSub rn rm ra rd c clob vn vm va s post}
+      hf hc _ _ _ _ hrn hrm hra => by
+    cases hf
+    exact @armMulAdd_spec h k w isSub rn rm ra rd c clob vn vm va s post hc hrn hrm hra
 
 /-- Firewall theorem exposing `armGprSpecExt` without exporting `*Lemmas*` proof terms. -/
 public theorem arm_gprSpecExt : GprTargetExt armMach armGpr armScratch :=

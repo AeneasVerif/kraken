@@ -74,6 +74,7 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   opScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armOpScr_noLab h2 l
   ccmp _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armCcmp_noLab h2 l
   selectNeg _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armSelectNeg_noLab h2 l
+  mulAdd _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armMulAdd_noLab h2 l
   cmpMemZextIdx _ _ _ _ _ _ _ _ _ _ h l := armCmpMemZextIdx_noLab h l
   cmpMemZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
     cases h1; exact armCmpMemZextIdxAddrScr_noLab h2 l

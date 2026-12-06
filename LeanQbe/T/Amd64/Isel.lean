@@ -1332,11 +1332,17 @@ def x64LoadSext (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) : Option (List Dire
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64StoreIns t pa a)
 
+/-- Whether `c` fits in an unsigned 8-bit immediate (`0..255`). -/
+@[expose] def fitsUImm8 (c : BitVec 64) : Bool :=
+  (c >>> 8) == 0#64
+
 /-- Emit `test` setting flags for `a &&& b` at width `w`. -/
 @[expose] def testDirectIns (w : Width) (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) :
     Option (List Instr) :=
   let regImm (rx : Reg64) (cy : BitVec w.bits) : List Instr :=
-    if w != .W64 || fitsImm32 (cy.setWidth 64) then
+    if (w == .W32 || w == .W64) && fitsUImm8 (cy.setWidth 64) then
+      [x64InsI .W8 (.test (.reg (b8 rx)) (immBitsOp .W8 (cy.setWidth 8)))]
+    else if w != .W64 || fitsImm32 (cy.setWidth 64) then
       [x64InsI w (.test (.reg (regW w rx)) (immBitsOp w cy))]
     else if fitsUImm32 (cy.setWidth 64) then
       [x64InsI .W32 (.test (.reg (d rx)) (immBitsOp .W32 (cy.setWidth 32)))]
