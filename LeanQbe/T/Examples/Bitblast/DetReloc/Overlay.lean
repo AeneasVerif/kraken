@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Det.ClaimTypes
+public import LeanQbe.T.Examples.Kissat.DetReloc.SolverSpec
 public import LeanQbe.T.Det.InlineDet
 public import LeanQbe.T.Examples.Bitblast.DetReloc.PreOverlay
 public import LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
@@ -130,8 +130,8 @@ private theorem bv_kbuf_fit {progPtr workPtr dstart kcap : BitVec 64}
     DetBuffersFit dstart workPtr dbs.length kcap.toNat ∧
       DisjointBytes dstart dbs.length workPtr kcap.toNat := by
   have hwf : workPtr.toNat + workInit.length + 2 ^ 40 < 2 ^ 64 := by
-    have := hbuf.2.2.2.2.1; omega
-  have htot : progBytes.length + workInit.length < 2 ^ 56 := hbuf.2.2.2.2.2
+    have := hbuf.work_slack; omega
+  have htot : progBytes.length + workInit.length < 2 ^ 56 := hbuf.total_lt
   have hds_nat : dstart.toNat = workPtr.toNat + kcap.toNat := by
     rw [hdstart, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
   have hds_ne : dstart ≠ 0#64 := by
@@ -140,9 +140,9 @@ private theorem bv_kbuf_fit {progPtr workPtr dstart kcap : BitVec 64}
     change dstart.toNat = (0#64 : BitVec 64).toNat at hn
     rw [hds_nat, show (0#64 : BitVec 64).toNat = 0 from rfl] at hn
     have hwp_pos : 0 < workPtr.toNat := Nat.pos_of_ne_zero fun hw0 =>
-      hbuf.2.1 (BitVec.eq_of_toNat_eq hw0)
+      hbuf.work_ne (BitVec.eq_of_toNat_eq hw0)
     omega
-  refine ⟨⟨hds_ne, hbuf.2.1, hbuf.2.2.1, ?_, ?_, ?_⟩, .inr (.inr (.inr (by omega)))⟩
+  refine ⟨⟨hds_ne, hbuf.work_ne, hbuf.work_align, ?_, ?_, ?_⟩, .inr (.inr (.inr (by omega)))⟩
   · rw [hds_nat]; omega
   · omega
   · omega
@@ -294,8 +294,8 @@ theorem bvKissatOverlayHyp_kbMod {progPtr₁ progPtr₂ workPtr₁ workPtr₂ fu
   have hargs₂_eq : ⟨dstart₂, dlen, workPtr₂, kcap, fuel, ()⟩ = args₂ := by
     simp only [args₂, hd_len, hwc_eq2]
   by_cases hw_lt : kcap.toNat < 3456
-  · have hal1 : workPtr₁.toNat % 8 = 0 := by have := hbuf₁.2.2.1; omega
-    have hal2 : workPtr₂.toNat % 8 = 0 := by have := hbuf₂.2.2.1; omega
+  · have hal1 : workPtr₁.toNat % 8 = 0 := by have := hbuf₁.work_align; omega
+    have hal2 : workPtr₂.toNat % 8 = 0 := by have := hbuf₂.work_align; omega
     have hr1 : detOutcome kissatModule fnSolveBytes ⟨dstart₁, dlen, workPtr₁, kcap, fuel, ()⟩
         m_sub₁ = ((0#64, ()), m_sub₁) := by
       rw [hargs₁_eq]
@@ -482,14 +482,14 @@ theorem bv_solve_bytes_reloc_kbMod
       (detOutcome kbLinkedMod bvSolveBytesFn args₂ m₂).2 := by
   have h0 := bv_solve_bytes_detOutcome_of_overlay (fuel := fuel)
     kbLinkedMod_nodup kbLinkedMod_bbCore_mem
-    kbLinkedMod_bvSolveBytes_mem hbuf₁.1 hbuf₂.1 hbuf₁.2.1 hbuf₂.2.1
-    (Nat.dvd_of_mod_eq_zero hbuf₁.2.2.1) (Nat.dvd_of_mod_eq_zero hbuf₂.2.2.1)
+    kbLinkedMod_bvSolveBytes_mem hbuf₁.in_ne hbuf₂.in_ne hbuf₁.work_ne hbuf₂.work_ne
+    (Nat.dvd_of_mod_eq_zero hbuf₁.work_align) (Nat.dvd_of_mod_eq_zero hbuf₂.work_align)
     h128
-    (by have := hbuf₁.2.2.2.1; unfold relocSlack; omega)
-    (by have := hbuf₂.2.2.2.1; unfold relocSlack; omega)
-    (by have := hbuf₁.2.2.2.2.1; unfold relocSlack; omega)
-    (by have := hbuf₂.2.2.2.2.1; unfold relocSlack; omega)
-    hbuf₁.2.2.2.2.2 hm₁ hm₂ (bvKissatOverlayHyp_kbMod hbuf₁ hbuf₂)
+    (by have := hbuf₁.in_slack; unfold relocSlack; omega)
+    (by have := hbuf₂.in_slack; unfold relocSlack; omega)
+    (by have := hbuf₁.work_slack; unfold relocSlack; omega)
+    (by have := hbuf₂.work_slack; unfold relocSlack; omega)
+    hbuf₁.total_lt hm₁ hm₂ (bvKissatOverlayHyp_kbMod hbuf₁ hbuf₂)
   exact h0
 
 end

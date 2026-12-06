@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Check
+public import LeanQbe.T.Examples.Vibesat.DetReloc.SolverSpec
 public import LeanQbe.T.Examples.Kissat.DetReloc.PlacementHelpers
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes

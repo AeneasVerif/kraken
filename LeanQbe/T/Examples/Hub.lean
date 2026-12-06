@@ -819,6 +819,7 @@ public import LeanQbe.T.Examples.FastInterp.KissatFiDet
 public import LeanQbe.T.Examples.FastInterp.KissatFiLemmas
 public import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
 public import LeanQbe.T.Examples.FastInterp.Kit
+public import LeanQbe.T.Examples.FastInterp.KitDetLemmas
 public import LeanQbe.T.Examples.FastInterp.KitElab
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Examples.FastInterp.LratFiLemmas
@@ -902,6 +903,7 @@ public import LeanQbe.T.Examples.Vibesat.DetReloc.DetEnv
 public import LeanQbe.T.Examples.Vibesat.DetReloc.DetWasmStages
 public import LeanQbe.T.Examples.Vibesat.DetReloc.DetWasmWP
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Placement
+public import LeanQbe.T.Examples.Vibesat.DetReloc.SolverSpec
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Target
 public import LeanQbe.T.Examples.Vibesat.Link.Common
 public import LeanQbe.T.Examples.Vibesat.Link.TailInl

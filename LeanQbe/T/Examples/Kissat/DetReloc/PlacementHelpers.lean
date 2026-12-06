@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Det.ClaimTypes
+public import LeanQbe.T.Examples.Kissat.DetReloc.SolverSpec
 public import LeanQbe.T.Det.DetTactics
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryHelpers
 import Kraken.Mem
@@ -72,8 +72,14 @@ theorem DetBuffersFit.work_fit {inPtr workPtr : BitVec 64} {inLen workLen : Nat}
 theorem DetBuffersOk.toFit {inPtr workPtr : BitVec 64} {inLen workLen : Nat}
     (h : DetBuffersOk inPtr workPtr inLen workLen) :
     DetBuffersFit inPtr workPtr inLen workLen :=
-  ⟨h.inNe0, h.workNe0, h.workAlign64, by have := h.inHeadroom; omega,
-    by have := h.workHeadroom; omega, h.tot56⟩
+  ⟨h.in_ne, h.work_ne, h.work_align, by have := h.in_slack; omega,
+    by have := h.work_slack; omega, h.total_lt⟩
+
+theorem DetBuffersOk.exists_canon {inLen workLen : Nat} (hfit : inLen + workLen < 2 ^ 56) :
+    ∃ p : BitVec 64 × BitVec 64,
+      DetBuffersOk p.1 p.2 inLen workLen ∧ DisjointBytes p.1 inLen p.2 workLen := by
+  obtain ⟨p, hok, hdj⟩ := DetPlacementOk.exists_canon_twoBuf64 (mask := kissatScalarMask) hfit
+  exact ⟨p, hok, hdj⟩
 
 /-- Canonical 3-region `Placement` for `(inPtr, workPtr, inLen, workLen)` with `workLen ≥ 3456`. -/
 def placementOfBuffers (inPtr workPtr : BitVec 64) (inLen workLen : Nat) : Placement where
@@ -232,7 +238,7 @@ theorem placementOfBuffers_scalRel_totalCap {inPtr₁ workPtr₁ inPtr₂ workPt
       (placementOfBuffers inPtr₁ workPtr₁ inLen workLen)
       (placementOfBuffers inPtr₂ workPtr₂ inLen workLen)
       (.totalCap 0) i64 (BitVec.ofNat 64 workLen) := by
-  have hwlt : workLen < 2 ^ 56 := by have := hbuf₁.tot56; omega
+  have hwlt : workLen < 2 ^ 56 := by have := hbuf₁.total_lt; omega
   have hvn : (BitVec.ofNat 64 workLen).toNat = workLen := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hsum := kissat_totalRegionSize inPtr₁ workPtr₁ inLen workLen hw
@@ -240,7 +246,7 @@ theorem placementOfBuffers_scalRel_totalCap {inPtr₁ workPtr₁ inPtr₂ workPt
       ∀ r < kissatRelocCfg.numRegions,
         ((placementOfBuffers inP workP inLen workLen).base r).toNat + workLen + 1 < 2 ^ 64 := by
     intro inP workP hb r hr
-    have hfit_in := hb.inHeadroom; have hfit_w := hb.workHeadroom
+    have hfit_in := hb.in_slack; have hfit_w := hb.work_slack
     have hbase2 : (workP + 3456#64).toNat = workP.toNat + 3456 := by
       rw [BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by decide : 3456 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
@@ -711,12 +717,18 @@ private theorem canonWorkInit_mappedEq {inPtr₁ workPtr₁ inPtr₂ workPtr₂ 
   intro ρ₁ ρ₂ m₁ m₂ r hr off hoff
   have hw2_3456 : 3456 ≤ w₂.length := hw_len ▸ hw3456
   rcases region_lt3_cases hr with rfl | rfl | rfl
-  · rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
-      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff]
+  · have hs1 : ρ₁.size 0 = cnfBytes.length := rfl
+    have hs2 : ρ₂.size 0 = cnfBytes.length := rfl
+    have hoff₂ : off < ρ₂.size 0 := hs2.symm ▸ (hs1 ▸ hoff)
+    rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
+      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff₂]
     simp only [↓reduceIte]
-  · rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
-      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff]
-    have hs1 : ρ₁.size 1 = 3456 := rfl; rw [hs1] at hoff
+  · have hs1 : ρ₁.size 1 = 3456 := rfl
+    have hs2 : ρ₂.size 1 = 3456 := rfl
+    have hoff₂ : off < ρ₂.size 1 := hs2.symm ▸ (hs1 ▸ hoff)
+    rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
+      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff₂]
+    rw [hs1] at hoff
     simp only [Nat.reduceEqDiff, ↓reduceIte]
     rw [List.getElem?_eq_getElem (by rw [canonWorkInit_length]; omega),
       List.getElem?_eq_getElem (by rw [canonWorkInit_length]; omega)]
@@ -750,12 +762,18 @@ private theorem canonWorkInit_scalarBytes {inPtr₁ workPtr₁ inPtr₂ workPtr�
   intro ρ₁ ρ₂ m₁ m₂ r hr off hoff hsc
   have hw2_3456 : 3456 ≤ w₂.length := hw_len ▸ hw3456
   rcases region_lt3_cases hr with rfl | rfl | rfl
-  · rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
-      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff]
+  · have hs1 : ρ₁.size 0 = cnfBytes.length := rfl
+    have hs2 : ρ₂.size 0 = cnfBytes.length := rfl
+    have hoff₂ : off < ρ₂.size 0 := hs2.symm ▸ (hs1 ▸ hoff)
+    rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
+      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff₂]
     simp only [↓reduceIte]
-  · rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
-      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff]
-    have hs1 : ρ₁.size 1 = 3456 := rfl; rw [hs1] at hoff
+  · have hs1 : ρ₁.size 1 = 3456 := rfl
+    have hs2 : ρ₂.size 1 = 3456 := rfl
+    have hoff₂ : off < ρ₂.size 1 := hs2.symm ▸ (hs1 ▸ hoff)
+    rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
+      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff₂]
+    rw [hs1] at hoff
     have hsc' := (kissat_isScalarByte_iff hoff).mp hsc
     simp only [Nat.reduceEqDiff, ↓reduceIte]
     rw [canonWorkInit_scalar ρ₁ w₁ hsc', canonWorkInit_scalar ρ₂ w₂ hsc']

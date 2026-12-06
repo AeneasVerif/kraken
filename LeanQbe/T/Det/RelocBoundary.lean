@@ -310,13 +310,25 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
         obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
         exact ⟨(a₂.signExtend n, ()), by rw [ha2]; simp [OpCode.eval?, hle]⟩
       · cases hchk
+    | prefetch _ =>
+      rcases args with ⟨a, ⟨⟩⟩
+      dsimp only [checkOpCode] at hchk
+      cases hai : argInfo nv env i64 a with
+      | none => rw [hai] at hchk; cases hchk
+      | some _ =>
+        dsimp only [evalOp, evalArgs] at he₁ ⊢
+        cases ha1 : evalArg vs₁ a with
+        | none => rw [ha1] at he₁; cases he₁
+        | some _ =>
+          obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+          exact ⟨(), by rw [ha2]; rfl⟩
     | neg _ | or _ | xor _ | ternlog _ _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
     | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | blend _ _ _
     | addc _ | subb _ | umulw _ | smulw _ | udiv _ | sdiv _ | urem _ | srem _
     | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ | mkpair _ _ | unpair _ _ | bitcast _ _ _
     | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1 | sha256msg2
     | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
-    | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ =>
+    | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
       dsimp only [checkOpCode] at hchk; split at hchk
       · next hsc => exact hfall hsc
       · cases hchk

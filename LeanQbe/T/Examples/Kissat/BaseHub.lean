@@ -199,6 +199,7 @@ public import LeanQbe.T.Examples.Kissat.DetReloc.InitScalarBridge
 public import LeanQbe.T.Examples.Kissat.DetReloc.InitScalarHelpers
 public import LeanQbe.T.Examples.Kissat.DetReloc.PlacementBridge
 public import LeanQbe.T.Examples.Kissat.DetReloc.PlacementHelpers
+public import LeanQbe.T.Examples.Kissat.DetReloc.SolverSpec
 public import LeanQbe.T.Examples.Kissat.DetReloc.Target
 public import LeanQbe.T.Examples.Kissat.Dimacs
 public import LeanQbe.T.Examples.Kissat.DimacsLemmas
