@@ -68,7 +68,9 @@ public theorem preservesMeta_refl (st : RtC0State) : st.PreservesMeta st :=
     (h : st'.PreservesMeta st) : st'.hdr.s_nchunks = st.hdr.s_nchunks := h.2.2.2.2.2.2.2.1.symm
 
 @[scoped grind →] public theorem preservesMeta_s_chunks_cap {st st' : RtC0State}
-    (h : st'.PreservesMeta st) : st'.hdr.s_chunks_cap = st.hdr.s_chunks_cap := h.2.2.2.2.2.2.2.2.symm
+    (h : st'.PreservesMeta st) :
+    st'.hdr.s_chunks_cap = st.hdr.s_chunks_cap :=
+  h.2.2.2.2.2.2.2.2.symm
 
 @[scoped grind →] public theorem preservesMeta_workCap {st st' : RtC0State}
     (h : st'.PreservesMeta st) : st'.workCap = st.workCap := by
@@ -144,7 +146,8 @@ public theorem preservesMeta_trans {st1 st2 st3 : RtC0State}
     (BitVec.truncate 8 x).toNat = x.toNat % 256 := by
   bv_omega
 
-@[scoped grind =] public theorem bv8_zext_mask_nat (b : UInt8) (mask : Nat) (hmask : mask < 2 ^ 64) :
+@[scoped grind =] public theorem bv8_zext_mask_nat
+    (b : UInt8) (mask : Nat) (hmask : mask < 2 ^ 64) :
     (BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat) &&& BitVec.ofNat 64 mask).toNat =
       b.toNat &&& mask := by
   have hb : b.toNat < 256 := b.toBitVec.isLt

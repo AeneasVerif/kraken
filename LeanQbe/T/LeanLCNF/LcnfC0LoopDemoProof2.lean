@@ -557,12 +557,7 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
     refine ⟨fun hlt => ?_, fun hge => ?_⟩
     · rw [BitVec.ult, decide_eq_true_eq] at hlt
       have hiLt : idx.toNat < dlen.toNat := hlt
-      have hsub : (dlen - 1#64 - idx).toNat = dlen.toNat - 1 - idx.toNat := by
-        have h1 : (dlen - 1#64).toNat = dlen.toNat - 1 := by
-          rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
-            (by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega))]
-          rfl
-        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [h1]; omega)), h1]
+      have hsub : (dlen - 1#64 - idx).toNat = dlen.toNat - 1 - idx.toNat := by bv_omega
       have hmr_r :
           (bytes (rev + 24#64) revBs ⋆
             (bytes (s + 32#64) sBs ⋆ rtC0Inv rt st4 ⋆ cell64 s strHeaderWord ⋆
@@ -627,11 +622,9 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
         mkStrObj_canon hs0 hs8 (by decide) (by rw [hdecL]; omega)
           (by dsimp only [strMaxCap]; rw [hdecL]; omega) (by rw [hdecL]; omega)
       have hdl_bv : dlen = BitVec.ofNat 64 dec.length := by
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_ofNat, hdecL, Nat.mod_eq_of_lt (by omega)]
+        rw [hdecL]; bv_omega
       have hdl1_bv : dlen + 1#64 = BitVec.ofNat 64 (dec.length + 1) := by
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_ofNat, hdecL, Nat.mod_eq_of_lt (by omega), hdl1_nat]
+        rw [hdecL]; bv_omega
       have hmr_str :
           (cell64 s strHeaderWord ⋆
             cell64 (s + 8#64) (BitVec.ofNat 64 (dec.length + 1)) ⋆
@@ -666,12 +659,8 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
       apply rtR2bEnv_le_rtC0CoreEnv
       apply Runtime.Spec.Strings.has_lcnf_free_obj Runtime.Proofs.Strings.rtR2bEnv_sat_extern
       dsimp only [lcnfFreeObjSpec, vals, Arg.val]
-      have hrevBit : ¬ (rev &&& 1#64 ≠ 0#64) := by
-        intro h; apply h
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_and, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64), Nat.and_one_is_mod]
-        omega
+      have hrevBit : ¬ (rev &&& 1#64 ≠ 0#64) :=
+        fun h => h (bv64_and1_zero_of_mod8 hrev8)
       rw [ite_eq_right hrevBit]
       refine ⟨st4, baHeaderWord, sarrayAllocBytes 40, _, hrev0, hrev8, by decide, by decide,
         by decide, hm_freeRev, ?_⟩
@@ -691,12 +680,8 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
       apply rtR2bEnv_le_rtC0CoreEnv
       apply Runtime.Spec.Strings.has_lcnf_free_obj Runtime.Proofs.Strings.rtR2bEnv_sat_extern
       dsimp only [lcnfFreeObjSpec, vals, Arg.val]
-      have htmpBit : ¬ (tmp &&& 1#64 ≠ 0#64) := by
-        intro h; apply h
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_and, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64), Nat.and_one_is_mod]
-        omega
+      have htmpBit : ¬ (tmp &&& 1#64 ≠ 0#64) :=
+        fun h => h (bv64_and1_zero_of_mod8 htmp8)
       rw [ite_eq_right htmpBit]
       refine ⟨st5, mpzHeaderWord, mpzAllocBytes 2, lcnfObjMem sObj ⋆ lcnfHeap objs' ⋆ R,
         htmp0, htmp8, by decide, by decide, by decide, hm_freeTmp, ?_⟩

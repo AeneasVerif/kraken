@@ -61,7 +61,8 @@ public theorem r2b_utf8_decode_step_wp (Γ : Env) :
       simp only [bv8_zext_mask_iff, hsubRaw, hm1, hm2, hm3,
         show (128 : BitVec 64).toNat = 128 from rfl, show (0 : BitVec 64).toNat = 0 from rfl,
         show (224 : BitVec 64).toNat = 224 from rfl, show (192 : BitVec 64).toNat = 192 from rfl,
-        show (240 : BitVec 64).toNat = 240 from rfl, show (248 : BitVec 64).toNat = 248 from rfl] at *
+        show (240 : BitVec 64).toNat = 240 from rfl,
+        show (248 : BitVec 64).toNat = 248 from rfl] at *
       all_goals
         simp_all
         try (split at hQ <;> first | exact hQ | (exfalso; omega))

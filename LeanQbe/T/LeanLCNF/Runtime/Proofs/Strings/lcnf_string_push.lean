@@ -572,7 +572,8 @@ public theorem lcnf_string_push_wp (Γ : Env)
                 Nat.mod_eq_of_lt hnew164]
             l4b_steps <;> first
               | (exfalso; rename_i hne; exact hne hmask1)
-              | (exfalso; rename_i hgt; rw [hnew1To] at hgt; exact absurd hnew1LeMax (Nat.not_le_of_lt hgt))
+              | (exfalso; rename_i hgt; rw [hnew1To] at hgt
+                 exact absurd hnew1LeMax (Nat.not_le_of_lt hgt))
               | (try simp only [hnewSzEq'] at *
                  apply hJcap _ m; refine ⟨rfl, ?_⟩; dsimp only [newCap]
                  first

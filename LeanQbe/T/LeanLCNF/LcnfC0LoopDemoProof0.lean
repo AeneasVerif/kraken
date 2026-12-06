@@ -1,6 +1,7 @@
 module
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
@@ -381,11 +382,7 @@ theorem decColdRel_mpz_step {objs objs' : List LcnfObj}
       · rw [mpz_childFields_nil hnt] at hmem; cases hmem
       · have h0_align : newObj.addr &&& 1#64 = 0#64 := by
           rcases (hall' newObj hmem_new).1 with ⟨_, hmod, _⟩
-          apply BitVec.eq_of_toNat_eq
-          simp only [BitVec.toNat_and, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64),
-            Nat.and_one_is_mod]
-          omega
+          exact bv64_and1_zero_of_mod8 hmod
         obtain ⟨q, hq, hqa⟩ := hcl ox hox' newObj.addr hmem h0_align
         exact hfresh (hqa ▸ List.mem_map_of_mem hq)
     rw [nonPersistRefs_eq_zero_of_not_child objs' newObj.addr hnone]

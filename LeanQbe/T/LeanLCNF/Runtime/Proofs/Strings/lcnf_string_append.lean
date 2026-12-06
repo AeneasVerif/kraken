@@ -698,7 +698,8 @@ public theorem lcnf_string_append_wp (Γ : Env)
                   have hcapMax : s1Obj.cap ≤ 268435415 := hc1.2.2.2.2.2.2.2.2.1
                   l4b_steps <;> first
                     | (exfalso; rename_i hne; exact hne hmask1)
-                    | (exfalso; rename_i hgt; rw [hnew1To] at hgt; exact absurd hnew1LeMax (Nat.not_le_of_lt hgt))
+                    | (exfalso; rename_i hgt; rw [hnew1To] at hgt
+                       exact absurd hnew1LeMax (Nat.not_le_of_lt hgt))
                     | (try simp only [hnewSzEq] at *
                        apply hJcap _ m; refine ⟨rfl, ?_⟩; dsimp only [newCap]
                        first
@@ -708,7 +709,8 @@ public theorem lcnf_string_append_wp (Γ : Env)
                               Nat.mod_eq_of_lt hnew164, Nat.mod_eq_of_lt hcap1Lt,
                               Nat.mod_eq_of_lt hltDouble] at *; omega
                           have hgtCap : 268435415 < s1Obj.cap * 2 := by
-                            simp only [show BitVec.toNat (268435415 : BitVec 64) = 268435415 from rfl,
+                            simp only [
+                              show BitVec.toNat (268435415 : BitVec 64) = 268435415 from rfl,
                               show BitVec.toNat (2 : BitVec 64) = 2 from rfl,
                               Nat.mod_eq_of_lt hcap1Lt, Nat.mod_eq_of_lt hltDouble] at *; omega
                           rw [hrc1, strGrowCap_case_dbl_cap hd hgtCap]; rfl)
@@ -718,7 +720,8 @@ public theorem lcnf_string_append_wp (Γ : Env)
                               Nat.mod_eq_of_lt hnew164, Nat.mod_eq_of_lt hcap1Lt,
                               Nat.mod_eq_of_lt hltDouble] at *; omega
                           have hnc : ¬ 268435415 < s1Obj.cap * 2 := by
-                            simp only [show BitVec.toNat (268435415 : BitVec 64) = 268435415 from rfl,
+                            simp only [
+                              show BitVec.toNat (268435415 : BitVec 64) = 268435415 from rfl,
                               show BitVec.toNat (2 : BitVec 64) = 2 from rfl,
                               Nat.mod_eq_of_lt hcap1Lt, Nat.mod_eq_of_lt hltDouble] at *; omega
                           rw [hrc1, strGrowCap_case_dbl hd (Nat.not_lt.mp hnc)]
