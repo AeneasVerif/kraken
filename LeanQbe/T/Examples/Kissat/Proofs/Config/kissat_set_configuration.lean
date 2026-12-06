@@ -9,9 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_config_presets
 public import LeanQbe.T.Examples.Kissat.Src.Config
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Config.Basic
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Proof for `kissat_set_configuration` (`Proofs.Config.kissat_set_configuration`)
@@ -24,27 +22,24 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Config
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Spec.Config
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 local macro "cfg_set_branch" hFn:ident cfgId:ident cid:ident hOfId:ident presetOk:ident
-    init:ident ext:ident sw:ident R:ident hExt:ident hInitOf:ident hQ:ident : tactic =>
+    hQ:ident : tactic =>
   `(tactic| (
     have hid : $cfgId = $cid := by assumption
     subst hid
     have hOf : cfgOfId? $cid = some _ := $hOfId
     rw [hOf] at $hQ:ident
     dsimp only at $hQ:ident
-    c0_hcall $hFn
-    refine ⟨$init, $ext, $sw, $R, $hExt, $hInitOf, ?_, ?_⟩
-    · framecalc
-    · intro ext' m' hInit' hEq' hWm' hNe' hWord' hm'
-      sym =>
+    sym =>
+      fcall $hFn
       fsteps
-      ftactic =>
-        exact $hQ ext' m' hInit' hEq' hWm' hNe' (hWord' $presetOk) (by framecalc)))
+      tactic =>
+        rename_i ext' m' hInit' hEq' hWm' hNe' hWord' hm'
+        exact $hQ ext' m' hInit' hEq' hWm' hNe' (hWord' $presetOk) hm'))
 
 public section
 
@@ -59,30 +54,25 @@ theorem kissat_set_configuration_wp (Γ : Env)
   rintro ⟨h, cfgId, ⟨⟩⟩ m Q X ⟨init, ext, sw, R, hExt, hInitOf, hm, hQ⟩
   unfold Func.wp Src.Config.kissat_set_configuration_body
   sym =>
-  fsteps
-  · ftactic =>
-      cfg_set_branch hDef cfgId cfgIdDefault cfgOfId?_default cfgPresetOk_default
-        init ext sw R hExt hInitOf hQ
-  · ftactic =>
-      cfg_set_branch hPlain cfgId cfgIdPlain cfgOfId?_plain cfgPresetOk_plain
-        init ext sw R hExt hInitOf hQ
-  · ftactic =>
-      cfg_set_branch hBasic cfgId cfgIdBasic cfgOfId?_basic cfgPresetOk_basic
-        init ext sw R hExt hInitOf hQ
-  · ftactic =>
-      cfg_set_branch hSat cfgId cfgIdSat cfgOfId?_sat cfgPresetOk_sat
-        init ext sw R hExt hInitOf hQ
-  · ftactic =>
-      cfg_set_branch hUnsat cfgId cfgIdUnsat cfgOfId?_unsat cfgPresetOk_unsat
-        init ext sw R hExt hInitOf hQ
-  · ftactic =>
-      have h0 : cfgId ≠ cfgIdDefault := by assumption
-      have h1 : cfgId ≠ cfgIdPlain := by assumption
-      have h2 : cfgId ≠ cfgIdBasic := by assumption
-      have h3 : cfgId ≠ cfgIdSat := by assumption
-      have h4 : cfgId ≠ cfgIdUnsat := by assumption
-      rw [cfgOfId?_none h0 h1 h2 h3 h4] at hQ
-      exact hQ
+    fsteps
+    · ftactic =>
+        cfg_set_branch hDef cfgId cfgIdDefault cfgOfId?_default cfgPresetOk_default hQ
+    · ftactic =>
+        cfg_set_branch hPlain cfgId cfgIdPlain cfgOfId?_plain cfgPresetOk_plain hQ
+    · ftactic =>
+        cfg_set_branch hBasic cfgId cfgIdBasic cfgOfId?_basic cfgPresetOk_basic hQ
+    · ftactic =>
+        cfg_set_branch hSat cfgId cfgIdSat cfgOfId?_sat cfgPresetOk_sat hQ
+    · ftactic =>
+        cfg_set_branch hUnsat cfgId cfgIdUnsat cfgOfId?_unsat cfgPresetOk_unsat hQ
+    · ftactic =>
+        have h0 : cfgId ≠ cfgIdDefault := by assumption
+        have h1 : cfgId ≠ cfgIdPlain := by assumption
+        have h2 : cfgId ≠ cfgIdBasic := by assumption
+        have h3 : cfgId ≠ cfgIdSat := by assumption
+        have h4 : cfgId ≠ cfgIdUnsat := by assumption
+        rw [cfgOfId?_none h0 h1 h2 h3 h4] at hQ
+        exact hQ
 
 end
 

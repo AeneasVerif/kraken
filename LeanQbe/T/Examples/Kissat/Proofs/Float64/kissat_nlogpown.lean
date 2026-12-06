@@ -11,10 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_from_u64
 public import LeanQbe.T.Examples.Kissat.Src.Float64
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_nlogpown` (`Proofs.Float64.kissat_nlogpown`)
@@ -27,7 +24,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Float64
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Src.Float64
 
@@ -45,39 +42,28 @@ public theorem kissat_nlogpown_wp (Γ : Env)
       · rw [Blocks.get_here]
         sym =>
           fsteps_nogrp
+          fcall! hLog
+          fsteps_nogrp
           ftactic =>
-            c0_hcall hLog
-            refine fun tmp => ?_
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                refine wp_loop_inv (ts := [i64, i64])
-                  (fun (_, i, ()) m1 => m1 = m ∧ i.toNat ≤ exponent.toNat)
-                  (fun (_, i, ()) _ => exponent.toNat - i.toNat) ?_ ?_
-                · intro _ hLoop
-                  sym =>
-                    fsteps_nogrp
-                    ftactic => exact ⟨rfl, Nat.zero_le _⟩
-                · rintro _ ⟨factor, i, ⟨⟩⟩ m1 ⟨rfl, hile⟩ hLoop
-                  rw [Blocks.get_here]; dsimp only
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hlt : i.toNat < exponent.toNat := by assumption
-                        c0_hcall hMul
-                        refine fun factor1 => ?_
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic => bv_omega
-                          · ftactic => exact ⟨rfl, by bv_omega⟩
-                    · ftactic =>
-                        c0_hcall hFrom
-                        refine fun _ => ?_
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            c0_hcall hMul
-                            refine fun r => hQ r
+            refine wp_loop_inv (ts := [i64, i64])
+              (fun (_, i, ()) m1 => m1 = m ∧ i.toNat ≤ exponent.toNat)
+              (fun (_, i, ()) _ => exponent.toNat - i.toNat) ?_ ?_
+            · intro _ hLoop
+              sym =>
+                fsteps_nogrp
+                ftactic => exact ⟨rfl, Nat.zero_le _⟩
+            · rintro _ ⟨factor, i, ⟨⟩⟩ m1 ⟨rfl, hile⟩ hLoop
+              rw [Blocks.get_here]; dsimp only
+              sym =>
+                fsteps_nogrp
+                · fcall! hMul
+                  fsteps_nogrp
+                  · ftactic => bv_omega
+                  · ftactic => exact ⟨rfl, by bv_omega⟩
+                · fcall! hFrom
+                  fsteps_nogrp
+                  fcall! hMul
+                  fsteps_nogrp
       · sym => fsteps_nogrp
 
 end LeanQbe.T.Examples.Kissat.Proofs.Float64

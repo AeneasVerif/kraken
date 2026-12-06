@@ -11,10 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_round_pack
 public import LeanQbe.T.Examples.Kissat.Src.Float64
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `f64u_log10_u64` (`Proofs.Float64.f64u_log10_u64`)
@@ -27,7 +24,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Float64
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Src.Float64
 
@@ -47,47 +44,37 @@ public theorem f64u_log10_u64_wp (Γ : Env)
   unfold Func.wp f64u_log10_u64_body
   sym =>
     fsteps_nogrp
+    fcall! hMsb
+    fsteps_nogrp
     ftactic =>
-      c0_hcall hMsb
-      refine fun k _ => ?_
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          refine wp_pure_group (fun _ _ => ?_) (fun _ _ => ?_)
-          · rw [Blocks.get_here]
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                refine wp_loop_inv (ts := [i64, i64, i64])
-                  (fun (_, _, i, ()) m1 => m1 = m ∧ i.toNat ≤ 64)
-                  (fun (_, _, i, ()) _ => 64 - i.toNat) ?_ ?_
-                · intro _ hLoop
-                  sym =>
-                    fsteps_nogrp
-                    ftactic => exact ⟨rfl, by decide⟩
-                · rintro _ ⟨m0, frac, i, ⟨⟩⟩ m1 ⟨rfl, hile⟩ hLoop
-                  rw [Blocks.get_here]; dsimp only
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hlt : i.toNat < 64 := by assumption
-                        c0_hcall hMul128
-                        refine fun lo hi => ?_
-                        sym =>
-                          f64_step
-                          all_goals try f64_step
-                          all_goals try f64_step
-                          all_goals (try ftactic => first | exact ⟨rfl, by bv_omega⟩ | bv_omega)
-                    · ftactic =>
-                        c0_hcall hMul128
-                        refine fun p_lo p_hi => ?_
-                        sym =>
-                          f64_step
-                          all_goals try f64_step
-                          all_goals try f64_step
-                          all_goals try f64_step
-                          all_goals try f64_step
-                          all_goals try f64_step
-          · sym => fsteps_nogrp
+      refine wp_pure_group (fun _ _ => ?_) (fun _ _ => ?_)
+      · rw [Blocks.get_here]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_loop_inv (ts := [i64, i64, i64])
+              (fun (_, _, i, ()) m1 => m1 = m ∧ i.toNat ≤ 64)
+              (fun (_, _, i, ()) _ => 64 - i.toNat) ?_ ?_
+            · intro _ hLoop
+              sym =>
+                fsteps_nogrp
+                ftactic => exact ⟨rfl, by decide⟩
+            · rintro _ ⟨m0, frac, i, ⟨⟩⟩ m1 ⟨rfl, hile⟩ hLoop
+              rw [Blocks.get_here]; dsimp only
+              sym =>
+                fsteps_nogrp
+                · fcall! hMul128
+                  f64_step
+                  all_goals try f64_step
+                  all_goals try f64_step
+                  all_goals (try ftactic => first | exact ⟨rfl, by bv_omega⟩ | bv_omega)
+                · fcall! hMul128
+                  f64_step
+                  all_goals try f64_step
+                  all_goals try f64_step
+                  all_goals try f64_step
+                  all_goals try f64_step
+                  all_goals try f64_step
+      · sym => fsteps_nogrp
 
 end LeanQbe.T.Examples.Kissat.Proofs.Float64

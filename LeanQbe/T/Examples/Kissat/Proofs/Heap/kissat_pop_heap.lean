@@ -8,11 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_pop_heap
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
 public import LeanQbe.T.Examples.Kissat.Src.Heap
 import LeanQbe.T.Examples.Kissat.Proofs.Heap.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_pop_heap` (`Proofs.Heap.kissat_pop_heap`)
@@ -25,7 +21,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Heap
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Src.Heap
@@ -96,16 +92,12 @@ public theorem kissat_pop_heap_wp (Γ : Env)
               · intro J2 hJ2
                 sym =>
                   fsteps_nogrp
-                  · ftactic =>
-                      c0_hcall hDown
-                      refine ⟨h1, hp1.set 0 last, ps1.set last.toNat 0#32, sc, R,
-                        heapOk_upd (heapOk_set_heap_len _ ⟨hcv_lt, hhp_len, hps_len, hsc_len⟩)
-                          (by simp [hhp1]) (by simp [hps1]),
-                        ?_, ?_⟩
-                      · framecalc
-                      · intro hp2 ps2 m2 hhp2 hps2 hm2
-                        exact hJ2 (hp2, ps2) m2
-                          ⟨by simp [hhp1, hhp2], by simp [hps1, hps2], by framecalc⟩
+                  · fcall hDown
+                    tactic =>
+                      rename_i pk1 _ _ hpk1 _ pk2 _ _ hpk2 _ hp2 ps2 m2 hhp2 hps2 hm2
+                      exact hJ2 (hp2, ps2) m2
+                        ⟨by simp [hhp1, hhp2, hpk1], by simp [hps1, hps2, hpk2],
+                         by framecalc using hm2⟩
                   · ftactic => exact hJ2 (hp1, ps1) m1 ⟨hhp1, hps1, hm1⟩
                   · ftactic => exact hJ2 (hp1, ps1) m1 ⟨hhp1, hps1, hm1⟩
             · intro J1 hJ1
