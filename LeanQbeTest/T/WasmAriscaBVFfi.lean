@@ -11,7 +11,7 @@ public import LeanQbe.T.TopoSort
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.PrintATTAlign
 public import Kraken.X64.Syntax
-public import LeanQbe.T.Wasm.Normalize
+public import LeanQbe.T.Wasm.Pipeline
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.TopoSort
@@ -19,7 +19,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import Kraken.X64.Syntax
 meta import Kraken.X64.PrintATT
-meta import LeanQbe.T.Wasm.Normalize
+meta import LeanQbe.T.Wasm.Pipeline
 meta import LeanQbe.T.Examples.Arisca.WasmFull.Module
 meta import Std.Sync.Mutex
 

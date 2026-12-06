@@ -1,6 +1,6 @@
 import EmitCommon
 import LeanQbe.T.TopoSort
-import LeanQbe.T.Wasm.Normalize
+import LeanQbe.T.Wasm.Pipeline
 import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.AsmV2.ElfLower
 

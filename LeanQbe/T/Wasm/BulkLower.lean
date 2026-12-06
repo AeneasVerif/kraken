@@ -1,5 +1,6 @@
 module
 
+public import LeanQbe.T.Wasm.Contract
 public import LeanQbe.T.Wasm.Validate
 public import LeanQbe.T.Legal
 public import LeanQbe.T.WfLemmas
@@ -31,18 +32,6 @@ public section
 namespace LeanQbe.T.Wasm
 
 /-! ## Lowered Sandbox ABI & Stack Values -/
-
-/-- Return signature of a lowered WebAssembly function: `(status, remFuel, ...results)`. -/
-@[expose, reducible] def wasmRetSig (rs : List WValTy) : List Ty :=
-  T.i32 :: T.i64 :: rs.map WValTy.toTy
-
-/-- Lowered `LeanQbe.T` parameter signature: `(vmCtx, fuel, ...params)`. -/
-@[expose, reducible] def wasmAbiParams (ft : WFuncTy) : List Ty :=
-  [T.i64, T.i64] ++ ft.params.map WValTy.toTy
-
-/-- Lowered `LeanQbe.T` result signature matching `wasmRetSig ft.results`. -/
-@[expose, reducible] def wasmAbiResults (ft : WFuncTy) : List Ty :=
-  wasmRetSig ft.results
 
 /-- Join/loop block parameter signature carrying `(fuel, ...locals, ...branchArgs)`. -/
 @[expose, reducible] def labelSig (locTys argTys : List WValTy) : List Ty :=

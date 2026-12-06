@@ -12,9 +12,8 @@ import LeanQbe.T.Logic.ProofKit
 /-!
 # Bulk-Memory & VM-Context Separation Invariants & WP Proofs (`LeanQbe.T.Wasm.BulkSafety`)
 
-Defines the VM-context SFI separation invariant (`WasmMemInv`), monotone growth postcondition
-(`WasmPost`), control/callee invariants (`LabsSafe`, `WasmCalleeEnvOk`, `WasmSandboxEnv`), and
-weakest-precondition (`wp`) + `callsOk` proofs for every VM-context and bulk-memory emitter in
+Defines control/callee invariants (`LabsSafe`, `WasmCalleeEnvOk`, over `LeanQbe.T.Wasm.Contract`)
+and weakest-precondition (`wp`) + `callsOk` proofs for every VM-context and bulk-memory emitter in
 `LeanQbe.T.Wasm.BulkLower`:
 * `emitLoadMemLen_wp`
 * `emitMemBounds_wp`
@@ -81,60 +80,7 @@ theorem closed_cons_ {Γ : Env} {rs : List Ty} {ts : List Ty} {sig : List (List 
       ((∀ xs m, wp Γ Q X (b xs) m → Js.1 xs m) ∧ Closed Γ Q X bs Js.2) := by
   simp only [Closed]
 
-/-! ## Sandbox Invariant, Postcondition & Control/Callee Contracts -/
-
-/-- Host-guest VM-context separation invariant: when linear memory is enabled (`hasMem = true`),
-`vmCtx` holds `[memBase, memLen, memCap]` (`cell64` at `+0`, `+8`, `+16`), `memLen ≤ memCap`,
-and the pre-allocated guest backing region `region memBase memCap.toNat` is separated (`⋆`)
-from the arbitrary host frame `R`. When `hasMem = false`, all memory belongs to `R`. -/
-@[expose] def WasmMemInv (hasMem : Bool) (vmCtx memBase memLen memCap : BitVec 64)
-    (R : Mem 64 → Prop) (mem : Mem 64) : Prop :=
-  if hasMem then
-    memLen.toNat ≤ memCap.toNat ∧
-      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-       cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆ R) mem
-  else R mem
-
-/-- Universal WebAssembly sandbox return postcondition: status is in `{0#32, 1#32, 2#32}`,
-remaining fuel never exceeds entry `fuel`, live memory length never shrinks (`memLen ≤ memLen'`),
-and `WasmMemInv` (including host frame `R`) is preserved. -/
-@[expose] def WasmPost (hasMem : Bool) (vmCtx memBase memLen memCap fuel : BitVec 64)
-    (retTys : List WValTy) (R : Mem 64 → Prop) : Post (wasmRetSig retTys) :=
-  fun ys mem' =>
-    (ys.1 = 0#32 ∨ ys.1 = 1#32 ∨ ys.1 = 2#32) ∧ ys.2.1.toNat ≤ fuel.toNat ∧
-    ∃ memLen', memLen.toNat ≤ memLen'.toNat ∧ WasmMemInv hasMem vmCtx memBase memLen' memCap R mem'
-
-theorem WasmPost.mono {hasMem : Bool} {vmCtx memBase l₁ l₂ memCap f₁ f₂ : BitVec 64}
-    (hleLen : l₁.toNat ≤ l₂.toNat) (hleFuel : f₁.toNat ≤ f₂.toNat)
-    {retTys : List WValTy} {R : Mem 64 → Prop} {ys mem'}
-    (h : WasmPost hasMem vmCtx memBase l₂ memCap f₁ retTys R ys mem') :
-    WasmPost hasMem vmCtx memBase l₁ memCap f₂ retTys R ys mem' :=
-  let ⟨m', hm', hinv⟩ := h.2.2
-  ⟨h.1, Nat.le_trans h.2.1 hleFuel, m', Nat.le_trans hleLen hm', hinv⟩
-
-/-- Function-level sandbox specification at recursion bound `i` (fuel cap). -/
-@[expose] def WasmFnSpec (hasMem : Bool) (ft : WFuncTy) (i : Nat) :
-    Spec (wasmAbiParams ft) (wasmAbiResults ft) :=
-  fun xs mem Q _ =>
-    xs.2.1.toNat ≤ i ∧
-    ∃ (memBase memLen memCap : BitVec 64) (R : Mem 64 → Prop),
-      WasmMemInv hasMem xs.1 memBase memLen memCap R mem ∧
-      ∀ ys mem', WasmPost hasMem xs.1 memBase memLen memCap xs.2.1 ft.results R ys mem' → Q ys mem'
-
-/-- Parameterized sandbox environment mapping each lowered Wasm function at fuel bound `i` to
-`WasmFnSpec`. -/
-@[expose] def WasmSandboxEnv (m : WModule) (i : Nat) : Env :=
-  fun f as bs xs mem Q X =>
-    ∃ fn ∈ m.funcs,
-      ∃ (ha : as = wasmAbiParams ((m.types[fn.typeIdx]?).getD {}))
-        (hb : bs = wasmAbiResults ((m.types[fn.typeIdx]?).getD {})),
-        f = fn.name ∧
-        WasmFnSpec m.memory.isSome ((m.types[fn.typeIdx]?).getD {}) i
-          (ha ▸ xs) mem (hb ▸ Q) X
-
-/-- Existential fuel-quantified sandbox environment for acyclic `ModuleOk` modules. -/
-@[expose] def WasmSandboxEnvAny (m : WModule) : Env :=
-  fun f as bs xs mem Q X => ∃ i, WasmSandboxEnv m i f as bs xs mem Q X
+/-! ## Control & Callee Contracts -/
 
 /-- Control-label safety invariant: every label `l ∈ labs` accepts any monotone live length
 `curLen ≥ minLen`, fuel bound `≤ fuel`, and valid `WasmMemInv`. -/
@@ -277,12 +223,6 @@ theorem bv32_setWidth64_eq_ofNat (x : BitVec 32) :
 theorem bv64_add_noWrap_toNat {a b : BitVec 64} (hle : a.toNat ≤ (a + b).toNat) :
     (a + b).toNat = a.toNat + b.toNat := by c0_bv_omega
 
-theorem memBounds_toNat {idx32 off32 : BitVec 32} {bytes : Nat} {memLen : BitVec 64}
-    (hb : bytes ≤ 8)
-    (hule : (((idx32.setWidth 64 + BitVec.ofNat 64 off32.toNat) +
-      BitVec.ofNat 64 bytes).ule memLen) = true) :
-    (idx32.setWidth 64 + BitVec.ofNat 64 off32.toNat).toNat + bytes ≤ memLen.toNat := by c0_bv_omega
-
 theorem memBounds_end_toNat {idx32 : BitVec 32} {checkEnd : Nat} {memLen : BitVec 64}
     (hEnd : checkEnd ≤ 2 ^ 32 + 8)
     (hule : (idx32.setWidth 64 + BitVec.ofNat 64 checkEnd).ule memLen = true) :
@@ -305,8 +245,6 @@ theorem bv64_sub_one_eq {x : BitVec 64} (hne : x ≠ 0#64) : (x - 1#64).toNat = 
   c0_bv_omega
 theorem bv64_sub_one_lt {x : BitVec 64} (hne : x ≠ 0#64) : (x - 1#64).toNat < x.toNat := by
   c0_bv_omega
-theorem bv64_sub_ne_zero {d n : Nat} (hd : d < n) (hn : n < 2 ^ 64) :
-    BitVec.ofNat 64 (n - d) ≠ 0#64 := by c0_bv_omega
 theorem vals_wasmAbi (ft : WFuncTy) (vc f : Arg Val T.i64)
     (ca : Tup (Arg Val) (ft.params.map WValTy.toTy)) :
     vals (ts := wasmAbiParams ft) (vc, f, ca) = (vc.val, f.val, vals ca) := rfl
@@ -1047,13 +985,6 @@ theorem emitMemSize_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : L
     (hk : ∀ p, (k p).callsOk allowed exits) :
     (emitMemSize vc k).callsOk allowed exits := hk _
 
-theorem emitMemZeroPage_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
-    (pPtr : Arg (fun _ => Unit) T.i64) (kDone : Expr (fun _ => Unit) (fun _ => Unit) rs)
-    (hk : kDone.callsOk allowed exits) :
-    (emitMemZeroPage pPtr kDone).callsOk allowed exits := by
-  simp only [emitMemZeroPage, Expr.callsOk, Blocks.callsOk]
-  repeat (first | exact trivial | exact hk | apply And.intro)
-
 theorem emitMemGrowLoop_callsOk (allowed : List SigEntry) (exits : List Sym)
     (retTys : List WValTy) (jDone : Unit) (pLen newLen : Arg (fun _ => Unit) T.i64)
     (op32 : Arg (fun _ => Unit) T.i32) (f d64 sp : Arg (fun _ => Unit) T.i64) :
@@ -1072,13 +1003,6 @@ theorem emitMemGrow_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys
   repeat (first | exact trivial | exact hk _ _ |
     exact emitMemGrowLoop_callsOk allowed exits _ _ _ _ _ _ _ _ | apply And.intro)
 
-theorem emitMemFillTail_callsOk (allowed : List SigEntry) (exits : List Sym)
-    (retTys : List WValTy) (jAfter : Unit) (bv : Arg (fun _ => Unit) T.i8)
-    (f rem0 dp0 : Arg (fun _ => Unit) T.i64) :
-    (emitMemFillTail retTys jAfter bv f rem0 dp0).callsOk allowed exits := by
-  simp only [emitMemFillTail, mkTrapExpr, Expr.callsOk, Blocks.callsOk]
-  repeat (first | exact trivial | apply And.intro)
-
 theorem emitMemFillLoop_callsOk (allowed : List SigEntry) (exits : List Sym)
     (retTys : List WValTy) (jAfter : Unit) (bv : Arg (fun _ => Unit) T.i8)
     (f n64 dp0 : Arg (fun _ => Unit) T.i64) :
@@ -1095,12 +1019,6 @@ theorem emitMemFill_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys
     Blocks.callsOk]
   repeat (first | exact trivial | exact hk _ |
     exact emitMemFillLoop_callsOk allowed exits _ _ _ _ _ _ | apply And.intro)
-
-theorem emitMemCopyTail_callsOk (allowed : List SigEntry) (exits : List Sym) (fwd : Bool)
-    (retTys : List WValTy) (jAfter : Unit) (f rem0 dp0 sp0 : Arg (fun _ => Unit) T.i64) :
-    (emitMemCopyTail fwd retTys jAfter f rem0 dp0 sp0).callsOk allowed exits := by
-  cases fwd <;> simp only [emitMemCopyTail, mkTrapExpr, Expr.callsOk, Blocks.callsOk,
-    Bool.false_eq_true, ↓reduceIte] <;> repeat (first | exact trivial | apply And.intro)
 
 theorem emitMemCopyLoop_callsOk (allowed : List SigEntry) (exits : List Sym) (fwd : Bool)
     (retTys : List WValTy) (jAfter : Unit) (f n64 dp0 sp0 : Arg (fun _ => Unit) T.i64) :

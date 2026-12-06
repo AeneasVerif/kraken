@@ -1,11 +1,13 @@
 module
 
 import LeanQbe.T.Wasm.Normalize
+import LeanQbe.T.Wasm.Pipeline
 import LeanQbe.T.Wasm.Safety
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Spill
 import LeanQbeTest.T.WasmCertKit
 meta import LeanQbe.T.Wasm.Normalize
+meta import LeanQbe.T.Wasm.Pipeline
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.WasmCertKit

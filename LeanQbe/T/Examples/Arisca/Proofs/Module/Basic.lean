@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Module.Base
+public import LeanQbe.T.LinkLfp
+import LeanQbe.T.Wasm.BulkSafety
 import LeanQbe.T.Examples.Arisca.WasmFull.Module
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem

@@ -148,19 +148,19 @@ fi
 
 if [ -z "${STAGE_LEAN_PATH:-}" ]; then
   if [ "$USE_HYB_EMIT" = 1 ]; then
-    echo "== [2/4] build_bounded $HYB_EMIT_MOD (+ Wasm.Normalize + emitter) =="
+    echo "== [2/4] build_bounded $HYB_EMIT_MOD (+ Wasm.Pipeline + emitter) =="
     bash "$ROOT/scripts/build_bounded.sh" -j 2 -m 16G \
       "$HYB_EMIT_MOD" LeanQbe.T.Examples.Arisca.WasmFull.Module \
-      LeanQbe.T.Wasm.Normalize LeanQbe.T.TopoSort \
+      LeanQbe.T.Wasm.Pipeline LeanQbe.T.TopoSort \
       LeanQbe.T.Main LeanQbe.T.Driver "${LAKE_EXTRA[@]}"
   else
-    echo "== [2/4] build_bounded $BASE_EMIT_MOD + Cec.Src.HybModule + Arisca.Oracle (+ Wasm.Normalize) =="
+    echo "== [2/4] build_bounded $BASE_EMIT_MOD + Cec.Src.HybModule + Arisca.Oracle (+ Wasm.Pipeline) =="
     bash "$ROOT/scripts/build_bounded.sh" -j 2 -m 16G \
       "$BASE_EMIT_MOD" LeanQbe.T.Examples.Cec.Src.HybModule \
       LeanQbe.T.Examples.Arisca.WasmFull.Module \
       "LeanQbe.T.Examples.Arisca.Build.Oracle.${ARCH_DIR}.Hints" \
       "LeanQbe.T.Examples.Arisca.Build.Oracle.${ARCH_DIR}.WasmFull" \
-      LeanQbe.T.Wasm.Normalize LeanQbe.T.TopoSort \
+      LeanQbe.T.Wasm.Pipeline LeanQbe.T.TopoSort \
       LeanQbe.T.Main LeanQbe.T.Driver "${LAKE_EXTRA[@]}"
   fi
 else
@@ -241,7 +241,7 @@ cat >"$TMP/EmitCecHybGuest.lean" <<LEAN
 import LeanQbe.T.Main
 import LeanQbe.T.Driver
 import LeanQbe.T.TopoSort
-import LeanQbe.T.Wasm.Normalize
+import LeanQbe.T.Wasm.Pipeline
 $IMPORTS_ARCH
 
 $OPENS

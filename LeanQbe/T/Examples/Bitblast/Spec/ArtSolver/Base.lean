@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Wasm.Safety
+public import LeanQbe.T.Wasm.Contract
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
 
 /-!

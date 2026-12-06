@@ -1,9 +1,7 @@
 module
 
+public import Std.Data.HashSet
 public import LeanQbe.T.Wasm.Ast
-public import LeanQbe.T.Wasm.Validate
-public import LeanQbe.T.Wasm.Lower
-public import LeanQbe.T.Wasm.Safety
 
 /-!
 # WebAssembly 1.0/2.0 Binary Format Decoder (`LeanQbe.T.Wasm.Decode`)
@@ -13,10 +11,9 @@ Provides a pure, total, verified-sandbox WebAssembly binary format decoder:
   Decodes standard `.wasm` binaries (magic `\0asm`, version 1, strict LEB128 unsigned/signed
   integers with bounded recursion and overlong/truncation rejection, standard sections in
   order, ignoring custom section 0, structured instruction control trees).
-* `decodeAndLowerWasm : ByteArray → Except String (WModule × Module)`:
-  Decodes, validates (`validateModule m = true`), and lowers into `LeanQbe.T.Module`.
-* `decodeAndLowerWasm_semScc`:
-  Universal host-memory preservation and sandbox isolation theorem for decoded binaries.
+
+See `LeanQbe.T.Wasm.Pipeline` for the combined `decodeAndLowerWasm` /
+`decodeAndLowerWasm_semScc` entry points.
 -/
 
 set_option autoImplicit false
@@ -542,32 +539,5 @@ def decodeWasmBytes (bs : ByteArray) : Except String WModule := do
   if !typeIndices.isEmpty && !seenCode then
     throw "function section present without corresponding code section"
   .ok { types := types, funcs := funcs, memory := memory, globals := globals }
-
-/-! ## Verified End-to-End Entry Point & Universal Soundness Theorem -/
-
-/-- Combined total entry point: decode `.wasm` binary bytes into a `WModule`, validate that
-it satisfies all core sandbox memory-safety and structured control-flow invariants
-(`validateModule m = true`), and lower it directly into a verified `LeanQbe.T.Module`. -/
-def decodeAndLowerWasm (bs : ByteArray) : Except String (WModule × Module) :=
-  match decodeWasmBytes bs with
-  | .error e => .error e
-  | .ok m =>
-    if validateModule m then
-      .ok (m, lowerModule m)
-    else
-      .error "decodeAndLowerWasm: module validation failed"
-
-/-- Soundness corollary: ANY binary WebAssembly module accepted by `decodeAndLowerWasm`
-inherits the universal `WasmMemInv` / host-memory preservation and sandbox isolation theorems
-guaranteed by `LeanQbe.T.Wasm.lowerModule_semScc`. -/
-theorem decodeAndLowerWasm_semScc {bs : ByteArray} {m : WModule} {qm : Module}
-    (h : decodeAndLowerWasm bs = .ok (m, qm)) (Γext : Env) :
-    ∀ i, Env.le (Env.restrict (WasmSandboxEnv m i) (qm.fns.map Fn.sig))
-      (Env.semScc qm Γext) := by
-  simp only [decodeAndLowerWasm] at h
-  cases hdec : decodeWasmBytes bs <;> simp_all
-  split at h <;> simp_all
-  obtain ⟨rfl, rfl⟩ := h
-  exact lowerModule_semScc (by assumption) Γext
 
 end LeanQbe.T.Wasm

@@ -1,0 +1,95 @@
+module
+
+public import LeanQbe.T.Wasm.Ast
+public import LeanQbe.T.Logic.Mem
+
+/-!
+# WebAssembly SFI Sandbox ABI & Separation Contract (`LeanQbe.T.Wasm.Contract`)
+
+Lightweight specification contract shared by `Spec/` modules (`Arisca`, `Bitblast`, `Cec`,
+`Vibesat`) and `LeanQbe.T.Wasm.{BulkLower,BulkSafety,Safety}` without depending on lowering or
+weakest-precondition proofs:
+* ABI signature helpers (`wasmRetSig`, `wasmAbiParams`, `wasmAbiResults`).
+* Host-guest VM-context separation invariant (`WasmMemInv`), universal sandbox postcondition
+  (`WasmPost`, `WasmPost.mono`), function contract (`WasmFnSpec`), and sandbox environments
+  (`WasmSandboxEnv`, `WasmSandboxEnvAny`).
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Wasm
+
+open LeanQbe.T
+
+/-! ## Lowered Sandbox ABI Signatures -/
+
+/-- Return signature of a lowered WebAssembly function: `(status, remFuel, ...results)`. -/
+@[expose, reducible] def wasmRetSig (rs : List WValTy) : List Ty :=
+  T.i32 :: T.i64 :: rs.map WValTy.toTy
+
+/-- Lowered `LeanQbe.T` parameter signature: `(vmCtx, fuel, ...params)`. -/
+@[expose, reducible] def wasmAbiParams (ft : WFuncTy) : List Ty :=
+  [T.i64, T.i64] ++ ft.params.map WValTy.toTy
+
+/-- Lowered `LeanQbe.T` result signature matching `wasmRetSig ft.results`. -/
+@[expose, reducible] def wasmAbiResults (ft : WFuncTy) : List Ty :=
+  wasmRetSig ft.results
+
+/-! ## Sandbox Invariant, Postcondition & Environment Contracts -/
+
+/-- Host-guest VM-context separation invariant: when linear memory is enabled (`hasMem = true`),
+`vmCtx` holds `[memBase, memLen, memCap]` (`cell64` at `+0`, `+8`, `+16`), `memLen ≤ memCap`,
+and the pre-allocated guest backing region `region memBase memCap.toNat` is separated (`⋆`)
+from the arbitrary host frame `R`. When `hasMem = false`, all memory belongs to `R`. -/
+@[expose] def WasmMemInv (hasMem : Bool) (vmCtx memBase memLen memCap : BitVec 64)
+    (R : Mem 64 → Prop) (mem : Mem 64) : Prop :=
+  if hasMem then
+    memLen.toNat ≤ memCap.toNat ∧
+      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
+       cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆ R) mem
+  else R mem
+
+/-- Universal WebAssembly sandbox return postcondition: status is in `{0#32, 1#32, 2#32}`,
+remaining fuel never exceeds entry `fuel`, live memory length never shrinks (`memLen ≤ memLen'`),
+and `WasmMemInv` (including host frame `R`) is preserved. -/
+@[expose] def WasmPost (hasMem : Bool) (vmCtx memBase memLen memCap fuel : BitVec 64)
+    (retTys : List WValTy) (R : Mem 64 → Prop) : Post (wasmRetSig retTys) :=
+  fun ys mem' =>
+    (ys.1 = 0#32 ∨ ys.1 = 1#32 ∨ ys.1 = 2#32) ∧ ys.2.1.toNat ≤ fuel.toNat ∧
+    ∃ memLen', memLen.toNat ≤ memLen'.toNat ∧ WasmMemInv hasMem vmCtx memBase memLen' memCap R mem'
+
+theorem WasmPost.mono {hasMem : Bool} {vmCtx memBase l₁ l₂ memCap f₁ f₂ : BitVec 64}
+    (hleLen : l₁.toNat ≤ l₂.toNat) (hleFuel : f₁.toNat ≤ f₂.toNat)
+    {retTys : List WValTy} {R : Mem 64 → Prop} {ys mem'}
+    (h : WasmPost hasMem vmCtx memBase l₂ memCap f₁ retTys R ys mem') :
+    WasmPost hasMem vmCtx memBase l₁ memCap f₂ retTys R ys mem' :=
+  let ⟨m', hm', hinv⟩ := h.2.2
+  ⟨h.1, Nat.le_trans h.2.1 hleFuel, m', Nat.le_trans hleLen hm', hinv⟩
+
+/-- Function-level sandbox specification at recursion bound `i` (fuel cap). -/
+@[expose] def WasmFnSpec (hasMem : Bool) (ft : WFuncTy) (i : Nat) :
+    Spec (wasmAbiParams ft) (wasmAbiResults ft) :=
+  fun xs mem Q _ =>
+    xs.2.1.toNat ≤ i ∧
+    ∃ (memBase memLen memCap : BitVec 64) (R : Mem 64 → Prop),
+      WasmMemInv hasMem xs.1 memBase memLen memCap R mem ∧
+      ∀ ys mem', WasmPost hasMem xs.1 memBase memLen memCap xs.2.1 ft.results R ys mem' → Q ys mem'
+
+/-- Parameterized sandbox environment mapping each lowered Wasm function at fuel bound `i` to
+`WasmFnSpec`. -/
+@[expose] def WasmSandboxEnv (m : WModule) (i : Nat) : Env :=
+  fun f as bs xs mem Q X =>
+    ∃ fn ∈ m.funcs,
+      ∃ (ha : as = wasmAbiParams ((m.types[fn.typeIdx]?).getD {}))
+        (hb : bs = wasmAbiResults ((m.types[fn.typeIdx]?).getD {})),
+        f = fn.name ∧
+        WasmFnSpec m.memory.isSome ((m.types[fn.typeIdx]?).getD {}) i
+          (ha ▸ xs) mem (hb ▸ Q) X
+
+/-- Existential fuel-quantified sandbox environment for acyclic `ModuleOk` modules. -/
+@[expose] def WasmSandboxEnvAny (m : WModule) : Env :=
+  fun f as bs xs mem Q X => ∃ i, WasmSandboxEnv m i f as bs xs mem Q X
+
+end LeanQbe.T.Wasm

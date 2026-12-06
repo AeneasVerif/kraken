@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Wasm.Safety
 public import LeanQbe.T.Wasm.Decode
+public import LeanQbe.T.Wasm.Pipeline
 public import LeanQbe.T.Main
 public import LeanQbe.T.MainCertProof
 import LeanQbe.T.Logic.MemLemmas

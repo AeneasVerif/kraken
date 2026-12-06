@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Driver.arisca_check_aig
 public import LeanQbe.T.Examples.Arisca.Spec.Lib.WasmGuest
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
 import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
+import LeanQbe.T.Wasm.BulkSafety
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Logic.MemLemmas

@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.WasmFull.Proof
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
-public import LeanQbe.T.Wasm.Normalize
+public import LeanQbe.T.Wasm.Pipeline
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.MainLinkScc
 public import LeanQbe.T.MainCertScc
