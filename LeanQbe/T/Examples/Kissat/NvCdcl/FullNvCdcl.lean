@@ -5,23 +5,26 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.NvCdcl.Input
-public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard9
+public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard12
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Sharded Kernel-Verified `3v8c` Genuine-CDCL Non-Vacuity Witness (`NvCdcl.FullNvCdcl`)
 
-Composes the 9 checkpointed `NvKit.Shard` shards (`104,190` IR steps total, `<= 15,579` steps/shard,
-`<= 3.6 GiB` RSS) with the zero-hypothesis 127-function `cdclUTbl_compiles` certificate to establish
+Composes 12 checkpointed `NvKit.Shard` shards (`109,446` IR steps total, `<= 14,840` steps/shard,
+`<= 4 GiB` RSS) with the zero-hypothesis 133-function `cdclUTbl_compiles` certificate to establish
 a closed, arch-free, `<= std3` CDCL non-vacuity witness for `Src.Full.kissatModule` on `3v8c`
 (`p cnf 3 8`, `86 B`, `6,144 B` workspace, `0` `Kissat.Proof.*` imports):
 
 - **`fullNvCdcl_run`**: `USlabRun kissatModule "kissat_solve_bytes" ...` returning `20` (`UNSAT`).
+- **Preprocess non-refutation**: `shard9_run` (`kissat_preprocess` returns `1`, with
+  `inconsistent = 0` at `hdr + 1024`).
 - **Genuine CDCL counters on `Mem 64` (`cdcl_counters_of_rel`)**:
-  `conflicts = 4 ≥ 1` (`hdr + 336`), `decisions = 3 ≥ 1` (`workBase + 8`, low 56 bits of
+  `conflicts = 5 ≥ 1` (`hdr + 336`), `decisions = 3 ≥ 1` (`workBase + 8`, low 56 bits of
   `M6W_DR_STATE`), `learned_lits = 2 ≥ 1` (`hdr + 344`), `search_ticks = 22` (`hdr + 600`),
-  `probings = 1` (`hdr + 984`), and `inconsistent = 0` (`hdr + 1024`, NOT preprocessing-refuted),
-  paired with `cdcl_not_unitUnsatTrace` / `cdcl_not_unitUnsatForced`.
+  `probings = 1` (`hdr + 984`), and `inconsistent = 1` (`hdr + 1024`, set by `kissat_analyze` at
+  level-0 conflict after 3 decisions and 2 learned lits), paired with `cdcl_not_unitUnsatTrace` /
+  `cdcl_not_unitUnsatForced`.
 - **`cdcl_solve_bytes_nv`**: `USlabRun.wp_pin` pinning every `Func.wp` postcondition under any
   `ModuleOk Γ kissatModule`.
 - **`cdcl_uSlabRunEnv_witness` & `cdcl_uSlabRunEnv_wp`**: `uSlabRunEnv` + `uSlabRunEnv_wp_of_mem`
@@ -51,26 +54,26 @@ public section
 @[expose] def cdclUArgs : List Nat :=
   [nvM6CnfPtr.toNat, cdclBytes.length, cdclWorkPtr.toNat, m6NvWorkLen, 1024]
 
-/-- Final post-state `WSlab` of `kissat_solve_bytes` on `3v8c` (identical to `shard9Out`). -/
-@[expose] def cdclOutSlab : WSlab := shard9Out
+/-- Final post-state `WSlab` of `kissat_solve_bytes` on `3v8c` (identical to `shard12Out`). -/
+@[expose] def cdclOutSlab : WSlab := shard12Out
 
-private theorem shard10_eval :
-    interpUMemo 3 cdclUTbl [shard9Memo] 1 [] (pushListRev cdclUArgs []) uf_420 cdclInitSlab =
+private theorem shard13_eval :
+    interpUMemo 3 cdclUTbl [shard12Memo] 1 [] (pushListRev cdclUArgs []) uf_453 cdclInitSlab =
       some ([20], cdclOutSlab) := by
   t_kernel_rfl
 
 /-- Top-level checkpointed `USlabRun` certificate for `kissat_solve_bytes` on `3v8c` (`rc = 20`,
-`104,190` IR steps across 9 checkpointed shards + 1-step entry wrapper). -/
+`109,446` IR steps across 12 checkpointed shards + 1-step entry wrapper). -/
 theorem fullNvCdcl_run :
     USlabRun kissatModule "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
       cdclUArgs cdclInitSlab [20] cdclOutSlab := by
-  refine USlabRun.of_interpUMemo cdclUTbl_compiles (cache := [shard9Memo]) (fnId := 420)
-    ?_ rfl rfl shard10_eval
+  refine USlabRun.of_interpUMemo cdclUTbl_compiles (cache := [shard12Memo]) (fnId := 453)
+    ?_ rfl rfl shard13_eval
   intro e he f as bs hsig
   simp only [List.mem_cons, List.not_mem_nil, or_false] at he
   subst he
   cases hsig
-  exact shard9_run
+  exact shard12_run
 
 private theorem cdcl_out_base : cdclOutSlab.base = nvM6CnfPtr.toNat := by t_kernel_rfl
 private theorem cdcl_out_len : cdclOutSlab.len = 6230 := by t_kernel_rfl
@@ -80,7 +83,7 @@ private theorem cdcl_out_bytes :
   t_kernel_rfl
 
 private theorem cdcl_load_conflicts :
-    cdclOutSlab.load 8 (cdclHdrPtr + 336#64).toNat = some 4 := by
+    cdclOutSlab.load 8 (cdclHdrPtr + 336#64).toNat = some 5 := by
   t_kernel_rfl
 
 private theorem cdcl_load_dr_state :
@@ -100,20 +103,30 @@ private theorem cdcl_load_probings :
   t_kernel_rfl
 
 private theorem cdcl_load_inconsistent :
-    cdclOutSlab.load 8 (cdclHdrPtr + 1024#64).toNat = some 0 := by
+    cdclOutSlab.load 8 (cdclHdrPtr + 1024#64).toNat = some 1 := by
   t_kernel_rfl
 
+private theorem cdcl_preproc_load_inconsistent :
+    shard9Out.load 8 (cdclHdrPtr + 1024#64).toNat = some 0 := by
+  t_kernel_rfl
+
+/-- Preprocessing (`kissat_preprocess`, `shard9_run`) finishes with `rc = 1` and
+`inconsistent = 0`, confirming `3v8c` is NOT refuted by preprocessing. -/
+theorem cdcl_preprocess_not_inconsistent {m_pp : Mem 64} (hm : shard9Out.Rel m_pp) :
+    loadVal m_pp i64 (cdclHdrPtr + 1024#64) = some 0#64 :=
+  WSlab.loadVal_of_load hm rfl cdcl_preproc_load_inconsistent
+
 /-- Extract all concrete Kissat CDCL header counters from any `Mem 64` matching `cdclOutSlab`:
-`conflicts = 4`, `decisions = 3`, `learned_lits = 2`, `search_ticks = 22`, `probings = 1`,
-`inconsistent = 0`. -/
+`conflicts = 5`, `decisions = 3`, `learned_lits = 2`, `search_ticks = 22`, `probings = 1`,
+`inconsistent = 1`. -/
 theorem cdcl_counters_of_rel {m' : Mem 64} (hm' : cdclOutSlab.Rel m') :
-    loadVal m' i64 (cdclHdrPtr + 336#64) = some 4#64 ∧
+    loadVal m' i64 (cdclHdrPtr + 336#64) = some 5#64 ∧
     (∃ dr, loadVal m' i64 (cdclWorkBase + 8#64) = some dr ∧
       (dr &&& 0x00FFFFFFFFFFFFFF#64) = 3#64) ∧
     loadVal m' i64 (cdclHdrPtr + 344#64) = some 2#64 ∧
     loadVal m' i64 (cdclHdrPtr + 600#64) = some 22#64 ∧
     loadVal m' i64 (cdclHdrPtr + 984#64) = some 1#64 ∧
-    loadVal m' i64 (cdclHdrPtr + 1024#64) = some 0#64 :=
+    loadVal m' i64 (cdclHdrPtr + 1024#64) = some 1#64 :=
   ⟨WSlab.loadVal_of_load hm' rfl cdcl_load_conflicts,
    ⟨0x8000000000000003#64, WSlab.loadVal_of_load hm' rfl cdcl_load_dr_state, by decide⟩,
    WSlab.loadVal_of_load hm' rfl cdcl_load_learned_lits,
@@ -137,8 +150,8 @@ theorem cdclSolveBytesFn_mem : cdclSolveBytesFn ∈ kissatModule.fns :=
 
 /-- Core IR `Func.wp` pin for `kissat_solve_bytes` on `3v8c`: any valid `Func.wp` postcondition
 under `Env.ofModule kissatModule Γ` MUST hold at `(20#64, m')` with `cdclCnf.Unsat`, preserved
-`(bytes ⋆ region)` memory, and genuine CDCL counters (`conflicts = 4 ≥ 1`, `decisions = 3 ≥ 1`,
-`learned_lits = 2 ≥ 1`, `inconsistent = 0`). -/
+`(bytes ⋆ region)` memory, and genuine CDCL counters (`conflicts = 5 ≥ 1`, `decisions = 3 ≥ 1`,
+`learned_lits = 2 ≥ 1`, `inconsistent = 1`). -/
 theorem cdcl_solve_bytes_nv {Γ : Env} (hM : ModuleOk Γ kissatModule) :
     ∀ (Q : Post [i64]),
       Func.wp (Env.ofModule kissatModule Γ) Src.Search.kissat_solve_bytes_body
@@ -147,11 +160,11 @@ theorem cdcl_solve_bytes_nv {Γ : Env} (hM : ModuleOk Γ kissatModule) :
         Q (20#64, ()) m' ∧
         cdclCnf.Unsat ∧
         (bytes nvM6CnfPtr cdclBytes ⋆ region cdclWorkPtr m6NvWorkLen ⋆ emp) m' ∧
-        loadVal m' i64 (cdclHdrPtr + 336#64) = some 4#64 ∧
+        loadVal m' i64 (cdclHdrPtr + 336#64) = some 5#64 ∧
         (∃ dr, loadVal m' i64 (cdclWorkBase + 8#64) = some dr ∧
           (dr &&& 0x00FFFFFFFFFFFFFF#64) = 3#64) ∧
         loadVal m' i64 (cdclHdrPtr + 344#64) = some 2#64 ∧
-        loadVal m' i64 (cdclHdrPtr + 1024#64) = some 0#64 := by
+        loadVal m' i64 (cdclHdrPtr + 1024#64) = some 1#64 := by
   intro Q hwp
   have hnd : (kissatModule.fns.map Fn.name).Nodup := (List.nodup_append.mp hM.nodup).1
   obtain ⟨vrets, m', hvr, hm', hQ⟩ :=
@@ -172,11 +185,11 @@ theorem cdcl_uSlabRunEnv_witness :
         rets = (20#64, ()) ∧
         cdclCnf.Unsat ∧
         (bytes nvM6CnfPtr cdclBytes ⋆ region cdclWorkPtr m6NvWorkLen ⋆ emp) m' ∧
-        loadVal m' i64 (cdclHdrPtr + 336#64) = some 4#64 ∧
+        loadVal m' i64 (cdclHdrPtr + 336#64) = some 5#64 ∧
         (∃ dr, loadVal m' i64 (cdclWorkBase + 8#64) = some dr ∧
           (dr &&& 0x00FFFFFFFFFFFFFF#64) = 3#64) ∧
         loadVal m' i64 (cdclHdrPtr + 344#64) = some 2#64 ∧
-        loadVal m' i64 (cdclHdrPtr + 1024#64) = some 0#64)
+        loadVal m' i64 (cdclHdrPtr + 1024#64) = some 1#64)
       (fun _ _ _ _ => False) :=
   uSlabRunEnv_of_run_q cdclArgs_rep cdclRets_rep cdclInitSlab_rel fullNvCdcl_run _
     (fun _ hm' =>

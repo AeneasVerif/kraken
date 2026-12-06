@@ -178,6 +178,14 @@ public import LeanQbe.T.Amd64.KissatFidelity
 public import LeanQbe.T.Amd64.KissatFidelityNvCdcl
 public import LeanQbe.T.Amd64.KissatFidelityNvPhp
 public import LeanQbe.T.Amd64.KissatFidelityObj
+public import LeanQbe.T.Amd64.KissatFidelityObjS0
+public import LeanQbe.T.Amd64.KissatFidelityObjS1
+public import LeanQbe.T.Amd64.KissatFidelityObjS2
+public import LeanQbe.T.Amd64.KissatFidelityObjS3
+public import LeanQbe.T.Amd64.KissatFidelityObjS4
+public import LeanQbe.T.Amd64.KissatFidelityObjS5
+public import LeanQbe.T.Amd64.KissatFidelityObjS6
+public import LeanQbe.T.Amd64.KissatFidelityObjS7
 public import LeanQbe.T.Amd64.KissatFidelityParam
 public import LeanQbe.T.Amd64.KissatPlain
 public import LeanQbe.T.Amd64.KissatPlainBounds
