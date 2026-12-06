@@ -578,7 +578,7 @@ u64 kissat_sparse_collect_impl(FullHdr *h, bool use_first_red) {
   u64 start = 0ULL;
   u64 pre_irred = 0ULL;
   u64 pre_garb = 0ULL;
-  if ((use_first_red || (!at_root && h->unflushed == 0ULL)) &&
+  if (use_first_red &&
       h->first_reducible > 0ULL && h->first_reducible < alen) {
     u64 fp = h->first_reducible;
     u64 p = 0ULL;
