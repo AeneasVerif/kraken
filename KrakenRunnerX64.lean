@@ -6,7 +6,7 @@ KrakenRunnerX64 - Run assembly instructions through Kraken Semantics and obtain 
 At this point this expects a file only containing a list of assembly instructions, no data block or similar.
 
 Usage: krakenrunner_x64 <assembly.S>
-       krakenrunner_x64 --generate <seed> <count> <length>  (random sequences that Kraken deems deterministic)
+       krakenrunner_x64 --generate < request.json         (random sequences that Kraken deems deterministic)
        krakenrunner_x64 --batch < sequences.json              (predict final states for a JSON array of sequences)
 
 Arguments:
@@ -72,15 +72,16 @@ def summarize (s : MachineData) : StateSummary :=
 def stackLocation : UInt64 := 0x7ffecafee200
 def initData : MachineData := {regs := {rsp := stackLocation}, dmem := initStack stackLocation}
 
-def finishCriterion (p : Program) (s : MachineState) : Bool :=
-  s.pc = p.fakeLayout.labels.label _end
-
 def runKraken (asmCode : String)
     : IO (Except String MachineState) := do
   try
     let prog ← Kraken.X64.Parser.parse (_start ++ ":" ++ asmCode ++ "\n" ++ _end ++ ":")
-    let initState : MachineState := ⟨initData, prog.fakeLayout.labels.label _start⟩
-    return prog.fakeLayout.eval initState (finishCriterion prog)
+    let exe := prog.fakeLayout
+    let some start := exe.labels.label? _start
+      | return .error s!"Missing start label {_start}"
+    let endPc := exe.labels.label? _end
+    let initState : MachineState := ⟨initData, start⟩
+    return exe.eval initState (fun s => some s.pc == endPc)
   catch e =>
     return .error e.toString
 
@@ -106,6 +107,7 @@ instance : Gen AvxWidth := ⟨gen_ctors% AvxWidth⟩
 instance : Gen RegMm := ⟨gen_ctors% RegMm⟩
 instance : Gen Reg64 := ⟨gen_ctors% Reg64⟩
 instance : Gen CondCode := ⟨gen_ctors% CondCode⟩
+instance : Gen PrefetchLevel := ⟨gen_ctors% PrefetchLevel⟩
 instance : Gen AddrIndex := ⟨gen_ctors% AddrIndex⟩
 
 -- No nop lengths or alignments; other control flow is rejected by `stepDeterministic`.
