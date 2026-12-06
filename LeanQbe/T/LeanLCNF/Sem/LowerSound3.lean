@@ -123,14 +123,15 @@ private theorem liftCall_of_HCallEnvOk {m : LcModule} {Δ : HEnv} {Γ : Env}
     [d.retTy.toTTy] (rt, htake.symm ▸ xs) mem PT ET (liftEnv_of_mem hd hdecl)
   exact env_cast_args htake.symm hcall'
 
-theorem lowerFap_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
+public theorem lowerFap_sound_core {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
     {rt : BitVec 64} {R : Mem 64 → Prop}
     {c : LCtx} {f : String} {as : List LcArg} {ty : LcTy}
     {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
     {σ : HState} {mem : Mem 64} {K : HPost} {X : HXPost}
-    (hfrag : m.inFirstOrderFragment = true)
+    (hndNames : symsNodup (m.decls.map (·.name)) = true)
+    (hnoConst : ∀ d ∈ m.decls, !(d.params.isEmpty && !d.retTy.isScalar) = true)
     (henv : LEnvOk m env)
     (hΓ : HCallEnvOk m Δ Γ) (hret : HEnv.RetTyped m Δ)
     (hval : LcVal.inFirstOrder m.decls ty (.fap f as) = true)
@@ -148,9 +149,6 @@ theorem lowerFap_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
       HInv rt σ' → (σ'.mem rt ⋆ R) m' → K w σ' →
       LExpr.wp Γ QT XT ek ρ' J' m') :
     LExpr.wp Γ QT XT e ρL JL mem := by
-  have hfrag' := hfrag
-  simp only [LcModule.inFirstOrderFragment, Bool.and_eq_true, List.all_eq_true] at hfrag'
-  rcases hfrag' with ⟨⟨hndNames, _⟩, hdeclsFo⟩
   dsimp only [HVal.wp] at hwp
   cases hown : ρH.evalArgsOwn as with
   | none => simp [hown] at hwp
@@ -200,11 +198,10 @@ theorem lowerFap_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
       have hprimFalse : isPrimName d.name = false := by
         cases hp : isPrimName d.name <;> simp [hp] at hnotPrim ⊢
       have hlen : d.params.length ≤ regArgs := decide_eq_true_eq.mp hlenDec
-      have hdeclFo := hdeclsFo d hdMem
-      simp only [LcDecl.inFirstOrder, Bool.and_eq_true] at hdeclFo
+      have hnoC := hnoConst d hdMem
       have hnotConst : (d.params.isEmpty && !d.retTy.isScalar) = false := by
         cases hc : (d.params.isEmpty && !d.retTy.isScalar) <;>
-          simp [hc] at hdeclFo ⊢
+          simp [hc] at hnoC ⊢
       have harLen : as.length = d.params.length := by
         simpa [List.length_map] using argsOkForTys_length hargsOk
       have harNe : (as.length != d.params.length) = false := by simp [harLen]
@@ -251,16 +248,50 @@ theorem lowerFap_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
           (Nat.le_trans (Nat.le_succ n) hnr2) hek2 hr2Id hagrAll
           (JEnvAgreeBelow.refl n JL) rfl hr2Ev hinv' hm' hK
 
+theorem lowerFap_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
+    {rt : BitVec 64} {R : Mem 64 → Prop}
+    {c : LCtx} {f : String} {as : List LcArg} {ty : LcTy}
+    {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
+    {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
+    {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
+    {σ : HState} {mem : Mem 64} {K : HPost} {X : HXPost}
+    (hfrag : m.inFirstOrderFragment = true)
+    (henv : LEnvOk m env)
+    (hΓ : HCallEnvOk m Δ Γ) (hret : HEnv.RetTyped m Δ)
+    (hval : LcVal.inFirstOrder m.decls ty (.fap f as) = true)
+    (hrun : (lowerFap env c f as ty k).run n = .ok (e, n'))
+    (hkMono : ∀ r, LMMono (k r))
+    (hsim : HSimInv Δ rt R c n QH XH QT XT JH ρH ρL JL)
+    (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem)
+    (hX : HXPostRel rt R X XT)
+    (hwp : HVal.wp Δ rt ρH ty (.fap f as) K X σ)
+    (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (J' : JEnv)
+        (nr nk : Nat) (w : Word) (σ' : HState) (m' : Mem 64),
+      n ≤ nr → (k r).run nr = .ok (ek, nk) → argIdsBelow r nr →
+      VEnvAgreeBelow n ρ' ρL → JEnvAgreeBelow n J' JL →
+      (hw : w.1 = ty.toTTy) → LArg.eval ρ' ty.toTTy r = some (hw ▸ w.2) →
+      HInv rt σ' → (σ'.mem rt ⋆ R) m' → K w σ' →
+      LExpr.wp Γ QT XT ek ρ' J' m') :
+    LExpr.wp Γ QT XT e ρL JL mem := by
+  have hfrag' := hfrag
+  simp only [LcModule.inFirstOrderFragment, Bool.and_eq_true, List.all_eq_true] at hfrag'
+  refine lowerFap_sound_core hfrag'.1.1 (fun d hd => ?_) henv hΓ hret hval hrun hkMono
+    hsim hinv hm hX hwp hk
+  have hdi := hfrag'.2 d hd
+  simp only [LcDecl.inFirstOrder, Bool.and_eq_true] at hdi
+  exact hdi.1.1.2
+
 /-! ## 2. Value-Level Simulation (`lowerVal_sound`) -/
 
-theorem lowerVal_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
+theorem lowerVal_sound_core {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
     {rt : BitVec 64} {R : Mem 64 → Prop}
     {c : LCtx} {ty : LcTy} {v : LcVal}
     {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
     {σ : HState} {mem : Mem 64} {K : HPost} {X : HXPost}
-    (hfrag : m.inFirstOrderFragment = true)
+    (hndNames : symsNodup (m.decls.map (·.name)) = true)
+    (hnoConst : ∀ d ∈ m.decls, !(d.params.isEmpty && !d.retTy.isScalar) = true)
     (henv : LEnvOk m env)
     (hΓ : HCallEnvOk m Δ Γ) (hret : HEnv.RetTyped m Δ)
     (hval : LcVal.inFirstOrder m.decls ty v = true)
@@ -433,7 +464,7 @@ theorem lowerVal_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
         σ mem (Nat.le_trans (Nat.le_succ n) hnr) hek hrId hagr (JEnvAgreeBelow.refl n JL)
         (Eq.refl ty.toTTy) hrEv hinv hm hK
   | fap f as =>
-    exact lowerFap_sound hfrag henv hΓ hret hval hrun hkMono hsim hinv hm hX hwp hk
+    exact lowerFap_sound_core hndNames hnoConst henv hΓ hret hval hrun hkMono hsim hinv hm hX hwp hk
   | box t x =>
     dsimp only [HVal.wp] at hwp
     cases hevAt : ρH.evalArgAt (.var x) t with
@@ -569,5 +600,38 @@ theorem lowerVal_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
           hagrAll (JEnvAgreeBelow.refl n JL) ?_ ?_ hinv hm hwp
         · rfl
         · exact hr2Ev
+
+theorem lowerVal_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
+    {rt : BitVec 64} {R : Mem 64 → Prop}
+    {c : LCtx} {ty : LcTy} {v : LcVal}
+    {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
+    {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
+    {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
+    {σ : HState} {mem : Mem 64} {K : HPost} {X : HXPost}
+    (hfrag : m.inFirstOrderFragment = true)
+    (henv : LEnvOk m env)
+    (hΓ : HCallEnvOk m Δ Γ) (hret : HEnv.RetTyped m Δ)
+    (hval : LcVal.inFirstOrder m.decls ty v = true)
+    (hrun : (lowerVal env c ty v k).run n = .ok (e, n'))
+    (hkMono : ∀ r, LMMono (k r))
+    (hsim : HSimInv Δ rt R c n QH XH QT XT JH ρH ρL JL)
+    (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem)
+    (hX : HXPostRel rt R X XT)
+    (hwp : HVal.wp Δ rt ρH ty v K X σ)
+    (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (J' : JEnv)
+        (nr nk : Nat) (w : Word) (σ' : HState) (m' : Mem 64),
+      n ≤ nr → (k r).run nr = .ok (ek, nk) → argIdsBelow r nr →
+      VEnvAgreeBelow n ρ' ρL → JEnvAgreeBelow n J' JL →
+      (hw : w.1 = ty.toTTy) → LArg.eval ρ' ty.toTTy r = some (hw ▸ w.2) →
+      HInv rt σ' → (σ'.mem rt ⋆ R) m' → K w σ' →
+      LExpr.wp Γ QT XT ek ρ' J' m') :
+    LExpr.wp Γ QT XT e ρL JL mem := by
+  have hfrag' := hfrag
+  simp only [LcModule.inFirstOrderFragment, Bool.and_eq_true, List.all_eq_true] at hfrag'
+  refine lowerVal_sound_core hfrag'.1.1 (fun d hd => ?_) henv hΓ hret hval hrun hkMono
+    hsim hinv hm hX hwp hk
+  have hdi := hfrag'.2 d hd
+  simp only [LcDecl.inFirstOrder, Bool.and_eq_true] at hdi
+  exact hdi.1.1.2
 
 end LeanQbe.T.LeanLCNF.Sem

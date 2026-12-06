@@ -159,7 +159,7 @@ private theorem rtC0CoreEnv_sat_r1_externs :
   intro e he
   simp only [Runtime.Spec.BigNum.externSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl
-  · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_alloc (lcnfAllocSpec_to_rem hs)
+  · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_alloc_rem hs
   · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_dec_ref_cold hs
 
 private theorem rtC0CoreEnv_sat_r2_externs :

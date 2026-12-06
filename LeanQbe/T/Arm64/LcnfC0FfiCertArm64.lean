@@ -42,7 +42,7 @@ open LeanQbe.T LeanQbe.T.LeanLCNF
 
 linked_seg_cert! ffiProgArm64Cert armTarget armLayout armLegalTarget armLabelClean
   ffiMod (hints := live) (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms) (nX := 64)
-  (maxBound := 2048) (chunkSize := 8) (pruneExt := true)
+  (maxBound := 2048) (chunkSize := 8) (pruneExt := true) (compileExt := true)
 
 /-- Pre-verified callee stack-bound table covering all `95` functions of `rtC0WithFfiMod` on
 `armTarget` (`80` core runtime + `15` FFI adapters). -/
@@ -89,15 +89,8 @@ theorem rtC0WithFfiArm64Cert_bounds_le :
 /-! ## 3. Whole-Module & Arbitrary-Host `armTarget.Defined` + `FnSpec` Bridges -/
 
 private theorem rtC0WithFfiMod_arm64_fns_wf :
-    ∀ f ∈ rtC0WithFfiMod.fns, f.Wf := by
-  intro f hf
-  have hAll := rtC0WithFfiMod_allFns_wf
-  induction rtC0WithFfiMod.fns with
-  | nil => cases hf
-  | cons g gs ih =>
-    rcases List.mem_cons.mp hf with rfl | hf'
-    · exact hAll.1
-    · exact ih hAll.2 hf'
+    ∀ f ∈ rtC0WithFfiMod.fns, f.Wf :=
+  rtC0WithFfiMod_allFns_wf.mem
 
 private theorem rtC0WithFfiMod_arm64_hwp :
     ∀ fn ∈ rtC0WithFfiMod.fns, ∀ xs m Q X,
@@ -120,8 +113,9 @@ theorem rtC0WithFfiArm64_all_fnSpec_any [hh : _root_.Host] (k₀ : Nat)
             X g (armLegalTarget.legalSig cs) (encodeTup armLegalTarget cs xs) m'))
         (rtC0WithFfiArm64Cert.bound fn.name) 64 := by
   obtain ⟨hdef, hsp⟩ :=
-    rtC0WithFfiArm64Cert.fnSpec_in_host hh rtC0WithFfiEnv rtC0WithFfiMod_checkAcyclic
-      rtC0WithFfiMod_arm64_fns_wf rtC0WithFfiMod_arm64_hwp k₀ hc hu hexits hfn
+    rtC0WithFfiArm64Cert.fnSpec hh rtC0WithFfiEnv k₀ hc hu rtC0WithFfiMod_checkAcyclic
+      rtC0WithFfiMod_arm64_fns_wf rtC0WithFfiMod_arm64_hwp
+      (fun _ hp => nomatch hp) ⟨(fun _ hp => nomatch hp), (fun _ hp => nomatch hp)⟩ hexits hfn
   obtain ⟨has, hrs⟩ := rtC0WithFfiMod_arm64_legalSig fn hfn
   have hmem : (fn.name, fn.as, fn.rs) ∈ rtC0WithFfiMod.sigs :=
     List.mem_append_left _ (List.mem_map.mpr ⟨fn, hfn, rfl⟩)
@@ -136,8 +130,9 @@ theorem rtC0WithFfiArm64_all_fnSpec_src {fn : Fn} (hfn : fn ∈ rtC0WithFfiMod.f
           (fun g cs xs m' =>
             X g (armLegalTarget.legalSig cs) (encodeTup armLegalTarget cs xs) m'))
         (rtC0WithFfiArm64Cert.bound fn.name) 64 :=
-  rtC0WithFfiArm64_all_fnSpec_any 0 rtC0WithFfiArm64Cert.code_infix_host
-    rtC0WithFfiArm64Cert.labelsUnique (fun _ hg => rtC0WithFfiArm64Cert.defined_exit_host hg) hfn
+  rtC0WithFfiArm64_all_fnSpec_any (hh := rtC0WithFfiArm64Cert.host) 0
+    rtC0WithFfiArm64Cert.code_infix_host rtC0WithFfiArm64Cert.labelsUnique
+    (fun _ hg => rtC0WithFfiArm64Cert.defined_exit_host hg) hfn
 
 /-- Exit-free arbitrary-host `armTarget.Defined` + `FnSpec` for every FFI adapter `fn ∈ ffiMod.fns`
 directly under `rtC0WithFfiEnv` (`noExit = true`). -/
@@ -152,6 +147,16 @@ theorem rtC0WithFfiArm64_ffi_fnSpec_any [hh : _root_.Host] (k₀ : Nat)
   have hfn' : fn ∈ rtC0WithFfiMod.fns := List.mem_append_right _ hfn
   obtain ⟨hdef, hsp⟩ := rtC0WithFfiArm64_all_fnSpec_any k₀ hc hu hexits hfn'
   refine ⟨hdef, Target.FnSpec.of_spec armTarget hsp fun args m Q X hs => ?_⟩
-  exact (rtC0WithFfiEnv_noExit_ffi hfn).mpr hs
+  exact rtC0WithFfiEnv_noExit_ffi hfn hs
+
+/-- Exit-free source `armTarget.Defined` + `FnSpec` for every `fn ∈ ffiMod.fns` on
+`rtC0WithFfiArm64Cert.host`. -/
+theorem rtC0WithFfiArm64_ffi_fnSpec_src {fn : Fn} (hfn : fn ∈ ffiMod.fns) :
+    armTarget.Defined rtC0WithFfiArm64Cert.host fn.name ∧
+      armTarget.FnSpec rtC0WithFfiArm64Cert.host fn.name (rtC0WithFfiEnv fn.name fn.as fn.rs)
+        (rtC0WithFfiArm64Cert.bound fn.name) 64 :=
+  rtC0WithFfiArm64_ffi_fnSpec_any (hh := rtC0WithFfiArm64Cert.host) 0
+    rtC0WithFfiArm64Cert.code_infix_host rtC0WithFfiArm64Cert.labelsUnique
+    (fun _ hg => rtC0WithFfiArm64Cert.defined_exit_host hg) hfn
 
 end LeanQbe.T.Arm64

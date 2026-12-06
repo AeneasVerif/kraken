@@ -199,10 +199,15 @@ public theorem rt_scratch_cap_sound :
     ∀ xs m Q X, rtScratchCapSpec xs m Q X → Func.wp rtR1Env rt_scratch_cap.body xs m Q X :=
   rt_scratch_cap_wp rtR1Env
 
+/-- Closed R1 soundness theorem: `lcnf_nat_alloc` satisfies `lcnfNatAllocFullSpec`. -/
+public theorem lcnf_nat_alloc_full_sound :
+    ∀ xs m Q X, lcnfNatAllocFullSpec xs m Q X → Func.wp rtR1Env lcnf_nat_alloc.body xs m Q X :=
+  lcnf_nat_alloc_wp rtR1Env (Runtime.Spec.BigNum.has_lcnf_alloc rtR1Env_sat_extern)
+
 /-- Closed R1 soundness theorem: `lcnf_nat_alloc` satisfies `lcnfNatAllocSpec`. -/
 public theorem lcnf_nat_alloc_sound :
     ∀ xs m Q X, lcnfNatAllocSpec xs m Q X → Func.wp rtR1Env lcnf_nat_alloc.body xs m Q X :=
-  lcnf_nat_alloc_wp rtR1Env (Runtime.Spec.BigNum.has_lcnf_alloc rtR1Env_sat_extern)
+  fun xs m Q X hs => lcnf_nat_alloc_full_sound xs m Q X (lcnfNatAllocSpec_to_full hs)
 
 public theorem bn_dec_nat_sound :
     ∀ xs m Q X, bnDecNatSpec xs m Q X → Func.wp rtR1Env bn_dec_nat.body xs m Q X :=

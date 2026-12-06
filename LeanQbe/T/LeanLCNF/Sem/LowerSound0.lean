@@ -64,30 +64,73 @@ open LeanQbe.T.LeanLCNF.Sem
   | "toUInt8", 1 => retTy.width == 8
   | "toUInt16", 1 => retTy.width == 16
   | "toUInt32", 1 => retTy.width == 32
-  | "toUInt64", 1 | "toUSize", 1 | "toNat", 1 | "toBitVec", 1 => retTy.width == 64
+  | "toUInt64", 1 | "toUSize", 1 | "toNat", 1 | "toBitVec", 1 | "repr", 1 => retTy.width == 64
   | _, _ => false
 
-/-- Supported Phase-1 `String.*` primitives (`Lower.stringPrim` / `Sem.HStringPrimWp`). -/
+/-- Supported Phase-1 `String.*` primitives (`Lower.stringPrim` / `HStringPrimWp`, `HStringPrimExtWp`). -/
 @[expose] def isPhase1StringPrim (parts : List String) (arity : Nat) (retTy : LcTy) : Bool :=
   match parts, arity with
   | ["length"], 1 | ["Internal", "length"], 1 | ["utf8ByteSize"], 1
-  | ["propagateMark"], 2 | ["append"], 2 | ["Internal", "append"], 2 => retTy.width == 64
-  | ["decEq"], 2 | ["decidableLT"], 2 => retTy.width == 8
+  | ["toListImpl"], 1 | ["data"], 1 | ["ofList"], 1 | ["mk"], 1
+  | ["propagateMark"], 2 | ["append"], 2 | ["Internal", "append"], 2 | ["push"], 2
+  | ["Pos", "Raw", "next"], 2 | ["next"], 2 | ["Internal", "next"], 2
+  | ["Pos", "Raw", "next'"], 3 | ["Pos", "next"], 3
+  | ["Pos", "Raw", "extract"], 3 | ["extract"], 3 | ["Internal", "extract"], 3 =>
+    retTy.width == 64
+  | ["decEq"], 2 | ["decidableLT"], 2 | ["compare"], 2
+  | ["Pos", "Raw", "atEnd"], 2 | ["atEnd"], 2 | ["Internal", "atEnd"], 2
+  | ["Pos", "Raw", "isValid"], 2
+  | ["getUTF8Byte"], 3 | ["getUtf8Byte"], 3 | ["Internal", "getUTF8Byte"], 3 =>
+    retTy.width == 8
+  | ["Pos", "Raw", "get"], 2 | ["Pos", "Raw", "get!"], 2
+  | ["get"], 2 | ["get!"], 2 | ["Internal", "get"], 2
+  | ["Pos", "Raw", "get'"], 3 | ["get'"], 3 | ["decodeChar"], 3 =>
+    retTy.width == 32
   | _, _ => false
 
-/-- Supported Phase-1 `Array.*` primitives (`Lower.arrayPrim` / `Sem.HArrayPrimWp`). -/
+/-- Supported Phase-1 `Array.*` primitives (`Lower.arrayPrim` / `HArrayPrimWp`, `HArrayPrimExtWp`). -/
 @[expose] def isPhase1ArrayPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
   match op, arity with
   | "empty", 1 | "size", 2 | "usize", 2 | "mkEmpty", 2 | "emptyWithCapacity", 2
-  | "push", 3 | "get!Internal", 4 | "get!InternalBorrowed", 4
-  | "propagateMark", 4 | "set!", 4 | "set", 5 => retTy.width == 64
+  | "mk", 2 | "toList", 2 | "pop", 2 | "push", 3 | "replicate", 3
+  | "get!Internal", 4 | "get!InternalBorrowed", 4
+  | "getInternal", 4 | "getInternalBorrowed", 4 | "uget", 4 | "ugetBorrowed", 4
+  | "propagateMark", 4 | "set!", 4 | "set", 5 | "uset", 5
+  | "swap", 6 | "swapIfInBounds", 4 => retTy.width == 64
   | _, _ => false
 
-/-- Supported Phase-1 `ByteArray.*` primitives (`Lower.byteArrayPrim` / `Sem.HByteArrayPrimWp`). -/
+/-- Supported Phase-1 `ByteArray.*` primitives (`Lower.byteArrayPrim` / `HByteArrayPrimWp`, `HByteArrayPrimExtWp`). -/
 @[expose] def isPhase1ByteArrayPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
   match op, arity with
-  | "size", 1 | "usize", 1 | "propagateMark", 2 | "push", 2 => retTy.width == 64
-  | "get!", 2 | "get", 3 => retTy.width == 8
+  | "empty", 0 | "emptyWithCapacity", 1 | "mk", 1 | "data", 1
+  | "size", 1 | "usize", 1 | "propagateMark", 2 | "push", 2
+  | "set!", 3 | "set", 4 | "uset", 4 => retTy.width == 64
+  | "get!", 2 | "get", 3 | "uget", 3
+  | "beq", 2 | "decEq", 2 | "decidableLT", 2 | "compare", 2 => retTy.width == 8
+  | _, _ => false
+
+/-- Supported Phase-1 `Char.*` primitives (`Lower.charPrim` / `HCharPrimWp`). -/
+@[expose] def isPhase1CharPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
+  match op, arity with
+  | "ofNat", 1 | "ofNatAux", 2 => retTy.width == 32
+  | "utf8Size", 1 => retTy.width == 64
+  | _, _ => false
+
+/-- Supported Phase-1 `Int.*` primitives (`Lower.intPrim` / `HIntPrimWp`). -/
+@[expose] def isPhase1IntPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
+  match op, arity with
+  | "ofNat", 1 | "negSucc", 1 | "neg", 1 | "natAbs", 1
+  | "add", 2 | "sub", 2 | "mul", 2 | "ediv", 2 | "emod", 2
+  | "tdiv", 2 | "tmod", 2 | "divExact", 3 => retTy.width == 64
+  | "decEq", 2 | "decLt", 2 | "decLe", 2 | "decNonneg", 1 => retTy.width == 8
+  | _, _ => false
+
+/-- Supported Phase-1 `Int64.*` primitives (`Lower.int64Prim` / `HInt64PrimWp`). -/
+@[expose] def isPhase1Int64Prim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
+  match op, arity with
+  | "ofNat", 1 | "toInt", 1 | "neg", 1 | "complement", 1
+  | "add", 2 | "sub", 2 | "mul", 2 | "land", 2 | "lor", 2 | "xor", 2 => retTy.width == 64
+  | "decEq", 2 | "decLt", 2 | "decLe", 2 => retTy.width == 8
   | _, _ => false
 
 /-- Decidable classifier for built-in primitives supported by Phase-1 `H → T` simulation. -/
@@ -97,6 +140,9 @@ open LeanQbe.T.LeanLCNF.Sem
   | ["Array", op] => isPhase1ArrayPrim op arity retTy
   | "String" :: rest => isPhase1StringPrim rest arity retTy
   | ["ByteArray", op] => isPhase1ByteArrayPrim op arity retTy
+  | ["Char", op] => isPhase1CharPrim op arity retTy
+  | ["Int", op] => isPhase1IntPrim op arity retTy
+  | ["Int64", op] => isPhase1Int64Prim op arity retTy
   | ["System", "Platform", "getNumBits"] => retTy.width == 64
   | ["getObjTagNat"] => (arity == 1 || arity == 2) && retTy.width == 64
   | [ty, op] =>
@@ -128,7 +174,7 @@ open LeanQbe.T.LeanLCNF.Sem
   | .fap f as =>
     match decls.find? (·.name == f) with
     | some d =>
-      !isPrimName f && decide (d.params.length ≤ regArgs) &&
+      !isPrimName f && decide (d.params.length ≤ regArgs + rtExtraSlots) &&
         argsOkForTys as (d.params.map (·.ty))
     | none => isPhase1Prim f as.length ty
   | .pap _ _ => false

@@ -50,11 +50,7 @@ theorem isPrimName_of_isPhase1Prim {name : String} {arity : Nat} {retTy : LcTy}
             · subst harr; rfl
             · by_cases hba : p0 = "ByteArray"
               · subst hba; rfl
-              · have hu' : (uintWidth? p0).isSome = true := by
-                  cases hu : uintWidth? p0 with
-                  | some _ => rfl
-                  | none => simp [hu] at h
-                by_cases hfl : p0 = "Float"
+              · by_cases hfl : p0 = "Float"
                 · subst hfl; rfl
                 · by_cases hch : p0 = "Char"
                   · subst hch; rfl
@@ -62,9 +58,13 @@ theorem isPrimName_of_isPhase1Prim {name : String} {arity : Nat} {retTy : LcTy}
                     · subst hi; rfl
                     · by_cases hi64 : p0 = "Int64"
                       · subst hi64; rfl
-                      · have ho1 : p0 ≠ "outOfBounds" := fun e => by
-                          subst e; simp [uintWidth?] at hu'
-                        simp [ho1, hu']
+                      · by_cases ho1 : p0 = "outOfBounds"
+                        · subst ho1; simp [uintWidth?] at h
+                        · have hu' : (uintWidth? p0).isSome = true := by
+                            cases hu : uintWidth? p0 with
+                            | some _ => rfl
+                            | none => simp [hu] at h
+                          simp [ho1, hu']
         · rcases rest3 with _ | ⟨_, _⟩
           · by_cases hsys : p0 = "System" ∧ p1 = "Platform" ∧ p2 = "getNumBits"
             · rcases hsys with ⟨rfl, rfl, rfl⟩; rfl

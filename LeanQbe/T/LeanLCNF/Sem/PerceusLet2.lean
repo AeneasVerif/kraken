@@ -1120,6 +1120,226 @@ public theorem ctor_fresh_alloc_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     shadowOk_bind_ctor hnd1 hshd1 (vx := vx) rfl hns_ci hpvs_len hscal_len
   exact ⟨hrc.1, hrc.2, hpo', hno', hpcb', hsth', hhih', hep', hsbv', hsbp', hexcl', hshd', hres'⟩
 
+public theorem bind_onceCell_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
+    {σ0 σ : HState} {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv}
+    {x bytes rem wr rcr : Nat} {ty : LcTy} {pv : PVal}
+    {p : BitVec 64} {st' : RtC0State} {objs' : List LcnfObj}
+    (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
+    (hno : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
+    (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
+    (hep : EntryPres rf0 σ0 rf σ) (hsbp : SharedBoolPreds rf.ctx)
+    (hexcl : ExclCtorHeap rf) (hshd : ShadowOk sm rf.ctx ρP rf.envP)
+    (hres : ResStateInv σ rem wr rcr) (hbytes : bytes ≤ rem) (hwr : 1 ≤ wr)
+    (hfr : binderFreshOwned rf.ctx x = true)
+    (hty_ns : ty.isScalar = false) (hty_nt : ty ≠ LcTy.tagged) (hty_nrc : ty.needsRc = true)
+    (hmeta : st'.PreservesCallMeta σ.st) (hwc : st'.workCap = σ.st.workCap)
+    (_hle_rem : st'.rem ≤ σ.st.rem) (hlb_rem : σ.st.rem - bytes ≤ st'.rem)
+    (hrep : ObjRep pv p objs')
+    (hp_obj : ∃ o ∈ objs', o.addr = p ∧ o.Wf ∧ o.rc = 0#32)
+    (hor : (objs' = σ.objs ∧ st' = σ.st) ∨
+      ∃ newObj : LcnfObj, objs' = newObj :: σ.objs ∧ newObj.addr = p ∧
+        newObj.Wf ∧ newObj.rc = 0#32 ∧ newObj.childFields = [] ∧
+        (∀ o ∈ σ.objs, o.addr ≠ p)) :
+    let σ' : HState := { σ with st := st', objs := objs' }
+    let ctx' := rf.ctx.bindOwned x ty false true false
+    let rf' : RcFrame := {
+      ctx := ctx', envP := rf.envP.set x pv, envH := rf.envH.set x ty (Word.i64 p),
+      extH := rf.extH, ghostH := rf.ghostH }
+    ∃ rem' wr',
+      rem - bytes ≤ rem' ∧ rem' ≤ rem ∧ wr - 1 ≤ wr' ∧ wr' ≤ wr ∧
+      RcInv rt rf' σ' ∧ CleanVars ctx' ∧ ParentsOwned ctx' ∧ NoRcCorrect ctx' ∧
+      ParentChildBacked rf' σ'.objs ∧ SharedTargetsHeap rf' ∧
+      HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs ∧ EntryPres rf0 σ0 rf' σ' ∧
+      SharedBoolVars ctx' ∧ SharedBoolPreds ctx' ∧ ExclCtorHeap rf' ∧
+      ShadowOk (sm.filter (fun e => e.1 != x)) ctx' (ρP.set x pv) rf'.envP ∧
+      ResStateInv σ' rem' wr' rcr := by
+  intro σ' ctx' rf'
+  have hnd : (rf.ctx.vars.map RcVar.id).Nodup := hinv.2.1
+  have hwf_all : ∀ o ∈ σ.objs, o.Wf := fun o ho => hinv.1.1.2.1 o ho
+  let vx : RcVar := {
+    id := x, ty := ty, noRc := false, persistent := true, owned := 0,
+    borrowed := false, parent? := none, excl := false, resetTok := false }
+  have hty_no : (!ty.needsRc) = false := by simp [hty_nrc]
+  have hvx_eq : ctx' = rf.ctx.put vx := by
+    simp [ctx', RcCtx.bindOwned, hty_no, vx]
+  have hcv : CleanVar vx := by
+    simp [CleanVar, vx, hty_ns]
+  have hv0 : varHandles (rf.envH.set x vx.ty (Word.i64 p)) vx = [] := by
+    simp [varHandles, vx]
+  have hmem_mono : ∀ o ∈ σ.objs, o ∈ objs' := by
+    intro o ho
+    rcases hor with ⟨rfl, _⟩ | ⟨_, rfl, _⟩
+    · exact ho
+    · exact List.mem_cons_of_mem _ ho
+  have hpres_objs : ∀ o ∈ σ.objs, o.Wf → ∃ o' ∈ σ'.objs, ObjDataEq o o' ∧ o'.rc = o.rc :=
+    fun o ho howf => ⟨o, hmem_mono o ho, objDataEq_refl o howf, rfl⟩
+  have hbn : BigNumRtWf rt st' σ.scr σ.scrLimbs :=
+    bigNumRtWf_of_preservesCallMeta hinv.1.1.1 hmeta
+  have hheap' : HeapClean rt σ' := by
+    rcases hor with ⟨hobjs_eq, _⟩ | ⟨newObj, hobjs_eq, hnew_a, hnew_wf, hnew_rc0, hnew_cf, hnew_fr⟩
+    · refine ⟨⟨hbn, ?_, ?_, ?_, ?_⟩, ?_⟩ <;> dsimp only [σ'] <;> rw [hobjs_eq]
+      · exact hinv.1.1.2.1
+      · exact hinv.1.1.2.2.1
+      · rw [hwc]; exact hinv.1.1.2.2.2.1
+      · exact hinv.1.1.2.2.2.2
+      · exact hinv.1.2
+    · dsimp only [σ']; rw [hobjs_eq]
+      refine heapClean_fresh_alloc hinv.1 hbn hnew_wf (by rw [hnew_rc0]; decide)
+        (fun o ho => hnew_a ▸ hnew_fr o ho)
+        (by rw [hwc]; have := hres.2.1; omega)
+        (fun f hf => by simp [hnew_cf] at hf)
+  obtain ⟨op, hop_m, hop_a, hop_wf, hop_rc0⟩ := hp_obj
+  have hev_p : (p &&& 1#64) = 0#64 := hop_a ▸ obj_addr_and1_zero hop_wf
+  have hval_rep : ValRep ty pv (Word.i64 p) σ'.objs := by
+    simp only [ValRep, hty_ns, Bool.false_eq_true, ↓reduceIte]
+    exact ⟨p, rfl, hrep, fun _ => hev_p, fun h => absurd h hty_nt⟩
+  let rf1 : RcFrame :=
+    { ctx := rf.ctx.put vx, envP := rf.envP.set x pv,
+      envH := rf.envH.set x vx.ty (Word.i64 p), extH := rf.extH, ghostH := rf.ghostH }
+  have hrf1_eq : rf' = rf1 := by dsimp only [rf', rf1]; rw [hvx_eq]
+  have hvarX : VarInv vx rf1 σ'.objs := by
+    intro _
+    refine ⟨pv, Word.i64 p, by simp [rf1, vx, PValEnv.set], by simp [rf1, vx, HValEnv.set], hval_rep,
+      fun _ => ⟨p, rfl, fun h => by simp [vx] at h,
+        fun _ _ => ⟨op, hop_m, hop_a, hop_rc0⟩,
+        fun h => by simp [vx] at h, fun _ h => by simp [vx] at h⟩⟩
+  have hhs' : HandlesRcSound
+      (varHandles (rf.envH.set x vx.ty (Word.i64 p)) vx ++
+        localHandles rf.ctx rf.envH ++ rf.extH ++ rf.ghostH) σ'.objs := by
+    rw [hv0, List.nil_append]
+    rcases hor with ⟨hobjs_eq, _⟩ | ⟨newObj, hobjs_eq, _, _, hnew_rc0, hnew_cf, _⟩
+    · dsimp only [σ']; rw [hobjs_eq]; exact hinv.2.2.1
+    · dsimp only [σ']; rw [hobjs_eq]
+      refine ⟨fun q hq hq0 f hf hevf => ?_, fun y hy hypos => ?_⟩
+      · rcases List.mem_cons.mp hq with rfl | hq_old
+        · simp [hnew_cf] at hf
+        · obtain ⟨t, ht, hta, htrc0⟩ := hinv.2.2.1.1 q hq_old hq0 f hf hevf
+          exact ⟨t, List.mem_cons_of_mem _ ht, hta, htrc0⟩
+      · rcases List.mem_cons.mp hy with rfl | hy_old
+        · rw [hnew_rc0] at hypos; cases hypos
+        · rw [nonPersistRefs_cons]; simp only [hnew_rc0, ↓reduceIte, Nat.zero_add]
+          exact hinv.2.2.1.2 y hy_old hypos
+  have hback_step : ∀ roots bv, Backed σ.objs roots bv → Backed σ'.objs roots bv := by
+    intro roots bv hbv
+    exact backed_mono_rc_pos
+      (fun o ho howf => ⟨o, hmem_mono o ho, rfl, rfl, id, fun h0 h => by rw [h] at h0; simp at h0⟩)
+      hwf_all (fun _ hr => hr) hbv
+  have hback_frame : ∀ bv, Backed σ.objs (frameHandles rf) bv → Backed σ'.objs (frameHandles rf1) bv := by
+    intro bv hbv
+    refine backed_mono_roots (fun r hr => ?_) (hback_step (frameHandles rf) bv hbv)
+    have hp_loc : (localHandles (rf.ctx.put vx) (rf.envH.set x vx.ty (Word.i64 p))).Perm
+        (localHandles rf.ctx rf.envH) := by
+      have hp := localHandles_put_perm hnd (rf.envH.set x vx.ty (Word.i64 p)) vx
+      change (localHandles (rf.ctx.put vx) (rf.envH.set x vx.ty (Word.i64 p))).Perm
+        (varHandles (rf.envH.set x vx.ty (Word.i64 p)) vx ++
+          localHandlesExcept rf.ctx (rf.envH.set x vx.ty (Word.i64 p)) x) at hp
+      rw [hv0, List.nil_append] at hp
+      rw [localHandlesExcept_congr_env (ctx := rf.ctx) (envH := rf.envH)
+        (envH' := rf.envH.set x vx.ty (Word.i64 p)) x (fun y hy => by simp [HValEnv.set, hy])] at hp
+      exact hp.trans (localHandlesExcept_fresh_perm hnd hfr)
+    rcases List.mem_append.mp hr with h1 | h2
+    · rcases List.mem_append.mp h1 with hloc | hext
+      · exact List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inl (hp_loc.symm.mem_iff.mp hloc))))
+      · exact List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inr hext)))
+    · exact List.mem_append.mpr (Or.inr h2)
+  have hsh : SharedPredInv rf1 σ'.objs := by
+    intro pr hpr vb vt hgb hgt hbl hno_t hps_t
+    have hsp : pr ∈ rf.ctx.sharedPreds := by simpa [rf1, RcCtx.put] using hpr
+    obtain ⟨h0, h1⟩ := sharedPredInv_put_zero hinv rfl hfr hv0 pr hsp vb vt hgb hgt hbl hno_t hps_t
+    rcases hor with ⟨hobjs_eq, _⟩ | ⟨newObj, hobjs_eq, _, _, hnew_rc0, _, _⟩
+    · dsimp only [σ']; rw [hobjs_eq]; exact ⟨h0, h1⟩
+    · dsimp only [σ']; rw [hobjs_eq]
+      constructor
+      · intro ht
+        obtain ⟨bv, hev_t, hb0, hrest⟩ := h0 ht
+        refine ⟨bv, hev_t, hb0, fun hown => ?_⟩
+        obtain ⟨hz, o_s, ho_s, ho_sa, ho_src⟩ := hrest hown
+        refine ⟨?_, o_s, List.mem_cons_of_mem _ ho_s, ho_sa, ho_src⟩
+        rw [nonPersistRefs_cons]; simp only [hnew_rc0, ↓reduceIte, Nat.zero_add]; exact hz
+      · intro ht hown
+        obtain ⟨bv, hev_t, hb0, o_s, ho_s, ho_sa, horc⟩ := h1 ht hown
+        exact ⟨bv, hev_t, hb0, o_s, List.mem_cons_of_mem _ ho_s, ho_sa, horc⟩
+  have hrc_base := rcInv_put_fresh hinv hclean hfr rfl hcv hheap' hpres_objs hvarX hhs'
+    hback_frame (fun bv hb => hback_step (rf.extH ++ rf.ghostH) bv hb) hsh
+  have hrc' : RcInv rt rf' σ' ∧ CleanVars ctx' := by
+    rw [hrf1_eq, hvx_eq]; exact hrc_base
+  have hpo' : ParentsOwned ctx' := parentsOwned_bindOwned hnd hpo hfr ty false true false
+  have hno' : NoRcCorrect ctx' := noRcCorrect_bindOwned hnd hno x ty false true false
+  have hpcb' : ParentChildBacked rf' σ'.objs := by
+    rw [hrf1_eq]
+    apply parentChildBacked_bindFreshOwned hnd hclean hwf_all hinv.2.2.2.1 hpo hpcb hfr
+      (v := vx) rfl rfl (roots := localHandles rf.ctx rf.envH)
+    · intro pv0 hpv0 hno0 hps0 hown0 bp hbp hev_bp
+      have hc := localHandles_count_eq_add hnd rf.envH hpv0 bp
+      have hrt0 : pv0.resetTok = false := (hclean pv0 hpv0).2.2.2.2
+      have hown0_ne : (pv0.owned == 0) = false := by simp; omega
+      have hvh : varHandles rf.envH pv0 = List.replicate pv0.owned bp := by
+        simp [varHandles, hno0, hps0, hrt0, hown0_ne, hbp, Word.toBV64?, Word.i64, hev_bp]
+      rw [← List.count_pos_iff, hc, hvh, List.count_replicate]
+      simp only [beq_self_eq_true, ↓reduceIte]; omega
+    · intro o ho howf _; exact ⟨o, hmem_mono o ho, objDataEq_refl o howf, id⟩
+    · intro a ha; exact hback_step (rf.extH ++ rf.ghostH) a ha
+  have hsth' : SharedTargetsHeap rf' := by
+    rw [hrf1_eq]
+    exact sharedTargetsHeap_put_fresh hnd hsth hfr (v := vx) rfl (fun q hq => hq)
+  have hhih' : HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs :=
+    fun a ha => let ⟨o, ho, hoa⟩ := hhih a ha; ⟨o, hmem_mono o ho, hoa⟩
+  have hep_step : HeapStepRel (rf0.extH ++ rf0.ghostH) σ σ' :=
+    ⟨hmeta, rfl, rfl, fun o ho howf _ => ⟨o, hmem_mono o ho, objDataEq_refl o howf, id, id⟩,
+      fun a hb => hback_step (rf0.extH ++ rf0.ghostH) a hb⟩
+  have hep' : EntryPres rf0 σ0 rf' σ' := by
+    refine ⟨heapStepRel_trans hep.1 hep_step, fun a ha hiso0 => ?_, hep.2.2.1, hep.2.2.2⟩
+    obtain ⟨⟨hlive, hnp, o, ho, howf, hoa, hrc1⟩, hop⟩ := hep.2.1 a ha hiso0
+    have hp_ne : p ≠ a := by
+      intro hpa
+      have heq := obj_eq_of_addr_nodup hheap'.2 hop_m (hmem_mono o ho) (hop_a.trans (hpa.trans hoa.symm))
+      rw [heq, hrc1] at hop_rc0
+      cases hop_rc0
+    have hnp' : nonPersistRefs σ'.objs a = 0 := by
+      rcases hor with ⟨hobjs_eq, _⟩ | ⟨newObj, hobjs_eq, _, _, hnew_rc0, _, _⟩
+      · dsimp only [σ']; rw [hobjs_eq]; exact hnp
+      · dsimp only [σ']; rw [hobjs_eq, nonPersistRefs_cons]
+        simp only [hnew_rc0, ↓reduceIte, Nat.zero_add]; exact hnp
+    refine ⟨⟨fun u hu hul huns wu hewu => ?_, hnp', o, hmem_mono o ho, howf, hoa, hrc1⟩,
+      fun o0 ho0 hoa0 => ?_⟩
+    · rw [hrf1_eq] at hu
+      dsimp only [rf1] at hu
+      rcases (RcCtx.put_mem_iff hnd).mp hu with rfl | ⟨hm, hne⟩
+      · simp only [rf', HValEnv.set, vx, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hewu
+        rw [← hewu.2]
+        intro hbw
+        simp only [Word.toBV64?, Word.i64, Option.some.injEq] at hbw
+        exact hp_ne hbw
+      · have hne' : u.id ≠ x := by simpa [vx] using hne
+        simp only [rf', HValEnv.set, hne', ite_false] at hewu
+        exact hlive u hm hul huns wu hewu
+    · obtain ⟨o1, ho1, hdeq1, horc1⟩ := hop o0 ho0 hoa0
+      exact ⟨o1, hmem_mono o1 ho1, hdeq1, horc1⟩
+  have hsbp' : SharedBoolPreds ctx' := by
+    rw [hvx_eq]
+    exact sharedBoolPreds_put_fresh hnd hsbp (fun q hq => (binderFreshOwned_mem_false hfr q hq).1)
+  have hsbv' := sharedBoolPreds_vars hsbp'
+  have hexcl' : ExclCtorHeap rf' := by
+    rw [hrf1_eq]
+    exact exclCtorHeap_put_nonExcl hnd hexcl (vx := vx) rfl (by simp [vx])
+  have hshd' : ShadowOk (sm.filter (fun e => e.1 != x)) ctx' (ρP.set x pv) rf'.envP := by
+    rw [hrf1_eq, hvx_eq]
+    exact shadowOk_put_same hnd hshd (vx := vx) rfl (pv := pv)
+  rcases hor with ⟨hobjs_eq, hst_eq⟩ | ⟨newObj, hobjs_eq, _, _, hnew_rc0, _, _⟩
+  · refine ⟨rem, wr, Nat.sub_le _ _, Nat.le_refl _, Nat.sub_le _ _, Nat.le_refl _,
+      hrc'.1, hrc'.2, hpo', hno', hpcb', hsth', hhih', hep', hsbv', hsbp', hexcl', hshd', ?_⟩
+    dsimp only [σ']; rw [hobjs_eq, hst_eq]; exact hres
+  · let rem' := Nat.min rem st'.rem
+    let wr' := wr - 1
+    refine ⟨rem', wr', Nat.le_min.mpr ⟨Nat.sub_le _ _, ?_⟩, Nat.min_le_left _ _,
+      Nat.le_refl _, Nat.sub_le _ _,
+      hrc'.1, hrc'.2, hpo', hno', hpcb', hsth', hhih', hep', hsbv', hsbp', hexcl', hshd', ?_⟩
+    · have := hres.1; omega
+    · dsimp only [σ']; rw [hobjs_eq]
+      refine ⟨Nat.min_le_right _ _, ?_, ?_⟩
+      · simp only [List.length_cons, wr', hwc]; have := hres.2.1; omega
+      · rw [maxObjRc_cons (by rw [hnew_rc0]; decide)]; exact hres.2.2
+
 end BindWrappers
 
 end LeanQbe.T.LeanLCNF.Sem
