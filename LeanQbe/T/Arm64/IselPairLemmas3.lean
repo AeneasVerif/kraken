@@ -33,9 +33,11 @@ open LeanQbe.T
 @[expose] def PureB (c : List Directive) : Prop :=
   c.length < 2 ^ 64 ∧ ∀ d ∈ c, isPureDir d = true
 
-/-- Non-empty directive list containing no `pairCand?` instruction (`nonpair_infix_map`). -/
+/-- Non-empty directive list containing no pair-memory instruction and not ending in a
+`pairStep3?` middle instruction (`nonpair_infix_map`). -/
 @[expose] def NonPair (c : List Directive) : Prop :=
-  c ≠ [] ∧ ∀ d ∈ c, pairCand? d = none
+  c ≠ [] ∧ (∀ d ∈ c, isPairMemDir d = false) ∧
+    ∀ (hne : c ≠ []), isPairMidDir (c.getLast hne) = false
 
 theorem PureIns.mono {m n : Nat} {is : List Instr} (hmn : m ≤ n) (h : PureIns m is) :
     PureIns n is :=
@@ -580,13 +582,13 @@ theorem armLeaveFn_pureB {nslots : Nat} {saved : List Reg}
   · exact (armLdSpXRegIns_pure .X30 (8 * (nslots + saved.length))).append (PureIns.two rfl rfl)
 
 theorem armCall_nonpair (sym : Sym) : NonPair (armFrame.call sym) :=
-  ⟨by simp [emitClean], fun _ h => by simp [emitClean] at h; subst h; rfl⟩
+  ⟨by simp [emitClean], fun _ h => by simp [emitClean] at h; subst h; rfl, fun _ => rfl⟩
 
 theorem armExitJmp_nonpair (sym : Sym) : NonPair (armFrame.exitJmp sym) :=
-  ⟨by simp [emitClean], fun _ h => by simp [emitClean] at h; subst h; rfl⟩
+  ⟨by simp [emitClean], fun _ h => by simp [emitClean] at h; subst h; rfl, fun _ => rfl⟩
 
 theorem armRet_nonpair : NonPair armFrame.ret :=
-  ⟨by simp [emitClean], fun _ h => by simp [emitClean] at h; subst h; rfl⟩
+  ⟨by simp [emitClean], fun _ h => by simp [emitClean] at h; subst h; rfl, fun _ => rfl⟩
 
 /-! ## 4. `GprIsa` & `GprTargetExt` `PureB` and `NonPair` -/
 
@@ -798,24 +800,27 @@ theorem armBinOpScrIns_pure {scr : List (Reg × BitVec 64)} {k : ArmBinK} {n : N
   all_goals pure_ins h
 
 theorem NonPair.of_emitClean {is : List Instr} (hne : is ≠ [])
-    (hnp : ∀ i ∈ is, pairCand? (.instr i) = none) : NonPair (emitClean is) := by
-  refine ⟨?_, fun d hd => ?_⟩
-  · simp [emitClean, hne]
+    (hnp : ∀ i ∈ is, isPairMemDir (.instr i) = false)
+    (hlast : isPairMidDir (.instr (is.getLast hne)) = false) : NonPair (emitClean is) := by
+  refine ⟨by simp [emitClean, hne], fun d hd => ?_, fun hne' => ?_⟩
   · obtain ⟨i, hi, rfl⟩ := List.mem_map.mp (by simpa [emitClean] using hd)
     exact hnp i hi
+  · simpa [emitClean, List.getLast_map] using hlast
 
 theorem NonPair.of_emitCleanPair {α : Type} {f : Option (List Instr × α)}
     {c : List Directive} {cl : α} (h : emitCleanPair f = some (c, cl))
-    (hf : ∀ ci cl', f = some (ci, cl') → ci ≠ [] ∧ ∀ i ∈ ci, pairCand? (.instr i) = none) :
+    (hf : ∀ ci cl', f = some (ci, cl') →
+      ∃ hne : ci ≠ [], (∀ i ∈ ci, isPairMemDir (.instr i) = false) ∧
+        isPairMidDir (.instr (ci.getLast hne)) = false) :
     NonPair c := by
   dsimp only [emitCleanPair] at h
   rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl'⟩, h1, h2⟩
   cases h2
-  have ⟨hne, hnp⟩ := hf ci cl' h1
-  exact NonPair.of_emitClean hne hnp
+  obtain ⟨hne, hnp, hlast⟩ := hf ci cl' h1
+  exact NonPair.of_emitClean hne hnp hlast
 
 private theorem armMovImmI_noPair (d : XReg) (c : BitVec 64) :
-    ∀ i ∈ armMovImmI d c, pairCand? (.instr i) = none := by
+    ∀ i ∈ armMovImmI d c, isPairMemDir (.instr i) = false := by
   dsimp only [armMovImmI]
   repeat (first
     | (split; · intro i hi; simp at hi; rcases hi with rfl | rfl <;> rfl)
@@ -823,7 +828,7 @@ private theorem armMovImmI_noPair (d : XReg) (c : BitVec 64) :
 
 private theorem armArgInIns_noPair {n : Nat} {tmp : XReg}
     {pa : PArg Reg Empty ArmCond (.bits n)} {is : List Instr} {x : XReg}
-    (h : armArgInIns tmp pa = some (is, x)) : ∀ i ∈ is, pairCand? (.instr i) = none := by
+    (h : armArgInIns tmp pa = some (is, x)) : ∀ i ∈ is, isPairMemDir (.instr i) = false := by
   dsimp only [armArgInIns, armArgInScr] at h
   cases pa with
   | vec v => exact v.elim
@@ -833,10 +838,12 @@ private theorem armArgInIns_noPair {n : Nat} {tmp : XReg}
     cases h
     exact armMovImmI_noPair tmp (c.setWidth 64)
 
-private theorem pairCand_tbnz (w : RegWidth) (neg : Bool) (rx : XReg) (k : Nat) (l : Sym) :
-    pairCand? (.instr (armIselInsI (if neg then .TBNZ (zr rx w) k l else .TBZ (zr rx w) k l))) =
-      none := by
-  cases neg <;> cases w <;> rfl
+private theorem pairMem_tbnz (w : RegWidth) (neg : Bool) (rx : XReg) (k : Nat) (l : Sym) :
+    isPairMemDir (.instr (armIselInsI (if neg then .TBNZ (zr rx w) k l else .TBZ (zr rx w) k l))) =
+      false ∧
+    isPairMidDir (.instr (armIselInsI (if neg then .TBNZ (zr rx w) k l else .TBZ (zr rx w) k l))) =
+      false := by
+  cases neg <;> cases w <;> exact ⟨rfl, rfl⟩
 
 theorem armTestJcc_nonpair {neg : Bool} {n : Nat} {ra : Reg} {imm : BitVec n}
     {l : Sym} {out : List Directive} {cl : FlagMask}
@@ -855,22 +862,28 @@ theorem armTestJcc_nonpair {neg : Bool} {n : Nat} {ra : Reg} {imm : BitVec n}
       | some k =>
         simp only [hs, Option.some.injEq, Prod.mk.injEq] at h1
         rcases h1 with ⟨rfl, _⟩
-        exact NonPair.of_emitClean (by simp) fun i hi => by
-          simp at hi; subst hi; exact pairCand_tbnz (armWidthOf n) neg rx k l
+        exact NonPair.of_emitClean (by simp)
+          (fun i hi => by simp at hi; subst hi; exact (pairMem_tbnz (armWidthOf n) neg rx k l).1)
+          (pairMem_tbnz (armWidthOf n) neg rx k l).2
       | none =>
         simp only [hs] at h1
         first
         | cases h1
         | (split at h1
-           · split at h1 <;> cases h1 <;> exact NonPair.of_emitClean (by simp) fun i hi => by
-               try (simp at hi; subst hi; rfl)
-               rcases (by simpa using hi : i = _ ∨ i = _) with rfl | rfl <;> rfl
-           · cases h1; exact NonPair.of_emitClean (by simp) fun i hi => by
-               simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hi
+           · split at h1 <;> cases h1 <;>
+               exact NonPair.of_emitClean (by simp)
+                 (fun i hi => by
+                   try (simp at hi; subst hi; rfl)
+                   rcases (by simpa using hi : i = _ ∨ i = _) with rfl | rfl <;> rfl)
+                 (by simp; rfl)
+           · cases h1
+             refine NonPair.of_emitClean (by simp) (fun i hi => ?_) ?_
+             · simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hi
                rcases hi with hmem | rfl | rfl
                · exact armMovImmI_noPair .X17 (imm.setWidth 64) i hmem
                · rfl
-               · rfl)
+               · rfl
+             · simp [List.getLast_append_of_ne_nil]; rfl)
 
 /-! ### Shift, Ccmp, SelectNeg, MulHi, ZeroExt, TestOp, and BinOpFlags -/
 

@@ -310,11 +310,11 @@ private theorem pair_labelAddr_inv {hp : PairHost} {j : Nat} {l : Sym}
   by_cases hj : j < hp.k0
   · simp only [hj, ↓reduceIte, PairAddr.real.injEq] at hlab ⊢; exact ⟨j, hlab, rfl⟩
   · simp only [hj, ↓reduceIte] at hlab ⊢
-    cases hm : mapChunksPos (pairChunks hp.origCode) 0 (j - hp.k0) with
-    | inl cIdx =>
+    cases hm : mapChunksPos (pairChunks hp.origCode) 0 0 (j - hp.k0) with
+    | atBase pIdx =>
       rw [hm] at hlab; simp only [PairAddr.real.injEq] at hlab
-      exact ⟨hp.k0 + cIdx, hlab, rfl⟩
-    | inr cIdx => rw [hm] at hlab; cases hlab
+      exact ⟨hp.k0 + pIdx, hlab, rfl⟩
+    | inPair _ _ | inPair3_1 _ _ | inPair3_2 _ _ => rw [hm] at hlab; cases hlab
 
 private theorem lift_local_run {hp : PairHost} {k : Nat} {c : List Directive}
     {s : MachineData} {post : PairState → Prop}
@@ -327,7 +327,7 @@ private theorem lift_local_run {hp : PairHost} {k : Nat} {c : List Directive}
         PairAddr.real (armMach.addrOf hp.base (baseIdxOf hp k + c.length)) →
       armMach.Run hp.base (baseIdxOf hp k) s post') :
     pairMach.Run hp k s post := by
-  rcases nonpair_infix_map hc hnp.1 hnp.2 with ⟨hc', hstart, hend⟩
+  rcases nonpair_infix_map hc hnp.1 hnp.2.1 (hnp.2.2 hnp.1) with ⟨hc', hstart, hend⟩
   let post' : MachineState → Prop := fun st =>
     Eventually (pairMach.step hp) post ⟨st.data, PairAddr.real st.pc⟩
   have hr := eventually_pair_of_arm hp (harm (fun _ => Iff.rfl) hc' hstart hend)
@@ -337,7 +337,7 @@ private theorem lift_local_run {hp : PairHost} {k : Nat} {c : List Directive}
   rcases st with ⟨sd, pc⟩
   cases pc with
   | real a => exact hst
-  | mid _ => exact False.elim hst
+  | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hst
 
 private theorem lift_branch_run {hp : PairHost} {k j : Nat} {l : Sym} {c : List Directive}
     {fClob : FlagMask} (vb : Bool) {s : MachineData} {post : PairState → Prop}
@@ -365,23 +365,26 @@ private theorem lift_branch_run {hp : PairHost} {k j : Nat} {l : Sym} {c : List 
   · dsimp only [pairMach] at hend ⊢; rw [← hend]; exact hf he
 
 private theorem armJmp_nonpair (l : Sym) : NonPair (armJmp l) :=
-  NonPair.of_emitClean (by simp [armJmpIns]) fun i hi => by
-    simp [armJmpIns] at hi; subst hi; rfl
+  NonPair.of_emitClean (by simp [armJmpIns])
+    (fun i hi => by simp [armJmpIns] at hi; subst hi; rfl) rfl
 
 private theorem armJcc_nonpair (c : ArmCond) (l : Sym) : NonPair (armJcc c l) :=
-  NonPair.of_emitClean (by simp [armJccIns]) fun i hi => by
-    simp [armJccIns] at hi; subst hi; rfl
+  NonPair.of_emitClean (by simp [armJccIns])
+    (fun i hi => by simp [armJccIns] at hi; subst hi; rfl) rfl
 
 private theorem armJnzGprInv_nonpair (r : Reg) (inv : Bool) (l : Sym) :
     NonPair (armJnzGprInv r inv l).1 := by
   dsimp only [armJnzGprInv]
   cases r with
   | reg _ =>
-    refine NonPair.of_emitClean (by cases inv <;> simp) fun i hi => ?_
-    cases inv <;> simp [armJnzBit0I] at hi <;> subst hi <;> rfl
+    refine NonPair.of_emitClean (by cases inv <;> simp)
+      (fun i hi => by cases inv <;> simp [armJnzBit0I] at hi <;> subst hi <;> rfl)
+      (by cases inv <;> rfl)
   | SP =>
-    refine NonPair.of_emitClean (by cases inv <;> simp) fun i hi => ?_
-    cases inv <;> simp [armIselMovToXI, armJnzBit0I] at hi <;> rcases hi with rfl | rfl <;> rfl
+    refine NonPair.of_emitClean (by cases inv <;> simp)
+      (fun i hi => by
+        cases inv <;> simp [armIselMovToXI, armJnzBit0I] at hi <;> rcases hi with rfl | rfl <;> rfl)
+      (by cases inv <;> rfl)
 
 private theorem armCmpZeroJcc_nonpair {co n r l c cl}
     (h : armCmpZeroJcc co n r l = some (c, cl)) : NonPair c := by
@@ -396,14 +399,14 @@ private theorem armCmpZeroJcc_nonpair {co n r l c cl}
       | slt | sge =>
         dsimp only at h'; simp only [Option.some.injEq, Prod.mk.injEq] at h'
         rcases h' with ⟨rfl, _⟩
-        refine ⟨by simp, fun i hi => ?_⟩
+        refine ⟨by simp, fun i hi => ?_, by generalize armWidthOf n = rw; cases rw <;> rfl⟩
         simp at hi; subst hi; generalize armWidthOf n = rw; cases rw <;> rfl
       | eq | ule | ne | ugt =>
         dsimp only at h'; simp only [Option.some.injEq, Prod.mk.injEq] at h'
         rcases h' with ⟨rfl, _⟩; dsimp only [armCmpZeroCbIns]; split
-        · refine ⟨by simp, fun i hi => ?_⟩
+        · refine ⟨by simp, fun i hi => ?_, by generalize armWidthOf n = rw; cases rw <;> rfl⟩
           simp at hi; subst hi; generalize armWidthOf n = rw; cases rw <;> rfl
-        · refine ⟨by simp, fun i hi => ?_⟩
+        · refine ⟨by simp, fun i hi => ?_, by simp; first | rfl | (split <;> rfl)⟩
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
           rcases hi with rfl | rfl
           · dsimp only [armExt32I]; first | rfl | (split <;> first | rfl | (split <;> rfl))
@@ -423,11 +426,11 @@ private theorem pairFrameSpec :
   retAddr_region a ra m hra := by
     cases ra with
     | real a' => exact armTarget.frameSpec.spec.retAddr_region a a' m hra
-    | mid _ => exact False.elim hra
+    | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hra
   raReg_of_raRegs s s' ra hreg hra := by
     cases ra with
     | real a' => exact armTarget.frameSpec.spec.raReg_of_raRegs s s' a' hreg hra
-    | mid _ => exact False.elim hra
+    | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hra
   slots_le_frameSize := armTarget.frameSpec.spec.slots_le_frameSize
   spOk_frame := armTarget.frameSpec.spec.spOk_frame
   spEntry_call := armTarget.frameSpec.spec.spEntry_call
@@ -435,13 +438,13 @@ private theorem pairFrameSpec :
   label_spec := @origProg_label_spec
   prologue_spec {hp k ns s ra G post} hra hsp hbd hmem := by
     cases ra with
-    | mid _ => exact False.elim hra
+    | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hra
     | real a' =>
       exact pair_fallsTo_of_arm (armPrologue_pureB ns)
         (fun {h k' post'} => armTarget.frameSpec.spec.prologue_spec hra hsp hbd hmem)
   epilogue_spec {hp k ns s ra G post} hsp hbd hmem := by
     cases ra with
-    | mid _ =>
+    | mid _ _ | mid3_1 _ _ | mid3_2 _ _ =>
       dsimp only [pairFramePreds] at hmem
       rcases sep_iff.mp hmem with ⟨_, _, _, _, hf, _⟩; exact False.elim hf
     | real a' =>
@@ -465,7 +468,7 @@ private theorem pairFrameSpec :
     exact Eventually.done _ ((hiff _).mpr (hcont s' hfr hm))
   ret_spec {hp k s ra R post} hc hra hmem hcont := by
     cases ra with
-    | mid _ => exact False.elim hra
+    | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hra
     | real a' =>
       refine lift_local_run hc armRet_nonpair fun hiff hc' _ _ => ?_
       refine armTarget.frameSpec.spec.ret_spec hc' hra hmem fun s' hkg hkv hsp hm => ?_
@@ -473,14 +476,14 @@ private theorem pairFrameSpec :
   enterFn_spec {fn hp k nslots saved s ra G post} hfn hra hsp hnd hcs hbd hmem := by
     cases hfn
     cases ra with
-    | mid _ => exact False.elim hra
+    | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hra
     | real a' =>
       exact pair_fallsTo_of_arm (armEnterFn_pureB hnd hcs)
         (fun {h k' post'} => armTarget.frameSpec.spec.enterFn_spec rfl hra hsp hnd hcs hbd hmem)
   leaveFn_spec {fn hp k nslots saved s0 s ra G post} hfn hnd hcs hsp hbd hmem := by
     cases hfn
     cases ra with
-    | mid _ =>
+    | mid _ _ | mid3_1 _ _ | mid3_2 _ _ =>
       dsimp only [pairFramePreds] at hmem
       rcases sep_iff.mp hmem with ⟨_, _, _, _, h1, _⟩
       rcases sep_iff.mp h1 with ⟨_, _, _, _, _, hf⟩
@@ -799,13 +802,13 @@ private theorem pair_fnSpec_of_arm {hp : PairHost} {g : Sym} {as bs : List Ty}
     pairTarget.FnSpec hp g spec n nX := by
   intro args m Q X hsp s ra R hargs hra hentry hmem
   cases ra with
-  | mid _ => exact False.elim hra
+  | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hra
   | real a =>
     have hev := eventually_pair_of_arm hp (h args m Q X hsp s a R hargs hra hentry hmem)
     dsimp only [pairTarget, pairMach] at hev ⊢
     refine eventually_mono hev fun ⟨sd, pc⟩ hst => ?_
     cases pc with
-    | mid _ => exact False.elim hst
+    | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hst
     | real pc' =>
       dsimp only [PairPost] at hst
       rcases hst with ⟨rfl, hret⟩ | ⟨sym', cs', xs', m', hX, hdef, rfl, hxa, hxsp, ra', n', F,
@@ -823,14 +826,15 @@ private theorem arm_fnSpec_of_pair {hp : PairHost} {g : Sym} {as bs : List Ty}
   dsimp only [pairTarget, pairMach] at hpair
   refine arm_of_eventually_pair hp (eventually_mono hpair fun ⟨sd, pc⟩ hst => ?_)
   cases pc with
-  | mid _ => rcases hst with ⟨heq, _⟩ | ⟨_, _, _, _, _, _, heq, _⟩ <;> cases heq
+  | mid _ _ | mid3_1 _ _ | mid3_2 _ _ =>
+    rcases hst with ⟨heq, _⟩ | ⟨_, _, _, _, _, _, heq, _⟩ <;> cases heq
   | real pc' =>
     dsimp only [PairPost]
     rcases hst with ⟨heq, hret⟩ | ⟨sym', cs', xs', m', hX, hdef, heq, hxa, hxsp, ra', n', F,
         hle, hbd, hxra, hxmem⟩
     · cases heq; left; exact ⟨rfl, hret⟩
     · cases heq; cases ra' with
-      | mid _ => exact False.elim hxra
+      | mid _ _ | mid3_1 _ _ | mid3_2 _ _ => exact False.elim hxra
       | real a' => right; exact ⟨sym', cs', xs', m', hX, pair_defined_iff.mp hdef, rfl, hxa, hxsp,
           a', n', F, hle, hbd, hxra, hxmem⟩
 
@@ -851,7 +855,14 @@ private theorem lowerFn_pairDirs_ne_nil {hints : armIsa.Hints} {E : Rega.Ext} {f
         generalize Rega.fnPrologueSave armIsa hints E ++ _ = rest
         cases rest with
         | nil => simp [pairDirs]
-        | cons d2 tl => dsimp only [pairDirs]; split <;> simp
+        | cons d2 tl =>
+          cases tl with
+          | nil => dsimp only [pairDirs]; split <;> simp
+          | cons d3 tl' =>
+            dsimp only [pairDirs]
+            split
+            · simp
+            · split <;> simp
 
 /-- End-to-end Arm64 lowering soundness after the `pairDirs` (`stp`/`ldp`) peephole pass:
 if `Rega.lowerFn` emits `origCode` and `pairDirs origCode` appears at `k₀` inside `host`, then
