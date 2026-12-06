@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyCommit
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Vivify.inl.flat.f4
+fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Vivify.inl.flat.f3
   (hints := Oracle.Arm64.Vivify.hint_kissat_vivify_commit)
   (ext := Oracle.Arm64.Vivify.ext_kissat_vivify_commit) (maxBound := 2048) (pruneExt := true)
 

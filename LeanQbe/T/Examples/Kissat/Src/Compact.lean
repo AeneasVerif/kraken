@@ -67,6 +67,7 @@ bool kissat_compacting(FullHdr *h) {
 }
 
 u64 kissat_compact_flush_trail(FullHdr *h) {
+  // -- local bugfix: (V2 WP-7) flush whenever cur_level/inconsistent/trail_end non-zero.
   if (h->cur_level > 0ULL || h->inconsistent != 0ULL || h->unflushed > 0ULL ||
       h->propagated < h->trail_end || h->trail_end > 0ULL) {
     return kissat_flush_trail(h);
@@ -455,6 +456,7 @@ void kissat_compact_variables(FullHdr *h, u64 old_cv, u64 ncv) {
       if (vp == (i8)0) { n_unass = n_unass + 1ULL; }
       lvl[nv] = lvl[ov];
       u32 rv = rsns[ov];
+      // -- local bugfix: (ablate exit_139) guard vp!=0, lvl>0, ov2<old_cv, mapped reason.
       if (vp != (i8)0 && lvl[ov] > 0u && rv != 0xFFFFFFFFu && (rv & PW_BIN_FLAG) != 0u) {
         u32 ot = rv & PW_LIT_MASK;
         u32 ov2 = ot >> 1;
@@ -666,6 +668,7 @@ void kissat_compact_heap(FullHdr *h, u64 ncv) {
   u32 *fl = (u32 *)h->flags;
   u32 *map = (u32 *)h->work_stk1;
   u64 old_hlen = h->heap_len;
+  // -- local bugfix: (V2 WP-7) clamp old_hlen <= h->max_vars for FrameCalc heap bounds.
   if (old_hlen > h->max_vars) { old_hlen = h->max_vars; }
   h->heap_len = 0ULL;
   u64 v = 0ULL;

@@ -29,12 +29,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   decHints _regs _vregs _conds _locs chunks
 
 @[expose] def hint_kissat_arena_next : armIsa.Hints := _decH #[
-  "P30110203042532020304160307220613072206170203030303300130011319113101002917012201001XE",
-  "51uWiWmku50aYWXYWWW00YXXWnaWY00YWeWaWXce00/vxyz+zmkvV00000"]
+  "P3011020304253202030416030722061307220617020303030330013001131911310100291701220100456",
+  "A6H6B51uWiWmku50aYWXYWWW00YXXWnaWY00YWeWaWXce00/vxyz+zmkvV0000000"]
 @[expose] def ext_kissat_arena_next : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_allocate_clause : armIsa.Hints := _decH #[
-  "E48021913090702150A01090902011001300101040010230ZtWYWK000a00XpXWY10X///lmN00000"]
+  "E48021913090702150A0109090201100130010104001023416462666ZtWYWK000a00XpXWY10X///lmN0000",
+  "000"]
 @[expose] def ext_kissat_allocate_clause : List (SigEntry × Nat) := []
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_arena_next, hint_kissat_allocate_clause]

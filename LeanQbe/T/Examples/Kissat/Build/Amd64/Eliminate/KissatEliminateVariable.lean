@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Eliminate.KissatEliminateVariabl
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Eliminate.inl.flat.f6
+fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Eliminate.inl.flat.f9
   (hints := Oracle.Amd64.Eliminate.hint_kissat_eliminate_variable)
   (ext := Oracle.Amd64.Eliminate.ext_kissat_eliminate_variable) (maxBound := 2048)
   (pruneExt := true)

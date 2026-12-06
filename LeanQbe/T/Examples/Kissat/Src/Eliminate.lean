@@ -929,6 +929,8 @@ u64 kissat_eliminate_variables(FullHdr *h, u64 res_lim) {
   }
   if (h->inconsistent == 0ULL) {
     u64 cvf = h->cur_vars;
+    // -- local bugfix: (upstream eliminate.c:466,518-544 C38) use real hlen & last_round_elim
+    // (upstream shadowed var + freed heap early); ablation D5 showed reverting times out.
     bool complete = (!hit_lim && h->res_sz <= res_lim && hlen == 0ULL &&
         !last_round_elim && h->oom == 0ULL && h->fuel > 0ULL);
     if (complete) {
@@ -963,6 +965,7 @@ bool kissat_has_elim_candidates(FullHdr *h) {
 }
 
 u64 kissat_eliminate(FullHdr *h, bool initial) {
+  // -- local bugfix: (cyber-v2 P1 C36) exit before backtracking or bumping elim limits.
   if (!initial && !kissat_has_elim_candidates(h)) {
     return 1ULL;
   }

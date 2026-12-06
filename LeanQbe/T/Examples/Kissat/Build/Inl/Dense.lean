@@ -7,6 +7,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports
 import LeanQbe.T.MainCertSegElab
@@ -17,6 +18,7 @@ meta import LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
 
 /-!
@@ -42,6 +44,7 @@ inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Dense.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports.fns)
   (exports := LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports.fns)
 

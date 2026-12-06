@@ -196,6 +196,8 @@ u64 kissat_lucky_polar(FullHdr *h) {
           u32 l = ar[p + 3ULL + (u64)k];
           if ((u64)l < nlits) {
             i8 vl = vals[l];
+            // -- local bugfix: (upstream lucky.c:20,56 C20) skip any root-satisfied clause
+            // first; upstream missed clauses satisfied by a literal matching the target sign.
             if (vl > (i8)0) { sat = true; break; }
             if (vl >= (i8)0) {
               if ((l & 1u) == 0u) { ap = true; } else { an = true; }

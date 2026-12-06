@@ -100,6 +100,8 @@ u64 kissat_reorder_impl(FullHdr *h) {
       bool sat = false;
       u64 sz = 0ULL;
       u64 ci = 0ULL;
+      // -- local bugfix: (reorder.c:53 C21) scan all lits for vl > 0 before clamping sz<=100;
+      // upstream broke early at max_size and weighted root-satisfied long clauses.
       while (ci < clen) {
         u32 lit = ar[p + 3ULL + ci];
         if ((u64)lit < nlits) {

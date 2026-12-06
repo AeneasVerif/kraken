@@ -31,9 +31,9 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (maxBound := 2048) (pruneExt := true)
   (exclude := [
     "kissat_sweep_add_cone",
-    "kissat_sweep_backbone_units",
-    "kissat_sweep_equivalence_classes",
     "kissat_sweep_substitute_arena",
+    "kissat_sweep_substitute_literal",
+    "kissat_sweep_equivalence_classes",
     "kissat_sweep_variable",
     "kissat_sweep_collect_candidates",
     "kissat_sweep_variables"])

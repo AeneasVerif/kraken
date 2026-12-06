@@ -96,6 +96,9 @@ private def fmtTyListStr (ts : List Ty) : String :=
 private def fmtFmt : Fmt → String
   | .h => ".h" | .s => ".s" | .d => ".d" | .q => ".q"
 
+private def fmtPrefetchHint : PrefetchHint → String
+  | .t0 => ".t0" | .t1 => ".t1"
+
 private def fmtCmpOp : CmpOp → String
   | .eq => ".eq" | .ne => ".ne" | .ult => ".ult" | .ule => ".ule" | .ugt => ".ugt"
   | .uge => ".uge" | .slt => ".slt" | .sle => ".sle" | .sgt => ".sgt" | .sge => ".sge"
@@ -207,6 +210,7 @@ private def fmtOpCodeStr {sig rs : List Ty} : OpCode sig rs → String
   | .uitofp n f => s!".uitofp {n} {fmtFmt f}"
   | .sitofp n f => s!".sitofp {n} {fmtFmt f}"
   | .fcvt f g => s!".fcvt {fmtFmt f} {fmtFmt g}"
+  | .prefetch h => ".prefetch " ++ fmtPrefetchHint h
 
 private def mkIndent (n : Nat) : String :=
   String.ofList (List.replicate (min n 12) ' ')

@@ -699,7 +699,9 @@ def jumpSlotMoves {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (slotOk : Tr
 private def slotOpNoLoad {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (r0? : Option I.Reg)
     (lv _la : List Nat) (pd : Pend) (rl : List Nat) (gC : List (Nat × Nat))
     (ip nv0 : Nat) {ts : List Ty} (op : Op VNat ts) : List Nat :=
-  if (c.addrDeps.find? ip).isSome || (c.distinctOps.find? ip).isSome then []
+  let hasLiveFlag : Bool := lv.any fun x =>
+    match home.getD x .none with | .flag _ => true | _ => false
+  if hasLiveFlag || (c.addrDeps.find? ip).isSome || (c.distinctOps.find? ip).isSome then []
   else
     let (rlWG, _) := splitReloadRegs home rl
     let clobG := (pd.gRg.map fun (_, d, _) => d) ++ rlWG

@@ -10,6 +10,7 @@ public import LeanQbe.T.OptFlatValue
 public import LeanQbe.T.OptFlatMem
 public import LeanQbe.T.OptFlatCfg
 public import LeanQbe.T.OptFlatBranch
+public import LeanQbe.T.OptFlatLoop
 public import LeanQbe.T.OptFlatSimplifyGroup
 
 /-!
@@ -55,14 +56,21 @@ open LeanQbe.T
             (OptFlatValue.foldFlat as tf)))))
 
 /-- Direct `TFlat` FastInterp IR pre-pass (`fiOptFlat → simplifyGroupPlanFlat → divConstFlat →
-tailDupFlat → foldFlat → simplifyGroupPlanFlat → dcePFlat`). -/
+licmFlat → loopRotateFlat → condThreadPassFlat → foldFlat → tailDupFlat → simplifyGroupPlanFlat →
+gvnFlat → foldFlat → dcePFlat`). -/
 @[expose] public def fiPrepassFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   OptFlatCfg.dcePFlat as
-    (OptFlatSimplifyGroup.simplifyGroupPlanFlat as
-      (OptFlatValue.foldFlat as
-        (OptFlatBranch.tailDupFlat as
-          (OptFlatMem.divConstFlat as
-            (OptFlatSimplifyGroup.simplifyGroupPlanFlat as (fiOptFlat as tf))) {})))
+    (OptFlatValue.foldFlat as
+      (OptFlatValue.gvnFlat as
+        (OptFlatSimplifyGroup.simplifyGroupPlanFlat as
+          (OptFlatBranch.tailDupFlat as
+            (OptFlatValue.foldFlat as
+              (OptFlatBranch.condThreadPassFlat as
+                (OptFlatLoop.loopRotateFlat as
+                  (OptFlatLoop.licmFlat as
+                    (OptFlatMem.divConstFlat as
+                      (OptFlatSimplifyGroup.simplifyGroupPlanFlat as
+                        (fiOptFlat as tf))))))) {}))))
 
 public theorem fiOptFlat_eq (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
     fiOptFlat as tf =
@@ -77,11 +85,17 @@ public theorem fiOptFlat_eq (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
 public theorem fiPrepassFlat_eq (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
     fiPrepassFlat as tf =
       OptFlatCfg.dcePFlat as
-        (OptFlatSimplifyGroup.simplifyGroupPlanFlat as
-          (OptFlatValue.foldFlat as
-            (OptFlatBranch.tailDupFlat as
-              (OptFlatMem.divConstFlat as
-                (OptFlatSimplifyGroup.simplifyGroupPlanFlat as (fiOptFlat as tf))) {}))) :=
+        (OptFlatValue.foldFlat as
+          (OptFlatValue.gvnFlat as
+            (OptFlatSimplifyGroup.simplifyGroupPlanFlat as
+              (OptFlatBranch.tailDupFlat as
+                (OptFlatValue.foldFlat as
+                  (OptFlatBranch.condThreadPassFlat as
+                    (OptFlatLoop.loopRotateFlat as
+                      (OptFlatLoop.licmFlat as
+                        (OptFlatMem.divConstFlat as
+                          (OptFlatSimplifyGroup.simplifyGroupPlanFlat as
+                            (fiOptFlat as tf))))))) {})))) :=
   rfl
 
 attribute [irreducible] fiOptFlat fiPrepassFlat

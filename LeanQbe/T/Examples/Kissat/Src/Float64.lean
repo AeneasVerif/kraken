@@ -183,6 +183,7 @@ u64 f64u_mul(u64 a, u64 b) {
   if (ea == 0ULL) {
     u64 sh = 52ULL - f64u_msb64(ma);
     ma = ma << sh;
+  // -- local bugfix: (R4 P1-15) normalize subnormal mul result instead of underflow wrap.
     if (exp_bias <= sh) { return 0ULL; }
     exp_bias = exp_bias - sh;
   }
@@ -238,6 +239,7 @@ u64 f64u_div(u64 a, u64 b) {
   if (eb == 0ULL) {
     u64 sh = 52ULL - f64u_msb64(mb);
     mb = mb << sh;
+  // -- local bugfix: (R4 P1-16) handle subnormal divisor exponent sign cleanly in f64u_div.
     ean = ean + sh;
   }
   if (ma < mb) {

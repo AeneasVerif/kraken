@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.Kissat.NvCdcl.UTblLeaf5
 public import LeanQbe.T.Examples.Kissat.NvCdcl.UTblLeaf6
 
 /-!
-# Certified 127-Fn 8-Way `UTbl` for `Src.Full.kissatModule` (`NvCdcl.UTbl`)
+# Certified 133-Fn 8-Way `UTbl` for `Src.Full.kissatModule` (`NvCdcl.UTbl`)
 
 Assembles `cdclUTbl` from the 6 leaf certification partitions and proves
 `cdclUTbl_compiles : UTblCompiles kissatModule 3 kissatSigs cdclUTbl` (`<= std3`, `0` hyps).
@@ -29,80 +29,85 @@ open LeanQbe.T.Examples.Kissat.Src.Full
 
 public section
 
-/-- Depth-3 8-way `UTbl` covering all 127 Kissat functions executed by the `3v8c` CDCL run. -/
+/-- Depth-3 8-way `UTbl` covering all 133 Kissat functions executed by the `3v8c` CDCL run. -/
 @[expose] def cdclUTbl : UTbl :=
   (.node (.node (.node (.leaf uf_0) (.leaf uf_1) (.leaf uf_2) (.leaf uf_3) (.leaf uf_4) (.leaf
-  uf_5) .empty (.leaf uf_7)) (.node (.leaf uf_8) (.leaf uf_9) (.leaf uf_10) (.leaf uf_11) .empty
-  (.leaf uf_13) (.leaf uf_14) (.leaf uf_15)) (.node (.leaf uf_16) (.leaf uf_17) (.leaf uf_18)
-  (.leaf uf_19) (.leaf uf_20) (.leaf uf_21) .empty .empty) (.node .empty .empty (.leaf uf_26)
-  (.leaf uf_27) (.leaf uf_28) .empty .empty .empty) (.node .empty .empty .empty (.leaf uf_35)
-  (.leaf uf_36) (.leaf uf_37) .empty (.leaf uf_39)) (.node (.leaf uf_40) (.leaf uf_41) .empty
-  (.leaf uf_43) (.leaf uf_44) (.leaf uf_45) (.leaf uf_46) (.leaf uf_47)) (.node .empty (.leaf
-  uf_49) .empty .empty .empty .empty .empty .empty) (.node .empty .empty .empty .empty .empty
-  .empty (.leaf uf_62) (.leaf uf_63))) (.node (.node (.leaf uf_64) (.leaf uf_65) (.leaf uf_66)
-  (.leaf uf_67) (.leaf uf_68) .empty .empty .empty) (.node (.leaf uf_72) (.leaf uf_73) (.leaf
-  uf_74) (.leaf uf_75) (.leaf uf_76) (.leaf uf_77) (.leaf uf_78) .empty) (.node .empty .empty
-  (.leaf uf_82) (.leaf uf_83) .empty (.leaf uf_85) (.leaf uf_86) (.leaf uf_87)) (.node (.leaf
-  uf_88) .empty .empty .empty .empty .empty .empty (.leaf uf_95)) (.node .empty (.leaf uf_97)
-  (.leaf uf_98) (.leaf uf_99) (.leaf uf_100) (.leaf uf_101) (.leaf uf_102) (.leaf uf_103)) (.node
-  (.leaf uf_104) (.leaf uf_105) (.leaf uf_106) (.leaf uf_107) (.leaf uf_108) (.leaf uf_109) (.leaf
-  uf_110) .empty) (.node .empty (.leaf uf_113) .empty (.leaf uf_115) .empty (.leaf uf_117) .empty
-  (.leaf uf_119)) (.node (.leaf uf_120) .empty (.leaf uf_122) (.leaf uf_123) (.leaf uf_124) (.leaf
-  uf_125) (.leaf uf_126) (.leaf uf_127))) (.node (.node (.leaf uf_128) (.leaf uf_129) .empty
-  (.leaf uf_131) (.leaf uf_132) (.leaf uf_133) .empty .empty) (.node .empty .empty (.leaf uf_138)
-  .empty (.leaf uf_140) .empty (.leaf uf_142) .empty) .empty .empty (.node .empty (.leaf uf_161)
-  (.leaf uf_162) .empty (.leaf uf_164) (.leaf uf_165) (.leaf uf_166) .empty) (.node .empty .empty
-  .empty .empty .empty (.leaf uf_173) (.leaf uf_174) .empty) (.node .empty (.leaf uf_177) (.leaf
-  uf_178) .empty (.leaf uf_180) (.leaf uf_181) (.leaf uf_182) (.leaf uf_183)) (.node (.leaf
-  uf_184) (.leaf uf_185) (.leaf uf_186) (.leaf uf_187) .empty .empty .empty .empty)) (.node (.node
-  .empty .empty .empty (.leaf uf_195) (.leaf uf_196) (.leaf uf_197) (.leaf uf_198) .empty) .empty
-  .empty .empty .empty .empty (.node .empty .empty .empty .empty (.leaf uf_244) (.leaf uf_245)
-  (.leaf uf_246) .empty) .empty) (.node .empty .empty .empty (.node .empty .empty .empty .empty
-  (.leaf uf_284) (.leaf uf_285) .empty .empty) .empty .empty .empty (.node .empty .empty .empty
-  .empty .empty .empty (.leaf uf_318) .empty)) (.node (.node (.leaf uf_320) (.leaf uf_321) .empty
-  .empty .empty .empty .empty .empty) .empty .empty .empty .empty .empty .empty (.node .empty
-  .empty .empty .empty .empty .empty .empty (.leaf uf_383))) (.node .empty (.node .empty .empty
-  .empty .empty (.leaf uf_396) (.leaf uf_397) .empty .empty) (.node .empty (.leaf uf_401) (.leaf
-  uf_402) .empty .empty .empty .empty .empty) .empty (.node (.leaf uf_416) .empty (.leaf uf_418)
-  (.leaf uf_419) (.leaf uf_420) .empty .empty .empty) .empty .empty .empty) .empty)
+  uf_5) .empty (.leaf uf_7)) (.node (.leaf uf_8) (.leaf uf_9) (.leaf uf_10) .empty (.leaf uf_12)
+  .empty (.leaf uf_14) (.leaf uf_15)) (.node (.leaf uf_16) (.leaf uf_17) (.leaf uf_18) (.leaf
+  uf_19) (.leaf uf_20) (.leaf uf_21) (.leaf uf_22) .empty) (.node .empty .empty .empty (.leaf
+  uf_27) (.leaf uf_28) (.leaf uf_29) .empty .empty) (.node .empty .empty .empty .empty (.leaf
+  uf_36) (.leaf uf_37) (.leaf uf_38) (.leaf uf_39)) (.node (.leaf uf_40) .empty (.leaf uf_42)
+  (.leaf uf_43) (.leaf uf_44) .empty (.leaf uf_46) (.leaf uf_47)) (.node (.leaf uf_48) (.leaf
+  uf_49) (.leaf uf_50) .empty (.leaf uf_52) .empty .empty .empty) .empty) (.node (.node .empty
+  (.leaf uf_65) (.leaf uf_66) (.leaf uf_67) (.leaf uf_68) (.leaf uf_69) (.leaf uf_70) (.leaf
+  uf_71)) (.node (.leaf uf_72) .empty .empty .empty .empty (.leaf uf_77) (.leaf uf_78) (.leaf
+  uf_79)) (.node (.leaf uf_80) (.leaf uf_81) (.leaf uf_82) (.leaf uf_83) .empty .empty .empty
+  (.leaf uf_87)) (.node (.leaf uf_88) .empty (.leaf uf_90) (.leaf uf_91) (.leaf uf_92) (.leaf
+  uf_93) .empty .empty) (.node .empty .empty .empty .empty (.leaf uf_100) .empty (.leaf uf_102)
+  (.leaf uf_103)) (.node (.leaf uf_104) (.leaf uf_105) (.leaf uf_106) (.leaf uf_107) (.leaf uf_108)
+  (.leaf uf_109) (.leaf uf_110) (.leaf uf_111)) (.node (.leaf uf_112) (.leaf uf_113) (.leaf uf_114)
+  (.leaf uf_115) .empty (.leaf uf_117) .empty (.leaf uf_119)) (.node .empty (.leaf uf_121) .empty
+  (.leaf uf_123) (.leaf uf_124) .empty (.leaf uf_126) (.leaf uf_127))) (.node (.node (.leaf uf_128)
+  (.leaf uf_129) (.leaf uf_130) (.leaf uf_131) .empty .empty .empty (.leaf uf_135)) (.node (.leaf
+  uf_136) (.leaf uf_137) .empty (.leaf uf_139) (.leaf uf_140) .empty .empty .empty) .empty .empty
+  .empty (.node .empty .empty .empty (.leaf uf_171) (.leaf uf_172) .empty (.leaf uf_174) (.leaf
+  uf_175)) (.node (.leaf uf_176) .empty .empty .empty .empty .empty .empty (.leaf uf_183)) (.node
+  (.leaf uf_184) .empty .empty (.leaf uf_187) (.leaf uf_188) .empty (.leaf uf_190) (.leaf uf_191)))
+  (.node (.node (.leaf uf_192) (.leaf uf_193) (.leaf uf_194) (.leaf uf_195) (.leaf uf_196) (.leaf
+  uf_197) .empty .empty) (.node .empty .empty .empty .empty .empty (.leaf uf_205) (.leaf uf_206)
+  (.leaf uf_207)) (.node (.leaf uf_208) .empty .empty .empty .empty .empty .empty .empty) .empty
+  .empty .empty (.node .empty (.leaf uf_241) .empty .empty .empty .empty .empty (.leaf uf_247))
+  (.node (.leaf uf_248) (.leaf uf_249) (.leaf uf_250) (.leaf uf_251) (.leaf uf_252) .empty (.leaf
+  uf_254) (.leaf uf_255))) (.node (.node (.leaf uf_256) (.leaf uf_257) (.leaf uf_258) .empty .empty
+  .empty .empty .empty) .empty .empty .empty .empty (.node .empty .empty .empty .empty .empty
+  .empty .empty (.leaf uf_303)) (.node (.leaf uf_304) .empty .empty .empty .empty .empty .empty
+  .empty) .empty) (.node .empty .empty (.node .empty .empty .empty .empty (.leaf uf_340) .empty
+  .empty .empty) .empty .empty .empty .empty .empty) (.node .empty .empty .empty (.node .empty
+  .empty .empty .empty .empty .empty .empty (.leaf uf_415)) .empty (.node .empty .empty .empty
+  .empty (.leaf uf_428) .empty .empty .empty) (.node .empty (.leaf uf_433) (.leaf uf_434) .empty
+  .empty .empty .empty .empty) .empty) (.node (.node .empty (.leaf uf_449) .empty (.leaf uf_451)
+  (.leaf uf_452) (.leaf uf_453) .empty .empty) .empty .empty .empty .empty .empty .empty .empty))
 
-/-- Structural `UTblOkAt` proof assembling all 127 certified leaves. -/
+/-- Structural `UTblOkAt` proof assembling all 133 certified leaves. -/
 theorem cdclUTbl_okAt : UTblOkAt kissatModule kissatSigs 3 0 cdclUTbl :=
   (.node (.node (.node ok_0 ok_1 ok_2 ok_3 ok_4 ok_5 (.empty 0 6) ok_7) (.node ok_8 ok_9 ok_10
-  ok_11 (.empty 0 12) ok_13 ok_14 ok_15) (.node ok_16 ok_17 ok_18 ok_19 ok_20 ok_21 (.empty 0 22)
-  (.empty 0 23)) (.node (.empty 0 24) (.empty 0 25) ok_26 ok_27 ok_28 (.empty 0 29) (.empty 0 30)
-  (.empty 0 31)) (.node (.empty 0 32) (.empty 0 33) (.empty 0 34) ok_35 ok_36 ok_37 (.empty 0 38)
-  ok_39) (.node ok_40 ok_41 (.empty 0 42) ok_43 ok_44 ok_45 ok_46 ok_47) (.node (.empty 0 48)
-  ok_49 (.empty 0 50) (.empty 0 51) (.empty 0 52) (.empty 0 53) (.empty 0 54) (.empty 0 55))
-  (.node (.empty 0 56) (.empty 0 57) (.empty 0 58) (.empty 0 59) (.empty 0 60) (.empty 0 61) ok_62
-  ok_63)) (.node (.node ok_64 ok_65 ok_66 ok_67 ok_68 (.empty 0 69) (.empty 0 70) (.empty 0 71))
-  (.node ok_72 ok_73 ok_74 ok_75 ok_76 ok_77 ok_78 (.empty 0 79)) (.node (.empty 0 80) (.empty 0
-  81) ok_82 ok_83 (.empty 0 84) ok_85 ok_86 ok_87) (.node ok_88 (.empty 0 89) (.empty 0 90)
-  (.empty 0 91) (.empty 0 92) (.empty 0 93) (.empty 0 94) ok_95) (.node (.empty 0 96) ok_97 ok_98
-  ok_99 ok_100 ok_101 ok_102 ok_103) (.node ok_104 ok_105 ok_106 ok_107 ok_108 ok_109 ok_110
-  (.empty 0 111)) (.node (.empty 0 112) ok_113 (.empty 0 114) ok_115 (.empty 0 116) ok_117 (.empty
-  0 118) ok_119) (.node ok_120 (.empty 0 121) ok_122 ok_123 ok_124 ok_125 ok_126 ok_127)) (.node
-  (.node ok_128 ok_129 (.empty 0 130) ok_131 ok_132 ok_133 (.empty 0 134) (.empty 0 135)) (.node
-  (.empty 0 136) (.empty 0 137) ok_138 (.empty 0 139) ok_140 (.empty 0 141) ok_142 (.empty 0 143))
-  (.empty 1 144) (.empty 1 152) (.node (.empty 0 160) ok_161 ok_162 (.empty 0 163) ok_164 ok_165
-  ok_166 (.empty 0 167)) (.node (.empty 0 168) (.empty 0 169) (.empty 0 170) (.empty 0 171)
-  (.empty 0 172) ok_173 ok_174 (.empty 0 175)) (.node (.empty 0 176) ok_177 ok_178 (.empty 0 179)
-  ok_180 ok_181 ok_182 ok_183) (.node ok_184 ok_185 ok_186 ok_187 (.empty 0 188) (.empty 0 189)
-  (.empty 0 190) (.empty 0 191))) (.node (.node (.empty 0 192) (.empty 0 193) (.empty 0 194)
-  ok_195 ok_196 ok_197 ok_198 (.empty 0 199)) (.empty 1 200) (.empty 1 208) (.empty 1 216) (.empty
-  1 224) (.empty 1 232) (.node (.empty 0 240) (.empty 0 241) (.empty 0 242) (.empty 0 243) ok_244
-  ok_245 ok_246 (.empty 0 247)) (.empty 1 248)) (.node (.empty 1 256) (.empty 1 264) (.empty 1
-  272) (.node (.empty 0 280) (.empty 0 281) (.empty 0 282) (.empty 0 283) ok_284 ok_285 (.empty 0
-  286) (.empty 0 287)) (.empty 1 288) (.empty 1 296) (.empty 1 304) (.node (.empty 0 312) (.empty
-  0 313) (.empty 0 314) (.empty 0 315) (.empty 0 316) (.empty 0 317) ok_318 (.empty 0 319)))
-  (.node (.node ok_320 ok_321 (.empty 0 322) (.empty 0 323) (.empty 0 324) (.empty 0 325) (.empty
-  0 326) (.empty 0 327)) (.empty 1 328) (.empty 1 336) (.empty 1 344) (.empty 1 352) (.empty 1
-  360) (.empty 1 368) (.node (.empty 0 376) (.empty 0 377) (.empty 0 378) (.empty 0 379) (.empty 0
-  380) (.empty 0 381) (.empty 0 382) ok_383)) (.node (.empty 1 384) (.node (.empty 0 392) (.empty
-  0 393) (.empty 0 394) (.empty 0 395) ok_396 ok_397 (.empty 0 398) (.empty 0 399)) (.node (.empty
-  0 400) ok_401 ok_402 (.empty 0 403) (.empty 0 404) (.empty 0 405) (.empty 0 406) (.empty 0 407))
-  (.empty 1 408) (.node ok_416 (.empty 0 417) ok_418 ok_419 ok_420 (.empty 0 421) (.empty 0 422)
-  (.empty 0 423)) (.empty 1 424) (.empty 1 432) (.empty 1 440)) (.empty 2 448))
+  (.empty 0 11) ok_12 (.empty 0 13) ok_14 ok_15) (.node ok_16 ok_17 ok_18 ok_19 ok_20 ok_21 ok_22
+  (.empty 0 23)) (.node (.empty 0 24) (.empty 0 25) (.empty 0 26) ok_27 ok_28 ok_29 (.empty 0 30)
+  (.empty 0 31)) (.node (.empty 0 32) (.empty 0 33) (.empty 0 34) (.empty 0 35) ok_36 ok_37 ok_38
+  ok_39) (.node ok_40 (.empty 0 41) ok_42 ok_43 ok_44 (.empty 0 45) ok_46 ok_47) (.node ok_48 ok_49
+  ok_50 (.empty 0 51) ok_52 (.empty 0 53) (.empty 0 54) (.empty 0 55)) (.empty 1 56)) (.node (.node
+  (.empty 0 64) ok_65 ok_66 ok_67 ok_68 ok_69 ok_70 ok_71) (.node ok_72 (.empty 0 73) (.empty 0 74)
+  (.empty 0 75) (.empty 0 76) ok_77 ok_78 ok_79) (.node ok_80 ok_81 ok_82 ok_83 (.empty 0 84)
+  (.empty 0 85) (.empty 0 86) ok_87) (.node ok_88 (.empty 0 89) ok_90 ok_91 ok_92 ok_93 (.empty 0
+  94) (.empty 0 95)) (.node (.empty 0 96) (.empty 0 97) (.empty 0 98) (.empty 0 99) ok_100 (.empty
+  0 101) ok_102 ok_103) (.node ok_104 ok_105 ok_106 ok_107 ok_108 ok_109 ok_110 ok_111) (.node
+  ok_112 ok_113 ok_114 ok_115 (.empty 0 116) ok_117 (.empty 0 118) ok_119) (.node (.empty 0 120)
+  ok_121 (.empty 0 122) ok_123 ok_124 (.empty 0 125) ok_126 ok_127)) (.node (.node ok_128 ok_129
+  ok_130 ok_131 (.empty 0 132) (.empty 0 133) (.empty 0 134) ok_135) (.node ok_136 ok_137 (.empty 0
+  138) ok_139 ok_140 (.empty 0 141) (.empty 0 142) (.empty 0 143)) (.empty 1 144) (.empty 1 152)
+  (.empty 1 160) (.node (.empty 0 168) (.empty 0 169) (.empty 0 170) ok_171 ok_172 (.empty 0 173)
+  ok_174 ok_175) (.node ok_176 (.empty 0 177) (.empty 0 178) (.empty 0 179) (.empty 0 180) (.empty
+  0 181) (.empty 0 182) ok_183) (.node ok_184 (.empty 0 185) (.empty 0 186) ok_187 ok_188 (.empty 0
+  189) ok_190 ok_191)) (.node (.node ok_192 ok_193 ok_194 ok_195 ok_196 ok_197 (.empty 0 198)
+  (.empty 0 199)) (.node (.empty 0 200) (.empty 0 201) (.empty 0 202) (.empty 0 203) (.empty 0 204)
+  ok_205 ok_206 ok_207) (.node ok_208 (.empty 0 209) (.empty 0 210) (.empty 0 211) (.empty 0 212)
+  (.empty 0 213) (.empty 0 214) (.empty 0 215)) (.empty 1 216) (.empty 1 224) (.empty 1 232) (.node
+  (.empty 0 240) ok_241 (.empty 0 242) (.empty 0 243) (.empty 0 244) (.empty 0 245) (.empty 0 246)
+  ok_247) (.node ok_248 ok_249 ok_250 ok_251 ok_252 (.empty 0 253) ok_254 ok_255)) (.node (.node
+  ok_256 ok_257 ok_258 (.empty 0 259) (.empty 0 260) (.empty 0 261) (.empty 0 262) (.empty 0 263))
+  (.empty 1 264) (.empty 1 272) (.empty 1 280) (.empty 1 288) (.node (.empty 0 296) (.empty 0 297)
+  (.empty 0 298) (.empty 0 299) (.empty 0 300) (.empty 0 301) (.empty 0 302) ok_303) (.node ok_304
+  (.empty 0 305) (.empty 0 306) (.empty 0 307) (.empty 0 308) (.empty 0 309) (.empty 0 310) (.empty
+  0 311)) (.empty 1 312)) (.node (.empty 1 320) (.empty 1 328) (.node (.empty 0 336) (.empty 0 337)
+  (.empty 0 338) (.empty 0 339) ok_340 (.empty 0 341) (.empty 0 342) (.empty 0 343)) (.empty 1 344)
+  (.empty 1 352) (.empty 1 360) (.empty 1 368) (.empty 1 376)) (.node (.empty 1 384) (.empty 1 392)
+  (.empty 1 400) (.node (.empty 0 408) (.empty 0 409) (.empty 0 410) (.empty 0 411) (.empty 0 412)
+  (.empty 0 413) (.empty 0 414) ok_415) (.empty 1 416) (.node (.empty 0 424) (.empty 0 425) (.empty
+  0 426) (.empty 0 427) ok_428 (.empty 0 429) (.empty 0 430) (.empty 0 431)) (.node (.empty 0 432)
+  ok_433 ok_434 (.empty 0 435) (.empty 0 436) (.empty 0 437) (.empty 0 438) (.empty 0 439)) (.empty
+  1 440)) (.node (.node (.empty 0 448) ok_449 (.empty 0 450) ok_451 ok_452 ok_453 (.empty 0 454)
+  (.empty 0 455)) (.empty 1 456) (.empty 1 464) (.empty 1 472) (.empty 1 480) (.empty 1 488)
+  (.empty 1 496) (.empty 1 504)))
 
 /-- Zero-hypothesis `UTblCompiles` certificate for `cdclUTbl`. -/
 theorem cdclUTbl_compiles : UTblCompiles kissatModule 3 kissatSigs cdclUTbl :=

@@ -16,8 +16,8 @@ open LeanQbe.T
   ("f64u_div", ["f64u_msb64"]),
   ("f64u_inv_u64", ["f64u_msb64"]),
   ("f64u_from_u64", ["f64u_msb64"]),
-  ("f64u_log10_u64", ["u64_mul128", "f64u_msb64"]),
-  ("kissat_nlogpown", ["f64u_from_u64"])
+  ("f64s_add", ["f64u_add"]),
+  ("f64u_log10_u64", ["u64_mul128", "f64u_msb64"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Float64

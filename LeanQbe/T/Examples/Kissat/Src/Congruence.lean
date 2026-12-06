@@ -1432,6 +1432,7 @@ u64 kissat_congruence_worklist_merge(FullHdr *h, u64 g_len, u64 ctrl_off, u64 ti
         u32 nxt = scr[(u64)nd + 2ULL];
         if ((scr[gn + 1ULL] & CONG_GARB_FLAG) != 0u) { nd = nxt; continue; }
         u32 nlit = scr[(u64)nd + 1ULL];
+        // -- local bugfix: (cyber-v2 P1 C43) re-link colliding bucket nodes (nlit != plit).
         if (nlit != plit) {
           scr[(u64)nd + 2ULL] = 0xFFFFFFFFu;
           u32 pt = scr[tail_off + (u64)b];
@@ -1663,6 +1664,7 @@ u64 kissat_congruence_forward_subsume(FullHdr *h, u64 tick_lim) {
     return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
   }
   if ((ncand << 2) <= h->scratch_cap) {
+    // -- local bugfix: (cyber-v2 P0 C01) tmp_off = ncand (<< 1 overflowed 4*ncand scratch).
     u64 tmp_off = ncand;
     u64 w = 1ULL;
     while (w < ncand) {
@@ -1757,6 +1759,8 @@ u64 kissat_congruence_forward_subsume(FullHdr *h, u64 tick_lim) {
     u32 least_r = tmp[0]; u32 least_cnt = 0xFFFFFFFFu;
     bool subsumed = false;
     k = 0u;
+    // -- suspected bug: (upstream congruence.c:4373 C02) scans raw csz literals without skipping
+    // root-falsified literals when choosing least_r and probing subsuming watches.
     while (k < csz && !subsumed && ticks < tick_lim) {
       u32 lk = ar[(u64)cref + 3ULL + (u64)k];
       u32 rk = (repr[lk] == lk) ? lk : kissat_congruence_find(repr, lk);
@@ -2264,6 +2268,7 @@ u64 kissat_cong_save_clear_bins(FullHdr *h, u32 *buf, u64 cap) {
     wvec[(l << 1ULL) + 1ULL] = 0u;
     l = l + 1ULL;
   }
+  // -- local bugfix: (V2 WP-6) guard wlen = 1ULL on h->wcap > 0ULL after clearing wvec.
   h->wlen = (h->wcap > 0ULL) ? 1ULL : 0ULL;
   h->wusable = 0ULL;
   return nb;
@@ -2452,6 +2457,7 @@ u64 kissat_congruence(FullHdr *h, u64 tick_lim) {
     } else if (h->red_cap >= need_w) {
       bin_buf = (u32 *)h->red_refs;
       bin_cap = h->red_cap;
+  // -- local bugfix: (V2 WP-6) work_stk1 holds 2*max_vars u32s (<< 2 caused OOB write).
     } else if ((h->max_vars << 1) >= need_w) {
       bin_buf = (u32 *)h->work_stk1;
       bin_cap = h->max_vars << 1;

@@ -735,7 +735,10 @@ private def jumpSlotMovesFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
 private def slotOpNoLoadFast {I : Isa} (fc : FastEmitCtx I) (r0? : Option I.Reg)
     (lv : List Nat) (inLa : Nat → Bool) (pd : Pend) (rl : List Nat) (gC : List (Nat × Nat))
     (ip nv0 : Nat) {ts : List Ty} (op : Op VNat ts) : List Nat :=
-  if (fc.addrDepsArr.getD ip none).isSome || (fc.distinctOpsArr.getD ip none).isSome then []
+  let hasLiveFlag : Bool := lv.any fun x =>
+    match fc.homeArr.getD x .none with | .flag _ => true | _ => false
+  if hasLiveFlag || (fc.addrDepsArr.getD ip none).isSome ||
+      (fc.distinctOpsArr.getD ip none).isSome then []
   else
     let (rlWG, _) := splitReloadRegsFast fc.homeArr rl
     let clobG := (pd.gRg.map fun (_, d, _) => d) ++ rlWG

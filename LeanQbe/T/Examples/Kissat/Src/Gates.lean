@@ -707,6 +707,7 @@ bool kissat_find_and_gate(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
         bool ok = true; bool sat = false; u32 k = 0u;
         while (k < sz) {
           u32 l = ar[(u64)w + 3ULL + (u64)k];
+          // -- local bugfix: (V2 WP-3) validate all lits < 2*cv before calling bve_elim_clause.
           if ((u64)l >= 2ULL * (u64)cv) { ok = false; sat = false; break; }
           if (l != lit) {
             i8 vl = vals[l];

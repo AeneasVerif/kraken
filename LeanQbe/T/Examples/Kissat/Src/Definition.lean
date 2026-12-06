@@ -1417,6 +1417,8 @@ bool kissat_def_kitten_shrink_and_shuffle(FullHdr *h, u32 tick_lim) {
     if (cnt > 1u) {
       u32 k = 0u;
       while (k < cnt) {
+        // -- suspected bug: (upstream kitten.c:765 C09) pick_random(h, k) < k gives Sattolo
+        // derangement bias (j == k impossible) instead of Fisher-Yates [0..k].
         u32 j = kissat_def_pick_random(h, k);
         if (j != k) {
           u32 t = scr[o_arena + dst_off + k];
@@ -1444,6 +1446,8 @@ bool kissat_def_kitten_shrink_and_shuffle(FullHdr *h, u32 tick_lim) {
 
   u32 ui = 0u;
   while (ui < nunits) {
+    // -- suspected bug: (upstream kitten.c:783 C09) pick_random(h, ui) < ui gives Sattolo
+    // derangement bias (j == ui impossible) instead of Fisher-Yates [0..ui].
     u32 j = kissat_def_pick_random(h, ui);
     if (j != ui) {
       u32 t = scr[o_units + ui];
@@ -1560,6 +1564,7 @@ u64 kissat_def_kitten_extract_and_solve(
   }
   u32 ci = 0u;
   while (ci < nv) { tmk[exp[ci]] = 0u; ci = ci + 1u; }
+  // -- local bugfix: (cyber-v2 P1 C07+C08) return 2ULL on trivial core to skip shrink/shuffle.
   if (trivial_eid != 0xFFFFFFFFu) {
     u32 idx = trivial_eid & 0x7FFu;
     u32 mbase = ((trivial_eid >> 11) == 0u) ? M8_POS_MASK : M8_NEG_MASK;

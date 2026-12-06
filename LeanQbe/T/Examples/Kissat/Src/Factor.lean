@@ -285,6 +285,8 @@ u32 kissat_factor_scan_candidates(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_
         qp = qp + 1ULL;
         if ((nw & PW_BIN_FLAG) != 0u) {
           u32 cand = nw & PW_LIT_MASK;
+          // -- suspected bug: (upstream factor.c:352 C11) checks <= init_lits instead of <,
+          // failing to exclude positive literal 2 * initial_cur_vars of first fresh variable.
           if ((u64)cand <= init_lits && (lm[cand] & (u8)1) == (u8)0 &&
               (fl[cand >> 1] & FL_ACTIVE) != 0u) {
             if (cnt[cand] == 0u) {
@@ -330,6 +332,8 @@ u32 kissat_factor_scan_candidates(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_
             }
             dj = dj + 1u;
           }
+          // -- suspected bug: (upstream factor.c:420 C11) checks <= init_lits instead of <,
+          // failing to exclude positive literal 2 * initial_cur_vars of first fresh variable.
           if (ok && cand != 0xFFFFFFFFu && (u64)cand <= init_lits &&
               (fl[cand >> 1] & FL_ACTIVE) != 0u) {
             if ((u64)nnou < mxv) {
@@ -868,6 +872,7 @@ bool kissat_factor_try_literal(FullHdr *h, u32 f0, u64 init_cv) {
     u32 par_off = bump + max_new;
     counted[best_lit] = (u8)1;
     cur_qn = kissat_factor_filter_row(h, row_off, nrow_off, par_off, cur_qn, best_lit);
+    // -- local bugfix: (cyber-v2 P0 C12) clear counted[best_lit] before aborting cur_qn < 2.
     if (cur_qn < 2u) { counted[best_lit] = (u8)0; break; }
     scr[step] = best_lit;
     scr[sc + step] = nrow_off;

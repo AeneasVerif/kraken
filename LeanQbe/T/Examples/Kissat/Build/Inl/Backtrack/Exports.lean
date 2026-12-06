@@ -99,20 +99,12 @@ open LeanQbe.T
             TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 4), ())⟩ <|
             TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 20, .var 0, ())⟩ <|
             TFlat.store (t := i32) (.imm (BitVec.ofNat 32 4294967295)) (.var 0) <|
-            TFlat.let_ (ts := [i64]) ⟨.zext 32 64, (.var 45, ())⟩ <|
-            TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 4), ())⟩ <|
-            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 17, .var 0, ())⟩ <|
-            TFlat.let_ (ts := [i64]) ⟨.zext 32 64, (.var 48, ())⟩ <|
-            TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 4), ())⟩ <|
-            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 20, .var 0, ())⟩ <|
-            TFlat.load i32 (.var 0) <|
-            TFlat.let_ (ts := [i32]) ⟨.not i32, (.imm (BitVec.ofNat 32 1), ())⟩ <|
-            TFlat.let_ (ts := [i32]) ⟨.and i32, (.var 1, .var 0, ())⟩ <|
-            TFlat.store (t := i32) (.var 0) (.var 6) <|
-            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 58, .imm (BitVec.ofNat 64 512), ())⟩ <|
+            TFlat.call "kissat_deactivate_variable" (as := [i64, i32, i32]) []
+            (.var 49, .var 45, .imm (BitVec.ofNat 32 0), ()) <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 49, .imm (BitVec.ofNat 64 512), ())⟩ <|
             TFlat.load i64 (.var 0) <|
             TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 0, .imm (BitVec.ofNat 64 1), ())⟩ <|
-            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 61, .imm (BitVec.ofNat 64 512), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 52, .imm (BitVec.ofNat 64 512), ())⟩ <|
             TFlat.store (t := i64) (.var 1) (.var 0) <|
             TFlat.jump (ts := []) 0 ()) <|
             TFlat.let_ (ts := [i64]) ⟨.zext 32 64, (.var 42, ())⟩ <|
@@ -264,20 +256,12 @@ open LeanQbe.T
             TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 4), ())⟩ <|
             TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 20, .var 0, ())⟩ <|
             TFlat.store (t := i32) (.imm (BitVec.ofNat 32 4294967295)) (.var 0) <|
-            TFlat.let_ (ts := [i64]) ⟨.zext 32 64, (.var 45, ())⟩ <|
-            TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 4), ())⟩ <|
-            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 17, .var 0, ())⟩ <|
-            TFlat.let_ (ts := [i64]) ⟨.zext 32 64, (.var 48, ())⟩ <|
-            TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 4), ())⟩ <|
-            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 20, .var 0, ())⟩ <|
-            TFlat.load i32 (.var 0) <|
-            TFlat.let_ (ts := [i32]) ⟨.not i32, (.imm (BitVec.ofNat 32 1), ())⟩ <|
-            TFlat.let_ (ts := [i32]) ⟨.and i32, (.var 1, .var 0, ())⟩ <|
-            TFlat.store (t := i32) (.var 0) (.var 6) <|
-            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 60, .imm (BitVec.ofNat 64 512), ())⟩ <|
+            TFlat.call "kissat_deactivate_variable" (as := [i64, i32, i32]) []
+            (.var 51, .var 45, .imm (BitVec.ofNat 32 0), ()) <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 51, .imm (BitVec.ofNat 64 512), ())⟩ <|
             TFlat.load i64 (.var 0) <|
             TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 0, .imm (BitVec.ofNat 64 1), ())⟩ <|
-            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 63, .imm (BitVec.ofNat 64 512), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 54, .imm (BitVec.ofNat 64 512), ())⟩ <|
             TFlat.store (t := i64) (.var 1) (.var 0) <|
             TFlat.jump (ts := []) 0 ()) <|
             TFlat.let_ (ts := [i64]) ⟨.zext 32 64, (.var 42, ())⟩ <|

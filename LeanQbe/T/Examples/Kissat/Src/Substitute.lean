@@ -189,6 +189,7 @@ bool kissat_substitute_binaries(FullHdr *h) {
   u32 *dbuf = (u32 *)h->scratch_buf;
   u64 dcap = h->scratch_cap;
   u32 *ustk = (u32 *)h->shrink_stk;
+  // -- local bugfix: (V2 WP-1) shrink_stk capacity is max_vars u32s (<< 1 caused OOB write).
   u64 ucap = h->max_vars;
   u64 un = 0ULL;
   u64 zi = 0ULL;
@@ -398,6 +399,7 @@ u64 kissat_substitute(FullHdr *h) {
     kissat_watch_large_clauses(h);
     if (h->oom != 0ULL) { return 1ULL; }
     kissat_set_watermark4(h, kissat_get_watermark4(h) | 0x40000ULL);
+    // -- local bugfix: (ablate) reset propagated = 0ULL after rewatching stripped units.
     h->propagated = 0ULL;
     if (kissat_search_propagate(h) == 1ULL) { return 20ULL; }
   }
