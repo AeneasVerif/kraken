@@ -581,6 +581,37 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
     .let_ (Op.mk (.prefetch h) (castArgBits h64 (legalArg target a).1, ())) fun () => k ()
   else k ()
 
+/-- Legalize total unsigned division/remainder (`udiv0` / `urem0`). -/
+@[expose, reducible] def legalOpUDiv0Rem0 (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (isRem : Bool) (n : Nat)
+    (args : Tup (Arg (LVar target V)) [.bits n, .bits n])
+    (k : Tup (LVar target V) [.bits n] → Expr V L outRs) : Expr V L outRs :=
+  let (a, b, ()) := args
+  let (a', ()) := legalArg target a
+  let (b', ()) := legalArg target b
+  let w := target.widenWidth n
+  let code : OpCode [.bits w, .bits w] [.bits w] := if isRem then .urem0 w else .udiv0 w
+  if n == 0 then k ((.imm 0#w, ()), ())
+  else .let_ (op2 code a' b') fun (r, ()) => k ((.var r, ()), ())
+
+/-- Legalize total signed division/remainder (`sdiv0` / `srem0`). -/
+@[expose, reducible] def legalOpSDiv0Rem0 (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (isRem : Bool) (n : Nat)
+    (args : Tup (Arg (LVar target V)) [.bits n, .bits n])
+    (k : Tup (LVar target V) [.bits n] → Expr V L outRs) : Expr V L outRs :=
+  let (a, b, ()) := args
+  let (a', ()) := legalArg target a
+  let (b', ()) := legalArg target b
+  let w := target.widenWidth n
+  let code : OpCode [.bits w, .bits w] [.bits w] := if isRem then .srem0 w else .sdiv0 w
+  if n == 0 then k ((.imm 0#w, ()), ())
+  else if n == w then .let_ (op2 code a' b') fun (r, ()) => k ((.var r, ()), ())
+  else
+    emitSextToW n w a' fun sa =>
+    emitSextToW n w b' fun sb =>
+    .let_ (op2 code sa sb) fun (r, ()) =>
+    emitMaskToN n w (.var r) fun rm => k ((rm, ()), ())
+
 /-- Legalize a single `Op (LVar target V) rs'` into a continuation receiving `Tup (LVar target V)
   rs'`. -/
 @[expose] def legalOp (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {outRs : List Ty}
@@ -992,25 +1023,10 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
       emitSextToW n w b' fun sb =>
       .let_ (op2 (.srem w) sa sb) fun (r, ()) =>
       emitMaskToN n w (.var r) fun rm => k ((rm, ()), ())
-  | .udiv0 n =>
-    let (a, b, ()) := args
-    let (a', ()) := legalArg target a
-    let (b', ()) := legalArg target b
-    let w := target.widenWidth n
-    if n == 0 then k ((.imm 0#w, ()), ())
-    else .let_ (op2 (.udiv0 w) a' b') fun (r, ()) => k ((.var r, ()), ())
-  | .sdiv0 n =>
-    let (a, b, ()) := args
-    let (a', ()) := legalArg target a
-    let (b', ()) := legalArg target b
-    let w := target.widenWidth n
-    if n == 0 then k ((.imm 0#w, ()), ())
-    else if n == w then .let_ (op2 (.sdiv0 w) a' b') fun (r, ()) => k ((.var r, ()), ())
-    else
-      emitSextToW n w a' fun sa =>
-      emitSextToW n w b' fun sb =>
-      .let_ (op2 (.sdiv0 w) sa sb) fun (r, ()) =>
-      emitMaskToN n w (.var r) fun rm => k ((rm, ()), ())
+  | .udiv0 n => legalOpUDiv0Rem0 target false n args k
+  | .sdiv0 n => legalOpSDiv0Rem0 target false n args k
+  | .urem0 n => legalOpUDiv0Rem0 target true n args k
+  | .srem0 n => legalOpSDiv0Rem0 target true n args k
   | .mkpair a b =>
     let (va, vb, ()) := args
     let la := legalArg target va

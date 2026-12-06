@@ -1106,8 +1106,8 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
     exact legalBswapTree_callsOk target t _ _ fun _ => hk _
   | clz n | cls n | rbit n | ctz n | popcnt n =>
     dsimp only [legalOp]; solve_op_cps hk
-  | udiv n | urem n | sdiv n | srem n | udiv0 n | sdiv0 n =>
-    dsimp only [legalOp]; solve_op_cps hk
+  | udiv n | urem n | sdiv n | srem n | udiv0 n | sdiv0 n | urem0 n | srem0 n =>
+    dsimp only [legalOp, legalOpUDiv0Rem0, legalOpSDiv0Rem0]; solve_op_cps hk
   | addc n | subb n | umulw n | smulw n =>
     dsimp only [legalOp]; solve_op_cps hk
   | fneg _ | fabs _ | fsqrt _ =>

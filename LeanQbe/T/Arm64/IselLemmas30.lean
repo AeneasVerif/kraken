@@ -361,14 +361,18 @@ private theorem bswap_rev_64 (x : BitVec 64) :
 
 /-! ## 2. Part 3 `armOp` WP theorems (`div/rem`, `bswap`, `clz/cls/rbit/ctz`, `cmp`, `select`) -/
 
+private theorem divDir_mul_eq {w : Nat} (isSigned : Bool) (a b : BitVec w) :
+    (if b == 0 then 0#w else if isSigned then a.sdiv b else a / b) * b =
+      (if isSigned then a.sdiv b else a / b) * b := by
+  by_cases hb : b = 0#w <;> simp [hb]
+
 private theorem armDiv3264_fallback_wp [Host] (isSigned isRem : Bool) {n : Nat}
     (hn' : n = 32 ∨ n = 64) (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg)
     {va vb : BitVec n} {ca cb : List Instr} {ra rb : XReg} {s : MachineData}
     (ha : armArgInIns .X16 pa = some (ca, ra)) (hb : armArgInIns .X17 pb = some (cb, rb))
     (hnotii : ∀ ca' cb', pa = .imm ca' → pb = .imm cb' → False)
     (hga : ∀ r ∈ pa.gprs, r ∉ armScratch) (hgb : ∀ r ∈ pb.gprs, r ∉ armScratch)
-    (hpa : armMach.PArgHolds s (.bits n) pa va) (hpb : armMach.PArgHolds s (.bits n) pb vb)
-    (hrem : isRem = true → vb ≠ 0) :
+    (hpa : armMach.PArgHolds s (.bits n) pa va) (hpb : armMach.PArgHolds s (.bits n) pb vb) :
     let w := armWidthOf n
     let t : XReg := match pb with | .gpr _ => .X17 | .imm _ => .X16
     let divD r : Instr :=
@@ -411,8 +415,7 @@ private theorem armDiv3264_fallback_wp [Host] (isSigned isRem : Bool) {n : Nat}
       simp only [BitVec.setWidth_eq] at hra hrb ⊢
       rw [hra, hrb]
       simp only [Bool.false_eq_true, ↓reduceIte]; rfl
-  · have hb0 := hrem rfl
-    have htSpec : XRegOrSp.reg t ∈ armScratch ∧ t ≠ ra ∧ t ≠ rb := by
+  · have htSpec : XRegOrSp.reg t ∈ armScratch ∧ t ≠ ra ∧ t ≠ rb := by
       cases pb with
       | vec vr => exact vr.elim
       | gpr r => cases r with
@@ -473,14 +476,15 @@ private theorem armDiv3264_fallback_wp [Host] (isSigned isRem : Bool) {n : Nat}
           Reg64s.getXReg_setXReg_of_ne _ _ _ _ htra, Reg64s.getXReg_setXReg_of_ne _ _ _ _ htrb]
         rw [BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64),
           BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64),
-          hra, hrb, beq_false_of_ne hb0]
+          BitVec.setWidth_eq, BitVec.setWidth_eq, hra, hrb, divDir_mul_eq]
         cases isSigned
         · exact (umod_eq_sub _ _).symm
         · exact (srem_eq_sub _ _).symm
       · intro _; rw [hs₃]; simp only [RegWidth.bits, MemWidth.bits, target,
           Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec,
           Reg64s.getXReg_setXReg_of_ne _ _ _ _ htra, Reg64s.getXReg_setXReg_of_ne _ _ _ _ htrb]
-        rw [BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64), hra, hrb, beq_false_of_ne hb0]
+        rw [BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64),
+          BitVec.setWidth_eq, hra, hrb, divDir_mul_eq]
         cases isSigned
         · exact congrArg (BitVec.setWidth 64) (umod_eq_sub _ _).symm
         · exact congrArg (BitVec.setWidth 64) (srem_eq_sub _ _).symm
@@ -497,7 +501,7 @@ private theorem armDiv3264_fallback_wp [Host] (isSigned isRem : Bool) {n : Nat}
       rw [hs₃]; simp only [RegWidth.bits, MemWidth.bits, BitVec.setWidth_eq, target] at hra hrb ⊢
       simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec,
         Reg64s.getXReg_setXReg_of_ne _ _ _ _ htra, Reg64s.getXReg_setXReg_of_ne _ _ _ _ htrb]
-      rw [hra, hrb, beq_false_of_ne hb0]
+      rw [hra, hrb, divDir_mul_eq]
       cases isSigned
       · exact (umod_eq_sub _ _).symm
       · exact (srem_eq_sub _ _).symm
@@ -508,8 +512,7 @@ private theorem armDiv816_wp [Host] (isSigned isRem : Bool) {n : Nat}
     (hd : XRegOrSp.reg d ∉ armScratch)
     (ha : armArgInIns .X16 pa = some (ca, ra)) (hb : armArgInIns .X17 pb = some (cb, rb))
     (hga : ∀ r ∈ pa.gprs, r ∉ armScratch) (hgb : ∀ r ∈ pb.gprs, r ∉ armScratch)
-    (hpa : armMach.PArgHolds s (.bits n) pa va) (hpb : armMach.PArgHolds s (.bits n) pb vb)
-    (hrem : isRem = true → vb ≠ 0) :
+    (hpa : armMach.PArgHolds s (.bits n) pa va) (hpb : armMach.PArgHolds s (.bits n) pb vb) :
     let divD : Instr :=
       if isSigned then armIselInsI (.SDIV (zr d .W32) (zr .X16 .W32) (zr .X17 .W32))
       else armIselInsI (.UDIV (zr d .W32) (zr .X16 .W32) (zr .X17 .W32))
@@ -570,10 +573,7 @@ private theorem armDiv816_wp [Host] (isSigned isRem : Bool) {n : Nat}
         rw [beq_false_of_ne hne32]; exact udiv_subword_32 hn' va vb
       · simp only [↓reduceIte] at hne32 ⊢
         rw [beq_false_of_ne hne32]; exact sdiv_subword_32 hn' va vb
-  · have hvb0 := hrem rfl
-    have hne32 : (if isSigned then vb.signExtend 32 else vb.setWidth 32) ≠ 0 := by
-      cases isSigned; exact setWidth32_ne_zero hnw32 hvb0; exact signExtend32_ne_zero hnw32 hvb0
-    rw [show (emitClean post : List Directive) =
+  · rw [show (emitClean post : List Directive) =
         [if isSigned then ins (.SDIV (zr d .W32) (zr .X16 .W32) (zr .X17 .W32))
          else ins (.UDIV (zr d .W32) (zr .X16 .W32) (zr .X17 .W32)),
          ins (.MSUB (zr d .W32) (zr d .W32) (zr .X17 .W32) (zr .X16 .W32))] by
@@ -590,12 +590,8 @@ private theorem armDiv816_wp [Host] (isSigned isRem : Bool) {n : Nat}
             (by decide : 32 ≤ 64),
         Reg64s.getXReg_setXReg_of_ne s₃.regs d .X16 _ hd16, Reg64s.getXReg_setXReg_of_ne s₃.regs d
         .X17 _ hd17,
-        h16₃, h17₃]
-      cases isSigned
-      · simp only [Bool.false_eq_true, ↓reduceIte] at hne32 ⊢; rw [beq_false_of_ne hne32]
-        simp only [Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq]
-      · simp only [↓reduceIte] at hne32 ⊢; rw [beq_false_of_ne hne32]
-        simp only [Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq]
+        h16₃, h17₃, BitVec.setWidth_eq, divDir_mul_eq]
+      cases isSigned <;> simp only [Bool.false_eq_true, ↓reduceIte]
     rw [hs₅']
     refine ⟨⟨⟨hn64, ?_⟩, fun h => absurd h hn32⟩, hd₃,
       armFrame_scratch_wr hfr₃ (frame_wr d _ List.mem_cons_self maskNone)⟩
@@ -646,7 +642,6 @@ private theorem armDivRemOp_runK [Host] (k : ArmDivK) {n : Nat}
     (hd : XRegOrSp.reg d ∉ armScratch)
     (hga : ∀ r ∈ pa.gprs, r ∉ armScratch) (hgb : ∀ r ∈ pb.gprs, r ∉ armScratch)
     (hpa : armMach.PArgHolds s (.bits n) pa va) (hpb : armMach.PArgHolds s (.bits n) pb vb)
-    (hrem' : isRem = true → vb ≠ 0)
     (heval : (if isRem then (if isSigned then va.srem vb else va % vb)
               else (if vb == 0 then 0 else if isSigned then va.sdiv vb else va /
                   vb)) = armDivEval k va vb) :
@@ -675,56 +670,53 @@ private theorem armDivRemOp_runK [Host] (k : ArmDivK) {n : Nat}
         | gpr _ =>
           simp only [bind, Option.bind_eq_some_iff] at hk
           rcases hk with ⟨⟨ca', ra⟩, ha, ⟨cb', rb⟩, hb, htail⟩
+          have hstep := armDiv3264_fallback_wp isSigned isRem hn' _ _ d ha hb
+            (fun _ _ _ h => by cases h) hga hgb hpa hpb
           cases isRem <;> simp only [↓reduceIte, Bool.false_eq_true, Option.some.injEq,
-            Prod.mk.injEq] at htail <;>
+            Prod.mk.injEq] at htail hstep ⊢ <;>
             rcases htail with ⟨rfl, rfl⟩ <;>
-            exact armWp_mono (armDiv3264_fallback_wp isSigned _ hn' _ _ d ha hb (fun _ _ _ h =>
-              by cases h) hga hgb hpa hpb hrem')
-              fun s' ⟨hg, hm, hfr⟩ => ⟨heval ▸ hg, hm, hfr⟩
+            exact armWp_mono hstep fun s' ⟨hg, hm, hfr⟩ => ⟨heval ▸ hg, hm, hfr⟩
       | gpr _ => cases pb with
         | vec vr => exact vr.elim
         | gpr _ | imm _ =>
           simp only [bind, Option.bind_eq_some_iff] at hk
           rcases hk with ⟨⟨ca', ra⟩, ha, ⟨cb', rb⟩, hb, htail⟩
+          have hstep := armDiv3264_fallback_wp isSigned isRem hn' _ _ d ha hb
+            (fun _ _ h _ => by cases h) hga hgb hpa hpb
           cases isRem <;> simp only [↓reduceIte, Bool.false_eq_true, Option.some.injEq,
-            Prod.mk.injEq] at htail <;>
+            Prod.mk.injEq] at htail hstep ⊢ <;>
             rcases htail with ⟨rfl, rfl⟩ <;>
-            exact armWp_mono (armDiv3264_fallback_wp isSigned _ hn' _ _ d ha hb (fun _ _ h _ =>
-              by cases h) hga hgb hpa hpb hrem')
-              fun s' ⟨hg, hm, hfr⟩ => ⟨heval ▸ hg, hm, hfr⟩
+            exact armWp_mono hstep fun s' ⟨hg, hm, hfr⟩ => ⟨heval ▸ hg, hm, hfr⟩
     · rename_i hn816
       have hn' : n = 8 ∨ n = 16 := by
         rcases mem_armWidths hn with rfl | rfl | rfl | rfl <;> simp at hn816 ⊢
       simp only [bind, Option.bind_eq_some_iff] at hk
       rcases hk with ⟨⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, htail⟩
+      have hstep := armDiv816_wp isSigned isRem hn' pa pb d hd ha hb hga hgb hpa hpb
       cases isRem <;> simp only [↓reduceIte, Bool.false_eq_true, Option.some.injEq,
-        Prod.mk.injEq] at htail <;>
+        Prod.mk.injEq] at htail hstep ⊢ <;>
         rcases htail with ⟨rfl, rfl⟩ <;>
-        exact armWp_mono (armDiv816_wp isSigned _ hn' pa pb d hd ha hb hga hgb hpa hpb hrem')
-          fun s' ⟨hg, hm, hfr⟩ => ⟨heval ▸ hg, hm, hfr⟩
+        exact armWp_mono hstep fun s' ⟨hg, hm, hfr⟩ => ⟨heval ▸ hg, hm, hfr⟩
 
 theorem armDivRemOp_wp [Host] (k : ArmDivK) {n : Nat}
     (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg)
     {va vb : BitVec n} {c : List Instr} {clob : FlagMask} {s : MachineData}
     (hc : armDivRemOpIns k n pa pb d = some (c, clob)) (hd : XRegOrSp.reg d ∉ armScratch)
     (hga : ∀ r ∈ pa.gprs, r ∉ armScratch) (hgb : ∀ r ∈ pb.gprs, r ∉ armScratch)
-    (hpa : armMach.PArgHolds s (.bits n) pa va) (hpb : armMach.PArgHolds s (.bits n) pb vb)
-    (hrem : k = .urem ∨ k = .srem → vb ≠ 0) :
+    (hpa : armMach.PArgHolds s (.bits n) pa va) (hpb : armMach.PArgHolds s (.bits n) pb vb) :
     _root_.Program.wp (emitClean c) (fun s' =>
       GprHoldsZ (armMach.getGpr s' (.reg d)) n (armDivEval k va vb) ∧
       armMach.mem s' = armMach.mem s ∧
       armMach.Frame armCondReads s s' (.reg d :: armScratch) [] clob) (fun _ _ => False) s := by
   cases k
   · dsimp only [armDivRemOpIns] at hc
-    exact armDivRemOp_runK .udiv pa pb d false false hc hd hga hgb hpa hpb (fun h => by cases h) rfl
+    exact armDivRemOp_runK .udiv pa pb d false false hc hd hga hgb hpa hpb rfl
   · dsimp only [armDivRemOpIns] at hc
-    exact armDivRemOp_runK .sdiv pa pb d true false hc hd hga hgb hpa hpb (fun h => by cases h) rfl
+    exact armDivRemOp_runK .sdiv pa pb d true false hc hd hga hgb hpa hpb rfl
   · dsimp only [armDivRemOpIns] at hc
-    exact armDivRemOp_runK .urem pa pb d false true hc hd hga hgb hpa hpb
-      (fun _ => hrem (Or.inl rfl)) rfl
+    exact armDivRemOp_runK .urem pa pb d false true hc hd hga hgb hpa hpb rfl
   · dsimp only [armDivRemOpIns] at hc
-    exact armDivRemOp_runK .srem pa pb d true true hc hd hga hgb hpa hpb
-      (fun _ => hrem (Or.inr rfl)) rfl
+    exact armDivRemOp_runK .srem pa pb d true true hc hd hga hgb hpa hpb rfl
 
 theorem armBswap_wp [Host] {n : Nat} (pa : PArg Reg Empty ArmCond (.bits n)) (d : XReg)
     {va : BitVec n} {c : List Instr} {clob : FlagMask} {s : MachineData}

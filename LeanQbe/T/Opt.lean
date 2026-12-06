@@ -32,8 +32,8 @@ public import LeanQbe.T.Module
   constant-fill loops, and peeling bounded loops while preserving multi-word widening
   arithmetic (`addc`/`subb`/`mulx` chains).
 * `Func.lateOpt`: post-`Legal` pipeline (`fold → canon → divConst → copy → renorm → memLoad →
-  gvn → assumeBits → fold → renorm → ifOptBits → simplifyGroupFast → deadLoadElim →
-  assumeElim → fold → addrRangeOpt → gvn → renorm → licm → dceP → loopRotate → renorm →
+  gvn → assumeBits → fold → renorm → ifOptBits → simplifyGroupFast → assumeElim →
+  deadLoadElim → fold → addrRangeOpt → gvn → renorm → licm → dceP → loopRotate → renorm →
   condThreadLateOpt → fold → dceP → tailDup → mergeRets → renorm`), running target-safe scalar
   division reduction, memory load forwarding, known-bits simplification, machine-width
   if-conversion, loop-aware address reassociation and range-check collapse, loop-invariant code
@@ -369,19 +369,19 @@ def Func.lateCfgPreWithCfg (cfg : OptConfig) (foldAddrDisp : Bool) {as rs : List
     (f : Func as rs) : Func as rs :=
   let f1 := if cfg.ifOpt then Func.ifOptBits f else f
   let f2 := if cfg.simplifyGroup then Func.simplifyGroupFast f1 else f1
-  let f3 := if cfg.deadLoadElim then Func.deadLoadElim f2 else f2
-  let f4 := if cfg.assumeElim then Func.assumeElim f3 else f3
+  let f3 := if cfg.assumeElim then Func.assumeElim f2 else f2
+  let f4 := if cfg.deadLoadElim then Func.deadLoadElim f3 else f3
   let f5 := Func.fold f4
   let f6 := if cfg.addrRange then Func.addrRangeOptWith foldAddrDisp f5 else f5
   if cfg.gvn then Func.gvn f6 else f6
 
 /-- Target-parameterized post-`Legal` CFG/cleanup pre-`licm` core (`ifOptBits →
-simplifyGroupFast → deadLoadElim → assumeElim → fold → addrRangeOptWith foldAddrDisp → gvn`). -/
+simplifyGroupFast → assumeElim → deadLoadElim → fold → addrRangeOptWith foldAddrDisp → gvn`). -/
 def Func.lateCfgPreWith (foldAddrDisp : Bool) {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.lateCfgPreWithCfg {} foldAddrDisp f
 
-/-- Post-`Legal` CFG/cleanup pre-`licm` core (`ifOptBits → simplifyGroupFast → deadLoadElim →
-assumeElim → fold → addrRangeOpt → gvn`). -/
+/-- Post-`Legal` CFG/cleanup pre-`licm` core (`ifOptBits → simplifyGroupFast → assumeElim →
+deadLoadElim → fold → addrRangeOpt → gvn`). -/
 def Func.lateCfgPre {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.lateCfgPreWith false f
 
@@ -482,8 +482,8 @@ shared-epilogue merge tail. -/
 def Func.lateCondThread {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.lateCondThreadWith none none f
 
-/-- Post-`Legal` CFG/cleanup core (`renorm → ifOptBits → simplifyGroupFast → deadLoadElim →
-assumeElim → fold → addrRangeOpt → gvn → renorm → licm → dceP`). -/
+/-- Post-`Legal` CFG/cleanup core (`renorm → ifOptBits → simplifyGroupFast → assumeElim →
+deadLoadElim → fold → addrRangeOpt → gvn → renorm → licm → dceP`). -/
 def Func.lateCfg {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.lateCfgPost (Func.renorm (Func.lateCfgPre (Func.renorm f)))
 
@@ -656,8 +656,8 @@ theorem Func.lateCfgPreWithCfg_eq (cfg : OptConfig) (foldAddrDisp : Bool)
     Func.lateCfgPreWithCfg cfg foldAddrDisp f =
       let f1 := if cfg.ifOpt then Func.ifOptBits f else f
       let f2 := if cfg.simplifyGroup then Func.simplifyGroupFast f1 else f1
-      let f3 := if cfg.deadLoadElim then Func.deadLoadElim f2 else f2
-      let f4 := if cfg.assumeElim then Func.assumeElim f3 else f3
+      let f3 := if cfg.assumeElim then Func.assumeElim f2 else f2
+      let f4 := if cfg.deadLoadElim then Func.deadLoadElim f3 else f3
       let f5 := Func.fold f4
       let f6 := if cfg.addrRange then Func.addrRangeOptWith foldAddrDisp f5 else f5
       if cfg.gvn then Func.gvn f6 else f6 :=

@@ -49,6 +49,7 @@ from lean_imports import (
 )
 
 TARG_MOD_RE = re.compile(r"^LeanQbe\.T\.(?:Amd64|Arm64)\.Targ(?:Lemmas)?$")
+COMPILER_SPEC_MOD_RE = re.compile(r"^LeanQbe\.T\.[A-Za-z0-9_]+Spec$")
 SPURIOUS_META_MODS: frozenset[str] = frozenset(
     {
         "LeanQbe.T.PrintC",
@@ -247,6 +248,7 @@ MODSYS_ROOTS: tuple[str, ...] = ("LeanQbe", "LeanQbeTest", "LeanQbeBootstrap0Tes
 M1_DIRECT_EXEC_ROOTS: tuple[str, ...] = (
     "LeanQbe/T/MainFlat.lean",
     "LeanQbe/T/Main.lean",
+    "LeanQbe/T/CompileGuard.lean",
     "LeanQbe/T/InlinePlanSeg.lean",
     "LeanQbe/T/Amd64/Isa.lean",
     "LeanQbe/T/Arm64/Isa.lean",
@@ -432,7 +434,7 @@ def find_transitive_leaks(
             continue
         visited.add(mod)
 
-        if "Lemmas" in mod:
+        if "Lemmas" in mod or COMPILER_SPEC_MOD_RE.match(mod):
             hits.append((mod, chain))
             continue
 
@@ -467,7 +469,9 @@ def check_direct_lemmas(
         for imp in imps:
             if not imp.is_public:
                 continue
-            if "Lemmas" in imp.module and imp.module not in allowed:
+            if (
+                "Lemmas" in imp.module or COMPILER_SPEC_MOD_RE.match(imp.module)
+            ) and imp.module not in allowed:
                 violations.append(
                     Violation(
                         leak_id=leak_id,
@@ -475,7 +479,7 @@ def check_direct_lemmas(
                         line=imp.line,
                         module=imp.module,
                         kind="direct-lemmas",
-                        detail=f"public import of `{imp.module}` matches `*Lemmas*`",
+                        detail=f"public import of `{imp.module}` matches `*Lemmas*`/`*Spec`",
                     )
                 )
     return violations
@@ -502,7 +506,7 @@ def check_boundary_files(
         for imp in imps:
             if not imp.is_public:
                 continue
-            if "Lemmas" in imp.module:
+            if "Lemmas" in imp.module or COMPILER_SPEC_MOD_RE.match(imp.module):
                 violations.append(
                     Violation(
                         leak_id=leak_id,
@@ -510,7 +514,7 @@ def check_boundary_files(
                         line=imp.line,
                         module=imp.module,
                         kind="direct-lemmas",
-                        detail=f"public import of `{imp.module}` matches `*Lemmas*`",
+                        detail=f"public import of `{imp.module}` matches `*Lemmas*`/`*Spec`",
                     )
                 )
             elif TARG_MOD_RE.match(imp.module):
@@ -1312,9 +1316,9 @@ def _discover_modsys_files(
 
 
 def _is_m1_proof_module(mod: str) -> bool:
-    """Return True if `mod` is a proof/lemma/check/tactic module banned from `metaTransTrace`."""
+    """Return True if `mod` is a proof/lemma/spec/check/tactic module banned from `metaTransTrace`."""
     leaf = mod.rsplit(".", 1)[-1]
-    if "Lemmas" in mod or "Check" in leaf:
+    if "Lemmas" in mod or "Check" in leaf or COMPILER_SPEC_MOD_RE.match(mod):
         return True
     if ".Proof." in mod or mod.endswith(".Proof"):
         return True

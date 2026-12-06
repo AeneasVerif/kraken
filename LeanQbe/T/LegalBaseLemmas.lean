@@ -355,7 +355,8 @@ theorem isLegal_let_op2_normal (target : LegalTarget) {Γ : List (Ty × VarKind)
 /-- Partition predicate splitting `OpCode` cases across Part 1 (`copy`..`smulw`) and Part 2. -/
 @[expose] def isLegalOpPart2 : {as rs : List Ty} → OpCode as rs → Bool
   | _, _, .udiv _ | _, _, .sdiv _ | _, _, .urem _ | _, _, .srem _
-  | _, _, .udiv0 _ | _, _, .sdiv0 _ | _, _, .mkpair _ _ | _, _, .unpair _ _
+  | _, _, .udiv0 _ | _, _, .sdiv0 _ | _, _, .urem0 _ | _, _, .srem0 _
+  | _, _, .mkpair _ _ | _, _, .unpair _ _
   | _, _, .bitcast _ _ _ | _, _, .shufd _ _ | _, _, .shufb _
   | _, _, .alignr _ _ | _, _, .blendw _ _ | _, _, .sha256rnds2
   | _, _, .sha256msg1 | _, _, .sha256msg2 | _, _, .fadd _ | _, _, .fsub _

@@ -284,6 +284,18 @@ theorem wp_let_sdiv0_eq (n : Nat) (args : Tup (Arg Val) [.bits n, .bits n])
       wp Γ Q X (k (if args.2.1.val = 0 then 0 else args.1.val.sdiv args.2.1.val, ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
+theorem wp_let_urem0_eq (n : Nat) (args : Tup (Arg Val) [.bits n, .bits n])
+    (k : Tup Val [.bits n] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.urem0 n) args) k) m =
+      wp Γ Q X (k (args.1.val % args.2.1.val, ())) m := by
+  rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
+
+theorem wp_let_srem0_eq (n : Nat) (args : Tup (Arg Val) [.bits n, .bits n])
+    (k : Tup Val [.bits n] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.srem0 n) args) k) m =
+      wp Γ Q X (k (args.1.val.srem args.2.1.val, ())) m := by
+  rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
+
 theorem wp_let_mkpair_eq (a b : Ty) (args : Tup (Arg Val) [a, b])
     (k : Tup Val [.pair a b] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.mkpair a b) args) k) m =
@@ -1020,6 +1032,16 @@ theorem wp_sdiv0 {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → 
     (h : ∀ r : BitVec n, r = (if b.val = 0 then 0 else a.val.sdiv b.val) → wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.sdiv0 n) (a, b, ())) k) m := by
   rw [wp_let_sdiv0_eq]; exact h _ rfl
+
+theorem wp_urem0 {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
+    (h : ∀ r : BitVec n, r = a.val % b.val → wp Γ Q X (k (r, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.urem0 n) (a, b, ())) k) m := by
+  rw [wp_let_urem0_eq]; exact h _ rfl
+
+theorem wp_srem0 {n : Nat} (a b : Arg Val (.bits n)) (k : Tup Val [.bits n] → Expr Val Cont rs)
+    (h : ∀ r : BitVec n, r = a.val.srem b.val → wp Γ Q X (k (r, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.srem0 n) (a, b, ())) k) m := by
+  rw [wp_let_srem0_eq]; exact h _ rfl
 
 theorem wp_mkpair {a b : Ty} (x : Arg Val a) (y : Arg Val b)
     (k : Tup Val [.pair a b] → Expr Val Cont rs)

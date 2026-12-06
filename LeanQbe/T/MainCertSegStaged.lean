@@ -78,7 +78,7 @@ def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   let m2a := OptFlatMem.memLoadFlat as' m1
   let m2b := OptFlatValue.gvnFlat as' m2a
   let m2 := OptFlatValue.foldFlat as' (OptFlatMem.assumeBitsFlat as' m2b)
-  let m3a := OptFlatValue.foldFlat as' (assumeElimFlat (OptFlatCfg.deadLoadElimFlat as'
+  let m3a := OptFlatValue.foldFlat as' (OptFlatCfg.deadLoadElimFlat as' (assumeElimFlat
     (simplifyGroupFastFlat as' (OptFlatCfg.ifOptFlat true as' m2))))
   let m3b := addrRangeOptFlatWith lt.foldAddrDisp as' m3a
   let m3 := OptFlatValue.gvnFlat as' m3b
@@ -320,8 +320,8 @@ private def emitMidThms (auxNs : Name) (isaE ltE efC h0C : Lean.Expr) (sd : Eval
   let hM2 ← mkEq "h_m2" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
     (appF ``LeanQbe.T.OptFlatMem.assumeBitsFlat lAsE lRsE (Lean.mkConst m2bNm))) m2Nm
   let hM3a ← mkEq "h_m3a" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
-    (mkApp2 (Lean.mkConst ``LeanQbe.T.assumeElimFlat) lRsE
-      (appF ``LeanQbe.T.OptFlatCfg.deadLoadElimFlat lAsE lRsE
+    (appF ``LeanQbe.T.OptFlatCfg.deadLoadElimFlat lAsE lRsE
+      (mkApp2 (Lean.mkConst ``LeanQbe.T.assumeElimFlat) lRsE
         (appF ``LeanQbe.T.simplifyGroupFastFlat lAsE lRsE
           (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatCfg.ifOptFlat)
             (Lean.mkConst ``Bool.true) lAsE lRsE (Lean.mkConst m2Nm)))))) m3aNm

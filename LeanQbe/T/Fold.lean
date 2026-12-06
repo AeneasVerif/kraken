@@ -278,6 +278,8 @@ For float NaN results, returns `canonNaN` as a valid refinement of `OpCode.wp`. 
   | _, _, .srem _, (a, b, ()) => if sdivDefined a b then some (a.srem b, ()) else none
   | _, _, .udiv0 _, (a, b, ()) => some (if b = 0 then 0 else a / b, ())
   | _, _, .sdiv0 _, (a, b, ()) => some (if b = 0 then 0 else a.sdiv b, ())
+  | _, _, .urem0 _, (a, b, ()) => some (a % b, ())
+  | _, _, .srem0 _, (a, b, ()) => some (a.srem b, ())
   | _, _, .mkpair _ _, (a, b, ()) => some ((a, b), ())
   | _, _, .unpair _ _, (p, ()) => some (p.1, p.2, ())
   | _, _, .bitcast t u h, (a, ()) => some (ofBits u ((toBits t a).cast h), ())

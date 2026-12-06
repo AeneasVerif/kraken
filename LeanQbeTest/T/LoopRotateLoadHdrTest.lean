@@ -513,7 +513,7 @@ private def fnToPreRot (lt : LegalTarget) (fn : Fn) :
   let tf2 := OptFlatValue.foldFlat as' (OptFlatMem.assumeBitsFlat as'
     (OptFlatValue.gvnFlat as' (OptFlatMem.memLoadFlat as' tf1)))
   let tf3 := OptFlatValue.gvnFlat as' (addrRangeOptFlat as' (OptFlatValue.foldFlat as'
-    (assumeElimFlat (OptFlatCfg.deadLoadElimFlat as' (simplifyGroupFastFlat as'
+    (OptFlatCfg.deadLoadElimFlat as' (assumeElimFlat (simplifyGroupFastFlat as'
       (OptFlatCfg.ifOptFlat true as' tf2))))))
   let tfPreRot := OptFlatCfg.dcePFlat as' (licmFlat as' tf3)
   (fn.name, as', tfPreRot)

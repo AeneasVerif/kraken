@@ -171,6 +171,8 @@ def opCodeToExpr {sig rs : List Ty} : OpCode sig rs → Lean.Expr
   | .srem n => mkNatOpExpr ``LeanQbe.T.OpCode.srem n
   | .udiv0 n => mkNatOpExpr ``LeanQbe.T.OpCode.udiv0 n
   | .sdiv0 n => mkNatOpExpr ``LeanQbe.T.OpCode.sdiv0 n
+  | .urem0 n => mkNatOpExpr ``LeanQbe.T.OpCode.urem0 n
+  | .srem0 n => mkNatOpExpr ``LeanQbe.T.OpCode.srem0 n
   | .mkpair a b => mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.mkpair) (tyToExpr a) (tyToExpr b)
   | .unpair a b => mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.unpair) (tyToExpr a) (tyToExpr b)
   | .bitcast t u _ =>

@@ -1153,7 +1153,8 @@ meta def elabAssignOp (ctx : Ctx) (lhs : List (Name × Option Lean.Expr))
     [("udiv", ``LeanQbe.T.OpCode.udiv), ("sdiv", ``LeanQbe.T.OpCode.sdiv),
      ("div", ``LeanQbe.T.OpCode.sdiv), ("urem", ``LeanQbe.T.OpCode.urem),
      ("srem", ``LeanQbe.T.OpCode.srem), ("rem", ``LeanQbe.T.OpCode.srem),
-     ("udiv0", ``LeanQbe.T.OpCode.udiv0), ("sdiv0", ``LeanQbe.T.OpCode.sdiv0)]
+     ("udiv0", ``LeanQbe.T.OpCode.udiv0), ("sdiv0", ``LeanQbe.T.OpCode.sdiv0),
+     ("urem0", ``LeanQbe.T.OpCode.urem0), ("srem0", ``LeanQbe.T.OpCode.srem0)]
   if let some ctor := divMap.lookup name then
     arity 2
     let t ← inferUnaryTy

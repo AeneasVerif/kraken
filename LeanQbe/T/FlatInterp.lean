@@ -343,7 +343,8 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
   | _, _, .and _, (_, _, ()), _, hw | _, _, .or _, (_, _, ()), _, hw
   | _, _, .xor _, (_, _, ()), _, hw | _, _, .umulw _, (_, _, ()), _, hw
   | _, _, .smulw _, (_, _, ()), _, hw | _, _, .udiv0 _, (_, _, ()), _, hw
-  | _, _, .sdiv0 _, (_, _, ()), _, hw | _, _, .mkpair _ _, (_, _, ()), _, hw
+  | _, _, .sdiv0 _, (_, _, ()), _, hw | _, _, .urem0 _, (_, _, ()), _, hw
+  | _, _, .srem0 _, (_, _, ()), _, hw | _, _, .mkpair _ _, (_, _, ()), _, hw
   | _, _, .sha256msg1, (_, _, ()), _, hw | _, _, .sha256msg2, (_, _, ()), _, hw => by
     dsimp only [OpCode.eval?]; exact ⟨_, rfl, hw⟩
   | _, _, .ternlog _ _, (_, _, _, ()), _, hw | _, _, .fshl _, (_, _, _, ()), _, hw

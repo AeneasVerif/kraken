@@ -722,9 +722,9 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
           (.var (List.mem_cons_of_mem _ List.mem_cons_self))
           (fun hG' _ _ hy => hk (fun _ p => hG' _ (List.mem_cons_of_mem _
             (List.mem_cons_of_mem _ (p2 _ (p1 _ p))))) _ _ hy)
-  | udiv n | urem n | udiv0 n =>
+  | udiv n | urem n | udiv0 n | urem0 n =>
     rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp, legalOpUDiv0Rem0]
     rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
     rcases hb1 : legalArg target b₁ with ⟨b₁', ⟨⟩⟩; rcases hb2 : legalArg target b₂ with ⟨b₂', ⟨⟩⟩
     have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2
@@ -732,9 +732,9 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
     dsimp only; split
     · first | exact .hlt | exact hk (fun _ p => p) _ _ (trelBitsImmZero target n)
     · exact Wf.let2M _ ha' hb' fun h1 _ _ hr => hk h1 _ _ (trelSingleBits target n hr)
-  | sdiv n | srem n | sdiv0 n =>
+  | sdiv n | srem n | sdiv0 n | srem0 n =>
     rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp]
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only [legalOp, legalOpSDiv0Rem0]
     rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
     rcases hb1 : legalArg target b₁ with ⟨b₁', ⟨⟩⟩; rcases hb2 : legalArg target b₂ with ⟨b₂', ⟨⟩⟩
     have ha' := legalArg_cons_rel target hc ha rfl ha1 ha2

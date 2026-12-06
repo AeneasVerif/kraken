@@ -452,6 +452,27 @@ static inline uint64_t tqbe_u_sdiv0(size_t n, uint64_t a, uint64_t b) {
   return (sa != sb) ? ((0ULL - q) & m) : q;
 }
 
+static inline uint64_t tqbe_u_urem0(size_t n, uint64_t a, uint64_t b) {
+  if (n == 0U) return 0ULL;
+  uint64_t m = tqbe_mask64(n);
+  uint64_t va = a & m, vb = b & m;
+  if (vb == 0ULL) return va;
+  return va % vb;
+}
+
+static inline uint64_t tqbe_u_srem0(size_t n, uint64_t a, uint64_t b) {
+  if (n == 0U) return 0ULL;
+  uint64_t m = tqbe_mask64(n);
+  uint64_t va = a & m, vb = b & m;
+  if (vb == 0ULL) return va;
+  bool sa = ((va >> (n - 1U)) & 1ULL) != 0ULL;
+  bool sb = ((vb >> (n - 1U)) & 1ULL) != 0ULL;
+  uint64_t ua = sa ? ((0ULL - va) & m) : va;
+  uint64_t ub = sb ? ((0ULL - vb) & m) : vb;
+  uint64_t r = ua % ub;
+  return sa ? ((0ULL - r) & m) : r;
+}
+
 /* Multi-result carry/borrow & widening multiply */
 static inline void tqbe_mul64_wide(uint64_t a, uint64_t b,
                                    uint64_t *lo, uint64_t *hi) {
@@ -1118,6 +1139,29 @@ static inline void tqbe_bv_sdiv0(uint64_t *d, const uint64_t *a,
   if (sb) tqbe_bv_neg(ub, b, n); else tqbe_bv_copy(ub, b, n);
   tqbe_bv_udiv_rem(q, NULL, ua, ub, n);
   if (sa != sb) tqbe_bv_neg(d, q, n); else tqbe_bv_copy(d, q, n);
+}
+
+static inline void tqbe_bv_urem0(uint64_t *d, const uint64_t *a,
+                                 const uint64_t *b, size_t n) {
+  if (n == 0U) { tqbe_bv_zero(d, n); return; }
+  if (tqbe_bv_is_zero(b, n)) { tqbe_bv_copy(d, a, n); return; }
+  tqbe_bv_udiv_rem(NULL, d, a, b, n);
+}
+
+static inline void tqbe_bv_srem0(uint64_t *d, const uint64_t *a,
+                                 const uint64_t *b, size_t n) {
+  size_t nw = (n + 63U) / 64U;
+  uint64_t ua[TQBE_C_MAX_WIDE_WORDS], ub[TQBE_C_MAX_WIDE_WORDS],
+           r[TQBE_C_MAX_WIDE_WORDS];
+  if (n == 0U) { tqbe_bv_zero(d, n); return; }
+  if (tqbe_bv_is_zero(b, n)) { tqbe_bv_copy(d, a, n); return; }
+  if (nw > TQBE_C_MAX_WIDE_WORDS) TQBE_C_UB("bv_srem0 overflow");
+  bool sa = tqbe_bv_bit(a, n, n - 1U);
+  bool sb = tqbe_bv_bit(b, n, n - 1U);
+  if (sa) tqbe_bv_neg(ua, a, n); else tqbe_bv_copy(ua, a, n);
+  if (sb) tqbe_bv_neg(ub, b, n); else tqbe_bv_copy(ub, b, n);
+  tqbe_bv_udiv_rem(NULL, r, ua, ub, n);
+  if (sa) tqbe_bv_neg(d, r, n); else tqbe_bv_copy(d, r, n);
 }
 
 static inline void tqbe_bv_addc(uint64_t *d, bool *cout, const uint64_t *a,

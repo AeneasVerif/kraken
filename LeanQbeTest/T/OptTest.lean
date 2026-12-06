@@ -630,4 +630,58 @@ theorem chainDeadParamProg_o3_spec (Γ : Env) (c : Bool) (live dead : BitVec 64)
 #print axioms LeanQbe.T.Func.peelFastWith_spec
 #print axioms chainDeadParamProg_o3_spec
 
+/-- A `.load` whose result is only used as the condition of `.jnz (.var c2) .hlt .hlt` (a dead
+arm collapsed by `assumeElim`) is dropped ONLY because `assumeElim` runs before `deadLoadElim`. -/
+def hltDeadLoadProg : Func [i64, .bool] [i64] := fun _ _ (ptr, cond, ()) =>
+  .load .bool (.var ptr) fun c2 =>
+  .jnz (.var cond) (.ret (.imm 7#64, ())) (.jnz (.var c2) .hlt .hlt)
+
+theorem hltDeadLoadProg_lateOpt_out : Func.lateOpt hltDeadLoadProg = fun _ _ (_ptr, _cond, ()) =>
+    .ret (.imm 7#64, ()) := by
+  t_kernel_rfl
+
+theorem hltDeadLoadProg_wf : hltDeadLoadProg.Wf := by t_wf_reify
+
+theorem hltDeadLoadProg_lateOpt_wf : (Func.lateOpt hltDeadLoadProg).Wf :=
+  Func.lateOpt_wf hltDeadLoadProg_wf
+
+/-- Prefixed `.let_` + `.load` before `.hlt` collapses in `assumeElim`, then `deadLoadElim` drops
+the now-dead preceding `.load`. -/
+def hltPrefixedDeadLoadProg : Func [i64, .bool] [i64] := fun _ _ (ptr, cond, ()) =>
+  .load i64 (.var ptr) fun v =>
+  .jnz (.var cond)
+    (.ret (.imm 9#64, ()))
+    (.let_ (op2 (.add i64) (.var v) (.imm 1)) fun (w, ()) =>
+     .store (.var w) (.var ptr) .hlt)
+
+theorem hltPrefixedDeadLoad_lateOpt_out :
+    Func.lateOpt hltPrefixedDeadLoadProg = fun _ _ (_ptr, _cond, ()) =>
+      .ret (.imm 9#64, ()) := by
+  t_kernel_rfl
+
+/-! ## Total `.urem0` / `.srem0` semantics, folding, and speculation guard -/
+
+theorem urem0_zero_eq (a : BitVec 64) :
+    (OpCode.urem0 64).wp (a, 0#64, ()) (fun (r, ()) => r = a) := by
+  simp [OpCode.wp_urem0]
+
+theorem srem0_zero_eq (a : BitVec 64) :
+    (OpCode.srem0 64).wp (a, 0#64, ()) (fun (r, ()) => r = a) := by
+  simp [OpCode.wp_srem0, BitVec.srem_eq]
+  cases a.msb <;> simp
+
+theorem srem0_intMin_neg1 :
+    (OpCode.srem0 64).wp (BitVec.intMin 64, BitVec.allOnes 64, ())
+      (fun (r, ()) => r = 0#64) :=
+  rfl
+
+def srem0GuardProg : Func [i64, i64] [i64] := fun _ _ (a, b, ()) =>
+  .let_ (op2 (.cmp .ne i64) (.var b) (.imm 0#64)) fun (nz, ()) =>
+  .jnz (.var nz)
+    (.let_ (op2 (.srem0 64) (.var a) (.var b)) fun (r, ()) => .ret (.var r, ()))
+    (.ret (.imm 0#64, ()))
+
+theorem srem0Guard_ifOpt_unchanged : Func.ifOpt srem0GuardProg = srem0GuardProg := by
+  t_kernel_rfl
+
 end LeanQbe.T.OptTest

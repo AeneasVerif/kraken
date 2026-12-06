@@ -319,7 +319,7 @@ splits `hasBitCounts` from `hasPopcnt`. -/
   | _, _, .xor .bool | _, _, .not .bool => true
   | _, _, .clz n | _, _, .cls n | _, _, .rbit n | _, _, .ctz n => hasBitCounts && ws.contains n
   | _, _, .popcnt n => hasPopcnt && ws.contains n
-  | _, _, .udiv0 n | _, _, .sdiv0 n => hasDiv0 && ws.contains n
+  | _, _, .udiv0 n | _, _, .sdiv0 n | _, _, .urem0 n | _, _, .srem0 n => hasDiv0 && ws.contains n
   | _, _, .bswap (.bits n) => ws.contains n && (n % 8 == 0) && Nat.ble 9 n
   | _, _, .zext m n | _, _, .sext m n => ws.contains m && ws.contains n && Nat.ble (m + 1) n
   | _, _, .trunc m n => ws.contains m && ws.contains n && Nat.ble (n + 1) m

@@ -1624,7 +1624,12 @@ public theorem assumeElim_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     dsimp only [assumeElim, wp] at h ⊢
     exact Op.wp_mono (fun r => ih r m) h
   | load t a k ih => intro m ⟨v, hv, hk⟩; exact ⟨v, hv, ih v m hk⟩
-  | store v a k ih => intro m ⟨hok, hk⟩; exact ⟨hok, ih _ hk⟩
+  | store v a k ih =>
+    intro m ⟨hok, hk⟩
+    dsimp only [assumeElim]
+    cases hk' : (assumeElim k).isHlt with
+    | false => exact ⟨hok, ih _ hk⟩
+    | true => exact by have hw' := ih _ hk; rw [Expr.isHlt_true_eq hk'] at hw'; exact False.elim hw'
   | call f args k ih =>
     intro m ⟨P, E, hΓ, hP, hE⟩
     exact ⟨P, E, hΓ, fun r m' hr => ih r m' (hP r m' hr), hE⟩
@@ -1658,7 +1663,12 @@ public theorem assumeElim_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
   induction hwf using Wf.induct with
   | let_ hop _ ih => exact .let_ hop ih
   | load t ha _ ih => exact .load t ha ih
-  | store hv ha _ ih => exact .store hv ha ih
+  | store hv ha _ ih =>
+    dsimp only [assumeElim]
+    rw [ih.isHlt_eq]
+    split
+    · exact .hlt
+    · exact .store hv ha ih
   | call f hargs _ ih => exact .call f hargs ih
   | jnz hc _ _ iht ihe =>
     dsimp only [assumeElim, mkJnzAssume]; rw [iht.isHlt_eq, ihe.isHlt_eq]
@@ -1675,14 +1685,284 @@ public theorem assumeElim_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
     refine .group (fun Js₁ Js₂ => WfB.of_get fun i xs₁ xs₂ => ?_) ihk
     rw [assumeElimB_get, assumeElimB_get]; exact ihb Js₁ Js₂ i xs₁ xs₂
 
-public theorem Func.assumeElim_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+private def trueTupCont : (sig : List (List Ty)) → Tup Cont sig
+  | [] => ()
+  | _ :: sig => (fun _ _ => True, trueTupCont sig)
+
+private theorem closed_trueTupCont (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
+    {sig : List (List Ty)} → (bs : Blocks Val Cont rs sig) →
+    Closed Γ Q X bs (trueTupCont sig)
+  | [], .nil => trivial
+  | _ :: _, .cons _ bs => ⟨fun _ _ _ => trivial, closed_trueTupCont Γ Q X bs⟩
+
+mutual
+/-- `TFlat.assumeElim` preserves `TFlat.wfCheck`. -/
+public theorem TFlat.wfCheck_assumeElim {rs : List Ty} :
+    {Γ : List Ty} → {Δ : List (List Ty)} → {tf : TFlat rs} →
+    tf.wfCheck Γ Δ = true → tf.assumeElim.wfCheck Γ Δ = true
+  | Γ, Δ, .let_ op k, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    simp only [Bool.and_eq_true] at hwf
+    have hk := TFlat.wfCheck_assumeElim hwf.2
+    dsimp only [TFlat.assumeElim]
+    by_cases hk' : k.assumeElim.isHlt = true
+    · simp only [hk', ↓reduceIte]; rfl
+    · simp only [hk', Bool.false_eq_true, ↓reduceIte, TFlat.wfCheck, Bool.and_eq_true]
+      exact ⟨hwf.1, hk⟩
+  | Γ, Δ, .load t a k, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    simp only [Bool.and_eq_true] at hwf
+    have hk := TFlat.wfCheck_assumeElim hwf.2
+    dsimp only [TFlat.assumeElim]
+    by_cases hk' : k.assumeElim.isHlt = true
+    · simp only [hk', ↓reduceIte]; rfl
+    · simp only [hk', Bool.false_eq_true, ↓reduceIte, TFlat.wfCheck, Bool.and_eq_true]
+      exact ⟨hwf.1, hk⟩
+  | Γ, Δ, .store v a k, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    simp only [Bool.and_eq_true] at hwf
+    have hk := TFlat.wfCheck_assumeElim hwf.2
+    dsimp only [TFlat.assumeElim]
+    by_cases hk' : k.assumeElim.isHlt = true
+    · simp only [hk', ↓reduceIte]; rfl
+    · simp only [hk', Bool.false_eq_true, ↓reduceIte, TFlat.wfCheck, Bool.and_eq_true]
+      exact ⟨hwf.1, hk⟩
+  | Γ, Δ, .call f bs args k, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    simp only [Bool.and_eq_true] at hwf
+    dsimp only [TFlat.assumeElim, TFlat.wfCheck]
+    simp only [Bool.and_eq_true]
+    exact ⟨hwf.1, TFlat.wfCheck_assumeElim hwf.2⟩
+  | Γ, Δ, .jnz c t e, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    simp only [Bool.and_eq_true] at hwf
+    have ht := TFlat.wfCheck_assumeElim hwf.1.2
+    have he := TFlat.wfCheck_assumeElim hwf.2
+    dsimp only [TFlat.assumeElim, TFlat.mkJnzAssume]
+    by_cases hhe : e.assumeElim.isHlt = true
+    · simp only [hhe, ↓reduceIte]
+      by_cases hht : t.assumeElim.isHlt = true
+      · simp only [hht, ↓reduceIte]; rfl
+      · simp only [hht, Bool.false_eq_true, ↓reduceIte]; exact ht
+    · by_cases hht : t.assumeElim.isHlt = true
+      · simp only [hhe, hht, Bool.false_eq_true, ↓reduceIte]; exact he
+      · simp only [hhe, hht, Bool.false_eq_true, ↓reduceIte, TFlat.wfCheck, Bool.and_eq_true]
+        exact ⟨⟨hwf.1.1, ht⟩, he⟩
+  | _, _, .jump _ _, hwf | _, _, .ret _, hwf | _, _, .exit _ _, hwf
+  | _, _, .hlt, hwf => hwf
+  | Γ, Δ, .group bodies k, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    simp only [Bool.and_eq_true] at hwf
+    have hb := TBlocks.wfCheck_assumeElim hwf.1
+    have hk := TFlat.wfCheck_assumeElim hwf.2
+    dsimp only [TFlat.assumeElim]
+    by_cases hk' : k.assumeElim.isHlt = true
+    · simp only [hk', ↓reduceIte]; rfl
+    · simp only [hk', Bool.false_eq_true, ↓reduceIte, TFlat.wfCheck, Bool.and_eq_true]
+      exact ⟨hb, hk⟩
+
+/-- Block-list companion of `TFlat.wfCheck_assumeElim`. -/
+public theorem TBlocks.wfCheck_assumeElim {rs : List Ty} :
+    {sig : List (List Ty)} → {Γ : List Ty} → {Δ : List (List Ty)} → {tb : TBlocks rs sig} →
+    tb.wfCheck Γ Δ = true → tb.assumeElim.wfCheck Γ Δ = true
+  | _, _, _, .nil, hwf => hwf
+  | _, Γ, Δ, .cons b bs, hwf => by
+    dsimp only [TBlocks.wfCheck] at hwf
+    simp only [Bool.and_eq_true] at hwf
+    simp only [TBlocks.assumeElim, TBlocks.wfCheck, Bool.and_eq_true]
+    exact ⟨TFlat.wfCheck_assumeElim hwf.1, TBlocks.wfCheck_assumeElim hwf.2⟩
+end
+
+/-- Soundness of semantic `.hlt` recognition on `TFlat`: any subtree with `tf.isHlt = true`
+implies `False` under `wp`. -/
+public theorem TFlat.isHlt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
+    (m : Mem 64) : (tf : TFlat rs) → tf.isHlt = true →
+    wp Γ Q X (denote Val Cont tf vs ls) m → False
+  | .hlt, _, hw => hw
+  | .let_ op k, hk, hw => by
+    dsimp only [TFlat.isHlt] at hk
+    dsimp only [denote] at hw
+    cases ha : denoteArgs vs op.args with
+    | none => rw [ha] at hw; exact hw
+    | some args' =>
+      rw [ha] at hw; dsimp only [wp, Op.wp] at hw
+      exact op.code.wp_false (vals args')
+        (OpCode.wp_mono op.code (vals args')
+          (fun r hr => TFlat.isHlt_wp m k hk hr) hw)
+  | .load t a k, hk, hw => by
+    dsimp only [TFlat.isHlt] at hk
+    dsimp only [denote] at hw
+    cases ha : denoteArg vs a with
+    | none => rw [ha] at hw; exact hw
+    | some a' =>
+      rw [ha] at hw
+      obtain ⟨_, _, hkv⟩ := hw
+      exact TFlat.isHlt_wp m k hk hkv
+  | .store v a k, hk, hw => by
+    dsimp only [TFlat.isHlt] at hk
+    dsimp only [denote] at hw
+    cases hv : denoteArg vs v <;> cases ha : denoteArg vs a <;>
+      simp only [hv, ha] at hw
+    · exact hw
+    · exact hw
+    · exact hw
+    · exact TFlat.isHlt_wp _ k hk hw.2
+  | .jnz c t e, hte, hw => by
+    dsimp only [TFlat.isHlt] at hte
+    simp only [Bool.and_eq_true] at hte
+    dsimp only [denote] at hw
+    cases hc : denoteArg vs c with
+    | none => rw [hc] at hw; exact hw
+    | some c' =>
+      rw [hc] at hw
+      cases hv : c'.val with
+      | true => exact TFlat.isHlt_wp m t hte.1 (hw.1 hv)
+      | false => exact TFlat.isHlt_wp m e hte.2 (hw.2 hv)
+  | .group (sig := sig) _bodies k, hk, hw => by
+    dsimp only [TFlat.isHlt] at hk
+    dsimp only [denote, wp] at hw
+    exact TFlat.isHlt_wp m k hk (hw (trueTupCont sig) (closed_trueTupCont Γ Q X _))
+
+mutual
+/-- Weakest-precondition preservation for semantic `TFlat.assumeElim`. -/
+public theorem TFlat.assumeElim_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+    (tf : TFlat rs) → ∀ vs ls m,
+    wp Γ Q X (denote Val Cont tf vs ls) m →
+    wp Γ Q X (denote Val Cont tf.assumeElim vs ls) m
+  | .let_ op k, vs, ls, m, hw => by
+    dsimp only [TFlat.assumeElim]
+    by_cases hk : k.assumeElim.isHlt = true
+    · simp only [hk, ↓reduceIte]
+      dsimp only [denote] at hw
+      cases ha : denoteArgs vs op.args with
+      | none => rw [ha] at hw; exact hw
+      | some args' =>
+        rw [ha] at hw; dsimp only [wp, Op.wp] at hw
+        exact op.code.wp_false (vals args')
+          (OpCode.wp_mono op.code (vals args')
+            (fun r hr => TFlat.isHlt_wp m k.assumeElim hk
+              (TFlat.assumeElim_wp k (pushTup r vs) ls m hr)) hw)
+    · simp only [hk, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [denote] at hw ⊢
+      cases ha : denoteArgs vs op.args with
+      | none => rw [ha] at hw; exact hw
+      | some args' =>
+        rw [ha] at hw; dsimp only [wp] at hw ⊢
+        exact Op.wp_mono
+          (fun r hr => TFlat.assumeElim_wp k (pushTup r vs) ls m hr) hw
+  | .load t a k, vs, ls, m, hw => by
+    dsimp only [TFlat.assumeElim]
+    by_cases hk : k.assumeElim.isHlt = true
+    · simp only [hk, ↓reduceIte]
+      dsimp only [denote] at hw
+      cases ha : denoteArg vs a with
+      | none => rw [ha] at hw; exact hw
+      | some a' =>
+        rw [ha] at hw
+        obtain ⟨v, _, hkv⟩ := hw
+        exact TFlat.isHlt_wp m k.assumeElim hk (TFlat.assumeElim_wp k (⟨t, v⟩ :: vs) ls m hkv)
+    · simp only [hk, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [denote] at hw ⊢
+      cases ha : denoteArg vs a with
+      | none => rw [ha] at hw; exact hw
+      | some a' =>
+        rw [ha] at hw
+        obtain ⟨v, hv, hkv⟩ := hw
+        exact ⟨v, hv, TFlat.assumeElim_wp k (⟨t, v⟩ :: vs) ls m hkv⟩
+  | .store v a k, vs, ls, m, hw => by
+    dsimp only [TFlat.assumeElim]
+    by_cases hk : k.assumeElim.isHlt = true
+    · simp only [hk, ↓reduceIte]
+      dsimp only [denote] at hw
+      cases hv : denoteArg vs v <;> cases ha : denoteArg vs a <;>
+        simp only [hv, ha] at hw
+      · exact hw
+      · exact hw
+      · exact hw
+      · exact TFlat.isHlt_wp _ k.assumeElim hk (TFlat.assumeElim_wp k vs ls _ hw.2)
+    · simp only [hk, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [denote] at hw ⊢
+      cases hv : denoteArg vs v <;> cases ha : denoteArg vs a <;>
+        simp only [hv, ha] at hw ⊢
+      · exact hw
+      · exact hw
+      · exact hw
+      · exact ⟨hw.1, TFlat.assumeElim_wp k vs ls _ hw.2⟩
+  | .call f bs args k, vs, ls, m, hw => by
+    dsimp only [TFlat.assumeElim, denote] at hw ⊢
+    cases ha : denoteArgs vs args with
+    | none => rw [ha] at hw; exact hw
+    | some args' =>
+      rw [ha] at hw
+      obtain ⟨P, E, hΓ, hP, hE⟩ := hw
+      exact ⟨P, E, hΓ, fun r m' hr => TFlat.assumeElim_wp k (pushTup r vs) ls m' (hP r m' hr), hE⟩
+  | .jnz c t e, vs, ls, m, hw => by
+    dsimp only [denote] at hw
+    cases hc : denoteArg vs c with
+    | none => rw [hc] at hw; exact False.elim hw
+    | some c' =>
+      rw [hc] at hw
+      dsimp only [TFlat.assumeElim, TFlat.mkJnzAssume]
+      by_cases he : e.assumeElim.isHlt = true
+      · by_cases ht : t.assumeElim.isHlt = true
+        · simp only [he, ht, ↓reduceIte]
+          cases hv : c'.val with
+          | true =>
+            exact TFlat.isHlt_wp m t.assumeElim ht (TFlat.assumeElim_wp t vs ls m (hw.1 hv))
+          | false =>
+            exact TFlat.isHlt_wp m e.assumeElim he (TFlat.assumeElim_wp e vs ls m (hw.2 hv))
+        · simp only [he, ht, Bool.false_eq_true, ↓reduceIte]
+          cases hv : c'.val with
+          | true => exact TFlat.assumeElim_wp t vs ls m (hw.1 hv)
+          | false =>
+            exact False.elim
+              (TFlat.isHlt_wp m e.assumeElim he (TFlat.assumeElim_wp e vs ls m (hw.2 hv)))
+      · by_cases ht : t.assumeElim.isHlt = true
+        · simp only [he, ht, Bool.false_eq_true, ↓reduceIte]
+          cases hv : c'.val with
+          | true =>
+            exact False.elim
+              (TFlat.isHlt_wp m t.assumeElim ht (TFlat.assumeElim_wp t vs ls m (hw.1 hv)))
+          | false => exact TFlat.assumeElim_wp e vs ls m (hw.2 hv)
+        · simp only [he, ht, Bool.false_eq_true, ↓reduceIte, denote, hc]
+          exact ⟨fun hv => TFlat.assumeElim_wp t vs ls m (hw.1 hv),
+            fun hv => TFlat.assumeElim_wp e vs ls m (hw.2 hv)⟩
+  | .jump _ _, _, _, _, hw | .ret _, _, _, _, hw | .exit _ _, _, _, _, hw
+  | .hlt, _, _, _, hw => hw
+  | .group (sig := sig) bodies k, vs, ls, m, hw => by
+    dsimp only [TFlat.assumeElim]
+    by_cases hk : k.assumeElim.isHlt = true
+    · simp only [hk, ↓reduceIte]
+      dsimp only [denote, wp] at hw
+      exact TFlat.isHlt_wp m k.assumeElim hk
+        (TFlat.assumeElim_wp k vs (pushTup (trueTupCont sig) ls) m
+          (hw (trueTupCont sig) (closed_trueTupCont Γ Q X _)))
+    · simp only [hk, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [denote, wp] at hw ⊢
+      intro Js hcl
+      exact TFlat.assumeElim_wp k vs (pushTup Js ls) m
+        (hw Js (TBlocks.assumeElim_closed bodies vs (pushTup Js ls) Js hcl))
+
+/-- Block-list companion of `TFlat.assumeElim_wp` for `Closed`. -/
+public theorem TBlocks.assumeElim_closed {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+    {sig : List (List Ty)} → (tb : TBlocks rs sig) →
+    ∀ vs ls (Js : Tup Cont sig),
+    Closed Γ Q X (denoteB Val Cont tb.assumeElim vs ls) Js →
+    Closed Γ Q X (denoteB Val Cont tb vs ls) Js
+  | _, .nil, _, _, (), hc => hc
+  | _, .cons b bs, vs, ls, (_, Js), hc =>
+    ⟨fun xs m hb => hc.1 xs m (TFlat.assumeElim_wp b (pushTup xs vs) ls m hb),
+     TBlocks.assumeElim_closed bs vs ls Js hc.2⟩
+end
+
+public theorem Func.assumeElim_wf {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) :
     (Func.assumeElim f).Wf :=
-  fun V₁ V₂ L₁ L₂ xs₁ xs₂ => LeanQbe.T.assumeElim_wf (hf V₁ V₂ L₁ L₂ xs₁ xs₂)
+  Func.wf_of_denote (TFlat.assumeElim (reifyFunc f)) rfl
 
 public theorem Func.assumeElim_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.assumeElim f) xs m Q X :=
-  let _ := hf
-  assumeElim_wp (f Val Cont xs) m h
+  TFlat.assumeElim_wp (reifyFunc f) (pushTup xs []) [] m (Func.renorm_spec hf h)
 
 end LeanQbe.T

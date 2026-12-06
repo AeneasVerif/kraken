@@ -197,7 +197,9 @@ def armOpIns {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empt
   | _, _, .sdiv n, (pa, pb, ()), (.gpr (.reg d), ()) => armDivRemOpIns .sdiv n pa pb d
   | _, _, .sdiv0 n, (pa, pb, ()), (.gpr (.reg d), ()) => armDivRemOpIns .sdiv n pa pb d
   | _, _, .urem n, (pa, pb, ()), (.gpr (.reg d), ()) => armDivRemOpIns .urem n pa pb d
+  | _, _, .urem0 n, (pa, pb, ()), (.gpr (.reg d), ()) => armDivRemOpIns .urem n pa pb d
   | _, _, .srem n, (pa, pb, ()), (.gpr (.reg d), ()) => armDivRemOpIns .srem n pa pb d
+  | _, _, .srem0 n, (pa, pb, ()), (.gpr (.reg d), ()) => armDivRemOpIns .srem n pa pb d
   | _, _, .bswap (.bits n), (pa, ()), (.gpr (.reg d), ()) => do
     if ![16, 32, 64].contains n then none
     else
@@ -267,7 +269,8 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
   | _, _, .not (.bits n) | _, _, .shl (.bits n) | _, _, .lshr (.bits n) | _, _, .ashr (.bits n)
   | _, _, .rotl (.bits n) | _, _, .rotr (.bits n) | _, _, .ofBool n
   | _, _, .udiv n | _, _, .sdiv n | _, _, .urem n | _, _, .srem n
-  | _, _, .udiv0 n | _, _, .sdiv0 n | _, _, .cmp _ (.bits n) _ _
+  | _, _, .udiv0 n | _, _, .sdiv0 n | _, _, .urem0 n | _, _, .srem0 n
+  | _, _, .cmp _ (.bits n) _ _
   | _, _, .select (.bits n) => [8, 16, 32, 64].contains n
   | _, _, .copy .bool | _, _, .and .bool | _, _, .or .bool
   | _, _, .xor .bool | _, _, .not .bool => true

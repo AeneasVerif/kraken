@@ -49,7 +49,8 @@ abbrev LeakTrace := List LeakEvent
 and floating-point operations). -/
 def OpCode.isDoitSafe {sig rs : List Ty} (code : OpCode sig rs) : Bool :=
   match code with
-  | .udiv _ | .sdiv _ | .urem _ | .srem _ | .udiv0 _ | .sdiv0 _ => false
+  | .udiv _ | .sdiv _ | .urem _ | .srem _
+  | .udiv0 _ | .sdiv0 _ | .urem0 _ | .srem0 _ => false
   | .fadd _ | .fsub _ | .fmul _ | .fdiv _ | .ffma _ | .fsqrt _ | .fneg _ | .fabs _
   | .fcmp _ _ _ _ | .fptoui _ _ | .fptosi _ _ | .uitofp _ _ | .sitofp _ _ | .fcvt _ _ => false
   | .add t | .sub t | .mul t | .neg t | .shl t | .lshr t | .ashr t | .rotl t | .rotr t

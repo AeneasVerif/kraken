@@ -12,8 +12,9 @@ Pure 100%-PHOAS if-conversion pass (`ifOpt` / `Func.ifOpt`) using local label ta
   reaches `.jnz c thenArm elseArm` (at root or after straight-line entry prefixes) where:
   - `thenArm` and `elseArm` each contain at most `4` pure, total, non-UB `.let_` instructions
     from the whitelisted safe opcode set (`isSafeOp`, guarding `!t.hasFloat` on arithmetic/shifts/
-    comparisons and `m ≤ n`/`n ≤ m` on `zext`/`sext`/`trunc`; excluding `udiv`/`sdiv`/`urem`/`srem`,
-    all float ops, `bswap`, `.load`, `.store`, `.call`),
+    comparisons and `m ≤ n`/`n ≤ m` on `zext`/`sext`/`trunc`; excluding `udiv`/`sdiv`/`urem`/`srem`
+    and `udiv0`/`sdiv0`/`urem0`/`srem0` to avoid speculative lowering/traps, all float ops,
+    `bswap`, `.load`, `.store`, `.call`),
   - both arms terminate at `.jump J argsT` and `.jump J argsE` on the current `.group`'s binder `J`,
   - `ts` consists solely of `select`-compatible non-float types (`!t.hasFloat`).
 * Hoists the pure prefixes of both arms, emits nested `.select`s across `.pair`s / elementwise

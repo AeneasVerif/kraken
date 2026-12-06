@@ -228,6 +228,16 @@ theorem head_wp_op2_sdiv0 {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
     (h : W (k (if vb = 0 then 0 else va.sdiv vb, ()))) : W (.let_ (op2 (.sdiv0 n) a b) k) :=
   head_wp_sdiv0 ha hb h
 
+theorem head_wp_op2_urem0 {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
+    {k : K1 rs (.bits n)} (ha : a.val = va) (hb : b.val = vb)
+    (h : W (k (va % vb, ()))) : W (.let_ (op2 (.urem0 n) a b) k) :=
+  head_wp_urem0 ha hb h
+
+theorem head_wp_op2_srem0 {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
+    {k : K1 rs (.bits n)} (ha : a.val = va) (hb : b.val = vb)
+    (h : W (k (va.srem vb, ()))) : W (.let_ (op2 (.srem0 n) a b) k) :=
+  head_wp_srem0 ha hb h
+
 theorem head_wp_op2_umulw {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
     {k : K2 rs (.bits n) (.bits n)} (ha : a.val = va) (hb : b.val = vb)
     (h : W (k (va * vb, BitVec.ofNat n (va.toNat * vb.toNat / 2 ^ n), ()))) :
@@ -267,7 +277,8 @@ export FC.Head (head_wp_op1_copy head_wp_op1_neg head_wp_op1_not_bits head_wp_op
   head_wp_op2_cmp_ne head_wp_op2_cmp_ult head_wp_op2_cmp_ule head_wp_op2_cmp_ugt
   head_wp_op2_cmp_uge head_wp_op2_cmp_slt head_wp_op2_cmp_sle head_wp_op2_cmp_sgt
   head_wp_op2_cmp_sge head_wp_op2_udiv head_wp_op2_urem head_wp_op2_sdiv head_wp_op2_srem
-  head_wp_op2_udiv0 head_wp_op2_sdiv0 head_wp_op2_umulw head_wp_op3_select head_wp_op3_addc
+  head_wp_op2_udiv0 head_wp_op2_sdiv0 head_wp_op2_urem0 head_wp_op2_srem0
+  head_wp_op2_umulw head_wp_op3_select head_wp_op3_addc
   head_wp_op3_subb)
 
 end LeanQbe.T.C0HeadStep

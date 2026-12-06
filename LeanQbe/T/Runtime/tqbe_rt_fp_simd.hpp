@@ -178,6 +178,28 @@ inline bits<N> op_sdiv0(bits<N> a, bits<N> b) {
 }
 
 template <size_t N>
+inline bits<N> op_urem0(bits<N> a, bits<N> b) {
+  if constexpr (N == 0) {
+    (void)a; (void)b; return {};
+  } else {
+    if (bv_is_zero(b)) return a;
+    return bv_udiv_rem(a, b).second;
+  }
+}
+
+template <size_t N>
+inline bits<N> op_srem0(bits<N> a, bits<N> b) {
+  if constexpr (N == 0) {
+    (void)a; (void)b; return {};
+  } else {
+    if (bv_is_zero(b)) return a;
+    bool sa = bv_sign_bit(a), sb = bv_sign_bit(b);
+    bits<N> r = bv_udiv_rem(sa ? bv_neg(a) : a, sb ? bv_neg(b) : b).second;
+    return sa ? bv_neg(r) : r;
+  }
+}
+
+template <size_t N>
 inline pair<bits<N>, bool> op_addc(bits<N> a, bits<N> b, bool cin) {
   if constexpr (N == 0) {
     (void)a; (void)b;

@@ -719,7 +719,7 @@ def emitBitsUnary (kind : String) (n : Nat) (dst a : String) : EmitM String := d
 def emitBitsDiv (kind : String) (n : Nat) (dst a b : String) : EmitM String := do
   noteTy (.bits n)
   if n == 0 then
-    if kind == "udiv0" || kind == "sdiv0" then
+    if kind == "udiv0" || kind == "sdiv0" || kind == "urem0" || kind == "srem0" then
       pure s!"  (void)({a}); (void)({b}); {dst} = (tqbe_bits_0_t)\{0};\n"
     else
       pure s!"  (void)({a}); (void)({b}); TQBE_C_UB(\"{kind} bits<0>\");\n"
@@ -926,6 +926,8 @@ def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg S
   | _, _, .srem n, (v, _), (a, b, _) => emitBitsDiv "srem" n v (ppArg a) (ppArg b)
   | _, _, .udiv0 n, (v, _), (a, b, _) => emitBitsDiv "udiv0" n v (ppArg a) (ppArg b)
   | _, _, .sdiv0 n, (v, _), (a, b, _) => emitBitsDiv "sdiv0" n v (ppArg a) (ppArg b)
+  | _, _, .urem0 n, (v, _), (a, b, _) => emitBitsDiv "urem0" n v (ppArg a) (ppArg b)
+  | _, _, .srem0 n, (v, _), (a, b, _) => emitBitsDiv "srem0" n v (ppArg a) (ppArg b)
   | _, _, .mkpair a b, (v, _), (x, y, _) => do
     noteTy (.pair a b)
     pure (wrapDo s!"{v}.first = {ppArg x}; {v}.second = {ppArg y};")

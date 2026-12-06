@@ -1633,42 +1633,6 @@ end
 section
 open PassFlatKit (callsOkTF callsOkBs)
 
-mutual
-private theorem shiftTFlat_callsOk {allowed : List SigEntry} {exits : List Sym}
-    {rs : List Ty} :
-    (tf : TFlat rs) → (d n : Nat) →
-    callsOkTF allowed exits tf → callsOkTF allowed exits (shiftTFlat d n tf)
-  | .let_ _ k, _, n, h => by
-    unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_let] at h ⊢
-    exact shiftTFlat_callsOk k _ n h
-  | .load _ _ k, _, n, h => by
-    unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_load] at h ⊢
-    exact shiftTFlat_callsOk k _ n h
-  | .store _ _ k, _, n, h => by
-    unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_store] at h ⊢
-    exact shiftTFlat_callsOk k _ n h
-  | .call _ _ _ k, _, n, h => by
-    unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_call] at h ⊢
-    exact ⟨h.1, shiftTFlat_callsOk k _ n h.2⟩
-  | .jnz _ t e, d, n, h => by
-    unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_jnz] at h ⊢
-    exact ⟨shiftTFlat_callsOk t d n h.1, shiftTFlat_callsOk e d n h.2⟩
-  | .jump _ _, _, _, _ | .ret _, _, _, _ | .hlt, _, _, _ => by unfold shiftTFlat; simp
-  | .exit _ _, _, _, h => by unfold shiftTFlat; simpa using h
-  | .group bs k, d, n, h => by
-    unfold shiftTFlat; simp only [PassFlatKit.callsOkTF_group] at h ⊢
-    exact ⟨shiftTBlocks_callsOk bs d n h.1, shiftTFlat_callsOk k d n h.2⟩
-
-private theorem shiftTBlocks_callsOk {allowed : List SigEntry} {exits : List Sym}
-    {rs : List Ty} :
-    {sig : List (List Ty)} → (bs : TBlocks rs sig) → (d n : Nat) →
-    callsOkBs allowed exits bs → callsOkBs allowed exits (shiftTBlocks d n bs)
-  | _, .nil, _, _, _ => by unfold shiftTBlocks; simp
-  | ts :: _, .cons b bs, d, n, h => by
-    unfold shiftTBlocks; simp only [PassFlatKit.callsOkBs_cons] at h ⊢
-    exact ⟨shiftTFlat_callsOk b (d + ts.length) n h.1, shiftTBlocks_callsOk bs d n h.2⟩
-end
-
 private theorem letBindTup_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} :
     {ts : List Ty} → (args : Tup (Arg K) ts) → (d : Nat) → {body : TFlat rs} →
@@ -1693,7 +1657,7 @@ private theorem inlineJump0_callsOk {allowed : List SigEntry} {exits : List Sym}
     exact ⟨inlineJump0_callsOk body ts0 hb d t hk.1, inlineJump0_callsOk body ts0 hb d e hk.2⟩
   | d, .jump _ _, _ => by
     dsimp only [inlineJump0]; split
-    · split; exact letBindTup_callsOk _ 0 (shiftTFlat_callsOk body ts0.length d hb)
+    · split; exact letBindTup_callsOk _ 0 (callsOk_shiftTFlat ts0.length d body hb)
       simp
     · simp
   | _, .ret _, _ | _, .hlt, _ => by simp [inlineJump0]

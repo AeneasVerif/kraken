@@ -906,6 +906,33 @@ class TestHintsFirewall(unittest.TestCase):
             self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 1)
             self.assertEqual(cf.main(["--root", str(root)]), 1)
 
+    def test_m1_compiler_spec_isolation(self) -> None:
+        """Compiler `LeanQbe.T.*Spec` PHOAS models are blocked from executable roots (`M1`)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def wf(rel: str, body: str) -> None:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            wf("LeanQbe/T/JumpThreadSpec.lean", "module\n")
+            wf("LeanQbe/T/Opt.lean", "module\nimport LeanQbe.T.JumpThreadSpec\n")
+            wf("LeanQbe/T/Main.lean", "module\npublic import LeanQbe.T.Opt\n")
+            wf("LeanQbe/T/CompileGuard.lean", "module\nimport LeanQbe.T.JumpThreadSpec\n")
+            wf("LeanQbe/T/JumpThreadLemmas.lean", "module\nimport LeanQbe.T.JumpThreadSpec\n")
+
+            groups = cf.run_audit(root, modsys=True)
+            m1 = {g.leak_id: g for g in groups}["M1"]
+            m1_hits = {(v.file, v.module) for v in m1.violations}
+            self.assertEqual(
+                m1_hits,
+                {
+                    ("LeanQbe/T/Main.lean", "LeanQbe.T.JumpThreadSpec"),
+                    ("LeanQbe/T/CompileGuard.lean", "LeanQbe.T.JumpThreadSpec"),
+                },
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

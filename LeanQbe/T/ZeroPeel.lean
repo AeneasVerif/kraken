@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.OptUtil
+public import LeanQbe.T.TFlatShiftKit
 
 /-!
 # Mid-End Constant-Fill Widening & Bounded 1st-Iter Loop Peeling
@@ -54,42 +55,8 @@ namespace ZeroPeel
 
 /-! ## De Bruijn variable shifting and 1st-iteration inlining -/
 
-/-- Shift de Bruijn variable indices `≥ d` by `+n` inside an operand. -/
-@[expose] def shiftArgAbove (d n : Nat) : {t : Ty} → Arg K t → Arg K t
-  | _, .var i => if i >= d then .var (i + n) else .var i
-  | _, .imm v => .imm v
-
-/-- Shift all variable indices in an operand by `+n`. -/
-abbrev tArgShift (n : Nat) {t : Ty} (a : Arg K t) : Arg K t :=
-  shiftArgAbove 0 n a
-
-/-- Shift de Bruijn variable indices `≥ d` by `+n` across an operand tuple. -/
-@[expose] def shiftTupAbove (d n : Nat) : {ts : List Ty} → Tup (Arg K) ts → Tup (Arg K) ts
-  | [], () => ()
-  | _ :: _, (a, as) => (shiftArgAbove d n a, shiftTupAbove d n as)
-
-mutual
-/-- Shift free de Bruijn variable indices `≥ d` by `+n` inside a `TFlat` term. -/
-@[expose] def shiftTFlat (d n : Nat) : {rs : List Ty} → TFlat rs → TFlat rs
-  | _, .let_ (ts := ts) op k =>
-    let ⟨code, args⟩ := op
-    .let_ ⟨code, shiftTupAbove d n args⟩ (shiftTFlat (d + ts.length) n k)
-  | _, .load t a k => .load t (shiftArgAbove d n a) (shiftTFlat (d + 1) n k)
-  | _, .store v a k => .store (shiftArgAbove d n v) (shiftArgAbove d n a) (shiftTFlat d n k)
-  | _, .call f bs args k => .call f bs (shiftTupAbove d n args) (shiftTFlat (d + bs.length) n k)
-  | _, .jnz c t e => .jnz (shiftArgAbove d n c) (shiftTFlat d n t) (shiftTFlat d n e)
-  | _, .jump j args => .jump j (shiftTupAbove d n args)
-  | _, .ret vs => .ret (shiftTupAbove d n vs)
-  | _, .exit f args => .exit f (shiftTupAbove d n args)
-  | _, .hlt => .hlt
-  | _, .group bs k => .group (shiftTBlocks d n bs) (shiftTFlat d n k)
-
-/-- Block-list companion of `shiftTFlat`. -/
-@[expose] def shiftTBlocks (d n : Nat) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
-  | _, .nil => .nil
-  | _, .cons (ts := ts) b bs => .cons (shiftTFlat (d + ts.length) n b) (shiftTBlocks d n bs)
-end
+export TFlatShiftKit (shiftArgAbove tArgShift shiftTupAbove shiftTFlat shiftTBlocks
+  shiftLabelsTFlat shiftLabelsTBlocks)
 
 /-- Bind an operand tuple evaluated at depth `d` via `.copy` instructions before `body`. -/
 @[expose] def letBindTup {rs : List Ty} :
@@ -444,29 +411,6 @@ with an entry bounds guard. -/
   .group (sig := [[i64]]) (.cons wb .nil) kCheck
 
 /-! ## Extended `u32`/multi-store constant-fill widening & order-preserving unrolling -/
-
-mutual
-/-- Shift free de Bruijn label indices `≥ dl` by `+nl` inside a `TFlat` term. -/
-@[expose] def shiftLabelsTFlat (dl nl : Nat) : {rs : List Ty} → TFlat rs → TFlat rs
-  | _, .let_ op k => .let_ op (shiftLabelsTFlat dl nl k)
-  | _, .load t a k => .load t a (shiftLabelsTFlat dl nl k)
-  | _, .store v a k => .store v a (shiftLabelsTFlat dl nl k)
-  | _, .call f bs args k => .call f bs args (shiftLabelsTFlat dl nl k)
-  | _, .jnz c t e => .jnz c (shiftLabelsTFlat dl nl t) (shiftLabelsTFlat dl nl e)
-  | _, .jump j args => .jump (if j >= dl then j + nl else j) args
-  | _, .ret vs => .ret vs
-  | _, .exit f args => .exit f args
-  | _, .hlt => .hlt
-  | _, .group (sig := sig) bs k =>
-    .group (shiftLabelsTBlocks (dl + sig.length) nl bs)
-      (shiftLabelsTFlat (dl + sig.length) nl k)
-
-/-- Block-list companion of `shiftLabelsTFlat`. -/
-@[expose] def shiftLabelsTBlocks (dl nl : Nat) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
-  | _, .nil => .nil
-  | _, .cons b bs => .cons (shiftLabelsTFlat dl nl b) (shiftLabelsTBlocks dl nl bs)
-end
 
 mutual
 /-- True iff `tf` contains at least one `.store` instruction. -/

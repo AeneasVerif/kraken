@@ -186,6 +186,8 @@ private def fmtOpCodeStr {sig rs : List Ty} : OpCode sig rs → String
   | .srem n => s!".srem {n}"
   | .udiv0 n => s!".udiv0 {n}"
   | .sdiv0 n => s!".sdiv0 {n}"
+  | .urem0 n => s!".urem0 {n}"
+  | .srem0 n => s!".srem0 {n}"
   | .mkpair a b => s!".mkpair {fmtTyStr a} {fmtTyStr b}"
   | .unpair a b => s!".unpair {fmtTyStr a} {fmtTyStr b}"
   | .bitcast t u _ => s!".bitcast {fmtTyStr t} {fmtTyStr u} rfl"
