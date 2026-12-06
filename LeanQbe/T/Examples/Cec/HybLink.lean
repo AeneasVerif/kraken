@@ -18,7 +18,7 @@ public import LeanQbe.T.Examples.Cec.Src.HybModule
 public import LeanQbe.T.Examples.Cec.Proofs.HybFull
 public import LeanQbe.T.Examples.Cec.Proofs.BvLink
 public import LeanQbe.T.Examples.Cec.Proofs.FullNv
-import LeanQbe.T.Examples.Cec.HybSlab
+import LeanQbe.T.NvKit.InterpPin
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
@@ -75,7 +75,7 @@ open LeanQbe.T.Examples.Cec.Proofs.Full
 open LeanQbe.T.Examples.Cec.Proofs.BvLink
 open LeanQbe.T.Examples.Cec.Proofs.HybFull
 open LeanQbe.T.Examples.Cec.Proofs.FullNv
-open LeanQbe.T.Examples.Cec.HybSlab
+open LeanQbe.T.NvKit
 
 /-! ## 1. `baHostMod` Exact `bv_hash_pair` Environment Extension (`baFullEnvX`) -/
 
@@ -427,6 +427,54 @@ private theorem ofTable_elim_nodup {tbl : List SpecEntry} {e : SpecEntry}
     · have hne : e'.name ≠ e.name := fun h' => hnd.1 (h' ▸ List.mem_map_of_mem hmem)
       exact ih hmem hnd.2 ((Env.ofTable_cons_ne hne _ _ _ _).mp h)
 
+mutual
+private theorem expr_callsOk_mono {s₁ s₂ : List SigEntry} {ex : List Sym}
+    (hsub : ∀ x ∈ s₁, x ∈ s₂) {rs : List Ty} :
+    (e : Expr (fun _ => Unit) (fun _ => Unit) rs) → e.callsOk s₁ ex → e.callsOk s₂ ex
+  | .let_ _ k, hc => expr_callsOk_mono hsub (k (Tup.units _)) hc
+  | .load _ _ k, hc => expr_callsOk_mono hsub (k ()) hc
+  | .store _ _ k, hc => expr_callsOk_mono hsub k hc
+  | .call _ _ k, hc => ⟨hsub _ hc.1, expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
+  | .jnz _ t e, hc => ⟨expr_callsOk_mono hsub t hc.1, expr_callsOk_mono hsub e hc.2⟩
+  | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
+  | .exit _ _, hc => hc
+  | .group bodies k, hc =>
+    ⟨blocks_callsOk_mono hsub (bodies (Tup.units _)) hc.1,
+     expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
+
+private theorem blocks_callsOk_mono {s₁ s₂ : List SigEntry} {ex : List Sym}
+    (hsub : ∀ x ∈ s₁, x ∈ s₂) {rs : List Ty} :
+    {sig : List (List Ty)} → (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) →
+    bs.callsOk s₁ ex → bs.callsOk s₂ ex
+  | _, .nil, _ => trivial
+  | _, .cons b bs, hc =>
+    ⟨expr_callsOk_mono hsub (b (Tup.units _)) hc.1, blocks_callsOk_mono hsub bs hc.2⟩
+end
+
+private theorem filter_split_exists {α : Type _} (p : α → Bool) :
+    ∀ {xs pre' post' : List α} {a : α},
+      xs.filter p = pre' ++ a :: post' →
+      ∃ pre post, xs = pre ++ a :: post ∧ pre.filter p = pre'
+  | [], pre', _, _, h => by cases pre' <;> simp at h
+  | x :: xs, pre', post', a, h => by
+    simp only [List.filter_cons] at h
+    cases hx : p x with
+    | false =>
+      simp only [hx, Bool.false_eq_true, ↓reduceIte] at h
+      obtain ⟨pre, post, hxs, hpre⟩ := filter_split_exists p h
+      exact ⟨x :: pre, post, by rw [hxs]; rfl, by simp [hx, hpre]⟩
+    | true =>
+      simp only [hx, ↓reduceIte] at h
+      cases pre' with
+      | nil =>
+        simp only [List.nil_append, List.cons.injEq] at h
+        exact ⟨[], xs, by rw [h.1]; rfl, rfl⟩
+      | cons y ys =>
+        simp only [List.cons_append, List.cons.injEq] at h
+        obtain ⟨pre, post, hxs, hpre⟩ := filter_split_exists p h.2
+        exact ⟨x :: pre, post, by rw [hxs]; rfl,
+          by rw [List.filter_cons, hx]; simp only [↓reduceIte, h.1, hpre]⟩
+
 /-- Deduplicating `u64_mul128` out of `K` preserves `ModuleOk Kissat.Proofs.Full.fullEnv`. -/
 theorem kissatNoMul128_moduleOk (K : Module)
     (hOk : ModuleOk Kissat.Proofs.Full.fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
@@ -448,7 +496,7 @@ theorem kissatNoMul128_moduleOk (K : Module)
     refine ⟨hfnOk.1, ?_, hfnOk.2.2⟩
     have hcalls0 : fn.callsOk (pre.map Fn.sig) [] := by
       simpa only [hExt, hEx, List.map_nil, List.append_nil] using hfnOk.2.1
-    refine HybSlab.expr_callsOk_mono (fun s hs => ?_) _ hcalls0
+    refine expr_callsOk_mono (fun s hs => ?_) _ hcalls0
     obtain ⟨g, hgPre, rfl⟩ := List.mem_map.mp hs
     by_cases hnm : g.name = "u64_mul128"
     · apply List.mem_append_right
@@ -1119,36 +1167,38 @@ theorem nvHybCexMem_sep :
 
 /-! ## 7. Kernel-Verified Hybrid `NV-1` Accepting (`ret = 20`) & CEX (`ret = 10`) -/
 
-private def cecHybFlatTbl : List HybFlatEntry :=
-  hybReifyFns cecHybModule.fns
+private def cecHybFlatTbl : List TFlatFn :=
+  reifyFns cecHybModule.fns
 
-private def nvHybAcceptSlab : HybSlab :=
+private def nvHybAcceptSlab : SlabMem :=
   { base := nvWorkPtr
+  , depth := 10
   , len := 768
   , tree :=
-      HybBTree.setBytesAux 10
-        (HybBTree.setBytesAux 10
-          (HybBTree.setBytesAux 10 (HybBTree.zero 10) 640 nvProbBs)
+      BTree.setBytesAux 10
+        (BTree.setBytesAux 10
+          (BTree.setBytesAux 10 (BTree.zero 10) 640 nvProbBs)
           696 nvHybDescBytes)
         744 nvHybVmBytes }
 
-private def nvHybCexSlab : HybSlab :=
+private def nvHybCexSlab : SlabMem :=
   { base := nvWorkPtr
+  , depth := 10
   , len := 768
   , tree :=
-      HybBTree.setBytesAux 10
-        (HybBTree.setBytesAux 10
-          (HybBTree.setBytesAux 10
-            (HybBTree.setBytesAux 10 (HybBTree.zero 10) 640 nvBadProbBs)
+      BTree.setBytesAux 10
+        (BTree.setBytesAux 10
+          (BTree.setBytesAux 10
+            (BTree.setBytesAux 10 (BTree.zero 10) 640 nvBadProbBs)
             668 nvCexHintsBs)
           696 nvHybDescBytes)
         744 nvHybVmBytes }
 
 private theorem nvHybAcceptSlab_rel : nvHybAcceptSlab.Rel nvHybMem := by
-  have hwf0 := HybBTree.zero_wf 10
-  have hwf1 := HybBTree.setBytesAux_wf hwf0 640 nvProbBs
-  have hwf2 := HybBTree.setBytesAux_wf hwf1 696 nvHybDescBytes
-  refine ⟨by decide, HybBTree.setBytesAux_wf hwf2 744 nvHybVmBytes, fun p => ?_⟩
+  have hwf0 := BTree.zero_wf 10
+  have hwf1 := BTree.setBytesAux_wf hwf0 640 nvProbBs
+  have hwf2 := BTree.setBytesAux_wf hwf1 696 nvHybDescBytes
+  refine ⟨by decide, by decide, BTree.setBytesAux_wf hwf2 744 nvHybVmBytes, fun p => ?_⟩
   have hl_w : nvWorkBs.length = 640 := List.length_replicate
   have hl_p : nvProbBs.length = 28 := rfl
   have hl_pad : nvHybPad28.length = 28 := List.length_replicate
@@ -1163,52 +1213,54 @@ private theorem nvHybAcceptSlab_rel : nvHybAcceptSlab.Rel nvHybMem := by
     rw [nvHybSlabBytes, List.length_append, h3, hl_v]
   dsimp only [nvHybMem]
   rw [get?_At nvHybSlabBytes nvWorkPtr p (by rw [hlen]; decide)]
-  rw [show nvHybAcceptSlab.base = nvWorkPtr from rfl, show nvHybAcceptSlab.len = 768 from rfl]
+  rw [show nvHybAcceptSlab.base = nvWorkPtr from rfl,
+    show nvHybAcceptSlab.depth = 10 from rfl,
+    show nvHybAcceptSlab.len = 768 from rfl]
   suffices h : ∀ idx : Nat,
       nvHybSlabBytes[idx]? =
-        if idx < 768 then some (HybBTree.get 10 nvHybAcceptSlab.tree idx) else none from h _
+        if idx < 768 then some (BTree.get 10 nvHybAcceptSlab.tree idx) else none from h _
   intro idx
   by_cases hlt : idx < 768
   · simp only [hlt, ↓reduceIte, nvHybSlabBytes, nvHybAcceptSlab]
     by_cases h744 : idx < 744
     · rw [List.getElem?_append_left (by omega),
-        HybBTree.get_setBytesAux_out hwf2 (by rw [hl_v]; decide) (by omega) (Or.inl h744)]
+        BTree.get_setBytesAux_out hwf2 (by rw [hl_v]; decide) (by omega) (Or.inl h744)]
       by_cases h696 : idx < 696
       · rw [List.getElem?_append_left (by omega),
-          HybBTree.get_setBytesAux_out hwf1 (by rw [hl_d]; decide) (by omega) (Or.inl h696)]
+          BTree.get_setBytesAux_out hwf1 (by rw [hl_d]; decide) (by omega) (Or.inl h696)]
         by_cases h668 : idx < 668
         · rw [List.getElem?_append_left (by omega)]
           by_cases h640 : idx < 640
           · rw [List.getElem?_append_left (by omega), nvWorkBs, List.getElem?_replicate]
             simp only [h640, ↓reduceIte]
-            rw [HybBTree.get_setBytesAux_out hwf0 (by rw [hl_p]; decide) (by omega) (Or.inl h640),
-              HybBTree.get_zero]
+            rw [BTree.get_setBytesAux_out hwf0 (by rw [hl_p]; decide) (by omega) (Or.inl h640),
+              BTree.get_zero]
           · rw [List.getElem?_append_right (by omega), hl_w, List.getElem?_eq_getElem (by omega)]
-            have hB := HybBTree.get_setBytesAux_in hwf0 (off := 640) (k := idx - 640)
+            have hB := BTree.get_setBytesAux_in hwf0 (off := 640) (k := idx - 640)
               (bs := nvProbBs) (by rw [hl_p]; decide) (by omega)
             rw [show 640 + (idx - 640) = idx by omega] at hB; rw [hB]
         · rw [List.getElem?_append_right (by omega), h1, nvHybPad28, List.getElem?_replicate]
           simp only [show idx - 668 < 28 by omega, ↓reduceIte]
-          rw [HybBTree.get_setBytesAux_out hwf0 (by rw [hl_p]; decide) (by omega)
-            (Or.inr (by rw [hl_p]; omega)), HybBTree.get_zero]
+          rw [BTree.get_setBytesAux_out hwf0 (by rw [hl_p]; decide) (by omega)
+            (Or.inr (by rw [hl_p]; omega)), BTree.get_zero]
       · rw [List.getElem?_append_right (by omega), h2, List.getElem?_eq_getElem (by omega)]
-        have hB := HybBTree.get_setBytesAux_in hwf1 (off := 696) (k := idx - 696)
+        have hB := BTree.get_setBytesAux_in hwf1 (off := 696) (k := idx - 696)
           (bs := nvHybDescBytes) (by rw [hl_d]; decide) (by omega)
         rw [show 696 + (idx - 696) = idx by omega] at hB; rw [hB]
     · rw [List.getElem?_append_right (by omega), h3, List.getElem?_eq_getElem (by omega)]
-      have hB := HybBTree.get_setBytesAux_in hwf2 (off := 744) (k := idx - 744)
+      have hB := BTree.get_setBytesAux_in hwf2 (off := 744) (k := idx - 744)
         (bs := nvHybVmBytes) (by rw [hl_v]; decide) (by omega)
       rw [show 744 + (idx - 744) = idx by omega] at hB; rw [hB]
   · simp only [hlt, ↓reduceIte]; exact List.getElem?_eq_none (by omega)
 
 private theorem nvHybCexSlab_rel : nvHybCexSlab.Rel nvHybCexMem := by
-  have hwf0 := HybBTree.zero_wf 10
-  have hwf1 := HybBTree.setBytesAux_wf hwf0 640 nvBadProbBs
-  have hwf2 := HybBTree.setBytesAux_wf hwf1 668 nvCexHintsBs
-  have hwf3 := HybBTree.setBytesAux_wf hwf2 696 nvHybDescBytes
-  have hwf4 : HybBTree.Wf 10 nvHybCexSlab.tree := by
-    dsimp only [nvHybCexSlab]; exact HybBTree.setBytesAux_wf hwf3 744 nvHybVmBytes
-  refine ⟨by decide, hwf4, fun p => ?_⟩
+  have hwf0 := BTree.zero_wf 10
+  have hwf1 := BTree.setBytesAux_wf hwf0 640 nvBadProbBs
+  have hwf2 := BTree.setBytesAux_wf hwf1 668 nvCexHintsBs
+  have hwf3 := BTree.setBytesAux_wf hwf2 696 nvHybDescBytes
+  have hwf4 : BTree.Wf 10 nvHybCexSlab.tree := by
+    dsimp only [nvHybCexSlab]; exact BTree.setBytesAux_wf hwf3 744 nvHybVmBytes
+  refine ⟨by decide, by decide, hwf4, fun p => ?_⟩
   have hl_w : nvWorkBs.length = 640 := List.length_replicate
   have hl_p : nvBadProbBs.length = 28 := rfl
   have hl_h : nvCexHintsBs.length = 24 := rfl
@@ -1227,50 +1279,52 @@ private theorem nvHybCexSlab_rel : nvHybCexSlab.Rel nvHybCexMem := by
     rw [nvHybCexSlabBytes, List.length_append, h4, hl_v]
   dsimp only [nvHybCexMem]
   rw [get?_At nvHybCexSlabBytes nvWorkPtr p (by rw [hlen]; decide)]
-  rw [show nvHybCexSlab.base = nvWorkPtr from rfl, show nvHybCexSlab.len = 768 from rfl]
+  rw [show nvHybCexSlab.base = nvWorkPtr from rfl,
+    show nvHybCexSlab.depth = 10 from rfl,
+    show nvHybCexSlab.len = 768 from rfl]
   suffices h : ∀ idx : Nat,
       nvHybCexSlabBytes[idx]? =
-        if idx < 768 then some (HybBTree.get 10 nvHybCexSlab.tree idx) else none from h _
+        if idx < 768 then some (BTree.get 10 nvHybCexSlab.tree idx) else none from h _
   intro idx
   by_cases hlt : idx < 768
   · simp only [hlt, ↓reduceIte, nvHybCexSlabBytes, nvHybCexSlab]
     by_cases h744 : idx < 744
     · rw [List.getElem?_append_left (by omega),
-        HybBTree.get_setBytesAux_out hwf3 (by rw [hl_v]; decide) (by omega) (Or.inl h744)]
+        BTree.get_setBytesAux_out hwf3 (by rw [hl_v]; decide) (by omega) (Or.inl h744)]
       by_cases h696 : idx < 696
       · rw [List.getElem?_append_left (by omega),
-          HybBTree.get_setBytesAux_out hwf2 (by rw [hl_d]; decide) (by omega) (Or.inl h696)]
+          BTree.get_setBytesAux_out hwf2 (by rw [hl_d]; decide) (by omega) (Or.inl h696)]
         by_cases h692 : idx < 692
         · rw [List.getElem?_append_left (by omega)]
           by_cases h668 : idx < 668
           · rw [List.getElem?_append_left (by omega),
-              HybBTree.get_setBytesAux_out hwf1 (by rw [hl_h]; decide) (by omega) (Or.inl h668)]
+              BTree.get_setBytesAux_out hwf1 (by rw [hl_h]; decide) (by omega) (Or.inl h668)]
             by_cases h640 : idx < 640
             · rw [List.getElem?_append_left (by omega), nvWorkBs, List.getElem?_replicate]
               simp only [h640, ↓reduceIte]
-              rw [HybBTree.get_setBytesAux_out hwf0 (by rw [hl_p]; decide) (by omega)
-                (Or.inl h640), HybBTree.get_zero]
+              rw [BTree.get_setBytesAux_out hwf0 (by rw [hl_p]; decide) (by omega)
+                (Or.inl h640), BTree.get_zero]
             · rw [List.getElem?_append_right (by omega), hl_w, List.getElem?_eq_getElem (by omega)]
-              have hB := HybBTree.get_setBytesAux_in hwf0 (off := 640) (k := idx - 640)
+              have hB := BTree.get_setBytesAux_in hwf0 (off := 640) (k := idx - 640)
                 (bs := nvBadProbBs) (by rw [hl_p]; decide) (by omega)
               rw [show 640 + (idx - 640) = idx by omega] at hB; rw [hB]
           · rw [List.getElem?_append_right (by omega), h1, List.getElem?_eq_getElem (by omega)]
-            have hB := HybBTree.get_setBytesAux_in hwf1 (off := 668) (k := idx - 668)
+            have hB := BTree.get_setBytesAux_in hwf1 (off := 668) (k := idx - 668)
               (bs := nvCexHintsBs) (by rw [hl_h]; decide) (by omega)
             rw [show 668 + (idx - 668) = idx by omega] at hB; rw [hB]
         · rw [List.getElem?_append_right (by omega), h2, nvHybPad4, List.getElem?_replicate]
           simp only [show idx - 692 < 4 by omega, ↓reduceIte]
-          rw [HybBTree.get_setBytesAux_out hwf1 (by rw [hl_h]; decide) (by omega)
+          rw [BTree.get_setBytesAux_out hwf1 (by rw [hl_h]; decide) (by omega)
               (Or.inr (by rw [hl_h]; omega)),
-            HybBTree.get_setBytesAux_out hwf0 (by rw [hl_p]; decide) (by omega)
+            BTree.get_setBytesAux_out hwf0 (by rw [hl_p]; decide) (by omega)
               (Or.inr (by rw [hl_p]; omega)),
-            HybBTree.get_zero]
+            BTree.get_zero]
       · rw [List.getElem?_append_right (by omega), h3, List.getElem?_eq_getElem (by omega)]
-        have hB := HybBTree.get_setBytesAux_in hwf2 (off := 696) (k := idx - 696)
+        have hB := BTree.get_setBytesAux_in hwf2 (off := 696) (k := idx - 696)
           (bs := nvHybDescBytes) (by rw [hl_d]; decide) (by omega)
         rw [show 696 + (idx - 696) = idx by omega] at hB; rw [hB]
     · rw [List.getElem?_append_right (by omega), h4, List.getElem?_eq_getElem (by omega)]
-      have hB := HybBTree.get_setBytesAux_in hwf3 (off := 744) (k := idx - 744)
+      have hB := BTree.get_setBytesAux_in hwf3 (off := 744) (k := idx - 744)
         (bs := nvHybVmBytes) (by rw [hl_v]; decide) (by omega)
       rw [show 744 + (idx - 744) = idx by omega] at hB; rw [hB]
   · simp only [hlt, ↓reduceIte]; exact List.getElem?_eq_none (by omega)
@@ -1278,7 +1332,7 @@ private theorem nvHybCexSlab_rel : nvHybCexSlab.Rel nvHybCexMem := by
 private def runHybSlabAccept : Option (BitVec 64) :=
   let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
     (nvProbPtr, nvProbLen, nvHintsPtr, nvHintsLen, nvHybVmCtx, nvHybDescPtr, ())
-  match interpHybSlab cecHybFlatTbl 500 [] (pushTup args [])
+  match interp cecHybFlatTbl 500 [] (pushTup args [])
       (reifyFunc Src.ArtBridge.cec_check_bytes_hybrid_body) nvHybAcceptSlab with
   | some ((r, ()), _) => some r
   | none => none
@@ -1286,7 +1340,7 @@ private def runHybSlabAccept : Option (BitVec 64) :=
 private def runHybSlabCex : Option (BitVec 64) :=
   let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
     (nvProbPtr, nvProbLen, nvHintsPtr, nvCexHintsLen, nvHybVmCtx, nvHybDescPtr, ())
-  match interpHybSlab cecHybFlatTbl 500 [] (pushTup args [])
+  match interp cecHybFlatTbl 500 [] (pushTup args [])
       (reifyFunc Src.ArtBridge.cec_check_bytes_hybrid_body) nvHybCexSlab with
   | some ((r, ()), _) => some r
   | none => none
@@ -1298,16 +1352,16 @@ private theorem runHybSlabCex_eq : runHybSlabCex = some cecSat64 := by
   t_kernel_rfl
 
 private theorem cecHybFlatTbl_sound_exec (Γguest : Env) :
-    HybTblSound (cecHybExecEnv Γguest) cecHybFlatTbl :=
-  hybTblSound_of_wp cecHybModule_wf fun _ hfn _ _ _ _ hG =>
+    TblSound (cecHybExecEnv Γguest) cecHybFlatTbl :=
+  tblSound_of_wp cecHybModule_wf fun _ hfn _ _ _ _ hG =>
     sccStep_wp_of_mem cecHybLinked_moduleOk.nodup Γguest (List.mem_append_right _ hfn) hG
 
 private theorem cecHybFlatTbl_sound_ofModule :
-    HybTblSound (Env.ofModule cecHybLinkedMod cecHybLinkedEnv) cecHybFlatTbl :=
-  hybTblSound_of_wp cecHybModule_wf fun _ hfn _ _ _ _ hG =>
+    TblSound (Env.ofModule cecHybLinkedMod cecHybLinkedEnv) cecHybFlatTbl :=
+  tblSound_of_wp cecHybModule_wf fun _ hfn _ _ _ _ hG =>
     cecHybLinked_moduleOk.ofModule.wp_mem (List.mem_append_right _ hfn) hG
 
-private theorem hybrid_nv_accept_of_tblSound {Γ : Env} (htbl : HybTblSound Γ cecHybFlatTbl) :
+private theorem hybrid_nv_accept_of_tblSound {Γ : Env} (htbl : TblSound Γ cecHybFlatTbl) :
     ∀ (Q : Post [i64]),
       Func.wp Γ Src.ArtBridge.cec_check_bytes_hybrid_body
         (nvProbPtr, nvProbLen, nvHintsPtr, nvHintsLen, nvHybVmCtx, nvHybDescPtr, ()) nvHybMem
@@ -1318,17 +1372,17 @@ private theorem hybrid_nv_accept_of_tblSound {Γ : Env} (htbl : HybTblSound Γ c
     (nvProbPtr, nvProbLen, nvHintsPtr, nvHintsLen, nvHybVmCtx, nvHybDescPtr, ())
   have hrun := runHybSlabAccept_eq
   dsimp only [runHybSlabAccept] at hrun
-  cases hs : interpHybSlab cecHybFlatTbl 500 [] (pushTup args [])
+  cases hs : interp cecHybFlatTbl 500 [] (pushTup args [])
       (reifyFunc Src.ArtBridge.cec_check_bytes_hybrid_body) nvHybAcceptSlab with
   | none => rw [hs] at hrun; cases hrun
   | some p =>
     rcases p with ⟨⟨r, ⟨⟩⟩, s'⟩
     rw [hs] at hrun; dsimp only at hrun; cases hrun
-    obtain ⟨m', _, hQ⟩ := interpHybSlab_func_wp_sound htbl Src.ArtBridge.cec_check_bytes_hybrid_wf
-      500 nvHybAcceptSlab_rel hwp hs
+    obtain ⟨m', _, hQ⟩ := wp_pin_of_interp_tbl htbl Src.ArtBridge.cec_check_bytes_hybrid_wf
+      nvHybAcceptSlab_rel hs hwp
     exact ⟨m', hQ⟩
 
-private theorem hybrid_nv_cex_of_tblSound {Γ : Env} (htbl : HybTblSound Γ cecHybFlatTbl) :
+private theorem hybrid_nv_cex_of_tblSound {Γ : Env} (htbl : TblSound Γ cecHybFlatTbl) :
     ∀ (Q : Post [i64]),
       Func.wp Γ Src.ArtBridge.cec_check_bytes_hybrid_body
         (nvProbPtr, nvProbLen, nvHintsPtr, nvCexHintsLen, nvHybVmCtx, nvHybDescPtr, ()) nvHybCexMem
@@ -1339,14 +1393,14 @@ private theorem hybrid_nv_cex_of_tblSound {Γ : Env} (htbl : HybTblSound Γ cecH
     (nvProbPtr, nvProbLen, nvHintsPtr, nvCexHintsLen, nvHybVmCtx, nvHybDescPtr, ())
   have hrun := runHybSlabCex_eq
   dsimp only [runHybSlabCex] at hrun
-  cases hs : interpHybSlab cecHybFlatTbl 500 [] (pushTup args [])
+  cases hs : interp cecHybFlatTbl 500 [] (pushTup args [])
       (reifyFunc Src.ArtBridge.cec_check_bytes_hybrid_body) nvHybCexSlab with
   | none => rw [hs] at hrun; cases hrun
   | some p =>
     rcases p with ⟨⟨r, ⟨⟩⟩, s'⟩
     rw [hs] at hrun; dsimp only at hrun; cases hrun
-    obtain ⟨m', _, hQ⟩ := interpHybSlab_func_wp_sound htbl Src.ArtBridge.cec_check_bytes_hybrid_wf
-      500 nvHybCexSlab_rel hwp hs
+    obtain ⟨m', _, hQ⟩ := wp_pin_of_interp_tbl htbl Src.ArtBridge.cec_check_bytes_hybrid_wf
+      nvHybCexSlab_rel hs hwp
     exact ⟨m', hQ⟩
 
 /-- Hybrid `NV-1` (accept, `ret = 20#64`): through the empty-hints → `cec_run_ctx` path of

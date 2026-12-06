@@ -58,9 +58,6 @@ open LeanQbe.T.Examples.Vibesat.Src.Search
 open LeanQbe.T.Examples.Vibesat.Proofs.Full
 open LeanQbe.T.Examples.Vibesat.DetReloc
 
-private theorem u64_eq_of_bv64 {x : UInt64} {y : BitVec 64} (h : x.toBitVec = y) :
-    x = UInt64.ofBitVec y :=
-  congrArg UInt64.ofBitVec h
 
 /-! ## 1. Well-Formedness, Signatures & Structural Facts -/
 
@@ -161,24 +158,6 @@ public theorem vibesatSolveBytesExtern_sig_mem_linked (topoMod : Module) :
   exact List.mem_append_right _ vibesat_solve_bytes_mem_entry
 
 /-! ## 2. Arithmetic & Core Pass-Through WP Proof (`vibesat_solve_fi_wp_pass`) -/
-
-private theorem bv64_sub16_ofNat {n : Nat} (h16 : 16 ≤ n) (hlt : n < 2 ^ 64) :
-    BitVec.ofNat 64 n - 16#64 = BitVec.ofNat 64 (n - 16) := by
-  apply BitVec.eq_of_toNat_eq
-  have hn : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  have hle : (16#64 : BitVec 64) ≤ BitVec.ofNat 64 n :=
-    BitVec.le_def.mpr (by rw [hn]; exact h16)
-  rw [BitVec.toNat_sub_of_le hle, hn, show (16#64 : BitVec 64).toNat = 16 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_sub_pad_of_le {po n : BitVec 64}
-    (hfit : po.toNat + n.toNat < 2 ^ 64) (hle : (fiAlign64Bv po - po).toNat ≤ n.toNat) :
-    n - (fiAlign64Bv po - po) = BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) := by
-  have hsub := fiAlign64Bv_sub_toNat_of_le hfit hle
-  have hle_bv : fiAlign64Bv po - po ≤ n := BitVec.le_def.mpr hle
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le hle_bv, hsub, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by have := n.isLt; omega)]
 
 /-- Pass-through WP soundness for `vibesat_solve_fi_body` under any caller postcondition
 `(Q, X)` satisfied by early-return `0#64` (preserving `m`) and by the aligned inner
@@ -429,13 +408,6 @@ public theorem vibesatFiLinked_moduleOk {wm : WModule} (hv : validateModule wm =
     xs m Q X (vibesatHostEnv_le_full topoMod _ _ _ xs m Q X h)
 
 /-! ## 4. Canonical `FI6`-Ready Base-0 `Spec6At`, `Verified6` & `runFastInterp*` Soundness -/
-
-private theorem fiCanon_po_n_fit {len1 len2 n : Nat} (hfit : len1 + len2 + n < 2 ^ 64) :
-    (fiPtrOut len1 len2).toNat + (BitVec.ofNat 64 n).toNat < 2 ^ 64 := by
-  unfold fiPtrOut
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega)]
-  exact hfit
 
 private theorem vibesatFiDualSpec_of_base0 (bs1 bs2 : List UInt8) (n : Nat)
     (hfit : bs1.length + bs2.length + n < 2 ^ 64) :

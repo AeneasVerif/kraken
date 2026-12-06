@@ -1152,7 +1152,7 @@ theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Modu
       have hm_d : (Eq (d'.At (workPtr + 2304#64)) ⋆
           (bytes inPtr cnfBytes ⋆ bytes workPtr wPre ⋆ bytes (workPtr + 2336#64) wPost2336))
           m_ph := by framecalc using hm_ph
-      rw [dimacs_At_cells' d' (workPtr + 2304#64)] at hm_d
+      rw [dimacs_At_cells d' (workPtr + 2304#64)] at hm_d
       exact ⟨_, by framecalc using hm_d⟩
     obtain ⟨_, hF⟩ := hcell
     exact loadVal_cell64 hF
@@ -1161,7 +1161,7 @@ theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Modu
       have hm_d : (Eq (d'.At (workPtr + 2304#64)) ⋆
           (bytes inPtr cnfBytes ⋆ bytes workPtr wPre ⋆ bytes (workPtr + 2336#64) wPost2336))
           m_ph := by framecalc using hm_ph
-      rw [dimacs_At_cells' d' (workPtr + 2304#64)] at hm_d
+      rw [dimacs_At_cells d' (workPtr + 2304#64)] at hm_d
       exact ⟨_, by framecalc using hm_d⟩
     obtain ⟨_, hF⟩ := hcell
     exact loadVal_cell64 hF

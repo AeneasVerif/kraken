@@ -46,11 +46,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
 
 /-! ## 1. Splitting `[32, 1152)` Header into Scalar Words vs `41` `R_DATA` Pointers -/
 
-private theorem eq_At_cell64 (a v : BitVec 64) :
-    Eq ((Int.toBytes 8 v.toInt).At a) = cell64 a v := by
-  change _ = Eq ((Int.toBytes 8 ((v.setWidth 64).toInt)).At a)
-  rw [BitVec.setWidth_eq]
-
 private theorem mem_union_iff (m₁ m₂ : Mem 64) (a : BitVec 64) :
     a ∈ m₁.union m₂ ↔ a ∈ m₁ ∨ a ∈ m₂ := by
   simp only [union_eq, Std.ExtHashMap.mem_iff_isSome_getElem?, Std.ExtHashMap.getElem?_union]
@@ -744,22 +739,6 @@ public theorem canonWorkInit_hdrRangeMem_false
   · rw [List.getElem?_eq_none (by simp only [List.length_take]; omega),
       List.getElem?_eq_none (by simp only [List.length_take]; omega)]
 
-public theorem dimacs_At_cells' (d : KissatDimacs) (p : BitVec 64) :
-    Eq (d.At p) = (cell64 p d.mv ⋆ cell64 (p + 8#64) d.nc ⋆
-      cell64 (p + 16#64) d.cur ⋆ cell64 (p + 24#64) d.val) := by
-  have h0 : d.toBytes = Int.toBytes 8 d.mv.toInt ++ Int.toBytes 8 d.nc.toInt ++
-      Int.toBytes 8 d.cur.toInt ++ Int.toBytes 8 d.val.toInt := by
-    simp only [KissatDimacs.toBytes, List.append_assoc]
-  change Eq (d.toBytes.At p) = _
-  rw [h0]
-  rw [Mem.At_append_sep _ _ p (by simp [Int.toBytes_length]),
-    Mem.At_append_sep _ _ p (by simp [Int.toBytes_length]),
-    Mem.At_append_sep _ _ p (by simp [Int.toBytes_length])]
-  simp only [List.length_append, Int.toBytes_length]
-  rw [show p + BitVec.ofNat 64 (8 + 8) = p + 16#64 from rfl,
-    show p + BitVec.ofNat 64 (8 + 8 + 8) = p + 24#64 from rfl]
-  simp only [eq_At_cell64]
-
 private theorem empty_union' (m : Mem 64) : (∅ : Mem 64).union m = m := by
   apply Std.ExtHashMap.ext_getElem?; intro a
   simp [union_eq, Std.ExtHashMap.getElem?_union]
@@ -867,7 +846,7 @@ public theorem initStateImpl_lockstep_fail
       Eq (hdrRangeMem hdr_addr bs_t 4 140 true) ⋆
       Eq (tail.At (hdr_addr + 1152#64))) (m_ph1.union m_r) :=
     unpack_pair_mem hm_ph_sep hm_r hdj_m
-  have hm_d_cells := sep_dimacs_to_mv hsep (dimacs_At_cells' d' hdr_addr)
+  have hm_d_cells := sep_dimacs_to_mv hsep (dimacs_At_cells d' hdr_addr)
   have hld_mv : loadVal (m_ph1.union m_r) i64 hdr_addr = some (BitVec.ofNat 64 mv) := by
     rw [← hdmv]; exact loadVal_cell (by decide : i64.bytes ≤ 2 ^ 64) hm_d_cells
   have hm_nc_cells := sep_mv_to_nc hm_d_cells
@@ -961,7 +940,7 @@ public theorem store_hdr_false_step {hdr_addr v : BitVec 64} {q : Nat}
 public theorem sep_pack_hdr_tail {C D F T Tl : Mem 64 → Prop} {m : Mem 64}
     (h : (C ⋆ D ⋆ F ⋆ T ⋆ Tl) m) : ((D ⋆ F ⋆ T) ⋆ (C ⋆ Tl)) m := sep_ac h
 
-private theorem hdrRangeMem_writeU64Slot_true {hdr_addr v : BitVec 64} {q₀ : Nat}
+public theorem hdrRangeMem_writeU64Slot_true {hdr_addr v : BitVec 64} {q₀ : Nat}
     {bs : List UInt8} (hq41 : q₀ ∉ fullHdrDataPtrQs) :
     hdrRangeMem hdr_addr bs 4 140 true =
       hdrRangeMem hdr_addr (writeU64Slot bs (8 * q₀) v) 4 140 true := by

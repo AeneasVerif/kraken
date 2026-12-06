@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.RelocBoundary
+import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Bitblast.Spec.Validate
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig
@@ -532,107 +533,6 @@ theorem interpFn_bbCore_to_mod {M : Module} (hnd : M.namesNodup)
     fuel [] (pushTup args []) (reifyFunc fn.body) m (.ok r m') h
     (by intro h'; cases h') (by intro h'; cases h')
 
-/-- Any terminating `.ok` execution of `interpFlat` frames an arbitrary disjoint heap `F`. -/
-theorem interpFlat_frame {M : Module} :
-    ∀ (fuel : Nat) {rs : List Ty} (ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t))
-      (tf : TFlat rs) {m_sub m : Mem 64} {F : Mem 64 → Prop} {r : Tup Val rs} {m_sub' : Mem 64},
-      (Eq m_sub ⋆ F) m →
-      interpFlat M fuel ls vs tf m_sub = .ok r m_sub' →
-      ∃ m', interpFlat M fuel ls vs tf m = .ok r m' ∧ (Eq m_sub' ⋆ F) m'
-  | 0, _, _, _, _, _, _, _, _, _, _, hrun => by cases hrun
-  | fuel + 1, _, ls, vs, tf, m_sub, m, F, r, m_sub', hF, hrun => by
-    cases tf with
-    | let_ op k =>
-      simp only [interpFlat] at hrun ⊢
-      cases hop : evalOp vs op with
-      | none => simp only [hop] at hrun; cases hrun
-      | some v => simp only [hop] at hrun ⊢; exact interpFlat_frame fuel ls _ k hF hrun
-    | load t a k =>
-      simp only [interpFlat] at hrun ⊢
-      cases ha : evalArg vs a with
-      | none => simp only [ha] at hrun; cases hrun
-      | some av =>
-        simp only [ha] at hrun ⊢
-        cases hl : loadVal m_sub t av with
-        | none => simp only [hl] at hrun; cases hrun
-        | some v =>
-          simp only [hl, loadVal_frame hF hl] at hrun ⊢
-          exact interpFlat_frame fuel ls _ k hF hrun
-    | store v a k =>
-      simp only [interpFlat] at hrun ⊢
-      cases hv : evalArg vs v with
-      | none => simp only [hv] at hrun; cases hrun
-      | some vv =>
-        simp only [hv] at hrun
-        cases ha : evalArg vs a with
-        | none => simp only [ha] at hrun; cases hrun
-        | some av =>
-          simp only [ha] at hrun; dsimp only at ⊢
-          cases hl : m_sub.loadInt av _ with
-          | none => rw [hl] at hrun; cases hrun
-          | some i =>
-            rw [hl] at hrun
-            obtain ⟨j, hj⟩ := storeOk_frame hF ⟨i, hl⟩
-            simp only [hj]
-            exact interpFlat_frame fuel ls vs k (storeMem_frame hF ⟨i, hl⟩ vv) hrun
-    | call f bs args k =>
-      simp only [interpFlat] at hrun ⊢
-      cases ha : evalArgs vs args with
-      | none => simp only [ha] at hrun; cases hrun
-      | some vargs =>
-        simp only [ha] at hrun ⊢
-        cases hl : lookupFn M f _ bs with
-        | none => simp only [hl] at hrun; cases hrun
-        | some calleeBody =>
-          simp only [hl] at hrun ⊢
-          cases hc : interpFlat M fuel [] (pushTup vargs []) (reifyFunc calleeBody) m_sub with
-          | outOfFuel => simp only [hc] at hrun; cases hrun
-          | ub => simp only [hc] at hrun; cases hrun
-          | exit _ _ _ => simp only [hc] at hrun; cases hrun
-          | ok rets m_sub'' =>
-            simp only [hc] at hrun
-            obtain ⟨m'', hc2, hF''⟩ :=
-              interpFlat_frame fuel [] (pushTup vargs []) (reifyFunc calleeBody) hF hc
-            simp only [hc2]
-            exact interpFlat_frame fuel ls _ _ hF'' hrun
-    | jnz c t e =>
-      simp only [interpFlat] at hrun ⊢
-      cases hc : evalArg vs c with
-      | none => simp only [hc] at hrun; cases hrun
-      | some b =>
-        simp only [hc] at hrun ⊢
-        cases b <;> exact interpFlat_frame fuel ls vs _ hF hrun
-    | jump j args =>
-      simp only [interpFlat] at hrun ⊢
-      cases ha : evalArgs vs args with
-      | none => simp only [ha] at hrun; cases hrun
-      | some vargs =>
-        simp only [ha] at hrun ⊢
-        cases hl : lookupLabel ls j with
-        | none => simp only [hl] at hrun; cases hrun
-        | some entry =>
-          rcases entry with ⟨ts', b, vs_tgt, ls_tgt⟩
-          simp only [hl] at hrun ⊢
-          cases hdec : listTyDecEq ts' _ with
-          | isFalse _ => simp only [hdec] at hrun; cases hrun
-          | isTrue _ =>
-            simp only [hdec] at hrun ⊢
-            exact interpFlat_frame fuel _ _ b hF hrun
-    | ret vs' =>
-      simp only [interpFlat] at hrun ⊢
-      cases ha : evalArgs vs vs' with
-      | none => simp only [ha] at hrun; cases hrun
-      | some rets =>
-        simp only [ha] at hrun ⊢; cases hrun
-        exact ⟨m, rfl, hF⟩
-    | exit f args =>
-      simp only [interpFlat] at hrun
-      cases ha : evalArgs vs args <;> simp [ha] at hrun
-    | hlt => cases hrun
-    | group bodies k =>
-      simp only [interpFlat] at hrun ⊢
-      exact interpFlat_frame fuel _ vs k hF hrun
-
 theorem interpModule_frame {M : Module} {fuel : Nat} {entry : Sym} {as rs : List Ty}
     {args : Tup Val as} {m_sub m : Mem 64} {F : Mem 64 → Prop} {r : Tup Val rs} {m_sub' : Mem 64}
     (hF : (Eq m_sub ⋆ F) m)
@@ -643,7 +543,7 @@ theorem interpModule_frame {M : Module} {fuel : Nat} {entry : Sym} {as rs : List
   | none => rw [hl] at hrun; cases hrun
   | some fnBody =>
     rw [hl] at hrun
-    exact interpFlat_frame fuel [] (pushTup args []) (reifyFunc fnBody) hF hrun
+    exact interpFlat_frame_sep hF hrun
 
 theorem env_ofModule_runEnv_frame {Γ : Env} {M : Module} (hnd : M.namesNodup)
     {fn : Fn} (hfn : fn ∈ M.fns) {xs : Tup Val fn.as} {m_sub m : Mem 64} {F : Mem 64 → Prop}
@@ -652,8 +552,7 @@ theorem env_ofModule_runEnv_frame {Γ : Env} {M : Module} (hnd : M.namesNodup)
     {Q : Post fn.rs} {X : XPost}
     (hQ : ∀ m', (Eq m_sub' ⋆ F) m' → Q r m') :
     Env.ofModule M (Γ.orRun M) fn.name fn.as fn.rs xs m Q X := by
-  obtain ⟨m', hrun', hF'⟩ :=
-    interpFlat_frame fuel [] (pushTup xs []) (reifyFunc fn.body) hF hrun
+  obtain ⟨m', hrun', hF'⟩ := interpFlat_frame_sep hF hrun
   refine ⟨List.mem_append_left _ (List.mem_map_of_mem hfn),
     Or.inr ⟨fn.body, fuel, .ok r m', lookupFn_of_mem hnd hfn, hrun', (by intro h; cases h),
       hQ m' hF'⟩⟩

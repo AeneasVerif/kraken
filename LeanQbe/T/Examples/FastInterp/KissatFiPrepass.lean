@@ -41,10 +41,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 
-private theorem u64_eq_of_bv64_prepass {x : UInt64} {y : BitVec 64} (h : x.toBitVec = y) :
-    x = UInt64.ofBitVec y :=
-  congrArg UInt64.ofBitVec h
-
 /-! ## 1. Parametric Kissat Dual IR-Prepass Wiring -/
 
 /-- Parametric IR-prepass module `fiPrepass plan (kissatFiModOfDual P)` for ANY `KissatDualPkg`
@@ -84,9 +80,9 @@ public theorem kissatFiOptDual_pkg_runFastInterpRc_sound (P : KissatDualPkg) (pl
   refine ⟨?_, fun h => h20 (congrArg UInt64.toBitVec h),
     fun h => h10 (congrArg UInt64.toBitVec h)⟩
   rcases hrcDom with h0' | h10' | h20'
-  · exact Or.inl (u64_eq_of_bv64_prepass h0')
-  · exact Or.inr (Or.inl (u64_eq_of_bv64_prepass h10'))
-  · exact Or.inr (Or.inr (u64_eq_of_bv64_prepass h20'))
+  · exact Or.inl (u64_eq_of_bv64 h0')
+  · exact Or.inr (Or.inl (u64_eq_of_bv64 h10'))
+  · exact Or.inr (Or.inr (u64_eq_of_bv64 h20'))
 
 /-! ## 2. FI-Tuned Kissat `InlPlan` (`kissatFiPlan`) & Concrete `455`-Fn Kissat -/
 
@@ -172,9 +168,9 @@ public theorem kissatFiOptDual_runFastInterpRc_sound {prog : Prog}
   refine ⟨?_, fun h => h20 (congrArg UInt64.toBitVec h),
     fun h => h10 (congrArg UInt64.toBitVec h)⟩
   rcases hrcDom with h0' | h10' | h20'
-  · exact Or.inl (u64_eq_of_bv64_prepass h0')
-  · exact Or.inr (Or.inl (u64_eq_of_bv64_prepass h10'))
-  · exact Or.inr (Or.inr (u64_eq_of_bv64_prepass h20'))
+  · exact Or.inl (u64_eq_of_bv64 h0')
+  · exact Or.inr (Or.inl (u64_eq_of_bv64 h10'))
+  · exact Or.inr (Or.inr (u64_eq_of_bv64 h20'))
 
 /-- Zero-copy `runFastInterpWith` dual SAT+UNSAT soundness on `kissatFiOptDualMod`. -/
 public theorem kissatFiOptDual_runFastInterpWith_sound {prog : Prog}
@@ -197,9 +193,9 @@ public theorem kissatFiOptDual_runFastInterpWith_sound {prog : Prog}
   refine ⟨?_, fun h => h20 (congrArg UInt64.toBitVec h),
     fun h => h10 (congrArg UInt64.toBitVec h)⟩
   rcases hrcDom with h0' | h10' | h20'
-  · exact Or.inl (u64_eq_of_bv64_prepass h0')
-  · exact Or.inr (Or.inl (u64_eq_of_bv64_prepass h10'))
-  · exact Or.inr (Or.inr (u64_eq_of_bv64_prepass h20'))
+  · exact Or.inl (u64_eq_of_bv64 h0')
+  · exact Or.inr (Or.inl (u64_eq_of_bv64 h10'))
+  · exact Or.inr (Or.inr (u64_eq_of_bv64 h20'))
 
 /-- Lazy builder for `fiPrepassNoInl kissatFiMod` (avoids eager `runtime_initialize` work). -/
 @[expose] public def mkKissatFiOptDualNoInlMod (_ : Unit := ()) : Module :=
@@ -233,8 +229,8 @@ public theorem kissatFiOptDualNoInl_runFastInterpRc_sound {M' : Module}
   refine ⟨?_, fun h => h20 (congrArg UInt64.toBitVec h),
     fun h => h10 (congrArg UInt64.toBitVec h)⟩
   rcases hrcDom with h0' | h10' | h20'
-  · exact Or.inl (u64_eq_of_bv64_prepass h0')
-  · exact Or.inr (Or.inl (u64_eq_of_bv64_prepass h10'))
-  · exact Or.inr (Or.inr (u64_eq_of_bv64_prepass h20'))
+  · exact Or.inl (u64_eq_of_bv64 h0')
+  · exact Or.inr (Or.inl (u64_eq_of_bv64 h10'))
+  · exact Or.inr (Or.inr (u64_eq_of_bv64 h20'))
 
 end LeanQbe.T.Examples.FastInterp

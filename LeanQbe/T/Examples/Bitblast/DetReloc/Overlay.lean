@@ -210,7 +210,7 @@ private theorem kissat_detOutcome_lift_kbMod
   obtain ⟨kworkOut, hko_len, hm_ko⟩ := region_sep_elim hrev
   have hm_fin_sub : (bytes dstart dbs ⋆ bytes workPtr kworkOut) res.2 := by
     rw [sep_comm]; exact hm_ko
-  have hfr_run := Kissat.DetReloc.interpFlat_frame hdj_fr hrun0
+  have hfr_run := interpFlat_frame hdj_fr hrun0
   rw [hu] at hfr_run
   have hdet_full : detOutcome kissatModule fnSolveBytes args m = (res.1, res.2.union m_fr) :=
     detOutcome_eq_of_interpFn hfr_run.2

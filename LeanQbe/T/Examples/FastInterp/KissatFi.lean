@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.FastInterp.Kit
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import Std.Sat.CNF.Basic
 public import LeanQbe.T.Frontend.C0.Elab
-meta import LeanQbe.T.Frontend.C0.Elab
+meta import LeanQbe.T.Examples.FastInterp.KitElab
 
 /-!
 # Kissat FastInterp Base-0 Thin Wrapper & Model Extraction (`FastInterp.KissatFi`)
@@ -40,22 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Solver
 
 /-! ## 1. Thin 6-Argument Base-0 C0 Wrapper (`kissat_solve_fi`) -/
 
-local elab "fastinterp_c0! " pfx:ident src:str : command =>
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitModule := false)
-
-fastinterp_c0! kissatFi "
-extern u64 kissat_solve_bytes(u64 cnf_ptr, u64 cnf_len, u64 work_ptr,
-                              u64 work_cap, u64 fuel);
-
-u64 kissat_solve_fi(u64 p1, u64 len1, u64 p2, u64 len2, u64 po, u64 n) {
-  if (len1 < 16ULL) { return 0ULL; }
-  u64 w = (po + 63ULL) & (~63ULL);
-  if (w - po > n) { return 0ULL; }
-  u64 fuel = *(u64 *)p1;
-  return kissat_solve_bytes(p1 + 16ULL, len1 - 16ULL, w, n - (w - po), fuel);
-}
-"
+fastinterp_wrap5_fuel_c0! kissatFi kissat_solve_fi kissat_solve_bytes
 
 /-! ## 2. Parametric Module Linking (`kissatFiModOf`) -/
 

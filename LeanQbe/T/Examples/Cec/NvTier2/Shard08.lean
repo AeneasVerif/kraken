@@ -94,12 +94,9 @@ private theorem shard21_eval :
 
 theorem shard21_run :
     USlabRun cecRawMod "kissat_parse_dimacs_body" [i64, i64] [i64]
-      shard21Args shard21In shard21Rets shard21Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [shard20Memo])
-    (fnId := 130) ?_ (by t_kernel_rfl) rfl shard21_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he; cases hsig; exact shard20_run
+      shard21Args shard21In shard21Rets shard21Out :=
+  USlabRun.of_interpUMemo_singleton cecTier2UTbl_compiles (e := shard20Memo)
+    rfl shard20_run (fnId := 130) (by t_kernel_rfl) rfl shard21_eval
 
 end
 

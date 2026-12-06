@@ -531,11 +531,11 @@ theorem compactCfgCompat_relocate {h h' : FullHdr} (δ_in δ_data : BitVec 64)
 
 /-! ## 3. Generic `MemRel` Stripping, Extraction & Transfer Helpers -/
 
-private theorem bv64_add_ofNat_assoc (b : BitVec 64) (m n : Nat) :
+public theorem bv64_add_ofNat_assoc (b : BitVec 64) (m n : Nat) :
     (b + BitVec.ofNat 64 m) + BitVec.ofNat 64 n = b + BitVec.ofNat 64 (m + n) := by
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
 
-private theorem kissatRelocCfg_numRegions : kissatRelocCfg.numRegions = 3 := rfl
+public theorem kissatRelocCfg_numRegions : kissatRelocCfg.numRegions = 3 := rfl
 
 private theorem fullM6HdrDesc_slotKind_ge288 {q : Nat} (hq : fullM6HdrDesc.slotKind q ≠ .scal) :
     288 ≤ q ∧ q < 432 := by
@@ -622,22 +622,6 @@ private theorem mem_At_inRegion {cfg : RelocCfg} {ρ : Placement} (_hV : ValidPl
   rcases hp with ⟨i, hi, rfl⟩
   rw [bv64_add_ofNat_assoc]
   exact ⟨off + i, by omega, rfl⟩
-
-private theorem toBytes8_ofBytes_ofInt' {bs : List UInt8} (hlen : bs.length = 8) :
-    Int.toBytes 8 (BitVec.ofInt 64 (Int.ofBytes bs)).toInt = bs := by
-  have h1 : Int.toBytes 8 (BitVec.ofInt 64 (Int.ofBytes bs)).toInt =
-      Int.toBytes 8 (Int.ofBytes bs) := by
-    rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := Int.ofBytes bs)]
-    congr 1
-    simp only [Int.take, BitVec.toInt_eq_msb_cond]
-    have hpos : (0 : Int) < 2 ^ 64 := by decide
-    have hx : ((BitVec.ofInt 64 (Int.ofBytes bs)).toNat : Int) =
-        Int.ofBytes bs % (2 ^ 64 : Int) := by
-      rw [BitVec.toNat_ofInt]
-      exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
-    rw [hx]
-    cases (BitVec.ofInt 64 (Int.ofBytes bs)).msb <;> omega
-  rw [h1, ← hlen, Int.toBytes_ofBytes_all]
 
 private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
@@ -1064,7 +1048,7 @@ theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRel
     have hi32 : i < 32 := KissatDimacs.toBytes_length d₂ ▸ hi
     have hbs2_eq : bs2 = Int.toBytes 8 d₂.cur.toInt := by
       rw [← hv2_eq]
-      exact (toBytes8_ofBytes_ofInt' (loadBytes_eq_some_iff.mp hbs2).1).symm
+      exact (toBytes8_ofBytes_ofInt (loadBytes_eq_some_iff.mp hbs2).1).symm
     by_cases h16 : 16 ≤ i ∧ i < 24
     · have ha : hp₂ + BitVec.ofNat 64 i =
           ρ₂.base 1 + BitVec.ofNat 64 (8 * 290) + BitVec.ofNat 64 (i - 16) := by

@@ -66,14 +66,9 @@ private theorem shard13_eval :
 `109,446` IR steps across 12 checkpointed shards + 1-step entry wrapper). -/
 theorem fullNvCdcl_run :
     USlabRun kissatModule "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
-      cdclUArgs cdclInitSlab [20] cdclOutSlab := by
-  refine USlabRun.of_interpUMemo cdclUTbl_compiles (cache := [shard12Memo]) (fnId := 453)
-    ?_ rfl rfl shard13_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he
-  cases hsig
-  exact shard12_run
+      cdclUArgs cdclInitSlab [20] cdclOutSlab :=
+  USlabRun.of_interpUMemo_singleton cdclUTbl_compiles (e := shard12Memo)
+    rfl shard12_run (fnId := 453) rfl rfl shard13_eval
 
 private theorem cdcl_out_base : cdclOutSlab.base = nvM6CnfPtr.toNat := by t_kernel_rfl
 private theorem cdcl_out_len : cdclOutSlab.len = 6230 := by t_kernel_rfl

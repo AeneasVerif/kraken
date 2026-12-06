@@ -69,14 +69,8 @@ private theorem shard3_eval :
 theorem shard3_run :
     USlabRun kissatModule "kissat_lucky" [i64] [i64]
       shard3Args shard3In shard3Rets shard3Out :=
-by
-  refine USlabRun.of_interpUMemo cdclUTbl_compiles
-    (cache := [shard2Memo]) (fnId := 208)
-    ?_ rfl rfl shard3_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl
-  · cases hsig; exact shard2_run
+  USlabRun.of_interpUMemo_singleton cdclUTbl_compiles (e := shard2Memo)
+    rfl shard2_run (fnId := 208) rfl rfl shard3_eval
 
 end
 

@@ -261,7 +261,7 @@ private theorem vibesat_earlyExit_moduleOk {wm : WModule} (hv : validateModule w
   · have hfnd := (List.nodup_append.mp hFull.nodup).1
     have hfn : fn ∈ (vibesatLinkedMod topoMod).fns := by rw [hsplit]; simp
     have heq : fn = fnVibesatSolveBytes :=
-      fn_eq_of_name_eq' hfnd hfn (fnVibesatSolveBytes_mem (topoMod := topoMod)) hnm'.symm
+      fn_eq_of_name_eq hfnd hfn (fnVibesatSolveBytes_mem (topoMod := topoMod)) hnm'.symm
     subst heq
     have hee := ofTable_extract
       (tbl := [⟨"vibesat_solve_bytes", [i64, i64, i64, i64, i64], [i64], earlyExitSpec, true⟩])

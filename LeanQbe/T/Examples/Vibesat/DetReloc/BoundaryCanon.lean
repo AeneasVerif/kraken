@@ -329,7 +329,7 @@ private theorem initWorkspace_step_of_initState_v
       refine ⟨fun _ => ?_, fun h => ?_⟩
       · c0_hstraight
         refine ⟨_, _, runEnv_call_intro (P := fun r' m'' => r' = () ∧ m'' = m_pt)
-            fnMem_tiers0' hti ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
+            fnMem_tiers0 hti ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
         rintro r' m'' ⟨rfl, rfl⟩; c0_hstraight; exact ⟨rfl, rfl⟩
       · dsimp only [Arg.val] at h; rw [ht_is] at h; cases h
     obtain ⟨f_iw, _, _, hiw_run, hok⟩ :=
@@ -371,8 +371,8 @@ private theorem run_tiers_init_of_hdr_v
       (fun _ m' => (wmMem false hdr_addr hd.switched
         (Spec.Tiers.m6InitExt hd.switched) ⋆ rf) m')
       (fun _ _ _ _ => False) :=
-    fullEnv_has_tiers_init' _ _ _ _ ⟨hd.switched, ew, rf, hew_len, hwm, fun m' hm' => hm'⟩
-  obtain ⟨hm'_ti, f_ti, hrun_ti⟩ := detOutcome_spec full_moduleOk rfl fnMem_tiers0' hwp_ti
+    fullEnv_has_tiers_init _ _ _ _ ⟨hd.switched, ew, rf, hew_len, hwm, fun m' hm' => hm'⟩
+  obtain ⟨hm'_ti, f_ti, hrun_ti⟩ := detOutcome_spec full_moduleOk rfl fnMem_tiers0 hwp_ti
   have hback : (Eq (hd.At hdr_addr) ⋆
       array64 (hdr_addr - 2304#64) (Spec.Tiers.m6InitExt hd.switched) ⋆ Eq m_rest)
       (detOutcome kissatModule Src.Tiers.fns[0] (hdr_addr, ())

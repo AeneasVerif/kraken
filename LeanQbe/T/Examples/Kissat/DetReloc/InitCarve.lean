@@ -344,7 +344,7 @@ private theorem fullHdr_at_addr_mem_iff {hd : FullHdr} {hp p : BitVec 64} :
   change p ∈ hd.toBytes.At hp ↔ _
   rw [mem_At_iff, fullHdrToBytes_eq_wordsToBytes, wordsToBytes_length, fullHdrWords_length]
 
-private theorem toBytes8_ofBytes_ofInt {bs : List UInt8} (hlen : bs.length = 8) :
+public theorem toBytes8_ofBytes_ofInt {bs : List UInt8} (hlen : bs.length = 8) :
     Int.toBytes 8 (BitVec.ofInt 64 (Int.ofBytes bs)).toInt = bs := by
   have h1 : Int.toBytes 8 (BitVec.ofInt 64 (Int.ofBytes bs)).toInt =
       Int.toBytes 8 (Int.ofBytes bs) := by

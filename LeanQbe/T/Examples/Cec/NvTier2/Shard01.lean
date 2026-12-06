@@ -112,10 +112,8 @@ private theorem shard1_eval :
 
 theorem shard1_run :
     USlabRun cecRawMod "cec_cone_refute_kitten" [i64, i32, i32, i32, i32, i64] [.bool]
-      shard1Args shard1In shard1Rets shard1Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [])
-    (fnId := 532) ?_ (by t_kernel_rfl) rfl shard1_eval
-  intro _ h; cases h
+      shard1Args shard1In shard1Rets shard1Out :=
+  USlabRun.of_interpUMemo_nil cecTier2UTbl_compiles (fnId := 532) (by t_kernel_rfl) rfl shard1_eval
 
 end
 

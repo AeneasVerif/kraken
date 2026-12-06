@@ -69,14 +69,9 @@ private theorem shard23_eval :
 `161,696` IR steps across 22 checkpointed shards). -/
 theorem fullBvCdcl_run :
     USlabRun kbRawMod "bv_solve_bytes" [i64, i64, i64, i64, i64] [i64]
-      bvCdclUArgs bvCdclInitSlab [20] bvCdclOutSlab := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [shard22Memo]) (fnId := 517)
-    ?_ (by t_kernel_rfl) rfl shard23_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he
-  cases hsig
-  exact shard22_run
+      bvCdclUArgs bvCdclInitSlab [20] bvCdclOutSlab :=
+  USlabRun.of_interpUMemo_singleton bvCdclUTbl_compiles (e := shard22Memo)
+    rfl shard22_run (fnId := 517) (by t_kernel_rfl) rfl shard23_eval
 
 private theorem bvCdcl_out_base : bvCdclOutSlab.base = bvCdclProgPtr.toNat := by t_kernel_rfl
 private theorem bvCdcl_out_len : bvCdclOutSlab.len = 8376 := by t_kernel_rfl
@@ -225,11 +220,7 @@ theorem kbPlanMod_moduleOk_uSlabRunEnv {Γ₀ : Env} (hK : ModuleOk Γ₀ kissat
   have hndRaw : (kbRawMod.fns.map Fn.name).Nodup := kbRawMod_fns_nodup hK
   have hwpRaw := uSlabRunEnv_wp_of_mem hndRaw (fun _ _ _ _ _ _ _ h => h)
   have hOkK : ModuleOk (uSlabRunEnv kbRawMod) kissatModule :=
-    ⟨hK.nodup, fun pre fn post hsp =>
-      have h0 := hK.fnsOk pre fn post hsp
-      ⟨h0.1, h0.2.1, fun xs m Q X hu =>
-        hwpRaw fn (List.mem_append_left _ (hsp ▸ List.mem_append_right _ List.mem_cons_self))
-          xs m Q X hu⟩⟩
+    ModuleOk.of_subMod_uSlabRunEnv hndRaw hK (fun _ hfn => List.mem_append_left _ hfn)
   have hOkKInl : ModuleOk (uSlabRunEnv kbRawMod) (kissatModule.inlinePlan plan) :=
     Module.inlinePlan_ok plan hOkK
   have hOkB : ModuleOk (uSlabRunEnv kbRawMod) bitblastModule :=

@@ -174,7 +174,7 @@ public theorem kissat_solve_bytes_fuel0_eq
     · have hfnd : (kissatModule.fns.map Fn.name).Nodup :=
         (List.nodup_append.mp full_moduleOk.nodup).1
       have hfn : fn ∈ kissatModule.fns := by rw [hsplit]; simp
-      obtain rfl := fn_eq_of_name_eq' hfnd hfn fnSolveBytesSeeded_mem hnm.symm
+      obtain rfl := fn_eq_of_name_eq hfnd hfn fnSolveBytesSeeded_mem hnm.symm
       have hlt := ofTable_extract (tbl := fuel0Tbl) (e := fuel0Entry)
         List.mem_cons_self hnd rfl hxf (Or.inl ⟨⟨hnm, has, hrs⟩, hc⟩)
       rcases xs with ⟨_, _, _, _, fl, _, ⟨⟩⟩
@@ -460,11 +460,6 @@ public theorem solveBytes_eq_of_iw_eq
     interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnSolveBytes_mem hwp_sb1
   rw [detOutcome_eq_of_interpFn h1, detOutcome_eq_of_interpFn hsb₂, hok1.1, hok1.2]
 
-public theorem fnMem_tiers0' : Src.Tiers.fns[0] ∈ kissatModule.fns := by
-  rw [kissatModule_fns]; unfold kissatFns
-  refine List.mem_append_left _ (List.mem_append_left _ ?_)
-  simp [List.getElem_mem]
-
 public theorem fullEnv_has_init_state :
     fullEnv.Has "kissat_init_state" Spec.Internal.kissatInitStateSpec :=
   Env.Sat.has fullEnv_sat_internal
@@ -472,10 +467,6 @@ public theorem fullEnv_has_init_state :
       Spec.Internal.kissatInitStateSpec, true⟩)
     (by simp [Spec.Internal.fullSpecs])
     (by unfold Spec.Internal.kissatInitStateSpec Spec.Internal.kissatInitStateImplSpec; xfree)
-
-public theorem fullEnv_has_tiers_init' :
-    fullEnv.Has "kissat_tiers_init" Spec.Tiers.tiersInitSpec :=
-  Env.Sat.has fullEnv_sat_tiers List.mem_cons_self Spec.Tiers.tiersInitSpec_xfree
 
 public theorem bytes_append_sep_mem {ext tail : List UInt8} {workPtr hdr_addr : BitVec 64}
     (he_len : ext.length = 2304) (hhdr : hdr_addr = workPtr + 2304#64)
@@ -741,7 +732,7 @@ public theorem kissat_solve_bytes_ext0_same_placement
           · exact ht_is
           · c0_hstraight
             refine ⟨_, _, runEnv_call_intro (P := fun r' m'' => r' = () ∧ m'' = m_pt)
-              fnMem_tiers0' hti ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
+              fnMem_tiers0 hti ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
             rintro r' m'' ⟨rfl, rfl⟩
             c0_hstraight
             exact ⟨rfl, rfl⟩
@@ -852,8 +843,8 @@ public theorem kissat_solve_bytes_ext0_same_placement
             (fun _ m' => (Config.wmMem false hdr_addr hd.switched
               (Spec.Tiers.m6InitExt hd.switched) ⋆ rf) m')
             (fun _ _ _ _ => False) :=
-          fullEnv_has_tiers_init' _ _ _ _ ⟨hd.switched, ew, rf, hew_len, hwm, fun m' hm' => hm'⟩
-        obtain ⟨hm'_ti, f_ti, hrun_ti⟩ := detOutcome_spec full_moduleOk rfl fnMem_tiers0' hwp_ti
+          fullEnv_has_tiers_init _ _ _ _ ⟨hd.switched, ew, rf, hew_len, hwm, fun m' hm' => hm'⟩
+        obtain ⟨hm'_ti, f_ti, hrun_ti⟩ := detOutcome_spec full_moduleOk rfl fnMem_tiers0 hwp_ti
         have hback : (Eq (hd.At hdr_addr) ⋆
             array64 (hdr_addr - 2304#64) (Spec.Tiers.m6InitExt hd.switched) ⋆ Eq m_rest)
             (detOutcome kissatModule Src.Tiers.fns[0] (hdr_addr, ()) (mTail'.union ext_w)).2 :=
@@ -910,10 +901,6 @@ private theorem fullEnv_has_skip_ws_comments :
     fullEnv.Has "kissat_skip_ws_comments" Spec.Dimacs.kissatSkipWsCommentsSpec :=
   Spec.Dimacs.has_kissat_skip_ws_comments fullEnv_sat_dimacs
 
-private theorem fullEnv_has_parse_header :
-    fullEnv.Has "kissat_parse_header" Spec.Dimacs.kissatParseHeaderSpec :=
-  Spec.Dimacs.has_kissat_parse_header fullEnv_sat_dimacs
-
 public theorem fnMem_skipWsComments : Src.Dimacs.fns[2] ∈ kissatModule.fns := by
   rw [kissatModule_fns]; unfold kissatFns
   exact List.mem_append_left _ (List.mem_append_left _ (by simp [List.getElem_mem]))
@@ -958,12 +945,12 @@ private theorem loadVal_bytes_At_i8 {p : BitVec 64} {bs : List UInt8} {i : Nat}
   rw [hint, Option.bind_some, Option.some.injEq]
   exact ofInt_ofBytes_singleton bs[i]
 
-private theorem eq_At_cell64 (a v : BitVec 64) :
+public theorem eq_At_cell64 (a v : BitVec 64) :
     Eq ((Int.toBytes 8 v.toInt).At a) = cell64 a v := by
   change _ = Eq ((Int.toBytes 8 ((v.setWidth 64).toInt)).At a)
   rw [BitVec.setWidth_eq]
 
-private theorem dimacs_At_cells (d : KissatDimacs) (p : BitVec 64) :
+public theorem dimacs_At_cells (d : KissatDimacs) (p : BitVec 64) :
     Eq (d.At p) = (cell64 p d.mv ⋆ cell64 (p + 8#64) d.nc ⋆
       cell64 (p + 16#64) d.cur ⋆ cell64 (p + 24#64) d.val) := by
   have h0 : d.toBytes = Int.toBytes 8 d.mv.toInt ++ Int.toBytes 8 d.nc.toInt ++

@@ -241,12 +241,9 @@ private theorem shard6_eval :
 /-- Certified `USlabRun` witness for `kissat_parse_dimacs_body` (shard 6, `3` IR steps). -/
 theorem shard6_run :
     USlabRun kbRawMod "kissat_parse_dimacs_body" [i64, i64] [i64]
-      shard6Args shard6In shard6Rets shard6Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [shard5Memo])
-    (fnId := 130) ?_ rfl rfl shard6_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he; cases hsig; exact shard5_run
+      shard6Args shard6In shard6Rets shard6Out :=
+  USlabRun.of_interpUMemo_singleton bvCdclUTbl_compiles (e := shard5Memo)
+    rfl shard5_run (fnId := 130) rfl rfl shard6_eval
 
 end
 

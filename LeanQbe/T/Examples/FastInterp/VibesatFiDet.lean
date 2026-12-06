@@ -78,59 +78,6 @@ public theorem hdisj_host_of_inl {topoMod : Module}
     rw [vibesatHostInlMod_names_eq]; exact hmh
   exact hdisj nm hmg hm'
 
-private theorem bytesAt_get?_of_sep_vf {p : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} (hlen : bs.length ≤ 2 ^ 64)
-    (hm : (bytes p bs ⋆ R) m) {i : Nat} (hi : i < bs.length) :
-    m.get? (p + BitVec.ofNat 64 i) = some bs[i] := by
-  rw [sep_iff] at hm
-  rcases hm with ⟨_, rf, hu, hdj, rfl, _⟩
-  have hnot : p + BitVec.ofNat 64 i ∉ rf := by
-    intro hmr
-    have hbot := Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hdj (p + BitVec.ofNat 64 i)
-    rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff] at hbot
-    exact hbot ⟨(mem_At_iff bs p _).mpr ⟨i, hi, rfl⟩, hmr⟩
-  rw [← hu]
-  change ((bs.At p).union rf)[p + BitVec.ofNat 64 i]? = _
-  rw [Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union,
-    Std.ExtHashMap.getElem?_eq_none hnot, Option.none_or,
-    ← Std.ExtHashMap.get?_eq_getElem?, get?_At_idx bs p i (by omega) hlen,
-    List.getElem?_eq_getElem hi]
-
-private theorem memRefines_extract_of_bytes_vf {mem' : ByteArray} {m' : Mem 64}
-    {p : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop}
-    (href : MemRefines mem' m') (hsz : mem'.size < USize.size)
-    (hfit : p.toNat + bs.length ≤ mem'.size)
-    (hm : (bytes p bs ⋆ R) m') :
-    (mem'.extract p.toNat (p.toNat + bs.length)).data.toList = bs := by
-  have husize : USize.size ≤ 2 ^ 64 := USize.size_le
-  have hlen64 : bs.length ≤ 2 ^ 64 := by omega
-  have hex_eq : (mem'.extract p.toNat (p.toNat + bs.length)).data.toList =
-      (mem'.data.toList.drop p.toNat).take bs.length := by
-    rw [ByteArray.data_extract, Array.toList_extract, List.extract_eq_take_drop,
-      Nat.add_sub_cancel_left]
-  rw [hex_eq]
-  have hlen_ex : ((mem'.data.toList.drop p.toNat).take bs.length).length = bs.length := by
-    rw [List.length_take, List.length_drop, Array.length_toList]
-    change min bs.length (mem'.size - p.toNat) = bs.length
-    omega
-  apply List.ext_getElem hlen_ex
-  intro i hi1 hi2
-  rw [List.getElem_take, List.getElem_drop]
-  have hget : m'.get? (p + BitVec.ofNat 64 i) = some (bs[i]'hi2) :=
-    bytesAt_get?_of_sep_vf hlen64 hm hi2
-  obtain ⟨hlt, hbyte⟩ := href (p + BitVec.ofNat 64 i) (bs[i]'hi2) hget
-  have htoNat : (p + BitVec.ofNat 64 i).toNat = p.toNat + i := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  have hlt1 : p.toNat + i < mem'.data.size := by
-    change p.toNat + i < mem'.size; omega
-  have hidx : mem'.data.toList[p.toNat + i]'(by
-      rw [Array.length_toList]; exact hlt1) =
-      mem'[((p + BitVec.ofNat 64 i).toNat)]'hlt := by
-    change mem'.data[p.toNat + i]'hlt1 = mem'.data[(p + BitVec.ofNat 64 i).toNat]'hlt
-    congr 1; exact htoNat.symm
-  exact hidx.trans hbyte
-
 private theorem bytes_join_sep_vf {p : BitVec 64} {xs ys : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hlen : xs.length + ys.length ≤ 2 ^ 64)
@@ -516,7 +463,7 @@ public theorem vibesatFi_runFastInterpWith_eq_inner {α : Type} {wm : WModule}
         bytes fiInnerInPtr cnf)) m_full' :=
     sep_cast hm_all (by ac_rfl)
   have hex_w : (mem'.extract wNat (wNat + cap)).data.toList = wOut := by
-    have h0 := memRefines_extract_of_bytes_vf href (by omega)
+    have h0 := memRefines_extract_of_bytes href (by omega)
       (by rw [hw_toNat, hw_len, hsz]; omega) hm_w_sep
     rwa [hw_toNat, hw_len] at h0
   have hload_out : m_full'.loadBytes (po bs1.size bs2.size) n =
