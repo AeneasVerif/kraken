@@ -710,38 +710,104 @@ def renderExportsLean (modNs : String) (expFlats : List TFlatFn) : String :=
     , s!"end {modNs}"
     , "" ]
 
-/-- Compute oracle hints + pruned `ext` for one subsystem on target `(I, lt)`, returning
-`(leanSource, nextExtAcc, perFnNameBoundSize)`. -/
-def renderArchOracleLean (I : Isa) (fR : I.Reg → String) (fV : I.VReg → String)
-    (fC : I.Cond → String) (lt : LegalTarget) (isaMod archNs isaExpr modNs : String)
+/-- Pre-evaluated per-function lowering and optional `CrossPlan` payload. -/
+structure PreEvalOracleFn (I : Isa) where
+  name : Sym
+  sig : SigEntry
+  flatSize : Nat
+  ext : Rega.Ext
+  hints : I.Hints
+  crossData : List Nat := []
+  m4HasGroup : Bool := false
+  m4Size : Nat := 0
+
+/-- Evaluate one `TFlatFn` on `(I, lt)`, optionally synthesizing packed `CrossPlan` `crossData`. -/
+def preEvalOneOracleFn (I : Isa) (lt : LegalTarget) (forceCross : Bool)
+    (crossMinM4Size : Nat) (f : TFlatFn) : Except String (PreEvalOracleFn I) := do
+  if !f.wfCheck then
+    throw s!"[SegCertOracle] {f.name}: flat wfCheck failed"
+  let ef := earlyOptFlat f
+  if !ef.supportsSource lt then
+    throw s!"[SegCertOracle] {f.name}: unsupported source op"
+  let as' := lt.legalSig ef.as
+  let rs' := lt.legalSig ef.rs
+  let m0 := legalFlat lt (as := ef.as) ef.body
+  let m1 := OptFlatValue.copyFlat as' (OptFlatMem.divConstFlat as'
+    (OptFlatValue.canonFlat as' (OptFlatValue.foldFlat as' m0)))
+  let m2 := OptFlatValue.foldFlat as' (OptFlatMem.assumeBitsFlat as'
+    (OptFlatValue.gvnFlat as' (OptFlatMem.memLoadFlat as' m1)))
+  let m3 := OptFlatValue.gvnFlat as' (addrRangeOptFlatWith lt.foldAddrDisp as'
+    (OptFlatValue.foldFlat as' (assumeElimFlat (OptFlatCfg.deadLoadElimFlat as'
+      (simplifyGroupFastFlat as' (OptFlatCfg.ifOptFlat true as' m2))))))
+  let m4 := loopRotateFlat as' (OptFlatCfg.dcePFlat as' (licmFlat as' m3))
+  let m4Sz := tflatSize m4
+  let m4Hg := CondThreadOpt.tflatHasGroup m4
+  let emitCross := m4Hg && (forceCross || (crossMinM4Size > 0 && m4Sz ≥ crossMinM4Size))
+  let (mf, cd) :=
+    if !emitCross then
+      (midStageFlat lt ef, [])
+    else
+      let p1 := CondThreadOpt.planCrossOpt as' m4
+      let t1 := OptFlatPathCond.crossWithPlanFlat as' p1 m4
+      let p2 := CondThreadOpt.planCrossOpt as' t1
+      let m5a := OptFlatPathCond.crossWithPlanFlat as' p2 t1
+      let m5b := condThreadPassFlat as' m5a
+      let m5c := tailDupFlat as' (OptFlatCfg.dcePFlat as' (OptFlatValue.foldFlat as' m5b)) {}
+      let doClean := tflatLoops m5c > 0 && tflatSize m5c ≥ 400
+      let (p34?, m5) :=
+        if doClean then
+          let m5d := OptFlatValue.foldFlat as' (OptFlatLoop.licmPureFlat as'
+            (OptFlatMem.memLoadFlat as' (OptFlatValue.gvnFlat as' m5c)))
+          let p3 := CondThreadOpt.planCrossOpt as' m5d
+          let t3 := OptFlatPathCond.crossWithPlanFlat as' p3 m5d
+          let p4 := CondThreadOpt.planCrossOpt as' t3
+          let m5e := OptFlatPathCond.crossWithPlanFlat as' p4 t3
+          (some (p3, p4), mergeRetsFlat (OptFlatCfg.dcePFlat as' (OptFlatValue.foldFlat as' m5e)))
+        else
+          (none, mergeRetsFlat (lateTailCleanFlatWith none as' m5c))
+      let packed := 6 :: CondThreadOpt.packCrossBytes (CondThreadOpt.encodeCrossPlans p1 p2 p34?)
+      (⟨ef.name, as', rs', m5⟩, packed)
+  let ext := TFlat.ext mf.body
+  let h := Spill.hints I mf.toFn
+  return {
+    name := f.name, sig := mf.sig, flatSize := tflatSize mf.body,
+    ext := ext, hints := h, crossData := cd, m4HasGroup := m4Hg, m4Size := m4Sz
+  }
+
+/-- Evaluate a list of `TFlatFn`s in parallel (`Task.spawn` in reverse order for heavy tails). -/
+def preEvalOracleFlats (I : Isa) (lt : LegalTarget) (wantCross : Sym → Bool := fun _ => false)
+    (crossMinM4Size : Nat := 0) (flats : List TFlatFn) :
+    Except String (List (PreEvalOracleFn I)) :=
+  let revTasks := flats.reverse.map fun f =>
+    Task.spawn fun () => preEvalOneOracleFn I lt (wantCross f.name) crossMinM4Size f
+  revTasks.reverse.mapM (·.get)
+
+/-- Render one `<Arch>/<Seg>.lean` oracle file from pre-evaluated `PreEvalOracleFn` entries,
+with optional `CrossOracle` module imports and per-function `crossData` field overrides. -/
+def renderPreEvalOracleLean (I : Isa) (fR : I.Reg → String) (fV : I.VReg → String)
+    (fC : I.Cond → String) (isaMod archNs isaExpr modNs : String)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat)
-    (segFlats : List TFlatFn) :
+    (preFns : List (PreEvalOracleFn I))
+    (crossImports : List String := [])
+    (crossRefOf : Sym → Option String := fun _ => none) :
     IO (String × List (SigEntry × Nat) × List (Sym × Nat × Nat)) := do
   let mut acc := ext0
   let mut hintsRev : List (Sym × I.Hints × List (SigEntry × Nat)) := []
   let mut allCallees : List SigEntry := []
   let mut metricsRev : List (Sym × Nat × Nat) := []
   let mut tbl : OracleSymTables := {}
-  for f in segFlats do
-    if !f.wfCheck then
-      throw <| IO.userError s!"[SegCertOracle] {f.name}: flat wfCheck failed"
-    let ef := earlyOptFlat f
-    if !ef.supportsSource lt then
-      throw <| IO.userError s!"[SegCertOracle] {f.name}: unsupported source op"
-    let mf := midStageFlat lt ef
-    let ext := TFlat.ext mf.body
-    let h := Spill.hints I mf.toFn
-    match checkAndBoundExt I I.frame.raBytes exits nX acc h ext with
-    | none => throw <| IO.userError s!"[SegCertOracle] {f.name}: checkAndBoundExt failed"
+  for pf in preFns do
+    match checkAndBoundExt I I.frame.raBytes exits nX acc pf.hints pf.ext with
+    | none => throw <| IO.userError s!"[SegCertOracle] {pf.name}: checkAndBoundExt failed"
     | some b =>
       if b > maxBound then
-        throw <| IO.userError s!"[SegCertOracle] {f.name}: bound {b} > maxBound {maxBound}"
-      let fnExt := pruneExt ext.callees acc
-      allCallees := allCallees ++ ext.callees
-      tbl := internHintsSyms fR fV fC tbl h
-      hintsRev := (f.name, h, fnExt) :: hintsRev
-      metricsRev := (f.name, b, tflatSize mf.body) :: metricsRev
-      acc := (mf.sig, b) :: acc
+        throw <| IO.userError s!"[SegCertOracle] {pf.name}: bound {b} > maxBound {maxBound}"
+      let fnExt := pruneExt pf.ext.callees acc
+      allCallees := allCallees ++ pf.ext.callees
+      tbl := internHintsSyms fR fV fC tbl pf.hints
+      hintsRev := (pf.name, pf.hints, fnExt) :: hintsRev
+      metricsRev := (pf.name, b, pf.flatSize) :: metricsRev
+      acc := (pf.sig, b) :: acc
   let items := hintsRev.reverse
   let segExt := pruneExt allCallees ext0
   let arrLines (nm ty : String) (xs : Array String) : List String :=
@@ -761,13 +827,22 @@ def renderArchOracleLean (I : Isa) (fR : I.Reg → String) (fV : I.VReg → Stri
     let stream := encHintsStream fR fV fC tbl h
     let chunks := chunkString 86 stream
     let quoted := chunks.map fmtStr
-    let hOne := s!"@[expose] def hint_{nm} : {isaExpr}.Hints := _decH #[" ++
-      String.intercalate ", " quoted ++ "]"
-    let hLines :=
-      if quoted.length <= 1 && hOne.length <= maxCol then [hOne]
-      else
-        [s!"@[expose] def hint_{nm} : {isaExpr}.Hints := _decH #["] ++
-          packLines "  " "]" "  " quoted
+    let hLines := match crossRefOf nm with
+      | none =>
+        let hOne := s!"@[expose] def hint_{nm} : {isaExpr}.Hints := _decH #[" ++
+          String.intercalate ", " quoted ++ "]"
+        if quoted.length <= 1 && hOne.length <= maxCol then [hOne]
+        else
+          [s!"@[expose] def hint_{nm} : {isaExpr}.Hints := _decH #["] ++
+            packLines "  " "]" "  " quoted
+      | some cdRef =>
+        let decLines :=
+          let one := "  let h := _decH #[" ++ String.intercalate ", " quoted ++ "]"
+          if quoted.length <= 1 && one.length <= maxCol then [one]
+          else ["  let h := _decH #["] ++ packLines "  " "]" "  " quoted
+        [s!"@[expose] def hint_{nm} : {isaExpr}.Hints :="] ++
+          decLines ++
+          [s!"  \{ h with crossData := {cdRef} }"]
     let extPfx := s!"@[expose] def ext_{nm} : List (SigEntry × Nat) :="
     let eLines := fmtExtListLines extPfx "" "  " fnExt
     hLines ++ eLines ++ [""]
@@ -776,13 +851,15 @@ def renderArchOracleLean (I : Isa) (fR : I.Reg → String) (fV : I.VReg → Stri
   let hintsLines := fmtListLines hintsPfx "" "  " hintNames
   let segExtLines :=
     fmtExtListLines "@[expose] def ext : List (SigEntry × Nat) :=" "" "  " segExt
+  let crossImpLines := crossImports.map fun m => s!"public import {m}"
   let src := String.intercalate "\n" <|
     [ "module"
     , ""
     , "public import LeanQbe.T.Main"
     , "public import LeanQbe.T.OracleDecoder"
-    , s!"public import {isaMod}"
-    , ""
+    , s!"public import {isaMod}" ] ++
+    crossImpLines ++
+    [ ""
     , "set_option autoImplicit false"
     , ""
     , "public section"
@@ -800,6 +877,18 @@ def renderArchOracleLean (I : Isa) (fR : I.Reg → String) (fV : I.VReg → Stri
     , s!"end {modNs}"
     , "" ]
   pure (src, acc, metricsRev.reverse)
+
+/-- Compute oracle hints + pruned `ext` for one subsystem on target `(I, lt)`, returning
+`(leanSource, nextExtAcc, perFnNameBoundSize)`. -/
+def renderArchOracleLean (I : Isa) (fR : I.Reg → String) (fV : I.VReg → String)
+    (fC : I.Cond → String) (lt : LegalTarget) (isaMod archNs isaExpr modNs : String)
+    (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat)
+    (segFlats : List TFlatFn) :
+    IO (String × List (SigEntry × Nat) × List (Sym × Nat × Nat)) := do
+  let preFns ← match preEvalOracleFlats I lt (fun _ => false) 0 segFlats with
+    | .ok xs => pure xs
+    | .error e => throw (IO.userError e)
+  renderPreEvalOracleLean I fR fV fC isaMod archNs isaExpr modNs ext0 exits nX maxBound preFns
 
 /-- Format per-function `{name, bound, flat_size}` JSON for `gen_build_segs.py --profile`. -/
 def formatProfileJson (rows : List (Sym × Nat × Nat)) : String :=
@@ -912,6 +1001,38 @@ def runAriscaOracle (cfg : ArchOracleCfg) (ariscaFns fullHostFns bvAriscaFns : L
     s!"LeanQbe.T.Examples.Arisca.Build.Oracle.{cfg.archDir}.Hints" [] 2048
     (ariscaFns.map toTFlatFn)
   writeIfChanged s!"{ariscaDir}/Hints.lean" ariscaSrc
+  let extModNs := s!"LeanQbe.T.Examples.Arisca.Build.Oracle.{cfg.archDir}.Ext"
+  let extLeanSrc := String.intercalate "\n" [
+    "/-",
+    "Copyright (c) 2026 LeanQbe Contributors. All rights reserved.",
+    "Released under Apache 2.0 license as described in the file LICENSE.",
+    "-/",
+    "module",
+    "",
+    "public import LeanQbe.T.Main",
+    "",
+    "/-!",
+    s!"# Precomputed Callee Stack-Bound Oracle (`{extModNs}`)",
+    "-/",
+    "",
+    "set_option autoImplicit false",
+    "",
+    "public section",
+    "",
+    s!"namespace {extModNs}",
+    "",
+    "open LeanQbe.T",
+    "",
+    fmtAllExt ariscaExt ++
+      "/-- Pre-verified callee accumulator `(sig, stackBound)` covering " ++
+      "`ariscaModule.fns.take k`. -/",
+    "@[expose] def extBefore (k : Nat) : List (SigEntry × Nat) :=",
+    s!"  allExt.drop ({ariscaExt.length} - k)",
+    "",
+    s!"end {extModNs}",
+    ""
+  ]
+  writeIfChanged s!"{ariscaDir}/Ext.lean" extLeanSrc
   let maxB := ariscaRows.foldl (fun m r => max m r.2.1) 0
   let maxD := ariscaRows.foldl (fun m r => max m r.2.2) 0
   IO.println <|
