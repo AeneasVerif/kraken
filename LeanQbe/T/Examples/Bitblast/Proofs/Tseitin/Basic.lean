@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.Base
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
+import LeanQbe.T.Examples.Dimacs.RoundTrip
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.C0HeadStep
@@ -68,71 +69,32 @@ public theorem bv32_lsr1_add1_toNat (x : BitVec 32) :
 public theorem natToBytesAux_succ (fuel n : Nat) (acc : List UInt8) :
     natToBytesAux (fuel + 1) n acc =
       if n < 10 then (48 + n % 10).toUInt8 :: acc
-      else natToBytesAux fuel (n / 10) ((48 + n % 10).toUInt8 :: acc) := rfl
+      else natToBytesAux fuel (n / 10) ((48 + n % 10).toUInt8 :: acc) :=
+  Dimacs.natToBytesAux_succ fuel n acc
 
 public theorem natToBytesAux_acc (fuel n : Nat) (acc : List UInt8) :
-    natToBytesAux fuel n acc = natToBytesAux fuel n [] ++ acc := by
-  induction fuel generalizing n acc with
-  | zero => simp [natToBytesAux]
-  | succ fuel ih =>
-    rw [natToBytesAux_succ, natToBytesAux_succ]
-    by_cases h : n < 10
-    · simp [h]
-    · simp only [h, ↓reduceIte]
-      rw [ih, ih (acc := [(48 + n % 10).toUInt8]), List.append_assoc, List.singleton_append]
+    natToBytesAux fuel n acc = natToBytesAux fuel n [] ++ acc :=
+  Dimacs.natToBytesAux_acc fuel n acc
 
 public theorem natToBytesAux_fuel_irrel {f1 f2 n : Nat} (acc : List UInt8)
     (h1 : n < f1) (h2 : n < f2) :
-    natToBytesAux f1 n acc = natToBytesAux f2 n acc := by
-  induction f1 generalizing f2 n acc with
-  | zero => omega
-  | succ f1 ih =>
-    cases f2 with
-    | zero => omega
-    | succ f2 =>
-      rw [natToBytesAux_succ, natToBytesAux_succ]
-      by_cases h : n < 10
-      · simp [h]
-      · simp only [h, ↓reduceIte]
-        exact ih _ (by omega) (by omega)
+    natToBytesAux f1 n acc = natToBytesAux f2 n acc :=
+  Dimacs.natToBytesAux_fuel_irrel acc h1 h2
 
 public theorem natToBytes_lt_10 {n : Nat} (h : n < 10) :
-    natToBytes n = [(48 + n).toUInt8] := by
-  unfold natToBytes
-  rw [natToBytesAux_succ]
-  simp [h]
+    natToBytes n = [(48 + n).toUInt8] :=
+  Dimacs.natToBytes_lt_10 h
 
 public theorem natToBytes_ge_10 {n : Nat} (h : 10 ≤ n) :
-    natToBytes n = natToBytes (n / 10) ++ [(48 + n % 10).toUInt8] := by
-  unfold natToBytes
-  conv => lhs; rw [natToBytesAux_succ]
-  simp only [show ¬ n < 10 by omega, ↓reduceIte]
-  rw [natToBytesAux_acc, natToBytesAux_fuel_irrel (f2 := n / 10 + 1) [] (by omega) (by omega)]
+    natToBytes n = natToBytes (n / 10) ++ [(48 + n % 10).toUInt8] :=
+  Dimacs.natToBytes_ge_10 h
 
-public theorem natToBytes_length_pos (n : Nat) : 0 < (natToBytes n).length := by
-  by_cases h : n < 10
-  · rw [natToBytes_lt_10 h, List.length_singleton]; decide
-  · rw [natToBytes_ge_10 (by omega), List.length_append, List.length_singleton]; omega
-
-private theorem natToBytes_length_pow10 :
-    ∀ k n : Nat, n < 10 ^ (k + 1) → (natToBytes n).length ≤ k + 1
-  | 0, n, hn => by
-    have h10 : n < 10 := by simpa using hn
-    rw [natToBytes_lt_10 h10, List.length_singleton]
-    decide
-  | k + 1, n, hn => by
-    by_cases h10 : n < 10
-    · rw [natToBytes_lt_10 h10, List.length_singleton]; omega
-    · rw [natToBytes_ge_10 (by omega), List.length_append, List.length_singleton]
-      have hd : n / 10 < 10 ^ (k + 1) := by
-        rw [Nat.div_lt_iff_lt_mul (by decide), ← Nat.pow_succ]
-        exact hn
-      have ih := natToBytes_length_pow10 k (n / 10) hd
-      omega
+public theorem natToBytes_length_pos (n : Nat) : 0 < (natToBytes n).length :=
+  Dimacs.natToBytes_length_pos n
 
 public theorem natToBytes_length_le_10 {n : Nat} (hn : n < 2 ^ 32) :
     (natToBytes n).length ≤ 10 :=
-  natToBytes_length_pow10 9 n (Nat.lt_trans hn (by decide))
+  Dimacs.natToBytes_length_le_10 hn
 
 public theorem encodeDimacsLit_eq_bv (l : BitVec 32) :
     encodeDimacsLit (litToDimacs (UInt32.ofBitVec l)) =

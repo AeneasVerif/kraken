@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore.bv_blast_and
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore.bv_blast_bin_bitwise
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.Basic
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -32,10 +31,11 @@ public theorem bv_blast_and_wp (Γ : Env)
     (hBin : Γ.Has "bv_blast_bin_bitwise" bvBlastBinBitwiseSpec) :
     ∀ xs m Q X, bvBlastAndSpec xs m Q X → Func.wp Γ bv_blast_and_body xs m Q X := by
   rintro ⟨h, a_off, b_off, w, ⟨⟩⟩ m Q X hspec
+  have hbin := bitwise_spec_adapter (op := 3#32) (by decide) rfl rfl hspec
   sym =>
     fsteps
-    tactic =>
+    ftactic =>
       c0_hcall hBin
-      exact bitwise_spec_adapter (op := 3#32) (by decide) rfl rfl hspec
+      exact hbin
 
 end LeanQbe.T.Examples.Bitblast.Proofs.OpsCore

@@ -100,26 +100,21 @@ private theorem collatzCheck_wp (Γ : Env) (n fuel : BitVec 64) (m : Mem 64)
   refine ⟨fun hx1 => hxQ 1#64 (fun _ => by simp [hx1, collatzReachesOne]), fun hx1 => ?_⟩
   refine ⟨fun _ => hxQ 0#64 (fun h => by cases h), fun hx0 => ?_⟩
   refine ⟨fun _ => hxQ 0#64 (fun h => by cases h), fun hf0 => ?_⟩
-  have hfpos : 0 < f.toNat := Nat.pos_of_ne_zero (fun h => hf0 (BitVec.eq_of_toNat_eq h))
-  have hf1 : (f - 1).toNat = f.toNat - 1 := by rw [BitVec.toNat_sub_of_le hfpos]; simp
-  have hx0' : x.toNat ≠ 0 := fun h => hx0 (BitVec.eq_of_toNat_eq h)
-  have hx1' : x.toNat ≠ 1 := fun h => hx1 (BitVec.eq_of_toNat_eq h)
+  have hfpos : 0 < f.toNat := by bv_omega
+  have hf1 : (f - 1).toNat = f.toNat - 1 := by bv_omega
+  have hx0' : x.toNat ≠ 0 := by bv_omega
+  have hx1' : x.toNat ≠ 1 := by bv_omega
   obtain ⟨f', hf'⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hfpos)
   refine ⟨fun hodd => ⟨fun _ => hxQ 0#64 (fun h => by cases h), fun hov => ?_⟩,
     fun heven => ?_⟩
-  · have hle : x.toNat ≤ 6148914691236517204 := by simp [BitVec.ult] at hov; omega
-    have h1 : (x * 3 : BitVec 64).toNat = x.toNat * 3 := by
-      rw [BitVec.toNat_mul]; exact Nat.mod_eq_of_lt (by simp; omega)
-    have hmul : (x * 3 + 1 : BitVec 64).toNat = 3 * x.toNat + 1 := by
-      rw [BitVec.toNat_add, h1, show (1 : BitVec 64).toNat = 1 from rfl]
-      rw [Nat.mod_eq_of_lt (show x.toNat * 3 + 1 < 2 ^ 64 by omega), Nat.mul_comm]
+  · have hle : x.toNat ≤ 6148914691236517204 := by bv_omega
+    have hmul : (x * 3 + 1 : BitVec 64).toNat = 3 * x.toNat + 1 := by bv_omega
     refine hlt (f - 1).toNat _ _ (by omega) ⟨rfl, rfl, fun rc hrc => hxQ rc (fun h => ?_)⟩
     have hmod : x.toNat % 2 ≠ 0 := fun hz => hodd <| BitVec.eq_of_toNat_eq <| by
       simp [BitVec.toNat_and, Nat.and_one_is_mod, hz]
     dsimp only at hrc; rw [hf1, hf', hmul] at hrc; rw [hf', collatzReachesOne_succ hx1']
     exact ⟨hx0', by simpa [collatzStep, hmod] using hrc h⟩
-  · have hdiv : (x >>> 1).toNat = x.toNat / 2 := by
-      simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  · have hdiv : (x >>> 1).toNat = x.toNat / 2 := by bv_omega
     refine hlt (f - 1).toNat _ _ (by omega) ⟨rfl, rfl, fun rc hrc => hxQ rc (fun h => ?_)⟩
     have hmod : x.toNat % 2 = 0 := by
       simpa [BitVec.toNat_and, Nat.and_one_is_mod] using congrArg BitVec.toNat heven

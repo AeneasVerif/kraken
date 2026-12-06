@@ -21,6 +21,8 @@ import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
 # WP Soundness Proof for `ar_parse_art_header_and_tables`
@@ -33,7 +35,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Arisca.Proofs.Parse
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step LeanQbe.T.C0HeadStep
-open LeanQbe.T.ProofKit LeanQbe.T.ProofUtil
+open LeanQbe.T.ProofKit LeanQbe.T.ProofUtil LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header LeanQbe.T.Examples.Arisca.Spec.Parse
@@ -617,44 +619,111 @@ private structure ArtLoopSt where
   ok : Bool
   idx : BitVec 32
 
-private def artDv : (t : Ty) → Val t
-  | .bool => false | .bits _ => 0 | .float _ => 0 | .pair a b => (artDv a, artDv b)
-private def artDt : (rs : List Ty) → Tup Val rs
-  | [] => ⟨⟩ | r :: rs => (artDv r, artDt rs)
-private def artDc : (sig : List (List Ty)) → Tup Cont sig
-  | [] => ⟨⟩ | _ :: ss => (fun _ _ => False, artDc ss)
-private def artIsRet : {rs : List Ty} → Expr Val Cont rs → Bool
-  | _, .ret _ => true | _, _ => false
+c0_subexpr! artLoopAExpr from ar_parse_art_header_and_tables_body at
+  [letSkip 2, jnzF, letSkip 1, storeSkip 1, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
+   callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT,
+   callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT,
+   letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, jnzF,
+   group, body 0, letSkip 2, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
+   letSkip 1, storeSkip 1, letSkip 1, storeSkip 1, letSkip 1, storeSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, storeSkip 1, letSkip 1, storeSkip 1, letSkip 1, storeSkip 1,
+   group, body 0, letSkip 1, loadSkip 1, letSkip 2, loadSkip 1, letSkip 3, loadSkip 1,
+   letSkip 3, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF]
 
-private def artLoopWalk (stopAt : Nat) (exitNext : Bool) (ok0 : Val .bool) (idx0 : Val (.bits 32)) :
-    Nat → Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
-  | 0, _, _ => .hlt
-  | f + 1, nCalls, e => match e with
-    | .let_ _ k => artLoopWalk stopAt exitNext ok0 idx0 f nCalls (k (artDt _))
-    | .load _ _ k => artLoopWalk stopAt exitNext ok0 idx0 f nCalls (k (artDv _))
-    | .store _ _ k => artLoopWalk stopAt exitNext ok0 idx0 f nCalls k
-    | @Expr.call _ _ _ _ _ [.bool, .bits 32] _ k =>
-      let res : Tup Val [.bool, .bits 32] := if nCalls == 9 then (ok0, 0#32, ⟨⟩) else artDt _
-      artLoopWalk stopAt exitNext ok0 idx0 f (nCalls + 1) (k res)
-    | .call _ _ k => artLoopWalk stopAt exitNext ok0 idx0 f (nCalls + 1) (k (artDt _))
-    | .jnz _ t f' => if exitNext then artLoopWalk stopAt false ok0 idx0 f nCalls f'
-      else if artIsRet t then artLoopWalk stopAt false ok0 idx0 f nCalls f'
-      else artLoopWalk stopAt false ok0 idx0 f nCalls t
-    | .group (sig := [[]]) bs _ => match bs (artDc _) with
-      | .cons b _ => artLoopWalk stopAt exitNext ok0 idx0 f nCalls (b ⟨⟩)
-    | .group (sig := [[.bits 32]]) bs _ => match bs (artDc _) with
-      | .cons b _ => artLoopWalk stopAt exitNext ok0 idx0 f nCalls (b (0#32, ⟨⟩))
-    | .group (sig := [[.bool, .bits 32]]) bs k => if stopAt == 0 then .group bs k
-      else match bs (artDc _) with
-        | .cons b _ => artLoopWalk (stopAt - 1) true ok0 idx0 f nCalls (b (ok0, idx0, ⟨⟩))
-    | _ => .hlt
+c0_subexpr! artLoopBExpr from ar_parse_art_header_and_tables_body at
+  [letSkip 2, jnzF, letSkip 1, storeSkip 1, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
+   callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT,
+   callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT,
+   letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, jnzF,
+   group, body 0, letSkip 2, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
+   letSkip 1, storeSkip 1, letSkip 1, storeSkip 1, letSkip 1, storeSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, storeSkip 1, letSkip 1, storeSkip 1, letSkip 1, storeSkip 1,
+   group, body 0, letSkip 1, loadSkip 1, letSkip 2, loadSkip 1, letSkip 3, loadSkip 1,
+   letSkip 3, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   group, body 0, letSkip 1, loadSkip 1, letSkip 1, jnzF]
 
-private abbrev artLoopExpr (stopAt : Nat) (cx : Val i64) (ok0 : Val .bool)
-    (idx0 : Val (.bits 32)) : Expr Val Cont [.bool] :=
-  artLoopWalk stopAt false ok0 idx0 500 0
-    (ar_parse_art_header_and_tables_body Val Cont (cx, 0#64, 0#64, ⟨⟩))
+c0_subexpr! artLoopCExpr from ar_parse_art_header_and_tables_body at
+  [letSkip 2, jnzF, letSkip 1, storeSkip 1, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
+   callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT,
+   callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT, callSkip 1, jnzT,
+   letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, jnzF,
+   group, body 0, letSkip 2, loadSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
+   letSkip 1, storeSkip 1, letSkip 1, storeSkip 1, letSkip 1, storeSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, storeSkip 1, letSkip 1, storeSkip 1, letSkip 1, storeSkip 1,
+   group, body 0, letSkip 1, loadSkip 1, letSkip 2, loadSkip 1, letSkip 3, loadSkip 1,
+   letSkip 3, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   group, body 0, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   group, body 0, letSkip 1, loadSkip 1, letSkip 1, jnzF]
 
-set_option maxRecDepth 2048 in
 private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
     (hNW : ∀ xs m Q X, arNextWordSpec xs m Q X → Γ "ar_next_word" [i64] [.bool, i32] xs m Q X)
     (C : ArtLoopCtx) {X : XPost} {bC roC rnC pC inC outRefArr : List (BitVec 32)}
@@ -672,7 +741,7 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
       { C.s2 with pos := BitVec.ofNat 64 (10 + C.h5.toNat + C.h3.toNat) }
       bC roC rnC pC fC inC outRefArr C.olit C.aig C.g.outs.length C.h5.toNat C.h3.toNat
       C.h4.toNat C.top15.toNat C.stkN C.stkP C.memoN C.memoV C.dense C.gsy C.gcl C.gch
-      C.artBytes C.R m) : wp Γ C.Q X (artLoopExpr 2 C.cx okB idxB) m := by
+      C.artBytes C.R m) : wp Γ C.Q X (artLoopCExpr C.cx 0#64 0#64 okB idxB) m := by
   obtain ⟨_, _, _, hart_fit, _, _, _, _, hO_eq⟩ := C.hbounds
   obtain ⟨hs2_w, hs2_wl, hs2_art, _, hs2_nw_le, _, _, _, _, _, hs2_spec, _, hs2_nout,
       hs2_nnets, _⟩ :=
@@ -694,6 +763,7 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
          let bk := bC.getD ((ouC.getD k 0#32) >>> 1).toNat 0#32
          bk ≠ cNone32 ∧ (bk ^^^ ((ouC.getD k 0#32) &&& 1#32)).toNat = C.g.outs.getD k 0)))
     (fun JC hJC => by
+      conv => arg 4; whnf
       c0_hsteps_nogrp
       exact hJC ⟨okB, 0#32⟩ m
         ⟨outRefArr, by simp, lou0, by simpa using hm0, fun k hk => by simp at hk⟩)
@@ -806,7 +876,6 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
         exact art_build_true_post C lb lro lrn lp lf linC louC hinvA hinvB
           (fun k hk => hinvC k (hjC_eq ▸ hk)) hjC_eq hmC)
 
-set_option maxRecDepth 2048 in
 private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
     (hNW : ∀ xs m Q X, arNextWordSpec xs m Q X → Γ "ar_next_word" [i64] [.bool, i32] xs m Q X)
     (C : ArtLoopCtx) {X : XPost} {bC roC rnC pC inNetArr outRefArr : List (BitVec 32)}
@@ -819,7 +888,7 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
     (hm0 : ArtLoopMem C.cx C.art C.s2 { C.s2 with pos := BitVec.ofNat 64 (10 + C.h5.toNat) }
       bC roC rnC pC fC inNetArr outRefArr C.olit C.aig C.g.outs.length C.h5.toNat C.h3.toNat
       C.h4.toNat C.top15.toNat C.stkN C.stkP C.memoN C.memoV C.dense C.gsy C.gcl C.gch
-      C.artBytes C.R m) : wp Γ C.Q X (artLoopExpr 1 C.cx okA idxA) m := by
+      C.artBytes C.R m) : wp Γ C.Q X (artLoopBExpr C.cx 0#64 0#64 okA idxA) m := by
   obtain ⟨_, _, _, hart_fit, _⟩ := C.hbounds
   obtain ⟨hs2_w, hs2_wl, hs2_art, _, hs2_nw_le, _, _, _, _, _, hs2_spec, hs2_nin, _,
       hs2_nnets, _⟩ :=
@@ -839,6 +908,7 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
         ((inC.getD k 0#32).toNat < C.h5.toNat ∧
          (bC.getD (inC.getD k 0#32).toNat 0#32).toNat = 2 * (k + 1))))
     (fun JB hJB => by
+      conv => arg 4; whnf
       c0_hsteps_nogrp
       exact hJB ⟨okA, 0#32⟩ m
         ⟨inNetArr, by simp, lin0, by simpa using hm0, fun k hk => by simp at hk⟩)
@@ -912,11 +982,10 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
               exact Or.inr ⟨hv_lt, by rw [hbv_eq, bv32_mul2_add1_i hh3_le hiB_lt]⟩
       · have hiB_eq : stB.idx.toNat = C.h3.toNat := by
           rw [hs2_nin] at hc; exact Nat.le_antisymm hiB (Nat.le_of_not_lt hc)
-        clear hc; c0_hstraight; change wp Γ C.Q X (artLoopExpr 2 C.cx stB.ok stB.idx) mB
+        clear hc; c0_hstraight; change wp Γ C.Q X (artLoopCExpr C.cx 0#64 0#64 stB.ok stB.idx) mB
         exact art_loopC_wp Γ hNW C stB.ok stB.idx lb lro lrn lp lf linC lou0 hinvA
           (fun k hk => hinvB k (hiB_eq ▸ hk)) (by rw [hiB_eq] at hmB; simpa using hmB))
 
-set_option maxRecDepth 2048 in
 private theorem art_loopA_wp (Γ : LeanQbe.T.Env)
     (hNW : ∀ xs m Q X, arNextWordSpec xs m Q X → Γ "ar_next_word" [i64] [.bool, i32] xs m Q X)
     (C : ArtLoopCtx) {X : XPost}
@@ -930,7 +999,7 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env)
       bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr C.olit C.aig
       C.g.outs.length C.h5.toNat C.h3.toNat C.h4.toNat C.top15.toNat C.stkN C.stkP C.memoN C.memoV
       C.dense C.gsy C.gcl C.gch C.artBytes C.R m) :
-    wp Γ C.Q X (artLoopExpr 0 C.cx ok9 0#32) m := by
+    wp Γ C.Q X (artLoopAExpr C.cx 0#64 0#64 ok9 0#32) m := by
   obtain ⟨_, _, _, hart_fit, hM_le, hM_eq, _⟩ := C.hbounds
   obtain ⟨hs2_w, hs2_wl, hs2_art, _, hs2_nw_le, _, hs2_M, _, _, _, _, _, _, hs2_nnets, _⟩ :=
     C.hs2_eqs
@@ -947,6 +1016,7 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env)
       (∀ k < st.idx.toNat, (bC.getD k 0#32 ≠ cNone32 → (bC.getD k 0#32).toNat ≤ 2 * C.g.M + 1) ∧
         rnC.getD k 0#32 = cNone32 ∧ pC.getD k 0#32 = cNone32 ∧ fC.getD k 0#8 = 0#8))
     (fun JA hJA => by
+      conv => arg 4; whnf
       c0_hsteps_nogrp
       exact hJA ⟨ok9, 0#32⟩ m ⟨bindArr, ruleOff, ruleN, partnerArr, flippedArr,
         by simp, hb0, hro0, hrn0, hp0, hf0, hm0, fun k hk => by simp at hk⟩)
@@ -1021,7 +1091,7 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env)
             c0_hstraight; exact hJ1 () mA' ⟨fun h => absurd hb_eq h, rfl, hmA_ok⟩
       · have hiA_eq : stA.idx.toNat = C.h5.toNat := by
           rw [hs2_nnets] at hc; exact Nat.le_antisymm hiA (Nat.le_of_not_lt hc)
-        clear hc; c0_hstraight; change wp Γ C.Q X (artLoopExpr 1 C.cx stA.ok stA.idx) mA
+        clear hc; c0_hstraight; change wp Γ C.Q X (artLoopBExpr C.cx 0#64 0#64 stA.ok stA.idx) mA
         exact art_loopB_wp Γ hNW C stA.ok stA.idx lb lro lrn lp lf lin0 lou0
           (fun k hk => hinvA k (hiA_eq ▸ hk)) (by rw [hiA_eq] at hmA; simpa using hmA))
 
@@ -1056,7 +1126,6 @@ local macro "art_alloc_ok" pX:ident hpX:ident htX:ident hX:ident s2Raw:ident top
     have hne : $pX ≠ 0#64 := (by have h_eq := $hc; simpa using h_eq); clear $hc
     have h_x := $hX; rcases h_x with ⟨rfl, _⟩ | ⟨_, $hpX, $htX⟩; · exact absurd rfl hne))
 
-set_option maxRecDepth 2048 in
 /-- WP soundness proof for `ar_parse_art_header_and_tables` against
 `arParseArtHeaderAndTablesSpec`. -/
 public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
@@ -1305,7 +1374,7 @@ public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
                by rw [hs2_eq], by rw [hs2_eq]; exact hmasks_s1⟩,
               ⟨hh2_word, hspec, hh3_ev, hh3_I, hh3_le, hh4_bd, hh4_O, hh5_le⟩,
               ⟨hsn_len, hsp_len, hmn_len, hmv_len, hd_len, hgy_len, hcl_len, hch_len⟩⟩
-          c0_hstraight; change wp Γ C.Q X (artLoopExpr 0 C.cx ok9 0#32) m
+          c0_hstraight; change wp Γ C.Q X (artLoopAExpr C.cx 0#64 0#64 ok9 0#32) m
           exact art_loopA_wp Γ hNW C ok9 hb_len hro_len hrn_len hp_len hf_len hin_len hout_len
             hm_unp0
       · intro J hJ; c0_hsteps_nogrp

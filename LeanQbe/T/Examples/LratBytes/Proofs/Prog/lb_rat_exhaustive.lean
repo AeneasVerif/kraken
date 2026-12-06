@@ -13,12 +13,12 @@ import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RatSound
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.PropState
 import Kraken.SeparationTactics
 import Kraken.Separation
-import LeanQbe.T.Logic.C0HeadStep
-meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 meta import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # WP Soundness Proof for `lb_rat_exhaustive` (`LratBytes.Proofs.Prog.lb_rat_exhaustive`)
@@ -34,8 +34,8 @@ open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.ProofKit
-open LeanQbe.T.C0HeadStep
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.LratBytes
 
 private theorem loadl_from_hdr {c : WorkCfg} {prf_ptr pcur cur : BitVec 64}
@@ -120,16 +120,7 @@ public theorem lb_rat_exhaustive_wp (Γ : Env) :
               subst m''
               wp_unfold
               have hsh : BitVec.ofNat 64 k <<< 1 + 1 = BitVec.ofNat 64 (2 * k + 1) := by
-                apply BitVec.eq_of_toNat_eq
-                simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-                  Nat.shiftLeft_eq]
-                simp only [Nat.reducePow]
-                rw [Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
-                  show BitVec.toNat (1 : BitVec 64) = 1 from rfl]
-                rw [Nat.mod_eq_of_lt (by omega : k * 2 < 2 ^ 64),
-                  Nat.mod_eq_of_lt (by omega : k * 2 + 1 < 2 ^ 64),
-                  Nat.mod_eq_of_lt (by omega : 2 * k + 1 < 2 ^ 64)]
-                omega
+                apply BitVec.eq_of_toNat_eq; wnf_omega
               rw [hsh]
               simp only [hcc, ↓reduceIte] at hexh
               refine wp_while_state (fun hidx => (prf_ptr + BitVec.ofNat 64 hidx, ()))

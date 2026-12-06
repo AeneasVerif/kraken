@@ -53,12 +53,7 @@ private theorem countAtoms_zero_mono {bs : List UInt8} {k n : Nat} (hle : k ≤ 
 private theorem c0_read_u32_idx_norm {k : Nat} (hk : k < 2 ^ 32) :
     ((8 : BitVec 64) + ((BitVec.ofNat 32 k).setWidth 64 <<< (1 : Nat)) + 1).toNat =
       8 + 2 * k + 1 := by
-  rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
-    BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
-  have h1 : (1 : BitVec 64).toNat = 1 := rfl
-  have h8 : (8 : BitVec 64).toNat = 8 := rfl
-  rw [h1, h8, Nat.pow_one]
-  omega
+  c0_bv_omega
 
 private theorem countAtoms_succ_eq (bs : List UInt8) (k : Nat) :
     countAtoms bs (k + 1) =
@@ -102,15 +97,7 @@ private theorem bv64_dimacs_sub_eq {w : Nat} (hw : w < bvDimacsBound) :
     ((268435456 : BitVec 64) - 1 - (BitVec.ofNat 32 w).setWidth 64) =
       BitVec.ofNat 64 (bvDimacsBound - 1 - w) := by
   unfold bvDimacsBound at hw ⊢
-  apply BitVec.eq_of_toNat_eq
-  have h1 : (268435456 : BitVec 64) - 1 = BitVec.ofNat 64 268435455 := by decide
-  rw [h1, BitVec.toNat_sub]
-  simp only [BitVec.toNat_ofNat, BitVec.toNat_setWidth,
-    Nat.mod_eq_of_lt (by omega : w < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : w < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 268435455 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 268435455 - w < 2 ^ 64)]
-  omega
+  bv_omega
 
 /-- WP soundness proof for `bv_count_atoms` against `bvCountAtomsSpec`. -/
 public theorem bv_count_atoms_wp (Γ : Env)

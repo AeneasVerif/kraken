@@ -11,6 +11,8 @@ public import LeanQbe.T.Examples.Arisca.Src.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
@@ -30,6 +32,7 @@ open Std
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open LeanQbe.T.C0Step
 open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
@@ -483,78 +486,21 @@ private theorem sort_combine_combine_skip {nOut qn : Nat}
   ⟨rfl, CombineInv.step_skip hqlC_len hqhC_len haC_len hk_i hj_lo hj_qn hl0 hh0' hsrcA hrestA
     hndA hltA hqlUnmod hjSum hevalC hmC⟩
 
-private def sortCombineMergeExpr (cx : Val i64) (n : Val i32)
-    (ix ix2 pool qm : Val i64) : Expr Val Cont [i32] :=
-  match ar_sort_combine_body Val Cont (cx, ()) with
-  | @Expr.let_ _ _ _ [.bits 64] _ k1 => match k1 (cx + 684#64, ()) with
-    | @Expr.load _ _ _ (.bits 32) _ k2 => match k2 n with
-      | @Expr.let_ _ _ _ [.bits 64] _ k3 => match k3 (cx + 472#64, ()) with
-        | @Expr.load _ _ _ (.bits 64) _ k4 => match k4 ix with
-          | @Expr.let_ _ _ _ [.bits 64] _ k5 => match k5 (cx + 480#64, ()) with
-            | @Expr.load _ _ _ (.bits 64) _ k6 => match k6 ix2 with
-              | @Expr.let_ _ _ _ [.bits 64] _ k7 => match k7 (cx + 408#64, ()) with
-                | @Expr.let_ _ _ _ [.bits 64] _ k8 => match k8 (cx + 680#64, ()) with
-                  | @Expr.load _ _ _ (.bits 32) _ k9 => match k9 0#32 with
-                    | @Expr.let_ _ _ _ [.bits 64] _ k10 => match k10 (0#64, ()) with
-                      | @Expr.let_ _ _ _ [.bits 64] _ k11 => match k11 (0#64, ()) with
-                        | @Expr.let_ _ _ _ [.bits 64] _ k12 => match k12 (cx + 408#64, ()) with
-                          | @Expr.load _ _ _ (.bits 64) _ k13 => match k13 pool with
-                            | @Expr.let_ _ _ _ [.bits 64] _ k14 => match k14 (cx + 440#64, ()) with
-                              | @Expr.load _ _ _ (.bits 64) _ k15 => match k15 qm with
-                                | @Expr.group _ _ _ [[.bits 32]] bs1 _ =>
-                                  match bs1 (fun _ _ => False, ()) with
-                                  | .cons b1 _ => match b1 (0#32, ()) with
-                                    | @Expr.let_ _ _ _ [.bool] _ kb1 => match kb1 (false, ()) with
-                                      | .jnz _ _ eIns => match eIns with
-                                        | @Expr.group _ _ _ [[.bits 32]] bs2 _ =>
-                                          match bs2 (fun _ _ => False, ()) with
-                                          | .cons b2 _ => match b2 (0#32, ()) with
-                                            | @Expr.let_ _ _ _ [.bool] _ kb2 =>
-                                              match kb2 (false, ()) with
-                                              | .jnz _ _ eMerge => eMerge
-                                              | _ => .ret (Arg.imm 0, ())
-                                            | _ => .ret (Arg.imm 0, ())
-                                          | _ => .ret (Arg.imm 0, ())
-                                        | _ => .ret (Arg.imm 0, ())
-                                      | _ => .ret (Arg.imm 0, ())
-                                    | _ => .ret (Arg.imm 0, ())
-                                  | _ => .ret (Arg.imm 0, ())
-                                | _ => .ret (Arg.imm 0, ())
-                              | _ => .ret (Arg.imm 0, ())
-                            | _ => .ret (Arg.imm 0, ())
-                          | _ => .ret (Arg.imm 0, ())
-                        | _ => .ret (Arg.imm 0, ())
-                      | _ => .ret (Arg.imm 0, ())
-                    | _ => .ret (Arg.imm 0, ())
-                  | _ => .ret (Arg.imm 0, ())
-                | _ => .ret (Arg.imm 0, ())
-              | _ => .ret (Arg.imm 0, ())
-            | _ => .ret (Arg.imm 0, ())
-          | _ => .ret (Arg.imm 0, ())
-        | _ => .ret (Arg.imm 0, ())
-      | _ => .ret (Arg.imm 0, ())
-    | _ => .ret (Arg.imm 0, ())
-  | _ => .ret (Arg.imm 0, ())
+c0_subexpr! sortCombineMergeExpr from ar_sort_combine_body at
+  [letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1,
+   letSkip 2, loadSkip 1, letSkip 3, loadSkip 1, letSkip 1, loadSkip 1,
+   group, body 0, letSkip 1, jnzF, group, body 0, letSkip 1, jnzF]
 
-private def sortCombineCombineExpr (cx : Val i64) (n : Val i32)
-    (ix ix2 pool qm aPtr bPtr : Val i64) : Expr Val Cont [i32] :=
-  match sortCombineMergeExpr cx n ix ix2 pool qm with
-  | @Expr.group _ _ _ [[.bits 64, .bits 64, .bits 64]] bs3 _ =>
-    match bs3 (fun _ _ => False, ()) with
-    | .cons b3 _ => match b3 (aPtr, bPtr, 16#64, ()) with
-      | @Expr.let_ _ _ _ [.bits 64] _ kb3a => match kb3a (BitVec.setWidth 64 n, ()) with
-        | @Expr.let_ _ _ _ [.bool] _ kb3b => match kb3b (false, ()) with
-          | .jnz _ _ eCombine => eCombine
-          | _ => .ret (Arg.imm 0, ())
-        | _ => .ret (Arg.imm 0, ())
-      | _ => .ret (Arg.imm 0, ())
-    | _ => .ret (Arg.imm 0, ())
-  | _ => .ret (Arg.imm 0, ())
+c0_subexpr! sortCombineCombineExpr from ar_sort_combine_body at
+  [letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1,
+   letSkip 2, loadSkip 1, letSkip 3, loadSkip 1, letSkip 1, loadSkip 1,
+   group, body 0, letSkip 1, jnzF, group, body 0, letSkip 1, jnzF,
+   group, body 0, letSkip 2, jnzF]
 
-private def sortCombineJExitExpr (cx : Val i64) (n : Val i32)
-    (ix ix2 pool qm aPtr bPtr qlPtr qhPtr : Val i64)
+private noncomputable def sortCombineJExitExpr (cx : Val i64) (n : Val i32)
+    (pool qm aPtr bPtr qlPtr qhPtr : Val i64)
     (i k h0 j : Val i32) (l h : Val i64) (JC : Cont [i32, i32]) : Expr Val Cont [i32] :=
-  match sortCombineCombineExpr cx n ix ix2 pool qm aPtr bPtr with
+  match sortCombineCombineExpr cx n pool qm aPtr bPtr 16#64 with
   | @Expr.let_ _ _ _ [.bits 64] _ k1 => match k1 (cx + 472#64, ()) with
     | .store _ _ k2 => match k2 with
       | @Expr.let_ _ _ _ [.bits 64] _ k3 => match k3 (cx + 480#64, ()) with
@@ -662,10 +608,12 @@ private theorem sort_combine_j_exit (Γ : T.Env)
     (hmC : (array64 s.ql qlC ⋆ array64 s.qh qhC ⋆
       array (t := i32) { s with ix := aPtr, ix2 := bPtr }.ix aC ⋆
       arCtxMem cx { s with ix := aPtr, ix2 := bPtr } ⋆ Rcmb0) mC) :
-    wp Γ Q X (sortCombineJExitExpr cx s.qn s.ix s.ix2 poolPtr s.qm aPtr bPtr
+    wp Γ Q X (sortCombineJExitExpr cx s.qn poolPtr s.qm aPtr bPtr
       qlPtr qhPtr i k h0 j l h JC) mC := by
   subst qlPtr qhPtr
-  dsimp only [sortCombineJExitExpr, sortCombineCombineExpr, sortCombineMergeExpr]
+  dsimp only [sortCombineJExitExpr]
+  delta sortCombineCombineExpr
+  dsimp only [Prod.fst, Prod.snd]
   c0_hfast_nogrp
   refine wp_join_group (fun (v : Tup Val [.bits 32]) mK =>
       CombineLoopInv s.modW s.qn.toNat srcPool qm ql qh aArr s.ql s.qh
@@ -759,7 +707,7 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
             qm ql qh s.qn.toNat) →
       (arCtxMem cx s' ⋆ tMem s' tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
         qMem s' qm qs ql' qh' ix' ix2' bx vqOff vq vqSkip ⋆ R) m' → Q (k, ⟨⟩) m') :
-    wp Γ Q X (sortCombineCombineExpr cx s.qn s.ix s.ix2 poolPtr s.qm aPtr bPtr) mW := by
+    wp Γ Q X (sortCombineCombineExpr cx s.qn poolPtr s.qm aPtr bPtr 16#64) mW := by
   let srcPool := if s.pc.toNat = 0 then pool0 else pool1
   have hl_s : ArCtxLengthsOk s :=
     arCtxMem_lengths4 (sep_cast hmW (by ac_rfl) :
@@ -770,7 +718,8 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
   have hpool_pc : poolPtr = s.pool.getD s.pc.toNat 0#64 := hpool_eq
   have ha_qcap : s.qcap.toNat ≤ aArr.length ∧ s.qcap.toNat ≤ bArr.length := by
     rcases hptrs with ⟨_, _, ha, hb⟩ | ⟨_, _, ha, hb⟩ <;> omega
-  dsimp only [sortCombineCombineExpr, sortCombineMergeExpr]
+  delta sortCombineCombineExpr
+  dsimp only [Prod.fst, Prod.snd]
   c0_hfast_nogrp
   let sMid : ArCtxState := { s with ix := aPtr, ix2 := bPtr }
   have hmMid : (arCtxMem cx sMid ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
@@ -821,7 +770,7 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
         refine wp_join_group (fun (_ : Tup Val []) mE => mE = mC) ?_ ?_
         · rintro JE ⟨⟩ mE hmE
           rw [hmE] at *
-          change wp Γ Q X (sortCombineJExitExpr cx s.qn s.ix s.ix2 poolPtr s.qm aPtr bPtr
+          change wp Γ Q X (sortCombineJExitExpr cx s.qn poolPtr s.qm aPtr bPtr
             s.ql s.qh i k h0 j l h JC) mC
           exact sort_combine_j_exit Γ hrecC hirem hqlC_len hqhC_len haC_len hk_i hi_lt hj_lo
             hj_qn hh0_eq hpermA (by omega) (by omega) (by omega) (by omega) hsrcA hrestA hndA
@@ -961,7 +910,7 @@ private theorem sort_combine_merge_phase (Γ : T.Env)
         (array64 s.ql ql ⋆ array64 s.qh qh ⋆ array (t := i32) s.ix a2 ⋆
           array (t := i32) s.ix2 ix2 ⋆ Rbase)) m2)
   have hpool_pc : poolPtr = s.pool.getD s.pc.toNat 0#64 := hpool_eq
-  dsimp only [sortCombineMergeExpr]; c0_hfast
+  delta sortCombineMergeExpr; c0_hfast
   obtain ⟨Rmerge, hRmerge⟩ : ∃ R0 : Mem 64 → Prop,
       R0 = arCtxMem cx s ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
         array (t := i32) s.qm qm ⋆ array64 s.ql ql ⋆ array64 s.qh qh ⋆ Rbase := ⟨_, rfl⟩
@@ -1146,7 +1095,7 @@ private theorem sort_combine_merge_phase (Γ : T.Env)
       · intro JL hJL; c0_hfast; exact hJL (s.qn.toNat + 2 * w.toNat) (0#64, ⟨⟩) mW
           ⟨bArr, rfl, by simp, rfl, by simp [Nat.min_eq_left (Nat.zero_le _)], hmW⟩
     · clear hc; rw [hRmerge] at hmW
-      change wp Γ Q X (sortCombineCombineExpr cx s.qn s.ix s.ix2 poolPtr s.qm aPtr bPtr) mW
+      change wp Γ Q X (sortCombineCombineExpr cx s.qn poolPtr s.qm aPtr bPtr _) mW
       exact sort_combine_combine_phase Γ hMcmp hCadd hpc hqn_le hqcap32 hqm_len hql_len hqh_len
         hix_len hix2_len hMasks hQmOk hpool_eq hRbase hfoc hptrs hpermA
         (sep_cast hmW (by ac_rfl)) hQ
