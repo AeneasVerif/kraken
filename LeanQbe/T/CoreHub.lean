@@ -44,6 +44,7 @@ public import LeanQbe.T.Det.InlineDet
 public import LeanQbe.T.Det.OpDet
 public import LeanQbe.T.Det.Reloc
 public import LeanQbe.T.Det.RelocArithLemmas
+public import LeanQbe.T.Det.RelocBase
 public import LeanQbe.T.Det.RelocBoundary
 public import LeanQbe.T.Det.RelocCheck
 public import LeanQbe.T.Det.RelocCmpLemmas
@@ -59,11 +60,12 @@ public import LeanQbe.T.Det.TargetLift
 public import LeanQbe.T.DivConst
 public import LeanQbe.T.DivConstLemmas
 public import LeanQbe.T.Driver
-public import LeanQbe.T.FastInterp.Byte3Det
+public import LeanQbe.T.FastInterp.BenchProfile
 public import LeanQbe.T.FastInterp.ByteArrayLE
 public import LeanQbe.T.FastInterp.CleanJmpCfgLemmas
 public import LeanQbe.T.FastInterp.CleanJmpLemmas
 public import LeanQbe.T.FastInterp.CleanJmpThreadLemmas
+public import LeanQbe.T.FastInterp.CodeAtLemmas
 public import LeanQbe.T.FastInterp.CodeLemmas
 public import LeanQbe.T.FastInterp.Compile
 public import LeanQbe.T.FastInterp.CompileSound
@@ -97,7 +99,9 @@ public import LeanQbe.T.FastInterp.Pack64
 public import LeanQbe.T.FastInterp.Pack64Dec
 public import LeanQbe.T.FastInterp.Pack64Lemmas
 public import LeanQbe.T.FastInterp.Pack64VM
+public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.ParallelCompile
+public import LeanQbe.T.FastInterp.ProgClosed
 public import LeanQbe.T.FastInterp.RelLemmas
 public import LeanQbe.T.FastInterp.SlotAlloc
 public import LeanQbe.T.FastInterp.SlotAllocCopyProp
@@ -110,7 +114,9 @@ public import LeanQbe.T.FastInterp.SuperOpLemmas
 public import LeanQbe.T.FastInterp.SuperOpSpec
 public import LeanQbe.T.FastInterp.VM
 public import LeanQbe.T.FastInterp.VMLemmas
+public import LeanQbe.T.FastInterp.VMStep
 public import LeanQbe.T.FastInterp.VMSuperLemmas
+public import LeanQbe.T.FastInterp.VMTypes
 public import LeanQbe.T.FastInterp.Word
 public import LeanQbe.T.FastInterp.WordArithLemmas
 public import LeanQbe.T.FastInterp.WordBitLemmas

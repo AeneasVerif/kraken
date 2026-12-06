@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.SuperOpSpec
-public import LeanQbe.T.FastInterp.VM
+public import LeanQbe.T.FastInterp.VMStep
 public import LeanQbe.T.FastInterp.VMSuperLemmas
 
 /-!

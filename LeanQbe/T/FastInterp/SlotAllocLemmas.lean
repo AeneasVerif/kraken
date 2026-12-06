@@ -1628,4 +1628,11 @@ public theorem VerifiedProg.slotAlloc {M : Module} {P : Prog} {fn : Fn}
 @[expose] public def Verified6.slotAlloc (V : Verified6) : Verified6 :=
   V.slotAllocWith (FastInterp.slotAlloc V.P) rfl
 
+/-- Apply verified parallel bytecode slot allocation (`FastInterp.slotAllocPar`) to any
+`Verified6` bundle (composes directly before `Verified6.fusePar`). -/
+@[expose] public def Verified6.slotAllocPar (V : Verified6)
+    (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) : Verified6 :=
+  V.slotAllocWith (FastInterp.slotAllocPar V.P workers threshold)
+    (FastInterp.slotAllocPar_eq V.P workers threshold)
+
 end LeanQbe.T.FastInterp

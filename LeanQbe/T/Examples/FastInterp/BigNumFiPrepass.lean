@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Entry
+public import LeanQbe.T.FastInterp.LimbKernel
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
@@ -878,5 +879,49 @@ public theorem bignumFiOpt_runFastInterpWith_sound {P : Prog}
     (hc : FastInterp.compile M' = .ok P) : Verified6 :=
   Verified6.ofPrepassNoInlEq (M' := M') hEq bignumFiMod_ok rfl
     (List.mem_append_right _ List.mem_cons_self) bignumFi_spec6At hc
+
+/-- `Pack64` exact postcondition soundness on `bignumFiOptMod`. -/
+public theorem bignumFiOpt_runFastInterpPackedRc_sound {P : Prog}
+    (hc : FastInterp.compile bignumFiOptMod = .ok P)
+    (pp : PackedProg := (bignumFiOpt_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    ∃ m' : Mem 64,
+      BignumFiPost bs1.data.toList bs2.data.toList n
+        (runFastInterpPackedRc (bignumFiOpt_verified6 hc) pp bs1 bs2 n trivial hFit).toBitVec
+        m' := by
+  have heq := runFastInterpPackedRc_eq (bignumFiOpt_verified6 hc) pp bs1 bs2 n trivial hFit
+  rw [heq]
+  exact bignumFiOpt_runFastInterpRc_sound hc bs1 bs2 n hFit
+
+/-- `Pack64` zero-copy `runFastInterpPackedWith` soundness on `bignumFiOptMod`. -/
+public theorem bignumFiOpt_runFastInterpPackedWith_sound {P : Prog}
+    (hc : FastInterp.compile bignumFiOptMod = .ok P)
+    (pp : PackedProg := (bignumFiOpt_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    runFastInterpPackedWith (bignumFiOpt_verified6 hc) pp bs1 bs2 n trivial hFit
+      (fun rc mem' => ∃ m' : Mem 64,
+        BignumFiPost bs1.data.toList bs2.data.toList n rc.toBitVec m' ∧
+        mem'.size = bs1.size + bs2.size + n) := by
+  have heq := runFastInterpPackedWith_eq (bignumFiOpt_verified6 hc) pp bs1 bs2 n trivial hFit
+    (fun rc mem' => ∃ m' : Mem 64,
+      BignumFiPost bs1.data.toList bs2.data.toList n rc.toBitVec m' ∧
+      mem'.size = bs1.size + bs2.size + n)
+  rw [heq]
+  exact bignumFiOpt_runFastInterpWith_sound hc bs1 bs2 n hFit
+
+/-- Parallel `Task.spawn` `Verified6` constructor for `bignumFiMod` via `fiPrepassPar` +
+`compilePar`. -/
+@[expose] public def bignumFiOpt_verified6_par
+    (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold)
+    {P : Prog}
+    (hc : compilePar (fiPrepassPar bignumFiPlan bignumFiMod workers threshold) workers threshold =
+      .ok P) : Verified6 :=
+  Verified6.ofPrepassPar bignumFiPlan bignumFiMod_ok rfl
+    (List.mem_append_right _ List.mem_cons_self) bignumFi_spec6At workers threshold hc
+
+/-- Recognize verified counted carry-chain BigNum limb-loop kernels (`LimbKernel`) in any
+compiled `bignumFiOptMod` bytecode program `P`. -/
+@[expose] public def bignumFiOpt_limbKernels (P : Prog) : Array (Nat × LimbKernelDesc) :=
+  recognizeProgLimbKernels P
 
 end LeanQbe.T.Examples.FastInterp

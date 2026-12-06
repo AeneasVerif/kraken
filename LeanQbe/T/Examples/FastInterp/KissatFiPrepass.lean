@@ -237,4 +237,52 @@ public theorem kissatFiOptDualNoInl_runFastInterpRc_sound {M' : Module}
   · exact Or.inr (Or.inl (u64_eq_of_bv64_prepass h10'))
   · exact Or.inr (Or.inr (u64_eq_of_bv64_prepass h20'))
 
+/-- `Pack64` dual SAT+UNSAT soundness on `kissatFiOptDualMod`. -/
+public theorem kissatFiOptDual_runFastInterpPackedRc_sound {prog : Prog}
+    (hc : FastInterp.compile kissatFiOptDualMod = .ok prog)
+    (pp : PackedProg := (kissatFiOptDual_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpPackedRc (kissatFiOptDual_verified6 hc) pp bs1 bs2 n trivial hFit
+    (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
+    (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
+    (rc = 10 → ∃ cnf α, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α) := by
+  dsimp only
+  have heq := runFastInterpPackedRc_eq (kissatFiOptDual_verified6 hc) pp bs1 bs2 n trivial hFit
+  rw [heq]
+  exact kissatFiOptDual_runFastInterpRc_sound hc bs1 bs2 n hFit
+
+/-- `Pack64` zero-copy `runFastInterpPackedWith` dual SAT+UNSAT soundness on `kissatFiOptDualMod`.
+-/
+public theorem kissatFiOptDual_runFastInterpPackedWith_sound {prog : Prog}
+    (hc : FastInterp.compile kissatFiOptDualMod = .ok prog)
+    (pp : PackedProg := (kissatFiOptDual_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    runFastInterpPackedWith (kissatFiOptDual_verified6 hc) pp bs1 bs2 n trivial hFit
+      (fun rc _ =>
+        (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
+        (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
+        (rc = 10 → ∃ cnf α,
+          parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α)) := by
+  have heq := runFastInterpPackedWith_eq (kissatFiOptDual_verified6 hc) pp bs1 bs2 n trivial hFit
+    (fun rc _ =>
+      (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
+      (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
+      (rc = 10 → ∃ cnf α,
+        parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α))
+  rw [heq]
+  exact kissatFiOptDual_runFastInterpWith_sound hc bs1 bs2 n hFit
+
+/-- Parallel `Task.spawn` `Verified6` constructor for `kissatFiMod` via `fiPrepassPar` +
+`compilePar`. -/
+@[expose] public def kissatFiOptDual_verified6_par
+    (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold)
+    {prog : Prog}
+    (hc : compilePar (fiPrepassPar kissatFiPlan kissatFiMod workers threshold) workers threshold =
+      .ok prog) : Verified6 :=
+  Verified6.ofPrepassPar kissatFiPlan
+    (kissatFiModOfDual_moduleOk kissatDualPkg rfl rfl kissatDualPkg_fresh_fi)
+    rfl (kissatFiModOf_entry_mem kissatDualPkg.toKissatUnsatPkg)
+    (kissatFiDual_spec6At kissatDualPkg rfl rfl kissatDualPkg_fresh_fi)
+    workers threshold hc
+
 end LeanQbe.T.Examples.FastInterp
