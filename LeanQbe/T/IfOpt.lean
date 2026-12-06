@@ -97,7 +97,6 @@ abbrev freshIVals {V : Ty → Type} : (ts : List Ty) → Tup V ts → Nat → Tu
   | .select _ | .blend _ _ _ => true
   | .ofBool _ => true
   | .addc _ | .subb _ | .umulw _ | .smulw _ => true
-  | .udiv0 _ | .sdiv0 _ => true
   | .mkpair _ _ | .unpair _ _ => true
   | .zext m n | .sext m n => Nat.ble m n
   | .trunc m n => Nat.ble n m

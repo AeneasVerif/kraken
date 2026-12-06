@@ -359,6 +359,7 @@ public import LeanQbe.T.OptLemmas
 public import LeanQbe.T.OptUtil
 public import LeanQbe.T.OptUtilLemmas
 public import LeanQbe.T.OracleDecoder
+public import LeanQbe.T.PassCfgLemmas
 public import LeanQbe.T.PassEnvKit
 public import LeanQbe.T.PassFlatKit
 public import LeanQbe.T.Peel
@@ -400,6 +401,9 @@ public import LeanQbe.T.RegaZero
 public import LeanQbe.T.RegaZext
 public import LeanQbe.T.Scc
 public import LeanQbe.T.SccLemmas
+public import LeanQbe.T.SemExt.CT
+public import LeanQbe.T.SemExt.Mmio
+public import LeanQbe.T.SemExt.TrapLayout
 public import LeanQbe.T.SimplifyGroupPlan
 public import LeanQbe.T.SimplifyGroupPlanLemmas
 public import LeanQbe.T.Spill
@@ -420,6 +424,9 @@ public import LeanQbe.T.Trie
 public import LeanQbe.T.Ty
 public import LeanQbe.T.TyLemmas
 public import LeanQbe.T.WP
+public import LeanQbe.T.WPGen
+public import LeanQbe.T.WPGenConjLemmas
+public import LeanQbe.T.WPGenLemmas
 public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.Wf
 public import LeanQbe.T.WfLemmas

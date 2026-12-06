@@ -211,6 +211,21 @@ theorem shaDiamond_spec {Γ : Env} {xs m Q X} (h : Func.wp Γ shaDiamond xs m Q 
     Func.wp Γ (ifSimp shaDiamond) xs m Q X :=
   ifSimp_spec shaDiamond_wf h
 
+/-- Hardware integer division (`udiv0`/`sdiv0`) has data-dependent latency on x86-64/AArch64 and
+must NOT be speculatively hoisted across branches by `IfOpt`. -/
+def udiv0Diamond : Func [.bool, i64, i64] [i64] :=
+  fun _ _ (c, a, b, ()) =>
+  .group (sig := [[i64]])
+    (fun _ => .cons (fun (r, ()) => .ret (.var r, ())) .nil)
+    (fun (J, ()) =>
+      .jnz (.var c)
+        (.let_ (op2 (.udiv0 64) (.var a) (.var b)) fun (q, ()) => .jump J (.var q, ()))
+        (.jump J (.imm 0#64, ())))
+
+theorem isSafeOp_udiv0_false : IfOptImpl.isSafeOp (.udiv0 64) = false := rfl
+theorem isSafeOp_sdiv0_false : IfOptImpl.isSafeOp (.sdiv0 64) = false := rfl
+theorem udiv0Diamond_unchanged : Func.ifOpt udiv0Diamond = udiv0Diamond := by t_kernel_rfl
+
 /-! ## 3. Axiom audit (`[propext, Classical.choice, Quot.sound]`) -/
 
 #print axioms LeanQbe.T.Func.ifOpt_wf

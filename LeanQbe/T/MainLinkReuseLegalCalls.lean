@@ -57,10 +57,24 @@ private theorem emitMaskToN_callsOk {n w : Nat} {x : UArg (.bits w)}
     (emitMaskToN n w x k).callsOk allowed exits := by
   unfold emitMaskToN; solve_calls_cps hk
 
+private theorem emitCountModMul_callsOk {w n : Nat} {x : UArg (.bits w)}
+    {k : UArg (.bits w) → UExpr rs} (hk : ∀ r, (k r).callsOk allowed exits) :
+    (emitCountModMul w n x k).callsOk allowed exits := by
+  unfold emitCountModMul; solve_calls_cps hk
+
 private theorem emitCountMod_callsOk {n w : Nat} {c : UArg (.bits w)}
     {k : UArg (.bits w) → UExpr rs} (hk : ∀ r, (k r).callsOk allowed exits) :
     (emitCountMod n w c k).callsOk allowed exits := by
-  unfold emitCountMod; solve_calls_cps hk
+  unfold emitCountMod
+  cases c with
+  | imm _ => exact hk _
+  | var _ =>
+    repeat (first
+      | exact hk _
+      | exact emitCountModMul_callsOk (fun _ => hk _)
+      | exact emitCountModMul_callsOk hk
+      | dsimp only [Expr.callsOk]
+      | split)
 
 private theorem emitBoolCmp_callsOk {o : CmpOp} {a b : UArg .bool}
     {k : UArg .bool → UExpr rs} (hk : ∀ r, (k r).callsOk allowed exits) :

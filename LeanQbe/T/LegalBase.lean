@@ -393,13 +393,39 @@ def emitMaskToN {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (n w : N
   else if w ≤ n then k x
   else .let_ (op2 (.and (.bits w)) x (.imm (lowMask n w))) fun (r, ()) => k (.var r)
 
-/-- Compute `c.toNat % n` in `BitVec w` when `0 < n < w`. -/
+/-- Constant-time unsigned `x.toNat % n` at bit-width `w` (`3 ≤ n < w`, non-power-of-two `n`)
+via Granlund-Montgomery add-shift multiplication (`umulw w`), avoiding variable-latency `.urem`. -/
+def emitCountModMul {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (w n : Nat)
+    (x : Arg V (.bits w)) (k : Arg V (.bits w) → Expr V L rs) : Expr V L rs :=
+  let s := Nat.log2 n
+  let M := 2 ^ (w + s + 1) / n + 1
+  let m := BitVec.ofNat w (M - 2 ^ w)
+  .let_ (op2 (.umulw w) x (.imm m)) fun (_, hi, ()) =>
+  .let_ (op2 (.sub (.bits w)) x (.var hi)) fun (t1, ()) =>
+  .let_ (op2 (.lshr (.bits w)) (.var t1) (.imm 1#w)) fun (t2, ()) =>
+  .let_ (op2 (.add (.bits w)) (.var hi) (.var t2)) fun (t3, ()) =>
+  .let_ (op2 (.lshr (.bits w)) (.var t3) (.imm (BitVec.ofNat w s))) fun (q, ()) =>
+  .let_ (op2 (.mul (.bits w)) (.var q) (.imm (BitVec.ofNat w n))) fun (qn, ()) =>
+  .let_ (op2 (.sub (.bits w)) x (.var qn)) fun (rem, ()) =>
+  k (.var rem)
+
+/-- Compute `c.toNat % n` in `BitVec w` when `0 < n < w`, using constant-time bitwise masks
+(for powers of two) or widened Granlund-Montgomery constant multiplication (never `.urem`). -/
 def emitCountMod {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (n w : Nat)
     (c : Arg V (.bits w)) (k : Arg V (.bits w) → Expr V L rs) : Expr V L rs :=
   match c with
   | .imm cb => k (.imm (BitVec.ofNat w (cb.toNat % n)))
   | .var _ =>
-    .let_ (op2 (.urem w) c (.imm (BitVec.ofNat w n))) fun (r, ()) => k (.var r)
+    if n ≤ 1 then k (.imm 0#w)
+    else if w ≤ n then k c
+    else if (n &&& (n - 1)) == 0 then
+      .let_ (op2 (.and (.bits w)) c (.imm (BitVec.ofNat w (n - 1)))) fun (r, ()) => k (.var r)
+    else if w == 32 || 64 ≤ w then
+      emitCountModMul w n c k
+    else
+      .let_ (op1 (.zext w 64) c) fun (xw, ()) =>
+      emitCountModMul 64 n (.var xw) fun rem =>
+      .let_ (op1 (.trunc 64 w) rem) fun (r, ()) => k (.var r)
 
 /-- Unpack an `Arg V t` into scalar leaves `target.leafTys t` via `.unpair` and `.zext`. -/
 def unpackToLeaves (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
