@@ -28,32 +28,6 @@ private def fetchModuleTransTrace (ctx : String) (modName : Lean.Name) : FetchM 
     addTrace info.allArtsTrace
     addTrace info.allTransTrace
 
-private def buildPureAr (pkg : Package) (libFile : FilePath)
-    (members : Array (String × Job FilePath)) : FetchM (Job FilePath) := do
-  let arModJob ← fetchModuleTransTrace "buildPureAr" `LeanQbe.T.Asm.Ar
-  let scriptJob ← inputTextFile (pkg.dir / "c" / "pack_ar.lean")
-  let objJobs := members.map Prod.snd
-  let names := members.map Prod.fst
-  let depJob := arModJob.zipWith (fun _ p => p) (Job.collectArray (#[scriptJob] ++ objJobs))
-  depJob.mapM fun paths => do
-    addPlatformTrace
-    addPureTrace names "ar_members"
-    let objPaths := paths.extract 1 paths.size
-    let art ← buildArtifactUnlessUpToDate libFile (build := do
-      let lean ← getLeanInstall
-      let leanPath ← getAugmentedLeanPath
-      createParentDirs libFile
-      let mut args : Array String :=
-        #["--run", (pkg.dir / "c" / "pack_ar.lean").toString, libFile.toString]
-      for i in [:names.size] do
-        args := args.push s!"{names[i]!}={objPaths[i]!}"
-      proc {
-        cmd := lean.lean.toString
-        args := args
-        env := #[("LEAN_PATH", leanPath.toString)]
-      }) (ext := "a") (restore := true)
-    return art.path
-
 target kissat_obj (pkg : NPackage __name__) : FilePath := do
   let arch := hostArch
   let needMods : Array Lean.Name :=
@@ -92,7 +66,7 @@ target kissat_obj (pkg : NPackage __name__) : FilePath := do
 target libkissat_qbe_static (pkg : NPackage __name__) : FilePath := do
   let objJob ← kissat_obj.fetch
   let libFile := pkg.sharedLibDir / nameToStaticLib "kissat_qbe"
-  buildPureAr pkg.toPackage libFile #[("kissat_solver.o", objJob)]
+  buildStaticLib libFile #[objJob]
 
 target libkissat_qbe : Dynlib := do
   let staticJob ← libkissat_qbe_static.fetch
@@ -200,7 +174,7 @@ target libarisca_qbe_static (pkg : NPackage __name__) : FilePath := do
   let hostJob ← arisca_obj.fetch
   let guestJob ← arisca_guest_obj.fetch
   let libFile := pkg.sharedLibDir / nameToStaticLib "arisca_qbe"
-  buildPureAr pkg.toPackage libFile #[("arisca_host.o", hostJob), ("arisca_guest.o", guestJob)]
+  buildStaticLib libFile #[hostJob, guestJob]
 
 target libarisca_qbe : Dynlib := do
   let symFlags := if System.Platform.isOSX then #[] else #["-Wl,-Bsymbolic"]
@@ -244,7 +218,7 @@ target cec_obj (pkg : NPackage __name__) : FilePath := do
 target libcec_qbe_static (pkg : NPackage __name__) : FilePath := do
   let objJob ← cec_obj.fetch
   let libFile := pkg.sharedLibDir / nameToStaticLib "cec_qbe"
-  buildPureAr pkg.toPackage libFile #[("cec_solver.o", objJob)]
+  buildStaticLib libFile #[objJob]
 
 target libcec_qbe : Dynlib := do
   let symFlags := if System.Platform.isOSX then #[] else #["-Wl,-Bsymbolic"]

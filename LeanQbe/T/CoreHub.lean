@@ -4,7 +4,6 @@ public import LeanQbe.T.AbiLemmas
 public import LeanQbe.T.AddrRangeOpt
 public import LeanQbe.T.AddrRangeOptLemmas
 public import LeanQbe.T.AddrRangeOptLemmas0
-public import LeanQbe.T.Asm.Ar
 public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Asm.Elf64
 public import LeanQbe.T.Asm.EmitElf
