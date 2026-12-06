@@ -8,10 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Minimize
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_and_minimize_impl
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_sort_deduced_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinShrinkRevLoops
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Proof of `kissat_shrink_and_minimize_impl`
@@ -254,7 +251,7 @@ public theorem kissat_shrink_and_minimize_impl_wp (Γ : Env)
                       omega
                     exact hJs_retw () () m_0 ⟨hot1, hm_0⟩
                 · ftactic =>
-                  c0_hcall hSort
+                  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hSort
                   have hpre_s : SortDeducedPre (h.set_conflicts conf_bv) tmp0 lvl wsort0 := by
                     cases h
                     exact ⟨lt_trans hmv31 (by decide), le_trans hot_le hcv, htmp0_len,
