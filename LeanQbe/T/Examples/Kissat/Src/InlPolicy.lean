@@ -60,15 +60,15 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_vector_sift", 65)
   , ("kissat_push_watch_slow", 0)
   , ("kissat_push_watch_impl", 200)
-  , ("kissat_push_watch", 220)
+  , ("kissat_push_watch", 0)
   , ("kissat_unwatch_large", 0)
   , ("kissat_has_binary", 86)
   , ("kissat_remove_binary_watch", 102)
   , ("kissat_sort_binary_watches", 110)
   , ("kissat_bubble_up", 83)
-  , ("kissat_bubble_down", 113)
-  , ("kissat_push_heap", 125)
-  , ("kissat_pop_heap", 181)
+  , ("kissat_bubble_down", 0)
+  , ("kissat_push_heap", 0)
+  , ("kissat_pop_heap", 0)
   , ("kissat_assign_at_level", 180)
   , ("kissat_assign", 150)
   , ("kissat_update_target_and_best_phases", 95)
@@ -157,7 +157,7 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kitten_assign", 97)
   , ("kitten_move_to_front", 177)
   , ("kitten_backtrack", 137)
-  , ("kitten_flip_literal", 290)
+  , ("kitten_flip_literal", 0)
   , ("kissat_sweep_refine_signatures", 90)
   , ("kissat_sweep_randomize_phases", 110)
   , ("kissat_sweep_solve", 115)
@@ -192,7 +192,7 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_walk_fit_cbval", 85)
   , ("kissat_walk_effort", 38)
   , ("kissat_walk_break_value", 87)
-  , ("kissat_walk_flip_literal", 280)
+  , ("kissat_walk_flip_literal", 0)
   , ("kissat_walk_save_minimum", 108) ]
 
 /-- Per-callee PGO inline budget for `Src.Full.kissatModule` (`15` base threshold for
@@ -217,10 +217,16 @@ and `OPT-9` Arm B `kissat_assign_unit` kept out of line). -/
       [ "kissat_assign_unit"
       , "kissat_tiers_init"
       , "kissat_push_watch_slow"
+      , "kissat_push_watch"
+      , "kissat_push_heap"
+      , "kissat_pop_heap"
+      , "kissat_bubble_down"
       , "kissat_flush_delayed_slow"
       , "kissat_flush_delayed_watches"
       , "kissat_propagate_ignore_hot"
       , "kitten_init"
+      , "kitten_flip_literal"
+      , "kissat_walk_flip_literal"
       , "kissat_next_lit"
       , "f64u_add_slow"
       , "f64u_round_pack"

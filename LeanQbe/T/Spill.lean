@@ -466,8 +466,7 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
         | none => p :: a) [])
     let (aff', antiW) :=
       if c.cfg.backEdgeCoal then
-        addJumpAffOnly (lpsS.contains j) lps.length as ps mult acc.affEdges
-          (c.cfg.joinCoal && Nat.ble 12 c.nGpr)
+        addJumpAffOnly (lpsS.contains j) lps.length as ps mult acc.affEdges c.cfg.joinCoal
       else
         (addAffZip as ps (8 * mult) acc.affEdges, 2 * mult)
     let antiJmps' := if ps.isEmpty || as.isEmpty then acc.antiJumps
@@ -1131,9 +1130,9 @@ def tryLoopBoundarySplitFast {I : Isa} (c : Ctx I) (p : ColorPre I) (x : Nat) (x
           some (r, bSlot, canEagerEv, isCaller, pidsOut, evBlks)
 
 def pickSlotFast {C : Type} (affs : List (Nat × Nat)) (hArr : Array (Home C))
-    (bkArr : Array (Option (Nat × SlotWidth × Bool))) (xI peers : List Nat) (w : SlotWidth) :
-    Nat :=
-  pickSlotMaskFast affs hArr bkArr xI peers w
+    (bkArr : Array (Option (Nat × SlotWidth × Bool))) (xI peers : List Nat) (w : SlotWidth)
+    (avoidMask : UInt64 := 0) : Nat :=
+  pickSlotMaskFast affs hArr bkArr xI peers w avoidMask
 
 @[inline] private def updAntiSt {I : Isa} (p : ColorPre I) (x r : Nat)
     (aS pS : Array Nat) : Array Nat × Array Nat :=
@@ -1340,7 +1339,8 @@ def colorOneFast {I : Isa} (c : Ctx I) (p : ColorPre I) :
                 ⟨hArr.set! x (.gpr r), usedCs', max nslots (bSlot + 1), gPb1, vPbArr,
                   bkArr.set! x (some (bSlot, .w64, eager)), hintArr, fe, armEvArr, aS1, pS1⟩
               | none =>
-                let b := pickSlotFast (p.affArr.getD x []) hArr bkArr xI peers .w64
+                let avSlot := calcAvoidSlotMaskFast x hArr p.affArr xI
+                let b := pickSlotFast (p.affArr.getD x []) hArr bkArr xI peers .w64 avSlot
                 let hint1 :=
                   if !c.cfg.cacheHint then hintArr
                   else
@@ -1402,86 +1402,28 @@ def colorOneFast {I : Isa} (c : Ctx I) (p : ColorPre I) :
       ⟨hArr.set! x (.slot b w), usedCs, max nslots (b + w.slots),
         gPbArr, vPbArr, bkArr, hintArr, forceEv, armEvArr, aSum, pSum⟩
 
-/-- Array-backed 2-pass iterative recoloring matching `SpillCoalesce.refineColors` bit-exactly. -/
+/-- Array-backed 2-pass iterative recoloring with cross-class `caller ↔ usedCs` coalescing and
+cluster recoloring preserving `gPb` pressure budgets and `usedCs` (zero extra CS push/pop). -/
 def refineColorsArr {I : Isa} (c : Ctx I) (p : ColorPre I) (order : List (Nat × Nat))
     (bkArr : Array (Option (Nat × SlotWidth × Bool))) (armEvArr : Array (List Nat))
     (forceEv : Trie (List Nat)) (usedCs : List Nat) (hArr0 : Array (Home I.Cond))
-    (aSum0 pSum0 : Array Nat := #[]) : Array (Home I.Cond) :=
-  let emptyAv : Array Nat := Array.replicate p.numG 0
+    (aSum0 pSum0 : Array Nat := #[]) (gPbArr0 : Array Nat := #[]) : Array (Home I.Cond) :=
   let forceArr := markForceArr p.nv forceEv
-  let stepOne (st : Array (Home I.Cond) × Array Nat × Array Nat) (x : Nat) :
-      Array (Home I.Cond) × Array Nat × Array Nat :=
-    let (hArr, aS, pS) := st
-    let noAnti := if p.useJumps then (p.varAnti.getD x []).isEmpty
-      else (p.antiArr.getD x []).isEmpty
-    if !(armEvArr.getD x []).isEmpty || forceArr.getD x false then (hArr, aS, pS)
-    else if (p.abiGArr.getD x []).isEmpty && (p.affArr.getD x []).isEmpty && noAnti then
-      (hArr, aS, pS)
-    else match hArr.getD x .none with
-      | .gpr rx =>
-        let isCaller := Nat.blt rx c.nGpr
-        let cands0 := if isCaller then c.gAlloc else usedCs
-        let xI := p.interfDedup.getD x []
-        let peers := p.zextArr.getD x []
-        let isX := p.crossArr.getD x false
-        let xSplit := isX || (bkArr.getD x none).isSome
-        let rec collectForb (fb : UInt64) : List Nat → UInt64
-          | [] => fb
-          | y :: rest =>
-            let fb' := match hArr.getD y .none with
-              | .gpr ry =>
-                if !hasBit fb ry &&
-                    ((armEvArr.getD y []).isEmpty || !armShareArr p armEvArr y x) then
-                  fb ||| regBit ry
-                else fb
-              | _ => fb
-            collectForb fb' rest
-        let forb0 : UInt64 := collectForb 0 xI
-        let forb : UInt64 :=
-          if !isCaller || peers.isEmpty then forb0
-          else peers.foldl (fun fb z =>
-            match hArr.getD z .none with
-            | .gpr rz =>
-              if (xSplit || (bkArr.getD z none).isSome || p.crossArr.getD z false) &&
-                  Nat.ble (rz + 1) c.nGpr then
-                fb ||| regBit rz
-              else fb
-            | _ => fb) forb0
-        let cands := cands0.filter fun r => !Nat.beq r rx && !hasBit forb r
-        if cands.isEmpty then (hArr, aS, pS)
-        else
-          let (prefArr, antiArr) :=
-            calcRefineScoresFast p.numG x hArr p.abiGArr p.affArr p.antiArr
-              p.useJumps p.varAnti aS pS
-          match bestRegNetArr prefArr antiArr emptyAv (rx :: cands) with
-          | some r =>
-            if Nat.beq r rx then (hArr, aS, pS)
-            else
-              let pNew := prefArr.getD r 0; let anNew := antiArr.getD r 0
-              let pOld := prefArr.getD rx 0; let anOld := antiArr.getD rx 0
-              let better := Nat.ble (pOld + anNew + 1) (pNew + anOld) ||
-                (Nat.beq (pNew + anOld) (pOld + anNew) && Nat.ble (anNew + 1) anOld)
-              if better then
-                let h1 := hArr.set! x (.gpr r)
-                if p.useJumps then
-                  let xE := p.varAnti.getD x []
-                  let (a1, p1) := if xE.isEmpty then (aS, pS)
-                    else moveAntiHome p.numG xE rx r aS pS
-                  (h1, a1, p1)
-                else (h1, aS, pS)
-              else (hArr, aS, pS)
-          | none => (hArr, aS, pS)
-      | _ => (hArr, aS, pS)
-  let pass (st : Array (Home I.Cond) × Array Nat × Array Nat) :=
-    order.foldl (fun s (_, x) => stepOne s x) st
-  let (h1, a1, p1) := pass (hArr0, aSum0, pSum0)
+  let shareFn := armShareArr p armEvArr
+  let pass := refinePassArrCore c order p.interfDedup p.gVpArr p.gCpArr p.affArr p.antiArr
+    p.abiGArr p.zextArr armEvArr p.crossArr bkArr forceArr usedCs shareFn p.useJumps p.numG
+    p.varAnti
+  let (h1, a1, p1, gPb1) := pass (hArr0, aSum0, pSum0, gPbArr0)
   let (h2, a2, p2) :=
     if c.cfg.joinCoal then
       swapColorsArrCore c order p.interfDedup p.affArr p.antiArr p.abiGArr p.zextArr armEvArr
-        p.varBlksArr forceEv usedCs (armShareArr p armEvArr) p.useJumps p.numG p.varAnti
-        h1 a1 p1
+        p.varBlksArr forceEv usedCs shareFn p.useJumps p.numG p.varAnti h1 a1 p1
     else (h1, a1, p1)
-  (pass (h2, a2, p2)).1
+  let st3 := pass (h2, a2, p2, gPb1)
+  let st4 := clusterColorsArrCore c order p.interfDedup p.gVpArr p.gCpArr p.affArr p.antiArr
+    p.abiGArr p.zextArr armEvArr p.crossArr bkArr forceArr usedCs shareFn p.useJumps p.numG
+    p.varAnti st3
+  (pass st4).1
 
 def colorVarsArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
     (flagHome : Trie I.Cond) (acc : GatherAcc) (fnParams : List Nat)
@@ -1603,7 +1545,7 @@ def colorVarsArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
   let hArrFinal :=
     if c.cfg.backEdgeCoal then
       refineColorsArr c pre order cs0.bkArr cs0.armEvArr cs0.forceEv cs0.usedCs cs0.hArr
-        cs0.aSum cs0.pSum
+        cs0.aSum cs0.pSum cs0.gPbArr
     else cs0.hArr
   ({ cs0 with hArr := hArrFinal }, wArr)
 
