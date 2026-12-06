@@ -48,8 +48,10 @@ example : kissatInlPolicy.requireLoopSite = false := rfl
 example : kissatInlPolicy.maxCallerCalls = 24 := rfl
 example : kissatInlPolicy.keepOutOfLine =
   [ "kissat_assign_unit", "kissat_tiers_init", "kissat_push_watch_slow"
+  , "kissat_push_watch", "kissat_push_heap", "kissat_pop_heap", "kissat_bubble_down"
   , "kissat_flush_delayed_slow", "kissat_flush_delayed_watches"
   , "kissat_propagate_ignore_hot", "kitten_init"
+  , "kitten_flip_literal", "kissat_walk_flip_literal"
   , "kissat_next_lit", "f64u_add_slow"
   , "f64u_round_pack", "kissat_minimize_mark", "kissat_shrink_lower_literal" ] := rfl
 example : kissatInlChunkPolicy.singleSiteMax = 0 := rfl
