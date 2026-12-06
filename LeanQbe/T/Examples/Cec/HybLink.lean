@@ -384,7 +384,7 @@ private theorem sig_k_kitten_solve :
     ("kitten_solve", [i64, i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
   List.mem_map.mpr
     ⟨⟨"kitten_solve", [i64, i64], [i64], Kissat.Src.Kitten.kitten_solve_body⟩,
-     mem_kissatFns_of_kitten (List.mem_of_getElem? (rfl : Kissat.Src.Kitten.fns[11]? = _)),
+     mem_kissatFns_of_kitten (List.mem_of_getElem? (rfl : Kissat.Src.Kitten.fns[14]? = _)),
      rfl⟩
 
 private theorem sig_k_solve_bytes :

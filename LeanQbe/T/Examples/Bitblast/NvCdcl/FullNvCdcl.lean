@@ -12,19 +12,20 @@ import LeanQbe.T.FlatLemmas
 /-!
 # Sharded Kernel-Verified `bv2XorTwice` CDCL NV Witness (`Bitblast.NvCdcl.FullNvCdcl`)
 
-Composes the 22 checkpointed `NvKit.Shard` shards (`159,773` IR steps, `<= 14,592` steps/shard,
-`<= 3.6 GiB` RSS) with the zero-hypothesis 181-function `bvCdclUTbl_compiles` certificate to
+Composes the 22 checkpointed `NvKit.Shard` shards (`161,696` IR steps, `<= 14,144` steps/shard,
+`<= 3.6 GiB` RSS) with the zero-hypothesis 184-function `bvCdclUTbl_compiles` certificate to
 establish a closed, arch-free, `<= std3` CDCL non-vacuity witness for `bv_solve_bytes` on
 `bv2XorTwice` (`¬(((x ^ (x <<< 1#2)) ^ (x <<< 1#2)) = x)`, `w = 2`, `184` B, `8,192` B workspace,
 `0` `Kissat.Proof.*` / `Bitblast.Proofs.*` imports):
 
 - **`fullBvCdcl_run`**: `USlabRun kbRawMod "bv_solve_bytes" ...` returning `20` (`UNSAT`).
 - **Genuine CDCL + DIMACS observables on `Mem 64` (`bvCdcl_counters_of_rel`)**:
-  Kissat `M6HdrExt` magic `0x4D36484452455831#64` (`workBase`), `conflicts = 3 ≥ 1` (`hdr + 336`),
+  Kissat `M6HdrExt` magic `0x4D36484452455831#64` (`workBase`), `conflicts = 4 ≥ 1` (`hdr + 336`),
   `decisions = 3 ≥ 1` (`workBase + 8`, low 56 bits of `M6W_DR_STATE`), `learned_lits = 4 ≥ 1`
-  (`hdr + 344`), `search_ticks = 38` (`hdr + 600`), `probings = 1` (`hdr + 984`),
-  `inconsistent = 0` (`hdr + 1024`, NOT preprocessing-refuted), and the exact `135`-byte emitted
-  `p cnf 12 13` DIMACS CNF at `bvCdclDimacsPtr`.
+  (`hdr + 344`), `search_ticks = 39` (`hdr + 600`), `probings = 1` (`hdr + 984`),
+  `inconsistent = 1` (`hdr + 1024`, set by `kissat_analyze` at level-0 conflict after 3 decisions
+  and 4 learned lits), and the exact `135`-byte emitted `p cnf 12 13` DIMACS CNF at
+  `bvCdclDimacsPtr`.
 - **`bvCdcl_solve_bytes_nv`**: `USlabRun.wp_pin` pinning every `Func.wp` postcondition under any
   `ModuleOk Γ kbRawMod`.
 - **`bvCdcl_uSlabRunEnv_witness`, `bvCdcl_uSlabRunEnv_wp`, & `kbPlanMod_moduleOk_uSlabRunEnv`**:
@@ -56,26 +57,26 @@ public section
   [bvCdclProgPtr.toNat, bvCdclProgLen.toNat, bvCdclWorkPtr.toNat, bvCdclWorkCap.toNat,
     bvCdclFuel.toNat]
 
-/-- Final post-state `WSlab` of `bv_solve_bytes` on `bv2XorTwice` (identical to `shard21Out`). -/
-@[expose] def bvCdclOutSlab : WSlab := shard21Out
+/-- Final post-state `WSlab` of `bv_solve_bytes` on `bv2XorTwice` (identical to `shard22Out`). -/
+@[expose] def bvCdclOutSlab : WSlab := shard22Out
 
-private theorem shard22_eval :
-    interpUMemo 3 bvCdclUTbl [shard21Memo] 532 [] (pushListRev bvCdclUArgs []) uf_484
+private theorem shard23_eval :
+    interpUMemo 4 bvCdclUTbl [shard22Memo] 533 [] (pushListRev bvCdclUArgs []) uf_517
       bvCdclInitSlab = some ([20], bvCdclOutSlab) := by
   t_kernel_rfl
 
 /-- Top-level checkpointed `USlabRun` certificate for `bv_solve_bytes` on `bv2XorTwice` (`rc = 20`,
-`159,773` IR steps across 22 checkpointed shards). -/
+`161,696` IR steps across 22 checkpointed shards). -/
 theorem fullBvCdcl_run :
     USlabRun kbRawMod "bv_solve_bytes" [i64, i64, i64, i64, i64] [i64]
       bvCdclUArgs bvCdclInitSlab [20] bvCdclOutSlab := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [shard21Memo]) (fnId := 484)
-    ?_ rfl rfl shard22_eval
+  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [shard22Memo]) (fnId := 517)
+    ?_ (by t_kernel_rfl) rfl shard23_eval
   intro e he f as bs hsig
   simp only [List.mem_cons, List.not_mem_nil, or_false] at he
   subst he
   cases hsig
-  exact shard21_run
+  exact shard22_run
 
 private theorem bvCdcl_out_base : bvCdclOutSlab.base = bvCdclProgPtr.toNat := by t_kernel_rfl
 private theorem bvCdcl_out_len : bvCdclOutSlab.len = 8376 := by t_kernel_rfl
@@ -95,7 +96,7 @@ private theorem bvCdcl_load_magic :
   t_kernel_rfl
 
 private theorem bvCdcl_load_conflicts :
-    bvCdclOutSlab.load 8 (bvCdclHdrPtr + 336#64).toNat = some 3 := by
+    bvCdclOutSlab.load 8 (bvCdclHdrPtr + 336#64).toNat = some 4 := by
   t_kernel_rfl
 
 private theorem bvCdcl_load_dr_state :
@@ -107,7 +108,7 @@ private theorem bvCdcl_load_learned_lits :
   t_kernel_rfl
 
 private theorem bvCdcl_load_search_ticks :
-    bvCdclOutSlab.load 8 (bvCdclHdrPtr + 600#64).toNat = some 38 := by
+    bvCdclOutSlab.load 8 (bvCdclHdrPtr + 600#64).toNat = some 39 := by
   t_kernel_rfl
 
 private theorem bvCdcl_load_probings :
@@ -115,21 +116,21 @@ private theorem bvCdcl_load_probings :
   t_kernel_rfl
 
 private theorem bvCdcl_load_inconsistent :
-    bvCdclOutSlab.load 8 (bvCdclHdrPtr + 1024#64).toNat = some 0 := by
+    bvCdclOutSlab.load 8 (bvCdclHdrPtr + 1024#64).toNat = some 1 := by
   t_kernel_rfl
 
 /-- Extract all concrete Kissat CDCL post-state counters from any `Mem 64` matching
-`bvCdclOutSlab`: `M6HdrExt` magic `0x4D36484452455831#64`, `conflicts = 3`, `decisions = 3`,
-`learned_lits = 4`, `search_ticks = 38`, `probings = 1`, `inconsistent = 0`. -/
+`bvCdclOutSlab`: `M6HdrExt` magic `0x4D36484452455831#64`, `conflicts = 4`, `decisions = 3`,
+`learned_lits = 4`, `search_ticks = 39`, `probings = 1`, `inconsistent = 1`. -/
 theorem bvCdcl_counters_of_rel {m' : Mem 64} (hm' : bvCdclOutSlab.Rel m') :
     loadVal m' i64 bvCdclWorkBase = some 0x4D36484452455831#64 ∧
-    loadVal m' i64 (bvCdclHdrPtr + 336#64) = some 3#64 ∧
+    loadVal m' i64 (bvCdclHdrPtr + 336#64) = some 4#64 ∧
     (∃ dr, loadVal m' i64 (bvCdclWorkBase + 8#64) = some dr ∧
       (dr &&& 0x00FFFFFFFFFFFFFF#64) = 3#64) ∧
     loadVal m' i64 (bvCdclHdrPtr + 344#64) = some 4#64 ∧
-    loadVal m' i64 (bvCdclHdrPtr + 600#64) = some 38#64 ∧
+    loadVal m' i64 (bvCdclHdrPtr + 600#64) = some 39#64 ∧
     loadVal m' i64 (bvCdclHdrPtr + 984#64) = some 1#64 ∧
-    loadVal m' i64 (bvCdclHdrPtr + 1024#64) = some 0#64 :=
+    loadVal m' i64 (bvCdclHdrPtr + 1024#64) = some 1#64 :=
   ⟨WSlab.loadVal_of_load hm' rfl bvCdcl_load_magic,
    WSlab.loadVal_of_load hm' rfl bvCdcl_load_conflicts,
    ⟨0x8000000000000003#64, WSlab.loadVal_of_load hm' rfl bvCdcl_load_dr_state, by decide⟩,
@@ -143,13 +144,13 @@ theorem bvCdcl_counters_of_rel {m' : Mem 64} (hm' : bvCdclOutSlab.Rel m') :
   (∀ prog : BVLogicalExpr, BVProg.parse bvCdclBytes = some prog → prog.Unsat) ∧
   (bytes bvCdclProgPtr bvCdclBytes ⋆ region bvCdclWorkPtr bvCdclWorkCap.toNat ⋆ emp) m' ∧
   loadVal m' i64 bvCdclWorkBase = some 0x4D36484452455831#64 ∧
-  loadVal m' i64 (bvCdclHdrPtr + 336#64) = some 3#64 ∧
+  loadVal m' i64 (bvCdclHdrPtr + 336#64) = some 4#64 ∧
   (∃ dr, loadVal m' i64 (bvCdclWorkBase + 8#64) = some dr ∧
     (dr &&& 0x00FFFFFFFFFFFFFF#64) = 3#64) ∧
   loadVal m' i64 (bvCdclHdrPtr + 344#64) = some 4#64 ∧
-  loadVal m' i64 (bvCdclHdrPtr + 600#64) = some 38#64 ∧
+  loadVal m' i64 (bvCdclHdrPtr + 600#64) = some 39#64 ∧
   loadVal m' i64 (bvCdclHdrPtr + 984#64) = some 1#64 ∧
-  loadVal m' i64 (bvCdclHdrPtr + 1024#64) = some 0#64
+  loadVal m' i64 (bvCdclHdrPtr + 1024#64) = some 1#64
 
 theorem bvCdcl_postMem_of_rel {m' : Mem 64} (hm' : bvCdclOutSlab.Rel m') :
     bvCdclPostMem m' := by

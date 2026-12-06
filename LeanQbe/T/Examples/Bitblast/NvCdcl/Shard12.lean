@@ -5,14 +5,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.NvCdcl.UTbl
-public import LeanQbe.T.Examples.Bitblast.NvCdcl.Shard10
+public import LeanQbe.T.Examples.Bitblast.NvCdcl.Shard03
+public import LeanQbe.T.Examples.Bitblast.NvCdcl.Shard08
 public import LeanQbe.T.Examples.Bitblast.NvCdcl.Shard11
 import LeanQbe.T.FlatLemmas
 
 /-!
-# `bv2XorTwice` CDCL Checkpointed Shard12: 10209 IR steps
+# `bv2XorTwice` CDCL Checkpointed Shard12: 5300 IR steps
 
-Kernel-checked `USlabRun` shard(s): `kissat_search` (10209) (`<= std3`, `0` `Proof*`).
+Kernel-checked `USlabRun` shard(s): `kissat_solve_bytes_seeded` (5300)
+(`<= std3`, `0` `Proof*`).
 -/
 
 set_option autoImplicit false
@@ -25,70 +27,179 @@ open LeanQbe.T.Examples
 
 public section
 
-@[expose] def shard19Args : List Nat :=
-  [6584]
+@[expose] def shard21Args : List Nat :=
+  [12337, 135, 4280, 8057, 1024, 0]
 
-@[expose] def shard19Rets : List Nat := [20]
+@[expose] def shard21Rets : List Nat := [20]
 
-@[expose] def shard19In : WSlab := shard17In
+@[expose] def shard21In : WSlab :=
+({ base := 4096, depth := 4, len := 8376, tree := (.node (.node (.node (.node (.leaf 5122315842)
+  (.leaf 30064771073) (.leaf 25769803777) .zero (.leaf 8589934592) (.leaf 1) (.leaf 2) .zero) (.node
+  (.leaf 8589934593) .zero (.leaf 81604378624) (.leaf 2) (.leaf 1) (.leaf 8589934597) (.leaf
+  8589934592) (.leaf 21474836480)) (.node (.leaf 12884901890) (.leaf 2) (.leaf 4294967318) (.leaf 4)
+  (.leaf 111669149696) (.leaf 21474836481) .zero .zero) (.node (.leaf 12472) (.leaf 4096) (.leaf
+  4448) (.leaf 6448) (.leaf 4408) (.leaf 4416) (.leaf 8496) (.leaf 4544)) (.node (.leaf 12337)
+  (.leaf 30064771073) (.leaf 25769803777) (.leaf 51539607554) (.leaf 2194728288506) (.leaf
+  4269197492234) (.leaf 579820584960) (.leaf 1)) (.node (.leaf 8589934592) (.leaf 25769803780)
+  (.leaf 98784247816) (.leaf 22) .zero .zero .zero (.leaf 17179869186)) (.node (.leaf 21474836483)
+  (.leaf 38654705671) (.leaf 42949672962) (.leaf 47244640259) (.leaf 64424509453) (.leaf
+  68719476740) (.leaf 73014444037) (.leaf 90194313235)) (.node (.leaf 1099511693568) (.leaf
+  16777217) .zero .zero .zero .zero .zero .zero)) .zero .zero .zero .zero (.node (.node .zero .zero
+  .zero .zero .zero .zero (.leaf 7) .zero) (.node .zero .zero .zero (.leaf 12884901888) .zero .zero
+  .zero .zero) .zero .zero .zero .zero .zero .zero) (.node .zero (.node .zero .zero .zero .zero
+  .zero .zero (.leaf 6) .zero) .zero .zero .zero .zero .zero .zero) (.node .zero .zero (.node .zero
+  .zero .zero .zero .zero .zero (.leaf 42949672960) .zero) (.node .zero (.leaf 17179869184) .zero
+  .zero .zero .zero .zero .zero) .zero (.node .zero .zero (.leaf 9) .zero .zero .zero .zero .zero)
+  (.node .zero (.leaf 11) .zero .zero .zero .zero .zero .zero) (.node .zero .zero .zero .zero .zero
+  .zero .zero (.leaf 34359738368)))) (.node (.node .zero .zero .zero (.node .zero (.leaf
+  21474836480) .zero .zero .zero .zero .zero .zero) (.node .zero .zero .zero .zero .zero .zero
+  (.leaf 17179869186) (.leaf 1)) (.node (.leaf 8589934592) (.leaf 42949672962) (.leaf 68719476738)
+  .zero .zero .zero .zero .zero) .zero .zero) .zero .zero .zero .zero .zero .zero .zero) (.node
+  (.node (.node .zero .zero .zero .zero .zero .zero (.leaf 3539941931408715776) (.leaf
+  2319966279881007154)) (.node (.leaf 3615557277663502387) (.leaf 3467831280516934944) (.leaf
+  2321078062128574986) (.leaf 3903811855955659312) (.leaf 2321078057832165408) (.leaf
+  3251654099987341369) (.leaf 3605747366619848758) (.leaf 734122168987036960)) (.node (.leaf
+  3467834579052011570) (.leaf 3616707405480668426) (.leaf 4119984638284935200) (.leaf
+  3677804960540601632) (.leaf 3467826899650686240) (.leaf 3616721592175833866) (.leaf
+  734122139204595744) .zero) .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero .zero
+  .zero) .zero .zero .zero .zero .zero) } : WSlab)
 
-@[expose] def shard19Out : WSlab :=
-  (shard19In.patchWords [(24, 9223372036854775811), (25, 3), (27, 4539475544231527786), (29,
-  4607182148586741918), (52, 223), (318, 92), (329, 5), (330, 4), (332, 956), (333, 6), (335, 1),
-  (353, 3), (354, 4), (355, 1), (369, 53), (374, 3), (375, 4), (377, 2), (386, 38), (387, 11),
-  (388, 1), (389, 1), (390, 12), (391, 12), (402, 4583870146949769981), (403,
-  4606388145086622462), (404, 4532020465552363761), (405, 4607182148586741918), (410, 0), (440,
-  1), (453, 3), (454, 5), (455, 280384038305792), (456, 4278255616), (457, 18374967954648334847),
-  (466, 1099511693568), (467, 16777471), (474, 8761733283840), (475, 2040), (476, 8761733283840),
-  (478, 1656), (481, 0), (482, 0), (483, 0), (485, 0), (492, 18446744073709551615), (495,
-  73014444054), (496, 42949672964), (497, 2), (509, 73014444042), (510, 4294967295), (530,
-  8589934597), (531, 8), (537, 34359738370), (544, 25769803775), (545, 18446744069414584331),
-  (546, 38654705663), (548, 18446744069414584322), (549, 18446744073709551615), (551,
-  18446744073709551615), (552, 18446744069414584328), (553, 8589934591), (555,
-  18446744069414584325), (556, 12884901887), (558, 51539607552), (559, 7), (560, 47244640256),
-  (562, 9), (565, 12884901888), (572, 51539607551), (573, 18446744069414584330), (581,
-  34359738444), (582, 34359738452), (583, 4294967349), (584, 4294967354), (590, 30064771100),
-  (595, 4294967340), (596, 25769803840), (603, 25769803777), (604, 34359738373), (605,
-  12884901893), (606, 17179869192), (627, 21474836481), (628, 34359738373), (629, 47244640264),
-  (663, 4294967296), (664, 12884901890), (665, 21474836484), (666, 30064771078), (667,
-  38654705672), (668, 47244640266), (730, 5564007421553296200), (731, 1), (733,
-  4607182418800017408), (735, 4607182418800017408), (737, 4607182418800017408), (739,
-  4607182418800017408), (741, 500), (743, 2), (756, 12884901891), (757, 21474836491), (759,
-  8589934595), (760, 21474836490), (762, 8589934595), (763, 17179869195), (765, 42949672963),
-  (766, 68719476739), (768, 12884901891), (769, 47244640273), (771, 47244640259), (772,
-  68719476738), (774, 8589934595), (775, 42949672977), (911, 18446744069414584320), (912,
-  18446744073709551615), (913, 21474836479), (914, 68719476736), (915, 8589934616), (916,
-  18446744069414584332), (917, 18446744073709551615), (918, 18446744073709551615), (919,
-  18446744073709551615), (920, 18446744073709551615), (925, 154618822672), (927, 15032385553),
-  (928, 18446744069414584326), (929, 18446744073709551615), (930, 18446744073709551615), (931,
-  18446744073709551615), (932, 18446744073709551615), (933, 18446744071562067972), (934,
-  18446744073709551615), (935, 18446744073709551615), (937, 9223372109869219839), (938,
-  18446744073709551615), (940, 18446744071562067985), (943, 9223372086246899717), (944,
-  180388626434), (945, 128849018883), (949, 51539607562), (950, 77309411339), (951, 154618822667),
-  (952, 180388626442), (953, 103079215114), (954, 25769803787), (955, 128849018891), (956, 10),
-  (991, 12884901905), (992, 42949672990), (993, 51539607554), (994, 68719476746)])
+@[expose] def shard21Out : WSlab :=
+({ base := 4096, depth := 4, len := 8376, tree := (.node (.node (.node (.node (.leaf 5122315842)
+  (.leaf 30064771073) (.leaf 25769803777) .zero (.leaf 8589934592) (.leaf 1) (.leaf 2) .zero) (.node
+  (.leaf 8589934593) .zero (.leaf 81604378624) (.leaf 2) (.leaf 1) (.leaf 8589934597) (.leaf
+  8589934592) (.leaf 21474836480)) (.node (.leaf 12884901890) (.leaf 2) (.leaf 4294967318) (.leaf 4)
+  (.leaf 111669149696) (.leaf 21474836481) .zero (.leaf 5563713847938078769)) (.node (.leaf
+  9223372036854775811) (.leaf 3) .zero (.leaf 4539475544231527786) .zero (.leaf 4607182148586741918)
+  (.leaf 4607182418800017408) (.leaf 2)) (.node (.leaf 2) (.leaf 6) (.leaf 6) .zero (.leaf 2) .zero
+  .zero .zero) (.node (.leaf 1) (.leaf 1) .zero .zero (.leaf 1) (.leaf 1) .zero .zero) (.node (.leaf
+  1125917086711809) .zero .zero .zero (.leaf 239) .zero .zero .zero) .zero) .zero .zero .zero (.node
+  .zero .zero .zero .zero .zero .zero (.node .zero .zero .zero .zero .zero .zero .zero (.leaf 12))
+  (.node (.leaf 13) (.leaf 12472) .zero (.leaf 310) (.leaf 156) (.leaf 48) (.leaf 70) (.leaf 7736)))
+  (.node (.node (.leaf 7808) (.leaf 7944) (.leaf 8000) (.leaf 8056) (.leaf 8728) (.leaf 10168)
+  (.leaf 11408) (.leaf 12032)) (.node (.leaf 8168) (.leaf 2) (.leaf 1) .zero (.leaf 956) (.leaf 6)
+  .zero (.leaf 1)) (.node (.leaf 8224) (.leaf 8280) (.leaf 9496) (.leaf 7824) (.leaf 9688) (.leaf
+  8336) .zero (.leaf 4607182418800017408)) (.node (.leaf 13) .zero .zero (.leaf 1024) (.leaf
+  1048576) (.leaf 1024) (.leaf 1) (.leaf 1)) (.node .zero (.leaf 4) (.leaf 4) (.leaf 1) (.leaf 8112)
+  (.leaf 8448) (.leaf 8504) (.leaf 8560)) (.node (.leaf 7840) (.leaf 7856) (.leaf 9016) (.leaf 8392)
+  (.leaf 12128) (.leaf 9792) (.leaf 52) (.leaf 8)) (.node .zero (.leaf 31) .zero (.leaf 4294967295)
+  (.leaf 8) .zero (.leaf 3) (.leaf 2)) (.node .zero (.leaf 2) .zero .zero .zero .zero .zero (.leaf
+  1000))) (.node (.node .zero (.leaf 1) (.leaf 39) (.leaf 4294967295) (.leaf 4294967295) (.leaf
+  4294967295) .zero (.leaf 12)) (.node .zero .zero (.leaf 1000) .zero (.leaf 1000) .zero (.leaf 2)
+  (.leaf 6)) (.node .zero (.leaf 1) (.leaf 4583870146949769981) (.leaf 4606388145086622462) (.leaf
+  4532020465552363761) (.leaf 4607182148586741918) .zero (.leaf 12)) (.node (.leaf 12) .zero .zero
+  (.leaf 7888) (.leaf 7784) (.leaf 8920) (.leaf 9592) (.leaf 8616)) (.node (.leaf 8672) (.leaf 9112)
+  (.leaf 9208) (.leaf 9304) (.leaf 9400) (.leaf 7760) (.leaf 7872) (.leaf 12336)) (.node .zero .zero
+  (.leaf 12336) .zero (.leaf 10048) .zero (.leaf 100) .zero) (.node .zero (.leaf 8657) (.leaf 1)
+  (.leaf 43285) .zero .zero .zero (.leaf 1)) (.node (.leaf 1) .zero .zero .zero .zero .zero .zero
+  .zero)) (.node (.node .zero .zero .zero .zero .zero (.leaf 3) (.leaf 5) (.leaf 280384038305792))
+  (.node (.leaf 4278255616) (.leaf 18374967954648334847) .zero .zero .zero .zero .zero .zero) (.node
+  .zero .zero (.leaf 1099511693568) (.leaf 16777471) .zero .zero .zero .zero) (.node (.leaf
+  72340172838076673) (.leaf 17196712193) (.leaf 4913442586624) (.leaf 1144) (.leaf 4913442586624)
+  .zero (.leaf 1144) (.leaf 4913442586624)) .zero (.node (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) .zero (.leaf 8589934602)) (.node (.leaf
+  12884901899) (.leaf 11) .zero .zero .zero .zero (.leaf 4294967296) (.leaf 1)) (.node .zero .zero
+  .zero .zero .zero (.leaf 73014444042) (.leaf 4294967295) (.leaf 34359738368)))) (.node (.node
+  .zero (.node .zero .zero .zero (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615)) (.node (.leaf
+  18446744073709551615) .zero (.leaf 8589934597) (.leaf 8) .zero .zero .zero .zero) (.node .zero
+  (.leaf 34359738370) .zero .zero .zero .zero .zero .zero) (.node (.leaf 18446744073709551615)
+  (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 17179869186) (.leaf
+  18446744073709551615)) (.node (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615) .zero (.leaf
+  51539607552) (.leaf 7)) (.node (.leaf 47244640256) .zero (.leaf 9) (.leaf 21474836480) .zero .zero
+  (.leaf 2) .zero) (.node .zero .zero .zero .zero (.leaf 51539607551) (.leaf 18446744069414584330)
+  (.leaf 18446744073709551615) (.leaf 18446744073709551615))) (.node (.node (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 4294967295) .zero .zero (.leaf
+  34359738413) (.leaf 34359738425) (.leaf 4294967335)) (.node (.leaf 4294967361) .zero .zero .zero
+  .zero (.leaf 25769803779) (.leaf 30064771083) .zero) (.node .zero .zero .zero (.leaf 4294967298)
+  (.leaf 25769803798) .zero .zero .zero) (.node .zero .zero .zero (.leaf 25769803777) (.leaf
+  34359738373) (.leaf 12884901893) (.leaf 17179869192) (.leaf 38654705672)) (.node (.leaf
+  47244640266) (.leaf 55834574860) (.leaf 64424509454) (.leaf 73014444048) (.leaf 81604378642)
+  (.leaf 90194313236) (.leaf 98784247830) (.leaf 68719476741)) (.node (.leaf 47244640266) (.leaf
+  73014444036) (.leaf 8589934595) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 21474836484)) (.node (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  21474836481) (.leaf 34359738373) (.leaf 47244640264) (.leaf 73014444048) (.leaf
+  18446744069414584323)) (.node (.leaf 21474836479) .zero .zero .zero .zero .zero .zero (.leaf
+  8589934603))) (.node (.node (.leaf 34359738373) (.leaf 11) .zero .zero .zero .zero .zero .zero)
+  .zero (.node .zero .zero .zero .zero .zero .zero .zero (.leaf 4294967296)) (.node (.leaf
+  12884901890) (.leaf 21474836484) (.leaf 30064771078) (.leaf 38654705672) (.leaf 47244640266) .zero
+  .zero .zero) (.node .zero .zero .zero .zero .zero (.leaf 4602678819172646912) .zero .zero) (.node
+  (.leaf 4604180019048437078) .zero .zero (.leaf 4604930618986332160) .zero .zero (.leaf
+  4605380978949069210) .zero) .zero .zero) (.node .zero .zero (.node .zero .zero .zero .zero (.leaf
+  10) .zero .zero (.leaf 21474836480)) (.node .zero .zero (.leaf 5564007421553296200) (.leaf 1)
+  .zero (.leaf 4607182418800017408) .zero (.leaf 4607182418800017408)) (.node .zero (.leaf
+  4607182418800017408) .zero (.leaf 4607182418800017408) .zero (.leaf 500) .zero .zero) (.node
+  (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615)) (.node .zero .zero .zero .zero .zero .zero
+  .zero (.leaf 8589934592)) (.node (.leaf 42949672963) (.leaf 17179869187) (.leaf 8589934592) (.leaf
+  12884901891) (.leaf 21474836491) (.leaf 8589934592) (.leaf 8589934595) (.leaf 21474836490)))
+  (.node (.node (.leaf 8589934592) (.leaf 8589934595) (.leaf 17179869195) (.leaf 8589934592) (.leaf
+  42949672963) (.leaf 68719476739) (.leaf 8589934592) (.leaf 12884901891)) (.node (.leaf
+  47244640273) (.leaf 8589934592) (.leaf 47244640259) (.leaf 68719476738) (.leaf 8589934592) (.leaf
+  8589934595) (.leaf 42949672977) (.leaf 8589934592)) (.node (.leaf 17179869187) (.leaf 21474836496)
+  (.leaf 8589934592) (.leaf 21474836483) (.leaf 98784247825) (.leaf 8589934592) (.leaf 73014444035)
+  (.leaf 17179869206)) (.node (.leaf 8589934592) (.leaf 17179869187) (.leaf 98784247824) .zero .zero
+  .zero .zero .zero) .zero .zero .zero .zero) .zero (.node .zero .zero (.node .zero .zero (.leaf
+  18446744069414584320) (.leaf 19327352836) (.leaf 68719476736) (.leaf 8589934616) (.leaf
+  18446744069414584332) (.leaf 73014444031)) (.node (.leaf 8589934628) (.leaf 9223372109869219858)
+  (.leaf 25769803779) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  9223372086246899717) (.leaf 180388626434) (.leaf 128849018883)) (.node (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 9223372109869219839) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615)) (.node (.leaf 47244640255) (.leaf 47244640268)
+  (.leaf 47244640274) (.leaf 42949672996) (.leaf 18446744069414584362) (.leaf 18446744073709551615)
+  (.leaf 47244640255) (.leaf 47244640280)) (.node (.leaf 47244640262) (.leaf 42949672990) (.leaf
+  9223372109869219840) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615)) (.node (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 3) (.leaf 51539607554) (.leaf
+  180388626434))) (.node (.node (.leaf 103079215120) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 25769803779)) (.node (.leaf 77309411330)
+  (.leaf 128849018883) (.leaf 154618822672) (.leaf 18446744073709551615) (.leaf
+  18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
+  45097156624)) (.node (.leaf 18446744069414584320) (.leaf 9223372062624579583) (.leaf 180388626442)
+  (.leaf 128849018891) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf 47244640255)
+  (.leaf 42949672984)) (.node (.leaf 47244640268) (.leaf 47244640274) (.leaf 18446744069414584356)
+  (.leaf 4294967295) .zero .zero .zero .zero) (.node (.leaf 12884901905) (.leaf 42949672990) (.leaf
+  51539607554) (.leaf 68719476746) (.leaf 73014444056) (.leaf 128849018891) .zero .zero) .zero .zero
+  .zero)) (.node (.node (.node .zero .zero .zero .zero .zero .zero (.leaf 3539941931408715776)
+  (.leaf 2319966279881007154)) (.node (.leaf 3615557277663502387) (.leaf 3467831280516934944) (.leaf
+  2321078062128574986) (.leaf 3903811855955659312) (.leaf 2321078057832165408) (.leaf
+  3251654099987341369) (.leaf 3605747366619848758) (.leaf 734122168987036960)) (.node (.leaf
+  3467834579052011570) (.leaf 3616707405480668426) (.leaf 4119984638284935200) (.leaf
+  3677804960540601632) (.leaf 3467826899650686240) (.leaf 3616721592175833866) (.leaf
+  734122139204595744) .zero) .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero .zero
+  .zero) .zero .zero .zero .zero .zero) } : WSlab)
 
-@[expose] def shard19Memo : UCallMemo :=
-  { fnId := 418, args := shard19Args, memIn := shard19In,
-    rets := shard19Rets, memOut := shard19Out }
+@[expose] def shard21Memo : UCallMemo :=
+  { fnId := 452, args := shard21Args, memIn := shard21In,
+    rets := shard21Rets, memOut := shard21Out }
 
-private theorem shard19_eval :
-    interpUMemo 3 bvCdclUTbl [shard17Memo, shard18Memo] 207 [] (pushListRev shard19Args [])
-    Kissat.NvCdcl.uf_418 shard19In =
-      some (shard19Rets, shard19Out) := by
+private theorem shard21_eval :
+    interpUMemo 4 bvCdclUTbl [shard6Memo, shard16Memo, shard20Memo] 293 []
+      (pushListRev shard21Args []) Kissat.NvCdcl.uf_452 shard21In =
+      some (shard21Rets, shard21Out) := by
   t_kernel_rfl
 
-/-- Certified `USlabRun` witness for `kissat_search` (shard 19, `10209` IR steps). -/
-theorem shard19_run :
-    USlabRun kbRawMod "kissat_search" [i64] [i64]
-      shard19Args shard19In shard19Rets shard19Out := by
+/-- Certified `USlabRun` witness for `kissat_solve_bytes_seeded` (shard 21, `5300` IR steps). -/
+theorem shard21_run :
+    USlabRun kbRawMod "kissat_solve_bytes_seeded" [i64, i64, i64, i64, i64, i64] [i64]
+      shard21Args shard21In shard21Rets shard21Out := by
   refine USlabRun.of_interpUMemo bvCdclUTbl_compiles
-    (cache := [shard17Memo, shard18Memo]) (fnId := 418) ?_ rfl rfl shard19_eval
+    (cache := [shard6Memo, shard16Memo, shard20Memo])
+    (fnId := 452) ?_ rfl rfl shard21_eval
   intro e he f as bs hsig
   simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl
-  · cases hsig; exact shard17_run
-  · cases hsig; exact shard18_run
+  rcases he with rfl | rfl | rfl
+  · cases hsig; exact shard6_run
+  · cases hsig; exact shard16_run
+  · cases hsig; exact shard20_run
 
 end
 

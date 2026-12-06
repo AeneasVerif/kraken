@@ -29,7 +29,7 @@ def_append_linked_cert
   (prevCert := Linked.cecCert) (segCert := FrontDoor.cecFdLC)
   (cert := cecFdCert) (hFns := h_cecFd_fns) (hLink := h_cecFd_link)
   (pfx := cecFd) (emitFns := FrontDoorEmitData.fns) (emitHints := FrontDoorEmitData.hints)
-  (entrySym := "cec_check_aiger_pair") (exactBound := 1872)
+  (entrySym := "cec_check_aiger_pair") (exactBound := 1952)
   (boundLe2048 := cecFd_bound_le_2048)
   hints by
     dsimp only [FrontDoorEmitData.hints, cecFdCert, LinkedCert.append]

@@ -11,7 +11,7 @@ import LeanQbe.T.Amd64.Examples.BenchWindow
 /-!
 # Closed x86-64 `cecCert` Machine-Code Theorem & Non-Vacuity (`Amd64.CecCert`)
 
-Packages `Build.Amd64.Linked.cecCert` (`519`-fn `cecPlanLinkedMod`, `2,056 B <= 4,096 B` stack)
+Packages `Build.Amd64.Linked.cecCert` (`556`-fn `cecPlanLinkedMod`, `2,120 B <= 4,096 B` stack)
 and delegates `FnSpec`, host soundness, and `NV-1` witnesses to `CecCertCommon` + `x64ArchTarget4K`.
 -/
 
@@ -32,15 +32,15 @@ open LeanQbe.T.Examples.Cec.Build.Amd64.EmitData
 open LeanQbe.T.Examples.Cec.Build.Amd64.Linked
 open LeanQbe.T.Examples.Cec.Build.Common.CecCertCommon
 
-/-- All `519` functions in `cecMod` have x86-64 identity-legalized signatures. -/
+/-- All `556` functions in `cecMod` have x86-64 identity-legalized signatures. -/
 theorem cec_x64_legalSigAll : LegalSigAll x64LegalTarget cecMod.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
 /-- Kernel-checked stack upper bound (`cecCert.bound "cec_check_bytes" ≤ 4096`). -/
 theorem cec_x64_bound_le : cecCert.bound "cec_check_bytes" ≤ 4096 := cec_bound_le
 
-/-- Exact kernel-checked x86-64 frame size (`cecCert.bound "cec_check_bytes" = 2056`). -/
-theorem cec_x64_bound_eq : cecCert.bound "cec_check_bytes" = 2056 := cec_bound_eq
+/-- Exact kernel-checked x86-64 frame size (`cecCert.bound "cec_check_bytes" = 2120`). -/
+theorem cec_x64_bound_eq : cecCert.bound "cec_check_bytes" = 2120 := cec_bound_eq
 
 /-- Every compiled function in `cecCert.bounds` satisfies `bound ≤ 4096`. -/
 theorem cec_x64_bounds_le : cecCert.bounds.all (fun p => p.2.ble 4096) = true := cec_bounds_le

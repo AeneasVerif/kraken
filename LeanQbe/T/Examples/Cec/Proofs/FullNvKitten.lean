@@ -27,7 +27,7 @@ satisfying `sub_avail ≥ CEC_KITTEN_MIN_AVAIL` (`524,288` B):
   `NvKit.InterpPin.runCall` reduces `cec_check_bytes` in the Lean kernel to `20#64` (`CEC_ACCEPT`),
   forcing every valid `Func.wp` postcondition `Q` under `Env.ofModule cecLinkedMod cecLinkedEnv`
   on `nvKMem` to hold at `(20#64, m')` alongside `nvKittenEvidence m'` (`CecCtx.kitten_ok = 1`,
-  `out_ok = 1`, and Kitten header `K6H_NV = 4`, `K6H_NC = 6`, `K6H_INCONS = 1`, `K6H_TICKS = 8`,
+  `out_ok = 1`, and Kitten header `K6H_NV = 4`, `K6H_NC = 10`, `K6H_INCONS = 1`, `K6H_TICKS = 11`,
   `K6H_STATUS = 20`).
 -/
 
@@ -165,22 +165,22 @@ public theorem nvK_cec_check_bytes_wp :
 
 /-- Direct `Mem 64` evidence from the workspace after `cec_check_bytes` proving Tier-1 Kitten
 ran and refuted the 4-var / 7-clause Tseitin cone: `CecCtx.kitten_ok = 1`, `CecCtx.out_ok = 1`,
-`K6H_NV = 4`, `K6H_NC = 6`, `K6H_INCONS = 1`, `K6H_TICKS = 8`, `K6H_STATUS = 20`. -/
+`K6H_NV = 4`, `K6H_NC = 10`, `K6H_INCONS = 1`, `K6H_TICKS = 11`, `K6H_STATUS = 20`. -/
 @[expose] public def nvKittenEvidence (m' : Mem 64) : Prop :=
   m'.loadBytes (nvKWorkPtr + 224#64) 4 = some [1, 0, 0, 0] ∧
   m'.loadBytes (nvKWorkPtr + 232#64) 4 = some [1, 0, 0, 0] ∧
-  m'.loadBytes 415232#64 8 = some [4, 0, 0, 0, 6, 0, 0, 0] ∧
+  m'.loadBytes 415232#64 8 = some [4, 0, 0, 0, 10, 0, 0, 0] ∧
   m'.loadBytes 415256#64 4 = some [1, 0, 0, 0] ∧
-  m'.loadBytes 415276#64 4 = some [8, 0, 0, 0] ∧
+  m'.loadBytes 415276#64 4 = some [11, 0, 0, 0] ∧
   m'.loadBytes 415304#64 4 = some [20, 0, 0, 0]
 
 /-- Shared `SlabMem` helper projecting `nvKittenEvidence` across `s'.Rel m'`. -/
 public theorem nvKittenEvidence_of_slab {s' : SlabMem} {m' : Mem 64} (hrel : s'.Rel m')
     (hkok : s'.loadBytes (nvKWorkPtr + 224#64) 4 = some [1, 0, 0, 0])
     (hout : s'.loadBytes (nvKWorkPtr + 232#64) 4 = some [1, 0, 0, 0])
-    (hnvc : s'.loadBytes 415232#64 8 = some [4, 0, 0, 0, 6, 0, 0, 0])
+    (hnvc : s'.loadBytes 415232#64 8 = some [4, 0, 0, 0, 10, 0, 0, 0])
     (hinc : s'.loadBytes 415256#64 4 = some [1, 0, 0, 0])
-    (htik : s'.loadBytes 415276#64 4 = some [8, 0, 0, 0])
+    (htik : s'.loadBytes 415276#64 4 = some [11, 0, 0, 0])
     (hsts : s'.loadBytes 415304#64 4 = some [20, 0, 0, 0]) :
     nvKittenEvidence m' :=
   ⟨ SlabMem.loadBytes_eq hrel hkok
@@ -205,6 +205,7 @@ explicitly **omitting** `kissat_solve_bytes` and `cec_cone_refute_kissat`. -/
   , "kitten_max_vars", "kitten_add_ticks", "kitten_init", "kitten_watch_clause"
   , "kitten_assign", "kitten_add_clause", "kitten_propagate", "kitten_backtrack"
   , "kitten_move_to_front", "kitten_analyze", "kitten_analyze_clause"
+  , "kitten_record_inconsistent_cid", "kitten_compute_failing_cid", "kitten_save_core_to_top"
   , "kitten_decide", "kitten_solve", "kitten_extract_and_solve" ]
 
 @[expose] public def cecKittenOnlyFns : List Fn :=
@@ -266,9 +267,9 @@ private def checkKittenRun : Bool :=
     r == cecAccept64 &&
     s'.loadBytes (nvKWorkPtr + 224#64) 4 == some [1, 0, 0, 0] &&
     s'.loadBytes (nvKWorkPtr + 232#64) 4 == some [1, 0, 0, 0] &&
-    s'.loadBytes 415232#64 8 == some [4, 0, 0, 0, 6, 0, 0, 0] &&
+    s'.loadBytes 415232#64 8 == some [4, 0, 0, 0, 10, 0, 0, 0] &&
     s'.loadBytes 415256#64 4 == some [1, 0, 0, 0] &&
-    s'.loadBytes 415276#64 4 == some [8, 0, 0, 0] &&
+    s'.loadBytes 415276#64 4 == some [11, 0, 0, 0] &&
     s'.loadBytes 415304#64 4 == some [20, 0, 0, 0]
   | none => false
 

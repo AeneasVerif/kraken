@@ -12,7 +12,7 @@ import LeanQbe.T.Amd64.Examples.BenchWindow
 # Concrete x86-64 Non-Vacuity CDCL Run for `kbCert` (`Amd64.BitblastKbNvCdcl`)
 
 Zero-recompilation x64 machine-code CDCL non-vacuity run on `bv2XorTwice` (`20#64`,
-`confl = 3, decs = 3, learned = 4, incons = 0`) delegated to `KbNvCommon.kb_nv_cdcl_run_of_cert`.
+`confl = 4, decs = 3, learned = 4, incons = 1`) delegated to `KbNvCommon.kb_nv_cdcl_run_of_cert`.
 -/
 
 set_option autoImplicit false

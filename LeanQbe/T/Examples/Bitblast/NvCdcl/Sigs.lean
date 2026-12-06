@@ -13,7 +13,7 @@ import LeanQbe.T.FlatLemmas
 # Signatures, Prefix Membership & Kissat Leaf Lifting for `kbRawMod` (`Bitblast.NvCdcl.Sigs`)
 
 Defines `kbRawMod := { fns := kissatModule.fns ++ bitblastModule.fns, externs := [], exits := [] }`,
-`kbSigs := kissatSigs ++ bitblastSigs` (`485` entries), and proves `utblOkAt_lift_kissat` so all
+`kbSigs := kissatSigs ++ bitblastSigs` (`518` entries), and proves `utblOkAt_lift_kissat` so all
 certified Kissat `UTbl` leaves in `Kissat.NvCdcl.UTblLeaf1..6` lift to `kbRawMod` in O(1) without
 re-certifying (`<= std3`, `0` `Kissat.Proof.*` / `Bitblast.Proofs.*` imports).
 -/
@@ -31,7 +31,7 @@ open LeanQbe.T.Examples.Bitblast.Src.Full
 
 public section
 
-/-- Un-inlined linked `Kissat + Bitblast` module (`421 + 64 = 485` fns, `0` externs, `0` exits). -/
+/-- Un-inlined linked `Kissat + Bitblast` module (`454 + 64 = 518` fns, `0` externs, `0` exits). -/
 @[expose] def kbRawMod : Module :=
   { fns := kissatModule.fns ++ bitblastModule.fns, externs := [], exits := [] }
 
@@ -71,7 +71,7 @@ public section
   ("bv_init_workspace", [i64, i64, i64, i64], [.bool]), ("bv_solve_bytes", [i64, i64, i64, i64,
   i64], [i64])]
 
-/-- Combined `485`-entry signature table matching `kbRawMod.fns` 1-to-1. -/
+/-- Combined `518`-entry signature table matching `kbRawMod.fns` 1-to-1. -/
 @[expose] def kbSigs : List SigEntry := kissatSigs ++ bitblastSigs
 
 private abbrev bpfx_0 := Src.Validate.fns

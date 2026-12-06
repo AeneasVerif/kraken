@@ -16,16 +16,16 @@ public import LeanQbe.T.Examples.Cec.HybLink
    Kissat/Kitten, and ARiSCA `arisca_full_solve_and_check_aig`, `0` exits) satisfies
    `ModuleOk cecHybEnv cecHybModule` and structural `Fn.Wf` for every function (`0` waivers).
 2. `cecHybLinked_moduleOk` & `cecHybPlanLinked_moduleOk`: Composing Bitblast+ARiSCA (`114` fns,
-   with exact `bv_hash_pair` discharge), deduplicated Kissat (`420` fns, un-inlined or
+   with exact `bv_hash_pair` discharge), deduplicated Kissat (`453` fns, un-inlined or
    `inlinePlan fullPlan`, resolving shared `u64_mul128` via ARiSCA's exact `u64Mul128Spec`), and
-   hybrid CEC (`53` fns) yields a `587`-function linked module (`cecHybLinkedMod` /
+   hybrid CEC (`53` fns) yields a `620`-function linked module (`cecHybLinkedMod` /
    `cecHybPlanLinkedMod`, `0` exits) whose sole remaining extern is the Wasm guest
    `arisca_wasm_solve_aig` (`wasmGuestExtern`), satisfying `ModuleOk cecHybLinkedEnv
    cecHybLinkedMod` and `ModuleOk cecHybPlanLinkedEnv cecHybPlanLinkedMod`.
 3. `cec_check_bytes_hybrid_linked_sound` & `cec_check_bytes_hybrid_planLinked_sound`: For any Wasm
    guest environment `Γguest` satisfying `Γguest.Has "arisca_wasm_solve_aig" wasmSolveAigSpec`
    (`0` `ModuleOk` hypotheses), executing `cec_check_bytes_hybrid` under `cecHybExecEnv Γguest`
-   (or `cecHybPlanExecEnv Γguest`, least-fixed-point `Env.semScc` over all `587` internal C0
+   (or `cecHybPlanExecEnv Γguest`, least-fixed-point `Env.semScc` over all `620` internal C0
    functions delegating only `arisca_wasm_solve_aig` to `Γguest`, `XPost := False`) on any disjoint
    `(hdPtr, probBs, hintsBs, workBs, ar_work, vmCtx)` layout returns `res ∈ {0#64, 10#64, 20#64}`,
    witnesses `∃ p, parseCecProb probBs = some p ∧ MiterEquiv p.toMiter` whenever `res = 20#64`,
@@ -226,8 +226,8 @@ theorem cecHybModule_def :
     cecHybModule = { fns := cecHybFns, externs := cecHybExterns, exits := [] } :=
   rfl
 
-/-- Linked hybrid CEC v2 module shape: `114` Bitblast+ARiSCA + `420` deduplicated Kissat + `53`
-hybrid CEC (`587` C0 functions total), sole Wasm extern `[wasmGuestExtern]`, `0` exits. -/
+/-- Linked hybrid CEC v2 module shape: `114` Bitblast+ARiSCA + `453` deduplicated Kissat + `53`
+hybrid CEC (`620` C0 functions total), sole Wasm extern `[wasmGuestExtern]`, `0` exits. -/
 theorem cecHybLinkedMod_def :
     cecHybLinkedMod =
       { fns := (baHostMod.fns ++ (kissatNoMul128ModOf kissatModule).fns) ++ cecHybFns
@@ -246,17 +246,17 @@ theorem cecHyb_moduleOk : ModuleOk cecHybEnv cecHybModule :=
 theorem cecHybModule_wf : ∀ f ∈ cecHybModule.fns, f.Wf :=
   LeanQbe.T.Examples.Cec.Src.HybModule.cecHybModule_wf
 
-/-- Linked `587`-function hybrid CEC v2 + Bitblast+ARiSCA + deduplicated Kissat module satisfies
+/-- Linked `620`-function hybrid CEC v2 + Bitblast+ARiSCA + deduplicated Kissat module satisfies
 `ModuleOk cecHybLinkedEnv cecHybLinkedMod` (sole extern `wasmGuestExtern`, `0` exits). -/
 theorem cecHybLinked_moduleOk : ModuleOk cecHybLinkedEnv cecHybLinkedMod :=
   LeanQbe.T.Examples.Cec.HybLink.cecHybLinked_moduleOk
 
-/-- Plan-inlined linked `587`-function hybrid CEC v2 module (`kissatModule.inlinePlan fullPlan`)
+/-- Plan-inlined linked `620`-function hybrid CEC v2 module (`kissatModule.inlinePlan fullPlan`)
 satisfies `ModuleOk cecHybPlanLinkedEnv cecHybPlanLinkedMod` (sole extern `wasmGuestExtern`). -/
 theorem cecHybPlanLinked_moduleOk : ModuleOk cecHybPlanLinkedEnv cecHybPlanLinkedMod :=
   LeanQbe.T.Examples.Cec.HybLink.cecHybPlanLinked_moduleOk
 
-/-- Guest-parameterized `587`-function IR execution soundness and frame preservation for
+/-- Guest-parameterized `620`-function IR execution soundness and frame preservation for
 `cec_check_bytes_hybrid` under `cecHybExecEnv Γguest` (`0` `ModuleOk` hypotheses, `XPost := False`):
 for any Wasm guest satisfying `wasmSolveAigSpec`, `ret = 20#64 → MiterEquiv` and
 `ret = 10#64 → MiterNonEquiv` for arbitrary untrusted `hintsBs`. -/

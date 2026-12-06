@@ -13,8 +13,8 @@ public import LeanQbe.T.Examples.Cec.Bmc.Proofs.FullNv
 # Arch-Free AIGER 1.9 `k`-Step BMC Claims (`Claims.Core.AigerBmc`)
 
 Self-contained audit entrypoint for LeanQBE's verified bounded model checker (`Cec.Bmc`):
-`24`-fn `aigBmcModule` (sole extern `cec_check_bytes`) linked onto the closed `523`-fn
-`cecPlanLinkedMod` (`547`-fn closed `aigBmcLinkedMod`, `0` externs, `0` exits) with zero new SAT
+`24`-fn `aigBmcModule` (sole extern `cec_check_bytes`) linked onto the closed `556`-fn
+`cecPlanLinkedMod` (`580`-fn closed `aigBmcLinkedMod`, `0` externs, `0` exits) with zero new SAT
 proofs (the unrolled `CEC2` miter is discharged by the existing verified `cec_check_bytes`):
 
 * `section KeyDefinitions`: restates `bmcProb`, `Bmc.ok`, `Aiger19.SafeUpTo`,
@@ -141,12 +141,12 @@ theorem safeUpTo_iff_kIndBase (g : Aiger19) (i k : Nat) :
 theorem aigBmc_moduleOk : ModuleOk aigBmcEnv aigBmcModule :=
   LeanQbe.T.Examples.Cec.Bmc.Proofs.Full.aigBmc_moduleOk
 
-/-- Closed `ModuleOk` for the `547`-fn linked module (`0` externs, `0` exits). -/
+/-- Closed `ModuleOk` for the `580`-fn linked module (`0` externs, `0` exits). -/
 theorem aigBmcLinked_moduleOk : ModuleOk aigBmcLinkedEnv aigBmcLinkedMod :=
   LeanQbe.T.Examples.Cec.Bmc.Link.aigBmcLinked_moduleOk
 
-/-- Exact function count of the closed linked module (`523 + 24`). -/
-theorem aigBmcLinkedMod_fns_length : aigBmcLinkedMod.fns.length = 547 :=
+/-- Exact function count of the closed linked module (`556 + 24`). -/
+theorem aigBmcLinkedMod_fns_length : aigBmcLinkedMod.fns.length = 580 :=
   LeanQbe.T.Examples.Cec.Bmc.Link.aigBmcLinkedMod_fns_length
 
 /-- End-to-end closed IR WP soundness for `aig_bmc` under

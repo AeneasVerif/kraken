@@ -223,7 +223,7 @@ public theorem kbPlanLinked_moduleOk (pkg : KissatUnsatPkg)
     rw [hmod]; exact hDisjKissat
   exact bitblastPlanLinkedEnv_moduleOk pkg fullPlan hEntry hExt hEx hDisj
 
-/-- Pre-reified flat table for `kbPlanLinkedMod` (`64` Bitblast fns + `421` pre-reified Kissat
+/-- Pre-reified flat table for `kbPlanLinkedMod` (`64` Bitblast fns + `454` pre-reified Kissat
 segment fns from `InlSeg.allFlatFns allSegs`). -/
 @[expose] public noncomputable def kbFlatTbl : List TFlatFn :=
   reifyFns bitblastModule.fns ++ InlSeg.allFlatFns allSegs

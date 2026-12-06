@@ -9,13 +9,13 @@ public import LeanQbe.T.Arm64.CecFrontDoorCert
 /-!
 # Certified AAPCS64 Arm64 Front-Door AIGER Pair CEC Claims (`Claims.Arm64.CecFrontDoor`)
 
-Self-contained audit entrypoint for LeanQBE's closed `543`-fn AAPCS64 Arm64 AIGER-pair
+Self-contained audit entrypoint for LeanQBE's closed `576`-fn AAPCS64 Arm64 AIGER-pair
 equivalence checker (`CecFrontDoor`):
 
 * `section KeyDefinitions`: restates `armTarget.Defined`, `armTarget.FnSpec`, `TraceEquiv`,
   `AigerSeq.evalComb`, `MiterEquiv`, `MiterNonEquiv`, `bytesMem`, and `cecPairDescMem`.
-* Stack & code emission guarantees (`cecFd_arm64_bound_eq = 1872` B `≤ 2048` B, `≤ 4096` B across
-  all `543` functions, `cecFd_arm64_emit_eq`, `cecFd_arm64_obj_sound`).
+* Stack & code emission guarantees (`cecFd_arm64_bound_eq = 1952` B `≤ 2048` B, `≤ 4096` B across
+  all `576` functions, `cecFd_arm64_emit_eq`, `cecFd_arm64_obj_sound`).
 * Machine soundness (`cecFd_arm64_sound_of_host`, `accept_sound`, `comb_sound`, `cex_sound`):
   returns `20 | 10 | 0`, `20#64 → TraceEquiv` under `(rm.toRegCorr g0.L g1.L hrm).Rel`,
   combinational `L = 0` corollary (`evalComb g0 iv = evalComb g1 iv`), `10#64 → MiterNonEquiv`.
@@ -113,7 +113,7 @@ theorem cecPairDescMem_def (descPtr : BitVec 64) (d : CecPairDescState) :
 
 end KeyDefinitions
 
-/-- All `543` function signatures in `FrontDoorLinked.cecFdMod` satisfy `armLegalTarget`. -/
+/-- All `576` function signatures in `FrontDoorLinked.cecFdMod` satisfy `armLegalTarget`. -/
 theorem cecFd_arm64_legalSigAll : LegalSigAll armLegalTarget FrontDoorLinked.cecFdMod.fns :=
   CecFrontDoorCert.cecFd_arm64_legalSigAll
 /-- Stack bound guarantee (`≤ 4096` B) for `"cec_check_aiger_pair"` in `cecFdCert`. -/
@@ -123,10 +123,10 @@ theorem cecFd_arm64_bound_le : FrontDoorLinked.cecFdCert.bound "cec_check_aiger_
 theorem cecFd_arm64_bound_le_2048 :
     FrontDoorLinked.cecFdCert.bound "cec_check_aiger_pair" ≤ 2048 :=
   CecFrontDoorCert.cecFd_arm64_bound_le_2048
-/-- Exact stack bound (`1872` B) for `"cec_check_aiger_pair"` in `cecFdCert`. -/
-theorem cecFd_arm64_bound_eq : FrontDoorLinked.cecFdCert.bound "cec_check_aiger_pair" = 1872 :=
+/-- Exact stack bound (`1952` B) for `"cec_check_aiger_pair"` in `cecFdCert`. -/
+theorem cecFd_arm64_bound_eq : FrontDoorLinked.cecFdCert.bound "cec_check_aiger_pair" = 1952 :=
   CecFrontDoorCert.cecFd_arm64_bound_eq
-/-- Whole-module stack bound check (`≤ 4096` B across all `543` functions). -/
+/-- Whole-module stack bound check (`≤ 4096` B across all `576` functions). -/
 theorem cecFd_arm64_bounds_le :
     FrontDoorLinked.cecFdCert.bounds.all (fun p => Nat.ble p.2 4096) = true :=
   CecFrontDoorCert.cecFd_arm64_bounds_le

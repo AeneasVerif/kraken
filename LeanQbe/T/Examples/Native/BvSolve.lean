@@ -21,7 +21,7 @@ import LeanQbe.T.WPLemmas
 
 Portable, ISA-free (`0` Amd64 / Arm64 imports, `0` Kissat `Build` imports, `<= std3`)
 QBE-IR `BVP1` bitblast + Kissat UNSAT solver packaged as a `QbeUnit` and `NativeProc`:
-- `bvSolveUnit`: verified `485`-function `QbeUnit` (`bitblastPlanLinkedModOfPkg` over
+- `bvSolveUnit`: verified `518`-function `QbeUnit` (`bitblastPlanLinkedModOfPkg` over
   `kissatUnsatPkg` + `fullPlan`, `0` externs, `0` exits).
 - `bvSolveAbi`, `bvSolveDom`, `bvSolvePost`: byte-buffer C ABI (`abi.outs := #[]`),
   length-only domain, and UNSAT soundness postcondition (`rc = 20 → prog.Unsat`).
@@ -58,7 +58,7 @@ public theorem kissatModule_bitblastModule_disj :
   rw [List.contains_iff_mem.mpr hbb] at h1
   cases h1
 
-/-- Verified QBE unit for linked `Kissat + Bitblast` (`485` fns, `0` externs, `0` exits). -/
+/-- Verified QBE unit for linked `Kissat + Bitblast` (`518` fns, `0` externs, `0` exits). -/
 @[expose] public def bvSolveUnit : QbeUnit where
   mod := bitblastPlanLinkedModOfPkg kissatUnsatPkg fullPlan
   env := bitblastLinkedEnvOfPkg kissatUnsatPkg

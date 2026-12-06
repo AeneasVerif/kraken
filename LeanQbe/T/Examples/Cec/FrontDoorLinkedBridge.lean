@@ -16,7 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 
 Strictly arch-free (`0` `Amd64`/`Arm64`/`Kraken.X64`/`Kraken.AArch64` imports, `0`
 `Spill`/`Live` imports, `<= std3`) bridge lifting any zero-recompilation `LinkedCert` for
-`Cec.FrontDoor.Link.cecFrontDoorLinkedMod` (`543` fns, `0` externs, `0` exits) into:
+`Cec.FrontDoor.Link.cecFrontDoorLinkedMod` (`576` fns, `0` externs, `0` exits) into:
 1. `cec_fd_fnSpec_of_linked_cert`: target `Defined` + `FnSpec` for `"cec_check_aiger_pair"`.
 2. `cec_fd_sound_of_linked_cert` / `accept_sound` / `cex_sound`: `BenchAbi` `Eventually`
    machine soundness (`20#64 → TraceEquiv`, `10#64 → MiterNonEquiv`, `0#64` reject).

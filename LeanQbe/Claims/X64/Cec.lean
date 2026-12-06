@@ -8,11 +8,11 @@ public import LeanQbe.T.Amd64.CecNvTier2
 # CEC v2 SAT-Only Kitten+Kissat Certificate on x86-64 (`LeanQbe/Claims/X64/Cec.lean`)
 
 **Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic over directives) for
-`cecCert := KLinked.kbCoreCert.append Cec.Build.Amd64.Core.cecCoreLC` (`523` fns = `421` Kissat +
+`cecCert := KLinked.kbCoreCert.append Cec.Build.Amd64.Core.cecCoreLC` (`556` fns = `454` Kissat +
 `63` Bitblast Core + `39` CEC Core, `0` externs, `0` exits, `0` `ModuleOk` hypotheses).
 
 ## Plain-English Claim
-1. `cec_x64_legalSigAll`, `cec_x64_bound_le` (`≤ 4096` B), `cec_x64_bound_eq` (`2056` B),
+1. `cec_x64_legalSigAll`, `cec_x64_bound_le` (`≤ 4096` B), `cec_x64_bound_eq` (`2120` B),
    `cec_x64_bounds_le`, & `cec_x64_emit_eq`: Kernel legality, stack bounds, and `compileModule`
    directive emission equality tying computable `EmitData.{fns, hints}` directly to `cecCert`.
 2. `cec_x64_fnSpec`, `cec_x64_accept_sound`, & `cec_x64_cex_sound`: For any `[hh : Host]`
@@ -109,16 +109,16 @@ public theorem cecCheckBytesSpec_def
             bytesMem workPtr workBs' ⋆ R) m' → Q (res, ()) m' := Iff.rfl
 end KeyDefinitions
 
-/-- Signature legality for `523`-fn `Linked.cecMod` under `x64LegalTarget`. -/
+/-- Signature legality for `556`-fn `Linked.cecMod` under `x64LegalTarget`. -/
 theorem cec_x64_legalSigAll : LegalSigAll x64LegalTarget Linked.cecMod.fns :=
   LeanQbe.T.Amd64.CecCert.cec_x64_legalSigAll
 /-- Stack bound (`≤ 4096` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
 theorem cec_x64_bound_le : Linked.cecCert.bound "cec_check_bytes" ≤ 4096 :=
   LeanQbe.T.Amd64.CecCert.cec_x64_bound_le
-/-- Exact stack bound (`2056` B, `≤ 4096` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
-theorem cec_x64_bound_eq : Linked.cecCert.bound "cec_check_bytes" = 2056 :=
+/-- Exact stack bound (`2120` B, `≤ 4096` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
+theorem cec_x64_bound_eq : Linked.cecCert.bound "cec_check_bytes" = 2120 :=
   LeanQbe.T.Amd64.CecCert.cec_x64_bound_eq
-/-- Whole-module stack bound check (`≤ 4096` B across all `523` functions). -/
+/-- Whole-module stack bound check (`≤ 4096` B across all `556` functions). -/
 theorem cec_x64_bounds_le : Linked.cecCert.bounds.all (fun p => Nat.ble p.2 4096) = true :=
   LeanQbe.T.Amd64.CecCert.cec_x64_bounds_le
 /-- Kernel `compileModule` equality tying `EmitData.{fns, hints}` to `Linked.cecCert`. -/

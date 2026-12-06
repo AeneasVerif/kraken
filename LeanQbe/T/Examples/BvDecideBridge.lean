@@ -247,8 +247,8 @@ theorem solveFullInterp_sound (ba : ByteArray) (fuel : UInt64)
         ModuleOk.env_sound full_moduleOk rfl
       have hmem : fullSolveBytesFn ∈ kissatModule.fns := fullSolveBytesFn_mem
       have hlook : lookupFn kissatModule "kissat_solve_bytes"
-          [i64, i64, i64, i64, i64] [i64] = some Kissat.Src.Search.kissat_solve_bytes_body :=
-        lookupFn_of_mem full_moduleOk.nodup hmem
+          [i64, i64, i64, i64, i64] [i64] = some Kissat.Src.Search.kissat_solve_bytes_body := by
+        simpa only [fullSolveBytesFn] using lookupFn_of_mem full_moduleOk.nodup hmem
       have hfull : fullEnv "kissat_solve_bytes"
           [i64, i64, i64, i64, i64] [i64] args m0 Q X := by
         refine fullEnv_solve_bytes_of ?_

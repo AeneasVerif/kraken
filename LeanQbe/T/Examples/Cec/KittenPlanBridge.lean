@@ -16,7 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 # Arch-Free Plan-Linked Tier-1 Kitten Witness Bridge (`Cec.KittenPlanBridge`)
 
 Strictly arch-free (`0` `Amd64`/`Arm64`/`Kraken.X64`/`Kraken.AArch64` imports, `<= std3`) bridge
-lifting any zero-recompilation `LinkedCert` for `Cec.KissatLink.cecPlanLinkedMod` (`519` fns, `0`
+lifting any zero-recompilation `LinkedCert` for `Cec.KissatLink.cecPlanLinkedMod` (`556` fns, `0`
 externs, `0` exits, `0` `ModuleOk` hypotheses) into an unconditional closed machine-code Tier-1
 Kitten run `cec_check_bytes_nv_kitten_run_of_plan_cert` on `nvKSlabBytes` (`532,524` B = `520 KiB`
 workspace + `nvKProbBs` 2-PI / 2-gate equivalent miter):
@@ -148,9 +148,9 @@ private noncomputable def checkInlKittenRun : Bool :=
     r == cecAccept64 &&
     s'.loadBytes (nvKWorkPtr + 224#64) 4 == some [1, 0, 0, 0] &&
     s'.loadBytes (nvKWorkPtr + 232#64) 4 == some [1, 0, 0, 0] &&
-    s'.loadBytes 415232#64 8 == some [4, 0, 0, 0, 6, 0, 0, 0] &&
+    s'.loadBytes 415232#64 8 == some [4, 0, 0, 0, 10, 0, 0, 0] &&
     s'.loadBytes 415256#64 4 == some [1, 0, 0, 0] &&
-    s'.loadBytes 415276#64 4 == some [8, 0, 0, 0] &&
+    s'.loadBytes 415276#64 4 == some [11, 0, 0, 0] &&
     s'.loadBytes 415304#64 4 == some [20, 0, 0, 0]
   | none => false
 

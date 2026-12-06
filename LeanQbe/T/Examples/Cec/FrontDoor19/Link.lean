@@ -15,7 +15,7 @@ import LeanQbe.T.Logic.C0StepRules
 # Closed Linked AIGER 1.9 Front-Door + CEC + Bitblast + Kissat Composition (`FrontDoor19/Link.lean`)
 
 Links `cecFd19PairModule` (`28` fns, sole extern `cec_check_bytes`) onto closed
-`cecPlanLinkedMod` (`523` fns = `421` plan-inlined Kissat + `63` Bitblast Core + `39` CEC Core)
+`cecPlanLinkedMod` (`556` fns = `454` plan-inlined Kissat + `63` Bitblast Core + `39` CEC Core)
 via `ModuleOk.link` with zero re-proving of function WPs:
 - `cecFd19LinkedMod`: closed `551`-fn `Module` (`externs := []`, `exits := []`).
 - `cecFd19LinkedEnv`: linked `Env.linkUnion`.
@@ -45,9 +45,9 @@ open LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 
-/-! ## 1. Closed `551`-Fn Linked Module & Environment -/
+/-! ## 1. Closed `584`-Fn Linked Module & Environment -/
 
-/-- Closed `551`-fn plan-inlined CEC + Bitblast + Kissat + AIGER 1.9 Front-Door `Module`
+/-- Closed `584`-fn plan-inlined CEC + Bitblast + Kissat + AIGER 1.9 Front-Door `Module`
 (`externs := []`, `exits := []`). -/
 @[expose] public def cecFd19LinkedMod : Module :=
   cecPlanLinkedMod.link cecFd19PairModule
@@ -56,15 +56,15 @@ open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 @[expose] public def cecFd19LinkedEnv : Env :=
   Env.linkUnion cecPlanLinkedMod cecPlanLinkedEnv cecFd19PairModule fd19PairEnv
 
-/-- `cecFd19LinkedMod` contains exactly `551` functions (`523` base + `28` front-door 1.9). -/
+/-- `cecFd19LinkedMod` contains exactly `584` functions (`556` base + `28` front-door 1.9). -/
 public theorem cecFd19LinkedMod_fns_length :
-    cecFd19LinkedMod.fns.length = 551 := by
+    cecFd19LinkedMod.fns.length = 584 := by
   have hInlLen : (kissatModule.inlinePlan fullPlan).fns.length = kissatModule.fns.length := by
     have hs := congrArg List.length (Module.inlinePlan_sigs kissatModule fullPlan)
     simp only [Module.sigs, Module.inlinePlan, kissatModule, List.map_nil, List.append_nil,
       List.length_map] at hs
     exact hs
-  have hK : kissatModule.fns.length = 421 := by t_kernel_rfl
+  have hK : kissatModule.fns.length = 454 := by t_kernel_rfl
   have hB : LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule.fns.length = 63 := rfl
   have hC : LeanQbe.T.Examples.Cec.Src.Module.cecCoreModule.fns.length = 39 := rfl
   have hF : cecFd19PairModule.fns.length = 28 := rfl

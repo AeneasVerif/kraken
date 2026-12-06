@@ -19,7 +19,7 @@ meta import LeanQbe.T.Native.ExecConfig
 Exercises `LeanQbe.T.Examples.Native.CecCircuit`:
 1. Pure-Lean `#guard` checks over `BoolExpr`, `CombCircuit`, `BvExpr` (up to 4-bit adders,
    ALUs, barrel shifts, comparisons, extract/concat, and 4×4 multipliers), and `ElabNetlist`.
-2. Live `523`-function `.interp` (`cecInterpRealization` + `interpFlatCallBA`) proofs lifting
+2. Live `556`-function `.interp` (`cecInterpRealization` + `interpFlatCallBA`) proofs lifting
    verified `20#64` / `10#64` observations to `BitVec` / `evalNetlistOut` theorems (`<= 4 GiB`):
    - 4-bit ripple-carry vs Kogge-Stone CLA adder (`∀ ρ, evalBv ripple4 ρ = evalBv cla4 ρ`)
    - 4-bit mux / ALU identity (two's complement subtraction & De Morgan AND)
@@ -324,7 +324,7 @@ run_meta do
   kBoolTrue env "nativeArenaDomSized rejected 4-bit adder payload"
     (Lean.mkApp3 (Lean.mkConst ``nativeArenaDomSized) abiE bsE maxE)
 
-/-! ## 5. Live `.interp` Execution of `523`-Fn `cecInterpRealization` -/
+/-! ## 5. Live `.interp` Execution of `556`-Fn `cecInterpRealization` -/
 
 meta def checkCircuitInterp (label : String) (fm : FlatModule) (workCap : Nat)
     (probBs hintsBs : List UInt8) (wantRc : UInt64) (fuel : Nat := 30000000) : IO Unit := do
@@ -345,8 +345,8 @@ meta def checkCircuitInterp (label : String) (fm : FlatModule) (workCap : Nat)
 #eval show IO Unit from do
   let some fm := decodeFlatModule cecInterpRealization.flatNat
     | throw <| IO.userError "decodeFlatModule cecInterpRealization.flatNat failed"
-  if fm.fns.size != 523 then
-    throw <| IO.userError s!"expected 523 fns in cecUnit FlatModule, got {fm.fns.size}"
+  if fm.fns.size != 556 then
+    throw <| IO.userError s!"expected 556 fns in cecUnit FlatModule, got {fm.fns.size}"
   checkCircuitInterp "Comb DeMorgan BoolExpr" fm cecWorkCapKitten
     (combCircuitMiterBytes dmCirc0 dmCirc1) [] 20
   checkCircuitInterp "4-bit Adder (Ripple vs Kogge-Stone CLA)" fm cecWorkCapKitten

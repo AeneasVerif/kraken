@@ -11,7 +11,7 @@ public import LeanQbe.T.Amd64.BitblastAriscaCert
 with stack `≤ 30720 B`; `0` `ModuleOk` hypotheses).
 
 ## Plain-English Claim
-1. **`kbCert` (Full `Kissat + Bitblast`, `485` fns = `421` Kissat + `64` Bitblast — PROVED):**
+1. **`kbCert` (Full `Kissat + Bitblast`, `518` fns = `454` Kissat + `64` Bitblast — PROVED):**
    * `kb_x64_legalSigAll`, `kb_x64_bound_le` (`≤ 2048 B`), & `kb_x64_emit_eq`: Kernel legality,
      stack bound, and `compileModule` directive emission equality for `KEmitData.{fns, hints}`.
    * `kb_x64_fnSpec` & `kb_x64_unsat_of_host`: For any `[hh : Host]` embedding `kbCert.code` with
@@ -129,7 +129,7 @@ public theorem bvSolveBytesAriscaSpec_def :
             Q (ret, ⟨⟩) m' := rfl
 end KeyDefinitions
 
-/-- Signature legality for `485`-fn `KLinked.kbMod`. -/
+/-- Signature legality for `518`-fn `KLinked.kbMod`. -/
 theorem kb_x64_legalSigAll : LegalSigAll x64LegalTarget KLinked.kbMod.fns :=
   LeanQbe.T.Amd64.BitblastPlanFidelity.kb_x64_legalSigAll
 /-- Stack bound (`≤ 2048` B) for `"bv_solve_bytes"` in `KLinked.kbCert`. -/

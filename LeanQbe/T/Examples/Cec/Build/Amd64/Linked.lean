@@ -29,7 +29,7 @@ def_append_linked_cert
   (prevCert := Bitblast.Build.Amd64.KLinked.kbCoreCert) (segCert := Core.cecCoreLC)
   (cert := cecCert) (hFns := h_cec_fns) (hLink := h_cec_link)
   (pfx := cec) (emitFns := EmitData.fns) (emitHints := EmitData.hints)
-  (entrySym := "cec_check_bytes") (exactBound := 2056)
+  (entrySym := "cec_check_bytes") (exactBound := 2120)
   hints by
     dsimp only [EmitData.hints, cecCert, LinkedCert.append,
       Bitblast.Build.Amd64.KLinked.kbCoreCert, Bitblast.Build.Amd64.Core.coreLC,

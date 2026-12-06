@@ -15,9 +15,9 @@ import LeanQbe.T.Logic.C0StepRules
 # Closed Linked Front-Door + CEC + Bitblast + Kissat Composition (`Cec/FrontDoor/Link.lean`)
 
 Links `cecFrontDoorPairModule` (`20` fns, sole extern `cec_check_bytes`) onto closed
-`cecPlanLinkedMod` (`523` fns = `421` plan-inlined Kissat + `63` Bitblast Core + `39` CEC Core)
+`cecPlanLinkedMod` (`556` fns = `454` plan-inlined Kissat + `63` Bitblast Core + `39` CEC Core)
 via `ModuleOk.link` with zero re-proving of function WPs:
-- `cecFrontDoorLinkedMod`: closed `543`-fn `Module` (`externs := []`, `exits := []`).
+- `cecFrontDoorLinkedMod`: closed `576`-fn `Module` (`externs := []`, `exits := []`).
 - `cecFrontDoorLinkedEnv`: linked `Env.linkUnion`.
 - `cecFrontDoorLinked_moduleOk`: closed `ModuleOk cecFrontDoorLinkedEnv cecFrontDoorLinkedMod`.
 - `cec_check_aiger_pair_linked_sound`: closed top-level `Func.wp` soundness under
@@ -44,9 +44,9 @@ open LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 
-/-! ## 1. Closed `543`-Fn Linked Module & Environment -/
+/-! ## 1. Closed `576`-Fn Linked Module & Environment -/
 
-/-- Closed `543`-fn plan-inlined CEC + Bitblast + Kissat + Front-Door `Module`
+/-- Closed `576`-fn plan-inlined CEC + Bitblast + Kissat + Front-Door `Module`
 (`externs := []`, `exits := []`). -/
 @[expose] public def cecFrontDoorLinkedMod : Module :=
   cecPlanLinkedMod.link cecFrontDoorPairModule
@@ -55,15 +55,15 @@ open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 @[expose] public def cecFrontDoorLinkedEnv : Env :=
   Env.linkUnion cecPlanLinkedMod cecPlanLinkedEnv cecFrontDoorPairModule fdPairEnv
 
-/-- `cecFrontDoorLinkedMod` contains exactly `543` functions (`523` base + `20` front-door). -/
+/-- `cecFrontDoorLinkedMod` contains exactly `576` functions (`556` base + `20` front-door). -/
 public theorem cecFrontDoorLinkedMod_fns_length :
-    cecFrontDoorLinkedMod.fns.length = 543 := by
+    cecFrontDoorLinkedMod.fns.length = 576 := by
   have hInlLen : (kissatModule.inlinePlan fullPlan).fns.length = kissatModule.fns.length := by
     have hs := congrArg List.length (Module.inlinePlan_sigs kissatModule fullPlan)
     simp only [Module.sigs, Module.inlinePlan, kissatModule, List.map_nil, List.append_nil,
       List.length_map] at hs
     exact hs
-  have hK : kissatModule.fns.length = 421 := by t_kernel_rfl
+  have hK : kissatModule.fns.length = 454 := by t_kernel_rfl
   have hB : LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule.fns.length = 63 := rfl
   have hC : LeanQbe.T.Examples.Cec.Src.Module.cecCoreModule.fns.length = 39 := rfl
   have hF : cecFrontDoorPairModule.fns.length = 20 := rfl
@@ -136,7 +136,7 @@ private theorem fd_extern_ref :
 
 /-! ## 3. Closed `ModuleOk` & Top-Level `Func.wp` Soundness -/
 
-/-- Closed `ModuleOk` certificate for `cecFrontDoorLinkedMod` (`543` fns, `0` externs,
+/-- Closed `ModuleOk` certificate for `cecFrontDoorLinkedMod` (`576` fns, `0` externs,
 `0` exits). -/
 public theorem cecFrontDoorLinked_moduleOk :
     ModuleOk cecFrontDoorLinkedEnv cecFrontDoorLinkedMod :=

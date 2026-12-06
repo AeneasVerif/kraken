@@ -25,8 +25,8 @@ Complements `LeanQbe/Claims/X64/Bitblast.lean` (`kb_x64_nv_unsat_run`, which exe
   `bv2XorTwice` (`¬(((x ^ (x <<< 1#2)) ^ (x <<< 1#2)) = x)`, `w = 2`, `46` `BVP1` words = `184` B,
   `8,192` B workspace, `fuel = 1024`) executing full Bitblast AIG → Tseitin → `p cnf 12 13` DIMACS
   → real Kissat CDCL search on `KLinked.kbCert.host` (`%rax = 20#64`, `prog.Unsat`, preserved
-  `bytes ⋆ region`, Kissat `M6HdrExt` magic, `conflicts = 3 ≥ 1`, `decisions = 3 ≥ 1`,
-  `learned_lits = 4 ≥ 1`, `search_ticks = 38`, `probings = 1`, `inconsistent = 0`).
+  `bytes ⋆ region`, Kissat `M6HdrExt` magic, `conflicts = 4 ≥ 1`, `decisions = 3 ≥ 1`,
+  `learned_lits = 4 ≥ 1`, `search_ticks = 39`, `probings = 1`, `inconsistent = 1`).
 
 ## Trusted Definitions (TCB)
 * `BVLogicalExpr`, `BVProg.parse`, `BVLogicalExpr.Unsat`, `bvSolveTrivialUnsatCond`,
@@ -141,8 +141,8 @@ theorem bvCdcl_not_trivialUnsat (progPtr workPtr workCap fuel : BitVec 64) :
 
 /-- Unconditional concrete-host x86-64 `bv2XorTwice` genuine-CDCL UNSAT execution on
 `KLinked.kbCert.host` (`%rax = 20#64`, `prog.Unsat`, `8,192` B workspace, Kissat `M6HdrExt` magic,
-`conflicts = 3 ≥ 1`, `decisions = 3 ≥ 1`, `learned_lits = 4 ≥ 1`, `search_ticks = 38`,
-`probings = 1`, `inconsistent = 0`). -/
+`conflicts = 4 ≥ 1`, `decisions = 3 ≥ 1`, `learned_lits = 4 ≥ 1`, `search_ticks = 39`,
+`probings = 1`, `inconsistent = 1`). -/
 theorem kb_x64_nv_cdcl_run :
     Eventually (x64Target.mach.step KLinked.kbCert.host)
       (fun st =>
@@ -154,13 +154,13 @@ theorem kb_x64_nv_cdcl_run :
             (bytes bvCdclProgPtr bvCdclBytes ⋆
               region bvCdclWorkPtr bvCdclWorkCap.toNat ⋆ emp) m' ∧
             loadVal m' i64 bvCdclWorkBase = some 0x4D36484452455831#64 ∧
-            loadVal m' i64 (bvCdclHdrPtr + 336#64) = some 3#64 ∧
+            loadVal m' i64 (bvCdclHdrPtr + 336#64) = some 4#64 ∧
             (∃ dr, loadVal m' i64 (bvCdclWorkBase + 8#64) = some dr ∧
               (dr &&& 0x00FFFFFFFFFFFFFF#64) = 3#64) ∧
             loadVal m' i64 (bvCdclHdrPtr + 344#64) = some 4#64 ∧
-            loadVal m' i64 (bvCdclHdrPtr + 600#64) = some 38#64 ∧
+            loadVal m' i64 (bvCdclHdrPtr + 600#64) = some 39#64 ∧
             loadVal m' i64 (bvCdclHdrPtr + 984#64) = some 1#64 ∧
-            loadVal m' i64 (bvCdclHdrPtr + 1024#64) = some 0#64) ⋆
+            loadVal m' i64 (bvCdclHdrPtr + 1024#64) = some 1#64) ⋆
           x64Target.Exit x64Init.sp0 (KLinked.kbCert.bound "bv_solve_bytes") ⋆ emp))
       (x64Target.mach.mkState
         (x64Init.initState (KLinked.kbCert.bound "bv_solve_bytes") bvCdclSlabBytes bvCdclArgs)

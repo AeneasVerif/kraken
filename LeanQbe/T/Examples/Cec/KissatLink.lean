@@ -23,7 +23,7 @@ Composes any verified Kissat module `K` (`ModuleOk Kissat.Proofs.Full.fullEnv K`
 `63`-function Bitblast core (`bbCoreX_moduleOk`), and the `35`-function CEC core (`cec_moduleOk`)
 into a closed `0`-extern, `0`-exit module `(K.fns ++ bbCoreFns) ++ cecCoreFns`:
 - `cecLinkedModOf K`, `cecLinkedEnvOf K`, `cecLinked_moduleOk` (parametric over `K`),
-- `cecLinkedMod` / `cecLinked_uninl_moduleOk` (`K := kissatModule`, `421 + 63 + 35 = 519` fns),
+- `cecLinkedMod` / `cecLinked_uninl_moduleOk` (`K := kissatModule`, `454 + 63 + 39 = 556` fns),
 - `cecPlanLinkedMod` / `cecPlanLinked_moduleOk` (`K := kissatModule.inlinePlan fullPlan`),
 - `cec_check_bytes_linked_sound` (`Env.ofModule`, `XPost := False`, `<= std3`).
 -/
@@ -225,7 +225,7 @@ private theorem sig_k_kitten_solve :
     ("kitten_solve", [i64, i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
   List.mem_map.mpr
     ⟨⟨"kitten_solve", [i64, i64], [i64], Kissat.Src.Kitten.kitten_solve_body⟩,
-     mem_kissatFns_of_kitten (List.mem_of_getElem? (rfl : Kissat.Src.Kitten.fns[11]? = _)),
+     mem_kissatFns_of_kitten (List.mem_of_getElem? (rfl : Kissat.Src.Kitten.fns[14]? = _)),
      rfl⟩
 
 private theorem sig_k_solve_bytes :

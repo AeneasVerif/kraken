@@ -16,12 +16,12 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Native.CecFrontDoorProc
 
 /-!
-# Wrapper Cert, 544-Fn Linked Cert & Sharded Slices for Amd64 `NativeCecFd`
+# Wrapper Cert, 577-Fn Linked Cert & Sharded Slices for Amd64 `NativeCecFd`
 (`LeanQbe.T.Amd64.Examples.NativeCecFd.Chunks`)
 
 Compiles the 1-fn wrapper `CecFrontDoorProc.cecFdWrapMod` (`cec_fd_check_bytes`) into
-`cecFdWrapCert`, links it onto `FrontDoorLinked.cecFdCert` (`543` fns) via `LinkedCert.append`
-to obtain the closed `544`-fn `cecFdNativeCert` (`maxBound = 4096`), and appends slices
+`cecFdWrapCert`, links it onto `FrontDoorLinked.cecFdCert` (`576` fns) via `LinkedCert.append`
+to obtain the closed `577`-fn `cecFdNativeCert` (`maxBound = 4096`), and appends slices
 `ds54 .. ds55` onto `NativeCec.ds0 .. NativeCec.ds53`.
 -/
 
@@ -38,7 +38,7 @@ open LeanQbe.T.Examples.Native.CecFrontDoorProc
 open scoped LeanQbe.T in
 compile_linked_chunks! cecFdWrapCert
   x64Target x64Layout x64LegalTarget x64LabelClean cecFdWrapMod 1
-  (ext := [(("cec_check_aiger_pair", [i64, i64, i64], [i64]), 2104)])
+  (ext := [(("cec_check_aiger_pair", [i64, i64, i64], [i64]), 2168)])
   (maxBound := 4096)
 
 theorem h_cecFdNative_fns :
@@ -50,7 +50,7 @@ theorem h_cecFdNative_link :
       (FrontDoorLinked.cecFdCert.chunks ++ cecFdWrapCert.chunks) = true := by
   t_kernel_rfl
 
-/-- Closed zero-recomp SysV x86-64 `LinkedCert` (`544` fns, `0` externs, `0` exits,
+/-- Closed zero-recomp SysV x86-64 `LinkedCert` (`577` fns, `0` externs, `0` exits,
 `maxBound = 4096`). -/
 @[expose] noncomputable def cecFdNativeCert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean

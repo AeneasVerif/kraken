@@ -12,7 +12,7 @@ import LeanQbe.T.Arm64.Examples.BenchWindow
 # Concrete AAPCS64 Non-Vacuity CDCL Run for `kbCert` (`Arm64.BitblastKbNvCdcl`)
 
 Zero-recompilation Arm64 machine-code CDCL non-vacuity run on `bv2XorTwice` (`20#64`,
-`confl = 3, decs = 3, learned = 4, incons = 0`) delegated to `KbNvCommon.kb_nv_cdcl_run_of_cert`.
+`confl = 4, decs = 3, learned = 4, incons = 1`) delegated to `KbNvCommon.kb_nv_cdcl_run_of_cert`.
 -/
 
 set_option autoImplicit false

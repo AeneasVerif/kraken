@@ -59,7 +59,7 @@ meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check15
 
 Zero `hbuild` hypotheses, `0` x86-64 imports, `<= std3`:
 - `cecFdImg`: kernel-validated `ImageLit` of `cecFdNativeCert.code`
-  (`544` functions, assembled from `16` sharded `ImageCheck` slices).
+  (`577` functions, assembled from `16` sharded `ImageCheck` slices).
 - `cecFdRealArm64 : Realization byteSem cecFdUnit`: closed host-free realization for
   `["cec_fd_check_bytes"]`, checked for `abiClean` (`x18`/`d8-d15`/raw-data cleanliness).
 - Closed `cecFdArm64_pinned_spec`, `cecFdArm64_spec`, `cecFdArm64_consistent`, and

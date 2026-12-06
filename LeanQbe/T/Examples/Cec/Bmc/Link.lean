@@ -16,9 +16,9 @@ import LeanQbe.T.Logic.C0StepRules
 # Closed Linked AIGER 1.9 `k`-Step BMC + CEC + Bitblast + Kissat Composition (`Bmc/Link.lean`)
 
 Links `aigBmcModule` (`24` fns, sole extern `cec_check_bytes`) onto the closed
-`cecPlanLinkedMod` (`523` fns) via `ModuleOk.link` with zero re-proving of function WPs and zero
+`cecPlanLinkedMod` (`556` fns) via `ModuleOk.link` with zero re-proving of function WPs and zero
 new SAT proofs:
-- `aigBmcLinkedMod`: closed `547`-fn `Module` (`externs := []`, `exits := []`).
+- `aigBmcLinkedMod`: closed `580`-fn `Module` (`externs := []`, `exits := []`).
 - `aigBmcLinked_moduleOk`: closed `ModuleOk aigBmcLinkedEnv aigBmcLinkedMod`.
 - `aig_bmc_linked_sound`: `20 ⇒ SafeUpTo prop k`, `10 ⇒ ∃ t ≤ k, BadReachableAt prop t`.
 - `aig_bmc_safe_kIndBase`: the `20` verdict as the `k`-induction base condition `KIndBase`.
@@ -44,9 +44,9 @@ open LeanQbe.T.Examples.Cec.Bmc.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 
-/-! ## 1. Closed `547`-Fn Linked Module & Environment -/
+/-! ## 1. Closed `580`-Fn Linked Module & Environment -/
 
-/-- Closed `547`-fn plan-inlined CEC + Bitblast + Kissat + AIGER 1.9 BMC `Module`. -/
+/-- Closed `580`-fn plan-inlined CEC + Bitblast + Kissat + AIGER 1.9 BMC `Module`. -/
 @[expose] public def aigBmcLinkedMod : Module :=
   cecPlanLinkedMod.link aigBmcModule
 
@@ -54,14 +54,14 @@ open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 @[expose] public def aigBmcLinkedEnv : Env :=
   Env.linkUnion cecPlanLinkedMod cecPlanLinkedEnv aigBmcModule aigBmcEnv
 
-/-- `aigBmcLinkedMod` contains exactly `547` functions (`523` base + `24` BMC). -/
-public theorem aigBmcLinkedMod_fns_length : aigBmcLinkedMod.fns.length = 547 := by
+/-- `aigBmcLinkedMod` contains exactly `580` functions (`556` base + `24` BMC). -/
+public theorem aigBmcLinkedMod_fns_length : aigBmcLinkedMod.fns.length = 580 := by
   have hInlLen : (kissatModule.inlinePlan fullPlan).fns.length = kissatModule.fns.length := by
     have hs := congrArg List.length (Module.inlinePlan_sigs kissatModule fullPlan)
     simp only [Module.sigs, Module.inlinePlan, kissatModule, List.map_nil, List.append_nil,
       List.length_map] at hs
     exact hs
-  have hK : kissatModule.fns.length = 421 := by t_kernel_rfl
+  have hK : kissatModule.fns.length = 454 := by t_kernel_rfl
   have hB : LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule.fns.length = 63 := rfl
   have hC : LeanQbe.T.Examples.Cec.Src.Module.cecCoreModule.fns.length = 39 := rfl
   have hF : aigBmcModule.fns.length = 24 := rfl
@@ -132,7 +132,7 @@ private theorem bmc_extern_ref :
 
 /-! ## 3. Closed `ModuleOk` & Top-Level `Func.wp` Soundness -/
 
-/-- Closed `ModuleOk` certificate for `aigBmcLinkedMod` (`547` fns, `0` externs, `0` exits). -/
+/-- Closed `ModuleOk` certificate for `aigBmcLinkedMod` (`580` fns, `0` externs, `0` exits). -/
 public theorem aigBmcLinked_moduleOk : ModuleOk aigBmcLinkedEnv aigBmcLinkedMod :=
   ModuleOk.link cecPlanLinked_moduleOk aigBmc_moduleOk rfl rfl
     bmc_planLinked_disjoint bmc_extern_sub bmc_extern_ref

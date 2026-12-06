@@ -554,26 +554,26 @@ private theorem fd_wrap_extern_sub :
   intro s hs; rcases List.mem_singleton.mp hs with rfl
   exact List.mem_append_left _ (List.mem_map_of_mem cecFrontDoorLinkedMod_fn_mem)
 
-/-- Closed `544`-fn linked module (`cecFrontDoorLinkedMod` + `cec_fd_check_bytes`). -/
+/-- Closed `577`-fn linked module (`cecFrontDoorLinkedMod` + `cec_fd_check_bytes`). -/
 @[expose] public def cecFdMod : Module := cecFrontDoorLinkedMod.link cecFdWrapMod
 /-- Closed linked environment for `cecFdMod`. -/
 @[expose] public def cecFdEnv : Env :=
   Env.linkUnion cecFrontDoorLinkedMod cecFrontDoorLinkedEnv cecFdWrapMod cecFdWrapEnv
 
-/-- Closed `ModuleOk` certificate for `cecFdMod` (`544` fns, `0` externs, `0` exits). -/
+/-- Closed `ModuleOk` certificate for `cecFdMod` (`577` fns, `0` externs, `0` exits). -/
 public theorem cecFdMod_ok : ModuleOk cecFdEnv cecFdMod :=
   ModuleOk.link cecFrontDoorLinked_moduleOk cecFdWrap_moduleOk rfl rfl
     fd_wrap_disjoint fd_wrap_extern_sub
     (fun e he _ _ _ _ h => by rcases List.mem_singleton.mp he with rfl; exact h)
 
-/-- Verified `QbeUnit` for closed `CecFrontDoor` (`544` fns, `0` externs, `0` exits). -/
+/-- Verified `QbeUnit` for closed `CecFrontDoor` (`577` fns, `0` externs, `0` exits). -/
 @[expose] public def cecFdUnit : QbeUnit := ⟨cecFdMod, cecFdEnv, cecFdMod_ok⟩
 /-- `cecFdUnit` has zero externs. -/
 public theorem cecFdUnit_externs : cecFdUnit.mod.externs = [] := rfl
 /-- `cecFdUnit` has zero exits. -/
 public theorem cecFdUnit_exits : cecFdUnit.mod.exits = [] := rfl
-/-- Exact fn count (`544`). -/
-public theorem cecFdMod_fns_length : cecFdUnit.mod.fns.length = 544 := by
+/-- Exact fn count (`577`). -/
+public theorem cecFdMod_fns_length : cecFdUnit.mod.fns.length = 577 := by
   simp [cecFdUnit, cecFdMod, Module.link, cecFrontDoorLinkedMod_fns_length, cecFdWrapMod]
 
 /-- Certified interpreter realization of `cecFdUnit` (`0` externs, `<= std3`). -/

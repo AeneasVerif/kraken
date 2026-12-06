@@ -37,7 +37,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("bv_eval_program", [i64], [.bool]), 560),
    (("bv_coi_mark", [i64, i32], []), 0),
    (("bv_dimacs_write", [i64, i32], [.bool]), 192),
-   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1520)]
+   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1600)]
 
 @[expose] def hints : List armIsa.Hints := [hint_bv_solve_bytes]
 
@@ -47,6 +47,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("bv_eval_program", [i64], [.bool]), 560),
    (("bv_coi_mark", [i64, i32], []), 0),
    (("bv_dimacs_write", [i64, i32], [.bool]), 192),
-   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1520)]
+   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1600)]
 
 end LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.KEntry

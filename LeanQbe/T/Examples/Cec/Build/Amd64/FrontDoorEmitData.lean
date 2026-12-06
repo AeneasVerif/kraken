@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.FrontDoor
 /-!
 # Computable Emission Data for Front-Door + CEC + Bitblast + Kissat on SysV x86-64
 
-Pure computable function list `fns` (`543` fns = `421` Kissat + `63` Bitblast Core + `39` CEC Core
+Pure computable function list `fns` (`576` fns = `454` Kissat + `63` Bitblast Core + `39` CEC Core
 + `20` Front-Door) and matching oracle hint list `hints` with zero arch cert imports, linked
 directly to `Cec.Build.Amd64.FrontDoorLinked.cecFdCert` via `cecFd_emit_eq`.
 -/
@@ -27,7 +27,7 @@ namespace LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoorEmitData
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.Module
 
-/-- Combined `543`-function list matching `FrontDoorLinked.cecFdCert` order. -/
+/-- Combined `576`-function list matching `FrontDoorLinked.cecFdCert` order. -/
 @[expose] def fns : List Fn :=
   EmitData.fns ++ cecFrontDoorPairFns
 

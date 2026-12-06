@@ -58,7 +58,7 @@ meta import LeanQbe.T.Arm64.Examples.NativeCec.Check15
 
 Zero `hbuild` hypotheses, `0` x86-64 imports, `<= std3`:
 - `cecImg`: kernel-validated `ImageLit` of `Cec.Build.Arm64.Linked.cecCert.code`
-  (`523` functions, assembled from `16` sharded `ImageCheck` slices).
+  (`556` functions, assembled from `16` sharded `ImageCheck` slices).
 - `cecRealArm64 : Realization byteSem cecUnit`: closed host-free realization for
   `["cec_check_bytes"]`, checked for `abiClean` (`x18`/`d8–d15`/raw-data cleanliness).
 - Closed operational `ByteSteps` (`byteSem`) `Returns` and `NativeProc.Returns` witnesses for
