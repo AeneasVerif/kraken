@@ -11,6 +11,7 @@ public import LeanQbe.T.Wasm.Normalize
 public import LeanQbe.T.Wasm.Pipeline
 public import LeanQbe.T.Wasm.Safety
 public import LeanQbe.T.Wasm.Validate
+public import LeanQbe.T.Wasm.WasmTactics
 
 set_option autoImplicit false
 

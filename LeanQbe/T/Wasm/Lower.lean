@@ -1,6 +1,8 @@
 module
 
 public import LeanQbe.T.Wasm.BulkLower
+import LeanQbe.T.Wasm.WasmTactics
+meta import LeanQbe.T.Wasm.WasmTactics
 
 /-!
 # Verified WebAssembly to `LeanQbe.T` IR Lowering (`LeanQbe.T.Wasm.Lower`)
@@ -926,22 +928,10 @@ established at function entry. -/
 
 section WfProofs
 
-local macro "wf_mem_if" b:term : tactic => `(tactic| (
-  by_cases hm : $b; rotate_left
-  · simp [hm] <;> assumption
-  simp only [hm, ↓reduceIte]))
-
-local macro "wf_pop" h:Lean.Parser.Tactic.elimTarget ","
-    x:Lean.binderIdent r:Lean.binderIdent : tactic => `(tactic| (
-  cases $h; · rename_i _hn; simp [_hn.1, _hn.2] <;> assumption
-  rename_i _p; cases _p; rename_i _ _p; cases _p; rename_i _ _p
-  cases _p; rename_i _ _p; cases _p; rename_i _ _p; cases _p; rename_i _hp1 _p
-  cases _p; rename_i _hp2 _p; cases _p; rename_i $x $r; simp only [_hp1, _hp2]; (try dsimp only)))
-
-local macro "wf_hk0" hk:ident hf:ident hlocs:ident s:term : tactic =>
+local macro "wf_hk0" hk:ident hf:term:max hlocs:term:max s:term:max : tactic =>
   `(tactic| exact $hk (fun _ h => h) (fun _ h => h) $hf $hlocs $s)
 
-local macro "wf_hk1" hk:ident h1:term "," hf:ident hlocs:ident s:term : tactic =>
+local macro "wf_hk1" hk:ident h1:term "," hf:term:max hlocs:term:max s:term:max : tactic =>
   `(tactic| exact $hk $h1 (fun _ h => h) (ArgRel.mono $h1 $hf) (TRel_ArgRel_mono $h1 $hlocs) $s)
 
 local macro "wasm_ret" hk:ident : tactic => `(tactic| (
@@ -1144,9 +1134,8 @@ theorem orCmpFlag_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
       | exact emitEqzFlag_wf _ hv.2 fun h _ _ b => hk h _ _ _ _ b (StkRel.mono h hrest)
       | exact emitEqzFlag_wf _ hv fun h _ _ b => hk h _ _ _ _ b (StkRel.mono h hrest)
   | relop w op =>
-    simp only [orCmpFlag]
-    wf_pop (popExpectS_rel w hstk), hb hs; wf_pop (popExpectS_rel w hs), ha hr
-    exact emitRelOpFlag_wf w op ha hb fun h _ _ b => hk h _ _ _ _ b (StkRel.mono h hr)
+    simp only [orCmpFlag]; wasm_pop_all
+    exact emitRelOpFlag_wf w op ‹_› ‹_› fun h _ _ b => hk h _ _ _ _ b (StkRel.mono h ‹_›)
   | _ => exact hfb
 
 theorem emitBrIfBranch_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (ctx : WLowerCtx)
@@ -1171,18 +1160,15 @@ theorem emitBrIfBranch_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     Wf G D (emitBrIfBranch ctx f₁ locs₁ stk₁ labs₁ checked depth mc₁ k₁)
            (emitBrIfBranch ctx f₂ locs₂ stk₂ labs₂ checked depth mc₂ k₂) := by
   have htrap := mkTrapExpr_wf (L₁ := L₁) (L₂ := L₂) (D := D) ctx.retTys 1#32 hf
-  simp only [emitBrIfBranch]
-  rcases LabsRel_getElem?_rel hlabs depth with
-    ⟨hn1, hn2⟩ | ⟨⟨lt₁, lm₁, ll₁⟩, ⟨lt₂, lm₂, ll₂⟩, hs1, hs2, hl⟩
-  · simp [hn1, hn2, htrap]
-  · simp only [hs1, hs2]; rcases hl with ⟨har, hmm, hm⟩
-    dsimp only at har hmm hm; subst har; subst hmm
-    wf_pop (popArgsAux_rel lt₁ hstk), hb s_
-    exact hmc fun hGG' _ _ htk =>
-      .jnz htk (.jump hm (.cons (ArgRel.mono hGG' hf)
-        (tupAppend_rel (tupMaskProject_rel lm₁ ctx.locTys (TRel_ArgRel_mono hGG' hlocs))
-          (TRel_ArgRel_mono hGG' hb))))
-        (by wf_hk1 hk hGG', hf hlocs (StkRel.mono hGG' hstk))
+  simp only [emitBrIfBranch]; wasm_pop_all
+  rcases ‹LabRel D ctx.locTys _ _› with ⟨har, hmm, hm⟩
+  (try dsimp only at har hmm hm); subst har; subst hmm
+  wasm_pop_all
+  exact hmc fun hGG' _ _ htk =>
+    .jnz htk (.jump hm (.cons (ArgRel.mono hGG' hf)
+      (tupAppend_rel (tupMaskProject_rel _ ctx.locTys (TRel_ArgRel_mono hGG' hlocs))
+        (TRel_ArgRel_mono hGG' ‹_›))))
+      (by wf_hk1 hk hGG', hf hlocs (StkRel.mono hGG' hstk))
 
 theorem emitMemAccess_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (ctx : WLowerCtx)
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ mb₁ ml₁ f₁ : Arg V₁ T.i64}
@@ -1219,9 +1205,8 @@ theorem emitMemAccess_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type
       · exact emitMemBounds_wf ctx.retTys hvc hmb hml hf (.var hv) arg _ fun h1 hD1 _ _ hp =>
           hk h1 hD1 _ _ _ hp
 
-local macro "wf_ofArg" hk:ident h:ident "," w:term "," y:ident "," r:ident "," hf:ident
-    hlocs:ident : tactic =>
-  `(tactic| wf_hk1 $hk $h, $hf $hlocs (.cons (SValRel.ofArg $w $y) (StkRel.mono $h $r)))
+local macro "wf_cont_push" hk:ident hf:ident hlocs:ident w:term : term =>
+  `(fun h _ _ y => by wf_hk1 $hk h, $hf $hlocs (.cons (SValRel.ofArg $w y) (StkRel.mono h ‹_›)))
 
 theorem lowerSimpleInstr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (ctx : WLowerCtx)
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ mb₁ ml₁ f₁ : Arg V₁ T.i64}
@@ -1239,123 +1224,83 @@ theorem lowerSimpleInstr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
            (lowerSimpleInstr ctx vc₂ mb₂ ml₂ f₂ locs₂ stk₂ labs₂ checked rest instr k₂) := by
   have htrap : Wf G D (mkTrapExpr (L := L₁) ctx.retTys 1#32 f₁)
       (mkTrapExpr (L := L₂) ctx.retTys 1#32 f₂) := mkTrapExpr_wf ctx.retTys 1#32 hf
-  cases instr <;> simp only [lowerSimpleInstr] <;> try exact htrap
-  case nop => wf_hk0 hk hf hlocs hstk
+  wasm_dispatch! instr, (first
+    | (wf_hk0 hk hf hlocs (by first
+        | exact .cons ‹_› ‹_› | exact .cons ⟨rfl, .imm _⟩ hstk
+        | exact .cons (.imm _) hstk | exact ‹StkRel _ _ _›))
+    | exact emitMemSize_wf hvc (wf_cont_push hk hf hlocs .i32)
+    | exact emitUnOp_wf ctx.retTys hf _ _ ‹_› (wf_cont_push hk hf hlocs _)
+    | exact emitBinOp_wf ctx.retTys hf _ _ ‹_› ‹_› (wf_cont_push hk hf hlocs _)
+    | exact emitRelOp_wf _ _ ‹_› ‹_› (wf_cont_push hk hf hlocs .i32)
+    | exact wf_let1 (.trunc 64 32) ‹_› (wf_cont_push hk hf hlocs .i32)
+    | exact wf_let1 _ ‹_› (wf_cont_push hk hf hlocs .i64))
   case br_if depth =>
-    wf_pop (pop32_rel hstk), hc hr
-    exact emitBrIfBranch_wf ctx hf hlocs hr hlabs checked depth
-      (fun hkf => wf_let2 (.cmp .ne T.i32) hc (.imm _) fun h1 _ _ htk => hkf h1 _ _ htk) hk
+    wasm_pop_all
+    exact emitBrIfBranch_wf ctx hf hlocs ‹_› hlabs checked depth
+      (fun hkf => wf_let2 (.cmp .ne T.i32) ‹_› (.imm _) fun h1 _ _ htk => hkf h1 _ _ htk) hk
   case call fnIdx =>
-    cases hcal : ctx.funcs[fnIdx]? with | none => exact htrap | some callee =>
-    dsimp only; cases hft : ctx.types[callee.typeIdx]? with | none => exact htrap | some ft =>
-    dsimp only; wf_pop (popArgsAux_rel ft.params hstk), ha hs; wasm_wf!
-    refine .call callee.name (.cons (by wasm_arg) (.cons (by wasm_arg)
-      (TRel_ArgRel_mono (by wasm_sub) ha))) fun ⟨st₁, rf₁, rets₁⟩ ⟨st₂, rf₂, rets₂⟩ => ?_
+    wasm_pop_all; wasm_wf!
+    refine .call _ (.cons (by wasm_arg) (.cons (by wasm_arg)
+      (TRel_ArgRel_mono (G := G) (by wasm_sub) ‹_›))) fun ⟨st₁, rf₁, rets₁⟩ ⟨st₂, rf₂, rets₂⟩ => ?_
     wasm_wf!
     · exact hk (by wasm_sub) (fun _ h => h) (by wasm_arg) (TRel_ArgRel_mono (by wasm_sub) hlocs)
-        (pushArgsAux_rel ft.results (TRel_ArgRel_mono (fun _ hp => by
+        (pushArgsAux_rel _ (TRel_ArgRel_mono (fun _ hp => by
           try dsimp only [wasmAbiResults, Tup.zip] at hp ⊢
-          wasm_mem) varsTup_rel_nil) (StkRel.mono (by wasm_sub) hs))
+          wasm_mem) varsTup_rel_nil) (StkRel.mono (G := G) (by wasm_sub) ‹_›))
     · exact .ret (.cons (by wasm_arg) (.cons (by wasm_arg) (zeroArgs_rel _ ctx.retTys)))
-  case drop => cases hstk with | nil => exact htrap | cons _ hr => wf_hk0 hk hf hlocs hr
   case select =>
-    rcases pop32_rel hstk with ⟨hn1, hn2⟩ | ⟨c₁, c₂, r₁, r₂, hp1, hp2, hc, hr⟩
-    · simp [hn1, hn2, htrap]
-    · simp only [hp1, hp2]
-      rcases popAny_rel hr with ⟨rfl, rfl⟩ | ⟨v₂₁, v₂₂, _, _, rfl, rfl, hv₂, hr₂⟩
-      · exact htrap
-      · rcases popAny_rel hr₂ with ⟨rfl, rfl⟩ | ⟨v₁₁, v₁₂, _, _, rfl, rfl, hv₁, hr₃⟩
-        · cases v₂₁ <;> cases v₂₂ <;> exact htrap
-        · exact emitSelect_wf htrap hc hv₁ hv₂ fun h _ _ y => by
-            wf_hk1 hk h, hf hlocs (.cons y (StkRel.mono h hr₃))
-  case local_get idx =>
-    rcases getLocal_rel ctx.locTys idx hlocs with ⟨hn1, hn2⟩ | ⟨_, _, hs1, hs2, hv⟩
-    · simp [hn1, hn2, htrap]
-    · simp only [hs1, hs2]; wf_hk0 hk hf hlocs (.cons hv hstk)
+    wasm_pop_all
+    exact emitSelect_wf htrap ‹_› ‹_› ‹_› fun h _ _ y => by
+      wf_hk1 hk h, hf hlocs (.cons y (StkRel.mono h ‹_›))
   case local_set idx =>
-    cases hstk with | nil => exact htrap | cons hv hrest =>
-    rcases setLocal_rel ctx.locTys idx hlocs hv with ⟨hn1, hn2⟩ | ⟨_, _, hs1, hs2, hl'⟩
-    · simp [hn1, hn2, htrap]
-    · simp only [hs1, hs2]; rw [hv.i32Origin_eq]
-      wf_hk0 hk hf hl' (clearStkOrigin_rel idx hrest)
+    wasm_pop_all
+    rw [(‹SValRel _ _ _›).i32Origin_eq]; wf_hk0 hk hf ‹_› (clearStkOrigin_rel idx ‹_›)
   case local_tee idx =>
-    cases hstk with | nil => exact htrap | cons hv hrest =>
-    rcases setLocal_rel ctx.locTys idx hlocs hv with ⟨hn1, hn2⟩ | ⟨_, _, hs1, hs2, hl'⟩
-    · simp [hn1, hn2, htrap]
-    · simp only [hs1, hs2]; rw [hv.i32Origin_eq]
-      wf_hk0 hk hf hl' (.cons (SValRel.setOrigin idx hv) (clearStkOrigin_rel idx hrest))
+    wasm_pop_all
+    rw [(‹SValRel _ _ _›).i32Origin_eq]
+    wf_hk0 hk hf ‹_› (.cons (SValRel.setOrigin idx ‹_›) (clearStkOrigin_rel idx ‹_›))
   case global_get idx =>
-    cases ctx.globals[idx]? with | none => exact htrap | some g =>
-      rcases g with ⟨gty, _, _⟩; cases gty
-      · wf_hk0 hk hf hlocs (.cons ⟨rfl, .imm _⟩ hstk)
-      · wf_hk0 hk hf hlocs (.cons (.imm _) hstk)
+    wasm_pop_all
+    cases hty : (‹WGlobalDecl›).ty
+    · dsimp only; wf_hk0 hk hf hlocs (.cons ⟨rfl, .imm _⟩ hstk)
+    · dsimp only; wf_hk0 hk hf hlocs (.cons (.imm _) hstk)
   case load resTy width signed arg =>
-    wf_mem_if (ctx.hasMem && validateLoad resTy width signed) = true
-    rcases pop32WithOrigin_rel hstk with ⟨hn1, hn2⟩ | ⟨_, _, orig, _, _, hp1, hp2, hi, hr⟩
-    · simp [hn1, hn2, htrap]
-    · simp only [hp1, hp2]
-      refine emitMemAccess_wf ctx hvc hmb hml hf hi orig hr checked rest arg width.bytes true
-        fun h1 hD1 _ _ _ hp =>
-        .load width.memTy hp fun raw₁ raw₂ =>
-          emitLoadCast_wf (mkTrapExpr_wf _ 1#32 (ArgRel.mono (fun _ h => .tail _ (h1 _ h)) hf))
-            resTy width signed raw₁ raw₂ List.mem_cons_self fun h2 _ _ hy => by
-            have h12 := fun q hq => h2 q (.tail _ (h1 q hq))
-            exact hk h12 hD1 (ArgRel.mono h12 hf) (TRel_ArgRel_mono h12 hlocs)
-              (.cons (SValRel.ofArg resTy hy) (StkRel.mono h12 hr))
+    wasm_pop_all
+    refine emitMemAccess_wf ctx hvc hmb hml hf ‹_› _ ‹_› checked rest arg width.bytes true
+      fun h1 hD1 _ _ _ hp => .load width.memTy hp fun raw₁ raw₂ =>
+        emitLoadCast_wf (mkTrapExpr_wf _ 1#32 (ArgRel.mono (fun _ h => .tail _ (h1 _ h)) hf))
+          resTy width signed raw₁ raw₂ List.mem_cons_self fun h2 _ _ hy => by
+          have h12 := fun q hq => h2 q (.tail _ (h1 q hq))
+          exact hk h12 hD1 (ArgRel.mono h12 hf) (TRel_ArgRel_mono h12 hlocs)
+            (.cons (SValRel.ofArg resTy hy) (StkRel.mono h12 ‹_›))
   case store srcTy width arg =>
-    wf_mem_if (ctx.hasMem && validateStore srcTy width) = true
-    wf_pop (popExpectS_rel srcTy hstk), hv hs
-    rcases pop32WithOrigin_rel hs with ⟨hn1, hn2⟩ | ⟨_, _, orig, _, _, hp1, hp2, hi, hr⟩
-    · simp [hn1, hn2, htrap]
-    · simp only [hp1, hp2]
-      refine emitMemAccess_wf ctx hvc hmb hml hf hi orig hr checked rest arg width.bytes false
-        fun h1 hD1 _ _ _ hp =>
-        emitStoreCast_wf (mkTrapExpr_wf _ 1#32 (ArgRel.mono h1 hf)) srcTy width (ArgRel.mono h1 hv)
-          fun h2 _ _ hmv =>
-            have h12 := fun q hq => h2 q (h1 q hq)
-            .store hmv (ArgRel.mono h2 hp)
-              (hk h12 hD1 (ArgRel.mono h12 hf) (TRel_ArgRel_mono h12 hlocs) (StkRel.mono h12 hr))
-  case memory_size =>
-    wf_mem_if ctx.hasMem = true
-    exact emitMemSize_wf hvc fun h _ _ y => by wf_ofArg hk h, .i32, y, hstk, hf hlocs
+    wasm_pop_all
+    refine emitMemAccess_wf ctx hvc hmb hml hf ‹_› _ ‹_› checked rest arg width.bytes false
+      fun h1 hD1 _ _ _ hp => emitStoreCast_wf (mkTrapExpr_wf _ 1#32 (ArgRel.mono h1 hf))
+        srcTy width (ArgRel.mono h1 ‹_›) fun h2 _ _ hmv =>
+          have h12 := fun q hq => h2 q (h1 q hq)
+          .store hmv (ArgRel.mono h2 hp)
+            (hk h12 hD1 (ArgRel.mono h12 hf) (TRel_ArgRel_mono h12 hlocs) (StkRel.mono h12 ‹_›))
   case memory_grow =>
-    wf_mem_if ctx.hasMem = true; wf_pop (pop32_rel hstk), hd hr
-    exact emitMemGrow_wf ctx.retTys ctx.memMaxBytes hvc hmb hf hd fun h1 hD1 _ _ _ _ hf' hrs =>
-      hk h1 hD1 hf' (TRel_ArgRel_mono h1 hlocs) (.cons (SValRel.ofArg .i32 hrs) (StkRel.mono h1 hr))
+    wasm_pop_all
+    exact emitMemGrow_wf ctx.retTys ctx.memMaxBytes hvc hmb hf ‹_› fun h1 hD1 _ _ _ _ hf' hrs =>
+      hk h1 hD1 hf' (TRel_ArgRel_mono h1 hlocs)
+        (.cons (SValRel.ofArg .i32 hrs) (StkRel.mono h1 ‹_›))
   case memory_fill =>
-    wf_mem_if ctx.hasMem = true
-    wf_pop (pop32_rel hstk), hn hs1; wf_pop (pop32_rel hs1), hv hs2; wf_pop (pop32_rel hs2), hd hr
-    exact emitMemFill_wf ctx.retTys hvc hmb hf hd hv hn fun h1 hD1 _ _ hf' =>
-      hk h1 hD1 hf' (TRel_ArgRel_mono h1 hlocs) (StkRel.mono h1 hr)
+    wasm_pop_all
+    exact emitMemFill_wf ctx.retTys hvc hmb hf ‹_› ‹_› ‹_› fun h1 hD1 _ _ hf' =>
+      hk h1 hD1 hf' (TRel_ArgRel_mono h1 hlocs) (StkRel.mono h1 ‹_›)
   case memory_copy =>
-    wf_mem_if ctx.hasMem = true
-    wf_pop (pop32_rel hstk), hn hs1; wf_pop (pop32_rel hs1), hs hs2; wf_pop (pop32_rel hs2), hd hr
-    exact emitMemCopy_wf ctx.retTys hvc hmb hf hd hs hn fun h1 hD1 _ _ hf' =>
-      hk h1 hD1 hf' (TRel_ArgRel_mono h1 hlocs) (StkRel.mono h1 hr)
-  case i32_const _ => wf_hk0 hk hf hlocs (.cons ⟨rfl, .imm _⟩ hstk)
-  case i64_const _ => wf_hk0 hk hf hlocs (.cons (.imm _) hstk)
+    wasm_pop_all
+    exact emitMemCopy_wf ctx.retTys hvc hmb hf ‹_› ‹_› ‹_› fun h1 hD1 _ _ hf' =>
+      hk h1 hD1 hf' (TRel_ArgRel_mono h1 hlocs) (StkRel.mono h1 ‹_›)
   case eqz w =>
     rcases popAny_rel hstk with ⟨rfl, rfl⟩ | ⟨x₁, x₂, _, _, rfl, rfl, hv, hrest⟩
     · cases w <;> exact htrap
-    · cases w <;> cases x₁ <;> cases x₂ <;> simp only [SValRel] at hv <;> first
-      | exact htrap
-      | exact emitEqz_wf _ hv.2 fun h _ _ y => by wf_ofArg hk h, .i32, y, hrest, hf hlocs
-      | exact emitEqz_wf _ hv fun h _ _ y => by wf_ofArg hk h, .i32, y, hrest, hf hlocs
-  case unop w op =>
-    wf_pop (popExpectS_rel w hstk), hx hr
-    exact emitUnOp_wf ctx.retTys hf w op hx fun h _ _ y => by wf_ofArg hk h, w, y, hr, hf hlocs
-  case binop w op =>
-    wf_pop (popExpectS_rel w hstk), hb hs; wf_pop (popExpectS_rel w hs), ha hr
-    exact emitBinOp_wf ctx.retTys hf w op ha hb fun h _ _ y => by wf_ofArg hk h, w, y, hr, hf hlocs
-  case relop w op =>
-    wf_pop (popExpectS_rel w hstk), hb hs; wf_pop (popExpectS_rel w hs), ha hr
-    exact emitRelOp_wf w op ha hb fun h _ _ y => by wf_ofArg hk h, .i32, y, hr, hf hlocs
-  case wrap_i64 =>
-    wf_pop (pop64_rel hstk), hx hr
-    exact wf_let1 (.trunc 64 32) hx fun h _ _ y => by wf_ofArg hk h, .i32, y, hr, hf hlocs
-  case extend_i32_s | extend_i32_u =>
-    wf_pop (pop32_rel hstk), hx hr
-    exact wf_let1 _ hx fun h _ _ y => by wf_ofArg hk h, .i64, y, hr, hf hlocs
+    · cases w <;> cases x₁ <;> cases x₂ <;> simp only [SValRel] at hv ⊢ <;> first
+        | exact htrap
+        | exact emitEqz_wf _ hv.2 (wf_cont_push hk hf hlocs .i32)
+        | exact emitEqz_wf _ hv (wf_cont_push hk hf hlocs .i32)
 
 theorem lowerGroupJoin_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (ctx : WLowerCtx)
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (ft : WFuncTy) (modMask : List Bool)
@@ -1381,8 +1326,9 @@ theorem lowerGroupJoin_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
   let modLocTys := maskedLocTys modMask ctx.locTys
   .group (sig := [labelSig modLocTys ft.results])
     (fun ⟨j₁, ()⟩ ⟨j₂, ()⟩ => .cons (fun ⟨fx₁, xlocs₁⟩ ⟨fx₂, xlocs₂⟩ => by
-      let Gb := Tup.zip (as := labelSig modLocTys ft.results) (fx₁, xlocs₁) (fx₂, xlocs₂) ++ G
-      have hsp := tupSplit_rel (G := Gb) (TRel_ArgRel_mono (by wasm_sub) varsTup_rel_nil)
+      have hsp := tupSplit_rel
+        (G := Tup.zip (as := labelSig modLocTys ft.results) (fx₁, xlocs₁) (fx₂, xlocs₂) ++ G)
+        (TRel_ArgRel_mono (by wasm_sub) (varsTup_rel_nil (xs₁ := xlocs₁) (xs₂ := xlocs₂)))
       exact hafter (by wasm_sub) (by wasm_sub) (.var (by wasm_mem))
         (tupMaskMerge_rel modMask ctx.locTys (TRel_ArgRel_mono (by wasm_sub) hlocs) hsp.1)
         (pushArgsAux_rel ft.results hsp.2
@@ -1390,9 +1336,9 @@ theorem lowerGroupJoin_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     fun ⟨j₁, ()⟩ ⟨j₂, ()⟩ => hbody j₁ j₂ _ _ (by wasm_sub) (by wasm_mem)
       fun {_ D''} _ hDD'' {_ _ _ _ _ _ _} hfe hle hse => by
         have htrap := mkTrapExpr_wf (L₁ := L₁) (L₂ := L₂) (D := D'') ctx.retTys 1#32 hfe
-        wf_pop (popArgsAux_rel ft.results hse), hra s_
+        wasm_pop_all
         exact .jump (hDD'' _ (by wasm_mem))
-          (.cons hfe (tupAppend_rel (tupMaskProject_rel modMask ctx.locTys hle) hra))
+          (.cons hfe (tupAppend_rel (tupMaskProject_rel modMask ctx.locTys hle) ‹_›))
 
 theorem lowerResolvedIf_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (ctx : WLowerCtx)
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {f₁ : Arg V₁ T.i64} {f₂ : Arg V₂ T.i64}
@@ -1444,17 +1390,21 @@ theorem lowerResolvedIf_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     Wf G D (lowerResolvedIf ctx f₁ locs₁ stk₁ checked ft thenBody elseBody mc₁ bt₁ be₁ after₁)
            (lowerResolvedIf ctx f₂ locs₂ stk₂ checked ft thenBody elseBody mc₂ bt₂ be₂ after₂) := by
   have htrap := mkTrapExpr_wf (L₁ := L₁) (L₂ := L₂) (D := D) ctx.retTys 1#32 hf
-  simp only [lowerResolvedIf]; wf_pop (popArgsAux_rel ft.params hstk), hia hsa
-  let modMask :=
-    writtenSeq ctx.locTys.length (writtenLocals ctx.locTys.length thenBody) elseBody
-  refine lowerGroupJoin_wf ctx ft modMask hlocs hsa checked hafter fun j₁ j₂ _ _ hDD' hj hfall => by
-    refine hmc (fun _ h => h) hDD' fun hGG' _ _ hflag => .jnz hflag ?_ ?_
-    · exact hbt j₁ j₂ hGG' hDD' hj _ _ _ _
-        (pushArgsAux_rel ft.params (TRel_ArgRel_mono hGG' hia) .nil)
-        (hfall.mono hGG' fun _ hp => hp)
-    · exact hbe j₁ j₂ hGG' hDD' hj _ _ _ _
-        (pushArgsAux_rel ft.params (TRel_ArgRel_mono hGG' hia) .nil)
-        (hfall.mono hGG' fun _ hp => hp)
+  simp only [lowerResolvedIf]
+  rcases popArgsAux_rel ft.params hstk with ⟨_hn1, _hn2⟩ | ⟨_, _, _, _, _hp1, _hp2, hia, hsa⟩
+  · simp [_hn1, _hn2] <;> wasm_trap
+  · simp only [_hp1, _hp2]; try dsimp only
+    let modMask :=
+      writtenSeq ctx.locTys.length (writtenLocals ctx.locTys.length thenBody) elseBody
+    refine lowerGroupJoin_wf ctx ft modMask hlocs hsa checked hafter
+      fun j₁ j₂ _ _ hDD' hj hfall => by
+      refine hmc (fun _ h => h) hDD' fun hGG' _ _ hflag => .jnz hflag ?_ ?_
+      · exact hbt j₁ j₂ hGG' hDD' hj _ _ _ _
+          (pushArgsAux_rel ft.params (TRel_ArgRel_mono hGG' hia) .nil)
+          (hfall.mono hGG' fun _ hp => hp)
+      · exact hbe j₁ j₂ hGG' hDD' hj _ _ _ _
+          (pushArgsAux_rel ft.params (TRel_ArgRel_mono hGG' hia) .nil)
+          (hfall.mono hGG' fun _ hp => hp)
 
 theorem lowerSeq_wf_aux (ctx : WLowerCtx) :
     ∀ (sz : Nat) {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
@@ -1486,76 +1436,9 @@ theorem lowerSeq_wf_aux (ctx : WLowerCtx) :
         ih _ (hlt (by simp +arith)) cb' rest (Nat.le_refl _) (ArgRel.mono hGG' hvc)
           (ArgRel.mono hGG' hmb) (ArgRel.mono hGG' hml) hf' hl' hs'
           (LabsRel.mono hDD' hlabs) (hk.mono hGG' hDD')
-    cases i with
-    | unreachable => simp only [lowerSeq]; exact htrap
-    | br depth =>
-      simp only [lowerSeq]
-      rcases LabsRel_getElem?_rel hlabs depth with
-        ⟨hn1, hn2⟩ | ⟨⟨lt₁, lm₁, ll₁⟩, ⟨lt₂, lm₂, ll₂⟩, hs1, hs2, hl⟩
-      · simp [hn1, hn2, htrap]
-      · simp only [hs1, hs2]; rcases hl with ⟨har, hmm, hm⟩
-        dsimp only at har hmm hm; subst har; subst hmm
-        wf_pop (popArgsAux_rel lt₁ hstk), hb s_
-        exact .jump hm (.cons hf (tupAppend_rel (tupMaskProject_rel lm₁ ctx.locTys hlocs) hb))
-    | br_table targets defTarget =>
-      simp only [lowerSeq]; wf_pop (pop32_rel hstk), hi hr
-      rcases LabsRel_getElem?_rel hlabs defTarget with
-        ⟨hn1, hn2⟩ | ⟨⟨dt₁, dm₁, dl₁⟩, ⟨dt₂, dm₂, dl₂⟩, hs1, hs2, hdef⟩
-      · simp [hn1, hn2, htrap]
-      · simp only [hs1, hs2]; have hdeq : dt₁ = dt₂ := hdef.1; subst hdeq
-        wf_pop (popArgsAux_rel dt₁ hr), hb s_
-        exact emitBrTable_wf ctx.locTys ctx.retTys hlabs hdef rfl hlocs hf hi hb 0 targets
-    | return_ =>
-      simp only [lowerSeq]; wf_pop (popArgsAux_rel ctx.retTys hstk), hr s_
-      exact .ret (.cons (.imm _) (.cons hf hr))
-    | block bt body =>
-      simp only [lowerSeq]; cases bt.resolve ctx.types with | none => exact htrap | some ft =>
-      dsimp only; wf_pop (popArgsAux_rel ft.params hstk), hia hsa
-      exact lowerGroupJoin_wf ctx ft (writtenLocals ctx.locTys.length body) hlocs hsa checked hafter
-        fun j₁ j₂ _ _ hDD' hj hfall =>
-          ih _ (hlt (by simp +arith)) checked body (Nat.le_refl _) hvc hmb hml hf hlocs
-            (pushArgsAux_rel ft.params hia .nil) (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs))
-            hfall
-    | loop bt body =>
-      simp only [lowerSeq]; cases bt.resolve ctx.types with | none => exact htrap | some ft =>
-      dsimp only; wf_pop (popArgsAux_rel ft.params hstk), hia hsa
-      let modMask := writtenLocals ctx.locTys.length body
-      let modLocTys := maskedLocTys modMask ctx.locTys
-      refine lowerGroupJoin_wf ctx ft modMask hlocs hsa checked hafter fun j₁ j₂ _ _ hDD₁ _ hfall =>
-        .group (sig := [labelSig modLocTys ft.params])
-          (fun ⟨lh₁, ()⟩ ⟨lh₂, ()⟩ => .cons (fun ⟨fh₁, xlocs₁⟩ ⟨fh₂, xlocs₂⟩ => by
-            let G₁ :=
-              Tup.zip (as := labelSig modLocTys ft.params) (fh₁, xlocs₁) (fh₂, xlocs₂) ++ G
-            have hsp := tupSplit_rel (G := G₁) (TRel_ArgRel_mono (by wasm_sub) varsTup_rel_nil)
-            wasm_wf!
-            exact ih _ (hlt (by simp +arith)) (checked.filterMask modMask) body (Nat.le_refl _)
-              (by wasm_arg) (by wasm_arg) (by wasm_arg) (by wasm_arg)
-              (tupMaskMerge_rel modMask ctx.locTys (TRel_ArgRel_mono (by wasm_sub) hlocs)
-                (TRel_ArgRel_mono (by wasm_sub) hsp.1))
-              (pushArgsAux_rel ft.params (TRel_ArgRel_mono (by wasm_sub) hsp.2) .nil)
-              (.cons ⟨rfl, rfl, List.mem_append_left _ List.mem_cons_self⟩
-                (LabsRel.mono (fun _ hp => List.mem_append_right _ (hDD₁ _ hp)) hlabs))
-              (hfall.mono (by wasm_sub) (by wasm_sub))) .nil)
-          fun _ _ =>
-            .jump (by wasm_mem)
-              (.cons hf (tupAppend_rel (tupMaskProject_rel modMask ctx.locTys hlocs) hia))
-    | if_ bt thenBody elseBody =>
-      simp only [lowerSeq]; cases bt.resolve ctx.types with | none => exact htrap | some ft =>
-      dsimp only; wf_pop (pop32_rel hstk), hc hr
-      exact lowerResolvedIf_wf ctx hf hlocs hr checked ft thenBody elseBody
-        (fun hGG' _ hkf => wf_let2 (.cmp .ne T.i32) (ArgRel.mono hGG' hc) (.imm _)
-          fun h1 _ _ hb => hkf h1 _ _ hb)
-        (fun j₁ j₂ hGG' hDD' hj _ _ _ _ hi hfall =>
-          ih _ (hlt (by simp +arith)) checked thenBody (Nat.le_refl _) (ArgRel.mono hGG' hvc)
-            (ArgRel.mono hGG' hmb) (ArgRel.mono hGG' hml) (ArgRel.mono hGG' hf)
-            (TRel_ArgRel_mono hGG' hlocs) hi (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs)) hfall)
-        (fun j₁ j₂ hGG' hDD' hj _ _ _ _ hi hfall =>
-          ih _ (hlt (by simp +arith)) checked elseBody (Nat.le_refl _) (ArgRel.mono hGG' hvc)
-            (ArgRel.mono hGG' hmb) (ArgRel.mono hGG' hml) (ArgRel.mono hGG' hf)
-            (TRel_ArgRel_mono hGG' hlocs) hi (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs)) hfall)
-        hafter
-    | _ =>
-      rw [lowerSeq_simple_step (hi := rfl), lowerSeq_simple_step (hi := rfl)]
+    cases hc : isCtrlInstr i
+    case false =>
+      rw [lowerSeq_simple_step (hi := hc), lowerSeq_simple_step (hi := hc)]
       dsimp only
       have hfb (j : WInstr) : Wf G D
           (lowerSimpleInstr ctx vc₁ mb₁ ml₁ f₁ locs₁ stk₁ labs₁ checked rest j fun f' l' s' c' =>
@@ -1563,67 +1446,120 @@ theorem lowerSeq_wf_aux (ctx : WLowerCtx) :
           (lowerSimpleInstr ctx vc₂ mb₂ ml₂ f₂ locs₂ stk₂ labs₂ checked rest j fun f' l' s' c' =>
             lowerSeq ctx vc₂ mb₂ ml₂ f' l' s' labs₂ c' rest k₂) :=
         lowerSimpleInstr_wf ctx checked rest j hvc hmb hml hf hlocs hstk hlabs hafter
-      split
-      · cases rest with
-        | nil => exact hfb _
-        | cons next rest' =>
-          let hafter' : ContWf ctx.locTys ctx.retTys G D
-              (fun f' l' s' c' => lowerSeq ctx vc₁ mb₁ ml₁ f' l' s' labs₁ c' rest' k₁)
-              (fun f' l' s' c' => lowerSeq ctx vc₂ mb₂ ml₂ f' l' s' labs₂ c' rest' k₂) :=
-            fun {_ _} hGG' hDD' {_ _ _ _ _ _ cb'} hf' hl' hs' =>
-              ih _ (hlt (by simp +arith)) cb' rest' (Nat.le_refl _) (ArgRel.mono hGG' hvc)
-                (ArgRel.mono hGG' hmb) (ArgRel.mono hGG' hml) hf' hl' hs'
-                (LabsRel.mono hDD' hlabs) (hk.mono hGG' hDD')
-          cases next with
-          | br_if depth =>
-            dsimp only
-            refine orCmpFlag_wf htrap hstk _ (fun hGG' _ _ _ _ hcf hs' =>
-              emitBrIfBranch_wf ctx (ArgRel.mono hGG' hf) (TRel_ArgRel_mono hGG' hlocs) hs'
-                (LabsRel.mono (fun _ h => h) hlabs) checked depth
-                (fun hkf => hkf (fun _ h => h) _ _ hcf)
-                (hafter'.mono hGG' fun _ h => h)) (hfb _)
-          | select =>
-            dsimp only
-            refine orCmpFlag_wf htrap hstk _ (fun hGG' _ _ _ _ hcf hs' => ?_) (hfb _)
-            have htrap' := mkTrapExpr_wf (L₁ := L₁) (L₂ := L₂) (D := D) ctx.retTys 1#32
-              (ArgRel.mono hGG' hf)
-            rcases popAny_rel hs' with ⟨rfl, rfl⟩ | ⟨v₂₁, v₂₂, _, _, rfl, rfl, hv₂, hs₂⟩
-            · exact htrap'
-            · rcases popAny_rel hs₂ with ⟨rfl, rfl⟩ | ⟨v₁₁, v₁₂, _, _, rfl, rfl, hv₁, hs₃⟩
-              · exact htrap'
-              · exact emitSelectFlag_wf htrap' hcf hv₁ hv₂ fun h' _ _ y =>
-                  hafter' (fun _ h => h' _ (hGG' _ h)) (fun _ h => h)
-                    (ArgRel.mono (fun _ h => h' _ (hGG' _ h)) hf)
-                    (TRel_ArgRel_mono (fun _ h => h' _ (hGG' _ h)) hlocs)
-                    (.cons y (StkRel.mono h' hs₃))
-          | if_ bt thenBody elseBody =>
-            dsimp only
-            refine orCmpFlag_wf htrap hstk _ (fun hGG' _ _ _ _ hcf hs' => ?_) (hfb _)
-            have htrap' := mkTrapExpr_wf (L₁ := L₁) (L₂ := L₂) (D := D) ctx.retTys 1#32
-              (ArgRel.mono hGG' hf)
-            cases bt.resolve ctx.types with | none => exact htrap' | some ft =>
-            exact lowerResolvedIf_wf ctx (ArgRel.mono hGG' hf) (TRel_ArgRel_mono hGG' hlocs) hs'
-              checked ft thenBody elseBody
-              (fun hG'' _ hkf => hkf (fun _ h => h) _ _ (ArgRel.mono hG'' hcf))
-              (fun j₁ j₂ hG'' hDD' hj _ _ _ _ hi hfall =>
-                ih _ (hlt (by simp +arith)) checked thenBody (Nat.le_refl _)
-                  (ArgRel.mono hG'' (ArgRel.mono hGG' hvc))
-                  (ArgRel.mono hG'' (ArgRel.mono hGG' hmb))
-                  (ArgRel.mono hG'' (ArgRel.mono hGG' hml))
-                  (ArgRel.mono hG'' (ArgRel.mono hGG' hf))
-                  (TRel_ArgRel_mono hG'' (TRel_ArgRel_mono hGG' hlocs)) hi
-                  (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs)) hfall)
-              (fun j₁ j₂ hG'' hDD' hj _ _ _ _ hi hfall =>
-                ih _ (hlt (by simp +arith)) checked elseBody (Nat.le_refl _)
-                  (ArgRel.mono hG'' (ArgRel.mono hGG' hvc))
-                  (ArgRel.mono hG'' (ArgRel.mono hGG' hmb))
-                  (ArgRel.mono hG'' (ArgRel.mono hGG' hml))
-                  (ArgRel.mono hG'' (ArgRel.mono hGG' hf))
-                  (TRel_ArgRel_mono hG'' (TRel_ArgRel_mono hGG' hlocs)) hi
-                  (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs)) hfall)
-              (hafter'.mono hGG' fun _ h => h)
-          | _ => exact hfb _
-      · exact hfb _
+      wasm_seq_fused! hfb, rest, rest', (
+        let hafter' : ContWf ctx.locTys ctx.retTys G D
+            (fun f' l' s' c' => lowerSeq ctx vc₁ mb₁ ml₁ f' l' s' labs₁ c' rest' k₁)
+            (fun f' l' s' c' => lowerSeq ctx vc₂ mb₂ ml₂ f' l' s' labs₂ c' rest' k₂) :=
+          fun {_ _} hGG' hDD' {_ _ _ _ _ _ cb'} hf' hl' hs' =>
+            ih _ (hlt (by simp +arith)) cb' rest' (Nat.le_refl _) (ArgRel.mono hGG' hvc)
+              (ArgRel.mono hGG' hmb) (ArgRel.mono hGG' hml) hf' hl' hs'
+              (LabsRel.mono hDD' hlabs) (hk.mono hGG' hDD')
+        first
+        | exact orCmpFlag_wf htrap hstk _ (fun hGG' _ _ _ _ hcf hs' =>
+            emitBrIfBranch_wf ctx (ArgRel.mono hGG' hf) (TRel_ArgRel_mono hGG' hlocs) hs'
+              (LabsRel.mono (fun _ h => h) hlabs) checked _
+              (fun hkf => hkf (fun _ h => h) _ _ hcf) (hafter'.mono hGG' fun _ h => h)) (hfb _)
+        | (refine orCmpFlag_wf htrap hstk _ (fun hGG' _ _ _ _ hcf hs' => ?_) (hfb _)
+           have htrap' := mkTrapExpr_wf (L₁ := L₁) (L₂ := L₂) (D := D) ctx.retTys 1#32
+             (ArgRel.mono hGG' hf)
+           rcases popAny_rel hs' with ⟨rfl, rfl⟩ | ⟨v₂₁, v₂₂, _, _, rfl, rfl, hv₂, hs₂⟩
+           · exact htrap'
+           · rcases popAny_rel hs₂ with ⟨rfl, rfl⟩ | ⟨v₁₁, v₁₂, _, _, rfl, rfl, hv₁, hs₃⟩
+             · cases v₂₁ <;> cases v₂₂ <;> exact htrap'
+             · exact emitSelectFlag_wf htrap' hcf hv₁ hv₂ fun h' _ _ y =>
+                 hafter' (fun _ h => h' _ (hGG' _ h)) (fun _ h => h)
+                   (ArgRel.mono (fun _ h => h' _ (hGG' _ h)) hf)
+                   (TRel_ArgRel_mono (fun _ h => h' _ (hGG' _ h)) hlocs)
+                   (.cons y (StkRel.mono h' hs₃)))
+        | (refine orCmpFlag_wf htrap hstk _ (fun hGG' _ _ _ _ hcf hs' => ?_) (hfb _)
+           have htrap' := mkTrapExpr_wf (L₁ := L₁) (L₂ := L₂) (D := D) ctx.retTys 1#32
+             (ArgRel.mono hGG' hf)
+           cases WBlockTy.resolve ctx.types ‹_› with | none => exact htrap' | some ft =>
+           exact lowerResolvedIf_wf ctx (ArgRel.mono hGG' hf) (TRel_ArgRel_mono hGG' hlocs) hs'
+             checked ft _ _ (fun hG'' _ hkf => hkf (fun _ h => h) _ _ (ArgRel.mono hG'' hcf))
+             (fun j₁ j₂ hG'' hDD' hj _ _ _ _ hi hfall =>
+               ih _ (hlt (by simp +arith)) checked _ (Nat.le_refl _)
+                 (ArgRel.mono hG'' (ArgRel.mono hGG' hvc)) (ArgRel.mono hG'' (ArgRel.mono hGG' hmb))
+                 (ArgRel.mono hG'' (ArgRel.mono hGG' hml)) (ArgRel.mono hG'' (ArgRel.mono hGG' hf))
+                 (TRel_ArgRel_mono hG'' (TRel_ArgRel_mono hGG' hlocs)) hi
+                 (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs)) hfall)
+             (fun j₁ j₂ hG'' hDD' hj _ _ _ _ hi hfall =>
+               ih _ (hlt (by simp +arith)) checked _ (Nat.le_refl _)
+                 (ArgRel.mono hG'' (ArgRel.mono hGG' hvc)) (ArgRel.mono hG'' (ArgRel.mono hGG' hmb))
+                 (ArgRel.mono hG'' (ArgRel.mono hGG' hml)) (ArgRel.mono hG'' (ArgRel.mono hGG' hf))
+                 (TRel_ArgRel_mono hG'' (TRel_ArgRel_mono hGG' hlocs)) hi
+                 (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs)) hfall)
+             (hafter'.mono hGG' fun _ h => h)))
+    cases i with
+    | unreachable => simp only [lowerSeq]; exact htrap
+    | br depth =>
+      simp only [lowerSeq]; wasm_pop_all
+      rcases ‹LabRel D ctx.locTys _ _› with ⟨har, hmm, hm⟩
+      (try dsimp only at har hmm hm); subst har; subst hmm
+      wasm_pop_all
+      exact .jump hm (.cons hf (tupAppend_rel (tupMaskProject_rel _ ctx.locTys hlocs) ‹_›))
+    | br_table targets defTarget =>
+      simp only [lowerSeq]; wasm_pop_all
+      obtain ⟨hdeq, _, _⟩ := ‹LabRel D ctx.locTys _ _›
+      have hdeq' : _ = _ := hdeq; subst hdeq'
+      wasm_pop_all
+      exact emitBrTable_wf ctx.locTys ctx.retTys hlabs ‹_› rfl hlocs hf ‹_› ‹_› 0 targets
+    | return_ =>
+      simp only [lowerSeq]; wasm_pop_all
+      exact .ret (.cons (.imm _) (.cons hf ‹_›))
+    | block bt body =>
+      simp only [lowerSeq]
+      cases bt.resolve ctx.types with | none => exact htrap | some ft =>
+      rcases popArgsAux_rel ft.params hstk with ⟨_hn1, _hn2⟩ | ⟨_, _, _, _, _hp1, _hp2, hia, hsa⟩
+      · simp [_hn1, _hn2] <;> wasm_trap
+      · simp only [_hp1, _hp2]; try dsimp only
+        exact lowerGroupJoin_wf ctx ft (writtenLocals ctx.locTys.length body) hlocs hsa checked
+          hafter fun j₁ j₂ _ _ hDD' hj hfall =>
+            ih _ (hlt (by simp +arith)) checked body (Nat.le_refl _) hvc hmb hml hf hlocs
+              (pushArgsAux_rel ft.params hia .nil) (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs))
+              hfall
+    | loop bt body =>
+      simp only [lowerSeq]
+      cases bt.resolve ctx.types with | none => exact htrap | some ft =>
+      rcases popArgsAux_rel ft.params hstk with ⟨_hn1, _hn2⟩ | ⟨_, _, _, _, _hp1, _hp2, hia, hsa⟩
+      · simp [_hn1, _hn2] <;> wasm_trap
+      · simp only [_hp1, _hp2]; try dsimp only
+        let modMask := writtenLocals ctx.locTys.length body
+        let modLocTys := maskedLocTys modMask ctx.locTys
+        refine lowerGroupJoin_wf ctx ft modMask hlocs hsa checked hafter
+          fun j₁ j₂ _ _ hDD₁ _ hfall =>
+          .group (sig := [labelSig modLocTys ft.params])
+            (fun ⟨lh₁, ()⟩ ⟨lh₂, ()⟩ => .cons (fun ⟨fh₁, xlocs₁⟩ ⟨fh₂, xlocs₂⟩ => by
+              have hsp := tupSplit_rel
+                (G := Tup.zip (as := labelSig modLocTys ft.params) (fh₁, xlocs₁) (fh₂, xlocs₂) ++ G)
+                (TRel_ArgRel_mono (by wasm_sub) (varsTup_rel_nil (xs₁ := xlocs₁) (xs₂ := xlocs₂)))
+              wasm_wf!
+              exact ih _ (hlt (by simp +arith)) (checked.filterMask modMask) body (Nat.le_refl _)
+                (by wasm_arg) (by wasm_arg) (by wasm_arg) (by wasm_arg)
+                (tupMaskMerge_rel modMask ctx.locTys (TRel_ArgRel_mono (by wasm_sub) hlocs)
+                  (TRel_ArgRel_mono (by wasm_sub) hsp.1))
+                (pushArgsAux_rel ft.params (TRel_ArgRel_mono (by wasm_sub) hsp.2) .nil)
+                (.cons ⟨rfl, rfl, List.mem_append_left _ List.mem_cons_self⟩
+                  (LabsRel.mono (fun _ hp => List.mem_append_right _ (hDD₁ _ hp)) hlabs))
+                (hfall.mono (by wasm_sub) (fun _ hp => List.mem_append_right _ hp))) .nil)
+            fun _ _ =>
+              .jump (by wasm_mem)
+                (.cons hf (tupAppend_rel (tupMaskProject_rel modMask ctx.locTys hlocs) hia))
+    | if_ bt thenBody elseBody =>
+      simp only [lowerSeq]; wasm_pop_all
+      refine lowerResolvedIf_wf ctx hf hlocs ‹_› checked ‹_› thenBody elseBody
+        ?_ ?_ ?_ hafter
+      · exact fun hGG' _ hkf => wf_let2 (.cmp .ne T.i32) (ArgRel.mono hGG' ‹_›) (.imm _)
+          fun h1 _ _ hb => hkf h1 _ _ hb
+      · exact fun j₁ j₂ hGG' hDD' hj _ _ _ _ hi hfall =>
+          ih _ (hlt (by simp +arith)) checked thenBody (Nat.le_refl _) (ArgRel.mono hGG' hvc)
+            (ArgRel.mono hGG' hmb) (ArgRel.mono hGG' hml) (ArgRel.mono hGG' hf)
+            (TRel_ArgRel_mono hGG' hlocs) hi (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs)) hfall
+      · exact fun j₁ j₂ hGG' hDD' hj _ _ _ _ hi hfall =>
+          ih _ (hlt (by simp +arith)) checked elseBody (Nat.le_refl _) (ArgRel.mono hGG' hvc)
+            (ArgRel.mono hGG' hmb) (ArgRel.mono hGG' hml) (ArgRel.mono hGG' hf)
+            (TRel_ArgRel_mono hGG' hlocs) hi (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs)) hfall
+    | _ => contradiction
 
 private theorem lowerFuncBodyCore_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (ctx : WLowerCtx)
     {G : Ctx V₁ V₂} {vc₁ mb₁ ml₁ f₁ : Arg V₁ T.i64} {vc₂ mb₂ ml₂ f₂ : Arg V₂ T.i64}
@@ -1644,7 +1580,7 @@ private theorem lowerFuncBodyCore_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List
       hvc hmb hml hf hlocs .nil (.cons ⟨rfl, rfl, List.mem_cons_self⟩ .nil)
       fun {_ D'} _ _ {_ _ _ _ _ _ _} hfe _ hse => by
         have htrap := mkTrapExpr_wf (L₁ := _) (L₂ := _) (D := D') ctx.retTys 1#32 hfe
-        wf_pop (popArgsAux_rel ctx.retTys hse), hra s_; exact .ret (.cons (.imm _) (.cons hfe hra))
+        wasm_pop_all; exact .ret (.cons (.imm _) (.cons hfe ‹_›))
 
 theorem lowerFuncBody_wf (m : WModule) (f : WFunc) (ft : WFuncTy) :
     (lowerFuncBody m f ft).Wf := fun _ _ _ _ ⟨vc₁, f₁, ps₁⟩ ⟨vc₂, f₂, ps₂⟩ => by
@@ -1679,19 +1615,6 @@ end WfProofs
 /-! ## Target-Independent Supportability (`supportsSource`) & Signature Legality -/
 
 section SupportsSourceProofs
-
-local macro "ss_mem_if" b:term : tactic => `(tactic| (
-  by_cases hm : $b
-  rotate_left
-  · simp only [hm, Bool.false_eq_true, ↓reduceIte]
-    exact mkTrapExpr_ss (by assumption) _ _ _ _ _
-  simp only [hm, ↓reduceIte]))
-
-local macro "ss_pop" e:Lean.Parser.Tactic.elimTarget ","
-    x:Lean.binderIdent r:Lean.binderIdent : tactic => `(tactic| (
-  cases $e
-  · exact mkTrapExpr_ss (by assumption) _ _ _ _ _
-  rename_i _p; cases _p; rename_i $x $r; try dsimp only))
 
 theorem emitPopcntCore_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty} (n : Nat)
     (hn : n ≤ 64) (m1 m2 m4 mul sh : BitVec n) (x : Arg K (.bits n))
@@ -1855,8 +1778,7 @@ theorem emitBrIfBranch_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowe
   have htrap : ∀ nv' nl',
       (toTFlat (mkTrapExpr (L := KL) ctx.retTys 1#32 f) nv' nl').supportsSource lt = true :=
     fun nv' nl' => mkTrapExpr_ss hv ctx.retTys 1#32 f nv' nl'
-  simp only [emitBrIfBranch]; cases labs[depth]? with | none => exact htrap nv nl | some l =>
-  dsimp only; ss_pop (popArgsAux l.argTys stk1), ba s2
+  simp only [emitBrIfBranch]; wasm_pop_all
   refine hmc _ (fun _ nv' nl' => ?_) nv nl
   tflat_builder_ss! hv <;> exact hk f locs stk1 checked _ _
 
@@ -1895,88 +1817,63 @@ theorem lowerSimpleInstr_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLo
   have htrap : ∀ nv' nl',
       (toTFlat (mkTrapExpr (L := KL) ctx.retTys 1#32 f) nv' nl').supportsSource lt = true :=
     fun nv' nl' => mkTrapExpr_ss hv ctx.retTys 1#32 f nv' nl'
-  cases instr <;> simp only [lowerSimpleInstr] <;> try exact htrap nv nl
-  case nop => exact hk f locs stk checked nv nl
+  wasm_dispatch! instr, (first
+    | exact hk _ _ _ _ nv nl
+    | (with_reducible
+        exact emitMemSize_ss hv vc _
+          (fun r => hk f locs (.i32 r none :: _) checked) nv nl)
+    | (with_reducible
+        exact emitMemGrow_ss hv ctx.retTys ctx.memMaxBytes vc mb f _ _
+          (fun f' r => hk f' locs (.i32 r none :: _) checked) nv nl)
+    | (with_reducible
+        exact emitMemFill_ss hv ctx.retTys vc mb f _ _ _ _
+          (fun f' => hk f' locs _ checked) nv nl)
+    | (with_reducible
+        exact emitMemCopy_ss hv ctx.retTys vc mb f _ _ _ _
+          (fun f' => hk f' locs _ checked) nv nl)
+    | (with_reducible
+        exact emitUnOp_ss hv ctx.retTys f _ _ _ _
+          (fun r => hk f locs (SVal.ofArg _ r :: _) checked) nv nl)
+    | (with_reducible
+        exact emitBinOp_ss hv ctx.retTys f _ _ _ _ _
+          (fun r => hk f locs (SVal.ofArg _ r :: _) checked) nv nl)
+    | (with_reducible
+        exact emitRelOp_ss hv _ _ _ _ _
+          (fun r => hk f locs (.i32 r none :: _) checked) nv nl)
+    | (with_reducible
+        exact emitSelect_ss hv htrap _ _ _ _
+          (fun res => hk f locs (res :: _) checked) nv nl)
+    | (with_reducible refine tflat_let1_ss lt _ _ ?_ (hk _ _ _ _ _ _); tflat_op_ss hv))
   case br_if depth =>
-    ss_pop (pop32 stk), c s1
-    refine emitBrIfBranch_ss hv ctx f locs s1 labs checked depth (fun k' h' nv' nl' => ?_) hk nv nl
-    tflat_builder_ss! hv
+    wasm_pop_all
+    exact emitBrIfBranch_ss hv ctx f locs _ labs checked depth (fun k' h' nv' nl' => by
+      tflat_builder_ss! hv) hk nv nl
   case call fnIdx =>
-    cases ctx.funcs[fnIdx]? with | none => exact htrap nv nl | some callee =>
-    dsimp only; cases ctx.types[callee.typeIdx]? with | none => exact htrap nv nl | some ft =>
-    dsimp only; ss_pop (popArgsAux ft.params stk), ca s1; tflat_builder_ss! hv <;> first
-      | apply hk | simpa [mkStatusTrapExpr, toTFlat, TFlat.supportsSource] using
+    wasm_pop_all
+    tflat_builder_ss! hv <;> first
+    | apply hk
+    | simpa [mkStatusTrapExpr, toTFlat, TFlat.supportsSource] using
         wasmRetSig_supportsTy hv ctx.retTys
-  case drop =>
-    cases stk with | nil => exact htrap nv nl | cons _ r => exact hk f locs r checked nv nl
-  case select =>
-    ss_pop (pop32 stk), cond s1
-    cases s1 with | nil => exact htrap nv nl | cons v₂ r2 =>
-    cases r2 with | nil => exact htrap nv nl | cons v₁ r3 =>
-    exact emitSelect_ss hv htrap cond v₁ v₂ _ (fun _ => hk f locs _ checked) nv nl
-  case local_get idx =>
-    cases getLocal ctx.locTys locs idx with
-    | none => exact htrap nv nl | some v => exact hk f locs _ checked nv nl
-  case local_set idx | local_tee idx =>
-    cases stk with | nil => exact htrap nv nl | cons v r =>
-    dsimp only; cases setLocal ctx.locTys locs idx v with
-    | none => exact htrap nv nl | some locs' => exact hk f locs' _ _ nv nl
-  case global_get idx =>
-    cases ctx.globals[idx]? with
-    | none => exact htrap nv nl | some _ => exact hk f locs _ checked nv nl
   case load resTy width signed arg =>
-    ss_mem_if (ctx.hasMem && validateLoad resTy width signed)
-    cases pop32WithOrigin stk with
-    | none => exact htrap nv nl
-    | some p =>
-      rcases p with ⟨i, orig, r⟩; dsimp only
-      refine emitMemAccess_ss hv ctx vc mb ml0 f i orig r checked rest arg width.bytes true _
-        (fun _ c' _ _ =>
-          tflat_load_ss lt width.memTy _ (by cases width <;> exact supportsTy_le64 hv (by omega))
-            (by cases width <;> decide)
-            (emitLoadCast_ss hv htrap resTy width signed _ _ (fun _ => hk f locs _ c') _ _)) nv nl
+    wasm_pop_all
+    refine emitMemAccess_ss hv ctx vc mb ml0 f _ _ _ checked rest arg width.bytes true _
+      (fun _ c' _ _ =>
+        tflat_load_ss lt width.memTy _ (by cases width <;> exact supportsTy_le64 hv (by omega))
+          (by cases width <;> decide)
+          (emitLoadCast_ss hv htrap resTy width signed _ _ (fun _ => hk f locs _ c') _ _)) nv nl
   case store srcTy width arg =>
-    ss_mem_if (ctx.hasMem && validateStore srcTy width)
-    ss_pop (popExpectS srcTy stk), v r
-    cases pop32WithOrigin r with
-    | none => exact htrap nv nl
-    | some p =>
-      rcases p with ⟨i, orig, r2⟩; dsimp only
-      refine emitMemAccess_ss hv ctx vc mb ml0 f i orig r2 checked rest arg width.bytes false _
-        (fun _ c' nv' nl' =>
-          emitStoreCast_ss hv htrap srcTy width v _ (fun _ _ _ =>
-            tflat_store_ss lt (t := width.memTy) _ _
-              (by cases width <;> exact supportsTy_le64 hv (by omega))
-              (by cases width <;> decide) (hk f locs r2 c' _ _)) nv' nl') nv nl
-  case memory_size =>
-    ss_mem_if ctx.hasMem; exact emitMemSize_ss hv vc _ (fun _ => hk f locs _ checked) nv nl
-  case memory_grow =>
-    ss_mem_if ctx.hasMem; ss_pop (pop32 stk), d r
-    exact emitMemGrow_ss hv ctx.retTys ctx.memMaxBytes vc mb f d _
-      (fun f' _ => hk f' locs _ checked) nv nl
-  case memory_fill =>
-    ss_mem_if ctx.hasMem; ss_pop (pop32 stk), n r1; ss_pop (pop32 r1), v r2; ss_pop (pop32 r2), d r3
-    exact emitMemFill_ss hv ctx.retTys vc mb f d v n _ (fun f' => hk f' locs r3 checked) nv nl
-  case memory_copy =>
-    ss_mem_if ctx.hasMem; ss_pop (pop32 stk), n r1; ss_pop (pop32 r1), s r2; ss_pop (pop32 r2), d r3
-    exact emitMemCopy_ss hv ctx.retTys vc mb f d s n _ (fun f' => hk f' locs r3 checked) nv nl
-  case i32_const _ | i64_const _ => exact hk f locs _ checked nv nl
+    wasm_pop_all
+    refine emitMemAccess_ss hv ctx vc mb ml0 f _ _ _ checked rest arg width.bytes false _
+      (fun _ c' nv' nl' =>
+        emitStoreCast_ss hv htrap srcTy width _ _ (fun _ _ _ =>
+          tflat_store_ss lt (t := width.memTy) _ _
+            (by cases width <;> exact supportsTy_le64 hv (by omega))
+            (by cases width <;> decide) (hk f locs _ c' _ _)) nv' nl') nv nl
   case eqz w =>
-    cases w <;> cases stk with | nil => exact htrap nv nl | cons x _ =>
-    cases x <;>
-      first | exact htrap nv nl | exact emitEqz_ss hv _ _ _ (fun _ => hk f locs _ checked) nv nl
-  case unop w op =>
-    ss_pop (popExpectS w stk), x r
-    exact emitUnOp_ss hv ctx.retTys f w op x _ (fun _ => hk f locs _ checked) nv nl
-  case binop w op =>
-    ss_pop (popExpectS w stk), b r1; ss_pop (popExpectS w r1), a r2
-    exact emitBinOp_ss hv ctx.retTys f w op a b _ (fun _ => hk f locs _ checked) nv nl
-  case relop w op =>
-    ss_pop (popExpectS w stk), b r1; ss_pop (popExpectS w r1), a r2
-    exact emitRelOp_ss hv w op a b _ (fun _ => hk f locs _ checked) nv nl
-  case wrap_i64 => ss_pop (pop64 stk), x r; tflat_builder_ss! hv <;> exact hk f locs _ checked _ _
-  case extend_i32_s | extend_i32_u =>
-    ss_pop (pop32 stk), x r; tflat_builder_ss! hv <;> exact hk f locs _ checked _ _
+    cases w <;> cases stk with
+    | nil => exact htrap nv nl
+    | cons v _ => cases v <;>
+        first | exact htrap nv nl | exact emitEqz_ss hv _ _ _ (fun _ => hk f locs _ checked) nv nl
 
 theorem lowerGroupJoin_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerCtx)
     (ft : WFuncTy) (modMask : List Bool) (locs : Tup (Arg K) (ctx.locTys.map WValTy.toTy))
@@ -1993,7 +1890,7 @@ theorem lowerGroupJoin_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowe
   refine tflat_group1_ss lt (labelSig modLocTys ft.results) _ _
     (labelSig_supportsTy hv modLocTys ft.results) (by dsimp only; exact hafter _ _ _ _ _ _) ?_
   refine hbody _ _ (fun _ _ s' _ _ _ => ?_) _ _
-  ss_pop (popArgsAux ft.results s'), ra s1
+  wasm_pop_all
   exact tflat_jump_ss lt _ _ (labelSig_supportsTy hv modLocTys ft.results)
 
 theorem lowerResolvedIf_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerCtx)
@@ -2016,9 +1913,11 @@ theorem lowerResolvedIf_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLow
     (nv nl : Nat) :
     (toTFlat (lowerResolvedIf ctx f locs stk1 checked ft thenBody elseBody mc bt be after) nv
       nl).supportsSource lt = true := by
-  simp only [lowerResolvedIf]
-  ss_pop (popArgsAux ft.params stk1), ia sa
-  refine lowerGroupJoin_ss hv ctx ft _ locs sa checked _ _ (fun _ _ hfall nv' nl' =>
+  have htrap : ∀ nv' nl',
+      (toTFlat (mkTrapExpr (L := KL) ctx.retTys 1#32 f) nv' nl').supportsSource lt = true :=
+    fun nv' nl' => mkTrapExpr_ss hv ctx.retTys 1#32 f nv' nl'
+  simp only [lowerResolvedIf]; wasm_pop_all
+  refine lowerGroupJoin_ss hv ctx ft _ locs _ checked _ _ (fun _ _ hfall nv' nl' =>
     hmc _ (fun _ nv'' nl'' => by
       tflat_builder_ss! hv
       · exact hbt _ _ _ hfall _ _
@@ -2045,94 +1944,78 @@ theorem lowerSeq_ss_aux {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerC
       Nat.lt_of_lt_of_le h hsz
     let hafter := fun (f' : Arg K T.i64) l' s' c' nv' nl' =>
       ih _ (hlt (by simp +arith)) vc mb ml0 f' l' s' labs c' rest (Nat.le_refl _) k hk nv' nl'
-    cases i with
-    | unreachable => simp only [lowerSeq]; exact htrap nv nl
-    | br depth =>
-      simp only [lowerSeq]; cases labs[depth]? with | none => exact htrap nv nl | some lbl =>
-      dsimp only; ss_pop (popArgsAux lbl.argTys stk), ba s1
-      simpa [toTFlat, TFlat.supportsSource, labelSig, List.all_cons] using
-        labelSig_supportsTy_pair hv (maskedLocTys lbl.modMask ctx.locTys) lbl.argTys
-    | br_table targets defTarget =>
-      simp only [lowerSeq]; ss_pop (pop32 stk), idx32 stk1
-      cases labs[defTarget]? with | none => exact htrap nv nl | some defLbl =>
-      dsimp only; ss_pop (popArgsAux defLbl.argTys stk1), ba s2
-      exact emitBrTable_ss hv ctx.locTys ctx.retTys labs locs f idx32 defLbl ba 0 targets nv nl
-    | return_ =>
-      simp only [lowerSeq]; ss_pop (popArgsAux ctx.retTys stk), ra s1
-      simpa [toTFlat, TFlat.supportsSource] using wasmRetSig_supportsTy hv ctx.retTys
-    | block bt body =>
-      simp only [lowerSeq]; cases bt.resolve ctx.types with | none => exact htrap nv nl | some ft =>
-      dsimp only; ss_pop (popArgsAux ft.params stk), ia sa
-      exact lowerGroupJoin_ss hv ctx ft (writtenLocals ctx.locTys.length body) locs sa checked _ _
-        (fun _ _ hfall =>
-          ih _ (hlt (by simp +arith)) vc mb ml0 f locs _ _ checked body (Nat.le_refl _) _ hfall)
-        hafter nv nl
-    | loop bt body =>
-      simp only [lowerSeq]; cases bt.resolve ctx.types with | none => exact htrap nv nl | some ft =>
-      dsimp only; ss_pop (popArgsAux ft.params stk), ia sa
-      let modMask := writtenLocals ctx.locTys.length body
-      let modLocTys := maskedLocTys modMask ctx.locTys
-      refine lowerGroupJoin_ss hv ctx ft modMask locs sa checked _ _
-        (fun _ _ hfall _ _ => ?_) hafter nv nl
-      refine tflat_group1_ss lt (labelSig modLocTys ft.params) _ _
-        (labelSig_supportsTy hv modLocTys ft.params) ?_
-        (tflat_jump_ss lt _ _ (labelSig_supportsTy hv modLocTys ft.params))
-      tflat_builder_ss! hv
-      exact ih _ (hlt (by simp +arith)) vc mb ml0 _ _ _ _ (checked.filterMask modMask) body
-        (Nat.le_refl _) _ hfall _ _
-    | if_ bt thenBody elseBody =>
-      simp only [lowerSeq]; cases bt.resolve ctx.types with | none => exact htrap nv nl | some ft =>
-      dsimp only; ss_pop (pop32 stk), cond stk1
-      refine lowerResolvedIf_ss hv ctx f locs stk1 checked ft thenBody elseBody
-        (fun _ hk' nv' nl' => by tflat_builder_ss! hv)
-        (fun _ _ _ hfall =>
-          ih _ (hlt (by simp +arith)) vc mb ml0 f locs _ _ checked thenBody (Nat.le_refl _) _ hfall)
-        (fun _ _ _ hfall =>
-          ih _ (hlt (by simp +arith)) vc mb ml0 f locs _ _ checked elseBody (Nat.le_refl _) _ hfall)
-        hafter nv nl
-    | _ =>
-      rw [lowerSeq_simple_step (hi := rfl)]
-      dsimp only
+    cases hc : isCtrlInstr i
+    case false =>
+      rw [lowerSeq_simple_step (hi := hc)]; dsimp only
       have hfb (j : WInstr) (nv' nl' : Nat) :
           (toTFlat (lowerSimpleInstr ctx vc mb ml0 f locs stk labs checked rest j
             fun f' l' s' c' => lowerSeq ctx vc mb ml0 f' l' s' labs c' rest k) nv'
             nl').supportsSource lt = true :=
         lowerSimpleInstr_ss hv ctx vc mb ml0 f locs stk labs checked rest j _
           (fun _ l' s' c' nv'' nl'' => hafter _ l' s' c' nv'' nl'') nv' nl'
-      split
-      · cases rest with
-        | nil => exact hfb _ nv nl
-        | cons next rest' =>
-          let hafter' := fun (f' : Arg K T.i64) l' s' c' nv' nl' =>
-            ih _ (hlt (by simp +arith)) vc mb ml0 f' l' s' labs c' rest' (Nat.le_refl _) k hk
-              nv' nl'
-          cases next with
-          | br_if depth =>
-            dsimp only
-            exact orCmpFlag_ss hv htrap stk _ (fun b s1 =>
-              emitBrIfBranch_ss hv ctx f locs s1 labs checked depth (fun k' h' => h' b) hafter')
-              (hfb _) nv nl
-          | select =>
-            dsimp only
-            refine orCmpFlag_ss hv htrap stk _ (fun b s1 nv' nl' => ?_) (hfb _) nv nl
-            cases s1 with | nil => exact htrap nv' nl' | cons v₂ r2 =>
-            cases r2 with | nil => exact htrap nv' nl' | cons v₁ r3 =>
-            exact emitSelectFlag_ss hv htrap b v₁ v₂ _ (fun _ => hafter' f locs _ checked) nv' nl'
-          | if_ bt thenBody elseBody =>
-            dsimp only
-            refine orCmpFlag_ss hv htrap stk _ (fun b s1 nv' nl' => ?_) (hfb _) nv nl
-            cases bt.resolve ctx.types with | none => exact htrap nv' nl' | some ft =>
-            exact lowerResolvedIf_ss hv ctx f locs s1 checked ft thenBody elseBody
-              (fun k' h' => h' b)
-              (fun _ _ _ hfall =>
-                ih _ (hlt (by simp +arith)) vc mb ml0 f locs _ _ checked thenBody (Nat.le_refl _) _
-                  hfall)
-              (fun _ _ _ hfall =>
-                ih _ (hlt (by simp +arith)) vc mb ml0 f locs _ _ checked elseBody (Nat.le_refl _) _
-                  hfall)
-              hafter' nv' nl'
-          | _ => exact hfb _ nv nl
-      · exact hfb _ nv nl
+      wasm_seq_fused! hfb, rest, rest', (
+        let hafter' := fun (f' : Arg K T.i64) l' s' c' nv' nl' =>
+          ih _ (hlt (by simp +arith)) vc mb ml0 f' l' s' labs c' rest' (Nat.le_refl _) k hk nv' nl'
+        first
+        | exact orCmpFlag_ss hv htrap stk _ (fun b s1 nv' nl' =>
+            emitBrIfBranch_ss hv ctx f locs s1 labs checked _
+              (fun k' h' nv'' nl'' => h' b nv'' nl'') hafter' nv' nl')
+            (hfb _) nv nl
+        | (refine orCmpFlag_ss hv htrap stk _ ?_ (hfb _) nv nl
+           intro b s1 nv' nl'
+           wasm_pop_all
+           refine emitSelectFlag_ss hv htrap b _ _ _ ?_ nv' nl'
+           exact fun res => hafter' f locs (res :: _) checked)
+        | (refine orCmpFlag_ss hv htrap stk _ ?_ (hfb _) nv nl
+           intro b s1 nv' nl'
+           wasm_pop_all
+           refine lowerResolvedIf_ss hv ctx f locs s1 checked ‹_› _ _ ?_ ?_ ?_
+             hafter' nv' nl'
+           · exact fun k' h' nv'' nl'' => h' b nv'' nl''
+           · exact fun _ _ _ hfall =>
+               ih _ (hlt (by simp +arith)) vc mb ml0 f locs _ _ checked _ (Nat.le_refl _) _ hfall
+           · exact fun _ _ _ hfall =>
+               ih _ (hlt (by simp +arith)) vc mb ml0 f locs _ _ checked _ (Nat.le_refl _) _ hfall))
+    cases i with
+    | unreachable => simp only [lowerSeq]; exact htrap nv nl
+    | br depth =>
+      simp only [lowerSeq]; wasm_pop_all
+      simpa [toTFlat, TFlat.supportsSource, labelSig, List.all_cons] using
+        labelSig_supportsTy_pair hv (maskedLocTys _ ctx.locTys) _
+    | br_table targets defTarget =>
+      simp only [lowerSeq]; wasm_pop_all
+      exact emitBrTable_ss hv ctx.locTys ctx.retTys labs locs f _ _ _ 0 targets nv nl
+    | return_ =>
+      simp only [lowerSeq]; wasm_pop_all
+      simpa [toTFlat, TFlat.supportsSource] using wasmRetSig_supportsTy hv ctx.retTys
+    | block bt body =>
+      simp only [lowerSeq]; wasm_pop_all
+      exact lowerGroupJoin_ss hv ctx ‹_› (writtenLocals ctx.locTys.length body) locs _ checked _ _
+        (fun _ _ hfall =>
+          ih _ (hlt (by simp +arith)) vc mb ml0 f locs _ _ checked body (Nat.le_refl _) _ hfall)
+        hafter nv nl
+    | loop bt body =>
+      simp only [lowerSeq]; wasm_pop_all
+      let modMask := writtenLocals ctx.locTys.length body
+      let modLocTys := maskedLocTys modMask ctx.locTys
+      refine lowerGroupJoin_ss hv ctx ‹_› modMask locs _ checked _ _ (fun _ _ hfall _ _ => ?_)
+        hafter nv nl
+      refine tflat_group1_ss lt (labelSig modLocTys _) _ _
+        (labelSig_supportsTy hv modLocTys _) ?_
+        (tflat_jump_ss lt _ _ (labelSig_supportsTy hv modLocTys _))
+      tflat_builder_ss! hv
+      exact ih _ (hlt (by simp +arith)) vc mb ml0 _ _ _ _ (checked.filterMask modMask) body
+        (Nat.le_refl _) _ hfall _ _
+    | if_ bt thenBody elseBody =>
+      simp only [lowerSeq]; wasm_pop_all
+      refine lowerResolvedIf_ss hv ctx f locs _ checked ‹_› thenBody elseBody ?_ ?_ ?_
+        hafter nv nl
+      · exact fun _ hk' nv' nl' => by tflat_builder_ss! hv
+      · exact fun _ _ _ hfall =>
+          ih _ (hlt (by simp +arith)) vc mb ml0 f locs _ _ checked thenBody (Nat.le_refl _) _ hfall
+      · exact fun _ _ _ hfall =>
+          ih _ (hlt (by simp +arith)) vc mb ml0 f locs _ _ checked elseBody (Nat.le_refl _) _ hfall
+    | _ => contradiction
 
 private theorem lowerFuncBodyCore_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerCtx)
     (vc mb ml0 f : Arg K T.i64) (locs : Tup (Arg K) (ctx.locTys.map WValTy.toTy))
@@ -2146,8 +2029,11 @@ private theorem lowerFuncBodyCore_ss {lt : LegalTarget} (hv : lt.valid = true) (
     Bool.and_true, Bool.and_eq_true] at hsig ⊢
   refine ⟨⟨hsig, hsig, by simpa [toTFlat, TFlat.supportsSource] using hret⟩, ?_⟩
   refine lowerSeq_ss_aux hv ctx (sizeOf body) vc mb ml0 f locs [] _ CheckedBnd.empty body
-    (Nat.le_refl _) _ (fun _ _ s' _ _ _ => ?_) _ _
-  ss_pop (popArgsAux ctx.retTys s'), ra s1; simpa [toTFlat, TFlat.supportsSource] using hret
+    (Nat.le_refl _) _ (fun f' _ s' _ _ _ => ?_) _ _
+  have htrap : ∀ nv' nl',
+      (toTFlat (mkTrapExpr (L := KL) ctx.retTys 1#32 f') nv' nl').supportsSource lt = true :=
+    fun nv' nl' => mkTrapExpr_ss hv ctx.retTys 1#32 f' nv' nl'
+  wasm_pop_all; simpa [toTFlat, TFlat.supportsSource] using hret
 
 theorem lowerFuncBody_supportsSource (m : WModule) (f : WFunc) (ft : WFuncTy)
     {lt : LegalTarget} (hv : lt.valid = true) :

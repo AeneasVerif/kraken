@@ -676,39 +676,24 @@ theorem SValRel.mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂} (hG : ∀ 
 theorem SValRel.ofArg {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (t : WValTy) {a₁ : Arg V₁ t.toTy}
     {a₂ : Arg V₂ t.toTy} (h : ArgRel G t.toTy a₁ a₂) :
     SValRel G (SVal.ofArg t a₁) (SVal.ofArg t a₂) := by
-  cases t
-  · exact ⟨rfl, h⟩
-  · exact h
+  cases t <;> simp_all [SValRel]
 
 theorem SValRel.bndTarget_eq {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
     {v₁ : SVal V₁} {v₂ : SVal V₂} (hv : SValRel G v₁ v₂) :
     v₁.bndTarget = v₂.bndTarget := by
-  cases v₁ with
-  | i32 a₁ o₁ =>
-    cases v₂ with
-    | i32 a₂ o₂ =>
-      rcases hv with ⟨rfl, ha⟩
-      cases ha <;> cases o₁ <;> rfl
-    | i64 _ => cases hv
-  | i64 _ =>
-    cases v₂ with
-    | i32 _ _ => cases hv
-    | i64 _ => rfl
+  cases v₁ <;> cases v₂ <;> simp only [SValRel] at hv <;> try contradiction
+  · rcases hv with ⟨rfl, ha⟩; cases ha <;> cases ‹Option Nat› <;> rfl
+  · rfl
 
 theorem SValRel.setOrigin {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (idx : Nat)
     {v₁ : SVal V₁} {v₂ : SVal V₂} (hv : SValRel G v₁ v₂) :
     SValRel G (setSValOrigin idx v₁) (setSValOrigin idx v₂) := by
-  cases v₁ <;> cases v₂
-  · exact ⟨rfl, hv.2⟩
-  · cases hv
-  · cases hv
-  · exact hv
+  cases v₁ <;> cases v₂ <;> simp_all [SValRel]
 
 theorem SValRel.i32Origin_eq {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
     {v₁ : SVal V₁} {v₂ : SVal V₂} (hv : SValRel G v₁ v₂) :
     v₁.i32Origin = v₂.i32Origin := by
-  cases v₁ <;> cases v₂ <;> simp only [SValRel, SVal.i32Origin] at hv ⊢ <;> first
-  | exact hv.1 | exact rfl | exact False.elim hv
+  cases v₁ <;> cases v₂ <;> simp_all [SValRel, SVal.i32Origin]
 
 /-- Pointwise relation over two lists of equal length. -/
 inductive ListRel {α β : Type} (R : α → β → Prop) : List α → List β → Prop
@@ -740,35 +725,27 @@ theorem clearStkOrigin_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (idx : 
     {s₁ : List (SVal V₁)} → {s₂ : List (SVal V₂)} → StkRel G s₁ s₂ →
     StkRel G (clearStkOrigin idx s₁) (clearStkOrigin idx s₂)
   | [], [], .nil => .nil
-  | .i32 _ none :: _, .i32 _ none :: _, .cons hv hr => .cons hv (clearStkOrigin_rel idx hr)
-  | .i32 _ (some j₁) :: _, .i32 _ (some j₂) :: _, .cons hv hr => by
-    rcases hv with ⟨hjeq, ha⟩; cases hjeq
-    simp only [clearStkOrigin]
-    split
-    · exact .cons ⟨rfl, ha⟩ (clearStkOrigin_rel idx hr)
-    · exact .cons ⟨rfl, ha⟩ (clearStkOrigin_rel idx hr)
-  | .i64 _ :: _, .i64 _ :: _, .cons hv hr => .cons hv (clearStkOrigin_rel idx hr)
-  | .i32 _ none :: _, .i32 _ (some _) :: _, .cons hv _ => by cases hv.1
-  | .i32 _ (some _) :: _, .i32 _ none :: _, .cons hv _ => by cases hv.1
-  | .i32 _ _ :: _, .i64 _ :: _, .cons hv _ => by cases hv
-  | .i64 _ :: _, .i32 _ _ :: _, .cons hv _ => by cases hv
+  | v₁ :: _, v₂ :: _, .cons hv hr => by
+    have ih := clearStkOrigin_rel idx hr
+    cases v₁ <;> cases v₂ <;> simp only [SValRel] at hv
+    · rcases hv with ⟨rfl, ha⟩
+      cases ‹Option Nat› <;> simp only [clearStkOrigin]
+      · exact .cons ⟨rfl, ha⟩ ih
+      · split <;> exact .cons ⟨rfl, ha⟩ ih
+    · exact .cons hv ih
 
 theorem clearStkOriginMask_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (mask : List Bool) :
     {s₁ : List (SVal V₁)} → {s₂ : List (SVal V₂)} → StkRel G s₁ s₂ →
     StkRel G (clearStkOriginMask mask s₁) (clearStkOriginMask mask s₂)
   | [], [], .nil => .nil
-  | .i32 _ none :: _, .i32 _ none :: _, .cons hv hr => .cons hv (clearStkOriginMask_rel mask hr)
-  | .i32 _ (some j₁) :: _, .i32 _ (some j₂) :: _, .cons hv hr => by
-    rcases hv with ⟨hjeq, ha⟩; cases hjeq
-    simp only [clearStkOriginMask]
-    split
-    · exact .cons ⟨rfl, ha⟩ (clearStkOriginMask_rel mask hr)
-    · exact .cons ⟨rfl, ha⟩ (clearStkOriginMask_rel mask hr)
-  | .i64 _ :: _, .i64 _ :: _, .cons hv hr => .cons hv (clearStkOriginMask_rel mask hr)
-  | .i32 _ none :: _, .i32 _ (some _) :: _, .cons hv _ => by cases hv.1
-  | .i32 _ (some _) :: _, .i32 _ none :: _, .cons hv _ => by cases hv.1
-  | .i32 _ _ :: _, .i64 _ :: _, .cons hv _ => by cases hv
-  | .i64 _ :: _, .i32 _ _ :: _, .cons hv _ => by cases hv
+  | v₁ :: _, v₂ :: _, .cons hv hr => by
+    have ih := clearStkOriginMask_rel mask hr
+    cases v₁ <;> cases v₂ <;> simp only [SValRel] at hv
+    · rcases hv with ⟨rfl, ha⟩
+      cases ‹Option Nat› <;> simp only [clearStkOriginMask]
+      · exact .cons ⟨rfl, ha⟩ ih
+      · split <;> exact .cons ⟨rfl, ha⟩ ih
+    · exact .cons hv ih
 
 /-- Relational correspondence across structured control labels. -/
 @[expose] def LabRel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (D : Ctx L₁ L₂)
@@ -1051,8 +1028,21 @@ theorem mkTrapExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
 
 macro "wasm_mem" : tactic => `(tactic| (
   (try dsimp only [Tup.zip, List.cons_append, List.nil_append] at *)
-  solve_by_elim (maxDepth := 48)
-    [List.mem_cons_self, List.mem_cons_of_mem, List.mem_append_left, List.mem_append_right]))
+  (try simp only [List.mem_cons, List.mem_append, List.not_mem_nil,
+    or_false, false_or, true_or, or_true, or_assoc])
+  (repeat' first
+  | exact True.intro
+  | exact rfl
+  | assumption
+  | exact Or.inl True.intro
+  | exact Or.inl rfl
+  | exact Or.inl (by assumption)
+  | (apply Or.inl
+     (first | exact True.intro | exact rfl | assumption | grind (gen := 48) (ematch := 32))
+     done)
+  | apply Or.inr
+  | grind (gen := 48) (ematch := 32))
+  done))
 
 macro "wasm_sub" : tactic => `(tactic| (intro _ _hq; wasm_mem))
 
@@ -1438,33 +1428,17 @@ macro "tflat_step_ss" hv:ident : tactic => `(tactic| first
 
 macro "tflat_builder_ss!" hv:ident : tactic => `(tactic| repeat tflat_step_ss $hv)
 
-private theorem supportsTy_i8 {lt : LegalTarget} (hv : lt.valid = true) :
-    lt.supportsTy T.i8 = true := supportsTy_le64 hv (by omega)
-private theorem supportsTy_i32 {lt : LegalTarget} (hv : lt.valid = true) :
-    lt.supportsTy T.i32 = true := supportsTy_le64 hv (by omega)
-private theorem supportsTy_i64 {lt : LegalTarget} (hv : lt.valid = true) :
-    lt.supportsTy T.i64 = true := supportsTy_le64 hv (by omega)
-
 local macro "tflat_tys_ss" hv:ident : tactic =>
   `(tactic| simp only [List.all_cons, List.all_nil, Bool.and_eq_true,
-    supportsTy_i8 $hv, supportsTy_i32 $hv, supportsTy_i64 $hv, and_self])
-
-private theorem supportsOpCode_zext {lt : LegalTarget} (hv : lt.valid = true) {m n : Nat}
-    (hm : m ≤ 64) (hn : n ≤ 64) : lt.supportsOpCode (.zext m n) = true :=
-  (Bool.and_eq_true _ _).mpr ⟨supportsTy_le64 hv hm, supportsTy_le64 hv hn⟩
-
-private theorem supportsOpCode_trunc {lt : LegalTarget} (hv : lt.valid = true) {m n : Nat}
-    (hm : m ≤ 64) (hn : n ≤ 64) : lt.supportsOpCode (.trunc m n) = true :=
-  (Bool.and_eq_true _ _).mpr ⟨supportsTy_le64 hv hm, supportsTy_le64 hv hn⟩
-
-private theorem supportsOpCode_and_bool {lt : LegalTarget} :
-    lt.supportsOpCode (.and .bool) = true := supportsTy_bool (lt := lt)
+    (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i8 = true),
+    (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i32 = true),
+    (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i64 = true), and_self])
 
 local macro "tflat_bulk_op_ss" hv:ident : tactic => `(tactic| first
-  | exact supportsOpCode_zext $hv (by omega) (by omega)
-  | exact supportsOpCode_trunc $hv (by omega) (by omega)
-  | exact supportsOpCode_and_bool
+  | exact (Bool.and_eq_true _ _).mpr
+      ⟨supportsTy_le64 $hv (by omega), supportsTy_le64 $hv (by omega)⟩
   | exact supportsTy_le64 $hv (by omega)
+  | (simp only [LegalTarget.supportsOpCode]; exact supportsTy_bool)
   | exact supportsTy_bool)
 
 local macro "tflat_bulk_step_ss" hv:ident : tactic => `(tactic| first

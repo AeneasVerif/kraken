@@ -8,6 +8,8 @@ public import LeanQbe.T.LinkLfp
 public import LeanQbe.T.Module
 public import LeanQbe.T.InlineLemmas
 import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Wasm.WasmTactics
+meta import LeanQbe.T.Wasm.WasmTactics
 
 /-!
 # Bulk-Memory & VM-Context Separation Invariants & WP Proofs (`LeanQbe.T.Wasm.BulkSafety`)
@@ -31,6 +33,7 @@ public section
 namespace LeanQbe.T.Wasm
 
 open LeanQbe.T LeanQbe.T.LinkScc LeanQbe.T.ProofKit
+open scoped LeanQbe.T.FC
 
 /-! ## Equational `wp` & `Closed` Helpers -/
 
@@ -568,14 +571,13 @@ theorem emitMemZeroPage_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     dsimp only at hRemLe hMod8 hDiv8 hzPtr; dsimp only [Blocks.get_here]; wasm_wp_let; rw [wp_jnz_]
     refine ⟨fun _ => by rw [wp_jump_]; exact hjDone () m' hm', fun hnz => ?_⟩
     have hRemPos := bv64_pos_of_ne (decide_eq_false_iff_not.mp hnz)
-    have hSub : (zRem - 8#64).toNat = zRem.toNat - 8 := bv64_sub_ofNat_eq (by omega) (by decide)
     rw [hzPtr]
     refine wp_wasm_store_w hm' .w64 (ea := off + (65536 - zRem.toNat))
       (by dsimp [WMemWidth.bytes]; omega) (.imm 0#64) fun m'' hm'' => ?_
     wasm_wp_lets; rw [wp_jump_]
     refine hlZero (n - 1) (zRem - 8#64, _, ()) m'' (by omega)
-      ⟨by dsimp only; rw [hSub]; omega, by dsimp only; rw [hSub]; omega,
-        by dsimp only; rw [hSub]; omega, ptr_add_nat (k := 8) (by dsimp only; rw [hSub]; omega),
+      ⟨by dsimp only; wnf_omega, by dsimp only; wnf_omega,
+        by dsimp only; wnf_omega, ptr_add_nat (k := 8) (by dsimp only; wnf_omega),
         hm''⟩)
     fun lZero hlZero => by
       rw [wp_jump_]; refine hlZero 8192 (65536#64, pagePtr.val, ()) mem
@@ -655,14 +657,8 @@ theorem emitMemGrow_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
   simp only [arg_var_val, Bool.and_eq_true, BitVec.ule_eq_decide, decide_eq_true_eq] at hok
   wasm_wp_lets
   have hNoWrap : curLen.toNat ≤ (curLen + (delta32.val.setWidth 64 <<< 16)).toNat := hok.1.1
-  have hGrowEq :
-      (delta32.val.setWidth 64 <<< 16).toNat = (delta32.val.setWidth 64).toNat * 65536 := by
-    rw [BitVec.toNat_shiftLeft, bv32_toNat_setWidth64, Nat.shiftLeft_eq,
-      show 2 ^ 16 = 65536 by decide]
-    have := delta32.val.isLt; exact Nat.mod_eq_of_lt (by omega)
   have hNewEq : (curLen + (delta32.val.setWidth 64 <<< 16)).toNat =
-      curLen.toNat + (delta32.val.setWidth 64).toNat * 65536 := by
-    rw [bv64_add_noWrap_toNat hNoWrap, hGrowEq]
+      curLen.toNat + (delta32.val.setWidth 64).toNat * 65536 := by wnf_omega
   have hStart : mb.val + curLen = memBase + BitVec.ofNat 64
       ((curLen + (delta32.val.setWidth 64 <<< 16)).toNat -
         (delta32.val.setWidth 64).toNat * 65536) := by
