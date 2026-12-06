@@ -27,6 +27,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `lcnf_nat_bits` (`Runtime.Proofs.BigNum.lcnf_nat_bits`)
@@ -345,22 +346,10 @@ private theorem lcnfNatBits_bw_helper (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hbv : BitVec.ofNat 64 (limbLenNat bVal) <
-                        BitVec.ofNat 64 (limbLenNat aVal) := by
-                      c0_bv_omega
-                    have hlt := BitVec.lt_def.mp hbv
-                    rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt hnb64, Nat.mod_eq_of_lt hna64] at hlt
+                    have hlt : limbLenNat aVal > limbLenNat bVal := by bv_omega
                     exact ⟨rfl, by rw [Nat.max_eq_left (by omega)]⟩
                 · ftactic =>
-                    have hle : ¬ BitVec.ofNat 64 (limbLenNat bVal) <
-                        BitVec.ofNat 64 (limbLenNat aVal) := by
-                      c0_bv_omega
-                    have hnot : limbLenNat aVal ≤ limbLenNat bVal := Nat.le_of_not_lt fun h =>
-                      hle (BitVec.lt_def.mpr (by
-                        rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                          Nat.mod_eq_of_lt hnb64, Nat.mod_eq_of_lt hna64]
-                        exact h))
+                    have hnot : limbLenNat aVal ≤ limbLenNat bVal := by bv_omega
                     exact ⟨rfl, by rw [Nat.max_eq_right hnot]⟩
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_nat_bits` against `lcnfNatBitsSpec`. -/

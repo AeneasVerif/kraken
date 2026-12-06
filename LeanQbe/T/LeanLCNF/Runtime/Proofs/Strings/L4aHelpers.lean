@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.Base
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.Bytes
 
 /-!
@@ -147,17 +148,7 @@ public theorem str_payload_lt_max (o : LcnfObj) (hc : StrCanon o) :
 public theorem str_sz_sub1_eq (o : LcnfObj) (hc : StrCanon o) :
     BitVec.ofNat 64 ((strPayload o).length + 1) - (1 : BitVec 64) =
       BitVec.ofNat 64 (strPayload o).length := by
-  have hmax : (strPayload o).length + 1 < 2 ^ 64 := by
-    have := str_payload_lt_max o hc; unfold strMaxCap at this; omega
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le]
-  · simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmax,
-      Nat.mod_eq_of_lt (by omega : (strPayload o).length < 2 ^ 64),
-      show ((1 : BitVec 64)).toNat = 1 from rfl]
-    omega
-  · rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmax,
-      show ((1 : BitVec 64)).toNat = 1 from rfl]
-    omega
+  have := str_payload_lt_max o hc; unfold strMaxCap at this; bv_omega
 
 @[expose] public def strRest (o : LcnfObj) : Mem 64 → Prop :=
   cell64 o.addr o.header ⋆

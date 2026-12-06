@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `lcnf_array_pop` (`Runtime.Proofs.Containers.lcnf_array_pop`)
@@ -146,16 +147,7 @@ public theorem lcnf_array_pop_wp (Γ : Env)
                     rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m1 :=
                 sep_cast hm1S (by ac_rfl)
               have hbvSub : BitVec.ofNat 64 len - 1#64 = BitVec.ofNat 64 (len - 1) := by
-                apply BitVec.eq_of_toNat_eq
-                have hlenTo : (BitVec.ofNat 64 arrObj.fields.length).toNat =
-                    arrObj.fields.length := by rw [BitVec.toNat_ofNat, hlenMod]
-                have hsub1 : (BitVec.ofNat 64 (arrObj.fields.length - 1)).toNat =
-                    arrObj.fields.length - 1 := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                dsimp only [len]
-                rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hlenTo]; exact hpos),
-                  hlenTo, hsub1]
-                rfl
+                dsimp only [len]; bv_omega
               obtain ⟨hstOk, hm2⟩ := store_cell64 (BitVec.ofNat 64 len - 1#64) hmCell8
               c0_steps
               apply wp_store_sep ⟨hstOk, hm2⟩
@@ -189,8 +181,7 @@ public theorem lcnf_array_pop_wp (Γ : Env)
               have hm2Heap : (rtC0Inv rt st1 ⋆ lcnfHeap mid2 ⋆ R) m2 := by
                 have hregAddr : r + BitVec.ofNat 64 (24 + 8 * len) =
                     r + 24#64 + BitVec.ofNat 64 (8 * (len - 1)) + 8#64 := by
-                  apply BitVec.eq_of_toNat_eq
-                  simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+                  bv_omega
                 have hregTail : r + BitVec.ofNat 64 (24 + 8 * arrObj.fields.dropLast.length) =
                     r + 24#64 + BitVec.ofNat 64 (8 * (len - 1)) := by
                   rw [hdlLen, ptr_add_24_mul8]

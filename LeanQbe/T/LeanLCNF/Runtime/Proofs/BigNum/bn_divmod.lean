@@ -16,6 +16,8 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
 # WP Soundness Proof for `bn_divmod` (`Runtime.Proofs.BigNum.bn_divmod`)
@@ -326,63 +328,8 @@ private def divmodSubExpr (b nb r : BitVec 64)
       Blocks.nil)
     fun Js => Expr.jump Js.fst (Arg.imm false, Arg.imm 0, ())
 
-private def divmodWordLoopExpr (a na b nb q r : BitVec 64) : Expr Val Cont [] :=
-  Expr.group (sig := [[i64]])
-    (fun Js =>
-      Blocks.cons
-        (fun p_6 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64 Ty.bool,
-                      args := (Arg.var p_6.fst, Arg.imm 0, ()) } fun p_7 =>
-          Expr.jnz (Arg.var p_7.fst)
-            (Expr.let_ { sig := [i64, i64], code := OpCode.sub i64,
-                         args := (Arg.var p_6.fst, Arg.imm 1, ()) } fun p_8 =>
-             Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                         args := (Arg.var p_8.fst, Arg.imm 8, ()) } fun p_9 =>
-             Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var a, Arg.var p_9.fst, ()) } fun p_10 =>
-             Expr.load i64 (Arg.var p_10.fst) fun ld =>
-             Expr.group (sig := [[i64, i64]])
-               (fun Js_1 =>
-                 Blocks.cons
-                   (fun p_11 =>
-                     Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64 Ty.bool,
-                                 args := (Arg.var p_11.snd.fst, Arg.imm 0, ()) } fun p_12 =>
-                     Expr.jnz (Arg.var p_12.fst)
-                       (Expr.let_ { sig := [i64, i64], code := OpCode.sub i64,
-                                    args := (Arg.var p_11.snd.fst, Arg.imm 1, ()) } fun p_13 =>
-                        Expr.let_ { sig := [i64, i64], code := OpCode.lshr i64,
-                                    args := (Arg.var ld, Arg.var p_13.fst, ()) } fun p_14 =>
-                        Expr.let_ { sig := [i64, i64], code := OpCode.and i64,
-                                    args := (Arg.var p_14.fst, Arg.imm 1, ()) } fun p_15 =>
-                        divmodShiftExpr nb r p_15.fst fun p_16 =>
-                          divmodGeExpr b nb r p_16.fst fun p_18 =>
-                            Expr.group (sig := [[i64]])
-                              (fun Js_k =>
-                                Blocks.cons
-                                  (fun p => Expr.jump Js_1.fst (Arg.var p.fst, Arg.var p_13.fst,
-                                    ()))
-                                  Blocks.nil)
-                              fun Js_k =>
-                              Expr.jnz (Arg.var p_18.fst)
-                                (divmodSubExpr b nb r fun _ =>
-                                  Expr.let_ { sig := [i64, i64], code := OpCode.shl i64,
-                                              args := (Arg.imm 1, Arg.var p_13.fst, ()) } fun p =>
-                                  Expr.let_ { sig := [i64, i64], code := OpCode.or i64,
-                                              args := (Arg.var p_11.fst, Arg.var p.fst, ()) }
-                                    fun p =>
-                                  Expr.jump Js_k.fst (Arg.var p.fst, ()))
-                                (Expr.jump Js_k.fst (Arg.var p_11.fst, ())))
-                       (Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                                    args := (Arg.var p_8.fst, Arg.imm 8, ()) } fun p_13 =>
-                        Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var q, Arg.var p_13.fst, ()) } fun p =>
-                        Expr.store (Arg.var p_11.fst) (Arg.var p.fst)
-                          (Expr.jump Js.fst (Arg.var p_8.fst, ()))))
-                   Blocks.nil)
-               fun Js_1 => Expr.jump Js_1.fst (Arg.imm 0, Arg.imm 64, ()))
-            (Expr.ret ()))
-        Blocks.nil)
-    fun Js => Expr.jump Js.fst (Arg.var na, ())
+c0_subexpr! divmodWordLoopExpr from bn_divmod_body at
+  [letSkip 1, jnzF, letSkip 1, jnzF, body 0, callSkip 2]
 
 private theorem bn_divmod_shift_loop_wp {Γ : Env}
     {Q : Post []} {X : XPost} {a b q r nb inBitBv : BitVec 64}
@@ -420,7 +367,7 @@ private theorem bn_divmod_shift_loop_wp {Γ : Env}
   sym =>
     fsteps
     · tactic =>
-        have hjLtNb : jNat < nb.toNat := by c0_bv_omega
+        have hjLtNb : jNat < nb.toNat := by bv_omega
         have hj8 : (BitVec.ofNat 64 jNat * 8#64).toNat / 8 = jNat := by
           rw [bv64_mul8_toNat, hjToNat, Nat.mod_eq_of_lt (by omega),
             Nat.mul_div_right _ (by decide)]
@@ -465,7 +412,7 @@ private theorem bn_divmod_shift_loop_wp {Γ : Env}
           rw [← h1, ← h2, hstep1]
         dsimp only [rj] at hz; rw [Nat.mul_add 2]; omega
     · tactic =>
-        have hjEqNb : jNat = nb.toNat := by c0_bv_omega
+        have hjEqNb : jNat = nb.toNat := by bv_omega
         subst hjEqNb
         rw [List.take_take, Nat.min_self] at hShInv
         rw [bv64_ofNat_toNat]
@@ -509,7 +456,7 @@ private theorem bn_divmod_ge_check_wp {Γ : Env}
           dsimp only [rPrime]; rw [← hrShEq, hcbit1, Nat.mul_one]; omega
         exact ⟨(decide_eq_true hgeTrue).symm, rfl⟩
     · tactic =>
-        have hcbit0 : cbit.toNat = 0 := by c0_bv_omega
+        have hcbit0 : cbit.toNat = 0 := by bv_omega
         rw [hcbit0, Nat.mul_zero, Nat.add_zero] at hrShEq
         have hrShEq' : rShVal = rPrime := hrShEq
         have hmCmp : (array64 r rCur ⋆ array64 b bXs ⋆
@@ -567,7 +514,7 @@ private theorem bn_divmod_sub_loop_wp {Γ : Env}
   sym =>
     fsteps
     · tactic =>
-        have hjjLtNb : jjNat < nb.toNat := by c0_bv_omega
+        have hjjLtNb : jjNat < nb.toNat := by bv_omega
         have hjj8 : (BitVec.ofNat 64 jjNat * 8#64).toNat / 8 = jjNat := by
           rw [bv64_mul8_toNat, hjjToNat, Nat.mod_eq_of_lt (by omega),
             Nat.mul_div_right _ (by decide)]
@@ -586,7 +533,7 @@ private theorem bn_divmod_sub_loop_wp {Γ : Env}
           limbsVal_take_succ (Nat.lt_of_lt_of_le hjjLtNb hnb), limbsVal_take_succ (by omega)]
         exact subb_limbs_step hSubInv (bv64_subb_step_eq rCurJ bj br _ decide_eq_true_iff)
     · tactic =>
-        have hjjEqNb : jjNat = nb.toNat := by c0_bv_omega
+        have hjjEqNb : jjNat = nb.toNat := by bv_omega
         subst hjjEqNb
         have hsubClean : limbsVal (rSub.take nb.toNat) + limbsVal (bXs.take nb.toNat) =
             limbsVal (rCur.take nb.toNat) + (if br then 2 ^ (64 * nb.toNat) else 0) := by
@@ -643,7 +590,7 @@ private theorem bn_divmod_word_loop_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     · tactic =>
-        have hwPos : 0 < wNat := by c0_bv_omega
+        have hwPos : 0 < wNat := by bv_omega
         let w' := wNat - 1; let aw := aXs[w']'(by omega)
         have hw1ToNat : (BitVec.ofNat 64 wNat - 1#64).toNat = w' := by
           rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hwToNat]; change 1 ≤ wNat; omega),
@@ -679,7 +626,7 @@ private theorem bn_divmod_word_loop_wp {Γ : Env}
         sym =>
           fsteps_nogrp
           · tactic =>
-              have hkPos : 0 < kNat := by c0_bv_omega
+              have hkPos : 0 < kNat := by bv_omega
               let k' := kNat - 1; let pos' := 64 * w' + k'; let inBitBv := (aw >>> k') &&& 1#64
               let inBit := if aVal.testBit pos' then 1 else 0
               have hk1ToNat : (BitVec.ofNat 64 kNat - (1 : BitVec 64)).toNat = k' := by
@@ -793,7 +740,7 @@ private theorem bn_divmod_word_loop_wp {Γ : Env}
                           by rw [hrShEq']; dsimp [rPrime]; omega, ?_, hmS⟩
                         rw [hrShEq']; exact (hdm hqShr).1
           · tactic =>
-              have hk0 : kNat = 0 := by c0_bv_omega
+              have hk0 : kNat = 0 := by bv_omega
               subst hk0
               sym =>
                 fsteps
@@ -812,7 +759,7 @@ private theorem bn_divmod_word_loop_wp {Γ : Env}
                     rw [hqZeroW'] at h; simpa [Nat.mul_zero, Nat.add_zero] using h
                   rwa [← hqTakeSet, show 64 * w' + 0 = 64 * w' from Nat.add_zero _] at hInnerInv
     · tactic =>
-        have hw0 : wNat = 0 := by c0_bv_omega
+        have hw0 : wNat = 0 := by bv_omega
         subst hw0
         rw [Nat.mul_zero, Nat.shiftRight_zero, Nat.shiftRight_zero] at hOuterInv
         have hqDiv : limbsVal (qXs'.take na.toNat) = aVal / bVal := by
@@ -890,22 +837,22 @@ public theorem bn_divmod_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · tactic =>
-              have hnb1 : nb.toNat = 1 := by c0_bv_omega
+              have hnb1 : nb.toNat = 1 := by bv_omega
               simp only [Nat.zero_div]
               have hb0 := hbLast
               rw [hnb1, Nat.sub_self, List.getElem!_eq_getElem?_getD,
                 List.getElem?_eq_getElem (by omega)] at hb0
               exact hb0
           · tactic =>
-              have hnb1 : nb.toNat = 1 := by c0_bv_omega
+              have hnb1 : nb.toNat = 1 := by rw [‹nb = 1›]; rfl
               simp only [Nat.zero_div]
               have hb0 := hbLast
               rw [hnb1, Nat.sub_self, List.getElem!_eq_getElem?_getD,
                 List.getElem?_eq_getElem (by omega)] at hb0
               exact hb0
           · tactic =>
-              have hna1 : na.toNat = 1 := by c0_bv_omega
-              have hnb1 : nb.toNat = 1 := by c0_bv_omega
+              have hna1 : na.toNat = 1 := by rw [‹na = 1›]; rfl
+              have hnb1 : nb.toNat = 1 := by rw [‹nb = 1›]; rfl
               rename_i mPost0 pk0 hpk0Eq hpk0Len hmPost0 mPost pk1 hpk1Eq hpk1Len hmPost1
               rw [hpk0Eq, hpk1Eq] at hmPost1
               simp only [Nat.zero_div] at hmPost1

@@ -9,6 +9,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_str_alloc_cap
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -335,11 +336,8 @@ public theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
         exact sep_cast hsBs0Mem (by ac_rfl)
       rcases hpop with ⟨sBs0, hsBs0Len, hmPop⟩
       refine nat_to_str_boxed_fill_wp Γ hpos hsum (by omega) hsBs0Len hmPop fun m2 hm2 => ?_
-      have hcapBv : BitVec.ofNat 64 (dlen.toNat + 1) = dlen + 1#64 := by
-        apply BitVec.eq_of_toNat_eq
-        rw [bv64_toNat_ofNat_lt4 (by omega), hcapVal]
-      have hdlenBv : BitVec.ofNat 64 dlen.toNat = dlen :=
-        BitVec.eq_of_toNat_eq (by rw [bv64_toNat_ofNat_lt4 (by omega)])
+      have hcapBv : BitVec.ofNat 64 (dlen.toNat + 1) = dlen + 1#64 := by bv_omega
+      have hdlenBv : BitVec.ofNat 64 dlen.toNat = dlen := by bv_omega
       have hdecLen : (natDigitsRev valBv.toNat).reverse.length = dlen.toNat := by
         rw [List.length_reverse, hsum]
       have hmemStr : (rtC0Inv rt st1 ⋆
@@ -456,8 +454,7 @@ public theorem nat_to_str_boxed_wp (Γ : Env)
     rw [hdec0] at hgoal
     exact hgoal hcanon hstrMem
   · have hvNe : (n >>> 1) ≠ 0#64 := by simpa using hnz
-    have hvPos : 0 < (n >>> 1).toNat :=
-      Nat.pos_of_ne_zero fun h0 => hvNe (BitVec.eq_of_toNat_eq h0)
+    have hvPos : 0 < (n >>> 1).toNat := by bv_omega
     have hdeq : natToDecimalBytes (n >>> 1).toNat = (natDigitsRev (n >>> 1).toNat).reverse := by
       unfold natToDecimalBytes; rw [ite_eq_right (by omega)]
     have hfree' :

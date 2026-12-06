@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `bn_add_one` (`Runtime.Proofs.BigNum.bn_add_one`)
@@ -61,8 +62,7 @@ private theorem bn_add_one_exit {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     rw [limbsVal_take_set_succ outXs' _ (by omega), ← hSumInv, hvEnd,
       Nat.mul_comm (2 ^ (64 * na.toNat))]
   dsimp only
-  rw [show na + 1 = BitVec.ofNat 64 (na.toNat + 1) from by
-    apply BitVec.eq_of_toNat_eq; c0_bv_omega]
+  rw [show na + 1 = BitVec.ofNat 64 (na.toNat + 1) from by bv_omega]
   exact bn_trim_tail_wp hTrim hna1Lt (by simp [hlenOut']; omega) hmPost hSumFinal
     fun hLenLe hTakeEq =>
       hQ (outXs'.set na.toNat vEnd) mPost (by simpa using hlenOut')
@@ -93,7 +93,7 @@ public theorem bn_add_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
   sym =>
     fsteps
     · tactic =>
-        have hlt : i < na.toNat := by c0_bv_omega
+        have hlt : i < na.toNat := by bv_omega
         have hi8 : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i := by
           rw [bv64_mul8_toNat, hiToNat, Nat.mod_eq_of_lt (by omega),
             Nat.mul_div_right _ (by decide)]
@@ -109,7 +109,7 @@ public theorem bn_add_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
         have hstep := addc_limbs_step hSumInv (bv64_addc_eq va 0#64 carry)
         rwa [show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mul_zero, Nat.add_zero] at hstep
     · tactic =>
-        have hiEq : i = na.toNat := by c0_bv_omega
+        have hiEq : i = na.toNat := by bv_omega
         subst hiEq
         have hna8 : (na * 8#64).toNat / 8 = na.toNat := by
           rw [bv64_mul8_toNat, Nat.mod_eq_of_lt (by omega), Nat.mul_div_right _ (by decide)]
@@ -119,7 +119,7 @@ public theorem bn_add_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
         exact bn_add_one_exit hTrim 1#64 hna1Lt hnout hlenOut' hSumInv
           (by simp [hct]) hmPost hQ
     · tactic =>
-        have hiEq : i = na.toNat := by c0_bv_omega
+        have hiEq : i = na.toNat := by bv_omega
         subst hiEq
         have hna8 : (na * 8#64).toNat / 8 = na.toNat := by
           rw [bv64_mul8_toNat, Nat.mod_eq_of_lt (by omega), Nat.mul_div_right _ (by decide)]

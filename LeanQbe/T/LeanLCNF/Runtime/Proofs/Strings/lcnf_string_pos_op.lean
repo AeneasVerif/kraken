@@ -14,6 +14,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_mem_copy_bytes
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
@@ -74,29 +75,14 @@ private theorem rc1_nonneg : 0 ≤ (1#32 : BitVec 32).toInt := by decide
 private theorem bv64_sext1_toNat : (BitVec.signExtend 64 1#32).toNat = 1 := rfl
 
 private theorem bv64_ne_of_lt {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hlt : a < b) :
-    BitVec.ofNat 64 a ≠ BitVec.ofNat 64 b := by
-  intro h
-  have ht := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at ht
-  omega
+    BitVec.ofNat 64 a ≠ BitVec.ofNat 64 b := by bv_omega
 
-private theorem bv64_1_ne_0 : (1#64 : BitVec 64) ≠ 0#64 :=
-  (bv64_ne_of_lt (by omega) (by omega) (by omega)).symm
-
-private theorem bv64_2_ne_0 : (2#64 : BitVec 64) ≠ 0#64 :=
-  (bv64_ne_of_lt (by omega) (by omega) (by omega)).symm
-
-private theorem bv64_2_ne_1 : (2#64 : BitVec 64) ≠ 1#64 :=
-  (bv64_ne_of_lt (by omega) (by omega) (by omega)).symm
-
-private theorem bv64_4_ne_0 : (4#64 : BitVec 64) ≠ 0#64 :=
-  (bv64_ne_of_lt (by omega) (by omega) (by omega)).symm
-
-private theorem bv64_4_ne_1 : (4#64 : BitVec 64) ≠ 1#64 :=
-  (bv64_ne_of_lt (by omega) (by omega) (by omega)).symm
-
-private theorem bv64_4_ne_2 : (4#64 : BitVec 64) ≠ 2#64 :=
-  (bv64_ne_of_lt (by omega) (by omega) (by omega)).symm
+private theorem bv64_1_ne_0 : (1#64 : BitVec 64) ≠ 0#64 := by decide
+private theorem bv64_2_ne_0 : (2#64 : BitVec 64) ≠ 0#64 := by decide
+private theorem bv64_2_ne_1 : (2#64 : BitVec 64) ≠ 1#64 := by decide
+private theorem bv64_4_ne_0 : (4#64 : BitVec 64) ≠ 0#64 := by decide
+private theorem bv64_4_ne_1 : (4#64 : BitVec 64) ≠ 1#64 := by decide
+private theorem bv64_4_ne_2 : (4#64 : BitVec 64) ≠ 2#64 := by decide
 
 private theorem bv64_5_ne_0 : (5#64 : BitVec 64) ≠ 0#64 :=
   (bv64_ne_of_lt (by omega) (by omega) (by omega)).symm
@@ -667,8 +653,7 @@ private theorem posOp3_count_loop_wp {Γ : Env}
       rw [hcnt0, Nat.add_zero] at hcntEq
       have hcntLt : utf8CountFrom (bs.take e) b < 2 ^ 64 := hcntEq ▸ nlen.isLt
       have hnlenBv : nlen = BitVec.ofNat 64 (utf8CountFrom (bs.take e) b) := by
-        apply BitVec.eq_of_toNat_eq
-        rw [← hcntEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt nlen.isLt]
+        rw [← hcntEq]; bv_omega
       subst hnlenBv
       rw [hposE]
       exact hk hcntLt
@@ -1023,10 +1008,9 @@ private theorem lcnf_string_pos_op4_wp {Γ : Env}
       rw [strPosOpVal_op4, ite_eq_right ha1, dite_eq_left hlt] at hspec
       try rw [bv64_ushiftRight_sext1]
       have hbvEq : BitVec.ofNat 8 bs[(idxV >>> 1).toNat].toNat =
-          bs[(idxV >>> 1).toNat].toBitVec := by
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_ofNat, UInt8.toNat_toBitVec]
-        exact Nat.mod_eq_of_lt bs[(idxV >>> 1).toNat].toBitVec.isLt
+          bs[(idxV >>> 1).toNat].toBitVec :=
+        BitVec.eq_of_toNat_eq
+          (by rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt bs[(idxV >>> 1).toNat].toBitVec.isLt)
       rwa [hbvEq]
 
 private theorem lcnf_string_pos_op5_wp {Γ : Env}
@@ -1074,7 +1058,7 @@ private theorem lcnf_string_pos_op5_wp {Γ : Env}
         rwa [strPosOpVal_op5, ite_eq_right ha1, ite_eq_right hng, dite_eq_right hnl] at hsp
       · try rw [bv64_ushiftRight_sext1] at hc
         have hne : (idxV >>> 1).toNat ≠ bs.length := by
-          intro he; apply hc; apply BitVec.eq_of_toNat_eq; rw [he, hszTo]
+          intro he; apply hc; rw [← hszTo] at he; bv_omega
         have hlt : (idxV >>> 1).toNat < bs.length :=
           Nat.lt_of_le_of_ne (Nat.not_lt.mp hng) hne
         apply wp_load_of (by
@@ -1084,20 +1068,14 @@ private theorem lcnf_string_pos_op5_wp {Γ : Env}
               (Nat.le_of_lt hsz64))
         r2b_to_group
         c0_step
-        · have hmNe : (bs[(idxV >>> 1).toNat].toNat &&& 0xc0) ≠ 0x80 := by
-            rw [show (192 : BitVec 64) = 192#64 from rfl,
-              show (128 : BitVec 64) = 128#64 from rfl] at hc
-            intro h0; apply hc; apply BitVec.eq_of_toNat_eq
-            rw [bv8_zext_mask_eq]; exact h0
+        · have hmNe : (bs[(idxV >>> 1).toNat].toNat &&& 0xc0) ≠ 0x80 :=
+            fun h0 => hc ((bv8_zext_mask_iff _ _ _).mpr h0)
           r2b_steps
           have hsp := hPost m (sep_cast hm (by ac_rfl))
           rwa [strPosOpVal_op5, ite_eq_right ha1, ite_eq_right hng, dite_eq_left hlt,
             ite_eq_left hmNe] at hsp
-        · have hmEq : (bs[(idxV >>> 1).toNat].toNat &&& 0xc0) = 0x80 := by
-            rw [show (192 : BitVec 64) = 192#64 from rfl,
-              show (128 : BitVec 64) = 128#64 from rfl] at hc
-            have htn := congrArg BitVec.toNat hc
-            rw [bv8_zext_mask_eq] at htn; exact htn
+        · have hmEq : (bs[(idxV >>> 1).toNat].toNat &&& 0xc0) = 0x80 :=
+            (bv8_zext_mask_iff _ (192 : BitVec 64) (128 : BitVec 64)).mp hc
           r2b_steps
           have hsp := hPost m (sep_cast hm (by ac_rfl))
           rw [strPosOpVal_op5, ite_eq_right ha1, ite_eq_right hng, dite_eq_left hlt,

@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `bn_shr` (`Runtime.Proofs.BigNum.bn_shr`)
@@ -116,7 +117,7 @@ public theorem bn_shr_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · tactic =>
-        have hleWs : na.toNat ≤ ws.toNat := by c0_bv_omega
+        have hleWs : na.toNat ≤ ws.toNat := by bv_omega
         have hltPow : limbsVal (aXs.take na.toNat) < 2 ^ (64 * ws.toNat + bs.toNat) :=
           Nat.lt_of_lt_of_le (limbsVal_take_lt_pow aXs na.toNat)
             (Nat.pow_le_pow_right (by omega) (by omega))
@@ -125,7 +126,7 @@ public theorem bn_shr_wp (Γ : Env)
         rw [hres0] at hQ
         exact hQ outXs m rfl (by simp [limbLenNat]) (by simp [limbLenNat]) hm
     · tactic =>
-        have hwsLtNa : ws.toNat < na.toNat := by c0_bv_omega
+        have hwsLtNa : ws.toNat < na.toNat := by bv_omega
         let nres := na.toNat - ws.toNat
         have hnresPos : 0 < nres := by dsimp [nres]; omega
         have hnresLeOut : nres ≤ outXs.length := by rcases houtOr with hle | hle <;> omega
@@ -171,14 +172,14 @@ public theorem bn_shr_wp (Γ : Env)
             hQ out1 m1 hout1Len (by rw [hout1Len] at hLenLe; exact hLenLe)
               hTakeEq (sep_unpick2_3 hmRestored)
     · tactic =>
-              have hwsLtNa : ws.toNat < na.toNat := by c0_bv_omega
+              have hwsLtNa : ws.toNat < na.toNat := by bv_omega
               let nres := na.toNat - ws.toNat
               have hnresPos : 0 < nres := by dsimp [nres]; omega
               have hnresLeOut : nres ≤ outXs.length := by rcases houtOr with hle | hle <;> omega
               have hnresLt64 : nres < 2 ^ 64 := by dsimp [nres]; omega
               have hsubEq : (na - ws).toNat = nres :=
                 BitVec.toNat_sub_of_le (Nat.le_of_lt hwsLtNa)
-              have hbsPos : 0 < bs.toNat := by c0_bv_omega
+              have hbsPos : 0 < bs.toNat := by bv_omega
               have hbsMod : bs.toNat % 64 = bs.toNat := Nat.mod_eq_of_lt hbs
               have hsub64Nat : (64#64 - bs).toNat = 64 - bs.toNat := by
                 rw [BitVec.toNat_sub_of_le (by change bs.toNat ≤ 64; omega)]; rfl
@@ -206,10 +207,10 @@ public theorem bn_shr_wp (Γ : Env)
                 · tactic =>
                     have hi1Lt : iNat + 1 < nres := by c0_bv_omega
                     have hwsi : (ws + BitVec.ofNat 64 iNat).toNat = ws.toNat + iNat := by
-                      c0_bv_omega
+                      bv_omega
                     have hwsi1 : (ws + BitVec.ofNat 64 iNat + 1#64).toNat =
                         ws.toNat + iNat + 1 := by
-                      c0_bv_omega
+                      bv_omega
                     have hi8 : (BitVec.ofNat 64 iNat * 8#64).toNat / 8 = iNat := by
                       rw [bv64_mul8_toNat, hiToNat, Nat.mod_eq_of_lt (by omega),
                         Nat.mul_div_right _ (by decide)]
@@ -233,7 +234,7 @@ public theorem bn_shr_wp (Γ : Env)
                     · rw [List.getElem_set_ne (by omega)]
                       exact hShrInv j (by omega) hja (by rw [List.length_set] at hjOut; exact hjOut)
                 · tactic =>
-                    have hiEqLast : iNat + 1 = nres := by c0_bv_omega
+                    have hiEqLast : iNat + 1 = nres := by bv_omega
                     have hresSub : (na - ws - 1#64).toNat = nres - 1 := by
                       rw [BitVec.toNat_sub_of_le
                         (by rw [BitVec.le_def, hsubEq]; change 1 ≤ nres; omega), hsubEq]; rfl

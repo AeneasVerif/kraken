@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `bn_int_len` (`Runtime.Proofs.BigNum.bn_int_len`)
@@ -39,7 +40,7 @@ public theorem bn_int_len_wp (Γ : Env) :
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hne : (a &&& 1#64) ≠ 0#64 := by c0_bv_omega
+        have hne : (a &&& 1#64) ≠ 0#64 := by bv_omega
         obtain ⟨hsm, rfl⟩ := intRep_small_of_odd hrep hne
         by_cases hv0 : val = 0
         · subst hv0
@@ -60,7 +61,7 @@ public theorem bn_int_len_wp (Γ : Env) :
           rw [hs1]
           sym => fsteps
     · ftactic =>
-        have hev : (a &&& 1#64) = 0#64 := by c0_bv_omega
+        have hev : (a &&& 1#64) = 0#64 := by bv_omega
         have hbig : ¬ (-2 ^ 62 ≤ val ∧ val < 2 ^ 62) := intRep_big_of_even hrep hev
         simp only [intRep, hbig, ↓reduceIte] at hrep
         obtain ⟨_, obj, hIn, haddr, hwf, htag, _, hsz, hpos, _, htrim, hval, _⟩ := hrep

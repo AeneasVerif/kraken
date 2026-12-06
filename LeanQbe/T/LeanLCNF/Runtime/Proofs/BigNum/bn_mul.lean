@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `bn_mul` (`Runtime.Proofs.BigNum.bn_mul`)
@@ -97,7 +98,7 @@ public theorem bn_mul_wp (Γ : Env)
     fsteps
     tactic =>
       dsimp only
-      have hsum : (na + nb).toNat = na.toNat + nb.toNat := by c0_bv_omega
+      have hsum : (na + nb).toNat = na.toNat + nb.toNat := by bv_omega
       refine bn_zero_call_wp hZero (by omega) (sep_pick3_4 hm) fun m0 hm0 => ?_
       let nsum := na.toNat + nb.toNat
       rw [hsum] at hm0
@@ -109,22 +110,22 @@ public theorem bn_mul_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         · tactic =>
-            have hna0 : na.toNat = 0 := by c0_bv_omega
+            have hna0 : na.toNat = 0 := by bv_omega
             have hprod0 : limbsVal (aXs.take na.toNat) * limbsVal (bXs.take nb.toNat) = 0 := by
               simp [hna0]
             rw [hprod0] at hQ
             exact hQ out0 m0 hout0Len (by simp [limbLenNat]) (by simp [limbLenNat])
               (sep_unpick3_4 hm0)
         · tactic =>
-            have hnb0 : nb.toNat = 0 := by c0_bv_omega
+            have hnb0 : nb.toNat = 0 := by bv_omega
             have hprod0 : limbsVal (aXs.take na.toNat) * limbsVal (bXs.take nb.toNat) = 0 := by
               simp [hnb0]
             rw [hprod0] at hQ
             exact hQ out0 m0 hout0Len (by simp [limbLenNat]) (by simp [limbLenNat])
               (sep_unpick3_4 hm0)
         · tactic =>
-            have hnaPos : 0 < na.toNat := by c0_bv_omega
-            have hnbPos : 0 < nb.toNat := by c0_bv_omega
+            have hnaPos : 0 < na.toNat := by bv_omega
+            have hnbPos : 0 < nb.toNat := by bv_omega
             refine wp_cursor_up_loop 0 na.toNat na.isLt (α := List (BitVec 64))
               (fun iNat outXs' mL => outXs'.length = outXs.length ∧
                 (∀ k (hk : k < nsum), iNat + nb.toNat ≤ k → ∀ (hko : k < outXs'.length),
@@ -150,7 +151,7 @@ public theorem bn_mul_wp (Γ : Env)
             sym =>
               fsteps_nogrp
               · tactic =>
-                  have hltNa : iNat < na.toNat := by c0_bv_omega
+                  have hltNa : iNat < na.toNat := by bv_omega
                   have hi8 : (BitVec.ofNat 64 iNat * 8#64).toNat / 8 = iNat := by
                     rw [bv64_mul8_toNat, hiToNat, Nat.mod_eq_of_lt (by omega),
                       Nat.mul_div_right _ (by decide)]
@@ -178,13 +179,13 @@ public theorem bn_mul_wp (Γ : Env)
                   sym =>
                     fsteps_nogrp
                     · tactic =>
-                        have hltNb : jNat < nb.toNat := by c0_bv_omega
+                        have hltNb : jNat < nb.toNat := by bv_omega
                         have hj8 : (BitVec.ofNat 64 jNat * 8#64).toNat / 8 = jNat := by
                           rw [bv64_mul8_toNat, hjToNat, Nat.mod_eq_of_lt (by omega),
                             Nat.mul_div_right _ (by decide)]
                         have hijEq : (BitVec.ofNat 64 iNat + BitVec.ofNat 64 jNat).toNat =
                             iNat + jNat := by
-                          c0_bv_omega
+                          bv_omega
                         have hij8 :
                             ((BitVec.ofNat 64 iNat + BitVec.ofNat 64 jNat) * 8#64).toNat / 8 =
                               iNat + jNat := by
@@ -258,10 +259,10 @@ public theorem bn_mul_wp (Γ : Env)
                                 exact hJc1 (0#64, ()) mPost
                                   ⟨by rw [hc1Eq, decide_eq_false (by assumption)]; rfl, rfl⟩
                     · tactic =>
-                        have hjEqNb : jNat = nb.toNat := by c0_bv_omega
+                        have hjEqNb : jNat = nb.toNat := by bv_omega
                         subst hjEqNb
                         have inbToNat : (BitVec.ofNat 64 iNat + nb).toNat = iNat + nb.toNat := by
-                          c0_bv_omega
+                          bv_omega
                         have hinb8 : ((BitVec.ofNat 64 iNat + nb) * 8#64).toNat / 8 =
                             iNat + nb.toNat := by
                           rw [bv64_mul8_toNat, inbToNat, Nat.mod_eq_of_lt (by omega),
@@ -281,7 +282,7 @@ public theorem bn_mul_wp (Γ : Env)
                               limbsVal_take_succ (Nat.lt_of_lt_of_le hltNa hna)]
                             dsimp [av]; rw [← Nat.mul_assoc, ← Nat.add_mul]
               · tactic =>
-                  have hiEqNa : iNat = na.toNat := by c0_bv_omega
+                  have hiEqNa : iNat = na.toNat := by bv_omega
                   subst hiEqNa
                   sym =>
                     fsteps

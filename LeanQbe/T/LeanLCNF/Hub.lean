@@ -132,6 +132,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.ContainersNv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.FfiNv
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtNv

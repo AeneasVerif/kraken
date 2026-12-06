@@ -11,6 +11,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc
@@ -61,14 +62,9 @@ public theorem bv64_toNat_ofNat_lt {n : Nat} (hn : n < 2 ^ 64) :
   simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
 
 public theorem bv64_mul8_ofNat (k : Nat) :
-    (8 : BitVec 64) * BitVec.ofNat 64 k = BitVec.ofNat 64 (8 * k) := by
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_mod]
+    (8 : BitVec 64) * BitVec.ofNat 64 k = BitVec.ofNat 64 (8 * k) := by bv_omega
 
-public theorem bv64_add16_assoc (a : BitVec 64) : (a + 8#64) + 8#64 = a + 16#64 := by
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.add_mod]
-  omega
+public theorem bv64_add16_assoc (a : BitVec 64) : (a + 8#64) + 8#64 = a + 16#64 := by bv_omega
 
 public theorem bv_box_u8_eq (b : UInt8) :
     ((BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat) <<< (BitVec.signExtend 64 1#32)) ||| 1#64) =
@@ -379,10 +375,7 @@ public theorem store_array64_snoc_step {arr : BitVec 64} {len : Nat}
     framecalc [-FC.cell64_eq_bytes, -FC.region_open]
   have hptr : ((arr + 24#64) + BitVec.ofNat 64 (8 * filled.length)) + 8#64 =
       (arr + 24#64) + BitVec.ofNat 64 (8 * (filled ++ [v]).length) := by
-    rw [BitVec.add_assoc]
-    congr 1
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mul_add]
+    simp [List.length_append]; bv_omega
   have hrem : 8 * (len - filled.length) - 8 = 8 * (len - (filled ++ [v]).length) := by
     simp; omega
   rw [hptr, hrem] at h1
@@ -626,10 +619,8 @@ public theorem lcnfObjHeader_add_nat (o : LcnfObj) (hwf : o.Wf) (d : Nat)
       rw [(bv32_toNat_of_nonneg o1.rc hnonneg).2]
       exact Int.ofNat_lt.mpr ho1RcLt
     have hadd1 := lcnfObjHeader_add1 o1 ho1Wf ho1IntLt
-    have hsucc64 : BitVec.ofNat 64 (d + 1) = BitVec.ofNat 64 d + 1#64 := by
-      apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]
-    have hsucc32 : BitVec.ofNat 32 (d + 1) = BitVec.ofNat 32 d + 1#32 := by
-      apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+    have hsucc64 : BitVec.ofNat 64 (d + 1) = BitVec.ofNat 64 d + 1#64 := by bv_omega
+    have hsucc32 : BitVec.ofNat 32 (d + 1) = BitVec.ofNat 32 d + 1#32 := by bv_omega
     have hdrEq : o.header + BitVec.ofNat 64 (d + 1) =
         (o.withRc (o.rc + BitVec.ofNat 32 (d + 1))).header := by
       rw [hsucc64, ← BitVec.add_assoc, hd]

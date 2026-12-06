@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `bn_trim` (`Runtime.Proofs.BigNum.bn_trim`)
@@ -52,7 +53,7 @@ public theorem bn_trim_wp (Γ : Env) :
     · ftactic => rcases hi with ⟨rfl, hle, htrim⟩
       fsteps_nogrp
       · ftactic =>
-          have hi0 : 0 < i.toNat := by c0_bv_omega
+          have hi0 : 0 < i.toNat := by bv_omega
           have hce : (2 ^ 64 - 1 % 2 ^ 64 + i.toNat) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 =
               i.toNat - 1 := by omega
           have hne : xs[i.toNat - 1] ≠ 0#64 := by
@@ -69,13 +70,13 @@ public theorem bn_trim_wp (Γ : Env) :
             rw [← htrim, htr]; apply BitVec.eq_of_toNat_eq; simp
           rw [heq]; exact hQ
       · ftactic =>
-          have hi0 : 0 < i.toNat := by c0_bv_omega
+          have hi0 : 0 < i.toNat := by bv_omega
           have h1 : (1 : BitVec 64).toNat = 1 := rfl
           rw [BitVec.toNat_sub, h1]
           have := i.isLt
           omega
       · ftactic =>
-          have hi0 : 0 < i.toNat := by c0_bv_omega
+          have hi0 : 0 < i.toNat := by bv_omega
           have h1 : (1 : BitVec 64).toNat = 1 := rfl
           have hsub : (i - 1).toNat = i.toNat - 1 := by
             rw [BitVec.toNat_sub, h1]; have := i.isLt; omega
@@ -99,7 +100,7 @@ public theorem bn_trim_wp (Γ : Env) :
             exact hstep.symm.trans htrim'
           exact ⟨rfl, by dsimp only; rw [hsub]; omega, by dsimp only; rw [hsub]; exact htr⟩
       · ftactic =>
-          have hi0 : i.toNat = 0 := by c0_bv_omega
+          have hi0 : i.toNat = 0 := by bv_omega
           have heq : i = BitVec.ofNat 64 (trimLenLoop xs n.toNat) := by
             rw [← htrim, hi0]
             apply BitVec.eq_of_toNat_eq

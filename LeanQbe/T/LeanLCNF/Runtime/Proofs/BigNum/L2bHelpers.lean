@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # Shared Multi-Limb Helpers for `L2b` (`Runtime.Proofs.BigNum.L2bHelpers`)
@@ -542,8 +543,7 @@ public theorem wp_cursor_down_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   have hiToNat : (BitVec.ofNat 64 i).toNat = i := ArrayCursorInv.toNat_ofNat_lt hiLt64
   refine hstep J i a mL hiLe hiLt64 hiToNat hinv fun i' a' m' hpred hinv' => ?_
   subst hpred
-  have hsub : BitVec.ofNat 64 (i' + 1) - (1 : BitVec 64) = BitVec.ofNat 64 i' := by
-    apply BitVec.eq_of_toNat_eq; c0_bv_omega
+  have hsub : BitVec.ofNat 64 (i' + 1) - (1 : BitVec 64) = BitVec.ofNat 64 i' := by bv_omega
   rw [hsub]
   refine hRec (BitVec.ofNat 64 i', ()) m' ?_ ⟨i', a', by omega, rfl, hinv'⟩
   show (BitVec.ofNat 64 i').toNat < (BitVec.ofNat 64 (i' + 1)).toNat
@@ -576,8 +576,7 @@ public theorem wp_pair_down_loop {Γ : Env} {rs : List Ty} {t0 : Ty} {Q : Post r
   have hiToNat : (BitVec.ofNat 64 i).toNat = i := ArrayCursorInv.toNat_ofNat_lt hiLt64
   refine hstep J i v a mL hiLe hiLt64 hiToNat hinv fun i' v' a' m' hpred hinv' => ?_
   subst hpred
-  have hsub : BitVec.ofNat 64 (i' + 1) - (1 : BitVec 64) = BitVec.ofNat 64 i' := by
-    apply BitVec.eq_of_toNat_eq; c0_bv_omega
+  have hsub : BitVec.ofNat 64 (i' + 1) - (1 : BitVec 64) = BitVec.ofNat 64 i' := by bv_omega
   rw [hsub]
   refine hRec (v', BitVec.ofNat 64 i', ()) m' ?_ ⟨i', v', a', by omega, rfl, rfl, hinv'⟩
   show (BitVec.ofNat 64 i').toNat < (BitVec.ofNat 64 (i' + 1)).toNat

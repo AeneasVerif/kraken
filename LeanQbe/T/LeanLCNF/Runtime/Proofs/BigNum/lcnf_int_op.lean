@@ -13,6 +13,8 @@ import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # WP Soundness Proof for `lcnf_int_op` (`Runtime.Proofs.BigNum.lcnf_int_op`)
@@ -46,125 +48,118 @@ public theorem lcnf_int_op_wp (Γ : Env)
     rw [wp_ret]
     rfl
   dsimp only [Func.wp, lcnf_int_op, lcnf_int_op_body]
-  refine wp_join_group
-    (fun _ m' => m' = m ∧ op.toNat ∈ [1, 2, 3, 9, 13, 16]) ?_ ?_
-  · rintro J_conv ⟨⟩ m' ⟨rfl, hop⟩
+  fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∈ [1, 2, 3, 9, 13, 16])
+  · next m' hm' =>
+    rcases hm' with ⟨hm', hop⟩
+    subst m'
     simp only [hop, ↓reduceIte] at hOp
-    simp only [Blocks.get]
     refine wp_call_of_spec (Arg.var rt, Arg.var op, Arg.var a, ()) _ (hConv _ _ _ _ ?_)
     dsimp only [vals, Arg.val]
     rw [hQeq]
     exact lcnfIntConvSpec_xfree _ _ _ _ _ hOp
-  · intro J_conv hJ_conv
-    sym =>
+  · sym =>
       fsteps_nogrp
       · ftactic =>
-          have hop : op.toNat = 1 := by c0_bv_omega
+          have hop : op.toNat = 1 := by bv_omega
           exact ⟨rfl, by simp [hop]⟩
       · ftactic =>
-          have hop : op.toNat = 2 := by c0_bv_omega
+          have hop : op.toNat = 2 := by bv_omega
           exact ⟨rfl, by simp [hop]⟩
       · ftactic =>
-          have hop : op.toNat = 3 := by c0_bv_omega
+          have hop : op.toNat = 3 := by bv_omega
           exact ⟨rfl, by simp [hop]⟩
       · ftactic =>
-          have hop : op.toNat = 9 := by c0_bv_omega
+          have hop : op.toNat = 9 := by bv_omega
           exact ⟨rfl, by simp [hop]⟩
       · ftactic =>
-          have hop : op.toNat = 13 := by c0_bv_omega
+          have hop : op.toNat = 13 := by bv_omega
           exact ⟨rfl, by simp [hop]⟩
       · ftactic =>
-          have hop : op.toNat = 16 := by c0_bv_omega
+          have hop : op.toNat = 16 := by bv_omega
           exact ⟨rfl, by simp [hop]⟩
       · ftactic =>
-          have hne1 : op.toNat ≠ 1 := by c0_bv_omega
-          have hne2 : op.toNat ≠ 2 := by c0_bv_omega
-          have hne3 : op.toNat ≠ 3 := by c0_bv_omega
-          have hne9 : op.toNat ≠ 9 := by c0_bv_omega
-          have hne13 : op.toNat ≠ 13 := by c0_bv_omega
-          have hne16 : op.toNat ≠ 16 := by c0_bv_omega
+          have hne1 : op.toNat ≠ 1 := by bv_omega
+          have hne2 : op.toNat ≠ 2 := by bv_omega
+          have hne3 : op.toNat ≠ 3 := by bv_omega
+          have hne9 : op.toNat ≠ 9 := by bv_omega
+          have hne13 : op.toNat ≠ 13 := by bv_omega
+          have hne16 : op.toNat ≠ 16 := by bv_omega
           have hnotConv : op.toNat ∉ [1, 2, 3, 9, 13, 16] := by
             simp [hne1, hne2, hne3, hne9, hne13, hne16]
           simp only [hnotConv, ↓reduceIte] at hOp
-          refine wp_join_group
-            (fun _ m' => m' = m ∧ op.toNat ∈ [4, 5, 10, 11, 12]) ?_ ?_
-          · rintro J_add ⟨⟩ m' ⟨hm', hop⟩
-            rw [hm']
+          fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∈ [4, 5, 10, 11, 12])
+          · next m' hm' =>
+            rcases hm' with ⟨hm', hop⟩
+            subst m'
             simp only [hop, ↓reduceIte] at hOp
-            simp only [Blocks.get]
             refine wp_call_of_spec (as := [i64, i64, i64, i64])
               (Arg.var rt, Arg.var op, Arg.var a, Arg.var b, ()) _ ?_
             dsimp only [vals, Arg.val]
             rw [hQeq]
             exact hAddSub _ _ _ _ (lcnfIntAddSubCmpSpec_xfree _ _ _ _ _ hOp)
-          · intro J_add hJ_add
-            sym =>
+          · sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hop : op.toNat = 4 := by c0_bv_omega
+                  have hop : op.toNat = 4 := by bv_omega
                   exact ⟨rfl, by simp [hop]⟩
               · ftactic =>
-                  have hop : op.toNat = 5 := by c0_bv_omega
+                  have hop : op.toNat = 5 := by bv_omega
                   exact ⟨rfl, by simp [hop]⟩
               · ftactic =>
-                  have hne4 : op.toNat ≠ 4 := by c0_bv_omega
-                  have hne5 : op.toNat ≠ 5 := by c0_bv_omega
-                  refine wp_join_group
-                    (fun _ m' => m' = m ∧ op.toNat ∉ [4, 5, 10, 11, 12]) ?_ ?_
-                  · rintro J_else ⟨⟩ m1 ⟨hm1, hnotAdd⟩
-                    rw [hm1]
+                  have hne4 : op.toNat ≠ 4 := by bv_omega
+                  have hne5 : op.toNat ≠ 5 := by bv_omega
+                  fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∉ [4, 5, 10, 11, 12])
+                  · next m1 hm1 =>
+                    rcases hm1 with ⟨hm1, hnotAdd⟩
+                    subst m1
                     simp only [hnotAdd, ↓reduceIte] at hOp
-                    simp only [Blocks.get]
-                    refine wp_join_group
-                      (fun _ m' => m' = m ∧ op.toNat ∈ [6, 7, 8, 14, 15]) ?_ ?_
-                    · rintro J_mul ⟨⟩ m2 ⟨hm2, hop⟩
-                      rw [hm2]
+                    fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∈ [6, 7, 8, 14, 15])
+                    · next m2 hm2 =>
+                      rcases hm2 with ⟨hm2, hop⟩
+                      subst m2
                       simp only [hop, ↓reduceIte] at hOp
-                      simp only [Blocks.get]
                       refine wp_call_of_spec (as := [i64, i64, i64, i64])
                         (Arg.var rt, Arg.var op, Arg.var a, Arg.var b, ()) _ ?_
                       dsimp only [vals, Arg.val]
                       rw [hQeq]
                       exact hMulDiv _ _ _ _ (lcnfIntMulDivSpec_xfree _ _ _ _ _ hOp)
-                    · intro J_mul hJ_mul
-                      sym =>
+                    · sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            have hop : op.toNat = 6 := by c0_bv_omega
+                            have hop : op.toNat = 6 := by bv_omega
                             exact ⟨rfl, by simp [hop]⟩
                         · ftactic =>
-                            have hop : op.toNat = 7 := by c0_bv_omega
+                            have hop : op.toNat = 7 := by bv_omega
                             exact ⟨rfl, by simp [hop]⟩
                         · ftactic =>
-                            have hop : op.toNat = 8 := by c0_bv_omega
+                            have hop : op.toNat = 8 := by bv_omega
                             exact ⟨rfl, by simp [hop]⟩
                         · ftactic =>
-                            have hop : op.toNat = 14 := by c0_bv_omega
+                            have hop : op.toNat = 14 := by bv_omega
                             exact ⟨rfl, by simp [hop]⟩
                         · ftactic =>
-                            have hop : op.toNat = 15 := by c0_bv_omega
+                            have hop : op.toNat = 15 := by bv_omega
                             exact ⟨rfl, by simp [hop]⟩
                         · ftactic =>
-                            have hne6 : op.toNat ≠ 6 := by c0_bv_omega
-                            have hne7 : op.toNat ≠ 7 := by c0_bv_omega
-                            have hne8 : op.toNat ≠ 8 := by c0_bv_omega
-                            have hne14 : op.toNat ≠ 14 := by c0_bv_omega
-                            have hne15 : op.toNat ≠ 15 := by c0_bv_omega
+                            have hne6 : op.toNat ≠ 6 := by bv_omega
+                            have hne7 : op.toNat ≠ 7 := by bv_omega
+                            have hne8 : op.toNat ≠ 8 := by bv_omega
+                            have hne14 : op.toNat ≠ 14 := by bv_omega
+                            have hne15 : op.toNat ≠ 15 := by bv_omega
                             have hnotMul : op.toNat ∉ [6, 7, 8, 14, 15] := by
                               simp [hne6, hne7, hne8, hne14, hne15]
                             simp only [hnotMul, ↓reduceIte] at hOp
-                  · intro J_else hJ_else
-                    sym =>
+                  · sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have h10 : 10 ≤ op.toNat := by c0_bv_omega
-                          have h12 : op.toNat ≤ 12 := by c0_bv_omega
+                          have h10 : 10 ≤ op.toNat := by bv_omega
+                          have h12 : op.toNat ≤ 12 := by bv_omega
                           exact ⟨rfl, by simp; omega⟩
                       · ftactic =>
-                          have hgt12 : ¬ op.toNat ≤ 12 := by c0_bv_omega
+                          have hgt12 : ¬ op.toNat ≤ 12 := by bv_omega
                           exact ⟨rfl, by simp [hne4, hne5]; omega⟩
                       · ftactic =>
-                          have hlt10 : ¬ 10 ≤ op.toNat := by c0_bv_omega
+                          have hlt10 : ¬ 10 ≤ op.toNat := by bv_omega
                           exact ⟨rfl, by simp [hne4, hne5]; omega⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

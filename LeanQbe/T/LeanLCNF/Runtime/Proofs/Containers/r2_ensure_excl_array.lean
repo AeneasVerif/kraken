@@ -19,6 +19,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `r2_ensure_excl_array` (`Runtime.Proofs.Containers.r2_ensure_excl_array`)
@@ -245,13 +246,9 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
         · intro _ ⟨⟩ m3 hm3
           have hregAddr' : r + 24#64 + BitVec.ofNat 64 (8 * (i + 1)) =
               r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64 := by
-            apply BitVec.eq_of_toNat_eq
-            rw [BitVec.add_assoc, BitVec.add_assoc]
-            congr 1; apply BitVec.eq_of_toNat_eq
-            simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+            bv_omega
           have hregSz' : 8 * (newCap - (i + 1)) = 8 * (newCap - i) - 8 := by omega
-          have hbvAdd : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by
-            apply BitVec.eq_of_toNat_eq; simp
+          have hbvAdd : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by bv_omega
           have htake : arrObj.fields.take (i + 1) = arrObj.fields.take i ++ [elem] :=
             List.take_succ_eq_append_getElem hlt
           have hlenP : (arrObj.fields.take i).length = i := by simp [List.length_take]; omega
