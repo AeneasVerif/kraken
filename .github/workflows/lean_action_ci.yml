@@ -5,8 +5,18 @@ on:
   workflow_dispatch:
 
 jobs:
+  preflight:
+    name: Preflight & class0 static guards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Run preflight guards
+        run: bash scripts/preflight.sh HEAD~1
+
   build-core:
-    name: Build Kraken (as per lean-toolchain)
+    name: Build LeanQbe & Kraken defaultTargets (as per lean-toolchain)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

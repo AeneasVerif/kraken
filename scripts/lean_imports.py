@@ -25,6 +25,16 @@ DEFAULT_MAX_DECL_LOC = 450
 DEFAULT_MAX_PROOF_THM_LOC = DEFAULT_MAX_DECL_LOC
 
 PROOF_SHARD_PREFIXES: tuple[str, ...] = (
+    "LeanQbe/T/Examples/Kissat/Proofs/",
+    "LeanQbe/T/Examples/Bitblast/Proofs/",
+    "LeanQbe/T/Examples/Arisca/Proofs/",
+    "LeanQbe/T/Examples/Vibesat/Proofs/",
+    "LeanQbe/T/Examples/Cec/Proofs/",
+    "LeanQbe/T/Examples/Cec/FrontDoor/Proofs/",
+    "LeanQbe/T/Examples/Cec/Bmc/Proofs/",
+    "LeanQbe/T/Examples/Cec/Witness/Proofs/",
+    "LeanQbe/T/Examples/LratBytes/Proofs/",
+    # Legacy singular `Proof/` prefixes retained for guard tests & regression protection.
     "LeanQbe/T/Examples/Kissat/Proof/",
     "LeanQbe/T/Examples/Bitblast/Proof/",
     "LeanQbe/T/Examples/Arisca/Proof/",
@@ -545,7 +555,7 @@ def strip_lean_code(src: str) -> str:
 
 
 def is_proof_shard_path(rel_path: str) -> bool:
-    """Return True if `rel_path` is a P0-5 `*/Proof/` shard."""
+    """Return True if `rel_path` is a P0-5 `*/Proofs/` (or legacy `*/Proof/`) shard."""
     return rel_path.startswith(PROOF_SHARD_PREFIXES)
 
 
@@ -612,7 +622,7 @@ def check_tracked_local_imports(
     return errs
 
 
-def _pop_scope(scopes: list[tuple[str, str | None, bool, int]], end_name: str | None) -> None:
+def _pop_scope(scopes: list, end_name: str | None) -> None:
     """Pop matching Lean `namespace`/`section`/`mutual` scope(s) from stack."""
     if not scopes:
         return
@@ -622,6 +632,51 @@ def _pop_scope(scopes: list[tuple[str, str | None, bool, int]], end_name: str | 
                 del scopes[pos:]
                 return
     scopes.pop()
+
+
+def expand_braces(pattern: str) -> list[str]:
+    """Expand a single `{a,b}` brace group into concrete glob patterns."""
+    m = re.search(r"\{([^{}]+)\}", pattern)
+    if not m:
+        return [pattern]
+    prefix, suffix = pattern[: m.start()], pattern[m.end() :]
+    out: list[str] = []
+    for part in m.group(1).split(","):
+        out.extend(expand_braces(f"{prefix}{part}{suffix}"))
+    return out
+
+
+def check_headlines_static(root: Path) -> list[str]:
+    """Verify every `<Module> <Const>` in `scripts/headlines.d/*.txt` exists on disk & is unique."""
+    hdir = root / "scripts" / "headlines.d"
+    if not hdir.is_dir():
+        return []
+    errs: list[str] = []
+    seen: dict[tuple[str, str], str] = {}
+    for p in sorted(hdir.glob("*.txt")):
+        rel_h = p.relative_to(root).as_posix()
+        for lineno, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            s = raw.strip()
+            if not s or s.startswith("#"):
+                continue
+            parts = s.split()
+            if len(parts) != 2:
+                errs.append(f"{rel_h}:{lineno}: expected `<Module> <Const>`, got `{s}`")
+                continue
+            mod, const = parts
+            mod_path = root / mod_to_rel_path(mod)
+            if not mod_path.is_file():
+                errs.append(
+                    f"{rel_h}:{lineno}: missing module `{mod}` ({mod_to_rel_path(mod).as_posix()})"
+                )
+            key = (mod, const)
+            if key in seen:
+                errs.append(
+                    f"{rel_h}:{lineno}: duplicate headline `{mod} {const}` (also in {seen[key]})"
+                )
+            else:
+                seen[key] = f"{rel_h}:{lineno}"
+    return errs
 
 
 def audit_lean_source(

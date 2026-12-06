@@ -54,19 +54,16 @@ STATUS_BEFORE="$(git -C "$ROOT" status --porcelain --untracked-files=all)"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/bvdq-so-audit.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-LEAN_SCOPE=(
-  systemd-run --user --scope --quiet
-  --slice=leanqbe-builds.slice
-  -p "MemoryMax=${BVDQ_MEM_MAX:-16G}" -p MemorySwapMax=0 -p OOMPolicy=kill
-  env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "LEAN_NUM_THREADS=${BVDQ_THREADS:-2}"
-)
+# shellcheck source=../../scripts/common.sh
+source "$ROOT/scripts/common.sh"
 
-BVDQ_SCOPE=(
-  systemd-run --user --scope --quiet
-  --slice=leanqbe-builds.slice
-  -p "MemoryMax=${BVDQ_MEM_MAX:-16G}" -p MemorySwapMax=0 -p OOMPolicy=kill
+LEAN_SCOPE=()
+build_cgroup_cmd LEAN_SCOPE "${BVDQ_MEM_MAX:-16G}" "" leanqbe-builds.slice -- \
+  env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "LEAN_NUM_THREADS=${BVDQ_THREADS:-2}"
+
+BVDQ_SCOPE=()
+build_cgroup_cmd BVDQ_SCOPE "${BVDQ_MEM_MAX:-16G}" "" leanqbe-builds.slice -- \
   env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "LEAN_NUM_THREADS=${BVDQ_THREADS:-1}"
-)
 
 echo "== [1/6] Build LeanQbe binary_layout + PlanFidelity targets & bv_decide_qbe .so targets =="
 cd "$ROOT"
@@ -791,8 +788,7 @@ EOF
     if [ "$SKIP_ARM64" -eq 0 ]; then
       echo "== [--cec Arm64] Cross-emitting cec Arm64 + ld.lld -Bsymbolic + binary_layout_arm64! =="
       LEAN_LLD="$(lean --print-prefix)/bin/ld.lld"
-      (cd "$BVDQ_DIR" && timeout 600 "${BVDQ_SCOPE[@]}" lake build --wfail emit_cec_obj_arm64)
-      timeout 120 "$BVDQ_DIR/.lake/build/bin/emit_cec_obj_arm64" "$TMP_DIR/cec_arm64.o"
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_cec_obj.lean" --arch arm64 --dir "$BVDQ_DIR/c" "$TMP_DIR/cec_arm64.o")
       timeout 60 "$LEAN_LLD" -shared -Bsymbolic -o "$TMP_DIR/libcec_arm64.so" "$TMP_DIR/cec_arm64.o"
       (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_cec_asm_arm64.lean" "$TMP_DIR/cec_arm64_ref.s")
       ARM_CEC_REF=()

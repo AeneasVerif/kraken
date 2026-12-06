@@ -17,6 +17,12 @@ import json
 import sys
 from pathlib import Path
 
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from lean_imports import strip_lean_code as strip_comments_and_strings  # noqa: E402
+
 DEFAULT_ROOTS: tuple[str, ...] = (
     "LeanQbe/T/Examples/Kissat/Proofs",
     "LeanQbe/T/Examples/Cec/Proofs",
@@ -106,74 +112,6 @@ class DuplicateCluster:
     file_count: int
     occurrence_count: int
     occurrences: tuple[LemmaOccurrence, ...]
-
-
-def strip_comments_and_strings(src: str) -> str:
-    """Strip `--` line comments, nested `/- ... -/` block comments, and string/char
-    literals while preserving exact newline structure."""
-    out: list[str] = []
-    n = len(src)
-    i = 0
-    block_depth = 0
-    while i < n:
-        ch = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
-        if block_depth > 0:
-            if ch == "/" and nxt == "-":
-                block_depth += 1
-                out.append("  ")
-                i += 2
-            elif ch == "-" and nxt == "/":
-                block_depth -= 1
-                out.append("  ")
-                i += 2
-            else:
-                out.append("\n" if ch == "\n" else " ")
-                i += 1
-            continue
-        if ch == "/" and nxt == "-":
-            block_depth = 1
-            out.append("  ")
-            i += 2
-            continue
-        if ch == "-" and nxt == "-":
-            while i < n and src[i] != "\n":
-                out.append(" ")
-                i += 1
-            continue
-        if ch == '"':
-            out.append('""')
-            i += 1
-            while i < n:
-                c = src[i]
-                if c == "\\" and i + 1 < n:
-                    out.append("\n" if src[i + 1] == "\n" else "")
-                    i += 2
-                    continue
-                if c == '"':
-                    i += 1
-                    break
-                if c == "\n":
-                    out.append("\n")
-                i += 1
-            continue
-        if ch == "'" and i + 1 < n and not (src[i + 1].isspace()):
-            # Heuristic for Lean char literals `'a'` or `'\n'`, avoiding type primes `α'`.
-            if src[i + 1] == "\\":
-                end = i + 2
-                while end < n and src[end] != "'" and src[end] != "\n":
-                    end += 1
-                if end < n and src[end] == "'":
-                    out.append(" '' ")
-                    i = end + 1
-                    continue
-            elif i + 2 < n and src[i + 2] == "'" and src[i + 1] != "'":
-                out.append(" '' ")
-                i += 3
-                continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
 
 
 def _is_ident_start(ch: str) -> bool:

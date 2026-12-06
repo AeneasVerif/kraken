@@ -1,6 +1,7 @@
 module
 
 public import Std.Sync.Mutex
+public import BvDecideQbe.FFIUtil
 
 /-!
 # Header-Free Inline FFI Bindings & Reusable Arena for Verified CEC (`bv_decide_qbe.cec`)
@@ -63,12 +64,12 @@ structure CecArena where
   deriving Inhabited
 
 /-- Allocate an unzeroed scratch `ByteArray` of `n` bytes (lazy page commit). -/
-@[extern c inline "lean_alloc_sarray(1, #1, #1)"]
-opaque allocWorkBuf (n : USize) : ByteArray
+abbrev allocWorkBuf (n : USize) : ByteArray :=
+  BvDecideQbe.FFIUtil.allocWorkBuf n
 
 /-- Return the raw data pointer address of `buf` (for reuse/exclusivity testing). -/
-@[extern c inline "lean_io_result_mk_ok(lean_box_usize((size_t)lean_sarray_cptr(#1)))"]
-opaque byteArrayPtr (buf : @& ByteArray) : IO USize
+abbrev byteArrayPtr (buf : @& ByteArray) : IO USize :=
+  BvDecideQbe.FFIUtil.byteArrayPtr buf
 
 /-- Header-free `@[extern c inline]` call to verified `cec_check_bytes`:
 - 3-way pointer alias isolation across `prob` (`#1`), `hints` (`#2`), and `work` (`#3`).

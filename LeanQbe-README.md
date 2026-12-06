@@ -31,8 +31,8 @@ base (Kraken's ISA model, input parsers, the C0 elaborator, linker and OS loader
   Collatz checker, prove it, compile it, and run the compiled code from inside a proof
   (native, verified interpreter, or pure kernel reduction).
 - [examples/native_cec](examples/native_cec/README.md) — in-process verified combinational and
-  sequential equivalence checking (`556`-fn `Cec` & `577`-fn `CecFrontDoor`) executed natively via
-  `runExec` (with verified QBE interpreter fallback).
+  sequential equivalence checking (`556`-fn `Cec` & `576`-fn `CecFrontDoor` / `577`-fn
+  `NativeCecFd`) executed natively via `runExec` (with verified QBE interpreter fallback).
 - [examples/wordloop](examples/wordloop/README.md) — a small (~800-line core) toy language with a
   program logic and a verified interpreter: one style of language formalization, end to end.
 - [examples/wordloop_qbe](examples/wordloop_qbe/README.md) — WordLoop compiled soundly to
@@ -635,6 +635,11 @@ claim entries):
 - **Bytes for the flagship certificates:** promoting the `Cec`/`CecFrontDoor` `byteSem`
   realizations into `Claims/{X64,Arm64}/ByteSem.lean` and realizing `KissatFidelity` on host-free
   `byteSem`.
+- **Remaining relocatability coverage:** extending the landed determinism & relocatability
+  claims ([Core/Determinism](LeanQbe/Claims/Core/Determinism.lean),
+  [X64/Determinism](LeanQbe/Claims/X64/Determinism.lean),
+  [Arm64/Determinism](LeanQbe/Claims/Arm64/Determinism.lean)) to full `454/454` Kissat `DetReloc`
+  (from `453/454`) and native `byteSem` execution.
 - **Tactics without conclusion axioms:** routing `bv_decide_qbe` / `arisca_wasm_decide` through
   `runExec` (`Native.Spec` + `Std3Guard`), and materializing the remaining shipped Wasm guests as
   kernel certificates (`baCert`, `CecHybrid`, `Vibesat`).

@@ -116,6 +116,28 @@ def main (args : List String) : IO Unit := do
     let segs := LeanQbeTest.T.KissatOracleSegs.kissatSegSpecs.map fun (nm, sm, fs) =>
       { name := nm, srcMod := sm, fns := fs }
     runKissatOracle x64Cfg rest LeanQbe.T.Examples.Kissat.Src.InlPolicy.kissatInlPolicy segs
+  | "kissat-plans" =>
+    let outDir : System.FilePath := rest.headD ".lake/kissat-oracle"
+    let baseNs := "LeanQbe.T.Examples.Kissat.Build"
+    let segs := LeanQbeTest.T.KissatOracleSegs.kissatSegSpecs.map fun (nm, sm, fs) =>
+      { name := nm, srcMod := sm, fns := fs }
+    let (_, infos) := computeSegPlans
+      LeanQbe.T.Examples.Kissat.Src.InlPolicy.kissatInlPolicy segs
+    IO.FS.createDirAll (outDir / "Oracle")
+    for info in infos do
+      let planSrc := renderPlanOracleLean s!"{baseNs}.Oracle.{info.seg.name}" info.plan
+      IO.FS.writeFile (outDir / "Oracle" / s!"{info.seg.name}.lean") planSrc
+      if !info.exportNames.isEmpty then
+        let expFlats := info.inlinedFlats.filter fun tf => info.exportNames.contains tf.name
+        let expDir := outDir / "Inl" / info.seg.name
+        IO.FS.createDirAll expDir
+        let expSrc := renderExportsLean s!"{baseNs}.Inl.{info.seg.name}.Exports" expFlats
+        IO.FS.writeFile (expDir / "Exports.lean") expSrc
+    let mfJson :=
+      formatManifestJson baseNs "LeanQbe.T.Examples.Kissat.Src.Full" "kissatModule" infos
+    IO.FS.writeFile (outDir / "manifest.json") mfJson
+    let totalExp := infos.foldl (fun a i => a + i.exportNames.length) 0
+    IO.println s!"KissatOracle: wrote {infos.length} plans, {totalExp} exports -> {outDir}"
   | "kissat-plain" =>
     runKissatPlainOracle x64Cfg rest LeanQbe.T.Examples.Kissat.Plain.plainFns
   | other => throw (IO.userError s!"unknown target '{other}'")

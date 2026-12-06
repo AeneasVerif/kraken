@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Build the standalone `lrat_check` CLI wrapper around `lrat_check_bytes`.
 # Usage:
-#   tool/build_lrat_check.sh [--qbe] [--rebuild] [--out <path>]
+#   tools/lrat/build_lrat_check.sh [--qbe] [--rebuild] [--out <path>]
 #
 # By default, emits `lrat_bytes.s` via `.lake/build/bin/leanqbe lrat_bytes` (building
-# `leanqbe` first if missing or `--rebuild` is given) and compiles `tool/lrat_check.rs`
+# `leanqbe` first if missing or `--rebuild` is given) and compiles `tools/lrat/lrat_check.rs`
 # with `rustc --edition 2021 -O` into `.lake/build/bin/lrat_check`.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CALLER_PWD="$PWD"
 
 USE_QBE="${USE_QBE:-0}"
@@ -23,7 +23,7 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "missing path after --out" >&2; exit 2; }
       OUT="$2"; shift 2 ;;
     -h|--help)
-      echo "usage: tool/build_lrat_check.sh [--qbe] [--rebuild] [--out <path>]"
+      echo "usage: tools/lrat/build_lrat_check.sh [--qbe] [--rebuild] [--out <path>]"
       exit 0 ;;
     *)
       echo "unknown argument: $1" >&2; exit 2 ;;
@@ -61,5 +61,5 @@ fi
 timeout 60 cc -c "$TMP/lrat_bytes.s" -o "$TMP/lrat_bytes.o"
 mkdir -p "$(dirname "$OUT")"
 timeout 120 rustc --edition 2021 -O -C link-arg="$TMP/lrat_bytes.o" \
-  "$ROOT/tool/lrat_check.rs" -o "$OUT"
+  "$ROOT/tools/lrat/lrat_check.rs" -o "$OUT"
 echo "built $OUT"

@@ -90,6 +90,9 @@ INFRA_PREFIXES: tuple[str, ...] = (
     "bench/",
     "docs/",
     "tool/",
+    "tools/",
+    "bv_decide_qbe/",
+    "examples/",
     ".github/",
 )
 TOP_HUB_FILES: frozenset[str] = frozenset(f"{m}.lean" for m in ROOT_LIBS)

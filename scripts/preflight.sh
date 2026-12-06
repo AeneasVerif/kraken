@@ -66,23 +66,20 @@ fi
 
 echo "== preflight: 1c. large-file git-history guard (<1s) =="
 timeout 15 python3 -B - "$BASE" "$ROOT" <<'PY'
-import subprocess
 import sys
 from pathlib import Path
 
 base = sys.argv[1]
 root = Path(sys.argv[2]).resolve()
+sys.path.insert(0, str(root / "scripts"))
+from lean_imports import run_git as _run_git  # noqa: E402
+
 NON_LEAN_LIMIT = 100 * 1024  # 102,400 B
 LEAN_LIMIT = 256 * 1024      # 262,144 B
 
 
-def run_git(*args: str, text: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", "-C", str(root), *args],
-        capture_output=True,
-        text=text,
-        check=False,
-    )
+def run_git(*args: str, text: bool = True):
+    return _run_git(root, *args, text=text)
 
 
 base_ref: str | None = None
@@ -156,7 +153,6 @@ timeout 30 python3 -B scripts/lean_imports.py preflight-hygiene "$BASE" "$ROOT"
 echo "== preflight: 3b. P0-1 TCB diff guard (unsafe) & C0 per-function Spec/Proofs guards (<1s) =="
 timeout 30 python3 -B - "$BASE" "$ROOT" <<'PY'
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -168,19 +164,15 @@ from lean_imports import (  # noqa: E402
     UNSAFE_ALLOWLIST,
     is_kraken_path,
     parse_diff_changed_lines,
+    run_git as _run_git,
     strip_lean_code,
 )
 
 UNSAFE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_'.])unsafe(?![A-Za-z0-9_'])")
 
 
-def run_git(*args: str, text: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", "-C", str(root), *args],
-        capture_output=True,
-        text=text,
-        check=False,
-    )
+def run_git(*args: str, text: bool = True):
+    return _run_git(root, *args, text=text)
 
 
 def add_full_file_lines(changed_lines_map: dict[str, set[int]], *git_args: str) -> None:
@@ -286,6 +278,40 @@ PY
 if [ -f "$ROOT/scripts/check_readme_claims.py" ]; then
   echo "== preflight: 3c. README soundness claims & manifest guard (<1s) =="
   timeout 15 python3 -B "$ROOT/scripts/check_readme_claims.py" --root "$ROOT" --fast
+fi
+
+# 3c2. Static headlines.d/ module-existence & duplicate guard (<0.1s).
+if [ -d "$ROOT/scripts/headlines.d" ]; then
+  echo "== preflight: 3c2. headlines.d/ static module & duplicate guard (<1s) =="
+  timeout 15 python3 -B - "$ROOT" <<'PY'
+import sys
+from pathlib import Path
+root = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(root / "scripts"))
+from lean_imports import check_headlines_static
+errs = check_headlines_static(root)
+if errs:
+    print("FAIL: scripts/headlines.d/ static check failed:", file=sys.stderr)
+    for e in errs[:40]:
+        print(f"  {e}", file=sys.stderr)
+    sys.exit(1)
+PY
+fi
+
+# 3c3. Claims X64/Arm64 parity guard when LeanQbe/Claims/ changes (<0.2s).
+if [ -f "$ROOT/scripts/check_claims_parity.py" ]; then
+  claims_changed="$({
+    if git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
+      git diff --name-only "$BASE" -- LeanQbe/Claims/ 2>/dev/null || true
+    else
+      git diff --name-only HEAD -- LeanQbe/Claims/ 2>/dev/null || true
+    fi
+    git ls-files --others --exclude-standard LeanQbe/Claims/ 2>/dev/null || true
+  } | head -n 1 || true)"
+  if [ -n "$claims_changed" ]; then
+    echo "== preflight: 3c3. LeanQbe/Claims/ X64/Arm64 parity guard (<1s) =="
+    timeout 15 python3 -B "$ROOT/scripts/check_claims_parity.py" --root "$ROOT"
+  fi
 fi
 
 # 3d. Zero-dep `native/` TCB guard (Init-only, <=40 C lines, 0 `import all LeanQbeNative` repo-wide).
