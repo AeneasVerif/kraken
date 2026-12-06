@@ -175,15 +175,9 @@ private theorem Nat_testBit_add3_carry (x y : Nat) (cin : Bool) :
     rw [hq]
     have hx01 : xb = 0 ∨ xb = 1 := by omega
     have hy01 : yb = 0 ∨ yb = 1 := by omega
-    have hl01 : lo / 2 ^ k = 0 ∨ lo / 2 ^ k = 1 := by
-      dsimp only [lo]
-      match hq0 : (x % 2 ^ k + y % 2 ^ k + (if cin then 1 else 0)) / 2 ^ k with
-      | 0 => exact Or.inl rfl
-      | 1 => exact Or.inr rfl
-      | _ + 2 => omega
+    have hl01 : lo / 2 ^ k = 0 ∨ lo / 2 ^ k = 1 := by dsimp only [lo]; omega
     rcases hx01 with hxv | hxv <;> rcases hy01 with hyv | hyv <;> rcases hl01 with hlv | hlv <;>
-      simp only [xb, yb, lo] at hxv hyv hlv ⊢ <;>
-      rw [hxv, hyv, hlv] <;> decide
+      simp [xb, yb, lo, hxv, hyv, hlv]
 
 theorem carryAt_eq_natCarry {w : Nat} (a b : BitVec w) (cin : Bool) :
     ∀ k : Nat, k ≤ w →
@@ -259,10 +253,7 @@ theorem specAdd_getLsbD {w : Nat} (a b : BitVec w) (cin : Bool) {i : Nat} (hi : 
     rcases hbx with h2 | h2 <;> simp only [h2] <;> decide
 
 theorem gpOpB_assoc (a b c : Bool × Bool) : gpOpB (gpOpB a b) c = gpOpB a (gpOpB b c) := by
-  rcases a with ⟨ga, pa⟩
-  rcases b with ⟨gb, pb⟩
-  rcases c with ⟨gc, pc⟩
-  cases ga <;> cases pa <;> cases gb <;> cases pb <;> cases gc <;> cases pc <;> rfl
+  simp [gpOpB]; grind
 
 theorem gpRange_append {w : Nat} (a b : BitVec w) (lo m n : Nat) :
     gpRange a b lo (m + n) = gpOpB (gpRange a b (lo + m) n) (gpRange a b lo m) := by
@@ -281,12 +272,7 @@ theorem carryFrom_eq_gpRange {w : Nat} (a b : BitVec w) (lo : Nat) (cin : Bool) 
       ((gpRange a b lo len).1 || ((gpRange a b lo len).2 && cin)) := by
   induction len with
   | zero => simp [carryFrom, gpRange]
-  | succ len ih =>
-    rw [carryFrom, ih, gpRange]
-    simp only [gpOpB]
-    cases (a.getLsbD (lo + len)) <;> cases (b.getLsbD (lo + len)) <;>
-      cases (gpRange a b lo len).1 <;> cases (gpRange a b lo len).2 <;>
-      cases cin <;> simp
+  | succ len ih => simp [carryFrom, ih, gpRange, gpOpB]; grind
 
 theorem carryAt_false_eq_gpRange {w : Nat} (a b : BitVec w) (len : Nat) :
     carryAt a b false len = (gpRange a b 0 len).1 := by
@@ -502,12 +488,12 @@ private theorem cla_carry1 (g0 p0 c0 : Bool) :
 private theorem cla_carry2 (g0 p0 g1 p1 c0 : Bool) :
     (g1 || (p1 && g0) || (p1 && p0 && c0)) =
       (g1 || (p1 && (g0 || (p0 && c0)))) := by
-  cases g0 <;> cases p0 <;> cases g1 <;> cases p1 <;> cases c0 <;> rfl
+  grind
 
 private theorem cla_carry3 (g0 p0 g1 p1 g2 p2 c0 : Bool) :
     (g2 || (p2 && g1) || (p2 && p1 && g0) || (p2 && p1 && p0 && c0)) =
       (g2 || (p2 && (g1 || (p1 && (g0 || (p0 && c0)))))) := by
-  cases g0 <;> cases p0 <;> cases g1 <;> cases p1 <;> cases g2 <;> cases p2 <;> cases c0 <;> rfl
+  grind
 
 theorem claSlice_ok {w : Nat} (a b : BitVec w) :
     ∀ (len lo : Nat) (cin : BitVec 1),
@@ -545,9 +531,7 @@ theorem claSlice_ok {w : Nat} (a b : BitVec w) :
       · simp only [show ¬(2 < 1) from by decide, ↓reduceIte, show 2 - 1 = 1 from rfl,
           BitVec.getLsbD_append, Nat.lt_irrefl, Nat.sub_self, BitVec.getLsbD_xor,
           BitVec.getLsbD_or, BitVec.getLsbD_and, bit1_getLsbD_0, carryFrom, Nat.add_zero]
-        cases a.getLsbD (lo + 2) <;> cases b.getLsbD (lo + 2) <;>
-          cases a.getLsbD (lo + 1) <;> cases b.getLsbD (lo + 1) <;>
-          cases a.getLsbD lo <;> cases b.getLsbD lo <;> cases cin.getLsbD 0 <;> rfl
+        grind
     | m + 4 =>
       let n := m + 4
       let half := n / 2
@@ -737,8 +721,7 @@ theorem blockProp_ok {w : Nat} (a b : BitVec w) (lo len : Nat) :
 
 theorem cskip_bypass_eq {w : Nat} (a b : BitVec w) (lo len : Nat) (cin : Bool) :
     (carryFrom a b lo cin len || ((gpRange a b lo len).2 && cin)) = carryFrom a b lo cin len := by
-  rw [carryFrom_eq_gpRange]
-  cases (gpRange a b lo len).1 <;> cases (gpRange a b lo len).2 <;> cases cin <;> rfl
+  rw [carryFrom_eq_gpRange]; grind
 
 theorem cskipCore_ok {w : Nat} (a b : BitVec w) (blk : Nat) (hblk : blk ≥ 1) :
     ∀ (len lo : Nat) (cin : BitVec 1),

@@ -41,27 +41,8 @@ private theorem mem_foldl_tableToCnf (table : List (Option (List (BitVec 64))))
   | nil => simp
   | cons opt tl ih =>
     cases opt with
-    | none =>
-      simp only [List.foldl_cons, List.mem_cons, ih]
-      constructor
-      · rintro (h | ⟨lits, hmem, rfl⟩)
-        · exact Or.inl h
-        · exact Or.inr ⟨lits, Or.inr hmem, rfl⟩
-      · rintro (h | ⟨lits, hnil | hmem, rfl⟩)
-        · exact Or.inl h
-        · cases hnil
-        · exact Or.inr ⟨lits, hmem, rfl⟩
-    | some hd =>
-      simp only [List.foldl_cons, ih, CNF.mem_add, List.mem_cons]
-      constructor
-      · rintro ((rfl | h) | ⟨lits, hmem, rfl⟩)
-        · exact Or.inr ⟨hd, Or.inl rfl, rfl⟩
-        · exact Or.inl h
-        · exact Or.inr ⟨lits, Or.inr hmem, rfl⟩
-      · rintro (h | ⟨lits, heq | hmem, hc⟩)
-        · exact Or.inl (Or.inr h)
-        · obtain rfl := Option.some.inj heq; exact Or.inl (Or.inl hc.symm)
-        · exact Or.inr ⟨lits, hmem, hc⟩
+    | none => simp only [List.foldl_cons, List.mem_cons, ih]; grind
+    | some hd => simp only [List.foldl_cons, ih, CNF.mem_add, List.mem_cons]; grind
 
 public theorem mem_tableToCnf_iff {table : List (Option (List (BitVec 64)))}
     {c : CNF.Clause Nat} :
@@ -109,17 +90,7 @@ private theorem mem_foldl_clauses (clauses : List (List (BitVec 64))) (acc : CNF
       c ∈ acc ∨ ∃ ls ∈ clauses, toClause ls = c := by
   induction clauses generalizing acc with
   | nil => simp
-  | cons hd tl ih =>
-    simp only [List.foldl_cons, ih, CNF.mem_add, List.mem_cons]
-    constructor
-    · rintro ((rfl | h) | ⟨ls, hmem, rfl⟩)
-      · exact Or.inr ⟨hd, Or.inl rfl, rfl⟩
-      · exact Or.inl h
-      · exact Or.inr ⟨ls, Or.inr hmem, rfl⟩
-    · rintro (h | ⟨ls, hhd | hmem, hc⟩)
-      · exact Or.inl (Or.inr h)
-      · subst hhd; exact Or.inl (Or.inl hc.symm)
-      · exact Or.inr ⟨ls, hmem, hc⟩
+  | cons hd tl ih => simp only [List.foldl_cons, ih, CNF.mem_add, List.mem_cons]; grind
 
 public theorem initClauseTable_entails (cap : Nat) (clauses : List (List (BitVec 64))) :
     (clauses.foldl (fun acc ls => acc.add (toClause ls)) CNF.empty).Entails

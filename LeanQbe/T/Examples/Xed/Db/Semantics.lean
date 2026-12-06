@@ -78,7 +78,7 @@ match and every literal `.b0`/`.b1` agrees with the concrete bit. -/
     | some b, some hi => some (b.toNat + hi * 256)
     | _, _ => none
 
-public theorem readByteAt?_append_left {bs tail : ByteArray} {off : Nat}
+@[grind =] public theorem readByteAt?_append_left {bs tail : ByteArray} {off : Nat}
     (hlt : off < bs.size) :
     readByteAt? (bs ++ tail) off = readByteAt? bs off := by
   unfold readByteAt?
@@ -89,7 +89,7 @@ public theorem readByteAt?_append_left {bs tail : ByteArray} {off : Nat}
   change (bs ++ tail)[off]'hlt' = bs[off]'hlt
   rw [ByteArray.getElem_append_left hlt]
 
-public theorem readByteAt?_some_lt {bs : ByteArray} {off : Nat} {b : UInt8}
+@[grind ->] public theorem readByteAt?_some_lt {bs : ByteArray} {off : Nat} {b : UInt8}
     (h : readByteAt? bs off = some b) : off < bs.size := by
   unfold readByteAt? at h
   split at h
