@@ -8,11 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_tiers_ensure_init
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Proof of `kissat_tiers_ensure_init` (`Proofs.Tiers.kissat_tiers_ensure_init`)
@@ -25,7 +21,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Tiers
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Tiers
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Config
@@ -86,7 +82,8 @@ public theorem kissat_tiers_ensure_init_wp_gen (Γ : Env)
             fsteps_nogrp
             all_goals try ftactic => (rw [← wmMem_false_eq] at hm)
             all_goals try ftactic => (
-              c0_hcall hInit
+              refine wp_call_of_spec _ _ ?_
+              apply hInit
               refine ⟨sw, ext, R, hext, hok rfl, hm, ?_⟩
               intro ext' m' hext' hi' hpost' hm'
               sym =>
