@@ -71,7 +71,8 @@ private theorem bytes_work_uniq_of_sep {inPtr workPtr : BitVec 64} {cnfBytes wA 
 private theorem vibesat_solve_bytes_wasm_false_of_kissatScalar
     {wm : WModule} {topoMod : Module} {wf : WFunc}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -132,10 +133,10 @@ private theorem vibesat_solve_bytes_wasm_false_of_kissatScalar
     exact hinv
   have hinv₁ := mk_canon_inv inPtr₁ workPtr₁ hbuf₁ hdj₁ hw3456
   have hinv₂ := mk_canon_inv inPtr₂ workPtr₂ hbuf₂ hdj₂ (hw_len ▸ hw3456)
-  have hs1 := same_placement_wasm_scalar_eq (carve := false) hv hsub hacyc hext hexits hwf hnm
-    hmem hty hfEntry hnd hops_g hbuf₁ hdj₁ hsh hfl0 (by simpa using hinv₁)
-  have hs2 := same_placement_wasm_scalar_eq (carve := false) hv hsub hacyc hext hexits hwf hnm
-    hmem hty hfEntry hnd hops_g hbuf₂ hdj₂ (hw_len ▸ hsh) hfl0 (by simpa using hinv₂)
+  have hs1 := same_placement_wasm_scalar_eq (carve := false) hv haux hsub hacyc hext hexits hwf
+    hnm hmem hty hfEntry hnd hops_g hbuf₁ hdj₁ hsh hfl0 (by simpa using hinv₁)
+  have hs2 := same_placement_wasm_scalar_eq (carve := false) hv haux hsub hacyc hext hexits hwf
+    hnm hmem hty hfEntry hnd hops_g hbuf₂ hdj₂ (hw_len ▸ hsh) hfl0 (by simpa using hinv₂)
   simp only [↓reduceIte, Bool.false_eq_true, List.take_length, List.drop_length,
     List.append_nil] at hs1 hs2
   have hrel0_raw := memRel_canonWorkInit hbuf₁ hbuf₂ hdj₁ hdj₂ hw_len hw3456 hscal
@@ -157,8 +158,8 @@ private theorem vibesat_solve_bytes_wasm_false_of_kissatScalar
         | n + 3 => absurd hr (Nat.not_lt_of_le (Nat.le_add_left 3 n))) hrel0_raw
   have hrel_v := memRel_vibesat_false_of_kissat hbuf₁ hdj₁ (hw_len ▸ hbuf₂) (hw_len ▸ hdj₂)
     hw3456 hrel0
-  have hc_rel := vibesat_solve_bytes_wasm_reloc_canon (carve := false) (fuel := fuel) hv hsub hacyc
-    hext hexits hwf hnm hmem hty hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hbuf₁ hdj₁
+  have hc_rel := vibesat_solve_bytes_wasm_reloc_canon (carve := false) (fuel := fuel) hv haux hsub
+    hacyc hext hexits hwf hnm hmem hty hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hbuf₁ hdj₁
     (hw_len ▸ hbuf₂) (hw_len ▸ hdj₂) hsh hrel_v hinv₁ (by rw [hw_len]; exact hinv₂)
   simp only [↓reduceIte, Bool.false_eq_true] at hc_rel
   rcases hs1 with ⟨hr1, hm1_iw, wA1, wC1_o, hwA1_l, hwC1_l, hmA1, hmC1, hsc1⟩
@@ -174,10 +175,10 @@ private theorem vibesat_solve_bytes_wasm_false_of_kissatScalar
   by_cases h10 : res₁.1.1 = 10#64
   · have hne1 : res₁.1.1 ≠ 0#64 := by rw [h10]; decide
     have hne2 : res₂.1.1 ≠ 0#64 := by rw [← congrArg Prod.fst hres_eq, h10]; decide
-    have hiw1 := vibesat_solve_bytes_wasm_ne0_implies_init_ne0 hv hsub hacyc hext hexits hwf hnm
-      hmem hty hfEntry hnd hops_g hbuf₁ hw3456 hfl0 hne1
-    have hiw2 := vibesat_solve_bytes_wasm_ne0_implies_init_ne0 hv hsub hacyc hext hexits hwf hnm
-      hmem hty hfEntry hnd hops_g hbuf₂ (hw_len ▸ hw3456) hfl0 hne2
+    have hiw1 := vibesat_solve_bytes_wasm_ne0_implies_init_ne0 hv haux hsub hacyc hext hexits hwf
+      hnm hmem hty hfEntry hnd hops_g hbuf₁ hw3456 hfl0 hne1
+    have hiw2 := vibesat_solve_bytes_wasm_ne0_implies_init_ne0 hv haux hsub hacyc hext hexits hwf
+      hnm hmem hty hfEntry hnd hops_g hbuf₂ (hw_len ▸ hw3456) hfl0 hne2
     have hm1_eq := hm1_iw hiw1
     have hm2_eq := hm2_iw hiw2
     have h10_c : (detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytesWasm
@@ -640,7 +641,8 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
     {guestTbl : SigTable} {guestHints : Sym → BlockHints}
     {inPtr₁ workPtr₁ inPtr₂ workPtr₂ fuel : BitVec 64}
     {cnfBytes wInit₁ wInit₂ : List UInt8}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -680,11 +682,13 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
   · have hm8 : ∀ p : BitVec 64, p.toNat % 64 = 0 → p.toNat % 8 = 0 := fun _ h =>
       Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (by decide : 8 ∣ 64) (Nat.dvd_of_mod_eq_zero h))
     have hr1 := vibesat_solve_bytes_early_eq (cnfPtr := inPtr₁) (workPtr := workPtr₁)
-      (cnfLen := cnfBytes.length) (wlen := wInit₁.length) (m := m₁) hv hsub hacyc hext hexits
-      hwf hnm hmem hty hfEntry hnd (hearly.elim .inl fun h => .inr ⟨hm8 _ hbuf₁.workAlign64, h⟩)
+    have hr1 := vibesat_solve_bytes_early_eq (cnfPtr := inPtr₁) (workPtr := workPtr₁)
+      (cnfLen := cnfBytes.length) (wlen := wInit₁.length) (m := m₁) hv haux hsub hacyc hext
+      hexits hwf hnm hmem hty hfEntry hnd
+      (hearly.elim .inl fun h => .inr ⟨hm8 _ hbuf₁.workAlign64, h⟩)
     have hr2 := vibesat_solve_bytes_early_eq (cnfPtr := inPtr₂) (workPtr := workPtr₂)
-      (cnfLen := cnfBytes.length) (wlen := wInit₂.length) (m := m₂) hv hsub hacyc hext hexits
-      hwf hnm hmem hty hfEntry hnd
+      (cnfLen := cnfBytes.length) (wlen := wInit₂.length) (m := m₂) hv haux hsub hacyc hext
+      hexits hwf hnm hmem hty hfEntry hnd
       (hearly.elim .inl fun h => .inr ⟨hm8 _ hbuf₂.workAlign64, hw_len ▸ h⟩)
     have hdj1 := bytes_At_inter_empty hbuf₁.in_fit hbuf₁.work_fit hdj₁
     have hdj2 := bytes_At_inter_empty hbuf₂.in_fit hbuf₂.work_fit hdj₂
@@ -713,8 +717,8 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
             extractSolverModel workPtr₁ wOut₁ = extractSolverModel workPtr₂ wOut₂) := by
       intro wA₁ wA₂ hw1 hw2 hs1 hs2 hscA
       obtain ⟨hr_rel, wO₁, wO₂, hl1, hl2, hm1, hm2, hsc, hmod⟩ :=
-        vibesat_solve_bytes_wasm_false_of_kissatScalar hv hsub hacyc hext hexits hwf hnm hmem hty
-          hfEntry hnd hops_g hg_tbl_dom hg_disj_tbl hGuestChk
+        vibesat_solve_bytes_wasm_false_of_kissatScalar hv haux hsub hacyc hext hexits hwf hnm hmem
+          hty hfEntry hnd hops_g hg_tbl_dom hg_disj_tbl hGuestChk
           (hw1 ▸ hbuf₁) (hw1 ▸ hdj₁) (hw2 ▸ hbuf₂) (hw2 ▸ hdj₂) (hw1 ▸ hw_ge) hfl0 hscA
       refine ⟨by rw [hs1, hs2]; exact hr_rel, wO₁, wO₂, hl1.trans hw1, hl2.trans hw2,
         by rw [hs1]; exact hm1, by rw [hs2]; exact hm2, hsc,
@@ -737,15 +741,15 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
         (Nat.le_refl _) rfl (fun hc => False.elim ((Nat.lt_irrefl _) hc))
       simp only [Nat.lt_irrefl, decide_false, Bool.false_eq_true, ↓reduceIte, List.drop_length,
         List.append_nil] at hinv
-      exact (vibesat_wasm_run_of_inv hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+      exact (vibesat_wasm_run_of_inv hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
         hbuf ⟨hw3, fun h => Bool.noConfusion h⟩ (carve := false) (fuel := fuel) hinv).1
     by_cases hlt1m : wInit₁.length < 1048576
     · obtain ⟨_, hrun1⟩ := mk_inv_false inPtr₁ workPtr₁ hbuf₁ hdj₁ hw_ge
       obtain ⟨_, hrun2⟩ := mk_inv_false inPtr₂ workPtr₂ hbuf₂ hdj₂ (hw_len ▸ hw_ge)
       exact finish_false rfl rfl
-        (vibesat_solve_bytes_step_lt1m_eq hv hsub hacyc hext hexits hwf hnm hmem hty
+        (vibesat_solve_bytes_step_lt1m_eq hv haux hsub hacyc hext hexits hwf hnm hmem hty
           hfEntry hnd hops_g hbuf₁ hw_ge hlt1m hfl0 hrun1)
-        (vibesat_solve_bytes_step_lt1m_eq hv hsub hacyc hext hexits hwf hnm hmem hty
+        (vibesat_solve_bytes_step_lt1m_eq hv haux hsub hacyc hext hexits hwf hnm hmem hty
           hfEntry hnd hops_g hbuf₂ (hw_len ▸ hw_ge) (hw_len ▸ hlt1m) hfl0 hrun2)
         hscal_in
     · have h1m : 1048576 ≤ wInit₁.length := Nat.le_of_not_lt hlt1m
@@ -757,10 +761,11 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
           (hwA1_l ▸ hw_ge)
         obtain ⟨_, hrun2⟩ := mk_inv_false inPtr₂ workPtr₂ (hwA2_l ▸ hbuf₂) (hwA2_l ▸ hdj₂)
           (hwA2_l ▸ hw_len ▸ hw_ge)
-        have hsp1 := vibesat_solve_bytes_step_parseHeader_false hv hsub hacyc hext hexits hwf hnm
-          hmem hty hfEntry hnd hops_g hbuf₁ h1m hfl0 hph1 (by simpa only [hwA1_l] using hrun1)
-        have hsp2 := vibesat_solve_bytes_step_parseHeader_false hv hsub hacyc hext hexits hwf hnm
-          hmem hty hfEntry hnd hops_g hbuf₂ (hw_len ▸ h1m) hfl0 hph2
+        have hsp1 := vibesat_solve_bytes_step_parseHeader_false hv haux hsub hacyc hext hexits hwf
+          hnm hmem hty hfEntry hnd hops_g hbuf₁ h1m hfl0 hph1
+          (by simpa only [hwA1_l] using hrun1)
+        have hsp2 := vibesat_solve_bytes_step_parseHeader_false hv haux hsub hacyc hext hexits hwf
+          hnm hmem hty hfEntry hnd hops_g hbuf₂ (hw_len ▸ h1m) hfl0 hph2
           (by simpa only [hwA2_l] using hrun2)
         conv at hsp1 => rhs; rw [← hwA1_l]
         conv at hsp2 => rhs; rw [← hwA2_l]
@@ -768,10 +773,10 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
       | some t =>
         rcases t with ⟨mv, nc, rest⟩
         obtain ⟨d'₁, wPost₁, _, _, hdmv1, hdnc1, hdval1, hwPost1_l, hkeep1, hhdr1, hvm1, hs1⟩ :=
-          vibesat_solve_bytes_step_parseHeader_some hv hsub hacyc hext hexits hwf hnm hmem hty
+          vibesat_solve_bytes_step_parseHeader_some hv haux hsub hacyc hext hexits hwf hnm hmem hty
             hfEntry hnd hops_g hbuf₁ hdj₁ h1m hfl0 hph
         obtain ⟨d'₂, wPost₂, _, _, hdmv2, hdnc2, hdval2, hwPost2_l, hkeep2, hhdr2, hvm2, hs2⟩ :=
-          vibesat_solve_bytes_step_parseHeader_some hv hsub hacyc hext hexits hwf hnm hmem hty
+          vibesat_solve_bytes_step_parseHeader_some hv haux hsub hacyc hext hexits hwf hnm hmem hty
             hfEntry hnd hops_g hbuf₂ hdj₂ (hw_len ▸ h1m) hfl0 hph
         have hhdr_sc : ∀ off, 2304 ≤ off → off < 2336 → isKissatScalarOff off = true →
             wPost₁[off]? = wPost₂[off]? := fun off hlo hhi hsc => by
@@ -903,15 +908,15 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
           have hinv₂ := mk_c_inv inPtr₂ workPtr₂ (wP := wPost₂) (hwPost2_l.trans hw_len.symm)
             (hw_len ▸ hbuf₂) (hw_len ▸ hdj₂) (by dsimp only [ka]; rw [hw_len]; exact hzero2)
             (by dsimp only [ka]; rw [hw_len]; exact hvm_2)
-          have hs1_c := same_placement_wasm_scalar_eq (carve := true) hv hsub hacyc hext hexits
-            hwf hnm hmem hty hfEntry hnd hops_g (hwPost1_l ▸ hbuf₁) (hwPost1_l ▸ hdj₁) hsh
+          have hs1_c := same_placement_wasm_scalar_eq (carve := true) hv haux hsub hacyc hext
+            hexits hwf hnm hmem hty hfEntry hnd hops_g (hwPost1_l ▸ hbuf₁) (hwPost1_l ▸ hdj₁) hsh
             hfl0 (by simp only [↓reduceIte]; rw [hwPost1_l]; exact hinv₁)
-          have hs2_c := same_placement_wasm_scalar_eq (carve := true) hv hsub hacyc hext hexits
-            hwf hnm hmem hty hfEntry hnd hops_g (hwPost2_l ▸ hbuf₂) (hwPost2_l ▸ hdj₂) hsh₂
+          have hs2_c := same_placement_wasm_scalar_eq (carve := true) hv haux hsub hacyc hext
+            hexits hwf hnm hmem hty hfEntry hnd hops_g (hwPost2_l ▸ hbuf₂) (hwPost2_l ▸ hdj₂) hsh₂
             hfl0 (by simp only [↓reduceIte]; rw [hwPost2_l, ← hw_len]; exact hinv₂)
           have hrel_c := vibesat_solve_bytes_wasm_reloc_canon (carve := true) (fuel := fuel) hv
-            hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk
-            hbuf₁ hdj₁ (hw_len ▸ hbuf₂) (hw_len ▸ hdj₂) hsh_i hrel_t
+            haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd hg_tbl_dom hg_disj_tbl
+            hGuestChk hbuf₁ hdj₁ (hw_len ▸ hbuf₂) (hw_len ▸ hdj₂) hsh_i hrel_t
             (by simp only [↓reduceIte]; exact hinv₁) (by simp only [↓reduceIte]; exact hinv₂)
           dsimp only at hs1_c hs2_c hrel_c hrel_t
           rw [hwPost1_l] at hs1_c; rw [hwPost2_l, ← hw_len] at hs2_c
@@ -945,11 +950,11 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
               ⟨hbuf₂.inNe0, hbuf₂.workNe0, hbuf₂.workAlign64, hbuf₂.inHeadroom,
                 by have := hbuf₂.workHeadroom; dsimp only [ka]; omega,
                 by have := hbuf₂.tot56; dsimp only [ka]; omega⟩
-            have hiw1 := vibesat_solve_bytes_wasm_ne0_implies_init_ne0 hv hsub hacyc hext hexits
-              hwf hnm hmem hty hfEntry hnd hops_g hbuf_ka1 (hsh_i.2 rfl).2.1 hfl0
+            have hiw1 := vibesat_solve_bytes_wasm_ne0_implies_init_ne0 hv haux hsub hacyc hext
+              hexits hwf hnm hmem hty hfEntry hnd hops_g hbuf_ka1 (hsh_i.2 rfl).2.1 hfl0
               (fun h => by rw [h10_1] at h; exact absurd h (by decide))
-            have hiw2 := vibesat_solve_bytes_wasm_ne0_implies_init_ne0 hv hsub hacyc hext hexits
-              hwf hnm hmem hty hfEntry hnd hops_g hbuf_ka2 (hsh_i.2 rfl).2.1 hfl0
+            have hiw2 := vibesat_solve_bytes_wasm_ne0_implies_init_ne0 hv haux hsub hacyc hext
+              hexits hwf hnm hmem hty hfEntry hnd hops_g hbuf_ka2 (hsh_i.2 rfl).2.1 hfl0
               (fun h => by
                 dsimp only [res₁, res₂] at hres_eq
                 have heq_f := (congrArg Prod.fst hs1).symm.trans

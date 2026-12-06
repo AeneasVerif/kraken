@@ -555,7 +555,7 @@ theorem fullEnv_has_parse_header :
   exact Env.Sat.has hSat hmem Kissat.Spec.Dimacs.kissatParseHeaderSpec_xfree
 
 theorem vibesat_solve_bytes_wasm_ne0_implies_init_ne0 {wm : WModule} {topoMod : Module}
-    {wf : WFunc} (hv : validateModule wm = true)
+    {wf : WFunc} (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
@@ -573,8 +573,8 @@ theorem vibesat_solve_bytes_wasm_ne0_implies_init_ne0 {wm : WModule} {topoMod : 
     (detOutcome kissatModule fnInitWorkspace
       (inPtr, inPtr + BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 ka, fuel, ())
       m).1.1 ≠ 0#64 := by
-  have hModOk := runEnv_vibesat_moduleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hops_g
+  have hModOk := runEnv_vibesat_moduleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry
+    hnd hops_g
   let argsW : Tup Val [i64, i64, i64, i64, i64, i64] :=
     (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 ka, fuel, vmCtx, ())
   have hex : ∃ f_sb r_sb m_sb,
@@ -671,7 +671,8 @@ theorem vibesat_solve_bytes_wasm_ne0_implies_init_ne0 {wm : WModule} {topoMod : 
     exact hret hr_sb_eq.symm
 
 theorem vibesat_wasm_run_of_inv {wm : WModule} {topoMod : Module} {wf : WFunc}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -706,7 +707,7 @@ theorem vibesat_wasm_run_of_inv {wm : WModule} {topoMod : Module} {wf : WFunc}
     ∃ wOut : List UInt8, wOut.length = wlen ∧
       (bytes inPtr cnfBytes ⋆ bytes workPtr wOut) resW.2 := by
   intro ka vmCtx resW
-  have hFull := vibesatFullModuleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  have hFull := vibesatFullModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
   have hsb_mem : (⟨"vibesat_solve_bytes_wasm", [i64, i64, i64, i64, i64, i64], [i64],
       vibesatSolveBytesWasmSpec, true⟩ : SpecEntry) ∈ vibesatHostTable :=
     List.mem_append_left _ (List.mem_append_right _ (by simp [Vibesat.Spec.Search.specs]))

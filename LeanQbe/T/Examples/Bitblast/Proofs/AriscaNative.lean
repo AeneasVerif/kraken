@@ -242,6 +242,7 @@ public structure AriscaWasmGuestPkg where
   qm : Module
   topoMod : Module
   val_ok : validateModule wm = true
+  aux_zero : wm.auxBytes = 0
   qm_eq : qm = lowerModule wm
   sub_qm : ∀ f ∈ topoMod.fns, f ∈ qm.fns
   acyclic : topoMod.checkAcyclic = true
@@ -258,7 +259,7 @@ public structure AriscaWasmGuestPkg where
 /-- Construct `AriscaWasmGuestPkg` from a validated `decodeNormalizeAndLowerWasm` result. -/
 public def AriscaWasmGuestPkg.ofDecoded
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm : Module} (topoMod : Module)
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     (sub_qm : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     (acyclic : topoMod.checkAcyclic = true)
     (externs_nil : topoMod.externs = [])
@@ -273,6 +274,7 @@ public def AriscaWasmGuestPkg.ofDecoded
   qm := qm
   topoMod := topoMod
   val_ok := (decodeNormalizeAndLowerWasm_ok hdec).1
+  aux_zero := haux
   qm_eq := (decodeNormalizeAndLowerWasm_ok hdec).2
   sub_qm := sub_qm
   acyclic := acyclic
@@ -297,11 +299,11 @@ public theorem guestMod_moduleOk (pkg : AriscaWasmGuestPkg) :
     (fun fn hfn => lowerModule_wf pkg.wm fn (hsubW fn hfn)) ?_
   intro fn hfn xs m Q X ⟨i, hi⟩
   have hwp :=
-    ((lowerModule_moduleSccOk hval (fun _ _ _ _ _ _ _ => False)).fnsOk fn (hsubW fn hfn)).2.2
-      i xs m Q X hi
+    ((lowerModule_moduleSccOk hval pkg.aux_zero (fun _ _ _ _ _ _ _ => False)).fnsOk fn
+      (hsubW fn hfn)).2.2 (0, i) xs m Q X hi
   refine wp_env_mono (fun g as' bs' xs' m' Q' X' hg => ?_) _ m hwp
   rcases hg with ⟨_, j, _, _, hG⟩ | ⟨_, hfalse⟩
-  · exact ⟨j, hG⟩
+  · exact ⟨j.2, hG⟩
   · exact False.elim hfalse
 
 /-- Closed linked module concatenating `pkg.topoMod` (`externs = []`) and `baNativeHostMod`. -/
@@ -596,7 +598,7 @@ public theorem linked_certScc_bv_arisca_native_fnSpec
     legalSig_eq_basic h8 h32 h64 _ (by decide)
   have hbsL : lt.legalSig [i32, i64, i32] = [i32, i64, i32] :=
     legalSig_eq_basic h8 h32 h64 _ (by decide)
-  have hle_sem := wasmSandboxEnv_le_semChunks hval guestCert.chunks []
+  have hle_sem := wasmSandboxEnv_le_semChunks hval pkg.aux_zero guestCert.chunks []
     (fun _ _ _ _ _ _ _ => False) hacyc guestCert.callsCheck hsubW
     (fun _ _ _ _ _ _ _ _ h0 => nomatch h0.1)
   have hguestRaw : T.FnSpec h "arisca_wasm_solve_aig" wasmSolveAigSpec

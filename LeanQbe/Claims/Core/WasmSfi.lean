@@ -134,7 +134,7 @@ theorem decodeAndLowerWasm_def (bs : ByteArray) :
 end KeyDefinitions
 /-- Primary Wasm SFI safety theorem (`Env.semScc` on `Mem 64`). -/
 theorem wasm_preserves_host_mem {m : WModule} (hv : validateModule m = true)
-    (Γext : Env) {f : WFunc} (hf : f ∈ m.funcs)
+    (haux : m.auxBytes = 0) (Γext : Env) {f : WFunc} (hf : f ∈ m.funcs)
     (vmCtx memBase memLen memCap fuel : BitVec 64)
     (args : Tup Val (((m.types[f.typeIdx]?).getD {}).params.map WValTy.toTy))
     {R : Mem 64 → Prop} {mem : Mem 64}
@@ -147,13 +147,13 @@ theorem wasm_preserves_host_mem {m : WModule} (hv : validateModule m = true)
     Env.semScc (lowerModule m) Γext f.name
       (wasmAbiParams ((m.types[f.typeIdx]?).getD {}))
       (wasmAbiResults ((m.types[f.typeIdx]?).getD {})) (vmCtx, fuel, args) mem Q X :=
-  LeanQbe.T.Wasm.wasm_preserves_host_mem hv Γext hf vmCtx memBase memLen memCap fuel args
+  LeanQbe.T.Wasm.wasm_preserves_host_mem hv haux Γext hf vmCtx memBase memLen memCap fuel args
     hmem Q X fun ys mem' hp => hpost ys mem' hp.1 hp.2.1 hp.2.2
 /-- Acyclic validated Wasm modules satisfy `ModuleOk` under `WasmSandboxEnvAny`. -/
 theorem lowerModule_moduleOk {m : WModule} (hv : validateModule m = true)
-    (hacyc : (lowerModule m).checkAcyclic = true) :
+    (haux : m.auxBytes = 0) (hacyc : (lowerModule m).checkAcyclic = true) :
     ModuleOk (WasmSandboxEnvAny m) (lowerModule m) :=
-  LeanQbe.T.Wasm.lowerModule_moduleOk hv hacyc
+  LeanQbe.T.Wasm.lowerModule_moduleOk hv haux hacyc
 /-- Bytes-in Wasm SFI theorem (`Wasm/Decode.lean:563`): ANY `.wasm` binary accepted by
 `decodeAndLowerWasm` inherits universal `WasmSandboxEnv` / `Env.semScc` memory safety. -/
 theorem decodeAndLowerWasm_semScc {bs : ByteArray} {m : WModule} {qm : Module}
@@ -246,28 +246,28 @@ theorem wasm_legalSigAll (wm : WModule) {lt : LegalTarget}
     LegalSigAll lt (lowerModule wm).fns :=
   fun f hf => lowerModule_legalSig wm h32 h64 f hf
 private theorem wasm_wp_all {wm : WModule} (hv : validateModule wm = true)
-    (hacyc : (lowerModule wm).checkAcyclic = true) :
+    (haux : wm.auxBytes = 0) (hacyc : (lowerModule wm).checkAcyclic = true) :
     ∀ f ∈ (lowerModule wm).fns, ∀ xs m Q X,
       WasmSandboxEnvAny wm f.name f.as f.rs xs m Q X →
       Func.wp (WasmSandboxEnvAny wm) f.body xs m Q X := by
-  have hok := lowerModule_moduleOk hv hacyc
+  have hok := lowerModule_moduleOk hv haux hacyc
   intro f hf; rcases List.mem_iff_append.mp hf with ⟨pre, post, hsp⟩
   exact (hok.fnsOk pre f post hsp).2.2
 theorem wasm_fnSpec_noExit {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa} {maxB : Nat} {wm : WModule}
-    (cert : LinkedCert T L lt hcl (lowerModule wm) [] [] 0 maxB)
-    (hv : validateModule wm = true) (hacyc : (lowerModule wm).checkAcyclic = true)
+    (cert : LinkedCert T L lt hcl (lowerModule wm) [] [] 0 maxB) (hv : validateModule wm = true)
+    (haux : wm.auxBytes = 0) (hacyc : (lowerModule wm).checkAcyclic = true)
     (hleg : LegalSigAll lt (lowerModule wm).fns) (h : T.mach.Host) (k₀ : Nat)
     (hc : cert.code.IsInfixAt (T.mach.prog h) k₀) (hu : T.LabelsUnique h)
     {f : Fn} (hf : f ∈ (lowerModule wm).fns) :
     T.Defined h f.name ∧
       T.FnSpec h f.name (WasmSandboxEnvAny wm f.name f.as f.rs) (cert.bound f.name) 0 :=
   cert.fnSpec_noExit_of_legalSigAll h (WasmSandboxEnvAny wm) k₀ hc hu
-    hacyc (lowerModule_wf wm) hleg (wasm_wp_all hv hacyc) hf (fun _ _ _ _ _ x => x)
+    hacyc (lowerModule_wf wm) hleg (wasm_wp_all hv haux hacyc) hf (fun _ _ _ _ _ x => x)
 theorem wasm_fnSpec_wf {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa} {maxB : Nat} {wm : WModule}
-    (cert : LinkedCert T L lt hcl (lowerModule wm) [] [] 0 maxB)
-    (hv : validateModule wm = true) (hacyc : (lowerModule wm).checkAcyclic = true)
+    (cert : LinkedCert T L lt hcl (lowerModule wm) [] [] 0 maxB) (hv : validateModule wm = true)
+    (haux : wm.auxBytes = 0) (hacyc : (lowerModule wm).checkAcyclic = true)
     (hleg : LegalSigAll lt (lowerModule wm).fns) (h : T.mach.Host) (k₀ : Nat)
     (hc : cert.code.IsInfixAt (T.mach.prog h) k₀) (hu : T.LabelsUnique h)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) {params results : List WValTy}
@@ -276,7 +276,7 @@ theorem wasm_fnSpec_wf {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : Le
     T.FnSpec h wf.name
       (WasmSandboxEnvAny wm wf.name (wasmAbiParams ⟨params, results⟩)
         (wasmAbiResults ⟨params, results⟩)) (cert.bound wf.name) 0 := by
-  have hfn := (wasm_fnSpec_noExit cert hv hacyc hleg h k₀ hc hu
+  have hfn := (wasm_fnSpec_noExit cert hv haux hacyc hleg h k₀ hc hu
     (List.mem_map.mpr ⟨wf, hwf, rfl⟩)).2
   have hftEq : (wm.types[wf.typeIdx]?).getD {} = ⟨params, results⟩ := by
     cases h : (wm.types[wf.typeIdx]?).getD {}; simp_all

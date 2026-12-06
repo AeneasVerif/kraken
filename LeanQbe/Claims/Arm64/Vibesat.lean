@@ -168,7 +168,7 @@ public theorem vibesat_arm64_entry_bound_le :
 `LinkedCertScc` (`vibesat_wasm_xorgauss` stack `≤ 864` B). -/
 public theorem vibesat_arm64_linked_certScc_fnSpec {maxBG : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : WFunc} (hwf : wf ∈ wm.funcs)
     (hnm : wf.name = "vibesat_wasm_xorgauss") (hmem : wm.memory.isSome = true)
     (hty : wm.types[wf.typeIdx]?.getD {} = { params := [.i32, .i32, .i32], results := [.i32] })
@@ -183,13 +183,13 @@ public theorem vibesat_arm64_linked_certScc_fnSpec {maxBG : Nat} {cfg : WNormCon
     armTarget.Defined h "vibesat_solve_bytes" ∧ armTarget.FnSpec h "vibesat_solve_bytes"
       (vibesatHostEnv "vibesat_solve_bytes" [i64, i64, i64, i64, i64] [i64])
       (vibesatArm64HostCert.bound "vibesat_solve_bytes") 0 :=
-  Arm64.vibesat_arm64_linked_certScc_fnSpec hdec hsub hwf hnm hmem hty hfEntry guestCert hacyc
+  Arm64.vibesat_arm64_linked_certScc_fnSpec hdec haux hsub hwf hnm hmem hty hfEntry guestCert hacyc
     hble h k_g k_h hc_g hc_h hu
 /-- Arbitrary-`Host` Arm64 `FnSpec` linking `vibesatArm64HostCert` with any acyclic Wasm guest
 `LinkedCert` (`vibesat_wasm_xorgauss` stack `≤ 864` B). -/
 public theorem vibesat_arm64_linked_fnSpec {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) (hacyc : topoMod.checkAcyclic = true)
     (hext : topoMod.externs = []) (hexits : topoMod.exits = []) {wf : WFunc}
     (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss") (hmem : wm.memory.isSome = true)
@@ -204,12 +204,12 @@ public theorem vibesat_arm64_linked_fnSpec {maxBG : Nat} {cfg : WNormConfig} {bs
     armTarget.Defined h "vibesat_solve_bytes" ∧ armTarget.FnSpec h "vibesat_solve_bytes"
       (vibesatHostEnv "vibesat_solve_bytes" [i64, i64, i64, i64, i64] [i64])
       (vibesatArm64HostCert.bound "vibesat_solve_bytes") 0 :=
-  Arm64.vibesat_arm64_linked_fnSpec hdec hsub hacyc hext hexits hwf hnm hmem hty hfEntry
+  Arm64.vibesat_arm64_linked_fnSpec hdec haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry
     guestCert hble h k_g k_h hc_g hc_h hu
 /-- Closed-host Arm64 `FnSpec` on `vibesatClosedHost` combining `guestCert` & host cert. -/
 public theorem vibesat_arm64_closed_linked_fnSpec {maxBG : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) (hacyc : topoMod.checkAcyclic = true)
     (hext : topoMod.externs = []) (hexits : topoMod.exits = []) {wf : WFunc}
     (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss") (hmem : wm.memory.isSome = true)
@@ -225,13 +225,13 @@ public theorem vibesat_arm64_closed_linked_fnSpec {maxBG : Nat} {cfg : WNormConf
     armTarget.Defined h "vibesat_solve_bytes" ∧ armTarget.FnSpec h "vibesat_solve_bytes"
       (vibesatHostEnv "vibesat_solve_bytes" [i64, i64, i64, i64, i64] [i64])
       (vibesatArm64HostCert.bound "vibesat_solve_bytes") 0 :=
-  Arm64.vibesat_arm64_closed_linked_fnSpec hdec hsub hacyc hext hexits hwf hnm hmem hty hfEntry
-    guestCert hble hsmall hndG hokG hdisj
+  Arm64.vibesat_arm64_closed_linked_fnSpec hdec haux hsub hacyc hext hexits hwf hnm hmem hty
+    hfEntry guestCert hble hsmall hndG hokG hdisj
 /-- End-to-end AAPCS64 Arm64 UNSAT soundness + callee-saved/heap framing (`1648` B stack) over any
 disjoint DIMACS buffer, workspace, and validated acyclic Wasm `XorGauss` guest. -/
 public theorem vibesat_arm64_solve_bytes_unsat {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} (hdec : decodeNormalizeAndLowerWasm cfg bs =
-      Except.ok (wm, qm)) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
+      Except.ok (wm, qm)) (haux : wm.auxBytes = 0) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = [])
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
@@ -265,13 +265,13 @@ public theorem vibesat_arm64_solve_bytes_unsat {maxBG : Nat} {cfg : WNormConfig}
         (vibesatArm64HostCert.bound "vibesat_solve_bytes"))
         (vibesatArm64HostCert.bound "vibesat_solve_bytes") ⋆ R) st.data.dmem)
       ⟨s, armTarget.mach.labelAddr hh "vibesat_solve_bytes"⟩ :=
-  Arm64.vibesat_arm64_solve_bytes_unsat hdec hsub hacyc hext hexits hwf hnm hmem hty hfEntry
-    guestCert hble hsmall hndG hokG hdisj cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R
-    hargs hsp hmemPre
+  Arm64.vibesat_arm64_solve_bytes_unsat hdec haux hsub hacyc hext hexits hwf hnm hmem hty
+    hfEntry guestCert hble hsmall hndG hokG hdisj cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s
+    ra R hargs hsp hmemPre
 /-- Simplified AAPCS64 Arm64 UNSAT soundness corollary (`X0 = 20#64 → cnf.Unsat`). -/
 public theorem vibesat_arm64_unsat_correct {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} (hdec : decodeNormalizeAndLowerWasm cfg bs =
-      Except.ok (wm, qm)) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
+      Except.ok (wm, qm)) (haux : wm.auxBytes = 0) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = [])
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
@@ -300,14 +300,14 @@ public theorem vibesat_arm64_unsat_correct {maxBG : Nat} {cfg : WNormConfig} {bs
         cnf.Unsat) ∧ ((st.data.regs.getXReg .X0).toBitVec = 10#64 →
           ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α))
       ⟨s, armTarget.mach.labelAddr hh "vibesat_solve_bytes"⟩ :=
-  Arm64.vibesat_arm64_unsat_correct hdec hsub hacyc hext hexits hwf hnm hmem hty hfEntry guestCert
-    hble hsmall hndG hokG hdisj cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R hargs hsp
-    hmemPre
+  Arm64.vibesat_arm64_unsat_correct hdec haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry
+    guestCert hble hsmall hndG hokG hdisj cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R
+    hargs hsp hmemPre
 /-- Concrete accepting UNSAT AAPCS64 Arm64 Kraken witness (`x0 = 20#64`, `nvM6UnsatCnf.Unsat`) on
 `vibesatClosedHost` (unit-forced `(x1) ∧ (¬x1)` via `6144 B < 1 MiB`, skipping Wasm/GF(2)). -/
 public theorem vibesat_arm64_run_unsat {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} (hdec : decodeNormalizeAndLowerWasm cfg bs =
-      Except.ok (wm, qm)) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
+      Except.ok (wm, qm)) (haux : wm.auxBytes = 0) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = [])
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
@@ -330,8 +330,8 @@ public theorem vibesat_arm64_run_unsat {maxBG : Nat} {cfg : WNormConfig} {bs : B
           (as := [i64, i64, i64, i64, i64]) (nvM6CnfPtr, BitVec.ofNat 64 nvM6UnsatBytes.length,
            nvM6UnsatWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 16#64, ()))
         (armTarget.mach.labelAddr hh "vibesat_solve_bytes")) :=
-  Arm64.vibesat_arm64_run_unsat hdec hsub hacyc hext hexits hwf hnm hmem hty hfEntry guestCert hble
-    hsmall hndG hokG hdisj
+  Arm64.vibesat_arm64_run_unsat hdec haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry
+    guestCert hble hsmall hndG hokG hdisj
 
 /-- info: 'LeanQbe.Claims.Arm64.Vibesat.vibesatArm64GuestBound_def' does not depend on any axioms -/
 #guard_msgs (whitespace := lax) in #print axioms vibesatArm64GuestBound_def

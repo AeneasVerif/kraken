@@ -92,4 +92,84 @@ theorem WasmPost.mono {hasMem : Bool} {vmCtx memBase l₁ l₂ memCap f₁ f₂ 
 @[expose] def WasmSandboxEnvAny (m : WModule) : Env :=
   fun f as bs xs mem Q X => ∃ i, WasmSandboxEnv m i f as bs xs mem Q X
 
+/-- Auxiliary state separation frame (`hasAux = true` isolates `[vmCtx + 24] ↦ auxBase`
+and `region auxBase auxBytes`, empty when `hasAux = false`). -/
+@[expose, reducible] def wasmStateFrame (hasAux : Bool) (vmCtx auxBase : BitVec 64)
+    (auxBytes : Nat) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  if hasAux then cell64 (vmCtx + 24#64) auxBase ⋆ region auxBase auxBytes ⋆ R else R
+
+/-- Full host-guest separation invariant covering both linear memory (`hasMem`) and isolated
+auxiliary state (`hasAux`). Reduces to `WasmMemInv` when `hasAux = false`. -/
+@[expose, reducible] def WasmStateMemInv (hasMem hasAux : Bool)
+    (vmCtx memBase memLen memCap auxBase : BitVec 64) (auxBytes : Nat)
+    (R : Mem 64 → Prop) (mem : Mem 64) : Prop :=
+  WasmMemInv hasMem vmCtx memBase memLen memCap
+    (wasmStateFrame hasAux vmCtx auxBase auxBytes R) mem
+
+/-- Full sandbox postcondition tracking both linear memory growth and host frame `R` outside
+`(vmCtx, memBase, memCap, auxBase, auxBytes)`. Reduces to `WasmPost` when `hasAux = false`. -/
+@[expose, reducible] def WasmStatePost (hasMem hasAux : Bool)
+    (vmCtx memBase memLen memCap auxBase fuel : BitVec 64) (auxBytes : Nat)
+    (retTys : List WValTy) (R : Mem 64 → Prop) : Post (wasmRetSig retTys) :=
+  WasmPost hasMem vmCtx memBase memLen memCap fuel retTys
+    (wasmStateFrame hasAux vmCtx auxBase auxBytes R)
+
+/-- Function-level sandbox specification at fuel bound `i` covering linear memory and isolated
+auxiliary state. -/
+@[expose] def WasmStateFnSpec (hasMem hasAux : Bool) (auxBytes : Nat)
+    (ft : WFuncTy) (i : Nat) : Spec (wasmAbiParams ft) (wasmAbiResults ft) :=
+  fun xs mem Q _ =>
+    xs.2.1.toNat ≤ i ∧
+    ∃ (memBase memLen memCap auxBase : BitVec 64) (R : Mem 64 → Prop),
+      WasmStateMemInv hasMem hasAux xs.1 memBase memLen memCap auxBase auxBytes R mem ∧
+      ∀ ys mem',
+        WasmStatePost hasMem hasAux xs.1 memBase memLen memCap auxBase xs.2.1 auxBytes
+          ft.results R ys mem' → Q ys mem'
+
+theorem WasmStateFnSpec_false_iff {hasMem : Bool} {ft : WFuncTy} {i : Nat}
+    {xs : Tup Val (wasmAbiParams ft)} {mem : Mem 64} {Q : Post (wasmAbiResults ft)} {X : XPost} :
+    WasmStateFnSpec hasMem false 0 ft i xs mem Q X ↔ WasmFnSpec hasMem ft i xs mem Q X :=
+  ⟨fun ⟨hf, mb, ml, mc, _, R, hm, hp⟩ => ⟨hf, mb, ml, mc, R, hm, hp⟩,
+   fun ⟨hf, mb, ml, mc, R, hm, hp⟩ => ⟨hf, mb, ml, mc, 0#64, R, hm, hp⟩⟩
+
+/-- Parameterized state sandbox environment mapping each lowered Wasm function at fuel bound `i`
+to `WasmStateFnSpec`. -/
+@[expose] def WasmSandboxStateEnv (m : WModule) (i : Nat) : Env :=
+  fun f as bs xs mem Q X =>
+    ∃ fn ∈ m.funcs,
+      ∃ (ha : as = wasmAbiParams ((m.types[fn.typeIdx]?).getD {}))
+        (hb : bs = wasmAbiResults ((m.types[fn.typeIdx]?).getD {})),
+        f = fn.name ∧
+        WasmStateFnSpec m.memory.isSome (decide (0 < m.auxBytes)) m.auxBytes
+          ((m.types[fn.typeIdx]?).getD {}) i (ha ▸ xs) mem (hb ▸ Q) X
+
+/-- Existential fuel-quantified state sandbox environment for acyclic `ModuleOk` modules. -/
+@[expose] def WasmSandboxStateEnvAny (m : WModule) : Env :=
+  fun f as bs xs mem Q X => ∃ i, WasmSandboxStateEnv m i f as bs xs mem Q X
+
+/-- Lexicographic `(depth, fuel)` wrapper around `WasmSandboxEnv` (for `auxBytes = 0`). -/
+@[expose] def WasmSandboxLexEnv (m : WModule) (i : Nat × Nat) : Env :=
+  WasmSandboxEnv m i.2
+
+/-- Lexicographic `(depth, fuel)` wrapper around `WasmSandboxStateEnv` (general `auxBytes`). -/
+@[expose] def WasmSandboxStateLexEnv (m : WModule) (i : Nat × Nat) : Env :=
+  WasmSandboxStateEnv m i.2
+
+/-- Rank-bounded lexicographic environment for `strict = true` acyclic stack-frame linking:
+requires `rank fn.name ≤ i.1` and `fuel ≤ i.2`. -/
+@[expose] def WasmDepthLexEnv (rank : Sym → Nat) (m : WModule) (i : Nat × Nat) : Env :=
+  fun f as bs xs mem Q X =>
+    rank f ≤ i.1 ∧ WasmSandboxEnv m i.2 f as bs xs mem Q X
+
+/-- State-general rank-bounded lexicographic environment for `strict = true` acyclic stack
+linking. -/
+@[expose] def WasmStateDepthLexEnv (rank : Sym → Nat) (m : WModule) (i : Nat × Nat) : Env :=
+  fun f as bs xs mem Q X =>
+    rank f ≤ i.1 ∧ WasmSandboxStateEnv m i.2 f as bs xs mem Q X
+
+/-- Auxiliary `WasmMemWidth` corresponding to `WValTy` (`i32 ↦ w32`, `i64 ↦ w64`). -/
+@[expose, reducible] def WValTy.memWidth : WValTy → WMemWidth
+  | .i32 => .w32
+  | .i64 => .w64
+
 end LeanQbe.T.Wasm

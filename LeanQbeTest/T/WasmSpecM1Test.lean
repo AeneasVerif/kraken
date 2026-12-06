@@ -178,10 +178,10 @@ theorem m1_memFill_oof_atomic (Γ : Env) (vmCtx memBase memLen memCap : BitVec 6
       (fun ys m' => ys = (2#32, 0#64, ()) ∧
         (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
           cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R) m') X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, m1BulkMod, fnM1Fill,
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, withAuxBase, m1BulkMod, fnM1Fill,
     GetElem?.getElem?, List.get?Internal, Option.getD, Option.map, Option.isSome, List.map,
     List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages,
-    WValTy.toTy, labelSig, ↓reduceIte]
+    WValTy.toTy, labelSig, beq_self_eq_true, ↓reduceIte]
   rw [wp_load_, arg_var_val]
   refine ⟨memBase, loadVal_cell64 (R := cell64 (vmCtx + 8#64) memLen ⋆
       cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R)
@@ -223,10 +223,10 @@ theorem m1_memCopy_oof_atomic (Γ : Env) (vmCtx memBase memLen memCap : BitVec 6
       (fun ys m' => ys = (2#32, 0#64, ()) ∧
         (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
           cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R) m') X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, m1BulkMod, fnM1Copy,
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, withAuxBase, m1BulkMod, fnM1Copy,
     GetElem?.getElem?, List.get?Internal, Option.getD, Option.map, Option.isSome, List.map,
     List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages,
-    WValTy.toTy, labelSig, ↓reduceIte]
+    WValTy.toTy, labelSig, beq_self_eq_true, ↓reduceIte]
   rw [wp_load_, arg_var_val]
   refine ⟨memBase, loadVal_cell64 (R := cell64 (vmCtx + 8#64) memLen ⋆
       cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R)
@@ -274,24 +274,32 @@ theorem m1_alias_decode_semScc {m : WModule} {qm : Module}
 
 theorem m1_alias_norm_semScc {m : WModule} {qm : Module}
     (h : decodeNormalizeAndLowerWasm {} m1AliasBytes = .ok (m, qm)) (Γext : Env) :
+    ∀ i : Nat, ((WasmSandboxStateEnv m i).restrict (qm.fns.map Fn.sig)).le
+      (Env.semScc qm Γext) :=
+  decodeNormalizeAndLowerWasm_state_semScc h Γext
+
+theorem m1_alias_norm_legacy_semScc {m : WModule} {qm : Module}
+    (h : decodeNormalizeAndLowerWasm { isolatedState := false } m1AliasBytes = .ok (m, qm))
+    (Γext : Env) :
     ∀ i : Nat, ((WasmSandboxEnv m i).restrict (qm.fns.map Fn.sig)).le (Env.semScc qm Γext) :=
-  decodeNormalizeAndLowerWasm_semScc h Γext
+  decodeNormalizeAndLowerWasm_semScc_false rfl h Γext
 
 theorem m1_poly_semScc (Γext : Env) :
     ∀ i : Nat, ((WasmSandboxEnv m1PolyMod i).restrict
       ((lowerModule m1PolyMod).fns.map Fn.sig)).le (Env.semScc (lowerModule m1PolyMod) Γext) :=
-  lowerModule_semScc (by decide) Γext
+  lowerModule_semScc (by decide) rfl Γext
 
 theorem m1_bulk_semScc (Γext : Env) :
     ∀ i : Nat, ((WasmSandboxEnv m1BulkMod i).restrict
       ((lowerModule m1BulkMod).fns.map Fn.sig)).le (Env.semScc (lowerModule m1BulkMod) Γext) :=
-  lowerModule_semScc m1BulkMod_valid Γext
+  lowerModule_semScc m1BulkMod_valid rfl Γext
 
 #print axioms m1_memFill_oof_atomic
 #print axioms m1_memCopy_oof_atomic
 #print axioms m1_dataCount0_semScc
 #print axioms m1_alias_decode_semScc
 #print axioms m1_alias_norm_semScc
+#print axioms m1_alias_norm_legacy_semScc
 #print axioms m1_poly_semScc
 #print axioms m1_bulk_semScc
 

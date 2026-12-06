@@ -869,7 +869,7 @@ public theorem linked_certScc_bv_arisca_fnSpec
     {hcl : Rega.LabelClean T.toIsa}
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
     (hmem : wm.memory.isSome = true)
@@ -946,7 +946,7 @@ public theorem linked_certScc_bv_arisca_fnSpec
     legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
   have hbsL : lt.legalSig [i32, i64, i32] = [i32, i64, i32] :=
     legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
-  have hle_sem := wasmSandboxEnv_le_semChunks hval guestCert.chunks []
+  have hle_sem := wasmSandboxEnv_le_semChunks hval haux guestCert.chunks []
     (fun _ _ _ _ _ _ _ => False) hacyc guestCert.callsCheck hsubW
     (fun _ _ _ _ _ _ _ _ h0 => nomatch h0.1)
   have hguestRaw : T.FnSpec h "arisca_wasm_solve_aig" wasmSolveAigSpec

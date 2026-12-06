@@ -49,6 +49,27 @@ private def valTyStr : WValTy → String
   | .i32 => "i32"
   | .i64 => "i64"
 
+private def hexDigit (n : Nat) : Char :=
+  if n < 10 then Char.ofNat ('0'.toNat + n) else Char.ofNat ('a'.toNat + (n - 10))
+
+private def bytesToHex (bs : ByteArray) : String := Id.run do
+  let mut out := ""
+  for i in [0:bs.size] do
+    let b := (bs.get! i).toNat
+    out := out.push (hexDigit (b >>> 4))
+    out := out.push (hexDigit (b &&& 0xf))
+  return out
+
+private def dataSegJson (seg : WDataSeg) : String :=
+  "{\"offset\":" ++ toString seg.offset.toNat ++
+  ",\"hex\":" ++ jStr (bytesToHex seg.data) ++ "}"
+
+private def auxInitJson (e : UInt32 × WValTy × BitVec 64) : String :=
+  let (off, ty, val) := e
+  "{\"offset\":" ++ toString off.toNat ++
+  ",\"ty\":" ++ jStr (valTyStr ty) ++
+  ",\"val\":" ++ toString val.toNat ++ "}"
+
 private def jStrList (xs : List String) : String :=
   "[" ++ String.intercalate "," (xs.map jStr) ++ "]"
 
@@ -91,6 +112,8 @@ private def runCoreDecode (bs : ByteArray) (asmPath : String) : IO String := do
         ",\"has_mem\":" ++ jBool hasMem ++ ",\"init_pages\":" ++ toString initPages ++
         ",\"max_pages\":" ++ jOptNat maxPages ++ ",\"funcs\":" ++ funcsJ ++ "}"
     let qm := lowerModule wm
+    let dataSegsJ := "[" ++ String.intercalate "," (wm.dataSegs.map dataSegJson) ++ "]"
+    let auxInitsJ := "[" ++ String.intercalate "," (wm.auxInits.map auxInitJson) ++ "]"
     let (asmOk, asmErr) ← match compileModToAsm qm with
       | .ok asmTxt => do
         IO.FS.writeFile asmPath asmTxt
@@ -101,6 +124,9 @@ private def runCoreDecode (bs : ByteArray) (asmPath : String) : IO String := do
       ",\"asm_path\":" ++ (if asmOk then jStr asmPath else "null") ++
       ",\"has_mem\":" ++ jBool hasMem ++ ",\"init_pages\":" ++ toString initPages ++
       ",\"max_pages\":" ++ jOptNat maxPages ++
+      ",\"aux_bytes\":" ++ toString wm.auxBytes ++
+      ",\"aux_inits\":" ++ auxInitsJ ++
+      ",\"data_segs\":" ++ dataSegsJ ++
       ",\"globals_count\":" ++ toString wm.globals.length ++
       ",\"funcs\":" ++ funcsJ ++ "}"
 
@@ -126,6 +152,8 @@ private def runNormalize (bs : ByteArray) (asmPath : String) : IO String := do
           ",\"init_pages\":" ++ toString initPages ++
           ",\"max_pages\":" ++ jOptNat maxPages ++ ",\"funcs\":" ++ funcsJ ++ "}"
       let qm := lowerModule wm
+      let dataSegsJ := "[" ++ String.intercalate "," (wm.dataSegs.map dataSegJson) ++ "]"
+      let auxInitsJ := "[" ++ String.intercalate "," (wm.auxInits.map auxInitJson) ++ "]"
       let (asmOk, asmErr) ← match compileModToAsm qm with
         | .ok asmTxt => do
           IO.FS.writeFile asmPath asmTxt
@@ -136,6 +164,9 @@ private def runNormalize (bs : ByteArray) (asmPath : String) : IO String := do
         ",\"asm_path\":" ++ (if asmOk then jStr asmPath else "null") ++
         ",\"has_mem\":" ++ jBool hasMem ++ ",\"init_pages\":" ++ toString initPages ++
         ",\"max_pages\":" ++ jOptNat maxPages ++
+        ",\"aux_bytes\":" ++ toString wm.auxBytes ++
+        ",\"aux_inits\":" ++ auxInitsJ ++
+        ",\"data_segs\":" ++ dataSegsJ ++
         ",\"globals_count\":" ++ toString wm.globals.length ++
         ",\"funcs\":" ++ funcsJ ++ "}"
 

@@ -209,13 +209,11 @@ theorem ba_x64_emit_eq :
 theorem ba_x64_linked_certScc_fnSpec [hh : Host] {maxBG : Nat}
     {cfg : Wasm.WNormConfig} {bs : ByteArray} {wm : Wasm.WModule} {qm topoMod : Module}
     (hdec : Wasm.decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
-    {wf : Wasm.WFunc} (hwf : wf ∈ wm.funcs)
-    (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
-    (hft : wm.types[wf.typeIdx]?.getD {} =
+    (haux : wm.auxBytes = 0) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : Wasm.WFunc}
+    (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
+    (hmem : wm.memory.isSome = true) (hft : wm.types[wf.typeIdx]?.getD {} =
       { params := [Wasm.WValTy.i32, Wasm.WValTy.i32, Wasm.WValTy.i32],
-        results := [Wasm.WValTy.i32] })
-    (hmemTopo : Wasm.lowerFn wm wf ∈ topoMod.fns)
+        results := [Wasm.WValTy.i32] }) (hmemTopo : Wasm.lowerFn wm wf ∈ topoMod.fns)
     (guestCert : LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
       topoMod [] [] 0 maxBG [])
     (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc)
@@ -225,21 +223,19 @@ theorem ba_x64_linked_certScc_fnSpec [hh : Host] {maxBG : Nat}
     x64Target.Defined hh "bv_solve_bytes_arisca" ∧
       x64Target.FnSpec hh "bv_solve_bytes_arisca" bvSolveBytesAriscaSpec
         (ALinked.baCert.bound "bv_solve_bytes_arisca") 0 :=
-  LeanQbe.T.Amd64.BitblastAriscaCert.ba_x64_linked_certScc_fnSpec hdec hsub hwf hname hmem hft
-    hmemTopo guestCert hacyc hbound k_g k_h hc_g hc_h hu
+  LeanQbe.T.Amd64.BitblastAriscaCert.ba_x64_linked_certScc_fnSpec hdec haux hsub hwf hname hmem
+    hft hmemTopo guestCert hacyc hbound k_g k_h hc_g hc_h hu
 
 /-- Closed SysV x64 Kraken `Eventually` UNSAT soundness (`%rax = 20#64 → prog.Unsat`)
 linking any validated `.wasm` guest `LinkedCertScc` onto `[hh : Host]`. -/
 theorem ba_x64_unsat_eventually [hh : Host] {maxBG : Nat}
     {cfg : Wasm.WNormConfig} {bs : ByteArray} {wm : Wasm.WModule} {qm topoMod : Module}
     (hdec : Wasm.decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
-    {wf : Wasm.WFunc} (hwf : wf ∈ wm.funcs)
-    (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
-    (hft : wm.types[wf.typeIdx]?.getD {} =
+    (haux : wm.auxBytes = 0) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : Wasm.WFunc}
+    (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
+    (hmem : wm.memory.isSome = true) (hft : wm.types[wf.typeIdx]?.getD {} =
       { params := [Wasm.WValTy.i32, Wasm.WValTy.i32, Wasm.WValTy.i32],
-        results := [Wasm.WValTy.i32] })
-    (hmemTopo : Wasm.lowerFn wm wf ∈ topoMod.fns)
+        results := [Wasm.WValTy.i32] }) (hmemTopo : Wasm.lowerFn wm wf ∈ topoMod.fns)
     (guestCert : LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
       topoMod [] [] 0 maxBG [])
     (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc)
@@ -276,22 +272,21 @@ theorem ba_x64_unsat_eventually [hh : Host] {maxBG : Nat}
                 BitVec.ofNat 64 (ALinked.baCert.bound "bv_solve_bytes_arisca"))
               (ALinked.baCert.bound "bv_solve_bytes_arisca" + 8) ⋆ Rext) st.data.dmem)
       ⟨s, Labels.label "bv_solve_bytes_arisca"⟩ :=
-  LeanQbe.T.Amd64.BitblastAriscaCert.ba_x64_unsat_eventually hdec hsub hwf hname hmem hft hmemTopo
-    guestCert hacyc hbound k_g k_h hc_g hc_h hu progPtr progLen vmCtx fuel workPtr workCap progBytes
-    memBase memLen memCap R hplen hwmem s ra Rext hrdi hrsi hrdx hrcx hr8 hr9 hsp hmemS
+  LeanQbe.T.Amd64.BitblastAriscaCert.ba_x64_unsat_eventually hdec haux hsub hwf hname hmem
+    hft hmemTopo guestCert hacyc hbound k_g k_h hc_g hc_h hu progPtr progLen vmCtx fuel workPtr
+    workCap progBytes memBase memLen memCap R hplen hwmem s ra Rext hrdi hrsi hrdx hrcx hr8
+    hsp hmemS
 
 /-- Parametric SysV x64 termination + frame + static `nvMiterProgBytes` UNSAT witness (does NOT
 assert `%rax = 20#64`; `bvSolveBytesAriscaSpec` is soundness-only over an abstract guest). -/
 theorem ba_x64_unsat_nv [hh : Host] {maxBG : Nat}
     {cfg : Wasm.WNormConfig} {bs : ByteArray} {wm : Wasm.WModule} {qm topoMod : Module}
     (hdec : Wasm.decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
-    {wf : Wasm.WFunc} (hwf : wf ∈ wm.funcs)
-    (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
-    (hft : wm.types[wf.typeIdx]?.getD {} =
+    (haux : wm.auxBytes = 0) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : Wasm.WFunc}
+    (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
+    (hmem : wm.memory.isSome = true) (hft : wm.types[wf.typeIdx]?.getD {} =
       { params := [Wasm.WValTy.i32, Wasm.WValTy.i32, Wasm.WValTy.i32],
-        results := [Wasm.WValTy.i32] })
-    (hmemTopo : Wasm.lowerFn wm wf ∈ topoMod.fns)
+        results := [Wasm.WValTy.i32] }) (hmemTopo : Wasm.lowerFn wm wf ∈ topoMod.fns)
     (guestCert : LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
       topoMod [] [] 0 maxBG [])
     (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc)
@@ -319,7 +314,7 @@ theorem ba_x64_unsat_nv [hh : Host] {maxBG : Nat}
                 BitVec.ofNat 64 (ALinked.baCert.bound "bv_solve_bytes_arisca"))
               (ALinked.baCert.bound "bv_solve_bytes_arisca" + 8) ⋆ Rext) st.data.dmem)
       ⟨ba_x64_nv_state, Labels.label "bv_solve_bytes_arisca"⟩ :=
-  LeanQbe.T.Amd64.BitblastAriscaCert.ba_x64_unsat_nv hdec hsub hwf hname hmem hft hmemTopo
+  LeanQbe.T.Amd64.BitblastAriscaCert.ba_x64_unsat_nv hdec haux hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu
 /-- Honest-name alias for `ba_x64_unsat_nv` (termination + frame; no `%rax = 20#64` verdict). -/
 abbrev ba_x64_terminates_nv := @LeanQbe.Claims.X64.Bitblast.ba_x64_unsat_nv

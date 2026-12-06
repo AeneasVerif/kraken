@@ -107,7 +107,7 @@ theorem cec_check_bytes_hybrid_fnSpec_of_plan_cert
     {hcl : Rega.LabelClean T.toIsa}
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
     (hmem : wm.memory.isSome = true)
@@ -139,7 +139,7 @@ theorem cec_check_bytes_hybrid_fnSpec_of_plan_cert
     (cecCheckBytesHybridFn_mem_linked (kissatModule.inlinePlan fullPlan))
     cecCheckBytesHybridSpec
     (fun _ _ _ _ hs => cecHybLinkedEnvOf_cecCheckBytesHybridSpec _ hs)
-    hhas hhrs hdec hsub hwf hname hmem hft hmemTopo guestCert hacyc hbound hbound64
+    hhas hhrs hdec haux hsub hwf hname hmem hft hmemTopo guestCert hacyc hbound hbound64
     hostCert hh k_g k_h hc_g hc_h hu h8 h32 h64
 
 /-- Arbitrary-host `BenchAbi` `Eventually` soundness for `"cec_check_bytes_hybrid"` covering
@@ -148,7 +148,7 @@ both `retGpr = 20#64 → MiterEquiv` and `retGpr = 10#64 → MiterNonEquiv`, ret
 theorem cec_check_bytes_hybrid_sound_of_plan_cert (A : BenchAbi) [PostPairOk A.T]
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
     (hmemW : wm.memory.isSome = true)
@@ -201,8 +201,8 @@ theorem cec_check_bytes_hybrid_sound_of_plan_cert (A : BenchAbi) [PostPairOk A.T
           (A.T.mach.mem (A.T.mach.data st) =⋆
             Eq m' ⋆ A.exitFrame s (hostCert.bound "cec_check_bytes_hybrid") ⋆ R))
       (A.T.mach.mkState s (A.T.mach.labelAddr hh "cec_check_bytes_hybrid")) := by
-  have hfn := (cec_check_bytes_hybrid_fnSpec_of_plan_cert hdec hsub hwf hname hmemW hft hmemTopo
-    guestCert hacyc hbound hbound64 hostCert hh k_g k_h hc_g hc_h hu
+  have hfn := (cec_check_bytes_hybrid_fnSpec_of_plan_cert hdec haux hsub hwf hname hmemW hft
+    hmemTopo guestCert hacyc hbound hbound64 hostCert hh k_g k_h hc_g hc_h hu
     h8 h32 A.legalSig_i64).2
   have hspec :
       cecCheckBytesHybridSpec (probPtr, probLen, hintsPtr, hintsLen, vmCtx, hdPtr, ()) m
@@ -230,7 +230,7 @@ theorem cec_check_bytes_hybrid_sound_of_plan_cert (A : BenchAbi) [PostPairOk A.T
 theorem cec_check_bytes_hybrid_accept_sound_of_plan_cert (A : BenchAbi) [PostPairOk A.T]
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
     (hmemW : wm.memory.isSome = true)
@@ -281,7 +281,7 @@ theorem cec_check_bytes_hybrid_accept_sound_of_plan_cert (A : BenchAbi) [PostPai
   eventually_weaken _ _ _ _
     (fun _ ⟨hpc, hcs, hspR, workBs', m', hwl, _, h20, _, hbm', hm'⟩ =>
       ⟨hpc, hcs, hspR, h20, workBs', m', hwl, hbm', hm'⟩)
-    (cec_check_bytes_hybrid_sound_of_plan_cert A hdec hsub hwf hname hmemW hft hmemTopo
+    (cec_check_bytes_hybrid_sound_of_plan_cert A hdec haux hsub hwf hname hmemW hft hmemTopo
       guestCert hacyc hbound hbound64 hostCert hh k_g k_h hc_g hc_h hu h8 h32
       probPtr probLen hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap
       m Rm R s ra hplen hhlen hwlen hm ha0 ha1 ha2 ha3 ha4 ha5 hsp hmem)
@@ -291,7 +291,7 @@ theorem cec_check_bytes_hybrid_accept_sound_of_plan_cert (A : BenchAbi) [PostPai
 theorem cec_check_bytes_hybrid_cex_sound_of_plan_cert (A : BenchAbi) [PostPairOk A.T]
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
     (hmemW : wm.memory.isSome = true)
@@ -342,7 +342,7 @@ theorem cec_check_bytes_hybrid_cex_sound_of_plan_cert (A : BenchAbi) [PostPairOk
   eventually_weaken _ _ _ _
     (fun _ ⟨hpc, hcs, hspR, workBs', m', hwl, _, _, h10, hbm', hm'⟩ =>
       ⟨hpc, hcs, hspR, h10, workBs', m', hwl, hbm', hm'⟩)
-    (cec_check_bytes_hybrid_sound_of_plan_cert A hdec hsub hwf hname hmemW hft hmemTopo
+    (cec_check_bytes_hybrid_sound_of_plan_cert A hdec haux hsub hwf hname hmemW hft hmemTopo
       guestCert hacyc hbound hbound64 hostCert hh k_g k_h hc_g hc_h hu h8 h32
       probPtr probLen hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap
       m Rm R s ra hplen hhlen hwlen hm ha0 ha1 ha2 ha3 ha4 ha5 hsp hmem)

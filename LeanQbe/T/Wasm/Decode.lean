@@ -413,6 +413,48 @@ def decodeExportSectionChecked (numFuncs numTables numMems numGlobals : Nat) (r 
   cur.ensureEmpty "export section"
   .ok fnExports.reverse
 
+/-- Parse `i32.const` constant expression terminated by `0x0B`. -/
+def decodeConstI32Expr (r : Reader) : Except String (BitVec 32 × Reader) := do
+  let (op, r1) ← r.readU8
+  if op != 0x41 then
+    throw s!"expected i32.const (0x41) in offset expr, got {op} at offset {r.pos}"
+  let (val, r2) ← decodeS32 r1
+  let (endB, r3) ← r2.readU8
+  if endB != 0x0B then
+    throw s!"expected 0x0B end in offset expr, got {endB} at offset {r2.pos}"
+  .ok (val, r3)
+
+/-- Parse Data section (id 11): active memory-0 segments with `i32.const` offsets. -/
+def decodeDataSection (r : Reader) : Except String (List WDataSeg) := do
+  let (count, r1) ← decodeU32 r
+  let mut segs : List WDataSeg := []
+  let mut cur := r1
+  for _ in [0:count.toNat] do
+    let (mode, rMode) ← decodeU32Nat cur
+    let rAfterMem ←
+      if mode == 0 then
+        pure rMode
+      else if mode == 2 then
+        let (memIdx, rMem) ← decodeU32Nat rMode
+        if memIdx != 0 then
+          throw s!"unsupported non-zero memory index {memIdx} in data segment"
+        pure rMem
+      else
+        throw s!"unsupported data segment mode {mode} (only active memory 0 supported)"
+    let (off, rOff) ← decodeConstI32Expr rAfterMem
+    let (len, rLen) ← decodeU32Nat rOff
+    let (payload, rNext) ← rLen.readBytes len
+    segs := ⟨off, payload⟩ :: segs
+    cur := rNext
+  cur.ensureEmpty "data section"
+  .ok segs.reverse
+
+/-- Parse DataCount section (id 12): returns declared segment count. -/
+def decodeDataCountSection (r : Reader) : Except String Nat := do
+  let (count, r1) ← decodeU32 r
+  r1.ensureEmpty "datacount section"
+  .ok count.toNat
+
 /-- Parse Code section (id 10): locals declarations, instruction trees, collision-free internal
 names, and forwarding stubs for secondary function export aliases. -/
 def decodeCodeSection (r : Reader) (fnCount : Nat) (types : List WFuncTy)
@@ -485,11 +527,14 @@ def coreSectionRank (secId : UInt8) : Except String Nat :=
   | 11 => .ok 12
   | _ => .error s!"unknown section id {secId}"
 
-/-- Total WebAssembly binary format decoder
-`decodeWasmBytes : ByteArray → Except String WModule`.
-Rejects invalid headers, unknown/unsupported sections, out-of-order sections,
-overlong integers, and malformed instruction trees with clean error messages. -/
-def decodeWasmBytes (bs : ByteArray) : Except String WModule := do
+structure CoreDecodeState where
+  types : List WFuncTy
+  funcs : List WFunc
+  memory : Option WMemSpec
+  globals : List WGlobalDecl
+  dataSegs : List WDataSeg
+
+def decodeCoreSections (bs : ByteArray) : Except String CoreDecodeState := do
   if bs.size < 8 then throw s!"binary too short ({bs.size} bytes < 8-byte wasm header)"
   if bs.extract 0 4 != ⟨#[0x00, 0x61, 0x73, 0x6D]⟩ then
     throw "invalid WebAssembly magic header (expected '\\0asm')"
@@ -503,6 +548,8 @@ def decodeWasmBytes (bs : ByteArray) : Except String WModule := do
   let mut globals : List WGlobalDecl := []
   let mut fnExports : List (Nat × String) := []
   let mut funcs : List WFunc := []
+  let mut dataSegs : List WDataSeg := []
+  let mut dataCount? : Option Nat := none
   let mut seenCode : Bool := false
   let mut fuel := bs.size + 100
   while cur.pos < bs.size do
@@ -526,18 +573,35 @@ def decodeWasmBytes (bs : ByteArray) : Except String WModule := do
     | 7 =>
       let numMems := if memory.isSome then 1 else 0
       fnExports ← decodeExportSectionChecked typeIndices.length 0 numMems globals.length secReader
-    | 12 =>
-      let (dc, rDc) ← decodeU32 secReader
-      rDc.ensureEmpty "datacount section"
-      if dc != 0 then
-        throw s!"section (id 12) non-zero datacount {dc} unsupported without data section (id 11)"
+    | 12 => dataCount? ← some <$> decodeDataCountSection secReader
     | 10 =>
       funcs ← decodeCodeSection secReader typeIndices.length types typeIndices fnExports
       seenCode := true
-    | 2 | 4 | 8 | 9 | 11 => throw s!"section (id {secId}) unsupported in verified sandbox"
+    | 11 => dataSegs ← decodeDataSection secReader
+    | 2 | 4 | 8 | 9 => throw s!"section (id {secId}) unsupported in verified sandbox"
     | _ => throw s!"unknown section id {secId}"
   if !typeIndices.isEmpty && !seenCode then
     throw "function section present without corresponding code section"
-  .ok { types := types, funcs := funcs, memory := memory, globals := globals }
+  if let some dc := dataCount? then
+    if dc != dataSegs.length then
+      throw s!"datacount mismatch ({dc} != {dataSegs.length})"
+  .ok { types := types, funcs := funcs, memory := memory, globals := globals, dataSegs := dataSegs }
+
+/-- Total WebAssembly binary format decoder
+`decodeWasmBytes : ByteArray → Except String WModule`.
+Rejects invalid headers, unknown/unsupported sections, out-of-order sections,
+overlong integers, and malformed instruction trees with clean error messages. -/
+def decodeWasmBytes (bs : ByteArray) : Except String WModule :=
+  (decodeCoreSections bs).map fun st =>
+    { types := st.types, funcs := st.funcs, memory := st.memory,
+      globals := st.globals, dataSegs := st.dataSegs }
+
+/-- Every module produced by the core decoder uses zero auxiliary runtime bytes. -/
+theorem decodeWasmBytes_auxBytes {bs : ByteArray} {m : WModule}
+    (h : decodeWasmBytes bs = .ok m) : m.auxBytes = 0 := by
+  simp only [decodeWasmBytes, Except.map] at h
+  cases hsec : decodeCoreSections bs <;> simp only [hsec, Except.ok.injEq] at h
+  · cases h
+  · subst h; rfl
 
 end LeanQbe.T.Wasm

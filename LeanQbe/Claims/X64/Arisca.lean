@@ -229,8 +229,7 @@ theorem x64_accept_mul2_nonvacuous :
   have hStack : (x64BenchAbi.entryFrame ariscaMul2State0 0x1234 704 ⋆ emp)
       (x64InitMem 704 0x1234 []) := by
     have hs := x64InitMem_entry 704 0x1234 [] (by decide) (by decide)
-    rw [← eq_nil_At 0x1000#64, emp_sep] at hs
-    exact hs
+    rw [← eq_nil_At 0x1000#64, emp_sep] at hs; exact hs
   have hDisj : (nvMul2Payload.At nvMul2AigPtr).inter (x64InitMem 704 0x1234 []) = ∅ :=
     disjoint_symm (mem_At_inter_empty
       ((stackZeros 704 ++ Int.toBytes 8 (0x1234 : Int64).toBitVec.toInt) ++ []) nvMul2Payload
@@ -238,11 +237,9 @@ theorem x64_accept_mul2_nonvacuous :
       (by rw [List.length_append, List.length_append, stackZeros_length, Int.toBytes_length,
             List.length_nil]; decide)
       (by rw [nvMul2Payload_length]; decide))
-  have hmem : (ariscaMul2State0.dmem =⋆ Eq (nvMul2Payload.At nvMul2AigPtr) ⋆
-      x64BenchAbi.entryFrame ariscaMul2State0 0x1234
-        (ariscaX64Cert.bound "arisca_check_bytes") ⋆ emp) := by
-    rw [sep_assoc, hb, sep_iff]
-    exact ⟨nvMul2Payload.At nvMul2AigPtr, x64InitMem 704 0x1234 [],
+  have hmem : (ariscaMul2State0.dmem =⋆ Eq (nvMul2Payload.At nvMul2AigPtr) ⋆ x64BenchAbi.entryFrame
+      ariscaMul2State0 0x1234 (ariscaX64Cert.bound "arisca_check_bytes") ⋆ emp) := by
+    rw [sep_assoc, hb, sep_iff]; exact ⟨nvMul2Payload.At nvMul2AigPtr, x64InitMem 704 0x1234 [],
       by dsimp only [ariscaMul2State0]; rw [hb], hDisj, rfl, hStack⟩
   exact arisca_check_bytes_accept_mul2_abi x64BenchAbi ariscaX64Cert ariscaX64_legalSigAll
     ariscaX64Cert.host 0 ariscaX64Cert.code_infix_host ariscaX64Cert.labelsUnique
@@ -256,8 +253,9 @@ theorem ariscaX64WasmFull_bytes_bound_le :
   LeanQbe.T.Amd64.AriscaCertWasmFull.ariscaX64WasmFull_bytes_bound_le
 /-- Guest-linked host wrapper `FnSpec` for any `.acyc` `LinkedCertScc` Wasm guest (`≤ 30720 B`). -/
 theorem ariscaX64WasmFull_linked_certScc_fnSpec [hh : Host] {maxBG : Nat} {cfg : WNormConfig}
-    {bs : ByteArray} {wm : WModule} {qm topoMod : Module} (hdec : decodeNormalizeAndLowerWasm cfg
-    bs = .ok (wm, qm)) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : WFunc} (hwf : wf ∈ wm.funcs)
+    {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : WFunc} (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true) (hft :
     ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩) (hmemTopo : lowerFn wm wf ∈
     topoMod.fns) (guestCert : LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean topoMod
@@ -270,30 +268,31 @@ theorem ariscaX64WasmFull_linked_certScc_fnSpec [hh : Host] {maxBG : Nat} {cfg :
       "arisca_full_solve_and_check_bytes" ∧ x64Target.FnSpec hh "arisca_full_solve_and_check_bytes"
       ariscaFullSolveAndCheckBytesSpec
       (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes") 0) :=
-  LeanQbe.T.Amd64.AriscaCertWasmFull.ariscaX64WasmFull_linked_certScc_fnSpec hdec hsub hwf hname
-    hmem hft hmemTopo guestCert hacyc hbound k_g k_h hc_g hc_h hu
+  LeanQbe.T.Amd64.AriscaCertWasmFull.ariscaX64WasmFull_linked_certScc_fnSpec hdec haux hsub hwf
+    hname hmem hft hmemTopo guestCert hacyc hbound k_g k_h hc_g hc_h hu
 /-- Host-only guest-parametric `Eventually` soundness for `"arisca_full_solve_and_check_bytes"`. -/
 theorem ariscaX64WasmFull_bytes_eventually [hh : Host] {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm : Module} (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
-    {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig") (hmem :
-    wm.memory.isSome = true) (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32],
-    [.i32]⟩) (guestChunks : List (Chunk x64Target x64LegalTarget [] 0)) (hacyc : ∀ c ∈
-    guestChunks, ∃ cc, c = .acyc cc) (hsub : ∀ f ∈ sccChunksFns guestChunks, f ∈ qm.fns) (hchkExt
-    : checkSccChunksExt [] guestChunks = true) (hcalls : checkChunksCalls [] [] guestChunks =
-    true) (hnd : ((sccChunksFns guestChunks).map Fn.name).Nodup) {cEntry : Chunk x64Target
-    x64LegalTarget [] 0} (hcEntry : cEntry ∈ guestChunks) (hfEntry : lowerFn wm wf ∈ cEntry.fns)
-    (hbound : cEntry.bound "arisca_wasm_solve_aig" ≤ wasmGuestStackBoundX64) (k_g k_h : Nat) (hc_g
-    : (sccChunksCode guestChunks).IsInfixAt Host.prog k_g) (hc_h :
-    ariscaX64WasmFullCert.code.IsInfixAt Host.prog k_h) (hu : Host.LabelsUnique) (bytesDescPtr
-    vmCtx fuel workPtr workLen aigPtr aigLen spec : BitVec 64) (aigBytes : List UInt8) (memBase
-    memLen memCap : BitVec 64) (R : Mem 64 → Prop) {m : Mem 64} (haigLen : aigLen.toNat =
-    aigBytes.length) (hmemPre : WasmMemInv true vmCtx memBase memLen memCap (arBytesDescMem
-    bytesDescPtr aigPtr aigLen spec ⋆ bytes aigPtr aigBytes ⋆ region workPtr workLen.toNat ⋆ R) m)
-    (s : MachineData) (ra : Int64) (Rext : Mem 64 → Prop) (hrdi : s.regs.get64 .rdi = bytesDescPtr)
-    (hrsi : s.regs.get64 .rsi = vmCtx) (hrdx : s.regs.get64 .rdx = fuel) (hrcx : s.regs.get64 .rcx
-    = workPtr) (hr8 : s.regs.get64 .r8 = workLen) (hsp : (s.regs.get64 .rsp + 8#64).toNat % 16 = 0)
-    (hmemS : s.dmem =⋆ Eq m ⋆ (region (s.regs.get64 .rsp - BitVec.ofNat 64
-    (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes")) (ariscaX64WasmFullCert.bound
+    (haux : wm.auxBytes = 0) {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name =
+    "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true) (hft : ((wm.types[wf.typeIdx]?).getD
+    {}) = ⟨[.i32, .i32, .i32], [.i32]⟩) (guestChunks : List (Chunk x64Target x64LegalTarget [] 0))
+    (hacyc : ∀ c ∈ guestChunks, ∃ cc, c = .acyc cc) (hsub : ∀ f ∈ sccChunksFns guestChunks, f ∈
+    qm.fns) (hchkExt : checkSccChunksExt [] guestChunks = true) (hcalls : checkChunksCalls [] []
+    guestChunks = true) (hnd : ((sccChunksFns guestChunks).map Fn.name).Nodup) {cEntry : Chunk
+    x64Target x64LegalTarget [] 0} (hcEntry : cEntry ∈ guestChunks) (hfEntry : lowerFn wm wf ∈
+    cEntry.fns) (hbound : cEntry.bound "arisca_wasm_solve_aig" ≤ wasmGuestStackBoundX64) (k_g k_h :
+    Nat) (hc_g : (sccChunksCode guestChunks).IsInfixAt Host.prog k_g) (hc_h :
+    ariscaX64WasmFullCert.code.IsInfixAt Host.prog k_h) (hu : Host.LabelsUnique) (bytesDescPtr vmCtx
+    fuel workPtr workLen aigPtr aigLen spec : BitVec 64) (aigBytes : List UInt8) (memBase memLen
+    memCap : BitVec 64) (R : Mem 64 → Prop) {m : Mem 64} (haigLen : aigLen.toNat = aigBytes.length)
+    (hmemPre : WasmMemInv true vmCtx memBase memLen memCap (arBytesDescMem bytesDescPtr aigPtr
+    aigLen spec ⋆ bytes aigPtr aigBytes ⋆ region workPtr workLen.toNat ⋆ R) m) (s : MachineData)
+    (ra : Int64) (Rext : Mem 64 → Prop) (hrdi : s.regs.get64 .rdi = bytesDescPtr)
+    (hrsi : s.regs.get64 .rsi = vmCtx) (hrdx : s.regs.get64 .rdx = fuel)
+    (hrcx : s.regs.get64 .rcx = workPtr) (hr8 : s.regs.get64 .r8 = workLen)
+    (hsp : (s.regs.get64 .rsp + 8#64).toNat % 16 = 0) (hmemS : s.dmem =⋆ Eq m ⋆
+    (region (s.regs.get64 .rsp - BitVec.ofNat 64 (ariscaX64WasmFullCert.bound
+    "arisca_full_solve_and_check_bytes")) (ariscaX64WasmFullCert.bound
     "arisca_full_solve_and_check_bytes") ⋆ cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆ Rext) :
     Eventually (step1 Host.exe) (fun st => st.pc = ra ∧ (∀ r ∈ [Reg64.rbx, .rbp, .r12, .r13, .r14,
       .r15], st.data.regs.get64 r = s.regs.get64 r) ∧ st.data.regs.get64 .rsp = s.regs.get64 .rsp
@@ -305,8 +304,8 @@ theorem ariscaX64WasmFull_bytes_eventually [hh : Host] {cfg : WNormConfig} {bs :
       (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes"))
       (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes" + 8) ⋆ Rext))
       ⟨s, Labels.label "arisca_full_solve_and_check_bytes"⟩ :=
-  LeanQbe.T.Amd64.AriscaCertWasmFull.ariscaX64WasmFull_bytes_eventually hdec hwf hname hmem hft
-    guestChunks hacyc hsub hchkExt hcalls hnd hcEntry hfEntry hbound k_g k_h hc_g hc_h hu
+  LeanQbe.T.Amd64.AriscaCertWasmFull.ariscaX64WasmFull_bytes_eventually hdec haux hwf hname hmem
+    hft guestChunks hacyc hsub hchkExt hcalls hnd hcEntry hfEntry hbound k_g k_h hc_g hc_h hu
     bytesDescPtr vmCtx fuel workPtr workLen aigPtr aigLen spec aigBytes memBase memLen memCap R
     haigLen hmemPre s ra Rext hrdi hrsi hrdx hrcx hr8 hsp hmemS
 /-- Closed `310`-fn Wasm guest entry stack bound (`6352 B ≤ 30,720 B`) for `guestX64CertScc`. -/

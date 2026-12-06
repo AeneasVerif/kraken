@@ -238,6 +238,7 @@ private def earlyExitSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
     (fl = 0#64 ∨ (w.toNat % 8 = 0 ∧ wl.toNat < 3456)) ∧ Q (0#64, ()) m
 
 private theorem vibesat_earlyExit_moduleOk {wm : WModule} (hv : validateModule wm = true)
+    (haux : wm.auxBytes = 0)
     {topoMod : Module} (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) {wf : WFunc} (hwf : wf ∈ wm.funcs)
@@ -249,7 +250,7 @@ private theorem vibesat_earlyExit_moduleOk {wm : WModule} (hv : validateModule w
     ModuleOk (Env.ofTable
         [⟨"vibesat_solve_bytes", [i64, i64, i64, i64, i64], [i64], earlyExitSpec, true⟩])
       (vibesatLinkedMod topoMod) := by
-  have hFull := vibesatFullModuleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  have hFull := vibesatFullModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
   refine ⟨hFull.nodup, fun pre fn post hsplit => ?_⟩
   obtain ⟨hwf_fn, hcalls_fn, _⟩ := hFull.fnsOk pre fn post hsplit
   refine ⟨hwf_fn, hcalls_fn, fun xs m Q X hspec => ?_⟩
@@ -295,6 +296,7 @@ private theorem vibesat_earlyExit_moduleOk {wm : WModule} (hv : validateModule w
   · exact nomatch hfalse.2
 
 public theorem vibesat_solve_bytes_early_eq {wm : WModule} (hv : validateModule wm = true)
+    (haux : wm.auxBytes = 0)
     {topoMod : Module} (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) {wf : WFunc} (hwf : wf ∈ wm.funcs)
@@ -308,7 +310,8 @@ public theorem vibesat_solve_bytes_early_eq {wm : WModule} (hv : validateModule 
     detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytes
       (cnfPtr, BitVec.ofNat 64 cnfLen, workPtr, BitVec.ofNat 64 wlen, fuel, ()) m =
       ((0#64, ()), m) := by
-  have hModOk := vibesat_earlyExit_moduleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  have hModOk :=
+    vibesat_earlyExit_moduleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
   have hsig_mem : ("vibesat_solve_bytes", [i64, i64, i64, i64, i64], [i64]) ∈
       (vibesatLinkedMod topoMod).sigs :=
     List.mem_append_left _ (List.mem_map_of_mem (fnVibesatSolveBytes_mem (topoMod := topoMod)))
@@ -349,6 +352,7 @@ public theorem vibesatLinkedMod_opsDet {topoMod : Module} (hops_g : topoMod.opsD
         (List.all_eq_true.mp vibesatTailOpsDet fn htl)
 
 public theorem runEnv_vibesat_moduleOk {wm : WModule} (hv : validateModule wm = true)
+    (haux : wm.auxBytes = 0)
     {topoMod : Module} (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) {wf : WFunc} (hwf : wf ∈ wm.funcs)
@@ -359,7 +363,7 @@ public theorem runEnv_vibesat_moduleOk {wm : WModule} (hv : validateModule wm = 
     (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
     (hops_g : topoMod.opsDet = true) :
     ModuleOk (runEnv (vibesatLinkedMod topoMod)) (vibesatLinkedMod topoMod) := by
-  have hFull := vibesatFullModuleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  have hFull := vibesatFullModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
   have hops := vibesatLinkedMod_opsDet hops_g
   refine ⟨hFull.nodup, fun pre fn post hsplit => ?_⟩
   have ⟨hwf_fn, hcalls_fn, _⟩ := hFull.fnsOk pre fn post hsplit
@@ -412,6 +416,7 @@ private theorem vibesat_fnRelocLockstep {topoMod : Module} {guestTbl : SigTable}
   exact Fn.relocCheck_lockstep hcal hchk
 
 private theorem vibesat_boundary_callee {wm : WModule} (hv : validateModule wm = true)
+    (haux : wm.auxBytes = 0)
     {topoMod : Module} (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) {wf : WFunc} (hwf : wf ∈ wm.funcs)
@@ -452,7 +457,7 @@ private theorem vibesat_boundary_callee {wm : WModule} (hv : validateModule wm =
       htr_arg htr_ret hargs hm h1
       (fun ρ xs m hV hsz' ha' hm' => by
         obtain ⟨Q, hQ⟩ := hmove xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' ha' hm'
-        have hOk := vibesatDetModuleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd ρ
+        have hOk := vibesatDetModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd ρ
         exact hOk.interpFn_not_ub rfl hfn hQ fuel₁)
   exact ⟨fuel₁, r₂, m₂', h2, hret, hm'⟩
 
@@ -702,7 +707,8 @@ private theorem cal_vibesat_init_workspace {topoMod : Module}
 
 private theorem cal_vibesat_parse_dimacs_body {wm : WModule} {topoMod : Module} {wf : WFunc}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints} {ρ₁ ρ₂ : Placement}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -720,7 +726,7 @@ private theorem cal_vibesat_parse_dimacs_body {wm : WModule} {topoMod : Module} 
       (vibesatLinkedMod topoMod)
       (fun g => if g == "kissat_parse_dimacs_body" then some (mkSig [kHdr, kInPtr] [kScal])
         else none) := by
-  refine vibesat_boundary_callee hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  refine vibesat_boundary_callee hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
     hg_tbl_dom hg_disj_tbl hGuestChk hvp.valid₁ hvp.valid₂ hvp.sameSize hfit
     (fnMem_parse4_v (topoMod := topoMod)) (sig := mkSig [kHdr, kInPtr] [kScal])
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
@@ -830,7 +836,8 @@ private theorem wasmMemInv_mono {b : Bool} {vmCtx memBase memLen memCap : BitVec
 
 private theorem cal_vibesat_preprocess_m6 {wm : WModule} {topoMod : Module} {wf : WFunc}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints} {ρ₁ ρ₂ : Placement}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -848,7 +855,7 @@ private theorem cal_vibesat_preprocess_m6 {wm : WModule} {topoMod : Module} {wf 
       (vibesatLinkedMod topoMod)
       (fun g => if g == "vibesat_preprocess_m6" then some (mkSig [kHdr, kOptVmCtx] [kScal])
         else none) := by
-  refine vibesat_boundary_callee hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  refine vibesat_boundary_callee hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
     hg_tbl_dom hg_disj_tbl hGuestChk hvp.valid₁ hvp.valid₂ hvp.sameSize hfit
     (fnVibesatPreprocess_mem (topoMod := topoMod)) (sig := mkSig [kHdr, kOptVmCtx] [kScal])
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
@@ -892,7 +899,8 @@ private theorem cal_vibesat_preprocess_m6 {wm : WModule} {topoMod : Module} {wf 
 
 private theorem cal_vibesat_search_m6 {wm : WModule} {topoMod : Module} {wf : WFunc}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints} {ρ₁ ρ₂ : Placement}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -909,7 +917,7 @@ private theorem cal_vibesat_search_m6 {wm : WModule} {topoMod : Module} {wf : WF
     CalleeBoundaryReloc vibesatRelocCfg ρ₁ ρ₂ (vibesatDetEnv topoMod ρ₁)
       (vibesatLinkedMod topoMod)
       (fun g => if g == "vibesat_search_m6" then some (hdrScalSig 1 1) else none) := by
-  refine vibesat_boundary_callee hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  refine vibesat_boundary_callee hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
     hg_tbl_dom hg_disj_tbl hGuestChk hvp.valid₁ hvp.valid₂ hvp.sameSize hfit
     (fnVibesatSearch_mem (topoMod := topoMod)) (sig := hdrScalSig 1 1)
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
@@ -941,7 +949,8 @@ private theorem cal_vibesat_search_m6 {wm : WModule} {topoMod : Module} {wf : WF
 
 private theorem cal_vibesat_extend {wm : WModule} {topoMod : Module} {wf : WFunc}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints} {ρ₁ ρ₂ : Placement}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -958,7 +967,7 @@ private theorem cal_vibesat_extend {wm : WModule} {topoMod : Module} {wf : WFunc
     CalleeBoundaryReloc vibesatRelocCfg ρ₁ ρ₂ (vibesatDetEnv topoMod ρ₁)
       (vibesatLinkedMod topoMod)
       (fun g => if g == "kissat_extend" then some (hdrScalSig 1 0) else none) := by
-  refine vibesat_boundary_callee hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  refine vibesat_boundary_callee hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
     hg_tbl_dom hg_disj_tbl hGuestChk hvp.valid₁ hvp.valid₂ hvp.sameSize hfit
     (fnMem_extend4_v (topoMod := topoMod)) (sig := hdrScalSig 1 0)
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
@@ -1005,7 +1014,8 @@ private theorem cal_vibesat_extend {wm : WModule} {topoMod : Module} {wf : WFunc
 
 private theorem cal_vibesat_check_model {wm : WModule} {topoMod : Module} {wf : WFunc}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints} {ρ₁ ρ₂ : Placement}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -1023,7 +1033,7 @@ private theorem cal_vibesat_check_model {wm : WModule} {topoMod : Module} {wf : 
       (vibesatLinkedMod topoMod)
       (fun g => if g == "kissat_check_model" then
         some (mkSig [kInPtr, kInPtr, kHdr, kDataPtr, kScal] [kScal]) else none) := by
-  refine vibesat_boundary_callee hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  refine vibesat_boundary_callee hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
     hg_tbl_dom hg_disj_tbl hGuestChk hvp.valid₁ hvp.valid₂ hvp.sameSize hfit
     (fnMem_dimacs7_v (topoMod := topoMod))
     (sig := mkSig [kInPtr, kInPtr, kHdr, kDataPtr, kScal] [kScal])
@@ -1107,7 +1117,8 @@ private theorem cal_cons_vb {c : RelocCfg} {ρ₁ ρ₂ : Placement} {Γ : Env} 
 
 private theorem cal_tbl_vibesat_wasm {wm : WModule} {topoMod : Module} {wf : WFunc}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints} {ρ₁ ρ₂ : Placement}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -1127,16 +1138,16 @@ private theorem cal_tbl_vibesat_wasm {wm : WModule} {topoMod : Module} {wf : WFu
       (vibesatLinkedMod topoMod) (SigTable.lookup tblVibesatWasm) := by
   have hnil : CalleeBoundaryReloc vibesatRelocCfg ρ₁ ρ₂ (vibesatDetEnv topoMod ρ₁)
       (vibesatLinkedMod topoMod) (SigTable.lookup ([] : SigTable)) := CalleeBoundaryReloc.empty
-  let c6 := cal_cons_vb (cal_vibesat_check_model hv hsub hacyc hext hexits hwf hnm hmem hty
+  let c6 := cal_cons_vb (cal_vibesat_check_model hv haux hsub hacyc hext hexits hwf hnm hmem hty
     hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) hnil
-  let c5 := cal_cons_vb (cal_vibesat_extend hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) c6
-  let c4 := cal_cons_vb (cal_vibesat_search_m6 hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry
-    hnd hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) c5
-  let c3 := cal_cons_vb (cal_vibesat_preprocess_m6 hv hsub hacyc hext hexits hwf hnm hmem hty
+  let c5 := cal_cons_vb (cal_vibesat_extend hv haux hsub hacyc hext hexits hwf hnm hmem hty
+    hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) c6
+  let c4 := cal_cons_vb (cal_vibesat_search_m6 hv haux hsub hacyc hext hexits hwf hnm hmem hty
+    hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) c5
+  let c3 := cal_cons_vb (cal_vibesat_preprocess_m6 hv haux hsub hacyc hext hexits hwf hnm hmem hty
     hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) c4
-  let c2 := cal_cons_vb (cal_vibesat_parse_dimacs_body hv hsub hacyc hext hexits hwf hnm hmem hty
-    hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) c3
+  let c2 := cal_cons_vb (cal_vibesat_parse_dimacs_body hv haux hsub hacyc hext hexits hwf hnm hmem
+    hty hfEntry hnd hg_tbl_dom hg_disj_tbl hGuestChk hvp hfit) c3
   exact cal_cons_vb (cal_vibesat_init_workspace hnd hvp (relocMidFit_vibesat_to_kissat hfit)
     hsz1 hcarve₁ hcarve₂) c2
 
@@ -1243,7 +1254,8 @@ public theorem vibesat_solve_bytes_wasm_reloc_canon {wm : WModule} {topoMod : Mo
     {wf : WFunc} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
     {carve : Bool} {inPtr₁ workPtr₁ inPtr₂ workPtr₂ fuel : BitVec 64}
     {cnfBytes : List UInt8} {wlen : Nat} {m₁ m₂ : Mem 64}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -1316,7 +1328,7 @@ public theorem vibesat_solve_bytes_wasm_reloc_canon {wm : WModule} {topoMod : Mo
   have hfit := vibesatPlacementOfBuffers_relocMidFit hbuf₁ hsh
   have hcarve₁ : ρ₁.base 2 = ρ₁.base 1 + 3456#64 := rfl
   have hcarve₂ : ρ₂.base 2 = ρ₂.base 1 + 3456#64 := rfl
-  have hcal := cal_tbl_vibesat_wasm hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  have hcal := cal_tbl_vibesat_wasm hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
     hg_tbl_dom hg_disj_tbl hGuestChk ⟨hV₁, hV₂, hsz⟩ hfit rfl hcarve₁ hcarve₂
   have hka_le : ka ≤ wlen := by
     cases hcarve : carve <;> simp only [ka, hcarve, Bool.false_eq_true, ↓reduceIte]
@@ -1433,8 +1445,8 @@ public theorem vibesat_solve_bytes_wasm_reloc_canon {wm : WModule} {topoMod : Mo
                 (by dsimp only [WasmMemInv] at hm' ⊢; rw [hb_vm] at hm'; exact hm')⟩⟩
   have hwp₁ := mk_spec inPtr₁ workPtr₁ hbuf₁ hdj₁ hm₁_inv
   have hwp₂ := mk_spec inPtr₂ workPtr₂ hbuf₂ hdj₂ hm₂_inv
-  have hDetOk₁ := vibesatDetModuleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd ρ₁
-  have hDetOk₂ := vibesatDetModuleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd ρ₂
+  have hDetOk₁ := vibesatDetModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd ρ₁
+  have hDetOk₂ := vibesatDetModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd ρ₂
   obtain ⟨⟨hvp10, wOut₁, hw1_len, hm1_out⟩, _, _⟩ :=
     detOutcome_spec hDetOk₁ rfl (fnVibesatSolveBytesWasm_mem (topoMod := topoMod)) hwp₁
   obtain ⟨⟨_, wOut₂, hw2_len, hm2_out⟩, _, _⟩ :=

@@ -52,7 +52,7 @@ theorem x64_wasm_fnspec [hh : Host] (k₀ : Nat)
     x64Target.Defined hh f.name ∧
       x64Target.FnSpec hh f.name (WasmSandboxEnvAny wasmAuditMod f.name f.as f.rs)
         (x64WasmCert.bound f.name) 0 :=
-  wasm_fnSpec_noExit x64WasmCert wasmAuditMod_valid wasmQbeMod_acyclic x64_wasm_legalSig
+  wasm_fnSpec_noExit x64WasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic x64_wasm_legalSig
     hh k₀ hc hu hf
 
 /-- Linked-host `FnSpec` for `sum_mix` on `x64WasmCert.host`. -/
@@ -62,7 +62,7 @@ theorem x64_wasm_host :
         (WasmSandboxEnvAny wasmAuditMod "sum_mix"
           [i64, i64, i32, i32] [i32, i64, i32])
         (x64WasmCert.bound "sum_mix") 0 :=
-  wasm_fnSpec_host x64WasmCert wasmAuditMod_valid wasmQbeMod_acyclic x64_wasm_legalSig
+  wasm_fnSpec_host x64WasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic x64_wasm_legalSig
     (wf := fnSumMix) (by simp [wasmAuditMod])
 
 /-- Closed Kraken x86-64 memory safety theorem for Wasm loop kernel `sum_mix`. -/
@@ -99,7 +99,7 @@ theorem x64_wasm_sum_safe [hh : Host] (k₀ : Nat)
       ⟨s, Labels.label "sum_mix"⟩ :=
   wasm_of_returns_ret1_i32 (T := x64Target) rfl
     (x64_of_returns
-      (wasm_fnSpec_wf x64WasmCert wasmAuditMod_valid wasmQbeMod_acyclic x64_wasm_legalSig
+      (wasm_fnSpec_wf x64WasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic x64_wasm_legalSig
         hh k₀ hc hu (wf := fnSumMix) (by simp [wasmAuditMod]) rfl rfl)
       (wasm_sandbox_spec rfl (by simp [wasmAuditMod]) rfl rfl
         vmCtx memBase memLen memCap fuel (ptr, len, ()) hm₀)
@@ -139,7 +139,7 @@ theorem x64_wasm_write_safe [hh : Host] (k₀ : Nat)
       ⟨s, Labels.label "write_hash"⟩ :=
   wasm_of_returns_ret1_i32 (T := x64Target) rfl
     (x64_of_returns
-      (wasm_fnSpec_wf x64WasmCert wasmAuditMod_valid wasmQbeMod_acyclic x64_wasm_legalSig
+      (wasm_fnSpec_wf x64WasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic x64_wasm_legalSig
         hh k₀ hc hu (wf := fnWriteHash) (by simp [wasmAuditMod]) rfl rfl)
       (wasm_sandbox_spec rfl (by simp [wasmAuditMod]) rfl rfl
         vmCtx memBase memLen memCap fuel (ptr, word, ()) hm₀)

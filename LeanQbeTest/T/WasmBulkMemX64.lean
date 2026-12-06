@@ -52,7 +52,7 @@ theorem x64_bm_fnspec [hh : Host] (k₀ : Nat)
     x64Target.Defined hh f.name ∧
       x64Target.FnSpec hh f.name (WasmSandboxEnvAny bulkMod f.name f.as f.rs)
         (x64BulkCert.bound f.name) 0 :=
-  wasm_fnSpec_noExit x64BulkCert bm_valid bm_acyclic x64_bm_legalSig hh k₀ hc hu hf
+  wasm_fnSpec_noExit x64BulkCert bm_valid rfl bm_acyclic x64_bm_legalSig hh k₀ hc hu hf
 
 /-- Linked-host `FnSpec` for `test_mem_copy` on `x64BulkCert.host`. -/
 theorem x64_bm_host :
@@ -61,7 +61,7 @@ theorem x64_bm_host :
         (WasmSandboxEnvAny bulkMod "test_mem_copy"
           [i64, i64, i32, i32, i32] [i32, i64])
         (x64BulkCert.bound "test_mem_copy") 0 :=
-  wasm_fnSpec_host x64BulkCert bm_valid bm_acyclic x64_bm_legalSig
+  wasm_fnSpec_host x64BulkCert bm_valid rfl bm_acyclic x64_bm_legalSig
     (wf := fnCopy) (by simp [bulkMod])
 
 /-- Closed Kraken x86-64 memory safety theorem for `test_mem_size`. -/
@@ -96,7 +96,7 @@ theorem x64_bm_size [hh : Host] (k₀ : Nat)
       ⟨s, Labels.label "test_mem_size"⟩ :=
   wasm_of_returns_ret1_i32 (T := x64Target) rfl
     (x64_of_returns
-      (wasm_fnSpec_wf x64BulkCert bm_valid bm_acyclic x64_bm_legalSig
+      (wasm_fnSpec_wf x64BulkCert bm_valid rfl bm_acyclic x64_bm_legalSig
         hh k₀ hc hu (wf := fnSize) (by simp [bulkMod]) rfl rfl)
       (wasm_sandbox_spec rfl (by simp [bulkMod]) rfl rfl
         vmCtx memBase memLen memCap fuel () hm₀)
@@ -135,7 +135,7 @@ theorem x64_bm_grow [hh : Host] (k₀ : Nat)
       ⟨s, Labels.label "test_mem_grow"⟩ :=
   wasm_of_returns_ret1_i32 (T := x64Target) rfl
     (x64_of_returns
-      (wasm_fnSpec_wf x64BulkCert bm_valid bm_acyclic x64_bm_legalSig
+      (wasm_fnSpec_wf x64BulkCert bm_valid rfl bm_acyclic x64_bm_legalSig
         hh k₀ hc hu (wf := fnGrow) (by simp [bulkMod]) rfl rfl)
       (wasm_sandbox_spec rfl (by simp [bulkMod]) rfl rfl
         vmCtx memBase memLen memCap fuel (delta, ()) hm₀)
@@ -175,7 +175,7 @@ theorem x64_bm_fill [hh : Host] (k₀ : Nat)
       ⟨s, Labels.label "test_mem_fill"⟩ :=
   wasm_of_returns_void (T := x64Target) rfl
     (x64_of_returns
-      (wasm_fnSpec_wf x64BulkCert bm_valid bm_acyclic x64_bm_legalSig
+      (wasm_fnSpec_wf x64BulkCert bm_valid rfl bm_acyclic x64_bm_legalSig
         hh k₀ hc hu (wf := fnFill) (by simp [bulkMod]) rfl rfl)
       (wasm_sandbox_spec rfl (by simp [bulkMod]) rfl rfl
         vmCtx memBase memLen memCap fuel (dst, val, n, ()) hm₀)
@@ -215,7 +215,7 @@ theorem x64_bm_copy [hh : Host] (k₀ : Nat)
       ⟨s, Labels.label "test_mem_copy"⟩ :=
   wasm_of_returns_void (T := x64Target) rfl
     (x64_of_returns
-      (wasm_fnSpec_wf x64BulkCert bm_valid bm_acyclic x64_bm_legalSig
+      (wasm_fnSpec_wf x64BulkCert bm_valid rfl bm_acyclic x64_bm_legalSig
         hh k₀ hc hu (wf := fnCopy) (by simp [bulkMod]) rfl rfl)
       (wasm_sandbox_spec rfl (by simp [bulkMod]) rfl rfl
         vmCtx memBase memLen memCap fuel (dst, src, n, ()) hm₀)

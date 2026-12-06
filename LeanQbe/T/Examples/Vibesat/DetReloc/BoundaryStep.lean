@@ -149,7 +149,8 @@ private theorem vibesat_solve_bytes_step_prelude {Γ : Env}
     exact hk
 
 theorem vibesat_solve_bytes_step_lt1m_eq {wm : WModule} {topoMod : Module} {wf : WFunc}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -174,8 +175,8 @@ theorem vibesat_solve_bytes_step_lt1m_eq {wm : WModule} {topoMod : Module} {wf :
     detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytesWasm
       (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 wlen, fuel, 0#64, ())
       m := by
-  have hModOk := runEnv_vibesat_moduleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hops_g
+  have hModOk := runEnv_vibesat_moduleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry
+    hnd hops_g
   let argsW : Tup Val [i64, i64, i64, i64, i64, i64] :=
     (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 wlen, fuel, 0#64, ())
   let resW : Tup Val [i64] × Mem 64 :=
@@ -368,7 +369,7 @@ private theorem vibesat_solve_bytes_step_ge1m_prelude {Γ : Env}
         · c0_hstraight; exact hJs1 (mem0, ()) m ⟨by simp [m1Bv, hlt], rfl⟩
 
 theorem vibesat_solve_bytes_step_parseHeader_false {wm : WModule} {topoMod : Module}
-    {wf : WFunc} (hv : validateModule wm = true)
+    {wf : WFunc} (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
@@ -397,8 +398,8 @@ theorem vibesat_solve_bytes_step_parseHeader_false {wm : WModule} {topoMod : Mod
     detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytesWasm
       (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 wlen, fuel, 0#64, ())
       m_ph := by
-  have hModOk := runEnv_vibesat_moduleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hops_g
+  have hModOk := runEnv_vibesat_moduleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry
+    hnd hops_g
   have hph_v : interpFn (vibesatLinkedMod topoMod) f_ph Src.Dimacs.fns[5]
       (inPtr, inPtr + BitVec.ofNat 64 cnfBytes.length, workPtr + 2304#64, ()) m =
       .ok (false, ()) m_ph :=
@@ -642,7 +643,8 @@ private theorem step_carve_post_mem_eq {inPtr workPtr : BitVec 64}
 
 private theorem vibesat_solve_bytes_step_parseHeader_some_carve
     {wm : WModule} {topoMod : Module} {wf : WFunc}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -816,8 +818,8 @@ private theorem vibesat_solve_bytes_step_parseHeader_some_carve
             mPost) := by
     simp only [↓reduceIte]; exact hm_inv
   have hsh_t : VibesatCarveShape true wInit.length := by rw [← hcarve]; exact hsh_c
-  obtain ⟨⟨f_w, hrun_w⟩, _⟩ := vibesat_wasm_run_of_inv hv hsub hacyc hext hexits hwf hnm hmem hty
-    hfEntry hnd hbuf hsh_t (carve := true) (fuel := fuel) (m := mPost) hm_inv_if
+  obtain ⟨⟨f_w, hrun_w⟩, _⟩ := vibesat_wasm_run_of_inv hv haux hsub hacyc hext hexits hwf hnm hmem
+    hty hfEntry hnd hbuf hsh_t (carve := true) (fuel := fuel) (m := mPost) hm_inv_if
   let resW : Tup Val [i64] × Mem 64 :=
     detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytesWasm
       (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 offW,
@@ -1010,7 +1012,7 @@ private theorem vibesat_solve_bytes_step_parseHeader_some_carve
       spliceBytes_get?_mid (by omega) hlo (by rw [KissatDimacs.toBytes_length]; exact hhi)]
 
 theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Module}
-    {wf : WFunc} (hv : validateModule wm = true)
+    {wf : WFunc} (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
@@ -1145,8 +1147,8 @@ theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Modu
   rw [hr_fb, hm_fb] at hrun_fb
   have hfb_v := interpFn_kissat40_to_vibesat hnd (by unfold kissat40Fns; simp [List.getElem_mem])
     hrun_fb
-  have hModOk := runEnv_vibesat_moduleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hops_g
+  have hModOk := runEnv_vibesat_moduleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry
+    hnd hops_g
   have hld_mv : loadVal m_ph i64 (workPtr + 2304#64) = some (BitVec.ofNat 64 mv) := by
     have hcell : ∃ F : Mem 64 → Prop, (cell64 (workPtr + 2304#64) d'.mv ⋆ F) m_ph := by
       have hm_d : (Eq (d'.At (workPtr + 2304#64)) ⋆
@@ -1212,8 +1214,8 @@ theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Modu
       exact sep_iff.mpr ⟨_, _, hm_ph_eq.symm,
         bytes_At_inter_empty hbuf.in_fit (hwah_len ▸ hbuf.work_fit) (hwah_len ▸ hdj),
         rfl, ⟨wAfterHdr, hwah_len, rfl⟩⟩
-    obtain ⟨⟨f_w, hrun_w⟩, _⟩ := vibesat_wasm_run_of_inv hv hsub hacyc hext hexits hwf hnm hmem hty
-      hfEntry hnd hbuf (hcarve ▸ hsh_c) (carve := false) (fuel := fuel) hm_inv
+    obtain ⟨⟨f_w, hrun_w⟩, _⟩ := vibesat_wasm_run_of_inv hv haux hsub hacyc hext hexits hwf hnm hmem
+      hty hfEntry hnd hbuf (hcarve ▸ hsh_c) (carve := false) (fuel := fuel) hm_inv
     let resW : Tup Val [i64] × Mem 64 :=
       detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytesWasm
         (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 wInit.length,
@@ -1323,8 +1325,8 @@ theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Modu
     · intro off hlo hhi
       rw [spliceBytes_get?_mid (by omega) hlo (by rw [KissatDimacs.toBytes_length]; exact hhi)]
     · simpa [carve, ka, vmCtx, hcarve, hm_ph_eq] using hret_eq
-  · have hc_res := vibesat_solve_bytes_step_parseHeader_some_carve hv hsub hacyc hext hexits hwf
-      hnm hmem hty hfEntry hnd hops_g hbuf hdj h1m hfl0 hph hcarve hmv_b hnc_b rfl rfl rfl
+  · have hc_res := vibesat_solve_bytes_step_parseHeader_some_carve hv haux hsub hacyc hext hexits
+      hwf hnm hmem hty hfEntry hnd hops_g hbuf hdj h1m hfl0 hph hcarve hmv_b hnc_b rfl rfl rfl
       hm_ph_eq hph_v hModOk hld_mv hld_nc hba_sub hba_nat hfb_nat hcl_nat hsh_c
     simpa only [carve, ka, vmCtx, m₁, hcarve, ↓reduceIte] using hc_res
 

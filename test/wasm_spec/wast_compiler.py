@@ -1341,7 +1341,7 @@ def classify_wasm_binary(data: bytes) -> dict[str, Any]:
 
     sec_ids = [s for s, _ in secs if s != 0]
     for s in sec_ids:
-        if s in (2, 4, 8, 9, 11, 12):
+        if s in (2, 4, 8, 9):
             reasons_decode.append(f"section_{s}")
         if s == 8:
             reasons_norm.append("section_8_start")

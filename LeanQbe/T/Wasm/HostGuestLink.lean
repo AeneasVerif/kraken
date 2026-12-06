@@ -162,7 +162,7 @@ private theorem fn_callsOk_of_checkAcyclic {M : Module} (hacyc : M.checkAcyclic 
 /-- Any validated Wasm module's `WasmSandboxEnv` embeds into `semChunks` across any sequence of
 `.acyc` chunks whose functions come from `(lowerModule wm).fns` and pass `checkChunksCalls`. -/
 theorem wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarget}
-    {wm : WModule} (hv : validateModule wm = true) :
+    {wm : WModule} (hv : validateModule wm = true) (haux : wm.auxBytes = 0) :
     ∀ (chunks : List (Chunk T lt [] 0)) (extSigs : List SigEntry) (Γ₀ : LeanQbe.T.Env),
       (∀ c ∈ chunks, ∃ cc, c = .acyc cc) →
       checkChunksCalls [] extSigs chunks = true →
@@ -179,8 +179,8 @@ theorem wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarget}
       simp only [Bool.and_eq_true] at hcalls
       let M : Module := ⟨cc.fs, externsOfSigs extSigs, []⟩
       have hMacyc : M.checkAcyclic = true := hcalls.1
-      have hsccW := lowerModule_moduleSccOk hv (fun _ _ _ _ _ _ _ => False)
-      have hMscc : ModuleSccOk natRecIdx (WasmSandboxEnv wm) Γ₀ false M := by
+      have hsccW := lowerModule_moduleSccOk hv haux (fun _ _ _ _ _ _ _ => False)
+      have hMscc : ModuleSccOk wasmLexRecIdx (WasmSandboxLexEnv wm) Γ₀ false M := by
         refine ⟨Module.namesNodup_of_checkNamesNodup
           (by simp only [Module.checkAcyclic, Bool.and_eq_true] at hMacyc; exact hMacyc.1),
           fun f hf => ?_⟩
@@ -196,10 +196,10 @@ theorem wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarget}
           rcases List.mem_append.mp hgM with hmf | hme
           · exact Or.inl ⟨hmf, j', hlt, Or.inl rfl, hrec⟩
           · have hme' : (g, as, bs) ∈ extSigs := by rwa [externsOfSigs_map_sig] at hme
-            exact Or.inr ⟨hme, hprev j' g as bs xs' m' P' E' ⟨hme', hrec⟩⟩
+            exact Or.inr ⟨hme, hprev j'.2 g as bs xs' m' P' E' ⟨hme', hrec⟩⟩
         · simp [lowerModule] at hex
       have hle_M : ∀ j, Env.le (Env.restrict (WasmSandboxEnv wm j) (M.fns.map Fn.sig))
-          (Env.semScc M Γ₀) := moduleSccOk_le_semScc hMscc
+          (Env.semScc M Γ₀) := fun j => moduleSccOk_le_semScc hMscc (0, j)
       have hprev' : ∀ j, Env.le
           (Env.restrict (WasmSandboxEnv wm j) (cc.fs.map Fn.sig ++ extSigs))
           ((Chunk.acyc cc).sem extSigs Γ₀) := by
@@ -209,7 +209,7 @@ theorem wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarget}
         · exact Or.inl ⟨h1, hle_M j g as bs xs m Q X ⟨h1, hsp⟩⟩
         · refine Or.inr ⟨?_, hprev j g as bs xs m Q X ⟨h2, hsp⟩⟩
           rw [externsOfSigs_map_sig]; exact h2
-      have hih := wasmSandboxEnv_le_semChunks hv cs (cc.fs.map Fn.sig ++ extSigs)
+      have hih := wasmSandboxEnv_le_semChunks hv haux cs (cc.fs.map Fn.sig ++ extSigs)
         ((Chunk.acyc cc).sem extSigs Γ₀)
         (fun c' hc' => hacyc c' (List.mem_cons_of_mem _ hc'))
         hcalls.2
@@ -249,6 +249,7 @@ theorem linked_certScc_wasmGuest_fnSpec
     {maxBG guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module} {guestName : Sym}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = guestName)
     (hmem : wm.memory.isSome = true)
@@ -299,7 +300,7 @@ theorem linked_certScc_wasmGuest_fnSpec
     legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
   have hbsL : lt.legalSig [i32, i64, i32] = [i32, i64, i32] :=
     legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
-  have hle_sem := wasmSandboxEnv_le_semChunks hval guestCert.chunks []
+  have hle_sem := wasmSandboxEnv_le_semChunks hval haux guestCert.chunks []
     (fun _ _ _ _ _ _ _ => False) hacyc guestCert.callsCheck hsubW
     (fun _ _ _ _ _ _ _ _ h0 => nomatch h0.1)
   have hguestRaw : T.FnSpec h guestName wasmI32x3GuestSpec
@@ -424,6 +425,7 @@ theorem linked_certScc_host_fnSpec
     (hhas : lt.legalSig entryFn.as = entryFn.as)
     (hhrs : lt.legalSig entryFn.rs = entryFn.rs)
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = guestName)
     (hmem : wm.memory.isSome = true)
@@ -443,8 +445,8 @@ theorem linked_certScc_host_fnSpec
     (h64 : lt.legalTys i64 = [i64]) :
     T.Defined h entryFn.name ∧
       T.FnSpec h entryFn.name entrySpec (hostCert.bound entryFn.name) 0 := by
-  have hguest := linked_certScc_wasmGuest_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert
-    hacyc hbound hbound64 h k_g hc_g hu h8 h32 h64
+  have hguest := linked_certScc_wasmGuest_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo
+    guestCert hacyc hbound hbound64 h k_g hc_g hu h8 h32 h64
   have hextU :
       (∀ p ∈ [((wasmI32x3GuestExtern guestName).sig, guestBound)],
         ∀ q ∈ [((wasmI32x3GuestExtern guestName).sig, guestBound)], p.1.1 = q.1.1 → p.2 = q.2) ∧
