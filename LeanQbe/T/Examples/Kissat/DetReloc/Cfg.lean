@@ -28,8 +28,28 @@ open LeanQbe.T
 
 /-! ## 1. `FullM6Hdr` 3-Region Layout (`3,456 B = 2,304 B M6HdrExt + 1,152 B FullHdr`) -/
 
-/-- Exact `41` `u64` slot indices (relative to `FullHdr` base at byte `+2304`) holding pointers
-into Region `2` (`R_DATA`). -/
+/-- Size in bytes of the `M6HdrExt` prefix (`288 × 8 = 2,304` B). -/
+abbrev m6HdrExtBytes : Nat := 2304
+
+/-- Size in bytes of `FullHdr` (`144 × 8 = 1,152` B). -/
+abbrev fullHdrBytes : Nat := 1152
+
+/-- Total size in bytes of `FullM6Hdr = M6HdrExt ++ FullHdr` (`3,456` B). -/
+abbrev fullM6HdrBytes : Nat := m6HdrExtBytes + fullHdrBytes
+
+/-- Number of 8-byte `u64` slots in `M6HdrExt` (`288`). -/
+abbrev m6HdrExtSlots : Nat := m6HdrExtBytes / 8
+
+/-- Slot index of `FullHdr.d.cur` inside `FullM6Hdr` (`288 + 2 = 290`, byte `+2320`). -/
+abbrev fullHdrCurSlot : Nat := m6HdrExtSlots + 2
+
+/-- 64-bit byte-offset shorthands matching `m6HdrExtBytes`, `fullHdrBytes`, `fullM6HdrBytes`. -/
+abbrev m6HdrExtBytes64 : BitVec 64 := BitVec.ofNat 64 m6HdrExtBytes
+abbrev fullHdrBytes64 : BitVec 64 := BitVec.ofNat 64 fullHdrBytes
+abbrev fullM6HdrBytes64 : BitVec 64 := BitVec.ofNat 64 fullM6HdrBytes
+
+/-- Exact `41` `u64` slot indices (relative to `FullHdr` base at byte `+m6HdrExtBytes`) holding
+pointers into Region `2` (`R_DATA`). -/
 def fullHdrDataPtrQs : List Nat :=
   [8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
    25, 26, 27, 28, 29, 30,
@@ -37,21 +57,23 @@ def fullHdrDataPtrQs : List Nat :=
    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 115, 117]
 
 /-- Pointer-cell map for `FullM6Hdr` (`432` `u64` slots):
-- Slot `290` (`+2320` = `FullHdr.d.cur`): bounded pointer into Region `0` (`R_IN`, slack `8`).
-- Slots `288 + q` for `q ∈ fullHdrDataPtrQs`: `41` pointers into Region `2` (`R_DATA`).
+- Slot `fullHdrCurSlot` (`+2320` = `FullHdr.d.cur`): bounded pointer into `R_IN` (slack `8`).
+- Slots `m6HdrExtSlots + q` for `q ∈ fullHdrDataPtrQs`: `41` pointers into `R_DATA`.
 - All remaining `390` slots (`M6HdrExt` + scalar `FullHdr` fields): `.scal`. -/
 def fullM6HdrPtrCells : Trie CellKind :=
   let t0 := Trie.empty.insert 290 (.ptrSlack 0 8)
   fullHdrDataPtrQs.foldl (fun t q => t.insert (288 + q) (.ptr 2 false)) t0
 
-/-- `StructDesc` for Region `1` (`R_HDR`, `3,456` bytes = `54 × 64`). -/
+/-- `StructDesc` for Region `1` (`R_HDR`, `fullM6HdrBytes = 54 × 64`). -/
 def fullM6HdrDesc : StructDesc :=
   { size := 3456, ptrCells := fullM6HdrPtrCells, fieldRanges := [] }
+
+theorem fullM6HdrDesc_size : fullM6HdrDesc.size = fullM6HdrBytes := rfl
 
 /-- 3-region Kissat relocation configuration:
 - Region `0` (`R_IN`): input CNF bytes (`alignLog2 = 0`, pure scalar).
 - Region `1` (`R_HDR`): `FullM6Hdr` at `work_ptr` (`alignLog2 = 6`, `some fullM6HdrDesc`).
-- Region `2` (`R_DATA`): carved solver arenas at `work_ptr + 3456` (`alignLog2 = 6`, scalar). -/
+- Region `2` (`R_DATA`): carved solver arenas at `work_ptr + fullM6HdrBytes` (`alignLog2 = 6`). -/
 def kissatRelocCfg : RelocCfg :=
   { regions := [
       { alignLog2 := 0, struct? := none },
@@ -62,6 +84,7 @@ def kissatRelocCfg : RelocCfg :=
 /-! ## 2. Signature Shorthands -/
 
 abbrev kHdr : RKind := .hdr 1 2304 2304 0
+theorem kHdr_eq_m6HdrExtBytes : kHdr = .hdr 1 m6HdrExtBytes m6HdrExtBytes 0 := rfl
 abbrev kWork : RKind := .hdr 1 0 0 0
 abbrev kInBase : RKind := .hdr 0 0 0 0
 abbrev kInPtr : RKind := .ptr 0 (.bnd 0 0)
@@ -554,7 +577,7 @@ def kissatEntryWrapperSigs : SigTable := [
   ("kissat_init_state_impl", mkSig [kInPtr, kInPtr, kHdr, kScal, kScal] [kScal]),
   ("kissat_init_state", mkSig [kInPtr, kInPtr, kHdr, kScal, kScal] [kScal]),
   ("kissat_init_workspace",
-    mkSig [kInPtr, kInPtr, kWork, .scal (.baseCap 1 0), kScal] [.optHdr 1 2304]),
+    mkSig [kInPtr, kInPtr, kWork, .scal (.baseCap 1 0), kScal] [.optHdr 1 m6HdrExtBytes]),
   ("kissat_solve_bytes_seeded",
     mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal, kScal] [kScal]),
   ("kissat_solve_bytes",

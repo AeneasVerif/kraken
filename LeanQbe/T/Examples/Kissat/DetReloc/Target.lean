@@ -322,8 +322,8 @@ theorem kissat_solve_bytes_ext0_det_of_cert
     (hdj₁ : DisjointBytes inPtr₁ cnfBytes.length workPtr₁ wInit₁.length)
     (hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ cnfBytes.length wInit₂.length)
     (hdj₂ : DisjointBytes inPtr₂ cnfBytes.length workPtr₂ wInit₂.length)
-    (hw3456 : 3456 ≤ wInit₁.length) (hw_len : wInit₁.length = wInit₂.length)
-    (htail : ∀ off, 2304 ≤ off → off < wInit₁.length → wInit₁[off]? = wInit₂[off]?) :
+    (hw3456 : fullM6HdrBytes ≤ wInit₁.length) (hw_len : wInit₁.length = wInit₂.length)
+    (htail : ∀ off, m6HdrExtBytes ≤ off → off < wInit₁.length → wInit₁[off]? = wInit₂[off]?) :
     let res₁ := detOutcome kissatModule fnSolveBytes
       (inPtr₁, BitVec.ofNat 64 cnfBytes.length, workPtr₁, BitVec.ofNat 64 wInit₁.length, fuel, ())
       ((cnfBytes.At inPtr₁).union (wInit₁.At workPtr₁))
@@ -340,7 +340,7 @@ theorem kissat_solve_bytes_ext0_det_of_cert
         wOut₁.length = wInit₁.length ∧ wOut₂.length = wInit₂.length ∧
         (bytes inPtr₁ cnfBytes ⋆ bytes workPtr₁ wOut₁) res₁.2 ∧
         (bytes inPtr₂ cnfBytes ⋆ bytes workPtr₂ wOut₂) res₂.2 ∧
-        wOut₁.take 2304 = wOut₂.take 2304 ∧
+        wOut₁.take m6HdrExtBytes = wOut₂.take m6HdrExtBytes ∧
         kissatScalarBytesEq wOut₁ wOut₂ ∧
         (res₁.1.1 = 10#64 →
           extractSolverModel workPtr₁ wOut₁ = extractSolverModel workPtr₂ wOut₂)) := by

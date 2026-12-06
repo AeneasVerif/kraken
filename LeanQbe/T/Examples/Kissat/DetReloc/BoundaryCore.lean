@@ -46,7 +46,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
 
 private def ltSeededSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (_, _, w, wl, _, _, ()) m Q _ =>
-    w.toNat % 8 = 0 ∧ wl.toNat < 3456 ∧ Q (0#64, ()) m
+    w.toNat % 8 = 0 ∧ wl.toNat < fullM6HdrBytes ∧ Q (0#64, ()) m
 
 private def ltSeededEnv : Env :=
   Env.ofTable
@@ -107,8 +107,9 @@ private theorem ltSeeded_moduleOk : ModuleOk ltSeededEnv kissatModule := by
       (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, BitVec.lt_def])
       (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
     c0_hstraight
-    rw [bv64_mod8_0 hmod8, show (0 : BitVec 64) + 3456 = 3456 from rfl]
-    have hlt' : wl < 3456 := by rw [BitVec.lt_def]; change wl.toNat < 3456; exact hwlt
+    rw [bv64_mod8_0 hmod8, show (0 : BitVec 64) + 3456 = fullM6HdrBytes64 from rfl]
+    have hlt' : wl < fullM6HdrBytes64 := by
+      rw [BitVec.lt_def]; change wl.toNat < fullM6HdrBytes; exact hwlt
     refine wp_jnz_true (by dsimp only [Arg.val, BitVec.ult]; exact decide_eq_true hlt')
       (by c0_hstraight; exact hQ)
   · exact nomatch hfalse.2
@@ -117,11 +118,11 @@ private theorem ltSeeded_moduleOk : ModuleOk ltSeededEnv kissatModule := by
 immediately with completely untouched memory `m`. -/
 public theorem kissat_solve_bytes_lt3456_eq
     {cnfPtr workPtr fuel : BitVec 64} {cnfLen wlen : Nat} {m : Mem 64}
-    (hal : workPtr.toNat % 8 = 0) (hwlt : wlen < 3456) :
+    (hal : workPtr.toNat % 8 = 0) (hwlt : wlen < fullM6HdrBytes) :
     detOutcome kissatModule fnSolveBytes
       (cnfPtr, BitVec.ofNat 64 cnfLen, workPtr, BitVec.ofNat 64 wlen, fuel, ()) m =
       ((0#64, ()), m) := by
-  have hw_bv : (BitVec.ofNat 64 wlen).toNat < 3456 := by
+  have hw_bv : (BitVec.ofNat 64 wlen).toNat < fullM6HdrBytes := by
     rw [BitVec.toNat_ofNat]; exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) hwlt
   have hsig_mem : ("kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64]) ∈
       kissatModule.sigs :=
@@ -244,7 +245,7 @@ public theorem kissat_solve_bytes_reloc_canon
     (hdj₁ : DisjointBytes inPtr₁ cnfBytes.length workPtr₁ wInit₁.length)
     (hbuf₂ : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length wInit₂.length)
     (hdj₂ : DisjointBytes inPtr₂ cnfBytes.length workPtr₂ wInit₂.length)
-    (hw3456 : 3456 ≤ wInit₁.length) (hw_len : wInit₁.length = wInit₂.length)
+    (hw3456 : fullM6HdrBytes ≤ wInit₁.length) (hw_len : wInit₁.length = wInit₂.length)
     (hscal_in : kissatScalarBytesEq wInit₁ wInit₂) :
     let ρ₁ := placementOfBuffers inPtr₁ workPtr₁ cnfBytes.length wInit₁.length
     let ρ₂ := placementOfBuffers inPtr₂ workPtr₂ cnfBytes.length wInit₂.length
@@ -266,7 +267,7 @@ public theorem kissat_solve_bytes_reloc_canon
       (res₁.1.1 = 10#64 →
         extractSolverModel workPtr₁ wOut₁ = extractSolverModel workPtr₂ wOut₂) := by
   intro ρ₁ ρ₂ m₁ m₂ res₁ res₂
-  have hw2_3456 : 3456 ≤ wInit₂.length := hw_len ▸ hw3456
+  have hw2_3456 : fullM6HdrBytes ≤ wInit₂.length := hw_len ▸ hw3456
   have hV₁ := placementOfBuffers_valid hbuf₁ hdj₁ hw3456
   have hV₂ := placementOfBuffers_valid hbuf₂ hdj₂ hw2_3456
   have hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r := by
@@ -274,7 +275,7 @@ public theorem kissat_solve_bytes_reloc_canon
     match r with
     | 0 => rfl
     | 1 => rfl
-    | 2 => change wInit₁.length - 3456 = wInit₂.length - 3456; rw [hw_len]
+    | 2 => change wInit₁.length - fullM6HdrBytes = wInit₂.length - fullM6HdrBytes; rw [hw_len]
     | n + 3 => omega
   have hfit := placementOfBuffers_relocMidFit hbuf₁ hw3456
   have hcal := cal_tbl_solveBytes hV₁ hV₂ hsz hfit rfl rfl
@@ -294,7 +295,8 @@ public theorem kissat_solve_bytes_reloc_canon
       (fun _ _ _ _ => False) :=
     detEnv_has_solve_bytes ρ₁ _ _ _ _
       ⟨cnfBytes, wInit₁.length, emp, hV₁, hInCnf₁, rfl,
-        by change wInit₁.length = 3456 + (wInit₁.length - 3456); omega, rfl, rfl, rfl,
+        by change wInit₁.length = fullM6HdrBytes + (wInit₁.length - fullM6HdrBytes); omega,
+        rfl, rfl, rfl,
         hbuf₁.in_fit, hbuf₁.work_fit, hm₁_sep,
         fun r m' _ h10 hm' => ⟨fun hr => (h10 hr).2, hm'⟩⟩
   have hwp₂ : detEnv ρ₂ "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
@@ -303,7 +305,8 @@ public theorem kissat_solve_bytes_reloc_canon
       (fun _ _ _ _ => False) :=
     detEnv_has_solve_bytes ρ₂ _ _ _ _
       ⟨cnfBytes, wInit₂.length, emp, hV₂, hInCnf₂, rfl,
-        by change wInit₂.length = 3456 + (wInit₂.length - 3456); omega, rfl, rfl, rfl,
+        by change wInit₂.length = fullM6HdrBytes + (wInit₂.length - fullM6HdrBytes); omega,
+        rfl, rfl, rfl,
         hbuf₂.in_fit, hbuf₂.work_fit, hm₂_sep,
         fun _ _ _ _ hm' => hm'⟩
   have hρ₂ : placementOfBuffers inPtr₂ workPtr₂ cnfBytes.length wInit₁.length = ρ₂ := by
@@ -347,14 +350,15 @@ public theorem kissat_solve_bytes_reloc_canon
   refine ⟨hr_eq, hm'_rel, wOut₁, wOut₂, hw1_len, hw2_len', hm1_b, hm2_b, hscal_out, fun hr10 => ?_⟩
   obtain ⟨vp, hlv, hge⟩ := hvp10 hr10
   have hw_fit₁ : wOut₁.length ≤ 2 ^ 64 := by have := hbuf₁.work_fit; omega
-  obtain ⟨_, hlv', hread⟩ := readU64LE_eq_loadVal hw_fit₁ hm1_w (by omega : 2368 + 8 ≤ wOut₁.length)
+  obtain ⟨_, hlv', hread⟩ := readU64LE_eq_loadVal hw_fit₁ hm1_w
+    (by have : 3456 ≤ wInit₁.length := hw3456; omega : 2368 + 8 ≤ wOut₁.length)
   rw [hlv, Option.some.injEq] at hlv'; subst hlv'
-  have hbase2 : (ρ₁.base 2).toNat = workPtr₁.toNat + 3456 := by
-    change (workPtr₁ + 3456#64).toNat = _
+  have hbase2 : (ρ₁.base 2).toNat = workPtr₁.toNat + fullM6HdrBytes := by
+    change (workPtr₁ + fullM6HdrBytes64).toNat = _
     have := hbuf₁.work_fit
     rw [BitVec.toNat_add, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by decide : 3456 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
-  have hvals_ge : 3456 ≤ (readU64LE wOut₁ 2368 - workPtr₁).toNat := by
+      Nat.mod_eq_of_lt (by decide : fullM6HdrBytes < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
+  have hvals_ge : fullM6HdrBytes ≤ (readU64LE wOut₁ 2368 - workPtr₁).toNat := by
     rw [hread]
     rw [hbase2] at hge
     have hw_lt : workPtr₁.toNat ≤ vp.toNat := by omega

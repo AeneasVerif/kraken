@@ -63,8 +63,7 @@ private theorem mem_shard06_or_07_08 {fn : Fn}
   simp only [List.mem_append] at h
   rcases h with (hd | hc) | hk
   · exact ⟨shard06Fns, by simp [kissatShardSubsets], List.mem_append_left _ hd⟩
-  · rw [← List.take_append_drop 16 Congruence.fns] at hc
-    rcases List.mem_append.mp hc with h7 | h8
+  · rcases mem_slicePart_2 hc with h7 | h8
     · exact ⟨shard07Fns, by simp [kissatShardSubsets], h7⟩
     · exact ⟨shard08Fns, by simp [kissatShardSubsets], h8⟩
   · exact ⟨shard06Fns, by simp [kissatShardSubsets], List.mem_append_right _ hk⟩
@@ -179,28 +178,32 @@ theorem kissat_fnRelocLockstep {fn : Fn} (hfn : fn ∈ kissatModule.fns) {sig : 
 
 /-- Membership of the `6` `relocCheckEntry`-verified entry/init wrappers in `kissatModule.fns`. -/
 theorem fnInitArenas_mem : fnInitArenas ∈ kissatModule.fns := by
-  change Internal.fns[8] ∈ kissatFns
-  unfold kissatFns; simp [List.getElem_mem]
+  change fnInitArenas ∈ kissatFns
+  unfold kissatFns; simp [findFnByName_mem (xs := Internal.fns) (name := "kissat_init_arenas") rfl]
 
 theorem fnInitStateImpl_mem : fnInitStateImpl ∈ kissatModule.fns := by
-  change Internal.fns[9] ∈ kissatFns
-  unfold kissatFns; simp [List.getElem_mem]
+  change fnInitStateImpl ∈ kissatFns
+  unfold kissatFns
+  simp [findFnByName_mem (xs := Internal.fns) (name := "kissat_init_state_impl") rfl]
 
 theorem fnInitState_mem : fnInitState ∈ kissatModule.fns := by
-  change Internal.fns[10] ∈ kissatFns
-  unfold kissatFns; simp [List.getElem_mem]
+  change fnInitState ∈ kissatFns
+  unfold kissatFns; simp [findFnByName_mem (xs := Internal.fns) (name := "kissat_init_state") rfl]
 
 theorem fnInitWorkspace_mem : fnInitWorkspace ∈ kissatModule.fns := by
-  change Internal.fns[11] ∈ kissatFns
-  unfold kissatFns; simp [List.getElem_mem]
+  change fnInitWorkspace ∈ kissatFns
+  unfold kissatFns
+  simp [findFnByName_mem (xs := Internal.fns) (name := "kissat_init_workspace") rfl]
 
 theorem fnSolveBytesSeeded_mem : fnSolveBytesSeeded ∈ kissatModule.fns := by
-  change Search.fns[3] ∈ kissatFns
-  unfold kissatFns; simp [List.getElem_mem]
+  change fnSolveBytesSeeded ∈ kissatFns
+  unfold kissatFns
+  simp [findFnByName_mem (xs := Search.fns) (name := "kissat_solve_bytes_seeded") rfl]
 
 theorem fnSolveBytes_mem : fnSolveBytes ∈ kissatModule.fns := by
-  change Search.fns[4] ∈ kissatFns
-  unfold kissatFns; simp [List.getElem_mem]
+  change fnSolveBytes ∈ kissatFns
+  unfold kissatFns
+  simp [findFnByName_mem (xs := Search.fns) (name := "kissat_solve_bytes") rfl]
 
 theorem fnInitArenas_name : fnInitArenas.name = "kissat_init_arenas" := rfl
 theorem fnInitStateImpl_name : fnInitStateImpl.name = "kissat_init_state_impl" := rfl

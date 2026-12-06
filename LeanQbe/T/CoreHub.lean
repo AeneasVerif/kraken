@@ -50,11 +50,13 @@ public import LeanQbe.T.Det.RelocCheck
 public import LeanQbe.T.Det.RelocCmpLemmas
 public import LeanQbe.T.Det.RelocEnvLemmas
 public import LeanQbe.T.Det.RelocExtend
+public import LeanQbe.T.Det.RelocHintInfer
 public import LeanQbe.T.Det.RelocInfer
 public import LeanQbe.T.Det.RelocLockstep
 public import LeanQbe.T.Det.RelocMemBase
 public import LeanQbe.T.Det.RelocMemLemmas
 public import LeanQbe.T.Det.RelocOpLemmas
+public import LeanQbe.T.Det.RelocSlice
 public import LeanQbe.T.Det.RelocValLemmas
 public import LeanQbe.T.Det.TargetLift
 public import LeanQbe.T.DivConst
