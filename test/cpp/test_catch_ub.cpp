@@ -539,6 +539,20 @@ void test_ext_pre() {
     ASSERT_EQ(fpBlend.second, d_5);
     ASSERT_EQ(fpSum.second.raw.data, 0x4018000000000000ULL); // 6.0
     ASSERT_EQ(maj3.data, 0xE8E8ULL); // majority(F0F0, CCCC, AAAA) = E8E8
+
+    // NaN payload equivalence (`Ops.floatResultWp` permits any NaN payload; non-NaN bit-exact)
+    fval<Fmt::s> s_nan_alt = fval<Fmt::s>::from_u64(0xFFE01234ULL);
+    fval<Fmt::d> d_nan1 = fval<Fmt::d>::from_u64(0x7FF8000000000000ULL);
+    fval<Fmt::d> d_nan2 = fval<Fmt::d>::from_u64(0xFFF0000000000001ULL);
+    ASSERT_TRUE(tqbe::fp_is_nan(fpSum.first));
+    ASSERT_TRUE(tqbe::equiv_eq(fpSum.first, s_nan_alt));
+    ASSERT_TRUE(tqbe::equiv_eq(d_nan1, d_nan2));
+    ASSERT_TRUE(tqbe::equiv_eq(
+        pair<fval<Fmt::s>, fval<Fmt::d>>{s_nan, d_5},
+        pair<fval<Fmt::s>, fval<Fmt::d>>{s_nan_alt, d_5}));
+    ASSERT_TRUE(!tqbe::equiv_eq(
+        fval<Fmt::d>::from_u64(0x0000000000000000ULL),
+        fval<Fmt::d>::from_u64(0x8000000000000000ULL)));
   }
 
   // quad_huge_fptoui: must NOT trigger UBSan float-cast-overflow before throwing UbException
