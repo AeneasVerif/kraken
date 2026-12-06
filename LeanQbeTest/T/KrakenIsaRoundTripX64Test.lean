@@ -89,7 +89,7 @@ private meta def isNoBaseDir : Directive → Bool
 private meta def stripAlignLines (asm : String) : String :=
   "\n".intercalate <| (asm.splitOn "\n").filter fun ln =>
     let t := ln.trimAscii.toString
-    t != loopAlignDirective && t != entryAlignDirective
+    t != loopAlignDirective && t != innerLoopAlignDirective && t != entryAlignDirective
 
 private meta def dedupProgs : List (String × List Fn) → List String → List (String × List Fn)
   | [], _ => []

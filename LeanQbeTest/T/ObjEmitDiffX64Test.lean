@@ -80,20 +80,31 @@ private meta def llvmLongNop (n : Nat) : List UInt8 :=
     List.replicate (n - 9) 0x66 ++ [0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]
   else []
 
-private meta def matchLongNopAt (lb ref : ByteArray) (i : Nat) : Option Nat :=
-  [15, 14, 13, 12, 11, 10].find? fun k =>
-    sliceBytesEq lb i (encodeNop k) && sliceBytesEq ref i (llvmLongNop k)
+private meta def nopPatterns : List (List UInt8) :=
+  (List.range 6 |>.reverse.map fun j => llvmLongNop (j + 10)) ++
+  [[0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]] ++
+  (List.range 9 |>.reverse.map fun j => encodeNopOne (j + 1))
+
+private meta def oneNopLenAt (b : ByteArray) (i : Nat) : Option Nat :=
+  (nopPatterns.find? fun pat => sliceBytesEq b i pat).map List.length
+
+private meta def nopRunLenAt (b : ByteArray) : Nat → Nat → Nat
+  | 0, _ => 0
+  | fuel + 1, i =>
+    match oneNopLenAt b i with
+    | some k => k + nopRunLenAt b fuel (i + k)
+    | none => 0
 
 private meta def loopAlignNopMatchAux (lb ref : ByteArray) : Nat → Nat → Bool
   | 0, _ => false
   | fuel + 1, i =>
     if i >= lb.size then true
+    else if lb[i]! == ref[i]! then loopAlignNopMatchAux lb ref fuel (i + 1)
     else
-      match matchLongNopAt lb ref i with
-      | some k => loopAlignNopMatchAux lb ref fuel (i + k)
-      | none =>
-        if lb[i]! == ref[i]! then loopAlignNopMatchAux lb ref fuel (i + 1)
-        else false
+      let n1 := nopRunLenAt lb 32 i
+      let n2 := nopRunLenAt ref 32 i
+      if n1 > 0 && n1 == n2 then loopAlignNopMatchAux lb ref fuel (i + n1)
+      else false
 
 private meta def loopAlignNopMatch (lb ref : ByteArray) : Bool :=
   lb.size == ref.size && loopAlignNopMatchAux lb ref (lb.size + 1) 0

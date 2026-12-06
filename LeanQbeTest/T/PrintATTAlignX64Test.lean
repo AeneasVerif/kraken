@@ -2,22 +2,22 @@ module
 
 import LeanQbe.T.Amd64.PrintATTAlign
 import LeanQbe.T.Amd64.DebugAsm
-import LeanQbe.T.Amd64.Targ
-import LeanQbe.T.Examples.LitmusProgs
-import LeanQbe.T.Examples.Bignum
-import LeanQbe.T.Examples.ChaCha
-import LeanQbe.T.Examples.LratBytes
+import LeanQbe.T.Amd64.Isa
+import LeanQbe.T.Examples.LitmusProgsProg
+import LeanQbe.T.Examples.BignumProg
+import LeanQbe.T.Examples.ChaChaProg
+import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Driver
 import LeanQbe.T.Notation
 import Kraken.X64.PrintATT
 import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Amd64.DebugAsm
-meta import LeanQbe.T.Amd64.Targ
-meta import LeanQbe.T.Examples.LitmusProgs
-meta import LeanQbe.T.Examples.Bignum
-meta import LeanQbe.T.Examples.ChaCha
-meta import LeanQbe.T.Examples.LratBytes
+meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.Examples.LitmusProgsProg
+meta import LeanQbe.T.Examples.BignumProg
+meta import LeanQbe.T.Examples.ChaChaProg
+meta import LeanQbe.T.Examples.LratBytesProg
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Notation
 meta import Kraken.X64.PrintATT
@@ -119,8 +119,8 @@ private def multiLoopProg : List Directive :=
   ]
 
 private def compileFns (fns : List Fn) : List Directive :=
-  let hs := fns.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-  match compile x64Target.toIsa x64LegalTarget fns hs with
+  let hs := fns.map (Fn.computeHints x64Isa x64LegalTarget)
+  match compile x64Isa x64LegalTarget fns hs with
   | .ok ds => ds
   | .error _ => []
 
@@ -130,7 +130,7 @@ private def allAlignsBeforeLabels (asm : String) : Bool :=
     | [] => true
     | ln :: rest =>
       let t := ln.trimAscii.toString
-      if t == loopAlignDirective then
+      if t == loopAlignDirective || t == innerLoopAlignDirective then
         match rest with
         | nxt :: _ =>
           nxt.endsWith ":" && PrintAlignCommon.isLocalLabel (nxt.dropEnd 1).toString && go rest
@@ -145,6 +145,15 @@ private def allAlignsBeforeLabels (asm : String) : Bool :=
   go lines
 
 private def countAligns (asm : String) : Nat :=
+  (asm.splitOn "\n").foldl (fun acc ln =>
+    let t := ln.trimAscii.toString
+    if t == loopAlignDirective || t == innerLoopAlignDirective then acc + 1 else acc) 0
+
+private def countInnerAligns (asm : String) : Nat :=
+  (asm.splitOn "\n").foldl (fun acc ln =>
+    if ln.trimAscii.toString == innerLoopAlignDirective then acc + 1 else acc) 0
+
+private def countOuterAligns (asm : String) : Nat :=
   (asm.splitOn "\n").foldl (fun acc ln =>
     if ln.trimAscii.toString == loopAlignDirective then acc + 1 else acc) 0
 
@@ -172,47 +181,103 @@ private def countEntryAligns (asm : String) : Nat :=
 #guard toATTWithAlign none backJccProg (some entryAlignDirective) ==
   ".p2align 4\n" ++ Kraken.X64.toATT backJccProg
 
--- 4. Function entry emits .p2align 4; backward jcc/jmp emit .p2align 5,,12.
+-- 4. Function entry emits .p2align 4; fallthrough loops keep .p2align 5,,12, while
+--    zero-fallthrough small innermost call-free loops emit .p2align 5.
 #guard detectLoopHeaders backJccProg == ["fn.Lloop"]
+#guard detectSmallInnerLoopHeaders backJccProg == []
 #guard toATTAligned backJccProg ==
   ".p2align 4\nfn:\n.p2align 5,,12\nfn.Lloop:\nnop\njne fn.Lloop\nfn.Lexit:\nret"
 
 #guard detectLoopHeaders backJmpLabelProg == ["fn.Lhdr"]
+#guard detectSmallInnerLoopHeaders backJmpLabelProg == []
 #guard toATTAligned backJmpLabelProg ==
   ".p2align 4\nfn:\n.p2align 5,,12\nfn.Lhdr:\nnop\njmp fn.Lhdr\nfn.Lcold:\nret"
 
 #guard detectLoopHeaders backJmpSubProg == ["fn.Lhdr"]
+#guard detectSmallInnerLoopHeaders backJmpSubProg == ["fn.Lhdr"]
 #guard toATTAligned backJmpSubProg ==
-  ".p2align 4\nfn:\njmp fn.Lhdr\n.p2align 5,,12\nfn.Lhdr:\nje fn.Lexit\n" ++
+  ".p2align 4\nfn:\njmp fn.Lhdr\n.p2align 5\nfn.Lhdr:\nje fn.Lexit\n" ++
   "nop\njmp fn.Lhdr\njne fn.Lhdr\nfn.Lexit:\nret"
 
--- 5. Nested loops + multi-function modules: `.p2align 4` on every entry, `.p2align 5,,12` on loops.
+-- 5. Nested loops + call/size/fallthrough gates + multi-function modules:
 #guard detectLoopHeaders multiLoopProg == ["fn.Louter", "fn.Linner"]
+#guard detectSmallInnerLoopHeaders multiLoopProg == []
 #guard countAligns (toATTAligned multiLoopProg) == 2
+#guard countOuterAligns (toATTAligned multiLoopProg) == 2
+#guard countInnerAligns (toATTAligned multiLoopProg) == 0
 #guard countEntryAligns (toATTAligned multiLoopProg) == 1
 #guard allAlignsBeforeLabels (toATTAligned multiLoopProg)
 
 #guard
+  let nestNoFallProg : List Directive :=
+    [ .label "fn", mkJmpSub ".Lfn.outer", .label ".Lfn.outer"
+    , mkJmpSub ".Lfn.inner", .label ".Lfn.inner"
+    , mkNop, mkJcc .nz ".Lfn.inner", mkJcc .nz ".Lfn.outer", mkRet ]
+  let callLoopProg : List Directive :=
+    [ .label "fn", mkJmpSub ".Lfn.call", .label ".Lfn.call"
+    , .instr (.regular .W64 .W64 (.call (.rel (.label "ext_fn"))))
+    , mkJcc .ne ".Lfn.call", mkRet ]
+  let bigLoopProg : List Directive :=
+    [.label "fn", mkJmpSub ".Lfn.big", .label ".Lfn.big"] ++
+      List.replicate 25 mkNop ++ [mkJcc .ne ".Lfn.big", mkRet]
+  detectSmallInnerLoopHeaders nestNoFallProg == [".Lfn.inner"] &&
+    countOuterAligns (toATTAligned nestNoFallProg) == 1 &&
+    countInnerAligns (toATTAligned nestNoFallProg) == 1 &&
+    detectSmallInnerLoopHeaders callLoopProg == [] &&
+    countOuterAligns (toATTAligned callLoopProg) == 1 &&
+    countInnerAligns (toATTAligned callLoopProg) == 0 &&
+    detectSmallInnerLoopHeaders bigLoopProg == [] &&
+    countOuterAligns (toATTAligned bigLoopProg) == 1 &&
+    countInnerAligns (toATTAligned bigLoopProg) == 0
+
+#guard
   let multiFn :=
-    [ .label "fn_a", .label ".Lfn_a.0", mkNop, mkJcc .ne ".Lfn_a.0", mkRet
+    [ .label "fn_a", mkJmpSub ".Lfn_a.0", .label ".Lfn_a.0", mkNop, mkJcc .ne ".Lfn_a.0", mkRet
     , .label "fn_b", .label ".Lfn_b.0", mkRet ]
   let asm := toATTAligned multiFn
   asm ==
-    ".p2align 4\nfn_a:\n.p2align 5,,12\n.Lfn_a.0:\nnop\njne .Lfn_a.0\nret\n" ++
+    ".p2align 4\nfn_a:\njmp .Lfn_a.0\n.p2align 5\n.Lfn_a.0:\nnop\njne .Lfn_a.0\nret\n" ++
     ".p2align 4\nfn_b:\n.Lfn_b.0:\nret" &&
-  countEntryAligns asm == 2 && countAligns asm == 1 && allAlignsBeforeLabels asm &&
-  (asm.splitOn ".p2align 5\n").length == 1
+  countEntryAligns asm == 2 && countAligns asm == 1 &&
+  countInnerAligns asm == 1 && allAlignsBeforeLabels asm
 
 -- 6. Real compiled programs: sumto, chacha20Block, mul4x4, lratBytes.
 private def sumtoCode : List Directive := compileFns [LeanQbe.T.Examples.Litmus.sumto]
-private def chachaCode : List Directive := compileFns LeanQbe.T.Examples.ChaCha.chacha20Module.fns
-private def mul4x4Code : List Directive := compileFns LeanQbe.T.Examples.Bignum.mul4x4Module.fns
+private def chachaCode : List Directive := compileFns [LeanQbe.T.Examples.ChaCha.chacha20Fn]
+private def mul4x4Code : List Directive := compileFns [LeanQbe.T.Examples.Bignum.mul4x4Fn]
 private def lratCode : List Directive := compileFns LeanQbe.T.Examples.LratBytes.lratBytesFns
 
 #guard !(detectLoopHeaders sumtoCode).isEmpty
 #guard allAlignsBeforeLabels (toATTAligned sumtoCode)
 #guard countAligns (toATTAligned sumtoCode) == (detectLoopHeaders sumtoCode).length
+#guard countInnerAligns (toATTAligned sumtoCode) == (detectSmallInnerLoopHeaders sumtoCode).length
 #guard countEntryAligns (toATTAligned sumtoCode) == 1
+
+-- Collatz check loop: rotated non-fallthrough small inner loop gets unconditional `.p2align 5`.
+private def collatzMiniFn : Fn := tqbe $collatz_mini(%n:l, %fuel:l) -> l {
+  loop @lp(%x:l = %n, %f:l = %fuel) {
+    %is1 =b ceql %x, 1
+    jnz %is1, { ret 1 }, {
+      %nofuel =b ceql %f, 0
+      jnz %nofuel, { ret 0 }, {
+        %f1 =l sub %f, 1
+        %lsb =l and %x, 1
+        %odd =b cnel %lsb, 0
+        jnz %odd, {
+          %t =l mul %x, 3
+          %nx =l add %t, 1
+          continue @lp(%nx, %f1)
+        }, {
+          %nx =l lshr %x, 1
+          continue @lp(%nx, %f1)
+        } } } }
+}
+
+#guard
+  let ds := compileFns [collatzMiniFn]
+  detectSmallInnerLoopHeaders ds == detectLoopHeaders ds &&
+    countInnerAligns (toATTAligned ds) == 1 &&
+    allAlignsBeforeLabels (toATTAligned ds)
 
 #guard (detectLoopHeaders chachaCode).length == 1
 #guard allAlignsBeforeLabels (toATTAligned chachaCode)
@@ -245,8 +310,8 @@ private def dbgLoopFn : Fn := tqbe $dbg_loop(%n:l, %acc:l) -> l {
 }
 
 private def dbgLoopCheck : Bool :=
-  let hs := [Fn.computeHints x64Target.toIsa x64LegalTarget dbgLoopFn]
-  match compile x64Target.toIsa x64LegalTarget [dbgLoopFn] hs with
+  let hs := [Fn.computeHints x64Isa x64LegalTarget dbgLoopFn]
+  match compile x64Isa x64LegalTarget [dbgLoopFn] hs with
   | .error _ => false
   | .ok dirs =>
     match emitX64DebugAsmChecked [dbgLoopFn] dirs (some hs) [] false true,
@@ -299,9 +364,9 @@ private def mySelfTailFn : Fn := tqbe $my_self(%n:l) -> l {
 }
 
 private def tailCallParityCheck (fns : List Fn) : Bool :=
-  let hs := fns.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
+  let hs := fns.map (Fn.computeHints x64Isa x64LegalTarget)
   let ex := fns.map (·.name)
-  match compile x64Target.toIsa x64LegalTarget fns hs with
+  match compile x64Isa x64LegalTarget fns hs with
   | .error _ => false
   | .ok dirs =>
     let hdrs := detectLoopHeaders dirs
