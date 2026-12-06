@@ -628,6 +628,13 @@ theorem gprExt_along : GprTargetExt M' T.gpr T.frame.scratch where
       (by simpa [L.mem_eq] using hva))
       fun s' h _ => ⟨by simpa [L.getGpr_eq] using h.1, by rw [L.mem_eq, L.mem_eq]; exact h.2.1,
         L.scrOk_of h.2.2.1, L.scrAddrOk_of h.2.2.2⟩
+  mulAdd_spec hfn hma hrn hrm hra hrd hvn hvm hva :=
+    L.fallsTo (T.gprSpecExt.mulAdd_spec hfn hma hrn hrm hra hrd
+      (by simpa [L.getGpr_eq] using hvn) (by simpa [L.getGpr_eq] using hvm)
+      (by simpa [L.getGpr_eq] using hva))
+      fun s' h _ => ⟨by simpa [L.getGpr_eq] using h.1,
+        fun hw hz => by simpa [L.getGpr_eq] using h.2.1 hw hz,
+        by rw [L.mem_eq, L.mem_eq]; exact h.2.2⟩
   testMemZextIdx_spec hfn htm hrb hri hpb hpd hvb hvi hva hpbv :=
     L.fallsTo (T.gprSpecExt.testMemZextIdx_spec hfn htm hrb hri hpb hpd
       (by simpa [L.getGpr_eq] using hvb) (by simpa [L.getGpr_eq] using hvi)
