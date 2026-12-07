@@ -15,12 +15,11 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
 
 /-!
@@ -40,7 +39,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF
@@ -49,19 +47,11 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "l4b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
-local elab "l4b_to_group" : tactic => do
-  let _ ← Lean.Elab.Tactic.tryTactic
-    (Lean.Elab.Tactic.evalTactic (← `(tactic| change LeanQbe.T.wp _ _ _ _ _)))
-  for _ in [:200] do
-    let st0 ← Lean.Elab.Tactic.saveState
-    let isGrp ← Lean.Elab.Tactic.tryTactic <| Lean.Elab.Tactic.evalTactic
-      (← `(tactic| refine LeanQbe.T.wp_unroll_group fun _ _ => ?_))
-    if isGrp then st0.restore; break
-    let gs0 ← Lean.Elab.Tactic.getGoals
-    let ok ← Lean.Elab.Tactic.tryTactic (Lean.Elab.Tactic.evalTactic (← `(tactic| lc_hcstep)))
-    if !ok then st0.restore; break
-    if (← Lean.Elab.Tactic.getGoals).length > gs0.length then st0.restore; break
+local macro "l4b_lets" : tactic => `(tactic| repeat (
+  rw [wp_let]
+  dsimp only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, Ty.bool, vals,
+    Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
+  try rw [ite_eq_right (by decide)]))
 
 private theorem append_copy2_wp (Γ : Env)
     (hr2_mem_copy_bytes : Γ.Has "r2_mem_copy_bytes" r2MemCopyBytesSpec)
@@ -506,246 +496,280 @@ public theorem lcnf_string_append_wp (Γ : Env)
     rw [hobj2, ← lcnfHeap_eraseIdx objs] at hf
     rw [hf] at hm
     exact sep_cast hm (by ac_rfl)
+  have h1bv : (1 : BitVec 64) = 1#64 := rfl
+  have h8bv : (8 : BitVec 64) = 8#64 := rfl
+  have h16bv : (16 : BitVec 64) = 16#64 := rfl
+  have h24bv : (24 : BitVec 64) = 24#64 := rfl
+  have h32bv : (32 : BitVec 64) = 32#64 := rfl
+  have hmaxBv : (268435415 : BitVec 64) = 268435415#64 := rfl
+  have hmaskBv : (4294967295 : BitVec 64) = 4294967295#64 := rfl
+  have hsz2Sub1 : BitVec.ofNat 64 ((strPayload s2Obj).length + 1) - 1#64 =
+      BitVec.ofNat 64 (strPayload s2Obj).length := by
+    rw [← h1bv]; exact str_sz_sub1_eq s2Obj hc2
+  have hsz1Sub1 : BitVec.ofNat 64 ((strPayload s1Obj).length + 1) - 1#64 =
+      BitVec.ofNat 64 (strPayload s1Obj).length := by
+    rw [← h1bv]; exact str_sz_sub1_eq s1Obj hc1
   have hloadSz2 := str_load_sz hc2 hmS2
   rw [hs2Addr] at hloadSz2
-  l4b_steps
-  apply wp_load_of hloadSz2
-  l4b_to_group
-  try simp only [str_sz_sub1_eq s2Obj hc2] at *
-  by_cases hp2Zero : p2.length = 0
-  · rw [ite_eq_left hp2Zero] at hPost
-    have hzero : BitVec.ofNat 64 p2.length = 0#64 := by rw [hp2Zero]
-    l4b_steps
-    all_goals first
-      | exact hPost
-      | (exfalso; exact (by assumption : BitVec.ofNat 64 p2.length ≠ 0#64) hzero)
-  · rw [ite_eq_right hp2Zero] at hPost
-    have hnz : BitVec.ofNat 64 p2.length ≠ 0#64 := by
-      unfold strMaxCap at hp2Lt; bv_omega
-    obtain ⟨k1, hk1, hobj1⟩ := List.getElem_of_mem hs1Mem
-    have hmS1 : (lcnfObjMem s1Obj ⋆ (lcnfHeap (objs.eraseIdx k1) ⋆ rtC0Inv rt st ⋆ R)) m := by
-      have hf := lcnfHeap_focus objs hk1
-      rw [hobj1, ← lcnfHeap_eraseIdx objs] at hf
-      rw [hf] at hm
-      exact sep_cast hm (by ac_rfl)
-    have hloadSz1 := str_load_sz hc1 hmS1
-    have hloadCap1 := str_load_cap hc1 hmS1
-    have hloadLen1 := str_load_len hc1 hmS1
-    have hloadHdr1 := str_load_hdr hc1 hmS1
-    have hloadLen2 := str_load_len hc2 hmS2
-    rw [hs1Addr] at hloadSz1 hloadCap1 hloadLen1 hloadHdr1
-    rw [hs2Addr] at hloadLen2
-    l4b_steps
-    · exfalso; exact hnz (by assumption)
-    · apply wp_load_of hloadSz1; l4b_steps
-      simp only [str_sz_sub1_eq s1Obj hc1] at *
-      apply wp_load_of hloadCap1; l4b_steps
-      apply wp_load_of hloadLen1; l4b_steps
-      apply wp_load_of hloadLen2
-      have hp2LeMax : p2.length ≤ 268435415 := by
-        dsimp only [p2] at hp2Lt ⊢; exact Nat.le_of_lt hp2Lt
-      have hsubSz2 : ((268435415 : BitVec 64) - BitVec.ofNat 64 p2.length).toNat =
-          268435415 - p2.length :=
-        str_sub_mod_lt 268435415 p2.length (by decide) hp2LeMax
-      have hsubP2Mod : (2 ^ 64 - p2.length % 2 ^ 64 + 268435415) % 2 ^ 64 = 268435415 - p2.length :=
-        bv_sub_mod64_nat 268435415 p2.length (by decide) hp2LeMax
-      by_cases hov : strMaxCap ≤ p1.length + p2.length
-      · rw [ite_eq_left hov] at hPost
-        have hge : 268435415 - p2.length ≤ p1.length := by
-          dsimp only [p1, p2] at hov ⊢; unfold strMaxCap at hov; omega
-        l4b_to_group
-        lc_hcstep
-        · exfalso
-          dsimp only [p2] at hp2Lt hp2_64
-          rw [Nat.mod_eq_of_lt hp2_64] at hc
-          exact Nat.not_le_of_lt hp2Lt hc
-        · l4b_to_group
-          have hcond :
-              ((268435415 - BitVec.ofNat 64 (strPayload s2Obj).length).ule
-                (BitVec.ofNat 64 (strPayload s1Obj).length)) = true := by
-            rw [show (268435415 : BitVec 64) = BitVec.ofNat 64 268435415 from rfl]
-            exact bv64_sub_ule_true (by decide) hp2LeMax hp1_64 hge
-          rw [hcond]
-          exact l4b_wp_jnz_true hPost
-      · rw [ite_eq_right hov] at hPost
-        have hnotGe : ¬ 268435415 - p2.length ≤ p1.length := by
-          dsimp only [p1, p2] at hov ⊢; unfold strMaxCap at hov; omega
-        let newSz := p1.length + p2.length
-        have hnewLt : newSz < strMaxCap := by
-          dsimp only [newSz, p1, p2] at hov ⊢; unfold strMaxCap at hov ⊢; omega
-        have hnew64 : newSz < 2 ^ 64 := by
-          unfold strMaxCap at hnewLt; exact Nat.lt_trans hnewLt (by decide)
-        have hnew1LeMax : newSz + 1 ≤ strMaxCap := Nat.succ_le_of_lt hnewLt
-        have hnew164 : newSz + 1 < 2 ^ 64 :=
-          Nat.lt_of_le_of_lt hnew1LeMax (by unfold strMaxCap; decide)
-        have hnewSzEq : BitVec.ofNat 64 (strPayload s1Obj).length +
-            BitVec.ofNat 64 (strPayload s2Obj).length = BitVec.ofNat 64 newSz :=
-          (BitVec.ofNat_add (strPayload s1Obj).length (strPayload s2Obj).length).symm
-        have hnewTo : (BitVec.ofNat 64 newSz).toNat = newSz := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnew64]
-        have hnew1To : (BitVec.ofNat 64 newSz + 1#64).toNat = newSz + 1 := by
-          rw [bv_ofNat_add1_mod64 newSz hnew64, BitVec.toNat_ofNat, Nat.mod_mod,
-            Nat.mod_eq_of_lt hnew164]
-        have hcapTo : (BitVec.ofNat 64 s1Obj.cap).toNat = s1Obj.cap := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap1Lt]
-        l4b_to_group
-        lc_hcstep
-        · exfalso
-          dsimp only [p2] at hp2Lt hp2_64
-          rw [Nat.mod_eq_of_lt hp2_64] at hc
-          exact Nat.not_le_of_lt hp2Lt hc
-        · l4b_to_group
-          have hcond :
-              ((268435415 - BitVec.ofNat 64 (strPayload s2Obj).length).ule
-                (BitVec.ofNat 64 (strPayload s1Obj).length)) = false := by
-            rw [show (268435415 : BitVec 64) = BitVec.ofNat 64 268435415 from rfl]
-            exact bv64_sub_ule_false (by decide) hp2LeMax hp1_64 hnotGe
-          rw [hcond]
-          apply l4b_wp_jnz_false
-          try simp only [show (4294967295 : BitVec 64) = 4294967295#64 from rfl] at *
-          apply wp_load_of hloadHdr1
-          have hwf1 := hc1.wf
-          have hrc1Eq := header_and_mask_eq_rc s1Obj hwf1
-          by_cases hinp : s1Obj.rc = 1#32 ∧ newSz + 1 ≤ s1Obj.cap
-          · have hlenApp : (p1 ++ p2).length = newSz := by simp [newSz]
-            have hinp' : s1Obj.rc = 1#32 ∧ (p1 ++ p2).length + 1 ≤ s1Obj.cap := by
-              rw [hlenApp]; exact hinp
-            rw [ite_eq_left hinp'] at hPost
-            rcases hPost with ⟨_, hpostK⟩
-            have hrc1 : s1Obj.rc = 1#32 := hinp.1
-            have hcapOk : newSz + 1 ≤ s1Obj.cap := hinp.2
-            have hmask1 : (s1Obj.header &&& 4294967295#64) = 1#64 := by rw [hrc1Eq, hrc1]; rfl
-            lc_hstraight
-            refine LeanQbe.T.wp_unroll_group fun J hJ => ?_
-            try lc_hstraight
-            l4b_to_group
-            try simp only [hnewSzEq]
-            rw [show (32 : BitVec 64) = 32#64 from rfl]
-            refine append_inplace_wp Γ hr2_mem_copy_bytes hk1 hobj1 hk2 hobj2 hnd hs1Addr hc1
-              hs2Mem hs2Addr hc2 hrc1 hnewLt hcapOk hm ?_
-            intro r st' objs' m' hr0 hr8 hpr hrem htr hm'
-            exact hpostK r st' objs' m' hr0 hr8 hpr hrem (fun _ => htr True.intro)
-              (fun hnot => absurd hinp' hnot) hm'
-          · have hlenApp : (p1 ++ p2).length = newSz := by simp [newSz]
-            have hnotIn' : ¬ (s1Obj.rc = 1#32 ∧ (p1 ++ p2).length + 1 ≤ s1Obj.cap) := by
-              rw [hlenApp]; exact hinp
-            rw [ite_eq_right hnotIn'] at hPost
-            rcases hPost with ⟨hneg, hpostK⟩
-            obtain ⟨hav, hrc1Ok⟩ := hneg hnotIn'
-            let newCap := strGrowCap s1Obj.rc s1Obj.cap (newSz + 1)
-            have hcapBnd := strGrowCap_props s1Obj.rc s1Obj.cap (newSz + 1)
-              (by unfold strMaxCap at hnewLt ⊢; omega)
-            have hnewCapLt64 : newCap < 2 ^ 64 :=
-              Nat.lt_of_le_of_lt hcapBnd.2 (by unfold strMaxCap; decide)
-            have hnewCapTo : (BitVec.ofNat 64 newCap).toNat = newCap := by
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnewCapLt64]
-            lc_hstraight
-            refine LeanQbe.T.wp_unroll_group fun J hJ => ?_
-            try lc_hstraight
-            lc_hcstep
-            all_goals
-              first
-              | (have hcRc : (s1Obj.header &&& 4294967295#64) = 1#64 := by
-                   rw [show (1 : BitVec 64) = 1#64 from rfl] at hc; exact hc
-                 have hrc1 := obj_rc_of_mask_eq1 hwf1 hcRc
-                 have hnotLe : ¬ newSz + 1 ≤ s1Obj.cap := fun hle => hinp ⟨hrc1, hle⟩
-                 have hfl : ((BitVec.ofNat 64 newSz + 1#64).ule (BitVec.ofNat 64 s1Obj.cap)) =
-                     false := by
-                   rw [BitVec.ule, BitVec.toNat_add, BitVec.toNat_ofNat,
-                     Nat.mod_eq_of_lt hnew64, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                     Nat.mod_eq_of_lt hnew164, hcapTo, decide_eq_false_iff_not]
-                   exact hnotLe
-                 rw [hnewSzEq, show (1 : BitVec 64) = 1#64 from rfl, hfl]
-                 apply l4b_wp_jnz_false
-                 lc_hstraight
-                 try simp only [hnewSzEq])
-              | (try lc_hstraight
-                 try simp only [hnewSzEq])
-            all_goals
-              refine wp_join_group
-                (P := fun (xs : Tup Val [i64]) m1 => match xs with
-                  | (nc, PUnit.unit) => m1 = m ∧ nc = BitVec.ofNat 64 newCap) ?_ ?_
-              · intro _ ⟨nc, ⟨⟩⟩ m1 ⟨rfl, hnc⟩
-                subst hnc
-                change LeanQbe.T.wp _ _ _ _ _
-                lc_hstraight
-                try rw [hnewSzEq]
-                refine LeanQbe.T.wp_call_of_spec _ _ (hr2b_str_alloc_cap _ _ _ _ ?_)
-                dsimp only [r2bStrAllocCapSpec, vals, Tup.map, Arg.val]
-                have hvalid : newSz < strMaxCap ∧ newSz < newCap ∧ newCap ≤ strMaxCap :=
-                  ⟨hnewLt, hcapBnd.1, hcapBnd.2⟩
-                rw [hnewTo, hnewCapTo, ite_eq_left hvalid]
-                refine ⟨st, lcnfHeap objs ⋆ R,
-                  (by dsimp only [newCap]; rw [← hlenApp]; exact hav),
-                  sep_cast hm (by ac_rfl), fun dst st1 m1 hdst0 hdst8 hpr1 hrem1 _ hm1 => ?_⟩
-                have hnewCapEq : newCap =
-                    strGrowCap s1Obj.rc s1Obj.cap
-                      ((strPayload s1Obj ++ strPayload s2Obj).length + 1) := by
-                  dsimp only [newCap]; rw [hlenApp]
-                rw [hnewCapEq] at hm1
-                dsimp only [newSz, p1, p2] at hm1
-                exact append_slow_wp Γ hr2_mem_copy_bytes hr2_dec_obj hs1Mem hs1Addr hc1
-                  hs2Mem hs2Addr hc2 hwfObjs hov hrc1Ok
-                  (fun r st' objs' m' hr0 hr8 hpr hrem hneg =>
-                    hpostK r st' objs' m' hr0 hr8 hpr hrem (fun h => absurd h hnotIn')
-                      (fun _ => hneg))
-                  dst st1 m1 hdst0 hdst8 hpr1 hrem1 (sep_cast hm1 (by ac_rfl))
-              · intro Jcap hJcap
-                by_cases hrc1 : s1Obj.rc = 1#32
-                · have hmask1 : (s1Obj.header &&& 4294967295#64) = 1#64 := by
-                    rw [hrc1Eq, hrc1]; rfl
-                  have hltDouble : s1Obj.cap * 2 < 2 ^ 64 := by
-                    have := hc1.2.2.2.2.2.2.2.2.1; unfold strMaxCap at *; omega
-                  have hcapMax : s1Obj.cap ≤ 268435415 := hc1.2.2.2.2.2.2.2.2.1
-                  l4b_steps <;> first
-                    | (exfalso; rename_i hne; exact hne hmask1)
-                    | (exfalso; rename_i hgt; rw [hnew1To] at hgt
-                       exact absurd hnew1LeMax (Nat.not_le_of_lt hgt))
-                    | (try simp only [hnewSzEq] at *
-                       apply hJcap _ m; refine ⟨rfl, ?_⟩; dsimp only [newCap]
-                       first
-                       | (have hd : newSz + 1 < s1Obj.cap * 2 := by
-                            simp only [show BitVec.toNat (1 : BitVec 64) = 1 from rfl,
-                              show BitVec.toNat (2 : BitVec 64) = 2 from rfl,
-                              Nat.mod_eq_of_lt hnew164, Nat.mod_eq_of_lt hcap1Lt,
-                              Nat.mod_eq_of_lt hltDouble] at *; omega
-                          have hgtCap : 268435415 < s1Obj.cap * 2 := by
-                            simp only [
-                              show BitVec.toNat (268435415 : BitVec 64) = 268435415 from rfl,
-                              show BitVec.toNat (2 : BitVec 64) = 2 from rfl,
-                              Nat.mod_eq_of_lt hcap1Lt, Nat.mod_eq_of_lt hltDouble] at *; omega
-                          rw [hrc1, strGrowCap_case_dbl_cap hd hgtCap]; rfl)
-                       | (have hd : newSz + 1 < s1Obj.cap * 2 := by
-                            simp only [show BitVec.toNat (1 : BitVec 64) = 1 from rfl,
-                              show BitVec.toNat (2 : BitVec 64) = 2 from rfl,
-                              Nat.mod_eq_of_lt hnew164, Nat.mod_eq_of_lt hcap1Lt,
-                              Nat.mod_eq_of_lt hltDouble] at *; omega
-                          have hnc : ¬ 268435415 < s1Obj.cap * 2 := by
-                            simp only [
-                              show BitVec.toNat (268435415 : BitVec 64) = 268435415 from rfl,
-                              show BitVec.toNat (2 : BitVec 64) = 2 from rfl,
-                              Nat.mod_eq_of_lt hcap1Lt, Nat.mod_eq_of_lt hltDouble] at *; omega
-                          rw [hrc1, strGrowCap_case_dbl hd (Nat.not_lt.mp hnc)]
-                          rw [show (2 : BitVec 64) = 2#64 from rfl]; bv_omega)
-                       | (have hnd : ¬ newSz + 1 < s1Obj.cap * 2 := by
-                            simp only [show BitVec.toNat (1 : BitVec 64) = 1 from rfl,
-                              show BitVec.toNat (2 : BitVec 64) = 2 from rfl,
-                              Nat.mod_eq_of_lt hnew164, Nat.mod_eq_of_lt hcap1Lt,
-                              Nat.mod_eq_of_lt hltDouble] at *; omega
-                          rw [hrc1, strGrowCap_case_new (Nat.not_lt.mp hnd) hnew1LeMax]
-                          rw [show (1 : BitVec 64) = 1#64 from rfl]; bv_omega))
-                · have hmaskNe : (s1Obj.header &&& 4294967295#64) ≠ 1#64 :=
-                    fun h1 => hrc1 (obj_rc_of_mask_eq1 hwf1 h1)
-                  l4b_steps <;> first
-                    | (exfalso
-                       rename_i h1
-                       rw [show (4294967295 : BitVec 64) = 4294967295#64 from rfl,
-                         show (1 : BitVec 64) = 1#64 from rfl] at h1
-                       exact hmaskNe h1)
-                    | (apply hJcap _ m
-                       refine ⟨rfl, ?_⟩
-                       dsimp only [newCap, strGrowCap]
-                       rw [ite_eq_right hrc1, show (1 : BitVec 64) = 1#64 from rfl]
-                       bv_omega)
+  refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _
+      (BitVec.ofNat 64 ((strPayload s2Obj).length + 1)) ?_ ?_
+  · simpa only [Arg.val_var, Arg.val_imm, lift2, h8bv] using hloadSz2
+  · l4b_lets
+    try simp only [h1bv, hsz2Sub1]
+    dsimp only at hPost
+    rw [wp_jnz]; dsimp only [Arg.val_var]
+    by_cases hp2Zero : p2.length = 0
+    · rw [ite_eq_left hp2Zero] at hPost
+      have hzero : BitVec.ofNat 64 (strPayload s2Obj).length = 0#64 := by
+        dsimp only [p2] at hp2Zero; rw [hp2Zero]
+      refine ⟨fun _ => ?_, fun hF => False.elim (by
+        simp only [decide_eq_false_iff_not] at hF
+        exact hF hzero)⟩
+      rw [wp_ret]
+      dsimp only [vals, Arg.val_var]
+      exact hPost
+    · rw [ite_eq_right hp2Zero] at hPost
+      have hnz : BitVec.ofNat 64 (strPayload s2Obj).length ≠ 0#64 := by
+        dsimp only [p2] at hp2Zero hp2Lt
+        unfold strMaxCap at hp2Lt; bv_omega
+      obtain ⟨k1, hk1, hobj1⟩ := List.getElem_of_mem hs1Mem
+      have hmS1 : (lcnfObjMem s1Obj ⋆ (lcnfHeap (objs.eraseIdx k1) ⋆ rtC0Inv rt st ⋆ R)) m := by
+        have hf := lcnfHeap_focus objs hk1
+        rw [hobj1, ← lcnfHeap_eraseIdx objs] at hf
+        rw [hf] at hm
+        exact sep_cast hm (by ac_rfl)
+      have hloadSz1 := str_load_sz hc1 hmS1
+      have hloadCap1 := str_load_cap hc1 hmS1
+      have hloadLen1 := str_load_len hc1 hmS1
+      have hloadHdr1 := str_load_hdr hc1 hmS1
+      have hloadLen2 := str_load_len hc2 hmS2
+      rw [hs1Addr] at hloadSz1 hloadCap1 hloadLen1 hloadHdr1
+      rw [hs2Addr] at hloadLen2
+      refine ⟨fun hT => False.elim (by
+        simp only [decide_eq_true_eq] at hT
+        exact hnz hT), fun _ => ?_⟩
+      refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _
+          (BitVec.ofNat 64 ((strPayload s1Obj).length + 1)) ?_ ?_
+      · simpa only [Arg.val_var, Arg.val_imm, lift2, h8bv] using hloadSz1
+      · l4b_lets
+        try simp only [hsz1Sub1]
+        refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (BitVec.ofNat 64 s1Obj.cap) ?_ ?_
+        · simpa only [Arg.val_var, Arg.val_imm, lift2, h16bv] using hloadCap1
+        · l4b_lets
+          refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (BitVec.ofNat 64 s1Obj.strLen) ?_ ?_
+          · simpa only [Arg.val_var, Arg.val_imm, lift2, h24bv] using hloadLen1
+          · l4b_lets
+            refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (BitVec.ofNat 64 s2Obj.strLen) ?_ ?_
+            · simpa only [Arg.val_var, Arg.val_imm, lift2, h24bv] using hloadLen2
+            · l4b_lets
+              have hp2LeMax : p2.length ≤ 268435415 := by
+                dsimp only [p2] at hp2Lt ⊢; exact Nat.le_of_lt hp2Lt
+              have hsubSz2 : ((268435415 : BitVec 64) - BitVec.ofNat 64 p2.length).toNat =
+                  268435415 - p2.length :=
+                str_sub_mod_lt 268435415 p2.length (by decide) hp2LeMax
+              have hsubP2Mod :
+                  (2 ^ 64 - p2.length % 2 ^ 64 + 268435415) % 2 ^ 64 = 268435415 - p2.length :=
+                bv_sub_mod64_nat 268435415 p2.length (by decide) hp2LeMax
+              rw [wp_jnz]; dsimp only [Arg.val_var]
+              refine ⟨fun hge2 => False.elim (by
+                dsimp only [p2] at hp2Lt hp2_64
+                simp only [BitVec.ule, decide_eq_true_eq] at hge2
+                rw [show (268435415 : BitVec 64).toNat = 268435415 from rfl,
+                  BitVec.toNat_ofNat, Nat.mod_eq_of_lt hp2_64] at hge2
+                exact Nat.not_le_of_lt hp2Lt hge2), fun _ => ?_⟩
+              l4b_lets
+              by_cases hov : strMaxCap ≤ p1.length + p2.length
+              · rw [ite_eq_left hov] at hPost
+                have hge : 268435415 - p2.length ≤ p1.length := by
+                  dsimp only [p1, p2] at hov ⊢; unfold strMaxCap at hov; omega
+                have hcond :
+                    ((268435415 - BitVec.ofNat 64 (strPayload s2Obj).length).ule
+                      (BitVec.ofNat 64 (strPayload s1Obj).length)) = true := by
+                  rw [show (268435415 : BitVec 64) = BitVec.ofNat 64 268435415 from rfl]
+                  exact bv64_sub_ule_true (by decide) hp2LeMax hp1_64 hge
+                rw [wp_jnz]; dsimp only [Arg.val_var]
+                rw [show (268435415 : BitVec 64) = 268435415#64 from rfl]
+                have hcond' : ((268435415#64 - BitVec.ofNat 64 (strPayload s2Obj).length).ule
+                    (BitVec.ofNat 64 (strPayload s1Obj).length)) = true := hcond
+                rw [hcond']
+                refine ⟨fun _ => ?_, fun hF => False.elim (Bool.false_ne_true hF.symm)⟩
+                rw [wp_exit]
+                dsimp only [vals, Arg.val_var, Arg.val_imm]
+                exact hPost
+              · rw [ite_eq_right hov] at hPost
+                have hnotGe : ¬ 268435415 - p2.length ≤ p1.length := by
+                  dsimp only [p1, p2] at hov ⊢; unfold strMaxCap at hov; omega
+                let newSz := p1.length + p2.length
+                have hnewLt : newSz < strMaxCap := by
+                  dsimp only [newSz, p1, p2] at hov ⊢; unfold strMaxCap at hov ⊢; omega
+                have hnew64 : newSz < 2 ^ 64 := by
+                  unfold strMaxCap at hnewLt; exact Nat.lt_trans hnewLt (by decide)
+                have hnew1LeMax : newSz + 1 ≤ strMaxCap := Nat.succ_le_of_lt hnewLt
+                have hnew164 : newSz + 1 < 2 ^ 64 :=
+                  Nat.lt_of_le_of_lt hnew1LeMax (by unfold strMaxCap; decide)
+                have hnewSzEq : BitVec.ofNat 64 (strPayload s1Obj).length +
+                    BitVec.ofNat 64 (strPayload s2Obj).length = BitVec.ofNat 64 newSz :=
+                  (BitVec.ofNat_add (strPayload s1Obj).length (strPayload s2Obj).length).symm
+                have hnewTo : (BitVec.ofNat 64 newSz).toNat = newSz := by
+                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnew64]
+                have hnew1To : (BitVec.ofNat 64 newSz + 1#64).toNat = newSz + 1 := by
+                  rw [bv_ofNat_add1_mod64 newSz hnew64, BitVec.toNat_ofNat, Nat.mod_mod,
+                    Nat.mod_eq_of_lt hnew164]
+                have hcapTo : (BitVec.ofNat 64 s1Obj.cap).toNat = s1Obj.cap := by
+                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap1Lt]
+                have hcond :
+                    ((268435415 - BitVec.ofNat 64 (strPayload s2Obj).length).ule
+                      (BitVec.ofNat 64 (strPayload s1Obj).length)) = false := by
+                  rw [show (268435415 : BitVec 64) = BitVec.ofNat 64 268435415 from rfl]
+                  exact bv64_sub_ule_false (by decide) hp2LeMax hp1_64 hnotGe
+                rw [wp_jnz]; dsimp only [Arg.val_var]
+                have hcond' : ((268435415#64 - BitVec.ofNat 64 (strPayload s2Obj).length).ule
+                    (BitVec.ofNat 64 (strPayload s1Obj).length)) = false := hcond
+                rw [show (268435415 : BitVec 64) = 268435415#64 from rfl, hcond']
+                refine ⟨fun hT => False.elim (Bool.false_ne_true hT), fun _ => ?_⟩
+                l4b_lets
+                refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ s1Obj.header ?_ ?_
+                · simpa only [Arg.val_var, lift2] using hloadHdr1
+                · l4b_lets
+                  have hwf1 := hc1.wf
+                  have hrc1Eq := header_and_mask_eq_rc s1Obj hwf1
+                  by_cases hinp : s1Obj.rc = 1#32 ∧ newSz + 1 ≤ s1Obj.cap
+                  · have hlenApp : (p1 ++ p2).length = newSz := by simp [newSz]
+                    have hinp' : s1Obj.rc = 1#32 ∧ (p1 ++ p2).length + 1 ≤ s1Obj.cap := by
+                      rw [hlenApp]; exact hinp
+                    rw [ite_eq_left hinp'] at hPost
+                    rcases hPost with ⟨_, hpostK⟩
+                    have hrc1 : s1Obj.rc = 1#32 := hinp.1
+                    have hcapOk : newSz + 1 ≤ s1Obj.cap := hinp.2
+                    have hmask1 : (s1Obj.header &&& 4294967295#64) = 1#64 := by
+                      rw [hrc1Eq, hrc1]; rfl
+                    refine LeanQbe.T.wp_unroll_group fun J hJ => ?_
+                    l4b_lets
+                    try simp only [hnewSzEq]
+                    rw [wp_jnz]; dsimp only [Arg.val_var]
+                    refine ⟨fun _ => ?_, fun hF => False.elim (by
+                      simp only [decide_eq_false_iff_not] at hF
+                      exact hF hmask1)⟩
+                    l4b_lets
+                    try simp only [h1bv, hnewSzEq]
+                    rw [wp_jnz]; dsimp only [Arg.val_var]
+                    have hleT : ((BitVec.ofNat 64 newSz + 1#64).ule (BitVec.ofNat 64 s1Obj.cap)) =
+                        true := by
+                      rw [BitVec.ule, hnew1To, hcapTo, decide_eq_true_eq]; exact hcapOk
+                    refine ⟨fun _ => ?_, fun hF => False.elim (by
+                      rw [hleT] at hF; exact Bool.false_ne_true hF.symm)⟩
+                    l4b_lets
+                    try simp only [h32bv]
+                    refine append_inplace_wp Γ hr2_mem_copy_bytes hk1 hobj1 hk2 hobj2 hnd hs1Addr
+                      hc1 hs2Mem hs2Addr hc2 hrc1 hnewLt hcapOk hm ?_
+                    intro r st' objs' m' hr0 hr8 hpr hrem htr hm'
+                    exact hpostK r st' objs' m' hr0 hr8 hpr hrem (fun _ => htr True.intro)
+                      (fun hnot => absurd hinp' hnot) hm'
+                  · have hlenApp : (p1 ++ p2).length = newSz := by simp [newSz]
+                    have hnotIn' : ¬ (s1Obj.rc = 1#32 ∧ (p1 ++ p2).length + 1 ≤ s1Obj.cap) := by
+                      rw [hlenApp]; exact hinp
+                    rw [ite_eq_right hnotIn'] at hPost
+                    rcases hPost with ⟨hneg, hpostK⟩
+                    obtain ⟨hav, hrc1Ok⟩ := hneg hnotIn'
+                    let newCap := strGrowCap s1Obj.rc s1Obj.cap (newSz + 1)
+                    have hcapBnd := strGrowCap_props s1Obj.rc s1Obj.cap (newSz + 1)
+                      (by unfold strMaxCap at hnewLt ⊢; omega)
+                    have hnewCapLt64 : newCap < 2 ^ 64 :=
+                      Nat.lt_of_le_of_lt hcapBnd.2 (by unfold strMaxCap; decide)
+                    have hnewCapTo : (BitVec.ofNat 64 newCap).toNat = newCap := by
+                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnewCapLt64]
+                    refine LeanQbe.T.wp_join_group
+                      (P := fun (_ : Tup Val []) m1 => m1 = m) ?_ ?_
+                    · intro _ _ m1 hm1
+                      subst m1
+                      change LeanQbe.T.wp _ _ _ _ _
+                      l4b_lets
+                      refine LeanQbe.T.wp_join_group
+                        (P := fun (xs : Tup Val [i64]) m2 => match xs with
+                          | (nc, PUnit.unit) => m2 = m ∧ nc = BitVec.ofNat 64 newCap) ?_ ?_
+                      · intro _ ⟨nc, ⟨⟩⟩ m2 ⟨hm2, hnc⟩
+                        subst m2
+                        subst hnc
+                        change LeanQbe.T.wp _ _ _ _ _
+                        l4b_lets
+                        try rw [hnewSzEq]
+                        refine LeanQbe.T.wp_call_of_spec _ _ (hr2b_str_alloc_cap _ _ _ _ ?_)
+                        dsimp only [r2bStrAllocCapSpec, vals, Tup.map, Arg.val]
+                        have hvalid : newSz < strMaxCap ∧ newSz < newCap ∧ newCap ≤ strMaxCap :=
+                          ⟨hnewLt, hcapBnd.1, hcapBnd.2⟩
+                        rw [hnewTo, hnewCapTo, ite_eq_left hvalid]
+                        refine ⟨st, lcnfHeap objs ⋆ R,
+                          (by dsimp only [newCap]; rw [← hlenApp]; exact hav),
+                          sep_cast hm (by ac_rfl),
+                          fun dst st1 m1 hdst0 hdst8 hpr1 hrem1 _ hm1 => ?_⟩
+                        have hnewCapEq : newCap =
+                            strGrowCap s1Obj.rc s1Obj.cap
+                              ((strPayload s1Obj ++ strPayload s2Obj).length + 1) := by
+                          dsimp only [newCap]; rw [hlenApp]
+                        rw [hnewCapEq] at hm1
+                        dsimp only [newSz, p1, p2] at hm1
+                        exact append_slow_wp Γ hr2_mem_copy_bytes hr2_dec_obj hs1Mem hs1Addr hc1
+                          hs2Mem hs2Addr hc2 hwfObjs hov hrc1Ok
+                          (fun r st' objs' m' hr0 hr8 hpr hrem hneg =>
+                            hpostK r st' objs' m' hr0 hr8 hpr hrem (fun h => absurd h hnotIn')
+                              (fun _ => hneg))
+                          dst st1 m1 hdst0 hdst8 hpr1 hrem1 (sep_cast hm1 (by ac_rfl))
+                      · intro Jcap hJcap
+                        by_cases hrc1 : s1Obj.rc = 1#32
+                        · have hmask1 : (s1Obj.header &&& 4294967295#64) = 1#64 := by
+                            rw [hrc1Eq, hrc1]; rfl
+                          have hltDouble : s1Obj.cap * 2 < 2 ^ 64 := by
+                            have := hc1.2.2.2.2.2.2.2.2.1; unfold strMaxCap at *; omega
+                          have hcapMax : s1Obj.cap ≤ 268435415 := hc1.2.2.2.2.2.2.2.2.1
+                          dsimp only [Arg.val_var, Arg.val_imm, lift2]
+                          rw [hnewSzEq]
+                          sym =>
+                            fsteps <;>
+                              (tactic =>
+                                first
+                                | (exfalso; rename_i hne; exact hne hmask1)
+                                | (exfalso; rename_i hgt; rw [hnew1To] at hgt
+                                   exact absurd hnew1LeMax (Nat.not_le_of_lt hgt))
+                                | (try dsimp only [lift2]
+                                   try simp only [hnewSzEq] at *
+                                   refine ⟨by first | exact trivial | exact rfl, ?_⟩
+                                   dsimp only [newCap]
+                                   first
+                                   | (have hd : newSz + 1 < s1Obj.cap * 2 := by bv_omega
+                                      have hgtCap : 268435415 < s1Obj.cap * 2 := by bv_omega
+                                      rw [hrc1, strGrowCap_case_dbl_cap hd hgtCap]; rfl)
+                                   | (have hd : newSz + 1 < s1Obj.cap * 2 := by bv_omega
+                                      have hnc : ¬ 268435415 < s1Obj.cap * 2 := by bv_omega
+                                      rw [hrc1, strGrowCap_case_dbl hd (Nat.not_lt.mp hnc)]
+                                      rw [show (2 : BitVec 64) = 2#64 from rfl]; bv_omega)
+                                   | (have hnd : ¬ newSz + 1 < s1Obj.cap * 2 := by bv_omega
+                                      rw [hrc1, strGrowCap_case_new (Nat.not_lt.mp hnd) hnew1LeMax]
+                                      bv_omega)))
+                        · have hmaskNe : (s1Obj.header &&& 4294967295#64) ≠ 1#64 :=
+                            fun h1 => hrc1 (obj_rc_of_mask_eq1 hwf1 h1)
+                          dsimp only [Arg.val_var, Arg.val_imm, lift2]
+                          rw [hnewSzEq]
+                          sym =>
+                            fsteps
+                            tactic =>
+                              refine ⟨by first | exact trivial | exact rfl, ?_⟩
+                              dsimp only [newCap, strGrowCap]
+                              rw [ite_eq_right hrc1]
+                              bv_omega
+                    · intro J hJ
+                      by_cases hrc1 : s1Obj.rc = 1#32
+                      · have hnotLe : ¬ newSz + 1 ≤ s1Obj.cap := fun hle => hinp ⟨hrc1, hle⟩
+                        have hmask1 : (s1Obj.header &&& 4294967295#64) = 1#64 := by
+                          rw [hrc1Eq, hrc1]; rfl
+                        dsimp only [Arg.val_var, Arg.val_imm, lift2]
+                        rw [hnewSzEq]
+                        sym =>
+                          fsteps
+                          tactic => first | exact rfl | exact hJ () m rfl
+                      · have hmaskNe : (s1Obj.header &&& 4294967295#64) ≠ 1#64 :=
+                          fun h1 => hrc1 (obj_rc_of_mask_eq1 hwf1 h1)
+                        sym =>
+                          fsteps
+                          tactic => first | exact rfl | exact hJ () m rfl
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings

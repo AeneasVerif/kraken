@@ -9,39 +9,52 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_decode_cp
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proof for `r2b_utf8_decode_cp` (`Runtime.Proofs.Strings.r2b_utf8_decode_cp`)
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open LeanQbe.T
-open LeanQbe.T.C0Step
+open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
 local macro "cp_dead" h:ident : tactic =>
   `(tactic| {
     exfalso
-    simp only [bv8_zext_mask_iff, $h:ident,
+    simp only [bv8_zext_mask_iff, BitVec.toNat_ofNat, $h:ident,
       show (1 : BitVec 64).toNat = 1 from rfl, show (2 : BitVec 64).toNat = 2 from rfl,
       show (3 : BitVec 64).toNat = 3 from rfl, show (128 : BitVec 64).toNat = 128 from rfl,
-      show (0 : BitVec 64).toNat = 0 from rfl, show (224 : BitVec 64).toNat = 224 from rfl,
-      show (192 : BitVec 64).toNat = 192 from rfl, show (240 : BitVec 64).toNat = 240 from rfl,
-      show (248 : BitVec 64).toNat = 248 from rfl] at *
-    first | { simp_all; omega } | omega })
+      show (128#64 : BitVec 64).toNat = 128 from rfl,
+      show (0 : BitVec 64).toNat = 0 from rfl, show (0#64 : BitVec 64).toNat = 0 from rfl,
+      show (224 : BitVec 64).toNat = 224 from rfl, show (224#64 : BitVec 64).toNat = 224 from rfl,
+      show (192 : BitVec 64).toNat = 192 from rfl, show (192#64 : BitVec 64).toNat = 192 from rfl,
+      show (240 : BitVec 64).toNat = 240 from rfl, show (240#64 : BitVec 64).toNat = 240 from rfl,
+      show (248 : BitVec 64).toNat = 248 from rfl,
+      show (248#64 : BitVec 64).toNat = 248 from rfl] at *
+    first | contradiction | { simp_all; omega } | omega })
 
-@[local c0_load] private theorem r2b_c0_load_bytes_bv {a i : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes a bs ⋆ R) m) (hi : i.toNat < bs.length)
-    (hlen : bs.length ≤ 2 ^ 64) :
-    loadVal m i8 (a + i) = some (BitVec.ofNat 8 bs[i.toNat].toNat) :=
-  r2_load_bytes_bv h hi hlen
+local macro "cp_ret0 " hld0:ident hsub:ident hQ:ident : tactic =>
+  `(tactic| {
+    sym =>
+      fsteps
+      all_goals tactic =>
+        first
+        | cp_dead $hsub
+        | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ $hld0 ?_
+           sym =>
+             fsteps
+             all_goals tactic =>
+               first
+               | cp_dead $hsub
+               | exact $hQ) })
 
 private theorem bv8_decode2_eq (b0 b1 : UInt8) {sh6 m0 m1 : BitVec 64}
     (hm0 : m0.toNat = 31) (hm1 : m1.toNat = 63) (hsh6 : sh6.toNat = 6) :
@@ -133,12 +146,17 @@ public theorem r2b_utf8_decode_cp_wp (Γ : Env) :
   unfold utf8DecodeCpAt at hQ
   by_cases hge : sz.toNat ≤ idx.toNat
   · rw [ite_eq_left (by omega)] at hQ
-    r2b_steps
-    exact hQ
+    change LeanQbe.T.wp _ _ _ _ _
+    sym =>
+      fsteps
+      all_goals tactic =>
+        first
+        | exact hQ
+        | omega
   · rw [ite_eq_right (by omega)] at hQ
     have hlt : idx.toNat < bs.length := by omega
     rw [getElem!_pos bs idx.toNat hlt] at hQ
-    have _ := r2_load_bytes_bv hm hlt (by omega)
+    have hld0 := r2_load_bytes_bv hm hlt (by omega)
     have hsubRaw : (2 ^ 64 - idx.toNat + sz.toNat) % 2 ^ 64 = sz.toNat - idx.toNat := by
       have := sz.isLt; omega
     by_cases h1 : (bs[idx.toNat].toNat &&& 0x80) = 0
@@ -146,8 +164,20 @@ public theorem r2b_utf8_decode_cp_wp (Γ : Env) :
           (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 128#64) = 0#64 :=
         (bv8_zext_mask_iff _ _ _).mpr h1
       simp only [h1, ↓reduceIte] at hQ
-      r2b_steps
-      rw [bv8_zext_setWidth64]; exact hQ
+      clear hm
+      change LeanQbe.T.wp _ _ _ _ _
+      sym =>
+        fsteps
+        all_goals tactic =>
+          first
+          | cp_dead hsubRaw
+          | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld0 ?_
+             sym =>
+               fsteps
+               all_goals tactic =>
+                 first
+                 | cp_dead hsubRaw
+                 | (rw [bv8_zext_setWidth64]; exact hQ))
     · have hc1 :
           (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 128#64) ≠ 0#64 :=
         fun heq => h1 ((bv8_zext_mask_iff _ _ _).mp heq)
@@ -157,22 +187,37 @@ public theorem r2b_utf8_decode_cp_wp (Γ : Env) :
           (bv8_zext_mask_iff _ _ _).mpr hb0
         by_cases hlt1 : idx.toNat + 1 < bs.length
         · have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by have := sz.isLt; bv_omega
-          have _ := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 1#64)
+          have hld1 := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 1#64)
             (by rw [hi1]; exact hlt1) (by omega)
           rw [getElem!_pos bs (idx.toNat + 1) hlt1] at hQ
           simp only [h1, hb0, hlt1, ↓reduceIte] at hQ
-          r2b_steps
-          all_goals first
-            | (refine Eq.mp (congrArg (fun v => Q (v, ()) _) ?_) hQ
-               simp only [show (idx + 1).toNat = idx.toNat + 1 from hi1]
-               exact (bv8_decode2_eq _ _ (sh6 := BitVec.signExtend 64 6#32)
-                 (m0 := 31#64) (m1 := 63#64) rfl rfl rfl).symm)
-            | cp_dead hsubRaw
+          clear hm
+          change LeanQbe.T.wp _ _ _ _ _
+          sym =>
+            fsteps
+            all_goals tactic =>
+              first
+              | cp_dead hsubRaw
+              | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld0 ?_
+                 sym =>
+                   fsteps
+                   all_goals tactic =>
+                     first
+                     | cp_dead hsubRaw
+                     | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld1 ?_
+                        sym =>
+                          fsteps
+                          all_goals tactic =>
+                            first
+                            | cp_dead hsubRaw
+                            | (refine Eq.mp (congrArg (fun v => Q (v, ()) _) ?_) hQ
+                               simp only [hi1]
+                               exact (bv8_decode2_eq bs[idx.toNat] bs[idx.toNat + 1]
+                                 (sh6 := 6) (m0 := 31) (m1 := 63) rfl rfl rfl).symm)))
         · simp only [h1, hb0, hlt1, ↓reduceIte] at hQ
-          r2b_steps
-          all_goals first
-            | exact hQ
-            | cp_dead hsubRaw
+          clear hm
+          change LeanQbe.T.wp _ _ _ _ _
+          cp_ret0 hld0 hsubRaw hQ
       · have hc2 :
             (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 224#64) ≠ 192#64 :=
           fun heq => hb0 ((bv8_zext_mask_iff _ _ _).mp heq)
@@ -183,31 +228,51 @@ public theorem r2b_utf8_decode_cp_wp (Γ : Env) :
           by_cases hlt2 : idx.toNat + 2 < bs.length
           · have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by have := sz.isLt; bv_omega
             have hi2 : (idx + 2#64).toNat = idx.toNat + 2 := by have := sz.isLt; bv_omega
-            have _ := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 1#64)
+            have hld1 := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 1#64)
               (by rw [hi1]; omega) (by omega)
-            have _ := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 2#64)
+            have hld2 := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 2#64)
               (by rw [hi2]; exact hlt2) (by omega)
             rw [getElem!_pos bs (idx.toNat + 1) (by omega),
               getElem!_pos bs (idx.toNat + 2) hlt2] at hQ
             simp only [h1, hb0, hb3, hlt2, ↓reduceIte] at hQ
-            r2b_steps
-            all_goals first
-              | (refine Eq.mp (congrArg (fun v => Q (v, ()) _) ?_) hQ
-                 simp only [show (idx + 1).toNat = idx.toNat + 1 from hi1,
-                   show (idx + 2).toNat = idx.toNat + 2 from hi2]
-                 have hdec := bv8_decode3_eq bs[idx.toNat] bs[idx.toNat + 1] bs[idx.toNat + 2]
-                   (sh12 := BitVec.signExtend 64 12#32) (sh6 := BitVec.signExtend 64 6#32)
-                   (m0 := 15#64) (m1 := 63#64) (m2 := 63#64) rfl rfl rfl rfl rfl
-                 first
-                   | exact hdec.symm
-                   | (rw [← BitVec.or_assoc]; exact hdec.symm)
-                   | (rw [BitVec.or_assoc]; exact hdec.symm))
-              | cp_dead hsubRaw
+            clear hm
+            change LeanQbe.T.wp _ _ _ _ _
+            sym =>
+              fsteps
+              all_goals tactic =>
+                first
+                | cp_dead hsubRaw
+                | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld0 ?_
+                   sym =>
+                     fsteps
+                     all_goals tactic =>
+                       first
+                       | cp_dead hsubRaw
+                       | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld1 ?_
+                          sym =>
+                            fsteps
+                            all_goals tactic =>
+                              first
+                              | cp_dead hsubRaw
+                              | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld2 ?_
+                                 sym =>
+                                   fsteps
+                                   all_goals tactic =>
+                                     first
+                                     | cp_dead hsubRaw
+                                     | (refine Eq.mp (congrArg (fun v => Q (v, ()) _) ?_) hQ
+                                        simp only [hi1, hi2]
+                                        have hdec := bv8_decode3_eq bs[idx.toNat] bs[idx.toNat + 1]
+                                          bs[idx.toNat + 2] (sh12 := 12) (sh6 := 6)
+                                          (m0 := 15) (m1 := 63) (m2 := 63) rfl rfl rfl rfl rfl
+                                        first
+                                          | exact hdec.symm
+                                          | (rw [← BitVec.or_assoc]; exact hdec.symm)
+                                          | (rw [BitVec.or_assoc]; exact hdec.symm)))))
           · simp only [h1, hb0, hb3, hlt2, ↓reduceIte] at hQ
-            r2b_steps
-            all_goals first
-              | exact hQ
-              | cp_dead hsubRaw
+            clear hm
+            change LeanQbe.T.wp _ _ _ _ _
+            cp_ret0 hld0 hsubRaw hQ
         · have hc3 :
               (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 240#64) ≠ 224#64 :=
             fun heq => hb3 ((bv8_zext_mask_iff _ _ _).mp heq)
@@ -219,39 +284,69 @@ public theorem r2b_utf8_decode_cp_wp (Γ : Env) :
             · have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by have := sz.isLt; bv_omega
               have hi2 : (idx + 2#64).toNat = idx.toNat + 2 := by have := sz.isLt; bv_omega
               have hi3 : (idx + 3#64).toNat = idx.toNat + 3 := by have := sz.isLt; bv_omega
-              have _ := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 1#64)
+              have hld1 := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 1#64)
                 (by rw [hi1]; omega) (by omega)
-              have _ := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 2#64)
+              have hld2 := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 2#64)
                 (by rw [hi2]; omega) (by omega)
-              have _ := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 3#64)
+              have hld3 := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 3#64)
                 (by rw [hi3]; exact hlt3) (by omega)
               rw [getElem!_pos bs (idx.toNat + 1) (by omega),
                 getElem!_pos bs (idx.toNat + 2) (by omega),
                 getElem!_pos bs (idx.toNat + 3) hlt3] at hQ
               simp only [h1, hb0, hb3, hb4, hlt3, ↓reduceIte] at hQ
-              r2b_steps
-              all_goals first
-                | (refine Eq.mp (congrArg (fun v => Q (v, ()) _) ?_) hQ
-                   simp only [show (idx + 1).toNat = idx.toNat + 1 from hi1,
-                     show (idx + 2).toNat = idx.toNat + 2 from hi2,
-                     show (idx + 3).toNat = idx.toNat + 3 from hi3]
-                   exact (bv8_decode4_eq _ _ _ _
-                     (sh18 := BitVec.signExtend 64 18#32) (sh12 := BitVec.signExtend 64 12#32)
-                     (sh6 := BitVec.signExtend 64 6#32) (m0 := 7#64) (m1 := 63#64)
-                     (m2 := 63#64) (m3 := 63#64) rfl rfl rfl rfl rfl rfl rfl).symm)
-                | cp_dead hsubRaw
+              clear hm
+              change LeanQbe.T.wp _ _ _ _ _
+              sym =>
+                fsteps
+                all_goals tactic =>
+                  first
+                  | cp_dead hsubRaw
+                  | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld0 ?_
+                     sym =>
+                       fsteps
+                       all_goals tactic =>
+                         first
+                         | cp_dead hsubRaw
+                         | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld1 ?_
+                            sym =>
+                              fsteps
+                              all_goals tactic =>
+                                first
+                                | cp_dead hsubRaw
+                                | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld2 ?_
+                                   sym =>
+                                     fsteps
+                                     all_goals tactic =>
+                                       first
+                                       | cp_dead hsubRaw
+                                       | (refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hld3 ?_
+                                          sym =>
+                                            fsteps
+                                            all_goals tactic =>
+                                              first
+                                              | cp_dead hsubRaw
+                                              | (refine Eq.mp (congrArg (fun v => Q (v, ()) _) ?_)
+                                                   hQ
+                                                 simp only [hi1, hi2, hi3]
+                                                 have hdec := bv8_decode4_eq bs[idx.toNat]
+                                                   bs[idx.toNat + 1] bs[idx.toNat + 2]
+                                                   bs[idx.toNat + 3] (sh18 := 18) (sh12 := 12)
+                                                   (sh6 := 6) (m0 := 7) (m1 := 63) (m2 := 63)
+                                                   (m3 := 63) rfl rfl rfl rfl rfl rfl rfl
+                                                 first
+                                                   | exact hdec.symm
+                                                   | (simp only [BitVec.or_assoc] at hdec ⊢
+                                                      exact hdec.symm))))))
             · simp only [h1, hb0, hb3, hb4, hlt3, ↓reduceIte] at hQ
-              r2b_steps
-              all_goals first
-                | exact hQ
-                | cp_dead hsubRaw
+              clear hm
+              change LeanQbe.T.wp _ _ _ _ _
+              cp_ret0 hld0 hsubRaw hQ
           · have hc4 :
                 (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 248#64) ≠ 240#64 :=
               fun heq => hb4 ((bv8_zext_mask_iff _ _ _).mp heq)
             simp only [h1, hb0, hb3, hb4, ↓reduceIte] at hQ
-            r2b_steps
-            all_goals first
-              | exact hQ
-              | cp_dead hsubRaw
+            clear hm
+            change LeanQbe.T.wp _ _ _ _ _
+            cp_ret0 hld0 hsubRaw hQ
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings

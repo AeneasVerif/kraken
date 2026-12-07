@@ -16,11 +16,11 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dLoop
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
 
 /-!
@@ -41,7 +41,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF
@@ -50,6 +49,12 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
+
+local macro "nat_lets" : tactic => `(tactic| repeat (
+  rw [wp_let]
+  dsimp only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, Ty.bool, vals,
+    Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
+  try rw [ite_eq_right (by decide)]))
 
 private theorem fc_cell64_to_region (a v : BitVec 64) (m : Mem 64) (h : cell64 a v m) :
     region a 8 m :=
@@ -255,7 +260,7 @@ private theorem nat_to_str_after_dec_wp (Γ : Env)
       StrCanon sObj → (rtC0Inv rt st' ⋆ lcnfObjMem sObj ⋆ R) m' → Q (s, ()) m') :
     wp Γ Q X (afterDecExpr rt tmp cnBv) m := by
   unfold afterDecExpr
-  lc_hstraight
+  nat_lets
   have h20mul : (20 * cnBv).toNat = 20 * cnBv.toNat := by
     rw [BitVec.toNat_mul, show (20 : BitVec 64).toNat = 20 from rfl,
       Nat.mod_eq_of_lt (by unfold mpzMaxLimbsNat at hcnLeMax; omega)]
@@ -298,7 +303,7 @@ private theorem nat_to_str_after_dec_wp (Γ : Env)
   refine nat_to_str_outer_div_wp Γ hcnPos hcnLeMax (by omega) hbufBs0L hlast hmOuter
     fun dlenBv tmpXsF bufBsF m5 hdlenEq hdlenPos hdlenMax htmpFL hbufFL hbufTake hm5 => ?_
   rw [hval] at hdlenEq hbufTake
-  lc_hstraight
+  nat_lets
   have hmStoreLen : (cell64 (buf + 8#64) 0#64 ⋆
       (rtC0Inv rt st3 ⋆ cell64 buf baHeaderWord ⋆ cell64 (buf + 16#64) (20#64 * cnBv) ⋆
         region (buf + 24#64 + BitVec.ofNat 64 (20 * cnBv.toNat))
@@ -308,7 +313,7 @@ private theorem nat_to_str_after_dec_wp (Γ : Env)
     framecalc [-FC.cell64_eq_bytes, -FC.region_open]
   have hstLen := store_cell64 dlenBv hmStoreLen
   rw [show (8 : BitVec 64) = 8#64 from rfl, wp_store]; dsimp only [Arg.val_var]
-  refine ⟨hstLen.1, ?_⟩; lc_hstraight
+  refine ⟨hstLen.1, ?_⟩; nat_lets
   apply wp_call_of_spec; apply hstr
   dsimp only [r2bStrAllocCapSpec, vals, Arg.val_var]
   have hadd1D : (dlenBv + 1#64).toNat = dlenBv.toNat + 1 := by
@@ -585,10 +590,11 @@ public theorem lcnf_nat_to_str_wp (Γ : Env)
       clear hm hmHeap
       rw [hfocusN, r2b_lcnfObjMem_mpz_eq hmpzTag, hnAddr] at hm'
       framecalc [-FC.cell64_eq_bytes]
-    lc_hstraight
+    nat_lets
     have hldMeta := loadVal_cell64 (a := n + 8#64) hmemLoad
     rw [show (8 : BitVec 64) = 8#64 from rfl]
-    apply wp_load_of (v := nObj.mpzMeta) (by simpa [Arg.val_var] using hldMeta)
+    refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ nObj.mpzMeta
+      (by simpa [Arg.val_var, lift2] using hldMeta) ?_
     repeat rw [wp_let]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val_var, Arg.val_imm, lift2]
     refine ⟨by decide, ?_⟩
     have h32s : (BitVec.signExtend 64 (32 : BitVec 32)).toNat % 64 = 32 := by decide
