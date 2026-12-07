@@ -254,14 +254,14 @@ meta def runFreeMaskLifecycle (slots : Nat) : Bool :=
 #assert_std3 LeanQbe.T.Std.Alloc.Proofs.Lib.toBitVec256_bmSet
 #assert_std3 LeanQbe.T.Std.Alloc.Proofs.Lib.toBitVec256_bmClear
 
-#print axioms LeanQbe.T.Std.Alloc.Spec.sizeToClass_eq_some_iff
-#print axioms LeanQbe.T.Std.Alloc.Spec.classRecip_slot_iff
-#print axioms LeanQbe.T.Std.Alloc.Spec.sizeToClass_frag_lt_25pct_le_1360
-#print axioms LeanQbe.T.Std.Alloc.Spec.classesAvgFrag_64_1360_lt_12_5pct
-#print axioms LeanQbe.T.Std.Alloc.Proofs.Lib.bmFindFirstFree_eq_some_iff
-#print axioms LeanQbe.T.Std.Alloc.Proofs.Lib.bmFindFirstSet_eq_scan
-#print axioms LeanQbe.T.Std.Alloc.Proofs.Lib.bmPopcount_bmSet_of_false
-#print axioms LeanQbe.T.Std.Alloc.Proofs.Lib.bmPopcount_bmClear_of_true
-#print axioms LeanQbe.T.Std.Alloc.Proofs.Lib.c0SlabPickSlot_eq_bmFindFirstSetRaw
+#assert_std3 LeanQbe.T.Std.Alloc.Spec.sizeToClass_eq_some_iff
+#assert_std3 LeanQbe.T.Std.Alloc.Spec.classRecip_slot_iff
+#assert_std3 LeanQbe.T.Std.Alloc.Spec.sizeToClass_frag_lt_25pct_le_1360
+#assert_std3 LeanQbe.T.Std.Alloc.Spec.classesAvgFrag_64_1360_lt_12_5pct
+#assert_std3 LeanQbe.T.Std.Alloc.Proofs.Lib.bmFindFirstFree_eq_some_iff
+#assert_std3 LeanQbe.T.Std.Alloc.Proofs.Lib.bmFindFirstSet_eq_scan
+#assert_std3 LeanQbe.T.Std.Alloc.Proofs.Lib.bmPopcount_bmSet_of_false
+#assert_std3 LeanQbe.T.Std.Alloc.Proofs.Lib.bmPopcount_bmClear_of_true
+#assert_std3 LeanQbe.T.Std.Alloc.Proofs.Lib.c0SlabPickSlot_eq_bmFindFirstSetRaw
 
 end LeanQbeTest.T.C0AllocSizeBitmapTest

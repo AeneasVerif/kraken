@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
+import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
 # Reusable Sub-AIG Embedding & Guarded Compare-Point Helpers (`Cec.Seq.SubAig`)
@@ -19,66 +20,32 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Cec.Seq
 
 open LeanQbe.T.Examples.Bitblast.Ref
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 @[expose] public section
 
 /-! ## 1. Literal & Push-Node Helpers -/
 
-theorem u32_and_one_cases (l : UInt32) : (l &&& 1) = 0 ∨ (l &&& 1) = 1 := by
-  have hle : (l &&& 1).toNat < 2 := by
-    rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod]
-    omega
-  have hbv : (l &&& 1).toNat = 0 ∨ (l &&& 1).toNat = 1 := by omega
-  rcases hbv with h0 | h1
-  · left; exact congrArg UInt32.ofBitVec (BitVec.eq_of_toNat_eq h0)
-  · right; exact congrArg UInt32.ofBitVec (BitVec.eq_of_toNat_eq h1)
+theorem u32_and_one_cases (l : UInt32) : (l &&& 1) = 0 ∨ (l &&& 1) = 1 :=
+  AigGrind.u32_and_one_cases l
 
 theorem lsr1_u32_two_mul_lt {k N : Nat} (hk : k < N)
     (hbound : 2 * N < 4294967296) :
-    ((UInt32.ofNat (2 * k)) >>> 1).toNat = k := by
-  have h2k : (UInt32.ofNat (2 * k)).toNat = 2 * k := by
-    simp [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega : 2 * k < 4294967296)]
-  rw [UInt32.toNat_shiftRight, h2k, show (1 : UInt32).toNat = 1 from rfl,
-    show 1 % 32 = 1 from rfl, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-  omega
+    ((UInt32.ofNat (2 * k)) >>> 1).toNat = k :=
+  AigGrind.u32_ofNat_two_mul_lsr1 k (by omega)
 
-theorem lsr1_xor_one_eq (b : UInt32) : ((b ^^^ 1) >>> 1).toNat = (b >>> 1).toNat := by
-  have h : ((b ^^^ 1) >>> 1).toBitVec = (b >>> 1).toBitVec := by
-    apply BitVec.eq_of_toNat_eq
-    change ((b ^^^ 1) >>> 1).toNat = (b >>> 1).toNat
-    rw [UInt32.toNat_shiftRight, UInt32.toNat_shiftRight, UInt32.toNat_xor,
-      show (1 : UInt32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by decide : 1 < 32)]
-    apply Nat.eq_of_testBit_eq
-    intro k
-    simp only [Nat.testBit_shiftRight, Nat.testBit_xor]
-    have hk : (1 : Nat).testBit (k + 1) = false := by
-      have hpow : 1 < 2 ^ (k + 1) :=
-        Nat.lt_of_lt_of_le (by decide) (Nat.pow_le_pow_right (by decide) (by omega : 1 ≤ k + 1))
-      rw [Nat.testBit_eq_decide_div_mod_eq, Nat.div_eq_of_lt hpow]
-      decide
-    rw [Nat.add_comm 1 k, hk, Bool.xor_false]
-  exact congrArg (fun x => x.toNat) (congrArg UInt32.ofBitVec h)
+theorem lsr1_xor_one_eq (b : UInt32) : ((b ^^^ 1) >>> 1).toNat = (b >>> 1).toNat :=
+  AigGrind.u32_lsr1_xor1 b
 
 theorem pushNode_out_lsr1 {g : Aig} {lhs rhs : UInt32}
     (hb : 2 * (g.A + 1 + g.nodes.size) < 4294967296) :
-    ((g.pushNode lhs rhs).2 >>> 1).toNat = g.A + 1 + g.nodes.size := by
-  have h2 : (g.pushNode lhs rhs).2.toNat = 2 * (g.A + 1 + g.nodes.size) := by
-    simp [Aig.pushNode, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hb]
-  rw [UInt32.toNat_shiftRight, h2, show (1 : UInt32).toNat = 1 from rfl,
-    show 1 % 32 = 1 from rfl, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-  omega
+    ((g.pushNode lhs rhs).2 >>> 1).toNat = g.A + 1 + g.nodes.size :=
+  AigGrind.aig_pushNode_out_lsr1 g lhs rhs hb
 
 theorem evalLit_xor_and_one (g : Aig) (ρ : Nat → Bool) (base l : UInt32) :
     g.evalLit ρ (base ^^^ (l &&& 1)) =
       ((g.evalLit ρ base) ^^ ((l &&& 1) != 0)) := by
-  rcases u32_and_one_cases l with h0 | h1
-  · rw [h0]
-    have hb : base ^^^ 0 = base := by simp
-    have hne : ((0 : UInt32) != 0) = false := by decide
-    rw [hb, hne, Bool.xor_false]
-  · rw [h1, Aig.evalLit_xor_one]
-    have hne : ((1 : UInt32) != 0) = true := by decide
-    rw [hne, Bool.xor_true]
+  rw [AigGrind.evalLit_xor_and_one]; cases ((l &&& 1) != 0) <;> simp
 
 theorem evalLit_congr_atoms {g : Aig} {ρ1 ρ2 : Nat → Bool}
     (h : ∀ n, 1 ≤ n → n ≤ g.A → ρ1 n = ρ2 n) (l : UInt32) :

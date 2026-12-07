@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Cec.Netlist.Cells
 import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
 import LeanQbe.T.Examples.Cec.Netlist.AigLower
 import LeanQbe.T.Examples.Cec.Netlist.Lower
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Cec.Netlist.Syntax
 meta import LeanQbe.T.Examples.Cec.Netlist.Parser
 meta import LeanQbe.T.Examples.Cec.Netlist.Cells
@@ -239,14 +240,15 @@ module all_gates (
   output [6:0] y_comb,
   output [7:0] q_seq
 );
-  wire gclk_n;
+  wire clk_n, gclk_n;
   NAND2 u0 (.A(a), .B(b), .Y(y_comb[0]));
   NOR2 u1 (.A(a), .B(b), .Y(y_comb[1]));
   XNOR2 u2 (.A(a), .B(b), .Y(y_comb[2]));
   MUX2 u3 (.A(a), .B(b), .S(s), .Y(y_comb[3]));
   FA u4 (.A(a), .B(b), .CI(ci), .SUM(y_comb[4]), .CO(y_comb[5]));
   assign y_comb[6] = y_comb[4];
-  ICG_NEG u_icgn (.CLK(clk), .EN(en), .TE(1'b0), .GCLK(gclk_n));
+  INV u_cinv (.A(clk), .Y(clk_n));
+  ICG_NEG u_icgn (.CLK(clk_n), .EN(en), .TE(1'b0), .GCLK(gclk_n));
   DFF u_d0 (.CLK(clk), .D(a), .Q(q_seq[0]), .QN());
   DFF_NEG u_d1 (.CLK(gclk_n), .D(a), .Q(q_seq[1]), .QN());
   DFF_EN_ARST u_d2 (.CLK(clk), .EN(en), .RST(rst), .D(a), .Q(q_seq[2]), .QN());
@@ -547,14 +549,14 @@ theorem no_clock_edge_arst_vs_srst_differs :
 
 /-! ## 6. Axiom Audit (`<= std3`, `0` sorry / unsafe) -/
 
-#print axioms LeanQbe.T.Examples.Cec.Netlist.evalDrivers_fixpoint
-#print axioms LeanQbe.T.Examples.Cec.Netlist.lowerElabToAig_sound
-#print axioms LeanQbe.T.Examples.Cec.Netlist.lower_step_sound
-#print axioms LeanQbe.T.Examples.Cec.Netlist.dff_arst_vs_srst_without_clock_edge
-#print axioms LeanQbe.T.Examples.Cec.Netlist.dff_arst_vs_srst_when_clock_gated
-#print axioms counter_parsed_trace_equiv
-#print axioms gated_arst_vs_srst_differs
-#print axioms no_clock_edge_arst_vs_srst_differs
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.evalDrivers_fixpoint
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.lowerElabToAig_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.lower_step_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.dff_arst_vs_srst_without_clock_edge
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.dff_arst_vs_srst_when_clock_gated
+#assert_std3 counter_parsed_trace_equiv
+#assert_std3 gated_arst_vs_srst_differs
+#assert_std3 no_clock_edge_arst_vs_srst_differs
 
 end
 

@@ -5,6 +5,7 @@ import LeanQbe.T.Examples.Kissat.Src.Kitten
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_shrink_to_clausal_core
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_shuffle_clauses
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Examples.Kissat.Src.Kitten
 meta import LeanQbe.T.Examples.Kissat.Proofs.Kitten
@@ -47,15 +48,15 @@ private def k3CombinedModule : Module :=
 #guard (k3Specs.map SpecEntry.name).Nodup
 #guard k3Specs.all SpecEntry.noExit == true
 
-#print axioms LeanQbe.T.Examples.Kissat.Src.Kitten.kitten_shrink_to_clausal_core_wf
-#print axioms LeanQbe.T.Examples.Kissat.Src.Kitten.kitten_shuffle_clauses_wf
-#print axioms LeanQbe.T.Examples.Kissat.Src.Kitten.k3_fns_wf
-#print axioms LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_shrink_to_clausal_core_wp
-#print axioms LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_shuffle_clauses_wp
-#print axioms LeanQbe.T.Examples.Kissat.Proofs.Kitten.k3Cert
-#print axioms LeanQbe.T.Examples.Kissat.Proofs.Kitten.k3Specs_sigs
-#print axioms LeanQbe.T.Examples.Kissat.Proofs.Kitten.k3Specs_nodup
-#print axioms LeanQbe.T.Examples.Kissat.Proofs.Kitten.k3Specs_noExit
+#assert_std3 LeanQbe.T.Examples.Kissat.Src.Kitten.kitten_shrink_to_clausal_core_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.Src.Kitten.kitten_shuffle_clauses_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.Src.Kitten.k3_fns_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_shrink_to_clausal_core_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_shuffle_clauses_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Kitten.k3Cert
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Kitten.k3Specs_sigs
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Kitten.k3Specs_nodup
+#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Kitten.k3Specs_noExit
 
 /-! ## 2. C0-Direct Memory Helpers -/
 

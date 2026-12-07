@@ -8,11 +8,12 @@ import LeanQbe.T.BenchmarkCertKit
 import LeanQbeTest.T.Common.Fixtures
 import Std.Sat.CNF
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertInline
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.MainHints
 
@@ -175,19 +176,19 @@ theorem x64_run_b5_unsat :
 
 /-! ## 7. Axiom Audit -/
 
-#print axioms LeanQbe.T.LinkedCert.castFns
-#print axioms LeanQbe.T.LinkedCert.castModule
-#print axioms LeanQbe.T.LinkedCert.fnSpec_optInlinePolicy
-#print axioms LeanQbe.T.LinkedCert.fnSpec_host_optInlinePolicy
-#print axioms LeanQbe.T.LinkedCert.fnSpec_noExit_id_optInlinePolicy
-#print axioms inlModB5
-#print axioms inlModB5.eq
-#print axioms certB5
-#print axioms cert40
-#print axioms certB5_fnspec
-#print axioms cert40_fnspec
-#print axioms entry_x64_ev
-#print axioms x64_run_b5_sep
-#print axioms x64_run_b5_unsat
+#assert_std3 LeanQbe.T.LinkedCert.castFns
+#assert_std3 LeanQbe.T.LinkedCert.castModule
+#assert_std3 LeanQbe.T.LinkedCert.fnSpec_optInlinePolicy
+#assert_std3 LeanQbe.T.LinkedCert.fnSpec_host_optInlinePolicy
+#assert_std3 LeanQbe.T.LinkedCert.fnSpec_noExit_id_optInlinePolicy
+#assert_std3 inlModB5
+#assert_std3 inlModB5.eq
+#assert_std3 certB5
+#assert_std3 cert40
+#assert_std3 certB5_fnspec
+#assert_std3 cert40_fnspec
+#assert_std3 entry_x64_ev
+#assert_std3 x64_run_b5_sep
+#assert_std3 x64_run_b5_unsat
 
 end LeanQbeTest.T.MainCertInlineTest

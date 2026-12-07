@@ -6,6 +6,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `AddrCanon` Unit & Scaling Tests (`LeanQbeTest.T.FrameCalc.AddrCanonTest`)
@@ -67,6 +68,12 @@ example (p i : BitVec 64) (v : BitVec 32) (m : Mem 64)
     (hm : cell (t := i32) (p + i * 4#64 + 8#64) v m) :
     cell (t := i32) (p + (i <<< 2) + 12#64) v m := by
   framecalc
+
+
+#assert_std3 wnf_raw_nat_lit_bv64_guard
+#assert_std3 m5_shift_focus
+#assert_std3 alias_base_via_fact
+#assert_std3 literal_pinned_bases
 
 end FCAddrCanonTest
 

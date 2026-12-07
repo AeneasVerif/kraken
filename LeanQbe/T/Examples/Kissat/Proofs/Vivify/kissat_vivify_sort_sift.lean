@@ -100,22 +100,47 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
                   (by rw [← sift_arrset_redmem]; exact hm)
                   fun ar1 tmp1 m1 hlen1 ha1 hnd1 hpe1 hsrch1 hmem1 hm1 => ?_
                 let vs1 := { vs with arena := ar1, tmp_lits := tmp1 }
-                refine sift_red_shell_wp hdb hcb
-                  (by grind (instances := 0))
-                  hlen1 ha1 hbn_le hbn_gt1 hmem1 hm1
-                  fun rr2 m2 hrr2_len hmem2 hm2 => ?_
-                have hvs2_eq :
-                    { vs1 with red_refs := rr2 } =
-                    (((vs.set .arena ar1).set .tmp_lits tmp1).set .red_refs rr2).set
-                      .scratch_buf vs.scratch_buf := by
-                  cases vs; rfl
-                rw [hvs2_eq, ← sift_arrset_redmem] at hm2
-                have hrr2_cap : rr2.length = h.red_cap.toNat :=
-                  hrr2_len.trans (hlen .red_refs (by decide))
-                exact hQ ar1 tmp1 rr2 vs.scratch_buf m2
-                  (sift_arrLens_set4 hlen (hlen1 .arena (by decide))
-                    (hlen1 .tmp_lits (by decide)) hrr2_cap (hlen .scratch_buf (by decide)))
-                  ha1 hnd1 hpe1 hsrch1 hmem2 (fun hm10 => absurd h10 hm10) hm2
+                sym =>
+                  fstep
+                  fstep
+                  fstep
+                  fstep
+                  · ftactic =>
+                      have hbn_sc : bn.toNat ≤ h.scratch_cap.toNat := by assumption
+                      refine sift_red_merge_wp hdb hcb (by grind (instances := 0))
+                        hlen1 ha1 hbn_le hbn_sc hmem1 hm1
+                        fun rr2 scr2 m2 hrr2_len hscr2_len hmem2 hm2 => ?_
+                      have hvs2_eq :
+                          { vs1 with red_refs := rr2, scratch_buf := scr2 } =
+                          (((vs.set .arena ar1).set .tmp_lits tmp1).set .red_refs rr2).set
+                            .scratch_buf scr2 := by
+                        cases vs; rfl
+                      rw [hvs2_eq, ← sift_arrset_redmem] at hm2
+                      have hrr2_cap : rr2.length = h.red_cap.toNat :=
+                        hrr2_len.trans (hlen .red_refs (by decide))
+                      have hscr2_cap : scr2.length = h.scratch_cap.toNat :=
+                        hscr2_len.trans (hlen .scratch_buf (by decide))
+                      exact hQ ar1 tmp1 rr2 scr2 m2
+                        (sift_arrLens_set4 hlen (hlen1 .arena (by decide))
+                          (hlen1 .tmp_lits (by decide)) hrr2_cap hscr2_cap)
+                        ha1 hnd1 hpe1 hsrch1 hmem2 (fun hm10 => absurd h10 hm10) hm2
+                  · ftactic =>
+                      refine sift_red_shell_wp hdb hcb
+                        (by grind (instances := 0))
+                        hlen1 ha1 hbn_le hbn_gt1 hmem1 hm1
+                        fun rr2 m2 hrr2_len hmem2 hm2 => ?_
+                      have hvs2_eq :
+                          { vs1 with red_refs := rr2 } =
+                          (((vs.set .arena ar1).set .tmp_lits tmp1).set .red_refs rr2).set
+                            .scratch_buf vs.scratch_buf := by
+                        cases vs; rfl
+                      rw [hvs2_eq, ← sift_arrset_redmem] at hm2
+                      have hrr2_cap : rr2.length = h.red_cap.toNat :=
+                        hrr2_len.trans (hlen .red_refs (by decide))
+                      exact hQ ar1 tmp1 rr2 vs.scratch_buf m2
+                        (sift_arrLens_set4 hlen (hlen1 .arena (by decide))
+                          (hlen1 .tmp_lits (by decide)) hrr2_cap (hlen .scratch_buf (by decide)))
+                        ha1 hnd1 hpe1 hsrch1 hmem2 (fun hm10 => absurd h10 hm10) hm2
   · by_cases hbn1 : bn.toNat ≤ 1
     · unfold Func.wp kissat_vivify_sort_sift_body; dsimp only
       sym =>

@@ -268,6 +268,31 @@ public theorem list_getD_eq_getElem {α : Type _} (xs : List α) {i : Nat} (d : 
     (hi : i < xs.length) : xs.getD i d = xs[i] := by
   simp [List.getD, hi]
 
+@[simp, scoped grind =]
+public theorem list_getD_of_length_le {α : Type _} (xs : List α) {i : Nat} (d : α)
+    (hi : xs.length ≤ i) : xs.getD i d = d := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none hi]
+
+@[scoped grind =]
+public theorem list_getD_take_eq {α : Type _} (xs : List α) {n i : Nat} (d : α)
+    (hi : i < n) : (xs.take n).getD i d = xs.getD i d := by
+  simp [List.getD_eq_getElem?_getD, hi]
+
+@[scoped grind =]
+public theorem list_getD_drop_eq {α : Type _} (xs : List α) (k i : Nat) (d : α) :
+    (xs.drop k).getD i d = xs.getD (k + i) d := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
+
+@[scoped grind =]
+public theorem list_getD_append_left {α : Type _} (xs ys : List α) {i : Nat} (d : α)
+    (hi : i < xs.length) : (xs ++ ys).getD i d = xs.getD i d := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_append_left hi]
+
+@[scoped grind =]
+public theorem list_getD_append_right {α : Type _} (xs ys : List α) {i : Nat} (d : α)
+    (hi : xs.length ≤ i) : (xs ++ ys).getD i d = ys.getD (i - xs.length) d := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_append_right hi]
+
 public theorem list_getElem_eq_getD {α : Type _} (xs : List α) {i j : Nat} (d : α)
     (hi : i < xs.length) (hij : i = j) : xs[i] = xs.getD j d := by
   subst hij
@@ -352,8 +377,13 @@ attribute [scoped grind =]
   Index64.mul4_mod64_div4
   Index64.mul2_mod64_div2
   Index64.list_getD_eq_getElem
+  Index64.list_getD_of_length_le
   Index64.list_getD_set_self
   Index64.list_getD_set_ne
+  Index64.list_getD_take_eq
+  Index64.list_getD_drop_eq
+  Index64.list_getD_append_left
+  Index64.list_getD_append_right
 
 attribute [scoped grind hom]
   Index64.bv64_shr2_nat_toNat

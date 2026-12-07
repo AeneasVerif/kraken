@@ -8,12 +8,14 @@ import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.LegalFlatLemmas
 import LeanQbe.T.OptFlatValueLemmas
 import LeanQbe.T.RegaFlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbeTest.T.MainFlatParityFixtures
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.OptFlatValue
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintAsm0
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # SysV x64 Differential Parity & Axiom Audit (`MainFlatParityTest`)
@@ -248,13 +250,13 @@ theorem optFlatValue_valueCases_compile_eq_x64
       (OptFlatValue.gvnFlatFn_wfCheck _ gvnCasesFlat_wf), gvnCasesFlat_toFn_eq]
 
 #eval show IO Unit from do
-  checkTargetParity "x64" Amd64.x64Target.toIsa Amd64.x64LegalTarget
-    Amd64.x64Target.frame.raBytes Amd64.printAsm0
+  checkTargetParity "x64" Amd64.x64Isa Amd64.x64LegalTarget
+    Amd64.x64Frame.raBytes Amd64.printAsm0
   let kissatFns : List TFlatFn :=
     (Examples.Kissat.Plain.plain1Module.fns.take 2).map fnToTFlat
   let testFns : List TFlatFn :=
     [foldCasesFlat, canonCasesFlat, gvnCasesFlat] ++ litmusTFlatMod ++ kissatFns
-  let I := Amd64.x64Target.toIsa
+  let I := Amd64.x64Isa
   let lt := Amd64.x64LegalTarget
   for ff in testFns do
     if !ff.wfCheck then
@@ -284,46 +286,30 @@ theorem optFlatValue_valueCases_compile_eq_x64
     throw <| IO.userError "optFlatValue(copy) wfCheck failed on copyCasesFlat"
   IO.println s!"OK (optFlatValue): {testFns.length + 1} fns x 4 passes, 0 asm diff"
 
-#print axioms LeanQbe.T.OptFlatValue.foldFlat_eq
-#print axioms LeanQbe.T.OptFlatValue.denoteFunc_foldFlat
-#print axioms LeanQbe.T.OptFlatValue.foldFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatValue.foldFlatFn_toFn
-#print axioms LeanQbe.T.OptFlatValue.foldFlatFn_wfCheck
-#print axioms LeanQbe.T.OptFlatValue.copyFlat_eq
-#print axioms LeanQbe.T.OptFlatValue.denoteFunc_copyFlat
-#print axioms LeanQbe.T.OptFlatValue.copyFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatValue.copyFlatFn_toFn
-#print axioms LeanQbe.T.OptFlatValue.copyFlatFn_wfCheck
-#print axioms LeanQbe.T.OptFlatValue.canonFlat_eq
-#print axioms LeanQbe.T.OptFlatValue.denoteFunc_canonFlat
-#print axioms LeanQbe.T.OptFlatValue.canonFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatValue.canonFlatFn_toFn
-#print axioms LeanQbe.T.OptFlatValue.canonFlatFn_wfCheck
-#print axioms LeanQbe.T.OptFlatValue.gvnFlat_eq
-#print axioms LeanQbe.T.OptFlatValue.denoteFunc_gvnFlat
-#print axioms LeanQbe.T.OptFlatValue.gvnFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatValue.gvnFlatFn_toFn
-#print axioms LeanQbe.T.OptFlatValue.gvnFlatFn_wfCheck
-#print axioms optFlatValue_valueCases_compile_eq_x64
-#print axioms LeanQbe.T.denote_toTFlat_eq
-#print axioms LeanQbe.T.Func.renorm_eq_self
-#print axioms LeanQbe.T.reifyFunc_denoteFunc_eq
-#print axioms LeanQbe.T.Func.renorm_denoteFunc
-#print axioms LeanQbe.T.TFlat.ext_eq_fn_ext
-#print axioms LeanQbe.T.TFlatFn.supportsSource_eq
-#print axioms LeanQbe.T.legalFlat_eq
-#print axioms LeanQbe.T.Rega.lowerFlatFn_eq_lowerFn
-#print axioms LeanQbe.T.earlyOptFlat_toFn
-#print axioms LeanQbe.T.midStageFlat_toFn
-#print axioms LeanQbe.T.compileFlatFn_eq_compileFn
-#print axioms LeanQbe.T.compileModule_of_compileModuleFlat
-#print axioms compileModuleFlat_ok_implies_compileModule_x64
-#print axioms divModFlat_compileFlatFn_eq_x64
-#print axioms assumeLoopFlat_compileFlatFn_eq_x64
-#print axioms compileModuleFlat_ok_implies_compileModule_litmusAll_x64
-#print axioms compileModuleFlat_ok_implies_compileModule_lrat_x64
-#print axioms compileModuleFlat_ok_implies_compileModule_plain1_x64
-#print axioms plainFindReplFlat_compileFlatFn_eq_x64
-#print axioms plainPropagateFlat_compileFlatFn_eq_x64
+#assert_std3 LeanQbe.T.OptFlatValue.foldFlat_eq
+#assert_std3 LeanQbe.T.OptFlatValue.denoteFunc_foldFlat
+#assert_std3 LeanQbe.T.OptFlatValue.foldFlat_wfCheck
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.OptFlatValue.foldFlatFn_toFn, ``LeanQbe.T.OptFlatValue.foldFlatFn_wfCheck,
+  ``LeanQbe.T.OptFlatValue.copyFlat_eq, ``LeanQbe.T.OptFlatValue.denoteFunc_copyFlat,
+  ``LeanQbe.T.OptFlatValue.copyFlat_wfCheck, ``LeanQbe.T.OptFlatValue.copyFlatFn_toFn,
+  ``LeanQbe.T.OptFlatValue.copyFlatFn_wfCheck, ``LeanQbe.T.OptFlatValue.canonFlat_eq,
+  ``LeanQbe.T.OptFlatValue.denoteFunc_canonFlat, ``LeanQbe.T.OptFlatValue.canonFlat_wfCheck,
+  ``LeanQbe.T.OptFlatValue.canonFlatFn_toFn, ``LeanQbe.T.OptFlatValue.canonFlatFn_wfCheck,
+  ``LeanQbe.T.OptFlatValue.gvnFlat_eq, ``LeanQbe.T.OptFlatValue.denoteFunc_gvnFlat,
+  ``LeanQbe.T.OptFlatValue.gvnFlat_wfCheck, ``LeanQbe.T.OptFlatValue.gvnFlatFn_toFn,
+  ``LeanQbe.T.OptFlatValue.gvnFlatFn_wfCheck, ``optFlatValue_valueCases_compile_eq_x64,
+  ``LeanQbe.T.denote_toTFlat_eq, ``LeanQbe.T.Func.renorm_eq_self,
+  ``LeanQbe.T.reifyFunc_denoteFunc_eq, ``LeanQbe.T.Func.renorm_denoteFunc,
+  ``LeanQbe.T.TFlat.ext_eq_fn_ext, ``LeanQbe.T.TFlatFn.supportsSource_eq,
+  ``LeanQbe.T.legalFlat_eq, ``LeanQbe.T.Rega.lowerFlatFn_eq_lowerFn,
+  ``LeanQbe.T.earlyOptFlat_toFn, ``LeanQbe.T.midStageFlat_toFn,
+  ``LeanQbe.T.compileFlatFn_eq_compileFn, ``LeanQbe.T.compileModule_of_compileModuleFlat,
+  ``compileModuleFlat_ok_implies_compileModule_x64, ``divModFlat_compileFlatFn_eq_x64,
+  ``assumeLoopFlat_compileFlatFn_eq_x64,
+  ``compileModuleFlat_ok_implies_compileModule_litmusAll_x64,
+  ``compileModuleFlat_ok_implies_compileModule_lrat_x64,
+  ``compileModuleFlat_ok_implies_compileModule_plain1_x64,
+  ``plainFindReplFlat_compileFlatFn_eq_x64, ``plainPropagateFlat_compileFlatFn_eq_x64]
 
 end LeanQbeTest.T.MainFlatParityTest

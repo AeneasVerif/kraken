@@ -8,12 +8,12 @@ public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Cert
 import LeanQbe.T.Arm64.Native.Realize
 import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Crypto.ChaChaPoly.Cert
 meta import LeanQbe.T.MainHints

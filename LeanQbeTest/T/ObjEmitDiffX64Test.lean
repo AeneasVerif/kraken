@@ -10,6 +10,7 @@ import LeanQbe.T.Driver
 import LeanQbe.T.Examples.Programs
 import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Amd64.AsmV2.ElfLower
@@ -20,6 +21,7 @@ meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Programs
 meta import LeanQbe.T.Examples.LratBytesProg
 meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # x86-64 Gate G-L0 Differential & Archive Tests (`ObjEmitDiffX64Test`)
@@ -68,8 +70,7 @@ theorem x64_closed_obj_sound (globals : List String) (dirs : List Directive)
   rcases hcs with ⟨rc, _, _, href⟩
   refine ⟨helf.1, toElf64Input_syms_func lm exportSyms?, ⟨rc, helf.2.1 ▸ href⟩, helf.2.2.2⟩
 
-private meta def hasSubstr (s sub : String) : Bool :=
-  (s.splitOn sub).length > 1
+open LeanQbeTest.T.Common.StrUtil (strContains)
 
 private meta def sliceBytesEq (b : ByteArray) (off : Nat) (pat : List UInt8) : Bool :=
   off + pat.length ≤ b.size &&
@@ -139,16 +140,16 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
   let _ ← runCmd ["llvm-ar", "rcs", llvmArPath.toString, objPath.toString]
   -- Verify ELF sections, 0 relocs (when closed), STT_FUNC, non-zero size, and STV_HIDDEN
   let relOut ← runCmd ["readelf", "-rW", objPath.toString]
-  if expectZeroRelocs && !hasSubstr relOut "no relocations" then
+  if expectZeroRelocs && !strContains relOut "no relocations" then
     throwError "{stem}: expected 0 ELF relocs, got:\n{relOut}"
   let secOut ← runCmd ["readelf", "-SW", objPath.toString]
-  if !hasSubstr secOut ".note.GNU-stack" then
+  if !strContains secOut ".note.GNU-stack" then
     throwError "{stem}: missing .note.GNU-stack"
   let symOut ← runCmd ["readelf", "-sW", objPath.toString]
   for ex in exports do
-    if !hasSubstr symOut "FUNC    GLOBAL DEFAULT" || !hasSubstr symOut ex then
+    if !strContains symOut "FUNC    GLOBAL DEFAULT" || !strContains symOut ex then
       throwError "{stem}: missing FUNC GLOBAL DEFAULT for {ex}"
-  if globals.length > exports.length && !hasSubstr symOut "FUNC    GLOBAL HIDDEN" then
+  if globals.length > exports.length && !strContains symOut "FUNC    GLOBAL HIDDEN" then
     throwError "{stem}: expected FUNC GLOBAL HIDDEN for internal globals"
   -- Differential `.text` check against `llvm-mc` (and `cc` timing)
   let sPath := dir / s!"{stem}.s"
@@ -194,13 +195,13 @@ private meta def linkAndRunC (dir : System.FilePath) (cFile : String)
   let _ ← runCmd ["cc", "-fuse-ld=lld", "-no-pie", "-O1", "-Itest",
     cFile, arPath.toString, "-o", exe.toString]
   let dynOut ← runCmd ["readelf", "-d", exe.toString]
-  if hasSubstr dynOut "TEXTREL" then
+  if strContains dynOut "TEXTREL" then
     throwError "{stem}: unexpected TEXTREL"
   let phOut ← runCmd ["readelf", "-lW", exe.toString]
-  if hasSubstr phOut "RWE" then
+  if strContains phOut "RWE" then
     throwError "{stem}: unexpected RWE stack"
   let out ← runCmd [exe.toString]
-  if !expected.isEmpty && !hasSubstr out expected then
+  if !expected.isEmpty && !strContains out expected then
     throwError "{stem}: unexpected stdout:\n{out}"
 
 run_meta do
@@ -235,5 +236,8 @@ run_meta do
       s!"{suites.length} progs ({suiteBytes}B), 0 relocs, llvm-mc exact, lld PASS")
   finally
     try IO.FS.removeDirAll outDir catch _ => pure ()
+
+
+#assert_std3 x64_closed_obj_sound
 
 end LeanQbeTest.T.ObjEmitDiffX64Test

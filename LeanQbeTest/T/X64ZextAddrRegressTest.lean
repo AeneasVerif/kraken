@@ -5,7 +5,8 @@ import LeanQbe.T.MainLemmas
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.X64DirPreds
-meta import LeanQbe.T.Amd64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.MainLemmas
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
@@ -16,7 +17,7 @@ meta import LeanQbeTest.T.X64DirPreds
 
 Verifies that adding Arm64 `UXTW` index-extension fusion preserves `x64Target` soundness and
 code quality:
-1. `x64Target.toIsa.addrZextGprZOnly := true` gates `supportsAddrZextIdx` so canonical `.gprZ`
+1. `x64Isa.addrZextGprZOnly := true` gates `supportsAddrZextIdx` so canonical `.gprZ`
    zero extensions fold into x64 SIB addressing while non-`.gprZ` (`trunc`) preserves `movl`.
 2. Programs with `zext 32 64` + scaled index compile cleanly (`checkCompile = true`) and still
    fold `[base + zext <<< sc + disp]` / `base + (zext <<< sc)` via x64 SIB addressing.
@@ -116,8 +117,8 @@ def isTestbMemDir : Directive → Bool
 #guard countDirs isTestbMemDir (x64Code [testMemZextGarbX64Fn]) == 1
 #guard countDirs isLea64 (x64Code [leaScaledZextX64Fn]) == 1
 
-#print axioms LeanQbe.T.Amd64.x64Target
-#print axioms LeanQbe.T.Amd64.x64LabelClean
-#print axioms LeanQbe.T.compile_sound
+#assert_std3 LeanQbe.T.Amd64.x64Target
+#assert_std3 LeanQbe.T.Amd64.x64LabelClean
+#assert_std3 LeanQbe.T.compile_sound
 
 end LeanQbeTest.T.X64ZextAddrRegressTest

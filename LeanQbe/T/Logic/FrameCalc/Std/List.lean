@@ -44,6 +44,52 @@ theorem length_prefix_replace {α : Type _} (xs ys : List α) (len : Nat)
     (ys ++ xs.drop len).length = xs.length := by
   simp only [List.length_append, List.length_drop, hy]; omega
 
+/-! Scoped `List.getD` & `List.getElem?` E-matching pack for `open scoped LeanQbe.T.FC`. -/
+
+namespace StdList
+
+theorem list_getD_eq_getElem {α : Type _} (xs : List α) {i : Nat} (d : α)
+    (hi : i < xs.length) : xs.getD i d = xs[i] := by
+  simp [List.getD_eq_getElem?_getD, hi]
+
+theorem list_getD_of_length_le {α : Type _} (xs : List α) {i : Nat} (d : α)
+    (hi : xs.length ≤ i) : xs.getD i d = d := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none hi]
+
+theorem list_getD_set_self {α : Type _} (xs : List α) (i : Nat) (v d : α)
+    (hi : i < xs.length) : (xs.set i v).getD i d = v := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_set_self hi]
+
+theorem list_getD_set_ne {α : Type _} (xs : List α) {i j : Nat} (v d : α)
+    (hne : i ≠ j) : (xs.set i v).getD j d = xs.getD j d := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
+
+theorem list_getD_take_eq {α : Type _} (xs : List α) {n i : Nat} (d : α)
+    (hi : i < n) : (xs.take n).getD i d = xs.getD i d := by
+  simp [List.getD_eq_getElem?_getD, hi]
+
+theorem list_getD_drop_eq {α : Type _} (xs : List α) (k i : Nat) (d : α) :
+    (xs.drop k).getD i d = xs.getD (k + i) d := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
+
+theorem list_getD_append_left {α : Type _} (xs ys : List α) {i : Nat} (d : α)
+    (hi : i < xs.length) : (xs ++ ys).getD i d = xs.getD i d := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_append_left hi]
+
+theorem list_getD_append_right {α : Type _} (xs ys : List α) {i : Nat} (d : α)
+    (hi : xs.length ≤ i) : (xs ++ ys).getD i d = ys.getD (i - xs.length) d := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_append_right hi]
+
+end StdList
+
+attribute [scoped grind =]
+  StdList.list_getD_eq_getElem StdList.list_getD_of_length_le
+  StdList.list_getD_set_self StdList.list_getD_set_ne
+  StdList.list_getD_take_eq StdList.list_getD_drop_eq
+  StdList.list_getD_append_left StdList.list_getD_append_right
+  List.getElem?_set_self List.getElem?_set_ne
+  Option.getD_some Option.getD_none List.getElem?_eq_getElem
+
 end LeanQbe.T.FC
 
 end

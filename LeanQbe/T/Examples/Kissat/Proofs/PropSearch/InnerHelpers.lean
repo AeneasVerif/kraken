@@ -1117,8 +1117,7 @@ public theorem maxLvlExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hc_raw : bi.toNat < csz32.toNat % 2 ^ 64 := by assumption
-                  have hbi_lt : bi.toNat < csz32.toNat := by have := csz32.isLt; omega
+                  have hbi_lt : bi.toNat < csz32.toNat := by omega
                   have hidx_eq : ((cr32.setWidth 64 + 3#64) + bi).toNat =
                       cr32.toNat + 3 + bi.toNat := by
                     have := cr32.isLt
@@ -1233,8 +1232,6 @@ public theorem maxLvlExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64
                                   have he_o : litk = other := by rwa [hlitk_comm]
                                   exact ⟨hmx_le, Nat.le_refl _, fun hne => absurd he_o hne⟩)
               · ftactic =>
-                  have hnc : ¬bi.toNat < csz32.toNat % 2 ^ 64 := by assumption
-                  have := csz32.isLt
                   have hge : csz32.toNat ≤ bi.toNat := by omega
                   have hbeq : bi.toNat = csz32.toNat := Nat.le_antisymm hbi_le hge
                   exact ⟨hmx_le, fun k hk => hpre k (by omega)⟩

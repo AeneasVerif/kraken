@@ -2,6 +2,8 @@ module
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Target
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # Cross-Module `t_kernel_rfl`, Co-Import, `ToExpr`, and Axiom Audit for `Target.lean`
@@ -62,19 +64,19 @@ theorem trie_cross_module_rfl :
 def sampleHintsExpr : Lean.Expr :=
   Lean.toExpr ({ dest := Trie.empty.insert 0 (.gpr (2 : Nat)), nslots := 2 } : Hints Nat Nat Bool)
 
-#print axioms backendOk_cross_module_rfl
-#print axioms backendOk_rejects_float_rfl
-#print axioms trie_cross_module_rfl
-#print axioms LeanQbe.T.trie_insert_rfl
-#print axioms LeanQbe.T.Trie.find?_insert
-#print axioms LeanQbe.T.Trie.find?_insert_self
-#print axioms LeanQbe.T.Trie.find?_insert_ne
-#print axioms LeanQbe.T.Trie.find?_erase
-#print axioms LeanQbe.T.Trie.find?_erase_self
-#print axioms LeanQbe.T.Trie.find?_erase_ne
-#print axioms LeanQbe.T.Fn.assign_of_backendOk
-#print axioms LeanQbe.T.AbiGprHolds.toGprHolds
-#print axioms LeanQbe.T.VecTarget.empty
-#print axioms LeanQbe.T.core_bitcount_and_fp_gates
+#assert_std3 backendOk_cross_module_rfl
+#assert_std3 backendOk_rejects_float_rfl
+#assert_std3 trie_cross_module_rfl
+#assert_std3 LeanQbe.T.trie_insert_rfl
+#assert_std3 LeanQbe.T.Trie.find?_insert
+#assert_std3 LeanQbe.T.Trie.find?_insert_self
+#assert_std3 LeanQbe.T.Trie.find?_insert_ne
+#assert_std3 LeanQbe.T.Trie.find?_erase
+#assert_std3 LeanQbe.T.Trie.find?_erase_self
+#assert_std3 LeanQbe.T.Trie.find?_erase_ne
+#assert_std3 LeanQbe.T.Fn.assign_of_backendOk
+#assert_std3 LeanQbe.T.AbiGprHolds.toGprHolds
+#assert_std3 LeanQbe.T.VecTarget.empty
+#assert_std3 LeanQbe.T.core_bitcount_and_fp_gates
 
 end LeanQbe.T.TargetConsumerTest

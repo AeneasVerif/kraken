@@ -73,9 +73,8 @@ private theorem zero_wasm_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     sym =>
       fsteps_nogrp
       ftactic => exact hJ (0#64, xs0) m ⟨Nat.zero_le _, hlen0⟩ hm0
-  · rename_i J st m' hInv hmx ih
+  · rename_i J st m' hmx ih hi hxlen
     rcases st with ⟨i, xs⟩
-    rcases hInv with ⟨hi, hxlen⟩
     dsimp only at *
     sym =>
       fsteps_nogrp
@@ -446,8 +445,7 @@ private theorem vibesat_carve_parse_hdr_wp {Γ : Env}
   unfold vibesatCarveParseHdrExpr
   fjoin (fun xs m' => CarveInv cnf_ptr work_ptr cnfBytes wlen R xs.1 xs.2.1 m')
   · rename_i _u3 xs3 m'3 hp3
-    rcases xs3 with ⟨_, _, ⟨⟩⟩
-    exact hJs2 _ m'3 hp3
+    exact hJs2 (xs, xs3, ()) m'3 hp3
   · rename_i Js3 hJs3
     sym =>
       fsteps_nogrp
@@ -812,17 +810,15 @@ public theorem vibesat_solve_bytes_carve_wp {Γ : Env}
             hfit_hdr hclen hvm_bounds'.1 hvm_bounds'.2 h1 h3 hm_base hJpar
         fjoin (fun xs m' => m' = m ∧ 524288 ≤ xs.1.toNat ∧
             68992 + xs.1.toNat ≤ wlen - alignPad work_ptr)
-        · rename_i _u xs m' hInv
-          rcases hInv with ⟨hm', h1, h2⟩
+        · rename_i _u m' hm' h1 h2
           rw [hm']
           sym =>
             fsteps_nogrp
             ftactic =>
               fjoin (fun ys m'' => m'' = m ∧ 524288 ≤ ys.1.toNat ∧
                   ys.1.toNat ≤ 16777216 ∧ 68992 + ys.1.toNat ≤ wlen - alignPad work_ptr)
-              · rename_i _u2 ys m'' hInv2
-                rcases hInv2 with ⟨hm'', hy1, hy2, hy3⟩
-                rw [hm'']; exact hClamp ys.1 hy1 hy2 hy3
+              · rename_i _u2 m'' hm'' hy1 hy2 hy3
+                rw [hm'']; exact hClamp ys hy1 hy2 hy3
               · sym =>
                   fsteps_nogrp
                   · ftactic =>

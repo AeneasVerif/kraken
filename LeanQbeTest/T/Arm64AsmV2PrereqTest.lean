@@ -3,7 +3,9 @@ module
 import LeanQbe.T.TargetAlong
 import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.Arm64.AsmV2.ElfLower
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.AsmV2.ElfLower
+meta import Kraken.Mem
 
 /-!
 # Arm64 Target E1/E3, `Target.along`, and `AsmV2` Prereq Tests (`Arm64AsmV2PrereqTest`)
@@ -115,6 +117,6 @@ info: 'LeanQbe.T.Target.along' depends on axioms: [propext, Classical.choice, Qu
 #guard_msgs in #print axioms LeanQbe.T.Target.along
 
 #print axioms LeanQbe.T.Arm64.AsmV2.encodeInstr_sound
-#print axioms LeanQbe.T.Arm64.AsmV2.lowerDirectives_sound
+#assert_std3 LeanQbe.T.Arm64.AsmV2.lowerDirectives_sound
 
 end LeanQbeTest.T.Arm64AsmV2PrereqTest

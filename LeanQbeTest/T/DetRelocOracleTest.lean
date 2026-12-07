@@ -7,6 +7,7 @@ module
 import LeanQbe.T.Det.RelocCheck
 import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.DetRelocOracle
 meta import LeanQbeTest.T.SegCertCrossOracle
 meta import LeanQbe.T.Det.RelocCheck
@@ -170,5 +171,10 @@ private def checkRealKissatFn (fns : List Fn) (nm : Sym) : IO Unit := do
     assertTrue "CrossOracle unchunked <= 128" (!src.contains "cd_arm_toy_fn_a_c0")
 
 end
+
+
+#assert_std3 fnPtrCounterLoop_unhinted_false
+#assert_std3 fnPtrCounterLoop_hinted_true
+#assert_std3 fnNullOrPtrJoin_hinted_true
 
 end LeanQbeTest.T.DetRelocOracleTest

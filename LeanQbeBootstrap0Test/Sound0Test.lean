@@ -5,6 +5,7 @@ import LeanQbeBootstrap0Test.Dummies0
 import LeanQbe.T.Amd64.ScalarTarg
 import Kraken.X64.PrintATT
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Bootstrap0.Sound0
 
@@ -490,18 +491,18 @@ theorem neg_neg_bool_guards :
        externs := [], exits := [] } : TFlatModule0).okGuardsFull = false := by
   t_kernel_rfl
 
-#print axioms compileFn0_fnSpec
-#print axioms compileModuleLoop0_sound
-#print axioms leanqbe0Compile_fnSpec
-#print axioms leanqbe0Compile_sound_layout
-#print axioms leanqbe0Compile_printAsm0
-#print axioms bridge_leanqbe0Compile_fnSpec
-#print axioms bridge_leanqbe0Compile_layout
-#print axioms add_ok
-#print axioms add_exec
-#print axioms loop_ok
-#print axioms loop_exec5
-#print axioms c0_ok
-#print axioms c0_exec40
+#assert_std3 compileFn0_fnSpec
+#assert_std3 compileModuleLoop0_sound
+#assert_std3 leanqbe0Compile_fnSpec
+#assert_std3 leanqbe0Compile_sound_layout
+#assert_std3 leanqbe0Compile_printAsm0
+#assert_std3 bridge_leanqbe0Compile_fnSpec
+#assert_std3 bridge_leanqbe0Compile_layout
+#assert_std3 add_ok
+#assert_std3 add_exec
+#assert_std3 loop_ok
+#assert_std3 loop_exec5
+#assert_std3 c0_ok
+#assert_std3 c0_exec40
 
 end LeanQbeBootstrap0Test.Sound0Test

@@ -1,9 +1,10 @@
 module
 
 import LeanQbe.T.Arm64.LcnfC0ArrayDemoCertArm64
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertScc
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
 
 /-!
@@ -56,16 +57,16 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 #guard ArrayDemo.baCowSetGet (ByteArray.mk #[10, 20]) 42 == 62
 example : boxNat 62 = 125#64 := rfl
 
-#print axioms LeanQbe.T.LeanLCNF.arrayDemoLinkedMod_moduleOk
-#print axioms LeanQbe.T.Arm64.arrayDemoArm64ProgCert
-#print axioms LeanQbe.T.Arm64.arrayDemoArm64Cert
-#print axioms LeanQbe.T.Arm64.arrayDemoArm64Cert_bounds_len
-#print axioms LeanQbe.T.Arm64.arrayDemoArm64Cert_bounds_le
-#print axioms LeanQbe.T.Arm64.arrayDemoArm64_arrayPushSetGet_fnSpec
-#print axioms LeanQbe.T.Arm64.arrayDemoArm64_baPushSetGet_fnSpec
-#print axioms LeanQbe.T.Arm64.arrayDemoArm64_baCowSetGet_fnSpec
-#print axioms LeanQbe.T.Arm64.arrayDemoArm64_arrayPushSetGet_run
-#print axioms LeanQbe.T.Arm64.arrayDemoArm64_baPushSetGet_run
-#print axioms LeanQbe.T.Arm64.arrayDemoArm64_baCowSetGet_shared_run
+#assert_std3 LeanQbe.T.LeanLCNF.arrayDemoLinkedMod_moduleOk
+#assert_std3 LeanQbe.T.Arm64.arrayDemoArm64ProgCert
+#assert_std3 LeanQbe.T.Arm64.arrayDemoArm64Cert
+#assert_std3 LeanQbe.T.Arm64.arrayDemoArm64Cert_bounds_len
+#assert_std3 LeanQbe.T.Arm64.arrayDemoArm64Cert_bounds_le
+#assert_std3 LeanQbe.T.Arm64.arrayDemoArm64_arrayPushSetGet_fnSpec
+#assert_std3 LeanQbe.T.Arm64.arrayDemoArm64_baPushSetGet_fnSpec
+#assert_std3 LeanQbe.T.Arm64.arrayDemoArm64_baCowSetGet_fnSpec
+#assert_std3 LeanQbe.T.Arm64.arrayDemoArm64_arrayPushSetGet_run
+#assert_std3 LeanQbe.T.Arm64.arrayDemoArm64_baPushSetGet_run
+#assert_std3 LeanQbe.T.Arm64.arrayDemoArm64_baCowSetGet_shared_run
 
 end LeanQbeTest.T.LcnfC0ArrayDemoArm64Test

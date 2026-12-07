@@ -44,12 +44,14 @@ open LeanQbe.T.FC.Index64
       (4 * wordIdx + 2) (UInt8.ofNat ((v.toNat >>> 16) % 256))).set
       (4 * wordIdx + 3) (UInt8.ofNat ((v.toNat >>> 24) % 256))
 
+@[scoped grind hom_pred]
 public theorem u32OfBytesLE_lt (b0 b1 b2 b3 : UInt8) :
     u32OfBytesLE b0 b1 b2 b3 < 2 ^ 32 := by
   have := b0.toNat_lt; have := b1.toNat_lt; have := b2.toNat_lt; have := b3.toNat_lt
   unfold u32OfBytesLE
   omega
 
+@[scoped grind hom_pred]
 public theorem u32AtBytes_lt (bs : List UInt8) (wordIdx : Nat) :
     u32AtBytes bs wordIdx < 2 ^ 32 :=
   u32OfBytesLE_lt _ _ _ _
@@ -145,6 +147,7 @@ public theorem u32OfBytesLE_pack_bv (b0 b1 b2 b3 : UInt8) :
     show (16#32).toNat = 16 from rfl, show (24#32).toNat = 24 from rfl]
   exact u32OfBytesLE_pack b0 b1 b2 b3
 
+@[scoped grind =]
 public theorem ofInt32_ofBytes_take4 (bs : List UInt8) (wordIdx : Nat)
     (hbnd : 4 * wordIdx + 4 ≤ bs.length) :
     BitVec.ofInt 32 (Int.ofBytes ((bs.drop (4 * wordIdx)).take 4)) =
@@ -175,6 +178,61 @@ public theorem ofInt32_ofBytes_take4 (bs : List UInt8) (wordIdx : Nat)
     omega
   rw [heq]
   exact BitVec.ofInt_natCast 32 _
+
+@[scoped grind hom]
+public theorem ofInt32_ofBytes_take4_zero_eq (bs : List UInt8) :
+    BitVec.ofInt 32 (Int.ofBytes (bs.take 4)) = BitVec.ofNat 32 (u32AtBytes bs 0) := by
+  unfold u32AtBytes u32OfBytesLE
+  rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, rest⟩⟩⟩⟩ <;>
+    simp only [Nat.mul_zero, Nat.zero_add, List.take_nil, List.take_succ_cons, List.take_zero,
+      List.getD_eq_getElem?_getD, List.getElem?_nil, List.getElem?_cons_zero,
+      List.getElem?_cons_succ, Option.getD_none, Option.getD_some,
+      Int.ofBytes, List.foldr_cons, List.foldr_nil]
+  · rfl
+  · have h : (((0 : Int) * 256 + b0.toNat) : Int) = ((b0.toNat + 256 * 0 : Nat) : Int) := by
+      omega
+    rw [h]; exact BitVec.ofInt_natCast 32 _
+  · have h : (((0 : Int) * 256 + b1.toNat) * 256 + b0.toNat) =
+        ((b0.toNat + 256 * (b1.toNat + 256 * 0) : Nat) : Int) := by omega
+    rw [h]; exact BitVec.ofInt_natCast 32 _
+  · have h : ((((0 : Int) * 256 + b2.toNat) * 256 + b1.toNat) * 256 + b0.toNat) =
+        ((b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * 0)) : Nat) : Int) := by omega
+    rw [h]; exact BitVec.ofInt_natCast 32 _
+  · have h : (((((0 : Int) * 256 + b3.toNat) * 256 + b2.toNat) * 256 + b1.toNat) * 256 +
+        b0.toNat) =
+        ((b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) : Nat) : Int) := by
+      omega
+    rw [h]; exact BitVec.ofInt_natCast 32 _
+
+@[scoped grind hom]
+public theorem ofInt32_ofBytes_take4_eq (bs : List UInt8) (wordIdx : Nat) :
+    BitVec.ofInt 32 (Int.ofBytes ((bs.drop (4 * wordIdx)).take 4)) =
+      BitVec.ofNat 32 (u32AtBytes bs wordIdx) := by
+  rw [ofInt32_ofBytes_take4_zero_eq (bs.drop (4 * wordIdx))]
+  unfold u32AtBytes
+  simp only [Nat.mul_zero, Nat.zero_add, LeanQbe.T.FC.getD_drop, Nat.add_zero]
+
+@[scoped grind hom]
+public theorem toNat_ofInt32_ofBytes_take4_zero_eq (bs : List UInt8) :
+    (BitVec.ofInt 32 (Int.ofBytes (bs.take 4))).toNat = u32AtBytes bs 0 := by
+  rw [ofInt32_ofBytes_take4_zero_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt bs 0)]
+
+@[scoped grind hom]
+public theorem toNat_ofInt32_ofBytes_take4_eq (bs : List UInt8) (wordIdx : Nat) :
+    (BitVec.ofInt 32 (Int.ofBytes ((bs.drop (4 * wordIdx)).take 4))).toNat =
+      u32AtBytes bs wordIdx := by
+  rw [ofInt32_ofBytes_take4_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt bs wordIdx)]
+
+@[scoped grind hom]
+public theorem u32AtBytes_drop_mul4 (bs : List UInt8) (i j : Nat) :
+    u32AtBytes (bs.drop (4 * i)) j = u32AtBytes bs (i + j) := by
+  unfold u32AtBytes
+  simp only [LeanQbe.T.FC.getD_drop, Nat.mul_add, ← Nat.add_assoc]
+
+@[scoped grind hom]
+public theorem u32AtBytes_drop_mul4_zero (bs : List UInt8) (i : Nat) :
+    u32AtBytes (bs.drop (4 * i)) 0 = u32AtBytes bs i := by
+  simpa using u32AtBytes_drop_mul4 bs i 0
 
 /-! ## 3. Store & Read-Over-Write Bridges -/
 
@@ -236,7 +294,8 @@ public theorem toBytes4_bv32 (v : BitVec 32) :
     rw [Nat.div_div_eq_div_mul, Nat.div_div_eq_div_mul]
   rw [hd1, hd2, hd3]
 
-@[simp] public theorem writeU32Bytes_length (bs : List UInt8) (idx : Nat) (v : BitVec 32) :
+@[simp, scoped grind hom]
+public theorem writeU32Bytes_length (bs : List UInt8) (idx : Nat) (v : BitVec 32) :
     (writeU32Bytes bs idx v).length = bs.length := by
   simp [writeU32Bytes]
 
@@ -346,4 +405,28 @@ public theorem bytes_store_u32_i32cell
   rw [hpk, toBytes4_bv32, list_take_four_drop_eq_set4 _ _ _ _ _ _ hbnd]
   rfl
 
+attribute [scoped grind =] u32AtBytes_write_self u32AtBytes_write_ne
+
 end LeanQbe.T.FC.BytesU32
+
+namespace LeanQbe.T.FC
+
+attribute [scoped grind hom_pred]
+  BytesU32.u32OfBytesLE_lt
+  BytesU32.u32AtBytes_lt
+
+attribute [scoped grind hom]
+  BytesU32.writeU32Bytes_length
+  BytesU32.ofInt32_ofBytes_take4_zero_eq
+  BytesU32.ofInt32_ofBytes_take4_eq
+  BytesU32.toNat_ofInt32_ofBytes_take4_zero_eq
+  BytesU32.toNat_ofInt32_ofBytes_take4_eq
+  BytesU32.u32AtBytes_drop_mul4
+  BytesU32.u32AtBytes_drop_mul4_zero
+
+attribute [scoped grind =]
+  BytesU32.ofInt32_ofBytes_take4
+  BytesU32.u32AtBytes_write_self
+  BytesU32.u32AtBytes_write_ne
+
+end LeanQbe.T.FC

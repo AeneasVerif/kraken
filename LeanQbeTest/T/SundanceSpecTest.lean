@@ -16,6 +16,7 @@ meta import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 meta import LeanQbe.T.Examples.Sundance.Ref.Wire
 meta import LeanQbe.T.Examples.Sundance.Ref.Corpus
 meta import LeanQbe.T.Examples.Sundance.Spec.SmtExt
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Sundance Phase-1 Spec, Wire & Soundness Test Suite (`LeanQbeTest.T.SundanceSpecTest`)
@@ -192,41 +193,42 @@ private theorem propProb_unsat_nv : SundanceUnsat propProb := by
 #assert_std3 LeanQbe.T.Examples.Sundance.Spec.tseitin_rule_prop_valid
 #assert_std3 LeanQbe.T.Examples.Sundance.Spec.tseitin_22_sound
 #assert_std3 LeanQbe.T.Examples.Sundance.Spec.subLrat_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subLrat_premises_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.curryApply_eq_funVal_apply
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.curryApply_congr
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subCc_eq_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subCc_diseq_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subCc_clause_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subLfk_int_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subLfk_real_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subOrd_int_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subOrd_real_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.intTightUb_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.intTightLb_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.arithTrichotomy_int_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.arithTrichotomy_real_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.int_split_complete
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.real_isInt_split_complete
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.liaBbTree_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subLia_cutsat_reserved
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subBvp_eq_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subBvp_unsat_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subArt_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.subArt_words_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.dtSplit_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.dtInjective_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.dtClash_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.dtCollapseSelector_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.dtCollapseTester_pos_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.dtCollapseTester_neg_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.dtCycle_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.dtTesterSplit_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.dtConsEq_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.qi_inst_sound
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.skolem_conservativity
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.skolem_ext_conservativity
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.cert_replay_unsat_sound
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Examples.Sundance.Spec.subLrat_premises_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.curryApply_eq_funVal_apply,
+  ``LeanQbe.T.Examples.Sundance.Spec.curryApply_congr,
+  ``LeanQbe.T.Examples.Sundance.Spec.subCc_eq_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.subCc_diseq_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.subCc_clause_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.subLfk_int_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.subLfk_real_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.subOrd_int_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.subOrd_real_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.intTightUb_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.intTightLb_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.arithTrichotomy_int_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.arithTrichotomy_real_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.int_split_complete,
+  ``LeanQbe.T.Examples.Sundance.Spec.real_isInt_split_complete,
+  ``LeanQbe.T.Examples.Sundance.Spec.liaBbTree_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.subLia_cutsat_reserved,
+  ``LeanQbe.T.Examples.Sundance.Spec.subBvp_eq_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.subBvp_unsat_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.subArt_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.subArt_words_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.dtSplit_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.dtInjective_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.dtClash_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.dtCollapseSelector_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.dtCollapseTester_pos_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.dtCollapseTester_neg_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.dtCycle_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.dtTesterSplit_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.dtConsEq_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.qi_inst_sound,
+  ``LeanQbe.T.Examples.Sundance.Spec.skolem_conservativity,
+  ``LeanQbe.T.Examples.Sundance.Spec.skolem_ext_conservativity,
+  ``LeanQbe.T.Examples.Sundance.Spec.cert_replay_unsat_sound]
 
 -- Per-Function FrameCalc Check Specs (`Sundance.Spec.Check.*`)
 #assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.sundanceStateView_toWords64_length

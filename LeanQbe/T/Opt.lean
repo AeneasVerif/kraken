@@ -202,6 +202,27 @@ def o2 : OptConfig := {}
 join-to-join dead-parameter chains. -/
 def o3 : OptConfig := { dcePRounds := 2 }
 
+/-- DOIT Constant-Time safe `OptConfig` preset: disables loop hoisting (`licm := false`),
+loop peeling/rotation, load/assumption erasure (`memLoad`, `loadGather`, `assumeBits`,
+`assumeElim`, `deadLoadElim`, `copyWiden`, `addrRange`), and branch/epilogue rewriting
+(`pathCond`, `condThread`, `tailDup`, `mergeRets`). -/
+def ctSafe : OptConfig :=
+  { peel := false
+  , zeroPeel := false
+  , memLoad := false
+  , loadGather := false
+  , assumeBits := false
+  , assumeElim := false
+  , deadLoadElim := false
+  , copyWiden := false
+  , addrRange := false
+  , licm := false
+  , loopRotate := false
+  , pathCond := false
+  , condThread := false
+  , tailDup := false
+  , mergeRets := false }
+
 end OptConfig
 
 /-- True iff `tf` contains any `.group` node (`false` on loop-free flat leaf functions). -/

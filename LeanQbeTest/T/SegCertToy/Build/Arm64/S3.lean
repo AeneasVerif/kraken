@@ -1,12 +1,12 @@
 module
 
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbeTest.T.SegCertToy.Build.Inl.S3
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S3
 
 /-!

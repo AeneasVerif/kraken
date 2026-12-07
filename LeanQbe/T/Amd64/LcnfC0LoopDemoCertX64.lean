@@ -10,7 +10,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0DemoCertCommon
 public import LeanQbe.T.Amd64.LcnfC0FullCertX64
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Amd64.Examples.BenchWindow
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean

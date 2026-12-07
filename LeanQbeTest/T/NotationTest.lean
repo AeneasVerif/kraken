@@ -6,8 +6,10 @@ public import LeanQbe.T.Wf
 public import LeanQbeTest.T.Examples
 public import LeanQbeTest.T.Smoke
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Notation
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Typed IR Notation Tests (`tqbe`)
@@ -1544,5 +1546,29 @@ example : Func [Ty.bool] [i64] := tqbe(%b:b) -> l {
     2 => { ret 1 }
   }
 }
+
+
+#assert_std3 add128_eq_rfl
+#assert_std3 add128_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``add128_check, ``mulByAdd_eq_rfl, ``mulByAdd_wf, ``mulByAdd_check, ``qrStep_lanes_eq_rfl,
+  ``qrStep_splat_eq_rfl, ``qrStep_wf, ``qrStep_check, ``vumin_eq_rfl, ``vumin_wf,
+  ``evenOdd_eq_rfl, ``evenOdd_wf, ``evenOdd_check, ``readLeb128T_eq_hand, ``lbCheckPrf_eq_hand,
+  ``lbCheckPrf_wf, ``lbCheckPrf_check, ``loopBreak_wf, ``loopBreak_check, ``namedBreak_wf,
+  ``namedBreak_check, ``pairAndMulti_wf, ``pairAndMulti_check, ``vecImmOps_wf, ``vecImmOps_check,
+  ``floatCastAndTerms_wf, ``floatCastAndTerms_check, ``fragEmptyRet_wf, ``namedFn_wf,
+  ``tqbeDefFn_wf, ``sl2000_wf, ``sl2000_check, ``storePairImm_wf, ``loadLhsTyped_wf,
+  ``loopBrkNoParens_wf, ``shadowCollision_wf, ``bitcastSym_wf, ``nestedLoopAnon_eq_hand,
+  ``nestedLoopAnon_wf, ``nestedLoopAnon_check, ``nestedLoopNamed_eq_hand, ``nestedLoopNamed_wf,
+  ``nestedLoopNamed_check, ``nestedLoopNamed_three, ``nestedShadowBreak_eq_hand,
+  ``nestedShadowBreak_wf, ``switchShadowCmp_eq_hand, ``switchShadowCmp_wf,
+  ``switchShadowCmp_check, ``switchScrutCmp_eq_hand, ``switchScrutCmp_wf, ``switchScrutCmp_check,
+  ``userLoopLabel_eq_hand, ``userLoopLabel_wf, ``userLoopLabel_check, ``userBreakLabel_eq_hand,
+  ``userBreakLabel_wf, ``userBreakLabel_check, ``immBoundaries_wf, ``immBoundaries_check,
+  ``loopWildcardParam_eq_hand, ``loopWildcardParam_wf, ``loopWildcardParam_check,
+  ``switchNoDefault_eq_hand, ``switchNoDefault_wf, ``switchNoDefault_check, ``floatImmForms_wf,
+  ``floatImmForms_check, ``bitsSymZero_wf, ``nestedBreakOuter_eq_hand, ``nestedBreakOuter_wf,
+  ``nestedBreakOuter_check, ``loopInitLeanCap_eq_hand, ``switchNestedCmp_eq_hand,
+  ``switchNestedCmp_wf, ``immBoundaries64_wf, ``immBoundaries64_check]
 
 end LeanQbeTest.T.NotationTest

@@ -23,6 +23,9 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
+public import LeanQbe.T.Frontend.C0.Cpp.Cxx17Sugar
+public import LeanQbe.T.Frontend.C0.Cpp.BoringContainers
+public import LeanQbe.T.Frontend.C0.Cpp.MoveSem
 public import LeanQbe.T.Frontend.C0.Cpp.Lower
 public import LeanQbe.T.Notation
 public meta import Lean.Elab.Command

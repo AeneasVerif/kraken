@@ -6,10 +6,12 @@ module
 
 import LeanQbe.T.Examples.Bitblast.Build.Flat
 import LeanQbeTest.T.BitblastCertCommon
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintAsm0
 meta import LeanQbeTest.T.BitblastCertX64
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Bitblast + KissatPlain SysV x86-64 Certificate Audit & Sanity (`BitblastCertX64Test`)
@@ -56,19 +58,19 @@ theorem audit_bounds_len : bitblastX64Cert.bounds.length = 123 :=
 theorem audit_maxBound_le : bitblastX64Cert.bound "bv_solve_bytes" ≤ 2048 :=
   bitblastX64Cert.bound_le_max "bv_solve_bytes"
 
-#print axioms LeanQbe.T.Examples.Bitblast.Build.bitblastFlatMod_fns_eq
-#print axioms LeanQbe.T.Examples.Bitblast.Build.bitblastFlatMod_eq
-#print axioms LeanQbeTest.T.BitblastCertCommon.kissatSolveBytesUnsatSpec_refines_plain
-#print axioms LeanQbeTest.T.BitblastCertCommon.bitblastLinkedEnv_sound
-#print axioms LeanQbeTest.T.BitblastCertCommon.bitblastLinkedEnv_moduleOk
-#print axioms LeanQbeTest.T.BitblastCertCommon.nvSlab_trivialUnsat
-#print axioms LeanQbeTest.T.BitblastCertCommon.nvSlab_sep
-#print axioms LeanQbeTest.T.BitblastCertX64.bitblastX64Cert
-#print axioms LeanQbeTest.T.BitblastCertX64.bitblastX64_legalSigAll
-#print axioms LeanQbeTest.T.BitblastCertX64.bitblastX64_bv_solve_bytes_fnSpec
-#print axioms LeanQbeTest.T.BitblastCertX64.bitblastX64_host_bv_solve_bytes_fnSpec
-#print axioms LeanQbeTest.T.BitblastCertX64.bitblastX64_bv_solve_bytes_unsat_sound
-#print axioms LeanQbeTest.T.BitblastCertX64.bitblastX64_host_bv_solve_bytes_unsat_sound
-#print axioms LeanQbeTest.T.BitblastCertX64.bitblastX64_nv_unsat_run
+#assert_std3 LeanQbe.T.Examples.Bitblast.Build.bitblastFlatMod_fns_eq
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.Examples.Bitblast.Build.bitblastFlatMod_eq,
+  ``LeanQbeTest.T.BitblastCertCommon.kissatSolveBytesUnsatSpec_refines_plain,
+  ``LeanQbeTest.T.BitblastCertCommon.bitblastLinkedEnv_sound,
+  ``LeanQbeTest.T.BitblastCertCommon.bitblastLinkedEnv_moduleOk,
+  ``LeanQbeTest.T.BitblastCertCommon.nvSlab_trivialUnsat,
+  ``LeanQbeTest.T.BitblastCertCommon.nvSlab_sep, ``LeanQbeTest.T.BitblastCertX64.bitblastX64Cert,
+  ``LeanQbeTest.T.BitblastCertX64.bitblastX64_legalSigAll,
+  ``LeanQbeTest.T.BitblastCertX64.bitblastX64_bv_solve_bytes_fnSpec,
+  ``LeanQbeTest.T.BitblastCertX64.bitblastX64_host_bv_solve_bytes_fnSpec,
+  ``LeanQbeTest.T.BitblastCertX64.bitblastX64_bv_solve_bytes_unsat_sound,
+  ``LeanQbeTest.T.BitblastCertX64.bitblastX64_host_bv_solve_bytes_unsat_sound,
+  ``LeanQbeTest.T.BitblastCertX64.bitblastX64_nv_unsat_run]
 end LeanQbeTest.T.BitblastCertX64Test

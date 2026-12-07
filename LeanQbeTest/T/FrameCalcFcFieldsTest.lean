@@ -2,6 +2,7 @@ module
 
 import LeanQbe.T.Logic.FrameCalc
 meta import LeanQbe.T.Logic.FrameCalc
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # `fc_fields` Command Tests (FrameCalc V2.5 A3)
@@ -128,18 +129,8 @@ fc_fields PubBundle => eq_n, lt_u32, nz
 
 /-! ## 7. Axiom check (0 axioms / `<= std3`) -/
 
-open Lean in
-#eval show CoreM Unit from do
-  let std3 : List Name := [``propext, ``Classical.choice, ``Quot.sound]
-  let thms : List Name := [
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
     ``BasicInv.pos, ``BasicInv.mid_pair,
     ``PubBundle.eq_n, ``PubBundle.nz,
     ``ExposedBundle.nz, ``WithParamH.pos_n,
     ``StepSoundInv.x_pos, ``StepSoundInv.sum_lt, ``SinglePred.only_field]
-  for thm in thms do
-    let axs ← collectAxioms thm
-    for ax in axs do
-      unless ax ∈ std3 do
-        throwError "disallowed axiom {ax} in {thm}"
-
-end FCFcFieldsTest

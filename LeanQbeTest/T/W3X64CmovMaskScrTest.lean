@@ -10,7 +10,7 @@ import LeanQbe.Claims.X64.Compiler
 import LeanQbeTest.T.X64DirPreds
 import LeanQbeTest.T.Common.AxiomAudit
 meta import Lean
-meta import LeanQbe.T.Amd64.TargLemmas
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Isel
 meta import LeanQbe.T.Amd64.AsmV2.Codec
 meta import LeanQbe.T.Rega

@@ -812,8 +812,8 @@ theorem entryRcFrame_fap_ok {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       simp only [Bool.and_eq_true, beq_iff_eq] at hmt1
       have hcast : ValRep d.params[i].ty pvz wz σ.objs :=
         valRep_cast hrepz hmt1.1.1.1 hmt1.1.1.2
-          (fun h => (of_decide_eq_true hmt1.1.2) h)
-          (fun h => (of_decide_eq_true hmt1.2) h)
+          (of_decide_eq_true hmt1.1.2)
+          (of_decide_eq_true hmt1.2)
       refine ⟨hcast, fun hns_p => ?_⟩
       have hns_z : ¬vz.ty.isScalar := fun h => by
         rw [h] at hmt1; exact absurd hmt1.1.1.1.symm (by simp [hns_p])

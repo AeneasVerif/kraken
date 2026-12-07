@@ -66,8 +66,8 @@ private noncomputable abbrev vgCevPopAndMaskExpr (hp memBase recAddr gotMaskAddr
     cref64 i64v : Val i64) (h : FullHdr)
     (sz32 k32 rhs32 bidx32 mask32 targetCref32 : Val i32)
     (outerJ : Cont [i64, i64, i32]) : Expr Val Cont [Ty.bool] :=
-  vgCevPopMaskSub hp memBase 0#64 gotMaskAddr nCev64
-    h.cur_vars h.values h.arena (outerJ, ()) cref64 i64v 0#32
+  vgCevPopMaskSub hp memBase gotMaskAddr nCev64
+    h.cur_vars h.values h.arena (outerJ, ()) cref64 i64v
     targetCref32 sz32 bidx32 mask32 recAddr k32 rhs32
 
 private theorem cev_check_pop_and_mask_wp {Γ : Env}
@@ -175,8 +175,8 @@ private noncomputable abbrev vgCevCheckBaseRecExpr (hp memBase baseOff64 gotMask
     cref64 i64v nCev64 : Val i64) (h : FullHdr)
     (sz32 bidx32 mask32 targetCref32 : Val i32)
     (outerJ : Cont [i64, i64, i32]) : Expr Val Cont [Ty.bool] :=
-  vgCevCheckBaseSub hp memBase 0#64 gotMaskAddr nBase64 nCev64 baseOff64
-    h.cur_vars h.values h.arena (outerJ, ()) cref64 i64v 0#32
+  vgCevCheckBaseSub hp memBase gotMaskAddr nBase64 nCev64 baseOff64
+    h.cur_vars h.values h.arena (outerJ, ()) cref64 i64v
     targetCref32 sz32 bidx32 mask32
 
 private theorem cev_check_base_rec_wp {Γ : Env}
@@ -287,8 +287,8 @@ c0_subexpr! vgCevVerifyRecSub from Part1.vg_check_clause_evs_body at [
 private noncomputable abbrev vgCevVerifyRecExpr (hp memBase baseOff64 gotMaskAddr nBase64
     cevAddr64 cref64 i64v nCev64 addr0 : Val i64) (h : FullHdr)
     (targetCref32 : Val i32) (outerJ : Cont [i64, i64, i32]) : Expr Val Cont [Ty.bool] :=
-  vgCevVerifyRecSub hp memBase 0#64 gotMaskAddr nBase64 nCev64 baseOff64
-    h.cur_vars h.values h.arena h.arena_len (outerJ, ()) cref64 i64v 0#32
+  vgCevVerifyRecSub hp memBase gotMaskAddr nBase64 nCev64 baseOff64
+    h.cur_vars h.values h.arena h.arena_len (outerJ, ()) cref64 i64v
     cevAddr64 targetCref32 addr0
 
 private theorem cev_verify_rec_wp {Γ : Env}

@@ -6,6 +6,7 @@ import LeanQbe.T.MainCertScc
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Driver
 import LeanQbeTest.T.WasmCertKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Wasm.Safety
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Driver
@@ -388,16 +389,16 @@ theorem memBaseHoistQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ mem
   wasm_preserves_host_mem memBaseHoistMod_valid rfl Γext hf vmCtx memBase memLen memCap fuel args
     hmem Q X hpost
 
-#print axioms pruneMod_valid
-#print axioms pruneQbe_acyclic
-#print axioms pruneQbe_wf
-#print axioms pruneQbe_moduleOk
-#print axioms pruneQbe_moduleSccOk
-#print axioms pruneQbe_preserves_host
-#print axioms cmpFuseMod_valid
-#print axioms cmpFuseQbe_preserves_host
-#print axioms memBaseHoistMod_valid
-#print axioms memBaseHoistQbe_preserves_host
+#assert_std3 pruneMod_valid
+#assert_std3 pruneQbe_acyclic
+#assert_std3 pruneQbe_wf
+#assert_std3 pruneQbe_moduleOk
+#assert_std3 pruneQbe_moduleSccOk
+#assert_std3 pruneQbe_preserves_host
+#assert_std3 cmpFuseMod_valid
+#assert_std3 cmpFuseQbe_preserves_host
+#assert_std3 memBaseHoistMod_valid
+#assert_std3 memBaseHoistQbe_preserves_host
 
 end LeanQbeTest.T.WasmLowerPruneTest
 

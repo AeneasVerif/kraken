@@ -202,6 +202,10 @@ theorem normIdx_bv_le {w : Nat} (x y : BitVec w) : (x ≤ y) = (x.toNat ≤ y.to
 theorem normIdx_wrap_elim {t m : Nat} (h : t < m) : t % m = t :=
   Nat.mod_eq_of_lt h
 
+theorem normIdx_multi_wrap_elim {t r k m : Nat} (heq : t = r + m * k) (hlt : r < m) :
+    t % m = r := by
+  rw [heq, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hlt]
+
 theorem normIdx_mul_div_cancel_left {c t : Nat} (hc : 0 < c) : c * t / c = t :=
   Nat.mul_div_cancel_left t hc
 
@@ -600,40 +604,6 @@ private def mentionsSpatialOrWp (e : Expr) : Bool :=
     ``LeanQbe.T.array, ``LeanQbe.T.array64
   ]
 
-private def hasNestedOrOfNatMod (e : Expr) : Bool :=
-  (e.find? fun sub =>
-    let s := sub.consumeMData
-    let outerLhs? :=
-      if s.isAppOfArity ``HMod.hMod 6 && (s.getArg! 0).isConstOf ``Nat then
-        some (s.getArg! 4)
-      else if s.isAppOfArity ``Nat.mod 2 then
-        some (s.getArg! 0)
-      else none
-    match outerLhs? with
-    | some inner =>
-      let i0 := inner.consumeMData
-      (i0.isAppOfArity ``HMod.hMod 6 && (i0.getArg! 0).isConstOf ``Nat) ||
-        i0.isAppOfArity ``Nat.mod 2 ||
-        (i0.isAppOfArity ``BitVec.toNat 2 &&
-          let bv := (i0.getArg! 1).consumeMData
-          bv.isAppOfArity ``BitVec.ofNat 2 || bv.isAppOfArity ``BitVec.setWidth 3 ||
-            bv.isAppOfArity ``BitVec.zeroExtend 3)
-    | none => false).isSome
-
-private def needsBvIdxNorm (ty : Expr) : Bool :=
-  if ty.hasExprMVar then false
-  else
-    let nonDep := match ty.consumeMData with
-      | .forallE _ _ b _ => !b.hasLooseBVar 0
-      | _ => true
-    nonDep && !mentionsSpatialOrWp ty &&
-      ((hasConstAny ty #[``BitVec.toNat] &&
-        hasConstAny ty #[
-          ``HShiftLeft.hShiftLeft, ``HShiftRight.hShiftRight,
-          ``HMul.hMul, ``BitVec.setWidth, ``BitVec.zeroExtend, ``HAnd.hAnd
-        ]) ||
-       hasNestedOrOfNatMod ty)
-
 private partial def evalNormIdxNat? (e0 : Expr) : Option Nat := do
   let e := e0.consumeMData
   if let some n := e.rawNatLit? then return n
@@ -679,6 +649,43 @@ private def twoPowExp? (e0 : Expr) : Option Nat :=
     evalNormIdxNat? (e.getArg! 1)
   else none
 
+private def hasNestedOrOfNatMod (e : Expr) : Bool :=
+  (e.find? fun sub =>
+    let s := sub.consumeMData
+    let modPair? :=
+      if s.isAppOfArity ``HMod.hMod 6 && (s.getArg! 0).isConstOf ``Nat then
+        some (s.getArg! 4, s.getArg! 5)
+      else if s.isAppOfArity ``Nat.mod 2 then
+        some (s.getArg! 0, s.getArg! 1)
+      else none
+    match modPair? with
+    | some (inner, m) =>
+      let i0 := inner.consumeMData
+      (i0.isAppOfArity ``HMod.hMod 6 && (i0.getArg! 0).isConstOf ``Nat) ||
+        i0.isAppOfArity ``Nat.mod 2 ||
+        (i0.isAppOfArity ``BitVec.toNat 2 &&
+          let bv := (i0.getArg! 1).consumeMData
+          bv.isAppOfArity ``BitVec.ofNat 2 || bv.isAppOfArity ``BitVec.setWidth 3 ||
+            bv.isAppOfArity ``BitVec.zeroExtend 3) ||
+        ((twoPowExp? m).isSome &&
+          hasConstAny i0 #[``HSub.hSub, ``Nat.sub, ``BitVec.toNat])
+    | none => false).isSome
+
+private def needsBvIdxNorm (ty : Expr) : Bool :=
+  if ty.hasExprMVar then false
+  else
+    let nonDep := match ty.consumeMData with
+      | .forallE _ _ b _ => !b.hasLooseBVar 0
+      | _ => true
+    nonDep && !mentionsSpatialOrWp ty &&
+      ((hasConstAny ty #[``BitVec.toNat] &&
+        hasConstAny ty #[
+          ``HShiftLeft.hShiftLeft, ``HShiftRight.hShiftRight,
+          ``HMul.hMul, ``HSub.hSub, ``BitVec.setWidth, ``BitVec.zeroExtend, ``HAnd.hAnd,
+          ``Complement.complement
+        ]) ||
+       hasNestedOrOfNatMod ty)
+
 private def normIdxEvalGround : Sym.Simp.Simproc := fun e => do
   let e0 := e.consumeMData
   if e0.hasFVar || e0.hasMVar || e0.hasLooseBVars then return .rfl
@@ -703,9 +710,9 @@ private def normIdxEvalGround : Sym.Simp.Simproc := fun e => do
 private def normIdxGrindConfig (base : Lean.Grind.Config := {}) : Lean.Grind.Config :=
   { base with
     ematch := 0
-    branches := 0
-    splits := 0
-    splitIte := false
+    branches := 8
+    splits := 4
+    splitIte := true
     splitMatch := false
     splitIndPred := false
     splitImp := false
@@ -782,8 +789,8 @@ private initialize normIdxThmsRef : IO.Ref (Option Sym.Simp.Theorems) ← IO.mkR
 private def normIdxThmNames : Array Name := #[
   ``normIdx_bv64_mul4_toNat, ``normIdx_bv64_mul8_toNat,
   ``BitVec.toNat_add, ``BitVec.toNat_sub, ``BitVec.toNat_mul,
-  ``BitVec.toNat_udiv, ``BitVec.toNat_umod, ``BitVec.toNat_and,
-  ``BitVec.toNat_setWidth, ``BitVec.toNat_ofNat,
+  ``BitVec.toNat_udiv, ``BitVec.toNat_umod, ``BitVec.toNat_and, ``BitVec.toNat_not,
+  ``BitVec.toNat_setWidth, ``BitVec.toNat_ofNat, ``BitVec.truncate_eq_setWidth,
   ``normIdx_toNat_zeroExtend,
   ``normIdx_toNat_shiftLeft_nat, ``normIdx_toNat_shiftLeft_bv,
   ``normIdx_toNat_ushiftRight_nat, ``normIdx_toNat_ushiftRight_bv,
@@ -864,6 +871,37 @@ private def normIdxDivAndMask : Sym.Simp.Simproc := fun e => do
         return .step e' pf
   return .rfl
 
+private partial def collectModWrapTerms (m : Expr) (e : Expr)
+    (pos neg : Array Expr) (wraps : Nat) : Array Expr × Array Expr × Nat :=
+  let e0 := e.consumeMData
+  let addPair? :=
+    if e0.isAppOfArity ``HAdd.hAdd 6 && (e0.getArg! 0).isConstOf ``Nat then
+      some (e0.getArg! 4, e0.getArg! 5)
+    else if e0.isAppOfArity ``Nat.add 2 then
+      some (e0.getArg! 0, e0.getArg! 1)
+    else none
+  if let some (a, b) := addPair? then
+    let (p1, n1, w1) := collectModWrapTerms m a pos neg wraps
+    collectModWrapTerms m b p1 n1 w1
+  else
+    let subPair? :=
+      if e0.isAppOfArity ``HSub.hSub 6 && (e0.getArg! 0).isConstOf ``Nat then
+        some (e0.getArg! 4, e0.getArg! 5)
+      else if e0.isAppOfArity ``Nat.sub 2 then
+        some (e0.getArg! 0, e0.getArg! 1)
+      else none
+    if let some (lhs, rhs) := subPair? then
+      let sameMod := lhs == m ||
+        ((twoPowExp? m).isSome && twoPowExp? lhs == twoPowExp? m) ||
+        ((evalNormIdxNat? m).isSome && evalNormIdxNat? lhs == evalNormIdxNat? m)
+      if sameMod then (pos, neg.push rhs, wraps + 1)
+      else (pos.push e, neg, wraps)
+    else (pos.push e, neg, wraps)
+
+private def mkNatSumExpr (xs : Array Expr) : MetaM Expr := do
+  let some x0 := xs[0]? | return mkNatLit 0
+  xs.extract 1 xs.size |>.foldlM (fun acc x => mkAppM ``HAdd.hAdd #[acc, x]) x0
+
 private def normIdxWrapElim (tier2 : Expr → Sym.SymM (Option Expr)) : Sym.Simp.Simproc :=
     fun e => do
   let e0 := e.consumeMData
@@ -877,7 +915,24 @@ private def normIdxWrapElim (tier2 : Expr → Sym.SymM (Option Expr)) : Sym.Simp
   if (twoPowExp? m).isSome || (evalNormIdxNat? m).any (· > 0) then
     let prop ← mkAppM ``LT.lt #[t, m]
     if let some hLt ← tier2 prop then
-      return .step t (mkApp3 (mkConst ``normIdx_wrap_elim) t m hLt)
+      let pf ← mkExpectedTypeHint (mkApp3 (mkConst ``normIdx_wrap_elim) t m hLt) (← mkEq e t)
+      return .step t pf
+    let (pos, neg, wraps) := collectModWrapTerms m t #[] #[] 0
+    if wraps ≥ 1 && !pos.isEmpty && !neg.isEmpty then
+      let posE ← mkNatSumExpr pos
+      let negE ← mkNatSumExpr neg
+      let r ← Sym.shareCommon (← mkAppM ``HSub.hSub #[posE, negE])
+      let ltProp ← mkAppM ``LT.lt #[r, m]
+      if let some hLt ← tier2 ltProp then
+        let kRaw := mkRawNatLit wraps
+        let kE := mkApp3 (mkConst ``OfNat.ofNat [Level.zero])
+          (mkConst ``Nat) kRaw (mkApp (mkConst ``instOfNatNat) kRaw)
+        let eqRhs ← mkAppM ``HAdd.hAdd #[r, ← mkAppM ``HMul.hMul #[m, kE]]
+        let eqProp ← mkEq t eqRhs
+        if let some hEq ← tier2 eqProp then
+          let pf ← mkExpectedTypeHint
+            (mkApp6 (mkConst ``normIdx_multi_wrap_elim) t r kE m hEq hLt) (← mkEq e r)
+          return .step r pf
   return .rfl
 
 private def collapseNestedOfNatStep : Sym.DSimp.DSimproc := fun e => do
@@ -898,12 +953,16 @@ private def runNormIdxSym (ty : Expr) (methods : Sym.Simp.Methods) :
     match ← Sym.simp ePre methods with
     | .rfl _ _ => return (e0, none)
     | .step e' h _ _ => return (e', some h)
-  let (ty1, pf1?) ← run1 ty
-  let some h1 := pf1? | return (ty1, none)
-  let (ty2, pf2?) ← run1 ty1
-  match pf2? with
-  | none => return (ty1, some h1)
-  | some h2 => return (ty2, some (← mkEqTrans h1 h2))
+  let mut cur := ty
+  let mut pfAcc? : Option Expr := none
+  for _ in [:3] do
+    let (next, pf?) ← run1 cur
+    let some h := pf? | break
+    pfAcc? ← match pfAcc? with
+      | none => pure (some h)
+      | some acc => pure (some (← mkEqTrans acc h))
+    cur := next
+  return (cur, pfAcc?)
 
 /-- Normalise C0 terms in new local declarations (including `Val (.bits n)` → `BitVec n`) and, for
 non-`wp` goals, in the target (where call-spec instantiations leave `Arg.val` terms).

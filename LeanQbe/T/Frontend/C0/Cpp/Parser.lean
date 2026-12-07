@@ -44,6 +44,8 @@ private structure ParseState where
   pos : Nat := 0
   knownTypes : Std.HashSet String
   pendingPragmas : List C0Pragma := []
+  earlyConsts : Std.HashMap String Int := {}
+  earlyConstexprFns : Std.HashMap String (List String × List CppStmt) := {}
 
 private abbrev ParserM := StateT ParseState (Except String)
 
@@ -202,7 +204,27 @@ private def isBuiltinTmplPath (parts : List String) : Option String :=
   | ["optional"] | ["std", "optional"] | ["cpp0", "optional"] => some "optional"
   | ["expected"] | ["std", "expected"] | ["cpp0", "expected"] => some "expected"
   | ["span"] | ["std", "span"] | ["cpp0", "span"] => some "span"
+  | ["UniquePtr"] | ["bssl", "UniquePtr"] | ["cpp0", "UniquePtr"]
+  | ["std", "unique_ptr"] => some "UniquePtr"
+  | ["Array"] | ["bssl", "Array"] | ["cpp0", "Array"] => some "Array"
+  | ["InplaceVector"] | ["bssl", "InplaceVector"] | ["cpp0", "InplaceVector"] =>
+    some "InplaceVector"
   | _ => none
+
+private def isStdMovePath (parts : List String) : Bool :=
+  parts == ["std", "move"] || parts == ["cpp0", "move"]
+
+private def isMakeUniquePath (parts : List String) : Bool :=
+  parts == ["MakeUnique"] || parts == ["bssl", "MakeUnique"] ||
+  parts == ["cpp0", "MakeUnique"] || parts == ["std", "make_unique"]
+
+private def isMakeSpanPath (parts : List String) : Option Bool :=
+  if parts == ["MakeSpan"] || parts == ["bssl", "MakeSpan"] || parts == ["cpp0", "MakeSpan"] then
+    some false
+  else if parts == ["MakeConstSpan"] || parts == ["bssl", "MakeConstSpan"] ||
+      parts == ["cpp0", "MakeConstSpan"] then
+    some true
+  else none
 
 private def isStdUtility (parts : List String) : Option String :=
   match parts with
@@ -319,17 +341,201 @@ private def exprToLVal? : CppExpr → Option CppLVal
     | none => some (.exprDot base fld)
   | _ => none
 
-private def evalSmallConstNat : CppExpr → Except String Nat
-  | .intLit v _ _ =>
-    if v >= 0 then pure v.toNat else throw "negative array/bitfield size"
-  | .unary .pos e => evalSmallConstNat e
-  | .binary .add a b => do pure ((← evalSmallConstNat a) + (← evalSmallConstNat b))
-  | .binary .sub a b => do
-    let va ← evalSmallConstNat a
-    let vb ← evalSmallConstNat b
-    if va >= vb then pure (va - vb) else throw "negative array/bitfield size"
-  | .binary .mul a b => do pure ((← evalSmallConstNat a) * (← evalSmallConstNat b))
-  | _ => throw "array/bitfield dimension must be a constant non-negative integer literal"
+private def evalEarlyBinOp (op : BinOp) (a b : Int) : Except String Int :=
+  match op with
+  | .add => pure (a + b)
+  | .sub => pure (a - b)
+  | .mul => pure (a * b)
+  | .div => if b == 0 then throw "division by zero in constexpr" else pure (a.tdiv b)
+  | .mod => if b == 0 then throw "modulo by zero in constexpr" else pure (a.tmod b)
+  | .bitand =>
+    if a >= 0 && b >= 0 then pure (Int.ofNat (Nat.land a.toNat b.toNat))
+    else pure (Int.ofNat ((BitVec.ofInt 64 a &&& BitVec.ofInt 64 b).toNat))
+  | .bitor =>
+    if a >= 0 && b >= 0 then pure (Int.ofNat (Nat.lor a.toNat b.toNat))
+    else pure (Int.ofNat ((BitVec.ofInt 64 a ||| BitVec.ofInt 64 b).toNat))
+  | .bitxor =>
+    if a >= 0 && b >= 0 then pure (Int.ofNat (Nat.xor a.toNat b.toNat))
+    else pure (Int.ofNat ((BitVec.ofInt 64 a ^^^ BitVec.ofInt 64 b).toNat))
+  | .shl =>
+    if b >= 0 && b < 64 then pure (a * (2 ^ b.toNat))
+    else throw "invalid shift count in constexpr"
+  | .shr =>
+    if b >= 0 && b < 64 && a >= 0 then pure (Int.ofNat (a.toNat >>> b.toNat))
+    else throw "invalid right shift in constexpr"
+  | .eq => pure (if a == b then 1 else 0)
+  | .ne => pure (if a != b then 1 else 0)
+  | .lt => pure (if a < b then 1 else 0)
+  | .le => pure (if a ≤ b then 1 else 0)
+  | .gt => pure (if a > b then 1 else 0)
+  | .ge => pure (if a ≥ b then 1 else 0)
+  | .logand => pure (if a != 0 && b != 0 then 1 else 0)
+  | .logor => pure (if a != 0 || b != 0 then 1 else 0)
+
+mutual
+  private partial def evalEarlyConstInt (consts : Std.HashMap String Int)
+      (fns : Std.HashMap String (List String × List CppStmt))
+      (locals : Std.HashMap String Int) (fuel : Nat) (e : CppExpr) : Except String Int := do
+    if fuel == 0 then throw "constexpr evaluation exceeded step limit"
+    match e with
+    | .intLit v _ _ => pure v
+    | .boolLit b => pure (if b then 1 else 0)
+    | .var nm =>
+      if let some v := locals.get? nm then pure v
+      else if let some v := consts.get? nm then pure v
+      else throw s!"unknown constant '{nm}'"
+    | .qualVar path _ =>
+      let joined := String.intercalate "::" path
+      if let some v := consts.get? joined then pure v
+      else if let some last := path.getLast? then
+        if let some v := consts.get? last then pure v
+        else throw s!"unknown qualified constant '{joined}'"
+      else throw "empty qualified constant"
+    | .cast _ s | .staticCast _ s | .reinterpretCast _ s =>
+      evalEarlyConstInt consts fns locals (fuel - 1) s
+    | .unary .pos s => evalEarlyConstInt consts fns locals (fuel - 1) s
+    | .unary .neg s => pure (-(← evalEarlyConstInt consts fns locals (fuel - 1) s))
+    | .unary .bitnot s =>
+      let v ← evalEarlyConstInt consts fns locals (fuel - 1) s
+      pure (-(v + 1))
+    | .unary .lognot s =>
+      let v ← evalEarlyConstInt consts fns locals (fuel - 1) s
+      pure (if v == 0 then 1 else 0)
+    | .binary .logand l r =>
+      let vl ← evalEarlyConstInt consts fns locals (fuel - 1) l
+      if vl == 0 then pure 0
+      else
+        let vr ← evalEarlyConstInt consts fns locals (fuel - 1) r
+        pure (if vr != 0 then 1 else 0)
+    | .binary .logor l r =>
+      let vl ← evalEarlyConstInt consts fns locals (fuel - 1) l
+      if vl != 0 then pure 1
+      else
+        let vr ← evalEarlyConstInt consts fns locals (fuel - 1) r
+        pure (if vr != 0 then 1 else 0)
+    | .binary op l r =>
+      let vl ← evalEarlyConstInt consts fns locals (fuel - 1) l
+      let vr ← evalEarlyConstInt consts fns locals (fuel - 1) r
+      evalEarlyBinOp op vl vr
+    | .ternary c t f =>
+      let vc ← evalEarlyConstInt consts fns locals (fuel - 1) c
+      if vc != 0 then evalEarlyConstInt consts fns locals (fuel - 1) t
+      else evalEarlyConstInt consts fns locals (fuel - 1) f
+    | .call path _ args =>
+      let key := String.intercalate "::" path
+      let entry? := (fns.get? key).orElse fun () => path.getLast?.bind fns.get?
+      let some (pNames, body) := entry?
+        | throw s!"unknown constexpr function '{key}'"
+      if pNames.length != args.length then
+        throw s!"constexpr function '{key}' arity mismatch"
+      let argVals ← args.mapM (evalEarlyConstInt consts fns locals (fuel - 1))
+      let mut callLocs : Std.HashMap String Int := {}
+      for (pn, av) in pNames.zip argVals do
+        callLocs := callLocs.insert pn av
+      let (ret?, _) ← evalEarlyStmts consts fns callLocs (fuel - 1) body
+      match ret? with
+      | some rv => pure rv
+      | none => throw s!"constexpr function '{key}' reached end without returning a value"
+    | _ => throw "expression is not an early compile-time integer constant"
+
+  private partial def evalEarlyStmts (consts : Std.HashMap String Int)
+      (fns : Std.HashMap String (List String × List CppStmt))
+      (locals : Std.HashMap String Int) (fuel : Nat) (ss : List CppStmt) :
+      Except String (Option Int × Std.HashMap String Int) := do
+    if fuel == 0 then throw "constexpr evaluation exceeded step limit"
+    let mut cur := locals
+    for s in ss do
+      let (ret?, next) ← evalEarlyStmt consts fns cur (fuel - 1) s
+      cur := next
+      if ret?.isSome then return (ret?, cur)
+    pure (none, cur)
+
+  private partial def evalEarlyStmt (consts : Std.HashMap String Int)
+      (fns : Std.HashMap String (List String × List CppStmt))
+      (locals : Std.HashMap String Int) (fuel : Nat) (s : CppStmt) :
+      Except String (Option Int × Std.HashMap String Int) := do
+    if fuel == 0 then throw "constexpr evaluation exceeded step limit"
+    match s with
+    | .empty | .usingStmt _ | .staticAssertStmt _ _ => pure (none, locals)
+    | .block ss =>
+      let (ret?, after) ← evalEarlyStmts consts fns locals (fuel - 1) ss
+      let kept := locals.toList.foldl (fun m (k, v) => m.insert k (after.getD k v)) {}
+      pure (ret?, kept)
+    | .decl _ nm (.expr e) | .autoDecl _ nm e =>
+      let v ← evalEarlyConstInt consts fns locals (fuel - 1) e
+      pure (none, locals.insert nm v)
+    | .decl _ nm .zeroInit =>
+      pure (none, locals.insert nm 0)
+    | .assign (.var nm) op? rhs =>
+      let rv ← evalEarlyConstInt consts fns locals (fuel - 1) rhs
+      let nv ← match op? with
+        | none => pure rv
+        | some bop => evalEarlyBinOp bop (locals.getD nm 0) rv
+      pure (none, locals.insert nm nv)
+    | .incDec (.var nm) isInc =>
+      let prev := locals.getD nm 0
+      pure (none, locals.insert nm (if isInc then prev + 1 else prev - 1))
+    | .ifStmt c t e? | .ifConstexprStmt c t e? =>
+      let vc ← evalEarlyConstInt consts fns locals (fuel - 1) c
+      if vc != 0 then evalEarlyStmt consts fns locals (fuel - 1) t
+      else match e? with
+        | some e => evalEarlyStmt consts fns locals (fuel - 1) e
+        | none => pure (none, locals)
+    | .whileStmt c b =>
+      let mut cur := locals
+      let mut bud := fuel
+      while bud > 0 do
+        bud := bud - 1
+        let vc ← evalEarlyConstInt consts fns cur bud c
+        if vc == 0 then return (none, cur)
+        let (ret?, next) ← evalEarlyStmt consts fns cur bud b
+        cur := next
+        if ret?.isSome then return (ret?, cur)
+      throw "constexpr while loop exceeded step limit"
+    | .forStmt i? c? st? b =>
+      let (_, cur0) ← match i? with
+        | some initS => evalEarlyStmt consts fns locals (fuel - 1) initS
+        | none => pure (none, locals)
+      let mut cur := cur0
+      let mut bud := fuel
+      while bud > 0 do
+        bud := bud - 1
+        if let some ce := c? then
+          let vc ← evalEarlyConstInt consts fns cur bud ce
+          if vc == 0 then return (none, cur)
+        let (ret?, next1) ← evalEarlyStmt consts fns cur bud b
+        if ret?.isSome then return (ret?, next1)
+        let (_, next2) ← match st? with
+          | some stS => evalEarlyStmt consts fns next1 bud stS
+          | none => pure (none, next1)
+        cur := next2
+      throw "constexpr for loop exceeded step limit"
+    | .retStmt [e] =>
+      let v ← evalEarlyConstInt consts fns locals (fuel - 1) e
+      pure (some v, locals)
+    | _ => throw "unsupported statement in early constexpr function"
+end
+
+private def evalParserConstNat (e : CppExpr) : ParserM Nat := do
+  let st ← get
+  match evalEarlyConstInt st.earlyConsts st.earlyConstexprFns {} 512 e with
+  | .ok v =>
+    if v >= 0 then pure v.toNat
+    else failAt "negative array/bitfield/container dimension"
+  | .error err =>
+    failAt s!"dimension must be a compile-time non-negative constant ({err})"
+
+private def tryRecordEarlyConst (nm : String) (e : CppExpr) : ParserM Unit := do
+  let st ← get
+  if let .ok v := evalEarlyConstInt st.earlyConsts st.earlyConstexprFns {} 512 e then
+    modify fun s => { s with earlyConsts := s.earlyConsts.insert nm v }
+
+private def tryRecordEarlyConstexprFn (nm : String) (params : List ParamDecl)
+    (body? : Option (List CppStmt)) : ParserM Unit := do
+  if let some body := body? then
+    if params.all (·.name.isSome) then
+      let pNames := params.filterMap (·.name)
+      modify fun s => { s with earlyConstexprFns := s.earlyConstexprFns.insert nm (pNames, body) }
 
 /-! ## Mutually Recursive Type, Expression, Statement, and Declaration Parsers -/
 
@@ -400,7 +606,7 @@ mutual
         let _ ← nextTok
         fields := fields ++ [{ name := none, ty := baseTy }]
       else if ← matchSym ":" then
-        let w ← liftExcept (evalSmallConstNat (← parseExpr))
+        let w ← evalParserConstNat (← parseExpr)
         expectSym ";"
         fields := fields ++ [{ name := none, ty := baseTy, bitWidth := some w }]
       else
@@ -416,13 +622,13 @@ mutual
           while ← matchSym "[" do
             if ← matchSym "]" then dims := dims ++ [none]
             else
-              let n ← liftExcept (evalSmallConstNat (← parseExpr))
+              let n ← evalParserConstNat (← parseExpr)
               expectSym "]"
               dims := dims ++ [some n]
           for d in dims.reverse do
             fty := QualType.plain (.array fty d)
           let bw? ← if ← matchSym ":" then
-              pure (some (← liftExcept (evalSmallConstNat (← parseExpr))))
+              pure (some (← evalParserConstNat (← parseExpr)))
             else pure none
           fields := fields ++ [{ name := some fnm, ty := fty, bitWidth := bw? }]
           more ← matchSym ","
@@ -515,22 +721,38 @@ mutual
       let errTy ← parseType
       expectTemplateClose
       pure (.expected okTy errTy)
+    | "UniquePtr" =>
+      let elem ← parseType
+      expectTemplateClose
+      pure (.uniquePtr elem)
+    | "Array" =>
+      let elem ← parseType
+      expectTemplateClose
+      pure (.boringArray elem)
+    | "InplaceVector" =>
+      let elem ← parseType
+      expectSym ","
+      let cap ← evalParserConstNat (← parseAdd)
+      expectTemplateClose
+      pure (.inplaceVector elem cap)
     | _ => failAt s!"unknown builtin template '{tmpl}'"
 
   private partial def parsePtrRefChain (start : QualType) : ParserM QualType := do
     let mut cur := start
     while true do
       if ← matchSym "*" then
-        if cur.isRef then
-          failAt "cannot form pointer to reference ('T & *')"
+        if cur.isAnyRef then
+          failAt "cannot form pointer to reference ('T & *' or 'T && *')"
         let ptrConst ← parseCvQuals
         cur := { ty := .ptr cur, isConst := ptrConst }
       else if ← matchSym "&&" then
-        failAt ("C++0 Tier 2 unsupported rvalue reference '&&': move semantics are " ++
-          "deferred to Tier 2; use 'T &' or 'const T &'")
+        if cur.isAnyRef then
+          failAt "cannot form reference to reference ('T & &&' or 'T && &&')"
+        let _ ← parseCvQuals
+        cur := { ty := .rvalRef cur, isConst := false }
       else if ← matchSym "&" then
-        if cur.isRef then
-          failAt "cannot form reference to reference ('T & &')"
+        if cur.isAnyRef then
+          failAt "cannot form reference to reference ('T & &' or 'T && &')"
         let _ ← parseCvQuals
         cur := { ty := .ref cur, isConst := false }
       else
@@ -598,6 +820,28 @@ mutual
       let (isG, parts) ← parseQualName
       if isNulloptPath parts then
         return .optNone none
+      if isStdMovePath parts then
+        if ← matchSym "<" then
+          let _ ← parseType
+          expectTemplateClose
+        let args ← parseArgList
+        match args with
+        | [x] => return .stdMove x
+        | _ => failAt "std::move expects exactly 1 argument"
+      if isMakeUniquePath parts then
+        expectSym "<"
+        let elem ← parseType
+        expectTemplateClose
+        let args ← parseArgList
+        return .stdCall "bssl_make_unique" [elem] args
+      if let some isConstSp := isMakeSpanPath parts then
+        let mut tyArgs : List QualType := []
+        if ← matchSym "<" then
+          tyArgs := [← parseType]
+          expectTemplateClose
+        let args ← parseArgList
+        let tag := if isConstSp then "bssl_make_const_span" else "bssl_make_span"
+        return .stdCall tag tyArgs args
       if let some tmpl := isBuiltinTmplPath parts then
         if (← peekTok).kind == .sym "<" then
           return ← parseBuiltinTmplExpr tmpl
@@ -669,6 +913,26 @@ mutual
       match args with
       | [p, len] => pure (.spanMake (some elem) p len)
       | _ => failAt "span<T>(ptr, len) expects exactly 2 arguments"
+    | "UniquePtr" =>
+      expectSym "<"
+      let elem ← parseType
+      expectTemplateClose
+      let args ← parseArgList
+      pure (.ctorCall (QualType.plain (.uniquePtr elem)) args)
+    | "Array" =>
+      expectSym "<"
+      let elem ← parseType
+      expectTemplateClose
+      let args ← parseArgList
+      pure (.ctorCall (QualType.plain (.boringArray elem)) args)
+    | "InplaceVector" =>
+      expectSym "<"
+      let elem ← parseType
+      expectSym ","
+      let cap ← evalParserConstNat (← parseAdd)
+      expectTemplateClose
+      let args ← parseArgList
+      pure (.ctorCall (QualType.plain (.inplaceVector elem cap)) args)
     | _ => failAt s!"unknown builtin template '{tmpl}'"
 
   private partial def parsePostfix : ParserM CppExpr := do
@@ -1000,7 +1264,7 @@ mutual
       while ← matchSym "[" do
         if ← matchSym "]" then dims := dims ++ [none]
         else
-          let n ← liftExcept (evalSmallConstNat (← parseExpr))
+          let n ← evalParserConstNat (← parseExpr)
           expectSym "]"
           dims := dims ++ [some n]
       for d in dims.reverse do
@@ -1047,7 +1311,11 @@ mutual
       expectSym "="
       let init ← parseExpr
       expectSym ";"
-      pure [.decl { ty with isConst := true } nm (.expr init)]
+      tryRecordEarlyConst nm init
+      if ty.hasAuto then
+        pure [.autoDecl { ty with isConst := true } nm init]
+      else
+        pure [.decl { ty with isConst := true } nm (.expr init)]
     | .cppKw "TRY" =>
       let _ ← nextTok
       expectSym "("
@@ -1186,12 +1454,14 @@ mutual
     | .sym "{" => pure (.block (← parseBlockStmts))
     | .kw "if" =>
       let _ ← nextTok
+      let isCe ← matchCppKw "constexpr"
       expectSym "("
       let cond ← parseExpr
       expectSym ")"
       let thn ← parseStmt
       let els? ← if ← matchKw "else" then pure (some (← parseStmt)) else pure none
-      pure (.ifStmt cond thn els?)
+      if isCe then pure (.ifConstexprStmt cond thn els?)
+      else pure (.ifStmt cond thn els?)
     | .kw "while" =>
       let _ ← nextTok
       expectSym "("
@@ -1326,9 +1596,24 @@ mutual
       return { name := nm?, isScoped, baseTy := baseTy?, items := [] }
     expectSym "{"
     let mut items : List EnumItem := []
+    let mut nextEnumVal : Int := 0
     while !(← matchSym "}") do
       let itemNm ← expectIdent
       let val? ← if ← matchSym "=" then pure (some (← parseExpr)) else pure none
+      let curV ← match val? with
+        | some ve =>
+          let st ← get
+          match evalEarlyConstInt st.earlyConsts st.earlyConstexprFns {} 512 ve with
+          | .ok ev => pure ev
+          | .error _ => pure nextEnumVal
+        | none => pure nextEnumVal
+      nextEnumVal := curV + 1
+      modify fun st =>
+        let c1 := if !isScoped then st.earlyConsts.insert itemNm curV else st.earlyConsts
+        let c2 := match nm? with
+          | some enm => c1.insert s!"{enm}::{itemNm}" curV
+          | none => c1
+        { st with earlyConsts := c2 }
       items := items ++ [{ name := itemNm, val := val? }]
       if !(← matchSym ",") then
         expectSym "}"
@@ -1336,18 +1621,11 @@ mutual
     expectSym ";"
     pure { name := nm?, isScoped, baseTy := baseTy?, items }
 
-  private partial def parseClassBody (clsName : String) (isClass isUnion : Bool) :
-      ParserM ClassDecl := do
+  private partial def parseClassBody (clsName : String) (isClass isUnion : Bool)
+      (baseClass : Option (Bool × List String) := none) : ParserM ClassDecl := do
     expectSym "{"
     let mut curAccess : Access := if isClass then .private_ else .public_
-    let mut fields : List CppFieldDecl := []
-    let mut fieldDefaults : List (String × CppExpr) := []
-    let mut ctors : List CtorDecl := []
-    let mut dtor : Option DtorDecl := none
-    let mut methods : List MethodDecl := []
-    let mut operators : List OperatorDecl := []
-    let mut consts : List ConstexprDecl := []
-    let mut typeAliases : List (String × QualType) := []
+    let mut cd : ClassDecl := { name := clsName, isClass, isUnion, baseClass }
     while !(← matchSym "}") do
       let tok ← peekTok
       if tok.kind == .eof then failAt s!"unterminated class/struct '{clsName}'"
@@ -1355,14 +1633,76 @@ mutual
       if ← matchCppKw "public" then expectSym ":"; curAccess := .public_; continue
       if ← matchCppKw "private" then expectSym ":"; curAccess := .private_; continue
       checkForbiddenKw tok
-      if ← matchCppKw "using" then
-        let alias ← expectIdent
-        expectSym "="
-        let tgt ← parseType
-        expectSym ";"
-        registerKnownType alias
-        typeAliases := typeAliases ++ [(alias, tgt)]
+      -- Class-body `static_assert(cond, "msg");`
+      if tok.kind == .kw "static_assert" || tok.kind == .kw "_Static_assert" then
+        let _ ← nextTok
+        let sa ← parseStaticAssertArgs
+        cd := { cd with staticAsserts := cd.staticAsserts ++ [sa] }
         continue
+      -- Class-body `using Alias = T;` or inheriting constructor `using Base::Base;`
+      if ← matchCppKw "using" then
+        if (← peekTok 1).kind == .sym "=" then
+          let alias ← expectIdent
+          expectSym "="
+          let tgt ← parseType
+          expectSym ";"
+          registerKnownType alias
+          registerKnownType s!"{clsName}::{alias}"
+          cd := { cd with typeAliases := cd.typeAliases ++ [(alias, tgt)] }
+        else
+          let (isG, qpath) ← parseQualName
+          expectSym ";"
+          if qpath.length >= 2 && qpath.getLast! == qpath[qpath.length - 2]! then
+            cd := { cd with inheritBaseCtors := cd.inheritBaseCtors ++ [(isG, qpath.dropLast)] }
+          else
+            failAt ("unsupported class-scope 'using' declaration " ++
+              "(expected 'using Alias = T;' or 'using Base::Base;')")
+        continue
+      -- Class-body `typedef`
+      if ← matchKw "typedef" then
+        let tds ← parseTypedefDecl
+        for td in tds do
+          match td with
+          | .typedefDecl anm _ => registerKnownType s!"{clsName}::{anm}"
+          | .classDecl scd => registerKnownType s!"{clsName}::{scd.name}"
+          | .enumDecl sed =>
+            if let some enm := sed.name then registerKnownType s!"{clsName}::{enm}"
+          | _ => pure ()
+        cd := { cd with nestedDecls := cd.nestedDecls ++ tds }
+        continue
+      -- Nested `class Sub { ... };`
+      if ← matchCppKw "class" then
+        let ds ← parseClassOrStructDecl true false
+        for nd in ds do
+          if let .classDecl scd := nd then registerKnownType s!"{clsName}::{scd.name}"
+        cd := { cd with nestedDecls := cd.nestedDecls ++ ds }
+        continue
+      -- Nested `struct Sub { ... };` or `union Sub { ... };`
+      if tok.kind == .kw "struct" || tok.kind == .kw "union" then
+        let isU := tok.kind == .kw "union"
+        let isSubDef := ((← peekTok 1).kind matches .ident _) &&
+          ((← peekTok 2).kind == .sym "{" || (← peekTok 2).kind == .sym ";" ||
+           (!isU && (← peekTok 2).kind == .sym ":"))
+        if isSubDef then
+          if let some ds ← tryBacktrack (do let _ ← nextTok; parseClassOrStructDecl false isU) then
+            for nd in ds do
+              if let .classDecl scd := nd then registerKnownType s!"{clsName}::{scd.name}"
+            cd := { cd with nestedDecls := cd.nestedDecls ++ ds }
+            continue
+      -- Nested `enum [class] E { ... };`
+      if tok.kind == .kw "enum" then
+        let isEnumDef := (← peekTok 1).kind == .cppKw "class" ||
+          (← peekTok 1).kind == .kw "struct" ||
+          (← peekTok 1).kind == .sym "{" ||
+          (((← peekTok 1).kind matches .ident _) &&
+            ((← peekTok 2).kind == .sym "{" || (← peekTok 2).kind == .sym ":" ||
+             (← peekTok 2).kind == .sym ";"))
+        if isEnumDef then
+          let _ ← nextTok
+          let ed ← parseEnumDecl
+          if let some enm := ed.name then registerKnownType s!"{clsName}::{enm}"
+          cd := { cd with nestedDecls := cd.nestedDecls ++ [.enumDecl ed] }
+          continue
       -- Destructor `~Cls()`
       if (← peekTok).kind == .sym "~" ||
          ((← peekTok).kind == .kw "inline" && (← peekTok 1).kind == .sym "~") then
@@ -1373,21 +1713,30 @@ mutual
           failAt s!"destructor '~{dNm}' does not match class '{clsName}'"
         expectSym "("; expectSym ")"
         if ← matchSym ";" then
-          dtor := some {
-            className := clsName, body := none, access := curAccess, isInline := isInl
+          cd := {
+            cd with
+            dtor := some {
+              className := clsName, body := none, access := curAccess, isInline := isInl
+            }
           }
         else if ← matchSym "=" then
           if ← matchKw "default" then
             expectSym ";"
-            dtor := some {
-              className := clsName, body := some [], access := curAccess
-              isInline := true, isDefaulted := true
+            cd := {
+              cd with
+              dtor := some {
+                className := clsName, body := some [], access := curAccess
+                isInline := true, isDefaulted := true
+              }
             }
           else failAt "expected 'default' after '~Class() ='"
         else
           let body ← parseBlockStmts
-          dtor := some {
-            className := clsName, body := some body, access := curAccess, isInline := true
+          cd := {
+            cd with
+            dtor := some {
+              className := clsName, body := some body, access := curAccess, isInline := true
+            }
           }
         continue
       -- Member qualifiers
@@ -1403,15 +1752,6 @@ mutual
         else if ← matchCppKw "constexpr" then isConstexpr := true
         else break
       checkForbiddenKw (← peekTok)
-      -- `static constexpr T NAME = expr;`
-      if isConstexpr then
-        let ty ← parseType
-        let nm ← expectIdent
-        expectSym "="
-        let init ← parseExpr
-        expectSym ";"
-        consts := consts ++ [{ name := nm, ty, init, access := curAccess, isStatic }]
-        continue
       -- `explicit operator bool() const`
       if (← peekTok).kind == .cppKw "operator" then
         let _ ← nextTok
@@ -1420,78 +1760,152 @@ mutual
         let isConst ← matchKw "const"
         let body? ← if ← matchSym ";" then pure none else pure (some (← parseBlockStmts))
         let op' := refineOpArity op true params.length
-        operators := operators ++ [{
-          op := op', retTy := QualType.plain .bool, params, body := body?
-          access := curAccess, isConst, isStatic, isInline, isExplicit
-        }]
+        cd := {
+          cd with
+          operators := cd.operators ++ [{
+            op := op', retTy := QualType.plain .bool, params, body := body?
+            access := curAccess, isConst, isStatic, isInline := isInline || isConstexpr, isExplicit
+          }]
+        }
         continue
       -- Constructor `Cls(params) [: inits] { ... }`
       if (← peekTok).kind == .ident clsName && (← peekTok 1).kind == .sym "(" then
         let _ ← nextTok
         let params ← parseParams
         let inits ← parseMemberInitList
-        if ← matchSym ";" then
-          ctors := ctors ++ [{
-            className := clsName, params, inits, body := none
-            access := curAccess, isExplicit, isInline
-          }]
-        else if ← matchSym "=" then
-          if ← matchKw "default" then
-            expectSym ";"
-            ctors := ctors ++ [{
-              className := clsName, params, inits, body := some []
-              access := curAccess, isExplicit, isInline := true, isDefaulted := true
-            }]
-          else if ← matchCppKw "delete" then
-            expectSym ";"
-            ctors := ctors ++ [{
+        let newCtor ←
+          if ← matchSym ";" then
+            pure {
               className := clsName, params, inits, body := none
-              access := curAccess, isExplicit, isDeleted := true
-            }]
-          else failAt "expected 'default' or 'delete' after constructor '='"
-        else
-          let body ← parseBlockStmts
-          ctors := ctors ++ [{
-            className := clsName, params, inits, body := some body
-            access := curAccess, isExplicit, isInline := true
-          }]
+              access := curAccess, isExplicit, isInline := isInline || isConstexpr : CtorDecl
+            }
+          else if ← matchSym "=" then
+            if ← matchKw "default" then
+              expectSym ";"
+              pure {
+                className := clsName, params, inits, body := some []
+                access := curAccess, isExplicit, isInline := true, isDefaulted := true
+              }
+            else if ← matchCppKw "delete" then
+              expectSym ";"
+              pure {
+                className := clsName, params, inits, body := none
+                access := curAccess, isExplicit, isDeleted := true
+              }
+            else failAt "expected 'default' or 'delete' after constructor '='"
+          else
+            let body ← parseBlockStmts
+            pure {
+              className := clsName, params, inits, body := some body
+              access := curAccess, isExplicit, isInline := true
+            }
+        cd := { cd with ctors := cd.ctors ++ [newCtor] }
         continue
-      -- Either member operator, member method, or data field
+      -- Either member operator (including `operator=`), member method, `constexpr`, or data field
       let memberBase ← parseBaseQualType
       let memberTy ← parsePtrRefChain memberBase
       if ← matchCppKw "operator" then
+        if ← matchSym "=" then
+          let params ← parseParams
+          let [param] := params
+            | failAt s!"'{clsName}::operator=' expects exactly 1 parameter, got {params.length}"
+          let newAop ←
+            if ← matchSym ";" then
+              pure {
+                className := clsName, retTy := memberTy, param
+                body := none, access := curAccess
+                isInline := isInline || isConstexpr : AssignOpDecl
+              }
+            else if ← matchSym "=" then
+              if ← matchKw "default" then
+                expectSym ";"
+                pure {
+                  className := clsName, retTy := memberTy, param, body := some []
+                  access := curAccess, isInline := true, isDefaulted := true
+                }
+              else if ← matchCppKw "delete" then
+                expectSym ";"
+                pure {
+                  className := clsName, retTy := memberTy, param, body := none
+                  access := curAccess, isDeleted := true
+                }
+              else failAt "expected 'default' or 'delete' after 'operator=(...) ='"
+            else
+              let body ← parseBlockStmts
+              pure {
+                className := clsName, retTy := memberTy, param, body := some body
+                access := curAccess, isInline := true
+              }
+          cd := { cd with assignOps := cd.assignOps ++ [newAop] }
+          continue
         let op ← parseOverloadOp
         let params ← parseParams
         let isConst ← matchKw "const"
         let body? ← if ← matchSym ";" then pure none else pure (some (← parseBlockStmts))
         let op' := refineOpArity op true params.length
-        operators := operators ++ [{
-          op := op', retTy := memberTy, params, body := body?
-          access := curAccess, isConst, isStatic, isInline, isExplicit
-        }]
+        cd := {
+          cd with
+          operators := cd.operators ++ [{
+            op := op', retTy := memberTy, params, body := body?
+            access := curAccess, isConst, isStatic, isInline := isInline || isConstexpr, isExplicit
+          }]
+        }
         continue
       -- Anonymous nested struct/union or anonymous bitfield `: 0`
       if (← peekTok).kind == .sym ";" then
         let _ ← nextTok
-        fields := fields ++ [{ name := none, ty := memberTy, access := curAccess }]
+        cd := {
+          cd with fields := cd.fields ++ [{ name := none, ty := memberTy, access := curAccess }]
+        }
         continue
       if ← matchSym ":" then
-        let w ← liftExcept (evalSmallConstNat (← parseExpr))
+        let w ← evalParserConstNat (← parseExpr)
         expectSym ";"
-        fields := fields ++ [{
-          name := none, ty := memberTy, bitWidth := some w, access := curAccess
-        }]
+        cd := {
+          cd with
+          fields := cd.fields ++ [{
+            name := none, ty := memberTy, bitWidth := some w, access := curAccess
+          }]
+        }
         continue
       let nm ← expectIdent
       if (← peekTok).kind == .sym "(" then
         let params ← parseParams
         let isConst ← matchKw "const"
-        checkForbiddenKw (← peekTok)
-        let body? ← if ← matchSym ";" then pure none else pure (some (← parseBlockStmts))
-        methods := methods ++ [{
-          name := nm, retTy := memberTy, params, body := body?
-          access := curAccess, isConst, isStatic, isInline
-        }]
+        checkForbiddenKw (← peekTok) (allowDelete := true)
+        let mut isDel := false
+        let body? ←
+          if ← matchSym ";" then pure none
+          else if ← matchSym "=" then
+            if ← matchCppKw "delete" then
+              expectSym ";"
+              isDel := true
+              pure none
+            else failAt "expected 'delete' after method '='"
+          else pure (some (← parseBlockStmts))
+        if isConstexpr && isStatic then
+          tryRecordEarlyConstexprFn nm params body?
+          tryRecordEarlyConstexprFn s!"{clsName}::{nm}" params body?
+        cd := {
+          cd with
+          methods := cd.methods ++ [{
+            name := nm, retTy := memberTy, params, body := body?
+            access := curAccess, isConst, isStatic
+            isInline := isInline || isConstexpr, isConstexpr, isDeleted := isDel
+          }]
+        }
+      else if isConstexpr then
+        expectSym "="
+        let init ← parseExpr
+        expectSym ";"
+        tryRecordEarlyConst nm init
+        tryRecordEarlyConst s!"{clsName}::{nm}" init
+        cd := {
+          cd with
+          consts := cd.consts ++ [{
+            name := nm, ty := memberTy, init, access := curAccess, isStatic
+          }]
+        }
       else
         if isStatic then
           failAt (s!"non-constexpr static data member '{clsName}::{nm}' is unsupported in C++0 " ++
@@ -1501,18 +1915,23 @@ mutual
         while ← matchSym "[" do
           if ← matchSym "]" then dims := dims ++ [none]
           else
-            let n ← liftExcept (evalSmallConstNat (← parseExpr))
+            let n ← evalParserConstNat (← parseExpr)
             expectSym "]"
             dims := dims ++ [some n]
         for d in dims.reverse do
           fty := QualType.plain (.array fty d)
         let bw? ← if ← matchSym ":" then
-            pure (some (← liftExcept (evalSmallConstNat (← parseExpr))))
+            pure (some (← evalParserConstNat (← parseExpr)))
           else pure none
         if ← matchSym "=" then
           let defE ← parseExpr
-          fieldDefaults := fieldDefaults ++ [(nm, defE)]
-        fields := fields ++ [{ name := some nm, ty := fty, bitWidth := bw?, access := curAccess }]
+          cd := { cd with fieldDefaults := cd.fieldDefaults ++ [(nm, defE)] }
+        cd := {
+          cd with
+          fields := cd.fields ++ [{
+            name := some nm, ty := fty, bitWidth := bw?, access := curAccess
+          }]
+        }
         while ← matchSym "," do
           let mut fty2 ← parsePtrRefChain memberBase
           let nm2 ← expectIdent
@@ -1520,33 +1939,44 @@ mutual
           while ← matchSym "[" do
             if ← matchSym "]" then dims2 := dims2 ++ [none]
             else
-              let n ← liftExcept (evalSmallConstNat (← parseExpr))
+              let n ← evalParserConstNat (← parseExpr)
               expectSym "]"
               dims2 := dims2 ++ [some n]
           for d in dims2.reverse do
             fty2 := QualType.plain (.array fty2 d)
           let bw2? ← if ← matchSym ":" then
-              pure (some (← liftExcept (evalSmallConstNat (← parseExpr))))
+              pure (some (← evalParserConstNat (← parseExpr)))
             else pure none
-          fields := fields ++ [{
-            name := some nm2, ty := fty2, bitWidth := bw2?, access := curAccess
-          }]
+          cd := {
+            cd with
+            fields := cd.fields ++ [{
+              name := some nm2, ty := fty2, bitWidth := bw2?, access := curAccess
+            }]
+          }
         expectSym ";"
     expectSym ";"
-    pure {
-      name := clsName, isClass, isUnion, fields, fieldDefaults
-      ctors, dtor, methods, operators, consts, typeAliases
-    }
+    pure cd
 
   private partial def parseClassOrStructDecl (isClass isUnion : Bool) : ParserM (List CppDecl) := do
     let clsName ← expectIdent
     registerKnownType clsName
+    let mut baseCls? : Option (Bool × List String) := none
     if ← matchSym ":" then
-      failAt (s!"C++0 Tier 2 unsupported inheritance on '{clsName}': " ++
-        "inheritance is deferred to Tier 2")
+      if isUnion then
+        failAt s!"union '{clsName}' cannot inherit from a base class"
+      let _ ← matchCppKw "public"
+      if (← peekTok).kind == .cppKw "private" || (← peekTok).kind == .cppKw "protected" then
+        failAt s!"only public single inheritance is supported in C++0 on '{clsName}'"
+      checkForbiddenKw (← peekTok)
+      let bp ← parseQualName
+      if ← matchSym "," then
+        failAt s!"multiple inheritance is unsupported in C++0 on '{clsName}'"
+      baseCls? := some bp
     if ← matchSym ";" then
+      if baseCls?.isSome then
+        failAt s!"forward declaration of '{clsName}' cannot specify a base class"
       return [.classDecl { name := clsName, isClass, isUnion, isForwardDecl := true }]
-    let cd ← parseClassBody clsName isClass isUnion
+    let cd ← parseClassBody clsName isClass isUnion baseCls?
     pure [.classDecl cd]
 
   private partial def parseTypedefDecl : ParserM (List CppDecl) := do
@@ -1648,12 +2078,16 @@ mutual
       else break
     checkForbiddenKw (← peekTok)
     if isConstexpr then
-      let ty ← parseType
-      let nm ← expectIdent
-      expectSym "="
-      let init ← parseExpr
-      expectSym ";"
-      return [.constexprDecl { name := nm, ty, init, isStatic }]
+      if let some ceDecl ← tryBacktrack (do
+          let ty ← parseType
+          let nm ← expectIdent
+          expectSym "="
+          let init ← parseExpr
+          expectSym ";"
+          pure (nm, ty, init)) then
+        let (nm, ty, init) := ceDecl
+        tryRecordEarlyConst nm init
+        return [.constexprDecl { name := nm, ty, init, isStatic }]
     -- Out-of-line destructor `Cls::~Cls() { ... }` or constructor `Cls::Cls(...)`
     let oolCtorDtor? ← tryBacktrack do
       let (_, qpath) ← parseQualName
@@ -1696,12 +2130,22 @@ mutual
       let body? ← if ← matchSym ";" then pure none else pure (some (← parseBlockStmts))
       let op' := refineOpArity op false params.length
       return [.operatorDecl {
-        op := op', retTy, params, body := body?, isStatic, isInline
+        op := op', retTy, params, body := body?
+        isStatic := isStatic || isConstexpr, isInline := isInline || isConstexpr
       }]
     let (_, namePath) ← parseQualName
-    -- Out-of-line member operator `Ret Cls::operator@(Params) [const] { ... }`
+    -- Out-of-line member operator `Ret Cls::operator@(Params) [const] { ... }` or `operator=`
     if (← peekTok).kind == .sym "::" && (← peekTok 1).kind == .cppKw "operator" then
       let _ ← nextTok; let _ ← nextTok
+      if ← matchSym "=" then
+        let params ← parseParams
+        let [param] := params
+          | failAt "out-of-line 'operator=' expects exactly 1 parameter"
+        let body ← parseBlockStmts
+        let clsNm := namePath.getLastD ""
+        return [.outOfLineAssignOp namePath {
+          className := clsNm, retTy, param, body := some body, isInline := true
+        }]
       let op ← parseOverloadOp
       let params ← parseParams
       let isConst ← matchKw "const"
@@ -1709,30 +2153,43 @@ mutual
       let op' := refineOpArity op true params.length
       return [.operatorDecl {
         op := op', qualClass := some namePath, retTy, params, body := body?
-        isConst, isStatic, isInline
+        isConst, isStatic, isInline := isInline || isConstexpr
       }]
     let (qualClass?, fnName) :=
       if namePath.length == 1 then (none, namePath.head!)
       else (some namePath.dropLast, namePath.getLast!)
     if (← peekTok).kind == .sym "[" then
       if qualClass?.isSome then failAt "qualified array declaration is not supported"
-      return ← parseConstTableTail isStatic isInline retTy.isConst retTy fnName
+      return ← parseConstTableTail isStatic (isInline && !isConstexpr)
+        (retTy.isConst || isConstexpr) retTy fnName
     let nextK := (← peekTok).kind
     if nextK == .sym "=" || nextK == .sym ";" || nextK == .sym "," then
       failAt (s!"top-level mutable global variable '{fnName}' is unsupported in C++0 " ++
         "(use 'constexpr' for constants or pass explicit state pointer/ref)")
     let params ← parseParams
     let isConstMethod ← matchKw "const"
-    checkForbiddenKw (← peekTok)
+    checkForbiddenKw (← peekTok) (allowDelete := true)
     let pragmas := (← get).pendingPragmas
     modify fun st => { st with pendingPragmas := [] }
+    let mut isDel := false
     let body? ←
       if ← matchSym ";" then pure none
+      else if ← matchSym "=" then
+        if ← matchCppKw "delete" then
+          expectSym ";"
+          isDel := true
+          pure none
+        else failAt "expected 'delete' after function '='"
       else pure (some (← parseBlockStmts))
     let _ := isExtern
+    let effInline := isInline || (isConstexpr && !isExternC)
+    let effStatic := isStatic || (isConstexpr && qualClass?.isNone && !isExternC)
+    if isConstexpr && qualClass?.isNone then
+      tryRecordEarlyConstexprFn fnName params body?
     pure [.fnDecl {
-      name := fnName, qualClass := qualClass?, isStatic, isInline
-      isExternC, isConstMethod, retTy, params, body := body?, pragmas
+      name := fnName, qualClass := qualClass?, isStatic := effStatic, isInline := effInline
+      isExternC, isConstMethod, isConstexpr, isDeleted := isDel
+      retTy, params, body := body?, pragmas
     }]
 
   private partial def parseTopDecl (inExternC : Bool := false) : ParserM (List CppDecl) := do

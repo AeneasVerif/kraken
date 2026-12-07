@@ -9,6 +9,7 @@ import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.Main
 import LeanQbe.T.Spill
 import Kraken.X64.PrintATT
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Amd64.PrintAsm0
 meta import LeanQbe.T.Amd64.PrintAsm0Lemmas
@@ -326,13 +327,7 @@ private def printAsm0MaxCompiledDirs : Except String Nat := do
 
 /-! ## 4. `#print axioms` Audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.Amd64.emitDir0_eq
-#print axioms LeanQbe.T.Amd64.printAmd64Asm0_eq_toATT
-#print axioms LeanQbe.T.Amd64.printAmd64Asm0NoTrail_eq_toATT
-#print axioms LeanQbe.T.Amd64.printAsm0_eq_toATT
-#print axioms LeanQbe.T.Amd64.printDir0Asm0_eq_emitAsm
-#print axioms LeanQbe.T.Amd64.printModule0_eq_toATT
-#print axioms LeanQbe.T.Amd64.printModule0_eq_driver_emitAsm
+#assert_std3 LeanQbe.T.Amd64.emitDir0_eq
 
 /-! ## 5. MetaM `collectAxioms` & Import-Closure Isolation Assertions -/
 

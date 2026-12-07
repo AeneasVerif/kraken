@@ -7,8 +7,9 @@ import LeanQbe.T.Main
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.Arm64DirPreds
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.Isel
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.TailDup
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Main
@@ -39,22 +40,20 @@ open LeanQbe.T.Examples.Kissat.Plain
 
 /-! ## Helpers -/
 
-meta def hintsOfLeg (f : Fn) : armTarget.toIsa.Hints :=
-  Spill.hints armTarget.toIsa f
+meta def hintsOfLeg (f : Fn) : armIsa.Hints :=
+  Spill.hints armIsa f
 
 meta def chkLeg (f : Fn) : Bool :=
   let lf := f.legal armLegalTarget
   let h := hintsOfLeg lf
-  match Rega.lowerFn armTarget.toIsa h lf.ext lf,
-      checkAndBoundMid armTarget.toIsa armTarget.frame.raBytes [] 0 [] h lf with
-  | .ok c, some b =>
-    b ≤ 2048 && checkCompile armTarget armLayout armLegalTarget [] [] 0 [f]
-      [Fn.computeHints armTarget.toIsa armLegalTarget f] 2048 && !c.isEmpty
+  match Rega.lowerFn armIsa h lf.ext lf,
+      checkAndBoundMid armIsa armFrame.raBytes [] 0 [] h lf with
+  | .ok c, some b => b ≤ 2048 && armChk [f] && !c.isEmpty
   | _, _ => false
 
-meta def codeOfLeg (f : Fn) : List armTarget.toIsa.Directive :=
+meta def codeOfLeg (f : Fn) : List armIsa.Directive :=
   let h := hintsOfLeg f
-  match Rega.lowerFn armTarget.toIsa h f.ext f with
+  match Rega.lowerFn armIsa h f.ext f with
   | .ok c => c
   | .error _ => []
 
@@ -64,58 +63,9 @@ meta def isBDir : Directive → Bool
 
 /-! ## Synthetic Trampoline Fixtures -/
 
-def loopLatchFn : Fn :=
-  ⟨"td_loop_latch_arm", [i64], [i64], fun _ _ (n, ()) =>
-    .group (sig := [[i64, i64], [i64, i64, i64]])
-      (fun (latch, join, ()) =>
-        .cons (fun (i, acc, ()) =>
-          .let_ (op2 (.ne i64) (.var i) (.imm 0)) fun (c, ()) =>
-          .jnz (.var c)
-            (.let_ (op2 (.and i64) (.var i) (.imm 1)) fun (m1, ()) =>
-             .let_ (op2 (.ne i64) (.var m1) (.imm 0)) fun (odd, ()) =>
-             .jnz (.var odd)
-               (.jump join (.var i, .var acc, .var i, ()))
-               (.jump join (.var i, .var acc, .imm 1, ())))
-            (.ret (.var acc, ())))
-        (.cons (fun (i, acc, delta, ()) =>
-          .let_ (op2 (.add i64) (.var acc) (.var delta)) fun (acc', ()) =>
-          .let_ (op2 (.sub i64) (.var i) (.imm 1)) fun (i', ()) =>
-          .jump latch (.var i', .var acc', ()))
-        .nil))
-      (fun (latch, _, ()) => .jump latch (.var n, .imm 0, ()))⟩
-
-def retJoinFn : Fn :=
-  ⟨"td_ret_join_arm", [.bool, i64, i64], [i64], fun _ _ (c, x, y, ()) =>
-    .group (sig := [[i64]])
-      (fun _ =>
-        .cons (fun (v, ()) =>
-          .let_ (op2 (.add i64) (.var v) (.imm 10)) fun (v1, ()) =>
-          .let_ (op2 (.xor i64) (.var v1) (.imm 3)) fun (v2, ()) =>
-          .ret (.var v2, ())) .nil)
-      (fun (exitJoin, ()) =>
-        .jnz (.var c)
-          (.let_ (op2 (.add i64) (.var x) (.imm 1)) fun (a, ()) =>
-           .jump exitJoin (.var a, ()))
-          (.let_ (op2 (.sub i64) (.var y) (.imm 1)) fun (b, ()) =>
-           .jump exitJoin (.var b, ())))⟩
-
-def chainFn : Fn :=
-  ⟨"td_chain_arm", [.bool, i64], [i64], fun _ _ (c, n, ()) =>
-    .group (sig := [[i64], [i64], [i64]])
-      (fun (latch, b1, b2, ()) =>
-        .cons (fun (i, ()) =>
-          .let_ (op2 (.ne i64) (.var i) (.imm 0)) fun (nz, ()) =>
-          .jnz (.var nz)
-            (.jnz (.var c) (.jump b1 (.var i, ())) (.jump b2 (.var i, ())))
-            (.ret (.var i, ())))
-        (.cons (fun (x, ()) =>
-          .let_ (op2 (.sub i64) (.var x) (.imm 1)) fun (x', ()) =>
-          .jump b2 (.var x', ()))
-        (.cons (fun (y, ()) =>
-          .let_ (op2 (.and i64) (.var y) (.imm 0xff)) fun (y', ()) =>
-          .jump latch (.var y', ()))
-        .nil)))
-      (fun (latch, _, _, ()) => .jump latch (.var n, ()))⟩
+abbrev loopLatchFn : Fn := tdLoopLatchFn "td_loop_latch_arm64"
+abbrev retJoinFn : Fn := tdRetJoinFn "td_ret_join_arm64"
+abbrev chainFn : Fn := tdChainFn "td_chain_arm64"
 
 /-! ## Arm64 Lowering & Codegen Assertions -/
 
@@ -150,14 +100,14 @@ meta def fidSampleFns : List Fn :=
   plainFns.filter fun f => fidSampleNames.contains f.name
 
 meta def lowersArm (f : Fn) : Bool :=
-  let h := Spill.hints armTarget.toIsa f
-  match Rega.lowerFn armTarget.toIsa h f.ext f with
+  let h := Spill.hints armIsa f
+  match Rega.lowerFn armIsa h f.ext f with
   | .ok _ => true
   | .error _ => false
 
 meta def armBCount (f : Fn) : Nat :=
-  let h := Spill.hints armTarget.toIsa f
-  match Rega.lowerFn armTarget.toIsa h f.ext f with
+  let h := Spill.hints armIsa f
+  match Rega.lowerFn armIsa h f.ext f with
   | .ok ds => countDirs isBDir ds
   | .error _ => 0
 
@@ -179,6 +129,6 @@ meta def armBCount (f : Fn) : Nat :=
 theorem tailDupArm64_wf : (Fn.tailDup loopLatchFn).Wf :=
   Fn.tailDup_wf (by t_wf_reify)
 
-#print axioms tailDupArm64_wf
+#assert_std3 tailDupArm64_wf
 
 end LeanQbeTest.T.TailDupArm64Test

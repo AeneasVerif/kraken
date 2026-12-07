@@ -1,13 +1,14 @@
 module
 
 import LeanQbe.T.MainCertScc
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Notation
 import LeanQbe.T.Logic.Rules
 import LeanQbeTest.T.MainTest
 import LeanQbeTest.T.MainCertSccFixtures
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.MainCertSccFixtures
 meta import Lean
 meta import LeanQbe.T.MainCertScc
@@ -386,16 +387,16 @@ theorem acycPreserve_exact : acycPreserve_scc.bound "ext32" = 32 := by rfl
 
 /-! ## 4. Single-Line Axiom Audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.link_scc_budget_lfp
-#print axioms LeanQbe.T.link_scc_budget_lfp_host
-#print axioms LeanQbe.T.linkBudgetRecSubchunks
-#print axioms LeanQbe.T.linkChunks_fnSpec
-#print axioms LeanQbe.T.LinkedCertScc.recBudgetChunk_sem_of_budgetSemScc
-#print axioms cycBudgetCert
-#print axioms minEntryIsoCert
-#print axioms acycPreserve_scc
-#print axioms fnF_litmus_fnSpec
-#print axioms fnF_3_exec
-#print axioms fnTopB_3_exec
+#assert_std3 LeanQbe.T.link_scc_budget_lfp
+#assert_std3 LeanQbe.T.link_scc_budget_lfp_host
+#assert_std3 LeanQbe.T.linkBudgetRecSubchunks
+#assert_std3 LeanQbe.T.linkChunks_fnSpec
+#assert_std3 LeanQbe.T.LinkedCertScc.recBudgetChunk_sem_of_budgetSemScc
+#assert_std3 cycBudgetCert
+#assert_std3 minEntryIsoCert
+#assert_std3 acycPreserve_scc
+#assert_std3 fnF_litmus_fnSpec
+#assert_std3 fnF_3_exec
+#assert_std3 fnTopB_3_exec
 
 end LeanQbeTest.T.MainCertBudgetSccTest

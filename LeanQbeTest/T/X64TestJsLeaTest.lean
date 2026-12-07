@@ -7,12 +7,19 @@ import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbe.T.MainFlatLemmas
 import LeanQbe.T.MainHints
+import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbeTest.T.Common.StrUtil
+import LeanQbeTest.T.X64DirPreds
 meta import Lean
-meta import LeanQbe.T.Amd64.TargLemmas
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintAsm0
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.StrUtil
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # x64 Sign-Bit `test %r, %r; js/jns` & Constant-Multiply `lea` Regression Tests (`X64TestJsLeaTest`)
@@ -34,30 +41,20 @@ section
 namespace LeanQbeTest.T.X64TestJsLeaTest
 
 open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.Common.StrUtil LeanQbeTest.T.X64DirPreds
 
 /-! ## Helpers -/
 
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  fs.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
+meta abbrev chk (fs : List Fn) : Bool :=
+  x64Chk fs [] 4096
 
-meta def chk (fs : List Fn) : Bool :=
-  checkCompile x64Target x64Layout x64LegalTarget [] [] 0 fs (hintsOf fs) 4096
-
-meta def compileRes (fs : List Fn) : List Directive :=
-  match compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 fs
-      (hintsOf fs) with
-  | .ok (p, _) => p
-  | .error _ => []
-
-meta def codeOf (fs : List Fn) : List Directive :=
-  extractCode (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 fs
-    (hintsOf fs))
+meta abbrev codeOf (fs : List Fn) : List Directive :=
+  x64Code fs
 
 meta def asmOf (fs : List Fn) : String :=
-  printModule0 (fs.map (·.name)) (compileRes fs)
+  printModule0 (fs.map (·.name)) (codeOf fs)
 
-meta def hasSubstr (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
+meta abbrev hasSubstr := strContains
 
 meta def isTestSelf32 : Directive → Bool
   | .instr (.regular _ .W32 (.test (.reg (.low a .W32)) (.regOrMem (.reg (.low b .W32))))) =>
@@ -86,12 +83,6 @@ meta def isImulDir : Directive → Bool
   | .instr (.regular _ _ (.imul1 _)) => true
   | .instr (.regular _ _ (.imul _ _ _)) => true
   | _ => false
-
-meta def isSelfMov32 : Directive → Bool
-  | .instr (.regular _ .W32 (.mov (.reg (.low a .W32)) (.regOrMem (.reg (.low b .W32))))) => a == b
-  | _ => false
-
-meta def countDirs (p : Directive → Bool) (ds : List Directive) : Nat := (ds.filter p).length
 
 /-! ## 1. Macro-Fusable `testl`/`testq %r, %r; js/jns` Sign-Bit Branches -/
 
@@ -251,23 +242,7 @@ meta def allFns : List Fn :=
   [signBit32NeFn, signBit32EqFn, signBit32InvertFn, signBit64NeFn, signBit64EqFn,
    bit31In64NeFn, signBit32DiaFn] ++ mulFns32 ++ mulFns64
 
-meta def toTFlatFn (f : Fn) : TFlatFn :=
-  ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
-
-meta def flatParityCheck (f : Fn) : Bool :=
-  let tf := toTFlatFn f
-  let h := Fn.computeHints x64Target.toIsa x64LegalTarget tf.toFn
-  let hOrig := Fn.computeHints x64Target.toIsa x64LegalTarget f
-  if !tf.wfCheck then false
-  else
-    match compileFlatFn x64Target.toIsa x64LegalTarget h tf,
-        compileFn x64Target.toIsa x64LegalTarget h tf.toFn,
-        compileFlatFn x64Target.toIsa x64LegalTarget hOrig tf,
-        compileFn x64Target.toIsa x64LegalTarget hOrig f with
-    | .ok fc, .ok xc, .ok fc0, .ok xc0 => fc == xc && fc0 == xc0
-    | _, _, _, _ => false
-
-#guard allFns.all flatParityCheck
+#guard allFns.all x64FlatParityCheck
 
 meta def execHarnessC : String :=
   "#include <stdint.h>\n" ++
@@ -357,39 +332,17 @@ theorem x64TestJsLea_flat_eq_check (h : x64Target.toIsa.Hints) (f : TFlatFn)
       compileFn x64Target.toIsa x64LegalTarget h f.toFn :=
   compileFlatFn_eq_compileFn x64Target.toIsa x64LegalTarget h f hwf
 
-#print axioms LeanQbe.T.Amd64.x64Gpr_testJcc_spec
-#print axioms LeanQbe.T.Amd64.x64Gpr_testJcc_noLab
-#print axioms LeanQbe.T.Amd64.opBin_leaMul_z
-#print axioms LeanQbe.T.Amd64.x64_gprSpec
-#print axioms LeanQbe.T.Amd64.x64LabelClean
-#print axioms LeanQbe.T.Rega.lowerFn_correct
-#print axioms LeanQbe.T.compileFlatFn_eq_compileFn
+#assert_std3 LeanQbe.T.Amd64.x64Gpr_testJcc_spec
+#assert_std3 LeanQbe.T.Amd64.x64Gpr_testJcc_noLab
+#assert_std3 LeanQbe.T.Amd64.opBin_leaMul_z
+#assert_std3 LeanQbe.T.Amd64.x64_gprSpec
+#assert_std3 LeanQbe.T.Amd64.x64LabelClean
+#assert_std3 LeanQbe.T.Rega.lowerFn_correct
+#assert_std3 LeanQbe.T.compileFlatFn_eq_compileFn
+#assert_std3 x64TestJsLea_gprSpec_check
+#assert_std3 x64TestJsLea_labelClean_check
+#assert_std3 x64TestJsLea_flat_eq_check
 
-open Lean
-
-private def allowedStdAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
-private def isForbiddenArmMod (m : Name) : Bool :=
-  (m.toString.splitOn "Arm64").length > 1 || m.toString.startsWith "Kraken.AArch64"
-private def isForbiddenVllMod (m : Name) : Bool :=
-  (m.toString.splitOn "Vll").length > 1
-
-#eval show MetaM Unit from do
-  let testBad := (← getEnv).header.moduleNames.filter fun m =>
-    isForbiddenArmMod m || isForbiddenVllMod m
-  if !testBad.isEmpty then
-    throwError "X64TestJsLeaTest imports Arm64/AArch64/Vll: {testBad.toList}"
-  let env ← getEnv
-  for nm in [``LeanQbe.T.Amd64.x64Gpr_testJcc_spec,
-      ``LeanQbe.T.Amd64.x64Gpr_testJcc_noLab,
-      ``LeanQbe.T.Amd64.opBin_leaMul_z,
-      ``LeanQbe.T.Amd64.x64_gprSpec, ``LeanQbe.T.Amd64.x64LabelClean,
-      ``LeanQbe.T.Rega.lowerFn_correct, ``LeanQbe.T.compileFlatFn_eq_compileFn,
-      ``x64TestJsLea_gprSpec_check, ``x64TestJsLea_labelClean_check,
-      ``x64TestJsLea_flat_eq_check] do
-    let axs ← Lean.collectAxioms nm
-    let badAx := axs.filter fun a => !allowedStdAxioms.contains a
-    if !badAx.isEmpty then throwError "Disallowed axioms for {nm}: {badAx.toList}"
-    let some ci := env.find? nm | throwError "Missing {nm}"
-    if ci.isUnsafe then throwError "{nm} is unsafe"
+#eval checkEnvNoArmOrVll "X64TestJsLeaTest"
 
 end LeanQbeTest.T.X64TestJsLeaTest

@@ -1,7 +1,9 @@
 module
 
 import LeanQbe.T.Logic.FrameCalc.Std
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Logic.FrameCalc.Std
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # framecalc v2: a toy container through the public API only (gate G3)
@@ -105,8 +107,7 @@ open Lean Meta Elab Term in
 
 theorem toy_pair_repack (m : Mem 64) (a : BitVec 64) (h : pair a 1 2 m) : pair a 1 2 m := toy_repack
 
-#eval Lean.collectAxioms ``toy_pop3
-#eval Lean.collectAxioms ``toy_pair_open
-#eval Lean.collectAxioms ``toy_pair_repack
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``toy_pop3, ``toy_pair_open, ``toy_pair_repack]
 end FCToyTest

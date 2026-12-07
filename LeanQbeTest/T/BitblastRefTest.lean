@@ -7,6 +7,7 @@ meta import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 meta import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 public import LeanQbe.T.Examples.BvDecideBridge
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.BvDecideBridge
 
 /-!
@@ -731,19 +732,19 @@ theorem zero_axiom_reflection_smoke
 
 /-! ## 4. Single-Line `#print axioms` Audit (`<= std3`) -/
 
-#print axioms BVProg.parse_wordsToBytesLE
-#print axioms BVProg.unsat_of_bv_solve_words
-#print axioms Aig.evalLit_extend
-#print axioms Aig.pushNode_evalLit
-#print axioms SliceDenotes.extend
-#print axioms Tseitin.tseitin_sound
-#print axioms Tseitin.tseitin_sound_of_clauses
-#print axioms Tseitin.validDimacs_tseitin
-#print axioms Tseitin.parseDimacs_encodeDimacs_tseitin
-#print axioms kernel_rfl_small
-#print axioms kernel_rfl_wide_dep
-#print axioms kernel_rfl_120
-#print axioms kernel_rfl_200
-#print axioms zero_axiom_reflection_smoke
+#assert_std3 BVProg.parse_wordsToBytesLE
+#assert_std3 BVProg.unsat_of_bv_solve_words
+#assert_std3 Aig.evalLit_extend
+#assert_std3 Aig.pushNode_evalLit
+#assert_std3 SliceDenotes.extend
+#assert_std3 Tseitin.tseitin_sound
+#assert_std3 Tseitin.tseitin_sound_of_clauses
+#assert_std3 Tseitin.validDimacs_tseitin
+#assert_std3 Tseitin.parseDimacs_encodeDimacs_tseitin
+#assert_std3 kernel_rfl_small
+#assert_std3 kernel_rfl_wide_dep
+#assert_std3 kernel_rfl_120
+#assert_std3 kernel_rfl_200
+#assert_std3 zero_axiom_reflection_smoke
 
 end LeanQbeTest.T.BitblastRefTest

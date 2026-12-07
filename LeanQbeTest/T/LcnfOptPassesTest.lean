@@ -5,6 +5,7 @@ meta import LeanQbe.T.LeanLCNF.Passes.Pipeline
 import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.Coverage
 
 /-!
@@ -322,16 +323,16 @@ theorem concreteOptMod_opt_sound {fuel : Nat} {n : Nat} {shared : Bool} {out : P
 
 /-! ## 5. Logical Foundations Audit (`#print axioms`, `<= std3`) -/
 
-#print axioms LeanQbe.T.LeanLCNF.Passes.elimDead_sound
-#print axioms LeanQbe.T.LeanLCNF.Passes.simpValue_sound
-#print axioms LeanQbe.T.LeanLCNF.Passes.cse_sound
-#print axioms LeanQbe.T.LeanLCNF.Passes.reduceJpArity_sound
-#print axioms LeanQbe.T.LeanLCNF.Passes.optLcCode_sound
-#print axioms LeanQbe.T.LeanLCNF.Passes.optLcModule_PModuleOk
-#print axioms LeanQbe.T.LeanLCNF.Passes.optLcModule_PModuleOkIdx
-#print axioms LeanQbe.T.LeanLCNF.Passes.optLcModule_PEval_sound
-#print axioms LeanQbe.T.LeanLCNF.Passes.optLcModule_PEval_sound_idx
-#print axioms concreteOptMod_opt_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.elimDead_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.simpValue_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.cse_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.reduceJpArity_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.optLcCode_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.optLcModule_PModuleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.optLcModule_PModuleOkIdx
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.optLcModule_PEval_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Passes.optLcModule_PEval_sound_idx
+#assert_std3 concreteOptMod_opt_sound
 
 end LeanQbeTest.T.LcnfOptPassesTest
 

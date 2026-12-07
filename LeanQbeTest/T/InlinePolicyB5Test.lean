@@ -2,6 +2,9 @@ module
 
 import LeanQbe.T.MainInline
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # `InlinePolicy` Threshold, Exclusion, and Soundness Tests
@@ -335,24 +338,24 @@ theorem cap_b5_supp :
 
 /-! ## 7. Axiom Audit -/
 
-#print axioms LeanQbe.T.Module.optInlinePolicy_wf
-#print axioms LeanQbe.T.Module.optInlinePolicy_spec
-#print axioms LeanQbe.T.Module.optInlinePolicy_callsOk
-#print axioms LeanQbe.T.Module.optInlinePolicy_acyclic
-#print axioms LeanQbe.T.Module.optInlinePolicy_supportsSource
-#print axioms leafPol_leaf_only
-#print axioms ssPol_single_only
-#print axioms capPol_caller_cap
-#print axioms oolPol_excludes_ool
-#print axioms loopSitePol_filters
-#print axioms dupPol_filters
-#print axioms b5_params
-#print axioms cap_wf
-#print axioms cap_spec
-#print axioms cap_calls
-#print axioms cap_acyc
-#print axioms cap_supp
-#print axioms cap_b5_wf
-#print axioms cap_b5_supp
+#assert_std3 LeanQbe.T.Module.optInlinePolicy_wf
+#assert_std3 LeanQbe.T.Module.optInlinePolicy_spec
+#assert_std3 LeanQbe.T.Module.optInlinePolicy_callsOk
+#assert_std3 LeanQbe.T.Module.optInlinePolicy_acyclic
+#assert_std3 LeanQbe.T.Module.optInlinePolicy_supportsSource
+#assert_std3 leafPol_leaf_only
+#assert_std3 ssPol_single_only
+#assert_std3 capPol_caller_cap
+#assert_std3 oolPol_excludes_ool
+#assert_std3 loopSitePol_filters
+#assert_std3 dupPol_filters
+#assert_std3 b5_params
+#assert_std3 cap_wf
+#assert_std3 cap_spec
+#assert_std3 cap_calls
+#assert_std3 cap_acyc
+#assert_std3 cap_supp
+#assert_std3 cap_b5_wf
+#assert_std3 cap_b5_supp
 
 end LeanQbeTest.T.InlinePolicyB5Test

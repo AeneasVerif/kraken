@@ -63,6 +63,7 @@ mutual
     | f64
     | ptr (elem : QualType)
     | ref (elem : QualType)
+    | rvalRef (elem : QualType)
     | array (elem : QualType) (len : Option Nat)
     | named (path : List String) (isGlobal : Bool := false)
     | structTag (path : List String) (isGlobal : Bool := false)
@@ -73,6 +74,9 @@ mutual
     | optional (elem : QualType)
     | expected (ok : QualType) (err : QualType)
     | span (elem : QualType)
+    | uniquePtr (elem : QualType)
+    | boringArray (elem : QualType)
+    | inplaceVector (elem : QualType) (cap : Nat)
     | auto
     | nullptrTy
     deriving BEq, Inhabited
@@ -112,6 +116,14 @@ def QualType.isRef (qt : QualType) : Bool :=
   | .ref _ => true
   | _ => false
 
+def QualType.isRValRef (qt : QualType) : Bool :=
+  match qt.ty with
+  | .rvalRef _ => true
+  | _ => false
+
+def QualType.isAnyRef (qt : QualType) : Bool :=
+  qt.isRef || qt.isRValRef
+
 def QualType.isPtr (qt : QualType) : Bool :=
   match qt.ty with
   | .ptr _ => true
@@ -119,13 +131,13 @@ def QualType.isPtr (qt : QualType) : Bool :=
 
 def QualType.stripRef (qt : QualType) : QualType :=
   match qt.ty with
-  | .ref inner => inner
+  | .ref inner | .rvalRef inner => inner
   | _ => qt
 
 partial def QualType.hasAuto (qt : QualType) : Bool :=
   match qt.ty with
   | .auto => true
-  | .ptr inner | .ref inner => inner.hasAuto
+  | .ptr inner | .ref inner | .rvalRef inner => inner.hasAuto
   | _ => false
 
 /-- Surface C++0 expressions covering all Tier 1 features. -/
@@ -153,6 +165,7 @@ inductive CppExpr : Type
   | methodCall (obj : CppExpr) (method : String) (args : List CppExpr)
   | arrowMethodCall (ptr : CppExpr) (method : String) (args : List CppExpr)
   | ctorCall (ty : QualType) (args : List CppExpr)
+  | stdMove (e : CppExpr)
   | stdCall (fn : String) (tyArgs : List QualType) (args : List CppExpr)
   | optSome (elemTy? : Option QualType) (val : CppExpr)
   | optNone (elemTy? : Option QualType)
@@ -222,6 +235,7 @@ mutual
     | callStmt (lhs : List CppCallTarget) (fn : List String) (isGlobal : Bool := false)
         (args : List CppExpr)
     | ifStmt (cond : CppExpr) (thn : CppStmt) (els : Option CppStmt)
+    | ifConstexprStmt (cond : CppExpr) (thn : CppStmt) (els : Option CppStmt)
     | whileStmt (cond : CppExpr) (body : CppStmt)
     | doWhileStmt (body : CppStmt) (cond : CppExpr)
     | forStmt (init : Option CppStmt) (cond : Option CppExpr)
@@ -288,7 +302,21 @@ structure MethodDecl : Type where
   isConst : Bool := false
   isStatic : Bool := false
   isInline : Bool := false
+  isConstexpr : Bool := false
+  isDeleted : Bool := false
   pragmas : List C0Pragma := []
+  deriving BEq, Inhabited
+
+/-- Copy or move assignment operator `Cls & operator=(...)` inside or outside a class. -/
+structure AssignOpDecl : Type where
+  className : String
+  retTy : QualType
+  param : ParamDecl
+  body : Option (List CppStmt) := none
+  access : Access := .public_
+  isInline : Bool := true
+  isDeleted : Bool := false
+  isDefaulted : Bool := false
   deriving BEq, Inhabited
 
 /-- Free or member operator overload declaration/definition. -/
@@ -314,22 +342,6 @@ structure ConstexprDecl : Type where
   isStatic : Bool := false
   deriving BEq, Inhabited
 
-/-- `class`, `struct`, or `union` declaration/definition. -/
-structure ClassDecl : Type where
-  name : String
-  isClass : Bool
-  isUnion : Bool := false
-  fields : List CppFieldDecl := []
-  fieldDefaults : List (String × CppExpr) := []
-  ctors : List CtorDecl := []
-  dtor : Option DtorDecl := none
-  methods : List MethodDecl := []
-  operators : List OperatorDecl := []
-  consts : List ConstexprDecl := []
-  typeAliases : List (String × QualType) := []
-  isForwardDecl : Bool := false
-  deriving BEq, Inhabited
-
 /-- Single enumerator item inside an `enum` or `enum class`. -/
 structure EnumItem : Type where
   name : String
@@ -352,6 +364,8 @@ structure FnDecl : Type where
   isInline : Bool := false
   isExternC : Bool := false
   isConstMethod : Bool := false
+  isConstexpr : Bool := false
+  isDeleted : Bool := false
   retTy : QualType
   params : List ParamDecl
   body : Option (List CppStmt) := none
@@ -367,23 +381,47 @@ structure CppConstTableDecl : Type where
   strInit : Option String := none
   deriving BEq, Inhabited
 
-/-- Top-level or namespace-scoped C++0 declaration. -/
-inductive CppDecl : Type
-  | namespaceDecl (path : List String) (decls : List CppDecl)
-  | externCDecl (decls : List CppDecl)
-  | usingDecl (u : UsingDecl)
-  | typedefDecl (name : String) (ty : QualType)
-  | classDecl (cd : ClassDecl)
-  | enumDecl (ed : EnumClassDecl)
-  | constexprDecl (cd : ConstexprDecl)
-  | fnDecl (fd : FnDecl)
-  | operatorDecl (od : OperatorDecl)
-  | outOfLineCtor (qualClass : List String) (ctor : CtorDecl)
-  | outOfLineDtor (qualClass : List String) (dtor : DtorDecl)
-  | constTable (td : CppConstTableDecl)
-  | staticAssert (cond : CppExpr) (msg : String)
-  | pragma (p : C0Pragma)
-  deriving BEq, Inhabited
+mutual
+  /-- `class`, `struct`, or `union` declaration/definition. -/
+  structure ClassDecl : Type where
+    name : String
+    isClass : Bool
+    isUnion : Bool := false
+    baseClass : Option (Bool × List String) := none
+    inheritBaseCtors : List (Bool × List String) := []
+    fields : List CppFieldDecl := []
+    fieldDefaults : List (String × CppExpr) := []
+    ctors : List CtorDecl := []
+    dtor : Option DtorDecl := none
+    methods : List MethodDecl := []
+    assignOps : List AssignOpDecl := []
+    operators : List OperatorDecl := []
+    consts : List ConstexprDecl := []
+    typeAliases : List (String × QualType) := []
+    nestedDecls : List CppDecl := []
+    staticAsserts : List (CppExpr × String) := []
+    isForwardDecl : Bool := false
+    deriving BEq, Inhabited
+
+  /-- Top-level or namespace-scoped C++0 declaration. -/
+  inductive CppDecl : Type
+    | namespaceDecl (path : List String) (decls : List CppDecl)
+    | externCDecl (decls : List CppDecl)
+    | usingDecl (u : UsingDecl)
+    | typedefDecl (name : String) (ty : QualType)
+    | classDecl (cd : ClassDecl)
+    | enumDecl (ed : EnumClassDecl)
+    | constexprDecl (cd : ConstexprDecl)
+    | fnDecl (fd : FnDecl)
+    | operatorDecl (od : OperatorDecl)
+    | outOfLineCtor (qualClass : List String) (ctor : CtorDecl)
+    | outOfLineDtor (qualClass : List String) (dtor : DtorDecl)
+    | outOfLineAssignOp (qualClass : List String) (aop : AssignOpDecl)
+    | constTable (td : CppConstTableDecl)
+    | staticAssert (cond : CppExpr) (msg : String)
+    | pragma (p : C0Pragma)
+    deriving BEq, Inhabited
+end
 
 /-- Parsed C++0 translation unit. -/
 structure CppUnit : Type where
@@ -394,8 +432,8 @@ section ReprInstances
 open LeanQbe.T.Frontend.C0.Cpp
 deriving instance Repr for QualType, CppType, CppFieldDecl, CppExpr, CppLVal, CppInitVal,
   CppCallTarget, StructBindVar, UsingDecl, CppSwitchArm, CppStmt, ParamDecl, MemberInit,
-  CtorDecl, DtorDecl, MethodDecl, OperatorDecl, ConstexprDecl, ClassDecl, EnumItem,
-  EnumClassDecl, FnDecl, CppConstTableDecl, CppDecl, CppUnit
+  CtorDecl, DtorDecl, MethodDecl, AssignOpDecl, OperatorDecl, ConstexprDecl, EnumItem,
+  EnumClassDecl, FnDecl, CppConstTableDecl, ClassDecl, CppDecl, CppUnit
 end ReprInstances
 
 end LeanQbe.T.Frontend.C0.Cpp

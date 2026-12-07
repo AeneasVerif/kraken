@@ -576,8 +576,8 @@ private theorem ret_step_var {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr
             | true => rfl
             | false =>
               exact absurd (hno vy (RcCtx.get?_mem hgety).1 hvyno) (by simp [hvy_nr])
-          · exact absurd h2.1 (fun h => htag h)
-          · exact absurd h2'.1 (fun h => hnnr (h ▸ rfl))
+          · exact absurd h2.1 htag
+          · exact absurd (h2'.1 ▸ rfl) hnnr
           · exact h3.2
         obtain ⟨bv, hw_bv, hno_bv, _⟩ := hnorc_y hvy_ns
         exact ⟨bv, hw_bv, hno_bv hvy_no⟩

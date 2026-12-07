@@ -22,6 +22,7 @@ meta import LeanQbe.T.Examples.LratBytes.Ref.Format
 meta import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 meta import LeanQbe.T.Examples.Native.Collatz
 meta import LeanQbe.T.Notation
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Fuel-Free Base-0 `FastInterp` Entry & Solver Bridge Test Suite (`FastInterpEntryTest`)
@@ -498,78 +499,62 @@ private theorem multiLen4_spec4At :
 
 /-! ## 5. Single-Line Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.FastInterp.VM.stepSafe_mem_size
-#print axioms LeanQbe.T.FastInterp.Spec6At.ofAllAddrs
-#print axioms LeanQbe.T.FastInterp.compile_closed
-#print axioms LeanQbe.T.FastInterp.runSafe_irrel
-#print axioms LeanQbe.T.FastInterp.runSafe_mem_size
-#print axioms LeanQbe.T.FastInterp.VerifiedProg.ofSpec
-#print axioms LeanQbe.T.FastInterp.VerifiedProg.fuse
-#print axioms LeanQbe.T.FastInterp.verifiedProg_halts
-#print axioms LeanQbe.T.FastInterp.verifiedProg_sound
-#print axioms LeanQbe.T.FastInterp.ofSpec_halts
-#print axioms LeanQbe.T.FastInterp.ofSpec_sound
-#print axioms LeanQbe.T.FastInterp.ofSpec_findFn
-#print axioms LeanQbe.T.FastInterp.ofSpec_entryInfo
-#print axioms LeanQbe.T.FastInterp.fuse_findFn
-#print axioms LeanQbe.T.FastInterp.fuse_entryInfo
-#print axioms LeanQbe.T.FastInterp.fuseWith_entryInfo
-#print axioms LeanQbe.T.FastInterp.runFastInterpWith_sound
-#print axioms LeanQbe.T.FastInterp.runFastInterpRc_post
-#print axioms LeanQbe.T.FastInterp.runFastInterp_post
-#print axioms LeanQbe.T.FastInterp.runFastInterp_eq_expected
-#print axioms LeanQbe.T.FastInterp.byteArray_refines_at0
-#print axioms LeanQbe.T.FastInterp.Spec4At.toSpecAt
-#print axioms LeanQbe.T.FastInterp.Spec6At.toSpecAt
-#print axioms LeanQbe.T.FastInterp.VerifiedModProp.ofCompile
-#print axioms LeanQbe.T.FastInterp.VerifiedModProp.fuse
-#print axioms LeanQbe.T.FastInterp.VerifiedMod.progAt
-#print axioms LeanQbe.T.FastInterp.VerifiedProgAt.fuse
-#print axioms LeanQbe.T.FastInterp.verifiedProgAt_halts
-#print axioms LeanQbe.T.FastInterp.verifiedProgAt_sound
-#print axioms LeanQbe.T.FastInterp.runVerifiedWith_sound
-#print axioms LeanQbe.T.FastInterp.runVerifiedRc_post
-#print axioms LeanQbe.T.FastInterp.runVerifiedPackedWith_eq
-#print axioms LeanQbe.T.FastInterp.runVerifiedPackedWith_sound
-#print axioms LeanQbe.T.FastInterp.runVerifiedPackedRc_post
 
-#print axioms LeanQbe.T.FastInterp.runFastInterpWith_eq_detOutcome
-#print axioms LeanQbe.T.FastInterp.runFastInterp_eq_detOutcome
-#print axioms LeanQbe.T.FastInterp.runFastInterp_eq_detOutcome_of_spec
-#print axioms LeanQbe.T.FastInterp.runFastInterp_out_eq_detOutcome
-#print axioms LeanQbe.T.FastInterp.runFastInterpWith_wp_unique
-#print axioms LeanQbe.T.FastInterp.runFastInterp_eq_detOutcome_mono_mod
-#print axioms LeanQbe.T.FastInterp.runFastInterp_inner_frame_detOutcome
-#print axioms LeanQbe.T.FastInterp.Spec6At.ofQbeCallSpec
-#print axioms LeanQbe.T.FastInterp.runFastInterp_qbeCallSpec_post
-#print axioms LeanQbe.T.FastInterp.runFastInterp_eq_interpFlatCallBA_of_func
 
-#print axioms LeanQbe.T.Examples.FastInterp.lratBytes_spec6At
-#print axioms LeanQbe.T.Examples.FastInterp.lratBytes_runFastInterpRc_exact
-#print axioms LeanQbe.T.Examples.FastInterp.lratBytes_runFastInterpRc_unsat
-#print axioms LeanQbe.T.Examples.FastInterp.lratBytes_runFastInterpRc_encoded_unsat
-#print axioms LeanQbe.T.Examples.FastInterp.lratBytes_runFastInterpRc_eq_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.ariscaFi_spec6At
-#print axioms LeanQbe.T.Examples.FastInterp.ariscaFi_runFastInterpRc_sound
-#print axioms LeanQbe.T.Examples.FastInterp.ariscaFi_runFastInterpRc_eq_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.cecFi_spec6At
-#print axioms LeanQbe.T.Examples.FastInterp.cecFi_runFastInterpRc_sound
-#print axioms LeanQbe.T.Examples.FastInterp.cecFi_runFastInterpRc_eq_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.cecFdFi_spec6At
-#print axioms LeanQbe.T.Examples.FastInterp.cecFdFi_runFastInterpRc_sound
-#print axioms LeanQbe.T.Examples.FastInterp.cecFdFi_runFastInterpRc_eq_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFi_spec6At
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFi_runFastInterpRc_unsat
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFi_runFastInterpWith_unsat
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFi_runFastInterpRc_eq_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFiDual_spec6At
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFiDual_runFastInterpRc_sound
-#print axioms LeanQbe.T.Examples.FastInterp.bvFi_spec6At_pkg
-#print axioms LeanQbe.T.Examples.FastInterp.bvFi_spec6At
-#print axioms LeanQbe.T.Examples.FastInterp.bvFi_runFastInterpRc_unsat
-#print axioms LeanQbe.T.Examples.FastInterp.bvFi_runFastInterpRc_eq_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.bvAriscaFi_spec6At
-#print axioms LeanQbe.T.Examples.FastInterp.bvAriscaFi_runFastInterpRc_unsat
-#print axioms LeanQbe.T.Examples.FastInterp.bvAriscaFi_runFastInterpRc_eq_detOutcome
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.FastInterp.VM.stepSafe_mem_size, ``LeanQbe.T.FastInterp.Spec6At.ofAllAddrs,
+  ``LeanQbe.T.FastInterp.compile_closed, ``LeanQbe.T.FastInterp.runSafe_irrel,
+  ``LeanQbe.T.FastInterp.runSafe_mem_size, ``LeanQbe.T.FastInterp.VerifiedProg.ofSpec,
+  ``LeanQbe.T.FastInterp.VerifiedProg.fuse, ``LeanQbe.T.FastInterp.verifiedProg_halts,
+  ``LeanQbe.T.FastInterp.verifiedProg_sound, ``LeanQbe.T.FastInterp.ofSpec_halts,
+  ``LeanQbe.T.FastInterp.ofSpec_sound, ``LeanQbe.T.FastInterp.ofSpec_findFn,
+  ``LeanQbe.T.FastInterp.ofSpec_entryInfo, ``LeanQbe.T.FastInterp.fuse_findFn,
+  ``LeanQbe.T.FastInterp.fuse_entryInfo, ``LeanQbe.T.FastInterp.fuseWith_entryInfo,
+  ``LeanQbe.T.FastInterp.runFastInterpWith_sound, ``LeanQbe.T.FastInterp.runFastInterpRc_post,
+  ``LeanQbe.T.FastInterp.runFastInterp_post, ``LeanQbe.T.FastInterp.runFastInterp_eq_expected,
+  ``LeanQbe.T.FastInterp.byteArray_refines_at0, ``LeanQbe.T.FastInterp.Spec4At.toSpecAt,
+  ``LeanQbe.T.FastInterp.Spec6At.toSpecAt, ``LeanQbe.T.FastInterp.VerifiedModProp.ofCompile,
+  ``LeanQbe.T.FastInterp.VerifiedModProp.fuse, ``LeanQbe.T.FastInterp.VerifiedMod.progAt,
+  ``LeanQbe.T.FastInterp.VerifiedProgAt.fuse, ``LeanQbe.T.FastInterp.verifiedProgAt_halts,
+  ``LeanQbe.T.FastInterp.verifiedProgAt_sound, ``LeanQbe.T.FastInterp.runVerifiedWith_sound,
+  ``LeanQbe.T.FastInterp.runVerifiedRc_post, ``LeanQbe.T.FastInterp.runVerifiedPackedWith_eq,
+  ``LeanQbe.T.FastInterp.runVerifiedPackedWith_sound,
+  ``LeanQbe.T.FastInterp.runVerifiedPackedRc_post,
+  ``LeanQbe.T.FastInterp.runFastInterpWith_eq_detOutcome,
+  ``LeanQbe.T.FastInterp.runFastInterp_eq_detOutcome,
+  ``LeanQbe.T.FastInterp.runFastInterp_eq_detOutcome_of_spec,
+  ``LeanQbe.T.FastInterp.runFastInterp_out_eq_detOutcome,
+  ``LeanQbe.T.FastInterp.runFastInterpWith_wp_unique,
+  ``LeanQbe.T.FastInterp.runFastInterp_eq_detOutcome_mono_mod,
+  ``LeanQbe.T.FastInterp.runFastInterp_inner_frame_detOutcome,
+  ``LeanQbe.T.FastInterp.Spec6At.ofQbeCallSpec,
+  ``LeanQbe.T.FastInterp.runFastInterp_qbeCallSpec_post,
+  ``LeanQbe.T.FastInterp.runFastInterp_eq_interpFlatCallBA_of_func,
+  ``LeanQbe.T.Examples.FastInterp.lratBytes_spec6At,
+  ``LeanQbe.T.Examples.FastInterp.lratBytes_runFastInterpRc_exact,
+  ``LeanQbe.T.Examples.FastInterp.lratBytes_runFastInterpRc_unsat,
+  ``LeanQbe.T.Examples.FastInterp.lratBytes_runFastInterpRc_encoded_unsat,
+  ``LeanQbe.T.Examples.FastInterp.lratBytes_runFastInterpRc_eq_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.ariscaFi_spec6At,
+  ``LeanQbe.T.Examples.FastInterp.ariscaFi_runFastInterpRc_sound,
+  ``LeanQbe.T.Examples.FastInterp.ariscaFi_runFastInterpRc_eq_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.cecFi_spec6At,
+  ``LeanQbe.T.Examples.FastInterp.cecFi_runFastInterpRc_sound,
+  ``LeanQbe.T.Examples.FastInterp.cecFi_runFastInterpRc_eq_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.cecFdFi_spec6At,
+  ``LeanQbe.T.Examples.FastInterp.cecFdFi_runFastInterpRc_sound,
+  ``LeanQbe.T.Examples.FastInterp.cecFdFi_runFastInterpRc_eq_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.kissatFi_spec6At,
+  ``LeanQbe.T.Examples.FastInterp.kissatFi_runFastInterpRc_unsat,
+  ``LeanQbe.T.Examples.FastInterp.kissatFi_runFastInterpWith_unsat,
+  ``LeanQbe.T.Examples.FastInterp.kissatFi_runFastInterpRc_eq_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.kissatFiDual_spec6At,
+  ``LeanQbe.T.Examples.FastInterp.kissatFiDual_runFastInterpRc_sound,
+  ``LeanQbe.T.Examples.FastInterp.bvFi_spec6At_pkg, ``LeanQbe.T.Examples.FastInterp.bvFi_spec6At,
+  ``LeanQbe.T.Examples.FastInterp.bvFi_runFastInterpRc_unsat,
+  ``LeanQbe.T.Examples.FastInterp.bvFi_runFastInterpRc_eq_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.bvAriscaFi_spec6At,
+  ``LeanQbe.T.Examples.FastInterp.bvAriscaFi_runFastInterpRc_unsat,
+  ``LeanQbe.T.Examples.FastInterp.bvAriscaFi_runFastInterpRc_eq_detOutcome]
 end LeanQbeTest.T.FastInterpEntryTest

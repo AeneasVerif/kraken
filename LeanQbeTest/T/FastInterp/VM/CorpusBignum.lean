@@ -14,6 +14,7 @@ import LeanQbe.T.FastInterp.FrameLemmas
 import LeanQbe.T.FastInterp.VMLemmas
 import LeanQbe.T.Examples.BignumProg
 import LeanQbeTest.T.FastInterp.BsHarness
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Compile
@@ -269,13 +270,13 @@ private theorem mul4x4_halts :
 
 /-! ## 4. Axiom Cleanliness Check (`<= std3`) -/
 
-#print axioms LeanQbe.T.FastInterp.vm_refines
-#print axioms LeanQbe.T.FastInterp.stepSafe_eq_dstep
-#print axioms LeanQbe.T.FastInterp.stepSafe_sim
-#print axioms LeanQbe.T.FastInterp.Frame.initRegs_eq_zeroBytes
-#print axioms LeanQbe.T.FastInterp.Frame.get_set_same
-#print axioms LeanQbe.T.FastInterp.Frame.get_set_other
-#print axioms LeanQbe.T.FastInterp.VM.runSafeLoop
-#print axioms LeanQbe.T.FastInterp.stateRel_of_init
+#assert_std3 LeanQbe.T.FastInterp.vm_refines
+#assert_std3 LeanQbe.T.FastInterp.stepSafe_eq_dstep
+#assert_std3 LeanQbe.T.FastInterp.stepSafe_sim
+#assert_std3 LeanQbe.T.FastInterp.Frame.initRegs_eq_zeroBytes
+#assert_std3 LeanQbe.T.FastInterp.Frame.get_set_same
+#assert_std3 LeanQbe.T.FastInterp.Frame.get_set_other
+#assert_std3 LeanQbe.T.FastInterp.VM.runSafeLoop
+#assert_std3 LeanQbe.T.FastInterp.stateRel_of_init
 
 end LeanQbeTest.T.FastInterp.VM.CorpusBignum

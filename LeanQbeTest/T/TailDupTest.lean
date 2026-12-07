@@ -9,11 +9,13 @@ import LeanQbe.T.MainLemmas
 import LeanQbe.T.Spill
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbeTest.T.RegaLitmusTarget
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.TailDup
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbeTest.T.RegaLitmusTarget
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Targeted Unit, Soundness, `RegaLitmus`, `Kissat.Plain`, & Axiom Tests for `TailDup`
@@ -687,32 +689,22 @@ theorem badSpecPlan_rejected :
 
 /-! ## 6. Axiom Audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.Func.tailDupWithPlan_wf
-#print axioms LeanQbe.T.Func.tailDupWithPlan_spec
-#print axioms LeanQbe.T.Func.tailDupWithPlan_callsOk
-#print axioms LeanQbe.T.Func.tailDupOnce_wf
-#print axioms LeanQbe.T.Func.tailDupOnce_spec
-#print axioms LeanQbe.T.Func.tailDupOnce_callsOk
-#print axioms LeanQbe.T.Func.constSpecWithPlan_wf
-#print axioms LeanQbe.T.Func.constSpecWithPlan_spec
-#print axioms LeanQbe.T.Func.constSpecWithPlan_callsOk
-#print axioms LeanQbe.T.Func.constSpecOnce_wf
-#print axioms LeanQbe.T.Func.constSpecOnce_spec
-#print axioms LeanQbe.T.Func.constSpecOnce_callsOk
-#print axioms LeanQbe.T.Func.constSpecLoop_wf
-#print axioms LeanQbe.T.Func.constSpecLoop_spec
-#print axioms LeanQbe.T.Func.constSpecLoop_callsOk
-#print axioms LeanQbe.T.Func.tailDup_wf
-#print axioms LeanQbe.T.Func.tailDup_spec
-#print axioms LeanQbe.T.tailDup_wp
-#print axioms LeanQbe.T.Func.tailDup_callsOk
-#print axioms LeanQbe.T.Fn.tailDup_wf
-#print axioms LeanQbe.T.Fn.tailDup_spec
-#print axioms LeanQbe.T.Fn.tailDup_callsOk
-#print axioms LeanQbeTest.T.TailDupTest.retJoinTrampoline_td_wp
-#print axioms LeanQbeTest.T.TailDupTest.loopLatchTrampoline_td_wp
-#print axioms LeanQbeTest.T.TailDupTest.ttsimJoinLoop_td_wp
-#print axioms LeanQbeTest.T.TailDupTest.retJoinTrampoline_td_callsOk
-#print axioms LeanQbeTest.T.TailDupTest.bitsConstJoin_td_callsOk
+#assert_std3 LeanQbe.T.Func.tailDupWithPlan_wf
+#assert_std3 LeanQbe.T.Func.tailDupWithPlan_spec
+#assert_std3 LeanQbe.T.Func.tailDupWithPlan_callsOk
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Func.tailDupOnce_wf, ``LeanQbe.T.Func.tailDupOnce_spec,
+  ``LeanQbe.T.Func.tailDupOnce_callsOk, ``LeanQbe.T.Func.constSpecWithPlan_wf,
+  ``LeanQbe.T.Func.constSpecWithPlan_spec, ``LeanQbe.T.Func.constSpecWithPlan_callsOk,
+  ``LeanQbe.T.Func.constSpecOnce_wf, ``LeanQbe.T.Func.constSpecOnce_spec,
+  ``LeanQbe.T.Func.constSpecOnce_callsOk, ``LeanQbe.T.Func.constSpecLoop_wf,
+  ``LeanQbe.T.Func.constSpecLoop_spec, ``LeanQbe.T.Func.constSpecLoop_callsOk,
+  ``LeanQbe.T.Func.tailDup_wf, ``LeanQbe.T.Func.tailDup_spec, ``LeanQbe.T.tailDup_wp,
+  ``LeanQbe.T.Func.tailDup_callsOk, ``LeanQbe.T.Fn.tailDup_wf, ``LeanQbe.T.Fn.tailDup_spec,
+  ``LeanQbe.T.Fn.tailDup_callsOk, ``LeanQbeTest.T.TailDupTest.retJoinTrampoline_td_wp,
+  ``LeanQbeTest.T.TailDupTest.loopLatchTrampoline_td_wp,
+  ``LeanQbeTest.T.TailDupTest.ttsimJoinLoop_td_wp,
+  ``LeanQbeTest.T.TailDupTest.retJoinTrampoline_td_callsOk,
+  ``LeanQbeTest.T.TailDupTest.bitsConstJoin_td_callsOk]
 
 end LeanQbeTest.T.TailDupTest

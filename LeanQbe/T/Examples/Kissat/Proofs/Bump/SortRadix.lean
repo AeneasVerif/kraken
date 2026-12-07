@@ -118,7 +118,8 @@ private theorem sort_radix_finish {Q : Post []} {hp n : BitVec 64} {h : FullHdr}
        hpm_end, htl3, hcov_end⟩ hm3'
 
 private theorem sort_radix_pack_hibits_wp {Γ : Env} {Q : Post []} {X : XPost}
-    {hp n : BitVec 64} {h : FullHdr} {qs ana : List (BitVec 32)} {rk0 : List (BitVec 64)}
+    {hp n : BitVec 64} {q0 : BitVec 32} {h : FullHdr} {qs ana : List (BitVec 32)}
+    {rk0 : List (BitVec 64)}
     {Frame : Mem 64 → Prop} {m : Mem 64} {next : Tup Val [i64, i64] → Expr Val Cont []}
     (hn_cv : n.toNat ≤ h.cur_vars.toNat) (hcv_qs : h.cur_vars.toNat ≤ qs.length)
     (hn_ana : n.toNat ≤ ana.length) (hqs_lt : qs.length < 2 ^ 62)
@@ -143,7 +144,9 @@ private theorem sort_radix_pack_hibits_wp {Γ : Env} {Q : Post []} {X : XPost}
                    args := (.var h.work_stk1, .var p_2.fst, ()) } fun p_3 =>
            .load i32 (.var p_3.fst) fun ld =>
            .group (sig := [[i32]]) (fun _Js_1 => .cons (fun p_4 =>
-             .let_ { sig := [i32], code := .zext 32 64, args := (.var p_4.fst, ()) } fun p_5 =>
+             .let_ { sig := [i32, i32], code := .xor i32,
+                     args := (.var p_4.fst, .var q0, ()) } fun p_x =>
+             .let_ { sig := [i32], code := .zext 32 64, args := (.var p_x.fst, ()) } fun p_5 =>
              .let_ { sig := [i64, i64], code := .or i64,
                      args := (.var p.fst, .var p_5.fst, ()) } fun p_6 =>
              .let_ { sig := [i64, i64], code := .mul i64,
@@ -517,12 +520,12 @@ private theorem sort_radix_scatter_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n
                 by rw [hsl]; cases sir <;> rfl,
                 hcl6, hpm_d.trans hpm_s, by framecalc⟩
 
-/-- FrameCalc WP proof for the `64 ≤ n ∧ 512 ≤ h.scratch_cap` LSD radix-sort branch of
+/-- FrameCalc WP proof for the `24 ≤ n ∧ 512 ≤ h.scratch_cap` LSD radix-sort branch of
 `kissat_sort_bump_queue`. -/
 public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : BitVec 64}
     {h : FullHdr} {qs ana rp ws sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hok : SortBumpQueuePre h qs ana rp ws sb n)
-    (hn_ge64 : 64 ≤ n.toNat) (hcap : 512 ≤ h.scratch_cap.toNat)
+    (hn_ge24 : 24 ≤ n.toNat) (hcap : 512 ≤ h.scratch_cap.toNat)
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.q_stamp qs ⋆ array (t := i32) h.work_stk1 ana ⋆
       array (t := i32) h.repr rp ⋆ array (t := i32) h.wsort ws ⋆
       array (t := i32) h.scratch_buf sb ⋆ R) m)
@@ -550,6 +553,12 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
   have hcnt0_len : cnt0.length = 256 := List.length_take_of_le hsb_ge
   have hn_rk0 : n.toNat ≤ rk0.length := by have := hok.n2_le_rp; omega
   have hn_ws0 : n.toNat ≤ ws0.length := by have := hok.n2_le_ws; omega
+  have h0_ana : 0 < ana.length := by omega
+  have ha0_cv : (ana[0]'h0_ana).toNat < h.cur_vars.toNat := by
+    have h1 := hcov0 0 (by omega)
+    rwa [List.getElem?_eq_getElem h0_ana, Option.getD_some] at h1
+  have ha0_qs : ((ana[0]'h0_ana).setWidth 64).toNat < qs.length := by
+    rw [bv32_setWidth64_toNat]; omega
   rw [array32_eq_array64_pack h.repr rp hok.rp_even (by omega),
     array32_eq_array64_pack h.wsort ws hok.ws_even (by omega),
     array32_cnt256_focus h.scratch_buf sb hsb_ge] at hm
@@ -557,9 +566,15 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
   sym =>
     fsteps_nogrp
     ftactic =>
-      dsimp only
-      refine sort_radix_pack_hibits_wp hn_cv hcv_qs hn_ana hqs_lt hana_lt hn_rk0 (by omega)
-        hcov0 (by framecalc) fun rk1 hib m1 hrk1 hpk1 hm1 => ?_
+      refine wp_join_group (ts := [i32]) (fun (_, ()) m0 => m = m0) ?_
+        (fun Jq0 hJq0 => by
+          sym =>
+            fsteps_nogrp
+            ftactic => rfl)
+      rintro _ ⟨q0, ⟨⟩⟩ m0 rfl
+      rw [Blocks.get_here]; dsimp only
+      refine sort_radix_pack_hibits_wp (q0 := q0) hn_cv hcv_qs hn_ana hqs_lt hana_lt hn_rk0
+        (by omega) hcov0 (by framecalc) fun rk1 hib m1 hrk1 hpk1 hm1 => ?_
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -617,10 +632,42 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
               hana3 hcp3 htl3 hQ hm3'
           · intro Jex hJex
             sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hsh_lt : shift.toNat < 64 := by bv_omega
+                  have hshp8 : (shift + 8#64).toNat = shift.toNat + 8 := by bv_omega
+                  refine wp_join_group (ts := [i64, i64, i64])
+                    (fun (_ivo, s_arro, d_arro, ()) m_out =>
+                      ∃ (siro : Bool) (s_listo d_listo : List (BitVec 64))
+                        (cnto : List (BitVec 32)),
+                        s_arro = (if siro then h.repr else h.wsort) ∧
+                        d_arro = (if siro then h.wsort else h.repr) ∧
+                        s_listo.length = (if siro then rp.length / 2 else ws.length / 2) ∧
+                        d_listo.length = (if siro then ws.length / 2 else rp.length / 2) ∧
+                        cnto.length = 256 ∧
+                        (s_listo.take n.toNat).Perm (rk1.take n.toNat) ∧
+                        (Eq (h.At hp) ⋆ array (t := i32) h.q_stamp qs ⋆
+                          array (t := i32) h.work_stk1 ana ⋆
+                          array64 s_arro s_listo ⋆ array64 d_arro d_listo ⋆
+                          array (t := i32) h.scratch_buf cnto ⋆
+                          array (t := i32) (h.scratch_buf + 1024#64) (sb.drop 256) ⋆ R) m_out)
+                    ?_ ?_
+                  · intro _ ⟨_ivo, s_arro, d_arro, ⟨⟩⟩ m_out
+                      ⟨siro, s_listo, d_listo, cnto, hsao, hdao, hslo, hdlo, hclo, hpm_so, hm_out⟩
+                    rw [Blocks.get_here]; dsimp only
+                    have hshp8' : (shift + 8 : BitVec 64).toNat = shift.toNat + 8 := by bv_omega
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic => bv_omega
+                      · ftactic =>
+                          exact ⟨siro, s_listo, d_listo, cnto, hsao, hdao, hslo, hdlo, hclo,
+                            by bv_omega, by bv_omega,
+                            by rw [hshp8', Nat.add_mod_right]; exact hsh_m8,
+                            hpm_so, hm_out⟩
+                  · intro Jsk hJsk
+                    sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hsh_lt : shift.toNat < 64 := by bv_omega
-                          have hshp8 : (shift + 8#64).toNat = shift.toNat + 8 := by bv_omega
                           refine wp_loop_inv (ts := [i64])
                             (fun (b, ()) m3 => ∃ cnt3 : List (BitVec 32),
                               cnt3.length = 256 ∧ b.toNat ≤ 256 ∧
@@ -735,16 +782,11 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
                                               ⟨sir', s_list', d_list', cnt', hsa', hda',
                                                 hsl', hdl', hcl', hpm_s', hm_next⟩
                                             rw [Blocks.get_here]; dsimp only
-                                            have hshp8' : (shift + 8 : BitVec 64).toNat =
-                                                shift.toNat + 8 := by bv_omega
                                             sym =>
                                               fsteps_nogrp
-                                              · ftactic => bv_omega
-                                              · ftactic =>
-                                                  exact ⟨sir', s_list', d_list', cnt', hsa', hda',
-                                                    hsl', hdl', hcl', by bv_omega, by bv_omega,
-                                                    by rw [hshp8', Nat.add_mod_right]; exact hsh_m8,
-                                                    hpm_s', hm_next⟩
+                                              ftactic =>
+                                                exact ⟨sir', s_list', d_list', cnt', hsa', hda',
+                                                  hsl', hdl', hcl', hpm_s', hm_next⟩
                                           · intro Jsw hJsw
                                             sym =>
                                               fsteps_nogrp
@@ -759,7 +801,9 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
                                               · ftactic =>
                                                   exact ⟨sir, s_list, d_list, cnt4, hsa, hda, hsl,
                                                     hdl, hcl4, hpm_s, hm4⟩
-                      · ftactic => exact rfl
-                      · ftactic => exact rfl
+                      · ftactic =>
+                          exact ⟨sir, s_list, d_list, cnt2, hsa, hda, hsl, hdl, hcl, hpm_s, hm2⟩
+              · ftactic => exact rfl
+              · ftactic => exact rfl
 
 end LeanQbe.T.Examples.Kissat.Proofs.Bump

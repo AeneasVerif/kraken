@@ -1,6 +1,9 @@
 module
 
 public import LeanQbe.T.WPLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Eight Example Programs and Specifications in `LeanQbe.T`
@@ -355,5 +358,12 @@ theorem bitcast_v4i32_u128 :
       (fun (r, ()) => r = (0x0000000200000001, 0x0000000400000003)) := by
   simp only [OpCode.wp_bitcast]
   decide
+
+
+#assert_std3 add128_spec
+#assert_std3 wp_addLimbs
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``add256_spec, ``mac_spec, ``ult128_spec, ``umin_spec, ``mulByAdd_spec, ``qrStep_spec,
+  ``add_v8_split, ``blend_ult_min, ``vumin_spec, ``bitcast_v4i32_u128]
 
 end LeanQbe.T.Examples

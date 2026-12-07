@@ -1,6 +1,9 @@
 module
 
 public import LeanQbe.T.WPLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Smoke tests, mutual groups, memory/calls/exits, and relational opcode edge cases
@@ -645,5 +648,26 @@ theorem fcmp_ne_nan_unordered_true :
     (OpCode.fcmp .eq f32).wp (0x7fc00000#32, 0x3f800000#32, ()) (fun (r, ()) => r = false) := by
   simp only [OpCode.wp_fcmp, cast_eq]
   decide
+
+
+#assert_std3 evenOdd_correct
+#assert_std3 sumLanes_correct
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``tracer_correct, ``tracer_unmapped_false, ``partial_unmapped_store_false,
+  ``partial_unmapped_load_false, ``store_disjoint_load_preserves, ``caller_correct, ``spin_false,
+  ``udiv_zero_ub, ``sdiv_overflow_ub, ``udiv0_zero_eq, ``fadd_concrete, ``fadd_nan_forall,
+  ``fadd_v8_split, ``fadd_nonfloat_ub, ``fcmp_concrete, ``fcmp_uno_nan, ``uitofp_concrete,
+  ``fptoui_concrete, ``fptoui_nan_ub, ``fcvt_concrete, ``fcvt_nan_forall, ``ternlog_concrete,
+  ``ternlog_ite_eval, ``shufd_concrete, ``shufb_concrete, ``alignr_concrete, ``blendw_concrete,
+  ``sha256rnds2_concrete, ``sha256msg1_concrete, ``fshl_concrete, ``fshr_concrete,
+  ``bswap_concrete, ``smulw_concrete, ``opcode_decEq_test, ``opcode_decEq_same,
+  ``opcode_decEq_cmp_fcmp_bitcast, ``sha256rnds2_fips, ``sha256msg2_concrete,
+  ``scalar_int_ops_concrete, ``bit_manip_ops_concrete, ``div_rem_ops_edge_cases, ``urem_zero_ub,
+  ``srem_overflow_ub, ``sdiv0_overflow, ``nat_sqrt_eq_of_bounds,
+  ``fsub_fmul_fdiv_ffma_fsqrt_concrete, ``fsqrt_four_eq_two, ``fdiv_nan_forall,
+  ``fsqrt_nan_forall, ``fneg_fabs_fcmp_edge_cases, ``fptoui_neg_half, ``fptoui_neg_one_ub,
+  ``sitofp_concrete, ``fptosi_concrete, ``fptosi_overflow_ub, ``fcvt_edge_cases,
+  ``ext_trunc_wrong_direction_ub, ``load_bool_invalid_byte_ub, ``store_load_bool_roundtrip,
+  ``fcmp_ne_nan_unordered_true]
 
 end LeanQbe.T.Smoke

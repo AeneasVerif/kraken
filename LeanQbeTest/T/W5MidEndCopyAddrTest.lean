@@ -32,7 +32,7 @@ meta import LeanQbe.T.MainInline
 meta import LeanQbe.T.Opt
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.ElfLower
 meta import LeanQbe.T.Examples.Arisca.Src.Module
 
@@ -110,18 +110,18 @@ private def copyPoisonU32Loop : Func [i64, i64, i64] [i64] := fun _ _ (dst, src,
 private def fnCopyU32 : Fn := ⟨"w5_copy_u32", _, _, copyU32Loop⟩
 private def fnCopyPoisonU32 : Fn := ⟨"w5_copy_poison_u32", _, _, copyPoisonU32Loop⟩
 
-private def isX64Movups : Amd64.x64Target.toIsa.Directive → Bool
+private def isX64Movups : Amd64.x64Isa.Directive → Bool
   | .instr (.avx _ _ (.movups _ _)) => true
   | _ => false
 
 -- x86-64 default pipeline emits ≥ 4 `movups` (2 loads + 2 stores per 32B iter) and assembles ELF!
-#guard match Driver.compileFnFlatWith {} Amd64.x64Target.toIsa Amd64.x64LegalTarget fnCopyU32 with
+#guard match Driver.compileFnFlatWith {} Amd64.x64Isa Amd64.x64LegalTarget fnCopyU32 with
   | .ok ds =>
     (ds.filter isX64Movups).length ≥ 4 &&
     (Amd64.AsmV2.assembleDirectivesToElf64 [] ds true true).isOk
   | .error _ => false
 
-#guard match Driver.compileFnFlatWith {} Amd64.x64Target.toIsa Amd64.x64LegalTarget
+#guard match Driver.compileFnFlatWith {} Amd64.x64Isa Amd64.x64LegalTarget
     fnCopyPoisonU32 with
   | .ok ds =>
     (ds.filter isX64Movups).length ≥ 4 &&

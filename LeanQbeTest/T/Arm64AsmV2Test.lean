@@ -12,6 +12,7 @@ import LeanQbe.T.Driver
 import LeanQbe.T.Examples.Programs
 import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ArmXmlSpec
 meta import LeanQbe.T.Arm64.AsmV2.ArmMatchesKraken
@@ -24,6 +25,8 @@ meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Programs
 meta import LeanQbe.T.Examples.LratBytesProg
 meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.Common.StrUtil
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Clean-Slate Option 2 AArch64 Assembler (`AsmV2`) Tests & GAS/LLVM Differential Suite
@@ -387,8 +390,7 @@ private meta def all148RowSamples : List (String × Instr) :=
   , ("UMULH_64_dp_3src", ⟨.W64, .UMULH (r0 .W64) (r1 .W64) (r2 .W64)⟩)
   ]
 
-private meta def hasSubstr (s sub : String) : Bool :=
-  (s.splitOn sub).length > 1
+open LeanQbeTest.T.Common.StrUtil (strContains)
 
 private meta def runCmd (args : List String) : MetaM String := do
   let res ← IO.Process.output { cmd := "timeout", args := #["60"] ++ args.toArray }
@@ -447,7 +449,7 @@ private meta def diffCheckDirs (outDir : System.FilePath) (stem : String)
     throwError "{stem}: byte mismatch vs GAS ({blob.bytes.size}B vs {gb.size}B){firstDiff}"
   -- Verify `llvm-objdump` disassembles the entire `.text` object cleanly with 0 `<unknown>`.
   let dis ← runCmd ["llvm-objdump", "-d", "--triple=aarch64-linux-gnu", gasObj.toString]
-  if hasSubstr dis "<unknown>" || hasSubstr dis ".inst" then
+  if strContains dis "<unknown>" || strContains dis ".inst" then
     throwError "{stem}: llvm-objdump reported unknown instruction:\n{dis}"
   pure (nInsns, blob.bytes.size)
 
@@ -517,5 +519,12 @@ run_meta do
       s!"relax-padded lrat ({rInsns} insns, {rBytes}B) — 100% byte-exact vs GAS & 0 unknown")
   finally
     try IO.FS.removeDirAll outDir catch _ => pure ()
+
+
+#assert_std3 arm64_asmV2_blob_sound
+#assert_std3 arm64_asmV2_table_disjoint
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``arm64_asmV2_trap1_tbz_width, ``arm64_asmV2_trap2_ldrb_sbit, ``arm64_asmV2_trap3_logimm_w32,
+  ``arm64_asmV2_relax_choices_sound]
 
 end LeanQbeTest.T.Arm64AsmV2Test

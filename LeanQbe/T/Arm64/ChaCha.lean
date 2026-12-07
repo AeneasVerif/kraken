@@ -2,10 +2,10 @@ module
 
 public import LeanQbe.T.Arm64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
-public import LeanQbe.T.MainSplice
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainSplice
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.ChaCha
 
 /-!
@@ -22,26 +22,31 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Examples.ChaCha LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64 Kraken
 
-splice_module_hints chacha20Hints (armTarget.toIsa) armLegalTarget chacha20Module.fns
+open scoped LeanQbe.T
+
+linked_seg_cert! chacha20Cert armTarget armLayout armLegalTarget armLabelClean
+  chacha20Module (hints := live) (compile := true) (staged := true)
+
+@[expose] def chacha20Hints : List armTarget.toIsa.Hints :=
+  chunksHints chacha20Cert.chunks
 
 theorem compiled_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0
-      chacha20Module.fns chacha20Hints 2048 = true := by
-  t_kernel_rfl
+      chacha20Module.fns chacha20Hints 2048 = true :=
+  linkedCert_checkCompile chacha20Cert
 
-/-- Single kernel evaluation of scalarized `chacha20Block` for AArch64 (`bound = 192`). -/
+/-- Staged literal-backed `Compiled` bundle of scalarized `chacha20Block` for AArch64
+(`bound = 192`). -/
 @[expose] def compiled :
     Compiled armTarget armLegalTarget [] [] 0 chacha20Module.fns chacha20Hints 2048 :=
-  compileChecked armTarget armLayout armLegalTarget armLabelClean
-    [] [] 0 chacha20Module.fns chacha20Hints 2048 compiled_check
-
-private theorem chacha20Fns_supportsSource_all :
-    chacha20Module.fns.all (fun f => (f.earlyOpt).body.supportsSource armLegalTarget) = true := by
-  t_kernel_rfl
+  compileCheckedLit armTarget armLayout armLegalTarget armLabelClean
+    [] [] 0 chacha20Module.fns chacha20Hints 2048
+    (chunksCode chacha20Cert.chunks) (chunksBounds chacha20Cert.chunks)
+    (linkedCert_compileModule chacha20Cert) (linkedCert_checkLit chacha20Cert)
 
 theorem chacha20Fns_supportsSource :
     ∀ f ∈ chacha20Module.fns, (f.earlyOpt).body.supportsSource armLegalTarget = true :=
-  supportsAll_to_forall chacha20Fns_supportsSource_all
+  chacha20Cert.supportsAll
 
 section Generic
 variable [hh : Host]

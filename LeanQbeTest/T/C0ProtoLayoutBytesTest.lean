@@ -1,6 +1,8 @@
 module
 
 import LeanQbe.T.Logic.BytesUnaligned
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # Unit Tests for Unaligned `BytesUnaligned` Loads/Stores
@@ -78,10 +80,10 @@ theorem proto_bytes_bool_ne {a : BitVec 64} {m : Mem 64} (hm : bytes a [2] m) :
     loadVal m .bool a = none :=
   loadVal_bytes_bool_ne hm
 
-#print axioms proto_unaligned_bytes_u16
-#print axioms proto_unaligned_bytes_u32
-#print axioms proto_unaligned_bytes_u64
-#print axioms proto_bytes_bool_ne
+#assert_std3 proto_unaligned_bytes_u16
+#assert_std3 proto_unaligned_bytes_u32
+#assert_std3 proto_unaligned_bytes_u64
+#assert_std3 proto_bytes_bool_ne
 
 end LeanQbeTest.T.C0ProtoLayoutBytesTest
 

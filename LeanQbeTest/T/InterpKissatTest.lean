@@ -6,6 +6,7 @@ import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbe.T.Examples.Kissat.PlainLemmas
 import LeanQbe.T.Examples.Kissat.Src.Full
 import Kraken.Mem
+import LeanQbe.T.Native.Std3Guard
 
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Examples.Kissat.Plain
@@ -112,13 +113,13 @@ theorem audit_moduleOk_env_sound :
       ModuleEnvSound (Env.ofModule M Γ) M :=
   ModuleOk.env_sound
 
-#print axioms audit_interpFlat_sound
-#print axioms audit_interpFunc_sound
-#print axioms audit_interpFn_sound
-#print axioms audit_interpModule_sound
-#print axioms audit_interpModule_not_ub
-#print axioms audit_interpModule_ok_witness
-#print axioms audit_moduleOk_env_sound
+#assert_std3 audit_interpFlat_sound
+#assert_std3 audit_interpFunc_sound
+#assert_std3 audit_interpFn_sound
+#assert_std3 audit_interpModule_sound
+#assert_std3 audit_interpModule_not_ub
+#assert_std3 audit_interpModule_ok_witness
+#assert_std3 audit_moduleOk_env_sound
 
 /-! ## 2. Executable Smoke Tests: Arithmetic & Control Flow -/
 

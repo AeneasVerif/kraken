@@ -314,7 +314,7 @@ theorem sum_span_u32_wp (Γ : Env) (X : XPost) (ptr len : BitVec 64)
     (inv := fun st => st.2.toNat ≤ len.toNat ∧ st.1 = sumPrefixU32 xs st.2.toNat)
   · rename_i J hJ
     exact hJ (0#64, 0#64) ⟨Nat.zero_le _, rfl⟩
-  · rename_i J st hi hJ
+  · rename_i J st _ _ hi2
     sym =>
       fsteps
       · tactic =>
@@ -324,7 +324,7 @@ theorem sum_span_u32_wp (Γ : Env) (X : XPost) (ptr len : BitVec 64)
             c0_grind
       · tactic =>
           have heq : st.2.toNat = xs.length := by omega
-          exact ⟨hi.2.trans (congrArg (sumPrefixU32 xs) heq), hm⟩
+          exact ⟨hi2.trans (congrArg (sumPrefixU32 xs) heq), hm⟩
 
 /-- Short-circuit safety WP proof for `optional<u64>::value()`: when `b = 0`, `safe_div(a, 0)`
 returns `std::nullopt`, `!q.has_value() || q.value() == 0` short-circuits BEFORE `check(h)`,

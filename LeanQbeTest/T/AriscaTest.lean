@@ -2,6 +2,8 @@ module
 
 import LeanQbe.T.Examples.Arisca.ArtSound
 import LeanQbe.T.Examples.Arisca.ArtSoundB
+meta import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # End-to-End Kernel (`decide +kernel`) Tests for ARiSCA ART v1 Checkers
@@ -394,5 +396,13 @@ theorem u_array_4_drop_rejectedB :
   decide +kernel
 
 end
+
+
+#assert_std3 u_array_4_ok
+#assert_std3 u_array_4_okB
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``u_array_4_mul, ``u_array_4_mulB, ``s_booth_8_flip_ok, ``s_booth_8_flip_okB,
+  ``s_booth_8_flip_mul, ``s_booth_8_flip_mulB, ``u_array_4_drop_rejected,
+  ``u_array_4_drop_rejectedB]
 
 end LeanQbeTest.T.AriscaTest

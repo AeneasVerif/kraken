@@ -14,7 +14,8 @@ import LeanQbe.T.RegaLemmas3b
 import LeanQbe.T.MainHints
 import LeanQbe.T.Spill
 import LeanQbeTest.T.X64DirPreds
-meta import LeanQbe.T.Amd64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.X64DirPreds
@@ -160,12 +161,12 @@ meta def cmpTwoSelectFn : Fn :=
   match findFirstCmpInfo t0 with
   | none => false
   | some (ip, nv0) =>
-    let h0 := Spill.hints x64Target.toIsa mf
+    let h0 := Spill.hints x64Isa mf
     let destGpr := h0.dest.insert nv0 (.gpr .rax)
-    let fb := SpillFlags.computeFlagOnlyBool x64Target.toIsa h0.elide h0.deferJnz h0.deferLea
+    let fb := SpillFlags.computeFlagOnlyBool x64Isa h0.elide h0.deferJnz h0.deferLea
       h0.deadFlags h0.variant destGpr t0
     let hFlag := { h0 with dest := destGpr, flagOnlyBool := fb }
-    match Rega.lowerFn x64Target.toIsa hFlag mf.ext mf with
+    match Rega.lowerFn x64Isa hFlag mf.ext mf with
     | .ok ds =>
       fb.getD ip false &&
       countDirs isCmpDir ds == 1 && countDirs isCmovDir ds == 2 &&
@@ -206,13 +207,13 @@ meta def cmpTwoSelectZeroArmsFn : Fn :=
   match findFirstCmpInfo t0 with
   | none => false
   | some (ip, nv0) =>
-    let h0 := Spill.hints x64Target.toIsa mf
+    let h0 := Spill.hints x64Isa mf
     let destGpr := h0.dest.insert nv0 (.gpr .rax)
     let dfAll := (h0.deadFlags.insert (ip + 1) true).insert (ip + 2) true
-    let fb := SpillFlags.computeFlagOnlyBool x64Target.toIsa h0.elide h0.deferJnz h0.deferLea
+    let fb := SpillFlags.computeFlagOnlyBool x64Isa h0.elide h0.deferJnz h0.deferLea
       dfAll h0.variant destGpr t0
     let hFlag := { h0 with dest := destGpr, deadFlags := dfAll, flagOnlyBool := fb }
-    match Rega.lowerFn x64Target.toIsa hFlag mf.ext mf with
+    match Rega.lowerFn x64Isa hFlag mf.ext mf with
     | .ok ds =>
       fb.getD ip false &&
       countDirs isCmpDir ds == 1 && countDirs isCmovDir ds == 2 &&
@@ -237,24 +238,24 @@ meta def cmpCopyZeroTwoSelectFn : Fn :=
   match findFirstCmpInfo tLive with
   | none => false
   | some (ip, nv0) =>
-    let h0 := Spill.hints x64Target.toIsa cmpCopyZeroTwoSelectFn
+    let h0 := Spill.hints x64Isa cmpCopyZeroTwoSelectFn
     let destGpr := h0.dest.insert nv0 (.gpr .r9)
     let dfCopy := h0.deadFlags.insert (ip + 1) true
-    let fb := SpillFlags.computeFlagOnlyBool x64Target.toIsa h0.elide h0.deferJnz h0.deferLea
+    let fb := SpillFlags.computeFlagOnlyBool x64Isa h0.elide h0.deferJnz h0.deferLea
       dfCopy h0.variant destGpr tLive
     let hFlag := { h0 with dest := destGpr, deadFlags := dfCopy, flagOnlyBool := fb }
     !fb.getD ip false &&
-      (Rega.lowerFn x64Target.toIsa hFlag cmpCopyZeroTwoSelectFn.ext cmpCopyZeroTwoSelectFn).isOk
+      (Rega.lowerFn x64Isa hFlag cmpCopyZeroTwoSelectFn.ext cmpCopyZeroTwoSelectFn).isOk
 
 end LeanQbeTest.T.X6EflagsSelectTest
 
 private abbrev lshrSpec :=
   @LeanQbeTest.T.X6EflagsSelectTest.cmpLshrSelect_cmpSink_spec
 
-#print axioms lshrSpec
-#print axioms LeanQbe.T.Func.cmpSink_spec
-#print axioms LeanQbe.T.OptFlatCfg.ifOptFlat_true_eq
-#print axioms LeanQbe.T.Rega.lowerOp_ok
-#print axioms LeanQbe.T.Amd64.x64Target
+#assert_std3 lshrSpec
+#assert_std3 LeanQbe.T.Func.cmpSink_spec
+#assert_std3 LeanQbe.T.OptFlatCfg.ifOptFlat_true_eq
+#assert_std3 LeanQbe.T.Rega.lowerOp_ok
+#assert_std3 LeanQbe.T.Amd64.x64Target
 
 end

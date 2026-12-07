@@ -12,7 +12,8 @@ import LeanQbe.T.MainFlatLemmas
 import LeanQbe.T.RegaFlatLemmas
 import LeanQbe.T.RegaShuffle
 import LeanQbe.T.Spill
-meta import LeanQbe.T.Amd64.Targ
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.RegaShuffle
@@ -243,7 +244,7 @@ theorem highArity24JoinX64_flat_eq (h : x64Target.toIsa.Hints) :
       compileFn x64Target.toIsa x64LegalTarget h highArity24JoinX64Flat.toFn :=
   compileFlatFn_eq_compileFn _ _ _ _ highArity24JoinX64_wf
 
-#print axioms highArity24JoinX64_flat_eq
+#assert_std3 highArity24JoinX64_flat_eq
 
 end LeanQbeTest.T.RegaShufflePingPongTest
 

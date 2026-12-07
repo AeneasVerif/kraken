@@ -40,7 +40,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : BitVec 64}
     {h : FullHdr} {qs ana rp ws sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hok : SortBumpQueuePre h qs ana rp ws sb n)
-    (hn_gt1 : 1 < n.toNat) (hn_lt64 : n.toNat < 64)
+    (hn_gt1 : 1 < n.toNat) (hn_lt24 : n.toNat < 24)
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.q_stamp qs ⋆ array (t := i32) h.work_stk1 ana ⋆
       array (t := i32) h.repr rp ⋆ array (t := i32) h.wsort ws ⋆
       array (t := i32) h.scratch_buf sb ⋆ R) m)
@@ -265,7 +265,7 @@ private theorem sort_ana_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
     {h : FullHdr} {qs ana rp ws sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hSift : Γ.Has "kissat_bump_queue_sift" bumpQueueSiftSpec)
     (hok : SortBumpQueuePre h qs ana rp ws sb n)
-    (hn_ge64 : 64 ≤ n.toNat) (hcap : h.scratch_cap.toNat < 512)
+    (hn_ge24 : 24 ≤ n.toNat) (hcap : h.scratch_cap.toNat < 512)
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.q_stamp qs ⋆ array (t := i32) h.work_stk1 ana ⋆
       array (t := i32) h.repr rp ⋆ array (t := i32) h.wsort ws ⋆
       array (t := i32) h.scratch_buf sb ⋆ R) m)
@@ -408,8 +408,8 @@ public theorem kissat_sort_bump_queue_wp (Γ : Env)
       fsteps_nogrp
       ftactic =>
         exact hQ ana rp ws sb m ⟨rfl, rfl, rfl, rfl, List.Perm.refl _, fun _ _ => rfl, hok.cov⟩ hm
-  · by_cases hn64 : n.toNat < 64
-    · exact sort_ana_ins_wp hok (by omega) hn64 hm hQ
+  · by_cases hn24 : n.toNat < 24
+    · exact sort_ana_ins_wp hok (by omega) hn24 hm hQ
     · by_cases hcap : 512 ≤ h.scratch_cap.toNat
       · exact sort_ana_radix_wp hok (by omega) hcap hm hQ
       · exact sort_ana_heap_wp hSift hok (by omega) (by omega) hm hQ

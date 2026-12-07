@@ -2,6 +2,8 @@ module
 
 import LeanQbe.T.Amd64.FrameLemmas
 import Kraken.X64.Parser
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # SysV x64 Frame & ABI Verification Tests
@@ -424,18 +426,18 @@ theorem callerCallee_e2e {v : Val i32} {s : MachineData} {ra : Int64} {R : Mem 6
 
 /-! ## 4. Standard-axiom audit -/
 
-#print axioms LeanQbe.T.Amd64.x64FrameSpec
-#print axioms LeanQbe.T.Amd64.x64Prologue_noLab
-#print axioms LeanQbe.T.Amd64.x64Epilogue_noLab
-#print axioms LeanQbe.T.Amd64.x64PushPrologue_noLab
-#print axioms LeanQbe.T.Amd64.x64PopEpilogue_noLab
-#print axioms LeanQbe.T.Amd64.x64SlotSt_noLab
-#print axioms LeanQbe.T.Amd64.x64SlotLd_noLab
-#print axioms LeanQbe.T.Amd64.x64CanonAbi_noLab
-#print axioms LeanQbe.T.Amd64.x64Call_noLab
-#print axioms LeanQbe.T.Amd64.x64ExitJmp_noLab
-#print axioms LeanQbe.T.Amd64.x64Ret_noLab
-#print axioms x64EchoProg_spec
-#print axioms callerCallee_e2e
+#assert_std3 LeanQbe.T.Amd64.x64FrameSpec
+#assert_std3 LeanQbe.T.Amd64.x64Prologue_noLab
+#assert_std3 LeanQbe.T.Amd64.x64Epilogue_noLab
+#assert_std3 LeanQbe.T.Amd64.x64PushPrologue_noLab
+#assert_std3 LeanQbe.T.Amd64.x64PopEpilogue_noLab
+#assert_std3 LeanQbe.T.Amd64.x64SlotSt_noLab
+#assert_std3 LeanQbe.T.Amd64.x64SlotLd_noLab
+#assert_std3 LeanQbe.T.Amd64.x64CanonAbi_noLab
+#assert_std3 LeanQbe.T.Amd64.x64Call_noLab
+#assert_std3 LeanQbe.T.Amd64.x64ExitJmp_noLab
+#assert_std3 LeanQbe.T.Amd64.x64Ret_noLab
+#assert_std3 x64EchoProg_spec
+#assert_std3 callerCallee_e2e
 
 end LeanQbeTest.T.Amd64FrameTest

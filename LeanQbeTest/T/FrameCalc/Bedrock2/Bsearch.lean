@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.Frontend.C0
+public import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -53,11 +53,13 @@ Bedrock2 spec used: `spec_of_bsearch` (`bsearch.v`); loop invariant: the `tailre
 
 set_option autoImplicit false
 
+@[expose] public section
+
 namespace LeanQbeTest.T.FrameCalc.Bedrock2.Bsearch
 
 open LeanQbe.T LeanQbe.T.Frontend.C0
 
-c0_decl! bsearchmod "
+run_cmd LeanQbe.T.Frontend.C0.elabC0Module (some `bsearchmod) (forceExpose := true) "
 u64 bsearch(u64 left, u64 right, u64 target) {
   while (right - left) {
     u64 mid = left + (((right - left) >> 4ULL) << 3ULL);

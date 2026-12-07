@@ -14,6 +14,7 @@ import LeanQbe.T.PrintQbe
 import LeanQbe.T.Legal
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Kissat.ExportCnfState
 meta import LeanQbe.T.Examples.Kissat.ExportCnfStateProof
 meta import LeanQbe.T.Examples.Kissat.ExportCnfFmtProof
@@ -23,6 +24,7 @@ meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.Frontend.C0
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification, Functional, and Codegen Tests for `ExportCnfState`
@@ -400,30 +402,31 @@ end
 
 /-! ## 4. Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_arena_next_wf
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_trail_units_wf
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_bin_clauses_wf
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_arena_clauses_wf
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_cnf_bytes_wf
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateAllFns_wf
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateMod_checkAcyclic
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateMod_namesNodup
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateAllFns_max6args
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.exportStateBytes_sound
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.exportStateBytes_sound_dimacs
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_arena_next_wp
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_trail_units_wp
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_bin_clauses_wp
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_arena_clauses_wp
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_cnf_bytes_wp
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateFns_sound_in
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateEnv_sound
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateEnv_moduleOk
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_cnf_bytes_sound
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_cnf_bytes_sound_dimacs
-#print axioms LeanQbeTest.T.ExportCnfStateTest.nv_export_cnf_state_moduleOk
-#print axioms LeanQbeTest.T.ExportCnfStateTest.nv_export_cnf_bytes_inconsistent_wp
-#print axioms LeanQbeTest.T.ExportCnfStateTest.nv_export_cnf_bytes_dryrun_wp
-#print axioms LeanQbeTest.T.ExportCnfStateTest.nv_export_cnf_bytes_dimacs_unsat_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_arena_next_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_trail_units_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_bin_clauses_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_arena_clauses_wf,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_cnf_bytes_wf,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateAllFns_wf,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateMod_checkAcyclic,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateMod_namesNodup,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateAllFns_max6args,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.exportStateBytes_sound,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.exportStateBytes_sound_dimacs,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_arena_next_wp,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_trail_units_wp,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_bin_clauses_wp,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_arena_clauses_wp,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_cnf_bytes_wp,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateFns_sound_in,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateEnv_sound,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.exportCnfStateEnv_moduleOk,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_cnf_bytes_sound,
+  ``LeanQbe.T.Examples.Kissat.ExportCnfState.kissat_export_cnf_bytes_sound_dimacs,
+  ``LeanQbeTest.T.ExportCnfStateTest.nv_export_cnf_state_moduleOk,
+  ``LeanQbeTest.T.ExportCnfStateTest.nv_export_cnf_bytes_inconsistent_wp,
+  ``LeanQbeTest.T.ExportCnfStateTest.nv_export_cnf_bytes_dryrun_wp,
+  ``LeanQbeTest.T.ExportCnfStateTest.nv_export_cnf_bytes_dimacs_unsat_wp]
 
 end LeanQbeTest.T.ExportCnfStateTest

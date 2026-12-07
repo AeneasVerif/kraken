@@ -682,7 +682,6 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
   · have hm8 : ∀ p : BitVec 64, p.toNat % 64 = 0 → p.toNat % 8 = 0 := fun _ h =>
       Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (by decide : 8 ∣ 64) (Nat.dvd_of_mod_eq_zero h))
     have hr1 := vibesat_solve_bytes_early_eq (cnfPtr := inPtr₁) (workPtr := workPtr₁)
-    have hr1 := vibesat_solve_bytes_early_eq (cnfPtr := inPtr₁) (workPtr := workPtr₁)
       (cnfLen := cnfBytes.length) (wlen := wInit₁.length) (m := m₁) hv haux hsub hacyc hext
       hexits hwf hnm hmem hty hfEntry hnd
       (hearly.elim .inl fun h => .inr ⟨hm8 _ hbuf₁.workAlign64, h⟩)

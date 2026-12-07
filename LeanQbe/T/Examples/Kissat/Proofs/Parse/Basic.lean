@@ -541,15 +541,15 @@ public theorem parseSparseInvW_tumble_fresh_var {accCnf : CNF Nat} {F_cur : List
       dsimp only [vals']
       rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
   have hvals_get_0 : vals'[2 * nxt]?.getD 0#8 = 0#8 := by
-    grind [List.getElem?_set_ne, List.getElem?_set_self, List.length_set]
+    grind [List.getElem?_set_self, List.length_set]
   have hvals_get_1 : vals'[2 * nxt + 1]?.getD 0#8 = 0#8 := by
     grind [List.getElem?_set_self, List.length_set]
   have hwv_get_lt : ∀ i < 4 * nxt, wvec'[i]? = vs.watch_vec[i]? := fun i hi => by
-    grind [List.getElem?_set_ne]
+    grind
   have hwv_new0 : watchOff wvec' (2 * nxt) = 0 ∧ watchSize wvec' (2 * nxt) = 0 := by
-    grind [watchOff, watchSize, List.getElem?_set_ne, List.getElem?_set_self, List.length_set]
+    grind [watchOff, watchSize, List.getElem?_set_self, List.length_set]
   have hwv_new1 : watchOff wvec' (2 * nxt + 1) = 0 ∧ watchSize wvec' (2 * nxt + 1) = 0 := by
-    grind [watchOff, watchSize, List.getElem?_set_ne, List.getElem?_set_self, List.length_set]
+    grind [watchOff, watchSize, List.getElem?_set_self, List.length_set]
   have hdm0 : h'.dense_mode = 0#64 := hsp.dense_zero
   have hwat_old : WatchesInv F_cur nxt h.arena_len.toNat h.wlen.toNat
       vs.arena vs.watch_vec vs.watch_stk := by

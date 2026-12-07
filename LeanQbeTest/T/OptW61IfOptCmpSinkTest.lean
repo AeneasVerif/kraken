@@ -9,6 +9,7 @@ import LeanQbe.T.OptFlatCfgLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Inline
 meta import LeanQbe.T.Driver
@@ -168,14 +169,14 @@ private abbrev clobberSpec :=
 private abbrev clobberCallsOk :=
   @LeanQbeTest.T.OptW61IfOptCmpSinkTest.clobberCmpSelect_cmpSink_callsOk
 
-#print axioms clobberSpec
-#print axioms clobberCallsOk
-#print axioms LeanQbe.T.Func.cmpSink_wf
-#print axioms LeanQbe.T.Func.cmpSink_spec
-#print axioms LeanQbe.T.Func.cmpSink_callsOk
-#print axioms LeanQbe.T.Func.ifOptBits_wf
-#print axioms LeanQbe.T.Func.ifOptBits_spec
-#print axioms LeanQbe.T.OptFlatCfg.ifOptFlat_true_eq
+#assert_std3 clobberSpec
+#assert_std3 clobberCallsOk
+#assert_std3 LeanQbe.T.Func.cmpSink_wf
+#assert_std3 LeanQbe.T.Func.cmpSink_spec
+#assert_std3 LeanQbe.T.Func.cmpSink_callsOk
+#assert_std3 LeanQbe.T.Func.ifOptBits_wf
+#assert_std3 LeanQbe.T.Func.ifOptBits_spec
+#assert_std3 LeanQbe.T.OptFlatCfg.ifOptFlat_true_eq
 
 end
 

@@ -544,7 +544,7 @@ theorem env_find_wp (Γ : Env) (X : XPost)
           findConstFrom es key idx.toNat = findConstSpec es key)
       · rename_i J hJ
         exact hJ 0#64 ⟨Nat.zero_le _, rfl⟩
-      · rename_i J idx hi hJ
+      · rename_i J idx _ _ hi2
         sym =>
           fsteps
           · tactic =>
@@ -573,7 +573,7 @@ theorem env_find_wp (Γ : Env) (X : XPost)
                     have heq : (es[idx.toNat].key_raw == key) = true := by
                       simp_all
                     simp only [heq, ↓reduceIte] at hstep
-                    rw [← hi.2, hstep]
+                    rw [← hi2, hstep]
                     exact ⟨⟨rfl, rfl⟩, rfl⟩
                 · tactic =>
                     -- Measure strictly decreases on `idx + 1`
@@ -593,11 +593,11 @@ theorem env_find_wp (Γ : Env) (X : XPost)
                     change (idx + 1#64).toNat ≤ es.length ∧
                       findConstFrom es key (idx + 1#64).toNat = findConstSpec es key
                     refine ⟨by omega, ?_⟩
-                    rw [hsucc, ← hstep, hi.2]
+                    rw [hsucc, ← hstep, hi2]
           · tactic =>
               have hge : es.length ≤ idx.toNat := by omega
               have hnone := findConstFrom_ge es key hge
-              rw [← hi.2, hnone]
+              rw [← hi2, hnone]
               exact ⟨⟨rfl, rfl⟩, rfl⟩
 
 /-- **`fwhile` + `fsteps` FrameCalc WP proof** of `sum_u32_span` from standalone `cpp0_decl!`. -/
@@ -622,7 +622,7 @@ theorem sum_u32_span_wp (Γ : Env) (X : XPost) (p len : BitVec 64)
     (inv := fun st => st.2.toNat ≤ len.toNat ∧ st.1 = sumU32Prefix xs st.2.toNat)
   · rename_i J hJ
     exact hJ (0#64, 0#64) ⟨Nat.zero_le _, rfl⟩
-  · rename_i J st hi hJ
+  · rename_i J st _ _ hi2
     sym =>
       fsteps
       · tactic =>
@@ -632,7 +632,7 @@ theorem sum_u32_span_wp (Γ : Env) (X : XPost) (p len : BitVec 64)
             c0_grind
       · tactic =>
           have heq : st.2.toNat = xs.length := by omega
-          exact ⟨hi.2.trans (congrArg (sumU32Prefix xs) heq), rfl⟩
+          exact ⟨hi2.trans (congrArg (sumU32Prefix xs) heq), rfl⟩
 
 /-- **`fsteps` + `fcall` + `c0_record_bytes!` FrameCalc WP proof** of `lean__check_expr`
 (overloaded with `Diagnostics &`), proving exact equivalence to `checkExprSpec` and read-only

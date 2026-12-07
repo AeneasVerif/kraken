@@ -404,7 +404,7 @@ public theorem stepB_eq_instr_interp_of_loaded
       rw [hdecK]
       dsimp only
       split
-      · rw [hlenDec]
+      · simp only [dirClean_of_decodeToKraken hdecK, ↓reduceIte, hlenDec]
       · rename_i hr; exact absurd hsliceLen hr
     · rename_i hr; exact absurd hinRange hr
   exact hright.trans hinterp'

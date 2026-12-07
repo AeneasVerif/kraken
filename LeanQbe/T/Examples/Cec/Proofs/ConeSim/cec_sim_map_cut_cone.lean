@@ -132,7 +132,7 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
         bytesMem s.hints_ptr hintsBs ⋆ R) m' →
       Q (ok, nv', ()) m') :
     wp Γ Q X
-      (simConeLoopExpr cxPtr nCut nCone s.node_to_local s.local_to_node nv _k _ok initNd) m1 := by
+      (simConeLoopExpr cxPtr nCone s.node_to_local s.local_to_node nv initNd) m1 := by
   dsimp only [simConeLoopExpr]
   have hrcPre : (cecCtxMem cxPtr s1 ⋆ array (t := i32) s1.cone_buf cone1 ⋆
       bytesMem s1.hints_ptr hintsBs ⋆

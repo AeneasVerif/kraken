@@ -233,6 +233,10 @@ structure PassCfg where
   allowErasing : Bool := true
   /-- Enable `ifOpt` / `ifOptBits` branchless `.select` diamond conversion. -/
   enableIfOpt : Bool := true
+  /-- Enable `Func.licm` loop-invariant code motion and read-only load hoisting/forwarding.
+  Disabled in `PassCfg.ctSafe` because `Func.licm` hoists non-DOIT `.udiv0`/`.sdiv0`/`.urem0`/
+  `.srem0` out of 0-trip/guarded loops and forwards/erases `.load`s via `roSweep`. -/
+  enableLicm : Bool := true
   /-- Run `Fn.legal lt` (`false` yields zero-pass mode when source is already legal). -/
   runLegal : Bool := true
   deriving DecidableEq, Repr
@@ -240,20 +244,24 @@ structure PassCfg where
 /-- Standard full mid-end optimization pipeline (`Fn.midWithPassCfg .full lt f = f.mid lt`). -/
 @[expose] def PassCfg.full : PassCfg := {}
 
-/-- DOIT Constant-Time safe mid-end schedule (`S2`): keeps pure value passes (`canon`, `copy`,
-`gvn`, `divConst`, `dceP`, `licm`, `simplifyGroupFast`) and safe branchless `.select`
+/-- DOIT Constant-Time safe mid-end schedule (`S2`): keeps non-hoisting value passes (`canon`,
+`copy`, `gvn`, `divConst`, `dceP`, `simplifyGroupFast`) and safe branchless `.select`
 conversion (`ifOptBits`, which excludes `.udiv0`/`.sdiv0`), plus `Legal` (with `.urem`-free
-`emitCountMod`), while disabling load/branch-erasing passes. -/
+`emitCountMod`), while disabling `Func.licm` (which hoists non-DOIT divisions and forwards/erases
+`.load`s) and all load/branch-erasing passes. -/
 @[expose] def PassCfg.ctSafe : PassCfg :=
-  { early := true, allowErasing := false, enableIfOpt := true, runLegal := true }
+  { early := true, allowErasing := false, enableIfOpt := true, enableLicm := false,
+    runLegal := true }
 
 /-- Legalization-only mid-end schedule. -/
 @[expose] def PassCfg.legalOnly : PassCfg :=
-  { early := false, allowErasing := false, enableIfOpt := false, runLegal := true }
+  { early := false, allowErasing := false, enableIfOpt := false, enableLicm := false,
+    runLegal := true }
 
 /-- Zero-pass mid-end schedule (`S-B` backend spike: `Fn.midWithPassCfg .zeroPass lt f = f`). -/
 @[expose] def PassCfg.zeroPass : PassCfg :=
-  { early := false, allowErasing := false, enableIfOpt := false, runLegal := false }
+  { early := false, allowErasing := false, enableIfOpt := false, enableLicm := false,
+    runLegal := false }
 
 /-- Pre-`Legal` CT-safe value/select pass sequence (`canon → copy → gvn → dceP [→ ifOptBits] →
 renorm`). -/
@@ -264,18 +272,20 @@ renorm`). -/
   Func.renorm f2
 
 /-- Post-`Legal` CT-safe value/CFG pass sequence (`canon → divConst → copy → gvn [→ ifOptBits] →
-simplifyGroupFast → licm → dceP → renorm`). -/
-@[expose] def Func.lateCtSafe (enableIfOpt : Bool) {as rs : List Ty} (f : Func as rs) :
-    Func as rs :=
+simplifyGroupFast [→ licm] → dceP → renorm`; `enableLicm = false` under `PassCfg.ctSafe`). -/
+@[expose] def Func.lateCtSafe (enableIfOpt : Bool) (enableLicm : Bool := false)
+    {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let f1 := Func.gvn (Func.copy (Func.divConst (Func.canon f)))
   let f2 := if enableIfOpt then Func.ifOptBits f1 else f1
-  let f3 := Func.dceP (Func.licm (Func.simplifyGroupFast f2))
+  let f2s := Func.simplifyGroupFast f2
+  let f2l := if enableLicm then Func.licm f2s else f2s
+  let f3 := Func.dceP f2l
   Func.renorm f3
 
 /-- Pre-`Legal` stage selected by `PassCfg` (`Fn.earlyWithPassCfg .full f = f.earlyOpt`). -/
 @[expose] def Fn.earlyWithPassCfg (cfg : PassCfg) (f : Fn) : Fn :=
   if !cfg.early then f
-  else if cfg.allowErasing && cfg.enableIfOpt then f.earlyOpt
+  else if cfg.allowErasing && cfg.enableIfOpt && cfg.enableLicm then f.earlyOpt
   else ⟨f.name, f.as, f.rs, Func.earlyCtSafe cfg.enableIfOpt f.body⟩
 
 /-- Run the mid-end pipeline configured by `PassCfg` (`f.mid lt` when `cfg = .full`, `f` when
@@ -283,16 +293,16 @@ simplifyGroupFast → licm → dceP → renorm`). -/
 @[expose] def Fn.midWithPassCfg (cfg : PassCfg) (lt : LegalTarget) (f : Fn) : Fn :=
   if !cfg.runLegal then
     let ef := f.earlyWithPassCfg cfg
-    if !cfg.early && !cfg.allowErasing && !cfg.enableIfOpt then f
-    else ⟨ef.name, ef.as, ef.rs, Func.lateCtSafe cfg.enableIfOpt ef.body⟩
-  else if cfg.early && cfg.allowErasing && cfg.enableIfOpt then
+    if !cfg.early && !cfg.allowErasing && !cfg.enableIfOpt && !cfg.enableLicm then f
+    else ⟨ef.name, ef.as, ef.rs, Func.lateCtSafe cfg.enableIfOpt cfg.enableLicm ef.body⟩
+  else if cfg.early && cfg.allowErasing && cfg.enableIfOpt && cfg.enableLicm then
     f.mid lt
   else
     let ef := f.earlyWithPassCfg cfg
     let lf := ef.legal lt
-    if !cfg.early && !cfg.allowErasing && !cfg.enableIfOpt then lf
+    if !cfg.early && !cfg.allowErasing && !cfg.enableIfOpt && !cfg.enableLicm then lf
     else if cfg.allowErasing then Fn.midFromEarly lt ef
-    else ⟨lf.name, lf.as, lf.rs, Func.lateCtSafe cfg.enableIfOpt lf.body⟩
+    else ⟨lf.name, lf.as, lf.rs, Func.lateCtSafe cfg.enableIfOpt cfg.enableLicm lf.body⟩
 
 /-! ## Certified backend compilation and module linking -/
 

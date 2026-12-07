@@ -21,6 +21,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_clz
 meta import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 meta import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
 meta import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Smoke Tests & Axiom Audit for `Bitblast.Proof.OpsShiftMul` (`S4p`)
@@ -48,52 +49,22 @@ open LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 #guard nvSmBytes.length == 204
 #guard nvSmLp.length == 16
 
-#print axioms smBvSliceOkSpec_xfree
-#print axioms smBvBlastAddSpec_xfree
-#print axioms bvCopyLitsSpec_xfree
-#print axioms bvBlastReplicateSpec_xfree
-#print axioms bvBlastRotlSpec_xfree
-#print axioms bvBlastRotrSpec_xfree
-#print axioms bvBlastAshrcSpec_xfree
-#print axioms bvBlastReverseSpec_xfree
-#print axioms bvBlastShiftVarSpec_xfree
-#print axioms bvBlastShlSpec_xfree
-#print axioms bvBlastUshrSpec_xfree
-#print axioms bvBlastAshrSpec_xfree
-#print axioms bvBlastMulSpec_xfree
-#print axioms bvBlastClzSpec_xfree
-#print axioms opsShiftMulSpecTable_nodup
-#print axioms opsShiftMulEnv_sat
 
-#print axioms bv_copy_lits_wp
-#print axioms bv_blast_replicate_wp
-#print axioms bv_blast_rotl_wp
-#print axioms bv_blast_rotr_wp
-#print axioms bv_blast_ashrc_wp
-#print axioms bv_blast_reverse_wp
-#print axioms bv_blast_shift_var_wp
-#print axioms bv_blast_shl_wp
-#print axioms bv_blast_ushr_wp
-#print axioms bv_blast_ashr_wp
-#print axioms bv_blast_mul_wp
-#print axioms bv_blast_clz_wp
 
-#print axioms opsShiftMul_moduleOk
-#print axioms opsShiftMul_restrict_wp
-#print axioms bv_blast_mul_closed_wp
-#print axioms bv_blast_clz_closed_wp
 
-#print axioms nvSmAigInv_ok
-#print axioms nvSmMem_ok
-#print axioms nv_bv_copy_lits
-#print axioms nv_bv_blast_replicate
-#print axioms nv_bv_blast_rotl
-#print axioms nv_bv_blast_rotr
-#print axioms nv_bv_blast_ashrc
-#print axioms nv_bv_blast_reverse
-#print axioms nv_bv_blast_shl
-#print axioms nv_bv_blast_mul
-#print axioms nv_bv_blast_mul_oom
-#print axioms nv_bv_blast_clz
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``smBvSliceOkSpec_xfree, ``smBvBlastAddSpec_xfree, ``bvCopyLitsSpec_xfree,
+  ``bvBlastReplicateSpec_xfree, ``bvBlastRotlSpec_xfree, ``bvBlastRotrSpec_xfree,
+  ``bvBlastAshrcSpec_xfree, ``bvBlastReverseSpec_xfree, ``bvBlastShiftVarSpec_xfree,
+  ``bvBlastShlSpec_xfree, ``bvBlastUshrSpec_xfree, ``bvBlastAshrSpec_xfree,
+  ``bvBlastMulSpec_xfree, ``bvBlastClzSpec_xfree, ``opsShiftMulSpecTable_nodup,
+  ``opsShiftMulEnv_sat, ``bv_copy_lits_wp, ``bv_blast_replicate_wp, ``bv_blast_rotl_wp,
+  ``bv_blast_rotr_wp, ``bv_blast_ashrc_wp, ``bv_blast_reverse_wp, ``bv_blast_shift_var_wp,
+  ``bv_blast_shl_wp, ``bv_blast_ushr_wp, ``bv_blast_ashr_wp, ``bv_blast_mul_wp,
+  ``bv_blast_clz_wp, ``opsShiftMul_moduleOk, ``opsShiftMul_restrict_wp, ``bv_blast_mul_closed_wp,
+  ``bv_blast_clz_closed_wp, ``nvSmAigInv_ok, ``nvSmMem_ok, ``nv_bv_copy_lits,
+  ``nv_bv_blast_replicate, ``nv_bv_blast_rotl, ``nv_bv_blast_rotr, ``nv_bv_blast_ashrc,
+  ``nv_bv_blast_reverse, ``nv_bv_blast_shl, ``nv_bv_blast_mul, ``nv_bv_blast_mul_oom,
+  ``nv_bv_blast_clz]
 end LeanQbeTest.T.BitblastOpsShiftMulProofTest

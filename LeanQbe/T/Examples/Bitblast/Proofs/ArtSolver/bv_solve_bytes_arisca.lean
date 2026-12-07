@@ -932,7 +932,7 @@ private theorem ba_hdr_so_view {cfg : BVWorkspaceCfg} {hdr' : BVHdrState}
 private theorem ba_post_retry_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {cfg : BVWorkspaceCfg} {hdr' : BVHdrState} {g' : Bitblast.Ref.Aig}
     {ab so' : List (BitVec 32)} {aw' : List (BitVec 64)} {ht' lp' : List (BitVec 32)}
-    {progPtr progLen vmCtx fuel workPtr workBase workCap : BitVec 64}
+    {progPtr vmCtx fuel workPtr workBase workCap : BitVec 64}
     {memBase memLen memCap usedBb maxBb : BitVec 64}
     {padNat avail : Nat} {progBytes : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
@@ -972,7 +972,7 @@ private theorem ba_post_retry_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         WasmMemInv true vmCtx memBase memLen' memCap
           (bytes progPtr progBytes ⋆ region workPtr workCap.toNat ⋆ R) m') →
       Q (ret, ()) m') :
-    wp Γ Q X (baPostRetrySub progPtr progLen vmCtx fuel workPtr workCap workBase
+    wp Γ Q X (baPostRetrySub progPtr vmCtx fuel workBase
       (BitVec.ofNat 64 avail) usedBb) m2 := by
   have hfail_col : Q (0#64, ()) m2 :=
     have hm_col := ba_collapse_blast_to_work hinv'.ws_ok hcfg_wb hcfg_av hwb_def
@@ -1251,7 +1251,7 @@ public theorem bv_solve_bytes_arisca_wp (Γ : Env)
                                   fstep; fstep
                                   ftactic =>
                                     clear hc hub_ne0 hub_128
-                                    exact ba_post_retry_wp (progLen := progLen) hRead hFill
+                                    exact ba_post_retry_wp hRead hFill
                                       hArisca hp hinv' hoom' hcfg_wb hcfg_av heq_lt_r hlhs_lt
                                       hlhs_lt_nn hrhs_lt_nn hw128 hga hgb hprog_eq hprog_fit
                                       hwc_ge hcap_64 hwb_fit hmax_nat hmax_le hub_le_max hlen_cap

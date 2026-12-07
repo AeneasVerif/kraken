@@ -21,6 +21,9 @@ lean_lib WordLoopQbe
 @[default_target]
 lean_lib WordLoopQbeCollatz
 
+@[default_target]
+lean_lib WordLoopQbeConst
+
 lean_lib WordLoopHost
 
 @[default_target]

@@ -47,13 +47,14 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
 open LeanQbe.T.FC.Ext LeanQbe.T.Examples.Kissat.Src.Learn
 
 c0_subexpr! learnUnitSub from kissat_learn_clause_body at [to_jnz, jnzT]
-c0_subexpr! learnInsBodySub from kissat_learn_clause_body at
-  [to_jnz, jnzF, to_group, body 0, to_jnz, jnzT]
+c0_subexpr_slice! learnScanSub from kissat_learn_clause_body at
+  [to_jnz, jnzF]
+  cut [raw k at [to_group, body 0, to_group, body 0]]
 c0_subexpr_slice! learnPreGcSub from kissat_learn_clause_body at
-  [to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0, to_group]
+  [to_jnz, jnzF, to_group, body 0, to_group, body 0, to_group]
   cut [raw k at [body 0]]
 c0_subexpr! learnRetryStepSub from kissat_learn_clause_body at
-  [to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0, to_group, body 0, to_group,
+  [to_jnz, jnzF, to_group, body 0, to_group, body 0, to_group, body 0, to_group,
     body 0, entry, to_jnz, jnzT, to_jnz, jnzT, entry]
 private c0_subexpr! learnGcCheckSub from learnRetryStepSub at [to_jnz, jnzF, body 0]
 private c0_subexpr! learnOptDefragSub from learnRetryStepSub at [to_jnz, jnzT, entry]
@@ -207,7 +208,7 @@ public theorem learn_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 exact hJit h_fin.iterating m_f
                   (by rw [hdr_set_iterating_self]; exact learnMem_unfocus_hdr hm_f')
 
-/-! ## 2. Insertion-Sort Inner Loop Body (`learn_ins_body_wp`) -/
+/-! ## 2. O(n) Max-Level Tail Scan & Swap (`learn_scan_wp`) -/
 
 private theorem bv64_mul4_div4 {k : BitVec 64} (hk : k.toNat < 2 ^ 60) :
     (k * 4#64).toNat / 4 = k.toNat := by
@@ -224,168 +225,381 @@ private theorem lc_zext_lshr1_mul4_div4 (y : BitVec 32) :
   have hsh := bv32_zext64_lshr_1 y
   rw [bv64_mul4_div4 (by rw [hsh]; omega), hsh]
 
-public theorem learn_ins_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {R_tl : Mem 64 → Prop}
-    {t2 : List (BitVec 32)} {i : BitVec 64} {m2 : Mem 64} (J : Cont [i64])
-    (hi : i.toNat < h.tmp_len.toNat) (hi2 : 2 ≤ i.toNat)
-    (ht2 : LcTpi vs.tmp_lits t2 h.tmp_len.toNat)
-    (hmax2 : ∀ k, 1 ≤ k → k < i.toNat →
-      lcLv vs.level (t2[k]?.getD 0#32) ≤ lcLv vs.level (t2[1]?.getD 0#32))
-    (hm2 : (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits t2 ⋆
-      array (t := i32) h.level vs.level ⋆ R_tl) m2)
-    (htl_cv : h.tmp_len.toNat ≤ h.cur_vars.toNat) (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+private theorem lc_swap1_perm_lt {α : Type} (xs : List α) {b : Nat}
+    (hb0 : 0 < b) (hb : b < xs.length) :
+    List.Perm ((xs.set 0 (xs[b]'hb)).set b (xs[0]'(by omega))) xs := by
+  let mid := (xs.drop 1).take (b - 1)
+  let suf := xs.drop (b + 1)
+  have hmid : mid.length = b - 1 := by simp [mid]; omega
+  have hsuf : suf.length = xs.length - b - 1 := by simp [suf]; omega
+  have hsplit : ∀ (ys : List α) (x y : α) (_hl : ys.length = xs.length),
+      ys[0]'(by omega) = x → ys[b]'(by omega) = y →
+      (∀ j (hj : j < ys.length), j ≠ 0 → j ≠ b → ys[j]'hj = xs[j]'(by omega)) →
+      ys = (x :: (mid ++ [y])) ++ suf := by
+    intro ys x y hl hy0 hyb hoth
+    refine List.ext_getElem (by
+      simp only [List.length_append, List.length_cons, List.length_nil, hmid, hsuf]; omega)
+      fun j hj1 _ => ?_
+    by_cases h0 : j = 0
+    · subst j
+      rw [List.getElem_append_left (by simp only [List.length_cons, List.length_append]; omega)]
+      simp [hy0]
+    · by_cases h3 : j < b
+      · cases j with
+        | zero => exact absurd rfl h0
+        | succ j' =>
+          rw [List.getElem_append_left (by
+              simp only [List.length_append, List.length_cons, List.length_nil, hmid]; omega)]
+          rw [List.getElem_cons_succ, List.getElem_append_left (by simp only [hmid]; omega)]
+          simp only [mid, List.getElem_take, List.getElem_drop, show 1 + j' = j' + 1 by omega]
+          exact hoth (j' + 1) hj1 h0 (by omega)
+      · by_cases h4 : j = b
+        · subst j
+          obtain ⟨b', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : b ≠ 0)
+          rw [List.getElem_append_left (by
+              simp only [List.length_append, List.length_cons, List.length_nil, hmid]; omega)]
+          rw [List.getElem_cons_succ, List.getElem_append_right (by simp only [hmid]; omega)]
+          simp only [hmid, Nat.succ_sub_one, Nat.sub_self, List.getElem_cons_zero, hyb]
+        · rw [List.getElem_append_right (by
+            simp only [List.length_append, List.length_cons, List.length_nil, hmid]; omega)]
+          simp only [suf, List.getElem_drop, List.length_cons, List.length_append,
+            List.length_nil, hmid, show b + 1 + (j - (b - 1 + 1 + 1)) = j by omega]
+          exact hoth j hj1 h0 h4
+  have hxs := hsplit xs (xs[0]'(by omega)) (xs[b]'hb) rfl rfl rfl (fun _ _ _ _ => rfl)
+  have hsw := hsplit ((xs.set 0 (xs[b]'hb)).set b (xs[0]'(by omega))) (xs[b]'hb)
+    (xs[0]'(by omega)) (by simp)
+    (by rw [List.getElem_set_ne (by omega), List.getElem_set_self (by simp; omega)])
+    (by rw [List.getElem_set_self (by simp; omega)])
+    (fun j _ hj0 hjb => by
+      rw [List.getElem_set_ne (Ne.symm hjb), List.getElem_set_ne (Ne.symm hj0)])
+  have h1 : List.Perm (mid ++ [xs[0]'(by omega)]) (xs[0]'(by omega) :: mid) := by simp
+  have h2 : List.Perm (xs[b]'hb :: mid) (mid ++ [xs[b]'hb]) := by
+    simpa using (List.perm_middle (l₁ := mid) (l₂ := []) (a := xs[b]'hb)).symm
+  have hp : List.Perm ((xs[b]'hb :: (mid ++ [xs[0]'(by omega)])) ++ suf)
+      ((xs[0]'(by omega) :: (mid ++ [xs[b]'hb])) ++ suf) :=
+    ((h1.cons _).trans ((List.Perm.swap _ _ mid).trans (h2.cons _))).append_right suf
+  exact (List.Perm.of_eq hsw).trans (hp.trans (List.Perm.of_eq hxs.symm))
+
+private theorem lc_swap1_tpi {xs : List (BitVec 32)} {n q : Nat}
+    (hq1 : 1 < q) (hqn : q < n) (hn : n ≤ xs.length) :
+    LcTpi xs ((xs.set q (xs[1]'(by omega))).set 1 (xs[q]'(by omega))) n := by
+  refine ⟨by simp, ?_, ?_⟩
+  · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+  · cases xs with
+    | nil => simp at hn; omega
+    | cons x0 tail =>
+      obtain ⟨q', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : q ≠ 0)
+      obtain ⟨n', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : n ≠ 0)
+      have hq0 : 0 < q' := by omega
+      have hqn' : q' < n' := by omega
+      have hn' : n' ≤ tail.length := by simp at hn; omega
+      have htl : (tail.take n').length = n' := List.length_take_of_le hn'
+      have hb_t : q' < (tail.take n').length := by omega
+      change (x0 :: ((tail.set q' (tail[0]'(by omega))).set 0 (tail[q']'(by omega))).take n').Perm
+        (x0 :: tail.take n')
+      refine List.Perm.cons x0 ?_
+      have heq : ((tail.set q' (tail[0]'(by omega))).set 0 (tail[q']'(by omega))).take n' =
+          (((tail.take n').set 0 ((tail.take n')[q']'hb_t)).set q'
+            ((tail.take n')[0]'(by omega))) := by
+        refine List.ext_getElem (by simp [htl]; omega) fun j hj1 _ => ?_
+        simp only [List.length_take, List.length_set] at hj1
+        have hj_n : j < n' := by omega
+        rw [List.getElem_take]
+        by_cases hj0 : j = 0
+        · subst hj0
+          rw [List.getElem_set_self (by simp; omega), List.getElem_set_ne (by omega),
+            List.getElem_set_self (by simp; omega), List.getElem_take]
+        · by_cases hjq : j = q'
+          · subst hjq
+            rw [List.getElem_set_ne (by omega), List.getElem_set_self (by simp; omega),
+              List.getElem_set_self (by simp; omega), List.getElem_take]
+          · rw [List.getElem_set_ne (Ne.symm hj0), List.getElem_set_ne (Ne.symm hjq),
+              List.getElem_set_ne (Ne.symm hjq), List.getElem_set_ne (Ne.symm hj0),
+              List.getElem_take]
+      rw [heq]
+      exact lc_swap1_perm_lt (tail.take n') hq0 hb_t
+
+public theorem learn_scan_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {R_tl : Mem 64 → Prop} {m : Mem 64}
+    (htl_ge2 : 2 ≤ h.tmp_len.toNat) (htl_cv : h.tmp_len.toNat ≤ h.cur_vars.toNat)
+    (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat) (hcur_pos : 0 < h.cur_level.toNat)
     (htmp_len_arr : vs.tmp_lits.length = h.max_vars.toNat)
     (hll : vs.level.length = h.max_vars.toNat)
     (hmv : h.max_vars.toNat < 2 * dimacsBound)
     (hlits : ∀ k < h.tmp_len.toNat, (vs.tmp_lits[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat)
-    (ih : ∀ (i' : BitVec 64) (m' : Mem 64),
-      h.tmp_len.toNat - i'.toNat < h.tmp_len.toNat - i.toNat →
-      (∃ t2' : List (BitVec 32), 2 ≤ i'.toNat ∧ i'.toNat ≤ h.tmp_len.toNat ∧
-        LcTpi vs.tmp_lits t2' h.tmp_len.toNat ∧
-        (∀ k, 1 ≤ k → k < i'.toNat →
-          lcLv vs.level (t2'[k]?.getD 0#32) ≤ lcLv vs.level (t2'[1]?.getD 0#32)) ∧
-        (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits t2' ⋆
-          array (t := i32) h.level vs.level ⋆ R_tl) m') → J (i', ()) m') :
-    wp Γ Q X (learnInsBodySub h.tmp_lits h.level (J, ()) i) m2 := by
+    (htail_lv : ∀ k, 1 ≤ k → k < h.tmp_len.toNat →
+      lcLv vs.level (vs.tmp_lits[k]?.getD 0#32) < h.cur_level.toNat)
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
+      array (t := i32) h.level vs.level ⋆ R_tl) m)
+    {k : Tup Val [i64] → Expr Val Cont [i64]}
+    (hk : ∀ (t2 : List (BitVec 32)) (ml_bv : BitVec 64) (m2 : Mem 64),
+      LcTpi vs.tmp_lits t2 h.tmp_len.toNat →
+      (∀ j, 1 ≤ j → j < h.tmp_len.toNat →
+        lcLv vs.level (t2[j]?.getD 0#32) ≤ lcLv vs.level (t2[1]?.getD 0#32)) →
+      ml_bv.toNat = lcLv vs.level (t2[1]?.getD 0#32) →
+      (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits t2 ⋆
+        array (t := i32) h.level vs.level ⋆ R_tl) m2 →
+      wp Γ Q X (k (ml_bv, ())) m2) :
+    wp Γ Q X (learnScanSub hp h.tmp_lits h.level k) m := by
   unfold dimacsBound at hmv
-  have ht2l := ht2.1
-  have ht2_lt := lcTpi_lt ht2 (by omega) hlits
-  have hi_t : i.toNat < t2.length := by omega
-  have hi_idx : (i * 4#64).toNat / 4 = i.toNat := bv64_mul4_div4 (by omega)
-  have hi_bd : (i * 4#64).toNat / 4 < t2.length := by rwa [hi_idx]
-  let x := t2[(i * 4#64).toNat / 4]'hi_bd
-  have hx_eq : x = t2[i.toNat]'hi_t := getElem_congr_idx hi_idx
-  have hx_lt : x.toNat < 2 * h.cur_vars.toNat := by
-    have := ht2_lt i.toNat hi
-    rw [List.getElem?_eq_getElem hi_t, Option.getD_some] at this
-    rwa [hx_eq]
-  have hx_lidx := lc_zext_lshr1_mul4_div4 x
-  have hx_lbd : ((x.setWidth 64 >>> (1#32 : BitVec 32).signExtend 64) * 4#64).toNat / 4 <
-      vs.level.length := by rw [hx_lidx, hll]; omega
-  have hlx_val : (vs.level[((x.setWidth 64 >>> (1#32 : BitVec 32).signExtend 64) *
-      4#64).toNat / 4]'hx_lbd).toNat = lcLv vs.level x := by
-    have hx_v : x.toNat / 2 < vs.level.length := by rw [hll]; omega
-    rw [getElem_congr_idx (hj := hx_v) hx_lidx]
-    unfold lcLv; rw [List.getElem?_eq_getElem hx_v, Option.getD_some]
+  have hback : (h.cur_level - 1#64).toNat = h.cur_level.toNat - 1 :=
+    bv64_sub1_toNat_of_pos hcur_pos
+  have h1_t : 1 < vs.tmp_lits.length := by omega
+  let x1 := vs.tmp_lits[1]'h1_t
+  have hx1_4 : vs.tmp_lits[4 / 4]'(by omega) = x1 := rfl
+  have hx1_lt : x1.toNat < 2 * h.cur_vars.toNat := by
+    have h1 := hlits 1 (by omega)
+    rwa [List.getElem?_eq_getElem h1_t, Option.getD_some] at h1
+  have hx1_lidx := lc_zext_lshr1_mul4_div4 x1
+  have hx1_lbd : ((x1.setWidth 64 >>> (1#32 : BitVec 32).signExtend 64) * 4#64).toNat / 4 <
+      vs.level.length := by rw [hx1_lidx, hll]; omega
+  have hx1_v : x1.toNat / 2 < vs.level.length := by rw [hll]; omega
+  let lv1_32 := vs.level[((x1.setWidth 64 >>> (1#32 : BitVec 32).signExtend 64) *
+    4#64).toNat / 4]'hx1_lbd
+  have hlv1_nat : (lv1_32.setWidth 64).toNat = lcLv vs.level x1 := by
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := lv1_32.isLt; omega)]
+    dsimp only [lv1_32]
+    rw [getElem_congr_idx (hj := hx1_v) hx1_lidx]
+    unfold lcLv; rw [List.getElem?_eq_getElem hx1_v, Option.getD_some]
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine wp_while_state (ts := [i64])
-        (fun st : BitVec 64 × List (BitVec 32) => (st.1, ()))
-        (fun st => st.1.toNat)
-        (fun (j, t3) m3 =>
-          1 ≤ j.toNat ∧ j.toNat ≤ i.toNat ∧
-          t3.length = vs.tmp_lits.length ∧ t3[0]? = vs.tmp_lits[0]? ∧
-          ((t3.set j.toNat x).take h.tmp_len.toNat).Perm
-            (vs.tmp_lits.take h.tmp_len.toNat) ∧
-          (∀ k, 1 ≤ k → k ≤ i.toNat → k ≠ j.toNat →
-            lcLv vs.level (t3[k]?.getD 0#32) ≤ lcLv vs.level (t2[1]?.getD 0#32)) ∧
-          (1 < j.toNat →
-            lcLv vs.level (t3[1]?.getD 0#32) = lcLv vs.level (t2[1]?.getD 0#32)) ∧
-          (j.toNat = 1 →
-            lcLv vs.level (t2[1]?.getD 0#32) < lcLv vs.level x) ∧
-          (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits t3 ⋆
-            array (t := i32) h.level vs.level ⋆ R_tl) m3) ?_ ?_
-      · intro _ hL2
+      refine wp_join_state (ts := [i64, i32, i64])
+        (α := BitVec 64 × BitVec 32 × BitVec 64 × List (BitVec 32))
+        (fun st => (st.1, st.2.1, st.2.2.1, ()))
+        (fun (_q_v, _jl_v, ml_v, t2) m2 =>
+          LcTpi vs.tmp_lits t2 h.tmp_len.toNat ∧
+          (∀ j, 1 ≤ j → j < h.tmp_len.toNat →
+            lcLv vs.level (t2[j]?.getD 0#32) ≤ lcLv vs.level (t2[1]?.getD 0#32)) ∧
+          ml_v.toNat = lcLv vs.level (t2[1]?.getD 0#32) ∧
+          ml_v.toNat < h.cur_level.toNat ∧
+          (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits t2 ⋆
+            array (t := i32) h.level vs.level ⋆ R_tl) m2)
+        ?_ ?_
+      · rintro _ ⟨_q_v, _jl_v, ml_v, t2⟩ m2 ⟨ht2, hmax, hml_eq, hml_lt, hm2⟩
+        rw [Blocks.get_here]
+        refine wp_join_state1 (t := i64) (α := BitVec 64) (fun x => x)
+          (fun ml_out m_out => m_out = m2 ∧ ml_out = ml_v)
+          (fun _ ml_out m_out ⟨hm_out, hml_o⟩ => by
+            rcases hm_out.symm with rfl; rcases hml_o.symm with rfl; rw [Blocks.get_here]
+            exact hk t2 ml_v m2 ht2 hmax hml_eq hm2)
+          fun _ _hJml => ?_
         sym =>
           fsteps_nogrp
-          ftactic =>
-            refine hL2 (i, t2) m2 ⟨by omega, Nat.le_refl _, ht2l, ht2.2.1, ?_,
-              fun k hk1 hk2 hk3 => hmax2 k hk1 (by omega), fun _ => rfl, fun h0 => by omega, hm2⟩
-            rw [hx_eq, List.set_getElem_self]; exact ht2.2.2
-      · intro _ ⟨j, t3⟩ m3 ⟨hj1, hji, ht3l, ht30, hp3, hA, hB, hC, hm3⟩ ih2
-        dsimp only at ih2; rw [Blocks.get_here]
-        have hj_t : j.toNat < t3.length := by omega
-        have hj_idx : (j * 4#64).toNat / 4 = j.toNat := bv64_mul4_div4 (by omega)
-        have hj_bd : (j * 4#64).toNat / 4 < t3.length := by rwa [hj_idx]
-        have hjm1 : (j - 1#64).toNat + 1 = j.toNat := by
-          rw [bv64_sub1_toNat_of_pos (by omega)]; omega
-        refine wp_join_state0 (fun _ : Unit => fun m4 =>
-          m4 = m3 ∧
-          (j.toNat = 1 ∨ lcLv vs.level x ≤ lcLv vs.level (t3[(j - 1#64).toNat]?.getD 0#32)))
-          ?_ ?_
-        · intro _ _ m4 ⟨hm4, hexit⟩
-          rcases hm4.symm with rfl; rw [Blocks.get_here]
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat (by omega)
-                omega
-            · ftactic =>
-                have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat (by omega)
-                refine ⟨t3.set j.toNat x, by omega, by omega,
-                  ⟨by simp [ht3l], by rw [List.getElem?_set_ne (by omega)]; exact ht30, hp3⟩,
-                  ?_, ?_⟩
-                · rw [hi1]; exact lc_ins_exit hjm1 hji (by omega) hA hB hC hexit
-                · rw [← hj_idx]; framecalc
-        · intro Jx hJx
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hj2 : 1 < j.toNat := by
-                  have h1 : (1#64 : BitVec 64).toNat < j.toNat := by assumption
-                  simpa using h1
-                have hb3 : ∀ k < h.tmp_len.toNat,
-                    ((t3.set j.toNat x)[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat :=
-                  lcTpi_lt ⟨by simp [ht3l], by rw [List.getElem?_set_ne (by omega)]; exact ht30,
-                    hp3⟩ (by omega) hlits
-                have hjm1_t : (j - 1#64).toNat < t3.length := by omega
-                have hjm1_idx : ((j - 1#64) * 4#64).toNat / 4 = (j - 1#64).toNat :=
-                  bv64_mul4_div4 (by omega)
-                have hjm1_bd : ((j - 1#64) * 4#64).toNat / 4 < t3.length := by rwa [hjm1_idx]
-                let prev := t3[((j - 1#64) * 4#64).toNat / 4]'hjm1_bd
-                have hprev_eq : prev = t3[(j - 1#64).toNat]'hjm1_t := getElem_congr_idx hjm1_idx
-                have hprev_lt : prev.toNat < 2 * h.cur_vars.toNat := by
-                  have := hb3 (j - 1#64).toNat (by omega)
-                  rw [List.getElem?_set_ne (by omega), List.getElem?_eq_getElem hjm1_t,
-                    Option.getD_some] at this
-                  rwa [hprev_eq]
-                have hp_lidx := lc_zext_lshr1_mul4_div4 prev
-                have hp_lbd : ((prev.setWidth 64 >>> (1#32 : BitVec 32).signExtend 64) *
-                    4#64).toNat / 4 < vs.level.length := by rw [hp_lidx, hll]; omega
-                have hplv_val : (vs.level[((prev.setWidth 64 >>>
-                    (1#32 : BitVec 32).signExtend 64) * 4#64).toNat / 4]'hp_lbd).toNat =
-                    lcLv vs.level (t3[(j - 1#64).toNat]?.getD 0#32) := by
-                  have hpv : prev.toNat / 2 < vs.level.length := by rw [hll]; omega
-                  rw [getElem_congr_idx (hj := hpv) hp_lidx]
-                  unfold lcLv
-                  rw [List.getElem?_eq_getElem hjm1_t, Option.getD_some, ← hprev_eq,
-                    List.getElem?_eq_getElem hpv, Option.getD_some]
+          ftactic => exact ⟨rfl, rfl⟩
+      · intro Jsc hJsc
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              refine wp_join_state (ts := [i64, i32, i64, i64])
+                (α := BitVec 64 × BitVec 32 × BitVec 64 × BitVec 64)
+                (fun st => (st.1, st.2.1, st.2.2.1, st.2.2.2, ()))
+                (fun (qF, jlF, mlF, _iF) mF =>
+                  mF = m ∧ 1 ≤ qF.toNat ∧ qF.toNat < h.tmp_len.toNat ∧
+                  jlF = vs.tmp_lits[qF.toNat]?.getD 0#32 ∧
+                  mlF.toNat = lcLv vs.level jlF ∧
+                  ∀ j, 1 ≤ j → j < h.tmp_len.toNat →
+                    lcLv vs.level (vs.tmp_lits[j]?.getD 0#32) ≤ mlF.toNat)
+                ?_ ?_
+              · rintro _ ⟨qF, jlF, mlF, _iF⟩ mF ⟨hmF, hqF1, hqFn, hjlF, hmlF, hmaxF⟩
+                rcases hmF.symm with rfl; rw [Blocks.get_here]; dsimp only
+                have hqF_len : qF.toNat < vs.tmp_lits.length := by omega
+                have hjlF_idx : jlF = vs.tmp_lits[qF.toNat]'hqF_len := by
+                  rw [hjlF, List.getElem?_eq_getElem hqF_len, Option.getD_some]
+                have hqF_lt_c : mlF.toNat < h.cur_level.toNat := by
+                  have h1 := htail_lv qF.toNat hqF1 hqFn
+                  rwa [← hjlF, ← hmlF] at h1
+                refine wp_join_state0
+                  (fun t2 : List (BitVec 32) => fun m2 =>
+                    LcTpi vs.tmp_lits t2 h.tmp_len.toNat ∧
+                    (∀ j, 1 ≤ j → j < h.tmp_len.toNat →
+                      lcLv vs.level (t2[j]?.getD 0#32) ≤ lcLv vs.level (t2[1]?.getD 0#32)) ∧
+                    mlF.toNat = lcLv vs.level (t2[1]?.getD 0#32) ∧
+                    (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits t2 ⋆
+                      array (t := i32) h.level vs.level ⋆ R_tl) m2)
+                  (fun _ t2 m2 ⟨ht2, hmax, hml_t2, hm2⟩ => by
+                    rw [Blocks.get_here, wp_jump]
+                    exact hJsc (qF, jlF, mlF, t2) m2 ⟨ht2, hmax, hml_t2, hqF_lt_c, hm2⟩)
+                  fun _ hJsw => ?_
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      have hlt_raw : (vs.level[((prev.setWidth 64 >>>
-                          (1#32 : BitVec 32).signExtend 64) * 4#64).toNat / 4]'hp_lbd).toNat
-                          < (vs.level[((x.setWidth 64 >>>
-                          (1#32 : BitVec 32).signExtend 64) * 4#64).toNat / 4]'hx_lbd).toNat
-                          := by assumption
-                      rw [hplv_val, hlx_val] at hlt_raw
-                      have hv : t3[(j - 1#64).toNat]? = some prev := by
-                        rw [hprev_eq]; exact List.getElem?_eq_getElem hjm1_t
-                      obtain ⟨hA', hB', hC'⟩ :=
-                        lc_ins_step hjm1 hj2 hji (by omega) hA hB hlt_raw prev hv
+                      have hq_ne1 : qF ≠ 1#64 := by assumption
+                      have hq_gt1 : 1 < qF.toNat := by
+                        have : qF.toNat ≠ 1 := fun h1 => hq_ne1 (BitVec.eq_of_toNat_eq h1)
+                        omega
+                      have hq_idx : (qF * 4#64).toNat / 4 = qF.toNat := bv64_mul4_div4 (by omega)
+                      let t_sw := (vs.tmp_lits.set qF.toNat x1).set 1 jlF
+                      have htpi : LcTpi vs.tmp_lits t_sw h.tmp_len.toNat := by
+                        dsimp only [t_sw, x1]; rw [hjlF_idx]
+                        exact lc_swap1_tpi hq_gt1 hqFn (by omega)
+                      have ht1_eq : t_sw[1]?.getD 0#32 = jlF := by
+                        dsimp only [t_sw]
+                        rw [List.getElem?_set_self (by simp; omega), Option.getD_some]
+                      have hmax_sw : ∀ j, 1 ≤ j → j < h.tmp_len.toNat →
+                          lcLv vs.level (t_sw[j]?.getD 0#32) ≤
+                            lcLv vs.level (t_sw[1]?.getD 0#32) := fun j hj1 hjn => by
+                        rw [ht1_eq, ← hmlF]
+                        by_cases hj_is1 : j = 1
+                        · subst hj_is1; rw [ht1_eq, hmlF]; exact Nat.le_refl _
+                        · dsimp only [t_sw]
+                          rw [List.getElem?_set_ne (Ne.symm hj_is1)]
+                          by_cases hj_isq : j = qF.toNat
+                          · subst hj_isq
+                            rw [List.getElem?_set_self (by omega), Option.getD_some]
+                            have h1 := hmaxF 1 (Nat.le_refl _) (by omega)
+                            rwa [List.getElem?_eq_getElem h1_t, Option.getD_some] at h1
+                          · rw [List.getElem?_set_ne (Ne.symm hj_isq)]
+                            exact hmaxF j hj1 hjn
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          refine ih2 (j - 1#64, t3.set j.toNat prev) _
-                            (by dsimp only; omega)
-                            ⟨by dsimp only; omega, by dsimp only; omega, by simp [ht3l],
-                              by rw [List.getElem?_set_ne (by omega)]; exact ht30,
-                              lc_shift' hjm1 (by omega) (by omega) (by omega) hv hp3,
-                              hA', hB', hC', ?_⟩
-                          rw [← hj_idx]; framecalc
+                          refine hJsw t_sw _
+                            ⟨htpi, hmax_sw, by rw [ht1_eq]; exact hmlF, ?_⟩
+                          dsimp only [t_sw, x1]
+                          rw [← hq_idx]
+                          framecalc
                   · ftactic =>
-                      have hnot : ¬ (vs.level[((prev.setWidth 64 >>>
-                          (1#32 : BitVec 32).signExtend 64) * 4#64).toNat / 4]'hp_lbd).toNat
-                          < (vs.level[((x.setWidth 64 >>>
-                          (1#32 : BitVec 32).signExtend 64) * 4#64).toNat / 4]'hx_lbd).toNat
-                          := by assumption
-                      rw [hplv_val, hlx_val] at hnot
-                      exact hJx () m3 ⟨rfl, Or.inr (by omega)⟩
-            · ftactic =>
-                have hnot : ¬ (1#64 : BitVec 64).toNat < j.toNat := by assumption
-                simp only [BitVec.reduceToNat] at hnot
-                exact hJx () m3 ⟨rfl, Or.inl (by omega)⟩
+                      have hq_eq1 : qF = 1#64 := by assumption
+                      have hq_nat1 : qF.toNat = 1 := by rw [hq_eq1]; rfl
+                      have h1_get : vs.tmp_lits[1]?.getD 0#32 = jlF := by
+                        rw [hjlF]; simp only [hq_nat1]
+                      exact hJsw vs.tmp_lits m
+                        ⟨lcTpi_refl _ _, fun j hj1 hjn => by
+                          rw [h1_get, ← hmlF]; exact hmaxF j hj1 hjn,
+                         by rw [h1_get]; exact hmlF, hm⟩
+              · intro Jbrk hJbrk
+                refine wp_while_state (ts := [i64, i32, i64, i64])
+                  (α := BitVec 64 × BitVec 32 × BitVec 64 × BitVec 64)
+                  (fun st => (st.1, st.2.1, st.2.2.1, st.2.2.2, ()))
+                  (fun st => h.tmp_len.toNat - st.2.2.2.toNat)
+                  (fun (qI, jlI, mlI, i) mI =>
+                    mI = m ∧ 2 ≤ i.toNat ∧ i.toNat ≤ h.tmp_len.toNat ∧
+                    1 ≤ qI.toNat ∧ qI.toNat < i.toNat ∧
+                    jlI = vs.tmp_lits[qI.toNat]?.getD 0#32 ∧
+                    mlI.toNat = lcLv vs.level jlI ∧
+                    ∀ k, 1 ≤ k → k < i.toNat →
+                      lcLv vs.level (vs.tmp_lits[k]?.getD 0#32) ≤ mlI.toNat)
+                  ?_ ?_
+                · intro _ hLi
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      have h1_get0 : x1 = vs.tmp_lits[(1#64).toNat]?.getD 0#32 := by
+                        change x1 = vs.tmp_lits[1]?.getD 0#32
+                        rw [List.getElem?_eq_getElem h1_t, Option.getD_some]
+                      refine hLi (1#64, x1, lv1_32.setWidth 64, 2#64) m
+                        ⟨rfl, by decide, htl_ge2, by decide, by decide, h1_get0, hlv1_nat,
+                          fun k hk1 hk2 => ?_⟩
+                      have hk : k = 1 := by simp only [BitVec.reduceToNat] at hk2; omega
+                      subst hk
+                      rw [hlv1_nat, List.getElem?_eq_getElem h1_t, Option.getD_some]
+                      exact Nat.le_refl _
+                · rintro _ ⟨qI, jlI, mlI, i⟩ mI
+                    ⟨hmI, hi2, hi_le, hqI1, hqI_lt, hjlI, hmlI, hmaxI⟩ hLi
+                  rcases hmI.symm with rfl; rw [Blocks.get_here]; dsimp only
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        have hi_lt : i.toNat < h.tmp_len.toNat := by assumption
+                        have hi_t : i.toNat < vs.tmp_lits.length := by omega
+                        have hi_idx : (i * 4#64).toNat / 4 = i.toNat := bv64_mul4_div4 (by omega)
+                        have hi_bd : (i * 4#64).toNat / 4 < vs.tmp_lits.length := by rwa [hi_idx]
+                        let xi := vs.tmp_lits[(i * 4#64).toNat / 4]'hi_bd
+                        have hxi_eq : xi = vs.tmp_lits[i.toNat]'hi_t := getElem_congr_idx hi_idx
+                        have hxi_lt : xi.toNat < 2 * h.cur_vars.toNat := by
+                          have h1 := hlits i.toNat hi_lt
+                          rw [List.getElem?_eq_getElem hi_t, Option.getD_some] at h1
+                          rwa [hxi_eq]
+                        have hxi_lidx := lc_zext_lshr1_mul4_div4 xi
+                        have hxi_lbd : ((xi.setWidth 64 >>> (1#32 : BitVec 32).signExtend 64) *
+                            4#64).toNat / 4 < vs.level.length := by rw [hxi_lidx, hll]; omega
+                        have hxi_v : xi.toNat / 2 < vs.level.length := by rw [hll]; omega
+                        let lxi_32 := vs.level[((xi.setWidth 64 >>>
+                          (1#32 : BitVec 32).signExtend 64) * 4#64).toNat / 4]'hxi_lbd
+                        have hlxi_nat : (lxi_32.setWidth 64).toNat = lcLv vs.level xi := by
+                          rw [BitVec.toNat_setWidth,
+                            Nat.mod_eq_of_lt (by have := lxi_32.isLt; omega)]
+                          dsimp only [lxi_32]
+                          rw [getElem_congr_idx (hj := hxi_v) hxi_lidx]
+                          unfold lcLv; rw [List.getElem?_eq_getElem hxi_v, Option.getD_some]
+                        have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_toNat (by omega)
+                        have hxi_get : xi = vs.tmp_lits[i.toNat]?.getD 0#32 := by
+                          rw [List.getElem?_eq_getElem hi_t, Option.getD_some, hxi_eq]
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            refine wp_join_state (ts := [i64, i32, i64])
+                              (α := BitVec 64 × BitVec 32 × BitVec 64)
+                              (fun st => (st.1, st.2.1, st.2.2, ()))
+                              (fun (qN, jlN, mlN) mN =>
+                                mN = m ∧ 1 ≤ qN.toNat ∧ qN.toNat < i.toNat + 1 ∧
+                                jlN = vs.tmp_lits[qN.toNat]?.getD 0#32 ∧
+                                mlN.toNat = lcLv vs.level jlN ∧
+                                ∀ k, 1 ≤ k → k < i.toNat + 1 →
+                                  lcLv vs.level (vs.tmp_lits[k]?.getD 0#32) ≤ mlN.toNat)
+                              ?_ ?_
+                            · rintro _ ⟨qN, jlN, mlN⟩ mN ⟨hmN, hqN1, hqNn, hjlN, hmlN, hmaxN⟩
+                              rcases hmN.symm with rfl; rw [Blocks.get_here]; dsimp only
+                              sym =>
+                                fsteps_nogrp
+                                ftactic =>
+                                  exact hLi (qN, jlN, mlN, i + 1#64) m
+                                    (by dsimp only; rw [hi1]; omega)
+                                    ⟨rfl, by rw [hi1]; omega, by rw [hi1]; omega,
+                                      hqN1, by rw [hi1]; exact hqNn, hjlN, hmlN,
+                                      by rw [hi1]; exact hmaxN⟩
+                            · intro _ hJnx
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic =>
+                                    have hge_back : (h.cur_level - 1#64).toNat ≤
+                                        (lxi_32.setWidth 64).toNat := by grind (instances := 0)
+                                    exact hJbrk (i, xi, lxi_32.setWidth 64, i) m
+                                      ⟨rfl, by omega, hi_lt, hxi_get, hlxi_nat, fun j hj1 hjn => by
+                                        have hlt := htail_lv j hj1 hjn; omega⟩
+                                · ftactic =>
+                                    have hgt_ml : mlI.toNat < (lxi_32.setWidth 64).toNat := by
+                                      grind (instances := 0)
+                                    exact hJnx (i, xi, lxi_32.setWidth 64) m
+                                      ⟨rfl, by omega, by omega, hxi_get, hlxi_nat,
+                                        fun k hk1 hk2 => by
+                                          by_cases hki : k = i.toNat
+                                          · subst hki
+                                            rw [List.getElem?_eq_getElem hi_t, Option.getD_some,
+                                              ← hxi_eq, hlxi_nat]
+                                            exact Nat.le_refl _
+                                          · exact Nat.le_trans (hmaxI k hk1 (by omega))
+                                              (Nat.le_of_lt hgt_ml)⟩
+                                · ftactic =>
+                                    have hle_ml : ¬ mlI.toNat < (lxi_32.setWidth 64).toNat := by
+                                      grind (instances := 0)
+                                    exact hJnx (qI, jlI, mlI) m
+                                      ⟨rfl, hqI1, by omega, hjlI, hmlI,
+                                        fun k hk1 hk2 => by
+                                          by_cases hki : k = i.toNat
+                                          · subst hki
+                                            rw [List.getElem?_eq_getElem hi_t, Option.getD_some,
+                                              ← hxi_eq, ← hlxi_nat]
+                                            omega
+                                          · exact hmaxI k hk1 (by omega)⟩
+                    · ftactic =>
+                        have hi_ge : ¬ i.toNat < h.tmp_len.toNat := by assumption
+                        have hi_eq : i.toNat = h.tmp_len.toNat := by omega
+                        rw [hi_eq] at hqI_lt hmaxI
+                        exact hJbrk (qI, jlI, mlI, i) m
+                          ⟨rfl, hqI1, hqI_lt, hjlI, hmlI, hmaxI⟩
+          · ftactic =>
+              have h1_get : vs.tmp_lits[1]?.getD 0#32 = x1 := by
+                rw [List.getElem?_eq_getElem h1_t, Option.getD_some]
+              have h1_lt_c : (lv1_32.setWidth 64).toNat < h.cur_level.toNat := by
+                rw [hlv1_nat, ← h1_get]; exact htail_lv 1 (Nat.le_refl _) htl_ge2
+              exact hJsc (1#64, x1, lv1_32.setWidth 64, vs.tmp_lits) m
+                ⟨lcTpi_refl _ _, fun j hj1 hjn => by
+                  rw [h1_get, ← hlv1_nat]
+                  have hlt := htail_lv j hj1 hjn
+                  grind (instances := 0),
+                 by rw [h1_get]; exact hlv1_nat, h1_lt_c, hm⟩
 
 /-! ## 3. Pre-Add Headroom GC (`learn_pre_gc_wp`) -/
 

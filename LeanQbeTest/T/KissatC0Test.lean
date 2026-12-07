@@ -6,6 +6,7 @@ import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 import LeanQbe.T.Legal
 import LeanQbeTest.T.KissatC0Harness
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Kissat.Solver
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.PrintCpp
@@ -49,16 +50,16 @@ open LeanQbeTest.T.KissatC0Harness
 #guard (ppModule (kissatFns.map (Fn.legal .scalar64))).isOk
 #guard (ppModule (kissatFns.map (Fn.legal .x64AVX2))).isOk
 
-#print axioms LeanQbe.T.Examples.Kissat.dimacsFns_wf
-#print axioms LeanQbe.T.Examples.Kissat.dimacsModule_checkAcyclic
-#print axioms LeanQbe.T.Examples.Kissat.solverFns_wf
-#print axioms LeanQbe.T.Examples.Kissat.kissatFns_wf
-#print axioms LeanQbe.T.Examples.Kissat.kissatModule_checkAcyclic
-#print axioms LeanQbe.T.Examples.Kissat.kissat_parse_header_wf
-#print axioms LeanQbe.T.Examples.Kissat.kissat_check_model_wf
-#print axioms LeanQbe.T.Examples.Kissat.kissat_propagate_lit_wf
-#print axioms LeanQbe.T.Examples.Kissat.kissat_analyze_wf
-#print axioms LeanQbe.T.Examples.Kissat.kissat_solve_bytes_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.dimacsFns_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.dimacsModule_checkAcyclic
+#assert_std3 LeanQbe.T.Examples.Kissat.solverFns_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.kissatFns_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.kissatModule_checkAcyclic
+#assert_std3 LeanQbe.T.Examples.Kissat.kissat_parse_header_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.kissat_check_model_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.kissat_propagate_lit_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.kissat_analyze_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.kissat_solve_bytes_wf
 
 /-! ## 2. Test Corpus (51 Cases) -/
 

@@ -707,6 +707,25 @@ void kissat_vivify_sort_by_counts(FullHdr *h, u32 sz) {
   if (sz <= 1u) { return; }
   u32 *tmp = (u32 *)h->tmp_lits;
   u64 n = (u64)sz;
+  if (sz <= 32u) {
+    u32 *cnt = (u32 *)h->tarjan_reach;
+    u64 i = 1ULL;
+    while (i < n) {
+      u32 x = tmp[i];
+      u64 kx = ((u64)cnt[x] << 32) | (u64)x;
+      u64 j = i;
+      while (j > 0ULL) {
+        u32 prev = tmp[j - 1ULL];
+        u64 kp = ((u64)cnt[prev] << 32) | (u64)prev;
+        if (kp >= kx) { break; }
+        tmp[j] = prev;
+        j = j - 1ULL;
+      }
+      tmp[j] = x;
+      i = i + 1ULL;
+    }
+    return;
+  }
   u64 i = n >> 1;
   while (i > 0ULL) {
     i = i - 1ULL;
@@ -917,6 +936,75 @@ void kissat_vivify_sort_sift(FullHdr *h, u64 bn, u64 mode) {
         }
       }
       bi = bi + 1ULL;
+    }
+    if (bn <= h->scratch_cap) {
+      u32 *scr = (u32 *)h->scratch_buf;
+      u64 w = 1ULL;
+      while (w < bn) {
+        u64 lo = 0ULL;
+        while (lo < bn - w) {
+          u64 mid = lo + w;
+          u64 hi = (bn - mid > w) ? (mid + w) : bn;
+          u64 i0 = lo;
+          u64 i1 = mid;
+          u64 dst = lo;
+          while (i0 < mid && i1 < hi) {
+            u32 pcr = rr[i0];
+            u32 cr = rr[i1];
+            u32 psz = ar[(u64)pcr + 2ULL];
+            u32 sz = ar[(u64)cr + 2ULL];
+            bool pv0 = ((ar[pcr] & PH_VIV) != 0u);
+            bool v0 = ((ar[cr] & PH_VIV) != 0u);
+            bool p_worse = false;
+            if (!pv0 && v0) {
+              p_worse = true;
+            } else if (pv0 == v0) {
+              u32 a = 0xFFFFFFFFu;
+              u32 b = 0xFFFFFFFFu;
+              bool decided = false;
+              if (psz > 0u && sz > 0u) {
+                a = ar[(u64)pcr + 3ULL];
+                b = ar[(u64)cr + 3ULL];
+                u32 pu0 = ((u64)a < nlits) ? cnt[a] : 0u;
+                u32 cu0 = ((u64)b < nlits) ? cnt[b] : 0u;
+                if (pu0 < cu0) { p_worse = true; decided = true; }
+                else if (pu0 > cu0) { decided = true; }
+                else {
+                  u32 k = 1u;
+                  while (k < psz && k < sz) {
+                    a = ar[(u64)pcr + 3ULL + (u64)k];
+                    b = ar[(u64)cr + 3ULL + (u64)k];
+                    u32 pu = ((u64)a < nlits) ? cnt[a] : 0u;
+                    u32 cu = ((u64)b < nlits) ? cnt[b] : 0u;
+                    if (pu < cu) { p_worse = true; decided = true; break; }
+                    if (pu > cu) { decided = true; break; }
+                    k = k + 1u;
+                  }
+                }
+              }
+              if (!decided) {
+                if (psz > sz) { p_worse = true; }
+                else if (psz == sz && (a < b || (a == b && pcr <= cr))) { p_worse = true; }
+              }
+            }
+            if (p_worse) {
+              scr[dst] = pcr;
+              i0 = i0 + 1ULL;
+            } else {
+              scr[dst] = cr;
+              i1 = i1 + 1ULL;
+            }
+            dst = dst + 1ULL;
+          }
+          while (i0 < mid) { scr[dst] = rr[i0]; i0 = i0 + 1ULL; dst = dst + 1ULL; }
+          while (i1 < hi) { scr[dst] = rr[i1]; i1 = i1 + 1ULL; dst = dst + 1ULL; }
+          u64 cp = lo;
+          while (cp < hi) { rr[cp] = scr[cp]; cp = cp + 1ULL; }
+          lo = hi;
+        }
+        w = w << 1;
+      }
+      return;
     }
     u64 bn3 = bn / 3ULL;
     u64 gap = 1ULL;

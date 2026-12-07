@@ -1195,6 +1195,13 @@ def pairChunks : List Directive → List PairChunk
   | [] => []
   | ds => pairChunksAux ds.length ds
 
+end LeanQbe.T.Arm64
+end
+
+public section
+
+namespace LeanQbe.T.Arm64
+
 private theorem flatMap_single_orig (ds : List Directive) :
     (ds.map PairChunk.single).flatMap PairChunk.orig = ds := by
   induction ds with | nil => rfl | cons d rest ih => simp [PairChunk.orig, ih]
@@ -1266,14 +1273,14 @@ theorem pairChunks_paired (ds : List Directive) :
 
 /-- True iff `d` can be a memory operand (`d1`/`d2` of `pairStep?`, `d1`/`d3` of `pairStep3?` or
 `d2` after an `ADD` in `pairStep3Add?`, or the final directive of `pairBlock?`). -/
-def isPairMemDir : Directive → Bool
+@[expose] def isPairMemDir : Directive → Bool
   | .instr ⟨.W32, .STR _ _⟩ | .instr ⟨.W64, .STR _ _⟩
   | .instr ⟨.W32, .LDR _ (.addr _)⟩ | .instr ⟨.W64, .LDR _ (.addr _)⟩ => true
   | _ => false
 
 /-- True iff `d` can appear inside a multi-directive pairing chunk (never a label, NOP,
 branch, call, return, or PC-relative op). -/
-def isPairMidDir : Directive → Bool
+@[expose] def isPairMidDir : Directive → Bool
   | .instr ⟨_, .ADD_e ..⟩ | .instr ⟨_, .SUB_e ..⟩
   | .instr ⟨_, .ADDS_e ..⟩ | .instr ⟨_, .SUBS_e ..⟩
   | .instr ⟨_, .ADD_s ..⟩ | .instr ⟨_, .SUB_s ..⟩
@@ -1331,13 +1338,37 @@ theorem mkIndexedAddr_of_indexedAddr {a : AddrExpr} {rb ri : XReg} {zext : Bool}
 
 theorem pairCand_toDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
     d = c.toDir := by
-  revert h
-  fun_cases pairCand? d
-  all_goals
-    intro h
-    first
-    | contradiction
-    | (rename_i hImm; cases h; rw [mkUnindexedImm_of_unindexedImm hImm]; rfl)
+  have hstr : ∀ (w : RegWidth) (s : RegOrZr w) (a : AddrExpr),
+      (match unindexedImm? a with | some (b, o) => some (PairCand.store w s b o) | none => none) =
+        some c →
+      (.instr ⟨w, .STR s a⟩ : Directive) = c.toDir := by
+    intro w s a hs
+    cases hImm : unindexedImm? a with
+    | none => rw [hImm] at hs; cases hs
+    | some bo =>
+      rcases bo with ⟨b, o⟩; rw [hImm] at hs; cases hs
+      rw [mkUnindexedImm_of_unindexedImm hImm]; rfl
+  have hldr : ∀ (w : RegWidth) (r : RegOrZr w) (a : AddrExpr),
+      (match unindexedImm? a with | some (b, o) => some (PairCand.load w r b o) | none => none) =
+        some c →
+      (.instr ⟨w, .LDR r (.addr a)⟩ : Directive) = c.toDir := by
+    intro w r a hl
+    cases hImm : unindexedImm? a with
+    | none => rw [hImm] at hl; cases hl
+    | some bo =>
+      rcases bo with ⟨b, o⟩; rw [hImm] at hl; cases hl
+      rw [mkUnindexedImm_of_unindexedImm hImm]; rfl
+  cases d with
+  | label _ | byteArray _ | word _ _ => cases h
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases w <;> cases op with
+    | STR s a => exact hstr _ s a h
+    | LDR r src =>
+      cases src with
+      | lit _ => cases h
+      | addr a => exact hldr _ r a h
+    | _ => cases h
 
 theorem pairCand_isPairMemDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
     isPairMemDir d = true := by
@@ -1429,9 +1460,21 @@ private theorem mkAddIdxX16_props (rb ri : XReg) (zext : Bool) (amt : MemExtendA
 
 private theorem movImmDst_props {d : Directive} {r : XReg} (h : movImmDst? d = some r) :
     (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
-  revert h
-  fun_cases movImmDst? d <;> intro h
-  all_goals first | contradiction | exact ⟨⟨_, rfl⟩, rfl⟩
+  cases d with
+  | label _ | byteArray _ | word _ _ => cases h
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases w with
+    | W32 => cases h
+    | W64 =>
+      cases op with
+      | MOVZ dst ce _ | MOVN dst ce _ =>
+        rcases dst with ⟨rd, _⟩
+        cases rd <;> cases ce <;> first | (cases h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
+      | ORR_i dst rn ce =>
+        rcases dst with ⟨rd, _⟩; rcases rn with ⟨rn0, _⟩
+        cases rd <;> cases rn0 <;> cases ce <;> first | (cases h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
+      | _ => cases h
 
 private theorem pairStep3IdxAux_props {isStore : Bool} {w : RegWidth} {t1 : RegOrZr w}
     {a1 : AddrExpr} {d2 d3 dp1 dp2 : Directive}
@@ -1480,12 +1523,21 @@ private theorem pairStep3Idx_props {d1 d2 d3 dp1 dp2 : Directive}
     (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
     (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) ∧
     isPairMemDir d1 = true ∧ isPairMidDir d2 = true ∧ isPairMemDir d3 = true := by
-  revert h
-  fun_cases pairStep3Idx? d1 d2 d3 <;> intro h
-  all_goals first
-    | contradiction
-    | (obtain ⟨h2, h3, hp1, hp2, hm2, hm3⟩ := pairStep3IdxAux_props h
-       exact ⟨⟨_, rfl⟩, h2, h3, hp1, hp2, rfl, hm2, hm3⟩)
+  cases d1 with
+  | label _ | byteArray _ | word _ _ => cases h
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases w <;> cases op with
+    | STR _ _ =>
+      obtain ⟨h2, h3, hp1, hp2, hm2, hm3⟩ := pairStep3IdxAux_props h
+      exact ⟨⟨_, rfl⟩, h2, h3, hp1, hp2, rfl, hm2, hm3⟩
+    | LDR _ src =>
+      cases src with
+      | lit _ => cases h
+      | addr _ =>
+        obtain ⟨h2, h3, hp1, hp2, hm2, hm3⟩ := pairStep3IdxAux_props h
+        exact ⟨⟨_, rfl⟩, h2, h3, hp1, hp2, rfl, hm2, hm3⟩
+    | _ => cases h
 
 private theorem pairStep3Mov_props {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3Mov? d1 d2 d3 = some (dp1, dp2)) :
@@ -1573,11 +1625,24 @@ private theorem pairStep3Mem_props {d1 d2 d3 dp1 dp2 : Directive}
 
 theorem addImm64_eq {d : Directive} {rd rn : XReg} {imm : Int64}
     (h : addImm64? d = some (rd, rn, imm)) : d = mkAddImm64 rd rn imm := by
-  revert h
-  fun_cases addImm64? d <;> intro h
-  · simp only [Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl, rfl⟩ := h; rfl
-  · contradiction
+  cases d with
+  | label _ | byteArray _ | word _ _ => cases h
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases w with
+    | W32 => cases h
+    | W64 =>
+      cases op with
+      | ADD_e dst src rhs =>
+        rcases dst with ⟨rd0, _⟩; rcases src with ⟨rn0, _⟩
+        cases rd0 <;> cases rn0 <;> cases rhs <;> try (cases h; done)
+        rename_i im
+        rcases im with ⟨ce, sh⟩
+        cases ce <;> cases sh <;> try (cases h; done)
+        dsimp only [addImm64?] at h
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl, rfl⟩; rfl
+      | _ => cases h
 
 private theorem pairStep3Add_props {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3Add? d1 d2 d3 = some (dp1, dp2)) :
@@ -1662,46 +1727,46 @@ private theorem getLast_of_reverse_cons {α : Type} {l rev : List α} {x : α}
 private theorem aluRW_props {d : Directive} {p : List XRegOrSp × Option XReg}
     (h : aluRW? d = some p) : (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
   cases d with
-  | label _ | byteArray _ | word _ _ => simp [aluRW?] at h
+  | label _ | byteArray _ | word _ _ => cases h
   | instr ins =>
     rcases ins with ⟨w, op⟩
     cases op with
     | LDR dst src =>
       cases src with
-      | addr _ => simp [aluRW?] at h
+      | addr _ => cases h
       | lit l =>
         cases l with
-        | addr _ => simp [aluRW?] at h
+        | addr _ => cases h
         | pool _ => exact ⟨⟨_, rfl⟩, rfl⟩
     | _ =>
-      first | (simp [aluRW?] at h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
+      first | (cases h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
 
 private theorem pairMemPair_props {d : Directive} {p : PairMemPair}
     (h : pairMemPair? d = some p) : (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
   cases d with
-  | label _ | byteArray _ | word _ _ => simp [pairMemPair?] at h
+  | label _ | byteArray _ | word _ _ => cases h
   | instr ins =>
     rcases ins with ⟨w, op⟩
-    cases w <;> cases op <;> try (simp [pairMemPair?] at h; done)
+    cases w <;> cases op <;> try (cases h; done)
     all_goals exact ⟨⟨_, rfl⟩, rfl⟩
 
 private theorem otherLoadRW_props {d : Directive} {p : List XRegOrSp × Option XReg}
     (h : otherLoadRW? d = some p) : (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
   cases d with
-  | label _ | byteArray _ | word _ _ => simp [otherLoadRW?] at h
+  | label _ | byteArray _ | word _ _ => cases h
   | instr ins =>
     rcases ins with ⟨w, op⟩
     cases op with
     | LDR dst src =>
       cases src with
-      | lit _ => simp [otherLoadRW?] at h
+      | lit _ => cases h
       | addr _ => exact ⟨⟨_, rfl⟩, rfl⟩
     | LDRSW dst src =>
       cases src with
-      | lit _ => simp [otherLoadRW?] at h
+      | lit _ => cases h
       | addr _ => exact ⟨⟨_, rfl⟩, rfl⟩
     | _ =>
-      first | (simp [otherLoadRW?] at h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
+      first | (cases h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
 
 private theorem dirCommutesWithCand_props {c : PairCand} {d : Directive}
     (h : dirCommutesWithCand c d = true) : (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
@@ -1767,10 +1832,10 @@ private theorem dirKillsReg_props {d : Directive} {x : XReg}
 private theorem addIdxExpr_props {d : Directive} {p : XReg × XReg × XReg × Bool × MemExtendAmount}
     (h : addIdxExpr? d = some p) : (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
   cases d with
-  | label _ | byteArray _ | word _ _ => simp [addIdxExpr?] at h
+  | label _ | byteArray _ | word _ _ => cases h
   | instr ins =>
     rcases ins with ⟨w, op⟩
-    cases w <;> cases op <;> try (simp [addIdxExpr?] at h; done)
+    cases w <;> cases op <;> try (cases h; done)
     all_goals exact ⟨⟨_, rfl⟩, rfl⟩
 
 private theorem validAnchorElem_props {xb : XReg} {anchor : Int64} {d : Directive}

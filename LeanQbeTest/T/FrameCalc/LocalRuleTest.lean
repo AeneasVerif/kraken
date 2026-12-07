@@ -2,6 +2,7 @@ module
 
 import LeanQbe.T.Logic.FrameCalc.Std
 meta import LeanQbe.T.Logic.FrameCalc.Std
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # framecalc: local hypothesis rules (`framecalc [h]`, `fframe [→ h]`, `framecalc [← h]`)
@@ -345,10 +346,7 @@ example (m : Mem 64) (a : BitVec 64) (x y : Nat) (R : Mem 64 → Prop)
 
 /-! ## 8. Axiom audit (`<= std3`) -/
 
-open Lean in
-#eval show MetaM Unit from do
-  let std3 : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
-  let thms : Array Name := #[
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
     ``local_eqn_ground_src, ``local_eqn_ground_tgt, ``local_eqn_ground_egraph_src,
     ``local_eqn_ground_egraph_tgt, ``local_eqn_quantified, ``local_eqn_partial_quant_egraph_tgt,
     ``local_eqn_guarded, ``local_eqn_emp_drop, ``local_eqn_have_shadow,
@@ -362,10 +360,3 @@ open Lean in
     ``mix_local_global_disable, ``sym_mix_local_global_disable, ``local_override_disabled_global,
     ``local_shadows_global_same_name, ``mix_local_with_std_cell, ``local_eqn_repack
   ]
-  for n in thms do
-    let axs ← collectAxioms n
-    for ax in axs do
-      unless std3.contains ax do
-        throwError "non-std3 axiom {ax} in {n}"
-
-end FCLocalRuleTest

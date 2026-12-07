@@ -2,6 +2,8 @@ module
 
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.SepTree
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # `C0GrindTest`: Realistic Spatial-Noise Test Suite for `c0_grind` & `c0_bv_bit_grind`
@@ -330,31 +332,31 @@ theorem test_c0_bv_bit_grind_def_mask_huge_shift_and_extract
 
 #grind_lint check in LeanQbe.T.C0Grind
 
-#print axioms test_c0_bv_bit_grind_after_have_let_and_abbrev_eq
-#print axioms test_c0_bv_bit_grind_unintrod_let_and_abbrev_hyp
-#print axioms test_uint8_16_32_64_bit_grind
-#print axioms test_c0_bv_bit_grind_def_mask_huge_shift_and_extract
+#assert_std3 test_c0_bv_bit_grind_after_have_let_and_abbrev_eq
+#assert_std3 test_c0_bv_bit_grind_unintrod_let_and_abbrev_hyp
+#assert_std3 test_uint8_16_32_64_bit_grind
+#assert_std3 test_c0_bv_bit_grind_def_mask_huge_shift_and_extract
 
-#print axioms test_bv32_64_add_setWidth
-#print axioms test_bv32_64_wrap_add_mul_truncate
-#print axioms test_bv32_64_signExtend_nonneg_and_neg
-#print axioms test_bv32_64_shl_ushiftRight_and_arena_ptr
-#print axioms test_bv_ult_ule_uint_and_extra_param
-#print axioms test_list_getD_set_chain5_ne
-#print axioms test_list_getD_set_chain4_hit
-#print axioms test_list_getD_set_chain3_bv32_indices
-#print axioms test_list_getD_getElem_and_oob
-#print axioms test_list_getD_getElem_and_chain8
-#print axioms test_kissat_hdr_glue_pack_unpack
-#print axioms test_kissat_hdr_glue_preserves_garb_and_red
-#print axioms test_kissat_hdr_mark_garb_clear_red_orthog
-#print axioms test_kissat_hdr_glue_bound_c0_grind
-#print axioms test_kissat_hdr_raw_noncontig_mask
-#print axioms test_pword_symbolic_shift_and_orthogonal_mask
-#print axioms test_pword64_shifted_field_pack_unpack
-#print axioms test_xed_modrm_pack_unpack_and_update
-#print axioms test_xed_sib_pack_unpack
-#print axioms test_xed_rex_byte_pack_unpack
+#assert_std3 test_bv32_64_add_setWidth
+#assert_std3 test_bv32_64_wrap_add_mul_truncate
+#assert_std3 test_bv32_64_signExtend_nonneg_and_neg
+#assert_std3 test_bv32_64_shl_ushiftRight_and_arena_ptr
+#assert_std3 test_bv_ult_ule_uint_and_extra_param
+#assert_std3 test_list_getD_set_chain5_ne
+#assert_std3 test_list_getD_set_chain4_hit
+#assert_std3 test_list_getD_set_chain3_bv32_indices
+#assert_std3 test_list_getD_getElem_and_oob
+#assert_std3 test_list_getD_getElem_and_chain8
+#assert_std3 test_kissat_hdr_glue_pack_unpack
+#assert_std3 test_kissat_hdr_glue_preserves_garb_and_red
+#assert_std3 test_kissat_hdr_mark_garb_clear_red_orthog
+#assert_std3 test_kissat_hdr_glue_bound_c0_grind
+#assert_std3 test_kissat_hdr_raw_noncontig_mask
+#assert_std3 test_pword_symbolic_shift_and_orthogonal_mask
+#assert_std3 test_pword64_shifted_field_pack_unpack
+#assert_std3 test_xed_modrm_pack_unpack_and_update
+#assert_std3 test_xed_sib_pack_unpack
+#assert_std3 test_xed_rex_byte_pack_unpack
 
 end
 
