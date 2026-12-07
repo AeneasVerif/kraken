@@ -51,7 +51,7 @@ theorem ident : (RE.cat (.range 97 122) (.star (.alt (.range 97 122) (.range 48 
 | `RegexC0/Native.lean` | `qbe_realize`: the checked native image |
 | `RegexC0/Decode.lean` | kernel-fast encoders/decoders of the buffers |
 | `RegexC0/Tactic.lean`, `RegexC0Demo.lean` | `regex_c0!`; examples and the axiom audit |
-| `c/cli_match.c`, `scripts/GenMatch.lean` | differential test of the C0 file against `RE.matchesCodes` (see below) |
+| `c/cli_match.c`, `examples/regex_c0/scripts/GenMatch.lean` | differential test of the C0 file against `RE.matchesCodes` (see below) |
 
 ## What is proved
 
@@ -132,4 +132,4 @@ cc -O2 -Ic -o /tmp/rx_cli_match c/cli_match.c
 lake env lean --run scripts/GenMatch.lean 2000 5 1 | /tmp/rx_cli_match   # cases, length, seed
 ```
 
-`scripts/native_ci.sh` runs the demo in every execution mode.
+Repo-root `scripts/native_ci.sh` runs `RegexDemo.lean` in every execution mode.
