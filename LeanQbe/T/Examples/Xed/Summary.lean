@@ -5,8 +5,10 @@ public import LeanQbe.T.Examples.Xed.Db.Semantics
 /-!
 # Intel XED Decoder Semantics (`LeanQbe/T/Examples/Xed/Summary.lean`)
 
-**Assurance Level:** **Assembly** (`metatheory_only` — abstract `db : LoweredXedDb`; `XedDb.Wf`
-is not proved for the full Intel XED database or any concrete shard).
+**Assurance Level:** **Assembly** (`metatheory_only` for the full `11,018`-form XED table;
+`checkDbWf_sound` / `checkFormsDisjoint_sound` constructively prove `XedDb.Wf` (`≤ std3`), and
+`4` concrete shards (`6`/`7`/`3`/`25` forms in `LeanQbeTest/T/XedDbD1KernelTest.lean`) discharge
+`XedDb.Wf` in the Lean kernel).
 
 ## Plain-English Claim
 For any lowered Intel XED database `db : LoweredXedDb`:
@@ -28,12 +30,15 @@ For any lowered Intel XED database `db : LoweredXedDb`:
   kernel-checked equivalences).
 
 ## Explicit Non-Claims / Known Gaps
-* **`metatheory_only` — `hWf : XedDb.Wf db` is NOT proved for any concrete XED database**:
-  Neither the full `11,018`-form XED table nor its `3` lowered shard modules currently carry a
-  proof of `XedDb.Wf db`; `0` concrete `LoweredXedDb` constants in the library discharge `hWf`, so
-  `decodes_deterministic` and `decodeOne_complete` remain conditional on `hWf`.
-* **`47/76` no-op pattern nonterminals (`classifyPatternNt`)**: `classifyPatternNt`
-  (`LeanQbe/T/Examples/Xed/Db/Semantics.lean:584-631`) hardcodes `76` nonterminal names, of which
+* **`metatheory_only` for the full `11,018`-form XED table (`hWf : XedDb.Wf db`)**:
+  `checkFormsDisjoint_sound` and `checkDbWf_sound` constructively prove `XedDb.Wf` (`≤ std3`),
+  and `4` concrete shards (`6`/`7`/`3`/`25` forms in `LeanQbeTest/T/XedDbD1KernelTest.lean`:
+  `shard1Db_wf`, `shard2Db_wf`, `shard3Db_wf`, `x64SubsetDb_wf`) discharge `XedDb.Wf` in the Lean
+  kernel; however, the full `11,018`-form lowered XED DB is currently validated via `checkDbWf`
+  in `IO` (`LeanQbeTest/T/XedDbD1Test.lean`) rather than via a single kernel proof, so the full
+  table's `decodes_deterministic` and `decodeOne_complete` remain conditional on `hWf`.
+* **`47/76` no-op pattern nonterminals (`classifyNt` / `classifyPatternNt`)**: `classifyNt`
+  (`LeanQbe/T/Examples/Xed/Db/DisjointSig.lean`) hardcodes `76` nonterminal names, of which
   `47` map to `.noop` (including `OSZ_NONTERM`, `ASZ_NONTERM`, `REFINING66`, `PREFIX66`,
   `IMMUNE66`, `IMMUNE_REXW`, and AVX-512/EVEX/NELEM/ESIZE nonterminals), simplifying away `EOSZ`
   rules present in Intel XED `all-dec-patterns.txt`.
