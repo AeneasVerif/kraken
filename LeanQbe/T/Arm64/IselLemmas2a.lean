@@ -327,7 +327,7 @@ private theorem armBoolEor1_wp [Host] (d : XReg) {P : Tup Val [.bool] → Prop} 
           False) s := by
   simp only [emitClean_cons, emitClean_nil]
   refine armWp_mono (armDirFallsTo_wp fun {_} p next jmp Q hk => by
-    simp only [t_step_simp, ConstExpr.interp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
+    simp only [t_step_simp, ConstExpr.interp!, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
       RegWidth.bits]
     exact hk _ rfl) ?_
   rintro s' rfl

@@ -101,7 +101,7 @@ instance x64PostPairOk : PostPairOk x64Target where
 /-! ## 2. Concrete Kraken x64 `TargetLayout` -/
 
 /-- Uniform x64 layout: 4 bytes per instruction, 0 bytes per label, base address `0x1000`. -/
-@[expose, instance_reducible] def x64UniformLayout : Layout where
+@[expose, instance_reducible] def x64UniformLayout : LayoutSpec where
   start := 0x1000
   instrSize _ := 4
   instrSize_pos _ := by decide
@@ -140,7 +140,7 @@ private theorem size_map_x64UniformLayout :
 theorem x64UniformLayout_small (p : List Directive) (h : x64ProgSmall p = true) :
     (x64UniformLayout.apply p).sizeBefore p.length < 2 ^ 64 := by
   have hs : (x64UniformLayout.apply p).sizeBefore p.length = (p.map x64DirSize).sum := by
-    simp only [Kraken.Executable.sizeBefore, Kraken.Layout.apply]
+    simp only [Kraken.Executable.sizeBefore, Kraken.LayoutSpec.apply_eq]
     rw [List.take_of_length_le (by simp)]
     simpa using congrArg List.sum (size_map_x64UniformLayout p 0)
   rw [hs]

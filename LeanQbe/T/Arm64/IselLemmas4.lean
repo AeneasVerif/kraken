@@ -417,7 +417,7 @@ private theorem armAndsShiftMask_wp [Host] (w : RegWidth) (rc : XReg) {vc : BitV
     cases w <;> decide
   cases w <;>
     exact armDirFallsTo_wp fun {_} p next jmp Q hk => by
-      simp only [t_step_simp, ConstExpr.interp, armShiftMaskConst, RegWidth.bits, MemWidth.bits,
+      simp only [t_step_simp, ConstExpr.interp!, armShiftMaskConst, RegWidth.bits, MemWidth.bits,
         BitVec.setWidth_eq] at hrc hm hk ⊢
       rw [hm, hrc]; exact hk _ ⟨_, rfl, by
         simpa [CondCode.interp, StatusFlags.from_result] using and_shiftMask_eq_zero vc⟩
@@ -1426,7 +1426,7 @@ theorem eval_cbz_cbnz {h : Host} {k j : Nat} (w : RegWidth) (isNz : Bool)
     armMach.Run h k s post := by
   letI := h
   refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
-  have hl' : Labels.label l = Host.addrOf j := hl
+  have hl' : Labels.label! l = Host.addrOf j := hl
   have h1 := hk.1
   have h2 := hk.2
   cases w <;> cases isNz <;> simp only [t_step_simp, RegWidth.bits, MemWidth.bits,
@@ -1456,7 +1456,7 @@ private theorem eval_tbz_tbnz {h : Host} {k j : Nat} (w : RegWidth) (isNz : Bool
     armMach.Run h k s post := by
   letI := h
   refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
-  have hl' : Labels.label l = Host.addrOf j := hl
+  have hl' : Labels.label! l = Host.addrOf j := hl
   have h1 := hk.1
   have h2 := hk.2
   cases w <;> cases isNz <;> simp only [t_step_simp, RegWidth.bits, MemWidth.bits,

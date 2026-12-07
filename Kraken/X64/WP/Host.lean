@@ -1,5 +1,6 @@
 module
 
+public import Kraken.LayoutSpec
 public import Kraken.X64.Semantics
 public import Kraken.Data.List.Infix
 
@@ -21,18 +22,25 @@ private theorem exists_least_le {P : Nat → Prop} {n : Nat} (h : P n) :
   induction n using Nat.strongRecOn with
   | ind n ih => grind
 
+open Kraken (Layout LayoutSpec)
+
 public class Host where
   prog : Program
-  layout : Layout
+  layout : Layout prog
   /-- Two directives at the same address have the same offset in the executable. -/
-  addr_determines_offset : ∀ j k, (layout.apply prog).addrOf j = (layout.apply prog).addrOf k →
-    (layout.apply prog).sizeBefore j = (layout.apply prog).sizeBefore k
+  addr_determines_offset : ∀ j k,
+    (@Kraken.Layout.apply _ _ prog layout).addrOf j =
+      (@Kraken.Layout.apply _ _ prog layout).addrOf k →
+    (@Kraken.Layout.apply _ _ prog layout).sizeBefore j =
+      (@Kraken.Layout.apply _ _ prog layout).sizeBefore k
 
-public instance [Host] : Layout := Host.layout
+public instance [Host] : Layout Host.prog := Host.layout
 
-@[expose] public def Host.exe [Host] : Executable := Host.layout.apply Host.prog
+@[expose] public def Host.exe [Host] : Executable := Host.prog.toExecutable
 
 @[expose] public def Host.addrOf [Host] (k : Nat) : Int64 := Host.exe.addrOf k
+
+public abbrev Host.size [Host] (i : Nat) : Nat := Host.layout.size i
 
 public instance [Host] : Labels := Executable.labels Host.exe
 
@@ -48,17 +56,14 @@ public theorem Host.sizeBefore_eq_of_addrOf_eq [Host] {j k : Nat} (h : Host.addr
 
 export Host (startAddr endAddr)
 
-public theorem Layout.apply_getElem? [layout : Layout] (p : Program) (i : Nat) :
-    (layout p).program[i]? = (p[i]?).map (fun d => {directive := d, size := layout.size d i}) := by
-  simp [Kraken.Layout.apply, List.getElem?_mapIdx]
-
 public theorem Host.exe_getElem? [Host] (i : Nat) :
-    Host.exe.program[i]? = Host.prog[i]?.map (fun d => {directive := d, size := Host.layout.size d i}) :=
-  Layout.apply_getElem? _ _
+    Host.exe.program[i]? = Host.prog[i]?.map (fun d => {directive := d, size := Host.layout.size i}) :=
+  Kraken.Layout.apply_getElem? Host.prog i
 
 public theorem Host.addrOf_succ [Host] {k : Nat} {d : Directive} (hd : Host.prog[k]? = some d) :
-    Host.addrOf (k + 1) = Host.addrOf k + .ofNat (Host.layout.size d k) :=
-  Kraken.Executable.addrOf_succ _ (c := {directive := d, size := Host.layout.size d k}) (by rw [Host.exe_getElem?, hd]; rfl)
+    Host.addrOf (k + 1) = Host.addrOf k + .ofNat (Host.layout.size k) :=
+  Kraken.Executable.addrOf_succ _
+    (c := {directive := d, size := Host.layout.size k}) (by rw [Host.exe_getElem?, hd]; rfl)
 
 section
 variable [Host]
@@ -113,20 +118,13 @@ private theorem findSome?_eq_of_getElem? {α β : Type _} {f : α → Option β}
       rw [List.findSome?_cons, hprior 0 (Nat.succ_pos k) x (by simp)]
       exact ih (by simpa using hk) (fun j hj c hc => hprior (j + 1) (by omega) c (by simpa using hc))
 
-/--
-Labels resolve to their first definition: if the `k`-th directive of the host program is `.label l`
-and no earlier directive is, then `l` resolves to `Host.addrOf k`.
-
-`Host` does not require labels to be unique, and the hypothesis `hfirst` cannot be dropped: a jump
-to a label that is defined twice goes to the first definition.
--/
-public theorem Host.label_eq_addrOf [Host] {l : Label} {k : Nat}
+public theorem Host.label?_eq_some_of_addrOf [Host] {l : Label} {k : Nat}
     (hk : Host.prog[k]? = some (.label l))
     (hfirst : ∀ j, j < k → Host.prog[j]? ≠ some (.label l)) :
-    Labels.label l = Host.addrOf k := by
-  show (Host.exe.withAddresses.findSome? _).getD (-1) = Host.addrOf k
+    Labels.label? l = some (Host.addrOf k) := by
+  show Host.exe.withAddresses.findSome? _ = some (Host.addrOf k)
   rw [findSome?_eq_of_getElem? (k := k)
-    (a := { directive := .label l, size := Host.layout.size (.label l) k, addr := Host.exe.addrOf k })
+    (a := { directive := .label l, size := Host.layout.size k, addr := Host.exe.addrOf k })
     (b := Host.exe.addrOf k)]
   · rfl
   · rw [Kraken.Executable.getElem?_withAddresses_eq, Host.exe_getElem?, hk]
@@ -142,12 +140,30 @@ public theorem Host.label_eq_addrOf [Host] {l : Label} {k : Nat}
       have hne : d ≠ .label l := fun h => hfirst j hj (by rw [hd, h])
       simp [hne]
 
-/-- A label that the host program does not define resolves to `-1`. -/
-public theorem Host.label_undefined [Host] {l : Label}
-    (h : ∀ i : Nat, Host.prog[i]? ≠ some (.label l)) : Labels.label l = -1 := by
-  show (Host.exe.withAddresses.findSome? _).getD (-1) = -1
-  rw [List.findSome?_eq_none_iff.mpr]
-  · rfl
+/--
+Labels resolve to their first definition: if the `k`-th directive of the host program is `.label l`
+and no earlier directive is, then `l` resolves to `Host.addrOf k`.
+
+`Host` does not require labels to be unique, and the hypothesis `hfirst` cannot be dropped: a jump
+to a label that is defined twice goes to the first definition.
+-/
+public theorem Host.label!_eq_addrOf [Host] {l : Label} {k : Nat}
+    (hk : Host.prog[k]? = some (.label l))
+    (hfirst : ∀ j, j < k → Host.prog[j]? ≠ some (.label l)) :
+    Labels.label! l = Host.addrOf k :=
+  Labels.label!_of_label? (Host.label?_eq_some_of_addrOf hk hfirst)
+
+public theorem Host.label_eq_addrOf [Host] {l : Label} {k : Nat}
+    (hk : Host.prog[k]? = some (.label l))
+    (hfirst : ∀ j, j < k → Host.prog[j]? ≠ some (.label l)) :
+    Labels.label l = Host.addrOf k :=
+  Host.label!_eq_addrOf hk hfirst
+
+/-- A label that the host program does not define is unresolved (`label? l = none`). -/
+public theorem Host.label?_eq_none [Host] {l : Label}
+    (h : ∀ i : Nat, Host.prog[i]? ≠ some (.label l)) : Labels.label? l = none := by
+  show Host.exe.withAddresses.findSome? _ = none
+  rw [List.findSome?_eq_none_iff]
   intro x hx
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hx
   rw [Kraken.Executable.getElem?_withAddresses_eq, Host.exe_getElem?] at hi
@@ -211,9 +227,11 @@ public theorem Host.labelsUnique_of_nodup [Host] (h : (Program.definedLabels Hos
 A `Host` from a program and a layout that keeps the executable below `2 ^ 64` bytes.
 For concrete programs `hsmall` is decidable.
 -/
-@[reducible, expose] public def Host.ofLayout (prog : Program) (layout : Layout)
+@[reducible, expose] public def Host.ofLayout (prog : Program)
+    (layout : LayoutSpec Instr ConstExpr)
     (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) : Host where
   prog := prog
-  layout := layout
+  layout := layout.toLayout prog
   addr_determines_offset _ _ h :=
-    Kraken.Executable.sizeBefore_eq_of_addrOf_eq _ (by simpa [Kraken.Layout.apply] using hsmall) h
+    Kraken.Executable.sizeBefore_eq_of_addrOf_eq _
+      (by simpa [Kraken.LayoutSpec.apply, Kraken.Layout.apply] using hsmall) h

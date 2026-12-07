@@ -30,7 +30,7 @@ public theorem lowerDirectives_closed_sound (globals : List String) (dirs : List
       assembleX64With rc dirs none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
       let blob := CodeBlob.mkChecked .x86_64 lm.bytes
       let layout := mkX64V2Layout rc dirs baseAddr
-      let exe := Kraken.Layout.apply layout dirs
+      let exe := layout.apply dirs
       (∃ hsmall : exe.sizeBefore dirs.length < 2 ^ 64,
         @_root_.Host.LabelsUnique (mkX64V2Host dirs layout hsmall)) ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
@@ -55,7 +55,7 @@ public theorem lowerDirectives_closed_sound_aligned (globals : List String) (dir
       assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
       let blob := CodeBlob.mkChecked .x86_64 lm.bytes
       let layout := mkX64V2Layout rc dirsAligned baseAddr
-      let exe := Kraken.Layout.apply layout dirsAligned
+      let exe := layout.apply dirsAligned
       (∃ hsmall : exe.sizeBefore dirsAligned.length < 2 ^ 64,
         @_root_.Host.LabelsUnique (mkX64V2Host dirsAligned layout hsmall)) ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf

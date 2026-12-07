@@ -74,10 +74,10 @@ public theorem X64V2CodeLoaded_def (DecodeRel : LeanQbe.T.Asm.DecodeRelType _roo
       img.arch = .x86_64 ∧
       (LeanQbe.T.Asm.CodeBlob.mkChecked .x86_64 img.text).verifyDigest = true ∧
       baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
-      @Kraken.Layout.start _ _ h.layout = baseAddr ∧
+      h.layout.start = baseAddr ∧
       @_root_.Host.LabelsUnique h ∧
       CodeBlobRefinesProg DecodeRel 15 evalWordBytesX64 x64LabelsOf
-        h.prog h.layout (LeanQbe.T.Asm.CodeBlob.mkChecked .x86_64 img.text) ∧
+        h.prog h.layout.toSpec (LeanQbe.T.Asm.CodeBlob.mkChecked .x86_64 img.text) ∧
       ∀ e ∈ img.entries,
         ∃ k : Nat, h.prog[k]? = some (.label e.1) ∧
           Kraken.Executable.sizeBefore h.exe k = e.2 ∧
@@ -146,7 +146,7 @@ public theorem x64V2HostOfBuild_loaded (rc : RelaxChoices) (globals : List Strin
     (hbuild : assembleX64CodeImage rc globals prog = .ok img)
     (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
     let h := x64V2HostOfBuild rc globals prog img hbuild baseAddr
-    h.prog = prog ∧ h.layout = mkX64V2Layout rc prog baseAddr ∧
+    h.prog = prog ∧ h.layout.toSpec = mkX64V2Layout rc prog baseAddr ∧
     X64V2CodeLoaded XedKrakenDecodeRel img baseAddr h :=
   NativeBridge.x64V2HostOfBuild_loaded rc globals prog img hbuild baseAddr hfit
 

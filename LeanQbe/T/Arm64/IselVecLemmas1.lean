@@ -406,25 +406,25 @@ theorem nonNeonDir_preserves_vregs {d : Directive} (hd : isNonNeonDir d = true) 
 
 /-- Mask directive `d` at index `i` outside `[k, k + len)` into a same-size trapping `.word`
 (preserving `.label` directives verbatim). -/
-@[expose] def maskDirOutside (l : Layout) (k len i : Nat) (d : Directive) : Directive :=
+@[expose] def maskDirOutside (l : LayoutSpec) (k len i : Nat) (d : Directive) : Directive :=
   if k ≤ i && i < k + len then d
   else match d with
     | .label lab => .label lab
     | _ => .word (l.size d i) (.int64 0)
 
 /-- Replace every non-label directive outside `[k, k + len)` by a same-size trapping `.word`. -/
-@[expose] def maskProgOutside (l : Layout) (p : Program) (k len : Nat) : Program :=
+@[expose] def maskProgOutside (l : LayoutSpec) (p : Program) (k len : Nat) : Program :=
   p.mapIdx (maskDirOutside l k len)
 
-theorem maskProgOutside_length (l : Layout) (p : Program) (k len : Nat) :
+theorem maskProgOutside_length (l : LayoutSpec) (p : Program) (k len : Nat) :
     (maskProgOutside l p k len).length = p.length := by
   simp [maskProgOutside]
 
-theorem maskProgOutside_getElem? (l : Layout) (p : Program) (k len i : Nat) :
+theorem maskProgOutside_getElem? (l : LayoutSpec) (p : Program) (k len i : Nat) :
     (maskProgOutside l p k len)[i]? = p[i]?.map (maskDirOutside l k len i) := by
   simp [maskProgOutside]
 
-theorem maskDirOutside_size (l : Layout) (k len i : Nat) (d : Directive) :
+theorem maskDirOutside_size (l : LayoutSpec) (k len i : Nat) (d : Directive) :
     l.size (maskDirOutside l k len i d) i = l.size d i := by
   dsimp only [maskDirOutside]
   by_cases h : k ≤ i && i < k + len
@@ -432,22 +432,23 @@ theorem maskDirOutside_size (l : Layout) (k len i : Nat) (d : Directive) :
   · simp only [h, Bool.false_eq_true, ↓reduceIte]
     cases d <;> rfl
 
-private theorem maskProgOutside_sizes_eq (l : Layout) (p : Program) (k len : Nat) :
+private theorem maskProgOutside_sizes_eq (l : LayoutSpec) (p : Program) (k len : Nat) :
     (l.apply (maskProgOutside l p k len)).program.map (·.size) =
       (l.apply p).program.map (·.size) := by
   apply List.ext_getElem?
   intro i
-  simp only [List.getElem?_map, Layout.apply_getElem?, maskProgOutside_getElem?, Option.map_map]
+  simp only [List.getElem?_map, Kraken.LayoutSpec.apply_getElem?, maskProgOutside_getElem?,
+    Option.map_map]
   cases hp : p[i]? with
   | none => rfl
   | some d =>
     simp only [Option.map_some, Function.comp_apply, maskDirOutside_size]
 
-private theorem maskProgOutside_sizeBefore (l : Layout) (p : Program) (k len n : Nat) :
+private theorem maskProgOutside_sizeBefore (l : LayoutSpec) (p : Program) (k len n : Nat) :
     (l.apply (maskProgOutside l p k len)).sizeBefore n = (l.apply p).sizeBefore n := by
   simp only [Kraken.Executable.sizeBefore, List.map_take, maskProgOutside_sizes_eq]
 
-private theorem maskProgOutside_addrOf (l : Layout) (p : Program) (k len n : Nat) :
+private theorem maskProgOutside_addrOf (l : LayoutSpec) (p : Program) (k len n : Nat) :
     (l.apply (maskProgOutside l p k len)).addrOf n = (l.apply p).addrOf n := by
   change l.start + Int64.ofNat ((l.apply (maskProgOutside l p k len)).sizeBefore n) =
     l.start + Int64.ofNat ((l.apply p).sizeBefore n)
@@ -455,36 +456,40 @@ private theorem maskProgOutside_addrOf (l : Layout) (p : Program) (k len n : Nat
 
 /-- Same-address, same-label `Host` trapping outside `[k, k + len)`. -/
 @[expose, instance_reducible] def maskOutsideHost (h : Host) (k len : Nat) : Host where
-  prog := maskProgOutside h.layout h.prog k len
-  layout := h.layout
+  prog := maskProgOutside h.layout.toSpec h.prog k len
+  layout := h.layout.toSpec.toLayout _
   addr_determines_offset m n heq := by
+    change (h.layout.toSpec.apply (maskProgOutside h.layout.toSpec h.prog k len)).addrOf m =
+      (h.layout.toSpec.apply (maskProgOutside h.layout.toSpec h.prog k len)).addrOf n at heq
     rw [maskProgOutside_addrOf, maskProgOutside_addrOf] at heq
+    change (h.layout.toSpec.apply (maskProgOutside h.layout.toSpec h.prog k len)).sizeBefore m =
+      (h.layout.toSpec.apply (maskProgOutside h.layout.toSpec h.prog k len)).sizeBefore n
     rw [maskProgOutside_sizeBefore, maskProgOutside_sizeBefore]
     exact h.addr_determines_offset m n heq
 
 theorem maskOutsideHost_addrOf (h : Host) (k len n : Nat) :
     @Host.addrOf (maskOutsideHost h k len) n = @Host.addrOf h n :=
-  maskProgOutside_addrOf h.layout h.prog k len n
+  maskProgOutside_addrOf h.layout.toSpec h.prog k len n
 
 theorem maskOutsideHost_exe_getElem? (h : Host) (k len i : Nat) :
     (@Host.exe (maskOutsideHost h k len)).program[i]? =
-      h.prog[i]?.map (fun d => ⟨maskDirOutside h.layout k len i d, h.layout.size d i⟩) := by
-  rw [@Host.exe_getElem? (maskOutsideHost h k len) i]
-  change (maskProgOutside h.layout h.prog k len)[i]?.map _ = _
-  rw [maskProgOutside_getElem?, Option.map_map]
+      h.prog[i]?.map (fun d =>
+        ⟨maskDirOutside h.layout.toSpec k len i d, h.layout.toSpec.size d i⟩) := by
+  change (h.layout.toSpec.apply (maskProgOutside h.layout.toSpec h.prog k len)).program[i]? = _
+  rw [Kraken.LayoutSpec.apply_getElem?, maskProgOutside_getElem?, Option.map_map]
   cases hp : h.prog[i]? with
   | none => rfl
   | some d =>
     simp only [Option.map_some, Function.comp_apply]
     congr 1; congr 1
-    exact maskDirOutside_size h.layout k len i d
+    exact maskDirOutside_size h.layout.toSpec k len i d
 
 theorem maskOutsideHost_infix (h : Host) {k : Nat} {c : List Directive}
     (hc : c.IsInfixAt h.prog k) :
     c.IsInfixAt (maskOutsideHost h k c.length).prog k := by
   rw [List.isInfixAt_iff_getElem?] at hc ⊢
   intro i hi
-  change (maskProgOutside h.layout h.prog k c.length)[k + i]? = some c[i]
+  change (maskProgOutside h.layout.toSpec h.prog k c.length)[k + i]? = some c[i]
   rw [maskProgOutside_getElem?, hc i hi]
   have hcond : (k ≤ k + i && k + i < k + c.length) = true := by
     simp only [Bool.and_eq_true, decide_eq_true_eq]; omega
@@ -520,8 +525,8 @@ theorem maskOutsideHost_labels (h : Host) (k len : Nat) :
     | cons x xs ih =>
       simp only [List.findSome?_cons, List.map_cons]
       cases f x <;> simp [ih]
-  change ((@Host.exe (maskOutsideHost h k len)).withAddresses.findSome? f).getD (-1) =
-    ((@Host.exe h).withAddresses.findSome? f).getD (-1)
+  change (@Host.exe (maskOutsideHost h k len)).withAddresses.findSome? f =
+    (@Host.exe h).withAddresses.findSome? f
   rw [findSome_eq_map, findSome_eq_map, hmap]
 
 theorem maskOutsideHost_labelAddr (h : Host) (k len : Nat) (l : Sym) :
@@ -616,9 +621,10 @@ private theorem maskOutsideHost_directivesAtAddress (h : Host) (k len : Nat) (pc
   let e1 := @Host.exe (maskOutsideHost h k len)
   let e2 := @Host.exe h
   have hp1_len : e1.program.length = h.prog.length := by
-    dsimp only [e1, Host.exe, Kraken.Layout.apply]
-    rw [List.length_mapIdx]
-    exact maskProgOutside_length h.layout h.prog k len
+    change (h.layout.toSpec.apply (maskProgOutside h.layout.toSpec h.prog k len)).program.length =
+      h.prog.length
+    rw [Kraken.LayoutSpec.apply_eq, List.length_mapIdx]
+    exact maskProgOutside_length h.layout.toSpec h.prog k len
   have hp2_len : e2.program.length = h.prog.length := by
     simp only [e2, Host.exe, Kraken.Layout.apply, List.length_mapIdx]
   have hlen1 : e1.withAddresses.length = h.prog.length := by
@@ -701,21 +707,29 @@ private theorem directives_interp_mask_lift {h : Host} {k len : Nat}
       rw [h1] at hq; rw [h2]
       exact directives_interp_mask_lift hrefl htrans hinv hnsent rest s pc Q hq
     | some d =>
-      let d1 := maskDirOutside h.layout k len i d
-      have hsz1 : h.layout.size d1 i = h.layout.size d i := maskDirOutside_size h.layout k len i d
+      let d1 := maskDirOutside h.layout.toSpec k len i d
+      have hsz : h.layout.toSpec.size d i = h.layout.size i :=
+        (Kraken.LayoutSpec.toLayout_size h.layout.toSpec hd).symm
+      have hd1_get : (maskOutsideHost h k len).prog[i]? = some d1 := by
+        change (maskProgOutside h.layout.toSpec h.prog k len)[i]? = some d1
+        rw [maskProgOutside_getElem?, hd]; rfl
+      have hsz1 : (maskOutsideHost h k len).layout.size i = h.layout.size i := by
+        rw [Kraken.LayoutSpec.toLayout_size h.layout.toSpec hd1_get,
+          maskDirOutside_size h.layout.toSpec k len i d, hsz]
       have h1 : (@Host.exe (maskOutsideHost h k len)).program[i]? =
-          some ⟨d1, h.layout.size d i⟩ := by
-        rw [maskOutsideHost_exe_getElem?, hd]; rfl
-      have h2 : (@Host.exe h).program[i]? = some ⟨d, h.layout.size d i⟩ := by
-        rw [Host.exe_getElem?, hd]; rfl
+          some ⟨d1, h.layout.size i⟩ := by
+        rw [maskOutsideHost_exe_getElem?, hd]; simp only [Option.map_some, hsz]; rfl
+      have h2 : (@Host.exe h).program[i]? = some ⟨d, h.layout.size i⟩ := by
+        rw [@Host.exe_getElem? h i, hd]; rfl
       rw [h1] at hq; rw [h2]
       dsimp only [Directives.interp] at hq ⊢
-      by_cases hz : h.layout.size d i = 0
-      · have hi1 := inert_of_size_zero (layout := h.layout) (i := i) (d := d1) (hsz1.trans hz)
-        have hi2 := inert_of_size_zero (layout := h.layout) (i := i) (d := d) hz
+      by_cases hz : h.layout.size i = 0
+      · have hi1 := @inert_of_size_zero _ (maskOutsideHost h k len).layout _ i d1 hd1_get
+          (hsz1.trans hz)
+        have hi2 := @inert_of_size_zero _ h.layout _ i d hd hz
         rw [hi1] at hq; rw [hi2]
         have ih := directives_interp_mask_lift hrefl htrans hinv hnsent rest s
-          (pc + Int64.ofNat (h.layout.size d i)) Q hq
+          (pc + Int64.ofNat (h.layout.size i)) Q hq
         refine ⟨?_, ih.2⟩
         simp [armWideSentinelAt, hz, ih.1]
       · by_cases hkr : k ≤ i && i < k + len
@@ -725,10 +739,10 @@ private theorem directives_interp_mask_lift {h : Host} {k len : Nat}
           have hpr := hinv i hkr'.1 hkr'.2 d hd
           have hns := hnsent i hkr'.1 hkr'.2 d hd
           have hsent_none : armWideSentinelAt
-              ({ directive := d, size := h.layout.size d i } ::
+              ({ directive := d, size := h.layout.size i } ::
                 rest.filterMap fun j => (@Host.exe h).program[j]?) = none := by
             dsimp only [armWideSentinelAt]
-            have hzb : (h.layout.size d i == 0) = false := beq_eq_false_iff_ne.mpr hz
+            have hzb : (h.layout.size i == 0) = false := beq_eq_false_iff_ne.mpr hz
             rw [hzb]; simp only [Bool.false_eq_true, ↓reduceIte]
             cases hrf : rest.filterMap fun j => (@Host.exe h).program[j]? with
             | cons _ _ => rfl
@@ -741,19 +755,21 @@ private theorem directives_interp_mask_lift {h : Host} {k len : Nat}
                 | some _ => simp [hdec] at hns
               | instr _ | label _ | word _ _ => rfl
           refine ⟨hsent_none, ?_⟩
-          refine hpr s ⟨pc, pc + Int64.ofNat (h.layout.size d i)⟩ _ _ _ _ Q
+          refine hpr s ⟨pc, pc + Int64.ofNat (h.layout.size i)⟩ _ _ _ _ Q
             (fun st => Q st ∧ Inv s st.data)
             (fun s' hInv hrest => ?_)
             (fun a s' hInv hdone => by dsimp only [Effects.All] at hdone ⊢; exact ⟨hdone, hInv⟩) hq
           have ih := directives_interp_mask_lift hrefl htrans hinv hnsent rest s'
-            (pc + Int64.ofNat (h.layout.size d i)) Q hrest
+            (pc + Int64.ofNat (h.layout.size i)) Q hrest
           exact effects_all_mono (fun st ⟨hqst, hInv2⟩ => ⟨hqst, htrans s s' st.data hInv hInv2⟩)
             _ ih.2
-        · have hd1_word : d1 = .word (h.layout.size d i) (.int64 0) := by
+        · have hd1_word : d1 = .word (h.layout.size i) (.int64 0) := by
             simp only [d1, maskDirOutside, hkr, Bool.false_eq_true, ↓reduceIte]
             cases d with
-            | label _ => exact absurd (show h.layout.size (.label _) i = 0 from rfl) hz
-            | instr _ | byteArray _ | word _ _ => rfl
+            | label _ =>
+              have hlab0 : h.layout.size i = 0 := by unfold Kraken.Layout.size; rw [hd]
+              exact absurd hlab0 hz
+            | instr _ | byteArray _ | word _ _ => simp [hsz]
           rw [hd1_word] at hq
           obtain ⟨m, hm⟩ := Nat.exists_eq_succ_of_ne_zero hz
           rw [hm] at hq
@@ -766,9 +782,9 @@ theorem step1_maskOutsideHost_inv {h : Host} {k len : Nat}
     (hnsent : ∀ i, k ≤ i → i < k + len → ∀ d, h.prog[i]? = some d →
       isArmWideSentinelDir d = false)
     {st : MachineState} {mid : MachineState → Prop}
-    (hs : @step1 h.layout (@Host.exe (maskOutsideHost h k len)) st mid) :
+    (hs : step1 (@Host.exe (maskOutsideHost h k len)) st mid) :
     armWideSentinelAt ((@Host.exe h).directivesAtAddress st.pc) = none ∧
-    @step1 h.layout (@Host.exe h) st (fun st' => mid st' ∧ Inv st.data st'.data) := by
+    step1 (@Host.exe h) st (fun st' => mid st' ∧ Inv st.data st'.data) := by
   obtain ⟨idxs, h1, h2⟩ := maskOutsideHost_directivesAtAddress h k len st.pc
   dsimp only [step1, Executable.step] at hs ⊢
   rw [maskOutsideHost_labels h k len, h1] at hs
@@ -782,8 +798,8 @@ theorem eventually_step1_maskOutsideHost_inv {h : Host} {k len : Nat}
     (hnsent : ∀ i, k ≤ i → i < k + len → ∀ d, h.prog[i]? = some d →
       isArmWideSentinelDir d = false)
     {st : MachineState} {P : MachineState → Prop}
-    (hev : Eventually (@step1 h.layout (@Host.exe (maskOutsideHost h k len))) P st) :
-    Eventually (@step1 h.layout (@Host.exe h)) (fun st' => P st' ∧ Inv st.data st'.data) st := by
+    (hev : Eventually (step1 (@Host.exe (maskOutsideHost h k len))) P st) :
+    Eventually (step1 (@Host.exe h)) (fun st' => P st' ∧ Inv st.data st'.data) st := by
   induction hev with
   | done s hp => exact Eventually.done _ ⟨hp, hrefl s.data⟩
   | step s mid hs _ ih =>
@@ -801,7 +817,7 @@ theorem eventually_armNeon_maskOutsideHost_inv {h : Host} {k len : Nat}
     (hnsent : ∀ i, k ≤ i → i < k + len → ∀ d, h.prog[i]? = some d →
       isArmWideSentinelDir d = false)
     {st : MachineState} {hi : VReg → BitVec 384} {P : MachineState → Prop}
-    (hev : Eventually (@step1 h.layout (@Host.exe (maskOutsideHost h k len))) P st) :
+    (hev : Eventually (step1 (@Host.exe (maskOutsideHost h k len))) P st) :
     Eventually (armNeonStep h)
       (fun st' => P ⟨st'.data.base, st'.pc⟩ ∧ st'.data.hi = hi ∧ Inv st.data st'.data.base)
       ⟨⟨st.data, hi⟩, st.pc⟩ := by
@@ -829,18 +845,22 @@ theorem armWideSentinelAt_none_of_maskOutsideHost {h : Host} {k len : Nat}
   have hall : ∀ sd ∈ (@Host.exe (maskOutsideHost h k len)).directivesAtAddress pc,
       isArmWideSentinelDir sd.directive = false := by
     intro sd hsd
-    have hmem := Kraken.Executable.mem_of_mem_directivesAtAddress hsd
-    obtain ⟨i, hget⟩ := List.mem_iff_getElem?.mp hmem
-    rw [maskOutsideHost_exe_getElem?] at hget
-    cases hp : h.prog[i]? with
-    | none => simp [hp] at hget
+    obtain ⟨i, hsd_eq, -⟩ := @Kraken.Program.mem_directivesAtAddress _ _
+      (maskOutsideHost h k len).prog (maskOutsideHost h k len).layout pc sd hsd
+    have hdir : sd.directive = (maskOutsideHost h k len).prog[i] := congrArg (·.directive) hsd_eq
+    have hprog : (maskOutsideHost h k len).prog[(i : Nat)]? = some sd.directive := by
+      rw [hdir, List.getElem?_eq_getElem i.isLt]; rfl
+    change (maskProgOutside h.layout.toSpec h.prog k len)[(i : Nat)]? = some sd.directive at hprog
+    rw [maskProgOutside_getElem?] at hprog
+    cases hp : h.prog[(i : Nat)]? with
+    | none => simp [hp] at hprog
     | some d =>
-      simp only [hp, Option.map_some, Option.some.injEq] at hget
-      rw [← hget]
+      simp only [hp, Option.map_some, Option.some.injEq] at hprog
+      rw [← hprog]
       dsimp only [maskDirOutside]
-      by_cases hkr : k ≤ i && i < k + len
-      · have hkr' : k ≤ i ∧ i < k + len := by simpa [Bool.and_eq_true] using hkr
-        simpa [hkr] using hnsent i hkr'.1 hkr'.2 d hp
+      by_cases hkr : k ≤ (i : Nat) && (i : Nat) < k + len
+      · have hkr' : k ≤ (i : Nat) ∧ (i : Nat) < k + len := by simpa [Bool.and_eq_true] using hkr
+        simpa [hkr] using hnsent (i : Nat) hkr'.1 hkr'.2 d hp
       · simp only [hkr, Bool.false_eq_true, ↓reduceIte]
         cases d <;> rfl
   generalize (@Host.exe (maskOutsideHost h k len)).directivesAtAddress pc = ds at hall ⊢
@@ -873,11 +893,11 @@ theorem eventually_step1_of_armNeon_maskOutsideHost {h : Host} {k len : Nat}
       isArmWideSentinelDir d = false)
     {s : MachineData} {hi : VReg → BitVec 384} {pc : Int64} {P : ArmNeonState → Prop}
     (hev : Eventually (armNeonStep (maskOutsideHost h k len)) P ⟨⟨s, hi⟩, pc⟩) :
-    Eventually (@step1 h.layout (@Host.exe h))
+    Eventually (step1 (@Host.exe h))
       (fun st' => P ⟨⟨st'.data, hi⟩, st'.pc⟩ ∧ Inv s st'.data) ⟨s, pc⟩ := by
   have h1 : ∀ (st : ArmNeonState),
       Eventually (armNeonStep (maskOutsideHost h k len)) P st →
-      Eventually (@step1 h.layout (@Host.exe (maskOutsideHost h k len)))
+      Eventually (step1 (@Host.exe (maskOutsideHost h k len)))
         (fun st' => P ⟨⟨st'.data, st.data.hi⟩, st'.pc⟩) ⟨st.data.base, st.pc⟩ := by
     intro st he
     induction he with
@@ -1016,7 +1036,7 @@ theorem armNeonFallsTo_of_scalar {h : Host} {k : Nat} {c : List Directive}
   let post' : MachineState → Prop := fun st =>
     st.pc = @Host.addrOf hm (k + c.length) ∧ Q st.data ∧
       armMach.Frame armCondReads sb st.data gClob [] fClob
-  have hev : Eventually (@step1 h.layout (@Host.exe hm)) post' ⟨sb, @Host.addrOf hm k⟩ :=
+  have hev : Eventually (step1 (@Host.exe hm)) post' ⟨sb, @Host.addrOf hm k⟩ :=
     harm hcm fun s' hq hfr => Eventually.done _ ⟨rfl, hq, hfr⟩
   have hinv : ∀ i, k ≤ i → i < k + c.length → ∀ d, h.prog[i]? = some d →
       DirPreserves (fun a b => b.vregs = a.vregs) d :=
@@ -1042,7 +1062,7 @@ theorem armNeonRun_of_scalar {h : Host} {k len : Nat} {c : List Directive}
     (hc : c.IsInfixAt h.prog k) (hlen : len = c.length)
     (hnon : ∀ d ∈ c, isNonNeonDir d = true)
     (hnsent : ∀ d ∈ c, isArmWideSentinelDir d = false)
-    (hev : Eventually (@step1 h.layout (@Host.exe (maskOutsideHost h k len))) P
+    (hev : Eventually (step1 (@Host.exe (maskOutsideHost h k len))) P
       ⟨s.base, @Host.addrOf (maskOutsideHost h k len) k⟩)
     (hdone : ∀ st : MachineState, P st → st.data.vregs = s.base.vregs →
       Eventually (armNeonStep h) post ⟨⟨st.data, s.hi⟩, st.pc⟩) :
@@ -1084,9 +1104,11 @@ theorem armWideSentinel_run {h : Host} {k : Nat} (ws : ArmWideSentinel)
   have hget : Host.prog[k]? = some (.byteArray (encodeArmWideSentinel ws)) := by
     simpa using List.isInfixAt_iff_getElem?.mp hc 0 (Nat.zero_lt_one)
   have hpos : 0 < (encodeArmWideSentinel ws).size := encodeArmWideSentinel_size_pos ws
+  have hk_sz : Host.layout.size k = (encodeArmWideSentinel ws).size := by
+    unfold Kraken.Layout.size; rw [hget]
   have hsd : Host.exe.program[k]? =
       some ⟨.byteArray (encodeArmWideSentinel ws), (encodeArmWideSentinel ws).size⟩ := by
-    rw [Host.exe_getElem?, hget]; rfl
+    rw [Host.exe_getElem?, hget, hk_sz]; rfl
   obtain ⟨pre, hat, hpre⟩ := Host.directivesAtAddress_addrOf hsd hpos
   have hsent : armWideSentinelAt (Host.exe.directivesAtAddress (Host.addrOf k)) =
       some (ws, (encodeArmWideSentinel ws).size) := by
@@ -1101,8 +1123,9 @@ theorem armWideSentinel_run {h : Host} {k : Nat} (ws : ArmWideSentinel)
   dsimp only [armNeonStep]
   rw [hsent]
   dsimp only
-  have hsucc : Host.addrOf k + Int64.ofNat (encodeArmWideSentinel ws).size = Host.addrOf (k + 1) :=
-    (Host.addrOf_succ hget).symm
+  have hsucc :
+      Host.addrOf k + Int64.ofNat (encodeArmWideSentinel ws).size = Host.addrOf (k + 1) := by
+    rw [← hk_sz]; exact (Host.addrOf_succ hget).symm
   rwa [hsucc]
 
 /-- Vector register write helper preserving `regs`, `status`, and `dmem`. -/
@@ -1536,14 +1559,14 @@ private theorem armVldur_fallsTo (w : VecMemW) (vd : VReg) (u : UnscaledAddrExpr
 private theorem atOff_sp_eval [Labels] (s : MachineData) (o : Nat) (ho : o < 2 ^ 63)
     (p : Std.Rco Int64) :
     (atOff .SP o).eval s p = (s.regs.SP.toBitVec + BitVec.ofNat 64 o, s) := by
-  simp only [AddrExpr.eval, ConstExpr.interp, Reg64s.getRegOrSp_sp64, BitVec.signed,
+  simp only [AddrExpr.eval, ConstExpr.interp!, Reg64s.getRegOrSp_sp64, BitVec.signed,
     BitVec.ofInt_add, BitVec.ofInt_toInt, Int64.toInt_ofNat_of_lt ho, BitVec.ofInt_natCast]
 
 private theorem unscaled_sp_eval [Labels] (s : MachineData) (o : Nat) (ho : o < 2 ^ 63)
     (p : Std.Rco Int64) :
     ({ base := .low .SP .W64, imm := .int64 (Int64.ofNat o) } : UnscaledAddrExpr).eval s p =
       s.regs.SP.toBitVec + BitVec.ofNat 64 o := by
-  simp only [UnscaledAddrExpr.eval, ConstExpr.interp, Reg64s.getRegOrSp_sp64, BitVec.signed,
+  simp only [UnscaledAddrExpr.eval, ConstExpr.interp!, Reg64s.getRegOrSp_sp64, BitVec.signed,
     BitVec.ofInt_add, BitVec.ofInt_toInt, Int64.toInt_ofNat_of_lt ho, BitVec.ofInt_natCast]
 
 private theorem armUnscaledAddr_base {scale : Nat} {addr : AddrExpr}

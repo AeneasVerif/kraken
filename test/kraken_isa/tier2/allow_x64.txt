@@ -7,11 +7,3 @@
 RAW_ALIGN_DIFF | lrat_trim | .p2align 5,,12 12B pad: GAS emits 90 + 11B nopw vs llvm-mc 12B nopw (0x194)
 RAW_ALIGN_DIFF | lrat_bytes | .p2align 5,,12 12B pad: GAS vs llvm-mc NOP choice at 0x814 shifts later pad by 3B (3734B vs 3737B)
 RAW_ALIGN_DIFF | nested | .p2align 5,,12 12B pad at 0x14: GAS emits 90 + 11B nopw vs LLVM 10B nopw + 66 90 (both 80B)
-
-# 2. Known Kraken.X64.Parser unsupported syntax (Kraken/X64/PrintATT.lean: "memory operands without a base register").
-# Emitted by LeanQbe.T.Amd64.Isel.atIdx; verified directly via Kraken AST + AsmV2 + live CPU in wave2_diff_fuzz.py
-# and IsaDiffFuzzX64Test.lean, verified by GAS & LLVM to assemble identically, and rejected identically by Parser.
-PARSER_GAP | lea 1(,%rsi,2), %rbx | Base-less SIB AddrExpr from LeanQbe.T.Amd64.atIdx unsupported by Kraken.X64.Parser
-PARSER_GAP | lea 4(,%rdi,4), %rcx | Base-less SIB AddrExpr from LeanQbe.T.Amd64.atIdx unsupported by Kraken.X64.Parser
-PARSER_GAP | lea 11(,%rdi,4), %r14 | Base-less SIB AddrExpr from LeanQbe.T.Amd64.atIdx unsupported by Kraken.X64.Parser
-PARSER_GAP | lea (,%r8,8), %r14 | Base-less SIB AddrExpr from LeanQbe.T.Amd64.atIdx unsupported by Kraken.X64.Parser

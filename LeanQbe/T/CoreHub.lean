@@ -19,6 +19,7 @@ public import LeanQbe.T.BinaryLayoutElab
 public import LeanQbe.T.BlockLayout
 public import LeanQbe.T.BlockLayoutIndex
 public import LeanQbe.T.BlockLayoutLemmas
+public import LeanQbe.T.BlockLayoutStaged
 public import LeanQbe.T.BlockLayoutTarget
 public import LeanQbe.T.Canon
 public import LeanQbe.T.CanonLemmas
@@ -201,6 +202,7 @@ public import LeanQbe.T.Logic.FrameCalc.WnfAttr
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+public import LeanQbe.T.Logic.FrameCalcExt.StateLens
 public import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.MemLemmas
@@ -408,6 +410,9 @@ public import LeanQbe.T.Std.Alloc.Spec.SizeClass
 public import LeanQbe.T.Std.Alloc.Src.Header
 public import LeanQbe.T.Std.Alloc.Src.HeaderElab
 public import LeanQbe.T.Std.Alloc.Src.PageBuddy
+public import LeanQbe.T.Std.Containers.GenContainers
+public import LeanQbe.T.Std.Containers.GenMap
+public import LeanQbe.T.Std.Containers.GenVec
 public import LeanQbe.T.StepSimp
 public import LeanQbe.T.TFlatShiftKit
 public import LeanQbe.T.TFlatShiftKitLemmas

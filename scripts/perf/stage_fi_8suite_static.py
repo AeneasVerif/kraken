@@ -87,7 +87,7 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.Instr",
 ]
 
-VM_ENGINE_CHOICES: tuple[str, ...] = ("v6", "v6-zen5", "v6-arm64", "v6-arm64-k8", "threaded256")
+VM_ENGINE_CHOICES: tuple[str, ...] = ("v6", "v6-zen5", "v6-arm64-v2", "v6-arm64", "v6-arm64-k8", "threaded256")
 
 
 def resolve_vm_opt_mode(arch: str, vm_engine: str) -> str:
@@ -95,8 +95,8 @@ def resolve_vm_opt_mode(arch: str, vm_engine: str) -> str:
     if vm_engine == "threaded256":
         return "256"
     if vm_engine == "v6":
-        return "v6-arm64-k8" if arch == "aarch64" else "v6"
-    if vm_engine in ("v6-zen5", "v6-arm64", "v6-arm64-k8"):
+        return "v6-arm64-v2" if arch == "aarch64" else "v6-zen5"
+    if vm_engine in ("v6-zen5", "v6-arm64-v2", "v6-arm64", "v6-arm64-k8"):
         return vm_engine
     raise ValueError(f"Unsupported --vm-engine '{vm_engine}'")
 
@@ -119,7 +119,9 @@ def audit_v6_vm_obj(obj_path: pathlib.Path, arch: str) -> dict[str, Any]:
             else:
                 cold_bytes = int(m.group(2), 16)
     dis = subprocess.check_output([objdump_bin, "-d", "-j", ".text.vm_hot", str(obj_path)], text=True)
-    hot_fns = sum(1 for ln in dis.splitlines() if ln.endswith(">:"))
+    hot_addrs = [int(m.group(1), 16) for m in re.finditer(r"^([0-9a-fA-F]+)\s+<[^>]+>:", dis, re.M)]
+    hot_fns = len(hot_addrs)
+    hot_align16_pct = round(100.0 * sum(1 for a in hot_addrs if (a & 15) == 0) / max(1, hot_fns), 1)
     if arch == "aarch64":
         hot_spills = sum(1 for ln in dis.splitlines() if re.search(r"\bsp\b", ln))
         hot_calls = sum(1 for ln in dis.splitlines() if re.search(r"\bbl\s", ln))
@@ -134,6 +136,7 @@ def audit_v6_vm_obj(obj_path: pathlib.Path, arch: str) -> dict[str, Any]:
         "vm_cold_bytes": cold_bytes,
         "vm_cold_kib": round(cold_bytes / 1024.0, 2),
         "vm_hot_fns": hot_fns,
+        "vm_hot_align16_pct": hot_align16_pct,
         "vm_hot_spills": hot_spills,
         "vm_hot_calls": hot_calls,
         "vm_hot_indirect_br": hot_ind_br,
@@ -1144,9 +1147,10 @@ def compile_static_fi_pack64(
         "-Wno-unused-command-line-argument",
         "-I", str(tc_dir / "include"),
     ]
+    v6_opt_level = "-O2" if (arch == "aarch64" and opt_mode in ("v6-arm64-v2", "v6-arm64")) else "-Os"
     v6_vm_flags = [
         *tgt_flags,
-        "-Os", "-DNDEBUG", "-DLEAN_EXPORTING",
+        v6_opt_level, "-DNDEBUG", "-DLEAN_EXPORTING",
         "-ffunction-sections", "-fdata-sections", "-fPIC",
         "-Wno-unused-command-line-argument",
         "-I", str(tc_dir / "include"),
@@ -1360,7 +1364,7 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
     if is_v6:
         v6_audit = audit_v6_vm_obj(obj_dir / "Pack64VM.o", arch)
         vm_codegen.update(v6_audit)
-        if v6_audit["vm_hot_spills"] != 0 or v6_audit["vm_hot_calls"] != 0:
+        if v6_audit["vm_hot_spills"] != 0 or v6_audit["vm_hot_calls"] != 0 or v6_audit["vm_hot_bytes"] > 32768:
             raise RuntimeError(
                 f"V6 .text.vm_hot audit failed for {arch}/{opt_mode}: {v6_audit}"
             )
@@ -1661,7 +1665,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--vm-flags", choices=["auto", "default", "fi6", "o3"], default="auto",
                     help="Pack64VM Clang tuning profile (default: auto)")
     ap.add_argument("--vm-engine", choices=list(VM_ENGINE_CHOICES), default="v6",
-                    help="Pure-bytecode VM engine profile: v6 (default: x64 v6 + arm64 k8), v6-zen5, v6-arm64, v6-arm64-k8, or threaded256")
+                    help="Pure-bytecode VM engine profile: v6 (default: x64 v6-zen5 + arm64 v6-arm64-v2), v6-zen5, v6-arm64-v2, v6-arm64, v6-arm64-k8, or threaded256")
     ap.add_argument("--arm64-mcpu", default="neoverse-v2", help="AArch64 -mcpu target (default: neoverse-v2)")
     ap.add_argument("--cc", default=None, help="Optional C compiler override for target arch")
     ap.add_argument("--runner-cc", default=None, help="Optional C compiler override for fi_suite_runner.c")

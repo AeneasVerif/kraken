@@ -103,9 +103,10 @@ theorem decodeRel_det_sample {sz₁ sz₂ : Nat} {ins₁ ins₂ : _root_.Instr}
     (hrel₁ : XedKrakenDecodeRel tinyRetImg.text.data.toList sz₁ ins₁ pc labels₁)
     (hrel₂ : XedKrakenDecodeRel tinyRetImg.text.data.toList sz₂ ins₂ pc labels₂) :
     sz₁ = 5 ∧ sz₂ = 5 ∧ ∀ st next jmp,
-      @Instr.interp ⟨labels₁⟩ ins₁ st ⟨pc, pc + Int64.ofNat 5⟩ next jmp =
-      @Instr.interp ⟨labels₂⟩ ins₂ st ⟨pc, pc + Int64.ofNat 5⟩ next jmp := by
-  obtain ⟨x₁, dec₁, hx₁, hk₁, hl₁, _⟩ := decodeToKraken_of_decodeRel ⟨labels₁⟩ hno₁ hrel₁
+      @Instr.interp ⟨fun l => some (labels₁ l)⟩ ins₁ st ⟨pc, pc + Int64.ofNat 5⟩ next jmp =
+      @Instr.interp ⟨fun l => some (labels₂ l)⟩ ins₂ st ⟨pc, pc + Int64.ofNat 5⟩ next jmp := by
+  obtain ⟨x₁, dec₁, hx₁, hk₁, hl₁, _⟩ :=
+    decodeToKraken_of_decodeRel ⟨fun l => some (labels₁ l)⟩ hno₁ hrel₁
   obtain ⟨hsz, hint⟩ := xedKrakenDecodeRel_deterministic hno₁ hno₂ hrel₁ hrel₂
   have hlen : dec₁.len = 5 := by
     have hdec : ((decodeXed? (ByteArray.mk tinyRetImg.text.data.toList.toArray)).bind

@@ -262,10 +262,10 @@ theorem armLogicImm_wp [Host] (k : ArmBinK) (w : RegWidth) (d rx : XReg)
     simp only [armLogicImmDirI, Option.some.injEq] at hdir; subst hdir
     exact armDirFallsTo_wp fun {_} p next jmp Q hk => by
       cases w
-      · simp only [t_step_simp, ConstExpr.interp]
+      · simp only [t_step_simp, ConstExpr.interp!]
         rw [int64_toInt_ofBitVec_setWidth]
         exact hk _ rfl
-      · simp only [t_step_simp, ConstExpr.interp]
+      · simp only [t_step_simp, ConstExpr.interp!]
         rw [int64_toInt_ofBitVec_setWidth]
         simp only [RegWidth.bits, MemWidth.bits, BitVec.setWidth_eq]
         exact hk _ rfl
@@ -1475,7 +1475,7 @@ private theorem armAndiMask32_wp [Host] {n : Nat} (hn : n = 8 ∨ n = 16) (src :
   armDirFallsTo_wp fun {_} p next jmp Q hk => by
     have hmask : (BitVec.ofInt 32 (Int64.ofNat (n - 1)).toInt) = BitVec.ofNat 32 (n - 1) := by
       rcases hn with rfl | rfl <;> decide
-    simp only [t_step_simp, ConstExpr.interp, armShiftMaskConst, hmask]; exact hk _ rfl
+    simp only [t_step_simp, ConstExpr.interp!, armShiftMaskConst, hmask]; exact hk _ rfl
 
 private theorem armAndiMask32_eq {n : Nat} (hn : n = 8 ∨ n = 16) {x : BitVec 32} {v : BitVec n}
     (hx : x.setWidth n = v) :

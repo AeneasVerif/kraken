@@ -214,7 +214,9 @@ public import LeanQbe.T.Arm64.ChaCha
 public import LeanQbe.T.Arm64.DebugAsm
 public import LeanQbe.T.Arm64.Determinism
 public import LeanQbe.T.Arm64.Examples.BenchWindow
+public import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe44
 public import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe51
+public import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe52
 public import LeanQbe.T.Arm64.Examples.NativeAriscaCheck
 public import LeanQbe.T.Arm64.Examples.NativeCec
 public import LeanQbe.T.Arm64.Examples.NativeCec.Check0
@@ -412,6 +414,11 @@ public import LeanQbe.T.Arm64.LcnfC0TreeDemoCertArm64
 public import LeanQbe.T.Arm64.LinkRec
 public import LeanQbe.T.Arm64.Litmus
 public import LeanQbe.T.Arm64.LratBytes
+public import LeanQbe.T.Arm64.LratBytesBounds
+public import LeanQbe.T.Arm64.LratBytesS0
+public import LeanQbe.T.Arm64.LratBytesS1
+public import LeanQbe.T.Arm64.LratBytesS2
+public import LeanQbe.T.Arm64.LratBytesS3
 public import LeanQbe.T.Arm64.Native.AbiClean
 public import LeanQbe.T.Arm64.Native.ByteSem
 public import LeanQbe.T.Arm64.Native.ByteSemDecode

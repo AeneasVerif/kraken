@@ -741,7 +741,7 @@ theorem x64Vprord_fallsTo (w : SlotWidth) (vd vs : RegMm) (cnt : Nat) (hcnt : cn
       Nat.mod_eq_of_lt (by omega : cnt < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : cnt < 2 ^ 8), Nat.mod_eq_of_lt hcnt]
   simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
-    MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base, ConstExpr.interp, himm]
+    MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base, ConstExpr.interp!, himm]
   exact hk _ rfl
 
 theorem x64Vpsrld_fallsTo (w : SlotWidth) (vd vs : RegMm) (cnt : Nat) (hcnt : cnt < 32)
@@ -756,7 +756,7 @@ theorem x64Vpsrld_fallsTo (w : SlotWidth) (vd vs : RegMm) (cnt : Nat) (hcnt : cn
     rw [Int64_toBitVec_ofNat, take_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : cnt < 2 ^ 64), Nat.mod_eq_of_lt (by omega : cnt < 2 ^ 8)]
   simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
-    MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base, ConstExpr.interp, himm,
+    MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base, ConstExpr.interp!, himm,
     show cnt < 32 from hcnt, ↓reduceIte]
   exact hk _ rfl
 
@@ -777,7 +777,7 @@ theorem x64Palignr_fallsTo (vd vs : RegMm) (imm : BitVec 8) (s : MachineData) :
           ((s.zmms.get512 vs).setWidth 128) imm)) }) := by
   intro _ p next jmp P hk
   simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
-    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp,
+    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp!,
     Int64_toBitVec_ofNat, imm8_take imm]
   exact hk _ rfl
 
@@ -789,7 +789,7 @@ theorem x64Pblendw_fallsTo (vd vs : RegMm) (imm : BitVec 8) (s : MachineData) :
           ((s.zmms.get512 vs).setWidth 128) imm)) }) := by
   intro _ p next jmp P hk
   simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
-    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp,
+    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp!,
     Int64_toBitVec_ofNat, imm8_take imm]
   exact hk _ rfl
 
@@ -833,7 +833,7 @@ theorem x64Shl32Imm_fallsTo (r : Reg64) (s : MachineData) :
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
         s'.regs = s.regs.set64 r (s.regs.get64 r <<< (32 : Nat))) := by
   intro _ p next jmp P hk
-  simp only [t_step_simp, ConstExpr.interp, ShiftCountExpr.interp, ShiftCountExpr.interpMasked,
+  simp only [t_step_simp, ConstExpr.interp!, ShiftCountExpr.interp, ShiftCountExpr.interpMasked,
     shift32_mask_eq, show (32 == 0) = false from rfl, Bool.false_eq_true, ↓reduceIte,
     show (32 < 64) by decide, show (32 == 1) = false from rfl, Effects.All]
   intro _ _; exact hk _ ⟨rfl, rfl, rfl⟩
@@ -843,7 +843,7 @@ theorem x64Shr32Imm_fallsTo (r : Reg64) (s : MachineData) :
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
         s'.regs = s.regs.set64 r ((s.regs.get64 r).ushiftRight 32)) := by
   intro _ p next jmp P hk
-  simp only [t_step_simp, ConstExpr.interp, ShiftCountExpr.interp, ShiftCountExpr.interpMasked,
+  simp only [t_step_simp, ConstExpr.interp!, ShiftCountExpr.interp, ShiftCountExpr.interpMasked,
     shift32_mask_eq, show (32 == 0) = false from rfl, Bool.false_eq_true, ↓reduceIte,
     show (32 < 64) by decide, show (32 == 1) = false from rfl, Effects.All]
   intro _ _; exact hk _ ⟨rfl, rfl, rfl⟩

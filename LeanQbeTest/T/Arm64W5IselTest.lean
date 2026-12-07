@@ -198,7 +198,7 @@ meta def leaNoBaseScaledDispFn : Fn :=
 
 /-! ## 3. Concrete `Host.ofLayout` Execution Witnesses -/
 
-@[instance_reducible] def w5Layout : Layout where
+@[instance_reducible] def w5Layout : LayoutSpec where
   start := 0x50000
   instrSize _ := 4
   instrSize_pos _ := by decide
@@ -313,9 +313,9 @@ def cbzZextProg : List Directive :=
   ⸩
 
 theorem cbzZextProg_small :
-    (Kraken.Layout.apply w5Layout cbzZextProg).sizeBefore cbzZextProg.length < 2 ^ 64 := by
-  have : (Kraken.Layout.apply w5Layout cbzZextProg).sizeBefore cbzZextProg.length = 12 := by
-    simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size]
+    (w5Layout.apply cbzZextProg).sizeBefore cbzZextProg.length < 2 ^ 64 := by
+  have : (w5Layout.apply cbzZextProg).sizeBefore cbzZextProg.length = 12 := by
+    simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size]
     decide
   omega
 

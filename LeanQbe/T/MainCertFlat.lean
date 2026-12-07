@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.MainFlat
 public import LeanQbe.T.MainCertSegApi
+public import LeanQbe.T.BlockLayout
+public import LeanQbe.T.BlockLayoutStaged
 import LeanQbe.T.MainFlatLemmas
 
 /-!
@@ -780,6 +782,127 @@ theorem lowerFlatFnPost_eq {I : Isa} {h : I.Hints} {ext : Rega.Ext} {mf : TFlatF
   dsimp only [lowerFlatFnPost]
   rw [h0]
   exact congrArg Except.ok hp
+
+/-! ## 3. Sub-Staged `BlockLayout.layoutDirs` & `planOrderAndFlips` Bridges -/
+
+section BlockLayoutStaged
+
+open BlockLayout
+
+/-- Reconstruct `planOrderAndFlips` from isolated per-stage kernel equalities so dominator, loop,
+cold-mask, edge, chain-merge, predecessor, linearization, and flip-mask reductions each run in
+their own kernel WHNF arena. -/
+theorem planOrderAndFlips_staged {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    {lmap : List (Sym × Nat)} {cfg : Array (List Nat) × Array (List Nat)} {reach : BlockMask}
+    {dom : Array BlockMask} {loops : Array BlockMask × Array Nat × Array Int}
+    {cold : BlockMask} {sortedEdges : List WeightedEdge}
+    {cm : Array Nat × Array Nat × Array Nat × BlockMask}
+    {cp : List Nat × BlockMask × BlockMask × Array BlockMask × Array BlockMask}
+    {order : List Nat} {flipMask : BlockMask}
+    (h_n : decide (bs.size ≤ 2) = false)
+    (h_lmap : buildLabelMap bs = lmap)
+    (h_cfg : buildCfg bs lmap = cfg)
+    (h_reach : computeReachMask bs.size cfg.1 = reach)
+    (h_dom : computeDoms bs.size reach cfg.2 = dom)
+    (h_loops : computeLoops bs.size reach cfg.1 cfg.2 dom = loops)
+    (h_cold : planOrderCold ops bs cfg.1 loops.2.1 = cold)
+    (h_edges :
+      planOrderEdges ops bs lmap cfg.1 cfg.2 dom loops.1 loops.2.1 loops.2.2 cold = sortedEdges)
+    (h_merge :
+      planOrderChainMerge bs cfg.2 dom loops.1 loops.2.1 loops.2.2 cold sortedEdges = cm)
+    (h_preds : planOrderChainPreds bs cfg.1 dom cold cm.1 cm.2.2.1 cm.2.2.2 = cp)
+    (h_pick : planOrderPick bs cfg.1 loops.1 loops.2.2 cm.1 cm.2.1 cm.2.2.1 cp.1 cp.2.1 cp.2.2.1
+      cp.2.2.2.1 cp.2.2.2.2 = order)
+    (h_flip :
+      computeFlipMask bs lmap dom loops.1 loops.2.1 loops.2.2 cold order 0 = flipMask) :
+    planOrderAndFlips ops bs = (order, flipMask) := by
+  subst h_flip h_pick h_preds h_merge h_edges h_cold h_loops h_dom h_reach h_cfg h_lmap
+  dsimp only [planOrderAndFlips, planOrderCold, planOrderEdges, planOrderChainMerge,
+    planOrderChainPreds, planOrderPick]
+  have hgt : ¬ bs.size ≤ 2 := of_decide_eq_false h_n
+  simp only [hgt, ↓reduceIte]; rfl
+
+/-- Reconstruct `BlockLayout.layoutDirs` from isolated per-pass kernel equalities covering
+relocatability, label collection, block parsing, validation, staged `planOrderAndFlips`,
+permutation check, and final block emission. -/
+theorem layoutDirs_staged {D C : Type} (ops : LayoutOps D C) (dirs : List D)
+    {d0 : D} {rest : List D} {fn : Sym} {defined : List Sym}
+    {rawBlocks blocksList : List (RawBlock D C)} {bs : Array (RawBlock D C)}
+    {order : List Nat} {flipMask : BlockMask} {out : List D}
+    (h_len : decide (dirs.length ≥ 2 ^ 30) = false)
+    (h_head : dirs = d0 :: rest)
+    (h_lbl : ops.labelOf? d0 = some fn)
+    (h_rel : dirs.all ops.isRelocatable = true)
+    (h_def : collectLabels ops dirs = defined)
+    (h_nd : symsNodup defined = true)
+    (h_rb : parseBlocksAux ops defined [] [] [] dirs = rawBlocks)
+    (h_rblen : decide (rawBlocks.length ≤ 2) = false)
+    (h_bl : assignSynLabels fn (freshLabelBase fn defined) 0 rawBlocks = blocksList)
+    (h_sf : synLabelsFresh defined blocksList = true)
+    (h_bs : blocksList.toArray = bs)
+    (h_tv : blocksTermsValid bs = true)
+    (h_ord : planOrderAndFlips ops bs = (order, flipMask))
+    (h_chk : checkPerm ops bs order = true)
+    (h_emit : emitPerm ops bs order flipMask = out) :
+    layoutDirs ops dirs = out := by
+  have hlt : ¬ dirs.length ≥ 2 ^ 30 := of_decide_eq_false h_len
+  have hrbt : ¬ rawBlocks.length ≤ 2 := of_decide_eq_false h_rblen
+  subst h_emit h_bs h_bl h_rb h_def h_head
+  dsimp only [layoutDirs]
+  simp only [hlt, ↓reduceIte, h_lbl, h_rel, Bool.not_true, Bool.false_eq_true, h_nd, hrbt, h_sf,
+    h_tv, h_ord, h_chk]
+
+private theorem parseBlocksAux_step_cons {D C : Type} (ops : LayoutOps D C) (defined : List Sym)
+    (curLbls : List Sym) (curBody : List D) (acc : List (RawBlock D C))
+    (d : D) (rest : List D) :
+    parseBlocksAux ops defined curLbls curBody acc (d :: rest) =
+      let st := parseBlocksStep ops defined curLbls curBody acc d rest
+      parseBlocksAux ops defined st.1 st.2.1 st.2.2.1 st.2.2.2 := by
+  dsimp only [parseBlocksStep]
+  rw [parseBlocksAux.eq_def ops defined curLbls curBody acc (d :: rest)]
+  dsimp only
+  cases h1 : ops.labelOf? d with
+  | some l =>
+    by_cases hcb : curBody.isEmpty <;>
+      simp only [hcb, ↓reduceIte, Bool.false_eq_true] <;> rfl
+  | none =>
+    cases h2 : localJmpOf? ops defined d with
+    | some tgt => rfl
+    | none =>
+      cases h3 : localCondOf? ops defined d with
+      | none =>
+        by_cases hnf : ops.isNoFall d <;>
+          simp only [hnf, ↓reduceIte, Bool.false_eq_true] <;> rfl
+      | some p =>
+        rcases p with ⟨cc, tgt⟩
+        cases rest with
+        | nil => rfl
+        | cons d2 rest2 =>
+          cases h4 : localJmpOf? ops defined d2 <;> simp only [h4] <;> rfl
+
+/-- Bridge one bounded `parseBlocksChunk` equality to `BlockLayout.parseBlocksAux`. -/
+theorem parseBlocksAux_of_chunk {D C : Type} (ops : LayoutOps D C) (defined : List Sym)
+    (n : Nat) (curLbls : List Sym) (curBody : List D) (acc : List (RawBlock D C)) (dirs : List D)
+    (ls' : List Sym) (body' : List D) (acc' : List (RawBlock D C)) (rest' : List D)
+    (h : parseBlocksChunk ops defined n curLbls curBody acc dirs = (ls', body', acc', rest')) :
+    parseBlocksAux ops defined curLbls curBody acc dirs =
+      parseBlocksAux ops defined ls' body' acc' rest' := by
+  have hAux :
+      parseBlocksAux ops defined curLbls curBody acc dirs =
+        let st := parseBlocksChunk ops defined n curLbls curBody acc dirs
+        parseBlocksAux ops defined st.1 st.2.1 st.2.2.1 st.2.2.2 := by
+    clear h
+    induction n generalizing curLbls curBody acc dirs with
+    | zero => rfl
+    | succ n ih =>
+      cases dirs with
+      | nil => rfl
+      | cons d rest =>
+        rw [parseBlocksAux_step_cons]
+        exact ih _ _ _ _
+  rw [hAux, h]
+
+end BlockLayoutStaged
 
 /-- Assemble a singleton `compileModuleFlat` certificate from staged per-stage equalities. -/
 theorem compileModuleFlat_single

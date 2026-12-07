@@ -312,7 +312,7 @@ theorem x64AtBaseR10_interp [Labels] (regs : Reg64s) (rb : Reg64) (p : Std.Rco I
     (@AddrExpr.interp _ ⟨.W64⟩ (x64AtBaseR10 rb) regs p).zeroExtend 64 =
       regs.get64 rb + regs.get64 .r10 := by
   simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, Width.bytes,
-    ConstExpr.interp, Int64.toInt_zero, Int.add_zero, BitVec.signed, BitVec.extractLsb'_eq_self,
+    ConstExpr.interp!, Int64.toInt_zero, Int.add_zero, BitVec.signed, BitVec.extractLsb'_eq_self,
     BitVec.zeroExtend, BitVec.setWidth_eq]
   rw [show (↑(1 : Nat) : Int) = 1 from rfl, Int.mul_one]
   exact ofInt_toInt_add (regs.get64 rb) (regs.get64 .r10)
@@ -498,7 +498,7 @@ theorem x64Pshufd_fallsTo (vd vs : RegMm) (imm : BitVec 8) (s : MachineData) :
         (((s.zmms.get512 vs).setWidth 128).shuffleDwords imm)) }) := by
   intro _ p next jmp P hk
   simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
-    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp,
+    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp!,
     Int64_toBitVec_ofNat, imm8_take imm]
   exact hk _ rfl
 
@@ -513,7 +513,7 @@ theorem x64Vpternlogd_fallsTo (w : SlotWidth) (vd s2 s3 : RegMm) (imm : BitVec 8
   intro _ p next jmp P hk
   simp only [t_step_simp, x64TernlogD, AvxOperation.interp, AvxRegOrMem.interp,
     MachineData.setAvx, MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base,
-    ConstExpr.interp, Int64_toBitVec_ofNat, imm8_take imm]
+    ConstExpr.interp!, Int64_toBitVec_ofNat, imm8_take imm]
   exact hk _ rfl
 
 /-! ## 4. `x64VmoviWith` proofs (`ternaryLogic`, `0x00`, `0xFF`, `movi64`, `movi128`) -/

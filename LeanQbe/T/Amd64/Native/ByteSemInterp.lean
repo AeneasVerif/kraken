@@ -370,6 +370,15 @@ public structure DecodedX64Step where
   match op.reg? with
   | some nm => .reg <$> decodeRegW? w nm
   | none => .mem <$> (op.mem?.bind decodeAddr?)
+@[expose] public def allRegsMm16 : List RegMm :=
+  [.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7,
+   .mm8, .mm9, .mm10, .mm11, .mm12, .mm13, .mm14, .mm15]
+@[expose] public def decodeXmm? (nm : String) : Option RegMm :=
+  allRegsMm16.find? (fun r => xmmRegName r == some nm)
+@[expose] public def decodeAvx128Rm? (op : XedDecOp) : Option (AvxRegOrMem .W128) :=
+  match op.reg? with
+  | some nm => (.avx ∘ .xmm) <$> decodeXmm? nm
+  | none => if op.width == "ps" then .mem <$> (op.mem?.bind decodeAddr?) else none
 @[expose] public def decodeOpdW? (w : Width) (op : XedDecOp) (env : FieldEnv) :
     Option (Operand w) :=
   match op.imm? with
@@ -500,6 +509,12 @@ public structure DecodedX64Step where
          else match ops with | [o0] => o0.mem?.isSome | _ => false) then
       some (wrap (w := .W64) (.nop x.len))
     else none
+  | "MOVUPS" => match ops with
+    | [o0, o1] => do
+      let d ← decodeAvx128Rm? o0
+      let s ← decodeAvx128Rm? o1
+      some { len := x.len, instr := .avx .W64 .W128 (.movups d s) }
+    | _ => none
   | ic => match allCondCodes.find? (fun cc => ic == "SET" ++ condIclass cc) with
     | some cc => match ops with
       | [o0] => do let d ← decodeRmW? .W8 o0; some (wrap (.setcc cc d))
@@ -516,7 +531,7 @@ public structure DecodedX64Step where
 
 /-- Label resolver induced by `dec.jccRel?` for executing `dec.instr` at `pc`. -/
 @[expose, instance_reducible] public def decLabels (dec : DecodedX64Step) (pc : Int64) : Labels :=
-  ⟨fun _ => match dec.jccRel? with | some rel => pc + Int64.ofNat dec.len + rel | none => -1⟩
+  ⟨fun _ => dec.jccRel?.map (fun rel => pc + Int64.ofNat dec.len + rel)⟩
 
 /-! ## 3. Semantic Equivalence & Prefix-Free Determinism -/
 
@@ -533,21 +548,21 @@ private theorem int64_eq_of_bv_eq {a b : Int64} (h : a.toBitVec = b.toBitVec) : 
   simpa using congrArg Int64.ofBitVec h
 private theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
     ∀ {c : ConstExpr} {v : Int}, evalConstInt c = .ok v →
-      ConstExpr.interp c p = Int64.ofBitVec (BitVec.ofInt 64 v)
+      ConstExpr.interp! c p = Int64.ofBitVec (BitVec.ofInt 64 v)
   | .int64 _, _, h => by
     simp only [evalConstInt, Except.ok.injEq] at h; subst h
-    exact int64_eq_of_bv_eq (by simp [ConstExpr.interp])
+    exact int64_eq_of_bv_eq (by simp [ConstExpr.interp!])
   | .add a b, _, h => by
     simp only [evalConstInt, bind, Except.bind] at h
     cases ha : evalConstInt a <;> cases hb : evalConstInt b <;> simp_all
     subst h; exact int64_eq_of_bv_eq (by
-      simp [ConstExpr.interp, evalConstInt_interp p ha, evalConstInt_interp p hb,
+      simp [ConstExpr.interp!, evalConstInt_interp p ha, evalConstInt_interp p hb,
         Int64.toBitVec_add])
   | .sub a b, _, h => by
     simp only [evalConstInt, bind, Except.bind] at h
     cases ha : evalConstInt a <;> cases hb : evalConstInt b <;> simp_all
     subst h; exact int64_eq_of_bv_eq (by
-      simp [ConstExpr.interp, evalConstInt_interp p ha, evalConstInt_interp p hb,
+      simp [ConstExpr.interp!, evalConstInt_interp p ha, evalConstInt_interp p hb,
         Int64.toBitVec_sub, Int.sub_eq_add_neg, BitVec.sub_eq_add_neg])
   | .label _, _, h | .before_current_instruction, _, h | .after_current_instruction, _, h => by
     simp [evalConstInt] at h
@@ -651,7 +666,7 @@ private theorem bitVec_signExtend_truncate_8 (w : Width) (bv : BitVec 8) :
 private theorem decodeImmInt64?_of_matches [Labels] (p : Std.Rco Int64)
     {w : Width} {immWidth iv : Nat} {c : ConstExpr} (h : xedImmMatches w immWidth iv c) :
     ∃ i, decodeImmInt64? w immWidth iv = some i ∧
-      i.toBitVec.truncate w.bits = (ConstExpr.interp c p).toBitVec.truncate w.bits := by
+      i.toBitVec.truncate w.bits = (ConstExpr.interp! c p).toBitVec.truncate w.bits := by
   rcases h with ⟨v, hev, ⟨rfl, hbv⟩ | ⟨hiw, hbv⟩ | ⟨rfl, rfl, hbv⟩⟩ <;>
     have hc := evalConstInt_interp p hev
   · refine ⟨Int64.ofBitVec ((BitVec.ofNat 8 iv).signExtend 64), by simp [decodeImmInt64?], ?_⟩
@@ -672,7 +687,7 @@ private theorem decodeImmInt64?_of_matches [Labels] (p : Std.Rco Int64)
     rw [hc]; simp [hbv]
 private theorem decodeDispInt64?_of_matches [Labels] (p : Std.Rco Int64)
     {c : ConstExpr} {disp dw : Nat} (h : xedDispMatches c disp dw) :
-    ∃ d, decodeDispInt64? disp dw = some d ∧ ConstExpr.interp c p = d := by
+    ∃ d, decodeDispInt64? disp dw = some d ∧ ConstExpr.interp! c p = d := by
   rcases h with ⟨v, hev, ⟨rfl, rfl⟩ | ⟨rfl, h8⟩ | ⟨rfl, h32⟩⟩
   · exact ⟨0, rfl, (evalConstInt_interp p hev).trans (int64_eq_of_bv_eq (by simp))⟩
   · exact ⟨_, rfl, (evalConstInt_interp p hev).trans (int64_eq_of_bv_eq (by simp [h8]))⟩
@@ -685,7 +700,7 @@ private theorem decodeRelDisp_interp [L : Labels] {c : ConstExpr} {disp dw : Nat
       | none => ∃ v : Int, evalConstInt c = .ok v ∧
           (BitVec.ofNat dw disp).signExtend 64 = BitVec.ofInt 64 v) :
     Int64.ofBitVec ((BitVec.ofNat dw disp).signExtend 64) =
-      ConstExpr.interp c ⟨pc, pc + Int64.ofNat sz⟩ := by
+      ConstExpr.interp! c ⟨pc, pc + Int64.ofNat sz⟩ := by
   cases hc : extractRelLabel? c with
   | none => rw [hc] at hrel; obtain ⟨v, hev, hbv⟩ := hrel
             exact ((evalConstInt_interp _ hev).trans (congrArg Int64.ofBitVec hbv.symm)).symm
@@ -695,7 +710,8 @@ private theorem decodeRelDisp_interp [L : Labels] {c : ConstExpr} {disp dw : Nat
     | label _ => simp [noBareRelLabelConst] at hno
     | sub a1 a2 =>
       cases a1 <;> cases a2 <;> simp [extractRelLabel?] at hc
-      subst hc; simp only [ConstExpr.interp]; apply int64_eq_of_bv_eq
+      subst hc; simp only [ConstExpr.interp!]; apply int64_eq_of_bv_eq
+      change _ = Labels.label! _ at hrel
       rw [← hrel]; simp only [Int64.toBitVec_sub, Int64.toBitVec_add]
       rw [BitVec.add_comm, BitVec.add_sub_cancel]
     | _ => simp [extractRelLabel?] at hc
@@ -703,7 +719,7 @@ private theorem decodeAddr?_of_matches [L : Labels] {a : AddrExpr} {m : XedMem}
     {pc : Int64} {sz : Nat} (hno : noBareRelLabelAddr a = true)
     (h : xedMemMatches a m pc sz L.label) :
     ∃ a' d, decodeAddr? m = some a' ∧ a'.base = a.base ∧ a'.idx = a.idx ∧
-      a'.disp = .int64 d ∧ d = ConstExpr.interp a.disp ⟨pc, pc + Int64.ofNat sz⟩ := by
+      a'.disp = .int64 d ∧ d = ConstExpr.interp! a.disp ⟨pc, pc + Int64.ofNat sz⟩ := by
   cases hb : a.base <;> cases hi : a.idx
   · simp only [xedMemMatches, hb, hi] at h
   · next i =>
@@ -736,23 +752,23 @@ private theorem decodeAddr?_of_matches [L : Labels] {a : AddrExpr} {m : XedMem}
 private def RmAt (p : Std.Rco Int64) (L : Labels) {w : Width} : RegOrMem w → RegOrMem w → Prop
   | .reg r₁, .reg r₂ => r₁ = r₂
   | .mem a₁, .mem a₂ => a₁.base = a₂.base ∧ a₁.idx = a₂.idx ∧
-    ∃ d : Int64, a₁.disp = .int64 d ∧ d = @ConstExpr.interp L a₂.disp p
+    ∃ d : Int64, a₁.disp = .int64 d ∧ d = @ConstExpr.interp! L a₂.disp p
   | _, _ => False
 private def OpdAt (p : Std.Rco Int64) (L : Labels) {w : Width} : Operand w → Operand w → Prop
   | .regOrMem rm₁, .regOrMem rm₂ => RmAt p L rm₁ rm₂
   | .imm c₁, .imm c₂ => ∃ i : Int64, c₁ = .int64 i ∧
-    i.toBitVec.truncate w.bits = (@ConstExpr.interp L c₂ p).toBitVec.truncate w.bits
+    i.toBitVec.truncate w.bits = (@ConstExpr.interp! L c₂ p).toBitVec.truncate w.bits
   | _, _ => False
 private def ShiftAt (p : Std.Rco Int64) (L : Labels) : ShiftCountExpr → ShiftCountExpr → Prop
   | .cl, .cl => True
   | .imm8 c₁, .imm8 c₂ => ∃ i : Int64, c₁ = .int64 i ∧
-    i.toBitVec.take 8 = (@ConstExpr.interp L c₂ p).toBitVec.take 8
+    i.toBitVec.take 8 = (@ConstExpr.interp! L c₂ p).toBitVec.take 8
   | _, _ => False
 private def RelAt (p : Std.Rco Int64) (L : Labels) : RelRegOrMem → RelRegOrMem → Prop
-  | .rel c₁, .rel c₂ => ∃ d : Int64, c₁ = .int64 d ∧ d = @ConstExpr.interp L c₂ p
+  | .rel c₁, .rel c₂ => ∃ d : Int64, c₁ = .int64 d ∧ d = @ConstExpr.interp! L c₂ p
   | .reg g₁, .reg g₂ => g₁ = g₂
   | .mem a₁, .mem a₂ => a₁.base = a₂.base ∧ a₁.idx = a₂.idx ∧
-    ∃ d : Int64, a₁.disp = .int64 d ∧ d = @ConstExpr.interp L a₂.disp p
+    ∃ d : Int64, a₁.disp = .int64 d ∧ d = @ConstExpr.interp! L a₂.disp p
   | _, _ => False
 
 private theorem decodeRmWith?_of_matches [L : Labels]
@@ -860,7 +876,7 @@ private theorem rm_interp_congr (L₁ L₂ : Labels) [AddressSize] {w : Width}
   · cases h
   · cases h
   · rcases h with ⟨hb, hi, d, hd1, hd2⟩
-    simp only [RegOrMem.interp, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp, ← hd2]
+    simp only [RegOrMem.interp, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp!, ← hd2]
     congr 1; funext v s'; exact hret v s'
 private theorem rm_set_congr (L₁ L₂ : Labels) [AddressSize] {w : Width}
     {p : Std.Rco Int64} {d₁ d₂ : Dst w} (h : RmAt p L₂ d₁ d₂) (s : MachineData)
@@ -871,7 +887,7 @@ private theorem rm_set_congr (L₁ L₂ : Labels) [AddressSize] {w : Width}
   · cases h
   · cases h
   · rcases h with ⟨hb, hi, d, hd1, hd2⟩
-    simp only [MachineData.set, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp, ← hd2]
+    simp only [MachineData.set, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp!, ← hd2]
     congr 1; funext s'; exact hret s'
 private theorem opd_interp_congr (L₁ L₂ : Labels) [AddressSize] {w : Width}
     {p : Std.Rco Int64} {o₁ o₂ : Operand w} (h : OpdAt p L₂ o₁ o₂)
@@ -882,7 +898,7 @@ private theorem opd_interp_congr (L₁ L₂ : Labels) [AddressSize] {w : Width}
   · exact rm_interp_congr L₁ L₂ h s hret
   · cases h
   · cases h
-  · rcases h with ⟨i, rfl, hbv⟩; simp only [Operand.interp, ConstExpr.interp, hbv]; exact hret _ _
+  · rcases h with ⟨i, rfl, hbv⟩; simp only [Operand.interp, ConstExpr.interp!, hbv]; exact hret _ _
 private theorem shift_masked_eq (L₁ L₂ : Labels) {p : Std.Rco Int64}
     {s₁ s₂ : ShiftCountExpr} (h : ShiftAt p L₂ s₁ s₂) (st : MachineData) (w : Width) :
     @ShiftCountExpr.interpMasked L₁ s₁ st p w = @ShiftCountExpr.interpMasked L₂ s₂ st p w := by
@@ -891,7 +907,7 @@ private theorem shift_masked_eq (L₁ L₂ : Labels) {p : Std.Rco Int64}
   · cases h
   · cases h
   · rcases h with ⟨i, rfl, hbv⟩
-    simp only [ShiftCountExpr.interpMasked, ShiftCountExpr.interp, ConstExpr.interp, hbv]
+    simp only [ShiftCountExpr.interpMasked, ShiftCountExpr.interp, ConstExpr.interp!, hbv]
 private theorem rel_interp_congr (L₁ L₂ : Labels) [AddressSize]
     {p : Std.Rco Int64} {r₁ r₂ : RelRegOrMem} (h : RelAt p L₂ r₁ r₂)
     (s : MachineData) {ret₁ ret₂ : BitVec 64 → MachineData → Effects}
@@ -899,10 +915,10 @@ private theorem rel_interp_congr (L₁ L₂ : Labels) [AddressSize]
     @RelRegOrMem.interp L₁ _ r₁ s p ret₁ = @RelRegOrMem.interp L₂ _ r₂ s p ret₂ := by
   cases r₁ <;> cases r₂ <;> try (cases h; done)
   · rcases h with ⟨d, rfl, hd2⟩
-    simp only [RelRegOrMem.interp, ConstExpr.interp, hd2]; exact hret _ _
+    simp only [RelRegOrMem.interp, ConstExpr.interp!, hd2]; exact hret _ _
   · simp only [RelAt] at h; subst h; exact hret _ _
   · rcases h with ⟨hb, hi, d, hd1, hd2⟩
-    simp only [RelRegOrMem.interp, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp, ← hd2]
+    simp only [RelRegOrMem.interp, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp!, ← hd2]
     congr 1; funext v s'; exact hret v s'
 private inductive BinTag | add | or | adc | sbb | and | sub | xor | cmp | mov | test
 private def BinTag.toOp : BinTag → {w : Width} → Dst w → Operand w → Operation w
@@ -1294,6 +1310,61 @@ private theorem decImul2 (L : Labels) {x : XedDecodedInst} {w : Width} {pc : Int
     intro _ s; exact @opd_interp_congr (decLabels _ pc) L ⟨.W64⟩ w
       ⟨pc, pc + Int64.ofNat x.len⟩ s' src2 hsa s _ _ (fun _ _ => rfl))⟩
 
+private def AvxRmAt (p : Std.Rco Int64) (L : Labels) :
+    AvxRegOrMem .W128 → AvxRegOrMem .W128 → Prop
+  | .avx r₁, .avx r₂ => r₁ = r₂
+  | .mem a₁, .mem a₂ => a₁.base = a₂.base ∧ a₁.idx = a₂.idx ∧
+    ∃ d : Int64, a₁.disp = .int64 d ∧ d = @ConstExpr.interp! L a₂.disp p
+  | _, _ => False
+
+private theorem decodeXmm?_of_matches {r : RegMm} {nm : String}
+    (h : xedXmmRegMatches r nm) : decodeXmm? nm = some r := by
+  cases r <;> simp [xedXmmRegMatches, xmmRegName, regMmIndex, xmmNames] at h <;> subst h <;> rfl
+
+private theorem decodeAvx128Rm?_of_matches [L : Labels] {rm : AvxRegOrMem .W128}
+    {op : XedDecOp} {pc : Int64} {sz : Nat}
+    (hvis : op.vis != "SUPP") (hclean : XedOpsClean [op])
+    (hno : noBareRelLabelAvxRm rm = true) (h : xedAvx128RmMatches rm op pc sz L.label) :
+    ∃ rm', decodeAvx128Rm? op = some rm' ∧ AvxRmAt ⟨pc, pc + Int64.ofNat sz⟩ L rm' rm := by
+  cases rm with
+  | avx r =>
+    cases r with
+    | xmm m =>
+      obtain ⟨nm, hreg, hm⟩ := h
+      exact ⟨.avx (.xmm m), by simp [decodeAvx128Rm?, hreg, decodeXmm?_of_matches hm], rfl⟩
+  | mem a =>
+    obtain ⟨m, hmem, hw, hm⟩ := h
+    have hreg0 : op.reg? = none := (hclean op List.mem_cons_self hvis).1 (by simp [hmem])
+    obtain ⟨a', d, ha', hb, hi, hda, hd⟩ := decodeAddr?_of_matches hno hm
+    exact ⟨.mem a', by simp [decodeAvx128Rm?, hreg0, hw, hmem, ha'], hb, hi, d, hda, hd⟩
+
+private theorem avxRm_interp_congr (L₁ L₂ : Labels) [AddressSize]
+    {p : Std.Rco Int64} {rm₁ rm₂ : AvxRegOrMem .W128} (h : AvxRmAt p L₂ rm₁ rm₂)
+    (s : MachineData) {ret₁ ret₂ : BitVec 128 → MachineData → Effects}
+    (hret : ∀ v s', ret₁ v s' = ret₂ v s') :
+    @AvxRegOrMem.interp .W128 L₁ _ rm₁ s p ret₁ false =
+    @AvxRegOrMem.interp .W128 L₂ _ rm₂ s p ret₂ false := by
+  have hretEq : ret₁ = ret₂ := funext fun v => funext fun s' => hret v s'
+  subst hretEq
+  cases rm₁ <;> cases rm₂
+  · simp only [AvxRmAt] at h; subst h; rfl
+  · cases h
+  · cases h
+  · rcases h with ⟨hb, hi, d, hd1, hd2⟩
+    simp only [AvxRegOrMem.interp, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp!, ← hd2]
+
+private theorem setAvxLegacy_congr (L₁ L₂ : Labels) [AddressSize]
+    {p : Std.Rco Int64} {rm₁ rm₂ : AvxRegOrMem .W128} (h : AvxRmAt p L₂ rm₁ rm₂)
+    (s : MachineData) (v : BitVec 128) (next : MachineData → Effects) :
+    @MachineData.setAvxLegacy .W128 L₁ _ s rm₁ v p next false =
+    @MachineData.setAvxLegacy .W128 L₂ _ s rm₂ v p next false := by
+  cases rm₁ <;> cases rm₂
+  · simp only [AvxRmAt] at h; subst h; rfl
+  · cases h
+  · cases h
+  · rcases h with ⟨hb, hi, d, hd1, hd2⟩
+    simp only [MachineData.setAvxLegacy, AddrExpr.interp, hb, hi, hd1, ConstExpr.interp!, ← hd2]
+
 private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {ins : _root_.Instr}
     {pc : Int64} {sz : Nat} (hc : XedOpsClean x.ops) (hno : noBareRelLabelInstr ins = true)
     (hm : XedMatchesKraken x ins pc sz L.label) :
@@ -1303,7 +1374,33 @@ private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {
         @Instr.interp L ins st ⟨pc, pc + Int64.ofNat sz⟩ next jmp := by
   rcases hm with ⟨hlen, _, hm⟩; subst hlen
   cases ins with
-  | avx _ _ => cases hm
+  | avx az aw op =>
+    cases az with
+    | W8 | W16 | W32 => cases hm
+    | W64 =>
+      cases aw with
+      | W256 | W512 => cases hm
+      | W128 =>
+        cases op with
+        | movups d s =>
+          rcases hm with ⟨hic, _, _, o0, o1, hops, hd, hs⟩
+          simp only [noBareRelLabelInstr, Bool.and_eq_true] at hno
+          have hc0 := op_clean_of_filter hc (hops ▸ List.mem_cons_self)
+          have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
+          obtain ⟨d', hd', hda⟩ :=
+            @decodeAvx128Rm?_of_matches L d o0 pc x.len hc0.1 hc0.2 hno.1 hd
+          obtain ⟨s', hs', hsa⟩ :=
+            @decodeAvx128Rm?_of_matches L s o1 pc x.len hc1.1 hc1.2 hno.2 hs
+          refine ⟨{ len := x.len, instr := .avx .W64 .W128 (.movups d' s') }, ?_, rfl, ?_⟩
+          · dsimp only [decodeToKraken]; rw [hic, hops]; simp [bind, Option.bind, hd', hs']
+          · intro st next jmp
+            simp only [Instr.interp, AvxOperation.interp]
+            congr 1; funext _
+            exact @avxRm_interp_congr (decLabels _ pc) L ⟨.W64⟩
+              ⟨pc, pc + Int64.ofNat x.len⟩ s' s hsa st _ _ (fun v st' =>
+                @setAvxLegacy_congr (decLabels _ pc) L ⟨.W64⟩
+                  ⟨pc, pc + Int64.ofNat x.len⟩ d' d hda st' v next)
+        | _ => cases hm
   | regular az w op =>
     cases az with
     | W16 | W32 | W8 => cases hm
@@ -1395,7 +1492,7 @@ private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {
         refine ⟨{ len := x.len, instr := .regular .W64 w (.lea (.low r0 w) a') }, ?_, rfl,
           fun _ _ _ => instr_regular_congr _ L (by
             dsimp only [Operation.interp, AddrExpr.interp]
-            simp only [hb, hi, hda, ConstExpr.interp, ← hd])⟩
+            simp only [hb, hi, hda, ConstExpr.interp!, ← hd])⟩
         dsimp only [decodeToKraken]; rw [hic, hops]
         simp [bind, Option.bind, hr0, decodeRegAny?_regName, hm, ha']
       | imul dst src1 src2 => cases dst with | some _ => cases hm | none => cases src1 with
@@ -1426,7 +1523,7 @@ private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {
           hs, hev, _, _, himm⟩
         have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
         obtain ⟨s', hs', hsa⟩ := decodeFixedRmW?_of_matches hc1.1 hc1.2 hno hs
-        have hceq : (Int64.ofNat n.toNat : Int64) = @ConstExpr.interp L c p := by
+        have hceq : (Int64.ofNat n.toNat : Int64) = @ConstExpr.interp! L c p := by
           rw [@evalConstInt_interp L p c n hev]; apply int64_eq_of_bv_eq
           rw [Int64.toBitVec_ofNat', Int64.toBitVec_ofBitVec]
           apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat, BitVec.toNat_ofInt]; omega
@@ -1437,7 +1534,7 @@ private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {
           cases w <;> dsimp only <;> first
             | rfl
             | (apply @rm_interp_congr (decLabels _ pc) L ⟨.W64⟩ _ _ _ _ hsa
-               intro _ _; simp only [ConstExpr.interp]; rw [hceq]))⟩
+               intro _ _; simp only [ConstExpr.interp!]; rw [hceq]))⟩
         dsimp only [ins, decodeToKraken]; rw [hic, hops]
         simp [bind, Option.bind, hr0, decodeRegAny?_regName, hs', himm]
       | mulx hi lo s =>
@@ -1457,7 +1554,9 @@ private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {
         let rel := Int64.ofBitVec ((BitVec.ofNat (x.env.get "DISP_WIDTH") disp).signExtend 64)
         refine ⟨{ len := x.len, instr := .regular .W64 .W64 (.jcc cc ""), jccRel? := some rel },
           ?_, rfl, fun _ _ _ => instr_regular_congr _ L (by
-            dsimp only [Operation.interp, Labels.label, decLabels]; rw [hrel])⟩
+            dsimp only [Operation.interp, Labels.label!, Labels.label?, decLabels, Option.map_some]
+            change _ = L.label! l at hrel
+            rw [hrel]; rfl)⟩
         dsimp only [decodeToKraken]; cases cc <;> (
           dsimp only [condIclass] at hic; rw [hic, hops]
           simp [bind, Option.bind, allCondCodes, condIclass, himm]; rfl)
@@ -1530,10 +1629,12 @@ public theorem xedKrakenDecodeRel_deterministic {bs : List UInt8} {sz₁ sz₂ :
     (h₁ : XedKrakenDecodeRel bs sz₁ ins₁ pc labels₁)
     (h₂ : XedKrakenDecodeRel bs sz₂ ins₂ pc labels₂) :
     sz₁ = sz₂ ∧ ∀ st next jmp,
-      @Instr.interp ⟨labels₁⟩ ins₁ st ⟨pc, pc + Int64.ofNat sz₁⟩ next jmp =
-      @Instr.interp ⟨labels₂⟩ ins₂ st ⟨pc, pc + Int64.ofNat sz₂⟩ next jmp := by
-  obtain ⟨x₁, dec₁, hx₁, hk₁, hl₁, ht₁⟩ := decodeToKraken_of_decodeRel ⟨labels₁⟩ hno₁ h₁
-  obtain ⟨x₂, dec₂, hx₂, hk₂, hl₂, ht₂⟩ := decodeToKraken_of_decodeRel ⟨labels₂⟩ hno₂ h₂
+      @Instr.interp ⟨fun l => some (labels₁ l)⟩ ins₁ st ⟨pc, pc + Int64.ofNat sz₁⟩ next jmp =
+      @Instr.interp ⟨fun l => some (labels₂ l)⟩ ins₂ st ⟨pc, pc + Int64.ofNat sz₂⟩ next jmp := by
+  obtain ⟨x₁, dec₁, hx₁, hk₁, hl₁, ht₁⟩ :=
+    decodeToKraken_of_decodeRel ⟨fun l => some (labels₁ l)⟩ hno₁ h₁
+  obtain ⟨x₂, dec₂, hx₂, hk₂, hl₂, ht₂⟩ :=
+    decodeToKraken_of_decodeRel ⟨fun l => some (labels₂ l)⟩ hno₂ h₂
   rw [hx₁] at hx₂; cases Option.some.inj hx₂; rw [hk₁] at hk₂; cases Option.some.inj hk₂
   have hsz : sz₁ = sz₂ := hl₁.symm.trans hl₂; subst hsz
   exact ⟨rfl, fun st next jmp => (ht₁ st next jmp).symm.trans (ht₂ st next jmp)⟩
