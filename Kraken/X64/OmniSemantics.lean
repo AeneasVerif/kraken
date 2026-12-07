@@ -6,19 +6,16 @@ Omnisemantics for x64.
 
 import Kraken.Attribute
 public import Kraken.OmniSemantics
+public import Kraken.X64.Monotonicity
 public import Kraken.X64.Semantics
 
 @[expose] public section
 
 open Kraken (Layout WellFormedLayout)
 
-@[kstep] def Effects.All [Labels] (post : MachineState → Prop) : Effects → Prop
+@[kstep] def Effects.All (post : MachineState → Prop) : Effects → Prop
   | .done a => post a
   | .unimplemented _ => False
-  | .resolve_label lbl k =>
-    match label? lbl with
-    | .some a => (k a).All post
-    | .none => False
   | .gp_unaligned .. => False
   | .nonmem_load .. => False
   | .nonmem_store .. => False
@@ -27,25 +24,19 @@ open Kraken (Layout WellFormedLayout)
   | .require_write_access _ cont => (cont ()).All post
   | .require_exec_access _ cont => (cont ()).All post
 
-@[ksimp] theorem Effects.All_resolve_label [Labels] (lbl : Label) (k : Int64 → Effects)
-    (post : MachineState → Prop) :
-    (Effects.resolve_label lbl k).All post =
-      (match label? lbl with | .some a => (k a).All post | .none => False) := by
-  rw [Effects.All]
-
-@[ksimp] theorem Effects.All_require_read_access [Labels] (addr : BitVec 64) (bytes : UInt64)
+@[ksimp] theorem Effects.All_require_read_access (addr : BitVec 64) (bytes : UInt64)
     (ok : Unit → Effects) (post : MachineState → Prop) :
     (require_access require_read_access addr bytes ok).All post = (ok ()).All post := by
   dsimp only [require_access]
   split <;> rfl
 
-@[ksimp] theorem Effects.All_require_write_access [Labels] (addr : BitVec 64) (bytes : UInt64)
+@[ksimp] theorem Effects.All_require_write_access (addr : BitVec 64) (bytes : UInt64)
     (ok : Unit → Effects) (post : MachineState → Prop) :
     (require_access require_write_access addr bytes ok).All post = (ok ()).All post := by
   dsimp only [require_access]
   split <;> rfl
 
-theorem Effects.All_storeAvx [Labels] {s : MachineData} {addr : BitVec 64} {w : AvxWidth}
+theorem Effects.All_storeAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth}
     {v : w.type} {i : Int} {ret : MachineData → Effects} {post : MachineState → Prop}
     {checkAlign : Bool} (ha : checkAlign → isAligned w.bytes addr)
     (h : Mem.loadInt s.dmem addr w.bytes = some i)
@@ -58,7 +49,7 @@ theorem Effects.All_storeAvx [Labels] {s : MachineData} {addr : BitVec 64} {w : 
   simp only [h]
   exact hk
 
-theorem Effects.All_loadAvx [Labels] {s : MachineData} {addr : BitVec 64} {w : AvxWidth} {i : Int}
+theorem Effects.All_loadAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth} {i : Int}
     {ret : w.type → MachineData → Effects} {post : MachineState → Prop} {checkAlign : Bool}
     (ha : checkAlign → isAligned w.bytes addr)
     (h : Mem.loadInt s.dmem addr w.bytes = some i)
@@ -72,10 +63,9 @@ theorem Effects.All_loadAvx [Labels] {s : MachineData} {addr : BitVec 64} {w : A
   exact hk
 
 def step1 (e : Executable) (s : MachineState) (post : @Post MachineState) : Prop :=
-  letI := e.labels
   (Executable.step e s .done).All post
 
-theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix
+theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix {_ : Labels}
     {p : Program} [l : Layout p] {pc : Int64} {rest : List (Kraken.Sized Directive)}
     (h : Kraken.ZeroSizePrefix (p.toExecutable.directivesAtAddress pc) rest)
     (s : MachineData) (ret : Int64 → MachineData → Effects) :
@@ -136,24 +126,6 @@ theorem label?_eq_some_addrOf {p : Program} [l : Layout p] {lbl : Label} {k : Na
     @Labels.label? (Executable.labels p.toExecutable) lbl = some (p.toExecutable.addrOf k) :=
   Kraken.Layout.withAddresses_findSome?_label p lbl hk
 
-/-- `L₁ ⊆ L₂` means every label resolved by `L₁` resolves to the same address in `L₂`. -/
-instance : HasSubset Labels where
-  Subset L₁ L₂ := ∀ l a, L₁.label? l = some a → L₂.label? l = some a
-
-theorem Effects.All_mono_labels {L₁ L₂ : Labels} (hL : L₁ ⊆ L₂)
-    {post : MachineState → Prop} (e : Effects)
-    (h : @Effects.All L₁ post e) : @Effects.All L₂ post e := by
-  match e with
-  | .done _ | .unimplemented _ | .gp_unaligned .. | .nonmem_load .. | .nonmem_store .. => exact h
-  | .resolve_label lbl k =>
-    simp only [Effects.All_resolve_label] at h ⊢
-    cases hlbl : L₁.label? lbl <;> rw [hlbl] at h
-    · exact False.elim h
-    · rw [hL lbl _ hlbl]; exact All_mono_labels hL (k _) h
-  | @Effects.undefined _ _ cont => exact fun v => All_mono_labels hL (cont v) (h v)
-  | .require_read_access _ cont | .require_write_access _ cont | .require_exec_access _ cont =>
-    exact All_mono_labels hL (cont ()) h
-
 theorem label?_eq_some_mem {p : Program} [Kraken.Layout p] {l : Label} {a : Int64}
     (h : (Executable.labels p.toExecutable).label? l = some a) : l ∈ Kraken.Program.labels p := by
   obtain ⟨x, hx, hfx⟩ := List.exists_of_findSome?_eq_some h
@@ -161,6 +133,14 @@ theorem label?_eq_some_mem {p : Program} [Kraken.Layout p] {l : Label} {a : Int6
   have hmem : Kraken.Directive.label l ∈ p :=
     Kraken.Program.map_directive_withAddresses p ▸ hd ▸ List.mem_map_of_mem (f := (·.directive)) hx
   exact List.mem_filterMap.mpr ⟨.label l, hmem, rfl⟩
+
+theorem label?_isSome_of_mem {p : Program} [Kraken.Layout p] {l : Label}
+    (h : l ∈ Kraken.Program.labels p) : ((Executable.labels p.toExecutable).label? l).isSome := by
+  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (show (p.findIdx? (·.isLabel l)).isSome by
+    obtain ⟨d, hd, hdl⟩ := List.mem_filterMap.mp h
+    cases d <;> simp_all [List.findIdx?_isSome])
+  rw [label?_eq_some_addrOf hk]
+  rfl
 
 theorem labels_append_left_subset (p₁ p₂ : Program) [layout : Kraken.Layout (p₁ ++ p₂)] :
     letI := layout.take p₁
@@ -190,6 +170,7 @@ theorem labels_append_right_subset (p₁ p₂ : Program) [layout : Kraken.WellFo
 
 theorem Eventually.mono_of_zeroSizePrefix {p q : Program} [Kraken.Layout p] [Kraken.Layout q]
     (hlabels : Executable.labels p.toExecutable ⊆ Executable.labels q.toExecutable)
+    (hbound : p.usedLabels ⊆ Kraken.Program.labels p)
     (hdirs : ∀ pc, Kraken.Program.ContainsAddr p pc →
       Kraken.ZeroSizePrefix (q.toExecutable.directivesAtAddress pc)
         (p.toExecutable.directivesAtAddress pc))
@@ -202,8 +183,11 @@ theorem Eventually.mono_of_zeroSizePrefix {p q : Program} [Kraken.Layout p] [Kra
     by_cases hpc : Kraken.Program.ContainsAddr p s.pc
     · refine .step s mid_p ?_ ih
       dsimp only [step1, Executable.step] at hstep ⊢
-      rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix (hdirs s.pc hpc)]
-      exact Effects.All_mono_labels hlabels _ hstep
+      rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix (hdirs s.pc hpc),
+        ← Directives.interp_mono hlabels _ fun c hc l hl => ?_]
+      · exact hstep
+      · obtain ⟨i, rfl, -⟩ := Kraken.Program.mem_directivesAtAddress p hc
+        exact label?_isSome_of_mem (hbound (List.mem_flatMap.mpr ⟨p[i], List.getElem_mem _, hl⟩))
     · have hall0 : Kraken.ZeroSizePrefix (p.toExecutable.directivesAtAddress s.pc) [] :=
         ⟨p.toExecutable.directivesAtAddress s.pc, by simp,
           fun c hc => Classical.byContradiction fun hz =>
@@ -215,19 +199,21 @@ theorem Eventually.mono_of_zeroSizePrefix {p q : Program} [Kraken.Layout p] [Kra
       exact ih ⟨s.data, s.pc⟩ hstep
 
 theorem Eventually.append_left (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
+    (hbound : p₁.usedLabels ⊆ Kraken.Program.labels p₁)
     (post : MachineState → Prop) (init : MachineState)
     (h : letI := layout.take p₁
          Eventually (step1 p₁.toExecutable) post init) :
     Eventually (step1 (p₁ ++ p₂).toExecutable) post init :=
   letI := layout.take p₁
-  Eventually.mono_of_zeroSizePrefix (labels_append_left_subset p₁ p₂)
+  Eventually.mono_of_zeroSizePrefix (labels_append_left_subset p₁ p₂) hbound
     (fun pc hpc => ⟨[], by rw [Kraken.Program.directivesAtAddress_append_left p₁ p₂ pc hpc]; rfl, by simp⟩) h
 
 theorem Eventually.append_right (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
+    (hbound : p₂.usedLabels ⊆ Kraken.Program.labels p₂)
     (post : MachineState → Prop) (init : MachineState)
     (h : letI := layout.drop p₁
          Eventually (step1 p₂.toExecutable) post init) :
     Eventually (step1 (p₁ ++ p₂).toExecutable) post init :=
   letI := layout.drop p₁
-  Eventually.mono_of_zeroSizePrefix (labels_append_right_subset p₁ p₂)
+  Eventually.mono_of_zeroSizePrefix (labels_append_right_subset p₁ p₂) hbound
     (Kraken.Program.directivesAtAddress_append_right p₁ p₂) h

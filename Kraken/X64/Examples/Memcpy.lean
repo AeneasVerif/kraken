@@ -119,7 +119,7 @@ private theorem memcpy_step [layout : WellFormedLayout memcpy] (s : MachineData)
     dsimp only
     congr 1
     · simp (config := { zetaDelta := true })
-    · simp only [Nat.shiftRight_zero, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _), replaceLow_low]
+    · simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _), replaceLow_low]
   · have hcond : (!(v_rdx == BitVec.zero 64)) = true := by
       simp [h_rdx_eq, hzero, BitVec.zero]
     simp only [hcond, ↓reduceIte]
@@ -132,7 +132,7 @@ private theorem memcpy_step [layout : WellFormedLayout memcpy] (s : MachineData)
     dsimp only
     congr 1
     · simp (config := { zetaDelta := true })
-    · simp only [Nat.shiftRight_zero, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _), replaceLow_low]
+    · simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _), replaceLow_low]
 
 /-- Ghost state threaded through `memcpy`'s tail-recursive loop invariant. -/
 private structure LoopGhost where

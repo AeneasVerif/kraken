@@ -4,9 +4,38 @@
 
 - **No dead code.** All features, semantics, theorems, and definitions should be
   used either directly or by an example or test.
-- **No defensive code.** If something is wrong (e.g. semantics added without
-  extending the parsers, or malformed semantics that break fuzzing), it should
-  fail loudly rather than be silently caught.
+- **No defensive code.** If there is an internal bug (e.g. semantics added
+  without extending the parsers, or malformed semantics that break fuzzing), it
+  should fail loudly rather than be silently caught.
+- **Be consistent.** Match the conventions of the surrounding file and codebase
+  (naming, layout, and idioms) rather than mixing multiple ways of doing the
+  same thing; consistent code reduces review friction and makes automation more
+  reliable. Explicit rules in these guidelines take precedence over legacy code,
+  so do not copy outdated patterns just for local consistency.
+
+## Semantics
+
+- **Do not model assembly validation.** Kraken does not model
+  [which assembly programs are encodable](https://godbolt.org/z/Mb5YzbxMG): it
+  is allowed to parse and interpret instructions that an assembler or machine
+  would reject, provided that any program that *does* assemble for real hardware
+  satisfies its proven specification.
+  - **Prefer simple, uniform syntax and semantics over encoding ISA
+    restrictions.** For example, x64 instructions such as `lea`, `cmov*`, and
+    `adcx` have no 8-bit form on hardware (and `adcx` also has no 16-bit form),
+    yet Kraken's AST and parser intentionally accept 8-bit registers for them
+    (e.g. `lea (%rax), %al`, `adcx %al, %bl`) and interpret them uniformly rather
+    than adding per-instruction width restrictions. Similarly, `mov` allows
+    memory-to-memory moves in the semantics even though an assembler rejects
+    them.
+  - **Enforce operand restrictions to simplify the semantics, not to mimic an
+    assembler.** For example, ruling out a memory operand in a register-only
+    position (such as the destination of `lea` or `cmov*`) avoids modeling a
+    memory write there.
+  - **Never clash with real ISA behavior or assemblable undefined behavior.**
+    Incidental extensions must not conflict with actual instructions or with
+    forms that *do* assemble on hardware but have undefined behavior (e.g. x64
+    `bswap r16`).
 
 ## Definitions, theorems, and proofs
 
