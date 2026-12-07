@@ -738,9 +738,11 @@ def preEvalOneOracleFn (I : Isa) (lt : LegalTarget) (forceCross : Bool)
     (OptFlatValue.canonFlat as' (OptFlatValue.foldFlat as' m0)))
   let m2 := OptFlatValue.foldFlat as' (OptFlatMem.assumeBitsFlat as'
     (OptFlatValue.gvnFlat as' (OptFlatMem.memLoadFlat as' m1)))
-  let m3 := OptFlatValue.gvnFlat as' (addrRangeOptFlatWith lt.foldAddrDisp as'
-    (OptFlatValue.foldFlat as' (assumeElimFlat (OptFlatCfg.deadLoadElimFlat as'
-      (simplifyGroupFastFlat as' (OptFlatCfg.ifOptFlat true as' m2))))))
+  let m3e := OptFlatValue.foldFlat as' (assumeElimFlat (OptFlatCfg.deadLoadElimFlat as'
+    (simplifyGroupFastFlat as' (OptFlatCfg.ifOptFlat true as' m2))))
+  let m3c :=
+    if hasAnyGroup m3e then TFlat.copyWidenWith { useVec16 := lt.keepsPacked v4i32 } m3e else m3e
+  let m3 := OptFlatValue.gvnFlat as' (addrRangeOptFlatWith lt.foldAddrDisp as' m3c)
   let m4 := loopRotateFlat as' (OptFlatCfg.dcePFlat as' (licmFlat as' m3))
   let m4Sz := tflatSize m4
   let m4Hg := CondThreadOpt.tflatHasGroup m4

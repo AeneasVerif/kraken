@@ -21,6 +21,7 @@ import LeanQbe.T.LicmLemmas
 import LeanQbe.T.LicmRoLemmas
 import LeanQbe.T.IfOptLemmas
 import LeanQbe.T.ZeroPeelLemmas
+import LeanQbe.T.CopyWidenLemmas
 import LeanQbe.T.AssumeBitsLemmas
 import LeanQbe.T.AddrRangeOptLemmas
 import LeanQbe.T.LoopRotateLemmas
@@ -1122,7 +1123,7 @@ theorem Func.addrRangeOpt_callsOk {allowed : List SigEntry} {exits : List Sym} {
   Func.addrRangeOptWith_callsOk false hf hc
 
 private def lateCfgPreCallsPasses (allowed : List SigEntry) (exits : List Sym)
-    (cfg : OptConfig) (foldAddrDisp : Bool) (as rs : List Ty) :
+    (cfg : OptConfig) (foldAddrDisp useVec16 : Bool) (as rs : List Ty) :
     List (CallsPass allowed exits as rs) :=
   [ CallsPass.when cfg.ifOpt
       (cpOf Func.ifOptBits (fun hf => Func.ifOptBits_wf hf) Func.ifOptBits_callsOk)
@@ -1134,29 +1135,35 @@ private def lateCfgPreCallsPasses (allowed : List SigEntry) (exits : List Sym)
   , CallsPass.when cfg.deadLoadElim
       (cpOf Func.deadLoadElim Func.deadLoadElim_wf Func.deadLoadElim_callsOk)
   , cpOf Func.fold Func.fold_wf Func.fold_callsOk
+  , CallsPass.whenPred cfg.copyWiden
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (cpOf (Func.copyWidenWith { useVec16 })
+        (Func.copyWidenWith_wf _) (Func.copyWidenWith_callsOk _))
   , CallsPass.when cfg.addrRange
       (cpOf (Func.addrRangeOptWith foldAddrDisp)
         (Func.addrRangeOptWith_wf foldAddrDisp) (Func.addrRangeOptWith_callsOk foldAddrDisp))
   , CallsPass.when cfg.gvn (cpOf Func.gvn Func.gvn_wf Func.gvn_callsOk) ]
 
 /-- `Func.lateCfgPreWithCfg` preserves `Expr.callsOk`. -/
-theorem Func.lateCfgPreWithCfg_callsOk (cfg : OptConfig) (foldAddrDisp : Bool)
+theorem Func.lateCfgPreWithCfg_callsOk (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
     {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
-    ((Func.lateCfgPreWithCfg cfg foldAddrDisp f) (fun _ => Unit) (fun _ => Unit)
+    ((Func.lateCfgPreWithCfg cfg foldAddrDisp useVec16 f) (fun _ => Unit) (fun _ => Unit)
       (Tup.units as)).callsOk allowed exits := by
   rw [Func.lateCfgPreWithCfg_eq]
   exact CallsPass.runList_callsOk
-    (lateCfgPreCallsPasses allowed exits cfg foldAddrDisp as rs) hf hc
+    (lateCfgPreCallsPasses allowed exits cfg foldAddrDisp useVec16 as rs) hf hc
 
 /-- `Func.lateCfgPreWith` preserves `Expr.callsOk`. -/
-theorem Func.lateCfgPreWith_callsOk (foldAddrDisp : Bool) {allowed : List SigEntry}
+theorem Func.lateCfgPreWith_callsOk (foldAddrDisp useVec16 : Bool)
+    {allowed : List SigEntry}
     {exits : List Sym} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
-    ((Func.lateCfgPreWith foldAddrDisp f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+    ((Func.lateCfgPreWith foldAddrDisp useVec16 f) (fun _ => Unit) (fun _ => Unit)
+      (Tup.units as)).callsOk
       allowed exits := by
   rw [Func.lateCfgPreWith_eq]
-  exact Func.lateCfgPreWithCfg_callsOk {} foldAddrDisp hf hc
+  exact Func.lateCfgPreWithCfg_callsOk {} foldAddrDisp useVec16 hf hc
 
 /-- `Func.lateCfgPre` preserves `Expr.callsOk`. -/
 theorem Func.lateCfgPre_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
@@ -1165,7 +1172,7 @@ theorem Func.lateCfgPre_callsOk {allowed : List SigEntry} {exits : List Sym} {as
     ((Func.lateCfgPre f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
   rw [Func.lateCfgPre_eq]
-  exact Func.lateCfgPreWith_callsOk false hf hc
+  exact Func.lateCfgPreWith_callsOk false false hf hc
 
 private def lateCfgPostCallsPasses (allowed : List SigEntry) (exits : List Sym)
     (cfg : OptConfig) (as rs : List Ty) : List (CallsPass allowed exits as rs) :=
@@ -1338,8 +1345,8 @@ theorem Fn.mid_callsOk (lt : LegalTarget) {f : Fn} (hf : f.Wf) :
   let f4 := Func.renorm f3; have hw4 := Func.renorm_wf f3
   let f5 := Func.lateCorePost f4; have hw5 := Func.lateCorePost_wf hw4
   let f6 := Func.renorm f5; have hw6 := Func.renorm_wf f5
-  let f7 := Func.lateCfgPreWith lt.foldAddrDisp f6
-  have hw7 := Func.lateCfgPreWith_wf lt.foldAddrDisp hw6
+  let f7 := Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32) f6
+  have hw7 := Func.lateCfgPreWith_wf lt.foldAddrDisp (lt.keepsPacked v4i32) hw6
   let f8 := Func.renorm f7; have hw8 := Func.renorm_wf f7
   let f9 := Func.lateLoopRotate f8; have hw9 := Func.lateLoopRotate_wf hw8
   have hw10 := Func.renorm_wf f9
@@ -1347,7 +1354,7 @@ theorem Fn.mid_callsOk (lt : LegalTarget) {f : Fn} (hf : f.Wf) :
   have hc2 := Func.legal_callsOk lt hw1 hc1; have hc3 := Func.lateCorePre_callsOk hw2 hc2
   have hc4 := Func.renorm_callsOk hw3 hc3; have hc5 := Func.lateCorePost_callsOk hw4 hc4
   have hc6 := Func.renorm_callsOk hw5 hc5
-  have hc7 := Func.lateCfgPreWith_callsOk lt.foldAddrDisp hw6 hc6
+  have hc7 := Func.lateCfgPreWith_callsOk lt.foldAddrDisp (lt.keepsPacked v4i32) hw6 hc6
   have hc8 := Func.renorm_callsOk hw7 hc7; have hc9 := Func.lateLoopRotate_callsOk hw8 hc8
   have hc10 := Func.renorm_callsOk hw9 hc9
   exact Func.renorm_callsOk (Func.lateCondThread_wf hw10) (Func.lateCondThread_callsOk hw10 hc10)
@@ -1373,8 +1380,8 @@ theorem Fn.midWith_callsOk (lt : LegalTarget) (cd : List Nat) {f : Fn} (hf : f.W
       let f4 := Func.renorm f3; have hw4 := Func.renorm_wf f3
       let f5 := Func.lateCorePost f4; have hw5 := Func.lateCorePost_wf hw4
       let f6 := Func.renorm f5; have hw6 := Func.renorm_wf f5
-      let f7 := Func.lateCfgPreWith lt.foldAddrDisp f6
-      have hw7 := Func.lateCfgPreWith_wf lt.foldAddrDisp hw6
+      let f7 := Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32) f6
+      have hw7 := Func.lateCfgPreWith_wf lt.foldAddrDisp (lt.keepsPacked v4i32) hw6
       let f8 := Func.renorm f7; have hw8 := Func.renorm_wf f7
       let f9 := Func.lateLoopRotate f8; have hw9 := Func.lateLoopRotate_wf hw8
       have hw10 := Func.renorm_wf f9
@@ -1384,7 +1391,7 @@ theorem Fn.midWith_callsOk (lt : LegalTarget) (cd : List Nat) {f : Fn} (hf : f.W
       have hc4 := Func.renorm_callsOk hw3 hc3
       have hc5 := Func.lateCorePost_callsOk hw4 hc4
       have hc6 := Func.renorm_callsOk hw5 hc5
-      have hc7 := Func.lateCfgPreWith_callsOk lt.foldAddrDisp hw6 hc6
+      have hc7 := Func.lateCfgPreWith_callsOk lt.foldAddrDisp (lt.keepsPacked v4i32) hw6 hc6
       have hc8 := Func.renorm_callsOk hw7 hc7
       have hc9 := Func.lateLoopRotate_callsOk hw8 hc8
       have hc10 := Func.renorm_callsOk hw9 hc9

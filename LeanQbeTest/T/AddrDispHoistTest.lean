@@ -126,10 +126,10 @@ def funcOuterLets {as rs : List Ty} (f : Func as rs) : Nat :=
 
 -- With `foldDisp = true`, `dispShlAddLoop` hoists 4 outer lets (`zext`, `shl`, `add base`, `+12`)
 -- vs 3 when `foldDisp = false`; `dispPlainLoop` hoists 2 (`base+inv`, `+12`) vs 1.
-#guard funcOuterLets (Func.dceP (Func.licm (Func.lateCfgPreWith true dispShlAddLoop))) == 4
-#guard funcOuterLets (Func.dceP (Func.licm (Func.lateCfgPreWith false dispShlAddLoop))) == 3
-#guard funcOuterLets (Func.dceP (Func.licm (Func.lateCfgPreWith true dispPlainLoop))) == 2
-#guard funcOuterLets (Func.dceP (Func.licm (Func.lateCfgPreWith false dispPlainLoop))) == 1
+#guard funcOuterLets (Func.dceP (Func.licm (Func.lateCfgPreWith true false dispShlAddLoop))) == 4
+#guard funcOuterLets (Func.dceP (Func.licm (Func.lateCfgPreWith false false dispShlAddLoop))) == 3
+#guard funcOuterLets (Func.dceP (Func.licm (Func.lateCfgPreWith true false dispPlainLoop))) == 2
+#guard funcOuterLets (Func.dceP (Func.licm (Func.lateCfgPreWith false false dispPlainLoop))) == 1
 
 -- Multi-displacement `(base, inv, sh=2)` with `{8, 12}` MUST NOT fold either `+disp`.
 theorem multiDispGuardLoop_no_disp_fold :

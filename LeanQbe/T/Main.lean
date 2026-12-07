@@ -56,7 +56,8 @@ lateLoopRotate`) materialized at each stage boundary via `Fn.renorm`. -/
   let lf := ef.legal lt
   let s1 := Fn.renorm ⟨lf.name, lf.as, lf.rs, Func.lateCorePre lf.body⟩
   let s2 := Fn.renorm ⟨s1.name, s1.as, s1.rs, Func.lateCorePost s1.body⟩
-  let s3 := Fn.renorm ⟨s2.name, s2.as, s2.rs, Func.lateCfgPreWith lt.foldAddrDisp s2.body⟩
+  let s3 := Fn.renorm ⟨s2.name, s2.as, s2.rs,
+    Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32) s2.body⟩
   Fn.renorm ⟨s3.name, s3.as, s3.rs, Func.lateLoopRotate s3.body⟩
 
 /-- Materialize the post-`earlyOpt` mid-end pipeline (`Legal lt → lateCorePre → renorm →
@@ -70,8 +71,9 @@ lateCondThread → renorm`), using `Fn.renorm` at every stage boundary so PHOAS 
 theorem Fn.midStage_eq (lt : LegalTarget) (ef : Fn) :
     (Fn.midStage lt ef).body =
       Func.renorm (Func.lateCondThread (Func.renorm (Func.lateLoopRotate
-        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (Func.renorm (Func.lateCorePost
-          (Func.renorm (Func.lateCorePre (Func.legal lt ef.body)))))))))) := by
+        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32)
+          (Func.renorm (Func.lateCorePost
+            (Func.renorm (Func.lateCorePre (Func.legal lt ef.body)))))))))) := by
   dsimp only [Fn.midStage, Fn.midStagePre, Fn.renorm, Fn.legal, Func.renorm]
 
 attribute [irreducible] Fn.midStage
@@ -148,8 +150,9 @@ theorem Fn.midStageWith_eq (lt : LegalTarget)
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
     (Fn.midStageWith lt p12? p34? ef).body =
       Func.renorm (Func.lateCondThreadWith p12? p34? (Func.renorm (Func.lateLoopRotate
-        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (Func.renorm (Func.lateCorePost
-          (Func.renorm (Func.lateCorePre (Func.legal lt ef.body)))))))))) := by
+        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32)
+          (Func.renorm (Func.lateCorePost
+            (Func.renorm (Func.lateCorePre (Func.legal lt ef.body)))))))))) := by
   unfold Fn.midStageWith
   cases p12? <;> cases p34?
   · rw [Fn.midStage_eq, Func.lateCondThreadWith_eq, Func.lateCondThread_eq]
@@ -168,7 +171,8 @@ attribute [irreducible] Fn.midStageWith
     let s1 := Fn.renorm ⟨lf.name, lf.as, lf.rs, Func.lateCorePreWith cfg lf.body⟩
     let s2 := Fn.renorm ⟨s1.name, s1.as, s1.rs, Func.lateCorePostWith cfg s1.body⟩
     let s3 :=
-      Fn.renorm ⟨s2.name, s2.as, s2.rs, Func.lateCfgPreWithCfg cfg lt.foldAddrDisp s2.body⟩
+      Fn.renorm ⟨s2.name, s2.as, s2.rs,
+        Func.lateCfgPreWithCfg cfg lt.foldAddrDisp (lt.keepsPacked v4i32) s2.body⟩
     let s4 := Fn.renorm ⟨s3.name, s3.as, s3.rs, Func.lateLoopRotateWith cfg s3.body⟩
     ⟨(Fn.renorm ⟨s4.name, s4.as, s4.rs, Func.lateCondThreadWithCfg cfg p12? p34? s4.body⟩).body⟩
 
@@ -179,7 +183,7 @@ theorem Fn.midStageWithCfg_eq (cfg : OptConfig) (lt : LegalTarget)
       else
         Func.renorm (Func.lateCondThreadWithCfg cfg p12? p34?
           (Func.renorm (Func.lateLoopRotateWith cfg
-            (Func.renorm (Func.lateCfgPreWithCfg cfg lt.foldAddrDisp
+            (Func.renorm (Func.lateCfgPreWithCfg cfg lt.foldAddrDisp (lt.keepsPacked v4i32)
               (Func.renorm (Func.lateCorePostWith cfg
                 (Func.renorm (Func.lateCorePreWith cfg (Func.legal lt ef.body)))))))))) := by
   dsimp only [Fn.midStageWithCfg, Fn.renorm, Fn.legal, Func.renorm]

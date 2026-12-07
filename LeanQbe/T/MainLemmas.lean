@@ -702,8 +702,9 @@ theorem compileWith_of_compileModule {I : Isa} {lt : LegalTarget} {raBytes : Nat
 private theorem fn_mid_body_eq (lt : LegalTarget) (f : Fn) :
     (f.mid lt).body =
       Func.renorm (Func.lateCondThread (Func.renorm (Func.lateLoopRotate
-        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (Func.renorm (Func.lateCorePost
-          (Func.renorm (Func.lateCorePre (Func.legal lt (Func.earlyOpt f.body))))))))))) := by
+        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32)
+          (Func.renorm (Func.lateCorePost
+            (Func.renorm (Func.lateCorePre (Func.legal lt (Func.earlyOpt f.body))))))))))) := by
   dsimp only [Fn.mid, Fn.midFromEarly, Fn.earlyOpt]
   exact Fn.midStage_eq lt f.earlyOpt
 
@@ -735,8 +736,9 @@ theorem fn_mid_spec {lt : LegalTarget} {f : Fn} (hwf : f.Wf)
     (Func.lateCorePre_spec (Func.legal_wf lt hwf₁) hmono)
   have h2 := Func.renorm_spec (Func.lateCorePost_wf (Func.renorm_wf _))
     (Func.lateCorePost_spec (Func.renorm_wf _) h1)
-  have h3 := Func.renorm_spec (Func.lateCfgPreWith_wf lt.foldAddrDisp (Func.renorm_wf _))
-    (Func.lateCfgPreWith_spec lt.foldAddrDisp (Func.renorm_wf _) h2)
+  have h3 := Func.renorm_spec
+    (Func.lateCfgPreWith_wf lt.foldAddrDisp (lt.keepsPacked v4i32) (Func.renorm_wf _))
+    (Func.lateCfgPreWith_spec lt.foldAddrDisp (lt.keepsPacked v4i32) (Func.renorm_wf _) h2)
   have h4 := Func.renorm_spec (Func.lateLoopRotate_wf (Func.renorm_wf _))
     (Func.lateLoopRotate_spec (Func.renorm_wf _) h3)
   have h5 := Func.renorm_spec (Func.lateCondThread_wf (Func.renorm_wf _))
@@ -840,8 +842,9 @@ theorem fn_midWith_spec {lt : LegalTarget} {cd : List Nat} {f : Fn} (hwf : f.Wf)
         (Func.lateCorePre_spec (Func.legal_wf lt hwf₁) hmono)
       have h2 := Func.renorm_spec (Func.lateCorePost_wf (Func.renorm_wf _))
         (Func.lateCorePost_spec (Func.renorm_wf _) h1)
-      have h3 := Func.renorm_spec (Func.lateCfgPreWith_wf lt.foldAddrDisp (Func.renorm_wf _))
-        (Func.lateCfgPreWith_spec lt.foldAddrDisp (Func.renorm_wf _) h2)
+      have h3 := Func.renorm_spec
+        (Func.lateCfgPreWith_wf lt.foldAddrDisp (lt.keepsPacked v4i32) (Func.renorm_wf _))
+        (Func.lateCfgPreWith_spec lt.foldAddrDisp (lt.keepsPacked v4i32) (Func.renorm_wf _) h2)
       have h4 := Func.renorm_spec (Func.lateLoopRotate_wf (Func.renorm_wf _))
         (Func.lateLoopRotate_spec (Func.renorm_wf _) h3)
       have h5 := Func.renorm_spec
@@ -958,8 +961,8 @@ private theorem fn_midStageWithCfg_spec (cfg : OptConfig) (lt : LegalTarget)
     have h2 := Func.renorm_spec (Func.lateCorePostWith_wf cfg (Func.renorm_wf _))
       (Func.lateCorePostWith_spec cfg (Func.renorm_wf _) h1)
     have h3 := Func.renorm_spec
-      (Func.lateCfgPreWithCfg_wf cfg lt.foldAddrDisp (Func.renorm_wf _))
-      (Func.lateCfgPreWithCfg_spec cfg lt.foldAddrDisp (Func.renorm_wf _) h2)
+      (Func.lateCfgPreWithCfg_wf cfg lt.foldAddrDisp (lt.keepsPacked v4i32) (Func.renorm_wf _))
+      (Func.lateCfgPreWithCfg_spec cfg lt.foldAddrDisp (lt.keepsPacked v4i32) (Func.renorm_wf _) h2)
     have h4 := Func.renorm_spec (Func.lateLoopRotateWith_wf cfg (Func.renorm_wf _))
       (Func.lateLoopRotateWith_spec cfg (Func.renorm_wf _) h3)
     exact Func.renorm_spec (Func.lateCondThreadWithCfg_wf cfg p12? p34? (Func.renorm_wf _))

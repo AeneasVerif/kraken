@@ -379,6 +379,15 @@ end LinkedCert
   let tf4 := if hasAnyGroup tf3 then TFlat.zeroPeelWith stagedZpCfg24 tf3 else tf3
   dcePFlatCfg OptConfig.o2 as (OptFlatValue.foldFlat as (OptFlatValue.copyFlat as tf4))
 
+/-- Leaf-gated `copyWiden → addrRangeOpt` stage of `midStageFlat`. -/
+@[expose] def stagedCopyWidenAddrRange (lt : LegalTarget) (as : List Ty) {rs : List Ty}
+    (tf3e : TFlat rs) : TFlat rs :=
+  let tf3c :=
+    if hasAnyGroup tf3e then
+      TFlat.copyWidenWith { useVec16 := lt.keepsPacked v4i32 } tf3e
+    else tf3e
+  addrRangeOptFlatWith lt.foldAddrDisp as tf3c
+
 /-- Leaf-gated `licm → dceP` stage of `midStageFlat`. -/
 @[expose] def stagedLicmDce (as : List Ty) {rs : List Ty} (tf3 : TFlat rs) : TFlat rs :=
   dcePFlatCfg OptConfig.o2 as (if hasAnyGroup tf3 then licmFlat as tf3 else tf3)
@@ -438,7 +447,7 @@ theorem midStageFlat_eq_clean_path {lt : LegalTarget} {ef : TFlatFn}
       (OptFlatCfg.deadLoadElimFlat (lt.legalSig ef.as)
         (assumeElimFlat (simplifyGroupFastFlat (lt.legalSig ef.as)
           (OptFlatCfg.ifOptFlat true (lt.legalSig ef.as) t2)))) = t3a)
-    (h3b : addrRangeOptFlatWith lt.foldAddrDisp (lt.legalSig ef.as) t3a = t3b)
+    (h3b : stagedCopyWidenAddrRange lt (lt.legalSig ef.as) t3a = t3b)
     (h3 : OptFlatValue.gvnFlat (lt.legalSig ef.as) t3b = t3)
     (h4a : stagedLicmDce (lt.legalSig ef.as) t3 = t4a)
     (h4 : stagedLoopRot (lt.legalSig ef.as) t4a = t4)
@@ -458,8 +467,8 @@ theorem midStageFlat_eq_clean_path {lt : LegalTarget} {ef : TFlatFn}
     hasAnyGroup_of_tflatLoops_pos t5c (of_decide_eq_true (Bool.and_eq_true_iff.mp hp).1)
   dsimp only [midStageFlat, midStageFlatCore, condThreadLateOptFlatWith, condThreadLateOptFlat,
     OptFlatPathCond.pathCondOptFlatWith]
-  dsimp only [stagedLicmDce, stagedLoopRot, stagedTailDup, stagedDceO2, OptConfig.o2]
-    at h4a h4 h5c h5
+  dsimp only [stagedCopyWidenAddrRange, stagedLicmDce, stagedLoopRot, stagedTailDup, stagedDceO2,
+    OptConfig.o2] at h3b h4a h4 h5c h5
   dsimp only [pathCondOptFlat] at h5a h5e
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bool.true_and, Bool.false_or,
     decide_eq_true_eq, h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b]
@@ -491,7 +500,7 @@ theorem midStageFlat_eq {lt : LegalTarget} {ef : TFlatFn}
       (OptFlatCfg.deadLoadElimFlat (lt.legalSig ef.as)
         (assumeElimFlat (simplifyGroupFastFlat (lt.legalSig ef.as)
           (OptFlatCfg.ifOptFlat true (lt.legalSig ef.as) t2)))) = t3a)
-    (h3b : addrRangeOptFlatWith lt.foldAddrDisp (lt.legalSig ef.as) t3a = t3b)
+    (h3b : stagedCopyWidenAddrRange lt (lt.legalSig ef.as) t3a = t3b)
     (h3 : OptFlatValue.gvnFlat (lt.legalSig ef.as) t3b = t3)
     (h4a : stagedLicmDce (lt.legalSig ef.as) t3 = t4a)
     (h4 : stagedLoopRot (lt.legalSig ef.as) t4a = t4)
@@ -502,8 +511,9 @@ theorem midStageFlat_eq {lt : LegalTarget} {ef : TFlatFn}
     midStageFlat lt ef = ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, t5⟩ := by
   dsimp only [midStageFlat, midStageFlatCore, condThreadLateOptFlatWith, condThreadLateOptFlat,
     OptFlatPathCond.pathCondOptFlatWith]
-  dsimp only [stagedLicmDce, stagedLoopRot, stagedTailDup, lateTailCleanFlat,
-    lateTailCleanFlatWith, OptFlatPathCond.pathCondOptFlatWith, OptConfig.o2] at h4a h4 h5
+  dsimp only [stagedCopyWidenAddrRange, stagedLicmDce, stagedLoopRot, stagedTailDup,
+    lateTailCleanFlat, lateTailCleanFlatWith, OptFlatPathCond.pathCondOptFlatWith,
+    OptConfig.o2] at h3b h4a h4 h5
   dsimp only [pathCondOptFlat] at h5a
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bool.true_and, Bool.false_or,
     decide_eq_true_eq, h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b]
@@ -539,7 +549,7 @@ theorem midStageFlatWith_eq_plans_clean {lt : LegalTarget} {crossData : List Nat
       (OptFlatCfg.deadLoadElimFlat (lt.legalSig ef.as)
         (assumeElimFlat (simplifyGroupFastFlat (lt.legalSig ef.as)
           (OptFlatCfg.ifOptFlat true (lt.legalSig ef.as) t2)))) = t3a)
-    (h3b : addrRangeOptFlatWith lt.foldAddrDisp (lt.legalSig ef.as) t3a = t3b)
+    (h3b : stagedCopyWidenAddrRange lt (lt.legalSig ef.as) t3a = t3b)
     (h3 : OptFlatValue.gvnFlat (lt.legalSig ef.as) t3b = t3)
     (h4a : stagedLicmDce (lt.legalSig ef.as) t3 = t4a)
     (h4 : stagedLoopRot (lt.legalSig ef.as) t4a = t4)
@@ -561,8 +571,8 @@ theorem midStageFlatWith_eq_plans_clean {lt : LegalTarget} {crossData : List Nat
   cases hcdEmpty : crossData.isEmpty
   · simp only [Bool.not_true, Bool.false_or, Bool.false_eq_true, ↓reduceIte, hdec]
     dsimp only [midStageFlatCore, condThreadLateOptFlatWith]
-    dsimp only [stagedLicmDce, stagedLoopRot, stagedTailDup, stagedDceO2, OptConfig.o2]
-      at h4a h4 h5c h5
+    dsimp only [stagedCopyWidenAddrRange, stagedLicmDce, stagedLoopRot, stagedTailDup, stagedDceO2,
+      OptConfig.o2] at h3b h4a h4 h5c h5
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bool.true_and, Bool.false_or,
       decide_eq_true_eq, h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b]
     have h5c' : (if hasAnyGroup (dcePFlatCfg {} (lt.legalSig ef.as)
@@ -600,7 +610,7 @@ theorem midStageFlatWith_eq_plans {lt : LegalTarget} {crossData : List Nat} {ef 
       (OptFlatCfg.deadLoadElimFlat (lt.legalSig ef.as)
         (assumeElimFlat (simplifyGroupFastFlat (lt.legalSig ef.as)
           (OptFlatCfg.ifOptFlat true (lt.legalSig ef.as) t2)))) = t3a)
-    (h3b : addrRangeOptFlatWith lt.foldAddrDisp (lt.legalSig ef.as) t3a = t3b)
+    (h3b : stagedCopyWidenAddrRange lt (lt.legalSig ef.as) t3a = t3b)
     (h3 : OptFlatValue.gvnFlat (lt.legalSig ef.as) t3b = t3)
     (h4a : stagedLicmDce (lt.legalSig ef.as) t3 = t4a)
     (h4 : stagedLoopRot (lt.legalSig ef.as) t4a = t4)
@@ -613,8 +623,8 @@ theorem midStageFlatWith_eq_plans {lt : LegalTarget} {crossData : List Nat} {ef 
   cases hcdEmpty : crossData.isEmpty
   · simp only [Bool.not_true, Bool.false_or, Bool.false_eq_true, ↓reduceIte, hdec]
     dsimp only [midStageFlatCore, condThreadLateOptFlatWith]
-    dsimp only [stagedLicmDce, stagedLoopRot, stagedTailDup, lateTailCleanFlatWith,
-      OptConfig.o2] at h4a h4 h5
+    dsimp only [stagedCopyWidenAddrRange, stagedLicmDce, stagedLoopRot, stagedTailDup,
+      lateTailCleanFlatWith, OptConfig.o2] at h3b h4a h4 h5
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bool.true_and, Bool.false_or,
       decide_eq_true_eq, h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b]
     exact congrArg (TFlatFn.mk ef.name (lt.legalSig ef.as) (lt.legalSig ef.rs)) h5

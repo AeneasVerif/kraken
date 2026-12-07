@@ -922,13 +922,10 @@ theorem x64Vmov_step [Host] (w : SlotWidth) (d vs vd : RegMm)
       (fun s' => VecStepFrame vd s s' ∧ (∀ vr, vr ≠ d → s'.zmms.get512 vr = s.zmms.get512 vr) ∧
         (s'.zmms.get512 d).setWidth w.bits = (s.zmms.get512 vs).setWidth w.bits)
       (fun _ _ => False) s := by
-  refine Program.wp.mono (Directive.FallsTo.wp (x64VmovDqu32_fallsTo w d vs s)) ?_
-  rintro s' rfl
-  refine ⟨⟨rfl, rfl, fun _ _ => rfl, fun vr hvr =>
-    RegZmms.get512_set_avx_of_ne _ w (fun e => hvr (by rw [← e]; exact hd)) _⟩,
-    fun vr hvr => RegZmms.get512_set_avx_of_ne _ w hvr.symm _, ?_⟩
-  rw [RegZmms.get512_set_avx_same, BitVec.setWidth_setWidth_of_le _ w.bits_le_512,
-    BitVec.setWidth_setWidth_of_le _ (x64W_bits_le_awBits w)]
+  refine Program.wp.mono (x64Vmov_wp w d vs s) ?_
+  rintro s' ⟨hdmem, hst, hg, hz, hval⟩
+  exact ⟨⟨hdmem, hst, fun r _ => by rw [hg], fun vr hvr =>
+    hz vr (fun e => hvr (by rw [e]; exact hd))⟩, hz, hval⟩
 
 theorem x64Vmovi_step [Host] (tmp : RegMm) (w : SlotWidth) (d vd : RegMm)
     (hd : d ∈ vd :: x64VecScratch) (htmp : tmp ∈ vd :: x64VecScratch) (hne : tmp ≠ d)

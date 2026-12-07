@@ -14,7 +14,8 @@ Target-level `VecIsa` instantiation for System V AMD64 (`x64Vec`):
 * `isAbiVec`: `128`-bit `i32`/`f32` vectors (`v4i32`, `v4f32`).
 * `vecSlotWidth`: `some .w64` for `v2i32`/`v2f32` (`mkpair`/`unpair` bridges), `some .w128`/`.w256`/
   `.w512` for `128`/`256`/`512`-bit `i32`/`f32` vectors.
-* Unaligned stack slots and memory accesses (`vmovdqu32` with `checkAlign = false`, `vmovIn`/`vmovOut`
+* Unaligned stack slots and memory accesses (`vmovdqu32` with `checkAlign = false`,
+  `vmovIn`/`vmovOut`
   at `.W64`), with `movabs`/`lea` fallbacks for `≥ 2^31` slot offsets and non-imm32 displacements.
 * Kernel-`rfl`-safe `supportsVecOp` matching `LegalTarget.x64` (`i32`/`f32` SIMD + `mkpair`/`unpair`
   bridges, no SHA-NI).
@@ -113,11 +114,13 @@ abbrev x64AtBaseR10 (rb : Reg64) : AddrExpr :=
 
 /-! ## 2. Vector moves, immediates, stack slots, and memory access -/
 
-/-- Internal instruction stream for `x64Vmov`. -/
+/-- Internal instruction stream for `x64Vmov` (`movups` at `.w128`, `vmovdqu32` otherwise). -/
 def x64VmovIns (w : SlotWidth) (vd vs : RegMm) : List Instr :=
-  [x64AvxI w (.vmovdqu32 (.avx (x64AvxRegOf w vd)) (.avx (x64AvxRegOf w vs)))]
+  match w with
+  | .w128 => [x64Avx128I (.movups (.avx (.xmm vd)) (.avx (.xmm vs)))]
+  | _ => [x64AvxI w (.vmovdqu32 (.avx (x64AvxRegOf w vd)) (.avx (x64AvxRegOf w vs)))]
 
-/-- Vector register move (`vmovdqu32`), clearing upper bits above `(x64AwOf w).bits`. -/
+/-- Vector register move (`movups` at `.w128` for universal SSE2 support, `vmovdqu32` otherwise). -/
 def x64Vmov (w : SlotWidth) (vd vs : RegMm) : List Directive :=
   emitClean (x64VmovIns w vd vs)
 
@@ -181,13 +184,17 @@ def x64SlotAddrIns (i : Nat) : List Instr × AddrExpr :=
 def x64SlotAddr (i : Nat) : List Directive × AddrExpr :=
   (emitClean (x64SlotAddrIns i).1, (x64SlotAddrIns i).2)
 
-/-- Unaligned vector memory `Instr` (`vmovIn`/`vmovOut` at `.w64`, `vmovdqu32` otherwise). -/
+/-- Unaligned vector memory `Instr` (`vmovIn`/`vmovOut` at `.w64`, SSE2 `movups` at `.w128`,
+`vmovdqu32` at `.w256`/`.w512`). -/
 @[reducible]
 def x64VmemI (isLoad : Bool) (w : SlotWidth) (v : RegMm) (addr : AddrExpr) : Instr :=
   match w with
   | .w64 =>
     if isLoad then x64Avx128I (.vmovIn .W64 (.xmm v) (.mem addr))
     else x64Avx128I (.vmovOut .W64 (.mem addr) (.xmm v))
+  | .w128 =>
+    if isLoad then x64Avx128I (.movups (.avx (.xmm v)) (.mem addr))
+    else x64Avx128I (.movups (.mem addr) (.avx (.xmm v)))
   | _ =>
     if isLoad then x64AvxI w (.vmovdqu32 (.avx (x64AvxRegOf w v)) (.mem addr))
     else x64AvxI w (.vmovdqu32 (.mem addr) (.avx (x64AvxRegOf w v)))
@@ -256,7 +263,7 @@ def x64Vstore (t : Ty) (vs : RegMm) (a : AddrArg Reg64) : Option (List Directive
 
 /-! ## 3. Vector opcode selection (`x64Vop` and `x64SupportsVecOp`) -/
 
-/-- If `t` is an `i32` leaf/vector tree whose leaves all have the same `val.toNat % 32`, return it. -/
+/-- If `t` is an `i32` leaf/vector tree whose leaves share one `val.toNat % 32`, return it. -/
 def x64UniformI32Splat? : (t : Ty) → Val t → Option Nat
   | .bits 32, x => some (x.toNat % 32)
   | .pair a b, (x, y) => do

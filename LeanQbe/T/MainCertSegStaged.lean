@@ -80,7 +80,9 @@ def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   let m2 := OptFlatValue.foldFlat as' (OptFlatMem.assumeBitsFlat as' m2b)
   let m3a := OptFlatValue.foldFlat as' (OptFlatCfg.deadLoadElimFlat as' (assumeElimFlat
     (simplifyGroupFastFlat as' (OptFlatCfg.ifOptFlat true as' m2))))
-  let m3b := addrRangeOptFlatWith lt.foldAddrDisp as' m3a
+  let m3c :=
+    if hasAnyGroup m3a then TFlat.copyWidenWith { useVec16 := lt.keepsPacked v4i32 } m3a else m3a
+  let m3b := addrRangeOptFlatWith lt.foldAddrDisp as' m3c
   let m3 := OptFlatValue.gvnFlat as' m3b
   let m4a := dcePFlatCfg OptConfig.o2 as' (if hasAnyGroup m3 then licmFlat as' m3 else m3)
   let m4 := if 0 < tflatLoops m4a then loopRotateFlat as' m4a else m4a
@@ -325,9 +327,8 @@ private def emitMidThms (auxNs : Name) (isaE ltE efC h0C : Lean.Expr) (sd : Eval
         (appF ``LeanQbe.T.simplifyGroupFastFlat lAsE lRsE
           (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatCfg.ifOptFlat)
             (Lean.mkConst ``Bool.true) lAsE lRsE (Lean.mkConst m2Nm)))))) m3aNm
-  let hM3b ← mkEq "h_m3b" (mkApp4 (Lean.mkConst ``LeanQbe.T.addrRangeOptFlatWith)
-    (mkApp (Lean.mkConst ``LeanQbe.T.LegalTarget.foldAddrDisp) ltE) lAsE lRsE
-    (Lean.mkConst m3aNm)) m3bNm
+  let hM3b ← mkEq "h_m3b" (mkApp4 (Lean.mkConst `LeanQbe.T.stagedCopyWidenAddrRange)
+    ltE lAsE lRsE (Lean.mkConst m3aNm)) m3bNm
   let hM3 ← mkEq "h_m3"
     (appF ``LeanQbe.T.OptFlatValue.gvnFlat lAsE lRsE (Lean.mkConst m3bNm)) m3Nm
   let hM4a ← mkEq "h_m4a" (appF `LeanQbe.T.stagedLicmDce lAsE lRsE (Lean.mkConst m3Nm)) m4aNm

@@ -25,6 +25,7 @@ import LeanQbe.T.LoopRotateLemmas
 import LeanQbe.T.CondThreadOptLemmas
 import LeanQbe.T.TailDupLemmas
 import LeanQbe.T.ZeroPeelLemmas
+import LeanQbe.T.CopyWidenLemmas
 import LeanQbe.T.AssumeBitsLemmas
 
 /-!
@@ -466,8 +467,8 @@ theorem Func.lateCore_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : 
     , fpRenorm
     , fpOf Func.lateCorePost Func.lateCorePost_wf Func.lateCorePost_spec ] hf h
 
-private def lateCfgPrePasses (cfg : OptConfig) (foldAddrDisp : Bool) (as rs : List Ty) :
-    List (FuncPass as rs) :=
+private def lateCfgPrePasses (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
+    (as rs : List Ty) : List (FuncPass as rs) :=
   [ FuncPass.when cfg.ifOpt
       (fpOf Func.ifOptBits (fun hf => Func.ifOptBits_wf hf) Func.ifOptBits_spec)
   , FuncPass.when cfg.simplifyGroup
@@ -478,51 +479,59 @@ private def lateCfgPrePasses (cfg : OptConfig) (foldAddrDisp : Bool) (as rs : Li
   , FuncPass.when cfg.deadLoadElim
       (fpOf Func.deadLoadElim Func.deadLoadElim_wf Func.deadLoadElim_spec)
   , fpOf Func.fold Func.fold_wf Func.fold_spec
+  , FuncPass.whenPred cfg.copyWiden
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (fpOf (Func.copyWidenWith { useVec16 })
+        (Func.copyWidenWith_wf _) (Func.copyWidenWith_spec _))
   , FuncPass.when cfg.addrRange
       (fpOf (Func.addrRangeOptWith foldAddrDisp)
         (Func.addrRangeOptWith_wf foldAddrDisp) (Func.addrRangeOptWith_spec foldAddrDisp))
   , FuncPass.when cfg.gvn (fpOf Func.gvn Func.gvn_wf Func.gvn_spec) ]
 
 /-- `Func.lateCfgPreWithCfg` preserves well-formedness. -/
-theorem Func.lateCfgPreWithCfg_wf (cfg : OptConfig) (foldAddrDisp : Bool) {as rs : List Ty}
-    {f : Func as rs} (hf : f.Wf) : (Func.lateCfgPreWithCfg cfg foldAddrDisp f).Wf := by
+theorem Func.lateCfgPreWithCfg_wf (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
+    {as rs : List Ty}
+    {f : Func as rs} (hf : f.Wf) : (Func.lateCfgPreWithCfg cfg foldAddrDisp useVec16 f).Wf := by
   rw [Func.lateCfgPreWithCfg_eq]
-  exact FuncPass.runList_wf (lateCfgPrePasses cfg foldAddrDisp as rs) hf
+  exact FuncPass.runList_wf (lateCfgPrePasses cfg foldAddrDisp useVec16 as rs) hf
 
 /-- `Func.lateCfgPreWithCfg` refines function contracts. -/
-theorem Func.lateCfgPreWithCfg_spec (cfg : OptConfig) (foldAddrDisp : Bool) {as rs : List Ty}
+theorem Func.lateCfgPreWithCfg_spec (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
+    {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64}
     {Q : Post rs} {X : XPost} (h : Func.spec Γ f xs m Q X) :
-    Func.spec Γ (Func.lateCfgPreWithCfg cfg foldAddrDisp f) xs m Q X := by
+    Func.spec Γ (Func.lateCfgPreWithCfg cfg foldAddrDisp useVec16 f) xs m Q X := by
   rw [Func.lateCfgPreWithCfg_eq]
-  exact FuncPass.runList_spec (lateCfgPrePasses cfg foldAddrDisp as rs) hf h
+  exact FuncPass.runList_spec (lateCfgPrePasses cfg foldAddrDisp useVec16 as rs) hf h
 
 /-- `Func.lateCfgPreWith` preserves well-formedness. -/
-theorem Func.lateCfgPreWith_wf (foldAddrDisp : Bool) {as rs : List Ty} {f : Func as rs}
-    (hf : f.Wf) : (Func.lateCfgPreWith foldAddrDisp f).Wf := by
+theorem Func.lateCfgPreWith_wf (foldAddrDisp useVec16 : Bool)
+    {as rs : List Ty} {f : Func as rs}
+    (hf : f.Wf) : (Func.lateCfgPreWith foldAddrDisp useVec16 f).Wf := by
   rw [Func.lateCfgPreWith_eq]
-  exact Func.lateCfgPreWithCfg_wf {} foldAddrDisp hf
+  exact Func.lateCfgPreWithCfg_wf {} foldAddrDisp useVec16 hf
 
 /-- `Func.lateCfgPreWith` refines function contracts. -/
-theorem Func.lateCfgPreWith_spec (foldAddrDisp : Bool) {as rs : List Ty} {f : Func as rs}
+theorem Func.lateCfgPreWith_spec (foldAddrDisp useVec16 : Bool)
+    {as rs : List Ty} {f : Func as rs}
     (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) :
-    Func.spec Γ (Func.lateCfgPreWith foldAddrDisp f) xs m Q X := by
+    Func.spec Γ (Func.lateCfgPreWith foldAddrDisp useVec16 f) xs m Q X := by
   rw [Func.lateCfgPreWith_eq]
-  exact Func.lateCfgPreWithCfg_spec {} foldAddrDisp hf h
+  exact Func.lateCfgPreWithCfg_spec {} foldAddrDisp useVec16 hf h
 
 /-- `Func.lateCfgPre` preserves well-formedness. -/
 theorem Func.lateCfgPre_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.lateCfgPre f).Wf := by
   rw [Func.lateCfgPre_eq]
-  exact Func.lateCfgPreWith_wf false hf
+  exact Func.lateCfgPreWith_wf false false hf
 
 /-- `Func.lateCfgPre` refines function contracts. -/
 theorem Func.lateCfgPre_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCfgPre f) xs m Q X := by
   rw [Func.lateCfgPre_eq]
-  exact Func.lateCfgPreWith_spec false hf h
+  exact Func.lateCfgPreWith_spec false false hf h
 
 private def lateCfgPostPasses (cfg : OptConfig) (as rs : List Ty) : List (FuncPass as rs) :=
   [ FuncPass.whenPred cfg.licm
@@ -765,8 +774,8 @@ private def lateOptPasses (cfg : OptConfig) (as rs : List Ty) : List (FuncPass a
       (Func.lateCorePreWith_spec cfg))
   , fpRenormStage (fpOf (Func.lateCorePostWith cfg) (Func.lateCorePostWith_wf cfg)
       (Func.lateCorePostWith_spec cfg))
-  , fpRenormStage (fpOf (Func.lateCfgPreWithCfg cfg false)
-      (Func.lateCfgPreWithCfg_wf cfg false) (Func.lateCfgPreWithCfg_spec cfg false))
+  , fpRenormStage (fpOf (Func.lateCfgPreWithCfg cfg false false)
+      (Func.lateCfgPreWithCfg_wf cfg false false) (Func.lateCfgPreWithCfg_spec cfg false false))
   , fpRenormStage (fpOf (Func.lateCfgPostWith cfg) (Func.lateCfgPostWith_wf cfg)
       (Func.lateCfgPostWith_spec cfg))
   , fpRenormStage (fpLoopRotate cfg)

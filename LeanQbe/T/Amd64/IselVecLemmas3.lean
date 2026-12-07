@@ -1391,7 +1391,7 @@ section ParserChecks
 open Kraken.X64.Parser
 
 private theorem parser_evex_rfl :
-    ⸨prog| vmovdqu32 %xmm1, %xmm0 ⸩ = x64Vec.vmov .w128 .mm0 .mm1 ∧
+    ⸨prog| movups %xmm1, %xmm0 ⸩ = x64Vec.vmov .w128 .mm0 .mm1 ∧
     ⸨prog| vmovdqu32 %ymm1, %ymm0 ⸩ = x64Vec.vmov .w256 .mm0 .mm1 ∧
     ⸨prog| vmovdqu32 %zmm1, %zmm0 ⸩ = x64Vec.vmov .w512 .mm0 .mm1 ∧
     some (⸨prog| vpaddd %ymm2, %ymm1, %ymm0 ⸩, maskNone) =
@@ -1421,13 +1421,13 @@ private theorem parser_sse_mem_bridge_rfl :
       x64Vec.vop (.fadd v4f32) (.vec .mm0, .vec .mm1, ()) (.vec .mm0, ()) .default ∧
     some (⸨prog| subps %xmm1, %xmm0 ⸩, maskNone) =
       x64Vec.vop (.fsub v4f32) (.vec .mm0, .vec .mm1, ()) (.vec .mm0, ()) .default ∧
-    ⸨prog| vmovdqu32 %xmm0, (%rsp) ⸩ = x64Vec.vslotSt .w128 0 .mm0 ∧
-    ⸨prog| vmovdqu32 16(%rsp), %xmm0 ⸩ = x64Vec.vslotLd .w128 .mm0 2 ∧
+    ⸨prog| movups %xmm0, (%rsp) ⸩ = x64Vec.vslotSt .w128 0 .mm0 ∧
+    ⸨prog| movups 16(%rsp), %xmm0 ⸩ = x64Vec.vslotLd .w128 .mm0 2 ∧
     ⸨prog| vmovq %xmm0, (%rsp); vmovq (%rsp), %xmm1 ⸩ =
       x64Vec.vslotSt .w64 0 .mm0 ++ x64Vec.vslotLd .w64 .mm1 0 ∧
     ⸨prog| movabs $4294967296, %r10; vmovdqu32 (%rsp, %r10, 1), %ymm0 ⸩ =
       x64Vec.vslotLd .w256 .mm0 (2 ^ 29) ∧
-    some (⸨prog| movabs $2147483648, %r10; leaq (%rbx, %r10, 1), %r10; vmovdqu32 (%r10), %xmm0 ⸩,
+    some (⸨prog| movabs $2147483648, %r10; leaq (%rbx, %r10, 1), %r10; movups (%r10), %xmm0 ⸩,
       maskNone) =
       x64Vec.vload v4i32 .mm0 (.baseDisp .rbx 2147483648) ∧
     some (
