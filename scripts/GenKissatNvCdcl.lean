@@ -6,6 +6,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 import LeanQbe.T.NvKit.GenMeta
 import LeanQbe.T.Examples.Kissat.Src.Full
 import LeanQbe.T.Examples.Kissat.NvCdcl.Input
+import LeanQbeTest.T.KissatOracleSegs
 
 /-!
 # Deterministic Kissat `NvCdcl` Regeneration Driver (`scripts/GenKissatNvCdcl.lean`)
@@ -18,7 +19,7 @@ Usage:
   `lake env lean --run scripts/GenKissatNvCdcl.lean [options]`
   `--out-dir <dir>`         Output directory (default: `LeanQbe/T/Examples/Kissat/NvCdcl`)
   `--budget <nat>`          Max IR steps per shard (default: `15000`)
-  `--max-leaf-bytes <nat>`  Max target bytes per `UTblLeaf` file (default: `95000`)
+  `--max-leaf-bytes <nat>`  Max target bytes per `UTblLeaf` file (default: `100000`)
   `--max-fuel <nat>`        Max interpreter fuel for profiling (default: `2048`)
   `--check`                 Verify existing files on disk match regenerated output
   `-h, --help`              Show usage
@@ -29,7 +30,6 @@ set_option autoImplicit false
 open LeanQbe.T
 open LeanQbe.T.NvKit
 open LeanQbe.T.Examples.Kissat
-open LeanQbe.T.Examples.Kissat.Src
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.NvCdcl
@@ -69,22 +69,11 @@ private def parseOpts : List String → GenOpts → Except String (Option GenOpt
     | none => .error s!"invalid --max-fuel value: {s}"
   | flag :: _, _ => .error s!"unknown or incomplete option: {flag}"
 
-/-- Ordered list of all 41 `Src.*` modules concatenated in `Src.Full.kissatFns`. -/
+/-- Ordered list of `Src.*` modules concatenated in `Src.Full.kissatFns`,
+derived from `LeanQbeTest.T.KissatOracleSegs.kissatSegSpecs` to stay in sync
+with `Src.Full` across subsystem additions or splits. -/
 private def kissatSrcModules : List (String × List Fn) :=
-  [ ("Float64", Float64.fns), ("Dimacs", Dimacs.fns), ("Limits", Limits.fns)
-  , ("Arena", Arena.fns), ("Watch", Watch.fns), ("Heap", Heap.fns)
-  , ("Backtrack", Backtrack.fns), ("Clause", Clause.fns), ("Tiers", Tiers.fns)
-  , ("Bump", Bump.fns), ("Internal", Internal.fns), ("PropSearch", PropSearch.fns)
-  , ("Parse", Parse.fns), ("Collect", Collect.fns), ("Compact", Compact.fns)
-  , ("Reduce", Reduce.fns), ("Deduce", Deduce.fns), ("Minimize", Minimize.fns)
-  , ("Learn", Learn.fns), ("Analyze", Analyze.fns), ("Decide", Decide.fns)
-  , ("Restart", Restart.fns), ("Extend", Extend.fns), ("Lucky", Lucky.fns)
-  , ("Vivify", Vivify.fns), ("Backbone", Backbone.fns), ("Transitive", Transitive.fns)
-  , ("Substitute", Substitute.fns), ("Dense", Dense.fns), ("Congruence", Congruence.fns)
-  , ("Kitten", Kitten.fns), ("Sweep", Sweep.fns), ("Forward", Forward.fns)
-  , ("Gates", Gates.fns), ("Definition", Definition.fns), ("Eliminate", Eliminate.fns)
-  , ("Factor", Factor.fns), ("Reorder", Reorder.fns), ("Probe", Probe.fns)
-  , ("Walk", Walk.fns), ("Search", Search.fns) ]
+  LeanQbeTest.T.KissatOracleSegs.kissatSegSpecs.map fun (nm, _, fs) => (nm, fs)
 
 private def licenseHeader : String := String.intercalate "\n"
   [ "/-"
