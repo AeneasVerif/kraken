@@ -127,7 +127,8 @@ theorem x64Target_toIsa :
         supportsAddrDisp := x64SupportsAddrDisp, supportsAddrIdx := x64SupportsAddrIdx,
         supportsTestFuse := true, supportsCmpMem := x64SupportsCmpMem,
         supportsTestMem := x64SupportsCmpMem, supportsAddrZextIdx := x64SupportsAddrIdx,
-        supportsCmpMemZextIdx := x64SupportsCmpMem, addrZextGprZOnly := true } :=
+        supportsCmpMemZextIdx := x64SupportsCmpMem, addrZextGprZOnly := true,
+        postPair? := some x64LayoutDirs } :=
   LeanQbe.T.Amd64.x64Target_toIsa
 
 /-- Parity between `x64Target.toIsa.supportsOp` and `x64LegalTarget.isLegalOp` on packed vectors. -/

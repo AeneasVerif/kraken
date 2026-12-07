@@ -106,12 +106,12 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   call := armCall_noLab
   exitJmp := armExitJmp_noLab
   ret := armRet_noLab
-  postPair_label_mem := label_mem_pairDirs_iff
+  postPair_label_mem := fun ds _ l _ h => Or.inl ((label_mem_pairDirs_iff ds l).mp h)
   postPair_labelsUnique := pairDirs_labelsUnique
 
 /-- `armTarget`'s post-lowering `pairDirs` (`stp`/`ldp`) pass preserves labels and soundness. -/
 instance armPostPairOk : PostPairOk armTarget where
-  label_mem _ := label_mem_pairDirs_iff
+  label_mem _ ds l h := (label_mem_pairDirs_iff ds l).mpr h
   lowerFn_correct _ := lowerFn_pair_correct
 
 /-! ## 2. Concrete Kraken AArch64 `TargetLayout` -/

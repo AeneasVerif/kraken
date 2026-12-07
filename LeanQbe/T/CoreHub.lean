@@ -15,6 +15,10 @@ public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.BinaryLayout
 public import LeanQbe.T.BinaryLayoutArch
 public import LeanQbe.T.BinaryLayoutElab
+public import LeanQbe.T.BlockLayout
+public import LeanQbe.T.BlockLayoutIndex
+public import LeanQbe.T.BlockLayoutLemmas
+public import LeanQbe.T.BlockLayoutTarget
 public import LeanQbe.T.Canon
 public import LeanQbe.T.CanonLemmas
 public import LeanQbe.T.CleanCode

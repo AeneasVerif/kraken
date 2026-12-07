@@ -522,7 +522,7 @@ with a 0-argument `Bool` constructor so typeclass synthesis matches identity tar
 class PostPairOkAux (T : Target) (hasPP : Bool) : Prop where
   label_mem : T.toIsa.hasPostPair = hasPP →
     ∀ (ds : List T.Directive) (l : Sym),
-      T.frame.label l ∈ T.toIsa.postPair ds ↔ T.frame.label l ∈ ds
+      T.frame.label l ∈ ds → T.frame.label l ∈ T.toIsa.postPair ds
   lowerFn_correct : T.toIsa.hasPostPair = hasPP →
     ∀ (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Rega.Ext)
       (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
@@ -543,7 +543,7 @@ abbrev PostPairOk (T : Target) : Prop := PostPairOkAux T T.toIsa.hasPostPair
 
 theorem PostPairOk.label_mem {T : Target} [h : PostPairOk T]
     (ds : List T.Directive) (l : Sym) :
-    T.frame.label l ∈ T.toIsa.postPair ds ↔ T.frame.label l ∈ ds :=
+    T.frame.label l ∈ ds → T.frame.label l ∈ T.toIsa.postPair ds :=
   @PostPairOkAux.label_mem T T.toIsa.hasPostPair h rfl ds l
 
 theorem PostPairOk.lowerFn_correct {T : Target} [h : PostPairOk T]
