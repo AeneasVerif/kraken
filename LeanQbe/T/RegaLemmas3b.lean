@@ -1,6 +1,8 @@
 module
 
 public import LeanQbe.T.RegaLemmas3a
+public import LeanQbe.T.RegaLemmas3d
+public import LeanQbe.T.RegaLemmasBitMask
 public import LeanQbe.T.RegaLemmas3c
 public import LeanQbe.T.RegaLemmasZero
 public import LeanQbe.T.RegaLemmasRemat
@@ -1521,6 +1523,14 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
     have htsnF : trySelectNeg T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
         (.gpr rd, ()) = none := by
       rcases hsn : T.gpr.selectNeg? with _ | fn <;> simp [trySelectNeg, hsn]
+    have htsbmF : trySelectBitMask T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
+        (.gpr rd, ()) = none := by
+      unfold trySelectBitMask; split
+      · rfl
+      · rcases hop : T.gpr.opScr? with _ | fn <;> rfl
+    have htacF : tryAddCarry T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
+        (.gpr rd, ()) = none := by
+      rcases hm816 with rfl | rfl <;> (unfold tryAddCarry; split <;> rfl)
     have htmaF : tryMulAdd T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
         (.gpr rd, ()) = none := by
       rcases hm816 with rfl | rfl <;> rfl
@@ -1529,8 +1539,8 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
     have htamF : tryAluMemVar T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
         (.gpr rd, ()) = none := by
       rcases hm816 with rfl | rfl <;> rfl
-    simp only [elideRegOp?, hreF, htfF, htlsF, htltF, hleaF, htmzF, htsnF, htmaF, htmzOpF, htamF,
-      hmapN, hnone_or] at hl
+    simp only [elideRegOp?, hreF, htfF, htlsF, htltF, hleaF, htmzF, htsnF, htsbmF, htacF,
+      htmaF, htmzOpF, htamF, hmapN, hnone_or] at hl
     dsimp only [pd] at hpickEq
     rw [hpickEq, hsome_or] at hl
     cases hl
@@ -2214,6 +2224,32 @@ private theorem lowerOpBody_ok {zl : Bool}
   · obtain ⟨⟨c'', cl, z''⟩, hsn, he⟩ := Option.map_eq_some_iff.mp hsneg; cases he
     exact trySelectNeg_ok hA hargsN hdg' hwpN hc hsn (finNoZ rfl rfl rfl rfl rfl rfl rfl rfl rfl)
       (finZ z'' rfl rfl rfl rfl rfl rfl rfl rfl rfl)
+  rcases orElse_eq_some hpick with hsbm | hpick
+  · obtain ⟨⟨c'', cl, z'', scr'⟩, hsb, he⟩ := Option.map_eq_some_iff.mp hsbm; cases he
+    refine trySelectBitMask_ok hA hargsN hdg' hwpN hsb hc
+      fun s' ⟨⟨rvs, hP, hdh, hz32⟩, hm, hscr⟩ hfr => ?_
+    cases hz : z'' with
+    | false =>
+      exact fin hz s' [] ⟨rvs, hP, hdh, (fun h => by cases hz.symm.trans h), (fun _ h => nomatch h),
+        (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1,
+        (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).2⟩ hm hscr
+        (by simp [killScrAddr, ScrAddrOk]) hfr rfl
+    | true =>
+      obtain ⟨ht32, rd, hdr, hrd_eq⟩ := hz32 hz
+      subst ht32; dsimp only at hdr; subst hdr
+      rcases rvs with ⟨rv, ⟨⟩⟩
+      have hrda : isAllocGpr T.toIsa hints.saved rd = true := hdg rd (by simp [tupDstGprs])
+      refine lowerOp_z32_finish (saOut := none) hA hI (hMgrow (rv, ())) hP.2
+        (hflTr (rv, ()) (hA.flags_ok.kill hfr) hA.flags_lt.kill).1
+        (hflTr (rv, ()) (hA.flags_ok.kill hfr) hA.flags_lt.kill).2
+        hP.1 hrd_eq hm (by simpa [tupDstGprs] using hfr) hrda hscr
+        (by simp [killScrAddr, ScrAddrOk]) fun rvs' s'' hP'' hA'' hM'' hI'' => ?_
+      refine kont rvs' s'' hP'' ?_ hM'' hI''
+      dsimp only; rw [hz]; dsimp only [tupDstGprs, tupFlatMap, PDst.gprs, tyEq]; exact hA''
+  rcases orElse_eq_some hpick with hac | hpick
+  · obtain ⟨⟨c'', cl⟩, hac', he⟩ := Option.map_eq_some_iff.mp hac; cases he
+    exact tryAddCarry_ok hA hargsN hdg' hwpN hac' hc fun s' ⟨⟨rvs, hP, hdh⟩, hm⟩ hfr =>
+      finNoZ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl s' ⟨rvs, hP, hdh⟩ hm hfr
   rcases orElse_eq_some hpick with hmulA | hpick
   · obtain ⟨⟨c'', cl, z''⟩, hma, he⟩ := Option.map_eq_some_iff.mp hmulA; cases he
     exact tryMulAdd_ok hA hargsN hdg' hwpN hc hma (finNoZ rfl rfl rfl rfl rfl rfl rfl rfl rfl)

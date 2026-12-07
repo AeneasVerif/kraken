@@ -55,6 +55,8 @@ globs = [
   "LeanQbe.T.Amd64.IselLemmas5",
   "LeanQbe.T.Amd64.IselLemmas6",
   "LeanQbe.T.Amd64.IselLemmasBitcnt",
+  "LeanQbe.T.Amd64.IselLemmasMask",
+  "LeanQbe.T.Amd64.IselLemmasTestScr",
   "LeanQbe.T.Amd64.IselStepRules",
   "LeanQbe.T.Amd64.IselVec",
   "LeanQbe.T.Amd64.IselVecLemmas1",
