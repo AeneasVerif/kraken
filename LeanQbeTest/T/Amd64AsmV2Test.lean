@@ -576,12 +576,19 @@ theorem neg_movsx_word_as_w8 : ∀ pc sz labels,
   rw [hmw'] at hbad
   cases hbad
 
-theorem neg_call_osz_prefix : ∀ pc sz labels,
-    ¬ XedKrakenDecodeRel [0x66, 0xFF, 0x10] sz
-      (.regular .W64 .W64 (.call (.mem negRaxMem))) pc labels := by
+-- Per vendored Intel XED `IMMUNE66_LOOP64()`, `0x66 + CALL [RAX]` (`66 FF 10`) clears `OSZ = 0`
+-- and forces `EOSZ = 3` in 64-bit mode, whereas `0x66 + PUSH RAX` (`66 50`, `DF64()` without
+-- `FORCE64()`/`IMMUNE66_LOOP64()`) decodes with `OSZ = 1, EOSZ = 1` (`PUSH AX`) and is rejected
+-- as `.W64` `PUSH RAX`:
+#guard xedDecodesCheckIc (ByteArray.mk #[0x66, 0xFF, 0x10]) "CALL_NEAR"
+  (fun x => x.env.get "OSZ" == 0 && x.env.get "PREFIX66" == 1 && x.env.get "EOSZ" == 3) == true
+
+theorem neg_push_osz_prefix : ∀ pc sz labels,
+    ¬ XedKrakenDecodeRel [0x66, 0x50] sz
+      (.regular .W64 .W64 (.push (.regOrMem (.reg (.low .rax .W64))))) pc labels := by
   intro pc sz labels ⟨x, hxd, hxm⟩
-  have hbad := xedDecodesCheckIc_sound (bytes := ByteArray.mk #[0x66, 0xFF, 0x10])
-    (ic := "CALL_NEAR") (bad := badPrefixOrOsz) (by decide) hxd hxm.2.2.2.1
+  have hbad := xedDecodesCheckIc_sound (bytes := ByteArray.mk #[0x66, 0x50])
+    (ic := "PUSH") (bad := badPrefixOrOsz) (by decide) hxd hxm.2.2.2.1
   rcases hxm.2.1 with ⟨h1, h2, h3, _⟩
   have h4 := hxm.2.2.2.2.1
   simp only [badPrefixOrOsz, h1, h2, h3, h4] at hbad; cases hbad
@@ -653,7 +660,7 @@ run_meta do
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_add_dword_as_w64
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_dword_as_w64
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_movsx_word_as_w8
-    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_call_osz_prefix
+    , ``LeanQbeTest.T.Amd64AsmV2Test.neg_push_osz_prefix
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_asz_prefix
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_seg_prefix
     , ``LeanQbeTest.T.Amd64AsmV2Test.neg_mov_lock_prefix

@@ -84,7 +84,7 @@ def propProb : SundanceProb :=
   let sorts := #[mkSort 0 .bool]
   let syms  := #[mkSym 0 .funSym 0 0]
   let nodes := #[
-    mkNode .symRef    .inline0 0 0 0, -- 0: p
+    mkNode .symRef    .symRef  0 0 0, -- 0: p
     mkNode .not       .inline1 0 0 0, -- 1: (not p)
     mkNode .and       .inline2 0 0 1, -- 2: (and p (not p))
     mkNode .boolFalse .inline0 0 0 0  -- 3: false
@@ -123,8 +123,8 @@ def ufProb : SundanceProb :=
     mkSym 2 .funSym 1 1 0  -- f : U0 -> U0
   ]
   let nodes := #[
-    mkNode .symRef .inline0 1 0 0, -- 0: a
-    mkNode .symRef .inline0 1 1 0, -- 1: b
+    mkNode .symRef .symRef  1 0 0, -- 0: a
+    mkNode .symRef .symRef  1 1 0, -- 1: b
     mkNode .symApp .symApp  1 1 2, -- 2: f(a)
     mkNode .symApp .symApp  1 3 2, -- 3: f(b)
     mkNode .eq     .inline2 0 0 1, -- 4: (= a b)
@@ -152,10 +152,10 @@ def ufCertBytes : List UInt8 := encodeCertBytes ufCert
 def lraProb : SundanceProb :=
   let sorts := #[mkSort 0 .bool, mkSort 1 .real]
   let syms  := #[mkSym 0 .funSym 0 1 0] -- x : Real
-  let lits  := #[0, 1] -- 0/1
+  let lits  := #[] -- canonical CPC1 0.0 uses 0 limbs
   let nodes := #[
-    mkNode .symRef    .inline0 1 0 0, -- 0: x
-    mkNode .realLit   .literal 1 0 2, -- 1: 0.0
+    mkNode .symRef    .symRef  1 0 0, -- 0: x
+    mkNode .realLit   .literal 1 0 0, -- 1: 0.0
     mkNode .realLe    .inline2 0 0 1, -- 2: x <= 0
     mkNode .realLt    .inline2 0 1 0, -- 3: 0 < x
     mkNode .boolFalse .inline0 0 0 0  -- 4: false
@@ -188,7 +188,7 @@ def liaBbProb : SundanceProb :=
   let syms  := #[mkSym 0 .funSym 0 1 0] -- x : Int
   let lits  := #[0, 1, 2]
   let nodes := #[
-    mkNode .symRef    .inline0 1 0 0, -- 0: x
+    mkNode .symRef    .symRef  1 0 0, -- 0: x
     mkNode .intPos    .literal 1 2 1, -- 1: 2
     mkNode .intPos    .literal 1 1 1, -- 2: 1
     mkNode .intMul    .inline2 1 1 0, -- 3: 2 * x
@@ -227,7 +227,7 @@ def bvProb : SundanceProb :=
   let sorts := #[mkSort 0 .bool, mkSort 1 .bv 8]
   let syms  := #[mkSym 0 .funSym 0 1 0] -- x : BitVec 8
   let nodes := #[
-    mkNode .symRef    .inline0 1 0 0, -- 0: x
+    mkNode .symRef    .symRef  1 0 0, -- 0: x
     mkNode .eq        .inline2 0 0 0, -- 1: x = x
     mkNode .boolFalse .inline0 0 0 0  -- 2: false
   ]
@@ -262,7 +262,7 @@ def dtProb : SundanceProb :=
   ]
   let dts := #[⟨1, #[⟨0, #[]⟩, ⟨1, #[2]⟩]⟩]
   let nodes := #[
-    mkNode .symRef .inline0 1 0 0, -- 0: Zero
+    mkNode .symRef .symRef  1 0 0, -- 0: Zero
     mkNode .symApp .symApp  1 2 2, -- 1: Succ(Zero)
     mkNode .eq     .inline2 0 0 1, -- 2: Zero = Succ(Zero)
     mkNode .not    .inline1 0 2 0  -- 3: not (Zero = Succ(Zero))
@@ -281,19 +281,19 @@ def dtCert : SundanceCert :=
 /-- `(assert (forall ((x Int)) (P x))) (assert (not (P 0)))`. -/
 def qiProb : SundanceProb :=
   let sorts := #[mkSort 0 .bool, mkSort 1 .int]
-  -- pool: [0]=1 (P arg sort), [1..2]=[0, 0] (P(x)), [3..4]=[1, 1] (forall [x], P(x)),
+  -- pool: [0]=1 (P arg sort), [1..2]=[0, 0] (P(x)), [3..4]=[0, 1] (forall [node 0: x], P(x)),
   --       [5..6]=[0, 3] (P(0))
-  let pool  := #[1, 0, 0, 1, 1, 0, 3]
+  let pool  := #[1, 0, 0, 0, 1, 0, 3]
   let syms  := #[
     mkSym 0 .funSym 1 0 0, -- 0: P : Int -> Bool
     mkSym 1 .varSym 0 1 0  -- 1: x : Int (bound var)
   ]
-  let lits  := #[0]
+  let lits  := #[]
   let nodes := #[
-    mkNode .symRef   .inline0 1 1 0, -- 0: x
+    mkNode .symRef   .symRef  1 1 0, -- 0: x
     mkNode .symApp   .symApp  0 1 2, -- 1: P(x)
     mkNode .forallOp .pooled  0 3 2, -- 2: (forall ((x Int)) (P x))
-    mkNode .intPos   .literal 1 0 1, -- 3: 0
+    mkNode .intPos   .literal 1 0 0, -- 3: 0
     mkNode .symApp   .symApp  0 5 2, -- 4: P(0)
     mkNode .not      .inline1 0 4 0, -- 5: not (P 0)
     mkNode .not      .inline1 0 2 0, -- 6: not (forall ...)

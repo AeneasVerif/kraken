@@ -9,16 +9,35 @@ u32 xed_ild_decode_len(const u8 *buf, u64 cap) {
   u64 pos = 0ULL;
   u32 osz = 0u;
   u32 asz = 0u;
+  u32 has_lr = 0u;
+  u32 has_rex = 0u;
+  u32 rex_w = 0u;
   while (pos < limit) {
     u8 p = buf[pos];
     if (p == 0x66u) {
       osz = 1u;
+      has_lr = 1u;
+      has_rex = 0u;
+      rex_w = 0u;
       pos++;
     } else if (p == 0x67u) {
       asz = 1u;
+      has_rex = 0u;
+      rex_w = 0u;
       pos++;
-    } else if (p == 0xF0u || p == 0xF2u || p == 0xF3u || p == 0x26u ||
-               p == 0x2Eu || p == 0x36u || p == 0x3Eu || p == 0x64u || p == 0x65u) {
+    } else if (p == 0xF0u || p == 0xF2u || p == 0xF3u) {
+      has_lr = 1u;
+      has_rex = 0u;
+      rex_w = 0u;
+      pos++;
+    } else if (p == 0x26u || p == 0x2Eu || p == 0x36u || p == 0x3Eu ||
+               p == 0x64u || p == 0x65u) {
+      has_rex = 0u;
+      rex_w = 0u;
+      pos++;
+    } else if ((p & 0xF0u) == 0x40u) {
+      has_rex = 1u;
+      rex_w = (u32)((p >> 3) & 1u);
       pos++;
     } else {
       break;
@@ -26,13 +45,12 @@ u32 xed_ild_decode_len(const u8 *buf, u64 cap) {
   }
   if (pos >= limit) return 0u;
 
-  u32 rex_w = 0u;
   u32 vex = 0u;
   u32 map = 0u;
   u8 op = 0u;
   u8 b = buf[pos];
   if (b == 0xC5u) {
-    if (pos + 3ULL > limit) return 0u;
+    if (has_lr != 0u || has_rex != 0u || pos + 3ULL > limit) return 0u;
     u8 v1 = buf[pos + 1ULL];
     op = buf[pos + 2ULL];
     pos += 3ULL;
@@ -40,7 +58,7 @@ u32 xed_ild_decode_len(const u8 *buf, u64 cap) {
     map = 1u;
     osz = ((v1 & 3u) == 1u) ? 1u : 0u;
   } else if (b == 0xC4u) {
-    if (pos + 4ULL > limit) return 0u;
+    if (has_lr != 0u || has_rex != 0u || pos + 4ULL > limit) return 0u;
     u8 v1 = buf[pos + 1ULL];
     u8 v2 = buf[pos + 2ULL];
     op = buf[pos + 3ULL];
@@ -51,12 +69,6 @@ u32 xed_ild_decode_len(const u8 *buf, u64 cap) {
     rex_w = (u32)((v2 >> 7) & 1u);
     osz = ((v2 & 3u) == 1u) ? 1u : 0u;
   } else {
-    if ((b & 0xF0u) == 0x40u) {
-      rex_w = (u32)((b >> 3) & 1u);
-      pos++;
-      if (pos >= limit) return 0u;
-      b = buf[pos];
-    }
     if (b == 0x0Fu) {
       pos++;
       if (pos >= limit) return 0u;
@@ -88,6 +100,7 @@ u32 xed_ild_decode_len(const u8 *buf, u64 cap) {
   u32 has_modrm = 0u;
   u64 imm = 0ULL;
   u32 test_grp = 0u;
+  u64 simmz = (rex_w == 0u && osz != 0u) ? 2ULL : 4ULL;
 
   if (map == 0u) {
     if ((op >= 0x50u && op <= 0x5Fu) || (op >= 0x90u && op <= 0x99u) ||
@@ -109,13 +122,15 @@ u32 xed_ild_decode_len(const u8 *buf, u64 cap) {
     } else if (op == 0xC8u) {
       has_modrm = 0u;
       imm = 3ULL;
-    } else if (op == 0xE8u || op == 0xE9u || op == 0x68u || op == 0xA9u ||
-               ((op & 0xC7u) == 0x05u)) {
+    } else if (op == 0xE8u || op == 0xE9u) {
       has_modrm = 0u;
-      imm = (osz != 0u) ? 2ULL : 4ULL;
+      imm = 4ULL;
+    } else if (op == 0x68u || op == 0xA9u || ((op & 0xC7u) == 0x05u)) {
+      has_modrm = 0u;
+      imm = simmz;
     } else if (op >= 0xB8u && op <= 0xBFu) {
       has_modrm = 0u;
-      imm = (rex_w != 0u) ? 8ULL : ((osz != 0u) ? 2ULL : 4ULL);
+      imm = (rex_w != 0u) ? 8ULL : simmz;
     } else if (op >= 0xA0u && op <= 0xA3u) {
       has_modrm = 0u;
       imm = (asz != 0u) ? 4ULL : 8ULL;
@@ -125,7 +140,7 @@ u32 xed_ild_decode_len(const u8 *buf, u64 cap) {
       imm = 1ULL;
     } else if (op == 0x81u || op == 0xC7u || op == 0x69u) {
       has_modrm = 1u;
-      imm = (osz != 0u) ? 2ULL : 4ULL;
+      imm = simmz;
     } else if (op == 0xF6u) {
       has_modrm = 1u;
       test_grp = 1u;
@@ -144,13 +159,20 @@ u32 xed_ild_decode_len(const u8 *buf, u64 cap) {
     if (vex != 0u && op == 0x77u) {
       has_modrm = 0u;
       imm = 0ULL;
-    } else if (vex == 0u && (op == 0x05u || op == 0x0Bu || op == 0x31u ||
-                             (op >= 0xC8u && op <= 0xCFu))) {
+    } else if (vex == 0u &&
+               ((op >= 0x05u && op <= 0x09u) || op == 0x0Bu || op == 0x0Eu ||
+                (op >= 0x30u && op <= 0x35u) || op == 0x37u || op == 0x77u ||
+                (op >= 0xA0u && op <= 0xA2u) || (op >= 0xA8u && op <= 0xAAu) ||
+                (op >= 0xC8u && op <= 0xCFu))) {
       has_modrm = 0u;
       imm = 0ULL;
+    } else if (vex == 0u && (op == 0x04u || op == 0x0Au || op == 0x0Cu || op == 0x0Fu ||
+                             (op >= 0x24u && op <= 0x27u) || op == 0x36u || op == 0x39u ||
+                             (op >= 0x3Bu && op <= 0x3Fu) || op == 0x7Au || op == 0x7Bu)) {
+      return 0u;
     } else if (vex == 0u && (op >= 0x80u && op <= 0x8Fu)) {
       has_modrm = 0u;
-      imm = (osz != 0u) ? 2ULL : 4ULL;
+      imm = 4ULL;
     } else if ((op >= 0x70u && op <= 0x73u) || op == 0xA4u || op == 0xACu ||
                op == 0xBAu || op == 0xC2u || (op >= 0xC4u && op <= 0xC6u)) {
       has_modrm = 1u;
@@ -178,7 +200,7 @@ u32 xed_ild_decode_len(const u8 *buf, u64 cap) {
     if (test_grp == 1u && reg <= 1u) {
       imm = 1ULL;
     } else if (test_grp == 2u && reg <= 1u) {
-      imm = (osz != 0u) ? 2ULL : 4ULL;
+      imm = simmz;
     }
     if (mod != 3u) {
       if (rm == 4u) {
