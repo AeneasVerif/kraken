@@ -181,13 +181,15 @@ private def countEntryAligns (asm : String) : Nat :=
 #guard toATTWithAlign none backJccProg (some entryAlignDirective) ==
   ".p2align 4\n" ++ Kraken.X64.toATT backJccProg
 
--- 4. Function entry emits .p2align 4; fallthrough loops emit zero .p2align NOPs (FallNOP=0),
---    while zero-fallthrough small innermost call-free loops emit .p2align 5.
+-- 4. Function entry emits .p2align 4; tiny (<= 8 insn) top-level conditional scan loops emit
+--    .p2align 5 even on fallthrough, jmp-backedge / nested / >8-insn fallthrough loops emit zero
+--    .p2align NOPs (FallNOP=0), and zero-fallthrough small innermost loops emit .p2align 5.
 #guard detectLoopHeaders backJccProg == ["fn.Lloop"]
 #guard detectNoFallLoopHeaders backJccProg == []
 #guard detectSmallInnerLoopHeaders backJccProg == []
+#guard detectTinyFallLoopHeaders backJccProg == ["fn.Lloop"]
 #guard toATTAligned backJccProg ==
-  ".p2align 4\nfn:\nfn.Lloop:\nnop\njne fn.Lloop\nfn.Lexit:\nret"
+  ".p2align 4\nfn:\n.p2align 5\nfn.Lloop:\nnop\njne fn.Lloop\nfn.Lexit:\nret"
 
 #guard detectLoopHeaders backJmpLabelProg == ["fn.Lhdr"]
 #guard detectNoFallLoopHeaders backJmpLabelProg == []
@@ -251,10 +253,15 @@ private def chachaCode : List Directive := compileFns [LeanQbe.T.Examples.ChaCha
 private def mul4x4Code : List Directive := compileFns [LeanQbe.T.Examples.Bignum.mul4x4Fn]
 private def lratCode : List Directive := compileFns LeanQbe.T.Examples.LratBytes.lratBytesFns
 
+private def unionLen (a b : List Label) : Nat :=
+  (a ++ b.filter (fun l => !a.contains l)).length
+
 #guard !(detectLoopHeaders sumtoCode).isEmpty
 #guard allAlignsBeforeLabels (toATTAligned sumtoCode)
-#guard countAligns (toATTAligned sumtoCode) == (detectNoFallLoopHeaders sumtoCode).length
-#guard countInnerAligns (toATTAligned sumtoCode) == (detectSmallInnerLoopHeaders sumtoCode).length
+#guard countAligns (toATTAligned sumtoCode) ==
+  unionLen (detectNoFallLoopHeaders sumtoCode) (detectTinyFallLoopHeaders sumtoCode)
+#guard countInnerAligns (toATTAligned sumtoCode) ==
+  unionLen (detectSmallInnerLoopHeaders sumtoCode) (detectTinyFallLoopHeaders sumtoCode)
 #guard countEntryAligns (toATTAligned sumtoCode) == 1
 
 -- Collatz check loop: rotated non-fallthrough small inner loop gets unconditional `.p2align 5`.
@@ -294,7 +301,8 @@ private def collatzMiniFn : Fn := tqbe $collatz_mini(%n:l, %fuel:l) -> l {
 
 #guard (detectLoopHeaders lratCode).length >= 20
 #guard allAlignsBeforeLabels (toATTAligned lratCode)
-#guard countAligns (toATTAligned lratCode) == (detectNoFallLoopHeaders lratCode).length
+#guard countAligns (toATTAligned lratCode) ==
+  unionLen (detectNoFallLoopHeaders lratCode) (detectTinyFallLoopHeaders lratCode)
 #guard countEntryAligns (toATTAligned lratCode) == LeanQbe.T.Examples.LratBytes.lratBytesFns.length
 
 -- 7. DebugAsm alignment parity (non-leaf loop function).
