@@ -88,6 +88,13 @@ public import LeanQbe.T.FoldLemmas
 public import LeanQbe.T.FoldLemmas0
 public import LeanQbe.T.FoldLemmas1
 public import LeanQbe.T.FoldSimpKit
+public import LeanQbe.T.Frontend.Bare.Denote
+public import LeanQbe.T.Frontend.Bare.Parser
+public import LeanQbe.T.Frontend.Bare.Rom
+public import LeanQbe.T.Frontend.Bare.Syntax
+public import LeanQbe.T.Frontend.Bare.Utf8
+public import LeanQbe.T.Frontend.Bare.Varint
+public import LeanQbe.T.Frontend.Bare.Wf
 public import LeanQbe.T.GroupLfpLemmas
 public import LeanQbe.T.Gvn
 public import LeanQbe.T.GvnLemmas
