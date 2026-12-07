@@ -31,10 +31,9 @@ namespace CondThreadOptImpl
 def CrossJumpWp (Γ : Env) {rs ts : List Ty} (Q : Post rs) (X : XPost)
     (ρ : PEnv) (next : Nat) (l : CrossLabel Val Cont rs ts) (J : Cont ts) : Prop :=
   l.target.baseD ≤ next ∧
-  (∀ (ρ' : PEnv) (next' : Nat), l.target.baseD ≤ next' →
-    (∀ k, k < l.target.baseD → ρ' k = ρ k) →
-    ∀ (F : List BoolFact), factsSubset l.target.reqFacts F = true → FactsOk ρ' next' F →
-    ∀ (xs : Tup Val ts) (m : Mem 64), J xs m →
+  (∀ (xs : Tup Val ts),
+    FactsOk (PEnv.updTup ρ l.target.baseD xs) (l.target.baseD + ts.length) l.target.reqFacts →
+    ∀ (m : Mem 64), J xs m →
     match l.target.out with | some jl => jl xs m | none => False) ∧
   (∀ (F₀ : List BoolFact) (next₀ : Nat) (ρ₀ : PEnv) (a₀ : Tup (PVal (CTOptV Val)) ts)
       (e_out : Expr Val Cont rs) (xs : Tup Val ts) (m : Mem 64),
@@ -53,10 +52,11 @@ theorem CrossWpD.mono {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hD : CrossWpD Γ Q X ρ next D) : CrossWpD Γ Q X ρ' next' D := by
   intro p hp
   obtain ⟨hbase, htgt, hinl⟩ := hD p hp
-  refine ⟨Nat.le_trans hbase hle, fun ρ'' n'' hle'' hag'' => htgt ρ'' n'' hle'' ?_,
+  refine ⟨Nat.le_trans hbase hle, fun xs hF m hJ =>
+      htgt xs (hF.mono (Nat.le_refl _)
+        (PEnv.updTup_agree_lt (fun k hk => (hagree k (Nat.lt_of_lt_of_le hk hbase)).symm) xs)) m hJ,
     fun F₀ n₀ ρ₀ a₀ e_out xs m he hle₀ hag₀ => hinl F₀ n₀ ρ₀ a₀ e_out xs m he hle₀ ?_⟩
-  · intro k hk; exact (hag'' k hk).trans (hagree k (Nat.lt_of_lt_of_le hk hbase))
-  · intro k hk; exact (hag₀ k hk).trans (hagree k (Nat.lt_of_lt_of_le hk hbase))
+  intro k hk; exact (hag₀ k hk).trans (hagree k (Nat.lt_of_lt_of_le hk hbase))
 
 theorem CrossWpD.append {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {ρ : PEnv} {next : Nat} {H D : Ctx (CrossLabel Val Cont rs) Cont}
@@ -72,7 +72,7 @@ theorem plainCrossLabelsSome_wpD (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XP
   | _ :: _, (_, Js), p, hp => by
     cases hp with
     | head =>
-      refine ⟨Nat.le_refl _, fun _ _ _ _ _ _ _ _ _ hJ => hJ,
+      refine ⟨Nat.le_refl _, fun _ _ _ hJ => hJ,
         fun _ _ _ _ _ _ _ he => by cases he⟩
     | tail _ hp' => exact plainCrossLabelsSome_wpD Γ Q X ρ next Js p hp'
 
@@ -182,17 +182,23 @@ theorem rewriteCrossTail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         cases bv with
         | false => exact ihe he_s hGs hDs next ρ F hG hF hD hval m (hw.2 hbv)
         | true => exact iht ht_s hGs hDs next ρ F hG hF hD hval m (hw.1 hbv)
-  | @jump _ _ _ l₂ _ _ _ hj hargs =>
-    intro G_s D_s e_s hwf_s _ hDs next ρ F hG hF hD hval m hw
+  | @jump _ _ _ l₂ _ args₂ _ hj hargs =>
+    intro G_s D_s e_s hwf_s hGs hDs next ρ F hG hF hD hval m hw
     cases hwf_s with
-    | @jump _ _ _ ls _ _ _ hj_s _ =>
+    | @jump _ _ _ ls _ args_s _ hj_s hargs_s =>
       obtain ⟨r, hr, hvals⟩ := trel_resolveBoolArgs_opt_vals hF hG hargs
       unfold validateCrossTail at hval
+      dsimp only at hval
       simp only [Bool.and_eq_true] at hval
       obtain ⟨hb_eq, hr_eq⟩ := hDs _ hj_s
       obtain ⟨_, htgt, _⟩ := hD _ hj
-      have hjl := htgt ρ next (hb_eq ▸ decide_eq_true_eq.mp hval.1) (fun _ _ => rfl) F
-        (hr_eq ▸ hval.2) hF (vals r) m (by simpa [wp, hvals] using hw)
+      have hsh := trel_toPVals_resolveBoolArgs_shape hGs F hargs_s
+      have himp : factsImpliedAtJump l₂.target.baseD F (resolveBoolArgs F args₂)
+          l₂.target.reqFacts = true := by
+        rw [← hb_eq, ← hr_eq, ← factsImpliedAtJump_shape_eq _ F hsh]
+        exact hval.2
+      have hF_tgt := factsImpliedAtJump_opt_sound hF hG hargs himp
+      have hjl := htgt (vals r) (hvals ▸ hF_tgt) m (by simpa [wp, hvals] using hw)
       unfold rewriteCrossTail
       rw [hr]
       cases hout : l₂.target.out <;> rw [hout] at hjl
@@ -336,9 +342,7 @@ theorem rewriteCrossInlineHead_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
 def crossSrcCont (Γ : Env) {rs ts : List Ty} (Q : Post rs) (X : XPost)
     (ρ₀ : PEnv) (_next₀ : Nat) (l : CrossLabel Val Cont rs ts) : Cont ts :=
   fun xs m =>
-    (∀ (ρ' : PEnv) (next' : Nat), l.target.baseD ≤ next' →
-      (∀ k, k < l.target.baseD → ρ' k = ρ₀ k) →
-      ∀ (F : List BoolFact), factsSubset l.target.reqFacts F = true → FactsOk ρ' next' F →
+    (FactsOk (PEnv.updTup ρ₀ l.target.baseD xs) (l.target.baseD + ts.length) l.target.reqFacts →
       match l.target.out with | some jl => jl xs m | none => False) ∧
     (∀ (F_jmp : List BoolFact) (next_jmp : Nat) (ρ_jmp : PEnv)
         (a₀ : Tup (PVal (CTOptV Val)) ts) (e_out : Expr Val Cont rs),
@@ -386,8 +390,7 @@ theorem crossSrcConts_wpD (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
   | _ :: _, (l, ls), hbase, p, hp => by
     cases hp with
     | head =>
-      refine ⟨hbase _ List.mem_cons_self, fun ρ' next' hle hag F hsub hF xs m hJ =>
-          hJ.1 ρ' next' hle hag F hsub hF,
+      refine ⟨hbase _ List.mem_cons_self, fun xs hF m hJ => hJ.1 hF,
         fun F_jmp next_jmp ρ_jmp a₀ e_out xs m he hle hag hF hG hJ =>
           hJ.2 F_jmp next_jmp ρ_jmp a₀ e_out he hle hag hF hG⟩
     | tail _ hp' =>
@@ -404,8 +407,8 @@ theorem crossSrcConts_noInl_wpD (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPo
   | _ :: _, (l₁, ls₁), (l₂, ls₂), hno, ⟨ht, hts⟩, hbase, p, hp => by
     cases hp with
     | head =>
-      refine ⟨hbase _ List.mem_cons_self, fun ρ' next' hle hag F hsub hF xs m hJ =>
-          by rw [ht]; exact hJ.1 ρ' next' (ht ▸ hle) (ht ▸ hag) F (ht ▸ hsub) hF,
+      refine ⟨hbase _ List.mem_cons_self, fun xs hF m hJ =>
+          by rw [ht]; exact hJ.1 (ht ▸ hF),
         fun F_jmp next_jmp ρ_jmp a₀ e_out _ _ he => by
           have hnone : l₁.inline? F_jmp next_jmp a₀ = none := hno .here F_jmp next_jmp a₀
           rw [hnone] at he; cases he⟩
@@ -503,54 +506,38 @@ private theorem crossSrcConts_closed_targets {Γ : Env} {rs : List Ty} {Q : Post
     (lsNo lsBody : Tup (CrossLabel Val Cont rs) sig) →
     CrossTargetsEq lsNo lsBody →
     lsNo = buildCrossTargets next bfs Js_out →
-    bfs.all (fun fs => fs.all (boolFactScoped next)) = true →
     validateCrossPlanB next bfs pbs bk = true →
     Closed Γ Q X (rewriteCrossPlanB next bfs pbs b₂) Js_out →
-    (∀ {ts} (i : Member ts sig) pb fs (xs : Tup Val ts) (ρ' : PEnv) (next' : Nat)
-        (F' : List BoolFact),
-      next ≤ next' → (∀ k, k < next → ρ' k = ρ_grp k) →
-      factsSubset fs F' = true → FactsOk ρ' next' F' →
-      (∀ f ∈ fs, boolFactScoped next f = true) →
+    (∀ {ts} (i : Member ts sig) pb fs (xs : Tup Val ts),
+      FactsOk (PEnv.updTup ρ_grp next xs) (next + ts.length) fs →
       validateCrossPlan (next + ts.length) fs pb
         (bk.get i (freshPVals ts (noneOptTup ts) next)) = true →
       ∀ m, wp Γ Q X (b₃.get i xs) m →
       wp Γ Q X
         (rewriteCrossPlan (next + ts.length) fs pb (b₂.get i (freshOptPVals ts xs next))) m) →
-    ∀ {ts} (i : Member ts sig) xs (ρ' : PEnv) (next' : Nat) (F' : List BoolFact) m,
-      (lsBody.get i).target.baseD ≤ next' →
-      (∀ k, k < (lsBody.get i).target.baseD → ρ' k = ρ_grp k) →
-      factsSubset (lsBody.get i).target.reqFacts F' = true →
-      FactsOk ρ' next' F' →
+    ∀ {ts} (i : Member ts sig) xs m,
+      FactsOk (PEnv.updTup ρ_grp (lsBody.get i).target.baseD xs)
+        ((lsBody.get i).target.baseD + ts.length) (lsBody.get i).target.reqFacts →
       wp Γ Q X (b₃.get i xs) m →
       match (lsBody.get i).target.out with | some jl => jl xs m | none => False
-  | _, _, [], .nil, .nil, .nil, (), (), (), _, _, _, _, _, _, _, i => nomatch i
-  | _, .nil, _ :: _, .cons _ _, .cons _ _, .cons _ _, _, _, _, _, _, _, hval, _, _, _, _ => by
+  | _, _, [], .nil, .nil, .nil, (), (), (), _, _, _, _, _, _, i => nomatch i
+  | _, .nil, _ :: _, .cons _ _, .cons _ _, .cons _ _, _, _, _, _, _, hval, _, _, _, _ => by
     simp [validateCrossPlanB] at hval
   | bfs, .cons pb pbs, ts :: _, .cons _ bk', .cons _ b₂', .cons _ b₃', (J_out, Js_out),
-      (lno, lsNo), (lb, lsBody), ⟨hteq, hteqs⟩, hbt, hsc, hval, hcl, hblk, _, i => by
+      (lno, lsNo), (lb, lsBody), ⟨hteq, hteqs⟩, hbt, hval, hcl, hblk, _, i => by
     simp only [buildCrossTargets, Prod.mk.injEq] at hbt
     rcases hbt with ⟨rfl, hls⟩
     simp only [validateCrossPlanB, Bool.and_eq_true] at hval
-    have hsc_head : ∀ f ∈ bfs.headD [], boolFactScoped next f = true := by
-      cases bfs with
-      | nil => intro _ hf; cases hf
-      | cons fs bfs' =>
-        simp only [List.all_cons, Bool.and_eq_true] at hsc
-        exact fun f hf => List.all_eq_true.1 hsc.1 f hf
-    have hsc_tail : bfs.tail.all (fun fs => fs.all (boolFactScoped next)) = true := by
-      cases bfs with
-      | nil => rfl
-      | cons fs bfs' => simp only [List.all_cons, Bool.and_eq_true] at hsc; exact hsc.2
     cases i with
     | here =>
-      intro xs ρ' next' F' m hle hag hsub hF hw3
-      simp only [Tup.get] at hle hag hsub ⊢
-      rw [← hteq] at hle hag hsub ⊢
-      have hw2 := hblk .here pb (bfs.headD []) xs ρ' next' F' hle hag hsub hF hsc_head hval.1 m hw3
+      intro xs m hF hw3
+      simp only [Tup.get] at hF ⊢
+      rw [← hteq] at hF ⊢
+      have hw2 := hblk .here pb (bfs.headD []) xs hF hval.1 m hw3
       exact hcl.1 xs m hw2
     | there i' =>
       exact crossSrcConts_closed_targets next ρ_grp bfs.tail pbs bk' b₂' b₃' Js_out lsNo lsBody
-        hteqs hls hsc_tail hval.2 hcl.2 (fun j => hblk (.there j)) i'
+        hteqs hls hval.2 hcl.2 (fun j => hblk (.there j)) i'
 
 private theorem pValShapeEq_trel_refl {V : Ty → Type} :
     {ts : List Ty} → (a : Tup (PVal V) ts) → TRel (fun _ => PValShapeEq) a a
@@ -734,21 +721,27 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
             | false => exact ihe he_k he_s hGk hDk hGs hDs next ρ F pe hG hF hD hval m (hw.2 hbv)
             | true => exact iht ht_k ht_s hGk hDk hGs hDs next ρ F pt hG hF hD hval m (hw.1 hbv)
         | _ => cases hval
-  | @jump _ _ _ l₂ _ args₁ _ hj hargs =>
+  | @jump _ _ _ l₂ _ args₂ _ hj hargs =>
     intro Gk Dk ek hwk _ _ _ _ hGk hDk _ _ next ρ F plan hG hF hD hval m hw
     cases hwk with
-    | @jump _ _ _ lk _ _ _ hj_k hargs_k =>
+    | @jump _ _ _ lk _ args_k _ hj_k hargs_k =>
       cases plan with
       | jump tryInl =>
         obtain ⟨r, hr, hvals⟩ := trel_resolveBoolArgs_opt_vals hF hG hargs
+        have hsh := trel_toPVals_resolveBoolArgs_shape hGk F hargs_k
         have hsub_base : ∀ (hb : lk.target.baseD ≤ next ∧
-              factsSubset lk.target.reqFacts F = true),
+              factsImpliedAtJump lk.target.baseD F (resolveBoolArgs F args_k)
+                lk.target.reqFacts = true),
             match l₂.target.out with | some jl => jl (vals r) m | none => False := by
           intro hb
           obtain ⟨hb_eq, hr_eq⟩ := hDk.1 _ hj_k
           obtain ⟨_, htgt, _⟩ := hD _ hj
-          exact htgt ρ next (hb_eq ▸ hb.1) (fun _ _ => rfl) F (hr_eq ▸ hb.2) hF
-            (vals r) m (by simpa [wp, hvals] using hw)
+          have himp : factsImpliedAtJump l₂.target.baseD F (resolveBoolArgs F args₂)
+              l₂.target.reqFacts = true := by
+            rw [← hb_eq, ← hr_eq, ← factsImpliedAtJump_shape_eq _ F hsh]
+            exact hb.2
+          have hF_tgt := factsImpliedAtJump_opt_sound hF hG hargs himp
+          exact htgt (vals r) (hvals ▸ hF_tgt) m (by simpa [wp, hvals] using hw)
         unfold validateCrossPlan at hval
         unfold rewriteCrossPlan
         cases tryInl
@@ -760,7 +753,7 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           · cases hjl
           · exact hjl
         · dsimp only at hval ⊢
-          have his := hDk.2 _ hj_k F next _ _ (trel_toPVals_resolveBoolArgs_shape hGk F hargs_k)
+          have his := hDk.2 _ hj_k F next _ _ hsh
           cases hk_inl : lk.inline? F next _ <;>
             cases h2_inl : l₂.inline? F next _ <;>
             rw [hk_inl] at hval his <;> rw [h2_inl] at his
@@ -846,11 +839,11 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
             have hBaseEq := attachCrossInlines_base_eq next blkInl (b₂ lsNo₂) lsNo₂
               (buildCrossTargets_base_eq next blkFacts Js_out) i
             refine ⟨?_, fun F_jmp next_jmp ρ_jmp a₀ e_out he_out hle hag hF_jmp hGa₀ => ?_⟩
-            · exact fun ρ' next' hle' hag' F' hsub' hF' =>
+            · exact fun hF' =>
                 crossSrcConts_closed_targets next ρ blkFacts pbs (bk lsBodyk) (b₂ lsBody₂)
                   (b₃ Js_src) Js_out lsNo₂ lsBody₂
-                  (attachCrossInlines_targetsEq blkInl (b₂ lsNo₂) lsNo₂) rfl hsc hvalb hcl_out
-                  (fun i' pb fs xs' ρ'' next'' F'' hle'' hag'' hsub'' hF'' hsc'' hvb'' m'' hw'' =>
+                  (attachCrossInlines_targetsEq blkInl (b₂ lsNo₂) lsNo₂) rfl hvalb hcl_out
+                  (fun i' pb fs xs' hF'' hvb'' m'' hw'' =>
                     ihb lsBody₂ Js_src i' (freshOptPVals _ xs' next) xs'
                       ((hbk lsBodyk lsBody₂).get i' _ _) ((hbs lsBody_s lsBody₂).get i' _ _)
                       (PValShapeEq.append_tup hGk
@@ -858,14 +851,11 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
                       (hBodySim.append hDk)
                       (PValShapeEq.append_tup hGs
                         (freshPVals_shape (toOptTup xs') (toOptTup xs') next))
-                      (hBodySelf.append hDs) (next + _) (PEnv.updTup ρ'' next xs') fs pb
-                      ((hG.mono (Nat.le_refl _) (fun k hk => hag'' k hk)).freshOptPVals xs')
-                      ((factsSubset_sound hsub'' hF'').of_agree hle'' (Nat.le_add_right _ _)
-                          (fun _ hk => PEnv.updTup_lt ρ'' xs' hk) hsc'')
-                      ((hD_body.mono (Nat.le_refl _) (fun k hk => hag'' k hk)).mono
-                          (Nat.le_add_right _ _) (fun _ hk => PEnv.updTup_lt ρ'' xs' hk))
+                      (hBodySelf.append hDs) (next + _) (PEnv.updTup ρ next xs') fs pb
+                      (hG.freshOptPVals xs') hF''
+                      (hD_body.mono (Nat.le_add_right _ _) (fun _ hk => PEnv.updTup_lt ρ xs' hk))
                       hvb'' m'' hw'')
-                  i xs ρ' next' F' m' (hBaseEq ▸ hle') (hBaseEq ▸ hag') hsub' hF' hw_src
+                  i xs m' hF' hw_src
             · obtain ⟨hval_inl, rfl⟩ := attachCrossInlines_get_inline_some blkInl (b₂ lsNo₂) lsNo₂
                 i F_jmp next_jmp a₀ e_out
                 (buildCrossTargets_noInl_get next blkFacts Js_out i F_jmp next_jmp a₀) he_out
