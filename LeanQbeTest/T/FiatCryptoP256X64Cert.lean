@@ -1,6 +1,7 @@
 module
 
 import LeanQbe.T.Amd64.Native.Realize
+import LeanQbe.T.Amd64.Native.RealizeElab
 import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 import LeanQbe.T.Amd64.SemExt
@@ -15,6 +16,7 @@ import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.MainHints
 meta import Lean
 meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Native.RealizeElab
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.FiatCrypto.P256ADX
 meta import LeanQbe.T.Examples.FiatCrypto.P256Cert
@@ -42,34 +44,28 @@ open LeanQbe.T.Examples.FiatCrypto.P256ADX LeanQbe.T.Examples.FiatCrypto.P256Cer
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.Native
 
-/-! ## 1. Closed x86-64 `Realization byteSem p256Unit` (`p256_mul_limbs`, `p256_sqr_limbs`) -/
+/-! ## 1. Standalone C-ABI `p256Mod` Cert (`p256_mul`, `p256_sqr`) & `p256Unit` Realization -/
 
 open scoped LeanQbe.T in
-linked_seg_cert! p256X64Cert
-  x64Target x64Layout x64LegalTarget x64LabelClean p256Unit.mod
-  (hints := live) (chunkSize := 1)
+linked_seg_cert! p256CabiX64Cert
+  x64Target x64Layout x64LegalTarget x64LabelClean p256Mod
+  (hints := live) (chunkSize := 1) (compileExt := true)
 
-open LeanQbe.T.Amd64.AsmV2.ImageCheck in
-x64_native_image p256X64Img := p256X64Cert.code
-  exports ["p256_mul_limbs", "p256_sqr_limbs"]
+private def p256LimbsMod : Module := ⟨[p256MulLimbsFn, p256SqrLimbsFn], [], []⟩
 
-private theorem p256X64_abiClean : abiClean p256X64Cert.code = true := by
-  t_kernel_rfl
+open scoped LeanQbe.T in
+linked_seg_cert! p256LimbsX64Cert
+  x64Target x64Layout x64LegalTarget x64LabelClean p256LimbsMod
+  (hints := live) (ext := p256CabiX64Cert.exportedExt) (chunkSize := 1)
 
-private theorem p256X64_noBareRelLabel :
-    ∀ base : Int64, base.toUInt64.toNat + p256X64Img.text.size < 2 ^ 64 →
-      noBareRelLabelProg (p256X64Img.hostOf base).prog = true := by
-  intro base hfit
-  change noBareRelLabelProg (x64V2HostOfCheck p256X64Img.check base).prog = true
-  rw [(checkImage_loaded p256X64Img.check base hfit).1]
-  t_kernel_rfl
+/-- Closed x86-64 certificate for `p256Unit.mod`, reusing `p256CabiX64Cert` for `p256_mul` and
+`p256_sqr` and appending only the two limb-wrapper chunks. -/
+noncomputable def p256X64Cert :
+    LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean p256Unit.mod [] [] 0 2048 :=
+  p256CabiX64Cert.append p256LimbsX64Cert rfl (by t_kernel_rfl)
 
-/-- Closed host-free x86-64 realization of `p256Unit` (`0` build hypotheses, `<= std3`). -/
-noncomputable def p256X64Real : Realization byteSem p256Unit :=
-  realizeLinked p256Unit p256X64Cert (by decide)
-    p256X64Img ["p256_mul_limbs", "p256_sqr_limbs"]
-    (ImageOk.of_checkValidNat p256X64Img.valid)
-    p256X64Img.hostOf p256X64Img.loaded p256X64_abiClean p256X64_noBareRelLabel
+qbe_realize p256Unit exports ["p256_mul_limbs", "p256_sqr_limbs"]
+  (name := p256X64) (cert := p256X64Cert)
 
 theorem p256Mul_x64_spec :
     p256X64Img.Spec byteSem p256MulDom "p256_mul_limbs" p256MulAbi p256MulPost :=
@@ -99,12 +95,7 @@ theorem p256Sqr_x64_exists_returns (a : Nat) :
       p256SqrProc.Returns ins obs ∧ p256SqrPost ins obs :=
   p256X64Real.exists_returns (P := p256SqrProc) (by decide) (p256SqrDom_sized32 a)
 
-/-! ## 2. Standalone C-ABI `p256Mod` Cert (`p256_mul`, `p256_sqr`), DOIT Audit & `.s` Emitter -/
-
-open scoped LeanQbe.T in
-linked_seg_cert! p256CabiX64Cert
-  x64Target x64Layout x64LegalTarget x64LabelClean p256Mod
-  (hints := live) (chunkSize := 1)
+/-! ## 2. Standalone C-ABI `p256Mod` Image (`p256_mul`, `p256_sqr`), DOIT Audit & `.s` Emitter -/
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck in
 x64_native_image p256CabiX64Img := p256CabiX64Cert.code
@@ -133,9 +124,31 @@ def emitX64P256Asm : Except String String := do
   let code ← compile x64Target.toIsa x64LegalTarget p256Mod.fns hs
   pure (emitX64DebugAsm p256Mod.fns code (some hs))
 
-/-! ## 3. Strict `<= std3` Axiom Assertions -/
+/-! ## 3. Auto-Materialization & Strict `<= std3` Axiom Assertions -/
 
+section MetaChecks
+meta section
+open Lean Elab Command Meta
+#eval show MetaM Unit from do
+  let env ← getEnv
+  -- Confirm `p256CabiX64Cert` auto-materialized raw PHOAS into private `compile := false`
+  -- `TFlatFn`s and triggered auto-staging via `umulw`/`addc` count threshold.
+  let autoDef := Lean.mkPrivateName env (``p256CabiX64Cert ++ `aux ++ `autoFlat ++ `flat ++ `f0)
+  if !env.contains autoDef then
+    throwError "expected auto-materialized private TFlatFn '{autoDef}'"
+  if !Lean.isNoncomputable env autoDef then
+    throwError "expected auto-materialized TFlatFn '{autoDef}' to be noncomputable"
+  let stagedEf := Lean.mkPrivateName env (``p256CabiX64Cert ++ `aux ++ `c0 ++ `s_ef)
+  if !env.contains stagedEf then
+    throwError "expected auto-staged pass def '{stagedEf}' on p256_mul"
+end
+end MetaChecks
+
+#assert_std3 p256CabiX64Cert
+#assert_std3 p256X64Cert
 #assert_std3 p256X64Real
+#assert_std3 p256X64_abiClean
+#assert_std3 p256X64_noBareRelLabel
 #assert_std3 p256Mul_x64_spec
 #assert_std3 p256Sqr_x64_spec
 #assert_std3 p256Mul_x64_consistent
