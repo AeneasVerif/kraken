@@ -88,13 +88,14 @@ meta def addrCallFn : Fn :=
     .load i64 (.var p1) fun x =>
     .ret (.var x, ())⟩
 
-/-- Unaligned (`+4` for `i64`), negative (`sub 8`), and out-of-range (`4096 * 8`) offsets must NOT
-be elided on Arm64 (would force `.X16` literal-pool `ldr =...` fallback inside `armSetupAddr`). -/
+/-- Unaligned outside `LDUR` (`+260` for `i64`), negative outside `LDUR` (`sub 264`), and
+out-of-range (`4096 * 8`) offsets must NOT be elided on Arm64 (would force `.X16` fallback inside
+`armSetupAddr`). Small negative/unaligned offsets in `-256..255` are elided via `LDUR`/`STUR`. -/
 meta def addrSkipArm64Fn : Fn :=
   ⟨"addrSkipArm64", [i64], [i64], fun _ _ (p, ()) =>
-    .let_ (op2 (.add i64) (.var p) (.imm 4)) fun (pUnalign, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.imm 260)) fun (pUnalign, ()) =>
     .load i64 (.var pUnalign) fun a =>
-    .let_ (op2 (.sub i64) (.var p) (.imm 8)) fun (pNeg, ()) =>
+    .let_ (op2 (.sub i64) (.var p) (.imm 264)) fun (pNeg, ()) =>
     .load i32 (.var pNeg) fun b =>
     .let_ (op2 (.add i64) (.var p) (.imm (BitVec.ofNat 64 (4096 * 8)))) fun (pOor, ()) =>
     .load i64 (.var pOor) fun c =>

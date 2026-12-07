@@ -184,6 +184,42 @@ def armMovImmI (d : XReg) (c : BitVec 64) : List Instr :=
               [armMovnI d k1 sh1, armMovkI d (k2 ^^^ 0xFFFF) sh2]
             | _ => [armIselLdrPoolBvI d c]
 
+/-- 3-chunk 64-bit constant materialization (`MOVZ+MOVK+MOVK` or `MOVN+MOVK+MOVK`),
+avoiding literal-pool `LDR` when `c` or `~~~c` has 3 non-zero 16-bit chunks.
+Staged for 2-line wiring into `armMovImmI` once `A1-FRAME` releases `IselPairLemmas{3,5}`. -/
+def armMovImm3Chunk? (d : XReg) (c : BitVec 64) : Option (List Instr) :=
+  match armNonZeroChunks c with
+  | [(k1, sh1), (k2, sh2), (k3, sh3)] =>
+    some [armMovzI d k1 sh1, armMovkI d k2 sh2, armMovkI d k3 sh3]
+  | _ => match armNonZeroChunks (~~~c) with
+    | [(k1, sh1), (k2, sh2), (k3, sh3)] =>
+      some [armMovnI d k1 sh1, armMovkI d (k2 ^^^ 0xFFFF) sh2, armMovkI d (k3 ^^^ 0xFFFF) sh3]
+    | _ => none
+
+/-- Extended 64-bit constant materialization (`armMovImmI` + 3-chunk `MOVZ/MOVN+MOVK+MOVK`),
+falling back to literal-pool `LDR` only for 4-chunk non-bitmask constants. -/
+def armMovImm3I (d : XReg) (c : BitVec 64) : List Instr :=
+  if c == 0#64 then [armMovzI d 0 .LSL0]
+  else if c == ~~~0#64 then [armMovnI d 0 .LSL0]
+  else match armNonZeroChunks c with
+    | [(k, sh)] => [armMovzI d k sh]
+    | _ => match armNonZeroChunks (~~~c) with
+      | [(k, sh)] => [armMovnI d k sh]
+      | _ =>
+        if armIsValidLogicalImm .W64 c then
+          [armIselInsI
+            (.ORR_i (.low (.reg d) .W64) (xzr .W64) (.int64 (Int64.ofBitVec c)))]
+        else match armNonZeroChunks c with
+          | [(k1, sh1), (k2, sh2)] => [armMovzI d k1 sh1, armMovkI d k2 sh2]
+          | [(k1, sh1), (k2, sh2), (k3, sh3)] =>
+            [armMovzI d k1 sh1, armMovkI d k2 sh2, armMovkI d k3 sh3]
+          | _ => match armNonZeroChunks (~~~c) with
+            | [(k1, sh1), (k2, sh2)] =>
+              [armMovnI d k1 sh1, armMovkI d (k2 ^^^ 0xFFFF) sh2]
+            | [(k1, sh1), (k2, sh2), (k3, sh3)] =>
+              [armMovnI d k1 sh1, armMovkI d (k2 ^^^ 0xFFFF) sh2, armMovkI d (k3 ^^^ 0xFFFF) sh3]
+            | _ => [armIselLdrPoolBvI d c]
+
 /-- Drop scratch-constant cache entries whose register appears in `gClob`. -/
 def armKillScr (gClob : List Reg) (scr : List (Reg × BitVec 64)) : List (Reg × BitVec 64) :=
   scr.filter fun (r, _) => !gClob.contains r
@@ -307,6 +343,20 @@ def armJcc (c : ArmCond) (l : Sym) : List Directive :=
 def armFitsScaledOff (scale : Nat) (disp : Int64) : Bool :=
   Nat.ble disp.toBitVec.toNat (4095 * scale) && (disp.toBitVec.toNat % scale == 0)
 
+/-- True iff `disp` fits as a 9-bit signed unscaled offset (`[-256, 255]`) for `LDUR`/`STUR`. -/
+def armFitsUnscaledOff (disp : Int64) : Bool :=
+  decide (-256 ≤ disp.toInt ∧ disp.toInt ≤ 255)
+
+/-- Return an `UnscaledAddrExpr` when `addr` is an unindexed immediate offset that does not fit
+a scaled unsigned offset at `scale` but fits `LDUR`/`STUR` (`[-256, 255]`). -/
+def armUnscaledAddr? (scale : Nat) (addr : AddrExpr) : Option UnscaledAddrExpr :=
+  match addr.off with
+  | .imm { imm := .int64 disp, index := none } =>
+    if !armFitsScaledOff scale disp && armFitsUnscaledOff disp then
+      some { base := addr.base, imm := .int64 disp }
+    else none
+  | _ => none
+
 /-- True iff `[rb, ri, sc, disp]` lowers via `armSetupAddrIns` using at most `.X16`. -/
 def armAddrIdxValid (scale : Nat) (sc : AddrScale) (disp : Int64) : Bool :=
   (disp != 0 && armFitsScaledOff scale disp) ||
@@ -351,7 +401,8 @@ def armSetupAddrScr2 (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg))
     (c, atReg .X16, scr', none)
   | .baseDisp (.reg rb) disp =>
     if disp == 0 then ([], atReg rb, scr, sa)
-    else if armFitsScaledOff scale disp then ([], armAtDisp rb disp, scr, sa)
+    else if armFitsScaledOff scale disp || armFitsUnscaledOff disp then
+      ([], armAtDisp rb disp, scr, sa)
     else
       let (c, scr') := armMovImmScr scr .X16 disp.toBitVec
       (c, armAtIdx rb .X16, scr', none)
@@ -405,22 +456,48 @@ def armMemScale : Ty → Option Nat
   | .bits 64 => some 8
   | _ => none
 
-/-- Single load `Instr` from effective address `addr` into `x_d`/`w_d`. -/
+/-- Single load `Instr` from effective address `addr` into `x_d`/`w_d` (selecting `LDUR*` for
+unscaled signed offsets in `[-256, 255]`). -/
 def armLoadDirI (t : Ty) (d : XReg) (addr : AddrExpr) : Option Instr :=
   match t with
-  | .bool | .bits 8 => some (armIselInsI (.LDRB (zr d .W32) addr))
-  | .bits 16 => some (armIselInsI (.LDRH (zr d .W32) addr))
-  | .bits 32 => some (armIselInsI (w := .W32) (.LDR (zr d .W32) (.addr addr)))
-  | .bits 64 => some (armIselInsI (w := .W64) (.LDR (zr d .W64) (.addr addr)))
+  | .bool | .bits 8 =>
+    match armUnscaledAddr? 1 addr with
+    | some u => some (armIselInsI (.LDURB (zr d .W32) u))
+    | none => some (armIselInsI (.LDRB (zr d .W32) addr))
+  | .bits 16 =>
+    match armUnscaledAddr? 2 addr with
+    | some u => some (armIselInsI (.LDURH (zr d .W32) u))
+    | none => some (armIselInsI (.LDRH (zr d .W32) addr))
+  | .bits 32 =>
+    match armUnscaledAddr? 4 addr with
+    | some u => some (armIselInsI (w := .W32) (.LDUR (zr d .W32) u))
+    | none => some (armIselInsI (w := .W32) (.LDR (zr d .W32) (.addr addr)))
+  | .bits 64 =>
+    match armUnscaledAddr? 8 addr with
+    | some u => some (armIselInsI (w := .W64) (.LDUR (zr d .W64) u))
+    | none => some (armIselInsI (w := .W64) (.LDR (zr d .W64) (.addr addr)))
   | _ => none
 
-/-- Single store `Instr` from `x_s`/`w_s` (or `xzr`/`wzr`) to effective address `addr`. -/
+/-- Single store `Instr` from `x_s`/`w_s` (or `xzr`/`wzr`) to effective address `addr` (selecting
+`STUR*` for unscaled signed offsets in `[-256, 255]`). -/
 def armStoreDirI (t : Ty) (s : XRegOrXzr) (addr : AddrExpr) : Option Instr :=
   match t with
-  | .bool | .bits 8 => some (armIselInsI (.STRB (.low s .W32) addr))
-  | .bits 16 => some (armIselInsI (.STRH (.low s .W32) addr))
-  | .bits 32 => some (armIselInsI (w := .W32) (.STR (.low s .W32) addr))
-  | .bits 64 => some (armIselInsI (w := .W64) (.STR (.low s .W64) addr))
+  | .bool | .bits 8 =>
+    match armUnscaledAddr? 1 addr with
+    | some u => some (armIselInsI (.STURB (.low s .W32) u))
+    | none => some (armIselInsI (.STRB (.low s .W32) addr))
+  | .bits 16 =>
+    match armUnscaledAddr? 2 addr with
+    | some u => some (armIselInsI (.STURH (.low s .W32) u))
+    | none => some (armIselInsI (.STRH (.low s .W32) addr))
+  | .bits 32 =>
+    match armUnscaledAddr? 4 addr with
+    | some u => some (armIselInsI (w := .W32) (.STUR (.low s .W32) u))
+    | none => some (armIselInsI (w := .W32) (.STR (.low s .W32) addr))
+  | .bits 64 =>
+    match armUnscaledAddr? 8 addr with
+    | some u => some (armIselInsI (w := .W64) (.STUR (.low s .W64) u))
+    | none => some (armIselInsI (w := .W64) (.STR (.low s .W64) addr))
   | _ => none
 
 /-- Address validity gate for AArch64 scalar loads/stores at byte access size `scale`. -/
@@ -429,12 +506,22 @@ def armAddrValid (scale : Nat) : AddrArg Reg → Bool
   | .baseIdxDisp .. => false
   | _ => true
 
-/-- Single sign-extending load `Instr` (`ldrsb`/`ldrsh`/`ldrsw`) into 64-bit `x_d`. -/
+/-- Single sign-extending load `Instr` (`ldrsb`/`ldrsh`/`ldrsw`, or `ldursb`/`ldursh`/`ldursw`
+for unscaled signed offsets in `[-256, 255]`) into 64-bit `x_d`. -/
 def armLoadSextDirI (m : Nat) (d : XReg) (addr : AddrExpr) : Option Instr :=
   match m with
-  | 8 => some (armIselInsI (w := .W64) (.LDRSB (zr d .W64) addr))
-  | 16 => some (armIselInsI (w := .W64) (.LDRSH (zr d .W64) addr))
-  | 32 => some (armIselInsI (w := .W64) (.LDRSW (zr d .W64) (.addr addr)))
+  | 8 =>
+    match armUnscaledAddr? 1 addr with
+    | some u => some (armIselInsI (w := .W64) (.LDURSB (zr d .W64) u))
+    | none => some (armIselInsI (w := .W64) (.LDRSB (zr d .W64) addr))
+  | 16 =>
+    match armUnscaledAddr? 2 addr with
+    | some u => some (armIselInsI (w := .W64) (.LDURSH (zr d .W64) u))
+    | none => some (armIselInsI (w := .W64) (.LDRSH (zr d .W64) addr))
+  | 32 =>
+    match armUnscaledAddr? 4 addr with
+    | some u => some (armIselInsI (w := .W64) (.LDURSW (zr d .W64) u))
+    | none => some (armIselInsI (w := .W64) (.LDRSW (zr d .W64) (.addr addr)))
   | _ => none
 
 /-- Shared tail builder for `armLoadSextIns` and `armLoadSextZextIdxIns`. -/
@@ -885,7 +972,17 @@ def armPow2Shift? {n : Nat} (c : BitVec n) : Option Nat :=
 def armPow2Plus1Shift? {n : Nat} (c : BitVec n) : Option Nat :=
   (List.range n).tail.find? fun k => c == (1#n <<< k) + 1#n
 
-/-- Scratch-aware `armMulRegImmIns` avoiding `MADD` for `0`, `1`, `-1`, `2^k`, and `2^k + 1`. -/
+/-- Shift-add pair `(kAdd, kShl)` for `c ∈ {6, 10, 12}` (`c == ((1 <<< kAdd) + 1) <<< kShl`),
+lowering `r * c` to `add d, r, r, lsl #kAdd; lsl d, d, #kShl` with zero scratch clobber. -/
+def armMulShiftAdd? {n : Nat} (c : BitVec n) : Option (Nat × Nat) :=
+  if n < 4 then none
+  else if c == 6#n then some (1, 1)
+  else if c == 10#n then some (2, 1)
+  else if c == 12#n then some (1, 2)
+  else none
+
+/-- Scratch-aware `armMulRegImmIns` avoiding `MADD` for `0`, `1`, `-1`, `2^k`, `2^k + 1`,
+and shift-add constants `6`, `10`, `12`. -/
 def armMulRegImmScrIns (scr : List (Reg × BitVec 64)) {n : Nat} (w : RegWidth) (d r : XReg)
     (imm : BitVec n) : List Instr × List (Reg × BitVec 64) :=
   if imm == 0#n then (armMovImmI d 0#64, scr)
@@ -899,9 +996,15 @@ def armMulRegImmScrIns (scr : List (Reg × BitVec 64)) {n : Nat} (w : RegWidth) 
       | some k =>
         ([armIselInsI (.ADD_s (zr d w) (zr r w)
             { reg := zr r w, amount := Int64.ofNat k, shift := .LSL })], scr)
-      | none =>
-        let (ci, scr') := armMovImmScr scr .X17 (imm.setWidth 64)
-        (ci ++ [armBinDirI .mul w d r .X17], scr')
+      | none => match armMulShiftAdd? imm with
+        | some (kAdd, kShl) =>
+          ([armIselInsI (.ADD_s (zr d w) (zr r w)
+              { reg := zr r w, amount := Int64.ofNat kAdd, shift := .LSL }),
+            armIselInsI (.UBFM (zr d w) (zr d w)
+              ((w.bits - kShl) % w.bits) (w.bits - 1 - kShl))], scr)
+        | none =>
+          let (ci, scr') := armMovImmScr scr .X17 (imm.setWidth 64)
+          (ci ++ [armBinDirI .mul w d r .X17], scr')
 
 def armMulRegImmIns {n : Nat} (w : RegWidth) (d r : XReg) (imm : BitVec n) : List Instr :=
   (armMulRegImmScrIns [] w d r imm).1

@@ -42,6 +42,18 @@ def armCcmpImm5? {n : Nat} (w : RegWidth) (rx : XReg) (imm : BitVec n)
     some (armIselInsI (.CCMN_imm (zr rx w) (-imm).toNat nzcv ccExec.toKraken))
   else none
 
+/-- Emit `CCMP`/`CCMN` against immediate `imm`: single-instruction `CCMP_imm`/`CCMN_imm`
+when `|imm| ≤ 31`, or materialize `imm` into scratch `.X17` (preserving live NZCV flags)
+followed by `CCMP_reg` when `|imm| > 31`. -/
+def armCcmpImmIns? {n : Nat} (w : RegWidth) (rx : XReg) (imm : BitVec n)
+    (nzcv : Nat) (ccExec : ArmCond) : Option (List Instr) :=
+  match armCcmpImm5? w rx imm nzcv ccExec with
+  | some ins => some [ins]
+  | none =>
+    if rx == .X17 then none
+    else some (armMovImmI .X17 (imm.setWidth 64) ++
+      [armIselInsI (.CCMP_reg (zr rx w) (zr .X17 w) nzcv ccExec.toKraken)])
+
 /-- Conditional compare `CCMP`/`CCMN` (`Instr` builder) at widths `32` and `64`. -/
 def armCcmpIns (prevCond : ArmCond) (isOr : Bool) (co : CmpOp) (n : Nat)
     (pa pb : PArg Reg Empty ArmCond (.bits n)) : Option (ArmCond × List Instr × FlagMask) :=
@@ -57,11 +69,11 @@ def armCcmpIns (prevCond : ArmCond) (isOr : Bool) (co : CmpOp) (n : Nat)
     | .gpr (.reg ra), .imm cb =>
       let dstCond := armCmpCond co
       let nzcv := if isOr then armNzcvTrue dstCond else armNzcvFalse dstCond
-      (armCcmpImm5? w ra cb nzcv ccExec).map fun ins => (dstCond, [ins], maskNZCV)
+      (armCcmpImmIns? w ra cb nzcv ccExec).map fun ins => (dstCond, ins, maskNZCV)
     | .imm ca, .gpr (.reg rb) =>
       let dstCond := armCmpCond co.swap
       let nzcv := if isOr then armNzcvTrue dstCond else armNzcvFalse dstCond
-      (armCcmpImm5? w rb ca nzcv ccExec).map fun ins => (dstCond, [ins], maskNZCV)
+      (armCcmpImmIns? w rb ca nzcv ccExec).map fun ins => (dstCond, ins, maskNZCV)
     | _, _ => none
 
 /-- Conditional compare `CCMP`/`CCMN` returning clean directives and `maskNZCV`. -/

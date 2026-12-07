@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Arm64.IselPairLemmas
+public import LeanQbe.T.Arm64.IselCorePure
 
 /-!
 # Arm64 Pairing Pure-Code Proofs, Target Assembly & `lowerFn_pair_correct` (`IselPairLemmas3`)
@@ -334,29 +335,18 @@ theorem armSetupAddrZextScr2_pure {scr : List (Reg × BitVec 64)}
 
 theorem armLoadDirI_pure {t : Ty} {d : XReg} {addr : AddrExpr} {ins : Instr}
     (ha : isPureAddrExpr addr = true) (h : armLoadDirI t d addr = some ins) :
-    isPureInstr ins = true := by
-  cases t with
-  | bool => cases h; exact ha
-  | bits w =>
-    dsimp only [armLoadDirI] at h
-    split at h <;> cases h <;> simp [isPureInstr, isPureOp, isPureAddrOrLit, ha]
-  | _ => cases h
+    isPureInstr ins = true :=
+  armLoadDirI_isPure ha h
 
 theorem armStoreDirI_pure {t : Ty} {s : XRegOrXzr} {addr : AddrExpr} {ins : Instr}
     (ha : isPureAddrExpr addr = true) (h : armStoreDirI t s addr = some ins) :
-    isPureInstr ins = true := by
-  cases t with
-  | bool => cases h; exact ha
-  | bits w =>
-    dsimp only [armStoreDirI] at h
-    split at h <;> cases h <;> simp [isPureInstr, isPureOp, ha]
-  | _ => cases h
+    isPureInstr ins = true :=
+  armStoreDirI_isPure ha h
 
 theorem armLoadSextDirI_pure {m : Nat} {d : XReg} {addr : AddrExpr} {ins : Instr}
     (ha : isPureAddrExpr addr = true) (h : armLoadSextDirI m d addr = some ins) :
-    isPureInstr ins = true := by
-  dsimp only [armLoadSextDirI] at h
-  split at h <;> cases h <;> simp [isPureInstr, isPureOp, isPureAddrOrLit, ha]
+    isPureInstr ins = true :=
+  armLoadSextDirI_isPure ha h
 
 /-! ### `pure_instr` / `pure_ins_raw` / `pure_ins` Automation -/
 
@@ -940,11 +930,14 @@ theorem armShiftCmp_pureB {o w ra rb sh n lhsShift pd c cl}
 theorem armCcmp_pureB {prevCond isOr co n pa pb dstCond c cl}
     (h : armCcmp prevCond isOr co n pa pb = some (dstCond, c, cl)) : PureB c := by
   rcases Option.map_eq_some_iff.mp h with ⟨⟨_, ci, _⟩, h1, h2⟩
-  cases h2; refine PureIns.emitClean (n := 1) ?_
+  cases h2; refine PureIns.emitClean (n := 3) ?_
   dsimp only [armCcmpIns] at h1; split at h1; · cases h1
   cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
   all_goals try cases ‹Reg›
   all_goals try cases ‹Reg›
+  all_goals try (
+    rcases Option.map_eq_some_iff.mp h1 with ⟨_, hm, heq⟩
+    cases heq; exact armCcmpImmIns?_isPure hm)
   all_goals pure_ins h1
 
 theorem armSelectNeg_pureB {n pc rx negFirst rd c cl}

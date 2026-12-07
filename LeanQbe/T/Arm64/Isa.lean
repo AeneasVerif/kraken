@@ -20,11 +20,13 @@ namespace LeanQbe.T.Arm64
 
 open LeanQbe.T
 
-/-- True iff `armLoad`/`armStore` encodes `[base + disp]` as one scaled unsigned offset without
-literal-pool `.X16` fallback. -/
+/-- True iff `armLoad`/`armStore` encodes `[base + disp]` as one scaled unsigned (`LDR`/`STR`)
+or unscaled signed (`LDUR`/`STUR`, `-256..255`) offset without `.X16` fallback. -/
 def armSupportsAddrDisp (t : Ty) (d : BitVec 64) : Bool :=
   match armMemScale t with
-  | some sc => armFitsScaledOff sc (Int64.ofBitVec d)
+  | some sc =>
+    let disp := Int64.ofBitVec d
+    armFitsScaledOff sc disp || armFitsUnscaledOff disp
   | none => false
 
 /-- True iff `armLoad`/`armStore` encodes `[base + idx*scale + disp]` using `armSetupAddrIns`

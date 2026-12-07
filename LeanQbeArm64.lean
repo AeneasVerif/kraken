@@ -323,6 +323,7 @@ public import LeanQbe.T.Arm64.IselBitfieldLemmas
 public import LeanQbe.T.Arm64.IselCcmp
 public import LeanQbe.T.Arm64.IselCcmpLemmas
 public import LeanQbe.T.Arm64.IselCore
+public import LeanQbe.T.Arm64.IselCorePure
 public import LeanQbe.T.Arm64.IselExtOps
 public import LeanQbe.T.Arm64.IselExtOpsLemmas
 public import LeanQbe.T.Arm64.IselFlagHooks
