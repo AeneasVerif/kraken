@@ -18,7 +18,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-FI_BIN="$ROOT/.lake/build/bin/fastinterp_bench"
+FI_BIN="${FI_BIN:-$ROOT/.lake/build/bin/fastinterp_bench}"
+LQBE_BIN="${LQBE_BIN:-$ROOT/.lake/build/bin/leanqbe}"
 AB_PY="$ROOT/bench/fastinterp/ab_robust.py"
 MEM_MAX="${FI_BENCH_MEM:-16G}"
 WORK_MIB="${FI_BENCH_WORK_MIB:-4}"
@@ -29,6 +30,8 @@ ROUNDS="${FI_BENCH_ROUNDS:-5}"
 ROUNDS_SET=0
 ALIGN_NORM="${FI_BENCH_ALIGN_NORM:-0}"
 CPU_SPEC="${FI_BENCH_CPU:-auto}"
+INL_POLICY="${LQBE_INLINE_POLICY:-generic}"
+KISSAT_INL="${LQBE_KISSAT_INLINE:-pgo}"
 PIN_ENABLE=1
 NATIVE_ONLY=0
 ONLY_CSV="all"
@@ -93,9 +96,20 @@ while [ "$#" -gt 0 ]; do
       KEEP_DIR="$2"
       shift 2
       ;;
+    --inline-policy)
+      [ "$#" -ge 2 ] || { echo "ERROR: --inline-policy requires <generic|const40>" >&2; exit 2; }
+      INL_POLICY="$2"
+      shift 2
+      ;;
+    --kissat-inline)
+      [ "$#" -ge 2 ] || { echo "ERROR: --kissat-inline requires <pgo|generic>" >&2; exit 2; }
+      KISSAT_INL="$2"
+      shift 2
+      ;;
     -h|--help)
       echo "usage: $0 [--reps <R>] [--rounds <N>] [--align-norm <0|5|6>] [--native-only]"
-      echo "          [--only <csv>] [--cpu <id|auto> | --no-pin] [--save <path>]"
+      echo "          [--only <csv>] [--cpu <id|auto> | --no-pin] [--inline-policy <generic|const40>]"
+      echo "          [--kissat-inline <pgo|generic>] [--save <path>] [--keep-dir <dir>]"
       exit 0
       ;;
     *)
@@ -153,7 +167,7 @@ if [ "$NEED_BUILD" -eq 1 ]; then
   bash "$ROOT/scripts/beam_bounded.sh" stop >/dev/null 2>&1 || true
   env -u C_INCLUDE_PATH -u CPATH bash "$ROOT/scripts/build_bounded.sh" \
     -j "${FI_BUILD_JOBS:-4}" -m "${FI_BUILD_MEM:-20G}" -t 1200 --wfail \
-    "${REQ_MODS[@]}"
+    +LeanQbe.T.InlinePlan "${REQ_MODS[@]}"
 fi
 
 pick_idle_cpu() {
@@ -313,7 +327,7 @@ want_suite cec && timeout 60 "$CC" "${DRV_CFLAGS[@]}" -DBENCH_CEC "$DRV" \
   -o "$TMP/bin/cec_c"
 
 echo ""
-echo "== 2. Emitting & linking LeanQbe x86-64 native binaries for selected suites =="
+echo "== 2. Emitting & linking LeanQbe x86-64 native binaries (policy=$INL_POLICY, kissat=$KISSAT_INL) =="
 python3 -B - "$ONLY_CSV" "$TMP/EmitAllX64.lean" "$TMP/ClosureProbe.lean" <<'PY'
 import pathlib, sys
 
@@ -325,6 +339,7 @@ def want(s: str) -> bool:
 imports = [
     "import LeanQbe.T.Notation",
     "import LeanQbe.T.MainInline",
+    "import LeanQbe.T.InlinePlan",
     "import LeanQbe.T.Driver",
     "import LeanQbe.T.Amd64.Isa",
     "import LeanQbe.T.Amd64.PrintATTAlign",
@@ -350,12 +365,12 @@ if want("collatz"):
       }
     }
   }""")
-    stmts.append('  emitOne "collatz" (({ fns := [collatzCheckFn, collatzSweepFn] } : Module).optInline).fns s!"{outDir}/collatz_qbe.s"')
+    stmts.append('  emitOne "collatz" (applyC0Inl pol { fns := [collatzCheckFn, collatzSweepFn] }).fns s!"{outDir}/collatz_qbe.s"')
 
 if want("lrat"):
     imports.append("import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module")
     opens.append("open LeanQbe.T.Examples.LratBytes")
-    stmts.append('  emitOne "lrat" (lratBytesModule.optInlinePolicy InlinePolicy.b5).fns s!"{outDir}/lrat_qbe.s"')
+    stmts.append('  emitOne "lrat" (if pol == "const40" then (lratBytesModule.optInlinePolicy InlinePolicy.b5).fns else (applyC0Inl pol lratBytesModule).fns) s!"{outDir}/lrat_qbe.s"')
 
 if want("uf"):
     imports.append("import LeanQbe.T.Examples.UnionFindProg")
@@ -441,27 +456,27 @@ private def ufBenchRunFn : Fn :=
 if want("bignum"):
     imports.extend(["import LeanQbe.T.LeanLCNF.LcnfC0Full", "import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass"])
     opens.extend(["open LeanQbe.T.LeanLCNF", "open LeanQbe.T.Examples.FastInterp"])
-    stmts.append('  emitOne "bignum" (bignumFiMod.optInline).fns s!"{outDir}/bignum_qbe.s"')
+    stmts.append('  emitOne "bignum" (applyC0Inl pol bignumFiMod).fns s!"{outDir}/bignum_qbe.s"')
 
 if want("arisca"):
     imports.extend(["import LeanQbe.T.Examples.Arisca.Src.Module", "import LeanQbe.T.Examples.FastInterp.AriscaFi"])
     opens.extend(["open LeanQbe.T.Examples.Arisca.Src.Module", "open LeanQbe.T.Examples.FastInterp"])
-    stmts.append('  emitOne "arisca" (ariscaFiMod.optInline).fns s!"{outDir}/arisca_qbe.s"')
+    stmts.append('  emitOne "arisca" (applyC0Inl pol ariscaFiMod).fns s!"{outDir}/arisca_qbe.s"')
 
 if want("bitblast") or want("cec"):
     imports.extend(["import LeanQbe.T.Examples.Bitblast.Src.Full", "import LeanQbe.T.Examples.FastInterp.BvFi"])
     opens.extend(["open LeanQbe.T.Examples.Bitblast.Src.Full", "open LeanQbe.T.Examples.FastInterp"])
-    stmts.append('  emitOne "bitblast" ((bitblastModule.optInline).fns ++ [bv_solve_fi]) s!"{outDir}/bitblast_qbe.s"')
+    stmts.append('  emitOne "bitblast" (if pol == "const40" then ((bitblastModule.optInline).fns ++ [bv_solve_fi]) else (applyC0Inl pol { bitblastModule with fns := bitblastModule.fns ++ [bv_solve_fi] }).fns) s!"{outDir}/bitblast_qbe.s"')
 
 if want("cec"):
     imports.extend(["import LeanQbe.T.Examples.Cec.Src.Module", "import LeanQbe.T.Examples.FastInterp.CecFi"])
     opens.extend(["open LeanQbe.T.Examples.Cec.Src.Module", "open LeanQbe.T.Examples.FastInterp"])
-    stmts.append('  emitOne "cec" ((cecCoreModule.optInline).fns ++ [cec_check_fi]) s!"{outDir}/cec_qbe.s"')
+    stmts.append('  emitOne "cec" (if pol == "const40" then ((cecCoreModule.optInline).fns ++ [cec_check_fi]) else (applyC0Inl pol { cecCoreModule with fns := cecCoreModule.fns ++ [cec_check_fi] }).fns) s!"{outDir}/cec_qbe.s"')
 
 if want("kissat") or want("bitblast") or want("cec"):
     imports.extend(["import LeanQbe.T.Examples.Kissat.Src.Full", "import LeanQbe.T.Examples.Kissat.Src.InlPolicy"])
     opens.extend(["open LeanQbe.T.Examples.Kissat.Src.Full", "open LeanQbe.T.Examples.Kissat.Src.InlPolicy"])
-    stmts.append('  emitOne "kissat" (kissatModule.optInlinePolicy kissatInlPolicy).fns s!"{outDir}/kissat_qbe.s"')
+    stmts.append('  emitOne "kissat" (if kPol == "generic" then kissatModule.optInlineGeneric.fns else (kissatModule.optInlinePolicy kissatInlPolicy).fns) s!"{outDir}/kissat_qbe.s"')
 
 imports_dedup = list(dict.fromkeys(imports))
 opens_dedup = list(dict.fromkeys(opens))
@@ -483,8 +498,12 @@ private def emitOne (tag : String) (fns : List Fn) (outPath : String) : IO Unit 
   IO.FS.writeFile outPath (Driver.emitAsm (fun c => toATTAligned c ++ "\\n") fns dirs)
   IO.println s!"  emitted {tag} ({fns.length} fns) in {(← IO.monoMsNow) - t0} ms"
 
+private def applyC0Inl (pol : String) (M : Module) : Module :=
+  if pol == "const40" then M.optInline else M.optInlineGeneric
+
 def main (args : List String) : IO Unit := do
-  let [outDir] := args | throw (IO.userError "usage: EmitAllX64 <out_dir>")""",
+  let [outDir, pol, kPol] := args
+    | throw (IO.userError "usage: EmitAllX64 <out_dir> <generic|const40> <pgo|generic>")""",
     *stmts,
     "",
 ])
@@ -531,7 +550,7 @@ while IFS= read -r m; do
         emit_objs+=("$KIR/$p.c.o.export")
       else
         ko="$TMP/emit_obj/$(echo "$m" | tr . _).o"
-        timeout 120 leanc -c -O2 -DLEAN_EXPORTING "$KIR/$p.c" -o "$ko"
+        timeout 120 leanc -c -O0 -DLEAN_EXPORTING "$KIR/$p.c" -o "$ko"
         emit_objs+=("$ko")
       fi
       ;;
@@ -541,7 +560,7 @@ done <"$TMP/closure.txt"
 timeout 120 lake env lean -R "$TMP" -c "$TMP/emit_obj/EmitAllX64.c" "$TMP/EmitAllX64.lean"
 timeout 120 leanc -c -O2 "$TMP/emit_obj/EmitAllX64.c" -o "$TMP/emit_obj/EmitAllX64.o"
 timeout 120 leanc -o "$TMP/bin/EmitAllX64" "${emit_objs[@]}" "$TMP/emit_obj/EmitAllX64.o"
-timeout 180 "$TMP/bin/EmitAllX64" "$TMP/qbe_asm"
+timeout 180 "$TMP/bin/EmitAllX64" "$TMP/qbe_asm" "$INL_POLICY" "$KISSAT_INL"
 
 if [ "$ALIGN_NORM" -gt 0 ]; then
   echo "  normalizing loop-header alignment to .p2align ${ALIGN_NORM} via ab_robust.py"

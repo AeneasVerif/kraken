@@ -86,7 +86,7 @@ signatures, `externs`, `exits`, `sigs`, and `namesNodup`. -/
     List SigEntry → List Fn → List Fn → InlPlan
   | _, _, [] => []
   | seenSigs, cands, fn :: rest =>
-      let candsFn := selectCandsForCaller policy cands fn
+      let candsFn := selectCandsForCallerWithSites policy siteCounts cands fn
       let callerCalls :=
         exprCallSites [] (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as))
       let chosen := (candsFn.filter fun c => lookupCallSite callerCalls c.name > 0).map Fn.name
@@ -111,5 +111,13 @@ decisions on `M` (used by the untrusted oracle to preserve asm-SHA parity). -/
   let loopCounts := if policy.requireLoopSite then fnsLoopCallSites M.fns else []
   policyToInlPlanAux policy siteCounts loopCounts
     (M.externs.map Extern.sig) M.exits [] [] M.fns
+
+/-- Compute the `W6-E` generic cost-model `InlPlan` on `M` (`0` per-symbol tables). -/
+@[expose] def genericInlPlan (M : Module) (cm : InlineCostModel := {}) : InlPlan :=
+  policyToInlPlan (InlinePolicy.generic cm) M
+
+/-- Run verified generic cost-model inlining + AST renormalization on `M`. -/
+@[expose] def Module.optInlineGeneric (M : Module) (cm : InlineCostModel := {}) : Module :=
+  M.optInlinePolicy (InlinePolicy.generic cm)
 
 end LeanQbe.T
