@@ -1218,8 +1218,12 @@ public import LeanQbe.T.Examples.Sundance.Src.Cnf
 public import LeanQbe.T.Examples.Sundance.Src.DtQuant
 public import LeanQbe.T.Examples.Sundance.Src.Egraph
 public import LeanQbe.T.Examples.Sundance.Src.Ematch
+public import LeanQbe.T.Examples.Sundance.Src.FarkasEmit
 public import LeanQbe.T.Examples.Sundance.Src.Header
 public import LeanQbe.T.Examples.Sundance.Src.KissatBridge
+public import LeanQbe.T.Examples.Sundance.Src.LiraBb
+public import LeanQbe.T.Examples.Sundance.Src.LiraTableau
+public import LeanQbe.T.Examples.Sundance.Src.LraSimplex
 public import LeanQbe.T.Examples.Sundance.Src.Parser
 public import LeanQbe.T.Examples.Sundance.Src.ProofForest
 public import LeanQbe.T.Examples.UnionFind
