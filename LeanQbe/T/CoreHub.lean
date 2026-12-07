@@ -88,6 +88,13 @@ public import LeanQbe.T.FoldLemmas
 public import LeanQbe.T.FoldLemmas0
 public import LeanQbe.T.FoldLemmas1
 public import LeanQbe.T.FoldSimpKit
+public import LeanQbe.T.Frontend.Hare.Lemmas
+public import LeanQbe.T.Frontend.Hare.Notation
+public import LeanQbe.T.Frontend.Hare.Ops
+public import LeanQbe.T.Frontend.Hare.Sem
+public import LeanQbe.T.Frontend.Hare.Syntax
+public import LeanQbe.T.Frontend.Hare.Types
+public import LeanQbe.T.Frontend.Hare.Wf
 public import LeanQbe.T.GroupLfpLemmas
 public import LeanQbe.T.Gvn
 public import LeanQbe.T.GvnLemmas

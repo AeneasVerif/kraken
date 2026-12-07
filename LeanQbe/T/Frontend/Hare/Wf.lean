@@ -1,0 +1,906 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Frontend.Hare.Syntax
+
+/-!
+# Relational PHOAS Well-Formedness & Simulation (`Hare.Wf`)
+
+Provides two complementary zero-axiom relational parametricity relations for Hare Core PHOAS:
+
+1. **Context-based well-formedness (`Expr.Wf`, `Func.Wf`, `Module.Wf`, `ClosedModule.Wf`):**
+   Mirrors `LeanQbe.T.Wf` and `Quartz.Wf`, tracking paired contexts `(Gv, Gl, Gf)` and
+   enforcing label isolation (`Gl = []`) inside `defer_` cleanups so deferred expressions
+   cannot escape to outer labels. Supports context weakening (`Expr.Wf.mono`) and directly
+   feeds `LeanQbe.T.Fn.Wf` proofs in the upcoming `Hare → LeanQbe.T` compiler.
+2. **Relation-based simulation (`Expr.Sim`, `Module.Sim`):**
+   Generalizes `WordLoop.Body.Sim` across arbitrary `(RV, RL, RF)` value/label/function
+   relations — directly used by `Hare.Wp.mono`, `Hare.Wp.frame`, and upcoming compiler
+   correctness (`compileHare_wp` where `RV` is `ValRel`, `RL` is `LabelRel`, `RF` is `FnRel`).
+3. **Universal bridge (`Expr.Wf.toSim`, `Func.Wf.toSim`, `ClosedModule.Wf.toSim`):**
+   Every closed `Func.Wf` / `ClosedModule.Wf` proof automatically yields `Expr.Sim` /
+   `Module.Sim` for any `(RV, RL, RF)`.
+4. **`hare_wf` tactic macro:** syntax-directed solver for `Expr.Wf`, `Func.Wf`, and
+   `ClosedModule.Wf` goals.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Frontend.Hare
+
+@[expose] public section
+
+open LeanQbe.T (Ctx Member Tup TRel)
+
+/-! ## 1. Paired PHOAS Contexts -/
+
+/-- Paired PHOAS variable context. -/
+abbrev VarCtx (V₁ V₂ : HareTy → Type) : Type := Ctx V₁ V₂
+
+/-- Paired PHOAS label context. -/
+abbrev LblCtx (L₁ L₂ : HareTy → Type) : Type := Ctx L₁ L₂
+
+/-- Paired PHOAS function context. -/
+abbrev FnCtx (F₁ F₂ : List HareTy → HareTy → Type) : Type :=
+  List ((sig : FnSig) × F₁ sig.1 sig.2 × F₂ sig.1 sig.2)
+
+/-! ## 2. Context-Based Relational Well-Formedness (`Expr.Wf`, `Module.Wf`) -/
+
+section WfDefs
+variable {V₁ V₂ : HareTy → Type} {L₁ L₂ : HareTy → Type}
+  {F₁ F₂ : List HareTy → HareTy → Type}
+
+mutual
+  /-- Context-based relational parametricity on `Expr`.
+  Enforces `Gl = []` on `defer_` cleanups so deferred expressions cannot jump to outer labels. -/
+  inductive Expr.Wf : {retTy t : HareTy} →
+      VarCtx V₁ V₂ → LblCtx L₁ L₂ → FnCtx F₁ F₂ →
+      Expr V₁ L₁ F₁ retTy t → Expr V₂ L₂ F₂ retTy t → Prop where
+    | var {retTy t Gv Gl Gf} {x₁ : V₁ t} {x₂ : V₂ t} :
+        ⟨t, x₁, x₂⟩ ∈ Gv →
+        Expr.Wf (retTy := retTy) Gv Gl Gf (.var x₁) (.var x₂)
+    | const {retTy t Gv Gl Gf} (v : Val t) :
+        Expr.Wf (retTy := retTy) Gv Gl Gf (.const v) (.const v)
+    | unop {retTy a b Gv Gl Gf} (op : UnOp a b) {e₁ e₂} :
+        Expr.Wf (retTy := retTy) Gv Gl Gf e₁ e₂ →
+        Expr.Wf Gv Gl Gf (.unop op e₁) (.unop op e₂)
+    | binop {retTy a b c Gv Gl Gf} (op : BinOp a b c) {l₁ l₂ r₁ r₂} :
+        Expr.Wf (retTy := retTy) Gv Gl Gf l₁ l₂ →
+        Expr.Wf (retTy := retTy) Gv Gl Gf r₁ r₂ →
+        Expr.Wf Gv Gl Gf (.binop op l₁ r₁) (.binop op l₂ r₂)
+    | cast {retTy a b Gv Gl Gf} (op : CastOp a b) {e₁ e₂} :
+        Expr.Wf (retTy := retTy) Gv Gl Gf e₁ e₂ →
+        Expr.Wf Gv Gl Gf (.cast op e₁) (.cast op e₂)
+    | isType {retTy t ts Gv Gl Gf} (m : Member t ts) {e₁ e₂} :
+        Expr.Wf (retTy := retTy) Gv Gl Gf e₁ e₂ →
+        Expr.Wf Gv Gl Gf (.isType m e₁) (.isType m e₂)
+    | isNull {retTy t Gv Gl Gf} {e₁ e₂} :
+        Expr.Wf (retTy := retTy) (t := .nullablePtr t) Gv Gl Gf e₁ e₂ →
+        Expr.Wf Gv Gl Gf (.isNull e₁) (.isNull e₂)
+    | mkTuple {retTy ts Gv Gl Gf} {es₁ es₂} :
+        ExprList.Wf (retTy := retTy) (ts := ts) Gv Gl Gf es₁ es₂ →
+        Expr.Wf Gv Gl Gf (.mkTuple es₁) (.mkTuple es₂)
+    | projTuple {retTy ts t Gv Gl Gf} (m : Member t ts) {e₁ e₂} :
+        Expr.Wf (retTy := retTy) Gv Gl Gf e₁ e₂ →
+        Expr.Wf Gv Gl Gf (.projTuple m e₁) (.projTuple m e₂)
+    | mkStruct {retTy Gv Gl Gf} (name : String) (packed : Bool) {fs} {es₁ es₂} :
+        ExprFields.Wf (retTy := retTy) (fs := fs) Gv Gl Gf es₁ es₂ →
+        Expr.Wf Gv Gl Gf (.mkStruct name packed es₁) (.mkStruct name packed es₂)
+    | projStruct {retTy name packed fs nm t Gv Gl Gf} (m : Member (nm, t) fs) {e₁ e₂} :
+        Expr.Wf (retTy := retTy) (t := .struct name packed fs) Gv Gl Gf e₁ e₂ →
+        Expr.Wf Gv Gl Gf (.projStruct m e₁) (.projStruct m e₂)
+    | mkSlice {retTy t Gv Gl Gf} {d₁ d₂ l₁ l₂ c₁ c₂} :
+        Expr.Wf (retTy := retTy) (t := .nullablePtr t) Gv Gl Gf d₁ d₂ →
+        Expr.Wf (retTy := retTy) Gv Gl Gf l₁ l₂ →
+        Expr.Wf (retTy := retTy) Gv Gl Gf c₁ c₂ →
+        Expr.Wf Gv Gl Gf (.mkSlice d₁ l₁ c₁) (.mkSlice d₂ l₂ c₂)
+    | sliceLen {retTy t Gv Gl Gf} {e₁ e₂} :
+        Expr.Wf (retTy := retTy) (t := .slice t) Gv Gl Gf e₁ e₂ →
+        Expr.Wf Gv Gl Gf (.sliceLen e₁) (.sliceLen e₂)
+    | sliceCap {retTy t Gv Gl Gf} {e₁ e₂} :
+        Expr.Wf (retTy := retTy) (t := .slice t) Gv Gl Gf e₁ e₂ →
+        Expr.Wf Gv Gl Gf (.sliceCap e₁) (.sliceCap e₂)
+    | sliceData {retTy t Gv Gl Gf} {e₁ e₂} :
+        Expr.Wf (retTy := retTy) (t := .slice t) Gv Gl Gf e₁ e₂ →
+        Expr.Wf Gv Gl Gf (.sliceData e₁) (.sliceData e₂)
+    | deref {retTy t Gv Gl Gf} {p₁ p₂} :
+        Expr.Wf (retTy := retTy) (t := .ptr t) Gv Gl Gf p₁ p₂ →
+        Expr.Wf Gv Gl Gf (.deref p₁) (.deref p₂)
+    | store {retTy t Gv Gl Gf} {p₁ p₂ v₁ v₂} :
+        Expr.Wf (retTy := retTy) (t := .ptr t) Gv Gl Gf p₁ p₂ →
+        Expr.Wf (retTy := retTy) (t := t) Gv Gl Gf v₁ v₂ →
+        Expr.Wf Gv Gl Gf (.store p₁ v₁) (.store p₂ v₂)
+    | sliceIndex {retTy t Gv Gl Gf} {s₁ s₂ i₁ i₂} :
+        Expr.Wf (retTy := retTy) (t := .slice t) Gv Gl Gf s₁ s₂ →
+        Expr.Wf (retTy := retTy) Gv Gl Gf i₁ i₂ →
+        Expr.Wf Gv Gl Gf (.sliceIndex s₁ i₁) (.sliceIndex s₂ i₂)
+    | sliceStore {retTy t Gv Gl Gf} {s₁ s₂ i₁ i₂ v₁ v₂} :
+        Expr.Wf (retTy := retTy) (t := .slice t) Gv Gl Gf s₁ s₂ →
+        Expr.Wf (retTy := retTy) Gv Gl Gf i₁ i₂ →
+        Expr.Wf (retTy := retTy) (t := t) Gv Gl Gf v₁ v₂ →
+        Expr.Wf Gv Gl Gf (.sliceStore s₁ i₁ v₁) (.sliceStore s₂ i₂ v₂)
+    | subslice {retTy t Gv Gl Gf} {s₁ s₂ lo₁ lo₂ hi₁ hi₂} :
+        Expr.Wf (retTy := retTy) (t := .slice t) Gv Gl Gf s₁ s₂ →
+        Expr.Wf (retTy := retTy) Gv Gl Gf lo₁ lo₂ →
+        Expr.Wf (retTy := retTy) Gv Gl Gf hi₁ hi₂ →
+        Expr.Wf Gv Gl Gf (.subslice s₁ lo₁ hi₁) (.subslice s₂ lo₂ hi₂)
+    | let_ {retTy tx t Gv Gl Gf} {e₁ e₂} {k₁ : V₁ tx → Expr V₁ L₁ F₁ retTy t}
+        {k₂ : V₂ tx → Expr V₂ L₂ F₂ retTy t} :
+        Expr.Wf Gv Gl Gf e₁ e₂ →
+        (∀ x₁ x₂, Expr.Wf (⟨tx, x₁, x₂⟩ :: Gv) Gl Gf (k₁ x₁) (k₂ x₂)) →
+        Expr.Wf Gv Gl Gf (.let_ e₁ k₁) (.let_ e₂ k₂)
+    | if_ {retTy t Gv Gl Gf} {c₁ c₂ t₁ t₂ e₁ e₂} :
+        Expr.Wf (retTy := retTy) Gv Gl Gf c₁ c₂ →
+        Expr.Wf (retTy := retTy) (t := t) Gv Gl Gf t₁ t₂ →
+        Expr.Wf (retTy := retTy) (t := t) Gv Gl Gf e₁ e₂ →
+        Expr.Wf Gv Gl Gf (.if_ c₁ t₁ e₁) (.if_ c₂ t₂ e₂)
+    | switch_ {retTy scrutTy t Gv Gl Gf} {s₁ s₂ cs₁ cs₂} :
+        Expr.Wf (retTy := retTy) (t := scrutTy) Gv Gl Gf s₁ s₂ →
+        SwitchCases.Wf (retTy := retTy) (t := t) Gv Gl Gf cs₁ cs₂ →
+        Expr.Wf Gv Gl Gf (.switch_ s₁ cs₁) (.switch_ s₂ cs₂)
+    | match_ {retTy ts t Gv Gl Gf} {s₁ s₂ as₁ as₂} :
+        Expr.Wf (retTy := retTy) (t := .tagged ts) Gv Gl Gf s₁ s₂ →
+        MatchArms.Wf (retTy := retTy) (resTy := t) Gv Gl Gf as₁ as₂ →
+        Expr.Wf Gv Gl Gf (.match_ s₁ as₁) (.match_ s₂ as₂)
+    | matchNull {retTy u t Gv Gl Gf} {s₁ s₂ n₁ n₂}
+        {p₁ : V₁ (.ptr u) → Expr V₁ L₁ F₁ retTy t}
+        {p₂ : V₂ (.ptr u) → Expr V₂ L₂ F₂ retTy t} :
+        Expr.Wf (retTy := retTy) Gv Gl Gf s₁ s₂ →
+        Expr.Wf (retTy := retTy) Gv Gl Gf n₁ n₂ →
+        (∀ x₁ x₂, Expr.Wf (⟨.ptr u, x₁, x₂⟩ :: Gv) Gl Gf (p₁ x₁) (p₂ x₂)) →
+        Expr.Wf Gv Gl Gf (.matchNull s₁ n₁ p₁) (.matchNull s₂ n₂ p₂)
+    | block {retTy t Gv Gl Gf}
+        {b₁ : L₁ t → Expr V₁ L₁ F₁ retTy t} {b₂ : L₂ t → Expr V₂ L₂ F₂ retTy t} :
+        (∀ l₁ l₂, Expr.Wf Gv (⟨t, l₁, l₂⟩ :: Gl) Gf (b₁ l₁) (b₂ l₂)) →
+        Expr.Wf Gv Gl Gf (.block b₁) (.block b₂)
+    | loop {retTy st t Gv Gl Gf} {i₁ i₂}
+        {b₁ : L₁ st → L₁ t → V₁ st → Expr V₁ L₁ F₁ retTy st}
+        {b₂ : L₂ st → L₂ t → V₂ st → Expr V₂ L₂ F₂ retTy st} :
+        Expr.Wf Gv Gl Gf i₁ i₂ →
+        (∀ c₁ c₂ k₁ k₂ s₁ s₂,
+          Expr.Wf (⟨st, s₁, s₂⟩ :: Gv) (⟨st, c₁, c₂⟩ :: ⟨t, k₁, k₂⟩ :: Gl) Gf
+            (b₁ c₁ k₁ s₁) (b₂ c₂ k₂ s₂)) →
+        Expr.Wf Gv Gl Gf (.loop i₁ b₁) (.loop i₂ b₂)
+    | jump {retTy u t Gv Gl Gf} {l₁ : L₁ u} {l₂ : L₂ u} {e₁ e₂} :
+        ⟨u, l₁, l₂⟩ ∈ Gl →
+        Expr.Wf (retTy := retTy) Gv Gl Gf e₁ e₂ →
+        Expr.Wf (t := t) Gv Gl Gf (.jump l₁ e₁) (.jump l₂ e₂)
+    | ret {retTy t Gv Gl Gf} {e₁ e₂} :
+        Expr.Wf (retTy := retTy) Gv Gl Gf e₁ e₂ →
+        Expr.Wf (t := t) Gv Gl Gf (.ret e₁) (.ret e₂)
+    | abort {retTy t Gv Gl Gf} (reason : AbortReason) :
+        Expr.Wf (retTy := retTy) (t := t) Gv Gl Gf (.abort reason) (.abort reason)
+    | absurd {retTy t Gv Gl Gf} {e₁ e₂} :
+        Expr.Wf (retTy := retTy) Gv Gl Gf e₁ e₂ →
+        Expr.Wf (t := t) Gv Gl Gf (.absurd e₁) (.absurd e₂)
+    | defer_ {retTy t Gv Gl Gf} {c₁ c₂ b₁ b₂} :
+        Expr.Wf Gv ([] : LblCtx L₁ L₂) Gf c₁ c₂ →
+        Expr.Wf (retTy := retTy) (t := t) Gv Gl Gf b₁ b₂ →
+        Expr.Wf Gv Gl Gf (.defer_ c₁ b₁) (.defer_ c₂ b₂)
+    | call {retTy as r Gv Gl Gf} {f₁ : F₁ as r} {f₂ : F₂ as r} {es₁ es₂} :
+        ⟨(as, r), f₁, f₂⟩ ∈ Gf →
+        ExprList.Wf (retTy := retTy) Gv Gl Gf es₁ es₂ →
+        Expr.Wf Gv Gl Gf (.call f₁ es₁) (.call f₂ es₂)
+
+  /-- Context-based relational parametricity on `ExprList`. -/
+  inductive ExprList.Wf : {retTy : HareTy} → {ts : List HareTy} →
+      VarCtx V₁ V₂ → LblCtx L₁ L₂ → FnCtx F₁ F₂ →
+      ExprList V₁ L₁ F₁ retTy ts → ExprList V₂ L₂ F₂ retTy ts → Prop where
+    | nil {retTy Gv Gl Gf} : ExprList.Wf (retTy := retTy) Gv Gl Gf .nil .nil
+    | cons {retTy t ts Gv Gl Gf} {h₁ h₂ t₁ t₂} :
+        Expr.Wf (retTy := retTy) (t := t) Gv Gl Gf h₁ h₂ →
+        ExprList.Wf (retTy := retTy) (ts := ts) Gv Gl Gf t₁ t₂ →
+        ExprList.Wf Gv Gl Gf (.cons h₁ t₁) (.cons h₂ t₂)
+
+  /-- Context-based relational parametricity on `ExprFields`. -/
+  inductive ExprFields.Wf : {retTy : HareTy} → {fs : StructFields} →
+      VarCtx V₁ V₂ → LblCtx L₁ L₂ → FnCtx F₁ F₂ →
+      ExprFields V₁ L₁ F₁ retTy fs → ExprFields V₂ L₂ F₂ retTy fs → Prop where
+    | nil {retTy Gv Gl Gf} : ExprFields.Wf (retTy := retTy) Gv Gl Gf .nil .nil
+    | cons {retTy nm t fs Gv Gl Gf} {h₁ h₂ t₁ t₂} :
+        Expr.Wf (retTy := retTy) (t := t) Gv Gl Gf h₁ h₂ →
+        ExprFields.Wf (retTy := retTy) (fs := fs) Gv Gl Gf t₁ t₂ →
+        ExprFields.Wf (fs := (nm, t) :: fs) Gv Gl Gf (.cons h₁ t₁) (.cons h₂ t₂)
+
+  /-- Context-based relational parametricity on `MatchArms`. -/
+  inductive MatchArms.Wf : {retTy resTy : HareTy} → {ts : List HareTy} →
+      VarCtx V₁ V₂ → LblCtx L₁ L₂ → FnCtx F₁ F₂ →
+      MatchArms V₁ L₁ F₁ retTy resTy ts → MatchArms V₂ L₂ F₂ retTy resTy ts → Prop where
+    | nil {retTy resTy Gv Gl Gf} :
+        MatchArms.Wf (retTy := retTy) (resTy := resTy) Gv Gl Gf .nil .nil
+    | cons {retTy resTy t ts Gv Gl Gf}
+        {a₁ : V₁ t → Expr V₁ L₁ F₁ retTy resTy} {a₂ : V₂ t → Expr V₂ L₂ F₂ retTy resTy}
+        {r₁ r₂} :
+        (∀ x₁ x₂, Expr.Wf (⟨t, x₁, x₂⟩ :: Gv) Gl Gf (a₁ x₁) (a₂ x₂)) →
+        MatchArms.Wf (ts := ts) Gv Gl Gf r₁ r₂ →
+        MatchArms.Wf Gv Gl Gf (.cons a₁ r₁) (.cons a₂ r₂)
+
+  /-- Context-based relational parametricity on `SwitchCases`. -/
+  inductive SwitchCases.Wf : {retTy scrutTy t : HareTy} →
+      VarCtx V₁ V₂ → LblCtx L₁ L₂ → FnCtx F₁ F₂ →
+      SwitchCases V₁ L₁ F₁ retTy scrutTy t → SwitchCases V₂ L₂ F₂ retTy scrutTy t → Prop where
+    | default {retTy scrutTy t Gv Gl Gf} {b₁ b₂} :
+        Expr.Wf (retTy := retTy) (t := t) Gv Gl Gf b₁ b₂ →
+        SwitchCases.Wf (scrutTy := scrutTy) Gv Gl Gf (.default b₁) (.default b₂)
+    | case {retTy scrutTy t Gv Gl Gf} (pat : Val scrutTy) {b₁ b₂ r₁ r₂} :
+        Expr.Wf (retTy := retTy) (t := t) Gv Gl Gf b₁ b₂ →
+        SwitchCases.Wf Gv Gl Gf r₁ r₂ →
+        SwitchCases.Wf Gv Gl Gf (.case pat b₁ r₁) (.case pat b₂ r₂)
+end
+
+/-- Context-based relational parametricity on `Module`. -/
+inductive Module.Wf : {exports : List FnSig} → FnCtx F₁ F₂ →
+    Module V₁ L₁ F₁ exports → Module V₂ L₂ F₂ exports → Prop where
+  | letFn {exports as r Gf} (name : String)
+      {b₁ : Tup V₁ as → Expr V₁ L₁ F₁ r r} {b₂ : Tup V₂ as → Expr V₂ L₂ F₂ r r}
+      {k₁ : F₁ as r → Module V₁ L₁ F₁ exports} {k₂ : F₂ as r → Module V₂ L₂ F₂ exports} :
+      (∀ xs₁ xs₂, Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf (b₁ xs₁) (b₂ xs₂)) →
+      (∀ f₁ f₂, Module.Wf (⟨(as, r), f₁, f₂⟩ :: Gf) (k₁ f₁) (k₂ f₂)) →
+      Module.Wf Gf (.letFn name b₁ k₁) (.letFn name b₂ k₂)
+  | export_ {exports Gf} {fs₁ fs₂} :
+      TRel (fun sig f₁ f₂ => ⟨sig, f₁, f₂⟩ ∈ Gf) fs₁ fs₂ →
+      Module.Wf (exports := exports) Gf (.export_ fs₁) (.export_ fs₂)
+
+end WfDefs
+
+/-- Closed PHOAS well-formedness of a `Func`. -/
+def Func.Wf {as : List HareTy} {r : HareTy} (f : Func as r) : Prop :=
+  ∀ (V₁ V₂ : HareTy → Type) (L₁ L₂ : HareTy → Type) (F₁ F₂ : List HareTy → HareTy → Type)
+    (xs₁ : Tup V₁ as) (xs₂ : Tup V₂ as),
+    Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) ([] : FnCtx F₁ F₂)
+      (f V₁ L₁ F₁ xs₁) (f V₂ L₂ F₂ xs₂)
+
+/-- Closed PHOAS well-formedness of a `ClosedModule`. -/
+def ClosedModule.Wf {exports : List FnSig} (M : ClosedModule exports) : Prop :=
+  ∀ (V₁ V₂ : HareTy → Type) (L₁ L₂ : HareTy → Type) (F₁ F₂ : List HareTy → HareTy → Type),
+    Module.Wf ([] : FnCtx F₁ F₂) (M V₁ L₁ F₁) (M V₂ L₂ F₂)
+
+/-! ## 3. Relation-Based PHOAS Simulation (`Expr.Sim`, `Module.Sim`) -/
+
+section SimDefs
+variable {V₁ V₂ : HareTy → Type} {L₁ L₂ : HareTy → Type}
+  {F₁ F₂ : List HareTy → HareTy → Type}
+  (RV : ∀ t, V₁ t → V₂ t → Prop)
+  (RL : ∀ t, L₁ t → L₂ t → Prop)
+  (RF : ∀ as r, F₁ as r → F₂ as r → Prop)
+
+mutual
+  /-- Relation-based PHOAS simulation across arbitrary `(RV, RL, RF)` relations.
+  Directly consumed by `Wp.mono`, `Wp.frame`, and `Hare → LeanQbe.T` compiler soundness. -/
+  inductive Expr.Sim : {retTy t : HareTy} →
+      Expr V₁ L₁ F₁ retTy t → Expr V₂ L₂ F₂ retTy t → Prop where
+    | var {retTy t} {x₁ : V₁ t} {x₂ : V₂ t} :
+        RV t x₁ x₂ → Expr.Sim (retTy := retTy) (.var x₁) (.var x₂)
+    | const {retTy t} (v : Val t) :
+        Expr.Sim (retTy := retTy) (.const v) (.const v)
+    | unop {retTy a b} (op : UnOp a b) {e₁ e₂} :
+        Expr.Sim (retTy := retTy) e₁ e₂ → Expr.Sim (.unop op e₁) (.unop op e₂)
+    | binop {retTy a b c} (op : BinOp a b c) {l₁ l₂ r₁ r₂} :
+        Expr.Sim (retTy := retTy) l₁ l₂ → Expr.Sim (retTy := retTy) r₁ r₂ →
+        Expr.Sim (.binop op l₁ r₁) (.binop op l₂ r₂)
+    | cast {retTy a b} (op : CastOp a b) {e₁ e₂} :
+        Expr.Sim (retTy := retTy) e₁ e₂ → Expr.Sim (.cast op e₁) (.cast op e₂)
+    | isType {retTy t ts} (m : Member t ts) {e₁ e₂} :
+        Expr.Sim (retTy := retTy) e₁ e₂ → Expr.Sim (.isType m e₁) (.isType m e₂)
+    | isNull {retTy t} {e₁ e₂} :
+        Expr.Sim (retTy := retTy) (t := .nullablePtr t) e₁ e₂ →
+        Expr.Sim (.isNull e₁) (.isNull e₂)
+    | mkTuple {retTy ts} {es₁ es₂} :
+        ExprList.Sim (retTy := retTy) (ts := ts) es₁ es₂ →
+        Expr.Sim (.mkTuple es₁) (.mkTuple es₂)
+    | projTuple {retTy ts t} (m : Member t ts) {e₁ e₂} :
+        Expr.Sim (retTy := retTy) e₁ e₂ → Expr.Sim (.projTuple m e₁) (.projTuple m e₂)
+    | mkStruct {retTy} (name : String) (packed : Bool) {fs} {es₁ es₂} :
+        ExprFields.Sim (retTy := retTy) (fs := fs) es₁ es₂ →
+        Expr.Sim (.mkStruct name packed es₁) (.mkStruct name packed es₂)
+    | projStruct {retTy name packed fs nm t} (m : Member (nm, t) fs) {e₁ e₂} :
+        Expr.Sim (retTy := retTy) (t := .struct name packed fs) e₁ e₂ →
+        Expr.Sim (.projStruct m e₁) (.projStruct m e₂)
+    | mkSlice {retTy t} {d₁ d₂ l₁ l₂ c₁ c₂} :
+        Expr.Sim (retTy := retTy) (t := .nullablePtr t) d₁ d₂ →
+        Expr.Sim (retTy := retTy) l₁ l₂ → Expr.Sim (retTy := retTy) c₁ c₂ →
+        Expr.Sim (.mkSlice d₁ l₁ c₁) (.mkSlice d₂ l₂ c₂)
+    | sliceLen {retTy t} {e₁ e₂} :
+        Expr.Sim (retTy := retTy) (t := .slice t) e₁ e₂ → Expr.Sim (.sliceLen e₁) (.sliceLen e₂)
+    | sliceCap {retTy t} {e₁ e₂} :
+        Expr.Sim (retTy := retTy) (t := .slice t) e₁ e₂ → Expr.Sim (.sliceCap e₁) (.sliceCap e₂)
+    | sliceData {retTy t} {e₁ e₂} :
+        Expr.Sim (retTy := retTy) (t := .slice t) e₁ e₂ → Expr.Sim (.sliceData e₁) (.sliceData e₂)
+    | deref {retTy t} {p₁ p₂} :
+        Expr.Sim (retTy := retTy) (t := .ptr t) p₁ p₂ → Expr.Sim (.deref p₁) (.deref p₂)
+    | store {retTy t} {p₁ p₂ v₁ v₂} :
+        Expr.Sim (retTy := retTy) (t := .ptr t) p₁ p₂ →
+        Expr.Sim (retTy := retTy) (t := t) v₁ v₂ → Expr.Sim (.store p₁ v₁) (.store p₂ v₂)
+    | sliceIndex {retTy t} {s₁ s₂ i₁ i₂} :
+        Expr.Sim (retTy := retTy) (t := .slice t) s₁ s₂ →
+        Expr.Sim (retTy := retTy) i₁ i₂ → Expr.Sim (.sliceIndex s₁ i₁) (.sliceIndex s₂ i₂)
+    | sliceStore {retTy t} {s₁ s₂ i₁ i₂ v₁ v₂} :
+        Expr.Sim (retTy := retTy) (t := .slice t) s₁ s₂ →
+        Expr.Sim (retTy := retTy) i₁ i₂ →
+        Expr.Sim (retTy := retTy) (t := t) v₁ v₂ →
+        Expr.Sim (.sliceStore s₁ i₁ v₁) (.sliceStore s₂ i₂ v₂)
+    | subslice {retTy t} {s₁ s₂ lo₁ lo₂ hi₁ hi₂} :
+        Expr.Sim (retTy := retTy) (t := .slice t) s₁ s₂ →
+        Expr.Sim (retTy := retTy) lo₁ lo₂ → Expr.Sim (retTy := retTy) hi₁ hi₂ →
+        Expr.Sim (.subslice s₁ lo₁ hi₁) (.subslice s₂ lo₂ hi₂)
+    | let_ {retTy tx t} {e₁ e₂} {k₁ : V₁ tx → Expr V₁ L₁ F₁ retTy t}
+        {k₂ : V₂ tx → Expr V₂ L₂ F₂ retTy t} :
+        Expr.Sim e₁ e₂ →
+        (∀ x₁ x₂, RV tx x₁ x₂ → Expr.Sim (k₁ x₁) (k₂ x₂)) →
+        Expr.Sim (.let_ e₁ k₁) (.let_ e₂ k₂)
+    | if_ {retTy t} {c₁ c₂ t₁ t₂ e₁ e₂} :
+        Expr.Sim (retTy := retTy) c₁ c₂ →
+        Expr.Sim (retTy := retTy) (t := t) t₁ t₂ →
+        Expr.Sim (retTy := retTy) (t := t) e₁ e₂ →
+        Expr.Sim (.if_ c₁ t₁ e₁) (.if_ c₂ t₂ e₂)
+    | switch_ {retTy scrutTy t} {s₁ s₂ cs₁ cs₂} :
+        Expr.Sim (retTy := retTy) (t := scrutTy) s₁ s₂ →
+        SwitchCases.Sim (retTy := retTy) (t := t) cs₁ cs₂ →
+        Expr.Sim (.switch_ s₁ cs₁) (.switch_ s₂ cs₂)
+    | match_ {retTy ts t} {s₁ s₂ as₁ as₂} :
+        Expr.Sim (retTy := retTy) (t := .tagged ts) s₁ s₂ →
+        MatchArms.Sim (retTy := retTy) (resTy := t) as₁ as₂ →
+        Expr.Sim (.match_ s₁ as₁) (.match_ s₂ as₂)
+    | matchNull {retTy u t} {s₁ s₂ n₁ n₂}
+        {p₁ : V₁ (.ptr u) → Expr V₁ L₁ F₁ retTy t}
+        {p₂ : V₂ (.ptr u) → Expr V₂ L₂ F₂ retTy t} :
+        Expr.Sim (retTy := retTy) s₁ s₂ → Expr.Sim (retTy := retTy) n₁ n₂ →
+        (∀ x₁ x₂, RV (.ptr u) x₁ x₂ → Expr.Sim (p₁ x₁) (p₂ x₂)) →
+        Expr.Sim (.matchNull s₁ n₁ p₁) (.matchNull s₂ n₂ p₂)
+    | block {retTy t}
+        {b₁ : L₁ t → Expr V₁ L₁ F₁ retTy t} {b₂ : L₂ t → Expr V₂ L₂ F₂ retTy t} :
+        (∀ l₁ l₂, RL t l₁ l₂ → Expr.Sim (b₁ l₁) (b₂ l₂)) →
+        Expr.Sim (.block b₁) (.block b₂)
+    | loop {retTy st t} {i₁ i₂}
+        {b₁ : L₁ st → L₁ t → V₁ st → Expr V₁ L₁ F₁ retTy st}
+        {b₂ : L₂ st → L₂ t → V₂ st → Expr V₂ L₂ F₂ retTy st} :
+        Expr.Sim i₁ i₂ →
+        (∀ c₁ c₂ k₁ k₂ s₁ s₂, RL st c₁ c₂ → RL t k₁ k₂ → RV st s₁ s₂ →
+          Expr.Sim (b₁ c₁ k₁ s₁) (b₂ c₂ k₂ s₂)) →
+        Expr.Sim (.loop i₁ b₁) (.loop i₂ b₂)
+    | jump {retTy u t} {l₁ : L₁ u} {l₂ : L₂ u} {e₁ e₂} :
+        RL u l₁ l₂ → Expr.Sim (retTy := retTy) e₁ e₂ →
+        Expr.Sim (t := t) (.jump l₁ e₁) (.jump l₂ e₂)
+    | ret {retTy t} {e₁ e₂} :
+        Expr.Sim (retTy := retTy) e₁ e₂ → Expr.Sim (t := t) (.ret e₁) (.ret e₂)
+    | abort {retTy t} (reason : AbortReason) :
+        Expr.Sim (retTy := retTy) (t := t) (.abort reason) (.abort reason)
+    | absurd {retTy t} {e₁ e₂} :
+        Expr.Sim (retTy := retTy) e₁ e₂ → Expr.Sim (t := t) (.absurd e₁) (.absurd e₂)
+    | defer_ {retTy t} {c₁ c₂ b₁ b₂} :
+        Expr.Sim c₁ c₂ → Expr.Sim (retTy := retTy) (t := t) b₁ b₂ →
+        Expr.Sim (.defer_ c₁ b₁) (.defer_ c₂ b₂)
+    | call {retTy as r} {f₁ : F₁ as r} {f₂ : F₂ as r} {es₁ es₂} :
+        RF as r f₁ f₂ → ExprList.Sim (retTy := retTy) es₁ es₂ →
+        Expr.Sim (.call f₁ es₁) (.call f₂ es₂)
+
+  /-- Relation-based simulation on `ExprList`. -/
+  inductive ExprList.Sim : {retTy : HareTy} → {ts : List HareTy} →
+      ExprList V₁ L₁ F₁ retTy ts → ExprList V₂ L₂ F₂ retTy ts → Prop where
+    | nil {retTy} : ExprList.Sim (retTy := retTy) .nil .nil
+    | cons {retTy t ts} {h₁ h₂ t₁ t₂} :
+        Expr.Sim (retTy := retTy) (t := t) h₁ h₂ →
+        ExprList.Sim (retTy := retTy) (ts := ts) t₁ t₂ →
+        ExprList.Sim (.cons h₁ t₁) (.cons h₂ t₂)
+
+  /-- Relation-based simulation on `ExprFields`. -/
+  inductive ExprFields.Sim : {retTy : HareTy} → {fs : StructFields} →
+      ExprFields V₁ L₁ F₁ retTy fs → ExprFields V₂ L₂ F₂ retTy fs → Prop where
+    | nil {retTy} : ExprFields.Sim (retTy := retTy) .nil .nil
+    | cons {retTy nm t fs} {h₁ h₂ t₁ t₂} :
+        Expr.Sim (retTy := retTy) (t := t) h₁ h₂ →
+        ExprFields.Sim (retTy := retTy) (fs := fs) t₁ t₂ →
+        ExprFields.Sim (fs := (nm, t) :: fs) (.cons h₁ t₁) (.cons h₂ t₂)
+
+  /-- Relation-based simulation on `MatchArms`. -/
+  inductive MatchArms.Sim : {retTy resTy : HareTy} → {ts : List HareTy} →
+      MatchArms V₁ L₁ F₁ retTy resTy ts → MatchArms V₂ L₂ F₂ retTy resTy ts → Prop where
+    | nil {retTy resTy} : MatchArms.Sim (retTy := retTy) (resTy := resTy) .nil .nil
+    | cons {retTy resTy t ts}
+        {a₁ : V₁ t → Expr V₁ L₁ F₁ retTy resTy} {a₂ : V₂ t → Expr V₂ L₂ F₂ retTy resTy}
+        {r₁ r₂} :
+        (∀ x₁ x₂, RV t x₁ x₂ → Expr.Sim (a₁ x₁) (a₂ x₂)) →
+        MatchArms.Sim (ts := ts) r₁ r₂ →
+        MatchArms.Sim (.cons a₁ r₁) (.cons a₂ r₂)
+
+  /-- Relation-based simulation on `SwitchCases`. -/
+  inductive SwitchCases.Sim : {retTy scrutTy t : HareTy} →
+      SwitchCases V₁ L₁ F₁ retTy scrutTy t → SwitchCases V₂ L₂ F₂ retTy scrutTy t → Prop where
+    | default {retTy scrutTy t} {b₁ b₂} :
+        Expr.Sim (retTy := retTy) (t := t) b₁ b₂ →
+        SwitchCases.Sim (scrutTy := scrutTy) (.default b₁) (.default b₂)
+    | case {retTy scrutTy t} (pat : Val scrutTy) {b₁ b₂ r₁ r₂} :
+        Expr.Sim (retTy := retTy) (t := t) b₁ b₂ →
+        SwitchCases.Sim r₁ r₂ →
+        SwitchCases.Sim (.case pat b₁ r₁) (.case pat b₂ r₂)
+end
+
+/-- Relation-based simulation on `Module` (quantifying freshly over `RL` per function body). -/
+inductive Module.Sim : {exports : List FnSig} →
+    Module V₁ L₁ F₁ exports → Module V₂ L₂ F₂ exports → Prop where
+  | letFn {exports as r} (name : String)
+      {b₁ : Tup V₁ as → Expr V₁ L₁ F₁ r r} {b₂ : Tup V₂ as → Expr V₂ L₂ F₂ r r}
+      {k₁ : F₁ as r → Module V₁ L₁ F₁ exports} {k₂ : F₂ as r → Module V₂ L₂ F₂ exports} :
+      (∀ (RL' : ∀ t, L₁ t → L₂ t → Prop) (xs₁ : Tup V₁ as) (xs₂ : Tup V₂ as),
+        TRel RV xs₁ xs₂ → Expr.Sim RV RL' RF (b₁ xs₁) (b₂ xs₂)) →
+      (∀ f₁ f₂, RF as r f₁ f₂ → Module.Sim (k₁ f₁) (k₂ f₂)) →
+      Module.Sim (.letFn name b₁ k₁) (.letFn name b₂ k₂)
+  | export_ {exports} {fs₁ fs₂} :
+      TRel (fun sig f₁ f₂ => RF sig.1 sig.2 f₁ f₂) fs₁ fs₂ →
+      Module.Sim (exports := exports) (.export_ fs₁) (.export_ fs₂)
+
+end SimDefs
+
+end
+
+/-! ## 4. Context Weakening & `Wf → Sim` Bridge Theorems (`<= std3`) -/
+
+public section
+
+open LeanQbe.T (Ctx Member Tup TRel)
+
+section WfLemmas
+variable {V₁ V₂ : HareTy → Type} {L₁ L₂ : HareTy → Type}
+  {F₁ F₂ : List HareTy → HareTy → Type}
+
+private theorem mem_cons_mono {α : Type} {x : α} {xs ys : List α}
+    (h : ∀ p, p ∈ xs → p ∈ ys) : ∀ p, p ∈ x :: xs → p ∈ x :: ys := by
+  intro p hp
+  cases hp with
+  | head => exact .head _
+  | tail _ hp' => exact .tail _ (h _ hp')
+
+mutual
+  /-- Context weakening for `Expr.Wf`. -/
+  theorem Expr.Wf.mono : {retTy t : HareTy} → {Gv : VarCtx V₁ V₂} → {Gl : LblCtx L₁ L₂} →
+      {Gf : FnCtx F₁ F₂} → {e₁ : Expr V₁ L₁ F₁ retTy t} → {e₂ : Expr V₂ L₂ F₂ retTy t} →
+      Expr.Wf Gv Gl Gf e₁ e₂ →
+      ∀ {Gv' : VarCtx V₁ V₂} {Gl' : LblCtx L₁ L₂} {Gf' : FnCtx F₁ F₂},
+        (∀ p, p ∈ Gv → p ∈ Gv') → (∀ p, p ∈ Gl → p ∈ Gl') → (∀ p, p ∈ Gf → p ∈ Gf') →
+        Expr.Wf Gv' Gl' Gf' e₁ e₂
+    | _, _, _, _, _, _, _, .var hm, _, _, _, hv, _, _ => .var (hv _ hm)
+    | _, _, _, _, _, _, _, .const v, _, _, _, _, _, _ => .const v
+    | _, _, _, _, _, _, _, .unop op he, _, _, _, hv, hl, hf => .unop op (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .binop op h1 h2, _, _, _, hv, hl, hf =>
+        .binop op (h1.mono hv hl hf) (h2.mono hv hl hf)
+    | _, _, _, _, _, _, _, .cast op he, _, _, _, hv, hl, hf => .cast op (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .isType m he, _, _, _, hv, hl, hf => .isType m (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .isNull he, _, _, _, hv, hl, hf => .isNull (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .mkTuple hes, _, _, _, hv, hl, hf => .mkTuple (hes.mono hv hl hf)
+    | _, _, _, _, _, _, _, .projTuple m he, _, _, _, hv, hl, hf => .projTuple m (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .mkStruct nm pk hes, _, _, _, hv, hl, hf =>
+        .mkStruct nm pk (hes.mono hv hl hf)
+    | _, _, _, _, _, _, _, .projStruct m he, _, _, _, hv, hl, hf => .projStruct m (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .mkSlice hd hlen hcap, _, _, _, hv, hl, hf =>
+        .mkSlice (hd.mono hv hl hf) (hlen.mono hv hl hf) (hcap.mono hv hl hf)
+    | _, _, _, _, _, _, _, .sliceLen he, _, _, _, hv, hl, hf => .sliceLen (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .sliceCap he, _, _, _, hv, hl, hf => .sliceCap (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .sliceData he, _, _, _, hv, hl, hf => .sliceData (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .deref hp, _, _, _, hv, hl, hf => .deref (hp.mono hv hl hf)
+    | _, _, _, _, _, _, _, .store hp hval, _, _, _, hv, hl, hf =>
+        .store (hp.mono hv hl hf) (hval.mono hv hl hf)
+    | _, _, _, _, _, _, _, .sliceIndex hs hi, _, _, _, hv, hl, hf =>
+        .sliceIndex (hs.mono hv hl hf) (hi.mono hv hl hf)
+    | _, _, _, _, _, _, _, .sliceStore hs hi hval, _, _, _, hv, hl, hf =>
+        .sliceStore (hs.mono hv hl hf) (hi.mono hv hl hf) (hval.mono hv hl hf)
+    | _, _, _, _, _, _, _, .subslice hs hlo hhi, _, _, _, hv, hl, hf =>
+        .subslice (hs.mono hv hl hf) (hlo.mono hv hl hf) (hhi.mono hv hl hf)
+    | _, _, _, _, _, _, _, .let_ he hk, _, _, _, hv, hl, hf =>
+        .let_ (he.mono hv hl hf) (fun x₁ x₂ => (hk x₁ x₂).mono (mem_cons_mono hv) hl hf)
+    | _, _, _, _, _, _, _, .if_ hc ht he, _, _, _, hv, hl, hf =>
+        .if_ (hc.mono hv hl hf) (ht.mono hv hl hf) (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .switch_ hs hcs, _, _, _, hv, hl, hf =>
+        .switch_ (hs.mono hv hl hf) (hcs.mono hv hl hf)
+    | _, _, _, _, _, _, _, .match_ hs has, _, _, _, hv, hl, hf =>
+        .match_ (hs.mono hv hl hf) (has.mono hv hl hf)
+    | _, _, _, _, _, _, _, .matchNull hs hn hp, _, _, _, hv, hl, hf =>
+        .matchNull (hs.mono hv hl hf) (hn.mono hv hl hf)
+          (fun x₁ x₂ => (hp x₁ x₂).mono (mem_cons_mono hv) hl hf)
+    | _, _, _, _, _, _, _, .block hb, _, _, _, hv, hl, hf =>
+        .block (fun l₁ l₂ => (hb l₁ l₂).mono hv (mem_cons_mono hl) hf)
+    | _, _, _, _, _, _, _, .loop hi hb, _, _, _, hv, hl, hf =>
+        .loop (hi.mono hv hl hf) fun c₁ c₂ k₁ k₂ s₁ s₂ =>
+          (hb c₁ c₂ k₁ k₂ s₁ s₂).mono (mem_cons_mono hv)
+            (mem_cons_mono (mem_cons_mono hl)) hf
+    | _, _, _, _, _, _, _, .jump hm he, _, _, _, hv, hl, hf => .jump (hl _ hm) (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .ret he, _, _, _, hv, hl, hf => .ret (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .abort r, _, _, _, _, _, _ => .abort r
+    | _, _, _, _, _, _, _, .absurd he, _, _, _, hv, hl, hf => .absurd (he.mono hv hl hf)
+    | _, _, _, _, _, _, _, .defer_ hc hb, _, _, _, hv, hl, hf =>
+        .defer_ (hc.mono hv (fun _ hm => hm) hf) (hb.mono hv hl hf)
+    | _, _, _, _, _, _, _, .call hm hes, _, _, _, hv, hl, hf => .call (hf _ hm) (hes.mono hv hl hf)
+
+  /-- Context weakening for `ExprList.Wf`. -/
+  theorem ExprList.Wf.mono : {retTy : HareTy} → {ts : List HareTy} →
+      {Gv : VarCtx V₁ V₂} → {Gl : LblCtx L₁ L₂} → {Gf : FnCtx F₁ F₂} →
+      {es₁ : ExprList V₁ L₁ F₁ retTy ts} → {es₂ : ExprList V₂ L₂ F₂ retTy ts} →
+      ExprList.Wf Gv Gl Gf es₁ es₂ →
+      ∀ {Gv' : VarCtx V₁ V₂} {Gl' : LblCtx L₁ L₂} {Gf' : FnCtx F₁ F₂},
+        (∀ p, p ∈ Gv → p ∈ Gv') → (∀ p, p ∈ Gl → p ∈ Gl') → (∀ p, p ∈ Gf → p ∈ Gf') →
+        ExprList.Wf Gv' Gl' Gf' es₁ es₂
+    | _, _, _, _, _, _, _, .nil, _, _, _, _, _, _ => .nil
+    | _, _, _, _, _, _, _, .cons hh ht, _, _, _, hv, hl, hf =>
+        .cons (hh.mono hv hl hf) (ht.mono hv hl hf)
+
+  /-- Context weakening for `ExprFields.Wf`. -/
+  theorem ExprFields.Wf.mono : {retTy : HareTy} → {fs : StructFields} →
+      {Gv : VarCtx V₁ V₂} → {Gl : LblCtx L₁ L₂} → {Gf : FnCtx F₁ F₂} →
+      {es₁ : ExprFields V₁ L₁ F₁ retTy fs} → {es₂ : ExprFields V₂ L₂ F₂ retTy fs} →
+      ExprFields.Wf Gv Gl Gf es₁ es₂ →
+      ∀ {Gv' : VarCtx V₁ V₂} {Gl' : LblCtx L₁ L₂} {Gf' : FnCtx F₁ F₂},
+        (∀ p, p ∈ Gv → p ∈ Gv') → (∀ p, p ∈ Gl → p ∈ Gl') → (∀ p, p ∈ Gf → p ∈ Gf') →
+        ExprFields.Wf Gv' Gl' Gf' es₁ es₂
+    | _, _, _, _, _, _, _, .nil, _, _, _, _, _, _ => .nil
+    | _, _, _, _, _, _, _, .cons hh ht, _, _, _, hv, hl, hf =>
+        .cons (hh.mono hv hl hf) (ht.mono hv hl hf)
+
+  /-- Context weakening for `MatchArms.Wf`. -/
+  theorem MatchArms.Wf.mono : {retTy resTy : HareTy} → {ts : List HareTy} →
+      {Gv : VarCtx V₁ V₂} → {Gl : LblCtx L₁ L₂} → {Gf : FnCtx F₁ F₂} →
+      {as₁ : MatchArms V₁ L₁ F₁ retTy resTy ts} → {as₂ : MatchArms V₂ L₂ F₂ retTy resTy ts} →
+      MatchArms.Wf Gv Gl Gf as₁ as₂ →
+      ∀ {Gv' : VarCtx V₁ V₂} {Gl' : LblCtx L₁ L₂} {Gf' : FnCtx F₁ F₂},
+        (∀ p, p ∈ Gv → p ∈ Gv') → (∀ p, p ∈ Gl → p ∈ Gl') → (∀ p, p ∈ Gf → p ∈ Gf') →
+        MatchArms.Wf Gv' Gl' Gf' as₁ as₂
+    | _, _, _, _, _, _, _, _, .nil, _, _, _, _, _, _ => .nil
+    | _, _, _, _, _, _, _, _, .cons ha hr, _, _, _, hv, hl, hf =>
+        .cons (fun x₁ x₂ => (ha x₁ x₂).mono (mem_cons_mono hv) hl hf) (hr.mono hv hl hf)
+
+  /-- Context weakening for `SwitchCases.Wf`. -/
+  theorem SwitchCases.Wf.mono : {retTy scrutTy t : HareTy} →
+      {Gv : VarCtx V₁ V₂} → {Gl : LblCtx L₁ L₂} → {Gf : FnCtx F₁ F₂} →
+      {cs₁ : SwitchCases V₁ L₁ F₁ retTy scrutTy t} →
+      {cs₂ : SwitchCases V₂ L₂ F₂ retTy scrutTy t} →
+      SwitchCases.Wf Gv Gl Gf cs₁ cs₂ →
+      ∀ {Gv' : VarCtx V₁ V₂} {Gl' : LblCtx L₁ L₂} {Gf' : FnCtx F₁ F₂},
+        (∀ p, p ∈ Gv → p ∈ Gv') → (∀ p, p ∈ Gl → p ∈ Gl') → (∀ p, p ∈ Gf → p ∈ Gf') →
+        SwitchCases.Wf Gv' Gl' Gf' cs₁ cs₂
+    | _, _, _, _, _, _, _, _, .default hb, _, _, _, hv, hl, hf => .default (hb.mono hv hl hf)
+    | _, _, _, _, _, _, _, _, .case pat hb hr, _, _, _, hv, hl, hf =>
+        .case pat (hb.mono hv hl hf) (hr.mono hv hl hf)
+end
+
+private theorem ctx_rel_cons {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop}
+    {a : α} {x : f a} {y : g a} {G : Ctx f g}
+    (hx : R a x y) (hG : ∀ p ∈ G, R p.1 p.2.1 p.2.2) :
+    ∀ p ∈ (⟨a, x, y⟩ :: G), R p.1 p.2.1 p.2.2 := by
+  intro p hp
+  cases hp with
+  | head => exact hx
+  | tail _ hp' => exact hG p hp'
+
+private theorem fn_ctx_rel_cons {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+    {as : List HareTy} {r : HareTy} {f₁ : F₁ as r} {f₂ : F₂ as r} {Gf : FnCtx F₁ F₂}
+    (hf : RF as r f₁ f₂) (hGf : ∀ p ∈ Gf, RF p.1.1 p.1.2 p.2.1 p.2.2) :
+    ∀ p ∈ (⟨(as, r), f₁, f₂⟩ :: Gf), RF p.1.1 p.1.2 p.2.1 p.2.2 := by
+  intro p hp
+  cases hp with
+  | head => exact hf
+  | tail _ hp' => exact hGf p hp'
+
+private theorem trel_zip_all {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop} :
+    ∀ {as : List α} {xs : Tup f as} {ys : Tup g as},
+      TRel R xs ys → ∀ p ∈ Tup.zip xs ys, R p.1 p.2.1 p.2.2
+  | [], _, _, .nil, _, hp => nomatch hp
+  | _ :: _, _, _, .cons hx hxs, p, hp => by
+      cases hp with
+      | head => exact hx
+      | tail _ hp' => exact trel_zip_all hxs p hp'
+
+private theorem trel_of_mem_fnCtx {RF : ∀ as r, F₁ as r → F₂ as r → Prop} {Gf : FnCtx F₁ F₂}
+    (hGf : ∀ p ∈ Gf, RF p.1.1 p.1.2 p.2.1 p.2.2) :
+    ∀ {exports : List FnSig} {fs₁ : Tup (fun s : FnSig => F₁ s.1 s.2) exports}
+      {fs₂ : Tup (fun s : FnSig => F₂ s.1 s.2) exports},
+      TRel (fun sig f₁ f₂ => ⟨sig, f₁, f₂⟩ ∈ Gf) fs₁ fs₂ →
+      TRel (fun sig f₁ f₂ => RF sig.1 sig.2 f₁ f₂) fs₁ fs₂
+  | [], _, _, .nil => .nil
+  | _ :: _, _, _, .cons hx hxs => .cons (hGf _ hx) (trel_of_mem_fnCtx hGf hxs)
+
+mutual
+  /-- Universal bridge from context-based `Expr.Wf` to relation-based `Expr.Sim`. -/
+  theorem Expr.Wf.toSim
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop} :
+      {retTy t : HareTy} → {Gv : VarCtx V₁ V₂} → {Gl : LblCtx L₁ L₂} → {Gf : FnCtx F₁ F₂} →
+      {e₁ : Expr V₁ L₁ F₁ retTy t} → {e₂ : Expr V₂ L₂ F₂ retTy t} →
+      Expr.Wf Gv Gl Gf e₁ e₂ →
+      (∀ p ∈ Gv, RV p.1 p.2.1 p.2.2) →
+      (∀ p ∈ Gl, RL p.1 p.2.1 p.2.2) →
+      (∀ p ∈ Gf, RF p.1.1 p.1.2 p.2.1 p.2.2) →
+      Expr.Sim RV RL RF e₁ e₂
+    | _, _, _, _, _, _, _, .var hm, hGv, _, _ => .var (hGv _ hm)
+    | _, _, _, _, _, _, _, .const v, _, _, _ => .const v
+    | _, _, _, _, _, _, _, .unop op he, hGv, hGl, hGf => .unop op (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .binop op h1 h2, hGv, hGl, hGf =>
+        .binop op (h1.toSim hGv hGl hGf) (h2.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .cast op he, hGv, hGl, hGf => .cast op (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .isType m he, hGv, hGl, hGf => .isType m (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .isNull he, hGv, hGl, hGf => .isNull (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .mkTuple hes, hGv, hGl, hGf => .mkTuple (hes.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .projTuple m he, hGv, hGl, hGf => .projTuple m (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .mkStruct nm pk hes, hGv, hGl, hGf =>
+        .mkStruct nm pk (hes.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .projStruct m he, hGv, hGl, hGf => .projStruct m (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .mkSlice hd hlen hcap, hGv, hGl, hGf =>
+        .mkSlice (hd.toSim hGv hGl hGf) (hlen.toSim hGv hGl hGf) (hcap.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .sliceLen he, hGv, hGl, hGf => .sliceLen (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .sliceCap he, hGv, hGl, hGf => .sliceCap (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .sliceData he, hGv, hGl, hGf => .sliceData (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .deref hp, hGv, hGl, hGf => .deref (hp.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .store hp hval, hGv, hGl, hGf =>
+        .store (hp.toSim hGv hGl hGf) (hval.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .sliceIndex hs hi, hGv, hGl, hGf =>
+        .sliceIndex (hs.toSim hGv hGl hGf) (hi.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .sliceStore hs hi hval, hGv, hGl, hGf =>
+        .sliceStore (hs.toSim hGv hGl hGf) (hi.toSim hGv hGl hGf) (hval.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .subslice hs hlo hhi, hGv, hGl, hGf =>
+        .subslice (hs.toSim hGv hGl hGf) (hlo.toSim hGv hGl hGf) (hhi.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .let_ he hk, hGv, hGl, hGf =>
+        .let_ (he.toSim hGv hGl hGf)
+          (fun x₁ x₂ hx => (hk x₁ x₂).toSim (ctx_rel_cons hx hGv) hGl hGf)
+    | _, _, _, _, _, _, _, .if_ hc ht he, hGv, hGl, hGf =>
+        .if_ (hc.toSim hGv hGl hGf) (ht.toSim hGv hGl hGf) (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .switch_ hs hcs, hGv, hGl, hGf =>
+        .switch_ (hs.toSim hGv hGl hGf) (hcs.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .match_ hs has, hGv, hGl, hGf =>
+        .match_ (hs.toSim hGv hGl hGf) (has.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .matchNull hs hn hp, hGv, hGl, hGf =>
+        .matchNull (hs.toSim hGv hGl hGf) (hn.toSim hGv hGl hGf)
+          (fun x₁ x₂ hx => (hp x₁ x₂).toSim (ctx_rel_cons hx hGv) hGl hGf)
+    | _, _, _, _, _, _, _, .block hb, hGv, hGl, hGf =>
+        .block (fun l₁ l₂ hl => (hb l₁ l₂).toSim hGv (ctx_rel_cons hl hGl) hGf)
+    | _, _, _, _, _, _, _, .loop hi hb, hGv, hGl, hGf =>
+        .loop (hi.toSim hGv hGl hGf) fun c₁ c₂ k₁ k₂ s₁ s₂ hc hk hs =>
+          (hb c₁ c₂ k₁ k₂ s₁ s₂).toSim
+            (ctx_rel_cons hs hGv) (ctx_rel_cons hc (ctx_rel_cons hk hGl)) hGf
+    | _, _, _, _, _, _, _, .jump hm he, hGv, hGl, hGf => .jump (hGl _ hm) (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .ret he, hGv, hGl, hGf => .ret (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .abort r, _, _, _ => .abort r
+    | _, _, _, _, _, _, _, .absurd he, hGv, hGl, hGf => .absurd (he.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .defer_ hc hb, hGv, hGl, hGf =>
+        .defer_ (hc.toSim hGv (fun _ hp => nomatch hp) hGf) (hb.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, .call hm hes, hGv, hGl, hGf => .call (hGf _ hm) (hes.toSim hGv hGl hGf)
+
+  /-- Bridge `ExprList.Wf → ExprList.Sim`. -/
+  theorem ExprList.Wf.toSim
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop} :
+      {retTy : HareTy} → {ts : List HareTy} → {Gv : VarCtx V₁ V₂} → {Gl : LblCtx L₁ L₂} →
+      {Gf : FnCtx F₁ F₂} → {es₁ : ExprList V₁ L₁ F₁ retTy ts} →
+      {es₂ : ExprList V₂ L₂ F₂ retTy ts} →
+      ExprList.Wf Gv Gl Gf es₁ es₂ →
+      (∀ p ∈ Gv, RV p.1 p.2.1 p.2.2) →
+      (∀ p ∈ Gl, RL p.1 p.2.1 p.2.2) →
+      (∀ p ∈ Gf, RF p.1.1 p.1.2 p.2.1 p.2.2) →
+      ExprList.Sim RV RL RF es₁ es₂
+    | _, _, _, _, _, _, _, .nil, _, _, _ => .nil
+    | _, _, _, _, _, _, _, .cons hh ht, hGv, hGl, hGf =>
+        .cons (hh.toSim hGv hGl hGf) (ht.toSim hGv hGl hGf)
+
+  /-- Bridge `ExprFields.Wf → ExprFields.Sim`. -/
+  theorem ExprFields.Wf.toSim
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop} :
+      {retTy : HareTy} → {fs : StructFields} → {Gv : VarCtx V₁ V₂} → {Gl : LblCtx L₁ L₂} →
+      {Gf : FnCtx F₁ F₂} → {es₁ : ExprFields V₁ L₁ F₁ retTy fs} →
+      {es₂ : ExprFields V₂ L₂ F₂ retTy fs} →
+      ExprFields.Wf Gv Gl Gf es₁ es₂ →
+      (∀ p ∈ Gv, RV p.1 p.2.1 p.2.2) →
+      (∀ p ∈ Gl, RL p.1 p.2.1 p.2.2) →
+      (∀ p ∈ Gf, RF p.1.1 p.1.2 p.2.1 p.2.2) →
+      ExprFields.Sim RV RL RF es₁ es₂
+    | _, _, _, _, _, _, _, .nil, _, _, _ => .nil
+    | _, _, _, _, _, _, _, .cons hh ht, hGv, hGl, hGf =>
+        .cons (hh.toSim hGv hGl hGf) (ht.toSim hGv hGl hGf)
+
+  /-- Bridge `MatchArms.Wf → MatchArms.Sim`. -/
+  theorem MatchArms.Wf.toSim
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop} :
+      {retTy resTy : HareTy} → {ts : List HareTy} → {Gv : VarCtx V₁ V₂} → {Gl : LblCtx L₁ L₂} →
+      {Gf : FnCtx F₁ F₂} → {as₁ : MatchArms V₁ L₁ F₁ retTy resTy ts} →
+      {as₂ : MatchArms V₂ L₂ F₂ retTy resTy ts} →
+      MatchArms.Wf Gv Gl Gf as₁ as₂ →
+      (∀ p ∈ Gv, RV p.1 p.2.1 p.2.2) →
+      (∀ p ∈ Gl, RL p.1 p.2.1 p.2.2) →
+      (∀ p ∈ Gf, RF p.1.1 p.1.2 p.2.1 p.2.2) →
+      MatchArms.Sim RV RL RF as₁ as₂
+    | _, _, _, _, _, _, _, _, .nil, _, _, _ => .nil
+    | _, _, _, _, _, _, _, _, .cons ha hr, hGv, hGl, hGf =>
+        .cons (fun x₁ x₂ hx => (ha x₁ x₂).toSim (ctx_rel_cons hx hGv) hGl hGf)
+          (hr.toSim hGv hGl hGf)
+
+  /-- Bridge `SwitchCases.Wf → SwitchCases.Sim`. -/
+  theorem SwitchCases.Wf.toSim
+      {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+      {RF : ∀ as r, F₁ as r → F₂ as r → Prop} :
+      {retTy scrutTy t : HareTy} → {Gv : VarCtx V₁ V₂} → {Gl : LblCtx L₁ L₂} →
+      {Gf : FnCtx F₁ F₂} → {cs₁ : SwitchCases V₁ L₁ F₁ retTy scrutTy t} →
+      {cs₂ : SwitchCases V₂ L₂ F₂ retTy scrutTy t} →
+      SwitchCases.Wf Gv Gl Gf cs₁ cs₂ →
+      (∀ p ∈ Gv, RV p.1 p.2.1 p.2.2) →
+      (∀ p ∈ Gl, RL p.1 p.2.1 p.2.2) →
+      (∀ p ∈ Gf, RF p.1.1 p.1.2 p.2.1 p.2.2) →
+      SwitchCases.Sim RV RL RF cs₁ cs₂
+    | _, _, _, _, _, _, _, _, .default hb, hGv, hGl, hGf => .default (hb.toSim hGv hGl hGf)
+    | _, _, _, _, _, _, _, _, .case pat hb hr, hGv, hGl, hGf =>
+        .case pat (hb.toSim hGv hGl hGf) (hr.toSim hGv hGl hGf)
+end
+
+/-- Bridge `Module.Wf → Module.Sim`. -/
+theorem Module.Wf.toSim
+    {RV : ∀ t, V₁ t → V₂ t → Prop} {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+    {exports : List FnSig} {Gf : FnCtx F₁ F₂}
+    {m₁ : Module V₁ L₁ F₁ exports} {m₂ : Module V₂ L₂ F₂ exports}
+    (h : Module.Wf Gf m₁ m₂)
+    (hGf : ∀ p ∈ Gf, RF p.1.1 p.1.2 p.2.1 p.2.2) :
+    Module.Sim RV RF m₁ m₂ := by
+  induction h with
+  | letFn name hb _ ihk =>
+      exact .letFn name
+        (fun RL' xs₁ xs₂ hxs =>
+          (hb xs₁ xs₂).toSim (trel_zip_all hxs) (fun _ hp => nomatch hp) hGf)
+        (fun f₁ f₂ hf => ihk f₁ f₂ (fn_ctx_rel_cons hf hGf))
+  | export_ hfs =>
+      exact .export_ (trel_of_mem_fnCtx hGf hfs)
+
+/-- Every closed `Func.Wf` gives `Expr.Sim` for arbitrary `(RV, RL, RF)` and related arguments. -/
+theorem Func.Wf.toSim {as : List HareTy} {r : HareTy} {f : Func as r} (hwf : f.Wf)
+    (RV : ∀ t, V₁ t → V₂ t → Prop) (RL : ∀ t, L₁ t → L₂ t → Prop)
+    (RF : ∀ ps rt, F₁ ps rt → F₂ ps rt → Prop)
+    {xs₁ : Tup V₁ as} {xs₂ : Tup V₂ as} (hxs : TRel RV xs₁ xs₂) :
+    Expr.Sim RV RL RF (f V₁ L₁ F₁ xs₁) (f V₂ L₂ F₂ xs₂) :=
+  (hwf V₁ V₂ L₁ L₂ F₁ F₂ xs₁ xs₂).toSim
+    (trel_zip_all hxs) (fun _ hp => nomatch hp) (fun _ hp => nomatch hp)
+
+/-- Every closed `ClosedModule.Wf` gives `Module.Sim` for arbitrary `(RV, RF)`. -/
+theorem ClosedModule.Wf.toSim {exports : List FnSig} {M : ClosedModule exports} (hwf : M.Wf)
+    (RV : ∀ t, V₁ t → V₂ t → Prop) (RF : ∀ ps rt, F₁ ps rt → F₂ ps rt → Prop) :
+    Module.Sim (L₁ := L₁) (L₂ := L₂) RV RF (M V₁ L₁ F₁) (M V₂ L₂ F₂) :=
+  (hwf V₁ V₂ L₁ L₂ F₁ F₂).toSim (fun _ hp => nomatch hp)
+
+/-! ### `Wf` Lemmas for Derived `?` / `!` Combinators -/
+
+theorem Expr.injectUnwrap_wf {retTy t : HareTy} {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂}
+    {Gf : FnCtx F₁ F₂} {x₁ : V₁ t} {x₂ : V₂ t} (hx : ⟨t, x₁, x₂⟩ ∈ Gv) :
+    ∀ {okTs : List HareTy} (m : Member t okTs),
+      Expr.Wf (retTy := retTy) Gv Gl Gf (Expr.injectUnwrap m x₁) (Expr.injectUnwrap m x₂)
+  | [_], .here => .var hx
+  | [_], .there m => nomatch m
+  | _ :: _ :: _, m => .cast (.taggedWiden m) (.var hx)
+
+theorem Expr.errInjectExpr_wf {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂}
+    {Gf : FnCtx F₁ F₂} :
+    ∀ {t retTy : HareTy} (inj : ErrInject t retTy)
+      {e₁ : Expr V₁ L₁ F₁ retTy t} {e₂ : Expr V₂ L₂ F₂ retTy t},
+      Expr.Wf Gv Gl Gf e₁ e₂ →
+      Expr.Wf Gv Gl Gf (Expr.errInjectExpr inj e₁) (Expr.errInjectExpr inj e₂)
+  | _, _, .refl, _, _, he => he
+  | _, _, .union m, _, _, he => .cast (.taggedWiden m) he
+
+theorem Expr.tryPropArms_wf {retTy : HareTy} {fullOkTs : List HareTy}
+    {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂} :
+    ∀ {ts okTs : List HareTy}
+      (lift : ∀ {u}, Member u okTs → Member u fullOkTs)
+      (part : ErrPartition ts okTs retTy),
+      MatchArms.Wf Gv Gl Gf (Expr.tryPropArms lift part) (Expr.tryPropArms lift part)
+  | _, _, _, .nil => .nil
+  | _, _, lift, .ok _ rest =>
+      .cons (fun _ _ => Expr.injectUnwrap_wf (.head _) (lift .here))
+        (Expr.tryPropArms_wf (fun m => lift (.there m)) rest)
+  | _, _, lift, .err _ inj rest =>
+      .cons (fun _ _ => .ret (Expr.errInjectExpr_wf inj (.var (.head _))))
+        (Expr.tryPropArms_wf lift rest)
+
+theorem Expr.tryProp_wf {retTy : HareTy} {ts okTs : List HareTy}
+    {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
+    (part : ErrPartition ts okTs retTy)
+    {e₁ : Expr V₁ L₁ F₁ retTy (.tagged ts)} {e₂ : Expr V₂ L₂ F₂ retTy (.tagged ts)}
+    (he : Expr.Wf Gv Gl Gf e₁ e₂) :
+    Expr.Wf Gv Gl Gf (Expr.tryProp part e₁) (Expr.tryProp part e₂) :=
+  .match_ he (Expr.tryPropArms_wf id part)
+
+theorem Expr.tryAssertArms_wf {retTy : HareTy} {fullOkTs : List HareTy}
+    {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂} :
+    ∀ {ts okTs : List HareTy}
+      (lift : ∀ {u}, Member u okTs → Member u fullOkTs)
+      (part : AssertPartition ts okTs),
+      MatchArms.Wf Gv Gl Gf
+        (Expr.tryAssertArms (retTy := retTy) lift part)
+        (Expr.tryAssertArms (retTy := retTy) lift part)
+  | _, _, _, .nil => .nil
+  | _, _, lift, .ok _ rest =>
+      .cons (fun _ _ => Expr.injectUnwrap_wf (.head _) (lift .here))
+        (Expr.tryAssertArms_wf (fun m => lift (.there m)) rest)
+  | _, _, lift, .err _ rest =>
+      .cons (fun _ _ => .abort .errorAssertFail)
+        (Expr.tryAssertArms_wf lift rest)
+
+theorem Expr.tryAssert_wf {retTy : HareTy} {ts okTs : List HareTy}
+    {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
+    (part : AssertPartition ts okTs)
+    {e₁ : Expr V₁ L₁ F₁ retTy (.tagged ts)} {e₂ : Expr V₂ L₂ F₂ retTy (.tagged ts)}
+    (he : Expr.Wf Gv Gl Gf e₁ e₂) :
+    Expr.Wf Gv Gl Gf (Expr.tryAssert part e₁) (Expr.tryAssert part e₂) :=
+  .match_ he (Expr.tryAssertArms_wf id part)
+
+end WfLemmas
+
+/-! ## 5. Automated PHOAS Well-Formedness Tactic (`hare_wf`) -/
+
+theorem TRel.nil_wf {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop}
+    {xs : Tup f []} {ys : Tup g []} : TRel R xs ys := .nil
+
+theorem TRel.cons_wf {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop}
+    {a : α} {as : List α} {xs : Tup f (a :: as)} {ys : Tup g (a :: as)}
+    (hx : R a xs.1 ys.1) (hxs : TRel R xs.2 ys.2) : TRel R xs ys := .cons hx hxs
+
+/-- Syntax-directed PHOAS parametricity solver for `Expr.Wf`, `Func.Wf`, `Module.Wf`, and
+`ClosedModule.Wf` goals. -/
+macro "hare_wf" : tactic =>
+  `(tactic| (
+    (try unfold Func.Wf)
+    (try unfold ClosedModule.Wf)
+    (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.assert_, Expr.mkTagged,
+      Expr.forWhile, Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_, Expr.continue_,
+      Expr.voidLit, Expr.doneLit, Expr.nullLit])
+    repeat
+      first
+      | intro _ _ _ _ _ _ _ _
+      | intro _ _ _ _ _ _
+      | intro _ _
+      | exact TRel.nil_wf
+      | apply TRel.cons_wf
+      | refine Expr.tryProp_wf _ ?_
+      | refine Expr.tryAssert_wf _ ?_
+      | refine Module.Wf.letFn _ ?_ ?_
+      | refine Module.Wf.export_ ?_
+      | exact ExprList.Wf.nil
+      | refine ExprList.Wf.cons ?_ ?_
+      | exact ExprFields.Wf.nil
+      | refine ExprFields.Wf.cons ?_ ?_
+      | exact MatchArms.Wf.nil
+      | refine MatchArms.Wf.cons ?_ ?_
+      | refine SwitchCases.Wf.default ?_
+      | refine SwitchCases.Wf.case _ ?_ ?_
+      | exact Expr.Wf.const _
+      | exact Expr.Wf.abort _
+      | refine Expr.Wf.unop _ ?_
+      | refine Expr.Wf.binop _ ?_ ?_
+      | refine Expr.Wf.cast _ ?_
+      | refine Expr.Wf.isType _ ?_
+      | refine Expr.Wf.isNull ?_
+      | refine Expr.Wf.mkTuple ?_
+      | refine Expr.Wf.projTuple _ ?_
+      | refine Expr.Wf.mkStruct _ _ ?_
+      | refine Expr.Wf.projStruct _ ?_
+      | refine Expr.Wf.mkSlice ?_ ?_ ?_
+      | refine Expr.Wf.sliceLen ?_
+      | refine Expr.Wf.sliceCap ?_
+      | refine Expr.Wf.sliceData ?_
+      | refine Expr.Wf.deref ?_
+      | refine Expr.Wf.store ?_ ?_
+      | refine Expr.Wf.sliceIndex ?_ ?_
+      | refine Expr.Wf.sliceStore ?_ ?_ ?_
+      | refine Expr.Wf.subslice ?_ ?_ ?_
+      | refine Expr.Wf.let_ ?_ ?_
+      | refine Expr.Wf.if_ ?_ ?_ ?_
+      | refine Expr.Wf.switch_ ?_ ?_
+      | refine Expr.Wf.match_ ?_ ?_
+      | refine Expr.Wf.matchNull ?_ ?_ ?_
+      | refine Expr.Wf.block ?_
+      | refine Expr.Wf.loop ?_ ?_
+      | refine Expr.Wf.jump (by simp [Tup.zip]) ?_
+      | refine Expr.Wf.ret ?_
+      | refine Expr.Wf.absurd ?_
+      | refine Expr.Wf.defer_ ?_ ?_
+      | refine Expr.Wf.call (by (try dsimp only); simp [Tup.zip]) ?_
+      | (refine Expr.Wf.var ?_; (try dsimp only); simp [Tup.zip])
+      | ((try dsimp only); simp [Tup.zip]; done)))
+
+end
+
+end LeanQbe.T.Frontend.Hare
