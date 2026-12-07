@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProofs
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
-public import LeanQbe.T.FastInterp.DetBridgeLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.FlatLemmas
@@ -38,7 +37,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
-open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native LeanQbe.T.FastInterp
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native
 open Lean.Grind Lean.Grind.Linarith
 open scoped LeanQbe.T.FC
 
@@ -68,10 +67,6 @@ open scoped LeanQbe.T.FC
 @[expose] public def lfkDom (workLen : Nat) : NativeDom :=
   nativeArenaDom (lfkAbi workLen) maxNativeArenaBytes
 
-/-- Length-only arena domain for `canon3BufAbi workLen` (for `FastInterp`). -/
-@[expose] public def lfkCanon3Dom (workLen : Nat) : NativeDom :=
-  nativeArenaDom (canon3BufAbi workLen) maxNativeArenaBytes
-
 /-- Byte-level UNSAT postcondition for `lfk_check_bytes`. -/
 @[expose] public def lfkPost : NativePost := fun ins obs =>
   obs.rc = 1#64 → (h : 0 < ins.size) →
@@ -84,10 +79,6 @@ open scoped LeanQbe.T.FC
 /-- Length-only arena domain for `orderAbi`. -/
 @[expose] public def orderDom (workLen : Nat) : NativeDom :=
   nativeArenaDom (orderAbi workLen) maxNativeArenaBytes
-
-/-- Length-only arena domain for `canon3BufAbi workLen` (for `FastInterp`). -/
-@[expose] public def orderCanon3Dom (workLen : Nat) : NativeDom :=
-  nativeArenaDom (canon3BufAbi workLen) maxNativeArenaBytes
 
 /-- Byte-level UNSAT postcondition for `order_check_unsat_bytes`. -/
 @[expose] public def orderPost : NativePost := fun ins obs =>
@@ -158,58 +149,6 @@ public theorem lfk_callSpec (workLen : Nat) :
           ⟨#[], ArenaReadsOuts.empty, fun h1 _ => by rw [← hb0]; exact hrc h1⟩⟩
   · simp at hscrLen1
 
-/-- Arch-free `QbeCallSpec` for `lfk_check_bytes` under `canon3BufAbi` (for `FastInterp`). -/
-public theorem lfk_callSpec_canon3Buf (workLen : Nat) :
-    QbeCallSpec lfkUnit "lfk_check_bytes"
-      (canon3BufAbi workLen) (lfkCanon3Dom workLen) lfkPost := by
-  refine ⟨lfk_check_bytes_body, ?_, ?_, fun _ h => h, ?_⟩
-  · simp [lfkUnit, lfkModule, lfkFns, lfkCore_fns, lfk_check_bytes, nativeSig, canon3BufAbi]
-  · simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed, canon3BufAbi]
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  have hdom' : (canon3BufAbi workLen).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (canon3BufAbi workLen).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hsum : (ins.toList.map List.length).sum + workLen ≤ 2 ^ 40 := by
-    have hx := _root_.of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [canon3BufAbi, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, canon3BufAbi] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hscrLen1 : scrBufs.length = 1 := by simpa [canon3BufAbi] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen; omega
-  · simp at hinLen; omega
-  rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-  · simp at hscrLen1
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-    have hb2 : b2.length = workLen := by
-      have := hscrEq 0 (by simp [canon3BufAbi])
-      simp [canon3BufAbi] at this; rw [this, List.length_replicate]
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
-    have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
-    refine lfk_check_bytes_wp lfkEnv (fun _ _ _ _ h => h) _ m _ _
-      ⟨b0, b1, b2, arenaMem inRest, arena_3buf_bytes hm,
-        toNat_ofNat_64 (n := b0.length) (by omega),
-        toNat_ofNat_64 (n := b1.length) (by omega),
-        toNat_ofNat_64 (n := b2.length) (by omega),
-        by omega, by omega, by omega, fun rc wb' m' hwb' hm' hrc => ?_⟩
-    have hm_wb : (bytes p2 wb' ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m' := by
-      simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-        Option.getD_some] at hm'
-      framecalc using hm'
-    have hld := loadBytes_sep_At (a := p2) (bs := wb') (by omega) hm_wb
-    rw [hwb', hb2] at hld
-    have hro : ArenaReadsOuts m' [(p2, b2)] (canon3BufAbi workLen).outs #[wb'] :=
-      ArenaReadsOuts.singleton (by simpa [canon3BufAbi, List.getD] using hld)
-    exact ⟨#[wb'], hro, fun h1 _ => by rw [← hb0]; exact hrc h1⟩
-  · simp at hscrLen1
-
 /-- Arch-free `QbeCallSpec` for `order_check_unsat_bytes` under zero-copyback `orderAbi`. -/
 public theorem order_callSpec (workLen : Nat) :
     QbeCallSpec orderUnit "order_check_unsat_bytes"
@@ -254,58 +193,6 @@ public theorem order_callSpec (workLen : Nat) :
           ⟨#[], ArenaReadsOuts.empty, fun h1 _ => by rw [← hb0]; exact hrc h1⟩⟩
   · simp at hscrLen1
 
-/-- Arch-free `QbeCallSpec` for `order_check_unsat_bytes` under `canon3BufAbi` (`FastInterp`). -/
-public theorem order_callSpec_canon3Buf (workLen : Nat) :
-    QbeCallSpec orderUnit "order_check_unsat_bytes"
-      (canon3BufAbi workLen) (orderCanon3Dom workLen) orderPost := by
-  refine ⟨order_check_unsat_bytes_body, ?_, ?_, fun _ h => h, ?_⟩
-  · simp [orderUnit, ordC0_module, ordC0_fns, order_check_unsat_bytes, nativeSig, canon3BufAbi]
-  · simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed, canon3BufAbi]
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  have hdom' : (canon3BufAbi workLen).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (canon3BufAbi workLen).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hsum : (ins.toList.map List.length).sum + workLen ≤ 2 ^ 40 := by
-    have hx := _root_.of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [canon3BufAbi, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, canon3BufAbi] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hscrLen1 : scrBufs.length = 1 := by simpa [canon3BufAbi] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen; omega
-  · simp at hinLen; omega
-  rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-  · simp at hscrLen1
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-    have hb2 : b2.length = workLen := by
-      have := hscrEq 0 (by simp [canon3BufAbi])
-      simp [canon3BufAbi] at this; rw [this, List.length_replicate]
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
-    have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
-    refine order_check_unsat_bytes_wp orderEnv (fun _ _ _ _ h => h) _ m _ _
-      ⟨b0, b1, b2, arenaMem inRest, arena_3buf_bytes hm,
-        toNat_ofNat_64 (n := b0.length) (by omega),
-        toNat_ofNat_64 (n := b1.length) (by omega),
-        toNat_ofNat_64 (n := b2.length) (by omega),
-        by omega, by omega, by omega, fun rc wb' m' hwb' hm' hrc => ?_⟩
-    have hm_wb : (bytes p2 wb' ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m' := by
-      simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-        Option.getD_some] at hm'
-      framecalc using hm'
-    have hld := loadBytes_sep_At (a := p2) (bs := wb') (by omega) hm_wb
-    rw [hwb', hb2] at hld
-    have hro : ArenaReadsOuts m' [(p2, b2)] (canon3BufAbi workLen).outs #[wb'] :=
-      ArenaReadsOuts.singleton (by simpa [canon3BufAbi, List.getD] using hld)
-    exact ⟨#[wb'], hro, fun h1 _ => by rw [← hb0]; exact hrc h1⟩
-  · simp at hscrLen1
-
 /-! ## 4. Packaged `NativeProc`s -/
 
 /-- Zero-copyback `NativeProc` for `lfk_check_bytes`. -/
@@ -317,15 +204,6 @@ public theorem order_callSpec_canon3Buf (workLen : Nat) :
   post := lfkPost
   spec := lfk_callSpec workLen
 
-/-- `canon3BufAbi`-compatible `NativeProc` for `lfk_check_bytes` (`FastInterp`). -/
-@[expose] public def lfkCanon3Proc (workLen : Nat) : NativeProc where
-  unit := lfkUnit
-  fn := "lfk_check_bytes"
-  abi := canon3BufAbi workLen
-  dom := lfkCanon3Dom workLen
-  post := lfkPost
-  spec := lfk_callSpec_canon3Buf workLen
-
 /-- Zero-copyback `NativeProc` for `order_check_unsat_bytes`. -/
 @[expose] public def orderProc (workLen : Nat) : NativeProc where
   unit := orderUnit
@@ -334,15 +212,6 @@ public theorem order_callSpec_canon3Buf (workLen : Nat) :
   dom := orderDom workLen
   post := orderPost
   spec := order_callSpec workLen
-
-/-- `canon3BufAbi`-compatible `NativeProc` for `order_check_unsat_bytes` (`FastInterp`). -/
-@[expose] public def orderCanon3Proc (workLen : Nat) : NativeProc where
-  unit := orderUnit
-  fn := "order_check_unsat_bytes"
-  abi := canon3BufAbi workLen
-  dom := orderCanon3Dom workLen
-  post := orderPost
-  spec := order_callSpec_canon3Buf workLen
 
 /-! ## 5. Top-Level Kernel Soundness Theorems (`<= std3`) -/
 
@@ -363,36 +232,6 @@ public theorem lfk_unsat_sound {prob cert : SizedBytes} {rc : BitVec 64} {outs :
   rw [hypsHoldK_sized_eq ctx prob pws hbytes hp2 hdec] at hhyps
   exact farkas_unsat_sound ctx nVars hyps ws hlen hvars hnn hst hzero hhyps
 
-/-- **Top-level `FastInterp` (`Pack64` + `LimbKernel`) `LFK1` soundness (`<= std3`)**:
-Directly connects `runFastInterpPacked` on `lfkUnit` to `False` via `hypsHoldK`. -/
-public theorem lfk_unsat_sound_fastinterp {workLen : Nat} {P : FastInterp.Prog}
-    (hc : FastInterp.compile lfkUnit.mod = .ok P)
-    (prob cert : SizedBytes)
-    (hdom : lfkCanon3Dom workLen #[prob.toList, cert.toList] = true)
-    (hFit : (ByteArray.mk prob.toList.toArray).size +
-      (ByteArray.mk cert.toList.toArray).size + workLen < USize.size)
-    (hrc :
-      (let h := Spec6At.ofQbeCallSpec (lfk_callSpec_canon3Buf workLen)
-       let V := Verified6.ofSpec lfkUnit.modOk rfl h.choose_spec.1 h.choose_spec.2 hc
-       runFastInterpPacked V V.pack64
-         ⟨prob.toList.toArray⟩ ⟨cert.toList.toArray⟩ workLen ⟨rfl, hdom⟩ hFit).1 = 1)
-    {α : Type} [IntModule α] [LE α] [LT α]
-    [Std.LawfulOrderLT α] [Std.IsPreorder α] [OrderedAdd α]
-    (ctx : Context α)
-    (hhyps : hypsHoldK ctx prob.n) : False := by
-  have hpost := runFastInterpPacked_qbeCallSpec_post (hext := rfl)
-    (lfk_callSpec_canon3Buf workLen) hc
-    ⟨prob.toList.toArray⟩ ⟨cert.toList.toArray⟩ hdom hFit
-  have hrc64 :
-      (let h := Spec6At.ofQbeCallSpec (lfk_callSpec_canon3Buf workLen)
-       let V := Verified6.ofSpec lfkUnit.modOk rfl h.choose_spec.1 h.choose_spec.2 hc
-       runFastInterpPacked V V.pack64
-         ⟨prob.toList.toArray⟩ ⟨cert.toList.toArray⟩ workLen ⟨rfl, hdom⟩ hFit).1.toBitVec =
-        1#64 := by
-    rw [hrc]; rfl
-  exact lfk_unsat_sound (prob := prob) (cert := cert) (outs := _)
-    (by simpa [sizedInputs] using hpost) hrc64 ctx hhyps
-
 /-- **Top-level `ORD1` direct Bellman-Ford negative-cycle soundness (`<= std3`)**:
 If `order_check_unsat_bytes` returns `1#64` on `SizedBytes` problem `prob` (no certificate!),
 then `orderHypsHoldK ctx prob.n` implies `False` in every ordered ring (`Init.Grind.Order`). -/
@@ -411,56 +250,7 @@ public theorem order_neg_cycle_sound {prob aux : SizedBytes} {rc : BitVec 64} {o
   exact bellman_ford_unsat_sound ctx nVars (decodeEdges pws 2 nEdges) dist
     hvalid hbound hneg hhyps
 
-/-- **Top-level `FastInterp` (`Pack64`) `ORD1` direct solver soundness (`<= std3`)**:
-Directly connects `runFastInterpPacked` on `orderUnit` to `False` via `orderHypsHoldK`. -/
-public theorem order_neg_cycle_sound_fastinterp {workLen : Nat} {P : FastInterp.Prog}
-    (hc : FastInterp.compile orderUnit.mod = .ok P)
-    (prob aux : SizedBytes)
-    (hdom : orderCanon3Dom workLen #[prob.toList, aux.toList] = true)
-    (hFit : (ByteArray.mk prob.toList.toArray).size +
-      (ByteArray.mk aux.toList.toArray).size + workLen < USize.size)
-    (hrc :
-      (let h := Spec6At.ofQbeCallSpec (order_callSpec_canon3Buf workLen)
-       let V := Verified6.ofSpec orderUnit.modOk rfl h.choose_spec.1 h.choose_spec.2 hc
-       runFastInterpPacked V V.pack64
-         ⟨prob.toList.toArray⟩ ⟨aux.toList.toArray⟩ workLen ⟨rfl, hdom⟩ hFit).1 = 1)
-    {α : Type} [LE α] [LT α] [Std.LawfulOrderLT α] [Std.IsPreorder α]
-    [Ring α] [OrderedRing α]
-    (ctx : Context α)
-    (hhyps : orderHypsHoldK ctx prob.n) : False := by
-  have hpost := runFastInterpPacked_qbeCallSpec_post (hext := rfl)
-    (order_callSpec_canon3Buf workLen) hc
-    ⟨prob.toList.toArray⟩ ⟨aux.toList.toArray⟩ hdom hFit
-  have hrc64 :
-      (let h := Spec6At.ofQbeCallSpec (order_callSpec_canon3Buf workLen)
-       let V := Verified6.ofSpec orderUnit.modOk rfl h.choose_spec.1 h.choose_spec.2 hc
-       runFastInterpPacked V V.pack64
-         ⟨prob.toList.toArray⟩ ⟨aux.toList.toArray⟩ workLen ⟨rfl, hdom⟩ hFit).1.toBitVec =
-        1#64 := by
-    rw [hrc]; rfl
-  exact order_neg_cycle_sound (prob := prob) (aux := aux) (outs := _)
-    (by simpa [sizedInputs] using hpost) hrc64 ctx hhyps
-
-/-! ## 6. Domain Decidability Helpers -/
-
-/-- Decidable domain witness helper for `lfkCanon3Dom`. -/
-public theorem lfkCanon3Dom_of_le {w : Nat} {a b : List UInt8}
-    (h : a.length + b.length + w ≤ maxNativeArenaBytes) :
-    lfkCanon3Dom w #[a, b] = true := by
-  simp only [lfkCanon3Dom, nativeArenaDom, NativeAbi.guardDom, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, canon3BufAbi], ?_⟩
-  simp only [canon3BufAbi, List.toList_toArray, List.map_cons, List.map_nil,
-    List.sum_cons, List.sum_nil]; omega
-
-/-- Decidable domain witness helper for `orderCanon3Dom`. -/
-public theorem orderCanon3Dom_of_le {w : Nat} {a b : List UInt8}
-    (h : a.length + b.length + w ≤ maxNativeArenaBytes) :
-    orderCanon3Dom w #[a, b] = true := by
-  simp only [orderCanon3Dom, nativeArenaDom, NativeAbi.guardDom,
-    Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, canon3BufAbi], ?_⟩
-  simp only [canon3BufAbi, List.toList_toArray, List.map_cons, List.map_nil,
-    List.sum_cons, List.sum_nil]; omega
+/-! ## 6. Scratch Buffer Sizing Helpers -/
 
 /-- Recommended scratch buffer size (in bytes) for `lfk_check_bytes`. -/
 @[expose] public def lfkWorkBytes (nVars : Nat) (maxLimbs : Nat := 1) : Nat :=
