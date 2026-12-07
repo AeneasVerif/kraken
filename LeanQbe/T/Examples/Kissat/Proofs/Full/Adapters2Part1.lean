@@ -14,13 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_equivalence_gate_fallback
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_and_gate_fallback
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_if_then_else_gate_fallback
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_xor_gate
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_equivalence_gate
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_and_gate
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_if_then_else_gate
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_classify
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
@@ -29,7 +23,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Substitute.kissat_substitute
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_binary_clauses_backbone
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_has_factor_candidates
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Deps

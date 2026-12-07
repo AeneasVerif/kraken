@@ -4,7 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryCore
+public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryMem
+public import LeanQbe.T.Examples.Kissat.DetReloc.DetEnv
 import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.kissat_tiers_init

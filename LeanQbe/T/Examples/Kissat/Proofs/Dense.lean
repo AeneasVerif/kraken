@@ -19,14 +19,13 @@ import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_resume_sparse_nosort
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_resume_sparse_mode
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_dense_propagate_literal
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_dense_propagate
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_dense_propagate_unit
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_dense_flush_units
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_forward_mark_removed_clause
 
 /-!
 # Canonical Upward-Only Certificate Hub for `Dense` (`Proofs.Dense`)
 
-Assembles `SegCert deps Src.Dense.fns Spec.Dense.specs` from the `12` per-function FrameCalc
+Assembles `SegCert deps Src.Dense.fns Spec.Dense.specs` from the `11` per-function FrameCalc
 WP proofs under `LeanQbe.T.Examples.Kissat.Proofs.Dense.*` (`0` `Proof.*` imports, `0` `FullMem`).
 -/
 
@@ -120,16 +119,11 @@ public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
     Env.Sat.has hDeps
       (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩)
       (by simp [deps]) assignAtLevelSpec_xfree
-  have hUnit : Γ.Has "kissat_assign_unit" assignUnitSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_assign_unit", [i64, i32], [.bool], assignUnitSpec, true⟩)
-      (by simp [deps]) assignUnitSpec_xfree
   have hOpts := Spec.Dense.has_kissat_enter_dense_mode_opts hOwn
   have hLit := Spec.Dense.has_kissat_dense_propagate_literal hOwn
   have hDenseProp := Spec.Dense.has_kissat_dense_propagate hOwn
-  have hPUnit := Spec.Dense.has_kissat_dense_propagate_unit hOwn
   simp only [Src.Dense.fns, Spec.Dense.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_count_occurrences_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_enter_dense_mode_opts_wp Γ hBt hFlushDense hCollect hFlushBin hFlushDedup hPush hNext⟩
@@ -142,7 +136,6 @@ public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
       kissat_resume_sparse_mode_wp Γ hFlushConn hFlushElim hWatchLarge hProp hFlush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_propagate_literal_wp Γ hAssign hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_propagate_wp Γ hLit⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_propagate_unit_wp Γ hUnit hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_flush_units_wp Γ hDenseProp hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_mark_removed_clause_wp Γ⟩
 

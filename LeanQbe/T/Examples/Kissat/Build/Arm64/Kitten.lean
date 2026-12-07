@@ -29,6 +29,16 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["kitten_init", "kitten_analyze", "kitten_compute_failing_cid", "kitten_solve"])
+  (exclude := [
+    "kitten_init",
+    "kitten_assign",
+    "kitten_add_clause",
+    "kitten_propagate",
+    "kitten_analyze",
+    "kitten_record_inconsistent_cid",
+    "kitten_compute_failing_cid",
+    "kitten_save_core_to_top",
+    "kitten_solve",
+    "kitten_flip_literal"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten

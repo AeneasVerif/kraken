@@ -24,11 +24,14 @@ import LeanQbe.T.InlinePlanSeg
 import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.OptFlatValueLemmas
 import LeanQbe.T.OptFlatMemLemmas
+import LeanQbe.T.OptFlatLoadGatherFlatLemmas
 import LeanQbe.T.OptFlatCfgLemmas0
 import LeanQbe.T.OptFlatLoopLemmas
 import LeanQbe.T.OptFlatBranchLemmas
 import LeanQbe.T.OptFlatSimplifyGroupLemmas
 import LeanQbe.T.DivConstLemmas
+import LeanQbe.T.MemLoadLemmas
+import LeanQbe.T.AssumeBitsLemmas
 import LeanQbe.T.PassFlatKit
 
 /-!
@@ -610,6 +613,18 @@ public theorem FiPassKind.apply_tflatPass :
     TFlatPass.ofPhoas OptFlatMem.divConstFlat (fun f => Func.divConst f)
       OptFlatMem.divConstFlat_wfCheck OptFlatMem.denoteFunc_divConstFlat
       Func.divConst_callsOk (fun hf _ _ _ _ h => Func.divConst_spec hf h)
+  | .memLoad =>
+    TFlatPass.ofPhoas OptFlatMem.memLoadFlat (fun f => Func.memLoad f)
+      OptFlatMem.memLoadFlat_wfCheck OptFlatMem.denoteFunc_memLoadFlat
+      Func.memLoad_callsOk (fun hf _ _ _ _ h => Func.memLoad_spec hf h)
+  | .loadGather =>
+    { wfCheck := fun tf hwf => OptFlatLoadGather.loadGatherFlat_wfCheck tf hwf
+      callsOk := fun tf hwf hc => OptFlatLoadGather.loadGatherFlat_callsOk tf hwf hc
+      spec := fun tf hwf xs m Q X hwp => OptFlatLoadGather.loadGatherFlat_spec tf hwf xs m Q X hwp }
+  | .assumeBits =>
+    TFlatPass.ofPhoas OptFlatMem.assumeBitsFlat (fun f => Func.assumeBits f)
+      OptFlatMem.assumeBitsFlat_wfCheck OptFlatMem.denoteFunc_assumeBitsFlat
+      Func.assumeBits_callsOk (fun hf _ _ _ _ h => Func.assumeBits_spec hf h)
   | .licm =>
     TFlatPass.ofPhoas OptFlatLoop.licmFlat (fun f => Func.licm f)
       OptFlatLoop.licmFlat_wfCheck OptFlatLoop.denoteFunc_licmFlat

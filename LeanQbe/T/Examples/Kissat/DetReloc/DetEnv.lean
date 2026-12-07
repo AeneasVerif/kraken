@@ -1352,4 +1352,17 @@ public theorem kissatDetModuleOk (ρ₁ : Placement) :
         exact (detEnv_eq_fullEnv_of_not_mem hout).mpr hfull)
       m (hwp_full xs m Q X hfull_spec)
 
+public theorem fullEnv_has_parse_header :
+    fullEnv.Has "kissat_parse_header" kissatParseHeaderSpec :=
+  Spec.Dimacs.has_kissat_parse_header fullEnv_sat_dimacs
+
+public theorem fullEnv_has_tiers_init :
+    fullEnv.Has "kissat_tiers_init" tiersInitSpec :=
+  Spec.Tiers.has_kissat_tiers_init fullEnv_sat_tiers
+
+public theorem fnMem_tiers0 : Src.Tiers.fns[0] ∈ kissatModule.fns := by
+  rw [kissatModule_fns]; unfold kissatFns
+  refine List.mem_append_left _ (List.mem_append_left _ ?_)
+  simp [List.getElem_mem]
+
 end LeanQbe.T.Examples.Kissat.DetReloc

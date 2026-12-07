@@ -737,7 +737,8 @@ def preEvalOneOracleFn (I : Isa) (lt : LegalTarget) (forceCross : Bool)
   let m1 := OptFlatValue.copyFlat as' (OptFlatMem.divConstFlat as'
     (OptFlatValue.canonFlat as' (OptFlatValue.foldFlat as' m0)))
   let m2 := OptFlatValue.foldFlat as' (OptFlatMem.assumeBitsFlat as'
-    (OptFlatValue.gvnFlat as' (OptFlatMem.memLoadFlat as' m1)))
+    (OptFlatValue.gvnFlat as' (OptFlatLoadGather.loadGatherFlat as'
+      (OptFlatMem.memLoadFlat as' m1))))
   let m3e := OptFlatValue.foldFlat as' (assumeElimFlat (OptFlatCfg.deadLoadElimFlat as'
     (simplifyGroupFastFlat as' (OptFlatCfg.ifOptFlat true as' m2))))
   let m3c :=

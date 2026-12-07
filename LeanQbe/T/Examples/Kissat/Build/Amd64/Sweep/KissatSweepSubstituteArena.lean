@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSubstituteArena
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Sweep.inl.flat.f10
+fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Sweep.inl.flat.f9
   (hints := Oracle.Amd64.Sweep.hint_kissat_sweep_substitute_arena)
   (ext := Oracle.Amd64.Sweep.ext_kissat_sweep_substitute_arena) (maxBound := 2048)
   (pruneExt := true)

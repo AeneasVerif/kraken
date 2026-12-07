@@ -111,12 +111,6 @@ private def isSmallBitsTy : Ty → Bool
   | .bits n => Nat.beq n 8 || Nat.beq n 16 || Nat.beq n 32
   | _ => false
 
-/-- Extract source variable from a 32-bit `.copy (.bits 32) (.var x)` op. -/
-private def copySrcVar? :
-    {sig ts : List Ty} → OpCode sig ts → Tup (Arg VNat) sig → Option Nat
-  | _, _, .copy (.bits 32), (.var x, ()) => some x
-  | _, _, _, _ => none
-
 /-- True when `op` writes a single GPR output guaranteed to hold canonical `AbiGprHolds` via
 `I.gpr.zeroExtOp` (using dummy `r0` operands, and `r1` for distinct `.select` arms). -/
 def opZeroExtStatic (I : Isa) (r0? : Option I.Reg) {ts : List Ty} (op : Op VNat ts) : Bool :=
@@ -163,84 +157,92 @@ private def isSmallNonFlagLoc {R V C : Type} : Loc R V C → Bool
   | .slot _ w => slotWidthEq w .w64
   | _ => false
 
-private def collectJumpArgsZ (zCur : Trie Bool) :
-    {ts : List Ty} → Tup (Arg VNat) ts → List Bool
-  | [], () => []
-  | t :: _, (.var x, as) => (isSmallBitsTy t && zCur.getD x false) :: collectJumpArgsZ zCur as
-  | _ :: _, (.imm _, as) => false :: collectJumpArgsZ zCur as
+/-- Canonical-Z32 dependency of a variable within a single block:
+* `always`: guaranteed canonical `.gprZ` regardless of block-entry facts;
+* `slots ss`: canonical `.gprZ` whenever every block-entry slot in `ss` is `.gprZ`;
+* `never`: not statically guaranteed `.gprZ`. -/
+private inductive DepZ where
+  | always
+  | slots (ss : List Nat)
+  | never
 
-private def meetBoolList : List Bool → List Bool → List Bool
-  | [], _ | _, [] => []
-  | a :: xs, b :: ys => (a && b) :: meetBoolList xs ys
+private def depJoin : DepZ → DepZ → DepZ
+  | .never, _ | _, .never => .never
+  | .always, d | d, .always => d
+  | .slots s1, .slots s2 => .slots (union s1 s2)
 
-mutual
-private def scanOutEdgesZ (I : Isa) (r0? : Option I.Reg) (elide deferJnz deferLea : Trie Bool)
-    (noZ32Ips : Trie Bool) (zCur : Trie Bool) :
-    Tree → List (Nat × Trie Bool × List Bool) → List (Nat × Trie Bool × List Bool)
-  | .let_ _ ip nv0 ts op k, acc =>
-    let zNext :=
-      if opProducesCanonZ I r0? elide deferJnz deferLea noZ32Ips ip ts op then zCur.insert nv0 true
-      else zCur
-    scanOutEdgesZ I r0? elide deferJnz deferLea noZ32Ips zNext k acc
-  | .load _ ip x t _ k, acc =>
-    let zNext :=
-      if !elide.getD ip false && isSmallBitsTy t &&
-          ((I.gpr.zeroExtLoad && isGprTy I t) || (I.gpr.zeroUpper32Load && tyEq t (.bits 32)))
-      then zCur.insert x true
-      else zCur
-    scanOutEdgesZ I r0? elide deferJnz deferLea noZ32Ips zNext k acc
-  | .store _ _ _ _ _ k, acc | .call _ _ _ _ _ _ _ k, acc | .skip _ _ k, acc =>
-    scanOutEdgesZ I r0? elide deferJnz deferLea noZ32Ips zCur k acc
-  | .jnz _ _ _ _ t e, acc =>
-    scanOutEdgesZ I r0? elide deferJnz deferLea noZ32Ips zCur t
-      (scanOutEdgesZ I r0? elide deferJnz deferLea noZ32Ips zCur e acc)
-  | .group _ _ k, acc =>
-    scanOutEdgesZ I r0? elide deferJnz deferLea noZ32Ips zCur k acc
-  | .jump _ _ j _ args, acc =>
-    (j, zCur, collectJumpArgsZ zCur args) :: acc
-  | _, acc => acc
-end
-
-/-- Resolve static canonical-Z32 dependency (`-1` always Z32, `s >= 0` entry slot, `-2` non-Z32). -/
-private def depOfVar (localZ : Std.HashSet Nat) (depMap : Std.HashMap Nat Int)
-    (inIdx : Std.HashMap Nat Nat) (y : Nat) : Int :=
-  if localZ.contains y then -1
+/-- Resolve static canonical-Z32 dependency of `y` inside a block. -/
+private def depOfVar (localZ : Std.HashSet Nat) (depMap : Std.HashMap Nat DepZ)
+    (inIdx : Std.HashMap Nat Nat) (y : Nat) : DepZ :=
+  if localZ.contains y then .always
   else match depMap.get? y with
     | some d => d
     | none => match inIdx.get? y with
-      | some s => Int.ofNat s
-      | none => -2
+      | some s => .slots [s]
+      | none => .never
 
-private def collectJumpArgsStatic (localZ : Std.HashSet Nat) (depMap : Std.HashMap Nat Int)
+private def depOfArg32 (localZ : Std.HashSet Nat) (depMap : Std.HashMap Nat DepZ)
+    (inIdx : Std.HashMap Nat Nat) : Arg VNat (.bits 32) → DepZ
+  | .imm _ => .always
+  | .var y => depOfVar localZ depMap inIdx y
+
+/-- Compute `DepZ` propagated by non-`opProducesCanonZ` 32-bit copy/bitcast/shift0/select ops. -/
+private def propOpDepZ (I : Isa) (localZ : Std.HashSet Nat) (depMap : Std.HashMap Nat DepZ)
+    (inIdx : Std.HashMap Nat Nat) :
+    {sig ts : List Ty} → OpCode sig ts → Tup (Arg VNat) sig → DepZ
+  | _, _, .copy (.bits 32), (.var x, ()) =>
+    if I.gpr.zeroUpper32Load then depOfVar localZ depMap inIdx x else .never
+  | _, _, .bitcast (.bits m) (.bits n) _, (.var x, ()) =>
+    if I.gpr.zeroUpper32Load && Nat.beq m 32 && Nat.beq n 32 then
+      depOfVar localZ depMap inIdx x
+    else .never
+  | _, _, .shl (.bits 32), (.var x, .imm cb, ())
+  | _, _, .lshr (.bits 32), (.var x, .imm cb, ())
+  | _, _, .ashr (.bits 32), (.var x, .imm cb, ())
+  | _, _, .rotl (.bits 32), (.var x, .imm cb, ())
+  | _, _, .rotr (.bits 32), (.var x, .imm cb, ()) =>
+    if I.gpr.zeroUpper32Load && cb.toNat % 32 == 0 then
+      depOfVar localZ depMap inIdx x
+    else .never
+  | _, _, .select (.bits 32), (.imm b, a1, a2, ()) =>
+    if I.gpr.zeroUpper32Load then depOfArg32 localZ depMap inIdx (if b then a1 else a2)
+    else .never
+  | _, _, .select (.bits 32), (.var _, a1, a2, ()) =>
+    if I.gpr.zeroUpper32Load then
+      depJoin (depOfArg32 localZ depMap inIdx a1) (depOfArg32 localZ depMap inIdx a2)
+    else .never
+  | _, _, _, _ => .never
+
+private def collectJumpArgsStatic (localZ : Std.HashSet Nat) (depMap : Std.HashMap Nat DepZ)
     (inIdx : Std.HashMap Nat Nat) (isGprPloc : Nat → Bool) (slot : Nat) :
-    {ts : List Ty} → Tup (Arg VNat) ts → List Int
+    {ts : List Ty} → Tup (Arg VNat) ts → List DepZ
   | [], () => []
   | t :: _, (.var y, as) =>
-    let d : Int :=
-      if !isSmallBitsTy t then -2
-      else depOfVar localZ depMap inIdx y
+    let d := if !isSmallBitsTy t then .never else depOfVar localZ depMap inIdx y
     d :: collectJumpArgsStatic localZ depMap inIdx isGprPloc (slot + 1) as
   | t :: _, (.imm _, as) =>
-    let d : Int := if isSmallBitsTy t && isGprPloc slot then -1 else -2
+    let d := if isSmallBitsTy t && isGprPloc slot then .always else .never
     d :: collectJumpArgsStatic localZ depMap inIdx isGprPloc (slot + 1) as
+
+private def addCallRetsZ (nv0 : Nat) : List Ty → Std.HashSet Nat → Std.HashSet Nat
+  | [], s => s
+  | t :: ts, s =>
+    addCallRetsZ (nv0 + 1) ts (if isSmallBitsTy t then s.insert nv0 else s)
 
 private def summarizeOutEdgesZ (I : Isa) (r0? : Option I.Reg) (elide deferJnz deferLea : Trie Bool)
     (noZ32Ips : Trie Bool) (inIdx : Std.HashMap Nat Nat) (blkIdx : Std.HashMap Nat Nat)
     (lTrieArr : Array (List Nat)) (psLenArr : Array Nat) (plocGprArr : Array (Array Bool))
-    (localZ : Std.HashSet Nat) (depMap : Std.HashMap Nat Int) :
-    Tree → List (Nat × List Int) → List (Nat × List Int)
+    (localZ : Std.HashSet Nat) (depMap : Std.HashMap Nat DepZ) :
+    Tree → List (Nat × List DepZ) → List (Nat × List DepZ)
   | .let_ _ ip nv0 ts op k, acc =>
     let (lz', dm') :=
       if opProducesCanonZ I r0? elide deferJnz deferLea noZ32Ips ip ts op then
         (localZ.insert nv0, depMap)
       else if !elide.getD ip false && !deferJnz.getD ip false && !deferLea.getD ip false then
-        match copySrcVar? op.code op.args with
-        | some x =>
-          let d := depOfVar localZ depMap inIdx x
-          if d == -1 then (localZ.insert nv0, depMap)
-          else if d >= 0 then (localZ, depMap.insert nv0 d)
-          else (localZ, depMap)
-        | none => (localZ, depMap)
+        match propOpDepZ I localZ depMap inIdx op.code op.args with
+        | .always => (localZ.insert nv0, depMap)
+        | .slots ss => (localZ, depMap.insert nv0 (.slots ss))
+        | .never => (localZ, depMap)
       else (localZ, depMap)
     summarizeOutEdgesZ I r0? elide deferJnz deferLea noZ32Ips inIdx blkIdx lTrieArr psLenArr
       plocGprArr lz' dm' k acc
@@ -252,7 +254,11 @@ private def summarizeOutEdgesZ (I : Isa) (r0? : Option I.Reg) (elide deferJnz de
       else localZ
     summarizeOutEdgesZ I r0? elide deferJnz deferLea noZ32Ips inIdx blkIdx lTrieArr psLenArr
       plocGprArr lz' depMap k acc
-  | .store _ _ _ _ _ k, acc | .call _ _ _ _ _ _ _ k, acc | .skip _ _ k, acc =>
+  | .call _ _ nv0 _ _ bs _ k, acc =>
+    let lz' := if (I.assignRets bs).isSome then addCallRetsZ nv0 bs localZ else localZ
+    summarizeOutEdgesZ I r0? elide deferJnz deferLea noZ32Ips inIdx blkIdx lTrieArr psLenArr
+      plocGprArr lz' depMap k acc
+  | .store _ _ _ _ _ k, acc | .skip _ _ k, acc =>
     summarizeOutEdgesZ I r0? elide deferJnz deferLea noZ32Ips inIdx blkIdx lTrieArr psLenArr
       plocGprArr localZ depMap k acc
   | .jnz _ _ _ _ t e, acc =>
@@ -274,7 +280,7 @@ private def summarizeOutEdgesZ (I : Isa) (r0? : Option I.Reg) (elide deferJnz de
       let rawArgs := collectJumpArgsStatic localZ depMap inIdx (gprFlags.getD · false) 0 args
       let argDeps := rawArgs.take pLen
       let pad := if argDeps.length < pLen then
-          List.replicate (pLen - argDeps.length) (-2 : Int) else []
+          List.replicate (pLen - argDeps.length) DepZ.never else []
       (ji, lvDeps ++ argDeps ++ pad) :: acc
   | _, acc => acc
 
@@ -344,8 +350,10 @@ def computeBlockInZ32 (I : Isa) (r0? : Option I.Reg) (tys : Trie Ty)
       let mut sJ := state[ji]!
       let mut slot := 0
       for d in deps do
-        if d != -1 && slot < sJ.size then
-          sJ := sJ.set! slot false
+        match d with
+        | .always => pure ()
+        | .slots _ | .never =>
+          if slot < sJ.size then sJ := sJ.set! slot false
         slot := slot + 1
       state := state.set! ji sJ
     for i in [0:nBlks] do
@@ -358,12 +366,13 @@ def computeBlockInZ32 (I : Isa) (r0? : Option I.Reg) (tys : Trie Ty)
         let mut slot := 0
         for d in deps do
           if slot < sJ.size then
-            if d == -2 then
-              sJ := sJ.set! slot false
-            else if d >= 0 then
-              let srcSlot := d.toNat
-              dependents := dependents.modify i fun dArr =>
-                if srcSlot < dArr.size then dArr.modify srcSlot ((ji, slot) :: ·) else dArr
+            match d with
+            | .always => pure ()
+            | .never => sJ := sJ.set! slot false
+            | .slots srcSlots =>
+              for srcSlot in srcSlots do
+                dependents := dependents.modify i fun dArr =>
+                  if srcSlot < dArr.size then dArr.modify srcSlot ((ji, slot) :: ·) else dArr
           slot := slot + 1
         state := state.set! ji sJ
     for i in [0:nBlks] do
@@ -565,12 +574,473 @@ private def insertConstCount (m : List (BitVec 64 × Nat)) (c : BitVec 64) (w : 
   | (c', w') :: rest =>
     if c == c' then (c', w' + w) :: rest else (c', w') :: insertConstCount rest c w
 
+/-! ## Post-Coloring Optimistic `.gprZ` Entry Refinement (`OPT-10a` Back-Edge & Diff-GPR) -/
+
+section PostColorZext
+
+private def isTruncCode {sig ts : List Ty} : OpCode sig ts → Bool
+  | .trunc _ _ => true
+  | _ => false
+
+private def collectDefVarsTys (nv0 : Nat) : List Ty → Std.HashMap Nat Ty → Std.HashMap Nat Ty
+  | [], m => m
+  | t :: ts, m => collectDefVarsTys (nv0 + 1) ts (m.insert nv0 t)
+
+mutual
+private def scanInnerAndDefs :
+    Tree → Std.HashSet Nat × Std.HashMap Nat Ty → Std.HashSet Nat × Std.HashMap Nat Ty
+  | .let_ _ _ nv0 ts _ k, (ib, dv) =>
+    scanInnerAndDefs k (ib, collectDefVarsTys nv0 ts dv)
+  | .load _ _ x t _ k, (ib, dv) =>
+    scanInnerAndDefs k (ib, dv.insert x t)
+  | .call _ _ nv0 _ _ bs _ k, (ib, dv) =>
+    scanInnerAndDefs k (ib, collectDefVarsTys nv0 bs dv)
+  | .store _ _ _ _ _ k, acc | .skip _ _ k, acc =>
+    scanInnerAndDefs k acc
+  | .jnz _ _ _ _ t e, acc =>
+    scanInnerAndDefs e (scanInnerAndDefs t acc)
+  | .group _ bs k, acc =>
+    scanInnerAndDefs k (scanInnerAndDefsB bs acc)
+  | _, acc => acc
+
+private def scanInnerAndDefsB :
+    TreeBlocks → Std.HashSet Nat × Std.HashMap Nat Ty → Std.HashSet Nat × Std.HashMap Nat Ty
+  | .nil, acc => acc
+  | .cons l ps b bs, (ib, dv) =>
+    let dv' := ps.foldl (fun m (p, ty) => m.insert p ty) dv
+    scanInnerAndDefsB bs (scanInnerAndDefs b (ib.insert l, dv'))
+end
+
+private def maxSlotOfLoc {R V C : Type} (cur : Nat) : Loc R V C → Nat
+  | .slot i w => max cur (i + w.slots)
+  | _ => cur
+
+private def maxSlotOfMove {I : Isa} (cur : Nat) : I.Move → Nat
+  | .ld _ i | .st i _ => max cur (i + 1)
+  | .vld w _ i | .vst w i _ => max cur (i + w.slots)
+  | _ => cur
+
+private def mayFuseLoadSext : Tree → Bool
+  | .let_ _ _ _ _ op k =>
+    if isSextCode op.code then true
+    else match k with
+      | .jnz _ _ _ _ (.let_ _ _ _ _ opT _) (.let_ _ _ _ _ opE _) =>
+        isSextCode opT.code || isSextCode opE.code
+      | .jnz _ _ _ _ (.let_ _ _ _ _ opT _) _ => isSextCode opT.code
+      | .jnz _ _ _ _ _ (.let_ _ _ _ _ opE _) => isSextCode opE.code
+      | _ => false
+  | _ => false
+
+private def buildEntryBaseGprZ (I : Isa) (nslots : Nat) :
+    List (SymArg × I.Loc) → List Bool → SymState I → Option (SymState I)
+  | [], _, st => some st
+  | (sa, .gpr r) :: rest, zs, st =>
+    if !(I.frame.scratch.contains r) then
+      let isZ := zs.headD false && match sa with | .var _ => true | _ => false
+      let rl := if isZ then RegLoc.gprZ r else .gpr r
+      buildEntryBaseGprZ I nslots rest zs.tail { st with regs := (sa, rl) :: st.regs }
+    else none
+  | (_, .vec _) :: rest, zs, st =>
+    buildEntryBaseGprZ I nslots rest zs.tail st
+  | (sa, .flag c) :: rest, zs, st =>
+    buildEntryBaseGprZ I nslots rest zs.tail { st with regs := (sa, .flag c) :: st.regs }
+  | (sa, .slot i w) :: rest, zs, st =>
+    if !Nat.ble (i + w.slots) nslots || !slotWidthEq w .w64 then
+      buildEntryBaseGprZ I nslots rest zs.tail st
+    else
+      let isZ := zs.headD false && match sa with | .var _ => true | _ => false
+      let res := if isZ then addSlotZEntry .empty sa true i w st.slots
+                 else addSlotEntry .empty sa i w st.slots
+      match res with
+      | some slots' => buildEntryBaseGprZ I nslots rest zs.tail { st with slots := slots' }
+      | none => buildEntryBaseGprZ I nslots rest zs.tail st
+
+private def bindTreeParamsGprZ (I : Isa) (nslots : Nat) :
+    List (Nat × Ty) → List I.Loc → List Bool → SymState I → Option (SymState I)
+  | [], [], _, st => some st
+  | (p, t) :: ps, loc :: locs, zs, st =>
+    let isZ := zs.headD false
+    match loc with
+    | .gpr r =>
+      if !(I.frame.scratch.contains r) && isGprTy I t then
+        let rl := if isZ then RegLoc.gprZ r else .gpr r
+        let zExt :=
+          if isZ && tyEq t (.bits 32) then r :: killZeroExt [r] st.zeroExt32
+          else killZeroExt [r] st.zeroExt32
+        bindTreeParamsGprZ I nslots ps locs zs.tail
+          { st with regs := (.var p, rl) :: st.regs, zeroExt32 := zExt }
+      else none
+    | .vec _ => bindTreeParamsGprZ I nslots ps locs zs.tail st
+    | .flag c =>
+      bindTreeParamsGprZ I nslots ps locs zs.tail { st with regs := (.var p, .flag c) :: st.regs }
+    | .slot i w =>
+      if !(Nat.ble (i + w.slots) nslots && isGprTy I t && slotWidthEq w .w64) then
+        bindTreeParamsGprZ I nslots ps locs zs.tail st
+      else
+        let res := if isZ then addSlotZEntry .empty (.var p) true i w st.slots
+                   else addSlotEntry .empty (.var p) i w st.slots
+        match res with
+        | some slots' => bindTreeParamsGprZ I nslots ps locs zs.tail { st with slots := slots' }
+        | none => bindTreeParamsGprZ I nslots ps locs zs.tail st
+  | _, _, _, _ => none
+
+private def stepMoveZ (I : Isa) (mv : I.Move) (st : SymState I) : SymState I :=
+  match mv with
+  | .mov d s =>
+    if d == s then st
+    else
+      let zExt := if st.zeroExt32.contains s then d :: killZeroExt [d] st.zeroExt32
+                  else killZeroExt [d] st.zeroExt32
+      { st with
+        regs := (gprTaggedEntries s st.regs).map (fun (sa, z) =>
+                  (sa, if z then RegLoc.gprZ d else .gpr d)) ++
+                killRegs I [d] [] FlagMask.none st.regs
+        zeroExt32 := zExt }
+  | .movi d c =>
+    let clob := d :: I.frame.scratch
+    let zExt := if (c.setWidth 32).setWidth 64 == c then d :: killZeroExt clob st.zeroExt32
+                else killZeroExt clob st.zeroExt32
+    { st with
+      regs := (.immBits 64 c, .gpr d) :: killRegs I clob [] FlagMask.all st.regs
+      zeroExt32 := zExt }
+  | .ld d i =>
+    let copied := match st.slots.find? i with
+      | some (.gpr sas) => sas.map (·, RegLoc.gpr d)
+      | some (.gprZ sas) => sas.map fun (sa, z) => (sa, if z then .gprZ d else .gpr d)
+      | _ => []
+    { st with
+      regs := copied ++ killRegs I (d :: I.frame.scratch) [] FlagMask.none st.regs
+      zeroExt32 := killZeroExt (d :: I.frame.scratch) st.zeroExt32 }
+  | .st i s =>
+    { st with
+      regs := killRegs I I.frame.scratch [] FlagMask.none st.regs
+      slots := (clearSlotRange i 1 st.slots).insert i (.gprZ (gprTaggedEntries s st.regs))
+      zeroExt32 := killZeroExt I.frame.scratch st.zeroExt32 }
+  | .setcc d c =>
+    let rl := if I.gpr.zeroExtSetcc then RegLoc.gprZ d else .gpr d
+    { st with
+      regs := (flagEntries c st.regs).map (·, rl) ++
+              killRegs I (d :: I.frame.scratch) [] FlagMask.none st.regs
+      zeroExt32 := killZeroExt (d :: I.frame.scratch) st.zeroExt32 }
+  | .vmov _ _ _ => st
+  | .vmovi _ d _ | .vld _ d _ =>
+    { st with
+      regs := killRegs I I.frame.scratch (d :: I.vec.vecScratch) FlagMask.none st.regs
+      zeroExt32 := killZeroExt I.frame.scratch st.zeroExt32 }
+  | .vst w i _ =>
+    { st with
+      regs := killRegs I I.frame.scratch I.vec.vecScratch FlagMask.none st.regs
+      slots := clearSlotRange i w.slots st.slots
+      zeroExt32 := killZeroExt I.frame.scratch st.zeroExt32 }
+
+private def stepPreZ (I : Isa) (pre : Trie (PreStep I.Reg I.VReg I.Cond)) (ip : Nat)
+    (st : SymState I) : SymState I :=
+  match pre.find? ip with
+  | none => st
+  | some ps =>
+    let st1 := ps.moves.foldl (fun s mv => stepMoveZ I mv s) st
+    if ps.clearFlags then
+      { st1 with
+        regs := killRegs I I.frame.scratch [] FlagMask.all st1.regs
+        zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32 }
+    else st1
+
+private def diffGprProducesZ32 (I : Isa) (st : SymState I) (rd : I.Reg) :
+    {sig ts : List Ty} → OpCode sig ts → Tup (Arg VNat) sig → Bool
+  | _, _, code, args =>
+    let src? : Option Nat := match code, args with
+      | .trunc 64 32, (.var x, ()) => some x
+      | .copy (.bits 32), (.var x, ()) => some x
+      | .bitcast (.bits 32) (.bits 32) _, (.var x, ()) => some x
+      | _, _ => none
+    match src?, I.frame.allocatable.find? (· != rd) with
+    | some x, some rs =>
+      !hasVarGprW I st.regs x rd && (findGprFor I true st.regs (.var x)).isSome &&
+        (match code with
+         | .trunc 64 32 =>
+           I.gpr.zeroExtOp (.trunc 64 32) (.gpr rs, ()) (.gpr rd, ()) &&
+             I.gpr.zeroUpper32Op (.trunc 64 32) (.gpr rs, ()) (.gpr rd, ())
+         | .copy (.bits 32) =>
+           I.gpr.zeroExtOp (.copy (.bits 32)) (.gpr rs, ()) (.gpr rd, ()) &&
+             I.gpr.zeroUpper32Op (.copy (.bits 32)) (.gpr rs, ()) (.gpr rd, ())
+         | .bitcast (.bits 32) (.bits 32) hsz =>
+           I.gpr.zeroExtOp (.bitcast (.bits 32) (.bits 32) hsz) (.gpr rs, ()) (.gpr rd, ()) &&
+             I.gpr.zeroUpper32Op (.bitcast (.bits 32) (.bits 32) hsz) (.gpr rs, ()) (.gpr rd, ())
+         | _ => false)
+    | _, _ => false
+
+private def dstGprsRange (I : Isa) (dest : Trie I.Loc) (nv0 len : Nat) : List I.Reg :=
+  (List.range len).filterMap fun k =>
+    match dest.find? (nv0 + k) with | some (.gpr r) => some r | _ => none
+
+private def stepPostZTree (I : Isa) (r0? : Option I.Reg) (nslots : Nat) (saved : List I.Reg)
+    (elide : Trie Bool) (dest : Trie I.Loc) (pre : Trie (PreStep I.Reg I.VReg I.Cond))
+    (st0 : SymState I) : Tree → List (Nat × Option (SymState I × List (SymArg × I.Loc))) →
+    Trie (Entry I.Reg I.VReg I.Cond) →
+    List (Nat × Option (SymState I × List (SymArg × I.Loc)))
+  | .let_ _ ip nv0 ts op k, acc, curEn =>
+    let st1 := stepPreZ I pre ip st0
+    let df? := recordDefC I.gpr.addrCse st1.defs op.code op.args
+    let defs1 := match df? with | some df => st1.defs.insert nv0 df | none => st1.defs
+    if elide.getD ip false then
+      stepPostZTree I r0? nslots saved elide dest pre { st1 with defs := defs1 } k acc curEn
+    else
+      let mayDefer :=
+        (match ts, k with | [.bool], .jnz _ _ _ _ _ _ => true | _, _ => false) ||
+        (Rega.isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome
+            I.gpr.mulAdd?.isSome op.code &&
+          match ts, k with | [_], .let_ _ _ _ _ _ _ => true | _, _ => false)
+      let mayRematClob := (opVarIds op).any fun v =>
+        (findGprFor I true st1.regs (.var v)).isNone &&
+          match st1.defs.find? v with | some (.addImm64 _ _) => true | _ => false
+      let st2 : SymState I :=
+        if mayRematClob then
+          { st1 with regs := [], defs := defs1, zeroExt32 := [] }
+        else if mayDefer then
+          let clob := dstGprsRange I dest nv0 ts.length ++ I.frame.scratch
+          { st1 with
+            regs := killRegs I clob [] FlagMask.all st1.regs
+            defs := defs1
+            zeroExt32 := killZeroExt clob st1.zeroExt32 }
+        else match ts, dest.find? nv0 with
+          | [t0], some (.gpr rd) =>
+            if I.frame.scratch.contains rd then
+              { st1 with regs := [], defs := defs1, zeroExt32 := [] }
+            else match elideRegOp? I st1 false op.code op.args (.gpr rd, ()) with
+              | some (_, true, addZ32) =>
+                let zExt1 := if addZ32 && !st1.zeroExt32.contains rd then rd :: st1.zeroExt32
+                             else st1.zeroExt32
+                { st1 with
+                  regs := (.var nv0, .gprZ rd) :: st1.regs
+                  defs := defs1
+                  zeroExt32 := zExt1 }
+              | _ =>
+                let clob := rd :: I.frame.scratch
+                let killed := killRegs I clob [] FlagMask.all st1.regs
+                let zKilled := killZeroExt clob st1.zeroExt32
+                let nonTruncCanon :=
+                  !isTruncCode op.code &&
+                    opProducesCanonZ I r0? elide .empty .empty .empty ip [t0] op
+                let prodZ :=
+                  nonTruncCanon || diffGprProducesZ32 I st1 rd op.code op.args
+                if prodZ then
+                  let z32 := tyEq t0 (.bits 32)
+                  { st1 with
+                    regs := (.var nv0, .gprZ rd) :: killed
+                    defs := defs1
+                    zeroExt32 := if z32 then rd :: zKilled else zKilled }
+                else if isGprTy I t0 then
+                  { st1 with
+                    regs := (.var nv0, .gpr rd) :: killed
+                    defs := defs1
+                    zeroExt32 := zKilled }
+                else
+                  { st1 with regs := killed, defs := defs1, zeroExt32 := zKilled }
+          | _, _ =>
+            let clob := dstGprsRange I dest nv0 ts.length ++ I.frame.scratch
+            { st1 with
+              regs := killRegs I clob [] FlagMask.all st1.regs
+              defs := defs1
+              zeroExt32 := killZeroExt clob st1.zeroExt32 }
+      stepPostZTree I r0? nslots saved elide dest pre st2 k acc curEn
+  | .load _ ip x t _ k, acc, curEn =>
+    let st1 := stepPreZ I pre ip st0
+    if elide.getD ip false then
+      stepPostZTree I r0? nslots saved elide dest pre st1 k acc curEn
+    else if mayFuseLoadSext k then
+      let clob := dstGprsRange I dest x 1 ++ I.frame.scratch
+      let st2 := { st1 with
+        regs := killRegs I clob [] FlagMask.all st1.regs
+        zeroExt32 := killZeroExt clob st1.zeroExt32 }
+      stepPostZTree I r0? nslots saved elide dest pre st2 k acc curEn
+    else
+      let st2 := match dest.find? x with
+        | some (.gpr d) =>
+          if !(I.frame.scratch.contains d) && isGprTy I t then
+            let isZ32 := I.gpr.zeroUpper32Load && tyEq t (.bits 32)
+            let rl := if I.gpr.zeroExtLoad || isZ32 then RegLoc.gprZ d else .gpr d
+            let zExt := killZeroExt (d :: I.frame.scratch) st1.zeroExt32
+            { st1 with
+              regs := (.var x, rl) :: killRegs I (d :: I.frame.scratch) [] FlagMask.all st1.regs
+              zeroExt32 := if isZ32 then d :: zExt else zExt }
+          else { st1 with regs := [], zeroExt32 := [] }
+        | some (.vec vd) =>
+          { st1 with
+            regs := killRegs I I.frame.scratch (vd :: I.vec.vecScratch) FlagMask.all st1.regs
+            zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32 }
+        | _ => { st1 with regs := [], zeroExt32 := [] }
+      stepPostZTree I r0? nslots saved elide dest pre st2 k acc curEn
+  | .store _ ip _ _ _ k, acc, curEn =>
+    let st1 := stepPreZ I pre ip st0
+    let st2 := { st1 with
+      regs := killRegs I I.frame.scratch [] FlagMask.all st1.regs
+      zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32 }
+    stepPostZTree I r0? nslots saved elide dest pre st2 k acc curEn
+  | .call _ ip nv0 _ _ bs _ k, acc, curEn =>
+    let st1 := stepPreZ I pre ip st0
+    let stPost := afterCallState I saved st1
+    let st2 := match I.assignRets bs with
+      | some retLocs => (bindAbiParams I retLocs nv0 stPost).getD { stPost with regs := [] }
+      | none => { stPost with regs := [] }
+    stepPostZTree I r0? nslots saved elide dest pre st2 k acc curEn
+  | .skip _ _ k, acc, curEn =>
+    stepPostZTree I r0? nslots saved elide dest pre st0 k acc curEn
+  | .jnz _ ip _ _ t e, acc, curEn =>
+    let st1 := stepPreZ I pre ip st0
+    let stBr := { st1 with
+      regs := killRegs I I.frame.scratch [] FlagMask.all st1.regs
+      zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32 }
+    let acc1 := stepPostZTree I r0? nslots saved elide dest pre stBr t acc curEn
+    stepPostZTree I r0? nslots saved elide dest pre stBr e acc1 curEn
+  | .group _ _ k, acc, curEn =>
+    stepPostZTree I r0? nslots saved elide dest pre st0 k acc curEn
+  | .jump _ ip j _ args, acc, curEn =>
+    let st1 := stepPreZ I pre ip st0
+    match curEn.find? j with
+    | none => acc
+    | some enJ =>
+      let res? := (jumpTargets I args enJ.ploc).bind fun argTgts =>
+        (shuffle I nslots saved st1 (enJ.live ++ argTgts) false).map fun (_, st2) =>
+          (st2, argTgts)
+      (j, res?) :: acc
+  | _, acc, _ => acc
+
+private def refinePostColorZextEntries (I : Isa) (gReg : Trie I.Reg) (usedCs : List Nat)
+    (elide : Trie Bool) (dest : Trie I.Loc) (pre : Trie (PreStep I.Reg I.VReg I.Cond))
+    (baseEntry : Trie (Entry I.Reg I.VReg I.Cond))
+    (tBlocks : List (Nat × List (Nat × Ty) × Tree)) : Trie (Entry I.Reg I.VReg I.Cond) :=
+  if !(I.gpr.zeroExtLoad && I.gpr.zeroUpper32Load) || tBlocks.isEmpty then baseEntry
+  else Id.run do
+    let r0? := I.frame.allocatable.head?
+    let saved := usedCs.filterMap fun rid => gReg.find? rid
+    let (innerBlks, blkDefs) := tBlocks.foldl (fun acc (_, _, body) =>
+      scanInnerAndDefs body acc) ({}, {})
+    let nBlks := tBlocks.length
+    let blkArr := tBlocks.toArray
+    let mut blkIdx : Std.HashMap Nat Nat := Std.HashMap.emptyWithCapacity nBlks
+    let mut maxSlot : Nat := 0
+    for i in [0:nBlks] do
+      let (l, _, body) := blkArr[i]!
+      blkIdx := blkIdx.insert l i
+      if let some en := baseEntry.find? l then
+        maxSlot := en.live.foldl (fun m (_, loc) => maxSlotOfLoc m loc) maxSlot
+        maxSlot := en.ploc.foldl maxSlotOfLoc maxSlot
+      let rec scanPreSlots : Tree → Nat → Nat
+        | .let_ _ ip nv0 ts _ k, m =>
+          let m1 := (List.range ts.length).foldl (fun a d =>
+            match dest.find? (nv0 + d) with | some loc => maxSlotOfLoc a loc | none => a) m
+          let m2 := match pre.find? ip with
+            | some ps => ps.moves.foldl maxSlotOfMove m1 | none => m1
+          scanPreSlots k m2
+        | .load _ ip x _ _ k, m =>
+          let m1 := match dest.find? x with | some loc => maxSlotOfLoc m loc | none => m
+          let m2 := match pre.find? ip with
+            | some ps => ps.moves.foldl maxSlotOfMove m1 | none => m1
+          scanPreSlots k m2
+        | .store _ ip _ _ _ k, m | .call _ ip _ _ _ _ _ k, m | .skip _ ip k, m =>
+          let m1 := match pre.find? ip with
+            | some ps => ps.moves.foldl maxSlotOfMove m | none => m
+          scanPreSlots k m1
+        | .jnz _ ip _ _ t e, m =>
+          let m1 := match pre.find? ip with
+            | some ps => ps.moves.foldl maxSlotOfMove m | none => m
+          scanPreSlots e (scanPreSlots t m1)
+        | .group _ _ k, m => scanPreSlots k m
+        | .jump _ ip _ _ _, m | .ret _ ip _ _, m | .exit _ ip _ _ _, m =>
+          match pre.find? ip with | some ps => ps.moves.foldl maxSlotOfMove m | none => m
+        | .stop _, m => m
+      maxSlot := scanPreSlots body maxSlot
+    let nslots := maxSlot + 8
+    let mut curEntry := baseEntry
+    let mut anyUpgraded := false
+    let mut upgradedBits : Nat := 0
+    for i in [0:nBlks] do
+      let (l, ps, _) := blkArr[i]!
+      if let some en := baseEntry.find? l then
+        let baseLZ := if en.liveZ.length == en.live.length then en.liveZ
+                      else List.replicate en.live.length false
+        let basePZ := if en.plocZ.length == en.ploc.length then en.plocZ
+                      else List.replicate en.ploc.length false
+        let optLZ := (en.live.zip baseLZ).map fun ((sa, loc), bz) =>
+          if bz then true
+          else match sa with
+            | .var x =>
+              isSmallNonFlagLoc loc &&
+                match blkDefs.get? x with | some ty => isSmallBitsTy ty | none => false
+            | _ => false
+        let isInner := innerBlks.contains l
+        let optPZ := (en.ploc.zip (ps.zip basePZ)).map fun (loc, ((_, ty), bz)) =>
+          if bz then true
+          else isInner && isSmallNonFlagLoc loc && isSmallBitsTy ty
+        if optLZ != baseLZ || optPZ != basePZ then
+          anyUpgraded := true
+          upgradedBits := upgradedBits + optLZ.length + optPZ.length
+          curEntry := curEntry.insert l { en with liveZ := optLZ, plocZ := optPZ }
+    if !anyUpgraded then baseEntry
+    else
+      let mut inQueue : Array Bool := Array.replicate nBlks true
+      let mut worklist : List Nat := List.range nBlks
+      let mut hasPredInBlks : Array Bool := Array.replicate nBlks false
+      let mut fuel := (upgradedBits + nBlks + 4) * 4
+      while !worklist.isEmpty && fuel > 0 do
+        fuel := fuel - 1
+        match worklist with
+        | [] => pure ()
+        | bi :: rest =>
+          worklist := rest
+          inQueue := inQueue.set! bi false
+          let (l, ps, body) := blkArr[bi]!
+          if let some en := curEntry.find? l then
+            let initSt? :=
+              (buildEntryBaseGprZ I nslots en.live en.liveZ
+                { regs := [], slots := .empty, defs := .empty, vecWidths := .empty }).bind
+                fun baseSt => bindTreeParamsGprZ I nslots ps en.ploc en.plocZ baseSt
+            let initSt := initSt?.getD
+              { regs := [], slots := .empty, defs := .empty, vecWidths := .empty }
+            let outs := stepPostZTree I r0? nslots saved elide dest pre initSt body [] curEntry
+            for (j, res?) in outs do
+              if let some ji := blkIdx.get? j then
+                hasPredInBlks := hasPredInBlks.set! ji true
+                if let some enJ := curEntry.find? j then
+                  let baseEnJ := baseEntry.find? j |>.getD enJ
+                  let baseLZ := if baseEnJ.liveZ.length == enJ.live.length then baseEnJ.liveZ
+                                else List.replicate enJ.live.length false
+                  let basePZ := if baseEnJ.plocZ.length == enJ.ploc.length then baseEnJ.plocZ
+                                else List.replicate enJ.ploc.length false
+                  let (newLZ, newPZ) := match res? with
+                    | none =>
+                      ((enJ.liveZ.zip baseLZ).map fun (a, b) => a && b,
+                       (enJ.plocZ.zip basePZ).map fun (a, b) => a && b)
+                    | some (st2, argTgts) =>
+                      let lz' := ((enJ.live.zip enJ.liveZ).zip baseLZ).map
+                        fun (((sa, loc), z), bz) => z && (bz || holdsZLoc I st2 sa loc)
+                      let pz' := ((argTgts.zip enJ.plocZ).zip basePZ).map
+                        fun (((sa, loc), z), bz) => z && (bz || holdsZLoc I st2 sa loc)
+                      (lz', pz')
+                  if newLZ != enJ.liveZ || newPZ != enJ.plocZ then
+                    curEntry := curEntry.insert j { enJ with liveZ := newLZ, plocZ := newPZ }
+                    if !inQueue[ji]! then
+                      inQueue := inQueue.set! ji true
+                      worklist := ji :: worklist
+      if !worklist.isEmpty then baseEntry
+      else
+        -- Clamp any block with zero observed predecessors in `tBlocks` back to `baseEntry`.
+        for i in [0:nBlks] do
+          if !hasPredInBlks[i]! then
+            let (l, _, _) := blkArr[i]!
+            if let some baseEn := baseEntry.find? l then
+              curEntry := curEntry.insert l baseEn
+        curEntry
+
+end PostColorZext
+
 /-- Hoist multi-use or multi-instruction loop constants into unused GPRs via `Entry.live`. -/
 def hoistLoopConsts (I : Isa) (gReg : Trie I.Reg) (gAlloc usedCs : List Nat)
     (loops : Trie Bool) (loopReach : Trie (List Nat)) (elide : Trie Bool)
     (dest : Trie I.Loc) (pre : Trie (PreStep I.Reg I.VReg I.Cond))
     (entry : Trie (Entry I.Reg I.VReg I.Cond))
     (tBlocks : List (Nat × List (Nat × Ty) × Tree)) : Trie (Entry I.Reg I.VReg I.Cond) :=
+  let entry := refinePostColorZextEntries I gReg usedCs elide dest pre entry tBlocks
   if tBlocks.isEmpty || usedCs.isEmpty && gAlloc.isEmpty then entry
   else
     let blkMap : Std.HashMap Nat Tree :=

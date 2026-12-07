@@ -224,7 +224,7 @@ theorem armTarget_toIsa :
         supportsAddrZextIdx := armSupportsAddrIdx,
         supportsCmpMem := armSupportsCmpMem,
         supportsCmpMemZextIdx := armSupportsCmpMem,
-        postPair? := some pairDirs } :=
+        postPair? := some (fun ds => pairDirs (armLayoutDirs ds)) } :=
   rfl
 
 /-! ## 2. Parity Theorems (`armLegalTarget` ↔ `armTarget.toIsa`) & Kernel Checks -/

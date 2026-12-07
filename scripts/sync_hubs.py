@@ -256,8 +256,8 @@ def run_merge_driver(args: list[str]) -> int:
 
 
 ARCH_CORE_EXCLUDE_RE = re.compile(
-    r"^(?:Arisca(?:Cert.*)?|Bitblast(?:FidelityParam|PlanFidelity|AriscaCert|KbNv.*)"
-    r"|Cec(?:FrontDoor)?(?:Cert.*|HybCert.*|NvTier2.*)?|Determinism"
+    r"^(?:Aiger(?:Witness|Bmc)Cert.*|Arisca(?:Cert.*)?|Bitblast(?:FidelityParam|PlanFidelity|AriscaCert|KbNv.*)"
+    r"|Cec(?:FrontDoor(?:19)?)?(?:Cert.*|Hyb(?:Guest)?Cert.*|NvTier2.*)?|Determinism"
     r"|Examples\.Native(?:AriscaCheck|Cec.*)|Kissat.*|LcnfC0.*Cert.*)$"
 )
 
@@ -279,11 +279,11 @@ def _expand_lib_seeds(entry: dict[str, object], tracked: dict[str, Path]) -> lis
         for pat in vals:
             if not isinstance(pat, str):
                 continue
-            if pat.endswith(".+"):
+            if pat.endswith(".*"):
                 base = pat[:-2]
                 pfx = base + "."
                 matched = sorted(m for m in tracked if m == base or m.startswith(pfx))
-            elif pat.endswith(".*"):
+            elif pat.endswith(".+"):
                 pfx = pat[:-1]
                 matched = sorted(m for m in tracked if m.startswith(pfx))
             else:
@@ -364,11 +364,10 @@ def verify_lakefile(
             if not entry:
                 continue
             globs = entry.get("globs", [])
-            if not isinstance(globs, list) or not globs or any(
-                g.endswith((".*", ".+")) for g in globs
-            ):
+            if not isinstance(globs, list) or not globs:
                 continue
-            glob_set = set(globs)
+            expanded = _expand_lib_seeds(entry, tracked)
+            glob_set = set(expanded)
             want = {
                 mod
                 for mod in tracked
@@ -378,7 +377,20 @@ def verify_lakefile(
             if not want:
                 continue
             missing_globs = sorted(want - glob_set)
-            stale_globs = sorted(g for g in globs if g not in tracked)
+            stale_globs = sorted(
+                g for g in globs if not g.endswith((".*", ".+")) and g not in tracked
+            )
+            empty_wildcards = sorted(
+                g
+                for g in globs
+                if g.endswith((".*", ".+"))
+                and not _expand_lib_seeds({"globs": [g]}, tracked)
+            )
+            excluded_matched = sorted(
+                mod
+                for mod in glob_set
+                if mod.startswith(pfx) and ARCH_CORE_EXCLUDE_RE.match(mod[len(pfx):])
+            )
             if missing_globs:
                 errors.append(
                     f"lakefile.toml {lib_name}.globs missing module(s): "
@@ -388,6 +400,16 @@ def verify_lakefile(
                 errors.append(
                     f"lakefile.toml {lib_name}.globs has non-existent module(s): "
                     + ", ".join(stale_globs)
+                )
+            if empty_wildcards:
+                errors.append(
+                    f"lakefile.toml {lib_name}.globs wildcard(s) match no modules: "
+                    + ", ".join(empty_wildcards)
+                )
+            if excluded_matched:
+                errors.append(
+                    f"lakefile.toml {lib_name}.globs matched excluded cert/Kissat module(s): "
+                    + ", ".join(excluded_matched)
                 )
     return errors
 

@@ -123,7 +123,12 @@ bad_call_fn:
 EOF
 cc -shared -fPIC -o "$TMP_DIR/libcall_pad_neg.so" "$TMP_DIR/call_pad_neg.s"
 
-if ! llvm-objdump -d -j .text "$TMP_DIR/libuf_x64_aligned.so" | \
+OBJDUMP_BIN="$(command -v llvm-objdump || command -v objdump || true)"
+if [ -z "$OBJDUMP_BIN" ]; then
+  echo "FAIL: neither llvm-objdump nor objdump found" >&2
+  exit 1
+fi
+if ! "$OBJDUMP_BIN" -d -j .text "$TMP_DIR/libuf_x64_aligned.so" | \
     grep -A 40 '<find>:' | grep -qE 'nop|int3'; then
   echo "FAIL: expected interior padding nop inside toATTAligned UnionFind.find" >&2
   exit 1

@@ -181,19 +181,22 @@ private def countEntryAligns (asm : String) : Nat :=
 #guard toATTWithAlign none backJccProg (some entryAlignDirective) ==
   ".p2align 4\n" ++ Kraken.X64.toATT backJccProg
 
--- 4. Function entry emits .p2align 4; fallthrough loops keep .p2align 5,,12, while
---    zero-fallthrough small innermost call-free loops emit .p2align 5.
+-- 4. Function entry emits .p2align 4; fallthrough loops emit zero .p2align NOPs (FallNOP=0),
+--    while zero-fallthrough small innermost call-free loops emit .p2align 5.
 #guard detectLoopHeaders backJccProg == ["fn.Lloop"]
+#guard detectNoFallLoopHeaders backJccProg == []
 #guard detectSmallInnerLoopHeaders backJccProg == []
 #guard toATTAligned backJccProg ==
-  ".p2align 4\nfn:\n.p2align 5,,12\nfn.Lloop:\nnop\njne fn.Lloop\nfn.Lexit:\nret"
+  ".p2align 4\nfn:\nfn.Lloop:\nnop\njne fn.Lloop\nfn.Lexit:\nret"
 
 #guard detectLoopHeaders backJmpLabelProg == ["fn.Lhdr"]
+#guard detectNoFallLoopHeaders backJmpLabelProg == []
 #guard detectSmallInnerLoopHeaders backJmpLabelProg == []
 #guard toATTAligned backJmpLabelProg ==
-  ".p2align 4\nfn:\n.p2align 5,,12\nfn.Lhdr:\nnop\njmp fn.Lhdr\nfn.Lcold:\nret"
+  ".p2align 4\nfn:\nfn.Lhdr:\nnop\njmp fn.Lhdr\nfn.Lcold:\nret"
 
 #guard detectLoopHeaders backJmpSubProg == ["fn.Lhdr"]
+#guard detectNoFallLoopHeaders backJmpSubProg == ["fn.Lhdr"]
 #guard detectSmallInnerLoopHeaders backJmpSubProg == ["fn.Lhdr"]
 #guard toATTAligned backJmpSubProg ==
   ".p2align 4\nfn:\njmp fn.Lhdr\n.p2align 5\nfn.Lhdr:\nje fn.Lexit\n" ++
@@ -201,9 +204,10 @@ private def countEntryAligns (asm : String) : Nat :=
 
 -- 5. Nested loops + call/size/fallthrough gates + multi-function modules:
 #guard detectLoopHeaders multiLoopProg == ["fn.Louter", "fn.Linner"]
+#guard detectNoFallLoopHeaders multiLoopProg == []
 #guard detectSmallInnerLoopHeaders multiLoopProg == []
-#guard countAligns (toATTAligned multiLoopProg) == 2
-#guard countOuterAligns (toATTAligned multiLoopProg) == 2
+#guard countAligns (toATTAligned multiLoopProg) == 0
+#guard countOuterAligns (toATTAligned multiLoopProg) == 0
 #guard countInnerAligns (toATTAligned multiLoopProg) == 0
 #guard countEntryAligns (toATTAligned multiLoopProg) == 1
 #guard allAlignsBeforeLabels (toATTAligned multiLoopProg)
@@ -249,7 +253,7 @@ private def lratCode : List Directive := compileFns LeanQbe.T.Examples.LratBytes
 
 #guard !(detectLoopHeaders sumtoCode).isEmpty
 #guard allAlignsBeforeLabels (toATTAligned sumtoCode)
-#guard countAligns (toATTAligned sumtoCode) == (detectLoopHeaders sumtoCode).length
+#guard countAligns (toATTAligned sumtoCode) == (detectNoFallLoopHeaders sumtoCode).length
 #guard countInnerAligns (toATTAligned sumtoCode) == (detectSmallInnerLoopHeaders sumtoCode).length
 #guard countEntryAligns (toATTAligned sumtoCode) == 1
 
@@ -275,8 +279,8 @@ private def collatzMiniFn : Fn := tqbe $collatz_mini(%n:l, %fuel:l) -> l {
 
 #guard
   let ds := compileFns [collatzMiniFn]
-  detectSmallInnerLoopHeaders ds == detectLoopHeaders ds &&
-    countInnerAligns (toATTAligned ds) == 1 &&
+  countAligns (toATTAligned ds) == (detectNoFallLoopHeaders ds).length &&
+    countInnerAligns (toATTAligned ds) == (detectSmallInnerLoopHeaders ds).length &&
     allAlignsBeforeLabels (toATTAligned ds)
 
 #guard (detectLoopHeaders chachaCode).length == 1
@@ -290,7 +294,7 @@ private def collatzMiniFn : Fn := tqbe $collatz_mini(%n:l, %fuel:l) -> l {
 
 #guard (detectLoopHeaders lratCode).length >= 20
 #guard allAlignsBeforeLabels (toATTAligned lratCode)
-#guard countAligns (toATTAligned lratCode) == (detectLoopHeaders lratCode).length
+#guard countAligns (toATTAligned lratCode) == (detectNoFallLoopHeaders lratCode).length
 #guard countEntryAligns (toATTAligned lratCode) == LeanQbe.T.Examples.LratBytes.lratBytesFns.length
 
 -- 7. DebugAsm alignment parity (non-leaf loop function).

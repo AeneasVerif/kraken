@@ -131,7 +131,11 @@ public theorem cone_call_add_imp_wp {Γ : Env}
     by rw [hcv_eq]; exact hcone.nv_le_cv,
     fun i hi => by rw [hcv_eq]; exact (hcone.fwd i hi).1,
     hnd_ws, hcnt0, hsurj0,
-    by rw [hsc_eq]; exact hcone.k_nv,
+    by
+      rw [hsc_eq, hcone.k_nv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
+        have := (sweepConeMvAlloc_bounds (vs0 := vs0) hmin).2
+        have := (kittenMaxVars_bounds hmin).2.1; omega)]
+      exact hcone.nv_le_mvA,
     fun i hi => by rw [hsc_eq]; exact hcone.kimp_ok i hi,
     fun ki hki => by rw [hsc_eq, hcv_eq]; exact hcone.kext_lt ki hki,
     fun a ha b hb' hab => by rw [hsc_eq]; exact hcone.kext_nodup a ha b hb' hab,
@@ -983,7 +987,7 @@ private theorem cone_bin_watch_add2_wp {Γ : Env}
     (hpKimp : pKimp = h0.scratch_buf + BitVec.ofNat 64 (4 * 1280))
     (hpK : pK = (kittenLayoutOfCap h0.scratch_cap.toNat).kPtr h0.scratch_buf)
     (hap : aPol.val = pol) (hact : aCurTmk.val = curTmk)
-    (hamva : aMvAlloc.val.toNat = kittenMaxVars h0.scratch_cap.toNat)
+    (hamva : aMvAlloc.val.toNat = sweepConeMvAlloc h0 vs0)
     (hov_def : ov = ot >>> (1 : Nat)) (hpol : pol = 0#32 ∨ pol = 1#32)
     (hov_lt_cv : ov.toNat < h0.cur_vars.toNat) (hov_ne_cv : ov ≠ cv)
     (hcv_lt : cv.toNat < h0.cur_vars.toNat)
@@ -1123,8 +1127,10 @@ private theorem cone_bin_watch_add2_wp {Γ : Env}
             have htmk_0 : vs_w.tarjan_mark[ov.toNat]?.getD 0#32 = 0#32 := by
               have h0 : vs_w.tarjan_mark[ov.toNat]'hov_tm = 0#32 := ‹_›
               rw [List.getElem?_eq_getElem hov_tm, Option.getD_some]; exact h0
-            have hnv_lt : nv_w.toNat < kittenMaxVars h0.scratch_cap.toNat := by
+            have hnv_lt : nv_w.toNat < sweepConeMvAlloc h0 vs0 := by
               have hng : ¬ aMvAlloc.val.toNat ≤ nv_w.toNat := ‹_›; omega
+            have hnv_lt_maxV : nv_w.toNat < kittenMaxVars h0.scratch_cap.toNat :=
+              Nat.lt_of_lt_of_le hnv_lt (sweepConeMvAlloc_bounds (vs0 := vs0) hmin).2
             obtain ⟨h1280_lt, hnv_cv, hnv1_to, hsb_p, hpush_wk⟩ :=
               cone_push_var_ok hb hmin hsb0 hnv_lt hov_lt_cv htmk_0
                 (Nat.lt_of_lt_of_le hqi_le hle_nv)
@@ -1134,7 +1140,7 @@ private theorem cone_bin_watch_add2_wp {Γ : Env}
             have hkimp_addr : pKimp + BitVec.setWidth 64 nv_w * 4#64 =
                 h.scratch_buf + BitVec.ofNat 64 (4 * (1280 + nv_w.toNat)) := by
               rw [hpKimp, hptrs.2.2.2.2.2.2.2.2.2.2.2]
-              exact cone_kImpPtr_add hL h0.scratch_buf hnv_lt
+              exact cone_kImpPtr_add hL h0.scratch_buf hnv_lt_maxV
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -1210,7 +1216,7 @@ public theorem cone_bin_watch_body_wp {Γ : Env}
     (hpK : pK = (kittenLayoutOfCap h0.scratch_cap.toNat).kPtr h0.scratch_buf)
     (hap : aPol.val = pol) (hlit : aLit.val = lit) (hacv : aCv.val = cv)
     (hact : aCurTmk.val = curTmk)
-    (hamva : aMvAlloc.val.toNat = kittenMaxVars h0.scratch_cap.toNat)
+    (hamva : aMvAlloc.val.toNat = sweepConeMvAlloc h0 vs0)
     (hlim_f : lim_w = false) (hp1_eq : p1 = pw + 1#64) (hp_lt : pw.toNat < pWEnd.toNat)
     (hslice : DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs0.arena vs0.watch_stk
       lit.toNat pw.toNat (pWEnd.toNat - pw.toNat))
@@ -1366,5 +1372,247 @@ public theorem cone_bin_watch_body_wp {Γ : Env}
           hov_lt_cv hov_ne_cv hcv_lt hent_bin hqi_le hle_nv hcurTmk_w hb_w hmw0
           (hCont hle_nv hslice1 (by omega) hb_w hmw0)
           (fun hle1 hb1 hm1 => hAdd2 hle1 hslice1 (by omega) hb1 hm1) hBrk
+
+/-! ## 6. Right-Sized `mv_alloc` Sizing Sub-Expression & WP Proof (`cone_mvAlloc_wp`) -/
+
+@[expose] public def coneMvAllocExpr (hp : Val i64) (mv vlim : Val i32)
+    (k : Val i32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  let c32 (op : CmpOp) (a b : Arg Val i32) := Op.mk (.cmp op i32 .bool rfl) (a, b, ())
+  .let_ (Op.mk (.add i64) (.var hp, .imm 776, ())) fun pcv0 =>
+  .load i64 (.var pcv0.1) fun ld_cv =>
+  .group (sig := [[i32]]) (fun _J => .cons (fun v_cv =>
+    .let_ (Op.mk (.add i32) (.var vlim, .imm 64, ())) fun v_vl64 =>
+    .group (sig := [[i32]]) (fun _J => .cons (fun v_cc =>
+      .group (sig := [[i32]]) (fun Jw => .cons (fun pm =>
+        .group (sig := [[]]) (fun _J => .cons (fun _ =>
+          .group (sig := [[i32]]) (fun _J => .cons (fun v_ma => k v_ma.1) .nil) fun Jcl =>
+          .let_ (c32 .ugt (.var pm.1) (.var mv)) fun pg =>
+          .jnz (.var pg.1) (.jump Jcl.1 (.var mv, ())) (.jump Jcl.1 (.var pm.1, ()))) .nil)
+          fun Jex =>
+        .let_ (c32 .ult (.var pm.1) (.var v_cc.1)) fun pc1 =>
+        .jnz (.var pc1.1)
+          (.let_ (c32 .ult (.var pm.1) (.var mv)) fun pc2 =>
+           .jnz (.var pc2.1)
+             (.let_ (Op.mk (.shl i32) (.var pm.1, .imm 1, ())) fun sh =>
+              .jump Jw.1 (.var sh.1, ()))
+             (.jump Jex.1 ()))
+          (.jump Jex.1 ())) .nil) fun Jw =>
+      .jump Jw.1 (.imm 256, ())) .nil) fun Jcc =>
+    .let_ (c32 .ult (.var v_vl64.1) (.var v_cv.1)) fun pcc =>
+    .jnz (.var pcc.1) (.jump Jcc.1 (.var v_vl64.1, ())) (.jump Jcc.1 (.var v_cv.1, ()))) .nil)
+    fun Jcv =>
+  .let_ (Op.mk (.zext 32 64) (.var mv, ())) fun mv64 =>
+  .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var ld_cv, .var mv64.1, ())) fun pcv =>
+  .jnz (.var pcv.1)
+    (.let_ (Op.mk (.trunc 64 32) (.var ld_cv, ())) fun cv32 => .jump Jcv.1 (.var cv32.1, ()))
+    (.jump Jcv.1 (.var mv, ()))
+
+public theorem cone_mvAlloc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {h : FullHdr} {hp : BitVec 64} {vs0 : ArrVals} {R_rem : Mem 64 → Prop} {m_gu : Mem 64}
+    {comp : BitVec 32} {k : Val i32 → Expr Val Cont [i64]}
+    (hmin : kittenMinScr ≤ h.scratch_cap.toNat)
+    (hL : (kittenLayoutOfCap h.scratch_cap.toNat).Valid)
+    (hcomp_eq : comp.toNat = min (vs0.glue_used[swpGuCompleted]?.getD 0#32).toNat 5)
+    (hm_gu : (Eq (h.toBytes.At hp) ⋆ R_rem) m_gu)
+    (hCont : ∀ mvAlloc : BitVec 32, mvAlloc.toNat = sweepConeMvAlloc h vs0 →
+      wp Γ Q X (k mvAlloc) m_gu) :
+    let mv := (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32
+    let vlim := (256 : BitVec 32) <<< (comp.toNat % 32)
+    wp Γ Q X (coneMvAllocExpr hp mv vlim k) m_gu := by
+  intro mv vlim
+  have hmv_bounds := kittenMaxVars_bounds hmin
+  have hmv_nat : (kittenLayoutOfCap h.scratch_cap.toNat).mv32.toNat =
+      kittenMaxVars h.scratch_cap.toNat := kittenLayout_mv32_toNat hL
+  have hmv_eq : mv = (kittenLayoutOfCap h.scratch_cap.toNat).mv32 := sim_mv32_eq hmin
+  have hmv_val : mv.toNat = kittenMaxVars h.scratch_cap.toNat := by rw [hmv_eq, hmv_nat]
+  have hc5 : comp.toNat ≤ 5 := by rw [hcomp_eq]; exact Nat.min_le_right _ _
+  have hpow : 2 ^ comp.toNat ≤ 32 := Nat.pow_le_pow_right (by decide) hc5
+  have hvlim_eq : vlim.toNat =
+      256 * 2 ^ (min (vs0.glue_used[swpGuCompleted]?.getD 0#32).toNat 5) := by
+    dsimp only [vlim]
+    rw [Nat.mod_eq_of_lt (by omega : comp.toNat < 32), BitVec.toNat_shiftLeft,
+      show (256 : BitVec 32).toNat = 256 from rfl, Nat.shiftLeft_eq,
+      Nat.mod_eq_of_lt (by omega), hcomp_eq]
+  have hvl64_eq : (vlim + (64 : BitVec 32)).toNat =
+      256 * 2 ^ (min (vs0.glue_used[swpGuCompleted]?.getD 0#32).toNat 5) + 64 := by
+    rw [BitVec.toNat_add, hvlim_eq, show (64 : BitVec 32).toNat = 64 from rfl,
+      Nat.mod_eq_of_lt (by rw [← hcomp_eq]; omega)]
+  unfold coneMvAllocExpr
+  sym => fsteps_nogrp; ftactic =>
+  refine wp_join_group (ts := [i32])
+    (fun (cvc, ()) m5 => cvc.toNat = min h.cur_vars.toNat (kittenMaxVars h.scratch_cap.toNat) ∧
+      m5 = m_gu) ?_ (fun _ _ => by
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            have hub := hmv_bounds.2.1
+            have hlt : h.cur_vars.toNat < kittenMaxVars h.scratch_cap.toNat := by omega
+            exact ⟨by rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega),
+              Nat.min_eq_left (by omega)], rfl⟩
+        · ftactic =>
+            have hub := hmv_bounds.2.1
+            have hge : kittenMaxVars h.scratch_cap.toNat ≤ h.cur_vars.toNat := by omega
+            exact ⟨by rw [hmv_eq, hmv_nat, Nat.min_eq_right hge], rfl⟩)
+  rintro _ ⟨cv_cap, ⟨⟩⟩ m5 ⟨hcvc_eq, hm5⟩; subst m5; sym => fsteps_nogrp; ftactic =>
+  refine wp_join_group (ts := [i32])
+    (fun (cc, ()) m6 => cc.toNat =
+      min (256 * 2 ^ (min (vs0.glue_used[swpGuCompleted]?.getD 0#32).toNat 5) + 64)
+        (min h.cur_vars.toNat (kittenMaxVars h.scratch_cap.toNat)) ∧ m6 = m_gu) ?_
+    (fun _ _ => by
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            have hlt : (vlim + (64 : BitVec 32)).toNat < cv_cap.toNat := by
+              rw [BitVec.toNat_add]; exact hc
+            rw [hvl64_eq, hcvc_eq] at hlt
+            exact ⟨by rw [hvl64_eq, Nat.min_eq_left (Nat.le_of_lt hlt)], rfl⟩
+        · ftactic =>
+            have hge : cv_cap.toNat ≤ (vlim + (64 : BitVec 32)).toNat := by
+              have hnc : ¬ (vlim + (64 : BitVec 32)).toNat < cv_cap.toNat := by
+                rw [BitVec.toNat_add]; exact hc
+              omega
+            rw [hvl64_eq, hcvc_eq] at hge
+            exact ⟨by rw [hcvc_eq, Nat.min_eq_right hge], rfl⟩)
+  rintro _ ⟨cone_cap, ⟨⟩⟩ m6 ⟨hcc_eq, hm6⟩; subst m6
+  refine wp_while_record_mem (ts := [i32]) (α := BitVec 32) (fun mva => (mva, ()))
+    (fun mva => kittenMaxVars h.scratch_cap.toNat - mva.toNat)
+    (fun mva mW => 0 < mva.toNat ∧
+      sweepConeNextPow2 cone_cap.toNat (kittenMaxVars h.scratch_cap.toNat) mva.toNat =
+        sweepConeMvAlloc h vs0 ∧ mW = m_gu) ?_ ?_
+  · intro Jw hJw
+    exact hJw 256#32 m_gu ⟨by decide, by rw [hcc_eq]; rfl, rfl⟩
+  · intro Jw mva mW ⟨hmva_pos, hmva_eq, hmW_eq⟩ ih
+    subst mW
+    rw [Blocks.get_here]; dsimp only
+    refine wp_join0 (fun m7 =>
+      (if kittenMaxVars h.scratch_cap.toNat < mva.toNat then kittenMaxVars h.scratch_cap.toNat
+        else mva.toNat) = sweepConeMvAlloc h vs0 ∧ m7 = m_gu) ?_ ?_
+    · rintro _ m7 ⟨hmva0_eq, hm7⟩; subst m7
+      refine wp_join_group (ts := [i32])
+        (fun (mva', ()) m8 => mva'.toNat = sweepConeMvAlloc h vs0 ∧ m8 = m_gu) ?_
+        (fun _ _ => by
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have hub := hmv_bounds.2.1
+                have hgt : kittenMaxVars h.scratch_cap.toNat < mva.toNat := by
+                  have h1 : mv.toNat < mva.toNat := by assumption
+                  omega
+                rw [ite_eq_left hgt] at hmva0_eq
+                exact ⟨by rw [hmv_eq, hmv_nat, hmva0_eq], rfl⟩
+            · ftactic =>
+                have hub := hmv_bounds.2.1
+                have hle : ¬ kittenMaxVars h.scratch_cap.toNat < mva.toNat := by
+                  have h1 : ¬ mv.toNat < mva.toNat := by assumption
+                  omega
+                rw [ite_eq_right hle] at hmva0_eq
+                exact ⟨hmva0_eq, rfl⟩)
+      rintro _ ⟨mvAlloc, ⟨⟩⟩ m8 ⟨hmvAlloc_nat, hm8⟩; subst m8
+      exact hCont mvAlloc hmvAlloc_nat
+    · intro Jex hJex
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            have hub := hmv_bounds.2.1
+            have hlt2 : mva.toNat < kittenMaxVars h.scratch_cap.toNat := by
+              have h1 : mva.toNat < mv.toNat := by assumption
+              omega
+            have hsh : (mva <<< (1 : Nat)).toNat = mva.toNat * 2 := by
+              rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one,
+                Nat.mod_eq_of_lt (by omega)]
+            rw [hsh]; omega
+        · ftactic =>
+            have hub := hmv_bounds.2.1
+            have hlt1 : mva.toNat < cone_cap.toNat := by assumption
+            have hlt2 : mva.toNat < kittenMaxVars h.scratch_cap.toNat := by
+              have h1 : mva.toNat < mv.toNat := by assumption
+              omega
+            have hsh : (mva <<< (1 : Nat)).toNat = mva.toNat * 2 := by
+              rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one,
+                Nat.mod_eq_of_lt (by omega)]
+            have hunf : sweepConeNextPow2 cone_cap.toNat (kittenMaxVars h.scratch_cap.toNat)
+                (mva.toNat * 2) = sweepConeMvAlloc h vs0 := by
+              rw [← hmva_eq]; symm
+              exact sweepConeNextPow2_step _ _ _ ⟨hmva_pos, hlt1, hlt2⟩
+            rw [hsh]
+            exact ⟨by omega, hunf, rfl⟩
+        · ftactic =>
+            have hge1 : ¬ mva.toNat < cone_cap.toNat := by assumption
+            have hunf : (if kittenMaxVars h.scratch_cap.toNat < mva.toNat then
+                kittenMaxVars h.scratch_cap.toNat else mva.toNat) = sweepConeMvAlloc h vs0 := by
+              rw [← hmva_eq]; symm
+              exact sweepConeNextPow2_stop _ _ _ (fun h => hge1 h.2.1)
+            exact ⟨hunf, rfl⟩
+
+public theorem cone_occ_hdr_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
+    {vs : ArrVals} {cr sz : BitVec 32} (hbd : cr.toNat < vs.arena.length)
+    (hb : SweepHdrBounds h0) (hh : ConeHdrState h0 h) (hlen : ArrLensOk h0 sweepConeArrs vs)
+    (hw : SweepDenseInvW F0 F_cur h vs)
+    (hcr_ref : cr.toNat ∈ arenaClauseRefs vs.arena h0.arena_len.toNat)
+    (hsz_eq : sz.toNat = arenaClauseSize vs.arena cr.toNat)
+    (hgr0 : vs.arena[cr.toNat]'hbd &&& ((0x00080000#32 ||| 0x00400000#32) ||| 0x04000000#32) =
+      0#32) :
+    arenaClauseGarb vs.arena cr.toNat = false ∧ cr.toNat + 3 + sz.toNat ≤ vs.arena.length ∧
+    sz.toNat ≤ h0.cur_vars.toNat ∧ cr.toNat + 3 + sz.toNat ≤ h0.arena_len.toNat := by
+  have hal_eq := hh.arena_len; have hcv_eq := hh.cur_vars
+  have ha0 : ArenaClausesInv F_cur h0.cur_vars.toNat h0.arena_len.toNat vs.arena := by
+    rw [← hcv_eq, ← hal_eq]; exact hw.witness.arena
+  have hwf := ha0.refs_wf cr.toNat hcr_ref; have hal_le := cone_len_ar hlen
+  have hlen_al : cr.toNat + 3 + sz.toNat ≤ h0.arena_len.toNat := by
+    rw [hsz_eq]; have := hwf.2.2.1; have := hwf.2.2.2.1; omega
+  have hlen_ar : cr.toNat + 3 + sz.toNat ≤ vs.arena.length := by
+    have := hb.dense.arena_len_le; omega
+  have hhdr_at : arenaHdr vs.arena cr.toNat = vs.arena[cr.toNat]'hbd := by
+    unfold arenaHdr; rw [List.getElem?_eq_getElem hbd, Option.getD_some]
+  have hng : arenaClauseGarb vs.arena cr.toNat = false := by
+    unfold arenaClauseGarb; rw [hhdr_at]
+    have hbit : vs.arena[cr.toNat]'hbd &&& 0x00080000#32 = 0#32 := by
+      have h1 : (vs.arena[cr.toNat]'hbd &&&
+          ((0x00080000#32 ||| 0x00400000#32) ||| 0x04000000#32)) &&& 0x00080000#32 = 0#32 := by
+        rw [hgr0]; rfl
+      rw [BitVec.and_assoc] at h1; exact h1
+    simp [hbit]
+  have hnd_cl := (hal_eq ▸ hw.arena_nodup) cr.toNat hcr_ref hng
+  have hlits_eq : arenaClauseLits vs.arena cr.toNat =
+      (List.range sz.toNat).map fun i => (vs.arena[cr.toNat + 3 + i]?.getD 0#32).toNat := by
+    rw [arenaClauseLits, ← hsz_eq]; apply List.ext_getElem
+    · simp [List.length_take, List.length_drop]; omega
+    · intro i _ h2; have hi : i < sz.toNat := by simpa using h2
+      have hbi : cr.toNat + 3 + i < vs.arena.length := by omega
+      simp [List.getElem_take, List.getElem_drop, List.getElem?_eq_getElem hbi]
+  have hf_lt : ∀ i < sz.toNat,
+      (vs.arena[cr.toNat + 3 + i]?.getD 0#32).toNat / 2 < h0.cur_vars.toNat := fun i hi => by
+    have hm := ha0.lits_lt cr.toNat hcr_ref hng _
+      (by rw [hlits_eq]; exact List.mem_map.mpr ⟨i, List.mem_range.mpr hi, rfl⟩); omega
+  have hnd_vars : ((List.range sz.toNat).map fun i =>
+      (vs.arena[cr.toNat + 3 + i]?.getD 0#32).toNat / 2).Nodup := by
+    rw [hlits_eq, List.map_map] at hnd_cl; simpa only [Function.comp_def] using hnd_cl
+  have hsz_le_cv : sz.toNat ≤ h0.cur_vars.toNat := by
+    simpa using cone_nodup_subset_length (n := h0.cur_vars.toNat) hnd_vars fun v hv => by
+      obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hv; exact hf_lt i (by simpa using hi)
+  exact ⟨hng, hlen_ar, hsz_le_cv, hlen_al⟩
+
+public theorem cone_occ_clause_entails_filtered {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {cr : BitVec 32} {ws tmp : List (BitVec 32)} {cnt : Nat}
+    (hh : ConeHdrState h0 h) (hw : SweepDenseInvW F0 F_cur h vs)
+    (hvl : vs.values = vs0.values)
+    (hcr : cr.toNat ∈ arenaClauseRefs vs.arena h0.arena_len.toNat)
+    (hng : arenaClauseGarb vs.arena cr.toNat = false)
+    (hcov : ∀ l ∈ arenaClauseLits vs.arena cr.toNat,
+      vs0.values[l]?.getD 0#8 = 255#8 ∨ l ∈ (tmp.take cnt).map (coneLift ws ·.toNat)) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause ((tmp.take cnt).map (coneLift ws ·.toNat))) := by
+  have hcr' : cr.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat := by
+    rw [hh.arena_len]; exact hcr
+  rw [CNF.entails_clause_def]; intro α hα; have hent := hw.witness.arena.entails cr.toNat hcr' hng
+  rw [CNF.entails_clause_def] at hent; have hcl := (clauseEvalVal_iff α _).mpr (hent α hα)
+  rw [← clauseEvalVal_iff]; simp only [clauseEvalVal, List.any_eq_true] at hcl ⊢
+  obtain ⟨l, hl_mem, hl_sat⟩ := hcl; rcases hcov l hl_mem with hf | hl_in
+  · have hfent := dense_vals_false_entails (hw.witness.toLevel0 hw.cur_level_zero)
+      (hw.witness.arena.lits_lt cr.toNat hcr' hng l hl_mem) (hvl.symm ▸ hf)
+    have hnsat := (clauseEvalVal_iff α _).mpr (CNF.entails_clause_def.mp hfent α hα)
+    simp only [clauseEvalVal, List.any_cons, List.any_nil, Bool.or_false,
+      show l ^^^ 1 = litNeg l from rfl, evalLitVal_litNeg] at hnsat
+    cases hs : evalLitVal α l <;> simp_all
+  · exact ⟨l, hl_in, hl_sat⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

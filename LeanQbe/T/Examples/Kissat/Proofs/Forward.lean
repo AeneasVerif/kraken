@@ -16,7 +16,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_remove_duplicated_binaries
 import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_flush_large
-import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_dense_roundtrip
 import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_reconnect_irredundant
 import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_scan_literal
 import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_check_clause
@@ -27,7 +26,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Forward.kissat_forward_subsume_during_el
 /-!
 # Canonical Upward-Only Certificate Hub for `Forward` (`Proofs.Forward`)
 
-Assembles `SegCert deps Src.Forward.fns Spec.Forward.specs` from the `9` per-function FrameCalc
+Assembles `SegCert deps Src.Forward.fns Spec.Forward.specs` from the `8` per-function FrameCalc
 WP proofs under `LeanQbe.T.Examples.Kissat.Proofs.Forward.*` (`0` `Proof.*` imports, `0` `FullMem`,
 `0` `public section`).
 -/
@@ -94,10 +93,6 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
     Env.Sat.has hDeps
       (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩)
       (by simp [deps]) pushWatchSpec_xfree
-  have hFlushBin : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_flush_binary_watches", [i64], [], flushBinaryWatchesSpec, true⟩)
-      (by simp [deps]) flushBinaryWatchesSpec_xfree
   have hDedup := Spec.Forward.has_kissat_remove_duplicated_binaries hOwn
   have hFlushL := Spec.Forward.has_kissat_forward_flush_large hOwn
   have hRec := Spec.Forward.has_kissat_forward_reconnect_irredundant hOwn
@@ -106,10 +101,9 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
   have hConn := Spec.Forward.has_kissat_forward_connect_subsumer hOwn
   have hCol := Spec.Forward.has_kissat_forward_collect_and_sort hOwn
   simp only [Src.Forward.fns, Spec.Forward.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_remove_duplicated_binaries_wp Γ hUnit⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_flush_large_wp Γ hFactorFlush⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_dense_roundtrip_wp Γ hFlushL hFlushBin hPush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_reconnect_irredundant_wp Γ hFlushL hNext hDec hPush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_scan_literal_wp Γ hCount hMarkRem hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,

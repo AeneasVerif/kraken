@@ -661,6 +661,10 @@ def compileOpCode (Γ : List Ty) :
         compileUArg Γ .bool c with
     | some uw, some ua, some ub, some uc => some (.let3_2 (.subb uw) ua ub uc)
     | _, _, _, _ => none
+  | _, _, .prefetch _, (a, ()) =>
+    match compileUArg Γ i64 a with
+    | some _ => some id
+    | none => none
   | _, _, _, _ => none
 
 /-- Compile a typed `Op K ts` into a `UFlat → UFlat` continuation wrapper. -/

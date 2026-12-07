@@ -179,42 +179,6 @@ parameterized by `L : GatesLayout` (`gatesM7Ite` or `gatesM8Ite`) and abstract f
         (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs' ⋆ F hp h vs' ⋆ R) m' →
         Q (ok, ()) m'
 
-/-- Framed `defGateCallArrs` contract for `kissat_find_xor_gate` (M7 layout, window
-`[1024, 1096)`) parameterized by abstract frame `F`. -/
-@[expose] public def findXorGateSpecWith
-    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
-    Spec [i64, i32, i32, i32] [.bool] :=
-  fun (hp, v, np, nn, ()) m Q _ =>
-    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      DefHdrBounds h ∧ DefArrLensOk h defGateCallArrs vs ∧ LitMarkClear vs.lit_mark ∧
-      m7MinCap ≤ h.scratch_cap.toNat ∧ v.toNat < h.cur_vars.toNat ∧
-      np.toNat ≤ m7NegOff ∧ nn.toNat ≤ m7NegOff ∧
-      (∀ i < np.toNat,
-        GateEntryOk vs.arena h.cur_vars.toNat (vs.scratch_buf[i]?.getD 0#32)) ∧
-      (∀ j < nn.toNat,
-        GateEntryOk vs.arena h.cur_vars.toNat (vs.scratch_buf[m7NegOff + j]?.getD 0#32)) ∧
-      (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs ⋆ F hp h vs ⋆ R) m ∧
-      ∀ (ok : Bool) (lm' : List (BitVec 8)) (scr' : List (BitVec 32)) (m' : Mem 64),
-        let vs' := { vs with lit_mark := lm', scratch_buf := scr' }
-        lm'.length = 2 * h.max_vars.toNat → LitMarkClear lm' →
-        ScrFrame vs.scratch_buf scr' m7PosMask k6Base →
-        (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs' ⋆ F hp h vs' ⋆ R) m' →
-        Q (ok, ()) m'
-
-/-- Concrete `7` framed gate contract instantiations matching `Proof.Definition.Cert` rows
-`0, 1, 5, 7` (M7 fallback) and `8, 9, 12` (M8). -/
-public abbrev findEquivGateM7SpecWith (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :=
-  findEquivGateSpecWith gatesM7 F
-
-public abbrev findAndGateM7SpecWith (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :=
-  findAndGateSpecWith gatesM7 F
-
-public abbrev findIteGateM7SpecWith (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :=
-  findIteGateSpecWith gatesM7Ite F
-
-public abbrev findXorGateM7SpecWith (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :=
-  findXorGateSpecWith F
-
 public abbrev findEquivGateM8SpecWith (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :=
   findEquivGateSpecWith gatesM8 F
 
@@ -235,10 +199,6 @@ public theorem findAndGateSpecWith_xfree (L : GatesLayout)
 public theorem findIteGateSpecWith_xfree (L : GatesLayout)
     (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
     Spec.XFree (findIteGateSpecWith L F) := by xfree
-
-public theorem findXorGateSpecWith_xfree
-    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
-    Spec.XFree (findXorGateSpecWith F) := by xfree
 
 /-! ## 4. V2 M8 BVE Framed Gate-Extractor Callee Contracts (`find_gates_dir`) -/
 

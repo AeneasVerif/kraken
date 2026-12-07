@@ -7,9 +7,9 @@ module
 public import LeanQbe.T.FastInterp.Pack64
 
 /-!
-# Per-Opcode Decode Projection Lemmas for `Pack64` (`0..113` + `255`)
+# Per-Opcode Decode Projection Lemmas for `Pack64` (`0..126` + `255`)
 
-Provides O(1) per-opcode projection lemmas (`dec_op*` for non-superop base opcodes in `0..113`,
+Provides O(1) per-opcode projection lemmas (`dec_op*` for non-superop base opcodes in `0..126`,
 `decodeWord_cold_bound`, `decodeWord_cold_ins`) plus `decodeBaseWord_of_decodeWord` linking
 `decodeWord` to `SuperOpSpec.decodeBaseWord` for the 28 `BaseKind`s.
 -/
@@ -810,6 +810,151 @@ public theorem dec_op113 {words consts : ByteArray} {cold : Array Instr}
   unfold decodeWord at hdec; rw [hop] at hdec
   change some (Instr.jsgt8 (ps1 words off hoff hsz) (pimm words off hoff hsz)) = some ins at hdec
   cases hdec; rfl
+
+public theorem dec_op114_bound {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 114)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    (pimm words off hoff hsz).toUInt16.toNat * 8 + 8 ≤ consts.size := by
+  unfold decodeWord at hdec; rw [hop] at hdec
+  change Option.map (fun c => Instr.addI (ps1 words off hoff hsz) (ps2 words off hoff hsz) c
+      0xffffffffffffffff) (decC16 consts (pimm words off hoff hsz).toUInt16) = some ins at hdec
+  exact decC16_map_bound hdec
+
+public theorem dec_op114 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 114)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.addI (ps1 words off hoff hsz) (ps2 words off hoff hsz) (consts.ugetUInt64LE
+        ((pimm words off hoff hsz).toUInt16.toUSize * 8)
+        (pack_u16_mul8_le (dec_op114_bound hop hdec))) 0xffffffffffffffff := by
+  unfold decodeWord at hdec; rw [hop] at hdec
+  change Option.map (fun c => Instr.addI (ps1 words off hoff hsz) (ps2 words off hoff hsz) c
+      0xffffffffffffffff) (decC16 consts (pimm words off hoff hsz).toUInt16) = some ins at hdec
+  exact decC16_map_eq hdec
+
+public theorem dec_op115_bound {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 115)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    (pimm words off hoff hsz).toUInt16.toNat * 8 + 8 ≤ consts.size := by
+  unfold decodeWord at hdec; rw [hop] at hdec
+  change Option.map (fun c => Instr.mulI (ps1 words off hoff hsz) (ps2 words off hoff hsz) c
+      0xffffffffffffffff) (decC16 consts (pimm words off hoff hsz).toUInt16) = some ins at hdec
+  exact decC16_map_bound hdec
+
+public theorem dec_op115 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 115)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.mulI (ps1 words off hoff hsz) (ps2 words off hoff hsz) (consts.ugetUInt64LE
+        ((pimm words off hoff hsz).toUInt16.toUSize * 8)
+        (pack_u16_mul8_le (dec_op115_bound hop hdec))) 0xffffffffffffffff := by
+  unfold decodeWord at hdec; rw [hop] at hdec
+  change Option.map (fun c => Instr.mulI (ps1 words off hoff hsz) (ps2 words off hoff hsz) c
+      0xffffffffffffffff) (decC16 consts (pimm words off hoff hsz).toUInt16) = some ins at hdec
+  exact decC16_map_eq hdec
+
+public theorem dec_op116_bound {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 116)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    (pimm words off hoff hsz).toUInt16.toNat * 8 + 8 ≤ consts.size := by
+  unfold decodeWord at hdec; rw [hop] at hdec
+  change Option.map (fun c => Instr.subI (ps1 words off hoff hsz) (ps2 words off hoff hsz) c
+      0xffffffffffffffff) (decC16 consts (pimm words off hoff hsz).toUInt16) = some ins at hdec
+  exact decC16_map_bound hdec
+
+public theorem dec_op116 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 116)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.subI (ps1 words off hoff hsz) (ps2 words off hoff hsz) (consts.ugetUInt64LE
+        ((pimm words off hoff hsz).toUInt16.toUSize * 8)
+        (pack_u16_mul8_le (dec_op116_bound hop hdec))) 0xffffffffffffffff := by
+  unfold decodeWord at hdec; rw [hop] at hdec
+  change Option.map (fun c => Instr.subI (ps1 words off hoff hsz) (ps2 words off hoff hsz) c
+      0xffffffffffffffff) (decC16 consts (pimm words off hoff hsz).toUInt16) = some ins at hdec
+  exact decC16_map_eq hdec
+
+public theorem dec_op117 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 117)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.sext (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (pb3 words off hoff hsz) 0xffffffffffffffff := by
+  dec_op_tac hop hdec
+
+public theorem dec_op118 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 118)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.ashrI (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (pb3 words off hoff hsz) (pb4 words off hoff hsz) 0xffffffffffffffff := by
+  dec_op_tac hop hdec
+
+public theorem dec_op119 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 119)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.negM (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        0xffffffffffffffff := by
+  dec_op_tac hop hdec
+
+public theorem dec_op120 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 120)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.shlM (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (ps3 words off hoff hsz) 32 0xffffffff := by
+  dec_op_tac hop hdec
+
+public theorem dec_op121 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 121)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.lshr (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (ps3 words off hoff hsz) 32 := by
+  dec_op_tac hop hdec
+
+public theorem dec_op122 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 122)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.notM (ps1 words off hoff hsz) (ps2 words off hoff hsz) 0xffffffff := by
+  dec_op_tac hop hdec
+
+public theorem dec_op123 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 123)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.cmpI 6 (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (pimm words off hoff hsz).toUInt64 (pb3 words off hoff hsz) := by
+  dec_op_tac hop hdec
+
+public theorem dec_op124 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 124)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.cmpI 7 (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (pimm words off hoff hsz).toUInt64 (pb3 words off hoff hsz) := by
+  dec_op_tac hop hdec
+
+public theorem dec_op125 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 125)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.cmpI 8 (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (pimm words off hoff hsz).toUInt64 (pb3 words off hoff hsz) := by
+  dec_op_tac hop hdec
+
+public theorem dec_op126 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 126)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.cmpI 9 (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (pimm words off hoff hsz).toUInt64 (pb3 words off hoff hsz) := by
+  dec_op_tac hop hdec
 
 /-- If `words` decodes at byte `off` under `k.opcode`, it equals `decodeBaseWord k`. -/
 public theorem decodeBaseWord_of_decodeWord {words consts : ByteArray} {cold : Array Instr}

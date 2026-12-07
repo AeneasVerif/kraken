@@ -23,7 +23,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   decHints _regs _vregs _conds _locs chunks
 
 @[expose] def hint_kissat_arena_next : x64Isa.Hints := _decH #[
-  "M30110203046505030416030436130436140503030101300130010319113101002917015201001XE51XuWy",
+  "M30110203046505030416030436130436140503030303300130010319113101002917015201001XE51XuWy",
   "Wmlu50aYWXYWWW00YXXWnaWY00YWeWaWXce00/vxyz+zmlvV0000000"]
 @[expose] def ext_kissat_arena_next : List (SigEntry × Nat) := []
 

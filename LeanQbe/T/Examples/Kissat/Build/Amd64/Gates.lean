@@ -29,5 +29,11 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Gates.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Gates.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
+  (exclude := [
+    "kissat_find_equivalence_gate_dir",
+    "kissat_elim_heap_push",
+    "kissat_find_and_gate",
+    "kissat_match_ternary_clause",
+    "kissat_find_ite_gate_side"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Gates

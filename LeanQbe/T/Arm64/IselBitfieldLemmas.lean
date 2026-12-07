@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Arm64.IselBitfield
 public import LeanQbe.T.Arm64.IselLemmas30
+public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.AsmV2.Encode
 public import LeanQbe.T.Arm64.AsmV2.SoundCore
 import LeanQbe.T.Arm64.AsmV2.Sound
@@ -1613,5 +1614,33 @@ private example : armBfxil? 32 (.reg .X1) (.reg .X0) 4 8 (.reg .X0) =
     ⸩, maskNone) := by rfl
 
 end ParserChecks
+
+/-! ## `PureB` Bounds (`Arm64.IselPure`) -/
+
+/-- `isBitfieldPureInstr` implies `IselPure.isPureInstr`. -/
+theorem isBitfieldPureInstr_imp_isPureInstr {i : Instr} (h : isBitfieldPureInstr i = true) :
+    isPureInstr i = true := by
+  rcases i with ⟨w, op⟩
+  cases op <;> simp_all [isBitfieldPureInstr, isBitfieldPureOp, isPureInstr, isPureOp]
+
+/-- `BitfieldPureB` implies `IselPure.PureB`. -/
+theorem BitfieldPureB_imp_PureB {c : List Directive} (h : BitfieldPureB c) : PureB c := by
+  refine ⟨h.1, fun d hd => ?_⟩
+  have hp := h.2 d hd
+  cases d with
+  | instr i => exact isBitfieldPureInstr_imp_isPureInstr hp
+  | _ => cases hp
+
+/-- Direct `IselPure.PureB` proof for `armBitfield?` (`UBFX`/`SBFX`/`UBFIZ`). -/
+theorem armBitfield_pureB {op : ArmBitfieldOp} {w : Nat} {rn : Reg}
+    {lsb width : Nat} {rd : Reg} {dirs : List Directive} {clob : FlagMask}
+    (h : armBitfield? op w rn lsb width rd = some (dirs, clob)) : PureB dirs :=
+  BitfieldPureB_imp_PureB (armBitfield?_pureB h)
+
+/-- Direct `IselPure.PureB` proof for `armBitfieldInsert?` (`BFI`/`BFXIL`). -/
+theorem armBitfieldInsert_pureB {op : ArmBitfieldInsertOp} {w : Nat}
+    {rdst rsrc : Reg} {lsb width : Nat} {rd : Reg} {dirs : List Directive} {clob : FlagMask}
+    (h : armBitfieldInsert? op w rdst rsrc lsb width rd = some (dirs, clob)) : PureB dirs :=
+  BitfieldPureB_imp_PureB (armBitfieldInsert?_pureB h)
 
 end LeanQbe.T.Arm64

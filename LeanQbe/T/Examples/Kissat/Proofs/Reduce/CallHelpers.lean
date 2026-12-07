@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.InvHelpers
+import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.MemLemmas
 
 /-!

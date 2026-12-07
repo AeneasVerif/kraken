@@ -66,7 +66,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 @[expose] def specs : List SpecEntry :=
   [ ⟨"rt_scratch", [i64], [i64], rtScratchSpec, false⟩
   , ⟨"rt_scratch_cap", [i64], [i64], rtScratchCapSpec, false⟩
-  , ⟨"lcnf_nat_alloc", [i64, i64], [i64], lcnfNatAllocSpec, false⟩
+  , ⟨"lcnf_nat_alloc", [i64, i64], [i64], lcnfNatAllocFullSpec, false⟩
   , ⟨"bn_dec_nat", [i64, i64], [], bnDecNatSpec, false⟩
   , ⟨"bn_require_scratch", [i64, i64], [i64], bnRequireScratchSpec, false⟩
   , ⟨"bn_trim", [i64, i64], [i64], bnTrimSpec, false⟩
@@ -113,7 +113,7 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
     rfl | rfl | rfl | rfl
   · exact rtScratchSpec_xfree
   · exact rtScratchCapSpec_xfree
-  · exact lcnfNatAllocSpec_xfree
+  · exact lcnfNatAllocFullSpec_xfree
   · exact bnDecNatSpec_xfree
   · exact bnRequireScratchSpec_xfree
   · exact bnTrimSpec_xfree
@@ -162,13 +162,17 @@ theorem has_rt_scratch_cap {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "rt_scratch_cap" rtScratchCapSpec :=
   Env.Sat.has_of_noExit_false h mem_rt_scratch_cap rfl
 
-theorem mem_lcnf_nat_alloc :
-    ⟨"lcnf_nat_alloc", [i64, i64], [i64], lcnfNatAllocSpec, false⟩ ∈ specs :=
+theorem mem_lcnf_nat_alloc_full :
+    ⟨"lcnf_nat_alloc", [i64, i64], [i64], lcnfNatAllocFullSpec, false⟩ ∈ specs :=
   by simp [specs]
+
+theorem has_lcnf_nat_alloc_full {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_nat_alloc" lcnfNatAllocFullSpec :=
+  Env.Sat.has_of_noExit_false h mem_lcnf_nat_alloc_full rfl
 
 theorem has_lcnf_nat_alloc {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_nat_alloc" lcnfNatAllocSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_nat_alloc rfl
+  (has_lcnf_nat_alloc_full h).of_le lcnfNatAllocSpec_le_full
 
 theorem mem_bn_dec_nat :
     ⟨"bn_dec_nat", [i64, i64], [], bnDecNatSpec, false⟩ ∈ specs :=
@@ -420,13 +424,13 @@ theorem has_lcnf_int_op {Γ : Env} (h : Γ.Sat specs) :
 
 /-- The `2` R0 extern rows required by `rtR1Mod` (`lcnf_alloc`, `lcnf_dec_ref_cold`). -/
 @[expose] def externSpecs : List SpecEntry :=
-  [ ⟨"lcnf_alloc", [i64, i64], [i64], lcnfAllocSpec, false⟩
+  [ ⟨"lcnf_alloc", [i64, i64], [i64], lcnfAllocRemSpec, false⟩
   , ⟨"lcnf_dec_ref_cold", [i64, i64], [], lcnfDecRefColdSpec, false⟩ ]
 
 theorem externSpecs_nodup : (externSpecs.map SpecEntry.name).Nodup := by decide
 
 theorem mem_lcnf_alloc :
-    ⟨"lcnf_alloc", [i64, i64], [i64], lcnfAllocSpec, false⟩ ∈ externSpecs :=
+    ⟨"lcnf_alloc", [i64, i64], [i64], lcnfAllocRemSpec, false⟩ ∈ externSpecs :=
   List.mem_cons_self
 
 theorem mem_lcnf_dec_ref_cold :
@@ -434,8 +438,12 @@ theorem mem_lcnf_dec_ref_cold :
   .tail _ List.mem_cons_self
 
 theorem has_lcnf_alloc {Γ : Env} (h : Γ.Sat externSpecs) :
-    Γ.Has "lcnf_alloc" lcnfAllocSpec :=
+    Γ.Has "lcnf_alloc" lcnfAllocRemSpec :=
   Env.Sat.has_of_noExit_false h mem_lcnf_alloc rfl
+
+theorem has_lcnf_alloc_basic {Γ : Env} (h : Γ.Sat externSpecs) :
+    Γ.Has "lcnf_alloc" lcnfAllocSpec :=
+  (has_lcnf_alloc h).of_le lcnfAllocSpec_le_rem
 
 theorem has_lcnf_dec_ref_cold {Γ : Env} (h : Γ.Sat externSpecs) :
     Γ.Has "lcnf_dec_ref_cold" lcnfDecRefColdSpec :=

@@ -250,6 +250,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_nat_wrap_ok
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_restore_scratch
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_sentinel_byte_idx
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Lib.AllocCompat
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Lib.NatAllocCompat
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_alloc
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_clo_under
@@ -283,6 +284,7 @@ public import LeanQbe.T.LeanLCNF.Sem.GrindAttr
 public import LeanQbe.T.LeanLCNF.Sem.H
 public import LeanQbe.T.LeanLCNF.Sem.HBase
 public import LeanQbe.T.LeanLCNF.Sem.HPrim
+public import LeanQbe.T.LeanLCNF.Sem.HPrimCore
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound0
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound0Bridge
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound1
@@ -294,9 +296,14 @@ public import LeanQbe.T.LeanLCNF.Sem.LowerSound2a
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound2b
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound2c
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound2d
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound2e
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound2f
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound2g
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound3
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound3Cases
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound3a
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound3aExt
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound3aOnce
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound3b
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound4
 public import LeanQbe.T.LeanLCNF.Sem.P

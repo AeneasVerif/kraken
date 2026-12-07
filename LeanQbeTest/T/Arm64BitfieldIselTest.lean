@@ -1,7 +1,7 @@
 module
 
 import LeanQbe.T.Arm64.IselBitfieldLemmas
-import LeanQbe.T.Arm64.IselPairLemmas3
+import LeanQbe.T.Arm64.IselPure
 meta import LeanQbe.T.Logic.ProofKit
 import Kraken.AArch64.Parser
 
@@ -356,33 +356,19 @@ example :
     checkBfmPack .W64 .X0 .X1 0  63 0xB340FC20#32 = true := by
   rfl
 
-/-! ## 6. Direct Bridge to `IselPairLemmas3.PureB` & Axiom Audit -/
+/-! ## 6. Direct Bridge to `IselPure.PureB` & Axiom Audit -/
 
-/-- `isBitfieldPureInstr` implies `IselPairLemmas.isPureInstr` (1-line bridge for `A6-WIRE`). -/
-theorem isBitfieldPureInstr_imp_isPureInstr {i : Instr} (h : isBitfieldPureInstr i = true) :
-    isPureInstr i = true := by
-  rcases i with ⟨w, op⟩
-  cases op <;> simp_all [isBitfieldPureInstr, isBitfieldPureOp, isPureInstr, isPureOp]
-
-/-- `BitfieldPureB` implies `IselPairLemmas3.PureB`. -/
-theorem BitfieldPureB_imp_PureB {c : List Directive} (h : BitfieldPureB c) : PureB c := by
-  refine ⟨h.1, fun d hd => ?_⟩
-  have hp := h.2 d hd
-  cases d with
-  | instr i => exact isBitfieldPureInstr_imp_isPureInstr hp
-  | _ => cases hp
-
-/-- Direct `IselPairLemmas3.PureB` proof for `armBitfield?` (`UBFX`/`SBFX`/`UBFIZ`). -/
+/-- Direct `IselPure.PureB` proof for `armBitfield?` (`UBFX`/`SBFX`/`UBFIZ`). -/
 theorem armBitfield?_pureB_IselPair3 {op : ArmBitfieldOp} {w : Nat} {rn : Reg}
     {lsb width : Nat} {rd : Reg} {dirs : List Directive} {clob : FlagMask}
     (h : armBitfield? op w rn lsb width rd = some (dirs, clob)) : PureB dirs :=
-  BitfieldPureB_imp_PureB (armBitfield?_pureB h)
+  armBitfield_pureB h
 
-/-- Direct `IselPairLemmas3.PureB` proof for `armBitfieldInsert?` (`BFI`/`BFXIL`). -/
+/-- Direct `IselPure.PureB` proof for `armBitfieldInsert?` (`BFI`/`BFXIL`). -/
 theorem armBitfieldInsert?_pureB_IselPair3 {op : ArmBitfieldInsertOp} {w : Nat}
     {rdst rsrc : Reg} {lsb width : Nat} {rd : Reg} {dirs : List Directive} {clob : FlagMask}
     (h : armBitfieldInsert? op w rdst rsrc lsb width rd = some (dirs, clob)) : PureB dirs :=
-  BitfieldPureB_imp_PureB (armBitfieldInsert?_pureB h)
+  armBitfieldInsert_pureB h
 
 open LeanQbe.T.ProofKit in
 check_std_axioms!

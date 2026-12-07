@@ -316,11 +316,11 @@ public theorem arrLensOk_of_propSearchHdr {h : FullHdr} {as : List ArrayFieldTag
 
 public theorem arrLensOk_of_flushTrailHdr {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
     (hl : ArrLensOk h as vs)
-    (ta ba hl' unass qsi qss qf ql te prop cl unfl wlen wu fuel ctype cref c0 c1 oom st inc :
+    (ta ba hl' unass qsi qss qf ql te prop cl unfl wlen wu fuel ctype cref c0 c1 oom st cfl inc :
       BitVec 64) :
     ArrLensOk
       (flushTrailHdr h ta ba hl' unass qsi qss qf ql te prop cl unfl wlen wu fuel ctype cref c0 c1
-        oom st inc)
+        oom st cfl inc)
       as vs :=
   arrLensOk_congr_hdr rfl hl
 
@@ -329,6 +329,17 @@ public theorem flushTrailHdrPres_of_bt_prop {h h1 h2 : FullHdr}
       h1 = Spec.Backtrack.backtrackHdrSet h ta ba hl unass qsi qss te prop cl)
     (h2p : PropSearchHdrPres h1 h2) (inc : BitVec 64) :
     FlushTrailHdrPres h (h2.set_inconsistent inc) := by
+  rcases h1eq with ⟨ta, ba, hl, unass, qsi, qss, te, prop, cl, rfl⟩
+  have h2eq := h2p.exact_eq
+  refine ⟨?_⟩
+  rw [h2eq]
+  cases h; rfl
+
+public theorem flushTrailHdrPres_of_bt_prop_cfl {h h1 h2 : FullHdr}
+    (h1eq : ∃ ta ba hl unass qsi qss te prop cl,
+      h1 = Spec.Backtrack.backtrackHdrSet h ta ba hl unass qsi qss te prop cl)
+    (h2p : PropSearchHdrPres h1 h2) (cfl inc : BitVec 64) :
+    FlushTrailHdrPres h ((h2.set_conflicts cfl).set_inconsistent inc) := by
   rcases h1eq with ⟨ta, ba, hl, unass, qsi, qss, te, prop, cl, rfl⟩
   have h2eq := h2p.exact_eq
   refine ⟨?_⟩

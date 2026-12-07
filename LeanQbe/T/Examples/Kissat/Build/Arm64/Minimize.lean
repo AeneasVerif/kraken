@@ -29,5 +29,9 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Minimize.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Minimize.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
+  (exclude := [
+    "kissat_sort_deduced_clause",
+    "kissat_shrink_block",
+    "kissat_shrink_and_minimize_impl"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize

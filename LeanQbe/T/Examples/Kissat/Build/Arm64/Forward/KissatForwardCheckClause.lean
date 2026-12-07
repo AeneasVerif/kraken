@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.KissatForwardCheckClause
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Forward.inl.flat.f5
+fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Forward.inl.flat.f4
   (hints := Oracle.Arm64.Forward.hint_kissat_forward_check_clause)
   (ext := Oracle.Arm64.Forward.ext_kissat_forward_check_clause) (maxBound := 2048)
   (pruneExt := true)

@@ -1423,15 +1423,46 @@ private theorem emitMemAccess_callsOk (allowed : List SigEntry) (exits : List Sy
       · exact emitMemBounds_callsOk allowed exits ctx.retTys vc mb ml0 f (.var v) arg _ _
           fun p => hk p _
 
+mutual
+/-- Check that all `.call` targets inside `i` satisfy predicate `p`. -/
+@[expose] def wasmInstrCallsPred (p : Nat → Bool) : WInstr → Bool
+  | .block _ body => wasmSeqCallsPred p body
+  | .loop _ body => wasmSeqCallsPred p body
+  | .if_ _ t e => wasmSeqCallsPred p t && wasmSeqCallsPred p e
+  | .call fnIdx => p fnIdx
+  | _ => true
+
+/-- Check that all `.call` targets in an instruction sequence satisfy predicate `p`. -/
+@[expose] def wasmSeqCallsPred (p : Nat → Bool) : List WInstr → Bool
+  | [] => true
+  | i :: rest => wasmInstrCallsPred p i && wasmSeqCallsPred p rest
+end
+
+mutual
+private theorem wasmInstrCallsPred_true (i : WInstr) :
+    wasmInstrCallsPred (fun _ => true) i = true := by
+  cases i with
+  | block _ body => exact wasmSeqCallsPred_true body
+  | loop _ body => exact wasmSeqCallsPred_true body
+  | if_ _ t e => simp [wasmInstrCallsPred, wasmSeqCallsPred_true t, wasmSeqCallsPred_true e]
+  | _ => rfl
+
+private theorem wasmSeqCallsPred_true :
+    ∀ is : List WInstr, wasmSeqCallsPred (fun _ => true) is = true
+  | [] => rfl
+  | i :: rest => by simp [wasmSeqCallsPred, wasmInstrCallsPred_true i, wasmSeqCallsPred_true rest]
+end
+
 private theorem lowerSimpleInstr_callsOk (ctx : WLowerCtx) (allowed : List SigEntry)
-    (exits : List Sym) (hcal : ∀ (fnIdx : Nat) (callee : WFunc) (ft : WFuncTy),
+    (exits : List Sym) (p : Nat → Bool)
+    (hcal : ∀ (fnIdx : Nat) (callee : WFunc) (ft : WFuncTy), p fnIdx = true →
       ctx.funcs[fnIdx]? = some callee → ctx.types[callee.typeIdx]? = some ft →
       (callee.name, wasmAbiParams ft, wasmAbiResults ft) ∈ allowed)
     (vc mb ml0 ab f : Arg (fun _ => Unit) T.i64)
     (locs : Tup (Arg (fun _ => Unit)) (ctx.locTys.map WValTy.toTy))
     (stk : List (SVal (fun _ => Unit)))
     (labs : List (WLabel (fun _ => Unit) (fun _ => Unit) ctx.locTys)) (checked : CheckedBnd)
-    (rest : List WInstr) (instr : WInstr)
+    (rest : List WInstr) (instr : WInstr) (hp : wasmInstrCallsPred p instr = true)
     (k : WCont (fun _ => Unit) (fun _ => Unit) ctx.locTys ctx.retTys)
     (hk : ∀ f' l' s' c', (k f' l' s' c').callsOk allowed exits) :
     (lowerSimpleInstr ctx vc mb ml0 ab f locs stk labs checked rest instr k).callsOk
@@ -1463,7 +1494,7 @@ private theorem lowerSimpleInstr_callsOk (ctx : WLowerCtx) (allowed : List SigEn
     simp only [emitBrIfBranch]; wasm_pop_all; exact ⟨trivial, hk f locs _ _⟩
   case call fnIdx =>
     wasm_pop_all
-    exact ⟨trivial, hcal _ _ _ (by with_reducible assumption) (by with_reducible assumption),
+    exact ⟨trivial, hcal _ _ _ hp (by with_reducible assumption) (by with_reducible assumption),
       hk _ locs _ _, trivial⟩
   case select =>
     wasm_pop_all
@@ -1561,7 +1592,8 @@ private theorem lowerResolvedIf_callsOk (ctx : WLowerCtx) (allowed : List SigEnt
     hmc _ fun _ => ⟨hbt _ _ fall hfall, hbe _ _ fall hfall⟩) hafter
 
 private theorem lowerSeq_callsOk_aux (ctx : WLowerCtx) (allowed : List SigEntry) (exits : List Sym)
-    (hcal : ∀ (fnIdx : Nat) (callee : WFunc) (ft : WFuncTy),
+    (p : Nat → Bool)
+    (hcal : ∀ (fnIdx : Nat) (callee : WFunc) (ft : WFuncTy), p fnIdx = true →
       ctx.funcs[fnIdx]? = some callee → ctx.types[callee.typeIdx]? = some ft →
       (callee.name, wasmAbiParams ft, wasmAbiResults ft) ∈ allowed) :
     ∀ (sz : Nat) (vc mb ml0 ab f : Arg (fun _ => Unit) T.i64)
@@ -1569,27 +1601,33 @@ private theorem lowerSeq_callsOk_aux (ctx : WLowerCtx) (allowed : List SigEntry)
       (stk : List (SVal (fun _ => Unit)))
       (labs : List (WLabel (fun _ => Unit) (fun _ => Unit) ctx.locTys)) (checked : CheckedBnd)
       (instrs : List WInstr) (_hsz : sizeOf instrs ≤ sz)
+      (_hp : wasmSeqCallsPred p instrs = true)
       (k : WCont (fun _ => Unit) (fun _ => Unit) ctx.locTys ctx.retTys),
       (∀ f' l' s' c', (k f' l' s' c').callsOk allowed exits) →
       (lowerSeq ctx vc mb ml0 ab f locs stk labs checked instrs k).callsOk allowed exits := by
   intro sz; induction sz using Nat.strongRecOn with | _ sz ih =>
-  intro vc mb ml0 ab f locs stk labs checked instrs hsz k hk
+  intro vc mb ml0 ab f locs stk labs checked instrs hsz hp k hk
   cases instrs with
   | nil => simp only [lowerSeq]; exact hk f locs stk checked
   | cons i rest =>
+    simp only [wasmSeqCallsPred, Bool.and_eq_true] at hp
+    rcases hp with ⟨hi, hrest⟩
     have hlt {b : List WInstr} (h : sizeOf b < sizeOf (i :: rest)) : sizeOf b < sz :=
       Nat.lt_of_lt_of_le h hsz
     let hafter := fun (f' : Arg (fun _ => Unit) T.i64) l' s' c' =>
-      ih _ (hlt (by simp +arith)) vc mb ml0 ab f' l' s' labs c' rest (Nat.le_refl _) k hk
+      ih _ (hlt (by simp +arith)) vc mb ml0 ab f' l' s' labs c' rest (Nat.le_refl _) hrest k hk
     cases hc : isCtrlInstr i
     case false =>
       rw [lowerSeq_simple_step (hi := hc)]; dsimp only
-      have hfb (j : WInstr) :=
-        lowerSimpleInstr_callsOk ctx allowed exits hcal vc mb ml0 ab f locs stk labs checked rest j
-          _ hafter
+      have hfb (f0 : Arg (fun _ => Unit) T.i64) :=
+        lowerSimpleInstr_callsOk ctx allowed exits p hcal vc mb ml0 ab f0 locs stk labs checked
+          rest i hi _ hafter
       wasm_seq_fused! hfb, rest, rest', (
+        simp only [wasmSeqCallsPred, Bool.and_eq_true] at hrest
+        rcases hrest with ⟨hnext, hrest'⟩
         let hafter' := fun (f' : Arg (fun _ => Unit) T.i64) l' s' c' =>
-          ih _ (hlt (by simp +arith)) vc mb ml0 ab f' l' s' labs c' rest' (Nat.le_refl _) k hk
+          ih _ (hlt (by simp +arith)) vc mb ml0 ab f' l' s' labs c' rest' (Nat.le_refl _) hrest'
+            k hk
         refine orCmpFlag_callsOk allowed exits stk _ ?_ (hfb _) trivial
         intro b s1
         first
@@ -1599,14 +1637,15 @@ private theorem lowerSeq_callsOk_aux (ctx : WLowerCtx) (allowed : List SigEntry)
            cases ‹SVal (fun _ => Unit)› <;> cases ‹SVal (fun _ => Unit)› <;>
              simp only [Expr.callsOk] <;> first | exact trivial | exact hafter' f locs _ checked)
         | (wasm_pop_all
+           simp only [wasmInstrCallsPred, Bool.and_eq_true] at hnext
            refine lowerResolvedIf_callsOk ctx allowed exits f locs s1 checked ‹_› _ _
              (fun _ hk' => hk' b) ?_ ?_ hafter'
            · exact fun _ _ fall hfall =>
-               ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked _ (Nat.le_refl _) fall
-                 hfall
+               ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked _ (Nat.le_refl _)
+                 hnext.1 fall hfall
            · exact fun _ _ fall hfall =>
-               ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked _ (Nat.le_refl _) fall
-                 hfall))
+               ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked _ (Nat.le_refl _)
+                 hnext.2 fall hfall))
     cases i with
     | unreachable => simp only [lowerSeq]; exact trivial
     | br depth => simp only [lowerSeq]; wasm_pop_all; exact trivial
@@ -1619,43 +1658,51 @@ private theorem lowerSeq_callsOk_aux (ctx : WLowerCtx) (allowed : List SigEntry)
       exact lowerGroupJoin_callsOk ctx allowed exits ‹_› (writtenLocals ctx.locTys.length body)
         locs _ checked _ _
         (fun _ fall hfall => ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked body
-          (Nat.le_refl _) fall hfall)
+          (Nat.le_refl _) hi fall hfall)
         hafter
     | loop bt body =>
       simp only [lowerSeq]; wasm_pop_all
       refine lowerGroupJoin_callsOk ctx allowed exits ‹_› (writtenLocals ctx.locTys.length body)
         locs _ checked _ _ (fun _ fall hfall => ?_) hafter
       exact ⟨⟨⟨trivial, ih _ (hlt (by simp +arith)) vc mb ml0 ab _ _ _ _ _ body (Nat.le_refl _)
-        fall hfall⟩, trivial⟩, trivial⟩
+        hi fall hfall⟩, trivial⟩, trivial⟩
     | if_ bt thenBody elseBody =>
+      simp only [wasmInstrCallsPred, Bool.and_eq_true] at hi
       simp only [lowerSeq]; wasm_pop_all
       refine lowerResolvedIf_callsOk ctx allowed exits f locs _ checked ‹_› thenBody elseBody
         ?_ ?_ ?_ hafter
       · exact fun _ hk' => by simp only [Expr.callsOk]; exact hk' _
       · exact fun _ _ fall hfall =>
-          ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked thenBody (Nat.le_refl _) fall
-            hfall
+          ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked thenBody (Nat.le_refl _)
+            hi.1 fall hfall
       · exact fun _ _ fall hfall =>
-          ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked elseBody (Nat.le_refl _) fall
-            hfall
+          ih _ (hlt (by simp +arith)) vc mb ml0 ab f locs _ _ checked elseBody (Nat.le_refl _)
+            hi.2 fall hfall
     | _ => contradiction
 
 private theorem lowerFuncBodyCore_callsOk (ctx : WLowerCtx) (allowed : List SigEntry)
-    (exits : List Sym) (hcal : ∀ (fnIdx : Nat) (callee : WFunc) (ft : WFuncTy),
+    (exits : List Sym) (p : Nat → Bool)
+    (hcal : ∀ (fnIdx : Nat) (callee : WFunc) (ft : WFuncTy), p fnIdx = true →
       ctx.funcs[fnIdx]? = some callee → ctx.types[callee.typeIdx]? = some ft →
       (callee.name, wasmAbiParams ft, wasmAbiResults ft) ∈ allowed)
     (vc mb ml0 ab f : Arg (fun _ => Unit) T.i64)
-    (locs : Tup (Arg (fun _ => Unit)) (ctx.locTys.map WValTy.toTy)) (body : List WInstr) :
+    (locs : Tup (Arg (fun _ => Unit)) (ctx.locTys.map WValTy.toTy)) (body : List WInstr)
+    (hp : wasmSeqCallsPred p body = true) :
     (lowerFuncBodyCore (L := fun _ => Unit) ctx vc mb ml0 ab f locs body).callsOk allowed
       exits := by
   simp only [Expr.callsOk, Blocks.callsOk]; refine ⟨⟨trivial, trivial⟩, ?_⟩
-  refine lowerSeq_callsOk_aux ctx allowed exits hcal (sizeOf body) vc mb ml0 ab f locs [] _
-    CheckedBnd.empty body (Nat.le_refl _) _ fun _ _ s' _ => by
+  refine lowerSeq_callsOk_aux ctx allowed exits p hcal (sizeOf body) vc mb ml0 ab f locs [] _
+    CheckedBnd.empty body (Nat.le_refl _) hp _ fun _ _ s' _ => by
       cases popArgsAux ctx.retTys s' with | none => exact trivial | some _ => exact trivial
 
-/-- Every lowered function only invokes intra-module functions at their lowered ABI signatures. -/
-theorem lowerFn_callsOk (m : WModule) (f : WFunc) :
-    (lowerFn m f).callsOk (lowerModule m).sigs (lowerModule m).exits := by
+/-- Every lowered function whose syntactic `.call` targets satisfy `p` only invokes callees
+matching `p` at their lowered ABI signatures. -/
+theorem lowerFn_callsOk_pred (m : WModule) (f : WFunc) (p : Nat → Bool)
+    (allowed : List SigEntry) (exits : List Sym) (hp : wasmSeqCallsPred p f.body = true)
+    (hcal : ∀ (fnIdx : Nat) (callee : WFunc) (ft : WFuncTy), p fnIdx = true →
+      m.funcs[fnIdx]? = some callee → m.types[callee.typeIdx]? = some ft →
+      (callee.name, wasmAbiParams ft, wasmAbiResults ft) ∈ allowed) :
+    (lowerFn m f).callsOk allowed exits := by
   simp only [Fn.callsOk, lowerFn, lowerFuncBody]
   let ft := (m.types[f.typeIdx]?).getD {}
   let ctx : WLowerCtx :=
@@ -1663,20 +1710,21 @@ theorem lowerFn_callsOk (m : WModule) (f : WFunc) :
       memMaxBytes := (m.memory.map WMemSpec.maxBytes).getD 0#64,
       globals := m.globals, locTys := ft.params ++ f.locals, retTys := ft.results,
       auxBytes := m.auxBytes }
-  have hcal : ∀ (fnIdx : Nat) (callee : WFunc) (cft : WFuncTy),
-      ctx.funcs[fnIdx]? = some callee → ctx.types[callee.typeIdx]? = some cft →
-      (callee.name, wasmAbiParams cft, wasmAbiResults cft) ∈ (lowerModule m).sigs := by
-    intro _ callee cft hc hft
-    have hsig : (lowerFn m callee).sig ∈ (lowerModule m).fns.map Fn.sig :=
-      List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨_, List.mem_of_getElem? hc, rfl⟩, rfl⟩
-    have hceq : (m.types[callee.typeIdx]?).getD {} = cft := by
-      simp [show m.types = ctx.types from rfl, hft]
-    simp only [Fn.sig, lowerFn] at hsig; rw [hceq] at hsig; exact List.mem_append_left _ hsig
   refine withAuxBase_callsOk _ _ _ _ _ fun ab => ?_
   split
   · exact emitLoadMemLen_callsOk _ _ (.var ()) _ fun _ =>
-      lowerFuncBodyCore_callsOk ctx _ _ hcal _ _ _ ab _ _ f.body
-  · exact lowerFuncBodyCore_callsOk ctx _ _ hcal _ _ _ ab _ _ f.body
+      lowerFuncBodyCore_callsOk ctx _ _ p hcal _ _ _ ab _ _ f.body hp
+  · exact lowerFuncBodyCore_callsOk ctx _ _ p hcal _ _ _ ab _ _ f.body hp
+
+/-- Every lowered function only invokes intra-module functions at their lowered ABI signatures. -/
+theorem lowerFn_callsOk (m : WModule) (f : WFunc) :
+    (lowerFn m f).callsOk (lowerModule m).sigs (lowerModule m).exits := by
+  refine lowerFn_callsOk_pred m f (fun _ => true) _ _ (wasmSeqCallsPred_true f.body) ?_
+  intro _ callee cft _ hc hft
+  have hsig : (lowerFn m callee).sig ∈ (lowerModule m).fns.map Fn.sig :=
+    List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨_, List.mem_of_getElem? hc, rfl⟩, rfl⟩
+  have hceq : (m.types[callee.typeIdx]?).getD {} = cft := by simp [hft]
+  simp only [Fn.sig, lowerFn] at hsig; rw [hceq] at hsig; exact List.mem_append_left _ hsig
 
 /-- Helper: when `m.funcs.map WFunc.name` is `Nodup`, any two functions with the same name are
 identical. -/

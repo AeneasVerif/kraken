@@ -42,6 +42,12 @@ def loadedImages : IO Nat := return (← loaded.get).size
 private initialize loadedFlat : IO.Ref (Array (Nat × FlatModule)) ← IO.mkRef #[]
 /-- Number of `FlatModule` decodings cached in this process. -/
 def loadedFlatModules : IO Nat := return (← loadedFlat.get).size
+/-- Optional non-TCB `.interp` backend `(uc, flatNat, fn, abi, inputs) ↦ (rc, outs)`. -/
+abbrev InterpHook :=
+  Name → Nat → String → NativeAbi → Array ByteArray → IO (Option (UInt64 × Array ByteArray))
+private initialize interpHookRef : IO.Ref (Option InterpHook) ← IO.mkRef none
+/-- Install or clear the optional `.interp` accelerator hook. -/
+def setInterpHook (h? : Option InterpHook) : IO Unit := interpHookRef.set h?
 
 private def prodPin (arch : Arch) : MetaM Name := do
   let ((pin, mod), env) := (pinnedSems arch, ← getEnv)
@@ -123,15 +129,24 @@ private def runCore (pinOf : Arch → MetaM Name) (kind? : Option Name) (proc : 
       let irE ← kInterpTarget env unit modE uc cfg.interpRealizations
       let _ ← ensureStd3ClosedOfTypeIn sess irE (← mkAppM ``InterpRealization #[unit])
       let fnNatE := mkApp2 (mkConst ``InterpRealization.flatNat) unit irE
-      let flatNat ← kNatLit env fnNatE
-      let fm ← if let some p := (← loadedFlat.get).find? (·.1 == flatNat) then pure p.2 else
-        let some fm := decodeFlatModule flatNat | throwError "attest: bad FlatModule"
-        loadedFlat.modify (·.push (flatNat, fm)); pure fm
-      match rs?.elim (interpFlatCallBA fm fn abi inputs fuel)
-          (interpFlatProbeBA fm fn abi inputs · fuel) with
-      | .ok rc outs => pure ({ rc, outputs := outs, mechanism := .interp }, Sum.inr (irE, fnNatE))
-      | .outOfFuel => throwError "attest: verified interpreter ran out of fuel ({fuel})"
-      | _ => throwError "attest: verified interpreter error"
+      let h? ← if rs?.isNone && cfg.interpFuel.isNone then interpHookRef.get else pure none
+      let r1? ← if uc != Name.anonymous then
+        h?.elim (pure none) (fun h => h uc 0 fn abi inputs) else pure none
+      let r? ← if r1?.isSome then pure r1? else
+        let n ← kNatLit env fnNatE
+        match ← h?.elim (pure none) (fun h => h uc n fn abi inputs) with
+        | some res => pure (some res)
+        | none =>
+          let fm ← if let some p := (← loadedFlat.get).find? (·.1 == n) then pure p.2 else
+            let some fm := decodeFlatModule n | throwError "attest: bad FlatModule"
+            loadedFlat.modify (·.push (n, fm)); pure fm
+          match rs?.elim (interpFlatCallBA fm fn abi inputs fuel)
+              (interpFlatProbeBA fm fn abi inputs · fuel) with
+          | .ok rc outs => pure (some (rc, outs))
+          | .outOfFuel => throwError "attest: verified interpreter ran out of fuel ({fuel})"
+          | _ => throwError "attest: verified interpreter error"
+      let some (rc, outs) := r? | throwError "attest: verified interpreter error"
+      pure ({ rc, outputs := outs, mechanism := .interp }, Sum.inr (irE, fnNatE))
   if rs?.isSome then return (res, mkConst ``True.intro)
   let obsE ← mkObsExpr res.rc res.outputs
   let (ty, retPrf) ← match ir? with

@@ -9,8 +9,9 @@ meta import LeanQbe.T.PrintAlignCommon
 Arch-neutral unit tests for `LeanQbe.T.PrintAlignCommon` covering:
 * `none`/`none` verbatim delegation to `printPlain`;
 * combined x86-64 style `.p2align 4` entry alignment + `.p2align 5,,12` loop-header alignment;
-* `printWithInnerAlign` `.p2align 5` zero-fallthrough small-innermost call-free loop promotion vs
-  fallthrough / outer / call / large loops staying `.p2align 5,,12`;
+* `printWithInnerAlign` `.p2align 5` zero-fallthrough small-innermost call-free loop promotion,
+  `.p2align 5,,12` on other zero-fallthrough loops (outer / call / large), and `FallNOP=0`
+  suppression on fallthrough loop headers;
 * Arm64 style `.p2align 4` loop-header alignment with `entryAlign? := none`;
 * cross-function/self tail-call immunity (`isLocalLabel` prevents entry labels from becoming
   loop headers even when targeted by a backward branch).
@@ -112,6 +113,9 @@ private def innerCasesSample : List MockDir :=
 #guard detectLoopHeaders mLabelOf? mJmpTgt? innerCasesSample ==
   [".Louter", ".Linner", ".Lfall_lp", ".Lcall_lp", ".Lbig_lp"]
 
+#guard detectNoFallLoopHeaders mLabelOf? mJmpTgt? mIsUncond innerCasesSample ==
+  [".Louter", ".Linner", ".Lcall_lp", ".Lbig_lp"]
+
 #guard detectSmallInnerLoopHeaders mLabelOf? mJmpTgt? mIsInsn mIsCall mIsUncond
     innerCasesSample 4 == [".Linner"]
 
@@ -119,7 +123,7 @@ private def innerCasesSample : List MockDir :=
     (some ".p2align 5,,12") innerCasesSample (some ".p2align 4") (some ".p2align 5") 4 ==
   ".p2align 4\nfn_nest:\n  jmp .Louter\n.p2align 5,,12\n.Louter:\n  jmp .Linner\n" ++
   ".p2align 5\n.Linner:\n  add\n  jne .Linner\n  jne .Louter\n  ret\n" ++
-  ".p2align 4\nfn_fall:\n.p2align 5,,12\n.Lfall_lp:\n  add\n  jne .Lfall_lp\n  ret\n" ++
+  ".p2align 4\nfn_fall:\n.Lfall_lp:\n  add\n  jne .Lfall_lp\n  ret\n" ++
   ".p2align 4\nfn_call:\n  jmp .Lcall_lp\n.p2align 5,,12\n.Lcall_lp:\n" ++
   "  call helper\n  jne .Lcall_lp\n  ret\n" ++
   ".p2align 4\nfn_big:\n  jmp .Lbig_lp\n.p2align 5,,12\n.Lbig_lp:\n" ++

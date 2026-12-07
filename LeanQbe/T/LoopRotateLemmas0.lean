@@ -766,153 +766,60 @@ theorem validateLeafB_get {rs : List Ty} :
     obtain ⟨si, hsi, hsub⟩ := validateLeafB_get hs₂ i
     exact ⟨si, hsi, hsub.trans (TrieSub.union_right s₁ s₂)⟩
 
-private theorem validateLeafB_diag_eq {rs : List Ty} :
-    {sig : List (List Ty)} → {nv : Nat} → {bs₁ bs₂ : Blocks K BoolL rs sig} →
-    (∀ {ts} (i : Member ts sig) {nv'} {s₁ s₂ : Trie Unit},
-      validateLeaf (bs₁.get i (Tup.levels ts nv')) (nv' + ts.length) = some s₁ →
-      validateLeaf (bs₂.get i (Tup.levels ts nv')) (nv' + ts.length) = some s₂ → s₁ = s₂) →
-    ∀ {s₁ s₂ : Trie Unit}, validateLeaf.validateLeafB bs₁ nv = some s₁ →
-      validateLeaf.validateLeafB bs₂ nv = some s₂ → s₁ = s₂
-  | [], _, .nil, .nil, _, _, _, h1, h2 => by
-    dsimp only [validateLeaf.validateLeafB] at h1 h2; simp_all
-  | _ :: _, nv, .cons _ _, .cons _ _, ih, _, _, h1, h2 => by
-    dsimp only [validateLeaf.validateLeafB] at h1 h2
-    rcases Option.bind_eq_some_iff.1 h1 with ⟨sa₁, hsa₁, h1'⟩
-    rcases Option.bind_eq_some_iff.1 h1' with ⟨sb₁, hsb₁, ⟨⟩⟩
-    rcases Option.bind_eq_some_iff.1 h2 with ⟨sa₂, hsa₂, h2'⟩
-    rcases Option.bind_eq_some_iff.1 h2' with ⟨sb₂, hsb₂, ⟨⟩⟩
-    rw [ih .here hsa₁ hsa₂, validateLeafB_diag_eq (fun i => ih (.there i)) hsb₁ hsb₂]
-
-theorem validateLeaf_diag_eq {rs : List Ty} {Gk : Ctx K K} {Dk : Ctx BoolL BoolL}
-    {ek₁ ek₂ : Expr K BoolL rs} (hdiag : DiagK Gk) (hwf : Wf Gk Dk ek₁ ek₂) :
-    ∀ {nv : Nat} {s₁ s₂ : Trie Unit},
-      validateLeaf ek₁ nv = some s₁ → validateLeaf ek₂ nv = some s₂ → s₁ = s₂ := by
-  induction hwf using Wf.induct with
-  | let_ hop _ ih =>
-    intro nv s₁ s₂ h1 h2
-    cases hop with | mk _ hargs =>
-    dsimp only [validateLeaf] at h1 h2
-    rcases Option.bind_eq_some_iff.1 h1 with ⟨s₁', h1', ⟨⟩⟩
-    rcases Option.bind_eq_some_iff.1 h2 with ⟨s₂', h2', ⟨⟩⟩
-    have hs := ih _ _ (DiagCtx.append (DiagCtx.zip_self _) hdiag) h1' h2'
-    rw [hs, hdiag.trel_eq hargs]
-  | load _ ha _ ih =>
-    intro nv s₁ s₂ h1 h2
-    dsimp only [validateLeaf] at h1 h2
-    rcases Option.bind_eq_some_iff.1 h1 with ⟨s₁', h1', ⟨⟩⟩
-    rcases Option.bind_eq_some_iff.1 h2 with ⟨s₂', h2', ⟨⟩⟩
-    have hs := ih nv nv hdiag.cons h1' h2'
-    rw [hs, hdiag.argRel_eq ha]
-  | store hv ha _ ih =>
-    intro nv s₁ s₂ h1 h2
-    dsimp only [validateLeaf] at h1 h2
-    rcases Option.bind_eq_some_iff.1 h1 with ⟨s₁', h1', ⟨⟩⟩
-    rcases Option.bind_eq_some_iff.1 h2 with ⟨s₂', h2', ⟨⟩⟩
-    rw [ih hdiag h1' h2', hdiag.argRel_eq hv, hdiag.argRel_eq ha]
-  | call _ hargs _ ih =>
-    intro nv s₁ s₂ h1 h2
-    dsimp only [validateLeaf] at h1 h2
-    rcases Option.bind_eq_some_iff.1 h1 with ⟨s₁', h1', ⟨⟩⟩
-    rcases Option.bind_eq_some_iff.1 h2 with ⟨s₂', h2', ⟨⟩⟩
-    rw [ih _ _ (DiagCtx.append (DiagCtx.zip_self _) hdiag) h1' h2', hdiag.trel_eq hargs]
-  | jnz hc _ _ iht ihe =>
-    intro nv s₁ s₂ h1 h2
-    dsimp only [validateLeaf] at h1 h2
-    rcases Option.bind_eq_some_iff.1 h1 with ⟨st₁, ht₁, h1'⟩
-    rcases Option.bind_eq_some_iff.1 h1' with ⟨se₁, he₁, ⟨⟩⟩
-    rcases Option.bind_eq_some_iff.1 h2 with ⟨st₂, ht₂, h2'⟩
-    rcases Option.bind_eq_some_iff.1 h2' with ⟨se₂, he₂, ⟨⟩⟩
-    rw [iht hdiag ht₁ ht₂, ihe hdiag he₁ he₂, hdiag.argRel_eq hc]
-  | jump _ hargs =>
-    intro nv s₁ s₂ h1 h2
-    rename_i lb₁ lb₂ _ _ _
-    dsimp only [validateLeaf] at h1 h2
-    cases lb₁ <;> cases lb₂ <;> simp at h1 h2
-    rw [← h1, ← h2, hdiag.trel_eq hargs]
-  | ret hvs =>
-    intro _ _ _ h1 h2; dsimp only [validateLeaf] at h1 h2
-    simp only [pure, Option.some.injEq] at h1 h2; rw [← h1, ← h2, hdiag.trel_eq hvs]
-  | exit _ hargs =>
-    intro _ _ _ h1 h2; dsimp only [validateLeaf] at h1 h2
-    simp only [pure, Option.some.injEq] at h1 h2; rw [← h1, ← h2, hdiag.trel_eq hargs]
-  | hlt =>
-    intro _ _ _ h1 h2; dsimp only [validateLeaf] at h1 h2; simp_all
-  | @group _ _ sig _ _ _ _ _ _ ihb ihk =>
-    intro nv s₁ s₂ h1 h2
-    dsimp only [validateLeaf] at h1 h2
-    rcases Option.bind_eq_some_iff.1 h1 with ⟨sb₁, hvb₁, h1'⟩
-    rcases Option.bind_eq_some_iff.1 h1' with ⟨sk₁, hvk₁, ⟨⟩⟩
-    rcases Option.bind_eq_some_iff.1 h2 with ⟨sb₂, hvb₂, h2'⟩
-    rcases Option.bind_eq_some_iff.1 h2' with ⟨sk₂, hvk₂, ⟨⟩⟩
-    have hsb : sb₁ = sb₂ := validateLeafB_diag_eq
-      (fun i => ihb (trueLabels sig) (trueLabels sig) i _ _
-        (DiagCtx.append (DiagCtx.zip_self _) hdiag)) hvb₁ hvb₂
-    have hsk := ihk (trueLabels sig) (trueLabels sig) hdiag hvk₁ hvk₂
-    rw [hsb, hsk]
-
-theorem validateHdr_diag_eq {rs : List Ty} : (hdr : HdrPlan) → {nv : Nat} → {Gk : Ctx K K} →
-    {Dk : Ctx BoolL BoolL} → {ek₁ ek₂ : Expr K BoolL rs} → DiagK Gk → Wf Gk Dk ek₁ ek₂ →
-    {sh₁ sh₂ : Trie Unit} → {armT₁ armE₁ armT₂ armE₂ : Expr K BoolL rs} → {nv₁ nv₂ : Nat} →
-    validateHdr hdr ek₁ nv = some (sh₁, armT₁, armE₁, nv₁) →
-    validateHdr hdr ek₂ nv = some (sh₂, armT₂, armE₂, nv₂) →
-    sh₁ = sh₂ ∧ nv₁ = nv₂ ∧ ∃ Gk', DiagK Gk' ∧ Wf Gk' Dk armT₁ armT₂ ∧ Wf Gk' Dk armE₁ armE₂
-  | [], _, Gk, _, _, _, hdiag, hwf, _, _, _, _, _, _, _, _, h1, h2 => by
-    cases hwf with
-    | jnz hc ht he =>
-      dsimp only [validateHdr] at h1 h2
-      simp only [pure, Option.some.injEq, Prod.mk.injEq] at h1 h2
-      rcases h1 with ⟨rfl, rfl, rfl, rfl⟩; rcases h2 with ⟨rfl, rfl, rfl, rfl⟩
-      rw [hdiag.argRel_eq hc]; exact ⟨rfl, rfl, Gk, hdiag, ht, he⟩
-    | _ => dsimp only [validateHdr] at h1; cases h1
-  | .let_ dts :: ss, nv, _, _, _, _, hdiag, hwf, _, _, _, _, _, _, _, _, h1, h2 => by
-    cases hwf with
-    | @let_ _ _ dts' _ _ _ _ hop hk =>
-      dsimp only [validateHdr] at h1 h2
-      cases hdec : tysDecEq dts dts' with
-      | isFalse => simp [hdec] at h1
-      | isTrue heq =>
-        subst heq; simp only [tysDecEq_self_isTrue dts] at h1 h2
-        cases hop with | mk code hargs =>
-        cases hsafe : isSafeHdrOp code with
-        | false => simp [hsafe] at h1
-        | true =>
-          simp only [hsafe, ↓reduceIte] at h1 h2
-          rcases Option.bind_eq_some_iff.1 h1 with ⟨⟨_, _, _, _⟩, h1', ⟨⟩⟩
-          rcases Option.bind_eq_some_iff.1 h2 with ⟨⟨_, _, _, _⟩, h2', ⟨⟩⟩
-          obtain ⟨rfl, rfl, Gk', hdiag', ht', he'⟩ := validateHdr_diag_eq ss
-            (DiagCtx.append (DiagCtx.zip_self (Tup.levels dts nv)) hdiag) (hk _ _) h1' h2'
-          rw [hdiag.trel_eq hargs]; exact ⟨rfl, rfl, Gk', hdiag', ht', he'⟩
-    | _ => dsimp only [validateHdr] at h1; cases h1
-  | .load t :: ss, nv, _, _, _, _, hdiag, hwf, _, _, _, _, _, _, _, _, h1, h2 => by
-    cases hwf with
-    | @load _ _ t' _ _ _ _ ha hk =>
-      dsimp only [validateHdr] at h1 h2
-      cases hdec : tyDecEq t t' with
-      | isFalse => simp [hdec] at h1
-      | isTrue heq =>
-        subst heq; simp only [tyDecEq_self_isTrue t] at h1 h2
-        rcases Option.bind_eq_some_iff.1 h1 with ⟨⟨_, _, _, _⟩, h1', ⟨⟩⟩
-        rcases Option.bind_eq_some_iff.1 h2 with ⟨⟨_, _, _, _⟩, h2', ⟨⟩⟩
-        obtain ⟨rfl, rfl, Gk', hdiag', ht', he'⟩ :=
-          validateHdr_diag_eq ss hdiag.cons (hk nv nv) h1' h2'
-        rw [hdiag.argRel_eq ha]; exact ⟨rfl, rfl, Gk', hdiag', ht', he'⟩
-    | _ => dsimp only [validateHdr] at h1; cases h1
-  | .test tdir :: ss, nv, _, _, _, _, hdiag, hwf, _, _, _, _, _, _, _, _, h1, h2 => by
-    cases hwf with
-    | jnz hc ht he =>
-      dsimp only [validateHdr] at h1 h2
-      rcases Option.bind_eq_some_iff.1 h1 with ⟨sx₁, hvx₁, h1'⟩
-      rcases Option.bind_eq_some_iff.1 h1' with ⟨⟨_, _, _, _⟩, h1'', ⟨⟩⟩
-      rcases Option.bind_eq_some_iff.1 h2 with ⟨sx₂, hvx₂, h2'⟩
-      rcases Option.bind_eq_some_iff.1 h2' with ⟨⟨_, _, _, _⟩, h2'', ⟨⟩⟩
-      cases tdir <;> simp only [Bool.false_eq_true, ↓reduceIte] at hvx₁ h1'' hvx₂ h2''
-      · have hsx := validateLeaf_diag_eq hdiag ht hvx₁ hvx₂
-        obtain ⟨hs, rfl, Gk', hdiag', ht', he'⟩ := validateHdr_diag_eq ss hdiag he h1'' h2''
-        rw [hsx, hs, hdiag.argRel_eq hc]; exact ⟨rfl, rfl, Gk', hdiag', ht', he'⟩
-      · have hsx := validateLeaf_diag_eq hdiag he hvx₁ hvx₂
-        obtain ⟨hs, rfl, Gk', hdiag', ht', he'⟩ := validateHdr_diag_eq ss hdiag ht h1'' h2''
-        rw [hsx, hs, hdiag.argRel_eq hc]; exact ⟨rfl, rfl, Gk', hdiag', ht', he'⟩
-    | _ => dsimp only [validateHdr] at h1; cases h1
+theorem peelHdrK_of_validateHdr {rs : List Ty} : (hdr : HdrPlan) → {ek : Expr K BoolL rs} →
+    {nv nv' : Nat} → {sh : Trie Unit} → {armT armE : Expr K BoolL rs} →
+    validateHdr hdr ek nv = some (sh, armT, armE, nv') →
+    peelHdrK hdr ek nv = some (armT, armE)
+  | [], .jnz _ _ _, _, _, _, _, _, h => by
+    dsimp only [validateHdr, peelHdrK] at h ⊢
+    simp only [pure, Option.some.injEq, Prod.mk.injEq] at h ⊢
+    exact ⟨h.2.1, h.2.2.1⟩
+  | .let_ dts :: ss, .let_ (ts := dts') op _, _, _, _, _, _, h => by
+    dsimp only [validateHdr, peelHdrK] at h ⊢
+    cases hdec : tysDecEq dts dts' with
+    | isFalse => simp [hdec] at h
+    | isTrue heq =>
+      subst heq; simp only [tysDecEq_self_isTrue dts] at h ⊢
+      cases hsafe : isSafeHdrOp op.code with
+      | false => simp [hsafe] at h
+      | true =>
+        simp only [hsafe, ↓reduceIte] at h
+        rcases Option.bind_eq_some_iff.1 h with ⟨⟨_, _, _, _⟩, h', ⟨⟩⟩
+        exact peelHdrK_of_validateHdr ss h'
+  | .load t :: ss, .load t' _ _, _, _, _, _, _, h => by
+    dsimp only [validateHdr, peelHdrK] at h ⊢
+    cases hdec : tyDecEq t t' with
+    | isFalse => simp [hdec] at h
+    | isTrue heq =>
+      subst heq; simp only [tyDecEq_self_isTrue t] at h ⊢
+      rcases Option.bind_eq_some_iff.1 h with ⟨⟨_, _, _, _⟩, h', ⟨⟩⟩
+      exact peelHdrK_of_validateHdr ss h'
+  | .test _ :: ss, .jnz _ _ _, _, _, _, _, _, h => by
+    dsimp only [validateHdr, peelHdrK] at h ⊢
+    rcases Option.bind_eq_some_iff.1 h with ⟨_, _, h1⟩
+    rcases Option.bind_eq_some_iff.1 h1 with ⟨⟨_, _, _, _⟩, h', ⟨⟩⟩
+    exact peelHdrK_of_validateHdr ss h'
+  | [], .let_ _ _, _, _, _, _, _, h | [], .load _ _ _, _, _, _, _, _, h
+  | [], .store _ _ _, _, _, _, _, _, h | [], .call _ _ _, _, _, _, _, _, h
+  | [], .jump _ _, _, _, _, _, _, h | [], .ret _, _, _, _, _, _, h
+  | [], .exit _ _, _, _, _, _, _, h | [], .hlt, _, _, _, _, _, h
+  | [], .group _ _, _, _, _, _, _, h
+  | .let_ _ :: _, .jnz _ _ _, _, _, _, _, _, h | .let_ _ :: _, .load _ _ _, _, _, _, _, _, h
+  | .let_ _ :: _, .store _ _ _, _, _, _, _, _, h | .let_ _ :: _, .call _ _ _, _, _, _, _, _, h
+  | .let_ _ :: _, .jump _ _, _, _, _, _, _, h | .let_ _ :: _, .ret _, _, _, _, _, _, h
+  | .let_ _ :: _, .exit _ _, _, _, _, _, _, h | .let_ _ :: _, .hlt, _, _, _, _, _, h
+  | .let_ _ :: _, .group _ _, _, _, _, _, _, h
+  | .load _ :: _, .jnz _ _ _, _, _, _, _, _, h | .load _ :: _, .let_ _ _, _, _, _, _, _, h
+  | .load _ :: _, .store _ _ _, _, _, _, _, _, h | .load _ :: _, .call _ _ _, _, _, _, _, _, h
+  | .load _ :: _, .jump _ _, _, _, _, _, _, h | .load _ :: _, .ret _, _, _, _, _, _, h
+  | .load _ :: _, .exit _ _, _, _, _, _, _, h | .load _ :: _, .hlt, _, _, _, _, _, h
+  | .load _ :: _, .group _ _, _, _, _, _, _, h
+  | .test _ :: _, .let_ _ _, _, _, _, _, _, h | .test _ :: _, .load _ _ _, _, _, _, _, _, h
+  | .test _ :: _, .store _ _ _, _, _, _, _, _, h | .test _ :: _, .call _ _ _, _, _, _, _, _, h
+  | .test _ :: _, .jump _ _, _, _, _, _, _, h | .test _ :: _, .ret _, _, _, _, _, _, h
+  | .test _ :: _, .exit _ _, _, _, _, _, _, h | .test _ :: _, .hlt, _, _, _, _, _, h
+  | .test _ :: _, .group _ _, _, _, _, _, _, h => by
+    dsimp only [validateHdr] at h; cases h
 
 /-! ## Weakest-precondition soundness (`flatExpr_wp`, `hdrEmit_wp`, `hdrPeel_wf_src`) -/
 
@@ -1162,8 +1069,8 @@ theorem hdrPeel_wf_src {rs tail : List Ty} (dir wantCont : Bool) : (hdr : HdrPla
     {Gk_diag : Ctx K K} → {Dk : Ctx BoolL (RotL Val Cont rs)} → {Dk_diag : Ctx BoolL BoolL} →
     {G : Ctx (OptArg Val) Val} → {D : Ctx (RotL Val Cont rs) Cont} → {ek : Expr K BoolL rs} →
     {e_peel : Expr (OptArg Val) (RotL Val Cont rs) rs} → {e_src arm_src : Expr Val Cont rs} →
-    {sh : Trie Unit} → {armTk armEk : Expr K BoolL rs} → {nv' : Nat} →
-    validateHdr hdr ek nv = some (sh, armTk, armEk, nv') →
+    {armTk armEk : Expr K BoolL rs} →
+    peelHdrK hdr ek nv = some (armTk, armEk) →
     checkDeadStepMasks nv s_dead hdr ms = true →
     Wf Gk Dk ek e_peel → Wf Gk_diag Dk_diag ek ek → Wf G D e_peel e_src → NoneDeadOpt s_dead Gk →
     SomeValEq G → DiagK Gk_diag → (hv : HdrVals hdr) → (tl : Tup Val tail) →
@@ -1175,77 +1082,69 @@ theorem hdrPeel_wf_src {rs tail : List Ty} (dir wantCont : Bool) : (hdr : HdrPla
       Wf Gk_diag_out Dk_diag (if wantCont == dir then armTk else armEk)
         (if wantCont == dir then armTk else armEk) ∧
       Wf G_out D (hdrPeel dir wantCont hdr ms (hdrSelect hdr ms hv tl) e_peel) arm_src
-  | [], _, _, _, Gk, Gk_diag, _, _, G, _, _, _, _, _, _, _, _, _, hval, _,
+  | [], _, _, _, Gk, Gk_diag, _, _, G, _, _, _, _, _, _, _, hval, _,
       hwk, hwk_diag, hwf, hnd, hG, hdiag, (), _, hbr => by
     cases hwf with
     | jnz _ ht he =>
       rcases hwk.rhs_jnz with ⟨_, _, _, rfl, _, htk, hek⟩
-      rcases hwk_diag.jnz_inv with ⟨_, htkd, hekd⟩; dsimp only [validateHdr] at hval
+      rcases hwk_diag.jnz_inv with ⟨_, htkd, hekd⟩; dsimp only [peelHdrK] at hval
       simp only [pure, Option.some.injEq, Prod.mk.injEq] at hval
-      rcases hval with ⟨rfl, rfl, rfl, rfl⟩
+      rcases hval with ⟨rfl, rfl⟩
       simp only [hdrSrcBranch, Option.some.injEq] at hbr; subst hbr
       refine ⟨Gk, Gk_diag, G, hnd, hG, hdiag, ?_⟩
       cases hwd : wantCont == dir <;> dsimp only [hdrPeel]
       · simp only [hwd, Bool.false_eq_true, ↓reduceIte, hek, hekd, he, and_self]
       · simp only [hwd, ↓reduceIte, htk, htkd, ht, and_self]
-    | _ => cases hwk <;> (dsimp only [validateHdr] at hval; cases hval)
-  | .let_ dts :: ss, ms, nv, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hval, hchk,
+    | _ => cases hwk <;> (dsimp only [peelHdrK] at hval; cases hval)
+  | .let_ dts :: ss, ms, nv, _, _, _, _, _, _, _, _, _, _, _, _, _, hval, hchk,
       hwk, hwk_diag, hwf, hnd, hG, hdiag, (ys, rest_hv), tl, hbr => by
     cases hwf with
     | @let_ _ _ dts' _ _ _ _ _ hk =>
-      rcases hwk.rhs_let with ⟨opk, kk, rfl, _, hkk⟩; rcases hwk_diag.let_inv with ⟨_, hkkd⟩
-      dsimp only [validateHdr] at hval
+      rcases hwk.rhs_let with ⟨_, kk, rfl, _, hkk⟩; rcases hwk_diag.let_inv with ⟨_, hkkd⟩
+      dsimp only [peelHdrK] at hval
       cases hdec : tysDecEq dts dts' with
       | isFalse => simp [hdec] at hval
       | isTrue heq =>
         subst heq; simp only [tysDecEq_self_isTrue dts] at hval
-        cases hsafe : isSafeHdrOp opk.code with
-        | false => simp [hsafe] at hval
-        | true =>
-          simp only [hsafe, ↓reduceIte] at hval
-          rcases Option.bind_eq_some_iff.1 hval with ⟨⟨_, _, _, _⟩, hv', ⟨⟩⟩
-          dsimp only [checkDeadStepMasks, hdrSelect, hdrPeel, hdrSrcBranch] at hchk hbr ⊢
-          simp only [Bool.and_eq_true] at hchk
-          simp only [tysDecEq_self_isTrue dts, tupSplit_tupAppend] at hbr ⊢
-          exact hdrPeel_wf_src dir wantCont ss ms.tail hv' hchk.2 (hkk _ _) (hkkd _ _) (hk _ ys)
-            (checkDeadMask_noneDeadOpt dts _ hchk.1 _ hnd)
-            (SomeValEq.append_tupWiden_tupSelectVals hG dts _ rfl)
-            (DiagCtx.append (DiagCtx.zip_self _) hdiag) rest_hv tl hbr
-    | _ => cases hwk <;> (dsimp only [validateHdr] at hval; cases hval)
-  | .load t :: ss, ms, nv, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hval, hchk,
+        dsimp only [checkDeadStepMasks, hdrSelect, hdrPeel, hdrSrcBranch] at hchk hbr ⊢
+        simp only [Bool.and_eq_true] at hchk
+        simp only [tysDecEq_self_isTrue dts, tupSplit_tupAppend] at hbr ⊢
+        exact hdrPeel_wf_src dir wantCont ss ms.tail hval hchk.2 (hkk _ _) (hkkd _ _) (hk _ ys)
+          (checkDeadMask_noneDeadOpt dts _ hchk.1 _ hnd)
+          (SomeValEq.append_tupWiden_tupSelectVals hG dts _ rfl)
+          (DiagCtx.append (DiagCtx.zip_self _) hdiag) rest_hv tl hbr
+    | _ => cases hwk <;> (dsimp only [peelHdrK] at hval; cases hval)
+  | .load t :: ss, ms, nv, _, _, _, _, _, _, _, _, _, _, _, _, _, hval, hchk,
       hwk, hwk_diag, hwf, hnd, hG, hdiag, ((v, ()), rest_hv), tl, hbr => by
     cases hwf with
     | @load _ _ t' _ _ _ _ _ hk =>
       rcases hwk.rhs_load with ⟨_, kk, rfl, _, hkk⟩; rcases hwk_diag.load_inv with ⟨_, hkkd⟩
-      dsimp only [validateHdr] at hval
+      dsimp only [peelHdrK] at hval
       cases hdec : tyDecEq t t' with
       | isFalse => simp [hdec] at hval
       | isTrue heq =>
         subst heq; simp only [tyDecEq_self_isTrue t] at hval
-        rcases Option.bind_eq_some_iff.1 hval with ⟨⟨_, _, _, _⟩, hv', ⟨⟩⟩
         dsimp only [checkDeadStepMasks, hdrSelect, hdrPeel, hdrSrcBranch] at hchk hbr ⊢
         simp only [Bool.and_eq_true] at hchk
         simp only [tyDecEq_self_isTrue t, tupSplit_tupAppend] at hbr ⊢
-        exact hdrPeel_wf_src dir wantCont ss ms.tail hv' hchk.2 (hkk nv _) (hkkd nv nv) (hk _ v)
+        exact hdrPeel_wf_src dir wantCont ss ms.tail hval hchk.2 (hkk nv _) (hkkd nv nv) (hk _ v)
           (checkDeadMask_noneDeadOpt [t] _ hchk.1 _ hnd) (SomeValEq.append_tupWiden_tupSelectVals
             hG [t] _ (ys := (v, ())) rfl) hdiag.cons rest_hv tl hbr
-    | _ => cases hwk <;> (dsimp only [validateHdr] at hval; cases hval)
-  | .test tdir :: ss, ms, nv, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hval, hchk,
+    | _ => cases hwk <;> (dsimp only [peelHdrK] at hval; cases hval)
+  | .test tdir :: ss, ms, nv, _, _, _, _, _, _, _, _, _, _, _, _, _, hval, hchk,
       hwk, hwk_diag, hwf, hnd, hG, hdiag, ((), rest_hv), tl, hbr => by
     cases hwf with
     | jnz _ ht he =>
       rcases hwk.rhs_jnz with ⟨_, tk, ek', rfl, _, htk, hek⟩
-      rcases hwk_diag.jnz_inv with ⟨_, htkd, hekd⟩; dsimp only [validateHdr] at hval
-      rcases Option.bind_eq_some_iff.1 hval with ⟨_, _, hval'⟩
-      rcases Option.bind_eq_some_iff.1 hval' with ⟨⟨_, _, _, _⟩, hv', ⟨⟩⟩
+      rcases hwk_diag.jnz_inv with ⟨_, htkd, hekd⟩; dsimp only [peelHdrK] at hval
       dsimp only [checkDeadStepMasks, checkDeadMask, HdrStep.tys, List.length_nil, Nat.add_zero,
         Bool.true_and, hdrSelect, hdrPeel, hdrSrcBranch] at hchk hbr ⊢
-      cases tdir <;> simp only [Bool.false_eq_true, ↓reduceIte] at hv' hbr ⊢
-      · exact hdrPeel_wf_src dir wantCont ss ms.tail hv' hchk hek hekd he hnd hG hdiag rest_hv tl
+      cases tdir <;> simp only [Bool.false_eq_true, ↓reduceIte] at hval hbr ⊢
+      · exact hdrPeel_wf_src dir wantCont ss ms.tail hval hchk hek hekd he hnd hG hdiag rest_hv tl
           hbr
-      · exact hdrPeel_wf_src dir wantCont ss ms.tail hv' hchk htk htkd ht hnd hG hdiag rest_hv tl
+      · exact hdrPeel_wf_src dir wantCont ss ms.tail hval hchk htk htkd ht hnd hG hdiag rest_hv tl
           hbr
-    | _ => cases hwk <;> (dsimp only [validateHdr] at hval; cases hval)
+    | _ => cases hwk <;> (dsimp only [peelHdrK] at hval; cases hval)
 
 /-! ## Well-scopedness (`callsOk`) helpers -/
 

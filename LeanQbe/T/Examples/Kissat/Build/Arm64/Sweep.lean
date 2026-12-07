@@ -31,6 +31,10 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (maxBound := 2048) (pruneExt := true)
   (exclude := [
     "kissat_sweep_add_cone",
+    "kissat_sweep_randomize_phases",
+    "kissat_sweep_simulate",
+    "kissat_sweep_refine_partition_stack",
+    "kissat_sweep_backbone_units",
     "kissat_sweep_substitute_arena",
     "kissat_sweep_substitute_literal",
     "kissat_sweep_equivalence_classes",

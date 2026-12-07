@@ -3,6 +3,9 @@
   "root": "LeanQbe/T/Examples/Vibesat/",
   "mod_prefix": "LeanQbe.T.Examples.Vibesat",
   "src_map": {
+    "Cardinality": [
+      "LeanQbe/T/Examples/Vibesat/Src/Cardinality.lean"
+    ],
     "Search": [
       "LeanQbe/T/Examples/Vibesat/Src/Search.lean"
     ],

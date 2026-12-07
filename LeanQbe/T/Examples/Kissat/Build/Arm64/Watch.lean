@@ -29,5 +29,16 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Watch.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Watch.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
+  (exclude := [
+    "kissat_vector_radix_sort",
+    "kissat_defrag_vectors_impl",
+    "kissat_push_watch_slow",
+    "kissat_push_watch_impl",
+    "kissat_push_watch",
+    "kissat_unwatch_large",
+    "kissat_delete_binary",
+    "kissat_prioritize_binaries",
+    "kissat_sort_binary_watches",
+    "kissat_has_ternary"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Watch

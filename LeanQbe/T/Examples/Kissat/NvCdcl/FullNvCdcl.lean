@@ -5,14 +5,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.NvCdcl.Input
-public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard12
+public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard13
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Sharded Kernel-Verified `3v8c` Genuine-CDCL Non-Vacuity Witness (`NvCdcl.FullNvCdcl`)
 
-Composes 12 checkpointed `NvKit.Shard` shards (`109446` IR steps total,
-`<= 14840` steps/shard, `<= 4 GiB` RSS) with the zero-hypothesis 133-function
+Composes 13 checkpointed `NvKit.Shard` shards (`111435` IR steps total,
+`<= 13633` steps/shard, `<= 4 GiB` RSS) with the zero-hypothesis 134-function
 `cdclUTbl_compiles` certificate to establish a closed, arch-free, `<= std3` CDCL
 non-vacuity witness for `Src.Full.kissatModule` on `3v8c` (`p cnf 3 8`, `86 B`, `6,144 B`
 workspace, `0` `Kissat.Proof.*` imports):
@@ -54,21 +54,26 @@ public section
 @[expose] def cdclUArgs : List Nat :=
   [nvM6CnfPtr.toNat, cdclBytes.length, cdclWorkPtr.toNat, m6NvWorkLen, 1024]
 
-/-- Final post-state `WSlab` of `kissat_solve_bytes` on `3v8c` (identical to `shard12Out`). -/
-@[expose] def cdclOutSlab : WSlab := shard12Out
+/-- Final post-state `WSlab` of `kissat_solve_bytes` on `3v8c` (identical to `shard13Out`). -/
+@[expose] def cdclOutSlab : WSlab := shard13Out
 
-private theorem shard13_eval :
-    interpUMemo 3 cdclUTbl [shard12Memo] 1 [] (pushListRev cdclUArgs [])
-      uf_453 cdclInitSlab = some ([20], cdclOutSlab) := by
+private theorem shard14_eval :
+    interpUMemo 3 cdclUTbl [shard13Memo] 1 [] (pushListRev cdclUArgs [])
+      uf_417 cdclInitSlab = some ([20], cdclOutSlab) := by
   t_kernel_rfl
 
 /-- Top-level checkpointed `USlabRun` certificate for `kissat_solve_bytes` on `3v8c`,
-`109446` IR steps across 12 checkpointed shards + 1-step entry wrapper). -/
+`111435` IR steps across 13 checkpointed shards + 1-step entry wrapper). -/
 theorem fullNvCdcl_run :
     USlabRun kissatModule "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
-      cdclUArgs cdclInitSlab [20] cdclOutSlab :=
-  USlabRun.of_interpUMemo_singleton cdclUTbl_compiles (e := shard12Memo)
-    rfl shard12_run (fnId := 453) rfl rfl shard13_eval
+      cdclUArgs cdclInitSlab [20] cdclOutSlab := by
+  refine USlabRun.of_interpUMemo cdclUTbl_compiles (cache := [shard13Memo])
+    (fnId := 417) ?_ rfl rfl shard14_eval
+  intro e he f as bs hsig
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+  subst he
+  cases hsig
+  exact shard13_run
 
 private theorem cdcl_out_base : cdclOutSlab.base = nvM6CnfPtr.toNat := by t_kernel_rfl
 private theorem cdcl_out_len : cdclOutSlab.len = 6230 := by t_kernel_rfl

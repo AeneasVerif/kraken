@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Vibesat.Spec.Search
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vibesat_xorgauss_wasm
+public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality.vibesat_card_refute
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
@@ -42,13 +43,15 @@ open LeanQbe.T.Examples.Kissat.Proofs.Search
 open LeanQbe.T.Examples.Vibesat.Src.Search
 open LeanQbe.T.Examples.Vibesat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
+open LeanQbe.T.Examples.Vibesat.Spec.Cardinality
 
 /-- Combined upstream dependency table for `Vibesat.Src.Search`: Kissat's `24` `Search.deps` plus
 `kissat_fixed_bytes` and `vibesat_xorgauss_wasm`. -/
 @[expose] public def deps : List SpecEntry :=
   Kissat.Proofs.Search.deps ++
     [ ⟨"kissat_fixed_bytes", [i64], [i64], kissatFixedBytesSpec, true⟩
-    , ⟨"vibesat_xorgauss_wasm", [i64, i64], [i64], vibesatXorgaussWasmSpec, true⟩ ]
+    , ⟨"vibesat_xorgauss_wasm", [i64, i64], [i64], vibesatXorgaussWasmSpec, true⟩
+    , ⟨"vibesat_card_refute", [i64], [i64], vibesatCardRefuteSpec, true⟩ ]
 
 public theorem specs_sigs :
     Spec.Search.specs.map SpecEntry.sig = Vibesat.Src.Search.fns.map Fn.sig := by
@@ -76,6 +79,11 @@ private theorem has_xorgaussWasm {Γ : Env} (hDeps : Γ.Sat deps) :
     Γ.Has "vibesat_xorgauss_wasm" vibesatXorgaussWasmSpec :=
   hDeps.right.has (e := ⟨"vibesat_xorgauss_wasm", [i64, i64], [i64], vibesatXorgaussWasmSpec,
     true⟩) (by simp) vibesatXorgaussWasmSpec_xfree
+
+private theorem has_cardRefute {Γ : Env} (hDeps : Γ.Sat deps) :
+    Γ.Has "vibesat_card_refute" vibesatCardRefuteSpec :=
+  hDeps.right.has (e := ⟨"vibesat_card_refute", [i64], [i64], vibesatCardRefuteSpec,
+    true⟩) (by simp) vibesatCardRefuteSpec_xfree
 
 /-- Top-level segmented dual SAT+UNSAT soundness certificate for `Vibesat.Src.Search` (`5` fns). -/
 public theorem cert : SegCert deps Vibesat.Src.Search.fns Spec.Search.specs := by
@@ -143,6 +151,7 @@ public theorem cert : SegCert deps Vibesat.Src.Search.fns Spec.Search.specs := b
     (by unfold parseDimacsBodySpec; xfree)
   have hFixed := has_fixedBytes hDeps
   have hXg := has_xorgaussWasm hDeps
+  have hCard := has_cardRefute hDeps
   have hPrep := has_vibesat_preprocess_m6 hOwn
   have hSimp := has_vibesat_simplify_m6 hOwn
   have hSearch := has_vibesat_search_m6 hOwn
@@ -150,7 +159,7 @@ public theorem cert : SegCert deps Vibesat.Src.Search.fns Spec.Search.specs := b
   simp only [Vibesat.Src.Search.fns, Spec.Search.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      vibesat_preprocess_m6_wp Γ hLucky hProp hSparse hCompact hXg hScale hProbe⟩
+      vibesat_preprocess_m6_wp Γ hLucky hProp hSparse hCompact hXg hCard hScale hProbe⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       vibesat_simplify_m6_wp Γ hBack hProbe hHasElim hElim⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, vibesat_search_m6_wp Γ hFlush hLucky hClassify hSetWm hProp hAnalyze

@@ -6,6 +6,7 @@ public import LeanQbe.T.RegaFlat
 public import LeanQbe.T.Opt
 public import LeanQbe.T.OptFlatValue
 public import LeanQbe.T.OptFlatMem
+public import LeanQbe.T.OptFlatLoadGather
 public import LeanQbe.T.OptFlatCfg
 public import LeanQbe.T.OptFlatAddrRange
 public import LeanQbe.T.OptFlatPathCond
@@ -258,7 +259,8 @@ def midStageFlatCore (cfg : OptConfig) (lt : LegalTarget)
       let tf1b := if cfg.divConst then OptFlatMem.divConstFlat as' tf1a else tf1a
       let tf1 := OptFlatValue.copyFlat as' tf1b
       let tf2a := if cfg.memLoad then OptFlatMem.memLoadFlat as' tf1 else tf1
-      let tf2b := if cfg.gvn then OptFlatValue.gvnFlat as' tf2a else tf2a
+      let tf2g := if cfg.loadGather then OptFlatLoadGather.loadGatherFlat as' tf2a else tf2a
+      let tf2b := if cfg.gvn then OptFlatValue.gvnFlat as' tf2g else tf2g
       let tf2c := if cfg.assumeBits then OptFlatMem.assumeBitsFlat as' tf2b else tf2b
       let tf2 := OptFlatValue.foldFlat as' tf2c
       let tf3a := if cfg.ifOpt then OptFlatCfg.ifOptFlat true as' tf2 else tf2

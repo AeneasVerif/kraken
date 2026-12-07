@@ -860,7 +860,7 @@ private theorem unrollCountedSingle_eq_some {unrollN : Nat} {rs ts0 : List Ty}
   · rw [ite_eq_left h1] at hu; cases hu
   · rw [ite_eq_right h1] at hu
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, not_lt] at h1
-    by_cases h2 : (zpLoops (stripJnzTrue body) > 0 ||
+    by_cases h2 : (zpLoops (stripJnzTrue body) > 0 || zpJnz (stripJnzTrue body) > 0 ||
         zpSize (stripJnzTrue body) >
           (if hasStore (stripJnzTrue body) then 64 else unrollPureMaxSize)) = true
     · rw [ite_eq_left h2] at hu; cases hu

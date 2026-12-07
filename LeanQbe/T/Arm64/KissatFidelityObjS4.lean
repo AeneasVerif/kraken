@@ -9,12 +9,22 @@ public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenInit
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenAssign
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenAddClause
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenPropagate
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenAnalyze
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenRecordInconsistentCid
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenComputeFailingCid
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenSaveCoreToTop
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenSolve
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenFlipLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Sweep
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepAddCone
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepRandomizePhases
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepSimulate
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepRefinePartitionStack
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepBackboneUnits
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepSubstituteArena
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepSubstituteLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepEquivalenceClasses
@@ -90,65 +100,91 @@ private theorem h_Kitten_1 :
   t_kernel_rfl
 
 private theorem h_Kitten_2 :
-    [Oracle.Arm64.Kitten.hint_kitten_watch_clause, Oracle.Arm64.Kitten.hint_kitten_assign,
-      Oracle.Arm64.Kitten.hint_kitten_add_clause, Oracle.Arm64.Kitten.hint_kitten_move_to_front,
-      Oracle.Arm64.Kitten.hint_kitten_backtrack, Oracle.Arm64.Kitten.hint_kitten_propagate,
-      Oracle.Arm64.Kitten.hint_kitten_analyze_clause] =
+    [Oracle.Arm64.Kitten.hint_kitten_watch_clause] =
       chunksHints Arm64.Kitten.cert.part1.chunks := by
   t_kernel_rfl
 
 private theorem h_Kitten_3 :
+    [Oracle.Arm64.Kitten.hint_kitten_assign] =
+      chunksHints Arm64.Kitten.KittenAssign.cert.chunks := by
+  t_kernel_rfl
+
+private theorem h_Kitten_4 :
+    [Oracle.Arm64.Kitten.hint_kitten_add_clause] =
+      chunksHints Arm64.Kitten.KittenAddClause.cert.chunks := by
+  t_kernel_rfl
+
+private theorem h_Kitten_5 :
+    [Oracle.Arm64.Kitten.hint_kitten_move_to_front, Oracle.Arm64.Kitten.hint_kitten_backtrack] =
+      chunksHints Arm64.Kitten.cert.part2.chunks := by
+  t_kernel_rfl
+
+private theorem h_Kitten_6 :
+    [Oracle.Arm64.Kitten.hint_kitten_propagate] =
+      chunksHints Arm64.Kitten.KittenPropagate.cert.chunks := by
+  t_kernel_rfl
+
+private theorem h_Kitten_7 :
+    [Oracle.Arm64.Kitten.hint_kitten_analyze_clause] =
+      chunksHints Arm64.Kitten.cert.part3.chunks := by
+  t_kernel_rfl
+
+private theorem h_Kitten_8 :
     [Oracle.Arm64.Kitten.hint_kitten_analyze] =
       chunksHints Arm64.Kitten.KittenAnalyze.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Kitten_4 :
+private theorem h_Kitten_9 :
     [Oracle.Arm64.Kitten.hint_kitten_record_inconsistent_cid] =
-      chunksHints Arm64.Kitten.cert.part2.chunks := by
+      chunksHints Arm64.Kitten.KittenRecordInconsistentCid.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Kitten_5 :
+private theorem h_Kitten_10 :
     [Oracle.Arm64.Kitten.hint_kitten_compute_failing_cid] =
       chunksHints Arm64.Kitten.KittenComputeFailingCid.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Kitten_6 :
+private theorem h_Kitten_11 :
     [Oracle.Arm64.Kitten.hint_kitten_save_core_to_top] =
-      chunksHints Arm64.Kitten.cert.part3.chunks := by
+      chunksHints Arm64.Kitten.KittenSaveCoreToTop.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Kitten_7 :
+private theorem h_Kitten_12 :
     [Oracle.Arm64.Kitten.hint_kitten_solve] =
       chunksHints Arm64.Kitten.KittenSolve.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Kitten_8 :
+private theorem h_Kitten_13 :
     [Oracle.Arm64.Kitten.hint_kitten_flip_literal] =
-      chunksHints Arm64.Kitten.cert.part4.chunks := by
+      chunksHints Arm64.Kitten.KittenFlipLiteral.cert.chunks := by
   t_kernel_rfl
 
 theorem h_sub_Kitten :
     Oracle.Arm64.Kitten.hints =
       chunksHints (SegChunks.allChunks
       [Arm64.Kitten.cert.part0, Arm64.Kitten.KittenInit.cert, Arm64.Kitten.cert.part1,
-        Arm64.Kitten.KittenAnalyze.cert, Arm64.Kitten.cert.part2,
-        Arm64.Kitten.KittenComputeFailingCid.cert, Arm64.Kitten.cert.part3,
-        Arm64.Kitten.KittenSolve.cert, Arm64.Kitten.cert.part4]) := by
+        Arm64.Kitten.KittenAssign.cert, Arm64.Kitten.KittenAddClause.cert,
+        Arm64.Kitten.cert.part2, Arm64.Kitten.KittenPropagate.cert, Arm64.Kitten.cert.part3,
+        Arm64.Kitten.KittenAnalyze.cert, Arm64.Kitten.KittenRecordInconsistentCid.cert,
+        Arm64.Kitten.KittenComputeFailingCid.cert, Arm64.Kitten.KittenSaveCoreToTop.cert,
+        Arm64.Kitten.KittenSolve.cert, Arm64.Kitten.KittenFlipLiteral.cert]) := by
   change
     [Oracle.Arm64.Kitten.hint_kitten_max_vars, Oracle.Arm64.Kitten.hint_kitten_add_ticks] ++
     ([Oracle.Arm64.Kitten.hint_kitten_init] ++
-    ([Oracle.Arm64.Kitten.hint_kitten_watch_clause, Oracle.Arm64.Kitten.hint_kitten_assign,
-      Oracle.Arm64.Kitten.hint_kitten_add_clause,
-      Oracle.Arm64.Kitten.hint_kitten_move_to_front,
-      Oracle.Arm64.Kitten.hint_kitten_backtrack, Oracle.Arm64.Kitten.hint_kitten_propagate,
-      Oracle.Arm64.Kitten.hint_kitten_analyze_clause] ++
+    ([Oracle.Arm64.Kitten.hint_kitten_watch_clause] ++
+    ([Oracle.Arm64.Kitten.hint_kitten_assign] ++
+    ([Oracle.Arm64.Kitten.hint_kitten_add_clause] ++
+    ([Oracle.Arm64.Kitten.hint_kitten_move_to_front,
+      Oracle.Arm64.Kitten.hint_kitten_backtrack] ++
+    ([Oracle.Arm64.Kitten.hint_kitten_propagate] ++
+    ([Oracle.Arm64.Kitten.hint_kitten_analyze_clause] ++
     ([Oracle.Arm64.Kitten.hint_kitten_analyze] ++
     ([Oracle.Arm64.Kitten.hint_kitten_record_inconsistent_cid] ++
     ([Oracle.Arm64.Kitten.hint_kitten_compute_failing_cid] ++
     ([Oracle.Arm64.Kitten.hint_kitten_save_core_to_top] ++
     ([Oracle.Arm64.Kitten.hint_kitten_solve] ++
     [Oracle.Arm64.Kitten.hint_kitten_flip_literal]
-    ))))))) = _
+    )))))))))))) = _
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Kitten_0
   refine hints_cons_eq (T := armTarget) ?_ ?_
@@ -165,7 +201,17 @@ theorem h_sub_Kitten :
   · exact h_Kitten_6
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Kitten_7
-  exact hints_singleton_eq (T := armTarget) h_Kitten_8
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_Kitten_8
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_Kitten_9
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_Kitten_10
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_Kitten_11
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_Kitten_12
+  exact hints_singleton_eq (T := armTarget) h_Kitten_13
 
 private theorem h_Sweep_0 :
     [Oracle.Arm64.Sweep.hint_kissat_sweep_apply_core,
@@ -179,92 +225,112 @@ private theorem h_Sweep_1 :
   t_kernel_rfl
 
 private theorem h_Sweep_2 :
-    [Oracle.Arm64.Sweep.hint_kissat_sweep_refine_signatures,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_randomize_phases,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_solve,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_flip_round,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_simulate,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_refine_partition_stack,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_backbone_units] =
+    [Oracle.Arm64.Sweep.hint_kissat_sweep_refine_signatures] =
       chunksHints Arm64.Sweep.cert.part1.chunks := by
   t_kernel_rfl
 
 private theorem h_Sweep_3 :
+    [Oracle.Arm64.Sweep.hint_kissat_sweep_randomize_phases] =
+      chunksHints Arm64.Sweep.KissatSweepRandomizePhases.cert.chunks := by
+  t_kernel_rfl
+
+private theorem h_Sweep_4 :
+    [Oracle.Arm64.Sweep.hint_kissat_sweep_solve] =
+      chunksHints Arm64.Sweep.cert.part2.chunks := by
+  t_kernel_rfl
+
+private theorem h_Sweep_5 :
+    [Oracle.Arm64.Sweep.hint_kissat_sweep_simulate] =
+      chunksHints Arm64.Sweep.KissatSweepSimulate.cert.chunks := by
+  t_kernel_rfl
+
+private theorem h_Sweep_6 :
+    [Oracle.Arm64.Sweep.hint_kissat_sweep_refine_partition_stack] =
+      chunksHints Arm64.Sweep.KissatSweepRefinePartitionStack.cert.chunks := by
+  t_kernel_rfl
+
+private theorem h_Sweep_7 :
+    [Oracle.Arm64.Sweep.hint_kissat_sweep_backbone_units] =
+      chunksHints Arm64.Sweep.KissatSweepBackboneUnits.cert.chunks := by
+  t_kernel_rfl
+
+private theorem h_Sweep_8 :
     [Oracle.Arm64.Sweep.hint_kissat_sweep_substitute_arena] =
       chunksHints Arm64.Sweep.KissatSweepSubstituteArena.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Sweep_4 :
+private theorem h_Sweep_9 :
     [Oracle.Arm64.Sweep.hint_kissat_sweep_substitute_literal] =
       chunksHints Arm64.Sweep.KissatSweepSubstituteLiteral.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Sweep_5 :
+private theorem h_Sweep_10 :
     [Oracle.Arm64.Sweep.hint_kissat_sweep_equivalence_classes] =
       chunksHints Arm64.Sweep.KissatSweepEquivalenceClasses.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Sweep_6 :
+private theorem h_Sweep_11 :
     [Oracle.Arm64.Sweep.hint_kissat_sweep_variable] =
       chunksHints Arm64.Sweep.KissatSweepVariable.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Sweep_7 :
-    [Oracle.Arm64.Sweep.hint_kissat_sweep_candidate_sift,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_schedule_inner,
+private theorem h_Sweep_12 :
+    [Oracle.Arm64.Sweep.hint_kissat_sweep_schedule_inner,
       Oracle.Arm64.Sweep.hint_kissat_sweep_schedule_outer,
       Oracle.Arm64.Sweep.hint_kissat_sweep_next_scheduled] =
-      chunksHints Arm64.Sweep.cert.part2.chunks := by
+      chunksHints Arm64.Sweep.cert.part3.chunks := by
   t_kernel_rfl
 
-private theorem h_Sweep_8 :
+private theorem h_Sweep_13 :
     [Oracle.Arm64.Sweep.hint_kissat_sweep_collect_candidates] =
       chunksHints Arm64.Sweep.KissatSweepCollectCandidates.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Sweep_9 :
+private theorem h_Sweep_14 :
     [Oracle.Arm64.Sweep.hint_kissat_sweep_variables] =
       chunksHints Arm64.Sweep.KissatSweepVariables.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Sweep_10 :
+private theorem h_Sweep_15 :
     [Oracle.Arm64.Sweep.hint_kissat_sweep] =
-      chunksHints Arm64.Sweep.cert.part3.chunks := by
+      chunksHints Arm64.Sweep.cert.part4.chunks := by
   t_kernel_rfl
 
 theorem h_sub_Sweep :
     Oracle.Arm64.Sweep.hints =
       chunksHints (SegChunks.allChunks
       [Arm64.Sweep.cert.part0, Arm64.Sweep.KissatSweepAddCone.cert, Arm64.Sweep.cert.part1,
+        Arm64.Sweep.KissatSweepRandomizePhases.cert, Arm64.Sweep.cert.part2,
+        Arm64.Sweep.KissatSweepSimulate.cert,
+        Arm64.Sweep.KissatSweepRefinePartitionStack.cert,
+        Arm64.Sweep.KissatSweepBackboneUnits.cert,
         Arm64.Sweep.KissatSweepSubstituteArena.cert,
         Arm64.Sweep.KissatSweepSubstituteLiteral.cert,
         Arm64.Sweep.KissatSweepEquivalenceClasses.cert,
-        Arm64.Sweep.KissatSweepVariable.cert, Arm64.Sweep.cert.part2,
+        Arm64.Sweep.KissatSweepVariable.cert, Arm64.Sweep.cert.part3,
         Arm64.Sweep.KissatSweepCollectCandidates.cert,
-        Arm64.Sweep.KissatSweepVariables.cert, Arm64.Sweep.cert.part3]) := by
+        Arm64.Sweep.KissatSweepVariables.cert, Arm64.Sweep.cert.part4]) := by
   change
     [Oracle.Arm64.Sweep.hint_kissat_sweep_apply_core,
       Oracle.Arm64.Sweep.hint_kissat_sweep_add_imported_clause] ++
     ([Oracle.Arm64.Sweep.hint_kissat_sweep_add_cone] ++
-    ([Oracle.Arm64.Sweep.hint_kissat_sweep_refine_signatures,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_randomize_phases,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_solve,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_flip_round,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_simulate,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_refine_partition_stack,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_backbone_units] ++
+    ([Oracle.Arm64.Sweep.hint_kissat_sweep_refine_signatures] ++
+    ([Oracle.Arm64.Sweep.hint_kissat_sweep_randomize_phases] ++
+    ([Oracle.Arm64.Sweep.hint_kissat_sweep_solve] ++
+    ([Oracle.Arm64.Sweep.hint_kissat_sweep_simulate] ++
+    ([Oracle.Arm64.Sweep.hint_kissat_sweep_refine_partition_stack] ++
+    ([Oracle.Arm64.Sweep.hint_kissat_sweep_backbone_units] ++
     ([Oracle.Arm64.Sweep.hint_kissat_sweep_substitute_arena] ++
     ([Oracle.Arm64.Sweep.hint_kissat_sweep_substitute_literal] ++
     ([Oracle.Arm64.Sweep.hint_kissat_sweep_equivalence_classes] ++
     ([Oracle.Arm64.Sweep.hint_kissat_sweep_variable] ++
-    ([Oracle.Arm64.Sweep.hint_kissat_sweep_candidate_sift,
-      Oracle.Arm64.Sweep.hint_kissat_sweep_schedule_inner,
+    ([Oracle.Arm64.Sweep.hint_kissat_sweep_schedule_inner,
       Oracle.Arm64.Sweep.hint_kissat_sweep_schedule_outer,
       Oracle.Arm64.Sweep.hint_kissat_sweep_next_scheduled] ++
     ([Oracle.Arm64.Sweep.hint_kissat_sweep_collect_candidates] ++
     ([Oracle.Arm64.Sweep.hint_kissat_sweep_variables] ++
     [Oracle.Arm64.Sweep.hint_kissat_sweep]
-    ))))))))) = _
+    )))))))))))))) = _
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Sweep_0
   refine hints_cons_eq (T := armTarget) ?_ ?_
@@ -285,6 +351,16 @@ theorem h_sub_Sweep :
   · exact h_Sweep_8
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Sweep_9
-  exact hints_singleton_eq (T := armTarget) h_Sweep_10
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_Sweep_10
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_Sweep_11
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_Sweep_12
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_Sweep_13
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_Sweep_14
+  exact hints_singleton_eq (T := armTarget) h_Sweep_15
 
 end LeanQbe.T.Arm64.KissatFidelityObjS4

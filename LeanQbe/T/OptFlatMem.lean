@@ -42,54 +42,73 @@ abbrev lvlArgs (next : Nat) : {ts : List Ty} → Tup (Arg K) ts → Tup FKey ts 
 
 mutual
 /-- Phase 1 of `memLoadFlat`: compute conservative `MemSumTree` directly over `TFlat`. -/
-def analyzeMemFlat {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap) :
-    TFlat rs → MemSummary × Trie Unit × MemSumTree
+def analyzeMemFlat {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
+    (immCache : List SymImmEntry) :
+    TFlat rs → MemSummary × Trie ReachTarget × MemSumTree
   | .let_ (ts := ts) op k =>
     let baseOff' := stepBaseOff next baseOff op.code (lvlArgs next op.args)
-    let (s, l, kt) := analyzeMemFlat (next + ts.length) nl baseOff' k
-    (s, l, .node1 kt)
+    let (s, r, kt) := analyzeMemFlat (next + ts.length) nl baseOff' immCache k
+    (s, r, .node1 kt)
   | .load _ _ k =>
-    let (s, l, kt) := analyzeMemFlat (next + 1) nl baseOff k
-    (s, l, .node1 kt)
-  | .store (t := t) _ a k =>
+    let (s, r, kt) := analyzeMemFlat (next + 1) nl baseOff immCache k
+    (s, r, .node1 kt)
+  | .store (t := t) v a k =>
     let ak := resolveKey baseOff (lvlArg next a)
-    let (s, l, kt) := analyzeMemFlat next nl baseOff k
-    (MemSummary.addWrite ⟨ak, t.bytes⟩ s, l, .node1 kt)
+    let immCache' := stepImmStore ak (lvlArg next v) immCache
+    let (s, r, kt) := analyzeMemFlat next nl baseOff immCache' k
+    let w : WriteSpan := ⟨ak, t.bytes⟩
+    (MemSummary.addWrite w s, trieMap (fun rt => { rt with sum := rt.sum.addWrite w }) r, .node1 kt)
   | .call _ bs _ k =>
-    let (_, l, kt) := analyzeMemFlat (next + bs.length) nl baseOff k
-    (.unknown, l, .node1 kt)
+    let (_, r, kt) := analyzeMemFlat (next + bs.length) nl baseOff [] k
+    (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node1 kt)
   | .jnz _ t e =>
-    let (st, lt, ktt) := analyzeMemFlat next nl baseOff t
-    let (se, le, kte) := analyzeMemFlat next nl baseOff e
-    (st.join se, trieUnion lt le, .node2 ktt kte)
-  | .jump j _ => (.empty, (Trie.empty).insert (nl - 1 - j) (), .leaf)
+    let (st, rt, ktt) := analyzeMemFlat next nl baseOff immCache t
+    let (se, re, kte) := analyzeMemFlat next nl baseOff immCache e
+    (st.join se, trieMergeWith ReachTarget.join rt re, .node2 ktt kte)
+  | .jump j _ => (.empty, (Trie.empty).insert (nl - 1 - j) ⟨.empty, some immCache⟩, .leaf)
   | .ret _ | .exit _ _ | .hlt => (.empty, .empty, .leaf)
   | .group (sig := sig) bodies k =>
     let nl' := nl + sig.length
-    let (sb, lb, bs) := analyzeMemBFlat next nl' baseOff bodies
-    let (sk, lk, kt) := analyzeMemFlat next nl' baseOff k
-    let sum := sb.join sk
-    let sumB := if anyLive nl sig.length lb then sum else sk
-    (sum, trieUnion lb lk, .groupNode sumB bs kt)
+    let (sb, blockRBs, rawBs) := analyzeMemBFlat next nl' baseOff bodies
+    let (sk, rk, kt) := analyzeMemFlat next nl' baseOff immCache k
+    let rbAll := blockRBs.foldl (trieMergeWith ReachTarget.join) .empty
+    let bsWrapped := wrapGroupBlocks next nl rk rbAll sb sk blockRBs 0 rawBs
+    (sb.join sk, combineGroupReach nl sig.length sb sk rbAll rk, .groupNode bsWrapped kt)
 
 /-- Block-list companion of `analyzeMemFlat`. -/
 def analyzeMemBFlat {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap) :
-    {sig : List (List Ty)} → TBlocks rs sig → MemSummary × Trie Unit × MemSumBlocks
-  | _, .nil => (.empty, .empty, .nil)
+    {sig : List (List Ty)} → TBlocks rs sig →
+    MemSummary × List (Trie ReachTarget) × MemSumBlocks
+  | _, .nil => (.empty, [], .nil)
   | _, .cons (ts := ts) hd tl =>
-    let (sh, lh, kh) := analyzeMemFlat (next + ts.length) nl baseOff hd
-    let (st, lt, kt) := analyzeMemBFlat next nl baseOff tl
-    (sh.join st, trieUnion lh lt, .cons kh kt)
+    let (sh, rh, kh) := analyzeMemFlat (next + ts.length) nl baseOff [] hd
+    let (st, rts, kt) := analyzeMemBFlat next nl baseOff tl
+    (sh.join st, rh :: rts, .cons kh kt)
 end
 
-/-- Resolve a `TFlat` operand to its `(out, key)` pair in `MVal K`. -/
+/-- Resolve a `TFlat` operand to its `(out, key, low)` triple in `MVal K`. -/
 def resolveMVal (inDepth : Nat) (env : Trie ((t : Ty) × MVal K t)) {t : Ty} :
     Arg K t → MVal K t
-  | .imm c => ⟨.imm c, .imm c⟩
+  | .imm c => ⟨.imm c, .imm c, none⟩
   | .var idx =>
     match lookupEnv inDepth env t idx with
     | some m => m
-    | none => ⟨.var 0, .var 0⟩
+    | none => ⟨.var 0, .var 0, none⟩
+
+/-- Resolve a `TFlat` operand to `Arg (MVal K) t`. -/
+def resolveMArgVal (inDepth : Nat) (env : Trie ((t : Ty) × MVal K t)) {t : Ty} :
+    Arg K t → Arg (MVal K) t
+  | .imm c => .imm c
+  | .var idx =>
+    match lookupEnv inDepth env t idx with
+    | some m => .var m
+    | none => .var ⟨.var 0, .var 0, none⟩
+
+/-- Resolve a tuple of `TFlat` operands to `Tup (Arg (MVal K))`. -/
+def resolveMArgVals (inDepth : Nat) (env : Trie ((t : Ty) × MVal K t)) :
+    {ts : List Ty} → Tup (Arg K) ts → Tup (Arg (MVal K)) ts
+  | [], () => ()
+  | _ :: _, (a, as) => (resolveMArgVal inDepth env a, resolveMArgVals inDepth env as)
 
 /-- Resolve and re-index `TFlat` output operands directly at `outDepth`. -/
 def resolveMOuts (inDepth outDepth : Nat) (env : Trie ((t : Ty) × MVal K t)) :
@@ -105,68 +124,77 @@ def resolveMKeys (inDepth : Nat) (env : Trie ((t : Ty) × MVal K t)) :
   | _ :: _, (a, as) =>
     ((resolveMVal inDepth env a).key, resolveMKeys inDepth env as)
 
+/-- Insert `.let_` output `MVal K` binders into `inEnv`, mirroring `letMVals`. -/
+def insertLetMValsFlat (inD outD : Nat) {sig : List Ty} : (ts : List Ty) →
+    OpCode sig ts → Tup (Arg (MVal K)) sig →
+    Trie ((t : Ty) × MVal K t) → Trie ((t : Ty) × MVal K t)
+  | [], _, _, env => env
+  | [t], code, args, env =>
+    env.insert inD ⟨t, ⟨.var outD, .var inD, lowOfOp code args⟩⟩
+  | t₁ :: t₂ :: ts, _, _, env =>
+    insertFreshWith (fun t inD' outD' => @MVal.fresh K t outD' inD')
+      inD outD (t₁ :: t₂ :: ts) env
+
 mutual
 /-- Phase 2 of `memLoadFlat`: direct `TFlat` load-CSE and store-to-load forwarding sweep. -/
 def memLoadSweepFlat {rs : List Ty} (inDepth outDepth : Nat) (baseOff : BaseOffMap)
     (cache : List (CacheEntry K)) (mst : MemSumTree) :
     TFlat rs → Trie ((t : Ty) × MVal K t) → TFlat rs
   | .let_ (ts := ts) op k, inEnv =>
-    let kt := match mst with | .node1 kt' => kt' | _ => .leaf
-    let baseOff' := stepBaseOff inDepth baseOff op.code (resolveMKeys inDepth inEnv op.args)
-    let outs := resolveMOuts inDepth outDepth inEnv op.args
-    let inEnv' := insertFreshWith (fun _ inD outD => MVal.fresh outD inD)
-      inDepth outDepth ts inEnv
+    let sc := applySeed cache mst
+    let margs := resolveMArgVals inDepth inEnv op.args
+    let outs := idxArgs outDepth (tupMOut margs)
+    let baseOff' := stepBaseOff inDepth baseOff op.code (tupMKey margs)
+    let inEnv' := insertLetMValsFlat inDepth outDepth ts op.code margs inEnv
     .let_ ⟨op.code, outs⟩
-      (memLoadSweepFlat (inDepth + ts.length) (outDepth + ts.length) baseOff' cache kt k inEnv')
+      (memLoadSweepFlat (inDepth + ts.length) (outDepth + ts.length) baseOff' sc.1
+        (mstNode1 sc.2) k inEnv')
   | .load t a k, inEnv =>
-    let kt := match mst with | .node1 kt' => kt' | _ => .leaf
+    let sc := applySeed cache mst
     let ma := resolveMVal inDepth inEnv a
     let ak := resolveKey baseOff ma.key
-    match lookupCache ak t cache with
+    match lookupCache ak t sc.1 with
     | some cached =>
       let inEnv' := inEnv.insert inDepth ⟨t, cached⟩
-      memLoadSweepFlat (inDepth + 1) outDepth baseOff cache kt k inEnv'
+      memLoadSweepFlat (inDepth + 1) outDepth baseOff sc.1 (mstNode1 sc.2) k inEnv'
     | none =>
-      let cache' := ⟨ak, t, .var outDepth, .var inDepth⟩ :: cache
+      let cache' := ⟨ak, t, .var outDepth, .var inDepth, none⟩ :: sc.1
       let inEnv' := inEnv.insert inDepth ⟨t, MVal.fresh outDepth inDepth⟩
       .load t (idxArg outDepth ma.out)
-        (memLoadSweepFlat (inDepth + 1) (outDepth + 1) baseOff cache' kt k inEnv')
+        (memLoadSweepFlat (inDepth + 1) (outDepth + 1) baseOff cache' (mstNode1 sc.2) k inEnv')
   | .store (t := t) v a k, inEnv =>
-    let kt := match mst with | .node1 kt' => kt' | _ => .leaf
+    let sc := applySeed cache mst
     let mv := resolveMVal inDepth inEnv v
     let ma := resolveMVal inDepth inEnv a
     let ak := resolveKey baseOff ma.key
-    let cache' := filterCacheWrite ak t.bytes cache
+    let cache' := filterCacheWrite ak t.bytes sc.1
     let cache'' :=
-      if t.bytes ≤ 2 ^ 64 then ⟨ak, t, mv.out, mv.key⟩ :: cache'
+      if t.bytes ≤ 2 ^ 64 then ⟨ak, t, mv.out, mv.key, mv.low⟩ :: cache'
       else cache'
     .store (idxArg outDepth mv.out) (idxArg outDepth ma.out)
-      (memLoadSweepFlat inDepth outDepth baseOff cache'' kt k inEnv)
+      (memLoadSweepFlat inDepth outDepth baseOff cache'' (mstNode1 sc.2) k inEnv)
   | .call f bs args k, inEnv =>
-    let kt := match mst with | .node1 kt' => kt' | _ => .leaf
     let outs := resolveMOuts inDepth outDepth inEnv args
     let inEnv' := insertFreshWith (fun _ inD outD => MVal.fresh outD inD)
       inDepth outDepth bs inEnv
     .call f bs outs
-      (memLoadSweepFlat (inDepth + bs.length) (outDepth + bs.length) baseOff [] kt k inEnv')
+      (memLoadSweepFlat (inDepth + bs.length) (outDepth + bs.length) baseOff []
+        (mstNode1 (mstBody mst)) k inEnv')
   | .jnz c t e, inEnv =>
-    let (ktt, kte) := match mst with | .node2 ktt kte => (ktt, kte) | _ => (.leaf, .leaf)
+    let sc := applySeed cache mst
     let mc := resolveMVal inDepth inEnv c
     .jnz (idxArg outDepth mc.out)
-      (memLoadSweepFlat inDepth outDepth baseOff cache ktt t inEnv)
-      (memLoadSweepFlat inDepth outDepth baseOff cache kte e inEnv)
+      (memLoadSweepFlat inDepth outDepth baseOff sc.1 (mstNode2L sc.2) t inEnv)
+      (memLoadSweepFlat inDepth outDepth baseOff sc.1 (mstNode2R sc.2) e inEnv)
   | .jump j args, inEnv => .jump j (resolveMOuts inDepth outDepth inEnv args)
   | .ret vs, inEnv => .ret (resolveMOuts inDepth outDepth inEnv vs)
   | .exit f args, inEnv => .exit f (resolveMOuts inDepth outDepth inEnv args)
   | .hlt, _ => .hlt
   | .group bodies k, inEnv =>
-    let (sum, bsMST, kMST) := match mst with
-      | .groupNode sum bsMST kMST => (sum, bsMST, kMST)
-      | _ => (.unknown, .nil, .leaf)
-    let cacheB := filterCacheSummary sum cache
+    let sc := applySeed cache mst
     .group
-      (memLoadSweepBFlat inDepth outDepth baseOff cacheB bsMST bodies inEnv)
-      (memLoadSweepFlat inDepth outDepth baseOff cache kMST k inEnv)
+      (memLoadSweepBFlat inDepth outDepth baseOff sc.1 (mstGroupB sc.2) bodies inEnv)
+      (memLoadSweepFlat inDepth outDepth baseOff sc.1 (mstGroupK sc.2) k inEnv)
 
 /-- Block-list companion of `memLoadSweepFlat`. -/
 def memLoadSweepBFlat {rs : List Ty} (inDepth outDepth : Nat) (baseOff : BaseOffMap)
@@ -184,7 +212,7 @@ end
 
 /-- Native `TFlat` lexical load CSE and store-to-load forwarding pass. -/
 def memLoadFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
-  let mst := (analyzeMemFlat as.length 0 .empty tf).2.2
+  let mst := (analyzeMemFlat as.length 0 .empty [] tf).2.2
   let initEnv := insertFreshWith (fun _ inD outD => MVal.fresh outD inD) 0 0 as .empty
   memLoadSweepFlat as.length as.length .empty [] mst tf initEnv
 

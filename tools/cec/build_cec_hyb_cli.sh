@@ -127,15 +127,7 @@ trap 'rm -rf "$TMP"' EXIT
 cd "$ROOT"
 
 if [ -z "$WASM_PATH" ]; then
-  WASM_CACHE="${ARISCA_WASM_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/leanqbe/arisca_wasm_full}"
-  WASM_PATH="$WASM_CACHE/arisca_certgen_cpp.wasm"
-  if [ ! -f "$WASM_PATH" ]; then
-    echo "== [1/4] build 0-WASI arisca_certgen_cpp.wasm -> $WASM_PATH =="
-    timeout 180 python3 -B "$ROOT/LeanQbe/T/Examples/Arisca/WasmGuestFull/build_wasm.py" \
-      --out-dir "$WASM_CACHE"
-  else
-    echo "== [1/4] reuse cached $WASM_PATH =="
-  fi
+  echo "== [1/4] use verified 310-fn GuestEmit + Oracle.${ARCH_DIR}.WasmGuestHints (no .wasm build) =="
 else
   echo "== [1/4] use $WASM_PATH =="
 fi
@@ -146,21 +138,31 @@ if [ -f "$HYB_EMIT_FILE" ]; then
   USE_HYB_EMIT=1
 fi
 
+GUEST_WASM_MODS=()
+if [ -n "$WASM_PATH" ]; then
+  GUEST_WASM_MODS=(LeanQbe.T.Wasm.Pipeline LeanQbe.T.TopoSort)
+else
+  GUEST_WASM_MODS=(
+    LeanQbe.T.Examples.Arisca.Build.GuestEmit
+    "LeanQbe.T.Examples.Arisca.Build.Oracle.${ARCH_DIR}.WasmGuestHints"
+  )
+fi
+
 if [ -z "${STAGE_LEAN_PATH:-}" ]; then
   if [ "$USE_HYB_EMIT" = 1 ]; then
-    echo "== [2/4] build_bounded $HYB_EMIT_MOD (+ Wasm.Pipeline + emitter) =="
+    echo "== [2/4] build_bounded $HYB_EMIT_MOD (+ guest + emitter) =="
     bash "$ROOT/scripts/build_bounded.sh" -j 2 -m 16G \
       "$HYB_EMIT_MOD" LeanQbe.T.Examples.Arisca.WasmFull.Module \
-      LeanQbe.T.Wasm.Pipeline LeanQbe.T.TopoSort \
+      "${GUEST_WASM_MODS[@]}" \
       LeanQbe.T.Main LeanQbe.T.Driver "${LAKE_EXTRA[@]}"
   else
-    echo "== [2/4] build_bounded $BASE_EMIT_MOD + Cec.Src.HybModule + Arisca.Oracle (+ Wasm.Pipeline) =="
+    echo "== [2/4] build_bounded $BASE_EMIT_MOD + Cec.Src.HybModule + Arisca.Oracle (+ guest) =="
     bash "$ROOT/scripts/build_bounded.sh" -j 2 -m 16G \
       "$BASE_EMIT_MOD" LeanQbe.T.Examples.Cec.Src.HybModule \
       LeanQbe.T.Examples.Arisca.WasmFull.Module \
       "LeanQbe.T.Examples.Arisca.Build.Oracle.${ARCH_DIR}.Hints" \
       "LeanQbe.T.Examples.Arisca.Build.Oracle.${ARCH_DIR}.WasmFull" \
-      LeanQbe.T.Wasm.Pipeline LeanQbe.T.TopoSort \
+      "${GUEST_WASM_MODS[@]}" \
       LeanQbe.T.Main LeanQbe.T.Driver "${LAKE_EXTRA[@]}"
   fi
 else
@@ -237,7 +239,8 @@ def main (args : List String) : IO Unit := do
 LEAN
 fi
 
-cat >"$TMP/EmitCecHybGuest.lean" <<LEAN
+if [ -n "$WASM_PATH" ]; then
+  cat >"$TMP/EmitCecHybGuest.lean" <<LEAN
 import LeanQbe.T.Main
 import LeanQbe.T.Driver
 import LeanQbe.T.TopoSort
@@ -263,28 +266,52 @@ private def withTopoGuest (wasmPath : String) (k : List Fn → IO Unit) : IO Uni
 def main (args : List String) : IO Unit := do
   let [wasmPath, guestOut] := args
     | throw (IO.userError "usage: <in.wasm> <guest.s>")
-  withTopoGuest wasmPath fun topoFns => do
-    let tasks := topoFns.map fun f => Task.spawn fun () =>
+  withTopoGuest wasmPath fun fns => do
+    let tasks := fns.map fun f => Task.spawn fun () =>
       Driver.compileFnFlat $ISA $LEGAL f
     let mut gDirs : Array $ISA.Directive := #[]
     for t in tasks do
       match t.get with
       | .ok ds => gDirs := gDirs ++ ds.toArray
       | .error e => throw (IO.userError s!"guest compileFnFlat failed: {e}")
-    let gAsm := Driver.emitAsm ($PRINT) topoFns gDirs.toList
-    IO.FS.writeFile guestOut (gAsm ++ "\n.section .note.GNU-stack,\"\",@progbits\n")
+    let dirs := gDirs.toList
+    IO.FS.writeFile guestOut (($EMIT_HOST_ASM) ++ "\n.section .note.GNU-stack,\"\",@progbits\n")
 LEAN
+  GUEST_ARGS=("$WASM_PATH" "$TMP/cec_hyb_guest.s")
+else
+  cat >"$TMP/EmitCecHybGuest.lean" <<LEAN
+import LeanQbe.T.Main
+import LeanQbe.T.Driver
+import LeanQbe.T.Examples.Arisca.Build.GuestEmit
+import LeanQbe.T.Examples.Arisca.Build.Oracle.${ARCH_DIR}.WasmGuestHints
+$IMPORTS_ARCH
+
+$OPENS
+open LeanQbe.T.Examples.Arisca.Build
+
+def main (args : List String) : IO Unit := do
+  let [guestOut] := args
+    | throw (IO.userError "usage: <guest.s>")
+  let fns := GuestEmit.fns
+  let hints := Oracle.${ARCH_DIR}.WasmGuestHints.hints
+  let (dirs, _) ← match compileModule $ISA $LEGAL $RABYTES [] [] 0 fns hints with
+    | .ok res => pure res
+    | .error e => throw (IO.userError s!"verified guest compileModule failed: {e}")
+  IO.FS.writeFile guestOut (($EMIT_HOST_ASM) ++ "\n.section .note.GNU-stack,\"\",@progbits\n")
+LEAN
+  GUEST_ARGS=("$TMP/cec_hyb_guest.s")
+fi
 
 if [ -n "${STAGE_LEAN_PATH:-}" ]; then
   LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-8}" LEAN_PATH="$STAGE_LEAN_PATH" timeout 900 \
     lean --run "$TMP/EmitCecHybHost.lean" "$TMP/cec_hyb_core.s"
   LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-8}" LEAN_PATH="$STAGE_LEAN_PATH" timeout 900 \
-    lean --run "$TMP/EmitCecHybGuest.lean" "$WASM_PATH" "$TMP/cec_hyb_guest.s"
+    lean --run "$TMP/EmitCecHybGuest.lean" "${GUEST_ARGS[@]}"
 else
   LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-8}" timeout 900 \
     lake env lean --run "$TMP/EmitCecHybHost.lean" "$TMP/cec_hyb_core.s"
   LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-8}" timeout 900 \
-    lake env lean --run "$TMP/EmitCecHybGuest.lean" "$WASM_PATH" "$TMP/cec_hyb_guest.s"
+    lake env lean --run "$TMP/EmitCecHybGuest.lean" "${GUEST_ARGS[@]}"
 fi
 
 if [ -n "$SAVE_ASM" ] || [ "$KEEP_ASM" = 1 ] || [ "$DEBUG" = 1 ]; then

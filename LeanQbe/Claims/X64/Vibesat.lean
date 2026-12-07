@@ -16,11 +16,8 @@ arbitrary-`Host` theorems; fixed-layout `vibesatClosedHost` for closed/run theor
 1. `vibesat_x64_entry_bound` & `vibesat_x64_linked{_certScc,}_fnSpec`: Linking with ANY validated
    acyclic freestanding Wasm guest (`≤ 1048 B`) yields `Defined` and `FnSpec` for `vibesatHostEnv`
    on ANY `[h : x64Target.mach.Host]` embedding both code blobs with unique labels (`nX = 0`).
-2. `vibesat_x64_closed_linked_fnSpec`, `vibesat_x64_solve_bytes_unsat`, &
-   `vibesat_x64_unsat_correct`: On `vibesatClosedHost`, `vibesat_solve_bytes` preserves input/heap
-   and callee-saved regs, returns `%rax ∈ {0#64, 10#64, 20#64}`, with `%rax = 20#64 → cnf.Unsat`
-   and `%rax = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α`.
-3. `vibesat_x64_run_unsat`: Concrete accepting UNSAT witness on `vibesatClosedHost` (`%rax = 20`).
+2. Fixed-layout `vibesatClosedHost` soundness and `vibesat_x64_run_unsat` live in
+   `Claims/X64/VibesatClosed.lean`.
 
 ## Trusted Definitions (TCB)
 * DIMACS parser & CNF semantics (`parseDimacs`, `CNF.Unsat`, `CNF.Sat`) (`Kissat.Ref`, `Std.Sat`).
@@ -59,17 +56,6 @@ public theorem vibesatWasmExtSig_def :
     vibesatWasmExtSig = ("vibesat_wasm_xorgauss", [i64, i64, i32, i32, i32], [i32, i64, i32]) :=
   rfl
 
-/-- `vibesatClosedHost` produces a `LabelsUnique` host whenever guest names are `Nodup`, `fnNameOk`,
-and disjoint from `vibesatHostInlMod`. -/
-public theorem vibesatClosedHost_labelsUnique {maxBG : Nat} {topoMod : Module}
-    (guestCert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean topoMod [] [] 0 maxBG)
-    (hsmall : x64Layout.progSmall (guestCert.code ++ vibesatX64HostCert.code) = true)
-    (hndG : (topoMod.fns.map Fn.name).Nodup)
-    (hokG : topoMod.fns.all (fun f => fnNameOk f.name) = true)
-    (hdisj : ∀ nm ∈ topoMod.fns.map Fn.name, nm ∉ vibesatHostInlMod.fns.map Fn.name) :
-    x64Target.LabelsUnique (vibesatClosedHost x64Layout guestCert vibesatX64HostCert hsmall) :=
-  LeanQbe.T.Examples.Vibesat.Link.Common.vibesatClosedHost_labelsUnique x64Layout x64LabelClean
-    guestCert vibesatX64HostCert hsmall hndG hokG hdisj
 /-- `x64Target.Defined h l`: label `l` occurs in `h.prog`. -/
 public theorem x64Target_Defined_def (h : _root_.Host) (l : Sym) :
     x64Target.Defined h l ↔ ∃ k : Nat, h.prog[k]? = some (x64Target.frame.label l) := Iff.rfl
@@ -197,140 +183,10 @@ public theorem vibesat_x64_linked_fnSpec {maxBG : Nat} {cfg : WNormConfig} {bs :
       (vibesatX64HostCert.bound "vibesat_solve_bytes") 0 :=
   LeanQbe.T.Examples.Vibesat.Link.Amd64.vibesat_x64_linked_fnSpec hdec haux hsub hacyc hext hexits
     hwf hnm hmem hty hfEntry guestCert hble h k_g k_h hc_g hc_h hu
-/-- Closed-host x86-64 `FnSpec` on `vibesatClosedHost` combining `guestCert` & host cert. -/
-public theorem vibesat_x64_closed_linked_fnSpec {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
-    {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) (hacyc : topoMod.checkAcyclic = true)
-    (hext : topoMod.externs = []) (hexits : topoMod.exits = []) {wf : WFunc}
-    (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss") (hmem : wm.memory.isSome = true)
-    (hty : wm.types[wf.typeIdx]?.getD {} = { params := [.i32, .i32, .i32], results := [.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (guestCert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean topoMod [] [] 0 maxBG)
-    (hble : guestCert.bound "vibesat_wasm_xorgauss" ≤ vibesatX64GuestBound)
-    (hsmall : x64Layout.progSmall (guestCert.code ++ vibesatX64HostCert.code) = true)
-    (hndG : (topoMod.fns.map Fn.name).Nodup)
-    (hokG : (topoMod.fns.all fun f => fnNameOk f.name) = true)
-    (hdisj : ∀ nm ∈ topoMod.fns.map Fn.name, ¬nm ∈ vibesatHostInlMod.fns.map Fn.name) :
-    let h := vibesatClosedHost x64Layout guestCert vibesatX64HostCert hsmall
-    x64Target.Defined h "vibesat_solve_bytes" ∧ x64Target.FnSpec h "vibesat_solve_bytes"
-      (vibesatHostEnv "vibesat_solve_bytes" [i64, i64, i64, i64, i64] [i64])
-      (vibesatX64HostCert.bound "vibesat_solve_bytes") 0 :=
-  LeanQbe.T.Examples.Vibesat.Link.Amd64.vibesat_x64_closed_linked_fnSpec hdec haux hsub hacyc hext
-    hexits hwf hnm hmem hty hfEntry guestCert hble hsmall hndG hokG hdisj
-/-- End-to-end SysV x86-64 UNSAT soundness + callee-saved/heap framing (`1864` B stack) over any
-disjoint DIMACS buffer, workspace, and validated acyclic Wasm `XorGauss` guest. -/
-public theorem vibesat_x64_solve_bytes_unsat {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
-    {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) (hacyc : topoMod.checkAcyclic = true)
-    (hext : topoMod.externs = []) (hexits : topoMod.exits = []) {wf : WFunc}
-    (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss") (hmem : wm.memory.isSome = true)
-    (hty : wm.types[wf.typeIdx]?.getD {} = { params := [.i32, .i32, .i32], results := [.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (guestCert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean topoMod [] [] 0 maxBG)
-    (hble : guestCert.bound "vibesat_wasm_xorgauss" ≤ vibesatX64GuestBound)
-    (hsmall : x64Layout.progSmall (guestCert.code ++ vibesatX64HostCert.code) = true)
-    (hndG : (topoMod.fns.map Fn.name).Nodup)
-    (hokG : (topoMod.fns.all fun f => fnNameOk f.name) = true)
-    (hdisj : ∀ nm ∈ topoMod.fns.map Fn.name, ¬nm ∈ vibesatHostInlMod.fns.map Fn.name)
-    (cnf_ptr work_ptr fuel : BitVec 64) (cnfBytes : List UInt8) (wlen : Nat)
-    (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64) (hwfit : work_ptr.toNat + wlen < 2 ^ 64)
-    (s : MachineData) (ra : Int64) (R : Mem 64 → Prop)
-    (hargs : s.regs.get64 .rdi = cnf_ptr ∧ s.regs.get64 .rsi = BitVec.ofNat 64 cnfBytes.length ∧
-      s.regs.get64 .rdx = work_ptr ∧ s.regs.get64 .rcx = BitVec.ofNat 64 wlen ∧
-      s.regs.get64 .r8 = fuel) (hsp : (s.regs.get64 .rsp + 8#64).toNat % 16 = 0)
-    (hmemPre : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ (region (s.regs.get64 .rsp -
-        BitVec.ofNat 64 (vibesatX64HostCert.bound "vibesat_solve_bytes"))
-      (vibesatX64HostCert.bound "vibesat_solve_bytes") ⋆ cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆
-      R) s.dmem) :
-    let hh := vibesatClosedHost x64Layout guestCert vibesatX64HostCert hsmall
-    Eventually (step1 hh.exe) (fun st => st.pc = ra ∧ (st.data.regs.get64 .rax = 0#64 ∨
-      st.data.regs.get64 .rax = 10#64 ∨ st.data.regs.get64 .rax = 20#64) ∧
-      (st.data.regs.get64 .rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
-      (st.data.regs.get64 .rax = 10#64 →
-        ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) ∧
-      ((∀ r ∈ [Reg64.rbx, .rbp, .r12, .r13, .r14, .r15], st.data.regs.get64 r = s.regs.get64 r) ∧
-        st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64) ∧
-      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ region (s.regs.get64 .rsp - BitVec.ofNat 64
-          (vibesatX64HostCert.bound "vibesat_solve_bytes"))
-        (vibesatX64HostCert.bound "vibesat_solve_bytes" + 8) ⋆ R) st.data.dmem)
-      ⟨s, x64Target.mach.labelAddr hh "vibesat_solve_bytes"⟩ :=
-  LeanQbe.T.Examples.Vibesat.Link.Amd64.vibesat_x64_solve_bytes_unsat hdec haux hsub hacyc hext
-    hexits hwf hnm hmem hty hfEntry guestCert hble hsmall hndG hokG hdisj cnf_ptr work_ptr fuel
-    cnfBytes wlen hcfit hwfit s ra R hargs hsp hmemPre
-/-- Simplified SysV x86-64 UNSAT soundness corollary (`%rax = 20#64 → cnf.Unsat`). -/
-public theorem vibesat_x64_unsat_correct {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
-    {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) (hacyc : topoMod.checkAcyclic = true)
-    (hext : topoMod.externs = []) (hexits : topoMod.exits = []) {wf : WFunc}
-    (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss") (hmem : wm.memory.isSome = true)
-    (hty : wm.types[wf.typeIdx]?.getD {} = { params := [.i32, .i32, .i32], results := [.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (guestCert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean topoMod [] [] 0 maxBG)
-    (hble : guestCert.bound "vibesat_wasm_xorgauss" ≤ vibesatX64GuestBound)
-    (hsmall : x64Layout.progSmall (guestCert.code ++ vibesatX64HostCert.code) = true)
-    (hndG : (topoMod.fns.map Fn.name).Nodup)
-    (hokG : (topoMod.fns.all fun f => fnNameOk f.name) = true)
-    (hdisj : ∀ nm ∈ topoMod.fns.map Fn.name, ¬nm ∈ vibesatHostInlMod.fns.map Fn.name)
-    (cnf_ptr work_ptr fuel : BitVec 64) (cnfBytes : List UInt8) (wlen : Nat)
-    (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64) (hwfit : work_ptr.toNat + wlen < 2 ^ 64)
-    (s : MachineData) (ra : Int64) (R : Mem 64 → Prop)
-    (hargs : s.regs.get64 .rdi = cnf_ptr ∧ s.regs.get64 .rsi = BitVec.ofNat 64 cnfBytes.length ∧
-      s.regs.get64 .rdx = work_ptr ∧ s.regs.get64 .rcx = BitVec.ofNat 64 wlen ∧
-      s.regs.get64 .r8 = fuel) (hsp : (s.regs.get64 .rsp + 8#64).toNat % 16 = 0)
-    (hmemPre : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ (region (s.regs.get64 .rsp -
-        BitVec.ofNat 64 (vibesatX64HostCert.bound "vibesat_solve_bytes"))
-      (vibesatX64HostCert.bound "vibesat_solve_bytes") ⋆ cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆
-      R) s.dmem) :
-    let hh := vibesatClosedHost x64Layout guestCert vibesatX64HostCert hsmall
-    Eventually (step1 hh.exe) (fun st => st.pc = ra ∧ (st.data.regs.get64 .rax = 0#64 ∨
-      st.data.regs.get64 .rax = 10#64 ∨ st.data.regs.get64 .rax = 20#64) ∧
-      (st.data.regs.get64 .rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
-      (st.data.regs.get64 .rax = 10#64 →
-        ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α))
-      ⟨s, x64Target.mach.labelAddr hh "vibesat_solve_bytes"⟩ :=
-  LeanQbe.T.Examples.Vibesat.Link.Amd64.vibesat_x64_unsat_correct hdec haux hsub hacyc hext hexits
-    hwf hnm hmem hty hfEntry guestCert hble hsmall hndG hokG hdisj cnf_ptr work_ptr fuel cnfBytes
-    wlen hcfit hwfit s ra R hargs hsp hmemPre
-/-- Concrete accepting UNSAT x86-64 Kraken witness (`%rax = 20#64`, `nvM6UnsatCnf.Unsat`) on
-`vibesatClosedHost` (unit-forced `(x1) ∧ (¬x1)` via `6144 B < 1 MiB`, skipping Wasm/GF(2)). -/
-public theorem vibesat_x64_run_unsat {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
-    {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) (hacyc : topoMod.checkAcyclic = true)
-    (hext : topoMod.externs = []) (hexits : topoMod.exits = []) {wf : WFunc}
-    (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss") (hmem : wm.memory.isSome = true)
-    (hty : wm.types[wf.typeIdx]?.getD {} = { params := [.i32, .i32, .i32], results := [.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (guestCert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean topoMod [] [] 0 maxBG)
-    (hble : guestCert.bound "vibesat_wasm_xorgauss" ≤ vibesatX64GuestBound)
-    (hsmall : x64Layout.progSmall (guestCert.code ++ vibesatX64HostCert.code) = true)
-    (hndG : (topoMod.fns.map Fn.name).Nodup)
-    (hokG : (topoMod.fns.all fun f => fnNameOk f.name) = true)
-    (hdisj : ∀ nm ∈ topoMod.fns.map Fn.name, ¬nm ∈ vibesatHostInlMod.fns.map Fn.name) :
-    let hh := vibesatClosedHost x64Layout guestCert vibesatX64HostCert hsmall
-    let b := vibesatX64HostCert.bound "vibesat_solve_bytes"
-    Eventually (x64Target.mach.step hh) (fun st => x64Target.mach.pc st = x64Init.ra0 ∧
-      x64Target.mach.getGpr (x64Target.mach.data st) x64Init.ret0 = 20#64 ∧
-      ((fun m' => nvM6UnsatCnf.Unsat ∧ (bytes nvM6CnfPtr nvM6UnsatBytes ⋆
-        region nvM6UnsatWorkPtr m6NvWorkLen ⋆ emp) m') ⋆ x64Target.Exit x64Init.sp0 b ⋆ emp)
-        (x64Target.mach.mem (x64Target.mach.data st)))
-      (x64Target.mach.mkState (x64Init.initState b (m6NvPayload nvM6UnsatBytes)
-          (as := [i64, i64, i64, i64, i64]) (nvM6CnfPtr, BitVec.ofNat 64 nvM6UnsatBytes.length,
-           nvM6UnsatWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 16#64, ()))
-        (x64Target.mach.labelAddr hh "vibesat_solve_bytes")) :=
-  LeanQbe.T.Examples.Vibesat.Link.Amd64.vibesat_x64_run_unsat hdec haux hsub hacyc hext hexits
-    hwf hnm hmem hty hfEntry guestCert hble hsmall hndG hokG hdisj
-
 /-- info: 'LeanQbe.Claims.X64.Vibesat.vibesatX64GuestBound_def' does not depend on any axioms -/
 #guard_msgs (whitespace := lax) in #print axioms vibesatX64GuestBound_def
 /-- info: 'LeanQbe.Claims.X64.Vibesat.vibesatWasmExtSig_def' does not depend on any axioms -/
 #guard_msgs (whitespace := lax) in #print axioms vibesatWasmExtSig_def
-/-- info: 'LeanQbe.Claims.X64.Vibesat.vibesatClosedHost_labelsUnique'
-depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms vibesatClosedHost_labelsUnique
 /-- info: 'LeanQbe.Claims.X64.Vibesat.x64Target_Defined_def'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms x64Target_Defined_def
@@ -364,17 +220,5 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 /-- info: 'LeanQbe.Claims.X64.Vibesat.vibesat_x64_linked_fnSpec'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms vibesat_x64_linked_fnSpec
-/-- info: 'LeanQbe.Claims.X64.Vibesat.vibesat_x64_closed_linked_fnSpec'
-depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms vibesat_x64_closed_linked_fnSpec
-/-- info: 'LeanQbe.Claims.X64.Vibesat.vibesat_x64_solve_bytes_unsat'
-depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms vibesat_x64_solve_bytes_unsat
-/-- info: 'LeanQbe.Claims.X64.Vibesat.vibesat_x64_unsat_correct'
-depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms vibesat_x64_unsat_correct
-/-- info: 'LeanQbe.Claims.X64.Vibesat.vibesat_x64_run_unsat'
-depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms vibesat_x64_run_unsat
 
 end LeanQbe.Claims.X64.Vibesat

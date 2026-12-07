@@ -36,7 +36,8 @@ open LeanQbe.T.Examples.Kissat.Src.Analyze
   Spec.Learn.specs ++ Spec.Minimize.specs ++
     [ ⟨"kissat_reset_analyzed", [i64], [], resetAnalyzedSpec, true⟩
     , ⟨"kissat_bump_analyzed", [i64, .bool], [], bumpAnalyzedSpec, true⟩
-    , ⟨"kissat_backtrack_after_conflict", [i64, i64], [], btAfterConfl0Spec, true⟩
+    , ⟨"kissat_backtrack_without_updating_phases", [i64, i64], [],
+        Spec.Backtrack.backtrackWithoutUpdatingPhasesSpec, true⟩
     , ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevel0Spec, true⟩
     , ⟨"kissat_tick_reluctant", [i64], [], hdrScratchVoidSpec [], true⟩
     , ⟨"kissat_update_smooth", [i64, i64], [], hdrScratchVoidSpec [i64], true⟩
@@ -68,10 +69,12 @@ public theorem cert : SegCert deps Src.Analyze.fns Spec.Analyze.specs := by
     Env.Sat.has hDeps
       (e := ⟨"kissat_bump_analyzed", [i64, .bool], [], bumpAnalyzedSpec, true⟩)
       (by simp [deps]) bumpAnalyzedSpec_xfree
-  have hBt : Γ.Has "kissat_backtrack_after_conflict" btAfterConfl0Spec :=
+  have hBt : Γ.Has "kissat_backtrack_without_updating_phases"
+      Spec.Backtrack.backtrackWithoutUpdatingPhasesSpec :=
     Env.Sat.has hDeps
-      (e := ⟨"kissat_backtrack_after_conflict", [i64, i64], [], btAfterConfl0Spec, true⟩)
-      (by simp [deps]) btAfterConfl0Spec_xfree
+      (e := ⟨"kissat_backtrack_without_updating_phases", [i64, i64], [],
+        Spec.Backtrack.backtrackWithoutUpdatingPhasesSpec, true⟩)
+      (by simp [deps]) btWithoutPhasesSpec_xfree
   have hAssign : Γ.Has "kissat_assign_at_level" assignAtLevel0Spec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevel0Spec, true⟩)

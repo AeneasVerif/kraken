@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepVariables
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Sweep.inl.flat.f19
+fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Sweep.inl.flat.f17
   (hints := Oracle.Amd64.Sweep.hint_kissat_sweep_variables)
   (ext := Oracle.Amd64.Sweep.ext_kissat_sweep_variables) (maxBound := 2048) (pruneExt := true)
 
