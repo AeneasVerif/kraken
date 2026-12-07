@@ -70,17 +70,11 @@ public structure ProbeDenseInvW (F0 : CNF Nat) (F_cur : List (List Nat))
 @[expose] public def ProbeDenseInv (F0 : CNF Nat) (h : FullHdr) (vs : ArrVals) : Prop :=
   ∃ F_cur, ProbeDenseInvW F0 F_cur h vs
 
-/-- `7`-array footprint of `kissat_forward_dense_roundtrip`. -/
-@[expose] public def fwdRoundtripArrs : List ArrayFieldTag :=
-  [.values, .level, .lit_mark, .watch_vec, .watch_stk, .wsort, .scratch_buf]
-
 public theorem probeArrs_nodup : probeArrs.Nodup := by decide
 public theorem probeArrs_length : probeArrs.length = 39 := by decide
-public theorem fwdRoundtripArrs_nodup : fwdRoundtripArrs.Nodup := by decide
 public theorem enterDenseArrs_subset_probeArrs : enterDenseArrs ⊆ probeArrs := by decide
 public theorem resumeSparseArrs_subset_probeArrs : resumeSparseArrs ⊆ probeArrs := by decide
 public theorem transReductionArrs_subset_probeArrs : transReductionArrs ⊆ probeArrs := by decide
-public theorem fwdRoundtripArrs_subset_probeArrs : fwdRoundtripArrs ⊆ probeArrs := by decide
 public theorem flags_mem_probeArrs : ArrayFieldTag.flags ∈ probeArrs := by decide
 public theorem glueUsed_mem_probeArrs : ArrayFieldTag.glue_used ∈ probeArrs := by decide
 

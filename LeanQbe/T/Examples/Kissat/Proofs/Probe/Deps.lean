@@ -25,7 +25,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_reduce_delay
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_reduction
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -34,22 +33,18 @@ import LeanQbe.T.Logic.MemLemmas
 Provides:
 1. `ProbeExtraFrame` / `ProbeExtraFrameOk` / `probeEmpFrame`, plus `probeSpecWith F`.
 2. Shared framed contracts (`classifySpecWith`, `probeSparseM6CallSpec`,
-   `probeDenseCallSpec`, `hasFactorCandidatesSpecWith`) covering all `8` upstream callees whose
-   canonical `Spec/*` modules have not yet landed, plus `_emp` specializations.
-3. `ProbeFramedDeps Γ F` bundling all `23` `Γ.Has` capabilities used across `kissat_probe`.
+   `probeDenseCallSpec`) covering upstream callees, plus `_emp` specializations.
+3. `ProbeFramedDeps Γ F` bundling all `24` `Γ.Has` capabilities used across `kissat_probe`.
 
-`set_option framecalc.check true`, zero `Proof.*` imports, zero `FullMem`, zero `public section`.
+`0` `FrameCalc`, zero `Proof.*` imports, zero `FullMem`, zero `public section`.
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Probe
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Float64
@@ -87,18 +82,6 @@ public theorem probeEmpFrame_ok : ProbeExtraFrameOk probeEmpFrame := fun _ _ _ _
         (r = 1#64 → ProbeSparseInv F0 h' vs') →
         (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
-
-public theorem probeSpecWith_xfree (F : ProbeExtraFrame) : Spec.XFree (probeSpecWith F) := by
-  xfree
-
-public theorem probeSpec_to_emp : Spec.Le (probeSpecWith probeEmpFrame) probeSpec := by
-  rintro ⟨hp, init, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
-  refine ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, ?_, fun r h' ext' vs' m' hm6' hcfg' hb' hl'
-      hfu' hr h20 h1 hm' =>
-    hQ r h' ext' vs' m' hm6' hcfg' hb' hl' hfu' hr h20 h1 (by
-      unfold probeEmpFrame; framecalc using hm')⟩
-  unfold probeEmpFrame at hm
-  framecalc using hm
 
 /-! ## 2. Framed Contracts for Unported Upstream Callees -/
 
@@ -150,14 +133,8 @@ core/frame fields across `M6HdrExt` classification updates. -/
         Q (r, ()) m'
 
 public abbrev classifySpec : Spec [i64] [] := classifySpecWith probeEmpFrame
-public abbrev congruenceSpec : Spec [i64, i64] [i64] :=
-  probeDenseCallSpec [i64] true probeEmpFrame
 public abbrev substituteSpec : Spec [i64] [i64] := probeSparseM6CallSpec [] probeEmpFrame false
-public abbrev backboneSpec : Spec [i64, i64] [i64] :=
-  probeSparseM6CallSpec [i64] probeEmpFrame
 public abbrev vivifySpec : Spec [i64] [i64] := probeSparseM6CallSpec [] probeEmpFrame
-public abbrev sweepSpec : Spec [i64, i64, i64] [i64] :=
-  probeDenseCallSpec [i64, i64] true probeEmpFrame
 public abbrev factorSpec : Spec [i64, i64] [i64] :=
   probeDenseCallSpec [i64] false probeEmpFrame
 
@@ -301,35 +278,6 @@ public theorem ProbeCoreArrsEq.refl (vs : ArrVals) : ProbeCoreArrsEq vs vs := by
             ProbeSparseInv F0 h' vs' → h'.fuel.toNat ≤ h.fuel.toNat → h'.probing = h.probing →
             (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
             (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m'
-
-public theorem dtGetWmSpec_xfree (F : ProbeExtraFrame) (HRel : FullHdr → FullHdr → Prop)
-    (Rel : List (BitVec 64) → List (BitVec 64) → Prop) :
-    Spec.XFree (dtGetWmSpec F HRel Rel) := by xfree
-
-public theorem probeDeltaTicksSpecWith_xfree (F : ProbeExtraFrame)
-    (HRel : FullHdr → FullHdr → Prop) (Rel : List (BitVec 64) → List (BitVec 64) → Prop) :
-    Spec.XFree (probeDeltaTicksSpecWith F HRel Rel) := by xfree
-
-public theorem probeHPresSpec_xfree (args rs : List Ty) (F : ProbeExtraFrame) :
-    Spec.XFree (probeHPresSpec args rs F) := by xfree
-
-public theorem probeWmCallSpec_xfree (extraArgs rs : List Ty) (F : ProbeExtraFrame) :
-    Spec.XFree (probeWmCallSpec extraArgs rs F) := by xfree
-
-public theorem scaleDeltaProbeSpecWith_xfree (F : ProbeExtraFrame) :
-    Spec.XFree (scaleDeltaProbeSpecWith F) := by xfree
-
-public theorem probeEnterDenseCallSpec_xfree (args : List Ty) (F : ProbeExtraFrame) :
-    Spec.XFree (probeEnterDenseCallSpec args F) := by xfree
-
-public theorem probeFlushTrailSpecWith_xfree (F : ProbeExtraFrame) :
-    Spec.XFree (probeFlushTrailSpecWith F) := by xfree
-
-public theorem probeResumeSparseSpecWith_xfree (F : ProbeExtraFrame) :
-    Spec.XFree (probeResumeSparseSpecWith F) := by xfree
-
-public theorem probeTransRedSpecWith_xfree (F : ProbeExtraFrame) :
-    Spec.XFree (probeTransRedSpecWith F) := by xfree
 
 /-! ## 3. Framed Capability Bundle (`ProbeFramedDeps`) -/
 

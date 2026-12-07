@@ -8,6 +8,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Arena.Contracts
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -25,7 +27,6 @@ Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public secti
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Clause
 
@@ -34,6 +35,7 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Clause
@@ -62,12 +64,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Clause
   ((((((((h.set_trail_end te').set_propagated prop').set_cur_level cl').set_unassigned
     unass').set_target_assigned ta').set_best_assigned ba').set_heap_len hl').set_q_search_idx
     qsi').set_q_search_stamp qss'
-
-/-- Shared unowned-array preservation helper across `ArrSet.carve`. -/
-private theorem unowned_arrSet_eq {h : FullHdr} {as sub : List ArrayFieldTag}
-    {vs vs' : ArrVals} (hun : ∀ a, a ∉ sub → vs' a = vs a) :
-    ArrSet h (as.filter (· ∉ sub)) vs' = ArrSet h (as.filter (· ∉ sub)) vs :=
-  ArrSet.congr_vals fun a ha => hun a (by simpa [List.mem_filter] using (List.mem_filter.mp ha).2)
 
 /-! ## 2. `kissat_allocate_clause` Framed Helper (`Spec.Arena.allocClauseSpec`) -/
 
@@ -108,55 +104,48 @@ public theorem allocClauseSpecWith_of_spec {as : List ArrayFieldTag}
     (allocClauseSpecWith as F).Le allocClauseSpec := by
   rintro ⟨hp, sz, glue, red, ⟨⟩⟩ m Q X
     ⟨h, vs, R, hle, hcap, h62, _, _, _, _, _, _, hm, hQ⟩
-  have hsub : ([.arena] : List ArrayFieldTag) ⊆ as := by
-    intro a ha; simp only [List.mem_singleton] at ha; subst ha; exact hmem
-  rw [ArrSet.carve (h := h) (as := as) (vs := vs) [.arena] hsub hnd (by decide)] at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
-  refine ⟨h, vs.arena, ArrSet h (as.filter (· ∉ [.arena])) vs ⋆ F hp h ⋆ R,
-    ⟨hle, hcap, h62⟩, by simpa only [sep_assoc] using hm, ?_⟩
-  by_cases hoom : h.arena_cap.toNat - h.arena_len.toNat < 3 + sz.toNat
-  · simp only [hoom, ↓reduceIte] at hQ ⊢; exact hQ
-  · simp only [hoom, ↓reduceIte] at hQ ⊢
-    intro m' hm'
-    let a := h.arena_len.toNat
-    let arena' := ((vs.arena.set a (arenaHdrWord glue red)).set (a + 1) 2#32).set (a + 2) sz
-    let h' := h.set_arena_len (h.arena_len + 3#64 + sz.setWidth 64)
-    let vs' := { vs with arena := arena' }
-    have hcfg : h.CfgEq h' := rfl
-    have hbits := arenaHdrWord_bits glue red
-    have har'_len : arena'.length = h.arena_cap.toNat := by simp [arena', hcap]
-    have hpre : ∀ i < a, arena'[i]? = vs.arena[i]? := fun i hi => by
+  have hsub : Proofs.Arena.arenaArrs ⊆ as := by simp [Proofs.Arena.arenaArrs, hmem]
+  refine ArrContract.widen_framed
+    (Proofs.Arena.allocClauseC_widen hsub hnd (fun {hp h1 h2} hc => hF hp h1 h2 hc))
+    () h vs R ⟨hle, hcap, h62⟩ hm
+    (fun ⟨r, ⟨⟩⟩ ⟨hoom, hr⟩ => by
+      simp only [hoom, ↓reduceIte] at hQ; rw [hr]; exact hQ) ?_
+  rintro ⟨r, ⟨⟩⟩ h' vs' m' ⟨_, hoom, hr, hh', har'⟩ hm'
+  dsimp only [Proofs.Arena.allocClauseC] at hm'
+  simp only [hoom, ↓reduceIte] at hQ
+  let a := h.arena_len.toNat
+  let arena' := ((vs.arena.set a (arenaHdrWord glue red)).set (a + 1) 2#32).set (a + 2) sz
+  have hbits := arenaHdrWord_bits glue red
+  have har'_len : arena'.length = h.arena_cap.toNat := by simp [arena', hcap]
+  have hpre : ∀ i < a, arena'[i]? = vs.arena[i]? := fun i hi => by
+    simp only [arena']
+    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+      List.getElem?_set_ne (by omega)]
+  have hbit1 : arena'[a]?.getD 0#32 &&& 0x00800000#32 = 0#32 := by
+    have hget : arena'[a]? = some (arenaHdrWord glue red) := by
       simp only [arena']
       rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-        List.getElem?_set_ne (by omega)]
-    have hbit1 : arena'[a]?.getD 0#32 &&& 0x00800000#32 = 0#32 := by
-      have hget : arena'[a]? = some (arenaHdrWord glue red) := by
-        simp only [arena']
-        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-          List.getElem?_set_self (by omega)]
-      rw [hget]; exact hbits.1
-    have hbit2 : arena'[a]?.getD 0#32 &&& 0x00080000#32 = 0#32 := by
-      have hget : arena'[a]? = some (arenaHdrWord glue red) := by
-        simp only [arena']
-        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-          List.getElem?_set_self (by omega)]
-      rw [hget]; exact hbits.2
-    have hsrch : (arena'[a + 1]?.getD 0#32).toNat = 2 := by
-      have hget : arena'[a + 1]? = some 2#32 := by
-        simp only [arena']
-        rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by simp [hcap]; omega)]
-      rw [hget]; rfl
-    have hsz : (arena'[a + 2]?.getD 0#32).toNat = sz.toNat := by
-      have hget : arena'[a + 2]? = some sz :=
-        List.getElem?_set_self (by simp [hcap]; omega)
-      rw [hget]; rfl
-    refine hQ arena' m' har'_len hpre hbit1 hbit2 hsrch hsz ?_
-    rw [ArrSet.carve (h := h') (as := as) (vs := vs') [.arena] hsub hnd (by decide)]
-    rw [← ArrSet.congr_hdr hcfg, ← ArrSet.congr_hdr hcfg, ← hF hp h h' hcfg,
-      unowned_arrSet_eq (vs := vs)
-        (fun x hx => by cases x <;> first | rfl | exact absurd (by decide) hx)]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
-    simpa only [h', vs', arena', a, sep_assoc] using hm'
+        List.getElem?_set_self (by omega)]
+    rw [hget]; exact hbits.1
+  have hbit2 : arena'[a]?.getD 0#32 &&& 0x00080000#32 = 0#32 := by
+    have hget : arena'[a]? = some (arenaHdrWord glue red) := by
+      simp only [arena']
+      rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        List.getElem?_set_self (by omega)]
+    rw [hget]; exact hbits.2
+  have hsrch : (arena'[a + 1]?.getD 0#32).toNat = 2 := by
+    have hget : arena'[a + 1]? = some 2#32 := by
+      simp only [arena']
+      rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by simp [hcap]; omega)]
+    rw [hget]; rfl
+  have hsz : (arena'[a + 2]?.getD 0#32).toNat = sz.toNat := by
+    have hget : arena'[a + 2]? = some sz :=
+      List.getElem?_set_self (by simp [hcap]; omega)
+    rw [hget]; rfl
+  rw [hh',
+    show ArrVals.patch Proofs.Arena.arenaArrs vs vs' = { vs with arena := vs'.arena } from rfl,
+    har'] at hm'
+  rw [hr]; exact hQ arena' m' har'_len hpre hbit1 hbit2 hsrch hsz hm'
 
 /-! ## 3. `kissat_push_watch` (`3` Arrays) -/
 
@@ -236,24 +225,30 @@ public theorem pushWatchSpecWith_of_spec {as : List ArrayFieldTag}
     (pushWatchSpecWith as clauseEmpFrame).Le pushWatchSpec := by
   rintro ⟨hp, lit, w0, w1, cnt, ⟨⟩⟩ m Q X
     ⟨h, vs, R, hmv, hwc, hcv, hwl, hlen, hlay, hc1, hc2, _, hm, hQ⟩
-  rw [ArrSet.carve (h := h) (as := as) (vs := vs) watchSortArrs hsub hnd watchSortArrs_nodup] at hm
-  simp only [watchSortArrs, ArrSet.cons, ArrSet.nil, arrAtom, clauseEmpFrame,
-    sep_emp, sep_assoc] at hm
+  have hm1 := ArrSet.carve_mem hsub hnd watchSortArrs_nodup hp h vs
+    (by simpa only [clauseEmpFrame, sep_emp, sep_assoc] using hm :
+      (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
+  simp only [watchSortArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
+    ArrayFieldTag.ptr, ArrVals.get, sep_emp] at hm1
   refine ⟨h, vs.watch_vec, vs.watch_stk, vs.wsort, ArrSet h (as.filter (· ∉ watchSortArrs)) vs ⋆ R,
     hmv, hwc, hcv, hwl, hlen .watch_vec (hsub (by decide)), hlen .watch_stk (hsub (by decide)),
-    hlen .wsort (hsub (by decide)), hlay, hc1, hc2,
-    by simpa only [watchSortArrs, sep_assoc] using hm, ?_⟩
+    hlen .wsort (hsub (by decide)), hlay, hc1, hc2, sep_cast hm1 (by ac_rfl), ?_⟩
   intro ok wlen' wu' wvec' wstk' wsort' m' hpost hm'
   let h' := pushWatchHdr h wlen' wu'
-  let vs' := { vs with watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
-  have hcfg : h.CfgEq h' := rfl
-  refine hQ ok wlen' wu' wvec' wstk' wsort' m' hpost ?_
-  rw [ArrSet.carve (h := h') (as := as) (vs := vs') watchSortArrs hsub hnd watchSortArrs_nodup]
-  rw [← ArrSet.congr_hdr hcfg, ← ArrSet.congr_hdr hcfg,
-    unowned_arrSet_eq (vs := vs)
-      (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)]
-  simp only [watchSortArrs, ArrSet.cons, ArrSet.nil, arrAtom, clauseEmpFrame, sep_emp, sep_assoc]
-  simpa only [h', vs', pushWatchHdr, watchSortArrs, sep_assoc] using hm'
+  let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
+  have hm_sub : (Eq (h'.At hp) ⋆ ArrSet h' watchSortArrs vs' ⋆
+      (ArrSet h (as.filter (· ∉ watchSortArrs)) vs ⋆ R)) m' := by
+    simp only [watchSortArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
+      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set, h', vs', pushWatchHdr, sep_emp]
+    exact sep_cast hm' (by ac_rfl)
+  have hm_out := ArrSet.merge_eq_mem hsub hnd watchSortArrs_nodup hp (rfl : h.CfgEq h')
+    (fun a hn =>
+      (ArrVals.get_set_of_not_mem (a := .wsort) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .watch_stk) (by decide) hn).trans <|
+        ArrVals.get_set_of_not_mem (a := .watch_vec) (by decide) hn)
+    hm_sub
+  exact hQ ok wlen' wu' wvec' wstk' wsort' m' hpost
+    (by simpa only [clauseEmpFrame, ArrVals.set, sep_emp, sep_assoc] using hm_out)
 
 /-! ## 4. `kissat_pop_watch` (`2` Arrays) -/
 
@@ -317,23 +312,30 @@ public theorem popWatchSpecWith_of_spec {as : List ArrayFieldTag}
     (popWatchSpecWith as clauseEmpFrame).Le popWatchSpec := by
   rintro ⟨hp, lit, cnt, ⟨⟩⟩ m Q X
     ⟨h, vs, R, hmv, hwc, hcv, hwl, hlen, hlay, hlt, hc0, hcs, _, hm, hQ⟩
-  rw [ArrSet.carve (h := h) (as := as) (vs := vs) popWatchArrs hsub hnd popWatchArrs_nodup] at hm
-  simp only [popWatchArrs, ArrSet.cons, ArrSet.nil, arrAtom, clauseEmpFrame,
-    sep_emp, sep_assoc] at hm
+  have hm1 := ArrSet.carve_mem hsub hnd popWatchArrs_nodup hp h vs
+    (by simpa only [clauseEmpFrame, sep_emp, sep_assoc] using hm :
+      (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
+  simp only [popWatchArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
+    ArrayFieldTag.ptr, ArrVals.get, sep_emp] at hm1
   refine ⟨h, vs.watch_vec, vs.watch_stk, ArrSet h (as.filter (· ∉ popWatchArrs)) vs ⋆ R,
     hmv, hwc, hcv, hwl, hlen .watch_vec (hsub (by decide)), hlen .watch_stk (hsub (by decide)),
-    hlay, hlt, hc0, hcs, by simpa only [popWatchArrs, sep_assoc] using hm, ?_⟩
+    hlay, hlt, hc0, hcs, sep_cast hm1 (by ac_rfl), ?_⟩
   intro wu' wvec' wstk' m' hpost hm'
   let h' := h.set_wusable wu'
-  let vs' := { vs with watch_vec := wvec', watch_stk := wstk' }
-  have hcfg : h.CfgEq h' := rfl
-  refine hQ wu' wvec' wstk' m' hpost ?_
-  rw [ArrSet.carve (h := h') (as := as) (vs := vs') popWatchArrs hsub hnd popWatchArrs_nodup]
-  rw [← ArrSet.congr_hdr hcfg, ← ArrSet.congr_hdr hcfg,
-    unowned_arrSet_eq (vs := vs)
-      (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)]
-  simp only [popWatchArrs, ArrSet.cons, ArrSet.nil, arrAtom, clauseEmpFrame, sep_emp, sep_assoc]
-  simpa only [h', vs', popWatchArrs, sep_assoc] using hm'
+  let vs' := (vs.set .watch_vec wvec').set .watch_stk wstk'
+  have hm_sub : (Eq (h'.At hp) ⋆ ArrSet h' popWatchArrs vs' ⋆
+      (ArrSet h (as.filter (· ∉ popWatchArrs)) vs ⋆ R)) m' := by
+    rw [ArrSet.congr_hdr (h := h') (h' := h) (rfl : h'.CfgEq h)]
+    simp only [popWatchArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
+      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set, vs', sep_emp]
+    exact sep_cast hm' (by ac_rfl)
+  have hm_out := ArrSet.merge_eq_mem hsub hnd popWatchArrs_nodup hp (rfl : h.CfgEq h')
+    (fun a hn =>
+      (ArrVals.get_set_of_not_mem (a := .watch_stk) (by decide) hn).trans <|
+        ArrVals.get_set_of_not_mem (a := .watch_vec) (by decide) hn)
+    hm_sub
+  exact hQ wu' wvec' wstk' m' hpost
+    (by simpa only [clauseEmpFrame, ArrVals.set, sep_emp, sep_assoc] using hm_out)
 
 /-! ## 5. `kissat_has_binary` (`2` Arrays) -/
 
@@ -350,8 +352,6 @@ public theorem popWatchSpecWith_of_spec {as : List ArrayFieldTag}
       (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
         array (t := i32) h.watch_stk wstk ⋆ R) m ∧
       ∀ ok : Bool, Q (ok, ()) m
-
-public theorem hasBinSpec_xfree : Spec.XFree hasBinSpec := by xfree
 
 /-- Framed `ArrSet`-indexed contract for `kissat_has_binary` with witness predicate `W`. -/
 @[expose] public def hasBinSpecWith (as : List ArrayFieldTag)
@@ -444,35 +444,40 @@ public theorem assignAtLevelSpecWith_of_spec {as : List ArrayFieldTag}
     (assignAtLevelSpecWith as clauseEmpFrame).Le assignAtLevelSpec := by
   rintro ⟨hp, lit, rsn, alvl, ⟨⟩⟩ m Q X
     ⟨h, vs, R, hmv, hcv, hte, hlt, hz, hal, hlen, _, hm, hQ⟩
-  rw [ArrSet.carve (h := h) (as := as) (vs := vs) assignLvlArrs hsub hnd assignLvlArrs_nodup] at hm
-  simp only [clauseEmpFrame, sep_emp, sep_assoc] at hm
+  have hm1 := ArrSet.carve_mem hsub hnd assignLvlArrs_nodup hp h vs
+    (by simpa only [clauseEmpFrame, sep_emp, sep_assoc] using hm :
+      (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
   refine ⟨h, vs, ArrSet h (as.filter (· ∉ assignLvlArrs)) vs ⋆ R,
-    hmv, hcv, hte, hlt, hz, hal, fun a ha => hlen a (hsub ha),
-    by simpa only [sep_assoc] using hm, ?_⟩
+    hmv, hcv, hte, hlt, hz, hal, ArrLensOk.subset hsub hlen, hm1, ?_⟩
   intro flags' qprev' qnext' heap' pos' phases' unass' unfl' qsi' qss' qf' ql' hl' m'
     hfl hph hqp hqn hhp hps hm'
   let v := lit.toNat / 2
   let h' := assignLvlHdr h unass' unfl' qsi' qss' qf' ql' hl'
   let vs' : ArrVals :=
-    { vs with
-      values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
-      flags := flags', level := vs.level.set v 0#32
-      reason := vs.reason.set v 0xFFFFFFFF#32
-      trail := vs.trail.set h.trail_end.toNat lit
-      trail_pos := vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat)
-      phases := phases', q_prev := qprev', q_next := qnext', heap := heap', pos := pos' }
-  have hcfg : h.CfgEq h' := rfl
-  have hrest : ArrSet h' (as.filter (· ∉ assignLvlArrs)) vs' =
-      ArrSet h (as.filter (· ∉ assignLvlArrs)) vs := by
-    rw [unowned_arrSet_eq (vs := vs)
-      (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha),
-      ← ArrSet.congr_hdr hcfg]
-  refine hQ flags' qprev' qnext' heap' pos' phases' unass' unfl' qsi' qss' qf' ql' hl' m'
-    hfl hph hqp hqn hhp hps ?_
-  rw [ArrSet.carve (h := h') (as := as) (vs := vs') assignLvlArrs hsub hnd assignLvlArrs_nodup,
-    hrest]
-  simp only [clauseEmpFrame, sep_emp, sep_assoc]
-  simpa only [h', vs', v, sep_assoc] using hm'
+    ((((((((((vs.set .values ((vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8)).set
+      .flags flags').set .level (vs.level.set v 0#32)).set
+      .reason (vs.reason.set v 0xFFFFFFFF#32)).set
+      .trail (vs.trail.set h.trail_end.toNat lit)).set
+      .trail_pos (vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat))).set
+      .phases phases').set .q_prev qprev').set .q_next qnext').set .heap heap').set .pos pos'
+  have hm_out := ArrSet.merge_eq_mem hsub hnd assignLvlArrs_nodup hp (rfl : h.CfgEq h')
+    (fun a hn =>
+      (ArrVals.get_set_of_not_mem (a := .pos) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .heap) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .q_next) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .q_prev) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .phases) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .trail_pos) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .trail) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .reason) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .level) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .flags) (by decide) hn).trans <|
+        ArrVals.get_set_of_not_mem (a := .values) (by decide) hn)
+    (by exact hm' : (Eq (h'.At hp) ⋆ ArrSet h' assignLvlArrs vs' ⋆
+      (ArrSet h (as.filter (· ∉ assignLvlArrs)) vs ⋆ R)) m')
+  exact hQ flags' qprev' qnext' heap' pos' phases' unass' unfl' qsi' qss' qf' ql' hl' m'
+    hfl hph hqp hqn hhp hps
+    (by simpa only [clauseEmpFrame, ArrVals.set, sep_emp, sep_assoc] using hm_out)
 
 /-! ## 6b. `kissat_mark_added_literal` Framed Helper (`Spec.Limits.markAddedLiteralSpec`) -/
 
@@ -500,38 +505,6 @@ public theorem assignAtLevelSpecWith_of_spec {as : List ArrayFieldTag}
           (Eq (h.At hp) ⋆
             ArrSet h as ((vs.set .flags fl').set .glue_used gu') ⋆ F hp h ⋆ R) m' →
           Q () m'
-
-public theorem markAddedLitSpecWith_of_spec {as : List ArrayFieldTag}
-    (hnd : as.Nodup) (hsub : markLitArrs ⊆ as) :
-    (markAddedLitSpecWith as clauseEmpFrame).Le Spec.Limits.markAddedLiteralSpec := by
-  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨h, vs, R, hmv, hcv, hlen, _, hm, hQ⟩
-  rw [ArrSet.carve (h := h) (as := as) (vs := vs) markLitArrs hsub hnd markLitArrs_nodup] at hm
-  simp only [markLitArrs, ArrSet.cons, ArrSet.nil, arrAtom, clauseEmpFrame,
-    sep_emp, sep_assoc] at hm
-  have hcv32 : h.cur_vars.toNat < 2 ^ 32 := by unfold dimacsBound at hmv; omega
-  have hfl_len' : vs.flags.length = h.max_vars.toNat := hlen .flags (hsub (by decide))
-  have hfl_len : h.cur_vars.toNat ≤ vs.flags.length := by omega
-  have hgu_len : vs.glue_used.length = 64 := hlen .glue_used (hsub (by decide))
-  refine ⟨h, vs.flags, vs.glue_used, ArrSet h (as.filter (· ∉ markLitArrs)) vs ⋆ R,
-    hcv32, hfl_len, hgu_len, by simpa only [markLitArrs, sep_assoc] using hm, ?_⟩
-  by_cases hge : h.cur_vars.toNat ≤ lit.toNat / 2
-  · simp only [hge, ↓reduceIte] at hQ ⊢; exact hQ
-  · simp only [hge, ↓reduceIte] at hQ ⊢
-    intro m' hm'
-    refine hQ m' ?_
-    let v := lit.toNat / 2
-    let fv := vs.flags[v]?.getD 0#32
-    let fbit := if (lit &&& 1#32) ≠ 0#32 then 64#32 else 32#32
-    let fl' := vs.flags.set v (fv ||| 8#32 ||| fbit)
-    let gu' := if (fv &&& fbit) = 0#32 then
-        Spec.Limits.extSet64List vs.glue_used 24 (Spec.Limits.extGet64Val vs.glue_used 24 + 1#64)
-      else vs.glue_used
-    let vs' := (vs.set .flags fl').set .glue_used gu'
-    rw [ArrSet.carve (h := h) (as := as) (vs := vs') markLitArrs hsub hnd markLitArrs_nodup]
-    rw [unowned_arrSet_eq (vs := vs)
-      (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)]
-    simp only [markLitArrs, ArrSet.cons, ArrSet.nil, arrAtom, clauseEmpFrame, sep_emp, sep_assoc]
-    simpa only [vs', fl', gu', v, fv, fbit, ArrVals.set, markLitArrs, sep_assoc] using hm'
 
 /-! ## 7. `kissat_backtrack` (`13` Arrays, Level-0 Target) -/
 
@@ -587,21 +560,16 @@ public theorem backtrackSpecWith_of_spec {F0 : CNF Nat} {F_cur : List (List Nat)
     (backtrackSpecWith as clauseEmpFrame (ClauseTrailOk F0 F_cur)
       (fun _ _ h' vs' => ClauseTrailOk F0 F_cur h' vs')).Le backtrackSpec := by
   rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨h, vs, R, hmv, hcv, hte, hpr, hcl, _, hlen, htr, htl, hm, hQ⟩
-  rw [ArrSet.carve (h := h) (as := as) (vs := vs) backtrackArrs hsub hnd backtrackArrs_nodup] at hm
-  simp only [clauseEmpFrame, sep_emp, sep_assoc] at hm
+  have hm1 := ArrSet.carve_mem hsub hnd backtrackArrs_nodup hp h vs
+    (by simpa only [clauseEmpFrame, sep_emp, sep_assoc] using hm :
+      (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
   refine ⟨F0, F_cur, h, vs, ArrSet h (as.filter (· ∉ backtrackArrs)) vs ⋆ R,
-    hmv, hcv, hte, hpr, hcl, fun a ha => hlen a (hsub ha), htr, htl,
-    by simpa only [sep_assoc] using hm, ?_⟩
+    hmv, hcv, hte, hpr, hcl, ArrLensOk.subset hsub hlen, htr, htl, hm1, ?_⟩
   intro te' prop' cl' unass' ta' ba' hl' qsi' qss' vs' m' hpost htr' hm'
   let h' := backtrackHdr h te' prop' cl' unass' ta' ba' hl' qsi' qss'
-  have hcfg : h.CfgEq h' := rfl
-  have hrest : ArrSet h' (as.filter (· ∉ backtrackArrs)) vs' =
-      ArrSet h (as.filter (· ∉ backtrackArrs)) vs := by
-    rw [unowned_arrSet_eq hpost.unowned_eq, ← ArrSet.congr_hdr hcfg]
-  refine hQ te' prop' cl' unass' ta' ba' hl' qsi' qss' vs' m' hpost htr' ?_
-  rw [ArrSet.carve (h := h') (as := as) (vs := vs') backtrackArrs hsub hnd backtrackArrs_nodup,
-    hrest]
-  simp only [clauseEmpFrame, sep_emp, sep_assoc]
-  simpa only [h', sep_assoc] using hm'
+  have hm_out := ArrSet.merge_eq_mem hsub hnd backtrackArrs_nodup hp (rfl : h.CfgEq h')
+    hpost.unowned_eq hm'
+  exact hQ te' prop' cl' unass' ta' ba' hl' qsi' qss' vs' m' hpost htr'
+    (by simpa only [clauseEmpFrame, sep_emp, sep_assoc] using hm_out)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Clause

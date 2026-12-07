@@ -16,32 +16,27 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_lcg_next
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_init
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Limits.Contracts
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Local & Framed Callee Contracts for `Proofs.Decide` (`Proofs.Decide.Deps`)
 
 Provides the small-footprint (`7`-array) contract `assignSpec` for `kissat_assign`
-(Tier-2 `Backtrack` is not yet ported onto canonical `Spec/Backtrack/`) plus framed
-`*SpecWith` contracts and `*_of_small` specializations for legacy shim composition.
-Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public section`,
-`set_option framecalc.check true`.
+plus framed `*SpecWith` contracts and `*_of_small` specializations via `ArrContractLemmas` +
+`Limits.Contracts` (`0` `FrameCalc`, `0` 41-way `cases`, `0` `Src.*` / `Proof.*`, `0` `FullMem`).
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Decide
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Config
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Limits
@@ -99,12 +94,6 @@ level (`0 < h.cur_level ≤ h.max_vars`) for an unassigned variable `< h.cur_var
         Q () m'
 
 public theorem assignSpec_xfree : Spec.XFree assignSpec := by xfree
-
-private theorem randecArrs_unfold_sep (h : FullHdr) (vs : ArrVals) :
-    ArrSet h randecArrs vs =
-      (array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags vs.flags ⋆
-        array (t := i32) h.glue_used vs.glue_used) := by
-  simp only [randecArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
 
 /-! ## Framed Contracts for Legacy Shim Composition (`Decide`) -/
 
@@ -394,48 +383,63 @@ public structure DecidePostFlex (F0 : CNF Nat) (F_cur : List (List Nat))
 
 /-! ### Small-Footprint Specializations (`HInv := fun _ _ _ F => F = emp`) -/
 
+private theorem guArrs_sub_randec : Proofs.Limits.guArrs ⊆ randecArrs := by decide
+
 public theorem rdMode_of_small {Γ : Env}
     (hMode : Γ.Has "kissat_mode_state_init" modeStateInitSpec) :
     Γ.Has "kissat_mode_state_init"
       (rdModeSpecWith (fun h h' => h' = h) (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vs, F, R, hok, rfl, hm, hQ⟩
-  rw [randecArrs_unfold_sep] at hm
-  refine hMode (hp, ()) m Q X ⟨h, vs.glue_used,
-    array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags vs.flags ⋆ emp ⋆ R,
-    hok.glue_used_len, by framecalc, fun gu' m' hpre hok' hm' =>
-      hQ h gu' emp m' (CoreHdrEq.refl h) rfl hpre hok' rfl
-        (by rw [randecArrs_unfold_sep]; framecalc)⟩
+  refine hMode (hp, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Limits.modeStateInitC_widen guArrs_sub_randec randecArrs_nodup frameCfgStable_emp)
+    () h vs R hok.glue_used_len
+    (by dsimp only [Proofs.Limits.modeStateInitC]; simpa only [sep_emp, sep_assoc] using hm)
+    (fun _ hf => False.elim hf) ?_
+  rintro ⟨⟩ h' vs' m' ⟨_, hh_eq, hpre, hok'⟩ hm'
+  subst h'
+  dsimp only [Proofs.Limits.modeStateInitC] at hm'
+  rw [show ArrVals.patch Proofs.Limits.guArrs vs vs' =
+      { vs with glue_used := vs'.glue_used } from rfl]
+    at hm'
+  exact hQ h vs'.glue_used emp m' (CoreHdrEq.refl h) rfl hpre hok' rfl
+    (by simpa only [sep_emp, sep_assoc] using hm')
 
 public theorem rdGet64_of_small {Γ : Env}
     (hGet : Γ.Has "kissat_ext_get64" extGet64Spec) :
     Γ.Has "kissat_ext_get64" (rdGet64SpecWith (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, idx, ⟨⟩⟩ m Q X ⟨h, vs, F, R, hok, rfl, hm, hQ⟩
-  rw [randecArrs_unfold_sep] at hm
-  exact hGet (hp, idx, ()) m Q X ⟨h, vs.glue_used,
-    array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags vs.flags ⋆ emp ⋆ R,
-    hok.glue_used_len, by framecalc, hQ⟩
+  refine hGet (hp, idx, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Limits.extGet64C_widen guArrs_sub_randec randecArrs_nodup frameCfgStable_emp)
+    () h vs R hok.glue_used_len
+    (by dsimp only [Proofs.Limits.extGet64C]; simpa only [sep_emp, sep_assoc] using hm)
+    (fun ⟨r, ⟨⟩⟩ hr => by dsimp only [Proofs.Limits.extGet64C] at hr; rw [hr]; exact hQ)
+    (fun _ _ _ _ ⟨_, hf⟩ _ => False.elim hf)
 
 public theorem rdSet64_of_small {Γ : Env}
     (hSet : Γ.Has "kissat_ext_set64" extSet64Spec) :
     Γ.Has "kissat_ext_set64" (rdSet64SpecWith (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, idx, val, ⟨⟩⟩ m Q X ⟨h, vs, F, R, hok, rfl, hm, hQ⟩
-  rw [randecArrs_unfold_sep] at hm
-  refine hSet (hp, idx, val, ()) m Q X ⟨h, vs.glue_used,
-    array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags vs.flags ⋆ emp ⋆ R,
-    hok.glue_used_len, by framecalc, fun m' hm' =>
-      hQ m' rfl (by rw [randecArrs_unfold_sep]; framecalc)⟩
-
-private theorem cfgEq_set_rng (h : FullHdr) (rng : BitVec 64) :
-    h.CfgEq (h.set_rng_state rng) := rfl
+  refine hSet (hp, idx, val, ()) m Q X <| ArrContract.widen_bare
+    (Proofs.Limits.extSet64C_widen guArrs_sub_randec randecArrs_nodup frameCfgStable_emp)
+    () h vs R hok.glue_used_len
+    (by dsimp only [Proofs.Limits.extSet64C]; simpa only [sep_emp, sep_assoc] using hm)
+    (fun _ hf => False.elim hf) ?_
+  rintro ⟨⟩ _ vs' m' ⟨_, rfl, hgu'⟩ hm'
+  dsimp only [Proofs.Limits.extSet64C] at hm'
+  rw [show ArrVals.patch Proofs.Limits.guArrs vs vs' =
+        { vs with glue_used := vs'.glue_used } from rfl,
+    hgu'] at hm'
+  exact hQ m' rfl (by simpa only [sep_emp, sep_assoc] using hm')
 
 public theorem rdLcg_of_small {Γ : Env}
     (hLcg : Γ.Has "kissat_lcg_next" lcgNextSpec) :
     Γ.Has "kissat_lcg_next" (rdLcgSpecWith (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vs, F, R, _, rfl, hm, hQ⟩
-  refine hLcg (hp, ()) m Q X ⟨h, ArrSet h randecArrs vs ⋆ emp ⋆ R, by framecalc,
+  refine hLcg (hp, ()) m Q X ⟨h, ArrSet h randecArrs vs ⋆ emp ⋆ R, sep_cast hm (by ac_rfl),
     fun m' hm' => hQ m' rfl (by
-      rw [← ArrSet.congr_hdr (cfgEq_set_rng h _)]
-      framecalc)⟩
+      have hcfg : ∀ r, h.CfgEq (h.set_rng_state r) := fun _ => rfl
+      rw [← ArrSet.congr_hdr (hcfg _)]
+      exact sep_cast hm' (by ac_rfl))⟩
 
 public theorem randecVarLvl_of_small {Γ : Env}
     (hLvl : Γ.Has "kissat_next_random_decision_level" randecVarLvlSpec) :
@@ -443,10 +447,10 @@ public theorem randecVarLvl_of_small {Γ : Env}
       (randecVarLvlSpecWith (fun h h' => ∃ rng', h' = h.set_rng_state rng')
         (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ml, ⟨⟩⟩ m Q X ⟨h, vs, F, R, hok, rfl, hm, hQ⟩
-  exact hLvl (hp, ml, ()) m Q X ⟨h, vs, emp ⋆ R, hok, by framecalc,
+  exact hLvl (hp, ml, ()) m Q X ⟨h, vs, emp ⋆ R, hok, sep_cast hm (by ac_rfl),
     fun rng' gu' r m' hl hpre hrv hm' =>
       hQ (h.set_rng_state rng') gu' r emp m' (CoreHdrEq.set_rng h rng') ⟨rng', rfl⟩
-        hl hpre hrv rfl (by framecalc)⟩
+        hl hpre hrv rfl (sep_cast hm' (by ac_rfl))⟩
 
 public theorem dcRand_of_small {Γ : Env}
     (hRand : Γ.Has "kissat_next_random_decision" randecVarSpec) :
@@ -455,22 +459,23 @@ public theorem dcRand_of_small {Γ : Env}
         (fun vs vs' => ∃ gu', vs' = { vs with glue_used := gu' })
         (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vs, F, R, hok, hlen, rfl, hm, hQ⟩
-  rw [ArrSet.carve randecArrs randecArrs_sub_decide decideArrs_nodup randecArrs_nodup] at hm
-  refine hRand (hp, ()) m Q X ⟨h, vs, ArrSet h (decideArrs.filter (· ∉ randecArrs)) vs ⋆ emp ⋆ R,
-    hok, by framecalc, fun rng' gu' r m' hgl hpre hr hm' => ?_⟩
+  have hm1 := ArrSet.carve_mem randecArrs_sub_decide decideArrs_nodup randecArrs_nodup hp h vs
+    (by simpa only [sep_emp, sep_assoc] using hm : (Eq (h.At hp) ⋆ ArrSet h decideArrs vs ⋆ R) m)
+  refine hRand (hp, ()) m Q X ⟨h, vs, ArrSet h (decideArrs.filter (· ∉ randecArrs)) vs ⋆ R,
+    hok, hm1, fun rng' gu' r m' hgl hpre hr hm' => ?_⟩
   let h' := h.set_rng_state rng'
-  let vs' := { vs with glue_used := gu' }
-  have hrest : ArrSet h' (decideArrs.filter (· ∉ randecArrs)) vs' =
-      ArrSet h (decideArrs.filter (· ∉ randecArrs)) vs := by
-    rw [ArrSet.congr_hdr rfl]; apply ArrSet.congr_vals; intro a ha
-    cases a <;> first | exact absurd ha (by decide) | rfl
-  have hlen' : ArrLensOk h' decideArrs vs' := fun a ha => by
-    rw [expectedArrLen_congr_cfg (cfgEq_set_rng h rng') a]
-    cases a <;> first | exact absurd ha (by decide) | exact hgl | exact hlen _ ha
+  let vs' := vs.set .glue_used gu'
+  have hlen' : ArrLensOk h' decideArrs vs' :=
+    ArrLensOk.set_eq (ArrLensOk.congr_hdr (rfl : h.CfgEq h') hlen)
+      (hgl.trans (hlen .glue_used (by decide)).symm)
+  have hm_out := ArrSet.merge_eq_mem randecArrs_sub_decide decideArrs_nodup randecArrs_nodup hp
+    (rfl : h.CfgEq h')
+    (fun _ hn => ArrVals.get_set_of_not_mem (a := .glue_used) (by decide) hn)
+    (by exact hm' : (Eq (h'.At hp) ⋆ ArrSet h' randecArrs vs' ⋆
+      (ArrSet h (decideArrs.filter (· ∉ randecArrs)) vs ⋆ R)) m')
   exact hQ h' vs' r emp m' (CoreHdrEq.set_rng h rng') ⟨rng', rfl⟩ hlen'
-    (CoreArrsEq.with_gu vs gu') ⟨gu', rfl⟩ hpre hr rfl (by
-      rw [ArrSet.carve randecArrs randecArrs_sub_decide decideArrs_nodup randecArrs_nodup, hrest]
-      framecalc)
+    (CoreArrsEq.with_gu vs gu') ⟨gu', rfl⟩ hpre hr rfl
+    (by simpa only [sep_emp, sep_assoc] using hm_out)
 
 public theorem dcNext_of_small {Γ : Env}
     (hNext : Γ.Has "kissat_next_decision_variable" nextDecVarSpec) :
@@ -480,64 +485,66 @@ public theorem dcNext_of_small {Γ : Env}
           hp'.length = vs.heap.length ∧ ps'.length = vs.pos.length)
         (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vs, F, R, hok, hlen, rfl, hm, hQ⟩
-  rw [ArrSet.carve nextDecVarArrs nextDecVarArrs_sub_decide decideArrs_nodup
-    nextDecVarArrs_nodup] at hm
-  refine hNext (hp, ()) m Q X ⟨h, vs,
-    ArrSet h (decideArrs.filter (· ∉ nextDecVarArrs)) vs ⋆ emp ⋆ R,
-    hok, by framecalc, fun hl' qsi' qss' hp' ps' r m' hhp hps hr hm' => ?_⟩
+  have hm1 := ArrSet.carve_mem nextDecVarArrs_sub_decide decideArrs_nodup nextDecVarArrs_nodup
+    hp h vs (by simpa only [sep_emp, sep_assoc] using hm :
+      (Eq (h.At hp) ⋆ ArrSet h decideArrs vs ⋆ R) m)
+  refine hNext (hp, ()) m Q X ⟨h, vs, ArrSet h (decideArrs.filter (· ∉ nextDecVarArrs)) vs ⋆ R,
+    hok, hm1, fun hl' qsi' qss' hp' ps' r m' hhp hps hr hm' => ?_⟩
   let h' := nextDecVarHdr h hl' qsi' qss'
-  let vs' := { vs with heap := hp', pos := ps' }
-  have hrest : ArrSet h' (decideArrs.filter (· ∉ nextDecVarArrs)) vs' =
-      ArrSet h (decideArrs.filter (· ∉ nextDecVarArrs)) vs := by
-    rw [ArrSet.congr_hdr rfl]; apply ArrSet.congr_vals; intro a ha
-    cases a <;> first | exact absurd ha (by decide) | rfl
-  have hlen' : ArrLensOk h' decideArrs vs' := fun a ha => by
-    rw [expectedArrLen_congr_cfg (rfl : h.CfgEq h') a]
-    cases a <;> first
-      | exact absurd ha (by decide)
-      | exact hhp.trans (hlen .heap (by decide))
-      | exact hps.trans (hlen .pos (by decide))
-      | exact hlen _ ha
+  let vs' := (vs.set .heap hp').set .pos ps'
+  have hlen' : ArrLensOk h' decideArrs vs' :=
+    ArrLensOk.set_eq (ArrLensOk.set_eq (ArrLensOk.congr_hdr (rfl : h.CfgEq h') hlen) hhp) hps
+  have hm_out := ArrSet.merge_eq_mem nextDecVarArrs_sub_decide decideArrs_nodup nextDecVarArrs_nodup
+    hp (rfl : h.CfgEq h')
+    (fun _ hn =>
+      (ArrVals.get_set_of_not_mem (a := .pos) (by decide) hn).trans <|
+        ArrVals.get_set_of_not_mem (a := .heap) (by decide) hn)
+    (by exact hm' : (Eq (h'.At hp) ⋆ ArrSet h' nextDecVarArrs vs' ⋆
+      (ArrSet h (decideArrs.filter (· ∉ nextDecVarArrs)) vs ⋆ R)) m')
   exact hQ h' vs' r emp m' (CoreHdrEq.nextDecVar h hl' qsi' qss') ⟨hl', qsi', qss', rfl⟩ hlen'
-    (CoreArrsEq.with_heap_pos vs hp' ps') ⟨hp', ps', rfl, hhp, hps⟩ hr rfl (by
-      rw [ArrSet.carve nextDecVarArrs nextDecVarArrs_sub_decide decideArrs_nodup
-        nextDecVarArrs_nodup, hrest]
-      framecalc)
+    (CoreArrsEq.with_heap_pos vs hp' ps') ⟨hp', ps', rfl, hhp, hps⟩ hr rfl
+    (by simpa only [sep_emp, sep_assoc] using hm_out)
 
 public theorem dcAssign_of_small {Γ : Env}
     (hAssign : Γ.Has "kissat_assign" assignSpec) :
     Γ.Has "kissat_assign"
       (dcAssignSpecWith (fun _ _ _ F => F = emp) (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, lit, rsn, ⟨⟩⟩ m Q X ⟨h, vs, F, R, hok, hlv, hte, hv0, rfl, hm, hQ⟩
-  rw [ArrSet.carve assignArrays assignArrays_sub_decide decideArrs_nodup assignArrays_nodup] at hm
+  have hm1 := ArrSet.carve_mem assignArrays_sub_decide decideArrs_nodup assignArrays_nodup hp h vs
+    (by simpa only [sep_emp, sep_assoc] using hm : (Eq (h.At hp) ⋆ ArrSet h decideArrs vs ⋆ R) m)
   refine hAssign (hp, lit, rsn, ()) m Q X ⟨h, vs,
-    ArrSet h (decideArrs.filter (· ∉ assignArrays)) vs ⋆ emp ⋆ R,
-    hok, hlv, hte, hv0, by framecalc, fun flags' unass' phases' m' hfl hph hm' => ?_⟩
+    ArrSet h (decideArrs.filter (· ∉ assignArrays)) vs ⋆ R,
+    hok, hlv, hte, hv0, hm1, fun flags' unass' phases' m' hfl hph hm' => ?_⟩
   let h' := (h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass'
   let vs' : ArrVals :=
-    { vs with
-      values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
-      flags := flags'
-      level := vs.level.set (lit.toNat / 2) (BitVec.ofNat 32 h.cur_level.toNat)
-      reason := vs.reason.set (lit.toNat / 2) rsn
-      trail := vs.trail.set h.trail_end.toNat lit
-      trail_pos := vs.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h.trail_end.toNat)
-      phases := phases' }
-  have hrest : ArrSet h' (decideArrs.filter (· ∉ assignArrays)) vs' =
-      ArrSet h (decideArrs.filter (· ∉ assignArrays)) vs := by
-    rw [ArrSet.congr_hdr rfl]; apply ArrSet.congr_vals; intro a ha
-    cases a <;> first | exact absurd ha (by decide) | rfl
-  exact hQ flags' unass' phases' m' hfl hph rfl (by
-    rw [ArrSet.carve assignArrays assignArrays_sub_decide decideArrs_nodup assignArrays_nodup,
-      hrest]
-    framecalc)
+    ((((((vs.set .values ((vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8)).set
+      .flags flags').set
+      .level (vs.level.set (lit.toNat / 2) (BitVec.ofNat 32 h.cur_level.toNat))).set
+      .reason (vs.reason.set (lit.toNat / 2) rsn)).set
+      .trail (vs.trail.set h.trail_end.toNat lit)).set
+      .trail_pos (vs.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h.trail_end.toNat))).set
+      .phases phases'
+  have hm_out := ArrSet.merge_eq_mem assignArrays_sub_decide decideArrs_nodup assignArrays_nodup hp
+    (rfl : h.CfgEq h')
+    (fun _ hn =>
+      (ArrVals.get_set_of_not_mem (a := .phases) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .trail_pos) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .trail) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .reason) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .level) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .flags) (by decide) hn).trans <|
+        ArrVals.get_set_of_not_mem (a := .values) (by decide) hn)
+    (by exact hm' : (Eq (h'.At hp) ⋆ ArrSet h' assignArrays vs' ⋆
+      (ArrSet h (decideArrs.filter (· ∉ assignArrays)) vs ⋆ R)) m')
+  exact hQ flags' unass' phases' m' hfl hph rfl
+    (by simpa only [ArrVals.set, sep_emp, sep_assoc] using hm_out)
 
 public theorem decideCore_of_small {Γ : Env}
     (hCore : Γ.Has "kissat_decide_core" decideCoreSpec) :
     Γ.Has "kissat_decide_core"
       (decideCoreSpecWith DecideSmallOut (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, F, R, hb, hlen, hw, hfd, rfl, hm, hQ⟩
-  exact hCore (hp, ()) m Q X ⟨F0, F_cur, h, vs, emp ⋆ R, hb, hlen, hw, hfd, by framecalc,
+  exact hCore (hp, ()) m Q X ⟨F0, F_cur, h, vs, emp ⋆ R, hb, hlen, hw, hfd, sep_cast hm (by ac_rfl),
     fun r h' vs' m' hpst hm' => hQ r h' vs' emp m'
       ⟨hpst.bounds, hpst.lens_ok, hpst.witness, hpst.frame_dec_ok, hpst.ret_cases,
         fun h0 => by
@@ -548,13 +555,14 @@ public theorem decideCore_of_small {Γ : Env}
           obtain ⟨hcl, hte⟩ := hpst.on_1 h1
           have hc : h.CfgEq h' := by rw [hpst.hdr_eq]; rfl
           refine ⟨hc, ?_, ?_, ?_, ?_, ?_, ?_, hcl, hte⟩ <;> rw [hpst.hdr_eq] <;> rfl⟩
-      ⟨hpst.hdr_eq, hpst.unowned_eq, hpst.read_only_eq, hpst.gu_pres⟩ rfl (by framecalc)⟩
+      ⟨hpst.hdr_eq, hpst.unowned_eq, hpst.read_only_eq, hpst.gu_pres⟩ rfl
+      (sep_cast hm' (by ac_rfl))⟩
 
 public theorem dcDrInit_of_small {Γ : Env}
     (hDr : Γ.Has "kissat_decision_rate_init" decisionRateInitSpec) :
     Γ.Has "kissat_decision_rate_init" (dcDrInitSpecWith (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, ext, vs, F, R, hg, rfl, hm, hQ⟩
-  exact hDr (hp, ()) m Q X ⟨h, ext, ArrSet h decideArrs vs ⋆ emp ⋆ R, hg, by framecalc,
-    fun ext' m' hg' hi' hpres' hm' => hQ ext' m' hg' hi' hpres' rfl (by framecalc)⟩
+  exact hDr (hp, ()) m Q X ⟨h, ext, ArrSet h decideArrs vs ⋆ emp ⋆ R, hg, sep_cast hm (by ac_rfl),
+    fun ext' m' hg' hi' hpres' hm' => hQ ext' m' hg' hi' hpres' rfl (sep_cast hm' (by ac_rfl))⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Decide
