@@ -39,6 +39,15 @@ public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemoProof
 public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.LeanLCNF.Lower1
 public import LeanQbe.T.LeanLCNF.Passes.PassKit
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Expand
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.ExpandPureSound
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.ExpandPureWf
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.ExpandSound
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Insert
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.InsertSound
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.InsertWf
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.LowerFbipSound
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Sound
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.DivModLoops
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.DivModMath
