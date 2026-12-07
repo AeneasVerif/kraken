@@ -207,7 +207,7 @@ public theorem stepB_eq_instr_interp_of_loaded
     (hpk : h.prog[k]? = some (.instr ins))
     {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
     stepB img baseAddr st .done =
-      @_root_.Instr.interp ⟨arm64LabelsOf (@Host.exe h)⟩ ins st.data
+      @_root_.Instr.interp (_root_.Executable.labels (@Host.exe h)) ins st.data
         ⟨st.pc, st.pc + Int64.ofNat 4⟩
         (fun data' => .done ⟨data', st.pc + Int64.ofNat 4⟩)
         (fun tgt data' => .done ⟨data', tgt⟩) := by
@@ -221,8 +221,10 @@ public theorem stepB_eq_instr_interp_of_loaded
     href.1.symm
   have hrefK := href.2.2 k hklt
   simp only [hdk] at hrefK
+  have hszEq : h.layout.size k = h.layout.toSpec.size (.instr ins) k := by
+    unfold Kraken.Layout.size Kraken.LayoutSpec.size; rw [hpk]
   have hrelEmpty := hrefK.2.2 []
-  have hsz4 : @Kraken.Layout.size _ _ h.layout (.instr ins) k = 4 := hrelEmpty.1
+  have hsz4 : h.layout.size k = 4 := hszEq.trans hrelEmpty.1
   have hcProg : (Kraken.Executable.program exe)[k]? =
       some { directive := .instr ins, size := 4 } := by
     have hhk := @Host.exe_getElem? h k
@@ -255,16 +257,17 @@ public theorem stepB_eq_instr_interp_of_loaded
   have hoffDiff : st.pc.toUInt64.toNat - baseAddr.toUInt64.toNat = off := by omega
   have hnoIns : noLitAddrInstr ins = true := noLitAddrInstr_of_getElem? hno hpk
   have htail := hrefK.2.2 (img.text.extract (off + 4) img.text.size).data.toList
-  have haddrEq' : (@Kraken.Layout.apply _ _ h.layout h.prog).addrOf k =
+  have haddrEq' : (h.layout.toSpec.apply h.prog).addrOf k =
       baseAddr + Int64.ofNat off := haddrEq
-  rw [hsz4, haddrEq'] at htail
+  rw [← hszEq, hsz4, haddrEq'] at htail
   dsimp only [CodeBlob.mkChecked] at htail
   change ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr
     ((img.text.extract off (off + 4)).data.toList ++
       (img.text.extract (off + 4) img.text.size).data.toList)
     4 ins (baseAddr + Int64.ofNat off) (arm64LabelsOf exe) at htail
   obtain ⟨_, dec, ins', hdec, hins', hinterp⟩ :=
-    instr_interp_eq_of_decodeRel hpool hsz hoff4 hnoIns htail st.data
+    instr_interp_eq_of_decodeRel (L := _root_.Executable.labels exe) (dummy := ⟨fun _ => none⟩)
+      hpool hsz hoff4 hnoIns htail st.data
       (fun data' => Effects.done ⟨data', st.pc + Int64.ofNat 4⟩)
       (fun tgt data' => Effects.done ⟨data', tgt⟩)
   dsimp only at hinterp
@@ -278,7 +281,7 @@ public theorem stepB_eq_instr_interp_of_loaded
   rw [← hpcBase, hpc4] at hinterp
   have hright :
       stepB img baseAddr st .done =
-        (@_root_.Instr.interp ⟨fun _ => -1⟩ ins' st.data
+        (@_root_.Instr.interp ⟨fun _ => none⟩ ins' st.data
           ⟨st.pc, st.pc + Int64.ofNat 4⟩
           (fun data' => Effects.done ⟨data', st.pc + Int64.ofNat 4⟩)
           (fun tgt data' => Effects.done ⟨data', tgt⟩)) := by

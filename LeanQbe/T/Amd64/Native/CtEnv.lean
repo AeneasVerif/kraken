@@ -566,14 +566,14 @@ public theorem checkAddr_sound [Labels]
       | some ix => rw [hi] at hidxOk; simp [(hlow.1 ix.reg).eq_of_isPub hidxOk]
     have haddrEq : a.interp d₁.regs p = a.interp d₂.regs p := by
       dsimp only [AddrExpr.interp]
-      exact congrArg (fun x => BitVec.ofInt _ (x + (a.disp.interp p).toInt))
+      exact congrArg (fun x => BitVec.ofInt _ (x + (a.disp.interp! p).toInt))
         ((congrArg (· + _) hbaseEq).trans (congrArg (_ + ·) hidxEq))
     have hbaseAdd : ∀ (r : Reg64) (d : Int64),
         a.base = some (.reg r) → a.idx = none → a.disp = .int64 d →
         a.interp d₁.regs p = d₁.regs.get64 r + d.toBitVec ∧
         a.interp d₂.regs p = d₂.regs.get64 r + d.toBitVec := fun r d hb hi hd => by
       have aux : ∀ regs : Reg64s, a.interp regs p = regs.get64 r + d.toBitVec := fun regs => by
-        simp only [AddrExpr.interp, hb, hi, hd, ConstExpr.interp, BitVec.toAddressSize,
+        simp only [AddrExpr.interp, hb, hi, hd, ConstExpr.interp!, BitVec.toAddressSize,
           BitVec.take, BitVec.signed, Width.bits, Int.add_zero]
         have hdrop : (regs.get64 r).extractLsb' 0 64 = regs.get64 r :=
           BitVec.eq_of_toNat_eq (by simp)
@@ -673,7 +673,7 @@ public theorem checkReadOpd_sound [Labels]
   | regOrMem rm => exact checkReadRm_sound hlow hchk p htr₁ htr₂
   | imm c =>
     simp only [checkReadOpd, Option.some.injEq] at hchk; subst hchk
-    refine ⟨[], tr₁, tr₂, (c.interp p).toBitVec.truncate _, (c.interp p).toBitVec.truncate _,
+    refine ⟨[], tr₁, tr₂, (c.interp! p).toBitVec.truncate _, (c.interp! p).toBitVec.truncate _,
       rfl, rfl, ?_, htr₁, htr₂⟩
     cases w <;> simp [TaintValW, TaintVal]
 

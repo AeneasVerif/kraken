@@ -301,10 +301,10 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
     exact h2 src dst dst true true false (fun m a => a.shuffleBytes m) hchk htr₁ htr₂
   | palignr dst src imm =>
     exact h2 src dst dst true true false
-      (fun lo hi => hi.alignBytes lo ((imm.interp p).toBitVec.take 8)) hchk htr₁ htr₂
+      (fun lo hi => hi.alignBytes lo ((imm.interp! p).toBitVec.take 8)) hchk htr₁ htr₂
   | pblendw dst src imm =>
     exact h2 src dst dst true true false
-      (fun b a => a.blendWords b ((imm.interp p).toBitVec.take 8)) hchk htr₁ htr₂
+      (fun b a => a.blendWords b ((imm.interp! p).toBitVec.take 8)) hchk htr₁ htr₂
   | sha256msg1 dst src =>
     exact h2 src dst dst true true false
       (fun w4 w0 => (Sha256.msg1 (w0.setWidth 128) (w4.setWidth 128)).setWidth _) hchk htr₁ htr₂
@@ -313,16 +313,16 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
       (fun ww s => (Sha256.msg2 (s.setWidth 128) (ww.setWidth 128)).setWidth _) hchk htr₁ htr₂
   | pshufd dst src imm =>
     exact h1 src dst true true false
-      (fun a => a.shuffleDwords ((imm.interp p).toBitVec.take 8)) true hchk htr₁ htr₂
+      (fun a => a.shuffleDwords ((imm.interp! p).toBitVec.take 8)) true hchk htr₁ htr₂
   | vprord dst src imm =>
     exact h1 src dst false false false
-      (fun a => a.mapLanes 32 (·.rotateRight (((imm.interp p).toBitVec.take 8).toNat % 32)))
+      (fun a => a.mapLanes 32 (·.rotateRight (((imm.interp! p).toBitVec.take 8).toNat % 32)))
       true hchk htr₁ htr₂
   | vpsrld dst src imm =>
     exact h1 src dst false false false
       (fun a => a.mapLanes 32 (fun x =>
-        if ((imm.interp p).toBitVec.take 8).toNat < 32 then
-          x >>> ((imm.interp p).toBitVec.take 8).toNat else 0#32)) true hchk htr₁ htr₂
+        if ((imm.interp! p).toBitVec.take 8).toNat < 32 then
+          x >>> ((imm.interp! p).toBitVec.take 8).toNat else 0#32)) true hchk htr₁ htr₂
   | vpaddd dst src1 src2 =>
     exact h2 src2 src1 dst false false false
       (fun b a => BitVec.packedBinOp 32 (· + ·) a b) hchk htr₁ htr₂
@@ -417,8 +417,8 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
       checkReadAvxRm_sound hlow hr2 p false hk1 hk2
     obtain ⟨_, _, _, a1, a2, rfl, rfl, ha, hk1'', hk2''⟩ :=
       checkReadAvxRm_sound hlow hr1 p false hk1' hk2'
-    let v1 : w.type := BitVec.ternaryLogic a1 b1 c1 ((imm.interp p).toBitVec.take 8)
-    let v2 : w.type := BitVec.ternaryLogic a2 b2 c2 ((imm.interp p).toBitVec.take 8)
+    let v1 : w.type := BitVec.ternaryLogic a1 b1 c1 ((imm.interp! p).toBitVec.take 8)
+    let v2 : w.type := BitVec.ternaryLogic a2 b2 c2 ((imm.interp! p).toBitVec.take 8)
     obtain ⟨_, _, _, _, _, rfl, rfl, hlow', hsin', hpres, hd1, hd2⟩ :=
       checkWriteAvxDst_sound (v₁ := v1) (v₂ := v2)
         (ret₁ := fun d => .done ⟨d, p.upper⟩) (ret₂ := fun d => .done ⟨d, p.upper⟩)

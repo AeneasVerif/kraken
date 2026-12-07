@@ -305,9 +305,9 @@ public theorem stepB_eq_instr_interp_of_loaded
     {k : Nat} {ins : _root_.Instr}
     (hpk : h.prog[k]? = some (.instr ins))
     {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
-    let sz := @Kraken.Layout.size _ _ h.layout (.instr ins) k
+    let sz := h.layout.size k
     stepB img baseAddr st .done =
-      @_root_.Instr.interp ⟨x64LabelsOf (@Host.exe h)⟩ ins st.data
+      @_root_.Instr.interp (_root_.Executable.labels (@Host.exe h)) ins st.data
         ⟨st.pc, st.pc + Int64.ofNat sz⟩
         (fun data' => .done ⟨data', st.pc + Int64.ofNat sz⟩)
         (fun tgt data' => .done ⟨data', tgt⟩) := by
@@ -321,8 +321,11 @@ public theorem stepB_eq_instr_interp_of_loaded
     htotText.symm
   have hrefK := href k hklt
   simp only [hdk] at hrefK
+  have hszEq : h.layout.size k = h.layout.toSpec.size (.instr ins) k := by
+    unfold Kraken.Layout.size Kraken.LayoutSpec.size; rw [hpk]
+  rw [← hszEq] at hrefK
   rcases hrefK with ⟨hsz1, hsz15, htailFn⟩
-  let sz := @Kraken.Layout.size _ _ h.layout (.instr ins) k
+  let sz := h.layout.size k
   have hcProg : (Kraken.Executable.program exe)[k]? =
       some { directive := .instr ins, size := sz } := by
     have hhk := @Host.exe_getElem? h k
@@ -364,7 +367,7 @@ public theorem stepB_eq_instr_interp_of_loaded
         img.text.extract off stop :=
     byteArray_extract_append_ct img.text (Nat.le_add_right off sz) hstop hstopLe
   have htail := htailFn (img.text.extract (off + sz) stop).data.toList
-  have haddrEq' : (@Kraken.Layout.apply _ _ h.layout h.prog).addrOf k =
+  have haddrEq' : (h.layout.toSpec.apply h.prog).addrOf k =
       baseAddr + Int64.ofNat off := haddrEq
   rw [haddrEq'] at htail
   dsimp only [CodeBlob.mkChecked] at htail
@@ -373,7 +376,7 @@ public theorem stepB_eq_instr_interp_of_loaded
       (img.text.extract (off + sz) stop).data.toList)
     sz ins (baseAddr + Int64.ofNat off) (x64LabelsOf exe) at htail
   obtain ⟨x, dec, hdecX, hdecK, hlenDec, hinterp⟩ :=
-    decodeToKraken_of_decodeRel ⟨x64LabelsOf exe⟩ hnoIns htail
+    decodeToKraken_of_decodeRel (_root_.Executable.labels exe) hnoIns htail
   rw [hsliceEq] at hdecX
   have hsliceLen : 1 ≤ dec.len ∧ dec.len ≤ (img.text.extract off stop).size := by
     rw [ByteArray.size_extract]; omega
@@ -580,11 +583,11 @@ public theorem callerStackPres_of_inFrame_store {spTop sp₀ : BitVec 64} {depth
 
 public theorem relTargetLabel_interp [Labels] {c : ConstExpr} {l : Kraken.Label}
     {p : Std.Rco Int64} (h : relTargetLabel c = some l) :
-    p.upper + c.interp p = Labels.label l := by
+    p.upper + c.interp! p = Labels.label l := by
   cases c with
   | sub a b =>
     cases a <;> cases b <;> simp only [relTargetLabel, Option.some.injEq, reduceCtorEq] at h
-    subst h; simp only [ConstExpr.interp]
+    subst h; simp only [ConstExpr.interp!]
     apply Int64.toBitVec_inj.mp
     simp only [Int64.toBitVec_add, Int64.toBitVec_sub]
     rw [BitVec.add_comm, BitVec.sub_add_cancel]
