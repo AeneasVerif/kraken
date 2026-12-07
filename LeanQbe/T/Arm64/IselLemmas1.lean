@@ -1128,6 +1128,62 @@ private theorem scrOk_kill16_of_keeps {scr : List (Reg × BitVec 64)} {s s' : Ma
   | SP => exact absurd (show XRegOrSp.SP ∈ armScratch from hr) (by simp [armScratch])
   | reg x => exact congrArg UInt64.toBitVec (hx x fun e => hn16 (e ▸ by simp))
 
+private theorem int64_ofNat_toBitVec (k : Nat) :
+    (Int64.ofNat k).toBitVec = BitVec.ofNat 64 k := rfl
+
+private theorem armPageAnchor_add {scale : Nat} {disp : Int64} {hi : BitVec 64} {lo : Int64}
+    (h : armPageAnchor? scale disp = some (hi, lo)) :
+    hi + lo.toBitVec = disp.toBitVec := by
+  dsimp only [armPageAnchor?] at h
+  split at h; · cases h
+  split at h
+  · rename_i hpos
+    simp only [Bool.and_eq_true, Nat.blt_eq] at hpos
+    split at h
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩
+      rw [int64_ofNat_toBitVec]
+      apply BitVec.eq_of_toNat_eq
+      have hdiv : disp.toBitVec.toNat / 4096 * 4096 + disp.toBitVec.toNat % 4096 =
+          disp.toBitVec.toNat := by
+        rw [Nat.mul_comm]; exact Nat.div_add_mod _ _
+      have hlt64 : disp.toBitVec.toNat < 2 ^ 64 := disp.toBitVec.isLt
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      have hhi : disp.toBitVec.toNat / 4096 * 4096 < 2 ^ 64 := by omega
+      have hlo : disp.toBitVec.toNat % 4096 < 2 ^ 64 := by omega
+      rw [Nat.mod_eq_of_lt hhi, Nat.mod_eq_of_lt hlo, hdiv, Nat.mod_eq_of_lt hlt64]
+    · cases h
+  · split at h
+    · rename_i hneg
+      simp only [Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq] at hneg
+      split at h
+      · simp only [Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl⟩
+        have hge : (-disp.toBitVec).toNat ≤ (((-disp.toBitVec).toNat + 4095) / 4096) * 4096 := by
+          omega
+        have hhi_sub :
+            BitVec.ofNat 64 (((-disp.toBitVec).toNat + 4095) / 4096 * 4096 -
+              (-disp.toBitVec).toNat) =
+            BitVec.ofNat 64 (((-disp.toBitVec).toNat + 4095) / 4096 * 4096) -
+              (-disp.toBitVec) := by
+          apply BitVec.eq_of_toNat_eq
+          have hlt1 : ((-disp.toBitVec).toNat + 4095) / 4096 * 4096 < 2 ^ 64 := by omega
+          have hlt2 : (-disp.toBitVec).toNat < 2 ^ 64 := (-disp.toBitVec).isLt
+          have hlt3 : ((-disp.toBitVec).toNat + 4095) / 4096 * 4096 -
+              (-disp.toBitVec).toNat < 2 ^ 64 := by omega
+          rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+            Nat.mod_eq_of_lt hlt3, Nat.mod_eq_of_lt hlt1]
+          omega
+        rw [int64_ofNat_toBitVec, hhi_sub]
+        have hcancel :
+            -(BitVec.ofNat 64 (((-disp.toBitVec).toNat + 4095) / 4096 * 4096)) +
+              (BitVec.ofNat 64 (((-disp.toBitVec).toNat + 4095) / 4096 * 4096) -
+                (-disp.toBitVec)) =
+            -(-disp.toBitVec) := by bv_omega
+        rw [hcancel, BitVec.neg_neg]
+      · cases h
+    · cases h
+
 theorem armSetupAddrScr2_wp [Host] (scr : List (Reg × BitVec 64))
     (sa : Option (ScrAddr Reg)) (scale : Nat) (a : AddrArg Reg) (s : MachineData)
     (haregs : ∀ r ∈ a.regs, r ∉ armScratch) (hva : armAddrValid scale a = true)
@@ -1167,10 +1223,57 @@ theorem armSetupAddrScr2_wp [Host] (scr : List (Reg × BitVec 64))
             intro _ p; rw [armAtDisp_eval, AddrArg.eval, get_reg],
             fun _ _ => rfl, rfl, rfl, rfl,
             Machine.Frame.refl (M := armMach) armCondReads s [.reg .X16] [] maskNone, hscr, hsa⟩⟩
-        · refine ⟨⟨rb, rfl⟩, armWp_mono (armMovImmScr_wp x16_mem_scratch disp.toBitVec hscr) ?_⟩
-          rintro s' ⟨h16, hx, hsp, hdm, hst, hfr, hscr'⟩
-          exact ⟨by intro _ p; rw [armAtIdx_eval, AddrArg.eval, get_reg, hx rb hrb16, h16],
-            hx, hsp, hdm, hst, hfr, hscr', trivial⟩
+        · cases hanc : armPageAnchor? scale disp with
+          | none =>
+            dsimp only
+            refine ⟨⟨rb, rfl⟩, armWp_mono (armMovImmScr_wp x16_mem_scratch disp.toBitVec hscr) ?_⟩
+            rintro s' ⟨h16, hx, hsp, hdm, hst, hfr, hscr'⟩
+            exact ⟨by intro _ p; rw [armAtIdx_eval, AddrArg.eval, get_reg, hx rb hrb16, h16],
+              hx, hsp, hdm, hst, hfr, hscr', trivial⟩
+          | some p =>
+            rcases p with ⟨hi, lo⟩
+            dsimp only
+            have hadd_eq := armPageAnchor_add hanc
+            cases hadd : armAddSubImmI? false .W64 .X16 rb hi with
+            | none =>
+              dsimp only
+              refine ⟨⟨rb, rfl⟩, armWp_mono (armMovImmScr_wp x16_mem_scratch disp.toBitVec hscr) ?_⟩
+              rintro s' ⟨h16, hx, hsp, hdm, hst, hfr, hscr'⟩
+              exact ⟨by intro _ p; rw [armAtIdx_eval, AddrArg.eval, get_reg, hx rb hrb16, h16],
+                hx, hsp, hdm, hst, hfr, hscr', trivial⟩
+            | some addIns =>
+              dsimp only
+              have hrbS : XRegOrSp.reg rb ∉ armScratch := haregs (.reg rb) (by simp [AddrArg.regs])
+              by_cases hsaEq : (sa == some (ScrAddr.baseDisp (.reg rb) hi)) = true
+              · simp only [hsaEq, ↓reduceIte]
+                have hsa' := beq_iff_eq.mp hsaEq; subst hsa'
+                rcases hsa with ⟨sr, hsr, hmem, hregs, heval⟩; cases hsr
+                have h16 : (s.regs.getXReg .X16).toBitVec =
+                    (s.regs.getXReg rb).toBitVec + hi := by
+                  simpa [ScrAddr.eval, armMach, get_reg] using heval
+                refine ⟨⟨.X16, rfl⟩, armWp_nil ⟨?_, fun _ _ => rfl, rfl, rfl, rfl,
+                  Machine.Frame.refl (M := armMach) armCondReads s [.reg .X16] [] maskNone,
+                  hscr, ⟨.reg .X16, rfl, hmem, hregs, heval⟩⟩⟩
+                intro _ p
+                rw [armAtDisp_eval, AddrArg.eval, get_reg, h16, BitVec.add_assoc, hadd_eq]
+              · simp only [hsaEq, Bool.false_eq_true, ↓reduceIte]
+                have hadd' : armAddSubImmI? false .W64 .X16 rb (Int64.ofBitVec hi).toBitVec =
+                    some addIns := by simpa [Int64.toBitVec_ofBitVec] using hadd
+                refine ⟨⟨.X16, rfl⟩,
+                  armWp_mono (armSetupAddr_addImm12_wp rb (Int64.ofBitVec hi) hadd' s) ?_⟩
+                rintro s' rfl
+                rw [Int64.toBitVec_ofBitVec]
+                refine ⟨?_, fun x hx => Reg64s.getXReg_setXReg_of_ne _ _ _ _ hx.symm,
+                  rfl, rfl, rfl, frame_wr .X16 _ List.mem_cons_self maskNone,
+                  scrOk_wr_kill hscr, ?_⟩
+                · intro _ p
+                  rw [armAtDisp_eval, AddrArg.eval, get_reg, Reg64s.getXReg_setXReg_same,
+                    UInt64.toBitVec_ofBitVec, BitVec.add_assoc, hadd_eq]
+                · refine ⟨.reg .X16, rfl, x16_mem_scratch,
+                    fun r hr => by simp only [ScrAddr.regs, List.mem_singleton] at hr; exact hr ▸ hrbS,
+                    ?_⟩
+                  simp only [ScrAddr.eval, get_reg, Reg64s.getXReg_setXReg_same,
+                    Reg64s.getXReg_setXReg_of_ne _ _ _ _ hrb16.symm, UInt64.toBitVec_ofBitVec]
     | SP =>
       dsimp only [armSetupAddrScr2]
       refine ⟨⟨.X16, rfl⟩, ?_⟩
