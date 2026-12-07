@@ -49,11 +49,13 @@ if str(ROOT / "scripts") not in sys.path:
 import analyze_c0_8suite as ana  # noqa: E402
 import asm_census as ac  # noqa: E402
 import c0_8suite_profile as prof  # noqa: E402
-import opt_pack64_c as opc  # noqa: E402
 import stage_c0_8suite_static as stg_c0  # noqa: E402
 
 DEFAULT_GRTE_ARM_SYSROOT = pathlib.Path(
     "/google/src/head/depot/google3/third_party/grte/v5_arm/release/usr/grte/v5"
+)
+DEFAULT_CROSSTOOL_CLANG = pathlib.Path(
+    "/google/src/head/depot/google3/third_party/crosstool/v18/stable/installs/llvm/bin/clang"
 )
 
 FI6_TAILDUP_FLAGS: list[str] = [
@@ -98,11 +100,21 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.Pack64Float64",
 ]
 
-VM_ENGINE_CHOICES: tuple[str, ...] = ("v6", "v6-zen5", "v6-arm64-v2", "v6-arm64", "v6-arm64-k8", "threaded256")
+VM_ENGINE_CHOICES: tuple[str, ...] = (
+    "raw",
+    "v6",
+    "v6-zen5",
+    "v6-arm64-v2",
+    "v6-arm64",
+    "v6-arm64-k8",
+    "threaded256",
+)
 
 
 def resolve_vm_opt_mode(arch: str, vm_engine: str) -> str:
-    """Map `(arch, --vm-engine)` to `opt_pack64_c.transform_pack64_c` mode."""
+    """Map `(arch, --vm-engine)` to `'raw'` (unmodified `leanc` C) or legacy `opt_pack64_c` mode."""
+    if vm_engine == "raw":
+        return "raw"
     if vm_engine == "threaded256":
         return "256"
     if vm_engine == "v6":
@@ -165,7 +177,12 @@ SUITE_P64_STEMS: dict[str, list[str]] = {
 }
 
 
-def resolve_vm_flags(arch: str, mode: str, arm64_mcpu: str = "neoverse-v2") -> list[str]:
+def resolve_vm_flags(
+    arch: str,
+    mode: str,
+    arm64_mcpu: str = "neoverse-v2",
+    vm_engine: str = "raw",
+) -> list[str]:
     """Return target tuning + tail-duplication flags for `Pack64VM` / `Pack64VMStep`."""
     flags: list[str] = []
     if arch == "aarch64" and arm64_mcpu:
@@ -178,6 +195,10 @@ def resolve_vm_flags(arch: str, mode: str, arm64_mcpu: str = "neoverse-v2") -> l
     if mode == "default":
         return [*flags, *LAKE_TAILDUP_FLAGS]
     if mode == "auto":
+        if vm_engine == "raw":
+            # Unmodified `leanc` C defaults to standard `-O3 -flto=thin -fno-semantic-interposition`
+            # (plus `-mcpu=neoverse-v2` on AArch64) without pre-Tier62 `-mllvm` tail-dup bloat.
+            return flags
         if arch == "aarch64":
             # On AArch64, JumpTableDest16 is non-duplicable (ind_br=1), so -enable-tail-merge=false
             # only inflates .text; portable FI-6 flags keep runPackedLoop at ~10.1 KiB (15.4% of 64K L1i).
@@ -1001,6 +1022,9 @@ def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) 
     ",\\"leb128_kernels\\":" ++ toString (countSubop pp.stdKernels 3) ++
     ",\\"mem_bit_kernels\\":" ++ toString (countSubop pp.stdKernels 4) ++
     ",\\"nat_gcd_kernels\\":" ++ toString (countSubop pp.stdKernels 5) ++
+    ",\\"indirect_scan_kernels\\":" ++ toString (countSubop pp.stdKernels 6) ++
+    ",\\"sort_shift_kernels\\":" ++ toString (countSubop pp.stdKernels 7) ++
+    ",\\"float64_kernels\\":" ++ toString (countSubop pp.stdKernels 8) ++
     ",\\"dirty_ok\\":" ++ (if pp.dirtyOk then "true" else "false") ++
     ",\\"p64_bytes\\":" ++ toString blob.size ++ "}}"
 
@@ -1019,7 +1043,22 @@ def main : IO UInt32 := do
 
 
 def find_lean_toolchain_dir(root: pathlib.Path) -> pathlib.Path:
-    return opc.find_lean_toolchain_dir(root)
+    """Locate the active Lean 4 toolchain directory without importing `opt_pack64_c`."""
+    elan = shutil.which("elan")
+    if elan:
+        res = subprocess.run(
+            [elan, "which", "lean"], cwd=str(root), capture_output=True, text=True, check=False
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            tc = pathlib.Path(res.stdout.strip()).resolve().parent.parent
+            if (tc / "include/lean/lean.h").is_file():
+                return tc
+    lean_bin = shutil.which("lean")
+    if lean_bin:
+        tc = pathlib.Path(lean_bin).resolve().parent.parent
+        if (tc / "include/lean/lean.h").is_file():
+            return tc
+    raise RuntimeError("Could not locate Lean toolchain directory")
 
 
 def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str],
@@ -1238,7 +1277,7 @@ def compile_static_fi_pack64(
     vm_flags_mode: str,
     arm64_mcpu: str,
     jobs: int,
-    vm_engine: str = "v6",
+    vm_engine: str = "raw",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Cross-compile pure-bytecode `Pack64VM` closure + `fi_pack64_rt.c` into static `bin/fi_pack64`."""
     clang23 = tc_dir / "bin/clang"
@@ -1246,19 +1285,43 @@ def compile_static_fi_pack64(
         raise FileNotFoundError(f"Missing Lean toolchain Clang 23 at {clang23}")
 
     opt_mode = resolve_vm_opt_mode(arch, vm_engine)
-    is_v6 = opt_mode in opc.V6_MODES
+    is_raw = opt_mode == "raw"
 
     ir_dir = ROOT / ".lake/build/ir"
     obj_dir = work_dir / f"fi_vm_obj_{arch}_{vm_engine}_{vm_flags_mode}"
     obj_dir.mkdir(parents=True, exist_ok=True)
 
-    vm_raw = (ir_dir / "LeanQbe/T/FastInterp/Pack64VM.c").read_text(encoding="utf-8")
-    vm_opt, opt_stats = opc.transform_pack64_c(vm_raw, allow_already_transformed=True, mode=opt_mode)
-    vm_opt_c = obj_dir / "Pack64VM.opt.c"
-    vm_opt_c.write_text(vm_opt, encoding="utf-8")
+    raw_vm_c = ir_dir / "LeanQbe/T/FastInterp/Pack64VM.c"
+    if not raw_vm_c.is_file():
+        raise FileNotFoundError(f"Missing generated C source: {raw_vm_c}")
+    raw_vm_bytes = raw_vm_c.read_bytes()
+    raw_vm_sha256 = hashlib.sha256(raw_vm_bytes).hexdigest()
 
-    vm_extra = resolve_vm_flags(arch, vm_flags_mode, arm64_mcpu=arm64_mcpu)
+    is_v6 = False
+    vm_opt_c: pathlib.Path | None = None
+    opt_num_arms = 0
+    if is_raw:
+        if b"opt_pack64_c:" in raw_vm_bytes:
+            raise RuntimeError(
+                f"Refusing modified Pack64VM.c in --vm-engine raw mode (found opt_pack64_c marker in {raw_vm_c})"
+            )
+        stale_opt = obj_dir / "Pack64VM.opt.c"
+        if stale_opt.exists():
+            stale_opt.unlink()
+    else:
+        import opt_pack64_c as opc  # Lazy import: never loaded in default `--vm-engine raw` mode
+
+        is_v6 = opt_mode in opc.V6_MODES
+        vm_opt, opt_stats = opc.transform_pack64_c(
+            raw_vm_bytes.decode("utf-8"), allow_already_transformed=True, mode=opt_mode
+        )
+        opt_num_arms = opt_stats.num_arms
+        vm_opt_c = obj_dir / "Pack64VM.opt.c"
+        vm_opt_c.write_text(vm_opt, encoding="utf-8")
+
+    vm_extra = resolve_vm_flags(arch, vm_flags_mode, arm64_mcpu=arm64_mcpu, vm_engine=vm_engine)
     v6_extra = [f"-mcpu={arm64_mcpu}"] if (arch == "aarch64" and arm64_mcpu) else []
+    raw_lto_flags = ["-flto=thin", "-fno-semantic-interposition"] if is_raw else []
     if arch == "aarch64":
         if not DEFAULT_GRTE_ARM_SYSROOT.is_dir():
             raise FileNotFoundError(f"Missing AArch64 sysroot at {DEFAULT_GRTE_ARM_SYSROOT}")
@@ -1283,6 +1346,7 @@ def compile_static_fi_pack64(
         "-ffunction-sections", "-fdata-sections", "-fPIC",
         "-Wno-unused-command-line-argument",
         "-I", str(tc_dir / "include"),
+        *raw_lto_flags,
     ]
     v6_opt_level = "-O2" if (arch == "aarch64" and opt_mode in ("v6-arm64-v2", "v6-arm64")) else "-Os"
     v6_vm_flags = [
@@ -1297,7 +1361,16 @@ def compile_static_fi_pack64(
     compile_tasks: list[tuple[str, list[str], pathlib.Path]] = []
     for mod in PACK64_VM_CLOSURE_MODULES:
         stem = mod.rsplit(".", 1)[-1]
-        c_src = vm_opt_c if stem == "Pack64VM" else (ir_dir / f"{mod.replace('.', '/')}.c")
+        if stem == "Pack64VM":
+            if is_raw:
+                c_src = ir_dir / f"{mod.replace('.', '/')}.c"
+                if c_src != raw_vm_c:
+                    raise AssertionError(f"Expected unmodified Pack64VM.c at {raw_vm_c}, got {c_src}")
+            else:
+                assert vm_opt_c is not None
+                c_src = vm_opt_c
+        else:
+            c_src = ir_dir / f"{mod.replace('.', '/')}.c"
         if not c_src.is_file():
             raise FileNotFoundError(f"Missing generated C source: {c_src}")
         o_out = obj_dir / f"{stem}.o"
@@ -1312,7 +1385,7 @@ def compile_static_fi_pack64(
     loader_o = obj_dir / "FiPack64Loader.o"
     compile_tasks.append((
         "FiPack64Loader",
-        [str(clang23), *common_flags, "-c", str(loader_c), "-o", str(loader_o)],
+        [str(clang23), *common_flags, *( [f"-mcpu={arm64_mcpu}"] if (arch == "aarch64" and arm64_mcpu) else [] ), "-c", str(loader_c), "-o", str(loader_o)],
         loader_o,
     ))
 
@@ -1330,8 +1403,42 @@ def compile_static_fi_pack64(
         "-ffunction-sections", "-fdata-sections", "-fPIC",
         "-I", str(tc_dir / "include"),
         *( [f"-mcpu={arm64_mcpu}"] if (arch == "aarch64" and arm64_mcpu) else [] ),
+        *raw_lto_flags,
     ]
     compile_tasks.append(("fi_pack64_rt", [str(clang23), *rt_flags, "-c", str(rt_c), "-o", str(rt_o)], rt_o))
+
+    defined_init_syms: list[str] = []
+    referenced_init_syms: set[str] = set()
+    closure_c_sources = [
+        (raw_vm_c if is_raw else vm_opt_c) if mod.endswith(".Pack64VM")
+        else (ir_dir / f"{mod.replace('.', '/')}.c")
+        for mod in PACK64_VM_CLOSURE_MODULES
+    ]
+    for c_file in [*closure_c_sources, loader_c]:
+        assert c_file is not None
+        c_txt = c_file.read_text(encoding="utf-8")
+        for d_sym in re.findall(r"lean_object\*\s+(runtime_initialize_\w+)\s*\(\s*uint8_t\s+\w+\s*\)\s*\{", c_txt):
+            if d_sym not in defined_init_syms:
+                defined_init_syms.append(d_sym)
+        for r_sym in re.findall(r"\b(runtime_initialize_\w+)\s*\(", c_txt):
+            referenced_init_syms.add(r_sym)
+    stub_init_syms = sorted(referenced_init_syms - set(defined_init_syms))
+    init_stub_lines = [
+        f"LEAN_EXPORT lean_object *{sym}(uint8_t builtin) {{ (void)builtin; return lean_io_result_mk_ok(lean_box(0u)); }}"
+        for sym in stub_init_syms
+    ]
+    init_decl_lines = [f"extern lean_object *{sym}(uint8_t builtin);" for sym in defined_init_syms]
+    init_call_lines = [
+        f"  {{ lean_object *r = {sym}(1u); if (!lean_is_scalar(r)) lean_dec_ref(r); }}"
+        for sym in defined_init_syms
+    ]
+    init_glue_c = "\n".join([
+        *init_stub_lines,
+        *init_decl_lines,
+        "LEAN_EXPORT void fi_init_pack64_vm_modules(void) {",
+        *init_call_lines,
+        "}",
+    ])
 
     rt_compat_c = obj_dir / "fi_pack64_rt_compat.c"
     rt_compat_c.write_text(
@@ -1436,7 +1543,10 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
     default: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12], a[13], a[14], a[15]);
   }
 }
-""",
+"""
+        + "\n"
+        + init_glue_c
+        + "\n",
         encoding="utf-8",
     )
     rt_compat_o = obj_dir / "fi_pack64_rt_compat.o"
@@ -1453,7 +1563,62 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
 
     all_objs = [str(o_path) for _, _, o_path in compile_tasks]
     link_attempts: list[list[str]] = []
-    if arch == "x86_64":
+    if is_raw:
+        lto_mllvm_link_flags: list[str] = []
+        i_fl = 0
+        while i_fl < len(vm_extra):
+            if vm_extra[i_fl] == "-mllvm" and i_fl + 1 < len(vm_extra):
+                lto_mllvm_link_flags.append(f"-Wl,-mllvm,{vm_extra[i_fl + 1]}")
+                i_fl += 2
+            else:
+                i_fl += 1
+        lto_common = [
+            "-fuse-ld=lld",
+            "-flto=thin",
+            "-O3",
+            "-fno-semantic-interposition",
+            "-Wno-unused-command-line-argument",
+            *lto_mllvm_link_flags,
+            "-static",
+        ]
+        if arch == "x86_64":
+            link_attempts.append([
+                str(clang23), "--target=x86_64-linux-gnu", f"-B{tc_dir / 'bin'}",
+                *lto_common, "-rtlib=libgcc", "--unwindlib=libgcc",
+                "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+            ])
+            link_attempts.append([
+                cc_bin, *lto_common, "-rtlib=libgcc", "--unwindlib=libgcc",
+                "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+            ])
+            link_attempts.append([
+                cc_bin, *lto_common, "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+            ])
+        else:
+            a64_mcpu_fl = [f"-mcpu={arm64_mcpu}"] if arm64_mcpu else []
+            link_attempts.append([
+                cc_bin, *a64_mcpu_fl, *lto_common,
+                "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+            ])
+            link_attempts.append([
+                cc_bin, *a64_mcpu_fl, *lto_common, "-rtlib=libgcc", "--unwindlib=libgcc",
+                "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+            ])
+            if DEFAULT_CROSSTOOL_CLANG.is_file() and DEFAULT_GRTE_ARM_SYSROOT.is_dir():
+                link_attempts.append([
+                    str(DEFAULT_CROSSTOOL_CLANG),
+                    "--target=aarch64-grtev4-linux-gnu",
+                    f"--sysroot={DEFAULT_GRTE_ARM_SYSROOT}",
+                    f"-B{DEFAULT_GRTE_ARM_SYSROOT / 'lib64'}",
+                    f"-L{DEFAULT_GRTE_ARM_SYSROOT / 'lib64'}",
+                    f"-L{DEFAULT_CROSSTOOL_CLANG.parent.parent / 'lib/aarch64-grtev4-linux-gnu'}",
+                    *a64_mcpu_fl,
+                    *lto_common,
+                    "-rtlib=compiler-rt",
+                    "-unwindlib=libunwind",
+                    "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+                ])
+    elif arch == "x86_64":
         gcc_hit = shutil.which("gcc")
         if gcc_hit:
             link_attempts.append([gcc_hit, "-static", "-Wl,--gc-sections", *all_objs, "-o", str(out_bin)])
@@ -1475,19 +1640,33 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
 
     bin_info = stg_c0.verify_static_binary(out_bin, arch)
 
-    # Disassembly census of `runPackedLoop___redArg` inside Pack64VM.o
+    # Disassembly census of `runPackedLoop___redArg` (from ThinLTO `out_bin` in raw mode, or `.o` in legacy mode)
     od_bin = ac.find_objdump(arch)
-    vm_rep = ac.census_files([obj_dir / "Pack64VM.o"], arch=arch, objdump_bin=od_bin)
-    step_rep = ac.census_files([obj_dir / "Pack64VMStep.o"], arch=arch, objdump_bin=od_bin)
-    loop_fc = vm_rep.functions["lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg"]
-    step_fc = step_rep.functions["lp_LeanQbe_LeanQbe_T_FastInterp_stepPacked___redArg"]
+    if is_raw:
+        bin_rep = ac.census_files([out_bin], arch=arch, objdump_bin=od_bin)
+        loop_fc = (
+            bin_rep.functions.get("lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg")
+            or bin_rep.functions["lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg"]
+        )
+        step_fc = bin_rep.functions.get("lp_LeanQbe_LeanQbe_T_FastInterp_stepPacked___redArg")
+    else:
+        vm_rep = ac.census_files([obj_dir / "Pack64VM.o"], arch=arch, objdump_bin=od_bin)
+        step_rep = ac.census_files([obj_dir / "Pack64VMStep.o"], arch=arch, objdump_bin=od_bin)
+        loop_fc = vm_rep.functions["lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg"]
+        step_fc = step_rep.functions["lp_LeanQbe_LeanQbe_T_FastInterp_stepPacked___redArg"]
     vm_codegen: dict[str, Any] = {
         "clang23": str(clang23),
         "vm_engine": vm_engine,
         "vm_opt_mode": opt_mode,
+        "unmodified_leanc_c": is_raw,
+        "opt_pack64_c_invoked": not is_raw,
+        "lto": "thin" if is_raw else "none",
+        "pack64_vm_c_src": str(raw_vm_c if is_raw else vm_opt_c),
+        "pack64_vm_c_sha256": raw_vm_sha256,
         "vm_flags_mode": vm_flags_mode,
-        "vm_extra_flags": v6_extra if is_v6 else vm_extra,
-        "opt_pack64_arms": opt_stats.num_arms,
+        "vm_extra_flags": v6_extra if is_v6 else [*raw_lto_flags, *vm_extra],
+        "opt_pack64_arms": opt_num_arms,
+        "runPackedLoop_symbol": loop_fc.name,
         "runPackedLoop_text_bytes": loop_fc.text_bytes,
         "runPackedLoop_l1i_64k_pct": round(loop_fc.text_bytes * 100.0 / 65536.0, 2),
         "runPackedLoop_insns": loop_fc.insns,
@@ -1495,8 +1674,8 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
         "runPackedLoop_uncond_br": loop_fc.uncond_br,
         "runPackedLoop_stack_mem_ops": loop_fc.stack_mem_ops,
         "runPackedLoop_non_callee_sp_ops": loop_fc.non_callee_sp_ops,
-        "stepPacked_text_bytes": step_fc.text_bytes,
-        "stepPacked_indirect_br": step_fc.indirect_br,
+        "stepPacked_text_bytes": step_fc.text_bytes if step_fc is not None else 0,
+        "stepPacked_indirect_br": step_fc.indirect_br if step_fc is not None else 0,
     }
     if is_v6:
         v6_audit = audit_v6_vm_obj(obj_dir / "Pack64VM.o", arch)
@@ -1551,7 +1730,7 @@ def stage_fi_arch_bundle(
     jobs: int,
     vm_flags_mode: str = "auto",
     arm64_mcpu: str = "neoverse-v2",
-    vm_engine: str = "v6",
+    vm_engine: str = "raw",
     cc_override: str | None = None,
     runner_cc_override: str | None = None,
     opt_flags: str = "",
@@ -1652,6 +1831,8 @@ def stage_fi_arch_bundle(
         "arch": arch,
         "git_rev": git_rev,
         "pure_bytecode_only": True,
+        "unmodified_leanc_c": bool(vm_codegen["unmodified_leanc_c"]),
+        "opt_pack64_c_invoked": bool(vm_codegen["opt_pack64_c_invoked"]),
         "cc": cc_bin,
         "cc_version": cc_ver,
         "pack64_vm_codegen": vm_codegen,
@@ -1801,8 +1982,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-j", "--jobs", type=int, default=min(16, os.cpu_count() or 8), help="Parallel workers")
     ap.add_argument("--vm-flags", choices=["auto", "default", "fi6", "o3"], default="auto",
                     help="Pack64VM Clang tuning profile (default: auto)")
-    ap.add_argument("--vm-engine", choices=list(VM_ENGINE_CHOICES), default="v6",
-                    help="Pure-bytecode VM engine profile: v6 (default: x64 v6-zen5 + arm64 v6-arm64-v2), v6-zen5, v6-arm64-v2, v6-arm64, v6-arm64-k8, or threaded256")
+    ap.add_argument(
+        "--vm-engine",
+        choices=list(VM_ENGINE_CHOICES),
+        default="raw",
+        help=(
+            "Pure-bytecode VM engine profile: raw (default: 100%% unmodified leanc C with "
+            "-O3 -flto=thin -fno-semantic-interposition, 0 opt_pack64_c.py), "
+            "v6, v6-zen5, v6-arm64-v2, v6-arm64, v6-arm64-k8, or threaded256"
+        ),
+    )
     ap.add_argument("--arm64-mcpu", default="neoverse-v2", help="AArch64 -mcpu target (default: neoverse-v2)")
     ap.add_argument("--cc", default=None, help="Optional C compiler override for target arch")
     ap.add_argument("--runner-cc", default=None, help="Optional C compiler override for fi_suite_runner.c")
@@ -1828,10 +2017,13 @@ def main(argv: list[str] | None = None) -> int:
     suites = prof.parse_suites(args.suites)
 
     if args.dry_run:
+        is_raw = args.vm_engine == "raw"
         plan = {
             "mode": "dry_run",
             "kit": "W3-FI-ARM64-READY",
             "pure_bytecode_only": True,
+            "unmodified_leanc_c": is_raw,
+            "opt_pack64_c_invoked": not is_raw,
             "arches": arches,
             "suites": suites,
             "build_suites": stg_c0.expand_build_suites(suites),
@@ -1839,7 +2031,10 @@ def main(argv: list[str] | None = None) -> int:
             "p64_stems": [st for s in suites for st in SUITE_P64_STEMS[s]],
             "vm_engine": args.vm_engine,
             "vm_opt_modes": {a: resolve_vm_opt_mode(a, args.vm_engine) for a in arches},
-            "vm_flags": {a: resolve_vm_flags(a, args.vm_flags, args.arm64_mcpu) for a in arches},
+            "vm_flags": {
+                a: resolve_vm_flags(a, args.vm_flags, args.arm64_mcpu, vm_engine=args.vm_engine)
+                for a in arches
+            },
             "fi_only": args.fi_only,
         }
         print(json.dumps(plan, indent=2))
