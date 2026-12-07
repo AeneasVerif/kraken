@@ -272,14 +272,15 @@ def makeFnCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
 def makeFnCertStagedLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat)
     (pruneExt : Bool) (hintsOf : Fn → I.Hints)
-    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
+    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)]
+    (layoutRunner? : Option (List I.Directive → Option EvalLayoutStageData) := none) :
     List TFlatFn → Except String EvalStagedFnData := fun fs => do
   let [f] := fs
     | throw s!"staged fn cert: expected singleton TFlatFn list, got {fs.length}"
   if !f.wfCheck then throw s!"{f.name}: flat wfCheck failed"
   let mf := midStageFlat lt (earlyOptFlat f)
   let h := hintsOf mf.toFn
-  makeStagedFnEvaluator I lt raBytes ext0 exits nX maxBound pruneExt [h] [f]
+  makeStagedFnEvaluator I lt raBytes ext0 exits nX maxBound pruneExt [h] layoutRunner? [f]
 
 /-- Peel a concrete `List` expression into element `Lean.Expr`s using `whnf` (returns `none`
 if the tail is not a concrete `List.cons`/`List.nil` spine). -/
@@ -539,9 +540,10 @@ private def makeElabStagedRunner (b : CertBaseEnv) (hintsE : Lean.Expr) :
     (Lean.mkConst ``LeanQbe.T.EvalStagedPassData)
   let runnerTy := Lean.mkForall `_ .default tys.natTy
     (Lean.mkForall `_ .default tys.listExtTy (Lean.mkForall `_ .default flatTy outTy))
+  let layoutRunnerE ← mkLayoutRunnerExpr b
   let callE ← instantiateMVars (mkAppN (Lean.mkConst ``LeanQbe.T.makeStagedPassRunner)
     #[b.isaE, b.ltE, b.raE, b.exitsE, b.nXE, b.maxBE, hintsE,
-      b.toExprHintsInst, b.toExprDirInst])
+      b.toExprHintsInst, b.toExprDirInst, layoutRunnerE])
   unsafe evalExpr
     (Nat → List (SigEntry × Nat) → TFlatFn → Except String EvalStagedPassData) runnerTy callE
 
@@ -555,9 +557,10 @@ private def runStagedFnEval (cmd : String) (b : CertBaseEnv) (pruneExt : Bool)
   let runnerTy := Lean.mkForall `_ .default listFlatTy outTy
   let evalFn := if isLive then ``LeanQbe.T.makeFnCertStagedLiveEvaluator
     else ``LeanQbe.T.makeStagedFnEvaluator
+  let layoutRunnerE ← mkLayoutRunnerExpr b
   let callE ← instantiateMVars (mkAppN (Lean.mkConst evalFn)
     #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, b.maxBE, pruneExtE, hintsE,
-      b.toExprHintsInst, b.toExprDirInst])
+      b.toExprHintsInst, b.toExprDirInst, layoutRunnerE])
   let runner ← unsafe evalExpr (List TFlatFn → Except String EvalStagedFnData) runnerTy callE
   match runner flatFns with
   | .error e => throwError "{cmd}: {e}"
