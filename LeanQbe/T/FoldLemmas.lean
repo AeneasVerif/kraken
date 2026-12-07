@@ -418,10 +418,11 @@ theorem OpRel.simpAct_eq (hG : FRelG G' G) :
       ({ code := code, args := args₂ } : Op (FVal V₂) rs).simpAct := by
   intro sig rs code args₁ args₂ hargs
   delta Op.simpAct; dsimp only
-  cases code.isEffectful
-  case true => rfl
-  case false =>
-  simp only [Bool.false_eq_true, ↓reduceIte]
+  have hite_f : ∀ {α : Type} (x y : α), (if false = true then x else y) = y := fun _ _ => rfl
+  cases code.isEffectful with
+  | true => rfl
+  | false =>
+  rw [hite_f, hite_f]
   rw [TRel.imm?_eq (TRel.fout hG hargs)]
   cases (tupImms? (tupMapArg (fun _ => Arg.fout) args₂)).bind code.eval? with
   | some _ => rfl
@@ -432,26 +433,49 @@ theorem OpRel.simpAct_eq (hG : FRelG G' G) :
     | neg t => cases t <;> rfl
     | add _ | sub _ | mul _ | and _ | or _ | xor _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _
     | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | umulw _ | smulw _ =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩
+      dsimp only
       have ha' := ha.fout hG; have hb' := hb.fout hG
       simp only [ha'.isZero_eq, hb'.isZero_eq, ha'.isOnes_eq, hb'.isOnes_eq,
         ha'.isOne_eq, hb'.isOne_eq, hb'.imm?_eq, ha.fkey_eq hG, hb.fkey_eq hG]
     | cmp o t _ h =>
       subst h; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩
       cases t with
       | bits n =>
         dsimp only; have hnc := narrowCmp_rel hG o ha hb
         generalize narrowCmp o n a₁ b₁ = nc₁ at hnc ⊢
         generalize narrowCmp o n a₂ b₂ = nc₂ at hnc ⊢
         cases hnc with | mk _ hr => simp only [hr.imm?_eq]
-      | _ => simp only [ha.fkey_eq hG, hb.fkey_eq hG]
+      | float f => rfl
+      | bool =>
+        change (if (!Ty.bool.hasFloat && a₁.fkey == b₁.fkey) = true then
+            some (SimpElem.imm (cast (congrArg Val (rfl : Ty.bool.mask = Ty.bool.mask))
+              (splatMaskVal .bool o.isRefl)), ())
+          else none) =
+          (if (!Ty.bool.hasFloat && a₂.fkey == b₂.fkey) = true then
+            some (SimpElem.imm (cast (congrArg Val (rfl : Ty.bool.mask = Ty.bool.mask))
+              (splatMaskVal .bool o.isRefl)), ())
+          else none)
+        simp only [ha.fkey_eq hG, hb.fkey_eq hG]
+      | pair u v =>
+        change (if (!(Ty.pair u v).hasFloat && a₁.fkey == b₁.fkey) = true then
+            some (SimpElem.imm (cast (congrArg Val (rfl : (Ty.pair u v).mask = (Ty.pair u v).mask))
+              (splatMaskVal (.pair u v) o.isRefl)), ())
+          else none) =
+          (if (!(Ty.pair u v).hasFloat && a₂.fkey == b₂.fkey) = true then
+            some (SimpElem.imm (cast (congrArg Val (rfl : (Ty.pair u v).mask = (Ty.pair u v).mask))
+              (splatMaskVal (.pair u v) o.isRefl)), ())
+          else none)
+        simp only [ha.fkey_eq hG, hb.fkey_eq hG]
     | select t =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, _⟩⟩⟩
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, ⟨⟩⟩⟩⟩
+      dsimp only
       have ha' := ha.fout hG; have hb' := hb.fout hG; have hc' := hc.fout hG
       cases t <;> simp only [ha'.imm?_eq, hb'.imm?_eq, hc'.imm?_eq, hb.fkey_eq hG, hc.fkey_eq hG]
     | blend _ _ _ | addc _ | subb _ =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, _⟩⟩⟩
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, ⟨⟩⟩⟩⟩
+      dsimp only
       have ha' := ha.fout hG; have hb' := hb.fout hG; have hc' := hc.fout hG
       simp only [ha'.isZero_eq, hb'.isZero_eq, ha'.imm?_eq, hc'.imm?_eq,
         ha.fkey_eq hG, hb.fkey_eq hG, hc.fkey_eq hG]

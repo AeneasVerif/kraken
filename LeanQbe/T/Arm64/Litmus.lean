@@ -2,13 +2,13 @@ module
 
 public import LeanQbe.T.Arm64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
-public import LeanQbe.T.MainSplice
+import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Mem
 import Kraken.Separation
 meta import Lean
-meta import LeanQbe.T.MainSplice
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.LitmusProgs
 
 /-!
@@ -25,96 +25,153 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Examples.Litmus LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64 Kraken
 
-splice_module_hints tracerHints  (armTarget.toIsa) armLegalTarget tracerModule.fns
-splice_module_hints ifelseHints  (armTarget.toIsa) armLegalTarget ifelseModule.fns
-splice_module_hints sumtoHints   (armTarget.toIsa) armLegalTarget sumtoModule.fns
-splice_module_hints evenoddHints (armTarget.toIsa) armLegalTarget evenoddModule.fns
-splice_module_hints nestedHints  (armTarget.toIsa) armLegalTarget nestedModule.fns
-splice_module_hints swapHints    (armTarget.toIsa) armLegalTarget swapModule.fns
-splice_module_hints spill10Hints (armTarget.toIsa) armLegalTarget spill10Module.fns
-splice_module_hints callincHints (armTarget.toIsa) armLegalTarget callincModule.fns
-splice_module_hints twiceHints   (armTarget.toIsa) armLegalTarget twiceModule.fns
-splice_module_hints sumcallHints (armTarget.toIsa) armLegalTarget sumcallModule.fns
+open scoped LeanQbe.T
+
+linked_seg_cert! tracerCert  armTarget armLayout armLegalTarget armLabelClean
+  tracerModule  (hints := live) (compile := true)
+linked_seg_cert! ifelseCert  armTarget armLayout armLegalTarget armLabelClean
+  ifelseModule  (hints := live) (compile := true)
+linked_seg_cert! sumtoCert   armTarget armLayout armLegalTarget armLabelClean
+  sumtoModule   (hints := live) (compile := true)
+linked_seg_cert! evenoddCert armTarget armLayout armLegalTarget armLabelClean
+  evenoddModule (hints := live) (compile := true)
+linked_seg_cert! nestedCert  armTarget armLayout armLegalTarget armLabelClean
+  nestedModule  (hints := live) (compile := true)
+linked_seg_cert! swapCert    armTarget armLayout armLegalTarget armLabelClean
+  swapModule    (hints := live) (compile := true)
+linked_seg_cert! spill10Cert armTarget armLayout armLegalTarget armLabelClean
+  spill10Module (hints := live) (compile := true)
+linked_seg_cert! callincCert armTarget armLayout armLegalTarget armLabelClean
+  callincModule (hints := live) (compile := true)
+linked_seg_cert! twiceCert   armTarget armLayout armLegalTarget armLabelClean
+  twiceModule   (hints := live) (exits := ["fail"]) (compile := true)
+linked_seg_cert! sumcallCert armTarget armLayout armLegalTarget armLabelClean
+  sumcallModule (hints := live) (compile := true)
+
+@[expose] def tracerHints  : List armTarget.toIsa.Hints := chunksHints tracerCert.chunks
+@[expose] def ifelseHints  : List armTarget.toIsa.Hints := chunksHints ifelseCert.chunks
+@[expose] def sumtoHints   : List armTarget.toIsa.Hints := chunksHints sumtoCert.chunks
+@[expose] def evenoddHints : List armTarget.toIsa.Hints := chunksHints evenoddCert.chunks
+@[expose] def nestedHints  : List armTarget.toIsa.Hints := chunksHints nestedCert.chunks
+@[expose] def swapHints    : List armTarget.toIsa.Hints := chunksHints swapCert.chunks
+@[expose] def spill10Hints : List armTarget.toIsa.Hints := chunksHints spill10Cert.chunks
+@[expose] def callincHints : List armTarget.toIsa.Hints := chunksHints callincCert.chunks
+@[expose] def twiceHints   : List armTarget.toIsa.Hints := chunksHints twiceCert.chunks
+@[expose] def sumcallHints : List armTarget.toIsa.Hints := chunksHints sumcallCert.chunks
 
 /-! ## 1. Compiled Kernel Certificates -/
 
 theorem tracer_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0 tracerModule.fns tracerHints 2048 =
-      true := by t_kernel_rfl
+      true := linkedCert_checkCompile tracerCert
 theorem ifelse_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0 ifelseModule.fns ifelseHints 2048 =
-      true := by t_kernel_rfl
+      true := linkedCert_checkCompile ifelseCert
 theorem sumto_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0 sumtoModule.fns sumtoHints 2048 =
-      true := by t_kernel_rfl
+      true := linkedCert_checkCompile sumtoCert
 theorem evenodd_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0 evenoddModule.fns evenoddHints 2048 =
-      true := by t_kernel_rfl
+      true := linkedCert_checkCompile evenoddCert
 theorem nested_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0 nestedModule.fns nestedHints 2048 =
-      true := by t_kernel_rfl
+      true := linkedCert_checkCompile nestedCert
 theorem swap_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0 swapModule.fns swapHints 2048 =
-      true := by t_kernel_rfl
+      true := linkedCert_checkCompile swapCert
 theorem spill10_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0 spill10Module.fns spill10Hints 2048 =
-      true := by t_kernel_rfl
+      true := linkedCert_checkCompile spill10Cert
 theorem callinc_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0 callincModule.fns callincHints 2048 =
-      true := by t_kernel_rfl
+      true := linkedCert_checkCompile callincCert
 theorem twice_check :
     checkCompile armTarget armLayout armLegalTarget [] ["fail"] 0 twiceModule.fns twiceHints 2048 =
-      true := by t_kernel_rfl
+      true := linkedCert_checkCompile twiceCert
 theorem sumcall_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0 sumcallModule.fns sumcallHints 2048 =
-      true := by t_kernel_rfl
+      true := linkedCert_checkCompile sumcallCert
 
 @[expose] def tracerCompiled :
     Compiled armTarget armLegalTarget [] [] 0 tracerModule.fns tracerHints 2048 :=
-  compileChecked armTarget armLayout armLegalTarget armLabelClean
-    [] [] 0 tracerModule.fns tracerHints 2048 tracer_check
+  compileCheckedLit armTarget armLayout armLegalTarget armLabelClean
+    [] [] 0 tracerModule.fns tracerHints 2048
+    (chunksCode tracerCert.chunks) (chunksBounds tracerCert.chunks)
+    (linkedCert_compileModule tracerCert) (linkedCert_checkLit tracerCert)
 @[expose] def ifelseCompiled :
     Compiled armTarget armLegalTarget [] [] 0 ifelseModule.fns ifelseHints 2048 :=
-  compileChecked armTarget armLayout armLegalTarget armLabelClean
-    [] [] 0 ifelseModule.fns ifelseHints 2048 ifelse_check
+  compileCheckedLit armTarget armLayout armLegalTarget armLabelClean
+    [] [] 0 ifelseModule.fns ifelseHints 2048
+    (chunksCode ifelseCert.chunks) (chunksBounds ifelseCert.chunks)
+    (linkedCert_compileModule ifelseCert) (linkedCert_checkLit ifelseCert)
 @[expose] def sumtoCompiled :
     Compiled armTarget armLegalTarget [] [] 0 sumtoModule.fns sumtoHints 2048 :=
-  compileChecked armTarget armLayout armLegalTarget armLabelClean
-    [] [] 0 sumtoModule.fns sumtoHints 2048 sumto_check
+  compileCheckedLit armTarget armLayout armLegalTarget armLabelClean
+    [] [] 0 sumtoModule.fns sumtoHints 2048
+    (chunksCode sumtoCert.chunks) (chunksBounds sumtoCert.chunks)
+    (linkedCert_compileModule sumtoCert) (linkedCert_checkLit sumtoCert)
 @[expose] def evenoddCompiled :
     Compiled armTarget armLegalTarget [] [] 0 evenoddModule.fns evenoddHints 2048 :=
-  compileChecked armTarget armLayout armLegalTarget armLabelClean
-    [] [] 0 evenoddModule.fns evenoddHints 2048 evenodd_check
+  compileCheckedLit armTarget armLayout armLegalTarget armLabelClean
+    [] [] 0 evenoddModule.fns evenoddHints 2048
+    (chunksCode evenoddCert.chunks) (chunksBounds evenoddCert.chunks)
+    (linkedCert_compileModule evenoddCert) (linkedCert_checkLit evenoddCert)
 @[expose] def nestedCompiled :
     Compiled armTarget armLegalTarget [] [] 0 nestedModule.fns nestedHints 2048 :=
-  compileChecked armTarget armLayout armLegalTarget armLabelClean
-    [] [] 0 nestedModule.fns nestedHints 2048 nested_check
+  compileCheckedLit armTarget armLayout armLegalTarget armLabelClean
+    [] [] 0 nestedModule.fns nestedHints 2048
+    (chunksCode nestedCert.chunks) (chunksBounds nestedCert.chunks)
+    (linkedCert_compileModule nestedCert) (linkedCert_checkLit nestedCert)
 @[expose] def swapCompiled :
     Compiled armTarget armLegalTarget [] [] 0 swapModule.fns swapHints 2048 :=
-  compileChecked armTarget armLayout armLegalTarget armLabelClean
-    [] [] 0 swapModule.fns swapHints 2048 swap_check
+  compileCheckedLit armTarget armLayout armLegalTarget armLabelClean
+    [] [] 0 swapModule.fns swapHints 2048
+    (chunksCode swapCert.chunks) (chunksBounds swapCert.chunks)
+    (linkedCert_compileModule swapCert) (linkedCert_checkLit swapCert)
 @[expose] def spill10Compiled :
     Compiled armTarget armLegalTarget [] [] 0 spill10Module.fns spill10Hints 2048 :=
-  compileChecked armTarget armLayout armLegalTarget armLabelClean
-    [] [] 0 spill10Module.fns spill10Hints 2048 spill10_check
+  compileCheckedLit armTarget armLayout armLegalTarget armLabelClean
+    [] [] 0 spill10Module.fns spill10Hints 2048
+    (chunksCode spill10Cert.chunks) (chunksBounds spill10Cert.chunks)
+    (linkedCert_compileModule spill10Cert) (linkedCert_checkLit spill10Cert)
 @[expose] def callincCompiled :
     Compiled armTarget armLegalTarget [] [] 0 callincModule.fns callincHints 2048 :=
-  compileChecked armTarget armLayout armLegalTarget armLabelClean
-    [] [] 0 callincModule.fns callincHints 2048 callinc_check
+  compileCheckedLit armTarget armLayout armLegalTarget armLabelClean
+    [] [] 0 callincModule.fns callincHints 2048
+    (chunksCode callincCert.chunks) (chunksBounds callincCert.chunks)
+    (linkedCert_compileModule callincCert) (linkedCert_checkLit callincCert)
 @[expose] def twiceCompiled :
     Compiled armTarget armLegalTarget [] ["fail"] 0 twiceModule.fns twiceHints 2048 :=
-  compileChecked armTarget armLayout armLegalTarget armLabelClean
-    [] ["fail"] 0 twiceModule.fns twiceHints 2048 twice_check
+  compileCheckedLit armTarget armLayout armLegalTarget armLabelClean
+    [] ["fail"] 0 twiceModule.fns twiceHints 2048
+    (chunksCode twiceCert.chunks) (chunksBounds twiceCert.chunks)
+    (linkedCert_compileModule twiceCert) (linkedCert_checkLit twiceCert)
 @[expose] def sumcallCompiled :
     Compiled armTarget armLegalTarget [] [] 0 sumcallModule.fns sumcallHints 2048 :=
-  compileChecked armTarget armLayout armLegalTarget armLabelClean
-    [] [] 0 sumcallModule.fns sumcallHints 2048 sumcall_check
+  compileCheckedLit armTarget armLayout armLegalTarget armLabelClean
+    [] [] 0 sumcallModule.fns sumcallHints 2048
+    (chunksCode sumcallCert.chunks) (chunksBounds sumcallCert.chunks)
+    (linkedCert_compileModule sumcallCert) (linkedCert_checkLit sumcallCert)
 
 /-! ## 2. Module Linking Helpers (`allFns` `Wf` & `supportsSource`) -/
 
-private theorem allFns_supportsSource_all :
-    allFns.all (fun f => (f.earlyOpt).body.supportsSource armLegalTarget) = true := by
-  t_kernel_rfl
+private theorem allFns_supportsSource :
+    ∀ f ∈ allFns, (f.earlyOpt).body.supportsSource armLegalTarget = true := by
+  intro f hf
+  simp only [allFns, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact tracerCert.supportsAll _ List.mem_cons_self
+  · exact ifelseCert.supportsAll _ List.mem_cons_self
+  · exact sumtoCert.supportsAll _ List.mem_cons_self
+  · exact evenoddCert.supportsAll _ List.mem_cons_self
+  · exact nestedCert.supportsAll _ List.mem_cons_self
+  · exact swapCert.supportsAll _ List.mem_cons_self
+  · exact callincCert.supportsAll _ List.mem_cons_self
+  · exact callincCert.supportsAll _ (List.mem_cons_of_mem _ List.mem_cons_self)
+  · exact twiceCert.supportsAll _ List.mem_cons_self
+  · exact twiceCert.supportsAll _ (List.mem_cons_of_mem _ List.mem_cons_self)
+  · exact spill10Cert.supportsAll _ List.mem_cons_self
+  · exact sumcallCert.supportsAll _ (List.mem_cons_of_mem _ List.mem_cons_self)
 
 private theorem litmus_single_arm64 {hh : Host} {f : Fn} {hints : List armTarget.toIsa.Hints}
     (M : Compiled armTarget armLegalTarget [] [] 0 [f] hints 2048)
@@ -126,7 +183,7 @@ private theorem litmus_single_arm64 {hh : Host} {f : Fn} {hints : List armTarget
       litmusEnv f.name f.as f.rs args m Q X → litmusEnv f.name f.as f.rs args m Q X') :
     armTarget.Defined hh f.name ∧
       armTarget.FnSpec hh f.name (litmusEnv f.name f.as f.rs) (M.bound f.name) 0 :=
-  litmus_single_fnspec_gen M hh (supportsAll_to_forall allFns_supportsSource_all)
+  litmus_single_fnspec_gen M hh allFns_supportsSource
     hacyc hf k₀ hc hu has hrs hnoex
 
 /-! ## 3. Generic `FnSpec` and Closed Kraken AArch64 Theorems -/
@@ -193,7 +250,7 @@ theorem callinc_module_fnspec (k₀ : Nat)
     (fun g hg => by simp [callincModule] at hg; rcases hg with rfl | rfl <;> simp [allFns])
     (fun g hg => by
       simp [callincModule] at hg; rcases hg with rfl | rfl <;> exact fun _ _ _ _ _ h => h)
-    callincCompiled hh rfl (supportsAll_to_forall allFns_supportsSource_all) k₀ hc hu hf
+    callincCompiled hh rfl allFns_supportsSource k₀ hc hu hf
 
 theorem sumcall_module_fnspec (k₀ : Nat)
     (hc : sumcallCompiled.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
@@ -205,7 +262,7 @@ theorem sumcall_module_fnspec (k₀ : Nat)
     (fun g hg => by simp [sumcallModule] at hg; rcases hg with rfl | rfl <;> simp [allFns])
     (fun g hg => by
       simp [sumcallModule] at hg; rcases hg with rfl | rfl <;> exact fun _ _ _ _ _ h => h)
-    sumcallCompiled hh rfl (supportsAll_to_forall allFns_supportsSource_all) k₀ hc hu hf
+    sumcallCompiled hh rfl allFns_supportsSource k₀ hc hu hf
 
 theorem twice_module_fnspec (k₀ : Nat)
     (hc : twiceCompiled.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
@@ -214,7 +271,7 @@ theorem twice_module_fnspec (k₀ : Nat)
       armTarget.FnSpec hh fn.name (litmusEnv fn.name fn.as fn.rs)
         (twiceCompiled.bound fn.name) 0 :=
   twice_module_fnspec_gen twiceCompiled hh rfl
-    (supportsAll_to_forall allFns_supportsSource_all) k₀ hc hu hfail hf
+    allFns_supportsSource k₀ hc hu hfail hf
 
 /-- End-to-end correctness of `tracer` on Kraken AArch64 (`cell64 p v0 ↦ cell64 p (a + b)`). -/
 theorem tracer_arm64_correct (k₀ : Nat) (hc : tracerCompiled.code.IsInfixAt Host.prog k₀)
@@ -236,7 +293,7 @@ theorem tracer_arm64_correct (k₀ : Nat) (hc : tracerCompiled.code.IsInfixAt Ho
             (tracerCompiled.bound "tracer") ⋆ R))
       ⟨s, Labels.label "tracer"⟩ :=
   litmus_tracer_abi_correct arm64BenchAbi hh tracerCompiled
-    (supportsAll_to_forall allFns_supportsSource_all) k₀ hc hu a b p v0 s ra R
+    allFns_supportsSource k₀ hc hu a b p v0 s ra R
     ha hb hpp ⟨hra, hsp⟩ hmem
 
 /-- End-to-end correctness of `sumto` on Kraken AArch64. -/
@@ -305,7 +362,7 @@ theorem twice_arm64_correct (k₀ : Nat)
           (st.data.regs.getXReg .X0).toBitVec = b ∧ st.data.regs.SP.toNat % 16 = 0)))
       ⟨s, Labels.label "twice"⟩ :=
   litmus_twice_abi_correct arm64BenchAbi hh twiceCompiled
-    (supportsAll_to_forall allFns_supportsSource_all) k₀ hc hfail hu a b s ra R
+    allFns_supportsSource k₀ hc hfail hu a b s ra R
     ha hb ⟨hra, hsp⟩ hmem
 
 /-- End-to-end correctness of `spill10` on Kraken AArch64. -/
@@ -417,7 +474,7 @@ theorem twice_arm64_nonvacuous_exit :
       (fun st => st.pc = Labels.label "fail" ∧ (st.data.regs.getXReg .X0).toBitVec = 0#64)
       ⟨twiceState 20#64 0#64, Labels.label "twice"⟩ :=
   litmus_twice_exit_abi_nonvacuous arm64BenchAbi twiceCompiled
-    (supportsAll_to_forall allFns_supportsSource_all)
+    allFns_supportsSource
 
 abbrev spill10Host : Host := spill10Compiled.host
 @[expose] def spill10State : MachineData :=
