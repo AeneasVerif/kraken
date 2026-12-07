@@ -1123,7 +1123,8 @@ private def cDriverHdr : String := String.intercalate "\n"
   ]
 
 private def cDriverMain : String := String.intercalate "\n"
-  [ "int main(void) {"
+  [ "int main(int argc, char **argv) {"
+  , "  assert(argc == 2);"
   , "  test_oom_safety();"
   , "  size_t pool_sz = 4u * 1024u * 1024u;"
   , "  uint8_t *pool = (uint8_t *)calloc(1, pool_sz);"
@@ -1137,7 +1138,7 @@ private def cDriverMain : String := String.intercalate "\n"
   , "  c0_arena_init(ap, 256);"
   , "  assert(c0_vec_init(h, vp, 0));"
   , "  assert(c0_map_init(h, mp, 0));"
-  , "  FILE *fp = fopen(\"/tmp/c0_containers_trace.txt\", \"w\");"
+  , "  FILE *fp = fopen(argv[1], \"w\");"
   , "  assert(fp != NULL);"
   , "  MarkRec marks[128]; size_t nm = 0;"
   , "  AllocRec allocs[2048]; size_t na = 0;"
@@ -1225,7 +1226,8 @@ private def cDriverMain : String := String.intercalate "\n"
   ]
 
 private def pyRefOracle : String := String.intercalate "\n"
-  [ "MASK = (1 << 64) - 1"
+  [ "import sys"
+  , "MASK = (1 << 64) - 1"
   , "class Rng:"
   , "  def __init__(self, s): self.s = s & MASK"
   , "  def next(self):"
@@ -1234,7 +1236,7 @@ private def pyRefOracle : String := String.intercalate "\n"
   , "    z = ((z ^ (z >> 30)) * 0xbf58476d1ce4e5b9) & MASK"
   , "    z = ((z ^ (z >> 27)) * 0x94d049bb133111eb) & MASK"
   , "    return (z ^ (z >> 31)) & MASK"
-  , "with open('/tmp/c0_containers_trace.txt') as f:"
+  , "with open(sys.argv[1]) as f:"
   , "  lines = [l.strip() for l in f if l.strip()]"
   , "rng = Rng(0x20261207deadbeef)"
   , "py_vec, py_map, pos = [], {}, 0"
@@ -1295,20 +1297,32 @@ private def runP1CmdChecked (cmd : String) (args : Array String) : IO String := 
   let hMod ← match PrintC.ppTHeader c0ContainersMod with
     | .ok s => pure s
     | .error e => throw <| IO.userError s!"ppTHeader failed: {e}"
-  IO.FS.writeFile "/tmp/c0_containers_mod.c" cMod
-  IO.FS.writeFile "/tmp/c0_containers_mod.h" hMod
-  IO.FS.writeFile "/tmp/c0_containers_driver.c" (cDriverHdr ++ "\n" ++ cDriverMain ++ "\n")
-  IO.FS.writeFile "/tmp/c0_containers_ref.py" (pyRefOracle ++ "\n")
-  let _ ← runP1CmdChecked "gcc"
-    #[ "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror"
-     , "-fsanitize=address,undefined,signed-integer-overflow,shift"
-     , "-fno-sanitize-recover=all", "-ILeanQbe/T/Runtime"
-     , "/tmp/c0_containers_mod.c", "/tmp/c0_containers_driver.c"
-     , "-o", "/tmp/c0_containers_driver" ]
-  let _ ← runP1CmdChecked "/tmp/c0_containers_driver" #[]
-  let pyOut ← runP1CmdChecked "python3" #[ "-B", "/tmp/c0_containers_ref.py" ]
-  if !(pyOut.trimAscii.toString.startsWith "PYTHON_PARITY_OK ops=10000") then
-    throw <| IO.userError s!"unexpected python output: {pyOut}"
+  let pid ← IO.Process.getPID
+  let stamp ← IO.monoNanosNow
+  let dir : System.FilePath := s!"/tmp/c0_containers_p1_{pid}_{stamp}"
+  IO.FS.createDirAll dir
+  try
+    let cFile := dir / "c0_containers_mod.c"
+    let hFile := dir / "c0_containers_mod.h"
+    let drvFile := dir / "c0_containers_driver.c"
+    let pyFile := dir / "c0_containers_ref.py"
+    let binFile := dir / "c0_containers_driver"
+    let traceFile := dir / "c0_containers_trace.txt"
+    IO.FS.writeFile cFile cMod
+    IO.FS.writeFile hFile hMod
+    IO.FS.writeFile drvFile (cDriverHdr ++ "\n" ++ cDriverMain ++ "\n")
+    IO.FS.writeFile pyFile (pyRefOracle ++ "\n")
+    let _ ← runP1CmdChecked "gcc"
+      #[ "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror"
+       , "-fsanitize=address,undefined,signed-integer-overflow,shift"
+       , "-fno-sanitize-recover=all", "-I", dir.toString, "-ILeanQbe/T/Runtime"
+       , cFile.toString, drvFile.toString, "-o", binFile.toString ]
+    let _ ← runP1CmdChecked binFile.toString #[ traceFile.toString ]
+    let pyOut ← runP1CmdChecked "python3" #[ "-B", pyFile.toString, traceFile.toString ]
+    if !(pyOut.trimAscii.toString.startsWith "PYTHON_PARITY_OK ops=10000") then
+      throw <| IO.userError s!"unexpected python output: {pyOut}"
+  finally
+    try IO.FS.removeDirAll dir catch _ => pure ()
 
 end
 
