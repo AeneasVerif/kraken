@@ -121,6 +121,35 @@ private theorem p256Ecc_ir_branchless_point_ops :
     countJnz (reifyFunc p256PointAdd) = 0 :=
   ⟨by t_kernel_rfl, by t_kernel_rfl, by t_kernel_rfl⟩
 
+private theorem p256Ecc_ct_mod_ok_witness :
+    ModuleOkG ObsSem.ct p256EccCtEnv p256EccMod :=
+  p256EccMod_ct_ok
+
+#guard (pointNegBodyLeak 0x1000#64 0x2000#64).length == 25
+#guard (pointDoubleBodyLeak 0x1000#64 0x2000#64 0x3000#64).length == 316
+#guard (pointAddBodyLeak 0x1000#64 0x2000#64 0x3000#64 0x4000#64).length == 733
+
+/-- Non-vacuity of `p256PointNeg_isCT` across both disjoint (`0#64, 96#64`) and in-place
+(`0#64, 0#64`) concrete `Mem 64` heaps. -/
+private theorem p256PointNeg_ct_nv :
+    (∃ sDisj : P256PointNegSec, p256PointNegValid ⟨0#64, 96#64⟩ sDisj) ∧
+    (∃ sAlias : P256PointNegSec, p256PointNegValid ⟨0#64, 0#64⟩ sAlias) := by
+  have hl192 : (List.replicate 192 (0 : UInt8)).length = 32 * 6 := List.length_replicate
+  have hl96 : (List.replicate 96 (0 : UInt8)).length = 32 * 3 := List.length_replicate
+  refine ⟨⟨⟨emp, (List.replicate 192 0).At 0#64⟩, Or.inl ?_⟩,
+    ⟨⟨emp, (List.replicate 96 0).At 0#64⟩, Or.inr ⟨rfl, ?_⟩⟩⟩
+  · have h6 : wsMem 6 0#64 ((List.replicate 192 (0 : UInt8)).At 0#64) :=
+      eq_At_to_wsMem 6 0#64 _ hl192 (by decide) rfl
+    rw [wsMem_add 3 3 0#64, wsMem_3_eq, wsMem_3_eq, show (0#64 : BitVec 64) +
+      BitVec.ofNat 64 (32 * 3) = 96#64 from rfl] at h6
+    dsimp only
+    rwa [sep_assoc, sep_emp]
+  · have h3 : wsMem 3 0#64 ((List.replicate 96 (0 : UInt8)).At 0#64) :=
+      eq_At_to_wsMem 3 0#64 _ hl96 (by decide) rfl
+    rw [wsMem_3_eq] at h3
+    dsimp only
+    rwa [sep_emp]
+
 /-! ## 2. Verified `FastInterp` (`Verified6` + `SlotAlloc` + `Fuse` + `Pack64`) -/
 
 private def P256EccFiPre (sBs ptBs : List UInt8) (n : Nat) : Prop :=
@@ -156,6 +185,41 @@ private theorem fiInit_mem_sep (bs1 bs2 : List UInt8) (n : Nat)
     rw [BitVec.zero_add, List.length_append]; rfl
   rw [hz] at h12; rw [hz2, h12] at h123; rw [sep_emp]
   exact (congrFun h123 ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64)).mp rfl
+
+/-- Concrete `Mem 64` non-vacuity and two-run trace noninterference for `p256_scalarmult_bytes`
+on any two valid 32-byte scalars and 64-byte canonical curve points. -/
+private theorem p256ScalarmultBytes_ct_nv {s₁ s₂ pt₁ pt₂ : List UInt8}
+    (hs₁ : s₁.length = 32) (hs₂ : s₂.length = 32)
+    (hpt₁ : pt₁.length = 64) (hpt₂ : pt₂.length = 64)
+    (hx₁ : littleEndian (pt₁.take 32) < p256) (hy₁ : littleEndian (pt₁.drop 32) < p256)
+    (hx₂ : littleEndian (pt₂.take 32) < p256) (hy₂ : littleEndian (pt₂.drop 32) < p256) :
+    let pub : P256ScalarmultBytesPub := ⟨FastInterp.p1, FastInterp.p2 32, FastInterp.po 32 64⟩
+    ∃ L : LeakTrace,
+      L = p256ScalarmultBytesPubLeak pub ∧
+      p256ScalarmultBytes.wpGen ObsSem.ct p256EccCtEnv
+        (pub.pscalar, 32#64, pub.ppt, 64#64, pub.pout, 768#64, ())
+        ((s₁ ++ pt₁ ++ List.replicate 768 0).At 0#64) []
+        (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) ∧
+      p256ScalarmultBytes.wpGen ObsSem.ct p256EccCtEnv
+        (pub.pscalar, 32#64, pub.ppt, 64#64, pub.pout, 768#64, ())
+        ((s₂ ++ pt₂ ++ List.replicate 768 0).At 0#64) []
+        (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) := by
+  intro pub
+  have hm₁ := fiInit_mem_sep s₁ pt₁ 768 (by omega)
+  rw [hs₁, hpt₁] at hm₁
+  have hm₂ := fiInit_mem_sep s₂ pt₂ 768 (by omega)
+  rw [hs₂, hpt₂] at hm₂
+  let sec₁ : P256ScalarmultBytesSec :=
+    ⟨s₁, pt₁, List.replicate 768 0, emp, (s₁ ++ pt₁ ++ List.replicate 768 0).At 0#64⟩
+  let sec₂ : P256ScalarmultBytesSec :=
+    ⟨s₂, pt₂, List.replicate 768 0, emp, (s₂ ++ pt₂ ++ List.replicate 768 0).At 0#64⟩
+  have hrep : (List.replicate 768 (0 : UInt8)).length = 768 := List.length_replicate
+  have hv₁ : p256ScalarmultBytesValid pub sec₁ := ⟨hs₁, hpt₁, hrep, hx₁, hy₁, hm₁⟩
+  have hv₂ : p256ScalarmultBytesValid pub sec₂ := ⟨hs₂, hpt₂, hrep, hx₂, hy₂, hm₂⟩
+  have hct₁ := p256ScalarmultBytes_isCT pub sec₁ [] hv₁
+  have hct₂ := p256ScalarmultBytes_isCT pub sec₂ [] hv₂
+  rw [List.nil_append] at hct₁ hct₂
+  exact ⟨p256ScalarmultBytesPubLeak pub, rfl, hct₁, hct₂⟩
 
 private theorem p256Ecc_spec6At :
     FastInterp.Spec6At p256EccEnv p256EccMod p256ScalarmultBytesFn P256EccFiPre P256EccFiPost := by
@@ -265,6 +329,11 @@ private def p256Kats : List (String × Nat × Nat × Nat × Nat × Nat) :=
                          wycheproof1_shared_x, wycheproof1_shared_y) ]
 
 #eval show IO Unit from do
+  -- 0. Non-stub DOIT leakage trace lengths for full 256-round scalarmult & byte wrapper
+  let smLen := (p256ScalarmultPubLeak ⟨0x10000#64, 0x20000#64, 0x30000#64, 0x40000#64⟩).length
+  let smbLen := (p256ScalarmultBytesPubLeak ⟨0x10000#64, 0x20000#64, 0x30000#64⟩).length
+  unless smLen > 200000 && smbLen == smLen + 14 do
+    throw <| IO.userError s!"Unexpected CT trace lengths: sm={smLen}, bytes={smbLen}"
   -- 1. Pure Lean Spec (`p256ScalarMul` and `p256ScalarMulMont`)
   for (lbl, k, px, py, ex, ey) in p256Kats do
     let s1 := p256ScalarMul k px py
@@ -415,6 +484,7 @@ private def mkP256EccDriverC (x64Text : ByteArray)
   "  lq_add(T, Gjac, Gjac, ws); if (memcmp(T, D1, 96) != 0) return 25;\n" ++
   "  lq_neg(N1, Gjac); c0_p256_point_neg(N2, Gjac);\n" ++
   "  if (memcmp(N1, N2, 96) != 0) return 26;\n" ++
+  "  memcpy(T, Gjac, 96); lq_neg(T, T); if (memcmp(T, N1, 96) != 0) return 26;\n" ++
   "  lq_add(T, Gjac, N1, ws);\n" ++
   "  uint8_t zero32[32] = {0}; if (memcmp(T + 64, zero32, 32) != 0) return 27;\n" ++
   "  lq_inv(I1, Gjac, ws); c0_p256_fe_inv(I2, Gjac, ws);\n" ++
@@ -545,25 +615,42 @@ end HostParityAndBench
 #assert_std3 p256Scalarmult_correct
 #assert_std3 p256ScalarmultBytes_correct
 #assert_std3 p256EccMod_ok
+#assert_std3 LeanQbe.T.Examples.FiatCrypto.P256.p256Mul_ct_ok
+#assert_std3 LeanQbe.T.Examples.FiatCrypto.P256.p256Sqr_ct_ok
+#assert_std3 LeanQbe.T.Examples.FiatCrypto.P256.p256Add_ct_ok
+#assert_std3 LeanQbe.T.Examples.FiatCrypto.P256.p256Sub_ct_ok
+#assert_std3 LeanQbe.T.Examples.FiatCrypto.P256.p256Opp_ct_ok
+#assert_std3 LeanQbe.T.Examples.FiatCrypto.P256.p256Selectznz_ct_ok
 #assert_std3 p256EccMod_doitSafe
+#assert_std3 p256EccMod_ct_ok
+#assert_std3 p256EccCtEnv_only_mod_sigs
 #assert_std3 p256FeSqrN_ct_ok
 #assert_std3 p256FeInv_ct_ok
+#assert_std3 p256PointNeg_ct_ok
+#assert_std3 p256PointNeg_isCT
+#assert_std3 p256PointNeg_ct_noninterference
 #assert_std3 p256PointDouble_ct_ok
 #assert_std3 p256PointAdd_ct_ok
+#assert_std3 p256Scalarmult_ct_ok
 #assert_std3 p256Scalarmult_isCT
 #assert_std3 p256Scalarmult_ct_noninterference
+#assert_std3 p256ScalarmultBytes_ct_ok
+#assert_std3 p256ScalarmultBytes_isCT
+#assert_std3 p256ScalarmultBytes_ct_noninterference
+#assert_std3 p256ScalarmultBytes_functional_and_ct
+#assert_std3 p256Ecc_ct_mod_ok_witness
+#assert_std3 p256PointNeg_ct_nv
+#assert_std3 p256ScalarmultBytes_ct_nv
 #assert_std3 p256EccUnit
 #assert_std3 p256Scalarmult_callSpec
 #assert_std3 p256ScalarmultProc
-#assert_std3 p256Ecc_dual_spec
-#assert_std3 p256Ecc_dual_cross_arch_eq
-#assert_std3 p256Ecc_dual_doit_and_branchless
 #assert_std3 p256Ecc_ir_branchless_point_ops
 #assert_std3 p256Ecc_spec6At
 
 run_meta do
   for thm in [``p256EccVerified6Raw, ``p256EccVerified6,
       ``p256Ecc_fastinterp_eq_spec, ``p256Ecc_fastinterp_reject_invalid,
+      ``p256Ecc_dual_spec, ``p256Ecc_dual_cross_arch_eq, ``p256Ecc_dual_doit_and_branchless,
       ``LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP256Ecc.p256EccReal,
       ``LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP256Ecc.p256EccReal,
       ``LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP256Ecc.p256Ecc_x64_spec,
