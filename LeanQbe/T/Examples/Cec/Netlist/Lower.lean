@@ -335,8 +335,10 @@ constant-active or match the module's ungated root clock"
 
 /-- Core raw elaboration parameterized by blackbox-oracle lifting and multi-clock mode.
 When `allowBlackboxOracle = false`, any `.blackbox` instance with a connected output net is
-rejected (eliminating silent-`false` default outputs). When `allowMultiClock = false`, flops
-with distinct `rootClock`s are rejected. -/
+rejected (eliminating silent-`false` default outputs); when `allowBlackboxOracle = true`, any
+`.blackbox` output net colliding with a module primary input or another blackbox output in `piIds`
+is rejected. When `allowMultiClock = false`, flops with distinct `(rootClock, polarity)` clock
+domains (including mixed `posedge` + `negedge` on the same `rootClock`) are rejected. -/
 def buildRawElabCore (m : NetlistModule) (lib : CellLib)
     (allowBlackboxOracle : Bool := false) (allowMultiClock : Bool := false) :
     Except String (ElabNetlist × ClockTraceReport) := do
@@ -346,7 +348,7 @@ def buildRawElabCore (m : NetlistModule) (lib : CellLib)
   let drvMap ← buildTraceDriverMap m lib
   let report ← traceModuleClocks m lib
   if !allowMultiClock then
-    checkSingleRootClock report
+    checkSingleClockDomain report
   let (piIds0, poSigs, st0) ← collectModulePorts m decls {}
   let mut piIds := piIds0
   let mut st := st0
@@ -447,7 +449,10 @@ def buildRawElabCore (m : NetlistModule) (lib : CellLib)
               if allowBlackboxOracle then
                 let (oid, st') := st.internBit outNb
                 st := st'
-                if !piIds.contains oid then
+                if piIds.contains oid then
+                  .error s!"blackbox `{inst.instName}` `.{p.name}[{b}]` collides with \
+primary input or another blackbox output `{outNb.name}[{outNb.bit}]`"
+                else
                   piIds := piIds.push oid
               else
                 .error s!"blackbox `{inst.instName}` (`{inst.cellType}`) drives connected \
@@ -545,12 +550,14 @@ blackbox outputs (use RModule blackbox composition or oracle-PI lifting)"
      , blackboxes := blackboxes.toList }, report)
 
 /-- Elaborate raw netlist data before the final structural well-formedness check
-(rejecting connected `.blackbox` outputs and distinct multi-clock root clocks). -/
+(rejecting connected `.blackbox` outputs and multi-clock-domain `(rootClock, polarity)` mixes). -/
 def buildRawElab (m : NetlistModule) (lib : CellLib) :
     Except String (ElabNetlist × ClockTraceReport) :=
   buildRawElabCore m lib false false
 
-/-- Elaborate a module lifting connected `.blackbox` outputs to explicit oracle PIs in `piIds`. -/
+/-- Elaborate a single-clock-domain module lifting connected `.blackbox` outputs to fresh,
+non-colliding oracle PIs in `piIds` (rejecting collisions with module primary inputs or other
+blackbox outputs). -/
 def elaborateModuleWithBlackboxOracle (m : NetlistModule) (lib : CellLib) :
     Except String (ElabNetlist × ClockTraceReport) :=
   match buildRawElabCore m lib true false with
@@ -570,8 +577,9 @@ def elaborateModuleMultiClock (m : NetlistModule) (lib : CellLib)
     if checkElabWfFast nl && checkAllNetsDrivenFast nl then .ok (nl, report)
     else .error s!"netlist `{m.name}` failed structural well-formedness check"
 
-/-- Elaborate a structural Verilog `NetlistModule` against `lib` into a verified,
-topologically sorted `ElabNetlist` plus `ClockTraceReport` in linear `O(N)` time. -/
+/-- Elaborate a single-clock-domain structural Verilog `NetlistModule` against `lib` into a
+verified, topologically sorted `ElabNetlist` plus `ClockTraceReport` in linear `O(N)` time
+(enforcing `checkSingleClockDomain` so mixed `posedge`/`negedge` flops cannot collapse). -/
 def elaborateModule (m : NetlistModule) (lib : CellLib) :
     Except String (ElabNetlist × ClockTraceReport) :=
   match buildRawElab m lib with
@@ -696,8 +704,9 @@ def toSeqCircuit (lc : LoweredCircuit) : SeqCircuit where
 
 end LoweredCircuit
 
-/-- Elaborate, trace clocks/resets, topologically sort, and lower a parsed module `m`
-under cell library `lib` into a `LoweredCircuit` in linear `O(N)` time. -/
+/-- Elaborate, trace clocks/resets, enforce a single `(rootClock, polarity)` clock domain,
+topologically sort, and lower a parsed module `m` under cell library `lib` into a
+`LoweredCircuit` in linear `O(N)` time. -/
 def lowerNetlist (m : NetlistModule) (lib : CellLib) : Except String LoweredCircuit := do
   let (nl, report) ← elaborateModule m lib
   let (aig, nextLits, outLits) ← lowerElabToAigFast nl
@@ -1155,6 +1164,112 @@ theorem lowerNetlist_allNetsDriven {m : NetlistModule} {lib : CellLib} {lc : Low
       rcases res with ⟨aig, nextLits, outLits⟩
       subst h
       exact hd
+
+private theorem except_bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}
+    (h : (x >>= f) = .ok b) : ∃ a, x = .ok a ∧ f a = .ok b := by
+  cases x with
+  | error _ => simp [bind, Except.bind] at h
+  | ok a => exact ⟨a, rfl, h⟩
+
+private theorem buildRawElabCore_trace_and_domain {m : NetlistModule} {lib : CellLib}
+    {allowBB : Bool} {nl : ElabNetlist} {report : ClockTraceReport}
+    (h : buildRawElabCore m lib allowBB false = .ok (nl, report)) :
+    traceModuleClocks m lib = .ok report ∧ checkSingleClockDomain report = .ok () := by
+  unfold buildRawElabCore at h
+  by_cases hbb : m.isBlackbox = true
+  · simp [hbb, bind, Except.bind] at h
+  · simp only [hbb, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, bind, Except.bind] at h
+    cases h1 : validateModuleDecls m with
+    | error _ => simp [h1] at h
+    | ok decls =>
+      simp only [h1] at h
+      cases h2 : buildTraceDriverMap m lib with
+      | error _ => simp [h2] at h
+      | ok drvMap =>
+        simp only [h2] at h
+        cases h3 : traceModuleClocks m lib with
+        | error _ => simp [h3] at h
+        | ok rpt =>
+          simp only [h3, Bool.not_false, ↓reduceIte] at h
+          cases hDom : checkSingleClockDomain rpt with
+          | error _ => simp [hDom] at h
+          | ok u =>
+            simp only [hDom] at h
+            cases h4 : collectModulePorts m decls {} with
+            | error _ => simp [h4] at h
+            | ok ports =>
+              simp only [h4] at h
+              obtain ⟨_, _, h⟩ := except_bind_ok (f := fun _ => _) h
+              obtain ⟨_, _, h⟩ := except_bind_ok (f := fun _ => _) h
+              obtain ⟨_, _, h⟩ := except_bind_ok (f := fun _ => _) h
+              obtain ⟨_, _, h⟩ := except_bind_ok (f := fun _ => _) h
+              obtain ⟨_, _, h⟩ := except_bind_ok (f := fun _ => _) h
+              simp only [Except.ok.injEq, Prod.mk.injEq] at h
+              rcases h with ⟨_, rfl⟩
+              exact ⟨rfl, hDom⟩
+
+/-- Whenever `checkSingleClockDomain report = .ok ()`, every pair of traced flops in
+`report.flops` shares the exact same `(rootClock, polarity)` clock domain. -/
+theorem checkSingleClockDomain_pairwise {report : ClockTraceReport}
+    (h : checkSingleClockDomain report = .ok ()) :
+    ∀ f₁ ∈ report.flops, ∀ f₂ ∈ report.flops,
+      f₁.rootClock = f₂.rootClock ∧ f₁.polarity = f₂.polarity := by
+  unfold checkSingleClockDomain at h
+  cases hFl : report.flops with
+  | nil => intro _ hf; cases hf
+  | cons f0 rest =>
+    rw [hFl] at h
+    dsimp only at h
+    cases hFind : rest.find? (fun f => f.rootClock != f0.rootClock || f.polarity != f0.polarity)
+      with
+    | some fBad => rw [hFind] at h; cases h
+    | none =>
+      have hEq0 : ∀ f ∈ f0 :: rest, f.rootClock = f0.rootClock ∧ f.polarity = f0.polarity := by
+        intro f hf
+        rcases List.mem_cons.mp hf with rfl | hRest
+        · exact ⟨rfl, rfl⟩
+        · have hFalse := List.find?_eq_none.mp hFind f hRest
+          simp only [Bool.or_eq_true, bne_iff_ne, not_or, Decidable.not_not] at hFalse
+          exact hFalse
+      intro f₁ hf₁ f₂ hf₂
+      obtain ⟨r1, p1⟩ := hEq0 f₁ hf₁
+      obtain ⟨r2, p2⟩ := hEq0 f₂ hf₂
+      exact ⟨r1.trans r2.symm, p1.trans p2.symm⟩
+
+/-- Every module accepted by `elaborateModule` produces `traceModuleClocks m lib = .ok report`
+satisfying `checkSingleClockDomain report = .ok ()` (`<= std3`). -/
+theorem elaborateModule_singleClockDomain {m : NetlistModule} {lib : CellLib}
+    {nl : ElabNetlist} {report : ClockTraceReport}
+    (h : elaborateModule m lib = .ok (nl, report)) :
+    traceModuleClocks m lib = .ok report ∧ checkSingleClockDomain report = .ok () := by
+  unfold elaborateModule buildRawElab at h
+  cases hraw : buildRawElabCore m lib false false with
+  | error _ => simp [hraw] at h
+  | ok p =>
+    simp only [hraw] at h
+    split at h
+    · simp only [Except.ok.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩
+      exact buildRawElabCore_trace_and_domain hraw
+    · simp at h
+
+/-- Every module accepted by `lowerNetlist` satisfies `checkSingleClockDomain` (no mixed
+`posedge` + `negedge` or multi-root clock collapse, `<= std3`). -/
+theorem lowerNetlist_singleClockDomain {m : NetlistModule} {lib : CellLib} {lc : LoweredCircuit}
+    (h : lowerNetlist m lib = .ok lc) : checkSingleClockDomain lc.trace = .ok () := by
+  unfold lowerNetlist at h
+  cases helab : elaborateModule m lib with
+  | error _ => simp [helab, bind, Except.bind] at h
+  | ok er =>
+    simp only [helab, bind, Except.bind] at h
+    have hDom := (elaborateModule_singleClockDomain helab).2
+    cases hlow : lowerElabToAigFast er.1 with
+    | error _ => simp [hlow] at h
+    | ok res =>
+      simp only [hlow, Except.ok.injEq] at h
+      rcases res with ⟨aig, nextLits, outLits⟩
+      subst h
+      exact hDom
 
 private theorem elaborateModuleMultiClock_wf {m : NetlistModule} {lib : CellLib}
     {allowBB : Bool} {nl : ElabNetlist} {report : ClockTraceReport}
