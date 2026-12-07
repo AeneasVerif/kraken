@@ -1059,13 +1059,11 @@ public theorem checkVal_static_invs {env : RcModEnv} {ctx ctx' : RcCtx} {x : Nat
       exact ⟨ctxStaticInv_bindOwned hs hfr ty false false false,
         fun id hid => get?_isSome_put _ _ id hid⟩
   | box _ y =>
-    simp only [checkVal, bind, Except.bind, pure, Except.pure] at hcv
-    cases hcl : ctx.checkLive y with
-    | error _ => rw [hcl] at hcv; cases hcv
-    | ok _ =>
-      rw [hcl] at hcv; cases hcv
-      exact ⟨ctxStaticInv_bindOwned hs hfr ty true false false,
-        fun id hid => get?_isSome_put _ _ id hid⟩
+    simp only [checkVal, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hcv
+    repeat (split at hcv <;> try (cases hcv; done))
+    cases hcv
+    exact ⟨ctxStaticInv_bindOwned hs hfr ty _ false false,
+      fun id hid => get?_isSome_put _ _ id hid⟩
   | isShared y =>
     simp only [checkVal, bind, Except.bind, pure, Except.pure] at hcv
     cases hcl : ctx.checkLive y with
