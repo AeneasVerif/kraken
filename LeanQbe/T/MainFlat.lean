@@ -244,6 +244,116 @@ def lateTailCleanFlatWith
 def lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   lateTailCleanFlatWith none as tf
 
+/-- Synthesize `(p1, p2)` `CrossPlan`s alongside `OptFlatPathCond.pathCondOptFlat as tf`. -/
+def synthesizePathCondCrossFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
+    (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan) × TFlat rs :=
+  if CondThreadOpt.tflatHasGroup tf then
+    let p1 := CondThreadOpt.planCrossOpt as tf
+    let t1 := OptFlatPathCond.crossWithPlanFlat as p1 tf
+    let p2 := CondThreadOpt.planCrossOpt as t1
+    ((p1, p2), OptFlatPathCond.crossWithPlanFlat as p2 t1)
+  else
+    ((.leaf, .leaf), OptFlatPathCond.pathCondCoreFlat as tf)
+
+/-- Synthesize optional `(p3, p4)` `CrossPlan`s during `lateTailCleanFlatWithCfg`, returning
+`(p34?, tfClean)` matching `lateTailCleanFlatWithCfg cfg none as tf` verbatim. -/
+def lateTailCleanSynthesizeCrossFlatWithCfg (cfg : OptConfig)
+    (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
+    Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan) × TFlat rs :=
+  let loops := tflatLoops tf
+  if loops > 0 || tflatSize tf ≥ cfg.lateTailMinSize then
+    let tf1 := if cfg.gvn then OptFlatValue.gvnFlat as tf else tf
+    let tf2 := if cfg.memLoad then OptFlatMem.memLoadFlat as tf1 else tf1
+    let tf3 :=
+      if cfg.licm && (!cfg.skipLeafLoopPasses || hasAnyGroup tf) then
+        OptFlatLoop.licmPureFlat as tf2
+      else tf2
+    let tf4 := OptFlatValue.foldFlat as tf3
+    let pc :=
+      if cfg.pathCond && loops > 0 && tflatSize tf ≥ cfg.pathCondMinSize then
+        let r := synthesizePathCondCrossFlat as tf4
+        (some r.1, OptFlatValue.foldFlat as r.2)
+      else
+        (none, tf4)
+    let tf6 :=
+      if cfg.dceP then
+        let rds := if cfg.skipLeafLoopPasses && !hasAnyGroup tf then 0 else cfg.dcePRounds
+        OptFlatCfg.dcePWithFlat true false rds as pc.2
+      else pc.2
+    (pc.1, tf6)
+  else (none, tf)
+
+/-- Pre-`condThread` prefix (`legalFlat` through `loopRotateFlat`) of `midStageFlatCore cfg lt`,
+exported directly for `SegCertOracleCommon.preEvalOneOracleFn` so oracle `CrossPlan` synthesis
+never drifts from `midStageFlatCore`. -/
+def midStagePreCrossFlat (cfg : OptConfig) (lt : LegalTarget) (ef : TFlatFn) :
+    TFlat (lt.legalSig ef.rs) :=
+  let as' := lt.legalSig ef.as
+  let tf0 := legalFlat lt (as := ef.as) ef.body
+  if !cfg.enableLate then tf0
+  else
+    let tf1a := OptFlatValue.canonFlat as' (OptFlatValue.foldFlat as' tf0)
+    let tf1b := if cfg.divConst then OptFlatMem.divConstFlat as' tf1a else tf1a
+    let tf1 := OptFlatValue.copyFlat as' tf1b
+    let tf2a := if cfg.memLoad then OptFlatMem.memLoadFlat as' tf1 else tf1
+    let tf2g := if cfg.loadGather then OptFlatLoadGather.loadGatherFlat as' tf2a else tf2a
+    let tf2b := if cfg.gvn then OptFlatValue.gvnFlat as' tf2g else tf2g
+    let tf2c := if cfg.assumeBits then OptFlatMem.assumeBitsFlat as' tf2b else tf2b
+    let tf2 := OptFlatValue.foldFlat as' tf2c
+    let tf3a := if cfg.ifOpt then OptFlatCfg.ifOptFlat true as' tf2 else tf2
+    let tf3b := if cfg.simplifyGroup then simplifyGroupFastFlat as' tf3a else tf3a
+    let tf3c := if cfg.assumeElim then assumeElimFlat tf3b else tf3b
+    let tf3d := if cfg.deadLoadElim then OptFlatCfg.deadLoadElimFlat as' tf3c else tf3c
+    let tf3e := OptFlatValue.foldFlat as' tf3d
+    let tf3ec :=
+      if cfg.copyWiden && (!cfg.skipLeafLoopPasses || hasAnyGroup tf3e) then
+        TFlat.copyWidenWith { useVec16 := lt.keepsPacked v4i32 } tf3e
+      else tf3e
+    let tf3f := if cfg.addrRange then addrRangeOptFlatWith lt.foldAddrDisp as' tf3ec else tf3ec
+    let tf3 := if cfg.gvn then OptFlatValue.gvnFlat as' tf3f else tf3f
+    let tf4a :=
+      if cfg.licm && (!cfg.skipLeafLoopPasses || hasAnyGroup tf3) then licmFlat as' tf3 else tf3
+    let tf4b := dcePFlatCfg cfg as' tf4a
+    if cfg.loopRotate && (!cfg.skipLeafLoopPasses || 0 < tflatLoops tf4b) then
+      loopRotateFlat as' tf4b
+    else tf4b
+
+/-- Complete `midStageFlatCore cfg lt` from `tf4 = midStagePreCrossFlat cfg lt ef`, optionally
+synthesizing packed `CrossPlan` `crossData` when `emitCross` holds without re-running the
+pre-`condThread` pipeline when `emitCross = false`. -/
+def midStageSynthesizeCrossFlat (cfg : OptConfig) (lt : LegalTarget) (emitCross : Bool)
+    (ef : TFlatFn) (tf4 : TFlat (lt.legalSig ef.rs)) : TFlatFn × List Nat :=
+  let as' := lt.legalSig ef.as
+  let rs' := lt.legalSig ef.rs
+  if !cfg.enableLate then
+    (⟨ef.name, as', rs', tf4⟩, [])
+  else if emitCross && cfg.condThread && CondThreadOpt.tflatHasGroup tf4 then
+    let p1 := CondThreadOpt.planCrossOpt as' tf4
+    let t1 := OptFlatPathCond.crossWithPlanFlat as' p1 tf4
+    let p2 := CondThreadOpt.planCrossOpt as' t1
+    let tf5a := condThreadPassFlat as' (OptFlatPathCond.crossWithPlanFlat as' p2 t1)
+    let tf5b := OptFlatValue.foldFlat as' tf5a
+    let tf5c := dcePFlatCfg cfg as' tf5b
+    let tf5d :=
+      if cfg.tailDup && (!cfg.skipLeafLoopPasses || hasAnyGroup tf5c) then
+        tailDupFlat as' tf5c
+      else tf5c
+    let clean := lateTailCleanSynthesizeCrossFlatWithCfg cfg as' tf5d
+    let tf5 := if cfg.mergeRets then mergeRetsFlat clean.2 else clean.2
+    let packed := 6 :: CondThreadOpt.packCrossBytes (CondThreadOpt.encodeCrossPlans p1 p2 clean.1)
+    (⟨ef.name, as', rs', tf5⟩, packed)
+  else
+    let tf5a := if cfg.condThread then condThreadLateOptFlatWith none as' tf4 else tf4
+    let tf5b := OptFlatValue.foldFlat as' tf5a
+    let tf5c := dcePFlatCfg cfg as' tf5b
+    let tf5d :=
+      if cfg.tailDup && (!cfg.skipLeafLoopPasses || hasAnyGroup tf5c) then
+        tailDupFlat as' tf5c
+      else tf5c
+    let tf5e := lateTailCleanFlatWithCfg cfg none as' tf5d
+    let tf5 := if cfg.mergeRets then mergeRetsFlat tf5e else tf5e
+    (⟨ef.name, as', rs', tf5⟩, [])
+
 /-- Config- and plan-parameterized post-`earlyOpt` first-order mid-end mirror of
 `Fn.midStageWithCfg cfg lt p12? p34?`. -/
 def midStageFlatCore (cfg : OptConfig) (lt : LegalTarget)
