@@ -465,19 +465,30 @@ local macro "c0_mod_bundle" okId:ident execId:ident : command =>
 
 c0_mod_bundle c0_ok c0_exec40
 
-/-! ## 4. Negative Guard Rejection Witnesses & Axiom Hygiene Audit -/
+/-! ## 4. Guard Witnesses (Multi-Block / Post-`jnz` Groups) & Axiom Hygiene Audit -/
 
-theorem neg_bug_a : (TFlat0.group [([], .hlt), ([], .hlt)] .hlt).singleBlockGroups = false := by
+theorem pos_multi_block_group_guards :
+    ({ fns := [TFlatFn0.mk 0 [.b64] [.b64]
+         (.group [([.b64], .ret [.var 0]), ([.b64], .ret [.var 0])] (.jump 0 [.var 0]))],
+       externs := [], exits := [] } : TFlatModule0).okGuardsFull = true := by
   t_kernel_rfl
 theorem neg_bug_b :
     (TFlat0.let1 (.un .neg .bool) [.immBool true] (.ret [.var 0])).noNegBool = false := by
   t_kernel_rfl
-theorem neg_bug_c :
-    (TFlat0.jnz (.immBool true) (.group [] (.ret [])) (.ret [])).noGroupAfterJnz = false := by
+theorem pos_group_after_jnz_guards :
+    ({ fns := [TFlatFn0.mk 0 [.bool, .b64] [.b64]
+         (.jnz (.var 1)
+           (.group [([.b64], .ret [.var 0]), ([.b64], .ret [.var 0])] (.jump 1 [.var 0]))
+           (.ret [.var 0]))],
+       externs := [], exits := [] } : TFlatModule0).okGuardsFull = true := by
   t_kernel_rfl
 theorem pos_dummy_add_guards : dummyAddMod0.okGuardsFull = true := by t_kernel_rfl
 theorem pos_dummy_loop_guards : dummyLoopMod0.okGuardsFull = true := by t_kernel_rfl
-theorem neg_dummy_call_tail_guards : dummyCallTailMod0.okGuardsFull = false := by t_kernel_rfl
+theorem pos_dummy_call_tail_guards : dummyCallTailMod0.okGuardsFull = true := by t_kernel_rfl
+theorem neg_neg_bool_guards :
+    ({ fns := [TFlatFn0.mk 0 [] [.bool] (.let1 (.un .neg .bool) [.immBool true] (.ret [.var 0]))],
+       externs := [], exits := [] } : TFlatModule0).okGuardsFull = false := by
+  t_kernel_rfl
 
 #print axioms compileFn0_fnSpec
 #print axioms compileModuleLoop0_sound

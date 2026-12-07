@@ -205,12 +205,271 @@ public theorem hArrayPrimExtWp_retTy {op : String} {ws : List Word}
     HArrayPrimExtWp op ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
   ret_ty
 
+private theorem hStringPosOpRet {op : BitVec 64} {rw : Nat} {ws wi we : Word}
+    {retTy : LcTy} (hw : retTy.width = rw) {K : HPost} {X : HXPost} {σ : HState}
+    (hwp : match ws.toBV64?, wi.toBV64?, we.toBV64? with
+      | some s, some idxV, some endV =>
+        ∃ (k : Nat) (hk : k < σ.objs.length),
+          let sObj := σ.objs[k]'hk
+          let objs := σ.objs.eraseIdx k
+          sObj.addr = s ∧ StrCanon sObj ∧
+          (∀ o ∈ objs, o.Wf) ∧
+          let bs := strPayload sObj
+          if op = 3#64 then
+            let range := strPosExtractRange bs idxV endV
+            let b := range.1
+            let e := range.2
+            let sub := if b < e then (bs.take e).drop b else []
+            let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
+            canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
+            ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+              st'.rem ≤ σ.st.rem →
+              let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
+              StrCanon rObj →
+              K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+          else if op = 1#64 ∧ ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64) then
+            let nextK (newLimbs : List (BitVec 64)) : Prop :=
+              if 33554429 < newLimbs.length then X panicCapCode σ
+              else
+                canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+                ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+                  st'.rem ≤ σ.st.rem →
+                  let rObj := mkMpzObj r 1#32 newLimbs
+                  MpzCanon rObj →
+                  K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+            if (idxV &&& 1#64) = 0#64 then
+              ∃ iObj ∈ objs, iObj.addr = idxV ∧ MpzCanon iObj ∧
+                nextK (mpzLimbsSucc (iObj.limbs.take iObj.arrSize))
+            else
+              nextK [0x8000000000000000#64]
+          else
+            K ⟨.bits rw, (strPosOpVal op bs idxV endV).setWidth rw⟩ σ
+      | _, _, _ => False) :
+    match ws.toBV64?, wi.toBV64?, we.toBV64? with
+    | some s, some idxV, some endV =>
+      ∃ (k : Nat) (hk : k < σ.objs.length),
+        let sObj := σ.objs[k]'hk
+        let objs := σ.objs.eraseIdx k
+        sObj.addr = s ∧ StrCanon sObj ∧
+        (∀ o ∈ objs, o.Wf) ∧
+        let bs := strPayload sObj
+        if op = 3#64 then
+          let range := strPosExtractRange bs idxV endV
+          let b := range.1
+          let e := range.2
+          let sub := if b < e then (bs.take e).drop b else []
+          let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
+          canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
+          ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+            st'.rem ≤ σ.st.rem →
+            let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
+            StrCanon rObj →
+            (Ty.bits rw = retTy.toTTy ∧
+              K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs })
+        else if op = 1#64 ∧ ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64) then
+          let nextK (newLimbs : List (BitVec 64)) : Prop :=
+            if 33554429 < newLimbs.length then X panicCapCode σ
+            else
+              canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+              ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+                st'.rem ≤ σ.st.rem →
+                let rObj := mkMpzObj r 1#32 newLimbs
+                MpzCanon rObj →
+                (Ty.bits rw = retTy.toTTy ∧
+                  K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs })
+          if (idxV &&& 1#64) = 0#64 then
+            ∃ iObj ∈ objs, iObj.addr = idxV ∧ MpzCanon iObj ∧
+              nextK (mpzLimbsSucc (iObj.limbs.take iObj.arrSize))
+          else
+            nextK [0x8000000000000000#64]
+        else
+          Ty.bits rw = retTy.toTTy ∧
+            K ⟨.bits rw, (strPosOpVal op bs idxV endV).setWidth rw⟩ σ
+    | _, _, _ => False := by
+  have heq : Ty.bits rw = retTy.toTTy := congrArg Ty.bits hw.symm
+  cases hws : ws.toBV64? with
+  | none => simp [hws] at hwp
+  | some _ =>
+    cases hwi : wi.toBV64? with
+    | none => simp [hws, hwi] at hwp
+    | some idxV =>
+      cases hwe : we.toBV64? with
+      | none => simp [hws, hwi, hwe] at hwp
+      | some _ =>
+      simp [hws, hwi, hwe] at hwp ⊢
+      rcases hwp with ⟨k, hk, h1, h2, h3, hbody⟩
+      refine ⟨k, hk, h1, h2, h3, ?_⟩
+      try dsimp only at hbody ⊢
+      by_cases hop3 : op = 3#64
+      · rw [ite_eq_left hop3] at hbody ⊢
+        exact ⟨hbody.1, fun r st' hr0 hr8 hpm hrem hcan =>
+          ⟨heq, hbody.2 r st' hr0 hr8 hpm hrem hcan⟩⟩
+      · rw [ite_eq_right hop3] at hbody ⊢
+        by_cases hop1 : op = 1#64 ∧ ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64)
+        · rw [ite_eq_left hop1] at hbody ⊢
+          have hnext : ∀ newLimbs : List (BitVec 64),
+              (if 33554429 < newLimbs.length then X panicCapCode σ
+               else canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+                 ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+                   st'.rem ≤ σ.st.rem →
+                   let rObj := mkMpzObj r 1#32 newLimbs
+                   MpzCanon rObj →
+                   K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }) →
+              (if 33554429 < newLimbs.length then X panicCapCode σ
+               else canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+                 ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st →
+                   st'.rem ≤ σ.st.rem →
+                   let rObj := mkMpzObj r 1#32 newLimbs
+                   MpzCanon rObj →
+                   Ty.bits rw = retTy.toTTy ∧
+                     K ⟨.bits rw, r.setWidth rw⟩
+                       { σ with st := st', objs := rObj :: σ.objs }) := by
+            intro newLimbs hb
+            by_cases hbig : 33554429 < newLimbs.length
+            · rw [ite_eq_left hbig] at hb ⊢; exact hb
+            · rw [ite_eq_right hbig] at hb ⊢
+              exact ⟨hb.1, fun r st' hr0 hr8 hpm hrem hcan =>
+                ⟨heq, hb.2 r st' hr0 hr8 hpm hrem hcan⟩⟩
+          by_cases hev : (idxV &&& 1#64) = 0#64
+          · rw [ite_eq_left hev] at hbody ⊢
+            rcases hbody with ⟨iObj, hi1, hi2, hi3, hi4⟩
+            exact ⟨iObj, hi1, hi2, hi3, hnext _ hi4⟩
+          · rw [ite_eq_right hev] at hbody ⊢
+            exact ⟨hbody.1, fun r st' hr0 hr8 hpm hrem hcan =>
+              ⟨heq, hbody.2 r st' hr0 hr8 hpm hrem hcan⟩⟩
+        · rw [ite_eq_right hop1] at hbody ⊢
+          exact ⟨heq, hbody⟩
+
 public theorem hStringPrimExtWp_retTy {parts : List String} {ws : List Word}
     {retTy : LcTy} {K : HPost} {X : HXPost} {σ : HState}
     (hp : isPhase1StringPrim parts ws.length retTy = true)
     (hwp : HStringPrimExtWp parts ws K X σ) :
     HStringPrimExtWp parts ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
-  ret_ty
+  by_cases h1 : parts = ["toListImpl"] ∨ parts = ["data"]
+  · rcases h1 with rfl | rfl <;> (
+      rcases ws with _ | ⟨w0, _ | _⟩ <;> try exact False.elim hwp
+      have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
+      have heq : Ty.bits 64 = retTy.toTTy := congrArg Ty.bits hw64.symm
+      simp only [HStringPrimExtWp] at hwp ⊢
+      cases hw0 : w0.toBV64? <;> simp [hw0] at hwp ⊢
+      rcases hwp with ⟨sObj, hso, hsa, hsc, hwf, hrc, hmem, hk⟩
+      exact ⟨sObj, hso, hsa, hsc, hwf, hrc, hmem,
+        fun res st' resObjs objs' h1 h2 h3 h4 =>
+          ⟨heq, hk res st' resObjs objs' h1 h2 h3 h4⟩⟩)
+  by_cases h2 : parts = ["ofList"] ∨ parts = ["mk"]
+  · rcases h2 with rfl | rfl <;> (
+      rcases ws with _ | ⟨w0, _ | _⟩ <;> try exact False.elim hwp
+      have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
+      have heq : Ty.bits 64 = retTy.toTTy := congrArg Ty.bits hw64.symm
+      simp only [HStringPrimExtWp] at hwp ⊢
+      cases hw0 : w0.toBV64? <;> simp [hw0] at hwp ⊢
+      rcases hwp with ⟨cps, hl, hwf, hrc, hrest⟩
+      refine ⟨cps, hl, hwf, hrc, ?_⟩
+      try dsimp only at hrest ⊢
+      by_cases hcap : strMaxCap ≤ (utf8EncodeList cps).length
+      · rw [ite_eq_left hcap] at hrest ⊢; exact hrest
+      · rw [ite_eq_right hcap] at hrest ⊢
+        exact ⟨hrest.1, fun r st' objs' h1 h2 h3 h4 h5 h6 =>
+          ⟨heq, hrest.2 r st' objs' h1 h2 h3 h4 h5 h6⟩⟩)
+  by_cases h3 : parts = ["push"]
+  · subst h3
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim hwp
+    have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
+    have heq : Ty.bits 64 = retTy.toTTy := congrArg Ty.bits hw64.symm
+    simp only [HStringPrimExtWp] at hwp ⊢
+    cases hw0 : w0.toBV64? with
+    | none => simp [hw0] at hwp
+    | some _ =>
+      cases hw1 : w1.toBits? 32 with
+      | none => simp [hw0, hw1] at hwp
+      | some c =>
+        simp [hw0, hw1] at hwp ⊢
+        rcases hwp with ⟨k, hk, ha, hc, hrest⟩
+        refine ⟨k, hk, ha, hc, ?_⟩
+        try dsimp only at hrest ⊢
+        by_cases hcap :
+            strMaxCap ≤ (strPayload σ.objs[k]).length + (utf8EncodeBytes c.toNat).length
+        · rw [ite_eq_left hcap] at hrest ⊢; exact hrest
+        · rw [ite_eq_right hcap] at hrest ⊢
+          exact ⟨hrest.1, fun r st' h1 h2 h3 h4 h5 h6 =>
+            ⟨heq, hrest.2 r st' h1 h2 h3 h4 h5 h6⟩⟩
+  by_cases h4 : parts = ["compare"]
+  · subst h4
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim hwp
+    have hw8 : retTy.width = 8 := beq_iff_eq.mp hp
+    have heq : Ty.bits 8 = retTy.toTTy := congrArg Ty.bits hw8.symm
+    simp only [HStringPrimExtWp] at hwp ⊢
+    cases hw0 : w0.toBV64? with
+    | none => simp [hw0] at hwp
+    | some bv0 =>
+      cases hw1 : w1.toBV64? with
+      | none => simp [hw0, hw1] at hwp
+      | some bv1 =>
+        simp [hw0, hw1] at hwp ⊢
+        by_cases hsq : bv0 = bv1
+        · rw [ite_eq_left hsq] at hwp ⊢; exact ⟨heq, hwp⟩
+        · rw [ite_eq_right hsq] at hwp ⊢
+          rcases hwp with ⟨s1, hs1, ha1, hc1, s2, hs2, ha2, hc2, hk⟩
+          exact ⟨s1, hs1, ha1, hc1, s2, hs2, ha2, hc2, ⟨heq, hk⟩⟩
+  by_cases h5 : parts = ["Pos", "Raw", "get"] ∨ parts = ["Pos", "Raw", "get!"] ∨
+      parts = ["get"] ∨ parts = ["get!"] ∨ parts = ["Internal", "get"]
+  · rcases h5 with rfl | rfl | rfl | rfl | rfl <;> (
+      rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim hwp
+      exact hStringPosOpRet (beq_iff_eq.mp hp) hwp)
+  by_cases h6 :
+      parts = ["Pos", "Raw", "get'"] ∨ parts = ["get'"] ∨ parts = ["decodeChar"]
+  · rcases h6 with rfl | rfl | rfl <;> (
+      rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
+      exact hStringPosOpRet (beq_iff_eq.mp hp) hwp)
+  by_cases h7 : parts = ["Pos", "Raw", "next"] ∨ parts = ["next"] ∨ parts = ["Internal", "next"]
+  · rcases h7 with rfl | rfl | rfl <;> (
+      rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim hwp
+      exact hStringPosOpRet (beq_iff_eq.mp hp) hwp)
+  by_cases h8 : parts = ["Pos", "Raw", "next'"] ∨ parts = ["Pos", "next"]
+  · rcases h8 with rfl | rfl <;> (
+      rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
+      exact hStringPosOpRet (beq_iff_eq.mp hp) hwp)
+  by_cases h9 :
+      parts = ["Pos", "Raw", "atEnd"] ∨ parts = ["atEnd"] ∨ parts = ["Internal", "atEnd"]
+  · rcases h9 with rfl | rfl | rfl <;> (
+      rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim hwp
+      exact hStringPosOpRet (beq_iff_eq.mp hp) hwp)
+  by_cases h10 : parts = ["Pos", "Raw", "isValid"]
+  · subst h10
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim hwp
+    exact hStringPosOpRet (beq_iff_eq.mp hp) hwp
+  by_cases h11 :
+      parts = ["Pos", "Raw", "extract"] ∨ parts = ["extract"] ∨ parts = ["Internal", "extract"]
+  · rcases h11 with rfl | rfl | rfl <;> (
+      rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
+      exact hStringPosOpRet (beq_iff_eq.mp hp) hwp)
+  by_cases h12 : parts = ["getUTF8Byte"] ∨ parts = ["getUtf8Byte"] ∨
+      parts = ["Internal", "getUTF8Byte"]
+  · rcases h12 with rfl | rfl | rfl <;> (
+      rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
+      exact hStringPosOpRet (beq_iff_eq.mp hp) hwp)
+  rcases parts with _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, _ | _⟩⟩⟩
+  · simp [isPhase1StringPrim] at hp
+  · simp only [List.cons.injEq, and_true, not_or] at h1 h2 h3 h4 h5 h6 h7 h9 h11 h12
+    simp [HStringPrimExtWp, h1, h2, h3, h4,
+      h5.2.2, h6.2, h7.2.1, h9.2.1, h11.2.1, h12] at hwp
+  · simp only [List.cons.injEq, and_true, not_or, not_and] at h5 h7 h8 h9 h11 h12
+    by_cases hi : p1 = "Internal"
+    · subst hi
+      simp [HStringPrimExtWp, h5.2.2.2.2 rfl, h7.2.2 rfl,
+        h9.2.2 rfl, h11.2.2 rfl, h12.2.2 rfl] at hwp
+    · by_cases hpos : p1 = "Pos"
+      · subst hpos; simp [HStringPrimExtWp, h8.2 rfl] at hwp
+      · simp [HStringPrimExtWp, hi, hpos] at hwp
+  · simp only [List.cons.injEq, and_true, not_or, not_and] at h5 h6 h7 h8 h9 h10 h11
+    by_cases hpr : p1 = "Pos" ∧ p2 = "Raw"
+    · rcases hpr with ⟨rfl, rfl⟩
+      simp [HStringPrimExtWp, h5.1 rfl rfl, h5.2.1 rfl rfl, h6.1 rfl rfl, h7.1 rfl rfl,
+        h8.1 rfl rfl, h9.1 rfl rfl, h10 rfl rfl, h11.1 rfl rfl] at hwp
+    · by_cases hp1 : p1 = "Pos"
+      · subst hp1; simp [HStringPrimExtWp, not_and.mp hpr rfl] at hwp
+      · simp [HStringPrimExtWp, hp1] at hwp
+  · simp [HStringPrimExtWp] at hwp
 
 /-! ## 3. Unified `hPrim_wp_retTy` -/
 
@@ -338,10 +597,38 @@ public theorem hPrim_wp_retTy {rt : BitVec 64} {name : String} {ws : List Word} 
             unfold isPhase1Prim at hp; unfold HPrim.wp at hwp ⊢
             rw [hsp] at hp hwp ⊢; try dsimp only at hp hwp ⊢
             exact hInt64PrimWp_retTy hp hwp
+          by_cases hoob : p0 = "outOfBounds" ∧ p1 = "_redArg"
+          · rcases hoob with ⟨rfl, rfl⟩
+            unfold isPhase1Prim at hp; unfold HPrim.wp at hwp ⊢
+            rw [hsp] at hp hwp ⊢
+            try dsimp only at hp hwp ⊢
+            have hw64 : retTy.width = 64 := by
+              simp only [Bool.and_eq_true, beq_iff_eq] at hp
+              exact hp.2
+            rcases ws with _ | ⟨w0, _ | _⟩ <;> try exact False.elim hwp
+            cases hbv : w0.toBV64? with
+            | none => simp [hbv] at hwp
+            | some v =>
+              simp only [hbv] at hwp ⊢
+              rcases hwp with ⟨hv, hk⟩
+              refine ⟨hv, ?_⟩
+              rcases w0 with ⟨t, val⟩
+              cases t with
+              | bits m =>
+                by_cases hm64 : m = 64
+                · subst hm64
+                  exact ⟨congrArg Ty.bits hw64.symm, hk⟩
+                · simp [Word.toBV64?, hm64] at hbv
+              | _ => simp [Word.toBV64?] at hbv
           cases hu : uintWidth? p0 with
           | none =>
-            unfold isPhase1Prim at hp; rw [hsp] at hp
-            simp [hu] at hp
+            by_cases ho1 : p0 = "outOfBounds"
+            · subst ho1
+              have ho2 : p1 ≠ "_redArg" := fun h => hoob ⟨rfl, h⟩
+              unfold isPhase1Prim at hp; rw [hsp] at hp
+              simp [ho2, hu] at hp
+            · unfold isPhase1Prim at hp; rw [hsp] at hp
+              simp [ho1, hu] at hp
           | some w =>
             have hp' : (match uintWidth? p0 with
               | some w => isPhase1UintPrim w p1 ws.length retTy

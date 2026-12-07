@@ -982,7 +982,9 @@ def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg S
     noteTy (.bits n)
     noteTy (.float f)
     let fc := match f with | .h => "f16" | .s => "f32" | .d => "f64" | .q => "f128"
-    if n <= 64 then
+    if n == 0 then
+      pure s!"  (void)tqbe_{fc}_to_u64_w({ppArg a}, 0U); {v} = (tqbe_bits_0_t)\{0};\n"
+    else if n <= 64 then
       pure s!"  {v} = ({ppTy (.bits n)})tqbe_{fc}_to_u64_w({ppArg a}, {n}U);\n"
     else
       pure (wrapDo s!"tqbe_{fc}_to_bv_u({ppArg a}, {v}.data, {n}U);")
@@ -990,7 +992,9 @@ def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg S
     noteTy (.bits n)
     noteTy (.float f)
     let fc := match f with | .h => "f16" | .s => "f32" | .d => "f64" | .q => "f128"
-    if n <= 64 then
+    if n == 0 then
+      pure s!"  (void)tqbe_{fc}_to_s64_w({ppArg a}, 0U); {v} = (tqbe_bits_0_t)\{0};\n"
+    else if n <= 64 then
       pure s!"  {v} = ({ppTy (.bits n)})tqbe_{fc}_to_s64_w({ppArg a}, {n}U);\n"
     else
       pure (wrapDo s!"tqbe_{fc}_to_bv_s({ppArg a}, {v}.data, {n}U);")

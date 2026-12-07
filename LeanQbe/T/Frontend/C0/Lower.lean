@@ -804,8 +804,8 @@ mutual
       (cond? : Option Expr) (step? : Option Stmt) (body : Stmt) (isDoWhile : Bool)
       (rest : List Stmt) (k : LocalEnv → LowerM LExpr) : LowerM LExpr := do
     let hasBrk := stmtHasBreak body
-    let bodyMutBack := stmtMutatedLocals true false body
-    let stepMutBack := step?.map (stmtMutatedLocals true false) |>.getD {}
+    let bodyMutBack := stmtMutatedLocalsBackEdge false body
+    let stepMutBack := step?.map (stmtMutatedLocalsBackEdge false) |>.getD {}
     let lVars ← MonadExcept.ofExcept (selectJoinVars env (setUnion bodyMutBack stepMutBack))
     let lpLbl ← freshLblId
     let lpLvs ← allocJoinVars lVars
