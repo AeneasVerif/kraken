@@ -510,8 +510,8 @@ mutual
     | .doWhileStmt b c =>
       let b' ← lowerIVecSingleBlock b
       let (cPre, c') ← withIsolatedIVecPre (lowerIVecExpr c)
-      if cPre.isEmpty then pure [.doWhileStmt b' c']
-      else throw "InplaceVector mutating call inside do-while condition is unsupported"
+      let dw ← buildHoistedDoWhileStmt freshIVecTmp b' cPre c'
+      pure [dw]
     | .forStmt i? c? st? b =>
       let savedLocs := st.locals
       let savedShad := st.shadowed
