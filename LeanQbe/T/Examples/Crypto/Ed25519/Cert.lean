@@ -954,59 +954,77 @@ def edVerified6From {fn : Fn} {Pre : List UInt8 → List UInt8 → Nat → Prop}
   ((FastInterp.Verified6.ofSpec ed25519Mod_ok rfl hfn hspec hc).slotAllocWith Psa hsa).fuseWith
     Pfuse hfuse
 
-def edScalarmultBaseVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P) :
-    FastInterp.Verified6 :=
-  (FastInterp.Verified6.ofSpec ed25519Mod_ok rfl
-    (by unfold ed25519Mod; simp [ed25519ScalarmultBaseBytesFn])
-    edScalarmultBase_spec6At hc).slotAlloc.fuse
+def edScalarmultBaseVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P)
+    (Psa : FastInterp.Prog := FastInterp.slotAlloc P)
+    (hsa : Psa = FastInterp.slotAlloc P := by rfl)
+    (Pfuse : FastInterp.Prog := FastInterp.fuse Psa)
+    (hfuse : Pfuse = FastInterp.fuse Psa := by rfl) : FastInterp.Verified6 :=
+  edVerified6From (by simp only [ed25519Mod, List.mem_cons, true_or, or_true])
+    edScalarmultBase_spec6At hc Psa hsa Pfuse hfuse
 
-def edDerivePubkeyVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P) :
-    FastInterp.Verified6 :=
-  (FastInterp.Verified6.ofSpec ed25519Mod_ok rfl
-    (by unfold ed25519Mod; simp [ed25519DerivePubkeyBytesFn])
-    edDerivePubkey_spec6At hc).slotAlloc.fuse
+def edDerivePubkeyVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P)
+    (Psa : FastInterp.Prog := FastInterp.slotAlloc P)
+    (hsa : Psa = FastInterp.slotAlloc P := by rfl)
+    (Pfuse : FastInterp.Prog := FastInterp.fuse Psa)
+    (hfuse : Pfuse = FastInterp.fuse Psa := by rfl) : FastInterp.Verified6 :=
+  edVerified6From (by simp only [ed25519Mod, List.mem_cons, true_or, or_true])
+    edDerivePubkey_spec6At hc Psa hsa Pfuse hfuse
 
-def edScalarReduceVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P) :
-    FastInterp.Verified6 :=
-  (FastInterp.Verified6.ofSpec ed25519Mod_ok rfl
-    (by unfold ed25519Mod; simp [ed25519ScalarReduceBytesFn])
-    edScalarReduce_spec6At hc).slotAlloc.fuse
+def edScalarReduceVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P)
+    (Psa : FastInterp.Prog := FastInterp.slotAlloc P)
+    (hsa : Psa = FastInterp.slotAlloc P := by rfl)
+    (Pfuse : FastInterp.Prog := FastInterp.fuse Psa)
+    (hfuse : Pfuse = FastInterp.fuse Psa := by rfl) : FastInterp.Verified6 :=
+  edVerified6From (by simp only [ed25519Mod, List.mem_cons, true_or, or_true])
+    edScalarReduce_spec6At hc Psa hsa Pfuse hfuse
 
-def edScalarMuladdVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P) :
-    FastInterp.Verified6 :=
-  (FastInterp.Verified6.ofSpec ed25519Mod_ok rfl
-    (by unfold ed25519Mod; simp [ed25519ScalarMuladdBytesFn])
-    edScalarMuladd_spec6At hc).slotAlloc.fuse
+def edScalarMuladdVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P)
+    (Psa : FastInterp.Prog := FastInterp.slotAlloc P)
+    (hsa : Psa = FastInterp.slotAlloc P := by rfl)
+    (Pfuse : FastInterp.Prog := FastInterp.fuse Psa)
+    (hfuse : Pfuse = FastInterp.fuse Psa := by rfl) : FastInterp.Verified6 :=
+  edVerified6From (by simp only [ed25519Mod, List.mem_cons, true_or, or_true])
+    edScalarMuladd_spec6At hc Psa hsa Pfuse hfuse
 
-def edPointDoubleVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P) :
-    FastInterp.Verified6 :=
-  (FastInterp.Verified6.ofSpec ed25519Mod_ok rfl
-    (by unfold ed25519Mod; simp [ed25519PointDoubleBytesFn])
-    edPointDouble_spec6At hc).slotAlloc.fuse
+def edPointDoubleVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P)
+    (Psa : FastInterp.Prog := FastInterp.slotAlloc P)
+    (hsa : Psa = FastInterp.slotAlloc P := by rfl)
+    (Pfuse : FastInterp.Prog := FastInterp.fuse Psa)
+    (hfuse : Pfuse = FastInterp.fuse Psa := by rfl) : FastInterp.Verified6 :=
+  edVerified6From (by simp only [ed25519Mod, List.mem_cons, true_or, or_true])
+    edPointDouble_spec6At hc Psa hsa Pfuse hfuse
 
-def edEncodePointVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P) :
-    FastInterp.Verified6 :=
-  (FastInterp.Verified6.ofSpec ed25519Mod_ok rfl
-    (by unfold ed25519Mod; simp [ed25519EncodePointBytesFn])
-    edEncodePoint_spec6At hc).slotAlloc.fuse
+def edEncodePointVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P)
+    (Psa : FastInterp.Prog := FastInterp.slotAlloc P)
+    (hsa : Psa = FastInterp.slotAlloc P := by rfl)
+    (Pfuse : FastInterp.Prog := FastInterp.fuse Psa)
+    (hfuse : Pfuse = FastInterp.fuse Psa := by rfl) : FastInterp.Verified6 :=
+  edVerified6From (by simp only [ed25519Mod, List.mem_cons, true_or, or_true])
+    edEncodePoint_spec6At hc Psa hsa Pfuse hfuse
 
-def edPointAddVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P) :
-    FastInterp.Verified6 :=
-  (FastInterp.Verified6.ofSpec ed25519Mod_ok rfl
-    (by unfold ed25519Mod; simp [ed25519PointAddBytesFn])
-    edPointAdd_spec6At hc).slotAlloc.fuse
+def edPointAddVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P)
+    (Psa : FastInterp.Prog := FastInterp.slotAlloc P)
+    (hsa : Psa = FastInterp.slotAlloc P := by rfl)
+    (Pfuse : FastInterp.Prog := FastInterp.fuse Psa)
+    (hfuse : Pfuse = FastInterp.fuse Psa := by rfl) : FastInterp.Verified6 :=
+  edVerified6From (by simp only [ed25519Mod, List.mem_cons, true_or, or_true])
+    edPointAdd_spec6At hc Psa hsa Pfuse hfuse
 
-def edScalarmultVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P) :
-    FastInterp.Verified6 :=
-  (FastInterp.Verified6.ofSpec ed25519Mod_ok rfl
-    (by unfold ed25519Mod; simp [ed25519ScalarmultBytesFn])
-    edScalarmult_spec6At hc).slotAlloc.fuse
+def edScalarmultVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P)
+    (Psa : FastInterp.Prog := FastInterp.slotAlloc P)
+    (hsa : Psa = FastInterp.slotAlloc P := by rfl)
+    (Pfuse : FastInterp.Prog := FastInterp.fuse Psa)
+    (hfuse : Pfuse = FastInterp.fuse Psa := by rfl) : FastInterp.Verified6 :=
+  edVerified6From (by simp only [ed25519Mod, List.mem_cons, true_or, or_true])
+    edScalarmult_spec6At hc Psa hsa Pfuse hfuse
 
-def edPointDecodeVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P) :
-    FastInterp.Verified6 :=
-  (FastInterp.Verified6.ofSpec ed25519Mod_ok rfl
-    (by unfold ed25519Mod; simp [ed25519PointDecodeBytesFn])
-    edPointDecode_spec6At hc).slotAlloc.fuse
+def edPointDecodeVerified6 {P} (hc : FastInterp.compile ed25519Mod = .ok P)
+    (Psa : FastInterp.Prog := FastInterp.slotAlloc P)
+    (hsa : Psa = FastInterp.slotAlloc P := by rfl)
+    (Pfuse : FastInterp.Prog := FastInterp.fuse Psa)
+    (hfuse : Pfuse = FastInterp.fuse Psa := by rfl) : FastInterp.Verified6 :=
+  edVerified6From (by simp only [ed25519Mod, List.mem_cons, true_or, or_true])
+    edPointDecode_spec6At hc Psa hsa Pfuse hfuse
 
 end
 

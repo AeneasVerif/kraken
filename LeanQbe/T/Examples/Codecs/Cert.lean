@@ -64,8 +64,8 @@ def codecsInterpReal : InterpRealization codecsUnit :=
 /-- Scratch size (`8192` B = `2048 × u32`) for Slicing-by-8 CRC32C table workspace. -/
 def codecsWorkCrcBytes : Nat := 8192
 
-/-- Scratch size (`32768` B = `4096 × u64`) for LZ4 block hash table workspace. -/
-def codecsWorkLz4Bytes : Nat := 32768
+/-- Scratch size (`16384` B = `4096 × u32`) for LZ4 block hash table workspace. -/
+def codecsWorkLz4Bytes : Nat := 16384
 
 /-- Default native LZ4 output/recovery scratch capacity (`70000` B, sufficient for 64 KiB). -/
 def defaultLz4Cap : Nat := 70000

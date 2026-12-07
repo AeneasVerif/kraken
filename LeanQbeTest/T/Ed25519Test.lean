@@ -14,12 +14,12 @@ import LeanQbe.T.PrintC
 import LeanQbe.T.Examples.Crypto.Ed25519.Cert
 import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import Kraken.X64.PrintATT
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.PrintC
@@ -272,11 +272,15 @@ theorem edX64_all_consistent :
 #assert_std3 edX64_rfc8032_scalar_reduce_tv1
 #assert_std3 edX64_rfc8032_scalar_muladd_tv1
 #assert_std3 edX64_all_consistent
+#assert_std3 ed25519Mod_ct_ok
+#assert_std3 ed25519CtEnv_only_mod_sigs
 
 run_meta do
   for thm in
       [ ``ed25519Mod_ok
       , ``ed25519Mod_doitSafe
+      , ``ed25519Mod_ct_ok
+      , ``ed25519CtEnv_only_mod_sigs
       , ``ed25519PointAdd_correct
       , ``ed25519PointDouble_correct
       , ``ed25519EncodePoint_correct
@@ -300,6 +304,16 @@ run_meta do
       , ``rfc8032_tv3_pk_ok
       , ``rfc8032_scalar_reduce_tv1_ok
       , ``rfc8032_scalar_muladd_tv1_ok
+      , ``edVerified6From
+      , ``edScalarmultBaseVerified6
+      , ``edDerivePubkeyVerified6
+      , ``edScalarReduceVerified6
+      , ``edScalarMuladdVerified6
+      , ``edPointDoubleVerified6
+      , ``edEncodePointVerified6
+      , ``edPointAddVerified6
+      , ``edScalarmultVerified6
+      , ``edPointDecodeVerified6
       ] do
     for ax in ← Lean.collectAxioms thm do
       unless allowedStd3Axioms.contains ax do
@@ -384,24 +398,15 @@ run_meta do
   | .ok P =>
     let Psa := slotAlloc P
     let Pfuse := fuse Psa
-    let Vsb := edVerified6From (by unfold ed25519Mod; simp [ed25519ScalarmultBaseBytesFn])
-      edScalarmultBase_spec6At hC Psa rfl Pfuse rfl
-    let Vdk := edVerified6From (by unfold ed25519Mod; simp [ed25519DerivePubkeyBytesFn])
-      edDerivePubkey_spec6At hC Psa rfl Pfuse rfl
-    let Vsr := edVerified6From (by unfold ed25519Mod; simp [ed25519ScalarReduceBytesFn])
-      edScalarReduce_spec6At hC Psa rfl Pfuse rfl
-    let Vsm := edVerified6From (by unfold ed25519Mod; simp [ed25519ScalarMuladdBytesFn])
-      edScalarMuladd_spec6At hC Psa rfl Pfuse rfl
-    let Vpd := edVerified6From (by unfold ed25519Mod; simp [ed25519PointDoubleBytesFn])
-      edPointDouble_spec6At hC Psa rfl Pfuse rfl
-    let Vep := edVerified6From (by unfold ed25519Mod; simp [ed25519EncodePointBytesFn])
-      edEncodePoint_spec6At hC Psa rfl Pfuse rfl
-    let Vpa := edVerified6From (by unfold ed25519Mod; simp [ed25519PointAddBytesFn])
-      edPointAdd_spec6At hC Psa rfl Pfuse rfl
-    let Vpm := edVerified6From (by unfold ed25519Mod; simp [ed25519ScalarmultBytesFn])
-      edScalarmult_spec6At hC Psa rfl Pfuse rfl
-    let Vdc := edVerified6From (by unfold ed25519Mod; simp [ed25519PointDecodeBytesFn])
-      edPointDecode_spec6At hC Psa rfl Pfuse rfl
+    let Vsb := edScalarmultBaseVerified6 hC Psa rfl Pfuse rfl
+    let Vdk := edDerivePubkeyVerified6 hC Psa rfl Pfuse rfl
+    let Vsr := edScalarReduceVerified6 hC Psa rfl Pfuse rfl
+    let Vsm := edScalarMuladdVerified6 hC Psa rfl Pfuse rfl
+    let Vpd := edPointDoubleVerified6 hC Psa rfl Pfuse rfl
+    let Vep := edEncodePointVerified6 hC Psa rfl Pfuse rfl
+    let Vpa := edPointAddVerified6 hC Psa rfl Pfuse rfl
+    let Vpm := edScalarmultVerified6 hC Psa rfl Pfuse rfl
+    let Vdc := edPointDecodeVerified6 hC Psa rfl Pfuse rfl
     let psb := Vsb.pack64; let pdk := Vdk.pack64; let psr := Vsr.pack64
     let psm := Vsm.pack64; let ppd := Vpd.pack64; let pep := Vep.pack64
     let ppa := Vpa.pack64; let ppm := Vpm.pack64; let pdc := Vdc.pack64
@@ -789,9 +794,9 @@ private def runCmdChecked (label cmd : String) (args : Array String) : IO String
     | .error e => throw <| IO.userError s!"ppTModulePrefixed c3_ failed: {e}"
   let flatFns := edFlatSeg.flatFns
   let hints := flatFns.map fun f =>
-    spillHintsFn x64Target.toIsa (midStageFlat x64LegalTarget (earlyOptFlat f)).toFn
-  let x64Code ← match compileModuleFlat x64Target.toIsa x64LegalTarget
-      x64Target.frame.raBytes [] [] 0 flatFns hints with
+    spillHintsFn x64Isa (midStageFlat x64LegalTarget (earlyOptFlat f)).toFn
+  let x64Code ← match compileModuleFlat x64Isa x64LegalTarget
+      x64Isa.frame.raBytes [] [] 0 flatFns hints with
     | .ok (p, _) => pure p
     | .error e => throw <| IO.userError s!"compileModuleFlat x64 failed: {e}"
   let asmSrc := ".text\n" ++

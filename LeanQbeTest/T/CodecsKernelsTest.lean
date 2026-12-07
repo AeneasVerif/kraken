@@ -17,6 +17,7 @@ meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Codecs.CertX64
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verified Codecs End-to-End Test & Benchmark (`CodecsKernelsTest`)
@@ -222,23 +223,30 @@ theorem lz4_malformed_kat :
 #guard (ppTHeaderPrefixed "c0_" "" codecsModule).isOk
 #guard (ppTModulePrefixed "c0_" "" codecsModule).isOk
 
-/-! ## 3. Strict `#assert_std3` Kernel Environment Guards -/
+/-! ## 3. Strict `#assert_std3` & `AxiomAudit` Kernel Environment Guards -/
 
-#assert_std3 codecsX64Real
-#assert_std3 codecsArm64Real
-#assert_std3 codecsDualCert
-#assert_std3 crc32c_x64_spec
-#assert_std3 crc32c_arm64_spec
-#assert_std3 lz4Compress_x64_spec
-#assert_std3 lz4Compress_arm64_spec
-#assert_std3 lz4Decompress_x64_spec
-#assert_std3 lz4Decompress_arm64_spec
-#assert_std3 utf8_x64_spec
-#assert_std3 utf8_arm64_spec
-#assert_std3 dual_crc32c_cross_arch_eq
-#assert_std3 dual_utf8_cross_arch_eq
-#assert_std3 dual_lz4_x64_to_arm64_roundtrip
-#assert_std3 dual_lz4_arm64_to_x64_roundtrip
+run_meta do
+  LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+    [ ``codecsX64Real
+    , ``codecsArm64Real
+    , ``codecsDualCert
+    , ``crc32c_x64_spec
+    , ``crc32c_arm64_spec
+    , ``lz4Compress_x64_spec
+    , ``lz4Compress_arm64_spec
+    , ``lz4Decompress_x64_spec
+    , ``lz4Decompress_arm64_spec
+    , ``utf8_x64_spec
+    , ``utf8_arm64_spec
+    , ``dual_crc32c_cross_arch_eq
+    , ``dual_utf8_cross_arch_eq
+    , ``dual_lz4_x64_to_arm64_roundtrip
+    , ``dual_lz4_arm64_to_x64_roundtrip
+    ]
+
+#assert_std3 DualArchCodecsCert.crc32c_cross_arch_eq
+#assert_std3 DualArchCodecsCert.utf8_cross_arch_eq
+#assert_std3 lz4_roundtrip_real
 #assert_std3 crc32c_rfc3720_kat
 #assert_std3 crc32c_empty_kat
 #assert_std3 utf8_valid_kats
@@ -596,10 +604,10 @@ private def cRefCodecs : String :=
   "}\n\n" ++
   "__attribute__((noinline)) static uint64_t ref_lz4_compress(\n" ++
   "    const uint8_t *src, uint64_t src_len, uint8_t *dst, uint64_t dst_cap,\n" ++
-  "    uint64_t *ht) {\n" ++
+  "    uint32_t *ht) {\n" ++
   "  (void)dst_cap;\n" ++
   "  if (src_len == 0) { dst[0] = 0; return 1; }\n" ++
-  "  memset(ht, 0, 4096 * sizeof(uint64_t));\n" ++
+  "  memset(ht, 0, 4096 * sizeof(uint32_t));\n" ++
   "  uint64_t anchor = 0, i = 0, o = 0;\n" ++
   "  uint64_t limit = src_len >= 12 ? src_len - 12 : 0;\n" ++
   "  if (src_len >= 13) {\n" ++
@@ -608,7 +616,7 @@ private def cRefCodecs : String :=
   "      uint32_t seq; memcpy(&seq, src + i, 4);\n" ++
   "      uint32_t h = (seq * 2654435761u) >> 20;\n" ++
   "      uint64_t ref = ht[h];\n" ++
-  "      ht[h] = i;\n" ++
+  "      ht[h] = (uint32_t)i;\n" ++
   "      if (ref < i && (i - ref) <= 65535 && (i - ref) >= 1) {\n" ++
   "        uint32_t rseq; memcpy(&rseq, src + ref, 4);\n" ++
   "        if (rseq == seq) {\n" ++
@@ -711,8 +719,8 @@ private def cVerifyBody (offCrc offComp offDec offUtf : Nat) : String :=
   s!"  nat_utf = (utf_fn_t)(base + {offUtf});\n" ++
   "#endif\n" ++
   "  uint8_t *w_crc = (uint8_t *)calloc(1, 8192);\n" ++
-  "  uint8_t *w_lz4 = (uint8_t *)aligned_alloc(64, 32768);\n" ++
-  "  memset(w_lz4, 0, 32768);\n" ++
+  "  uint8_t *w_lz4 = (uint8_t *)aligned_alloc(64, 16384);\n" ++
+  "  memset(w_lz4, 0, 16384);\n" ++
   "  /* 1. RFC 3720 CRC32C KAT + unaligned ASan exact-size checks */\n" ++
   "  const char *kat = \"123456789\";\n" ++
   "  uint8_t *katp = (uint8_t *)malloc(9); memcpy(katp, kat, 9);\n" ++
@@ -759,9 +767,9 @@ private def cVerifyBody (offCrc offComp offDec offUtf : Nat) : String :=
   "    uint8_t *dst = (uint8_t *)calloc(1, cap);\n" ++
   "    uint8_t *rec = (uint8_t *)calloc(1, slen ? slen : 1);\n" ++
   "    fill_pattern(src, slen, (ti % 3));\n" ++
-  "    memset(w_lz4, 0, 32768);\n" ++
+  "    memset(w_lz4, 0, 16384);\n" ++
   "    uint64_t cl = c0_lz4_compress_block((uint64_t)(uintptr_t)src, slen,\n" ++
-  "      (uint64_t)(uintptr_t)dst, cap, (uint64_t)(uintptr_t)w_lz4, 32768);\n" ++
+  "      (uint64_t)(uintptr_t)dst, cap, (uint64_t)(uintptr_t)w_lz4, 16384);\n" ++
   "    if (cl > cap) {\n" ++
   "      fprintf(stderr, \"fail10 slen=%zu cl=%llu\\n\",\n" ++
   "        slen, (unsigned long long)cl);\n" ++
@@ -775,7 +783,7 @@ private def cVerifyBody (offCrc offComp offDec offUtf : Nat) : String :=
   "      return 11;\n" ++
   "    }\n" ++
   "    memset(rec, 0, slen ? slen : 1);\n" ++
-  "    uint64_t rcl = ref_lz4_compress(src, slen, dst, cap, (uint64_t *)w_lz4);\n" ++
+  "    uint64_t rcl = ref_lz4_compress(src, slen, dst, cap, (uint32_t *)w_lz4);\n" ++
   "    uint64_t rdl = c0_lz4_decompress_block((uint64_t)(uintptr_t)dst, rcl,\n" ++
   "      (uint64_t)(uintptr_t)rec, slen);\n" ++
   "    if (rcl > cap || rdl != slen || (slen && memcmp(src, rec, slen) != 0)) {\n" ++
@@ -784,9 +792,9 @@ private def cVerifyBody (offCrc offComp offDec offUtf : Nat) : String :=
   "      return 16;\n" ++
   "    }\n" ++
   "    if (nat_lzc && nat_lzd) {\n" ++
-  "      memset(dst, 0, cap); memset(rec, 0, slen ? slen : 1); memset(w_lz4, 0, 32768);\n" ++
+  "      memset(dst, 0, cap); memset(rec, 0, slen ? slen : 1); memset(w_lz4, 0, 16384);\n" ++
   "      uint64_t ncl = nat_lzc((uint64_t)(uintptr_t)src, slen,\n" ++
-  "        (uint64_t)(uintptr_t)dst, cap, (uint64_t)(uintptr_t)w_lz4, 32768);\n" ++
+  "        (uint64_t)(uintptr_t)dst, cap, (uint64_t)(uintptr_t)w_lz4, 16384);\n" ++
   "      if (ncl > cap) {\n" ++
   "        fprintf(stderr, \"fail12 slen=%zu ncl=%llu\\n\",\n" ++
   "          slen, (unsigned long long)ncl);\n" ++
@@ -879,20 +887,20 @@ private def cBenchBody (offCrc offComp offDec offUtf : Nat) : String :=
   "  uint8_t *dst = (uint8_t *)aligned_alloc(64, CAP);\n" ++
   "  uint8_t *rec = (uint8_t *)aligned_alloc(64, CAP);\n" ++
   "  uint8_t *w_crc = (uint8_t *)aligned_alloc(64, 8192);\n" ++
-  "  uint8_t *w_lz4 = (uint8_t *)aligned_alloc(64, 32768);\n" ++
+  "  uint8_t *w_lz4 = (uint8_t *)aligned_alloc(64, 16384);\n" ++
   "  fill_bench(p64, N, 0); fill_bench(u64, N, 1);\n" ++
   "  memset(dst, 0, CAP); memset(rec, 0, CAP);\n" ++
-  "  memset(w_crc, 0, 8192); memset(w_lz4, 0, 32768);\n" ++
+  "  memset(w_crc, 0, 8192); memset(w_lz4, 0, 16384);\n" ++
   "  uint8_t *base = (uint8_t *)map_wx(X64_IMG, sizeof(X64_IMG));\n" ++
   s!"  crc_fn_t nat_crc = (crc_fn_t)(base + {offCrc});\n" ++
   s!"  lzc_fn_t nat_lzc = (lzc_fn_t)(base + {offComp});\n" ++
   s!"  lzd_fn_t nat_lzd = (lzd_fn_t)(base + {offDec});\n" ++
   s!"  utf_fn_t nat_utf = (utf_fn_t)(base + {offUtf});\n" ++
   "  uint64_t comp_n = nat_lzc((uint64_t)(uintptr_t)p64, N,\n" ++
-  "    (uint64_t)(uintptr_t)dst, CAP, (uint64_t)(uintptr_t)w_lz4, 32768);\n" ++
+  "    (uint64_t)(uintptr_t)dst, CAP, (uint64_t)(uintptr_t)w_lz4, 16384);\n" ++
   "  uint64_t comp_c0 = c0_lz4_compress_block((uint64_t)(uintptr_t)p64, N,\n" ++
-  "    (uint64_t)(uintptr_t)dst, CAP, (uint64_t)(uintptr_t)w_lz4, 32768);\n" ++
-  "  uint64_t comp_ref = ref_lz4_compress(p64, N, dst, CAP, (uint64_t *)w_lz4);\n" ++
+  "    (uint64_t)(uintptr_t)dst, CAP, (uint64_t)(uintptr_t)w_lz4, 16384);\n" ++
+  "  uint64_t comp_ref = ref_lz4_compress(p64, N, dst, CAP, (uint32_t *)w_lz4);\n" ++
   "  if (comp_n != comp_c0) return 2;\n" ++
   "  uint64_t nc, nn, rc_c, rc_n, c0c, c0n;\n" ++
   "  RUN_MED(nc, nn, { g_sink ^= nat_crc((uint64_t)(uintptr_t)p64, N,\n" ++
@@ -905,18 +913,18 @@ private def cBenchBody (offCrc offComp offDec offUtf : Nat) : String :=
   "    (unsigned long long)rc_c, (unsigned long long)rc_n,\n" ++
   "    (unsigned long long)c0c, (unsigned long long)c0n);\n" ++
   "  RUN_MED(nc, nn, { g_sink ^= nat_lzc((uint64_t)(uintptr_t)p64, N,\n" ++
-  "    (uint64_t)(uintptr_t)dst, CAP, (uint64_t)(uintptr_t)w_lz4, 32768); });\n" ++
+  "    (uint64_t)(uintptr_t)dst, CAP, (uint64_t)(uintptr_t)w_lz4, 16384); });\n" ++
   "  RUN_MED(rc_c, rc_n, { g_sink ^= ref_lz4_compress(p64, N, dst, CAP,\n" ++
-  "    (uint64_t *)w_lz4); });\n" ++
+  "    (uint32_t *)w_lz4); });\n" ++
   "  RUN_MED(c0c, c0n, { g_sink ^= c0_lz4_compress_block((uint64_t)(uintptr_t)p64, N,\n" ++
-  "    (uint64_t)(uintptr_t)dst, CAP, (uint64_t)(uintptr_t)w_lz4, 32768); });\n" ++
+  "    (uint64_t)(uintptr_t)dst, CAP, (uint64_t)(uintptr_t)w_lz4, 16384); });\n" ++
   "  printf(\"LZ4COMP %llu %llu %llu %llu %llu %llu %llu %llu\\n\",\n" ++
   "    (unsigned long long)nc, (unsigned long long)nn,\n" ++
   "    (unsigned long long)rc_c, (unsigned long long)rc_n,\n" ++
   "    (unsigned long long)c0c, (unsigned long long)c0n,\n" ++
   "    (unsigned long long)comp_n, (unsigned long long)comp_ref);\n" ++
   "  comp_n = nat_lzc((uint64_t)(uintptr_t)p64, N,\n" ++
-  "    (uint64_t)(uintptr_t)dst, CAP, (uint64_t)(uintptr_t)w_lz4, 32768);\n" ++
+  "    (uint64_t)(uintptr_t)dst, CAP, (uint64_t)(uintptr_t)w_lz4, 16384);\n" ++
   "  RUN_MED(nc, nn, { g_sink ^= nat_lzd((uint64_t)(uintptr_t)dst, comp_n,\n" ++
   "    (uint64_t)(uintptr_t)rec, CAP); });\n" ++
   "  RUN_MED(rc_c, rc_n, { g_sink ^= ref_lz4_decompress(dst, comp_n, rec, CAP); });\n" ++

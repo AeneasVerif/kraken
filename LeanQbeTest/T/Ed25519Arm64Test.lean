@@ -11,11 +11,11 @@ import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.Examples.Crypto.Ed25519.Cert
 import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Crypto.Ed25519.Cert
 meta import LeanQbe.T.Native.ExecConfig
@@ -264,5 +264,7 @@ theorem edArm64_all_consistent :
 #assert_std3 edArm64_rfc8032_scalar_reduce_tv1
 #assert_std3 edArm64_rfc8032_scalar_muladd_tv1
 #assert_std3 edArm64_all_consistent
+#assert_std3 ed25519Mod_ct_ok
+#assert_std3 ed25519CtEnv_only_mod_sigs
 
 end LeanQbeTest.T.Ed25519Arm64Test
