@@ -990,6 +990,14 @@ public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
 public import LeanQbe.T.Examples.NvBridgeKit
 public import LeanQbe.T.Examples.Programs
+public import LeanQbe.T.Examples.Quartz.Backend.Bitblast
+public import LeanQbe.T.Examples.Quartz.Backend.BitblastLemmas
+public import LeanQbe.T.Examples.Quartz.Backend.BitsPack
+public import LeanQbe.T.Examples.Quartz.Backend.CecBridge
+public import LeanQbe.T.Examples.Quartz.Backend.FastEncode
+public import LeanQbe.T.Examples.Quartz.Backend.FastLower
+public import LeanQbe.T.Examples.Quartz.Backend.PdrBridge
+public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.UnionFind
 public import LeanQbe.T.Examples.UnionFindLemmas
 public import LeanQbe.T.Examples.UnionFindProg
