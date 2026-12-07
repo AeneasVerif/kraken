@@ -244,6 +244,7 @@ public import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe51
 public import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe52
 public import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe64
 public import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP256AddSub
+public import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP256Ecc
 public import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP384C448
 public import LeanQbe.T.Amd64.Examples.NativeAriscaCheck
 public import LeanQbe.T.Amd64.Examples.NativeCec
