@@ -9,7 +9,8 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbeTest.T.Common.MemFixtures
 meta import Lean
-meta import LeanQbe.T.MainCertElab
+meta import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Amd64.ScalarTarg
 meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbe.T.MainHints
@@ -170,8 +171,9 @@ theorem scalarMod_wp : ∀ f ∈ scalarMod.fns, ∀ xs m Q X,
 
 /-! ## 3. Chunked Native Compilation Certificate on `x64ScalarTarget` -/
 
-compile_linked_chunks! scalarCert
-  x64ScalarTarget x64ScalarLayout x64ScalarLegalTarget x64ScalarLabelClean scalarMod 1
+linked_seg_cert! scalarCert
+  x64ScalarTarget x64ScalarLayout x64ScalarLegalTarget x64ScalarLabelClean scalarMod
+  (hints := live) (chunkSize := 1)
 
 theorem scalarCert_chunks : scalarCert.numChunks = 2 := rfl
 

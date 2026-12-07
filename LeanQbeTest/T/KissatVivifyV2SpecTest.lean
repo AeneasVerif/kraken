@@ -12,9 +12,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_commit
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_deduce
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_instantiate
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_finish
-import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_has_root_lit
-import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_root_simplify
-import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_reuse_prefix
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_clause
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_tier
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify
@@ -41,8 +38,8 @@ open LeanQbe.T.Examples.Kissat
 
 /-! ## 1. Table Length, Signature Parity, Uniqueness & `noExit` (`26` Functions) -/
 
-theorem vivify_specs_length_26 :
-    Spec.Vivify.specs.length = 26 := rfl
+theorem vivify_specs_length_22 :
+    Spec.Vivify.specs.length = 22 := rfl
 
 theorem vivify_specs_length :
     Spec.Vivify.specs.length = Src.Vivify.fns.length := rfl
@@ -59,22 +56,20 @@ theorem vivify_specs_noExit :
     Spec.Vivify.specs.all SpecEntry.noExit = true :=
   Proofs.Vivify.specs_noExit
 
-/-- The `11` V2 leaf C0 functions in `Src.Vivify.fns`. -/
+/-- The `8` V2 leaf C0 functions in `Src.Vivify.fns`. -/
 def v2Fns : List Fn :=
   [ Src.Vivify.fns[2], Src.Vivify.fns[3], Src.Vivify.fns[8],
-    Src.Vivify.fns[12], Src.Vivify.fns[13], Src.Vivify.fns[16],
-    Src.Vivify.fns[17], Src.Vivify.fns[18], Src.Vivify.fns[19],
-    Src.Vivify.fns[24], Src.Vivify.fns[25] ]
+    Src.Vivify.fns[11], Src.Vivify.fns[12], Src.Vivify.fns[15],
+    Src.Vivify.fns[20], Src.Vivify.fns[21] ]
 
-/-- The `11` V2 leaf `SpecEntry` rows from `Spec.Vivify.specs`, aligned 1:1 with `v2Fns`. -/
+/-- The `8` V2 leaf `SpecEntry` rows from `Spec.Vivify.specs`, aligned 1:1 with `v2Fns`. -/
 def v2Specs : List SpecEntry :=
   [ Spec.Vivify.specs[2], Spec.Vivify.specs[3], Spec.Vivify.specs[8],
-    Spec.Vivify.specs[12], Spec.Vivify.specs[13], Spec.Vivify.specs[16],
-    Spec.Vivify.specs[17], Spec.Vivify.specs[18], Spec.Vivify.specs[19],
-    Spec.Vivify.specs[24], Spec.Vivify.specs[25] ]
+    Spec.Vivify.specs[11], Spec.Vivify.specs[12], Spec.Vivify.specs[15],
+    Spec.Vivify.specs[20], Spec.Vivify.specs[21] ]
 
-theorem vivifyV2_specs_length_11 :
-    v2Specs.length = 11 := rfl
+theorem vivifyV2_specs_length_8 :
+    v2Specs.length = 8 := rfl
 
 theorem vivifyV2_specs_sigs :
     v2Specs.map SpecEntry.sig = v2Fns.map Fn.sig := rfl
@@ -87,21 +82,18 @@ theorem vivify_proofs_cert :
 
 /-! ## 3. Single-Line `#print axioms` (`<= std3`) -/
 
-#print axioms vivify_specs_length_26
+#print axioms vivify_specs_length_22
 #print axioms vivify_specs_length
 #print axioms vivify_specs_sigs
 #print axioms vivify_specs_nodup
 #print axioms vivify_specs_noExit
-#print axioms vivifyV2_specs_length_11
+#print axioms vivifyV2_specs_length_8
 #print axioms vivifyV2_specs_sigs
 #print axioms Proofs.Vivify.kissat_vivify_simplify_wp
 #print axioms Proofs.Vivify.kissat_vivify_commit_wp
 #print axioms Proofs.Vivify.kissat_vivify_deduce_wp
 #print axioms Proofs.Vivify.kissat_vivify_instantiate_wp
 #print axioms Proofs.Vivify.kissat_vivify_finish_wp
-#print axioms Proofs.Vivify.kissat_vivify_has_root_lit_wp
-#print axioms Proofs.Vivify.kissat_vivify_root_simplify_wp
-#print axioms Proofs.Vivify.kissat_vivify_reuse_prefix_wp
 #print axioms Proofs.Vivify.kissat_vivify_clause_wp
 #print axioms Proofs.Vivify.kissat_vivify_tier_wp
 #print axioms Proofs.Vivify.kissat_vivify_wp
@@ -110,21 +102,18 @@ theorem vivify_proofs_cert :
 
 /-! ## 4. `#assert_std3` on V2 Leaves & Hub Theorems -/
 
-#assert_std3 vivify_specs_length_26
+#assert_std3 vivify_specs_length_22
 #assert_std3 vivify_specs_length
 #assert_std3 vivify_specs_sigs
 #assert_std3 vivify_specs_nodup
 #assert_std3 vivify_specs_noExit
-#assert_std3 vivifyV2_specs_length_11
+#assert_std3 vivifyV2_specs_length_8
 #assert_std3 vivifyV2_specs_sigs
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_simplify_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_commit_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_deduce_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_instantiate_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_finish_wp
-#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_has_root_lit_wp
-#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_root_simplify_wp
-#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_reuse_prefix_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_clause_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_tier_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_wp

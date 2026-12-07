@@ -1,9 +1,9 @@
 module
 
 public import LeanQbe.T.MainCertSeg
-public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Kitten
+import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
@@ -29,6 +29,16 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Kitten.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Kitten.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["kitten_init", "kitten_analyze", "kitten_compute_failing_cid", "kitten_solve"])
+  (exclude := [
+    "kitten_init",
+    "kitten_assign",
+    "kitten_add_clause",
+    "kitten_propagate",
+    "kitten_analyze",
+    "kitten_record_inconsistent_cid",
+    "kitten_compute_failing_cid",
+    "kitten_save_core_to_top",
+    "kitten_solve",
+    "kitten_flip_literal"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten

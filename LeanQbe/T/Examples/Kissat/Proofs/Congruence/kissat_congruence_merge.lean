@@ -12,11 +12,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -35,7 +31,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -43,7 +39,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Clause
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Clause
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 private theorem cg_litNeg_invol (x : Nat) : litNeg (litNeg x) = x := by
   simp [litNeg, Nat.xor_assoc]
@@ -274,6 +269,15 @@ private theorem mergeState_set_oom_ant {F0 : CNF Nat} {F_cur : List (List Nat)}
     hm.fuel, hm.arena_len, hm.tmp_len, hm.min_clr_len, hm.extend_len, hm.delayed_len, hm.d_eq,
     hm.frame_trail, hm.repr_inv, hm.glue_used23_eq⟩
 
+private theorem mergeState_set_cong_cnt {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {gu0 : Option (BitVec 32)} {vs : ArrVals}
+    (hm : MergeStateOk F0 F_cur h0 h ar ft0 gu0 vs) (v : BitVec 64) :
+    MergeStateOk F0 F_cur h0 (h.set_cong_cnt v) ar ft0 gu0 vs :=
+  ⟨hm.cfg, cg_denseHdrBounds_of_same hm.bounds rfl rfl rfl rfl rfl rfl, hm.arr_lens,
+    { hm.trail_ok with }, hm.watches_ok, hm.cur_level, hm.dense_mode, hm.dense_ne, hm.cur_vars,
+    hm.fuel, hm.arena_len, hm.tmp_len, hm.min_clr_len, hm.extend_len, hm.delayed_len, hm.d_eq,
+    hm.frame_trail, hm.repr_inv, hm.glue_used23_eq⟩
+
 private theorem mergeState_set_repr {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {gu0 : Option (BitVec 32)} {vs : ArrVals}
     {repr' : List (BitVec 32)}
@@ -338,7 +342,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hFind
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
       have hr0_carve : (array (t := i32) h.repr vs.repr ⋆
           (Eq (h.At hp) ⋆ ArrSet h (congMergeArrs.filter (· ∉ [.repr])) vs ⋆ R)) m0 := by
         rw [mg_carve_repr] at hm0; framecalc
@@ -358,7 +362,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         ftactic =>
-          c0_hcall hFind
+          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
           have hr1_carve : (array (t := i32) h.repr vs1.repr ⋆
               (Eq (h.At hp) ⋆ ArrSet h (congMergeArrs.filter (· ∉ [.repr])) vs1 ⋆ R)) m1 := by
             rw [mg_carve_repr] at hm1_pack; framecalc
@@ -419,7 +423,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      rename_i _ repr_mid hmid_eq _ _ m3 repr3 hrepr3_eq hrepr3_len hm3
+                      rename_i _ repr_mid hmid_eq _ _ _ repr3 hrepr3_eq hrepr3_len _ m3 hm3
                       clear hm2_pack
                       have hinv3 := cg_repr_union_inv hinv2 (by omega) hlt_lohi hrhi_lt
                         hne_lx heqv_hilo
@@ -427,15 +431,19 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                           (r_hi.toNat ^^^ 1) (r_lo ^^^ 1#32) := by
                         rw [hrepr3_eq, hmid_eq, cg_xor1_toNat]; rfl
                       let vs3 := vs2.set .repr repr3
-                      have hst3 := mergeState_set_repr hst2 (by omega)
-                        (hrepr3_def ▸ hinv3)
-                      have hm3_pack : (Eq (h.At hp) ⋆ ArrSet h congMergeArrs vs3 ⋆ R) m3 := by
-                        have hrest : ArrSet h (congMergeArrs.filter (· ∉ [.repr])) vs3 =
-                            ArrSet h (congMergeArrs.filter (· ∉ [.repr])) vs2 :=
-                          ArrSet.congr_vals fun c hc => by
-                            have h1 : c ≠ .repr := fun hEq => by rw [hEq] at hc; simp at hc
+                      let hc := h.set_cong_cnt (h.cong_cnt + 1#64)
+                      have hst3 := mergeState_set_cong_cnt
+                        (mergeState_set_repr hst2 (by omega) (hrepr3_def ▸ hinv3))
+                        (h.cong_cnt + 1#64)
+                      have hm3_pack : (Eq (hc.At hp) ⋆ ArrSet hc congMergeArrs vs3 ⋆ R) m3 := by
+                        have hrest : ArrSet hc (congMergeArrs.filter (· ∉ [.repr])) vs3 =
+                            ArrSet h (congMergeArrs.filter (· ∉ [.repr])) vs2 := by
+                          rw [ArrSet.congr_hdr (h := hc) (h' := h) rfl]
+                          exact ArrSet.congr_vals fun c hc' => by
+                            have h1 : c ≠ .repr := fun hEq => by rw [hEq] at hc'; simp at hc'
                             exact ArrVals.get_set_ne vs2 h1 repr3
-                        rw [mg_carve_repr, hrest, show vs3.repr = repr3 from rfl]
+                        rw [mg_carve_repr, hrest, show vs3.repr = repr3 from rfl,
+                          show hc.repr = h.repr from rfl]
                         framecalc
                       clear hm3
                       have hr_lo1_lt : (r_lo ^^^ 1#32).toNat < 2 * h.cur_vars.toNat := by
@@ -443,20 +451,20 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                       have hr_hi1_lt : (r_hi ^^^ 1#32).toNat < 2 * h.cur_vars.toNat := by
                         rw [cg_xor1_toNat, litNeg, cg_nat_xor1_eq]; split <;> omega
                       have hr_lo_lt : r_lo.toNat < 2 * h.cur_vars.toNat := by omega
-                      have hm3_bin : (Eq (h.At hp) ⋆ ArrSet h addBinArrs (vs3.set .arena ar) ⋆
-                          (array (t := i32) h.repr repr3 ⋆ R)) m3 := by
-                        have har_ab : ArrSet h addBinArrs (vs3.set .arena ar) =
-                            ArrSet h addBinArrs vs3 :=
+                      have hm3_bin : (Eq (hc.At hp) ⋆ ArrSet hc addBinArrs (vs3.set .arena ar) ⋆
+                          (array (t := i32) hc.repr repr3 ⋆ R)) m3 := by
+                        have har_ab : ArrSet hc addBinArrs (vs3.set .arena ar) =
+                            ArrSet hc addBinArrs vs3 :=
                           ArrSet.set_of_not_mem (a := .arena) (by decide) ar
                         rw [har_ab]
                         rw [mg_carve_addBin, show vs3.repr = repr3 from rfl] at hm3_pack
                         framecalc
                       clear hm3_pack
-                      c0_hcall hAddBin
-                      refine ⟨F0, F_cur, h, vs3.set .arena ar,
-                        (array (t := i32) h.repr repr3 ⋆ R),
+                      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddBin
+                      refine ⟨F0, F_cur, hc, vs3.set .arena ar,
+                        (array (t := i32) hc.repr repr3 ⋆ R),
                         mergeState_to_addBinOk hst3,
-                        ⟨F_cur, h.arena_len.toNat, ar, hst3.watches_ok⟩, ?_, hm3_bin, ?_⟩
+                        ⟨F_cur, hc.arena_len.toNat, ar, hst3.watches_ok⟩, ?_, hm3_bin, ?_⟩
                       · intro _ _
                         simpa [litNeg] using Clause.entails_swap2 heqv_hilo.2
                       · intro st1 te1 unass1 unfl1 wlen1 wu1 nb1 oom1 inc1 qsi1 qss1 qf1 ql1 hl1
@@ -515,7 +523,8 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                                         rw [mg_carve_addBin] at hm4_pack
                                         framecalc
                                       clear hm4_pack
-                                      c0_hcall hAddBin
+                                      refine wp_call_of_spec _ _ ?_
+                                      dsimp only [vals, Arg.val]; apply hAddBin
                                       refine ⟨F0, F_cur, h4, vs4.set .arena ar,
                                         (array (t := i32) h4.repr vs4.repr ⋆ R),
                                         mergeState_to_addBinOk hst4,

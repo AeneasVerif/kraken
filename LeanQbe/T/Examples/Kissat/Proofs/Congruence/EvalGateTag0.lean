@@ -17,10 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateAst
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -45,7 +42,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -1042,7 +1039,9 @@ public theorem ev_tag0_wp (Γ : Env)
   let rhs : List Nat := ((vsi0.scratch_buf.drop (g.toNat + 2)).take eff_a.toNat).map BitVec.toNat
   let raw := vsi0.tmp_lits.take eff_a.toNat
   let substLit : BitVec 32 → BitVec 32 := fun x =>
-    if is_simp = false ∧ x = mode then dst_lit else x
+    if is_simp = false ∧ x = mode then dst_lit
+    else if is_simp = false ∧ x = (mode ^^^ 1#32) then (dst_lit ^^^ 1#32)
+    else x
   let rawS := raw.map substLit
   have hraw_len : raw.length = eff_a.toNat := by simp only [raw, List.length_take]; omega
   have hrawS_len : rawS.length = eff_a.toNat := by simp only [rawS, List.length_map, hraw_len]
@@ -1056,7 +1055,9 @@ public theorem ev_tag0_wp (Γ : Env)
     intro k hk; rw [hrawS_get k hk]; dsimp only [substLit]
     split
     · rename_i hs; exact (hmode_eqv hs.1).1
-    · have h := (htmp_i k hk).1; simpa only [raw, List.getElem?_take_of_lt hk] using h
+    · split
+      · rename_i hs; exact ev_bv32_xor1_lt_cv (hmode_eqv hs.1).1
+      · have h := (htmp_i k hk).1; simpa only [raw, List.getElem?_take_of_lt hk] using h
   have hrawS_eqv : ∀ k < eff_a.toNat,
       LitEquiv (cnfOfClauses F_cur) (vsi0.scratch_buf[g.toNat + 2 + k]?.getD 0#32).toNat
         (rawS[k]?.getD 0#32).toNat := by
@@ -1066,7 +1067,9 @@ public theorem ev_tag0_wp (Γ : Env)
     rw [hget]
     split
     · rename_i hs; rw [hs.2]; exact (hmode_eqv hs.1).2
-    · exact ev_litEquiv_of_eval fun _ _ => rfl
+    · split
+      · rename_i hs; rw [hs.2]; exact ev_litEquiv_xor1 (hmode_eqv hs.1).2
+      · exact ev_litEquiv_of_eval fun _ _ => rfl
   obtain ⟨hraw_of_rhs, hrhs_of_raw⟩ := t0_raw_of_rhs hscr_ge hrawS_eqv
   let P_t0 := T0Out maxA F0 F_cur g_len g.toNat ctrl64.toNat o b t i q ht_off ht_sz scr0 scr_in
     h0 vs0 hp gtype lhs R
@@ -1195,7 +1198,7 @@ public theorem ev_tag0_wp (Γ : Env)
                         let R_sort := (Eq (hi0.At hp) ⋆
                           (ArrSet hi0 (congEvalGateArrs.filter (· ≠ .tmp_lits))
                             (vsi0.set .tmp_lits tmpl) ⋆ R))
-                        c0_hcall hSort
+                        refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSort
                         refine ⟨tmpl, R_sort, by omega,
                           by dsimp only [R_sort]; framecalc using hm_tl,
                           fun tmps ms htl_s hperm_s _ hms => ?_⟩
@@ -1348,21 +1351,7 @@ public theorem ev_tag0_wp (Γ : Env)
                           (fun _ h => False.elim (Bool.noConfusion h)), hpack_l tmpl hm_tv⟩
                     · ftactic => exact rfl) ?_
               intro J649 hJ649
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    refine ⟨rfl, ?_⟩
-                    rw [hrS_eq, hr_tl]; dsimp only [substLit]; simp [hc]
-                · ftactic =>
-                    rename_i his_f
-                    refine ⟨rfl, ?_⟩
-                    rw [hrS_eq, ← hr_tl]; dsimp only [substLit]; simp [his_f, hc]
-                · ftactic =>
-                    rename_i his_f
-                    refine ⟨rfl, ?_⟩
-                    rw [hrS_eq, hr_tl]; dsimp only [substLit]
-                    have hne : raw[il.toNat]'hil_raw ≠ mode := by rw [← hr_tl]; exact hc
-                    simp [his_f, hne]
+              exact ev_subst_is_simp_wp Γ (hJ649 _ ml ⟨rfl, by rw [hrS_eq, hr_tl]⟩)
       · ftactic =>
           have hil_eq : il.toNat = eff_a.toNat := by omega
           exact ⟨tmpl, htl_l, by omega, (fun h => False.elim (Bool.noConfusion h)),

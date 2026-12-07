@@ -9,11 +9,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_and_minimize
 public import LeanQbe.T.Examples.Kissat.Src.Analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.CoreDeps
 import LeanQbe.T.Examples.Kissat.Proofs.Analyze.AnalyzeCoreSteps
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_analyze_core` (`Proofs.Analyze.kissat_analyze_core`)
@@ -40,6 +38,25 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
+
+private theorem ac_set_conflicts_otfs {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    (ho : AnalyzeOtfsInvW F0 F_cur hp h ext vs) (k : BitVec 64) :
+    AnalyzeOtfsInvW F0 F_cur hp (h.set_conflicts k) ext vs :=
+  ⟨ho.m6, analyzeLengthsOk_congr_hdr (h := h) (h' := h.set_conflicts k) ⟨rfl, rfl, rfl⟩
+    ho.lengths.min_clr_len_le ho.lengths,
+   ⟨ho.core.ext_sound, ho.core.inconsistent_sound, ho.core.dense_zero,
+    arenaClausesInv_congr_hdr (h := h) (h' := h.set_conflicts k) rfl rfl ho.core.arena,
+    arenaVarsNodup_congr_hdr (h := h) (h' := h.set_conflicts k) rfl ho.core.arena_nodup,
+    sparseWatchesInv_congr_hdr (h := h) (h' := h.set_conflicts k) rfl rfl rfl rfl ho.core.watches,
+    ho.core.cur_level_le, ho.core.trail_lits_lt, ho.core.trail_vars_nodup,
+    ho.core.vals_domain, ho.core.vals_neg_iff, ho.core.trail_vals_true,
+    ho.core.vals_pos_on_trail, ho.core.vals_lvl_le, ho.core.dec_earliest,
+    ho.core.levels_inhabited, ho.core.vals_level0_sound, ho.core.trail_pos_inv,
+    ho.core.vals_level0_rsn_none, ho.core.frame_trail_lt, ho.core.frame_trail_mono,
+    ho.core.frame_trail_before_lt, ho.core.reason_inv_below, ho.core.reason_lit_mem_below⟩,
+   ho.last_learned, ho.frame_dec_ok, ho.mrk_zero, ho.lit_mark_zero⟩
 
 /-- Parametric framed `Func.wp` proof for `Src.Analyze.kissat_analyze_core_body`. -/
 public theorem kissat_analyze_core_wp_framed (Γ : Env)
@@ -114,7 +131,7 @@ public theorem kissat_analyze_core_wp_framed (Γ : Env)
                 have hit_lt : iter.toNat < iter_lim.toNat := by
                   have h1' : iter.toNat < (h.cur_vars + 64#64).toNat := by assumption
                   exact h1'
-                have hit1_to : (iter + 1#64).toNat = iter.toNat + 1 := bv64_add1_toNat hit_lt
+                have hit1_to : (iter + 1#64).toNat = iter.toNat + 1 := bv64_add1_toNat_lt hit_lt
                 refine wp_call_of_spec _ _ (hOneLit (hp, PUnit.unit) m1 _ _
                   ⟨F0, F_cur, cut1, h1, ext1, vs1, R, hcut1, hlp1, hcf1, hm1, ?_⟩)
                 intro ol h2 vs2 m2 hcfg2 hol hcv2 hfl2 hgu2 h20_2 h1_2 h2_2 h0_2 hm2
@@ -220,17 +237,48 @@ public theorem kissat_analyze_core_wp_framed (Γ : Env)
                           sym =>
                             fsteps_nogrp
                             ftactic =>
-                              exact hQ 20#64 h3 ext3 vs3 m3
-                                { cfg_eq := FullHdr.CfgEq.trans (FullHdr.CfgEq.trans hcfg1 hcfg2)
-                                    hp3.cfg_eq
-                                  ret_cases := Or.inr (Or.inr rfl)
-                                  cur_vars_eq := hp3.cur_vars_eq.trans (hcv2.trans hcv1)
-                                  fuel_le := by rw [hp3.fuel_eq, hfl2, hfl1]; exact Nat.le_refl _
-                                  glue_used23_eq := hp3.glue_used23_eq.trans (hgu2.trans hgu1)
-                                  on_20 := fun _ => ⟨hu3, ho3,
-                                    Nat.le_trans hcl3 (Nat.le_trans hlle2 hcl1),
-                                    ho3.core.dense_zero.trans hdm0.symm⟩
-                                  on_0 := (fun h => by cases h), on_1 := (fun h => by cases h) } hm3
+                              refine wp_join_group (ts := [])
+                                (fun () mr => ∃ hr, h3.CfgEq hr ∧ hr.cur_vars = h3.cur_vars ∧
+                                  hr.fuel = h3.fuel ∧ hr.cur_level = h3.cur_level ∧
+                                  AnalyzeOtfsInvW F0 F_cur hp hr ext3 vs3 ∧
+                                  (AnalyzeMem hp hr ext3 vs3 ⋆ F hp hr ⋆ R) mr)
+                                (fun _ ⟨⟩ mr ⟨hr, hcfgr, hcvr, hflr, hclr, hor, hmr⟩ => by
+                                  rw [Blocks.get_here]
+                                  sym =>
+                                    fsteps_nogrp
+                                    ftactic =>
+                                      exact hQ 20#64 hr ext3 vs3 mr
+                                        { cfg_eq := FullHdr.CfgEq.trans
+                                            (FullHdr.CfgEq.trans (FullHdr.CfgEq.trans hcfg1 hcfg2)
+                                              hp3.cfg_eq) hcfgr
+                                          ret_cases := Or.inr (Or.inr rfl)
+                                          cur_vars_eq := hcvr.trans
+                                            (hp3.cur_vars_eq.trans (hcv2.trans hcv1))
+                                          fuel_le := by
+                                            rw [hflr, hp3.fuel_eq, hfl2, hfl1]; exact Nat.le_refl _
+                                          glue_used23_eq := hp3.glue_used23_eq.trans
+                                            (hgu2.trans hgu1)
+                                          on_20 := fun _ => ⟨hu3, hor,
+                                            Nat.le_trans (hclr.symm ▸ hcl3)
+                                              (Nat.le_trans hlle2 hcl1),
+                                            hor.core.dense_zero.trans hdm0.symm⟩
+                                          on_0 := (fun h => by cases h)
+                                          on_1 := (fun h => by cases h) } hmr)
+                                (fun _ _ => by
+                                  sym =>
+                                    fsteps_nogrp
+                                    · ftactic =>
+                                        rename_i m3k hm3k
+                                        let h3k := h3.set_conflicts (h3.conflicts + 1#64)
+                                        have hm3k' :
+                                            (AnalyzeMem hp h3k ext3 vs3 ⋆ F hp h3k ⋆ R) m3k := by
+                                          rw [← hF hp h3 h3k rfl rfl]
+                                          dsimp only [AnalyzeMem]
+                                          rw [ArrSet.congr_hdr (h := h3k) (h' := h3) rfl]
+                                          framecalc
+                                        exact ⟨h3k, rfl, rfl, rfl, rfl,
+                                          ac_set_conflicts_otfs ho3 _, hm3k'⟩
+                                    · ftactic => exact ⟨h3, rfl, rfl, rfl, rfl, ho3, hm3⟩)
                 · obtain ⟨hsp2, hcl2⟩ := h1_2 rfl
                   sym =>
                     fsteps_nogrp
@@ -282,15 +330,42 @@ public theorem kissat_analyze_core_wp_framed (Γ : Env)
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      exact hQ 20#64 h2 ext1 vs2 m2
-                        { cfg_eq := FullHdr.CfgEq.trans hcfg1 hcfg2
-                          ret_cases := Or.inr (Or.inr rfl)
-                          cur_vars_eq := hcv2.trans hcv1
-                          fuel_le := by rw [hfl2, hfl1]; exact Nat.le_refl _
-                          glue_used23_eq := hgu2.trans hgu1
-                          on_20 := fun _ => ⟨hu2, ho2, Nat.le_trans hcl2 hcl1,
-                            ho2.core.dense_zero.trans hdm0.symm⟩
-                          on_0 := (fun h => by cases h), on_1 := (fun h => by cases h) } hm2
+                      refine wp_join_group (ts := [])
+                        (fun () mr => ∃ hr, h2.CfgEq hr ∧ hr.cur_vars = h2.cur_vars ∧
+                          hr.fuel = h2.fuel ∧ hr.cur_level = h2.cur_level ∧
+                          AnalyzeOtfsInvW F0 F_cur hp hr ext1 vs2 ∧
+                          (AnalyzeMem hp hr ext1 vs2 ⋆ F hp hr ⋆ R) mr)
+                        (fun _ ⟨⟩ mr ⟨hr, hcfgr, hcvr, hflr, hclr, hor, hmr⟩ => by
+                          rw [Blocks.get_here]
+                          sym =>
+                            fsteps_nogrp
+                            ftactic =>
+                              exact hQ 20#64 hr ext1 vs2 mr
+                                { cfg_eq := FullHdr.CfgEq.trans (FullHdr.CfgEq.trans hcfg1 hcfg2)
+                                    hcfgr
+                                  ret_cases := Or.inr (Or.inr rfl)
+                                  cur_vars_eq := hcvr.trans (hcv2.trans hcv1)
+                                  fuel_le := by rw [hflr, hfl2, hfl1]; exact Nat.le_refl _
+                                  glue_used23_eq := hgu2.trans hgu1
+                                  on_20 := fun _ => ⟨hu2, hor,
+                                    Nat.le_trans (hclr.symm ▸ hcl2) hcl1,
+                                    hor.core.dense_zero.trans hdm0.symm⟩
+                                  on_0 := (fun h => by cases h)
+                                  on_1 := (fun h => by cases h) } hmr)
+                        (fun _ _ => by
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                rename_i m2k hm2k
+                                let h2k := h2.set_conflicts (h2.conflicts + 1#64)
+                                have hm2k' : (AnalyzeMem hp h2k ext1 vs2 ⋆ F hp h2k ⋆ R) m2k := by
+                                  rw [← hF hp h2 h2k rfl rfl]
+                                  dsimp only [AnalyzeMem]
+                                  rw [ArrSet.congr_hdr (h := h2k) (h' := h2) rfl]
+                                  framecalc
+                                exact ⟨h2k, rfl, rfl, rfl, rfl,
+                                  ac_set_conflicts_otfs ho2 _, hm2k'⟩
+                            · ftactic => exact ⟨h2, rfl, rfl, rfl, rfl, ho2, hm2⟩)
             · ftactic =>
                 exact hQ 0#64 h1 ext1 vs1 m1
                   { cfg_eq := hcfg1, ret_cases := Or.inl rfl, cur_vars_eq := hcv1

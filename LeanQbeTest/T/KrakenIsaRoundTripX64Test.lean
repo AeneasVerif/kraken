@@ -21,9 +21,10 @@ meta import Kraken.X64.PrintATT
 Verifies `Kraken.X64.Parser.Meta.parse (toATT p) == p` and aligned-printer round-trips
 (after dropping `.p2align 4` and `.p2align 5,,12`) directly on compiled `LeanQbe.T` programs:
 all 17 distinct built-in programs from `LeanQbe.T.programs` plus a scalar/bitcnt/carry/SIMD
-coverage fixture. `Kraken.X64.Parser` does not accept base-less SIB memory operands
-(`lea disp(,%idx,scale), %rd` from `LeanQbe.T.Amd64.atIdx`), so those are verified to fail
-`Meta.parse` and to be the sole excluded directives (`4` in `lrat_bytes`).
+coverage fixture. Base-less SIB memory operands (`lea disp(,%idx,scale), %rd` from
+`LeanQbe.T.Amd64.atIdx`) are checked forward-compatibly for upstream Kraken PR 272: if
+`Meta.parse` accepts them they must round-trip identically; if pre-PR 272 `Meta.parse` rejects
+them they are recorded as the sole excluded parser-gap directives.
 -/
 
 set_option autoImplicit false
@@ -88,7 +89,7 @@ private meta def isNoBaseDir : Directive → Bool
 private meta def stripAlignLines (asm : String) : String :=
   "\n".intercalate <| (asm.splitOn "\n").filter fun ln =>
     let t := ln.trimAscii.toString
-    t != loopAlignDirective && t != entryAlignDirective
+    t != loopAlignDirective && t != innerLoopAlignDirective && t != entryAlignDirective
 
 private meta def dedupProgs : List (String × List Fn) → List String → List (String × List Fn)
   | [], _ => []
@@ -105,28 +106,36 @@ private meta def checkOneSuite (name : String) (fs : List Fn) : MetaM (Nat × Na
   if stripAlignLines (toATTAligned ds) != Kraken.X64.toATT ds then
     throwError "stripAlignLines(toATTAligned) != toATT for {name}"
   let (noBase, roundTrippable) := ds.partition isNoBaseDir
+  let mut parsedNoBase := 0
   for d in noBase do
-    if (← observing? (Meta.parse (Kraken.X64.toATT [d]))).isSome then
-      throwError "expected no-base SIB directive to fail parser in {name}"
+    match ← observing? (Meta.parse (Kraken.X64.toATT [d])) with
+    | some p =>
+      if p != [d] then
+        throwError "no-base SIB round-trip mismatch in {name}"
+      parsedNoBase := parsedNoBase + 1
+    | none => pure ()
+  if parsedNoBase != 0 && parsedNoBase != noBase.length then
+    throwError "inconsistent no-base SIB parser support in {name}: {parsedNoBase}/{noBase.length}"
   let pPlain ← Meta.parse (Kraken.X64.toATT roundTrippable)
   if pPlain != roundTrippable then
     throwError "x64 plain round-trip mismatch in {name}"
   let pAligned ← Meta.parse (stripAlignLines (toATTAligned roundTrippable))
   if pAligned != roundTrippable then
     throwError "x64 aligned round-trip mismatch in {name}"
-  return (roundTrippable.length, noBase.length)
+  return (roundTrippable.length + parsedNoBase, noBase.length - parsedNoBase)
 
 run_meta do
   let suites := dedupProgs LeanQbe.T.programs [] ++ [("rt_x64_forms", [scalarBitSimdFn])]
   let mut totalDirs := 0
-  let mut totalNoBase := 0
+  let mut totalNoBaseGap := 0
   for (name, fs) in suites do
-    let (okCnt, nbCnt) ← checkOneSuite name fs
+    let (okCnt, gapCnt) ← checkOneSuite name fs
     totalDirs := totalDirs + okCnt
-    totalNoBase := totalNoBase + nbCnt
-  if totalNoBase != 4 then
-    throwError "unexpected no-base SIB count: {totalNoBase} (expected 4 in lrat_bytes)"
+    totalNoBaseGap := totalNoBaseGap + gapCnt
+  if totalNoBaseGap != 0 && totalNoBaseGap != 4 then
+    throwError
+      "unexpected no-base SIB parser-gap count: {totalNoBaseGap} (expected 0 or 4)"
   IO.println (s!"OK (KrakenIsaRoundTripX64Test): {suites.length} suites, " ++
-    s!"{totalDirs} dirs round-tripped, {totalNoBase} no-base atIdx lea verified")
+    s!"{totalDirs} dirs round-tripped, {totalNoBaseGap} pre-PR272 no-base atIdx lea gaps verified")
 
 end LeanQbeTest.T.KrakenIsaRoundTripX64Test

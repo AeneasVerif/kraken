@@ -8,11 +8,10 @@
       "title": "`ariscaModule` {long_isa_title} Certificate Slice {id}",
       "public_imports": [
         "LeanQbe.T.MainCertSeg",
-        "LeanQbe.T.MainCertFlat",
         "{lemmas_mod}",
         "LeanQbe.T.Examples.Arisca.Build.Flat"
       ],
-      "private_imports": ["LeanQbe.T.MainCertSegElab"],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab"],
       "meta_imports": [
         "Lean",
         "{isa_mod}",
@@ -43,11 +42,10 @@
       "title": "Isolated Heavy Function {long_isa_title} Cert `{fn_name}`",
       "public_imports": [
         "LeanQbe.T.MainCertSeg",
-        "LeanQbe.T.MainCertFlat",
         "{lemmas_mod}",
         "LeanQbe.T.Examples.Arisca.Build.Flat"
       ],
-      "private_imports": ["LeanQbe.T.MainCertSegElab"],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab"],
       "meta_imports": [
         "Lean",
         "{isa_mod}",
@@ -130,13 +128,12 @@
       ],
       "public_imports": [
         "LeanQbe.T.MainCertSeg",
-        "LeanQbe.T.MainCertFlat",
         "{lemmas_mod}",
         "LeanQbe.T.Examples.Arisca.Build.WasmFullFlat",
         "LeanQbe.T.Examples.Arisca.WasmFull.Module",
         "LeanQbe.T.Examples.Arisca.Build.Oracle.{dir_name}.WasmFull"
       ],
-      "private_imports": ["LeanQbe.T.MainCertSegElab", "LeanQbe.T.FlatLemmas"],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab", "LeanQbe.T.FlatLemmas"],
       "meta_imports": [
         "Lean",
         "{isa_mod}",

@@ -152,6 +152,7 @@ theorem sweepAddImportedArrs_sub_sweepCone : sweepAddImportedArrs ⊆ sweepConeA
 theorem assignUnitArrs_sub_sweepUnits : assignUnitArrs ⊆ sweepUnitsArrs := by decide
 theorem assignUnitArrs_sub_sweepElsAr : assignUnitArrs ⊆ sweepElsArArrs := by decide
 theorem addBinArrs_sub_sweepElsAr : addBinArrs ⊆ sweepElsArArrs := by decide
+theorem addBinArrs_sub_sweepClasses : addBinArrs ⊆ sweepClassesArrs := by decide
 theorem addBinRawArrs_sub_sweepClasses : addBinRawArrs ⊆ sweepClassesArrs := by decide
 theorem sweepApplyCoreArrs_sub_sweepUnits : sweepApplyCoreArrs ⊆ sweepUnitsArrs := by decide
 theorem sweepApplyCoreArrs_sub_sweepClasses : sweepApplyCoreArrs ⊆ sweepClassesArrs := by decide

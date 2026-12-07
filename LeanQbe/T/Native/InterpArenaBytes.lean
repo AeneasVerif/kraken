@@ -121,15 +121,27 @@ public theorem baSlice_eq_drop_take (ba : ByteArray) (off n : Nat) (h : off + n 
       Array.getElem_toList, ba_get!_eq ba (off + i) (by omega)]
     rfl
 
-private theorem ite_true_of {α : Type} {c : Prop} [Decidable c] {a b : α} (h : c) :
+public theorem ite_true_of {α : Type} {c : Prop} [Decidable c] {a b : α} (h : c) :
     (if c then a else b) = a := by
   split <;> first | rfl | contradiction
 
-private theorem ite_false_of {α : Type} {c : Prop} [Decidable c] {a b : α} (h : ¬ c) :
+public theorem ite_false_of {α : Type} {c : Prop} [Decidable c] {a b : α} (h : ¬ c) :
     (if c then a else b) = b := by
   split <;> first | contradiction | rfl
 
-private theorem u8_eq_of_toNat_eq {a b : UInt8} (h : a.toNat = b.toNat) : a = b :=
+public theorem dite_true_of {α : Type} {c : Prop} [Decidable c]
+    {f : c → α} {g : ¬c → α} (h : c) : (if h' : c then f h' else g h') = f h := by
+  split <;> first | rfl | contradiction
+
+public theorem dite_false_of {α : Type} {c : Prop} [Decidable c]
+    {f : c → α} {g : ¬c → α} (h : ¬c) : (if h' : c then f h' else g h') = g h := by
+  split <;> first | contradiction | rfl
+
+public theorem list_getElem_eq_of_eq {α : Type} {l₁ l₂ : List α} (h : l₁ = l₂)
+    (i : Nat) (h1 : i < l₁.length) (h2 : i < l₂.length) : l₁[i]'h1 = l₂[i]'h2 := by
+  subst h; rfl
+
+public theorem u8_eq_of_toNat_eq {a b : UInt8} (h : a.toNat = b.toNat) : a = b :=
   UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
 
 private theorem u64_horner8 (acc : UInt64) (b : UInt8) (hacc : acc.toNat < 2 ^ 56) :

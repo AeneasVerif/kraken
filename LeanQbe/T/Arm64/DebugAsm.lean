@@ -105,6 +105,14 @@ private def csReg? (x : XReg) : Option Reg :=
 
 private def matchArmSubSp (body : List Directive) : Option (Nat × List Directive) :=
   match body with
+  | .instr ⟨.W64, .SUB_e (.low .SP .W64) (.low .SP .W64) (.imm ⟨.int64 hi, .S12⟩)⟩ ::
+    .instr ⟨.W64, .SUB_e (.low .SP .W64) (.low .SP .W64) (.imm ⟨.int64 lo, .S0⟩)⟩ :: rest =>
+    let sz := hi.toInt.toNat * 4096 + lo.toInt.toNat
+    if hi.toInt > 0 && lo.toInt > 0 && body.take 2 == emitClean (armSubSpIns sz) then
+      some (sz, rest) else none
+  | .instr ⟨.W64, .SUB_e (.low .SP .W64) (.low .SP .W64) (.imm ⟨.int64 hi, .S12⟩)⟩ :: rest =>
+    let sz := hi.toInt.toNat * 4096
+    if hi.toInt > 0 && body.take 1 == emitClean (armSubSpIns sz) then some (sz, rest) else none
   | .instr ⟨.W64, .SUB_e (.low .SP .W64) (.low .SP .W64) (.imm ⟨.int64 c, .S0⟩)⟩ :: rest =>
     let sz := c.toInt.toNat
     if c.toInt >= 16 && body.take 1 == emitClean (armSubSpIns sz) then some (sz, rest) else none
@@ -129,38 +137,52 @@ private def matchArmStSpX (ds : List Directive) : Option (Nat × XReg × List Di
       some (off, r, rest) else none
   | _ => none
 
-private def matchArmSaveStep (ds : List Directive) : Option (Nat × List Reg × List Directive) :=
-  match ds with
-  | .instr ⟨.W64, .STP (.low (.reg x1) .W64) (.low (.reg x2) .W64)
-      ⟨.low .SP .W64, .imm ⟨.int64 c, none⟩⟩⟩ :: rest => do
-    let r1 ← csReg? x1; let r2 ← csReg? x2; let off := c.toInt.toNat
-    if c.toInt >= 0 && c.toInt % 8 == 0 && armFitsPairOff off && r1 != r2 &&
-        ds.take 1 == emitClean (armStpSpXRegIns x1 x2 off) then
-      some (off / 8, [r1, r2], rest) else none
-  | _ => match matchArmStSpX ds with
-    | some (off, x, rest) => (csReg? x).map fun r => (off / 8, [r], rest)
-    | none => none
-
-private def matchArmRestoreStepRev (dsRev : List Directive) :
-    Option (Nat × List Reg × List Directive) :=
-  match dsRev with
-  | .instr ⟨.W64, .LDP (.low (.reg x1) .W64) (.low (.reg x2) .W64)
-      ⟨.low .SP .W64, .imm ⟨.int64 c, none⟩⟩⟩ :: prev => do
-    let r1 ← csReg? x1; let r2 ← csReg? x2; let off := c.toInt.toNat
-    if c.toInt >= 0 && c.toInt % 8 == 0 && r1 != r2 && armFitsPairOff off &&
-        dsRev.take 1 == emitClean (armLdpSpXRegIns x1 x2 off) then
-      some (off / 8, [r1, r2], prev) else none
-  | .instr ⟨.W64, .LDR (.low (.reg x) .W64)
-      (.addr ⟨.low .SP .W64, .imm ⟨.int64 c, none⟩⟩)⟩ :: prev => do
-    let r ← csReg? x; let slot := c.toInt.toNat / 8
-    if c.toInt >= 0 && c.toInt % 8 == 0 && (armSlotLd r slot).length == 1 &&
-        dsRev.take 1 == armSlotLd r slot then some (slot, [r], prev) else none
-  | .instr ⟨.W64, .LDR (.low (.reg x) .W64) (.addr ⟨.low .SP .W64, .reg _⟩)⟩ ::
-    .instr ⟨.W64, .LDR (.low (.reg .X16) .W64) (.lit (.pool ⟨.int64 c⟩))⟩ :: prev => do
-    let r ← csReg? x; let off := c.toUInt64.toNat; let slot := off / 8
-    if off % 8 == 0 && dsRev.take 2 == (armSlotLd r slot).reverse then
-      some (slot, [r], prev) else none
-  | _ => none
+private def collectSavesToX30 :
+    Nat → Option Nat → List Reg → List (Nat × Reg) → List Directive →
+    Option (Nat × List (Nat × Reg))
+  | 0, _, _, _, _ => none
+  | fuel + 1, expSlot?, seen, acc, ds =>
+    match ds with
+    | .instr ⟨.W64, .STP (.low (.reg x1) .W64) (.low (.reg .X30) .W64)
+        ⟨.low .SP .W64, .imm ⟨.int64 c, none⟩⟩⟩ :: _ =>
+      let off := c.toInt.toNat; let slot := off / 8
+      let okExp := match expSlot? with | none => true | some exp => slot == exp
+      if okExp && c.toInt >= 0 && c.toInt % 8 == 0 && armFitsPairOff off &&
+          ds.take 1 == emitClean (armStpSpXRegIns x1 .X30 off) then
+        match csReg? x1 with
+        | some r1 => if !seen.contains r1 then some (slot + 1, acc ++ [(slot, r1)]) else none
+        | none => if acc.isEmpty then some (slot + 1, []) else none
+      else none
+    | .instr ⟨.W64, .STP (.low .XZR .W64) (.low (.reg .X30) .W64)
+        ⟨.low .SP .W64, .imm ⟨.int64 c, none⟩⟩⟩ :: _ =>
+      let off := c.toInt.toNat; let slot := off / 8
+      if expSlot?.isNone && acc.isEmpty && c.toInt >= 0 && c.toInt % 8 == 0 &&
+          armFitsPairOff off then
+        some (slot + 1, [])
+      else none
+    | .instr ⟨.W64, .STP (.low (.reg x1) .W64) (.low (.reg x2) .W64)
+        ⟨.low .SP .W64, .imm ⟨.int64 c, none⟩⟩⟩ :: rest => do
+      let r1 ← csReg? x1; let r2 ← csReg? x2; let off := c.toInt.toNat; let slot := off / 8
+      let okExp := match expSlot? with | none => true | some exp => slot == exp
+      if okExp && c.toInt >= 0 && c.toInt % 8 == 0 && armFitsPairOff off && r1 != r2 &&
+          !seen.contains r1 && !seen.contains r2 &&
+          ds.take 1 == emitClean (armStpSpXRegIns x1 x2 off) then
+        collectSavesToX30 fuel (some (slot + 2)) (r2 :: r1 :: seen)
+          (acc ++ [(slot, r1), (slot + 1, r2)]) rest
+      else none
+    | _ =>
+      match matchArmStSpX ds with
+      | some (off, .X30, _) =>
+        let slot := off / 8
+        let okExp := match expSlot? with | none => true | some exp => slot == exp
+        if okExp then some (slot, acc) else none
+      | some (off, x, rest) => do
+        let r ← csReg? x; let slot := off / 8
+        let okExp := match expSlot? with | none => true | some exp => slot == exp
+        if okExp && !seen.contains r then
+          collectSavesToX30 fuel (some (slot + 1)) (r :: seen) (acc ++ [(slot, r)]) rest
+        else none
+      | none => none
 
 private def regOrSpIsSp {w : RegWidth} : RegOrSp w → Bool | .low .SP _ => true | _ => false
 private def spOrX30 {w : RegWidth} : RegOrSp w → Bool
@@ -194,53 +216,183 @@ private def opIsNonLeafOrFrame {w : RegWidth} : Operation w → Bool
 private def isNonLeafOrFrameDir : Directive → Bool
   | .instr i => opIsNonLeafOrFrame i.operation | _ => false
 
-private def inferFnFrame (fn : Sym) (nonLocal : HashSet Sym) (body : List Directive) :
+private def inferFnFrame (fn : Sym) (_nonLocal : HashSet Sym) (body : List Directive) :
     Except String (FnFrameInfo Reg) :=
-  match matchArmSubSp body with
-  | none =>
-    if armFrame.leafZeroFrame && !body.any isNonLeafOrFrameDir then .ok ⟨true, 0, []⟩
-    else .error s!"function '{fn}': unrecognized Arm64 prologue sub sp"
-  | some (sz, afterSub) => match matchArmStSpX afterSub with
-    | some (raOff, .X30, afterRa) =>
-      let ns := raOff / 8
-      if armFrameSize ns != sz then
-        .error s!"function '{fn}': frame size {sz} mismatches x30 slot {ns}"
-      else
-        let cands := collectSavePrefix matchArmSaveStep (fun slot regs => slot + regs.length <= ns)
-          afterRa.length none [] afterRa
-        let tails := collectTailRestores matchArmRestoreStepRev (isTailDir fn nonLocal)
-          (emitClean (armEpilogueIns ns)) [] afterRa []
-        match inferSavedSlice cands tails ns (fun base len => base + len == ns) with
-        | some (nslots, saved) => .ok ⟨false, nslots, saved⟩
-        | none => .error s!"function '{fn}': could not infer Arm64 callee-saved slots"
-    | _ => .error s!"function '{fn}': unrecognized Arm64 prologue x30 save"
+  match body with
+  | .instr ⟨.W64, .STP (.low (.reg .X30) .W64) (.low .XZR .W64)
+      ⟨.low .SP .W64, .imm ⟨.int64 c, some .Pre⟩⟩⟩ :: _ =>
+    if c.toInt == -16 then .ok ⟨false, 0, []⟩
+    else .error s!"function '{fn}': unrecognized Arm64 pre-index x30/xzr prologue"
+  | .instr ⟨.W64, .STP (.low .XZR .W64) (.low (.reg .X30) .W64)
+      ⟨.low .SP .W64, .imm ⟨.int64 c, some .Pre⟩⟩⟩ :: _ =>
+    if c.toInt == -16 then .ok ⟨false, 1, []⟩
+    else .error s!"function '{fn}': unrecognized Arm64 pre-index xzr/x30 prologue"
+  | .instr ⟨.W64, .STP (.low (.reg x1) .W64) (.low (.reg .X30) .W64)
+      ⟨.low .SP .W64, .imm ⟨.int64 c, some .Pre⟩⟩⟩ :: _ =>
+    match csReg? x1 with
+    | some r1 =>
+      if c.toInt == -16 then .ok ⟨false, 0, [r1]⟩
+      else .error s!"function '{fn}': frame size {-c.toInt} mismatches single saved reg + x30"
+    | none => .error s!"function '{fn}': non-callee-saved register in pre-index stp"
+  | .instr ⟨.W64, .STP (.low (.reg x1) .W64) (.low (.reg x2) .W64)
+      ⟨.low .SP .W64, .imm ⟨.int64 c, some .Pre⟩⟩⟩ :: rest =>
+    let sz := (-c.toInt).toNat
+    match csReg? x1, csReg? x2 with
+    | some r1, some r2 =>
+      if c.toInt < 0 && sz >= 16 && sz % 16 == 0 && armFitsPairOff sz && r1 != r2 then
+        match collectSavesToX30 (rest.length + 1) (some 2) [r2, r1] [(0, r1), (1, r2)] rest with
+        | some (x30Slot, pairs) =>
+          let saved := pairs.map Prod.snd
+          if x30Slot == saved.length && armFrameSize saved.length == sz then
+            .ok ⟨false, 0, saved⟩
+          else .error s!"function '{fn}': frame size {sz} mismatches pre-index saved regs"
+        | none => .error s!"function '{fn}': unrecognized Arm64 pre-index prologue x30 save"
+      else .error s!"function '{fn}': invalid Arm64 pre-index stp frame size"
+    | _, _ => .error s!"function '{fn}': non-callee-saved register in pre-index stp"
+  | .instr ⟨.W64, .STP (.low .XZR .W64) (.low (.reg x1) .W64)
+      ⟨.low .SP .W64, .imm ⟨.int64 c, some .Pre⟩⟩⟩ :: rest =>
+    let sz := (-c.toInt).toNat
+    match csReg? x1 with
+    | some r1 =>
+      if c.toInt < 0 && sz >= 16 && sz % 16 == 0 && armFitsPairOff sz then
+        match collectSavesToX30 (rest.length + 1) (some 2) [r1] [(1, r1)] rest with
+        | some (x30Slot, pairs) =>
+          let saved := pairs.map Prod.snd
+          if x30Slot == 1 + saved.length && saved.length % 2 == 0 &&
+              armFrameSize (1 + saved.length) == sz then
+            .ok ⟨false, 1, saved⟩
+          else .error s!"function '{fn}': frame size {sz} mismatches 1-slot pre-index saved regs"
+        | none => .error s!"function '{fn}': unrecognized Arm64 1-slot pre-index prologue x30 save"
+      else .error s!"function '{fn}': invalid Arm64 1-slot pre-index stp frame size"
+    | none => .error s!"function '{fn}': non-callee-saved register in 1-slot pre-index stp"
+  | _ =>
+    match matchArmSubSp body with
+    | none =>
+      if armFrame.leafZeroFrame && !body.any isNonLeafOrFrameDir then .ok ⟨true, 0, []⟩
+      else .error s!"function '{fn}': unrecognized Arm64 prologue sub sp"
+    | some (sz, afterSub) =>
+      match collectSavesToX30 (afterSub.length + 1) none [] [] afterSub with
+      | some (x30Slot, pairs) =>
+        let saved := pairs.map Prod.snd
+        let nslots := match pairs with | [] => x30Slot | (b, _) :: _ => b
+        if nslots + saved.length == x30Slot && armFrameSize x30Slot == sz then
+          .ok ⟨false, nslots, saved⟩
+        else .error s!"function '{fn}': frame size {sz} mismatches x30 slot {x30Slot}"
+      | none => .error s!"function '{fn}': unrecognized Arm64 prologue x30 save"
 
-private def armRestoreChunks : Nat → List Reg → List (List Reg × List Directive)
+private def armSaveSteps (fn : Sym) (sz : Nat) :
+    Nat → List Reg → List (List Directive × List String × String)
   | _, [] => []
-  | i, [r] => [([r], armSlotLd r i)]
+  | idx, [r] =>
+    [(armSlotSt idx r, [s!"\t.cfi_offset {cfiReg r}, -{sz - 8 * idx}"],
+      s!"function '{fn}': saveCs mismatch for {cfiReg r} at slot {idx}")]
+  | idx, .reg r1 :: .reg r2 :: rest =>
+    (emitClean (armStpSpXRegIns r1 r2 (8 * idx)),
+      [s!"\t.cfi_offset {cfiReg (.reg r1)}, -{sz - 8 * idx}",
+       s!"\t.cfi_offset {cfiReg (.reg r2)}, -{sz - 8 * (idx + 1)}"],
+      s!"function '{fn}': saveCs mismatch for {cfiReg (.reg r1)} at slot {idx}") ::
+    armSaveSteps fn sz (idx + 2) rest
+  | idx, r :: rest =>
+    (armSlotSt idx r, [s!"\t.cfi_offset {cfiReg r}, -{sz - 8 * idx}"],
+      s!"function '{fn}': saveCs mismatch for {cfiReg r} at slot {idx}") ::
+    armSaveSteps fn sz (idx + 1) rest
+
+private def armRestoreSteps : Nat → List Reg → List (List Directive × List String)
+  | _, [] => []
+  | i, [r] => [(armSlotLd r i, [s!"\t.cfi_restore {cfiReg r}"])]
   | i, .reg r1 :: .reg r2 :: rs =>
-    ([.reg r1, .reg r2], emitClean (armLdpSpXRegIns r1 r2 (8 * i))) ::
-      armRestoreChunks (i + 2) rs
-  | i, r :: rs => ([r], armSlotLd r i) :: armRestoreChunks (i + 1) rs
+    (emitClean (armLdpSpXRegIns r1 r2 (8 * i)),
+      [s!"\t.cfi_restore {cfiReg (.reg r1)}", s!"\t.cfi_restore {cfiReg (.reg r2)}"]) ::
+      armRestoreSteps (i + 2) rs
+  | i, r :: rs => (armSlotLd r i, [s!"\t.cfi_restore {cfiReg r}"]) :: armRestoreSteps (i + 1) rs
+
+private def pairedBodyX30Step? (nslots : Nat) (sz : Nat) (body : List Directive) :
+    Option (List Directive × List String × String) :=
+  if nslots == 0 then none
+  else
+    let subDs := emitClean (armSubSpIns sz)
+    match dropPrefix? subDs body with
+    | some (d@(.instr ⟨.W64, .STP (.low r1 .W64) (.low (.reg .X30) .W64)
+        ⟨.low .SP .W64, .imm ⟨.int64 c, none⟩⟩⟩) :: _) =>
+      let isNonCs := match r1 with | .reg x => (csReg? x).isNone | .XZR => true
+      let expOff := 8 * (nslots - 1)
+      if isNonCs && c.toInt == Int.ofNat expOff && armFitsPairOff expOff then
+        some ([d], [s!"\t.cfi_offset x30, -{sz - 8 * nslots}"],
+          s!"Arm64 paired body/x30 save mismatch at slot {nslots}")
+      else none
+    | _ => none
+
+private def armEnterSteps (body : List Directive) (fn : Sym) (info : FnFrameInfo Reg) (sz : Nat) :
+    List (List Directive × List String × String) :=
+  let ns := info.nslots + info.saved.length
+  let regs := info.saved ++ [.reg .X30]
+  let subStep :=
+    (emitClean (armSubSpIns sz), [s!"\t.cfi_def_cfa_offset {sz}"],
+      s!"function '{fn}': Arm64 prologue sub sp mismatch (totalSlots={ns})")
+  let fallback :=
+    if info.saved.isEmpty then
+      match pairedBodyX30Step? info.nslots sz body with
+      | some x30Step => [subStep, x30Step]
+      | none => subStep :: armSaveSteps fn sz info.nslots regs
+    else
+      subStep :: armSaveSteps fn sz info.nslots regs
+  if info.nslots == 0 && armFitsPairOff sz then
+    match regs with
+    | [.reg r1] =>
+      [([.instr (armStpPreSpI (.reg r1) .XZR sz)],
+        [s!"\t.cfi_def_cfa_offset {sz}", s!"\t.cfi_offset {cfiReg (.reg r1)}, -{sz}"],
+        s!"function '{fn}': Arm64 pre-index prologue mismatch (totalSlots={ns})")]
+    | .reg r1 :: .reg r2 :: rest =>
+      ([.instr (armStpPreSpI (.reg r1) (.reg r2) sz)],
+        [s!"\t.cfi_def_cfa_offset {sz}",
+         s!"\t.cfi_offset {cfiReg (.reg r1)}, -{sz}",
+         s!"\t.cfi_offset {cfiReg (.reg r2)}, -{sz - 8}"],
+        s!"function '{fn}': Arm64 pre-index prologue mismatch (totalSlots={ns})") ::
+      armSaveSteps fn sz 2 rest
+    | _ => fallback
+  else if info.nslots == 1 && info.saved.length % 2 == 0 && armFitsPairOff sz then
+    match regs with
+    | .reg r1 :: rest =>
+      ([.instr (armStpPreSpI .XZR (.reg r1) sz)],
+        [s!"\t.cfi_def_cfa_offset {sz}",
+         s!"\t.cfi_offset {cfiReg (.reg r1)}, -{sz - 8}"],
+        s!"function '{fn}': Arm64 1-slot pre-index prologue mismatch (totalSlots={ns})") ::
+      armSaveSteps fn sz 2 rest
+    | _ => fallback
+  else fallback
+
+private def armLeaveSteps (info : FnFrameInfo Reg) (sz : Nat) :
+    List (List Directive × List String) :=
+  let regs := info.saved ++ [.reg .X30]
+  let fallback :=
+    armRestoreSteps info.nslots regs ++ [(emitClean (armAddSpIns sz), ["\t.cfi_def_cfa_offset 0"])]
+  if info.nslots == 0 && armFitsPairOff sz then
+    match regs with
+    | [.reg r1] =>
+      [([.instr (armLdpPostSpI r1 .X16 sz)],
+        [s!"\t.cfi_restore {cfiReg (.reg r1)}", "\t.cfi_def_cfa_offset 0"])]
+    | .reg r1 :: .reg r2 :: rest =>
+      armRestoreSteps 2 rest ++
+      [([.instr (armLdpPostSpI r1 r2 sz)],
+        [s!"\t.cfi_restore {cfiReg (.reg r1)}",
+         s!"\t.cfi_restore {cfiReg (.reg r2)}",
+         "\t.cfi_def_cfa_offset 0"])]
+    | _ => fallback
+  else if info.nslots == 1 && info.saved.length % 2 == 0 && armFitsPairOff sz then
+    match regs with
+    | .reg r1 :: rest =>
+      armRestoreSteps 2 rest ++
+      [([.instr (armLdpPostSpI .X16 r1 sz)],
+        [s!"\t.cfi_restore {cfiReg (.reg r1)}", "\t.cfi_def_cfa_offset 0"])]
+    | _ => fallback
+  else fallback
 
 private def armCfg (fn : Sym) (nonLocal : HashSet Sym) (loopHdrs : HashSet Sym)
-    (loopAlign : Bool) : DebugAsmCfg Directive Reg where
+    (loopAlign : Bool) (body : List Directive) : DebugAsmCfg Directive Reg where
   commentPfx := "//"; p2align? := some "\t.p2align 2"; emitLtorg := true
-  cfaDesc sz := s!"sp+{sz}"; frameSize := armFrameSize; cfaBase sz := sz
-  proSteps fn ns sz :=
-    [(emitClean (armSubSpIns sz), [s!"\t.cfi_def_cfa_offset {sz}"],
-      s!"function '{fn}': Arm64 prologue sub sp mismatch (totalSlots={ns})"),
-     (emitClean (armStSpXRegIns .X30 (8 * ns)), [s!"\t.cfi_offset x30, -{sz - 8 * ns}"],
-      s!"function '{fn}': Arm64 prologue x30 save mismatch (totalSlots={ns})")]
-  nextSave idx rs := match rs with
-    | [] => none | [r] => some ([r], armSlotSt idx r, [])
-    | .reg r1 :: .reg r2 :: rest =>
-      some ([.reg r1, .reg r2], emitClean (armStpSpXRegIns r1 r2 (8 * idx)), rest)
-    | r :: rest => some ([r], armSlotSt idx r, rest)
-  mkRestoreChunks := armRestoreChunks
-  epiSections ns sz :=
-    [(emitClean (armLdSpXRegIns .X30 (8 * ns)), ["\t.cfi_restore x30"]),
-     (emitClean (armAddSpIns sz), ["\t.cfi_def_cfa_offset 0"])]
+  cfaDesc sz := s!"sp+{sz}"; frameSize := armFrameSize
+  enterSteps := armEnterSteps body
+  leaveSteps := armLeaveSteps
   isTailDir := isTailDir fn nonLocal; printDir d := Print.directive (scrubDir fn nonLocal d)
   cfiReg := cfiReg
   preBodyDir d := match d with
@@ -249,18 +401,18 @@ private def armCfg (fn : Sym) (nonLocal : HashSet Sym) (loopHdrs : HashSet Sym)
 
 /-- Emit ELF + DWARF CFI + `.L`-scrubbed AAPCS64 assembly from compiled `fs` and `code`.
 When `hints?` is supplied, exact `(nslots, saved)` values are enforced against `code`; otherwise
-they are inferred from prologue `str x30` + `saveCs` and cross-checked across all exit tails. -/
+they are inferred from the prologue and cross-checked across all exit tails. -/
 def emitArm64DebugAsmChecked (fs : List Fn) (code : List Directive)
     (hints? : Option (List Arm64Hints) := none) (exits : List Sym := [])
     (comments : Bool := false) (loopAlign : Bool := true) : Except String String :=
-  let pro0 := emitClean (armSubSpIns (armFrameSize 0)) ++ emitClean (armStSpXRegIns .X30 0)
+  let pro0 := emitClean (armEnterFnIns 0 [])
   emitDebugAsmChecked dirLabel? Print.directive
     (fun fn body h => fnInfoOfHints armFrame.leafZeroFrame pro0 isNonLeafOrFrameDir
       s!"function '{fn}': Arm64 prologue mismatch (totalSlots=0)" h.nslots h.saved body)
     inferFnFrame (fun fn info nonLocal body out =>
       let loopHdrs : HashSet Sym :=
         if loopAlign then (detectLoopHeaders body).foldl (fun s l => s.insert l) {} else {}
-      emitFnWithCfi (armCfg fn nonLocal loopHdrs loopAlign) fn info comments body out)
+      emitFnWithCfi (armCfg fn nonLocal loopHdrs loopAlign body) fn info comments body out)
     fs code hints? exits
 
 /-- Infallible wrapper around `emitArm64DebugAsmChecked` for CLI assembly emission. -/

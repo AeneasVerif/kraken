@@ -14,11 +14,12 @@ public import LeanQbe.T.Examples.Kissat.Src.PropSearch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WitnessHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_flush_trail` (`Proofs.PropSearch.kissat_flush_trail`)
@@ -440,8 +441,22 @@ private theorem flushTrail_prop_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (@Expr.call Val Cont [i64] "kissat_search_propagate" [i64] [i64] (Arg.var hp, ()) fun pr =>
         ftLet (OpCode.cmp CmpOp.eq i64 Ty.bool rfl) (Arg.var pr.1, Arg.imm 1#64, ()) fun c1 =>
         Expr.jnz (Arg.var c1.1)
-          (ftLet (OpCode.add i64) (Arg.var hp, Arg.imm 1024#64, ()) fun p =>
-            ftSt i64 (Arg.imm 1#64) (Arg.var p.1) (Expr.ret (Arg.imm 20#64, ())))
+          (@Expr.group Val Cont [i64] [[]] (fun _ =>
+            Blocks.cons (fun _ =>
+              ftLet (OpCode.add i64) (Arg.var hp, Arg.imm 1024#64, ()) fun p =>
+                ftSt i64 (Arg.imm 1#64) (Arg.var p.1) (Expr.ret (Arg.imm 20#64, ())))
+            Blocks.nil) fun j_cfl =>
+            ftLet (OpCode.add i64) (Arg.var hp, Arg.imm 520#64, ()) fun p_pr =>
+            ftLd i64 (Arg.var p_pr.1) fun ld_pr =>
+            ftLet (OpCode.cmp CmpOp.eq i64 Ty.bool rfl)
+              (Arg.var ld_pr, Arg.imm 0#64, ()) fun c_pr =>
+            Expr.jnz (Arg.var c_pr.1)
+              (ftLet (OpCode.add i64) (Arg.var hp, Arg.imm 336#64, ()) fun p_c1 =>
+               ftLd i64 (Arg.var p_c1.1) fun ld_c =>
+               ftLet (OpCode.add i64) (Arg.var ld_c, Arg.imm 1#64, ()) fun p_c2 =>
+               ftLet (OpCode.add i64) (Arg.var hp, Arg.imm 336#64, ()) fun p_c3 =>
+               ftSt i64 (Arg.var p_c2.1) (Arg.var p_c3.1) (Expr.jump j_cfl.1 ()))
+              (Expr.jump j_cfl.1 ()))
           (ftLet (OpCode.cmp CmpOp.ne i64 Ty.bool rfl) (Arg.var pr.1, Arg.imm 0#64, ()) fun c2 =>
             Expr.jnz (Arg.var c2.1) (Expr.ret (Arg.imm 0#64, ()))
               (ftLet (OpCode.add i64) (Arg.var hp, Arg.imm 760#64, ()) fun p =>
@@ -530,42 +545,63 @@ private theorem flushTrail_prop_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hcu : (cnfOfClauses F_cur).Unsat :=
           propConflictOkW_root_unsat hpost.core hconfl h2_cl0
         have hf0 : F0.Unsat := hpost.core.ext_sound.2 hcu
-        let h3 := h2.set_inconsistent 1#64
-        have h3_cw : CoreWitnessInv F0 F_cur h3 vs2 := coreWitnessInv_set_inc1 hpost.core hf0 hcu
-        have h3_bounds : PropSearchHdrBounds h3 :=
-          { dense :=
-              { max_vars_lt := hpost.bounds.dense.max_vars_lt
-                arena_cap_lt := hpost.bounds.dense.arena_cap_lt
-                wcap_lt := hpost.bounds.dense.wcap_lt
-                cur_vars_le := hpost.bounds.dense.cur_vars_le
-                arena_len_le := hpost.bounds.dense.arena_len_le
-                wlen_le := hpost.bounds.dense.wlen_le
-                trail_end_le := hpost.bounds.dense.trail_end_le
-                propagated_le := hpost.bounds.dense.propagated_le }
-            delayed_cap_lt := hpost.bounds.delayed_cap_lt }
-        have h3_lens : ArrLensOk h3 flushTrailArrs vs2 :=
-          arrLensOk_congr_hdr (by cases h2; rfl) hl2
-        have h3_wat : DenseWatchLargeOk h3 vs2 :=
-          fun _ l hl => hpost.watch_ok h2_dm0 l hl
-        have h3_te : h0.cur_level = 0#64 → h0.inconsistent = 0#64 →
-            PropTrailExt h0 h3 vs0 vs2 ∧ PropTrailRsnsPres h0 vs0 vs2 := by
-          intro hcl0 _
-          obtain ⟨rfl, rfl⟩ := hbt.on_cl0 hcl0
-          have hp1 := (hpost.on_1 rfl rfl).2.2.2.2
-          exact ⟨propTrailExt_hdr_eq hp1.1 (by cases h2; rfl), hp1.2⟩
-        exact hQ 20#64 h3 ext2 vs2 _ hpost.m6 hext2
-          (flushTrailHdrPres_of_bt_prop hbt.h1_bt_hdr hpost.hdr 1#64)
-          h3_bounds h3_lens hun2 hgu23_2 ⟨F_cur, h3_cw⟩ (fun hne => absurd rfl hne)
-          (fun _ => h3_cw) ⟨fun _ => h3_wat, fun _ => h3_wat⟩ hpost.nodup hperm2
-            (Or.inr (Or.inr rfl))
-          (by dsimp only [h3, FullHdr.set_inconsistent]; exact hcl_le2)
-          hfuel_le2 hvals_lvl0_2
-          (fun hcl0 hinc => ⟨hvals_cl0_2 hcl0 hinc, fun _ => h3_te hcl0 hinc⟩) hdz2
-          (fun _ => ⟨hf0, by dsimp only [h3, FullHdr.set_inconsistent]; decide,
-            fun _ => h2_cl0, fun _ => h2_cl0⟩)
-          (fun h => by cases h) (fun h => by cases h) (by
-            rw [← ArrSet.congr_hdr (h := h2) (h' := h3) (by cases h2; rfl)]
-            framecalc)
+        refine wp_join_group (ts := [])
+          (fun () m_c => ∃ cfl_v,
+            (Eq ((h2.set_conflicts cfl_v).At hp) ⋆
+              (array64 (hp - 2304#64) ext2 ⋆ (ArrSet h2 flushTrailArrs vs2 ⋆ R))) m_c)
+          (fun _ ⟨⟩ m_c ⟨cfl_v, hm_c⟩ => by
+            rw [Blocks.get_here]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                let h3 := (h2.set_conflicts cfl_v).set_inconsistent 1#64
+                have h3_cw : CoreWitnessInv F0 F_cur h3 vs2 := by
+                  have h2c : CoreWitnessInv F0 F_cur (h2.set_conflicts cfl_v) vs2 :=
+                    { hpost.core with arena := hpost.core.arena }
+                  exact coreWitnessInv_set_inc1 h2c hf0 hcu
+                have h3_bounds : PropSearchHdrBounds h3 :=
+                  { dense :=
+                      { max_vars_lt := hpost.bounds.dense.max_vars_lt
+                        arena_cap_lt := hpost.bounds.dense.arena_cap_lt
+                        wcap_lt := hpost.bounds.dense.wcap_lt
+                        cur_vars_le := hpost.bounds.dense.cur_vars_le
+                        arena_len_le := hpost.bounds.dense.arena_len_le
+                        wlen_le := hpost.bounds.dense.wlen_le
+                        trail_end_le := hpost.bounds.dense.trail_end_le
+                        propagated_le := hpost.bounds.dense.propagated_le }
+                    delayed_cap_lt := hpost.bounds.delayed_cap_lt }
+                have h3_lens : ArrLensOk h3 flushTrailArrs vs2 :=
+                  arrLensOk_congr_hdr (by cases h2; rfl) hl2
+                have h3_wat : DenseWatchLargeOk h3 vs2 :=
+                  fun _ l hl => hpost.watch_ok h2_dm0 l hl
+                have h3_te : h0.cur_level = 0#64 → h0.inconsistent = 0#64 →
+                    PropTrailExt h0 h3 vs0 vs2 ∧ PropTrailRsnsPres h0 vs0 vs2 := by
+                  intro hcl0 _
+                  obtain ⟨rfl, rfl⟩ := hbt.on_cl0 hcl0
+                  have hp1 := (hpost.on_1 rfl rfl).2.2.2.2
+                  exact ⟨propTrailExt_hdr_eq hp1.1 (by cases h2; rfl), hp1.2⟩
+                exact hQ 20#64 h3 ext2 vs2 _ hpost.m6 hext2
+                  (flushTrailHdrPres_of_bt_prop_cfl hbt.h1_bt_hdr hpost.hdr cfl_v 1#64)
+                  h3_bounds h3_lens hun2 hgu23_2 ⟨F_cur, h3_cw⟩ (fun hne => absurd rfl hne)
+                  (fun _ => h3_cw) ⟨fun _ => h3_wat, fun _ => h3_wat⟩ hpost.nodup hperm2
+                    (Or.inr (Or.inr rfl))
+                  (by dsimp only [h3, FullHdr.set_inconsistent, FullHdr.set_conflicts]
+                      exact hcl_le2)
+                  hfuel_le2 hvals_lvl0_2
+                  (fun hcl0 hinc => ⟨hvals_cl0_2 hcl0 hinc, fun _ => h3_te hcl0 hinc⟩) hdz2
+                  (fun _ => ⟨hf0, by dsimp only [h3, FullHdr.set_inconsistent]; decide,
+                    fun _ => h2_cl0, fun _ => h2_cl0⟩)
+                  (fun h => by cases h) (fun h => by cases h) (by
+                    rw [← ArrSet.congr_hdr (h := h2) (h' := h3) (by cases h2; rfl)]
+                    framecalc))
+          (fun _ _ => by
+            sym =>
+              fsteps_nogrp
+              · ftactic => exact ⟨h2.conflicts + 1#64, by framecalc⟩
+              · ftactic =>
+                  exact ⟨h2.conflicts, by
+                    have hid : h2.set_conflicts h2.conflicts = h2 := by cases h2; rfl
+                    rw [hid]; framecalc⟩)
     · ftactic =>
         have hpr_ne1 : pr ≠ 1#64 := by assumption
         have hpr_ne0 : pr ≠ 0#64 := by assumption

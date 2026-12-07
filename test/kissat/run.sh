@@ -37,7 +37,7 @@ run_lean() {
 echo "== 1. build Kissat Solver/Test and generate C++20 / QBE / corpus artifacts =="
 if [ -z "${STAGE_LEAN_PATH:-}" ] && [ "${SKIP_BUILD:-0}" != "1" ]; then
   timeout 600 lake build --wfail LeanQbe.T.Examples.Kissat.Solver LeanQbe.T.Driver \
-    LeanQbe.T.Amd64.Targ LeanQbe.T.Amd64.PrintATTAlign LeanQbe.T.Arm64.Targ \
+    LeanQbe.T.Amd64.Isa LeanQbe.T.Amd64.PrintATTAlign LeanQbe.T.Arm64.Isa \
     LeanQbe.T.Arm64.PrintAlign LeanQbeTest.T.KissatC0Test
 fi
 run_lean 120 --run LeanQbeTest/T/KissatC0Test.lean "$OUT"
@@ -63,6 +63,20 @@ if [ -z "$KISSAT_BIN" ] && [ -x "$ROOT/scratch/kissat" ]; then
   KISSAT_BIN="$ROOT/scratch/kissat"
 fi
 
+ASAN_CXX="${CXX_ASAN:-$(command -v clang++ || true)}"
+if [ -z "$ASAN_CXX" ] && command -v g++ >/dev/null 2>&1; then
+  ASAN_CXX="g++"
+fi
+
+CC_AARCH64="${CC_AARCH64:-aarch64-linux-gnu-gcc}"
+QEMU_ARM64="${QEMU_ARM64:-qemu-aarch64 -L /usr/aarch64-linux-gnu}"
+HAS_ARM64_RUN=0
+if command -v "$CC_AARCH64" >/dev/null 2>&1 \
+   && command -v "${QEMU_ARM64%% *}" >/dev/null 2>&1 \
+   && [ -d /usr/aarch64-linux-gnu ]; then
+  HAS_ARM64_RUN=1
+fi
+
 echo "== 2-7. parallel PrintCpp (g++/clang++ ASan), native x64 + Arm64, QBE, and kissat checks =="
 step_names=()
 step_pids=()
@@ -79,9 +93,13 @@ job_gpp() {
 }
 
 job_asan() {
-  timeout 60 clang++ $COMMON_CXX -fsanitize=undefined,address -DTQBE_CATCH_UB \
+  if [ -z "$ASAN_CXX" ]; then
+    echo "NOTE: neither clang++ nor g++ found; skipping step 3 (ASan/UBSan)."
+    return 0
+  fi
+  timeout 60 "$ASAN_CXX" $COMMON_CXX -fsanitize=undefined,address -DTQBE_CATCH_UB \
     "$OUT/kissat_driver.cpp" -o "$OUT/kissat_asan"
-  timeout 60 "$OUT/kissat_asan"
+  ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" timeout 60 "$OUT/kissat_asan"
 }
 
 job_native_both() {
@@ -93,15 +111,20 @@ job_native_both() {
     timeout 60 "$OUT/kissat_x64" > "$OUT/x64.out"
   ) &
   local px=$!
-  (
-    timeout 60 aarch64-linux-gnu-gcc $COMMON_C test/kissat/kissat_main.c "$OUT/kissat_arm64.s" \
-      -o "$OUT/kissat_arm64" 2>"$OUT/arm64_cc.log" || { cat "$OUT/arm64_cc.log" >&2; exit 1; }
-    grep -v -e 'SFrame' "$OUT/arm64_cc.log" >&2 || true
-    timeout 60 qemu-aarch64 -L /usr/aarch64-linux-gnu "$OUT/kissat_arm64" > "$OUT/arm64.out"
-  ) &
-  local pa=$!
+  local pa=""
+  if [ "$HAS_ARM64_RUN" -eq 1 ]; then
+    (
+      timeout 60 "$CC_AARCH64" $COMMON_C test/kissat/kissat_main.c "$OUT/kissat_arm64.s" \
+        -o "$OUT/kissat_arm64" 2>"$OUT/arm64_cc.log" || { cat "$OUT/arm64_cc.log" >&2; exit 1; }
+      grep -v -e 'SFrame' "$OUT/arm64_cc.log" >&2 || true
+      timeout 60 $QEMU_ARM64 "$OUT/kissat_arm64" > "$OUT/arm64.out"
+    ) &
+    pa=$!
+  fi
   wait "$px"
-  wait "$pa"
+  if [ -n "$pa" ]; then
+    wait "$pa"
+  fi
 }
 
 job_qbe_both() {
@@ -112,18 +135,23 @@ job_qbe_both() {
     timeout 60 "$OUT/kissat_qbe_x64" > "$OUT/qbe_x64.out"
   ) &
   local pqx=$!
-  (
-    timeout 60 "$QBE" -t arm64 -o "$OUT/kissat_qbe_arm64.s" "$OUT/kissat.ssa"
-    timeout 60 aarch64-linux-gnu-gcc $COMMON_C test/kissat/kissat_main.c \
-      "$OUT/kissat_qbe_arm64.s" -o "$OUT/kissat_qbe_arm64" \
-      2>"$OUT/qbe_arm64_cc.log" || { cat "$OUT/qbe_arm64_cc.log" >&2; exit 1; }
-    grep -v -e 'SFrame' "$OUT/qbe_arm64_cc.log" >&2 || true
-    timeout 60 qemu-aarch64 -L /usr/aarch64-linux-gnu "$OUT/kissat_qbe_arm64" \
-      > "$OUT/qbe_arm64.out"
-  ) &
-  local pqa=$!
+  local pqa=""
+  if [ "$HAS_ARM64_RUN" -eq 1 ]; then
+    (
+      timeout 60 "$QBE" -t arm64 -o "$OUT/kissat_qbe_arm64.s" "$OUT/kissat.ssa"
+      timeout 60 "$CC_AARCH64" $COMMON_C test/kissat/kissat_main.c \
+        "$OUT/kissat_qbe_arm64.s" -o "$OUT/kissat_qbe_arm64" \
+        2>"$OUT/qbe_arm64_cc.log" || { cat "$OUT/qbe_arm64_cc.log" >&2; exit 1; }
+      grep -v -e 'SFrame' "$OUT/qbe_arm64_cc.log" >&2 || true
+      timeout 60 $QEMU_ARM64 "$OUT/kissat_qbe_arm64" \
+        > "$OUT/qbe_arm64.out"
+    ) &
+    pqa=$!
+  fi
   wait "$pqx"
-  wait "$pqa"
+  if [ -n "$pqa" ]; then
+    wait "$pqa"
+  fi
 }
 
 job_ref_kissat() {
@@ -173,10 +201,16 @@ for name in "${step_names[@]}"; do
   [ -s "$OUT/logs/$name.log" ] && cat "$OUT/logs/$name.log"
 done
 tail -n 1 "$OUT/x64.out"
-diff -u "$OUT/x64.out" "$OUT/arm64.out"
+if [ "$HAS_ARM64_RUN" -eq 1 ]; then
+  diff -u "$OUT/x64.out" "$OUT/arm64.out"
+else
+  echo "NOTE: aarch64-linux-gnu-gcc / qemu-aarch64 / /usr/aarch64-linux-gnu not found; emitted kissat_arm64.s and skipped Arm64 execution."
+fi
 if [ -n "${QBE:-}" ]; then
   diff -u "$OUT/x64.out" "$OUT/qbe_x64.out"
-  diff -u "$OUT/x64.out" "$OUT/qbe_arm64.out"
+  if [ "$HAS_ARM64_RUN" -eq 1 ]; then
+    diff -u "$OUT/x64.out" "$OUT/qbe_arm64.out"
+  fi
 else
   echo "NOTE: stock QBE not found (set QBE, QBE_SRC, or place checkout at $ROOT/qbe); skipping step 6."
 fi

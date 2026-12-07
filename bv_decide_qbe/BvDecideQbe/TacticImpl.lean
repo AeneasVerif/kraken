@@ -45,6 +45,12 @@ private def normalizeQbeConfigStx (item : Lean.Elab.ConfigEval.ConfigItem) : Ter
       | `(Parser.Term.structInstField| mode := .enhanced) =>
         Unhygienic.run
           `(Parser.Term.structInstField| mode := some BvDecideQbe.QbeMode.enhanced)
+      | `(Parser.Term.structInstField| autoAcNf := true) =>
+        Unhygienic.run
+          `(Parser.Term.structInstField| autoAcNf := some true)
+      | `(Parser.Term.structInstField| autoAcNf := false) =>
+        Unhygienic.run
+          `(Parser.Term.structInstField| autoAcNf := some false)
       | `(Parser.Term.structInstField| arisca := true) =>
         Unhygienic.run
           `(Parser.Term.structInstField| arisca := some true)
@@ -92,8 +98,10 @@ def evalBvDecideQbe : Tactic := fun
     let mode ← resolveQbeMode qcfg.mode
     let defaultArisca := bv_decide_qbe.arisca.get (← getOptions)
     let defaultCec := bv_decide_qbe.cec.get (← getOptions)
+    let defaultAutoAcNf := bv_decide_qbe.autoAcNf.get (← getOptions)
     let features := resolveQbeFeatures mode qcfg
       (defaultArisca := defaultArisca) (defaultCec := defaultCec)
+      (defaultAutoAcNf := defaultAutoAcNf)
     let bvCfg := qcfg.toBVDecideConfig
     let types ← elabBVDecideTypes types bvCfg
     liftMetaFinishingTactic fun g => do
@@ -104,6 +112,26 @@ def evalBvDecideQbe : Tactic := fun
         | some next => goal := next
       if features.ringDispatch then
         if ← tryRingDispatch goal then
+          return
+      if features.mode == .enhanced && !bvCfg.uf then
+        let packedOk ← tryPackBoolAtomWords goal fun subGoal => do
+          try
+            let mut curGoal := subGoal
+            if exprHasOfBoolListLE (← instantiateMVars (← curGoal.getType)) then
+              match ← trySimpNormalizeRules curGoal with
+              | none => return true
+              | some nextGoal => curGoal := nextGoal
+            let subEffCfg ←
+              if features.autoAcNf then resolveAutoAcNf cfgStx bvCfg curGoal
+              else pure bvCfg
+            let subTacticCtx := mkQbeTacticContext subEffCfg types
+            let subQbeCtx := mkQbeContext subEffCfg features (some ref)
+            discard <| runPlainGrindM <|
+              bvDecideQbe (.mvarIdTarget curGoal) subTacticCtx subQbeCtx
+            return true
+          catch _ =>
+            return false
+        if packedOk then
           return
       let effCfg ←
         if features.autoAcNf then
@@ -126,8 +154,10 @@ def evalBvDecideQbeGrind : Grind.GrindTactic := fun
     let mode ← resolveQbeMode qcfg.mode
     let defaultArisca := bv_decide_qbe.arisca.get (← getOptions)
     let defaultCec := bv_decide_qbe.cec.get (← getOptions)
+    let defaultAutoAcNf := bv_decide_qbe.autoAcNf.get (← getOptions)
     let features := resolveQbeFeatures mode qcfg
       (defaultArisca := defaultArisca) (defaultCec := defaultCec)
+      (defaultAutoAcNf := defaultAutoAcNf)
     let bvCfg ←
       if features.autoAcNf then
         resolveAutoAcNfGrind cfgStx qcfg.toBVDecideConfig g
@@ -147,7 +177,8 @@ def evalBvDecideQbePush : Grind.GrindTactic := fun
     let recover := (← read).recover
     let qcfg ← elabQbeConfigGrind cfgStx g.mvarId `bv_decide_qbe_push recover
     let mode ← resolveQbeMode qcfg.mode
-    let features := resolveQbeFeatures mode qcfg
+    let defaultAutoAcNf := bv_decide_qbe.autoAcNf.get (← getOptions)
+    let features := resolveQbeFeatures mode qcfg (defaultAutoAcNf := defaultAutoAcNf)
     let bvCfg ←
       if features.autoAcNf then
         resolveAutoAcNfGrind cfgStx qcfg.toBVDecideConfig g (fixedInt := false)
@@ -169,8 +200,10 @@ def evalBvCutQbe : Tactic := fun
     let mode := qcfg.mode.getD .enhanced
     let defaultArisca := bv_decide_qbe.arisca.get (← getOptions)
     let defaultCec := bv_decide_qbe.cec.get (← getOptions)
+    let defaultAutoAcNf := bv_decide_qbe.autoAcNf.get (← getOptions)
     let features := resolveQbeFeatures mode qcfg (inCut := true)
       (defaultArisca := defaultArisca) (defaultCec := defaultCec)
+      (defaultAutoAcNf := defaultAutoAcNf)
     let bvCfg := qcfg.toBVDecideConfig
     let types ← elabBVDecideTypes types bvCfg
     let g ← getMainGoal

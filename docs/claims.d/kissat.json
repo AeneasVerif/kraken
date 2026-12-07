@@ -1,0 +1,5 @@
+{
+  "claims": [
+    {"id":"export_cnf_sound","workstream":"Kissat","status":"ir_conditional","file":"LeanQbe/T/Examples/Kissat/ExportCnfSummary.lean","theorems":["kissat_simplify_export_bytes_sound"],"layout":"n/a","headlines_file":"scripts/headlines.d/kissat_full.txt","notes":"IR-only 12-fn wrapper conditional on hMemInit and hLoaded (whose spec kissatSimplifyExportLoadedSpec already assumes cnfOut.Unsat -> F0.Unsat); ExportCnfEntryProof0 unlinked here.","level":"QBE","arch":"core","verdicts":["20_unsat","10_sat_unverified","1_unsat_pres","0_err"],"witness":"none (example counts only)"}
+  ]
+}

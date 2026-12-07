@@ -208,6 +208,9 @@ structure ElideScan where
   defs : Trie DefFact := .empty
   z32 : Trie Bool := .empty
   domRoot : Trie Nat := .empty
+  domExact : Trie Nat := .empty
+  defEpoch : Trie Nat := .empty
+  callCross : Trie Bool := .empty
 
 def isElideCand (I : Isa) : DefFact → Bool
   | .zextVar 32 64 _ => I.supportsAddrZextIdx i64 .s1 0#64
@@ -248,15 +251,20 @@ def isCanonZ32Op (I : Isa) (ts : List Ty) (op : Op VNat ts) : Bool :=
 def markBad (xs : List Nat) (st : ElideScan) : ElideScan :=
   { st with badVars := xs.foldl (fun b x => b.insert x true) st.badVars }
 
-def addAddrUse (t : Ty) (a : Arg VNat i64) (st : ElideScan) : ElideScan :=
+def addAddrUse (ep : Nat) (t : Ty) (a : Arg VNat i64) (st : ElideScan) : ElideScan :=
   match a with
-  | .var x => { st with addrUses := st.addrUses.insert x (t :: st.addrUses.getD x []) }
+  | .var x =>
+    let cc := match st.defEpoch.find? x with
+      | some de => if Nat.beq de ep then st.callCross else st.callCross.insert x true
+      | none => st.callCross
+    { st with addrUses := st.addrUses.insert x (t :: st.addrUses.getD x []), callCross := cc }
   | .imm _ => st
 
 mutual
 def scanElideTree (I : Isa) (defs : Trie DefFact) (st : ElideScan) :
-    Tree → (roots0 : Std.HashMap (Nat × Nat × Nat) Nat := {}) → ElideScan
-  | .let_ _ ip nv0 ts op k, roots0 =>
+    Tree → (roots0 : Std.HashMap (Nat × Nat × Nat) Nat := {}) →
+    (rootsD : Std.HashMap (Nat × Nat × Nat × BitVec 64) Nat := {}) → (ep : Nat := 0) → ElideScan
+  | .let_ _ ip nv0 ts op k, roots0, rootsD, ep =>
     let df? := if ts == [i64] then
       match recordDefC I.gpr.addrCse defs op.code op.args with
       | some df => if isElideCand I df then some df else none
@@ -270,51 +278,56 @@ def scanElideTree (I : Isa) (defs : Trie DefFact) (st : ElideScan) :
       | some df =>
         { st with
           cands := ⟨nv0, ip, opVarIds op, df, isAdd64⟩ :: st.cands
-          defs := st.defs.insert nv0 df }
+          defs := st.defs.insert nv0 df
+          defEpoch := st.defEpoch.insert nv0 ep }
       | none => markBad (opVarIds op) st
-    let (st0', roots1) := match df? with
+    let (st0', roots1, rootsD1) := match df? with
       | some (.addrSum b i sh d) =>
-        if !Nat.beq sh 0 then
-          if d == 0#64 then
-            if roots0.contains (b, i, sh) then (st0, roots0)
-            else (st0, roots0.insert (b, i, sh) nv0)
-          else match roots0[(b, i, sh)]? with
-            | some p0 => ({ st0 with domRoot := st0.domRoot.insert nv0 p0 }, roots0)
-            | none => (st0, roots0)
-        else (st0, roots0)
-      | _ => (st0, roots0)
+        if d == 0#64 then
+          if roots0.contains (b, i, sh) then (st0, roots0, rootsD)
+          else (st0, roots0.insert (b, i, sh) nv0, rootsD)
+        else
+          let stA := match roots0[(b, i, sh)]? with
+            | some p0 => { st0 with domRoot := st0.domRoot.insert nv0 p0 }
+            | none => st0
+          match rootsD[(b, i, sh, d)]? with
+          | some pD => ({ stA with domExact := stA.domExact.insert nv0 pD }, roots0, rootsD)
+          | none => (stA, roots0, rootsD.insert (b, i, sh, d) nv0)
+      | _ => (st0, roots0, rootsD)
     let st1 :=
       if isCanonZ32Op I ts op then { st0' with z32 := st0'.z32.insert nv0 true } else st0'
     let defs1 := match df? with
       | some df => defs.insert nv0 df
       | none => defs
-    scanElideTree I defs1 st1 k roots1
-  | .load _ _ x t a k, roots0 =>
-    let st0 := addAddrUse t a st
+    scanElideTree I defs1 st1 k roots1 rootsD1 ep
+  | .load _ _ x t a k, roots0, rootsD, ep =>
+    let st0 := addAddrUse ep t a st
     let st1 :=
       if (I.gpr.zeroExtLoad && isGprTy I t) || (I.gpr.zeroUpper32Load && tyEq t (.bits 32)) then
         { st0 with z32 := st0.z32.insert x true }
       else st0
-    scanElideTree I defs st1 k roots0
-  | .store _ _ t v a k, roots0 =>
-    scanElideTree I defs (addAddrUse t a (markBad (argVarIds v) st)) k roots0
-  | .call _ _ _ _ _ _ args k, roots0 =>
-    scanElideTree I defs (markBad (tupVarIds args) st) k roots0
-  | .jnz _ _ c _ t e, roots0 =>
-    scanElideTree I defs (scanElideTree I defs (markBad [c] st) t roots0) e roots0
-  | .skip _ _ k, roots0 => scanElideTree I defs st k roots0
-  | .jump _ _ _ _ args, _ => markBad (tupVarIds args) st
-  | .ret _ _ _ vs, _ => markBad (tupVarIds vs) st
-  | .exit _ _ _ _ args, _ => markBad (tupVarIds args) st
-  | .stop _, _ => st
-  | .group _ bs k, roots0 =>
-    scanElideTree I defs (scanElideBlocks I defs st bs roots0) k roots0
+    scanElideTree I defs st1 k roots0 rootsD ep
+  | .store _ _ t v a k, roots0, rootsD, ep =>
+    scanElideTree I defs (addAddrUse ep t a (markBad (argVarIds v) st)) k roots0 rootsD ep
+  | .call _ _ _ _ _ _ args k, roots0, _, ep =>
+    scanElideTree I defs (markBad (tupVarIds args) st) k roots0 {} (ep + 1)
+  | .jnz _ _ c _ t e, roots0, rootsD, ep =>
+    let stT := scanElideTree I defs (markBad [c] st) t roots0 rootsD ep
+    scanElideTree I defs stT e roots0 rootsD ep
+  | .skip _ _ k, roots0, rootsD, ep => scanElideTree I defs st k roots0 rootsD ep
+  | .jump _ _ _ _ args, _, _, _ => markBad (tupVarIds args) st
+  | .ret _ _ _ vs, _, _, _ => markBad (tupVarIds vs) st
+  | .exit _ _ _ _ args, _, _, _ => markBad (tupVarIds args) st
+  | .stop _, _, _, _ => st
+  | .group _ bs k, roots0, rootsD, ep =>
+    scanElideTree I defs (scanElideBlocks I defs st bs roots0 rootsD ep) k roots0 rootsD ep
 
 def scanElideBlocks (I : Isa) (defs : Trie DefFact) (st : ElideScan) :
-    TreeBlocks → (roots0 : Std.HashMap (Nat × Nat × Nat) Nat := {}) → ElideScan
-  | .nil, _ => st
-  | .cons _ _ b bs, roots0 =>
-    scanElideBlocks I defs (scanElideTree I defs st b roots0) bs roots0
+    TreeBlocks → (roots0 : Std.HashMap (Nat × Nat × Nat) Nat := {}) →
+    (rootsD : Std.HashMap (Nat × Nat × Nat × BitVec 64) Nat := {}) → (ep : Nat := 0) → ElideScan
+  | .nil, _, _, _ => st
+  | .cons _ _ b bs, roots0, rootsD, ep =>
+    scanElideBlocks I defs (scanElideTree I defs st b roots0 rootsD ep) bs roots0 rootsD ep
 end
 
 def resolveZextVarRoot (zextOk gprZOnly : Bool) (defs : Trie DefFact) (zx bad : Trie Bool)
@@ -427,21 +440,49 @@ def addrCseUses (st : ElideScan) : Trie Nat :=
       else cnt
     | _ => cnt) .empty
 
-/-- Untrusted `addrCse` policy: keep the `addImm64 p c` link (root `p`) only when `p` serves at
-least two memory accesses or is materialized anyway; otherwise fold back to the scaled `addrSum`
-(roots `b`, `i`), which `Rega.tryAddr`/`tryAddrZext` resolve via `addrDefOf`. -/
-def addrCseView (I : Isa) (st : ElideScan) (cnt : Trie Nat) (df : DefFact) : DefFact :=
+/-- Per unscaled byte `addrSum` (`sh = 0`) base `p`: total memory accesses of `[p]` plus
+`addImm64 p c` children (`!GprIsa.addrCse` byte-SIB cap, untrusted policy input). -/
+def addrByteUses (st : ElideScan) : Trie Nat :=
+  let direct (p : Nat) : Nat := (st.addrUses.getD p []).length
+  st.cands.foldl (fun cnt c =>
+    match c.df with
+    | .addImm64 p _ =>
+      let isByte := match st.defs.find? p with
+        | some (.addrSum _ _ 0 _) => true
+        | _ => false
+      if isByte then
+        let u := (st.addrUses.getD c.x []).length + (if st.badVars.getD c.x false then 1 else 0)
+        if u > 0 then cnt.insert p (cnt.getD p (direct p) + u)
+        else cnt
+      else cnt
+    | _ => cnt) .empty
+
+/-- Untrusted `addrCse` / byte-SIB policy:
+* under `I.gpr.addrCse` (Arm64), keep `addImm64 p c` (root `p`) when `sh = 0` or `p` serves ≥ 2
+  memory accesses or is materialized anyway, otherwise fold back to the scaled `addrSum`;
+* when `!I.gpr.addrCse` (x86-64), unfold `addImm64 p c` over an unmaterialized (`!bad.getD p`)
+  `sh = 0` `addrSum b i 0 d` with ≤ 4 memory accesses into `addrSum b i 0 (d + c)`
+  (`disp(%rb, %ri, 1)` SIB), keeping 5+ access unrolled loops in a single `lea` base register. -/
+def addrCseView (I : Isa) (st : ElideScan) (cnt byteCnt : Trie Nat) (bad : Trie Bool)
+    (df : DefFact) : DefFact :=
   match df with
   | .addImm64 p c =>
-    if I.gpr.addrCse && Nat.blt (cnt.getD p 0) 2 && !st.badVars.getD p false then
+    if I.gpr.addrCse then
+      if Nat.blt (cnt.getD p 0) 2 && !st.badVars.getD p false then
+        match st.defs.find? p with
+        | some (.addrSum b i sh d) => if Nat.beq sh 0 then df else .addrSum b i sh (d + c)
+        | _ => df
+      else df
+    else if Nat.blt (byteCnt.getD p 0) 5 && !bad.getD p false then
       match st.defs.find? p with
-      | some (.addrSum b i sh d) => if Nat.beq sh 0 then df else .addrSum b i sh (d + c)
+      | some (.addrSum b i 0 d) => .addrSum b i 0 (d + c)
       | _ => df
     else df
   | _ => df
 
-/-- Per dominating scaled `d = 0` root `p0`: total memory accesses of dominated `addrSum`
-siblings with `d ≠ 0` that fit `I.supportsAddrDisp` (`GprIsa.addrCse`, untrusted policy input). -/
+/-- Per dominating `d = 0` `addrSum` root `p0` (any shift `sh`, including `sh = 0` byte-indexed
+addresses): total memory accesses of dominated `addrSum` siblings with `d ≠ 0` that fit
+`I.supportsAddrDisp` (`GprIsa.addrCse`, untrusted policy input). -/
 def addrDomNzUses (I : Isa) (st : ElideScan) : Trie Nat :=
   st.cands.foldl (fun cnt c =>
     match c.df, st.domRoot.find? c.x with
@@ -451,6 +492,24 @@ def addrDomNzUses (I : Isa) (st : ElideScan) : Trie Nat :=
         cnt.insert p0 (cnt.getD p0 0 + ts.length)
       else cnt
     | _, _ => cnt) .empty
+
+/-- Per dominating non-zero-disp `addrSum b i sh d` (`d ≠ 0`) root `pD`: total memory accesses
+of `pD` itself plus dominated identical `(b, i, sh, d)` siblings (`GprIsa.addrCse`, untrusted). -/
+def addrDomExactUses (st : ElideScan) : Trie Nat :=
+  let base := st.cands.foldl (fun cnt c =>
+    match c.df with
+    | .addrSum _ _ _ d =>
+      if d != 0#64 && (st.domExact.find? c.x).isNone then
+        let n := (st.addrUses.getD c.x []).length + (if st.badVars.getD c.x false then 1 else 0)
+        if n > 0 then cnt.insert c.x n else cnt
+      else cnt
+    | _ => cnt) .empty
+  st.cands.foldl (fun cnt c =>
+    match st.domExact.find? c.x with
+    | some pD =>
+      let n := (st.addrUses.getD c.x []).length
+      if n > 0 then cnt.insert pD (cnt.getD pD 0 + n) else cnt
+    | none => cnt) base
 
 /-- If kept 64-bit `add (.var x, .var y)` has one operand `v` with `.scaleOff z sh 0` (`1 ≤ sh ≤ 3`)
 over `.zextVar 32 64 idx` and the other operand `other` is not unwrapped by `Rega.extractLea64` /
@@ -493,22 +552,37 @@ returning `(rewrittenTree, elideIps, addrDepsByMemIp)`. -/
     Tree × Trie Bool × Trie (List Nat) :=
   let st := scanElideTree I .empty { z32 := zxInit } t
   let cseCnt := addrCseUses st
+  let byteCnt := if I.gpr.addrCse then .empty else addrByteUses st
   let domCnt := if I.gpr.addrCse then addrDomNzUses I st else .empty
+  let exactCnt := if I.gpr.addrCse then addrDomExactUses st else .empty
   let (_, _, eb, eip, letDeps) := st.cands.foldl
     (fun ((bad, used, eb, eip, ldeps) :
         Trie Bool × Trie Bool × Trie (List Nat) × Trie Bool × Trie (List Nat)) c =>
       let ts := st.addrUses.getD c.x []
-      let c := { c with df := addrCseView I st cseCnt c.df }
+      let c := { c with df := addrCseView I st cseCnt byteCnt bad c.df }
       let (okUses, roots) := resolveAddrCand I st.defs st.z32 bad used c ts
-      if !bad.getD c.x false && okUses then
-        let roots := match st.domRoot.find? c.x, c.df with
-          | some p0, .addrSum _ _ _ d =>
-            if I.gpr.addrCse && !ts.isEmpty && ts.all (I.supportsAddrDisp · d) &&
-                (!Nat.blt (domCnt.getD p0 0) 2 || st.badVars.getD p0 false ||
-                  !Nat.blt (cseCnt.getD p0 0) 2) then
-              if natMem p0 roots then roots else p0 :: roots
-            else roots
-          | _, _ => roots
+      let domActive := match st.domRoot.find? c.x, c.df with
+        | some p0, .addrSum _ _ _ d =>
+          if I.gpr.addrCse && !ts.isEmpty && ts.all (I.supportsAddrDisp · d) &&
+              (!Nat.blt (domCnt.getD p0 0 + cseCnt.getD p0 0) 2 || st.badVars.getD p0 false) then
+            some p0
+          else none
+        | _, _ => none
+      let exactActive := match domActive, st.domExact.find? c.x, c.df with
+        | none, some pD, .addrSum _ _ _ d =>
+          if I.gpr.addrCse && d != 0#64 && !ts.isEmpty && !st.callCross.getD pD false &&
+              (!Nat.blt (exactCnt.getD pD 0) 3 || st.badVars.getD pD false) then
+            some pD
+          else none
+        | _, _, _ => none
+      let keepMultiNz := match domActive, exactActive, c.df with
+        | none, none, .addrSum _ _ _ d =>
+          I.gpr.addrCse && d != 0#64 && Nat.ble 3 ts.length && !st.callCross.getD c.x false
+        | _, _, _ => false
+      if !bad.getD c.x false && okUses && !keepMultiNz then
+        let roots := match domActive <|> exactActive with
+          | some p0 => if natMem p0 roots then roots else p0 :: roots
+          | none => roots
         let bad' := roots.foldl (fun b r => b.insert r true) bad
         let used' := c.opVars.foldl (fun u v =>
           if natMem v roots then u else u.insert v true) used
@@ -541,8 +615,9 @@ their loads stay out of compare elision (untrusted). Disabled when `I.addrZextGp
   else
     let st := scanElideTree I .empty {} t
     let cnt := addrCseUses st
+    let byteCnt := if I.gpr.addrCse then .empty else addrByteUses st
     st.cands.foldl (fun z c =>
-      match addrCseView I st cnt c.df with
+      match addrCseView I st cnt byteCnt st.badVars c.df with
       | .addrSum b i sh _ =>
         if (zextAddrSumVar? st.defs b i sh).isSome then z.insert c.x true else z
       | _ => z) .empty
@@ -1114,7 +1189,8 @@ def scanRmwElide (I : Isa) (useCnt : Trie Nat) (addrDeps : Trie (List Nat))
             (match c.aL, a with
              | .var pL, .var pS =>
                elidedVars.getD pL false && elidedVars.getD pS false &&
-                 defs.find? pL == defs.find? pS && (defs.find? pL).isSome
+                 addrDefOf true defs pL == addrDefOf true defs pS &&
+                 (addrDefOf true defs pL).isSome
              | _, _ => false)
           if Nat.beq c.w wS && sameAddr then
             let newEip0 := (eip.insert c.ipL true).insert c.ipA true

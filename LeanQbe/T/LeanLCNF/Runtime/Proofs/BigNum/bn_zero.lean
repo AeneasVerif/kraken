@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `bn_zero` (`Runtime.Proofs.BigNum.bn_zero`)
@@ -45,7 +46,7 @@ public theorem bn_zero_wp (Γ : Env) :
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hiLt : idx < n.toNat := by c0_bv_omega
+          have hiLt : idx < n.toNat := by bv_omega
           have hlt61 : idx < 2 ^ 61 := by have := hinv.len_eq; omega
           have hdst : (BitVec.ofNat 64 idx).toNat < xs.length := by
             rw [ArrayCursorInv.toNat_ofNat_lt hlt64]; exact hinv.idx_lt_length hiLt
@@ -58,7 +59,7 @@ public theorem bn_zero_wp (Γ : Env) :
                 (hinv.step_set hiLt 0#64 (by rw [hinv.inv, zeroPrefix_set (by omega)]))
                 (by simp only [bv64_mul8_toNat_div8 hlt61] at *; framecalc)
       · ftactic =>
-          obtain ⟨rfl, _, _, rfl⟩ := hinv.done (by c0_bv_omega)
+          obtain ⟨rfl, _, _, rfl⟩ := hinv.done (by bv_omega)
           framecalc
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

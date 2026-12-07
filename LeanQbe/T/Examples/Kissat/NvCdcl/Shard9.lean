@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard8
 import LeanQbe.T.FlatLemmas
 
 /-!
-# `3v8c` CDCL Checkpointed Shard 9: `kissat_preprocess` (`12234` IR steps)
+# `3v8c` CDCL Checkpointed Shard 9: `kissat_preprocess` (`12133` IR steps)
 
 Kernel-checked `USlabRun` shard (fuel `257`, deps `[3, 4, 8]`, `<= std3`, `0` `Proof.*`).
 -/
@@ -39,22 +39,22 @@ shard1Out
 shard8Out
 
 @[expose] def shard9Memo : UCallMemo :=
-  { fnId := 449, args := shard9Args, memIn := shard9In,
+  { fnId := 413, args := shard9Args, memIn := shard9In,
     rets := shard9Rets, memOut := shard9Out }
 
 private theorem shard9_eval :
     interpUMemo 3 cdclUTbl [shard3Memo, shard4Memo, shard8Memo] 257 []
-      (pushListRev shard9Args []) uf_449 shard9In =
+      (pushListRev shard9Args []) uf_413 shard9In =
       some (shard9Rets, shard9Out) := by
   t_kernel_rfl
 
-/-- Certified `USlabRun` witness for `kissat_preprocess` (shard 9, `12234` IR steps). -/
+/-- Certified `USlabRun` witness for `kissat_preprocess` (shard 9, `12133` IR steps). -/
 theorem shard9_run :
     USlabRun kissatModule "kissat_preprocess" [i64] [i64]
       shard9Args shard9In shard9Rets shard9Out :=
 by
   refine USlabRun.of_interpUMemo cdclUTbl_compiles
-    (cache := [shard3Memo, shard4Memo, shard8Memo]) (fnId := 449)
+    (cache := [shard3Memo, shard4Memo, shard8Memo]) (fnId := 413)
     ?_ rfl rfl shard9_eval
   intro e he f as bs hsig
   simp only [List.mem_cons, List.not_mem_nil, or_false] at he

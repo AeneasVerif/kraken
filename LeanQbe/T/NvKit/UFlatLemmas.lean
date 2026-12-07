@@ -41,35 +41,39 @@ private theorem ushl (x k : Nat) : Nat.shiftLeft x k = x * 2 ^ k := Nat.shiftLef
 private theorem uland_eq (a b : Nat) : Nat.land a b = a &&& b := rfl
 private theorem ulor_eq (a b : Nat) : Nat.lor a b = a ||| b := rfl
 
-theorem UWidth.mod_eq (w : UWidth) : w.mod = 2 ^ w.bits := by cases w <;> rfl
-theorem UWidth.mask_eq (w : UWidth) : w.mask = 2 ^ w.bits - 1 := by cases w <;> rfl
-theorem UWidth.signBit_eq (w : UWidth) : w.signBit = 2 ^ (w.bits - 1) := by cases w <;> rfl
-theorem UWidth.shiftMask_eq (w : UWidth) : w.shiftMask = w.bits - 1 := by cases w <;> rfl
+@[grind =] theorem UWidth.mod_eq (w : UWidth) : w.mod = 2 ^ w.bits := by cases w <;> rfl
+@[grind =] theorem UWidth.mask_eq (w : UWidth) : w.mask = 2 ^ w.bits - 1 := by cases w <;> rfl
+@[grind =] theorem UWidth.signBit_eq (w : UWidth) : w.signBit = 2 ^ (w.bits - 1) := by
+  cases w <;> rfl
+@[grind =] theorem UWidth.shiftMask_eq (w : UWidth) : w.shiftMask = w.bits - 1 := by
+  cases w <;> rfl
 theorem UWidth.bits_pos (w : UWidth) : 0 < w.bits := by cases w <;> decide
 
-private theorem land_mask (w : UWidth) (x : Nat) : Nat.land x w.mask = x % 2 ^ w.bits := by
+@[local grind =] private theorem land_mask (w : UWidth) (x : Nat) :
+    Nat.land x w.mask = x % 2 ^ w.bits := by
   rw [uland_eq, w.mask_eq]; exact Nat.and_two_pow_sub_one_eq_mod x w.bits
 
-private theorem land_255 (x : Nat) : Nat.land x 255 = x % 256 := by
+@[local grind =] private theorem land_255 (x : Nat) : Nat.land x 255 = x % 256 := by
   rw [uland_eq]; exact Nat.and_two_pow_sub_one_eq_mod x 8
 
-private theorem land_1 (x : Nat) : Nat.land x 1 = x % 2 := by
+@[local grind =] private theorem land_1 (x : Nat) : Nat.land x 1 = x % 2 := by
   rw [uland_eq]; exact Nat.and_two_pow_sub_one_eq_mod x 1
 
-private theorem land_shiftMask (w : UWidth) (x : Nat) : Nat.land x w.shiftMask = x % w.bits := by
+@[local grind =] private theorem land_shiftMask (w : UWidth) (x : Nat) :
+    Nat.land x w.shiftMask = x % w.bits := by
   rw [uland_eq]; cases w
   · exact Nat.and_two_pow_sub_one_eq_mod x 3
   · exact Nat.and_two_pow_sub_one_eq_mod x 4
   · exact Nat.and_two_pow_sub_one_eq_mod x 5
   · exact Nat.and_two_pow_sub_one_eq_mod x 6
 
-private theorem ble_false_lt {a b : Nat} (h : Nat.ble a b = false) : b < a := by
+@[local grind →] private theorem ble_false_lt {a b : Nat} (h : Nat.ble a b = false) : b < a := by
   have hiff : (Nat.ble a b = true) ↔ a ≤ b := by rw [Nat.ble_eq]
   rw [h] at hiff
   have hnot : ¬ (a ≤ b) := fun hle => by cases hiff.mpr hle
   omega
 
-private theorem beq_false_ne {a b : Nat} (h : Nat.beq a b = false) : a ≠ b := by
+@[local grind →] private theorem beq_false_ne {a b : Nat} (h : Nat.beq a b = false) : a ≠ b := by
   intro heq; subst heq; rw [Nat.beq_refl] at h; cases h
 
 private theorem bv_getLsbD_eq {w : Nat} (x : BitVec w) (i : Nat) :
@@ -733,6 +737,141 @@ private theorem compileOp_bitcast_rep {t u : Ty} {v : Val t} {av : Nat}
   · dsimp only [Ty.size] at hsz; subst hsz
     dsimp only [ValRep, toBits, ofBits] at hrep ⊢; exact hrep
 
+local macro "uflat_peel1_bits" Γ:ident a:ident w:ident hcomp:ident henv:ident hrun:ident
+    " => " uw:ident da:ident hda:ident hrun':ident : tactic => `(tactic| (
+  try dsimp only [compileOpCode] at $hcomp:ident
+  rcases hw : toUWidth $w with _ | $uw:ident
+  · cases ha : compileUArg $Γ (.bits $w) $a <;> rw [hw, ha] at $hcomp:ident <;> cases $hcomp:ident
+  rcases ha : compileUArg $Γ (.bits $w) $a with _ | ua
+  · rw [hw, ha] at $hcomp:ident; cases $hcomp:ident
+  rw [hw, ha] at $hcomp:ident; cases $hcomp:ident
+  have hwb := toUWidth_bits hw; subst hwb
+  obtain ⟨$da:ident, av, $hda:ident, hrep, $hrun':ident⟩ := compileOp1_finish $henv ha $hrun
+  dsimp only [ValRep] at hrep; subst hrep))
+
+local macro "uflat_step1_bits" Γ:ident a:ident w:ident hcomp:ident henv:ident hrun:ident
+    "," valFn:term "," uopFn:term "," repTac:tactic : tactic => `(tactic| (
+  try dsimp only [compileOpCode] at $hcomp:ident
+  cases hw : toUWidth $w with
+  | none =>
+    cases ha : compileUArg $Γ (.bits $w) $a <;> rw [hw, ha] at $hcomp:ident <;> cases $hcomp:ident
+  | some uw =>
+    cases ha : compileUArg $Γ (.bits $w) $a with
+    | none => rw [hw, ha] at $hcomp:ident; cases $hcomp:ident
+    | some ua =>
+      rw [hw, ha] at $hcomp:ident; cases $hcomp:ident
+      have hwb := toUWidth_bits hw; subst hwb
+      obtain ⟨da, av, hda, hrep, hrun'⟩ := compileOp1_finish $henv ha $hrun
+      dsimp only [ValRep] at hrep; subst hrep
+      refine ⟨(da, ()), ($valFn da.val, ()), [evalUOp1 ($uopFn uw) da.val.toNat],
+        by dsimp only [denoteArgs]; rw [hda], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
+      $repTac))
+
+local macro "uflat_peel2_bool" Γ:ident a:ident b:ident hcomp:ident henv:ident hrun:ident
+    " => " da:ident db:ident hda:ident hdb:ident hra:ident hrb:ident hrun':ident :
+    tactic => `(tactic| (
+  try dsimp only [compileOpCode] at $hcomp:ident
+  cases ha : compileUArg $Γ .bool $a <;> cases hb : compileUArg $Γ .bool $b <;>
+    rw [ha, hb] at $hcomp:ident <;> try cases $hcomp:ident
+  obtain ⟨$da:ident, $db:ident, av, bv, $hda:ident, $hdb:ident,
+      $hra:ident, $hrb:ident, $hrun':ident⟩ :=
+    compileOp2_finish $henv ha hb $hrun))
+
+local macro "uflat_peel2_bits" Γ:ident a:ident b:ident w:ident hcomp:ident henv:ident hrun:ident
+    " => " uw:ident da:ident db:ident hda:ident hdb:ident hrun':ident : tactic => `(tactic| (
+  try dsimp only [compileOpCode] at $hcomp:ident
+  rcases hw : toUWidth $w with _ | $uw:ident
+  · cases ha : compileUArg $Γ (.bits $w) $a <;> cases hb : compileUArg $Γ (.bits $w) $b <;>
+      rw [hw, ha, hb] at $hcomp:ident <;> cases $hcomp:ident
+  rcases ha : compileUArg $Γ (.bits $w) $a with _ | ua
+  · cases hb : compileUArg $Γ (.bits $w) $b <;>
+      rw [hw, ha, hb] at $hcomp:ident <;> cases $hcomp:ident
+  rcases hb : compileUArg $Γ (.bits $w) $b with _ | ub
+  · rw [hw, ha, hb] at $hcomp:ident; cases $hcomp:ident
+  rw [hw, ha, hb] at $hcomp:ident; cases $hcomp:ident
+  have hwb := toUWidth_bits hw; subst hwb
+  obtain ⟨$da:ident, $db:ident, av, bv, $hda:ident, $hdb:ident, hra, hrb, $hrun':ident⟩ :=
+    compileOp2_finish $henv ha hb $hrun
+  dsimp only [ValRep] at hra hrb; subst hra; subst hrb))
+
+local macro "uflat_step2_bool_id" Γ:ident a:ident b:ident hcomp:ident henv:ident hrun:ident :
+    tactic => `(tactic| (
+  dsimp only at $hcomp:ident
+  cases ha : compileUArg $Γ .bool $a <;> cases hb : compileUArg $Γ .bool $b <;>
+    rw [ha, hb] at $hcomp:ident <;> try cases $hcomp:ident
+  obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish $henv ha hb $hrun
+  exact ⟨(da, db, ()), (da.val, ()), [av],
+    by dsimp only [denoteArgs]; rw [hda, hdb], ⟨hra, rfl⟩, hrun', fun _ => Iff.rfl⟩))
+
+local macro "uflat_step2_bool_op" Γ:ident a:ident b:ident hcomp:ident henv:ident hrun:ident
+    "," bFn:term "," uop:term : tactic => `(tactic| (
+  dsimp only at $hcomp:ident
+  cases ha : compileUArg $Γ .bool $a <;> cases hb : compileUArg $Γ .bool $b <;>
+    rw [ha, hb] at $hcomp:ident <;> try cases $hcomp:ident
+  obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish $henv ha hb $hrun
+  dsimp only [ValRep] at hra hrb; subst hra; subst hrb
+  refine ⟨(da, db, ()), ($bFn da.val db.val, ()),
+    [evalUOp2 $uop da.val.toNat db.val.toNat],
+    by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
+  cases da.val <;> cases db.val <;> rfl))
+
+local macro "uflat_step2_bits" Γ:ident a:ident b:ident w:ident hcomp:ident henv:ident hrun:ident
+    "," valFn:term "," uopFn:term "," repTac:tactic : tactic => `(tactic| (
+  dsimp only at $hcomp:ident
+  cases hw : toUWidth $w with
+  | none =>
+    cases ha : compileUArg $Γ (.bits $w) $a <;> cases hb : compileUArg $Γ (.bits $w) $b <;>
+      rw [hw, ha, hb] at $hcomp:ident <;> cases $hcomp:ident
+  | some uw =>
+    cases ha : compileUArg $Γ (.bits $w) $a with
+    | none =>
+      cases hb : compileUArg $Γ (.bits $w) $b <;>
+        rw [hw, ha, hb] at $hcomp:ident <;> cases $hcomp:ident
+    | some ua =>
+      cases hb : compileUArg $Γ (.bits $w) $b with
+      | none => rw [hw, ha, hb] at $hcomp:ident; cases $hcomp:ident
+      | some ub =>
+        rw [hw, ha, hb] at $hcomp:ident; cases $hcomp:ident
+        have hwb := toUWidth_bits hw; subst hwb
+        obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish $henv ha hb $hrun
+        dsimp only [ValRep] at hra hrb; subst hra; subst hrb
+        refine ⟨(da, db, ()), ($valFn da.val db.val, ()),
+          [evalUOp2 ($uopFn uw) da.val.toNat db.val.toNat],
+          by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
+        $repTac))
+
+local macro "uflat_step2_bb" Γ:ident t:ident a:ident b:ident hcomp:ident henv:ident hrun:ident
+    "," bvFn:term "," bFn:term "," uop:term "," bwThm:ident : tactic => `(tactic| (
+  try dsimp only [compileOpCode] at $hcomp:ident
+  cases his : isBitOrBool $t <;> cases ha : compileUArg $Γ $t $a <;>
+    cases hb : compileUArg $Γ $t $b <;>
+    rw [his, ha, hb] at $hcomp:ident <;> try cases $hcomp:ident
+  obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish $henv ha hb $hrun
+  refine ⟨(da, db, ()), (lift2 $bvFn $bFn $t da.val db.val, ()),
+    [evalUOp2 $uop av bv], by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun',
+    fun _ => Iff.rfl⟩
+  cases $t:ident <;> try cases his
+  · dsimp only [ValRep] at hra hrb; subst hra; subst hrb; cases da.val <;> cases db.val <;> rfl
+  · dsimp only [ValRep] at hra hrb; subst hra; subst hrb
+    dsimp only [ValRep, evalUOp2, lift2]; rw [$bwThm:ident]; rfl))
+
+local macro "uflat_step_select" Γ:ident "," t:term "," c:ident a:ident b:ident
+    hcomp:ident henv:ident hrun:ident : tactic => `(tactic| (
+  cases hc : compileUArg $Γ .bool $c <;>
+    cases ha : compileUArg $Γ $t $a <;> cases hb : compileUArg $Γ $t $b <;>
+    rw [hc, ha, hb] at $hcomp:ident <;> try cases $hcomp:ident
+  obtain ⟨dc, cv, hdc, huc, hrc⟩ := compileUArg_eval $henv hc
+  obtain ⟨da, av, hda, hua, hra⟩ := compileUArg_eval $henv ha
+  obtain ⟨db, bv, hdb, hub, hrb⟩ := compileUArg_eval $henv hb
+  dsimp only [ValRep] at hrc; subst hrc
+  dsimp only [interpUMemoStep] at $hrun:ident; rw [huc, hua, hub] at $hrun:ident
+  refine ⟨(dc, da, db, ()), (if dc.val then da.val else db.val, ()),
+    [evalUOp3 .select dc.val.toNat av bv],
+    by dsimp only [denoteArgs]; rw [hdc, hda, hdb], ⟨?_, rfl⟩, $hrun, fun _ => Iff.rfl⟩
+  cases dc.val <;> dsimp only [evalUOp3, Bool.toNat]
+  · exact hrb
+  · exact hra))
+
 private theorem compileOp1_neg_step {Γ : List Ty} {t : Ty} {args : Tup (Arg K) [t]}
     {mk : UFlat → UFlat} (hcomp : compileOpCode Γ (.neg t) args = some mk)
     {vs : List ((u : Ty) × Val u)} {uvs : List Nat} (henv : EnvRel Γ vs uvs)
@@ -752,16 +891,8 @@ private theorem compileOp1_neg_step {Γ : List Ty} {t : Ty} {args : Tup (Arg K) 
     exact ⟨(da, ()), (da.val, ()), [av],
       by dsimp only [denoteArgs]; rw [hda], ⟨hrep, rfl⟩, hrun', fun _ => Iff.rfl⟩
   | bits w =>
-    dsimp only at hcomp
-    cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-      rw [hw, ha] at hcomp <;> try cases hcomp
-    rename_i uw ua; have hwb := toUWidth_bits hw; subst hwb
-    obtain ⟨da, av, hda, hrep, hrun'⟩ := compileOp1_finish henv ha hrun
-    dsimp only [ValRep] at hrep; subst hrep
-    exact ⟨(da, ()), (-da.val, ()), [evalUOp1 (.neg uw) da.val.toNat],
-      by dsimp only [denoteArgs]; rw [hda], ⟨negW_eq da.val, rfl⟩, hrun', fun _ => Iff.rfl⟩
-  | float _ => cases hcomp
-  | pair _ _ => cases hcomp
+    uflat_step1_bits Γ a w hcomp henv hrun, (- ·), UOp1.neg, (exact negW_eq _)
+  | _ => cases hcomp
 
 private theorem compileOp1_not_step {Γ : List Ty} {t : Ty} {args : Tup (Arg K) [t]}
     {mk : UFlat → UFlat} (hcomp : compileOpCode Γ (.not t) args = some mk)
@@ -784,17 +915,9 @@ private theorem compileOp1_not_step {Γ : List Ty} {t : Ty} {args : Tup (Arg K) 
       by dsimp only [denoteArgs]; rw [hda], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
     cases da.val <;> rfl
   | bits w =>
-    dsimp only at hcomp
-    cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-      rw [hw, ha] at hcomp <;> try cases hcomp
-    rename_i uw ua; have hwb := toUWidth_bits hw; subst hwb
-    obtain ⟨da, av, hda, hrep, hrun'⟩ := compileOp1_finish henv ha hrun
-    dsimp only [ValRep] at hrep; subst hrep
-    refine ⟨(da, ()), (~~~da.val, ()), [evalUOp1 (.not uw) da.val.toNat],
-      by dsimp only [denoteArgs]; rw [hda], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
-    dsimp only [ValRep, evalUOp1]; rw [BitVec.toNat_not, usub, uw.mask_eq]
-  | float _ => cases hcomp
-  | pair _ _ => cases hcomp
+    uflat_step1_bits Γ a w hcomp henv hrun, (~~~ ·), UOp1.not,
+      (dsimp only [ValRep, evalUOp1]; rw [BitVec.toNat_not, usub, UWidth.mask_eq])
+  | _ => cases hcomp
 
 private theorem compileOp2_bin_step {Γ : List Ty} {t : Ty} {args : Tup (Arg K) [t, t]}
     {code : OpCode [t, t] [t]}
@@ -812,103 +935,27 @@ private theorem compileOp2_bin_step {Γ : List Ty} {t : Ty} {args : Tup (Arg K) 
   rcases hcode with rfl | rfl | rfl | rfl | rfl | rfl
   · dsimp only [compileOpCode] at hcomp
     cases t with
-    | bool =>
-      dsimp only at hcomp
-      cases ha : compileUArg Γ .bool a <;> cases hb : compileUArg Γ .bool b <;>
-        rw [ha, hb] at hcomp <;> try cases hcomp
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      refine ⟨(da, db, ()), (da.val ^^ db.val, ()), [evalUOp2 .xor da.val.toNat db.val.toNat],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
-      cases da.val <;> cases db.val <;> rfl
+    | bool => uflat_step2_bool_op Γ a b hcomp henv hrun, (· ^^ ·), .xor
     | bits w =>
-      dsimp only at hcomp
-      cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-        cases hb : compileUArg Γ (.bits w) b <;> rw [hw, ha, hb] at hcomp <;> try cases hcomp
-      rename_i uw ua ub; have hwb := toUWidth_bits hw; subst hwb
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      refine ⟨(da, db, ()), (da.val + db.val, ()), [evalUOp2 (.add uw) da.val.toNat db.val.toNat],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
-      dsimp only [ValRep, evalUOp2]; rw [BitVec.toNat_add, land_mask, uadd]
+      uflat_step2_bits Γ a b w hcomp henv hrun, (· + ·), UOp2.add,
+        (dsimp only [ValRep, evalUOp2]; rw [BitVec.toNat_add, land_mask, uadd])
     | _ => cases hcomp
   · dsimp only [compileOpCode] at hcomp
     cases t with
-    | bool =>
-      dsimp only at hcomp
-      cases ha : compileUArg Γ .bool a <;> cases hb : compileUArg Γ .bool b <;>
-        rw [ha, hb] at hcomp <;> try cases hcomp
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      refine ⟨(da, db, ()), (da.val ^^ db.val, ()), [evalUOp2 .xor da.val.toNat db.val.toNat],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
-      cases da.val <;> cases db.val <;> rfl
+    | bool => uflat_step2_bool_op Γ a b hcomp henv hrun, (· ^^ ·), .xor
     | bits w =>
-      dsimp only at hcomp
-      cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-        cases hb : compileUArg Γ (.bits w) b <;> rw [hw, ha, hb] at hcomp <;> try cases hcomp
-      rename_i uw ua ub; have hwb := toUWidth_bits hw; subst hwb
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      exact ⟨(da, db, ()), (da.val - db.val, ()), [evalUOp2 (.sub uw) da.val.toNat db.val.toNat],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨subW_eq da.val db.val, rfl⟩, hrun',
-        fun _ => Iff.rfl⟩
+      uflat_step2_bits Γ a b w hcomp henv hrun, (· - ·), UOp2.sub, (exact subW_eq _ _)
     | _ => cases hcomp
   · dsimp only [compileOpCode] at hcomp
     cases t with
-    | bool =>
-      dsimp only at hcomp
-      cases ha : compileUArg Γ .bool a <;> cases hb : compileUArg Γ .bool b <;>
-        rw [ha, hb] at hcomp <;> try cases hcomp
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      refine ⟨(da, db, ()), (da.val && db.val, ()), [evalUOp2 .and da.val.toNat db.val.toNat],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
-      cases da.val <;> cases db.val <;> rfl
+    | bool => uflat_step2_bool_op Γ a b hcomp henv hrun, (· && ·), .and
     | bits w =>
-      dsimp only at hcomp
-      cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-        cases hb : compileUArg Γ (.bits w) b <;> rw [hw, ha, hb] at hcomp <;> try cases hcomp
-      rename_i uw ua ub; have hwb := toUWidth_bits hw; subst hwb
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      refine ⟨(da, db, ()), (da.val * db.val, ()), [evalUOp2 (.mul uw) da.val.toNat db.val.toNat],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
-      dsimp only [ValRep, evalUOp2]; rw [BitVec.toNat_mul, land_mask, umul]
+      uflat_step2_bits Γ a b w hcomp henv hrun, (· * ·), UOp2.mul,
+        (dsimp only [ValRep, evalUOp2]; rw [BitVec.toNat_mul, land_mask, umul])
     | _ => cases hcomp
-  · dsimp only [compileOpCode] at hcomp
-    cases his : isBitOrBool t <;> cases ha : compileUArg Γ t a <;>
-      cases hb : compileUArg Γ t b <;> rw [his, ha, hb] at hcomp <;> try cases hcomp
-    obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-    refine ⟨(da, db, ()), (lift2 (· &&& ·) (· && ·) t da.val db.val, ()),
-      [evalUOp2 .and av bv], by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun',
-      fun _ => Iff.rfl⟩
-    cases t <;> try cases his
-    · dsimp only [ValRep] at hra hrb; subst hra; subst hrb; cases da.val <;> cases db.val <;> rfl
-    · dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      dsimp only [ValRep, evalUOp2, lift2]; rw [BitVec.toNat_and]; rfl
-  · dsimp only [compileOpCode] at hcomp
-    cases his : isBitOrBool t <;> cases ha : compileUArg Γ t a <;>
-      cases hb : compileUArg Γ t b <;> rw [his, ha, hb] at hcomp <;> try cases hcomp
-    obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-    refine ⟨(da, db, ()), (lift2 (· ||| ·) (· || ·) t da.val db.val, ()),
-      [evalUOp2 .or av bv], by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun',
-      fun _ => Iff.rfl⟩
-    cases t <;> try cases his
-    · dsimp only [ValRep] at hra hrb; subst hra; subst hrb; cases da.val <;> cases db.val <;> rfl
-    · dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      dsimp only [ValRep, evalUOp2, lift2]; rw [BitVec.toNat_or]; rfl
-  · dsimp only [compileOpCode] at hcomp
-    cases his : isBitOrBool t <;> cases ha : compileUArg Γ t a <;>
-      cases hb : compileUArg Γ t b <;> rw [his, ha, hb] at hcomp <;> try cases hcomp
-    obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-    refine ⟨(da, db, ()), (lift2 (· ^^^ ·) (· ^^ ·) t da.val db.val, ()),
-      [evalUOp2 .xor av bv], by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun',
-      fun _ => Iff.rfl⟩
-    cases t <;> try cases his
-    · dsimp only [ValRep] at hra hrb; subst hra; subst hrb; cases da.val <;> cases db.val <;> rfl
-    · dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      dsimp only [ValRep, evalUOp2, lift2]; rw [BitVec.toNat_xor]; rfl
+  · uflat_step2_bb Γ t a b hcomp henv hrun, (· &&& ·), (· && ·), .and, BitVec.toNat_and
+  · uflat_step2_bb Γ t a b hcomp henv hrun, (· ||| ·), (· || ·), .or, BitVec.toNat_or
+  · uflat_step2_bb Γ t a b hcomp henv hrun, (· ^^^ ·), (· ^^ ·), .xor, BitVec.toNat_xor
 
 private theorem compileOp2_shift_step {Γ : List Ty} {t : Ty} {args : Tup (Arg K) [t, t]}
     {code : OpCode [t, t] [t]}
@@ -925,108 +972,40 @@ private theorem compileOp2_shift_step {Γ : List Ty} {t : Ty} {args : Tup (Arg K
   rcases hcode with rfl | rfl | rfl | rfl | rfl
   · dsimp only [compileOpCode] at hcomp
     cases t with
-    | bool =>
-      dsimp only at hcomp
-      cases ha : compileUArg Γ .bool a <;> cases hb : compileUArg Γ .bool b <;>
-        rw [ha, hb] at hcomp <;> try cases hcomp
-      obtain ⟨da, db, av, _, hda, hdb, hra, _, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      exact ⟨(da, db, ()), (da.val, ()), [av],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨hra, rfl⟩, hrun', fun _ => Iff.rfl⟩
+    | bool => uflat_step2_bool_id Γ a b hcomp henv hrun
     | bits w =>
-      dsimp only at hcomp
-      cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-        cases hb : compileUArg Γ (.bits w) b <;> rw [hw, ha, hb] at hcomp <;> try cases hcomp
-      rename_i uw ua ub; have hwb := toUWidth_bits hw; subst hwb
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      refine ⟨(da, db, ()), (da.val <<< (db.val.toNat % uw.bits), ()),
-        [evalUOp2 (.shl uw) da.val.toNat db.val.toNat],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
-      dsimp only [ValRep, evalUOp2]; rw [BitVec.toNat_shiftLeft, land_mask, land_shiftMask]; rfl
+      uflat_step2_bits Γ a b w hcomp henv hrun, (fun {n} (x y : BitVec n) => x <<< (y.toNat % n)),
+        UOp2.shl, (dsimp only [ValRep, evalUOp2]
+                   rw [BitVec.toNat_shiftLeft, land_mask, land_shiftMask]; rfl)
     | _ => cases hcomp
   · dsimp only [compileOpCode] at hcomp
     cases t with
-    | bool =>
-      dsimp only at hcomp
-      cases ha : compileUArg Γ .bool a <;> cases hb : compileUArg Γ .bool b <;>
-        rw [ha, hb] at hcomp <;> try cases hcomp
-      obtain ⟨da, db, av, _, hda, hdb, hra, _, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      exact ⟨(da, db, ()), (da.val, ()), [av],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨hra, rfl⟩, hrun', fun _ => Iff.rfl⟩
+    | bool => uflat_step2_bool_id Γ a b hcomp henv hrun
     | bits w =>
-      dsimp only at hcomp
-      cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-        cases hb : compileUArg Γ (.bits w) b <;> rw [hw, ha, hb] at hcomp <;> try cases hcomp
-      rename_i uw ua ub; have hwb := toUWidth_bits hw; subst hwb
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      refine ⟨(da, db, ()), (da.val >>> (db.val.toNat % uw.bits), ()),
-        [evalUOp2 (.lshr uw) da.val.toNat db.val.toNat],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
-      dsimp only [ValRep, evalUOp2]; rw [BitVec.toNat_ushiftRight, land_shiftMask]; rfl
+      uflat_step2_bits Γ a b w hcomp henv hrun, (fun {n} (x y : BitVec n) => x >>> (y.toNat % n)),
+        UOp2.lshr,
+        (dsimp only [ValRep, evalUOp2]; rw [BitVec.toNat_ushiftRight, land_shiftMask]; rfl)
     | _ => cases hcomp
   · dsimp only [compileOpCode] at hcomp
     cases t with
-    | bool =>
-      dsimp only at hcomp
-      cases ha : compileUArg Γ .bool a <;> cases hb : compileUArg Γ .bool b <;>
-        rw [ha, hb] at hcomp <;> try cases hcomp
-      obtain ⟨da, db, av, _, hda, hdb, hra, _, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      exact ⟨(da, db, ()), (da.val, ()), [av],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨hra, rfl⟩, hrun', fun _ => Iff.rfl⟩
+    | bool => uflat_step2_bool_id Γ a b hcomp henv hrun
     | bits w =>
-      dsimp only at hcomp
-      cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-        cases hb : compileUArg Γ (.bits w) b <;> rw [hw, ha, hb] at hcomp <;> try cases hcomp
-      rename_i uw ua ub; have hwb := toUWidth_bits hw; subst hwb
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      exact ⟨(da, db, ()), (da.val.sshiftRight (db.val.toNat % uw.bits), ()),
-        [evalUOp2 (.ashr uw) da.val.toNat db.val.toNat],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨ashrW_eq da.val db.val, rfl⟩, hrun',
-        fun _ => Iff.rfl⟩
+      uflat_step2_bits Γ a b w hcomp henv hrun,
+        (fun {n} (x y : BitVec n) => x.sshiftRight (y.toNat % n)), UOp2.ashr, (exact ashrW_eq _ _)
     | _ => cases hcomp
   · dsimp only [compileOpCode] at hcomp
     cases t with
-    | bool =>
-      dsimp only at hcomp
-      cases ha : compileUArg Γ .bool a <;> cases hb : compileUArg Γ .bool b <;>
-        rw [ha, hb] at hcomp <;> try cases hcomp
-      obtain ⟨da, db, av, _, hda, hdb, hra, _, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      exact ⟨(da, db, ()), (da.val, ()), [av],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨hra, rfl⟩, hrun', fun _ => Iff.rfl⟩
+    | bool => uflat_step2_bool_id Γ a b hcomp henv hrun
     | bits w =>
-      dsimp only at hcomp
-      cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-        cases hb : compileUArg Γ (.bits w) b <;> rw [hw, ha, hb] at hcomp <;> try cases hcomp
-      rename_i uw ua ub; have hwb := toUWidth_bits hw; subst hwb
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      exact ⟨(da, db, ()), (da.val.rotateLeft (db.val.toNat % uw.bits), ()),
-        [evalUOp2 (.rotl uw) da.val.toNat db.val.toNat],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨rotlW_eq da.val db.val, rfl⟩, hrun',
-        fun _ => Iff.rfl⟩
+      uflat_step2_bits Γ a b w hcomp henv hrun,
+        (fun {n} (x y : BitVec n) => x.rotateLeft (y.toNat % n)), UOp2.rotl, (exact rotlW_eq _ _)
     | _ => cases hcomp
   · dsimp only [compileOpCode] at hcomp
     cases t with
-    | bool =>
-      dsimp only at hcomp
-      cases ha : compileUArg Γ .bool a <;> cases hb : compileUArg Γ .bool b <;>
-        rw [ha, hb] at hcomp <;> try cases hcomp
-      obtain ⟨da, db, av, _, hda, hdb, hra, _, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      exact ⟨(da, db, ()), (da.val, ()), [av],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨hra, rfl⟩, hrun', fun _ => Iff.rfl⟩
+    | bool => uflat_step2_bool_id Γ a b hcomp henv hrun
     | bits w =>
-      dsimp only at hcomp
-      cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-        cases hb : compileUArg Γ (.bits w) b <;> rw [hw, ha, hb] at hcomp <;> try cases hcomp
-      rename_i uw ua ub; have hwb := toUWidth_bits hw; subst hwb
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      exact ⟨(da, db, ()), (da.val.rotateRight (db.val.toNat % uw.bits), ()),
-        [evalUOp2 (.rotr uw) da.val.toNat db.val.toNat],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨rotrW_eq da.val db.val, rfl⟩, hrun',
-        fun _ => Iff.rfl⟩
+      uflat_step2_bits Γ a b w hcomp henv hrun,
+        (fun {n} (x y : BitVec n) => x.rotateRight (y.toNat % n)), UOp2.rotr, (exact rotrW_eq _ _)
     | _ => cases hcomp
 
 private theorem compileOp2_div_step {Γ : List Ty} {w : Nat}
@@ -1113,12 +1092,7 @@ private theorem compileOp2_div_step {Γ : List Ty} {w : Nat}
       simp only [hne, ↓reduceIte, BitVec.toNat_udiv]; rfl
     · have heq : db.val = 0 := BitVec.eq_of_toNat_eq (Nat.eq_of_beq_eq_true hb0)
       simp only [heq, ↓reduceIte]; rfl
-  · dsimp only [compileOpCode] at hcomp
-    cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-      cases hb : compileUArg Γ (.bits w) b <;> rw [hw, ha, hb] at hcomp <;> try cases hcomp
-    rename_i uw ua ub; have hwb := toUWidth_bits hw; subst hwb
-    obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-    dsimp only [ValRep] at hra hrb; subst hra; subst hrb
+  · uflat_peel2_bits Γ a b w hcomp henv hrun => uw da db hda hdb hrun'
     refine ⟨(da, db, ()), (if db.val = 0 then 0 else da.val.sdiv db.val, ()),
       [evalUOp2 (.sdiv0 uw) da.val.toNat db.val.toNat],
       by dsimp only [denoteArgs]; rw [hda, hdb], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
@@ -1143,6 +1117,7 @@ private theorem compileOp3_carry_step {Γ : List Ty} {w : Nat}
       interpUMemoStep tblD utbl cache go ls (pushListRev ns uvs) uk s = some out ∧
       (∀ P : Tup Val [.bits w, .bool] → Prop, code.wp (vals dargs) P ↔ P r) := by
   rcases args with ⟨a, b, c, ⟨⟩⟩
+  have hcarry_peel := fun {uw : UWidth} (hw : toUWidth w = some uw) => toUWidth_bits hw
   rcases hcode with rfl | rfl
   · dsimp only [compileOpCode] at hcomp
     cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
@@ -1167,9 +1142,8 @@ private theorem compileOp3_carry_step {Γ : List Ty} {w : Nat}
     · dsimp only [ValRep]; rw [boolToNat_eq, uadd, uadd, uw.mod_eq]
       cases h : Nat.ble (2 ^ uw.bits) (da.val.toNat + db.val.toNat + dc.val.toNat)
       · have := ble_false_lt h
-        have hn : ¬ (2 ^ uw.bits ≤ da.val.toNat + db.val.toNat + dc.val.toNat) := by omega
-        simp [hn]
-      · have := Nat.le_of_ble_eq_true h; simp [this]
+        simp [show ¬ (2 ^ uw.bits ≤ da.val.toNat + db.val.toNat + dc.val.toNat) by omega]
+      · simp [Nat.le_of_ble_eq_true h]
   · dsimp only [compileOpCode] at hcomp
     cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
       cases hb : compileUArg Γ (.bits w) b <;> cases hc : compileUArg Γ .bool c <;>
@@ -1194,14 +1168,12 @@ private theorem compileOp3_carry_step {Γ : List Ty} {w : Nat}
         have h2 : 2 ≤ 2 ^ uw.bits := by cases uw <;> decide
         exact Nat.mod_eq_of_lt (by cases dc.val <;> dsimp [Bool.toNat] <;> omega)
       have h2 := subW_eq (da.val - db.val) (BitVec.ofNat uw.bits dc.val.toNat)
-      rw [hcn, ← subW_eq da.val db.val] at h2
-      exact h2
+      rw [hcn, ← subW_eq da.val db.val] at h2; exact h2
     · dsimp only [ValRep]; rw [uadd]
       cases h : Nat.ble (db.val.toNat + dc.val.toNat) da.val.toNat
-      · have := ble_false_lt h; simp [this]
+      · simp [ble_false_lt h]
       · have := Nat.le_of_ble_eq_true h
-        have hn : ¬ (da.val.toNat < db.val.toNat + dc.val.toNat) := by omega
-        simp [hn]
+        simp [show ¬ (da.val.toNat < db.val.toNat + dc.val.toNat) by omega]
 
 /-- Exact bidirectional step theorem for unary/binary/ternary compiled scalar ops:
 relates `compileOp Γ op = some mk` and `interpUMemoStep` to `denoteArgs` and `OpCode.wp`. -/
@@ -1234,12 +1206,7 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
     dsimp only [compileOpCode] at hcomp
     cases t with
     | bits w =>
-      dsimp only at hcomp
-      cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-        rw [hw, ha] at hcomp <;> try cases hcomp
-      rename_i uw ua; have hwb := toUWidth_bits hw; subst hwb
-      obtain ⟨da, av, hda, hrep, hrun'⟩ := compileOp1_finish henv ha hrun
-      dsimp only [ValRep] at hrep; subst hrep
+      uflat_peel1_bits Γ a w hcomp henv hrun => uw da hda hrun'
       have hok : (Ty.bits uw.bits).bswapOk = true := by cases uw <;> decide
       refine ⟨(da, ()), (bswapBits da.val, ()), [evalUOp1 (.bswap uw) da.val.toNat],
         by dsimp only [denoteArgs]; rw [hda], ⟨bswapW_eq da.val, rfl⟩, hrun', fun _ => ?_⟩
@@ -1248,34 +1215,13 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
     | _ => cases hcomp
   | clz w =>
     rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [compileOpCode] at hcomp
-    cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-      rw [hw, ha] at hcomp <;> try cases hcomp
-    rename_i uw ua; have hwb := toUWidth_bits hw; subst hwb
-    obtain ⟨da, av, hda, hrep, hrun'⟩ := compileOp1_finish henv ha hrun
-    dsimp only [ValRep] at hrep; subst hrep
-    exact ⟨(da, ()), (da.val.clz, ()), [evalUOp1 (.clz uw) da.val.toNat],
-      by dsimp only [denoteArgs]; rw [hda], ⟨clz_eq da.val, rfl⟩, hrun', fun _ => Iff.rfl⟩
+    uflat_step1_bits Γ a w hcomp henv hrun, BitVec.clz, UOp1.clz, (exact clz_eq _)
   | ctz w =>
     rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [compileOpCode] at hcomp
-    cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-      rw [hw, ha] at hcomp <;> try cases hcomp
-    rename_i uw ua; have hwb := toUWidth_bits hw; subst hwb
-    obtain ⟨da, av, hda, hrep, hrun'⟩ := compileOp1_finish henv ha hrun
-    dsimp only [ValRep] at hrep; subst hrep
-    exact ⟨(da, ()), (da.val.reverse.clz, ()), [evalUOp1 (.ctz uw) da.val.toNat],
-      by dsimp only [denoteArgs]; rw [hda], ⟨ctz_eq da.val, rfl⟩, hrun', fun _ => Iff.rfl⟩
+    uflat_step1_bits Γ a w hcomp henv hrun, (·.reverse.clz), UOp1.ctz, (exact ctz_eq _)
   | popcnt w =>
     rcases args with ⟨a, ⟨⟩⟩
-    dsimp only [compileOpCode] at hcomp
-    cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-      rw [hw, ha] at hcomp <;> try cases hcomp
-    rename_i uw ua; have hwb := toUWidth_bits hw; subst hwb
-    obtain ⟨da, av, hda, hrep, hrun'⟩ := compileOp1_finish henv ha hrun
-    dsimp only [ValRep] at hrep; subst hrep
-    exact ⟨(da, ()), (da.val.cpop, ()), [evalUOp1 (.popcnt uw) da.val.toNat],
-      by dsimp only [denoteArgs]; rw [hda], ⟨popcnt_eq da.val, rfl⟩, hrun', fun _ => Iff.rfl⟩
+    uflat_step1_bits Γ a w hcomp henv hrun, BitVec.cpop, UOp1.popcnt, (exact popcnt_eq _)
   | zext m n =>
     rcases args with ⟨a, ⟨⟩⟩
     dsimp only [compileOpCode] at hcomp
@@ -1340,9 +1286,7 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
       by dsimp only [denoteArgs]; rw [hda], ⟨?_, rfl⟩, hrun', fun _ => Iff.rfl⟩
     dsimp only [ValRep]; rw [BitVec.toNat_ofNat]
     have hlt : da.val.toNat < 2 ^ n := by
-      have h2 : 2 ≤ 2 ^ n := by
-        calc 2 = 2 ^ 1 := rfl
-          _ ≤ 2 ^ n := Nat.pow_le_pow_right (by decide) hn1
+      have h2 : 2 ≤ 2 ^ n := Nat.le_trans (by decide) (Nat.pow_le_pow_right (by decide) hn1)
       cases da.val <;> dsimp [Bool.toNat] <;> omega
     exact (Nat.mod_eq_of_lt hlt).symm
   | bitcast t u hsz =>
@@ -1368,31 +1312,17 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
   | rotl t => exact compileOp2_shift_step hcomp (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) henv hrun
   | rotr t => exact compileOp2_shift_step hcomp (Or.inr (Or.inr (Or.inr (Or.inr rfl)))) henv hrun
   | cmp o t _ hmask =>
-    cases hmask
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [compileOpCode] at hcomp
+    cases hmask; rcases args with ⟨a, b, ⟨⟩⟩; dsimp only [compileOpCode] at hcomp
     cases t with
     | bool =>
-      dsimp only at hcomp
-      cases ha : compileUArg Γ .bool a <;> cases hb : compileUArg Γ .bool b <;>
-        rw [ha, hb] at hcomp <;> try cases hcomp
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
+      uflat_peel2_bool Γ a b hcomp henv hrun => da db hda hdb hra hrb hrun'
       dsimp only [ValRep] at hra hrb; subst hra; subst hrb
       exact ⟨(da, db, ()), (o.evalBool da.val db.val, ()),
         [evalUOp2 (.bcmp o) da.val.toNat db.val.toNat],
         by dsimp only [denoteArgs]; rw [hda, hdb], ⟨evalUBoolCmp_eq o da.val db.val, rfl⟩, hrun',
         fun _ => Iff.rfl⟩
     | bits w =>
-      dsimp only at hcomp
-      cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-        cases hb : compileUArg Γ (.bits w) b <;> rw [hw, ha, hb] at hcomp <;> try cases hcomp
-      rename_i uw ua ub; have hwb := toUWidth_bits hw; subst hwb
-      obtain ⟨da, db, av, bv, hda, hdb, hra, hrb, hrun'⟩ := compileOp2_finish henv ha hb hrun
-      dsimp only [ValRep] at hra hrb; subst hra; subst hrb
-      exact ⟨(da, db, ()), (o.evalBits da.val db.val, ()),
-        [evalUOp2 (.cmp o uw) da.val.toNat db.val.toNat],
-        by dsimp only [denoteArgs]; rw [hda, hdb], ⟨evalUCmp_eq o da.val db.val, rfl⟩, hrun',
-        fun _ => Iff.rfl⟩
+      uflat_step2_bits Γ a b w hcomp henv hrun, o.evalBits, (UOp2.cmp o), (exact evalUCmp_eq o _ _)
     | _ => cases hcomp
   | udiv w => exact compileOp2_div_step hcomp (Or.inl rfl) henv hrun
   | urem w => exact compileOp2_div_step hcomp (Or.inr (Or.inl rfl)) henv hrun
@@ -1403,10 +1333,10 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
   | sdiv0 w =>
     exact compileOp2_div_step hcomp (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))) henv hrun
   | umulw w =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    dsimp only [compileOpCode] at hcomp
+    rcases args with ⟨a, b, ⟨⟩⟩; dsimp only [compileOpCode] at hcomp
     cases hw : toUWidth w <;> cases ha : compileUArg Γ (.bits w) a <;>
-      cases hb : compileUArg Γ (.bits w) b <;> rw [hw, ha, hb] at hcomp <;> try cases hcomp
+      cases hb : compileUArg Γ (.bits w) b <;>
+      rw [hw, ha, hb] at hcomp <;> try cases hcomp
     rename_i uw ua ub; have hwb := toUWidth_bits hw; subst hwb
     obtain ⟨da, av, hda, hua, hra⟩ := compileUArg_eval henv ha
     obtain ⟨db, bv, hdb, hub, hrb⟩ := compileUArg_eval henv hb
@@ -1425,60 +1355,25 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
         exact Nat.mul_lt_mul_of_lt_of_lt da.val.isLt db.val.isLt
       exact (Nat.mod_eq_of_lt hlt).symm
   | select t =>
-    rcases args with ⟨c, a, b, ⟨⟩⟩
-    dsimp only [compileOpCode] at hcomp
-    cases his : isBitOrBool t <;> cases hc : compileUArg Γ .bool c <;>
-      cases ha : compileUArg Γ t a <;> cases hb : compileUArg Γ t b <;>
-      rw [his, hc, ha, hb] at hcomp <;> try cases hcomp
-    obtain ⟨dc, cv, hdc, huc, hrc⟩ := compileUArg_eval henv hc
-    obtain ⟨da, av, hda, hua, hra⟩ := compileUArg_eval henv ha
-    obtain ⟨db, bv, hdb, hub, hrb⟩ := compileUArg_eval henv hb
-    dsimp only [ValRep] at hrc; subst hrc
-    dsimp only [interpUMemoStep] at hrun; rw [huc, hua, hub] at hrun
-    refine ⟨(dc, da, db, ()), (if dc.val then da.val else db.val, ()),
-      [evalUOp3 .select dc.val.toNat av bv],
-      by dsimp only [denoteArgs]; rw [hdc, hda, hdb], ⟨?_, rfl⟩, hrun, fun _ => Iff.rfl⟩
-    cases dc.val <;> dsimp only [evalUOp3, Bool.toNat]
-    · exact hrb
-    · exact hra
+    rcases args with ⟨c, a, b, ⟨⟩⟩; dsimp only [compileOpCode] at hcomp
+    cases his : isBitOrBool t <;> rw [his] at hcomp <;> try cases hcomp
+    uflat_step_select Γ, t, c a b hcomp henv hrun
   | blend t _ hmask =>
-    cases hmask
-    rcases args with ⟨c, a, b, ⟨⟩⟩
-    dsimp only [compileOpCode] at hcomp
+    cases hmask; rcases args with ⟨c, a, b, ⟨⟩⟩; dsimp only [compileOpCode] at hcomp
     cases t with
-    | bool =>
-      dsimp only at hcomp
-      cases hc : compileUArg Γ .bool c <;> cases ha : compileUArg Γ .bool a <;>
-        cases hb : compileUArg Γ .bool b <;> rw [hc, ha, hb] at hcomp <;> try cases hcomp
-      obtain ⟨dc, cv, hdc, huc, hrc⟩ := compileUArg_eval henv hc
-      obtain ⟨da, av, hda, hua, hra⟩ := compileUArg_eval henv ha
-      obtain ⟨db, bv, hdb, hub, hrb⟩ := compileUArg_eval henv hb
-      dsimp only [ValRep] at hrc; subst hrc
-      dsimp only [interpUMemoStep] at hrun; rw [huc, hua, hub] at hrun
-      refine ⟨(dc, da, db, ()), (if dc.val then da.val else db.val, ()),
-        [evalUOp3 .select dc.val.toNat av bv],
-        by dsimp only [denoteArgs]; rw [hdc, hda, hdb], ⟨?_, rfl⟩, hrun, fun _ => Iff.rfl⟩
-      cases dc.val <;> dsimp only [evalUOp3, Bool.toNat]
-      · exact hrb
-      · exact hra
-    | bits w =>
-      dsimp only at hcomp
-      cases hc : compileUArg Γ .bool c <;> cases ha : compileUArg Γ (.bits w) a <;>
-        cases hb : compileUArg Γ (.bits w) b <;> rw [hc, ha, hb] at hcomp <;> try cases hcomp
-      obtain ⟨dc, cv, hdc, huc, hrc⟩ := compileUArg_eval henv hc
-      obtain ⟨da, av, hda, hua, hra⟩ := compileUArg_eval henv ha
-      obtain ⟨db, bv, hdb, hub, hrb⟩ := compileUArg_eval henv hb
-      dsimp only [ValRep] at hrc; subst hrc
-      dsimp only [interpUMemoStep] at hrun; rw [huc, hua, hub] at hrun
-      refine ⟨(dc, da, db, ()), (if dc.val then da.val else db.val, ()),
-        [evalUOp3 .select dc.val.toNat av bv],
-        by dsimp only [denoteArgs]; rw [hdc, hda, hdb], ⟨?_, rfl⟩, hrun, fun _ => Iff.rfl⟩
-      cases dc.val <;> dsimp only [evalUOp3, Bool.toNat]
-      · exact hrb
-      · exact hra
+    | bool => dsimp only at hcomp; uflat_step_select Γ, .bool, c a b hcomp henv hrun
+    | bits w => dsimp only at hcomp; uflat_step_select Γ, (.bits w), c a b hcomp henv hrun
     | _ => cases hcomp
   | addc w => exact compileOp3_carry_step hcomp (Or.inl rfl) henv hrun
   | subb w => exact compileOp3_carry_step hcomp (Or.inr rfl) henv hrun
+  | prefetch _ =>
+    rcases args with ⟨a, ⟨⟩⟩; dsimp only [compileOpCode] at hcomp
+    cases ha : compileUArg Γ i64 a with
+    | none => rw [ha] at hcomp; cases hcomp
+    | some ua =>
+      rw [ha] at hcomp; cases hcomp
+      obtain ⟨da, _, hda, _, _⟩ := compileUArg_eval henv ha
+      exact ⟨(da, ()), (), [], by dsimp only [denoteArgs]; rw [hda], rfl, hrun, fun _ => Iff.rfl⟩
   | _ => cases hcomp
 
 end

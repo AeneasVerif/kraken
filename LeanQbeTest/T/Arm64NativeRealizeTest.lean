@@ -2,8 +2,8 @@ module
 
 import LeanQbe.T.Arm64.Native.Realize
 import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.MainCertProof
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.FlatLemmas
@@ -52,8 +52,8 @@ open LeanQbeTest.T.Common.Fixtures
 
 /-! ## 1. A Verified Unit and its AArch64 Certificates -/
 
-compile_linked_chunks! armCert
-  armTarget armLayout armLegalTarget armLabelClean certMod 2
+linked_seg_cert! armCert
+  armTarget armLayout armLegalTarget armLabelClean certMod (hints := live) (chunkSize := 2)
 
 theorem certModOk : ModuleOk certΓ certMod :=
   Module.moduleOk_of_checkAcyclic certMod_acyclic certMod_wf certMod_wp

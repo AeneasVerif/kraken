@@ -1,0 +1,4 @@
+# Headline claims for LeanQbe.Claims.Core.Compiler
+LeanQbe.Claims.Core.Compiler LeanQbe.Claims.Core.Compiler.compileModule_sound
+LeanQbe.Claims.Core.Compiler LeanQbe.Claims.Core.Compiler.compileFlatFn_eq_compileFn
+LeanQbe.Claims.Core.Compiler LeanQbe.Claims.Core.Compiler.compileModuleFlat_eq

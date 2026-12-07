@@ -167,7 +167,8 @@ theorem evalArgs_replicate_i64 (ρ : Frontend.C0.VEnv) :
 @[expose] def VEnvAgreeBelow (n : Nat) (ρ' ρ : Frontend.C0.VEnv) : Prop :=
   ∀ a u, argIdsBelow a n → LArg.eval ρ' u a = LArg.eval ρ u a
 
-theorem VEnvAgreeBelow.refl (n : Nat) (ρ : Frontend.C0.VEnv) : VEnvAgreeBelow n ρ ρ :=
+@[scoped grind .] theorem VEnvAgreeBelow.refl (n : Nat) (ρ : Frontend.C0.VEnv) :
+    VEnvAgreeBelow n ρ ρ :=
   fun _ _ _ => rfl
 
 theorem VEnvAgreeBelow.mono {m n : Nat} {ρ' ρ : Frontend.C0.VEnv}
@@ -178,8 +179,8 @@ theorem VEnvAgreeBelow.trans {n : Nat} {ρ'' ρ' ρ : Frontend.C0.VEnv}
     (h1 : VEnvAgreeBelow n ρ'' ρ') (h2 : VEnvAgreeBelow n ρ' ρ) : VEnvAgreeBelow n ρ'' ρ :=
   fun a u ha => (h1 a u ha).trans (h2 a u ha)
 
-theorem VEnvAgreeBelow.set {n : Nat} {ρ : Frontend.C0.VEnv} {id : Nat} (hid : n ≤ id)
-    (t : Ty) (v : Val t) : VEnvAgreeBelow n (ρ.set id t v) ρ :=
+@[scoped grind .] theorem VEnvAgreeBelow.set {n : Nat} {ρ : Frontend.C0.VEnv} {id : Nat}
+    (hid : n ≤ id) (t : Ty) (v : Val t) : VEnvAgreeBelow n (ρ.set id t v) ρ :=
   fun _ _ ha => LArg.eval_set_of_ltBound ha hid
 
 theorem VEnvAgreeBelow.eval {n : Nat} {ρ' ρ : Frontend.C0.VEnv}
@@ -198,11 +199,15 @@ theorem VEnvAgreeBelow.evalArgs {n : Nat} {ρ' ρ : Frontend.C0.VEnv}
     rw [evalArgs.eq_2, evalArgs.eq_2, h.eval (has a List.mem_cons_self),
       h.evalArgs (fun a' ha' => has a' (List.mem_cons_of_mem _ ha'))]
 
+scoped grind_pattern VEnvAgreeBelow.eval => VEnvAgreeBelow n ρ' ρ, LArg.eval ρ' u a
+
+scoped grind_pattern VEnvAgreeBelow.evalArgs => VEnvAgreeBelow n ρ' ρ, evalArgs ρ' ts as
+
 /-- Two `JEnv`s agree on all join-point labels `< n`. -/
 @[expose] def JEnvAgreeBelow (n : Nat) (J' J : JEnv) : Prop :=
   ∀ lbl ts, lbl < n → J'.get lbl ts = J.get lbl ts
 
-theorem JEnvAgreeBelow.refl (n : Nat) (J : JEnv) : JEnvAgreeBelow n J J :=
+@[scoped grind .] theorem JEnvAgreeBelow.refl (n : Nat) (J : JEnv) : JEnvAgreeBelow n J J :=
   fun _ _ _ => rfl
 
 theorem JEnvAgreeBelow.mono {m n : Nat} {J' J : JEnv}
@@ -213,7 +218,7 @@ theorem JEnvAgreeBelow.trans {n : Nat} {J'' J' J : JEnv}
     (h1 : JEnvAgreeBelow n J'' J') (h2 : JEnvAgreeBelow n J' J) : JEnvAgreeBelow n J'' J :=
   fun lbl ts hlt => (h1 lbl ts hlt).trans (h2 lbl ts hlt)
 
-theorem JEnvAgreeBelow.set {n : Nat} (J : JEnv) {lbl : Nat} (hlbl : n ≤ lbl)
+@[scoped grind .] theorem JEnvAgreeBelow.set {n : Nat} (J : JEnv) {lbl : Nat} (hlbl : n ≤ lbl)
     (ts : List Ty) (k : Cont ts) : JEnvAgreeBelow n (J.set lbl ts k) J :=
   fun _ us hl => JEnv.get_set_of_lt J hl hlbl ts us k
 
@@ -236,21 +241,7 @@ theorem op1_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
         LExpr.wp Γ QT XT ek (ρ.set n t res) J mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
   unfold LeanLCNF.op1 at hrun
-  rw [lm_bind_run] at hrun
-  rcases hrun with ⟨v, n1, hv, hrest⟩
-  rw [freshVar_run] at hv
-  injection hv with hvp
-  have hv_eq : v = { id := n, name := "", ty := t } := (congrArg Prod.fst hvp).symm
-  have hn1 : n1 = n + 1 := (congrArg Prod.snd hvp).symm
-  subst hv_eq; subst hn1
-  rw [lm_bind_run] at hrest
-  rcases hrest with ⟨ek, n2, hek, hpure⟩
-  rw [lm_pure_run] at hpure
-  injection hpure with hpr
-  have he : LExpr.let_ { rs := [t], sig := sig, code := code, args := args }
-      [{ id := n, name := "", ty := t }] ek = e := congrArg Prod.fst hpr
-  have hn2 : n2 = n' := congrArg Prod.snd hpr
-  subst he; subst hn2
+  lm_bind_pure hrun => ek hek
   have hcode := hwp ek hek (Nat.lt_succ_self n)
   refine wp_let rfl hev (OpCode.wp_mono code vs (fun ⟨res, u⟩ hres => ?_) hcode)
   cases u
@@ -271,29 +262,7 @@ theorem op2_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
         LExpr.wp Γ QT XT ek ((ρ.set n t r1).set (n + 1) u r2) J mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
   unfold LeanLCNF.op2 at hrun
-  rw [lm_bind_run] at hrun
-  rcases hrun with ⟨v1, n1, hv1, hrest1⟩
-  rw [freshVar_run] at hv1
-  injection hv1 with hv1p
-  have hv1_eq : v1 = { id := n, name := "", ty := t } := (congrArg Prod.fst hv1p).symm
-  have hn1 : n1 = n + 1 := (congrArg Prod.snd hv1p).symm
-  subst hv1_eq; subst hn1
-  rw [lm_bind_run] at hrest1
-  rcases hrest1 with ⟨v2, n2, hv2, hrest2⟩
-  rw [freshVar_run] at hv2
-  injection hv2 with hv2p
-  have hv2_eq : v2 = { id := n + 1, name := "", ty := u } := (congrArg Prod.fst hv2p).symm
-  have hn2 : n2 = n + 2 := (congrArg Prod.snd hv2p).symm
-  subst hv2_eq; subst hn2
-  rw [lm_bind_run] at hrest2
-  rcases hrest2 with ⟨ek, n3, hek, hpure⟩
-  rw [lm_pure_run] at hpure
-  injection hpure with hpr
-  have he : LExpr.let_ { rs := [t, u], sig := sig, code := code, args := args }
-      [{ id := n, name := "", ty := t }, { id := n + 1, name := "", ty := u }] ek = e :=
-    congrArg Prod.fst hpr
-  have hn3 : n3 = n' := congrArg Prod.snd hpr
-  subst he; subst hn3
+  lm_bind_pure hrun => ek hek
   have hcode := hwp ek hek (by show n < n + 2; omega) (by show n + 1 < n + 2; omega)
   refine wp_let rfl hev (OpCode.wp_mono code vs (fun ⟨r1, r2, w⟩ hres => ?_) hcode)
   cases w
@@ -443,20 +412,7 @@ theorem lm_loadAt_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
   unfold loadAt at hrun
   refine addrOf_wp hrun hx hnx ?_
   intro a ek ρ1 na hna hrun1 _ hagr ha
-  rw [lm_bind_run] at hrun1
-  rcases hrun1 with ⟨v, n1, hv, hrest1⟩
-  rw [freshVar_run] at hv
-  injection hv with hvp
-  have hv_eq : v = { id := na, name := "", ty := t } := (congrArg Prod.fst hvp).symm
-  have hn1 : n1 = na + 1 := (congrArg Prod.snd hvp).symm
-  subst hv_eq; subst hn1
-  rw [lm_bind_run] at hrest1
-  rcases hrest1 with ⟨body, n2, hbody, hpure⟩
-  rw [lm_pure_run] at hpure
-  injection hpure with hpr
-  have heq : LExpr.load t a { id := na, name := "", ty := t } body = ek := congrArg Prod.fst hpr
-  have hn2 : n2 = n' := congrArg Prod.snd hpr
-  subst heq; subst hn2
+  lm_bind_pure hrun1 => body hbody
   refine wp_load rfl ha hload ?_
   have hagr' : VEnvAgreeBelow n (ρ1.set na t val) ρ :=
     (VEnvAgreeBelow.set hna t val).trans hagr
@@ -477,13 +433,7 @@ theorem storeAt_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
   unfold storeAt at hrun
   refine addrOf_wp hrun hx hnx ?_
   intro a ek ρ1 na hna hrun1 _ hagr ha
-  rw [lm_bind_run] at hrun1
-  rcases hrun1 with ⟨body, n1, hbody, hpure⟩
-  rw [lm_pure_run] at hpure
-  injection hpure with hpr
-  have heq : LExpr.store t v a body = ek := congrArg Prod.fst hpr
-  have hn1 : n1 = n' := congrArg Prod.snd hpr
-  subst heq; subst hn1
+  lm_bind_pure hrun1 => body hbody
   have hv1 : LArg.eval ρ1 t v = some vv := (hagr.eval hnv).trans hv
   exact wp_store hv1 ha hok (hk body ρ1 na hna hbody hagr)
 
@@ -503,17 +453,8 @@ theorem callN_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
         LExpr.wp Γ QT XT ek (ρ.bind pvs bs r) J m') :
     LExpr.wp Γ QT XT e ρ J mem := by
   unfold callN at hrun
-  rw [lm_bind_run] at hrun
-  rcases hrun with ⟨pvs, n1, hpvs, hrest⟩
-  simp only [mapM_freshVar_run, Except.ok.injEq, Prod.mk.injEq] at hpvs
-  rcases hpvs with ⟨rfl, rfl⟩
-  rw [lm_bind_run] at hrest
-  rcases hrest with ⟨body, n2, hbody, hpure⟩
-  rw [lm_pure_run] at hpure
-  injection hpure with hpr
-  have he : LExpr.call f as bs args (mkFreshVars bs n) body = e := congrArg Prod.fst hpr
-  have hn2 : n2 = n' := congrArg Prod.snd hpr
-  subst he; subst hn2
+  rw [sem_mapM_freshVar_bind_run] at hrun
+  lm_bind_pure hrun => body hbody
   refine wp_call (mkFreshVars_map_ty bs n) hev hcall (fun r m' hP => ?_) hE
   refine hk (mkFreshVars bs n) body rfl hbody r m' hP ?_ ?_
   · exact fun a u ha => LArg.eval_bind_mkFreshVars_lt ha r
@@ -592,27 +533,9 @@ theorem withJoin_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost
       LExpr.wp Γ QT XT body ρ J' mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
   unfold withJoin at hrun
-  rw [lm_bind_run] at hrun
-  rcases hrun with ⟨lbl, n1, hlbl, h1⟩
-  rw [fresh_run] at hlbl
-  injection hlbl with hlp
-  have hlbl_eq : lbl = n := (congrArg Prod.fst hlp).symm
-  have hn1 : n1 = n + 1 := (congrArg Prod.snd hlp).symm
-  subst hn1
-  rw [lm_bind_run] at h1
-  rcases h1 with ⟨ps, n2, hps, h2⟩
-  simp only [mapM_freshVar_run, Except.ok.injEq, Prod.mk.injEq] at hps
-  rcases hps with ⟨rfl, rfl⟩
-  rw [lm_bind_run] at h2
-  rcases h2 with ⟨blk, n3, hblk, h3⟩
-  rw [lm_bind_run] at h3
-  rcases h3 with ⟨body, n4, hbody, hpure⟩
-  rw [lm_pure_run] at hpure
-  rw [hlbl_eq] at hbody hpure
-  injection hpure with hpr
-  have he : LExpr.group [(n, mkFreshVars ts (n + 1), blk)] body = e := congrArg Prod.fst hpr
-  have hn4 : n4 = n' := congrArg Prod.snd hpr
-  subst he; subst hn4
+  simp only [sem_fresh_bind_run, sem_mapM_freshVar_bind_run] at hrun
+  lm_bind hrun => blk n3 hblk
+  lm_bind_pure hrun => body hbody
   have hn_le : n + 1 + ts.length ≤ n3 := hrest_mono (n + 1 + ts.length) blk n3 hblk
   intro Js ⟨hblk_closed, _⟩
   rcases Js with ⟨J_head, u⟩; cases u
@@ -808,8 +731,8 @@ theorem isScalarObj_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
 @[expose] def EvalRtArgs (ρ : Frontend.C0.VEnv) (args : List LArg) (vs : List (BitVec 64)) : Prop :=
   args.length = vs.length ∧ ∀ p ∈ args.zip vs, EvalRtArg ρ p.1 p.2
 
-theorem EvalRtArgs.agree {n : Nat} {ρ' ρ : Frontend.C0.VEnv} {args : List LArg}
-    {vs : List (BitVec 64)} (hagr : VEnvAgreeBelow n ρ' ρ)
+@[scoped grind →] theorem EvalRtArgs.agree {n : Nat} {ρ' ρ : Frontend.C0.VEnv}
+    {args : List LArg} {vs : List (BitVec 64)} (hagr : VEnvAgreeBelow n ρ' ρ)
     (hids : ∀ a ∈ args, argIdsBelow a n) (h : EvalRtArgs ρ args vs) :
     EvalRtArgs ρ' args vs := by
   refine ⟨h.1, fun p hp => ?_⟩
@@ -970,19 +893,8 @@ theorem op1_mono {t : Ty} {sig : List Ty} {code : OpCode sig [t]} {args : List L
     LMMono (LeanLCNF.op1 t code args k) := by
   intro n e n' hrun
   unfold LeanLCNF.op1 at hrun
-  rw [lm_bind_run] at hrun
-  rcases hrun with ⟨v, n1, hv, hrest⟩
-  rw [freshVar_run] at hv
-  injection hv with hvp
-  have hn1 : n1 = n + 1 := (congrArg Prod.snd hvp).symm
-  subst hn1
-  rw [lm_bind_run] at hrest
-  rcases hrest with ⟨ek, n2, hek, hpure⟩
-  rw [lm_pure_run] at hpure
-  injection hpure with hpr
-  have hn2 : n2 = n' := congrArg Prod.snd hpr
-  subst hn2
-  exact Nat.le_trans (Nat.le_succ n) (hk (vArg v) (n + 1) ek n2 hek)
+  lm_bind_pure hrun => ek hek
+  exact Nat.le_trans (Nat.le_succ n) (hk _ (n + 1) ek n' hek)
 
 theorem add64_mono {a b : LArg} {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (add64 a b k) := op1_mono hk
@@ -1016,48 +928,24 @@ theorem loadAt_mono {t : Ty} {x : LArg} {off : Nat} {k : LArg → LM LExpr}
     (hk : ∀ a, LMMono (k a)) : LMMono (loadAt t x off k) := by
   unfold loadAt
   refine addrOf_mono fun a n ek n' hrun => ?_
-  rw [lm_bind_run] at hrun
-  rcases hrun with ⟨v, n1, hv, hrest⟩
-  rw [freshVar_run] at hv
-  injection hv with hvp
-  have hn1 : n1 = n + 1 := (congrArg Prod.snd hvp).symm
-  subst hn1
-  rw [lm_bind_run] at hrest
-  rcases hrest with ⟨body, n2, hbody, hpure⟩
-  rw [lm_pure_run] at hpure
-  injection hpure with hpr
-  have hn2 : n2 = n' := congrArg Prod.snd hpr
-  subst hn2
-  exact Nat.le_trans (Nat.le_succ n) (hk (vArg v) (n + 1) body n2 hbody)
+  lm_bind_pure hrun => body hbody
+  exact Nat.le_trans (Nat.le_succ n) (hk _ (n + 1) body n' hbody)
 
 theorem storeAt_mono {t : Ty} {v x : LArg} {off : Nat} {k : LM LExpr} (hk : LMMono k) :
     LMMono (storeAt t v x off k) := by
   unfold storeAt
   refine addrOf_mono fun a n ek n' hrun => ?_
-  rw [lm_bind_run] at hrun
-  rcases hrun with ⟨body, n1, hbody, hpure⟩
-  rw [lm_pure_run] at hpure
-  injection hpure with hpr
-  have hn1 : n1 = n' := congrArg Prod.snd hpr
-  subst hn1
-  exact hk n body n1 hbody
+  lm_bind_pure hrun => body hbody
+  exact hk n body n' hbody
 
 theorem callN_mono {f : Sym} {as bs : List Ty} {args : List LArg}
     {k : List LArg → LM LExpr} (hk : ∀ rs, LMMono (k rs)) :
     LMMono (callN f as bs args k) := by
   intro n e n' hrun
   unfold callN at hrun
-  rw [lm_bind_run] at hrun
-  rcases hrun with ⟨pvs, n1, hpvs, hrest⟩
-  simp only [mapM_freshVar_run, Except.ok.injEq, Prod.mk.injEq] at hpvs
-  rcases hpvs with ⟨rfl, rfl⟩
-  rw [lm_bind_run] at hrest
-  rcases hrest with ⟨body, n2, hbody, hpure⟩
-  rw [lm_pure_run] at hpure
-  injection hpure with hpr
-  have hn2 : n2 = n' := congrArg Prod.snd hpr
-  subst hn2
-  exact Nat.le_trans (Nat.le_add_right n bs.length) (hk _ (n + bs.length) body n2 hbody)
+  rw [sem_mapM_freshVar_bind_run] at hrun
+  lm_bind_pure hrun => body hbody
+  exact Nat.le_trans (Nat.le_add_right n bs.length) (hk _ (n + bs.length) body n' hbody)
 
 theorem call1_mono {f : Sym} {as : List Ty} {b : Ty} {args : List LArg}
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) : LMMono (call1 f as b args k) := by
@@ -1093,19 +981,11 @@ theorem withJoin_mono {ts : List Ty} {rest : List LArg → LM LExpr}
     LMMono (withJoin ts rest pre) := by
   intro n e n' hrun
   unfold withJoin at hrun
-  rw [lm_bind_run] at hrun; rcases hrun with ⟨lbl, n1, hlbl, h1⟩
-  rw [fresh_run] at hlbl; injection hlbl with hlp
-  have hn1 : n1 = n + 1 := (congrArg Prod.snd hlp).symm; subst hn1
-  rw [lm_bind_run] at h1; rcases h1 with ⟨ps, n2, hps, h2⟩
-  simp only [mapM_freshVar_run, Except.ok.injEq, Prod.mk.injEq] at hps
-  rcases hps with ⟨rfl, rfl⟩
-  rw [lm_bind_run] at h2; rcases h2 with ⟨blk, n3, hblk, h3⟩
-  rw [lm_bind_run] at h3; rcases h3 with ⟨body, n4, hbody, hpure⟩
-  rw [lm_pure_run] at hpure; injection hpure with hpr
-  have hn4 : n4 = n' := congrArg Prod.snd hpr; subst hn4
+  simp only [sem_fresh_bind_run, sem_mapM_freshVar_bind_run] at hrun
+  lm_bind hrun => blk n3 hblk
+  lm_bind_pure hrun => body hbody
   exact Nat.le_trans (by omega : n ≤ n + 1 + ts.length)
-    (Nat.le_trans (hrest _ (n + 1 + ts.length) blk n3 hblk)
-      (hpre _ n3 body n4 hbody))
+    (Nat.le_trans (hrest _ (n + 1 + ts.length) blk n3 hblk) (hpre _ n3 body n' hbody))
 
 theorem withJoin1_mono {t : Ty} {rest : LArg → LM LExpr} {pre : (LArg → LExpr) → LM LExpr}
     (hrest : ∀ r, LMMono (rest r)) (hpre : ∀ j, LMMono (pre j)) :

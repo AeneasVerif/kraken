@@ -5,16 +5,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
-public import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-public import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
-public import LeanQbe.T.Amd64.Examples.NativeCecFd.Meta
+import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
+import LeanQbe.T.Amd64.Examples.NativeCecFd.Meta
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Meta
 
 /-!
-# Pass-2 Encode Shard 13/16 for Amd64 `NativeCecFd`
+# Pass-2 Encode Shard 13/28 for Amd64 `NativeCecFd`
 -/
 
 set_option autoImplicit false
@@ -23,8 +23,7 @@ namespace LeanQbe.T.Amd64.Examples.NativeCecFd
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
-x64_encode_shard enc47 := NativeCec.ds47 from cecFdMeta at 47
-x64_encode_shard enc48 := NativeCec.ds48 from cecFdMeta at 48
-x64_encode_shard enc49 := NativeCec.ds49 from cecFdMeta at 49
+x64_encode_shard enc26 := NativeCec.ds26 from cecFdMeta at 26
+x64_encode_shard enc27 := NativeCec.ds27 from cecFdMeta at 27
 
 end LeanQbe.T.Amd64.Examples.NativeCecFd

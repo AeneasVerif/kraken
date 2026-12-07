@@ -7,16 +7,14 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_mark
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_lower_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.ShrinkBlkHelpers
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Factored Sub-Expression WP Proofs for `kissat_shrink_block` (`Proofs.Minimize.ShrinkBlkLoops`)
 
 Proves `shrink_after_wp`, `shrink_cl_check_wp`, `shrink_cl_loop_wp`, and
-`shrink_blk_cl_iter_wp` using FrameCalc (`sym => fsteps`, `fsteps_nogrp`, `c0_hcall`).
+`shrink_blk_cl_iter_wp` using FrameCalc (`sym => fsteps`, `fsteps_nogrp`).
 (`0` `Proof.*` imports, `0` `Src.*` imports, `0` `public section`.)
 -/
 
@@ -457,7 +455,7 @@ private theorem shrink_after_succ_mark_wp {Γ : Env} {F_cur : List (List Nat)} {
           sym =>
             fsteps_nogrp
             ftactic =>
-              c0_hcall hMm
+              apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMm
               refine ⟨h_mid, mrk_mid, mclr_i,
                 array (t := i32) h.tmp_lits tmp_f ⋆ array (t := i32) h.level lvl ⋆
                   array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
@@ -815,7 +813,7 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
       op_c sl_c false J1) m_c := by
   have hcv := hbds.cv_le
   have hmv31 := hbds.mv_lt
-  have hov_nat : (ot >>> 1).toNat = ot.toNat / 2 := bv32_lshr_1 ot
+  have hov_nat : (ot >>> 1).toNat = ot.toNat / 2 := Common.bv32_shr1_toNat ot
   have hne_lt : ot.toNat < 2 * h.cur_vars.toNat := hot_eq ▸ hq_lt2v
   have hov_lt : (ot >>> 1).toNat < h.cur_vars.toNat := by rw [hov_nat]; omega
   have hov_64 : ((ot >>> 1).setWidth 64).toNat = ot.toNat / 2 := by
@@ -922,13 +920,13 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
                 · intro J2b hJ2b
                   have hJ2bw : Unit → _ := fun () => hJ2b
                   clear hJ2b
-                  c0_hcall hSL
+                  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hSL
                   refine ⟨F_cur, h_c, vals, mrk_c, mclr_c, lvl, rsns, ws2,
                     wsort_c, ar, trl, activeTmpLits tmp keepLen,
                     array (t := i32) h.tmp_lits tmp ⋆
                       array (t := i32) h.trail trl ⋆
                       array (t := i32) h.shrink_stk sstk_c ⋆ R,
-                    bv32_lshr_1 ot,
+                    Common.bv32_shr1_toNat ot,
                     ⟨hbds_c, minDfsHdr_trailInv htr _ _ _,
                       by rw [minDfsHdr_cv, minDfsHdr_cl, minDfsHdr_te,
                           minDfsHdr_al]; exact hinv_c.base.min_inv,
@@ -1060,15 +1058,17 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
                                array (t := i32) h.min_clr mclr_c ⋆ R)
                             (by decide) (by rw [hsl4] at hsl_bd; exact hsl_bd)
                             (by rw [← hm_set_eq]; framecalc))
-                        c0_hstep; c0_hstep; c0_hstep
-                        refine hJ2ew () (op_c + 1#64, sl_c + 1#64, false, ()) _
-                          ⟨mrk_p, mclr_c, sstk_c.set sl_c.toNat (ot >>> 1), wsort_c,
-                            mcl_c, mcf_c, ticks_c, ?_, ?_⟩
-                        · rw [hop1', hsl1']
-                          exact shrink_cl_step_push hbds htr hsstk_len ht_te hblk_lt
-                            hinv_c hot_eq (hot_eq ▸ hq_lt2v)
-                            ⟨m0, hm0, hot_eq ▸ hmeq⟩ heq_b hcv_sl
-                        · have hst2 := hst.2; dsimp only [Arg.val]; framecalc
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic =>
+                              refine hJ2ew () (op_c + 1#64, sl_c + 1#64, false, ()) _
+                                ⟨mrk_p, mclr_c, sstk_c.set sl_c.toNat (ot >>> 1), wsort_c,
+                                  mcl_c, mcf_c, ticks_c, ?_, ?_⟩
+                              · rw [hop1', hsl1']
+                                exact shrink_cl_step_push hbds htr hsstk_len ht_te hblk_lt
+                                  hinv_c hot_eq (hot_eq ▸ hq_lt2v)
+                                  ⟨m0, hm0, hot_eq ▸ hmeq⟩ heq_b hcv_sl
+                              · have hst2 := hst.2; framecalc
                     · ftactic =>
                         exact hJ2ew () (op_c, sl_c, true, ()) m_c
                           ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c,

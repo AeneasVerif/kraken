@@ -7,10 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Probe
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.CommonPhases
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -32,7 +29,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Probe
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Config
@@ -998,11 +995,15 @@ private theorem probeLoop_factor_wp (Γ : Env) (F : ProbeExtraFrame)
                   fsteps_nogrp
                   · ftactic => {
                       clear hmb''
-                      c0_hcall deps.extGet64
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [LeanQbe.T.vals, Arg.val]
+                      apply deps.extGet64
                       refine ⟨hb2, extb2, vsb2, R, hsb2.m6, hsb2.bounds, hsb2.lens, hmb2, ?_⟩
                       intro _ hg1 extg1 vsg1 mg1 hm6g1 hvg1 hcg1 hbg1 hlg1 hfug1 _ hcag1 hmg1
                       have hsg1 := probeSpState_of_core hm6g1 hvg1 hcg1 hbg1 hlg1 hfug1 hcag1 hsb2
-                      c0_hcall deps.extGet64
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [LeanQbe.T.vals, Arg.val]
+                      apply deps.extGet64
                       refine ⟨hg1, extg1, vsg1, R, hsg1.m6, hsg1.bounds, hsg1.lens, hmg1, ?_⟩
                       intro _ hg2 extg2 vsg2 mg2 hm6g2 hvg2 hcg2 hbg2 hlg2 hfug2 _ hcag2 hmg2
                       have hsg2 := probeSpState_of_core hm6g2 hvg2 hcg2 hbg2 hlg2 hfug2 hcag2 hsg1

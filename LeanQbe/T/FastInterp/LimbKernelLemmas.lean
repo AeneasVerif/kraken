@@ -138,7 +138,7 @@ private theorem matchHeader?_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
             unfold AVM.step; dsimp only [s1]
             rw [hcode (hdr + 1) hhdr1, hget2]
             dsimp only [Instr.sem, AVM.dstep]
-            rw [hpre.1.1.1, frameGet_frameSet_same _ _ _ hcmpLt]
+            rw [hpre.1.1.1, frameGet_frameSet_self _ hcmpLt]
             have h1ne : ((1 : UInt64) != 0) = true := rfl
             have h0ne : ((0 : UInt64) != 0) = false := rfl
             by_cases hlt : AVM.frameGet s.frame sI < AVM.frameGet s.frame sL
@@ -382,15 +382,8 @@ private theorem frameAgree_trans {ns : Nat} {row : Array Bool} {f1 f2 f3 : List 
     FrameAgree ns row f1 f3 :=
   ⟨h1.1, h2.2.1, h1.2.2.1, fun v hv hr => (h1.2.2.2 v hv hr).trans (h2.2.2.2 v hv hr)⟩
 
-private theorem list_getD_eq_frameGet (f : List UInt64) (s : Slot) {v : Nat}
-    (hv : v < 65536) (heq : v = s.toNat) : f.getD v 0 = AVM.frameGet f s := by
-  have hcast : (UInt16.ofNat v).toNat = v := by
-    rw [UInt16.toNat_ofNat']; exact Nat.mod_eq_of_lt hv
-  have hs : UInt16.ofNat v = s := UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (hcast.trans heq))
-  subst hs; simp [AVM.frameGet, hcast]
-
 private theorem frameAgree_frameSet2 {ns : Nat} {row : Array Bool} {sIdx sCarry : Slot}
-    {f1 f2 : List UInt64} {idxV cV : UInt64} (hns : ns ≤ 65536)
+    {f1 f2 : List UInt64} {idxV cV : UInt64} (_hns : ns ≤ 65536)
     (hsIdxNe : sIdx ≠ sCarry) (hsIdxLt : sIdx.toNat < ns) (hsCarryLt : sCarry.toNat < ns)
     (hlen1 : f1.length = ns) (hlen2 : f2.length = ns) (hrowSz : row.size = ns)
     (hagree : ∀ v, v < ns → v ≠ sIdx.toNat → v ≠ sCarry.toNat →
@@ -401,16 +394,14 @@ private theorem frameAgree_frameSet2 {ns : Nat} {row : Array Bool} {sIdx sCarry 
   refine ⟨by simp [AVM.frameSet, hlen1], by simp [AVM.frameSet, hlen2], hrowSz,
     fun v hvLt hvRow => ?_⟩
   by_cases hvC : v = sCarry.toNat
-  · rw [list_getD_eq_frameGet _ sCarry (by omega) hvC,
-      list_getD_eq_frameGet _ sCarry (by omega) hvC,
-      frameGet_frameSet_same _ _ _ (by simp [AVM.frameSet, hlen1, hsCarryLt]),
-      frameGet_frameSet_same _ _ _ (by simp [AVM.frameSet, hlen2, hsCarryLt])]
+  · rw [list_getD_eq_frameGet _ sCarry hvC, list_getD_eq_frameGet _ sCarry hvC,
+      frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen1, hsCarryLt]),
+      frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen2, hsCarryLt])]
   · by_cases hvI : v = sIdx.toNat
-    · rw [list_getD_eq_frameGet _ sIdx (by omega) hvI,
-        list_getD_eq_frameGet _ sIdx (by omega) hvI,
-        frameGet_frameSet_other _ _ hsIdxNe.symm, frameGet_frameSet_other _ _ hsIdxNe.symm,
-        frameGet_frameSet_same _ _ _ (by rw [hlen1]; exact hsIdxLt),
-        frameGet_frameSet_same _ _ _ (by rw [hlen2]; exact hsIdxLt)]
+    · rw [list_getD_eq_frameGet _ sIdx hvI, list_getD_eq_frameGet _ sIdx hvI,
+        frameGet_set_ne _ hsIdxNe, frameGet_set_ne _ hsIdxNe,
+        frameGet_frameSet_self _ (by rw [hlen1]; exact hsIdxLt),
+        frameGet_frameSet_self _ (by rw [hlen2]; exact hsIdxLt)]
     · have hne1 : sCarry.toNat ≠ v := fun h => hvC h.symm
       have hne2 : sIdx.toNat ≠ v := fun h => hvI h.symm
       simp only [AVM.frameSet, List.getD_eq_getElem?_getD, List.getElem?_set,
@@ -418,7 +409,7 @@ private theorem frameAgree_frameSet2 {ns : Nat} {row : Array Bool} {sIdx sCarry 
       exact hagree v hvLt hvI hvC hvRow
 
 private theorem frameAgree_frameSet2_right {ns : Nat} {row : Array Bool} {sIdx sCarry : Slot}
-    {f1 f2 : List UInt64} {idxV cV : UInt64} (hns : ns ≤ 65536)
+    {f1 f2 : List UInt64} {idxV cV : UInt64} (_hns : ns ≤ 65536)
     (hsIdxNe : sIdx ≠ sCarry) (hsIdxLt : sIdx.toNat < ns) (hsCarryLt : sCarry.toNat < ns)
     (hlen1 : f1.length = ns) (hlen2 : f2.length = ns) (hrowSz : row.size = ns)
     (hIdx : row.getD sIdx.toNat false = true → AVM.frameGet f2 sIdx = idxV)
@@ -428,15 +419,13 @@ private theorem frameAgree_frameSet2_right {ns : Nat} {row : Array Bool} {sIdx s
     FrameAgree ns row (AVM.frameSet (AVM.frameSet f1 sIdx idxV) sCarry cV) f2 := by
   refine ⟨by simp [AVM.frameSet, hlen1], hlen2, hrowSz, fun v hvLt hvRow => ?_⟩
   by_cases hvC : v = sCarry.toNat
-  · rw [list_getD_eq_frameGet _ sCarry (by omega) hvC,
-      list_getD_eq_frameGet _ sCarry (by omega) hvC,
-      frameGet_frameSet_same _ _ _ (by simp [AVM.frameSet, hlen1, hsCarryLt])]
+  · rw [list_getD_eq_frameGet _ sCarry hvC, list_getD_eq_frameGet _ sCarry hvC,
+      frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen1, hsCarryLt])]
     exact (hCarry (hvC ▸ hvRow)).symm
   · by_cases hvI : v = sIdx.toNat
-    · rw [list_getD_eq_frameGet _ sIdx (by omega) hvI,
-        list_getD_eq_frameGet _ sIdx (by omega) hvI,
-        frameGet_frameSet_other _ _ hsIdxNe.symm,
-        frameGet_frameSet_same _ _ _ (by rw [hlen1]; exact hsIdxLt)]
+    · rw [list_getD_eq_frameGet _ sIdx hvI, list_getD_eq_frameGet _ sIdx hvI,
+        frameGet_set_ne _ hsIdxNe,
+        frameGet_frameSet_self _ (by rw [hlen1]; exact hsIdxLt)]
       exact (hIdx (hvI ▸ hvRow)).symm
     · have hne1 : sCarry.toNat ≠ v := fun h => hvC h.symm
       have hne2 : sIdx.toNat ≠ v := fun h => hvI h.symm
@@ -1309,9 +1298,10 @@ private theorem frameSet2_eq_of_get {f sExecFrame : List UInt64} {sIdx sCarry : 
     AVM.frameSet (AVM.frameSet f sIdx i') sCarry c' = sExecFrame := by
   subst hshape
   have hiE : i' = i0 := by
-    rw [← hi, frameGet_frameSet_other _ _ hne.symm]; exact frameGet_frameSet_same _ _ _ hiLen
+    rw [← hi, frameGet_frameSet_ne _ (slot_toNat_ne_of_ne hne.symm)]
+    exact frameGet_frameSet_self _ hiLen
   have hcE : c' = c0 := by
-    rw [← hc]; exact frameGet_frameSet_same _ _ _ (by simp [AVM.frameSet, hcLen])
+    rw [← hc]; exact frameGet_frameSet_self _ (by simp [AVM.frameSet, hcLen])
   simp [hiE, hcE]
 
 private theorem execLimbKernelAVM_props {desc : LimbKernelDesc} {fnEntry : Nat}

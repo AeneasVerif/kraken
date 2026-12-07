@@ -200,59 +200,15 @@ private def inferFnFrame (fn : Sym) (_nonLocal : HashSet Sym) (body : List Direc
       .ok ⟨false, 0, saved⟩
     else .error s!"function '{fn}': misaligned x64 push-only prologue"
 
-private def pushX64Raw (fn : Sym) (nonLocal : HashSet Sym) (ds : List Directive)
-    (out : Array String) : Array String :=
-  ds.foldl (fun a d => a.push (ATT.directive (scrubDir fn nonLocal d))) out
-
-private def pushX64PreDir (fn : Sym) (nonLocal loopHdrs : HashSet Sym) (loopAlign : Bool)
-    (out : Array String) (d : Directive) : Array String :=
-  let out := match d with
-    | .label l => if loopAlign && loopHdrs.contains l then out.push loopAlignDirective else out
-    | _ => out
-  out.push (ATT.directive (scrubDir fn nonLocal d))
-
-private def emitX64BodyTails (fn : Sym) (nonLocal loopHdrs : HashSet Sym) (loopAlign : Bool)
-    (comments : Bool) (epiFlat : List Directive) (epiSteps : List (List Directive × List String)) :
-    Nat → List Directive → Array String → Array String
-  | 0, ds, out => ds.foldl (pushX64PreDir fn nonLocal loopHdrs loopAlign) out
-  | _ + 1, [], out => out
-  | fuel + 1, ds@(d :: rest), out =>
-    let step : Option (String × Directive × List Directive) :=
-      match dropPrefix? epiFlat ds with
-      | some (tailD :: afterTail) => (isTailDir fn nonLocal tailD).map (·, tailD, afterTail)
-      | _ => none
-    match step with
-    | some (kind, tailD, afterTail) =>
-      let needState := !afterTail.isEmpty
-      let out := if comments then out.push s!"\t# epilogue ({kind})" else out
-      let out := if needState then out.push "\t.cfi_remember_state" else out
-      let out := epiSteps.foldl (fun acc (eds, cfis) =>
-        cfis.foldl (·.push ·) (pushX64Raw fn nonLocal eds acc)) out
-      let out := out.push (ATT.directive (scrubDir fn nonLocal tailD))
-      let out := if needState then out.push "\t.cfi_restore_state" else out
-      emitX64BodyTails fn nonLocal loopHdrs loopAlign comments epiFlat epiSteps fuel afterTail out
-    | none =>
-      emitX64BodyTails fn nonLocal loopHdrs loopAlign comments epiFlat epiSteps fuel rest
-        (pushX64PreDir fn nonLocal loopHdrs loopAlign out d)
-
-private def emitX64FnWithCfi (fn : Sym) (info : FnFrameInfo Reg64) (nonLocal : HashSet Sym)
-    (loopAlign comments : Bool) (body : List Directive) (out : Array String) :
-    Except String (Array String) :=
-  let loopHdrs : HashSet Sym :=
-    if loopAlign then (detectLoopHeaders body).foldl (fun s l => s.insert l) {} else {}
-  let emitHdr sz savedNames :=
-    let out := if comments then
-      out.push s!"# fn {fn}: frame={sz}B cfa=rsp+{8 + sz} saved=[{savedNames}]"
-      else out
-    out |>.push s!"\t.globl {fn}" |>.push s!"\t.type {fn}, %function"
-      |>.push s!"{fn}:" |>.push "\t.cfi_startproc"
-  let emitFtr (a : Array String) :=
-    a.push "\t.cfi_endproc" |>.push s!"\t.size {fn}, .-{fn}"
-  if info.zeroFrame then
-    .ok (emitFtr (body.foldl (pushX64PreDir fn nonLocal loopHdrs loopAlign) (emitHdr 0 "")))
-  else
+private def x64Cfg (fn : Sym) (nonLocal loopHdrs : HashSet Sym) (loopAlign : Bool) :
+    DebugAsmCfg Directive Reg64 where
+  commentPfx := "#"
+  p2align? := none
+  emitLtorg := false
+  cfaDesc sz := s!"rsp+{8 + sz}"
+  frameSize := x64FrameSize
+  enterSteps fn info sz :=
     let ns := info.nslots + info.saved.length
-    let sz := x64FrameSize ns
     let rem := sz - 8 * info.saved.length
     let pushSteps : List (List Directive × List String × String) :=
       (List.range info.saved.length).zip info.saved |>.map fun (k, r) =>
@@ -263,12 +219,9 @@ private def emitX64FnWithCfi (fn : Sym) (info : FnFrameInfo Reg64) (nonLocal : H
       if rem == 0 then []
       else [(emitClean (x64SubSpRemIns rem), [s!"\t.cfi_def_cfa_offset {8 + sz}"],
         s!"function '{fn}': prologue mismatch for totalSlots={ns}")]
-    let rec matchPro (ds : List Directive) (acc : Array String) :
-        List (List Directive × List String × String) → Except String (Array String × List Directive)
-      | [] => .ok (acc, ds)
-      | (pds, cfis, err) :: rest => match dropPrefix? pds ds with
-        | none => .error err
-        | some remDs => matchPro remDs (cfis.foldl (·.push ·) (pushX64Raw fn nonLocal pds acc)) rest
+    pushSteps ++ subSteps
+  leaveSteps info sz :=
+    let rem := sz - 8 * info.saved.length
     let addSteps : List (List Directive × List String) :=
       if rem == 0 then []
       else
@@ -278,14 +231,13 @@ private def emitX64FnWithCfi (fn : Sym) (info : FnFrameInfo Reg64) (nonLocal : H
       (List.range info.saved.length).zip info.saved.reverse |>.map fun (k, r) =>
         let off := 8 + 8 * (info.saved.length - 1 - k)
         ([x64PopD r], [s!"\t.cfi_restore {cfiReg r}", s!"\t.cfi_def_cfa_offset {off}"])
-    let epiSteps := addSteps ++ popSteps
-    let epiFlat := emitClean (x64PopEpilogueIns info.nslots info.saved)
-    match matchPro body (emitHdr sz (String.intercalate "," (info.saved.map cfiReg)))
-        (pushSteps ++ subSteps) with
-    | .error e => .error e
-    | .ok (out, restBody) =>
-      .ok (emitFtr (emitX64BodyTails fn nonLocal loopHdrs loopAlign comments epiFlat epiSteps
-        restBody.length restBody out))
+    addSteps ++ popSteps
+  isTailDir := isTailDir fn nonLocal
+  printDir d := ATT.directive (scrubDir fn nonLocal d)
+  cfiReg := cfiReg
+  preBodyDir d := match d with
+    | .label l => if loopAlign && loopHdrs.contains l then some loopAlignDirective else none
+    | _ => none
 
 /-- Emit ELF + DWARF CFI + `.L`-scrubbed x64 assembly from compiled `fs` and `code`.
 When `hints?` is supplied, exact `(nslots, saved)` values are enforced against `code`; otherwise
@@ -294,11 +246,13 @@ def emitX64DebugAsmChecked (fs : List Fn) (code : List Directive)
     (hints? : Option (List X64Hints) := none) (exits : List Sym := [])
     (comments : Bool := false) (loopAlign : Bool := true) : Except String String :=
   emitDebugAsmChecked dirLabel? ATT.directive
-    (fun fn body h => fnInfoOfHints x64Frame.leafZeroFrame (emitClean (x64PrologueIns 0))
+    (fun fn body h => fnInfoOfHints x64Frame.leafZeroFrame (x64PushPrologue 0 []).1
       isNonLeafOrFrameDir s!"function '{fn}': prologue mismatch for totalSlots=0"
       h.nslots h.saved body)
     inferFnFrame (fun fn info nonLocal body out =>
-      emitX64FnWithCfi fn info nonLocal loopAlign comments body out)
+      let loopHdrs : HashSet Sym :=
+        if loopAlign then (detectLoopHeaders body).foldl (fun s l => s.insert l) {} else {}
+      emitFnWithCfi (x64Cfg fn nonLocal loopHdrs loopAlign) fn info comments body out)
     fs code hints? exits
 
 /-- Infallible wrapper around `emitX64DebugAsmChecked` for CLI assembly emission. -/

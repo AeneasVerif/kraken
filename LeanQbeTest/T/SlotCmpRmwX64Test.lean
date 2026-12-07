@@ -416,6 +416,60 @@ meta def extCmp2PosFn : Fn :=
   let ds := x64Code [extCmp2PosFn]
   (ds.filter isHeapLoadDir).length == 0
 
+/-- `tryTestMemVar` through `sext 8 -> 32` (`int8_t` load bit-test with 8-bit mask): fuses to
+`testb $1, (%rdi)` with zero heap loads. -/
+meta def testMemSext8Fn : Fn :=
+  ⟨"test_mem_sext8", [i64], [i64], fun _ _ (p, ()) =>
+    .load i8 (.var p) fun b =>
+    .let_ (op1 (.sext 8 32) (.var b)) fun (s32, ()) =>
+    .let_ (op2 (.and i32) (.var s32) (.imm 1#32)) fun (m, ()) =>
+    .let_ (op2 (.cmp .ne i32) (.var m) (.imm 0#32)) fun (c, ()) =>
+    .jnz (.var c) (.ret (.imm 1#64, ())) (.ret (.imm 0#64, ()))⟩
+
+meta def isTest8MemImm : Directive → Bool
+  | .instr (.regular _ .W8 (.test (.mem _) (.imm _))) => true
+  | _ => false
+
+meta def isTest8RegImm : Directive → Bool
+  | .instr (.regular _ .W8 (.test (.reg _) (.imm _))) => true
+  | _ => false
+
+meta def isMovzxRegReg : Directive → Bool
+  | .instr (.regular _ _ (.movzx (.reg _) (.reg _))) => true
+  | _ => false
+
+#guard x64Chk [testMemSext8Fn] = true
+#guard
+  let ds := x64Code [testMemSext8Fn]
+  (ds.filter isTest8MemImm).length == 1 && (ds.filter isHeapLoadDir).length == 0
+
+/-- `testDirectIns` narrows 32/64-bit register `test` with unsigned 8-bit mask to `testb`. -/
+meta def testRegUimm8Fn : Fn :=
+  ⟨"test_reg_uimm8", [i32], [i64], fun _ _ (x, ()) =>
+    .let_ (op2 (.and i32) (.var x) (.imm 5#32)) fun (m, ()) =>
+    .let_ (op2 (.cmp .ne i32) (.var m) (.imm 0#32)) fun (c, ()) =>
+    .jnz (.var c) (.ret (.imm 1#64, ())) (.ret (.imm 0#64, ()))⟩
+
+#guard x64Chk [testRegUimm8Fn] = true
+#guard
+  let ds := x64Code [testRegUimm8Fn]
+  (ds.filter isTest8RegImm).length == 1
+
+/-- Cross-register `zext 8 -> 32` of a canonical `.gprZ` loaded byte uses flag-free register `mov`
+(`tryMoveZextOp?`) with zero reg-reg `movzbl`. -/
+meta def crossRegZext8Fn : Fn :=
+  ⟨"cross_reg_zext8", [i64, i64], [i32], fun _ _ (p, q, ()) =>
+    .load i8 (.var p) fun b =>
+    .let_ (op1 (.zext 8 32) (.var b)) fun (z, ()) =>
+    .store (.var b) (.var q) <|
+    .let_ (op2 (.add i32) (.var z) (.imm 1#32)) fun (r, ()) =>
+    .ret (.var r, ())⟩
+
+#guard x64Chk [crossRegZext8Fn] = true
+#guard
+  let ds := x64Code [crossRegZext8Fn]
+  (ds.filter isMovzxRegReg).length == 0
+
 #print axioms rmw_encodings_rfl
 #print axioms slot_sub64_spec
 #print axioms slot_add32_zero32

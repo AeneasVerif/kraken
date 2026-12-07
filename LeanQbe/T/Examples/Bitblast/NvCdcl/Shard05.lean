@@ -155,10 +155,8 @@ private theorem shard9_eval :
 /-- Certified `USlabRun` witness for `kissat_sparse_collect` (shard 9, `7711` IR steps). -/
 theorem shard9_run :
     USlabRun kbRawMod "kissat_sparse_collect" [i64] [i64]
-      shard9Args shard9In shard9Rets shard9Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [])
-    (fnId := 149) ?_ rfl rfl shard9_eval
-  intro _ h; cases h
+      shard9Args shard9In shard9Rets shard9Out :=
+  USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 149) rfl rfl shard9_eval
 
 @[expose] def shard10Args : List Nat :=
   [6584, 100]
@@ -284,10 +282,8 @@ private theorem shard10_eval :
 /-- Certified `USlabRun` witness for `kissat_scale_delta_probe` (shard 10, `4016` IR steps). -/
 theorem shard10_run :
     USlabRun kbRawMod "kissat_scale_delta_probe" [i64, i64] [i64]
-      shard10Args shard10In shard10Rets shard10Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [])
-    (fnId := 28) ?_ rfl rfl shard10_eval
-  intro _ h; cases h
+      shard10Args shard10In shard10Rets shard10Out :=
+  USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 28) rfl rfl shard10_eval
 
 end
 

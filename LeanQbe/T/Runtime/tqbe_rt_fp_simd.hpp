@@ -178,6 +178,28 @@ inline bits<N> op_sdiv0(bits<N> a, bits<N> b) {
 }
 
 template <size_t N>
+inline bits<N> op_urem0(bits<N> a, bits<N> b) {
+  if constexpr (N == 0) {
+    (void)a; (void)b; return {};
+  } else {
+    if (bv_is_zero(b)) return a;
+    return bv_udiv_rem(a, b).second;
+  }
+}
+
+template <size_t N>
+inline bits<N> op_srem0(bits<N> a, bits<N> b) {
+  if constexpr (N == 0) {
+    (void)a; (void)b; return {};
+  } else {
+    if (bv_is_zero(b)) return a;
+    bool sa = bv_sign_bit(a), sb = bv_sign_bit(b);
+    bits<N> r = bv_udiv_rem(sa ? bv_neg(a) : a, sb ? bv_neg(b) : b).second;
+    return sa ? bv_neg(r) : r;
+  }
+}
+
+template <size_t N>
 inline pair<bits<N>, bool> op_addc(bits<N> a, bits<N> b, bool cin) {
   if constexpr (N == 0) {
     (void)a; (void)b;
@@ -1267,6 +1289,48 @@ template <typename... Args>
   ex.target = name ? name : "";
   (ex.args.push_back(encode_exit_arg(args)), ...);
   throw std::move(ex);
+}
+
+// ============================================================================
+// Differential semantic equivalence modulo NaN payload quantification
+// ============================================================================
+
+template <Fmt F>
+inline bool fp_is_nan(fval<F> v) {
+  return detail::fp_is_nan(v);
+}
+
+inline bool equiv_eq(bool a, bool b) { return a == b; }
+
+template <size_t N>
+inline bool equiv_eq(const bits<N>& a, const bits<N>& b) {
+  return a == b;
+}
+
+template <Fmt F>
+inline bool equiv_eq(fval<F> a, fval<F> b) {
+  if (fp_is_nan(a) && fp_is_nan(b)) return true;
+  return a.raw == b.raw;
+}
+
+template <typename A, typename B>
+inline bool equiv_eq(const pair<A, B>& a, const pair<A, B>& b) {
+  return equiv_eq(a.first, b.first) && equiv_eq(a.second, b.second);
+}
+
+namespace detail {
+
+template <typename Tuple, size_t... Is>
+inline bool equiv_eq_tuple_impl(const Tuple& a, const Tuple& b,
+                                std::index_sequence<Is...>) {
+  return (::tqbe::equiv_eq(std::get<Is>(a), std::get<Is>(b)) && ...);
+}
+
+} // namespace detail
+
+template <typename... Ts>
+inline bool equiv_eq(const std::tuple<Ts...>& a, const std::tuple<Ts...>& b) {
+  return detail::equiv_eq_tuple_impl(a, b, std::index_sequence_for<Ts...>{});
 }
 
 } // namespace tqbe

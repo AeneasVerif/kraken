@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.FastInterp.CecFi
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.Cec.KissatLink
+public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Native.CecFrontDoorProc
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Frontend.C0.ProjectElab
@@ -39,7 +40,7 @@ open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Bitblast.Src.Split
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Src.Module
@@ -106,38 +107,7 @@ public theorem cecFdFiModOf_exits (M : Module) : (cecFdFiModOf M).exits = [] := 
 public theorem cecFdFiModOf_entry_mem (M : Module) : cec_fd_check_fi ∈ (cecFdFiModOf M).fns :=
   entry_mem_linkEntry M cec_fd_check_fi cecFdCheckBytesExtern
 
-/-! ## 2. Arithmetic & Name-Freshness Helpers (Opaque Over 556/577-Fn Modules) -/
-
-private theorem bv64_sub16_ofNat {n : Nat} (h16 : 16 ≤ n) (hlt : n < 2 ^ 64) :
-    BitVec.ofNat 64 n - 16#64 = BitVec.ofNat 64 (n - 16) := by
-  apply BitVec.eq_of_toNat_eq
-  have hn : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  have hle : (16#64 : BitVec 64) ≤ BitVec.ofNat 64 n :=
-    BitVec.le_def.mpr (by rw [hn]; exact h16)
-  rw [BitVec.toNat_sub_of_le hle, hn, show (16#64 : BitVec 64).toNat = 16 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_sub_pad_of_le {po n : BitVec 64}
-    (hfit : po.toNat + n.toNat < 2 ^ 64) (hle : (fiAlign64Bv po - po).toNat ≤ n.toNat) :
-    n - (fiAlign64Bv po - po) = BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) := by
-  have hsub := fiAlign64Bv_sub_toNat_of_le hfit hle
-  have hle_bv : fiAlign64Bv po - po ≤ n := BitVec.le_def.mpr hle
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le hle_bv, hsub, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by have := n.isLt; omega)]
-
-private theorem fiCanon_po_n_fit {len1 len2 n : Nat} (hfit : len1 + len2 + n < 2 ^ 64) :
-    (fiPtrOut len1 len2).toNat + (BitVec.ofNat 64 n).toNat < 2 ^ 64 := by
-  unfold fiPtrOut
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega)]
-  exact hfit
-
-private theorem names_eq_of_fnSigs_eq {K : Module}
-    (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :
-    K.fns.map Fn.name = kissatModule.fns.map Fn.name := by
-  have := congrArg (List.map Prod.fst) hSigs
-  simpa [List.map_map, Function.comp_def, Fn.sig] using this
+/-! ## 2. Name-Freshness Helpers (Opaque Over 556/577-Fn Modules) -/
 
 private theorem inlinePlan_kissat_sigs :
     (kissatModule.inlinePlan fullPlan).fns.map Fn.sig = kissatModule.fns.map Fn.sig := by
@@ -159,10 +129,6 @@ private theorem cecCore_no_cec_fd_fi :
     !(cecCoreModule.fns.map Fn.name).elem "cec_fd_check_fi" = true := by t_kernel_rfl
 private theorem fdPair_no_cec_fd_fi :
     !(cecFrontDoorPairModule.fns.map Fn.name).elem "cec_fd_check_fi" = true := by t_kernel_rfl
-
-private theorem not_mem_of_elem_false {xs : List String} {s : String} (h : !xs.elem s = true) :
-    s ∉ xs := by
-  intro hm; rw [List.elem_eq_true_of_mem hm] at h; cases h
 
 private theorem not_mem_cecLinkedModOf_names {K : Module}
     (hExt : K.externs = []) (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig)
@@ -190,92 +156,52 @@ public theorem cec_check_fi_wp (Γ : Env)
     ∀ xs m Q X, cecFiSpec xs m Q X → Func.wp Γ cec_check_fi.body xs m Q X := by
   rintro ⟨p1, len1, p2, len2, po, n, ⟨⟩⟩ m Q X
     ⟨bs1, bs2, R, rfl, rfl, rfl, hbs1_lt, hbs2_lt, hpo_fit, hm, hQ⟩
-  have hlen1 : (BitVec.ofNat 64 bs1.length).toNat = bs1.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs1_lt]
-  have hlen2 : (BitVec.ofNat 64 bs2.length).toNat = bs2.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs2_lt]
-  have hzero : CecFiPost bs1 0#64 :=
-    ⟨Or.inr (Or.inr rfl), fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
-  change Func.wp Γ cec_check_fi_body _ m Q X
-  unfold Func.wp cec_check_fi_body
-  c0_hstraight
-  refine wp_jnz_iff (bs1.length < 16)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hlen1]; rfl)
-    (fun _ => by c0_hstraight; exact hQ 0#64 m hzero hm) ?_
-  intro hge16
-  have h16 : 16 ≤ bs1.length := by omega
-  c0_hstraight
-  refine wp_jnz_iff (n.toNat < (fiAlign64Bv po - po).toNat)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq]; rfl)
-    (fun _ => by c0_hstraight; exact hQ 0#64 m hzero hm) ?_
-  intro hle_raw
-  have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
-  have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
-  let Rframe : Mem 64 → Prop :=
-    bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R
-  have hmem_eq :
-      (bytes 0#64 bs1 ⋆ bytes p2 bs2 ⋆ region po n.toNat ⋆ R) =
-      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
-        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ Rframe) := by
-    rw [bytes_zero_split16 h16 (by omega), region_align64_split hpo_fit hpad]
-    dsimp only [Rframe, fiInnerInPtr]
-    ac_rfl
+  refine wrap6_wp_of_reify (callee := "cec_check_bytes")
+    (by funext _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩; rfl) rfl Γ
+    (fun bs1 _ _ _ _ r => CecFiPost bs1 r)
+    (fun bs1' _ _ _ _ _ =>
+      ⟨Or.inr (Or.inr rfl), fun h => absurd h (by decide), fun h => absurd h (by decide)⟩)
+    ?_ bs1 bs2 p2 po n R m Q X hbs1_lt hbs2_lt hpo_fit hm hQ
+  intro bs1' bs2' p2' po' n' R' m' Q' X' h16 hbs1' hbs2' _ _ hm' hQ'
+  have hlen2 : (BitVec.ofNat 64 bs2'.length).toNat = bs2'.length := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs2']
   have hm_in :
-      (region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆
-        (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆ Rframe)) m :=
-    sep_cast (hmem_eq ▸ hm) (by ac_rfl)
+      (region (fiAlign64Bv po') (n'.toNat - fiAlign64PadNat po'.toNat) ⋆
+        (bytes fiInnerInPtr (FiHdr.payload bs1') ⋆ bytes p2' bs2' ⋆ R')) m' :=
+    sep_cast hm' (by ac_rfl)
   obtain ⟨workBs, hworkBs_len, hm_work⟩ := region_sep_elim hm_in
-  have hpay_len_nat : (FiHdr.payload bs1).length = bs1.length - 16 := by
+  have hpay_len_nat : (FiHdr.payload bs1').length = bs1'.length - 16 := by
     simp [FiHdr.payload, fiHdrSize]
   have hm_bm :
-      (bytesMem fiInnerInPtr (FiHdr.payload bs1) ⋆ bytesMem p2 bs2 ⋆
-        bytesMem (fiAlign64Bv po) workBs ⋆ Rframe) m := by
-    rw [bytesMem_eq_bytes fiInnerInPtr _ (by omega), bytesMem_eq_bytes p2 _ (by omega),
-      bytesMem_eq_bytes (fiAlign64Bv po) workBs (by have := n.isLt; omega)]
-    have hm_work' : (bytes (fiAlign64Bv po) workBs ⋆
-        (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆ Rframe)) m := hm_work
+      (bytesMem fiInnerInPtr (FiHdr.payload bs1') ⋆ bytesMem p2' bs2' ⋆
+        bytesMem (fiAlign64Bv po') workBs ⋆ R') m' := by
+    rw [bytesMem_eq_bytes fiInnerInPtr _ (by omega), bytesMem_eq_bytes p2' _ (by omega),
+      bytesMem_eq_bytes (fiAlign64Bv po') workBs (by have := n'.isLt; omega)]
+    have hm_work' : (bytes (fiAlign64Bv po') workBs ⋆
+        (bytes fiInnerInPtr (FiHdr.payload bs1') ⋆ bytes p2' bs2' ⋆ R')) m' := hm_work
     exact sep_cast hm_work' (by ac_rfl)
-  have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
-  have harg_len1 : BitVec.ofNat 64 bs1.length - 16#64 = BitVec.ofNat 64 (bs1.length - 16) :=
-    bv64_sub16_ofNat h16 hbs1_lt
-  have harg_cap : n - (fiAlign64Bv po - po) =
-      BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) :=
-    bv64_sub_pad_of_le hpo_fit hle
-  have hpay_len : (FiHdr.payload bs1).length = (BitVec.ofNat 64 (bs1.length - 16)).toNat := by
+  have hpay_len : (FiHdr.payload bs1').length = (BitVec.ofNat 64 (bs1'.length - 16)).toNat := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hpay_len_nat]
-  have hcap_nat : (BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat)).toNat =
-      n.toNat - fiAlign64PadNat po.toNat := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := n.isLt; omega)]
-  refine ⟨fun rs m' => CecFiPost bs1 rs.1 ∧
-      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
-        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ Rframe) m',
-    X, ?_, ?_, fun _ _ _ _ h => h⟩
-  · dsimp only [Arg.val]
-    change Γ "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64]
-      ((0#64 : BitVec 64) + 16#64, BitVec.ofNat 64 bs1.length - 16#64,
-        p2, BitVec.ofNat 64 bs2.length, fiAlign64Bv po, n - (fiAlign64Bv po - po), ()) m _ X
-    rw [harg_in, harg_len1, harg_cap]
-    refine hExt _ m _ X
-      ⟨FiHdr.payload bs1, bs2, workBs, Rframe, hpay_len, hlen2.symm, by rw [hcap_nat, hworkBs_len],
-        hm_bm, ?_⟩
-    intro res workBs' m' hwl hdom h20 h10 hm'
-    rw [hcap_nat] at hwl
-    rw [bytesMem_eq_bytes fiInnerInPtr _ (by omega), bytesMem_eq_bytes p2 _ (by omega),
-      bytesMem_eq_bytes (fiAlign64Bv po) workBs' (by have := n.isLt; omega)] at hm'
-    have hm'_reg :
-        (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
-          region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ Rframe) m' := by
-      have hm_rot : (bytes (fiAlign64Bv po) workBs' ⋆
-          (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆ Rframe)) m' :=
-        sep_cast hm' (by ac_rfl)
-      have hm_r := sep_mono (fun _ hb => by
-        have hr := bytes_to_region hb; rwa [hwl] at hr) hm_rot
-      exact sep_cast hm_r (by ac_rfl)
-    exact ⟨⟨hdom, h20, h10⟩, hm'_reg⟩
-  · rintro ⟨r, ⟨⟩⟩ m' ⟨hpost, hm'⟩
-    c0_hstraight
-    rw [← hmem_eq] at hm'
-    exact hQ r m' hpost hm'
+  have hcap_nat : (BitVec.ofNat 64 (n'.toNat - fiAlign64PadNat po'.toNat)).toNat =
+      n'.toNat - fiAlign64PadNat po'.toNat := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := n'.isLt; omega)]
+  refine hExt _ m' Q' X'
+    ⟨FiHdr.payload bs1', bs2', workBs, R', hpay_len, hlen2.symm,
+      by rw [hcap_nat, hworkBs_len], hm_bm, ?_⟩
+  intro res workBs' m'' hwl hdom h20 h10 hm''
+  rw [hcap_nat] at hwl
+  rw [bytesMem_eq_bytes fiInnerInPtr _ (by omega), bytesMem_eq_bytes p2' _ (by omega),
+    bytesMem_eq_bytes (fiAlign64Bv po') workBs' (by have := n'.isLt; omega)] at hm''
+  have hm'_reg :
+      (bytes fiInnerInPtr (FiHdr.payload bs1') ⋆ bytes p2' bs2' ⋆
+        region (fiAlign64Bv po') (n'.toNat - fiAlign64PadNat po'.toNat) ⋆ R') m'' := by
+    have hm_rot : (bytes (fiAlign64Bv po') workBs' ⋆
+        (bytes fiInnerInPtr (FiHdr.payload bs1') ⋆ bytes p2' bs2' ⋆ R')) m'' :=
+      sep_cast hm'' (by ac_rfl)
+    have hm_r := sep_mono (fun _ hb => by
+      have hr := bytes_to_region hb; rwa [hwl] at hr) hm_rot
+    exact sep_cast hm_r (by ac_rfl)
+  exact hQ' res m'' ⟨hdom, h20, h10⟩ hm'_reg
 
 /-- Parametric closed `ModuleOk` for `cecFiModOf (cecLinkedModOf K)` via `moduleOk_linkEntry`,
 never unfolding `K` or the 556-fn linked module. -/
@@ -286,9 +212,9 @@ public theorem cecFiModOf_moduleOk (K : Module)
       (cecFiModOf (cecLinkedModOf K)) := by
   have hFresh : "cec_check_fi" ∉ (cecLinkedModOf K).names :=
     not_mem_cecLinkedModOf_names hExt hSigs
-      (not_mem_of_elem_false fullSpecs_no_cec_fi)
-      (not_mem_of_elem_false bbCore_no_cec_fi)
-      (not_mem_of_elem_false cecCore_no_cec_fi)
+      (not_mem_of_elem_eq_false fullSpecs_no_cec_fi)
+      (not_mem_of_elem_eq_false bbCore_no_cec_fi)
+      (not_mem_of_elem_eq_false cecCore_no_cec_fi)
   have hExtMem : cecCheckBytesExtern.sig ∈ (cecLinkedModOf K).sigs :=
     List.mem_append_left _ (List.mem_map.mpr ⟨cecCheckBytesFn, cecCheckBytesFn_mem_linked K, rfl⟩)
   refine moduleOk_linkEntry (cecLinked_moduleOk K hOk hExt hEx hSigs) rfl hFresh hExtMem
@@ -329,7 +255,7 @@ private theorem cecFiSpec_of_base0 (bs1 bs2 : List UInt8) (n : Nat)
   have hn : (BitVec.ofNat 64 n).toNat = n := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hm := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
-  refine ⟨bs1, bs2, emp, rfl, rfl, rfl, by omega, by omega, fiCanon_po_n_fit hfit, ?_, ?_⟩
+  refine ⟨bs1, bs2, emp, rfl, rfl, rfl, by omega, by omega, fiPtrOut_n_fit hfit, ?_, ?_⟩
   · rw [hn, Std.ExtHashMap.sep_emp]; exact hm
   · intro r m' hpost hm'
     rw [hn, Std.ExtHashMap.sep_emp] at hm'
@@ -461,11 +387,11 @@ public theorem cec_fd_check_fi_wp (Γ : Env)
 private theorem cec_fd_check_fi_fresh : "cec_fd_check_fi" ∉ cecFdMod.names := by
   have hPlan : "cec_fd_check_fi" ∉ cecPlanLinkedMod.names :=
     not_mem_cecLinkedModOf_names rfl inlinePlan_kissat_sigs
-      (not_mem_of_elem_false fullSpecs_no_cec_fd_fi)
-      (not_mem_of_elem_false bbCore_no_cec_fd_fi)
-      (not_mem_of_elem_false cecCore_no_cec_fd_fi)
+      (not_mem_of_elem_eq_false fullSpecs_no_cec_fd_fi)
+      (not_mem_of_elem_eq_false bbCore_no_cec_fd_fi)
+      (not_mem_of_elem_eq_false cecCore_no_cec_fd_fi)
   have hPair : "cec_fd_check_fi" ∉ cecFrontDoorPairModule.fns.map Fn.name :=
-    not_mem_of_elem_false fdPair_no_cec_fd_fi
+    not_mem_of_elem_eq_false fdPair_no_cec_fd_fi
   intro hm
   simp only [cecFdMod, cecFrontDoorLinkedMod, cecFdWrapMod, Module.link, Module.names,
     List.map_append, List.map_cons, List.map_nil, List.mem_append, List.mem_singleton] at hm
@@ -536,7 +462,7 @@ private theorem cecFdFiSpec_of_base0 (Acc Sat : List UInt8 → Prop)
       bytes (fiPtrOut bs1.length bs2.length) (List.replicate n 0))
       ((fiInitBytes bs1 bs2 n).At 0#64) := by
     rw [← fiInitMem_split (by omega)]
-  refine ⟨bs1, bs2, emp, rfl, rfl, rfl, by omega, hp2_fit, fiCanon_po_n_fit hfit, ?_, ?_⟩
+  refine ⟨bs1, bs2, emp, rfl, rfl, rfl, by omega, hp2_fit, fiPtrOut_n_fit hfit, ?_, ?_⟩
   · rw [hn, Std.ExtHashMap.sep_emp]; exact hm
   · intro r _ hpost; exact hpost
 

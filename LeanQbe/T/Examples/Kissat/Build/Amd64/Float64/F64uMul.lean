@@ -1,0 +1,29 @@
+module
+
+public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.Amd64.TargLemmas
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64
+import LeanQbe.T.MainCertFlat
+import LeanQbe.T.MainCertSegElab
+meta import Lean
+meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Float64
+
+/-!
+# Isolated Heavy Function Cert `Float64.f64u_mul` on SysV x64
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Float64.F64uMul
+
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
+open scoped LeanQbe.T
+
+fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Float64.inl.flat.f5
+  (hints := Oracle.Amd64.Float64.hint_f64u_mul) (ext := Oracle.Amd64.Float64.ext_f64u_mul)
+  (maxBound := 2048) (pruneExt := true)
+
+end LeanQbe.T.Examples.Kissat.Build.Amd64.Float64.F64uMul

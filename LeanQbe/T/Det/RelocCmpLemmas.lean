@@ -413,6 +413,10 @@ theorem ptrRegion?_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k : RKind} 
     exact ⟨hr, (bv64_shift_add (ρ₁.base r) (ρ₂.base r) (BitVec.ofNat 64 off)).symm⟩
   | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases h
 
+namespace DetGrind
+attribute [scoped grind →] boundedPtrRegion?_sound isInRegKind_sound ptrRegion?_sound
+end DetGrind
+
 private theorem bv_ult_eq_decide {n : Nat} (a b : BitVec n) :
     a.ult b = decide (a.toNat < b.toNat) := by
   cases h : a.ult b

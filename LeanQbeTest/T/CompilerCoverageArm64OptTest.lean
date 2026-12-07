@@ -1,13 +1,13 @@
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbeTest.T.CompilerCoverageFixture
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbeTest.T.CompilerCoverageFixture
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainHints
 
@@ -34,13 +34,13 @@ theorem arm64_straight_gates :
       !(tflatEq st.tfGvn st.tfAssB) && !(tflatEq st.tfMidSimp st.tfDle)) = true := by
   decide +kernel
 
-compile_linked_chunks! covArm64OptLeg armTarget armLayout armLegalTarget armLabelClean
-  covOptMod 32 (ext := [(⟨"cov_ext", [i64], [i64]⟩, 0)]) (exits := ["cov_ext_exit"])
-  (flat := false)
+linked_seg_cert! covArm64OptLeg armTarget armLayout armLegalTarget armLabelClean
+  (covOptSrcMod.optInlinePolicy covPol) (hints := live)
+  (ext := [(⟨"cov_ext", [i64], [i64]⟩, 0)]) (exits := ["cov_ext_exit"]) (chunkSize := 32)
 
-compile_linked_chunks! covArm64OptFlat armTarget armLayout armLegalTarget armLabelClean
-  covOptMod 32 (ext := [(⟨"cov_ext", [i64], [i64]⟩, 0)]) (exits := ["cov_ext_exit"])
-  (flat := true)
+linked_seg_cert! covArm64OptFlat armTarget armLayout armLegalTarget armLabelClean
+  covOptMod (hints := live) (ext := [(⟨"cov_ext", [i64], [i64]⟩, 0)])
+  (exits := ["cov_ext_exit"]) (chunkSize := 32)
 
 theorem arm64_opt_code_eq : covArm64OptLeg.code = covArm64OptFlat.code := rfl
 

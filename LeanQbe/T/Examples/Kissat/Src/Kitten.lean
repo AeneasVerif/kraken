@@ -107,7 +107,9 @@ void kitten_init(FullHdr *h, u32 nv) {
   i = 0u;
   while (i < nl) { vals[i] = (u8)0; i = i + 1u; }
   i = 0u;
-  while (i < nl) { whead[i] = 0xFFFFFFFFu; wtail[i] = 0xFFFFFFFFu; i = i + 1u; }
+  while (i < nl) { whead[i] = 0xFFFFFFFFu; i = i + 1u; }
+  i = 0u;
+  while (i < nl) { wtail[i] = 0xFFFFFFFFu; i = i + 1u; }
   gu_hw[5] = 0u;
   if (nv == mv) { gu_hw[33] = 0u; }
   else if (prev_mv != mv) { gu_hw[33] = 0xFFFFFFFFu; }
@@ -884,6 +886,147 @@ bool kitten_flip_literal(FullHdr *h, u32 lit) {
 }
 "
 
+kissat_c0! (postlude := false) k3 "#include \"kissat_internal.h\"
+extern u64 kitten_max_vars(u64 cap);
+extern void kitten_watch_clause(u32 *k, u32 cid, u32 l0, u32 l1);
+
+u32 kitten_shrink_to_clausal_core(FullHdr *h, u32 n_orig, u32 top_off, u32 core_cnt) {
+  u32 mv_cap = (u32)kitten_max_vars(h->scratch_cap);
+  if (mv_cap == 0u) { return 0u; }
+  u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv_cap << 1));
+  u32 mv = k[K6H_MAX_V]; u32 mc = k[K6H_MAX_CL]; u32 nv = k[K6H_NV];
+  u32 *lvl = k + 32u; u32 *rsn = k + (32u + mv);
+  u8 *vals = (u8 *)(k + (32u + 10u * mv));
+  u32 *whead = k + (32u + 10u * mv + (mv >> 1));
+  u32 *cl_off = k + (32u + 12u * mv + (mv >> 1) + (mc << 2));
+  u32 *cl_sz = cl_off + mc; u32 *wtail = cl_sz + mc;
+  u32 *units = cl_sz + mc + (mv << 1); u32 *arena = cl_sz + mc + 3u * mv;
+  if (n_orig > k[K6H_NC]) { n_orig = k[K6H_NC]; }
+  u32 ci = 0u;
+  while (ci < core_cnt) {
+    u32 dc = arena[top_off + ci];
+    if (dc < n_orig) { cl_sz[dc] = cl_sz[dc] | K6_CL_CORE; }
+    ci = ci + 1u;
+  }
+  u32 i = 0u;
+  while (i < nv) { lvl[i] = 0u; rsn[i] = 0xFFFFFFFFu; i = i + 1u; }
+  u32 nl = nv << 1;
+  i = 0u; while (i < nl) { vals[i] = (u8)0; i = i + 1u; }
+  i = 0u; while (i < nl) { whead[i] = 0xFFFFFFFFu; i = i + 1u; }
+  i = 0u; while (i < nl) { wtail[i] = 0xFFFFFFFFu; i = i + 1u; }
+  k[K6H_LVL] = 0u; k[K6H_PROP] = 0u; k[K6H_TRL_END] = 0u; k[K6H_UNASS] = nv;
+  k[K6H_QSEARCH] = k[K6H_QLAST];
+  k[K6H_INCONS] = 0u; k[K6H_FAIL_CID] = 0xFFFFFFFFu; k[K6H_STATUS] = 0u;
+  k[K6H_NKL] = 0u; k[K6H_NANA] = 0u;
+  k[K6H_NUNITS] = 0u; k[K6H_NC] = 0u; k[K6H_ALEN] = 0u;
+  u32 new_nc = 0u; u32 dst = 0u; u32 nu = 0u; u32 cid = 0u;
+  while (cid < n_orig) {
+    u32 raw = cl_sz[cid];
+    if ((raw & K6_CL_CORE) != 0u) {
+      u32 sz = raw & K6_CL_SZ_MASK; u32 src = cl_off[cid];
+      if (dst != src) {
+        u32 m = 0u;
+        while (m < sz) { arena[dst + m] = arena[src + m]; m = m + 1u; }
+      }
+      cl_off[new_nc] = dst; cl_sz[new_nc] = sz;
+      k[K6H_ALEN] = dst + sz; k[K6H_NC] = new_nc + 1u;
+      if (sz == 1u) {
+        if (nu < mv) { units[nu] = new_nc; nu = nu + 1u; k[K6H_NUNITS] = nu; }
+      } else if (sz >= 2u) {
+        kitten_watch_clause(k, new_nc, arena[dst], arena[dst + 1u]);
+      }
+      new_nc = new_nc + 1u; dst = dst + sz;
+    }
+    cid = cid + 1u;
+  }
+  return new_nc;
+}
+
+void kitten_shuffle_clauses(FullHdr *h, u64 seed) {
+  u32 mv_cap = (u32)kitten_max_vars(h->scratch_cap);
+  if (mv_cap == 0u) { return; }
+  u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv_cap << 1));
+  u32 mv = k[K6H_MAX_V]; u32 mc = k[K6H_MAX_CL]; u32 nv = k[K6H_NV];
+  if (nv == 0u) { return; }
+  u32 *qprev = k + (32u + 2u * mv); u32 *qnext = k + (32u + 3u * mv);
+  u32 *qst = k + (32u + 4u * mv);
+  u32 *whead = k + (32u + 10u * mv + (mv >> 1));
+  u32 *wlink = whead + (mv << 1);
+  u32 *cl_off = wlink + (mc << 2); u32 *cl_sz = cl_off + mc; u32 *wtail = cl_sz + mc;
+  u32 *units = cl_sz + mc + (mv << 1); u32 *arena = cl_sz + mc + 3u * mv;
+  u64 rng = seed;
+  u32 qs = 0u;
+  while (qs < nv) {
+    rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+    u32 idx = (u32)(((u64)nv * (rng >> 32)) >> 32);
+    u32 pv = qprev[idx]; u32 nx = qnext[idx];
+    if (pv < nv) { qnext[pv] = nx; } else { k[K6H_QFIRST] = nx; }
+    if (nx < nv) { qprev[nx] = pv; } else { k[K6H_QLAST] = pv; }
+    u32 ol = k[K6H_QLAST];
+    qprev[idx] = ol; qnext[idx] = 0xFFFFFFFFu;
+    if (ol < nv) { qnext[ol] = idx; } else { k[K6H_QFIRST] = idx; }
+    k[K6H_QLAST] = idx;
+    u32 st = k[K6H_QSTAMP] + 1u;
+    k[K6H_QSTAMP] = st; qst[idx] = st;
+    qs = qs + 1u;
+  }
+  k[K6H_QSEARCH] = k[K6H_QLAST];
+  u32 alen = k[K6H_ALEN]; u32 room = k[K6H_ACAP] - alen;
+  u32 nl = nv << 1; u32 lit = 0u;
+  while (lit < nl) {
+    u32 w = whead[lit]; u32 cnt = 0u;
+    while (w != 0xFFFFFFFFu && cnt < room) {
+      arena[alen + cnt] = w; cnt = cnt + 1u; w = wlink[w << 1];
+    }
+    if (w == 0xFFFFFFFFu && cnt > 1u) {
+      u32 kk = 0u;
+      while (kk < cnt) {
+        u32 j = 0u;
+        if (kk != 0u) {
+          rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+          j = (u32)(((u64)kk * (rng >> 32)) >> 32);
+        }
+        if (j != kk) {
+          u32 t = arena[alen + kk]; arena[alen + kk] = arena[alen + j]; arena[alen + j] = t;
+        }
+        kk = kk + 1u;
+      }
+      u32 first_w = arena[alen];
+      whead[lit] = first_w;
+      u32 prev_w = first_w; kk = 1u;
+      while (kk < cnt) {
+        u32 cur_w = arena[alen + kk];
+        wlink[prev_w << 1] = cur_w; prev_w = cur_w; kk = kk + 1u;
+      }
+      wlink[prev_w << 1] = 0xFFFFFFFFu; wtail[lit] = prev_w;
+    }
+    lit = lit + 1u;
+  }
+  u32 nunits = k[K6H_NUNITS]; u32 ui = 0u;
+  while (ui < nunits) {
+    u32 j = 0u;
+    if (ui != 0u) {
+      rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+      j = (u32)(((u64)ui * (rng >> 32)) >> 32);
+    }
+    if (j != ui) { u32 t = units[ui]; units[ui] = units[j]; units[j] = t; }
+    ui = ui + 1u;
+  }
+}
+"
+
 end
+
+public theorem kitten_shrink_to_clausal_core_wf :
+    Func.Wf kitten_shrink_to_clausal_core_body := by
+  kissat_wf_reify
+
+public theorem kitten_shuffle_clauses_wf :
+    Func.Wf kitten_shuffle_clauses_body := by
+  kissat_wf_reify
+
+public theorem k3_fns_wf : ∀ f ∈ k3_fns, f.Wf :=
+  fns_wf_cons kitten_shrink_to_clausal_core_wf
+    (fns_wf_cons kitten_shuffle_clauses_wf fns_wf_nil)
 
 end LeanQbe.T.Examples.Kissat.Src.Kitten

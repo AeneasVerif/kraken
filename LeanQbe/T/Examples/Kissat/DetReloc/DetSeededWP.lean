@@ -17,7 +17,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper

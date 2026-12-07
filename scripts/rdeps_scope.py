@@ -52,7 +52,7 @@ SAFE_NONLEAN_RE = re.compile(
     r"|scripts/(?:test_infra_speedup|select_tests)\.py)$"
 )
 
-HEADLINES_D_RE = re.compile(r"^scripts/headlines\.d/[^/]+\.txt$")
+HEADLINES_D_RE = re.compile(r"^scripts/headlines\.d/(?:.+/)?[^/]+\.txt$")
 MAX_SMALL_HEADLINE_MODS = 30
 
 
@@ -146,7 +146,7 @@ def compute_rdeps(
         f = raw.strip()
         if not f:
             continue
-        if f in FAIL_CLOSED_FILES:
+        if f in FAIL_CLOSED_FILES or f.startswith(("native/", "attest/")):
             return None
         p = root / f
         if not p.is_file():

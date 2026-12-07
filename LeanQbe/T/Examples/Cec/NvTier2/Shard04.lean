@@ -85,12 +85,9 @@ private theorem shard5_eval :
 
 theorem shard5_run :
     USlabRun cecRawMod "kissat_init_state" [i64, i64, i64, i64, i64] [.bool]
-      shard5Args shard5In shard5Rets shard5Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [shard4Memo])
-    (fnId := 114) ?_ (by t_kernel_rfl) rfl shard5_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he; cases hsig; exact shard4_run
+      shard5Args shard5In shard5Rets shard5Out :=
+  USlabRun.of_interpUMemo_singleton cecTier2UTbl_compiles (e := shard4Memo)
+    rfl shard4_run (fnId := 114) (by t_kernel_rfl) rfl shard5_eval
 
 /-- Checkpointed shard 6: `kissat_init_workspace` (fn 115, 2078 steps). -/
 @[expose] def shard6Args : List Nat :=
@@ -112,12 +109,9 @@ private theorem shard6_eval :
 
 theorem shard6_run :
     USlabRun cecRawMod "kissat_init_workspace" [i64, i64, i64, i64, i64] [i64]
-      shard6Args shard6In shard6Rets shard6Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [shard5Memo])
-    (fnId := 115) ?_ (by t_kernel_rfl) rfl shard6_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he; cases hsig; exact shard5_run
+      shard6Args shard6In shard6Rets shard6Out :=
+  USlabRun.of_interpUMemo_singleton cecTier2UTbl_compiles (e := shard5Memo)
+    rfl shard5_run (fnId := 115) (by t_kernel_rfl) rfl shard6_eval
 
 end
 

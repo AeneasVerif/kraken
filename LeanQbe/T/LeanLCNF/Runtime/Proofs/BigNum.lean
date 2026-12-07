@@ -136,10 +136,10 @@ public theorem cert :
     ⟨⟨rfl, rfl, rfl⟩, bn_bitwise_wp Γ hTrim⟩,
     ⟨⟨rfl, rfl, rfl⟩, bn_shl_wp Γ hZero hCopy hTrim⟩,
     ⟨⟨rfl, rfl, rfl⟩, bn_shr_wp Γ hCopy hTrim⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_divmod_wp Γ hZero hCmpFixed⟩,
+    ⟨⟨rfl, rfl, rfl⟩, bn_divmod_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, bn_nat_pow_wp Γ hNatLen hLoadNat hMul hCopy hNatFromLimbs⟩,
     ⟨⟨rfl, rfl, rfl⟩,
-      bn_nat_gcd_wp Γ hNatLen hReq hLoadNat hCmp hCopy hDivMod hTrim hNatFromLimbs⟩,
+      bn_nat_gcd_wp Γ hNatLen hReq hLoadNat hCmp hDivMod hTrim hNatFromLimbs⟩,
     ⟨⟨rfl, rfl, rfl⟩,
       lcnf_nat_arith_wp Γ hNatLen hReq hLoadNat hAdd hCmp hSub hSubOne hMul hDivMod
         hNatFromLimbs⟩,
@@ -199,10 +199,15 @@ public theorem rt_scratch_cap_sound :
     ∀ xs m Q X, rtScratchCapSpec xs m Q X → Func.wp rtR1Env rt_scratch_cap.body xs m Q X :=
   rt_scratch_cap_wp rtR1Env
 
+/-- Closed R1 soundness theorem: `lcnf_nat_alloc` satisfies `lcnfNatAllocFullSpec`. -/
+public theorem lcnf_nat_alloc_full_sound :
+    ∀ xs m Q X, lcnfNatAllocFullSpec xs m Q X → Func.wp rtR1Env lcnf_nat_alloc.body xs m Q X :=
+  lcnf_nat_alloc_wp rtR1Env (Runtime.Spec.BigNum.has_lcnf_alloc rtR1Env_sat_extern)
+
 /-- Closed R1 soundness theorem: `lcnf_nat_alloc` satisfies `lcnfNatAllocSpec`. -/
 public theorem lcnf_nat_alloc_sound :
     ∀ xs m Q X, lcnfNatAllocSpec xs m Q X → Func.wp rtR1Env lcnf_nat_alloc.body xs m Q X :=
-  lcnf_nat_alloc_wp rtR1Env (Runtime.Spec.BigNum.has_lcnf_alloc rtR1Env_sat_extern)
+  fun xs m Q X hs => lcnf_nat_alloc_full_sound xs m Q X (lcnfNatAllocSpec_to_full hs)
 
 public theorem bn_dec_nat_sound :
     ∀ xs m Q X, bnDecNatSpec xs m Q X → Func.wp rtR1Env bn_dec_nat.body xs m Q X :=
@@ -296,7 +301,7 @@ public theorem bn_shr_sound :
 
 public theorem bn_divmod_sound :
     ∀ xs m Q X, bnDivModSpec xs m Q X → Func.wp rtR1Env bn_divmod_body xs m Q X :=
-  bn_divmod_wp rtR1Env (has_bn_zero rtR1Env_sat) (has_bn_cmp_fixed rtR1Env_sat)
+  bn_divmod_wp rtR1Env
 
 public theorem bn_nat_pow_sound :
     ∀ xs m Q X, bnNatPowSpec xs m Q X → Func.wp rtR1Env bn_nat_pow.body xs m Q X :=
@@ -306,7 +311,7 @@ public theorem bn_nat_pow_sound :
 public theorem bn_nat_gcd_sound :
     ∀ xs m Q X, bnNatGcdSpec xs m Q X → Func.wp rtR1Env bn_nat_gcd.body xs m Q X :=
   bn_nat_gcd_wp rtR1Env (has_bn_nat_len rtR1Env_sat) (has_bn_require_scratch rtR1Env_sat)
-    (has_bn_load_nat rtR1Env_sat) (has_bn_cmp rtR1Env_sat) (has_bn_copy rtR1Env_sat)
+    (has_bn_load_nat rtR1Env_sat) (has_bn_cmp rtR1Env_sat)
     (has_bn_divmod rtR1Env_sat) (has_bn_trim rtR1Env_sat) (has_bn_nat_from_limbs rtR1Env_sat)
 
 public theorem lcnf_nat_arith_sound :

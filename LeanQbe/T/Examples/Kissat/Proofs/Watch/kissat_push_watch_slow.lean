@@ -10,9 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Watch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.PushDefragHelpers
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -33,7 +31,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Watch
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
@@ -979,7 +977,7 @@ public theorem kissat_push_watch_slow_wp (Γ : Env)
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hd := hctx.defrag; c0_hcall hd
+                refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hctx.defrag
                 exact push_slow_defrag_call heq2 hst2 hm2 fun h3 vs3 m3 heq3 hst3 _ hm3 =>
                   hJ2 (true, ()) m3 ⟨h3, vs3, heq3, hst3, hm3⟩
             · ftactic => exact ⟨h2, vs2, heq2, hst2, hm2⟩
@@ -1011,7 +1009,7 @@ public theorem kissat_push_watch_slow_wp (Γ : Env)
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hd := hctx.defrag; c0_hcall hd
+          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hctx.defrag
           refine push_slow_defrag_call hp2.eq hp2.st hm2 fun h3 vs3 m3 heq3 hst3 hwu3 hm3 => ?_
           have ⟨ha3', hsz_eq, hm3', _⟩ := push_slow_jopt_post hp2 hst3 hlit hm3
           exact hJA () m3 ⟨h3, vs3, ⟨heq3, hst3⟩, ha3', hsz_eq.trans hsz0, fun _ => hwu3, hm3'⟩
@@ -1235,7 +1233,7 @@ public theorem kissat_push_watch_slow_wp (Γ : Env)
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hd := hctx.defrag; c0_hcall hd
+          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hctx.defrag
           refine push_slow_defrag_call hp2.eq hp2.st hm2 fun h3 vs3 m7 heq3 hst3 hwu3 hm7 => ?_
           have ⟨ha3', hsz_eq3, hm7', hmv3_lt, hwv3_len, hcv3_le, hcv3_nat⟩ :=
             push_slow_jopt_post hp2 hst3 hlit hm7

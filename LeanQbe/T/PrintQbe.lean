@@ -325,6 +325,66 @@ def emitSDivCore (op : String) (n : Nat) (dst a b : String) : M Unit := do
     ins s!"{t} =l {op} {ax}, {bx}"
     emitMask dst t n
 
+/-- Emit total unsigned `udiv0` (`isRem = false`) or `urem0` (`isRem = true`). -/
+def emitUDiv0Rem0 (isRem : Bool) (n : Nat) (a b : Arg SV (.bits n)) : M (Tup SV [.bits n]) := do
+  checkBits n
+  let v ← freshVar
+  if n == 0 then
+    ins s!"{v} =l copy 0"
+  else
+    let jt ← freshJ
+    let je ← freshJ
+    let jk ← freshJ
+    let nz ← freshTmp (if isRem then "rnz" else "dnz")
+    ins s!"{nz} =l cnel {argStr b}, 0"
+    ins s!"jnz {nz}, @j{jt}, @j{je}"
+    emit s!"@j{jt}"
+    emitBitsBin (if isRem then "urem" else "udiv") n v (argStr a) (argStr b)
+    ins s!"jmp @j{jk}"
+    emit s!"@j{je}"
+    if isRem then emitMask v (argStr a) n else ins s!"{v} =l copy 0"
+    ins s!"jmp @j{jk}"
+    emit s!"@j{jk}"
+  pure (v, ())
+
+/-- Emit total signed `sdiv0` (`isRem = false`) or `srem0` (`isRem = true`). -/
+def emitSDiv0Rem0 (isRem : Bool) (n : Nat) (a b : Arg SV (.bits n)) : M (Tup SV [.bits n]) := do
+  checkBits n
+  let v ← freshVar
+  if n == 0 then
+    ins s!"{v} =l copy 0"
+  else
+    let intMin : Nat := 1 <<< (n - 1)
+    let allOnes : Nat := maskForWidth n
+    let jt ← freshJ
+    let jz ← freshJ
+    let jov ← freshJ
+    let jdo ← freshJ
+    let jk ← freshJ
+    let pfx := if isRem then "sr" else "s"
+    let nz ← freshTmp (pfx ++ "nz")
+    let isMin ← freshTmp (pfx ++ "min")
+    let isM1 ← freshTmp (pfx ++ "m1")
+    let isOv ← freshTmp (pfx ++ "ov")
+    ins s!"{nz} =l cnel {argStr b}, 0"
+    ins s!"jnz {nz}, @j{jt}, @j{jz}"
+    emit s!"@j{jz}"
+    if isRem then emitMask v (argStr a) n else ins s!"{v} =l copy 0"
+    ins s!"jmp @j{jk}"
+    emit s!"@j{jt}"
+    ins s!"{isMin} =l ceql {argStr a}, {intMin}"
+    ins s!"{isM1} =l ceql {argStr b}, {allOnes}"
+    ins s!"{isOv} =l and {isMin}, {isM1}"
+    ins s!"jnz {isOv}, @j{jov}, @j{jdo}"
+    emit s!"@j{jov}"
+    ins s!"{v} =l copy {if isRem then 0 else intMin}"
+    ins s!"jmp @j{jk}"
+    emit s!"@j{jdo}"
+    emitSDivCore (if isRem then "rem" else "div") n v (argStr a) (argStr b)
+    ins s!"jmp @j{jk}"
+    emit s!"@j{jk}"
+  pure (v, ())
+
 /-- Emit a scalar operation into fresh `%v*` result temporaries. -/
 def emitOp : {sig rs : List Ty} → OpCode sig rs → Tup (Arg SV) sig → M (Tup SV rs)
   | _, _, .copy t, (a, ()) => do
@@ -633,61 +693,10 @@ def emitOp : {sig rs : List Ty} → OpCode sig rs → Tup (Arg SV) sig → M (Tu
     let v ← freshVar
     emitSDivCore "rem" n v (argStr a) (argStr b)
     pure (v, ())
-  | _, _, .udiv0 n, (a, b, ()) => do
-    checkBits n
-    let v ← freshVar
-    if n == 0 then
-      ins s!"{v} =l copy 0"
-    else
-      let jt ← freshJ
-      let je ← freshJ
-      let jk ← freshJ
-      let nz ← freshTmp "dnz"
-      ins s!"{nz} =l cnel {argStr b}, 0"
-      ins s!"jnz {nz}, @j{jt}, @j{je}"
-      emit s!"@j{jt}"
-      emitBitsBin "udiv" n v (argStr a) (argStr b)
-      ins s!"jmp @j{jk}"
-      emit s!"@j{je}"
-      ins s!"{v} =l copy 0"
-      ins s!"jmp @j{jk}"
-      emit s!"@j{jk}"
-    pure (v, ())
-  | _, _, .sdiv0 n, (a, b, ()) => do
-    checkBits n
-    let v ← freshVar
-    if n == 0 then
-      ins s!"{v} =l copy 0"
-    else
-      let intMin : Nat := 1 <<< (n - 1)
-      let allOnes : Nat := maskForWidth n
-      let jt ← freshJ
-      let jz ← freshJ
-      let jov ← freshJ
-      let jdo ← freshJ
-      let jk ← freshJ
-      let nz ← freshTmp "snz"
-      let isMin ← freshTmp "smin"
-      let isM1 ← freshTmp "sm1"
-      let isOv ← freshTmp "sov"
-      ins s!"{nz} =l cnel {argStr b}, 0"
-      ins s!"jnz {nz}, @j{jt}, @j{jz}"
-      emit s!"@j{jz}"
-      ins s!"{v} =l copy 0"
-      ins s!"jmp @j{jk}"
-      emit s!"@j{jt}"
-      ins s!"{isMin} =l ceql {argStr a}, {intMin}"
-      ins s!"{isM1} =l ceql {argStr b}, {allOnes}"
-      ins s!"{isOv} =l and {isMin}, {isM1}"
-      ins s!"jnz {isOv}, @j{jov}, @j{jdo}"
-      emit s!"@j{jov}"
-      ins s!"{v} =l copy {intMin}"
-      ins s!"jmp @j{jk}"
-      emit s!"@j{jdo}"
-      emitSDivCore "div" n v (argStr a) (argStr b)
-      ins s!"jmp @j{jk}"
-      emit s!"@j{jk}"
-    pure (v, ())
+  | _, _, .udiv0 n, (a, b, ()) => emitUDiv0Rem0 false n a b
+  | _, _, .sdiv0 n, (a, b, ()) => emitSDiv0Rem0 false n a b
+  | _, _, .urem0 n, (a, b, ()) => emitUDiv0Rem0 true n a b
+  | _, _, .srem0 n, (a, b, ()) => emitSDiv0Rem0 true n a b
   | _, _, .bitcast t u _, (a, ()) => do
     liftE (checkScalarTy t)
     liftE (checkScalarTy u)

@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_generate_resolvent_pair_lit`
@@ -30,6 +31,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 open Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat Ref Spec Spec.Dense Spec.Forward Spec.Gates Spec.Limits
+open LeanQbe.T.Examples.Kissat.Proofs.Common
   Spec.Eliminate Src.Eliminate Proofs.Dense Proofs.Forward Proofs.Eliminate.ResolventPair
 
 local macro "rh_close" h:ident : tactic =>
@@ -111,7 +113,7 @@ private theorem hp_wp {Q : Post τ} (hHPush : Γ.Has "kissat_elim_heap_push" eli
       h.tmp_lits tmp ⋆ R, hp_arrs ctx hws1 hss, ctx.hwl, sep_hpush.mp hm0, fun hlen' ws1' ss' m2
       hws1' hss' hbd hm2 => ?_⟩
     have hbd' : hlen'.toNat ≤ h.cur_vars.toNat := by
-      apply hbd; rw [Dense.bv32_setWidth64_toNat, ← hhidx, gD_eq hidx_lt] at *; exact hhlen
+      apply hbd; rw [Common.bv32_setWidth64_toNat, ← hhidx, gD_eq hidx_lt] at *; exact hhlen
     have hm2_u := sep_hpush.mpr hm2; clear hm0 hm2; sym => fsteps_nogrp; ftactic =>
       rename_i m3 scr' hscr' _ hm3
       have ⟨hfr', hhlen'⟩ := scr_set_hp hfr ctx.scr h1060 (by omega) hbd'

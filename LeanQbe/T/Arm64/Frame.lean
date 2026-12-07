@@ -10,10 +10,15 @@ Defines `armFrame : FrameIsa Reg Directive` implementing AAPCS64 stack frames, s
 ABI register canonicalization (`UBFM` / `MOV Wd, Ws`, zero-extending low bits to 64 bits with no
 flag clobber), calls (`bl`), tail jumps (`b`), and returns (`ret`).
 
-Frames larger than the 12-bit `ADD`/`SUB` immediate limit (`4096`) and slot offsets beyond the
-unsigned scaled 64-bit `LDR`/`STR` limit (`32768`) fall back cleanly via `.X16` literal-pool loads
-(`ldr x16, =offset` followed by `[sp, x16]` / `sub sp, sp, x16` / `add sp, sp, x16`), and `.SP`
-slot/ABI operations route through scratch `.X16`/`.X17`.
+Frames in `[4096, 16777216)` use `SUB`/`ADD sp, sp, #hi, LSL #12` (optionally followed by `#lo`),
+frames `≥ 16777216` and slot offsets beyond the unsigned scaled 64-bit `LDR`/`STR` limit (`32768`)
+fall back cleanly via `.X16` literal-pool loads (`ldr x16, =offset` followed by
+`[sp, x16]` / `sub sp, sp, x16` / `add sp, sp, x16`), and `.SP` slot/ABI operations route through
+scratch `.X16`/`.X17`.
+
+Function entry/exit (`armEnterFn`/`armLeaveFn`) pairs odd callee-saved registers with `x30` and
+folds stack adjustment into pre-indexed `STP [sp, #-sz]!` / post-indexed `LDP [sp], #sz` whenever
+`sz ≤ 504` and either `nslots = 0` or (`nslots = 1` and `saved.length` is even).
 -/
 
 set_option autoImplicit false
@@ -29,11 +34,22 @@ def armFrameSize (ns : Nat) : Nat :=
 /-- Boolean check whether `n` fits in an unshifted 12-bit unsigned `ADD`/`SUB` immediate (`< 4096`). -/
 abbrev armFitsImm12 (n : Nat) : Bool := Nat.blt n 4096
 
+/-- Boolean check whether `n` fits in `LSL #12` + unshifted `ADD`/`SUB` immediate (`< 2^24`). -/
+abbrev armFitsImm24 (n : Nat) : Bool := Nat.blt n 16777216
+
 /-- Boolean check whether byte offset `o` fits in scaled unsigned 64-bit `LDR`/`STR` (`< 32768`). -/
 abbrev armFitsMemOff (o : Nat) : Bool := Nat.blt o 32768
 
 /-- Boolean check whether byte offset `o` fits in signed scaled 64-bit `LDP`/`STP` (`≤ 504`). -/
 abbrev armFitsPairOff (o : Nat) : Bool := Nat.blt o 505
+
+/-- Pre-indexed memory operand `[sp, #-n]!`. -/
+abbrev atSpPre (n : Nat) : AddrExpr :=
+  { base := .low .SP .W64, off := .imm { imm := .int64 (-Int64.ofNat n), index := some .Pre } }
+
+/-- Post-indexed memory operand `[sp], #n`. -/
+abbrev atSpPost (n : Nat) : AddrExpr :=
+  { base := .low .SP .W64, off := .imm { imm := .int64 (Int64.ofNat n), index := some .Post } }
 
 /-- 64-bit unsigned-extended arithmetic operand `x_r, uxtx #0`. -/
 abbrev armUxtx (r : XReg) : ExtRegExpr :=
@@ -71,15 +87,29 @@ abbrev armMovToXI (d : XReg) (s : Reg) : Instr :=
 abbrev armMovToSpI (s : XReg) : Instr :=
   armInsI (w := .W64) (.ADD_e (.low .SP .W64) (.low (.reg s) .W64) imm0)
 
+/-- Pre-indexed 64-bit pair store `stp r1, r2, [sp, #-n]!`. -/
+abbrev armStpPreSpI (r1 r2 : XRegOrXzr) (n : Nat) : Instr :=
+  armInsI (.STP (.low r1 .W64) (.low r2 .W64) (atSpPre n))
+
+/-- Post-indexed 64-bit pair load `ldp rd1, rd2, [sp], #n`. -/
+abbrev armLdpPostSpI (rd1 rd2 : XReg) (n : Nat) : Instr :=
+  armInsI (.LDP (zr rd1 .W64) (zr rd2 .W64) (atSpPost n))
+
 /-- Internal instruction stream for `armSubSp`. -/
 def armSubSpIns (n : Nat) : List Instr :=
   if armFitsImm12 n then
     [armInsI (.SUB_e (.low .SP .W64) (.low .SP .W64)
       (.imm { imm := .int64 (Int64.ofNat n), shift := .S0 }))]
+  else if armFitsImm24 n then
+    let hi := armInsI (.SUB_e (.low .SP .W64) (.low .SP .W64)
+      (.imm { imm := .int64 (Int64.ofNat (n / 4096)), shift := .S12 }))
+    if n % 4096 == 0 then [hi]
+    else [hi, armInsI (.SUB_e (.low .SP .W64) (.low .SP .W64)
+      (.imm { imm := .int64 (Int64.ofNat (n % 4096)), shift := .S0 }))]
   else
     [armLdrPoolI .X16 n, armInsI (.SUB_e (.low .SP .W64) (.low .SP .W64) (.ext (armUxtx .X16)))]
 
-/-- Allocate `n` bytes on `sp` (`sub sp, sp, #n`, or literal-pool `x16` fallback). -/
+/-- Allocate `n` bytes on `sp` (`sub sp, sp, #n`, `lsl #12`, or literal-pool `x16` fallback). -/
 def armSubSp (n : Nat) : List Directive :=
   emitClean (armSubSpIns n)
 
@@ -88,10 +118,16 @@ def armAddSpIns (n : Nat) : List Instr :=
   if armFitsImm12 n then
     [armInsI (.ADD_e (.low .SP .W64) (.low .SP .W64)
       (.imm { imm := .int64 (Int64.ofNat n), shift := .S0 }))]
+  else if armFitsImm24 n then
+    let hi := armInsI (.ADD_e (.low .SP .W64) (.low .SP .W64)
+      (.imm { imm := .int64 (Int64.ofNat (n / 4096)), shift := .S12 }))
+    if n % 4096 == 0 then [hi]
+    else [hi, armInsI (.ADD_e (.low .SP .W64) (.low .SP .W64)
+      (.imm { imm := .int64 (Int64.ofNat (n % 4096)), shift := .S0 }))]
   else
     [armLdrPoolI .X16 n, armInsI (.ADD_e (.low .SP .W64) (.low .SP .W64) (.ext (armUxtx .X16)))]
 
-/-- Deallocate `n` bytes on `sp` (`add sp, sp, #n`, or literal-pool `x16` fallback). -/
+/-- Deallocate `n` bytes on `sp` (`add sp, sp, #n`, `lsl #12`, or literal-pool `x16` fallback). -/
 def armAddSp (n : Nat) : List Directive :=
   emitClean (armAddSpIns n)
 
@@ -115,7 +151,8 @@ def armLdSpXReg (rd : XReg) (o : Nat) : List Directive :=
 
 /-- Internal instruction stream for `armPrologue`. -/
 def armPrologueIns (ns : Nat) : List Instr :=
-  armSubSpIns (armFrameSize ns) ++ armStSpXRegIns .X30 (8 * ns)
+  if ns == 0 then [armStpPreSpI (.reg .X30) .XZR 16]
+  else armSubSpIns (armFrameSize ns) ++ armStSpXRegIns .X30 (8 * ns)
 
 /-- AAPCS64 prologue: decrement `sp` by `armFrameSize ns` and save `x30` at `[sp, #(8 * ns)]`. -/
 def armPrologue (ns : Nat) : List Directive × FlagMask :=
@@ -123,7 +160,8 @@ def armPrologue (ns : Nat) : List Directive × FlagMask :=
 
 /-- Internal instruction stream for `armEpilogue`. -/
 def armEpilogueIns (ns : Nat) : List Instr :=
-  armLdSpXRegIns .X30 (8 * ns) ++ armAddSpIns (armFrameSize ns)
+  if ns == 0 then [armLdpPostSpI .X30 .X16 16]
+  else armLdSpXRegIns .X30 (8 * ns) ++ armAddSpIns (armFrameSize ns)
 
 /-- AAPCS64 epilogue: reload `x30` from `[sp, #(8 * ns)]` and increment `sp` by `armFrameSize ns`. -/
 def armEpilogue (ns : Nat) : List Directive × FlagMask :=
@@ -184,6 +222,109 @@ def armRestoreRegsIns : Nat → List Reg → List Instr
 `ldp x1, x2, [sp, #off]` when `off ≤ 504` (falling back to `ldr` otherwise). -/
 def armRestoreRegs (base : Nat) (rs : List Reg) : List Directive :=
   emitClean (armRestoreRegsIns base rs)
+
+/-- Internal instruction stream for fused AAPCS64 function entry (`E3`: prologue + callee saves).
+Pairs odd callee-saved registers with `x30` and uses pre-indexed `stp ..., [sp, #-sz]!` when
+`sz ≤ 504` and either `nslots = 0` or (`nslots = 1` and `saved.length` is even). -/
+def armEnterFnIns (nslots : Nat) (saved : List Reg) : List Instr :=
+  let sz := armFrameSize (nslots + saved.length)
+  let regs := saved ++ [.reg .X30]
+  if nslots == 0 && armFitsPairOff sz then
+    match regs with
+    | [.reg r1] => [armStpPreSpI (.reg r1) .XZR sz]
+    | .reg r1 :: .reg r2 :: rest => armStpPreSpI (.reg r1) (.reg r2) sz :: armSaveRegsIns 2 rest
+    | _ => armSubSpIns sz ++ armSaveRegsIns nslots regs
+  else if nslots == 1 && saved.length % 2 == 0 && armFitsPairOff sz then
+    match regs with
+    | .reg r1 :: rest => armStpPreSpI .XZR (.reg r1) sz :: armSaveRegsIns 2 rest
+    | _ => armSubSpIns sz ++ armSaveRegsIns nslots regs
+  else
+    armSubSpIns sz ++ armSaveRegsIns nslots regs
+
+/-- Fused AAPCS64 function entry setup (`E3`): allocates stack, saves callee-saved registers and
+`x30` with pre-indexed `stp` / odd-`x30` pairing (`maskNone` flags). -/
+def armEnterFn (nslots : Nat) (saved : List Reg) : List Directive × FlagMask :=
+  (emitClean (armEnterFnIns nslots saved), maskNone)
+
+/-- Internal instruction stream for fused AAPCS64 function exit
+(`E3`: callee restores + epilogue). Mirrors `armEnterFnIns` with post-indexed `ldp ..., [sp], #sz`
+and odd-`x30` pairing. -/
+def armLeaveFnIns (nslots : Nat) (saved : List Reg) : List Instr :=
+  let sz := armFrameSize (nslots + saved.length)
+  let regs := saved ++ [.reg .X30]
+  if nslots == 0 && armFitsPairOff sz then
+    match regs with
+    | [.reg r1] => [armLdpPostSpI r1 .X16 sz]
+    | .reg r1 :: .reg r2 :: rest => armRestoreRegsIns 2 rest ++ [armLdpPostSpI r1 r2 sz]
+    | _ => armRestoreRegsIns nslots regs ++ armAddSpIns sz
+  else if nslots == 1 && saved.length % 2 == 0 && armFitsPairOff sz then
+    match regs with
+    | .reg r1 :: rest => armRestoreRegsIns 2 rest ++ [armLdpPostSpI .X16 r1 sz]
+    | _ => armRestoreRegsIns nslots regs ++ armAddSpIns sz
+  else
+    armRestoreRegsIns nslots regs ++ armAddSpIns sz
+
+/-- Fused AAPCS64 function exit teardown (`E3`): restores callee-saved registers and `x30` with
+post-indexed `ldp` / odd-`x30` pairing and deallocates stack (`maskNone` flags). -/
+def armLeaveFn (nslots : Nat) (saved : List Reg) : List Directive × FlagMask :=
+  (emitClean (armLeaveFnIns nslots saved), maskNone)
+
+/-- Base 8-byte slot index of local spill slot `0` under CSR-bottom AAPCS64 layout (`saved ++ [x30]`
+at `[sp, #0 .. #8*(savedLen + 1))`, local slots at `[sp, #8*(savedLen + 1)..]`). -/
+abbrev armFusedSlotBase (savedLen : Nat) : Nat :=
+  savedLen + 1
+
+/-- Internal instruction stream for `armSlotStAt` (local slot `i` above `savedLen` CSRs + `x30`). -/
+def armSlotStAtIns (savedLen i : Nat) (r : Reg) : List Instr :=
+  armSlotStIns (armFusedSlotBase savedLen + i) r
+
+/-- Store 64-bit register `r` to local stack slot `i` above `savedLen` saved CSRs + `x30`. -/
+def armSlotStAt (savedLen i : Nat) (r : Reg) : List Directive :=
+  emitClean (armSlotStAtIns savedLen i r)
+
+/-- Internal instruction stream for `armSlotLdAt` (local slot `i` above `savedLen` CSRs + `x30`). -/
+def armSlotLdAtIns (savedLen : Nat) (rd : Reg) (i : Nat) : List Instr :=
+  armSlotLdIns rd (armFusedSlotBase savedLen + i)
+
+/-- Load 64-bit register `rd` from local stack slot `i` above `savedLen` saved CSRs + `x30`. -/
+def armSlotLdAt (savedLen : Nat) (rd : Reg) (i : Nat) : List Directive :=
+  emitClean (armSlotLdAtIns savedLen rd i)
+
+/-- Internal instruction stream for CSR-bottom AAPCS64 function entry (`PR-A10` Part B): places
+`saved ++ [x30]` at `[sp, #0..)` and local `nslots` at `[sp, #8*(saved.length + 1)..)`, always
+fusing `sub sp` into pre-indexed `stp ..., [sp, #-sz]!` for any `nslots` whenever `sz ≤ 504`. -/
+def armEnterFnFusedIns (nslots : Nat) (saved : List Reg) : List Instr :=
+  let sz := armFrameSize (nslots + saved.length)
+  let regs := saved ++ [.reg .X30]
+  if armFitsPairOff sz then
+    match regs with
+    | [.reg r1] => [armStpPreSpI (.reg r1) .XZR sz]
+    | .reg r1 :: .reg r2 :: rest => armStpPreSpI (.reg r1) (.reg r2) sz :: armSaveRegsIns 2 rest
+    | _ => armSubSpIns sz ++ armSaveRegsIns 0 regs
+  else
+    armSubSpIns sz ++ armSaveRegsIns 0 regs
+
+/-- CSR-bottom AAPCS64 fused function entry (`PR-A10` Part B, `maskNone` flags). -/
+def armEnterFnFused (nslots : Nat) (saved : List Reg) : List Directive × FlagMask :=
+  (emitClean (armEnterFnFusedIns nslots saved), maskNone)
+
+/-- Internal instruction stream for CSR-bottom AAPCS64 function exit (`PR-A10` Part B): restores
+`saved ++ [x30]` from `[sp, #0..)` and always fuses `add sp` into post-indexed `ldp ..., [sp], #sz`
+for any `nslots` whenever `sz ≤ 504`. -/
+def armLeaveFnFusedIns (nslots : Nat) (saved : List Reg) : List Instr :=
+  let sz := armFrameSize (nslots + saved.length)
+  let regs := saved ++ [.reg .X30]
+  if armFitsPairOff sz then
+    match regs with
+    | [.reg r1] => [armLdpPostSpI r1 .X16 sz]
+    | .reg r1 :: .reg r2 :: rest => armRestoreRegsIns 2 rest ++ [armLdpPostSpI r1 r2 sz]
+    | _ => armRestoreRegsIns 0 regs ++ armAddSpIns sz
+  else
+    armRestoreRegsIns 0 regs ++ armAddSpIns sz
+
+/-- CSR-bottom AAPCS64 fused function exit (`PR-A10` Part B, `maskNone` flags). -/
+def armLeaveFnFused (nslots : Nat) (saved : List Reg) : List Directive × FlagMask :=
+  (emitClean (armLeaveFnFusedIns nslots saved), maskNone)
 
 /-- Internal instruction stream for `armCanonAbiXReg`. -/
 def armCanonAbiXRegIns (t : Ty) (x : XReg) : List Instr :=
@@ -282,8 +423,8 @@ def armJmpReg (r : Reg) : List Directive :=
   epilogue := armEpilogue
   slotSt := armSlotSt
   slotLd := armSlotLd
-  saveRegs? := some armSaveRegs
-  restoreRegs? := some armRestoreRegs
+  enterFn? := some armEnterFn
+  leaveFn? := some armLeaveFn
   canonAbi := armCanonAbi
   call sym := emitClean [armCallI sym]
   exitJmp sym := emitClean [armJmpI sym]
@@ -300,5 +441,23 @@ def armJmpReg (r : Reg) : List Directive :=
     cell64 (sp - BitVec.ofNat 64 (armFrameSize ns) + BitVec.ofNat 64 (8 * ns)) ra.toBitVec ⋆
       region (sp - BitVec.ofNat 64 (armFrameSize ns) + BitVec.ofNat 64 (8 * ns) + 8#64)
         (armFrameSize ns - 8 * ns - 8)
+  CsFrame sp ra ns savedVals :=
+    let tot := ns + savedVals.length
+    let base := sp - BitVec.ofNat 64 (armFrameSize tot)
+    cell64 (base + BitVec.ofNat 64 (8 * tot)) ra.toBitVec ⋆
+      region (base + BitVec.ofNat 64 (8 * tot) + 8#64) (armFrameSize tot - 8 * tot - 8) ⋆
+      array64 (base + BitVec.ofNat 64 (8 * ns)) savedVals
+
+/-- CSR-bottom AAPCS64 saved-register + RA frame footprint (`PR-A10` Part B): `savedVals` live at
+`[base, base + 8*savedVals.length)`, `ra` (`x30`) at `base + 8*savedVals.length`, local `ns` slots
+(owned separately by the body) at `[base + 8*(savedVals.length + 1) .. base + 8*tot + 8)`, and
+16-byte alignment padding at `[base + 8*tot + 8 .. sp)`. -/
+@[reducible] def armCsFrameFused (sp : BitVec 64) (ra : Int64) (ns : Nat)
+    (savedVals : List (BitVec 64)) : Mem 64 → Prop :=
+  let tot := ns + savedVals.length
+  let base := sp - BitVec.ofNat 64 (armFrameSize tot)
+  array64 base savedVals ⋆
+    cell64 (base + BitVec.ofNat 64 (8 * savedVals.length)) ra.toBitVec ⋆
+    region (base + BitVec.ofNat 64 (8 * tot) + 8#64) (armFrameSize tot - 8 * tot - 8)
 
 end LeanQbe.T.Arm64

@@ -4,12 +4,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbeTest.T.CertFlatDecodeFixture
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainCertFlatDecode
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Amd64.Targ
@@ -43,16 +43,11 @@ noncomputable abbrev fixSlice1Mod : Module := { fns := fixFns.take 2 }
 /-- Submodule slice `[2, 6)` of `(compile := false)` `fixFns`. -/
 noncomputable abbrev fixSlice2Mod : Module := { fns := fixFns.drop 2 }
 
-eval_prefix_ext! fixAllExt x64Target x64LegalTarget fixFns (prefixDef := fixExtPrefix)
+linked_seg_cert! fixCert1 x64Target x64Layout x64LegalTarget x64LabelClean
+  fixSlice1Mod (hints := live) (chunkSize := 2) (compileExt := true)
 
-compile_linked_chunks! fixCert1 x64Target x64Layout x64LegalTarget x64LabelClean
-  fixSlice1Mod 2
-
-eval_prefix_ext! fixSlice2Ext x64Target x64LegalTarget (fixFns.take 2)
-  (pruneFor := fixSlice2Mod.fns)
-
-compile_linked_chunks! fixCert2 x64Target x64Layout x64LegalTarget x64LabelClean
-  fixSlice2Mod 2 (ext := fixSlice2Ext)
+linked_seg_cert! fixCert2 x64Target x64Layout x64LegalTarget x64LabelClean
+  fixSlice2Mod (hints := live) (ext := fixCert1.exportedExt) (chunkSize := 2)
 
 /-- Full linked cert over `(compile := false)` `fixMod` without `meta import` of fixture. -/
 noncomputable def fixCertFull :

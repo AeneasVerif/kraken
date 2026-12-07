@@ -31,9 +31,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CongTopWorklist
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CongTopBinRebuild
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -57,7 +55,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 open LeanQbe.T.Examples.Kissat.Spec
@@ -124,7 +122,7 @@ private theorem cg_dense_prop_core (Γ : Env)
           have hm_dp : (Eq (h.At hp) ⋆ ArrSet h densePropArrs vs ⋆
               (ArrSet h (congAllArrs.filter (· ∉ densePropArrs)) vs ⋆ R)) m := by
             rw [cg_carve_denseProp] at hm; framecalc
-          c0_hcall hDenseProp
+          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hDenseProp
           refine ⟨h, F0, F_cur, vs, ArrSet h (congAllArrs.filter (· ∉ densePropArrs)) vs ⋆ R,
             hst.core.bounds, (fun _ ha => hst.arr_lens _ (densePropArrs_sub_all ha)),
             cg_coreDense_to_level0 hst.core, hst.core.nodup, hst.core.dense_nonzero,
@@ -324,7 +322,7 @@ private theorem cg_mid_s4_wp (Γ : Env)
                   have hm_wm : (Eq (h6.At hp) ⋆ ArrSet h6 congEvalGateArrs vs6 ⋆
                       (ArrSet h6 (congAllArrs.filter (· ∉ congEvalGateArrs)) vs6 ⋆ R)) m6 := by
                     rw [cg_carve_worklist] at hm6; framecalc
-                  c0_hcall hWorkMrg
+                  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hWorkMrg
                   refine ⟨F0, F_cur, h6, vs6, occ_bkt, bkt_off, tail_off, inq_off, q_off,
                     ht_off, ht_sz,
                     ArrSet h6 (congAllArrs.filter (· ∉ congEvalGateArrs)) vs6 ⋆ R,
@@ -465,7 +463,7 @@ private theorem cg_mid_s2_wp (Γ : Env)
               have hm_fu : (Eq (h4.At hp) ⋆ ArrSet h4 congFindUnitsArrs vs4 ⋆
                   (ArrSet h4 (congAllArrs.filter (· ∉ congFindUnitsArrs)) vs4 ⋆ R)) m4 := by
                 rw [cg_carve_findUnits] at hm4; framecalc
-              c0_hcall hUnits
+              refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hUnits
               refine ⟨F0, F_cur, h4, vs4, gl, ho, hs,
                 ArrSet h4 (congAllArrs.filter (· ∉ congFindUnitsArrs)) vs4 ⋆ R,
                 (fun _ ha => hst4.arr_lens _ (congFindUnitsArrs_sub_all ha)),
@@ -625,7 +623,7 @@ private theorem cg_post_clear_wp (Γ : Env)
             have hm_eg : (Eq (h1.At hp) ⋆ ArrSet h1 congExtractGatesArrs vs_3 ⋆
                 (ArrSet h1 (congAllArrs.filter (· ∉ congExtractGatesArrs)) vs_3 ⋆ R)) mt := by
               rw [cg_carve_extractGates] at hmt; framecalc
-            c0_hcall hFid
+            refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFid
             refine ⟨F0, F_cur, h1, vs_3,
               ArrSet h1 (congAllArrs.filter (· ∉ congExtractGatesArrs)) vs_3 ⋆ R,
               hst3.core.bounds, hst3.core.caps,
@@ -773,7 +771,7 @@ private theorem cg_post_clear_wp (Γ : Env)
                                 (ArrSet h2 (congAllArrs.filter (· ∉ congExtractItesArrs)) vs_4 ⋆
                                   R)) m4 := by
                               rw [cg_carve_extractItes] at hm_4; framecalc
-                            c0_hcall hIte
+                            refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hIte
                             refine ⟨congAndArityMax, F_cur, h2, vs_4,
                               ArrSet h2 (congAllArrs.filter (· ∉ congExtractItesArrs)) vs_4 ⋆ R,
                               by decide, Nat.le_refl _, hst_eg.core.bounds, hst_eg.core.caps,
@@ -869,7 +867,7 @@ public theorem kissat_congruence_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         · ftactic =>
-            c0_hcall hBin
+            refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hBin
             refine ⟨F0, F_cur, h_a0, vs0,
               ArrSet h_a0 (congAllArrs.filter (· ∉ congExtractBinsArrs)) vs0 ⋆ R,
               (fun a ha => hlen_a0 a (congExtractBinsArrs_sub_all ha)), hcore_a0, ?_, ?_⟩

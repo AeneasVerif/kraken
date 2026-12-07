@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Logic.Bytes
-public import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.OpsLemmas
 import Kraken.Mem
 import Kraken.Separation
@@ -10,9 +9,10 @@ import Kraken.Separation
 # Unaligned `u16` / `u32` / `u64` Loads and Stores over `bytes`
 
 Extension leaf over `LeanQbe.T.Logic.Bytes` providing little-endian bitvector decoding
-(`bv16_ofInt_ofBytes`, `bv32_ofInt_ofBytes`, `bv64_ofInt_ofBytes`), `@[c0_load]` and
-`@[c0_store]` rules for unaligned `u16`/`u32`/`u64` accesses on `bytes base bs` at `Nat`
-and `BitVec 64` offsets, and the `loadVal_bytes_bool_ne` guard.
+(`bv16_ofInt_ofBytes`, `bv32_ofInt_ofBytes`, `bv64_ofInt_ofBytes`), pure separation-logic rules
+for unaligned `u16`/`u32`/`u64` accesses on `bytes base bs` at `Nat` and `BitVec 64` offsets, and
+the `loadVal_bytes_bool_ne` guard (FrameCalc-compatible byte rules; zero legacy `@[c0_load]` /
+`@[c0_store]` attributes).
 -/
 
 set_option autoImplicit false
@@ -268,7 +268,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   exact sep_cast hst (by ac_rfl)
 
 /-- Unaligned little-endian `u16` load from `bytes base bs` at `base + BitVec.ofNat 64 off`. -/
-@[c0_load] theorem loadVal_bytes_u16 {base : BitVec 64} {bs : List UInt8} {off : Nat}
+theorem loadVal_bytes_u16 {base : BitVec 64} {bs : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off + 2 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -280,7 +280,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa only [Ty.bytes, Ty.size, i16, drop_take_2 hoff, bv16_ofInt_ofBytes] using h
 
 /-- Unaligned little-endian `u16` load at offset `0` (`base`). -/
-@[c0_load] theorem loadVal_bytes_u16_zero {base : BitVec 64} {bs : List UInt8}
+theorem loadVal_bytes_u16_zero {base : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : 2 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -290,7 +290,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa using loadVal_bytes_u16 (off := 0) hoff hlen hm
 
 /-- Unaligned little-endian `u16` load at `BitVec 64` offset `base + off`. -/
-@[c0_load] theorem loadVal_bytes_u16_bv {base off : BitVec 64} {bs : List UInt8}
+theorem loadVal_bytes_u16_bv {base off : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off.toNat + 2 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -301,7 +301,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa [BitVec.ofNat_toNat] using h
 
 /-- Unaligned little-endian `u32` load from `bytes base bs` at `base + BitVec.ofNat 64 off`. -/
-@[c0_load] theorem loadVal_bytes_u32 {base : BitVec 64} {bs : List UInt8} {off : Nat}
+theorem loadVal_bytes_u32 {base : BitVec 64} {bs : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off + 4 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -315,7 +315,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa only [Ty.bytes, Ty.size, i32, drop_take_4 hoff, bv32_ofInt_ofBytes] using h
 
 /-- Unaligned little-endian `u32` load at offset `0` (`base`). -/
-@[c0_load] theorem loadVal_bytes_u32_zero {base : BitVec 64} {bs : List UInt8}
+theorem loadVal_bytes_u32_zero {base : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : 4 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -327,7 +327,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa using loadVal_bytes_u32 (off := 0) hoff hlen hm
 
 /-- Unaligned little-endian `u32` load at `BitVec 64` offset `base + off`. -/
-@[c0_load] theorem loadVal_bytes_u32_bv {base off : BitVec 64} {bs : List UInt8}
+theorem loadVal_bytes_u32_bv {base off : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off.toNat + 4 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -340,7 +340,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa [BitVec.ofNat_toNat] using h
 
 /-- Unaligned little-endian `u64` load from `bytes base bs` at `base + BitVec.ofNat 64 off`. -/
-@[c0_load] theorem loadVal_bytes_u64 {base : BitVec 64} {bs : List UInt8} {off : Nat}
+theorem loadVal_bytes_u64 {base : BitVec 64} {bs : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off + 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -358,7 +358,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa only [Ty.bytes, Ty.size, i64, drop_take_8 hoff, bv64_ofInt_ofBytes] using h
 
 /-- Unaligned little-endian `u64` load at offset `0` (`base`). -/
-@[c0_load] theorem loadVal_bytes_u64_zero {base : BitVec 64} {bs : List UInt8}
+theorem loadVal_bytes_u64_zero {base : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -374,7 +374,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa using loadVal_bytes_u64 (off := 0) hoff hlen hm
 
 /-- Unaligned little-endian `u64` load at `BitVec 64` offset `base + off`. -/
-@[c0_load] theorem loadVal_bytes_u64_bv {base off : BitVec 64} {bs : List UInt8}
+theorem loadVal_bytes_u64_bv {base off : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off.toNat + 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -391,7 +391,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa [BitVec.ofNat_toNat] using h
 
 /-- Unaligned little-endian `u16` store into `bytes base bs` at `base + BitVec.ofNat 64 off`. -/
-@[c0_store] theorem store_bytes_u16 {base : BitVec 64} {bs : List UInt8} {off : Nat}
+theorem store_bytes_u16 {base : BitVec 64} {bs : List UInt8} {off : Nat}
     (v : BitVec 16) {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off + 2 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -409,7 +409,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   exact h
 
 /-- Unaligned little-endian `u16` store at offset `0` (`base`). -/
-@[c0_store] theorem store_bytes_u16_zero {base : BitVec 64} {bs : List UInt8}
+theorem store_bytes_u16_zero {base : BitVec 64} {bs : List UInt8}
     (v : BitVec 16) {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : 2 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -420,7 +420,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa using store_bytes_u16 (off := 0) v hoff hlen hm
 
 /-- Unaligned little-endian `u16` store at `BitVec 64` offset `base + off`. -/
-@[c0_store] theorem store_bytes_u16_bv {base off : BitVec 64} {bs : List UInt8}
+theorem store_bytes_u16_bv {base off : BitVec 64} {bs : List UInt8}
     (v : BitVec 16) {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off.toNat + 2 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -433,7 +433,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa [BitVec.ofNat_toNat] using h
 
 /-- Unaligned little-endian `u32` store into `bytes base bs` at `base + BitVec.ofNat 64 off`. -/
-@[c0_store] theorem store_bytes_u32 {base : BitVec 64} {bs : List UInt8} {off : Nat}
+theorem store_bytes_u32 {base : BitVec 64} {bs : List UInt8} {off : Nat}
     (v : BitVec 32) {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off + 4 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -452,7 +452,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   exact h
 
 /-- Unaligned little-endian `u32` store at offset `0` (`base`). -/
-@[c0_store] theorem store_bytes_u32_zero {base : BitVec 64} {bs : List UInt8}
+theorem store_bytes_u32_zero {base : BitVec 64} {bs : List UInt8}
     (v : BitVec 32) {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : 4 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -464,7 +464,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa using store_bytes_u32 (off := 0) v hoff hlen hm
 
 /-- Unaligned little-endian `u32` store at `BitVec 64` offset `base + off`. -/
-@[c0_store] theorem store_bytes_u32_bv {base off : BitVec 64} {bs : List UInt8}
+theorem store_bytes_u32_bv {base off : BitVec 64} {bs : List UInt8}
     (v : BitVec 32) {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off.toNat + 4 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -478,7 +478,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa [BitVec.ofNat_toNat] using h
 
 /-- Unaligned little-endian `u64` store into `bytes base bs` at `base + BitVec.ofNat 64 off`. -/
-@[c0_store] theorem store_bytes_u64 {base : BitVec 64} {bs : List UInt8} {off : Nat}
+theorem store_bytes_u64 {base : BitVec 64} {bs : List UInt8} {off : Nat}
     (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off + 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -499,7 +499,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   exact h
 
 /-- Unaligned little-endian `u64` store at offset `0` (`base`). -/
-@[c0_store] theorem store_bytes_u64_zero {base : BitVec 64} {bs : List UInt8}
+theorem store_bytes_u64_zero {base : BitVec 64} {bs : List UInt8}
     (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -513,7 +513,7 @@ private theorem store_bytes_bits_aux {n : Nat} {base : BitVec 64} {bs : List UIn
   simpa using store_bytes_u64 (off := 0) v hoff hlen hm
 
 /-- Unaligned little-endian `u64` store at `BitVec 64` offset `base + off`. -/
-@[c0_store] theorem store_bytes_u64_bv {base off : BitVec 64} {bs : List UInt8}
+theorem store_bytes_u64_bv {base off : BitVec 64} {bs : List UInt8}
     (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off.toNat + 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :

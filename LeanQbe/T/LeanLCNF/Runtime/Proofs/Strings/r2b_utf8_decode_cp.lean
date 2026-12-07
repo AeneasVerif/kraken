@@ -8,6 +8,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_decode_cp
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.C0Step
 
 /-!
@@ -24,6 +25,16 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
+local macro "cp_dead" h:ident : tactic =>
+  `(tactic| {
+    exfalso
+    simp only [bv8_zext_mask_iff, $h:ident,
+      show (1 : BitVec 64).toNat = 1 from rfl, show (2 : BitVec 64).toNat = 2 from rfl,
+      show (3 : BitVec 64).toNat = 3 from rfl, show (128 : BitVec 64).toNat = 128 from rfl,
+      show (0 : BitVec 64).toNat = 0 from rfl, show (224 : BitVec 64).toNat = 224 from rfl,
+      show (192 : BitVec 64).toNat = 192 from rfl, show (240 : BitVec 64).toNat = 240 from rfl,
+      show (248 : BitVec 64).toNat = 248 from rfl] at *
+    first | { simp_all; omega } | omega })
 
 @[local c0_load] private theorem r2b_c0_load_bytes_bv {a i : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes a bs ⋆ R) m) (hi : i.toNat < bs.length)
@@ -127,80 +138,50 @@ public theorem r2b_utf8_decode_cp_wp (Γ : Env) :
     have hlt : idx.toNat < bs.length := by omega
     rw [getElem!_pos bs idx.toNat hlt] at hQ
     have _ := r2_load_bytes_bv hm hlt (by omega)
-    have hsub : (sz - idx).toNat = sz.toNat - idx.toNat :=
-      BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega))
     have hsubRaw : (2 ^ 64 - idx.toNat + sz.toNat) % 2 ^ 64 = sz.toNat - idx.toNat := by
       have := sz.isLt; omega
     by_cases h1 : (bs[idx.toNat].toNat &&& 0x80) = 0
     · have hc1 :
           (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 128#64) = 0#64 :=
-        BitVec.eq_of_toNat_eq (by rw [bv8_zext_mask_eq]; exact h1)
+        (bv8_zext_mask_iff _ _ _).mpr h1
       simp only [h1, ↓reduceIte] at hQ
-      have hres : BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) =
-          BitVec.ofNat 64 bs[idx.toNat].toNat := by
-        have hblt : bs[idx.toNat].toNat < 256 := bs[idx.toNat].toBitVec.isLt
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-        rw [Nat.mod_eq_of_lt hblt, Nat.mod_eq_of_lt (by omega)]
       r2b_steps
-      rw [hres]; exact hQ
+      rw [bv8_zext_setWidth64]; exact hQ
     · have hc1 :
           (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 128#64) ≠ 0#64 :=
-        fun heq => h1 (by simpa [bv8_zext_mask_eq] using congrArg BitVec.toNat heq)
+        fun heq => h1 ((bv8_zext_mask_iff _ _ _).mp heq)
       by_cases hb0 : (bs[idx.toNat].toNat &&& 0xe0) = 0xc0
       · have hc2 :
             (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 224#64) = 192#64 :=
-          BitVec.eq_of_toNat_eq (by rw [bv8_zext_mask_eq]; exact hb0)
+          (bv8_zext_mask_iff _ _ _).mpr hb0
         by_cases hlt1 : idx.toNat + 1 < bs.length
-        · have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by
-            simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-          have hi1' : (idx + 1).toNat = idx.toNat + 1 := hi1
+        · have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by have := sz.isLt; bv_omega
           have _ := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 1#64)
             (by rw [hi1]; exact hlt1) (by omega)
           rw [getElem!_pos bs (idx.toNat + 1) hlt1] at hQ
           simp only [h1, hb0, hlt1, ↓reduceIte] at hQ
           r2b_steps
           all_goals first
-            | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 128#64 = 0#64) |> hc1)
-            | (exfalso; exact (by assumption : ¬ BitVec.setWidth 64 _ &&& 224#64 = 192#64) hc2)
-            | (exfalso; first
-                | (have hc : ¬ (1#64).toNat < (sz - idx).toNat := by assumption
-                   rw [hsub] at hc; change ¬ 1 < sz.toNat - idx.toNat at hc; omega)
-                | (have hc : ¬ BitVec.toNat (1 : BitVec 64) <
-                       (2 ^ 64 - idx.toNat + sz.toNat) % 2 ^ 64 := by assumption
-                   rw [hsubRaw] at hc; change ¬ 1 < sz.toNat - idx.toNat at hc; omega))
             | (refine Eq.mp (congrArg (fun v => Q (v, ()) _) ?_) hQ
-               simp only [hi1']
-               have hdec := bv8_decode2_eq bs[idx.toNat] bs[idx.toNat + 1]
-                 (sh6 := BitVec.signExtend 64 6#32) (m0 := 31#64) (m1 := 63#64)
-                 (by decide) (by decide) (by decide)
-               exact hdec.symm)
+               simp only [show (idx + 1).toNat = idx.toNat + 1 from hi1]
+               exact (bv8_decode2_eq _ _ (sh6 := BitVec.signExtend 64 6#32)
+                 (m0 := 31#64) (m1 := 63#64) rfl rfl rfl).symm)
+            | cp_dead hsubRaw
         · simp only [h1, hb0, hlt1, ↓reduceIte] at hQ
           r2b_steps
           all_goals first
-            | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 128#64 = 0#64) |> hc1)
-            | (exfalso; exact (by assumption : ¬ BitVec.setWidth 64 _ &&& 224#64 = 192#64) hc2)
-            | (exfalso; first
-                | (have hc : (1#64).toNat < (sz - idx).toNat := by assumption
-                   rw [hsub] at hc; change 1 < sz.toNat - idx.toNat at hc; omega)
-                | (have hc : BitVec.toNat (1 : BitVec 64) <
-                       (2 ^ 64 - idx.toNat + sz.toNat) % 2 ^ 64 := by assumption
-                   rw [hsubRaw] at hc; change 1 < sz.toNat - idx.toNat at hc; omega))
             | exact hQ
+            | cp_dead hsubRaw
       · have hc2 :
             (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 224#64) ≠ 192#64 :=
-          fun heq => hb0 (by simpa [bv8_zext_mask_eq] using congrArg BitVec.toNat heq)
+          fun heq => hb0 ((bv8_zext_mask_iff _ _ _).mp heq)
         by_cases hb3 : (bs[idx.toNat].toNat &&& 0xf0) = 0xe0
         · have hc3 :
               (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 240#64) = 224#64 :=
-            BitVec.eq_of_toNat_eq (by rw [bv8_zext_mask_eq]; exact hb3)
+            (bv8_zext_mask_iff _ _ _).mpr hb3
           by_cases hlt2 : idx.toNat + 2 < bs.length
-          · have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by
-              simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-            have hi2 : (idx + 2#64).toNat = idx.toNat + 2 := by
-              simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-            have hi1' : (idx + 1).toNat = idx.toNat + 1 := hi1
-            have hi2' : (idx + 2).toNat = idx.toNat + 2 := hi2
+          · have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by have := sz.isLt; bv_omega
+            have hi2 : (idx + 2#64).toNat = idx.toNat + 2 := by have := sz.isLt; bv_omega
             have _ := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 1#64)
               (by rw [hi1]; omega) (by omega)
             have _ := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 2#64)
@@ -210,55 +191,33 @@ public theorem r2b_utf8_decode_cp_wp (Γ : Env) :
             simp only [h1, hb0, hb3, hlt2, ↓reduceIte] at hQ
             r2b_steps
             all_goals first
-              | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 128#64 = 0#64) |> hc1)
-              | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 224#64 = 192#64) |> hc2)
-              | (exfalso; exact (by assumption : ¬ BitVec.setWidth 64 _ &&& 240#64 = 224#64) hc3)
-              | (exfalso; first
-                  | (have hc : ¬ (2#64).toNat < (sz - idx).toNat := by assumption
-                     rw [hsub] at hc; change ¬ 2 < sz.toNat - idx.toNat at hc; omega)
-                  | (have hc : ¬ BitVec.toNat (2 : BitVec 64) <
-                         (2 ^ 64 - idx.toNat + sz.toNat) % 2 ^ 64 := by assumption
-                     rw [hsubRaw] at hc; change ¬ 2 < sz.toNat - idx.toNat at hc; omega))
               | (refine Eq.mp (congrArg (fun v => Q (v, ()) _) ?_) hQ
-                 simp only [hi1', hi2']
+                 simp only [show (idx + 1).toNat = idx.toNat + 1 from hi1,
+                   show (idx + 2).toNat = idx.toNat + 2 from hi2]
                  have hdec := bv8_decode3_eq bs[idx.toNat] bs[idx.toNat + 1] bs[idx.toNat + 2]
                    (sh12 := BitVec.signExtend 64 12#32) (sh6 := BitVec.signExtend 64 6#32)
-                   (m0 := 15#64) (m1 := 63#64) (m2 := 63#64)
-                   (by decide) (by decide) (by decide) (by decide) (by decide)
+                   (m0 := 15#64) (m1 := 63#64) (m2 := 63#64) rfl rfl rfl rfl rfl
                  first
                    | exact hdec.symm
                    | (rw [← BitVec.or_assoc]; exact hdec.symm)
                    | (rw [BitVec.or_assoc]; exact hdec.symm))
+              | cp_dead hsubRaw
           · simp only [h1, hb0, hb3, hlt2, ↓reduceIte] at hQ
             r2b_steps
             all_goals first
-              | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 128#64 = 0#64) |> hc1)
-              | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 224#64 = 192#64) |> hc2)
-              | (exfalso; exact (by assumption : ¬ BitVec.setWidth 64 _ &&& 240#64 = 224#64) hc3)
-              | (exfalso; first
-                  | (have hc : (2#64).toNat < (sz - idx).toNat := by assumption
-                     rw [hsub] at hc; change 2 < sz.toNat - idx.toNat at hc; omega)
-                  | (have hc : BitVec.toNat (2 : BitVec 64) <
-                         (2 ^ 64 - idx.toNat + sz.toNat) % 2 ^ 64 := by assumption
-                     rw [hsubRaw] at hc; change 2 < sz.toNat - idx.toNat at hc; omega))
               | exact hQ
+              | cp_dead hsubRaw
         · have hc3 :
               (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 240#64) ≠ 224#64 :=
-            fun heq => hb3 (by simpa [bv8_zext_mask_eq] using congrArg BitVec.toNat heq)
+            fun heq => hb3 ((bv8_zext_mask_iff _ _ _).mp heq)
           by_cases hb4 : (bs[idx.toNat].toNat &&& 0xf8) = 0xf0
           · have hc4 :
                 (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 248#64) = 240#64 :=
-              BitVec.eq_of_toNat_eq (by rw [bv8_zext_mask_eq]; exact hb4)
+              (bv8_zext_mask_iff _ _ _).mpr hb4
             by_cases hlt3 : idx.toNat + 3 < bs.length
-            · have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by
-                simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-              have hi2 : (idx + 2#64).toNat = idx.toNat + 2 := by
-                simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-              have hi3 : (idx + 3#64).toNat = idx.toNat + 3 := by
-                simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-              have hi1' : (idx + 1).toNat = idx.toNat + 1 := hi1
-              have hi2' : (idx + 2).toNat = idx.toNat + 2 := hi2
-              have hi3' : (idx + 3).toNat = idx.toNat + 3 := hi3
+            · have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by have := sz.isLt; bv_omega
+              have hi2 : (idx + 2#64).toNat = idx.toNat + 2 := by have := sz.isLt; bv_omega
+              have hi3 : (idx + 3#64).toNat = idx.toNat + 3 := by have := sz.isLt; bv_omega
               have _ := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 1#64)
                 (by rw [hi1]; omega) (by omega)
               have _ := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 2#64)
@@ -271,52 +230,27 @@ public theorem r2b_utf8_decode_cp_wp (Γ : Env) :
               simp only [h1, hb0, hb3, hb4, hlt3, ↓reduceIte] at hQ
               r2b_steps
               all_goals first
-                | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 128#64 = 0#64) |> hc1)
-                | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 224#64 = 192#64) |> hc2)
-                | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 240#64 = 224#64) |> hc3)
-                | (exfalso
-                   exact (by assumption : ¬ BitVec.setWidth 64 _ &&& 248#64 = 240#64) hc4)
-                | (exfalso; first
-                    | (have hc : ¬ (3#64).toNat < (sz - idx).toNat := by assumption
-                       rw [hsub] at hc; change ¬ 3 < sz.toNat - idx.toNat at hc; omega)
-                    | (have hc : ¬ BitVec.toNat (3 : BitVec 64) <
-                           (2 ^ 64 - idx.toNat + sz.toNat) % 2 ^ 64 := by assumption
-                       rw [hsubRaw] at hc; change ¬ 3 < sz.toNat - idx.toNat at hc; omega))
                 | (refine Eq.mp (congrArg (fun v => Q (v, ()) _) ?_) hQ
-                   simp only [hi1', hi2', hi3']
-                   have hdec := bv8_decode4_eq bs[idx.toNat] bs[idx.toNat + 1]
-                     bs[idx.toNat + 2] bs[idx.toNat + 3]
+                   simp only [show (idx + 1).toNat = idx.toNat + 1 from hi1,
+                     show (idx + 2).toNat = idx.toNat + 2 from hi2,
+                     show (idx + 3).toNat = idx.toNat + 3 from hi3]
+                   exact (bv8_decode4_eq _ _ _ _
                      (sh18 := BitVec.signExtend 64 18#32) (sh12 := BitVec.signExtend 64 12#32)
-                     (sh6 := BitVec.signExtend 64 6#32)
-                     (m0 := 7#64) (m1 := 63#64) (m2 := 63#64) (m3 := 63#64)
-                     (by decide) (by decide) (by decide) (by decide)
-                     (by decide) (by decide) (by decide)
-                   exact hdec.symm)
+                     (sh6 := BitVec.signExtend 64 6#32) (m0 := 7#64) (m1 := 63#64)
+                     (m2 := 63#64) (m3 := 63#64) rfl rfl rfl rfl rfl rfl rfl).symm)
+                | cp_dead hsubRaw
             · simp only [h1, hb0, hb3, hb4, hlt3, ↓reduceIte] at hQ
               r2b_steps
               all_goals first
-                | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 128#64 = 0#64) |> hc1)
-                | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 224#64 = 192#64) |> hc2)
-                | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 240#64 = 224#64) |> hc3)
-                | (exfalso
-                   exact (by assumption : ¬ BitVec.setWidth 64 _ &&& 248#64 = 240#64) hc4)
-                | (exfalso; first
-                    | (have hc : (3#64).toNat < (sz - idx).toNat := by assumption
-                       rw [hsub] at hc; change 3 < sz.toNat - idx.toNat at hc; omega)
-                    | (have hc : BitVec.toNat (3 : BitVec 64) <
-                           (2 ^ 64 - idx.toNat + sz.toNat) % 2 ^ 64 := by assumption
-                       rw [hsubRaw] at hc; change 3 < sz.toNat - idx.toNat at hc; omega))
                 | exact hQ
+                | cp_dead hsubRaw
           · have hc4 :
                 (BitVec.setWidth 64 (BitVec.ofNat 8 bs[idx.toNat].toNat) &&& 248#64) ≠ 240#64 :=
-              fun heq => hb4 (by simpa [bv8_zext_mask_eq] using congrArg BitVec.toNat heq)
+              fun heq => hb4 ((bv8_zext_mask_iff _ _ _).mp heq)
             simp only [h1, hb0, hb3, hb4, ↓reduceIte] at hQ
             r2b_steps
             all_goals first
-              | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 128#64 = 0#64) |> hc1)
-              | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 224#64 = 192#64) |> hc2)
-              | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 240#64 = 224#64) |> hc3)
-              | (exfalso; exact (by assumption : BitVec.setWidth 64 _ &&& 248#64 = 240#64) |> hc4)
               | exact hQ
+              | cp_dead hsubRaw
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings

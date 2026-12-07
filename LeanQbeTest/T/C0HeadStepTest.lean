@@ -4,7 +4,8 @@ import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Examples.Kissat.PlainPropLemmas1
 import LeanQbe.T.Examples.Kissat.PlainReduceLemmas1
-import LeanQbe.T.Examples.LratBytesDimacsLemmas
+import LeanQbe.T.Examples.LratBytes
+import LeanQbe.T.Examples.Dimacs.RoundTrip
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.C0StepAttr
 
@@ -38,7 +39,6 @@ namespace LeanQbeTest.T.C0HeadStepTest
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0Step LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Kissat LeanQbe.T.Examples.Kissat.Plain
-open Kraken.Bedrock2.Test
 
 /-! ## 1. Two-Level `(footprintHead, AddrKey)` Indexing Verification -/
 

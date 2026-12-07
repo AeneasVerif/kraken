@@ -12,6 +12,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -109,8 +110,8 @@ public theorem lcnf_ffi_ba_of_bytes_wp (Γ : Env)
                 refine hPost p st' m5 hp0 hp8 hpr hremLe hremLo hbaCan ?_
                 framecalc [← fc_mkBaObj, -FC.cell64_eq_bytes, -FC.region_open]
         · ftactic =>
-            have hlen0 : len.toNat = 0 := by have hc0 : (0 : BitVec 64).toNat = 0 := rfl; omega
-            have hlenz : len = 0#64 := BitVec.eq_of_toNat_eq hlen0
+            have hlen0 : len.toNat = 0 := by bv_omega
+            have hlenz : len = 0#64 := by bv_omega
             have hnil : srcData = [] := List.eq_nil_of_length_eq_zero (by omega)
             subst hnil
             refine hPost p st' _ hp0 hp8 hpr hremLe hremLo hbaCan ?_

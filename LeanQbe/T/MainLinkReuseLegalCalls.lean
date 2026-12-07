@@ -57,10 +57,24 @@ private theorem emitMaskToN_callsOk {n w : Nat} {x : UArg (.bits w)}
     (emitMaskToN n w x k).callsOk allowed exits := by
   unfold emitMaskToN; solve_calls_cps hk
 
+private theorem emitCountModMul_callsOk {w n : Nat} {x : UArg (.bits w)}
+    {k : UArg (.bits w) → UExpr rs} (hk : ∀ r, (k r).callsOk allowed exits) :
+    (emitCountModMul w n x k).callsOk allowed exits := by
+  unfold emitCountModMul; solve_calls_cps hk
+
 private theorem emitCountMod_callsOk {n w : Nat} {c : UArg (.bits w)}
     {k : UArg (.bits w) → UExpr rs} (hk : ∀ r, (k r).callsOk allowed exits) :
     (emitCountMod n w c k).callsOk allowed exits := by
-  unfold emitCountMod; solve_calls_cps hk
+  unfold emitCountMod
+  cases c with
+  | imm _ => exact hk _
+  | var _ =>
+    repeat (first
+      | exact hk _
+      | exact emitCountModMul_callsOk (fun _ => hk _)
+      | exact emitCountModMul_callsOk hk
+      | dsimp only [Expr.callsOk]
+      | split)
 
 private theorem emitBoolCmp_callsOk {o : CmpOp} {a b : UArg .bool}
     {k : UArg .bool → UExpr rs} (hk : ∀ r, (k r).callsOk allowed exits) :
@@ -1092,8 +1106,8 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
     exact legalBswapTree_callsOk target t _ _ fun _ => hk _
   | clz n | cls n | rbit n | ctz n | popcnt n =>
     dsimp only [legalOp]; solve_op_cps hk
-  | udiv n | urem n | sdiv n | srem n | udiv0 n | sdiv0 n =>
-    dsimp only [legalOp]; solve_op_cps hk
+  | udiv n | urem n | sdiv n | srem n | udiv0 n | sdiv0 n | urem0 n | srem0 n =>
+    dsimp only [legalOp, legalOpUDiv0Rem0, legalOpSDiv0Rem0]; solve_op_cps hk
   | addc n | subb n | umulw n | smulw n =>
     dsimp only [legalOp]; solve_op_cps hk
   | fneg _ | fabs _ | fsqrt _ =>

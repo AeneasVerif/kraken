@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,22 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parents[2]
 FALLBACK_BIN_ROOT = Path(os.environ.get("KISA_BIN_ROOT") or ROOT).resolve()
+LLVM_CROSSTOOL_BIN = Path(
+    "/google/src/head/depot/google3/third_party/crosstool/v18/stable/installs/llvm/bin"
+)
+
+
+def find_tool(names: Sequence[str]) -> Optional[str]:
+    """Locate a tool on PATH or in the google3 crosstool LLVM bin directory."""
+    for name in names:
+        hit = shutil.which(name)
+        if hit:
+            return hit
+        if LLVM_CROSSTOOL_BIN.is_dir():
+            cand = LLVM_CROSSTOOL_BIN / name
+            if cand.is_file() and os.access(cand, os.X_OK):
+                return str(cand)
+    return None
 
 CANARY_SEQS: Dict[str, List[str]] = {
     "x64": ["movq $5, %rax"],

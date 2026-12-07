@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Amd64.IselZeroLemmas
+import LeanQbe.T.IselStepAttr
 
 /-!
 # x64 Scalar `GprTarget` Proofs — Part 5
@@ -1562,25 +1563,14 @@ theorem x64Gpr_storeScr_noLab {scr : List (Reg64 × BitVec 64)} {t : Ty}
     {clob : FlagMask} {scrOut : List (Reg64 × BitVec 64)}
     (h : x64StoreScr scr t pa a = some (c, clob, scrOut)) :
     ∀ l, Kraken.Directive.label l ∉ c := by
-  unfold x64StoreScr at h
-  split at h <;> try contradiction
-  dsimp only at h
-  split at h
-  · simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _, _⟩;
-    exact emitClean_noLab _
-  · split at h <;> simp only [Option.some.injEq, Prod.mk.injEq] at h <;>
-      rcases h with ⟨rfl, _, _⟩ <;> exact emitClean_noLab _
-  · rcases Option.map_eq_some_iff.mp h with ⟨_, _, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, _, _⟩; exact emitClean_noLab _
+  unfold x64StoreScr at h; nolab_auto h
 
 theorem x64Gpr_loadScr_noLab {scr : List (Reg64 × BitVec 64)} {t : Ty} {rd : Reg64}
     {a : AddrArg Reg64} {c : List Directive} {clob : FlagMask}
     {scrOut : List (Reg64 × BitVec 64)}
     (h : x64LoadScr scr t rd a = some (c, clob, scrOut)) :
     ∀ l, Kraken.Directive.label l ∉ c := by
-  unfold x64LoadScr at h
-  rcases Option.map_eq_some_iff.mp h with ⟨_, _, hmk⟩
-  simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, _, _⟩; exact emitClean_noLab _
+  unfold x64LoadScr at h; nolab_auto h
 
 theorem x64Gpr_opScr_noLab {scr : List (Reg64 × BitVec 64)} {sig rs : List Ty}
     {code : OpCode sig rs} {pas : Tup (PArg Reg64 RegMm CondCode) sig}
@@ -1588,15 +1578,7 @@ theorem x64Gpr_opScr_noLab {scr : List (Reg64 × BitVec 64)} {sig rs : List Ty}
     {c : List Directive} {clob : FlagMask} {scrOut : List (Reg64 × BitVec 64)}
     (h : x64OpScr scr code pas dsts vh = some (c, clob, scrOut)) :
     ∀ l, Kraken.Directive.label l ∉ c := by
-  unfold x64OpScr at h
-  split at h
-  all_goals first
-    | (rcases Option.map_eq_some_iff.mp h with ⟨_, _, hmk⟩
-       simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, _, _⟩; exact emitClean_noLab _)
-    | (rcases Option.map_eq_some_iff.mp h with ⟨⟨c0, cl0⟩, h0, hmk⟩
-       simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, _, _⟩
-       dsimp only [x64Op] at h0
-       exact emitCleanPair_noLab h0)
+  unfold x64OpScr at h; nolab_auto h
 
 theorem x64Gpr_opAddrScr_noLab {scr : List (Reg64 × BitVec 64)} {sa : Option (ScrAddr Reg64)}
     {sig rs : List Ty} {code : OpCode sig rs} {pas : Tup (PArg Reg64 RegMm CondCode) sig}
@@ -1606,7 +1588,7 @@ theorem x64Gpr_opAddrScr_noLab {scr : List (Reg64 × BitVec 64)} {sa : Option (S
     (h : x64OpAddrScr scr sa code pas dsts vh = some (c, clob, scrOut, saOut)) :
     ∀ l, Kraken.Directive.label l ∉ c := by
   unfold x64OpAddrScr at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨c0, cl0, s0⟩, h0, hmk⟩
+  rcases Option.map_eq_some_iff.mp h with ⟨⟨_, _, _⟩, h0, hmk⟩
   simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, _, _, _⟩
   exact x64Gpr_opScr_noLab h0
 
@@ -1616,10 +1598,7 @@ theorem x64Gpr_cmpMemAddrScr_noLab {scr : List (Reg64 × BitVec 64)} {sa : Optio
     {scrOut : List (Reg64 × BitVec 64)} {saOut : Option (ScrAddr Reg64)}
     (h : x64CmpMemAddrScr scr sa co n a pb pd = some (c, clob, scrOut, saOut)) :
     ∀ l, Kraken.Directive.label l ∉ c := by
-  unfold x64CmpMemAddrScr at h
-  split at h <;> try contradiction
-  rcases Option.map_eq_some_iff.mp h with ⟨_, _, hmk⟩
-  simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, _, _, _⟩; exact emitClean_noLab _
+  unfold x64CmpMemAddrScr at h; nolab_auto h
 
 private theorem x64Gpr_testMemZextIdx_core {h : x64Mach.Host} {k n : Nat} {neg : Bool}
     {rb ri : Reg64} {sc : AddrScale} {disp : Int64}

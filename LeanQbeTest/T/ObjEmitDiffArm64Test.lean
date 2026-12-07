@@ -2,7 +2,6 @@ module
 
 import Lean
 import LeanQbe.T.Asm.Elf64
-import LeanQbe.T.Asm.Ar
 import LeanQbe.T.Arm64.AsmV2.ElfLower
 import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
@@ -12,7 +11,6 @@ import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Examples.Kissat.Plain
 meta import Lean
 meta import LeanQbe.T.Asm.Elf64
-meta import LeanQbe.T.Asm.Ar
 meta import LeanQbe.T.Arm64.AsmV2.ElfLower
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.PrintAlign
@@ -31,7 +29,6 @@ Verifies Gate G-L0 on AArch64:
    - `STT_FUNC` (`FUNC`), computed `st_size`, `STV_HIDDEN` for non-entry globals, `.note.GNU-stack`,
      and `$x`/`$d` mapping symbols
    - Byte-exact `.text` vs `aarch64-linux-gnu-as` (GAS 2.47)
-   - `Ar.writeSingleObjAr` byte-for-byte parity vs `llvm-ar rcs`
    - Cross-link + `qemu-aarch64` execution (`lrat_bytes`, `callinc`)
    - Emission timing comparison vs `toAsmAligned` + `aarch64-linux-gnu-as`
 -/
@@ -93,16 +90,10 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
     throwError "{stem}: expected 0 relocs, got {lm.relocs.length}"
   if text.size != lm.blob.poolStart + 8 * lm.blob.poolEntries.length then
     throwError "{stem}: blob.bytes size mismatch"
-  let arBytes := writeSingleObjAr s!"{stem}.o" elf globals
   let objPath := dir / s!"{stem}.o"
-  let arPath := dir / s!"lib{stem}_pure.a"
   let llvmArPath := dir / s!"lib{stem}_llvm.a"
   IO.FS.writeBinFile objPath elf
-  IO.FS.writeBinFile arPath arBytes
   let _ ← runCmd ["llvm-ar", "rcs", llvmArPath.toString, objPath.toString]
-  let llvmArBytes ← IO.FS.readBinFile llvmArPath
-  if arBytes != llvmArBytes then
-    throwError "{stem}: pure Ar mismatch vs llvm-ar rcs ({arBytes.size} vs {llvmArBytes.size})"
   let relOut ← runCmd ["readelf", "-rW", objPath.toString]
   if expectZeroRelocs && !hasSubstr relOut "no relocations" then
     throwError "{stem}: expected 0 ELF relocs, got:\n{relOut}"
@@ -173,13 +164,13 @@ run_meta do
       let inl := (Module.optInline { fns := fs }).fns
       let (sz, _, _) ← checkClosedModule outDir nm inl entries true zeroRel
       suiteBytes := suiteBytes + sz
-    linkAndRunQemu outDir "test/lrat_bytes_main.c" (outDir / "liblrat_pure.a")
+    linkAndRunQemu outDir "test/lrat_bytes_main.c" (outDir / "liblrat_llvm.a")
       "lrat_run" ""
-    linkAndRunQemu outDir "test/callinc_main.c" (outDir / "libcallinc_pure.a")
+    linkAndRunQemu outDir "test/callinc_main.c" (outDir / "libcallinc_llvm.a")
       "callinc_run" "callinc(40, 1) = 42 ok"
     IO.println (s!"OK (ObjEmitDiffArm64Test): lrat={lratB}B ({lratOur}ms vs {lratRef}ms), " ++
       s!"plain={plainB}B ({plainOur}ms vs {plainRef}ms), " ++
-      s!"{suites.length} progs ({suiteBytes}B), 0 relocs, GAS+llvm-ar exact, qemu PASS")
+      s!"{suites.length} progs ({suiteBytes}B), 0 relocs, GAS exact, qemu PASS")
   finally
     try IO.FS.removeDirAll outDir catch _ => pure ()
 

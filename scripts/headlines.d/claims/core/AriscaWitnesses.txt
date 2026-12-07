@@ -1,0 +1,4 @@
+# Headline claims for LeanQbe.Claims.Core.AriscaWitnesses
+LeanQbe.Claims.Core.AriscaWitnesses LeanQbe.Claims.Core.AriscaWitnesses.u_array_4_mul
+LeanQbe.Claims.Core.AriscaWitnesses LeanQbe.Claims.Core.AriscaWitnesses.s_booth_8_flip_mul
+LeanQbe.Claims.Core.AriscaWitnesses LeanQbe.Claims.Core.AriscaWitnesses.u_array_4_drop_rejected

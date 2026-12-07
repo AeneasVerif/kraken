@@ -407,10 +407,8 @@ def validateRotPlanWithFlat {rs : List Ty} (allowHdr : Bool) :
         let inLD' := inLD + 1
         let inLE_T := inLE.insert inLD ⟨ts, true⟩
         let inLE_F := inLE.insert inLD ⟨ts, false⟩
-        let (sh, armT, armE, _) ← validateHdrFlat hdr b nv0 inLD' inLE_T
-        let (shF, armTF, armEF, _) ← validateHdrFlat hdr b nv0 inLD' inLE_F
-        let _ := shF
-        let armCont := if dir then armT else armE
+        let (sh, armTF, armEF, _) ← validateHdrFlat hdr b nv0 inLD' inLE_F
+        let armCont := if dir then armTF else armEF
         let armExit := if dir then armEF else armTF
         let isPart := isPartialMasks hdr contMasks
         let sc ← validateRotPlanWithFlat (allowHdr || isPart) contP armCont
@@ -447,10 +445,8 @@ def validateRotPlanWithFlat {rs : List Ty} (allowHdr : Bool) :
           (nv0 + tsJoin.length) inLD_b inLE_DF
         if !checkDeadMask nv sj ts joinMask then none
         else do
-          let (sh, armT, armE, _) ← validateHdrFlat hdr hdrBody nv0 inLD_b inLE_JT
-          let (shF, armTF, armEF, _) ← validateHdrFlat hdr hdrBody nv0 inLD_b inLE_JF
-          let _ := shF
-          let armCont := if dir then armT else armE
+          let (sh, armTF, armEF, _) ← validateHdrFlat hdr hdrBody nv0 inLD_b inLE_JF
+          let armCont := if dir then armTF else armEF
           let armExit := if dir then armEF else armTF
           let isPart := isPartialMasks hdr contMasks
           let sc ← validateRotPlanWithFlat (allowHdr || isPart) contP armCont

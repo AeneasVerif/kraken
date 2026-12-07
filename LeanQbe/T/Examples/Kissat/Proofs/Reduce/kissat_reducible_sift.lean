@@ -8,10 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reducible_sift
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reducible_less
 public import LeanQbe.T.Examples.Kissat.Src.Reduce
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -25,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Reduce
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Src.Reduce
 
@@ -89,7 +86,9 @@ public theorem kissat_reducible_sift_wp (Γ : Env)
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    c0_hcall hLess
+                    refine wp_call_of_spec _ _ ?_
+                    dsimp only [LeanQbe.T.vals, Arg.val]
+                    apply hLess
                     refine ⟨ar, array (t := i32) rrp rr1 ⋆ R,
                       by simpa only [hidx_div] using href_idx,
                       by simpa only [hbest_div] using href_best,
@@ -136,7 +135,9 @@ public theorem kissat_reducible_sift_wp (Γ : Env)
                           ((idx <<< (1 : Nat) + 1#64 + 1#64) * 4#64).toNat / 4 =
                             (ch1 + 1#64).toNat := by
                         dsimp only [ch1]; bv_omega
-                      c0_hcall hLess
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [LeanQbe.T.vals, Arg.val]
+                      apply hLess
                       refine ⟨ar, array (t := i32) rrp rr1 ⋆ R,
                         by simpa only [hch2_div] using href_ch2,
                         by simpa only [hch1_div] using href_ch1,

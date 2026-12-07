@@ -10,6 +10,7 @@ package bv_decide_qbe where
   restoreAllArtifacts := true
 
 require LeanQbe from ".."
+require leanqbe_attest from "../attest"
 
 lean_lib EmitCommon where
   srcDir := "c"
@@ -28,49 +29,23 @@ private def fetchModuleTransTrace (ctx : String) (modName : Lean.Name) : FetchM 
     addTrace info.allArtsTrace
     addTrace info.allTransTrace
 
-private def buildPureAr (pkg : Package) (libFile : FilePath)
-    (members : Array (String × Job FilePath)) : FetchM (Job FilePath) := do
-  let arModJob ← fetchModuleTransTrace "buildPureAr" `LeanQbe.T.Asm.Ar
-  let scriptJob ← inputTextFile (pkg.dir / "c" / "pack_ar.lean")
-  let objJobs := members.map Prod.snd
-  let names := members.map Prod.fst
-  let depJob := arModJob.zipWith (fun _ p => p) (Job.collectArray (#[scriptJob] ++ objJobs))
-  depJob.mapM fun paths => do
-    addPlatformTrace
-    addPureTrace names "ar_members"
-    let objPaths := paths.extract 1 paths.size
-    let art ← buildArtifactUnlessUpToDate libFile (build := do
-      let lean ← getLeanInstall
-      let leanPath ← getAugmentedLeanPath
-      createParentDirs libFile
-      let mut args : Array String :=
-        #["--run", (pkg.dir / "c" / "pack_ar.lean").toString, libFile.toString]
-      for i in [:names.size] do
-        args := args.push s!"{names[i]!}={objPaths[i]!}"
-      proc {
-        cmd := lean.lean.toString
-        args := args
-        env := #[("LEAN_PATH", leanPath.toString)]
-      }) (ext := "a") (restore := true)
-    return art.path
+private def archCoreMods (arch : String) (dataMod : String) : Array Lean.Name :=
+  let archSeg := if arch == "arm64" then "Arm64" else "Amd64"
+  #[ (dataMod.replace "{ARCH}" archSeg).toName
+   , s!"LeanQbe.T.{archSeg}.Isa".toName
+   , s!"LeanQbe.T.{archSeg}.AsmV2.ElfLower".toName ]
 
-target kissat_obj (pkg : NPackage __name__) : FilePath := do
+private def emitObjTarget (pkg : NPackage __name__) (ctx targetName outName : String)
+    (baseMods : Array Lean.Name) (archDataMod : String) : FetchM (Job FilePath) := do
   let arch := hostArch
-  let needMods : Array Lean.Name :=
-    #[ `LeanQbe.T.Main, `EmitCommon ] ++ if arch == "arm64" then
-       #[ `LeanQbe.T.Examples.Bitblast.Build.Arm64.KEmitData
-        , `LeanQbe.T.Arm64.Isa
-        , `LeanQbe.T.Arm64.AsmV2.ElfLower ]
-     else
-       #[ `LeanQbe.T.Examples.Bitblast.Build.Amd64.KEmitData
-        , `LeanQbe.T.Amd64.Isa
-        , `LeanQbe.T.Amd64.AsmV2.ElfLower ]
-  let modJobs ← needMods.mapM (fetchModuleTransTrace "kissat_obj")
-  let scriptJob ← inputTextFile (pkg.dir / "c" / "emit_obj.lean")
-  let archScriptJob ← inputTextFile (pkg.dir / "c" / s!"emit_obj_{arch}.lean")
+  let scriptName := if arch == "arm64" then "EmitArm64.lean" else "EmitX64.lean"
+  let needMods := baseMods ++ archCoreMods arch archDataMod
+  let modJobs ← needMods.mapM (fetchModuleTransTrace ctx)
+  let commonJob ← inputTextFile (pkg.dir / "c" / "EmitCommon.lean")
+  let scriptJob ← inputTextFile (pkg.dir / "c" / scriptName)
   let depJob := (Job.mixArray modJobs).zipWith (fun _ _ => ())
-    (Job.mixArray #[scriptJob, archScriptJob])
-  let outFile := pkg.buildDir / "c" / "kissat_solver.o"
+    (Job.mixArray #[commonJob, scriptJob])
+  let outFile := pkg.buildDir / "c" / outName
   depJob.mapM fun _ => do
     addPlatformTrace
     addPureTrace arch "arch"
@@ -81,54 +56,33 @@ target kissat_obj (pkg : NPackage __name__) : FilePath := do
       proc {
         cmd := lean.lean.toString
         args := #[ "--run"
-                 , (pkg.dir / "c" / "emit_obj.lean").toString
-                 , "--arch", arch
-                 , "--dir", (pkg.dir / "c").toString
+                 , (pkg.dir / "c" / scriptName).toString
+                 , "--target", targetName
+                 , "--mode", "obj"
                  , outFile.toString ]
         env := #[("LEAN_PATH", leanPath.toString)]
       }) (ext := "o") (restore := true)
     return art.path
 
+target kissat_obj (pkg : NPackage __name__) : FilePath :=
+  emitObjTarget pkg "kissat_obj" "kissat" "kissat_solver.o"
+    #[`LeanQbe.T.Main, `EmitCommon]
+    "LeanQbe.T.Examples.Bitblast.Build.{ARCH}.KEmitData"
+
 target libkissat_qbe_static (pkg : NPackage __name__) : FilePath := do
   let objJob ← kissat_obj.fetch
   let libFile := pkg.sharedLibDir / nameToStaticLib "kissat_qbe"
-  buildPureAr pkg.toPackage libFile #[("kissat_solver.o", objJob)]
+  buildStaticLib libFile #[objJob]
 
 target libkissat_qbe : Dynlib := do
   let staticJob ← libkissat_qbe_static.fetch
   let dynJob ← buildLeanSharedLibOfStatic staticJob
   dynJob.mapM fun path => return { path, name := "kissat_qbe" }
 
-target arisca_obj (pkg : NPackage __name__) : FilePath := do
-  let arch := hostArch
-  let needMods : Array Lean.Name :=
-    #[ `LeanQbe.T.Main, `LeanQbe.T.Examples.Arisca.WasmFull.Module, `EmitCommon ] ++
-      if arch == "arm64" then
-      #[ `LeanQbe.T.Examples.Bitblast.Build.Arm64.AEmitData
-       , `LeanQbe.T.Arm64.Isa
-       , `LeanQbe.T.Arm64.AsmV2.ElfLower ]
-    else
-      #[ `LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData
-       , `LeanQbe.T.Amd64.Isa
-       , `LeanQbe.T.Amd64.AsmV2.ElfLower ]
-  let modJobs ← needMods.mapM (fetchModuleTransTrace "arisca_obj")
-  let scriptJob ← inputTextFile (pkg.dir / "c" / "emit_arisca_obj.lean")
-  let archScriptJob ← inputTextFile (pkg.dir / "c" / s!"emit_arisca_obj_{arch}.lean")
-  let depJob := (Job.mixArray modJobs).zipWith (fun _ _ => ())
-    (Job.mixArray #[scriptJob, archScriptJob])
-  let outFile := pkg.buildDir / "c" / "arisca_host.o"
-  depJob.mapM fun _ => do
-    addPlatformTrace
-    addPureTrace arch "arch"
-    let art ← buildArtifactUnlessUpToDate outFile (build := do
-      let lean ← getLeanInstall; let leanPath ← getAugmentedLeanPath; createParentDirs outFile
-      proc {
-        cmd := lean.lean.toString
-        args := #[ "--run", (pkg.dir / "c" / "emit_arisca_obj.lean").toString,
-                   "--arch", arch, "--dir", (pkg.dir / "c").toString, outFile.toString ]
-        env := #[("LEAN_PATH", leanPath.toString)]
-      }) (ext := "o") (restore := true)
-    return art.path
+target arisca_obj (pkg : NPackage __name__) : FilePath :=
+  emitObjTarget pkg "arisca_obj" "arisca" "arisca_host.o"
+    #[`LeanQbe.T.Main, `LeanQbe.T.Examples.Arisca.WasmFull.Module, `EmitCommon]
+    "LeanQbe.T.Examples.Bitblast.Build.{ARCH}.AEmitData"
 
 private def wasmGuestRelFiles : Array FilePath := #[
   "build_wasm.py",
@@ -137,7 +91,9 @@ private def wasmGuestRelFiles : Array FilePath := #[
   "src" / "io.hpp",
   "src" / "poly.cpp", "src" / "poly.hpp",
   "src" / "reduce.cpp", "src" / "reduce.hpp",
+  "src" / "reduce_driver.hpp",
   "src" / "safe_annotations.hpp",
+  "src" / "solve_driver.cpp",
   "wasm_shim" / "freestanding_stl.hpp", "wasm_shim" / "wasm_entry.cpp",
   "wasm_shim" / "include" / "algorithm", "wasm_shim" / "include" / "array",
   "wasm_shim" / "include" / "cstddef", "wasm_shim" / "include" / "cstdint",
@@ -164,43 +120,17 @@ target arisca_guest_wasm (pkg : NPackage __name__) : FilePath := do
       }) (ext := "wasm") (restore := true)
     return art.path
 
-target arisca_guest_obj (pkg : NPackage __name__) : FilePath := do
-  let arch := hostArch
-  let needMods : Array Lean.Name :=
-    #[ `LeanQbe.T.Driver, `LeanQbe.T.TopoSort, `LeanQbe.T.Wasm.Pipeline, `EmitCommon ] ++
-      if arch == "arm64" then
-      #[ `LeanQbe.T.Arm64.Isa
-       , `LeanQbe.T.Arm64.AsmV2.ElfLower ]
-    else
-      #[ `LeanQbe.T.Amd64.Isa
-       , `LeanQbe.T.Amd64.AsmV2.ElfLower ]
-  let modJobs ← needMods.mapM (fetchModuleTransTrace "arisca_guest_obj")
-  let wasmJob ← arisca_guest_wasm.fetch
-  let scriptJob ← inputTextFile (pkg.dir / "c" / "emit_arisca_guest_obj.lean")
-  let archScriptJob ← inputTextFile (pkg.dir / "c" / s!"emit_arisca_guest_obj_{arch}.lean")
-  let depJob := (Job.mixArray modJobs).zipWith (fun _ p => p)
-    (Job.collectArray #[wasmJob, scriptJob, archScriptJob])
-  let outFile := pkg.buildDir / "c" / "arisca_guest.o"
-  depJob.mapM fun paths => do
-    addPlatformTrace
-    addPureTrace arch "arch"
-    let wasmPath := paths[0]!
-    let art ← buildArtifactUnlessUpToDate outFile (build := do
-      let lean ← getLeanInstall; let leanPath ← getAugmentedLeanPath; createParentDirs outFile
-      proc {
-        cmd := lean.lean.toString
-        args := #[ "--run", (pkg.dir / "c" / "emit_arisca_guest_obj.lean").toString,
-                   "--arch", arch, "--dir", (pkg.dir / "c").toString,
-                   "--wasm", wasmPath.toString, outFile.toString ]
-        env := #[("LEAN_PATH", leanPath.toString)]
-      }) (ext := "o") (restore := true)
-    return art.path
+target arisca_guest_obj (pkg : NPackage __name__) : FilePath :=
+  emitObjTarget pkg "arisca_guest_obj" "arisca_guest" "arisca_guest.o"
+    #[ `LeanQbe.T.Driver, `LeanQbe.T.TopoSort, `LeanQbe.T.Wasm.Pipeline
+     , `LeanQbe.T.Examples.Arisca.Build.GuestEmit, `EmitCommon ]
+    "LeanQbe.T.Examples.Arisca.Build.Oracle.{ARCH}.WasmGuestHints"
 
 target libarisca_qbe_static (pkg : NPackage __name__) : FilePath := do
   let hostJob ← arisca_obj.fetch
   let guestJob ← arisca_guest_obj.fetch
   let libFile := pkg.sharedLibDir / nameToStaticLib "arisca_qbe"
-  buildPureAr pkg.toPackage libFile #[("arisca_host.o", hostJob), ("arisca_guest.o", guestJob)]
+  buildStaticLib libFile #[hostJob, guestJob]
 
 target libarisca_qbe : Dynlib := do
   let symFlags := if System.Platform.isOSX then #[] else #["-Wl,-Bsymbolic"]
@@ -223,40 +153,15 @@ target bvdq_arisca_shared (pkg : NPackage __name__) : Dynlib := do
     | error "bvdq_arisca_shared: library 'BvDecideQbeArisca' not found"
   lib.shared.fetch
 
-target cec_obj (pkg : NPackage __name__) : FilePath := do
-  let arch := hostArch
-  let needMods : Array Lean.Name :=
-    #[ `EmitCommon ] ++ if arch == "arm64" then
-       #[ `LeanQbe.T.Examples.Cec.Build.Arm64.EmitData
-        , `LeanQbe.T.Arm64.Isa
-        , `LeanQbe.T.Arm64.AsmV2.ElfLower ]
-     else
-       #[ `LeanQbe.T.Examples.Cec.Build.Amd64.EmitData
-        , `LeanQbe.T.Amd64.Isa
-        , `LeanQbe.T.Amd64.AsmV2.ElfLower ]
-  let modJobs ← needMods.mapM (fetchModuleTransTrace "cec_obj")
-  let scriptJob ← inputTextFile (pkg.dir / "c" / "emit_cec_obj.lean")
-  let archScriptJob ← inputTextFile (pkg.dir / "c" / s!"emit_cec_obj_{arch}.lean")
-  let depJob := (Job.mixArray modJobs).zipWith (fun _ _ => ())
-    (Job.mixArray #[scriptJob, archScriptJob])
-  let outFile := pkg.buildDir / "c" / "cec_solver.o"
-  depJob.mapM fun _ => do
-    addPlatformTrace
-    addPureTrace arch "arch"
-    let art ← buildArtifactUnlessUpToDate outFile (build := do
-      let lean ← getLeanInstall; let leanPath ← getAugmentedLeanPath; createParentDirs outFile
-      proc {
-        cmd := lean.lean.toString
-        args := #[ "--run", (pkg.dir / "c" / "emit_cec_obj.lean").toString,
-                   "--arch", arch, "--dir", (pkg.dir / "c").toString, outFile.toString ]
-        env := #[("LEAN_PATH", leanPath.toString)]
-      }) (ext := "o") (restore := true)
-    return art.path
+target cec_obj (pkg : NPackage __name__) : FilePath :=
+  emitObjTarget pkg "cec_obj" "cec" "cec_solver.o"
+    #[`EmitCommon]
+    "LeanQbe.T.Examples.Cec.Build.{ARCH}.EmitData"
 
 target libcec_qbe_static (pkg : NPackage __name__) : FilePath := do
   let objJob ← cec_obj.fetch
   let libFile := pkg.sharedLibDir / nameToStaticLib "cec_qbe"
-  buildPureAr pkg.toPackage libFile #[("cec_solver.o", objJob)]
+  buildStaticLib libFile #[objJob]
 
 target libcec_qbe : Dynlib := do
   let symFlags := if System.Platform.isOSX then #[] else #["-Wl,-Bsymbolic"]
@@ -317,8 +222,16 @@ lean_lib BvDecideQbe where
   roots := #[]
   globs := #[
     `BvDecideQbe,
+    `BvDecideQbe.FastParse,
     `BvDecideQbe.Tactic,
     `BvDecideQbe.FFIProof
+  ]
+
+lean_lib BvDecideQbeAriscaRunExec where
+  roots := #[]
+  globs := #[
+    `BvDecideQbe.AriscaRunExecBridge,
+    `BvDecideQbe.AriscaRunExec
   ]
 
 lean_lib BvDecideQbeTest where

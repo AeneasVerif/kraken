@@ -15,8 +15,6 @@ import LeanQbe.T.Examples.LratBytes.Proofs.Lib.PropState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
 import Kraken.SeparationTactics
 import Kraken.Separation
-import LeanQbe.T.Logic.C0HeadStep
-meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 meta import LeanQbe.T.Logic.ProofKit
@@ -37,7 +35,6 @@ open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.ProofKit
-open LeanQbe.T.C0HeadStep
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
 

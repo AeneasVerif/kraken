@@ -572,8 +572,8 @@ public theorem cecFdMod_ok : ModuleOk cecFdEnv cecFdMod :=
 public theorem cecFdUnit_externs : cecFdUnit.mod.externs = [] := rfl
 /-- `cecFdUnit` has zero exits. -/
 public theorem cecFdUnit_exits : cecFdUnit.mod.exits = [] := rfl
-/-- Exact fn count (`577`). -/
-public theorem cecFdMod_fns_length : cecFdUnit.mod.fns.length = 577 := by
+/-- Exact fn count (`541`). -/
+public theorem cecFdMod_fns_length : cecFdUnit.mod.fns.length = 541 := by
   simp [cecFdUnit, cecFdMod, Module.link, cecFrontDoorLinkedMod_fns_length, cecFdWrapMod]
 
 /-- Certified interpreter realization of `cecFdUnit` (`0` externs, `<= std3`). -/

@@ -168,10 +168,8 @@ private theorem shard13_eval :
 /-- Certified `USlabRun` witness for `kissat_resume_sparse_nosort` (shard 13, `6361` IR steps). -/
 theorem shard13_run :
     USlabRun kbRawMod "kissat_resume_sparse_nosort" [i64] [i64]
-      shard13Args shard13In shard13Rets shard13Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [])
-    (fnId := 258) ?_ rfl rfl shard13_eval
-  intro _ h; cases h
+      shard13Args shard13In shard13Rets shard13Out :=
+  USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 258) rfl rfl shard13_eval
 
 @[expose] def shard14Args : List Nat :=
   [6584]
@@ -312,10 +310,8 @@ private theorem shard14_eval :
 /-- Certified `USlabRun` witness for `kissat_substitute` (shard 14, `10570` IR steps). -/
 theorem shard14_run :
     USlabRun kbRawMod "kissat_substitute" [i64] [i64]
-      shard14Args shard14In shard14Rets shard14Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [])
-    (fnId := 252) ?_ rfl rfl shard14_eval
-  intro _ h; cases h
+      shard14Args shard14In shard14Rets shard14Out :=
+  USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 252) rfl rfl shard14_eval
 
 end
 

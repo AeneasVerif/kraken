@@ -48,6 +48,16 @@ open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.LratBytes LeanQbe.T.Arm64.Lrat
 public section
 
 section KeyDefinitions
+/-- `armTarget.Defined h l`: label `l` occurs in `h.prog`. -/
+public theorem armTarget_Defined_def (h : Host) (l : Sym) :
+    armTarget.Defined h l ↔
+      ∃ k : Nat, (armTarget.mach.prog h)[k]? = some (armTarget.frame.label l) := Iff.rfl
+
+/-- `lratBytesEnv` resolves `"lrat_check_bytes"` directly to `lratCheckBytesSpec`. -/
+public theorem lratBytesEnv_entry_def :
+    lratBytesEnv "lrat_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] = lratCheckBytesSpec :=
+  rfl
+
 /-- `ValidDimacsCnf`: bounded variable/clause counts and 1-based literals (`encodeDimacs`). -/
 public theorem validDimacsCnf_def (cnf : CNF Nat) :
     ValidDimacsCnf cnf ↔ cnfMaxVar cnf < dimacsBound ∧ cnf.clauses.size < dimacsBound ∧

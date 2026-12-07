@@ -6,9 +6,11 @@
 #   test/run.sh              x64 litmus tests: leanqbe and stock QBE
 #   test/arm64/run.sh        AArch64 litmus tests under qemu: leanqbe-arm64 and stock QBE
 #   test/cpp/run.sh          C++20 PrintCpp differential and trap-default tests
+#   test/c/run.sh            C99 & .h PrintC UBSan/ASan, Rule-A6 trap-default, C++20 ABI tests
 #   tools/lrat/test_lrat_check.sh  lrat_check: unit, command-line and differential tests
 #   bench/run.sh             benchmark table; every row must print the C baseline's result hashes
 #   test/c0/run.sh           C0 frontend layout, C99/C++20 differential & 111 probe tests
+#   test/c0/run_fuzz_ubsan.sh  C0<->C99 strict-UBSan, libFuzzer/cov gate, Kissat V2 & XED checks
 #   test/t_lrat/run.sh       typed-IR LRAT bytes checker C++20 differential & ASan/UBSan tests
 #   test/t_bignum/run.sh     typed-IR bignum x64 + AArch64 native differential tests
 #   test/t_chacha/run.sh     typed-IR ChaCha20 x64 + AArch64 RFC 8439 & differential tests
@@ -17,24 +19,29 @@
 #   test/kissat/test_cli_solver.sh  Kissat CLI binary certification & DIMACS model tests
 #   test/lcnf/run.sh              LeanLCNF impure LCNF -> LeanQbe.T C++/x64/arm64 differential & bench tests
 #   test/bootstrap0/run_stage_c_native.sh  Bootstrap0 Stage C native emission & differential tests
+#   test/cec/run_smoke.sh         CEC v2 hybrid C++20 ASan+UBSan differential smoke tests
+#   test/wasm_spec/run_wast_diff.py  Wasm spec M0 `.wast` V8 differential & OOF tests
 #   test/binary_layout/run.sh     Binary-layout ELF/Mach-O offset certification tests
+#   test/binary_layout/run_arisca_full.sh  Live ARiSCA WasmFull .so layout & ABI verification
+#   test/asm_elf64/verify_x64_m0.py   Verified x64 ELF64 M0 assembler differential tests
+#   test/asm_elf64/verify_arm64_m0.py Verified AArch64 ELF64 M0 assembler differential tests
 #   test/kraken_isa/run.sh        Kraken x64/AArch64 ISA tier-1 & tier-2 validation suite
+#   native/check.sh               native/ + attest/ TCB, W^X & JIT verification suite
+#   bv_decide_qbe/scripts/check.sh  bv_decide_qbe tactic & native .so checks
 #   tools/cec/test_cec_tools.sh   CEC single-miter CLI & tool checks
 #   tools/cec/test_cec_pair_tools.sh  CEC pair-miter CLI & tool checks
 #   tools/cec/test_cec_hybrid_tools.sh  CEC hybrid CLI & tool checks
-#   bv_decide_qbe/scripts/check.sh  bv_decide_qbe tactic & native .so checks
 #   examples/native_cec/check.sh  native_cec example build & verification
 #
-# Runs scripts/check.sh first, then runs the remaining twenty-one scripts (sequentially when
-# ALL_JOBS=1, or up to ALL_JOBS in parallel when ALL_JOBS > 1, each with isolated OUT and
-# shared read-only QBE). Prints one line per script (`PASS` or `FAIL`) and exits 0 iff all
-# twenty-two passed.
+# Runs scripts/check.sh first, then runs the remaining suites (sequentially when ALL_JOBS=1, or up
+# to ALL_JOBS in parallel when ALL_JOBS > 1, each with isolated OUT and shared read-only QBE).
+# Prints one line per suite (`PASS` or `FAIL`) and exits 0 iff all checks and suites passed.
 #
-# There is no timeout here: the twenty-two scripts run their commands under `timeout`. For one bound on
-# the whole run, put all.sh under an outer `timeout`, as with the scripts themselves.
+# There is no timeout here: the individual suites run their commands under `timeout`. For one bound
+# on the whole run, put all.sh under an outer `timeout`, as with the scripts themselves.
 #
 # Environment knobs:
-#   ALL_JOBS=1|4|...   Parallel jobs for the 21 post-check test suites (default: 1).
+#   ALL_JOBS=1|4|...   Parallel jobs for post-check test suites (default: 1).
 #   SKIP_CHECK=1       Skip running scripts/check.sh first (e.g. if caller just ran it).
 #   SKIP_BUILD=1       Forwarded to test scripts (set automatically when check.sh succeeds).
 #   QBE, QBE_SRC, CC_AARCH64, BUILD_TIMEOUT, ...
@@ -55,9 +62,11 @@ TEST_SCRIPTS=(
   test/run.sh
   test/arm64/run.sh
   test/cpp/run.sh
+  test/c/run.sh
   tools/lrat/test_lrat_check.sh
   bench/run.sh
   test/c0/run.sh
+  test/c0/run_fuzz_ubsan.sh
   test/t_lrat/run.sh
   test/t_bignum/run.sh
   test/t_chacha/run.sh
@@ -66,14 +75,31 @@ TEST_SCRIPTS=(
   test/kissat/test_cli_solver.sh
   test/lcnf/run.sh
   test/bootstrap0/run_stage_c_native.sh
+  test/cec/run_smoke.sh
+  "python3 -B test/wasm_spec/run_wast_diff.py"
   test/binary_layout/run.sh
+  test/binary_layout/run_arisca_full.sh
+  "python3 -B test/asm_elf64/verify_x64_m0.py"
+  "python3 -B test/asm_elf64/verify_arm64_m0.py"
   test/kraken_isa/run.sh
+  native/check.sh
+  bv_decide_qbe/scripts/check.sh
   tools/cec/test_cec_tools.sh
   tools/cec/test_cec_pair_tools.sh
   tools/cec/test_cec_hybrid_tools.sh
-  bv_decide_qbe/scripts/check.sh
   examples/native_cec/check.sh
 )
+
+run_suite_cmd() {
+  local spec="$1"
+  local -a argv=()
+  read -ra argv <<<"$spec"
+  if [[ "${argv[0]}" != /* && "${argv[0]}" != ./* ]] && [ -x "$ROOT/${argv[0]}" ]; then
+    argv[0]="./${argv[0]}"
+  fi
+  unset OUT
+  "${argv[@]}"
+}
 
 verdicts=()
 failed=0
@@ -107,7 +133,7 @@ fi
 if [ "$ALL_JOBS" -le 1 ]; then
   for s in "${TEST_SCRIPTS[@]}"; do
     echo "== all.sh: $s"
-    if (unset OUT; "./$s"); then
+    if (run_suite_cmd "$s"); then
       verdicts+=("PASS  $s")
     else
       rc=$?
@@ -123,9 +149,8 @@ else
     s="${TEST_SCRIPTS[$i]}"
     leanqbe_throttle_jobs "$ALL_JOBS"
     (
-      unset OUT
       rc=0
-      "./$s" >"$LOG_DIR/$i.log" 2>&1 || rc=$?
+      run_suite_cmd "$s" >"$LOG_DIR/$i.log" 2>&1 || rc=$?
       echo "$rc" >"$LOG_DIR/$i.rc"
     ) &
   done

@@ -18,10 +18,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateAst
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -46,7 +43,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -581,7 +578,7 @@ private theorem ev_unit_garb_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hUnit
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hUnit
       refine ⟨F0, F_cur, h, vs, _, hlen_uf, hcore_vs, hrepr_vs,
         Or.inr ⟨hok_g.1.hdr.cur_vars ▸ hlit.1, hlit.2⟩, hm_sub, ?_⟩
       intro r h' vs_uf m' hcfg hlen_uf' hdc' hcv' hfl' hal' htl' hmcl' hexl' hdll' hdeq' hrefs'
@@ -700,7 +697,7 @@ private theorem ev_equiv_garb_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hEquiv
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEquiv
       refine ⟨F0, F_cur, h, vs, g_len, ht_off, ht_sz, _, hlen_ee, hcore_vs, hrepr_vs,
         hok_g.1.hdr.cur_vars ▸ ha, hok_g.1.hdr.cur_vars ▸ hb, heqv,
         Or.inr (Or.inr ⟨o, b, t, i, q, hlay_vs⟩), hm_sub, ?_⟩
@@ -1494,7 +1491,7 @@ private theorem ev_tag1_dedup_wp (Γ : Env)
             have hm_tl := ev_carve_single_heap (a := .tmp_lits) (by decide) hm0
             change (Eq (hi0.At hp) ⋆ array (t := i32) hi0.tmp_lits vsi.tmp_lits ⋆
               (ArrSet hi0 (congEvalGateArrs.filter (· ≠ .tmp_lits)) vsi ⋆ R)) m0 at hm_tl
-            c0_hcall hSort
+            refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSort
             refine ⟨vsi.tmp_lits, _, by omega, by framecalc using hm_tl, ?_⟩
             intro tmps m1 htl_s hperm htail_s hm1
             have hlt_s : ∀ k < na.toNat, (tmps[k]?.getD 0#32).toNat < 2 * h0.cur_vars.toNat := by
@@ -1538,7 +1535,9 @@ private theorem ev_tag1_dedup_wp (Γ : Env)
 /-! ## 5. Canonical XOR-Gate WP Theorem (`ev_tag1_wp`) -/
 
 private def t1SubstLit (is_simp : Bool) (mode dst_lit x : BitVec 32) : BitVec 32 :=
-  if is_simp = false ∧ x = mode then dst_lit else x
+  if is_simp = false ∧ x = mode then dst_lit
+  else if is_simp = false ∧ x = (mode ^^^ 1#32) then (dst_lit ^^^ 1#32)
+  else x
 
 private theorem t1_rawS_xor {F_cur : List (List Nat)} {scr tmp : List (BitVec 32)}
     {g_n eff_n : Nat} {lhs mode dst_lit : BitVec 32} {is_simp : Bool}
@@ -1571,7 +1570,9 @@ private theorem t1_rawS_xor {F_cur : List (List Nat)} {scr tmp : List (BitVec 32
     dsimp only [Function.comp, t1SubstLit]
     split
     · rename_i hsp; rw [hsp.2]; exact (litEquiv_eval hα (hmode_eqv hsp.1)).symm
-    · rfl
+    · split
+      · rename_i hsp; rw [hsp.2]; exact (litEquiv_eval hα (ev_litEquiv_xor1 (hmode_eqv hsp.1))).symm
+      · rfl
   have hfold : ∀ xs : List (BitVec 32),
       xorEvalList α (xs.map BitVec.toNat) =
         (xs.map (fun x => evalLitVal α x.toNat)).foldr (fun b acc => b != acc) false := by
@@ -1633,9 +1634,7 @@ private theorem t1_eval_loop_wp (Γ : Env)
       .store (t := i32) (.var v767) (.var v765) (
       evL2 (.add i32) (.var p548_1) (.imm 1) fun v768 =>
       .jump J756 (.var v762, (.var v768, ())) ) ) ) .nil) fun (J653, ()) =>
-      .jnz (.var is_simp) (.jump J653 (.var ld652, ())) (
-      evCmp32 .eq (.var ld652) (.var mode) fun v654 =>
-      .jnz (.var v654) (.jump J653 (.var dst_lit, ())) (.jump J653 (.var ld652, ())) ) ) (
+      evSubstIsSimpExpr is_simp ld652 mode dst_lit J653 ) (
       K p548_0 p548_1 ) ) .nil)
       fun (J548, ()) => .jump J548 (.imm 0, (.imm 0, (.imm 0, ())))) m0 := by
   let rawS := (tmp0.take eff_a.toNat).map (t1SubstLit is_simp mode dst_lit)
@@ -1682,8 +1681,10 @@ private theorem t1_eval_loop_wp (Γ : Env)
             have hr0_lt : r0.toNat < 2 * cv := by
               dsimp only [r0, t1SubstLit]; split
               · rename_i hsp; exact (hmode_eqv hsp.1).1
-              · have h := htmp_lt il.toNat hil_lt
-                rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at h
+              · split
+                · rename_i hsp; exact ev_bv32_xor1_lt_cv (hmode_eqv hsp.1).1
+                · have h := htmp_lt il.toNat hil_lt
+                  rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at h
             have hr0_vlen : r0.toNat < vals0.length := by omega
             have hdrop_il : (rawS.drop il.toNat).map BitVec.toNat =
                 r0.toNat :: (rawS.drop (il.toNat + 1)).map BitVec.toNat := by
@@ -1789,23 +1790,7 @@ private theorem t1_eval_loop_wp (Γ : Env)
                               exact t1_il_step_eval α hfl h1),
                             by framecalc using hm_new⟩) ?_
             intro J653 hJ653
-            cases is_simp
-            · sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    refine ⟨?_, rfl⟩
-                    dsimp only [r0, t1SubstLit]
-                    rw [← hget_il, ite_eq_left ⟨rfl, hc⟩]
-                · ftactic =>
-                    refine ⟨?_, rfl⟩
-                    dsimp only [r0, t1SubstLit]
-                    rw [← hget_il, ite_eq_right (fun h => hc h.2)]
-            · sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine ⟨?_, rfl⟩
-                  dsimp only [r0, t1SubstLit]
-                  rw [← hget_il, ite_eq_right (by simp)]
+            exact ev_subst_is_simp_wp Γ (hJ653 _ mk ⟨by rw [hget_il]; rfl, rfl⟩)
         · ftactic =>
             have hil_eq : il.toNat = eff_a.toNat := by omega
             refine hK fl na tmp mk hfl (Nat.le_trans hna_il hil_eff) htl hlt_t ?_ hmk

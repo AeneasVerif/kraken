@@ -14,6 +14,7 @@ SPLIT_MODE=1
 SPLIT_DIR=""
 JOBS=8
 ASAN=0
+STRICT_UB="${C0_STRICT_UB:-0}"
 OPT_LEVEL=""
 CHECK_FNS=""
 DIFF_BASE=""
@@ -28,8 +29,9 @@ usage: bash bench/kissat/build_c0_direct.sh [options]
   --split-dir <dir>      Split-TU source directory (default in split mode: <out-dir>/split_<target>)
   --single               Compile legacy monolithic <target>_direct.c instead of split TUs
   -j, --jobs <N>         Parallel compile workers in split mode (default: 8)
-  --opt-level <level>    Optimization flag (default: -O1 under --asan, -O3 otherwise)
+  --opt-level <level>    Optimization flag (default: -O1 under --asan/--strict-ub, -O3 otherwise)
   --asan                 Enable ASan+UBSan (-O1 -g -fsanitize=undefined,address, strict align)
+  --strict-ub            Drop -fwrapv/-fno-strict-aliasing & enforce signed-overflow/shift UBSan
   --check-fns <arg>      Optional parity check forwarded to extract_c0_direct.py
   --diff-base <rev>      Forward --diff-base <rev> to extract_c0_direct.py
   -h, --help             Show this help
@@ -46,6 +48,7 @@ while [ $# -gt 0 ]; do
     -j|--jobs) JOBS="$2"; shift 2 ;;
     --opt-level) OPT_LEVEL="$2"; shift 2 ;;
     --asan) ASAN=1; shift ;;
+    --strict-ub) STRICT_UB=1; ASAN=1; shift ;;
     --check-fns) CHECK_FNS="$2"; shift 2 ;;
     --diff-base) DIFF_BASE="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -61,7 +64,16 @@ esac
 mkdir -p "$OUT_DIR"
 SUFFIX=""
 SAN_FLAGS=()
-if [ "$ASAN" -eq 1 ]; then
+if [ "$STRICT_UB" = "1" ]; then
+  ASAN=1
+  SUFFIX="_strict_ub"
+  SAN_FLAGS=(
+    -g -fno-omit-frame-pointer
+    -fsanitize=undefined,address,signed-integer-overflow,shift
+    -fno-sanitize-recover=all
+  )
+  OPT_LEVEL="${OPT_LEVEL:--O1}"
+elif [ "$ASAN" -eq 1 ]; then
   SUFFIX="_asan"
   SAN_FLAGS=(-g -fno-omit-frame-pointer -fsanitize=undefined,address -fno-sanitize-recover=all)
   OPT_LEVEL="${OPT_LEVEL:--O1}"
@@ -75,12 +87,28 @@ case "$OPT_LEVEL" in
 esac
 
 OUT_BIN="${OUT_BIN:-$OUT_DIR/bench_c0direct_${TARGET}${SUFFIX}}"
-CC="${CC:-clang}"
+if [ -z "${CC:-}" ]; then
+  if command -v clang >/dev/null 2>&1 && (
+    [ "$ASAN" -eq 0 ] ||
+    echo 'int main(void){return 0;}' | clang -x c - "${SAN_FLAGS[@]}" \
+      -o "$OUT_DIR/.cc_probe_$$" >/dev/null 2>&1
+  ); then
+    rm -f "$OUT_DIR/.cc_probe_$$"
+    CC="clang"
+  else
+    rm -f "$OUT_DIR/.cc_probe_$$"
+    CC="gcc"
+  fi
+fi
 CC_CMD=("$CC")
 if command -v ccache >/dev/null 2>&1; then
   CC_CMD=(ccache "$CC")
 fi
-C0_FLAGS=(-std=c99 "$OPT_LEVEL" -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror)
+if [ "$STRICT_UB" = "1" ]; then
+  C0_FLAGS=(-std=c99 "$OPT_LEVEL" -Wall -Wextra -Werror)
+else
+  C0_FLAGS=(-std=c99 "$OPT_LEVEL" -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror)
+fi
 # Plain's C0 has one unparenthesized `a || b && c` (clang -Wlogical-op-parentheses,
 # gcc -Wparentheses); fidelity/opt targets stay warning-free without it.
 if [ "$TARGET" = plain ]; then C0_FLAGS+=(-Wno-parentheses); fi
@@ -180,6 +208,7 @@ main_stf = obj_dir / "bench_main.sha256"
 main_cur = hashlib.sha256(
     f"{main_key}\n".encode("utf-8")
     + (root / "bench/kissat/bench_main.c").read_bytes()
+    + (root / "bench/kissat/work_sizing.h").read_bytes()
     + (root / "test/kissat/kissat_verify.h").read_bytes()
     + (root / "test/guarded_buf.h").read_bytes()
 ).hexdigest()

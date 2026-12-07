@@ -9,11 +9,9 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.FramedDeps
 public import LeanQbe.T.Examples.Kissat.Src.Backbone
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -28,9 +26,8 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -934,10 +931,8 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
       (by simpa only [hset_self] using hm1) hQ
     sym =>
       fsteps_nogrp
-      · ftactic => exact hret_e
-      · ftactic => exact hret_e
-      · ftactic => exact hret_e
-      · ftactic =>
+      all_goals try ftactic => exact hret_e
+      ftactic =>
           let h1p := h1.set_probing 1#64
           have hst1p := bb_top_hdrUpdate hOps hst1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
             rfl rfl rfl rfl (h' := h1p)
@@ -962,27 +957,31 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                   dsimp only [bbTopWm4GetSpecWith, Arg.val, vals]
                   refine ⟨h2, ext2, vs2, R, hst2.m6_geom, hst2.bounds, hst2.arrs_ok, hm2, ?_⟩
                   intro _wm4_se mg_se hm_se
-                  c0_hsteps_nogrp
-                  refine wp_call_of_spec _ _ (hSched _ _ _ _ ?_)
-                  dsimp only [Arg.val, vals]
-                  exact bb_top_spec_sched (R := R) hst2 hm_se
+                  sym =>
+                   fsteps_nogrp
+                   ftactic =>
+                    refine wp_call_of_spec _ _ (hSched _ _ _ _ ?_)
+                    dsimp only [Arg.val, vals]
+                    exact bb_top_spec_sched (R := R) hst2 hm_se
                       fun cand_n0 fl4 ws1_4 m4 hst4 hcn0_le hlt0 hm4' => by
-                        let vs4 : ArrVals := { vs2 with flags := fl4, work_stk1 := ws1_4 }
-                        sym =>
+                       let vs4 : ArrVals := { vs2 with flags := fl4, work_stk1 := ws1_4 }
+                       sym =>
+                        fsteps_nogrp
+                        ftactic =>
+                         let h4a := h2.set_ant_sz (tick_lim + 1#64)
+                         have hst4a := bb_top_hdrUpdate hOps hst4 rfl rfl rfl rfl rfl rfl rfl rfl
+                           rfl rfl rfl rfl rfl rfl rfl rfl (h' := h4a)
+                         refine wp_call_of_spec _ _ (hWm4Get _ _ _ _ ?_)
+                         dsimp only [bbTopWm4GetSpecWith, Arg.val, vals]
+                         refine ⟨h4a, ext2, vs4, R, hst4a.m6_geom, hst4a.bounds,
+                           hst4a.arrs_ok, ?_, ?_⟩
+                         { rw [← ArrSet.congr_hdr (h := h2) (h' := h4a) rfl,
+                             ← hF (⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ : BbHdrFrame h2 h4a) rfl]
+                           framecalc }
+                         intro wm4 mg hm_g
+                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            let h4a := h2.set_ant_sz (tick_lim + 1#64)
-                            have hst4a := bb_top_hdrUpdate hOps hst4 rfl rfl rfl rfl rfl rfl rfl rfl
-                              rfl rfl rfl rfl rfl rfl rfl rfl (h' := h4a)
-                            refine wp_call_of_spec _ _ (hWm4Get _ _ _ _ ?_)
-                            dsimp only [bbTopWm4GetSpecWith, Arg.val, vals]
-                            refine ⟨h4a, ext2, vs4, R, hst4a.m6_geom, hst4a.bounds,
-                              hst4a.arrs_ok, ?_, ?_⟩
-                            { rw [← ArrSet.congr_hdr (h := h2) (h' := h4a) rfl,
-                                ← hF (⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ : BbHdrFrame h2 h4a) rfl]
-                              framecalc }
-                            intro wm4 mg hm_g
-                            c0_hsteps_nogrp
                             refine wp_call_of_spec _ _ (hWm4Set _ _ _ _ ?_)
                             dsimp only [bbTopWm4SetSpecWith, Arg.val, vals]
                             refine ⟨h4a, ext2, vs4, R, hst4a.m6_geom, hst4a.bounds,
@@ -1306,13 +1305,10 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                                                     hres_eq ▸ hdom_a,
                                                                     hres_eq ▸ huns_a, hm_a⟩
                                                         · intro _Bu Lu _hBu hLu
-                                                          sym =>
-                                                            fsteps_nogrp
-                                                            ftactic =>
-                                                              exact hLu ⟨st.res, 0#64, h_n, vs_nm⟩
-                                                                mn
-                                                                ⟨Nat.zero_le _, rfl, hst_n, rfl,
-                                                                  rfl, hdom_s, huns_s, hm_n'⟩
+                                                          sym => fsteps_nogrp; ftactic =>
+                                                            exact hLu ⟨st.res, 0#64, h_n, vs_nm⟩ mn
+                                                              ⟨Nat.zero_le _, rfl, hst_n, rfl,
+                                                                rfl, hdom_s, huns_s, hm_n'⟩
                                                     · ftactic =>
                                                         exact ⟨ext_n, h_n, vs_nm, hst_n,
                                                           hpost_n.keep_le, hpost_n.keep_lt,
@@ -1320,24 +1316,20 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                       all_goals ftactic =>
                                         exact ⟨hst_s, hcn_s, hlt_s, hdom_s, huns_s, hm_s⟩
                                   · intro _B L _hB hL
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        exact hL ⟨cand_n0, 1#64, 0#64, h_w, ext_w, vs_w⟩ mm
-                                          ⟨Nat.zero_le _, hst_w,
-                                            by dsimp only; rw [hcv_w]; exact hcn0_le,
-                                            fun i hi => by dsimp only; rw [hcv_w]; exact hlt0 i hi,
-                                            Or.inl rfl,
-                                            fun hc => by
-                                              dsimp only at hc; exact absurd hc (by decide),
-                                            (by dsimp only; framecalc)⟩
+                                    sym => fsteps_nogrp; ftactic =>
+                                      exact hL ⟨cand_n0, 1#64, 0#64, h_w, ext_w, vs_w⟩ mm
+                                        ⟨Nat.zero_le _, hst_w,
+                                          by dsimp only; rw [hcv_w]; exact hcn0_le,
+                                          fun i hi => by dsimp only; rw [hcv_w]; exact hlt0 i hi,
+                                          Or.inl rfl,
+                                          fun hc => by
+                                            dsimp only at hc; exact absurd hc (by decide),
+                                          (by dsimp only; framecalc)⟩
                                 · intro _Jm _hJm
-                                  sym =>
-                                    fsteps_nogrp
-                                    all_goals ftactic => first
-                                      | exact rfl
-                                      | exact ⟨(bb_top_comp_bound wm4).2 (by assumption), rfl⟩
-                                      | exact (bb_top_comp_bound wm4).2 (by assumption)
+                                  sym => fsteps_nogrp; all_goals ftactic => first
+                                    | exact rfl
+                                    | exact ⟨(bb_top_comp_bound wm4).2 (by assumption), rfl⟩
+                                    | exact (bb_top_comp_bound wm4).2 (by assumption)
   · rintro _ hJ0
     sym =>
       fsteps_nogrp

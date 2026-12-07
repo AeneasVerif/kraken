@@ -11,10 +11,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Helper Lemmas & Tail WP for `kissat_binary_on_the_fly_strengthen`
@@ -29,7 +27,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -38,6 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
 open LeanQbe.T.Examples.Kissat.Src.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. `ArrSet` Carves & Pure `BitVec` / Watch / Literal Helpers -/
 

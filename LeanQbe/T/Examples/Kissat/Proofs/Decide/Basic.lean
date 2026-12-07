@@ -12,6 +12,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure & Invariant Helpers for `Proofs.Decide` (`Proofs.Decide.Basic`)
@@ -36,39 +37,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Decide
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure BitVec, Arithmetic & Indexing Helpers -/
-
-public theorem bv8_sext32_eq_zero (x : BitVec 8) (h : x.signExtend 32 = 0#32) : x = 0#8 := by
-  grind
-
-public theorem bv64_shl1_toNat_lt {x : BitVec 64} (h : 2 * x.toNat < 2 ^ 64) :
-    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  grind
-
-public theorem bv32_setWidth64_toNat (x : BitVec 32) :
-    (x.setWidth 64).toNat = x.toNat := by
-  grind
-
-public theorem bv32_ofNat_lt32 {n : Nat} (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).toNat = n := by
-  grind
-
-public theorem bv64_ofNat_lt64 {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  grind
-
-public theorem bv64_add1_toNat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  grind
-
-public theorem bv32_lit_even {ch : BitVec 64} (hlt : ch.toNat < 2 ^ 30) :
-    ((ch <<< (1 : Nat)).setWidth 32).toNat = 2 * ch.toNat := by
-  grind
-
-public theorem bv32_lit_odd {ch : BitVec 64} (hlt : ch.toNat < 2 ^ 30) :
-    (((ch <<< (1 : Nat)).setWidth 32) ||| 1#32).toNat = 2 * ch.toNat + 1 := by
-  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
 
 /-! ## 2. Footprint & Bounds Helpers -/
 
@@ -331,7 +302,7 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
       dsimp only [ftrl']
       by_cases hL : L = nlvl.toNat
       · subst hL
-        rw [List.getElem?_set_self (by omega), Option.getD_some, bv32_ofNat_lt32 hte32]
+        rw [List.getElem?_set_self (by omega), Option.getD_some, bv32_ofNat_toNat hte32]
         simp
       · rw [List.getElem?_set_ne (Ne.symm hL)]; simp [hL]
   have hfd_get : ∀ L ≤ nlvl.toNat, (fdec'[L]?.getD 0#32).toNat =
@@ -425,7 +396,7 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
       vals_lvl_le := fun l hl h1 => by
         rw [hcv'] at hl; rw [hcl']; rw [hvals_get l hl] at h1
         by_cases hlp : l = lit.toNat
-        · subst hlp; rw [hlit_v, hlvl_get v hv_lt]; simp only [↓reduceIte, bv32_ofNat_lt32 hnl32]
+        · subst hlp; rw [hlit_v, hlvl_get v hv_lt]; simp only [↓reduceIte, bv32_ofNat_toNat hnl32]
           exact Nat.le_refl _
         · simp only [hlp, ↓reduceIte] at h1
           by_cases hln : l = (lit.toNat ^^^ 1)
@@ -448,12 +419,12 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
         · simp only [hie, hje, ↓reduceIte, hlit_v] at heq
           have hj_lt := hw.trail_lits_lt j (by omega)
           rw [hlvl_get v hv_lt, hlvl_get _ (by omega)] at heq
-          simp only [↓reduceIte, hnot_var j (by omega), bv32_ofNat_lt32 hnl32] at heq
+          simp only [↓reduceIte, hnot_var j (by omega), bv32_ofNat_toNat hnl32] at heq
           have := hw.lvl_le j (by omega); omega
         · simp only [hie, hje, ↓reduceIte, hlit_v] at heq
           have hi_lt := hw.trail_lits_lt i (by omega)
           rw [hlvl_get _ (by omega), hlvl_get v hv_lt] at heq
-          simp only [hnot_var i (by omega), ↓reduceIte, bv32_ofNat_lt32 hnl32] at heq
+          simp only [hnot_var i (by omega), ↓reduceIte, bv32_ofNat_toNat hnl32] at heq
           have := hw.lvl_le i (by omega); omega
         · simp only [hie, hje, ↓reduceIte] at heq hpos hrsn
           have hi_lt := hw.trail_lits_lt i (by omega)
@@ -468,7 +439,7 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
         by_cases hLe : L = nlvl.toNat
         · refine ⟨h.trail_end.toNat, by omega, ?_⟩
           rw [htrl_get h.trail_end.toNat (by omega)]; simp only [↓reduceIte, hlit_v]
-          rw [hlvl_get v hv_lt]; simp only [↓reduceIte, bv32_ofNat_lt32 hnl32, hLe]
+          rw [hlvl_get v hv_lt]; simp only [↓reduceIte, bv32_ofNat_toNat hnl32, hLe]
         · obtain ⟨i, hi, heq⟩ := hw.levels_inhabited L hL1 (by omega)
           refine ⟨i, by omega, ?_⟩
           have hi_lt := hw.trail_lits_lt i hi
@@ -479,7 +450,7 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
         rw [hcv'] at hl; rw [hvals_get l hl] at h1
         by_cases hlp : l = lit.toNat
         · subst hlp; rw [hlit_v, hlvl_get v hv_lt] at hl0
-          simp only [↓reduceIte, bv32_ofNat_lt32 hnl32] at hl0; omega
+          simp only [↓reduceIte, bv32_ofNat_toNat hnl32] at hl0; omega
         · simp only [hlp, ↓reduceIte] at h1
           by_cases hln : l = (lit.toNat ^^^ 1)
           · simp [hln] at h1
@@ -496,7 +467,7 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
         rw [hte'_n] at hi; rw [htrl_get i hi]
         by_cases hie : i = h.trail_end.toNat
         · subst hie; simp only [↓reduceIte, hlit_v]
-          rw [htp_get v hv_lt]; simp only [↓reduceIte, bv32_ofNat_lt32 hte32]
+          rw [htp_get v hv_lt]; simp only [↓reduceIte, bv32_ofNat_toNat hte32]
         · simp only [hie, ↓reduceIte]
           have hi_lt := hw.trail_lits_lt i (by omega)
           rw [htp_get _ (by omega), ite_eq_right (hnot_var i (by omega))]
@@ -505,7 +476,7 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
         rw [hcv'] at hl; rw [hvals_get l hl] at h1
         by_cases hlp : l = lit.toNat
         · subst hlp; rw [hlit_v, hlvl_get v hv_lt] at hl0
-          simp only [↓reduceIte, bv32_ofNat_lt32 hnl32] at hl0; omega
+          simp only [↓reduceIte, bv32_ofNat_toNat hnl32] at hl0; omega
         · simp only [hlp, ↓reduceIte] at h1
           by_cases hln : l = (lit.toNat ^^^ 1)
           · simp [hln] at h1

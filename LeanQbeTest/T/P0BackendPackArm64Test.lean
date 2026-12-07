@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Arm64.TargLemmas
@@ -12,9 +12,8 @@ import LeanQbe.T.Examples.ChaCha
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Notation
 import LeanQbe.T.MainHints
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.PrintAlign
@@ -114,22 +113,25 @@ private def alignPrecedesOnly (asm : String) (hdrs : List String) : Bool :=
     [.label "fn", mkBne ".Lfn.1", mkMov01, mkB ".Lfn.0",
      .label ".Lfn.0", mkMov01, .label ".Lfn.1", mkRet]
   let selfTail : List Directive := [.label "fn", mkMov01, mkB "fn"]
-  detectLoopHeaders straight == [] && toAsmAligned straight == toAsm straight &&
-  detectLoopHeaders fwd == [] && toAsmAligned fwd == toAsm fwd &&
-  detectLoopHeaders selfTail == [] && toAsmAligned selfTail == toAsm selfTail
+  detectLoopHeaders straight == [] &&
+    toAsmAligned straight == entryAlignDirective ++ "\n" ++ toAsm straight &&
+  detectLoopHeaders fwd == [] &&
+    toAsmAligned fwd == entryAlignDirective ++ "\n" ++ toAsm fwd &&
+  detectLoopHeaders selfTail == [] &&
+    toAsmAligned selfTail == entryAlignDirective ++ "\n" ++ toAsm selfTail
 
 #guard
-  let backProgs : List (List Directive) :=
-    [ [.label "f0", .label ".Lf0.0", mkMov01, mkB ".Lf0.0", mkRet]
-    , [.label "f1", .label ".Lf1.0", mkMov01, mkBne ".Lf1.0", mkRet]
-    , [.label "f2", .label ".Lf2.0", mkMov01, mkCbz ".Lf2.0", mkRet]
-    , [.label "f3", .label ".Lf3.0", mkMov01, mkCbnz ".Lf3.0", mkRet]
-    , [.label "f4", .label ".Lf4.0", mkMov01, mkTbz ".Lf4.0", mkRet]
-    , [.label "f5", .label ".Lf5.0", mkMov01, mkTbnz ".Lf5.0", mkRet] ]
-  backProgs.all fun p =>
+  let backProgs : List (String × List Directive) :=
+    [ ("f0", [.label "f0", mkB ".Lf0.0", .label ".Lf0.0", mkMov01, mkB ".Lf0.0", mkRet])
+    , ("f1", [.label "f1", mkB ".Lf1.0", .label ".Lf1.0", mkMov01, mkBne ".Lf1.0", mkRet])
+    , ("f2", [.label "f2", mkB ".Lf2.0", .label ".Lf2.0", mkMov01, mkCbz ".Lf2.0", mkRet])
+    , ("f3", [.label "f3", mkB ".Lf3.0", .label ".Lf3.0", mkMov01, mkCbnz ".Lf3.0", mkRet])
+    , ("f4", [.label "f4", mkB ".Lf4.0", .label ".Lf4.0", mkMov01, mkTbz ".Lf4.0", mkRet])
+    , ("f5", [.label "f5", mkB ".Lf5.0", .label ".Lf5.0", mkMov01, mkTbnz ".Lf5.0", mkRet]) ]
+  backProgs.all fun (fn, p) =>
     let asm := toAsmAligned p
-    let hdrs := detectLoopHeaders p
-    hdrs.length == 1 && countAlign asm == 1 && alignPrecedesOnly asm hdrs &&
+    let hdrs := detectNoFallLoopHeaders p
+    hdrs.length == 1 && countAlign asm == 2 && alignPrecedesOnly asm (fn :: hdrs) &&
       toAsmWithAlign none p == toAsm p
 
 #guard
@@ -138,7 +140,8 @@ private def alignPrecedesOnly (asm : String) (hdrs : List String) : Bool :=
      mkCbnz ".Lfn.1", mkBne ".Lfn.0", mkB ".Lfn.0", .label ".Lfn.2", mkRet]
   let asm := toAsmAligned multi
   detectLoopHeaders multi == [".Lfn.0", ".Lfn.1"] &&
-    countAlign asm == 2 && alignPrecedesOnly asm [".Lfn.0", ".Lfn.1"]
+    detectNoFallLoopHeaders multi == [".Lfn.0"] &&
+    countAlign asm == 2 && alignPrecedesOnly asm ["fn", ".Lfn.0"]
 
 /-! ## Compiled-IR Checks (Ranks 4, 5a, 5b) -/
 
@@ -168,11 +171,14 @@ private meta def isOrrMovXX (ln : String) : Bool :=
   let nAdd0 := allLines.foldl (fun a l => if isNonSpAdd0 l then a + 1 else a) 0
   let nMov := allLines.foldl (fun a l => if isOrrMovXX l then a + 1 else a) 0
   nAdd0 == 0 && nMov ≥ 10 &&
-    countAlign (toAsmAligned sumDs) ≥ 1 &&
-    countAlign (toAsmAligned ccDs) ≥ 1 &&
-    countAlign (toAsmAligned lratDs) ≥ 1 &&
-    countAlign (toAsmAligned mulDs) == 0 &&
-    alignPrecedesOnly (toAsmAligned ccDs) (detectLoopHeaders ccDs) &&
+    countAlign (toAsmAligned sumDs) == 1 + (detectNoFallLoopHeaders sumDs).length &&
+    countAlign (toAsmAligned ccDs) ==
+      Examples.ChaCha.chacha20Module.fns.length + (detectNoFallLoopHeaders ccDs).length &&
+    countAlign (toAsmAligned lratDs) ==
+      Examples.LratBytes.lratBytesFns.length + (detectNoFallLoopHeaders lratDs).length &&
+    countAlign (toAsmAligned mulDs) == Examples.Bignum.mul4x4Module.fns.length &&
+    alignPrecedesOnly (toAsmAligned ccDs)
+      ((Examples.ChaCha.chacha20Module.fns.map (·.name)) ++ detectNoFallLoopHeaders ccDs) &&
     toAsmWithAlign none ccDs (some loopAlignDirective) ==
       ".p2align 4\n" ++ toAsm ccDs
 
@@ -207,11 +213,11 @@ def p0ArmSrcMod : Module :=
 
 inline_mod! p0ArmMod p0ArmSrcMod {} (compile := false)
 
-compile_linked_chunks! p0ArmLeg armTarget armLayout armLegalTarget armLabelClean
-  p0ArmMod 32 (flat := false)
+linked_seg_cert! p0ArmLeg armTarget armLayout armLegalTarget armLabelClean
+  (p0ArmSrcMod.optInlinePolicy {}) (hints := live) (chunkSize := 32)
 
-compile_linked_chunks! p0ArmFlat armTarget armLayout armLegalTarget armLabelClean
-  p0ArmMod 32 (flat := true)
+linked_seg_cert! p0ArmFlat armTarget armLayout armLegalTarget armLabelClean
+  p0ArmMod (hints := live) (chunkSize := 32)
 
 theorem p0_arm_code_eq : p0ArmLeg.code = p0ArmFlat.code := rfl
 

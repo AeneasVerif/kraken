@@ -119,4 +119,41 @@ public theorem inv_d_round_ne_zero {x msb : BitVec 64}
   have h63 : (2 ^ 63 + 1 : Nat) < 2 ^ 64 := by decide
   refine ⟨by grind, by grind, by grind⟩
 
+/-- Normalizing a nonzero subnormal 52-bit mantissa `b` by `52 - msb(b)` yields a nonzero value. -/
+public theorem div_subnorm_shl_ne_zero {b msb : BitVec 64}
+    (hb0 : b ≠ 0#64) (heb : b >>> 52 = 0#64)
+    (hmsb : MsbBound (b &&& ((1#64 <<< 52) - 1#64)) msb) :
+    ((b &&& ((1#64 <<< 52) - 1#64)) <<< ((52#64 - msb).toNat % 64)) ≠ 0#64 := by
+  have hb_lt : b.toNat < 2 ^ 52 := by
+    have hdiv : b.toNat / 2 ^ 52 = 0 := by
+      have h1 : b.toNat >>> 52 = 0 := by
+        simpa [BitVec.toNat_ushiftRight] using congrArg BitVec.toNat heb
+      rwa [Nat.shiftRight_eq_div_pow] at h1
+    exact (Nat.div_eq_zero_iff.mp hdiv).resolve_left (by decide)
+  have hmask : b &&& ((1#64 <<< 52) - 1#64) = b := by
+    apply BitVec.eq_of_toNat_eq
+    have h1 : ((1#64 <<< 52) - 1#64).toNat = 2 ^ 52 - 1 := by decide
+    rw [BitVec.toNat_and, h1, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hb_lt]
+  rw [hmask] at hmsb ⊢
+  obtain ⟨hmsb_lt, hlo, hhi⟩ := hmsb hb0
+  have hmsb_lt52 : msb.toNat < 52 := by
+    refine Nat.lt_of_not_ge fun hge => ?_
+    have hpow : 2 ^ 52 ≤ 2 ^ msb.toNat := Nat.pow_le_pow_right (by omega) hge
+    omega
+  have hsh : (52#64 - msb).toNat % 64 = 52 - msb.toNat := by grind
+  have hlt64 : b.toNat * 2 ^ (52 - msb.toNat) < 2 ^ 64 := by
+    have h1 : b.toNat * 2 ^ (52 - msb.toNat) < 2 ^ (msb.toNat + 1) * 2 ^ (52 - msb.toNat) :=
+      Nat.mul_lt_mul_of_pos_right hhi (Nat.pow_pos (by omega))
+    rw [← Nat.pow_add, show msb.toNat + 1 + (52 - msb.toNat) = 53 by omega] at h1
+    exact Nat.lt_trans h1 (by decide)
+  have hge52 : 2 ^ 52 ≤ b.toNat * 2 ^ (52 - msb.toNat) := by
+    have h1 := Nat.mul_le_mul_right (2 ^ (52 - msb.toNat)) hlo
+    rwa [← Nat.pow_add, show msb.toNat + (52 - msb.toNat) = 52 by omega] at h1
+  intro h0
+  have hto := congrArg BitVec.toNat h0
+  rw [hsh, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt hlt64,
+    BitVec.toNat_zero] at hto
+  have : 0 < 2 ^ 52 := by decide
+  omega
+
 end LeanQbe.T.Examples.Kissat.Proofs.Float64

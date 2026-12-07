@@ -36,9 +36,18 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Frontend.C0
+open LeanQbe.T.Examples.Kissat.DetReloc
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Solver
+
+/-- Backwards-compatible `DetBuffersOk` corollary for `fiInnerPlacement_twoBuf64_ok`. -/
+public theorem fiInnerPlacement_detBuffersOk {len1 len2 outlen : Nat}
+    (h16 : 16 ≤ len1) (hpad : fiInnerWorkPad len1 len2 ≤ outlen)
+    (h56 : len1 + len2 + outlen < 2 ^ 56) :
+    DetBuffersOk fiInnerInPtr (fiInnerWorkPtr len1 len2)
+      (len1 - 16) (fiInnerWorkCap len1 len2 outlen) :=
+  DetBuffersOk.of_twoBuf64 (fiInnerPlacement_twoBuf64_ok (mask := kissatScalarMask) h16 hpad h56)
 
 /-! ## 1. Well-Formedness, Signature & `callsOk` -/
 
@@ -69,24 +78,6 @@ public theorem kissatFiModOf_entry_mem (P : KissatUnsatPkg) :
 
 /-! ## 2. Core WP Proof for `kissat_solve_fi` -/
 
-private theorem bv64_sub16_ofNat {n : Nat} (h16 : 16 ≤ n) (hlt : n < 2 ^ 64) :
-    BitVec.ofNat 64 n - 16#64 = BitVec.ofNat 64 (n - 16) := by
-  apply BitVec.eq_of_toNat_eq
-  have hn : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  have hle : (16#64 : BitVec 64) ≤ BitVec.ofNat 64 n :=
-    BitVec.le_def.mpr (by rw [hn]; exact h16)
-  rw [BitVec.toNat_sub_of_le hle, hn, show (16#64 : BitVec 64).toNat = 16 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_sub_pad_of_le {po n : BitVec 64}
-    (hfit : po.toNat + n.toNat < 2 ^ 64) (hle : (fiAlign64Bv po - po).toNat ≤ n.toNat) :
-    n - (fiAlign64Bv po - po) = BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) := by
-  have hsub := fiAlign64Bv_sub_toNat_of_le hfit hle
-  have hle_bv : fiAlign64Bv po - po ≤ n := BitVec.le_def.mpr hle
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le hle_bv, hsub, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by have := n.isLt; omega)]
-
 /-- Generic WP soundness for `kissat_solve_fi_body` parameterized by any callee postcondition
 `PostPred` satisfied by early-return `0#64` and by the inner `kissat_solve_bytes` call. -/
 private theorem kissat_solve_fi_wp_core (Γ : Env)
@@ -111,68 +102,9 @@ private theorem kissat_solve_fi_wp_core (Γ : Env)
       (bytes 0#64 bs1 ⋆ region po n.toNat ⋆ R) m →
       (∀ r m', PostPred bs1 po n r → (bytes 0#64 bs1 ⋆ region po n.toNat ⋆ R) m' → Q (r, ()) m') →
       Func.wp Γ kissat_solve_fi_body
-        (0#64, BitVec.ofNat 64 bs1.length, p2, len2, po, n, ()) m Q X := by
-  intro bs1 p2 len2 po n R m Q X hbs_lt hpo_fit hm hQ
-  have hlen1 : (BitVec.ofNat 64 bs1.length).toNat = bs1.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs_lt]
-  unfold Func.wp kissat_solve_fi_body
-  c0_hstraight
-  refine wp_jnz_iff (bs1.length < 16)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hlen1]; rfl)
-    (fun hlt => by c0_hstraight; exact hQ 0#64 m (hZero bs1 po n (Or.inl hlt)) hm) ?_
-  intro hge16
-  have h16 : 16 ≤ bs1.length := by omega
-  c0_hstraight
-  refine wp_jnz_iff (n.toNat < (fiAlign64Bv po - po).toNat)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq]; rfl)
-    (fun hgt => by
-      c0_hstraight
-      have hbad : n.toNat < fiAlign64PadNat po.toNat := by
-        have hiff := fiAlign64Bv_sub_le_iff hpo_fit
-        omega
-      exact hQ 0#64 m (hZero bs1 po n (Or.inr hbad)) hm) ?_
-  intro hle_raw
-  have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
-  have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
-  have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := sep_cast hm (by ac_rfl)
-  have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
-  refine ⟨readU64LE bs1 0, hld, ?_⟩
-  c0_hstraight
-  have hmem_eq :
-      (bytes 0#64 bs1 ⋆ region po n.toNat ⋆ R) =
-      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
-        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆
-        (bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R)) := by
-    rw [bytes_zero_split16 h16 (by omega), region_align64_split hpo_fit hpad]
-    unfold fiInnerInPtr
-    ac_rfl
-  have hm_in :
-      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
-        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆
-        (bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R)) m := by
-    rwa [← hmem_eq]
-  have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
-  have harg_len : BitVec.ofNat 64 bs1.length - 16#64 = BitVec.ofNat 64 (bs1.length - 16) :=
-    bv64_sub16_ofNat h16 hbs_lt
-  have harg_cap : n - (fiAlign64Bv po - po) =
-      BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) :=
-    bv64_sub_pad_of_le hpo_fit hle
-  refine ⟨fun rs m' => PostPred bs1 po n rs.1 ∧
-      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
-        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆
-        (bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R)) m',
-    X, ?_, ?_, fun _ _ _ _ h => h⟩
-  · dsimp only [Arg.val]
-    change Γ "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
-      ((0#64 : BitVec 64) + 16#64, BitVec.ofNat 64 bs1.length - 16#64,
-        fiAlign64Bv po, n - (fiAlign64Bv po - po), readU64LE bs1 0, ()) m _ X
-    rw [harg_in, harg_len, harg_cap]
-    exact hCall bs1 po n _ m _ X h16 hbs_lt hpo_fit hpad hm_in
-      (fun r m' hpost hm' => ⟨hpost, hm'⟩)
-  · rintro ⟨r, ⟨⟩⟩ m' ⟨hpost, hm'⟩
-    c0_hstraight
-    rw [← hmem_eq] at hm'
-    exact hQ r m' hpost hm'
+        (0#64, BitVec.ofNat 64 bs1.length, p2, len2, po, n, ()) m Q X :=
+  wrap5Fuel_wp_of_reify (callee := "kissat_solve_bytes")
+    (by funext _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩; rfl) rfl Γ PostPred hZero hCall
 
 /-- UNSAT-only + `UnitUnsatForced` WP soundness for `kissat_solve_fi` against ANY
 `P : KissatUnsatPkg` (works for 421-fn, plan-inlined, and future 460-fn Kissat). -/
@@ -301,13 +233,6 @@ public theorem kissatFiDualEnvOf_noExit (P : KissatDualPkg) (hExt : P.mod.extern
 
 /-! ## 4. Canonical `FI6`-Ready Base-0 `Func.wp` & Level-A `detOutcome` Corollaries -/
 
-private theorem fiCanon_po_n_fit {len1 len2 n : Nat} (hfit : len1 + len2 + n < 2 ^ 64) :
-    (fiPtrOut len1 len2).toNat + (BitVec.ofNat 64 n).toNat < 2 ^ 64 := by
-  unfold fiPtrOut
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega)]
-  exact hfit
-
 private theorem kissatFiSpec_of_base0 (bs1 bs2 : List UInt8) (n : Nat)
     (hfit : bs1.length + bs2.length + n < 2 ^ 64) :
     kissatFiSpec (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64)
@@ -316,7 +241,7 @@ private theorem kissatFiSpec_of_base0 (bs1 bs2 : List UInt8) (n : Nat)
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hm := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
   refine ⟨bs1, bytes (fiPtr2 bs1.length) bs2, rfl, rfl, by omega,
-    fiCanon_po_n_fit hfit, ?_, ?_⟩
+    fiPtrOut_n_fit hfit, ?_, ?_⟩
   · rw [hn]; exact sep_cast hm (by ac_rfl)
   · intro r m' hpost hm'
     rw [hn] at hm'
@@ -330,7 +255,7 @@ private theorem kissatFiDualSpec_of_base0 (bs1 bs2 : List UInt8) (n : Nat)
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hm := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
   refine ⟨bs1, bytes (fiPtr2 bs1.length) bs2, rfl, rfl, by omega,
-    fiCanon_po_n_fit hfit, ?_, ?_⟩
+    fiPtrOut_n_fit hfit, ?_, ?_⟩
   · rw [hn]; exact sep_cast hm (by ac_rfl)
   · intro r m' hpost hm'
     rw [hn] at hm'

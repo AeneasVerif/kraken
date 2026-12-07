@@ -312,6 +312,10 @@ def stepLetHead (g : MVarId) (wpArgs : Array Lean.Expr) (op k : Lean.Expr) :
         return ← doBinBits ``head_wp_udiv0 ``head_wp_op2_udiv0 arg0 a b
       | some ``LeanQbe.T.OpCode.sdiv0 =>
         return ← doBinBits ``head_wp_sdiv0 ``head_wp_op2_sdiv0 arg0 a b
+      | some ``LeanQbe.T.OpCode.urem0 =>
+        return ← doBinBits ``head_wp_urem0 ``head_wp_op2_urem0 arg0 a b
+      | some ``LeanQbe.T.OpCode.srem0 =>
+        return ← doBinBits ``head_wp_srem0 ``head_wp_op2_srem0 arg0 a b
       | some ``LeanQbe.T.OpCode.umulw =>
         return ← doBinBits ``head_wp_umulw ``head_wp_op2_umulw arg0 a b
       | _ => pure ()

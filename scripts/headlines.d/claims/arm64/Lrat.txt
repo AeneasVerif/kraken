@@ -1,0 +1,10 @@
+# Headline claims for LeanQbe.Claims.Arm64.Lrat
+LeanQbe.Claims.Arm64.Lrat LeanQbe.Claims.Arm64.Lrat.validDimacsCnf_def
+LeanQbe.Claims.Arm64.Lrat LeanQbe.Claims.Arm64.Lrat.lratCheckBytesSpec_def
+LeanQbe.Claims.Arm64.Lrat LeanQbe.Claims.Arm64.Lrat.armFnSpec_def
+LeanQbe.Claims.Arm64.Lrat LeanQbe.Claims.Arm64.Lrat.compiled_check
+LeanQbe.Claims.Arm64.Lrat LeanQbe.Claims.Arm64.Lrat.lrat_bytes_module_fnspec
+LeanQbe.Claims.Arm64.Lrat LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_correct
+LeanQbe.Claims.Arm64.Lrat LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_unsat
+LeanQbe.Claims.Arm64.Lrat LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_accepts
+LeanQbe.Claims.Arm64.Lrat LeanQbe.Claims.Arm64.Lrat.lrat_check_bytes_arm64_rejects

@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.Perceus4
+public import LeanQbe.T.LeanLCNF.Sem.RcHeapStep
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.Logic.ProofKit
 
@@ -29,15 +30,6 @@ private theorem not_isScalar_of_clean_noRc {v : RcVar} (hcv : CleanVar v) (hno :
   cases hs : v.ty.isScalar
   · rfl
   · exact absurd (hcv.1.2 hs) (by simp [hno])
-
-private theorem map_eraseIdx {α β : Type} (f : α → β) (xs : List α) (idx : Nat) :
-    (xs.eraseIdx idx).map f = (xs.map f).eraseIdx idx := by
-  induction xs generalizing idx with
-  | nil => rfl
-  | cons x xs ih =>
-    cases idx with
-    | zero => rfl
-    | succ i => simp [List.eraseIdx_cons_succ, ih i]
 
 /-- `NonPersistReach` starting from `r ≠ bv` cannot pass through an exclusive root `bv`
     with `nonPersistRefs objs bv = 0`, so it lifts directly to `objs.eraseIdx idx`. -/
@@ -129,28 +121,10 @@ public theorem del_heap_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
     have htbv : (Word.i64 bv).toBV64? = some bv := rfl
     simp [consumeVarHandles, hget, hno, hpers, henvh, hbev, htbv]
   rw [hch_bv] at hperm_lh hperm_ex
-  have hbn' : BigNumRtWf rt st' σ.scr σ.scrLimbs :=
-    bigNumRtWf_of_preservesMeta hbn hmeta
-  have hnodup_objs' : (objs'.map LcnfObj.addr).Nodup := by
-    rw [show objs' = σ.objs.eraseIdx idx from rfl, map_eraseIdx]
-    exact list_nodup_eraseIdx hnodup_objs idx
-  have hwf_all' : ∀ q ∈ objs', q.Wf := fun q hq =>
-    hwf_all q (mem_of_mem_eraseIdx_nodup hnodup_objs hidx hq).1
-  have hclosed' : lcnfHeapClosed objs' := by
-    intro q hq f hf hevf
-    obtain ⟨hq_old, hq_ne⟩ := mem_of_mem_eraseIdx_nodup hnodup_objs hidx hq
-    have hne : f ≠ bv := hchild_ne q hq_old (hwf_all q hq_old) (haddr ▸ hq_ne) f hf hevf
-    obtain ⟨t, ht, hta⟩ := hclosed q hq_old f hf hevf
-    exact ⟨t, mem_eraseIdx_of_addr_ne hidx ht (by rw [hta, haddr]; exact hne), hta⟩
-  have hcap' : objs'.length ≤ st'.workCap := by
-    have hlen : objs'.length ≤ σ.objs.length := by
-      simp [objs', List.length_eraseIdx, hidx]
-    have hwc : st'.workCap = σ.st.workCap := by
-      simp [RtC0State.workCap, hmeta.2.2.2.2.2.1]
-    omega
-  have hrc_all' : ∀ q ∈ objs', q.rc.toNat < 2 ^ 31 - 1 := fun q hq =>
-    hrc_all q (mem_of_mem_eraseIdx_nodup hnodup_objs hidx hq).1
-  have hheap' : HeapClean rt σ' := ⟨⟨hbn', hwf_all', hclosed', hcap', hrc_all'⟩, hnodup_objs'⟩
+  have hheap' : HeapClean rt σ' := heapClean_eraseIdx
+    ⟨⟨hbn, hwf_all, hclosed, hcap, hrc_all⟩, hnodup_objs⟩ hidx hmeta
+    (fun q hq hqw hqne f hf hevf => haddr ▸ hchild_ne q hq hqw (haddr ▸ hqne) f hf hevf)
+  have hnodup_objs' : (objs'.map LcnfObj.addr).Nodup := hheap'.2
   have hcf_count : ∀ a, a &&& 1#64 = 0#64 →
       List.count a (o.childFields.filter (fun f => f &&& 1#64 == 0#64)) =
         List.count a o.childFields := by
@@ -428,7 +402,7 @@ public theorem del_heap_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
   have hepres' : EntryPres rf0 σ0 rf' σ' := by
     obtain ⟨hhs0, hiso0, hext0, hgh0, hcnt0⟩ := hepres
     have hhs_step : HeapStepRel (rf0.extH ++ rf0.ghostH) σ σ' := by
-      refine ⟨hmeta, rfl, rfl, fun q hq hqwf hbk => ?_, fun a hb => ?_⟩
+      refine ⟨hmeta.toCallMeta, rfl, rfl, fun q hq hqwf hbk => ?_, fun a hb => ?_⟩
       · have hbk_all : Backed σ.objs (localHandlesExcept rf.ctx rf.envH x ++ rf.extH ++ rf.ghostH)
             q.addr := by
           refine backed_mono_roots (fun r hr => ?_) hbk

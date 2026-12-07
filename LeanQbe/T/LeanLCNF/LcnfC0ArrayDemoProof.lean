@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.Rules
 
@@ -59,28 +60,14 @@ private theorem arr_boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 6
     ((boxNat aVal &&& boxNat bVal &&& 1#64) != 0#64) = true ∧
     ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false ∧
     (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
-  have ha : (boxNat aVal).toNat = 2 * aVal + 1 := by
-    unfold boxNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hb : (boxNat bVal).toNat = 2 * bVal + 1 := by
-    unfold boxNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hsub : (boxNat aVal - 1#64).toNat = 2 * aVal := by
-    rw [BitVec.toNat_sub_of_le (by simp [BitVec.le_def, ha])]
-    simp [ha]
-  have hadd : ((boxNat aVal - 1#64) + boxNat bVal).toNat = 2 * (aVal + bVal) + 1 := by
-    rw [BitVec.toNat_add, hsub, hb, Nat.mod_eq_of_lt (by omega)]
-    omega
   have hsumEq : (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [hadd, boxNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have ha1 : (boxNat aVal &&& 1#64) = 1#64 := arr_boxNat_and_one (by omega)
-  have hb1 : (boxNat bVal &&& 1#64) = 1#64 := arr_boxNat_and_one (by omega)
+    unfold boxNat; bv_omega
   have hlsb : (boxNat aVal &&& boxNat bVal &&& 1#64) = 1#64 := by
-    rw [BitVec.and_assoc, hb1, ha1]
+    rw [BitVec.and_assoc, arr_boxNat_and_one (by omega), arr_boxNat_and_one (by omega)]
   have hbit : ((boxNat aVal &&& boxNat bVal &&& 1#64) != 0#64) = true := by
     rw [hlsb]; decide
   have hult : ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false := by
-    rw [BitVec.ult, decide_eq_false_iff_not, hadd, hb]
-    omega
+    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; bv_omega
   exact ⟨hbit, hult, hsumEq⟩
 
 private theorem arr_and1_zero_of_mod8 {p : BitVec 64} (hp8 : p.toNat % 8 = 0) :
@@ -93,19 +80,16 @@ private theorem arr_and1_zero_of_mod8 {p : BitVec 64} (hp8 : p.toNat % 8 = 0) :
 
 private theorem uint8_ofNat_setWidth64 (v : BitVec 8) :
     UInt8.ofNat (v.setWidth 64).toNat = ⟨v⟩ := by
-  have hv : (v.setWidth 64).toNat = v.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans v.isLt (by decide))]
+  have hv : (v.setWidth 64).toNat = v.toNat := by bv_omega
   rw [hv]
   apply UInt8.eq_of_toBitVec_eq
   simp [UInt8.ofNat]
 
 private theorem setWidth8_ofNat64 (u : UInt8) :
     (BitVec.ofNat 64 u.toNat).setWidth 8 = u.toBitVec := by
-  apply BitVec.eq_of_toNat_eq
-  have hu : u.toNat < 2 ^ 8 := u.toBitVec.isLt
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_trans hu (by decide)), Nat.mod_eq_of_lt hu]
-  rfl
+  have hu := u.toBitVec.isLt
+  change (BitVec.ofNat 64 u.toBitVec.toNat).setWidth 8 = u.toBitVec
+  bv_omega
 
 private theorem arr_wp_call {Γ : Env} {rs as bs : List Ty} {f : Sym}
     {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs}
@@ -187,12 +171,12 @@ private theorem wp_arrDecScalarExpr {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
   have hbit : ((obj &&& 1#64) != 0#64) = true := by rw [hsc]; decide
   dsimp only [arrDecScalarExpr]
   c0_let_simp
-  refine wp_join_group (fun _ m' => m' = m) ?_ ?_
-  · rintro J ⟨⟩ m' hm'; subst m'; rw [Blocks.get.eq_1]; exact hcont
-  · intro J hJ
+  fjoin0 (fun (m' : Mem 64) => m' = m)
+  · next m' hm' => subst m'; exact hcont
+  · next J hJ =>
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var, hbit])⟩
-    rw [wp_jump]; exact hJ () m rfl
+    rw [wp_jump]; exact hJ m rfl
 
 private def arrDecObjExpr {rs : List Ty} (rt obj : Val i64) (cont : Expr Val Cont rs) :
     Expr Val Cont rs :=
@@ -222,11 +206,11 @@ private theorem wp_arrDecObjExpr_free_singleton {Γ : Env} {rs : List Ty} {Q : P
   dsimp only [arrDecObjExpr]
   let PostDec : Post [] := fun () m' =>
     ∃ st' : RtC0State, st'.PreservesMeta st ∧ st'.rem = st.rem ∧ (rtC0Inv rt st' ⋆ R) m'
-  refine wp_join_group PostDec ?_ ?_
-  · rintro J ⟨⟩ m' ⟨st', hpr, hrem, hm'⟩
-    rw [Blocks.get.eq_1]
+  fjoin0 (fun (m' : Mem 64) => PostDec () m')
+  · next m' h =>
+    rcases h with ⟨st', hpr, hrem, hm'⟩
     exact hcont st' m' hpr hrem hm'
-  · intro J hJ
+  · next J hJ =>
     refine wp_load_of (v := 1#32) (by simpa [Arg.val_var] using hld) ?_
     c0_let_simp
     rw [wp_jnz]
@@ -266,7 +250,7 @@ private theorem wp_arrDecObjExpr_free_singleton {Γ : Env} {rs : List Ty} {Q : P
     refine arr_wp_call PostDec (hcallRt m PostDec hDec) ?_
     rintro ⟨⟩ m' hpost
     rw [wp_jump]
-    exact hJ () m' hpost
+    exact hJ m' hpost
 
 private def arrNatAddExpr (rt a b : Val i64) (cont : Tup Val [i64] → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
@@ -293,9 +277,10 @@ private theorem wp_arrNatAddExpr_fast {Γ : Env} {Q : Post [i64]} {X : XPost} {m
   obtain ⟨hbit, hult, heq⟩ := arr_boxNat_add_fast hlt
   dsimp only [arrNatAddExpr]
   c0_let_simp
-  refine wp_join_group (fun s m' => s.1 = boxNat (aVal + bVal) ∧ m' = m) ?_ ?_
-  · rintro Jsum ⟨sVal, ⟨⟩⟩ m' ⟨rfl, hm'⟩; subst m'; rw [Blocks.get.eq_1]; exact hcont
-  · intro Jsum hJsum
+  fjoin_state (proj := fun s : BitVec 64 => (s, ()))
+    (inv := fun s m' => s = boxNat (aVal + bVal) ∧ m' = m)
+  · next s m' h => obtain ⟨rfl, hm'⟩ := h; subst m'; exact hcont
+  · next Jsum hJsum =>
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var, hbit])⟩
     c0_let_simp

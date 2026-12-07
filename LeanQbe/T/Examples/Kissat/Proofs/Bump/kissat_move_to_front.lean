@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_move_to_front` (`Proofs.Bump.kissat_move_to_front`)
@@ -24,11 +25,12 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Bump
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Src.Bump
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Bump
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private def MtfMem (hp : BitVec 64) (h : FullHdr) (qf ql qcs qsi qss : BitVec 64)
     (qp qn qs : List (BitVec 32)) (vals : List (BitVec 8)) (R : Mem 64 → Prop)
@@ -91,7 +93,7 @@ public theorem kissat_move_to_front_wp_framed (Γ : Env)
     · ftactic =>
         have hv_lt : v.toNat < h.cur_vars.toNat := by bv_omega
         have hv2_lt : ((v.setWidth 64) <<< (1 : Nat)).toNat < vals.length := by
-          rw [bv64_shl1_toNat (by omega), hv_z]; omega
+          rw [LeanQbe.T.bv64_shl1_toNat (by omega), hv_z]; omega
         have hv_qp : v.toNat < qp.length := by omega
         have hv_qn : v.toNat < qn.length := by omega
         have hv_qs : v.toNat < qs.length := by omega

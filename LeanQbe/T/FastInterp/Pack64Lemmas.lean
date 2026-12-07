@@ -8,23 +8,34 @@ public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.Pack64
 public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.FastInterp.VM
+public import LeanQbe.T.FastInterp.LimbKernelLemmas
 
 /-!
-# Pack64 Verified Refinement & Soundness (`LeanQbe.T.FastInterp.Pack64Lemmas`)
+# Pack64 Verified Live Refinement & Kernel VM Wire Soundness (`LeanQbe.T.FastInterp.Pack64Lemmas`)
 
-Establishes multi-step functional equivalence (`≤ std3`, zero `unsafe`, zero kernel unfolding)
-between the packed 8-byte `ByteArray` VM (`runPackedLoop` / `runPackedSafe`, supporting `disp41` +
-`K=32` superinstructions via `PackedStepRel`) and the proved fast-interpreter semantics
-(`VM.runSafeLoop` / `VM.runSafe` / `VM.runSafeSlow`), assuming only Boolean translation validation
-`checkPacked P pp = true` (zero trust of `packProg`).
+Establishes multi-step functional refinement (`≤ std3`, zero `unsafe`, zero kernel unfolding)
+between the packed 8-byte `ByteArray` VM (`runPackedLoop` / `runPackedSafe` with pre-scaled
+`pcByte = pc * 8`, single-bundle 6-arg `CallBank`, dirty-frame reuse gated by
+`Fuse.checkProgLiveEntry`, STLF-free `K=32` superinstructions, and macro-kernel opcodes
+`128 = LimbKernel` and `129 = NatDivKernel`) and the reference semantics (`VM.runSafeSlow` /
+`VM.runSafe` / `AVM` via `PackStateRel` + `FrameLiveRel`).
+
+Also re-exports the flat-`ByteArray` `LimbKernel` VM wire soundness theorems
+(`execLimbKernelHi_refines_frame`, `limbKernel_hi_avm_equiv`, `stepPackLimb_sound`) and
+`NatDivKernel` soundness (`stepPackNatDiv_sound`) via `Pack64VM`.
 -/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.FastInterp
 
+open LeanQbe.T
+
+/-! ## 1. Translation-Validator & Side-Table Re-Exports -/
+
 /-- Re-export of translation-validator soundness: every `pc < P.code.size` decodes back to
-`P.code[pc]`, and `pp.fns = P.fns`. -/
+`P.code[pc]`, and `checkMeta P pp = true` (including `pp.fns = P.fns`, validated `pp.limbs`, and
+the `pp.dirtyOk` uninit-entry liveness gate). -/
 public theorem pack_checkPacked_sound {P : Prog} {pp : PackedProg}
     (hchk : checkPacked P pp = true) :
     checkMeta P pp = true ∧
@@ -32,156 +43,164 @@ public theorem pack_checkPacked_sound {P : Prog} {pp : PackedProg}
         decodePacked pp pc = some (P.code[pc]'hpc) :=
   checkPacked_sound hchk
 
-private theorem packedStepRel_done (P : Prog) {c : VM.LoopCfg} {out : VM.LoopOut}
-    (hrel : PackedStepRel P c out) :
-    ∀ {n : Nat}, VM.PoolHaltsIn P n c →
-      ∀ (h40 : c.mem.size < 2 ^ 40) (hph : VM.PoolHalts P c)
-        {rs : List UInt64} {mem' : ByteArray},
-        out = .done rs mem' →
-        VM.runSafeLoop P P.code rfl P.fns rfl c.pc c.hi c.mem c.ctl h40 hph = (rs, mem') ∧
-        mem'.size = c.mem.size := by
-  induction hrel with
-  | one hc out hstep =>
-    intro n _ h40 hph rs mem' hout
-    have hstep' : VM.stepLoop P _ hc = .done rs mem' := hstep.trans hout
-    have hsz := VM.stepLoop_mem_size P _ hc
-    rw [hstep'] at hsz
-    rw [VM.runSafeLoop]
-    dsimp only
-    have hL := (VM.stepLoop40_eq_stepLoop P P.code rfl P.fns rfl _ hc h40 hc.hpc hc.hins).trans
-      hstep'
-    split
-    · next rs1 mem1 heq =>
-      have e : VM.LoopOut.done rs1 mem1 = .done rs mem' := heq.symm.trans hL
-      cases e; exact ⟨rfl, hsz⟩
-    · next pc1 hi1 mem1 ctl1 heq =>
-      have e : VM.LoopOut.next pc1 hi1 mem1 ctl1 = .done rs mem' := heq.symm.trans hL
-      cases e
-  | trans hc h1 out rest ih =>
-    intro n hn h40 hph rs mem' hout
-    obtain ⟨m, rfl, hm⟩ := poolHaltsIn_step_pred hn hc h1
-    have hsz := VM.stepLoop_mem_size P _ hc
-    rw [h1] at hsz
-    have h40' := hsz.symm ▸ h40
-    obtain ⟨hrun, hmsz⟩ := ih hm h40' ⟨m, hm⟩ hout
-    refine ⟨?_, hmsz.trans hsz⟩
-    rw [VM.runSafeLoop]
-    dsimp only
-    have hL := (VM.stepLoop40_eq_stepLoop P P.code rfl P.fns rfl _ hc h40 hc.hpc hc.hins).trans h1
-    split
-    · next rs1 mem1 heq =>
-      have e : VM.LoopOut.done rs1 mem1 = .next _ _ _ _ := heq.symm.trans hL
-      cases e
-    · next pc1 hi1 mem1 ctl1 heq =>
-      have e : VM.LoopOut.next pc1 hi1 mem1 ctl1 = .next _ _ _ _ := heq.symm.trans hL
-      cases e
-      exact hrun
+/-- Extract validated `LimbKernelDesc` soundness for any `pp.limbs[i]` from `checkPacked`. -/
+public theorem pack_checkPacked_limbs_sound {P : Prog} {pp : PackedProg}
+    (hchk : checkPacked P pp = true) {i : Nat} (hi : i < pp.limbs.size) :
+    ∃ (fnIdx : Nat) (hfn : fnIdx < P.fns.size),
+      let fn := P.fns[fnIdx]'hfn
+      let slice := extractSlice P.code fn
+      let liveIn := (computeLiveHintsBits P.fns fn slice).map (bitsToRow fn.numSlots.toNat)
+      checkFnLive P.fns fn slice liveIn = true ∧
+      checkLimbKernelAt P.fns fn slice liveIn (pp.limbs[i]'hi).headerOff = some (pp.limbs[i]'hi) ∧
+      limbDescSlotsLive (liveIn.getD (pp.limbs[i]'hi).headerOff #[]) (pp.limbs[i]'hi) = true :=
+  checkLimbSideTable_sound (checkMeta_limbs_valid (checkPacked_sound hchk).1) hi
 
-private theorem packedStepRel_next (P : Prog) {c : VM.LoopCfg} {out : VM.LoopOut}
-    (hrel : PackedStepRel P c out) :
-    ∀ {n : Nat}, VM.PoolHaltsIn P n c →
-      ∀ {pc' : USize} {hi' mem' : ByteArray} {ctl' : VM.CallStk},
-        out = .next pc' hi' mem' ctl' →
-        ∃ (m : Nat), m < n ∧ VM.PoolHaltsIn P m ⟨pc', hi', mem', ctl'⟩ ∧
-          mem'.size = c.mem.size ∧
-          ∀ (h40 : c.mem.size < 2 ^ 40) (h40' : mem'.size < 2 ^ 40)
-            (hph : VM.PoolHalts P c) (hph' : VM.PoolHalts P ⟨pc', hi', mem', ctl'⟩),
-            VM.runSafeLoop P P.code rfl P.fns rfl c.pc c.hi c.mem c.ctl h40 hph =
-            VM.runSafeLoop P P.code rfl P.fns rfl pc' hi' mem' ctl' h40' hph' := by
-  induction hrel with
-  | one hc out hstep =>
-    intro n hn pc' hi' mem' ctl' hout
-    have hstep' : VM.stepLoop P _ hc = .next pc' hi' mem' ctl' := hstep.trans hout
-    obtain ⟨m, rfl, hm⟩ := poolHaltsIn_step_pred hn hc hstep'
-    have hsz := VM.stepLoop_mem_size P _ hc
-    rw [hstep'] at hsz
-    refine ⟨m, Nat.lt_succ_self m, hm, hsz, fun h40 h40' hph hph' => ?_⟩
-    rw [VM.runSafeLoop]
-    dsimp only
-    have hL := (VM.stepLoop40_eq_stepLoop P P.code rfl P.fns rfl _ hc h40 hc.hpc hc.hins).trans
-      hstep'
-    split
-    · next rs1 mem1 heq =>
-      have e : VM.LoopOut.done rs1 mem1 = .next pc' hi' mem' ctl' := heq.symm.trans hL
-      cases e
-    · next pc1 hi1 mem1 ctl1 heq =>
-      have e : VM.LoopOut.next pc1 hi1 mem1 ctl1 = .next pc' hi' mem' ctl' := heq.symm.trans hL
-      cases e; rfl
-  | trans hc h1 out rest ih =>
-    intro n hn pc' hi' mem' ctl' hout
-    obtain ⟨k, rfl, hk⟩ := poolHaltsIn_step_pred hn hc h1
-    have hsz1 := VM.stepLoop_mem_size P _ hc
-    rw [h1] at hsz1
-    obtain ⟨m, hmk, hm, hsz2, hrun2⟩ := ih hk hout
-    refine ⟨m, Nat.lt_trans hmk (Nat.lt_succ_self k), hm, hsz2.trans hsz1,
-      fun h40 h40' hph hph' => ?_⟩
-    have h40_1 := hsz1.symm ▸ h40
-    rw [VM.runSafeLoop]
-    dsimp only
-    have hL := (VM.stepLoop40_eq_stepLoop P P.code rfl P.fns rfl _ hc h40 hc.hpc hc.hins).trans h1
-    split
-    · next rs1 mem1 heq =>
-      have e : VM.LoopOut.done rs1 mem1 = .next _ _ _ _ := heq.symm.trans hL
-      cases e
-    · next pc1 hi1 mem1 ctl1 heq =>
-      have e : VM.LoopOut.next pc1 hi1 mem1 ctl1 = .next _ _ _ _ := heq.symm.trans hL
-      cases e
-      exact hrun2 h40_1 h40' ⟨k, hk⟩ hph'
+/-! ## 2. `PackStateRel` / `FrameLiveRel` Multi-Step Refinement Against `VM.runSafeSlow` -/
 
-private theorem runPackedLoop_eq_runSafeLoop_in (P : Prog) (pp : PackedProg)
+/-- Liveness-gated refinement between abstract `AVM.State` `a` and concrete `CallBank` config `c`,
+connecting `LiveStateRel` (`FrameLiveAgree`) and `FrameRel` into `FrameLiveRel` for dirty frames. -/
+@[expose] public def AVMStateLiveRel (P : Prog) (a : AVM.State) (c : BankCfg) : Prop :=
+  ∃ s : VM.State,
+    LiveStateRel P s c ∧
+    a.pc = s.pc.toNat ∧
+    MemRefines s.mem a.mem ∧
+    a.retCount = s.retCount.toNat ∧
+    ∃ (idx : Nat) (hidx : idx < P.fns.size),
+      P.fns[idx].entry.toNat ≤ s.pc.toNat ∧
+      s.pc.toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat ∧
+      FrameRel P.fns[idx].numSlots a.frame s.hi ∧
+      FrameLiveRel P.fns[idx].numSlots
+        (fnLiveRow P idx (s.pc.toNat - P.fns[idx].entry.toNat)) a.frame c.hi
+
+/-- Lift `LiveStateRel P s c` + `FrameRel` directly to `AVMStateLiveRel` via
+`FrameLiveRel.of_frameRel_agree`. -/
+public theorem AVMStateLiveRel.of_liveStateRel {P : Prog} {a : AVM.State} {s : VM.State}
+    {c : BankCfg} (hlive : LiveStateRel P s c)
+    (hpc : a.pc = s.pc.toNat) (hmem : MemRefines s.mem a.mem)
+    (hrc : a.retCount = s.retCount.toNat)
+    (hfrel : ∀ (idx : Nat) (hidx : idx < P.fns.size),
+      P.fns[idx].entry.toNat ≤ s.pc.toNat →
+      s.pc.toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat →
+      FrameRel P.fns[idx].numSlots a.frame s.hi) :
+    AVMStateLiveRel P a c := by
+  rcases hlive with ⟨hpcB, hmemB, hrcB, hokB, hstkB, idx, hidx, hge, hlt, hfn_rc, hag⟩
+  refine ⟨s, ⟨hpcB, hmemB, hrcB, hokB, hstkB, idx, hidx, hge, hlt, hfn_rc, hag⟩,
+    hpc, hmem, hrc, idx, hidx, hge, hlt, hfrel idx hidx hge hlt,
+    FrameLiveRel.of_frameRel_agree (hfrel idx hidx hge hlt) hag⟩
+
+private theorem runPackedLoop_refines_runSafeSlow_in (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold⟩) (w : ByteArray) (hw : w = pp.words) :
-    ∀ (n : Nat) (c : VM.LoopCfg),
-      VM.PoolHaltsIn P n c →
-      ∀ (h40 : c.mem.size < 2 ^ 40) (hc : VM.PoolHalts P c),
-        runPackedLoop P pp hchk env henv w hw c.pc c.hi c.mem c.ctl hc =
-        VM.runSafeLoop P P.code rfl P.fns rfl c.pc c.hi c.mem c.ctl h40 hc := by
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩) (w : ByteArray) (hw : w = pp.words) :
+    ∀ (n : Nat) (s : VM.State) (pcByte pc : USize) (hi mem : ByteArray) (bank : CallBank),
+      pcByte = pc * 8 →
+      (hn : VM.SafeHaltsIn P n s) →
+      PackStateRel P s ⟨pc, hi, mem, bank⟩ →
+      ∀ (hs : VM.SafeHalts P s) (hc : PackHaltsByte P pcByte hi mem bank),
+        runPackedLoop P pp hchk env henv w hw pcByte hi mem bank hc =
+        VM.runSafeSlow P s.pc s.hi s.mem s.stk s.retCount hs := by
   intro n
   induction n using Nat.strongRecOn with
   | ind n ih =>
-    intro c hn h40 hc
+    intro s pcByte pc hi mem bank hpcB hn hsr hs hc
     rw [runPackedLoop]
     dsimp only
-    have hsound := stepPacked_sound P pp hchk env henv w hw c.pc c.hi c.mem c.ctl hc
+    have hspec := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hc
+    have hsp := hspec pc n s hpcB hn hsr
     split
     · next rs mem' heq =>
-      exact (packedStepRel_done P (heq ▸ hsound) hn h40 hc rfl).1.symm
-    · next pc' hi' mem' ctl' heq =>
-      obtain ⟨m, hmn, hm, hsz, hrun⟩ := packedStepRel_next P (heq ▸ hsound) hn rfl
-      have h40' : mem'.size < 2 ^ 40 := by simpa [hsz] using h40
-      rw [hrun h40 h40' hc ⟨m, hm⟩]
-      exact ih m hmn ⟨pc', hi', mem', ctl'⟩ hm h40' _
+      rw [heq] at hsp
+      exact hsp.1
+    · next pcByte' hi' mem' bank' heq =>
+      rw [heq] at hsp
+      obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', _, hrun⟩ := hsp
+      exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' ⟨m, hm⟩ _).trans hrun
 
-/-- Multi-step equivalence between `runPackedLoop` and `VM.runSafeLoop`. -/
-public theorem runPackedLoop_eq_runSafeLoop (P : Prog) (pp : PackedProg)
+/-- Multi-step refinement between `runPackedLoop` (over pre-scaled `pcByte = pc * 8`, `CallBank` +
+dirty-frame reuse, STLF-free superops, `LimbKernel`, and `NatDivKernel`) and `VM.runSafeSlow`. -/
+public theorem runPackedLoop_refines_runSafeSlow (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold⟩) (w : ByteArray) (hw : w = pp.words)
-    (pc : USize) (hi mem : ByteArray) (ctl : VM.CallStk) (h40 : mem.size < 2 ^ 40)
-    (hc : VM.PoolHalts P ⟨pc, hi, mem, ctl⟩) :
-    runPackedLoop P pp hchk env henv w hw pc hi mem ctl hc =
-    VM.runSafeLoop P P.code rfl P.fns rfl pc hi mem ctl h40 hc := by
-  obtain ⟨n, hn⟩ := hc
-  exact runPackedLoop_eq_runSafeLoop_in P pp hchk env henv w hw n ⟨pc, hi, mem, ctl⟩
-    hn h40 ⟨n, hn⟩
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩) (w : ByteArray) (hw : w = pp.words)
+    {s : VM.State} {pcByte pc : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpcB : pcByte = pc * 8)
+    (hsr : PackStateRel P s ⟨pc, hi, mem, bank⟩)
+    (hs : VM.SafeHalts P s)
+    (hc : PackHaltsByte P pcByte hi mem bank) :
+    runPackedLoop P pp hchk env henv w hw pcByte hi mem bank hc =
+    VM.runSafeSlow P s.pc s.hi s.mem s.stk s.retCount hs := by
+  obtain ⟨n, hn⟩ := hs
+  exact runPackedLoop_refines_runSafeSlow_in P pp hchk env henv w hw n s pcByte pc hi mem bank
+    hpcB hn hsr ⟨n, hn⟩ hc
 
-/-- Exact equality between `runPackedSafe` and `VM.runSafe` for all linear memories `< 2^40`. -/
+/-- Unconditional multi-step refinement between `runPackedSafe` (automatically enabling dirty-frame
+`CallBank` reuse when `pp.dirtyOk = true`) and the reference spec `VM.runSafeSlow` (no `< 2^40`
+memory cap needed). -/
+public theorem runPackedSafe_refines_runSafeSlow (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (pc : USize) (_lo : Unit) (hi mem : ByteArray)
+    (stk : List VM.SavedFrame) (retCount : UInt16)
+    (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) :
+    runPackedSafe P pp hchk pc _lo hi mem stk retCount h =
+    VM.runSafeSlow P pc hi mem stk retCount h := by
+  unfold runPackedSafe
+  dsimp only
+  split
+  · next hdir =>
+    cases stk with
+    | nil =>
+      dsimp only
+      split
+      · next idx hfn =>
+        have hm := (checkPacked_sound hchk).1
+        have hds := checkMeta_dirtyOk_sound hm hdir
+        have hgate : ProgLiveGate P :=
+          ⟨hds.1, by rw [← progClosed_eq_closed P]; exact hds.2.1, hds.2.2⟩
+        have hfi := findEntryFnIdx_sound pp.fns.size hfn
+        have hfns_eq := checkMeta_fns_eq hm
+        have hrel : PackStateRel P ⟨pc, hi, mem, [], retCount⟩
+            ⟨pc, hi, mem, CallBank.initEmpty retCount true⟩ := by
+          unfold PackStateRel
+          have hdk : (CallBank.initEmpty retCount true).dirtyOk = true := rfl
+          simp only [hdk, ↓reduceIte]
+          exact ⟨hgate, LiveStateRel.of_init_empty hgate (hfns_eq ▸ hfi.1)
+            (by simpa [hfns_eq] using hfi.2.1)
+            (by simpa [hfns_eq] using hfi.2.2.1)
+            (by simpa [hfns_eq] using hfi.2.2.2.1)
+            (by simpa [hfns_eq] using hfi.2.2.2.2)
+            h.safeStep.hhi⟩
+        exact runPackedLoop_refines_runSafeSlow P pp hchk
+          ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl (pack_pc_shl3_u pc) hrel h _
+      · exact runPackedLoop_refines_runSafeSlow P pp hchk
+          ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl (pack_pc_shl3_u pc)
+          (packStateRel_of_prefix_init h) h _
+    | cons s0 rest =>
+      dsimp only
+      exact runPackedLoop_refines_runSafeSlow P pp hchk
+        ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl (pack_pc_shl3_u pc)
+        (packStateRel_of_prefix_init h) h _
+  · exact runPackedLoop_refines_runSafeSlow P pp hchk
+      ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl (pack_pc_shl3_u pc)
+      (packStateRel_of_prefix_init h) h _
+
+/-- Multi-step refinement between `runPackedSafe` and `VM.runSafeSlow` (compatibility signature). -/
+public theorem runPackedSafe_refines_runSafe (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (pc : USize) (lo : Unit) (hi mem : ByteArray)
+    (stk : List VM.SavedFrame) (retCount : UInt16)
+    (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) (_h40 : mem.size < 2 ^ 40) :
+    runPackedSafe P pp hchk pc lo hi mem stk retCount h =
+    VM.runSafeSlow P pc hi mem stk retCount h :=
+  runPackedSafe_refines_runSafeSlow P pp hchk pc lo hi mem stk retCount h
+
+/-- Exact observational equality between `runPackedSafe` and `VM.runSafe` (derived cleanly via
+`PackStateRel` refinement against `VM.runSafeSlow`, never referencing `VM.runSafeLoop`). -/
 public theorem runPackedSafe_eq_runSafe (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (pc : USize) (lo : Unit) (hi mem : ByteArray)
     (stk : List VM.SavedFrame) (retCount : UInt16)
-    (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) (h40 : mem.size < 2 ^ 40) :
+    (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) (_h40 : mem.size < 2 ^ 40) :
     runPackedSafe P pp hchk pc lo hi mem stk retCount h =
     VM.runSafe P pc lo hi mem stk retCount h := by
-  unfold runPackedSafe VM.runSafe
-  have hmem64 : mem.size.toUInt64 < (0x10000000000 : UInt64) := by
-    have hlt64 : mem.size < 2 ^ 64 := Nat.lt_of_lt_of_le h.safeStep.hmem USize.size_le
-    rw [UInt64.lt_iff_toNat_lt, Nat.toUInt64, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hlt64]
-    have hc : (0x10000000000 : UInt64).toNat = 2 ^ 40 := by decide
-    omega
-  simp only [hmem64, ↓reduceDIte]
-  exact runPackedLoop_eq_runSafeLoop P pp hchk ⟨pp.fns, pp.consts, pp.cold⟩ rfl pp.words rfl
-    pc hi mem ⟨stk, [], retCount, 0⟩ h40 (VM.PoolHalts.of_safeHalts h)
+  rw [runPackedSafe_refines_runSafeSlow P pp hchk pc lo hi mem stk retCount h,
+    ← VM.runSafe_eq_slow P pc lo hi mem stk retCount h]
 
-/-- Runtime `UInt64`-guard variant of `runPackedSafe_eq_runSafe` matching `VM.runSafe`'s branch. -/
+/-- Runtime `UInt64`-guard variant of `runPackedSafe_eq_runSafe` matching `Entry.lean`. -/
 public theorem runPackedSafe_eq_runSafe_u64 (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (pc : USize) (lo : Unit) (hi mem : ByteArray)
     (stk : List VM.SavedFrame) (retCount : UInt16)
@@ -192,63 +211,71 @@ public theorem runPackedSafe_eq_runSafe_u64 (P : Prog) (pp : PackedProg)
   runPackedSafe_eq_runSafe P pp hchk pc lo hi mem stk retCount h
     (VM.mem_lt_2p40_of_size_u64 h.safeStep.hmem hlt)
 
-/-- Multi-step refinement between `runPackedSafe` and the slow/spec semantics `VM.runSafeSlow`. -/
-public theorem runPackedSafe_refines_runSafe (P : Prog) (pp : PackedProg)
-    (hchk : checkPacked P pp = true) (pc : USize) (lo : Unit) (hi mem : ByteArray)
-    (stk : List VM.SavedFrame) (retCount : UInt16)
-    (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) (h40 : mem.size < 2 ^ 40) :
-    runPackedSafe P pp hchk pc lo hi mem stk retCount h =
-    VM.runSafeSlow P pc hi mem stk retCount h := by
-  rw [runPackedSafe_eq_runSafe P pp hchk pc lo hi mem stk retCount h h40]
-  exact VM.runSafe_eq_slow P pc lo hi mem stk retCount h
-
-private theorem packedStepRel_done_mem_size (P : Prog) {c : VM.LoopCfg} {out : VM.LoopOut}
-    (hrel : PackedStepRel P c out) :
-    ∀ {rs : List UInt64} {mem' : ByteArray},
-      out = .done rs mem' → mem'.size = c.mem.size := by
-  induction hrel with
-  | one hc out hstep =>
-    intro rs mem' hout
-    have hstep' : VM.stepLoop P _ hc = .done rs mem' := hstep.trans hout
-    have hsz := VM.stepLoop_mem_size P _ hc
-    rw [hstep'] at hsz; exact hsz
-  | trans hc h1 out rest ih =>
-    intro rs mem' hout
-    have hsz1 := VM.stepLoop_mem_size P _ hc
-    rw [h1] at hsz1
-    exact (ih hout).trans hsz1
-
 private theorem runPackedLoop_mem_size_in (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold⟩) (w : ByteArray) (hw : w = pp.words) :
-    ∀ (n : Nat) (c : VM.LoopCfg),
-      VM.PoolHaltsIn P n c →
-      ∀ (hc : VM.PoolHalts P c),
-        (runPackedLoop P pp hchk env henv w hw c.pc c.hi c.mem c.ctl hc).2.size = c.mem.size := by
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩) (w : ByteArray) (hw : w = pp.words) :
+    ∀ (n : Nat) (s : VM.State) (pcByte pc : USize) (hi mem : ByteArray) (bank : CallBank),
+      pcByte = pc * 8 →
+      (hn : VM.SafeHaltsIn P n s) →
+      PackStateRel P s ⟨pc, hi, mem, bank⟩ →
+      ∀ (hc : PackHaltsByte P pcByte hi mem bank),
+        (runPackedLoop P pp hchk env henv w hw pcByte hi mem bank hc).2.size = mem.size := by
   intro n
   induction n using Nat.strongRecOn with
   | ind n ih =>
-    intro c hn hc
+    intro s pcByte pc hi mem bank hpcB hn hsr hc
     rw [runPackedLoop]
     dsimp only
-    have hsound := stepPacked_sound P pp hchk env henv w hw c.pc c.hi c.mem c.ctl hc
+    have hspec := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hc
+    have hsp := hspec pc n s hpcB hn hsr
     split
     · next rs mem' heq =>
-      exact packedStepRel_done_mem_size P (heq ▸ hsound) rfl
-    · next pc' hi' mem' ctl' heq =>
-      obtain ⟨m, hmn, hm, hsz, _⟩ := packedStepRel_next P (heq ▸ hsound) hn rfl
-      exact (ih m hmn ⟨pc', hi', mem', ctl'⟩ hm _).trans hsz
+      rw [heq] at hsp
+      exact hsp.2
+    · next pcByte' hi' mem' bank' heq =>
+      rw [heq] at hsp
+      obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', hsz', _⟩ := hsp
+      exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' _).trans hsz'
 
 /-- Memory-size preservation for `runPackedSafe` (zero reallocation of linear memory). -/
 public theorem runPackedSafe_mem_size (P : Prog) (pp : PackedProg)
-    (hchk : checkPacked P pp = true) (pc : USize) (lo : Unit) (hi mem : ByteArray)
+    (hchk : checkPacked P pp = true) (pc : USize) (_lo : Unit) (hi mem : ByteArray)
     (stk : List VM.SavedFrame) (retCount : UInt16)
     (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) :
-    (runPackedSafe P pp hchk pc lo hi mem stk retCount h).2.size = mem.size := by
+    (runPackedSafe P pp hchk pc _lo hi mem stk retCount h).2.size = mem.size := by
+  have hr : ∀ (bank : CallBank) (hc : PackHaltsByte P (pc <<< 3) hi mem bank),
+      (runPackedLoop P pp hchk ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl
+        (pc <<< 3) hi mem bank hc).2.size = mem.size := fun bank hc => by
+    obtain ⟨pc0, n, hpc0, s0, hn0, hsr0⟩ := hc
+    exact runPackedLoop_mem_size_in P pp hchk ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl
+      pp.words rfl n s0 (pc <<< 3) pc0 hi mem bank hpc0 hn0 hsr0 ⟨pc0, n, hpc0, s0, hn0, hsr0⟩
   unfold runPackedSafe
-  have hc := VM.PoolHalts.of_safeHalts h
-  obtain ⟨n, hn⟩ := hc
-  exact runPackedLoop_mem_size_in P pp hchk ⟨pp.fns, pp.consts, pp.cold⟩ rfl pp.words rfl
-    n ⟨pc, hi, mem, ⟨stk, [], retCount, 0⟩⟩ hn ⟨n, hn⟩
+  dsimp only
+  split
+  · cases stk with
+    | nil =>
+      dsimp only
+      split
+      · exact hr _ _
+      · exact hr _ _
+    | cons _ _ =>
+      dsimp only
+      exact hr _ _
+  · exact hr _ _
+
+/-! ## 3. `n`-Step `PackedStepRel` Loop Induction Harness -/
+
+/-- `n`-step `PackedStepRel` loop induction harness specialized for counted `LimbKernel` loops
+(`n = lim - i0 > 0` iterations plus optional exit bridge), delegating directly to
+`PackedStepRel.of_iter` so `Pack64VM` macro-op dispatch plugs in with zero extra well-founded
+induction boilerplate. -/
+public theorem limbKernel_packedStepRel_iter {P : Prog} (Inv : Nat → BankCfg → Prop)
+    (hiter : ∀ rem c, Inv (rem + 1) c →
+      ∃ c', PackedStepRel P c (.next c'.pc c'.hi c'.mem c'.bank) ∧ Inv rem c')
+    (n : Nat) (hn : 0 < n) (c0 : BankCfg) (h0 : Inv n c0) :
+    ∃ cEnd, PackedStepRel P c0 (.next cEnd.pc cEnd.hi cEnd.mem cEnd.bank) ∧ Inv 0 cEnd := by
+  cases n with
+  | zero => omega
+  | succ k => exact PackedStepRel.of_iter Inv hiter k c0 h0
 
 end LeanQbe.T.FastInterp

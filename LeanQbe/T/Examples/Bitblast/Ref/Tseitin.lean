@@ -3,7 +3,7 @@ module
 public import Std.Sat.CNF
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.LratBytes
-public import LeanQbe.T.Examples.LratBytesDimacsLemmas
+public import LeanQbe.T.Examples.Dimacs.RoundTrip
 
 /-!
 # Pure Backward-Sweep COI, Per-Clause `tseitin_sound`, and DIMACS Bridge (`Bitblast.Ref.Tseitin`)
@@ -416,33 +416,6 @@ private theorem foldl_cnf_clauses_toList (cls : List (CNF.Clause Nat)) (init : C
   | nil => simp
   | cons cl cls ih => simp [CNF.add, ih]
 
-private theorem mem_foldl_lit_max_le {ls : List (Literal Nat)} {bound : Nat}
-    (h : ∀ l ∈ ls, l.1 ≤ bound) (m0 : Nat) (hm0 : m0 ≤ bound) :
-    ls.foldl (fun m' l => Nat.max m' l.1) m0 ≤ bound := by
-  induction ls generalizing m0 with
-  | nil => exact hm0
-  | cons l ls ih =>
-    simp only [List.foldl_cons]
-    exact ih (fun x hx => h x (by simp [hx])) _ (Nat.max_le.mpr ⟨hm0, h l (by simp)⟩)
-
-private theorem cnfMaxVar_le_of_all {cnf : CNF Nat} {bound : Nat}
-    (h : ∀ cl ∈ cnf.clauses.toList, ∀ l ∈ cl.literals, l.1 ≤ bound) :
-    cnfMaxVar cnf ≤ bound := by
-  unfold cnfMaxVar
-  rw [← Array.foldl_toList]
-  suffices ∀ (cls : List (CNF.Clause Nat)) (m0 : Nat),
-      m0 ≤ bound → (∀ cl ∈ cls, ∀ l ∈ cl.literals, l.1 ≤ bound) →
-      cls.foldl (fun m cl => cl.literals.foldl (fun m' l => Nat.max m' l.1) m) m0 ≤ bound from
-    this cnf.clauses.toList 0 (Nat.zero_le _) h
-  intro cls
-  induction cls with
-  | nil => intro m0 hm0 _; exact hm0
-  | cons cl cls ih =>
-    intro m0 hm0 hcls
-    simp only [List.foldl_cons]
-    exact ih _ (mem_foldl_lit_max_le (hcls cl (by simp)) m0 hm0)
-      (fun c hc => hcls c (by simp [hc]))
-
 private theorem litToDimacs_bounds {l : UInt32} {N : Nat} (hl : (l >>> 1).toNat < N) :
     1 ≤ (litToDimacs l).1 ∧ (litToDimacs l).1 ≤ N := by
   simp only [litToDimacs]
@@ -530,7 +503,8 @@ theorem validDimacs_tseitin {g : Aig} (hwf : g.Wf) (marks : Array Bool) {root : 
   · simp only [h0, ↓reduceIte]
     refine ⟨?_, ?_, ?_⟩
     · have hle : cnfMaxVar (CNF.empty.add CNF.Clause.empty) ≤ 0 := by
-        apply cnfMaxVar_le_of_all
+        change Dimacs.cnfMaxVar _ ≤ 0
+        apply Dimacs.cnfMaxVar_le_of_all
         intro cl hcl l hl
         simp only [CNF.add, CNF.empty, Array.toList_push, List.nil_append,
           List.mem_singleton] at hcl
@@ -562,7 +536,8 @@ theorem validDimacs_tseitin {g : Aig} (hwf : g.Wf) (marks : Array Bool) {root : 
         subst hl
         exact litToDimacs_bounds hroot
     refine ⟨?_, ?_, fun cl hcl l hl => (hlit_all cl hcl l hl).1⟩
-    · have := cnfMaxVar_le_of_all (fun cl hcl l hl => (hlit_all cl hcl l hl).2)
+    · have := Dimacs.cnfMaxVar_le_of_all (fun cl hcl l hl => (hlit_all cl hcl l hl).2)
+      change Dimacs.cnfMaxVar _ < dimacsBound
       omega
     · have hsz : (((tseitinClauses g marks).foldl CNF.add CNF.empty).add
           (CNF.Clause.ofLiterals [litToDimacs root])).clauses.size =
@@ -577,6 +552,6 @@ theorem parseDimacs_encodeDimacs_tseitin {g : Aig} (hwf : g.Wf) (marks : Array B
     (hvar : g.A + 1 + g.nodes.size < dimacsBound)
     (hcls : 4 * g.nodes.size + 1 < dimacsBound) :
     parseDimacs (encodeDimacs (tseitin g marks root)) = some (tseitin g marks root) :=
-  parseDimacs_encodeDimacs (validDimacs_tseitin hwf marks hroot hvar hcls)
+  Dimacs.parseDimacs_encodeDimacs (validDimacs_tseitin hwf marks hroot hvar hcls)
 
 end LeanQbe.T.Examples.Bitblast.Ref.Tseitin

@@ -55,8 +55,9 @@ private def checkFlatCompile (lt : LegalTarget) (qm : Module)
   | .error _ => false
 
 private def checkNormOk (bs : ByteArray) (names : List String)
-    (extCallees : List (SigEntry × Nat) := []) (checkAcyc : Bool := true) : Bool :=
-  match decodeNormalizeAndLowerWasm {} bs with
+    (cfg : WNormConfig := {}) (extCallees : List (SigEntry × Nat) := [])
+    (checkAcyc : Bool := true) : Bool :=
+  match decodeNormalizeAndLowerWasm cfg bs with
   | .ok (wm, qm) =>
     wm.funcs.map (·.name) == names &&
     wm.globals.all (fun g => !g.mut_) &&
@@ -119,10 +120,14 @@ def modSpill6RecBytes : ByteArray := ⟨#[
   0x04, 0x41, 0x05, 0x10, 0x00, 0x0b
 ]⟩
 
-#guard checkNormOk modMutGlobDataBytes ["__init_data", "bump_and_read"]
+#guard checkNormOk modMutGlobDataBytes ["bump_and_read"]
+#guard checkNormOk modSpill6NestedBytes ["wasm_fn_0", "call_leaf6"]
+#guard checkNormOk modSpill6RecBytes ["wasm_fn_0", "run_sum6"] (checkAcyc := false)
+#guard checkNormOk modMutGlobDataBytes ["__init_data", "bump_and_read"] { isolatedState := false }
 #guard checkNormOk modSpill6NestedBytes ["__init_data", "wasm_fn_0", "call_leaf6"]
+  { isolatedState := false }
 #guard checkNormOk modSpill6RecBytes ["__init_data", "wasm_fn_0", "run_sum6"]
-  (checkAcyc := false)
+  { isolatedState := false } (checkAcyc := false)
 #guard match decodeNormalizeAndLowerWasm {} modSpill6RecBytes with
   | .ok (_, qm) =>
     let recSig : SigEntry := ("wasm_fn_0", [i64, i64, i32, i32, i32, i32], [i32, i64, i32])
@@ -147,11 +152,32 @@ private def badNorm (body : Array UInt8) : Bool :=
 
 /-! ## 4. Soundness Bridge & `wasm_preserves_host_mem` Axiom Audit -/
 
-/-- End-to-end host-memory preservation via `decodeNormalizeAndLowerWasm_ok` +
-`wasm_preserves_host_mem` for normalized Wasm modules (`0` new `Safety.lean` proofs). -/
-theorem norm_preserves_host_mem {cfg : WNormConfig} {bs : ByteArray} {wm : WModule}
+/-- State-general host-memory preservation via `decodeNormalizeAndLowerWasm_ok` +
+`wasm_preserves_host_mem_state` for normalized Wasm modules (including `isolatedState = true`). -/
+theorem norm_state_preserves_host_mem {cfg : WNormConfig} {bs : ByteArray} {wm : WModule}
     {mod : Module} (h : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, mod))
     (Γext : Env) {f : WFunc} (hf : f ∈ wm.funcs)
+    (vmCtx memBase memLen memCap auxBase fuel : BitVec 64)
+    (args : Tup Val (((wm.types[f.typeIdx]?).getD {}).params.map WValTy.toTy))
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hmem : WasmStateMemInv wm.memory.isSome (decide (0 < wm.auxBytes)) vmCtx memBase memLen
+      memCap auxBase wm.auxBytes R mem)
+    (Q : Post (wasmAbiResults ((wm.types[f.typeIdx]?).getD {}))) (X : XPost)
+    (hpost : ∀ ys mem', WasmStatePost wm.memory.isSome (decide (0 < wm.auxBytes)) vmCtx memBase
+      memLen memCap auxBase fuel wm.auxBytes ((wm.types[f.typeIdx]?).getD {}).results R ys mem' →
+      Q ys mem') :
+    Env.semScc mod Γext f.name
+      (wasmAbiParams ((wm.types[f.typeIdx]?).getD {}))
+      (wasmAbiResults ((wm.types[f.typeIdx]?).getD {})) (vmCtx, fuel, args) mem Q X := by
+  obtain ⟨hv, rfl⟩ := decodeNormalizeAndLowerWasm_ok h
+  exact wasm_preserves_host_mem_state hv Γext hf vmCtx memBase memLen memCap auxBase fuel args
+    hmem Q X hpost
+
+/-- End-to-end host-memory preservation via `decodeNormalizeAndLowerWasm_ok` +
+`wasm_preserves_host_mem` for normalized Wasm modules with `auxBytes = 0`. -/
+theorem norm_preserves_host_mem {cfg : WNormConfig} {bs : ByteArray} {wm : WModule}
+    {mod : Module} (h : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, mod))
+    (haux : wm.auxBytes = 0) (Γext : Env) {f : WFunc} (hf : f ∈ wm.funcs)
     (vmCtx memBase memLen memCap fuel : BitVec 64)
     (args : Tup Val (((wm.types[f.typeIdx]?).getD {}).params.map WValTy.toTy))
     {R : Mem 64 → Prop} {mem : Mem 64}
@@ -163,41 +189,48 @@ theorem norm_preserves_host_mem {cfg : WNormConfig} {bs : ByteArray} {wm : WModu
       (wasmAbiParams ((wm.types[f.typeIdx]?).getD {}))
       (wasmAbiResults ((wm.types[f.typeIdx]?).getD {})) (vmCtx, fuel, args) mem Q X := by
   obtain ⟨hv, rfl⟩ := decodeNormalizeAndLowerWasm_ok h
-  exact wasm_preserves_host_mem hv Γext hf vmCtx memBase memLen memCap fuel args hmem Q X hpost
+  exact wasm_preserves_host_mem hv haux Γext hf vmCtx memBase memLen memCap fuel args hmem Q X hpost
 
-/-- Concrete instantiated `wasm_preserves_host_mem` corollary for `modMutGlobDataBytes`. -/
+/-- Concrete instantiated `wasm_preserves_host_mem_state` corollary for `modMutGlobDataBytes`. -/
 theorem norm_mutGlobData_preserves_host {wm : WModule} {mod : Module}
     (h : decodeNormalizeAndLowerWasm {} modMutGlobDataBytes = .ok (wm, mod))
     (Γext : Env) {f : WFunc} (hf : f ∈ wm.funcs)
-    (vmCtx memBase memLen memCap fuel : BitVec 64)
+    (vmCtx memBase memLen memCap auxBase fuel : BitVec 64)
     (args : Tup Val (((wm.types[f.typeIdx]?).getD {}).params.map WValTy.toTy))
     {R : Mem 64 → Prop} {mem : Mem 64}
-    (hmem : WasmMemInv wm.memory.isSome vmCtx memBase memLen memCap R mem)
+    (hmem : WasmStateMemInv wm.memory.isSome (decide (0 < wm.auxBytes)) vmCtx memBase memLen
+      memCap auxBase wm.auxBytes R mem)
     (Q : Post (wasmAbiResults ((wm.types[f.typeIdx]?).getD {}))) (X : XPost)
-    (hpost : ∀ ys mem', WasmPost wm.memory.isSome vmCtx memBase memLen memCap fuel
-      ((wm.types[f.typeIdx]?).getD {}).results R ys mem' → Q ys mem') :
+    (hpost : ∀ ys mem', WasmStatePost wm.memory.isSome (decide (0 < wm.auxBytes)) vmCtx memBase
+      memLen memCap auxBase fuel wm.auxBytes ((wm.types[f.typeIdx]?).getD {}).results R ys mem' →
+      Q ys mem') :
     Env.semScc mod Γext f.name
       (wasmAbiParams ((wm.types[f.typeIdx]?).getD {}))
       (wasmAbiResults ((wm.types[f.typeIdx]?).getD {})) (vmCtx, fuel, args) mem Q X :=
-  norm_preserves_host_mem h Γext hf vmCtx memBase memLen memCap fuel args hmem Q X hpost
+  norm_state_preserves_host_mem h Γext hf vmCtx memBase memLen memCap auxBase fuel args hmem Q X
+    hpost
 
-/-- Concrete instantiated `wasm_preserves_host_mem` corollary for `modSpill6RecBytes`. -/
+/-- Concrete instantiated `wasm_preserves_host_mem_state` corollary for `modSpill6RecBytes`. -/
 theorem norm_spill6Rec_preserves_host {wm : WModule} {mod : Module}
     (h : decodeNormalizeAndLowerWasm {} modSpill6RecBytes = .ok (wm, mod))
     (Γext : Env) {f : WFunc} (hf : f ∈ wm.funcs)
-    (vmCtx memBase memLen memCap fuel : BitVec 64)
+    (vmCtx memBase memLen memCap auxBase fuel : BitVec 64)
     (args : Tup Val (((wm.types[f.typeIdx]?).getD {}).params.map WValTy.toTy))
     {R : Mem 64 → Prop} {mem : Mem 64}
-    (hmem : WasmMemInv wm.memory.isSome vmCtx memBase memLen memCap R mem)
+    (hmem : WasmStateMemInv wm.memory.isSome (decide (0 < wm.auxBytes)) vmCtx memBase memLen
+      memCap auxBase wm.auxBytes R mem)
     (Q : Post (wasmAbiResults ((wm.types[f.typeIdx]?).getD {}))) (X : XPost)
-    (hpost : ∀ ys mem', WasmPost wm.memory.isSome vmCtx memBase memLen memCap fuel
-      ((wm.types[f.typeIdx]?).getD {}).results R ys mem' → Q ys mem') :
+    (hpost : ∀ ys mem', WasmStatePost wm.memory.isSome (decide (0 < wm.auxBytes)) vmCtx memBase
+      memLen memCap auxBase fuel wm.auxBytes ((wm.types[f.typeIdx]?).getD {}).results R ys mem' →
+      Q ys mem') :
     Env.semScc mod Γext f.name
       (wasmAbiParams ((wm.types[f.typeIdx]?).getD {}))
       (wasmAbiResults ((wm.types[f.typeIdx]?).getD {})) (vmCtx, fuel, args) mem Q X :=
-  norm_preserves_host_mem h Γext hf vmCtx memBase memLen memCap fuel args hmem Q X hpost
+  norm_state_preserves_host_mem h Γext hf vmCtx memBase memLen memCap auxBase fuel args hmem Q X
+    hpost
 
 #print axioms LeanQbe.T.Wasm.decodeNormalizeAndLowerWasm_ok
+#print axioms norm_state_preserves_host_mem
 #print axioms norm_preserves_host_mem
 #print axioms norm_mutGlobData_preserves_host
 #print axioms norm_spill6Rec_preserves_host

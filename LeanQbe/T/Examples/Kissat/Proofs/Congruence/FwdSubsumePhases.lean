@@ -14,10 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumeHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -40,7 +37,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -132,7 +129,7 @@ public theorem fs_last_irred_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" a
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    c0_hcall hNext
+                    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hNext
                     refine ⟨h, vs.arena, _, har_ok, hm0', ?_⟩
                     let np_nat := arenaNextOff vs.arena h.arena_len.toNat p.toNat
                     have hnp_bds : p.toNat < np_nat ∧ np_nat ≤ h.arena_len.toNat := by
@@ -226,7 +223,7 @@ public theorem fs_finish_dense_prop_wp (Γ : Env)
               have hm_dp : (Eq (h.At hp) ⋆ ArrSet h densePropArrs vs ⋆
                   (ArrSet h (congFwdSubsumeArrs.filter (· ∉ densePropArrs)) vs ⋆ R)) m := by
                 rw [fs_carve_denseProp] at hm; exact sep_cast hm (by ac_rfl)
-              c0_hcall hDenseProp
+              refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hDenseProp
               refine ⟨h, F0, F_cur, vs, _, hst.core.bounds,
                 fun a ha => hst.arr_lens a (densePropArrs_sub_fwdSubsume ha),
                 cg_coreDense_to_level0 hst.core, hst.core.nodup, hst.core.dense_nonzero,
@@ -507,7 +504,7 @@ public theorem fs_mch_init_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find
                           rw [BitVec.toNat_setWidth, BitVec.toNat_shiftLeft,
                             Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
                             Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-                        c0_hcall hFind
+                        refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
                         refine ⟨F_cur, 2 * h.cur_vars.toNat, repr2,
                           Eq (h.At hp) ⋆ array (t := i32) h.min_clr mc2 ⋆
                             array (t := i32) h.flags vs.flags ⋆ R',
@@ -605,7 +602,7 @@ public theorem fs_find_fast_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_fin
         fsteps_nogrp
         · ftactic => exact ⟨repr, rfl, hrepr, hl_lt, LitEquiv.refl _ _, hm⟩
         · ftactic =>
-            c0_hcall hFind
+            refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
             refine ⟨F_cur, 2 * cv0, repr, R, hrepr, hl_lt, hm,
               fun r repr_r mr hrl_r hrepr_r _ hr_lt heqv_lr hmr => ?_⟩
             sym =>

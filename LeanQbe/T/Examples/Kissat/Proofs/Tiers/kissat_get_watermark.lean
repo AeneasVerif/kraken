@@ -8,10 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Proof of `kissat_get_watermark` (`Proofs.Tiers.kissat_get_watermark`)
@@ -24,7 +21,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Tiers
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Config
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
@@ -48,7 +45,9 @@ public theorem wmGetSpec_wp_on_gen (Γ : Env) (init : Bool)
   sym =>
     fsteps_nogrp
     ftactic => (
-      c0_hcall hEnsure
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hEnsure
       refine ⟨sw, ext, R, hext, hinit, hok, ?_, ?_⟩
       · framecalc
       · intro ext1 m1 hext1 hi1 heq1 hpost1 hm1

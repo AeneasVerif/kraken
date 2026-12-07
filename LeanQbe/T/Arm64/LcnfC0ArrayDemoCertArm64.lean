@@ -5,6 +5,8 @@ public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.Examples.BenchWindow
 public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemoProof
 public import LeanQbe.T.LeanLCNF.LcnfC0DemoCertCommon
+public import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa

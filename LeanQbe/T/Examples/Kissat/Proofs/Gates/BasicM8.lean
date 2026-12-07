@@ -6,9 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Gates.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_get_ternary_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_equivalence_gate_dir
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_equivalence_gate
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_eliminate_variable_score
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_up
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_down
@@ -18,7 +16,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_and_gate
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_bve_get_ternary_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_match_ternary_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_ite_gate_side
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_if_then_else_gate
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -50,10 +47,8 @@ open LeanQbe.T.Examples.Kissat.Ref
 
 /-! ## 1. `Spec.XFree` Witnesses -/
 
-public theorem getTernaryClauseSpec_xfree : getTernaryClauseSpec.XFree := by xfree
 public theorem findEquivalenceGateDirSpec_xfree :
     findEquivalenceGateDirSpec.XFree := by xfree
-public theorem findEquivalenceGateSpec_xfree : findEquivalenceGateSpec.XFree := by xfree
 public theorem eliminateVariableScoreSpec_xfree :
     eliminateVariableScoreSpec.XFree := by xfree
 public theorem elimHeapUpSpec_xfree : elimHeapUpSpec.XFree := by xfree
@@ -65,21 +60,8 @@ public theorem bveGetTernaryClauseSpec_xfree :
     bveGetTernaryClauseSpec.XFree := by xfree
 public theorem matchTernaryClauseSpec_xfree : matchTernaryClauseSpec.XFree := by xfree
 public theorem findIteGateSideSpec_xfree : findIteGateSideSpec.XFree := by xfree
-public theorem findIfThenElseGateSpec_xfree : findIfThenElseGateSpec.XFree := by xfree
 
 /-! ## 2. Pure BitVec & Indexing Helpers -/
-
-public theorem bv32_setWidth64_toNat (x : BitVec 32) :
-    (x.setWidth 64).toNat = x.toNat := by grind
-
-public theorem bv32_xor1_toNat (x : BitVec 32) :
-    (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by grind
-
-public theorem nat_xor1_lt {a n : Nat} (ha : a < 2 * n) : a ^^^ 1 < 2 * n := by
-  have hparity : (a ^^^ 1) = if a % 2 = 0 then a + 1 else a - 1 := by
-    apply Nat.eq_of_testBit_eq; intro k; cases k <;> grind
-  rw [hparity]
-  split <;> omega
 
 public theorem bv32_pl_nl_eq (v : BitVec 32) (hv : 2 * v.toNat + 1 < 2 ^ 32) :
     (v <<< (1 : Nat)).toNat = 2 * v.toNat ∧

@@ -13,11 +13,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1FlipHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Init
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # FrameCalc WP Proof of `kitten_init` (`Proofs.Kitten.kitten_init`)
@@ -37,7 +34,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open Std.ExtHashMap
 open scoped LeanQbe.T.FC
-open LeanQbe.T LeanQbe.T.C0HeadStep
+open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Src.Kitten
@@ -568,26 +565,43 @@ private theorem k2i_vals_whead_hwm_phase {Γ : Env} {Q : Post []} {X : XPost} {m
                                     fun a =>
                                     Expr.store (t := i32) (Arg.imm 4294967295) (Arg.var a.fst)
                                       (Expr.let_
-                                        { sig := [i32], code := OpCode.zext 32 64,
-                                          args := (Arg.var p.fst, ()) }
-                                        fun e2 =>
-                                        Expr.let_
-                                          { sig := [i64, i64], code := OpCode.mul i64,
-                                            args := (Arg.var e2.fst, Arg.imm 4, ()) }
-                                          fun o2 =>
-                                          Expr.let_
-                                            { sig := [i64, i64], code := OpCode.add i64,
-                                              args :=
-                                                (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)),
-                                                  Arg.var o2.fst, ()) }
-                                            fun a2 =>
-                                            Expr.store (t := i32) (Arg.imm 4294967295)
-                                              (Arg.var a2.fst)
-                                              (Expr.let_
-                                                { sig := [i32, i32], code := OpCode.add i32,
-                                                  args := (Arg.var p.fst, Arg.imm 1, ()) }
-                                                fun n => Expr.jump Js.fst (Arg.var n.fst, ()))))
-                              (k2iHwmUpdateExpr h.glue_used nv E.mv32 prev_mv hw))
+                                        { sig := [i32, i32], code := OpCode.add i32,
+                                          args := (Arg.var p.fst, Arg.imm 1, ()) }
+                                        fun n => Expr.jump Js.fst (Arg.var n.fst, ())))
+                              (Expr.group (sig := [[i32]])
+                                (fun Js =>
+                                  Blocks.cons
+                                    (fun p =>
+                                      Expr.let_
+                                        { sig := [i32, i32],
+                                          code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
+                                          args := (Arg.var p.fst, Arg.var nl, ()) }
+                                        fun c =>
+                                        Expr.jnz (Arg.var c.fst)
+                                          (Expr.let_
+                                            { sig := [i32], code := OpCode.zext 32 64,
+                                              args := (Arg.var p.fst, ()) }
+                                            fun e2 =>
+                                            Expr.let_
+                                              { sig := [i64, i64], code := OpCode.mul i64,
+                                                args := (Arg.var e2.fst, Arg.imm 4, ()) }
+                                              fun o2 =>
+                                              Expr.let_
+                                                { sig := [i64, i64], code := OpCode.add i64,
+                                                  args :=
+                                                    (Arg.var
+                                                      (kPtr + BitVec.ofNat 64 (4 * E.oWTail)),
+                                                      Arg.var o2.fst, ()) }
+                                                fun a2 =>
+                                                Expr.store (t := i32) (Arg.imm 4294967295)
+                                                  (Arg.var a2.fst)
+                                                  (Expr.let_
+                                                    { sig := [i32, i32], code := OpCode.add i32,
+                                                      args := (Arg.var p.fst, Arg.imm 1, ()) }
+                                                    fun n => Expr.jump Js.fst (Arg.var n.fst, ())))
+                                          (k2iHwmUpdateExpr h.glue_used nv E.mv32 prev_mv hw))
+                                    Blocks.nil)
+                                fun Js => Expr.jump Js.fst (Arg.imm 0, ())))
                         Blocks.nil)
                     fun Js => Expr.jump Js.fst (Arg.imm 0, ())))
             Blocks.nil)
@@ -603,17 +617,25 @@ private theorem k2i_vals_whead_hwm_phase {Γ : Env} {Q : Post []} {X : XPost} {m
   rw [hsh0.vals_len] at hvl
   rw [hlim2] at hval_p
   rw [hlim2, hsh0.vals_len] at hval_t
-  rw [← k2i_pull7, k2i_pull9, k2i_pull9] at hm_v
-  refine k2i_fill_pair_i32_loop (lim := nl) (val := 4294967295#32)
-    (by rw [hlim2, hsh0.whead_len]; omega) (by rw [hlim2, hsh0.wtail_len]; omega)
-    (by rw [hlim2]; omega) hm_v ?_
-  intro wh' wt' m_w hwl hwtl hwh_p hwh_t hwt_p hwt_t hm_w
+  rw [← k2i_pull7, k2i_pull8] at hm_v
+  refine k2i_fill_i32_loop (limArg := Arg.var nl) (valArg := Arg.imm 4294967295#32)
+    (by dsimp only [Arg.val]; rw [hlim2, hsh0.whead_len]; omega)
+    (by dsimp only [Arg.val]; rw [hlim2]; omega) hm_v ?_
+  intro wh' m_wh hwl hwh_p hwh_t hm_wh
+  dsimp only [Arg.val] at hwh_p hwh_t
   rw [hsh0.whead_len] at hwl
-  rw [hsh0.wtail_len] at hwtl
-  rw [hlim2] at hwh_p hwt_p
+  rw [hlim2] at hwh_p
   rw [hlim2, hsh0.whead_len] at hwh_t
+  rw [← k2i_pull8, k2i_pull9] at hm_wh
+  refine k2i_fill_i32_loop (limArg := Arg.var nl) (valArg := Arg.imm 4294967295#32)
+    (by dsimp only [Arg.val]; rw [hlim2, hsh0.wtail_len]; omega)
+    (by dsimp only [Arg.val]; rw [hlim2]; omega) hm_wh ?_
+  intro wt' m_w hwtl hwt_p hwt_t hm_w
+  dsimp only [Arg.val] at hwt_p hwt_t
+  rw [hsh0.wtail_len] at hwtl
+  rw [hlim2] at hwt_p
   rw [hlim2, hsh0.wtail_len] at hwt_t
-  rw [← k2i_pull9, ← k2i_pull9] at hm_w
+  rw [← k2i_pull9] at hm_w
   have hgu33_get : gu[33]?.getD 0#32 = hw := by
     rw [List.getElem?_eq_getElem (by omega), Option.getD_some, hhw]
   obtain ⟨hm_pack, hgo⟩ := k2i_finish_pack (ks0_raw := ks0_raw) hE hEcap hge hscr_len hsh0
@@ -707,7 +729,8 @@ public theorem kitten_init_full_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" 
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hMaxV; dsimp only [kittenMaxVarsSpec]
+      apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMaxV
+      dsimp only [kittenMaxVarsSpec]
       sym =>
         fsteps_nogrp
         · ftactic =>

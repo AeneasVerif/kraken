@@ -145,14 +145,7 @@ theorem PolyEq.den [Ring α] {o a b : LC} (h : PolyEq o a b) (ctx : Context α) 
     rw [LC.coeff_append, LC.coeff_append, LC.coeff_neg, h q]; omega
   rw [LC.den_append, LC.den_append, LC.den_neg] at hz
   rw [AddCommGroup.sub_eq_add_neg]
-  have h2 := congrArg (· + (LC.den ctx a + -LC.den ctx b)) hz
-  simp only [AddCommMonoid.zero_add] at h2
-  rw [← h2, AddCommMonoid.add_assoc]
-  have h3 : -LC.den ctx a + LC.den ctx b + (LC.den ctx a + -LC.den ctx b) = 0 := by
-    rw [AddCommMonoid.add_comm (-LC.den ctx a), AddCommMonoid.add_assoc,
-      ← AddCommMonoid.add_assoc (-LC.den ctx a), AddCommGroup.neg_add_cancel,
-      AddCommMonoid.zero_add, AddCommGroup.add_neg_cancel]
-  rw [h3, AddCommMonoid.add_zero]
+  grind
 
 /-! ## 3. The records of a byte stream -/
 

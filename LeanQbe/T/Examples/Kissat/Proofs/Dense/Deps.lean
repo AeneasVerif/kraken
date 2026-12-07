@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
@@ -15,7 +16,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_elim_large_cla
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_flush_units
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_opts
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
@@ -862,41 +862,6 @@ public theorem searchPropagateCoreSpecWith_of_spec :
         (Eq (h'.At hp) ⋆ ArrSet h' densePropArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (ok, ()) m'
 
-/-- Parametric-frame callee contract for `kissat_dense_propagate_unit` (used by
-`kissat_dense_flush_units_wp_framed`). -/
-@[expose] public def densePropUnitCallSpecWith
-    (Pre : FullHdr → ArrVals → Prop)
-    (PFr : FullHdr → FullHdr → ArrVals → ArrVals → Prop)
-    (F : BitVec 64 → FullHdr → Mem 64 → Prop) : Spec [i64, i32] [.bool] :=
-  fun (hp, _lit, ()) m Q _ =>
-    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
-      Pre h vs ∧ DenseHdrBounds h ∧ ArrLensOk h denseUnitArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧
-      h.cur_level = 0#64 ∧ h.dense_mode ≠ 0#64 ∧
-      (Eq (h.At hp) ⋆ ArrSet h denseUnitArrs vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        PFr h h' vs vs' → DenseHdrBounds h' → ArrLensOk h' denseUnitArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
-        h'.cur_level = 0#64 → (ok = false → F0.Unsat) →
-        (Eq (h'.At hp) ⋆ ArrSet h' denseUnitArrs vs' ⋆ F hp h' ⋆ R) m' →
-        Q (ok, ()) m'
-
-/-- Framed specification for `kissat_dense_propagate_unit`. -/
-@[expose] public def densePropUnitSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
-    Spec [i64, i32] [.bool] :=
-  fun (hp, _lit, ()) m Q _ =>
-    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
-      DenseHdrBounds h ∧ ArrLensOk h denseUnitArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧
-      h.cur_level = 0#64 ∧ h.dense_mode ≠ 0#64 ∧
-      (Eq (h.At hp) ⋆ ArrSet h denseUnitArrs vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        DensePropFrame h h' vs vs' → DenseHdrBounds h' → ArrLensOk h' denseUnitArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
-        h'.cur_level = 0#64 → (ok = false → F0.Unsat) →
-        (Eq (h'.At hp) ⋆ ArrSet h' denseUnitArrs vs' ⋆ F hp h' ⋆ R) m' →
-        Q (ok, ()) m'
-
 /-- Framed specification for `kissat_dense_flush_units`. -/
 @[expose] public def denseFlushUnitsSpecWith
     (Pre : FullHdr → ArrVals → Prop)
@@ -1063,25 +1028,6 @@ public theorem densePropSpec_le_framed :
     by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm,
     fun ok h' vs' m' hfr hb' hlen' hw' hnd' hte hiff hff hm' =>
       hQ ok h' vs' m' hfr hb' hlen' hw' hnd' hte hiff hff
-        (by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm')⟩
-
-public theorem densePropUnitSpec_le_framed :
-    densePropagateUnitSpec.Le (densePropUnitSpecWith denseEmpFrame) := by
-  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨h, F0, F_cur, vs, R, hb, hlen, hw, hnd, hl0, hdm, hm, hQ⟩
-  exact ⟨h, F0, F_cur, vs, R, hb, hlen, hw, hnd, hl0, hdm,
-    by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm,
-    fun ok h' vs' m' hfr hb' hlen' hw' hnd' hl0' hff hm' =>
-      hQ ok h' vs' m' hfr hb' hlen' hw' hnd' hl0' hff
-        (by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm')⟩
-
-public theorem densePropUnitCallSpecWith_le_spec :
-    (densePropUnitCallSpecWith (fun _ _ => True) DensePropFrame denseEmpFrame).Le
-      densePropagateUnitSpec := by
-  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨h, F0, F_cur, vs, R, _, hb, hlen, hw, hnd, hl0, hdm, hm, hQ⟩
-  exact ⟨h, F0, F_cur, vs, R, hb, hlen, hw, hnd, hl0, hdm,
-    by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm,
-    fun ok h' vs' m' hfr hb' hlen' hw' hnd' hl0' hff hm' =>
-      hQ ok h' vs' m' hfr hb' hlen' hw' hnd' hl0' hff
         (by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm')⟩
 
 public theorem denseFlushUnitsSpec_le_framed :

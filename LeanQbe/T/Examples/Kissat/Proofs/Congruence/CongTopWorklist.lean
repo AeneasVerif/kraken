@@ -12,9 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CongTopHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -38,7 +36,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -422,7 +420,7 @@ private theorem cg_worklist_ctrl_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    c0_hcall hWork
+                    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hWork
                     refine ⟨F0, F_cur, h_r, vs_r, occ_bkt.toNat, bkt_off.toNat, tail_off.toNat,
                       inq_off.toNat, q_off.toNat, ht_off.toNat, ht_sz.toNat,
                       ArrSet h_r (congAllArrs.filter (· ∉ congEvalGateArrs)) vs_r ⋆ R,

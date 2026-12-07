@@ -423,26 +423,22 @@ private theorem vxgCommit_eval : interpUMemo 3 vibesatUTbl [] 1 []
 theorem vxgInit_run :
     USlabRun vibesatHostModule "kissat_init_workspace" [i64, i64, i64, i64, i64] [i64]
       vxgInitArgsNat vxgSlab0 [6528] vxgInitOutSlab :=
-  USlabRun.of_interpUMemo vibesatUTbl_compiles (cache := []) (fnId := 115)
-    (fun _ h => by cases h) rfl rfl vxgInit_eval
+  USlabRun.of_interpUMemo_nil vibesatUTbl_compiles (fnId := 115) rfl rfl vxgInit_eval
 
 theorem vxgParse_run :
     USlabRun vibesatHostModule "kissat_parse_dimacs_body" [i64, i64] [i64]
       vxgParseArgsNat vxgInitOutSlab [1] vxgParseOutSlab :=
-  USlabRun.of_interpUMemo vibesatUTbl_compiles (cache := []) (fnId := 130)
-    (fun _ h => by cases h) rfl rfl vxgParse_eval
+  USlabRun.of_interpUMemo_nil vibesatUTbl_compiles (fnId := 130) rfl rfl vxgParse_eval
 
 theorem vxgVerify_run :
     USlabRun vibesatHostModule "vibesat_verify_vxg1" [i64, i64, i64, i64, i32]
       [i32, i64, i32] vxgVerifyArgsNat vxgParseOutSlab [2, 16620, 1] vxgVerifyOutSlab :=
-  USlabRun.of_interpUMemo vibesatUTbl_compiles (cache := []) (fnId := 463)
-    (fun _ h => by cases h) rfl rfl vxgVerify_eval
+  USlabRun.of_interpUMemo_nil vibesatUTbl_compiles (fnId := 463) rfl rfl vxgVerify_eval
 
 theorem vxgCommit_run :
     USlabRun vibesatHostModule "vibesat_commit_vxg1" [i64, i64, i64, i32, i32] [i64]
       vxgCommitArgsNat vxgVerifyOutSlab [20] vxgCommitOutSlab :=
-  USlabRun.of_interpUMemo vibesatUTbl_compiles (cache := []) (fnId := 464)
-    (fun _ h => by cases h) rfl rfl vxgCommit_eval
+  USlabRun.of_interpUMemo_nil vibesatUTbl_compiles (fnId := 464) rfl rfl vxgCommit_eval
 
 end
 end LeanQbe.T.Examples.Vibesat.NvVxg1

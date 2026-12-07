@@ -273,8 +273,8 @@ private theorem scanLegacyPrefixes_preserves (bytes : ByteArray) (off : Nat) (en
 private theorem setLong64Sizes_get_ne (env : FieldEnv) {k : String}
     (hk : k ∉ ["EASZ", "EOSZ", "SMODE"]) :
     (setLong64Sizes env).get k = env.get k := by
-  unfold setLong64Sizes
-  repeat rw [FieldEnv.get_set_ne _ (fun he => by subst he; exact hk (by decide))]
+  simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hk
+  unfold setLong64Sizes; simp [FieldEnv.get_set_ne, hk]
 
 public theorem evalSpinePrefix_mode_rex2 {bytes : ByteArray} {sp : XedSpace} {mp off₀ : Nat}
     {env₁ : FieldEnv} (h : evalSpinePrefix bytes = some (sp, mp, env₁, off₀)) :
@@ -289,23 +289,18 @@ public theorem evalSpinePrefix_mode_rex2 {bytes : ByteArray} {sp : XedSpace} {mp
     have hscanM : (scanLegacyPrefixes bytes 0
         (((FieldEnv.empty.set "MODE" 2).set "LZCNT" 1).set "TZCNT" 1) 14).1.get "MODE" = 2 := by
       rw [scanLegacyPrefixes_preserves _ _ _ _ (by decide)]
-      rw [FieldEnv.get_set_ne _ (by decide), FieldEnv.get_set_ne _ (by decide),
-        FieldEnv.get_set_eq]
+      simp [FieldEnv.get_set_ne, FieldEnv.get_set_eq]
     have hscanR : (scanLegacyPrefixes bytes 0
         (((FieldEnv.empty.set "MODE" 2).set "LZCNT" 1).set "TZCNT" 1) 14).1.get "REX2" = 0 := by
       rw [scanLegacyPrefixes_preserves _ _ _ _ (by decide)]
-      rw [FieldEnv.get_set_ne _ (by decide), FieldEnv.get_set_ne _ (by decide),
-        FieldEnv.get_set_ne _ (by decide)]
-      rfl
+      simp [FieldEnv.get_set_ne, FieldEnv.get_empty]
     split at h
     · split at h
       · simp only [Option.some.injEq, Prod.mk.injEq] at h
         rcases h with ⟨_, _, rfl, _⟩
         refine ⟨?_, ?_⟩ <;> (
-          unfold decodeVex3
-          rw [setLong64Sizes_get_ne _ (by decide)]
-          repeat rw [FieldEnv.get_set_ne _ (by decide)]
-          first | exact hscanM | exact hscanR)
+          unfold decodeVex3; rw [setLong64Sizes_get_ne _ (by decide)]
+          simp [FieldEnv.get_set_ne, hscanM, hscanR])
       · cases h
     · split at h
       · cases h
@@ -313,16 +308,15 @@ public theorem evalSpinePrefix_mode_rex2 {bytes : ByteArray} {sp : XedSpace} {mp
         rcases h with ⟨_, _, rfl, _⟩
         split <;> refine ⟨?_, ?_⟩ <;> (
           rw [setLong64Sizes_get_ne _ (by decide)]
-          repeat rw [FieldEnv.get_set_ne _ (by decide)]
-          first | exact hscanM | exact hscanR)
+          simp [FieldEnv.get_set_ne, hscanM, hscanR])
 
 private theorem evalModrmTail_preserves (bytes : ByteArray) (off : Nat) (env : FieldEnv)
     {env' : FieldEnv} {off' : Nat} {k : String}
     (hk : k ∉ ["SIB", "SIBSCALE", "SIBINDEX", "SIBBASE", "DISP", "DISP_WIDTH"])
     (h : evalModrmTail bytes off env = some (env', off')) :
     env'.get k = env.get k := by
-  unfold evalModrmTail at h
-  dsimp only at h
+  simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hk
+  unfold evalModrmTail at h; dsimp only at h
   split at h
   · cases h; rfl
   · split at h
@@ -330,17 +324,12 @@ private theorem evalModrmTail_preserves (bytes : ByteArray) (off : Nat) (env : F
     · next env1 off1 nd hsib =>
       have he1 : env1.get k = env.get k := by
         split at hsib
-        · split at hsib <;> cases hsib
-          repeat rw [FieldEnv.get_set_ne _ (fun he => by subst he; exact hk (by decide))]
+        · split at hsib <;> cases hsib; simp [FieldEnv.get_set_ne, hk]
         · cases hsib; rfl
       split at h
-      · split at h <;> cases h
-        rw [FieldEnv.get_set_ne _ (fun he => by subst he; exact hk (by decide)),
-          FieldEnv.get_set_ne _ (fun he => by subst he; exact hk (by decide)), he1]
+      · split at h <;> cases h; simp [FieldEnv.get_set_ne, hk, he1]
       · split at h
-        · split at h <;> cases h
-          rw [FieldEnv.get_set_ne _ (fun he => by subst he; exact hk (by decide)),
-            FieldEnv.get_set_ne _ (fun he => by subst he; exact hk (by decide)), he1]
+        · split at h <;> cases h; simp [FieldEnv.get_set_ne, hk, he1]
         · cases h; exact he1
 
 public theorem evalPatternNt_preserves (bytes : ByteArray) (off : Nat) (env : FieldEnv)
@@ -933,6 +922,11 @@ private theorem step_bits_srm0_prefix (bytes : ByteArray) (env₁ : FieldEnv) (o
                 env.set "SRM" v3, curOff + 1, hscan, hmat, henv', hinv', hcur'⟩
             · cases hmat
 
+local macro "xed_scan_step!" ih:term "," rest:term "," st:term "," env:term "," off:term ","
+    hsafe:term "," henv:term "," hinv:term "," hcur:term "," hscan:term "," hmat:term : tactic =>
+  `(tactic| exact $ih _ _ _ $rest $st _ $env $off
+      (fun t hm => by apply $hsafe t; simp [hm]) $henv $hinv $hcur $hscan $hmat)
+
 public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : FieldEnv)
     (off₀ : Nat) :
     ∀ (toks : List XedPatTok) (st stEnd : PatScanState) (env : FieldEnv) (curOff : Nat)
@@ -953,10 +947,6 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
     subst hscan; exact hinv
   | .guard fld op v :: rest, st, stEnd, env, curOff, env₂, off₂,
       hsafe, henv, hinv, hcur, hscan, hmat => by
-    have hsafeR : ∀ t ∈ rest, match t with
-        | .capture fld _ => fld ∉ ["MODE", "REX2", "OSZ", "REP", "REXW",
-            "VEX_PREFIX", "VEXDEST3", "VEXDEST210"]
-        | _ => true := fun t hm => hsafe t (List.mem_cons_of_mem _ hm)
     simp only [scanPatToks, bind, Option.bind] at hscan
     cases hg : applyGuardState st fld op v with
     | none => rw [hg] at hscan; cases hscan
@@ -965,15 +955,10 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
       simp only [matchPatToks] at hmat
       split at hmat
       · next heval =>
-        exact matchPatToks_scanPatToks_prefix bytes env₁ off₀ rest st' stEnd env curOff
-          hsafeR henv (applyGuardState_inv henv hinv heval hg)
-          (applyGuardState_curOk hcur hg) hscan hmat
+        xed_scan_step! matchPatToks_scanPatToks_prefix, rest, st', env, curOff, hsafe, henv,
+          (applyGuardState_inv henv hinv heval hg), (applyGuardState_curOk hcur hg), hscan, hmat
       · cases hmat
   | .nt nm :: rest, st, stEnd, env, curOff, env₂, off₂, hsafe, henv, hinv, hcur, hscan, hmat => by
-    have hsafeR : ∀ t ∈ rest, match t with
-        | .capture fld _ => fld ∉ ["MODE", "REX2", "OSZ", "REP", "REXW",
-            "VEX_PREFIX", "VEXDEST3", "VEXDEST210"]
-        | _ => true := fun t hm => hsafe t (List.mem_cons_of_mem _ hm)
     simp only [matchPatToks, List.isEmpty_nil, Bool.not_true,
       Bool.false_eq_true, ↓reduceIte] at hmat
     cases hev : evalPatternNt bytes curOff env nm with
@@ -1001,29 +986,28 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
                 exact hnot.1.1 }
           have hcur' : scanCurOk { st with seenModrmNt := true } off₀ r1.2 := fun hf => by
             simp at hf
-          exact matchPatToks_scanPatToks_prefix bytes env₁ off₀ rest _ stEnd r1.1 r1.2
-            hsafeR henv' hinv' hcur' hscan hmat
+          xed_scan_step! matchPatToks_scanPatToks_prefix, rest, _, r1.1, r1.2,
+            hsafe, henv', hinv', hcur', hscan, hmat
       · split at hscan
         · next _ hm =>
           have heq : nm = "DF64" := beq_iff_eq.mp hm
           have hr1 : r1.2 = curOff := by subst heq; cases hev; rfl
-          exact matchPatToks_scanPatToks_prefix bytes env₁ off₀ rest { st with hasDf64 := true }
-            stEnd r1.1 r1.2 hsafeR henv' { hinv with } (fun hf => hr1 ▸ hcur hf) hscan hmat
+          xed_scan_step! matchPatToks_scanPatToks_prefix, rest, { st with hasDf64 := true },
+            r1.1, r1.2, hsafe, henv', { hinv with }, (fun hf => hr1 ▸ hcur hf), hscan, hmat
         · split at hscan
           · next _ _ hf64 =>
             have heq : nm = "FORCE64" := beq_iff_eq.mp hf64
             have hr1 : r1.2 = curOff := by subst heq; cases hev; rfl
-            exact matchPatToks_scanPatToks_prefix bytes env₁ off₀ rest
-              { st with hasForce64 := true }
-              stEnd r1.1 r1.2 hsafeR henv' { hinv with } (fun hf => hr1 ▸ hcur hf) hscan hmat
+            xed_scan_step! matchPatToks_scanPatToks_prefix, rest, { st with hasForce64 := true },
+              r1.1, r1.2, hsafe, henv', { hinv with }, (fun hf => hr1 ▸ hcur hf), hscan, hmat
           · split at hscan
             · next _ _ _ himm =>
               have hr1 : r1.2 = curOff := by
                 unfold evalPatternNt at hev
                 simp only [Bool.or_eq_true, beq_iff_eq] at himm
                 rcases himm with (((rfl | rfl) | rfl) | rfl) | rfl <;> (cases hev; rfl)
-              exact matchPatToks_scanPatToks_prefix bytes env₁ off₀ rest st stEnd r1.1 r1.2
-                hsafeR henv' hinv (fun hf => hr1 ▸ hcur hf) hscan hmat
+              xed_scan_step! matchPatToks_scanPatToks_prefix, rest, st, r1.1, r1.2,
+                hsafe, henv', hinv, (fun hf => hr1 ▸ hcur hf), hscan, hmat
             · cases hnt : ntImmShape? nm with
               | none => rw [hnt] at hscan; cases hscan
               | some ish =>
@@ -1035,14 +1019,9 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
                       unfold ntImmShape? at hnt
                       split at hnt <;> cases hnt <;> decide
                     simp [hne] at hf
-                  exact matchPatToks_scanPatToks_prefix bytes env₁ off₀ rest
-                    { st with immShape := ish } stEnd r1.1 r1.2 hsafeR henv'
-                    { hinv with } hcur' hscan hmat
+                  xed_scan_step! matchPatToks_scanPatToks_prefix, rest, { st with immShape := ish },
+                    r1.1, r1.2, hsafe, henv', { hinv with }, hcur', hscan, hmat
   | .bits bs :: rest, st, stEnd, env, curOff, env₂, off₂, hsafe, henv, hinv, hcur, hscan, hmat => by
-    have hsafeR : ∀ t ∈ rest, match t with
-        | .capture fld _ => fld ∉ ["MODE", "REX2", "OSZ", "REP", "REXW",
-            "VEX_PREFIX", "VEXDEST3", "VEXDEST210"]
-        | _ => true := fun t hm => hsafe t (List.mem_cons_of_mem _ hm)
     unfold scanPatToks at hscan
     cases hb8 : bits8ToByte? bs with
     | some b =>
@@ -1090,8 +1069,8 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
                 simp only [List.length_append, List.length_singleton, hnot.1.1.1,
                   Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
                 omega
-            exact matchPatToks_scanPatToks_prefix bytes env₁ off₀ rest _ stEnd env (curOff + 1)
-              hsafeR henv hinv' hcur' hscan hmat
+            xed_scan_step! matchPatToks_scanPatToks_prefix, rest, _, env, (curOff + 1),
+              hsafe, henv, hinv', hcur', hscan, hmat
     | none =>
       rw [hb8] at hscan; dsimp only at hscan
       split at hscan
@@ -1152,16 +1131,13 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
                   have hdrop8 : ((byteBitsMSB byte).drop 5).drop 3 = [] := by
                     simp [byteBitsMSB]
                   rw [hdrop8] at hmat
-                  have hsafeR2 : ∀ t ∈ rest2, match t with
-                      | XedPatTok.capture fld _ => fld ∉ ["MODE", "REX2", "OSZ", "REP", "REXW",
-                          "VEX_PREFIX", "VEXDEST3", "VEXDEST210"]
-                      | _ => true := fun t hm => hsafeR t (List.mem_cons_of_mem _ hm)
                   have henv' : ∀ fld ∈ ["OSZ", "REP", "REXW", "VEX_PREFIX",
                       "VEXDEST3", "VEXDEST210"], (env.set "SRM" v3).get fld = env₁.get fld := by
                     intro fld hf
                     have hf0 := henv fld hf
-                    exact (FieldEnv.get_set_ne env (fun he => by
-                      subst he; revert hf; decide) v3).trans hf0
+                    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+                    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;>
+                      simpa [FieldEnv.get_set_ne] using hf0
                   have hbaseNat : (UInt8.ofNat (hi * 8)).toNat = hi * 8 :=
                     toNat_ofNat_lt_256 (by omega)
                   have hinv' : ScanPrefixInv { st with srmBase? := some (UInt8.ofNat (hi * 8)) }
@@ -1173,22 +1149,17 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
                           by rw [hbaseNat]; omega⟩ }
                   have hcur' : scanCurOk { st with srmBase? := some (UInt8.ofNat (hi * 8)) }
                       off₀ (curOff + 1) := fun _ => by simp [hcurOff]
-                  exact matchPatToks_scanPatToks_prefix bytes env₁ off₀ rest2 _ stEnd
-                    (env.set "SRM" v3) (curOff + 1) hsafeR2 henv' hinv' hcur' hscan hmat
+                  xed_scan_step! matchPatToks_scanPatToks_prefix, rest2, _, (env.set "SRM" v3),
+                    (curOff + 1), hsafe, henv', hinv', hcur', hscan, hmat
       · next rest2 =>
         obtain ⟨st1, env1, curOff1, hscan', hmat', henv', hinv', hcur'⟩ :=
           step_bits_srm0_prefix bytes env₁ off₀ bs rest2 st stEnd env curOff hcur henv hinv
             hscan hmat
-        exact matchPatToks_scanPatToks_prefix bytes env₁ off₀ rest2 st1 stEnd env1 curOff1
-          (fun t hm => hsafeR t (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hm)))
-          henv' hinv' hcur' hscan' hmat'
+        xed_scan_step! matchPatToks_scanPatToks_prefix, rest2, st1, env1, curOff1,
+          hsafe, henv', hinv', hcur', hscan', hmat'
       · cases hscan
   | .capture fld modPat :: rest, st, stEnd, env, curOff, env₂, off₂,
       hsafe, henv, hinv, hcur, hscan, hmat => by
-    have hsafeR : ∀ t ∈ rest, match t with
-        | .capture fld _ => fld ∉ ["MODE", "REX2", "OSZ", "REP", "REXW",
-            "VEX_PREFIX", "VEXDEST3", "VEXDEST210"]
-        | _ => true := fun t hm => hsafe t (List.mem_cons_of_mem _ hm)
     have hcase : ∃ (op : XedGuardOp) (rp : List XedBitVal) (rf : Option Nat)
         (rest2 : List XedPatTok),
         fld = "MOD" ∧
@@ -1317,23 +1288,15 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
               have hdrop8 : (((byteBitsMSB byte).drop 2).drop 3).drop 3 = [] := by
                 simp [byteBitsMSB]
               rw [hdrop8] at hmat
-              have hsafeR2 : ∀ t ∈ rest2, match t with
-                  | .capture fld _ => fld ∉ ["MODE", "REX2", "OSZ", "REP", "REXW",
-                      "VEX_PREFIX", "VEXDEST3", "VEXDEST210"]
-                  | _ => true :=
-                fun t hm => hsafeR t (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-                  (List.mem_cons_of_mem _ hm)))
               have henv' : ∀ k ∈ ["OSZ", "REP", "REXW", "VEX_PREFIX",
                   "VEXDEST3", "VEXDEST210"],
                   ((((env.set "MOD" vMod).set "REG" vReg).set "RM" vRm).get k) =
                     env₁.get k := by
                 intro k hk
                 have hf0 := henv k hk
-                have hne1 : k ≠ "RM" := by intro h; subst h; revert hk; decide
-                have hne2 : k ≠ "REG" := by intro h; subst h; revert hk; decide
-                have hne3 : k ≠ "MOD" := by intro h; subst h; revert hk; decide
-                rw [FieldEnv.get_set_ne _ hne1, FieldEnv.get_set_ne _ hne2,
-                  FieldEnv.get_set_ne _ hne3, hf0]
+                simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+                rcases hk with rfl | rfl | rfl | rfl | rfl | rfl <;>
+                  simpa [FieldEnv.get_set_ne] using hf0
               have hinv' : ScanPrefixInv
                   { st with modIs3? := some (op == .eq), regFixed? := rf }
                   env₁ bytes off₀ :=
@@ -1345,9 +1308,9 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
                     exact ⟨byte, hcurOff ▸ hrb, hm3, hregAll⟩ }
               have hcur' : scanCurOk { st with modIs3? := some (op == .eq), regFixed? := rf }
                   off₀ (curOff + 1) := fun hf => by simp at hf
-              exact matchPatToks_scanPatToks_prefix bytes env₁ off₀ rest2 _ stEnd
-                (((env.set "MOD" vMod).set "REG" vReg).set "RM" vRm) (curOff + 1)
-                hsafeR2 henv' hinv' hcur' hmodEq hmat
+              xed_scan_step! matchPatToks_scanPatToks_prefix, rest2, _,
+                (((env.set "MOD" vMod).set "REG" vReg).set "RM" vRm),
+                (curOff + 1), hsafe, henv', hinv', hcur', hmodEq, hmat
         · cases hmat
 termination_by toks => toks.length
 

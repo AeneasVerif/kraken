@@ -388,35 +388,10 @@ theorem peelFlat_eq {as rs : List Ty} (tf : TFlat rs) (budget : Nat := 40)
     (outVD := as.length) (outLD := 0)
   exact haux.symm
 
-/-- `denoteFunc (peelFlat as tf budget) = Func.peel (denoteFunc tf) budget` under `wfCheck = true`. -/
-theorem denoteFunc_peelFlat {as rs : List Ty} (tf : TFlat rs) (budget : Nat := 40)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (peelFlat as tf budget) =
-      Func.peel (denoteFunc (as := as) tf) budget :=
-  denoteFunc_of_flat_eq (flat := fun tf => peelFlat as tf budget)
-    (phoas := fun g => Func.peel g budget)
-    (fun hf => Func.peel_wf hf budget) tf hwf (peelFlat_eq tf budget hwf)
-
-/-- `peelFlat` preserves `wfCheck`. -/
-theorem peelFlat_wfCheck {as rs : List Ty} (tf : TFlat rs) (budget : Nat := 40)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (peelFlat as tf budget).wfCheck (pushTypes as []) [] = true :=
-  wfCheck_of_flat_eq (flat := fun tf => peelFlat as tf budget)
-    (phoas := fun g => Func.peel g budget)
-    (fun hf => Func.peel_wf hf budget) tf hwf (peelFlat_eq tf budget hwf)
-
-/-- `(peelFlatFn f budget).toFn = ⟨f.name, f.as, f.rs, Func.peel f.toFn.body budget⟩` under
-`wfCheck = true`. -/
-theorem peelFlatFn_toFn (f : TFlatFn) (budget : Nat := 40) (hwf : f.wfCheck = true) :
-    (peelFlatFn f budget).toFn = ⟨f.name, f.as, f.rs, Func.peel f.toFn.body budget⟩ :=
-  fn_toFn_of_denoteFunc (flatBody := fun as _ tf => peelFlat as tf budget)
-    (phoas := fun g => Func.peel g budget)
-    (fun tf h => denoteFunc_peelFlat tf budget h) f hwf
-
-/-- `peelFlatFn` preserves `TFlatFn.wfCheck`. -/
-theorem peelFlatFn_wfCheck (f : TFlatFn) (budget : Nat := 40) (hwf : f.wfCheck = true) :
-    (peelFlatFn f budget).wfCheck = true :=
-  peelFlat_wfCheck f.body budget hwf
+flat_pass_corollaries_tail budget : Nat := 40,
+  peelFlat, Func.peel, Func.peel_wf,
+  peelFlat_eq, denoteFunc_peelFlat, peelFlat_wfCheck,
+  peelFlatFn, peelFlatFn_toFn, peelFlatFn_wfCheck
 
 end OptFlatPeel
 end LeanQbe.T

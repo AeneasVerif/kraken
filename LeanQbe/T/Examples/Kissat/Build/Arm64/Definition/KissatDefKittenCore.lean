@@ -1,9 +1,9 @@
 module
 
 public import LeanQbe.T.MainCertSeg
-public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Definition
+import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Arm64.Definition.KissatDefKittenCore
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Definition.inl.flat.f22
+fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Definition.inl.flat.f11
   (hints := Oracle.Arm64.Definition.hint_kissat_def_kitten_core)
   (ext := Oracle.Arm64.Definition.ext_kissat_def_kitten_core) (maxBound := 2048) (pruneExt := true)
 

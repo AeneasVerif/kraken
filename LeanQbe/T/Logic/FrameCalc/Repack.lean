@@ -90,4 +90,24 @@ post-call repacked types that should be cleanly `let`-bound and internalized. -/
 initialize postHeapLetExtractHookRef : IO.Ref (Expr → Array (Name × Expr)) ←
   IO.mkRef fun _ => #[]
 
+/-- Hook predicate for domain-specific protected spatial heads (e.g. `ArrSet`, `arrAtom`)
+that `fsteps`/`normSpatialPred` should preserve without unfolding. -/
+initialize protectedSpatialHeadHookRef : IO.Ref (Name → Bool) ←
+  IO.mkRef fun _ => false
+
+/-- Register an additional predicate recognizing protected spatial head constants. -/
+def registerProtectedSpatialHead (p : Name → Bool) : IO Unit :=
+  protectedSpatialHeadHookRef.modify fun prev n => prev n || p n
+
+/-- Hook fallback for closing domain-specific pure side-goals in `fcall!` (e.g. `ArrLensOk`,
+`∀ a ∈ tags, ...`). -/
+initialize fcallPureCloserHookRef : IO.Ref (Expr → GrindContextM (Option Expr)) ←
+  IO.mkRef fun _ => pure none
+
+/-- Register a fallback structural closer for pure side-goals in `fcall!`. -/
+def registerFcallPureCloser (f : Expr → GrindContextM (Option Expr)) : IO Unit :=
+  fcallPureCloserHookRef.modify fun prev e => do
+    if let some pf ← prev e then return some pf
+    f e
+
 end FC

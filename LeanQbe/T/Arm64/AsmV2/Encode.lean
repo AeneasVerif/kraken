@@ -87,13 +87,16 @@ def groupForOp : ArmXmlOp → ArmXmlGroup
   | .andImm | .orrImm | .eorImm | .andsImm => grpLogImm
   | .movn | .movz | .movk => grpMoveWide
   | .sbfm | .ubfm | .extr => grpBitfieldExtr
+  | .adr | .adrp => grpPcRel
   | .b | .bl | .bCond | .cbz | .cbnz | .tbz | .tbnz | .br | .blr | .ret | .nop => grpBranchSys
   | .ldrLit | .ldrswLit => grpLoadLit
-  | .ldp | .stp => grpLdStPair
+  | .ldp | .ldpPre | .ldpPost | .stp | .stpPre | .stpPost => grpLdStPair
   | .strbPos | .ldrbPos | .ldrsbPos | .strhPos | .ldrhPos | .ldrshPos
   | .strPos | .ldrPos | .ldrswPos | .prfmPos => grpLdStPos
   | .strbReg | .ldrbReg | .ldrsbReg | .strhReg | .ldrhReg | .ldrshReg
   | .strReg | .ldrReg | .ldrswReg | .prfmReg => grpLdStReg
+  | .sturb | .ldurb | .ldursb | .sturh | .ldurh | .ldursh | .stur | .ldur | .ldursw =>
+    grpLdStUnscaled
   | .addExt | .addsExt | .subExt | .subsExt | .addSh | .addsSh | .subSh | .subsSh => grpAddSubReg
   | .andSh | .orrSh | .ornSh | .eorSh | .andsSh => grpLogShift
   | .adcs | .sbcs => grpAddSubCarry
@@ -130,6 +133,19 @@ def resolveTarget (name : String) (bits : Nat)
   | .label l => do checkWordOffset name bits (← resolveLabel l)
   | .int64 i => checkWordOffset name bits i.toInt
   | _ => .error s!"{name}: unsupported target ConstExpr"
+
+def resolveAdrTarget (resolveLabel : String → Except String Int) :
+    ConstExpr → Except String Nat
+  | .label l => do checkSignedBits "ADR" 21 (← resolveLabel l)
+  | .int64 i => checkSignedBits "ADR" 21 i.toInt
+  | _ => .error "ADR: unsupported target ConstExpr"
+
+def resolveAdrpTarget : ConstExpr → Except String Nat
+  | .int64 i => do
+    if i.toInt % 4096 != 0 then
+      throw s!"ADRP: unaligned page offset {i.toInt}"
+    checkSignedBits "ADRP" 21 (i.toInt / 4096)
+  | _ => .error "ADRP: non-relocated target requires ELF relocation"
 
 def resolveUImm (name : String) (lim : Nat) (c : ConstExpr) : Except String Nat := do
   let v ← evalConstInt c
@@ -212,18 +228,24 @@ def selectMemScalar (posOp regOp : ArmXmlOp) (w : RegWidth) (scale rtCode : Nat)
     emitRow regOp w [(.rm, regZrCode reg.reg), (.option, memExtendTypeCode ext.type),
       (.sBit, sBit), (.rn, regSpCode a.base), (.rt, rtCode)]
 
-def selectPairMem (op : ArmXmlOp) (w : RegWidth) (rt1 rt2 : RegOrZr w)
+def selectMemUnscaled (op : ArmXmlOp) (w : RegWidth) (rtCode : Nat)
+    (u : UnscaledAddrExpr) : Except String (ArmXmlRow × FieldEnv) := do
+  let off ← evalConstInt u.imm
+  let imm9 ← checkSignedBits "unscaled mem offset" 9 off
+  emitRow op w [(.imm9, imm9), (.rn, regSpCode u.base), (.rt, rtCode)]
+
+def selectPairMem (offOp preOp postOp : ArmXmlOp) (w : RegWidth) (rt1 rt2 : RegOrZr w)
     (a : AddrExpr) : Except String (ArmXmlRow × FieldEnv) :=
   match a.off with
-  | .imm { imm, index := none } => do
+  | .imm { imm, index } => do
     let off ← evalConstInt imm
     let sc : Nat := if w == .W64 then 8 else 4
     if off % Int.ofNat sc != 0 then
       throw s!"pair offset {off} not aligned to {sc}"
     let imm7 ← checkSignedBits "pair offset" 7 (off / Int.ofNat sc)
-    emitRow op w [(.imm7, imm7), (.rt2, regZrCode rt2),
+    emitRow (pairMemOpForIndex offOp preOp postOp index) w [(.imm7, imm7), (.rt2, regZrCode rt2),
       (.rn, regSpCode a.base), (.rt, regZrCode rt1)]
-  | _ => .error "LDP/STP only supports unindexed immediate offsets"
+  | .reg _ => .error "LDP/STP only supports immediate offsets"
 
 /-! ## 4. Direct `Kraken.AArch64.Instr` Table-Driven Encoder -/
 
@@ -259,6 +281,12 @@ def selectEncoding (resolveLabel : String → Except String Int)
   | ⟨w, .EXTR rd rn rm lsb⟩ => do
     if lsb >= w.bits then throw "EXTR lsb out of range"
     emitRow .extr w [(.rm, regZrCode rm), (.imms, lsb), (.rn, regZrCode rn), (.rd, regZrCode rd)]
+  | ⟨_, .ADR dst tgt⟩ => do
+    let raw ← resolveAdrTarget resolveLabel tgt
+    emitRow .adr .W64 [(.immlo, raw % 4), (.immhi, raw / 4), (.rd, regZrCode dst)]
+  | ⟨_, .ADRP dst tgt⟩ => do
+    let raw ← resolveAdrpTarget tgt
+    emitRow .adrp .W64 [(.immlo, raw % 4), (.immhi, raw / 4), (.rd, regZrCode dst)]
   -- Class 2: Branches & system
   | ⟨_, .B tgt⟩ => do emitRow .b .W64 [(.imm26, ← resolveTarget "B" 26 resolveLabel tgt)]
   | ⟨_, .BL tgt⟩ => do emitRow .bl .W64 [(.imm26, ← resolveTarget "BL" 26 resolveLabel tgt)]
@@ -289,8 +317,8 @@ def selectEncoding (resolveLabel : String → Except String Int)
     let imm19 ← resolveLitTarget resolveLabel resolvePool l
     emitRow .ldrLit w [(.imm19, imm19), (.rt, regZrCode rt)]
   | ⟨w, .STR rt a⟩ => selectMemScalar .strPos .strReg w w.bytes (regZrCode rt) a
-  | ⟨w, .LDP rt1 rt2 a⟩ => selectPairMem .ldp w rt1 rt2 a
-  | ⟨w, .STP rt1 rt2 a⟩ => selectPairMem .stp w rt1 rt2 a
+  | ⟨w, .LDP rt1 rt2 a⟩ => selectPairMem .ldp .ldpPre .ldpPost w rt1 rt2 a
+  | ⟨w, .STP rt1 rt2 a⟩ => selectPairMem .stp .stpPre .stpPost w rt1 rt2 a
   | ⟨_, .LDRB rt a⟩ => selectMemScalar .ldrbPos .ldrbReg .W32 1 (regZrCode rt) a
   | ⟨_, .STRB rt a⟩ => selectMemScalar .strbPos .strbReg .W32 1 (regZrCode rt) a
   | ⟨w, .LDRSB rt a⟩ => selectMemScalar .ldrsbPos .ldrsbReg w 1 (regZrCode rt) a
@@ -301,6 +329,15 @@ def selectEncoding (resolveLabel : String → Except String Int)
   | ⟨_, .LDRSW rt (.lit l)⟩ => do
     let imm19 ← resolveLitTarget resolveLabel resolvePool l
     emitRow .ldrswLit .W64 [(.imm19, imm19), (.rt, regZrCode rt)]
+  | ⟨w, .LDUR rt u⟩ => selectMemUnscaled .ldur w (regZrCode rt) u
+  | ⟨w, .STUR rt u⟩ => selectMemUnscaled .stur w (regZrCode rt) u
+  | ⟨_, .LDURB rt u⟩ => selectMemUnscaled .ldurb .W32 (regZrCode rt) u
+  | ⟨_, .STURB rt u⟩ => selectMemUnscaled .sturb .W32 (regZrCode rt) u
+  | ⟨w, .LDURSB rt u⟩ => selectMemUnscaled .ldursb w (regZrCode rt) u
+  | ⟨_, .LDURH rt u⟩ => selectMemUnscaled .ldurh .W32 (regZrCode rt) u
+  | ⟨_, .STURH rt u⟩ => selectMemUnscaled .sturh .W32 (regZrCode rt) u
+  | ⟨w, .LDURSH rt u⟩ => selectMemUnscaled .ldursh w (regZrCode rt) u
+  | ⟨_, .LDURSW rt u⟩ => selectMemUnscaled .ldursw .W64 (regZrCode rt) u
   -- Class 4 (`_s`) & Class 5 (logical shifted)
   | ⟨_, .ADD_s rd rn sr⟩ => selectShiftReg .addSh false rd rn sr
   | ⟨_, .ADDS_s rd rn sr⟩ => selectShiftReg .addsSh false rd rn sr

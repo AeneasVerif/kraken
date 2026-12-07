@@ -7,10 +7,13 @@ import LeanQbe.T.Amd64.PrintAsm0
 import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.OptFlatCfgLemmas
 import LeanQbe.T.RegaFlatLemmas
+import LeanQbe.T.MainLemmas
+import LeanQbe.T.MainFlatLemmas
 meta import Lean
 meta import LeanQbeTest.T.MainFlatParityFixtures
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.OptFlatCfg
+meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.PrintAsm0
 
@@ -244,5 +247,78 @@ theorem optFlatCfg_cfgCases_compile_eq_x64
 #print axioms LeanQbe.T.OptFlatCfg.ifOptFlatFn_toFn
 #print axioms LeanQbe.T.OptFlatCfg.ifOptFlatFn_wfCheck
 #print axioms optFlatCfg_cfgCases_compile_eq_x64
+#print axioms LeanQbe.T.compileFnWithCfg_correct
+#print axioms LeanQbe.T.compile_soundWithCfg
+#print axioms LeanQbe.T.compileFlatFnWithCfg_eq_compileFnWithCfg
+#print axioms LeanQbe.T.compileModuleWithCfg_of_compileModuleFlatWithCfg
+
+/-- Multi-round join-to-join dead-parameter chain in `TFlatFn` form. -/
+def chainDeadFlat : TFlatFn :=
+  { name := "chain_dead_flat"
+    as := [.bool, i64, i64]
+    rs := [i64]
+    body :=
+      .group (sig := [[i64, i64]])
+        (.cons (.ret (.var 1, ())) .nil)
+        (.group (sig := [[i64, i64]])
+          (.cons (.jump (ts := [i64, i64]) 1 (.var 1, .var 0, ())) .nil)
+          (.jnz (.var 2)
+            (.let_ ⟨.add i64, (.var 1, .imm 1#64, ())⟩ <|
+             .jump (ts := [i64, i64]) 0 (.var 0, .var 1, ()))
+            (.jump (ts := [i64, i64]) 0 (.var 1, .var 0, ())))) }
+
+theorem chainDeadFlat_wf : chainDeadFlat.wfCheck = true := by decide
+
+theorem chainDeadFlat_o3_eq :
+    (earlyOptFlatWith { OptConfig.o3 with simplifyGroup := false, ifOpt := false }
+      chainDeadFlat).toFn =
+    chainDeadFlat.toFn.earlyOptWith
+      { OptConfig.o3 with simplifyGroup := false, ifOpt := false } :=
+  earlyOptFlatWith_toFn _ chainDeadFlat chainDeadFlat_wf
+
+#eval show IO Unit from do
+  let cfgNoSimp : OptConfig := { simplifyGroup := false, ifOpt := false }
+  let cfgR0 := earlyOptFlatWith cfgNoSimp chainDeadFlat
+  let cfgR2 := earlyOptFlatWith { cfgNoSimp with dcePRounds := 2 } chainDeadFlat
+  let sz0 := tflatSize cfgR0.body
+  let sz2 := tflatSize cfgR2.body
+  if !cfgR0.wfCheck || !cfgR2.wfCheck then
+    throw <| IO.userError "chainDeadFlat: wfCheck failed"
+  let narrowedBoth : Bool :=
+    match cfgR2.body with
+    | .group (sig := s1) _ (.group (sig := s2) _ _) => s1 == [[i64]] && s2 == [[i64]]
+    | _ => false
+  let narrowedOne : Bool :=
+    match cfgR0.body with
+    | .group (sig := s1) _ (.group (sig := s2) _ _) => s1 == [[i64]] && s2 == [[i64, i64]]
+    | _ => false
+  if !narrowedOne || !narrowedBoth then
+    throw <| IO.userError "chainDeadFlat: expected r=0 to narrow 1 join and r=2 to narrow both"
+  -- Verify `Driver.parseOptFlags` and `Driver.parseCliArgs` (`-O0..-O3`, `--opt-flags`).
+  let c0 ← IO.ofExcept (Driver.parseOptFlags {} "o0")
+  if c0 != OptConfig.o0 then throw <| IO.userError "parseOptFlags o0 mismatch"
+  let c3 ← IO.ofExcept (Driver.parseOptFlags OptConfig.o1 "o3,no-tail-dup,peel-budget=8")
+  if c3.dcePRounds != 2 || c3.tailDup || c3.peelBudget != 8 then
+    throw <| IO.userError "parseOptFlags compound mismatch"
+  match Driver.parseOptFlags {} "unknown-flag" with
+  | .ok _ => throw <| IO.userError "expected unknown-flag to fail"
+  | .error _ => pure ()
+  match Driver.parseCliArgs "leanqbe" ["-O3", "--opt-flags=no-licm", "gcd"] with
+  | .ok (.compile .asm none none none "gcd" cfg) =>
+    if cfg.dcePRounds != 2 || cfg.licm then
+      throw <| IO.userError "parseCliArgs -O3 --opt-flags=no-licm mismatch"
+  | _ => throw <| IO.userError "parseCliArgs failed on valid args"
+  -- Verify `compileFlatFnWithCfg` matches `compileFnWithCfg` across `-O0`, `-O1`, `-O2`, `-O3`.
+  let I := Amd64.x64Target.toIsa
+  let lt := Amd64.x64LegalTarget
+  for (lbl, cfg) in [("o0", OptConfig.o0), ("o1", OptConfig.o1),
+                     ("o2", OptConfig.o2), ("o3", OptConfig.o3)] do
+    let mf := midStageFlatWithCfg cfg lt [] (earlyOptFlatWith cfg chainDeadFlat)
+    let h := Spill.hints I mf.toFn
+    let got ← IO.ofExcept (compileFlatFnWithCfg cfg I lt h chainDeadFlat)
+    let ref ← IO.ofExcept (compileFnWithCfg cfg I lt h chainDeadFlat.toFn)
+    if (Amd64.printAsm0 got).toUTF8 != (Amd64.printAsm0 ref).toUTF8 then
+      throw <| IO.userError s!"compileFlatFnWithCfg ({lbl}) asm diff"
+  IO.println s!"OK (OptConfig & multi-round dcePWithFlat): sz0={sz0} sz2={sz2}, O0..O3 parity OK"
 
 end LeanQbeTest.T.MainFlatCfgParityTest

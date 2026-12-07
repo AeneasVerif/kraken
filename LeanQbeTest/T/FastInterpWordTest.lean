@@ -155,6 +155,11 @@ private def checkBswap : Bool :=
 #guard checkWidthPairs
 #guard checkBswap
 
+#guard OpCode.wordSupported (.prefetch .t0) == true
+#guard OpCode.wordSupported (.prefetch .t1) == true
+#guard evalWord (.prefetch .t0) (0, ()) == some ()
+#guard evalWord (.prefetch .t1) (42, ()) == some ()
+
 -- Unsupported constructs are rejected cleanly
 #guard Ty.wordSupported (.bits 65) == false
 #guard Ty.wordSupported f64 == false

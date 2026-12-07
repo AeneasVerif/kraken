@@ -195,7 +195,7 @@ private theorem initArenas_initHeader_hdrOk_det
     (hdcur : d'.cur = cnf_ptr + BitVec.ofNat 64 j) (hdval : d'.val = BitVec.ofNat 64 nc)
     (hparse : parseHeader cnfBytes = some (mv, nc, rest))
     (hj : j ≤ cnfBytes.length) (hdrop : cnfBytes.drop j = rest)
-    (havail_ge : 1152 ≤ avail) (hhp_fit : hdr_addr.toNat + avail < 2 ^ 64)
+    (havail_ge : fullHdrBytes ≤ avail) (hhp_fit : hdr_addr.toNat + avail < 2 ^ 64)
     (hmax_ge : mv ≤ max_v.toNat) (hmax_lt : max_v.toNat < 2 * dimacsBound)
     (hdel_lt : del_cap.toNat < dimacsBound) (hext_lt : ext_cap.toNat < dimacsBound)
     (hscr_lt : scr_cap.toNat < dimacsBound)
@@ -351,15 +351,15 @@ public theorem init_state_post_arenas_det (Γ : Env) (ρ₁ : Placement)
     {cnf_ptr hdr_addr avail fuel max_v dc ec sc dn : Val i64}
     {cnfBytes rest : List UInt8} {R : Mem 64 → Prop} {mv nc j : Nat}
     {hd0 : FullHdr} {Q : Post [Ty.bool]} {X : XPost} {m2 : Mem 64}
-    (hcarve : ρ₁.base 2 = hdr_addr + 1152#64)
-    (hav_rdata : avail.toNat ≤ 1152 + ρ₁.size 2)
+    (hcarve : ρ₁.base 2 = hdr_addr + fullHdrBytes64)
+    (hav_rdata : avail.toNat ≤ fullHdrBytes + ρ₁.size 2)
     (hd_eq : hd0.d =
       { mv := BitVec.ofNat 64 mv, nc := BitVec.ofNat 64 nc
       , cur := cnf_ptr + BitVec.ofNat 64 j, val := BitVec.ofNat 64 nc })
     (hmv_lt : mv < dimacsBound) (hnc_lt : nc < dimacsBound)
     (hparse : parseHeader cnfBytes = some (mv, nc, rest))
     (hj : j ≤ cnfBytes.length) (hdrop : List.drop j cnfBytes = rest)
-    (h1152 : 1152 ≤ avail.toNat) (hfit : hdr_addr.toNat + avail.toNat < 2 ^ 64)
+    (h1152 : fullHdrBytes ≤ avail.toNat) (hfit : hdr_addr.toNat + avail.toNat < 2 ^ 64)
     (hmax_ge : mv ≤ max_v.toNat) (hmax_lt : max_v.toNat < 2 * dimacsBound)
     (hdc_lt : dc.toNat < dimacsBound) (hec_lt : ec.toNat < dimacsBound)
     (hsc_lt : sc.toNat < dimacsBound)
@@ -368,7 +368,8 @@ public theorem init_state_post_arenas_det (Γ : Env) (ρ₁ : Placement)
     (hdn_le : dn.toNat + 40 ≤ avail.toNat - Spec.Internal.fullFixedBytes max_v.toNat)
     (hm : (Eq ((((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc).toBytes.At
         hdr_addr) ⋆
-      (bytes cnf_ptr cnfBytes ⋆ (region (hdr_addr + 1152#64) (avail.toNat - 1152) ⋆ R))) m2)
+      (bytes cnf_ptr cnfBytes ⋆
+        (region (hdr_addr + fullHdrBytes64) (avail.toNat - fullHdrBytes) ⋆ R))) m2)
     (hOk : ∀ (hd : FullHdr)
         (a : InitDynArrs hd.max_vars.toNat hd.arena_cap.toNat hd.wcap.toNat
           hd.delayed_cap.toNat hd.red_cap.toNat hd.extend_cap.toNat hd.scratch_cap.toNat)
@@ -395,7 +396,7 @@ public theorem init_state_post_arenas_det (Γ : Env) (ρ₁ : Placement)
               Expr.ret (Arg.imm true, PUnit.unit)) m2 := by
   have hm' : (Eq ((((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc).At hdr_addr) ⋆
       (bytes cnf_ptr cnfBytes ⋆
-        region (hdr_addr + 1152#64) (avail.toNat - 1152) ⋆ R)) m2 := sep_ac hm
+        region (hdr_addr + fullHdrBytes64) (avail.toNat - fullHdrBytes) ⋆ R)) m2 := sep_ac hm
   have hfx_lt : Spec.Internal.fullFixedBytes max_v.toNat < 2 ^ 64 :=
     Nat.lt_trans (fullFixedBytes_lt hmax_lt) (by decide)
   have hadyn_to : (avail - BitVec.ofNat 64 (Spec.Internal.fullFixedBytes max_v.toNat) - dn).toNat =

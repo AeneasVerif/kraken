@@ -109,10 +109,8 @@ private theorem shard1_eval :
 /-- Certified `USlabRun` witness for `kissat_parse_clause` (shard 1, `2139` IR steps). -/
 theorem shard1_run :
     USlabRun kbRawMod "kissat_parse_clause" [i64, i64] [i64]
-      shard1Args shard1In shard1Rets shard1Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [])
-    (fnId := 127) ?_ rfl rfl shard1_eval
-  intro _ h; cases h
+      shard1Args shard1In shard1Rets shard1Out :=
+  USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 127) rfl rfl shard1_eval
 
 @[expose] def shard2Args : List Nat :=
   [6584, 12472]
@@ -209,10 +207,8 @@ private theorem shard2_eval :
 /-- Certified `USlabRun` witness for `kissat_parse_clause` (shard 2, `1508` IR steps). -/
 theorem shard2_run :
     USlabRun kbRawMod "kissat_parse_clause" [i64, i64] [i64]
-      shard2Args shard2In shard2Rets shard2Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [])
-    (fnId := 127) ?_ rfl rfl shard2_eval
-  intro _ h; cases h
+      shard2Args shard2In shard2Rets shard2Out :=
+  USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 127) rfl rfl shard2_eval
 
 end
 

@@ -245,18 +245,8 @@ private theorem HDecN_skip {bv : BitVec 64} {ty : LcTy} {chk : Bool} {K : HState
 private theorem bv32_sub_step {rc : BitVec 32} (hbd : rc.toNat < 2 ^ 31 - 1)
     {k : Nat} (hk : k + 1 < rc.toNat) :
     (rc - 1#32) - BitVec.ofNat 32 k = rc - BitVec.ofNat 32 (k + 1) := by
-  have h1_le : (1#32 : BitVec 32) ≤ rc := by rw [BitVec.le_def]; simp; omega
-  have h1t : (rc - 1#32).toNat = rc.toNat - 1 := by
-    rw [BitVec.toNat_sub_of_le h1_le]; simp
-  have hk_le : BitVec.ofNat 32 k ≤ rc - 1#32 := by
-    rw [BitVec.le_def, h1t]; simp; omega
-  have hk1_le : BitVec.ofNat 32 (k + 1) ≤ rc := by
-    rw [BitVec.le_def]; simp; omega
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le hk_le, BitVec.toNat_sub_of_le hk1_le, h1t]
-  simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : k + 1 < 2 ^ 32)]
-  omega
+  have : k + 1 < 2 ^ 32 := by omega
+  bv_omega
 
 private theorem HDecN_nonCold_run {bv : BitVec 64} {ty : LcTy} {chk : Bool}
     (hne : ty.needsRc = true) (hev : bv &&& 1#64 = 0#64) {idx : Nat} {K : HState → Prop} :
@@ -1018,7 +1008,7 @@ private theorem dec_aux_invs {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HStat
   have hepres1 : EntryPres rf0 σ0 rf' σ' := by
     obtain ⟨hhs0, hiso0, hext0, hgh0⟩ := hepres0
     have hhs_step : HeapStepRel (rf0.extH ++ rf0.ghostH) σ σ' := by
-      refine ⟨by simp [σ', RtC0State.PreservesMeta], rfl, rfl, fun q hq hqwf _ => ?_,
+      refine ⟨by simp [σ', RtC0State.PreservesCallMeta], rfl, rfl, fun q hq hqwf _ => ?_,
         fun a hb => backed_mono_rc_pos hmap_rc hwf_all (fun _ hr => hr) hb⟩
       obtain ⟨q', hq', hdeq, h0, hpos, _⟩ := hmap q hq hqwf
       exact ⟨q', hq', hdeq, h0, hpos⟩

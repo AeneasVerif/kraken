@@ -712,11 +712,24 @@ private def isBvMulApp (fixedInt : Bool) (e : Expr) : Bool :=
     f.consumeMData.isConstOf ``Mul.mul && isBvMulType fixedInt α
   | _ => false
 
+private def isAnyMulHeadName (fixedInt : Bool) (n : Name) : Bool :=
+  n == ``HMul.hMul || n == ``Mul.mul || isBvMulConst fixedInt n
+
+private def exprHasAnyMulConstFast (fixedInt : Bool) (e : Expr) : Bool :=
+  (e.find? fun sub =>
+    match sub with
+    | .const n _ => isAnyMulHeadName fixedInt n
+    | _ => false).isSome
+
 /-- Fast, bounded DAG scan detecting any `BitVec` (or fixed-width int when `fixedInt := true`)
-multiplication (`HMul.hMul`, `Mul.mul`, `BitVec.mul`, `BitVec.instMul`, etc.) in `roots`. -/
+multiplication (`HMul.hMul`, `Mul.mul`, `BitVec.mul`, `BitVec.instMul`, etc.) in `roots`.
+Uses C++ `Expr.find?` to short-circuit non-`*` expressions before allocating a visited set. -/
 def hasBvMulExprs (fixedInt : Bool) (roots : Array Expr)
     (maxVisits : Nat := defaultBvMulMaxVisits) : Bool := Id.run do
-  let mut stack := roots
+  let candRoots := roots.filter (exprHasAnyMulConstFast fixedInt)
+  if candRoots.isEmpty then
+    return false
+  let mut stack := candRoots
   let mut visited : Std.HashSet Sym.ExprPtr := {}
   let mut remaining := maxVisits
   while remaining > 0 && !stack.isEmpty do

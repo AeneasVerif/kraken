@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.Amd64.Isa
+public import LeanQbe.T.Amd64.TargLegal
 import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.Amd64.IselVecLemmas3
 import LeanQbe.T.Amd64.FrameLemmas
@@ -66,7 +66,8 @@ theorem x64Target_toIsa :
         supportsTestMem := x64SupportsCmpMem,
         supportsAddrZextIdx := x64SupportsAddrIdx,
         supportsCmpMemZextIdx := x64SupportsCmpMem,
-        addrZextGprZOnly := true } :=
+        addrZextGprZOnly := true,
+        postPair? := some x64LayoutDirs } :=
   rfl
 
 /-! ## 2. Parity Theorems (`x64LegalTarget` ↔ `x64Target.toIsa`) & Kernel Checks -/
@@ -323,13 +324,6 @@ theorem x64SupportsOp_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true)
   · exact ⟨rfl, rfl⟩
   · exact ⟨rfl, rfl⟩
   · exact ⟨rfl, rfl⟩
-
-abbrev v8i32 := Ty.vec 3 i32
-abbrev v16i32 := Ty.vec 4 i32
-abbrev v2i32 := Ty.vec 1 i32
-abbrev v2f32 := Ty.vec 1 f32
-abbrev v8f32 := Ty.vec 3 f32
-abbrev v16f32 := Ty.vec 4 f32
 
 /-- Kernel `rfl` checks aligning `x64LegalTarget` and `x64Target.toIsa` (`[128, 256, 512]`
 `i32`/`f32` vectors, 128-bit SSE/float restrictions, no SHA-NI, and `[8, 16, 32, 64]` scalar). -/

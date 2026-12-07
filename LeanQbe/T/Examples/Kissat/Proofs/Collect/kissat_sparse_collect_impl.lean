@@ -18,7 +18,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectPhases
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectPost
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectPostCopy
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -248,7 +249,7 @@ private theorem preSweep_clr_step_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_ne
             hcp3
           have := hb.arena_len_le; have := hb.arena_cap_lt; omega
         have hnp64_tn : np64.toNat = arenaNextOff arL h.arena_len.toNat cp0 := by
-          dsimp [np64]; rw [Dense.bv32_setWidth64_toNat, BitVec.toNat_ofNat]
+          dsimp [np64]; rw [Common.bv32_setWidth64_toNat, BitVec.toNat_ofNat]
           rw [Nat.mod_eq_of_lt hnp_lt32]
         have hnp_rng : cp0 < np64.toNat ∧ np64.toNat ≤ fp := by
           cases hc_rem with
@@ -439,7 +440,7 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
                   have := hb.arena_len_le; omega
                 have hnp64_tn : np64.toNat = arenaNextOff vs.arena h.arena_len.toNat p := by
                   dsimp [np64]
-                  rw [Dense.bv32_setWidth64_toNat, BitVec.toNat_ofNat]
+                  rw [Common.bv32_setWidth64_toNat, BitVec.toNat_ofNat]
                   rw [Nat.mod_eq_of_lt hnp_lt32]
                 sym =>
                   fsteps_nogrp
@@ -1449,7 +1450,7 @@ private theorem sweepLoop_postNext_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr cv al
   have hsum_tn : (BitVec.ofNat 64 srcN + 3#64 + old_sz.setWidth 64).toNat =
       srcN + 3 + old_sz.toNat := by
     have hsz_lt32 : old_sz.toNat < 2 ^ 32 := old_sz.isLt
-    rw [BitVec.toNat_add, BitVec.toNat_add, Dense.bv32_setWidth64_toNat, hsrc_tn,
+    rw [BitVec.toNat_add, BitVec.toNat_add, Common.bv32_setWidth64_toNat, hsrc_tn,
       show (3#64 : BitVec 64).toNat = 3 from rfl,
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   rw [halenPtr]
@@ -1742,7 +1743,7 @@ private theorem sweepLoop_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" aren
         have hnx_lt : arenaNextOff vsL.arena hL.arena_len.toNat srcN < 2 ^ 32 := by
           rw [hrelL.cf.arena_len] at hnx_b ⊢; omega
         have hnsrc_eq : nsrc.toNat = arenaNextOff vsL.arena hL.arena_len.toNat srcN := by
-          rw [hnsrc_l, hs32, Dense.bv32_setWidth64_toNat, BitVec.toNat_ofNat,
+          rw [hnsrc_l, hs32, Common.bv32_setWidth64_toNat, BitVec.toNat_ofNat,
             Nat.mod_eq_of_lt hnx_lt]
         have hhdr_orig : hdr0 = arenaHdr vsPre.arena srcN := by
           rw [hhdr_l]; unfold arenaHdr; rw [← htailL srcN (Nat.le_refl _) hsrc_lt,
@@ -1910,24 +1911,9 @@ public theorem kissat_sparse_collect_impl_wp (Γ : Env)
                 exact hJp (0, 0, 0) m (preSweep_zero_ok hb hlen hw hnd hrmk0 hm)
             · ftactic =>
                 exact hJp (0, 0, 0) m (preSweep_zero_ok hb hlen hw hnd hrmk0 hm)
-        refine wp_join0 (fun m' => m' = m ∧ (use_first_red = true ∨ 0 < h.cur_level.toNat)) ?_ ?_
-        · rintro _ m' ⟨rfl, hcond⟩
-          rw [Blocks.get_here]; dsimp only
-          exact preSweep_enter hcond
-        · intro Js hJs
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hufr : use_first_red = true := by assumption
-                exact ⟨rfl, Or.inl hufr⟩
-            · ftactic =>
-                exact hJp (0, 0, 0) m (preSweep_zero_ok hb hlen hw hnd hrmk0 hm)
-            · ftactic =>
-                have hne : ¬h.cur_level = 0#64 := by assumption
-                have hcl_pos : 0 < h.cur_level.toNat :=
-                  Nat.pos_of_ne_zero fun hz => hne (BitVec.eq_of_toNat_eq hz)
-                exact ⟨rfl, Or.inr hcl_pos⟩
-            · ftactic =>
-                exact hJp (0, 0, 0) m (preSweep_zero_ok hb hlen hw hnd hrmk0 hm)
+        by_cases hufr : use_first_red = true
+        · exact wp_jnz_true hufr (preSweep_enter (Or.inl hufr))
+        · simp only [Bool.not_eq_true] at hufr
+          exact wp_jnz_false hufr (hJp (0, 0, 0) m (preSweep_zero_ok hb hlen hw hnd hrmk0 hm))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

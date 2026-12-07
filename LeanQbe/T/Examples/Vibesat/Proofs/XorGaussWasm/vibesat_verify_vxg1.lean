@@ -18,9 +18,7 @@ import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.DerivLoops
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.DerivSrcs
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.VerifyLoops
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Proof of `vibesat_verify_vxg1` (`Vibesat.Proofs.XorGaussWasm.vibesat_verify_vxg1`)
@@ -50,9 +48,19 @@ open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 open Kraken.Bedrock2.Test
 
 private theorem bv64_add_off (a : BitVec 64) (k : Nat) (hk : a.toNat + k < 2 ^ 64) :
-    (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : k < 2 ^ 64), Nat.mod_eq_of_lt hk]
+    (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by bv_omega
+
+private theorem verVxg_vg_rd32 {Γ : Env} {bs : List Ty} {Q : Post bs} {X : XPost}
+    (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
+    {memBase addr : BitVec 64} {wmem : List UInt8}
+    {P R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [i32] → Expr Val Cont bs}
+    (hoff : addr.toNat + 4 ≤ wmem.length) (hw64 : wmem.length < 2 ^ 64)
+    (hm : (P ⋆ wasmMemBytes memBase wmem ⋆ R) m)
+    (hk : wp Γ Q X (k (rdU32At wmem addr.toNat, ())) m) :
+    wp Γ Q X (.call (as := [i64, i64]) (bs := [i32]) "vg_rd32"
+      (.var memBase, .var addr, ()) k) m :=
+  wp_call_of_spec _ _ (hRd32 (memBase, addr, ()) m _ X
+    ⟨wmem, P ⋆ R, hoff, hw64, by framecalc, hk⟩)
 
 public theorem vibesat_verify_vxg1_wp (Γ : Env)
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
@@ -66,227 +74,207 @@ public theorem vibesat_verify_vxg1_wp (Γ : Env)
     (Q : Post [i32, i64, i32]) (X : XPost) (hPre : vibesatVerifyVxg1Spec a m Q X) :
     Func.wp Γ Part2.vibesat_verify_vxg1_body a m Q X := by
   rcases a with ⟨hp, memBase, memBytes, outOff, outLen, ⟨⟩⟩
+  change BitVec 64 at hp memBase memBytes outOff
+  change BitVec 32 at outLen
   rcases hPre with ⟨F0, F_cur, h, ext, vs, memCap, R, hx, hBytesCap, hBytes32,
     hOutOff32, hm, hPost⟩
   unfold Func.wp Part2.vibesat_verify_vxg1_body
-  c0_hfast_nogrp
-  · exact hPost 0#32 0#64 0#32 m (Or.inl rfl) (fun _ => hm) (fun hne => absurd rfl hne)
-  · exact hPost 0#32 0#64 0#32 m (Or.inl rfl) (fun _ => hm) (fun hne => absurd rfl hne)
-  · have houtLen32 : 32 ≤ outLen.toNat := by
-      have hbv : ¬outLen < 32#32 := by assumption
-      have h32 : 32 < 2 ^ 32 := by decide
-      simp only [BitVec.lt_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h32, Nat.not_lt] at hbv
-      exact hbv
-    have houtIn : outOff.toNat + outLen.toNat ≤ memBytes.toNat := by
-      have hbv : ¬memBytes < outOff + outLen.setWidth 64 := by assumption
-      have hout32 : outLen.toNat < 2 ^ 64 := Nat.lt_trans outLen.isLt (by decide)
-      have hsum64 : outOff.toNat + outLen.toNat < 2 ^ 64 := by omega
-      simp only [BitVec.lt_def, BitVec.toNat_add, BitVec.toNat_setWidth,
-        Nat.mod_eq_of_lt hout32, Nat.mod_eq_of_lt hsum64, Nat.not_lt] at hbv
-      exact hbv
-    have hsplit : region memBase memCap.toNat =
-        region memBase memBytes.toNat ⋆
-          region (memBase + BitVec.ofNat 64 memBytes.toNat)
-            (memCap.toNat - memBytes.toNat) := by
-      have hs := region_split (a := memBase) (n1 := memBytes.toNat)
-        (n2 := memCap.toNat - memBytes.toNat) (by have := memCap.isLt; omega)
-      rwa [Nat.add_sub_of_le hBytesCap] at hs
-    let Rtail :=
-      region (memBase + BitVec.ofNat 64 memBytes.toNat) (memCap.toNat - memBytes.toNat) ⋆ R
-    have hmSplit : (region memBase memBytes.toNat ⋆ (SearchPrepMem hp h ext vs ⋆ Rtail)) m := by
-      rw [hsplit] at hm
-      dsimp only [Rtail]
-      exact sep_cast hm (by ac_rfl)
-    obtain ⟨wmem0, hw0Len, hm0⟩ := region_sep_elim hmSplit
-    have hm0' : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem0 ⋆ Rtail) m :=
-      sep_cast hm0 (by ac_rfl)
-    have hw0_lt64 : wmem0.length < 2 ^ 64 := by omega
-    have hFail : ∀ wmem' m', wmem'.length = memBytes.toNat →
-        (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem' ⋆ Rtail) m' →
-        Q (0#32, 0#64, 0#32, ()) m' := by
-      intro wmem' m' hw' hm'
-      refine hPost 0#32 0#64 0#32 m' (Or.inl rfl) (fun _ => ?_) (fun hne => absurd rfl hne)
-      have hm1 : (wasmMemBytes memBase wmem' ⋆ (SearchPrepMem hp h ext vs ⋆ Rtail)) m' :=
-        sep_cast hm' (by ac_rfl)
-      have hm2 := bytes_to_region hw' hm1
-      rw [hsplit]
-      dsimp only [Rtail] at hm2
-      exact sep_cast hm2 (by ac_rfl)
-    have hPostBytes : ∀ res stepOffAddr nSteps m',
-        res = 0#32 ∨ res = 1#32 ∨ res = 2#32 →
-        (res = 0#32 → (SearchPrepMem hp h ext vs ⋆ region memBase memBytes.toNat ⋆ Rtail) m') →
-        (res ≠ 0#32 → ∃ wmem, wmem.length = memBytes.toNat ∧
-          (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem ⋆ Rtail) m' ∧
-          (res = 2#32 → (cnfOfClauses F_cur).Unsat) ∧
-          (nSteps.toNat = 0 ∨ ∃ off, stepOffAddr = memBase + BitVec.ofNat 64 off ∧
-            CommitStepTableOk wmem memBytes.toNat off nSteps.toNat F_cur
-              h.cur_vars.toNat)) →
-        Q (res, stepOffAddr, nSteps, ()) m' := by
-      intro res stepOffAddr nSteps m' hres h0 hnz
-      refine hPost res stepOffAddr nSteps m' hres ?_ ?_
-      · intro hr0
-        have hm0_r := h0 hr0
-        rw [hsplit]
-        dsimp only [Rtail] at hm0_r
-        exact sep_cast hm0_r (by ac_rfl)
-      · intro hrne
-        rcases hnz hrne with ⟨wmemB, hwBLen, hmB, hUnsat, hCmt⟩
-        dsimp only [Rtail, wasmMemBytes] at hmB
-        have hmTail :
-            (region (memBase + BitVec.ofNat 64 memBytes.toNat)
-                (memCap.toNat - memBytes.toNat) ⋆
-              (bytes memBase wmemB ⋆ SearchPrepMem hp h ext vs ⋆ R)) m' :=
-          sep_cast hmB (by ac_rfl)
-        obtain ⟨wmemT, hwTLen, hmT⟩ := region_sep_elim hmTail
-        have hmBT : ((bytes memBase wmemB ⋆
-              bytes (memBase + BitVec.ofNat 64 wmemB.length) wmemT) ⋆
-            (SearchPrepMem hp h ext vs ⋆ R)) m' := by
-          rw [hwBLen]
-          dsimp only [bytes] at hmT ⊢
-          exact sep_cast hmT (by ac_rfl)
-        have hlenFull : (wmemB ++ wmemT).length = memCap.toNat := by
-          rw [List.length_append, hwBLen, hwTLen]; omega
-        have hmFull :
-            (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase (wmemB ++ wmemT) ⋆ R) m' := by
-          have hmApp := sep_mono (P' := bytes memBase (wmemB ++ wmemT))
-            (fun _ hb => bytes_append_elim (by have := memCap.isLt; omega) hb) hmBT
-          dsimp only [wasmMemBytes]
-          exact sep_cast hmApp (by ac_rfl)
-        refine ⟨wmemB ++ wmemT, hlenFull, hmFull, hUnsat, ?_⟩
-        rcases hCmt with hz | ⟨off, rfl, hTab⟩
-        · exact Or.inl hz
-        · exact Or.inr ⟨off, rfl, commitStepTableOk_append hlenFull (by omega)
-            (hwBLen ▸ hTab)⟩
-    have hout_fit : ∀ k, k + 4 ≤ 32 → outOff.toNat + k + 4 ≤ wmem0.length := fun k hk => by
-      omega
-    have houtOff_eq : outOff = BitVec.ofNat 64 outOff.toNat := (bv64_ofNat_toNat_id outOff).symm
-    c0_hcall hRd32
-    refine ⟨wmem0, SearchPrepMem hp h ext vs ⋆ Rtail,
-      by rw [hw0Len]; exact Nat.le_trans (by omega) houtIn, hw0_lt64,
-      sep_cast hm0' (by ac_rfl), ?_⟩
-    sym =>
-      fsteps_nogrp
-      · ftactic => exact hFail wmem0 m hw0Len hm0'
-      · ftactic =>
-          have hMagic : rdU32At wmem0 outOff.toNat = vxgMagic := hc
-          have h4_eq : memBase + outOff + (4 : BitVec 64) =
-              memBase + BitVec.ofNat 64 (outOff.toNat + 4) := by
-            rw [houtOff_eq, bv64_add_base_eq, show ((4 : BitVec 64)).toNat = 4 from rfl,
-              ← houtOff_eq]
-          have hld_ver := load_wmem_u16_at (memBase := memBase) (wmem := wmem0)
-            (off := outOff.toNat + 4) (R := SearchPrepMem hp h ext vs ⋆ Rtail)
-            (by omega) hw0_lt64 rfl (sep_cast hm0' (by ac_rfl))
-          rw [h4_eq, wp_load]
-          refine ⟨BitVec.ofNat 16 (rdU16At wmem0 (outOff.toNat + 4)).toNat, hld_ver, ?_⟩
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              have h6_eq : memBase + outOff + (6 : BitVec 64) =
-                  memBase + BitVec.ofNat 64 (outOff.toNat + 6) := by
-                rw [houtOff_eq, bv64_add_base_eq, show ((6 : BitVec 64)).toNat = 6 from rfl,
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact Or.inl rfl
+    · ftactic => exact fun _ => by framecalc using hm
+    · ftactic => exact fun hne => absurd rfl hne
+    · ftactic => exact Or.inl rfl
+    · ftactic => exact fun _ => by framecalc using hm
+    · ftactic => exact fun hne => absurd rfl hne
+    · ftactic =>
+        have houtLen32 : 32 ≤ outLen.toNat := by
+          have : (32 : BitVec 32).toNat = 32 := rfl
+          omega
+        have houtIn : outOff.toNat + outLen.toNat ≤ memBytes.toNat := by
+          have : outLen.toNat < 2 ^ 64 := Nat.lt_trans outLen.isLt (by decide)
+          have : outOff.toNat + outLen.toNat < 2 ^ 64 := by omega
+          omega
+        have hsplit : region memBase memCap.toNat =
+            region memBase memBytes.toNat ⋆
+              region (memBase + BitVec.ofNat 64 memBytes.toNat)
+                (memCap.toNat - memBytes.toNat) := by
+          have hs := region_split (a := memBase) (n1 := memBytes.toNat)
+            (n2 := memCap.toNat - memBytes.toNat) (by have := memCap.isLt; omega)
+          rwa [Nat.add_sub_of_le hBytesCap] at hs
+        let Rtail :=
+          region (memBase + BitVec.ofNat 64 memBytes.toNat) (memCap.toNat - memBytes.toNat) ⋆ R
+        have hmSplit : (region memBase memBytes.toNat ⋆ (SearchPrepMem hp h ext vs ⋆ Rtail)) m := by
+          rw [hsplit] at hm; dsimp only [Rtail]; framecalc
+        obtain ⟨wmem0, hw0Len, hm0⟩ := region_sep_elim hmSplit
+        have hm0' : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem0 ⋆ Rtail) m := by
+          dsimp only [wasmMemBytes]; framecalc using hm0
+        have hw0_lt64 : wmem0.length < 2 ^ 64 := by omega
+        have hFail : ∀ wmem' m', wmem'.length = memBytes.toNat →
+            (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem' ⋆ Rtail) m' →
+            Q (0#32, 0#64, 0#32, ()) m' := by
+          intro wmem' m' hw' hm'
+          refine hPost 0#32 0#64 0#32 m' (Or.inl rfl) (fun _ => ?_) (fun hne => absurd rfl hne)
+          have hm1 : (wasmMemBytes memBase wmem' ⋆ (SearchPrepMem hp h ext vs ⋆ Rtail)) m' := by
+            framecalc
+          have hm2 := bytes_to_region hw' hm1
+          rw [hsplit]; dsimp only [Rtail] at hm2; framecalc
+        have hPostBytes : ∀ res stepOffAddr nSteps m',
+            res = 0#32 ∨ res = 1#32 ∨ res = 2#32 →
+            (res = 0#32 → (SearchPrepMem hp h ext vs ⋆ region memBase memBytes.toNat ⋆ Rtail) m') →
+            (res ≠ 0#32 → ∃ wmem, wmem.length = memBytes.toNat ∧
+              (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem ⋆ Rtail) m' ∧
+              (res = 2#32 → (cnfOfClauses F_cur).Unsat) ∧
+              (nSteps.toNat = 0 ∨ ∃ off, stepOffAddr = memBase + BitVec.ofNat 64 off ∧
+                CommitStepTableOk wmem memBytes.toNat off nSteps.toNat F_cur
+                  h.cur_vars.toNat)) →
+            Q (res, stepOffAddr, nSteps, ()) m' := by
+          intro res stepOffAddr nSteps m' hres h0 hnz
+          refine hPost res stepOffAddr nSteps m' hres ?_ ?_
+          · intro hr0
+            have hm0_r := h0 hr0
+            rw [hsplit]; dsimp only [Rtail] at hm0_r; framecalc
+          · intro hrne
+            rcases hnz hrne with ⟨wmemB, hwBLen, hmB, hUnsat, hCmt⟩
+            dsimp only [Rtail, wasmMemBytes] at hmB
+            have hmTail :
+                (region (memBase + BitVec.ofNat 64 memBytes.toNat)
+                    (memCap.toNat - memBytes.toNat) ⋆
+                  (bytes memBase wmemB ⋆ SearchPrepMem hp h ext vs ⋆ R)) m' := by framecalc
+            obtain ⟨wmemT, hwTLen, hmT⟩ := region_sep_elim hmTail
+            have hmBT : ((bytes memBase wmemB ⋆
+                  bytes (memBase + BitVec.ofNat 64 wmemB.length) wmemT) ⋆
+                (SearchPrepMem hp h ext vs ⋆ R)) m' := by
+              rw [hwBLen]; dsimp only [bytes] at hmT ⊢; framecalc
+            have hlenFull : (wmemB ++ wmemT).length = memCap.toNat := by
+              rw [List.length_append, hwBLen, hwTLen]; omega
+            have hmFull :
+                (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase (wmemB ++ wmemT) ⋆ R) m' := by
+              have hmApp := sep_mono (P' := bytes memBase (wmemB ++ wmemT))
+                (fun _ hb => bytes_append_elim (by have := memCap.isLt; omega) hb) hmBT
+              dsimp only [wasmMemBytes]; framecalc using hmApp
+            refine ⟨wmemB ++ wmemT, hlenFull, hmFull, hUnsat, ?_⟩
+            rcases hCmt with hz | ⟨off, rfl, hTab⟩
+            · exact Or.inl hz
+            · exact Or.inr ⟨off, rfl, commitStepTableOk_append hlenFull (by omega)
+                (hwBLen ▸ hTab)⟩
+        clear hPost hm hmSplit hm0
+        have hout_fit : ∀ k, k + 4 ≤ 32 → outOff.toNat + k + 4 ≤ wmem0.length := fun k hk => by
+          have := houtLen32; have := houtIn; omega
+        have houtOff_eq : outOff = BitVec.ofNat 64 outOff.toNat := (bv64_ofNat_toNat_id outOff).symm
+        refine verVxg_vg_rd32 hRd32
+          (by dsimp only; rw [hw0Len]; exact Nat.le_trans (by omega) houtIn) hw0_lt64 hm0' ?_
+        sym =>
+          fsteps_nogrp
+          · ftactic => exact hFail wmem0 m hw0Len hm0'
+          · ftactic =>
+              have hMagic : rdU32At wmem0 outOff.toNat = vxgMagic := hc
+              have h4_eq : memBase + outOff + (4 : BitVec 64) =
+                  memBase + BitVec.ofNat 64 (outOff.toNat + 4) := by
+                rw [houtOff_eq, bv64_add_base_eq, show ((4 : BitVec 64)).toNat = 4 from rfl,
                   ← houtOff_eq]
-              have hld_flg := load_wmem_u16_at (memBase := memBase) (wmem := wmem0)
-                (off := outOff.toNat + 6) (R := SearchPrepMem hp h ext vs ⋆ Rtail)
-                (by omega) hw0_lt64 rfl (sep_cast hm0' (by ac_rfl))
-              rw [h6_eq, wp_load]
-              refine ⟨BitVec.ofNat 16 (rdU16At wmem0 (outOff.toNat + 6)).toNat, hld_flg, ?_⟩
+              have hld_ver := load_wmem_u16_at (memBase := memBase) (wmem := wmem0)
+                (off := outOff.toNat + 4) (m := m) (R := SearchPrepMem hp h ext vs ⋆ Rtail)
+                (by omega) hw0_lt64 rfl (by framecalc)
+              rw [h4_eq, wp_load]
+              refine ⟨BitVec.ofNat 16 (rdU16At wmem0 (outOff.toNat + 4)).toNat, hld_ver, ?_⟩
               sym =>
                 fsteps_nogrp
-                · ftactic => exact hFail wmem0 m hw0Len hm0'
-                · ftactic =>
-                    have hVer : rdU16At wmem0 (outOff.toNat + 4) = 1#32 := by
-                      rwa [rdU16At_ofNat16_setWidth] at hc
-                    have hr8 : (outOff + 8).toNat = outOff.toNat + 8 :=
-                      bv64_add_off outOff 8 (by omega)
-                    c0_hcall hRd32
-                    refine ⟨wmem0, SearchPrepMem hp h ext vs ⋆ Rtail,
-                      by rw [hr8]; exact hout_fit 8 (by decide), hw0_lt64,
-                      by unfold SearchPrepMem FullHdr.At; exact sep_cast hm0' (by ac_rfl), ?_⟩
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        have hr12 : (outOff + 12).toNat = outOff.toNat + 12 :=
-                          bv64_add_off outOff 12 (by omega)
-                        c0_hcall hRd32
-                        refine ⟨wmem0, SearchPrepMem hp h ext vs ⋆ Rtail,
-                          by rw [hr12]; exact hout_fit 12 (by decide), hw0_lt64,
-                          by unfold SearchPrepMem FullHdr.At; exact sep_cast hm0' (by ac_rfl), ?_⟩
+                ftactic =>
+                  have h6_eq : memBase + outOff + (6 : BitVec 64) =
+                      memBase + BitVec.ofNat 64 (outOff.toNat + 6) := by
+                    rw [houtOff_eq, bv64_add_base_eq, show ((6 : BitVec 64)).toNat = 6 from rfl,
+                      ← houtOff_eq]
+                  have hld_flg := load_wmem_u16_at (memBase := memBase) (wmem := wmem0)
+                    (off := outOff.toNat + 6) (m := m) (R := SearchPrepMem hp h ext vs ⋆ Rtail)
+                    (by omega) hw0_lt64 rfl (by framecalc)
+                  rw [h6_eq, wp_load]
+                  refine ⟨BitVec.ofNat 16 (rdU16At wmem0 (outOff.toNat + 6)).toNat, hld_flg, ?_⟩
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic => exact hFail wmem0 m hw0Len hm0'
+                    · ftactic =>
+                        have hVer : rdU16At wmem0 (outOff.toNat + 4) = 1#32 := by
+                          rwa [rdU16At_ofNat16_setWidth] at hc
+                        have hr8 : (outOff + 8).toNat = outOff.toNat + 8 :=
+                          bv64_add_off outOff 8 (by omega)
+                        refine verVxg_vg_rd32 hRd32
+                          (by rw [hr8]; exact hout_fit 8 (by decide)) hw0_lt64 hm0' ?_
                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            have hr16 : (outOff + 16).toNat = outOff.toNat + 16 :=
-                              bv64_add_off outOff 16 (by omega)
-                            c0_hcall hRd32
-                            refine ⟨wmem0, SearchPrepMem hp h ext vs ⋆ Rtail,
-                              by rw [hr16]; exact hout_fit 16 (by decide), hw0_lt64,
-                              by unfold SearchPrepMem FullHdr.At; exact sep_cast hm0' (by ac_rfl),
-                              ?_⟩
+                            have hr12 : (outOff + 12).toNat = outOff.toNat + 12 :=
+                              bv64_add_off outOff 12 (by omega)
+                            refine verVxg_vg_rd32 hRd32
+                              (by rw [hr12]; exact hout_fit 12 (by decide)) hw0_lt64 hm0' ?_
                             sym =>
                               fsteps_nogrp
                               ftactic =>
-                                have hr20 : (outOff + 20).toNat = outOff.toNat + 20 :=
-                                  bv64_add_off outOff 20 (by omega)
-                                c0_hcall hRd32
-                                refine ⟨wmem0, SearchPrepMem hp h ext vs ⋆ Rtail,
-                                  by rw [hr20]; exact hout_fit 20 (by decide), hw0_lt64,
-                                  by unfold SearchPrepMem FullHdr.At
-                                     exact sep_cast hm0' (by ac_rfl), ?_⟩
+                                have hr16 : (outOff + 16).toNat = outOff.toNat + 16 :=
+                                  bv64_add_off outOff 16 (by omega)
+                                refine verVxg_vg_rd32 hRd32
+                                  (by rw [hr16]; exact hout_fit 16 (by decide)) hw0_lt64 hm0' ?_
                                 sym =>
                                   fsteps_nogrp
                                   ftactic =>
-                                    have hr24 : (outOff + 24).toNat = outOff.toNat + 24 :=
-                                      bv64_add_off outOff 24 (by omega)
-                                    c0_hcall hRd32
-                                    refine ⟨wmem0, SearchPrepMem hp h ext vs ⋆ Rtail,
-                                      by rw [hr24]; exact hout_fit 24 (by decide), hw0_lt64,
-                                      by unfold SearchPrepMem FullHdr.At
-                                         exact sep_cast hm0' (by ac_rfl), ?_⟩
+                                    have hr20 : (outOff + 20).toNat = outOff.toNat + 20 :=
+                                      bv64_add_off outOff 20 (by omega)
+                                    refine verVxg_vg_rd32 hRd32
+                                      (by rw [hr20]; exact hout_fit 20 (by decide)) hw0_lt64 hm0' ?_
                                     sym =>
                                       fsteps_nogrp
-                                      · ftactic => exact hFail wmem0 m hw0Len hm0'
-                                      · ftactic =>
-                                          have hr24_m :
-                                              (outOff.toNat + (24 : BitVec 64).toNat) % 2 ^ 64 =
-                                                outOff.toNat + 24 := by
-                                            rw [show ((24 : BitVec 64)).toNat = 24 from rfl,
-                                              Nat.mod_eq_of_lt (by omega)]
-                                          have hTotB : (rdU32At wmem0
-                                              (outOff.toNat + 24)).toNat = outLen.toNat := by
-                                            rw [hr24_m] at hc
-                                            exact congrArg BitVec.toNat hc
-                                          let nb := (rdU32At wmem0 (outOff.toNat + 8)).toNat
-                                          let nc := (rdU32At wmem0 (outOff.toNat + 12)).toNat
-                                          let nbev := (rdU32At wmem0 (outOff.toNat + 16)).toNat
-                                          let ns := (rdU32At wmem0 (outOff.toNat + 20)).toNat
-                                          have hz32 {off val : Nat}
-                                              (hv : (rdU32At wmem0
-                                                (outOff.toNat + off)).toNat = val) :
-                                              (rdU32At wmem0 (outOff.toNat + off)).setWidth 64 =
-                                                BitVec.ofNat 64 val := by
-                                            apply BitVec.eq_of_toNat_eq; simp [hv]
-                                          rw [hr8, hr12, hr16, hr20,
-                                            hz32 (rfl : _ = nb), hz32 (rfl : _ = nc),
-                                            hz32 (rfl : _ = nbev), hz32 (rfl : _ = ns)]
-                                          refine wp_join_group (fun _ m_ => m = m_) ?_
-                                            fun Js hJs => ?_
-                                          · rintro _ _ m_ hmEq; subst hmEq
-                                            exact vg_verify_main_body_wp hRd8 hExp hBase hCev
-                                              hBev hDeriv hx hw0Len (Nat.le_refl _) hBytes32
-                                              hBytes32 hOutOff32 houtLen32 houtIn hMagic hVer
-                                              rfl rfl rfl rfl hTotB hm0' hFail hPostBytes
-                                          · sym =>
-                                              fsteps_nogrp
-                                              · ftactic => exact hFail wmem0 m hw0Len hm0'
-                                              · ftactic =>
-                                                  refine hPostBytes 1#32 0#64 0#32 m
-                                                    (Or.inr (Or.inl rfl))
-                                                    (fun h0 => absurd h0 (by decide)) fun _ =>
-                                                    ⟨wmem0, hw0Len, hm0',
-                                                      fun h2 => absurd h2 (by decide),
-                                                      Or.inl (by decide)⟩
-                                              · ftactic => rfl
-                                              · ftactic => rfl
-                                              · ftactic => rfl
-                                              · ftactic => rfl
+                                      ftactic =>
+                                        have hr24 : (outOff + 24).toNat = outOff.toNat + 24 :=
+                                          bv64_add_off outOff 24 (by omega)
+                                        refine verVxg_vg_rd32 hRd32
+                                          (by rw [hr24]; exact hout_fit 24 (by decide))
+                                          hw0_lt64 hm0' ?_
+                                        sym =>
+                                          fsteps_nogrp
+                                          · ftactic => exact hFail wmem0 m hw0Len hm0'
+                                          · ftactic =>
+                                              have hr24_m : (outOff.toNat +
+                                                  (24 : BitVec 64).toNat) % 2 ^ 64 =
+                                                  outOff.toNat + 24 := by
+                                                rw [show ((24 : BitVec 64)).toNat = 24 from rfl,
+                                                  Nat.mod_eq_of_lt (by omega)]
+                                              have hTotB : (rdU32At wmem0
+                                                  (outOff.toNat + 24)).toNat = outLen.toNat := by
+                                                rw [hr24_m] at hc
+                                                exact congrArg BitVec.toNat hc
+                                              let nb := (rdU32At wmem0 (outOff.toNat + 8)).toNat
+                                              let nc := (rdU32At wmem0 (outOff.toNat + 12)).toNat
+                                              let nbev := (rdU32At wmem0 (outOff.toNat + 16)).toNat
+                                              let ns := (rdU32At wmem0 (outOff.toNat + 20)).toNat
+                                              have hz32 {off val : Nat}
+                                                  (hv : (rdU32At wmem0
+                                                    (outOff.toNat + off)).toNat = val) :
+                                                  (rdU32At wmem0 (outOff.toNat + off)).setWidth 64 =
+                                                    BitVec.ofNat 64 val := by
+                                                apply BitVec.eq_of_toNat_eq; simp [hv]
+                                              rw [hr8, hr12, hr16, hr20,
+                                                hz32 (rfl : _ = nb), hz32 (rfl : _ = nc),
+                                                hz32 (rfl : _ = nbev), hz32 (rfl : _ = ns)]
+                                              refine FC.Ext.wp_join0 (fun m_ => m = m_) ?_
+                                                fun Js hJs => ?_
+                                              · rintro _ m_ hmEq; rw [← hmEq]
+                                                exact vg_verify_main_body_wp hRd8 hExp hBase hCev
+                                                  hBev hDeriv hx hw0Len (Nat.le_refl _) hBytes32
+                                                  hBytes32 hOutOff32 houtLen32 houtIn hMagic hVer
+                                                  rfl rfl rfl rfl hTotB hm0' hFail hPostBytes
+                                              · sym =>
+                                                  fsteps_nogrp
+                                                  · ftactic => exact hFail wmem0 m hw0Len hm0'
+                                                  · ftactic =>
+                                                      refine hPostBytes 1#32 0#64 0#32 m
+                                                        (Or.inr (Or.inl rfl))
+                                                        (fun h0 => absurd h0 (by decide)) fun _ =>
+                                                        ⟨wmem0, hw0Len, hm0',
+                                                          fun h2 => absurd h2 (by decide),
+                                                          Or.inl (by decide)⟩
+                                                  · ftactic => rfl
+                                                  · ftactic => rfl
+                                                  · ftactic => rfl
+                                                  · ftactic => rfl
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

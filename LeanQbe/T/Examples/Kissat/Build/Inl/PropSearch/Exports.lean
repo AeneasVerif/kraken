@@ -12,6 +12,14 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
+  name := "kissat_propagate_ignore",
+  as := [i64, i64],
+  rs := [i64],
+  body :=
+    TFlat.call "kissat_propagate_ignore_hot" (as := [i64, i64]) [i64] (.var 1, .var 0, ()) <|
+    TFlat.ret (.var 0, ()) }
+
+@[expose] def flat1 : TFlatFn := {
   name := "kissat_flush_trail",
   as := [i64],
   rs := [i64],
@@ -80,6 +88,6 @@ open LeanQbe.T
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
-@[expose] def fns : List Fn := [flat0.toFn]
+@[expose] def fns : List Fn := [flat0.toFn, flat1.toFn]
 
 end LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports

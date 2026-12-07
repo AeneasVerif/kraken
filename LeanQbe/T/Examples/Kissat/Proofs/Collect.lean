@@ -206,6 +206,10 @@ public theorem cert : SegCert deps Src.Collect.fns Spec.Collect.specs := by
     Env.Sat.has hWt
       (e := ⟨"kissat_pop_watch", [i64, i32, i32], [], popWatchSpec, true⟩)
       (by simp [Spec.Watch.specs]) popWatchSpec_xfree
+  have hFactorFlush : Γ.Has "kissat_factor_flush_large" factorFlushLargeSpec :=
+    Env.Sat.has hWt
+      (e := ⟨"kissat_factor_flush_large", [i64], [], factorFlushLargeSpec, true⟩)
+      (by simp [Spec.Watch.specs]) (by unfold factorFlushLargeSpec; xfree)
   have hRank := has_collect_lit_rank hOwn
   have hFlushRange := has_flush_binary_watches_range hOwn
   have hRewRange := has_rewatch_clauses_range hOwn
@@ -225,7 +229,7 @@ public theorem cert : SegCert deps Src.Collect.fns Spec.Collect.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_rewatch_clauses_range_wp Γ hRank hPushImpl⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_rewatch_arena_impl_wp Γ hRewRange⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_watch_large_clauses_wp Γ hNext hRank hPushImpl⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_large_connected_wp Γ hDefragImpl⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_large_connected_wp Γ hFactorFlush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_large_watches_dedup_wp Γ hDefragImpl⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_elim_large_clauses_wp Γ hNext⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_binary_watches_impl_wp Γ hDefrag⟩

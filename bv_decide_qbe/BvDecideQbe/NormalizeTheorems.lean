@@ -20,47 +20,47 @@ namespace BvDecideQbe.NormalizeRules
 
 /-! ## 1. `shiftmul` Rules (`H7`) -/
 
-theorem mul_one_shiftLeft {w : Nat} (x : BitVec w) (s : Nat) :
+@[grind =] theorem mul_one_shiftLeft {w : Nat} (x : BitVec w) (s : Nat) :
     x * (1#w <<< s) = x <<< s := by
   rw [← BitVec.twoPow_eq, BitVec.mul_twoPow_eq_shiftLeft]
 
-theorem one_shiftLeft_mul {w : Nat} (x : BitVec w) (s : Nat) :
+@[grind =] theorem one_shiftLeft_mul {w : Nat} (x : BitVec w) (s : Nat) :
     (1#w <<< s) * x = x <<< s := by
   rw [← BitVec.twoPow_eq, BitVec.twoPow_mul_eq_shiftLeft]
 
-theorem mul_one_shiftLeft_bv {w v : Nat} (x : BitVec w) (s : BitVec v) :
+@[grind =] theorem mul_one_shiftLeft_bv {w v : Nat} (x : BitVec w) (s : BitVec v) :
     x * (1#w <<< s) = x <<< s := by
   rw [BitVec.shiftLeft_eq', BitVec.shiftLeft_eq', ← BitVec.twoPow_eq,
     BitVec.mul_twoPow_eq_shiftLeft]
 
-theorem one_shiftLeft_mul_bv {w v : Nat} (x : BitVec w) (s : BitVec v) :
+@[grind =] theorem one_shiftLeft_mul_bv {w v : Nat} (x : BitVec w) (s : BitVec v) :
     (1#w <<< s) * x = x <<< s := by
   rw [BitVec.shiftLeft_eq', BitVec.shiftLeft_eq', ← BitVec.twoPow_eq,
     BitVec.twoPow_mul_eq_shiftLeft]
 
-theorem mul_ofNat_one_shiftLeft {w : Nat} (x : BitVec w) (s : Nat) :
+@[grind =] theorem mul_ofNat_one_shiftLeft {w : Nat} (x : BitVec w) (s : Nat) :
     x * ((1 : BitVec w) <<< s) = x <<< s :=
   mul_one_shiftLeft x s
 
-theorem ofNat_one_shiftLeft_mul {w : Nat} (x : BitVec w) (s : Nat) :
+@[grind =] theorem ofNat_one_shiftLeft_mul {w : Nat} (x : BitVec w) (s : Nat) :
     ((1 : BitVec w) <<< s) * x = x <<< s :=
   one_shiftLeft_mul x s
 
-theorem mul_ofNat_one_shiftLeft_bv {w v : Nat} (x : BitVec w) (s : BitVec v) :
+@[grind =] theorem mul_ofNat_one_shiftLeft_bv {w v : Nat} (x : BitVec w) (s : BitVec v) :
     x * ((1 : BitVec w) <<< s) = x <<< s :=
   mul_one_shiftLeft_bv x s
 
-theorem ofNat_one_shiftLeft_mul_bv {w v : Nat} (x : BitVec w) (s : BitVec v) :
+@[grind =] theorem ofNat_one_shiftLeft_mul_bv {w v : Nat} (x : BitVec w) (s : BitVec v) :
     ((1 : BitVec w) <<< s) * x = x <<< s :=
   one_shiftLeft_mul_bv x s
 
-theorem mul_ofNat_two_pow {w : Nat} (x : BitVec w) (k : Nat) :
+@[grind =] theorem mul_ofNat_two_pow {w : Nat} (x : BitVec w) (k : Nat) :
     x * BitVec.ofNat w (2 ^ k) = x <<< k := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_mod_mod,
     BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
 
-theorem ofNat_two_pow_mul {w : Nat} (x : BitVec w) (k : Nat) :
+@[grind =] theorem ofNat_two_pow_mul {w : Nat} (x : BitVec w) (k : Nat) :
     BitVec.ofNat w (2 ^ k) * x = x <<< k := by
   rw [BitVec.mul_comm, mul_ofNat_two_pow]
 
@@ -296,12 +296,7 @@ theorem cond_sshiftRight'_right {w v : Nat} (c : Bool) (b d : BitVec w) (s : Bit
 
 /-! ## 4b. Cast-Free `signExtend` / Mask `cond` → `BitVec.replicate` Rules -/
 
-private theorem bitVec1_cases (b : BitVec 1) : b = 0#1 ∨ b = 1#1 := by
-  have hlt : b.toNat < 2 := b.isLt
-  have h01 : b.toNat = 0 ∨ b.toNat = 1 := by omega
-  cases h01 with
-  | inl h0 => exact Or.inl (BitVec.eq_of_toNat_eq (by simpa using h0))
-  | inr h1 => exact Or.inr (BitVec.eq_of_toNat_eq (by simpa using h1))
+private theorem bitVec1_cases (b : BitVec 1) : b = 0#1 ∨ b = 1#1 := by bv_omega
 
 private theorem ofNat_two_pow_sub_one_eq_allOnes (m : Nat) :
     BitVec.ofNat (1 * m) (2 ^ m - 1) = BitVec.allOnes (1 * m) := by
@@ -315,86 +310,65 @@ and introduces zero synthetic `Reflect` atoms or auxiliary propositional clauses
 theorem cond_beq_one_allOnes_zero_raw (m : Nat) (b : BitVec 1) :
     (bif b == 1#1 then BitVec.ofNat (1 * m) (2 ^ m - 1) else BitVec.ofNat (1 * m) 0) =
       BitVec.replicate m b := by
-  cases bitVec1_cases b with
-  | inl hb =>
-    subst hb
-    apply BitVec.eq_of_getLsbD_eq
-    intro i _
-    simp [BitVec.getLsbD_replicate]
-  | inr hb =>
-    subst hb
-    rw [beq_self_eq_true, Bool.cond_true, ofNat_two_pow_sub_one_eq_allOnes]
-    apply BitVec.eq_of_getLsbD_eq
-    intro i _
+  rcases bitVec1_cases b with rfl | rfl
+  · apply BitVec.eq_of_getLsbD_eq; intro i _; simp [BitVec.getLsbD_replicate]
+  · rw [beq_self_eq_true, Bool.cond_true, ofNat_two_pow_sub_one_eq_allOnes]
+    apply BitVec.eq_of_getLsbD_eq; intro i _
     simp [BitVec.getLsbD_replicate, Nat.mod_one]
 
 theorem cond_beq_one_zero_allOnes_raw (m : Nat) (b : BitVec 1) :
     (bif b == 1#1 then BitVec.ofNat (1 * m) 0 else BitVec.ofNat (1 * m) (2 ^ m - 1)) =
       BitVec.replicate m (~~~b) := by
-  cases bitVec1_cases b with
-  | inl hb =>
-    subst hb
-    rw [show ((0#1 : BitVec 1) == 1#1) = false by decide, Bool.cond_false,
+  rcases bitVec1_cases b with rfl | rfl
+  · rw [show ((0#1 : BitVec 1) == 1#1) = false by decide, Bool.cond_false,
       show (~~~(0#1 : BitVec 1)) = 1#1 by decide, ofNat_two_pow_sub_one_eq_allOnes]
-    apply BitVec.eq_of_getLsbD_eq
-    intro i _
+    apply BitVec.eq_of_getLsbD_eq; intro i _
     simp [BitVec.getLsbD_replicate, Nat.mod_one]
-  | inr hb =>
-    subst hb
-    rw [beq_self_eq_true, Bool.cond_true, show (~~~(1#1 : BitVec 1)) = 0#1 by decide]
-    apply BitVec.eq_of_getLsbD_eq
-    intro i _
-    simp [BitVec.getLsbD_replicate]
+  · rw [beq_self_eq_true, Bool.cond_true, show (~~~(1#1 : BitVec 1)) = 0#1 by decide]
+    apply BitVec.eq_of_getLsbD_eq; intro i _; simp [BitVec.getLsbD_replicate]
 
 theorem cond_one_beq_allOnes_zero_raw (m : Nat) (b : BitVec 1) :
     (bif 1#1 == b then BitVec.ofNat (1 * m) (2 ^ m - 1) else BitVec.ofNat (1 * m) 0) =
       BitVec.replicate m b := by
-  rw [show (1#1 == b) = (b == 1#1) by cases bitVec1_cases b with | inl h | inr h => subst h; rfl]
+  rw [show (1#1 == b) = (b == 1#1) by rcases bitVec1_cases b with rfl | rfl <;> rfl]
   exact cond_beq_one_allOnes_zero_raw m b
 
 theorem cond_one_beq_zero_allOnes_raw (m : Nat) (b : BitVec 1) :
     (bif 1#1 == b then BitVec.ofNat (1 * m) 0 else BitVec.ofNat (1 * m) (2 ^ m - 1)) =
       BitVec.replicate m (~~~b) := by
-  rw [show (1#1 == b) = (b == 1#1) by cases bitVec1_cases b with | inl h | inr h => subst h; rfl]
+  rw [show (1#1 == b) = (b == 1#1) by rcases bitVec1_cases b with rfl | rfl <;> rfl]
   exact cond_beq_one_zero_allOnes_raw m b
 
 theorem cond_beq_zero_allOnes_zero_raw (m : Nat) (b : BitVec 1) :
     (bif b == 0#1 then BitVec.ofNat (1 * m) (2 ^ m - 1) else BitVec.ofNat (1 * m) 0) =
       BitVec.replicate m (~~~b) := by
-  rw [show (b == 0#1) = !(b == 1#1) by
-    cases bitVec1_cases b with | inl h | inr h => subst h; rfl]
+  rw [show (b == 0#1) = !(b == 1#1) by rcases bitVec1_cases b with rfl | rfl <;> rfl]
   cases h : (b == 1#1) <;> simp [← cond_beq_one_zero_allOnes_raw m b, h]
 
 theorem cond_beq_zero_zero_allOnes_raw (m : Nat) (b : BitVec 1) :
     (bif b == 0#1 then BitVec.ofNat (1 * m) 0 else BitVec.ofNat (1 * m) (2 ^ m - 1)) =
       BitVec.replicate m b := by
-  rw [show (b == 0#1) = !(b == 1#1) by
-    cases bitVec1_cases b with | inl h | inr h => subst h; rfl]
+  rw [show (b == 0#1) = !(b == 1#1) by rcases bitVec1_cases b with rfl | rfl <;> rfl]
   cases h : (b == 1#1) <;> simp [← cond_beq_one_allOnes_zero_raw m b, h]
 
 theorem cond_zero_beq_allOnes_zero_raw (m : Nat) (b : BitVec 1) :
     (bif 0#1 == b then BitVec.ofNat (1 * m) (2 ^ m - 1) else BitVec.ofNat (1 * m) 0) =
       BitVec.replicate m (~~~b) := by
-  rw [show (0#1 == b) = (b == 0#1) by cases bitVec1_cases b with | inl h | inr h => subst h; rfl]
+  rw [show (0#1 == b) = (b == 0#1) by rcases bitVec1_cases b with rfl | rfl <;> rfl]
   exact cond_beq_zero_allOnes_zero_raw m b
 
 theorem cond_zero_beq_zero_allOnes_raw (m : Nat) (b : BitVec 1) :
     (bif 0#1 == b then BitVec.ofNat (1 * m) 0 else BitVec.ofNat (1 * m) (2 ^ m - 1)) =
       BitVec.replicate m b := by
-  rw [show (0#1 == b) = (b == 0#1) by cases bitVec1_cases b with | inl h | inr h => subst h; rfl]
+  rw [show (0#1 == b) = (b == 0#1) by rcases bitVec1_cases b with rfl | rfl <;> rfl]
   exact cond_beq_zero_zero_allOnes_raw m b
 
 private theorem extractLsb'_one_beq_one_eq_getLsbD {v : Nat} (x : BitVec v) (i : Nat) :
     (BitVec.extractLsb' i 1 x == 1#1) = x.getLsbD i := by
-  have hbit : (BitVec.extractLsb' i 1 x).getLsbD 0 = x.getLsbD i := by
-    simp
-  cases h : BitVec.extractLsb' i 1 x |> bitVec1_cases with
-  | inl h0 =>
-    rw [h0] at hbit ⊢
-    simpa using hbit.symm
-  | inr h1 =>
-    rw [h1] at hbit ⊢
-    simpa using hbit.symm
+  have hbit : (BitVec.extractLsb' i 1 x).getLsbD 0 = x.getLsbD i := by simp
+  rcases bitVec1_cases (BitVec.extractLsb' i 1 x) with h0 | h1
+  · rw [h0] at hbit ⊢; simpa using hbit.symm
+  · rw [h1] at hbit ⊢; simpa using hbit.symm
 
 theorem cond_getLsbD_allOnes_zero_raw {v : Nat} (m : Nat) (x : BitVec v) (i : Nat) :
     (bif x.getLsbD i then BitVec.ofNat (1 * m) (2 ^ m - 1) else BitVec.ofNat (1 * m) 0) =
@@ -423,5 +397,54 @@ theorem signExtend_eq_replicate_append {v w : Nat} (x : BitVec v) (hle : v ≤ w
       simp [BitVec.msb_eq_getLsbD_last]
     have hlt2 : i - v < w - v := by omega
     simp [hlt, hlt2, hmsb]
+
+/-! ## 5. Mechanism C `Bool`-Atom Word Reconstruction & `L=4` Limb Cut Composition -/
+
+/-- Explicit-argument `BitVec.getLsbD_ofBoolListLE` rewrite for Mechanism C `Bool`-atom
+word-slice reconstruction (`(BitVec.ofBoolListLE bs).getLsbD i = bs.getD i false`). -/
+theorem getLsbD_ofBoolListLE_eq (bs : List Bool) (i : Nat) :
+    (BitVec.ofBoolListLE bs).getLsbD i = bs.getD i false :=
+  BitVec.getLsbD_ofBoolListLE
+
+/-- Unfold `BitVec.ofBoolListLE []` to `0#0` for `bv_normalize` reflection. -/
+theorem ofBoolListLE_nil : BitVec.ofBoolListLE [] = 0#0 := rfl
+
+/-- Unfold `BitVec.ofBoolListLE (b :: bs)` to `BitVec.ofBoolListLE bs ++ BitVec.ofBool b`. -/
+theorem ofBoolListLE_cons (b : Bool) (bs : List Bool) :
+    BitVec.ofBoolListLE (b :: bs) = BitVec.ofBoolListLE bs ++ BitVec.ofBool b := rfl
+
+/-- Kernel-fast `Nat.ble` reflection bridge avoiding `decide` wrappers on limb coverage bounds. -/
+theorem nat_le_of_ble_true {a b : Nat} (h : Nat.ble a b = true) : a ≤ b :=
+  Nat.le_of_ble_eq_true h
+
+/-- `L=4` multi-limb equality composition (`w ≤ s0 + s1 + s2 + s3`, e.g. `4 × 64 = 256`-bit limbs):
+proving 4 contiguous `extractLsb'` slice equalities proves `lhs = rhs` with zero `BitVec.cast`. -/
+theorem eq_of_extractLsb'_four {w s0 s1 s2 s3 : Nat} {lhs rhs : BitVec w}
+    (hcov : w ≤ s0 + s1 + s2 + s3)
+    (h0 : BitVec.extractLsb' 0 s0 lhs = BitVec.extractLsb' 0 s0 rhs)
+    (h1 : BitVec.extractLsb' s0 s1 lhs = BitVec.extractLsb' s0 s1 rhs)
+    (h2 : BitVec.extractLsb' (s0 + s1) s2 lhs = BitVec.extractLsb' (s0 + s1) s2 rhs)
+    (h3 : BitVec.extractLsb' (s0 + s1 + s2) s3 lhs =
+          BitVec.extractLsb' (s0 + s1 + s2) s3 rhs) :
+    lhs = rhs := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  by_cases c0 : i < s0
+  · have e := congrArg (fun v => v.getLsbD i) h0
+    simpa [BitVec.getLsbD_extractLsb', c0] using e
+  · by_cases c1 : i < s0 + s1
+    · have hlt : i - s0 < s1 := by omega
+      have hadd : s0 + (i - s0) = i := by omega
+      have e := congrArg (fun v => v.getLsbD (i - s0)) h1
+      simpa [BitVec.getLsbD_extractLsb', hlt, hadd] using e
+    · by_cases c2 : i < s0 + s1 + s2
+      · have hlt : i - (s0 + s1) < s2 := by omega
+        have hadd : (s0 + s1) + (i - (s0 + s1)) = i := by omega
+        have e := congrArg (fun v => v.getLsbD (i - (s0 + s1))) h2
+        simpa [BitVec.getLsbD_extractLsb', hlt, hadd] using e
+      · have hlt : i - (s0 + s1 + s2) < s3 := by omega
+        have hadd : (s0 + s1 + s2) + (i - (s0 + s1 + s2)) = i := by omega
+        have e := congrArg (fun v => v.getLsbD (i - (s0 + s1 + s2))) h3
+        simpa [BitVec.getLsbD_extractLsb', hlt, hadd] using e
 
 end BvDecideQbe.NormalizeRules

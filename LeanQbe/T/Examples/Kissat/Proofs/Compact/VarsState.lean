@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_variables
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -22,11 +23,12 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 public structure VarsArrLens (h : FullHdr) (vs : ArrVals) where
   values : vs.values.length = 2 * h.max_vars.toNat
@@ -686,7 +688,7 @@ public theorem vars_mf_loop_bds {h : FullHdr} {vs : ArrVals} {old_cv ncv nv : Bi
     have := hov_lt_old_cv; rwa [bv32_setWidth64_toNat, hov_eq] at this
   { hnv_wk := hnv_wk, hnv4_div := hm48.1, hnv_idx := hnv_idx
     hov_lt_old := hov_lt_old_cv
-    hov_v0 := by rw [bv64_shl1_toNat (by omega), hL.values]; omega
+    hov_v0 := by rw [bv64_shl1_bv_toNat (by omega), hL.values]; omega
     hov_lv := by rw [hm48o.1]; have := hL.level; omega
     hnv1 := bv64_add1_toNat (by omega)
     hidx4 := hidx4, hov_wk_eq := hov_wk_eq
@@ -769,9 +771,9 @@ public theorem vars_loop2_bds {h : FullHdr} {vs : ArrVals} (mid : VarsMidSt vs)
     hov4_div := hm48o.1, hov4_mod := hm48o.2.1, hov8_div := hm48o.2.2.1, hov8_mod := hm48o.2.2.2,
     hnv_fl := (by rw [hm48.1, mid.hflags]; have := hL.flags; omega),
     hov_fl := (by rw [hm48o.1, mid.hflags]; have := hL.flags; omega),
-    hnv_v0 := (by rw [bv64_shl1_toNat (by omega), mid.hvals, hL.values]; omega),
+    hnv_v0 := (by rw [bv64_shl1_bv_toNat (by omega), mid.hvals, hL.values]; omega),
     hnv_v1 := (by rw [List.length_set, vars_shl1_or1 (by omega), mid.hvals, hL.values]; omega),
-    hov_v0 := (by rw [bv64_shl1_toNat (by omega), mid.hvals, hL.values]; omega),
+    hov_v0 := (by rw [bv64_shl1_bv_toNat (by omega), mid.hvals, hL.values]; omega),
     hov_v1 := (by rw [vars_shl1_or1 (by omega), mid.hvals, hL.values]; omega),
     hnv_lv := (by rw [hm48.1, mid.hlevel]; have := hL.level; omega),
     hov_lv := (by rw [hm48o.1, mid.hlevel]; have := hL.level; omega),

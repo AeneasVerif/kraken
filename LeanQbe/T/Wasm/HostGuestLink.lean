@@ -10,6 +10,7 @@ public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.MainLinkScc
 public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.FlatLemmas
 
 /-!
 # Target-Generic Wasm Host + `LinkedCertScc` Guest Composition (`Wasm.HostGuestLink`)
@@ -159,14 +160,13 @@ private theorem fn_callsOk_of_checkAcyclic {M : Module} (hacyc : M.checkAcyclic 
       (by rw [hsplit, List.map_append]; exact List.mem_append_left _ h1)
   · exact List.mem_append_right _ h2
 
-/-- Any validated Wasm module's `WasmSandboxEnv` embeds into `semChunks` across any sequence of
-`.acyc` chunks whose functions come from `(lowerModule wm).fns` and pass `checkChunksCalls`. -/
-theorem wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarget}
-    {wm : WModule} (hv : validateModule wm = true) :
+theorem wasmSandboxEnv_le_semChunks_gen {T : Target} {lt : LegalTarget}
+    {wm : WModule} (hv : validateModule wm = true) (haux : wm.auxBytes = 0) :
     ∀ (chunks : List (Chunk T lt [] 0)) (extSigs : List SigEntry) (Γ₀ : LeanQbe.T.Env),
       (∀ c ∈ chunks, ∃ cc, c = .acyc cc) →
       checkChunksCalls [] extSigs chunks = true →
-      (∀ f ∈ sccChunksFns chunks, f ∈ (lowerModule wm).fns) →
+      (∀ f ∈ sccChunksFns chunks,
+        ∃ g ∈ (lowerModule wm).fns, f = g ∨ f = Fn.renorm g) →
       (∀ i, Env.le (Env.restrict (WasmSandboxEnv wm i) extSigs) Γ₀) →
       ∀ i, Env.le
         (Env.restrict (WasmSandboxEnv wm i) ((sccChunksFns chunks).map Fn.sig ++ extSigs))
@@ -179,27 +179,38 @@ theorem wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarget}
       simp only [Bool.and_eq_true] at hcalls
       let M : Module := ⟨cc.fs, externsOfSigs extSigs, []⟩
       have hMacyc : M.checkAcyclic = true := hcalls.1
-      have hsccW := lowerModule_moduleSccOk hv (fun _ _ _ _ _ _ _ => False)
-      have hMscc : ModuleSccOk natRecIdx (WasmSandboxEnv wm) Γ₀ false M := by
+      have hsccW := lowerModule_moduleSccOk hv haux (fun _ _ _ _ _ _ _ => False)
+      have hMscc : ModuleSccOk wasmLexRecIdx (WasmSandboxLexEnv wm) Γ₀ false M := by
         refine ⟨Module.namesNodup_of_checkNamesNodup
           (by simp only [Module.checkAcyclic, Bool.and_eq_true] at hMacyc; exact hMacyc.1),
           fun f hf => ?_⟩
-        have hfwm : f ∈ (lowerModule wm).fns := hsub f (List.mem_append_left _ hf)
-        have hfnOk := hsccW.fnsOk f hfwm
+        obtain ⟨g, hfwm, hfg⟩ := hsub f (List.mem_append_left _ hf)
+        have hfnOk := hsccW.fnsOk g hfwm
+        have hfwf : f.Wf := by
+          rcases hfg with rfl | rfl
+          · exact hfnOk.1
+          · exact Func.renorm_wf g.body
         have hcallsM : f.callsOk M.sigs [] := fn_callsOk_of_checkAcyclic hMacyc hf
-        refine ⟨hfnOk.1, hcallsM, fun j xs m Q X hsp => ?_⟩
+        refine ⟨hfwf, hcallsM, fun j xs m Q X hsp => ?_⟩
+        have hwpF : Func.wp
+            (Env.stepIdx wasmLexRecIdx ((lowerModule wm).fns.map Fn.sig)
+              ((lowerModule wm).externs.map Extern.sig) (WasmSandboxLexEnv wm)
+              (fun _ _ _ _ _ _ _ => False) false j) f.body xs m Q X := by
+          rcases hfg with rfl | rfl
+          · exact hfnOk.2.2 j xs m Q X hsp
+          · exact Func.renorm_spec hfnOk.1 (hfnOk.2.2 j xs m Q X hsp)
         refine wp_env_agree_of_callsOk
-          (hfnOk.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units f.as))
-          hcallsM (fun g as bs hgM xs' m' P' E' hst => ?_) m (hfnOk.2.2 j xs m Q X hsp)
+          (hfwf Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units f.as))
+          hcallsM (fun g' as bs hgM xs' m' P' E' hst => ?_) m hwpF
         rcases hst with ⟨_, j', hlt, _, hrec⟩ | ⟨hex, _⟩
         · rw [Module.sigs] at hgM
           rcases List.mem_append.mp hgM with hmf | hme
           · exact Or.inl ⟨hmf, j', hlt, Or.inl rfl, hrec⟩
-          · have hme' : (g, as, bs) ∈ extSigs := by rwa [externsOfSigs_map_sig] at hme
-            exact Or.inr ⟨hme, hprev j' g as bs xs' m' P' E' ⟨hme', hrec⟩⟩
+          · have hme' : (g', as, bs) ∈ extSigs := by rwa [externsOfSigs_map_sig] at hme
+            exact Or.inr ⟨hme, hprev j'.2 g' as bs xs' m' P' E' ⟨hme', hrec⟩⟩
         · simp [lowerModule] at hex
       have hle_M : ∀ j, Env.le (Env.restrict (WasmSandboxEnv wm j) (M.fns.map Fn.sig))
-          (Env.semScc M Γ₀) := moduleSccOk_le_semScc hMscc
+          (Env.semScc M Γ₀) := fun j => moduleSccOk_le_semScc hMscc (0, j)
       have hprev' : ∀ j, Env.le
           (Env.restrict (WasmSandboxEnv wm j) (cc.fs.map Fn.sig ++ extSigs))
           ((Chunk.acyc cc).sem extSigs Γ₀) := by
@@ -209,7 +220,7 @@ theorem wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarget}
         · exact Or.inl ⟨h1, hle_M j g as bs xs m Q X ⟨h1, hsp⟩⟩
         · refine Or.inr ⟨?_, hprev j g as bs xs m Q X ⟨h2, hsp⟩⟩
           rw [externsOfSigs_map_sig]; exact h2
-      have hih := wasmSandboxEnv_le_semChunks hv cs (cc.fs.map Fn.sig ++ extSigs)
+      have hih := wasmSandboxEnv_le_semChunks_gen hv haux cs (cc.fs.map Fn.sig ++ extSigs)
         ((Chunk.acyc cc).sem extSigs Γ₀)
         (fun c' hc' => hacyc c' (List.mem_cons_of_mem _ hc'))
         hcalls.2
@@ -221,6 +232,38 @@ theorem wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarget}
       dsimp only [sccChunksFns, Chunk.fns] at hmem
       simp only [List.map_append, List.mem_append] at hmem ⊢
       grind
+
+/-- Any validated Wasm module's `WasmSandboxEnv` embeds into `semChunks` across any sequence of
+`.acyc` chunks whose functions come from `(lowerModule wm).fns` and pass `checkChunksCalls`. -/
+theorem wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarget}
+    {wm : WModule} (hv : validateModule wm = true) (haux : wm.auxBytes = 0) :
+    ∀ (chunks : List (Chunk T lt [] 0)) (extSigs : List SigEntry) (Γ₀ : LeanQbe.T.Env),
+      (∀ c ∈ chunks, ∃ cc, c = .acyc cc) →
+      checkChunksCalls [] extSigs chunks = true →
+      (∀ f ∈ sccChunksFns chunks, f ∈ (lowerModule wm).fns) →
+      (∀ i, Env.le (Env.restrict (WasmSandboxEnv wm i) extSigs) Γ₀) →
+      ∀ i, Env.le
+        (Env.restrict (WasmSandboxEnv wm i) ((sccChunksFns chunks).map Fn.sig ++ extSigs))
+        (semChunks extSigs Γ₀ chunks) :=
+  fun chunks extSigs Γ₀ hacyc hcalls hsub hprev i =>
+    wasmSandboxEnv_le_semChunks_gen hv haux chunks extSigs Γ₀ hacyc hcalls
+      (fun f hf => ⟨f, hsub f hf, Or.inl rfl⟩) hprev i
+
+/-- Any validated Wasm module's `WasmSandboxEnv` embeds into `semChunks` across `.acyc` chunks
+containing `Fn.renorm`-materialized copies of `(lowerModule wm).fns`. -/
+theorem wasmSandboxEnv_le_semChunks_renorm {T : Target} {lt : LegalTarget}
+    {wm : WModule} (hv : validateModule wm = true) (haux : wm.auxBytes = 0) :
+    ∀ (chunks : List (Chunk T lt [] 0)) (extSigs : List SigEntry) (Γ₀ : LeanQbe.T.Env),
+      (∀ c ∈ chunks, ∃ cc, c = .acyc cc) →
+      checkChunksCalls [] extSigs chunks = true →
+      (∀ f ∈ sccChunksFns chunks, ∃ g ∈ (lowerModule wm).fns, f = Fn.renorm g) →
+      (∀ i, Env.le (Env.restrict (WasmSandboxEnv wm i) extSigs) Γ₀) →
+      ∀ i, Env.le
+        (Env.restrict (WasmSandboxEnv wm i) ((sccChunksFns chunks).map Fn.sig ++ extSigs))
+        (semChunks extSigs Γ₀ chunks) :=
+  fun chunks extSigs Γ₀ hacyc hcalls hsub hprev i =>
+    wasmSandboxEnv_le_semChunks_gen hv haux chunks extSigs Γ₀ hacyc hcalls
+      (fun f hf => let ⟨g, hg, hfg⟩ := hsub f hf; ⟨g, hg, Or.inr hfg⟩) hprev i
 
 /-! ## 3. Generic `LinkedCertScc` Guest + `LinkedCert` Host Composition -/
 
@@ -240,6 +283,110 @@ private theorem env_cast_sig {Γ : Env} {nm : Sym} {as as' bs bs' : List Ty}
     (h : Γ nm as' bs' xs m Q X) : Γ nm as bs (ha ▸ xs) m (hb ▸ Q) X := by
   subst ha; subst hb; exact h
 
+private theorem linked_certScc_wasmGuest_fnSpec_core
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
+    {maxBG guestBound : Nat} {wm : WModule} {topoMod : Module} {guestName : Sym}
+    (hval : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, ∃ g ∈ (lowerModule wm).fns, f = g ∨ f = Fn.renorm g)
+    {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = guestName)
+    (hmem : wm.memory.isSome = true)
+    (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩)
+    {fEntry : Fn} (hfEntryTopo : fEntry ∈ topoMod.fns)
+    (hfEntryEq : fEntry = lowerFn wm wf ∨ fEntry = Fn.renorm (lowerFn wm wf))
+    (guestCert : LinkedCertScc T L lt hcl topoMod [] [] 0 maxBG [])
+    (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = .acyc cc)
+    (hbound : guestCert.bound guestName ≤ guestBound)
+    (hbound64 : guestBound + T.frame.raBytes ≤ 2 ^ 64)
+    (h : T.mach.Host) (k_g : Nat)
+    (hc_g : guestCert.code.IsInfixAt (T.mach.prog h) k_g)
+    (hu : T.LabelsUnique h)
+    (h8 : lt.legalTys i8 = [i8]) (h32 : lt.legalTys i32 = [i32])
+    (h64 : lt.legalTys i64 = [i64]) :
+    T.FnSpec h guestName wasmI32x3GuestSpec guestBound 0 := by
+  have hp := checkLinkSccList_parts guestCert.linkCheck
+  have hnd : ((sccChunksFns guestCert.chunks).map Fn.name).Nodup :=
+    (List.nodup_append.mp hp.2.2.2.2.1).1
+  have hmemScc : fEntry ∈ sccChunksFns guestCert.chunks := guestCert.fns_eq ▸ hfEntryTopo
+  obtain ⟨cEntry, hcEntry, hfEntry⟩ := sccChunksFns_mem.mp hmemScc
+  have hfSigFields : fEntry.name = (lowerFn wm wf).name ∧
+      fEntry.as = (lowerFn wm wf).as ∧ fEntry.rs = (lowerFn wm wf).rs ∧
+      fEntry.sig = (lowerFn wm wf).sig := by
+    rcases hfEntryEq with rfl | rfl <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  have hnmG : fEntry.name = guestName := hfSigFields.1.trans hname
+  have hbeq : guestCert.bound guestName = cEntry.bound guestName := by
+    have hnmMem : guestName ∈ cEntry.fns.map Fn.name := by
+      rw [← hnmG]; exact List.mem_map_of_mem hfEntry
+    exact guestCert.bound_eq_chunk hcEntry hnmMem
+  rw [hbeq] at hbound
+  have hsubW : ∀ f ∈ sccChunksFns guestCert.chunks,
+      ∃ g ∈ (lowerModule wm).fns, f = g ∨ f = Fn.renorm g := fun f hf =>
+    hsub f (guestCert.fns_eq ▸ hf)
+  have hwfQ : ∀ f ∈ sccChunksFns guestCert.chunks, f.Wf := fun f hf => by
+    obtain ⟨g, hgm, hfg⟩ := hsubW f hf
+    have hgwf := lowerModule_wf wm g hgm
+    rcases hfg with rfl | rfl
+    · exact hgwf
+    · exact Func.renorm_wf g.body
+  have hsuppQ : ∀ f ∈ sccChunksFns guestCert.chunks,
+      (f.earlyOpt).body.supportsSource lt = true := by
+    intro f hf
+    obtain ⟨c, hc, hf'⟩ := sccChunksFns_mem.mp hf
+    obtain ⟨cc, rfl⟩ := hacyc c hc
+    exact cc.compiled.supportsSource f hf'
+  have hnd' :
+      ((sccChunksFns guestCert.chunks).map Fn.name ++ ([] : List SigEntry).map Prod.fst).Nodup :=
+    by simpa only [List.map_nil, List.append_nil] using hnd
+  have hres := linkChunks_fnSpec h [] [] (fun _ _ _ _ _ _ _ => False) guestCert.chunks
+    k_g hc_g hu hp.1 guestCert.callsCheck hnd' hwfQ hsuppQ
+    (fun _ hx => nomatch hx) (fun _ hx => nomatch hx)
+    (fun _ hx => nomatch hx) (fun _ hx => nomatch hx) cEntry hcEntry fEntry hfEntry
+  have hftEq : (lowerFn wm wf).as = [i64, i64, i32, i32, i32] ∧
+      (lowerFn wm wf).rs = [i32, i64, i32] := by
+    dsimp only [lowerFn, wasmAbiParams, wasmAbiResults]; rw [hft]; exact ⟨rfl, rfl⟩
+  have hasL : lt.legalSig [i64, i64, i32, i32, i32] = [i64, i64, i32, i32, i32] :=
+    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
+  have hbsL : lt.legalSig [i32, i64, i32] = [i32, i64, i32] :=
+    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
+  have hle_sem := wasmSandboxEnv_le_semChunks_gen hval haux guestCert.chunks []
+    (fun _ _ _ _ _ _ _ => False) hacyc guestCert.callsCheck hsubW
+    (fun _ _ _ _ _ _ _ _ h0 => nomatch h0.1)
+  have hguestRaw : T.FnSpec h guestName wasmI32x3GuestSpec
+      (cEntry.bound guestName) 0 := by
+    have hspG := hres.2
+    have hnmW : (lowerFn wm wf).name = guestName := hname
+    rw [hfSigFields.1, hfSigFields.2.1, hfSigFields.2.2.1, hnmW, hftEq.1, hftEq.2, hasL, hbsL]
+      at hspG
+    refine Target.FnSpec.of_spec T hspG ?_
+    rintro xs m Q X hsp
+    have hsb := wasmI32x3GuestSpec_to_sandbox hwf hname hmem hft
+      (by rcases hsp with ⟨mb, ml, mc, R, hi, hp'⟩; exact ⟨mb, ml, mc, R, hi, hp'⟩)
+    have hsigMem : (guestName, [i64, i64, i32, i32, i32], [i32, i64, i32]) ∈
+        (sccChunksFns guestCert.chunks).map Fn.sig ++ [] := by
+      rw [List.append_nil]
+      have hsigEq : (guestName, [i64, i64, i32, i32, i32], [i32, i64, i32]) = fEntry.sig := by
+        rw [hfSigFields.2.2.2]
+        simp only [Fn.sig, hnmW, hftEq.1, hftEq.2]
+      rw [hsigEq]
+      exact List.mem_map_of_mem hmemScc
+    have hsem := hle_sem xs.2.1.toNat _ _ _ xs m Q (fun _ _ _ _ => False) ⟨hsigMem, hsb⟩
+    refine ⟨[i64, i64, i32, i32, i32], [i32, i64, i32], hasL, hbsL, xs, Q,
+      (fun _ _ _ _ => False), ?_, ?_, ?_, ?_⟩
+    · have hc := encodeTup_eq_cast_of_legalSig_eq hasL xs
+      rw [hc, cast_cast, cast_eq]
+    · rintro ys m' ⟨xs', hxs', hq⟩
+      have hc := encodeTup_eq_cast_of_legalSig_eq hbsL xs'
+      rw [hc] at hxs'
+      subst hxs'
+      simpa only [cast_cast, cast_eq] using hq
+    · rintro _ _ _ _ ⟨_, _, _, _, hx⟩
+      exact False.elim hx
+    · refine ⟨hnmG.symm, (hfSigFields.2.1.trans hftEq.1).symm,
+        (hfSigFields.2.2.1.trans hftEq.2).symm, ?_⟩
+      exact env_cast_sig (hfSigFields.2.1.trans hftEq.1).symm
+        (hfSigFields.2.2.1.trans hftEq.2).symm (by rw [hnmG]; exact hsem)
+  exact Target.FnSpec.mono_stack T hguestRaw hbound hbound64
+
 /-- Lift any `decodeNormalizeAndLowerWasm`-accepted `.wasm` guest `LinkedCertScc` exporting
 `guestName : (.i32, .i32, .i32) → .i32` onto `T.FnSpec h guestName wasmI32x3GuestSpec guestBound 0`.
 -/
@@ -249,6 +396,7 @@ theorem linked_certScc_wasmGuest_fnSpec
     {maxBG guestBound : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module} {guestName : Sym}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = guestName)
     (hmem : wm.memory.isSome = true)
@@ -264,75 +412,39 @@ theorem linked_certScc_wasmGuest_fnSpec
     (h8 : lt.legalTys i8 = [i8]) (h32 : lt.legalTys i32 = [i32])
     (h64 : lt.legalTys i64 = [i64]) :
     T.FnSpec h guestName wasmI32x3GuestSpec guestBound 0 := by
-  have hp := checkLinkSccList_parts guestCert.linkCheck
-  have hnd : ((sccChunksFns guestCert.chunks).map Fn.name).Nodup :=
-    (List.nodup_append.mp hp.2.2.2.2.1).1
-  have hmemScc : lowerFn wm wf ∈ sccChunksFns guestCert.chunks := guestCert.fns_eq ▸ hmemTopo
-  obtain ⟨cEntry, hcEntry, hfEntry⟩ := sccChunksFns_mem.mp hmemScc
-  have hbeq : guestCert.bound guestName = cEntry.bound guestName := by
-    have hnmMem : guestName ∈ cEntry.fns.map Fn.name := by
-      rw [← hname]; exact List.mem_map_of_mem hfEntry
-    exact guestCert.bound_eq_chunk hcEntry hnmMem
-  rw [hbeq] at hbound
   obtain ⟨hval, hqm⟩ := decodeNormalizeAndLowerWasm_ok hdec
-  have hsubW : ∀ f ∈ sccChunksFns guestCert.chunks, f ∈ (lowerModule wm).fns := fun f hf =>
-    hqm ▸ hsub f (guestCert.fns_eq ▸ hf)
-  have hwfQ : ∀ f ∈ sccChunksFns guestCert.chunks, f.Wf := fun f hf =>
-    lowerModule_wf wm f (hsubW f hf)
-  have hsuppQ : ∀ f ∈ sccChunksFns guestCert.chunks,
-      (f.earlyOpt).body.supportsSource lt = true := by
-    intro f hf
-    obtain ⟨c, hc, hf'⟩ := sccChunksFns_mem.mp hf
-    obtain ⟨cc, rfl⟩ := hacyc c hc
-    exact cc.compiled.supportsSource f hf'
-  have hnd' :
-      ((sccChunksFns guestCert.chunks).map Fn.name ++ ([] : List SigEntry).map Prod.fst).Nodup :=
-    by simpa only [List.map_nil, List.append_nil] using hnd
-  have hres := linkChunks_fnSpec h [] [] (fun _ _ _ _ _ _ _ => False) guestCert.chunks
-    k_g hc_g hu hp.1 guestCert.callsCheck hnd' hwfQ hsuppQ
-    (fun _ hx => nomatch hx) (fun _ hx => nomatch hx)
-    (fun _ hx => nomatch hx) (fun _ hx => nomatch hx) cEntry hcEntry (lowerFn wm wf) hfEntry
-  have hftEq : (lowerFn wm wf).as = [i64, i64, i32, i32, i32] ∧
-      (lowerFn wm wf).rs = [i32, i64, i32] := by
-    dsimp only [lowerFn, wasmAbiParams, wasmAbiResults]; rw [hft]; exact ⟨rfl, rfl⟩
-  have hasL : lt.legalSig [i64, i64, i32, i32, i32] = [i64, i64, i32, i32, i32] :=
-    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
-  have hbsL : lt.legalSig [i32, i64, i32] = [i32, i64, i32] :=
-    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
-  have hle_sem := wasmSandboxEnv_le_semChunks hval guestCert.chunks []
-    (fun _ _ _ _ _ _ _ => False) hacyc guestCert.callsCheck hsubW
-    (fun _ _ _ _ _ _ _ _ h0 => nomatch h0.1)
-  have hguestRaw : T.FnSpec h guestName wasmI32x3GuestSpec
-      (cEntry.bound guestName) 0 := by
-    have hspG := hres.2
-    have hnmG : (lowerFn wm wf).name = guestName := hname
-    rw [hnmG, hftEq.1, hftEq.2, hasL, hbsL] at hspG
-    refine Target.FnSpec.of_spec T hspG ?_
-    rintro xs m Q X hsp
-    have hsb := wasmI32x3GuestSpec_to_sandbox hwf hname hmem hft
-      (by rcases hsp with ⟨mb, ml, mc, R, hi, hp'⟩; exact ⟨mb, ml, mc, R, hi, hp'⟩)
-    have hsigMem : (guestName, [i64, i64, i32, i32, i32], [i32, i64, i32]) ∈
-        (sccChunksFns guestCert.chunks).map Fn.sig ++ [] := by
-      rw [List.append_nil]
-      have hsigEq : (guestName, [i64, i64, i32, i32, i32], [i32, i64, i32]) =
-          (lowerFn wm wf).sig := by simp [Fn.sig, hnmG, hftEq.1, hftEq.2]
-      rw [hsigEq]
-      exact List.mem_map_of_mem hmemScc
-    have hsem := hle_sem xs.2.1.toNat _ _ _ xs m Q (fun _ _ _ _ => False) ⟨hsigMem, hsb⟩
-    refine ⟨[i64, i64, i32, i32, i32], [i32, i64, i32], hasL, hbsL, xs, Q,
-      (fun _ _ _ _ => False), ?_, ?_, ?_, ?_⟩
-    · have hc := encodeTup_eq_cast_of_legalSig_eq hasL xs
-      rw [hc, cast_cast, cast_eq]
-    · rintro ys m' ⟨xs', hxs', hq⟩
-      have hc := encodeTup_eq_cast_of_legalSig_eq hbsL xs'
-      rw [hc] at hxs'
-      subst hxs'
-      simpa only [cast_cast, cast_eq] using hq
-    · rintro _ _ _ _ ⟨_, _, _, _, hx⟩
-      exact False.elim hx
-    · refine ⟨hnmG.symm, hftEq.1.symm, hftEq.2.symm, ?_⟩
-      exact env_cast_sig hftEq.1.symm hftEq.2.symm (by rw [hnmG]; exact hsem)
-  exact Target.FnSpec.mono_stack T hguestRaw hbound hbound64
+  exact linked_certScc_wasmGuest_fnSpec_core hval haux
+    (fun f hf => ⟨f, hqm ▸ hsub f hf, Or.inl rfl⟩)
+    hwf hname hmem hft hmemTopo (Or.inl rfl) guestCert hacyc hbound hbound64 h k_g hc_g hu
+    h8 h32 h64
+
+/-- Lift any `validateModule`-checked, `Fn.renorm`-materialized Wasm guest `LinkedCertScc`
+exporting `guestName : (.i32, .i32, .i32) → .i32` (with zero `decodeNormalizeAndLowerWasm`
+hypotheses) onto `T.FnSpec h guestName wasmI32x3GuestSpec guestBound 0`. -/
+theorem linked_certScc_wasmGuest_fnSpec_of_validate_renorm
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
+    {maxBG guestBound : Nat} {wm : WModule} {topoMod : Module} {guestName : Sym}
+    (hval : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, ∃ g ∈ (lowerModule wm).fns, f = Fn.renorm g)
+    {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = guestName)
+    (hmem : wm.memory.isSome = true)
+    (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩)
+    (hmemTopo : Fn.renorm (lowerFn wm wf) ∈ topoMod.fns)
+    (guestCert : LinkedCertScc T L lt hcl topoMod [] [] 0 maxBG [])
+    (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = .acyc cc)
+    (hbound : guestCert.bound guestName ≤ guestBound)
+    (hbound64 : guestBound + T.frame.raBytes ≤ 2 ^ 64)
+    (h : T.mach.Host) (k_g : Nat)
+    (hc_g : guestCert.code.IsInfixAt (T.mach.prog h) k_g)
+    (hu : T.LabelsUnique h)
+    (h8 : lt.legalTys i8 = [i8]) (h32 : lt.legalTys i32 = [i32])
+    (h64 : lt.legalTys i64 = [i64]) :
+    T.FnSpec h guestName wasmI32x3GuestSpec guestBound 0 :=
+  linked_certScc_wasmGuest_fnSpec_core hval haux
+    (fun f hf => let ⟨g, hg, hfg⟩ := hsub f hf; ⟨g, hg, Or.inr hfg⟩)
+    hwf hname hmem hft hmemTopo (Or.inr rfl) guestCert hacyc hbound hbound64 h k_g hc_g hu
+    h8 h32 h64
 
 private theorem moduleOk_checkAcyclic {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     M.checkAcyclic = true := by
@@ -402,6 +514,49 @@ private theorem wasmGuest_fnSpec_to_legalEnv {T : Target} {lt : LegalTarget} {h 
   · simpa only [cast_cast, cast_eq] using hq
   · exact encodeTup_eq_cast_of_legalSig_eq hbsL ys
 
+private theorem linked_certScc_host_fnSpec_of_guest
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
+    {maxBH guestBound : Nat}
+    (M : Module) (Γ : Env) (guestName : Sym)
+    (hM : ModuleOk Γ M)
+    (hExt : M.externs = [wasmI32x3GuestExtern guestName])
+    (hnoExit : ∀ f as bs xs m Q X X', Γ f as bs xs m Q X → Γ f as bs xs m Q X')
+    (hrow : ∀ xs m Q X, Γ guestName [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X →
+      wasmI32x3GuestSpec xs m Q X)
+    {entryFn : Fn} (hEntry : entryFn ∈ M.fns) (entrySpec : Spec entryFn.as entryFn.rs)
+    (hEntrySpec : ∀ xs m Q X, entrySpec xs m Q X → Γ entryFn.name entryFn.as entryFn.rs xs m Q X)
+    (hhas : lt.legalSig entryFn.as = entryFn.as)
+    (hhrs : lt.legalSig entryFn.rs = entryFn.rs)
+    (hostCert : LinkedCert T L lt hcl M [((wasmI32x3GuestExtern guestName).sig, guestBound)] [] 0
+      maxBH)
+    (h : T.mach.Host) (k_h : Nat)
+    (hc_h : hostCert.code.IsInfixAt (T.mach.prog h) k_h)
+    (hu : T.LabelsUnique h)
+    (h8 : lt.legalTys i8 = [i8]) (h32 : lt.legalTys i32 = [i32])
+    (h64 : lt.legalTys i64 = [i64])
+    (hguest : T.FnSpec h guestName wasmI32x3GuestSpec guestBound 0) :
+    T.Defined h entryFn.name ∧
+      T.FnSpec h entryFn.name entrySpec (hostCert.bound entryFn.name) 0 := by
+  have hextU :
+      (∀ p ∈ [((wasmI32x3GuestExtern guestName).sig, guestBound)],
+        ∀ q ∈ [((wasmI32x3GuestExtern guestName).sig, guestBound)], p.1.1 = q.1.1 → p.2 = q.2) ∧
+      (∀ p ∈ [((wasmI32x3GuestExtern guestName).sig, guestBound)], p.1.1 ∉ M.fns.map Fn.name) := by
+    refine ⟨?_, ?_⟩
+    · intro p hp q hq _; simp at hp hq; subst hp; subst hq; rfl
+    · intro p hp
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+      subst hp
+      exact wasmGuest_not_in_fns hM hExt
+  have hextH := wasmGuest_fnSpec_to_legalEnv hM hExt hrow h8 h32 h64 hguest
+  have hres := hostCert.fnSpec h Γ k_h hc_h hu (moduleOk_checkAcyclic hM) (moduleOk_wf hM)
+    (moduleOk_wp hM) hextH hextU (fun _ hx => nomatch hx) hEntry
+  have hmemSig : entryFn.sig ∈ M.sigs := List.mem_append_left _ (List.mem_map_of_mem hEntry)
+  have hsrc := fnSpec_of_legalEnv_legalSig_eq_noExit hhas hhrs hmemSig
+    (fun args m Q X X' hp => hnoExit entryFn.name entryFn.as entryFn.rs args m Q X X' hp)
+    (by simpa only [hhas, hhrs] using hres.2)
+  exact ⟨hres.1, Target.FnSpec.of_spec T hsrc hEntrySpec⟩
+
 /-- **Target-generic `LinkedCert` host + `LinkedCertScc` Wasm32 guest composition theorem:**
 Composes ANY `ModuleOk Γ M` acyclic host `LinkedCert` whose sole extern is
 `wasmI32x3GuestExtern guestName` with ANY `decodeNormalizeAndLowerWasm`-accepted `.wasm` guest
@@ -424,6 +579,7 @@ theorem linked_certScc_host_fnSpec
     (hhas : lt.legalSig entryFn.as = entryFn.as)
     (hhrs : lt.legalSig entryFn.rs = entryFn.rs)
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = guestName)
     (hmem : wm.memory.isSome = true)
@@ -442,27 +598,53 @@ theorem linked_certScc_host_fnSpec
     (h8 : lt.legalTys i8 = [i8]) (h32 : lt.legalTys i32 = [i32])
     (h64 : lt.legalTys i64 = [i64]) :
     T.Defined h entryFn.name ∧
-      T.FnSpec h entryFn.name entrySpec (hostCert.bound entryFn.name) 0 := by
-  have hguest := linked_certScc_wasmGuest_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert
-    hacyc hbound hbound64 h k_g hc_g hu h8 h32 h64
-  have hextU :
-      (∀ p ∈ [((wasmI32x3GuestExtern guestName).sig, guestBound)],
-        ∀ q ∈ [((wasmI32x3GuestExtern guestName).sig, guestBound)], p.1.1 = q.1.1 → p.2 = q.2) ∧
-      (∀ p ∈ [((wasmI32x3GuestExtern guestName).sig, guestBound)], p.1.1 ∉ M.fns.map Fn.name) := by
-    refine ⟨?_, ?_⟩
-    · intro p hp q hq _; simp at hp hq; subst hp; subst hq; rfl
-    · intro p hp
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-      subst hp
-      exact wasmGuest_not_in_fns hM hExt
-  have hextH := wasmGuest_fnSpec_to_legalEnv hM hExt hrow h8 h32 h64 hguest
-  have hres := hostCert.fnSpec h Γ k_h hc_h hu (moduleOk_checkAcyclic hM) (moduleOk_wf hM)
-    (moduleOk_wp hM) hextH hextU (fun _ hx => nomatch hx) hEntry
-  have hmemSig : entryFn.sig ∈ M.sigs := List.mem_append_left _ (List.mem_map_of_mem hEntry)
-  have hsrc := fnSpec_of_legalEnv_legalSig_eq_noExit hhas hhrs hmemSig
-    (fun args m Q X X' hp => hnoExit entryFn.name entryFn.as entryFn.rs args m Q X X' hp)
-    (by simpa only [hhas, hhrs] using hres.2)
-  exact ⟨hres.1, Target.FnSpec.of_spec T hsrc hEntrySpec⟩
+      T.FnSpec h entryFn.name entrySpec (hostCert.bound entryFn.name) 0 :=
+  linked_certScc_host_fnSpec_of_guest M Γ guestName hM hExt hnoExit hrow hEntry entrySpec
+    hEntrySpec hhas hhrs hostCert h k_h hc_h hu h8 h32 h64
+    (linked_certScc_wasmGuest_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo guestCert
+      hacyc hbound hbound64 h k_g hc_g hu h8 h32 h64)
+
+/-- **Target-generic `LinkedCert` host + `Fn.renorm`-materialized `LinkedCertScc` guest
+composition theorem:** direct `validateModule wm = true` + `Fn.renorm` counterpart to
+`linked_certScc_host_fnSpec`, eliminating runtime `decodeNormalizeAndLowerWasm` hypotheses. -/
+theorem linked_certScc_host_fnSpec_of_validate_renorm
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
+    {maxBG maxBH guestBound : Nat} {wm : WModule} {topoMod : Module}
+    (M : Module) (Γ : Env) (guestName : Sym)
+    (hM : ModuleOk Γ M)
+    (hExt : M.externs = [wasmI32x3GuestExtern guestName])
+    (hnoExit : ∀ f as bs xs m Q X X', Γ f as bs xs m Q X → Γ f as bs xs m Q X')
+    (hrow : ∀ xs m Q X, Γ guestName [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X →
+      wasmI32x3GuestSpec xs m Q X)
+    {entryFn : Fn} (hEntry : entryFn ∈ M.fns) (entrySpec : Spec entryFn.as entryFn.rs)
+    (hEntrySpec : ∀ xs m Q X, entrySpec xs m Q X → Γ entryFn.name entryFn.as entryFn.rs xs m Q X)
+    (hhas : lt.legalSig entryFn.as = entryFn.as)
+    (hhrs : lt.legalSig entryFn.rs = entryFn.rs)
+    (hval : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, ∃ g ∈ (lowerModule wm).fns, f = Fn.renorm g)
+    {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = guestName)
+    (hmem : wm.memory.isSome = true)
+    (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩)
+    (hmemTopo : Fn.renorm (lowerFn wm wf) ∈ topoMod.fns)
+    (guestCert : LinkedCertScc T L lt hcl topoMod [] [] 0 maxBG [])
+    (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = .acyc cc)
+    (hbound : guestCert.bound guestName ≤ guestBound)
+    (hbound64 : guestBound + T.frame.raBytes ≤ 2 ^ 64)
+    (hostCert : LinkedCert T L lt hcl M [((wasmI32x3GuestExtern guestName).sig, guestBound)] [] 0
+      maxBH)
+    (h : T.mach.Host) (k_g k_h : Nat)
+    (hc_g : guestCert.code.IsInfixAt (T.mach.prog h) k_g)
+    (hc_h : hostCert.code.IsInfixAt (T.mach.prog h) k_h)
+    (hu : T.LabelsUnique h)
+    (h8 : lt.legalTys i8 = [i8]) (h32 : lt.legalTys i32 = [i32])
+    (h64 : lt.legalTys i64 = [i64]) :
+    T.Defined h entryFn.name ∧
+      T.FnSpec h entryFn.name entrySpec (hostCert.bound entryFn.name) 0 :=
+  linked_certScc_host_fnSpec_of_guest M Γ guestName hM hExt hnoExit hrow hEntry entrySpec
+    hEntrySpec hhas hhrs hostCert h k_h hc_h hu h8 h32 h64
+    (linked_certScc_wasmGuest_fnSpec_of_validate_renorm hval haux hsub hwf hname hmem hft
+      hmemTopo guestCert hacyc hbound hbound64 h k_g hc_g hu h8 h32 h64)
 
 end
 

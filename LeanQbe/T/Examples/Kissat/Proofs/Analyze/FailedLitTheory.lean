@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Deps
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Pure Failed-Literal Resolution Theory (`Proofs.Analyze.FailedLitTheory`)
@@ -28,6 +29,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure SAT / Resolution Helpers -/
 
@@ -619,7 +621,7 @@ public theorem fl_push_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut t : Na
     hok.len.work_stk1_len hok.cov (hcv ▸ hov_lt) hmrk0 (by decide : (1#8 : BitVec 8) ≠ 0#8)
   have hmcl_lt : h1.min_clr_len.toNat < h.cur_vars.toNat := hcv ▸ hpush.1
   have hov_eq : BitVec.ofNat 32 ov = q >>> 1#32 := BitVec.eq_of_toNat_eq (by
-    rw [BitVec.toNat_ofNat, bv32_lshr1, Nat.mod_eq_of_lt (by have := q.isLt; omega)])
+    rw [BitVec.toNat_ofNat, bv32_lshr1_toNat, Nat.mod_eq_of_lt (by have := q.isLt; omega)])
   have hcov2 : AnaMarksCov h2 vs2.mark vs2.work_stk1 := by
     have h2' := hpush.2; rw [hov_eq] at h2'; exact h2'
   obtain ⟨mc, hmc_cut, hmc_eq⟩ := hq_cut

@@ -540,7 +540,7 @@ def extractLea64 (defs : Trie DefFact) :
     Option (Option Nat × Nat × AddrScale × Int64)
   | _, _, .add (.bits 64), (.var x, .imm c, ())
   | _, _, .add (.bits 64), (.imm c, .var x, ()) =>
-    match defs.find? x with
+    match addrDefOf true defs x with
     | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d + c))
     | _ =>
       match recordDef defs (.add (.bits 64)) (.var x, .imm c, ()) with
@@ -552,7 +552,7 @@ def extractLea64 (defs : Trie DefFact) :
         else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
       | _ => none
   | _, _, .sub (.bits 64), (.var x, .imm c, ()) =>
-    match defs.find? x with
+    match addrDefOf true defs x with
     | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d - c))
     | _ =>
       match recordDef defs (.sub (.bits 64)) (.var x, .imm c, ()) with
@@ -831,6 +831,10 @@ def lowerOpBody (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : L
       (c, cl, false, z32, z32, killFlags I cl st1.flags, none, [], none)) <|>
     ((trySelectNeg I st1 opN.code opN.args dsts).map fun (c, cl, z32) =>
       (c, cl, false, z32, z32, killFlags I cl st1.flags, none, [], none)) <|>
+    ((tryMulAdd I st1 opN.code opN.args dsts).map fun (c, cl, z32) =>
+      (c, cl, false, z32, z32, killFlags I cl st1.flags, none, [], none)) <|>
+    ((tryMoveZextOp? I st1 opN.code opN.args dsts).map fun (c, cl, isZ, z32) =>
+      (c, cl, false, isZ, z32, killFlags I cl st1.flags, none, [], none)) <|>
     ((tryAluMemVar I st1 opN.code opN.args dsts).map fun (c, cl, z32) =>
       (c, cl, false, z32, z32, killFlags I cl st1.flags, none, [], none)) <|>
     (pickPArgsCode I st1 (tupDstFlags dsts) opN.code opN.args fun pas =>
@@ -1453,18 +1457,18 @@ def fnEpilogue (I : Isa) (h : I.Hints) (E : Ext) : List I.Directive :=
   if isZeroLeaf I h E then [] else (I.frame.epilogue h.totalSlots).1
 
 /-- Combined prologue + callee-save directives (`[]` for a zero-frame leaf). Uses fused
-`pushPrologue?` when both `pushPrologue?` and `popEpilogue?` are provided by `I.frame`. -/
+`enterFn?` when both `enterFn?` and `leaveFn?` are provided by `I.frame` (`E3`). -/
 def fnPrologueSave (I : Isa) (h : I.Hints) (E : Ext) : List I.Directive :=
   if isZeroLeaf I h E then []
-  else match I.frame.pushPrologue?, I.frame.popEpilogue? with
+  else match I.frame.enterFn?, I.frame.leaveFn? with
     | some pro, some _ => (pro h.nslots h.saved).1
     | _, _ => (I.frame.prologue h.totalSlots).1 ++ saveCs I h.nslots h.saved
 
 /-- Combined callee-restore + epilogue directives (`[]` for a zero-frame leaf). Uses fused
-`popEpilogue?` when both `pushPrologue?` and `popEpilogue?` are provided by `I.frame`. -/
+`leaveFn?` when both `enterFn?` and `leaveFn?` are provided by `I.frame` (`E3`). -/
 def fnRestoreEpilogue (I : Isa) (h : I.Hints) (E : Ext) : List I.Directive :=
   if isZeroLeaf I h E then []
-  else match I.frame.pushPrologue?, I.frame.popEpilogue? with
+  else match I.frame.enterFn?, I.frame.leaveFn? with
     | some _, some epi => (epi h.nslots h.saved).1
     | _, _ => restoreCs I h.nslots h.saved ++ (I.frame.epilogue h.totalSlots).1
 
@@ -1506,7 +1510,7 @@ def deferJnzNext {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nv nl ip : N
   | _, _ => false
 
 def isLeaDeferCand {sig ts : List Ty} (shr : Bool) (selNeg : Bool := false)
-    (code : OpCode sig ts) : Bool :=
+    (_mulAdd : Bool := false) (code : OpCode sig ts) : Bool :=
   match ts, code with
   | [.bits w], .shl (.bits _) | [.bits w], .add (.bits _) | [.bits w], .sub (.bits _) =>
     Nat.beq w 32 || Nat.beq w 64
@@ -1514,6 +1518,7 @@ def isLeaDeferCand {sig ts : List Ty} (shr : Bool) (selNeg : Bool := false)
     shr && (Nat.beq w 32 || Nat.beq w 64)
   | [.bits 64], .zext 32 64 => true
   | [.bits w], .neg (.bits _) => selNeg && [8, 16, 32, 64].contains w
+  | [.bits w], .mul (.bits _) => Nat.beq w 32 || Nat.beq w 64
   | _, _ => false
 
 /-- Lookahead deferring shift/add/sub arithmetic feeding a single-use `tryLeaArith` consumer.
@@ -1522,7 +1527,8 @@ untrusted `h.deferLea` hint (computed natively by `deferScan`) instead of an in-
 `exprFreeOfVar` walk of the rest of the block. -/
 def deferLeaNext {rs : List Ty} (I : Isa) (h : I.Hints) (nv ip : Nat)
     (st1 : SymState I) {ts : List Ty} (op : Op VNat ts) (k' : Expr VNat LNat rs) : Bool :=
-  if !isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome op.code then false
+  if !isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome I.gpr.mulAdd?.isSome op.code
+  then false
   else
     match ts, k' with
     | [_], .let_ (ts := ts2) op2 _k2 =>
@@ -1534,7 +1540,8 @@ def deferLeaNext {rs : List Ty} (I : Isa) (h : I.Hints) (nv ip : Nat)
           | some dsts2 =>
             ((tryLeaArith I stAfter op2.code op2.args dsts2).isSome ||
               (tryShiftCmpFuse I stAfter op2.code op2.args dsts2).isSome ||
-              (trySelectNeg I stAfter op2.code op2.args dsts2).isSome) &&
+              (trySelectNeg I stAfter op2.code op2.args dsts2).isSome ||
+              (tryMulAdd I stAfter op2.code op2.args dsts2).isSome) &&
               h.deferLea.getD ip false
           | none => false
         | none => false
@@ -1563,7 +1570,8 @@ def deferScan {I : Isa} (h : I.Hints) {rs : List Ty} :
           acc.1.insert ip true
         else acc.1
       | _, _ => acc.1
-    let accL := if !isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome op.code then
+    let accL := if !isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome
+        I.gpr.mulAdd?.isSome op.code then
       acc.2 else
       match ts, k' with
       | [_], .let_ (ts := ts2) _ k2 =>

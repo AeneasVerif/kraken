@@ -24,28 +24,39 @@ import LeanQbe.T.InlinePlanSeg
 import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.OptFlatValueLemmas
 import LeanQbe.T.OptFlatMemLemmas
+import LeanQbe.T.OptFlatLoadGatherFlatLemmas
 import LeanQbe.T.OptFlatCfgLemmas0
 import LeanQbe.T.OptFlatLoopLemmas
 import LeanQbe.T.OptFlatBranchLemmas
 import LeanQbe.T.OptFlatSimplifyGroupLemmas
 import LeanQbe.T.DivConstLemmas
+import LeanQbe.T.MemLoadLemmas
+import LeanQbe.T.AssumeBitsLemmas
 import LeanQbe.T.PassFlatKit
 
 /-!
 # Soundness Proofs for the FastInterp Native IR Pre-Pass (`IrPrepassLemmas`)
 
-Composes LeanQBE's existing verified native IR pass theorems (`<= std3`, `0` TCB changes,
-`0` solver re-proofs) to lift ANY `ModuleOk` + `Spec6At` contract through `fiPrepassNoInl`
-and `fiPrepass plan` into `Verified6`:
+Composes LeanQBE's verified native IR pass theorems (`<= std3`, `0` TCB changes, `0` solver
+re-proofs) through a composable `TFlatPass` combinator to lift ANY `ModuleOk` + `Spec6At` contract
+through `fiPrepassNoInl`, `fiPrepass plan`, and zero-round-trip `compileFlat` into `Verified6`:
 
 * `Module.mapFns_ok`, `Env.ofModule_mapFns`: generic name/signature-preserving `ModuleOk` lifter.
-* `Func.opt_callsOk`, `fiPrepassFn_body_eq`, `fiPrepassFn_{wf,callsOk,spec}`: exact flat-to-PHOAS
-  equivalence and soundness for `fiPrepassFn`.
+* `TFlatPass`: composable soundness contract (`wfCheck`, `callsOk`, `Func.wp`) with `id`, `comp`,
+  `ofEq`, `ofPhoas`, and `foldl` over arbitrary pass lists (`runFiPasses`).
+* `stripPrefetchFlat_{wfCheck,callsOkTF,wp,tflatPass}`: direct `TFlat` soundness proof for
+  non-faulting `.prefetch` stripping (no PHOAS round-trip).
+* `fiOptFlat_tflatPass`, `fiPrepassFlat_tflatPass`, `fiPrepassFn_{wf,callsOk,spec}`: single-line
+  pipeline soundness without any 12-stage PHOAS ladder.
+* `compileFlat_fiPrepassNoInlTFlat`, `compileFlat_fiPrepassTFlat`: exact equivalence between
+  `compileFlat` on `fiPrepass*TFlat` (`0` `denoteFunc`/`reifyFunc`) and `compile` on `fiPrepass*`.
 * `fiPrepassNoInl_ok`, `fiPrepass_ok`: whole-module `ModuleOk` preservation.
 * `Spec6At.mapFns`, `Spec6At.inlinePlan`, `Spec6At.fiPrepassNoInl`, `Spec6At.fiPrepass`:
   `Spec6At` transport with identical `Pre`/`Post`.
 * `Verified6.ofPrepassNoInlEq`, `Verified6.ofPrepassNoInl`, `Verified6.ofPrepassEq`,
-  `Verified6.ofPrepass`: computable `Verified6` constructors with zero kernel unfolding.
+  `Verified6.ofPrepass`, `Verified6.ofPrepassNoInlFlatEq`, `Verified6.ofPrepassNoInlFlat`,
+  `Verified6.ofPrepassFlatEq`, `Verified6.ofPrepassFlat`: computable `Verified6` constructors with
+  zero kernel unfolding.
 -/
 
 set_option autoImplicit false
@@ -153,172 +164,539 @@ namespace LeanQbe.T.FastInterp
 open Std.ExtHashMap
 open LeanQbe.T
 
-/-! ## 2. Flat-to-PHOAS Equivalence & Per-Function Correctness (`fiPrepassFn`) -/
+/-! ## 2. Composable `TFlatPass` Combinator & `stripPrefetchFlat` Soundness -/
+
+/-- Composable soundness contract for a polymorphic `TFlat → TFlat` pass: preserves
+`TFlat.wfCheck`, `Expr.callsOk` on `denoteFunc`, and `Func.wp` refinement on `denoteFunc`. -/
+public structure TFlatPass (run : (as : List Ty) → {rs : List Ty} → TFlat rs → TFlat rs) :
+    Prop where
+  wfCheck : ∀ {as rs : List Ty} (tf : TFlat rs),
+    tf.wfCheck (pushTypes as []) [] = true →
+    (run as tf).wfCheck (pushTypes as []) [] = true
+  callsOk : ∀ {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty} (tf : TFlat rs),
+    tf.wfCheck (pushTypes as []) [] = true →
+    (denoteFunc (as := as) tf (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits →
+    (denoteFunc (as := as) (run as tf) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits
+  spec : ∀ {Γ : Env} {as rs : List Ty} (tf : TFlat rs),
+    tf.wfCheck (pushTypes as []) [] = true →
+    ∀ xs m Q X,
+      Func.wp Γ (denoteFunc (as := as) tf) xs m Q X →
+      Func.wp Γ (denoteFunc (as := as) (run as tf)) xs m Q X
+
+/-- Identity `TFlatPass`. -/
+public theorem TFlatPass.id : TFlatPass (fun _ {_} tf => tf) where
+  wfCheck _ h := h
+  callsOk _ _ h := h
+  spec _ _ _ _ _ _ h := h
+
+/-- Sequential composition of two `TFlatPass` passes (`f` then `g`). -/
+public theorem TFlatPass.comp
+    {f g : (as : List Ty) → {rs : List Ty} → TFlat rs → TFlat rs}
+    (hf : TFlatPass f) (hg : TFlatPass g) :
+    TFlatPass (fun as {_} tf => g as (f as tf)) where
+  wfCheck tf hwf := hg.wfCheck (f _ tf) (hf.wfCheck tf hwf)
+  callsOk tf hwf hc := hg.callsOk (f _ tf) (hf.wfCheck tf hwf) (hf.callsOk tf hwf hc)
+  spec tf hwf xs m Q X hwp :=
+    hg.spec (f _ tf) (hf.wfCheck tf hwf) xs m Q X (hf.spec tf hwf xs m Q X hwp)
+
+/-- Transport `TFlatPass` across pointwise equality of flat transformations. -/
+public theorem TFlatPass.ofEq
+    {f g : (as : List Ty) → {rs : List Ty} → TFlat rs → TFlat rs}
+    (heq : ∀ as {rs : List Ty} (tf : TFlat rs), f as tf = g as tf)
+    (hf : TFlatPass f) : TFlatPass g where
+  wfCheck tf hwf := by rw [← heq _ tf]; exact hf.wfCheck tf hwf
+  callsOk tf hwf hc := by rw [← heq _ tf]; exact hf.callsOk tf hwf hc
+  spec tf hwf xs m Q X hwp := by rw [← heq _ tf]; exact hf.spec tf hwf xs m Q X hwp
+
+/-- Build a `TFlatPass` from any flat pass that simulates a verified PHOAS transformation. -/
+public theorem TFlatPass.ofPhoas
+    (run : (as : List Ty) → {rs : List Ty} → TFlat rs → TFlat rs)
+    (phoas : {as rs : List Ty} → Func as rs → Func as rs)
+    (hWfCheck : ∀ {as rs : List Ty} (tf : TFlat rs),
+      tf.wfCheck (pushTypes as []) [] = true →
+      (run as tf).wfCheck (pushTypes as []) [] = true)
+    (hDenote : ∀ {as rs : List Ty} (tf : TFlat rs),
+      tf.wfCheck (pushTypes as []) [] = true →
+      denoteFunc (as := as) (run as tf) = phoas (denoteFunc (as := as) tf))
+    (hCalls : ∀ {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty} {f : Func as rs},
+      f.Wf →
+      (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits →
+      ((phoas f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits)
+    (hSpec : ∀ {Γ : Env} {as rs : List Ty} {f : Func as rs}, f.Wf →
+      ∀ xs m Q X, Func.wp Γ f xs m Q X → Func.wp Γ (phoas f) xs m Q X) :
+    TFlatPass run where
+  wfCheck := hWfCheck
+  callsOk tf hwf hc := by
+    rw [hDenote tf hwf]
+    exact hCalls (Func.wf_of_denote tf rfl) hc
+  spec tf hwf xs m Q X hwp := by
+    rw [hDenote tf hwf]
+    exact hSpec (Func.wf_of_denote tf rfl) xs m Q X hwp
+
+/-- Fold a list of verified primitive passes into a single composite `TFlatPass`. -/
+public theorem TFlatPass.foldl {α : Type}
+    (step : α → (as : List Ty) → {rs : List Ty} → TFlat rs → TFlat rs)
+    (hStep : ∀ a, TFlatPass (step a)) :
+    ∀ (ps : List α),
+      TFlatPass (fun as {rs} (tf : TFlat rs) => ps.foldl (fun acc a => step a as acc) tf)
+  | [] => TFlatPass.id
+  | a :: rest => (hStep a).comp (TFlatPass.foldl step hStep rest)
+
+/-- Lift a `TFlatPass` to a `Fn`-level `callsOk` preservation lemma via `reifyFunc`/`denoteFunc`. -/
+public theorem TFlatPass.fn_callsOk
+    {run : (as : List Ty) → {rs : List Ty} → TFlat rs → TFlat rs}
+    (hp : TFlatPass run) {allowed : List SigEntry} {exits : List Sym} {f : Fn}
+    (hf : f.Wf) (hc : f.callsOk allowed exits) :
+    (⟨f.name, f.as, f.rs, run f.as (reifyFunc f.body)⟩ : TFlatFn).toFn.callsOk allowed exits := by
+  have hwf0 := PassFlatKit.reifyFunc_wfCheck hf
+  have hren : denoteFunc (as := f.as) (reifyFunc f.body) = f.body := Func.renorm_eq_self hf
+  exact hp.callsOk (reifyFunc f.body) hwf0 (hren.symm ▸ hc)
+
+/-- Lift a `TFlatPass` to a `Fn`-level `Func.wp` refinement lemma via `reifyFunc`/`denoteFunc`. -/
+public theorem TFlatPass.fn_spec
+    {run : (as : List Ty) → {rs : List Ty} → TFlat rs → TFlat rs}
+    (hp : TFlatPass run) {Γ : Env} {f : Fn} (hf : f.Wf)
+    {xs : Tup Val f.as} {m : Mem 64} {Q : Post f.rs} {X : XPost}
+    (h : Func.wp Γ f.body xs m Q X) :
+    Func.wp Γ (⟨f.name, f.as, f.rs, run f.as (reifyFunc f.body)⟩ : TFlatFn).toFn.body
+      xs m Q X := by
+  have hwf0 := PassFlatKit.reifyFunc_wfCheck hf
+  have hren : denoteFunc (as := f.as) (reifyFunc f.body) = f.body := Func.renorm_eq_self hf
+  exact hp.spec (reifyFunc f.body) hwf0 xs m Q X (hren.symm ▸ h)
+
+mutual
+/-- `stripPrefetchFlat` preserves `TFlat.wfCheck` in arbitrary value/label contexts. -/
+public theorem stripPrefetchFlat_wfCheck {rs : List Ty} :
+    (tf : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
+    tf.wfCheck Γ Δ = true →
+    (stripPrefetchFlat tf).wfCheck Γ Δ = true
+  | .let_ _ k, _, _, hwf => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    dsimp only [stripPrefetchFlat]
+    split
+    · exact stripPrefetchFlat_wfCheck k hwf.2
+    · simp only [TFlat.wfCheck, Bool.and_eq_true]
+      exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
+  | .load _ _ k, _, _, hwf => by
+    simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
+    exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
+  | .store _ _ k, _, _, hwf => by
+    simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
+    exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
+  | .call _ _ _ k, _, _, hwf => by
+    simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
+    exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
+  | .jnz _ t e, _, _, hwf => by
+    simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
+    exact ⟨⟨hwf.1.1, stripPrefetchFlat_wfCheck t hwf.1.2⟩, stripPrefetchFlat_wfCheck e hwf.2⟩
+  | .jump _ _, _, _, hwf => hwf
+  | .ret _, _, _, hwf => hwf
+  | .exit _ _, _, _, hwf => hwf
+  | .hlt, _, _, hwf => hwf
+  | .group bs k, _, _, hwf => by
+    simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
+    exact ⟨stripPrefetchBFlat_wfCheck bs hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
+
+/-- `stripPrefetchBFlat` preserves `TBlocks.wfCheck`. -/
+public theorem stripPrefetchBFlat_wfCheck {rs : List Ty} :
+    {sig : List (List Ty)} → (bs : TBlocks rs sig) → {Γ : List Ty} → {Δ : List (List Ty)} →
+    bs.wfCheck Γ Δ = true →
+    (stripPrefetchBFlat bs).wfCheck Γ Δ = true
+  | _, .nil, _, _, _ => rfl
+  | _, .cons b bs, _, _, hwf => by
+    simp only [stripPrefetchBFlat, TBlocks.wfCheck, Bool.and_eq_true] at hwf ⊢
+    exact ⟨stripPrefetchFlat_wfCheck b hwf.1, stripPrefetchBFlat_wfCheck bs hwf.2⟩
+end
+
+mutual
+private theorem stripPrefetchFlat_callsOkTF {allowed : List SigEntry} {exits : List Sym}
+    {rs : List Ty} :
+    (tf : TFlat rs) → PassFlatKit.callsOkTF allowed exits tf →
+    PassFlatKit.callsOkTF allowed exits (stripPrefetchFlat tf)
+  | .let_ _ k, hc => by
+    dsimp only [PassFlatKit.callsOkTF] at hc
+    dsimp only [stripPrefetchFlat]
+    split <;> exact stripPrefetchFlat_callsOkTF k hc
+  | .load _ _ k, hc => stripPrefetchFlat_callsOkTF k hc
+  | .store _ _ k, hc => stripPrefetchFlat_callsOkTF k hc
+  | .call _ _ _ k, hc => ⟨hc.1, stripPrefetchFlat_callsOkTF k hc.2⟩
+  | .jnz _ t e, hc => ⟨stripPrefetchFlat_callsOkTF t hc.1, stripPrefetchFlat_callsOkTF e hc.2⟩
+  | .jump _ _, hc => hc
+  | .ret _, hc => hc
+  | .exit _ _, hc => hc
+  | .hlt, hc => hc
+  | .group bs k, hc => ⟨stripPrefetchBFlat_callsOkBs bs hc.1, stripPrefetchFlat_callsOkTF k hc.2⟩
+
+private theorem stripPrefetchBFlat_callsOkBs {allowed : List SigEntry} {exits : List Sym}
+    {rs : List Ty} :
+    {sig : List (List Ty)} → (bs : TBlocks rs sig) →
+    PassFlatKit.callsOkBs allowed exits bs →
+    PassFlatKit.callsOkBs allowed exits (stripPrefetchBFlat bs)
+  | _, .nil, _ => trivial
+  | _, .cons b bs, hc => ⟨stripPrefetchFlat_callsOkTF b hc.1, stripPrefetchBFlat_callsOkBs bs hc.2⟩
+end
+
+mutual
+private theorem stripPrefetchFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+    (tf : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
+    {vs : List ((t : Ty) × Val t)} → {ls : List ((ts : List Ty) × Cont ts)} →
+    CtxTypes Γ vs → CtxTypes Δ ls → tf.wfCheck Γ Δ = true → ∀ m,
+    wp Γ_env Q X (denote Val Cont (stripPrefetchFlat tf) vs ls) m ↔
+      wp Γ_env Q X (denote Val Cont tf vs ls) m
+  | .let_ op k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    obtain ⟨args', hda⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
+    dsimp only [stripPrefetchFlat]
+    split
+    · next hint args =>
+      dsimp only [denote]
+      rw [hda]
+      have hpref :
+          wp Γ_env Q X (.let_ ⟨.prefetch hint, args'⟩ fun xs =>
+            denote Val Cont k (pushTup xs vs) ls) m =
+          wp Γ_env Q X (denote Val Cont k vs ls) m := by
+        rcases args' with ⟨a, ⟨⟩⟩
+        rfl
+      rw [hpref]
+      exact stripPrefetchFlat_wp k hΓ hΔ hwf.2 m
+    · dsimp only [denote]
+      rw [hda]
+      dsimp only [wp, Op.wp]
+      refine ⟨fun h => OpCode.wp_mono op.code _ (fun r hr =>
+          (stripPrefetchFlat_wp k (CtxTypes.push r hΓ) hΔ hwf.2 m).1 hr) h,
+        fun h => OpCode.wp_mono op.code _ (fun r hr =>
+          (stripPrefetchFlat_wp k (CtxTypes.push r hΓ) hΔ hwf.2 m).2 hr) h⟩
+  | .load t a k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    obtain ⟨a', hda⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1)
+    dsimp only [stripPrefetchFlat, denote]
+    rw [hda]
+    dsimp only [wp]
+    exact exists_congr fun v =>
+      and_congr_right fun _ => stripPrefetchFlat_wp k (CtxTypes.cons hΓ) hΔ hwf.2 m
+  | .store v a k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    obtain ⟨v', hdv⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
+    obtain ⟨a', hda⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2)
+    dsimp only [stripPrefetchFlat, denote]
+    rw [hdv, hda]
+    dsimp only [wp]
+    exact and_congr_right fun _ => stripPrefetchFlat_wp k hΓ hΔ hwf.2 _
+  | .call f bs args k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    obtain ⟨args', hda⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
+    dsimp only [stripPrefetchFlat, denote]
+    rw [hda]
+    dsimp only [wp]
+    exact exists_congr fun P => exists_congr fun E =>
+      and_congr_right fun _ => and_congr_left fun _ =>
+        forall_congr' fun r => forall_congr' fun m' => imp_congr_right fun _ =>
+          stripPrefetchFlat_wp k (CtxTypes.push r hΓ) hΔ hwf.2 m'
+  | .jnz c t e, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    obtain ⟨c', hdc⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
+    dsimp only [stripPrefetchFlat, denote]
+    rw [hdc]
+    dsimp only [wp]
+    exact and_congr
+      (imp_congr_right fun _ => stripPrefetchFlat_wp t hΓ hΔ hwf.1.2 m)
+      (imp_congr_right fun _ => stripPrefetchFlat_wp e hΓ hΔ hwf.2 m)
+  | .jump _ _, _, _, _, _, _, _, _, _ => Iff.rfl
+  | .ret _, _, _, _, _, _, _, _, _ => Iff.rfl
+  | .exit _ _, _, _, _, _, _, _, _, _ => Iff.rfl
+  | .hlt, _, _, _, _, _, _, _, _ => Iff.rfl
+  | .group bs k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    dsimp only [stripPrefetchFlat, denote, wp]
+    exact forall_congr' fun Js =>
+      imp_congr
+        (stripPrefetchBFlat_closed bs hΓ (CtxTypes.push Js hΔ) hwf.1 Js)
+        (stripPrefetchFlat_wp k hΓ (CtxTypes.push Js hΔ) hwf.2 m)
+
+private theorem stripPrefetchBFlat_closed {Γ_env : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+    {sig : List (List Ty)} → (bs : TBlocks rs sig) → {Γ : List Ty} → {Δ : List (List Ty)} →
+    {vs : List ((t : Ty) × Val t)} → {ls : List ((ts : List Ty) × Cont ts)} →
+    CtxTypes Γ vs → CtxTypes Δ ls → bs.wfCheck Γ Δ = true → (Js : Tup Cont sig) →
+    Closed Γ_env Q X (denoteB Val Cont (stripPrefetchBFlat bs) vs ls) Js ↔
+      Closed Γ_env Q X (denoteB Val Cont bs vs ls) Js
+  | _, .nil, _, _, _, _, _, _, _, () => Iff.rfl
+  | _, .cons b bs, Γ, Δ, vs, ls, hΓ, hΔ, hwf, Js => by
+    simp only [TBlocks.wfCheck, Bool.and_eq_true] at hwf
+    dsimp only [stripPrefetchBFlat, denoteB, Closed]
+    exact and_congr
+      (forall_congr' fun xs => forall_congr' fun m =>
+        imp_congr_left (stripPrefetchFlat_wp b (CtxTypes.push xs hΓ) hΔ hwf.1 m))
+      (stripPrefetchBFlat_closed bs hΓ hΔ hwf.2 Js.2)
+end
+
+/-- `stripPrefetchFlat` is a sound `TFlatPass`. -/
+public theorem stripPrefetchFlat_tflatPass : TFlatPass (fun _ {_} tf => stripPrefetchFlat tf) where
+  wfCheck tf hwf := stripPrefetchFlat_wfCheck tf hwf
+  callsOk tf hwf hc := by
+    have hwf' := stripPrefetchFlat_wfCheck tf hwf
+    rw [PassFlatKit.denoteFunc_callsOk_iff hwf] at hc
+    rw [PassFlatKit.denoteFunc_callsOk_iff hwf']
+    exact stripPrefetchFlat_callsOkTF tf hc
+  spec tf hwf xs m Q X hwp :=
+    (stripPrefetchFlat_wp tf (CtxTypes.push xs .nil) .nil hwf m).2 hwp
+
+private theorem fiLoopRotateFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (fiLoopRotateFlat as tf).wfCheck (pushTypes as []) [] = true := by
+  dsimp only [fiLoopRotateFlat]
+  split
+  · exact OptFlatLoop.loopRotateFlat_wfCheck tf LoopRotate.defaultRotConfig hwf
+  · exact hwf
+
+private theorem denoteFunc_fiLoopRotateFlat {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (fiLoopRotateFlat as tf) =
+      fiLoopRotatePhoas (denoteFunc (as := as) tf) := by
+  dsimp only [fiLoopRotateFlat, fiLoopRotatePhoas]
+  rw [reifyFunc_denoteFunc_eq tf hwf]
+  split
+  · exact OptFlatLoop.denoteFunc_loopRotateFlat tf LoopRotate.defaultRotConfig hwf
+  · rfl
+
+private theorem fiLoopRotatePhoas_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((fiLoopRotatePhoas f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  dsimp only [fiLoopRotatePhoas]
+  have hren : denoteFunc (as := as) (reifyFunc f) = f := Func.renorm_eq_self hf
+  rw [hren]
+  split
+  · exact Func.loopRotate_callsOk hf LoopRotate.defaultRotConfig hc
+  · exact hc
+
+private theorem fiLoopRotatePhoas_spec {Γ : Env} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost} (h : Func.spec Γ f xs m Q X) :
+    Func.spec Γ (fiLoopRotatePhoas f) xs m Q X := by
+  dsimp only [fiLoopRotatePhoas]
+  have hren : denoteFunc (as := as) (reifyFunc f) = f := Func.renorm_eq_self hf
+  rw [hren]
+  split
+  · exact Func.loopRotate_spec hf LoopRotate.defaultRotConfig h
+  · exact h
+
+private theorem fiCondThreadOncePhoas_wf {as rs : List Ty} (splitOnly : Bool) {f : Func as rs} :
+    (fiCondThreadOncePhoas splitOnly f).1.Wf := by
+  dsimp only [fiCondThreadOncePhoas]
+  split
+  · exact Func.condThreadWithPlan_wf _ (Func.wf_of_denote (reifyFunc f) rfl)
+  · exact Func.wf_of_denote (reifyFunc f) rfl
+
+private theorem fiCondThreadOncePhoas_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {as rs : List Ty} (splitOnly : Bool) {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((fiCondThreadOncePhoas splitOnly f).1 (fun _ => Unit) (fun _ => Unit)
+      (Tup.units as)).callsOk allowed exits := by
+  dsimp only [fiCondThreadOncePhoas]
+  have hren : denoteFunc (as := as) (reifyFunc f) = f := Func.renorm_eq_self hf
+  rw [hren]
+  split
+  · exact Func.condThreadWithPlan_callsOk _ hf hc
+  · exact hc
+
+private theorem fiCondThreadOncePhoas_spec {Γ : Env} {as rs : List Ty} (splitOnly : Bool)
+    {f : Func as rs} (hf : f.Wf) {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) :
+    Func.spec Γ (fiCondThreadOncePhoas splitOnly f).1 xs m Q X := by
+  dsimp only [fiCondThreadOncePhoas]
+  have hren : denoteFunc (as := as) (reifyFunc f) = f := Func.renorm_eq_self hf
+  rw [hren]
+  split
+  · exact Func.condThreadWithPlan_spec _ hf h
+  · exact h
+
+private theorem fiCondThreadPhoas_wf {as rs : List Ty} {f : Func as rs} :
+    (fiCondThreadPhoas f).Wf := by
+  dsimp only [fiCondThreadPhoas]
+  split
+  · exact fiCondThreadOncePhoas_wf true
+  · exact fiCondThreadOncePhoas_wf false
+
+private theorem fiCondThreadPhoas_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((fiCondThreadPhoas f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  dsimp only [fiCondThreadPhoas]
+  have hf1 : (fiCondThreadOncePhoas false f).1.Wf := fiCondThreadOncePhoas_wf false
+  have hc1 := fiCondThreadOncePhoas_callsOk false hf hc
+  split
+  · exact fiCondThreadOncePhoas_callsOk true hf1 hc1
+  · exact hc1
+
+private theorem fiCondThreadPhoas_spec {Γ : Env} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost} (h : Func.spec Γ f xs m Q X) :
+    Func.spec Γ (fiCondThreadPhoas f) xs m Q X := by
+  dsimp only [fiCondThreadPhoas]
+  have hf1 : (fiCondThreadOncePhoas false f).1.Wf := fiCondThreadOncePhoas_wf false
+  have hs1 := fiCondThreadOncePhoas_spec false hf h
+  split
+  · exact fiCondThreadOncePhoas_spec true hf1 hs1
+  · exact hs1
+
+private theorem fiCondThreadOnceFlat_eq {as rs : List Ty} (tf : TFlat rs) (splitOnly : Bool)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (fiCondThreadOnceFlat as splitOnly tf).1 =
+        reifyFunc (fiCondThreadOncePhoas splitOnly (denoteFunc (as := as) tf)).1 ∧
+      (fiCondThreadOnceFlat as splitOnly tf).2 =
+        (fiCondThreadOncePhoas splitOnly (denoteFunc (as := as) tf)).2 := by
+  dsimp only [fiCondThreadOnceFlat, fiCondThreadOncePhoas]
+  rw [reifyFunc_denoteFunc_eq tf hwf]
+  split
+  · exact ⟨OptFlatBranch.condThreadWithPlanFlat_eq _ tf hwf, rfl⟩
+  · exact ⟨(reifyFunc_denoteFunc_eq tf hwf).symm, rfl⟩
+
+private theorem fiCondThreadFlat_eq {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    fiCondThreadFlat as tf = reifyFunc (fiCondThreadPhoas (denoteFunc (as := as) tf)) := by
+  dsimp only [fiCondThreadFlat, fiCondThreadPhoas]
+  have h1 := fiCondThreadOnceFlat_eq tf false hwf
+  rw [h1.2]
+  split
+  · have hf1 : (fiCondThreadOncePhoas false (denoteFunc (as := as) tf)).1.Wf :=
+      fiCondThreadOncePhoas_wf false
+    have hwf1 : (fiCondThreadOnceFlat as false tf).1.wfCheck (pushTypes as []) [] = true := by
+      rw [h1.1]; exact PassFlatKit.reifyFunc_wfCheck hf1
+    have h2 := fiCondThreadOnceFlat_eq (fiCondThreadOnceFlat as false tf).1 true hwf1
+    rw [h2.1, h1.1]
+    exact congrArg reifyFunc (congrArg (fun g => (fiCondThreadOncePhoas true g).1)
+      (Func.renorm_eq_self hf1))
+  · exact h1.1
+
+private theorem fiCondThreadFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (fiCondThreadFlat as tf).wfCheck (pushTypes as []) [] = true := by
+  rw [fiCondThreadFlat_eq tf hwf]
+  exact PassFlatKit.reifyFunc_wfCheck fiCondThreadPhoas_wf
+
+private theorem denoteFunc_fiCondThreadFlat {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (fiCondThreadFlat as tf) =
+      fiCondThreadPhoas (denoteFunc (as := as) tf) := by
+  rw [fiCondThreadFlat_eq tf hwf]
+  exact Func.renorm_eq_self fiCondThreadPhoas_wf
+
+/-- Every primitive `FiPassKind` pass is a sound `TFlatPass`. -/
+public theorem FiPassKind.apply_tflatPass :
+    (p : FiPassKind) → TFlatPass (fun as {_} tf => p.apply as tf)
+  | .stripPrefetch => stripPrefetchFlat_tflatPass
+  | .fold =>
+    TFlatPass.ofPhoas OptFlatValue.foldFlat (fun f => Func.fold f)
+      OptFlatValue.foldFlat_wfCheck OptFlatValue.denoteFunc_foldFlat
+      Func.fold_callsOk (fun hf _ _ _ _ h => Func.fold_spec hf h)
+  | .copy =>
+    TFlatPass.ofPhoas OptFlatValue.copyFlat (fun f => Func.copy f)
+      OptFlatValue.copyFlat_wfCheck OptFlatValue.denoteFunc_copyFlat
+      Func.copy_callsOk (fun hf _ _ _ _ h => Func.copy_spec hf h)
+  | .gvn =>
+    TFlatPass.ofPhoas OptFlatValue.gvnFlat (fun f => Func.gvn f)
+      OptFlatValue.gvnFlat_wfCheck OptFlatValue.denoteFunc_gvnFlat
+      Func.gvn_callsOk (fun hf _ _ _ _ h => Func.gvn_spec hf h)
+  | .dceP =>
+    TFlatPass.ofPhoas OptFlatCfg.dcePFlat (fun f => Func.dceP f)
+      OptFlatCfg.dcePFlat_wfCheck OptFlatCfg.denoteFunc_dcePFlat
+      (fun hf hc => Func.dceP_callsOk hf 0 hc)
+      (fun hf _ _ _ _ h => Func.dceP_spec hf h)
+  | .simplifyGroupPlan =>
+    TFlatPass.ofPhoas OptFlatSimplifyGroup.simplifyGroupPlanFlat (fun f => Func.simplifyGroupPlan f)
+      OptFlatSimplifyGroup.simplifyGroupPlanFlat_wfCheck
+      OptFlatSimplifyGroup.denoteFunc_simplifyGroupPlanFlat
+      Func.simplifyGroupPlan_callsOk (fun hf _ _ _ _ h => Func.simplifyGroupPlan_spec hf h)
+  | .divConst =>
+    TFlatPass.ofPhoas OptFlatMem.divConstFlat (fun f => Func.divConst f)
+      OptFlatMem.divConstFlat_wfCheck OptFlatMem.denoteFunc_divConstFlat
+      Func.divConst_callsOk (fun hf _ _ _ _ h => Func.divConst_spec hf h)
+  | .memLoad =>
+    TFlatPass.ofPhoas OptFlatMem.memLoadFlat (fun f => Func.memLoad f)
+      OptFlatMem.memLoadFlat_wfCheck OptFlatMem.denoteFunc_memLoadFlat
+      Func.memLoad_callsOk (fun hf _ _ _ _ h => Func.memLoad_spec hf h)
+  | .loadGather =>
+    { wfCheck := fun tf hwf => OptFlatLoadGather.loadGatherFlat_wfCheck tf hwf
+      callsOk := fun tf hwf hc => OptFlatLoadGather.loadGatherFlat_callsOk tf hwf hc
+      spec := fun tf hwf xs m Q X hwp => OptFlatLoadGather.loadGatherFlat_spec tf hwf xs m Q X hwp }
+  | .assumeBits =>
+    TFlatPass.ofPhoas OptFlatMem.assumeBitsFlat (fun f => Func.assumeBits f)
+      OptFlatMem.assumeBitsFlat_wfCheck OptFlatMem.denoteFunc_assumeBitsFlat
+      Func.assumeBits_callsOk (fun hf _ _ _ _ h => Func.assumeBits_spec hf h)
+  | .licm =>
+    TFlatPass.ofPhoas OptFlatLoop.licmFlat (fun f => Func.licm f)
+      OptFlatLoop.licmFlat_wfCheck OptFlatLoop.denoteFunc_licmFlat
+      Func.licm_callsOk (fun hf _ _ _ _ h => Func.licm_spec hf h)
+  | .loopRotate =>
+    TFlatPass.ofPhoas fiLoopRotateFlat fiLoopRotatePhoas
+      (fun tf hwf => fiLoopRotateFlat_wfCheck tf hwf)
+      (fun tf hwf => denoteFunc_fiLoopRotateFlat tf hwf)
+      (fun hf hc => fiLoopRotatePhoas_callsOk hf hc)
+      (fun hf _ _ _ _ h => fiLoopRotatePhoas_spec hf h)
+  | .condThread =>
+    TFlatPass.ofPhoas fiCondThreadFlat fiCondThreadPhoas
+      (fun tf hwf => fiCondThreadFlat_wfCheck tf hwf)
+      (fun tf hwf => denoteFunc_fiCondThreadFlat tf hwf)
+      (fun hf hc => fiCondThreadPhoas_callsOk hf hc)
+      (fun hf _ _ _ _ h => fiCondThreadPhoas_spec hf h)
+  | .tailDup =>
+    TFlatPass.ofPhoas (fun as {_} tf => OptFlatBranch.tailDupFlat as tf {})
+      (fun f => Func.tailDup f {})
+      (fun tf hwf => OptFlatBranch.tailDupFlat_wfCheck tf {} hwf)
+      (fun tf hwf => OptFlatBranch.denoteFunc_tailDupFlat tf {} hwf)
+      (fun hf hc => Func.tailDup_callsOk hf {} hc)
+      (fun hf _ _ _ _ h => Func.tailDup_spec hf {} h)
+
+/-- Any sequential `List FiPassKind` pipeline is a sound `TFlatPass`. -/
+public theorem runFiPasses_tflatPass (passes : List FiPassKind) :
+    TFlatPass (runFiPasses passes) := by
+  unfold runFiPasses
+  exact TFlatPass.foldl (fun p as {_} tf => p.apply as tf) FiPassKind.apply_tflatPass passes
+
+/-- `fiOptFlat` is a sound `TFlatPass`. -/
+public theorem fiOptFlat_tflatPass : TFlatPass fiOptFlat :=
+  TFlatPass.ofEq (fun _ {_} tf => (fiOptFlat_eq _ tf).symm) (runFiPasses_tflatPass fiOptPasses)
+
+/-- `fiPrepassFlat` is a sound `TFlatPass`. -/
+public theorem fiPrepassFlat_tflatPass : TFlatPass fiPrepassFlat :=
+  TFlatPass.ofEq (fun _ {_} tf => (fiPrepassFlat_eq _ tf).symm)
+    (runFiPasses_tflatPass fiPrepassPasses)
 
 /-- `fiOptFlat` preserves `TFlat.wfCheck`. -/
 public theorem fiOptFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (fiOptFlat as tf).wfCheck (pushTypes as []) [] = true := by
-  rw [fiOptFlat_eq]
-  have hw1 := OptFlatValue.foldFlat_wfCheck tf hwf
-  have hw2 := OptFlatValue.copyFlat_wfCheck _ hw1
-  have hw3 := OptFlatValue.gvnFlat_wfCheck _ hw2
-  have hw4 := OptFlatValue.copyFlat_wfCheck _ hw3
-  have hw5 := OptFlatValue.foldFlat_wfCheck _ hw4
-  exact OptFlatCfg.dcePFlat_wfCheck _ hw5
-
-/-- `denoteFunc (fiOptFlat as tf) = Func.opt (denoteFunc tf)` under `wfCheck`. -/
-public theorem denoteFunc_fiOptFlat {as rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (fiOptFlat as tf) = Func.opt (denoteFunc (as := as) tf) := by
-  have hw1 := OptFlatValue.foldFlat_wfCheck tf hwf
-  have hw2 := OptFlatValue.copyFlat_wfCheck _ hw1
-  have hw3 := OptFlatValue.gvnFlat_wfCheck _ hw2
-  have hw4 := OptFlatValue.copyFlat_wfCheck _ hw3
-  have hw5 := OptFlatValue.foldFlat_wfCheck _ hw4
-  rw [fiOptFlat_eq,
-    OptFlatCfg.denoteFunc_dcePFlat _ hw5,
-    OptFlatValue.denoteFunc_foldFlat _ hw4,
-    OptFlatValue.denoteFunc_copyFlat _ hw3,
-    OptFlatValue.denoteFunc_gvnFlat _ hw2,
-    OptFlatValue.denoteFunc_copyFlat _ hw1,
-    OptFlatValue.denoteFunc_foldFlat _ hwf]
-  rfl
+    (fiOptFlat as tf).wfCheck (pushTypes as []) [] = true :=
+  fiOptFlat_tflatPass.wfCheck tf hwf
 
 /-- `fiPrepassFlat` preserves `TFlat.wfCheck`. -/
 public theorem fiPrepassFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (fiPrepassFlat as tf).wfCheck (pushTypes as []) [] = true := by
-  rw [fiPrepassFlat_eq]
-  have hw1 := fiOptFlat_wfCheck tf hwf
-  have hw1b := OptFlatSimplifyGroup.simplifyGroupPlanFlat_wfCheck _ hw1
-  have hw2 := OptFlatMem.divConstFlat_wfCheck _ hw1b
-  have hw2b := OptFlatLoop.licmFlat_wfCheck _ hw2
-  have hw2c := OptFlatLoop.loopRotateFlat_wfCheck _ LoopRotate.defaultRotConfig hw2b
-  have hw2d := OptFlatBranch.condThreadPassFlat_wfCheck _ hw2c
-  have hw2e := OptFlatValue.foldFlat_wfCheck _ hw2d
-  have hw3 := OptFlatBranch.tailDupFlat_wfCheck _ {} hw2e
-  have hw4 := OptFlatSimplifyGroup.simplifyGroupPlanFlat_wfCheck _ hw3
-  have hw5 := OptFlatValue.gvnFlat_wfCheck _ hw4
-  have hw6 := OptFlatValue.foldFlat_wfCheck _ hw5
-  exact OptFlatCfg.dcePFlat_wfCheck _ hw6
+    (fiPrepassFlat as tf).wfCheck (pushTypes as []) [] = true :=
+  fiPrepassFlat_tflatPass.wfCheck tf hwf
 
-/-- `denoteFunc (fiPrepassFlat as tf)` equals the PHOAS `fiPrepass` composition on `denoteFunc tf`.
--/
-public theorem denoteFunc_fiPrepassFlat {as rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (fiPrepassFlat as tf) =
-      Func.dceP (Func.fold (Func.gvn (Func.simplifyGroupPlan (Func.tailDup (Func.fold
-        (Func.condThreadPass (Func.loopRotate (Func.licm (Func.divConst
-          (Func.simplifyGroupPlan (Func.opt (denoteFunc (as := as) tf)))))))) {})))) := by
-  have hw1 := fiOptFlat_wfCheck tf hwf
-  have hw1b := OptFlatSimplifyGroup.simplifyGroupPlanFlat_wfCheck _ hw1
-  have hw2 := OptFlatMem.divConstFlat_wfCheck _ hw1b
-  have hw2b := OptFlatLoop.licmFlat_wfCheck _ hw2
-  have hw2c := OptFlatLoop.loopRotateFlat_wfCheck _ LoopRotate.defaultRotConfig hw2b
-  have hw2d := OptFlatBranch.condThreadPassFlat_wfCheck _ hw2c
-  have hw2e := OptFlatValue.foldFlat_wfCheck _ hw2d
-  have hw3 := OptFlatBranch.tailDupFlat_wfCheck _ {} hw2e
-  have hw4 := OptFlatSimplifyGroup.simplifyGroupPlanFlat_wfCheck _ hw3
-  have hw5 := OptFlatValue.gvnFlat_wfCheck _ hw4
-  have hw6 := OptFlatValue.foldFlat_wfCheck _ hw5
-  rw [fiPrepassFlat_eq,
-    OptFlatCfg.denoteFunc_dcePFlat _ hw6,
-    OptFlatValue.denoteFunc_foldFlat _ hw5,
-    OptFlatValue.denoteFunc_gvnFlat _ hw4,
-    OptFlatSimplifyGroup.denoteFunc_simplifyGroupPlanFlat _ hw3,
-    OptFlatBranch.denoteFunc_tailDupFlat _ {} hw2e,
-    OptFlatValue.denoteFunc_foldFlat _ hw2d,
-    OptFlatBranch.denoteFunc_condThreadPassFlat _ hw2c,
-    OptFlatLoop.denoteFunc_loopRotateFlat _ LoopRotate.defaultRotConfig hw2b,
-    OptFlatLoop.denoteFunc_licmFlat _ hw2,
-    OptFlatMem.denoteFunc_divConstFlat _ hw1b,
-    OptFlatSimplifyGroup.denoteFunc_simplifyGroupPlanFlat _ hw1,
-    denoteFunc_fiOptFlat tf hwf]
-
-/-- For any well-formed `f : Fn`, `(fiPrepassFn f).body` equals the PHOAS composition. -/
-public theorem fiPrepassFn_body_eq {f : Fn} (hf : f.Wf) :
-    (fiPrepassFn f).body =
-      Func.dceP (Func.fold (Func.gvn (Func.simplifyGroupPlan (Func.tailDup (Func.fold
-        (Func.condThreadPass (Func.loopRotate (Func.licm (Func.divConst
-          (Func.simplifyGroupPlan (Func.opt f.body))))))) {})))) := by
-  have hwf0 := PassFlatKit.reifyFunc_wfCheck hf
-  change denoteFunc (as := f.as) (fiPrepassFlat f.as (reifyFunc f.body)) = _
-  rw [denoteFunc_fiPrepassFlat (reifyFunc f.body) hwf0]
-  have hren : denoteFunc (as := f.as) (reifyFunc f.body) = f.body := Func.renorm_eq_self hf
-  rw [hren]
+/-- `fiPrepassFnTFlat` preserves `TFlatFn.wfCheck` for any well-formed `f : Fn`. -/
+public theorem fiPrepassFnTFlat_wfCheck {f : Fn} (hf : f.Wf) :
+    (fiPrepassFnTFlat f).wfCheck = true :=
+  fiPrepassFlat_wfCheck (reifyFunc f.body) (PassFlatKit.reifyFunc_wfCheck hf)
 
 /-- `fiPrepassFn` unconditionally produces a well-formed function body. -/
 public theorem fiPrepassFn_wf (f : Fn) : (fiPrepassFn f).Wf :=
   Func.wf_of_denote (fiPrepassFlat f.as (reifyFunc f.body)) rfl
 
-section FiPrepassCompose
-
-attribute [local irreducible] Func.opt Func.simplifyGroupPlan Func.divConst
-  Func.licm Func.loopRotate Func.tailDup Func.fold Func.gvn Func.dceP
-
 /-- `fiPrepassFn` preserves `Fn.callsOk` for any well-formed function. -/
 public theorem fiPrepassFn_callsOk {allowed : List SigEntry} {exits : List Sym}
     {f : Fn} (hf : f.Wf) (hc : f.callsOk allowed exits) :
-    (fiPrepassFn f).callsOk allowed exits := by
-  have h1 := Func.opt_wf hf
-  have hc1 := Func.opt_callsOk hf hc
-  have h1b := Func.simplifyGroupPlan_wf h1
-  have hc1b := Func.simplifyGroupPlan_callsOk h1 hc1
-  have h2 := Func.divConst_wf h1b
-  have hc2 := Func.divConst_callsOk h1b hc1b
-  have h2b := Func.licm_wf h2
-  have hc2b := Func.licm_callsOk h2 hc2
-  have h2c := Func.loopRotate_wf h2b
-  have hc2c := Func.loopRotate_callsOk h2b LoopRotate.defaultRotConfig hc2b
-  have h2d := Func.condThreadPass_wf h2c
-  have hc2d := Func.condThreadPass_callsOk h2c hc2c
-  have h2e := Func.fold_wf h2d
-  have hc2e := Func.fold_callsOk h2d hc2d
-  have h3 := Func.tailDup_wf h2e {}
-  have hc3 := Func.tailDup_callsOk h2e {} hc2e
-  have h4 := Func.simplifyGroupPlan_wf h3
-  have hc4 := Func.simplifyGroupPlan_callsOk h3 hc3
-  have h5 := Func.gvn_wf h4
-  have hc5 := Func.gvn_callsOk h4 hc4
-  have h6 := Func.fold_wf h5
-  have hc6 := Func.fold_callsOk h5 hc5
-  have hc7 := Func.dceP_callsOk h6 0 hc6
-  exact Eq.mp (congrArg (fun g =>
-    (g (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)).callsOk allowed exits)
-    (fiPrepassFn_body_eq hf).symm) hc7
+    (fiPrepassFn f).callsOk allowed exits :=
+  fiPrepassFlat_tflatPass.fn_callsOk hf hc
 
 /-- `fiPrepassFn` refines `Func.wp` for any well-formed function. -/
 public theorem fiPrepassFn_spec {Γ : Env} {f : Fn} (hf : f.Wf)
     {xs : Tup Val f.as} {m : Mem 64} {Q : Post f.rs} {X : XPost}
     (h : Func.wp Γ f.body xs m Q X) :
-    Func.wp Γ (fiPrepassFn f).body xs m Q X := by
-  have h1 := Func.opt_wf hf
-  have hs1 := Func.opt_spec hf h
-  have h1b := Func.simplifyGroupPlan_wf h1
-  have hs1b := Func.simplifyGroupPlan_spec h1 hs1
-  have h2 := Func.divConst_wf h1b
-  have hs2 := Func.divConst_spec h1b hs1b
-  have h2b := Func.licm_wf h2
-  have hs2b := Func.licm_spec h2 hs2
-  have h2c := Func.loopRotate_wf h2b
-  have hs2c := Func.loopRotate_spec h2b LoopRotate.defaultRotConfig hs2b
-  have h2d := Func.condThreadPass_wf h2c
-  have hs2d := Func.condThreadPass_spec h2c hs2c
-  have h2e := Func.fold_wf h2d
-  have hs2e := Func.fold_spec h2d hs2d
-  have h3 := Func.tailDup_wf h2e {}
-  have hs3 := Func.tailDup_spec h2e {} hs2e
-  have h4 := Func.simplifyGroupPlan_wf h3
-  have hs4 := Func.simplifyGroupPlan_spec h3 hs3
-  have h5 := Func.gvn_wf h4
-  have hs5 := Func.gvn_spec h4 hs4
-  have h6 := Func.fold_wf h5
-  have hs6 := Func.fold_spec h5 hs5
-  have hs7 := Func.dceP_spec h6 hs6
-  exact Eq.mp (congrArg (fun g => Func.wp Γ g xs m Q X) (fiPrepassFn_body_eq hf).symm) hs7
-
-end FiPrepassCompose
+    Func.wp Γ (fiPrepassFn f).body xs m Q X :=
+  fiPrepassFlat_tflatPass.fn_spec hf h
 
 /-- `fiPrepassNoInl` preserves `ModuleOk Γ`. -/
 public theorem fiPrepassNoInl_ok {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
@@ -436,31 +814,11 @@ private theorem inlineFnsPlan_mem_ex {Δ : Env} (plan : InlPlan) :
         (fun f hf => hrest f (List.mem_cons_of_mem _ hf)) htl
       exact ⟨cs', hwpCs', List.mem_cons_of_mem _ hmem'⟩
 
-/-- Membership witness for the plan-inlined image of `fn ∈ M.fns`. -/
-public theorem inlinePlan_entry_mem {Γ : Env} {M : Module} {fn : Fn} (plan : InlPlan)
+private theorem inlinePlan_entry_witness {Γ : Env} {M : Module} {fn : Fn} (plan : InlPlan)
     (hM : ModuleOk Γ M) (hfn : fn ∈ M.fns) :
-    findFnOr (M.inlinePlan plan).fns fn ∈ (M.inlinePlan plan).fns := by
-  have hMod := hM.ofModule
-  have hrest : ∀ f ∈ M.fns, f.Wf ∧
-      ∀ xs m Q X, Env.ofModule M Γ f.name f.as f.rs xs m Q X →
-        Func.wp (Env.ofModule M Γ) f.body xs m Q X := fun f hf => by
-    obtain ⟨pre, post, hsp⟩ := List.mem_iff_append.mp hf
-    have ⟨hwf, _, hsp'⟩ := hMod.fnsOk pre f post hsp
-    exact ⟨hwf, hsp'⟩
-  obtain ⟨cs, _, hmem⟩ := inlineFnsPlan_mem_ex plan [] M.fns (fun _ h => nomatch h) hrest hfn
-  have hnd : ((M.inlinePlan plan).fns.map Fn.name).Nodup :=
-    namesNodup_fns (Module.inlinePlan_ok plan hM).nodup
-  rw [findFnOr_eq_of_mem_nodup (fallback := fn) hnd hmem rfl]
-  exact hmem
-
-/-- Transport `Spec6At` across `Module.inlinePlan plan` for ANY `plan : InlPlan`, keeping the
-exact same `Pre`/`Post` and locating the transformed entry via `findFnOr`. -/
-public theorem Spec6At.inlinePlan {Γ : Env} {M : Module} {fn : Fn}
-    {Pre : List UInt8 → List UInt8 → Nat → Prop}
-    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
-    (plan : InlPlan) (hM : ModuleOk Γ M) (hfn : fn ∈ M.fns)
-    (hspec : Spec6At Γ M fn Pre Post) :
-    Spec6At Γ (M.inlinePlan plan) (findFnOr (M.inlinePlan plan).fns fn) Pre Post := by
+    ∃ cs : List Fn, CandsWpOk (Env.ofModule M Γ) cs ∧
+      (fn.inline cs).renorm ∈ (M.inlinePlan plan).fns ∧
+      findFnOr (M.inlinePlan plan).fns fn = (fn.inline cs).renorm := by
   have hMod := hM.ofModule
   have hrest : ∀ f ∈ M.fns, f.Wf ∧
       ∀ xs m Q X, Env.ofModule M Γ f.name f.as f.rs xs m Q X →
@@ -471,7 +829,25 @@ public theorem Spec6At.inlinePlan {Γ : Env} {M : Module} {fn : Fn}
   obtain ⟨cs, hwpCs, hmem⟩ := inlineFnsPlan_mem_ex plan [] M.fns (fun _ h => nomatch h) hrest hfn
   have hnd : ((M.inlinePlan plan).fns.map Fn.name).Nodup :=
     namesNodup_fns (Module.inlinePlan_ok plan hM).nodup
-  rw [findFnOr_eq_of_mem_nodup (fallback := fn) hnd hmem rfl]
+  exact ⟨cs, hwpCs, hmem, findFnOr_eq_of_mem_nodup (fallback := fn) hnd hmem rfl⟩
+
+/-- Membership witness for the plan-inlined image of `fn ∈ M.fns`. -/
+public theorem inlinePlan_entry_mem {Γ : Env} {M : Module} {fn : Fn} (plan : InlPlan)
+    (hM : ModuleOk Γ M) (hfn : fn ∈ M.fns) :
+    findFnOr (M.inlinePlan plan).fns fn ∈ (M.inlinePlan plan).fns := by
+  obtain ⟨_, _, hmem, heq⟩ := inlinePlan_entry_witness plan hM hfn
+  rw [heq]; exact hmem
+
+/-- Transport `Spec6At` across `Module.inlinePlan plan` for ANY `plan : InlPlan`, keeping the
+exact same `Pre`/`Post` and locating the transformed entry via `findFnOr`. -/
+public theorem Spec6At.inlinePlan {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (plan : InlPlan) (hM : ModuleOk Γ M) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post) :
+    Spec6At Γ (M.inlinePlan plan) (findFnOr (M.inlinePlan plan).fns fn) Pre Post := by
+  obtain ⟨cs, hwpCs, _, heq⟩ := inlinePlan_entry_witness plan hM hfn
+  rw [heq]
   have hfnWf : fn.Wf := fn_wf_of_moduleOk hM hfn
   have h0Wf : (fn.inline cs).Wf := Func.inline_wf hwpCs.wfOk hfnWf
   refine ⟨hspec.sig, fun bs1 bs2 n hPre hfit => ?_⟩
@@ -517,18 +893,8 @@ public theorem Spec6At.fiPrepassNoInl_findFnOr {Γ : Env} {M : Module} {fn : Fn}
 public theorem inlinePlan_entry_name {Γ : Env} {M : Module} {fn : Fn} (plan : InlPlan)
     (hM : ModuleOk Γ M) (hfn : fn ∈ M.fns) :
     (findFnOr (M.inlinePlan plan).fns fn).name = fn.name := by
-  have hMod := hM.ofModule
-  have hrest : ∀ f ∈ M.fns, f.Wf ∧
-      ∀ xs m Q X, Env.ofModule M Γ f.name f.as f.rs xs m Q X →
-        Func.wp (Env.ofModule M Γ) f.body xs m Q X := fun f hf => by
-    obtain ⟨pre, post, hsp⟩ := List.mem_iff_append.mp hf
-    have ⟨hwf, _, hsp'⟩ := hMod.fnsOk pre f post hsp
-    exact ⟨hwf, hsp'⟩
-  obtain ⟨cs, _, hmem⟩ := inlineFnsPlan_mem_ex plan [] M.fns (fun _ h => nomatch h) hrest hfn
-  have hnd : ((M.inlinePlan plan).fns.map Fn.name).Nodup :=
-    namesNodup_fns (Module.inlinePlan_ok plan hM).nodup
-  rw [findFnOr_eq_of_mem_nodup (fallback := fn) hnd hmem rfl]
-  rfl
+  obtain ⟨_, _, _, heq⟩ := inlinePlan_entry_witness plan hM hfn
+  rw [heq]; rfl
 
 /-- `findFnOr` over `fiPrepass plan M` equals `fiPrepassFn` applied to the inlined entry. -/
 public theorem fiPrepass_entry_eq {Γ : Env} {M : Module} {fn : Fn} (plan : InlPlan)
@@ -621,5 +987,119 @@ module without requiring a custom `InlPlan`). -/
     (hspec : Spec6At Γ M fn Pre Post)
     {P : Prog} (hc : compile (fiPrepass plan M) = .ok P) : Verified6 :=
   Verified6.ofPrepassEq plan rfl hM hext hfn hspec hc
+
+/-- Construct a `Verified6` bundle directly from parallel `fiPrepassNoInlPar` and
+`compilePar` (`Task.spawn` workers, exact same `Pre`/`Post` contract). -/
+@[expose] public def Verified6.ofPrepassNoInlPar {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold)
+    (hc : compilePar (fiPrepassNoInlPar M workers threshold) workers threshold = .ok P) :
+    Verified6 :=
+  Verified6.ofPrepassNoInlEq (fiPrepassNoInlPar_eq M workers threshold) hM hext hfn hspec
+    ((compilePar_eq (fiPrepassNoInlPar M workers threshold) workers threshold).symm.trans hc)
+
+/-- Construct a `Verified6` bundle directly from parallel `fiPrepassPar` and
+`compilePar` (`Task.spawn` workers, exact same `Pre`/`Post` contract). -/
+@[expose] public def Verified6.ofPrepassPar {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (plan : InlPlan)
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold)
+    (hc : compilePar (fiPrepassPar plan M workers threshold) workers threshold = .ok P) :
+    Verified6 :=
+  Verified6.ofPrepassEq plan (fiPrepassPar_eq plan M workers threshold) hM hext hfn hspec
+    ((compilePar_eq (fiPrepassPar plan M workers threshold) workers threshold).symm.trans hc)
+
+/-! ## 5. Zero-Round-Trip `compileFlat` Bridging for `fiPrepass*TFlat` -/
+
+/-- Every `TFlatFn` in `fiPrepassNoInlTFlat M` passes `TFlatFn.wfCheck` when `ModuleOk Γ M`. -/
+public theorem fiPrepassNoInlTFlat_wfCheck {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
+    ∀ f ∈ fiPrepassNoInlTFlat M, f.wfCheck = true := by
+  intro f hf
+  rcases List.mem_map.1 hf with ⟨fn, hfn, rfl⟩
+  exact fiPrepassFnTFlat_wfCheck (fn_wf_of_moduleOk hM hfn)
+
+/-- Every `TFlatFn` in `fiPrepassTFlat plan M` passes `TFlatFn.wfCheck` when `ModuleOk Γ M`. -/
+public theorem fiPrepassTFlat_wfCheck {Γ : Env} {M : Module} (plan : InlPlan)
+    (hM : ModuleOk Γ M) :
+    ∀ f ∈ fiPrepassTFlat plan M, f.wfCheck = true :=
+  fiPrepassNoInlTFlat_wfCheck (Module.inlinePlan_ok plan hM)
+
+private theorem module_of_fiPrepassNoInlTFlat (M : Module) :
+    (⟨(fiPrepassNoInlTFlat M).map TFlatFn.toFn, M.externs, M.exits⟩ : Module) =
+      fiPrepassNoInl M := by
+  cases M
+  simp only [fiPrepassNoInl, Module.mapFns, fiPrepassNoInlTFlat, List.map_map]
+  rfl
+
+/-- Direct `compileFlat` on `fiPrepassNoInlTFlat M` equals `compile (fiPrepassNoInl M)` with zero
+`denoteFunc`/`reifyFunc` round-trips. -/
+public theorem compileFlat_fiPrepassNoInlTFlat {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
+    compileFlat M.externs (fiPrepassNoInlTFlat M) = compile (fiPrepassNoInl M) := by
+  rw [← module_of_fiPrepassNoInlTFlat M]
+  exact compileFlat_eq M.externs M.exits (fiPrepassNoInlTFlat M) (fiPrepassNoInlTFlat_wfCheck hM)
+
+/-- Direct `compileFlat` on `fiPrepassTFlat plan M` equals `compile (fiPrepass plan M)` with zero
+`denoteFunc`/`reifyFunc` round-trips. -/
+public theorem compileFlat_fiPrepassTFlat {Γ : Env} {M : Module} (plan : InlPlan)
+    (hM : ModuleOk Γ M) :
+    compileFlat M.externs (fiPrepassTFlat plan M) = compile (fiPrepass plan M) :=
+  compileFlat_fiPrepassNoInlTFlat (Module.inlinePlan_ok plan hM)
+
+/-- Construct a `Verified6` bundle from pre-bound `fns = fiPrepassNoInlTFlat M` compiled directly
+via `compileFlat` (`0` `denoteFunc`/`reifyFunc` round-trips and `0` pre-pass recomputation). -/
+@[expose] public def Verified6.ofPrepassNoInlFlatEq {Γ : Env} {M : Module}
+    {fns : List TFlatFn} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hEq : fns = fiPrepassNoInlTFlat M)
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (hc : compileFlat M.externs fns = .ok P) : Verified6 :=
+  let M' : Module := ⟨fns.map TFlatFn.toFn, M.externs, M.exits⟩
+  have hMod : M' = fiPrepassNoInl M := by
+    subst hEq; exact module_of_fiPrepassNoInlTFlat M
+  Verified6.ofPrepassNoInlEq (M' := M') hMod hM hext hfn hspec
+    (hMod.symm ▸ (compileFlat_fiPrepassNoInlTFlat hM).symm.trans (hEq ▸ hc))
+
+/-- Construct a `Verified6` bundle directly via `compileFlat` on `fiPrepassNoInlTFlat M`. -/
+@[expose] public def Verified6.ofPrepassNoInlFlat {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (hc : compileFlat M.externs (fiPrepassNoInlTFlat M) = .ok P) : Verified6 :=
+  Verified6.ofPrepassNoInlFlatEq rfl hM hext hfn hspec hc
+
+/-- Construct a `Verified6` bundle from pre-bound `fns = fiPrepassTFlat plan M` compiled directly
+via `compileFlat` (`0` `denoteFunc`/`reifyFunc` round-trips and `0` pre-pass recomputation). -/
+@[expose] public def Verified6.ofPrepassFlatEq {Γ : Env} {M : Module}
+    {fns : List TFlatFn} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (plan : InlPlan) (hEq : fns = fiPrepassTFlat plan M)
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (hc : compileFlat M.externs fns = .ok P) : Verified6 :=
+  let M' : Module := ⟨fns.map TFlatFn.toFn, M.externs, M.exits⟩
+  have hMod : M' = fiPrepass plan M := by
+    subst hEq; exact module_of_fiPrepassNoInlTFlat (M.inlinePlan plan)
+  Verified6.ofPrepassEq plan (M' := M') hMod hM hext hfn hspec
+    (hMod.symm ▸ (compileFlat_fiPrepassTFlat plan hM).symm.trans (hEq ▸ hc))
+
+/-- Construct a `Verified6` bundle directly via `compileFlat` on `fiPrepassTFlat plan M`. -/
+@[expose] public def Verified6.ofPrepassFlat {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (plan : InlPlan)
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (hc : compileFlat M.externs (fiPrepassTFlat plan M) = .ok P) : Verified6 :=
+  Verified6.ofPrepassFlatEq plan rfl hM hext hfn hspec hc
 
 end LeanQbe.T.FastInterp

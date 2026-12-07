@@ -4,14 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbeTest.T.CertFlatDecodeFixture
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbeTest.T.CertFlatDecodeFixture
 meta import LeanQbe.T.MainHints
 
 /-!
@@ -33,32 +33,29 @@ open LeanQbe.T
 open LeanQbe.T.Arm64
 open LeanQbeTest.T.CertFlatDecodeFixture
 
+abbrev legSlice1Mod : Module :=
+  { fns := (fixSrcMod.optInlinePolicy fixPol).fns.take 2 }
+
+abbrev legSlice2Mod : Module :=
+  { fns := (fixSrcMod.optInlinePolicy fixPol).fns.drop 2 }
+
 /-- Submodule slice `[0, 2)` of `(compile := false)` `fixFns`. -/
 noncomputable abbrev slice1Mod : Module := { fns := fixFns.take 2 }
 
 /-- Submodule slice `[2, 6)` of `(compile := false)` `fixFns`. -/
 noncomputable abbrev slice2Mod : Module := { fns := fixFns.drop 2 }
 
-eval_prefix_ext! armAllExtLegacy armTarget armLegalTarget fixFns (flat := false)
-eval_prefix_ext! armAllExtFlat armTarget armLegalTarget fixFns (flat := true)
+linked_seg_cert! armCert1Legacy armTarget armLayout armLegalTarget armLabelClean
+  legSlice1Mod (hints := live) (chunkSize := 1) (compileExt := true) (pruneExt := true)
+linked_seg_cert! armCert1Flat armTarget armLayout armLegalTarget armLabelClean
+  slice1Mod (hints := live) (chunkSize := 1) (compileExt := true) (pruneExt := true)
 
-eval_prefix_ext! armSlice2ExtLegacy armTarget armLegalTarget (fixFns.take 2)
-  (pruneFor := slice2Mod.fns) (flat := false)
-eval_prefix_ext! armSlice2ExtFlat armTarget armLegalTarget (fixFns.take 2)
-  (pruneFor := slice2Mod.fns) (flat := true)
-
-#guard armAllExtLegacy == armAllExtFlat
-#guard armSlice2ExtLegacy == armSlice2ExtFlat
-
-compile_linked_chunks! armCert1Legacy armTarget armLayout armLegalTarget armLabelClean
-  slice1Mod 1 (compileExt := true) (pruneExt := true) (flat := false)
-compile_linked_chunks! armCert1Flat armTarget armLayout armLegalTarget armLabelClean
-  slice1Mod 1 (compileExt := true) (pruneExt := true) (flat := true)
-
-compile_linked_chunks! armCert2Legacy armTarget armLayout armLegalTarget armLabelClean
-  slice2Mod 1 (ext := armSlice2ExtLegacy) (compileExt := true) (pruneExt := true) (flat := false)
-compile_linked_chunks! armCert2Flat armTarget armLayout armLegalTarget armLabelClean
-  slice2Mod 1 (ext := armSlice2ExtFlat) (compileExt := true) (pruneExt := true) (flat := true)
+linked_seg_cert! armCert2Legacy armTarget armLayout armLegalTarget armLabelClean
+  legSlice2Mod (hints := live) (ext := armCert1Legacy.exportedExt) (chunkSize := 1)
+  (compileExt := true) (pruneExt := true)
+linked_seg_cert! armCert2Flat armTarget armLayout armLegalTarget armLabelClean
+  slice2Mod (hints := live) (ext := armCert1Flat.exportedExt) (chunkSize := 1)
+  (compileExt := true) (pruneExt := true)
 
 #guard armCert1Legacy.exportedExt == armCert1Flat.exportedExt
 #guard armCert2Legacy.exportedExt == armCert2Flat.exportedExt

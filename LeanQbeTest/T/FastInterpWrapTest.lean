@@ -172,7 +172,7 @@ private def runMockFi (bs1 bs2 : List UInt8) (n : Nat) : Option (BitVec 64) :=
   obsList == (10#64, modelBytes) &&
   (kissatFiObs len1 len2 20 outBA).model.size == 0
 
-/-! ## 4. Parametric Instantiation Smoke Check -/
+/-! ## 4. Parametric Instantiation & `wrap5Fuel` / `wrap6` Combinator Smoke Checks -/
 
 theorem check_pkg_smoke (P : KissatDualPkg)
     (hEntry : P.entryFn = "kissat_solve_bytes") (hExt : P.mod.externs = [])
@@ -182,6 +182,36 @@ theorem check_pkg_smoke (P : KissatDualPkg)
       (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64)
     KissatFiBase0DualPost bs1 bs2 n out.1.1 out.2 :=
   (kissat_solve_fi_base0_dual_detOutcome P hEntry hExt hEx hFresh bs1 bs2 n hfit).1
+
+-- `fiWrap5FuelFn` & `fiWrap6Fn` direct base-0 execution without C0 macro boilerplate:
+private def mockSum6Fn : Fn :=
+  tqbe $mock_sum6(%a0:l, %a1:l, %a2:l, %a3:l, %w:l, %cap:l) -> l {
+    %s1:l = add %a0, %a1
+    %s2:l = add %a2, %a3
+    %s3:l = add %w, %cap
+    %s12:l = add %s1, %s2
+    %tot:l = add %s12, %s3
+    ret %tot
+  }
+
+private def mockWrap6Mod : Module :=
+  linkEntry { fns := [mockSum6Fn], externs := [], exits := [] }
+    (fiWrap6Fn "mock_wrap6_fi" "mock_sum6") (fiWrap6Extern "mock_sum6")
+
+#guard
+  let bs1 := mkFiInput1List 0 0 [1, 2, 3, 4, 5] -- len1 = 21
+  let bs2 : List UInt8 := [6, 7, 8, 9] -- len2 = 4, p2 = 21, po = 25, w = 64, pad = 39
+  match interpFn mockWrap6Mod 64 (fiWrap6Fn "mock_wrap6_fi" "mock_sum6")
+      (fiCanonArgs bs1.length bs2.length 100) ((fiInitBytes bs1 bs2 100).At 0#64) with
+  | .ok (r, ()) _ => r == BitVec.ofNat 64 (16 + 5 + 21 + 4 + 64 + 61)
+  | _ => false
+
+example := @wrap5Fuel_spec6At_of_wp
+example := @wrap6_spec6At_of_wp
+example := @fiInnerPlacement_twoBuf64_ok
+example := @DetPlacementOk.stateless_ok
+example := @DetPlacementOk.oneBuf_iff
+example := @DetPlacementOk.twoBuf_iff
 
 /-! ## 5. Axiom Audit (`<= std3`) -/
 
@@ -209,8 +239,11 @@ theorem check_pkg_smoke (P : KissatDualPkg)
 #print axioms LeanQbe.T.Examples.FastInterp.fiInitMem_split
 #print axioms LeanQbe.T.Examples.FastInterp.fiInitMem_to_regions
 #print axioms LeanQbe.T.Examples.FastInterp.moduleOk_linkEntry
+#print axioms LeanQbe.T.Examples.FastInterp.fiInnerPlacement_twoBuf64_ok
 #print axioms LeanQbe.T.Examples.FastInterp.fiInnerPlacement_detBuffersOk
 #print axioms LeanQbe.T.Examples.FastInterp.fiInnerPlacement_disjoint
+#print axioms LeanQbe.T.Examples.FastInterp.wrap5Fuel_spec6At_of_wp
+#print axioms LeanQbe.T.Examples.FastInterp.wrap6_spec6At_of_wp
 
 #print axioms LeanQbe.T.Examples.FastInterp.kissat_solve_fi_wf
 #print axioms LeanQbe.T.Examples.FastInterp.kissat_solve_fi_callsOk

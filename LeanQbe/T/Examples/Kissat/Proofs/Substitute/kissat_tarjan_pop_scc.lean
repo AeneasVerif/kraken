@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Substitute.kissat_tarjan_pop_scc
 public import LeanQbe.T.Examples.Kissat.Src.Substitute
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -36,7 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
 open LeanQbe.T.Examples.Kissat.Src.Substitute
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
 
 private theorem tarjanPop_mem_open {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -529,7 +529,7 @@ public theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
                   rw [hh0]; exact hm
       · rintro B L _ ⟨k, min_l, ⟨⟩⟩ ml hB hL ⟨rfl, rfl, hk_gt, hk_le, hmin_lt, hmin_eq⟩
         rw [Blocks.get_here]; dsimp only
-        have hk_sub : (k - 1#64).toNat = k.toNat - 1 := bv64_sub1_toNat (by omega)
+        have hk_sub : (k - 1#64).toNat = k.toNat - 1 := bv64_sub1_toNat_of_pos (by omega)
         have hk_idx : ((k - 1#64) * 4#64).toNat / 4 = k.toNat - 1 := by
           rw [bv64_mul4_div4 _ (by omega), hk_sub]
         have hk_scc : k.toNat - 1 < vs.work_stk1.length := by omega

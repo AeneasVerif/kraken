@@ -21,26 +21,6 @@ namespace LeanQbe.T.Native
 
 open LeanQbe.T
 
-private theorem ite_true_of {α : Type} {c : Prop} [Decidable c] {a b : α} (h : c) :
-    (if c then a else b) = a := by
-  split <;> first | rfl | contradiction
-
-private theorem ite_false_of {α : Type} {c : Prop} [Decidable c] {a b : α} (h : ¬c) :
-    (if c then a else b) = b := by
-  split <;> first | contradiction | rfl
-
-private theorem dite_true_of {α : Type} {c : Prop} [Decidable c] {f : c → α} {g : ¬c → α}
-    (h : c) : (if h' : c then f h' else g h') = f h := by
-  split <;> first | rfl | contradiction
-
-private theorem dite_false_of {α : Type} {c : Prop} [Decidable c] {f : c → α} {g : ¬c → α}
-    (h : ¬c) : (if h' : c then f h' else g h') = g h := by
-  split <;> first | contradiction | rfl
-
-private theorem list_getElem_eq_of_eq {α : Type} {l₁ l₂ : List α} (h : l₁ = l₂)
-    (i : Nat) (h1 : i < l₁.length) (h2 : i < l₂.length) : l₁[i]'h1 = l₂[i]'h2 := by
-  subst h; rfl
-
 /-! ## 1. Pre-Reified, Pre-Indexed `FlatModule` -/
 
 /-- Pre-reified closed `TFlat` function record. -/

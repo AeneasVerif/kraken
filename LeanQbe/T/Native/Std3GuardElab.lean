@@ -3,12 +3,13 @@ module
 public meta import Lean
 
 /-!
-# Reusable `std3`-Only Environment Checker, Tactic, and Command (`Std3GuardElab`)
+# Reusable `std3`-Only Environment Checker Core (`Std3GuardElab`)
 
 Pure Lean metaprogramming guard (`0` `@[extern]`, `0` custom axioms, `<= std3`) enforcing that a
 proof term `h : T` or declared constant is closed and valid in a `std3`-only Lean kernel
 environment (`{propext, Classical.choice, Quot.sound}`) BEFORE native code execution or claim
-publication.
+publication. User-facing tactic/command syntax (`assert_std3`, `#assert_std3`) lives in
+`LeanQbe.T.Native.Std3GuardSyntax` (re-exported by `LeanQbe.T.Native.Std3Guard`).
 
 Catches all subtle soundness & split-brain loopholes:
 1. Local hypotheses / section variables (`hasFVar`) and unresolved metavariables (`hasMVar`,
@@ -28,28 +29,11 @@ Catches all subtle soundness & split-brain loopholes:
 
 set_option autoImplicit false
 
-public section
-
-namespace LeanQbe.T.Native.Std3Guard
-
-/-- Tactic verifying that `<term>` is a closed, kernel-valid, `std3`-only term. -/
-syntax (name := assertStd3Tactic) "assert_std3 " term : tactic
-
-/-- Command verifying that a declaration name or closed term is valid in a `std3`-only env. -/
-syntax (name := hashAssertStd3Cmd) "#assert_std3 " term : command
-
-/-- Top-level declaration-checking command verifying `<ident>` is valid in a `std3`-only env. -/
-syntax (name := assertStd3Cmd) "assert_std3 " ident : command
-
-end LeanQbe.T.Native.Std3Guard
-
-end
-
 public meta section
 
 namespace LeanQbe.T.Native.Std3Guard
 
-open Lean Elab Meta Tactic Command
+open Lean Meta
 
 /-- Canonical Lean 4 standard three axioms (`std3`). -/
 def allowedStd3Axioms : Array Name :=
@@ -532,38 +516,6 @@ def checkDeclStd3 (declName : Name) (cfg : Std3Config := {}) : CoreM Unit := do
   let rep ← auditDeclStd3 declName cfg
   unless rep.isOk do
     throwError "{rep.formatErrors s!"declaration `{declName}`"}"
-
-@[tactic assertStd3Tactic]
-def elabAssertStd3Tactic : Tactic := fun stx => do
-  let termStx := stx[1]
-  withMainContext do
-    let e ← Term.withoutErrToSorry <| Term.elabTerm termStx none
-    Term.synthesizeSyntheticMVarsNoPostponing
-    ensureStd3Closed e
-
-@[command_elab assertStd3Cmd]
-def elabAssertStd3Cmd : CommandElab := fun stx => do
-  let idStx := stx[1]
-  let declName ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo idStx
-  liftCoreM <| checkDeclStd3 declName
-
-@[command_elab hashAssertStd3Cmd]
-def elabHashAssertStd3Cmd : CommandElab := fun stx => do
-  let termStx := stx[1]
-  if termStx.isIdent then
-    let resolved? ←
-      try
-        let nm ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo termStx
-        pure (some nm)
-      catch _ =>
-        pure none
-    if let some declName := resolved? then
-      liftCoreM <| checkDeclStd3 declName
-      return
-  liftTermElabM do
-    let e ← Term.withoutErrToSorry <| Term.elabTerm termStx none
-    Term.synthesizeSyntheticMVarsNoPostponing
-    ensureStd3Closed e
 
 end LeanQbe.T.Native.Std3Guard
 

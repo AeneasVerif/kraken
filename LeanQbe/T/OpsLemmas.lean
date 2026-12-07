@@ -323,6 +323,14 @@ theorem isFloatNaN_packedNaN (f : Fmt) :
     OpCode.wp (.sdiv0 n) args post =
       post (if args.2.1 = 0 then 0 else args.1.sdiv args.2.1, ()) := rfl
 
+@[simp] theorem OpCode.wp_urem0 (n : Nat) (args : Tup Val [.bits n, .bits n])
+    (post : Tup Val [.bits n] → Prop) :
+    OpCode.wp (.urem0 n) args post = post (args.1 % args.2.1, ()) := rfl
+
+@[simp] theorem OpCode.wp_srem0 (n : Nat) (args : Tup Val [.bits n, .bits n])
+    (post : Tup Val [.bits n] → Prop) :
+    OpCode.wp (.srem0 n) args post = post (args.1.srem args.2.1, ()) := rfl
+
 @[simp] theorem OpCode.wp_mkpair (a b : Ty) (args : Tup Val [a, b])
     (post : Tup Val [.pair a b] → Prop) :
     OpCode.wp (.mkpair a b) args post = post ((args.1, args.2.1), ()) := rfl
@@ -963,10 +971,17 @@ theorem OpCode.wp_exists : {sig rs : List Ty} → (c : OpCode sig rs) → (args 
   | _, _, .addc _, (_, _, _, ()), _, hw | _, _, .subb _, (_, _, _, ()), _, hw
   | _, _, .umulw _, (_, _, ()), _, hw | _, _, .smulw _, (_, _, ()), _, hw
   | _, _, .udiv0 _, (_, _, ()), _, hw | _, _, .sdiv0 _, (_, _, ()), _, hw
+  | _, _, .urem0 _, (_, _, ()), _, hw | _, _, .srem0 _, (_, _, ()), _, hw
   | _, _, .mkpair _ _, (_, _, ()), _, hw | _, _, .unpair _ _, (_, ()), _, hw
   | _, _, .bitcast _ _ _, (_, ()), _, hw | _, _, .sha256rnds2, (_, _, _, ()), _, hw
   | _, _, .sha256msg1, (_, _, ()), _, hw | _, _, .sha256msg2, (_, _, ()), _, hw
   | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw
   | _, _, .prefetch _, (_, ()), _, hw => ⟨_, hw⟩
+
+/-- Any satisfied `OpCode.wp` with postcondition `False` derives `False`. -/
+theorem OpCode.wp_false {sig rs : List Ty} (c : OpCode sig rs) (args : Tup Val sig)
+    (hw : c.wp args (fun _ => False)) : False :=
+  let ⟨_, hf⟩ := c.wp_exists args hw
+  hf
 
 end LeanQbe.T

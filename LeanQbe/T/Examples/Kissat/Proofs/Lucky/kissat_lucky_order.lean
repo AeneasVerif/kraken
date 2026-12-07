@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lucky.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_lucky_order` (`Proofs.Lucky.kissat_lucky_order`)
@@ -22,12 +23,13 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Lucky
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Lucky
 open LeanQbe.T.Examples.Kissat.Src.Lucky
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 public theorem kissat_lucky_order_wp (Γ : Env) :
     ∀ a m Q X, luckyOrderSpec a m Q X →

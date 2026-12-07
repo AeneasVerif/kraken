@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.RelocLockstep
+public import LeanQbe.T.Det.RelocHintInfer
 public import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
 public import LeanQbe.T.Examples.Kissat.Src.Minimize
@@ -30,9 +31,8 @@ open LeanQbe.T.Examples.Kissat.Src
 def shard04Fns : List Fn :=
   Deduce.fns ++ Minimize.fns ++ Learn.fns ++ Analyze.fns ++ Decide.fns ++ Restart.fns
 
-def shard04Hints : Sym → BlockHints
-  | "kissat_switch_search_mode" => Trie.empty.insert 1 [.scal (.range 0 1 1)]
-  | _ => .empty
+def shard04Hints : Sym → BlockHints :=
+  inferHintsForFns kissatRelocCfg kissatPhaseTbl Restart.fns (fun _ => .empty) 12 true
 
 end
 

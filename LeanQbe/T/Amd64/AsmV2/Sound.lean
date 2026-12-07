@@ -6,11 +6,6 @@ public import Kraken.X64.WP.Host
 public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Amd64.AsmV2.Codec
 public import LeanQbe.T.Amd64.AsmV2.XedMatchesKraken
-public import LeanQbe.T.Amd64.TargLemmas
-public import LeanQbe.T.MainCertProof
-public import LeanQbe.T.MainCertScc
-public import LeanQbe.T.MainLinkScc
-public import LeanQbe.T.LinkRec
 import LeanQbe.T.Amd64.AsmV2.InstrSound6
 import Std.Data.HashMap.Lemmas
 
@@ -22,8 +17,8 @@ Zero `sorry`, zero `bv_decide`, zero `native_decide`, zero `maxHeartbeats`. Conn
 1. `mkX64V2Layout rc prog baseAddr` (`Kraken.Layout` + `Host.ofLayout` + `Host.LabelsUnique`).
 2. `CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf`.
 3. `x64AsmArch : AsmArch _root_.Instr ConstExpr`.
-4. `linkedCert_codeBlob_sound` / `linkedCertScc_codeBlob_sound`: closed `LinkedCert` &
-   `LinkedCertScc` end-to-end lifting onto both `Host.ofLayout` (`FnSpec`) and `CodeBlob` bytes.
+4. `assembleX64Aligned` / `assembleX64Aligned_refines`.
+(`linkedCert_codeBlob_sound` / `linkedCertScc_codeBlob_sound` live in `CodeImageBridge`.)
 -/
 
 set_option autoImplicit false
@@ -35,7 +30,6 @@ namespace LeanQbe.T.Amd64.AsmV2
 open Kraken
 open LeanQbe.T
 open LeanQbe.T.Asm
-open LeanQbe.T.LinkRec
 open LeanQbe.T.Amd64
 
 /-! ## 1. `Kraken.Layout` / `Host.ofLayout` Adapter & Branch-Index Tracking -/
@@ -162,56 +156,10 @@ theorem x64V2Host_label_eq_addrOf_of_unique (prog : _root_.Program) (layout : _r
   letI : _root_.Host := mkX64V2Host prog layout hsmall
   exact _root_.Host.label_eq_addrOf_of_unique hu hk
 
-/-! ## 2. `pushBytes` & `ByteArray.extract` Readback Lemmas -/
+attribute [scoped grind =] pushBytes_data_toList pushBytes_size pushBytes_append
+  byteArray_toList_extract
 
-theorem pushBytes_data_toList (buf : ByteArray) (bs : List UInt8) :
-    (pushBytes buf bs).data.toList = buf.data.toList ++ bs := by
-  induction bs generalizing buf with
-  | nil => simp [pushBytes]
-  | cons b bs ih =>
-    simp only [pushBytes, List.foldl_cons] at ih ⊢
-    rw [ih]
-    have hp : (buf.push b).data.toList = buf.data.toList ++ [b] := by
-      simp [ByteArray.push, Array.toList_push]
-    rw [hp, List.append_assoc]
-    rfl
-
-theorem pushBytes_size (buf : ByteArray) (bs : List UInt8) :
-    (pushBytes buf bs).size = buf.size + bs.length := by
-  have hlen : ∀ a : ByteArray, a.size = a.data.toList.length := by
-    intro a; rw [Array.length_toList]; rfl
-  rw [hlen, hlen, pushBytes_data_toList, List.length_append]
-
-theorem pushBytes_append (buf : ByteArray) (bs₁ bs₂ : List UInt8) :
-    pushBytes (pushBytes buf bs₁) bs₂ = pushBytes buf (bs₁ ++ bs₂) := by
-  simp only [pushBytes, List.foldl_append]
-
-theorem byteArray_toList_extract (bs : ByteArray) (lo hi : Nat) :
-    (bs.extract lo hi).data.toList = (bs.data.toList.drop lo).take (hi - lo) := by
-  apply List.ext_getElem
-  · have h1 : (bs.extract lo hi).data.toList.length = (bs.extract lo hi).size :=
-      Array.length_toList
-    have h2 : bs.data.toList.length = bs.size := Array.length_toList
-    rw [h1, ByteArray.size_extract, List.length_take, List.length_drop, h2]
-    omega
-  · intro i h1 _
-    have h1' : i < (bs.extract lo hi).size := by
-      change i < (bs.extract lo hi).data.size
-      rwa [← Array.length_toList]
-    have hget := ByteArray.getElem_extract h1'
-    change (bs.extract lo hi)[i] = ((bs.data.toList.drop lo).take (hi - lo))[i]
-    rw [hget, List.getElem_take, List.getElem_drop]
-    rfl
-
-theorem pushBytes_extract_exact (acc : ByteArray) (bs tailBytes : List UInt8)
-    {off : Nat} (hoff : acc.size = off) :
-    ((pushBytes acc (bs ++ tailBytes)).extract off (off + bs.length)).data.toList = bs := by
-  have hlen : acc.data.toList.length = off := by
-    rw [Array.length_toList]; exact hoff
-  rw [byteArray_toList_extract, pushBytes_data_toList, ← hlen, List.drop_left,
-    Nat.add_sub_cancel_left, List.take_left]
-
-/-! ## 3. Pass-1 Label Uniqueness & Dual-Pass Alignment -/
+/-! ## 2. Pass-1 Label Uniqueness & Dual-Pass Alignment -/
 
 private theorem pass1Aux_preserves_not_mem (rc : RelaxChoices) :
     ∀ (rest : List _root_.Directive) (pc brIdx : Nat) (map lbls : Std.HashMap String Nat)
@@ -544,7 +492,7 @@ private theorem dualPass_aux (rc : RelaxChoices) (prog : _root_.Program) (baseAd
             exact pushBytes_extract_exact acc bs tailBs hacc
         · exact hind j hj (by omega)
 
-/-! ## 4. `placeEntryZero`, `assembleX64With` & `AsmArch` Soundness -/
+/-! ## 3. `placeEntryZero`, `assembleX64With` & `AsmArch` Soundness -/
 
 theorem placeEntryZero_sound {rc : RelaxChoices} {prog effProg : _root_.Program}
     {entry? : Option String} {k₀ : Nat}
@@ -710,98 +658,7 @@ theorem x64AsmArch_assemble_refines {rc : RelaxChoices} {prog : _root_.Program} 
   · exact ⟨har, hdig, hu, href⟩
   · cases hne
 
-/-! ## 5. End-to-End `LinkedCert` & `LinkedCertScc` Composition -/
-
-private theorem mem_chunk_of_mem_scc_v2 {T : Target} {lt : LegalTarget}
-    {exits : List Sym} {nX : Nat} {f : Fn} :
-    ∀ {chunks : List (Chunk T lt exits nX)},
-      f ∈ sccChunksFns chunks → ∃ c ∈ chunks, f ∈ c.fns
-  | [], h => by simp [sccChunksFns] at h
-  | c₀ :: cs, h => by
-    dsimp only [sccChunksFns] at h
-    rcases List.mem_append.mp h with h0 | hcs
-    · exact ⟨c₀, List.mem_cons_self, h0⟩
-    · obtain ⟨c', hc', hfc'⟩ := mem_chunk_of_mem_scc_v2 hcs
-      exact ⟨c', List.mem_cons_of_mem _ hc', hfc'⟩
-
-/-- Zero-reproof composition upgrading any closed x64 `LinkedCert` onto `CodeBlob` +
-verbatim Intel XED `DecodeRel` + `Host.ofLayout` `FnSpec` for EVERY `baseAddr : Int64`
-(including `baseAddr = 0` for offset-0 `CodeBlob`). -/
-theorem linkedCert_codeBlob_sound
-    {mod : Module} {nX maxBound : Nat}
-    (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean mod [] [] nX maxBound)
-    {rc : RelaxChoices} {entry? : Option String} {blob : CodeBlob}
-    (hasm : assembleX64With rc cert.code entry? = .ok blob) (baseAddr : Int64)
-    (Γ : Env) (hacyc : mod.checkAcyclic = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
-    (hwp : ∀ f ∈ mod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X) :
-    ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
-      h.prog = effProg ∧
-      h.layout = mkX64V2Layout rc effProg baseAddr ∧
-      cert.code.IsInfixAt h.prog k₀ ∧
-      blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
-      @_root_.Host.LabelsUnique h ∧
-      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
-        effProg h.layout blob ∧
-      (∀ f ∈ mod.fns,
-        x64Target.Defined h f.name ∧
-        x64Target.FnSpec h f.name
-          (legalEnv x64LegalTarget (Env.ofModule mod Γ) f.name
-            (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs))
-          (cert.bound f.name) nX) := by
-  obtain ⟨effProg, k₀, _, hinf, har, hdig, ⟨hsz, hu⟩, href⟩ :=
-    assembleX64With_refines hasm baseAddr
-  let layout := mkX64V2Layout rc effProg baseAddr
-  let h : _root_.Host := mkX64V2Host effProg layout hsz
-  have huT : x64Target.LabelsUnique h := fun i j l hi hj => hu i j l hi hj
-  refine ⟨effProg, k₀, h, rfl, rfl, hinf, har, hdig, hu, href, fun f hf => ?_⟩
-  exact cert.fnSpec h Γ k₀ hinf huT hacyc hwf hwp
-    (fun _ hx => nomatch hx) ⟨(fun _ hx => nomatch hx), (fun _ hx => nomatch hx)⟩
-    (fun _ hx => nomatch hx) hf
-
-/-- Zero-reproof composition upgrading any mixed acyclic + cyclic budget-SCC x64
-`LinkedCertScc` onto `CodeBlob` + verbatim Intel XED `DecodeRel` + `Host.ofLayout` `FnSpec`. -/
-theorem linkedCertScc_codeBlob_sound
-    {mod : Module} {nX maxBound : Nat}
-    (cert : LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean mod [] [] nX maxBound [])
-    {rc : RelaxChoices} {entry? : Option String} {blob : CodeBlob}
-    (hasm : assembleX64With rc cert.code entry? = .ok blob) (baseAddr : Int64)
-    (hwf : ∀ f ∈ mod.fns, f.Wf) :
-    ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
-      h.prog = effProg ∧
-      h.layout = mkX64V2Layout rc effProg baseAddr ∧
-      cert.code.IsInfixAt h.prog k₀ ∧
-      blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
-      @_root_.Host.LabelsUnique h ∧
-      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
-        effProg h.layout blob ∧
-      (∀ f ∈ mod.fns,
-        x64Target.Defined h f.name ∧
-        x64Target.FnSpec h f.name
-          (legalEnv x64LegalTarget
-            (Env.onlyFn f (cert.sem (fun _ _ _ _ _ _ _ => False)))
-            f.name (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs))
-          (cert.bound f.name) nX) := by
-  obtain ⟨effProg, k₀, _, hinf, har, hdig, ⟨hsz, hu⟩, href⟩ :=
-    assembleX64With_refines hasm baseAddr
-  let layout := mkX64V2Layout rc effProg baseAddr
-  let h : _root_.Host := mkX64V2Host effProg layout hsz
-  have huT : x64Target.LabelsUnique h := fun i j l hi hj => hu i j l hi hj
-  refine ⟨effProg, k₀, h, rfl, rfl, hinf, har, hdig, hu, href, fun f hf => ?_⟩
-  have hp := checkLinkSccList_parts cert.linkCheck
-  have hnd_fns := (List.nodup_append.mp hp.2.2.2.2.1).1
-  have hnd :
-      ((sccChunksFns cert.chunks).map Fn.name ++ ([] : List SigEntry).map Prod.fst).Nodup := by
-    simpa using hnd_fns
-  have hc : (sccChunksCode cert.chunks).IsInfixAt (x64Target.mach.prog h) k₀ := hinf
-  obtain ⟨c, hcin, hfcin⟩ := mem_chunk_of_mem_scc_v2 (cert.fns_eq ▸ hf)
-  have hres := linkChunks_fnSpec h [] [] (fun _ _ _ _ _ _ _ => False)
-    cert.chunks k₀ hc huT hp.1 cert.callsCheck hnd
-    (fun g hg => hwf g (cert.fns_eq ▸ hg))
-    (fun g hg => cert.supportsAll g (cert.fns_eq ▸ hg))
-    (fun _ hx => nomatch hx) (fun _ hx => nomatch hx) hp.2.1
-    (fun _ hx => nomatch hx) c hcin f hfcin
-  rw [cert.bound_eq_chunk hcin (List.mem_map_of_mem hfcin)]
-  exact hres
+/-! ## 4. Option-A Loop-Aligned Assembly (`assembleX64Aligned`) -/
 
 /-- Assemble `prog` after inserting Option-A `1..9`-byte `.nop` pads according to
 `padNopsBeforeLabel`, keeping `{ rc with alignLoopHeaders := false }` for closed decoding. -/

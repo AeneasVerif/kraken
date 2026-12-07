@@ -6,6 +6,7 @@ module
 
 import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.C0Switch
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
@@ -13,6 +14,7 @@ import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbeTest.T.Common.C0TestKit
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification Suite: C0 `switch`, `flattenElseIf`, FrameCalc V2, and OPT-12 Balanced `.ult`
@@ -367,54 +369,69 @@ theorem sw_dense8_wp (Γ : Env) (x : BitVec 32) (m : Mem 64)
     (hQ : Q (dense8Spec x, ()) m) :
     Func.wp Γ sw_dense8_body (x, ()) m Q X := by
   dsimp only [Func.wp, sw_dense8_body]
-  let P0 : Cont [] := fun () m' => x = 0#32 ∧ m' = m
-  let P1 : Cont [] := fun () m' => x = 1#32 ∧ m' = m
-  let P2 : Cont [] := fun () m' => x = 2#32 ∧ m' = m
-  let P3 : Cont [] := fun () m' => x = 3#32 ∧ m' = m
-  let P4 : Cont [] := fun () m' => x = 4#32 ∧ m' = m
-  let P5 : Cont [] := fun () m' => x = 5#32 ∧ m' = m
-  let P6 : Cont [] := fun () m' => x = 6#32 ∧ m' = m
-  let P7 : Cont [] := fun () m' => x = 7#32 ∧ m' = m
-  let P8 : Cont [] := fun () m' => 8 ≤ x.toNat ∧ m' = m
-  refine wp_join_multi (P0, P1, P2, P3, P4, P5, P6, P7, P8, ()) ?_ ?_
-  · intro _ _ i _ ml hs
-    iterate 8
-      cases i
-      · dsimp only [Blocks.get_here, Blocks.get_there]
-        rcases hs with ⟨rfl, rfl⟩
-        sym => fsteps_nogrp
-      rename_i i
-    cases i with
-    | here =>
-      dsimp only [Blocks.get_there, Blocks.get_here]
-      rcases hs with ⟨hge, rfl⟩
-      sym =>
-        fsteps_nogrp
-        tactic =>
-          have hspec : dense8Spec x = 99#32 := by simp [dense8Spec, Nat.not_lt.mpr hge]
-          simpa [hspec] using hQ
-    | there i => cases i
-  · rintro ⟨J0, J1, J2, J3, J4, J5, J6, J7, J8, ⟨⟩⟩ hJs
-    have hJ0 : ∀ xs ml, P0 xs ml → J0 xs ml := hJs .here
-    have hJ1 : ∀ xs ml, P1 xs ml → J1 xs ml := hJs (.there .here)
-    have hJ2 : ∀ xs ml, P2 xs ml → J2 xs ml := hJs (.there (.there .here))
-    have hJ3 : ∀ xs ml, P3 xs ml → J3 xs ml := hJs (.there (.there (.there .here)))
-    have hJ4 : ∀ xs ml, P4 xs ml → J4 xs ml := hJs (.there (.there (.there (.there .here))))
-    have hJ5 : ∀ xs ml, P5 xs ml → J5 xs ml :=
-      hJs (.there (.there (.there (.there (.there .here)))))
-    have hJ6 : ∀ xs ml, P6 xs ml → J6 xs ml :=
-      hJs (.there (.there (.there (.there (.there (.there .here))))))
-    have hJ7 : ∀ xs ml, P7 xs ml → J7 xs ml :=
-      hJs (.there (.there (.there (.there (.there (.there (.there .here)))))))
-    have hJ8 : ∀ xs ml, P8 xs ml → J8 xs ml :=
-      hJs (.there (.there (.there (.there (.there (.there (.there (.there .here))))))))
-    sym =>
+  sym =>
+    c0_switch_dispatch
+    all_goals
       fsteps_nogrp
-      all_goals tactic =>
-        refine ⟨?_, rfl⟩
+      try tactic =>
         first
-        | (simp at *; omega)
-        | (apply BitVec.eq_of_toNat_eq; simp at *; omega)
+        | (rcases hsw with rfl; exact hQ)
+        | (have hspec : dense8Spec x = 99#32 := by simp [dense8Spec, Nat.not_lt.mpr hsw]
+           simpa [hspec] using hQ)
+
+def shifted8Spec (x : BitVec 32) : BitVec 32 :=
+  if 10 ≤ x.toNat ∧ x.toNat < 18 then x - 9#32 else 0#32
+
+theorem sw_shifted8_wp (Γ : Env) (x : BitVec 32) (m : Mem 64)
+    (Q : Post [i32]) (X : XPost)
+    (hQ : Q (shifted8Spec x, ()) m) :
+    Func.wp Γ sw_shifted8_body (x, ()) m Q X := by
+  dsimp only [Func.wp, sw_shifted8_body]
+  sym =>
+    c0_switch_dispatch
+    all_goals
+      fsteps_nogrp
+      try tactic =>
+        first
+        | (rcases hsw with rfl; simpa [shifted8Spec] using hQ)
+        | (have hnot : ¬ (10 ≤ x.toNat ∧ x.toNat < 18) := by
+             intro ⟨hlo, hhi⟩
+             have hb : (x - 10#32).toNat = x.toNat - 10 := by
+               rw [BitVec.toNat_sub]; simp; omega
+             omega
+           have hspec : shifted8Spec x = 0#32 := by simp [shifted8Spec, hnot]
+           simpa [hspec] using hQ)
+
+def sparse9Spec (x : BitVec 32) : BitVec 32 :=
+  if x == BitVec.ofInt 32 (-5) then 1#32
+  else if x == BitVec.ofInt 32 (-1) then 2#32
+  else if x == 0#32 then 3#32
+  else if x == 3#32 then 4#32
+  else if x == 7#32 then 5#32
+  else if x == 15#32 then 6#32
+  else if x == 31#32 then 7#32
+  else if x == 63#32 then 8#32
+  else if x == 127#32 then 9#32
+  else BitVec.ofInt 32 (-1)
+
+theorem sw_sparse9_wp (Γ : Env) (x : BitVec 32) (m : Mem 64)
+    (Q : Post [i32]) (X : XPost)
+    (hQ : Q (sparse9Spec x, ()) m) :
+    Func.wp Γ sw_sparse9_body (x, ()) m Q X := by
+  dsimp only [Func.wp, sw_sparse9_body]
+  sym =>
+    c0_switch_dispatch
+    all_goals
+      fsteps_nogrp
+      try tactic =>
+        first
+        | (rcases hsw with rfl; simpa [sparse9Spec] using hQ)
+        | (have hne : ∀ k ∈ [0#32, 3#32, 7#32, 15#32, 31#32, 63#32, 127#32,
+              4294967291#32, 4294967295#32], x ≠ k := hsw
+           simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
+             forall_eq] at hne
+           rcases hne with ⟨h0, h3, h7, h15, h31, h63, h127, hm5, hm1⟩
+           simpa [sparse9Spec, h0, h3, h7, h15, h31, h63, h127, hm5, hm1] using hQ)
 
 end Opt12BalancedSwitch
 
@@ -448,14 +465,25 @@ section NegativeAndAxioms
   | .error e => strContains e "integer type"
   | .ok _ => false
 
-#print axioms sw_fall_wf
-#print axioms sw_fall_wp
-#print axioms classify_if_wf
-#print axioms classify_if_wp
-#print axioms sw_dense8_wf
-#print axioms sw_dense8_wp
-#print axioms sw_shifted8_wf
-#print axioms sw_sparse9_wf
+meta section
+
+open Lean LeanQbeTest.T.Common.AxiomAudit
+
+#eval show MetaM Unit from do
+  checkAllowedAxioms
+    [ ``sw_fall_wf
+    , ``sw_fall_wp
+    , ``classify_if_wf
+    , ``classify_if_wp
+    , ``sw_dense8_wf
+    , ``sw_dense8_wp
+    , ``sw_shifted8_wf
+    , ``sw_shifted8_wp
+    , ``sw_sparse9_wf
+    , ``sw_sparse9_wp
+    ]
+
+end
 
 end NegativeAndAxioms
 

@@ -137,14 +137,8 @@ private theorem boxNat_sub_step {k : Nat} (hk : k + 1 < 2 ^ 63) :
       Nat.and_assoc, show 3 &&& 1 = 1 from rfl, Nat.and_one_is_mod]
     omega
   have h2 : BitVec.ult (boxNat (k + 1)) 3#64 = false := by
-    rw [BitVec.ult, hbox1, h3v]
-    exact decide_eq_false (by omega)
-  have h3 : (boxNat (k + 1) - 3#64) + 1#64 = boxNat k := by
-    apply BitVec.eq_of_toNat_eq
-    have hle : (3#64 : BitVec 64) ≤ boxNat (k + 1) := by
-      rw [BitVec.le_def, hbox1, h3v]; omega
-    rw [BitVec.toNat_add, BitVec.toNat_sub_of_le hle, hbox1, h3v, h1v, hbox0]
-    omega
+    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; bv_omega
+  have h3 : (boxNat (k + 1) - 3#64) + 1#64 = boxNat k := by unfold boxNat; bv_omega
   exact ⟨h1, h2, h3⟩
 
 private theorem umulw_ov_iff {x y : Nat} (hx : x < 2 ^ 63) (hy : y < 2 ^ 63) :
@@ -463,13 +457,11 @@ private theorem decRefExpr_scalar_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (decRefExpr rt ptr cont) m := by
   unfold decRefExpr
   c0_let_simp
-  refine wp_join_group (fun _ m' => m' = m) ?_ ?_
-  · rintro J ⟨⟩ m' rfl
-    rw [Blocks.get.eq_1]
-    exact hcont
-  · intro J hJ
+  fjoin0 (fun (m' : Mem 64) => m' = m)
+  · next m' hm' => subst hm'; exact hcont
+  · next J hJ =>
     rw [wp_jnz]; dsimp only [Arg.val_var]
-    refine ⟨fun _ => by rw [wp_jump]; exact hJ () m rfl,
+    refine ⟨fun _ => by rw [wp_jump]; exact hJ m rfl,
       fun hf => absurd (by rw [hsc] at hf; exact hf : (1#64 != 0#64) = false) (by decide)⟩
 
 private theorem factAcc_sub_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -480,11 +472,10 @@ private theorem factAcc_sub_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hstep := boxNat_sub_step hkLt
   unfold factAccSubExpr
   c0_let_simp
-  refine wp_join_group (fun (sub, ()) m' => sub = boxNat k' ∧ m' = m) ?_ ?_
-  · rintro J ⟨sub, ⟨⟩⟩ m' ⟨rfl, rfl⟩
-    rw [Blocks.get.eq_1]
-    exact hcont
-  · intro J hJ
+  fjoin_state (proj := fun sub : BitVec 64 => (sub, ()))
+    (inv := fun sub m' => sub = boxNat k' ∧ m' = m)
+  · next sub m' h => obtain ⟨rfl, rfl⟩ := h; exact hcont
+  · next J hJ =>
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun _ => ?_, fun hf => absurd (by rw [hstep.1] at hf; exact hf
         : (1#64 != 0#64) = false) (by decide)⟩
@@ -493,7 +484,7 @@ private theorem factAcc_sub_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     refine ⟨fun ht => absurd (hstep.2.1 ▸ ht) (by decide), fun _ => ?_⟩
     c0_let_simp
     rw [hstep.2.2]
-    exact hJ (boxNat k', ()) m ⟨rfl, rfl⟩
+    exact hJ (boxNat k') m ⟨rfl, rfl⟩
 
 private theorem factAcc_mul_wp {Q : Post [i64]} {X : XPost}
     {rt ca : Val i64} {k' accVal resVal extraRem : Nat}
@@ -544,27 +535,28 @@ private theorem factAcc_mul_wp {Q : Post [i64]} {X : XPost}
       fun _ => Or.inr hlenB⟩
   unfold factAccMulExpr
   c0_let_simp
-  refine wp_join_group (fun (prod, ()) m3 =>
-    ∃ (st1 : RtC0State) (scrLimbs1 : List (BitVec 64))
-      (objs1 : List LcnfObj),
-      st1.PreservesMeta st0 ∧ st1.rem ≤ st0.rem ∧ (resVal < 2 ^ 63 → st1.rem = st0.rem) ∧
-      BigNumRtWf rt st1 scr scrLimbs1 ∧ natRep prod ((k' + 1) * accVal) objs1 ∧
-      ((k' + 1) * accVal < 2 ^ 63 → objs1 = []) ∧
-      (2 ^ 63 ≤ (k' + 1) * accVal →
-        ∃ newObj, newObj ∈ objs1 ∧ newObj.addr = prod ∧ newObj.rc = 1#32 ∧
-          mpzNatCanon newObj ((k' + 1) * accVal) ∧
-          ((accVal < 2 ^ 63 ∧ objs1 = [newObj]) ∨
-            (2 ^ 63 ≤ accVal ∧ objs1 = newObj :: objs))) ∧
-      (∀ o ∈ objs1, o.Wf) ∧ st1.workCap = st.workCap ∧
-      2 * (1 + limbLenNat resVal) + 2 ≤ scrLimbs1.length ∧
-      extraRem + k' * mpzAllocBytes (limbLenNat resVal) ≤ st1.rem ∧
-      (bigNumRtInv rt st1 scr scrLimbs1 ⋆ lcnfHeap objs1 ⋆ R) m3) ?_ ?_
-  · rintro J ⟨prod, ⟨⟩⟩ m3 ⟨st1, scrLimbs1, objs1, hpr1, hrem1, hremSmall1, hwf1, hrep1,
+  fjoin_state (proj := fun prod : BitVec 64 => (prod, ()))
+    (inv := fun prod m3 =>
+      ∃ (st1 : RtC0State) (scrLimbs1 : List (BitVec 64))
+        (objs1 : List LcnfObj),
+        st1.PreservesMeta st0 ∧ st1.rem ≤ st0.rem ∧ (resVal < 2 ^ 63 → st1.rem = st0.rem) ∧
+        BigNumRtWf rt st1 scr scrLimbs1 ∧ natRep prod ((k' + 1) * accVal) objs1 ∧
+        ((k' + 1) * accVal < 2 ^ 63 → objs1 = []) ∧
+        (2 ^ 63 ≤ (k' + 1) * accVal →
+          ∃ newObj, newObj ∈ objs1 ∧ newObj.addr = prod ∧ newObj.rc = 1#32 ∧
+            mpzNatCanon newObj ((k' + 1) * accVal) ∧
+            ((accVal < 2 ^ 63 ∧ objs1 = [newObj]) ∨
+              (2 ^ 63 ≤ accVal ∧ objs1 = newObj :: objs))) ∧
+        (∀ o ∈ objs1, o.Wf) ∧ st1.workCap = st.workCap ∧
+        2 * (1 + limbLenNat resVal) + 2 ≤ scrLimbs1.length ∧
+        extraRem + k' * mpzAllocBytes (limbLenNat resVal) ≤ st1.rem ∧
+        (bigNumRtInv rt st1 scr scrLimbs1 ⋆ lcnfHeap objs1 ⋆ R) m3)
+  · next prod m3 h =>
+    rcases h with ⟨st1, scrLimbs1, objs1, hpr1, hrem1, hremSmall1, hwf1, hrep1,
       hmulEmpty, hmulMpz, hobjsWf1, hwk1, hscr1, hremB1, hm3⟩
-    rw [Blocks.get.eq_1]
     exact hk prod st1 scrLimbs1 objs1 m3 hpr1 hrem1 hremSmall1 hwf1 hrep1 hmulEmpty hmulMpz
       hobjsWf1 hwk1 hscr1 hremB1 hm3
-  · intro J hJ
+  · next J hJ =>
     rw [wp_jnz]; dsimp only [Arg.val_var]
     by_cases hcaLt : accVal < 2 ^ 63
     · have hcaEq : ca = boxNat accVal := by
@@ -597,7 +589,7 @@ private theorem factAcc_mul_wp {Q : Post [i64]} {X : XPost}
         refine ⟨fun ht => absurd (hovFalse ▸ ht) (by decide), fun _ => ?_⟩
         c0_let_simp
         rw [boxNat_umul_nat_eq hmlt]
-        refine hJ (boxNat ((k' + 1) * accVal), ()) mk ⟨st, scrLimbs, [], hpr0, hrem0,
+        refine hJ (boxNat ((k' + 1) * accVal)) mk ⟨st, scrLimbs, [], hpr0, hrem0,
           hremSmall0, hwf, (by simp [natRep, hmlt, boxNat]), (fun _ => rfl),
           (fun hbad => absurd hbad (Nat.not_le_of_gt hmlt)), (fun _ ho => by cases ho),
           rfl, hscrCap, ?_, hmk⟩
@@ -634,7 +626,7 @@ private theorem factAcc_mul_wp {Q : Post [i64]} {X : XPost}
           rw [wp_jump]; dsimp only [vals, Arg.val]
           have hmB : mpzAllocBytes (limbLenNat ((k' + 1) * accVal)) ≤
               mpzAllocBytes (limbLenNat resVal) := by unfold mpzAllocBytes; omega
-          refine hJ (prod, ()) m3 ⟨st1, scrLimbs1, [newObj], preservesMeta_bn_trans hpr0 hpr1,
+          refine hJ prod m3 ⟨st1, scrLimbs1, [newObj], preservesMeta_bn_trans hpr0 hpr1,
             Nat.le_trans hrem1 hrem0,
             (fun hlt => absurd (Nat.le_trans hmGe hmulLt) (Nat.not_le_of_gt hlt)),
             hwf1, hrep1, (fun hlt => absurd hmGe (Nat.not_le_of_gt hlt)),
@@ -675,7 +667,7 @@ private theorem factAcc_mul_wp {Q : Post [i64]} {X : XPost}
         rw [wp_jump]; dsimp only [vals, Arg.val]
         have hmB : mpzAllocBytes (limbLenNat ((k' + 1) * accVal)) ≤
             mpzAllocBytes (limbLenNat resVal) := by unfold mpzAllocBytes; omega
-        refine hJ (prod, ()) m3 ⟨st1, scrLimbs1, newObj :: objs,
+        refine hJ prod m3 ⟨st1, scrLimbs1, newObj :: objs,
           preservesMeta_bn_trans hpr0 hpr1, Nat.le_trans hrem1 hrem0,
           (fun hlt => absurd (Nat.le_trans hmGe hmulLt) (Nat.not_le_of_gt hlt)),
           hwf1, hrep1, (fun hlt => absurd hmGe (Nat.not_le_of_gt hlt)),
@@ -752,7 +744,7 @@ private theorem factAcc_decAcc_wp {Q : Post [i64]} {X : XPost}
     · omega
     unfold decRefExpr
     c0_let_simp
-    refine wp_join_group (fun _ m5 =>
+    fjoin0 (fun (m5 : Mem 64) =>
       ∃ (st2 : RtC0State) (objs2 : List LcnfObj),
         st2.PreservesMeta st0 ∧ st2.rem ≤ st0.rem ∧ (resVal < 2 ^ 63 → st2.rem = st0.rem) ∧
         BigNumRtWf rt st2 scr scrLimbs1 ∧ natRep prod ((k' + 1) * accVal) objs2 ∧
@@ -762,12 +754,12 @@ private theorem factAcc_decAcc_wp {Q : Post [i64]} {X : XPost}
             mpzNatCanon resObj ((k' + 1) * accVal) ∧
             lcnfHeapClosed objs2 ∧ RcSound prod objs2) ∧
         (∀ o ∈ objs2, o.Wf) ∧ objs2.length + 1 ≤ st2.workCap ∧ st1.rem ≤ st2.rem ∧
-        (bigNumRtInv rt st2 scr scrLimbs1 ⋆ lcnfHeap objs2 ⋆ R) m5) ?_ ?_
-    · rintro J ⟨⟩ m5 ⟨st2, objs2, hpr2, hrem2, hremS2, hwf2, hrep2, hmE2, hmM2, hobWf2, hwk2,
+        (bigNumRtInv rt st2 scr scrLimbs1 ⋆ lcnfHeap objs2 ⋆ R) m5)
+    · next m5 h =>
+      rcases h with ⟨st2, objs2, hpr2, hrem2, hremS2, hwf2, hrep2, hmE2, hmM2, hobWf2, hwk2,
         hsr2, hm5⟩
-      rw [Blocks.get.eq_1]
       exact hk st2 objs2 m5 hpr2 hrem2 hremS2 hwf2 hrep2 hmE2 hmM2 hobWf2 hwk2 hsr2 hm5
-    · intro J hJ
+    · next J hJ =>
       rw [wp_jnz]; dsimp only [Arg.val_var]
       refine ⟨fun ht => absurd (by rw [hcaTag] at ht; exact ht : (0#64 != 0#64) = true)
         (by decide), fun _ => ?_⟩
@@ -843,7 +835,7 @@ private theorem factAcc_decAcc_wp {Q : Post [i64]} {X : XPost}
           hnewCan.2.1 hnewRc haccMem haccCan.2.1 hobjsCl (haccAddr.symm ▸ hdecRel)
           (sep_mono2 (fun _ h => h) (fun _ _ => trivial) m5 hm5_heap)
         rw [wp_jump]
-        refine hJ () m5 ⟨st2, objs2, preservesMeta_bn_trans hpr1 hpr2, hrem2 ▸ hrem1,
+        refine hJ m5 ⟨st2, objs2, preservesMeta_bn_trans hpr1 hpr2, hrem2 ▸ hrem1,
           (fun hlt => absurd (Nat.le_trans hmulGe hmulLt) (Nat.not_le_of_gt hlt)),
           ⟨preservesMeta_bn_bounded48 hwf1.1 hpr2, hwf1.2⟩,
           (by simp [natRep, Nat.not_lt_of_ge hmulGe, hprodTag]
@@ -880,11 +872,11 @@ theorem factAcc_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) 
     c0_let_simp
     have hand1 : ((boxNat k &&& 1#64) &&& 1#64 != 0#64) = true := by
       rw [boxNat_and_one hkLt]; decide
-    refine wp_join_group (fun (isOne, ()) m1 =>
-      (k = 0 ∧ isOne = 1#8 ∧ m1 = mk) ∨
-      (∃ k', k = k' + 1 ∧ isOne = 0#8 ∧ m1 = mk)) ?_ ?_
-    · rintro J1 ⟨isOne, ⟨⟩⟩ m1 h1
-      rw [Blocks.get.eq_1]
+    fjoin_state (proj := fun isOne : BitVec 8 => (isOne, ()))
+      (inv := fun isOne m1 =>
+        (k = 0 ∧ isOne = 1#8 ∧ m1 = mk) ∨
+        (∃ k', k = k' + 1 ∧ isOne = 0#8 ∧ m1 = mk))
+    · next isOne m1 h1 =>
       rcases h1 with ⟨rfl, rfl, rfl⟩ | ⟨k', rfl, rfl, rfl⟩
       · c0_let_simp
         rw [wp_jnz]; dsimp only [Arg.val_var]
@@ -930,14 +922,14 @@ theorem factAcc_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) 
           ⟨k', (k' + 1) * accVal, st2, scrLimbs1, objs2, hpr2, hrem2, hremSmall2,
             by omega, rfl, hres', hwf2, hrep2, hmE2, hmM2, hobWf2, hwk2, hwkMin2, hscr1,
             hmaxLimb, by omega, hm5⟩
-    · intro J1 hJ1
+    · next J1 hJ1 =>
       rw [wp_jnz]; dsimp only [Arg.val_var]
       refine ⟨fun _ => ?_, fun hf => absurd (hand1 ▸ hf) (by decide)⟩
       c0_let_simp
       cases k with
       | zero =>
         have h1 : (boxNat 0 == 1#64) = true := rfl
-        rw [h1]; exact hJ1 (1#8, ()) mk (Or.inl ⟨rfl, rfl, rfl⟩)
+        rw [h1]; exact hJ1 1#8 mk (Or.inl ⟨rfl, rfl, rfl⟩)
       | succ k' =>
         have hne : boxNat (k' + 1) ≠ 1#64 := by
           intro heq
@@ -946,6 +938,6 @@ theorem factAcc_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) 
             Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by decide)] at htn
           omega
         rw [beq_false_of_ne hne]
-        exact hJ1 (0#8, ()) mk (Or.inr ⟨k', rfl, rfl, rfl⟩)
+        exact hJ1 0#8 mk (Or.inr ⟨k', rfl, rfl, rfl⟩)
 
 end LeanQbe.T.LeanLCNF

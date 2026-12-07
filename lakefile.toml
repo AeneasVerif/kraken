@@ -13,7 +13,7 @@ relaxedAutoImplicit = false
 # so Lake's reverse `Package.findModule?` lookup keeps canonical module ownership on
 # `LeanQbe` and `LeanQbeTest`).
 
-# Non-Kissat generic core + frontends (0 Kissat / Examples modules).
+# Non-Kissat generic core + frontends (0 Kissat / Examples / FastInterp modules).
 [[lean_lib]]
 name = "LeanQbeCore"
 roots = []
@@ -30,42 +30,19 @@ globs = [
 name = "LeanQbeAmd64Core"
 roots = []
 globs = [
-  "LeanQbe.T.Amd64.AsmV2.Codec",
-  "LeanQbe.T.Amd64.AsmV2.DecodeEnv",
-  "LeanQbe.T.Amd64.AsmV2.DecodeSound",
-  "LeanQbe.T.Amd64.AsmV2.ElfLower",
-  "LeanQbe.T.Amd64.AsmV2.FramingLemmas",
-  "LeanQbe.T.Amd64.AsmV2.ImageCheck",
-  "LeanQbe.T.Amd64.AsmV2.ImageCheckElab",
-  "LeanQbe.T.Amd64.AsmV2.InstrSound",
-  "LeanQbe.T.Amd64.AsmV2.InstrSound2",
-  "LeanQbe.T.Amd64.AsmV2.InstrSound3",
-  "LeanQbe.T.Amd64.AsmV2.InstrSound4",
-  "LeanQbe.T.Amd64.AsmV2.InstrSound5",
-  "LeanQbe.T.Amd64.AsmV2.InstrSound6",
-  "LeanQbe.T.Amd64.AsmV2.NativeBridge",
-  "LeanQbe.T.Amd64.AsmV2.OpRoleSound",
-  "LeanQbe.T.Amd64.AsmV2.PacketSound",
-  "LeanQbe.T.Amd64.AsmV2.RuleTable",
-  "LeanQbe.T.Amd64.AsmV2.RuleTableData",
-  "LeanQbe.T.Amd64.AsmV2.Sound",
-  "LeanQbe.T.Amd64.AsmV2.XedMatchesKraken",
-  "LeanQbe.T.Amd64.AsmV2.XedSpec",
-  "LeanQbe.T.Amd64.AsmV2.XedSubsetText",
-  "LeanQbe.T.Amd64.AsmV2.XedSubsetTextAlu",
-  "LeanQbe.T.Amd64.AsmV2.XedSubsetTextAlu2",
-  "LeanQbe.T.Amd64.AsmV2.XedSubsetTextCc",
-  "LeanQbe.T.Amd64.AsmV2.XedSubsetTextMisc1",
-  "LeanQbe.T.Amd64.AsmV2.XedSubsetTextMisc2",
+  "LeanQbe.T.Amd64.AsmV2.+",
   "LeanQbe.T.Amd64.Base",
   "LeanQbe.T.Amd64.BenchAbi",
   "LeanQbe.T.Amd64.Bignum",
   "LeanQbe.T.Amd64.BinaryLayout",
+  "LeanQbe.T.Amd64.BlockLayout",
+  "LeanQbe.T.Amd64.BlockLayoutLemmas",
   "LeanQbe.T.Amd64.ChaCha",
   "LeanQbe.T.Amd64.DebugAsm",
   "LeanQbe.T.Amd64.Examples.BenchWindow",
   "LeanQbe.T.Amd64.Examples.NativeCollatz",
   "LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs",
+  "LeanQbe.T.Amd64.Examples.NativeGrindLinarith",
   "LeanQbe.T.Amd64.Examples.NativeLratBytes",
   "LeanQbe.T.Amd64.Frame",
   "LeanQbe.T.Amd64.FrameLemmas",
@@ -88,19 +65,17 @@ globs = [
   "LeanQbe.T.Amd64.LinkRec",
   "LeanQbe.T.Amd64.Litmus",
   "LeanQbe.T.Amd64.LratBytes",
-  "LeanQbe.T.Amd64.Native.AbiClean",
-  "LeanQbe.T.Amd64.Native.ByteSem",
-  "LeanQbe.T.Amd64.Native.ByteSemDecode",
-  "LeanQbe.T.Amd64.Native.ByteSemInterp",
-  "LeanQbe.T.Amd64.Native.Realize",
-  "LeanQbe.T.Amd64.Native.RealizeElab",
+  "LeanQbe.T.Amd64.Native.+",
   "LeanQbe.T.Amd64.PrintATTAlign",
   "LeanQbe.T.Amd64.PrintAsm0",
   "LeanQbe.T.Amd64.PrintAsm0Lemmas",
   "LeanQbe.T.Amd64.ScalarTarg",
+  "LeanQbe.T.Amd64.SemExt",
   "LeanQbe.T.Amd64.Targ",
+  "LeanQbe.T.Amd64.TargLegal",
   "LeanQbe.T.Amd64.TargLemmas",
   "LeanQbe.T.Amd64.UnionFind",
+  "LeanQbe.T.Amd64.WasmBulkOracle",
 ]
 
 # Non-cert AArch64 backend modules (0 Kissat cert/spec modules).
@@ -108,20 +83,13 @@ globs = [
 name = "LeanQbeArm64Core"
 roots = []
 globs = [
-  "LeanQbe.T.Arm64.AsmV2.ArmMatchesKraken",
-  "LeanQbe.T.Arm64.AsmV2.ArmXmlSpec",
-  "LeanQbe.T.Arm64.AsmV2.CodeImageBridge",
-  "LeanQbe.T.Arm64.AsmV2.ElfLower",
-  "LeanQbe.T.Arm64.AsmV2.Encode",
-  "LeanQbe.T.Arm64.AsmV2.ImageCheck",
-  "LeanQbe.T.Arm64.AsmV2.ImageCheckElab",
-  "LeanQbe.T.Arm64.AsmV2.NativeBridge",
-  "LeanQbe.T.Arm64.AsmV2.Sound",
-  "LeanQbe.T.Arm64.AsmV2.SoundCore",
+  "LeanQbe.T.Arm64.AsmV2.+",
   "LeanQbe.T.Arm64.Base",
   "LeanQbe.T.Arm64.BenchAbi",
   "LeanQbe.T.Arm64.Bignum",
   "LeanQbe.T.Arm64.BinaryLayout",
+  "LeanQbe.T.Arm64.BlockLayout",
+  "LeanQbe.T.Arm64.BlockLayoutLemmas",
   "LeanQbe.T.Arm64.ChaCha",
   "LeanQbe.T.Arm64.DebugAsm",
   "LeanQbe.T.Arm64.Examples.BenchWindow",
@@ -133,9 +101,14 @@ globs = [
   "LeanQbe.T.Arm64.Isa",
   "LeanQbe.T.Arm64.Isel",
   "LeanQbe.T.Arm64.IselBitLemmas",
+  "LeanQbe.T.Arm64.IselBitfield",
+  "LeanQbe.T.Arm64.IselBitfieldLemmas",
   "LeanQbe.T.Arm64.IselCcmp",
   "LeanQbe.T.Arm64.IselCcmpLemmas",
   "LeanQbe.T.Arm64.IselCore",
+  "LeanQbe.T.Arm64.IselCorePure",
+  "LeanQbe.T.Arm64.IselExtOps",
+  "LeanQbe.T.Arm64.IselExtOpsLemmas",
   "LeanQbe.T.Arm64.IselFlagHooks",
   "LeanQbe.T.Arm64.IselFlagHooksLemmas",
   "LeanQbe.T.Arm64.IselLemmas1",
@@ -152,22 +125,21 @@ globs = [
   "LeanQbe.T.Arm64.IselPairLemmas3",
   "LeanQbe.T.Arm64.IselPairLemmas4",
   "LeanQbe.T.Arm64.IselPairLemmas5",
+  "LeanQbe.T.Arm64.IselPure",
   "LeanQbe.T.Arm64.IselShift",
   "LeanQbe.T.Arm64.IselShiftLemmas",
   "LeanQbe.T.Arm64.IselStepRules",
   "LeanQbe.T.Arm64.LinkRec",
   "LeanQbe.T.Arm64.Litmus",
   "LeanQbe.T.Arm64.LratBytes",
-  "LeanQbe.T.Arm64.Native.AbiClean",
-  "LeanQbe.T.Arm64.Native.ByteSem",
-  "LeanQbe.T.Arm64.Native.ByteSemDecode",
-  "LeanQbe.T.Arm64.Native.ByteSemInterp",
-  "LeanQbe.T.Arm64.Native.Realize",
-  "LeanQbe.T.Arm64.Native.RealizeElab",
+  "LeanQbe.T.Arm64.Native.+",
   "LeanQbe.T.Arm64.PrintAlign",
+  "LeanQbe.T.Arm64.SemExt",
   "LeanQbe.T.Arm64.Targ",
+  "LeanQbe.T.Arm64.TargLegal",
   "LeanQbe.T.Arm64.TargLemmas",
   "LeanQbe.T.Arm64.UnionFind",
+  "LeanQbe.T.Arm64.WasmBulkOracle",
 ]
 
 # Dual-arch fail-closed Kissat preflight compile guards (`#eval IO` leaves).
@@ -251,6 +223,27 @@ supportInterpreter = true
 name = "fastinterp_bench"
 root = "LeanQbe.T.FastInterp.BenchMain"
 
+# Optional compiled offline oracle generator executables (used by `scripts/regen_all_certs.py`).
+[[lean_exe]]
+name = "gen_oracle"
+root = "scripts.GenOracle"
+allowNonModules = true
+
+[[lean_exe]]
+name = "gen_oracle_common"
+root = "scripts.GenOracleCommon"
+allowNonModules = true
+
+[[lean_exe]]
+name = "gen_oracle_x64"
+root = "scripts.GenOracleX64"
+allowNonModules = true
+
+[[lean_exe]]
+name = "gen_oracle_arm64"
+root = "scripts.GenOracleArm64"
+allowNonModules = true
+
 # Kraken (same repository). Not in defaultTargets: build explicitly with
 # `lake build Kraken KrakenAArch64 ...` when needed.
 
@@ -311,17 +304,159 @@ name = "LeanQbeByteArrayLE"
 roots = ["LeanQbe.T.FastInterp.ByteArrayLE"]
 precompileLibrary = true
 
+# Dedicated C-codegen tuning library for Pack64VM threaded dispatch (listed after `LeanQbe`
+# so Lake's reverse `Package.findModule?` lookup gives canonical ownership to `LeanQbePack64VM`).
 [[lean_lib]]
-name = "LeanQbeFrameCalc"
-roots = ["LeanQbe.T.Logic.FrameCalc"]
-globs = ["LeanQbe.T.Logic.FrameCalc", "LeanQbe.T.Logic.FrameCalc.+"]
+name = "LeanQbePack64VM"
+roots = ["LeanQbe.T.FastInterp.Pack64VM"]
+moreLeancArgs = [
+  "-O3",
+  "-DNDEBUG",
+  "-mllvm", "-tail-dup-pred-size=500",
+  "-mllvm", "-tail-dup-indirect-size=100",
+  "-mllvm", "-tail-dup-placement-threshold=100",
+  "-mllvm", "-tail-dup-size=100",
+  "-mllvm", "-enable-tail-merge=false",
+]
+
+# Fine-grained FrameCalc and FrameCalcExt libraries (replacing monolithic `.+`
+# wildcard globs so edits to downstream tactics/adapters/subsystems isolate
+# `.shared` rebuild blast radius). Uses `roots = []` so `isBuildableModule` only
+# claims each library's explicit `globs` rather than sibling submodules.
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcJoinLoop"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.Std.Join",
+  "LeanQbe.T.Logic.FrameCalc.Std.Loop",
+]
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcEngine"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.Lemmas",
+  "LeanQbe.T.Logic.FrameCalc.AC",
+  "LeanQbe.T.Logic.FrameCalc.Steps",
+  "LeanQbe.T.Logic.FrameCalc.Registry",
+  "LeanQbe.T.Logic.FrameCalc.FastProp",
+  "LeanQbe.T.Logic.FrameCalc.Session",
+  "LeanQbe.T.Logic.FrameCalc.Heap",
+  "LeanQbe.T.Logic.FrameCalc.Match",
+  "LeanQbe.T.Logic.FrameCalc.Rules",
+  "LeanQbe.T.Logic.FrameCalc.Frame",
+  "LeanQbe.T.Logic.FrameCalc.Repack",
+  "LeanQbe.T.Logic.FrameCalc.Tactic",
+]
 precompileLibrary = true
 
 [[lean_lib]]
+name = "LeanQbeFrameCalcWnf"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.WnfAttr",
+  "LeanQbe.T.Logic.FrameCalc.WnfTactics",
+]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcStdBase"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.Std.RecordSupport",
+  "LeanQbe.T.Logic.FrameCalc.Std.BytesAttr",
+  "LeanQbe.T.Logic.FrameCalc.Std.BytesBase",
+]
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcStd"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.Std.Addr",
+  "LeanQbe.T.Logic.FrameCalc.Std.List",
+  "LeanQbe.T.Logic.FrameCalc.Std.AddrCanon",
+  "LeanQbe.T.Logic.FrameCalc.Std.Bytes",
+  "LeanQbe.T.Logic.FrameCalc.Std.Region",
+  "LeanQbe.T.Logic.FrameCalc.Std.Cell",
+  "LeanQbe.T.Logic.FrameCalc.Std.Array",
+  "LeanQbe.T.Logic.FrameCalc.Std.Store",
+  "LeanQbe.T.Logic.FrameCalc.Std",
+]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcStdC0"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.Std.ArrayView",
+  "LeanQbe.T.Logic.FrameCalc.Std.C0",
+]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcKStep"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.KStep"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcHead"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.HeadRules",
+  "LeanQbe.T.Logic.FrameCalc.HeadOpRules",
+  "LeanQbe.T.Logic.FrameCalc.HeadExpr",
+  "LeanQbe.T.Logic.FrameCalc.HeadLet",
+  "LeanQbe.T.Logic.FrameCalc.HeadCore",
+]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcStepper"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.C0Stepper"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalc"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.FcFields",
+  "LeanQbe.T.Logic.FrameCalc",
+]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtListSimp"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.ListSimp"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtLoop"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTactic"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSubExpr"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SubExpr"]
+precompileLibrary = true
+
+# Aggregate convenience target for all FrameCalcExt split libraries (canonical
+# module ownership lives on the individual precompiled libraries above).
+[[lean_lib]]
 name = "LeanQbeFrameCalcExt"
 roots = []
-globs = ["LeanQbe.T.Logic.FrameCalcExt.+"]
-precompileLibrary = true
+globs = []
+needs = [
+  "LeanQbeFrameCalcExtListSimp",
+  "LeanQbeFrameCalcExtLoop",
+  "LeanQbeFrameCalcExtSubExpr",
+]
+defaultFacets = ["extraDep"]
 
 [[lean_exe]]
 name = "krakenrunner_x64"

@@ -118,20 +118,19 @@ private def checkUnsafeRec (env : Environment) (root : Name)
   return (vis, errs)
 
 private def resolveAuditName (env : Environment) (modNm constNm : Name) : Option Name :=
-  if (env.find? constNm).isSome then
+  let qualNm := modNm ++ constNm
+  if modNm != Name.anonymous && (env.find? qualNm).isSome then
+    some qualNm
+  else if (env.find? constNm).isSome then
     some constNm
   else
-    let qualNm := modNm ++ constNm
-    if modNm != Name.anonymous && (env.find? qualNm).isSome then
-      some qualNm
+    let privPfx := (Name.mkSimple "_private" ++ modNm).num 0
+    let privQualNm := privPfx ++ qualNm
+    if modNm != Name.anonymous && (env.find? privQualNm).isSome then
+      some privQualNm
     else
-      let privPfx := (Name.mkSimple "_private" ++ modNm).num 0
       let privNm := privPfx ++ constNm
-      if (env.find? privNm).isSome then
-        some privNm
-      else
-        let privQualNm := privPfx ++ qualNm
-        if (env.find? privQualNm).isSome then some privQualNm else none
+      if (env.find? privNm).isSome then some privNm else none
 
 private def auditEnv (grp : String) (mods : Array Name) (entries : Array (Name × Name))
     (printFp : Bool := false) : IO (Nat × Bool) := do
@@ -316,10 +315,17 @@ private def getOptBool (j : Json) (k : String) (dflt : Bool) : Bool :=
   | .ok b => b
   | .error _ => dflt
 
-private def getOptStrArr (j : Json) (k : String) : Array String :=
+private def getOptStrArr (j : Json) (k : String) (dflt : Array String := #[]) : Array String :=
   match j.getObjValAs? (Array String) k with
   | .ok xs => xs
-  | .error _ => #[]
+  | .error _ => dflt
+
+private def deriveModuleFromFile (fileStr : String) : String :=
+  if fileStr.endsWith ".lean" then
+    let stem := (fileStr.dropEnd 5).toString
+    String.intercalate "." (stem.splitOn "/")
+  else
+    ""
 
 private def parseClaimsJson (content : String) : Except String (Array ClaimSpec) := do
   let j ← Json.parse content
@@ -330,15 +336,19 @@ private def parseClaimsJson (content : String) : Except String (Array ClaimSpec)
   for item in arr do
     let id := getOptStr item "id" "<unknown>"
     let status := getOptStr item "status" ""
-    let modStr := getOptStr item "module" ""
+    let fileStr := getOptStr item "file" ""
+    let rawModStr := getOptStr item "module" ""
+    let modStr := if rawModStr.isEmpty then deriveModuleFromFile fileStr else rawModStr
     let archRaw := getOptStr item "arch" ""
     let arch := if archRaw == "x64" || archRaw == "arm64" || archRaw == "generic" then
         archRaw
+      else if archRaw == "core" then
+        "generic"
       else
         inferClaimArch modStr
     let thmStrs := getOptStrArr item "theorems"
-    let forbidHyps := getOptStrArr item "forbid_hypotheses"
-    let axiomsKind := getOptStr item "axioms" ""
+    let forbidHyps := getOptStrArr item "forbid_hypotheses" #["ModuleOk"]
+    let axiomsKind := getOptStr item "axioms" "std3"
     let genericCompiler := getOptBool item "generic_compiler_theorem" false
     out := out.push {
       id := id

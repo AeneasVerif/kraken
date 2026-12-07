@@ -540,7 +540,7 @@ public theorem entryPres_freshAlloc {rf0 rf : RcFrame} {σ0 σ : HState}
     EntryPres rf0 σ0 rf' σ' := by
   intro σ' rf'
   have hpres : HeapStepRel (rf0.extH ++ rf0.ghostH) σ σ' := by
-    refine ⟨hmeta, rfl, rfl, ?_, ?_⟩
+    refine ⟨hmeta.toCallMeta, rfl, rfl, ?_, ?_⟩
     · intro o ho howf _
       exact ⟨o, List.mem_cons_of_mem _ ho, objDataEq_refl o howf, fun h => h, fun h => h⟩
     · intro a hb

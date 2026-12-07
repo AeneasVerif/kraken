@@ -5,6 +5,8 @@ public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.Arm64.LcnfC0RecDemoCertArm64
 public import LeanQbe.T.Arm64.LcnfC0TreeDemoCertArm64
 public import LeanQbe.T.Arm64.TargLemmas
+public import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa

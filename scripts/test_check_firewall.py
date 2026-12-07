@@ -654,6 +654,7 @@ class TestModsysFirewalls(unittest.TestCase):
             )
             self.assertFalse(any(v.file == "LeanQbeTest/T/SharedFixture.lean" for v in by_id["M6"].violations))
             self.assertFalse(any(v.file == "LeanQbeTest/T/LeafClean.lean" for v in by_id["M6"].violations))
+            self.assertIn("LeanQbe.T.FastInterp.Hub", cf.BARRELS)
 
             # M1/M2/M4/M5/M6 are strict latches even under --modsys-report-only
             self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 1)
@@ -805,8 +806,6 @@ class TestHintsFirewall(unittest.TestCase):
         for expected in (
             "LeanQbe/T/MainCertCore.lean",
             "LeanQbe/T/MainCertMeta.lean",
-            "LeanQbe/T/MainCertElab.lean",
-            "LeanQbe/T/MainCertFlatElab.lean",
             "LeanQbe/T/MainCertScc.lean",
             "LeanQbe/T/MainCertSeg.lean",
             "LeanQbe/T/MainCertSegElab.lean",
@@ -826,14 +825,12 @@ class TestHintsFirewall(unittest.TestCase):
             "LeanQbe/Claims/Arm64/AsmV2.lean",
             "LeanQbe/Claims/Arm64/Compiler.lean",
             "LeanQbe/Claims/Arm64/Kernels.lean",
-            "LeanQbe/Claims/Arm64/KissatPlain.lean",
             "LeanQbe/Claims/Arm64/LcnfRuntime.lean",
             "LeanQbe/Claims/Arm64/Lrat.lean",
             "LeanQbe/Claims/Arm64/WasmSfi.lean",
             "LeanQbe/Claims/X64/AsmV2.lean",
             "LeanQbe/Claims/X64/Compiler.lean",
             "LeanQbe/Claims/X64/Kernels.lean",
-            "LeanQbe/Claims/X64/KissatPlain.lean",
             "LeanQbe/Claims/X64/LcnfRuntime.lean",
             "LeanQbe/Claims/X64/Lrat.lean",
             "LeanQbe/Claims/X64/WasmSfi.lean",
@@ -874,7 +871,7 @@ class TestHintsFirewall(unittest.TestCase):
                 "LeanQbe/T/Examples/Kissat/Build/Amd64/Dirty.lean",
                 "module\nimport LeanQbe.T.Helper\n",
             )
-            wf("LeanQbe/T/MainCertElab.lean", "module\nmeta import LeanQbe.T.MainHints\n")
+            wf("LeanQbe/T/MainCertSegElab.lean", "module\nmeta import LeanQbe.T.MainHints\n")
             wf(
                 "LeanQbe/T/Examples/Vibesat/Link/Amd64.lean",
                 "module\nimport LeanQbe.T.Spill\n",
@@ -896,7 +893,7 @@ class TestHintsFirewall(unittest.TestCase):
                     "LeanQbe/Claims/X64/NewBad.lean",
                     "LeanQbe/T/Examples/Kissat/Build/Amd64/Dirty.lean",
                     "LeanQbe/T/Examples/Vibesat/Link/Amd64.lean",
-                    "LeanQbe/T/MainCertElab.lean",
+                    "LeanQbe/T/MainCertSegElab.lean",
                 },
             )
             self.assertIn(
@@ -905,6 +902,33 @@ class TestHintsFirewall(unittest.TestCase):
             )
             self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 1)
             self.assertEqual(cf.main(["--root", str(root)]), 1)
+
+    def test_m1_compiler_spec_isolation(self) -> None:
+        """Compiler `LeanQbe.T.*Spec` PHOAS models are blocked from executable roots (`M1`)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def wf(rel: str, body: str) -> None:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            wf("LeanQbe/T/JumpThreadSpec.lean", "module\n")
+            wf("LeanQbe/T/Opt.lean", "module\nimport LeanQbe.T.JumpThreadSpec\n")
+            wf("LeanQbe/T/Main.lean", "module\npublic import LeanQbe.T.Opt\n")
+            wf("LeanQbe/T/CompileGuard.lean", "module\nimport LeanQbe.T.JumpThreadSpec\n")
+            wf("LeanQbe/T/JumpThreadLemmas.lean", "module\nimport LeanQbe.T.JumpThreadSpec\n")
+
+            groups = cf.run_audit(root, modsys=True)
+            m1 = {g.leak_id: g for g in groups}["M1"]
+            m1_hits = {(v.file, v.module) for v in m1.violations}
+            self.assertEqual(
+                m1_hits,
+                {
+                    ("LeanQbe/T/Main.lean", "LeanQbe.T.JumpThreadSpec"),
+                    ("LeanQbe/T/CompileGuard.lean", "LeanQbe.T.JumpThreadSpec"),
+                },
+            )
 
 
 if __name__ == "__main__":

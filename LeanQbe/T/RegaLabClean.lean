@@ -210,23 +210,11 @@ theorem saveCsList_clean : ∀ (base : Nat) (rs : List I.Reg), NoLab I (saveCsLi
   | _, [] => NoLab.nil
   | _, _ :: rs => (hcl.slotSt _ _).append (saveCsList_clean _ rs)
 
-theorem restoreCs_clean (base : Nat) (rs : List I.Reg) : NoLab I (restoreCs I base rs) := by
-  cases rs with
-  | nil => exact NoLab.nil
-  | cons r rs' =>
-    dsimp only [restoreCs]
-    cases hfn : I.frame.restoreRegs? with
-    | none => exact restoreCsList_clean hcl base (r :: rs')
-    | some fn => exact hcl.restoreRegs fn base (r :: rs') hfn
+theorem restoreCs_clean (base : Nat) (rs : List I.Reg) : NoLab I (restoreCs I base rs) :=
+  restoreCsList_clean hcl base rs
 
-theorem saveCs_clean (base : Nat) (rs : List I.Reg) : NoLab I (saveCs I base rs) := by
-  cases rs with
-  | nil => exact NoLab.nil
-  | cons r rs' =>
-    dsimp only [saveCs]
-    cases hfn : I.frame.saveRegs? with
-    | none => exact saveCsList_clean hcl base (r :: rs')
-    | some fn => exact hcl.saveRegs fn base (r :: rs') hfn
+theorem saveCs_clean (base : Nat) (rs : List I.Reg) : NoLab I (saveCs I base rs) :=
+  saveCsList_clean hcl base rs
 
 omit hcl in
 private theorem tryGpr_some {st : SymState I} {α : Type} {sa : SymArg}
@@ -272,6 +260,24 @@ private theorem tryTestMemVar_clean {st : SymState I} {neg : Bool} {w x : Nat}
               obtain ⟨_, _, _, _, h3⟩ := tryAddrZext_some hz
               exact hcl.testMemZextIdx fn _ _ _ _ _ _ _ _ _ _ hfn h3
           | _ => simp [hmd] at h
+      | sextVar m n' u =>
+        simp only [hdef] at h; split at h <;> try (simp at h; done)
+        cases other with
+        | var _ => simp at h
+        | imm _ =>
+          dsimp only at h; split at h <;> try (simp at h; done)
+          cases hmd : st.memDefs.find? u with
+          | none => simp [hmd] at h
+          | some p =>
+            rcases p with ⟨tm, addr⟩; cases tm with
+            | bits _ =>
+              simp only [hmd] at h; split at h <;> try (simp at h; done)
+              rcases orElse_eq_some h with h2 | h2
+              · obtain ⟨_, h3⟩ := tryAddr_some h2; exact hcl.testMem _ _ _ _ _ _ _ h3
+              · rcases Option.bind_eq_some_iff.mp h2 with ⟨fn, hfn, hz⟩
+                obtain ⟨_, _, _, _, h3⟩ := tryAddrZext_some hz
+                exact hcl.testMemZextIdx fn _ _ _ _ _ _ _ _ _ _ hfn h3
+            | _ => simp [hmd] at h
       | _ => simp [hdef] at h
 
 private theorem tryTestGprZext_clean {st : SymState I} {neg : Bool} {w x : Nat}
@@ -286,6 +292,14 @@ private theorem tryTestGprZext_clean {st : SymState I} {neg : Bool} {w x : Nat}
       simp only [hdef] at h; split at h <;> try (simp at h; done)
       obtain ⟨_, h1⟩ := tryArg_some h; obtain ⟨_, h2⟩ := tryArg_some h1
       exact hcl.testOp _ _ _ _ _ _ _ h2
+    | sextVar _ _ _ =>
+      simp only [hdef] at h; split at h <;> try (simp at h; done)
+      cases other with
+      | var _ => simp at h
+      | imm _ =>
+        dsimp only at h; split at h <;> try (simp at h; done)
+        obtain ⟨_, h1⟩ := tryArg_some h
+        exact hcl.testOp _ _ _ _ _ _ _ h1
     | _ => simp [hdef] at h
 
 private theorem tryCmpMemVar_clean {st : SymState I} {co : CmpOp} {w x : Nat}
@@ -796,6 +810,225 @@ private theorem trySelectNeg_clean {st : SymState I} {sig ts : List Ty}
     obtain ⟨⟨_, _⟩, hs, he'⟩ := Option.map_eq_some_iff.mp hk; cases he'
     exact hcl.selectNeg _ _ _ _ _ _ _ _ hfns hs
 
+private theorem emitLea2Mul_clean {w : Nat} {rx : I.Reg} {sc1 sc2 : AddrScale}
+    {rb? : Option I.Reg} {disp : Int64} {rd : I.Reg}
+    {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
+    (h : emitLea2Mul I w rx sc1 sc2 rb? disp rd = some (c, cl, z32)) : NoLab I c := by
+  have hite : ∀ {b : Bool} {α : Type} {x : Option α} {y : α},
+      (if b then none else x) = some y → x = some y := by
+    intro b _ _ _ hh; cases b <;> simp_all
+  unfold emitLea2Mul at h
+  dsimp only at h
+  replace h := hite h
+  obtain ⟨⟨c1, cl1⟩, hl1, h⟩ := Option.bind_eq_some_iff.mp h
+  dsimp only at h
+  replace h := hite h
+  obtain ⟨⟨c2, cl2⟩, hl2, h⟩ := Option.bind_eq_some_iff.mp h
+  dsimp only at h
+  replace h := hite h
+  simp only [Option.some.injEq, Prod.mk.injEq] at h
+  rcases h with ⟨rfl, rfl, rfl⟩
+  have hn1 : NoLab I c1 := hcl.leaArith _ _ _ _ _ _ _ _ hl1
+  have hn2 : NoLab I c2 := by
+    cases rb? with
+    | some _ => exact hcl.leaArith _ _ _ _ _ _ _ _ hl2
+    | none =>
+      dsimp only at hl2
+      by_cases hs2 : (sc2 == AddrScale.s2) = true <;>
+        simp only [hs2, ↓reduceIte] at hl2 <;>
+        exact hcl.leaArith _ _ _ _ _ _ _ _ hl2
+  intro l hl
+  exact (List.mem_append.mp hl).elim (hn1 l) (hn2 l)
+
+private theorem tryMulLea_clean {st : SymState I} {w : Nat} {sig : List Ty}
+    {code : OpCode sig [Ty.bits w]} {args : Tup (Arg VNat) sig} {rd : I.Reg}
+    {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
+    (h : tryMulLea I st w code args rd = some (c, cl, z32)) : NoLab I c := by
+  have goVV_clean : ∀ {mVar yVar : Nat},
+      (match st.defs.find? mVar with
+       | some (.mulVarImm w' x c64) =>
+         if !Nat.beq w' w then none
+         else if (findGprFor I true st.regs (.var mVar)).isSome then none
+         else
+           (mulLea2Scales? w c64).bind fun (sc1, sc2) =>
+             (findGprFor I true st.regs (.var x)).bind fun rx =>
+               ((findGprFor I true st.regs (.var yVar)).bind fun ry =>
+                 emitLea2Mul I w rx sc1 sc2 (some ry) 0 rd) <|>
+               ((asAddImmDisp? st.defs w yVar).bind fun (bVar, disp) =>
+                 (findGprFor I true st.regs (.var bVar)).bind fun rb =>
+                   emitLea2Mul I w rx sc1 sc2 (some rb) disp rd)
+       | _ => none) = some (c, cl, z32) → NoLab I c := by
+    intro mVar yVar hgo
+    cases hdef : st.defs.find? mVar with
+    | none => simp [hdef] at hgo
+    | some df =>
+      cases df with
+      | mulVarImm _ _ _ =>
+        simp only [hdef] at hgo
+        split at hgo; · simp at hgo
+        split at hgo; · simp at hgo
+        obtain ⟨⟨_, _⟩, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        rcases orElse_eq_some hgo with h1 | h2
+        · obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1
+          exact emitLea2Mul_clean hcl h1
+        · obtain ⟨⟨_, _⟩, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+          obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+          exact emitLea2Mul_clean hcl h2
+      | _ => simp [hdef] at hgo
+  have goVI_clean : ∀ {mVar : Nat} {disp : Int64},
+      (match st.defs.find? mVar with
+       | some (.mulVarImm w' x c64) =>
+         if !Nat.beq w' w then none
+         else if (findGprFor I true st.regs (.var mVar)).isSome then none
+         else
+           (findGprFor I true st.regs (.var x)).bind fun rx =>
+             (if Nat.beq w 32 then
+               (mulLea1Scale32? (c64.setWidth 32)).bind fun sc =>
+                 (I.gpr.leaArith 32 (some rx) rx sc disp rd).bind fun (c, cl) =>
+                   if Nat.beq c.length 1 then some (c, cl, I.gpr.zeroUpper32LeaArith) else none
+              else none) <|>
+             ((mulLea2Scales? w c64).bind fun (sc1, sc2) =>
+               emitLea2Mul I w rx sc1 sc2 none disp rd)
+       | _ => none) = some (c, cl, z32) → NoLab I c := by
+    intro mVar disp hgo
+    cases hdef : st.defs.find? mVar with
+    | none => simp [hdef] at hgo
+    | some df =>
+      cases df with
+      | mulVarImm _ _ _ =>
+        simp only [hdef] at hgo
+        split at hgo; · simp at hgo
+        split at hgo; · simp at hgo
+        obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        rcases orElse_eq_some hgo with h1 | h2
+        · by_cases hw32 : Nat.beq w 32 = true
+          · simp only [hw32, ↓reduceIte] at h1
+            obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1
+            obtain ⟨⟨c0, cl0⟩, hl, h1⟩ := Option.bind_eq_some_iff.mp h1
+            dsimp only at h1
+            by_cases hl1 : Nat.beq c0.length 1 = true
+            · simp only [hl1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h1
+              rcases h1 with ⟨rfl, rfl, rfl⟩
+              exact hcl.leaArith _ _ _ _ _ _ _ _ hl
+            · simp [hl1] at h1
+          · simp [hw32] at h1
+        · obtain ⟨⟨_, _⟩, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+          exact emitLea2Mul_clean hcl h2
+      | _ => simp [hdef] at hgo
+  unfold tryMulLea at h
+  cases code with
+  | add _ =>
+    rcases args with ⟨a, b, ⟨⟩⟩
+    cases a with
+    | var va =>
+      cases b with
+      | var vb => rcases orElse_eq_some h with h1 | h2; exact goVV_clean h1; exact goVV_clean h2
+      | imm _ => exact goVI_clean h
+    | imm _ =>
+      cases b with
+      | var _ => exact goVI_clean h
+      | imm _ => dsimp only at h; cases h
+  | sub _ =>
+    rcases args with ⟨a, b, ⟨⟩⟩
+    cases a with
+    | var _ =>
+      cases b with
+      | imm _ => exact goVI_clean h
+      | var _ => dsimp only at h; cases h
+    | imm _ => dsimp only at h; cases h
+  | _ => dsimp only at h; cases h
+
+private theorem tryMulAdd_clean {st : SymState I} {sig ts : List Ty}
+    {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
+    (h : tryMulAdd I st code args dsts = some (c, cl, z32)) : NoLab I c := by
+  have go_clean : ∀ {fn} (hfn : I.gpr.mulAdd? = some fn) {w : Nat} {isSub : Bool}
+      {mVar accVar : Nat} {rd : I.Reg},
+      (match st.defs.find? mVar with
+       | some (.mulVarVar w' x y) =>
+         if Nat.beq w' w then
+           (findGprFor I true st.regs (.var x)).bind fun rx =>
+             (findGprFor I true st.regs (.var y)).bind fun ry =>
+               (findGprFor I true st.regs (.var accVar)).bind fun ra =>
+                 (fn w isSub rx ry ra rd).map fun (c, cl) =>
+                   (c, cl, Nat.beq w 32 && I.gpr.zeroUpper32MulAdd)
+         else none
+       | _ => none) = some (c, cl, z32) → NoLab I c := by
+    intro fn hfn w isSub mVar accVar rd hgo
+    cases hdef : st.defs.find? mVar with
+    | none => simp [hdef] at hgo
+    | some df =>
+      cases df with
+      | mulVarVar _ _ _ =>
+        simp only [hdef] at hgo; split at hgo <;> try (simp at hgo; done)
+        obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        obtain ⟨⟨_, _⟩, hm, he'⟩ := Option.map_eq_some_iff.mp hgo; cases he'
+        exact hcl.mulAdd _ _ _ _ _ _ _ _ _ hfn hm
+      | _ => simp [hdef] at hgo
+  unfold tryMulAdd at h
+  cases code with
+  | add t =>
+    cases t <;> try (dsimp only at h; cases h; done)
+    rcases dsts with ⟨d0, ⟨⟩⟩
+    cases d0 <;> try (dsimp only at h; cases h; done)
+    dsimp only at h; split at h; · simp at h
+    rcases orElse_eq_some h with hreg | hlea
+    · cases hfn : I.gpr.mulAdd? with
+      | none => simp [hfn] at hreg
+      | some fn =>
+        rw [hfn] at hreg
+        rcases args with ⟨a, b, ⟨⟩⟩
+        cases a <;> try (dsimp only at hreg; cases hreg; done)
+        cases b <;> try (dsimp only at hreg; cases hreg; done)
+        rcases orElse_eq_some hreg with h1 | h2
+        · exact go_clean hfn h1
+        · exact go_clean hfn h2
+    · exact tryMulLea_clean hcl hlea
+  | sub t =>
+    cases t <;> try (dsimp only at h; cases h; done)
+    rcases dsts with ⟨d0, ⟨⟩⟩
+    cases d0 <;> try (dsimp only at h; cases h; done)
+    dsimp only at h; split at h; · simp at h
+    rcases orElse_eq_some h with hreg | hlea
+    · cases hfn : I.gpr.mulAdd? with
+      | none => simp [hfn] at hreg
+      | some fn =>
+        rw [hfn] at hreg
+        rcases args with ⟨a, b, ⟨⟩⟩
+        cases a <;> try (dsimp only at hreg; cases hreg; done)
+        cases b <;> try (dsimp only at hreg; cases hreg; done)
+        exact go_clean hfn hreg
+    · exact tryMulLea_clean hcl hlea
+  | _ => dsimp only at h; cases h
+
+private theorem tryMoveZextOp?_clean {st : SymState I} {sig ts : List Ty}
+    {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask}
+    {isZ z32 : Bool}
+    (h : tryMoveZextOp? I st code args dsts = some (c, cl, isZ, z32)) : NoLab I c := by
+  cases code with
+  | zext _ _ | ofBool _ =>
+    rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
+    cases a <;> try (simp [tryMoveZextOp?] at h; done)
+    cases d0 <;> try (simp [tryMoveZextOp?] at h; done)
+    dsimp only [tryMoveZextOp?] at h; split at h <;> try (simp at h; done)
+    obtain ⟨_, -, he'⟩ := Option.map_eq_some_iff.mp h
+    simp only [Prod.mk.injEq] at he'; rcases he' with ⟨rfl, -⟩
+    exact hcl.mov _ _
+  | copy t =>
+    cases t <;> try (simp [tryMoveZextOp?] at h; done)
+    rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
+    cases a <;> try (simp [tryMoveZextOp?] at h; done)
+    cases d0 <;> try (simp [tryMoveZextOp?] at h; done)
+    dsimp only [tryMoveZextOp?] at h; split at h <;> try (simp at h; done)
+    obtain ⟨_, -, he'⟩ := Option.map_eq_some_iff.mp h
+    simp only [Prod.mk.injEq] at he'; rcases he' with ⟨rfl, -⟩
+    exact hcl.mov _ _
+  | _ => simp [tryMoveZextOp?] at h
+
 private theorem tryAluMemSide_clean {st : SymState I} {w : Nat}
     {code : OpCode [.bits w, .bits w] [.bits w]} {a b : Arg VNat (.bits w)} {rd : I.Reg}
     {allowLhs : Bool} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
@@ -868,6 +1101,12 @@ private theorem lowerOpBody_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState
   rcases orElse_eq_some hp with hsneg | hp
   · obtain ⟨⟨_, _, _⟩, hsn, he⟩ := Option.map_eq_some_iff.mp hsneg; cases he
     exact trySelectNeg_clean hcl hsn
+  rcases orElse_eq_some hp with hmulA | hp
+  · obtain ⟨⟨_, _, _⟩, hma, he⟩ := Option.map_eq_some_iff.mp hmulA; cases he
+    exact tryMulAdd_clean hcl hma
+  rcases orElse_eq_some hp with hmz | hp
+  · obtain ⟨⟨_, _, _, _⟩, hmz', he⟩ := Option.map_eq_some_iff.mp hmz; cases he
+    exact tryMoveZextOp?_clean hcl hmz'
   rcases orElse_eq_some hp with ham | hp
   · obtain ⟨⟨_, _, _⟩, ham', he⟩ := Option.map_eq_some_iff.mp ham; cases he
     exact tryAluMemVar_clean hcl ham'
@@ -1049,22 +1288,22 @@ theorem fnEpilogue_clean (h : I.Hints) (E : Ext) : NoLab I (fnEpilogue I h E) :=
 theorem fnPrologueSave_clean (h : I.Hints) (E : Ext) : NoLab I (fnPrologueSave I h E) := by
   unfold fnPrologueSave; split
   · exact NoLab.nil
-  · cases hp : I.frame.pushPrologue? with
+  · cases hp : I.frame.enterFn? with
     | none => exact (hcl.prologue _).append (saveCs_clean hcl _ _)
     | some pro =>
-      cases he : I.frame.popEpilogue? with
+      cases he : I.frame.leaveFn? with
       | none => exact (hcl.prologue _).append (saveCs_clean hcl _ _)
-      | some _ => exact hcl.pushPrologue pro h.nslots h.saved hp
+      | some _ => exact hcl.enterFn pro h.nslots h.saved hp
 
 theorem fnRestoreEpilogue_clean (h : I.Hints) (E : Ext) : NoLab I (fnRestoreEpilogue I h E) := by
   unfold fnRestoreEpilogue; split
   · exact NoLab.nil
-  · cases hp : I.frame.pushPrologue? with
+  · cases hp : I.frame.enterFn? with
     | none => exact (restoreCs_clean hcl _ _).append (hcl.epilogue _)
     | some _ =>
-      cases he : I.frame.popEpilogue? with
+      cases he : I.frame.leaveFn? with
       | none => exact (restoreCs_clean hcl _ _).append (hcl.epilogue _)
-      | some epi => exact hcl.popEpilogue epi h.nslots h.saved he
+      | some epi => exact hcl.leaveFn epi h.nslots h.saved he
 
 omit hcl in
 theorem lowerTail_spec {h : I.Hints} {E : Ext} {st : SymState I} {mc tail : List I.Directive}
@@ -1516,67 +1755,46 @@ theorem lowerCcmpChain_labels {h : I.Hints} {E : Ext} {fn : Sym} {rs : List Ty} 
         rw [hpk] at he
         rcases p with ⟨code, st1, br1, ncb, wantTrue, ipRest, ipEx1⟩
         obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-        cases wantTrue with
-        | true =>
-          simp only [ite_true] at hr
-          split at hr
-          · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-            exact ⟨h1, by omega, fun hcl =>
-              ((h3 hcl).mono fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-                (ccmpPickArms_clean hcl hpk)⟩
+        have tailWrap : ∀ {cR nvR nlR ipR},
+            finishCcmpTail I fn br1 targetJ fwd (ipExtra + ipEx1)
+              (.ok (cR, nvR, nlR, ipR)) = .ok (c0, nv', nl', ip') →
+            (nv ≤ nvR ∧ nl + 1 ≤ nlR ∧ (LabelClean I → LabOk I (lrange fn (nl + 1) nlR) cR)) →
+            nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') (code ++ c0)) := by
+          intro cR nvR nlR ipR hfin hres
+          simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hfin
+          rcases hfin with ⟨rfl, rfl, rfl, rfl⟩
+          exact ⟨hres.1, by omega, fun hcl =>
+            (((hres.2.2 hcl).pre (hcl.jcc _ _)).mono
+              fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
+              (ccmpPickArms_clean hcl hpk)⟩
+        cases wantTrue <;>
+          simp only [ite_true, Bool.false_eq_true, ite_false] at hr <;>
           · split at hr
-            · rename_i res heq
-              unfold ccmpTailJcc? at heq
-              split at heq
-              · obtain ⟨j', -, hmeq⟩ := Option.map_eq_some_iff.mp heq
-                rw [← hmeq] at hr
-                simp only [Except.ok.injEq, Prod.mk.injEq] at hr
-                rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-                exact ⟨Nat.le_refl _, by omega,
-                  fun hcl => LabOk.clean ((ccmpPickArms_clean hcl hpk).append (hcl.jcc _ _))⟩
-              · cases heq
-            · cases hre : lowerExpr I h E fn eArm nv (nl + 1) ipRest st1 ft fwd fwdTgts with
-              | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
-              | ok pR =>
-                rcases pR with ⟨cR, nvR, nlR, ipR⟩
-                rw [hre] at hr
-                simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hr
-                rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-                have hres := lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre
-                exact ⟨hres.1, by omega, fun hcl =>
-                  (((hres.2.2 hcl).pre (hcl.jcc _ _)).mono
-                    fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-                    (ccmpPickArms_clean hcl hpk)⟩
-        | false =>
-          simp only [Bool.false_eq_true, ite_false] at hr
-          split at hr
-          · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-            exact ⟨h1, by omega, fun hcl =>
-              ((h3 hcl).mono fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-                (ccmpPickArms_clean hcl hpk)⟩
-          · split at hr
-            · rename_i res heq
-              unfold ccmpTailJcc? at heq
-              split at heq
-              · obtain ⟨j', -, hmeq⟩ := Option.map_eq_some_iff.mp heq
-                rw [← hmeq] at hr
-                simp only [Except.ok.injEq, Prod.mk.injEq] at hr
-                rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-                exact ⟨Nat.le_refl _, by omega,
-                  fun hcl => LabOk.clean ((ccmpPickArms_clean hcl hpk).append (hcl.jcc _ _))⟩
-              · cases heq
-            · cases hre : lowerExpr I h E fn t nv (nl + 1) ipRest st1 ft fwd fwdTgts with
-              | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
-              | ok pR =>
-                rcases pR with ⟨cR, nvR, nlR, ipR⟩
-                rw [hre] at hr
-                simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hr
-                rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-                have hres := lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre
-                exact ⟨hres.1, by omega, fun hcl =>
-                  (((hres.2.2 hcl).pre (hcl.jcc _ _)).mono
-                    fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-                    (ccmpPickArms_clean hcl hpk)⟩
+            · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
+              exact ⟨h1, by omega, fun hcl =>
+                ((h3 hcl).mono fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
+                  (ccmpPickArms_clean hcl hpk)⟩
+            · split at hr
+              · rename_i res heq
+                unfold ccmpTailJcc? at heq; split at heq
+                · obtain ⟨j', -, hmeq⟩ := Option.map_eq_some_iff.mp heq
+                  rw [← hmeq] at hr; simp only [Except.ok.injEq, Prod.mk.injEq] at hr
+                  rcases hr with ⟨rfl, rfl, rfl, rfl⟩
+                  exact ⟨Nat.le_refl _, by omega,
+                    fun hcl => LabOk.clean ((ccmpPickArms_clean hcl hpk).append (hcl.jcc _ _))⟩
+                · cases heq
+              · first
+                | (cases hre : lowerExpr I h E fn eArm nv (nl + 1) ipRest st1 ft fwd fwdTgts
+                     with
+                   | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
+                   | ok pR =>
+                     rcases pR with ⟨cR, nvR, nlR, ipR⟩; rw [hre] at hr
+                     exact tailWrap hr (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre))
+                | (cases hre : lowerExpr I h E fn t nv (nl + 1) ipRest st1 ft fwd fwdTgts with
+                   | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
+                   | ok pR =>
+                     rcases pR with ⟨cR, nvR, nlR, ipR⟩; rw [hre] at hr
+                     exact tailWrap hr (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre))
   | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .call _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
@@ -1607,67 +1825,46 @@ theorem lowerCcmpJnz_labels {h : I.Hints} {E : Ext} {fn : Sym} {rs : List Ty} :
       rw [hpk] at he
       rcases p with ⟨code, st1, br1, ncb, wantTrue, ipRest, ipEx1⟩
       obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-      cases wantTrue with
-      | true =>
-        simp only [ite_true] at hr
-        split at hr
-        · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-          exact ⟨h1, by omega, fun hcl =>
-            ((h3 hcl).mono fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-              (ccmpPickArms_clean hcl hpk)⟩
+      have tailWrap : ∀ {cR nvR nlR ipR},
+          finishCcmpTail I fn br1 targetJ fwd (ipExtra + ipEx1)
+            (.ok (cR, nvR, nlR, ipR)) = .ok (c0, nv', nl', ip') →
+          (nv ≤ nvR ∧ nl + 1 ≤ nlR ∧ (LabelClean I → LabOk I (lrange fn (nl + 1) nlR) cR)) →
+          nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') (code ++ c0)) := by
+        intro cR nvR nlR ipR hfin hres
+        simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hfin
+        rcases hfin with ⟨rfl, rfl, rfl, rfl⟩
+        exact ⟨hres.1, by omega, fun hcl =>
+          (((hres.2.2 hcl).pre (hcl.jcc _ _)).mono
+            fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
+            (ccmpPickArms_clean hcl hpk)⟩
+      cases wantTrue <;>
+        simp only [ite_true, Bool.false_eq_true, ite_false] at hr <;>
         · split at hr
-          · rename_i res heq
-            unfold ccmpTailJcc? at heq
-            split at heq
-            · obtain ⟨j', -, hmeq⟩ := Option.map_eq_some_iff.mp heq
-              rw [← hmeq] at hr
-              simp only [Except.ok.injEq, Prod.mk.injEq] at hr
-              rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-              exact ⟨Nat.le_refl _, by omega,
-                fun hcl => LabOk.clean ((ccmpPickArms_clean hcl hpk).append (hcl.jcc _ _))⟩
-            · cases heq
-          · cases hre : lowerExpr I h E fn eArm nv (nl + 1) ipRest st1 ft fwd fwdTgts with
-            | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
-            | ok pR =>
-              rcases pR with ⟨cR, nvR, nlR, ipR⟩
-              rw [hre] at hr
-              simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hr
-              rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-              have hres := lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre
-              exact ⟨hres.1, by omega, fun hcl =>
-                (((hres.2.2 hcl).pre (hcl.jcc _ _)).mono
-                  fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-                  (ccmpPickArms_clean hcl hpk)⟩
-      | false =>
-        simp only [Bool.false_eq_true, ite_false] at hr
-        split at hr
-        · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-          exact ⟨h1, by omega, fun hcl =>
-            ((h3 hcl).mono fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-              (ccmpPickArms_clean hcl hpk)⟩
-        · split at hr
-          · rename_i res heq
-            unfold ccmpTailJcc? at heq
-            split at heq
-            · obtain ⟨j', -, hmeq⟩ := Option.map_eq_some_iff.mp heq
-              rw [← hmeq] at hr
-              simp only [Except.ok.injEq, Prod.mk.injEq] at hr
-              rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-              exact ⟨Nat.le_refl _, by omega,
-                fun hcl => LabOk.clean ((ccmpPickArms_clean hcl hpk).append (hcl.jcc _ _))⟩
-            · cases heq
-          · cases hre : lowerExpr I h E fn t nv (nl + 1) ipRest st1 ft fwd fwdTgts with
-            | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
-            | ok pR =>
-              rcases pR with ⟨cR, nvR, nlR, ipR⟩
-              rw [hre] at hr
-              simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hr
-              rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-              have hres := lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre
-              exact ⟨hres.1, by omega, fun hcl =>
-                (((hres.2.2 hcl).pre (hcl.jcc _ _)).mono
-                  fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-                  (ccmpPickArms_clean hcl hpk)⟩
+          · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
+            exact ⟨h1, by omega, fun hcl =>
+              ((h3 hcl).mono fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
+                (ccmpPickArms_clean hcl hpk)⟩
+          · split at hr
+            · rename_i res heq
+              unfold ccmpTailJcc? at heq; split at heq
+              · obtain ⟨j', -, hmeq⟩ := Option.map_eq_some_iff.mp heq
+                rw [← hmeq] at hr; simp only [Except.ok.injEq, Prod.mk.injEq] at hr
+                rcases hr with ⟨rfl, rfl, rfl, rfl⟩
+                exact ⟨Nat.le_refl _, by omega,
+                  fun hcl => LabOk.clean ((ccmpPickArms_clean hcl hpk).append (hcl.jcc _ _))⟩
+              · cases heq
+            · first
+              | (cases hre : lowerExpr I h E fn eArm nv (nl + 1) ipRest st1 ft fwd fwdTgts
+                   with
+                 | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
+                 | ok pR =>
+                   rcases pR with ⟨cR, nvR, nlR, ipR⟩; rw [hre] at hr
+                   exact tailWrap hr (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre))
+              | (cases hre : lowerExpr I h E fn t nv (nl + 1) ipRest st1 ft fwd fwdTgts with
+                 | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
+                 | ok pR =>
+                   rcases pR with ⟨cR, nvR, nlR, ipR⟩; rw [hre] at hr
+                   exact tailWrap hr (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre))
   | .let_ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he

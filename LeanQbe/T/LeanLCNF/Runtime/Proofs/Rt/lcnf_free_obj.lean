@@ -10,6 +10,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.L1Helpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr
@@ -148,14 +149,19 @@ private theorem freeObjBody_split_large {o hdr : BitVec 64} {bytes : Nat} {m : M
         · rcases hm with ⟨w8, _, _, hm⟩; framecalc
         · rcases hm with ⟨_, hm⟩; framecalc
 
+private theorem bv64_shr3_eq {bytes : Nat} (hb : bytes < 2 ^ 64) :
+    BitVec.ofNat 64 bytes >>> (3 : BitVec 64) = BitVec.ofNat 64 (bytes / 8) := by
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+
 private theorem tag_bv_eq {hdr : BitVec 64} {n : Nat}
-    (ht : (hdr >>> 56).toNat = n) (hn : n < 2 ^ 64) : hdr >>> 56 = BitVec.ofNat 64 n :=
-  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]; exact ht)
+    (ht : (hdr >>> 56).toNat = n) (hn : n < 2 ^ 64) : hdr >>> 56 = BitVec.ofNat 64 n := by
+  bv_omega
 
 private theorem tag_ne_of_bv_eq {hdr : BitVec 64} {n : Nat}
     (hne : (hdr >>> 56).toNat ≠ n) (hn : n < 2 ^ 64)
-    (heq : hdr >>> 56 = BitVec.ofNat 64 n) : False :=
-  hne (by rw [heq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn])
+    (heq : hdr >>> 56 = BitVec.ofNat 64 n) : False := by
+  bv_omega
 
 private theorem free_sarray_szEq {hdr w16 : BitVec 64} {bytes : Nat}
     (hw : w16.toNat ≤ 268435455)
@@ -177,16 +183,10 @@ private theorem free_sarray_szEq {hdr w16 : BitVec 64} {bytes : Nat}
   simpa [hby] using
     bv64_align8_ofNat (n := 24 + (hdr >>> 48).toNat % 128 * w16.toNat) (by omega)
 
-private theorem free_mpz_szEq {w8 : BitVec 64} {bytes : Nat} (hlt : bytes < 2 ^ 64)
+private theorem free_mpz_szEq {w8 : BitVec 64} {bytes : Nat} (_hlt : bytes < 2 ^ 64)
     (hby : bytes = 16 + 8 * (w8 &&& 4294967295#64).toNat) :
     16#64 + 8#64 * (w8 &&& 4294967295#64) = BitVec.ofNat 64 bytes := by
-  apply BitVec.eq_of_toNat_eq
-  have hmask : (w8 &&& 4294967295#64).toNat = w8.toNat &&& 4294967295 := rfl
-  have h8m : (8 : Nat) % 2 ^ 64 = 8 := rfl
-  have h16m : (16 : Nat) % 2 ^ 64 = 16 := rfl
-  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, h8m, h16m, hmask,
-    Nat.mod_eq_of_lt hlt]
-  omega
+  bv_omega
 
 /-! ## 2. `lcnf_free_obj_wp` -/
 
@@ -254,13 +254,9 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
             have hidxNat : (BitVec.ofNat 64 bytes >>> 3).toNat = bytes / 8 :=
               bv64_shr3_toNat bytes hb
             have hclsBv : BitVec.ofNat 64 bytes >>> (OfNat.ofNat 3 : BitVec 64) =
-                BitVec.ofNat 64 (bytes / 8) := by
-              apply BitVec.eq_of_toNat_eq
-              simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+                BitVec.ofNat 64 (bytes / 8) := bv64_shr3_eq hb
             have hclsBvNat : BitVec.ofNat 64 bytes >>> (3 : Nat) =
-                BitVec.ofNat 64 (bytes / 8) := by
-              apply BitVec.eq_of_toNat_eq
-              simp [Nat.shiftRight_eq_div_pow]
+                BitVec.ofNat 64 (bytes / 8) := bv64_shr3_eq hb
             have hflLt : (BitVec.ofNat 64 (bytes / 8)).toNat < st.freeList.length := by
               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hlen
             have hgetOld : st.freeList.getD (bytes / 8) 0#64 = st.freeList[bytes / 8]'hlen := by
@@ -339,9 +335,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
               region (o + 8#64) 8 ⋆ region (o + 24#64) (bytes - 24) ⋆ R)) m :=
             sep_cast h1 (by ac_rfl)
           c0_hsteps_nogrp
-          · have hby24 : 24#64 + 8#64 * w16 = BitVec.ofNat 64 bytes := by
-              apply BitVec.eq_of_toNat_eq
-              simp [BitVec.toNat_add, BitVec.toNat_mul, hby]
+          · have hby24 : 24#64 + 8#64 * w16 = BitVec.ofNat 64 bytes := by bv_omega
             rw [hby24]; exact hJsw () _ hmKeep
           · exfalso; exact absurd (tag_bv_eq ht246 (by decide)) hc
         · c0_hsteps_nogrp
@@ -376,8 +370,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                       region (o + 8#64) 8 ⋆ region (o + 24#64) (bytes - 24) ⋆ R)) m :=
                     sep_cast h1 (by ac_rfl)
                   c0_hsteps_nogrp
-                  · rw [show 32#64 + w16 = BitVec.ofNat 64 (32 + w16.toNat) by
-                        apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add],
+                  · rw [show 32#64 + w16 = BitVec.ofNat 64 (32 + w16.toNat) by bv_omega,
                       show (18446744073709551608#64 : BitVec 64) = ~~~7#64 from by decide,
                       bv64_align8_ofNat (by omega), ← hby]
                     exact hJsw () _ hmKeep
@@ -410,8 +403,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                       c0_hsteps_nogrp
                       · exfalso; exact tag_ne_of_bv_eq ht250 (by decide) hc
                       · rw [show (hdr >>> 32 &&& 65535#64) = BitVec.ofNat 64 bytes by
-                          apply BitVec.eq_of_toNat_eq; unfold rtMaxObjBytes at hmax
-                          rw [hby, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]]
+                          unfold rtMaxObjBytes at hmax; bv_omega]
                         exact hJsw () _ hmKeep
 
 end

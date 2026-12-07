@@ -4,14 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbeTest.T.CertFlatDecodeFixture
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbeTest.T.CertFlatDecodeFixture
 meta import LeanQbe.T.MainHints
 
 /-!
@@ -37,32 +37,29 @@ open LeanQbe.T
 open LeanQbe.T.Amd64
 open LeanQbeTest.T.CertFlatDecodeFixture
 
+abbrev legSlice1Mod : Module :=
+  { fns := (fixSrcMod.optInlinePolicy fixPol).fns.take 2 }
+
+abbrev legSlice2Mod : Module :=
+  { fns := (fixSrcMod.optInlinePolicy fixPol).fns.drop 2 }
+
 /-- Submodule slice `[0, 2)` of `(compile := false)` `fixFns`. -/
 noncomputable abbrev slice1Mod : Module := { fns := fixFns.take 2 }
 
 /-- Submodule slice `[2, 6)` of `(compile := false)` `fixFns`. -/
 noncomputable abbrev slice2Mod : Module := { fns := fixFns.drop 2 }
 
-eval_prefix_ext! x64AllExtLegacy x64Target x64LegalTarget fixFns (flat := false)
-eval_prefix_ext! x64AllExtFlat x64Target x64LegalTarget fixFns (flat := true)
+linked_seg_cert! x64Cert1Legacy x64Target x64Layout x64LegalTarget x64LabelClean
+  legSlice1Mod (hints := live) (chunkSize := 1) (compileExt := true) (pruneExt := true)
+linked_seg_cert! x64Cert1Flat x64Target x64Layout x64LegalTarget x64LabelClean
+  slice1Mod (hints := live) (chunkSize := 1) (compileExt := true) (pruneExt := true)
 
-eval_prefix_ext! x64Slice2ExtLegacy x64Target x64LegalTarget (fixFns.take 2)
-  (pruneFor := slice2Mod.fns) (flat := false)
-eval_prefix_ext! x64Slice2ExtFlat x64Target x64LegalTarget (fixFns.take 2)
-  (pruneFor := slice2Mod.fns) (flat := true)
-
-#guard x64AllExtLegacy == x64AllExtFlat
-#guard x64Slice2ExtLegacy == x64Slice2ExtFlat
-
-compile_linked_chunks! x64Cert1Legacy x64Target x64Layout x64LegalTarget x64LabelClean
-  slice1Mod 1 (compileExt := true) (pruneExt := true) (flat := false)
-compile_linked_chunks! x64Cert1Flat x64Target x64Layout x64LegalTarget x64LabelClean
-  slice1Mod 1 (compileExt := true) (pruneExt := true) (flat := true)
-
-compile_linked_chunks! x64Cert2Legacy x64Target x64Layout x64LegalTarget x64LabelClean
-  slice2Mod 1 (ext := x64Slice2ExtLegacy) (compileExt := true) (pruneExt := true) (flat := false)
-compile_linked_chunks! x64Cert2Flat x64Target x64Layout x64LegalTarget x64LabelClean
-  slice2Mod 1 (ext := x64Slice2ExtFlat) (compileExt := true) (pruneExt := true) (flat := true)
+linked_seg_cert! x64Cert2Legacy x64Target x64Layout x64LegalTarget x64LabelClean
+  legSlice2Mod (hints := live) (ext := x64Cert1Legacy.exportedExt) (chunkSize := 1)
+  (compileExt := true) (pruneExt := true)
+linked_seg_cert! x64Cert2Flat x64Target x64Layout x64LegalTarget x64LabelClean
+  slice2Mod (hints := live) (ext := x64Cert1Flat.exportedExt) (chunkSize := 1)
+  (compileExt := true) (pruneExt := true)
 
 #guard x64Cert1Legacy.exportedExt == x64Cert1Flat.exportedExt
 #guard x64Cert2Legacy.exportedExt == x64Cert2Flat.exportedExt
@@ -121,23 +118,20 @@ private def checkCertPair (legacyPfx flatPfx : Name) (nChunks : Nat) : MetaM Uni
   checkCertPair ``x64Cert1Legacy ``x64Cert1Flat 2
   checkCertPair ``x64Cert2Legacy ``x64Cert2Flat 4
 
-#eval show TermElabM Unit from do
-  -- Trap T5: `(flat := true)` must fail loudly on unmaterialized `fixSrcMod`.
-  let opts : CertOptions := { flatT? := some (← `(true)) }
+#eval show CommandElabM Unit from do
+  -- Trap T5: `(staged := true)` must fail loudly on unmaterialized `fixSrcMod`.
+  let st ← get
+  modify fun s => { s with messages := {} }
   let failed ← try
-    let _ ← elabAndEvalChunks (← `(x64Target)) (← `(x64Layout)) (← `(x64LegalTarget))
-      (← `(x64LabelClean)) (← `(fixSrcMod)) 1 opts
-    pure false
+    elabCommand <| ← `(command|
+      open scoped LeanQbe.T in
+      linked_seg_cert! trapDummy x64Target x64Layout x64LegalTarget x64LabelClean
+        fixSrcMod (hints := live) (staged := true))
+    pure (← get).messages.hasErrors
   catch _ => pure true
+  set st
   if !failed then
-    throwError "expected (flat := true) on unmaterialized fixSrcMod to throw"
-  let pOpts : PrefixExtOptions := { flatT? := some (← `(true)) }
-  let pFailed ← try
-    let _ ← elabAndEvalPrefixExt (← `(x64Target)) (← `(x64LegalTarget)) (← `(fixSrcMod.fns)) pOpts
-    pure false
-  catch _ => pure true
-  if !pFailed then
-    throwError "expected eval_prefix_ext! (flat := true) on unmaterialized fixSrcMod.fns to throw"
+    throwError "expected (staged := true) on unmaterialized fixSrcMod to throw"
 
 end
 

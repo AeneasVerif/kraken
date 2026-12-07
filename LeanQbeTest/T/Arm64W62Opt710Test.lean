@@ -280,6 +280,51 @@ meta def hotWins (nm : Sym) : Bool :=
 -- `OPT-14` tight duplicates 1-insn `.jnz` loop latches in `plain_sweep` (`613` insns).
 #guard (hotPair "plain_sweep").1 <= 613
 
+/-! ## 8b. Arm64 `MADD` / `MSUB` Fusion (`armMulAdd`) & Cross-Reg `UXTB` Elision -/
+
+meta def isMaddAccDir : Directive → Bool
+  | .instr ⟨_, .MADD _ _ _ (.low (.reg _) _)⟩ => true
+  | _ => false
+
+meta def isMsubDir : Directive → Bool
+  | .instr ⟨_, .MSUB _ _ _ _⟩ => true
+  | _ => false
+
+def madd32Fn : Fn :=
+  ⟨"madd32", [(.bits 32), (.bits 32), (.bits 32)], [(.bits 32)], fun _ _ (a, b, c, ()) =>
+    .let_ (op2 (.mul (.bits 32)) (.var a) (.var b)) fun (p, ()) =>
+    .let_ (op2 (.add (.bits 32)) (.var p) (.var c)) fun (r, ()) =>
+    .ret (.var r, ())⟩
+
+def madd64Fn : Fn :=
+  ⟨"madd64", [i64, i64, i64], [i64], fun _ _ (a, b, c, ()) =>
+    .let_ (op2 (.mul i64) (.var a) (.var b)) fun (p, ()) =>
+    .let_ (op2 (.add i64) (.var c) (.var p)) fun (r, ()) =>
+    .ret (.var r, ())⟩
+
+def msub64Fn : Fn :=
+  ⟨"msub64", [i64, i64, i64], [i64], fun _ _ (a, b, c, ()) =>
+    .let_ (op2 (.mul i64) (.var a) (.var b)) fun (p, ()) =>
+    .let_ (op2 (.sub i64) (.var c) (.var p)) fun (r, ()) =>
+    .ret (.var r, ())⟩
+
+def crossRegZext8ArmFn : Fn :=
+  ⟨"cross_reg_zext8_arm", [i64, i64], [(.bits 32)], fun _ _ (p, q, ()) =>
+    .load (.bits 8) (.var p) fun b =>
+    .let_ (op1 (.zext 8 32) (.var b)) fun (z, ()) =>
+    .store (.var b) (.var q) <|
+    .let_ (op2 (.add (.bits 32)) (.var z) (.imm 1#32)) fun (r, ()) =>
+    .ret (.var r, ())⟩
+
+#guard armChk [madd32Fn, madd64Fn, msub64Fn, crossRegZext8ArmFn]
+#guard countDirs isMaddAccDir (armCode [madd32Fn]) == 1 &&
+  countDirs isMulDir (armCode [madd32Fn]) == 0
+#guard countDirs isMaddAccDir (armCode [madd64Fn]) == 1 &&
+  countDirs isMulDir (armCode [madd64Fn]) == 0
+#guard countDirs isMsubDir (armCode [msub64Fn]) == 1 &&
+  countDirs isMulDir (armCode [msub64Fn]) == 0
+#guard countDirs isUbfmZext8Dir (armCode [crossRegZext8ArmFn]) == 0
+
 /-! ## 9. Axiom Audit (`std3` only) -/
 
 #print axioms LeanQbe.T.Arm64.armTarget

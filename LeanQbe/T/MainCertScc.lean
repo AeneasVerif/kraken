@@ -3,14 +3,9 @@ module
 public import LeanQbe.T.MainLinkScc
 public import LeanQbe.T.MainCertCore
 public import LeanQbe.T.MainCertProof
-public import LeanQbe.T.MainCertElab
-public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Scc
-import LeanQbe.T.MainFlatLemmas
-import LeanQbe.T.RegaFlatLemmas
 public meta import Lean
 public meta import LeanQbe.T.MainCertMeta
-public meta import LeanQbe.T.MainCertFlatElab
 public meta import LeanQbe.T.LinkBudgetCore
 public meta import LeanQbe.T.Scc
 
@@ -18,7 +13,7 @@ public meta import LeanQbe.T.Scc
 # Mixed Acyclic + Cyclic Budget-SCC Compilation Certificates (`MainCertScc`)
 
 Noncomputable-by-default certificate layer over `MainLinkScc`, `MainCertCore`, `MainCertProof`,
-and `MainCertElab`:
+and `MainCertMeta`:
 * `LinkedCertScc`: closed whole-module certificate mixing `.acyc` and `.recBudgetSCC`.
 * `compile_linked_budget_scc!`: parallel sub-chunked kernel checking.
 -/
@@ -118,121 +113,6 @@ theorem supportsAll_of_compileModuleBudgetRecAuxSupp {I : Isa} {lt : LegalTarget
     ∀ bfn ∈ bfs, (bfn.toFn.earlyOpt).body.supportsSource lt = true :=
   (budgetRecAuxSupp_spec h).2
 
-/-- First-order `TFlatFn` bundle mirroring `BudgetFn` without PHOAS closures. -/
-structure FlatBudgetFn where
-  toFlat : TFlatFn
-  maxFrame : Nat
-  minEntry : Nat := maxFrame
-
-/-- Denotes a `FlatBudgetFn` back to a PHOAS `BudgetFn` (`toFlat.toFn`). -/
-@[expose] def FlatBudgetFn.toBudgetFn (b : FlatBudgetFn) : BudgetFn :=
-  ⟨b.toFlat.toFn, b.maxFrame, b.minEntry⟩
-
-/-- First-order mirror of `compileModuleBudgetRecAuxSupp` executing `MainFlat` passes. -/
-@[expose] def compileModuleBudgetRecAuxFlat (I : Isa) (lt : LegalTarget) (raBytes : Nat)
-    (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat))
-    (exits : List Sym) (nX : Nat) :
-    List FlatBudgetFn → List I.Hints → Except String (List I.Directive)
-  | [], [] => .ok []
-  | bf :: bfs, h :: hs =>
-    let f := bf.toFlat
-    if !f.wfCheck then .error s!"{f.name}: wfCheck failed"
-    else
-      let ef := earlyOptFlat f
-      if ef.supportsSource lt then
-        let mf := midStageFlat lt ef
-        let ext := TFlat.ext mf.body
-        let fakeBfn : BudgetFn :=
-          { toFn := ⟨f.name, [], [], fun _ _ _ => .hlt⟩
-            maxFrame := bf.maxFrame
-            minEntry := bf.minEntry }
-        match Rega.lowerFlatFn I h ext mf,
-              checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX h ext fakeBfn with
-        | .ok c, true =>
-          match compileModuleBudgetRecAuxFlat I lt raBytes recSigs extCallees exits nX bfs hs with
-          | .ok cs => .ok (I.postPair c ++ cs) | .error e => .error e
-        | .error e, _ => .error s!"{f.name}: {e}"
-        | _, false => .error s!"{f.name}: budget check failed"
-      else .error s!"{f.name}: unsupported source op for target"
-  | _, _ => .error "compileModuleBudgetRec: fn/hints length mismatch"
-
-section FlatBridge
-attribute [local irreducible] earlyOptFlat midStageFlat
-
-private theorem compileModuleBudgetRecAuxSupp_of_flat (I : Isa) (lt : LegalTarget)
-    (raBytes : Nat) (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat))
-    (exits : List Sym) (nX : Nat) :
-    ∀ (fbfs : List FlatBudgetFn) (hs : List I.Hints) (code : List I.Directive),
-      compileModuleBudgetRecAuxFlat I lt raBytes recSigs extCallees exits nX fbfs hs =
-        .ok code →
-      compileModuleBudgetRecAuxSupp I lt raBytes recSigs extCallees exits nX
-        (fbfs.map FlatBudgetFn.toBudgetFn) hs = .ok code
-  | [], [], _, h => h
-  | [], _ :: _, _, h | _ :: _, [], _, h => by
-      dsimp only [compileModuleBudgetRecAuxFlat] at h; cases h
-  | bf :: fbfs, h :: hs, code, hok => by
-      dsimp only [compileModuleBudgetRecAuxFlat] at hok
-      cases hwf : bf.toFlat.wfCheck
-      · simp only [hwf, Bool.not_false, ↓reduceIte] at hok; cases hok
-      · simp only [hwf, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hok
-        have heowf := earlyOptFlat_wfCheck bf.toFlat hwf
-        have heoto := earlyOptFlat_toFn bf.toFlat hwf
-        have hsupp_eq : (bf.toFlat.toFn.earlyOpt).body.supportsSource lt =
-            (earlyOptFlat bf.toFlat).supportsSource lt := by
-          rw [← heoto]; exact TFlatFn.supportsSource_eq lt (earlyOptFlat bf.toFlat) heowf
-        cases hsup : (earlyOptFlat bf.toFlat).supportsSource lt
-        · simp only [hsup, Bool.false_eq_true, ↓reduceIte] at hok; cases hok
-        · simp only [hsup, ↓reduceIte] at hok
-          have hmwf := midStageFlat_wfCheck lt (earlyOptFlat bf.toFlat) heowf
-          have hmto := midStageFlat_toFn lt (earlyOptFlat bf.toFlat) heowf
-          let ef := earlyOptFlat bf.toFlat
-          let mf := midStageFlat lt ef
-          have hext : TFlat.ext mf.body = Fn.ext (Fn.midFromEarly lt bf.toFlat.toFn.earlyOpt) := by
-            rw [TFlat.ext_eq_fn_ext mf hmwf, hmto, heoto]
-          have hlow : Rega.lowerFlatFn I h (TFlat.ext mf.body) mf =
-              Rega.lowerFn I h (Fn.ext (Fn.midFromEarly lt bf.toFlat.toFn.earlyOpt))
-                (Fn.midFromEarly lt bf.toFlat.toFn.earlyOpt) := by
-            rw [hext]
-            have h1 := Rega.lowerFlatFn_eq_lowerFn I h
-              (Fn.ext (Fn.midFromEarly lt bf.toFlat.toFn.earlyOpt)) mf hmwf
-            rwa [hmto, heoto] at h1
-          have hchk : checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX h
-                (TFlat.ext mf.body) ⟨⟨bf.toFlat.name, [], [], fun _ _ _ => .hlt⟩,
-                  bf.maxFrame, bf.minEntry⟩ =
-              checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX h
-                (Fn.ext (Fn.midFromEarly lt bf.toFlat.toFn.earlyOpt))
-                { toFn := bf.toFlat.toFn, maxFrame := bf.maxFrame, minEntry := bf.minEntry } := by
-            rw [← hext]; rfl
-          dsimp only [List.map, compileModuleBudgetRecAuxSupp]
-          simp only [FlatBudgetFn.toBudgetFn, hsupp_eq, hsup, ↓reduceIte]
-          rw [← hlow, ← hchk]
-          split at hok
-          · rename_i c _ hlowOk hcbOk
-            split at hok
-            · rename_i cs hrest
-              rw [hlowOk, hcbOk]
-              dsimp only
-              have ih := compileModuleBudgetRecAuxSupp_of_flat I lt raBytes recSigs extCallees
-                exits nX fbfs hs cs hrest
-              rw [ih]; exact hok
-            · simp at hok
-          · cases hok
-          · cases hok
-
-theorem compileModuleBudgetRecAuxSupp_of_flat_eq {I : Isa} {lt : LegalTarget} {raBytes : Nat}
-    {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
-    {bfs : List BudgetFn} {fbfs : List FlatBudgetFn} {hs : List I.Hints}
-    {code : List I.Directive}
-    (hbfs : bfs = fbfs.map FlatBudgetFn.toBudgetFn)
-    (hok : compileModuleBudgetRecAuxFlat I lt raBytes recSigs extCallees exits nX fbfs hs =
-      .ok code) :
-    compileModuleBudgetRecAuxSupp I lt raBytes recSigs extCallees exits nX bfs hs = .ok code := by
-  subst hbfs
-  exact compileModuleBudgetRecAuxSupp_of_flat I lt raBytes recSigs extCallees exits nX
-    fbfs hs code hok
-
-end FlatBridge
-
 /-- Accumulated signature list produced by threading `checkChunksCalls` across `chunks`. -/
 @[expose] def sccChunksSigAcc {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat} :
     List SigEntry → List (Chunk T lt exits nX) → List SigEntry
@@ -285,6 +165,587 @@ theorem checkLinkSccList_map_acyc {T : Target} (L : TargetLayout T) {lt : LegalT
   rw [chunksFns_map_acyc, chunksCode_map_acyc, checkChunksExt_map_acyc]
   simp only [Bool.and_eq_true, and_assoc] at h ⊢
   exact ⟨h.1, hdisj, h.2⟩
+
+/-! ## 1b. Zero-Recompilation `weakenNoExit` / `weakenExits` Helpers -/
+
+private theorem checkAndBoundBudgetRecExt_of_exits_nil (I : Isa) (raBytes : Nat)
+    (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat)) (nX : Nat)
+    (h : I.Hints) (ext : Rega.Ext) (bfn : BudgetFn)
+    (hc : checkAndBoundBudgetRecExt I raBytes recSigs extCallees [] nX h ext bfn = true)
+    (exits' : List Sym) (nX' : Nat) :
+    checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits' nX' h ext bfn = true := by
+  unfold checkAndBoundBudgetRecExt at hc ⊢
+  simp only [Bool.and_eq_true] at hc ⊢
+  have hEmpty : ext.exits = [] := by
+    cases hex : ext.exits with
+    | nil => rfl
+    | cons g _ =>
+      have h1 := hc.1.2
+      simp [hex] at h1
+  simp only [hEmpty, List.all_nil, List.isEmpty_nil, Bool.true_or, and_true] at hc ⊢
+  exact hc
+
+private theorem checkAndBoundBudgetRecExt_mono_exits (I : Isa) (raBytes : Nat)
+    (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat)) (exits exits' : List Sym)
+    (nX : Nat) (h : I.Hints) (ext : Rega.Ext) (bfn : BudgetFn)
+    (hsub : ∀ s ∈ exits, s ∈ exits')
+    (hc : checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX h ext bfn = true) :
+    checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits' nX h ext bfn = true := by
+  unfold checkAndBoundBudgetRecExt at hc ⊢
+  simp only [Bool.and_eq_true, List.all_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hc ⊢
+  exact ⟨⟨⟨hc.1.1.1, hc.1.1.2⟩, fun g hg => hsub g (hc.1.2 g hg)⟩, hc.2⟩
+
+private theorem compileModuleBudgetRecAux_of_exits_nil (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat)) (nX : Nat) :
+    ∀ (bfs : List BudgetFn) (hints : List I.Hints) (code : List I.Directive),
+      compileModuleBudgetRecAux I lt raBytes recSigs extCallees [] nX bfs hints = .ok code →
+      ∀ (exits' : List Sym) (nX' : Nat),
+        compileModuleBudgetRecAux I lt raBytes recSigs extCallees exits' nX'
+          bfs hints = .ok code := by
+  intro bfs hints code h exits' nX'
+  induction bfs generalizing hints code with
+  | nil =>
+    cases hints with
+    | nil => simpa [compileModuleBudgetRecAux] using h
+    | cons _ _ => simp [compileModuleBudgetRecAux] at h
+  | cons bfn bfs ih =>
+    cases hints with
+    | nil => simp [compileModuleBudgetRecAux] at h
+    | cons h0 hs =>
+      dsimp only [compileModuleBudgetRecAux] at h ⊢
+      cases hlow : Rega.lowerFn I h0 (bfn.toFn.mid lt).ext (bfn.toFn.mid lt) with
+      | error e => simp [hlow] at h
+      | ok c =>
+        cases hcb : checkAndBoundBudgetRecExt I raBytes recSigs extCallees [] nX h0
+            (bfn.toFn.mid lt).ext bfn with
+        | false => simp [hlow, hcb] at h
+        | true =>
+          have hcb' := checkAndBoundBudgetRecExt_of_exits_nil I raBytes recSigs extCallees nX h0
+            (bfn.toFn.mid lt).ext bfn hcb exits' nX'
+          simp only [hlow, hcb] at h
+          simp only [hcb']
+          cases hrest : compileModuleBudgetRecAux I lt raBytes recSigs extCallees [] nX bfs hs with
+          | error e => simp [hrest] at h
+          | ok cs =>
+            simp only [hrest] at h
+            rw [ih hs cs hrest]
+            exact h
+
+private theorem compileModuleBudgetRecAux_mono_exits (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat)) (exits exits' : List Sym)
+    (nX : Nat) (hsub : ∀ s ∈ exits, s ∈ exits') :
+    ∀ (bfs : List BudgetFn) (hints : List I.Hints) (code : List I.Directive),
+      compileModuleBudgetRecAux I lt raBytes recSigs extCallees exits nX bfs hints = .ok code →
+      compileModuleBudgetRecAux I lt raBytes recSigs extCallees exits' nX bfs hints = .ok code := by
+  intro bfs hints code h
+  induction bfs generalizing hints code with
+  | nil =>
+    cases hints with
+    | nil => simpa [compileModuleBudgetRecAux] using h
+    | cons _ _ => simp [compileModuleBudgetRecAux] at h
+  | cons bfn bfs ih =>
+    cases hints with
+    | nil => simp [compileModuleBudgetRecAux] at h
+    | cons h0 hs =>
+      dsimp only [compileModuleBudgetRecAux] at h ⊢
+      cases hlow : Rega.lowerFn I h0 (bfn.toFn.mid lt).ext (bfn.toFn.mid lt) with
+      | error e => simp [hlow] at h
+      | ok c =>
+        cases hcb : checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX h0
+            (bfn.toFn.mid lt).ext bfn with
+        | false => simp [hlow, hcb] at h
+        | true =>
+          have hcb' := checkAndBoundBudgetRecExt_mono_exits I raBytes recSigs extCallees exits
+            exits' nX h0 (bfn.toFn.mid lt).ext bfn hsub hcb
+          simp only [hlow, hcb] at h
+          simp only [hcb']
+          cases hrest : compileModuleBudgetRecAux I lt raBytes recSigs
+              extCallees exits nX bfs hs with
+          | error e => simp [hrest] at h
+          | ok cs =>
+            simp only [hrest] at h
+            rw [ih hs cs hrest]
+            exact h
+
+theorem compileModuleBudgetRec_of_exits_nil (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (nX maxBound : Nat)
+    (bfs : List BudgetFn) (hints : List I.Hints) (exportBounds : List (Sym × Nat))
+    (code : List I.Directive)
+    (h : compileModuleBudgetRec I lt raBytes extCallees [] nX maxBound bfs hints exportBounds =
+      .ok code)
+    (exits' : List Sym) (nX' : Nat) :
+    compileModuleBudgetRec I lt raBytes extCallees exits' nX' maxBound bfs hints exportBounds =
+      .ok code := by
+  unfold compileModuleBudgetRec at h ⊢
+  dsimp only at h ⊢
+  split at h <;> rename_i hcol
+  · simp at h
+  · split at h <;> rename_i hstk
+    · simp at h
+    · simp only [hcol, Bool.false_eq_true, ↓reduceIte, hstk]
+      exact compileModuleBudgetRecAux_of_exits_nil I lt raBytes _ extCallees nX bfs hints code h
+        exits' nX'
+
+theorem compileModuleBudgetRec_mono_exits (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (exits exits' : List Sym) (nX maxBound : Nat)
+    (hsub : ∀ s ∈ exits, s ∈ exits')
+    (bfs : List BudgetFn) (hints : List I.Hints) (exportBounds : List (Sym × Nat))
+    (code : List I.Directive)
+    (h : compileModuleBudgetRec I lt raBytes extCallees exits nX maxBound bfs hints exportBounds =
+      .ok code) :
+    compileModuleBudgetRec I lt raBytes extCallees exits' nX maxBound bfs hints exportBounds =
+      .ok code := by
+  unfold compileModuleBudgetRec at h ⊢
+  dsimp only at h ⊢
+  split at h <;> rename_i hcol
+  · simp at h
+  · split at h <;> rename_i hstk
+    · simp at h
+    · simp only [hcol, Bool.false_eq_true, ↓reduceIte, hstk]
+      exact compileModuleBudgetRecAux_mono_exits I lt raBytes _ extCallees exits exits' nX hsub
+        bfs hints code h
+
+mutual
+private theorem exprCheckCallsOk_of_exits_nil {allowed : List SigEntry} {exits' : List Sym}
+    {rs : List Ty} :
+    ∀ (e : Expr (fun _ => Unit) (fun _ => Unit) rs),
+      e.checkCallsOk allowed [] = true → e.checkCallsOk allowed exits' = true
+  | .let_ _ k, h => exprCheckCallsOk_of_exits_nil (k (Tup.units _)) h
+  | .load _ _ k, h => exprCheckCallsOk_of_exits_nil (k ()) h
+  | .store _ _ k, h => exprCheckCallsOk_of_exits_nil k h
+  | .call _ _ k, h => by
+    simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, exprCheckCallsOk_of_exits_nil (k (Tup.units _)) h.2⟩
+  | .jnz _ t e, h => by
+    simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨exprCheckCallsOk_of_exits_nil t h.1, exprCheckCallsOk_of_exits_nil e h.2⟩
+  | .jump _ _, h | .ret _, h | .hlt, h => h
+  | .exit _ _, h => by simp [Expr.checkCallsOk] at h
+  | .group (sig := sig) bodies k, h => by
+    simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨blocksCheckCallsOk_of_exits_nil (bodies (Tup.units sig)) h.1,
+      exprCheckCallsOk_of_exits_nil (k (Tup.units sig)) h.2⟩
+
+private theorem blocksCheckCallsOk_of_exits_nil {allowed : List SigEntry} {exits' : List Sym}
+    {rs : List Ty} :
+    ∀ {sig : List (List Ty)} (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig),
+      bs.checkCallsOk allowed [] = true → bs.checkCallsOk allowed exits' = true
+  | _, .nil, h => h
+  | _, .cons b bs, h => by
+    simp only [Blocks.checkCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨exprCheckCallsOk_of_exits_nil (b (Tup.units _)) h.1,
+      blocksCheckCallsOk_of_exits_nil bs h.2⟩
+end
+
+mutual
+private theorem exprCheckCallsOk_mono_exits {allowed : List SigEntry} {exits exits' : List Sym}
+    (hsub : ∀ s ∈ exits, s ∈ exits') {rs : List Ty} :
+    ∀ (e : Expr (fun _ => Unit) (fun _ => Unit) rs),
+      e.checkCallsOk allowed exits = true → e.checkCallsOk allowed exits' = true
+  | .let_ _ k, h => exprCheckCallsOk_mono_exits hsub (k (Tup.units _)) h
+  | .load _ _ k, h => exprCheckCallsOk_mono_exits hsub (k ()) h
+  | .store _ _ k, h => exprCheckCallsOk_mono_exits hsub k h
+  | .call _ _ k, h => by
+    simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, exprCheckCallsOk_mono_exits hsub (k (Tup.units _)) h.2⟩
+  | .jnz _ t e, h => by
+    simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨exprCheckCallsOk_mono_exits hsub t h.1, exprCheckCallsOk_mono_exits hsub e h.2⟩
+  | .jump _ _, h | .ret _, h | .hlt, h => h
+  | .exit f _, h => by
+    simp only [Expr.checkCallsOk, List.any_eq_true, beq_iff_eq] at h ⊢
+    obtain ⟨s, hs, rfl⟩ := h
+    exact ⟨f, hsub f hs, rfl⟩
+  | .group (sig := sig) bodies k, h => by
+    simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨blocksCheckCallsOk_mono_exits hsub (bodies (Tup.units sig)) h.1,
+      exprCheckCallsOk_mono_exits hsub (k (Tup.units sig)) h.2⟩
+
+private theorem blocksCheckCallsOk_mono_exits {allowed : List SigEntry} {exits exits' : List Sym}
+    (hsub : ∀ s ∈ exits, s ∈ exits') {rs : List Ty} :
+    ∀ {sig : List (List Ty)} (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig),
+      bs.checkCallsOk allowed exits = true → bs.checkCallsOk allowed exits' = true
+  | _, .nil, h => h
+  | _, .cons b bs, h => by
+    simp only [Blocks.checkCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨exprCheckCallsOk_mono_exits hsub (b (Tup.units _)) h.1,
+      blocksCheckCallsOk_mono_exits hsub bs h.2⟩
+end
+
+private theorem checkFnsCallsOk_of_exits_nil (exits' : List Sym) (extSigs : List SigEntry) :
+    ∀ (allowed : List SigEntry) (fns : List Fn),
+      Module.checkFnsCallsOk [] extSigs allowed fns = true →
+      Module.checkFnsCallsOk exits' extSigs allowed fns = true
+  | _, [], h => h
+  | allowed, fn :: rest, h => by
+    simp only [Module.checkFnsCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨exprCheckCallsOk_of_exits_nil _ h.1,
+      checkFnsCallsOk_of_exits_nil exits' extSigs (allowed ++ [fn.sig]) rest h.2⟩
+
+private theorem checkFnsCallsOk_mono_exits {exits exits' : List Sym}
+    (hsub : ∀ s ∈ exits, s ∈ exits') (extSigs : List SigEntry) :
+    ∀ (allowed : List SigEntry) (fns : List Fn),
+      Module.checkFnsCallsOk exits extSigs allowed fns = true →
+      Module.checkFnsCallsOk exits' extSigs allowed fns = true
+  | _, [], h => h
+  | allowed, fn :: rest, h => by
+    simp only [Module.checkFnsCallsOk, Bool.and_eq_true] at h ⊢
+    exact ⟨exprCheckCallsOk_mono_exits hsub _ h.1,
+      checkFnsCallsOk_mono_exits hsub extSigs (allowed ++ [fn.sig]) rest h.2⟩
+
+@[expose] def checkWeakenSccChunk {T : Target} {lt : LegalTarget} {exits : List Sym}
+    {nX : Nat} (L : TargetLayout T) (exits' : List Sym) (c : Chunk T lt exits nX) : Bool :=
+  L.progSmall (c.code ++ exits'.map T.frame.label) &&
+  (c.fns.map Fn.name ++ exits').Nodup &&
+  (c.fns.map Fn.name ++ exits').all fnNameOk
+
+@[expose] def checkWeakenSccChunks {T : Target} {lt : LegalTarget} {exits : List Sym}
+    {nX : Nat} (L : TargetLayout T) (exits' : List Sym)
+    (chunks : List (Chunk T lt exits nX)) : Bool :=
+  chunks.all (checkWeakenSccChunk L exits')
+
+theorem checkWeakenSccChunk_parts {T : Target} {lt : LegalTarget} {exits : List Sym}
+    {nX : Nat} {L : TargetLayout T} {exits' : List Sym} {c : Chunk T lt exits nX}
+    (h : checkWeakenSccChunk L exits' c = true) :
+    L.progSmall (c.code ++ exits'.map T.frame.label) = true ∧
+      (c.fns.map Fn.name ++ exits').Nodup ∧
+      (c.fns.map Fn.name ++ exits').all fnNameOk = true := by
+  simp only [checkWeakenSccChunk, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
+
+/-- Lift a zero-exit `CompiledBudgetRec` to arbitrary `(exits', nX')` in `O(1)` time with zero
+recompilation, preserving `code` and `bounds` definitionally. -/
+@[expose] noncomputable def CompiledBudgetRec.weakenNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget}
+    {extCallees : List (SigEntry × Nat)} {nX maxBound : Nat} {bfs : List BudgetFn}
+    {hints : List T.toIsa.Hints} {exportBounds : List (Sym × Nat)}
+    (c : CompiledBudgetRec T lt extCallees [] nX bfs hints maxBound exportBounds)
+    (exits' : List Sym) (nX' : Nat)
+    (hsmall : L.progSmall (c.code ++ exits'.map T.frame.label) = true)
+    (hnodup : (bfs.map (fun b => b.toFn.name) ++ exits').Nodup)
+    (hok : (bfs.map (fun b => b.toFn.name) ++ exits').all fnNameOk = true) :
+    CompiledBudgetRec T lt extCallees exits' nX' bfs hints maxBound exportBounds :=
+  let hcm' :
+      compileModuleBudgetRec T.toIsa lt T.frame.raBytes extCallees exits' nX' maxBound
+        bfs hints exportBounds = .ok c.code :=
+    compileModuleBudgetRec_of_exits_nil T.toIsa lt T.frame.raBytes extCallees nX maxBound
+      bfs hints exportBounds c.code c.compileModuleBudgetRec_eq exits' nX'
+  { code := c.code
+    compileModuleBudgetRec_eq := hcm'
+    compile_eq := c.compile_eq
+    maxBound_le := c.maxBound_le
+    total_ra_le := c.total_ra_le
+    exportBounds_le := c.exportBounds_le
+    host := L.layoutOf (c.code ++ exits'.map T.frame.label) hsmall
+    prog_host := L.prog_layoutOf (c.code ++ exits'.map T.frame.label) hsmall
+    labelsUnique := by
+      intro i j l hi hj
+      rw [L.prog_layoutOf (c.code ++ exits'.map T.frame.label) hsmall] at hi hj
+      exact compileModuleBudgetRec_labelsUnique hcl hcm' hnodup hok i j l hi hj }
+
+/-- Lift an existing `CompiledBudgetRec` along `exits ⊆ exits'` at fixed `nX` in `O(1)` time with
+zero recompilation. -/
+@[expose] noncomputable def CompiledBudgetRec.weakenExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget}
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
+    {bfs : List BudgetFn} {hints : List T.toIsa.Hints} {exportBounds : List (Sym × Nat)}
+    (c : CompiledBudgetRec T lt extCallees exits nX bfs hints maxBound exportBounds)
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits')
+    (hsmall : L.progSmall (c.code ++ exits'.map T.frame.label) = true)
+    (hnodup : (bfs.map (fun b => b.toFn.name) ++ exits').Nodup)
+    (hok : (bfs.map (fun b => b.toFn.name) ++ exits').all fnNameOk = true) :
+    CompiledBudgetRec T lt extCallees exits' nX bfs hints maxBound exportBounds :=
+  let hcm' :
+      compileModuleBudgetRec T.toIsa lt T.frame.raBytes extCallees exits' nX maxBound
+        bfs hints exportBounds = .ok c.code :=
+    compileModuleBudgetRec_mono_exits T.toIsa lt T.frame.raBytes extCallees exits exits' nX
+      maxBound hsub bfs hints exportBounds c.code c.compileModuleBudgetRec_eq
+  { code := c.code
+    compileModuleBudgetRec_eq := hcm'
+    compile_eq := c.compile_eq
+    maxBound_le := c.maxBound_le
+    total_ra_le := c.total_ra_le
+    exportBounds_le := c.exportBounds_le
+    host := L.layoutOf (c.code ++ exits'.map T.frame.label) hsmall
+    prog_host := L.prog_layoutOf (c.code ++ exits'.map T.frame.label) hsmall
+    labelsUnique := by
+      intro i j l hi hj
+      rw [L.prog_layoutOf (c.code ++ exits'.map T.frame.label) hsmall] at hi hj
+      exact compileModuleBudgetRec_labelsUnique hcl hcm' hnodup hok i j l hi hj }
+
+@[expose] noncomputable def Chunk.weakenNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) :
+    (c : Chunk T lt [] nX) → checkWeakenSccChunk L exits' c = true → Chunk T lt exits' nX'
+  | .acyc cc, hchk =>
+    have hcc : checkWeakenExitsChunk L exits' cc = true := hchk
+    .acyc (cc.weakenNoExit L hcl exits' nX' hcc)
+  | .recBudgetSCC ext bfs hints maxB expB cbr, hchk =>
+    have hp := checkWeakenSccChunk_parts hchk
+    .recBudgetSCC ext bfs hints maxB expB
+      (cbr.weakenNoExit L hcl exits' nX' hp.1
+        (by simpa [Chunk.fns, List.map_map, Function.comp_def] using hp.2.1)
+        (by simpa [Chunk.fns, List.map_map, Function.comp_def] using hp.2.2))
+
+@[expose] noncomputable def Chunk.weakenExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') :
+    (c : Chunk T lt exits nX) → checkWeakenSccChunk L exits' c = true → Chunk T lt exits' nX
+  | .acyc cc, hchk =>
+    have hcc : checkWeakenExitsChunk L exits' cc = true := hchk
+    .acyc (cc.weakenExits L hcl exits' hsub hcc)
+  | .recBudgetSCC ext bfs hints maxB expB cbr, hchk =>
+    have hp := checkWeakenSccChunk_parts hchk
+    .recBudgetSCC ext bfs hints maxB expB
+      (cbr.weakenExits L hcl exits' hsub hp.1
+        (by simpa [Chunk.fns, List.map_map, Function.comp_def] using hp.2.1)
+        (by simpa [Chunk.fns, List.map_map, Function.comp_def] using hp.2.2))
+
+@[expose] noncomputable def weakenSccChunksNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) :
+    (chunks : List (Chunk T lt [] nX)) →
+    checkWeakenSccChunks L exits' chunks = true →
+    List (Chunk T lt exits' nX')
+  | [], _ => []
+  | c :: rest, h =>
+    have hc : checkWeakenSccChunk L exits' c = true := (Bool.and_eq_true _ _ |>.mp h).1
+    have hr : checkWeakenSccChunks L exits' rest = true := (Bool.and_eq_true _ _ |>.mp h).2
+    c.weakenNoExit L hcl exits' nX' hc :: weakenSccChunksNoExit L hcl exits' nX' rest hr
+
+@[expose] noncomputable def weakenSccChunksExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') :
+    (chunks : List (Chunk T lt exits nX)) →
+    checkWeakenSccChunks L exits' chunks = true →
+    List (Chunk T lt exits' nX)
+  | [], _ => []
+  | c :: rest, h =>
+    have hc : checkWeakenSccChunk L exits' c = true := (Bool.and_eq_true _ _ |>.mp h).1
+    have hr : checkWeakenSccChunks L exits' rest = true := (Bool.and_eq_true _ _ |>.mp h).2
+    c.weakenExits L hcl exits' hsub hc :: weakenSccChunksExits L hcl exits' hsub rest hr
+
+private theorem chunkFns_weakenNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) (c : Chunk T lt [] nX)
+    (h : checkWeakenSccChunk L exits' c = true) :
+    (c.weakenNoExit L hcl exits' nX' h).fns = c.fns := by
+  cases c <;> rfl
+
+private theorem chunkCode_weakenNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) (c : Chunk T lt [] nX)
+    (h : checkWeakenSccChunk L exits' c = true) :
+    (c.weakenNoExit L hcl exits' nX' h).code = c.code := by
+  cases c <;> rfl
+
+private theorem chunkMaxBound_weakenNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) (c : Chunk T lt [] nX)
+    (h : checkWeakenSccChunk L exits' c = true) :
+    (c.weakenNoExit L hcl exits' nX' h).maxBound = c.maxBound := by
+  cases c <;> rfl
+
+private theorem chunkBound_weakenNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) (c : Chunk T lt [] nX)
+    (h : checkWeakenSccChunk L exits' c = true) (nm : Sym) :
+    (c.weakenNoExit L hcl exits' nX' h).bound nm = c.bound nm := by
+  cases c <;> rfl
+
+private theorem chunkFns_weakenExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') (c : Chunk T lt exits nX)
+    (h : checkWeakenSccChunk L exits' c = true) :
+    (c.weakenExits L hcl exits' hsub h).fns = c.fns := by
+  cases c <;> rfl
+
+private theorem chunkCode_weakenExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') (c : Chunk T lt exits nX)
+    (h : checkWeakenSccChunk L exits' c = true) :
+    (c.weakenExits L hcl exits' hsub h).code = c.code := by
+  cases c <;> rfl
+
+private theorem chunkMaxBound_weakenExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') (c : Chunk T lt exits nX)
+    (h : checkWeakenSccChunk L exits' c = true) :
+    (c.weakenExits L hcl exits' hsub h).maxBound = c.maxBound := by
+  cases c <;> rfl
+
+private theorem chunkBound_weakenExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') (c : Chunk T lt exits nX)
+    (h : checkWeakenSccChunk L exits' c = true) (nm : Sym) :
+    (c.weakenExits L hcl exits' hsub h).bound nm = c.bound nm := by
+  cases c <;> rfl
+
+theorem sccChunksFns_weakenSccChunksNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) :
+    ∀ (chunks : List (Chunk T lt [] nX)) (h : checkWeakenSccChunks L exits' chunks = true),
+      sccChunksFns (weakenSccChunksNoExit L hcl exits' nX' chunks h) = sccChunksFns chunks
+  | [], _ => rfl
+  | c :: rest, h => by
+    simp only [weakenSccChunksNoExit, sccChunksFns, chunkFns_weakenNoExit]
+    exact congrArg (_ ++ ·) (sccChunksFns_weakenSccChunksNoExit L hcl exits' nX' rest _)
+
+theorem sccChunksCode_weakenSccChunksNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) :
+    ∀ (chunks : List (Chunk T lt [] nX)) (h : checkWeakenSccChunks L exits' chunks = true),
+      sccChunksCode (weakenSccChunksNoExit L hcl exits' nX' chunks h) = sccChunksCode chunks
+  | [], _ => rfl
+  | c :: rest, h => by
+    simp only [weakenSccChunksNoExit, sccChunksCode, chunkCode_weakenNoExit]
+    exact congrArg (_ ++ ·) (sccChunksCode_weakenSccChunksNoExit L hcl exits' nX' rest _)
+
+theorem sccChunksMaxBound_weakenSccChunksNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) :
+    ∀ (chunks : List (Chunk T lt [] nX)) (h : checkWeakenSccChunks L exits' chunks = true),
+      sccChunksMaxBound (weakenSccChunksNoExit L hcl exits' nX' chunks h) =
+        sccChunksMaxBound chunks
+  | [], _ => rfl
+  | c :: rest, h => by
+    simp only [weakenSccChunksNoExit, sccChunksMaxBound, chunkMaxBound_weakenNoExit]
+    exact congrArg (Nat.max _) (sccChunksMaxBound_weakenSccChunksNoExit L hcl exits' nX' rest _)
+
+theorem sccBound_weakenSccChunksNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) (nm : Sym) :
+    ∀ (chunks : List (Chunk T lt [] nX)) (h : checkWeakenSccChunks L exits' chunks = true),
+      sccBound (weakenSccChunksNoExit L hcl exits' nX' chunks h) nm = sccBound chunks nm
+  | [], _ => rfl
+  | c :: rest, h => by
+    simp only [weakenSccChunksNoExit, sccBound, chunkFns_weakenNoExit, chunkBound_weakenNoExit]
+    split
+    · rfl
+    · exact sccBound_weakenSccChunksNoExit L hcl exits' nX' nm rest _
+
+theorem length_weakenSccChunksNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) :
+    ∀ (chunks : List (Chunk T lt [] nX)) (h : checkWeakenSccChunks L exits' chunks = true),
+      (weakenSccChunksNoExit L hcl exits' nX' chunks h).length = chunks.length
+  | [], _ => rfl
+  | _ :: rest, h => by
+    simp only [weakenSccChunksNoExit, List.length_cons]
+    exact congrArg Nat.succ (length_weakenSccChunksNoExit L hcl exits' nX' rest _)
+
+theorem sccChunksFns_weakenSccChunksExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') :
+    ∀ (chunks : List (Chunk T lt exits nX)) (h : checkWeakenSccChunks L exits' chunks = true),
+      sccChunksFns (weakenSccChunksExits L hcl exits' hsub chunks h) = sccChunksFns chunks
+  | [], _ => rfl
+  | c :: rest, h => by
+    simp only [weakenSccChunksExits, sccChunksFns, chunkFns_weakenExits]
+    exact congrArg (_ ++ ·) (sccChunksFns_weakenSccChunksExits L hcl exits' hsub rest _)
+
+theorem sccChunksCode_weakenSccChunksExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') :
+    ∀ (chunks : List (Chunk T lt exits nX)) (h : checkWeakenSccChunks L exits' chunks = true),
+      sccChunksCode (weakenSccChunksExits L hcl exits' hsub chunks h) = sccChunksCode chunks
+  | [], _ => rfl
+  | c :: rest, h => by
+    simp only [weakenSccChunksExits, sccChunksCode, chunkCode_weakenExits]
+    exact congrArg (_ ++ ·) (sccChunksCode_weakenSccChunksExits L hcl exits' hsub rest _)
+
+theorem sccChunksMaxBound_weakenSccChunksExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') :
+    ∀ (chunks : List (Chunk T lt exits nX)) (h : checkWeakenSccChunks L exits' chunks = true),
+      sccChunksMaxBound (weakenSccChunksExits L hcl exits' hsub chunks h) =
+        sccChunksMaxBound chunks
+  | [], _ => rfl
+  | c :: rest, h => by
+    simp only [weakenSccChunksExits, sccChunksMaxBound, chunkMaxBound_weakenExits]
+    exact congrArg (Nat.max _) (sccChunksMaxBound_weakenSccChunksExits L hcl exits' hsub rest _)
+
+theorem sccBound_weakenSccChunksExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') (nm : Sym) :
+    ∀ (chunks : List (Chunk T lt exits nX)) (h : checkWeakenSccChunks L exits' chunks = true),
+      sccBound (weakenSccChunksExits L hcl exits' hsub chunks h) nm = sccBound chunks nm
+  | [], _ => rfl
+  | c :: rest, h => by
+    simp only [weakenSccChunksExits, sccBound, chunkFns_weakenExits, chunkBound_weakenExits]
+    split
+    · rfl
+    · exact sccBound_weakenSccChunksExits L hcl exits' hsub nm rest _
+
+theorem length_weakenSccChunksExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') :
+    ∀ (chunks : List (Chunk T lt exits nX)) (h : checkWeakenSccChunks L exits' chunks = true),
+      (weakenSccChunksExits L hcl exits' hsub chunks h).length = chunks.length
+  | [], _ => rfl
+  | _ :: rest, h => by
+    simp only [weakenSccChunksExits, List.length_cons]
+    exact congrArg Nat.succ (length_weakenSccChunksExits L hcl exits' hsub rest _)
+
+private theorem chunkCallsOk_of_exits_nil {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) (extSigs : List SigEntry) (c : Chunk T lt [] nX)
+    (hwk : checkWeakenSccChunk L exits' c = true) (h : c.callsOk extSigs = true) :
+    (c.weakenNoExit L hcl exits' nX' hwk).callsOk extSigs = true := by
+  cases c with
+  | acyc cc =>
+    simp only [Chunk.weakenNoExit, Chunk.callsOk, CompiledChunk.weakenNoExit,
+      Module.checkAcyclic, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, checkFnsCallsOk_of_exits_nil exits' _ [] cc.fs h.2⟩
+  | recBudgetSCC ext bfs hints maxB expB cbr =>
+    simp only [Chunk.weakenNoExit, Chunk.callsOk, LinkRec.checkCyclic, Bool.and_eq_true,
+      List.all_eq_true] at h ⊢
+    exact ⟨h.1, fun fn hfn => exprCheckCallsOk_of_exits_nil _ (h.2 fn hfn)⟩
+
+private theorem chunkCallsOk_mono_exits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') (extSigs : List SigEntry)
+    (c : Chunk T lt exits nX) (hwk : checkWeakenSccChunk L exits' c = true)
+    (h : c.callsOk extSigs = true) :
+    (c.weakenExits L hcl exits' hsub hwk).callsOk extSigs = true := by
+  cases c with
+  | acyc cc =>
+    simp only [Chunk.weakenExits, Chunk.callsOk, CompiledChunk.weakenExits,
+      Module.checkAcyclic, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, checkFnsCallsOk_mono_exits hsub _ [] cc.fs h.2⟩
+  | recBudgetSCC ext bfs hints maxB expB cbr =>
+    simp only [Chunk.weakenExits, Chunk.callsOk, LinkRec.checkCyclic, Bool.and_eq_true,
+      List.all_eq_true] at h ⊢
+    exact ⟨h.1, fun fn hfn => exprCheckCallsOk_mono_exits hsub _ (h.2 fn hfn)⟩
+
+theorem checkChunksCalls_weakenSccChunksNoExit {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {nX : Nat}
+    (exits' : List Sym) (nX' : Nat) :
+    ∀ (extSigs : List SigEntry) (chunks : List (Chunk T lt [] nX))
+      (hwk : checkWeakenSccChunks L exits' chunks = true),
+      checkChunksCalls [] extSigs chunks = true →
+      checkChunksCalls exits' extSigs (weakenSccChunksNoExit L hcl exits' nX' chunks hwk) = true
+  | _, [], _, _ => rfl
+  | extSigs, c :: rest, hwk, h => by
+    simp only [checkChunksCalls, weakenSccChunksNoExit, Bool.and_eq_true,
+      chunkFns_weakenNoExit] at h ⊢
+    exact ⟨chunkCallsOk_of_exits_nil L hcl exits' nX' extSigs c _ h.1,
+      checkChunksCalls_weakenSccChunksNoExit L hcl exits' nX' _ rest _ h.2⟩
+
+theorem checkChunksCalls_weakenSccChunksExits {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits') :
+    ∀ (extSigs : List SigEntry) (chunks : List (Chunk T lt exits nX))
+      (hwk : checkWeakenSccChunks L exits' chunks = true),
+      checkChunksCalls exits extSigs chunks = true →
+      checkChunksCalls exits' extSigs
+        (weakenSccChunksExits L hcl exits' hsub chunks hwk) = true
+  | _, [], _, _ => rfl
+  | extSigs, c :: rest, hwk, h => by
+    simp only [checkChunksCalls, weakenSccChunksExits, Bool.and_eq_true,
+      chunkFns_weakenExits] at h ⊢
+    exact ⟨chunkCallsOk_mono_exits L hcl exits' hsub extSigs c _ h.1,
+      checkChunksCalls_weakenSccChunksExits L hcl exits' hsub _ rest _ h.2⟩
 
 /-! ## 2. `LinkedCertScc` Certificate Structure & Proof API -/
 
@@ -361,6 +822,111 @@ variable {T : Target} {L : TargetLayout T} {lt : LegalTarget}
     exact Nat.max_le.mpr
       ⟨Nat.le_trans c₁.maxBound_le (Nat.le_max_left _ _),
        Nat.le_trans c₂.maxBound_le (Nat.le_max_right _ _)⟩
+
+/-- `O(1)` zero-recompilation lifting of a zero-exit `LinkedCertScc` (`exits = []`) to an arbitrary
+exit symbol list `exits'` and exit-frame bound `nX'`, enabling composition with exit-capable
+runtime certificates via `LinkedCertScc.append`. -/
+@[expose] noncomputable def weakenNoExit
+    (c : LinkedCertScc T L lt hcl mod ext₀ [] nX maxBound extSigs)
+    (exits' : List Sym) (nX' : Nat)
+    (hweaken : checkWeakenSccChunks L exits' c.chunks = true)
+    (hchk : checkLinkSccList L ext₀
+      (weakenSccChunksNoExit L hcl exits' nX' c.chunks hweaken) = true) :
+    LinkedCertScc T L lt hcl mod ext₀ exits' nX' maxBound extSigs where
+  chunks := weakenSccChunksNoExit L hcl exits' nX' c.chunks hweaken
+  linkCheck := hchk
+  callsCheck := checkChunksCalls_weakenSccChunksNoExit L hcl exits' nX' extSigs c.chunks
+    hweaken c.callsCheck
+  fns_eq := by
+    rw [sccChunksFns_weakenSccChunksNoExit]
+    exact c.fns_eq
+  supportsAll := c.supportsAll
+  maxBound_le := by
+    rw [sccChunksMaxBound_weakenSccChunksNoExit]
+    exact c.maxBound_le
+
+/-- `O(1)` zero-recompilation lifting of an existing `LinkedCertScc` along `exits ⊆ exits'` at
+fixed `nX`. -/
+@[expose] noncomputable def weakenExits
+    (c : LinkedCertScc T L lt hcl mod ext₀ exits nX maxBound extSigs)
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits')
+    (hweaken : checkWeakenSccChunks L exits' c.chunks = true)
+    (hchk : checkLinkSccList L ext₀
+      (weakenSccChunksExits L hcl exits' hsub c.chunks hweaken) = true) :
+    LinkedCertScc T L lt hcl mod ext₀ exits' nX maxBound extSigs where
+  chunks := weakenSccChunksExits L hcl exits' hsub c.chunks hweaken
+  linkCheck := hchk
+  callsCheck := checkChunksCalls_weakenSccChunksExits L hcl exits' hsub extSigs c.chunks
+    hweaken c.callsCheck
+  fns_eq := by
+    rw [sccChunksFns_weakenSccChunksExits]
+    exact c.fns_eq
+  supportsAll := c.supportsAll
+  maxBound_le := by
+    rw [sccChunksMaxBound_weakenSccChunksExits]
+    exact c.maxBound_le
+
+theorem weakenNoExit_numChunks
+    (c : LinkedCertScc T L lt hcl mod ext₀ [] nX maxBound extSigs)
+    (exits' : List Sym) (nX' : Nat)
+    (hweaken : checkWeakenSccChunks L exits' c.chunks = true)
+    (hchk : checkLinkSccList L ext₀
+      (weakenSccChunksNoExit L hcl exits' nX' c.chunks hweaken) = true) :
+    (c.weakenNoExit exits' nX' hweaken hchk).numChunks = c.numChunks := by
+  simp only [LinkedCertScc.numChunks, LinkedCertScc.weakenNoExit,
+    length_weakenSccChunksNoExit]
+
+theorem weakenNoExit_code
+    (c : LinkedCertScc T L lt hcl mod ext₀ [] nX maxBound extSigs)
+    (exits' : List Sym) (nX' : Nat)
+    (hweaken : checkWeakenSccChunks L exits' c.chunks = true)
+    (hchk : checkLinkSccList L ext₀
+      (weakenSccChunksNoExit L hcl exits' nX' c.chunks hweaken) = true) :
+    (c.weakenNoExit exits' nX' hweaken hchk).code = c.code := by
+  simp only [LinkedCertScc.code, LinkedCertScc.weakenNoExit,
+    sccChunksCode_weakenSccChunksNoExit]
+
+theorem weakenNoExit_bound
+    (c : LinkedCertScc T L lt hcl mod ext₀ [] nX maxBound extSigs)
+    (exits' : List Sym) (nX' : Nat)
+    (hweaken : checkWeakenSccChunks L exits' c.chunks = true)
+    (hchk : checkLinkSccList L ext₀
+      (weakenSccChunksNoExit L hcl exits' nX' c.chunks hweaken) = true)
+    (nm : Sym) :
+    (c.weakenNoExit exits' nX' hweaken hchk).bound nm = c.bound nm := by
+  simp only [LinkedCertScc.bound, LinkedCertScc.weakenNoExit,
+    sccBound_weakenSccChunksNoExit]
+
+theorem weakenExits_numChunks
+    (c : LinkedCertScc T L lt hcl mod ext₀ exits nX maxBound extSigs)
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits')
+    (hweaken : checkWeakenSccChunks L exits' c.chunks = true)
+    (hchk : checkLinkSccList L ext₀
+      (weakenSccChunksExits L hcl exits' hsub c.chunks hweaken) = true) :
+    (c.weakenExits exits' hsub hweaken hchk).numChunks = c.numChunks := by
+  simp only [LinkedCertScc.numChunks, LinkedCertScc.weakenExits,
+    length_weakenSccChunksExits]
+
+theorem weakenExits_code
+    (c : LinkedCertScc T L lt hcl mod ext₀ exits nX maxBound extSigs)
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits')
+    (hweaken : checkWeakenSccChunks L exits' c.chunks = true)
+    (hchk : checkLinkSccList L ext₀
+      (weakenSccChunksExits L hcl exits' hsub c.chunks hweaken) = true) :
+    (c.weakenExits exits' hsub hweaken hchk).code = c.code := by
+  simp only [LinkedCertScc.code, LinkedCertScc.weakenExits,
+    sccChunksCode_weakenSccChunksExits]
+
+theorem weakenExits_bound
+    (c : LinkedCertScc T L lt hcl mod ext₀ exits nX maxBound extSigs)
+    (exits' : List Sym) (hsub : ∀ s ∈ exits, s ∈ exits')
+    (hweaken : checkWeakenSccChunks L exits' c.chunks = true)
+    (hchk : checkLinkSccList L ext₀
+      (weakenSccChunksExits L hcl exits' hsub c.chunks hweaken) = true)
+    (nm : Sym) :
+    (c.weakenExits exits' hsub hweaken hchk).bound nm = c.bound nm := by
+  simp only [LinkedCertScc.bound, LinkedCertScc.weakenExits,
+    sccBound_weakenSccChunksExits]
 
 theorem bound_le_max
     (cert : LinkedCertScc T L lt hcl mod ext₀ exits nX maxBound extSigs) (nm : Sym) :
@@ -646,35 +1212,6 @@ private def splitRecSubchunks {I : Isa} (k maxDirs startIdx : Nat) (isEndAfter :
         go fuel (idx + grp.length) rest' (leaf :: out)
   go (xs.length + 1) startIdx xs []
 
-mutual
-private def tflatCalleesAux {rs : List Ty} : TFlat rs → List SigEntry → List SigEntry
-  | .let_ _ k, cs | .load _ _ k, cs | .store _ _ k, cs => tflatCalleesAux k cs
-  | .call f (as := as) bs _ k, cs =>
-      tflatCalleesAux k (addCalleeEntry (f, as, bs) cs)
-  | .jnz _ t e, cs => tflatCalleesAux e (tflatCalleesAux t cs)
-  | .jump _ _, cs | .ret _, cs | .exit _ _, cs | .hlt, cs => cs
-  | .group bodies k, cs => tblocksCalleesAux bodies (tflatCalleesAux k cs)
-
-private def tblocksCalleesAux {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → List SigEntry → List SigEntry
-  | _, .nil, cs => cs
-  | _, .cons b bs, cs => tblocksCalleesAux bs (tflatCalleesAux b cs)
-end
-
-mutual
-private def tflatExitsOk (exits : List Sym) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatExitsOk exits k
-  | .jnz _ t e => tflatExitsOk exits t && tflatExitsOk exits e
-  | .jump _ _ | .ret _ | .hlt => true
-  | .exit f _ => exits.any (· == f)
-  | .group bodies k => tblocksExitsOk exits bodies && tflatExitsOk exits k
-
-private def tblocksExitsOk (exits : List Sym) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → Bool
-  | _, .nil => true
-  | _, .cons b bs => tflatExitsOk exits b && tblocksExitsOk exits bs
-end
-
 private def evalSccEmpty (I : Isa) (ext0 : List (SigEntry × Nat))
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] : EvalSccModuleData :=
   let extLit := Lean.toExpr ext0
@@ -765,22 +1302,23 @@ def evalLinkedBudgetSccChunks (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.H
   evalSccItemsCore I lt hintsOf raBytes ext0 extSigs0 exits nX bfs chunkSize maxBound maxDirs
     exportBounds
 
-/-- Flat `TFlatFn` meta evaluator mirroring `evalLinkedBudgetSccChunks` via `MainFlat`. -/
-def evalLinkedBudgetSccChunksFlat (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints)
+/-- Flat `TFlatFn` meta evaluator parameterized by a `MainCertSccElab.evalLowerFlatSccItems`
+lowerer so `MainCertScc` carries zero `MainFlat` import. -/
+def evalLinkedBudgetSccChunksFlatFrom (I : Isa)
     (raBytes : Nat) (ext0 : List (SigEntry × Nat)) (extSigs0 : List SigEntry)
     (exits : List Sym) (nX chunkSize maxBound maxDirs : Nat) (exportBounds : List (Sym × Nat))
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)]
+    (lowerItems : List (TFlatFn × Nat × Nat) →
+      Except String (List (Sym × SigEntry × SigEntry × I.Hints × List I.Directive ×
+        Rega.Ext × List SigEntry × Bool × Nat × Nat)))
     (items : List (TFlatFn × Nat × Nat)) :
     Except String EvalSccModuleData := do
   if items.isEmpty then
     pure (evalSccEmpty I ext0)
   else
-    let allItems ← spawnLowerFlatItems I lt hintsOf items (·.1)
-        fun nm h c mf ext it =>
-      let (tf, maxFrame, minEntry) := it
-      let cals := (tflatCalleesAux tf.body []).reverse
-      SccItem.mk nm (tf.name, tf.as, tf.rs) (mf.name, mf.as, mf.rs) h c ext cals
-        (tflatExitsOk exits tf.body) (maxFrame, minEntry)
+    let rawItems ← lowerItems items
+    let allItems := rawItems.map fun (nm, srcSig, legSig, h, c, ext, cals, exOk, bnds) =>
+      SccItem.mk nm srcSig legSig h c ext cals exOk bnds
     evalSccItemsFromList I raBytes ext0 extSigs0 exits nX chunkSize maxBound maxDirs
       exportBounds allItems
 
@@ -854,11 +1392,17 @@ def elabAndEvalSccChunks (targT layoutT ltT clT modT : Term) (chunkSize : Nat)
         let flatItemTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) flatTy natPairTy
         let listFlatItemTy := mkApp (Lean.mkConst ``List [.zero]) flatItemTy
         let runnerTy := Lean.mkForall `_ .default listFlatItemTy outTy
+        let lowerNm := `LeanQbe.T.evalLowerFlatSccItems
+        unless (← getEnv).contains lowerNm do
+          throwError "compile_linked_budget_scc!: (flat := true) requires \
+            `import LeanQbe.T.MainCertSccElab`"
+        let lowerE ← instantiateMVars <|
+          mkAppN (Lean.mkConst lowerNm) #[b.isaE, b.ltE, hintsE, b.exitsE]
         let callE ← instantiateMVars <|
-          mkAppN (Lean.mkConst ``LeanQbe.T.evalLinkedBudgetSccChunksFlat)
-            #[b.isaE, b.ltE, hintsE, b.raE, b.ext0E, extSigsE, b.exitsE, b.nXE,
+          mkAppN (Lean.mkConst ``LeanQbe.T.evalLinkedBudgetSccChunksFlatFrom)
+            #[b.isaE, b.raE, b.ext0E, extSigsE, b.exitsE, b.nXE,
               mkNatLit chunkSize, b.maxBE, b.maxDirsE, exportBoundsE,
-              b.toExprHintsInst, b.toExprDirInst]
+              b.toExprHintsInst, b.toExprDirInst, lowerE]
         let runner ← unsafe evalExpr
           (List (TFlatFn × Nat × Nat) → Except String EvalSccModuleData) runnerTy callE
         pure (runner flatItems, some (flatBfsListE, bfsEqProof, flatFnsListE, fnsEqProof))
@@ -893,6 +1437,32 @@ private inductive EmittedChunkMeta where
   | recBudget (extNm recSigsNm scsNm chkNm chunkNm : Name) (leaves : Array EmittedLeafNames)
   deriving Inhabited
 
+private def addPrivFlatDef (declNm : Name) (ty val : Lean.Expr) : CoreM Name :=
+  withCurrHeartbeats do
+    let env ← getEnv
+    if env.isExporting then
+      let pnm := Lean.mkPrivateName env declNm
+      let decl := Declaration.defnDecl {
+        name := pnm, levelParams := [], type := ty, value := val,
+        hints := .abbrev, safety := .safe }
+      addDecl decl
+      modifyEnv (Lean.addNoncomputable · pnm)
+      return pnm
+    else
+      addCertDef declNm ty val false
+      return declNm
+
+private def privNameIfExporting (declNm : Name) : CoreM Name := do
+  let env ← getEnv
+  return if env.isExporting then Lean.mkPrivateName env declNm else declNm
+
+private def privatizeSccAcyc (ac : AcycChunkNames) : CoreM AcycChunkNames := do
+  let env ← getEnv
+  if env.isExporting then
+    return { ac with cmFlatNm? := ac.cmFlatNm?.map (Lean.mkPrivateName env) }
+  else
+    return ac
+
 private def elabCompileLinkedBudgetScc (certId : Ident)
     (targT layoutT ltT clT modT : Term) (chunkSize : Nat)
     (optKeys : TSyntaxArray `ident) (optVals : TSyntaxArray `term) : CommandElabM Unit := do
@@ -909,23 +1479,24 @@ private def elabCompileLinkedBudgetScc (certId : Ident)
     | some (flatBfsListE, bfsEqProof, flatFnsListE, fnsEqProof) =>
       let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
       let listFlatTy := mkApp (Lean.mkConst ``List [.zero]) flatTy
-      let flatBfnTy := Lean.mkConst ``LeanQbe.T.FlatBudgetFn
+      let flatBfnTy := Lean.mkConst `LeanQbe.T.FlatBudgetFn
       let listFlatBfnTy := mkApp (Lean.mkConst ``List [.zero]) flatBfnTy
-      let flatBfsNm := auxNs ++ `flatBfs; let bfsFlatEqNm := auxNs ++ `bfs_flat_eq
-      let flatBfsConstE := Lean.mkConst flatBfsNm
-      let bfsRhsE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])
-        flatBfnTy bfnTy (Lean.mkConst ``LeanQbe.T.FlatBudgetFn.toBudgetFn) flatBfsConstE
-      let bfsEqTy := mkApp3 (Lean.mkConst ``Eq [2]) listBfnTy inp.bfsBaseE bfsRhsE
       let flatFnsNm := auxNs ++ `flatFns; let fnsFlatEqNm := auxNs ++ `fns_flat_eq
       let flatFnsConstE := Lean.mkConst flatFnsNm
       let fnsRhsE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])
         flatTy tys.fnTy (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) flatFnsConstE
       let fnsEqTy := mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy fnsBaseE fnsRhsE
-      liftCoreM do
-        addCertDef flatBfsNm listFlatBfnTy flatBfsListE false
+      let (flatBfsConstE, bfsFlatEqNm) ← liftCoreM do
+        let flatBfsNm ← addPrivFlatDef (auxNs ++ `flatBfs) listFlatBfnTy flatBfsListE
+        let bfsFlatEqNm ← privNameIfExporting (auxNs ++ `bfs_flat_eq)
+        let flatBfsConstE := Lean.mkConst flatBfsNm
+        let bfsRhsE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])
+          flatBfnTy bfnTy (Lean.mkConst `LeanQbe.T.FlatBudgetFn.toBudgetFn) flatBfsConstE
+        let bfsEqTy := mkApp3 (Lean.mkConst ``Eq [2]) listBfnTy inp.bfsBaseE bfsRhsE
         addCertThm bfsFlatEqNm bfsEqTy bfsEqProof
         addCertDef flatFnsNm listFlatTy flatFnsListE false
         addCertThm fnsFlatEqNm fnsEqTy fnsEqProof
+        return (flatBfsConstE, bfsFlatEqNm)
       pure (some (flatBfnTy, flatBfsConstE, bfsFlatEqNm),
         some (fnsBaseE, flatFnsConstE, fnsFlatEqNm))
     | none => pure (none, none)
@@ -937,17 +1508,19 @@ private def elabCompileLinkedBudgetScc (certId : Ident)
       let nm := fun s => auxNs ++ Name.mkSimple s!"{pfx}_s{sj}_{s}"
       let fnsNm := nm "fns"; let hintsNm := nm "hints"; let codeNm := nm "code"
       let sliceE := mkSliceExpr bfnTy inp.bfsBaseE lf.startIdx lf.fnCount lf.isModuleLast
-      let flatNm? := flatBfsCtx?.map fun _ => nm "flat"
-      let cmFlatNm? := flatBfsCtx?.map fun _ => nm "cm_flat"
-      liftCoreM do
+      let (flatNm?, cmFlatNm?) ← liftCoreM do
         addCertDef fnsNm listBfnTy sliceE b.compileCert
         addCertDef hintsNm b.listHintsTy lf.hintsLit b.compileCert
         addCertDef codeNm b.listDirTy lf.codeLit b.compileCert
-        if let (some (flatBfnTy, flatBfsConstE, _), some flatNm) := (flatBfsCtx?, flatNm?) then
+        match flatBfsCtx? with
+        | some (flatBfnTy, flatBfsConstE, _) =>
           let listFlatBfnTy := mkApp (Lean.mkConst ``List [.zero]) flatBfnTy
           let flatSliceE :=
             mkSliceExpr flatBfnTy flatBfsConstE lf.startIdx lf.fnCount lf.isModuleLast .zero
-          addCertDef flatNm listFlatBfnTy flatSliceE false
+          let flatNm ← addPrivFlatDef (nm "flat") listFlatBfnTy flatSliceE
+          let cmFlatNm ← privNameIfExporting (nm "cm_flat")
+          return (some flatNm, some cmFlatNm)
+        | none => return (none, none)
       leafArr := leafArr.push {
         leaf := lf, fnsNm, hintsNm, codeNm, cmAuxNm := nm "cm", subNm := nm "sub",
         flatNm?, cmFlatNm? }
@@ -968,8 +1541,9 @@ private def elabCompileLinkedBudgetScc (certId : Ident)
     let pfx := s!"c{ci}"
     emitted := emitted.push <| ← match ch with
       | .acyc startIdx fnCount isLast extLit hintsLit codeLit boundsLit =>
-        .acyc <$> emitAcycChunkDefs auxNs pfx b.compileCert fnsBaseE b.listHintsTy b.listDirTy
+        let ac0 ← emitAcycChunkDefs auxNs pfx b.compileCert fnsBaseE b.listHintsTy b.listDirTy
           ⟨startIdx, fnCount, isLast, extLit, hintsLit, codeLit, boundsLit⟩ flatFnsBaseE?
+        .acyc <$> liftCoreM (privatizeSccAcyc ac0)
       | .recBudgetSCC extLit recSigsLit leaves =>
         emitRec pfx extLit recSigsLit leaves
     ci := ci + 1
@@ -988,23 +1562,23 @@ private def elabCompileLinkedBudgetScc (certId : Ident)
           (Lean.mkConst ``String) b.listDirTy (Lean.mkConst lfn.codeNm)
         match flatBfsCtx?, lfn.flatNm?, lfn.cmFlatNm? with
         | some (flatBfnTy, flatBfsConstE, bfsFlatEqNm), some flatNm, some cmFlatNm =>
-          let cmFlatLhs := mkAppN (Lean.mkConst ``LeanQbe.T.compileModuleBudgetRecAuxFlat)
+          let cmFlatLhs := mkAppN (Lean.mkConst `LeanQbe.T.compileModuleBudgetRecAuxFlat)
             #[b.isaE, b.ltE, b.raE, Lean.mkConst recSigsNm, Lean.mkConst extNm, b.exitsE, b.nXE,
               Lean.mkConst flatNm, Lean.mkConst lfn.hintsNm]
           liftCoreM do
             addKernelEqThm cmFlatNm budgetExcTy cmFlatLhs cmRhs .zero
             let sliceEqPf := if lfn.leaf.isModuleLast then
-              mkAppN (Lean.mkConst ``LeanQbe.T.map_drop_eq [.zero, .one])
-                #[flatBfnTy, bfnTy, Lean.mkConst ``LeanQbe.T.FlatBudgetFn.toBudgetFn,
+              mkAppN (Lean.mkConst `LeanQbe.T.map_drop_eq [.zero, .one])
+                #[flatBfnTy, bfnTy, Lean.mkConst `LeanQbe.T.FlatBudgetFn.toBudgetFn,
                   inp.bfsBaseE, flatBfsConstE, Lean.mkConst bfsFlatEqNm,
                   mkNatLit lfn.leaf.startIdx]
             else
-              mkAppN (Lean.mkConst ``LeanQbe.T.map_slice_eq [.zero, .one])
-                #[flatBfnTy, bfnTy, Lean.mkConst ``LeanQbe.T.FlatBudgetFn.toBudgetFn,
+              mkAppN (Lean.mkConst `LeanQbe.T.map_slice_eq [.zero, .one])
+                #[flatBfnTy, bfnTy, Lean.mkConst `LeanQbe.T.FlatBudgetFn.toBudgetFn,
                   inp.bfsBaseE, flatBfsConstE, Lean.mkConst bfsFlatEqNm,
                   mkNatLit lfn.leaf.startIdx, mkNatLit lfn.leaf.fnCount]
             let cmTy := mkApp3 (Lean.mkConst ``Eq [.succ .zero]) budgetExcTy cmLhs cmRhs
-            let cmVal := mkAppN (Lean.mkConst ``LeanQbe.T.compileModuleBudgetRecAuxSupp_of_flat_eq)
+            let cmVal := mkAppN (Lean.mkConst `LeanQbe.T.compileModuleBudgetRecAuxSupp_of_flat_eq)
               #[b.isaE, b.ltE, b.raE, Lean.mkConst recSigsNm, Lean.mkConst extNm, b.exitsE,
                 b.nXE, Lean.mkConst lfn.fnsNm, Lean.mkConst flatNm, Lean.mkConst lfn.hintsNm,
                 Lean.mkConst lfn.codeNm, sliceEqPf, Lean.mkConst cmFlatNm]

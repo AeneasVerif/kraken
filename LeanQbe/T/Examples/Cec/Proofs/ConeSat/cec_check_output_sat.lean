@@ -12,13 +12,13 @@ public import LeanQbe.T.Examples.Cec.Src.ConeSat
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
 # WP Soundness Proof for `cec_check_output_sat` (`Cec.Proofs.ConeSat.cec_check_output_sat`)
@@ -352,72 +352,17 @@ private theorem fold_refute_miter_equiv {orig ng ng1 : Aig} {s : CecCtxState}
       ← substLit_eval hsok p.2 hp2_lt h2cur ρ]
   exact hng_eq
 
-private theorem arena_fold_frame (s : CecCtxState) (b : CecBufs) (R : Mem 64 → Prop) :
-    (cecArenaMem s b ⋆ R) =
-      (cecCtxMem s.work_base s ⋆ array64 s.new_aig b.newW ⋆
-        array (t := i32) s.ht b.ht ⋆ array (t := i32) s.subst b.sub ⋆
-        array64 s.out_pairs b.outW ⋆
-        (array64 s.orig_aig b.origW ⋆
-          bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆
-          array (t := i32) s.node_to_local b.n2l ⋆
-          array (t := i32) s.local_to_node b.l2n ⋆ array (t := i32) s.cone_buf b.cone ⋆
-          array (t := i32) s.lits_buf b.lits ⋆ bytesMem s.dimacs_buf b.dimBs ⋆
-          cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
-            (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R)) := by
-  unfold cecArenaMem; ac_rfl
+c0_subexpr! checkOutputPostFoldExpr from cec_check_output_sat_body at
+  [ letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF
+  , letSkip 1, loadSkip 1, letSkip 1, jnzF
+  , letSkip 1, loadSkip 1, letSkip 1, jnzF
+  , callSkip 1 ]
 
-private theorem arena_coneSat_frame (s : CecCtxState) (b : CecBufs) (R : Mem 64 → Prop) :
-    (cecArenaMem s b ⋆ R) =
-      (coneSatMem s b.newW b.n2l b.l2n b.cone b.lits b.dimBs ⋆
-        (array (t := i32) s.ht b.ht ⋆ array (t := i32) s.subst b.sub ⋆
-          array64 s.out_pairs b.outW ⋆ array64 s.orig_aig b.origW ⋆
-          bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆ R)) := by
-  rw [cecArenaMem_eq_coneSatMem]; ac_rfl
-
-private theorem fold_readCone_frame (s : CecCtxState) (newW : List (BitVec 64))
-    (ht : List (BitVec 32)) (b : CecBufs) (hintsBs : List UInt8) (R : Mem 64 → Prop) :
-    (cecCtxMem s.work_base s ⋆ array64 s.new_aig newW ⋆ array (t := i32) s.ht ht ⋆
-      array (t := i32) s.subst b.sub ⋆ array64 s.out_pairs b.outW ⋆
-      (array64 s.orig_aig b.origW ⋆
-        bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆
-        array (t := i32) s.node_to_local b.n2l ⋆
-        array (t := i32) s.local_to_node b.l2n ⋆ array (t := i32) s.cone_buf b.cone ⋆
-        array (t := i32) s.lits_buf b.lits ⋆ bytesMem s.dimacs_buf b.dimBs ⋆
-        cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
-          (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
-        bytesMem s.hints_ptr hintsBs ⋆ R)) =
-    (cecCtxMem s.work_base s ⋆ array (t := i32) s.cone_buf b.cone ⋆
-      bytesMem s.hints_ptr hintsBs ⋆
-      (array64 s.new_aig newW ⋆ array (t := i32) s.ht ht ⋆
-        array (t := i32) s.subst b.sub ⋆ array64 s.out_pairs b.outW ⋆
-        array64 s.orig_aig b.origW ⋆
-        bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆
-        array (t := i32) s.node_to_local b.n2l ⋆
-        array (t := i32) s.local_to_node b.l2n ⋆ array (t := i32) s.lits_buf b.lits ⋆
-        bytesMem s.dimacs_buf b.dimBs ⋆
-        cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
-          (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R)) := by
-  ac_rfl
-
-private theorem readCone_coneSat_frame (s : CecCtxState) (newW : List (BitVec 64))
-    (ht cone : List (BitVec 32)) (b : CecBufs) (hintsBs : List UInt8) (R : Mem 64 → Prop) :
-    (cecCtxMem s.work_base s ⋆ array (t := i32) s.cone_buf cone ⋆
-      bytesMem s.hints_ptr hintsBs ⋆
-      (array64 s.new_aig newW ⋆ array (t := i32) s.ht ht ⋆
-        array (t := i32) s.subst b.sub ⋆ array64 s.out_pairs b.outW ⋆
-        array64 s.orig_aig b.origW ⋆
-        bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆
-        array (t := i32) s.node_to_local b.n2l ⋆
-        array (t := i32) s.local_to_node b.l2n ⋆ array (t := i32) s.lits_buf b.lits ⋆
-        bytesMem s.dimacs_buf b.dimBs ⋆
-        cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
-          (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R)) =
-    (coneSatMem s newW b.n2l b.l2n cone b.lits b.dimBs ⋆
-      (array (t := i32) s.ht ht ⋆ array (t := i32) s.subst b.sub ⋆
-        array64 s.out_pairs b.outW ⋆ array64 s.orig_aig b.origW ⋆
-        bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆
-        bytesMem s.hints_ptr hintsBs ⋆ R)) := by
-  unfold coneSatMem; ac_rfl
+c0_subexpr! checkOutputPostReadConeExpr from cec_check_output_sat_body at
+  [ letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF
+  , letSkip 1, loadSkip 1, letSkip 1, jnzF
+  , letSkip 1, loadSkip 1, letSkip 1, jnzF
+  , callSkip 1, letSkip 1, jnzF, callSkip 1, jnzT ]
 
 /-! ## `cec_check_output_sat_wp` -/
 
@@ -467,33 +412,21 @@ private theorem check_output_post_readCone_wp (Γ : Env)
         MiterEquiv ⟨orig, outs⟩) →
       (ok = false → s'.out_ok = s0.out_ok) →
       Q (ok, ()) m') :
-    wp Γ Q X
-      (Expr.call (as := [i64, i32, i32, i32, i64]) (bs := [Ty.bool]) "cec_cone_refute"
-        (Arg.var s0.work_base, Arg.var acc, Arg.imm (t := i32) 0, Arg.var nCone,
-          Arg.imm (t := i64) 16384, ())
-        fun p_11 =>
-          Expr.jnz (Arg.var (t := Ty.bool) p_11.1)
-            (Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var s0.work_base, Arg.imm (t := i64) 232, ()) }
-              fun p =>
-              Expr.store (t := i32) (Arg.imm (t := i32) 1) (Arg.var p.1)
-                (Expr.ret (rs := [Ty.bool]) (Arg.imm (t := Ty.bool) true, ())))
-            (Expr.ret (rs := [Ty.bool]) (Arg.imm (t := Ty.bool) false, ())))
-      m2 := by
+    wp Γ Q X (checkOutputPostReadConeExpr s0.work_base nCone acc) m2 := by
   have hs2_wb : s2.work_base = s0.work_base := by rw [hs2_eq_s]
-  c0_call hRefute
   have hdim_fit2 : s2.dimacs_buf.toNat + s2.dimacs_cap.toNat < 2 ^ 64 :=
     layout_dimacs_lt hmod2.1
   rcases hmod2.1 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
     hsw_lt2, hdim_lo2, _, _, _, _, _, _, _, hl2n_len2, _, hlits_len2, hdim_len2⟩
+  unfold checkOutputPostReadConeExpr
+  refine LeanQbe.T.wp_call_of_spec _ _ (hRefute _ _ _ _ ?_)
+  dsimp only [vals, Arg.val]
   refine ⟨s2, b2.newW, b2.n2l, b2.l2n, b2.cone, b2.lits, b2.dimBs, ng1, _,
     hs2_wb.symm, hmod2.2.2.1, hmod2.2.2.2.2.2.2,
     hl2n_len2, hlits_len2, hdim_lo2, hdim_fit2, hdim_len2,
     Nat.le_of_lt hsw_lt2, hcbv2, hm2, ?_⟩
   intro okRef s3 n2l3 l2n3 lits3 dimBs3 m3 hs3_eq hclr3 hl2n3 hlits3 hdim3 hm3 href_ok
-  let b3 : CecBufs :=
-    { b2 with n2l := n2l3, l2n := l2n3, lits := lits3, dimBs := dimBs3 }
+  let b3 : CecBufs := { b2 with n2l := n2l3, l2n := l2n3, lits := lits3, dimBs := dimBs3 }
   have hmod3 : CecModelInv s3 b3 orig ng1 outs :=
     cecModelInv_after_refute hmod2 hs3_eq hclr3 hl2n3 hlits3 hdim3
   have hsok3 : SubstOk orig ng1 (b3.sub.map UInt32.ofBitVec).toArray s3.cur.toNat := by
@@ -511,16 +444,23 @@ private theorem check_output_post_readCone_wp (Γ : Env)
         array64 s3.out_pairs b3.outW ⋆ array64 s3.orig_aig b3.origW ⋆
         bytesMem (s3.subst + BitVec.ofNat 64 (4 * s3.orig_len.toNat)) b3.subPad ⋆
         bytesMem s3.hints_ptr hintsBs ⋆ R)) m3 := by
-    have h3ht : s3.ht = s2.ht := by rw [hs3_eq]
-    have h3sub : s3.subst = s2.subst := by rw [hs3_eq]
-    have h3out : s3.out_pairs = s2.out_pairs := by rw [hs3_eq]
-    have h3orig : s3.orig_aig = s2.orig_aig := by rw [hs3_eq]
-    have h3ol : s3.orig_len = s2.orig_len := by rw [hs3_eq]
-    have h3hp : s3.hints_ptr = s2.hints_ptr := by rw [hs3_eq]
-    rw [h3ht, h3sub, h3out, h3orig, h3ol, h3hp]; exact hm3
+    rw [show s3.ht = s2.ht by rw [hs3_eq], show s3.subst = s2.subst by rw [hs3_eq],
+      show s3.out_pairs = s2.out_pairs by rw [hs3_eq],
+      show s3.orig_aig = s2.orig_aig by rw [hs3_eq],
+      show s3.orig_len = s2.orig_len by rw [hs3_eq],
+      show s3.hints_ptr = s2.hints_ptr by rw [hs3_eq]]
+    exact hm3
   clear hm3
-  apply C0HeadStep.head_wp_jnz rfl
-  · intro hokRef_t
+  cases okRef
+  · have hm3_ret : (cecArenaMem s3 b3 ⋆ bytesMem s0.hints_ptr hintsBs ⋆ R) m3 := by
+      rw [cecArenaMem_eq_coneSatMem, show s0.hints_ptr = s3.hints_ptr by rw [hs3_eq_s]]
+      unfold coneSatMem at hm3_s3 ⊢
+      dsimp only [b3]
+      framecalc using hm3_s3
+    simp only [wp_jnz, Arg.val, Bool.false_eq_true, false_implies, true_implies, true_and, wp_ret]
+    exact hQ false s3 b3 ng1 m3 hmod3 hsok3 hstr3 hs3_eq_s hm3_ret
+      (fun h => False.elim (Bool.noConfusion h)) (fun _ => by rw [hs3_eq, hs2_outok])
+  · have h3wb : s3.work_base = s0.work_base := by rw [hs3_eq_s]
     let R3_tail : Mem 64 → Prop :=
       array64 s3.new_aig b2.newW ⋆ array (t := i32) s3.node_to_local n2l3 ⋆
       array (t := i32) s3.local_to_node l2n3 ⋆
@@ -528,17 +468,18 @@ private theorem check_output_post_readCone_wp (Γ : Env)
       array (t := i32) s3.lits_buf lits3 ⋆ bytesMem s3.dimacs_buf dimBs3 ⋆
       cecSubWorkMem s3.sub_work (s3.work_end.toNat - s3.sub_work.toNat)
         (s3.kitten_ok != 0#32) s3.kissat_hdr s3.kitten_max_v.toNat ⋆
-      (array (t := i32) s3.ht b2.ht ⋆ array (t := i32) s3.subst b3.sub ⋆
-        array64 s3.out_pairs b3.outW ⋆ array64 s3.orig_aig b3.origW ⋆
-        bytesMem (s3.subst + BitVec.ofNat 64 (4 * s3.orig_len.toNat)) b3.subPad ⋆
-        bytesMem s3.hints_ptr hintsBs ⋆ R)
+      array (t := i32) s3.ht b2.ht ⋆ array (t := i32) s3.subst b3.sub ⋆
+      array64 s3.out_pairs b3.outW ⋆ array64 s3.orig_aig b3.origW ⋆
+      bytesMem (s3.subst + BitVec.ofNat 64 (4 * s3.orig_len.toNat)) b3.subPad ⋆
+      bytesMem s3.hints_ptr hintsBs ⋆ R
     have hm3_at : (Eq ((toCecCtx s3).At s0.work_base) ⋆ R3_tail) m3 := by
-      have h3wb : s3.work_base = s0.work_base := by rw [hs3_eq_s]
       rw [← h3wb]
       unfold coneSatMem at hm3_s3
       rw [cecCtxMem_eq_At] at hm3_s3
-      exact sep_cast hm3_s3 (by dsimp only [R3_tail]; ac_rfl)
+      dsimp only [R3_tail]
+      framecalc using hm3_s3
     clear hm3_s3
+    simp only [wp_jnz, Arg.val, true_implies, Bool.true_eq_false, false_implies, and_true]
     sym =>
       fsteps
       tactic =>
@@ -550,31 +491,18 @@ private theorem check_output_post_readCone_wp (Γ : Env)
                       kissat_hdr := s4.kissat_hdr, kitten_ok := s4.kitten_ok,
                       kitten_max_v := s4.kitten_max_v, out_ok := s4.out_ok } := by
           change { s3 with out_ok := 1#32 } = _; rw [hs3_eq_s]
-        have hmod4 : CecModelInv s4 b3 orig ng1 outs :=
-          cecModelInv_after_outOk hmod3 hs4_eq
-        have hsok4 : SubstOk orig ng1 (b3.sub.map UInt32.ofBitVec).toArray
-            s4.cur.toNat := hsok3
-        have hstr4 : StreamReadable s4.hints_ptr s4.hints_pos s4.hints_end
-            hintsBs := hstr3
+        have hmod4 : CecModelInv s4 b3 orig ng1 outs := cecModelInv_after_outOk hmod3 hs4_eq
+        have hsok4 : SubstOk orig ng1 (b3.sub.map UInt32.ofBitVec).toArray s4.cur.toNat := hsok3
+        have hstr4 : StreamReadable s4.hints_ptr s4.hints_pos s4.hints_end hintsBs := hstr3
         have hm4_ret : (cecArenaMem s4 b3 ⋆ bytesMem s0.hints_ptr hintsBs ⋆ R) m4 := by
           rw [toCecCtx_set_out_ok] at hm4
-          have hm4' : (cecCtxMem s4.work_base s4 ⋆ R3_tail) m4 := by
-            rw [show s4.work_base = s0.work_base by rw [hs4_eq_s], cecCtxMem_eq_At]
-            exact hm4
-          have hm4_sat : (coneSatMem s4 b3.newW b3.n2l b3.l2n b3.cone b3.lits b3.dimBs ⋆
-              (array (t := i32) s4.ht b3.ht ⋆ array (t := i32) s4.subst b3.sub ⋆
-                array64 s4.out_pairs b3.outW ⋆ array64 s4.orig_aig b3.origW ⋆
-                bytesMem (s4.subst + BitVec.ofNat 64 (4 * s4.orig_len.toNat)) b3.subPad ⋆
-                (bytesMem s4.hints_ptr hintsBs ⋆ R))) m4 := by
-            unfold coneSatMem
-            exact sep_cast hm4' (by dsimp only [R3_tail, s4, b3]; ac_rfl)
-          have h_ar := (congrFun (arena_coneSat_frame s4 b3
-            (bytesMem s4.hints_ptr hintsBs ⋆ R)) m4).mpr hm4_sat
-          rw [show s4.hints_ptr = s0.hints_ptr by rw [hs4_eq_s], ← sep_assoc] at h_ar
-          exact h_ar
+          rw [cecArenaMem_eq_coneSatMem, show s0.hints_ptr = s4.hints_ptr by rw [hs4_eq_s]]
+          unfold coneSatMem
+          rw [show s4.work_base = s0.work_base by rw [hs4_eq_s], cecCtxMem_eq_At]
+          dsimp only [s4, b3, R3_tail] at hm4 ⊢
+          framecalc using hm4
         have hmeq : MiterEquiv ⟨orig, outs⟩ :=
-          fold_refute_miter_equiv hmod0.2.1 hmod0.2.2.2.2.2.1 hsok0
-            hcur0 hacc_eval (href_ok (by exact hokRef_t))
+          fold_refute_miter_equiv hmod0.2.1 hmod0.2.2.2.2.2.1 hsok0 hcur0 hacc_eval (href_ok rfl)
         have hcb4 : ConeBufValid s4.n_pi.toNat s4.new_len.toNat nCone.toNat b3.cone := by
           have h4npi : s4.n_pi = s2.n_pi := by rw [hs4_eq, hs3_eq]
           have h4nl : s4.new_len = s2.new_len := by rw [hs4_eq, hs3_eq]
@@ -582,22 +510,6 @@ private theorem check_output_post_readCone_wp (Γ : Env)
         exact hQ true s4 b3 ng1 m4 hmod4 hsok4 hstr4 hs4_eq_s hm4_ret
           (fun _ => ⟨hcur0, hout0, hcex0, rfl, hcb4, hmeq⟩)
           (fun h => False.elim (Bool.noConfusion h))
-  · intro _
-    apply C0HeadStep.head_wp_ret rfl
-    have hm3_ret : (cecArenaMem s3 b3 ⋆ bytesMem s0.hints_ptr hintsBs ⋆ R) m3 := by
-      have hm3_s3' : (coneSatMem s3 b3.newW b3.n2l b3.l2n b3.cone b3.lits b3.dimBs ⋆
-          (array (t := i32) s3.ht b3.ht ⋆ array (t := i32) s3.subst b3.sub ⋆
-            array64 s3.out_pairs b3.outW ⋆ array64 s3.orig_aig b3.origW ⋆
-            bytesMem (s3.subst + BitVec.ofNat 64 (4 * s3.orig_len.toNat)) b3.subPad ⋆
-            (bytesMem s3.hints_ptr hintsBs ⋆ R))) m3 :=
-        sep_cast hm3_s3 (by ac_rfl)
-      have h_ar := (congrFun (arena_coneSat_frame s3 b3
-        (bytesMem s3.hints_ptr hintsBs ⋆ R)) m3).mpr hm3_s3'
-      rw [show s3.hints_ptr = s0.hints_ptr by rw [hs3_eq_s], ← sep_assoc] at h_ar
-      exact h_ar
-    exact hQ false s3 b3 ng1 m3 hmod3 hsok3 hstr3 hs3_eq_s hm3_ret
-      (fun h => False.elim (Bool.noConfusion h))
-      (fun _ => by rw [hs3_eq, hs2_outok])
 
 private theorem check_output_post_fold_wp (Γ : Env)
     (hReadCone : Γ.Has "cec_read_cone" cecReadConeSpec)
@@ -651,62 +563,38 @@ private theorem check_output_post_fold_wp (Γ : Env)
         MiterEquiv ⟨orig, outs⟩) →
       (ok = false → s'.out_ok = s0.out_ok) →
       Q (ok, ()) m') :
-    wp Γ Q X
-      (Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool,
-          args := (Arg.var acc, Arg.imm (t := i32) 4294967295, ()) }
-        fun p_9 => Expr.jnz (Arg.var (t := Ty.bool) p_9.1)
-          (Expr.ret (rs := [Ty.bool]) (Arg.imm (t := Ty.bool) false, ()))
-          (Expr.call (as := [i64, i32]) (bs := [Ty.bool]) "cec_read_cone"
-            (Arg.var s0.work_base, Arg.var nCone, ()) fun p_10 =>
-            Expr.jnz (Arg.var (t := Ty.bool) p_10.1)
-              (Expr.call (as := [i64, i32, i32, i32, i64]) (bs := [Ty.bool]) "cec_cone_refute"
-                (Arg.var s0.work_base, Arg.var acc, Arg.imm (t := i32) 0, Arg.var nCone,
-                  Arg.imm (t := i64) 16384, ())
-                fun p_11 =>
-                  Expr.jnz (Arg.var (t := Ty.bool) p_11.1)
-                    (Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var s0.work_base, Arg.imm (t := i64) 232, ()) }
-                      fun p =>
-                      Expr.store (t := i32) (Arg.imm (t := i32) 1) (Arg.var p.1)
-                        (Expr.ret (rs := [Ty.bool]) (Arg.imm (t := Ty.bool) true, ())))
-                    (Expr.ret (rs := [Ty.bool]) (Arg.imm (t := Ty.bool) false, ())))
-              (Expr.ret (rs := [Ty.bool]) (Arg.imm (t := Ty.bool) false, ()))))
-      m1 := by
+    wp Γ Q X (checkOutputPostFoldExpr s0.work_base nCone acc) m1 := by
   have hs1_outok : s1.out_ok = s0.out_ok := by rw [hs1_eq]
   have hs1_wb : s1.work_base = s0.work_base := by rw [hs1_eq]
+  unfold checkOutputPostFoldExpr
   sym =>
     fsteps
     · tactic =>
         have hm1_ret : (cecArenaMem s1 b1 ⋆ bytesMem s0.hints_ptr hintsBs ⋆ R) m1 := by
-          have h := (congrFun (arena_fold_frame s1 b1 (bytesMem s1.hints_ptr hintsBs ⋆ R))
-            m1).mpr hm1
-          rw [show s1.hints_ptr = s0.hints_ptr by rw [hs1_eq], ← sep_assoc] at h
-          exact h
+          rw [show s0.hints_ptr = s1.hints_ptr by rw [hs1_eq]]
+          unfold cecArenaMem
+          framecalc using hm1
         exact hQ false s1 b1 ng1 m1 hmod1 hsok1 hstr1
           (by rw [hs1_eq]) hm1_ret (fun h => False.elim (Bool.noConfusion h))
           (fun _ => hs1_outok)
     · tactic =>
         have hacc_ne : acc ≠ cecNone32 := ‹¬acc = 4294967295›
         obtain ⟨_, hacc_eval⟩ := hacc_ok hacc_ne
-        have hm1' : (cecCtxMem s1.work_base s1 ⋆ array64 s1.new_aig b1.newW ⋆
-            array (t := i32) s1.ht b1.ht ⋆ array (t := i32) s1.subst b1.sub ⋆
-            array64 s1.out_pairs b1.outW ⋆
-            (array64 s1.orig_aig b1.origW ⋆
+        have hrc_pre : (cecCtxMem s0.work_base s1 ⋆ array (t := i32) s1.cone_buf b1.cone ⋆
+            bytesMem s1.hints_ptr hintsBs ⋆
+            (array64 s1.new_aig b1.newW ⋆ array (t := i32) s1.ht b1.ht ⋆
+              array (t := i32) s1.subst b1.sub ⋆ array64 s1.out_pairs b1.outW ⋆
+              array64 s1.orig_aig b1.origW ⋆
               bytesMem (s1.subst + BitVec.ofNat 64 (4 * s1.orig_len.toNat)) b1.subPad ⋆
               array (t := i32) s1.node_to_local b1.n2l ⋆
               array (t := i32) s1.local_to_node b1.l2n ⋆
-              array (t := i32) s1.cone_buf b1.cone ⋆ array (t := i32) s1.lits_buf b1.lits ⋆
-              bytesMem s1.dimacs_buf b1.dimBs ⋆
+              array (t := i32) s1.lits_buf b1.lits ⋆ bytesMem s1.dimacs_buf b1.dimBs ⋆
               cecSubWorkMem s1.sub_work (s1.work_end.toNat - s1.sub_work.toNat)
-                (s1.kitten_ok != 0#32) s1.kissat_hdr s1.kitten_max_v.toNat ⋆
-              bytesMem s1.hints_ptr hintsBs ⋆ R)) m1 :=
-          sep_cast hm1 (by ac_rfl)
-        have hrc_pre := (congrFun (fold_readCone_frame s1 b1.newW b1.ht b1 hintsBs R) m1).mp hm1'
-        rw [hs1_wb] at hrc_pre
-        clear hm1 hm1'
-        c0_call hReadCone
+                (s1.kitten_ok != 0#32) s1.kissat_hdr s1.kitten_max_v.toNat ⋆ R)) m1 := by
+          rw [← hs1_wb]
+          framecalc using hm1
+        clear hm1
+        refine LeanQbe.T.wp_call_of_spec _ _ (hReadCone _ _ _ _ ?_)
         dsimp only [vals, Arg.val]
         refine ⟨s1, hintsBs, b1.cone, _, hstr1, haig1_len, hrc_pre, ?_⟩
         intro okRc s2 cone2 m2 hm2 hcone2_len hrc_ok hrc_fail
@@ -717,9 +605,47 @@ private theorem check_output_post_fold_wp (Γ : Env)
             · rw [← (hrc_fail rfl).1]
             · rw [← (hrc_ok rfl).2.1]
           rw [hc]; exact hsok1
-        apply C0HeadStep.head_wp_jnz rfl
-        · intro hokRc_t
-          obtain ⟨hpos2, hs2_eq, hread2⟩ := hrc_ok hokRc_t
+        cases okRc
+        · obtain ⟨hs2_eq, hlo, hhi⟩ := hrc_fail rfl
+          have hs2_eq' : s2 = { s1 with hints_pos := s2.hints_pos } := hs2_eq.symm
+          have hmod2 : CecModelInv s2 b2 orig ng1 outs :=
+            cecModelInv_after_readCone hmod1 hs2_eq hcone2_len
+          have hstr2 : StreamReadable s2.hints_ptr s2.hints_pos s2.hints_end hintsBs := by
+            rw [hs2_eq']; exact ⟨hlo, hhi, hstr1.2.2⟩
+          have hs2_eq_s : s2 =
+              { s0 with hints_pos := s2.hints_pos, new_len := s2.new_len,
+                        kissat_hdr := s2.kissat_hdr, kitten_ok := s2.kitten_ok,
+                        kitten_max_v := s2.kitten_max_v, out_ok := s2.out_ok } := by
+            rw [hs2_eq', hs1_eq]
+          have hm2_ret : (cecArenaMem s2 b2 ⋆ bytesMem s0.hints_ptr hintsBs ⋆ R) m2 := by
+            rw [cecArenaMem_eq_coneSatMem, show s0.hints_ptr = s2.hints_ptr by rw [hs2_eq_s]]
+            unfold coneSatMem
+            rw [show s2.work_base = s0.work_base by rw [hs2_eq_s]]
+            rw [show s1.cone_buf = s2.cone_buf by rw [hs2_eq'],
+              show s1.hints_ptr = s2.hints_ptr by rw [hs2_eq'],
+              show s1.new_aig = s2.new_aig by rw [hs2_eq'],
+              show s1.ht = s2.ht by rw [hs2_eq'],
+              show s1.subst = s2.subst by rw [hs2_eq'],
+              show s1.out_pairs = s2.out_pairs by rw [hs2_eq'],
+              show s1.orig_aig = s2.orig_aig by rw [hs2_eq'],
+              show s1.orig_len = s2.orig_len by rw [hs2_eq'],
+              show s1.node_to_local = s2.node_to_local by rw [hs2_eq'],
+              show s1.local_to_node = s2.local_to_node by rw [hs2_eq'],
+              show s1.lits_buf = s2.lits_buf by rw [hs2_eq'],
+              show s1.dimacs_buf = s2.dimacs_buf by rw [hs2_eq'],
+              show s1.sub_work = s2.sub_work by rw [hs2_eq'],
+              show s1.work_end = s2.work_end by rw [hs2_eq'],
+              show s1.kitten_ok = s2.kitten_ok by rw [hs2_eq'],
+              show s1.kissat_hdr = s2.kissat_hdr by rw [hs2_eq'],
+              show s1.kitten_max_v = s2.kitten_max_v by rw [hs2_eq']] at hm2
+            dsimp only [b2]
+            framecalc using hm2
+          simp only [wp_jnz, Arg.val, Bool.false_eq_true, false_implies, true_implies, true_and,
+            wp_ret]
+          exact hQ false s2 b2 ng1 m2 hmod2 hsok2 hstr2 hs2_eq_s hm2_ret
+            (fun h => False.elim (Bool.noConfusion h))
+            (fun _ => by rw [hs2_eq', hs1_outok])
+        · obtain ⟨hpos2, hs2_eq, hread2⟩ := hrc_ok rfl
           have hs2_eq' : s2 = { s1 with hints_pos := s2.hints_pos } := hs2_eq.symm
           have hmod2 : CecModelInv s2 b2 orig ng1 outs :=
             cecModelInv_after_readCone hmod1 hs2_eq hcone2_len
@@ -741,102 +667,40 @@ private theorem check_output_post_fold_wp (Γ : Env)
                         kissat_hdr := s2.kissat_hdr, kitten_ok := s2.kitten_ok,
                         kitten_max_v := s2.kitten_max_v, out_ok := s2.out_ok } := by
             rw [hs2_eq', hs1_eq]
-          have hm2_s2 : (cecCtxMem s2.work_base s2 ⋆ array (t := i32) s2.cone_buf cone2 ⋆
-              bytesMem s2.hints_ptr hintsBs ⋆
-              (array64 s2.new_aig b1.newW ⋆ array (t := i32) s2.ht b1.ht ⋆
-                array (t := i32) s2.subst b2.sub ⋆ array64 s2.out_pairs b2.outW ⋆
-                array64 s2.orig_aig b2.origW ⋆
+          have href_pre : (coneSatMem s2 b2.newW b2.n2l b2.l2n b2.cone b2.lits b2.dimBs ⋆
+              (array (t := i32) s2.ht b2.ht ⋆ array (t := i32) s2.subst b2.sub ⋆
+                array64 s2.out_pairs b2.outW ⋆ array64 s2.orig_aig b2.origW ⋆
                 bytesMem (s2.subst + BitVec.ofNat 64 (4 * s2.orig_len.toNat)) b2.subPad ⋆
-                array (t := i32) s2.node_to_local b2.n2l ⋆
-                array (t := i32) s2.local_to_node b2.l2n ⋆
-                array (t := i32) s2.lits_buf b2.lits ⋆ bytesMem s2.dimacs_buf b2.dimBs ⋆
-                cecSubWorkMem s2.sub_work (s2.work_end.toNat - s2.sub_work.toNat)
-                  (s2.kitten_ok != 0#32) s2.kissat_hdr s2.kitten_max_v.toNat ⋆ R)) m2 := by
-            rw [show s2.work_base = s0.work_base by rw [hs2_eq', hs1_wb],
-              show s2.cone_buf = s1.cone_buf by rw [hs2_eq'],
-              show s2.hints_ptr = s1.hints_ptr by rw [hs2_eq'],
-              show s2.new_aig = s1.new_aig by rw [hs2_eq'],
-              show s2.ht = s1.ht by rw [hs2_eq'],
-              show s2.subst = s1.subst by rw [hs2_eq'],
-              show s2.out_pairs = s1.out_pairs by rw [hs2_eq'],
-              show s2.orig_aig = s1.orig_aig by rw [hs2_eq'],
-              show s2.orig_len = s1.orig_len by rw [hs2_eq'],
-              show s2.node_to_local = s1.node_to_local by rw [hs2_eq'],
-              show s2.local_to_node = s1.local_to_node by rw [hs2_eq'],
-              show s2.lits_buf = s1.lits_buf by rw [hs2_eq'],
-              show s2.dimacs_buf = s1.dimacs_buf by rw [hs2_eq'],
-              show s2.sub_work = s1.sub_work by rw [hs2_eq'],
-              show s2.work_end = s1.work_end by rw [hs2_eq'],
-              show s2.kitten_ok = s1.kitten_ok by rw [hs2_eq'],
-              show s2.kissat_hdr = s1.kissat_hdr by rw [hs2_eq'],
-              show s2.kitten_max_v = s1.kitten_max_v by rw [hs2_eq']]
-            exact hm2
-          have href_pre := (congrFun (readCone_coneSat_frame s2 b1.newW b1.ht cone2 b2
-            hintsBs R) m2).mp hm2_s2
-          have hcbv2 : ConeBufValid s2.n_pi.toNat s2.new_len.toNat nCone.toNat cone2 := by
+                bytesMem s2.hints_ptr hintsBs ⋆ R)) m2 := by
+            unfold coneSatMem
+            rw [show s2.work_base = s0.work_base by rw [hs2_eq_s]]
+            rw [show s1.cone_buf = s2.cone_buf by rw [hs2_eq'],
+              show s1.hints_ptr = s2.hints_ptr by rw [hs2_eq'],
+              show s1.new_aig = s2.new_aig by rw [hs2_eq'],
+              show s1.ht = s2.ht by rw [hs2_eq'],
+              show s1.subst = s2.subst by rw [hs2_eq'],
+              show s1.out_pairs = s2.out_pairs by rw [hs2_eq'],
+              show s1.orig_aig = s2.orig_aig by rw [hs2_eq'],
+              show s1.orig_len = s2.orig_len by rw [hs2_eq'],
+              show s1.node_to_local = s2.node_to_local by rw [hs2_eq'],
+              show s1.local_to_node = s2.local_to_node by rw [hs2_eq'],
+              show s1.lits_buf = s2.lits_buf by rw [hs2_eq'],
+              show s1.dimacs_buf = s2.dimacs_buf by rw [hs2_eq'],
+              show s1.sub_work = s2.sub_work by rw [hs2_eq'],
+              show s1.work_end = s2.work_end by rw [hs2_eq'],
+              show s1.kitten_ok = s2.kitten_ok by rw [hs2_eq'],
+              show s1.kissat_hdr = s2.kissat_hdr by rw [hs2_eq'],
+              show s1.kitten_max_v = s2.kitten_max_v by rw [hs2_eq']] at hm2
+            framecalc using hm2
+          have hcbv2 : ConeBufValid s2.n_pi.toNat s2.new_len.toNat nCone.toNat b2.cone := by
             rw [hs2_eq']; exact hread2.2.2.1
-          exact check_output_post_readCone_wp Γ hRefute nCone acc s0 s2 b0 b2 orig ng0 ng1
+          simp only [wp_jnz, Arg.val, true_implies, Bool.true_eq_false, false_implies, and_true]
+          have hrc := check_output_post_readCone_wp Γ hRefute nCone acc s0 s2 b0 b2 orig ng0 ng1
             outs hintsBs R m2 Q X hmod0 hsok0 hcur0 hout0 hcex0 hacc_eval hmod2 hsok2 hstr2
             hs2_eq_s hs2_outok hcbv2 href_pre hQ
-        · intro hokRc_f
-          apply C0HeadStep.head_wp_ret rfl
-          obtain ⟨hs2_eq, hlo, hhi⟩ := hrc_fail hokRc_f
-          have hs2_eq' : s2 = { s1 with hints_pos := s2.hints_pos } := hs2_eq.symm
-          have hmod2 : CecModelInv s2 b2 orig ng1 outs :=
-            cecModelInv_after_readCone hmod1 hs2_eq hcone2_len
-          have hstr2 : StreamReadable s2.hints_ptr s2.hints_pos s2.hints_end hintsBs := by
-            rw [hs2_eq']; exact ⟨hlo, hhi, hstr1.2.2⟩
-          have hs2_eq_s : s2 =
-              { s0 with hints_pos := s2.hints_pos, new_len := s2.new_len,
-                        kissat_hdr := s2.kissat_hdr, kitten_ok := s2.kitten_ok,
-                        kitten_max_v := s2.kitten_max_v, out_ok := s2.out_ok } := by
-            rw [hs2_eq', hs1_eq]
-          have hm2_ret : (cecArenaMem s2 b2 ⋆ bytesMem s0.hints_ptr hintsBs ⋆ R) m2 := by
-            have hm2_s2 : (cecCtxMem s2.work_base s2 ⋆ array (t := i32) s2.cone_buf cone2 ⋆
-                bytesMem s2.hints_ptr hintsBs ⋆
-                (array64 s2.new_aig b1.newW ⋆ array (t := i32) s2.ht b1.ht ⋆
-                  array (t := i32) s2.subst b2.sub ⋆ array64 s2.out_pairs b2.outW ⋆
-                  array64 s2.orig_aig b2.origW ⋆
-                  bytesMem (s2.subst + BitVec.ofNat 64 (4 * s2.orig_len.toNat)) b2.subPad ⋆
-                  array (t := i32) s2.node_to_local b2.n2l ⋆
-                  array (t := i32) s2.local_to_node b2.l2n ⋆
-                  array (t := i32) s2.lits_buf b2.lits ⋆ bytesMem s2.dimacs_buf b2.dimBs ⋆
-                  cecSubWorkMem s2.sub_work (s2.work_end.toNat - s2.sub_work.toNat)
-                    (s2.kitten_ok != 0#32) s2.kissat_hdr s2.kitten_max_v.toNat ⋆ R)) m2 := by
-              rw [show s2.work_base = s0.work_base by rw [hs2_eq', hs1_wb],
-                show s2.cone_buf = s1.cone_buf by rw [hs2_eq'],
-                show s2.hints_ptr = s1.hints_ptr by rw [hs2_eq'],
-                show s2.new_aig = s1.new_aig by rw [hs2_eq'],
-                show s2.ht = s1.ht by rw [hs2_eq'],
-                show s2.subst = s1.subst by rw [hs2_eq'],
-                show s2.out_pairs = s1.out_pairs by rw [hs2_eq'],
-                show s2.orig_aig = s1.orig_aig by rw [hs2_eq'],
-                show s2.orig_len = s1.orig_len by rw [hs2_eq'],
-                show s2.node_to_local = s1.node_to_local by rw [hs2_eq'],
-                show s2.local_to_node = s1.local_to_node by rw [hs2_eq'],
-                show s2.lits_buf = s1.lits_buf by rw [hs2_eq'],
-                show s2.dimacs_buf = s1.dimacs_buf by rw [hs2_eq'],
-                show s2.sub_work = s1.sub_work by rw [hs2_eq'],
-                show s2.work_end = s1.work_end by rw [hs2_eq'],
-                show s2.kitten_ok = s1.kitten_ok by rw [hs2_eq'],
-                show s2.kissat_hdr = s1.kissat_hdr by rw [hs2_eq'],
-                show s2.kitten_max_v = s1.kitten_max_v by rw [hs2_eq']]
-              exact hm2
-            have hm2_sat := (congrFun (readCone_coneSat_frame s2 b1.newW b1.ht cone2 b2
-              hintsBs R) m2).mp hm2_s2
-            have hm2_sat' : (coneSatMem s2 b2.newW b2.n2l b2.l2n b2.cone b2.lits b2.dimBs ⋆
-                (array (t := i32) s2.ht b2.ht ⋆ array (t := i32) s2.subst b2.sub ⋆
-                  array64 s2.out_pairs b2.outW ⋆ array64 s2.orig_aig b2.origW ⋆
-                  bytesMem (s2.subst + BitVec.ofNat 64 (4 * s2.orig_len.toNat)) b2.subPad ⋆
-                  (bytesMem s2.hints_ptr hintsBs ⋆ R))) m2 :=
-              sep_cast hm2_sat (by ac_rfl)
-            have h_ar := (congrFun (arena_coneSat_frame s2 b2
-              (bytesMem s2.hints_ptr hintsBs ⋆ R)) m2).mpr hm2_sat'
-            rw [show s2.hints_ptr = s0.hints_ptr by rw [hs2_eq_s], ← sep_assoc] at h_ar
-            exact h_ar
-          exact hQ false s2 b2 ng1 m2 hmod2 hsok2 hstr2 hs2_eq_s hm2_ret
-            (fun h => False.elim (Bool.noConfusion h))
-            (fun _ => by rw [hs2_eq', hs1_outok])
+          unfold checkOutputPostReadConeExpr at hrc
+          dsimp only at hrc
+          exact hrc
 
 /-- WP soundness proof for `cec_check_output_sat` against `cecCheckOutputSatSpec`. -/
 public theorem cec_check_output_sat_wp (Γ : Env)
@@ -863,7 +727,8 @@ public theorem cec_check_output_sat_wp (Γ : Env)
     have hm' := hm
     unfold cecArenaMem at hm'
     rw [cecCtxMem_eq_At] at hm'
-    exact sep_cast hm' (by dsimp only [Rctx]; ac_rfl)
+    dsimp only [Rctx]
+    framecalc using hm'
   unfold Func.wp cec_check_output_sat_body
   sym =>
     fsteps
@@ -877,12 +742,22 @@ public theorem cec_check_output_sat_wp (Γ : Env)
         exact hQ false s b ng m hmod hsok hstr
           (by simp) hm (fun h => False.elim (Bool.noConfusion h)) (fun _ => rfl)
     · tactic =>
-        have hm' : (cecArenaMem s b ⋆ (bytesMem s.hints_ptr hintsBs ⋆ R)) m := by
-          rw [← sep_assoc]; exact hm
-        have hfold_pre := (congrFun (arena_fold_frame s b (bytesMem s.hints_ptr hintsBs ⋆ R)) m).mp
-          hm'
-        clear hm hm' hm_at Rctx
-        c0_call hFold
+        have hfold_pre : (cecCtxMem s.work_base s ⋆ array64 s.new_aig b.newW ⋆
+            array (t := i32) s.ht b.ht ⋆ array (t := i32) s.subst b.sub ⋆
+            array64 s.out_pairs b.outW ⋆
+            (array64 s.orig_aig b.origW ⋆
+              bytesMem (s.subst + BitVec.ofNat 64 (4 * s.orig_len.toNat)) b.subPad ⋆
+              array (t := i32) s.node_to_local b.n2l ⋆
+              array (t := i32) s.local_to_node b.l2n ⋆
+              array (t := i32) s.cone_buf b.cone ⋆ array (t := i32) s.lits_buf b.lits ⋆
+              bytesMem s.dimacs_buf b.dimBs ⋆
+              cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
+                (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
+              (bytesMem s.hints_ptr hintsBs ⋆ R))) m := by
+          unfold cecArenaMem at hm
+          framecalc using hm
+        clear hm hm_at Rctx
+        refine LeanQbe.T.wp_call_of_spec _ _ (hFold _ _ _ _ ?_)
         dsimp only [vals, Arg.val]
         refine ⟨s, b.newW, b.outW, b.sub, b.ht, ng, outs, _,
           hmod.2.2.1, hmod.2.2.2.1, hmod.2.2.2.2.1, hmod.2.2.2.2.2.1, ‹s.cur = s.orig_len›,
@@ -893,8 +768,7 @@ public theorem cec_check_output_sat_wp (Γ : Env)
           cecModelInv_after_fold hmod haig1 hht1 hng_ext hs1_eq
         have hsok1 : SubstOk orig ng1 (b1.sub.map UInt32.ofBitVec).toArray s1.cur.toNat := by
           have hcur1 : s1.cur = s.cur := by rw [hs1_eq]
-          rw [hcur1]
-          exact substOk_ngExtends haig1.1 hng_ext hsok
+          rw [hcur1]; exact substOk_ngExtends haig1.1 hng_ext hsok
         have hstr1 : StreamReadable s1.hints_ptr s1.hints_pos s1.hints_end hintsBs := by
           rw [hs1_eq]; exact hstr
         have hm1_s1 : (cecCtxMem s1.work_base s1 ⋆ array64 s1.new_aig newW1 ⋆
@@ -909,27 +783,24 @@ public theorem cec_check_output_sat_wp (Γ : Env)
               cecSubWorkMem s1.sub_work (s1.work_end.toNat - s1.sub_work.toNat)
                 (s1.kitten_ok != 0#32) s1.kissat_hdr s1.kitten_max_v.toNat ⋆
               (bytesMem s1.hints_ptr hintsBs ⋆ R))) m1 := by
-          have hs1_wb : s1.work_base = s.work_base := by rw [hs1_eq]
-          have hs1_orig : s1.orig_aig = s.orig_aig := by rw [hs1_eq]
-          have hs1_new : s1.new_aig = s.new_aig := by rw [hs1_eq]
-          have hs1_sub : s1.subst = s.subst := by rw [hs1_eq]
-          have hs1_origlen : s1.orig_len = s.orig_len := by rw [hs1_eq]
-          have hs1_ht : s1.ht = s.ht := by rw [hs1_eq]
-          have hs1_out : s1.out_pairs = s.out_pairs := by rw [hs1_eq]
-          have hs1_n2l : s1.node_to_local = s.node_to_local := by rw [hs1_eq]
-          have hs1_l2n : s1.local_to_node = s.local_to_node := by rw [hs1_eq]
-          have hs1_cb : s1.cone_buf = s.cone_buf := by rw [hs1_eq]
-          have hs1_lb : s1.lits_buf = s.lits_buf := by rw [hs1_eq]
-          have hs1_db : s1.dimacs_buf = s.dimacs_buf := by rw [hs1_eq]
-          have hs1_sw : s1.sub_work = s.sub_work := by rw [hs1_eq]
-          have hs1_we : s1.work_end = s.work_end := by rw [hs1_eq]
-          have hs1_kok : s1.kitten_ok = s.kitten_ok := by rw [hs1_eq]
-          have hs1_khdr : s1.kissat_hdr = s.kissat_hdr := by rw [hs1_eq]
-          have hs1_kmv : s1.kitten_max_v = s.kitten_max_v := by rw [hs1_eq]
-          have hs1_hp : s1.hints_ptr = s.hints_ptr := by rw [hs1_eq]
-          rw [hs1_wb, hs1_orig, hs1_new, hs1_sub, hs1_origlen, hs1_ht, hs1_out, hs1_n2l,
-            hs1_l2n, hs1_cb, hs1_lb, hs1_db, hs1_sw, hs1_we, hs1_kok, hs1_khdr, hs1_kmv,
-            hs1_hp]
+          rw [show s1.work_base = s.work_base by rw [hs1_eq],
+            show s1.orig_aig = s.orig_aig by rw [hs1_eq],
+            show s1.new_aig = s.new_aig by rw [hs1_eq],
+            show s1.subst = s.subst by rw [hs1_eq],
+            show s1.orig_len = s.orig_len by rw [hs1_eq],
+            show s1.ht = s.ht by rw [hs1_eq],
+            show s1.out_pairs = s.out_pairs by rw [hs1_eq],
+            show s1.node_to_local = s.node_to_local by rw [hs1_eq],
+            show s1.local_to_node = s.local_to_node by rw [hs1_eq],
+            show s1.cone_buf = s.cone_buf by rw [hs1_eq],
+            show s1.lits_buf = s.lits_buf by rw [hs1_eq],
+            show s1.dimacs_buf = s.dimacs_buf by rw [hs1_eq],
+            show s1.sub_work = s.sub_work by rw [hs1_eq],
+            show s1.work_end = s.work_end by rw [hs1_eq],
+            show s1.kitten_ok = s.kitten_ok by rw [hs1_eq],
+            show s1.kissat_hdr = s.kissat_hdr by rw [hs1_eq],
+            show s1.kitten_max_v = s.kitten_max_v by rw [hs1_eq],
+            show s1.hints_ptr = s.hints_ptr by rw [hs1_eq]]
           exact hm1
         clear hm1
         have haig1_len : s1.new_len.toNat ≤ b1.cone.length := by

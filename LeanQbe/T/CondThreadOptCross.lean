@@ -53,13 +53,183 @@ def boolFactScoped (bound : Nat) : BoolFact → Bool
   | .cmpBits _ _ l r => symBitsScoped bound l && symBitsScoped bound r
   | .cmpBool _ l r => fKeyScoped bound l && fKeyScoped bound r
 
-/-- Intersection of two `BoolFact` lists via `boolFactEq`. -/
+/-- True iff each block's required facts are scoped to outer variables `< baseD` plus that
+block's own parameter IDs `[baseD, baseD + ts.length)`. -/
+def blkFactsScoped (baseD : Nat) : List (List Ty) → List (List BoolFact) → Bool
+  | [], [] => true
+  | ts :: sig, fs :: bfs =>
+    fs.all (boolFactScoped (baseD + ts.length)) && blkFactsScoped baseD sig bfs
+  | _, _ => false
+
+/-- Evaluate a constant `SymBits w` containing no variable references. -/
+def symBitsConst? {w : Nat} : SymBits w → Option (BitVec w)
+  | .fkey (.imm c) => some c
+  | .ext .zext _ w _ (.imm c) => some (c.setWidth w)
+  | .ext .sext _ w _ (.imm c) => some (c.signExtend w)
+  | _ => none
+
+/-- Check whether one fact `f` implies `.cmpBits o w l r` (and both sides are in scope/defined). -/
+def singleFactImpliesCmpBits (f : BoolFact) (o : CmpOp) (w : Nat) (l r : SymBits w) : Bool :=
+  match f with
+  | .cmpBits o₁ w₁ x₁ y₁ =>
+    if h : w₁ = w then
+      let x₁' := h ▸ x₁
+      let y₁' := h ▸ y₁
+      match factImpliesCmpBits o₁ x₁' y₁' o l r with
+      | some true => true
+      | _ =>
+        match y₁', r with
+        | .fkey (.imm c₁), .fkey (.imm c₂) =>
+          symBitsBeq l x₁' && cmpConstImplies o₁ c₁ o c₂ == some true
+        | _, _ => false
+    else false
+  | _ => false
+
+/-- Check whether `facts` semantically implies `.cmpBits o w l r` with in-scope defined operands. -/
+def cmpBitsImplied (facts : List BoolFact) (o : CmpOp) (w : Nat) (l r : SymBits w) : Bool :=
+  match symBitsConst? l, symBitsConst? r with
+  | some cl, some cr => CmpOp.evalBits o cl cr
+  | some cl, none => facts.any fun f => singleFactImpliesCmpBits f o.swap w r (.fkey (.imm cl))
+  | none, some cr => facts.any fun f => singleFactImpliesCmpBits f o w l (.fkey (.imm cr))
+  | none, none => facts.any fun f => singleFactImpliesCmpBits f o w l r
+
+/-- Resolve a `.bool` `FKey` to a known constant under `facts`. -/
+def fKeyBoolVal? (facts : List BoolFact) : FKey .bool → Option Bool
+  | .imm c => some c
+  | .var i => lookupVarFact facts i
+
+/-- Check whether `facts` semantically implies `.cmpBool o l r` with in-scope defined operands. -/
+def cmpBoolImplied (facts : List BoolFact) (o : CmpOp) (l r : FKey .bool) : Bool :=
+  match fKeyBoolVal? facts l, fKeyBoolVal? facts r with
+  | some vl, some vr => CmpOp.evalBool o vl vr
+  | _, _ => queryCmpBool facts o l r == some true
+
+/-- Check whether `facts` semantically implies `f` (preserving `BoolFact.Holds`). -/
+def factImplied (facts : List BoolFact) : BoolFact → Bool
+  | .varEq i c => lookupVarFact facts i == some c
+  | .cmpBits o w l r => cmpBitsImplied facts o w l r
+  | .cmpBool o l r => cmpBoolImplied facts o l r
+
+/-- Weakest common comparison implied by `o₁ ∨ o₂` on the same `(lhs, rhs)` pair. -/
+def joinCmpOp : CmpOp → CmpOp → Option CmpOp
+  | .ult, .eq | .eq, .ult => some .ule
+  | .ugt, .eq | .eq, .ugt => some .uge
+  | .slt, .eq | .eq, .slt => some .sle
+  | .sgt, .eq | .eq, .sgt => some .sge
+  | .ult, .ugt | .ugt, .ult => some .ne
+  | .slt, .sgt | .sgt, .slt => some .ne
+  | _, _ => none
+
+/-- Join two bitvector comparison facts on matching (or swapped) operands via `joinCmpOp`. -/
+def joinCmpFact : BoolFact → BoolFact → Option BoolFact
+  | .cmpBits o₁ w₁ l₁ r₁, .cmpBits o₂ w₂ l₂ r₂ =>
+    if h : w₁ = w₂ then
+      let l₁' := h ▸ l₁
+      let r₁' := h ▸ r₁
+      if symBitsBeq l₁' l₂ && symBitsBeq r₁' r₂ then
+        (joinCmpOp o₁ o₂).map fun oj => .cmpBits oj w₂ l₂ r₂
+      else if symBitsBeq l₁' r₂ && symBitsBeq r₁' l₂ then
+        (joinCmpOp o₁ o₂.swap).map fun oj => .cmpBits oj w₂ l₁' r₁'
+      else none
+    else none
+  | _, _ => none
+
+/-- Deduplicate a `BoolFact` list by `boolFactEq`, preserving first occurrence order. -/
+def dedupFactsAux (acc : List BoolFact) : List BoolFact → List BoolFact
+  | [] => acc.reverse
+  | f :: fs =>
+    if acc.any (boolFactEq f) then dedupFactsAux acc fs
+    else dedupFactsAux (f :: acc) fs
+
+/-- Deduplicate a `BoolFact` list by `boolFactEq`. -/
+def dedupFacts (fs : List BoolFact) : List BoolFact :=
+  dedupFactsAux [] fs
+
+/-- Semantic intersection of two `BoolFact` lists: retains facts from either side implied by the
+other (e.g. `a < b` ∧ `a ≤ b` ↦ `a ≤ b`, `a < b` ∧ `b > a` ↦ `a < b`) plus 2-way comparison joins
+(e.g. `a < b` ∨ `a == b` ↦ `a ≤ b`). -/
 def intersectFacts (a b : List BoolFact) : List BoolFact :=
-  a.filter fun f => b.any (boolFactEq f)
+  let fromA := a.filter (factImplied b)
+  let fromB := b.filter (factImplied a)
+  let joined := a.flatMap fun fa => b.filterMap fun fb => joinCmpFact fa fb
+  (dedupFacts (fromA ++ fromB ++ joined)).take 48
 
 /-- True iff every fact in `sub` appears in `sup` (by `boolFactEq`). -/
 def factsSubset (sub sup : List BoolFact) : Bool :=
   sub.all fun f => sup.any (boolFactEq f)
+
+/-- Positional projection of an operand tuple `Tup (Arg (PVal V)) ts`. -/
+def getPArgAt {V : Ty → Type} :
+    {ts : List Ty} → Tup (Arg (PVal V)) ts → Nat → Option ((t : Ty) × Arg (PVal V) t)
+  | [], (), _ => none
+  | t :: _, (a, _), 0 => some ⟨t, a⟩
+  | _ :: _, (_, as), m + 1 => getPArgAt as m
+
+/-- True iff `FKey` references a block parameter `≥ baseD`. -/
+def isParamFKey (baseD : Nat) : {t : Ty} → FKey t → Bool
+  | _, .var i => !(i < baseD)
+  | _, .imm _ => false
+
+/-- True iff `SymBits` references a block parameter `≥ baseD`. -/
+def isParamSym (baseD : Nat) : {w : Nat} → SymBits w → Bool
+  | _, .fkey k => isParamFKey baseD k
+  | _, .ext _ _ _ _ src => isParamFKey baseD src
+
+/-- Substitute block-parameter IDs `≥ baseD` in `FKey t` using jump arguments `args`. -/
+def substFKey {V : Ty → Type} (baseD : Nat) {ts : List Ty} (args : Tup (Arg (PVal V)) ts) :
+    {t : Ty} → FKey t → Option (FKey t)
+  | _, .imm c => some (.imm c)
+  | t, .var i =>
+    if i < baseD then some (.var i)
+    else
+      match getPArgAt args (i - baseD) with
+      | some ⟨t', a⟩ =>
+        match tyDecEq t' t with
+        | isTrue h => pFKey (h ▸ a)
+        | isFalse _ => none
+      | none => none
+
+/-- Substitute block-parameter IDs `≥ baseD` in `SymBits w` using jump arguments `args`. -/
+def substSymBits {V : Ty → Type} (baseD : Nat) {ts : List Ty} (args : Tup (Arg (PVal V)) ts) :
+    {w : Nat} → SymBits w → Option (SymBits w)
+  | _, .fkey (.imm c) => some (.fkey (.imm c))
+  | w, .fkey (.var i) =>
+    if i < baseD then some (.fkey (.var i))
+    else
+      match getPArgAt args (i - baseD) with
+      | some ⟨.bits w', a⟩ =>
+        if h : w' = w then symBits? (h ▸ a) else none
+      | _ => none
+  | w, .ext kind m _ hle src =>
+    (substFKey baseD args src).map fun src' => .ext kind m w hle src'
+
+/-- Check whether block-entry fact `f` (scoped to `baseD + ts.length`) is implied at a `.jump`
+site with caller `facts` and bool-resolved jump arguments `rargs`. -/
+def factImpliedAtJump {V : Ty → Type} (baseD : Nat) (facts : List BoolFact)
+    {ts : List Ty} (rargs : Tup (Arg (PVal V)) ts) : BoolFact → Bool
+  | .varEq i c =>
+    if i < baseD then lookupVarFact facts i == some c
+    else
+      match getPArgAt rargs (i - baseD) with
+      | some ⟨.bool, a⟩ => resolveBool? facts a == some c
+      | _ => false
+  | .cmpBits o w l r =>
+    match substSymBits baseD rargs l, substSymBits baseD rargs r with
+    | some l', some r' =>
+      if o.isRefl && symBitsBeq l' r' && (isParamSym baseD l || isParamSym baseD r) then true
+      else cmpBitsImplied facts o w l' r'
+    | _, _ => false
+  | .cmpBool o l r =>
+    match substFKey baseD rargs l, substFKey baseD rargs r with
+    | some l', some r' =>
+      if o.isRefl && fKeyBeq l' r' && (isParamFKey baseD l || isParamFKey baseD r) then true
+      else cmpBoolImplied facts o l' r'
+    | _, _ => false
+
+/-- Check whether every required block-entry fact in `reqFacts` is implied at a `.jump` site. -/
+def factsImpliedAtJump {V : Ty → Type} (baseD : Nat) (facts : List BoolFact)
+    {ts : List Ty} (rargs : Tup (Arg (PVal V)) ts) (reqFacts : List BoolFact) : Bool :=
+  reqFacts.all (factImpliedAtJump baseD facts rargs)
 
 /-- Unwrap an `Op (CTOptV V) ts` into `Op V ts` when all arguments are real. -/
 def toRealOp? {V : Ty → Type} {ts : List Ty} (op : Op (CTOptV V) ts) : Option (Op V ts) :=
@@ -185,10 +355,110 @@ def checkOracleInlineArm {rs : List Ty} (facts : List BoolFact)
     | none => false
   | _ => false
 
+/-- Parameter argument descriptor for untrusted forward phi-fact translation at `.jump`. -/
+inductive ParamArg : Type
+  | boolImm (pid : Nat) (b : Bool)
+  | boolKey (pid : Nat) (k : FKey .bool)
+  | bitsSym (pid : Nat) (w : Nat) (s : SymBits w) (fk? : Option (FKey (.bits w)))
+
+/-- Extract parameter argument descriptors for target parameter IDs `[pid, pid + ts.length)`. -/
+def extractParamArgs (pid : Nat) : {ts : List Ty} → Tup (Arg (PVal K)) ts → List ParamArg
+  | [], () => []
+  | .bool :: _, (a, as) =>
+    let rest := extractParamArgs (pid + 1) as
+    match pOut a with
+    | .imm b => .boolImm pid b :: rest
+    | .var _ =>
+      match pFKey a with
+      | some k => .boolKey pid k :: rest
+      | none => rest
+  | .bits w :: _, (a, as) =>
+    let rest := extractParamArgs (pid + 1) as
+    match symBits? a with
+    | some s => .bitsSym pid w s (pFKey a) :: rest
+    | none => rest
+  | _ :: _, (_, as) => extractParamArgs (pid + 1) as
+
+/-- Find the first target parameter matching `k : FKey t`. -/
+def mapFKeyToParam : List ParamArg → {t : Ty} → FKey t → Option (FKey t)
+  | [], _, _ => none
+  | .boolImm pid b :: rest, .bool, .imm b' =>
+    if b == b' then some (.var pid) else mapFKeyToParam rest (.imm b')
+  | .boolKey pid k' :: rest, .bool, k =>
+    if fKeyBeq k k' then some (.var pid) else mapFKeyToParam rest k
+  | .bitsSym pid w' _ (some k') :: rest, .bits w, k =>
+    if h : w' = w then
+      if fKeyBeq k (h ▸ k') then some (.var pid) else mapFKeyToParam rest k
+    else mapFKeyToParam rest k
+  | _ :: rest, _, k => mapFKeyToParam rest k
+
+/-- Find the first target parameter matching `s : SymBits w` (directly or under `zext`/`sext`). -/
+def mapSymToParam (pargs : List ParamArg) {w : Nat} (s : SymBits w) : Option (SymBits w) :=
+  let rec findExact : List ParamArg → Option (SymBits w)
+    | [] => none
+    | .bitsSym pid w' s' _ :: rest =>
+      if h : w' = w then
+        if symBitsBeq s (h ▸ s') then some (.fkey (.var pid)) else findExact rest
+      else findExact rest
+    | _ :: rest => findExact rest
+  match findExact pargs with
+  | some r => some r
+  | none =>
+    match s with
+    | .ext kind m _ hle src =>
+      (mapFKeyToParam pargs src).map fun src' => .ext kind m w hle src'
+    | .fkey _ => none
+
+/-- Forward-translate caller `facts` across `.jump` arguments `rargs` into target block parameter
+namespace `[0, baseD + ts.length)`. Untrusted oracle helper. -/
+def translateFactsForJump (baseD : Nat) (facts : List BoolFact) {ts : List Ty}
+    (rargs : Tup (Arg (PVal K)) ts) : List BoolFact :=
+  let pargs := extractParamArgs baseD rargs
+  let direct : List BoolFact := pargs.filterMap fun pa =>
+    match pa with
+    | .boolImm pid b => some (.varEq pid b)
+    | .boolKey pid (.var id) =>
+      if id < baseD then some (.cmpBool .eq (.var pid) (.var id)) else none
+    | .bitsSym pid w s _ =>
+      if symBitsScoped baseD s then some (.cmpBits .eq w (.fkey (.var pid)) s) else none
+    | _ => none
+  let translated : List BoolFact := facts.flatMap fun f =>
+    match f with
+    | .varEq i c =>
+      let keep := if i < baseD then [f] else []
+      let mapped := pargs.filterMap fun pa =>
+        match pa with
+        | .boolKey pid (.var j) => if j == i then some (.varEq pid c) else none
+        | _ => none
+      keep ++ mapped
+    | .cmpBool o l r =>
+      let lOpts := (if fKeyScoped baseD l then [l] else []) ++ (mapFKeyToParam pargs l).toList
+      let rOpts := (if fKeyScoped baseD r then [r] else []) ++ (mapFKeyToParam pargs r).toList
+      lOpts.flatMap fun l' => rOpts.filterMap fun r' =>
+        if fKeyBeq l' r' then none else some (.cmpBool o l' r')
+    | .cmpBits o w l r =>
+      let lOpts := (if symBitsScoped baseD l then [l] else []) ++ (mapSymToParam pargs l).toList
+      let rOpts := (if symBitsScoped baseD r then [r] else []) ++ (mapSymToParam pargs r).toList
+      let base := lOpts.flatMap fun l' => rOpts.filterMap fun r' =>
+        if symBitsBeq l' r' then none else some (.cmpBits o w l' r')
+      let nzExtra :=
+        match o, r with
+        | .ne, .fkey (.imm c) =>
+          if c == 0#w then
+            match mapSymToParam pargs (.fkey (.imm (0#w))) with
+            | some pz => lOpts.filterMap fun l' =>
+                if symBitsBeq l' pz then none else some (.cmpBits .ugt w l' pz)
+            | none => []
+          else []
+        | _, _ => []
+      base ++ nzExtra
+  let scopedFs := (translated ++ direct).filter (boolFactScoped (baseD + ts.length))
+  (dedupFacts scopedFs).take 48
+
 mutual
-/-- Collect incoming path facts at all reachable `.jump` sites targeting blocks
-`[baseLvl, baseLvl + nBlks)`. -/
-def collectGroupJumps {rs : List Ty} (baseLvl nBlks nl : Nat) (facts : List BoolFact)
+/-- Collect incoming path facts (including phi-translated block-param facts) at all reachable
+`.jump` sites targeting blocks `[baseLvl, baseLvl + nBlks)` of a `.group` at depth `baseD`. -/
+def collectGroupJumps {rs : List Ty} (baseD baseLvl nBlks nl : Nat) (facts : List BoolFact)
     (tf : TFlat rs) (inD : Nat) (inE : Trie ((t : Ty) × PVal K t)) (outD : Nat)
     (acc : List (Option (List BoolFact))) : List (Option (List BoolFact)) :=
   match tf with
@@ -196,33 +466,35 @@ def collectGroupJumps {rs : List Ty} (baseLvl nBlks nl : Nat) (facts : List Bool
     let opW : Op (PVal K) ts := ⟨op.code, resolveEnvArgs inD inE op.args (fun _ => .imm default)⟩
     match pcStep opW facts outD with
     | .elim res =>
-      collectGroupJumps baseLvl nBlks nl facts k (inD + ts.length)
+      collectGroupJumps baseD baseLvl nBlks nl facts k (inD + ts.length)
         (insertTupEnv inD inE res) outD acc
     | .emit _ wrap =>
-      collectGroupJumps baseLvl nBlks nl facts k (inD + ts.length)
+      collectGroupJumps baseD baseLvl nBlks nl facts k (inD + ts.length)
         (insertTupEnv inD inE (wrap (Tup.levels ts outD))) (outD + ts.length) acc
   | .load t _ k =>
-    collectGroupJumps baseLvl nBlks nl facts k (inD + 1)
+    collectGroupJumps baseD baseLvl nBlks nl facts k (inD + 1)
       (inE.insert inD ⟨t, PVal.fresh t outD outD⟩) (outD + 1) acc
-  | .store _ _ k => collectGroupJumps baseLvl nBlks nl facts k inD inE outD acc
+  | .store _ _ k => collectGroupJumps baseD baseLvl nBlks nl facts k inD inE outD acc
   | .call _ bs _ k =>
-    collectGroupJumps baseLvl nBlks nl facts k (inD + bs.length)
+    collectGroupJumps baseD baseLvl nBlks nl facts k (inD + bs.length)
       (insertTupEnv inD inE (freshPVals bs (Tup.levels bs outD) outD)) (outD + bs.length) acc
   | .jnz c t e =>
     let cw := resolveEnvArg inD inE c (fun _ => .imm default)
     match resolveBool? facts cw with
-    | some true => collectGroupJumps baseLvl nBlks nl facts t inD inE outD acc
-    | some false => collectGroupJumps baseLvl nBlks nl facts e inD inE outD acc
+    | some true => collectGroupJumps baseD baseLvl nBlks nl facts t inD inE outD acc
+    | some false => collectGroupJumps baseD baseLvl nBlks nl facts e inD inE outD acc
     | none =>
       let info := pInfo cw
-      let acc1 := collectGroupJumps baseLvl nBlks nl (pushFacts info.tf facts) t inD inE outD acc
-      collectGroupJumps baseLvl nBlks nl (pushFacts info.ff facts) e inD inE outD acc1
-  | .jump j _ =>
+      let acc1 := collectGroupJumps baseD baseLvl nBlks nl (pushFacts info.tf facts) t
+        inD inE outD acc
+      collectGroupJumps baseD baseLvl nBlks nl (pushFacts info.ff facts) e inD inE outD acc1
+  | .jump j args =>
     if j < nl then
       let lvl := nl - 1 - j
       if lvl ≥ baseLvl && lvl < baseLvl + nBlks then
         let idx := lvl - baseLvl
-        let scopedFs := facts.filter (boolFactScoped outD)
+        let rargs := resolveBoolArgs facts (resolveEnvArgs inD inE args (fun _ => .imm default))
+        let scopedFs := translateFactsForJump baseD facts rargs
         let prev := listGetD none idx acc
         let next := match prev with
           | none => some scopedFs
@@ -233,18 +505,18 @@ def collectGroupJumps {rs : List Ty} (baseLvl nBlks nl : Nat) (facts : List Bool
   | .ret _ | .exit _ _ | .hlt => acc
   | .group (sig := sig) bs k =>
     let nl' := nl + sig.length
-    let acc1 := collectGroupJumpsB baseLvl nBlks nl' facts bs inD inE outD acc
-    collectGroupJumps baseLvl nBlks nl' facts k inD inE outD acc1
+    let acc1 := collectGroupJumpsB baseD baseLvl nBlks nl' facts bs inD inE outD acc
+    collectGroupJumps baseD baseLvl nBlks nl' facts k inD inE outD acc1
 
 /-- Block-list companion of `collectGroupJumps`. -/
-def collectGroupJumpsB {rs : List Ty} (baseLvl nBlks nl : Nat) (facts : List BoolFact) :
+def collectGroupJumpsB {rs : List Ty} (baseD baseLvl nBlks nl : Nat) (facts : List BoolFact) :
     {sig : List (List Ty)} → TBlocks rs sig → Nat → Trie ((t : Ty) × PVal K t) → Nat →
     List (Option (List BoolFact)) → List (Option (List BoolFact))
   | _, .nil, _, _, _, acc => acc
   | _, .cons (ts := ts) b bs, inD, inE, outD, acc =>
-    let acc1 := collectGroupJumps baseLvl nBlks nl facts b (inD + ts.length)
+    let acc1 := collectGroupJumps baseD baseLvl nBlks nl facts b (inD + ts.length)
       (insertTupEnv inD inE (freshPVals ts (Tup.levels ts outD) outD)) (outD + ts.length) acc
-    collectGroupJumpsB baseLvl nBlks nl facts bs inD inE outD acc1
+    collectGroupJumpsB baseD baseLvl nBlks nl facts bs inD inE outD acc1
 end
 
 mutual
@@ -328,7 +600,8 @@ def buildCrossPlan {rs : List Ty} (nl : Nat) (facts : List BoolFact)
       match round with
       | 0 => cur
       | r + 1 =>
-        let accK := collectGroupJumps nl n nl' outerScoped k inD inE outD (List.replicate n none)
+        let accK :=
+          collectGroupJumps outD nl n nl' outerScoped k inD inE outD (List.replicate n none)
         let rec scanBs (rem : List (Option (List BoolFact))) :
             {s : List (List Ty)} → TBlocks rs s →
             List (Option (List BoolFact)) → List (Option (List BoolFact))
@@ -340,12 +613,19 @@ def buildCrossPlan {rs : List Ty} (nl : Nat) (facts : List BoolFact)
             | some fs :: rem' =>
               let inD' := inD + ts.length
               let inE' := insertTupEnv inD inE (freshPVals ts (Tup.levels ts outD) outD)
-              let a' := collectGroupJumps nl n nl' fs b inD' inE' (outD + ts.length) a
+              let a' := collectGroupJumps outD nl n nl' fs b inD' inE' (outD + ts.length) a
               scanBs rem' bs' a'
         fixBlkFacts r (mergeFactLists cur (scanBs cur bs accK))
-    let blkFactsArr := fixBlkFacts (min (n + 2) 8) (List.replicate n none)
-    let blkFacts : List (List BoolFact) :=
-      blkFactsArr.map fun o => ((o.getD outerScoped).filter (boolFactScoped outD)).take 24
+    let blkFactsArr := fixBlkFacts (min (n + 4) 12) (List.replicate n none)
+    let rec finalizeBlkFacts : List (List Ty) → List (Option (List BoolFact)) → List (List BoolFact)
+      | [], _ => []
+      | ts :: sig', [] =>
+        (outerScoped.filter (boolFactScoped (outD + ts.length))).take 32 ::
+          finalizeBlkFacts sig' []
+      | ts :: sig', o :: os =>
+        ((o.getD outerScoped).filter (boolFactScoped (outD + ts.length))).take 32 ::
+          finalizeBlkFacts sig' os
+    let blkFacts : List (List BoolFact) := finalizeBlkFacts sig blkFactsArr
     let rec mkCtxs (bfs : List (List BoolFact)) : {s : List (List Ty)} → TBlocks rs s →
         List (Option (OracleBlk rs)) × List Bool
       | _, .nil => ([], [])
@@ -421,7 +701,9 @@ def validateCrossTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
       let info := pInfo c
       validateCrossTail next (pushFacts info.tf facts) t &&
       validateCrossTail next (pushFacts info.ff facts) e
-  | next, facts, .jump j _ => j.target.baseD ≤ next && factsSubset j.target.reqFacts facts
+  | next, facts, .jump j args =>
+    let rargs := resolveBoolArgs facts args
+    j.target.baseD ≤ next && factsImpliedAtJump j.target.baseD facts rargs j.target.reqFacts
   | _, _, .ret _ | _, _, .exit _ _ | _, _, .hlt => true
   | _, _, .group _ _ => false
 
@@ -610,14 +892,15 @@ def validateCrossPlan {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     if tryInl then
       match j.inline? facts next (toPVals rargs) with
       | some _ => true
-      | none => j.target.baseD ≤ next && factsSubset j.target.reqFacts facts
+      | none =>
+        j.target.baseD ≤ next && factsImpliedAtJump j.target.baseD facts rargs j.target.reqFacts
     else
-      j.target.baseD ≤ next && factsSubset j.target.reqFacts facts
+      j.target.baseD ≤ next && factsImpliedAtJump j.target.baseD facts rargs j.target.reqFacts
   | .leaf, .ret _ | .leaf, .exit _ _ | .leaf, .hlt => true
   | .group blkFacts blkInl pbs pk, .group (sig := sig) bodies k =>
     (blkFacts.length == sig.length) &&
     (blkInl.length == sig.length) &&
-    (blkFacts.all fun fs => fs.all (boolFactScoped next)) &&
+    blkFactsScoped next sig blkFacts &&
     (let lsNoInl := buildCrossValidTargets next blkFacts sig
      let lsBody := attachCrossInlines blkInl (bodies lsNoInl) lsNoInl
      validateCrossPlanB next blkFacts pbs (bodies lsBody) &&
@@ -803,9 +1086,10 @@ def validateCrossTailFlat {V : Ty → Type} {rs : List Ty}
       let info := pInfo cw
       validateCrossTailFlat inD inE inLD inLE outD (pushFacts info.tf facts) t &&
       validateCrossTailFlat inD inE inLD inLE outD (pushFacts info.ff facts) e
-  | .jump (ts := ts) j _ =>
+  | .jump (ts := ts) j args =>
+    let rargs := resolveBoolArgs facts (resolveEnvArgs inD inE args (fun _ => .imm default))
     match resolveLabel inLD inLE ts j with
-    | some tgt => tgt.baseD ≤ outD && factsSubset tgt.reqFacts facts
+    | some tgt => tgt.baseD ≤ outD && factsImpliedAtJump tgt.baseD facts rargs tgt.reqFacts
     | none => false
   | .ret _ | .exit _ _ | .hlt => true
   | .group _ _ => false
@@ -903,12 +1187,13 @@ def validateCrossPlanFlat {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PV
     | none => false
     | some jl =>
       if tryInl && inlineHeadOkFlat jl facts outD (toPVals rargs) then true
-      else jl.target.baseD ≤ outD && factsSubset jl.target.reqFacts facts
+      else jl.target.baseD ≤ outD &&
+        factsImpliedAtJump jl.target.baseD facts rargs jl.target.reqFacts
   | .leaf, .ret _ | .leaf, .exit _ _ | .leaf, .hlt => true
   | .group blkFacts blkInl pbs pk, .group (sig := sig) bs k =>
     (blkFacts.length == sig.length) &&
     (blkInl.length == sig.length) &&
-    (blkFacts.all fun fs => fs.all (boolFactScoped outD)) &&
+    blkFactsScoped outD sig blkFacts &&
     (let lsNoInl := buildCrossTargetsFlat (V := UnitV) (rs := rs) outD blkFacts sig 0
      let inLD' := inLD + sig.length
      let inLENoInl_tgt := insertTupEnv inLD inLE_tgt (stripCrossTargets lsNoInl)
@@ -989,10 +1274,11 @@ def collectBadJumps {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PVal (CT
     match resolveLabel inLD inLE ts j, resolveLabel inLD inLE_ref ts j with
     | some jl, some rl =>
       if tryInl && inlineHeadOkFlat jl facts outD (toPVals rargs) then acc
-      else if jl.target.baseD ≤ outD && factsSubset jl.target.reqFacts facts then acc
+      else if jl.target.baseD ≤ outD &&
+          factsImpliedAtJump jl.target.baseD facts rargs jl.target.reqFacts then acc
       else
         let prev := (acc.find? rl.lvl).getD jl.target.reqFacts
-        acc.insert rl.lvl (prev.filter fun f => facts.any (boolFactEq f))
+        acc.insert rl.lvl (prev.filter fun f => factImpliedAtJump jl.target.baseD facts rargs f)
     | _, _ => acc
   | .leaf, .ret _, acc | .leaf, .exit _ _, acc | .leaf, .hlt, acc => acc
   | .group blkFacts blkInl pbs pk, .group (sig := sig) bs k, acc =>

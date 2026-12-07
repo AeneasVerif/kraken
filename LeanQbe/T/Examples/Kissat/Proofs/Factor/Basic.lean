@@ -10,10 +10,12 @@ public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure & Invariant Helpers for `Proofs.Factor` (`Proofs.Factor.Basic`)
@@ -322,7 +324,7 @@ public theorem bv32_ref_tag_props {r : Nat} (hr : r < 2 ^ 31) :
   exact ⟨by grind, by grind, by grind⟩
 
 public theorem lit_xor1_lt {l n : Nat} (hl : l < 2 * n) : l ^^^ 1 < 2 * n := by
-  have := Proofs.Clause.nat_xor1_div2 l
+  have := Proofs.Common.nat_xor1_div2 l
   omega
 
 public theorem lit_div2_lt {l n : Nat} (hl : l < 2 * n) : l / 2 < n := by omega

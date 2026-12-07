@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.Base
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -320,10 +321,9 @@ public theorem ensureExclCore_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
           | (try simp only [val_toNat_two, hc0] at *
              first
              | (exfalso; omega)
-             | (refine hJnc _ _ ⟨rfl, BitVec.eq_of_toNat_eq ?_⟩
-                simp only [ensureCapGen, hex, ↓reduceIte, BitVec.toNat_ofNat, BitVec.toNat_mul,
-                  val_toNat_two]
-                all_goals (repeat' split) <;> omega))
+             | (refine hJnc _ _ ⟨rfl, ?_⟩
+                simp only [ensureCapGen, hex, ↓reduceIte]
+                all_goals (repeat' split) <;> bv_omega))
   · intro J hJ
     unfold ensureFastExpr
     cow_steps
@@ -406,9 +406,7 @@ public theorem cowTail_wp {Γ : Env} (hfree : Γ.Has "lcnf_free_obj" lcnfFreeObj
   · have hrcNe1 := ba_rc_ne1_of_mask hwf (by assumption)
     have hnot : ¬ 1 < (o.header &&& 4294967295#64).toNat := hc
     rw [hmaskTo] at hnot
-    have hrc0 : o.rc = 0#32 := by
-      have hne1 : o.rc.toNat ≠ 1 := fun h => hrcNe1 (BitVec.eq_of_toNat_eq h)
-      exact BitVec.eq_of_toNat_eq (by simp; omega)
+    have hrc0 : o.rc = 0#32 := by bv_omega
     cow_steps
     refine hk st m (RtC0State.PreservesMeta.refl st) (Nat.le_refl _) ?_
     rw [ite_eq_right hrcNe1]

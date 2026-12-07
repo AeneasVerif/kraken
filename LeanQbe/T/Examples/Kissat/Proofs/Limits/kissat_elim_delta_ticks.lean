@@ -8,9 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_elim_delta_ticks
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_max_u64
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Proof of `kissat_elim_delta_ticks` (`Proofs.Limits.kissat_elim_delta_ticks`)
@@ -23,7 +21,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Limits
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Limits
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Limits
@@ -39,11 +37,11 @@ public theorem kissat_elim_delta_ticks_wp (Γ : Env)
     fsteps
     all_goals ftactic => (
       rw [Blocks.get_here]
-      c0_hcall hMax
-      dsimp only [maxU64Spec]
+      fcall hMax
       unfold elimDeltaTicksVal at hQ
       have h0 : ext[0]? = some ext[0] := List.getElem?_eq_getElem (by omega)
       have h28 : ext[28]? = some ext[28] := List.getElem?_eq_getElem (by omega)
-      simp_all [BitVec.lt_def, m6Magic])
+      simp_all [BitVec.lt_def, m6Magic]
+      try exact hQ)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Limits

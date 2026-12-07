@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
+public import LeanQbe.T.MainCertSegFlat
 public meta import Lean
 public meta import LeanQbe.T.InlinePlanSeg
 public meta import LeanQbe.T.MainCertMeta
@@ -575,6 +576,13 @@ private def shouldStageChunk (ctx : StagedRunCtx) (runStartIdx : Nat)
           return true
     return false
 
+private def privatizeCmFlat (ac : AcycChunkNames) : CoreM AcycChunkNames := do
+  let env ← getEnv
+  if env.isExporting then
+    return { ac with cmFlatNm? := ac.cmFlatNm?.map (Lean.mkPrivateName env) }
+  else
+    return ac
+
 private def emitSegChunksFromRunCore (auxNs : Name) (b : CertBaseEnv)
     (runFnsE : Lean.Expr) (flatCtx? : Option (Lean.Expr × Name))
     (run : EvalSegRun) (stagedCtx? : Option StagedRunCtx := none) :
@@ -586,9 +594,9 @@ private def emitSegChunksFromRunCore (auxNs : Name) (b : CertBaseEnv)
   let mut chunkNames : Array AcycChunkNames := #[]
   let mut ci : Nat := 0
   for ch in run.data.chunks do
-    chunkNames := chunkNames.push
-      (← emitAcycChunkDefs auxNs s!"c{ci}" b.compileCert runFnsE b.listHintsTy b.listDirTy ch
-        flatBaseE?)
+    let ac ← emitAcycChunkDefs auxNs s!"c{ci}" b.compileCert runFnsE b.listHintsTy b.listDirTy ch
+      flatBaseE?
+    chunkNames := chunkNames.push (← liftCoreM <| privatizeCmFlat ac)
     ci := ci + 1
   let chunksArr := run.data.chunks.toArray
   for i in [:chunkNames.size] do
@@ -865,6 +873,50 @@ scoped elab_rules : command
   | `(linked_seg_cert! $certId $targT $layoutT $ltT $clT $modT $[($optKeys := $optVals)]*) =>
     elabSegCertImpl "linked_seg_cert!" true certId targT layoutT ltT clT modT optKeys optVals
 
+private def emitStagedSegChunksPriv (segNm auxNs : Name) (b : CertBaseEnv)
+    (runFnsE flatBaseE : Lean.Expr) (fnsFlatEqNm : Name)
+    (flatFnE : Lean.Expr) (sd : EvalStagedFnData) : CommandElabM Unit :=
+  withScope (fun sc => { sc with opts := Elab.async.set sc.opts false }) do
+  let some ch := sd.md.chunks.head?
+    | throwError "emitStagedSegChunksPriv: empty chunk list"
+  let tys := mkCertTypes
+  let ac0 ← emitAcycChunkDefs auxNs "c0" b.compileCert runFnsE b.listHintsTy b.listDirTy ch
+    (some flatBaseE)
+  let ac ← liftCoreM <| privatizeCmFlat ac0
+  liftCoreM <| emitStagedChunkThms auxNs b ac runFnsE flatBaseE fnsFlatEqNm
+    #[flatFnE] #[default] 0 [] (fun _ _ _ => pure sd.pass)
+  let chunkEntry ← liftCoreM <| emitAcycCompiledChunk b ac
+  let chunkTy := mkAppN (Lean.mkConst `LeanQbe.T.CompiledChunk)
+    #[b.targE, b.ltE, b.exitsE, b.nXE]
+  let chunksNm := auxNs ++ `chunks
+  liftCoreM <| addCertDef chunksNm (mkApp (Lean.mkConst ``List [1]) chunkTy)
+    (mkExprList 1 chunkTy [chunkEntry]) b.compileCert
+  let fnsEqNm := auxNs ++ `fns_eq
+  let maxBLeNm := auxNs ++ `maxBound_le
+  let chunksFnsE := mkAppN (Lean.mkConst `LeanQbe.T.chunksFns)
+    #[b.targE, b.ltE, b.exitsE, b.nXE, Lean.mkConst chunksNm]
+  let fnsEqProof := mkApp3 (Lean.mkConst `LeanQbe.T.slice_last_eq [1])
+    tys.fnTy runFnsE (mkNatLit 0)
+  let maxBProof := mkAppN (Lean.mkConst `LeanQbe.T.chunksMaxBound_cons)
+    #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE, chunkEntry,
+      mkApp (Lean.mkConst ``List.nil [1]) chunkTy, mkApp (Lean.mkConst ``Nat.le_refl) b.maxBE,
+      mkAppN (Lean.mkConst `LeanQbe.T.chunksMaxBound_nil)
+        #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE]]
+  liftCoreM <| addCertThm fnsEqNm
+    (mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy runFnsE chunksFnsE) fnsEqProof
+  let maxBLeProp ← liftTermElabM do
+    let lhs := mkAppN (Lean.mkConst `LeanQbe.T.chunksMaxBound)
+      #[b.targE, b.ltE, b.exitsE, b.nXE, Lean.mkConst chunksNm]
+    instantiateMVars (← mkAppM ``LE.le #[lhs, b.maxBE])
+  liftCoreM do
+    addCertThm maxBLeNm maxBLeProp maxBProof
+    let segTy := mkAppN (Lean.mkConst `LeanQbe.T.SegChunks)
+      #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE]
+    let segVal := mkAppN (Lean.mkConst `LeanQbe.T.SegChunks.mk)
+      #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE,
+        runFnsE, Lean.mkConst chunksNm, Lean.mkConst fnsEqNm, Lean.mkConst maxBLeNm]
+    addCertDef segNm segTy segVal b.compileCert
+
 /-- `fn_cert! fnCertId target layout legalTarget labelClean flatFnExpr (hints := hintExpr|live)
 [(ext := ...)] [(exits := ...)] [(nX := ...)] [(maxBound := ...)] [(pruneExt := true)]
 [(compile := false)] [(staged := auto)]` compiles a single isolated heavy `TFlatFn` using oracle
@@ -934,7 +986,7 @@ scoped elab_rules : command
       addKernelEqThm fnsFlatEqNm tys.listFnTy fnSingletonE rhsE .one
     match evalRes with
     | .inr sd =>
-      emitStagedSegChunks certNm auxNs b fnSingletonE (Lean.mkConst flatFnsNm) fnsFlatEqNm
+      emitStagedSegChunksPriv certNm auxNs b fnSingletonE (Lean.mkConst flatFnsNm) fnsFlatEqNm
         flatFnE sd
     | .inl md =>
       let run : EvalSegRun := {

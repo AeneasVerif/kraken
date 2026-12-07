@@ -106,7 +106,9 @@ public theorem abiClean_no_ldr_post_x18 {prog : List Arm64Dir} {w : RegWidth}
     .instr ⟨w, .LDR dst (.addr ⟨.X18, .imm ⟨imm, some .Post⟩⟩)⟩ ∉ prog := by
   intro hm
   have hc := dirClean_of_mem h hm
-  simp [dirClean, opClean, addrClean] at hc
+  dsimp only [dirClean, opClean, addrClean] at hc
+  rw [Bool.and_false] at hc
+  exact Bool.false_ne_true hc
 #assert_std3 abiClean_no_ldr_post_x18
 
 public theorem abiClean_no_byteArray {prog : List Arm64Dir}

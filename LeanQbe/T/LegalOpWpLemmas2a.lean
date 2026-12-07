@@ -35,6 +35,252 @@ private theorem legalOp_prefetch_wp (target : LegalTarget)
     exact hk () () TRel.nil hw
   · exact hk () () TRel.nil hw
 
+private theorem legalOp_sha256_tail_wp (target : LegalTarget) (hv : target.valid = true)
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (hsupp : target.supportsTy v4i32 = true)
+    {r0 r1 r2 r3 : Arg Val i32} {v : BitVec 128}
+    (hr0 : r0.val = bvLane 32 0 v) (hr1 : r1.val = bvLane 32 1 v)
+    (hr2 : r2.val = bvLane 32 2 v) (hr3 : r3.val = bvLane 32 3 v)
+    {k : Tup (LVar target Val) [v4i32] → Expr Val Cont rs}
+    {P : Tup Val [v4i32] → Prop} (hw : P (ofBits v4i32 v, ()))
+    (hk : ∀ (r : Tup Val [v4i32]) (lr : Tup (LVar target Val) [v4i32]),
+      TRel (fun t x lv => valsTup lv = encodeVal target t x) r lr →
+      P r → wp Γ Q X (k lr) m) :
+    wp Γ Q X (dwords4ToWords2 r0 r1 r2 r3 fun w0 w1 =>
+      unpackWords64ToLeaves target [w0, w1] 0 v4i32 fun fres =>
+      packLeavesToLegal target v4i32 fres fun res => k (res, ())) m :=
+  dwords4ToWords2_wp hr0 hr1 hr2 hr3 fun w0 w1 hw0 hw1 =>
+  unpackWords64ToLeaves_wp target hv v4i32 hsupp (fun i hi => by
+    have hi128 : i < 128 := hi
+    rw [Nat.zero_add, toBits_ofBits]
+    by_cases hi64 : i < 64
+    · simp [words64GetLsb, Nat.div_eq_of_lt hi64, Nat.mod_eq_of_lt hi64, hw0, hi64]
+    · have hi2 : i - 64 < 64 := by omega
+      simp [words64GetLsb, show i / 64 = 1 by omega, show i % 64 = i - 64 by omega, hw1,
+        hi2, show 64 + (i - 64) = i by omega])
+  fun fres hfres => packLeavesToLegal_wp target v4i32 hsupp fres _ hfres fun res hres =>
+    hk _ _ (TRel.cons hres TRel.nil) hw
+
+private theorem legalOp_sha256_msg_wp (target : LegalTarget) (hv : target.valid = true)
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G)
+    (code : OpCode [v4i32, v4i32] [v4i32])
+    (msgFn : BitVec 128 → BitVec 128 → BitVec 128)
+    (hwp : ∀ a b p, OpCode.wp code (a, b, ()) p ↔
+      p (ofBits v4i32 (msgFn (toBits v4i32 a) (toBits v4i32 b)), ()))
+    (scalar : Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 →
+      Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 →
+      (Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 → Expr Val Cont rs) →
+      Expr Val Cont rs)
+    (hscalar : ∀ (a b : BitVec 128)
+      (a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i32),
+      a0.val = bvLane 32 0 a → a1.val = bvLane 32 1 a →
+      a2.val = bvLane 32 2 a → a3.val = bvLane 32 3 a →
+      b0.val = bvLane 32 0 b → b1.val = bvLane 32 1 b →
+      b2.val = bvLane 32 2 b → b3.val = bvLane 32 3 b →
+      ∀ (k4 : Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 → Expr Val Cont rs),
+      (∀ r0 r1 r2 r3 : Arg Val i32,
+        r0.val = bvLane 32 0 (msgFn a b) → r1.val = bvLane 32 1 (msgFn a b) →
+        r2.val = bvLane 32 2 (msgFn a b) → r3.val = bvLane 32 3 (msgFn a b) →
+        wp Γ Q X (k4 r0 r1 r2 r3) m) →
+      wp Γ Q X (scalar a0 a1 a2 a3 b0 b1 b2 b3 k4) m)
+    (hsupp : target.supportsTy v4i32 = true)
+    {a₁ b₁ : Arg Val v4i32} {a₂ b₂ : Arg (LVar target Val) v4i32}
+    (ha : ArgRel G v4i32 a₁ a₂) (hb : ArgRel G v4i32 b₁ b₂)
+    {P : Tup Val [v4i32] → Prop}
+    {k : Tup (LVar target Val) [v4i32] → Expr Val Cont rs}
+    (hw : OpCode.wp code (a₁.val, b₁.val, ()) P)
+    (hk : ∀ (r : Tup Val [v4i32]) (lr : Tup (LVar target Val) [v4i32]),
+      TRel (fun t x lv => valsTup lv = encodeVal target t x) r lr →
+      P r → wp Γ Q X (k lr) m) :
+    wp Γ Q X
+      (if hk' : target.sha256Legal code then
+        let hkp : target.keepsPacked v4i32 = true := (Bool.and_eq_true _ _).mp hk' |>.1
+        let hl : target.legalTys v4i32 = [v4i32] := opWp_isLegalTy_legalTys hkp
+        let a' : Arg Val v4i32 :=
+          (cast (by rw [hl]) (legalArg target a₂) : Tup (Arg Val) [v4i32]).1
+        let b' : Arg Val v4i32 :=
+          (cast (by rw [hl]) (legalArg target b₂) : Tup (Arg Val) [v4i32]).1
+        .let_ (op2 code a' b') fun (r, ()) =>
+          k (cast (by simp [LVar, hl]) (show Tup (Arg Val) [v4i32] from (.var r, ())), ())
+      else
+        splitLegalToLeaves target v4i32 (legalArg target a₂) fun fa =>
+        splitLegalToLeaves target v4i32 (legalArg target b₂) fun fb =>
+        packLeavesToWords64 target v4i32 fa fun wa =>
+        packLeavesToWords64 target v4i32 fb fun wb =>
+        words2ToDwords4 (wa.getD 0 (.imm 0#64)) (wa.getD 1 (.imm 0#64)) fun a0 a1 a2 a3 =>
+        words2ToDwords4 (wb.getD 0 (.imm 0#64)) (wb.getD 1 (.imm 0#64)) fun b0 b1 b2 b3 =>
+        scalar a0 a1 a2 a3 b0 b1 b2 b3 fun r0 r1 r2 r3 =>
+        dwords4ToWords2 r0 r1 r2 r3 fun w0 w1 =>
+        unpackWords64ToLeaves target [w0, w1] 0 v4i32 fun fres =>
+        packLeavesToLegal target v4i32 fres fun res => k (res, ())) m := by
+  rw [hwp] at hw
+  have ha_val := valsTup_legalArg target hG ha
+  have hb_val := valsTup_legalArg target hG hb
+  split
+  · next hcond =>
+    have hkp : target.keepsPacked v4i32 = true := (Bool.and_eq_true _ _ |>.mp hcond).1
+    have hl_leg : target.isLegalTy v4i32 = true := hkp
+    have hl_tys : target.legalTys v4i32 = [v4i32] := opWp_isLegalTy_legalTys hkp
+    rw [wp_let, op2_wp_eq, hwp]; dsimp only
+    rw [opWp_cast_isLegal_in hl_leg hl_tys (legalArg target a₂) a₁.val ha_val,
+      opWp_cast_isLegal_in hl_leg hl_tys (legalArg target b₂) b₁.val hb_val]
+    exact hk _ _ (TRel.cons (opWp_cast_isLegal_out hl_leg hl_tys (Arg.var _)) TRel.nil) hw
+  · refine splitLegalToLeaves_wp target v4i32 hsupp (legalArg target a₂) a₁.val ha_val fun fa
+      hfa =>
+      splitLegalToLeaves_wp target v4i32 hsupp (legalArg target b₂) b₁.val hb_val fun fb hfb =>
+      packLeavesToWords64_wp target hv v4i32 hsupp hfa fun wa hwa _ hwal =>
+      packLeavesToWords64_wp target hv v4i32 hsupp hfb fun wb hwb _ hwbl => ?_
+    have haw := opWp_words64_two wa (toBits v4i32 a₁.val) hwa (hwal rfl)
+    have hbw := opWp_words64_two wb (toBits v4i32 b₁.val) hwb (hwbl rfl)
+    refine words2ToDwords4_wp haw.1 haw.2 fun a0 a1 a2 a3 ha0 ha1 ha2 ha3 =>
+      words2ToDwords4_wp hbw.1 hbw.2 fun b0 b1 b2 b3 hb0 hb1 hb2 hb3 =>
+      hscalar _ _ a0 a1 a2 a3 b0 b1 b2 b3 ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 _
+        fun r0 r1 r2 r3 hr0 hr1 hr2 hr3 =>
+        legalOp_sha256_tail_wp target hv hsupp hr0 hr1 hr2 hr3 hw hk
+
+private theorem legalOp_fnegAbs_wp (target : LegalTarget)
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G)
+    (mkCode : (u : Ty) → OpCode [u] [u]) (opFn : {n : Nat} → BitVec n → BitVec n)
+    (hwp : ∀ (u : Ty) (x : Val u) (p : Tup Val [u] → Prop),
+      OpCode.wp (mkCode u) (x, ()) p ↔
+        if !u.isFloatTree then False else p (lift1 opFn id u x, ()))
+    {t : Ty} {a₁ : Arg Val t} {a₂ : Arg (LVar target Val) t} (ha : ArgRel G t a₁ a₂)
+    (hsupp : target.supportsTy t = true)
+    {P : Tup Val [t] → Prop} {k : Tup (LVar target Val) [t] → Expr Val Cont rs}
+    (hw : (mkCode t).wp (a₁.val, ()) P)
+    (hk : ∀ (r : Tup Val [t]) (lr : Tup (LVar target Val) [t]),
+      TRel (fun ty x lv => valsTup lv = encodeVal target ty x) r lr →
+      P r → wp Γ Q X (k lr) m) :
+    wp Γ Q X (if !t.isFloatTree then Expr.hlt else
+      legalUnaryTree target mkCode (fun u => target.vecFloatOpSupported (mkCode u) u)
+        (fun _ _ => Expr.hlt) (fun _ _ _ => Expr.hlt)
+        (fun fmt x cont => Expr.let_ (op1 (mkCode (Ty.float fmt)) x) fun (r, _) => cont (Arg.var r))
+        t (legalArg target a₂) fun r => k (r, ())) m := by
+  rw [hwp] at hw
+  cases hft : t.isFloatTree
+  · simp [hft] at hw
+  · simp only [hft, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
+    refine legalUnaryTree_wp target mkCode (fun u => target.vecFloatOpSupported (mkCode u) u)
+      (fun _ _ => Expr.hlt) (fun _ _ _ => Expr.hlt)
+      (fun fmt x cont => Expr.let_ (op1 (mkCode (Ty.float fmt)) x) fun (r, _) => cont (Arg.var r))
+      (onB := fun _ _ => False) (onBi := fun _ _ _ => False) (onF := fun _ a q => q (opFn a))
+      (by intros; contradiction) (by intros; contradiction)
+      (fun fmt _ x' x cont m' hx' hpre => by
+        rw [wp_let, op1_wp_eq, hwp]
+        simp only [Ty.isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte, lift1] at ⊢
+        rw [hx']; exact hpre _ rfl)
+      (fun u _ _ _ x p htr => by
+        have hu := opWp_lift1_float_of_treeRel1 opFn u x p htr
+        rw [hwp]; simp [hu.1, hu.2])
+      (by intros; contradiction) (by intros; contradiction) (fun _ _ _ _ hpq h => hpq _ h)
+      t hsupp (legalArg target a₂) a₁.val (valsTup_legalArg target hG ha) (fun res => k (res, ())) m
+      (opWp_treeRel1_lift1_float opFn t hft _ _ fun fres hfres =>
+        hk _ _ (TRel.cons hfres TRel.nil) hw)
+
+private theorem legalOp_urem0_wp (target : LegalTarget) (hv : target.valid = true)
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G) (n : Nat)
+    {args₁ : Tup (Arg Val) [.bits n, .bits n]}
+    {args₂ : Tup (Arg (LVar target Val)) [.bits n, .bits n]}
+    (hargs : TRel (ArgRel G) args₁ args₂) (hsupp : target.supportsTy (.bits n) = true)
+    {P : Tup Val [.bits n] → Prop}
+    {k : Tup (LVar target Val) [.bits n] → Expr Val Cont rs} {m : Mem 64}
+    (hw : (Op.mk (.urem0 n) args₁).wp P)
+    (hk : ∀ (r : Tup Val [.bits n]) (lr : Tup (LVar target Val) [.bits n]),
+      TRel (fun t x lv => valsTup lv = encodeVal target t x) r lr →
+      P r → wp Γ Q X (k lr) m) :
+    wp Γ Q X (legalOp target (Op.mk (.urem0 n) args₂) k) m := by
+  rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
+  rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+  dsimp only [Op.wp, vals] at hw; rw [OpCode.wp_urem0] at hw
+  dsimp only [legalOp, legalOpUDiv0Rem0, Tup, LVar, LegalTarget.legalTys] at k ⊢
+  have ha_val := valsTup_legalArg target hG ha
+  have hb_val := valsTup_legalArg target hG hb
+  rcases hpa : legalArg target a₂ with ⟨a', ⟨⟩⟩; rw [hpa] at ha_val
+  rcases hpb : legalArg target b₂ with ⟨b', ⟨⟩⟩; rw [hpb] at hb_val
+  have haeq : a'.val = BitVec.setWidth (target.widenWidth n) a₁.val := (Prod.mk.inj ha_val).1
+  have hbeq : b'.val = BitVec.setWidth (target.widenWidth n) b₁.val := (Prod.mk.inj hb_val).1
+  have hs := opWp_widen_spec hv hsupp
+  dsimp only [Tup, LVar, LegalTarget.legalTys] at k hs ⊢
+  by_cases hn0 : n = 0
+  · subst hn0; simp only [beq_self_eq_true, ↓reduceIte]
+    refine hk _ _ (TRel.cons ?_ TRel.nil) hw
+    change (0#(target.widenWidth 0), ()) = (BitVec.setWidth _ _, ())
+    have h0 : a₁.val % b₁.val = 0#0 := Subsingleton.elim _ _
+    rw [h0]; congr 1
+  · simp only [beq_iff_eq, hn0, ↓reduceIte]
+    rw [wp_let, op2_wp_eq, OpCode.wp_urem0]; dsimp only
+    refine hk _ _ (TRel.cons ?_ TRel.nil) hw
+    change (a'.val % b'.val, ()) =
+      (BitVec.setWidth (target.widenWidth n) (a₁.val % b₁.val), ())
+    congr 1
+    have hp : 2 ^ n ≤ 2 ^ target.widenWidth n := Nat.pow_le_pow_right (by omega) hs.2.1
+    apply BitVec.eq_of_toNat_eq
+    by_cases hb0 : b₁.val.toNat = 0
+    · rw [BitVec.toNat_umod, haeq, hbeq, BitVec.toNat_setWidth, BitVec.toNat_setWidth,
+        BitVec.toNat_setWidth, BitVec.toNat_umod, hb0, Nat.zero_mod, Nat.mod_zero, Nat.mod_zero,
+        Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le a₁.val.isLt hp)]
+    · have hbpos : 0 < b₁.val.toNat := Nat.pos_of_ne_zero hb0
+      rw [BitVec.toNat_umod, haeq, hbeq, BitVec.toNat_setWidth, BitVec.toNat_setWidth,
+        BitVec.toNat_setWidth, BitVec.toNat_umod,
+        Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le a₁.val.isLt hp),
+        Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le b₁.val.isLt hp),
+        Nat.mod_eq_of_lt
+          (Nat.lt_trans (Nat.mod_lt a₁.val.toNat hbpos) (Nat.lt_of_lt_of_le b₁.val.isLt hp))]
+
+private theorem legalOp_srem0_wp (target : LegalTarget) (hv : target.valid = true)
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G) (n : Nat)
+    {args₁ : Tup (Arg Val) [.bits n, .bits n]}
+    {args₂ : Tup (Arg (LVar target Val)) [.bits n, .bits n]}
+    (hargs : TRel (ArgRel G) args₁ args₂) (hsupp : target.supportsTy (.bits n) = true)
+    {P : Tup Val [.bits n] → Prop}
+    {k : Tup (LVar target Val) [.bits n] → Expr Val Cont rs} {m : Mem 64}
+    (hw : (Op.mk (.srem0 n) args₁).wp P)
+    (hk : ∀ (r : Tup Val [.bits n]) (lr : Tup (LVar target Val) [.bits n]),
+      TRel (fun t x lv => valsTup lv = encodeVal target t x) r lr →
+      P r → wp Γ Q X (k lr) m) :
+    wp Γ Q X (legalOp target (Op.mk (.srem0 n) args₂) k) m := by
+  rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
+  rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+  dsimp only [Op.wp, vals] at hw; rw [OpCode.wp_srem0] at hw
+  dsimp only [legalOp, legalOpSDiv0Rem0, Tup, LVar, LegalTarget.legalTys] at k ⊢
+  have ha_val := valsTup_legalArg target hG ha
+  have hb_val := valsTup_legalArg target hG hb
+  rcases hpa : legalArg target a₂ with ⟨a', ⟨⟩⟩; rw [hpa] at ha_val
+  rcases hpb : legalArg target b₂ with ⟨b', ⟨⟩⟩; rw [hpb] at hb_val
+  have haeq : a'.val = BitVec.setWidth (target.widenWidth n) a₁.val := (Prod.mk.inj ha_val).1
+  have hbeq : b'.val = BitVec.setWidth (target.widenWidth n) b₁.val := (Prod.mk.inj hb_val).1
+  have hs := opWp_widen_spec hv hsupp
+  dsimp only [Tup, LVar, LegalTarget.legalTys] at k hs ⊢
+  by_cases hn0 : n = 0
+  · subst hn0; simp only [beq_self_eq_true, ↓reduceIte]
+    refine hk _ _ (TRel.cons ?_ TRel.nil) hw
+    change (0#(target.widenWidth 0), ()) = (BitVec.setWidth _ _, ())
+    have h0 : BitVec.srem a₁.val b₁.val = 0#0 := Subsingleton.elim _ _
+    rw [h0]; congr 1
+  · simp only [beq_iff_eq, hn0, ↓reduceIte]
+    split
+    · next hnw =>
+      rw [wp_let, op2_wp_eq, OpCode.wp_srem0]; dsimp only
+      refine hk _ _ (TRel.cons ?_ TRel.nil) hw
+      change (_, ()) = (BitVec.setWidth (target.widenWidth n) _, ())
+      congr 1
+      exact op2_setWidth_self (op := fun {k} (x y : BitVec k) => BitVec.srem x y) hnw haeq hbeq
+    · next _ =>
+      have hn_pos : 0 < n := Nat.pos_of_ne_zero hn0
+      refine emitSextToW_wp hn_pos hs.2.1 haeq fun sa hsa =>
+        emitSextToW_wp hn_pos hs.2.1 hbeq fun sb hsb => ?_
+      rw [wp_let, op2_wp_eq, OpCode.wp_srem0]; dsimp only
+      refine emitMaskToN_wp hs.2.1 rfl fun rm hrm => ?_
+      simp only [Arg.val_var] at hrm
+      refine hk _ _ (TRel.cons ?_ TRel.nil) hw
+      change (rm.val, ()) = (BitVec.setWidth (target.widenWidth n) _, ())
+      congr 1
+      rw [hrm, hsa, hsb, opWp_srem_widened hs.2.1 a₁.val b₁.val]
+
 theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G)
@@ -50,15 +296,14 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
     wp Γ Q X (legalOp target op₂ k) m := by
   rcases hop with ⟨code, hargs⟩; dsimp only at hsupp hw hpart
   cases code with
-  | udiv n =>
+  | udiv n | urem n =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
     rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
     dsimp only [Op.wp, vals] at hw
-    rw [OpCode.wp_udiv] at hw
+    first | rw [OpCode.wp_udiv] at hw | rw [OpCode.wp_urem] at hw
     rcases hw with ⟨hb0, hwP⟩
     have hn0 : n ≠ 0 := by intro h; subst h; exact hb0 (Subsingleton.elim _ _)
-    dsimp only [legalOp]
-    dsimp only [Tup, LVar, LegalTarget.legalTys] at k ⊢
+    dsimp only [legalOp, Tup, LVar, LegalTarget.legalTys] at k ⊢
     have ha_val := valsTup_legalArg target hG ha
     have hb_val := valsTup_legalArg target hG hb
     rcases hpa : legalArg target a₂ with ⟨a', ⟨⟩⟩; rw [hpa] at ha_val
@@ -68,7 +313,8 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
     have hs := opWp_widen_spec hv hsupp
     dsimp only [Tup, LVar, LegalTarget.legalTys] at k hs ⊢
     simp only [beq_iff_eq, hn0, ↓reduceIte]
-    rw [wp_let, op2_wp_eq, OpCode.wp_udiv]
+    rw [wp_let, op2_wp_eq]
+    first | rw [OpCode.wp_udiv] | rw [OpCode.wp_urem]
     have hp : 2 ^ n ≤ 2 ^ target.widenWidth n := Nat.pow_le_pow_right (by omega) hs.2.1
     have hbnz : b'.val ≠ 0 := by
       intro h; apply hb0; apply BitVec.eq_of_toNat_eq
@@ -76,28 +322,36 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
       rw [hbeq, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le b₁.val.isLt hp)] at this
       exact this
     refine ⟨hbnz, hk _ _ (TRel.cons ?_ TRel.nil) hwP⟩
-    change (a'.val / b'.val, ()) = (BitVec.setWidth (target.widenWidth n) (a₁.val / b₁.val), ())
-    congr 1; apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_udiv, haeq, hbeq, BitVec.toNat_setWidth, BitVec.toNat_setWidth,
-      BitVec.toNat_setWidth, BitVec.toNat_udiv,
-      Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le a₁.val.isLt hp),
-      Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le b₁.val.isLt hp),
-      Nat.mod_eq_of_lt
-        (Nat.lt_of_le_of_lt (Nat.div_le_self a₁.val.toNat b₁.val.toNat)
-        (Nat.lt_of_lt_of_le a₁.val.isLt hp))]
-  | sdiv n =>
+    first
+    | (change (a'.val / b'.val, ()) = (BitVec.setWidth (target.widenWidth n) (a₁.val / b₁.val), ())
+       congr 1; apply BitVec.eq_of_toNat_eq
+       rw [BitVec.toNat_udiv, haeq, hbeq, BitVec.toNat_setWidth, BitVec.toNat_setWidth,
+         BitVec.toNat_setWidth, BitVec.toNat_udiv,
+         Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le a₁.val.isLt hp),
+         Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le b₁.val.isLt hp),
+         Nat.mod_eq_of_lt
+           (Nat.lt_of_le_of_lt (Nat.div_le_self a₁.val.toNat b₁.val.toNat)
+           (Nat.lt_of_lt_of_le a₁.val.isLt hp))])
+    | (change (a'.val % b'.val, ()) = (BitVec.setWidth (target.widenWidth n) (a₁.val % b₁.val), ())
+       congr 1; apply BitVec.eq_of_toNat_eq
+       have hbpos : 0 < b₁.val.toNat := Nat.pos_of_ne_zero fun h => hb0 (BitVec.eq_of_toNat_eq h)
+       rw [BitVec.toNat_umod, haeq, hbeq, BitVec.toNat_setWidth, BitVec.toNat_setWidth,
+         BitVec.toNat_setWidth, BitVec.toNat_umod,
+         Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le a₁.val.isLt hp),
+         Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le b₁.val.isLt hp),
+         Nat.mod_eq_of_lt
+           (Nat.lt_trans (Nat.mod_lt a₁.val.toNat hbpos) (Nat.lt_of_lt_of_le b₁.val.isLt hp))])
+  | sdiv n | srem n =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
     rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
     dsimp only [Op.wp, vals] at hw
-    rw [OpCode.wp_sdiv] at hw
+    first | rw [OpCode.wp_sdiv] at hw | rw [OpCode.wp_srem] at hw
     rcases hw with ⟨hsdef, hwP⟩
     have hb0 : b₁.val ≠ 0 := by
-      dsimp only [sdivDefined] at hsdef
-      simp only [Bool.and_eq_true, bne_iff_ne] at hsdef
+      dsimp only [sdivDefined] at hsdef; simp only [Bool.and_eq_true, bne_iff_ne] at hsdef
       exact hsdef.1
     have hn0 : n ≠ 0 := by intro h; subst h; exact hb0 (Subsingleton.elim _ _)
-    dsimp only [legalOp]
-    dsimp only [Tup, LVar, LegalTarget.legalTys] at k ⊢
+    dsimp only [legalOp, Tup, LVar, LegalTarget.legalTys] at k ⊢
     have ha_val := valsTup_legalArg target hG ha
     have hb_val := valsTup_legalArg target hG hb
     rcases hpa : legalArg target a₂ with ⟨a', ⟨⟩⟩; rw [hpa] at ha_val
@@ -109,7 +363,8 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
     simp only [beq_iff_eq, hn0, ↓reduceIte]
     split
     · next hnw =>
-      rw [wp_let, op2_wp_eq, OpCode.wp_sdiv]; dsimp only
+      rw [wp_let, op2_wp_eq]; first | rw [OpCode.wp_sdiv] | rw [OpCode.wp_srem]
+      dsimp only
       refine ⟨op2_pred_self (P := fun {k} x y => sdivDefined x y = true) hnw haeq hbeq hsdef,
         hk _ _ (TRel.cons ?_ TRel.nil) hwP⟩
       change (_, ()) = (BitVec.setWidth (target.widenWidth n) _, ())
@@ -119,98 +374,23 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
       have hn_lt : n < target.widenWidth n := Nat.lt_of_le_of_ne hs.2.1 hnw
       refine emitSextToW_wp hn_pos hs.2.1 haeq fun sa hsa =>
         emitSextToW_wp hn_pos hs.2.1 hbeq fun sb hsb => ?_
-      rw [wp_let, op2_wp_eq, OpCode.wp_sdiv]; dsimp only
+      rw [wp_let, op2_wp_eq]; first | rw [OpCode.wp_sdiv] | rw [OpCode.wp_srem]
+      dsimp only
       refine ⟨by rw [hsa, hsb]; exact opWp_sdivDefined_widened hn_pos hn_lt hb0, ?_⟩
       refine emitMaskToN_wp hs.2.1 rfl fun rm hrm => ?_
       simp only [Arg.val_var] at hrm
       refine hk _ _ (TRel.cons ?_ TRel.nil) hwP
-      change (rm.val, ()) = (BitVec.setWidth (target.widenWidth n) (BitVec.sdiv a₁.val b₁.val), ())
-      congr 1; rw [hrm, hsa, hsb, opWp_sdiv_widened hs.2.1 a₁.val b₁.val]
-  | urem n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
-    dsimp only [Op.wp, vals] at hw
-    rw [OpCode.wp_urem] at hw
-    rcases hw with ⟨hb0, hwP⟩
-    have hn0 : n ≠ 0 := by intro h; subst h; exact hb0 (Subsingleton.elim _ _)
-    dsimp only [legalOp]
-    dsimp only [Tup, LVar, LegalTarget.legalTys] at k ⊢
-    have ha_val := valsTup_legalArg target hG ha
-    have hb_val := valsTup_legalArg target hG hb
-    rcases hpa : legalArg target a₂ with ⟨a', ⟨⟩⟩; rw [hpa] at ha_val
-    rcases hpb : legalArg target b₂ with ⟨b', ⟨⟩⟩; rw [hpb] at hb_val
-    have haeq : a'.val = BitVec.setWidth (target.widenWidth n) a₁.val := (Prod.mk.inj ha_val).1
-    have hbeq : b'.val = BitVec.setWidth (target.widenWidth n) b₁.val := (Prod.mk.inj hb_val).1
-    have hs := opWp_widen_spec hv hsupp
-    dsimp only [Tup, LVar, LegalTarget.legalTys] at k hs ⊢
-    simp only [beq_iff_eq, hn0, ↓reduceIte]
-    rw [wp_let, op2_wp_eq, OpCode.wp_urem]
-    have hp : 2 ^ n ≤ 2 ^ target.widenWidth n := Nat.pow_le_pow_right (by omega) hs.2.1
-    have hbnz : b'.val ≠ 0 := by
-      intro h; apply hb0; apply BitVec.eq_of_toNat_eq
-      have := congrArg BitVec.toNat h
-      rw [hbeq, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le b₁.val.isLt hp)] at this
-      exact this
-    refine ⟨hbnz, hk _ _ (TRel.cons ?_ TRel.nil) hwP⟩
-    change (a'.val % b'.val, ()) = (BitVec.setWidth (target.widenWidth n) (a₁.val % b₁.val), ())
-    congr 1; apply BitVec.eq_of_toNat_eq
-    have hbpos : 0 < b₁.val.toNat := Nat.pos_of_ne_zero fun h => hb0 (BitVec.eq_of_toNat_eq h)
-    rw [BitVec.toNat_umod, haeq, hbeq, BitVec.toNat_setWidth, BitVec.toNat_setWidth,
-      BitVec.toNat_setWidth, BitVec.toNat_umod,
-      Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le a₁.val.isLt hp),
-      Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le b₁.val.isLt hp),
-      Nat.mod_eq_of_lt
-        (Nat.lt_trans (Nat.mod_lt a₁.val.toNat hbpos) (Nat.lt_of_lt_of_le b₁.val.isLt hp))]
-  | srem n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
-    dsimp only [Op.wp, vals] at hw
-    rw [OpCode.wp_srem] at hw
-    rcases hw with ⟨hsdef, hwP⟩
-    have hb0 : b₁.val ≠ 0 := by
-      dsimp only [sdivDefined] at hsdef
-      simp only [Bool.and_eq_true, bne_iff_ne] at hsdef
-      exact hsdef.1
-    have hn0 : n ≠ 0 := by intro h; subst h; exact hb0 (Subsingleton.elim _ _)
-    dsimp only [legalOp]
-    dsimp only [Tup, LVar, LegalTarget.legalTys] at k ⊢
-    have ha_val := valsTup_legalArg target hG ha
-    have hb_val := valsTup_legalArg target hG hb
-    rcases hpa : legalArg target a₂ with ⟨a', ⟨⟩⟩; rw [hpa] at ha_val
-    rcases hpb : legalArg target b₂ with ⟨b', ⟨⟩⟩; rw [hpb] at hb_val
-    have haeq : a'.val = BitVec.setWidth (target.widenWidth n) a₁.val := (Prod.mk.inj ha_val).1
-    have hbeq : b'.val = BitVec.setWidth (target.widenWidth n) b₁.val := (Prod.mk.inj hb_val).1
-    have hs := opWp_widen_spec hv hsupp
-    dsimp only [Tup, LVar, LegalTarget.legalTys] at k hs ⊢
-    simp only [beq_iff_eq, hn0, ↓reduceIte]
-    split
-    · next hnw =>
-      rw [wp_let, op2_wp_eq, OpCode.wp_srem]; dsimp only
-      refine ⟨op2_pred_self (P := fun {k} x y => sdivDefined x y = true) hnw haeq hbeq hsdef,
-        hk _ _ (TRel.cons ?_ TRel.nil) hwP⟩
-      change (_, ()) = (BitVec.setWidth (target.widenWidth n) _, ())
-      congr 1; simp only [Arg.val_var]; exact op2_setWidth_self hnw haeq hbeq
-    · next hnw =>
-      have hn_pos : 0 < n := Nat.pos_of_ne_zero hn0
-      have hn_lt : n < target.widenWidth n := Nat.lt_of_le_of_ne hs.2.1 hnw
-      refine emitSextToW_wp hn_pos hs.2.1 haeq fun sa hsa =>
-        emitSextToW_wp hn_pos hs.2.1 hbeq fun sb hsb => ?_
-      rw [wp_let, op2_wp_eq, OpCode.wp_srem]; dsimp only
-      refine ⟨by rw [hsa, hsb]; exact opWp_sdivDefined_widened hn_pos hn_lt hb0, ?_⟩
-      refine emitMaskToN_wp hs.2.1 rfl fun rm hrm => ?_
-      simp only [Arg.val_var] at hrm
-      refine hk _ _ (TRel.cons ?_ TRel.nil) hwP
-      change (rm.val, ()) = (BitVec.setWidth (target.widenWidth n) (BitVec.srem a₁.val b₁.val), ())
-      congr 1; rw [hrm, hsa, hsb, opWp_srem_widened hs.2.1 a₁.val b₁.val]
+      change (rm.val, ()) = (BitVec.setWidth (target.widenWidth n) _, ())
+      congr 1
+      first
+      | rw [hrm, hsa, hsb, opWp_sdiv_widened hs.2.1 a₁.val b₁.val]
+      | rw [hrm, hsa, hsb, opWp_srem_widened hs.2.1 a₁.val b₁.val]
   | udiv0 n =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
     rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
-    dsimp only [Op.wp, vals] at hw
-    rw [OpCode.wp_udiv0] at hw
-    dsimp only [legalOp]
-    dsimp only [Tup, LVar, LegalTarget.legalTys] at k ⊢
-    have ha_val := valsTup_legalArg target hG ha
-    have hb_val := valsTup_legalArg target hG hb
+    dsimp only [Op.wp, vals] at hw; rw [OpCode.wp_udiv0] at hw
+    dsimp only [legalOp, legalOpUDiv0Rem0, Tup, LVar, LegalTarget.legalTys] at k ⊢
+    have ha_val := valsTup_legalArg target hG ha; have hb_val := valsTup_legalArg target hG hb
     rcases hpa : legalArg target a₂ with ⟨a', ⟨⟩⟩; rw [hpa] at ha_val
     rcases hpb : legalArg target b₂ with ⟨b', ⟨⟩⟩; rw [hpb] at hb_val
     have haeq : a'.val = BitVec.setWidth (target.widenWidth n) a₁.val := (Prod.mk.inj ha_val).1
@@ -223,7 +403,7 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
       change (0#(target.widenWidth 0), ()) = (BitVec.setWidth _ _, ())
       have h0 : (if b₁.val = 0 then 0 else a₁.val / b₁.val) = 0#0 := Subsingleton.elim _ _
       rw [h0]; congr 1
-    · simp only [beq_iff_eq, hn0, ↓reduceIte]
+    · simp only [beq_iff_eq, hn0, Bool.false_eq_true, ↓reduceIte]
       rw [wp_let, op2_wp_eq, OpCode.wp_udiv0]; dsimp only
       refine hk _ _ (TRel.cons ?_ TRel.nil) hw
       change ((if b'.val = 0 then 0 else a'.val / b'.val), ()) =
@@ -255,7 +435,7 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
     rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_sdiv0] at hw
-    dsimp only [legalOp]
+    dsimp only [legalOp, legalOpSDiv0Rem0]
     dsimp only [Tup, LVar, LegalTarget.legalTys] at k ⊢
     have ha_val := valsTup_legalArg target hG ha
     have hb_val := valsTup_legalArg target hG hb
@@ -271,7 +451,7 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
       change (0#(target.widenWidth 0), ()) = (BitVec.setWidth _ _, ())
       have h0 : (if b₁.val = 0 then 0 else BitVec.sdiv a₁.val b₁.val) = 0#0 := Subsingleton.elim _ _
       rw [h0]; congr 1
-    · simp only [beq_iff_eq, hn0, ↓reduceIte]
+    · simp only [beq_iff_eq, hn0, Bool.false_eq_true, ↓reduceIte]
       split
       · next hnw =>
         rw [wp_let, op2_wp_eq, OpCode.wp_sdiv0]; dsimp only
@@ -308,6 +488,8 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
         · have hb0' : BitVec.signExtend (target.widenWidth n) b₁.val ≠ 0 := fun h => hb0 (hsbz.mp h)
           rw [ite_eq_right hb0', ite_eq_right hb0]
           exact opWp_sdiv_widened hs.2.1 a₁.val b₁.val
+  | urem0 n => exact legalOp_urem0_wp target hv hG n hargs hsupp hw hk
+  | srem0 n => exact legalOp_srem0_wp target hv hG n hargs hsupp hw hk
   | mkpair a b =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
     rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
@@ -496,121 +678,44 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
       refine words2ToDwords4_wp hcw.1 hcw.2 fun cd0 cd1 cd2 cd3 hcd0 hcd1 hcd2 hcd3 =>
         words2ToDwords4_wp haw.1 haw.2 fun ab0 ab1 ab2 ab3 hab0 hab1 hab2 hab3 =>
         words2ToDwords4_wp hww'.1 hww'.2 fun wk0 wk1 wk2 wk3 hwk0 hwk1 _ _ =>
-        scalarSha256rnds2_wp hcd0 hcd1 hcd2 hcd3 hab0 hab1 hab2 hab3 hwk0 hwk1 fun r0 r1 r2 r3 hr0
-          hr1 hr2 hr3 =>
-        dwords4ToWords2_wp hr0 hr1 hr2 hr3 fun w0 w1 hw0 hw1 =>
-        unpackWords64ToLeaves_wp target hv v4i32 hsupp (fun i hi => by
-          have hi128 : i < 128 := hi
-          rw [Nat.zero_add, toBits_ofBits]
-          by_cases hi64 : i < 64
-          · simp [words64GetLsb, Nat.div_eq_of_lt hi64, Nat.mod_eq_of_lt hi64, hw0, hi64]
-          · have hi2 : i - 64 < 64 := by omega
-            simp [words64GetLsb, show i / 64 = 1 by omega, show i % 64 = i - 64 by omega, hw1,
-              hi2, show 64 + (i - 64) = i by omega])
-        fun fres hfres => packLeavesToLegal_wp target v4i32 hsupp fres _ hfres fun res hres =>
-          hk _ _ (TRel.cons hres TRel.nil) hw
+        scalarSha256rnds2_wp hcd0 hcd1 hcd2 hcd3 hab0 hab1 hab2 hab3 hwk0 hwk1
+          fun r0 r1 r2 r3 hr0 hr1 hr2 hr3 =>
+          legalOp_sha256_tail_wp target hv hsupp hr0 hr1 hr2 hr3 hw hk
   | sha256msg1 =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
     rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
     have hsupp := (Bool.and_eq_true _ _ |>.mp hsupp).1
-    dsimp only [Op.wp, vals] at hw
-    rw [OpCode.wp_sha256msg1] at hw
-    dsimp only [legalOp]
-    have ha_val := valsTup_legalArg target hG ha
-    have hb_val := valsTup_legalArg target hG hb
-    split
-    · next hcond =>
-      have hkp : target.keepsPacked v4i32 = true := (Bool.and_eq_true _ _ |>.mp hcond).1
-      have hl_leg : target.isLegalTy v4i32 = true := hkp
-      have hl_tys : target.legalTys v4i32 = [v4i32] := opWp_isLegalTy_legalTys hkp
-      rw [wp_let, op2_wp_eq, OpCode.wp_sha256msg1]; dsimp only
-      rw [opWp_cast_isLegal_in hl_leg hl_tys (legalArg target a₂) a₁.val ha_val,
-        opWp_cast_isLegal_in hl_leg hl_tys (legalArg target b₂) b₁.val hb_val]
-      exact hk _ _ (TRel.cons (opWp_cast_isLegal_out hl_leg hl_tys (Arg.var _)) TRel.nil) hw
-    · refine splitLegalToLeaves_wp target v4i32 hsupp (legalArg target a₂) a₁.val ha_val fun fa
-        hfa =>
-        splitLegalToLeaves_wp target v4i32 hsupp (legalArg target b₂) b₁.val hb_val fun fb hfb =>
-        packLeavesToWords64_wp target hv v4i32 hsupp hfa fun wa hwa _ hwal =>
-        packLeavesToWords64_wp target hv v4i32 hsupp hfb fun wb hwb _ hwbl => ?_
-      have haw := opWp_words64_two wa (toBits v4i32 a₁.val) hwa (hwal rfl)
-      have hbw := opWp_words64_two wb (toBits v4i32 b₁.val) hwb (hwbl rfl)
-      refine words2ToDwords4_wp haw.1 haw.2 fun a0 a1 a2 a3 ha0 ha1 ha2 ha3 =>
-        words2ToDwords4_wp hbw.1 hbw.2 fun b0 b1 b2 b3 hb0 _ _ _ =>
-        scalarSha256msg1_wp ha0 ha1 ha2 ha3 hb0 fun r0 r1 r2 r3 hr0 hr1 hr2 hr3 =>
-        dwords4ToWords2_wp hr0 hr1 hr2 hr3 fun w0 w1 hw0 hw1 =>
-        unpackWords64ToLeaves_wp target hv v4i32 hsupp (fun i hi => by
-          have hi128 : i < 128 := hi
-          rw [Nat.zero_add, toBits_ofBits]
-          by_cases hi64 : i < 64
-          · simp [words64GetLsb, Nat.div_eq_of_lt hi64, Nat.mod_eq_of_lt hi64, hw0, hi64]
-          · have hi2 : i - 64 < 64 := by omega
-            simp [words64GetLsb, show i / 64 = 1 by omega, show i % 64 = i - 64 by omega, hw1,
-              hi2, show 64 + (i - 64) = i by omega])
-        fun fres hfres => packLeavesToLegal_wp target v4i32 hsupp fres _ hfres fun res hres =>
-          hk _ _ (TRel.cons hres TRel.nil) hw
+    dsimp only [Op.wp, vals] at hw; dsimp only [legalOp]
+    exact legalOp_sha256_msg_wp target hv hG .sha256msg1 Sha256.msg1
+      (fun a b p => by simp only [OpCode.wp_sha256msg1])
+      scalarSha256msg1
+      (fun _ _ a0 a1 a2 a3 b0 _ _ _ ha0 ha1 ha2 ha3 hb0 _ _ _ k4 h =>
+        scalarSha256msg1_wp ha0 ha1 ha2 ha3 hb0 h)
+      hsupp ha hb hw hk
   | sha256msg2 =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
     rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
     have hsupp := (Bool.and_eq_true _ _ |>.mp hsupp).1
-    dsimp only [Op.wp, vals] at hw
-    rw [OpCode.wp_sha256msg2] at hw
-    dsimp only [legalOp]
-    have ha_val := valsTup_legalArg target hG ha
-    have hb_val := valsTup_legalArg target hG hb
-    split
-    · next hcond =>
-      have hkp : target.keepsPacked v4i32 = true := (Bool.and_eq_true _ _ |>.mp hcond).1
-      have hl_leg : target.isLegalTy v4i32 = true := hkp
-      have hl_tys : target.legalTys v4i32 = [v4i32] := opWp_isLegalTy_legalTys hkp
-      rw [wp_let, op2_wp_eq, OpCode.wp_sha256msg2]; dsimp only
-      rw [opWp_cast_isLegal_in hl_leg hl_tys (legalArg target a₂) a₁.val ha_val,
-        opWp_cast_isLegal_in hl_leg hl_tys (legalArg target b₂) b₁.val hb_val]
-      exact hk _ _ (TRel.cons (opWp_cast_isLegal_out hl_leg hl_tys (Arg.var _)) TRel.nil) hw
-    · refine splitLegalToLeaves_wp target v4i32 hsupp (legalArg target a₂) a₁.val ha_val fun fa
-        hfa =>
-        splitLegalToLeaves_wp target v4i32 hsupp (legalArg target b₂) b₁.val hb_val fun fb hfb =>
-        packLeavesToWords64_wp target hv v4i32 hsupp hfa fun wa hwa _ hwal =>
-        packLeavesToWords64_wp target hv v4i32 hsupp hfb fun wb hwb _ hwbl => ?_
-      have haw := opWp_words64_two wa (toBits v4i32 a₁.val) hwa (hwal rfl)
-      have hbw := opWp_words64_two wb (toBits v4i32 b₁.val) hwb (hwbl rfl)
-      refine words2ToDwords4_wp haw.1 haw.2 fun s0 s1 s2 s3 hs0 hs1 hs2 hs3 =>
-        words2ToDwords4_wp hbw.1 hbw.2 fun w0 w1 w2 w3 _ _ hw2 hw3 =>
-        scalarSha256msg2_wp hs0 hs1 hs2 hs3 hw2 hw3 fun r0 r1 r2 r3 hr0 hr1 hr2 hr3 =>
-        dwords4ToWords2_wp hr0 hr1 hr2 hr3 fun wr0 wr1 hwr0 hwr1 =>
-        unpackWords64ToLeaves_wp target hv v4i32 hsupp (fun i hi => by
-          have hi128 : i < 128 := hi
-          rw [Nat.zero_add, toBits_ofBits]
-          by_cases hi64 : i < 64
-          · simp [words64GetLsb, Nat.div_eq_of_lt hi64, Nat.mod_eq_of_lt hi64, hwr0, hi64]
-          · have hi2 : i - 64 < 64 := by omega
-            simp [words64GetLsb, show i / 64 = 1 by omega, show i % 64 = i - 64 by omega, hwr1,
-              hi2, show 64 + (i - 64) = i by omega])
-        fun fres hfres => packLeavesToLegal_wp target v4i32 hsupp fres _ hfres fun res hres =>
-          hk _ _ (TRel.cons hres TRel.nil) hw
-  | fadd t =>
+    dsimp only [Op.wp, vals] at hw; dsimp only [legalOp]
+    exact legalOp_sha256_msg_wp target hv hG .sha256msg2 Sha256.msg2
+      (fun a b p => by simp only [OpCode.wp_sha256msg2])
+      scalarSha256msg2
+      (fun _ _ a0 a1 a2 a3 _ _ b2 b3 ha0 ha1 ha2 ha3 _ _ hb2 hb3 k4 h =>
+        scalarSha256msg2_wp ha0 ha1 ha2 ha3 hb2 hb3 h)
+      hsupp ha hb hw hk
+  | fadd t | fsub t | fmul t | fdiv t =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
     rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
     dsimp only [legalOp]
-    exact legalOp_floatBin_wp target hG OpCode.fadd Float.Model.UnpackedFloat.add
-      (fun u x y p => OpCode.wp_fadd u (x, y, ()) p) (fun _ => rfl) hsupp ha hb hw hk
-  | fsub t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
-    dsimp only [legalOp]
-    exact legalOp_floatBin_wp target hG OpCode.fsub Float.Model.UnpackedFloat.sub
-      (fun u x y p => OpCode.wp_fsub u (x, y, ()) p) (fun _ => rfl) hsupp ha hb hw hk
-  | fmul t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
-    dsimp only [legalOp]
-    exact legalOp_floatBin_wp target hG OpCode.fmul Float.Model.UnpackedFloat.mul
-      (fun u x y p => OpCode.wp_fmul u (x, y, ()) p) (fun _ => rfl) hsupp ha hb hw hk
-  | fdiv t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
-    dsimp only [legalOp]
-    exact legalOp_floatBin_wp target hG OpCode.fdiv Float.Model.UnpackedFloat.div
-      (fun u x y p => OpCode.wp_fdiv u (x, y, ()) p) (fun _ => rfl) hsupp ha hb hw hk
+    first
+    | exact legalOp_floatBin_wp target hG OpCode.fadd Float.Model.UnpackedFloat.add
+        (fun u x y p => OpCode.wp_fadd u (x, y, ()) p) (fun _ => rfl) hsupp ha hb hw hk
+    | exact legalOp_floatBin_wp target hG OpCode.fsub Float.Model.UnpackedFloat.sub
+        (fun u x y p => OpCode.wp_fsub u (x, y, ()) p) (fun _ => rfl) hsupp ha hb hw hk
+    | exact legalOp_floatBin_wp target hG OpCode.fmul Float.Model.UnpackedFloat.mul
+        (fun u x y p => OpCode.wp_fmul u (x, y, ()) p) (fun _ => rfl) hsupp ha hb hw hk
+    | exact legalOp_floatBin_wp target hG OpCode.fdiv Float.Model.UnpackedFloat.div
+        (fun u x y p => OpCode.wp_fdiv u (x, y, ()) p) (fun _ => rfl) hsupp ha hb hw hk
   | ffma t =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
     rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩
@@ -688,61 +793,14 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
             (fun r hr => fun fres hfres => hk _ _ (TRel.cons hfres TRel.nil) hr) hw)
   | fneg t =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
-    dsimp only [Op.wp, vals] at hw
-    rw [OpCode.wp_fneg] at hw
-    dsimp only [legalOp]
-    cases hft : t.isFloatTree
-    · simp [hft] at hw
-    · simp only [hft, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      refine legalUnaryTree_wp target OpCode.fneg
-        (fun u => target.vecFloatOpSupported (OpCode.fneg u) u)
-        (fun _ _ => Expr.hlt) (fun _ _ _ => Expr.hlt)
-        (fun fmt x cont => Expr.let_ (op1 (OpCode.fneg (Ty.float fmt)) x) fun (r, _) =>
-          cont (Arg.var r))
-        (onB := fun _ _ => False) (onBi := fun _ _ _ => False)
-        (onF := fun fmt a q => q (a ^^^ 1#fmt.width <<< (fmt.width - 1)))
-        (by intros; contradiction)
-        (by intros; contradiction)
-        (fun fmt _ x' x cont m' hx' hpre => by
-          rw [wp_let, op1_wp_eq, OpCode.wp_fneg, hx']; exact hpre _ rfl)
-        (fun u _ _ _ x p htr => by
-          have hu := opWp_lift1_float_of_treeRel1 (fun {n} x => x ^^^ 1#n <<< (n - 1)) u x p htr
-          rw [OpCode.wp_fneg]; simp [hu.1, hu.2])
-        (by intros; contradiction) (by intros; contradiction)
-        (fun _ _ _ _ hpq h => hpq _ h)
-        t hsupp (legalArg target a₂) a₁.val (valsTup_legalArg target hG ha) (fun res => k (res, ()))
-          m
-        (opWp_treeRel1_lift1_float (fun {n} x => x ^^^ 1#n <<< (n - 1)) t hft _ _
-          fun fres hfres => hk _ _ (TRel.cons hfres TRel.nil) hw)
+    dsimp only [Op.wp, vals] at hw; dsimp only [legalOp]
+    exact legalOp_fnegAbs_wp target hG OpCode.fneg (fun {n} x => x ^^^ 1#n <<< (n - 1))
+      (fun u x p => by simp only [OpCode.wp_fneg]) ha hsupp hw hk
   | fabs t =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
-    dsimp only [Op.wp, vals] at hw
-    rw [OpCode.wp_fabs] at hw
-    dsimp only [legalOp]
-    cases hft : t.isFloatTree
-    · simp [hft] at hw
-    · simp only [hft, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      refine legalUnaryTree_wp target OpCode.fabs
-        (fun u => target.vecFloatOpSupported (OpCode.fabs u) u)
-        (fun _ _ => Expr.hlt) (fun _ _ _ => Expr.hlt)
-        (fun fmt x cont => Expr.let_ (op1 (OpCode.fabs (Ty.float fmt)) x) fun (r, _) =>
-          cont (Arg.var r))
-        (onB := fun _ _ => False) (onBi := fun _ _ _ => False)
-        (onF := fun fmt a q => q (a &&& ~~~(1#fmt.width <<< (fmt.width - 1))))
-        (by intros; contradiction)
-        (by intros; contradiction)
-        (fun fmt _ x' x cont m' hx' hpre => by
-          rw [wp_let, op1_wp_eq, OpCode.wp_fabs, hx']; exact hpre _ rfl)
-        (fun u _ _ _ x p htr => by
-          have hu := opWp_lift1_float_of_treeRel1 (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) u x p
-            htr
-          rw [OpCode.wp_fabs]; simp [hu.1, hu.2])
-        (by intros; contradiction) (by intros; contradiction)
-        (fun _ _ _ _ hpq h => hpq _ h)
-        t hsupp (legalArg target a₂) a₁.val (valsTup_legalArg target hG ha) (fun res => k (res, ()))
-          m
-        (opWp_treeRel1_lift1_float (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) t hft _ _
-          fun fres hfres => hk _ _ (TRel.cons hfres TRel.nil) hw)
+    dsimp only [Op.wp, vals] at hw; dsimp only [legalOp]
+    exact legalOp_fnegAbs_wp target hG OpCode.fabs (fun {n} x => x &&& ~~~(1#n <<< (n - 1)))
+      (fun u x p => by simp only [OpCode.wp_fabs]) ha hsupp hw hk
   | fcmp o t m_ty hm =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
     rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs

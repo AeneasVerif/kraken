@@ -13,7 +13,7 @@ package examples_common where
 require leanqbe_native from "../../native"
 require LeanQbe from "../.."
 
-/-- Select the host-specific `QbeCompiler` directory (`host/x64`, `host/arm64`, or `host/none`).
+/-- Select the host-specific directory (`host/x64`, `host/arm64`, or `host/none`).
 `LEANQBE_NATIVE_HOST` overrides auto-detection. -/
 def hostDir : System.FilePath :=
   let override := run_io (IO.getEnv "LEANQBE_NATIVE_HOST")
@@ -40,4 +40,19 @@ def hostDir : System.FilePath :=
 
 @[default_target]
 lean_lib QbeCompiler where
+  srcDir := hostDir
+
+lean_lib CecHost where
+  srcDir := hostDir
+
+lean_lib CecFdHost where
+  srcDir := hostDir
+
+lean_lib CollatzHost where
+  srcDir := hostDir
+
+lean_lib LimbsHost where
+  srcDir := hostDir
+
+lean_lib LratHost where
   srcDir := hostDir

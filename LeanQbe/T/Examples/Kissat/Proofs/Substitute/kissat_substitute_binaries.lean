@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.RewriteBinsHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.RewriteBinsLoops
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -41,6 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
 
 private theorem rb_m6Ext_refl' (ext : List (BitVec 64)) : M6ExtW2aRel ext ext :=
   fun hi => ⟨hi, fun _ _ _ => rfl⟩

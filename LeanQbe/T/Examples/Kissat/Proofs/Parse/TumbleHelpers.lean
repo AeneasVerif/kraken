@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Parse.Base
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import Std.Sat.CNF.Relabel
 
 /-!
@@ -29,7 +29,6 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Parse
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Tumble Map Invariant Lemmas (`TumbleMapInv` / `TumbleInv`) -/
 

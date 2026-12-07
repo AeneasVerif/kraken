@@ -13,6 +13,7 @@ public import LeanQbe.T.Frontend.C0.LowerSwitch
 public import LeanQbe.T.Frontend.C0.Parser
 public import LeanQbe.T.Frontend.C0.ProjectElab
 public import LeanQbe.T.Frontend.C0.RecordBytesElab
+public import LeanQbe.T.Frontend.C0.RecordBytesSpecElab
 public import LeanQbe.T.Frontend.C0.Syntax
 public import LeanQbe.T.Frontend.C0.ToFlat
 

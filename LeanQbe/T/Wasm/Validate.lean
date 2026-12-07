@@ -34,6 +34,7 @@ structure WValCtx where
   locals : List WValTy
   results : List WValTy
   labels : List (List WValTy)
+  auxBytes : Nat := 0
   deriving Repr, Inhabited
 
 /-- Abstract operand stack used during validation (head of `vals` is top of stack;
@@ -184,6 +185,12 @@ mutual
     if ctx.hasMem && validateStore srcTy width && validateMemAlign width arg.align then
       let s1 ← popExpect srcTy s; popExpect .i32 s1
     else none
+  | .aux_load resTy _ =>
+    if ctx.auxBytes > 0 then popPush1 .i32 resTy s else none
+  | .aux_store srcTy _ => do
+    if ctx.auxBytes > 0 then
+      let s1 ← popExpect srcTy s; popExpect .i32 s1
+    else none
   | .memory_size => if ctx.hasMem then some (pushList [.i32] s) else none
   | .memory_grow => if ctx.hasMem then popPush1 .i32 .i32 s else none
   | .memory_copy | .memory_fill => if ctx.hasMem then pop3_i32 s else none
@@ -233,7 +240,8 @@ or exceeds the verified register ABI limits. -/
     if !okAbi then false else
       let ctx : WValCtx :=
         { types := m.types, fnTypes := fnTypes, hasMem := m.memory.isSome, globals := m.globals,
-          locals := ft.params ++ f.locals, results := ft.results, labels := [ft.results] }
+          locals := ft.params ++ f.locals, results := ft.results, labels := [ft.results],
+          auxBytes := m.auxBytes }
       match validateSeq ctx { vals := [], unreach := false } f.body with
       | some sEnd => validateEnd ft.results sEnd
       | none => false
@@ -244,13 +252,33 @@ or exceeds the verified register ABI limits. -/
   | some mem =>
     mem.initPages ≤ 65536 && mem.maxPages.all (fun mx => mem.initPages ≤ mx && mx ≤ 65536)
 
+/-- Validate active memory-0 data segments (`offset + data.size ≤ min(2^32, initPages * 65536)`).
+-/
+@[expose] def validateDataSegs (mem? : Option WMemSpec) (segs : List WDataSeg) : Bool :=
+  if segs.isEmpty then true
+  else match mem? with
+    | none => false
+    | some mem =>
+      let initBytes := mem.initPages * 65536
+      segs.all fun s =>
+        s.offset.toNat + s.data.size ≤ 2 ^ 32 && s.offset.toNat + s.data.size ≤ initBytes
+
+/-- Validate isolated auxiliary-state initializers against `auxBytes`. -/
+@[expose] def validateAuxInits (auxBytes : Nat)
+    (inits : List (UInt32 × WValTy × BitVec 64)) : Bool :=
+  inits.all fun (off, ty, _) => off.toNat + ty.bytes ≤ auxBytes
+
 /-- Decidable full validator for a `WModule`. -/
 @[expose] def validateModule (m : WModule) : Bool :=
   let okGlobals := m.globals.all (fun g => !g.mut_)
-  let okMem := validateMemory m.memory; let okNames := distinctNames (m.funcs.map (·.name))
+  let okMem := validateMemory m.memory
+  let okData := validateDataSegs m.memory m.dataSegs
+  let okAux := decide (m.auxBytes ≤ 2 ^ 32) && validateAuxInits m.auxBytes m.auxInits
+  let okNames := distinctNames (m.funcs.map (·.name))
   match resolveModuleFnTypes m with
   | none => false
-  | some fnTypes => okGlobals && okMem && okNames && m.funcs.all (validateFunc m fnTypes)
+  | some fnTypes =>
+    okGlobals && okMem && okData && okAux && okNames && m.funcs.all (validateFunc m fnTypes)
 
 /-! ## Module Validation Inversion Lemmas -/
 
@@ -262,15 +290,16 @@ theorem distinctNames_nodup : ∀ {xs : List Sym}, distinctNames xs = true → x
 
 theorem validateModule_elim {m : WModule} (h : validateModule m = true) :
     (m.funcs.map (·.name)).Nodup ∧ (∀ g ∈ m.globals, g.mut_ = false) ∧
-    validateMemory m.memory = true ∧ ∃ fnTypes,
+    validateMemory m.memory = true ∧ validateDataSegs m.memory m.dataSegs = true ∧
+    m.auxBytes ≤ 2 ^ 32 ∧ ∃ fnTypes,
       resolveModuleFnTypes m = some fnTypes ∧ ∀ f ∈ m.funcs, validateFunc m fnTypes f = true := by
   simp only [validateModule] at h; cases hres : resolveModuleFnTypes m with
   | none => simp [hres] at h
   | some fnTypes =>
-    rw [hres] at h; simp only [Bool.and_eq_true, List.all_eq_true] at h
-    rcases h with ⟨⟨⟨hg, hm⟩, hnd⟩, hfuncs⟩
+    rw [hres] at h; simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+    rcases h with ⟨⟨⟨⟨⟨hg, hm⟩, hd⟩, haux, _⟩, hnd⟩, hfuncs⟩
     exact ⟨distinctNames_nodup hnd,
       fun g hgm => by have hg' := hg g hgm; cases hbm : g.mut_ <;> rw [hbm] at hg' <;> simp_all,
-      hm, fnTypes, rfl, hfuncs⟩
+      hm, hd, haux, fnTypes, rfl, hfuncs⟩
 
 end LeanQbe.T.Wasm

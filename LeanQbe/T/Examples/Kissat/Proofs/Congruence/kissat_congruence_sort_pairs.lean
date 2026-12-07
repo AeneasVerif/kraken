@@ -9,8 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_sift_p
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_sort_pairs
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_sift_pairs
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness of `kissat_congruence_sort_pairs`
@@ -28,7 +27,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 
@@ -60,7 +59,7 @@ public theorem kissat_congruence_sort_pairs_wp (Γ : Env)
           fsteps_nogrp
           · ftactic =>
               have hs_pos : 0 < s_i.toNat := by assumption
-              c0_hcall (hSift _ _ _ _)
+              refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply (hSift _ _ _ _)
               refine ⟨P, as_, R, by bv_omega, by omega, by omega, hps, hms,
                 fun as1 m1 hlen1 hp1 hsuf1 hm1 => by
                   sym =>
@@ -123,7 +122,7 @@ public theorem kissat_congruence_sort_pairs_wp (Γ : Env)
                       rw [hsw_eq]
                       exact (swap_suffix_eq (i := 0) (j := (e_i - 1#64).toNat)
                         (by omega) (by rw [he1_n]; omega) (by omega) hidx).trans (hsuf_e idx hidx)
-                    c0_hcall (hSift _ _ _ _)
+                    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply (hSift _ _ _ _)
                     exact ⟨P, _, R, by bv_omega,
                       by simp only [List.length_set, hlen_e]; bv_omega,
                       by simp only [List.length_set, hlen_e]; exact halen,

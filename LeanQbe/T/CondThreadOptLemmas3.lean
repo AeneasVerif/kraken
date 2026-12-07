@@ -57,6 +57,550 @@ theorem factsSubset_sound {ρ : PEnv} {b : Nat} {F₁ F₂ : List BoolFact}
   rw [boolFactEq_eq hbeq]
   exact hF g hg
 
+theorem symBitsConst?_sound {ρ : PEnv} {b w : Nat} {s : SymBits w} {c : BitVec w}
+    (h : symBitsConst? s = some c) : SymBits.InScope b s ∧ SymBits.eval ρ s = some c := by
+  cases s with
+  | fkey k =>
+    cases k with
+    | imm v => cases h; exact ⟨trivial, rfl⟩
+    | var _ => cases h
+  | ext kind m _ hle src =>
+    cases src with
+    | imm v =>
+      cases kind <;> cases h <;> exact ⟨trivial, rfl⟩
+    | var _ => cases kind <;> cases h
+
+theorem factImpliesCmpBits_inScope_eval {ρ : PEnv} {b w : Nat}
+    {o₁ o₂ : CmpOp} {x₁ y₁ x y : SymBits w} {res : Bool}
+    (himpl : factImpliesCmpBits o₁ x₁ y₁ o₂ x y = some res)
+    (hx₁s : SymBits.InScope b x₁) (hy₁s : SymBits.InScope b y₁)
+    {vx₁ vy₁ : BitVec w} (hx₁ : SymBits.eval ρ x₁ = some vx₁)
+    (hy₁ : SymBits.eval ρ y₁ = some vy₁) :
+    SymBits.InScope b x ∧ SymBits.InScope b y ∧
+      ∃ vx vy : BitVec w, SymBits.eval ρ x = some vx ∧ SymBits.eval ρ y = some vy := by
+  dsimp only [factImpliesCmpBits] at himpl
+  by_cases h1 : (symBitsBeq x x₁ && symBitsBeq y y₁) = true
+  · simp only [Bool.and_eq_true] at h1
+    rw [symBitsBeq_eq h1.1, symBitsBeq_eq h1.2]
+    exact ⟨hx₁s, hy₁s, vx₁, vy₁, hx₁, hy₁⟩
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at himpl
+    by_cases h2 : (symBitsBeq x y₁ && symBitsBeq y x₁) = true
+    · simp only [Bool.and_eq_true] at h2
+      rw [symBitsBeq_eq h2.1, symBitsBeq_eq h2.2]
+      exact ⟨hy₁s, hx₁s, vy₁, vx₁, hy₁, hx₁⟩
+    · simp only [h2, Bool.false_eq_true, ↓reduceIte] at himpl
+      have hConstMatch : ∀ (c₂ : BitVec w),
+          (symBitsBeq x x₁ = true ∨ symBitsBeq x y₁ = true) →
+          SymBits.InScope b x ∧ SymBits.InScope b (.fkey (.imm c₂)) ∧
+            ∃ vx vy : BitVec w, SymBits.eval ρ x = some vx ∧
+              SymBits.eval ρ (.fkey (.imm c₂)) = some vy := by
+        intro c₂ hxm
+        rcases hxm with hx1 | hy1
+        · rw [symBitsBeq_eq hx1]; exact ⟨hx₁s, trivial, vx₁, c₂, hx₁, rfl⟩
+        · rw [symBitsBeq_eq hy1]; exact ⟨hy₁s, trivial, vy₁, c₂, hy₁, rfl⟩
+      cases hy₁c : y₁ with
+      | fkey ky =>
+        cases ky with
+        | imm c₁ =>
+          rw [hy₁c] at himpl
+          cases hyc : y with
+          | ext => rw [hyc] at himpl; cases himpl
+          | fkey k =>
+            cases k with
+            | var _ => rw [hyc] at himpl; cases himpl
+            | imm c₂ =>
+              rw [hyc] at himpl; dsimp only at himpl
+              split at himpl
+              · next hxmatch => exact hConstMatch c₂ (Or.inl hxmatch)
+              · cases himpl
+        | var _ =>
+          rw [hy₁c] at himpl
+          cases hyc : y with
+          | ext => rw [hyc] at himpl; cases himpl
+          | fkey k =>
+            cases k with
+            | var _ => rw [hyc] at himpl; cases himpl
+            | imm c₂ =>
+              rw [hyc] at himpl; dsimp only at himpl
+              split at himpl
+              · next hm =>
+                simp only [Bool.or_eq_true, Bool.and_eq_true] at hm
+                rcases hm with ⟨_, hxy⟩ | ⟨_, hxx⟩
+                · exact hConstMatch c₂ (Or.inr (hy₁c ▸ hxy))
+                · exact hConstMatch c₂ (Or.inl hxx)
+              · cases himpl
+      | ext _ _ _ _ _ =>
+        rw [hy₁c] at himpl
+        cases hyc : y with
+        | ext => rw [hyc] at himpl; cases himpl
+        | fkey k =>
+          cases k with
+          | var _ => rw [hyc] at himpl; cases himpl
+          | imm c₂ =>
+            rw [hyc] at himpl; dsimp only at himpl
+            split at himpl
+            · next hm =>
+              simp only [Bool.or_eq_true, Bool.and_eq_true] at hm
+              rcases hm with ⟨_, hxy⟩ | ⟨_, hxx⟩
+              · exact hConstMatch c₂ (Or.inr (hy₁c ▸ hxy))
+              · exact hConstMatch c₂ (Or.inl hxx)
+            · cases himpl
+
+theorem singleFactImpliesCmpBits_sound {ρ : PEnv} {b : Nat} {f : BoolFact}
+    (hf : BoolFact.Holds ρ b f) {o : CmpOp} {w : Nat} {l r : SymBits w}
+    (h : singleFactImpliesCmpBits f o w l r = true) :
+    BoolFact.Holds ρ b (.cmpBits o w l r) := by
+  cases f with
+  | varEq _ _ | cmpBool _ _ _ => cases h
+  | cmpBits o₁ w₁ x₁ y₁ =>
+    dsimp only [singleFactImpliesCmpBits] at h
+    split at h
+    · next hw =>
+      subst hw
+      rcases hf with ⟨hx₁s, hy₁s, vx₁, vy₁, hx₁, hy₁, hrel⟩
+      cases hi : factImpliesCmpBits o₁ x₁ y₁ o l r with
+      | some res =>
+        rw [hi] at h
+        cases res with
+        | true =>
+          obtain ⟨hls, hrs, vl, vr, hl, hr⟩ :=
+            factImpliesCmpBits_inScope_eval hi hx₁s hy₁s hx₁ hy₁
+          exact ⟨hls, hrs, vl, vr, hl, hr, factImpliesCmpBits_sound hi hx₁ hy₁ hl hr hrel⟩
+        | false =>
+          dsimp only at h
+          cases y₁ with
+          | ext => cases h
+          | fkey ky =>
+            cases ky with
+            | var _ => cases h
+            | imm c₁ =>
+              cases r with
+              | ext => cases h
+              | fkey kr =>
+                cases kr with
+                | var _ => cases h
+                | imm c₂ =>
+                  simp only [Bool.and_eq_true, beq_iff_eq] at h
+                  rw [symBitsBeq_eq h.1]
+                  have hc1 : vy₁ = c₁ := by simp [SymBits.eval, FKey.eval] at hy₁; exact hy₁.symm
+                  subst vy₁
+                  exact ⟨hx₁s, trivial, vx₁, c₂, hx₁, rfl,
+                    cmpConstImplies_sound o₁ c₁ o c₂ true h.2 hrel⟩
+      | none =>
+        rw [hi] at h; dsimp only at h
+        cases y₁ with
+        | ext => cases h
+        | fkey ky =>
+          cases ky with
+          | var _ => cases h
+          | imm c₁ =>
+            cases r with
+            | ext => cases h
+            | fkey kr =>
+              cases kr with
+              | var _ => cases h
+              | imm c₂ =>
+                simp only [Bool.and_eq_true, beq_iff_eq] at h
+                rw [symBitsBeq_eq h.1]
+                have hc1 : vy₁ = c₁ := by simp [SymBits.eval, FKey.eval] at hy₁; exact hy₁.symm
+                subst vy₁
+                exact ⟨hx₁s, trivial, vx₁, c₂, hx₁, rfl,
+                  cmpConstImplies_sound o₁ c₁ o c₂ true h.2 hrel⟩
+    · cases h
+
+theorem cmpBitsImplied_sound {ρ : PEnv} {b : Nat} {F : List BoolFact}
+    (hF : FactsOk ρ b F) {o : CmpOp} {w : Nat} {l r : SymBits w}
+    (h : cmpBitsImplied F o w l r = true) :
+    BoolFact.Holds ρ b (.cmpBits o w l r) := by
+  dsimp only [cmpBitsImplied] at h
+  cases hl : symBitsConst? l <;> cases hr : symBitsConst? r <;> rw [hl, hr] at h
+  · rcases List.any_eq_true.1 h with ⟨f, hf, himp⟩
+    exact singleFactImpliesCmpBits_sound (hF f hf) himp
+  · rename_i cr
+    rcases List.any_eq_true.1 h with ⟨f, hf, himp⟩
+    obtain ⟨hls, _, vl, vr, hlv, hrv, hrel⟩ := singleFactImpliesCmpBits_sound (hF f hf) himp
+    obtain ⟨hrs, hre⟩ := symBitsConst?_sound (ρ := ρ) (b := b) hr
+    have hvr : vr = cr := by simp [SymBits.eval, FKey.eval] at hrv; exact hrv.symm
+    subst vr
+    exact ⟨hls, hrs, vl, cr, hlv, hre, hrel⟩
+  · rename_i cl
+    rcases List.any_eq_true.1 h with ⟨f, hf, himp⟩
+    obtain ⟨hrs, _, vr, vl, hrv, hlv, hrel⟩ := singleFactImpliesCmpBits_sound (hF f hf) himp
+    obtain ⟨hls, hle⟩ := symBitsConst?_sound (ρ := ρ) (b := b) hl
+    have hvl : vl = cl := by simp [SymBits.eval, FKey.eval] at hlv; exact hlv.symm
+    subst vl
+    rw [CmpOp.swap_evalBits] at hrel
+    exact ⟨hls, hrs, cl, vr, hle, hrv, hrel⟩
+  · rename_i cl cr
+    obtain ⟨hls, hle⟩ := symBitsConst?_sound (ρ := ρ) (b := b) hl
+    obtain ⟨hrs, hre⟩ := symBitsConst?_sound (ρ := ρ) (b := b) hr
+    exact ⟨hls, hrs, cl, cr, hle, hre, h⟩
+
+theorem fKeyBoolVal?_sound {ρ : PEnv} {b : Nat} {F : List BoolFact} (hF : FactsOk ρ b F)
+    {k : FKey .bool} {v : Bool} (h : fKeyBoolVal? F k = some v) :
+    FKey.InScope b k ∧ FKey.eval ρ k = some v := by
+  cases k with
+  | imm c => cases h; exact ⟨trivial, rfl⟩
+  | var i =>
+    obtain ⟨hlt, hρ⟩ := lookupVarFact_sound hF h
+    exact ⟨hlt, by dsimp only [FKey.eval]; rw [hρ]; exact castTy_self (V := Val) .bool v⟩
+
+theorem queryCmpBool_holds {ρ : PEnv} {b : Nat} {F : List BoolFact} (hF : FactsOk ρ b F)
+    {o : CmpOp} {l r : FKey .bool} (hq : queryCmpBool F o l r = some true) :
+    BoolFact.Holds ρ b (.cmpBool o l r) := by
+  induction F with
+  | nil => cases hq
+  | cons f rest ih =>
+    have hf := hF f List.mem_cons_self
+    have hrest : FactsOk ρ b rest := fun g hg => hF g (List.mem_cons_of_mem _ hg)
+    cases f with
+    | varEq _ _ | cmpBits _ _ _ _ => exact ih hrest hq
+    | cmpBool o₁ x₁ y₁ =>
+      dsimp only [queryCmpBool] at hq
+      by_cases h1 : (fKeyBeq l x₁ && fKeyBeq r y₁) = true
+      · simp only [h1, ↓reduceIte] at hq
+        cases hi : cmpImplies o₁ o with
+        | some bv =>
+          rw [hi] at hq; cases hq
+          simp only [Bool.and_eq_true, fKeyBeq_iff_eq] at h1
+          rcases h1 with ⟨rfl, rfl⟩
+          rcases hf with ⟨hx₁s, hy₁s, vx₁, vy₁, hx₁, hy₁, hrel⟩
+          exact ⟨hx₁s, hy₁s, vx₁, vy₁, hx₁, hy₁, cmpImplies_bool_sound o₁ o true hi _ _ hrel⟩
+        | none => rw [hi] at hq; exact ih hrest hq
+      · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hq
+        by_cases h2 : (fKeyBeq l y₁ && fKeyBeq r x₁) = true
+        · simp only [h2, ↓reduceIte] at hq
+          cases hi : cmpImplies o₁ o.swap with
+          | some bv =>
+            rw [hi] at hq; cases hq
+            simp only [Bool.and_eq_true, fKeyBeq_iff_eq] at h2
+            rcases h2 with ⟨rfl, rfl⟩
+            rcases hf with ⟨hx₁s, hy₁s, vx₁, vy₁, hx₁, hy₁, hrel⟩
+            have hsw := cmpImplies_bool_sound o₁ o.swap true hi _ _ hrel
+            rw [CmpOp.swap_evalBool] at hsw
+            exact ⟨hy₁s, hx₁s, vy₁, vx₁, hy₁, hx₁, hsw⟩
+          | none => rw [hi] at hq; exact ih hrest hq
+        · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hq
+          exact ih hrest hq
+
+theorem cmpBoolImplied_sound {ρ : PEnv} {b : Nat} {F : List BoolFact} (hF : FactsOk ρ b F)
+    {o : CmpOp} {l r : FKey .bool} (h : cmpBoolImplied F o l r = true) :
+    BoolFact.Holds ρ b (.cmpBool o l r) := by
+  dsimp only [cmpBoolImplied] at h
+  cases hl : fKeyBoolVal? F l <;> cases hr : fKeyBoolVal? F r <;> rw [hl, hr] at h
+  · exact queryCmpBool_holds hF (beq_iff_eq.mp h)
+  · exact queryCmpBool_holds hF (beq_iff_eq.mp h)
+  · exact queryCmpBool_holds hF (beq_iff_eq.mp h)
+  · rename_i vl vr
+    obtain ⟨hls, hle⟩ := fKeyBoolVal?_sound hF hl
+    obtain ⟨hrs, hre⟩ := fKeyBoolVal?_sound hF hr
+    exact ⟨hls, hrs, vl, vr, hle, hre, h⟩
+
+theorem PEnv.updTup_agree_lt {ρ₁ ρ₂ : PEnv} {b : Nat}
+    (hag : ∀ k, k < b → ρ₁ k = ρ₂ k) :
+    {ts : List Ty} → (xs : Tup Val ts) →
+    ∀ k, k < b + ts.length → PEnv.updTup ρ₁ b xs k = PEnv.updTup ρ₂ b xs k
+  | [], (), k, hk => hag k hk
+  | _ :: ts, (x, xs), k, hk => by
+    dsimp only [PEnv.updTup]
+    refine PEnv.updTup_agree_lt (b := b + 1) (fun j hj => ?_) xs k (by simp at hk; omega)
+    dsimp only [PEnv.upd]
+    split
+    · rfl
+    · next hne => exact hag j (by omega)
+
+/-- Pointwise `PGoodArg` invariant over a jump-argument tuple. -/
+@[expose] def PGoodArgs (ρ : PEnv) (b : Nat) :
+    {ts : List Ty} → Tup (Arg (PVal Val)) ts → Tup Val ts → Prop
+  | [], (), () => True
+  | _ :: _, (a, as), (v, vs) => PGoodArg ρ b a v ∧ PGoodArgs ρ b as vs
+
+theorem getPArgAt_pGoodArgs {ρ : PEnv} {next : Nat} :
+    {ts : List Ty} → {args : Tup (Arg (PVal Val)) ts} → {xs : Tup Val ts} →
+    PGoodArgs ρ next args xs →
+    ∀ (ρ_tgt : PEnv) (baseD m : Nat) {t : Ty} {a : Arg (PVal Val) t},
+      getPArgAt args m = some ⟨t, a⟩ →
+      m < ts.length ∧ ∃ v : Val t,
+        PGoodArg ρ next a v ∧
+        PEnv.updTup ρ_tgt baseD xs (baseD + m) = some ⟨t, v⟩
+  | [], (), (), _, _, _, _, _, _, h => nomatch h
+  | t₀ :: ts, (a₀, as), (x, xs), ⟨ha₀, has⟩, ρ_tgt, baseD, 0, t, a, h => by
+    cases h
+    refine ⟨Nat.zero_lt_succ _, x, ha₀, ?_⟩
+    dsimp only [PEnv.updTup]
+    rw [PEnv.updTup_lt (PEnv.upd ρ_tgt baseD x) xs (by omega), Nat.add_zero, PEnv.upd_eq]
+  | _ :: ts, (_, as), (x, xs), ⟨_, has⟩, ρ_tgt, baseD, m + 1, t, a, h => by
+    obtain ⟨hlt, v, hv, hupd⟩ := getPArgAt_pGoodArgs has (PEnv.upd ρ_tgt baseD x) (baseD + 1) m h
+    refine ⟨Nat.succ_lt_succ hlt, v, hv, ?_⟩
+    dsimp only [PEnv.updTup]
+    rwa [show baseD + (m + 1) = baseD + 1 + m by omega]
+
+theorem substFKey_eval {ρ : PEnv} {baseD next : Nat} {ts : List Ty}
+    {rargs : Tup (Arg (PVal Val)) ts} {xs : Tup Val ts}
+    (hArgs : PGoodArgs ρ next rargs xs) {t : Ty} {k k' : FKey t}
+    (hsub : substFKey baseD rargs k = some k') {v : Val t}
+    (hev : FKey.eval ρ k' = some v) :
+    FKey.InScope (baseD + ts.length) k ∧ FKey.eval (PEnv.updTup ρ baseD xs) k = some v := by
+  cases k with
+  | imm c => cases hsub; exact ⟨trivial, hev⟩
+  | var i =>
+    dsimp only [substFKey] at hsub
+    by_cases hlt : i < baseD
+    · simp only [hlt, ↓reduceIte] at hsub
+      cases hsub
+      refine ⟨Nat.lt_of_lt_of_le hlt (Nat.le_add_right _ _), ?_⟩
+      dsimp only [FKey.eval] at hev ⊢
+      rw [PEnv.updTup_lt ρ xs hlt]; exact hev
+    · simp only [hlt, ↓reduceIte] at hsub
+      cases hg : getPArgAt rargs (i - baseD) with
+      | none => rw [hg] at hsub; cases hsub
+      | some p =>
+        rcases p with ⟨t', a⟩
+        rw [hg] at hsub
+        dsimp only at hsub
+        cases hd : tyDecEq t' t with
+        | isFalse _ => rw [hd] at hsub; cases hsub
+        | isTrue heqt =>
+          subst heqt; rw [hd] at hsub
+          obtain ⟨hltm, v', hga, hupd⟩ := getPArgAt_pGoodArgs hArgs ρ baseD (i - baseD) hg
+          obtain ⟨_, hev'⟩ := hga.pFKey_eval hsub
+          rw [hev] at hev'; cases hev'
+          have hge : baseD ≤ i := Nat.le_of_not_lt hlt
+          have hi : baseD + (i - baseD) = i := Nat.add_sub_of_le hge
+          rw [hi] at hupd
+          refine ⟨by dsimp only [FKey.InScope]; rw [← hi]; exact Nat.add_lt_add_left hltm baseD, ?_⟩
+          dsimp only [FKey.eval]; rw [hupd]; exact castTy_self _ _
+
+theorem substFKey_param_eval {ρ : PEnv} {baseD next : Nat} {ts : List Ty}
+    {rargs : Tup (Arg (PVal Val)) ts} {xs : Tup Val ts}
+    (hArgs : PGoodArgs ρ next rargs xs) {t : Ty} {k k' : FKey t}
+    (hp : isParamFKey baseD k = true) (hsub : substFKey baseD rargs k = some k') :
+    ∃ v : Val t, FKey.eval ρ k' = some v := by
+  cases k with
+  | imm _ => cases hp
+  | var i =>
+    have hge : ¬ (i < baseD) := by simpa [isParamFKey] using hp
+    dsimp only [substFKey] at hsub
+    simp only [hge, ↓reduceIte] at hsub
+    cases hg : getPArgAt rargs (i - baseD) with
+    | none => rw [hg] at hsub; cases hsub
+    | some p =>
+      rcases p with ⟨t', a⟩
+      rw [hg] at hsub; dsimp only at hsub
+      cases hd : tyDecEq t' t with
+      | isFalse _ => rw [hd] at hsub; cases hsub
+      | isTrue heqt =>
+        subst heqt; rw [hd] at hsub
+        obtain ⟨_, v, hga, _⟩ := getPArgAt_pGoodArgs hArgs ρ baseD (i - baseD) hg
+        exact ⟨v, (hga.pFKey_eval hsub).2⟩
+
+theorem substSymBits_eval {ρ : PEnv} {baseD next : Nat} {ts : List Ty}
+    {rargs : Tup (Arg (PVal Val)) ts} {xs : Tup Val ts}
+    (hArgs : PGoodArgs ρ next rargs xs) {w : Nat} {s s' : SymBits w}
+    (hsub : substSymBits baseD rargs s = some s') {v : BitVec w}
+    (hev : SymBits.eval ρ s' = some v) :
+    SymBits.InScope (baseD + ts.length) s ∧ SymBits.eval (PEnv.updTup ρ baseD xs) s = some v := by
+  cases s with
+  | fkey k =>
+    cases k with
+    | imm c => cases hsub; exact ⟨trivial, hev⟩
+    | var i =>
+      dsimp only [substSymBits] at hsub
+      by_cases hlt : i < baseD
+      · simp only [hlt, ↓reduceIte] at hsub
+        cases hsub
+        refine ⟨Nat.lt_of_lt_of_le hlt (Nat.le_add_right _ _), ?_⟩
+        dsimp only [SymBits.eval, FKey.eval] at hev ⊢
+        rw [PEnv.updTup_lt ρ xs hlt]; exact hev
+      · simp only [hlt, ↓reduceIte] at hsub
+        cases hg : getPArgAt rargs (i - baseD) with
+        | none => rw [hg] at hsub; cases hsub
+        | some p =>
+          rcases p with ⟨t', a⟩
+          rw [hg] at hsub
+          cases t' with
+          | bits w' =>
+            dsimp only at hsub
+            split at hsub
+            · next hw =>
+              subst hw
+              obtain ⟨hltm, v', hga, hupd⟩ := getPArgAt_pGoodArgs hArgs ρ baseD (i - baseD) hg
+              obtain ⟨_, hev'⟩ := hga.symBits_eval hsub
+              rw [hev] at hev'; cases hev'
+              have hge : baseD ≤ i := Nat.le_of_not_lt hlt
+              have hi : baseD + (i - baseD) = i := Nat.add_sub_of_le hge
+              rw [hi] at hupd
+              refine ⟨by
+                dsimp only [SymBits.InScope, FKey.InScope]
+                rw [← hi]; exact Nat.add_lt_add_left hltm baseD, ?_⟩
+              dsimp only [SymBits.eval, FKey.eval]; rw [hupd]; exact castTy_self _ _
+            · cases hsub
+          | bool | float _ | pair _ _ => cases hsub
+  | ext kind m _ hle src =>
+    dsimp only [substSymBits] at hsub
+    cases hs : substFKey baseD rargs src with
+    | none => rw [hs] at hsub; cases hsub
+    | some src' =>
+      rw [hs] at hsub; cases hsub
+      cases kind with
+      | zext =>
+        dsimp only [SymBits.eval] at hev ⊢
+        cases hfe : FKey.eval ρ src' with
+        | none => rw [hfe] at hev; cases hev
+        | some sv =>
+          rw [hfe] at hev; cases hev
+          obtain ⟨hsc, hfe'⟩ := substFKey_eval hArgs hs hfe
+          exact ⟨hsc, by rw [hfe']; rfl⟩
+      | sext =>
+        dsimp only [SymBits.eval] at hev ⊢
+        cases hfe : FKey.eval ρ src' with
+        | none => rw [hfe] at hev; cases hev
+        | some sv =>
+          rw [hfe] at hev; cases hev
+          obtain ⟨hsc, hfe'⟩ := substFKey_eval hArgs hs hfe
+          exact ⟨hsc, by rw [hfe']; rfl⟩
+
+theorem substSymBits_param_eval {ρ : PEnv} {baseD next : Nat} {ts : List Ty}
+    {rargs : Tup (Arg (PVal Val)) ts} {xs : Tup Val ts}
+    (hArgs : PGoodArgs ρ next rargs xs) {w : Nat} {s s' : SymBits w}
+    (hp : isParamSym baseD s = true) (hsub : substSymBits baseD rargs s = some s') :
+    ∃ v : BitVec w, SymBits.eval ρ s' = some v := by
+  cases s with
+  | fkey k =>
+    cases k with
+    | imm _ => cases hp
+    | var i =>
+      have hge : ¬ (i < baseD) := by simpa [isParamSym, isParamFKey] using hp
+      dsimp only [substSymBits] at hsub
+      simp only [hge, ↓reduceIte] at hsub
+      cases hg : getPArgAt rargs (i - baseD) with
+      | none => rw [hg] at hsub; cases hsub
+      | some p =>
+        rcases p with ⟨t', a⟩
+        rw [hg] at hsub
+        cases t' with
+        | bits w' =>
+          dsimp only at hsub
+          split at hsub
+          · next hw =>
+            subst hw
+            obtain ⟨_, v, hga, _⟩ := getPArgAt_pGoodArgs hArgs ρ baseD (i - baseD) hg
+            exact ⟨v, (hga.symBits_eval hsub).2⟩
+          · cases hsub
+        | bool | float _ | pair _ _ => cases hsub
+  | ext kind m _ hle src =>
+    dsimp only [substSymBits] at hsub
+    cases hs : substFKey baseD rargs src with
+    | none => rw [hs] at hsub; cases hsub
+    | some src' =>
+      rw [hs] at hsub; cases hsub
+      obtain ⟨sv, hsv⟩ := substFKey_param_eval hArgs hp hs
+      cases kind with
+      | zext => exact ⟨sv.setWidth w, by simp [SymBits.eval, hsv]⟩
+      | sext => exact ⟨sv.signExtend w, by simp [SymBits.eval, hsv]⟩
+
+theorem cmpOp_isRefl_bits (o : CmpOp) (hr : o.isRefl = true) {w : Nat} (v : BitVec w) :
+    CmpOp.evalBits o v v = true := by
+  cases o <;> simp [CmpOp.isRefl, CmpOp.evalBits, BitVec.ule, BitVec.sle] at hr ⊢
+
+theorem cmpOp_isRefl_bool (o : CmpOp) (hr : o.isRefl = true) (v : Bool) :
+    CmpOp.evalBool o v v = true := by
+  cases o <;> cases v <;> simp [CmpOp.isRefl, CmpOp.evalBool] at hr ⊢
+
+theorem factImpliedAtJump_sound {ρ : PEnv} {baseD next : Nat}
+    {F : List BoolFact} (hF : FactsOk ρ next F)
+    {ts : List Ty} {rargs : Tup (Arg (PVal Val)) ts} {xs : Tup Val ts}
+    (hArgs : PGoodArgs ρ next rargs xs) {f : BoolFact}
+    (himp : factImpliedAtJump baseD F rargs f = true) :
+    BoolFact.Holds (PEnv.updTup ρ baseD xs) (baseD + ts.length) f := by
+  cases f with
+  | varEq i c =>
+    dsimp only [factImpliedAtJump] at himp
+    by_cases hlt : i < baseD
+    · simp only [hlt, ↓reduceIte] at himp
+      obtain ⟨_, hρ⟩ := lookupVarFact_sound hF (beq_iff_eq.mp himp)
+      exact ⟨Nat.lt_of_lt_of_le hlt (Nat.le_add_right _ _),
+        (PEnv.updTup_lt ρ xs hlt).trans hρ⟩
+    · simp only [hlt, ↓reduceIte] at himp
+      cases hg : getPArgAt rargs (i - baseD) with
+      | none => rw [hg] at himp; cases himp
+      | some p =>
+        rcases p with ⟨t', a⟩
+        rw [hg] at himp
+        cases t' with
+        | bool =>
+          obtain ⟨hltm, v, hga, hupd⟩ := getPArgAt_pGoodArgs hArgs ρ baseD (i - baseD) hg
+          have hvc := resolveBool?_sound hF hga (beq_iff_eq.mp himp)
+          subst hvc
+          have hi : baseD + (i - baseD) = i := by omega
+          rw [hi] at hupd
+          exact ⟨by omega, hupd⟩
+        | bits _ | float _ | pair _ _ => cases himp
+  | cmpBits o w l r =>
+    dsimp only [factImpliedAtJump] at himp
+    cases hl : substSymBits baseD rargs l with
+    | none => rw [hl] at himp; cases himp
+    | some l' =>
+      cases hr : substSymBits baseD rargs r with
+      | none => rw [hl, hr] at himp; cases himp
+      | some r' =>
+        rw [hl, hr] at himp; dsimp only at himp
+        by_cases hrefl :
+            (o.isRefl && symBitsBeq l' r' && (isParamSym baseD l || isParamSym baseD r)) = true
+        · simp only [Bool.and_eq_true, Bool.or_eq_true] at hrefl
+          rcases hrefl with ⟨⟨hor, heq⟩, hpl | hpr⟩
+          · have hlreq := symBitsBeq_eq heq; subst hlreq
+            obtain ⟨v, hv⟩ := substSymBits_param_eval hArgs hpl hl
+            obtain ⟨hls, hle⟩ := substSymBits_eval hArgs hl hv
+            obtain ⟨hrs, hre⟩ := substSymBits_eval hArgs hr hv
+            exact ⟨hls, hrs, v, v, hle, hre, cmpOp_isRefl_bits o hor v⟩
+          · have hlreq := symBitsBeq_eq heq; subst hlreq
+            obtain ⟨v, hv⟩ := substSymBits_param_eval hArgs hpr hr
+            obtain ⟨hls, hle⟩ := substSymBits_eval hArgs hl hv
+            obtain ⟨hrs, hre⟩ := substSymBits_eval hArgs hr hv
+            exact ⟨hls, hrs, v, v, hle, hre, cmpOp_isRefl_bits o hor v⟩
+        · simp only [hrefl, Bool.false_eq_true, ↓reduceIte] at himp
+          obtain ⟨_, _, vl, vr, hlv, hrv, hrel⟩ := cmpBitsImplied_sound hF himp
+          obtain ⟨hls, hle⟩ := substSymBits_eval hArgs hl hlv
+          obtain ⟨hrs, hre⟩ := substSymBits_eval hArgs hr hrv
+          exact ⟨hls, hrs, vl, vr, hle, hre, hrel⟩
+  | cmpBool o l r =>
+    dsimp only [factImpliedAtJump] at himp
+    cases hl : substFKey baseD rargs l with
+    | none => rw [hl] at himp; cases himp
+    | some l' =>
+      cases hr : substFKey baseD rargs r with
+      | none => rw [hl, hr] at himp; cases himp
+      | some r' =>
+        rw [hl, hr] at himp; dsimp only at himp
+        by_cases hrefl :
+            (o.isRefl && fKeyBeq l' r' && (isParamFKey baseD l || isParamFKey baseD r)) = true
+        · simp only [Bool.and_eq_true, Bool.or_eq_true] at hrefl
+          rcases hrefl with ⟨⟨hor, heq⟩, hpl | hpr⟩
+          · have hlreq := fKeyBeq_iff_eq.mp heq; subst hlreq
+            obtain ⟨v, hv⟩ := substFKey_param_eval hArgs hpl hl
+            obtain ⟨hls, hle⟩ := substFKey_eval hArgs hl hv
+            obtain ⟨hrs, hre⟩ := substFKey_eval hArgs hr hv
+            exact ⟨hls, hrs, v, v, hle, hre, cmpOp_isRefl_bool o hor v⟩
+          · have hlreq := fKeyBeq_iff_eq.mp heq; subst hlreq
+            obtain ⟨v, hv⟩ := substFKey_param_eval hArgs hpr hr
+            obtain ⟨hls, hle⟩ := substFKey_eval hArgs hl hv
+            obtain ⟨hrs, hre⟩ := substFKey_eval hArgs hr hv
+            exact ⟨hls, hrs, v, v, hle, hre, cmpOp_isRefl_bool o hor v⟩
+        · simp only [hrefl, Bool.false_eq_true, ↓reduceIte] at himp
+          obtain ⟨_, _, vl, vr, hlv, hrv, hrel⟩ := cmpBoolImplied_sound hF himp
+          obtain ⟨hls, hle⟩ := substFKey_eval hArgs hl hlv
+          obtain ⟨hrs, hre⟩ := substFKey_eval hArgs hr hrv
+          exact ⟨hls, hrs, vl, vr, hle, hre, hrel⟩
+
+theorem factsImpliedAtJump_sound {ρ : PEnv} {baseD next : Nat}
+    {F : List BoolFact} (hF : FactsOk ρ next F)
+    {ts : List Ty} {rargs : Tup (Arg (PVal Val)) ts} {xs : Tup Val ts}
+    (hArgs : PGoodArgs ρ next rargs xs) {reqFacts : List BoolFact}
+    (himp : factsImpliedAtJump baseD F rargs reqFacts = true) :
+    FactsOk (PEnv.updTup ρ baseD xs) (baseD + ts.length) reqFacts := fun f hf =>
+  factImpliedAtJump_sound hF hArgs (List.all_eq_true.1 himp f hf)
+
 theorem FactsOk.filter {ρ : PEnv} {b : Nat} {F : List BoolFact} (p : BoolFact → Bool)
     (hF : FactsOk ρ b F) : FactsOk ρ b (F.filter p) := fun f hf =>
   hF f (List.mem_filter.1 hf).1
@@ -210,6 +754,190 @@ theorem trel_toPVals_resolveBoolArgs_shape {V₁ V₂ : Ty → Type} {G : Ctx (P
   | .pair _ _ :: _, (_, _), (_, _), .cons ha has =>
     .cons (pValShapeEq_of_toPVal hG ha) (trel_toPVals_resolveBoolArgs_shape hG F has)
 
+theorem pValShapeEq_pFKey_eq {V₁ V₂ : Ty → Type} {t : Ty}
+    {a₁ : Arg (PVal V₁) t} {a₂ : Arg (PVal V₂) t}
+    (h : PValShapeEq (toPVal a₁) (toPVal a₂)) : pFKey a₁ = pFKey a₂ := by
+  have hi : pInfo a₁ = pInfo a₂ := by cases a₁ <;> cases a₂ <;> exact h.1
+  have ho := h.2
+  dsimp only [pFKey]
+  rw [hi]
+  cases a₁ with
+  | var p₁ =>
+    cases a₂ with
+    | var p₂ =>
+      dsimp only [toPVal, pOut] at ho ⊢
+      cases h₁ : p₁.out <;> cases h₂ : p₂.out <;> rw [h₁, h₂] at ho <;> dsimp only at ho <;>
+        first | contradiction | simp [ho]
+    | imm c₂ =>
+      dsimp only [toPVal, pOut] at ho ⊢
+      cases h₁ : p₁.out <;> rw [h₁] at ho <;> dsimp only at ho <;>
+        first | contradiction | simp [ho]
+  | imm c₁ =>
+    cases a₂ with
+    | var p₂ =>
+      dsimp only [toPVal, pOut] at ho ⊢
+      cases h₂ : p₂.out <;> rw [h₂] at ho <;> dsimp only at ho <;>
+        first | contradiction | simp [ho]
+    | imm c₂ =>
+      dsimp only [toPVal, pOut] at ho ⊢
+      simp [ho]
+
+theorem pValShapeEq_symBits_eq {V₁ V₂ : Ty → Type} {w : Nat}
+    {a₁ : Arg (PVal V₁) (.bits w)} {a₂ : Arg (PVal V₂) (.bits w)}
+    (h : PValShapeEq (toPVal a₁) (toPVal a₂)) : symBits? a₁ = symBits? a₂ := by
+  have hi : pInfo a₁ = pInfo a₂ := by cases a₁ <;> cases a₂ <;> exact h.1
+  have ho := h.2
+  dsimp only [symBits?]
+  rw [hi]
+  cases a₁ with
+  | var p₁ =>
+    cases a₂ with
+    | var p₂ =>
+      dsimp only [toPVal, pOut] at ho ⊢
+      cases h₁ : p₁.out <;> cases h₂ : p₂.out <;> rw [h₁, h₂] at ho <;> dsimp only at ho <;>
+        first | contradiction | simp [ho]
+    | imm c₂ =>
+      dsimp only [toPVal, pOut] at ho ⊢
+      cases h₁ : p₁.out <;> rw [h₁] at ho <;> dsimp only at ho <;>
+        first | contradiction | simp [ho]
+  | imm c₁ =>
+    cases a₂ with
+    | var p₂ =>
+      dsimp only [toPVal, pOut] at ho ⊢
+      cases h₂ : p₂.out <;> rw [h₂] at ho <;> dsimp only at ho <;>
+        first | contradiction | simp [ho]
+    | imm c₂ =>
+      dsimp only [toPVal, pOut] at ho ⊢
+      simp [ho]
+
+theorem pValShapeEq_resolveBool?_eq {V₁ V₂ : Ty → Type} (F : List BoolFact)
+    {a₁ : Arg (PVal V₁) .bool} {a₂ : Arg (PVal V₂) .bool}
+    (h : PValShapeEq (toPVal a₁) (toPVal a₂)) : resolveBool? F a₁ = resolveBool? F a₂ := by
+  have hi : pInfo a₁ = pInfo a₂ := by cases a₁ <;> cases a₂ <;> exact h.1
+  have ho := h.2
+  dsimp only [resolveBool?]
+  rw [hi]
+  cases a₁ with
+  | var p₁ =>
+    cases a₂ with
+    | var p₂ =>
+      dsimp only [toPVal, pOut] at ho ⊢
+      cases h₁ : p₁.out <;> cases h₂ : p₂.out <;> rw [h₁, h₂] at ho <;> dsimp only at ho <;>
+        first | contradiction | simp [ho]
+    | imm c₂ =>
+      dsimp only [toPVal, pOut] at ho ⊢
+      cases h₁ : p₁.out <;> rw [h₁] at ho <;> dsimp only at ho <;>
+        first | contradiction | simp [ho]
+  | imm c₁ =>
+    cases a₂ with
+    | var p₂ =>
+      dsimp only [toPVal, pOut] at ho ⊢
+      cases h₂ : p₂.out <;> rw [h₂] at ho <;> dsimp only at ho <;>
+        first | contradiction | simp [ho]
+    | imm c₂ =>
+      dsimp only [toPVal, pOut] at ho ⊢
+      simp [ho]
+
+theorem getPArgAt_shape_eq {V₁ V₂ : Ty → Type} :
+    {ts : List Ty} → {a₁ : Tup (Arg (PVal V₁)) ts} → {a₂ : Tup (Arg (PVal V₂)) ts} →
+    TRel (fun _ => PValShapeEq) (toPVals a₁) (toPVals a₂) → (m : Nat) →
+    ORel (fun p q => ∃ (h : p.1 = q.1), PValShapeEq (toPVal (h ▸ p.2)) (toPVal q.2))
+      (getPArgAt a₁ m) (getPArgAt a₂ m)
+  | [], (), (), .nil, _ => trivial
+  | _ :: _, (_, _), (_, _), .cons h _, 0 => ⟨rfl, h⟩
+  | _ :: _, (_, _), (_, _), .cons _ hs, m + 1 => getPArgAt_shape_eq hs m
+
+theorem substFKey_shape_eq {V₁ V₂ : Ty → Type} (baseD : Nat)
+    {ts : List Ty} {a₁ : Tup (Arg (PVal V₁)) ts} {a₂ : Tup (Arg (PVal V₂)) ts}
+    (ha : TRel (fun _ => PValShapeEq) (toPVals a₁) (toPVals a₂)) {t : Ty} (k : FKey t) :
+    substFKey baseD a₁ k = substFKey baseD a₂ k := by
+  cases k with
+  | imm _ => rfl
+  | var i =>
+    dsimp only [substFKey]
+    split
+    · rfl
+    · have hg := getPArgAt_shape_eq ha (i - baseD)
+      cases h1 : getPArgAt a₁ (i - baseD) <;> cases h2 : getPArgAt a₂ (i - baseD) <;>
+        rw [h1, h2] at hg <;> simp only [ORel] at hg
+      rename_i p₁ p₂
+      rcases p₁ with ⟨t₁, x₁⟩; rcases p₂ with ⟨t₂, x₂⟩
+      rcases hg with ⟨ht, hsh⟩
+      dsimp only at ht hsh
+      subst ht
+      dsimp only
+      cases tyDecEq t₁ t with
+      | isFalse _ => rfl
+      | isTrue heqt => subst heqt; exact pValShapeEq_pFKey_eq hsh
+
+theorem substSymBits_shape_eq {V₁ V₂ : Ty → Type} (baseD : Nat)
+    {ts : List Ty} {a₁ : Tup (Arg (PVal V₁)) ts} {a₂ : Tup (Arg (PVal V₂)) ts}
+    (ha : TRel (fun _ => PValShapeEq) (toPVals a₁) (toPVals a₂)) {w : Nat} (s : SymBits w) :
+    substSymBits baseD a₁ s = substSymBits baseD a₂ s := by
+  cases s with
+  | fkey k =>
+    cases k with
+    | imm _ => rfl
+    | var i =>
+      dsimp only [substSymBits]
+      split
+      · rfl
+      · have hg := getPArgAt_shape_eq ha (i - baseD)
+        cases h1 : getPArgAt a₁ (i - baseD) <;> cases h2 : getPArgAt a₂ (i - baseD) <;>
+          rw [h1, h2] at hg <;> simp only [ORel] at hg
+        rename_i p₁ p₂
+        rcases p₁ with ⟨t₁, x₁⟩; rcases p₂ with ⟨t₂, x₂⟩
+        rcases hg with ⟨ht, hsh⟩
+        dsimp only at ht hsh
+        subst ht
+        cases t₁ with
+        | bits w' =>
+          dsimp only
+          split
+          · next hw => subst hw; exact pValShapeEq_symBits_eq hsh
+          · rfl
+        | bool | float _ | pair _ _ => rfl
+  | ext kind m _ hle src =>
+    dsimp only [substSymBits]
+    rw [substFKey_shape_eq baseD ha src]
+
+theorem factImpliedAtJump_shape_eq {V₁ V₂ : Ty → Type} (baseD : Nat) (F : List BoolFact)
+    {ts : List Ty} {a₁ : Tup (Arg (PVal V₁)) ts} {a₂ : Tup (Arg (PVal V₂)) ts}
+    (ha : TRel (fun _ => PValShapeEq) (toPVals a₁) (toPVals a₂)) (f : BoolFact) :
+    factImpliedAtJump baseD F a₁ f = factImpliedAtJump baseD F a₂ f := by
+  cases f with
+  | varEq i c =>
+    dsimp only [factImpliedAtJump]
+    split
+    · rfl
+    · have hg := getPArgAt_shape_eq ha (i - baseD)
+      cases h1 : getPArgAt a₁ (i - baseD) <;> cases h2 : getPArgAt a₂ (i - baseD) <;>
+        rw [h1, h2] at hg <;> simp only [ORel] at hg
+      rename_i p₁ p₂
+      rcases p₁ with ⟨t₁, x₁⟩; rcases p₂ with ⟨t₂, x₂⟩
+      rcases hg with ⟨ht, hsh⟩
+      dsimp only at ht hsh
+      subst ht
+      cases t₁ with
+      | bool => dsimp only; rw [pValShapeEq_resolveBool?_eq F hsh]
+      | bits _ | float _ | pair _ _ => rfl
+  | cmpBits o w l r =>
+    dsimp only [factImpliedAtJump]
+    rw [substSymBits_shape_eq baseD ha l, substSymBits_shape_eq baseD ha r]
+  | cmpBool o l r =>
+    dsimp only [factImpliedAtJump]
+    rw [substFKey_shape_eq baseD ha l, substFKey_shape_eq baseD ha r]
+
+theorem factsImpliedAtJump_shape_eq {V₁ V₂ : Ty → Type} (baseD : Nat) (F : List BoolFact)
+    {ts : List Ty} {a₁ : Tup (Arg (PVal V₁)) ts} {a₂ : Tup (Arg (PVal V₂)) ts}
+    (ha : TRel (fun _ => PValShapeEq) (toPVals a₁) (toPVals a₂)) (reqFacts : List BoolFact) :
+    factsImpliedAtJump baseD F a₁ reqFacts = factsImpliedAtJump baseD F a₂ reqFacts := by
+  dsimp only [factsImpliedAtJump]
+  induction reqFacts with
+  | nil => rfl
+  | cons f rest ih =>
+    simp only [List.all_cons, factImpliedAtJump_shape_eq baseD F ha f, ih]
+
 /-- Label target compatibility for `validateCrossTail` / `validateCrossInlineHead` equivalence. -/
 @[expose] def CrossLabelShape {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (D : Ctx (CrossLabel V₁ L₁ rs) (CrossLabel V₂ L₂ rs)) : Prop :=
@@ -293,12 +1021,13 @@ theorem validateCrossTail_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
       rw [(argRel_pRel hpr hc).2, iht hG hD next _, ihe hG hD next _]
     | some bv =>
       cases bv with | false => exact ihe hG hD next F | true => exact iht hG hD next F
-  | jump hj _ =>
-    intro _ hD next _
+  | jump hj hargs =>
+    intro hG hD next F
     obtain ⟨hb, hr⟩ := hD _ hj
     dsimp only at hb hr
     unfold validateCrossTail
-    rw [hb, hr]
+    dsimp only
+    rw [hb, hr, factsImpliedAtJump_shape_eq _ F (trel_toPVals_resolveBoolArgs_shape hG F hargs)]
   | ret _ | exit _ _ | hlt => intro _ _ _ _; rfl
   | group _ _ _ _ => intro _ _ _ _; rfl
 
@@ -527,12 +1256,14 @@ theorem validateCrossPlan_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
     cases plan with
     | jump tryInl =>
       obtain ⟨hb, hr⟩ := hD.1 _ hj
+      have hsh := trel_toPVals_resolveBoolArgs_shape hG F hargs
       unfold validateCrossPlan
-      rw [hb, hr]
+      dsimp only
+      rw [hb, hr, factsImpliedAtJump_shape_eq _ F hsh]
       cases tryInl
       · rfl
       · dsimp only
-        have his := hD.2 _ hj F next _ _ (trel_toPVals_resolveBoolArgs_shape hG F hargs)
+        have his := hD.2 _ hj F next _ _ hsh
         cases h1 : (_ : CrossLabel V₁ L₁ rs _).inline? _ _ _ <;>
           cases h2 : (_ : CrossLabel V₂ L₂ rs _).inline? _ _ _ <;>
           rw [h1] at his <;> rw [h2] at his <;> first | rfl | exact False.elim (by cases his)

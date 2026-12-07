@@ -5,11 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinDfsHelpers
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.C0Grind
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Sub-Expression WP Steps for `kissat_minimize_literal` (`Proofs.Minimize.MinDfsSteps`)
@@ -494,7 +492,7 @@ public theorem dfs_body_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
         have heq_var : lit.toNat / 2 =
             (trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2 := by
           have heq_uv : lit >>> 1 = v := by assumption
-          rw [← hv_nat, ← bv32_lshr_1, heq_uv]
+          rw [← hv_nat, ← Common.bv32_shr1_toNat, heq_uv]
         refine hL (maxSteps - (steps + 1).toNat) (cd, sp, steps + 1, ()) m hdec_n
           ⟨hsp_lt, hcd_lt, hsteps1 ▸ Nat.succ_le_of_lt hlt_st, rfl, d2, idxs, hsi_p, hm, by
             rw [hd2_ws, hmrk_d2]
@@ -508,11 +506,11 @@ public theorem dfs_body_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
         have hu_neq : lit.toNat / 2 ≠
             (trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2 := by
           rw [← hv_nat]; intro heq; apply hne_uv
-          exact BitVec.eq_of_toNat_eq (by simpa only [bv32_lshr_1] using heq)
+          exact BitVec.eq_of_toNat_eq (by simpa only [Common.bv32_shr1_toNat] using heq)
         have hl0_q :
             (lvl[dfsRsnLit ar (rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2]?.getD
               0xFFFFFFFF#32) pos.toNat / 2]?.getD 0#32).toNat = 0 := by
-          dsimp only [dfsRsnLit]; rw [← hrsn_eq, hq_lit, ← bv32_lshr_1]
+          dsimp only [dfsRsnLit]; rw [← hrsn_eq, hq_lit, ← Common.bv32_shr1_toNat]
           rw [List.getElem?_eq_getElem (by rw [← hu_lvl_idx]; exact hu_lvl_len),
             Option.getD_some]
           exact congrArg BitVec.toNat (by assumption : lvl[(lit >>> 1).toNat] = 0#32)
@@ -530,11 +528,11 @@ public theorem dfs_body_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
         have hu_neq : lit.toNat / 2 ≠
             (trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2 := by
           rw [← hv_nat]; intro heq; apply hne_uv
-          exact BitVec.eq_of_toNat_eq (by simpa only [bv32_lshr_1] using heq)
+          exact BitVec.eq_of_toNat_eq (by simpa only [Common.bv32_shr1_toNat] using heq)
         have hlv_nz :
             (lvl[dfsRsnLit ar (rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2]?.getD
               0xFFFFFFFF#32) pos.toNat / 2]?.getD 0#32).toNat ≠ 0 := by
-          dsimp only [dfsRsnLit]; rw [← hrsn_eq, hq_lit, ← bv32_lshr_1]
+          dsimp only [dfsRsnLit]; rw [← hrsn_eq, hq_lit, ← Common.bv32_shr1_toNat]
           rw [List.getElem?_eq_getElem (by rw [← hu_lvl_idx]; exact hu_lvl_len),
             Option.getD_some]
           exact fun h0 => (by assumption : lvl[(lit >>> 1).toNat] ≠ 0#32)
@@ -555,7 +553,7 @@ public theorem dfs_body_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
               hpos_nat hsz_lt hcov_sp (Or.inr (Or.inr ⟨u_idx, hu_idx_lt,
                 by dsimp only [dfsRsnLit]; rw [← hrsn_eq, hq_lit]; exact hu_idx_eq, Or.inr ?_⟩))
             dsimp only [dfsRsnLit]
-            rw [← hrsn_eq, hq_lit, ← bv32_lshr_1, ← hmu_eq]; exact hmu_is2⟩
+            rw [← hrsn_eq, hq_lit, ← Common.bv32_shr1_toNat, ← hmu_eq]; exact hmu_is2⟩
     · ftactic =>
         exact ⟨d2, hsi_p, hm, ⟨hsp_lt, idxs, hstk2_drop⟩⟩
     · ftactic =>
@@ -563,11 +561,11 @@ public theorem dfs_body_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
         have hu_neq : lit.toNat / 2 ≠
             (trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2 := by
           rw [← hv_nat]; intro heq; apply hne_uv
-          exact BitVec.eq_of_toNat_eq (by simpa only [bv32_lshr_1] using heq)
+          exact BitVec.eq_of_toNat_eq (by simpa only [Common.bv32_shr1_toNat] using heq)
         have hlv_nz :
             (lvl[dfsRsnLit ar (rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2]?.getD
               0xFFFFFFFF#32) pos.toNat / 2]?.getD 0#32).toNat ≠ 0 := by
-          dsimp only [dfsRsnLit]; rw [← hrsn_eq, hq_lit, ← bv32_lshr_1]
+          dsimp only [dfsRsnLit]; rw [← hrsn_eq, hq_lit, ← Common.bv32_shr1_toNat]
           rw [List.getElem?_eq_getElem (by rw [← hu_lvl_idx]; exact hu_lvl_len),
             Option.getD_some]
           exact fun h0 => (by assumption : lvl[(lit >>> 1).toNat] ≠ 0#32)
@@ -579,7 +577,7 @@ public theorem dfs_body_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
         rw [← hrsn_eq, hq_lit] at hfc
         obtain ⟨hu_lt2, u_idx, hu_idx_lt, hu_idx_eq, hu_lvl_le⟩ := hfc
         have hu_bd_lt : (lit >>> 1).toNat < h.cur_vars.toNat := by
-          rw [bv32_lshr_1]; exact Nat.div_lt_of_lt_mul hu_lt2
+          rw [Common.bv32_shr1_toNat]; exact Nat.div_lt_of_lt_mul hu_lt2
         obtain ⟨hu_nat_idx, hu_lvl_root, hno8_u⟩ := dfsMinLit_leaf_pre hsi hstk hsp_idxs
           hu_idx_eq hu_lvl_le hu_bd_lt hno8 hrv_root
         have hmu_n2 : (mu &&& 2#8) = 0#8 :=
@@ -600,11 +598,11 @@ public theorem dfs_body_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
         have hu_neq : lit.toNat / 2 ≠
             (trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2 := by
           rw [← hv_nat]; intro heq; apply hne_uv
-          exact BitVec.eq_of_toNat_eq (by simpa only [bv32_lshr_1] using heq)
+          exact BitVec.eq_of_toNat_eq (by simpa only [Common.bv32_shr1_toNat] using heq)
         have hlv_nz :
             (lvl[dfsRsnLit ar (rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2]?.getD
               0xFFFFFFFF#32) pos.toNat / 2]?.getD 0#32).toNat ≠ 0 := by
-          dsimp only [dfsRsnLit]; rw [← hrsn_eq, hq_lit, ← bv32_lshr_1]
+          dsimp only [dfsRsnLit]; rw [← hrsn_eq, hq_lit, ← Common.bv32_shr1_toNat]
           rw [List.getElem?_eq_getElem (by rw [← hu_lvl_idx]; exact hu_lvl_len),
             Option.getD_some]
           exact fun h0 => (by assumption : lvl[(lit >>> 1).toNat] ≠ 0#32)
@@ -616,7 +614,7 @@ public theorem dfs_body_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
         rw [← hrsn_eq, hq_lit] at hfc
         obtain ⟨hu_lt2, u_idx, hu_idx_lt, hu_idx_eq, hu_lvl_le⟩ := hfc
         have hu_bd_lt : (lit >>> 1).toNat < h.cur_vars.toNat := by
-          rw [bv32_lshr_1]; exact Nat.div_lt_of_lt_mul hu_lt2
+          rw [Common.bv32_shr1_toNat]; exact Nat.div_lt_of_lt_mul hu_lt2
         obtain ⟨hu_nat_idx, hu_lvl_root, hno8_u⟩ := dfsMinLit_leaf_pre hsi hstk hsp_idxs
           hu_idx_eq hu_lvl_le hu_bd_lt hno8 hrv_root
         have hmu_n2 : (mu &&& 2#8) = 0#8 :=
@@ -756,7 +754,7 @@ public theorem dfs_bin_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
             hcov_sp hsz_lt
           dsimp only [dfsRsnLit] at hfc hlit_eq
           rwa [← hrsn_eq, ← hlit_eq] at hfc
-        rw [bv32_lshr_1] at hu_ge; omega
+        rw [Common.bv32_shr1_toNat] at hu_ge; omega
     · ftactic =>
         have hpos_0 : pos.toNat = 0 := congrArg BitVec.toNat (by assumption : pos = 0#32)
         have hpos_pw0 : (pword &&& 0x7FFFFFFF#32) = 0#32 := by rw [← _hpos_pw]; assumption
@@ -1322,7 +1320,7 @@ public theorem dfs_big_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
                     have hlt_2v := htr.arena.lits_lt _ hif.1 hif.2.1 lit.toNat (by
                       rw [hlit_eq]; simp only [eq_false hbin_f, ↓reduceIte]
                       exact arena_lits_mem htr hb.ar_len hif.1 (by rw [← hsz_e]; exact hpos_lt))
-                    rw [bv32_lshr_1] at hu_ge; omega
+                    rw [Common.bv32_shr1_toNat] at hu_ge; omega
                 · ftactic =>
                     have hstk2_drop : DfsMinStkInv h vals lvl rsns trl ar d2.wsort d2.mrk
                         sp.toNat idx0 idxs false := by

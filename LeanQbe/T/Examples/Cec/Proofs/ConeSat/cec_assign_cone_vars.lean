@@ -9,15 +9,16 @@ public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_map_local
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_clear_local
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
+import LeanQbe.T.Examples.Cec.Proofs.Common.ConeGate
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
+import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 
 /-!
 # WP Soundness Proof for `cec_assign_cone_vars` (`Cec.Proofs.ConeSat.cec_assign_cone_vars`)
@@ -97,33 +98,6 @@ private theorem conePartialMap_step_preserves_mapped {newLen newCap nv nv' : Nat
     rw [hv_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     exact hk'
 
-private theorem encodeGate64_lo (l0 l1 : UInt32) :
-    BitVec.setWidth 32 (encodeGate64 l0 l1 &&& 4294967295) = l0.toBitVec := by
-  unfold encodeGate64
-  have hff : ∀ i < 32, (4294967295#32).getLsbD i = true := by decide
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp [hi, hff i hi]
-
-private theorem encodeGate64_hi (l0 l1 : UInt32) :
-    BitVec.setWidth 32 (encodeGate64 l0 l1 >>> 32) = l1.toBitVec := by
-  unfold encodeGate64
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have hlt : 32 + i < 64 := by omega
-  simp [hi, hlt, show i < 64 by omega, show ¬(32 + i < 32) by omega]
-
-private theorem encodeGate64_lo_toNat (l0 l1 : UInt32) :
-    (encodeGate64 l0 l1 &&& 4294967295).toNat % 2 ^ 32 = l0.toNat := by
-  have h := congrArg BitVec.toNat (encodeGate64_lo l0 l1)
-  rwa [BitVec.toNat_setWidth, BitVec.toNat_and,
-    show (4294967295 : BitVec 64).toNat = 4294967295 from rfl] at h
-
-private theorem encodeGate64_hi_toNat (l0 l1 : UInt32) :
-    (encodeGate64 l0 l1).toNat / 2 ^ OfNat.ofNat 32 % 2 ^ 32 = l1.toNat := by
-  have h := congrArg BitVec.toNat (encodeGate64_hi l0 l1)
-  rwa [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at h
-
 private theorem encodeGate64_lo_ushr1 (l0 l1 : UInt32) :
     (encodeGate64 l0 l1 &&& 4294967295).toNat % 2 ^ 32 / 2 ^ 1 = l0.toNat / 2 := by
   rw [encodeGate64_lo_toNat]
@@ -136,9 +110,7 @@ private theorem bv32_two_toNat : BitVec.toNat (2 : BitVec 32) = 2 := rfl
 
 private theorem ushr1_u32 (l : UInt32) :
     (l.toBitVec >>> 1).toNat = l.toNat / 2 := by
-  change (l.toBitVec >>> (1 : Nat)).toNat = l.toNat / 2
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-  rfl
+  rw [bv32_ushr1_div2]; rfl
 
 private theorem shl1_ushr1_eq {nd : BitVec 32} (hnd : nd.toNat < 0x80000000) :
     ((nd <<< 1) >>> 1).toNat = nd.toNat := by
@@ -149,10 +121,6 @@ private theorem shl1_ushr1_eq {nd : BitVec 32} (hnd : nd.toNat < 0x80000000) :
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
   change ((nd <<< (1 : Nat)) >>> (1 : Nat)).toNat = nd.toNat
   rw [h2, h1]; omega
-
-private theorem ushr1_eq_div2 (x : BitVec 32) : (x >>> 1).toNat = x.toNat / 2 := by
-  change (x >>> (1 : Nat)).toNat = x.toNat / 2
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
 
 /-! ## `cec_assign_cone_vars_wp` -/
 
@@ -180,151 +148,162 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     tactic =>
-      refine wp_loop_inv (ts := [i32, i32, i32])
-        (fun (nv, loc, i, ()) ml => ∃ n2l' l2n' : List (BitVec 32),
-          i.toNat ≤ nCone.toNat ∧
-          ConePartialMap s.new_len.toNat s.new_cap.toNat nv.toNat n2l' l2n' ∧
-          ConeGatesValid newW cone i.toNat ∧
-          (∀ j < i.toNat, ∃ nd, cone[j]? = some nd ∧
-            ∃ v, n2l'[nd.toNat]? = some v ∧ v.toNat < nv.toNat) ∧
+      fwhile (proj := fun st : Tup Val [i32, i32, i32] => st)
+        (μ := fun st => nCone.toNat - st.2.2.1.toNat)
+        (inv := fun st => st.2.2.1.toNat ≤ nCone.toNat)
+        (mem := fun st ml => ∃ n2l' l2n' : List (BitVec 32),
+          ConePartialMap s.new_len.toNat s.new_cap.toNat st.1.toNat n2l' l2n' ∧
+          ConeGatesValid newW cone st.2.2.1.toNat ∧
+          (∀ j < st.2.2.1.toNat, ∃ nd, cone[j]? = some nd ∧
+            ∃ v, n2l'[nd.toNat]? = some v ∧ v.toNat < st.1.toNat) ∧
           (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
             array (t := i32) s.node_to_local n2l' ⋆ array (t := i32) s.local_to_node l2n' ⋆
             array (t := i32) s.cone_buf cone ⋆ R) ml)
-        (fun (_, _, i, ()) _ => nCone.toNat - i.toNat)
-        (fun J1 hJ1 => by
-          sym =>
-            fsteps
-            tactic =>
-              refine ⟨n2l, l2n, Nat.zero_le _, hpm0,
+        (R := emp)
+      · sym =>
+          fsteps_nogrp
+          · tactic => exact Nat.zero_le _
+          · tactic =>
+              rw [Std.ExtHashMap.sep_emp]
+              refine ⟨n2l, l2n, hpm0,
                 fun _ hj => absurd hj (Nat.not_lt_zero _),
                 fun _ hj => absurd hj (Nat.not_lt_zero _), ?_⟩
-              framecalc)
-        (fun J1 (nv, loc, i, ()) ml
-            ⟨n2l1, l2n1, hi_le, hpm1, hgates1, hmap1, hml⟩ ih1 => by
-          sym =>
-            fsteps
-            · tactic =>
-                have hi_lt : i.toNat < nCone.toNat := by simpa using hc
-                obtain ⟨nd, hci, hpi_nd, hnd_len⟩ := hbuf.2.2.1 i.toNat hi_lt
-                have hi_cone : i.toNat < cone.length := by omega
-                have hci_get : cone[i.toNat]'hi_cone = nd :=
-                  Option.some.inj (by rw [← List.getElem?_eq_getElem hi_cone, hci])
-                have hnd_w' : nd.toNat < newW.length := by omega
-                have hnd_w : (cone[i.toNat]'hi_cone).toNat < newW.length := by
-                  rw [hci_get]; exact hnd_w'
-                obtain ⟨gate, _, hwg, hl0_ge, hl1_ge, _, hl0_lt, hl1_lt⟩ :=
-                  hnew_aig.2.2.2.2.2.2 nd.toNat (by rw [← hnew_aig.2.1]; omega) hnd_len
-                have hwg_nd : newW[nd.toNat]'hnd_w' = encodeGate64 gate.1 gate.2 :=
-                  Option.some.inj (by rw [← List.getElem?_eq_getElem hnd_w', hwg])
-                have hwg_get : newW[(cone[i.toNat]'hi_cone).toNat]'hnd_w =
-                    encodeGate64 gate.1 gate.2 := by
-                  simpa only [hci_get] using hwg_nd
-                have hl0_eq : BitVec.setWidth 32
-                    (newW[(cone[i.toNat]'hi_cone).toNat]'hnd_w &&& 4294967295) =
-                    gate.1.toBitVec := by
-                  rw [hwg_get]; exact encodeGate64_lo gate.1 gate.2
-                have hl1_eq : BitVec.setWidth 32
-                    (newW[(cone[i.toNat]'hi_cone).toNat]'hnd_w >>> 32) =
-                    gate.2.toBitVec := by
-                  rw [hwg_get]; exact encodeGate64_hi gate.1 gate.2
-                sym =>
-                  fsteps
-                  · tactic =>
-                      exfalso
-                      simp only [hwg_get, encodeGate64_lo_toNat, bv32_two_toNat] at *
+              framecalc
+      · rename_i J1 st ml hi_le hml _ih1
+        rcases st with ⟨nv, loc, i, ⟨⟩⟩
+        rw [Std.ExtHashMap.sep_emp] at hml
+        rcases hml with ⟨n2l1, l2n1, hpm1, hgates1, hmap1, hml⟩
+        dsimp only at hi_le hpm1 hgates1 hmap1
+        sym =>
+          fstep; fstep
+          · tactic =>
+              have hi_lt : i.toNat < nCone.toNat := by bv_omega
+              obtain ⟨nd, hci, hpi_nd, hnd_len⟩ := hbuf.2.2.1 i.toNat hi_lt
+              have hi_cone : i.toNat < cone.length := by omega
+              have hci_get : cone[i.toNat]'hi_cone = nd :=
+                Option.some.inj (by rw [← List.getElem?_eq_getElem hi_cone, hci])
+              have hnd_w' : nd.toNat < newW.length := by omega
+              have hnd_w : (cone[i.toNat]'hi_cone).toNat < newW.length := by
+                rw [hci_get]; exact hnd_w'
+              obtain ⟨gate, _, hwg, hl0_ge, hl1_ge, _, hl0_lt, hl1_lt⟩ :=
+                hnew_aig.2.2.2.2.2.2 nd.toNat (by rw [← hnew_aig.2.1]; omega) hnd_len
+              have hwg_nd : newW[nd.toNat]'hnd_w' = encodeGate64 gate.1 gate.2 :=
+                Option.some.inj (by rw [← List.getElem?_eq_getElem hnd_w', hwg])
+              have hwg_get : newW[(cone[i.toNat]'hi_cone).toNat]'hnd_w =
+                  encodeGate64 gate.1 gate.2 := by
+                simpa only [hci_get] using hwg_nd
+              have hl0_eq : BitVec.setWidth 32
+                  (newW[(cone[i.toNat]'hi_cone).toNat]'hnd_w &&& 4294967295) =
+                  gate.1.toBitVec := by
+                rw [hwg_get]; exact encodeGate64_lo_u32 gate.1 gate.2
+              have hl1_eq : BitVec.setWidth 32
+                  (newW[(cone[i.toNat]'hi_cone).toNat]'hnd_w >>> 32) =
+                  gate.2.toBitVec := by
+                rw [hwg_get]; exact encodeGate64_hi_u32 gate.1 gate.2
+              sym =>
+                fsteps
+                · tactic =>
+                    exfalso
+                    simp only [hwg_get, encodeGate64_lo_toNat, bv32_two_toNat] at *
+                    omega
+                · tactic =>
+                    exfalso
+                    simp only [hwg_get, encodeGate64_hi_toNat, bv32_two_toNat] at *
+                    omega
+                · tactic =>
+                    exfalso
+                    simp only [hci_get, hwg_nd, encodeGate64_lo_ushr1] at *
+                    omega
+                · tactic =>
+                    exfalso
+                    simp only [hci_get, hwg_nd, encodeGate64_hi_ushr1] at *
+                    omega
+                · tactic =>
+                    refine LeanQbe.T.wp_call_of_spec _ _ (hMap _ _ _ _ ?_)
+                    dsimp only [vals, Arg.val]
+                    have hnd_lt_half : nd.toNat < 0x80000000 := by
+                      have : cecMaxNodesNat + 4 * cecMaxOutNat < 0x80000000 := by decide
                       omega
-                  · tactic =>
-                      exfalso
-                      simp only [hwg_get, encodeGate64_hi_toNat, bv32_two_toNat] at *
-                      omega
-                  · tactic =>
-                      exfalso
-                      simp only [hci_get, hwg_nd, encodeGate64_lo_ushr1] at *
-                      omega
-                  · tactic =>
-                      exfalso
-                      simp only [hci_get, hwg_nd, encodeGate64_hi_ushr1] at *
-                      omega
-                  · tactic =>
-                      c0_call hMap
-                      have hnd_lt_half : nd.toNat < 0x80000000 := by
-                        have : cecMaxNodesNat + 4 * cecMaxOutNat < 0x80000000 := by decide
-                        omega
-                      refine ⟨s, n2l1, l2n1,
-                        (array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ R),
-                        ?_, hpm1, ?_, fun loc' nv' n2l' l2n' m' hpm' hmapped hl2n' hn2l' hm' => ?_⟩
-                      · dsimp only [Arg.val]
-                        rw [hci_get, shl1_ushr1_eq hnd_lt_half]; exact hnd_len
-                      · dsimp only [Arg.val]
-                        rw [cecCtxMem_eq_At]; framecalc
-                      · dsimp only [Arg.val] at hmapped hn2l' hm'
-                        rw [cecCtxMem_eq_At] at hm'
-                        sym =>
-                          fsteps
-                          · tactic => bv_omega
-                          · tactic =>
-                              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                              have hnd_shr : ((cone[i.toNat]'hi_cone <<< 1) >>> 1).toNat =
-                                  nd.toNat := by
-                                rw [hci_get, shl1_ushr1_eq hnd_lt_half]
-                              rw [hnd_shr] at hmapped hn2l'
-                              have hnv1_le : nv.toNat ≤ s.new_cap.toNat :=
-                                Nat.le_trans hpm1.2.2.1 hpm1.2.2.2.1
-                              refine ⟨n2l', l2n', by rw [hi1]; omega, hpm', ?_, ?_, ?_⟩
-                              · intro j hj
-                                rw [hi1] at hj
-                                by_cases hji : j = i.toNat
-                                · subst hji
-                                  exact ⟨nd, gate.1, gate.2, hci, hwg, hl0_ge, hl1_ge,
-                                    hl0_lt, hl1_lt⟩
-                                · exact hgates1 j (by omega)
-                              · intro j hj
-                                rw [hi1] at hj
-                                by_cases hji : j = i.toNat
-                                · subst hji
-                                  obtain ⟨v, hv, hvlt, _⟩ := hmapped
-                                  exact ⟨nd, hci, v, hv, hvlt⟩
-                                · obtain ⟨ndj, hcj, hexj⟩ := hmap1 j (by omega)
-                                  obtain ⟨ndj', hcj_pi, _, hndj_len⟩ := hbuf.2.2.1 j (by omega)
-                                  have hndj_eq : ndj.toNat < s.new_cap.toNat := by
-                                    rw [hcj] at hcj_pi; injection hcj_pi with heq
-                                    rw [heq]; omega
-                                  exact ⟨ndj, hcj, conePartialMap_step_preserves_mapped hpm'
-                                    hcap_lt (let ⟨v, hv, hlt, _⟩ := hmapped; ⟨v, hv, hlt⟩)
-                                    hn2l' hndj_eq hexj hnv1_le⟩
-                              · framecalc
-            · tactic =>
-                have hi_eq : i.toNat = nCone.toNat := by
-                  have : ¬ i.toNat < nCone.toNat := hc
-                  omega
-                rw [hi_eq] at hgates1 hmap1
-                refine wp_loop_inv (ts := [i32, i32, i32])
-                  (fun (nv2, loc2, j, ()) ml2 => ∃ n2l2 l2n2 : List (BitVec 32),
-                    j.toNat ≤ nCone.toNat ∧
-                    ConePartialMap s.new_len.toNat s.new_cap.toNat nv2.toNat n2l2 l2n2 ∧
-                    (∀ k < nCone.toNat, ∃ nd, cone[k]? = some nd ∧
-                      ∃ v, n2l2[nd.toNat]? = some v ∧ v.toNat < nv2.toNat) ∧
-                    (∀ k < j.toNat, ∃ nd l0 l1,
-                      cone[k]? = some nd ∧ newW[nd.toNat]? = some (encodeGate64 l0 l1) ∧
-                      (∃ v0, n2l2[l0.toNat / 2]? = some v0 ∧ v0.toNat < nv2.toNat) ∧
-                      (∃ v1, n2l2[l1.toNat / 2]? = some v1 ∧ v1.toNat < nv2.toNat)) ∧
-                    (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
-                      array (t := i32) s.node_to_local n2l2 ⋆
-                      array (t := i32) s.local_to_node l2n2 ⋆
-                      array (t := i32) s.cone_buf cone ⋆ R) ml2)
-                  (fun (_, _, j, ()) _ => nCone.toNat - j.toNat)
-                  (fun J2 hJ2 => by
-                    sym =>
-                      fsteps
-                      tactic =>
-                        exact ⟨n2l1, l2n1, Nat.zero_le _, hpm1, hmap1,
-                          fun _ hk => absurd hk (Nat.not_lt_zero _), hml⟩)
-                  (fun J2 (nv2, loc2, j, ()) ml2
-                      ⟨n2l2, l2n2, hj_le, hpm2, hmap2, hin2, hml2⟩ ih2 => by
+                    refine ⟨s, n2l1, l2n1,
+                      (array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ R),
+                      ?_, hpm1, ?_, fun loc' nv' n2l' l2n' m' hpm' hmapped hl2n' hn2l' hm' => ?_⟩
+                    · rw [hci_get, shl1_ushr1_eq hnd_lt_half]; exact hnd_len
+                    · rw [cecCtxMem_eq_At]; framecalc
+                    · rw [cecCtxMem_eq_At] at hm'
+                      sym =>
+                        fsteps
+                        · tactic => bv_omega
+                        · tactic => bv_omega
+                        · tactic =>
+                            have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
+                            have hnd_shr : ((cone[i.toNat]'hi_cone <<< 1) >>> 1).toNat =
+                                nd.toNat := by
+                              rw [hci_get, shl1_ushr1_eq hnd_lt_half]
+                            rw [hnd_shr] at hmapped hn2l'
+                            have hnv1_le : nv.toNat ≤ s.new_cap.toNat :=
+                              Nat.le_trans hpm1.2.2.1 hpm1.2.2.2.1
+                            rw [Std.ExtHashMap.sep_emp]
+                            refine ⟨n2l', l2n', hpm', ?_, ?_, ?_⟩
+                            · intro j hj
+                              rw [hi1] at hj
+                              by_cases hji : j = i.toNat
+                              · subst hji
+                                exact ⟨nd, gate.1, gate.2, hci, hwg, hl0_ge, hl1_ge,
+                                  hl0_lt, hl1_lt⟩
+                              · exact hgates1 j (by omega)
+                            · intro j hj
+                              rw [hi1] at hj
+                              by_cases hji : j = i.toNat
+                              · subst hji
+                                obtain ⟨v, hv, hvlt, _⟩ := hmapped
+                                exact ⟨nd, hci, v, hv, hvlt⟩
+                              · obtain ⟨ndj, hcj, hexj⟩ := hmap1 j (by omega)
+                                obtain ⟨ndj', hcj_pi, _, hndj_len⟩ := hbuf.2.2.1 j (by omega)
+                                have hndj_eq : ndj.toNat < s.new_cap.toNat := by
+                                  rw [hcj] at hcj_pi; injection hcj_pi with heq
+                                  rw [heq]; omega
+                                exact ⟨ndj, hcj, conePartialMap_step_preserves_mapped hpm'
+                                  hcap_lt (let ⟨v, hv, hlt, _⟩ := hmapped; ⟨v, hv, hlt⟩)
+                                  hn2l' hndj_eq hexj hnv1_le⟩
+                            · framecalc
+          · tactic =>
+              have hi_eq : i.toNat = nCone.toNat := by bv_omega
+              rw [hi_eq] at hgates1 hmap1
+              sym =>
+                fsteps_nogrp
+                tactic =>
+                  fwhile (proj := fun st : Tup Val [i32, i32, i32] => st)
+                    (μ := fun st => nCone.toNat - st.2.2.1.toNat)
+                    (inv := fun st => st.2.2.1.toNat ≤ nCone.toNat)
+                    (mem := fun st ml2 => ∃ n2l2 l2n2 : List (BitVec 32),
+                      ConePartialMap s.new_len.toNat s.new_cap.toNat st.1.toNat n2l2 l2n2 ∧
+                      (∀ k < nCone.toNat, ∃ nd, cone[k]? = some nd ∧
+                        ∃ v, n2l2[nd.toNat]? = some v ∧ v.toNat < st.1.toNat) ∧
+                      (∀ k < st.2.2.1.toNat, ∃ nd l0 l1,
+                        cone[k]? = some nd ∧ newW[nd.toNat]? = some (encodeGate64 l0 l1) ∧
+                        (∃ v0, n2l2[l0.toNat / 2]? = some v0 ∧ v0.toNat < st.1.toNat) ∧
+                        (∃ v1, n2l2[l1.toNat / 2]? = some v1 ∧ v1.toNat < st.1.toNat)) ∧
+                      (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
+                        array (t := i32) s.node_to_local n2l2 ⋆
+                        array (t := i32) s.local_to_node l2n2 ⋆
+                        array (t := i32) s.cone_buf cone ⋆ R) ml2)
+                    (R := emp)
+                  · sym =>
+                      fsteps_nogrp
+                      · tactic => exact Nat.zero_le _
+                      · tactic =>
+                          rw [Std.ExtHashMap.sep_emp]
+                          exact ⟨n2l1, l2n1, hpm1, hmap1,
+                            fun _ hk => absurd hk (Nat.not_lt_zero _), hml⟩
+                  · rename_i J2 st2 ml2 hj_le hml2 _ih2
+                    rcases st2 with ⟨nv2, loc2, j, ⟨⟩⟩
+                    rw [Std.ExtHashMap.sep_emp] at hml2
+                    rcases hml2 with ⟨n2l2, l2n2, hpm2, hmap2, hin2, hml2⟩
+                    dsimp only at hj_le hpm2 hmap2 hin2
                     sym =>
                       fsteps
                       · tactic =>
-                          have hj_lt : j.toNat < nCone.toNat := by omega
+                          have hj_lt : j.toNat < nCone.toNat := by bv_omega
                           obtain ⟨nd, l0, l1, hcj, hwg, hl0_ge, hl1_ge, hl0_lt, hl1_lt⟩ :=
                             hgates1 j.toNat hj_lt
                           obtain ⟨nd', hcj', _, hnd_len⟩ := hbuf.2.2.1 j.toNat hj_lt
@@ -344,11 +323,11 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                           have hl0_eq : BitVec.setWidth 32
                               (newW[(cone[j.toNat]'hj_cone).toNat]'hnd_w &&& 4294967295) =
                               l0.toBitVec := by
-                            rw [hwg_get]; exact encodeGate64_lo l0 l1
+                            rw [hwg_get]; exact encodeGate64_lo_u32 l0 l1
                           have hl1_eq : BitVec.setWidth 32
                               (newW[(cone[j.toNat]'hj_cone).toNat]'hnd_w >>> 32) =
                               l1.toBitVec := by
-                            rw [hwg_get]; exact encodeGate64_hi l0 l1
+                            rw [hwg_get]; exact encodeGate64_hi_u32 l0 l1
                           have hl0_len : (BitVec.setWidth 32
                               (newW[(cone[j.toNat]'hj_cone).toNat]'hnd_w &&& 4294967295) >>>
                               1).toNat < s.new_len.toNat := by
@@ -360,27 +339,26 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                           sym =>
                             fsteps
                             tactic =>
-                              c0_call hMap
+                              refine LeanQbe.T.wp_call_of_spec _ _ (hMap _ _ _ _ ?_)
+                              dsimp only [vals, Arg.val]
                               refine ⟨s, n2l2, l2n2,
                                 (array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ R),
-                                (by dsimp only [Arg.val]; exact hl0_len), hpm2,
-                                (by dsimp only [Arg.val]; rw [cecCtxMem_eq_At]; framecalc),
+                                hl0_len, hpm2, (by rw [cecCtxMem_eq_At]; framecalc),
                                 fun loc3 nv3 n2l3 l2n3 m3 hpm3 hmapped3 hl2n3 hn2l3 hm3 => ?_⟩
-                              dsimp only [Arg.val] at hmapped3 hn2l3 hm3
                               rw [cecCtxMem_eq_At] at hm3
                               sym =>
                                 fsteps
                                 tactic =>
-                                  c0_call hMap
+                                  refine LeanQbe.T.wp_call_of_spec _ _ (hMap _ _ _ _ ?_)
+                                  dsimp only [vals, Arg.val]
                                   refine ⟨s, n2l3, l2n3,
                                     (array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ R),
-                                    (by dsimp only [Arg.val]; exact hl1_len), hpm3,
-                                    (by dsimp only [Arg.val]; rw [cecCtxMem_eq_At]; framecalc),
+                                    hl1_len, hpm3, (by rw [cecCtxMem_eq_At]; framecalc),
                                     fun loc4 nv4 n2l4 l2n4 m4 hpm4 hmapped4 hl2n4 hn2l4 hm4 => ?_⟩
-                                  dsimp only [Arg.val] at hmapped4 hn2l4 hm4
                                   rw [cecCtxMem_eq_At] at hm4
                                   sym =>
                                     fsteps
+                                    · tactic => bv_omega
                                     · tactic => bv_omega
                                     · tactic =>
                                         have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
@@ -412,7 +390,8 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                                             hcap_lt hm3' hn2l3 hx hex hnv2_le
                                           exact conePartialMap_step_preserves_mapped hpm4
                                             hcap_lt hm4' hn2l4 hx h3 hnv3_le
-                                        refine ⟨n2l4, l2n4, by rw [hj1]; omega, hpm4, ?_, ?_, ?_⟩
+                                        rw [Std.ExtHashMap.sep_emp]
+                                        refine ⟨n2l4, l2n4, hpm4, ?_, ?_, ?_⟩
                                         · intro k hk
                                           obtain ⟨ndk, hck, hexk⟩ := hmap2 k hk
                                           obtain ⟨ndk', hck', _, hndk_len⟩ := hbuf.2.2.1 k hk
@@ -450,18 +429,17 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                                               step34 (by omega) hex0, step34 (by omega) hex1⟩
                                         · framecalc
                       · tactic =>
-                          have hj_eq : j.toNat = nCone.toNat := by omega
+                          have hj_eq : j.toNat = nCone.toNat := by bv_omega
                           rw [hj_eq] at hin2
-                          c0_call hMap
+                          refine LeanQbe.T.wp_call_of_spec _ _ (hMap _ _ _ _ ?_)
+                          dsimp only [vals, Arg.val]
                           refine ⟨s, n2l2, l2n2,
                             (array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ R),
-                            (by dsimp only [Arg.val]; exact hlhs_lt), hpm2,
-                            (by dsimp only [Arg.val]; rw [cecCtxMem_eq_At]; framecalc),
+                            hlhs_lt, hpm2, (by rw [cecCtxMem_eq_At]; framecalc),
                             fun locL nvL n2lL l2nL mL hpmL hmappedL hl2nL hn2lL hmL => ?_⟩
-                          dsimp only [Arg.val] at hmappedL hn2lL hmL
                           have hnv2_le : nv2.toNat ≤ s.new_cap.toNat :=
                             Nat.le_trans hpm2.2.2.1 hpm2.2.2.2.1
-                          have hlhs_idx : (lhs >>> 1).toNat = lhs.toNat / 2 := ushr1_eq_div2 lhs
+                          have hlhs_idx : (lhs >>> 1).toNat = lhs.toNat / 2 := bv32_ushr1_div2 lhs
                           rw [hlhs_idx] at hmappedL hn2lL
                           have hmL' : ∃ v, n2lL[lhs.toNat / 2]? = some v ∧ v.toNat < nvL.toNat :=
                             let ⟨v, hv, hlt, _⟩ := hmappedL; ⟨v, hv, hlt⟩
@@ -472,20 +450,19 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                                   simp only [bv32_two_toNat] at *; omega
                                 have hrhs_bd : (rhs >>> 1).toNat < s.new_len.toNat :=
                                   hrhs_lt hrhs_ge2
-                                c0_call hMap
+                                refine LeanQbe.T.wp_call_of_spec _ _ (hMap _ _ _ _ ?_)
+                                dsimp only [vals, Arg.val]
                                 refine ⟨s, n2lL, l2nL,
                                   (array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ R),
-                                  (by dsimp only [Arg.val]; exact hrhs_bd), hpmL,
-                                  (by dsimp only [Arg.val]; framecalc),
+                                  hrhs_bd, hpmL, (by framecalc),
                                   fun locR nvR n2lR l2nR mR hpmR hmappedR hl2nR hn2lR hmR => ?_⟩
-                                dsimp only [Arg.val] at hmappedR hn2lR hmR
                                 sym =>
                                   fsteps
                                   tactic =>
                                     have hnvL_le : nvL.toNat ≤ s.new_cap.toNat :=
                                       Nat.le_trans hpmL.2.2.1 hpmL.2.2.2.1
                                     have hrhs_idx : (rhs >>> 1).toNat = rhs.toNat / 2 :=
-                                      ushr1_eq_div2 rhs
+                                      bv32_ushr1_div2 rhs
                                     rw [hrhs_idx] at hmappedR hn2lR
                                     have hmR' : ∃ v, n2lR[rhs.toNat / 2]? = some v ∧
                                         v.toNat < nvR.toNat :=
@@ -573,6 +550,6 @@ public theorem cec_assign_cone_vars_wp (Γ : Env)
                                   conePartialMap_step_preserves_mapped hpmL
                                     hcap_lt hmL' hn2lL (by omega) hex0 hnv2_le,
                                   conePartialMap_step_preserves_mapped hpmL
-                                    hcap_lt hmL' hn2lL (by omega) hex1 hnv2_le⟩))
+                                    hcap_lt hmL' hn2lL (by omega) hex1 hnv2_le⟩
 
 end LeanQbe.T.Examples.Cec.Proofs.ConeSat

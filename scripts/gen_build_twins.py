@@ -60,6 +60,7 @@ def _arch_vars(arch: Any) -> dict[str, str]:
     arch_tag = "X64" if arch.key == "amd64" else "Arm64"
     arm_tag = "" if arch.key == "amd64" else "Arm64"
     isa_sym = "x64Isa" if arch.key == "amd64" else "armIsa"
+    dir_size = "x64DirSize" if arch.key == "amd64" else "armDirSize"
     long_isa = "SysV x86-64" if arch.key == "amd64" else "AAPCS64 Arm64"
     return {
         "key": arch.key,
@@ -75,6 +76,7 @@ def _arch_vars(arch: Any) -> dict[str, str]:
         "lt": arch.lt,
         "cl": arch.cl,
         "isa_sym": isa_sym,
+        "dir_size": dir_size,
         "arch_tag": arch_tag,
         "arm_tag": arm_tag,
     }
@@ -312,12 +314,108 @@ def _render_linked_cert_macro(
     return "\n".join(lines)
 
 
+def _render_linked_cert_disj(
+    item: dict[str, Any], arch: Any, manifest_label: str
+) -> str:
+    lines = _header_lines(manifest_label, item)
+    av = _arch_vars(arch)
+    max_b = int(item.get("max_bound", 4096))
+    ext = item.get("ext", "([] : List (SigEntry × Nat))")
+    pfx = item["pfx"]
+    cert = item["cert"]
+    mod = item["mod"]
+    prev_mod = item["prev_mod"]
+    seg_mod = item["seg_mod"]
+    prev_cert = item["prev_cert"]
+    seg_cert = item["seg_cert"]
+    h_fns = item["h_fns"]
+    h_link = item["h_link"]
+    emit_fns = item["emit_fns"]
+    emit_hints = item["emit_hints"]
+    entry_sym = item["entry_sym"]
+    disj_mod = item["disj_helper_mod"]
+    pred_name = item["disj_pred_name"]
+    seg_lt = item["seg_code_lt_thm"]
+    prev_lt = item["prev_code_lt_thm"]
+
+    lines.extend([
+        f"@[expose] def {mod} : LeanQbe.T.Module := {item['mod_expr']}",
+        "",
+        f"theorem {h_fns} :",
+        f"    ({mod}).fns =",
+        f"      ({prev_mod}).fns ++ ({seg_mod}).fns :=",
+        "  rfl",
+        "",
+        f"private def {pred_name} (s : String) : Bool :=",
+        *(item["disj_pred_body"]),
+        "",
+        f"private theorem {seg_lt} :",
+        f"    ((chunksCode {seg_cert}.chunks).map {av['dir_size']}).sum < 2 ^ 63 :=",
+        "  of_decide_eq_true (by t_kernel_rfl)",
+        "",
+        f"theorem {h_link} :",
+        f"    LeanQbe.T.checkLinkList {av['layout']} {ext}",
+        f"        (({prev_cert}).chunks ++",
+        f"          ({seg_cert}).chunks) = true := by",
+        f"  refine {disj_mod}.checkLinkList_append_disj",
+        f"    {prev_cert}.chunks {seg_cert}.chunks",
+        f"    {prev_cert}.linkCheck {seg_cert}.linkCheck",
+        "    (by t_kernel_rfl) ?_ ?_",
+        f"  · rw [← {prev_cert}.fns_eq, ← {seg_cert}.fns_eq]",
+        f"    exact {disj_mod}.disj_of_pred {pred_name}",
+        "      (by t_kernel_rfl) (by t_kernel_rfl)",
+        f"  · exact {disj_mod}.progSmall_append_lt63 {av['dir_size']} (fun _ => rfl) _ _",
+        f"      {prev_lt} {seg_lt}",
+        "",
+        f"@[expose] noncomputable def {cert} :",
+        f"    LeanQbe.T.LinkedCert {av['targ']} {av['layout']} {av['lt']} {av['cl']}",
+        f"        {mod} {ext} [] 0 {max_b} :=",
+        f"  ({prev_cert}).append {seg_cert} {h_fns} {h_link}",
+        "",
+        f"theorem {pfx}_fns_eq : {emit_fns} = LeanQbe.T.chunksFns ({cert}).chunks :=",
+        f"  ({cert}).fns_eq",
+        "",
+        f"theorem {pfx}_bound_le : ({cert}).bound \"{entry_sym}\" ≤ {max_b} :=",
+        f"  LeanQbe.T.Examples.Bitblast.Build.LinkedElab.bound_le_maxBound {cert} \"{entry_sym}\"",
+        "",
+        f"theorem {pfx}_bound_eq : ({cert}).bound \"{entry_sym}\" = {int(item['exact_bound'])} := by",
+        "  t_kernel_rfl",
+    ])
+    if item.get("bound_le_2048"):
+        lines.extend([
+            "",
+            f"theorem {item['bound_le_2048']} : ({cert}).bound \"{entry_sym}\" ≤ 2048 :=",
+            f"  LeanQbe.T.Examples.Bitblast.Build.LinkedElab.bound_le_of_eq {pfx}_bound_eq (by decide)",
+        ])
+    lines.extend([
+        "",
+        f"theorem {pfx}_bounds_le :",
+        f"    (({cert}).bounds.all fun p => Nat.ble p.2 {max_b}) = true :=",
+        f"  LeanQbe.T.Examples.Bitblast.Build.LinkedElab.bounds_all_ble_maxBound {cert}",
+        "",
+        f"theorem {pfx}_hints_eq : {emit_hints} = LeanQbe.T.chunksHints ({cert}).chunks := by",
+        *(f"  {hln}" for hln in item["hints_by_lines"]),
+        "",
+        f"theorem {pfx}_emit_eq :",
+        f"    LeanQbe.T.compileModule {av['isa_sym']} {av['lt']} ({av['targ']}).frame.raBytes",
+        f"        {ext} [] 0 {emit_fns} {emit_hints} =",
+        f"      Except.ok (({cert}).code, ({cert}).bounds) :=",
+        "  LeanQbe.T.Examples.Bitblast.Build.LinkedElab.compileModule_of_linkedCert",
+        f"    {cert} {pfx}_fns_eq {pfx}_hints_eq",
+        "",
+        f"end {item['namespace']}",
+        "",
+    ])
+    return "\n".join(lines)
+
+
 _RENDERERS = {
     "flat_slice_seg": _render_flat_slice_seg,
     "flat_fn_leaf": _render_flat_fn_leaf,
     "bounds_alias": _render_bounds_alias,
     "emit_data": _render_emit_data,
     "linked_cert_macro": _render_linked_cert_macro,
+    "linked_cert_disj": _render_linked_cert_disj,
 }
 
 

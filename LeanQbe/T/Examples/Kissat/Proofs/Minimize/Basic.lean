@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.Base
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure Helper Lemmas for `Proofs.Minimize` (`Proofs.Minimize.Basic`)
@@ -23,6 +24,7 @@ open Std Std.Sat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. BitVector & Literal Arithmetic Helpers -/
 
@@ -73,9 +75,6 @@ public theorem bv8_and_zext32_trunc8 (a b : BitVec 8) :
     (a.setWidth 32 &&& b.setWidth 32).setWidth 8 = a &&& b := by
   ext i hi; simp [BitVec.getElem_and]
 
-public theorem bv32_lshr_1 (x : BitVec 32) : (x >>> 1).toNat = x.toNat / 2 := by
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-
 public theorem bv64_lshr_1 (x : BitVec 64) : (x >>> 1).toNat = x.toNat / 2 := by
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
 
@@ -104,9 +103,6 @@ public theorem bv64_pos_of_ne0 {x : BitVec 64} (h : ¬x = 0) : 1 ≤ x.toNat := 
 
 public theorem min_bv32_add1_toNat {x : BitVec 32} (hx : x.toNat + 1 < 2 ^ 32) :
     (x + 1).toNat = x.toNat + 1 := by bv_omega
-
-public theorem bv32_ofNat_toNat {n : Nat} (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).toNat = n := by bv_omega
 
 public theorem bv64_zext32_add2 (r : BitVec 32) :
     (r.setWidth 64 + 2).toNat = r.toNat + 2 := by bv_omega

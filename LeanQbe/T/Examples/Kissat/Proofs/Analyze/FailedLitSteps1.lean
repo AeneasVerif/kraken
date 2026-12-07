@@ -5,11 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.FailedLitSeed
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc Helpers for `kissat_analyze_failed_literal` — Part 1 (`FailedLitSteps1.lean`)
@@ -34,6 +32,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Shared Loop / Reason Predicates & Push Step Helper -/
 
@@ -183,7 +182,7 @@ public theorem fl_find_lit_wp {Γ Q X}
             have htc1_mod4 : ((tc - 1) * 4#64).toNat % 4 = 0 :=
               fl_bv64_mul4_mod4 (by omega)
             have htc1_div4 : ((tc - 1) * 4#64).toNat / 4 = (tc - 1).toNat :=
-              bv64_mul4_div4 (by omega)
+              bv64_mul4_div4_mul (by omega)
             let tl := vs_lp.trail[(tc - 1).toNat]'htc1_trl
             have htl_get : vs_lp.trail[((tc - 1) * 4#64).toNat / 4]'(by
                 rw [htc1_div4]; exact htc1_trl) = tl := by simp only [htc1_div4, tl]
@@ -405,7 +404,7 @@ public theorem fl_rsn_bin_wp {Γ Q X}
                   have hmcl_mod4 : (h1.min_clr_len * 4#64).toNat % 4 = 0 :=
                     fl_bv64_mul4_mod4 (by omega)
                   have hmcl_div4 : (h1.min_clr_len * 4#64).toNat / 4 = h1.min_clr_len.toNat :=
-                    bv64_mul4_div4 (by omega)
+                    bv64_mul4_div4_mul (by omega)
                   refine wp_join_group (ts := [])
                     (fun () m3 => ∃ h_b vs_b, FailedStateOk h h_b vs vs_b cut ∧
                       vs_b.tmp_lits = vs1.tmp_lits ∧
@@ -623,7 +622,7 @@ public theorem fl_rsn_large_wp {Γ Q X}
   have hr2_mod4 : ((rsn32.setWidth 64 + 2#64) * 4#64).toNat % 4 = 0 :=
     fl_bv64_mul4_mod4 (by rw [hr2_to]; omega)
   have hr2_div4 : ((rsn32.setWidth 64 + 2#64) * 4#64).toNat / 4 =
-      (rsn32.setWidth 64 + 2#64).toNat := bv64_mul4_div4 (by rw [hr2_to]; omega)
+      (rsn32.setWidth 64 + 2#64).toNat := bv64_mul4_div4_mul (by rw [hr2_to]; omega)
   have hr3_to : (rsn32.setWidth 64 + 3#64).toNat = rsn32.toNat + 3 := by
     have h1' : (rsn32.setWidth 64).toNat = rsn32.toNat := by
       rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := rsn32.isLt; omega)]
@@ -713,7 +712,7 @@ public theorem fl_rsn_large_wp {Γ Q X}
                       have ha_div4 : ((rsn32.setWidth 64 + 3#64 + j.setWidth 64) *
                           4#64).toNat / 4 =
                           (rsn32.setWidth 64 + 3#64 + j.setWidth 64).toNat :=
-                        bv64_mul4_div4 (by rw [ha_to]; omega)
+                        bv64_mul4_div4_mul (by rw [ha_to]; omega)
                       let ot32 := vsj.arena[(rsn32.setWidth 64 + 3#64 +
                         j.setWidth 64).toNat]'hot_ar
                       have hot_ar_get :
@@ -850,7 +849,7 @@ public theorem fl_rsn_large_wp {Γ Q X}
                                               have hmcl_div4 :
                                                   (hj.min_clr_len * 4#64).toNat / 4 =
                                                     hj.min_clr_len.toNat :=
-                                                bv64_mul4_div4 (by omega)
+                                                bv64_mul4_div4_mul (by omega)
                                               refine wp_join_group (ts := [])
                                                 (fun () m4 => ∃ hj' vsj',
                                                   FailedStateOk h hj' vs vsj' cut ∧

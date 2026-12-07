@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.RelocLockstep
+public import LeanQbe.T.Det.RelocSlice
 public import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
 public import LeanQbe.T.Examples.Kissat.Src.Dense
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
@@ -29,26 +30,30 @@ def shard06Hints (_ : Sym) : BlockHints := .empty
 
 end
 
-private theorem s06_dense_a :
-    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard06Hints (Dense.fns.take 5) = true := by
+private theorem s06_dense_0 :
+    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard06Hints
+      (slicePart 2 0 Dense.fns) = true := by
   t_kernel_rfl
 
-private theorem s06_dense_b :
-    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard06Hints (Dense.fns.drop 5) = true := by
+private theorem s06_dense_1 :
+    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard06Hints
+      (slicePart 2 1 Dense.fns) = true := by
   t_kernel_rfl
 
-private theorem s06_kitten_a :
-    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard06Hints (Kitten.fns.take 7) = true := by
+private theorem s06_kitten_0 :
+    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard06Hints
+      (slicePart 2 0 Kitten.fns) = true := by
   t_kernel_rfl
 
-private theorem s06_kitten_b :
-    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard06Hints (Kitten.fns.drop 7) = true := by
+private theorem s06_kitten_1 :
+    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard06Hints
+      (slicePart 2 1 Kitten.fns) = true := by
   t_kernel_rfl
 
 public theorem shard06_relocChecked :
     fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard06Hints shard06Fns = true :=
   fnsRelocChecked_append
-    (fnsRelocChecked_take_drop 5 s06_dense_a s06_dense_b)
-    (fnsRelocChecked_take_drop 7 s06_kitten_a s06_kitten_b)
+    (fnsRelocChecked_parts2 s06_dense_0 s06_dense_1)
+    (fnsRelocChecked_parts2 s06_kitten_0 s06_kitten_1)
 
 end LeanQbe.T.Examples.Kissat.DetReloc

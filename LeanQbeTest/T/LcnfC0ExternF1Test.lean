@@ -1,12 +1,14 @@
 module
 
 import LeanQbe.T.MainCertProof
+import LeanQbe.T.MainCertScc
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.LeanLCNF.C0Extern
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 meta import Lean
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.LeanLCNF.Lower
 meta import LeanQbe.T.LeanLCNF.C0Extern
@@ -92,13 +94,13 @@ def exitRtMod : Module :=
 def fullF1Mod : Module :=
   { fns := noExitMod.fns ++ exitRtMod.fns, externs := [], exits := rtExitSyms }
 
-compile_linked_chunks! x64NoExitCert
-  x64Target x64Layout x64LegalTarget x64LabelClean noExitMod 1
+linked_seg_cert! x64NoExitCert
+  x64Target x64Layout x64LegalTarget x64LabelClean noExitMod (hints := live) (chunkSize := 1)
   (compileExt := true)
 
-compile_linked_chunks! x64ExitCert
-  x64Target x64Layout x64LegalTarget x64LabelClean exitRtMod 1
-  (ext := x64NoExitCert.exportedExt) (exits := rtExitSyms) (nX := 64)
+linked_seg_cert! x64ExitCert
+  x64Target x64Layout x64LegalTarget x64LabelClean exitRtMod (hints := live)
+  (ext := x64NoExitCert.exportedExt) (exits := rtExitSyms) (nX := 64) (chunkSize := 1)
 
 /-- Lift zero-exit `x64NoExitCert` to `exits = rtExitSyms`, `nX = 64` with zero recompilation. -/
 noncomputable def x64WeakCert :
@@ -148,6 +150,45 @@ theorem weakenCheck_rejects_dup_fn :
 
 theorem weakenCheck_rejects_bad_exit :
     checkWeakenExitsChunks x64Layout [".Lbad"] x64NoExitCert.chunks = false := by
+  t_kernel_rfl
+
+/-- `LinkedCertScc.weakenNoExit` + `LinkedCertScc.append` + `weakenExits` (0 recompilation). -/
+noncomputable def x64NoExitSccCert :
+    LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean noExitMod [] [] 0 2048 :=
+  LinkedCertScc.ofLinkedCert x64NoExitCert rfl (by t_kernel_rfl)
+
+noncomputable def x64ExitSccCert :
+    LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
+      exitRtMod x64NoExitCert.exportedExt rtExitSyms 64 2048 :=
+  LinkedCertScc.ofLinkedCert x64ExitCert (by decide) (by t_kernel_rfl)
+
+noncomputable def x64WeakSccCert :
+    LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
+      noExitMod [] rtExitSyms 64 2048 :=
+  x64NoExitSccCert.weakenNoExit rtExitSyms 64 (by t_kernel_rfl) (by t_kernel_rfl)
+
+theorem x64WeakSccCert_code : x64WeakSccCert.code = x64NoExitSccCert.code :=
+  x64NoExitSccCert.weakenNoExit_code rtExitSyms 64 (by t_kernel_rfl) (by t_kernel_rfl)
+
+theorem x64WeakSccCert_bound (nm : Sym) : x64WeakSccCert.bound nm = x64NoExitSccCert.bound nm :=
+  x64NoExitSccCert.weakenNoExit_bound rtExitSyms 64 (by t_kernel_rfl) (by t_kernel_rfl) nm
+
+noncomputable def x64ComposedSccCert :
+    LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
+      fullF1Mod [] rtExitSyms 64 2048 :=
+  x64WeakSccCert.append x64ExitSccCert rfl (by t_kernel_rfl) (by t_kernel_rfl)
+
+noncomputable def x64ExtraExitSccCert :
+    LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
+      noExitMod [] (rtExitSyms ++ ["f1_extra_scc"]) 64 2048 :=
+  x64WeakSccCert.weakenExits (rtExitSyms ++ ["f1_extra_scc"])
+    (fun _ hs => List.mem_append_left _ hs) (by t_kernel_rfl) (by t_kernel_rfl)
+
+theorem x64ExtraExitSccCert_code : x64ExtraExitSccCert.code = x64WeakSccCert.code :=
+  x64WeakSccCert.weakenExits_code _ _ (by t_kernel_rfl) (by t_kernel_rfl)
+
+theorem weakenSccCheck_rejects_dup_fn :
+    checkWeakenSccChunks x64Layout ["f1_leaf"] x64NoExitSccCert.chunks = false := by
   t_kernel_rfl
 
 /-! ## 2. `C0Extern` Lean Stubs, Borrow-Parity Validation, Lowering & Splicing -/
@@ -320,6 +361,13 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #guard_msgs (whitespace := lax) in #print axioms x64ComposedCert
 
 /--
+info: '_private.LeanQbeTest.T.LcnfC0ExternF1Test.0.LeanQbeTest.T.LcnfC0ExternF1Test.x64WeakSccCert'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms x64WeakSccCert
+
+
+/--
 info: 'LeanQbeTest.T.LcnfC0ExternF1Test.demoTfs_lower' depends on axioms:
 [propext, Classical.choice, Quot.sound]
 -/
@@ -344,3 +392,20 @@ info: 'LeanQbe.T.LeanLCNF.lowerModuleWithExts_nil' depends on axioms:
 #guard_msgs (whitespace := lax) in #print axioms LeanQbe.T.LeanLCNF.lowerModuleWithExts_nil
 
 end LeanQbeTest.T.LcnfC0ExternF1Test
+
+private noncomputable def x64ComposedSccCert_ax :=
+  LeanQbeTest.T.LcnfC0ExternF1Test.x64ComposedSccCert
+private noncomputable def x64ExtraExitSccCert_ax :=
+  LeanQbeTest.T.LcnfC0ExternF1Test.x64ExtraExitSccCert
+
+/--
+info: '_private.LeanQbeTest.T.LcnfC0ExternF1Test.0.x64ComposedSccCert_ax'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms x64ComposedSccCert_ax
+
+/--
+info: '_private.LeanQbeTest.T.LcnfC0ExternF1Test.0.x64ExtraExitSccCert_ax'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms x64ExtraExitSccCert_ax

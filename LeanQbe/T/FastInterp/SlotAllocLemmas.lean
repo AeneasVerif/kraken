@@ -9,6 +9,8 @@ public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.SlotAllocCopyPropLemmas
 public import LeanQbe.T.FastInterp.SlotAllocSpecLemmas
 import LeanQbe.T.FastInterp.FuseLiveLemmas
+import LeanQbe.T.Logic.FrameCalc.FcFields
+meta import LeanQbe.T.Logic.FrameCalc.FcFields
 
 /-!
 # Soundness Proofs for Bytecode Slot Allocation (`LeanQbe.T.FastInterp.SlotAllocLemmas`)
@@ -39,6 +41,7 @@ allocated physical slot `cmapRow[v]` in `f'`. -/
     ∀ v, v < ns → row.getD v false = true →
       (cmapRow.getD v 0).toNat < ns' ∧ f.getD v 0 = f'.getD (cmapRow.getD v 0).toNat 0
 
+fc_fields SlotFrameRel => f_len, f'_len, row_sz, cmap_sz, agree
 
 /-! ## 2. Single-Step Simulation (`step_remap_sim`, `step_spec_sim`, `checkFnSlotAlloc_sound`) -/
 
@@ -117,7 +120,7 @@ private theorem step_kept_call {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
       by dsimp; rw [hcal_eq], by dsimp; rw [hcal_eq], hmem, hcal_init.2.2.1, ?_, ?_⟩
     · rw [← hcal_eq]; rw [← hcal_eq] at hcal_init; exact hcal_init.2.2.2
     · refine StackRel_S.cons hidx hk1 (by dsimp; omega) (by dsimp; rw [hpm1]; omega)
-        hs_rc hs'_rc hdwf.2 (by dsimp; rw [hns'_eq]; exact hdwf'.2) hfr.1 hfr.2.1
+        hs_rc hs'_rc hdwf.2 (by dsimp; rw [hns'_eq]; exact hdwf'.2) hfr.f_len hfr.f'_len
         hreach_k1 hvs_k1 hds_k1 hps_k1 hpes_k1 hdf_k1 ?_ ?_ ?_ ?_ (hs_rc ▸ hstk)
       · intro v c hv hvc
         have h := (allBelow_iff _ _).mp hvc_k1 v hv
@@ -126,8 +129,8 @@ private theorem step_kept_call {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
             (.call fnIdx argBase retBase)).getD v none = some c := h
         simp only [nextOutVC, hgetC] at hc'
         have ⟨hout, h0⟩ := clearOptRange_get retBase.toNat callee.retCount.toNat _
-          (hfr.2.2.2.2.1 ▸ hv) hc'
-        dsimp only; exact ⟨hout, hfr.2.2.2.2.2.2.2.2.2.2.1 v hv c h0⟩
+          (hfr.vc_sz ▸ hv) hc'
+        dsimp only; exact ⟨hout, hfr.vc_ok v hv c h0⟩
       · intro p c hp hpc
         have h := (allBelow_iff _ _).mp hpc_k1 p hp
         simp only [hpc, beq_iff_eq] at h
@@ -135,8 +138,8 @@ private theorem step_kept_call {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
             (nextOutPhys P.fns pcA peA (.call fnIdx argB retB)).1.getD p none = some c := h
         simp only [nextOutPhys, hgetC] at hc'
         have ⟨hout, h0⟩ := clearOptRange_get retB.toNat callee.retCount.toNat pcA
-          (hfr.2.2.2.2.2.2.1 ▸ hp) hc'
-        dsimp only; exact ⟨hout, hfr.2.2.2.2.2.2.2.2.2.2.2.2.1 p hp c h0⟩
+          (hfr.pc_sz ▸ hp) hc'
+        dsimp only; exact ⟨hout, hfr.pc_ok p hp c h0⟩
       · intro p q hp hpe
         have h := (allBelow_iff _ _).mp hpe_k1 p hp
         simp only [hpe, beq_iff_eq] at h
@@ -144,9 +147,9 @@ private theorem step_kept_call {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
             (nextOutPhys P.fns pcA peA (.call fnIdx argB retB)).2.getD p none = some q := h
         simp only [nextOutPhys, hgetC] at he'
         have ⟨hpout, hqout, h0⟩ := peKillRange_get retB.toNat callee.retCount.toNat peA
-          (hfr.2.2.2.2.2.2.2.1 ▸ hp) he'
+          (hfr.pe_sz ▸ hp) he'
         dsimp only
-        exact ⟨hpe_lt_k1 p hp q hpe, hpout, hqout, hfr.2.2.2.2.2.2.2.2.2.2.2.2.2 p hp q h0⟩
+        exact ⟨hpe_lt_k1 p hp q hpe, hpout, hqout, hfr.pe_ok p hp q h0⟩
       · intro v hv hl1 hnd1
         have hall := (allBelow_iff _ _).mp hmap_k1 v hv
         simp only [instrDef0?, instrDef1?, hl1, hnd1, Bool.not_true, Bool.false_or,
@@ -162,7 +165,7 @@ private theorem step_kept_call {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
           simp only [hinF, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq,
             Bool.not_eq_true'] at hall
           simp only [hin, ↓reduceIte]; rw [hall.1.2]
-          refine ⟨?_, (hfr.2.2.2.2.2.2.2.2.2.2.2.1 v hv
+          refine ⟨?_, (hfr.agree v hv
             (hlback v hv hl1 (by simp [saDescrIsDefSlot, hgetC, hinF])) hall.1.1).2⟩
           simp only [Bool.not_eq_true', decide_eq_false_iff_not]
           intro hb
@@ -205,14 +208,14 @@ private theorem step_kept_ret {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.Sta
     let res := AVM.readSlice sfr resBase.toNat P.fns[idx].retCount.toNat
     have hres_len : res.length = P.fns[idx].retCount.toNat := readSlice_length _ _ _
     have hres_eq_rc : res.length = P.fns[idx].retCount.toNat := hres_len
-    refine ⟨by rw [writeSlice_length']; exact hl1, by rw [writeSlice_length']; exact hl2,
+    refine ⟨by rw [writeSlice_length]; exact hl1, by rw [writeSlice_length]; exact hl2,
       ctx.liveRow_sz hcidx hck, hcsz_c, hvc_sz, hdf_sz, hpc_sz, hpe_sz, hdf_wf,
       fun p hp q hpe => (hpe_c p q hp hpe).1, fun v hv c hvc => ?_, fun v hv hlv hnd => ?_,
       fun p hp c hpc_v => ?_, fun p hp q hpe => ?_⟩
     · have ⟨hout, h0⟩ := hvc_c v c hv hvc; rw [hs_rc] at hout
       have hout' : v < sf.retBase.toNat ∨ sf.retBase.toNat + res.length ≤ v := by
         simp only [Bool.not_eq_true', decide_eq_false_iff_not] at hout; omega
-      rw [writeSlice_getD_out' res sf.frame sf.retBase.toNat v hout']; exact h0
+      rw [writeSlice_getD_out res sf.frame sf.retBase.toNat v hout']; exact h0
     · have ⟨hcv_lt, hcase⟩ := hfa v hv hlv hnd; refine ⟨hcv_lt, ?_⟩
       rw [hs_rc] at hrb_le hrb'_le hcase
       by_cases hin : sf.retBase.toNat ≤ v ∧ v < sf.retBase.toNat + P.fns[idx].retCount.toNat
@@ -220,24 +223,24 @@ private theorem step_kept_ret {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.Sta
         have hi : v - sf.retBase.toNat < res.length := by omega
         rw [hcase]
         conv => lhs; rw [show v = sf.retBase.toNat + (v - sf.retBase.toNat) by omega]
-        rw [writeSlice_getD_in' res sf.frame sf.retBase.toNat _ (by omega) hi,
-          writeSlice_getD_in' res sf'.frame sf'.retBase.toNat _ (by omega) hi]
+        rw [writeSlice_getD_in res sf.frame sf.retBase.toNat _ (by omega) hi,
+          writeSlice_getD_in res sf'.frame sf'.retBase.toNat _ (by omega) hi]
       · simp only [hin, ↓reduceIte] at hcase
         simp only [Bool.not_eq_true', decide_eq_false_iff_not] at hcase
-        rw [writeSlice_getD_out' res sf.frame sf.retBase.toNat v (by omega),
-          writeSlice_getD_out' res sf'.frame sf'.retBase.toNat _ (by omega)]
+        rw [writeSlice_getD_out res sf.frame sf.retBase.toNat v (by omega),
+          writeSlice_getD_out res sf'.frame sf'.retBase.toNat _ (by omega)]
         exact hcase.2
     · have ⟨hout, h0⟩ := hpc_c p c hp hpc_v; rw [hs_rc] at hout
       have hout' : p < sf'.retBase.toNat ∨ sf'.retBase.toNat + res.length ≤ p := by
         simp only [Bool.not_eq_true', decide_eq_false_iff_not] at hout; omega
-      rw [writeSlice_getD_out' res sf'.frame sf'.retBase.toNat p hout']; exact h0
+      rw [writeSlice_getD_out res sf'.frame sf'.retBase.toNat p hout']; exact h0
     · have ⟨_, hpout, hqout, h0⟩ := hpe_c p q hp hpe; rw [hs_rc] at hpout hqout
       have hp' : p < sf'.retBase.toNat ∨ sf'.retBase.toNat + res.length ≤ p := by
         simp only [Bool.not_eq_true', decide_eq_false_iff_not] at hpout; omega
       have hq' : q.toNat < sf'.retBase.toNat ∨ sf'.retBase.toNat + res.length ≤ q.toNat := by
         simp only [Bool.not_eq_true', decide_eq_false_iff_not] at hqout; omega
-      rw [writeSlice_getD_out' res sf'.frame sf'.retBase.toNat p hp',
-        writeSlice_getD_out' res sf'.frame sf'.retBase.toNat q.toNat hq']; exact h0
+      rw [writeSlice_getD_out res sf'.frame sf'.retBase.toNat p hp',
+        writeSlice_getD_out res sf'.frame sf'.retBase.toNat q.toNat hq']; exact h0
 
 private theorem frameSet_val_eq_of_evalConst {P : Prog} {fns : Array FnInfo} {fn : FnInfo}
     {vc : Array (Option UInt64)} {ins : Instr} {s : AVM.State} {sd0 : Slot}
@@ -374,8 +377,8 @@ private theorem step_remap_incbr {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
     rw [← hi_eq]
     rcases hextra with rfl | hne
     · simp only [AVM.frameGet]
-      rw [frameSet_getD_eq (by rw [hfrA.1]; exact hdwf.1),
-        frameSet_getD_eq (by rw [hfrA.2.1, hns'_eq]; exact hdwf'.1)]
+      rw [frameSet_getD_eq (by rw [hfrA.f_len]; exact hdwf.1),
+        frameSet_getD_eq (by rw [hfrA.f'_len, hns'_eq]; exact hdwf'.1)]
     · by_cases heq_li : lim = i
       · subst heq_li; exact absurd rfl hne
       · simp only [AVM.frameGet]
@@ -406,9 +409,9 @@ private theorem step_remap_incbr {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
         instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins := by
       rw [sa_instrSuccs_eq_descr, hd_eq]; exact hms
     refine Or.inr (Or.inr ⟨_, _, rfl, rfl, ?_⟩)
-    rw [state_with_pc_frame s (P.fns[idx].entry.toNat + (tgt.toNat - P.fns[idx].entry.toNat))
+    rw [avm_state_with_pc_frame s (P.fns[idx].entry.toNat + (tgt.toNat - P.fns[idx].entry.toNat))
         (by omega) rfl,
-      state_with_pc_frame s'A ((ctx.fn' hidx).entry.toNat +
+      avm_state_with_pc_frame s'A ((ctx.fn' hidx).entry.toNat +
         (ctx.b hidx).pcMap.getD (tgt.toNat - P.fns[idx].entry.toNat) 0)
         htgt_nat (by rw [← hd0_eq])]
     refine finish_set1 ctx hidx hk hoff_lt hins rfl rfl hs_rc hs'_rc hmem hfrA hstk
@@ -527,27 +530,28 @@ private theorem step_remap_mkSet2 {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
     rw [heq, instrDef1?_eq_descr, sa_sem_remapSlots]; exact saDescrDef1?_remap_of_some h1
   have hvc_out := nextOutVC_set2_ok (r0 := r0) (r1 := r1) P.fns
     ((certAt ctx hidx).vConst.getD k #[])
-    hfrA.2.2.2.2.1 hsd0 hsd1 (fun v c hv h => hfrA.2.2.2.2.2.2.2.2.2.2.1 v hv c h) h0i h1i
+    hfrA.vc_sz hsd0 hsd1 (fun v c hv h => hfrA.vc_ok v hv c h) h0i h1i
   have ⟨hpe_lt', hpc_out, hpe_out⟩ := nextOutPhys_set2_ok (r0 := r0) (r1 := r1) P.fns pcA peA
-    hfrA.2.2.2.2.2.2.1 hfrA.2.2.2.2.2.2.2.1 (hns'_eq ▸ hd0) (hns'_eq ▸ hd1)
-    (fun p q hp h => hfrA.2.2.2.2.2.2.2.2.2.1 p hp q h)
-    (fun p c hp h => hfrA.2.2.2.2.2.2.2.2.2.2.2.2.1 p hp c h)
-    (fun p q hp h => hfrA.2.2.2.2.2.2.2.2.2.2.2.2.2 p hp q h) h0'i h1'i
+    hfrA.pc_sz hfrA.pe_sz (hns'_eq ▸ hd0) (hns'_eq ▸ hd1)
+    (fun p q hp h => hfrA.pe_lt p hp q h)
+    (fun p c hp h => hfrA.pc_ok p hp c h)
+    (fun p q hp h => hfrA.pe_ok p hp q h) h0'i h1'i
   refine certRel_of_edge_set2 ctx hidx hk hk1 ⟨hpc1, rfl, hs_rc⟩ ⟨hpc1', rfl, hs'_rc⟩
-    hmem hstk (by simpa [AVM.frameSet] using hfrA.1) (by simpa [AVM.frameSet] using hfrA.2.1)
+    hmem hstk (by simpa [AVM.frameSet] using hfrA.f_len)
+    (by simpa [AVM.frameSet] using hfrA.f'_len)
     h0i h1i hfrA hvc_out hpc_out (fun p q hp h => ⟨hpe_lt' p q hp h, hpe_out p q hp h⟩)
     ?_ ?_ ?_ ?_ ?_ (hsucc_d _ hms).2
   · by_cases heq_sd : sd0 = sd1
     · subst heq_sd; simp only [↓reduceIte] at hdist; subst hdist
-      rw [frameSet_getD_eq (by simp [AVM.frameSet, hfrA.1, hsd0]),
-        frameSet_getD_eq (by simp [AVM.frameSet, hfrA.2.1, hns'_eq, hd0])]
+      rw [frameSet_getD_eq (by simp [AVM.frameSet, hfrA.f_len, hsd0]),
+        frameSet_getD_eq (by simp [AVM.frameSet, hfrA.f'_len, hns'_eq, hd0])]
     · simp only [heq_sd, ↓reduceIte] at hdist
       rw [frameSet_getD_ne _ sd1 r1 (fun h => heq_sd (UInt16.toNat.inj h)),
-        frameSet_getD_eq (hfrA.1 ▸ hsd0),
+        frameSet_getD_eq (hfrA.f_len ▸ hsd0),
         frameSet_getD_ne _ d1 r1 (fun h => hdist (UInt16.toNat.inj h)),
-        frameSet_getD_eq (by rw [hfrA.2.1, hns'_eq]; exact hd0)]
-  · rw [frameSet_getD_eq (by simp [AVM.frameSet, hfrA.1, hsd1]),
-      frameSet_getD_eq (by simp [AVM.frameSet, hfrA.2.1, hns'_eq, hd1])]
+        frameSet_getD_eq (by rw [hfrA.f'_len, hns'_eq]; exact hd0)]
+  · rw [frameSet_getD_eq (by simp [AVM.frameSet, hfrA.f_len, hsd1]),
+      frameSet_getD_eq (by simp [AVM.frameSet, hfrA.f'_len, hns'_eq, hd1])]
   · intro v hv0 hv1
     rw [frameSet_getD_ne _ sd1 r1 hv1, frameSet_getD_ne _ sd0 r0 hv0]
   · intro p hp0 hp1
@@ -689,7 +693,7 @@ private theorem step_remap_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
       rw [heq, instrDef1?_eq_descr, sa_sem_remapSlots]; exact saDescrDef1?_remap_of_none h1
     exact finish_set1 ctx hidx hk hk1 hins hpc1 (hpc1' hpm1) hs_rc hs'_rc hmem hfrA hstk
       h0i h1i h0'i h1'i hsd (hns'_eq ▸ hd) hms_i
-      (frameSet_val_eq_of_evalConst hwf_ins hfrA.1 hfrA.2.2.2.2.2.2.2.2.2.2.1 h0i hdstep)
+      (frameSet_val_eq_of_evalConst hwf_ins hfrA.f_len hfrA.vc_ok h0i hdstep)
       hmovI hcopy (hsucc_d _ hms).2
   have mkSet1_other : ∀ {sd0 : Slot} (val : UInt64),
       saDescrIsTerm ins.sem = false → saDescrDef0? ins.sem = some sd0 →
@@ -1023,8 +1027,8 @@ private theorem checkFnSlotAlloc_skip {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
   obtain ⟨hcan, hedge⟩ := hstep
   by_cases hcb : constBranchDir (fun s => vc.getD s.toNat none) ins = some false
   · obtain ⟨h0, _, hnt, hnc_sem, hnd, tgt, htgt, hdstep⟩ :=
-      constBranchDir_spec P.fns P.fns[idx] (P := P) hwf_ins hfr.1
-        (fun v c hv h => hfr.2.2.2.2.2.2.2.2.2.2.1 v hv c h) hcb
+      constBranchDir_spec P.fns P.fns[idx] (P := P) hwf_ins hfr.f_len
+        (fun v c hv h => hfr.vc_ok v hv c h) hcb
     have hnt_d : saDescrIsTerm ins.sem = false := by rwa [← sa_isTerm_eq_descr]
     have hms : k + 1 ∈ instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins := by
       rw [sa_instrSuccs_eq_descr]; exact saDescrSuccs_fall hnt_d hk1
@@ -1039,12 +1043,11 @@ private theorem checkFnSlotAlloc_skip {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
     have hnc_i : ∀ fn a r, ins ≠ .call fn a r := fun fn a r h => hnc_sem fn a r (by rw [h]; rfl)
     simp only [hcb] at hedge
     exact ⟨_, hstepP, certRel_of_edge_same ctx hidx hk1
-      ⟨rfl, rfl, hs_rc⟩ ⟨by rw [hs'_pc, hpm_eq], rfl, hs'_rc⟩ hmem hstk hfr.1 hfr.2.1
+      ⟨rfl, rfl, hs_rc⟩ ⟨by rw [hs'_pc, hpm_eq], rfl, hs'_rc⟩ hmem hstk hfr.f_len hfr.f'_len
       h0 hnc_i (fun _ => hsk_cp) hfr
-      (fun v c hv h => hfr.2.2.2.2.2.2.2.2.2.2.1 v hv c h)
-      (fun p c hp h => hfr.2.2.2.2.2.2.2.2.2.2.2.2.1 p hp c h)
-      (fun p q hp hpe => ⟨hfr.2.2.2.2.2.2.2.2.2.1 p hp q hpe,
-        hfr.2.2.2.2.2.2.2.2.2.2.2.2.2 p hp q hpe⟩)
+      (fun v c hv h => hfr.vc_ok v hv c h)
+      (fun p c hp h => hfr.pc_ok p hp c h)
+      (fun p q hp hpe => ⟨hfr.pe_lt p hp q hpe, hfr.pe_ok p hp q hpe⟩)
       (fun v hv hlv => hlback v hv hlv (hnd v)) hedge⟩
   · have hcbF : (constBranchDir (fun s => vc.getD s.toNat none) ins == some false) = false :=
       beq_false_of_ne hcb
@@ -1084,9 +1087,9 @@ private theorem checkFnSlotAlloc_skip {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
             rcases hcp with ⟨rfl, rfl⟩; exact Or.inr rfl
           | _ => rw [hc_ins] at hcp; simp only [isCopyInstr] at hcp; cases hcp
         rcases hins_cp with h | h <;> rw [h] at hc' <;>
-          exact hfr.2.2.2.2.2.2.2.2.2.2.1 a.toNat hwf_d.2 c hc'
-      have hvc_out := nextOutVC_set1_ok P.fns vc hfr.2.2.2.2.1 hfr.1 hwf_d.1
-        (fun v c hv h => hfr.2.2.2.2.2.2.2.2.2.2.1 v hv c h) h0i h1i heval_cp
+          exact hfr.vc_ok a.toNat hwf_d.2 c hc'
+      have hvc_out := nextOutVC_set1_ok P.fns vc hfr.vc_sz hfr.f_len hwf_d.1
+        (fun v c hv h => hfr.vc_ok v hv c h) h0i h1i heval_cp
       unfold checkCertSuccEdge at hedge; rw [Bool.and_eq_true] at hedge
       rcases hedge with ⟨hreach1, hrest1⟩; dsimp only at hrest1
       simp only [Bool.and_eq_true, ↓reduceIte, hcp] at hrest1
@@ -1094,10 +1097,9 @@ private theorem checkFnSlotAlloc_skip {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
       have ⟨_, _, hclt1⟩ := ctx.cmap_ok_at hidx hk1
       refine ⟨_, hstepP, certRel_of_edge_match ctx hidx hk1 hreach1
         ⟨rfl, rfl, hs_rc⟩ ⟨by rw [hs'_pc, hpm_eq], rfl, hs'_rc⟩ hmem hstk
-        (by simpa [AVM.frameSet] using hfr.1) hfr.2.1 hvc_out
-        (fun p c hp h => hfr.2.2.2.2.2.2.2.2.2.2.2.2.1 p hp c h)
-        (fun p q hp hpe => ⟨hfr.2.2.2.2.2.2.2.2.2.1 p hp q hpe,
-          hfr.2.2.2.2.2.2.2.2.2.2.2.2.2 p hp q hpe⟩)
+        (by simpa [AVM.frameSet] using hfr.f_len) hfr.f'_len hvc_out
+        (fun p c hp h => hfr.pc_ok p hp c h)
+        (fun p q hp hpe => ⟨hfr.pe_lt p hp q hpe, hfr.pe_ok p hp q hpe⟩)
         hvc1 hpc1 hpe1 fun v hv hlv hndv => ?_⟩
       refine ⟨hclt1 v hv hlv, ?_⟩
       have hall := (allBelow_iff _ _).mp hmap1 v hv
@@ -1106,14 +1108,14 @@ private theorem checkFnSlotAlloc_skip {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
       · subst hvd
         simp only [beq_self_eq_true, ↓reduceIte, Bool.or_eq_true, Bool.and_eq_true,
           Bool.not_eq_true', beq_iff_eq] at hall
-        rw [frameSet_getD_eq (hfr.1 ▸ hwf_d.1)]
+        rw [frameSet_getD_eq (hfr.f_len ▸ hwf_d.1)]
         rcases hall with ⟨hdfa, hdisj⟩ | hconst
-        · have ⟨hca_lt, hfa_eq⟩ := hfr.2.2.2.2.2.2.2.2.2.2.2.1 a.toNat hwf_d.2 ha_live hdfa
+        · have ⟨hca_lt, hfa_eq⟩ := hfr.agree a.toNat hwf_d.2 ha_live hdfa
           dsimp only [AVM.frameGet]; rw [hfa_eq]
           rcases hdisj with (hcm_eq | hpe_cv) | hpe_ca
           · rw [hcm_eq]
-          · exact (hfr.2.2.2.2.2.2.2.2.2.2.2.2.2 _ (hclt1 _ hv hlv) _ hpe_cv).symm
-          · exact hfr.2.2.2.2.2.2.2.2.2.2.2.2.2 _ hca_lt _ hpe_ca
+          · exact (hfr.pe_ok _ (hclt1 _ hv hlv) _ hpe_cv).symm
+          · exact hfr.pe_ok _ hca_lt _ hpe_ca
         · cases hov : (nextOutVC P.fns vc ins).getD d.toNat none with
           | none =>
             have hov' := hov; simp only [Array.getD] at hov' hconst
@@ -1129,23 +1131,22 @@ private theorem checkFnSlotAlloc_skip {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
               simp only [Array.getD] at hov' hop' hconst
               rw [hov', hop'] at hconst; simp only [beq_iff_eq] at hconst
               have hvc_d := hvc_out d.toNat c1 hwf_d.1 hov
-              rw [frameSet_getD_eq (hfr.1 ▸ hwf_d.1)] at hvc_d
+              rw [frameSet_getD_eq (hfr.f_len ▸ hwf_d.1)] at hvc_d
               dsimp only [AVM.frameGet] at hvc_d ⊢
-              rw [hvc_d, hfr.2.2.2.2.2.2.2.2.2.2.2.2.1 _ (hclt1 _ hv hlv) c2 hop, hconst]
+              rw [hvc_d, hfr.pc_ok _ (hclt1 _ hv hlv) c2 hop, hconst]
       · have hvf : (v == d.toNat) = false := beq_false_of_ne hvd
         simp only [hvf, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
           Bool.not_eq_true', beq_iff_eq] at hall
         rw [frameSet_getD_ne _ _ _ hvd, hall.2]
-        exact (hfr.2.2.2.2.2.2.2.2.2.2.2.1 v hv
-          (hlback v hv hlv (by rw [hdef]; exact hvf)) hall.1).2
+        exact (hfr.agree v hv (hlback v hv hlv (by rw [hdef]; exact hvf)) hall.1).2
     | none =>
       rw [hcp] at hcan; simp only [Option.isSome_none, Bool.false_eq_true, false_or] at hcan
       cases hev : evalConstInstr (fun s => vc.getD s.toNat none) ins with
       | none => rw [hev] at hcan; cases hcan
       | some imm =>
         obtain ⟨sd0, h0, h1, hnt, hsd0, _, hdef_sl, hdstep⟩ :=
-          evalConstInstr_spec P.fns P.fns[idx] hwf_ins hfr.1
-            (fun v c hv h => hfr.2.2.2.2.2.2.2.2.2.2.1 v hv c h) hev
+          evalConstInstr_spec P.fns P.fns[idx] hwf_ins hfr.f_len
+            (fun v c hv h => hfr.vc_ok v hv c h) hev
         have hnt_d : saDescrIsTerm ins.sem = false := by rwa [← sa_isTerm_eq_descr]
         have hms : k + 1 ∈ instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins := by
           rw [sa_instrSuccs_eq_descr]; exact saDescrSuccs_fall hnt_d hk1
@@ -1155,8 +1156,8 @@ private theorem checkFnSlotAlloc_skip {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
             .next { s with pc := P.fns[idx].entry.toNat + (k + 1),
                            frame := AVM.frameSet s.frame sd0 imm } := by
           (conv => lhs; unfold AVM.step; rw [hs_pc, hc]; dsimp only); rw [hdstep]; simp; omega
-        have hvc_out := nextOutVC_set1_ok P.fns vc hfr.2.2.2.2.1 hfr.1 hsd0
-          (fun v c hv h => hfr.2.2.2.2.2.2.2.2.2.2.1 v hv c h) h0 h1
+        have hvc_out := nextOutVC_set1_ok P.fns vc hfr.vc_sz hfr.f_len hsd0
+          (fun v c hv h => hfr.vc_ok v hv c h) h0 h1
           (fun c hc' => by rw [hev] at hc'; cases hc'; rfl)
         unfold checkCertSuccEdge at hedge; rw [Bool.and_eq_true] at hedge
         rcases hedge with ⟨hreach1, hrest1⟩; dsimp only at hrest1
@@ -1165,10 +1166,9 @@ private theorem checkFnSlotAlloc_skip {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
         have ⟨_, _, hclt1⟩ := ctx.cmap_ok_at hidx hk1
         refine ⟨_, hstepP, certRel_of_edge_match ctx hidx hk1 hreach1
           ⟨rfl, rfl, hs_rc⟩ ⟨by rw [hs'_pc, hpm_eq], rfl, hs'_rc⟩ hmem hstk
-          (by simpa [AVM.frameSet] using hfr.1) hfr.2.1 hvc_out
-          (fun p c hp h => hfr.2.2.2.2.2.2.2.2.2.2.2.2.1 p hp c h)
-          (fun p q hp hpe => ⟨hfr.2.2.2.2.2.2.2.2.2.1 p hp q hpe,
-            hfr.2.2.2.2.2.2.2.2.2.2.2.2.2 p hp q hpe⟩)
+          (by simpa [AVM.frameSet] using hfr.f_len) hfr.f'_len hvc_out
+          (fun p c hp h => hfr.pc_ok p hp c h)
+          (fun p q hp hpe => ⟨hfr.pe_lt p hp q hpe, hfr.pe_ok p hp q hpe⟩)
           hvc1 hpc1 hpe1 fun v hv hlv hndv => ?_⟩
         refine ⟨hclt1 v hv hlv, ?_⟩
         have hall := (allBelow_iff _ _).mp hmap1 v hv
@@ -1191,14 +1191,12 @@ private theorem checkFnSlotAlloc_skip {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
               have hov' := hov; have hop' := hop
               simp only [Array.getD] at hov' hop' hall
               rw [hov', hop'] at hall; simp only [beq_iff_eq] at hall
-              rw [hvc_out sd0.toNat c1 hsd0 hov, hfr.2.2.2.2.2.2.2.2.2.2.2.2.1 _
-                (hclt1 _ hv hlv) c2 hop, hall]
+              rw [hvc_out sd0.toNat c1 hsd0 hov, hfr.pc_ok _ (hclt1 _ hv hlv) c2 hop, hall]
         · have hvf : (v == sd0.toNat) = false := beq_false_of_ne hvd
           simp only [hvf, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
             Bool.not_eq_true', beq_iff_eq] at hall
           rw [frameSet_getD_ne _ _ _ hvd, hall.2]
-          exact (hfr.2.2.2.2.2.2.2.2.2.2.2.1 v hv
-            (hlback v hv hlv (by rw [hdef_sl]; exact hvf)) hall.1).2
+          exact (hfr.agree v hv (hlback v hv hlv (by rw [hdef_sl]; exact hvf)) hall.1).2
 
 /-- Per-step simulation soundness of `checkFnSlotAlloc`: every `AVM.step` in `P` either halts
 equally after 0+ `.movI` prefix steps, traps in `P`, stutters `0` steps in `P'`, or steps in
@@ -1291,10 +1289,10 @@ public theorem checkFnSlotAlloc_sound {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
         | none => rw [hpre] at hstep; cases hstep
         | some ins' =>
           rw [hpre] at hstep
-          have hfrA := certFrameRel_with_dfPre hfr hfr.2.1 hfr.2.2.2.2.2.2.1
-            hfr.2.2.2.2.2.2.2.1 (fun p q hp => hfr.2.2.2.2.2.2.2.2.2.1 p hp q)
-            (fun p c hp => hfr.2.2.2.2.2.2.2.2.2.2.2.2.1 p hp c)
-            (fun p q hp => hfr.2.2.2.2.2.2.2.2.2.2.2.2.2 p hp q)
+          have hfrA := certFrameRel_with_dfPre hfr hfr.f'_len hfr.pc_sz
+            hfr.pe_sz (fun p q hp => hfr.pe_lt p hp q)
+            (fun p c hp => hfr.pc_ok p hp c)
+            (fun p q hp => hfr.pe_ok p hp q)
             rfl (fun _ _ _ _ _ => rfl) (fun v hv hlv => hclt v hv hlv)
           have hpre_eq : (ctx.b hidx).pre[j0]'hj0_lt = ins' := by
             rw [Array.getElem?_eq_getElem hj0_lt] at hpre; exact Option.some.inj hpre
@@ -1318,11 +1316,11 @@ public theorem checkFnSlotAlloc_sound {P : Prog} (ctx : SlotAllocCtx P) {s s' : 
             · rw [Array.getElem?_eq_none h] at hpre0; cases hpre0
         have hm := stepMovIPrefix_sound ctx hidx ((ctx.b hidx).pre.size - j0) j0 pc pe
           (Array.replicate (ctx.b hidx).newNumSlots.toNat false) s'.frame s'
-          (by omega) hr_lt hs'_pc rfl hfr.2.1 hfr.2.2.2.2.2.2.1 hfr.2.2.2.2.2.2.2.1
+          (by omega) hr_lt hs'_pc rfl hfr.f'_len hfr.pc_sz hfr.pe_sz
           (by simp [hns'_eq])
-          (fun p q hp => hfr.2.2.2.2.2.2.2.2.2.1 p hp q)
-          (fun p c hp => hfr.2.2.2.2.2.2.2.2.2.2.2.2.1 p hp c)
-          (fun p q hp => hfr.2.2.2.2.2.2.2.2.2.2.2.2.2 p hp q)
+          (fun p q hp => hfr.pe_lt p hp q)
+          (fun p c hp => hfr.pc_ok p hp c)
+          (fun p q hp => hfr.pe_ok p hp q)
         dsimp only at hm
         obtain ⟨stepsA, s'A, havm, hj_lt, hs'A_pc, hs'A_rc, hmemA, hstkA, hf'A, hpcA_sz,
           hpeA_sz, ht_sz, hpeA_lt, hpcA_ok, hpeA_ok, htouch_ok⟩ := hm
@@ -1627,5 +1625,12 @@ public theorem VerifiedProg.slotAlloc {M : Module} {P : Prog} {fn : Fn}
 (composes directly before `Verified6.fuse`: `V.slotAlloc.fuse`). -/
 @[expose] public def Verified6.slotAlloc (V : Verified6) : Verified6 :=
   V.slotAllocWith (FastInterp.slotAlloc V.P) rfl
+
+/-- Apply verified parallel bytecode slot allocation (`FastInterp.slotAllocPar`) to any
+`Verified6` bundle (composes directly before `Verified6.fusePar`). -/
+@[expose] public def Verified6.slotAllocPar (V : Verified6)
+    (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) : Verified6 :=
+  V.slotAllocWith (FastInterp.slotAllocPar V.P workers threshold)
+    (FastInterp.slotAllocPar_eq V.P workers threshold)
 
 end LeanQbe.T.FastInterp

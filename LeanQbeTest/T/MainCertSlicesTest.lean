@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.MainCertSlices
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.KissatAbi
@@ -14,8 +14,8 @@ import Std.Sat.CNF
 import LeanQbe.T.FlatLemmas
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbeTest.T.Common.Fixtures
@@ -64,18 +64,17 @@ theorem certMod_fns_len : certMod.fns.length = 6 := rfl
 
 /-! ## 1. 3-Slice `LinkedCert.ofChunkSlices` & `LinkedCert.toCompiled` on `certMod` -/
 
-compile_linked_chunks! certS1
-  x64Target x64Layout x64LegalTarget x64LabelClean slice1Mod 2
+linked_seg_cert! certS1
+  x64Target x64Layout x64LegalTarget x64LabelClean slice1Mod
+  (hints := live) (chunkSize := 2) (compileExt := true)
 
-eval_prefix_ext! extS1 x64Target x64LegalTarget (autoFns.take 2)
+linked_seg_cert! certS2
+  x64Target x64Layout x64LegalTarget x64LabelClean slice2Mod
+  (hints := live) (ext := certS1.exportedExt) (chunkSize := 2) (compileExt := true)
 
-compile_linked_chunks! certS2
-  x64Target x64Layout x64LegalTarget x64LabelClean slice2Mod 2 (ext := extS1)
-
-eval_prefix_ext! extS2 x64Target x64LegalTarget (autoFns.take 4)
-
-compile_linked_chunks! certS3
-  x64Target x64Layout x64LegalTarget x64LabelClean slice3Mod 2 (ext := extS2)
+linked_seg_cert! certS3
+  x64Target x64Layout x64LegalTarget x64LabelClean slice3Mod
+  (hints := live) (ext := certS2.exportedExt) (chunkSize := 2)
 
 noncomputable def sl1 :
     ChunkSlice x64Target x64LegalTarget [] 0 2048 certMod.fns :=
@@ -157,13 +156,13 @@ theorem inlModS_fns_len : inlModS.fns.length = 4 := rfl
 noncomputable abbrev inlSlice1Mod : Module := { fns := inlModS.fns.take 2 }
 noncomputable abbrev inlSlice2Mod : Module := { fns := inlModS.fns.drop 2 }
 
-compile_linked_chunks! inlC1
-  x64Target x64Layout x64LegalTarget x64LabelClean inlSlice1Mod 1
+linked_seg_cert! inlC1
+  x64Target x64Layout x64LegalTarget x64LabelClean inlSlice1Mod
+  (hints := live) (chunkSize := 1) (compileExt := true)
 
-eval_prefix_ext! extInlS1 x64Target x64LegalTarget (inlModS.fns.take 2)
-
-compile_linked_chunks! inlC2
-  x64Target x64Layout x64LegalTarget x64LabelClean inlSlice2Mod 1 (ext := extInlS1)
+linked_seg_cert! inlC2
+  x64Target x64Layout x64LegalTarget x64LabelClean inlSlice2Mod
+  (hints := live) (ext := inlC1.exportedExt) (chunkSize := 1)
 
 noncomputable def iSl1 :
     ChunkSlice x64Target x64LegalTarget [] 0 2048 inlModS.fns :=
@@ -269,8 +268,8 @@ theorem modArg5_wp : ∀ f ∈ modArg5.fns, ∀ xs m Q X,
     exact h
   | tail _ h' => cases h'
 
-compile_linked_chunks! certArg5Raw
-  x64Target x64Layout x64LegalTarget x64LabelClean modArg5 1
+linked_seg_cert! certArg5Raw
+  x64Target x64Layout x64LegalTarget x64LabelClean modArg5 (hints := live) (chunkSize := 1)
 
 private theorem modArg5_len : modArg5.fns.length = 1 := rfl
 

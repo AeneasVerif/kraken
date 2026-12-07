@@ -296,32 +296,57 @@ private theorem nextOutVCFast_spec (fns : Array FnInfo) (ns : Nat)
 private theorem nextOutPhysFast_copy_spec (ns' : Nat) (d0 a' : Slot)
     (pc : Array (Option UInt64)) (pe : Array (Option Slot))
     (hpc : pc.isEmpty = true ∨ pc.size = ns') (hpe : pe.isEmpty = true ∨ pe.size = ns') :
-    let pc' := match pc.getD a'.toNat none with
+    let root := (pe.getD a'.toNat none).getD a'
+    let c? := match pc.getD a'.toNat none with
+      | some c => some c
+      | none => match pc.getD root.toNat none with
+        | some c => some c
+        | none => if d0 == root then pc.getD d0.toNat none else none
+    let pc' := match c? with
       | some c => (ensureOpt ns' pc).setIfInBounds d0.toNat (some c)
       | none => if pc.isEmpty then pc else pc.setIfInBounds d0.toNat none
-    let pe' := if d0 == a' then pe
-      else (ensureOpt ns' (peKill d0 pe)).setIfInBounds d0.toNat (some a')
+    let pe' := if d0 == root then pe
+      else (ensureOpt ns' (peKill d0 pe)).setIfInBounds d0.toNat (some root)
+    let pcP := padOpt ns' pc
+    let peP := padOpt ns' pe
+    let rootP := (peP.getD a'.toNat none).getD a'
+    let c?P := match pcP.getD a'.toNat none with
+      | some c => some c
+      | none => match pcP.getD rootP.toNat none with
+        | some c => some c
+        | none => if d0 == rootP then pcP.getD d0.toNat none else none
     (pc'.isEmpty = true ∨ pc'.size = ns') ∧ (pe'.isEmpty = true ∨ pe'.size = ns') ∧
       (padOpt ns' pc', padOpt ns' pe') =
-        ((padOpt ns' pc).setIfInBounds d0.toNat ((padOpt ns' pc).getD a'.toNat none),
-         if d0 == a' then padOpt ns' pe
-         else (peKill d0 (padOpt ns' pe)).setIfInBounds d0.toNat (some a')) := by
+        (pcP.setIfInBounds d0.toNat c?P,
+         if d0 == rootP then peP
+         else (peKill d0 peP).setIfInBounds d0.toNat (some rootP)) := by
   have hpe' := peKill_hsz d0 ns' pe hpe
+  have hroot : (padOpt ns' pe).getD a'.toNat none = pe.getD a'.toNat none :=
+    padOpt_getD ns' pe hpe a'.toNat
+  have hpa : (padOpt ns' pc).getD a'.toNat none = pc.getD a'.toNat none :=
+    padOpt_getD ns' pc hpc a'.toNat
+  have hpr : (padOpt ns' pc).getD ((pe.getD a'.toNat none).getD a').toNat none =
+      pc.getD ((pe.getD a'.toNat none).getD a').toNat none :=
+    padOpt_getD ns' pc hpc _
+  have hpd : (padOpt ns' pc).getD d0.toNat none = pc.getD d0.toNat none :=
+    padOpt_getD ns' pc hpc d0.toNat
   refine ⟨?_, ?_, Prod.ext ?_ ?_⟩
-  · cases hga : pc.getD a'.toNat none with
-    | some c =>
-      exact Or.inr (by rw [array_size_setIfInBounds, ← padOpt_eq_ensureOpt, padOpt_size ns' pc hpc])
-    | none =>
-      by_cases he : pc.isEmpty = true
+  · split
+    · exact Or.inr (by rw [array_size_setIfInBounds, ← padOpt_eq_ensureOpt, padOpt_size ns' pc hpc])
+    · by_cases he : pc.isEmpty = true
       · rw [ite_eq_left he]; exact hpc
       · have hs := hpc.resolve_left (by simp [he])
         rw [ite_eq_right he]; exact Or.inr (by rw [array_size_setIfInBounds, hs])
-  · by_cases hda : (d0 == a') = true
-    · rw [ite_eq_left hda]; exact hpe
-    · rw [ite_eq_right hda]
+  · by_cases hdr : (d0 == (pe.getD a'.toNat none).getD a') = true
+    · simp only [hdr, ↓reduceIte]; exact hpe
+    · simp only [hdr, Bool.false_eq_true, ↓reduceIte]
       exact Or.inr (by rw [array_size_setIfInBounds, ← padOpt_eq_ensureOpt, padOpt_size ns' _ hpe'])
-  · rw [padOpt_getD ns' pc hpc a'.toNat]
-    cases hga : pc.getD a'.toNat none with
+  · dsimp only; rw [hroot, hpa, hpr, hpd]
+    cases hc : match pc.getD a'.toNat none with
+      | some c => some c
+      | none => match pc.getD ((pe.getD a'.toNat none).getD a').toNat none with
+        | some c => some c
+        | none => if d0 == (pe.getD a'.toNat none).getD a' then pc.getD d0.toNat none else none with
     | some c =>
       have hsz : ((ensureOpt ns' pc).setIfInBounds d0.toNat (some c)).size = ns' := by
         rw [array_size_setIfInBounds, ← padOpt_eq_ensureOpt, padOpt_size ns' pc hpc]
@@ -333,10 +358,12 @@ private theorem nextOutPhysFast_copy_spec (ns' : Nat) (d0 a' : Slot)
         have hsz : (pc.setIfInBounds d0.toNat none).size = ns' := by
           rw [array_size_setIfInBounds, hs]
         rw [ite_eq_right he, padOpt_of_size ns' _ hsz, padOpt_of_size ns' pc hs]
-  · by_cases hda : (d0 == a') = true
-    · simp only [hda, ↓reduceIte]
-    · simp only [hda, Bool.false_eq_true, ↓reduceIte]
-      have hsz : ((ensureOpt ns' (peKill d0 pe)).setIfInBounds d0.toNat (some a')).size = ns' := by
+  · dsimp only; rw [hroot]
+    by_cases hdr : (d0 == (pe.getD a'.toNat none).getD a') = true
+    · simp only [hdr, ↓reduceIte]
+    · simp only [hdr, Bool.false_eq_true, ↓reduceIte]
+      have hsz : ((ensureOpt ns' (peKill d0 pe)).setIfInBounds d0.toNat
+          (some ((pe.getD a'.toNat none).getD a'))).size = ns' := by
         rw [array_size_setIfInBounds, ← padOpt_eq_ensureOpt, padOpt_size ns' _ hpe']
       rw [padOpt_of_size ns' _ hsz, ← padOpt_eq_ensureOpt, padOpt_peKill d0 ns' pe hpe]
 
@@ -351,8 +378,17 @@ private theorem nextOutPhysFast_spec (fns : Array FnInfo) (ns' : Nat)
   · next d0 imm =>
     have hpc' : ((ensureOpt ns' pc).setIfInBounds d0.toNat (some imm)).size = ns' := by
       rw [array_size_setIfInBounds, ← padOpt_eq_ensureOpt, padOpt_size ns' pc hpc]
-    exact ⟨Or.inr hpc', peKill_hsz d0 ns' pe hpe,
-      by rw [padOpt_of_size ns' _ hpc', padOpt_peKill d0 ns' pe hpe, ← padOpt_eq_ensureOpt]⟩
+    have hpc_get : (padOpt ns' pc).getD d0.toNat none = pc.getD d0.toNat none :=
+      padOpt_getD ns' pc hpc d0.toNat
+    refine ⟨Or.inr hpc', ?_, Prod.ext ?_ ?_⟩
+    · by_cases heq : (pc.getD d0.toNat none == some imm) = true
+      · rw [ite_eq_left heq]; exact hpe
+      · rw [ite_eq_right heq]; exact peKill_hsz d0 ns' pe hpe
+    · rw [padOpt_of_size ns' _ hpc', ← padOpt_eq_ensureOpt]
+    · rw [hpc_get]
+      by_cases heq : (pc.getD d0.toNat none == some imm) = true
+      · simp only [heq, ↓reduceIte]
+      · simp only [heq, Bool.false_eq_true, ↓reduceIte, padOpt_peKill d0 ns' pe hpe]
   · next d0 a' => exact nextOutPhysFast_copy_spec ns' d0 a' pc pe hpc hpe
   · next d0 a' => exact nextOutPhysFast_copy_spec ns' d0 a' pc pe hpc hpe
   · next fnIdx _ retB =>
@@ -464,11 +500,22 @@ private theorem stepMovIPrefixFast_eq (pre : Array Instr) (ns' : Nat) :
       | movI dst imm =>
         have hpc' : ((ensureOpt ns' pc).setIfInBounds dst.toNat (some imm)).size = ns' := by
           rw [array_size_setIfInBounds, ← padOpt_eq_ensureOpt, padOpt_size ns' pc hpc]
-        have hpe' := peKill_hsz dst ns' pe hpe
+        have hpe' : (if pc.getD dst.toNat none == some imm then pe else peKill dst pe).isEmpty =
+            true ∨
+            (if pc.getD dst.toNat none == some imm then pe else peKill dst pe).size = ns' := by
+          by_cases heq : (pc.getD dst.toNat none == some imm) = true
+          · rw [ite_eq_left heq]; exact hpe
+          · rw [ite_eq_right heq]; exact peKill_hsz dst ns' pe hpe
         have ih := stepMovIPrefixFast_eq pre ns' f (j + 1) _ _
           (touched.setIfInBounds dst.toNat true)
           (Or.inr hpc') hpe'
-        rwa [padOpt_of_size ns' _ hpc', padOpt_peKill dst ns' pe hpe] at ih
+        dsimp only
+        rw [padOpt_getD ns' pc hpc dst.toNat]
+        by_cases heq : (pc.getD dst.toNat none == some imm) = true
+        · simp only [heq, ↓reduceIte] at ih ⊢
+          rwa [padOpt_of_size ns' _ hpc', ← padOpt_eq_ensureOpt] at ih
+        · simp only [heq, Bool.false_eq_true, ↓reduceIte] at ih ⊢
+          rwa [padOpt_of_size ns' _ hpc', padOpt_peKill dst ns' pe hpe, ← padOpt_eq_ensureOpt] at ih
       | _ => exact ⟨hpc, hpe, rfl⟩
 
 private theorem allBelow_of_forall (n : Nat) (p : Nat → Bool)

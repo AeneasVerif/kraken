@@ -1025,12 +1025,6 @@ private theorem remapFnSlice_double_getElem? (raw : Array Instr) (e1 e2 k : Nat)
       · subst h02; simp only [↓reduceIte]
       · simp only [h02, ↓reduceIte, hjmp2, jmpSetTgt_twice]
 
-public theorem writeSlice_length_eq (xs : List UInt64) (b : Nat) (ys : List UInt64) :
-    (AVM.writeSlice xs b ys).length = xs.length := by
-  induction ys generalizing xs b with
-  | nil => rfl
-  | cons _ _ ih => simp [AVM.writeSlice, ih]
-
 public theorem isTerminator_false_of_nonCtrl {ins : Instr} (ht : instrTgt? ins = none)
     (hnoRet : ∀ r, ins ≠ .ret r) (hnoTrap : ins ≠ .trap) : ins.isTerminator = false := by
   cases ins with
@@ -1041,28 +1035,6 @@ public theorem isTerminator_false_of_nonCtrl {ins : Instr} (ht : instrTgt? ins =
   | jvgt _ _ _ | jvge _ _ _ | jsgt8 _ _ | jslt8 _ _ | incjlt _ _ _ =>
     simp [instrTgt?] at ht
   | _ => rfl
-
-private theorem dstep_descr_frame_length {P : Prog} {d : Descr} {s s₁ : AVM.State}
-    (hnoCall : ∀ fn a r, d ≠ .call fn a r) (hnoRet : ∀ r, d ≠ .ret r)
-    (h : AVM.dstep P d s = .next s₁) :
-    s₁.frame.length = s.frame.length := by
-  cases hd : d with
-  | call fn a r => exact absurd hd (hnoCall fn a r)
-  | ret r => exact absurd hd (hnoRet r)
-  | br cond tgt =>
-    cases cond <;> rw [hd] at h <;> simp only [AVM.dstep] at h <;>
-      (have hf := congrArg AVM.State.frame (AVM.StepResult.next.inj h); rw [← hf])
-  | _ =>
-    rw [hd] at h
-    simp only [AVM.dstep] at h
-    all_goals try (split at h)
-    all_goals try (split at h)
-    all_goals
-      first
-      | (cases h; done)
-      | (have hf := congrArg AVM.State.frame (AVM.StepResult.next.inj h)
-         rw [← hf]
-         try simp [AVM.frameSet, List.length_set])
 
 public theorem dstep_instr_frame_length {P : Prog} {ins : Instr} {s s₁ : AVM.State}
     (hnoCall : ∀ fn a r, ins ≠ .call fn a r)
@@ -1079,7 +1051,7 @@ public theorem dstep_instr_frame_length {P : Prog} {ins : Instr} {s s₁ : AVM.S
     cases ins with
     | ret r' => exact absurd rfl (hnoRet r')
     | _ => simp [Instr.sem] at heq
-  exact dstep_descr_frame_length hnc hnr h
+  exact avm_dstep_frame_length hnc hnr h
 
 private theorem packSlicesZero_init_aux {P : Prog} (hwf : P.wf = true) (hc : P.closed = true)
     (htot_lt : totalCodeLen P < 2 ^ 32)
@@ -1185,7 +1157,7 @@ private theorem packSlicesZero_init_aux {P : Prog} (hwf : P.wf = true) (hc : P.c
               retCount := sf'.retCount, mem := s'.mem, stk := rest' } := by
           refine ⟨cIdx, rk, hcidx, hcidx0, hrk, hsf_pc, hsf'_pc, ?_, ?_, hsf_rc, hc_rc, hmem, hrest⟩
           · rw [hsfr, hsrc, hsf_fr, hsf_rb]
-          · simp [writeSlice_length_eq, hsf_len]
+          · simp [writeSlice_length, hsf_len]
         obtain ⟨n', hn'⟩ := packSlicesZero_init_aux hwf hc htot_lt n1 _ _ hrel1 hrun1
         exact ⟨n' + 1, by simp only [AVM.run, hsP0]; exact hn'⟩
   by_cases h_call : ∃ fnIdx argBase retBase, ins = .call fnIdx argBase retBase

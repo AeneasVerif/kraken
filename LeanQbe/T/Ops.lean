@@ -147,9 +147,12 @@ inductive OpCode : List Ty → List Ty → Type
   | sdiv (n : Nat) : OpCode [.bits n, .bits n] [.bits n]
   | urem (n : Nat) : OpCode [.bits n, .bits n] [.bits n]
   | srem (n : Nat) : OpCode [.bits n, .bits n] [.bits n]
-  /-- Hardware-total division matching AArch64 `UDIV`/`SDIV` (`x / 0 = 0`). -/
+  /-- Hardware-total division/remainder matching AArch64 `UDIV`/`SDIV`+`MSUB`
+  (`x / 0 = 0`, `x % 0 = x`, `(intMin).srem (-1) = 0`). -/
   | udiv0 (n : Nat) : OpCode [.bits n, .bits n] [.bits n]
   | sdiv0 (n : Nat) : OpCode [.bits n, .bits n] [.bits n]
+  | urem0 (n : Nat) : OpCode [.bits n, .bits n] [.bits n]
+  | srem0 (n : Nat) : OpCode [.bits n, .bits n] [.bits n]
   /-- Pair construction, projection, and bitcast. -/
   | mkpair (a b : Ty) : OpCode [a, b] [.pair a b]
   | unpair (a b : Ty) : OpCode [.pair a b] [a, b]
@@ -562,6 +565,8 @@ Undefined behaviour is `False`; unspecified results (such as NaN payloads) quant
   | _, _, .srem _, (a, b, ()), post => sdivDefined a b = true ∧ post (a.srem b, ())
   | _, _, .udiv0 _, (a, b, ()), post => post (if b = 0 then 0 else a / b, ())
   | _, _, .sdiv0 _, (a, b, ()), post => post (if b = 0 then 0 else a.sdiv b, ())
+  | _, _, .urem0 _, (a, b, ()), post => post (a % b, ())
+  | _, _, .srem0 _, (a, b, ()), post => post (a.srem b, ())
   | _, _, .mkpair _ _, (a, b, ()), post => post ((a, b), ())
   | _, _, .unpair _ _, (p, ()), post => post (p.1, p.2, ())
   | _, _, .bitcast t u h, (a, ()), post => post (ofBits u ((toBits t a).cast h), ())

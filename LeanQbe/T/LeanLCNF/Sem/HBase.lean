@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.LeanLCNF.Basic
 public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Sem.GrindAttr
 public import LeanQbe.T.LeanLCNF.Sem.SpecNorm
 public import LeanQbe.T.LinkLfp
 public import LeanQbe.T.WPLemmas
@@ -107,6 +108,17 @@ abbrev HValEnv : Type := Nat → Option (LcTy × Word)
 @[expose] def HValEnv.set (ρ : HValEnv) (x : Nat) (ty : LcTy) (w : Word) : HValEnv :=
   fun i => if i = x then some (ty, w) else ρ i
 
+@[scoped grind =] theorem hValEnv_empty_apply (x : Nat) : HValEnv.empty x = none := rfl
+
+@[scoped grind =] theorem hValEnv_set_self (ρ : HValEnv) (x : Nat) (ty : LcTy) (w : Word) :
+    (ρ.set x ty w) x = some (ty, w) := by
+  simp [HValEnv.set]
+
+@[scoped grind =] theorem hValEnv_set_ne (ρ : HValEnv) {x y : Nat} (hne : y ≠ x)
+    (ty : LcTy) (w : Word) :
+    (ρ.set x ty w) y = ρ y := by
+  simp [HValEnv.set, hne]
+
 /-- Bind parameters left-to-right (matching `LCtx.bindAll`). -/
 @[expose] def HValEnv.bindAll (ρ : HValEnv) : List LcParam → List Word → HValEnv
   | p :: ps, w :: ws => (ρ.set p.id p.ty w).bindAll ps ws
@@ -125,6 +137,12 @@ abbrev HValEnv : Type := Nat → Option (LcTy × Word)
 @[expose] def HValEnv.evalArgOwn (ρ : HValEnv) : LcArg → Option Word
   | .erased => some (Word.i64 1#64)
   | .var x => (ρ x).map Prod.snd
+
+@[scoped grind =] theorem hValEnv_evalArgOwn_erased (ρ : HValEnv) :
+    ρ.evalArgOwn .erased = some (Word.i64 1#64) := rfl
+
+@[scoped grind =] theorem hValEnv_evalArgOwn_var (ρ : HValEnv) (x : Nat) :
+    ρ.evalArgOwn (.var x) = (ρ x).map Prod.snd := rfl
 
 /-- Look up a 64-bit word for variable `x`. -/
 @[expose] def HValEnv.getBV64? (ρ : HValEnv) (x : Nat) : Option (BitVec 64) :=
@@ -199,6 +217,18 @@ abbrev HJEnv : Type := Nat → List Word → HState → Prop
 
 @[expose] def HJEnv.set (J : HJEnv) (j : Nat) (Jj : List Word → HState → Prop) : HJEnv :=
   fun i => if i = j then Jj else J i
+
+@[scoped grind =] theorem hJEnv_empty_apply (j : Nat) (as : List Word) (σ : HState) :
+    HJEnv.empty j as σ = False := rfl
+
+@[scoped grind =] theorem hJEnv_set_self (J : HJEnv) (j : Nat) (Jj : List Word → HState → Prop) :
+    (J.set j Jj) j = Jj := by
+  simp [HJEnv.set]
+
+@[scoped grind =] theorem hJEnv_set_ne (J : HJEnv) {j i : Nat} (hne : i ≠ j)
+    (Jj : List Word → HState → Prop) :
+    (J.set j Jj) i = J i := by
+  simp [HJEnv.set, hne]
 
 /-- Pointwise refinement order on Tier-H specs, call environments, and join environments. -/
 @[expose] def HSpec.le (S₁ S₂ : HSpec) : Prop :=
@@ -317,3 +347,36 @@ theorem HResetRelease_mono {addr : BitVec 64} {n : Nat} {K₁ K₂ : HPost}
       ⟨idx2, hidx2, ha2, HResetRelease_mono hK k _ hrec⟩) 1 _ hdec⟩
 
 end LeanQbe.T.LeanLCNF.Sem
+
+namespace LeanQbe.T.LeanLCNF
+
+/-- Static arena/worklist metadata preserved across calls (allowing ABI `extraArgs`,
+once-cell `globals`, and lazy `s_ba_empty` updates). -/
+@[expose] public def RtC0State.PreservesCallMeta (st st' : RtC0State) : Prop :=
+  st'.hdr.s_end = st.hdr.s_end ∧
+  st'.hdr.s_work = st.hdr.s_work ∧
+  st'.hdr.s_work_cap = st.hdr.s_work_cap ∧
+  st'.hdr.s_chunks = st.hdr.s_chunks ∧
+  st'.hdr.s_nchunks = st.hdr.s_nchunks ∧
+  st'.hdr.s_chunks_cap = st.hdr.s_chunks_cap
+
+public theorem RtC0State.PreservesMeta.toCallMeta {st st' : RtC0State}
+    (h : st'.PreservesMeta st) : st'.PreservesCallMeta st :=
+  h.2.2.2
+
+public theorem RtC0State.PreservesMetaExceptBaEmpty.toCallMeta {st st' : RtC0State}
+    (h : st'.PreservesMetaExceptBaEmpty st) : st'.PreservesCallMeta st :=
+  h.2.2
+
+public theorem RtC0State.PreservesCallMeta.refl (st : RtC0State) :
+    st.PreservesCallMeta st :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+public theorem RtC0State.PreservesCallMeta.trans {st₁ st₂ st₃ : RtC0State}
+    (h12 : st₂.PreservesCallMeta st₁) (h23 : st₃.PreservesCallMeta st₂) :
+    st₃.PreservesCallMeta st₁ :=
+  ⟨h12.1.trans h23.1, h12.2.1.trans h23.2.1, h12.2.2.1.trans h23.2.2.1,
+   h12.2.2.2.1.trans h23.2.2.2.1, h12.2.2.2.2.1.trans h23.2.2.2.2.1,
+   h12.2.2.2.2.2.trans h23.2.2.2.2.2⟩
+
+end LeanQbe.T.LeanLCNF

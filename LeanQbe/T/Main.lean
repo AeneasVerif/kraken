@@ -30,9 +30,17 @@ namespace LeanQbe.T
 
 /-! ## Mid-end pipeline -/
 
+/-- Run pre-`Legal` mid-end optimizations (`Func.earlyOptWith cfg`) on a named function. -/
+@[expose] def Fn.earlyOptWith (cfg : OptConfig) (f : Fn) : Fn :=
+  ⟨f.name, f.as, f.rs, Func.earlyOptWith cfg f.body⟩
+
 /-- Run pre-`Legal` mid-end optimizations (`Func.earlyOpt`) on a named function. -/
 @[expose] def Fn.earlyOpt (f : Fn) : Fn :=
   ⟨f.name, f.as, f.rs, Func.earlyOpt f.body⟩
+
+/-- Run post-`Legal` mid-end optimizations (`Func.lateOptWithCfg cfg`) on a named function. -/
+@[expose] def Fn.lateOptWithCfg (cfg : OptConfig) (f : Fn) : Fn :=
+  ⟨f.name, f.as, f.rs, Func.lateOptWithCfg cfg f.body⟩
 
 /-- Run post-`Legal` mid-end optimizations (`Func.lateOpt`) on a named function. -/
 @[expose] def Fn.lateOpt (f : Fn) : Fn :=
@@ -48,7 +56,8 @@ lateLoopRotate`) materialized at each stage boundary via `Fn.renorm`. -/
   let lf := ef.legal lt
   let s1 := Fn.renorm ⟨lf.name, lf.as, lf.rs, Func.lateCorePre lf.body⟩
   let s2 := Fn.renorm ⟨s1.name, s1.as, s1.rs, Func.lateCorePost s1.body⟩
-  let s3 := Fn.renorm ⟨s2.name, s2.as, s2.rs, Func.lateCfgPreWith lt.foldAddrDisp s2.body⟩
+  let s3 := Fn.renorm ⟨s2.name, s2.as, s2.rs,
+    Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32) s2.body⟩
   Fn.renorm ⟨s3.name, s3.as, s3.rs, Func.lateLoopRotate s3.body⟩
 
 /-- Materialize the post-`earlyOpt` mid-end pipeline (`Legal lt → lateCorePre → renorm →
@@ -62,8 +71,9 @@ lateCondThread → renorm`), using `Fn.renorm` at every stage boundary so PHOAS 
 theorem Fn.midStage_eq (lt : LegalTarget) (ef : Fn) :
     (Fn.midStage lt ef).body =
       Func.renorm (Func.lateCondThread (Func.renorm (Func.lateLoopRotate
-        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (Func.renorm (Func.lateCorePost
-          (Func.renorm (Func.lateCorePre (Func.legal lt ef.body)))))))))) := by
+        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32)
+          (Func.renorm (Func.lateCorePost
+            (Func.renorm (Func.lateCorePre (Func.legal lt ef.body)))))))))) := by
   dsimp only [Fn.midStage, Fn.midStagePre, Fn.renorm, Fn.legal, Func.renorm]
 
 attribute [irreducible] Fn.midStage
@@ -140,16 +150,61 @@ theorem Fn.midStageWith_eq (lt : LegalTarget)
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
     (Fn.midStageWith lt p12? p34? ef).body =
       Func.renorm (Func.lateCondThreadWith p12? p34? (Func.renorm (Func.lateLoopRotate
-        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (Func.renorm (Func.lateCorePost
-          (Func.renorm (Func.lateCorePre (Func.legal lt ef.body)))))))))) := by
+        (Func.renorm (Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32)
+          (Func.renorm (Func.lateCorePost
+            (Func.renorm (Func.lateCorePre (Func.legal lt ef.body)))))))))) := by
   unfold Fn.midStageWith
   cases p12? <;> cases p34?
-  · rw [Fn.midStage_eq]
-    unfold Func.lateCondThreadWith
-    rfl
+  · rw [Fn.midStage_eq, Func.lateCondThreadWith_eq, Func.lateCondThread_eq]
   all_goals dsimp only [Fn.midStagePre, Fn.renorm, Fn.legal, Func.renorm]
 
 attribute [irreducible] Fn.midStageWith
+
+/-- Config- and plan-parameterized staged post-`Legal` mid-end (`!cfg.enableLate` performs
+`Legal` + `renorm` only, matching `-O0`). -/
+@[expose] def Fn.midStageWithCfg (cfg : OptConfig) (lt : LegalTarget)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
+    MidBody (lt.legalSig ef.as) (lt.legalSig ef.rs) :=
+  let lf := ef.legal lt
+  if !cfg.enableLate then ⟨(Fn.renorm lf).body⟩
+  else
+    let s1 := Fn.renorm ⟨lf.name, lf.as, lf.rs, Func.lateCorePreWith cfg lf.body⟩
+    let s2 := Fn.renorm ⟨s1.name, s1.as, s1.rs, Func.lateCorePostWith cfg s1.body⟩
+    let s3 :=
+      Fn.renorm ⟨s2.name, s2.as, s2.rs,
+        Func.lateCfgPreWithCfg cfg lt.foldAddrDisp (lt.keepsPacked v4i32) s2.body⟩
+    let s4 := Fn.renorm ⟨s3.name, s3.as, s3.rs, Func.lateLoopRotateWith cfg s3.body⟩
+    ⟨(Fn.renorm ⟨s4.name, s4.as, s4.rs, Func.lateCondThreadWithCfg cfg p12? p34? s4.body⟩).body⟩
+
+theorem Fn.midStageWithCfg_eq (cfg : OptConfig) (lt : LegalTarget)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
+    (Fn.midStageWithCfg cfg lt p12? p34? ef).body =
+      if !cfg.enableLate then Func.renorm (Func.legal lt ef.body)
+      else
+        Func.renorm (Func.lateCondThreadWithCfg cfg p12? p34?
+          (Func.renorm (Func.lateLoopRotateWith cfg
+            (Func.renorm (Func.lateCfgPreWithCfg cfg lt.foldAddrDisp (lt.keepsPacked v4i32)
+              (Func.renorm (Func.lateCorePostWith cfg
+                (Func.renorm (Func.lateCorePreWith cfg (Func.legal lt ef.body)))))))))) := by
+  dsimp only [Fn.midStageWithCfg, Fn.renorm, Fn.legal, Func.renorm]
+  cases cfg.enableLate <;> rfl
+
+attribute [irreducible] Fn.midStageWithCfg
+
+/-- `Fn.midFromEarly` parameterized by `OptConfig` and `Hints.crossData`. -/
+@[expose] def Fn.midFromEarlyWithCfg (cfg : OptConfig) (lt : LegalTarget) (crossData : List Nat)
+    (ef : Fn) : Fn :=
+  ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs,
+    if !cfg.enableLate || crossData.isEmpty then (Fn.midStageWithCfg cfg lt none none ef).body
+    else
+      match CondThreadOpt.decodeCrossPlans crossData with
+      | none => (Fn.midStageWithCfg cfg lt none none ef).body
+      | some (p1, p2, p34?) => (Fn.midStageWithCfg cfg lt (some (p1, p2)) p34? ef).body⟩
+
+/-- `Fn.mid` parameterized by `OptConfig` and `Hints.crossData`. -/
+@[expose] def Fn.midWithCfg (cfg : OptConfig) (lt : LegalTarget) (crossData : List Nat) (f : Fn) :
+    Fn :=
+  Fn.midFromEarlyWithCfg cfg lt crossData (f.earlyOptWith cfg)
 
 /-- `Fn.midFromEarly` parameterized by `Hints.crossData`. When `crossData = []` or decoding
 fails, reduces to `Fn.midFromEarly lt ef`. -/
@@ -164,6 +219,80 @@ fails, reduces to `Fn.midFromEarly lt ef`. -/
 /-- `Fn.mid` parameterized by `Hints.crossData`. Reduces to `f.mid lt` when `crossData = []`. -/
 @[expose] def Fn.midWith (lt : LegalTarget) (crossData : List Nat) (f : Fn) : Fn :=
   Fn.midFromEarlyWith lt crossData f.earlyOpt
+
+/-! ## Configurable mid-end pass schedule (`PassCfg` / `Fn.midWithPassCfg`, `sem-ext` S1/S2) -/
+
+/-- Configurable mid-end pass schedule for property-preserving compilation (`sem-ext` S1/S2).
+Named `PassCfg` / `Fn.midWithPassCfg` to avoid colliding with `Fn.midWith` (`CrossPlan` hints) or
+`Fn.midWithCfg` (`OptConfig` gating). -/
+structure PassCfg where
+  /-- Run pre-`Legal` optimizations (`earlyOpt` vs CT-safe pre-pass vs identity). -/
+  early : Bool := true
+  /-- Allow load/branch-erasing passes (`memLoad`, `deadLoadElim`, `assumeElim`,
+  `condThreadLateOpt`, `tailDup`, `loopRotate`). Disabled in `PassCfg.ctSafe`. -/
+  allowErasing : Bool := true
+  /-- Enable `ifOpt` / `ifOptBits` branchless `.select` diamond conversion. -/
+  enableIfOpt : Bool := true
+  /-- Run `Fn.legal lt` (`false` yields zero-pass mode when source is already legal). -/
+  runLegal : Bool := true
+  deriving DecidableEq, Repr
+
+/-- Standard full mid-end optimization pipeline (`Fn.midWithPassCfg .full lt f = f.mid lt`). -/
+@[expose] def PassCfg.full : PassCfg := {}
+
+/-- DOIT Constant-Time safe mid-end schedule (`S2`): keeps pure value passes (`canon`, `copy`,
+`gvn`, `divConst`, `dceP`, `licm`, `simplifyGroupFast`) and safe branchless `.select`
+conversion (`ifOptBits`, which excludes `.udiv0`/`.sdiv0`), plus `Legal` (with `.urem`-free
+`emitCountMod`), while disabling load/branch-erasing passes. -/
+@[expose] def PassCfg.ctSafe : PassCfg :=
+  { early := true, allowErasing := false, enableIfOpt := true, runLegal := true }
+
+/-- Legalization-only mid-end schedule. -/
+@[expose] def PassCfg.legalOnly : PassCfg :=
+  { early := false, allowErasing := false, enableIfOpt := false, runLegal := true }
+
+/-- Zero-pass mid-end schedule (`S-B` backend spike: `Fn.midWithPassCfg .zeroPass lt f = f`). -/
+@[expose] def PassCfg.zeroPass : PassCfg :=
+  { early := false, allowErasing := false, enableIfOpt := false, runLegal := false }
+
+/-- Pre-`Legal` CT-safe value/select pass sequence (`canon → copy → gvn → dceP [→ ifOptBits] →
+renorm`). -/
+@[expose] def Func.earlyCtSafe (enableIfOpt : Bool) {as rs : List Ty} (f : Func as rs) :
+    Func as rs :=
+  let f1 := Func.dceP (Func.gvn (Func.copy (Func.canon f)))
+  let f2 := if enableIfOpt then Func.ifOptBits f1 else f1
+  Func.renorm f2
+
+/-- Post-`Legal` CT-safe value/CFG pass sequence (`canon → divConst → copy → gvn [→ ifOptBits] →
+simplifyGroupFast → licm → dceP → renorm`). -/
+@[expose] def Func.lateCtSafe (enableIfOpt : Bool) {as rs : List Ty} (f : Func as rs) :
+    Func as rs :=
+  let f1 := Func.gvn (Func.copy (Func.divConst (Func.canon f)))
+  let f2 := if enableIfOpt then Func.ifOptBits f1 else f1
+  let f3 := Func.dceP (Func.licm (Func.simplifyGroupFast f2))
+  Func.renorm f3
+
+/-- Pre-`Legal` stage selected by `PassCfg` (`Fn.earlyWithPassCfg .full f = f.earlyOpt`). -/
+@[expose] def Fn.earlyWithPassCfg (cfg : PassCfg) (f : Fn) : Fn :=
+  if !cfg.early then f
+  else if cfg.allowErasing && cfg.enableIfOpt then f.earlyOpt
+  else ⟨f.name, f.as, f.rs, Func.earlyCtSafe cfg.enableIfOpt f.body⟩
+
+/-- Run the mid-end pipeline configured by `PassCfg` (`f.mid lt` when `cfg = .full`, `f` when
+`cfg = .zeroPass`, `f.legal lt` when `cfg = .legalOnly`, or `PassCfg.ctSafe`). -/
+@[expose] def Fn.midWithPassCfg (cfg : PassCfg) (lt : LegalTarget) (f : Fn) : Fn :=
+  if !cfg.runLegal then
+    let ef := f.earlyWithPassCfg cfg
+    if !cfg.early && !cfg.allowErasing && !cfg.enableIfOpt then f
+    else ⟨ef.name, ef.as, ef.rs, Func.lateCtSafe cfg.enableIfOpt ef.body⟩
+  else if cfg.early && cfg.allowErasing && cfg.enableIfOpt then
+    f.mid lt
+  else
+    let ef := f.earlyWithPassCfg cfg
+    let lf := ef.legal lt
+    if !cfg.early && !cfg.allowErasing && !cfg.enableIfOpt then lf
+    else if cfg.allowErasing then Fn.midFromEarly lt ef
+    else ⟨lf.name, lf.as, lf.rs, Func.lateCtSafe cfg.enableIfOpt lf.body⟩
 
 /-! ## Certified backend compilation and module linking -/
 
@@ -181,12 +310,23 @@ target's optional `postPair` peephole pass. -/
     Except String (List I.Directive) :=
   compileFnWithMid I (fun _ fn => fn.mid lt) hints f
 
+/-- Compile a single function under `cfg : OptConfig` and optional precomputed `CrossPlan`
+oracle hints (`hints.crossData`). -/
+@[expose] def compileFnWithCfg (cfg : OptConfig) (I : Isa) (lt : LegalTarget) (hints : I.Hints)
+    (f : Fn) : Except String (List I.Directive) :=
+  compileFnWithMid I (fun h fn => Fn.midWithCfg cfg lt h.crossData fn) hints f
+
 /-- Compile a single function using optional precomputed `CrossPlan` oracle hints
 (`hints.crossData`). Reduces definitionally to `compileFn I lt hints f` when
 `hints.crossData = []`. -/
 @[expose] def compileFnWith (I : Isa) (lt : LegalTarget) (hints : I.Hints) (f : Fn) :
     Except String (List I.Directive) :=
   compileFnWithMid I (fun h fn => Fn.midWith lt h.crossData fn) hints f
+
+/-- Compile a single function using configurable `PassCfg` (`Fn.midWithPassCfg cfg lt`). -/
+@[expose] def compileFnWithPassCfg (cfg : PassCfg) (I : Isa) (lt : LegalTarget)
+    (hints : I.Hints) (f : Fn) : Except String (List I.Directive) :=
+  compileFnWithMid I (fun _ fn => Fn.midWithPassCfg cfg lt fn) hints f
 
 /-- Shared sequential list compiler parameterized by per-function compilation step. -/
 @[expose, reducible] def compileList (I : Isa)
@@ -209,6 +349,16 @@ target's optional `postPair` peephole pass. -/
 @[expose] def compileWith (I : Isa) (lt : LegalTarget) :
     List Fn → List I.Hints → Except String (List I.Directive) :=
   compileList I (compileFnWith I lt)
+
+/-- `compile` parameterized by `cfg : OptConfig` (using `compileFnWithCfg`). -/
+@[expose] def compileWithCfg (cfg : OptConfig) (I : Isa) (lt : LegalTarget) :
+    List Fn → List I.Hints → Except String (List I.Directive) :=
+  compileList I (compileFnWithCfg cfg I lt)
+
+/-- `compile` using configurable `PassCfg` (`compileFnWithPassCfg cfg I lt`). -/
+@[expose] def compileWithPassCfg (cfg : PassCfg) (I : Isa) (lt : LegalTarget) :
+    List Fn → List I.Hints → Except String (List I.Directive) :=
+  compileList I (compileFnWithPassCfg cfg I lt)
 
 /-- Look up a stack bound keyed by legalized `SigEntry := Sym × List Ty × List Ty` via
 `SigEntry.beq` (avoiding slow kernel `DecidableEq` on `List Ty`). -/
@@ -249,6 +399,28 @@ reachable callee signature `(g, as, bs)` is present in `bounds`. -/
 @[expose] def checkAndBound (I : Isa) (lt : LegalTarget) (raBytes : Nat) (exits : List Sym)
     (nX : Nat) (bounds : List (SigEntry × Nat)) (f : Fn) (h : I.Hints) : Option Nat :=
   checkAndBoundMid I raBytes exits nX bounds h (f.mid lt)
+
+/-- `compileModule` parameterized by `cfg : OptConfig` (`-O0` / `-O1` / `-O2` / pass ablations). -/
+@[expose] def compileModuleWithCfg (cfg : OptConfig) (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat) :
+    List Fn → List I.Hints → Except String (List I.Directive × List (Sym × Nat))
+  | [], [] => .ok ([], [])
+  | f :: fs, h :: hs =>
+    let ef := f.earlyOptWith cfg
+    if ef.body.supportsSource lt then
+      let mf := Fn.midFromEarlyWithCfg cfg lt h.crossData ef
+      let ext := mf.ext
+      match Rega.lowerFn I h ext mf,
+            checkAndBoundExt I raBytes exits nX extCallees h ext with
+      | .ok c, some b =>
+        match compileModuleWithCfg cfg I lt raBytes ((mf.sig, b) :: extCallees) exits nX fs hs with
+        | .ok (cs, bs) => .ok (I.postPair c ++ cs, (f.name, b) :: bs)
+        | .error e => .error e
+      | .error e, _ => .error s!"{f.name}: {e}"
+      | _, none => .error s!"{f.name}: unknown callee, undeclared exit, or stack overflow"
+    else
+      .error s!"{f.name}: unsupported source op for target"
+  | _, _ => .error "compileModuleWithCfg: fn/hints length mismatch"
 
 /-- Compile an acyclic callee-first list of functions with externally supplied `hints`, checking
 source support (`supportsSource`), callee bounds (by legalized `SigEntry`), exit targets, and
@@ -354,7 +526,7 @@ with a 0-argument `Bool` constructor so typeclass synthesis matches identity tar
 class PostPairOkAux (T : Target) (hasPP : Bool) : Prop where
   label_mem : T.toIsa.hasPostPair = hasPP →
     ∀ (ds : List T.Directive) (l : Sym),
-      T.frame.label l ∈ T.toIsa.postPair ds ↔ T.frame.label l ∈ ds
+      T.frame.label l ∈ ds → T.frame.label l ∈ T.toIsa.postPair ds
   lowerFn_correct : T.toIsa.hasPostPair = hasPP →
     ∀ (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Rega.Ext)
       (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
@@ -375,7 +547,7 @@ abbrev PostPairOk (T : Target) : Prop := PostPairOkAux T T.toIsa.hasPostPair
 
 theorem PostPairOk.label_mem {T : Target} [h : PostPairOk T]
     (ds : List T.Directive) (l : Sym) :
-    T.frame.label l ∈ T.toIsa.postPair ds ↔ T.frame.label l ∈ ds :=
+    T.frame.label l ∈ ds → T.frame.label l ∈ T.toIsa.postPair ds :=
   @PostPairOkAux.label_mem T T.toIsa.hasPostPair h rfl ds l
 
 theorem PostPairOk.lowerFn_correct {T : Target} [h : PostPairOk T]

@@ -12,11 +12,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_to_u64
 public import LeanQbe.T.Examples.Kissat.Src.Compact
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof for `kissat_compacting` (`Proofs.Compact.kissat_compacting`)
@@ -30,12 +28,13 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Src.Compact
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private structure CompactingSt (h : FullHdr) where
   act : BitVec 64
@@ -59,7 +58,7 @@ public theorem kissat_compacting_wp (Γ : Env)
     fsteps_nogrp
     · ftactic => exact fun hf => Bool.noConfusion hf
     · ftactic =>
-        have hdm0 : h.dense_mode = 0#64 := by c0_bound
+        have hdm0 : h.dense_mode = 0#64 := by assumption
         refine wp_while_state
           (fun st : CompactingSt h => (st.act, st.v, ()))
           (fun st => h.cur_vars.toNat - st.v.toNat)
@@ -97,7 +96,7 @@ public theorem kissat_compacting_wp (Γ : Env)
                     · ftactic => exact ⟨by rw [hact1_eq]; omega, rfl⟩
                     · ftactic => exact ⟨by omega, rfl⟩
             · ftactic =>
-                have hv_ge : ¬ st.v.toNat < h.cur_vars.toNat := by c0_bound
+                have hv_ge : ¬ st.v.toNat < h.cur_vars.toNat := by assumption
                 have hv_eq : st.v = h.cur_vars := BitVec.eq_of_toNat_eq (by have := st.hv; omega)
                 have hact_le : st.act.toNat ≤ h.cur_vars.toNat := hv_eq ▸ st.hact
                 clear hstep Jloop

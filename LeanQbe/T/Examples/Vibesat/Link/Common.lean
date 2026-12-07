@@ -125,7 +125,7 @@ private theorem inlSeg_allFns_append : ∀ (xs ys : List InlSeg),
   | [], _ => rfl
   | x :: xs, ys => by simp [InlSeg.allFns, inlSeg_allFns_append xs ys]
 
-private theorem inlineFnsPlan_nil_plan : ∀ (cands fs : List Fn),
+public theorem inlineFnsPlan_nil_plan : ∀ (cands fs : List Fn),
     inlineFnsPlan [] cands fs = fs.map (fun f => (Fn.inline [] f).renorm)
   | _, [] => rfl
   | cands, f :: fs => by
@@ -378,7 +378,8 @@ private theorem heq_wasm_args {ps₁ : List WValTy}
 
 /-- Direct `Wasm.Safety.wasm_preserves_host_mem` bridge for `vibesatWasmExternSpec`. -/
 public theorem vibesat_wasm_preserves_host_mem_extern {wm : WModule}
-    (hv : validateModule wm = true) {wf : WFunc} (hwf : wf ∈ wm.funcs)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    {wf : WFunc} (hwf : wf ∈ wm.funcs)
     (hnm : wf.name = "vibesat_wasm_xorgauss") (hmem : wm.memory.isSome = true)
     (hty : (wm.types[wf.typeIdx]?).getD {} =
       { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
@@ -412,8 +413,8 @@ public theorem vibesat_wasm_preserves_host_mem_extern {wm : WModule}
       (HEq.symm (cast_heq (congrArg (Tup Val ∘ wasmRetSig) hrs) ys)) hp
     exact heq_post_cast hb Q (HEq.symm (cast_heq (congrArg (Tup Val ∘ wasmRetSig) hrs) ys)) m'
       (hpost ys' m' hp')
-  have hsem := wasm_preserves_host_mem hv Γext hwf vmCtx memBase memLen memCap fuel args0
-    hmem' Q0 X hpost0
+  have hsem := wasm_preserves_host_mem hv haux Γext hwf vmCtx memBase memLen memCap fuel
+    args0 hmem' Q0 X hpost0
   exact semScc_eq_transfer hnm ha hb (heq_wasm_args hps vmCtx fuel a b c)
     (cast_heq (congrArg Post hb.symm) Q) hsem
 
@@ -429,40 +430,44 @@ private theorem sccOp_mono_calls {M : Module} {fn : Fn} {extSigs : List SigEntry
 /-- Strong-induction embedding of fuel-indexed `WasmSandboxEnv wm` into a single acyclic/cyclic
 sub-module `M` whose functions are a subset of `(lowerModule wm).fns`. -/
 public theorem vibesat_wasmSandboxEnv_le_semScc {wm : WModule} (hv : validateModule wm = true)
+    (haux : wm.auxBytes = 0)
     (M : Module) (Γext : Env) (hexits : M.exits = [])
     (hsub : ∀ fn ∈ M.fns, fn ∈ (lowerModule wm).fns)
     (hcalls : ∀ fn ∈ M.fns, fn.callsOk (M.fns.map Fn.sig ++ M.externs.map Extern.sig) [])
     (hΓext : ∀ i, ((WasmSandboxEnv wm i).restrict (M.externs.map Extern.sig)).le Γext) :
     ∀ i, ((WasmSandboxEnv wm i).restrict (M.fns.map Fn.sig)).le (Env.semScc M Γext) := by
-  intro i
-  induction i using Nat.strongRecOn with
-  | ind i ih =>
-      intro f as bs xs m Q X ⟨hsig, hspec⟩
-      obtain ⟨fn, hfn, hfnSig⟩ := List.mem_map.mp hsig
-      cases hfnSig
-      have hSccOk := lowerModule_moduleSccOk hv botEnv
-      have hfnLower := hSccOk.fnsOk fn (hsub fn hfn)
-      have hwpRec := hfnLower.2.2 i xs m Q X hspec
-      have hstep : ∀ sig ∈ M.fns.map Fn.sig ++ M.externs.map Extern.sig,
-          ∀ xs' m' Q' X',
-            LinkScc.Env.stepIdx LinkScc.natRecIdx ((lowerModule wm).fns.map Fn.sig)
-              ((lowerModule wm).externs.map Extern.sig)
-              (WasmSandboxEnv wm) botEnv false i sig.1 sig.2.1 sig.2.2 xs' m' Q' X' →
-            Env.sccStep M (Env.semScc M Γext) Γext sig.1 sig.2.1 sig.2.2 xs' m' Q' X' := by
-        intro sig hmem xs' m' Q' X' hrec
-        rcases hrec with ⟨_, j, hj, _, hws⟩ | ⟨hmemE, hbot⟩
-        · rcases List.mem_append.mp hmem with hM | hE
-          · exact Or.inl ⟨hM, ih j hj sig.1 sig.2.1 sig.2.2 xs' m' Q' X' ⟨hM, hws⟩⟩
-          · exact Or.inr ⟨hE, hΓext j sig.1 sig.2.1 sig.2.2 xs' m' Q' X' ⟨hE, hws⟩⟩
-        · exact hbot.elim
-      have hwpM := sccOp_mono_calls (hexits ▸ hcalls fn hfn) hfnLower.1 hstep hwpRec
-      exact Env.lfp_pre (sccOp_mono M Γext) fn.name fn.as fn.rs xs m Q X
-        ⟨hsig, fn, hfn, rfl, rfl, rfl, hwpM⟩
+  have hSccOk := lowerModule_moduleSccOk hv haux botEnv
+  have hLex : ∀ k : Nat × Nat,
+      ((WasmSandboxEnv wm k.2).restrict (M.fns.map Fn.sig)).le (Env.semScc M Γext) := by
+    intro k
+    induction k using wasmLexRecIdx.wf.induction with
+    | h k ih =>
+        intro f as bs xs m Q X ⟨hsig, hspec⟩
+        obtain ⟨fn, hfn, hfnSig⟩ := List.mem_map.mp hsig
+        cases hfnSig
+        have hfnLower := hSccOk.fnsOk fn (hsub fn hfn)
+        have hwpRec := hfnLower.2.2 k xs m Q X hspec
+        have hstep : ∀ sig ∈ M.fns.map Fn.sig ++ M.externs.map Extern.sig,
+            ∀ xs' m' Q' X',
+              LinkScc.Env.stepIdx wasmLexRecIdx ((lowerModule wm).fns.map Fn.sig)
+                ((lowerModule wm).externs.map Extern.sig)
+                (WasmSandboxLexEnv wm) botEnv false k sig.1 sig.2.1 sig.2.2 xs' m' Q' X' →
+              Env.sccStep M (Env.semScc M Γext) Γext sig.1 sig.2.1 sig.2.2 xs' m' Q' X' := by
+          intro sig hmem xs' m' Q' X' hrec
+          rcases hrec with ⟨_, j, hj, _, hws⟩ | ⟨hmemE, hbot⟩
+          · rcases List.mem_append.mp hmem with hM | hE
+            · exact Or.inl ⟨hM, ih j hj sig.1 sig.2.1 sig.2.2 xs' m' Q' X' ⟨hM, hws⟩⟩
+            · exact Or.inr ⟨hE, hΓext j.2 sig.1 sig.2.1 sig.2.2 xs' m' Q' X' ⟨hE, hws⟩⟩
+          · exact hbot.elim
+        have hwpM := sccOp_mono_calls (hexits ▸ hcalls fn hfn) hfnLower.1 hstep hwpRec
+        exact Env.lfp_pre (sccOp_mono M Γext) fn.name fn.as fn.rs xs m Q X
+          ⟨hsig, fn, hfn, rfl, rfl, rfl, hwpM⟩
+  exact fun i => hLex (0, i)
 
 /-- Multi-chunk Wasm soundness embedding (`Arisca.WasmFull.wasmSandboxEnv_le_semChunks` analog)
 for arbitrary acyclic `guestChunks : List (Chunk T lt [] 0)`. -/
 public theorem vibesat_wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarget} {wm : WModule}
-    (hv : validateModule wm = true) :
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0) :
     ∀ (chunks : List (Chunk T lt [] 0)) (extSigs : List SigEntry) (Γ₀ : Env),
       (∀ c ∈ chunks, ∃ cc, c = Chunk.acyc cc) →
       checkChunksCalls [] extSigs chunks = true →
@@ -494,7 +499,7 @@ public theorem vibesat_wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarge
         · exact List.mem_append_right _ (by simpa [M, externsOfSigs_map_sig] using h2)
       have hExtSub : ∀ j, ((WasmSandboxEnv wm j).restrict (M.externs.map Extern.sig)).le Γ₀ := by
         intro j; simpa [M, externsOfSigs_map_sig] using hΓ₀ j
-      have hSemScc := vibesat_wasmSandboxEnv_le_semScc hv M Γ₀ rfl
+      have hSemScc := vibesat_wasmSandboxEnv_le_semScc hv haux M Γ₀ rfl
         (fun f hf => hsub f (List.mem_append_left _ hf)) hMcalls hExtSub
       have hStep : ∀ j, ((WasmSandboxEnv wm j).restrict (cc.fs.map Fn.sig ++ extSigs)).le
           (Chunk.sem extSigs (.acyc cc) Γ₀) := by
@@ -503,7 +508,7 @@ public theorem vibesat_wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarge
         · exact Or.inl ⟨hM, hSemScc j f as bs xs m Q X ⟨hM, hws⟩⟩
         · exact Or.inr ⟨by simpa [M, externsOfSigs_map_sig] using hE,
             hΓ₀ j f as bs xs m Q X ⟨hE, hws⟩⟩
-      have hcs := vibesat_wasmSandboxEnv_le_semChunks hv cs (cc.fs.map Fn.sig ++ extSigs)
+      have hcs := vibesat_wasmSandboxEnv_le_semChunks hv haux cs (cc.fs.map Fn.sig ++ extSigs)
         (Chunk.sem extSigs (.acyc cc) Γ₀)
         (fun c' hc' => hacyc c' (List.mem_cons_of_mem _ hc')) hchk.2
         (fun f hf => hsub f (List.mem_append_right _ hf)) hStep i
@@ -520,6 +525,7 @@ public theorem vibesat_wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarge
 /-- Build `ModuleOk` over an acyclic topologically-sorted Wasm guest module `topoMod`
 whose functions lie in `(lowerModule wm).fns`. -/
 public theorem vibesat_wasm_moduleOk_of_acyclic {wm : WModule} (hv : validateModule wm = true)
+    (haux : wm.auxBytes = 0)
     (topoMod : Module) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) :
@@ -542,7 +548,7 @@ public theorem vibesat_wasm_moduleOk_of_acyclic {wm : WModule} (hv : validateMod
         rw [hsplit, List.map_append]; exact List.mem_append_left _ h1
       exact List.mem_append_left _ hpre
     · exact List.mem_append_right _ h2
-  have hSemScc := vibesat_wasmSandboxEnv_le_semScc hv topoMod botEnv hexits hsub hcalls
+  have hSemScc := vibesat_wasmSandboxEnv_le_semScc hv haux topoMod botEnv hexits hsub hcalls
     (fun i _ _ _ _ _ _ _ ⟨hm, _⟩ => by simp [hext] at hm)
   let Γ := Env.sccStep topoMod (Env.semScc topoMod botEnv) botEnv
   have hModOk : ModuleOk Γ topoMod := by
@@ -638,7 +644,7 @@ private theorem lowerFn_wasm_sig {wm : WModule} {wf : WFunc}
 acyclic Wasm `guestChunks` via `MainLinkScc.linkChunks_fnSpec`. -/
 public theorem vibesat_guestChunks_wasmExtern_fnSpec {T : Target} [PostPairOk T] {lt : LegalTarget}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
     (hty : (wm.types[wf.typeIdx]?).getD {} =
@@ -685,7 +691,7 @@ public theorem vibesat_guestChunks_wasmExtern_fnSpec {T : Target} [PostPairOk T]
     cEntry hcEntry (lowerFn wm wf) hfEntry
   have hwfSig := lowerFn_wasm_sig hnm hty
   have hleg := legalSig_vibesatWasmExt lt h32 h64
-  have hSemLe := vibesat_wasmSandboxEnv_le_semChunks hv guestChunks [] botEnv
+  have hSemLe := vibesat_wasmSandboxEnv_le_semChunks hv haux guestChunks [] botEnv
     hacyc hcalls hsub' (fun _ _ _ _ _ _ _ _ ⟨hm, _⟩ => nomatch hm)
   have hfn' : T.FnSpec h "vibesat_wasm_xorgauss"
       (fun args m Q X =>
@@ -737,7 +743,7 @@ arbitrary acyclic lowered-Wasm `guestChunks` (bounded by `guestBound`) with any 
 public theorem vibesat_linked_scc_chunks_fnSpec {T : Target} [PostPairOk T] {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {maxBH guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
     (hty : (wm.types[wf.typeIdx]?).getD {} =
@@ -763,7 +769,7 @@ public theorem vibesat_linked_scc_chunks_fnSpec {T : Target} [PostPairOk T] {L :
       T.FnSpec h "vibesat_solve_bytes"
         (vibesatHostEnv "vibesat_solve_bytes" [i64, i64, i64, i64, i64] [i64])
         (hostCert.bound "vibesat_solve_bytes") 0 := by
-  have hguest := vibesat_guestChunks_wasmExtern_fnSpec hdec hwf hnm hmem hty guestChunks
+  have hguest := vibesat_guestChunks_wasmExtern_fnSpec hdec haux hwf hnm hmem hty guestChunks
     hacyc hsub hext hcalls hnd hcEntry hfEntry h32 h64 h k_g hc_g hu
   exact vibesat_hostCert_solve_bytes_fnSpec hostCert h k_h hc_h hu h32 h64
     (Target.FnSpec.mono_stack T hguest hble hmax)
@@ -772,7 +778,7 @@ public theorem vibesat_linked_scc_chunks_fnSpec {T : Target} [PostPairOk T] {L :
 public theorem vibesat_linked_certScc_fnSpec {T : Target} [PostPairOk T] {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {maxBG maxBH guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -815,7 +821,7 @@ public theorem vibesat_linked_certScc_fnSpec {T : Target} [PostPairOk T] {L : Ta
     dsimp only [LinkedCertScc.bound]
     exact sccBound_eq_chunk guestCert.chunks hnd cEntry hcEntry
       (hwfnm ▸ List.mem_map_of_mem hfInC)
-  exact vibesat_linked_scc_chunks_fnSpec hdec hwf hnm hmem hty guestCert.chunks hacyc
+  exact vibesat_linked_scc_chunks_fnSpec hdec haux hwf hnm hmem hty guestCert.chunks hacyc
     (fun f hf => hsub f (guestCert.fns_eq ▸ hf)) hp.1 guestCert.callsCheck hnd
     hcEntry hfInC (hbdEq ▸ hble) hmax hostCert h k_g k_h hc_g hc_h hu h32 h64
 
@@ -824,7 +830,7 @@ public theorem vibesat_linked_certScc_fnSpec {T : Target} [PostPairOk T] {L : Ta
 public theorem vibesat_linked_fnSpec {T : Target} [PostPairOk T] {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {maxBG maxBH guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     (hacyc : topoMod.checkAcyclic = true)
     (hext : topoMod.externs = []) (hexits : topoMod.exits = [])
@@ -848,7 +854,7 @@ public theorem vibesat_linked_fnSpec {T : Target} [PostPairOk T] {L : TargetLayo
         (vibesatHostEnv "vibesat_solve_bytes" [i64, i64, i64, i64, i64] [i64])
         (hostCert.bound "vibesat_solve_bytes") 0 := by
   have ⟨hv, hqm⟩ := decodeNormalizeAndLowerWasm_ok hdec
-  have ⟨hModOk, hLe⟩ := vibesat_wasm_moduleOk_of_acyclic hv topoMod
+  have ⟨hModOk, hLe⟩ := vibesat_wasm_moduleOk_of_acyclic hv haux topoMod
     (fun f hf => hqm ▸ hsub f hf) hacyc hext hexits
   have hModOkParts := moduleOk_parts hModOk
   have hGSpec := LinkedCert.fnSpec guestCert h _ k_g hc_g hu
@@ -984,7 +990,7 @@ public theorem vibesatClosedHost_labelsUnique {T : Target} (L : TargetLayout T)
 public theorem vibesat_closed_linked_fnSpec {T : Target} [PostPairOk T] (L : TargetLayout T)
     {lt : LegalTarget} (hcl : Rega.LabelClean T.toIsa) {maxBG maxBH guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     (hacyc : topoMod.checkAcyclic = true)
     (hext : topoMod.externs = []) (hexits : topoMod.exits = [])
@@ -1015,8 +1021,8 @@ public theorem vibesat_closed_linked_fnSpec {T : Target} [PostPairOk T] (L : Tar
   have hc_h : hostCert.code.IsInfixAt (T.mach.prog h) guestCert.code.length := by
     rw [show T.mach.prog h = guestCert.code ++ hostCert.code from L.prog_layoutOf _ hsmall]
     exact ⟨[], by simp⟩
-  exact vibesat_linked_fnSpec hdec hsub hacyc hext hexits hwf hnm hmem hty hfEntry guestCert hble
-    hmax hostCert h 0 guestCert.code.length hc_g hc_h
+  exact vibesat_linked_fnSpec hdec haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry guestCert
+    hble hmax hostCert h 0 guestCert.code.length hc_g hc_h
     (vibesatClosedHost_labelsUnique L hcl guestCert hostCert hsmall hndG hokG hdisj) h32 h64
 
 /-- Architecture-neutral Kraken `Eventually` dual SAT+UNSAT soundness + framing for ANY verified

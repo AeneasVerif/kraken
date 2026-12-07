@@ -1,12 +1,14 @@
 module
 
 import LeanQbe.T.Amd64.AsmV2.ElfLower
+import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 import LeanQbe.T.Amd64.AsmV2.InstrSound5
 import LeanQbe.T.Amd64.Native.ByteSemInterp
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbeTest.T.Common.AxiomAudit
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ElfLower
+meta import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 meta import LeanQbe.T.Amd64.Native.ByteSemInterp
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbeTest.T.Common.AxiomAudit
@@ -231,6 +233,20 @@ private meta def checkLoopAlignLower : IO Unit := do
     let bsz := blobDirect.bytes.size
     let lsz := lmLoop.bytes.size
     throw <| IO.userError s!"assembleX64Aligned mismatch vs lowerDirectives ({bsz} vs {lsz})"
+  -- Verify A1 zero-fallthrough small-innermost-loop >12B pad (offset 9 -> 23B pad -> offset 32)
+  let small23Prog : _root_.Program :=
+    [ .label "entry"
+    , insM .W64 (.mov (.reg (.low .rax .W64)) (.imm (.int64 1)))
+    , insM .W64 (.jmp (.rel (.label ".L_small_inner")))
+    , .label ".L_small_inner"
+    , insM .W64 (.add (.reg (.low .rax .W64)) (.imm (.int64 1)))
+    , insM .W64 (.jcc .nz ".L_small_inner")
+    , insM .W64 .ret ]
+  let lm23 ← IO.ofExcept <| lowerDirectives ["entry"] small23Prog true true
+  let some smLbl := lm23.labels.find? (fun l => l.name == ".L_small_inner")
+    | throw <| IO.userError "missing .L_small_inner label"
+  if smLbl.offset != 32 || (lm23.bytes.extract 9 32).data.toList != encodeNop 23 then
+    throw <| IO.userError s!"expected .L_small_inner 23B Option-A pad to 32, got {smLbl.offset}"
 
 run_meta do
   checkNopRoundtrips

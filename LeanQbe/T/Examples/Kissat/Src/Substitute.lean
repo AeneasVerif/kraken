@@ -378,6 +378,7 @@ u64 kissat_substitute(FullHdr *h) {
   u64 round = 0ULL;
   while (round < 2ULL && h->inconsistent == 0ULL && h->oom == 0ULL) {
     u64 before = h->subst_cnt;
+    u64 before_unass = h->unassigned;
     u64 ucnt = kissat_determine_representatives(h);
     u64 r_ticks = h->ant_sz;
     if (h->inconsistent != 0ULL) { return 20ULL; }
@@ -391,7 +392,7 @@ u64 kissat_substitute(FullHdr *h) {
     if (h->oom != 0ULL) { break; }
     if (!kissat_substitute_clauses(h)) { return 20ULL; }
     if (h->oom != 0ULL) { break; }
-    if (h->subst_cnt == before) { break; }
+    if (h->subst_cnt == before && h->unassigned == before_unass) { break; }
     round = round + 1ULL;
     if (!complete && r_ticks > sub_lim) { break; }
   }

@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Pass-2 Step Proofs for `kissat_congruence_extract_gates`
@@ -44,6 +45,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pass-2 Literal Collection (`eg_pass2_collect_wp`) -/
 
@@ -204,7 +206,7 @@ public theorem eg_pass2_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
           have hval_idx : (lk.setWidth 64).toNat =
               (vs.arena[(p.toNat + 3 + kk.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(
                 by rw [h4_sym, ← hp3k_n]; exact hp3k_arr)).toNat := by
-            rw [hlk_sym, Dense.bv32_setWidth64_toNat]
+            rw [hlk_sym, Common.bv32_setWidth64_toNat]
           sym =>
             fsteps_nogrp
             · ftactic =>
@@ -245,10 +247,10 @@ public theorem eg_pass2_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
                       have hu_ws2 : usz.toNat < ws2.length := by omega
                       have hu_ws2_64 : (usz.setWidth 64).toNat < vsb.work_stk2.length := by
                         change (usz.setWidth 64).toNat < ws2.length
-                        rw [Dense.bv32_setWidth64_toNat]; exact hu_ws2
+                        rw [Common.bv32_setWidth64_toNat]; exact hu_ws2
                       have hlk_ws1 : (lk.setWidth 64).toNat < vsb.work_stk1.length := by
                         change (lk.setWidth 64).toNat < vs.work_stk1.length
-                        rw [Dense.bv32_setWidth64_toNat, hws1l]; omega
+                        rw [Common.bv32_setWidth64_toNat, hws1l]; omega
                       clear hmk_s
                       refine eg_ws2_set_wp hinvb hu_ws2_64 hmk_arr fun ws2' m_st hws2'_l
                           hset_eq hm2' => ?_
@@ -454,7 +456,7 @@ public theorem eg_pass2_wp {Γ : Env}
             have hwp_ref : wpv.toNat ∈ arenaClauseRefs vp.arena h.arena_len.toNat := by
               have h1 := hrr1 wi.toNat hwi_lt
               rw [← hrrp, List.getElem?_eq_getElem hwi_rr, Option.getD_some] at h1
-              rwa [hap, Dense.bv32_setWidth64_toNat]
+              rwa [hap, Common.bv32_setWidth64_toNat]
             have hwp_wf := invp.arena_inv.refs_wf wpv.toNat hwp_ref
             have hwp_arr : wpv.toNat < vp.arena.length := by omega
             have h4_wp : (wpv * 4#64).toNat / 4 = wpv.toNat := idx_mul4_div4 (by omega)
@@ -510,7 +512,7 @@ public theorem eg_pass2_wp {Γ : Env}
                             Nat.mul_div_cancel _ (by decide)]
                         have hwpv_wi : (vp.red_refs[wi.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(
                             by rw [h4_wi_sym]; exact hwi_rr)).toNat = wpv.toNat := by
-                          rw [Dense.bv32_setWidth64_toNat]
+                          rw [Common.bv32_setWidth64_toNat]
                           congr 1
                           exact eg_list_getElem_congr h4_wi_sym
                             (by rw [h4_wi_sym]; exact hwi_rr) hwi_rr

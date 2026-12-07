@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `lcnf_array_push` (`Runtime.Proofs.Containers.lcnf_array_push`)
@@ -111,12 +112,10 @@ public theorem lcnf_array_push_wp (Γ : Env)
           apply mkArrObj_mem_of_parts
           have hbvAdd : BitVec.ofNat 64 arrObj.fields.length + 1#64 =
               BitVec.ofNat 64 newFields.length := by
-            rw [hlenNew]; apply BitVec.eq_of_toNat_eq
-            simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+            rw [hlenNew]; bv_omega
           have hregAddr : r + BitVec.ofNat 64 (24 + 8 * newFields.length) =
               r + BitVec.ofNat 64 (24 + 8 * arrObj.fields.length) + 8#64 := by
-            rw [hlenNew]; apply BitVec.eq_of_toNat_eq
-            simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+            rw [hlenNew]; bv_omega
           have hregSz : 8 * (newCap - newFields.length) =
               8 * (newCap - arrObj.fields.length) - 8 := by rw [hlenNew]; omega
           have hs1 : array64 (r + 24#64 + BitVec.ofNat 64 (8 * arrObj.fields.length)) [v] =

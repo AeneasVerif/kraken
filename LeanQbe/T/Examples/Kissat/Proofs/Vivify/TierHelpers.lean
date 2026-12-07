@@ -21,7 +21,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.VivDecide
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.SimplifyHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

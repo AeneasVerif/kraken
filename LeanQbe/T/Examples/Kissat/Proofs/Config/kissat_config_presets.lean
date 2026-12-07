@@ -10,9 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Src.Config
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Config.Basic
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Proofs for Preset Writers (`Proofs.Config.kissat_config_presets`)
@@ -27,11 +25,10 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Config
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Spec.Config
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 private theorem preset_post_ok {ext ext1 ext2 : List (BitVec 64)}
     {r1 val preset : BitVec 64}
@@ -73,32 +70,25 @@ local macro "cfg_preset_wp" body:ident hWmGet:ident hWmSet:ident
     rintro ⟨h, ⟨⟩⟩ m Q X ⟨init, ext, sw, R, hExt, hInitOf, hm, hQ⟩
     unfold Func.wp $body
     sym =>
-    fsteps
-    ftactic =>
-      c0_hcall $hWmGet
-      refine ⟨init, ext, sw, R, m6WmCfg_lt_eight, hExt, hInitOf, ?_, ?_⟩
-      · framecalc
-      · intro r1 ext1 m1 hInit1 hEq1 hZero1 hr1 hm1
-        sym =>
-        fsteps
-        ftactic =>
-          c0_hcall $hWmSet
-          refine ⟨init, ext1, sw, R, m6WmCfg_lt_eight, hInit1.1, fun _ => hInit1, ?_, ?_⟩
-          · framecalc
-          · intro ext2 m2 hInit2 hEq2 _ hm2
-            have hPost := preset_post_ok hExt $presetOk hInit1 hEq1 hZero1 hr1
-              (val := cfgEncodeWm4 r1 $preset)
-              (by simp [cfgEncodeWm4, m6WmCfgLoMask, m6WmCfgBitsMask, m6WmCfgShift,
+      fsteps
+      fcall $hWmGet
+      fsteps
+      fcall $hWmSet
+      · fsteps
+        tactic =>
+          rename_i r1 ext1 m1 hInit1 hEq1 hZero1 hr1 _ ext2 m2 hInit2 hEq2 _ hm2
+          have hPost := preset_post_ok hExt $presetOk hInit1 hEq1 hZero1 hr1
+            (val := cfgEncodeWm4 r1 $preset) rfl hInit2
+            (fun hi => (hEq2 hi).trans (congrArg (ext1.set _) (by
+              simp only [cfgEncodeWm4, m6WmCfgLoMask, m6WmCfgBitsMask, m6WmCfgShift,
                 cfgFlagInit, cfgBitInit, $preset:ident, cfgDefault, cfgPlain, cfgBasic,
                 cfgSat, cfgUnsat, cfgPlainDisableMask, cfgBasicExtraMask, cfgFlagStableOnly,
                 cfgFlagTargetSat, cfgFlagRestartintSat, cfgFlagFocusedOnly, cfgBitStableOnly,
-                cfgBitTargetSat, cfgBitRestartintSat, cfgBitFocusedOnly])
-              hInit2 hEq2
-            rcases hPost with ⟨hp1, hp2, hp3, hp4⟩
-            sym =>
-            fsteps
-            ftactic =>
-              exact hQ ext2 m2 hInit2 hp1 hp2 hp3 hp4 (by framecalc)))
+                cfgBitTargetSat, cfgBitRestartintSat, cfgBitFocusedOnly]
+              try bv_omega)))
+          rcases hPost with ⟨hp1, hp2, hp3, hp4⟩
+          exact hQ ext2 m2 hInit2 hp1 hp2 hp3 hp4 hm2
+      · tactic => exact (by assumption : M6ExtInitOk _).1))
 
 public section
 

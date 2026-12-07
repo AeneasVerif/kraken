@@ -21,6 +21,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Pass-3 XOR/ITE Step Proofs for `kissat_congruence_extract_gates`
@@ -48,6 +49,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Shared `work_stk2` Scan Lemma -/
 
@@ -76,8 +78,8 @@ private theorem eg_scan_set_ws2_3 (h : FullHdr) (vs : ArrVals) (ws2 : List (BitV
 
 @[expose] public def egPass3CollectExpr {V : Ty → Type} {L : List Ty → Type}
     (ar base vals cv : V i64) (p : V i64) (sz : V i32)
-    (k : Tup V [i32, i32, .bool, .bool, i32] → Expr V L [i64]) : Expr V L [i64] :=
-  .group (sig := [[i32, i32, .bool, .bool, i32]]) (fun (_B3, ()) => .cons k .nil)
+    (k : Tup V [i32, i32, .bool, i32] → Expr V L [i64]) : Expr V L [i64] :=
+  .group (sig := [[i32, i32, .bool, i32]]) (fun (_B3, ()) => .cons k .nil)
     fun (B3, ()) =>
   .group (sig := [[i32, i32, i32]]) (fun (L3, ()) =>
     .cons (fun (usz, (neg_p, (kk, ()))) =>
@@ -87,11 +89,7 @@ private theorem eg_scan_set_ws2_3 (h : FullHdr) (vs : ArrVals) (ws2 : List (BitV
         egL2 (.add i64) (.var p3) (.var k64) fun pk =>
         egLd32Idx ar pk fun l => egLd8 vals l fun lv =>
         egSgn0 .sgt lv fun hp => .jnz (.var hp) (
-          .jump B3 (.var usz, (.var neg_p,
-            (.imm (true : Bool), (.imm (false : Bool), (.var kk, ())))))) (
-        egSgn0 .slt lv fun hn => .jnz (.var hn) (
-          .jump B3 (.var usz, (.var neg_p,
-            (.imm (false : Bool), (.imm (true : Bool), (.var kk, ())))))) (
+          .jump B3 (.var usz, (.var neg_p, (.imm (true : Bool), (.var kk, ()))))) (
         .group (sig := [[i32, i32]])
           (fun (_Jl, ()) => .cons (fun (u', (np', ())) =>
             egL2 (.add i32) (.var kk) (.imm (1 : BitVec 32)) fun kk1 =>
@@ -99,11 +97,11 @@ private theorem eg_scan_set_ws2_3 (h : FullHdr) (vs : ArrVals) (ws2 : List (BitV
         egSgn0 .eq lv fun hz => .jnz (.var hz) (
           egCmp32 .uge (.var usz) (.imm (5 : BitVec 32)) fun u5 =>
           .jnz (.var u5) (.jump B3 (.imm (6 : BitVec 32), (.var neg_p,
-            (.imm (false : Bool), (.imm (false : Bool), (.var kk, ())))))) (
+            (.imm (false : Bool), (.var kk, ()))))) (
           egL1 (.zext 32 64) (.var usz) fun u64 =>
           egCmp64 .uge (.var u64) (.var cv) fun ucv =>
           .jnz (.var ucv) (.jump B3 (.imm (6 : BitVec 32), (.var neg_p,
-            (.imm (false : Bool), (.imm (false : Bool), (.var kk, ())))))) (
+            (.imm (false : Bool), (.var kk, ()))))) (
           egWs2SetExpr base usz l (
           egL2 (.add i32) (.var usz) (.imm (1 : BitVec 32)) fun u1 =>
           .group (sig := [[i32]]) (fun (_Jnp, ()) => .cons (fun (np', ()) =>
@@ -113,27 +111,27 @@ private theorem eg_scan_set_ws2_3 (h : FullHdr) (vs : ArrVals) (ws2 : List (BitV
             (egL2 (.xor i32) (.var neg_p) (.imm (1 : BitVec 32)) fun np1 =>
               .jump Jnp (.var np1, ()))
             (.jump Jnp (.var neg_p, ()))))))
-        (.jump Jl (.var usz, (.var neg_p, ()))))))
-      (.jump B3 (.var usz, (.var neg_p,
-        (.imm (false : Bool), (.imm (false : Bool), (.var kk, ()))))))) .nil) fun (L3, ()) =>
+        (.jump Jl (.var usz, (.var neg_p, ())))))
+      (.jump B3 (.var usz, (.var neg_p, (.imm (false : Bool), (.var kk, ())))))) .nil)
+    fun (L3, ()) =>
   .jump L3 (.imm (0 : BitVec 32), (.imm (0 : BitVec 32), (.imm (0 : BitVec 32), ())))
 
 public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {hp rsz p : BitVec 64} {sz_bv : BitVec 32}
     {R : Mem 64 → Prop} {mp : Mem 64} {Q : Post [i64]} {X : XPost}
-    {k : Tup Val [i32, i32, .bool, .bool, i32] → Expr Val Cont [i64]}
+    {k : Tup Val [i32, i32, .bool, i32] → Expr Val Cont [i64]}
     (inv : EgInv F0 F_cur h vs) (hp_ref : p.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hng : arenaClauseGarb vs.arena p.toNat = false)
     (hsz_eq : arenaClauseSize vs.arena p.toNat = sz_bv.toNat)
     (hbd_sz : p.toNat + 3 + sz_bv.toNat ≤ vs.arena.length)
     (hm : (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vs ⋆ R) mp)
-    (hk : ∀ usz neg_p sat has_false kk ws2' m',
+    (hk : ∀ usz neg_p sat kk ws2' m',
       ws2'.length = 2 * h.max_vars.toNat →
-      (sat = false → has_false = false → usz.toNat ≤ 5 →
+      (sat = false → usz.toNat ≤ 5 →
         egNegPBit ws2' usz neg_p ∧ egCollectDone F_cur h.cur_vars.toNat usz ws2') →
       (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs
         (vs.set .work_stk2 ws2') ⋆ R) m' →
-      wp Γ Q X (k (usz, (neg_p, (sat, (has_false, (kk, ())))))) m') :
+      wp Γ Q X (k (usz, (neg_p, (sat, (kk, ()))))) m') :
     wp Γ Q X (egPass3CollectExpr h.arena h.work_stk2 h.values h.cur_vars p sz_bv k) mp := by
   have hac := inv.bounds.arena_cap_lt; have hmx := inv.bounds.max_vars_lt
   unfold dimacsBound at hac hmx
@@ -143,11 +141,11 @@ public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
   have hws2l : vs.work_stk2.length = 2 * h.max_vars.toNat := inv.arr_lens .work_stk2 (by decide)
   unfold egPass3CollectExpr
   dsimp only [egL1, egL2, egCmp32, egCmp64, egLd32Idx, egLd8, egSgn0]
-  refine wp_loop_break_group (brkTs := [i32, i32, .bool, .bool, i32])
+  refine wp_loop_break_group (brkTs := [i32, i32, .bool, i32])
     (lpTs := [i32, i32, i32])
-    (fun (usz, neg_p, sat, has_false, _, ()) mb => ∃ ws2 : List (BitVec 32),
+    (fun (usz, neg_p, sat, _, ()) mb => ∃ ws2 : List (BitVec 32),
       ws2.length = 2 * h.max_vars.toNat ∧
-      (sat = false → has_false = false → usz.toNat ≤ 5 →
+      (sat = false → usz.toNat ≤ 5 →
         egNegPBit ws2 usz neg_p ∧ egCollectDone F_cur h.cur_vars.toNat usz ws2) ∧
       (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs
         (vs.set .work_stk2 ws2) ⋆ R) mb)
@@ -157,9 +155,9 @@ public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
         p.toNat sz_bv.toNat usz kk ws2 ∧
       (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs
         (vs.set .work_stk2 ws2) ⋆ R) mk) ?_ ?_ ?_
-  · rintro _ ⟨usz, neg_p, sat, has_false, kk, ⟨⟩⟩ mb ⟨ws2, hws2_l, hnsat, hmb⟩
+  · rintro _ ⟨usz, neg_p, sat, kk, ⟨⟩⟩ mb ⟨ws2, hws2_l, hnsat, hmb⟩
     rw [Blocks.get_here]
-    exact hk usz neg_p sat has_false kk ws2 mb hws2_l hnsat hmb
+    exact hk usz neg_p sat kk ws2 mb hws2_l hnsat hmb
   · rintro B3 L3 rem3 ⟨usz, neg_p, kk, ⟨⟩⟩ mk hB3 hL3
       ⟨ws2, rfl, hu5_le, hneg_u, ⟨hws2_l, hkk_le, hu_max, hu_k, hu_cv, hlt_u,
         ⟨idxs, hid_len, hid_nd, hid_lt, hws2_map, hcov_k⟩⟩, hmk⟩
@@ -213,7 +211,6 @@ public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
           sym =>
             fsteps_nogrp
             · ftactic => exact ⟨ws2, hws2_l, (fun hf => by cases hf), hmk_arr⟩
-            · ftactic => exact ⟨ws2, hws2_l, (fun _ hf => by cases hf), hmk_arr⟩
             · ftactic =>
                 refine wp_join_group (ts := [i32, i32])
                   (fun (u', np', ()) mc' => ∃ ws2' : List (BitVec 32),
@@ -236,9 +233,9 @@ public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      exact ⟨ws2, hws2_l, (fun _ _ h => absurd h (by decide)), hmk_arr⟩
+                      exact ⟨ws2, hws2_l, (fun _ h => absurd h (by decide)), hmk_arr⟩
                   · ftactic =>
-                      exact ⟨ws2, hws2_l, (fun _ _ h => absurd h (by decide)), hmk_arr⟩
+                      exact ⟨ws2, hws2_l, (fun _ h => absurd h (by decide)), hmk_arr⟩
                   · ftactic =>
                       have hu_lt5 : usz.toNat < 5 := by bv_omega
                       have hu_lt_cv : usz.toNat < h.cur_vars.toNat := by
@@ -248,7 +245,7 @@ public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
                       have hu_ws2 : usz.toNat < ws2.length := by omega
                       have hu_ws2_64 : (usz.setWidth 64).toNat < vsb.work_stk2.length := by
                         change (usz.setWidth 64).toNat < ws2.length
-                        rw [Dense.bv32_setWidth64_toNat]; exact hu_ws2
+                        rw [Common.bv32_setWidth64_toNat]; exact hu_ws2
                       refine eg_ws2_set_wp hinvb hu_ws2_64 hmk_arr fun ws2' m_st hws2'_l
                           hset_eq hm2' => ?_
                       have hws2'_eq : ws2' = ws2.set usz.toNat lk := hset_eq
@@ -291,35 +288,31 @@ public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
                                     rw [hu1_n, hws2'_eq]
                                     simpa [heq0] using hneg_st
                   · ftactic =>
-                      exfalso
-                      let idx_a := vs.arena[(p.toNat + 3 + kk.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                        2 ^ 64 / 4]'(by rw [h4_sym, ← hp3k_n]; exact hp3k_arr)
-                      have h_idx_lt : idx_a.toNat < 2 * h.cur_vars.toNat := by
-                        have hia : idx_a = lk := hlk_sym
-                        rw [hia]; exact hlk_n
-                      have hv_bd : idx_a.toNat < vs.values.length := by rw [hvalsl]; omega
-                      rcases inv.vals_sound.domain idx_a.toNat h_idx_lt with hv0 | hv1 | hvff
-                      · rw [List.getElem?_eq_getElem hv_bd, Option.getD_some] at hv0
-                        have hne0 : BitVec.signExtend 32 (vs.values[idx_a.toNat]'hv_bd) ≠ 0#32 :=
-                          by assumption
-                        exact hne0 (by rw [hv0]; decide)
-                      · rw [List.getElem?_eq_getElem hv_bd, Option.getD_some] at hv1
-                        have hsgt : BitVec.slt 0#32
-                            (BitVec.signExtend 32 (vs.values[idx_a.toNat]'hv_bd)) = false :=
-                          by assumption
-                        have ht : BitVec.slt 0#32 (BitVec.signExtend 32 1#8) = true := by decide
-                        rw [hv1, ht] at hsgt; cases hsgt
-                      · rw [List.getElem?_eq_getElem hv_bd, Option.getD_some] at hvff
-                        have hslt : BitVec.slt
-                            (BitVec.signExtend 32 (vs.values[idx_a.toNat]'hv_bd)) 0#32 = false :=
-                          by assumption
-                        have hf : BitVec.slt (BitVec.signExtend 32 0xFF#8) 0#32 = true := by decide
-                        rw [hvff, hf] at hslt; cases hslt
+                      have hval_idx : (lk.setWidth 64).toNat =
+                          (vs.arena[(p.toNat + 3 + kk.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'
+                            (by rw [h4_sym, ← hp3k_n]; exact hp3k_arr)).toNat := by
+                        rw [hlk_sym, Common.bv32_setWidth64_toNat]
+                      have hnsgt' := eg_vals_nsgt hlk_v' hval_idx.symm (by assumption)
+                      have hne0 := eg_vals_ne0 hlk_v' hval_idx.symm (by assumption)
+                      have hc_lk : lk = vs.arena[(p + 3#64 + kk.setWidth 64).toNat]'hp3k_arr :=
+                        eg_list_getElem_congr (by rw [h4_p3k, hp3k_n]) _ hp3k_arr
+                      have hdom_lk' : vs.values[(lk.setWidth 64).toNat]?.getD 0#8 = 0#8 ∨
+                          vs.values[(lk.setWidth 64).toNat]?.getD 0#8 = 1#8 ∨
+                          vs.values[(lk.setWidth 64).toNat]?.getD 0#8 = 0xFF#8 := by
+                        rw [hc_lk]; exact hdom_lk
+                      exact ⟨ws2, hu5_le, hneg_u,
+                        ⟨hws2_l, by omega, hu_max, by omega, hu_cv, hlt_u,
+                          ⟨idxs, hid_len, hid_nd, (fun q hq => by have := hid_lt q hq; omega),
+                           hws2_map, by
+                             rw [hkk1_n]
+                             exact eg_collect_false_ok (by omega) hlk_eq hdom_lk' hnsgt' hne0
+                               hcov_k⟩⟩,
+                        hmk_arr⟩
       · ftactic =>
           have hkk_e : kk.toNat = sz_bv.toNat := by bv_omega
           obtain ⟨hdiff_u, hent_u⟩ := eg_clause_collect_done inv hp_ref hng hsz_eq hbd_sz
             (by omega) hid_len hid_nd (hkk_e ▸ hid_lt) hws2_map (hkk_e ▸ hcov_k)
-          exact ⟨ws2, hws2_l, fun _ _ _ => ⟨hneg_u, hu_max, hu_cv, hlt_u, hdiff_u, hent_u⟩, by
+          exact ⟨ws2, hws2_l, fun _ _ => ⟨hneg_u, hu_max, hu_cv, hlt_u, hdiff_u, hent_u⟩, by
             rw [eg_mem_eq_scan, eg_scan_set_ws2_3]; exact hmk_s⟩
   · intro _ L3 _ hL3
     sym =>
@@ -333,73 +326,71 @@ public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
 
 @[expose] public def egPass3NarrowExpr {V : Ty → Type} {L : List Ty → Type}
     (hp base g_cap ht_off ht_sz gl3 tk' : V i64)
-    (usz neg_p : V i32) (sat has_false : V .bool) (J3s : L [i64, i64]) : Expr V L [i64] :=
+    (usz neg_p : V i32) (sat : V .bool) (J3s : L [i64, i64]) : Expr V L [i64] :=
   .group (sig := [[i64, i64]]) (fun (_Jcond, ()) => .cons (fun (gl', (tk'', ())) =>
     .jump J3s (.var gl', (.var tk'', ()))) .nil) fun (Jcond, ()) =>
   .group (sig := [[]]) (fun (_Jek, ()) => .cons (fun () =>
     .group (sig := [[i64, i64]]) (fun (_Jx4, ()) => .cons (fun (gl', (tk'', ())) =>
       .jump Jcond (.var gl', (.var tk'', ()))) .nil) fun (Jx4, ()) =>
     .jnz (.var sat) (.jump Jx4 (.var gl3, (.var tk', ()))) (
-      .jnz (.var has_false) (.jump Jx4 (.var gl3, (.var tk', ()))) (
-        egCmp32 .uge (.var usz) (.imm (4 : BitVec 32)) fun c4 => .jnz (.var c4) (
-          egCmp32 .ule (.var usz) (.imm (5 : BitVec 32)) fun c5 => .jnz (.var c5) (
-            egL1 (.zext 32 64) (.var usz) fun u64 =>
-            egL2 (.add i32) (.var usz) (.imm (1 : BitVec 32)) fun up1 =>
-            egL1 (.zext 32 64) (.var up1) fun up64 =>
-            egL2 (.mul i64) (.var u64) (.var up64) fun szn =>
-            egL2 (.add i64) (.var gl3) (.var szn) fun gnx =>
-            egCmp64 .ule (.var gnx) (.var g_cap) fun cg => .jnz (.var cg) (
-              egL1 (.zext 32 64) (.var usz) fun uk64 =>
-              egL1 (.zext 32 64) (.var neg_p) fun np64 =>
-              egL1 (.sext 32 64) (.imm (32 : BitVec 32)) fun s32 =>
-              egL2 (.shl i64) (.var np64) (.var s32) fun npsh =>
-              egL2 (.or i64) (.var uk64) (.var npsh) fun k_neg =>
-              .call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
-                "kissat_congruence_extract_xor_k"
-                (.var hp, (.var k_neg, (.var gl3, (.var g_cap, (.var ht_off,
-                  (.var ht_sz, ())))))) fun (ret, ()) =>
-              egL2 (.add i64) (.var tk') (.imm (8 : BitVec 64)) fun tk8 =>
-              .jump Jx4 (.var ret, (.var tk8, ())))
-            (.jump Jx4 (.var gl3, (.var tk', ()))))
+      egCmp32 .uge (.var usz) (.imm (4 : BitVec 32)) fun c4 => .jnz (.var c4) (
+        egCmp32 .ule (.var usz) (.imm (5 : BitVec 32)) fun c5 => .jnz (.var c5) (
+          egL1 (.zext 32 64) (.var usz) fun u64 =>
+          egL2 (.add i32) (.var usz) (.imm (1 : BitVec 32)) fun up1 =>
+          egL1 (.zext 32 64) (.var up1) fun up64 =>
+          egL2 (.mul i64) (.var u64) (.var up64) fun szn =>
+          egL2 (.add i64) (.var gl3) (.var szn) fun gnx =>
+          egCmp64 .ule (.var gnx) (.var g_cap) fun cg => .jnz (.var cg) (
+            egL1 (.zext 32 64) (.var usz) fun uk64 =>
+            egL1 (.zext 32 64) (.var neg_p) fun np64 =>
+            egL1 (.sext 32 64) (.imm (32 : BitVec 32)) fun s32 =>
+            egL2 (.shl i64) (.var np64) (.var s32) fun npsh =>
+            egL2 (.or i64) (.var uk64) (.var npsh) fun k_neg =>
+            .call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+              "kissat_congruence_extract_xor_k"
+              (.var hp, (.var k_neg, (.var gl3, (.var g_cap, (.var ht_off,
+                (.var ht_sz, ())))))) fun (ret, ()) =>
+            egL2 (.add i64) (.var tk') (.imm (8 : BitVec 64)) fun tk8 =>
+            .jump Jx4 (.var ret, (.var tk8, ())))
           (.jump Jx4 (.var gl3, (.var tk', ()))))
-        (.jump Jx4 (.var gl3, (.var tk', ())))))) .nil) fun (Jek, ()) =>
+        (.jump Jx4 (.var gl3, (.var tk', ()))))
+      (.jump Jx4 (.var gl3, (.var tk', ()))))) .nil) fun (Jek, ()) =>
   .jnz (.var sat) (.jump Jek ()) (
-    .jnz (.var has_false) (.jump Jek ()) (
-      egCmp32 .eq (.var usz) (.imm (3 : BitVec 32)) fun c3 => .jnz (.var c3) (
-        egL2 (.add i64) (.var gl3) (.imm (12 : BitVec 64)) fun g12 =>
-        egCmp64 .ule (.var g12) (.var g_cap) fun cg3 => .jnz (.var cg3) (
-          egL1 (.sext 32 64) (.imm (0 : BitVec 32)) fun z0 =>
-          egLd32Idx base z0 fun l0 =>
-          egL1 (.zext 32 64) (.var l0) fun l0_64 =>
-          egL1 (.sext 32 64) (.imm (1 : BitVec 32)) fun z1 =>
-          egLd32Idx base z1 fun l1 =>
-          egL1 (.zext 32 64) (.var l1) fun l1_64 =>
-          egL1 (.sext 32 64) (.imm (32 : BitVec 32)) fun s32 =>
-          egL2 (.shl i64) (.var l1_64) (.var s32) fun l1sh =>
-          egL2 (.or i64) (.var l0_64) (.var l1sh) fun ab =>
-          egL1 (.sext 32 64) (.imm (2 : BitVec 32)) fun z2 =>
-          egLd32Idx base z2 fun l2 =>
-          egL1 (.sext 32 64) (.imm (32 : BitVec 32)) fun s32' =>
-          egL2 (.shl i64) (.var g_cap) (.var s32') fun gcsh =>
-          egL2 (.or i64) (.var gl3) (.var gcsh) fun gcap_p =>
-          .call (as := [i64, i64, i32, i64, i64, i64]) (bs := [i64])
-            "kissat_congruence_try_xor_ite"
-            (.var hp, (.var ab, (.var l2, (.var gcap_p, (.var ht_off,
-              (.var ht_sz, ())))))) fun (ret, ()) =>
-          egL2 (.add i64) (.var tk') (.imm (4 : BitVec 64)) fun tk4 =>
-          .jump Jcond (.var ret, (.var tk4, ())))
-        (.jump Jek ()))
-      (.jump Jek ())))
+    egCmp32 .eq (.var usz) (.imm (3 : BitVec 32)) fun c3 => .jnz (.var c3) (
+      egL2 (.add i64) (.var gl3) (.imm (12 : BitVec 64)) fun g12 =>
+      egCmp64 .ule (.var g12) (.var g_cap) fun cg3 => .jnz (.var cg3) (
+        egL1 (.sext 32 64) (.imm (0 : BitVec 32)) fun z0 =>
+        egLd32Idx base z0 fun l0 =>
+        egL1 (.zext 32 64) (.var l0) fun l0_64 =>
+        egL1 (.sext 32 64) (.imm (1 : BitVec 32)) fun z1 =>
+        egLd32Idx base z1 fun l1 =>
+        egL1 (.zext 32 64) (.var l1) fun l1_64 =>
+        egL1 (.sext 32 64) (.imm (32 : BitVec 32)) fun s32 =>
+        egL2 (.shl i64) (.var l1_64) (.var s32) fun l1sh =>
+        egL2 (.or i64) (.var l0_64) (.var l1sh) fun ab =>
+        egL1 (.sext 32 64) (.imm (2 : BitVec 32)) fun z2 =>
+        egLd32Idx base z2 fun l2 =>
+        egL1 (.sext 32 64) (.imm (32 : BitVec 32)) fun s32' =>
+        egL2 (.shl i64) (.var g_cap) (.var s32') fun gcsh =>
+        egL2 (.or i64) (.var gl3) (.var gcsh) fun gcap_p =>
+        .call (as := [i64, i64, i32, i64, i64, i64]) (bs := [i64])
+          "kissat_congruence_try_xor_ite"
+          (.var hp, (.var ab, (.var l2, (.var gcap_p, (.var ht_off,
+            (.var ht_sz, ())))))) fun (ret, ()) =>
+        egL2 (.add i64) (.var tk') (.imm (4 : BitVec 64)) fun tk4 =>
+        .jump Jcond (.var ret, (.var tk4, ())))
+      (.jump Jek ()))
+    (.jump Jek ()))
 
 public theorem eg_pass3_narrow_wp {Γ : Env}
     (hTryXorIte : Γ.Has "kissat_congruence_try_xor_ite" congTryXorIteSpec)
     (hExtractXorK : Γ.Has "kissat_congruence_extract_xor_k" congExtractXorKSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     {hp rsz g_start g_cap ht_sz gl3 tk' : BitVec 64}
-    {usz neg_p : BitVec 32} {sat has_false : Bool}
+    {usz neg_p : BitVec 32} {sat : Bool}
     {R : Mem 64 → Prop} {mp : Mem 64} {Q : Post [i64]} {X : XPost} {J3s : Cont [i64, i64]}
     (inv : EgInv F0 F_cur h vs)
-    (hdone : sat = false → has_false = false → usz.toNat ≤ 5 →
+    (hdone : sat = false → usz.toNat ≤ 5 →
       egNegPBit vs.work_stk2 usz neg_p ∧ egCollectDone F_cur h.cur_vars.toNat usz vs.work_stk2)
     (hgl_lo : g_start.toNat ≤ gl3.toNat) (hgl_hi : gl3.toNat ≤ g_cap.toNat)
     (hgcap : g_cap.toNat ≤ h.scratch_cap.toNat)
@@ -416,7 +407,7 @@ public theorem eg_pass3_narrow_wp {Γ : Env}
       (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vs'' ⋆ R) m'' →
       J3s (gl'', (tk'', ())) m'') :
     wp Γ Q X (egPass3NarrowExpr hp h.work_stk2 g_cap g_cap ht_sz gl3 tk'
-      usz neg_p sat has_false J3s) mp := by
+      usz neg_p sat J3s) mp := by
   have hmx := inv.bounds.max_vars_lt; have hsc := inv.caps.scratch_cap_lt
   unfold dimacsBound at hmx hsc
   have hcv_le := inv.bounds.cur_vars_le
@@ -458,13 +449,11 @@ public theorem eg_pass3_narrow_wp {Γ : Env}
     sym =>
       fsteps_nogrp
       · ftactic => exact hjx4_same
-      · ftactic => exact hjx4_same
       · ftactic =>
           have hsat_f : sat = false := by assumption
-          have hhf_f : has_false = false := by assumption
           have hu4 : 4 ≤ usz.toNat := by bv_omega
           have hu5 : usz.toNat ≤ 5 := by bv_omega
-          obtain ⟨hneg, _, hucv, hlt_u, _, hent_u⟩ := hdone hsat_f hhf_f hu5
+          obtain ⟨hneg, _, hucv, hlt_u, _, hent_u⟩ := hdone hsat_f hu5
           dsimp only
           refine eg_call_extractXorK hExtractXorK (maxA := congAndArityMax)
             (by unfold congAndArityMax; decide) (Nat.le_refl _) inv hu4 hu5 hucv hgl_hi
@@ -490,13 +479,11 @@ public theorem eg_pass3_narrow_wp {Γ : Env}
     sym =>
       fsteps_nogrp
       · ftactic => exact rfl
-      · ftactic => exact rfl
       · ftactic =>
           have hsat_f : sat = false := by assumption
-          have hhf_f : has_false = false := by assumption
           have hu3_eq : usz.toNat = 3 := by bv_omega
           have hgl12 : gl3.toNat + 12 ≤ g_cap.toNat := by bv_omega
-          obtain ⟨_, _, hucv, hlt_u, hdiff_u, hent_u⟩ := hdone hsat_f hhf_f (by omega)
+          obtain ⟨_, _, hucv, hlt_u, hdiff_u, hent_u⟩ := hdone hsat_f (by omega)
           have hcv3 : 3 ≤ h.cur_vars.toNat := by omega
           have h0_lt : 0 < vs.work_stk2.length := by rw [hws2l]; omega
           have h1_lt : 1 < vs.work_stk2.length := by rw [hws2l]; omega
@@ -603,8 +590,8 @@ private def egPass3Inv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
           egCmp32 .eq (.var hmv) (.imm (0 : BitVec 32)) fun ch => .jnz (.var ch) (
             egCmp32 .uge (.var sz) (.imm (3 : BitVec 32)) fun cs => .jnz (.var cs) (
               egPass3CollectExpr ar base vals cv p sz
-                fun (usz, (neg_p, (sat, (has_false, (_kk, ()))))) =>
-              egPass3NarrowExpr hp base g_cap g_cap ht_sz gl tk1 usz neg_p sat has_false J3s)
+                fun (usz, (neg_p, (sat, (_kk, ())))) =>
+              egPass3NarrowExpr hp base g_cap g_cap ht_sz gl tk1 usz neg_p sat J3s)
             (.jump J3s (.var gl, (.var tk1, ()))))
           (.jump J3s (.var gl, (.var tk1, ()))))
         (.ret (.var gl, ()))) (.ret (.var gl, ()))) (.ret (.var gl, ()))) .nil) fun (L3, ()) =>
@@ -742,7 +729,7 @@ public theorem eg_pass3_wp {Γ : Env}
                         eg_list_getElem_congr h4_p2 hp32_4_arr hp32_arr
                       refine eg_pass3_collect_wp invp hp3_ref hng
                         (by rw [hsz_get]; exact hsz_eq) (by rw [hsz_get]; exact hbd_sz) hm_nx_c
-                        fun usz neg_p sat has_false _kk ws2 m_b hws2_l hnsat hmb => ?_
+                        fun usz neg_p sat _kk ws2 m_b hws2_l hnsat hmb => ?_
                       let vsb := vp.set .work_stk2 ws2
                       have hinvb : EgInv F0 F_cur h vsb := egInv_with_ws2 invp hws2_l
                       have hht_b : CongClHtInv h vsb g_cap.toNat ht_sz.toNat := fun h64 => hht_p h64

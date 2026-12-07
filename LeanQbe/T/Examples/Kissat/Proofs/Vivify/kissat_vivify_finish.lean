@@ -552,163 +552,26 @@ public theorem fin_sub_branch_wp {Γ : Env}
               · ftactic => rfl
     · ftactic => exact hback
 
-/-! ## 5. Shrinkability Scan (Read-Only) -/
+/-! ## 5. Shrinkability Check (Pure) -/
 
-private abbrev finShrinkArrs : List ArrayFieldTag := [.tmp_lits, .values, .mark, .reason]
-
-private theorem fin_shrink_sub (h : FullHdr) (vs : ArrVals) :
-    ArrSet h finShrinkArrs vs =
-      (array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i8) h.values vs.values ⋆
-       array (t := i8) h.mark vs.mark ⋆ array (t := i32) h.reason vs.reason) := by
-  simp only [finShrinkArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
-
-public abbrev finShrinkableExpr (hp : Val i64) (nsz olen : Val i32) (has_ded confl : Val .bool)
+public abbrev finShrinkableExpr (nsz olen : Val i32) (has_ded : Val .bool)
     (Jout : Cont [.bool]) : Expr Val Cont [i64] :=
   Expr.jnz (Arg.var has_ded)
     (dfv (OpCode.cmp .ult i32 .bool (by decide)) (Arg.var olen, Arg.var nsz, ()) fun p15 =>
-     Expr.jnz (Arg.var p15.fst)
-       (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 136, ()) fun p16 =>
-        Expr.load i64 (Arg.var p16.fst) fun ld =>
-        dfv (OpCode.add i64) (Arg.var hp, Arg.imm 64, ()) fun p17 =>
-        Expr.load i64 (Arg.var p17.fst) fun ld5 =>
-        dfv (OpCode.add i64) (Arg.var hp, Arg.imm 72, ()) fun p18 =>
-        Expr.load i64 (Arg.var p18.fst) fun ld6 =>
-        dfv (OpCode.add i64) (Arg.var hp, Arg.imm 88, ()) fun p19 =>
-        Expr.load i64 (Arg.var p19.fst) fun ld7 =>
-        Expr.group (sig := [[.bool, i32, i32]]) (fun _ => Blocks.cons (fun p =>
-          Expr.jump Jout (Arg.var p.fst, ())) Blocks.nil) fun Jbrk =>
-        Expr.group (sig := [[i32, i32]]) (fun Jlp => Blocks.cons (fun p20 =>
-          dfv (OpCode.cmp .ult i32 .bool (by decide))
-            (Arg.var p20.snd.fst, Arg.var nsz, ()) fun p21 =>
-          Expr.jnz (Arg.var p21.fst)
-            (dfv (OpCode.zext 32 64) (Arg.var p20.snd.fst, ()) fun p22 =>
-             dfv (OpCode.mul i64) (Arg.var p22.fst, Arg.imm 4, ()) fun p23 =>
-             dfv (OpCode.add i64) (Arg.var ld, Arg.var p23.fst, ()) fun p24 =>
-             Expr.load i32 (Arg.var p24.fst) fun sl =>
-             dfv (OpCode.zext 32 64) (Arg.var sl, ()) fun p25 =>
-             dfv (OpCode.add i64) (Arg.var ld5, Arg.var p25.fst, ()) fun p26 =>
-             Expr.load i8 (Arg.var p26.fst) fun sv =>
-             dfv (OpCode.trunc 32 8) (Arg.imm 0, ()) fun p27 =>
-             dfv (OpCode.sext 8 32) (Arg.var sv, ()) fun p28 =>
-             dfv (OpCode.sext 8 32) (Arg.var p27.fst, ()) fun p29 =>
-             dfv (OpCode.cmp .eq i32 .bool (by decide))
-               (Arg.var p28.fst, Arg.var p29.fst, ()) fun p30 =>
-             Expr.jnz (Arg.var p30.fst)
-               (Expr.jump Jbrk.fst (Arg.imm true, Arg.var p20.fst, Arg.var p20.snd.fst, ()))
-               (Expr.group (sig := [[.bool, i32]]) (fun _ => Blocks.cons (fun p =>
-                  dfv (OpCode.add i32) (Arg.var p20.snd.fst, Arg.imm 1, ()) fun p31 =>
-                  Expr.jump Jlp.fst (Arg.var p.snd.fst, Arg.var p31.fst, ())) Blocks.nil) fun Jc =>
-                dfv (OpCode.trunc 32 8) (Arg.imm 0, ()) fun p31 =>
-                dfv (OpCode.sext 8 32) (Arg.var sv, ()) fun p32 =>
-                dfv (OpCode.sext 8 32) (Arg.var p31.fst, ()) fun p33 =>
-                dfv (OpCode.cmp .sgt i32 .bool (by decide))
-                  (Arg.var p32.fst, Arg.var p33.fst, ()) fun p34 =>
-                Expr.jnz (Arg.var p34.fst)
-                  (Expr.jnz (Arg.var confl)
-                     (Expr.jump Jbrk.fst
-                       (Arg.imm true, Arg.var p20.fst, Arg.var p20.snd.fst, ()))
-                     (dfv (OpCode.cmp .ugt i32 .bool (by decide))
-                        (Arg.var p20.fst, Arg.imm 0, ()) fun p =>
-                      Expr.jnz (Arg.var p.fst)
-                        (Expr.jump Jbrk.fst
-                          (Arg.imm true, Arg.var p20.fst, Arg.var p20.snd.fst, ()))
-                        (dfv (OpCode.add i32) (Arg.var p20.fst, Arg.imm 1, ()) fun p =>
-                         Expr.jump Jc.fst (Arg.imm false, Arg.var p.fst, ()))))
-                  (dfv (OpCode.lshr i32) (Arg.var sl, Arg.imm 1, ()) fun p =>
-                   dfv (OpCode.zext 32 64) (Arg.var p.fst, ()) fun p35 =>
-                   dfv (OpCode.add i64) (Arg.var ld6, Arg.var p35.fst, ()) fun p36 =>
-                   Expr.load i8 (Arg.var p36.fst) fun mv =>
-                   dfv (OpCode.trunc 32 8) (Arg.imm 0, ()) fun p37 =>
-                   dfv (OpCode.zext 8 32) (Arg.var mv, ()) fun p38 =>
-                   dfv (OpCode.zext 8 32) (Arg.var p37.fst, ()) fun p39 =>
-                   dfv (OpCode.cmp .eq i32 .bool (by decide))
-                     (Arg.var p38.fst, Arg.var p39.fst, ()) fun p40 =>
-                   Expr.jnz (Arg.var p40.fst)
-                     (Expr.jump Jbrk.fst
-                       (Arg.imm true, Arg.var p20.fst, Arg.var p20.snd.fst, ()))
-                     (dfv (OpCode.zext 32 64) (Arg.var p.fst, ()) fun p =>
-                      dfv (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p =>
-                      dfv (OpCode.add i64) (Arg.var ld7, Arg.var p.fst, ()) fun p =>
-                      Expr.load i32 (Arg.var p.fst) fun rv =>
-                      dfv (OpCode.cmp .ne i32 .bool (by decide))
-                        (Arg.var rv, Arg.imm 4294967295, ()) fun p =>
-                      Expr.jnz (Arg.var p.fst)
-                        (Expr.jump Jbrk.fst
-                          (Arg.imm true, Arg.var p20.fst, Arg.var p20.snd.fst, ()))
-                        (Expr.jump Jc.fst (Arg.imm false, Arg.var p20.fst, ()))))))
-            (Expr.jump Jbrk.fst (Arg.imm false, Arg.var p20.fst, Arg.var p20.snd.fst, ())))
-          Blocks.nil) fun Jlp =>
-        Expr.jump Jlp.fst (Arg.imm 0, Arg.imm 0, ()))
+     Expr.jnz (Arg.var p15.fst) (Expr.jump Jout (Arg.imm true, ()))
        (Expr.jump Jout (Arg.imm false, ())))
     (Expr.jump Jout (Arg.imm false, ()))
 
 public theorem fin_shrinkable_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp : BitVec 64} {h0 h1 : FullHdr} {vs0 vs1 : ArrVals} {e0 e1 : List (BitVec 64)}
-    {R : Mem 64 → Prop} {nsz olen : Val i32} {has_ded confl : Val .bool} {m1 : Mem 64}
+    {nsz olen : Val i32} {has_ded : Val .bool} {m1 : Mem 64}
     {Jout : Cont [.bool]}
-    (r1 : VivRel F0 F_cur hp h0 vs0 e0 h1 vs1 e1)
-    (hsz1 : nsz.toNat ≤ h1.max_vars.toNat)
-    (htmp_lt : ∀ k < nsz.toNat, (vs1.tmp_lits[k]?.getD 0#32).toNat < 2 * h1.cur_vars.toNat)
-    (hm1 : finMem hp h1 vs1 e1 R m1)
     (hJout : ∀ (shr : Bool), (shr = true → has_ded = true ∧ olen.toNat < nsz.toNat) →
       Jout (shr, ()) m1) :
-    wp Γ Q X (finShrinkableExpr hp nsz olen has_ded confl Jout) m1 := by
-  have hdb := r1.bounds
-  have hmv := hdb.max_vars_lt; unfold dimacsBound at hmv
-  have hcv := hdb.cur_vars_le
-  have htl : vs1.tmp_lits.length = h1.max_vars.toNat := r1.lens .tmp_lits (by decide)
-  have hvl : vs1.values.length = 2 * h1.max_vars.toNat := r1.lens .values (by decide)
-  have hml : vs1.mark.length = h1.max_vars.toNat := r1.lens .mark (by decide)
-  have hrl : vs1.reason.length = h1.max_vars.toNat := r1.lens .reason (by decide)
-  have hm_c := viv_carve_x (sub := finShrinkArrs) (by decide) vivFullArrs_nodup (by decide) hm1
-  rw [fin_shrink_sub] at hm_c
-  clear hm1
+    wp Γ Q X (finShrinkableExpr nsz olen has_ded Jout) m1 := by
   dsimp only [finShrinkableExpr, dfv]
   sym =>
     fsteps_nogrp
-    · ftactic =>
-        have hhd : has_ded = true := by assumption
-        have hol : olen.toNat < nsz.toNat := by assumption
-        refine wp_join_group (ts := [.bool, i32, i32]) (fun (_, _, _, ()) m' => m' = m1) ?_ ?_
-        · intro _ (shr, _, _, ()) m' hm'
-          subst m'; rw [Blocks.get_here]; exact hJout shr (fun _ => ⟨hhd, hol⟩)
-        · intro _ hJbrk
-          refine wp_loop_inv (ts := [i32, i32])
-            (fun (_, si, ()) ml => si.toNat ≤ nsz.toNat ∧ ml = m1)
-            (fun (_, si, ()) _ => nsz.toNat - si.toNat)
-            (fun _ hLp => hLp (0#32, 0#32, ()) m1 ⟨Nat.zero_le _, rfl⟩)
-            (fun _ (ci, si, ()) ml ⟨hsi_le, hml_eq⟩ hrec => ?_)
-          subst ml
-          rw [Blocks.get_here]; dsimp only
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hsi_lt : si.toNat < nsz.toNat := by assumption
-                have hsi_t : si.toNat < vs1.tmp_lits.length := by omega
-                have hsl_lt : (vs1.tmp_lits[si.toNat]'hsi_t).toNat < 2 * h1.cur_vars.toNat := by
-                  have h := htmp_lt si.toNat hsi_lt
-                  rwa [List.getElem?_eq_getElem hsi_t, Option.getD_some] at h
-                have hsl_v : (vs1.tmp_lits[si.toNat]'hsi_t).toNat < vs1.values.length := by omega
-                have hvar_m : (vs1.tmp_lits[si.toNat]'hsi_t).toNat / 2 < vs1.mark.length := by omega
-                have hvar_r :
-                    (vs1.tmp_lits[si.toNat]'hsi_t).toNat / 2 < vs1.reason.length := by omega
-                sym =>
-                  fsteps_nogrp
-                  · ftactic => rfl
-                  · ftactic =>
-                      refine wp_join_group (ts := [.bool, i32]) (fun (_, _, ()) mc => mc = m1) ?_ ?_
-                      · intro _ (_, ci', ()) mc hmc
-                        subst mc; rw [Blocks.get_here]; dsimp only
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic => bv_omega
-                          · ftactic => exact ⟨by bv_omega, rfl⟩
-                      · intro _ hJc
-                        sym =>
-                          fsteps_nogrp
-                          all_goals ftactic => rfl
-            · ftactic => rfl
+    · ftactic => intro _; exact ⟨by assumption, by assumption⟩
     · ftactic => intro h; cases h
     · ftactic => intro h; cases h
 
@@ -909,7 +772,7 @@ public abbrev finNonsubBranchExpr (hp level_after : Val i64) (cref sz olen impli
             (Expr.jnz (Arg.var is_red) (Expr.jump J21.fst ()) (Expr.jump J22.fst ()))
             (Expr.jump J22.fst ()))
          (Expr.jump J20.fst ()))) Blocks.nil) fun Jshr =>
-  finShrinkableExpr hp sz olen has_ded confl Jshr.fst
+  finShrinkableExpr sz olen has_ded Jshr.fst
 
 public theorem fin_nonsub_branch_wp {Γ : Env}
     (hMark : Γ.Has "kissat_vivify_mark_garbage" vivMarkGarbSpec)
@@ -929,7 +792,7 @@ public theorem fin_nonsub_branch_wp {Γ : Env}
     (hng1 : arenaClauseGarb vs1.arena cref.toNat = false)
     (hsize1 : sz.toNat ≤ arenaClauseSize vs1.arena cref.toNat)
     (hsz1 : sz.toNat ≤ h1.max_vars.toNat)
-    (htmp_lt : ∀ k < sz.toNat, (vs1.tmp_lits[k]?.getD 0#32).toNat < 2 * h1.cur_vars.toNat)
+    (_htmp_lt : ∀ k < sz.toNat, (vs1.tmp_lits[k]?.getD 0#32).toNat < 2 * h1.cur_vars.toNat)
     (hnd_tmp : ((vs1.tmp_lits.take sz.toNat).map fun x => x.toNat / 2).Nodup)
     (htmp_sub : ∀ l ∈ (vs1.tmp_lits.take sz.toNat).map BitVec.toNat,
       l ∈ arenaClauseLits vs1.arena cref.toNat)
@@ -955,7 +818,7 @@ public theorem fin_nonsub_branch_wp {Γ : Env}
   refine wp_join_group (ts := [.bool])
     (fun (shr, ()) m' => (shr = true → has_ded = true ∧ olen.toNat < sz.toNat) ∧ m' = m1)
     (fun _ (shr, ()) m' ⟨hshr, hm'⟩ => ?_)
-    (fun _ hJshr => fin_shrinkable_wp r1 hsz1 htmp_lt hm1 fun shr hs =>
+    (fun _ hJshr => fin_shrinkable_wp fun shr hs =>
       hJshr (shr, ()) m1 ⟨hs, rfl⟩)
   subst m'
   rw [Blocks.get_here]; dsimp only

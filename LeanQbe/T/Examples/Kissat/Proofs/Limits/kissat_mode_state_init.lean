@@ -10,10 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Proof of `kissat_mode_state_init` (`Proofs.Limits.kissat_mode_state_init`)
@@ -26,7 +23,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Limits
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Limits
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Limits
@@ -50,7 +47,9 @@ macro_rules
   | `(tactic| call_set64 $hSet:ident $h:ident $Fr:ident $R:ident $hInv:ident $hpre:ident
       $hok:ident) =>
     `(tactic|
-      (c0_hcall $hSet
+      (refine wp_call_of_spec _ _ ?_
+       dsimp only [LeanQbe.T.vals, Arg.val]
+       apply $hSet
        refine ⟨$h, _, $Fr, $R, $hInv, ($hok).1, by rw [sep_assoc]; assumption, ?_⟩
        intro m_n gu_n hm_n
        rw [sep_assoc] at hm_n
@@ -81,7 +80,9 @@ public theorem kissat_mode_state_init_wp_framed
   sym =>
     fsteps_nogrp
     ftactic => (
-      c0_hcall hGet64
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hGet64
       refine ⟨h, gu, Fr, R, hInv, hlen, by rw [sep_assoc]; exact hm, ?_⟩
       sym =>
         fsteps_nogrp
@@ -92,7 +93,9 @@ public theorem kissat_mode_state_init_wp_framed
               simpa [guMagicIdx, searchMagic] using (by assumption : _)
             exact hQ gu m (guPrefixPres_refl gu) ⟨hlen, hmag⟩ hm)
         · ftactic => (
-            c0_hcall hSet64
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [LeanQbe.T.vals, Arg.val]
+            apply hSet64
             refine ⟨h, gu, Fr, R, hInv, hlen, by rw [sep_assoc]; exact hm, ?_⟩
             intro m1 gu1 hm1
             rw [sep_assoc] at hm1

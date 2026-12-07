@@ -197,7 +197,9 @@ def armOpIns {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empt
   | _, _, .sdiv n, (pa, pb, ()), (.gpr (.reg d), ()) => armDivRemOpIns .sdiv n pa pb d
   | _, _, .sdiv0 n, (pa, pb, ()), (.gpr (.reg d), ()) => armDivRemOpIns .sdiv n pa pb d
   | _, _, .urem n, (pa, pb, ()), (.gpr (.reg d), ()) => armDivRemOpIns .urem n pa pb d
+  | _, _, .urem0 n, (pa, pb, ()), (.gpr (.reg d), ()) => armDivRemOpIns .urem n pa pb d
   | _, _, .srem n, (pa, pb, ()), (.gpr (.reg d), ()) => armDivRemOpIns .srem n pa pb d
+  | _, _, .srem0 n, (pa, pb, ()), (.gpr (.reg d), ()) => armDivRemOpIns .srem n pa pb d
   | _, _, .bswap (.bits n), (pa, ()), (.gpr (.reg d), ()) => do
     if ![16, 32, 64].contains n then none
     else
@@ -267,7 +269,8 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
   | _, _, .not (.bits n) | _, _, .shl (.bits n) | _, _, .lshr (.bits n) | _, _, .ashr (.bits n)
   | _, _, .rotl (.bits n) | _, _, .rotr (.bits n) | _, _, .ofBool n
   | _, _, .udiv n | _, _, .sdiv n | _, _, .urem n | _, _, .srem n
-  | _, _, .udiv0 n | _, _, .sdiv0 n | _, _, .cmp _ (.bits n) _ _
+  | _, _, .udiv0 n | _, _, .sdiv0 n | _, _, .urem0 n | _, _, .srem0 n
+  | _, _, .cmp _ (.bits n) _ _
   | _, _, .select (.bits n) => [8, 16, 32, 64].contains n
   | _, _, .copy .bool | _, _, .and .bool | _, _, .or .bool
   | _, _, .xor .bool | _, _, .not .bool => true
@@ -667,6 +670,26 @@ non-scratch scalar ops (`OPT-7b`). -/
     (vh : VariantHint) : Option (List Directive × FlagMask × List (Reg × BitVec 64)) :=
   (armOpAddrScr scr none code pas dsts vh).map fun (c, cl, s, _) => (c, cl, s)
 
+/-- Lower `rd := ra ± rn * rm` at width `32` or `64` via single-instruction `MADD`/`MSUB`
+(`Instr` builder). -/
+@[expose] def armMulAddIns (w : Nat) (isSub : Bool) (rn rm ra rd : Reg) :
+    Option (List Instr × FlagMask) :=
+  if !(w == 32 || w == 64) then none
+  else
+    match rn, rm, ra, rd with
+    | .reg n, .reg m, .reg a, .reg d =>
+      let rw := armWidthOf w
+      let ins := if isSub
+        then armIselInsI (.MSUB (zr d rw) (zr n rw) (zr m rw) (zr a rw))
+        else armIselInsI (.MADD (zr d rw) (zr n rw) (zr m rw) (zr a rw))
+      some ([ins], maskNone)
+    | _, _, _, _ => none
+
+/-- Lower `rd := ra ± rn * rm` at width `32` or `64` into clean AArch64 directives. -/
+@[expose] def armMulAdd (w : Nat) (isSub : Bool) (rn rm ra rd : Reg) :
+    Option (List Directive × FlagMask) :=
+  emitCleanPair (armMulAddIns w isSub rn rm ra rd)
+
 /-- AArch64 `GprIsa` instance over `LeanQbe.T.Arm64.Base`. -/
 @[expose, reducible] def armGpr : GprIsa Reg Empty ArmCond Directive where
   condReads := armCondReads
@@ -728,6 +751,8 @@ non-scratch scalar ops (`OPT-7b`). -/
   ccmp? := some armCcmp
   selectNeg? := some armSelectNeg
   zeroUpper32SelectNeg := true
+  mulAdd? := some armMulAdd
+  zeroUpper32MulAdd := true
   storeAddrScr? := some armStoreAddrScr
   storeZextIdxAddrScr? := some armStoreZextIdxAddrScr
   loadAddrScr? := some armLoadAddrScr

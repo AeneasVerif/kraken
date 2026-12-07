@@ -77,15 +77,9 @@ private theorem shard30_eval :
 `109,840` IR steps across 29 checkpointed shards, Tier-1 Kitten timeout → Tier-2 Kissat UNSAT). -/
 theorem cecTier2_run :
     USlabRun cecRawMod "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64]
-      cecTier2UArgs cecTier2InitSlab [20] cecTier2OutSlab := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [shard29Memo]) (fnId := 555)
-    ?_ (by t_kernel_rfl) rfl shard30_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he
-  rw [show cecSigs[shard29Memo.fnId]? = some ("cec_cone_refute", [i64, i32, i32, i32, i64],
-    [.bool]) by t_kernel_rfl] at hsig
-  cases hsig; exact shard29_run
+      cecTier2UArgs cecTier2InitSlab [20] cecTier2OutSlab :=
+  USlabRun.of_interpUMemo_singleton cecTier2UTbl_compiles (e := shard29Memo)
+    (by t_kernel_rfl) shard29_run (fnId := 555) (by t_kernel_rfl) rfl shard30_eval
 
 /-- Tier-1 Kitten timeout sub-call witness: `cec_cone_refute_kitten` executes on `xor6` at
 `tick_lim = 1` and returns `false` (`[0]`). -/
@@ -107,25 +101,6 @@ theorem cecTier2_kissat_refute_run :
     USlabRun cecRawMod "cec_cone_refute_kissat" [i64, i32, i32, i32, i32] [.bool]
       shard28Args shard28In [1] shard28Out :=
   shard28_run
-
-/-- Erase one function entry from a depth-`d` 8-way `UTbl` (for negative fallback checks). -/
-@[expose] def utblErase : Nat → UTbl → Nat → UTbl
-  | _, .empty, _ => .empty
-  | 0, _, _ => .empty
-  | d + 1, .node c0 c1 c2 c3 c4 c5 c6 c7, idx =>
-    let shift := 8 ^ d
-    let branch := idx / shift
-    let rem := idx % shift
-    match branch with
-    | 0 => .node (utblErase d c0 rem) c1 c2 c3 c4 c5 c6 c7
-    | 1 => .node c0 (utblErase d c1 rem) c2 c3 c4 c5 c6 c7
-    | 2 => .node c0 c1 (utblErase d c2 rem) c3 c4 c5 c6 c7
-    | 3 => .node c0 c1 c2 (utblErase d c3 rem) c4 c5 c6 c7
-    | 4 => .node c0 c1 c2 c3 (utblErase d c4 rem) c5 c6 c7
-    | 5 => .node c0 c1 c2 c3 c4 (utblErase d c5 rem) c6 c7
-    | 6 => .node c0 c1 c2 c3 c4 c5 (utblErase d c6 rem) c7
-    | _ => .node c0 c1 c2 c3 c4 c5 c6 (utblErase d c7 rem)
-  | _ + 1, .leaf _, _ => .empty
 
 /-- Negative witness: after `cec_cone_refute_kitten` times out (`shard1Memo`), removing
 `cec_cone_refute_kissat` (fn `535`) from `cecTier2UTbl` causes `cec_cone_refute` to fail
@@ -376,15 +351,14 @@ theorem cecPlanMod_moduleOk_uSlabRunEnv {Γ₀ : Env} (hM : ModuleOk Γ₀ cecRa
     change (kissatModule.fns.map Fn.name ++ [].map Extern.name).Nodup
     rw [List.map_nil, List.append_nil]
     exact (List.nodup_append.mp h1).1
-  have hOkK : ModuleOk (uSlabRunEnv cecRawMod) kissatModule := by
-    refine ⟨hndK, fun pre fn post hsp => ?_⟩
-    have hsp' : cecRawMod.fns = pre ++ fn :: (post ++ bbCoreFns ++ cecCoreFns) := by
-      change (kissatModule.fns ++ bbCoreFns) ++ cecCoreFns = _
-      rw [hsp]
-      simp only [List.append_assoc, List.cons_append]
-    have h0 := hM.fnsOk pre fn (post ++ bbCoreFns ++ cecCoreFns) hsp'
-    exact ⟨h0.1, h0.2.1, fun xs m Q X hu =>
-      hwpRaw fn (hsp' ▸ List.mem_append_right _ List.mem_cons_self) xs m Q X hu⟩
+  have hOkK : ModuleOk (uSlabRunEnv cecRawMod) kissatModule :=
+    ModuleOk.of_subMod_uSlabRunEnv hndRaw
+      ⟨hndK, fun pre fn post hsp =>
+        have hsp' : cecRawMod.fns = pre ++ fn :: (post ++ bbCoreFns ++ cecCoreFns) := by
+          change (kissatModule.fns ++ bbCoreFns) ++ cecCoreFns = _
+          rw [hsp]; simp only [List.append_assoc, List.cons_append]
+        hM.fnsOk pre fn (post ++ bbCoreFns ++ cecCoreFns) hsp'⟩
+      (fun _ hfn => List.mem_append_left _ (List.mem_append_left _ hfn))
   have hOkKInl : ModuleOk (uSlabRunEnv cecRawMod) (kissatModule.inlinePlan plan) :=
     Module.inlinePlan_ok plan hOkK
   have hOkB : ModuleOk (uSlabRunEnv cecRawMod) bbCoreModule :=

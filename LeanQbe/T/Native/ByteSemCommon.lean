@@ -19,34 +19,6 @@ open Kraken LeanQbe.T
 
 /-! ## 1. Pure Address, List, & Inert-Directive Helpers -/
 
-public theorem int64_add_ofNat_zero (x : Int64) : x + Int64.ofNat 0 = x := by
-  apply Int64.toBitVec_inj.mp
-  simp
-
-public theorem mem_takeWhile_pred {α : Type _} (p : α → Bool) {xs : List α} {x : α}
-    (hx : x ∈ xs.takeWhile p) : p x = true ∧ x ∈ xs := by
-  induction xs with
-  | nil => cases hx
-  | cons y ys ih =>
-    simp only [List.takeWhile_cons] at hx
-    cases hp : p y <;> rw [hp] at hx
-    · simp at hx
-    · simp only [↓reduceIte, List.mem_cons] at hx
-      rcases hx with rfl | hx
-      · exact ⟨hp, List.mem_cons_self⟩
-      · obtain ⟨hpx, hmem⟩ := ih hx
-        exact ⟨hpx, List.mem_cons_of_mem _ hmem⟩
-
-public theorem mem_dropWhile_mem {α : Type _} (p : α → Bool) {xs : List α} {x : α}
-    (hx : x ∈ xs.dropWhile p) : x ∈ xs := by
-  induction xs with
-  | nil => cases hx
-  | cons y ys ih =>
-    simp only [List.dropWhile_cons] at hx
-    cases hp : p y <;> rw [hp] at hx
-    · exact hx
-    · exact List.mem_cons_of_mem _ (ih hx)
-
 public theorem eventually_host_pc_eq_of_step_done {S Addr : Type} {Eff : Type _}
     {step1 : S → (S → Prop) → Prop} {stepDone : S → Eff} {doneEff : S → Eff}
     {effAll : Eff → (S → Prop) → Prop} {pc : S → Addr} {ra : Addr}

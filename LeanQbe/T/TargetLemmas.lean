@@ -141,6 +141,19 @@ theorem PArgHolds.frame {cr : C → FlagMask} {s s' : M.MData}
   | flag c => dsimp only [PArgHolds] at hh ⊢; rwa [hfr.2.2 c (hf c rfl rfl)]
   | imm _ => exact hh
 
+theorem PArgHoldsZ.frame {isZ : R → Bool} {cr : C → FlagMask} {s s' : M.MData}
+    {gClob : List R} {vClob : List V} {fClob : FlagMask}
+    (hfr : M.Frame cr s s' gClob vClob fClob) {t : Ty} {pa : PArg R V C t} {v : Val t}
+    (hh : M.PArgHoldsZ isZ s t pa v) (hg : ∀ r, pa = .gpr r → r ∉ gClob)
+    (hv : ∀ vr, pa = .vec vr → vr ∉ vClob)
+    (hf : ∀ c (ht : t = .bool), pa = ht ▸ .flag c → FlagMask.disjoint (cr c) fClob = true) :
+    M.PArgHoldsZ isZ s' t pa v := by
+  cases pa with
+  | gpr r => dsimp only [PArgHoldsZ] at hh ⊢; rwa [hfr.1 r (hg r rfl)]
+  | vec vr => dsimp only [PArgHoldsZ] at hh ⊢; rwa [hfr.2.1 vr (hv vr rfl)]
+  | flag c => dsimp only [PArgHoldsZ] at hh ⊢; rwa [hfr.2.2 c (hf c rfl rfl)]
+  | imm _ => exact hh
+
 theorem PDstHolds.frame {cr : C → FlagMask} {s s' : M.MData}
     {gClob : List R} {vClob : List V} {fClob : FlagMask}
     (hfr : M.Frame cr s s' gClob vClob fClob) {t : Ty} {pd : PDst R V C t} {v : Val t}
@@ -369,28 +382,9 @@ theorem ret_spec (ft : FrameTarget M f condReads) : ∀ {h k s ra R post},
     M.Run h k s post :=
   ft.spec.ret_spec
 
-theorem saveRegs_spec (ft : FrameTarget M f condReads) : ∀ {fn h k i rs s G post},
-    f.saveRegs? = some fn → 8 * i + 8 * rs.length ≤ 2 ^ 64 →
-    (∀ r ∈ rs, r ∉ f.scratch) → ft.spOk (M.getGpr s f.sp) →
-    (M.mem s =⋆ region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * i)) (8 * rs.length) ⋆ G) →
-    M.FallsTo condReads h k (fn i rs) f.scratch [] FlagMask.none s
-      (fun s' => M.mem s' =⋆
-        array64 (M.getGpr s f.sp + BitVec.ofNat 64 (8 * i)) (rs.map (M.getGpr s)) ⋆ G)
-      post :=
-  ft.spec.saveRegs_spec
-
-theorem restoreRegs_spec (ft : FrameTarget M f condReads) : ∀ {fn h k i rs s₀ s G post},
-    f.restoreRegs? = some fn →
-    rs.Nodup → (∀ r ∈ rs, r ∈ f.calleeSaved) → ft.spOk (M.getGpr s f.sp) →
-    (M.mem s =⋆
-      array64 (M.getGpr s f.sp + BitVec.ofNat 64 (8 * i)) (rs.map (M.getGpr s₀)) ⋆ G) →
-    M.FallsTo condReads h k (fn i rs) (rs ++ f.scratch) [] FlagMask.none s
-      (fun s' => (∀ r ∈ rs, M.getGpr s' r = M.getGpr s₀ r) ∧ M.mem s' = M.mem s) post :=
-  ft.spec.restoreRegs_spec
-
-theorem pushPrologue_spec (ft : FrameTarget M f condReads) :
+theorem enterFn_spec (ft : FrameTarget M f condReads) :
     ∀ {fn h k nslots saved s ra G post},
-    f.pushPrologue? = some fn →
+    f.enterFn? = some fn →
     ft.raReg s ra → ft.spEntry (M.getGpr s f.sp) →
     saved.Nodup → (∀ r ∈ saved, r ∈ f.calleeSaved) →
     f.frameSize (nslots + saved.length) + f.raBytes ≤ 2 ^ 64 →
@@ -401,27 +395,19 @@ theorem pushPrologue_spec (ft : FrameTarget M f condReads) :
       (fn nslots saved).2 s
       (fun s' => M.getGpr s' f.sp =
           M.getGpr s f.sp - BitVec.ofNat 64 (f.frameSize (nslots + saved.length)) ∧
-        (M.mem s' =⋆ ft.RetAddr (M.getGpr s f.sp) ra ⋆
-          region (M.getGpr s' f.sp) (8 * nslots) ⋆
-          region (M.getGpr s' f.sp + BitVec.ofNat 64 (8 * nslots))
-            (f.frameSize (nslots + saved.length) - 8 * (nslots + saved.length)) ⋆
-          array64 (M.getGpr s f.sp - BitVec.ofNat 64 (8 * saved.length))
-            (saved.reverse.map (M.getGpr s)) ⋆ G)) post :=
-  ft.spec.pushPrologue_spec
+        (M.mem s' =⋆ region (M.getGpr s' f.sp) (8 * nslots) ⋆
+          ft.CsFrame (M.getGpr s f.sp) ra nslots (saved.map (M.getGpr s)) ⋆ G)) post :=
+  ft.spec.enterFn_spec
 
-theorem popEpilogue_spec (ft : FrameTarget M f condReads) :
+theorem leaveFn_spec (ft : FrameTarget M f condReads) :
     ∀ {fn h k nslots saved s₀ s ra G post},
-    f.popEpilogue? = some fn →
+    f.leaveFn? = some fn →
     saved.Nodup → (∀ r ∈ saved, r ∈ f.calleeSaved) →
     ft.spOk (M.getGpr s f.sp) →
     f.frameSize (nslots + saved.length) + f.raBytes ≤ 2 ^ 64 →
-    (M.mem s =⋆
-      ft.RetAddr (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length))) ra ⋆
-      region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * nslots))
-        (f.frameSize (nslots + saved.length) - 8 * (nslots + saved.length)) ⋆
-      array64 (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length)) -
-          BitVec.ofNat 64 (8 * saved.length))
-        (saved.reverse.map (M.getGpr s₀)) ⋆ G) →
+    (M.mem s =⋆ region (M.getGpr s f.sp) (8 * nslots) ⋆
+      ft.CsFrame (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length)))
+        ra nslots (saved.map (M.getGpr s₀)) ⋆ G) →
     M.FallsTo condReads h k (fn nslots saved).1
       (saved ++ (f.sp :: f.raRegs ++ f.scratch)) [] (fn nslots saved).2 s
       (fun s' => M.getGpr s' f.sp =
@@ -431,10 +417,102 @@ theorem popEpilogue_spec (ft : FrameTarget M f condReads) :
         (M.mem s' =⋆
           ft.RetAddr (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length)))
             ra ⋆
-          region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * nslots))
-            (f.frameSize (nslots + saved.length) - 8 * nslots) ⋆ G)) post :=
-  ft.spec.popEpilogue_spec
+          region (M.getGpr s f.sp) (f.frameSize (nslots + saved.length)) ⋆ G)) post :=
+  ft.spec.leaveFn_spec
 
 end FrameTarget
+
+/-! ## 3. Shared BitVec Flag Bridges (`sub` zero, carry/no-borrow, and signed `(N != V)`) -/
+
+private theorem int_add_emod_self (d m : Int) : (d + m) % m = d % m := by
+  rw [Int.add_emod, Int.emod_self, Int.add_zero, Int.emod_emod]
+
+/-- Relates `d.bmod m` negative/overflow XOR to `d < 0` when `-(2 * H) < d < 2 * H` and
+`m = 2 * H` (`H > 0`). Shared by x86-64 `SF != OF` and AArch64 `N != V` subtraction proofs. -/
+theorem bmod_two_pow_slt_iff (m : Nat) (H : Int) (hm : (m : Int) = 2 * H) (hpos : 0 < H)
+    (d : Int) (hd1 : -(2 * H) < d) (hd2 : d < 2 * H) :
+    (decide (d.bmod m < 0) != (d.bmod m != d)) = decide (d < 0) := by
+  have hpow2 : ((m : Int) + 1) / 2 = H := by omega
+  have hbmod : d.bmod m =
+      if d < -H then d + 2 * H else if H ≤ d then d - 2 * H else d := by
+    rw [Int.bmod_def, hpow2, hm]
+    by_cases hlt : d < -H
+    · have hmod : d % (2 * H) = d + 2 * H := by
+        rw [← int_add_emod_self d (2 * H)]
+        exact Int.emod_eq_of_lt (by omega) (by omega)
+      simp only [hlt, ↓reduceIte, hmod]
+      split <;> first | rfl | (exfalso; omega)
+    · by_cases hge : H ≤ d
+      · have hmod : d % (2 * H) = d := Int.emod_eq_of_lt (by omega) (by omega)
+        simp only [hlt, hge, ↓reduceIte, hmod]
+        split <;> first | rfl | (exfalso; omega)
+      · by_cases h0 : 0 ≤ d
+        · have hmod : d % (2 * H) = d := Int.emod_eq_of_lt h0 (by omega)
+          simp only [hlt, hge, ↓reduceIte, hmod]
+          split <;> first | rfl | (exfalso; omega)
+        · have hmod : d % (2 * H) = d + 2 * H := by
+            rw [← int_add_emod_self d (2 * H)]
+            exact Int.emod_eq_of_lt (by omega) (by omega)
+          simp only [hlt, hge, ↓reduceIte, hmod]
+          split <;> first | (exfalso; omega) | omega
+  rw [hbmod]
+  by_cases hlt : d < -H
+  · have hn0 : ¬ (d + 2 * H < 0) := by omega
+    have hne : d + 2 * H ≠ d := by omega
+    simp only [hlt, ↓reduceIte, hn0, decide_false, Bool.false_bne]
+    simpa [show d < 0 by omega] using hne
+  · by_cases hge : H ≤ d
+    · have hn0 : d - 2 * H < 0 := by omega
+      have hne : d - 2 * H ≠ d := by omega
+      simp only [hlt, hge, ↓reduceIte, hn0, decide_true, Bool.true_bne]
+      simpa [show ¬ d < 0 by omega] using hne
+    · simp only [hlt, hge, ↓reduceIte, bne_self_eq_false, Bool.bne_false]
+
+/-- Width-polymorphic signed comparison flag bridge (`n > 0`):
+`((x - y).msb != ((x - y).toInt != x.toInt - y.toInt)) = x.slt y`. -/
+theorem bitvec_sub_slt_iff {n : Nat} (hn : 0 < n) (x y : BitVec n) :
+    ((x - y).msb != ((x - y).toInt != x.toInt - y.toInt)) = x.slt y := by
+  rw [BitVec.msb_eq_toInt, BitVec.toInt_sub, BitVec.slt]
+  have hn1 : n = (n - 1) + 1 := (Nat.sub_add_cancel hn).symm
+  have h2pow : ((2 ^ n : Nat) : Int) = 2 * ((2 ^ (n - 1) : Nat) : Int) := by
+    have hnat : 2 ^ n = 2 * 2 ^ (n - 1) := by
+      calc 2 ^ n = 2 ^ ((n - 1) + 1) := congrArg (2 ^ ·) hn1
+        _ = 2 * 2 ^ (n - 1) := by rw [Nat.pow_succ, Nat.mul_comm]
+    omega
+  have hpos : (0 : Int) < ((2 ^ (n - 1) : Nat) : Int) := by
+    exact_mod_cast Nat.pow_pos (a := 2) (n := n - 1) (by decide)
+  have hx1 := @BitVec.le_toInt n x; have hx2 := @BitVec.toInt_lt n x
+  have hy1 := @BitVec.le_toInt n y; have hy2 := @BitVec.toInt_lt n y
+  have hpowInt : ((2 ^ (n - 1) : Nat) : Int) = (2 : Int) ^ (n - 1) := by norm_cast
+  rw [← hpowInt] at hx1 hx2 hy1 hy2
+  have heq := bmod_two_pow_slt_iff (2 ^ n) ((2 ^ (n - 1) : Nat) : Int) h2pow hpos
+    (x.toInt - y.toInt) (by omega) (by omega)
+  by_cases hlt : x.toInt < y.toInt
+  · have hlt' : x.toInt - y.toInt < 0 := by omega
+    simpa [hlt, hlt'] using heq
+  · have hlt' : ¬ x.toInt - y.toInt < 0 := by omega
+    simpa [hlt, hlt'] using heq
+
+/-- Zero-flag bridge for `x - y == 0#n`. -/
+theorem bitvec_sub_eq_zero_iff {n : Nat} (x y : BitVec n) :
+    (x - y == 0#n) = decide (x = y) := by
+  rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq]
+  exact ⟨fun h => by rw [← BitVec.sub_add_cancel x y, h, BitVec.zero_add],
+    fun h => by subst h; exact BitVec.sub_self x⟩
+
+/-- Carry / no-borrow bridge for subtraction: `(x - y).toNat == x.toNat - y.toNat` in `Int`
+equals `!x.ult y`. -/
+theorem bitvec_sub_noBorrow_iff {n : Nat} (x y : BitVec n) :
+    (((x - y).toNat : Int) == (x.toNat : Int) - (y.toNat : Int)) = !x.ult y := by
+  have hx := x.isLt; have hy := y.isLt
+  by_cases hyx : y.toNat ≤ x.toNat
+  · have hmod : (x - y).toNat = x.toNat - y.toNat :=
+      BitVec.toNat_sub_of_le (BitVec.le_def.mpr hyx)
+    have hnult : x.ult y = false := decide_eq_false (by omega)
+    simp [hmod, Int.ofNat_sub hyx, hnult]
+  · have hult : x.ult y = true := decide_eq_true (by omega)
+    rw [BitVec.toNat_sub, Nat.mod_eq_of_lt (by omega), hult]
+    simp only [Bool.not_true, beq_eq_false_iff_ne, ne_eq]
+    omega
 
 end LeanQbe.T

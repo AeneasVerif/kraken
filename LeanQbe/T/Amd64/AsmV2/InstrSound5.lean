@@ -136,37 +136,42 @@ private theorem chunksMiscCtrlBranch_in :
   intro c hc; simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [ruleChunksList]
 
-theorem hasFormSpec_bswap : hasFormSpec bswapDesc = true :=
-  hasFormSpec_of_chunks _ chunksMiscCtrlBranch_in miscCtrlBranchDescs_ok_parts.1
+theorem hasFormSpec_bswap : hasFormSpec bswapDesc = true := by
+  have h := miscCtrlBranchDescs_ok_parts.1
+  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
-theorem hasFormSpec_ret : hasFormSpec retDesc = true :=
-  hasFormSpec_of_chunks _ chunksMiscCtrlBranch_in miscCtrlBranchDescs_ok_parts.2.1
+theorem hasFormSpec_ret : hasFormSpec retDesc = true := by
+  have h := miscCtrlBranchDescs_ok_parts.2.1
+  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
-theorem hasFormSpec_callRel : hasFormSpec callRelDesc = true :=
-  hasFormSpec_of_chunks _ chunksMiscCtrlBranch_in miscCtrlBranchDescs_ok_parts.2.2.1
+theorem hasFormSpec_callRel : hasFormSpec callRelDesc = true := by
+  have h := miscCtrlBranchDescs_ok_parts.2.2.1
+  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
-theorem hasFormSpec_pushPop (isPop : Bool) : hasFormSpec (pushPopDesc isPop) = true :=
-  hasFormSpec_of_chunks _ chunksMiscCtrlBranch_in (miscCtrlBranchDescs_ok_parts.2.2.2.1 isPop).1
+theorem hasFormSpec_pushPop (isPop : Bool) : hasFormSpec (pushPopDesc isPop) = true := by
+  have h := (miscCtrlBranchDescs_ok_parts.2.2.2.1 isPop).1
+  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
-theorem hasFormSpec_jmpRel (isShort : Bool) : hasFormSpec (jmpRelDesc isShort) = true :=
-  hasFormSpec_of_chunks _ chunksMiscCtrlBranch_in (miscCtrlBranchDescs_ok_parts.2.2.2.1 isShort).2.1
+theorem hasFormSpec_jmpRel (isShort : Bool) : hasFormSpec (jmpRelDesc isShort) = true := by
+  have h := (miscCtrlBranchDescs_ok_parts.2.2.2.1 isShort).2.1
+  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
-theorem hasFormSpec_rorx (w64 m : Bool) : hasFormSpec (rorxDesc w64 m) = true :=
-  hasFormSpec_of_chunks _ chunksMiscCtrlBranch_in
-    ((miscCtrlBranchDescs_ok_parts.2.2.2.1 w64).2.2 m).1
+theorem hasFormSpec_rorx (w64 m : Bool) : hasFormSpec (rorxDesc w64 m) = true := by
+  have h := ((miscCtrlBranchDescs_ok_parts.2.2.2.1 w64).2.2 m).1
+  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
-theorem hasFormSpec_mulx (w64 m : Bool) : hasFormSpec (mulxDesc w64 m) = true :=
-  hasFormSpec_of_chunks _ chunksMiscCtrlBranch_in
-    ((miscCtrlBranchDescs_ok_parts.2.2.2.1 w64).2.2 m).2.1
+theorem hasFormSpec_mulx (w64 m : Bool) : hasFormSpec (mulxDesc w64 m) = true := by
+  have h := ((miscCtrlBranchDescs_ok_parts.2.2.2.1 w64).2.2 m).2.1
+  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
-theorem hasFormSpec_ctrlInd (isCall m : Bool) : hasFormSpec (ctrlIndDesc isCall m) = true :=
-  hasFormSpec_of_chunks _ chunksMiscCtrlBranch_in
-    ((miscCtrlBranchDescs_ok_parts.2.2.2.1 isCall).2.2 m).2.2
+theorem hasFormSpec_ctrlInd (isCall m : Bool) : hasFormSpec (ctrlIndDesc isCall m) = true := by
+  have h := ((miscCtrlBranchDescs_ok_parts.2.2.2.1 isCall).2.2 m).2.2
+  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
 theorem hasFormSpec_jcc (cc : CondCode) (isShort : Bool) :
-    hasFormSpec (jccDesc cc isShort) = true :=
-  hasFormSpec_of_chunks _ chunksMiscCtrlBranch_in
-    (miscCtrlBranchDescs_ok_parts.2.2.2.2 cc isShort)
+    hasFormSpec (jccDesc cc isShort) = true := by
+  have h := miscCtrlBranchDescs_ok_parts.2.2.2.2 cc isShort
+  has_form_spec_mem [ruleChunk6, ruleChunk7, ruleChunk9, ruleChunk14, ruleChunk15, ruleChunk16]
 
 private theorem rorxDesc_memWidth (w64 isMem : Bool) :
     descExpectedMemWidth (rorxDesc w64 isMem) = (if w64 then "q" else "d") := by
@@ -540,29 +545,9 @@ theorem encodeCtrlRegInd_sound (isCall : Bool) {r : Reg .W64} {p : EncPacket}
         spine := .legacy false false (mkRex? false false false (regHi1 rr) false),
         opcodes := [0xFF], modrm? := some (if isCall then 2#3 else 4#3, .reg rr) }
     have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
-      encodePacket_len_bounds (by simp [pkt])
-        (by
-          have h1 := encodeSpine_legacy_length_le_2 (h66 := false) (hF3 := false)
-            (rex? := mkRex? false false false (regHi1 rr) false) (by decide)
-          simp only [pkt, List.length_singleton, Option.isSome_none,
-            Bool.false_eq_true, ↓reduceIte] at h1 ⊢
-          omega)
-        (by simp [pkt, encodeImm])
-        (fun _ => by
-          have h1 := encodeSpine_legacy_length_le_2 (h66 := false) (hF3 := false)
-            (rex? := mkRex? false false false (regHi1 rr) false) (by decide)
-          simp only [pkt, encodeImm, List.length_singleton, List.length_nil,
-            Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
-          omega)
-    have hval : validPacket pkt = true :=
-      validPacket_legacy_std ⟨_, _, _, rfl⟩
-        (fun b0 br h0 => by
-          simp only [pkt, List.cons.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩
-          exact ⟨by decide, fun hc => by cases hc⟩)
-        (fun h0 => by simp [pkt] at h0) (fun _ _ _ hs => by simp [pkt] at hs)
-        (fun g rm0 hm => by
-          simp only [pkt, Option.some.injEq, Prod.mk.injEq] at hm
-          rw [← hm.2]; rfl) hlen
+      encodePacket_len_bounds_legacy_2 rfl (by simp [pkt]) (by simp [pkt]) (fun _ h => by cases h)
+    have hval : validPacket pkt = true := by
+      exact validPacket_legacy_1op_rm ⟨_, _, _, rfl⟩ rfl rfl rfl (by decide) (by decide) rfl hlen
     have hmat : PacketMatchesDesc pkt false false d = true := by
       apply packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl rfl rfl
         (by simp [d, ctrlIndDesc]; exact option_elim_const_true _)
@@ -652,29 +637,9 @@ theorem encodeCtrlMemInd_sound (isCall : Bool) {a : AddrExpr}
         spine := .legacy false false (mkRex? false false (addrRexXB ma).1 (addrRexXB ma).2 false),
         opcodes := [0xFF], modrm? := some (if isCall then 2#3 else 4#3, .mem ma) }
     have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
-      encodePacket_len_bounds (by simp [pkt])
-        (by
-          have h1 := encodeSpine_legacy_length_le_2 (h66 := false) (hF3 := false)
-            (rex? := mkRex? false false (addrRexXB ma).1 (addrRexXB ma).2 false) (by decide)
-          simp only [pkt, List.length_singleton, Option.isSome_none,
-            Bool.false_eq_true, ↓reduceIte] at h1 ⊢
-          omega)
-        (by simp [pkt, encodeImm])
-        (fun _ => by
-          have h1 := encodeSpine_legacy_length_le_2 (h66 := false) (hF3 := false)
-            (rex? := mkRex? false false (addrRexXB ma).1 (addrRexXB ma).2 false) (by decide)
-          simp only [pkt, encodeImm, List.length_singleton, List.length_nil,
-            Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
-          omega)
-    have hval : validPacket pkt = true :=
-      validPacket_legacy_std ⟨_, _, _, rfl⟩
-        (fun b0 br h0 => by
-          simp only [pkt, List.cons.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩
-          exact ⟨by decide, fun hc => by cases hc⟩)
-        (fun h0 => by simp [pkt] at h0) (fun _ _ _ hs => by simp [pkt] at hs)
-        (fun g rm0 hm => by
-          simp only [pkt, Option.some.injEq, Prod.mk.injEq] at hm
-          rw [← hm.2]; exact hva) hlen
+      encodePacket_len_bounds_legacy_2 rfl (by simp [pkt]) (by simp [pkt]) (fun _ h => by cases h)
+    have hval : validPacket pkt = true := by
+      exact validPacket_legacy_1op_rm ⟨_, _, _, rfl⟩ rfl rfl rfl (by decide) (by decide) hva hlen
     have hmat : PacketMatchesDesc pkt false false d = true := by
       apply packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl rfl rfl
         (by simp [d, ctrlIndDesc]; exact option_elim_const_true _)

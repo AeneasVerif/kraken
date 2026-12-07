@@ -106,42 +106,25 @@ private theorem fallsTo_shl2_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : Mac
     · intro h; cases h
 
 private theorem bv_mul3 {w : Width} (v : BitVec w.bits) : v + (v <<< 1) = v * 3#w.bits := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_mul,
-    BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-  rw [Nat.add_mod_mod, Nat.mul_mod_mod, show v.toNat + v.toNat * 2 ^ 1 = v.toNat * 3 by omega]
+  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
 
 private theorem bv_mul5 {w : Width} (v : BitVec w.bits) : v + (v <<< 2) = v * 5#w.bits := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_mul,
-    BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-  rw [Nat.add_mod_mod, Nat.mul_mod_mod, show v.toNat + v.toNat * 2 ^ 2 = v.toNat * 5 by omega]
+  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
 
 private theorem bv_mul9 {w : Width} (v : BitVec w.bits) : v + (v <<< 3) = v * 9#w.bits := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_mul,
-    BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-  rw [Nat.add_mod_mod, Nat.mul_mod_mod, show v.toNat + v.toNat * 2 ^ 3 = v.toNat * 9 by omega]
+  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
 
 private theorem bv_mul6 {w : Width} (v : BitVec w.bits) :
     (v + (v <<< 1)) + (v + (v <<< 1)) = v * 6#w.bits := by
-  rw [bv_mul3, ← BitVec.mul_add]
-  congr 1; cases w <;> decide
+  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
 
 private theorem bv_mul10 {w : Width} (v : BitVec w.bits) :
     (v + (v <<< 2)) + (v + (v <<< 2)) = v * 10#w.bits := by
-  rw [bv_mul5, ← BitVec.mul_add]
-  congr 1; cases w <;> decide
+  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
 
 private theorem bv_mul12 {w : Width} (v : BitVec w.bits) :
     (v + (v <<< 1)) <<< 2 = v * 12#w.bits := by
-  rw [bv_mul3]
-  have h3 : 3 % 2 ^ w.bits = 3 := Nat.mod_eq_of_lt (by cases w <;> decide)
-  have h12 : 12 % 2 ^ w.bits = 12 := Nat.mod_eq_of_lt (by cases w <;> decide)
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
-    h3, h12]
-  rw [Nat.mod_mul_mod, Nat.mul_assoc]
+  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
 
 theorem opBinLeaMul_isMul {w : Width} {k : AluBinKind} {ra : Reg64} {cb : BitVec w.bits}
     {rd : Reg64} {res : List Instr × FlagMask} (h : opBinLeaMul? w k ra cb rd = some res) :
@@ -578,8 +561,23 @@ private theorem opBin_leaImm_z [Host] {E : Int64 → MachineData → Prop} (z32 
   unfold opBinLeaImm? at hlea
   split at hlea
   · rename_i hcond
-    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_width_iff, beq_iff_eq] at hcond
-    have hw3264 : w = .W32 ∨ w = .W64 := hcond.1.1
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcond
+    let lw : Width := if w == .W64 then .W64 else .W32
+    have hlw : lw = .W32 ∨ lw = .W64 := by cases w <;> simp [lw]
+    have hle : w.bits ≤ lw.bits := by cases w <;> decide
+    have hlow : ∀ (rv : BitVec 64) (off : Int64),
+        rv.setWidth lw.bits = (s.regs.get64 ra).setWidth lw.bits + off.toBitVec.setWidth lw.bits →
+        rv.setWidth w.bits = va + off.toBitVec.setWidth w.bits := by
+      intro rv off hrv
+      calc rv.setWidth w.bits
+        _ = (rv.setWidth lw.bits).setWidth w.bits := (BitVec.setWidth_setWidth_of_le rv hle).symm
+        _ = ((s.regs.get64 ra).setWidth lw.bits +
+              off.toBitVec.setWidth lw.bits).setWidth w.bits := by
+          rw [hrv]
+        _ = ((s.regs.get64 ra).setWidth lw.bits).setWidth w.bits +
+            (off.toBitVec.setWidth lw.bits).setWidth w.bits := setWidth_add_le hle _ _
+        _ = va + off.toBitVec.setWidth w.bits := by
+          rw [BitVec.setWidth_setWidth_of_le _ hle, BitVec.setWidth_setWidth_of_le _ hle, hra]
     rcases hcond.2 with rfl | rfl
     · by_cases hfits : fitsImm32 (cb.signExtend 64) = true
       · simp only [beq_self_eq_true, ↓reduceIte, hfits, Option.some.injEq, Prod.mk.injEq] at hlea
@@ -588,11 +586,11 @@ private theorem opBin_leaImm_z [Host] {E : Int64 → MachineData → Prop} (z32 
         have hoff : (Int64.ofBitVec (cb.signExtend 64)).toBitVec.setWidth w.bits = cb := by
           rw [Int64.toBitVec_ofBitVec, ← BitVec.truncate_eq_setWidth]
           exact truncate_signExtend_64 (width_bits_le_64 w) cb
-        refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_leaDisp_z w hw3264 s rd ra _)) ?_
+        refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_leaDisp_z lw hlw s rd ra _)) ?_
         rintro s' ⟨rv, hrv, hrvz, rfl⟩
-        exact ⟨opBinPostZ_of_set64 (by rw [hrv, hra, hoff]; rfl)
-          (fun _ hw => by rw [hrvz hw, hra, hoff]; rfl) (updFlags_of_status_eq rfl _),
-          fun h => absurd rfl h⟩
+        exact ⟨opBinPostZ_of_set64 (by rw [hlow rv _ hrv, hoff]; rfl)
+          (fun _ hw => by subst hw; have h32 : lw = .W32 := rfl; rw [hrvz h32, h32, hra, hoff]; rfl)
+          (updFlags_of_status_eq rfl _), fun h => absurd rfl h⟩
       · simp [hfits] at hlea
     · by_cases hfits : fitsImm32 ((-cb).signExtend 64) = true
       · have hne : (AluBinKind.sub == AluBinKind.add) = false := rfl
@@ -603,11 +601,13 @@ private theorem opBin_leaImm_z [Host] {E : Int64 → MachineData → Prop} (z32 
         have hoff : (Int64.ofBitVec ((-cb).signExtend 64)).toBitVec.setWidth w.bits = -cb := by
           rw [Int64.toBitVec_ofBitVec, ← BitVec.truncate_eq_setWidth]
           exact truncate_signExtend_64 (width_bits_le_64 w) (-cb)
-        refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_leaDisp_z w hw3264 s rd ra _)) ?_
+        refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_leaDisp_z lw hlw s rd ra _)) ?_
         rintro s' ⟨rv, hrv, hrvz, rfl⟩
         exact ⟨opBinPostZ_of_set64
-          (by rw [hrv, hra, hoff, AluBinKind.eval, BitVec.sub_eq_add_neg])
-          (fun _ hw => by rw [hrvz hw, hra, hoff, AluBinKind.eval, BitVec.sub_eq_add_neg])
+          (by rw [hlow rv _ hrv, hoff, AluBinKind.eval, BitVec.sub_eq_add_neg])
+          (fun _ hw => by
+            subst hw; have h32 : lw = .W32 := rfl
+            rw [hrvz h32, h32, hra, hoff, AluBinKind.eval, BitVec.sub_eq_add_neg])
           (updFlags_of_status_eq rfl _), fun h => absurd rfl h⟩
       · have hne : (AluBinKind.sub == AluBinKind.add) = false := rfl
         simp [hne, hfits] at hlea

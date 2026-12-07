@@ -8,6 +8,8 @@ import LeanQbe.T.Det.Reloc
 import LeanQbe.T.Det.RelocCheck
 import LeanQbe.T.Det.RelocExtend
 import LeanQbe.T.Det.RelocLockstep
+import LeanQbe.T.Det.RelocSlice
+import LeanQbe.T.Det.RelocHintInfer
 import LeanQbe.T.Det.RelocBoundary
 import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
 import LeanQbe.T.Examples.Kissat.DetReloc.All
@@ -206,12 +208,12 @@ theorem synth_calleeRelocChecked_sharded :
       · exact ⟨fun _ => .empty, synth_shardA⟩
       · exact ⟨fun _ => .empty, synth_shardB⟩)
 
-/-- Exact count witness confirming all `453/454` relocatable Kissat functions are certified
-(`447` phase fns in `kissat_calleeRelocChecked` + `6` `relocCheckEntry` wrappers;
+/-- Exact count witness confirming all `417/418` relocatable Kissat functions are certified
+(`411` phase fns in `kissat_calleeRelocChecked` + `6` `relocCheckEntry` wrappers;
 only `kissat_init_ptrs` is carved via `InitCarve`). -/
-theorem kissat_453_of_454_verified :
-    (kissatShardSubsets.map List.length).sum + 6 = 453 ∧
-    LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.fns.length = 454 ∧
+theorem kissat_417_of_418_verified :
+    (kissatShardSubsets.map List.length).sum + 6 = 417 ∧
+    LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.fns.length = 418 ∧
     kissatPhaseTbl.lookup "kissat_init_ptrs" = none :=
   ⟨by rw [kissatShardSubsets_count], by t_kernel_rfl, kissatPhaseTbl_init_ptrs_none⟩
 
@@ -321,6 +323,12 @@ theorem initCarve_union_boundary {Γ : Env} {M : Module}
     (kissat_init_ptrs_calleeBoundary hM hext hSpecPtrs hfnPtrs hvp hcarve₁ hcarve₂)
     (kissat_init_arenas_calleeBoundary hM hext hSpecArenas hfnArenas hvp hcarve₁ hcarve₂)
 
+/-- Exercise `slicePart` + `fnsRelocChecked_parts2` and `inferBlockHintsTbl` on synthetic fns. -/
+theorem synth_slicePart_and_infer :
+    fnsRelocChecked synthCfg3 shardSynthTbl
+      (inferHintsForFns synthCfg3 shardSynthTbl shardSynthMod.fns) shardSynthMod.fns = true :=
+  fnsRelocChecked_parts2 (by t_kernel_rfl) (by t_kernel_rfl)
+
 /-! ## 8. Axiom Audit (`<= std3`: `propext`, `Classical.choice`, `Quot.sound`) -/
 
 #print axioms LeanQbe.T.Fn.relocCheck_extendRegions
@@ -330,6 +338,9 @@ theorem initCarve_union_boundary {Γ : Env} {M : Module}
 #print axioms LeanQbe.T.Fn.relocCheckEntry_sound
 #print axioms LeanQbe.T.Fn.relocCheckEntry_cal
 #print axioms LeanQbe.T.detFunc_of_reloc
+#print axioms LeanQbe.T.fnsRelocChecked_of_sliceParts
+#print axioms LeanQbe.T.mem_slicePart_2
+#print axioms LeanQbe.T.findFnByName_mem
 #print axioms LeanQbe.T.Examples.Kissat.DetReloc.kissat_calleeRelocChecked
 #print axioms LeanQbe.T.Examples.Kissat.DetReloc.kissat_calleeRelocChecked_extendRegions
 #print axioms LeanQbe.T.Examples.Kissat.DetReloc.kissat_init_ptrs_calleeBoundary
@@ -337,7 +348,8 @@ theorem initCarve_union_boundary {Γ : Env} {M : Module}
 #print axioms fnWrapGuards_relocCheck
 #print axioms fnConstJnzDead_sound
 #print axioms fnEntryDemo_reloc_any_valid
-#print axioms kissat_453_of_454_verified
+#print axioms kissat_417_of_418_verified
 #print axioms initCarve_union_boundary
+#print axioms synth_slicePart_and_infer
 
 end LeanQbeTest.T.KissatDetRelocTest

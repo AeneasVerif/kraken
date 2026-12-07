@@ -541,4 +541,147 @@ theorem threeRet_merge_out : Func.mergeRets threeRetProg = fun _ _ (x, c1, c2, (
 #print axioms LeanQbe.T.Func.mergeRets_wf
 #print axioms LeanQbe.T.Func.mergeRets_spec
 
+/-! ## 9. `OptConfig` pass gating, `hasSimpGroup`, and multi-round `dceP` -/
+
+/-- Two-join dead-parameter chain (`J1` forwards dead param to `J2` which drops it):
+`dcePRounds = 0` only drops `J2`'s dead param, while `dcePRounds = 2` (`OptConfig.o3`)
+cascades and drops `J1`'s dead param too. -/
+def chainDeadParamProg : Func [.bool, i64, i64] [i64] := fun _ _ (c, live, dead, ()) =>
+  .group (sig := [[i64, i64]])
+    (fun _ =>
+      .cons (fun (l2, _d2, ()) => .ret (.var l2, ())) .nil)
+    (fun (j2, ()) =>
+      .group (sig := [[i64, i64]])
+        (fun _ =>
+          .cons (fun (l1, d1, ()) => .jump j2 (.var l1, .var d1, ())) .nil)
+        (fun (j1, ()) =>
+          .jnz (.var c)
+            (.let_ (op2 (.add i64) (.var live) (.imm 1)) fun (l', ()) =>
+             .jump j1 (.var l', .var dead, ()))
+            (.jump j1 (.var live, .var dead, ()))))
+
+theorem chainDeadParamProg_wf : chainDeadParamProg.Wf := by t_wf_reify
+
+/-- Empty `.group .nil` is detected by `hasSimpGroup` and unwrapped by `Func.simplifyGroupFast`. -/
+def emptyGroupProg : Func [i64] [i64] := fun _ _ (x, ()) =>
+  .group (sig := []) (fun _ => .nil) (fun _ => .ret (.var x, ()))
+
+theorem emptyGroupProg_hasSimp : hasSimpGroup (reifyFunc emptyGroupProg) = true := rfl
+
+theorem emptyGroupProg_simp_out : Func.simplifyGroupFast emptyGroupProg =
+    fun _ _ (x, ()) => .ret (.var x, ()) := by
+  t_kernel_rfl
+
+/-- `-O0` (`OptConfig.o0`) preserves `stagedDiamond` without running `ifOpt`. -/
+theorem stagedDiamond_o0_hasGroup :
+    hasAnyGroup (reifyFunc (Func.earlyOptWith OptConfig.o0 stagedDiamond)) = true := by
+  t_kernel_rfl
+
+/-- Default `-O2` (`OptConfig.o2`) collapses `stagedDiamond` via `ifOpt → simplifyGroupFast`. -/
+theorem stagedDiamond_o2_noGroup :
+    hasAnyGroup (reifyFunc (Func.earlyOptWith OptConfig.o2 stagedDiamond)) = false := by
+  t_kernel_rfl
+
+/-- Disabling `ifOpt` keeps the `.group` join intact under `earlyOptWith`. -/
+theorem stagedDiamond_noIfOpt_hasGroup :
+    hasAnyGroup (reifyFunc (Func.earlyOptWith { ifOpt := false } stagedDiamond)) = true := by
+  t_kernel_rfl
+
+/-- `OptConfig.o3` (`dcePRounds := 2`) narrows both `j1` and `j2` in `chainDeadParamProg` when
+`simplifyGroup` is disabled so both joins remain visible. -/
+theorem chainDeadParamProg_o3_narrow :
+    Func.earlyOptWith { OptConfig.o3 with simplifyGroup := false, ifOpt := false }
+        chainDeadParamProg =
+      fun _ _ (c, live, _dead, ()) =>
+        .group (sig := [[i64]])
+          (fun _ => .cons (fun (l2, ()) => .ret (.var l2, ())) .nil)
+          (fun (j2, ()) =>
+            .group (sig := [[i64]])
+              (fun _ => .cons (fun (l1, ()) => .jump j2 (.var l1, ())) .nil)
+              (fun (j1, ()) =>
+                .jnz (.var c)
+                  (.let_ (op2 (.add i64) (.var live) (.imm 1)) fun (l', ()) =>
+                   .jump j1 (.var l', ()))
+                  (.jump j1 (.var live, ())))) := by
+  t_kernel_rfl
+
+theorem chainDeadParamProg_o3_spec (Γ : Env) (c : Bool) (live dead : BitVec 64) (m : Mem 64) :
+    Func.spec Γ
+      (Func.earlyOptWith { OptConfig.o3 with simplifyGroup := false, ifOpt := false }
+        chainDeadParamProg)
+      (c, live, dead, ()) m
+      (fun (r, ()) m' => r = (if c then live + 1#64 else live) ∧ m' = m)
+      (fun _ _ _ _ => False) := by
+  apply Func.earlyOptWith_spec _ chainDeadParamProg_wf
+  dsimp only [Func.spec, Func.wp, chainDeadParamProg, wp, Op.wp, OpCode.wp, op2, vals, Arg.val,
+    lift2, i64, Closed]
+  intro ⟨j2, ⟨⟩⟩ hj2 ⟨j1, ⟨⟩⟩ hj1
+  refine ⟨fun hc => ?_, fun hc => ?_⟩
+  · exact hj1.1 (live + 1#64, dead, ()) m
+      (hj2.1 (live + 1#64, dead, ()) m ⟨by simp [hc], rfl⟩)
+  · exact hj1.1 (live, dead, ()) m
+      (hj2.1 (live, dead, ()) m ⟨by simp [hc], rfl⟩)
+
+#print axioms LeanQbe.T.Func.earlyOptWith_wf
+#print axioms LeanQbe.T.Func.earlyOptWith_spec
+#print axioms LeanQbe.T.Func.lateOptWithCfg_wf
+#print axioms LeanQbe.T.Func.lateOptWithCfg_spec
+#print axioms LeanQbe.T.Func.peelFastWith_wf
+#print axioms LeanQbe.T.Func.peelFastWith_spec
+#print axioms chainDeadParamProg_o3_spec
+
+/-- A `.load` whose result is only used as the condition of `.jnz (.var c2) .hlt .hlt` (a dead
+arm collapsed by `assumeElim`) is dropped ONLY because `assumeElim` runs before `deadLoadElim`. -/
+def hltDeadLoadProg : Func [i64, .bool] [i64] := fun _ _ (ptr, cond, ()) =>
+  .load .bool (.var ptr) fun c2 =>
+  .jnz (.var cond) (.ret (.imm 7#64, ())) (.jnz (.var c2) .hlt .hlt)
+
+theorem hltDeadLoadProg_lateOpt_out : Func.lateOpt hltDeadLoadProg = fun _ _ (_ptr, _cond, ()) =>
+    .ret (.imm 7#64, ()) := by
+  t_kernel_rfl
+
+theorem hltDeadLoadProg_wf : hltDeadLoadProg.Wf := by t_wf_reify
+
+theorem hltDeadLoadProg_lateOpt_wf : (Func.lateOpt hltDeadLoadProg).Wf :=
+  Func.lateOpt_wf hltDeadLoadProg_wf
+
+/-- Prefixed `.let_` + `.load` before `.hlt` collapses in `assumeElim`, then `deadLoadElim` drops
+the now-dead preceding `.load`. -/
+def hltPrefixedDeadLoadProg : Func [i64, .bool] [i64] := fun _ _ (ptr, cond, ()) =>
+  .load i64 (.var ptr) fun v =>
+  .jnz (.var cond)
+    (.ret (.imm 9#64, ()))
+    (.let_ (op2 (.add i64) (.var v) (.imm 1)) fun (w, ()) =>
+     .store (.var w) (.var ptr) .hlt)
+
+theorem hltPrefixedDeadLoad_lateOpt_out :
+    Func.lateOpt hltPrefixedDeadLoadProg = fun _ _ (_ptr, _cond, ()) =>
+      .ret (.imm 9#64, ()) := by
+  t_kernel_rfl
+
+/-! ## Total `.urem0` / `.srem0` semantics, folding, and speculation guard -/
+
+theorem urem0_zero_eq (a : BitVec 64) :
+    (OpCode.urem0 64).wp (a, 0#64, ()) (fun (r, ()) => r = a) := by
+  simp [OpCode.wp_urem0]
+
+theorem srem0_zero_eq (a : BitVec 64) :
+    (OpCode.srem0 64).wp (a, 0#64, ()) (fun (r, ()) => r = a) := by
+  simp [OpCode.wp_srem0, BitVec.srem_eq]
+  cases a.msb <;> simp
+
+theorem srem0_intMin_neg1 :
+    (OpCode.srem0 64).wp (BitVec.intMin 64, BitVec.allOnes 64, ())
+      (fun (r, ()) => r = 0#64) :=
+  rfl
+
+def srem0GuardProg : Func [i64, i64] [i64] := fun _ _ (a, b, ()) =>
+  .let_ (op2 (.cmp .ne i64) (.var b) (.imm 0#64)) fun (nz, ()) =>
+  .jnz (.var nz)
+    (.let_ (op2 (.srem0 64) (.var a) (.var b)) fun (r, ()) => .ret (.var r, ()))
+    (.ret (.imm 0#64, ()))
+
+theorem srem0Guard_ifOpt_unchanged : Func.ifOpt srem0GuardProg = srem0GuardProg := by
+  t_kernel_rfl
+
 end LeanQbe.T.OptTest

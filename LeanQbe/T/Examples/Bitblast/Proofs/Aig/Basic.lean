@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.Base
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_mk_and
 import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 
 /-!
@@ -23,7 +22,6 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open Std.ExtHashMap

@@ -768,7 +768,8 @@ public theorem kissat_sweep_apply_core_wp (Γ : Env)
           · ftactic => exact hJret () m rfl
           · ftactic => exact hJret () m rfl
           · ftactic =>
-              c0_hcall hMaxV; dsimp only [kittenMaxVarsSpec]
+              apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMaxV
+              dsimp only [kittenMaxVarsSpec]
               obtain ⟨hL, hL_scr, hE, hE_acap_lt, hkh_len, h21, h23, h1, hkext_len, hkext_get,
                 hknv_le, hnc_le, hacap_eq, hm_pre, hrepack⟩ :=
                 applyCore_unpack_scr hL_eq.symm hks_eq.symm hE_eq.symm hk hlen hinv hm
@@ -952,7 +953,9 @@ public theorem kissat_sweep_apply_core_wp (Γ : Env)
                                                         have hnz1 : nz = 1#32 := by assumption
                                                         obtain ⟨hu_lt, hu_ent⟩ :=
                                                           (hpost hsat_f).2 hnz1
-                                                        c0_hcall hAssignU
+                                                        apply wp_call_of_spec
+                                                        dsimp only [vals, Arg.val]
+                                                        apply hAssignU
                                                         refine ⟨F0, F_cur, h', vs', Rkc ⋆ Ridle,
                                                           applyCore_assignUnit_ok hb' hw' hlen',
                                                           fun _ => hu_ent,

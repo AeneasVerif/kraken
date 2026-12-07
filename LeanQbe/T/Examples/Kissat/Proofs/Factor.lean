@@ -27,12 +27,11 @@ import LeanQbe.T.Examples.Kissat.Proofs.Factor.kissat_factor_commit
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.kissat_factor_try_literal
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.kissat_factor_update_literal
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.kissat_factor
-import LeanQbe.T.Examples.Kissat.Proofs.Factor.kissat_has_factor_candidates
 
 /-!
 # Canonical Upward-Only Certificate Hub for `Factor` (`Proofs.Factor`)
 
-Assembles `SegCert deps Src.Factor.fns Spec.Factor.specs` from the `15` per-function FrameCalc V2
+Assembles `SegCert deps Src.Factor.fns Spec.Factor.specs` from the `14` per-function FrameCalc V2
 WP proofs under `LeanQbe.T.Examples.Kissat.Proofs.Factor.*` (`0` `Proof.*` imports, `0` `FullMem`,
 `0` `public section`, `<= std3`).
 -/
@@ -66,7 +65,7 @@ public theorem specs_xfree :
   intro e he
   simp only [Spec.Factor.specs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl
   · exact factorStepsCapSpec_xfree
   · exact factorClauseLinesSpec_xfree
   · exact factorHeapUpSpec_xfree
@@ -81,14 +80,13 @@ public theorem specs_xfree :
   · exact factorTryLiteralSpec_xfree
   · exact factorUpdateLiteralSpec_xfree
   · exact factorSpec_xfree
-  · exact hasFactorCandidatesSpec_xfree
 
 /-- Upstream specification table covering all `9` external callees of `Src.Factor`. -/
 @[expose] public def deps : List SpecEntry :=
   Spec.Arena.specs ++ Spec.Watch.specs ++ Spec.Limits.specs ++
     Spec.Internal.specs ++ Spec.Backtrack.specs
 
-/-- Canonical upward-only `15`-function segment certificate for `Kissat.Src.Factor`. -/
+/-- Canonical upward-only `14`-function segment certificate for `Kissat.Src.Factor`. -/
 public theorem cert : SegCert deps Src.Factor.fns Spec.Factor.specs := by
   intro Γ hDeps hOwn
   have hNext : Γ.Has "kissat_arena_next" Arena.arenaNextSpec :=
@@ -181,7 +179,7 @@ public theorem cert : SegCert deps Src.Factor.fns Spec.Factor.specs := by
     Env.Sat.has hOwn (List.getElem_mem (l := Spec.Factor.specs) (n := 12) (by decide))
       factorUpdateLiteralSpec_xfree
   unfold Src.Factor.fns Spec.Factor.specs
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact SpecEntry.Impl.of (kissat_factor_steps_cap_wp Γ)
   · exact SpecEntry.Impl.of (kissat_factor_clause_lines_wp Γ)
   · exact SpecEntry.Impl.of (kissat_factor_heap_up_wp Γ)
@@ -198,6 +196,5 @@ public theorem cert : SegCert deps Src.Factor.fns Spec.Factor.specs := by
   · exact SpecEntry.Impl.of (kissat_factor_update_literal_wp Γ hDeg hUp hDown)
   · exact SpecEntry.Impl.of
       (kissat_factor_wp Γ hCap hConn hFlush hUp hDown hTry hUpd hExtGet hExtSet)
-  · exact SpecEntry.Impl.of (kissat_has_factor_candidates_wp Γ)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Factor

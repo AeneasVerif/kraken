@@ -4,12 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Cec.Ref.NvPayloads
 public import LeanQbe.T.Examples.Cec.Proofs.Full
 public import LeanQbe.T.Examples.Cec.KissatLink
 import LeanQbe.T.NvKit.InterpPin
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc
 
 /-!
 # CEC v2 Non-Vacuity Witnesses: NV-0 & Kernel-Verified NV-1 Execution (`Cec.Proofs.FullNv`)
@@ -29,6 +31,7 @@ for `cec_check_bytes` (`0` `public section`, `0` legacy `Proof.*` imports, `<= s
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.FullNv
 
@@ -45,37 +48,7 @@ open LeanQbe.T.Examples.Cec.KissatLink
 
 /-! ## 1. Concrete `CEC2` / `CEH2` Wire Payloads (`NV-0`) -/
 
-/-- Equivalent `CEC2` problem buffer (`n_pi = 1`, `n_gates = 0`, `n_out = 1`, outs `[(2, 2)]`,
-`28` bytes = `7` little-endian `u32` words). -/
-@[expose] public def nvProbBs : List UInt8 :=
-  [ 0x43, 0x45, 0x43, 0x32
-  , 2, 0, 0, 0
-  , 1, 0, 0, 0
-  , 0, 0, 0, 0
-  , 1, 0, 0, 0
-  , 2, 0, 0, 0
-  , 2, 0, 0, 0 ]
-
-/-- Non-equivalent `CEC2` problem buffer (`n_pi = 1`, `n_gates = 0`, `n_out = 1`, outs `[(2, 3)]`,
-`28` bytes = `7` little-endian `u32` words). -/
-@[expose] public def nvBadProbBs : List UInt8 :=
-  [ 0x43, 0x45, 0x43, 0x32
-  , 2, 0, 0, 0
-  , 1, 0, 0, 0
-  , 0, 0, 0, 0
-  , 1, 0, 0, 0
-  , 2, 0, 0, 0
-  , 3, 0, 0, 0 ]
-
-/-- `CEH2` hint stream carrying one `CEC_OP_CEX_PI` record (`n_words = 1`, `bits = [0]`,
-`24` bytes = `6` little-endian `u32` words). -/
-@[expose] public def nvCexHintsBs : List UInt8 :=
-  [ 0x43, 0x45, 0x48, 0x32
-  , 1, 0, 0, 0
-  , 5, 0, 0, 0
-  , 8, 0, 0, 0
-  , 1, 0, 0, 0
-  , 0, 0, 0, 0 ]
+export LeanQbe.T.Examples.Cec.Ref (nvProbBs nvBadProbBs nvCexHintsBs)
 
 /-- Parsed `CecProb` for `nvProbBs`. -/
 @[expose] public def nvProb : CecProb :=
@@ -199,14 +172,7 @@ public theorem nvCexMem_sep :
       bytesMem_eq_At nvProbPtr nvBadProbBs (by rw [hl_p]; decide),
       bytesMem_eq_At nvHintsPtr nvCexHintsBs (by rw [hl_h]; decide)]
     exact hself
-  have heq :
-      ((bytesMem nvWorkPtr nvWorkBs ⋆ bytesMem nvProbPtr nvBadProbBs) ⋆
-        bytesMem nvHintsPtr nvCexHintsBs) =
-      (bytesMem nvProbPtr nvBadProbBs ⋆ bytesMem nvHintsPtr nvCexHintsBs ⋆
-        bytesMem nvWorkPtr nvWorkBs ⋆ (emp : Mem 64 → Prop)) := by
-    rw [Std.ExtHashMap.sep_emp]
-    ac_rfl
-  exact heq ▸ hbm
+  framecalc using hbm
 
 /-- Concrete `Mem 64` non-vacuity witness showing `nvMem` discharges `cec_check_bytes_sound`. -/
 public theorem nv_cec_check_bytes_wp :
@@ -325,18 +291,12 @@ private theorem nvCexSlab_rel : nvCexSlab.Rel nvCexMem := by
 private def runSlabAccept : Option (BitVec 64) :=
   let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
     (nvProbPtr, nvProbLen, nvHintsPtr, nvHintsLen, nvWorkPtr, nvWorkCap, ())
-  match interp cecFlatTbl 400 [] (pushTup args [])
-      (reifyFunc Src.Driver.cec_check_bytes_body) nvAcceptSlab with
-  | some ((r, ()), _) => some r
-  | none => none
+  (runCall (bs := [i64]) cecFlatTbl 400 "cec_check_bytes" args nvAcceptSlab).map (fun p => p.1.1)
 
 private def runSlabCex : Option (BitVec 64) :=
   let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
     (nvProbPtr, nvProbLen, nvHintsPtr, nvCexHintsLen, nvWorkPtr, nvWorkCap, ())
-  match interp cecFlatTbl 400 [] (pushTup args [])
-      (reifyFunc Src.Driver.cec_check_bytes_body) nvCexSlab with
-  | some ((r, ()), _) => some r
-  | none => none
+  (runCall (bs := [i64]) cecFlatTbl 400 "cec_check_bytes" args nvCexSlab).map (fun p => p.1.1)
 
 private theorem runSlabAccept_eq : runSlabAccept = some cecAccept64 := by
   t_kernel_rfl
@@ -344,9 +304,45 @@ private theorem runSlabAccept_eq : runSlabAccept = some cecAccept64 := by
 private theorem runSlabCex_eq : runSlabCex = some cecSat64 := by
   t_kernel_rfl
 
+private theorem runCall_accept_exists :
+    ∃ s', runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+        cecFlatTbl 400 "cec_check_bytes"
+        (nvProbPtr, nvProbLen, nvHintsPtr, nvHintsLen, nvWorkPtr, nvWorkCap, ()) nvAcceptSlab =
+      some ((cecAccept64, ()), s') := by
+  have h := runSlabAccept_eq
+  dsimp only [runSlabAccept] at h
+  cases hr : runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+      cecFlatTbl 400 "cec_check_bytes"
+      (nvProbPtr, nvProbLen, nvHintsPtr, nvHintsLen, nvWorkPtr, nvWorkCap, ()) nvAcceptSlab with
+  | none => rw [hr] at h; cases h
+  | some p =>
+    rcases p with ⟨⟨r, ⟨⟩⟩, s'⟩
+    rw [hr] at h; simp only [Option.map_some, Option.some.injEq] at h; subst h
+    exact ⟨s', rfl⟩
+
+private theorem runCall_cex_exists :
+    ∃ s', runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+        cecFlatTbl 400 "cec_check_bytes"
+        (nvProbPtr, nvProbLen, nvHintsPtr, nvCexHintsLen, nvWorkPtr, nvWorkCap, ()) nvCexSlab =
+      some ((cecSat64, ()), s') := by
+  have h := runSlabCex_eq
+  dsimp only [runSlabCex] at h
+  cases hr : runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+      cecFlatTbl 400 "cec_check_bytes"
+      (nvProbPtr, nvProbLen, nvHintsPtr, nvCexHintsLen, nvWorkPtr, nvWorkCap, ()) nvCexSlab with
+  | none => rw [hr] at h; cases h
+  | some p =>
+    rcases p with ⟨⟨r, ⟨⟩⟩, s'⟩
+    rw [hr] at h; simp only [Option.map_some, Option.some.injEq] at h; subst h
+    exact ⟨s', rfl⟩
+
 private theorem cecFlatTbl_in_linked :
     ∀ e ∈ cecFlatTbl, e.toFn ∈ cecLinkedMod.fns :=
   reifyFns_in cecLinked_uninl_moduleOk (fun _ hfn => List.mem_append_right _ hfn)
+
+private theorem cecFlatTbl_in_planLinked :
+    ∀ e ∈ cecFlatTbl, e.toFn ∈ cecPlanLinkedMod.fns :=
+  reifyFns_in cecPlanLinked_moduleOk (fun _ hfn => List.mem_append_right _ hfn)
 
 /-- `NV-1` (accept, `ret = 20#64`): any postcondition `Q` valid for `cec_check_bytes` in the
 closed `517`-function `cecLinkedMod` on `nvMem` MUST hold at `(20#64, m')` (kernel-reduced via
@@ -359,21 +355,12 @@ public theorem cec_check_bytes_accept_nv :
         Q (fun _ _ _ _ => False) →
       ∃ m' : Mem 64, Q (cecAccept64, ()) m' := by
   intro Q hwp
-  let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
-    (nvProbPtr, nvProbLen, nvHintsPtr, nvHintsLen, nvWorkPtr, nvWorkCap, ())
-  have hrun := runSlabAccept_eq
-  dsimp only [runSlabAccept] at hrun
-  cases hs : interp cecFlatTbl 400 [] (pushTup args [])
-      (reifyFunc Src.Driver.cec_check_bytes_body) nvAcceptSlab with
-  | none => rw [hs] at hrun; cases hrun
-  | some p =>
-    rcases p with ⟨⟨r, ⟨⟩⟩, s'⟩
-    rw [hs] at hrun
-    dsimp only at hrun
-    cases hrun
-    obtain ⟨m', _, hQ⟩ := wp_pin_of_interp cecLinked_uninl_moduleOk cecFlatTbl_in_linked
-      Src.Driver.cec_check_bytes_wf nvAcceptSlab_rel hs hwp
-    exact ⟨m', hQ⟩
+  obtain ⟨s', hrun⟩ := runCall_accept_exists
+  have hnd : (cecLinkedMod.fns.map Fn.name).Nodup :=
+    (List.nodup_append.mp cecLinked_uninl_moduleOk.nodup).1
+  obtain ⟨m', _, hQ⟩ := wp_pin_of_runCall cecLinked_uninl_moduleOk hnd cecFlatTbl_in_linked
+    (cecCheckBytesFn_mem_linked _) nvAcceptSlab_rel hrun hwp
+  exact ⟨m', hQ⟩
 
 /-- `NV-1` (counterexample, `ret = 10#64`): any postcondition `Q` valid for `cec_check_bytes` in
 the closed `517`-function `cecLinkedMod` on `nvCexMem` (`nvBadProbBs` + `nvCexHintsBs`) MUST hold
@@ -386,20 +373,60 @@ public theorem cec_check_bytes_cex_nv :
         Q (fun _ _ _ _ => False) →
       ∃ m' : Mem 64, Q (cecSat64, ()) m' := by
   intro Q hwp
-  let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
-    (nvProbPtr, nvProbLen, nvHintsPtr, nvCexHintsLen, nvWorkPtr, nvWorkCap, ())
-  have hrun := runSlabCex_eq
-  dsimp only [runSlabCex] at hrun
-  cases hs : interp cecFlatTbl 400 [] (pushTup args [])
-      (reifyFunc Src.Driver.cec_check_bytes_body) nvCexSlab with
-  | none => rw [hs] at hrun; cases hrun
-  | some p =>
-    rcases p with ⟨⟨r, ⟨⟩⟩, s'⟩
-    rw [hs] at hrun
-    dsimp only at hrun
-    cases hrun
-    obtain ⟨m', _, hQ⟩ := wp_pin_of_interp cecLinked_uninl_moduleOk cecFlatTbl_in_linked
-      Src.Driver.cec_check_bytes_wf nvCexSlab_rel hs hwp
-    exact ⟨m', hQ⟩
+  obtain ⟨s', hrun⟩ := runCall_cex_exists
+  have hnd : (cecLinkedMod.fns.map Fn.name).Nodup :=
+    (List.nodup_append.mp cecLinked_uninl_moduleOk.nodup).1
+  obtain ⟨m', _, hQ⟩ := wp_pin_of_runCall cecLinked_uninl_moduleOk hnd cecFlatTbl_in_linked
+    (cecCheckBytesFn_mem_linked _) nvCexSlab_rel hrun hwp
+  exact ⟨m', hQ⟩
+
+/-! ## 4. Machine-Code NV Environment (`nvPlanEnv`) via `NvKit.InterpPin.slabEnv` -/
+
+/-- Disjoint union of `cecPlanLinkedEnv` and the concrete `NvKit.slabEnv cecFlatTbl` environment
+used by `Cec.LinkedPlanBridge` for concrete machine-code non-vacuity lifts. -/
+public def nvPlanEnv : Env :=
+  fun f as bs xs m Q X =>
+    cecPlanLinkedEnv f as bs xs m Q X ∨ slabEnv cecFlatTbl f as bs xs m Q X
+
+/-- Every function in `cecPlanLinkedMod` implements `nvPlanEnv`. -/
+public theorem nvPlanEnv_wp :
+    ∀ f ∈ cecPlanLinkedMod.fns, ∀ xs m Q X,
+      nvPlanEnv f.name f.as f.rs xs m Q X → Func.wp nvPlanEnv f.body xs m Q X := by
+  intro f hf xs m Q X h
+  rcases h with hOrig | hSlab
+  · obtain ⟨pre, post, hsp⟩ := List.append_of_mem hf
+    exact Func.spec_env_mono (fun _ _ _ _ _ _ _ hg => Or.inl hg)
+      ((cecPlanLinked_moduleOk.fnsOk pre f post hsp).2.2 xs m Q X hOrig)
+  · have hnd : (cecPlanLinkedMod.fns.map Fn.name).Nodup :=
+      (List.nodup_append.mp cecPlanLinked_moduleOk.nodup).1
+    exact slabEnv_wp_of_mem hnd cecFlatTbl_in_planLinked
+      (fun _ _ _ _ _ _ _ hs => Or.inr hs) f hf xs m Q X hSlab
+
+/-- `nvPlanEnv` ignores exit continuations at `"cec_check_bytes"`. -/
+public theorem nvPlanEnv_noExit :
+    ∀ args m Q X X',
+      nvPlanEnv "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] args m Q X →
+      nvPlanEnv "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] args m Q X' := by
+  intro args m Q X X' h
+  rcases h with h1 | h2
+  · exact Or.inl (cecLinkedEnvOf_noExit _ _ _ _ _ _ _ _ _ h1)
+  · exact Or.inr h2
+
+/-- Concrete `nvPlanEnv` witness forcing return value `20#64` on `nvMem` (`nvProbBs`, `[]`). -/
+public theorem nvPlanEnv_accept_witness :
+    nvPlanEnv "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64]
+      (nvProbPtr, nvProbLen, nvHintsPtr, nvHintsLen, nvWorkPtr, nvWorkCap, ()) nvMem
+      (fun rets _ => rets = (cecAccept64, ())) (fun _ _ _ _ => False) := by
+  obtain ⟨_, hrun⟩ := runCall_accept_exists
+  exact Or.inr (slabEnv_of_runCall nvAcceptSlab_rel hrun _)
+
+/-- Concrete `nvPlanEnv` witness forcing return value `10#64` on `nvCexMem`
+(`nvBadProbBs`, `nvCexHintsBs`). -/
+public theorem nvPlanEnv_cex_witness :
+    nvPlanEnv "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64]
+      (nvProbPtr, nvProbLen, nvHintsPtr, nvCexHintsLen, nvWorkPtr, nvWorkCap, ()) nvCexMem
+      (fun rets _ => rets = (cecSat64, ())) (fun _ _ _ _ => False) := by
+  obtain ⟨_, hrun⟩ := runCall_cex_exists
+  exact Or.inr (slabEnv_of_runCall nvCexSlab_rel hrun _)
 
 end LeanQbe.T.Examples.Cec.Proofs.FullNv

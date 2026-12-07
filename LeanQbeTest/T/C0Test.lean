@@ -1,11 +1,13 @@
 module
 
 import LeanQbe.T.Frontend.C0
+import LeanQbe.T.PrintC
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Frontend.C0
+meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbeTest.T.Common.C0TestKit
 
@@ -277,6 +279,20 @@ theorem test_switch_loops_wf : Func.Wf test_switch_loops_body := by t_wf_reify
 
 end ExtraCF
 
+/-! ## x86-64 XED Instruction-Length Decoder Probe (`test/c0/xed_ild_probe.c`) -/
+
+section XedIld
+
+c0_file! xedild "test/c0/xed_ild_probe.c"
+
+theorem xed_ild_decode_len_wf : Func.Wf xed_ild_decode_len_body := by t_wf_reify
+
+#guard (PrintC.ppModule xedild_fns).isOk
+#guard (PrintC.ppHeader xedild_fns).isOk
+#print axioms xed_ild_decode_len_wf
+
+end XedIld
+
 /-! ## Negative Diagnostics & `ToFlat` Smoke Tests -/
 
 section Diagnostics
@@ -307,7 +323,7 @@ section Diagnostics
 
 end Diagnostics
 
-/-! ## C++20 Codegen Entrypoint for `test/c0/run.sh` -/
+/-! ## C++20 & Wrapping-Safe C99 (`PrintC`) Codegen Entrypoint for `test/c0/run.sh` -/
 
 def runGenerate (outDir : String) : IO UInt32 := do
   let groups : List (String × List Fn) :=
@@ -316,18 +332,32 @@ def runGenerate (outDir : String) : IO UInt32 := do
     , ("c0_leanrc", leanrc_fns)
     , ("c0_v4", v4_fns)
     , ("c0_extra", extra_fns)
+    , ("c0_xedild", xedild_fns)
     ]
   for (ns, fns) in groups do
     match emitNamespace ns fns with
     | .ok body =>
       let hdr :=
         if ns == "c0_leanrc" then
-          "#pragma once\n#include \"tqbe_rt.hpp\"\n\nvoid c0_free_obj(::tqbe::Mem& mem, ::tqbe::bits<64> o);\n\n"
+          "#pragma once\n#include \"tqbe_rt.hpp\"\n\n"
+            ++ "void c0_free_obj(::tqbe::Mem& mem, ::tqbe::bits<64> o);\n\n"
         else
           "#pragma once\n#include \"tqbe_rt.hpp\"\n\n"
       IO.FS.writeFile s!"{outDir}/{ns}.hpp" (hdr ++ body)
     | .error e => throw (IO.userError s!"emitNamespace {ns}: {e}")
-  IO.println s!"Generated C0 differential C++ headers in {outDir}."
+    let (cRes, hRes) :=
+      if ns == "c0_leanrc" then
+        let m : Module := { fns := fns, externs := [⟨"c0_free_obj", [i64], []⟩] }
+        (PrintC.ppTModulePrefixed "pc_" "pc_" m, PrintC.ppTHeaderPrefixed "pc_" "pc_" m)
+      else
+        (PrintC.ppModulePrefixed "pc_" fns, PrintC.ppHeaderPrefixed "pc_" fns)
+    match cRes, hRes with
+    | .ok csrc, .ok hsrc =>
+      IO.FS.writeFile s!"{outDir}/{ns}_printc.c" csrc
+      IO.FS.writeFile s!"{outDir}/{ns}_printc.h" hsrc
+    | .error e, _ => throw (IO.userError s!"PrintC.ppModule {ns}: {e}")
+    | _, .error e => throw (IO.userError s!"PrintC.ppHeader {ns}: {e}")
+  IO.println s!"Generated C0 differential C++20 and C99 (PrintC) suites in {outDir}."
   pure 0
 
 end LeanQbeTest.T.C0Test

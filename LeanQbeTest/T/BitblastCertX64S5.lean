@@ -4,14 +4,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.MainCertCore
-public import LeanQbe.T.MainCertFlat
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
 public import LeanQbeTest.T.BitblastCertX64S4
+import LeanQbe.T.MainCertFlat
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Examples.Bitblast.Build.Flat
 meta import LeanQbeTest.T.BitblastCertX64S4
@@ -37,9 +36,10 @@ open LeanQbeTest.T.BitblastCertX64S4
 @[expose] noncomputable def bitblastSlice5ModX64 : Module :=
   { fns := bitblastFlatMod.fns.drop 54 }
 
-compile_linked_chunks! bitblastCertX64S5
+open scoped LeanQbe.T in
+linked_seg_cert! bitblastCertX64S5
   x64Target x64Layout x64LegalTarget x64LabelClean
-  bitblastSlice5ModX64 4 (ext := bitblastCertX64S4.exportedExt) (maxDirs := 2500)
-  (flat := true)
+  bitblastSlice5ModX64 (hints := live) (ext := bitblastCertX64S4.exportedExt)
+  (chunkSize := 4) (maxDirs := 2500)
 
 end LeanQbeTest.T.BitblastCertX64S5

@@ -11,7 +11,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase1
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -39,11 +38,11 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase1
+open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 public abbrev phase2PushOneAst (Js_p2 : Cont [i64, .bool, i64])
     (hp : BitVec 64) (u szAnd cr32 : BitVec 32) (tk2 : BitVec 64)

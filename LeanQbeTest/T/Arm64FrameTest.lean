@@ -67,8 +67,16 @@ theorem armFrame_parser_rfl :
 
 theorem armFrame_large_and_sp_parser_rfl :
     ⸨prog|
-      ldr x16, =32784
-      sub sp, sp, x16
+      stp x30, xzr, [sp, #-16]!
+      ldp x30, x16, [sp], #16
+    ⸩ = (armFrame.prologue 0).1 ++ (armFrame.epilogue 0).1 ∧
+    ⸨prog|
+      sub sp, sp, #1, lsl #12
+      str x30, [sp, #4080]
+    ⸩ = (armFrame.prologue 510).1 ∧
+    ⸨prog|
+      sub sp, sp, #8, lsl #12
+      sub sp, sp, #16
       ldr x16, =32768
       str x30, [sp, x16]
     ⸩ = (armFrame.prologue 4096).1 ∧
@@ -87,7 +95,7 @@ theorem armFrame_large_and_sp_parser_rfl :
       uxtb x16, w16
       mov sp, x16
     ⸩ = (armFrame.canonAbi i8 .SP).1 := by
-  exact ⟨rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ## 2. Generic `armFrameSpec` round-trip over arbitrary `ns ≥ 1` (`armFrameSize ns ≤ 2 ^ 64`) -/
 

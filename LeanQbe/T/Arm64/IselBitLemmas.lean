@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Arm64.Isel
 public import LeanQbe.T.OpsLemmas
+import LeanQbe.T.TargetLemmas
 
 /-!
 # AArch64 Bitfield, Shift/Rotate, Compare, and Division Arithmetic Lemmas
@@ -351,103 +352,24 @@ theorem rotl_subword_mask {n : Nat} (hn : n = 8 ∨ n = 16) (x y : BitVec n) :
         decide_eq_true (by omega : i - y.toNat % n < 32),
         show ¬ i < y.toNat % n by omega, show n - y.toNat % n + i - n = i - y.toNat % n by omega]
 
-private theorem bmod_sub_slt_iff {h : Nat} (h0 : 0 < h) (a b : Int)
-    (ha1 : -(h : Int) ≤ a) (ha2 : a < h) (hb1 : -(h : Int) ≤ b) (hb2 : b < h) :
-    (decide ((a - b).bmod (2 * h) < 0) != decide ((a - b).bmod (2 * h) ≠ a - b)) =
-      decide (a < b) := by
-  have hb_eq : ∀ d : Int,
-      (-2 * (h : Int) < d ∧ d < -(h : Int) → d.bmod (2 * h) = d + (2 * h : Nat)) ∧
-      (-(h : Int) ≤ d ∧ d < h → d.bmod (2 * h) = d) ∧
-      ((h : Int) ≤ d ∧ d < 2 * h → d.bmod (2 * h) = d - (2 * h : Nat)) := by
-    intro d
-    refine ⟨fun ⟨_, _⟩ => ?_, fun ⟨_, _⟩ => ?_, fun ⟨_, _⟩ => ?_⟩
-    · rw [Int.bmod_def]
-      have h1 : d % ((2 * h : Nat) : Int) = d + (2 * h : Nat) := by
-        rw [show d % ((2 * h : Nat) : Int) = ((d + (2 * h : Nat)) - (2 * h : Nat)) % (2 * h : Nat)
-          by congr 1; omega]
-        simp only [Int.sub_emod, Int.emod_self, Int.sub_zero, Int.emod_emod]
-        exact Int.emod_eq_of_lt (by omega) (by omega)
-      rw [h1]; split <;> omega
-    · rw [Int.bmod_def]
-      by_cases hd0 : 0 ≤ d
-      · rw [Int.emod_eq_of_lt hd0 (by omega)]; split <;> omega
-      · have h1 : d % ((2 * h : Nat) : Int) = d + (2 * h : Nat) := by
-          rw [show d % ((2 * h : Nat) : Int) = ((d + (2 * h : Nat)) - (2 * h : Nat)) % (2 * h : Nat)
-            by congr 1; omega]
-          simp only [Int.sub_emod, Int.emod_self, Int.sub_zero, Int.emod_emod]
-          exact Int.emod_eq_of_lt (by omega) (by omega)
-        rw [h1]; split <;> omega
-    · rw [Int.bmod_def, Int.emod_eq_of_lt (by omega) (by omega)]; split <;> omega
-  rw [Bool.eq_iff_iff]; simp only [bne_iff_ne, ne_eq, decide_eq_true_eq]
-  rcases hb_eq (a - b) with ⟨hlo, hmid, hhi⟩
-  by_cases h1 : a - b < -(h : Int)
-  · rw [hlo ⟨by omega, h1⟩]; simp <;> constructor <;> omega
-  · by_cases h2 : a - b < (h : Int)
-    · rw [hmid ⟨by omega, h2⟩]; simp <;> constructor <;> omega
-    · rw [hhi ⟨by omega, by omega⟩]; simp <;> constructor <;> omega
-
 theorem armCmpCond_subs {n : Nat} (hn : n = 32 ∨ n = 64) (o : CmpOp) (x y : BitVec n) :
     (armCmpCond o).interp (StatusFlags.subs (x - y) x y) = o.evalBits x y := by
   have hn0 : 0 < n := by rcases hn with rfl | rfl <;> omega
-  have hsubz : (x - y == BitVec.zero n) = decide (x = y) := by
-    rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq, show BitVec.zero n = 0#n from rfl]
-    exact ⟨fun h => by rw [← BitVec.sub_add_cancel x y, h, BitVec.zero_add],
-      fun h => by subst h; exact BitVec.sub_self x⟩
-  have hx := x.isLt; have hy := y.isLt
-  have hc_iff : ((((x - y).unsigned : Int) == x.unsigned - y.unsigned) : Bool) =
-      decide (y.toNat ≤ x.toNat) := by
-    simp only [BitVec.unsigned]
-    by_cases hyx : y.toNat ≤ x.toNat
-    · have hmod : (x - y).toNat = x.toNat - y.toNat :=
-        BitVec.toNat_sub_of_le (BitVec.le_def.mpr hyx)
-      simp [hyx, hmod, Int.ofNat_sub hyx]
-    · simp only [hyx, decide_false, beq_eq_false_iff_ne, ne_eq]
-      rw [BitVec.toNat_sub, Nat.mod_eq_of_lt (by omega)]; omega
-  have h2nat : 2 * 2 ^ (n - 1) = 2 ^ n := by rcases hn with rfl | rfl <;> rfl
-  have hmsb_toInt : ∀ z : BitVec n, z.msb = decide (z.toInt < 0) := by
-    intro z
-    rw [BitVec.msb_eq_decide, BitVec.toInt_eq_toNat_cond, Bool.eq_iff_iff]
-    have hz := z.isLt
-    simp only [decide_eq_true_eq]
-    by_cases h2z : 2 * z.toNat < 2 ^ n
-    · simp only [h2z, ↓reduceIte]
-      have hlt1 : ¬ 2 ^ (n - 1) ≤ z.toNat := by omega
-      have hlt2 : ¬ (z.toNat : Int) < 0 := by omega
-      simp [hlt1, hlt2]
-    · simp only [h2z, ↓reduceIte]
-      have hge1 : 2 ^ (n - 1) ≤ z.toNat := by omega
-      have h2p : ((2 ^ n : Nat) : Int) = (2 : Int) ^ n := by norm_cast
-      have hlt2 : (z.toNat : Int) - (2 : Int) ^ n < 0 := by omega
-      simp [hge1, hlt2]
-  have hslt_iff : ((x - y).msb != ((x - y).signed != x.signed - y.signed)) =
-      decide (x.toInt < y.toInt) := by
-    have h1 := hmsb_toInt (x - y)
-    have hto : (x - y).toInt = (x.toInt - y.toInt).bmod (2 ^ n) := BitVec.toInt_sub
-    have h2p : (2 ^ n : Nat) = 2 * 2 ^ (n - 1) := h2nat.symm
-    have htoInt_bnd : ∀ z : BitVec n,
-        -(2 ^ (n - 1) : Nat) ≤ z.toInt ∧ z.toInt < (2 ^ (n - 1) : Nat) := by
-      intro z
-      have := BitVec.toInt_eq_toNat_cond z
-      have := z.isLt
-      have h2pi : ((2 ^ n : Nat) : Int) = (2 : Int) ^ n := by norm_cast
-      omega
-    obtain ⟨hlo1, hhi1⟩ := htoInt_bnd x
-    obtain ⟨hlo2, hhi2⟩ := htoInt_bnd y
-    simp only [BitVec.signed, h1, hto, h2p]
-    have hne : ∀ u v : Int, ((u != v) : Bool) = decide (u ≠ v) := fun u v => by
-      rw [Bool.eq_iff_iff]; simp
-    rw [hne]
-    exact bmod_sub_slt_iff (Nat.two_pow_pos _) _ _ hlo1 hhi1 hlo2 hhi2
-  have hsge_iff : ((x - y).msb == ((x - y).signed != x.signed - y.signed)) =
-      !decide (x.toInt < y.toInt) := by
+  have hsubz : (x - y == BitVec.zero n) = decide (x = y) := bitvec_sub_eq_zero_iff x y
+  have hc_iff : ((((x - y).unsigned : Int) == x.unsigned - y.unsigned) : Bool) = !x.ult y :=
+    bitvec_sub_noBorrow_iff x y
+  have hslt_iff : ((x - y).msb != ((x - y).signed != x.signed - y.signed)) = x.slt y :=
+    bitvec_sub_slt_iff hn0 x y
+  have hsge_iff : ((x - y).msb == ((x - y).signed != x.signed - y.signed)) = !x.slt y := by
     rw [← hslt_iff]; cases (x - y).msb <;> cases ((x - y).signed != x.signed - y.signed) <;> rfl
   have hbv_eq : x = y ↔ x.toNat = y.toNat := ⟨congrArg BitVec.toNat, BitVec.eq_of_toNat_eq⟩
   have hint_eq : x = y ↔ x.toInt = y.toInt := ⟨congrArg BitVec.toInt, BitVec.eq_of_toInt_eq⟩
   simp only [armCmpCond, ArmCond.interp, ArmCond.toKraken, CondCode.interp,
-    StatusFlags.subs, StatusFlags.from_result, CmpOp.evalBits, BitVec.ult, BitVec.ule,
-    BitVec.slt, BitVec.sle]
-  cases o <;> simp only [hsubz, hc_iff, hslt_iff, hsge_iff] <;> rw [Bool.eq_iff_iff] <;>
-    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', ne_eq,
+    StatusFlags.subs, StatusFlags.from_result, CmpOp.evalBits]
+  rw [hsubz, hc_iff, hslt_iff, hsge_iff]
+  simp only [BitVec.ult, BitVec.ule, BitVec.slt, BitVec.sle]
+  cases o <;> dsimp only <;> rw [Bool.eq_iff_iff] <;>
+    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_not, Bool.not_eq_true', ne_eq,
       decide_eq_true_eq, decide_eq_false_iff_not] <;>
     first | (simp only [hbv_eq]; omega) | (simp only [hint_eq]; omega) | omega
 

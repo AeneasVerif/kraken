@@ -48,6 +48,21 @@ def fillLoop : Func [i64, i64] [i64] := fun _ _ (ptr, n, ()) =>
         (.ret (.var ptr, ())))
     (fun loop => .jump loop (.imm 0, ()))
 
+/-- Fixed 16-trip store loop triggering `ZeroPeel.constUnrollSingle` under default config. -/
+def constUnroll16 : Func [i64] [i64] := fun _ _ (ptr, ()) =>
+  loop1 (ts := [i32])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ult i32) (.var i) (.imm 16#32)) fun (cond, ()) =>
+      .jnz (.var cond)
+        (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+         .let_ (op2 (.shl i64) (.var i64v) (.imm 3)) fun (scaled, ()) =>
+         .let_ (op2 (.add i64) (.var ptr) (.var scaled)) fun (addr, ()) =>
+         .store (t := i64) (.imm 0#64) (.var addr)
+           (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+            .jump loop (.var i', ())))
+        (.ret (.var ptr, ())))
+    (fun loop => .jump loop (.imm 0#32, ()))
+
 /-- Total post-`ZeroPeel` `TFlat` node count across `LratBytesProg` (`8` functions). -/
 def lratZpSize : Nat :=
   Examples.LratBytes.lratBytesFns.foldl
@@ -82,6 +97,16 @@ theorem fill_size_le :
 theorem fill_unroll0 :
     Func.zeroPeelWith { unrollN := 0, peelBudget := 0 } fillLoop = fillLoop := by rfl
 
+theorem constUnroll16_checkTFlat :
+    Func.checkTFlat (Func.zeroPeel constUnroll16) = true := by decide +kernel
+
+theorem constUnroll16_loops :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel constUnroll16)) = 0 := by decide +kernel
+
+theorem constUnroll16_budget0 :
+    Func.zeroPeelWith { constUnrollMaxTrip := 0, peelBudget := 0, unrollN := 0 }
+      constUnroll16 = constUnroll16 := by rfl
+
 theorem lrat_zp_ble :
     Nat.ble lratZpSize 999999 = true := by decide +kernel
 
@@ -93,6 +118,8 @@ theorem lrat_checkTFlat :
 #print axioms peel_budget0
 #print axioms fill_loops
 #print axioms fill_unroll0
+#print axioms constUnroll16_checkTFlat
+#print axioms constUnroll16_loops
 #print axioms lrat_zp_ble
 #print axioms lrat_checkTFlat
 

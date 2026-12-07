@@ -220,8 +220,7 @@ private theorem shard1_eval :
 
 private theorem shard1_run :
     USlabRun testMod "accum_loop" [i64, i64] [i64] shard1Args initSlab shard1Rets shard1Out :=
-  USlabRun.of_interpUMemo testUTbl_compiles (cache := []) (fnId := 0)
-    (fun _ h => by cases h) rfl rfl shard1_eval
+  USlabRun.of_interpUMemo_nil testUTbl_compiles (fnId := 0) rfl rfl shard1_eval
 
 private def shard2Rets : List Nat := [561]
 private def shard2Out : WSlab := shard1Out.patchWords [(13, 299)]
@@ -234,15 +233,9 @@ private theorem shard2_eval :
   t_kernel_rfl
 
 private theorem shard2_run :
-    USlabRun testMod "driver" [i64, i64] [i64] shard1Args initSlab shard2Rets shard2Out := by
-  refine USlabRun.of_interpUMemo testUTbl_compiles (cache := [shard1Memo]) (fnId := 2)
-    ?_ rfl rfl shard2_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he
-  dsimp only [shard1Memo, testSigs, testMod, List.map, Fn.sig, accumLoopFn] at hsig
-  cases hsig
-  exact shard1_run
+    USlabRun testMod "driver" [i64, i64] [i64] shard1Args initSlab shard2Rets shard2Out :=
+  USlabRun.of_interpUMemo_singleton testUTbl_compiles (e := shard1Memo)
+    rfl shard1_run (fnId := 2) rfl rfl shard2_eval
 
 /-! ## 4. `uSlabRunEnv` Completeness + `ModuleOk` Extension + `USlabRun.wp_pin` Round-Trip -/
 

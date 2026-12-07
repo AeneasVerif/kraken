@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
 import LeanQbe.T.Examples.Kissat.Spec.Tiers.Base
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Det.Frame
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -198,7 +199,7 @@ private theorem initWorkspace_step_of_initState
       refine ⟨fun _ => ?_, fun h => ?_⟩
       · c0_hstraight
         refine ⟨_, _, runEnv_call_intro (P := fun r' m'' => r' = () ∧ m'' = m_pt)
-            fnMem_tiers0' hti ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
+            fnMem_tiers0 hti ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
         rintro r' m'' ⟨rfl, rfl⟩; c0_hstraight; exact ⟨rfl, rfl⟩
       · dsimp only [Arg.val] at h; rw [ht_is] at h; cases h
     obtain ⟨f_iw, r_iw, m_iw, hiw_run, hok⟩ :=
@@ -267,8 +268,8 @@ private theorem run_tiers_init_of_hdr
       (fun _ m' => (wmMem false hdr_addr hd.switched
         (Spec.Tiers.m6InitExt hd.switched) ⋆ rf) m')
       (fun _ _ _ _ => False) :=
-    fullEnv_has_tiers_init' _ _ _ _ ⟨hd.switched, ew, rf, hew_len, hwm, fun m' hm' => hm'⟩
-  obtain ⟨hm'_ti, f_ti, hrun_ti⟩ := detOutcome_spec full_moduleOk rfl fnMem_tiers0' hwp_ti
+    fullEnv_has_tiers_init _ _ _ _ ⟨hd.switched, ew, rf, hew_len, hwm, fun m' hm' => hm'⟩
+  obtain ⟨hm'_ti, f_ti, hrun_ti⟩ := detOutcome_spec full_moduleOk rfl fnMem_tiers0 hwp_ti
   have hback : (Eq (hd.At hdr_addr) ⋆
       array64 (hdr_addr - 2304#64) (Spec.Tiers.m6InitExt hd.switched) ⋆ Eq m_rest)
       (detOutcome kissatModule Src.Tiers.fns[0] (hdr_addr, ())
@@ -1125,12 +1126,9 @@ private theorem initWorkspace_canon_reloc_ne0
   have hw2_3456 : 3456 ≤ wInit₂.length := hw_len ▸ hw3456
   have hV₁ := placementOfBuffers_valid hbuf₁ hdj₁ hw3456
   have hV₂ := placementOfBuffers_valid hbuf₂ hdj₂ hw2_3456
-  have hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r := by
-    intro r hr; change r < 3 at hr
-    match r with
-    | 0 => rfl | 1 => rfl
-    | 2 => change wInit₁.length - 3456 = wInit₂.length - 3456; rw [hw_len]
-    | n + 3 => omega
+  have hsz := placementOfBuffers_size_eq hw_len
+    (inPtr₁ := inPtr₁) (workPtr₁ := workPtr₁) (inPtr₂ := inPtr₂) (workPtr₂ := workPtr₂)
+    (inLen := cnfBytes.length)
   have hfit := placementOfBuffers_relocMidFit hbuf₁ hw3456
   have hcal := cal_tbl_solveBytes hV₁ hV₂ hsz hfit rfl rfl
   have hm_rel := memRel_canonWorkInit hbuf₁ hbuf₂ hdj₁ hdj₂ hw_len hw3456 hscal_in
@@ -1283,8 +1281,8 @@ public theorem kissat_solve_bytes_reloc
       exact ⟨wS1, wS2, hwl_s1, hwl_s2, hm_s1, hm_s2, hsc_12, fun hr => absurd hr h10⟩
   · have hw1_lt : wInit₁.length < 3456 := by omega
     have hw2_lt : wInit₂.length < 3456 := by omega
-    have hal1 : workPtr₁.toNat % 8 = 0 := by have := hbuf₁.2.2.1; omega
-    have hal2 : workPtr₂.toNat % 8 = 0 := by have := hbuf₂.2.2.1; omega
+    have hal1 : workPtr₁.toNat % 8 = 0 := by have := hbuf₁.work_align; omega
+    have hal2 : workPtr₂.toNat % 8 = 0 := by have := hbuf₂.work_align; omega
     have hr1 : res₁ = ((0#64, ()), m₁) := kissat_solve_bytes_lt3456_eq hal1 hw1_lt
     have hr2 : res₂ = ((0#64, ()), m₂) := kissat_solve_bytes_lt3456_eq hal2 hw2_lt
     have hdj_1 := bytes_At_inter_empty hbuf₁.in_fit hbuf₁.work_fit hdj₁

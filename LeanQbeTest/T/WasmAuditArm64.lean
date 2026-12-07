@@ -3,7 +3,8 @@ module
 import LeanQbeTest.T.WasmAuditSpec
 import LeanQbeTest.T.WasmCertKit
 import LeanQbe.T.Arm64.TargLemmas
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbeTest.T.WasmAuditSpec
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Arm64.TargLemmas
@@ -32,8 +33,8 @@ open LeanQbeTest.T.WasmAuditSpec LeanQbeTest.T.WasmCertKit
 
 /-! ## 1. Multi-Chunk AAPCS64 Compilation Certificate -/
 
-compile_linked_chunks! armWasmCert
-  armTarget armLayout armLegalTarget armLabelClean wasmQbeMod 1
+linked_seg_cert! armWasmCert
+  armTarget armLayout armLegalTarget armLabelClean wasmQbeMod (hints := live) (chunkSize := 1)
 
 theorem armWasmCert_chunks : armWasmCert.numChunks = 3 := rfl
 
@@ -52,7 +53,7 @@ theorem arm_wasm_fnspec [hh : Host] (k₀ : Nat)
     armTarget.Defined hh f.name ∧
       armTarget.FnSpec hh f.name (WasmSandboxEnvAny wasmAuditMod f.name f.as f.rs)
         (armWasmCert.bound f.name) 0 :=
-  wasm_fnSpec_noExit armWasmCert wasmAuditMod_valid wasmQbeMod_acyclic arm_wasm_legalSig
+  wasm_fnSpec_noExit armWasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic arm_wasm_legalSig
     hh k₀ hc hu hf
 
 /-- Linked-host `FnSpec` for `sum_mix` on `armWasmCert.host`. -/
@@ -62,7 +63,7 @@ theorem arm_wasm_host :
         (WasmSandboxEnvAny wasmAuditMod "sum_mix"
           [i64, i64, i32, i32] [i32, i64, i32])
         (armWasmCert.bound "sum_mix") 0 :=
-  wasm_fnSpec_host armWasmCert wasmAuditMod_valid wasmQbeMod_acyclic arm_wasm_legalSig
+  wasm_fnSpec_host armWasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic arm_wasm_legalSig
     (wf := fnSumMix) (by simp [wasmAuditMod])
 
 /-- Closed Kraken AArch64 memory safety theorem for Wasm loop kernel `sum_mix`. -/
@@ -98,7 +99,7 @@ theorem arm_wasm_sum_safe [hh : Host] (k₀ : Nat)
       ⟨s, Labels.label "sum_mix"⟩ :=
   wasm_of_returns_ret1_i32 (T := armTarget) rfl
     (arm64_of_returns
-      (wasm_fnSpec_wf armWasmCert wasmAuditMod_valid wasmQbeMod_acyclic arm_wasm_legalSig
+      (wasm_fnSpec_wf armWasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic arm_wasm_legalSig
         hh k₀ hc hu (wf := fnSumMix) (by simp [wasmAuditMod]) rfl rfl)
       (wasm_sandbox_spec rfl (by simp [wasmAuditMod]) rfl rfl
         vmCtx memBase memLen memCap fuel (ptr, len, ()) hm₀)
@@ -137,7 +138,7 @@ theorem arm_wasm_write_safe [hh : Host] (k₀ : Nat)
       ⟨s, Labels.label "write_hash"⟩ :=
   wasm_of_returns_ret1_i32 (T := armTarget) rfl
     (arm64_of_returns
-      (wasm_fnSpec_wf armWasmCert wasmAuditMod_valid wasmQbeMod_acyclic arm_wasm_legalSig
+      (wasm_fnSpec_wf armWasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic arm_wasm_legalSig
         hh k₀ hc hu (wf := fnWriteHash) (by simp [wasmAuditMod]) rfl rfl)
       (wasm_sandbox_spec rfl (by simp [wasmAuditMod]) rfl rfl
         vmCtx memBase memLen memCap fuel (ptr, word, ()) hm₀)

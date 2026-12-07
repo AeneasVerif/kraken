@@ -33,16 +33,17 @@ def zextAddrSumVar? (defs : Trie DefFact) (b i sh : Nat) : Option (Nat × Nat ×
       (asZext32? defs b).map fun idx => (i, idx, b)
     else none
 
-/-- Address fact of `x`: its `DefFact`, except that under `cse` an `addImm64 p c` link over an
-`addrSum p` (`GprIsa.addrCse`) is unfolded back to `addrSum b i sh (d + c)`. -/
+/-- Address fact of `x`: its `DefFact`, except that an `addImm64 p c` link over an `addrSum p`
+(`GprIsa.addrCse` or `sh = 0` in `recordAddVarImm`) is unfolded back to `addrSum b i sh (d + c)`
+when `cse || Nat.beq sh 0`. -/
 def addrDefOf (cse : Bool) (defs : Trie DefFact) (x : Nat) : Option DefFact :=
   match defs.find? x with
   | some (.addImm64 p c) =>
-    if cse then
-      match defs.find? p with
-      | some (.addrSum b i sh d) => some (.addrSum b i sh (d + c))
-      | _ => some (.addImm64 p c)
-    else some (.addImm64 p c)
+    match defs.find? p with
+    | some (.addrSum b i sh d) =>
+      if cse || Nat.beq sh 0 then some (.addrSum b i sh (d + c))
+      else some (.addImm64 p c)
+    | _ => some (.addImm64 p c)
   | df => df
 
 /-- Lookup a non-scratch canonical `.gprZ` register holding `.var x`. -/
@@ -89,7 +90,7 @@ def baseDispPart (defs : Trie DefFact) (v : Nat) : Nat × BitVec 64 :=
 /-- Helper for `x + cc` (`cc` signed 64-bit disp) when `x` is a `.zextVar 32 64` address tree. -/
 def extractLeaZextImm (defs : Trie DefFact) (x : Nat) (cc : BitVec 64) :
     Option (Option Nat × Nat × Nat × Int64) :=
-  match defs.find? x with
+  match addrDefOf true defs x with
   | some (.addrSum b i sh d) =>
     (zextAddrSumVar? defs b i sh).map fun (rb, ridx, _) =>
       (some rb, ridx, sh, Int64.ofBitVec (d + cc))

@@ -1065,6 +1065,10 @@ initialize
   FC.postHeapMergeFallbackHookRef.set postHeapArrSetMergeFallback
   FC.postHeapLetExtractHookRef.set extractMergedArrValsTerms
   FC.dischargeEqHookRef.set dischargeArrValsEq?
+  FC.registerProtectedSpatialHead fun n =>
+    n == ``LeanQbe.T.Examples.Kissat.Spec.ArrSet ||
+    n == ``LeanQbe.T.Examples.Kissat.Spec.ArrSet.sepL ||
+    n == ``LeanQbe.T.Examples.Kissat.Spec.arrAtom
 
 end
 

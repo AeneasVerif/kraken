@@ -2,20 +2,18 @@ module
 
 import Lean
 import LeanQbe.T.Asm.Elf64
-import LeanQbe.T.Asm.Ar
 meta import Lean
 meta import LeanQbe.T.Asm.Elf64
-meta import LeanQbe.T.Asm.Ar
 
 /-!
 # Target-Neutral ELF64 & POSIX `.a` Archive Differential Tests (`ObjEmitDiffTest`)
 
-Verifies Gate G-L0 target-neutral ELF64 and `Ar` properties:
+Verifies Gate G-L0 target-neutral ELF64 properties:
 1. `STT_FUNC` (`st_info = 0x12`), non-zero `st_size`, `STV_HIDDEN` (`st_other = 2`), and
    `.note.GNU-stack` (`PROGBITS`, flags `""`) via `readelf -SW` / `readelf -sW`.
-2. `Ar.writeAr` and `Ar.writeSingleObjAr` **byte-for-byte parity** with `llvm-ar rcs` across
-   single-member (even & odd `.o` sizes) and multi-member archives with `/` symbol indices.
-3. Native `clang -fuse-ld=lld` linking from a pure-Lean `.a` archive (`0 TEXTREL`, `GNU_STACK RW`,
+2. Toolchain `llvm-ar rcs` packing across single-member and multi-member ELF64 objects with
+   `/` symbol indices (`nm -s`).
+3. Native `clang -fuse-ld=lld` linking from a `.a` archive (`0 TEXTREL`, `GNU_STACK RW`,
    and native execution).
 -/
 
@@ -84,7 +82,7 @@ private meta def checkElf64Features (dir : System.FilePath) : MetaM Unit := do
   if !hasSubstr symA64 "FUNC    GLOBAL HIDDEN" || !hasSubstr symA64 "a64_hid" then
     throwError "expected AArch64 STT_FUNC + STV_HIDDEN, got:\n{symA64}"
 
-private meta def checkArParityAndLink (dir : System.FilePath) : MetaM Unit := do
+private meta def checkArchiveAndLink (dir : System.FilePath) : MetaM Unit := do
   let obj1 := dir / "m1.o"
   let obj2 := dir / "m2.o"
   let inp1 : Elf64Input :=
@@ -103,26 +101,14 @@ private meta def checkArParityAndLink (dir : System.FilePath) : MetaM Unit := do
   let b2 ← IO.ofExcept (serializeElf64 inp2)
   IO.FS.writeBinFile obj1 b1
   IO.FS.writeBinFile obj2 b2
-  -- Single-member parity vs `llvm-ar rcs`
-  let pureSingle := writeSingleObjAr "m1.o" b1 ["lq_inc"]
   let singleLlvm := dir / "libsingle_llvm.a"
   let _ ← runCmd ["llvm-ar", "rcs", singleLlvm.toString, obj1.toString]
-  let llvmSingle ← IO.FS.readBinFile singleLlvm
-  if pureSingle != llvmSingle then
-    throwError "single-member Ar mismatch vs llvm-ar rcs ({pureSingle.size} vs {llvmSingle.size})"
-  -- Multi-member parity vs `llvm-ar rcs`
-  let pureMulti := writeAr [("m1.o", b1), ("m2.o", b2)] [("lq_inc", 0), ("lq_val", 1)]
-  let multiPure := dir / "libmulti_pure.a"
   let multiLlvm := dir / "libmulti_llvm.a"
-  IO.FS.writeBinFile multiPure pureMulti
   let _ ← runCmd ["llvm-ar", "rcs", multiLlvm.toString, obj1.toString, obj2.toString]
-  let llvmMulti ← IO.FS.readBinFile multiLlvm
-  if pureMulti != llvmMulti then
-    throwError "multi-member Ar mismatch vs llvm-ar rcs ({pureMulti.size} vs {llvmMulti.size})"
-  let nmOut ← runCmd ["nm", "-s", multiPure.toString]
+  let nmOut ← runCmd ["nm", "-s", multiLlvm.toString]
   if !hasSubstr nmOut "lq_inc in m1.o" || !hasSubstr nmOut "lq_val in m2.o" then
     throwError "unexpected nm -s output:\n{nmOut}"
-  -- Link pure `.a` with `clang -fuse-ld=lld` and execute natively
+  -- Link `.a` with `clang -fuse-ld=lld` and execute natively
   let cSrc := String.intercalate "\n"
     [ "#include <stdio.h>"
     , "extern long lq_inc(long x);"
@@ -136,7 +122,7 @@ private meta def checkArParityAndLink (dir : System.FilePath) : MetaM Unit := do
   let exePath := dir / "app.exe"
   IO.FS.writeFile cPath cSrc
   let _ ← runCmd ["cc", "-fuse-ld=lld", "-no-pie", "-O1", cPath.toString,
-    multiPure.toString, "-o", exePath.toString]
+    multiLlvm.toString, "-o", exePath.toString]
   let dynOut ← runCmd ["readelf", "-d", exePath.toString]
   if hasSubstr dynOut "TEXTREL" then
     throwError "unexpected TEXTREL in linked binary:\n{dynOut}"
@@ -153,9 +139,9 @@ run_meta do
   IO.FS.createDirAll outDir
   try
     checkElf64Features outDir
-    checkArParityAndLink outDir
+    checkArchiveAndLink outDir
     IO.println
-      "OK (ObjEmitDiffTest): STT_FUNC + STV_HIDDEN + .note.GNU-stack + llvm-ar exact + lld PASS"
+      "OK (ObjEmitDiffTest): STT_FUNC + STV_HIDDEN + .note.GNU-stack + llvm-ar + lld PASS"
   finally
     try IO.FS.removeDirAll outDir catch _ => pure ()
 

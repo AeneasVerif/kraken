@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_update
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_generate_resolvent_pair_lit
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_generate_resolvent_pair
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_flush_units_while_connected
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_collect_occurrences
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_weaken_clauses
@@ -16,7 +15,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_extend_need
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_weaken_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate_variable
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_pop
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_collect_neighbors
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate_variables
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate
@@ -25,7 +23,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 /-!
 # Canonical Upward-Only Specification Hub for `Eliminate` (`Spec.Eliminate`)
 
-Re-exports all `15` per-function `Eliminate` contracts and defines `specs`, `specs_nodup`,
+Re-exports all `13` per-function `Eliminate` contracts and defines `specs`, `specs_nodup`,
 `specs_noExit`, `specs_xfree`, `mem_*`, and `has_*` (`0` `Src.*` imports, `0` `Proof.*` imports,
 `0` `: Spec` contracts in hub).
 -/
@@ -38,14 +36,12 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Eliminate
 
 open LeanQbe.T
 
-/-- Canonical `SpecEntry` table matching `Src.Eliminate.fns` 1-to-1 (`15` rows). -/
+/-- Canonical `SpecEntry` table matching `Src.Eliminate.fns` 1-to-1 (`13` rows). -/
 @[expose] def specs : List SpecEntry :=
   [ ⟨"kissat_elim_heap_update", [i64, i64, i32], [],
       elimHeapUpdateSpec, true⟩
   , ⟨"kissat_generate_resolvent_pair_lit", [i64, i32, i32, i32], [i32],
       generateResolventPairLitSpec, true⟩
-  , ⟨"kissat_generate_resolvent_pair", [i64, i32, i32, i32], [.bool],
-      generateResolventPairSpec, true⟩
   , ⟨"kissat_bve_flush_units_while_connected", [i64, .bool], [.bool],
       bveFlushUnitsWhileConnectedSpec, true⟩
   , ⟨"kissat_bve_collect_occurrences", [i64, i32, i64, i32], [i32],
@@ -62,8 +58,6 @@ open LeanQbe.T
       eliminateVariableSpec, true⟩
   , ⟨"kissat_elim_heap_pop", [i64, i64], [i32],
       elimHeapPopSpec, true⟩
-  , ⟨"kissat_elim_collect_neighbors", [i64, i32], [i64],
-      elimCollectNeighborsSpec, true⟩
   , ⟨"kissat_eliminate_variables", [i64, i64], [i64],
       eliminateVariablesSpec, true⟩
   , ⟨"kissat_has_elim_candidates", [i64], [.bool],
@@ -78,11 +72,9 @@ theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
 theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
   intro e he
   simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact elimHeapUpdateSpec_xfree
   · exact generateResolventPairLitSpec_xfree
-  · exact generateResolventPairSpec_xfree
   · exact bveFlushUnitsWhileConnectedSpec_xfree
   · exact bveCollectOccurrencesSpec_xfree
   · exact bveWeakenClausesSpec_xfree
@@ -91,7 +83,6 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
   · exact bveWeakenUnitSpec_xfree
   · exact eliminateVariableSpec_xfree
   · exact elimHeapPopSpec_xfree
-  · exact elimCollectNeighborsSpec_xfree
   · exact eliminateVariablesSpec_xfree
   · exact hasElimCandidatesSpec_xfree
   · exact eliminateSpec_xfree
@@ -108,10 +99,6 @@ theorem has_kissat_elim_heap_update {Γ : Env} (h : Γ.Sat specs) :
 theorem has_kissat_generate_resolvent_pair_lit {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_generate_resolvent_pair_lit" generateResolventPairLitSpec :=
   mem_has_specs h (by simp [specs]) generateResolventPairLitSpec_xfree
-
-theorem has_kissat_generate_resolvent_pair {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_generate_resolvent_pair" generateResolventPairSpec :=
-  mem_has_specs h (by simp [specs]) generateResolventPairSpec_xfree
 
 theorem has_kissat_bve_flush_units_while_connected {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_bve_flush_units_while_connected" bveFlushUnitsWhileConnectedSpec :=
@@ -144,10 +131,6 @@ theorem has_kissat_eliminate_variable {Γ : Env} (h : Γ.Sat specs) :
 theorem has_kissat_elim_heap_pop {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_elim_heap_pop" elimHeapPopSpec :=
   mem_has_specs h (by simp [specs]) elimHeapPopSpec_xfree
-
-theorem has_kissat_elim_collect_neighbors {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_elim_collect_neighbors" elimCollectNeighborsSpec :=
-  mem_has_specs h (by simp [specs]) elimCollectNeighborsSpec_xfree
 
 theorem has_kissat_eliminate_variables {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_eliminate_variables" eliminateVariablesSpec :=

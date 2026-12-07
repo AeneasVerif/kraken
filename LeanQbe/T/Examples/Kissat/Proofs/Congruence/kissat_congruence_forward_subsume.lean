@@ -21,10 +21,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumePhases2
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumePass2
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -49,7 +46,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -392,7 +389,7 @@ private theorem fs_pass1_post_wp (Γ : Env)
                 fsteps_nogrp
                 ftactic =>
                   clear hm_d_tmp
-                  c0_hcall hAddUnit
+                  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddUnit
                   refine ⟨F0, F_cur, h_d, vsm,
                     ArrSet h_d (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vsm ⋆ R,
                     cg_assignUnitOk_of_core hst_d.core.bounds
@@ -676,7 +673,7 @@ private theorem fs_pass1_body_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         · ftactic =>
-            c0_hcall hNext
+            refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hNext
             refine ⟨h, vs.arena, ArrSet h (congFwdSubsumeArrs.filter (· ∉ [.arena])) vs ⋆ R,
               cg_arenaOk_of_dense hst.core.bounds har_len,
               (by fold_pk; framecalc), ?_⟩
@@ -1003,7 +1000,7 @@ private theorem fs_prepass_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" are
         sym =>
           fsteps_nogrp
           ftactic =>
-            c0_hcall hNext
+            refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hNext
             refine ⟨h0, vs_s.arena,
               ArrSet h0 (congFwdSubsumeArrs.filter (· ∉ [.arena])) vs_s ⋆ R,
               cg_arenaOk_of_dense hst_s.core.bounds har_len,
@@ -1753,7 +1750,9 @@ public theorem kissat_congruence_forward_subsume_wp (Γ : Env)
                                                                   exact ⟨scr_s, hscrl_s, hpairs_s,
                                                                     by framecalc⟩
                                                       · ftactic =>
-                                                          c0_hcall hSortPairs
+                                                          refine wp_call_of_spec _ _ ?_
+                                                          dsimp only [vals, Arg.val]
+                                                          apply hSortPairs
                                                           refine ⟨fun _ cr =>
                                                               cr.toNat ∈ arenaClauseRefs vs0.arena
                                                                 h0.arena_len.toNat,

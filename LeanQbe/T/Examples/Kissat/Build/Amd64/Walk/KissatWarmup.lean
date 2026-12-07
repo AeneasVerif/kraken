@@ -1,0 +1,29 @@
+module
+
+public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.Amd64.TargLemmas
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Walk
+import LeanQbe.T.MainCertFlat
+import LeanQbe.T.MainCertSegElab
+meta import Lean
+meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Walk
+
+/-!
+# Isolated Heavy Function Cert `Walk.kissat_warmup` on SysV x64
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Walk.KissatWarmup
+
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
+open scoped LeanQbe.T
+
+fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Walk.inl.flat.f11
+  (hints := Oracle.Amd64.Walk.hint_kissat_warmup) (ext := Oracle.Amd64.Walk.ext_kissat_warmup)
+  (maxBound := 2048) (pruneExt := true)
+
+end LeanQbe.T.Examples.Kissat.Build.Amd64.Walk.KissatWarmup

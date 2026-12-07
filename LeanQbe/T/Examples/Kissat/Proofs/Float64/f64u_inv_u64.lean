@@ -10,10 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_round_pack
 public import LeanQbe.T.Examples.Kissat.Src.Float64
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `f64u_inv_u64` (`Proofs.Float64.f64u_inv_u64`)
@@ -26,7 +23,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Float64
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Src.Float64
 
@@ -53,10 +50,10 @@ public theorem f64u_inv_u64_wp (Γ : Env)
   unfold Func.wp f64u_inv_u64_body
   sym =>
     fsteps_nogrp
+    fcall! hMsb
     ftactic =>
       have hk0 : k ≠ 0#64 := by assumption
-      c0_hcall hMsb
-      refine fun msb hmsb => ?_
+      rename_i msb hmsb
       have hmsb_b := hmsb hk0
       sym =>
         fsteps_nogrp

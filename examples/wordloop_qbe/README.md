@@ -9,7 +9,7 @@ consumes.
 | [WordLoopQbe.lean](WordLoopQbe.lean) | the translation and its correctness theorems |
 | [WordLoopQbeCollatz.lean](WordLoopQbeCollatz.lean) | the Collatz example as a verified `LeanQbe.T` module |
 | [WordLoopQbeExec.lean](WordLoopQbeExec.lean) | running the compiled Collatz checker inside a proof |
-| `host/{x64,arm64,none}/WordLoopHost.lean` | compiles the example for the build machine, or does nothing |
+| [WordLoopHost.lean](WordLoopHost.lean) | compiles the example for the build machine via `examples/_common` (`QbeCompiler`), or does nothing on `host/none` |
 
 Build with `lake build` in this directory.
 
@@ -48,8 +48,8 @@ execution requires of a function.
 
 ## Running the compiled code
 
-`WordLoopHost` compiles the translated module with LeanQbe's verified compiler (`qbe_realize`). The
-lakefile picks the variant for the build machine: x86-64 Linux, AArch64 Linux, or none.
+`WordLoopHost` compiles the translated module with LeanQbe's verified compiler (`qbe_realize` via
+`QbeCompiler` in `examples/_common`), which selects x86-64 Linux, AArch64 Linux, or a no-op `none`.
 
 `WordLoopQbeExec.lean` then proves Collatz statements with the tactic `qbe_collatz`, which runs
 `collatz_check` through LeanQbe's attestation hook:

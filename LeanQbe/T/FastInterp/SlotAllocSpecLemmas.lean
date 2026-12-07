@@ -205,7 +205,7 @@ public theorem certRel_of_edge_set1 {P : Prog} (ctx : SlotAllocCtx P) {idx k t :
     rcases hall with ⟨⟨hnd_p, hcm_eq⟩, hdisj⟩ | hconst
     · rw [hf1_ne v hvd]
       have hlk := hlback v hv hlv hvd
-      have ⟨hcv_lt, hfv_eq⟩ := hfrA.2.2.2.2.2.2.2.2.2.2.2.1 v hv hlk hnd_p
+      have ⟨hcv_lt, hfv_eq⟩ := hfrA.agree v hv hlk hnd_p
       rcases hdisj with hne_d | hconst
       · rw [hcm_eq, hf'1_ne _ (fun h => hne_d (UInt16.toNat.inj h))]; exact hfv_eq
       · cases hov : outVC.getD v none with
@@ -302,7 +302,7 @@ public theorem certRel_of_edge_set2 {P : Prog} (ctx : SlotAllocCtx P) {idx k t :
       rcases hall with ⟨⟨⟨hndp, hcm_eq⟩, hd0ne⟩, hd1ne⟩
       rw [hf1_ne v hv0 hv1, hcm_eq,
         hf'1_ne _ (fun h => hd0ne (UInt16.toNat.inj h)) (fun h => hd1ne (UInt16.toNat.inj h))]
-      exact (hfrA.2.2.2.2.2.2.2.2.2.2.2.1 v hv (hlback v hv hlv hv0 hv1) hndp).2
+      exact (hfrA.agree v hv (hlback v hv hlv hv0 hv1) hndp).2
 
 public theorem certRel_of_edge_same {P : Prog} (ctx : SlotAllocCtx P) {idx k t : Nat}
     (hidx : idx < P.fns.size) (ht : t < (ctx.slice hidx).size)
@@ -369,7 +369,7 @@ public theorem certRel_of_edge_same {P : Prog} (ctx : SlotAllocCtx P) {idx k t :
           simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hall
           exact hall
   rw [hcase.2]
-  exact (hfrA.2.2.2.2.2.2.2.2.2.2.2.1 v hv (hlback v hv hlv) hcase.1).2
+  exact (hfrA.agree v hv (hlback v hv hlv) hcase.1).2
 
 public theorem certRel_at_entry {P : Prog} (ctx : SlotAllocCtx P) {idx : Nat}
     (hidx : idx < P.fns.size) (args : List UInt64) :
@@ -404,7 +404,7 @@ public theorem certRel_at_entry {P : Prog} (ctx : SlotAllocCtx P) {idx : Nat}
       simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h; exact h
     · have h := (allBelow_iff _ _).mp hc.1.2 p (hns' ▸ hp)
       simp only [Bool.and_eq_true, beq_iff_eq] at h; exact h
-  refine ⟨hsl_pos, hpm0, hreach0, initFrame_length' _ _, initFrame_length' _ _,
+  refine ⟨hsl_pos, hpm0, hreach0, initFrame_length _ _, initFrame_length _ _,
     ctx.liveRow_sz hidx hsl_pos, hcsz, hvs, hds, hps, hpes, hdf, hpe,
     (fun v hv c hvc => by rw [(h0_cert.1 v hv).1] at hvc; cases hvc),
     (fun v hv hl0 _ => ?_),
@@ -448,19 +448,19 @@ public theorem finish_set1 {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
       { s'A with pc := pc'1, frame := AVM.frameSet s'A.frame d0 val } := by
   have ⟨_, _, hlback⟩ := ctx.liveSucc_at hidx hk (hins ▸ hms)
   have hvc_out := nextOutVC_set1_ok P.fns ((certAt ctx hidx).vConst.getD k #[])
-    hfrA.2.2.2.2.1 hfrA.1 hsd0 (fun v c hv h => hfrA.2.2.2.2.2.2.2.2.2.2.1 v hv c h)
+    hfrA.vc_sz hfrA.f_len hsd0 (fun v c hv h => hfrA.vc_ok v hv c h)
     h0 h1 heval
   have ⟨hpe_lt, hpc_out, hpe_out⟩ := nextOutPhys_set1_ok P.fns pcA peA
-    hfrA.2.2.2.2.2.2.1 hfrA.2.2.2.2.2.2.2.1 hfrA.2.1 hd0 rfl
-    (fun p q hp h => hfrA.2.2.2.2.2.2.2.2.2.1 p hp q h)
-    (fun p c hp h => hfrA.2.2.2.2.2.2.2.2.2.2.2.2.1 p hp c h)
-    (fun p q hp h => hfrA.2.2.2.2.2.2.2.2.2.2.2.2.2 p hp q h)
+    hfrA.pc_sz hfrA.pe_sz hfrA.f'_len hd0 rfl
+    (fun p q hp h => hfrA.pe_lt p hp q h)
+    (fun p c hp h => hfrA.pc_ok p hp c h)
+    (fun p q hp h => hfrA.pe_ok p hp q h)
     h0' h1' hmovI hcopy
   refine certRel_of_edge_set1 ctx hidx hk ht ⟨hpc1, rfl, hs_rc⟩ ⟨hpc'1, rfl, hs'_rc⟩ hmem hstk
-    (by simpa [AVM.frameSet] using hfrA.1) (by simpa [AVM.frameSet] using hfrA.2.1)
+    (by simpa [AVM.frameSet] using hfrA.f_len) (by simpa [AVM.frameSet] using hfrA.f'_len)
     h0 h1 hfrA hvc_out hpc_out (fun p q hp h => ⟨hpe_lt p q hp h, hpe_out p q hp h⟩)
     ?_ ?_ ?_ ?_ hsucc
-  · rw [frameSet_getD_eq (hfrA.1 ▸ hsd0), frameSet_getD_eq (hfrA.2.1 ▸ hd0)]
+  · rw [frameSet_getD_eq (hfrA.f_len ▸ hsd0), frameSet_getD_eq (hfrA.f'_len ▸ hd0)]
   · intro v hne; exact frameSet_getD_ne s.frame sd0 val hne
   · intro p hne; exact frameSet_getD_ne s'A.frame d0 val hne
   · intro v hv hlv hne
@@ -504,11 +504,11 @@ public theorem finish_same {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
   have hvc_eq := nextOutVC_eq_of_noDef P.fns ((certAt ctx hidx).vConst.getD k #[]) h0 hnc
   have hp_eq := nextOutPhys_eq_of_noDef P.fns pcA peA h0' hnc'
   refine certRel_of_edge_same ctx hidx ht ⟨hpc1, rfl, hs_rc⟩ ⟨hpc'1, rfl, hs'_rc⟩ rfl hstk
-    hfrA.1 hfrA.2.1 h0 hnc (fun h => by cases h) hfrA ?_ ?_ ?_ ?_ hsucc
-  · intro v c hv hvc; rw [hvc_eq] at hvc; exact hfrA.2.2.2.2.2.2.2.2.2.2.1 v hv c hvc
-  · intro p c hp hpc; rw [hp_eq] at hpc; exact hfrA.2.2.2.2.2.2.2.2.2.2.2.2.1 p hp c hpc
+    hfrA.f_len hfrA.f'_len h0 hnc (fun h => by cases h) hfrA ?_ ?_ ?_ ?_ hsucc
+  · intro v c hv hvc; rw [hvc_eq] at hvc; exact hfrA.vc_ok v hv c hvc
+  · intro p c hp hpc; rw [hp_eq] at hpc; exact hfrA.pc_ok p hp c hpc
   · intro p q hp hpe; rw [hp_eq] at hpe
-    exact ⟨hfrA.2.2.2.2.2.2.2.2.2.1 p hp q hpe, hfrA.2.2.2.2.2.2.2.2.2.2.2.2.2 p hp q hpe⟩
+    exact ⟨hfrA.pe_lt p hp q hpe, hfrA.pe_ok p hp q hpe⟩
   · intro v hv hlv; exact hlback v hv hlv (by rw [← hins]; exact hnd v)
 
 
@@ -544,8 +544,8 @@ private theorem step_spec_const_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : A
       StateRel_S ctx s₁ s₁' := by
   have ⟨hc, hwf_ins⟩ := ctx.code_get hidx hk; rw [← hins] at hc hwf_ins
   obtain ⟨sd0, h0, h1, hnt, hsd0, _, _, hdstep⟩ :=
-    evalConstInstr_spec P.fns P.fns[idx] (P := P) hwf_ins hfrA.1
-      (fun v c hv h => hfrA.2.2.2.2.2.2.2.2.2.2.1 v hv c h) hev
+    evalConstInstr_spec P.fns P.fns[idx] (P := P) hwf_ins hfrA.f_len
+      (fun v c hv h => hfrA.vc_ok v hv c h) hev
   have hisF : isTerm ins' = false := by rw [hins']; rfl
   have hk1 : k + 1 < (ctx.slice hidx).size := by
     by_cases h : k + 1 < (ctx.slice hidx).size
@@ -681,12 +681,12 @@ private theorem spec_comm_bin_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
       StateRel_S ctx s₁ s₁' := by
   rcases hbr with ⟨⟨hbv, rfl⟩, hm⟩ | ⟨⟨hav, rfl⟩, hm⟩
   · have hfr_a := certFrameRel_get hfrA ha_wf ha_live (by simpa using hm)
-    have ⟨hp1, hp2⟩ := hstepL (hfrA.2.2.2.2.2.2.2.2.2.2.1 b.toNat hb_wf imm hbv)
+    have ⟨hp1, hp2⟩ := hstepL (hfrA.vc_ok b.toNat hb_wf imm hbv)
     exact spec_alu_step_ok ctx hidx hk hins hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN h0 h1 h0' h1'
       hsd0 hd0 hnt hnt' hp1 (hp2 hfr_a) (fun _ h => absurd h (hnot_movI _))
       (fun _ h => absurd h (hnot_cp _)) hfall hsucc_all hs_pc
   · have hfr_b := certFrameRel_get hfrA hb_wf hb_live (by simpa using hm)
-    have ⟨hp1, hp2⟩ := hstepR (hfrA.2.2.2.2.2.2.2.2.2.2.1 a.toNat ha_wf imm hav)
+    have ⟨hp1, hp2⟩ := hstepR (hfrA.vc_ok a.toNat ha_wf imm hav)
     exact spec_alu_step_ok ctx hidx hk hins hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN h0 h1 h0' h1'
       hsd0 hd0 hnt hnt' hp1 (hp2 hfr_b) (fun _ h => absurd h (hnot_movI _))
       (fun _ h => absurd h (hnot_cp _)) hfall hsucc_all hs_pc
@@ -746,7 +746,7 @@ private theorem spec_shiftI_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.St
     rcases hm with ⟨⟨hamt, rfl⟩, hma⟩
     have hfr_a := certFrameRel_get hfrA ha_wf ha_live
       (by simpa only [Array.getD, Bool.not_eq_true'] using hma)
-    have hb_v := hfrA.2.2.2.2.2.2.2.2.2.2.1 b.toNat hb_wf y hbv
+    have hb_v := hfrA.vc_ok b.toNat hb_wf y hbv
     have hamt' := uint64_ofNat_toNat_lt_256 y n amt hamt
     exact spec_alu_step_ok ctx hidx hk hins hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN h0 h1 h0' h1'
       hsd hd0 hnt hnt' (hstepP hb_v hamt') (hstepP' hfr_a)
@@ -806,7 +806,7 @@ private theorem spec_select_copy_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : A
   | some cv =>
     have hcv' := hcv; simp only [Array.getD] at hcv' hm; rw [hcv'] at hm
     have hc_fg : AVM.frameGet s.frame cond = cv :=
-      hfrA.2.2.2.2.2.2.2.2.2.2.1 cond.toNat hwf_ins.1.1.2 cv hcv
+      hfrA.vc_ok cond.toNat hwf_ins.1.1.2 cv hcv
     by_cases hnz : cv = 0
     · subst hnz
       simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
@@ -881,7 +881,7 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
   let row := (ctx.cmap hidx).getD k #[]
   have hvc_ok : ∀ (a : Slot), a.toNat < P.fns[idx].numSlots.toNat → ∀ c,
       vc.getD a.toNat none = some c → AVM.frameGet s.frame a = c :=
-    fun a ha c hca => hfrA.2.2.2.2.2.2.2.2.2.2.1 a.toNat ha c hca
+    fun a ha c hca => hfrA.vc_ok a.toNat ha c hca
   unfold checkSpecWithUses at hspec
   simp only [heqF, Bool.false_eq_true, ↓reduceIte, hevN] at hspec
   cases ins' with
@@ -1177,9 +1177,9 @@ private theorem spec_br_eq_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.Sta
       StateRel_S ctx s₁ s₁' := by
   have hcond_eq : cond = cond' := by
     rcases hbr with ⟨⟨hbv, rfl⟩, hm⟩ | ⟨⟨hav, rfl⟩, hm⟩
-    · exact hceq.1 (hfrA.2.2.2.2.2.2.2.2.2.2.1 b.toNat hb_wf imm hbv)
+    · exact hceq.1 (hfrA.vc_ok b.toNat hb_wf imm hbv)
         (certFrameRel_get hfrA ha_wf ha_live (by simpa using hm))
-    · exact hceq.2 (hfrA.2.2.2.2.2.2.2.2.2.2.1 a.toNat ha_wf imm hav)
+    · exact hceq.2 (hfrA.vc_ok a.toNat ha_wf imm hav)
         (certFrameRel_get hfrA hb_wf hb_live (by simpa using hm))
   subst hcond_eq
   have hle_e := htgt_ok.1; have hoff_lt := htgt_ok.2
@@ -1313,8 +1313,8 @@ private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
     have hfoldT : isFoldBr = true := by rw [hfold_eq, hbr_t, htgt_in]; simp
     subst hfoldT
     obtain ⟨h0, _, _, hnc_sem, _, tgt0, htgt0, hdstep⟩ :=
-      constBranchDir_spec P.fns fn (P := P) hwf_ins hfrA.1
-        (fun v c hv h => hfrA.2.2.2.2.2.2.2.2.2.2.1 v hv c h) hbr_t
+      constBranchDir_spec P.fns fn (P := P) hwf_ins hfrA.f_len
+        (fun v c hv h => hfrA.vc_ok v hv c h) hbr_t
     rw [htgt_in] at htgt0; cases htgt0
     dsimp only [instrTgt?] at htgt_ok
     have hle_e := htgt_ok.1; have hoff_lt := htgt_ok.2

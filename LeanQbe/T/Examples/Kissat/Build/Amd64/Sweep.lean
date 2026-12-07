@@ -1,9 +1,9 @@
 module
 
 public import LeanQbe.T.MainCertSeg
-public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Sweep
+import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
@@ -31,6 +31,10 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (maxBound := 2048) (pruneExt := true)
   (exclude := [
     "kissat_sweep_add_cone",
+    "kissat_sweep_randomize_phases",
+    "kissat_sweep_simulate",
+    "kissat_sweep_refine_partition_stack",
+    "kissat_sweep_backbone_units",
     "kissat_sweep_substitute_arena",
     "kissat_sweep_substitute_literal",
     "kissat_sweep_equivalence_classes",

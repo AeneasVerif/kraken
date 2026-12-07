@@ -547,24 +547,8 @@ private theorem saveCs_ok {post : T.mach.State → Prop}
       (T.mach.mem s' =⋆ array64 (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 (8 * i))
         (rs.map (T.mach.getGpr s)) ⋆ G) →
       T.mach.Run host (k + (saveCs T.toIsa i rs).length) s' post) :
-    T.mach.Run host k s post := by
-  cases rs with
-  | nil =>
-    simp only [List.length_nil, Nat.mul_zero, region_zero, emp_sep] at hmem
-    simpa [saveCs] using kont s (fun _ _ => rfl) (fun _ => rfl) (by simpa [emp_sep] using hmem)
-  | cons r rs' =>
-    cases hfn : T.frame.saveRegs? with
-    | none =>
-      have hc' : (saveCsList T.toIsa i (r :: rs')).IsInfixAt (T.mach.prog host) k := by
-        simpa [saveCs, hfn] using hc
-      simpa [saveCs, hfn] using
-        saveCsList_ok i (r :: rs') k s G hc' hsp hlen hns hmem (by simpa [saveCs, hfn] using kont)
-    | some fn =>
-      have hc' : (fn i (r :: rs')).IsInfixAt (T.mach.prog host) k := by
-        simpa [saveCs, hfn] using hc
-      refine T.frameSpec.saveRegs_spec hfn hlen hns hsp hmem hc' fun s' hm' hfr => ?_
-      have := kont s' hfr.1 (fun v => hfr.2.1 v List.not_mem_nil) hm'
-      simpa [saveCs, hfn] using this
+    T.mach.Run host k s post :=
+  saveCsList_ok i rs k s G hc hsp hlen hns hmem kont
 
 private theorem restoreCsList_ok {post : T.mach.State → Prop} {s₀ : T.mach.MData} :
     ∀ (i : Nat) (rs : List T.Reg) (k : Nat) (s : T.mach.MData) (G : Mem 64 → Prop),
@@ -624,24 +608,8 @@ private theorem restoreCs_ok {post : T.mach.State → Prop} {s₀ : T.mach.MData
       T.mach.KeepsGpr s s' (rs ++ T.frame.scratch) →
       (∀ v, T.mach.getVec s' v = T.mach.getVec s v) → T.mach.mem s' = T.mach.mem s →
       T.mach.Run host (k + (restoreCs T.toIsa i rs).length) s' post) :
-    T.mach.Run host k s post := by
-  cases rs with
-  | nil =>
-    simpa [restoreCs] using kont s (fun _ h => nomatch h) (fun _ _ => rfl) (fun _ => rfl) rfl
-  | cons r rs' =>
-    cases hfn : T.frame.restoreRegs? with
-    | none =>
-      have hc' : (restoreCsList T.toIsa i (r :: rs')).IsInfixAt (T.mach.prog host) k := by
-        simpa [restoreCs, hfn] using hc
-      simpa [restoreCs, hfn] using
-        restoreCsList_ok i (r :: rs') k s G hc' hsp hnd hsub hmem
-          (by simpa [restoreCs, hfn] using kont)
-    | some fn =>
-      have hc' : (fn i (r :: rs')).IsInfixAt (T.mach.prog host) k := by
-        simpa [restoreCs, hfn] using hc
-      refine T.frameSpec.restoreRegs_spec hfn hnd hsub hsp hmem hc' fun s' hq hfr => ?_
-      have := kont s' hq.1 hfr.1 (fun v => hfr.2.1 v List.not_mem_nil) hq.2
-      simpa [restoreCs, hfn] using this
+    T.mach.Run host k s post :=
+  restoreCsList_ok i rs k s G hc hsp hnd hsub hmem kont
 
 end AbiH
 
@@ -694,44 +662,20 @@ private theorem frame_close (hy : Hyps T host hints E Γ s₀ n nX bound)
   unfold Target.Entry
   exact sep_cast h3 (by ac_rfl)
 
-private theorem frame_close_push (hy : Hyps T host hints E Γ s₀ n nX bound)
-    (hzl : isZeroLeaf T.toIsa hints E = false) {m : Mem 64}
-    {σ : List (BitVec 64)} (hσ : σ.length = hints.nslots) {M : Mem 64}
+private theorem frame_close_leave (hy : Hyps T host hints E Γ s₀ n nX bound)
+    (hzl : isZeroLeaf T.toIsa hints E = false) {m : Mem 64} {M : Mem 64}
     (hM : M =⋆ T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆
-      region (base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots))
-        (frame T hints - 8 * hints.nslots) ⋆
-      (Eq m ⋆ array64 (base T hints s₀) σ ⋆
+      region (base T hints s₀) (frame T hints) ⋆
+      (Eq m ⋆
         region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf)) :
     M =⋆ Eq m ⋆ (T.Entry (T.mach.getGpr s₀ T.frame.sp) ra n ⋆ Rf) := by
-  have h8 : 8 * hints.totalSlots ≤ frame T hints := T.frameSpec.slots_le_frameSize _
-  have h8n : 8 * hints.nslots ≤ frame T hints := by
-    have : hints.nslots ≤ hints.totalSlots := Nat.le_add_right _ _
-    omega
-  have hF : frame T hints + T.frame.raBytes ≤ 2 ^ 64 := by
-    have := hy.frame_bound
-    simp only [effFrame, hzl, Bool.false_eq_true, ↓reduceIte] at this; exact this
   have hFn : frame T hints ≤ n := by
     have := hy.frame_le
     simp only [effFrame, hzl, Bool.false_eq_true, ↓reduceIte] at this; exact this
   have hn := hy.stack_bound
-  have h1 : M =⋆ array64 (base T hints s₀) σ ⋆
-      region (base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots))
-        (frame T hints - 8 * hints.nslots) ⋆
-      (T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆ Eq m ⋆
-        region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf) :=
-    sep_cast hM (by ac_rfl)
-  have h2 := sep_mono (fun _ h => sep_mono (P' := region (base T hints s₀) (8 * hints.nslots))
-    (fun _ h => by rw [← hσ]; exact array64_region (by omega) h) h) h1
-  have h2' : M =⋆ region (base T hints s₀) (frame T hints) ⋆
-      (T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆ Eq m ⋆
-        region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf) := by
-    have hspF := region_split (a := base T hints s₀) (n1 := 8 * hints.nslots)
-      (n2 := frame T hints - 8 * hints.nslots) (by omega)
-    rw [Nat.add_sub_of_le h8n] at hspF
-    rw [hspF]; exact h2
   have h3 : M =⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) n ⋆
       (Eq m ⋆ T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆ Rf) := by
-    rw [below_split hFn (by omega)]; exact sep_cast h2' (by ac_rfl)
+    rw [below_split hFn (by omega)]; exact sep_cast hM (by ac_rfl)
   unfold Target.Entry
   exact sep_cast h3 (by ac_rfl)
 
@@ -781,42 +725,47 @@ private theorem leave_ok (hy : Hyps T host hints E Γ s₀ n nX bound) {k : Nat}
     have hmem' :
         T.mach.mem s =⋆ Eq m ⋆ (array64 (base T hints s₀) σ ⋆ Fr T hints s₀ ra n Rf) := hmem
     unfold Fr csSaved at hmem'
-    cases hpro : T.frame.pushPrologue? with
+    cases hpro : T.frame.enterFn? with
     | some pro =>
-      cases hepi : T.frame.popEpilogue? with
+      cases hepi : T.frame.leaveFn? with
       | some epi =>
         simp only [hpro, hepi] at hc kont ⊢
         simp only [hpro, hepi, Option.isSome_some, Bool.and_self, ↓reduceIte] at hmem'
-        refine T.frameSpec.popEpilogue_spec (s₀ := s₀) (ra := ra) hepi hnd hsub
+        have h8 : 8 * hints.totalSlots ≤ frame T hints := T.frameSpec.slots_le_frameSize _
+        have h8n : 8 * hints.nslots ≤ 2 ^ 64 := by
+          have : hints.nslots ≤ hints.totalSlots := Nat.le_add_right _ _
+          omega
+        refine T.frameSpec.leaveFn_spec (s₀ := s₀) (ra := ra) hepi hnd hsub
           (by rw [hsp']; exact hspOk) hF
-          (G := Eq m ⋆ array64 (base T hints s₀) σ ⋆
+          (G := Eq m ⋆
             region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf)
           (by
             rw [hsp']
-            change T.mach.mem s =⋆
-              T.frameSpec.RetAddr (base T hints s₀ + BitVec.ofNat 64 (frame T hints)) ra ⋆
-              region (base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots))
-                (frame T hints - 8 * hints.totalSlots) ⋆
-              array64 (base T hints s₀ + BitVec.ofNat 64 (frame T hints) -
-                  BitVec.ofNat 64 (8 * hints.saved.length))
-                (hints.saved.reverse.map (T.mach.getGpr s₀)) ⋆ _
+            change T.mach.mem s =⋆ region (base T hints s₀) (8 * hints.nslots) ⋆
+              T.frameSpec.CsFrame (base T hints s₀ + BitVec.ofNat 64 (frame T hints))
+                ra hints.nslots (hints.saved.map (T.mach.getGpr s₀)) ⋆ _
             rw [base_add_frame]
-            exact sep_cast hmem' (by ac_rfl)) hc
+            have hreg : T.mach.mem s =⋆ array64 (base T hints s₀) σ ⋆
+                (T.frameSpec.CsFrame (T.mach.getGpr s₀ T.frame.sp) ra hints.nslots
+                  (hints.saved.map (T.mach.getGpr s₀)) ⋆
+                (Eq m ⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
+                  (n - frame T hints) ⋆ Rf)) :=
+              sep_cast hmem' (by ac_rfl)
+            exact sep_cast (sep_mono (P' := region (base T hints s₀) (8 * hints.nslots))
+              (fun _ h => by rw [← hσ]; exact array64_region (by omega) h) hreg) (by ac_rfl)) hc
           fun s2 hq2 hfr2 => ?_
         obtain ⟨hsp2, hra2, hrest2, hm2⟩ := hq2
         rw [hsp'] at hm2
         have hm2' : T.mach.mem s2 =⋆
             T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆
-            region (base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots))
-              (frame T hints - 8 * hints.nslots) ⋆
-            (Eq m ⋆ array64 (base T hints s₀) σ ⋆
+            region (base T hints s₀) (frame T hints) ⋆
+            (Eq m ⋆
               region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
                 (n - frame T hints) ⋆ Rf) := by
           have hm2a : T.mach.mem s2 =⋆
               T.frameSpec.RetAddr (base T hints s₀ + BitVec.ofNat 64 (frame T hints)) ra ⋆
-              region (base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots))
-                (frame T hints - 8 * hints.nslots) ⋆
-              (Eq m ⋆ array64 (base T hints s₀) σ ⋆
+              region (base T hints s₀) (frame T hints) ⋆
+              (Eq m ⋆
                 region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
                   (n - frame T hints) ⋆ Rf) :=
             hm2
@@ -824,7 +773,7 @@ private theorem leave_ok (hy : Hyps T host hints E Γ s₀ n nX bound) {k : Nat}
         have hk2 := hfr2.1
         refine kont s2 (fun r hr => ?_) (by rw [hsp2, hsp']; exact base_add_frame) hra2
           (hk2.mono fun r hr => ?_) (fun v => hfr2.2.1 v List.not_mem_nil)
-          (frame_close_push hy hzl hσ hm2')
+          (frame_close_leave hy hzl hm2')
         · by_cases hs : r ∈ hints.saved
           · exact hrest2 r hs
           · rw [hk2 r (by
@@ -1258,7 +1207,7 @@ theorem fn_entry_ok (hy : Hyps T host hints E Γ s₀ n nX bound) {as : List Ty}
       rw [below_split hFn (by omega)] at hmem
       exact sep_cast hmem (by ac_rfl)
     have hfallback :
-        (T.frame.pushPrologue?.isSome && T.frame.popEpilogue?.isSome) = false →
+        (T.frame.enterFn?.isSome && T.frame.leaveFn?.isSome) = false →
         ((T.frame.prologue hints.totalSlots).1 ++ saveCs T.toIsa hints.nslots hints.saved).IsInfixAt
           (T.mach.prog host) k →
         (∀ s' σ, Agree T (Tup.zip args (Tup.levels as 0)) as.length st0 s' σ →
@@ -1323,18 +1272,18 @@ theorem fn_entry_ok (hy : Hyps T host hints E Γ s₀ n nX bound) {as : List Ty}
       rw [List.append_nil, Nat.zero_add] at hA
       have := kont' s2 σ hA hI2
       rwa [List.length_append, ← Nat.add_assoc] at this
-    cases hpro : T.frame.pushPrologue? with
+    cases hpro : T.frame.enterFn? with
     | none =>
       simp only [hpro] at hc kont
       exact hfallback (by simp [hpro]) hc kont
     | some pro =>
-      cases hepi : T.frame.popEpilogue? with
+      cases hepi : T.frame.leaveFn? with
       | none =>
         simp only [hpro, hepi] at hc kont
         exact hfallback (by simp [hpro, hepi]) hc kont
       | some epi =>
         simp only [hpro, hepi] at hc kont
-        refine T.frameSpec.pushPrologue_spec hpro hra hy.spE hy.saved_nodup hy.saved_cs hF hm0 hc
+        refine T.frameSpec.enterFn_spec hpro hra hy.spE hy.saved_nodup hy.saved_cs hF hm0 hc
           fun s1 hq1 hfr1 => ?_
         obtain ⟨hsp1, hm1⟩ := hq1
         have hsp1' : T.mach.getGpr s1 T.frame.sp = base T hints s₀ := hsp1
@@ -1345,15 +1294,7 @@ theorem fn_entry_ok (hy : Hyps T host hints E Γ s₀ n nX bound) {as : List Ty}
                 (n - frame T hints) ⋆ Rf)) := by
           unfold csSaved
           simp only [hpro, hepi, Option.isSome_some, Bool.and_self, ↓reduceIte]
-          have hm1a : T.mach.mem s1 =⋆ T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆
-              region (base T hints s₀) (8 * hints.nslots) ⋆
-              region (base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots))
-                (frame T hints - 8 * hints.totalSlots) ⋆
-              array64 (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 (8 * hints.saved.length))
-                (hints.saved.reverse.map (T.mach.getGpr s₀)) ⋆
-              (Eq m ⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-                (n - frame T hints) ⋆ Rf) := hm1
-          exact sep_cast hm1a (by ac_rfl)
+          exact sep_cast hm1 (by ac_rfl)
         obtain ⟨σ, hσ, hm1''⟩ := region_array64_sep (by omega) hm1'
         have hk1 := hfr1.1
         have hI1 : Inv T hints s₀ ra n Rf m s1 σ false := by
@@ -1407,7 +1348,7 @@ private theorem extractLea64_addImm {G : VCtx} {defs : Trie DefFact}
     (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {x : Nat} {vx c rv : BitVec 64}
     (hmx : ⟨i64, vx, x⟩ ∈ G) (hrv : rv = vx + c)
     {base? : Option Nat} {idx : Nat} {sc : AddrScale} {disp : Int64}
-    (h : (match defs.find? x with
+    (h : (match addrDefOf true defs x with
       | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d + c))
       | _ =>
         match recordAddVarImm defs x c with
@@ -1421,40 +1362,59 @@ private theorem extractLea64_addImm {G : VCtx} {defs : Trie DefFact}
     ∃ vi : BitVec 64, ⟨i64, vi, idx⟩ ∈ G ∧ ∃ vb : BitVec 64,
       (∀ b, base? = some b → ⟨i64, vb, b⟩ ∈ G) ∧
       rv = (if base?.isSome then vb else 0#64) + (vi <<< sc.shift) + disp.toBitVec := by
-  cases hdx : defs.find? x with
-  | none => simp [hdx, recordAddVarImm] at h
-  | some d =>
-    have hxok := hdefs x d hdx
-    rw [hdx] at h
-    cases d with
-    | imm64 _ | addImm64 _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
-    | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _
-    | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ =>
-      simp [recordAddVarImm, hdx] at h
-    | scaleOff idx0 sh0 d0 =>
-      simp only [recordAddVarImm, hdx] at h
-      split at h
-      · cases h
-      · obtain ⟨sc0, hsc, he⟩ := Option.map_eq_some_iff.mp h
-        cases he
+  have fallback : (match recordAddVarImm defs x c with
+      | .scaleOff idx sh disp =>
+        if Nat.beq sh 0 then none
+        else (AddrScale.ofShift? sh).map fun sc => (none, idx, sc, Int64.ofBitVec disp)
+      | .addrSum b idx sh disp =>
+        if Nat.beq sh 0 && disp == 0#64 then none
+        else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
+      | _ => none) = some (base?, idx, sc, disp) →
+      ∃ vi : BitVec 64, ⟨i64, vi, idx⟩ ∈ G ∧ ∃ vb : BitVec 64,
+        (∀ b, base? = some b → ⟨i64, vb, b⟩ ∈ G) ∧
+        rv = (if base?.isSome then vb else 0#64) + (vi <<< sc.shift) + disp.toBitVec := by
+    intro hf
+    cases hdx : defs.find? x with
+    | none => simp [hdx, recordAddVarImm] at hf
+    | some d =>
+      have hxok := hdefs x d hdx
+      cases d with
+      | imm64 _ | addImm64 _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
+      | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _
+      | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
+      | mulVarVar _ _ _ | mulVarImm _ _ _ =>
+        simp [recordAddVarImm, hdx] at hf
+      | scaleOff idx0 sh0 d0 =>
+        simp only [recordAddVarImm, hdx] at hf
+        split at hf; · cases hf
+        obtain ⟨sc0, hsc, he⟩ := Option.map_eq_some_iff.mp hf; cases he
         obtain ⟨vi, hi, hvx⟩ := hxok vx hmx
         exact ⟨vi, hi, 0#64, by simp, by
           simp [hrv, hvx, addrScale_ofShift_eq hsc, BitVec.add_assoc]⟩
+      | addrSum b0 idx0 sh0 d0 =>
+        cases sh0 with
+        | zero => simp [recordAddVarImm, hdx] at hf
+        | succ _ =>
+          simp only [recordAddVarImm, hdx, Nat.beq_eq, Nat.add_one_ne_zero, ↓reduceIte] at hf
+          obtain ⟨sc0, hsc, he⟩ := Option.map_eq_some_iff.mp hf; cases he
+          obtain ⟨vb, vi, hb, hi, hvx⟩ := hxok.1 vx hmx
+          exact ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hb, by
+            simp [hrv, hvx, addrScale_ofShift_eq hsc, BitVec.add_assoc]⟩
+  cases hax : addrDefOf true defs x with
+  | none => rw [hax] at h; exact fallback h
+  | some d =>
+    rw [hax] at h
+    cases d with
     | addrSum b0 idx0 sh0 d0 =>
       cases sh0 with
       | zero =>
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         rcases h with ⟨rfl, rfl, rfl, rfl⟩
-        obtain ⟨vb, vi, hb, hi, hvx⟩ := hxok.1 vx hmx
+        obtain ⟨vb, vi, hb, hi, hvx⟩ := (addrDefOf_ok hdefs hax).1 vx hmx
         exact ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hb, by
           simp [hrv, hvx, AddrScale.shift, Int64.toBitVec_ofBitVec, BitVec.add_assoc]⟩
-      | succ sh' =>
-        simp only [recordAddVarImm, hdx, Nat.beq_eq, Nat.add_one_ne_zero, ↓reduceIte] at h
-        obtain ⟨sc0, hsc, he⟩ := Option.map_eq_some_iff.mp h
-        cases he
-        obtain ⟨vb, vi, hb, hi, hvx⟩ := hxok.1 vx hmx
-        exact ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hb, by
-          simp [hrv, hvx, addrScale_ofShift_eq hsc, BitVec.add_assoc]⟩
+      | succ _ => exact fallback h
+    | _ => exact fallback h
 
 private theorem extractLea64_varVar_aux {G : VCtx} {defs : Trie DefFact}
     (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {x y : Nat} {vx vy : BitVec 64}
@@ -1560,7 +1520,7 @@ private theorem extractLea64_some_addImm {G : VCtx} {defs : Trie DefFact}
     (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {x : Nat} {vx c rv : BitVec 64}
     (hmx : ⟨i64, vx, x⟩ ∈ G) (hrv : rv = vx + c)
     {base? : Option Nat} {idx : Nat} {sc : AddrScale} {disp : Int64}
-    (h : (match defs.find? x with
+    (h : (match addrDefOf true defs x with
       | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d + c))
       | _ =>
         match some (recordAddVarImm defs x c) with
@@ -1574,7 +1534,7 @@ private theorem extractLea64_some_addImm {G : VCtx} {defs : Trie DefFact}
     ∃ vi : BitVec 64, ⟨i64, vi, idx⟩ ∈ G ∧ ∃ vb : BitVec 64,
       (∀ b, base? = some b → ⟨i64, vb, b⟩ ∈ G) ∧
       rv = (if base?.isSome then vb else 0#64) + (vi <<< sc.shift) + disp.toBitVec := by
-  have h' : (match defs.find? x with
+  have h' : (match addrDefOf true defs x with
       | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d + c))
       | _ =>
         match recordAddVarImm defs x c with
@@ -1585,7 +1545,7 @@ private theorem extractLea64_some_addImm {G : VCtx} {defs : Trie DefFact}
           if Nat.beq sh 0 && disp == 0#64 then none
           else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
         | _ => none) = some (base?, idx, sc, disp) := by
-    cases hdx : defs.find? x with
+    cases hdx : addrDefOf true defs x with
     | none =>
       rw [hdx] at h
       cases hrec : recordAddVarImm defs x c <;> simp only [hrec] at h <;> exact h
@@ -1655,7 +1615,8 @@ private theorem extractLea64_recAddVarImm {G : VCtx} {defs : Trie DefFact}
     cases d with
     | imm64 _ | addImm64 _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
     | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _
-    | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ =>
+    | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
+    | mulVarVar _ _ _ | mulVarImm _ _ _ =>
       simp [recordAddVarImm, hdx] at h
     | scaleOff idx0 sh0 d0 =>
       simp only [recordAddVarImm, hdx] at h
@@ -1703,6 +1664,7 @@ theorem extractLea64_ok {G : VCtx} {defs : Trie DefFact}
       | var y =>
         rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | var hmy =>
+        rename_i vx vy
         simp only [OpCode.wp_add, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
           ite_false] at hwp
         simp only [extractLea64, recordDef, hb64, Bool.not_true, Bool.false_eq_true,
@@ -1714,28 +1676,25 @@ theorem extractLea64_ok {G : VCtx} {defs : Trie DefFact}
             unfold recordAddScale at hk
             cases dx with
             | scaleOff idx0 sh0 d1 =>
+              have hfb : DefFact.addrSum y idx0 sh0 d1 = df →
+                  ∃ b i sh d, df = .addrSum b i sh d ∧ ∃ vb vi : BitVec 64,
+                    ⟨i64, vb, b⟩ ∈ G ∧ ⟨i64, vi, i⟩ ∈ G ∧ vx + vy = vb + (vi <<< sh) + d :=
+                fun heq => by
+                  subst heq; obtain ⟨vi, hi, hvx⟩ := hdefs x _ hdx _ hmx
+                  exact ⟨y, idx0, sh0, d1, rfl, _, vi, hmy, hi, by rw [hvx]; ac_rfl⟩
               dsimp only at hk; split at hk; · cases hdy : defs.find? y with
                 | some dy => cases dy with
                   | addImm64 b d2 =>
                     simp only [hdy] at hk
                     by_cases hc : isScaledAddrSum defs b = true
-                    · simp only [hc, ↓reduceIte, Option.some.injEq] at hk; subst hk
-                      obtain ⟨vi, hi, hvx⟩ := hdefs x _ hdx _ hmx
-                      exact ⟨y, idx0, sh0, d1, rfl, _, vi, hmy, hi, by rw [hvx]; ac_rfl⟩
+                    · simp only [hc, ↓reduceIte, Option.some.injEq] at hk; exact hfb hk
                     · simp only [hc, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hk
-                      subst hk
-                      obtain ⟨vi, hi, hvx⟩ := hdefs x _ hdx _ hmx
+                      subst hk; obtain ⟨vi, hi, hvx⟩ := hdefs x _ hdx _ hmx
                       obtain ⟨vb, hb, hvy⟩ := (hdefs y _ hdy).2.1 _ hmy
                       exact ⟨b, idx0, sh0, d1 + d2, rfl, vb, vi, hb, hi, by
                         rw [hvx, hvy]; ac_rfl⟩
-                  | _ =>
-                    simp only [hdy, Option.some.injEq] at hk; subst hk
-                    obtain ⟨vi, hi, hvx⟩ := hdefs x _ hdx _ hmx
-                    exact ⟨y, idx0, sh0, d1, rfl, _, vi, hmy, hi, by rw [hvx]; ac_rfl⟩
-                | none =>
-                  simp only [hdy, Option.some.injEq] at hk; subst hk
-                  obtain ⟨vi, hi, hvx⟩ := hdefs x _ hdx _ hmx
-                  exact ⟨y, idx0, sh0, d1, rfl, _, vi, hmy, hi, by rw [hvx]; ac_rfl⟩
+                  | _ => simp only [hdy, Option.some.injEq] at hk; exact hfb hk
+                | none => simp only [hdy, Option.some.injEq] at hk; exact hfb hk
               · simp at hk
             | _ => simp at hk)
           (fun df h => by
@@ -1743,6 +1702,13 @@ theorem extractLea64_ok {G : VCtx} {defs : Trie DefFact}
             unfold recordAddBase at hk
             cases dx with
             | addImm64 b d1 =>
+              have hfb : DefFact.addrSum b y 0 d1 = df →
+                  ∃ b i sh d, df = .addrSum b i sh d ∧ ∃ vb vi : BitVec 64,
+                    ⟨i64, vb, b⟩ ∈ G ∧ ⟨i64, vi, i⟩ ∈ G ∧ vx + vy = vb + (vi <<< sh) + d :=
+                fun heq => by
+                  subst heq; obtain ⟨vb, hb, hvx⟩ := (hdefs x _ hdx).2.1 _ hmx
+                  exact ⟨b, y, 0, d1, rfl, vb, _, hb, hmy, by
+                    simp only [BitVec.shiftLeft_zero]; rw [hvx]; ac_rfl⟩
               cases hdy : defs.find? y with
               | some dy => cases dy with
                 | addImm64 b2 d2 =>
@@ -1751,18 +1717,9 @@ theorem extractLea64_ok {G : VCtx} {defs : Trie DefFact}
                   obtain ⟨vb2, hb2, hvy⟩ := (hdefs y _ hdy).2.1 _ hmy
                   exact ⟨b, b2, 0, d1 + d2, rfl, vb, vb2, hb, hb2, by
                     simp only [BitVec.shiftLeft_zero]; rw [hvx, hvy]; ac_rfl⟩
-                | _ =>
-                  simp only [hdy, Option.some.injEq] at hk; subst hk
-                  obtain ⟨vb, hb, hvx⟩ := (hdefs x _ hdx).2.1 _ hmx
-                  exact ⟨b, y, 0, d1, rfl, vb, _, hb, hmy, by
-                    simp only [BitVec.shiftLeft_zero]; rw [hvx]; ac_rfl⟩
-              | none =>
-                simp only [hdy, Option.some.injEq] at hk; subst hk
-                obtain ⟨vb, hb, hvx⟩ := (hdefs x _ hdx).2.1 _ hmx
-                exact ⟨b, y, 0, d1, rfl, vb, _, hb, hmy, by
-                  simp only [BitVec.shiftLeft_zero]; rw [hvx]; ac_rfl⟩
+                | _ => simp only [hdy, Option.some.injEq] at hk; exact hfb hk
+              | none => simp only [hdy, Option.some.injEq] at hk; exact hfb hk
             | _ => simp at hk) hdf h
-        rename_i vx vy
         by_cases hx : ∃ cx, defs.find? x = some (.imm64 cx)
         · obtain ⟨cx, hdx⟩ := hx
           have hcx : vx = cx := hdefs x _ hdx vx hmx
@@ -1967,6 +1924,21 @@ theorem extractLea32_ok {G : VCtx} {defs : Trie DefFact}
       ∃ vb : BitVec 32, (∀ b, base? = some b → ⟨.bits 32, vb, b⟩ ∈ G) ∧
         rv = (if base?.isSome then vb else 0#32) +
           (vi <<< sc.shift) + disp.toBitVec.setWidth 32 := by
+  have scaleBase32 : ∀ {u v : Nat} {vu vv d3 : BitVec 32} {idx0 sc0 d0 rb d2},
+      ⟨.bits 32, vu, u⟩ ∈ G → ⟨.bits 32, vv, v⟩ ∈ G →
+      asScale32 defs u = some (idx0, sc0, d0) → asBaseImm32 defs v = (rb, d2) →
+      (some rb, idx0, sc0, Int64.ofBitVec ((d0 + d2 + d3).signExtend 64)) =
+        (base?, idx, sc, disp) →
+      ∃ vi : BitVec 32, ⟨.bits 32, vi, idx⟩ ∈ G ∧ ∃ vb : BitVec 32,
+        (∀ b, base? = some b → ⟨.bits 32, vb, b⟩ ∈ G) ∧
+        vu + vv + d3 =
+          (if base?.isSome then vb else 0#32) + (vi <<< sc.shift) + disp.toBitVec.setWidth 32 := by
+    intro u v vu vv d3 idx0 sc0 d0 rb d2 hmu hmv hs hb heq
+    simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl, rfl, rfl⟩
+    obtain ⟨vi, hi, hvu⟩ := asScale32_ok hdefs hs vu hmu
+    obtain ⟨vb, hmb, hvv⟩ := asBaseImm32_ok hdefs hb vv hmv
+    refine ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hmb, ?_⟩
+    simp [hvu, hvv, Int64.toBitVec_ofBitVec, setWidth_32_signExtend_64]; ac_rfl
   have addImmAux : ∀ (x : Nat) (vx c : BitVec 32) (isSub : Bool),
       ⟨.bits 32, vx, x⟩ ∈ G →
       (if isSub then extractLea32 defs (.sub (.bits 32)) (.var x, .imm c, ())
@@ -1978,15 +1950,15 @@ theorem extractLea32_ok {G : VCtx} {defs : Trie DefFact}
           (if base?.isSome then vb else 0#32) + (vi <<< sc.shift) + disp.toBitVec.setWidth 32 := by
     intro x vx c isSub hmx h
     cases isSub <;> (
-      simp only [Bool.false_eq_true, ↓reduceIte, extractLea32] at h
+      simp only [Bool.false_eq_true, ↓reduceIte, extractLea32] at h ⊢
       cases hs : asScale32 defs x with
       | some p =>
         rw [hs] at h; rcases p with ⟨idx0, sc0, d0⟩
         simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl, rfl, rfl⟩
         obtain ⟨vi, hi, hvx⟩ := asScale32_ok hdefs hs vx hmx
         refine ⟨vi, hi, 0#32, by simp, ?_⟩
-        simp [hvx, Int64.toBitVec_ofBitVec, setWidth_32_signExtend_64,
-          BitVec.sub_eq_add_neg, BitVec.add_assoc]
+        simp [hvx, Int64.toBitVec_ofBitVec, setWidth_32_signExtend_64, BitVec.add_assoc]
+        try (rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg]; ac_rfl)
       | none =>
         rw [hs] at h
         cases hdx : defs.find? x with
@@ -2006,28 +1978,20 @@ theorem extractLea32_ok {G : VCtx} {defs : Trie DefFact}
                 | some p =>
                   rw [hsa] at h; rcases p with ⟨idx0, sc0, d0⟩
                   rcases hbr : asBaseImm32 defs b with ⟨rb, d2⟩
-                  rw [hbr] at h
-                  simp only [Option.some.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, rfl, rfl, rfl⟩
-                  obtain ⟨vi, hi, hva⟩ := asScale32_ok hdefs hsa va ha
-                  obtain ⟨vb, hmb, hvb⟩ := asBaseImm32_ok hdefs hbr vb' hb
-                  refine ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hmb, ?_⟩
-                  simp [hvx, hva, hvb, Int64.toBitVec_ofBitVec, setWidth_32_signExtend_64,
-                    BitVec.sub_eq_add_neg]; ac_rfl
+                  rw [hbr] at h; simp only [Option.some.injEq] at h
+                  try rw [BitVec.sub_eq_add_neg] at h ⊢
+                  have ⟨vi, hi, vb, hvb, hr⟩ := scaleBase32 ha hb hsa hbr h
+                  exact ⟨vi, hi, vb, hvb, by rw [hvx]; exact hr⟩
                 | none =>
                   rw [hsa] at h
                   cases hsb : asScale32 defs b with
                   | some p =>
                     rw [hsb] at h; rcases p with ⟨idx0, sc0, d0⟩
                     rcases har : asBaseImm32 defs a with ⟨rb, d2⟩
-                    rw [har] at h
-                    simp only [Option.some.injEq, Prod.mk.injEq] at h
-                    rcases h with ⟨rfl, rfl, rfl, rfl⟩
-                    obtain ⟨vi, hi, hvb⟩ := asScale32_ok hdefs hsb vb' hb
-                    obtain ⟨vb, hma, hva⟩ := asBaseImm32_ok hdefs har va ha
-                    refine ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hma, ?_⟩
-                    simp [hvx, hva, hvb, Int64.toBitVec_ofBitVec, setWidth_32_signExtend_64,
-                      BitVec.sub_eq_add_neg]; ac_rfl
+                    rw [har] at h; simp only [Option.some.injEq] at h
+                    try rw [BitVec.sub_eq_add_neg] at h ⊢
+                    have ⟨vi, hi, vb, hvb, hr⟩ := scaleBase32 hb ha hsb har h
+                    exact ⟨vi, hi, vb, hvb, by rw [hvx, BitVec.add_comm va vb']; exact hr⟩
                   | none =>
                     rw [hsb] at h
                     rcases har : asBaseImm32 defs a with ⟨ra, da⟩
@@ -2039,7 +2003,9 @@ theorem extractLea32_ok {G : VCtx} {defs : Trie DefFact}
                     obtain ⟨vb', hmb, hvb⟩ := asBaseImm32_ok hdefs hbr vb' hb
                     refine ⟨vb', hmb, va', fun _ hb' => by cases hb'; exact hma, ?_⟩
                     simp [hvx, hva, hvb, AddrScale.shift, Int64.toBitVec_ofBitVec,
-                      setWidth_32_signExtend_64, BitVec.sub_eq_add_neg]; ac_rfl
+                      setWidth_32_signExtend_64]
+                    repeat rw [BitVec.sub_eq_add_neg]
+                    ac_rfl
               · simp [hw] at h
             | _ => simp at h
           | _ => simp at h)
@@ -2068,26 +2034,21 @@ theorem extractLea32_ok {G : VCtx} {defs : Trie DefFact}
         | some p =>
           rw [hsx] at hext; rcases p with ⟨idx0, sc0, d1⟩
           rcases hby : asBaseImm32 defs y with ⟨rb, d2⟩
-          rw [hby] at hext
-          simp only [Option.some.injEq, Prod.mk.injEq] at hext
-          rcases hext with ⟨rfl, rfl, rfl, rfl⟩
-          obtain ⟨vi, hi, hvx⟩ := asScale32_ok hdefs hsx vx hmx
-          obtain ⟨vb, hmb, hvy⟩ := asBaseImm32_ok hdefs hby vy hmy
-          exact ⟨_, vi, hwp, hi, vb, fun _ hb' => by cases hb'; exact hmb, by
-            simp [hvx, hvy, Int64.toBitVec_ofBitVec, setWidth_32_signExtend_64]; ac_rfl⟩
+          rw [hby] at hext; simp only [Option.some.injEq] at hext
+          have ⟨vi, hi, vb, hvb, hr⟩ := scaleBase32 hmx hmy hsx hby (d3 := 0#32)
+            (by simpa [BitVec.add_zero] using hext)
+          exact ⟨_, vi, hwp, hi, vb, hvb, by simpa [BitVec.add_zero] using hr⟩
         | none =>
           rw [hsx] at hext
           cases hsy : asScale32 defs y with
           | some p =>
             rw [hsy] at hext; rcases p with ⟨idx0, sc0, d1⟩
             rcases hbx : asBaseImm32 defs x with ⟨rb, d2⟩
-            rw [hbx] at hext
-            simp only [Option.some.injEq, Prod.mk.injEq] at hext
-            rcases hext with ⟨rfl, rfl, rfl, rfl⟩
-            obtain ⟨vi, hi, hvy⟩ := asScale32_ok hdefs hsy vy hmy
-            obtain ⟨vb, hma, hvx⟩ := asBaseImm32_ok hdefs hbx vx hmx
-            exact ⟨_, vi, hwp, hi, vb, fun _ hb' => by cases hb'; exact hma, by
-              simp [hvx, hvy, Int64.toBitVec_ofBitVec, setWidth_32_signExtend_64]; ac_rfl⟩
+            rw [hbx] at hext; simp only [Option.some.injEq] at hext
+            have ⟨vi, hi, vb, hvb, hr⟩ := scaleBase32 hmy hmx hsy hbx (d3 := 0#32)
+              (by simpa [BitVec.add_zero] using hext)
+            exact ⟨_, vi, hwp, hi, vb, hvb, by
+              rw [BitVec.add_comm]; simpa [BitVec.add_zero] using hr⟩
           | none =>
             rw [hsy] at hext
             rcases hbx : asBaseImm32 defs x with ⟨rx, dx⟩
@@ -2153,7 +2114,7 @@ theorem extractLea32_ok {G : VCtx} {defs : Trie DefFact}
           cases df with
           | binVarImm w0 op b0 d0 =>
             cases op with
-            | add =>
+            | add | sub =>
               by_cases hw : w0 = 32
               · subst hw; simp only at hext
                 split at hext; · cases hext
@@ -2161,19 +2122,9 @@ theorem extractLea32_ok {G : VCtx} {defs : Trie DefFact}
                 obtain ⟨_, hok⟩ := hxok
                 obtain ⟨vb, hb, hvx⟩ := hok vx hmx
                 exact ⟨_, vb, hwp, hb, 0#32, by simp, by
-                  simp [hvx, RmwOp.eval, addrScale_ofShift_eq hsc,
-                    Int64.toBitVec_ofBitVec, setWidth_32_signExtend_64]⟩
-              · simp [hw] at hext
-            | sub =>
-              by_cases hw : w0 = 32
-              · subst hw; simp only at hext
-                split at hext; · cases hext
-                obtain ⟨sc0, hsc, he⟩ := Option.map_eq_some_iff.mp hext; cases he
-                obtain ⟨_, hok⟩ := hxok
-                obtain ⟨vb, hb, hvx⟩ := hok vx hmx
-                exact ⟨_, vb, hwp, hb, 0#32, by simp, by
-                  simp [hvx, RmwOp.eval, BitVec.sub_eq_add_neg,
-                    addrScale_ofShift_eq hsc, Int64.toBitVec_ofBitVec, setWidth_32_signExtend_64]⟩
+                  simp [hvx, RmwOp.eval]
+                  try rw [BitVec.sub_eq_add_neg]
+                  simp [addrScale_ofShift_eq hsc, setWidth_32_signExtend_64]⟩
               · simp [hw] at hext
             | _ => simp at hext
           | shlVarImm w0 idx0 sh0 =>
@@ -2271,7 +2222,7 @@ private theorem extractLeaZextImm_ok {G : VCtx} {defs : Trie DefFact}
         exact ⟨vi, hmi, 0#64, by simp, by
           simp [hvx, Int64.toBitVec_ofBitVec, BitVec.add_assoc]⟩
       · simp at hs
-  cases hdx : defs.find? x with
+  cases hdx : addrDefOf true defs x with
   | none => rw [hdx] at h; exact fallback h
   | some df =>
     rw [hdx] at h
@@ -2279,7 +2230,7 @@ private theorem extractLeaZextImm_ok {G : VCtx} {defs : Trie DefFact}
     | addrSum b i sh d =>
       obtain ⟨⟨rb, ridx, zv⟩, hz, he⟩ := Option.map_eq_some_iff.mp h
       simp only [Prod.mk.injEq] at he; rcases he with ⟨rfl, rfl, rfl, rfl⟩
-      obtain ⟨vb0, vi0, hb0, hi0, hvx⟩ := (hdefs x _ hdx).1 vx hmx
+      obtain ⟨vb0, vi0, hb0, hi0, hvx⟩ := (addrDefOf_ok hdefs hdx).1 vx hmx
       obtain ⟨vb, vi, hmb, hmi, hsum⟩ := zextAddrSumVar_ok hdefs hb0 hi0 hz
       refine ⟨vi, hmi, vb, fun _ hb' => by cases hb'; exact hmb, ?_⟩
       simp [hvx, Int64.toBitVec_ofBitVec]

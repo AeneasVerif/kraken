@@ -992,7 +992,7 @@ public theorem inc_heap_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
   have hepres' : EntryPres rf0 σ0 rf' σ' := by
     obtain ⟨hhs0, hiso0, hext0, hgh0⟩ := hepres
     have hhs_step : HeapStepRel (rf0.extH ++ rf0.ghostH) σ σ' := by
-      refine ⟨by dsimp only [σ']; simp [RtC0State.PreservesMeta], rfl, rfl,
+      refine ⟨by dsimp only [σ']; simp [RtC0State.PreservesCallMeta], rfl, rfl,
         fun q hq hqwf _ => ?_, fun a hb => ?_⟩
       · obtain ⟨q', hq', hdeq, h0, hpos, _⟩ := hmap q hq hqwf
         exact ⟨q', hq', hdeq, h0, hpos⟩

@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.FrameCalc.Registry
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Combinatorial DFS Stack & State Invariants for `kissat_minimize_literal`
@@ -1158,11 +1159,11 @@ public theorem dfsMinLit_leaf_pre {h : FullHdr} {vals mrk0 : List (BitVec 8)}
     (d.mrk[(lit >>> 1).toNat]?.getD 0#8 &&& 8#8) = 0#8 := by
   have hu_nat_idx : (lit >>> 1).toNat = (trl[u_idx]?.getD 0#32).toNat / 2 := by
     have hl := litVar_litNeg lit.toNat; unfold litVar litNeg at hl
-    rw [bv32_lshr_1, ← hl, ← hu_idx_eq]
+    rw [Common.bv32_shr1_toNat, ← hl, ← hu_idx_eq]
   have hu_lvl_root : (lvl[(trl[u_idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
       (lvl[(trl[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat := by
     have h1 : (trl[u_idx]?.getD 0#32).toNat / 2 = lit.toNat / 2 := by
-      rw [← hu_nat_idx, bv32_lshr_1]
+      rw [← hu_nat_idx, Common.bv32_shr1_toNat]
     rw [h1]; exact Nat.le_trans hu_lvl_le (hstk.lvl_le_root sp.toNat hsp_idxs)
   have hno8_u : (d.mrk[(lit >>> 1).toNat]?.getD 0#8 &&& 8#8) = 0#8 := by
     rw [hsi.bit8_pres _ hu_bd_lt]; refine hno8 _ hu_bd_lt ?_
@@ -1249,7 +1250,7 @@ public theorem dfsMinLit_init_stk0 {F_cur : List (List Nat)} {h : FullHdr}
   · have : j = 0 := by simp at hj; omega
     subst this; refine ⟨?_, fun h1 => by omega⟩
     rw [h0se, h1se, List.getElem?_set_ne (by decide),
-      List.getElem?_set_self (by omega), Option.getD_some, bv32_lshr_1]
+      List.getElem?_set_self (by omega), Option.getD_some, Common.bv32_shr1_toNat]
     exact hrv_root.symm
   · have : j = 0 := by simp at hj; omega
     subst this; refine ⟨fun h1 => by simp at h1, ?_⟩

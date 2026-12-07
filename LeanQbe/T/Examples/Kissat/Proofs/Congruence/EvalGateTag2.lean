@@ -1047,6 +1047,20 @@ public theorem ev_tag2_wp (Γ : Env)
                 · sym =>
                     fsteps_nogrp
                     ftactic =>
+                      have hsub_ok : ∀ x : BitVec 32, x.toNat < 2 * h0.cur_vars.toNat →
+                          let y := if x = mode then dst_lit
+                            else if x = mode ^^^ 1#32 then dst_lit ^^^ 1#32 else x
+                          y.toNat < 2 * h0.cur_vars.toNat ∧
+                            LitEquiv (cnfOfClauses F_cur) x.toNat y.toNat := by
+                        intro x hx; dsimp only
+                        by_cases h1 : x = mode
+                        · rw [ite_eq_left h1]; exact ⟨(hmode_eqv rfl).1, h1 ▸ (hmode_eqv rfl).2⟩
+                        · rw [ite_eq_right h1]
+                          by_cases h2 : x = mode ^^^ 1#32
+                          · rw [ite_eq_left h2]
+                            exact ⟨ev_bv32_xor1_lt_cv (hmode_eqv rfl).1,
+                              h2 ▸ ev_litEquiv_xor1 (hmode_eqv rfl).2⟩
+                          · rw [ite_eq_right h2]; exact ⟨hx, hrefl x⟩
                       refine wp_join_group (ts := [i32])
                         (fun (lc, ()) m1 => m0 = m1 ∧ lc.toNat < 2 * h0.cur_vars.toNat ∧
                           LitEquiv (cnfOfClauses F_cur) lc0.toNat lc.toNat)
@@ -1064,28 +1078,12 @@ public theorem ev_tag2_wp (Γ : Env)
                                   dsimp only [Blocks.get]
                                   exact hJ659 (lc, lt, le, ()) m0
                                     ⟨rfl, hlc_lt, hlt_lt, hle_lt, hc_eq, ht_eq, he_eq⟩)
-                                (fun J860 hJ860 => by
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        have hm' := hmode_eqv rfl
-                                        exact ⟨rfl, hm'.1,
-                                          by dsimp only [le0]; rw [hc]; exact hm'.2⟩
-                                    · ftactic => exact ⟨rfl, hle0_lt, hrefl le0⟩))
-                            (fun J760 hJ760 => by
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    have hm' := hmode_eqv rfl
-                                    exact ⟨rfl, hm'.1, by dsimp only [lt0]; rw [hc]; exact hm'.2⟩
-                                · ftactic => exact ⟨rfl, hlt0_lt, hrefl lt0⟩))
-                        (fun J660 hJ660 => by
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                have hm' := hmode_eqv rfl
-                                exact ⟨rfl, hm'.1, by dsimp only [lc0]; rw [hc]; exact hm'.2⟩
-                            · ftactic => exact ⟨rfl, hlc0_lt, hrefl lc0⟩)
+                                (fun J860 hJ860 => ev_subst_else_if_wp Γ (hJ860 _ m0
+                                  ⟨rfl, (hsub_ok le0 hle0_lt).1, (hsub_ok le0 hle0_lt).2⟩)))
+                            (fun J760 hJ760 => ev_subst_else_if_wp Γ (hJ760 _ m0
+                              ⟨rfl, (hsub_ok lt0 hlt0_lt).1, (hsub_ok lt0 hlt0_lt).2⟩)))
+                        (fun J660 hJ660 => ev_subst_else_if_wp Γ (hJ660 _ m0
+                          ⟨rfl, (hsub_ok lc0 hlc0_lt).1, (hsub_ok lc0 hlc0_lt).2⟩))
                 · sym =>
                     fsteps_nogrp
                     ftactic =>

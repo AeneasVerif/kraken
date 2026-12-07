@@ -41,6 +41,7 @@ attribute [scoped bv_normalize]
   cond_shiftRight_bv_left cond_shiftRight_bv_right
   cond_sshiftRight_left cond_sshiftRight_right
   cond_sshiftRight'_left cond_sshiftRight'_right
+  ofBoolListLE_nil ofBoolListLE_cons
 
 /-- `shiftmul` rewrite theorem names for explicit `simp only` / `bv_cut_qbe`. -/
 def shiftmulRuleNames : Array Lean.Name := #[
@@ -73,9 +74,9 @@ def optShareRuleNames : Array Lean.Name := #[
   ``cond_sshiftRight'_left, ``cond_sshiftRight'_right
 ]
 
-/-- Combined `H7` normalizer rewrite rule names (`shiftmul` + `opt_share`). -/
+/-- Combined `H7` normalizer rewrite rule names (`shiftmul` + `opt_share` + `ofBoolListLE`). -/
 def normalizeRuleNames : Array Lean.Name :=
-  shiftmulRuleNames ++ optShareRuleNames
+  shiftmulRuleNames ++ optShareRuleNames ++ #[``ofBoolListLE_nil, ``ofBoolListLE_cons]
 
 /-- Constant `shl → mul` rewrite theorem names used before `grind` ring dispatch (`H6a`). -/
 def shiftLeftToMulRuleNames : Array Lean.Name := #[

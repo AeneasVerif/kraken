@@ -14,6 +14,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.ControlComb
@@ -241,13 +242,7 @@ public theorem lcnf_ffi_nat_of_bytes_wp (Γ : Env)
         have hvLt : bytesToNatLE (srcData.take k) < 2 ^ (8 * k) := by
           have := bytesToNatLE_lt (srcData.take k)
           rwa [List.length_take_of_le (by omega)] at this
-        have hset64 : ((BitVec.ofNat 8 srcData[k].toNat).setWidth 64) =
-            BitVec.ofNat 64 srcData[k].toNat := by
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt srcData[k].toNat_lt,
-            Nat.mod_eq_of_lt (Nat.lt_trans srcData[k].toNat_lt (by decide))]
-        rw [hset64]
+        rw [bv8_zext_setWidth64]
         have hshEqk : (BitVec.ofNat 64 srcData[k].toNat <<< ((8 * BitVec.ofNat 64 k).toNat % 64)) =
             (BitVec.ofNat 64 srcData[k].toNat <<< (8 * BitVec.ofNat 64 k)) := by
           have h8k' : (8 * BitVec.ofNat 64 k).toNat = 8 * k := by
@@ -262,12 +257,7 @@ public theorem lcnf_ffi_nat_of_bytes_wp (Γ : Env)
             BitVec.ofNat 64 (bytesToNatLE (srcData.take (k + 1))) := by
           rw [hshEqk, hbytesSum]
           exact bv64_or_byte_shift (by omega) hvLt srcData[k].toNat_lt
-        have hadd1 : BitVec.ofNat 64 k + 1 = BitVec.ofNat 64 (k + 1) := by
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-          change (k % 2 ^ 64 + 1) % 2 ^ 64 = (k + 1) % 2 ^ 64
-          rw [Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
-            Nat.mod_eq_of_lt (by omega : k + 1 < 2 ^ 64)]
+        have hadd1 : BitVec.ofNat 64 k + 1 = BitVec.ofNat 64 (k + 1) := by bv_omega
         rw [hor, hadd1]
         exact ih (k + 1) m' (by omega) ⟨rfl, by omega⟩
       · have hkEq : k = len.toNat := by
@@ -362,14 +352,8 @@ public theorem lcnf_ffi_nat_of_bytes_wp (Γ : Env)
               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htotalB64]
             have htotalBv : 8 * ((len >>> (OfNat.ofNat 3 : Nat)) + 1) =
                 BitVec.ofNat 64 totalB := by
-              apply BitVec.eq_of_toNat_eq; dsimp only [totalB]
-              have hnl : natSLimbCount len.toNat < 2 ^ 64 := by
-                unfold natSLimbCount ffiNatMaxBytes at *; omega
-              rw [hnlimbsEq]
-              simp only [BitVec.toNat_mul, show (8 : BitVec 64).toNat = 8 from rfl,
-                BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnl]
-            have hlenBv : BitVec.ofNat 64 srcData.length = len := by
-              rw [hlen]; apply BitVec.eq_of_toNat_eq; simp
+              dsimp only [totalB]; rw [hnlimbsEq]; bv_omega
+            have hlenBv : BitVec.ofNat 64 srcData.length = len := by bv_omega
             have hremSent : 0 < totalB - len.toNat := by
               dsimp only [totalB]; unfold natSLimbCount; omega
             have hm4' : ∃ b0 : BitVec 8,

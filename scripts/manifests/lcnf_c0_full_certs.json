@@ -8,11 +8,10 @@
       "title": "`rtC0CoreMod` {isa_title} Certificate Slice {id}",
       "public_imports": [
         "LeanQbe.T.MainCertSeg",
-        "LeanQbe.T.MainCertFlat",
         "{lemmas_mod}",
         "LeanQbe.T.LeanLCNF.LcnfC0FullFlat"
       ],
-      "private_imports": ["LeanQbe.T.MainCertSegElab"],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab"],
       "meta_imports": [
         "Lean",
         "{isa_mod}",
@@ -40,11 +39,10 @@
       "title": "`rtC0CoreMod` {isa_title} Heavy-Function Certificate (`{fn_name}`)",
       "public_imports": [
         "LeanQbe.T.MainCertSeg",
-        "LeanQbe.T.MainCertFlat",
         "{lemmas_mod}",
         "LeanQbe.T.LeanLCNF.LcnfC0FullFlat"
       ],
-      "private_imports": ["LeanQbe.T.MainCertSegElab"],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab"],
       "meta_imports": [
         "Lean",
         "{isa_mod}",

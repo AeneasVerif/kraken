@@ -11,10 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Proof of `kissat_swap_averages` (`Proofs.Limits.kissat_swap_averages`)
@@ -28,7 +25,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Limits
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Limits
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Limits
@@ -91,7 +88,9 @@ macro_rules
   | `(tactic| swap_set64 $hSet:ident $hc:ident $hgu:ident $Fr:ident $R:ident $hInv:ident
       $hpre:ident $hok:ident $hm:ident) =>
     `(tactic|
-      (c0_hcall $hSet
+      (refine wp_call_of_spec _ _ ?_
+       dsimp only [LeanQbe.T.vals, Arg.val]
+       apply $hSet
        refine ⟨$hc, _, $Fr, $R, $hInv, ($hok).1, ?_, ?_⟩
        · dsimp only [FullHdr.At]
          have h_g := $hgu
@@ -174,7 +173,9 @@ public theorem kissat_swap_averages_wp_framed
                 fsteps_nogrp
                 ftactic => (
                   clear hm
-                  c0_hcall hInit
+                  refine wp_call_of_spec _ _ ?_
+                  dsimp only [LeanQbe.T.vals, Arg.val]
+                  apply hInit
                   refine ⟨h1, gu, Fr, R, hInv1, hlen, ?_, ?_⟩
                   · dsimp only [FullHdr.At]; rw [hgu1, sep_assoc, sep_assoc]; assumption
                   · intro h_mid gu1 Fr1 m1 hPHdr hInv_mid hgu_mid hpre hok hm_cur
@@ -208,7 +209,9 @@ public theorem kissat_swap_averages_wp_framed
                             ftactic => swap_set64 hSet64 h2 hgu2 Fr1 R hInv2 hpre hok hm_cur
                             fsteps_nogrp
                             ftactic => (
-                              c0_hcall hGet64
+                              refine wp_call_of_spec _ _ ?_
+                              dsimp only [LeanQbe.T.vals, Arg.val]
+                              apply hGet64
                               refine ⟨h2, _, Fr1, R, hInv2, hok.1, ?_, ?_⟩
                               · dsimp only [FullHdr.At]; rw [hgu2]; exact hm_cur
                               · let Pj : Tup Val [i64] → Mem 64 → Prop := fun _ ml4 =>
@@ -260,21 +263,27 @@ public theorem kissat_swap_averages_wp_framed
                                         sym =>
                                           fsteps_nogrp
                                           · ftactic => (
-                                              c0_hcall hGet64
+                                              refine wp_call_of_spec _ _ ?_
+                                              dsimp only [LeanQbe.T.vals, Arg.val]
+                                              apply hGet64
                                               refine ⟨h2, _, Fr1, R, hInv2, hok.1, ?_, ?_⟩
                                               · dsimp only [FullHdr.At]; rw [hgu2]
                                                 exact hm_cur2
                                               · sym => fsteps_nogrp; ftactic => (
                                                   clear hm_cur2 hm_cur
                                                   rename_i hm_s1
-                                                  c0_hcall hGet64
+                                                  refine wp_call_of_spec _ _ ?_
+                                                  dsimp only [LeanQbe.T.vals, Arg.val]
+                                                  apply hGet64
                                                   refine extGet64_of_sep (hFb hp h2 Fr1 _ hInv2)
                                                     hok.1 hm_s1
                                                     ((fullHdr_s1_glue_used _ _).trans hgu2) ?_
                                                   sym => fsteps_nogrp; ftactic => (
                                                     clear hm_s1
                                                     rename_i hm_s2
-                                                    c0_hcall hGet64
+                                                    refine wp_call_of_spec _ _ ?_
+                                                    dsimp only [LeanQbe.T.vals, Arg.val]
+                                                    apply hGet64
                                                     refine extGet64_of_sep
                                                       (hFe hp _ Fr1 _ (hFb hp h2 Fr1 _ hInv2))
                                                       hok.1 hm_s2
@@ -282,7 +291,9 @@ public theorem kissat_swap_averages_wp_framed
                                                     sym => fsteps_nogrp; ftactic => (
                                                       clear hm_s2
                                                       rename_i hm_s3
-                                                      c0_hcall hGet64
+                                                      refine wp_call_of_spec _ _ ?_
+                                                      dsimp only [LeanQbe.T.vals, Arg.val]
+                                                      apply hGet64
                                                       refine extGet64_of_sep
                                                         (hSb hp _ Fr1 _
                                                           (hFe hp _ Fr1 _ (hFb hp h2 Fr1 _ hInv2)))

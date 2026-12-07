@@ -31,6 +31,28 @@ private theorem int64_le_iff_toInt_le (x y : Int64) : (x ≤ y) ↔ x.toInt ≤ 
   show x.toBitVec.sle y.toBitVec ↔ x.toInt ≤ y.toInt
   rw [BitVec.sle_iff_toInt_le, Int64.toInt_toBitVec, Int64.toInt_toBitVec]
 
+private theorem sextWord_slt_iff {n : Nat} (hn : n ≤ 64) (a b : BitVec n) :
+    (sextWord n 64 (enc (.bits n) a)).toInt64 <
+      (sextWord n 64 (enc (.bits n) b)).toInt64 ↔ a.toInt < b.toInt := by
+  by_cases hn0 : n = 0
+  · subst hn0
+    have ha : a = 0#0 := Subsingleton.elim a 0#0
+    have hb : b = 0#0 := Subsingleton.elim b 0#0
+    subst ha; subst hb; simp [sextWord]
+  · rw [int64_lt_iff_toInt_lt, sextWord_64_toInt (Nat.pos_of_ne_zero hn0) hn a,
+      sextWord_64_toInt (Nat.pos_of_ne_zero hn0) hn b]
+
+private theorem sextWord_sle_iff {n : Nat} (hn : n ≤ 64) (a b : BitVec n) :
+    (sextWord n 64 (enc (.bits n) a)).toInt64 ≤
+      (sextWord n 64 (enc (.bits n) b)).toInt64 ↔ a.toInt ≤ b.toInt := by
+  by_cases hn0 : n = 0
+  · subst hn0
+    have ha : a = 0#0 := Subsingleton.elim a 0#0
+    have hb : b = 0#0 := Subsingleton.elim b 0#0
+    subst ha; subst hb; simp [sextWord]
+  · rw [int64_le_iff_toInt_le, sextWord_64_toInt (Nat.pos_of_ne_zero hn0) hn a,
+      sextWord_64_toInt (Nat.pos_of_ne_zero hn0) hn b]
+
 theorem cmpWord_bits (o : CmpOp) {n : Nat} (hn : n ≤ 64) (a b : BitVec n) :
     cmpWord o n (enc (.bits n) a) (enc (.bits n) b) = enc .bool (o.evalBits a b) := by
   dsimp only [cmpWord, CmpOp.evalBits]
@@ -40,61 +62,13 @@ theorem cmpWord_bits (o : CmpOp) {n : Nat} (hn : n ≤ 64) (a b : BitVec n) :
     rw [UInt64.lt_iff_toNat_lt, enc_bits_toNat hn, enc_bits_toNat hn]
   have hale : (enc (.bits n) a ≤ enc (.bits n) b) ↔ a.toNat ≤ b.toNat := by
     rw [UInt64.le_iff_toNat_le, enc_bits_toNat hn, enc_bits_toNat hn]
-  have hbslt : (sextWord n 64 (enc (.bits n) a)).toInt64 <
-      (sextWord n 64 (enc (.bits n) b)).toInt64 ↔ a.toInt < b.toInt := by
-    by_cases hn0 : n = 0
-    · subst hn0
-      have ha : a = 0#0 := Subsingleton.elim a 0#0
-      have hb : b = 0#0 := Subsingleton.elim b 0#0
-      subst ha; subst hb
-      simp [sextWord]
-    · have hnpos : 0 < n := Nat.pos_of_ne_zero hn0
-      rw [int64_lt_iff_toInt_lt, sextWord_64_toInt hnpos hn a, sextWord_64_toInt hnpos hn b]
-  have hbsle : (sextWord n 64 (enc (.bits n) a)).toInt64 ≤
-      (sextWord n 64 (enc (.bits n) b)).toInt64 ↔ a.toInt ≤ b.toInt := by
-    by_cases hn0 : n = 0
-    · subst hn0
-      have ha : a = 0#0 := Subsingleton.elim a 0#0
-      have hb : b = 0#0 := Subsingleton.elim b 0#0
-      subst ha; subst hb
-      simp [sextWord]
-    · have hnpos : 0 < n := Nat.pos_of_ne_zero hn0
-      rw [int64_le_iff_toInt_le, sextWord_64_toInt hnpos hn a, sextWord_64_toInt hnpos hn b]
-  have hblt : (sextWord n 64 (enc (.bits n) b)).toInt64 <
-      (sextWord n 64 (enc (.bits n) a)).toInt64 ↔ b.toInt < a.toInt := by
-    by_cases hn0 : n = 0
-    · subst hn0
-      have ha : a = 0#0 := Subsingleton.elim a 0#0
-      have hb : b = 0#0 := Subsingleton.elim b 0#0
-      subst ha; subst hb
-      simp [sextWord]
-    · have hnpos : 0 < n := Nat.pos_of_ne_zero hn0
-      rw [int64_lt_iff_toInt_lt, sextWord_64_toInt hnpos hn a, sextWord_64_toInt hnpos hn b]
-  have hble : (sextWord n 64 (enc (.bits n) b)).toInt64 ≤
-      (sextWord n 64 (enc (.bits n) a)).toInt64 ↔ b.toInt ≤ a.toInt := by
-    by_cases hn0 : n = 0
-    · subst hn0
-      have ha : a = 0#0 := Subsingleton.elim a 0#0
-      have hb : b = 0#0 := Subsingleton.elim b 0#0
-      subst ha; subst hb
-      simp [sextWord]
-    · have hnpos : 0 < n := Nat.pos_of_ne_zero hn0
-      rw [int64_le_iff_toInt_le, sextWord_64_toInt hnpos hn a, sextWord_64_toInt hnpos hn b]
-  cases o
-  · by_cases h : a = b <;> simp [henc_iff, h, enc_bool]
-  · by_cases h : a = b <;> simp [henc_iff, h, enc_bool]
-  · simp [BitVec.ult, halt, enc_bool]
-  · simp [BitVec.ule, hale, enc_bool]
-  · have hlt : (enc (.bits n) b < enc (.bits n) a) ↔ b.toNat < a.toNat := by
-      rw [UInt64.lt_iff_toNat_lt, enc_bits_toNat hn, enc_bits_toNat hn]
-    simp [BitVec.ult, hlt, enc_bool]
-  · have hle : (enc (.bits n) b ≤ enc (.bits n) a) ↔ b.toNat ≤ a.toNat := by
-      rw [UInt64.le_iff_toNat_le, enc_bits_toNat hn, enc_bits_toNat hn]
-    simp [BitVec.ule, hle, enc_bool]
-  · simp [BitVec.slt_iff_toInt_lt, hbslt, enc_bool]
-  · simp [BitVec.sle_iff_toInt_le, hbsle, enc_bool]
-  · simp [BitVec.slt_iff_toInt_lt, hblt, enc_bool]
-  · simp [BitVec.sle_iff_toInt_le, hble, enc_bool]
+  have hlt_ba : (enc (.bits n) b < enc (.bits n) a) ↔ b.toNat < a.toNat := by
+    rw [UInt64.lt_iff_toNat_lt, enc_bits_toNat hn, enc_bits_toNat hn]
+  have hle_ba : (enc (.bits n) b ≤ enc (.bits n) a) ↔ b.toNat ≤ a.toNat := by
+    rw [UInt64.le_iff_toNat_le, enc_bits_toNat hn, enc_bits_toNat hn]
+  cases o <;> simp [henc_iff, halt, hale, hlt_ba, hle_ba,
+    sextWord_slt_iff hn, sextWord_sle_iff hn,
+    BitVec.ult, BitVec.ule, BitVec.slt_iff_toInt_lt, BitVec.sle_iff_toInt_le, enc_bool]
 
 theorem cmpWord_bool (o : CmpOp) (a b : Bool) :
     cmpWord o 1 (enc .bool a) (enc .bool b) = enc .bool (o.evalBool a b) := by

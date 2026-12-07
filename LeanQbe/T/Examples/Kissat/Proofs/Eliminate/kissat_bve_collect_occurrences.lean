@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_bve_collect_occurrences`
@@ -839,7 +840,7 @@ private theorem collect_bin_sat_wp {τ : List Ty} (Γ : Env)
                                 hlay1', col_sep_hpush.mp hm3_l,
                                 fun hlen' ws1' ss' m4 hws1' hss' hbd hm4 => ?_⟩
                               have hbd' : hlen'.toNat ≤ h.cur_vars.toNat := by
-                                apply hbd; rw [Dense.bv32_setWidth64_toNat]
+                                apply hbd; rw [Common.bv32_setWidth64_toNat]
                                 have hok0 := hscr.heap_bd h2048
                                 rw [← hhidx, List.getElem?_eq_getElem hidx_lt,
                                   Option.getD_some] at hok0
@@ -1176,10 +1177,10 @@ public theorem kissat_bve_collect_occurrences_wp (Γ : Env)
         let endv : BitVec 64 := offv + szv
         have hoff_n : offv.toNat = watchOff vs.watch_vec lit.toNat := by
           dsimp only [offv]; unfold watchOff
-          rw [Dense.bv32_setWidth64_toNat, List.getElem?_eq_getElem h2lit_lt, Option.getD_some]
+          rw [Common.bv32_setWidth64_toNat, List.getElem?_eq_getElem h2lit_lt, Option.getD_some]
         have hsz_n : szv.toNat = watchSize vs.watch_vec lit.toNat := by
           dsimp only [szv]; unfold watchSize
-          rw [Dense.bv32_setWidth64_toNat, List.getElem?_eq_getElem h2lit1_lt, Option.getD_some]
+          rw [Common.bv32_setWidth64_toNat, List.getElem?_eq_getElem h2lit1_lt, Option.getD_some]
         have hlay0 := modeWatchesInv_layout hmw
         have hlay_bd := hlay0.bounds lit.toNat hlit
         have hend_n : endv.toNat = offv.toNat + szv.toNat := by

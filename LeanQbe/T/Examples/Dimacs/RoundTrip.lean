@@ -262,6 +262,40 @@ private theorem skipWsCommentsAux_length_le :
       · exact Nat.le_trans (skipWsCommentsAux_length_le true bs) (Nat.le_succ _)
       · exact Nat.le_refl _
 
+theorem skipWsComments_length_le (bs : List UInt8) :
+    (skipWsComments bs).length ≤ bs.length :=
+  skipWsCommentsAux_length_le false bs
+
+theorem parseDigitsAux_lt_bound {acc : Nat} {bs : List UInt8} {v : Nat} {rest : List UInt8}
+    (hacc : acc < dimacsBound) (h : parseDigitsAux acc bs = some (v, rest)) :
+    v < dimacsBound := by
+  induction bs generalizing acc with
+  | nil => simp [parseDigitsAux] at h; obtain ⟨rfl, _⟩ := h; exact hacc
+  | cons b bs ih =>
+    rw [parseDigitsAux.eq_2] at h
+    by_cases hd : isDimacsDigit b
+    · simp only [hd, ↓reduceIte] at h
+      split at h
+      · exact ih ‹_› h
+      · cases h
+    · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h
+      split at h
+      · simp at h; obtain ⟨rfl, _⟩ := h; exact hacc
+      · cases h
+
+theorem parseNat_lt_bound {bs : List UInt8} {v : Nat} {rest : List UInt8}
+    (h : parseNat bs = some (v, rest)) : v < dimacsBound := by
+  cases bs with
+  | nil => nomatch h
+  | cons b bs =>
+    simp only [parseNat] at h
+    split at h
+    · rename_i hd
+      unfold isDimacsDigit at hd
+      have := b.toNat_lt
+      exact parseDigitsAux_lt_bound (by unfold dimacsBound; omega) h
+    · nomatch h
+
 private theorem parseDigitsAux_length_le :
     ∀ (bs : List UInt8) (acc n : Nat) (rest : List UInt8),
       parseDigitsAux acc bs = some (n, rest) → rest.length ≤ bs.length
@@ -282,7 +316,7 @@ private theorem parseDigitsAux_length_le :
         exact Nat.le_refl _
       · cases h
 
-private theorem parseNat_length_lt {bs rest : List UInt8} {n : Nat}
+theorem parseNat_length_lt {bs rest : List UInt8} {n : Nat}
     (h : parseNat bs = some (n, rest)) : rest.length < bs.length := by
   cases bs with
   | nil => simp [parseNat] at h
@@ -292,7 +326,7 @@ private theorem parseNat_length_lt {bs rest : List UInt8} {n : Nat}
     · exact Nat.lt_succ_of_le (parseDigitsAux_length_le bs (b.toNat - 48) n rest h)
     · cases h
 
-private theorem parseClauseAux_fuel_irrel :
+theorem parseClauseAux_fuel_irrel :
     ∀ {f1 f2 mv : Nat} {acc : List (Literal Nat)} {bs : List UInt8},
       bs.length < f1 → bs.length < f2 →
       parseClauseAux f1 mv acc bs = parseClauseAux f2 mv acc bs

@@ -127,8 +127,9 @@ meta def arm64LoopZextDispIdxFn : Fn :=
 #guard countDirs isIdxScale2Ldr (armCode [arm64LoopZextIdxFn]) == 1
 #guard countDirs isUbfmDir (armCode [arm64LoopZextIdxFn]) == 0
 #guard countDirs isAddUxtw2Dir (armCode [arm64LoopZextIdxFn]) == 1
+#guard countDirs isIdxScale2Ldr (armCode [arm64LoopZextDispIdxFn]) == 1
 #guard countDirs isUbfmDir (armCode [arm64LoopZextDispIdxFn]) == 0
-#guard countDirs isAddShift2Dir (armCode [arm64LoopZextDispIdxFn]) >= 1
+#guard countDirs isAddUxtw2Dir (armCode [arm64LoopZextDispIdxFn]) == 1
 
 /-! ## 2. Collapsed Range Checks (Zero `AND`/`CSET`, Single Compare) -/
 

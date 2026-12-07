@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Flat-State Length Bundle & Callee Call Helpers (`Proofs.Reorder.ImplHelpers`)
@@ -28,13 +29,14 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Reorder
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Bump
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Reorder
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_add1_toNat bv64_mul4_div4
 
 /-! ## 1. `FlatLen`: Mutable Array Length Bundle for `ReorderFlatMem` -/
 
@@ -510,13 +512,13 @@ public theorem bv32_zext64_mul8_div8 (x : BitVec 32) :
 
 public theorem bv32_ushr1_zext64_toNat (x : BitVec 32) :
     ((x >>> (1 : Nat)).setWidth 64).toNat = x.toNat / 2 := by
-  rw [bv32_setWidth64_toNat, bv32_lshr1_toNat]
+  rw [bv32_setWidth64_toNat, Common.bv32_shr1_toNat]
 
 public theorem bv32_ushr1_bv_zext64_toNat (x : BitVec 32) :
     ((x >>> (1#32 : BitVec 32)).setWidth 64).toNat = x.toNat / 2 := by
   rw [bv32_setWidth64_toNat]
   change (x >>> (1 : Nat)).toNat = x.toNat / 2
-  exact bv32_lshr1_toNat x
+  exact Common.bv32_shr1_toNat x
 
 public theorem bv64_trunc32_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
     (x.setWidth 32).toNat = x.toNat := by

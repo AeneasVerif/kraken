@@ -20,6 +20,7 @@ import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.ReuseParse
 import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.ReuseAnds
 import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiter
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
+import LeanQbe.T.Logic.FrameCalc
 
 /-!
 # FrontDoor19 — End-to-End `cec_build_aiger19_step_miter` & `cec_check_aiger19_pair` WP Proofs

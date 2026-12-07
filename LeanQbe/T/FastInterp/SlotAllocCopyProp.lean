@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Instr
+public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.Fuse
 
 /-!
@@ -283,8 +284,15 @@ def evalConstInstr (vc : Slot → Option UInt64) (ins : Instr) : Option UInt64 :
   | .negM _ a m => (vc a).map fun x => (0 - x) &&& m
   | .notM _ a m => (vc a).map fun x => (~~~x) &&& m
   | .trunc _ a m => (vc a).map fun x => x &&& m
+  | .sext _ a sh m => (vc a).map (evalSext sh m)
+  | .clz _ a sh => (vc a).map fun x => clz64 x - sh.toUInt64
+  | .ctz _ a n => (vc a).map (evalCtz n)
+  | .popcnt _ a => (vc a).map popcnt64
+  | .bswap _ a sh => (vc a).map fun x => bswap64 x >>> sh.toUInt64
   | .addM _ a b m => match vc a, vc b with | some x, some y => some ((x + y) &&& m) | _, _ => none
-  | .subM _ a b m => match vc a, vc b with | some x, some y => some ((x - y) &&& m) | _, _ => none
+  | .subM _ a b m =>
+    if a == b then some 0
+    else match vc a, vc b with | some x, some y => some ((x - y) &&& m) | _, _ => none
   | .mulM _ a b m =>
     match vc a, vc b with
     | some 0, _ | _, some 0 => some 0
@@ -295,34 +303,79 @@ def evalConstInstr (vc : Slot → Option UInt64) (ins : Instr) : Option UInt64 :
     | some 0, _ | _, some 0 => some 0
     | some x, some y => some (x &&& y)
     | _, _ => none
-  | .or _ a b => match vc a, vc b with | some x, some y => some (x ||| y) | _, _ => none
-  | .xor _ a b => match vc a, vc b with | some x, some y => some (x ^^^ y) | _, _ => none
+  | .or _ a b =>
+    match vc a, vc b with
+    | some 0xffffffffffffffff, _ | _, some 0xffffffffffffffff => some 0xffffffffffffffff
+    | some x, some y => some (x ||| y)
+    | _, _ => none
+  | .xor _ a b =>
+    if a == b then some 0
+    else match vc a, vc b with | some x, some y => some (x ^^^ y) | _, _ => none
   | .shlM _ a b n m =>
     match vc a, vc b with
+    | some 0, _ => some 0
     | some x, some y => some ((x <<< (y % n.toUInt64)) &&& m)
     | _, _ => none
   | .lshr _ a b n =>
-    match vc a, vc b with | some x, some y => some (x >>> (y % n.toUInt64)) | _, _ => none
+    match vc a, vc b with
+    | some 0, _ => some 0
+    | some x, some y => some (x >>> (y % n.toUInt64))
+    | _, _ => none
+  | .ashr _ a b n m =>
+    match vc a, vc b with | some x, some y => some (evalAshr n m x y) | _, _ => none
+  | .rotl _ a b n m =>
+    match vc a, vc b with | some x, some y => some (evalRotl n m x y) | _, _ => none
+  | .rotr _ a b n m =>
+    match vc a, vc b with | some x, some y => some (evalRotr n m x y) | _, _ => none
+  | .udiv _ a b =>
+    match vc a, vc b with
+    | some x, some y => if y != 0 then some (x / y) else none
+    | _, _ => none
+  | .urem _ a b =>
+    match vc a, vc b with
+    | some x, some y => if y != 0 then some (x % y) else none
+    | _, _ => none
+  | .sdiv _ a b sh m =>
+    match vc a, vc b with | some x, some y => evalSdiv sh m x y | _, _ => none
+  | .srem _ a b sh m =>
+    match vc a, vc b with | some x, some y => evalSrem sh m x y | _, _ => none
+  | .udiv0 _ a b =>
+    match vc a, vc b with
+    | _, some 0 => some 0
+    | some x, some y => some (x / y)
+    | _, _ => none
+  | .sdiv0 _ a b sh m =>
+    match vc a, vc b with
+    | _, some 0 => some 0
+    | some x, some y => some (evalSdiv0 sh m x y)
+    | _, _ => none
   | .addI _ a imm m => (vc a).map fun x => (x + imm) &&& m
   | .subI _ a imm m => (vc a).map fun x => (x - imm) &&& m
   | .mulI _ a imm m =>
     if imm == 0 then some 0 else (vc a).map fun x => (x * imm) &&& m
   | .andI _ a imm =>
     if imm == 0 then some 0 else (vc a).map fun x => x &&& imm
-  | .orI _ a imm => (vc a).map fun x => x ||| imm
+  | .orI _ a imm =>
+    if imm == 0xffffffffffffffff then some 0xffffffffffffffff else (vc a).map fun x => x ||| imm
   | .xorI _ a imm => (vc a).map fun x => x ^^^ imm
   | .shlI _ a amt m => (vc a).map fun x => (x <<< amt.toUInt64) &&& m
   | .lshrI _ a amt => (vc a).map fun x => x >>> amt.toUInt64
-  | .cmp o _ a b _ =>
-    match vc a, vc b with
-    | some x, some y => (evalCmpU o x y).map fun r => if r then 1 else 0
+  | .ashrI _ a amt sh m => (vc a).map (evalAshrI amt sh m)
+  | .rotlI _ a amt n m => (vc a).map (evalRotlI amt n m)
+  | .rotrI _ a amt n m => (vc a).map (evalRotrI amt n m)
+  | .cmp o _ a b sh =>
+    if a == b && o.toNat < 10 then
+      some (if o == 0 || o == 3 || o == 5 || o == 7 || o == 9 then 1 else 0)
+    else match vc a, vc b with
+    | some x, some y => if o.toNat < 10 then some (evalCmp o sh x y) else none
     | _, _ => none
-  | .cmpI o _ a imm _ =>
+  | .cmpI o _ a imm sh =>
     match vc a with
-    | some x => (evalCmpU o x imm).map fun r => if r then 1 else 0
+    | some x => if o.toNat < 10 then some (evalCmp o sh x imm) else none
     | none => none
   | .select _ c a b =>
-    match vc c with
+    if a == b then vc a
+    else match vc c with
     | some cv => if cv != 0 then vc a else vc b
     | none => none
   | _ => none
@@ -330,14 +383,24 @@ def evalConstInstr (vc : Slot → Option UInt64) (ins : Instr) : Option UInt64 :
 /-- Statically evaluate a constant-condition branch (`some true` = taken, `some false` = fall). -/
 def constBranchDir (vc : Slot → Option UInt64) : Instr → Option Bool
   | .jnz c _ => (vc c).map (· != 0)
-  | .jeq a b _ => match vc a, vc b with | some x, some y => some (x == y) | _, _ => none
-  | .jne a b _ => match vc a, vc b with | some x, some y => some (x != y) | _, _ => none
-  | .jult a b _ => match vc a, vc b with | some x, some y => some (x < y) | _, _ => none
-  | .juge a b _ => match vc a, vc b with | some x, some y => some (x ≥ y) | _, _ => none
+  | .jeq a b _ =>
+    if a == b then some true
+    else match vc a, vc b with | some x, some y => some (x == y) | _, _ => none
+  | .jne a b _ =>
+    if a == b then some false
+    else match vc a, vc b with | some x, some y => some (x != y) | _, _ => none
+  | .jult a b _ =>
+    if a == b then some false
+    else match vc a, vc b with | some x, some y => some (x < y) | _, _ => none
+  | .juge a b _ =>
+    if a == b then some true
+    else match vc a, vc b with | some x, some y => some (x ≥ y) | _, _ => none
   | .jeqI a imm _ => (vc a).map (· == imm)
   | .jneI a imm _ => (vc a).map (· != imm)
-  | .jtst a imm _ => (vc a).map fun x => (x &&& imm) != 0
-  | .jntst a imm _ => (vc a).map fun x => (x &&& imm) == 0
+  | .jtst a imm _ => if imm == 0 then some false else (vc a).map fun x => (x &&& imm) != 0
+  | .jntst a imm _ => if imm == 0 then some true else (vc a).map fun x => (x &&& imm) == 0
+  | .jsgt8 a _ => (vc a).map isSgt8
+  | .jslt8 a _ => (vc a).map isSlt8
   | _ => none
 
 /-- Clear all `pEq` entries equal to `dst` or targeting `dst`. -/
@@ -388,8 +451,8 @@ def stepMovIPrefixFast (pre : Array Instr) (ns' j fuel : Nat)
   | f + 1 =>
     match pre[j]? with
     | some (.movI dst imm) =>
+      let pe' := if pc.getD dst.toNat none == some imm then pe else peKill dst pe
       let pc' := (ensureOpt ns' pc).setIfInBounds dst.toNat (some imm)
-      let pe' := peKill dst pe
       let touched' := touched.setIfInBounds dst.toNat true
       stepMovIPrefixFast pre ns' (j + 1) f pc' pe' touched'
     | _ => (j, pc, pe, touched)
@@ -404,8 +467,8 @@ def stepMovIPrefix (pre : Array Instr) (j fuel : Nat)
   | f + 1 =>
     match pre[j]? with
     | some (.movI dst imm) =>
+      let pe' := if pc.getD dst.toNat none == some imm then pe else peKill dst pe
       let pc' := pc.setIfInBounds dst.toNat (some imm)
-      let pe' := peKill dst pe
       let touched' := touched.setIfInBounds dst.toNat true
       stepMovIPrefix pre (j + 1) f pc' pe' touched'
     | _ => (j, pc, pe, touched)
@@ -540,10 +603,17 @@ def nextOutPhys (fns : Array FnInfo) (pc : Array (Option UInt64)) (pe : Array (O
     (ins' : Instr) : Array (Option UInt64) × Array (Option Slot) :=
   match ins' with
   | .movI d0 imm =>
-    (pc.setIfInBounds d0.toNat (some imm), peKill d0 pe)
+    let pe' := if pc.getD d0.toNat none == some imm then pe else peKill d0 pe
+    (pc.setIfInBounds d0.toNat (some imm), pe')
   | .mov d0 a' | .zext d0 a' =>
-    let pc' := pc.setIfInBounds d0.toNat (pc.getD a'.toNat none)
-    let pe' := if d0 == a' then pe else (peKill d0 pe).setIfInBounds d0.toNat (some a')
+    let root := (pe.getD a'.toNat none).getD a'
+    let c? := match pc.getD a'.toNat none with
+      | some c => some c
+      | none => match pc.getD root.toNat none with
+        | some c => some c
+        | none => if d0 == root then pc.getD d0.toNat none else none
+    let pc' := pc.setIfInBounds d0.toNat c?
+    let pe' := if d0 == root then pe else (peKill d0 pe).setIfInBounds d0.toNat (some root)
     (pc', pe')
   | .call fnIdx _ retB =>
     match fns[fnIdx.toNat]? with
@@ -564,14 +634,21 @@ def nextOutPhysFast (fns : Array FnInfo) (ns' : Nat) (pc : Array (Option UInt64)
     (pe : Array (Option Slot)) (ins' : Instr) : Array (Option UInt64) × Array (Option Slot) :=
   match ins' with
   | .movI d0 imm =>
-    ((ensureOpt ns' pc).setIfInBounds d0.toNat (some imm), peKill d0 pe)
+    let pe' := if pc.getD d0.toNat none == some imm then pe else peKill d0 pe
+    ((ensureOpt ns' pc).setIfInBounds d0.toNat (some imm), pe')
   | .mov d0 a' | .zext d0 a' =>
-    let pc' := match pc.getD a'.toNat none with
+    let root := (pe.getD a'.toNat none).getD a'
+    let c? := match pc.getD a'.toNat none with
+      | some c => some c
+      | none => match pc.getD root.toNat none with
+        | some c => some c
+        | none => if d0 == root then pc.getD d0.toNat none else none
+    let pc' := match c? with
       | some c => (ensureOpt ns' pc).setIfInBounds d0.toNat (some c)
       | none => if pc.isEmpty then pc else pc.setIfInBounds d0.toNat none
     let pe' :=
-      if d0 == a' then pe
-      else (ensureOpt ns' (peKill d0 pe)).setIfInBounds d0.toNat (some a')
+      if d0 == root then pe
+      else (ensureOpt ns' (peKill d0 pe)).setIfInBounds d0.toNat (some root)
     (pc', pe')
   | .call fnIdx _ retB =>
     if pc.isEmpty && pe.isEmpty then (pc, pe)
@@ -1119,12 +1196,20 @@ def computeCopyPropCert (fns : Array FnInfo) (fn fn' : FnInfo) (slice pre : Arra
     let nextOPhys (pc0 : Array (Nat × UInt64)) (pe0 : Array (Nat × Slot)) (ins' : Instr) :
         Array (Nat × UInt64) × Array (Nat × Slot) :=
       match ins' with
-      | .movI d0 imm => (spSet pc0 d0.toNat imm, peKillSp d0 pe0)
+      | .movI d0 imm =>
+        let pe1 := if spGet pc0 d0.toNat == some imm then pe0 else peKillSp d0 pe0
+        (spSet pc0 d0.toNat imm, pe1)
       | .mov d0 a' | .zext d0 a' =>
-        let pc1 := match spGet pc0 a'.toNat with
+        let root := (spGet pe0 a'.toNat).getD a'
+        let c? := match spGet pc0 a'.toNat with
+          | some c => some c
+          | none => match spGet pc0 root.toNat with
+            | some c => some c
+            | none => if d0 == root then spGet pc0 d0.toNat else none
+        let pc1 := match c? with
           | some c => spSet pc0 d0.toNat c
           | none => spErase pc0 d0.toNat
-        let pe1 := if d0 == a' then pe0 else spSet (peKillSp d0 pe0) d0.toNat a'
+        let pe1 := if d0 == root then pe0 else spSet (peKillSp d0 pe0) d0.toNat root
         (pc1, pe1)
       | .call fnIdx _ retB =>
         match fns[fnIdx.toNat]? with
@@ -1200,8 +1285,8 @@ def computeCopyPropCert (fns : Array FnInfo) (fn fn' : FnInfo) (slice pre : Arra
                   while jc < pre.size do
                     match pre[jc]? with
                     | some (.movI dst imm) =>
+                      pec := if spGet pcc dst.toNat == some imm then pec else peKillSp dst pec
                       pcc := spSet pcc dst.toNat imm
-                      pec := peKillSp dst pec
                       jc := jc + 1
                     | _ => break
                   return (jc, pcc, pec)

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Std.Data.HashMap
+public import Std.Data.HashSet
 public import LeanQbe.T.Examples.Cec.Netlist.Syntax
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
 
@@ -215,6 +216,22 @@ def buildTraceDriverMap (m : NetlistModule) (lib : CellLib) :
           | some (.const _) => .error s!"flop `{inst.instName}` `.{qnP}` cannot be constant"
           | none => pure ()
         | none => pure ()
+    | some (.latch spec) =>
+      match ← findPortSignal? decls inst.conns spec.qPin 0 with
+      | some (.net qNb) =>
+        drvMap ← insertTraceDriver drvMap qNb (.nonClockGate inst.cellType inst.instName)
+      | some (.const _) =>
+        .error s!"latch `{inst.instName}` `.{spec.qPin}` cannot be constant"
+      | none => pure ()
+      match spec.qnPin with
+      | some qnP =>
+        match ← findPortSignal? decls inst.conns qnP 0 with
+        | some (.net qnNb) =>
+          drvMap ← insertTraceDriver drvMap qnNb (.nonClockGate inst.cellType inst.instName)
+        | some (.const _) =>
+          .error s!"latch `{inst.instName}` `.{qnP}` cannot be constant"
+        | none => pure ()
+      | none => pure ()
     | some (.blackbox spec) =>
       for p in spec.ports do
         if p.dir == .output then
@@ -272,9 +289,56 @@ def traceResetSignal (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
           traceResetSignal drvMap fuel (nb :: visited) src pol'
         | some _ => .ok { rootReset := .net nb, pol := pol }
 
+/-- `HashSet`-backed cycle-safe backward clock tracer (`O(depth)` per uncached net). -/
+def traceClockSignalFast (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
+    (visited : Std.HashSet NetBit) (sig : Signal) (pol : ClockPolarity)
+    (enables : List EnableCond) : Except String ClockOrigin :=
+  match fuel with
+  | 0 => .error "clock trace fuel exhausted (potential combinational clock loop)"
+  | fuel + 1 =>
+    match sig with
+    | .const b => .ok { rootClock := .const b, polarity := pol, enables := enables }
+    | .net nb =>
+      if visited.contains nb then
+        .error s!"combinational clock loop detected at `{nb.name}[{nb.bit}]`"
+      else
+        match drvMap.get? nb with
+        | none => .ok { rootClock := .net nb, polarity := pol, enables := enables }
+        | some (.buf src inv) =>
+          let pol' := if inv then pol.flip else pol
+          traceClockSignalFast drvMap fuel (visited.insert nb) src pol' enables
+        | some (.icg instName clkSrc enSrc enPol teSrc? _edgePol) =>
+          let cond : EnableCond :=
+            { enSig := enSrc, enPol := enPol, teSig? := teSrc?, icgInst := some instName }
+          traceClockSignalFast drvMap fuel (visited.insert nb) clkSrc pol (cond :: enables)
+        | some (.flopQ instName) =>
+          .error s!"clock path driven by flop `{instName}` at `{nb.name}[{nb.bit}]`"
+        | some (.nonClockGate cellTy instName) =>
+          .error s!"non-clock gate `{cellTy}` (`{instName}`) on clock path at `{nb.name}[{nb.bit}]`"
+
+/-- `HashSet`-backed cycle-safe backward reset/set/scan-enable tracer (`O(depth)`). -/
+def traceResetSignalFast (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
+    (visited : Std.HashSet NetBit) (sig : Signal) (pol : ActivePol) :
+    Except String ResetOrigin :=
+  match fuel with
+  | 0 => .error "reset trace fuel exhausted (potential combinational reset loop)"
+  | fuel + 1 =>
+    match sig with
+    | .const b => .ok { rootReset := .const b, pol := pol }
+    | .net nb =>
+      if visited.contains nb then
+        .error s!"combinational reset loop detected at `{nb.name}[{nb.bit}]`"
+      else
+        match drvMap.get? nb with
+        | none => .ok { rootReset := .net nb, pol := pol }
+        | some (.buf src inv) =>
+          let pol' := if inv then pol.flip else pol
+          traceResetSignalFast drvMap fuel (visited.insert nb) src pol'
+        | some _ => .ok { rootReset := .net nb, pol := pol }
+
 /-! ## 3. Traced Flop Records & Async-vs-Sync Reset Diagnostics -/
 
-/-- Resolved clock, enable, and reset attributes for a single 1-bit flip-flop lane. -/
+/-- Resolved clock, enable, reset, preset, and scan attributes for a single 1-bit flop lane. -/
 structure TracedFlop where
   instName : String
   cellType : String
@@ -287,6 +351,9 @@ structure TracedFlop where
   dSig : Signal
   qBit : NetBit
   qnBit : Option NetBit
+  presetKind : ResetKind := .none
+  presetNet : Option (Signal × ActivePol × Bool) := none
+  scanNet : Option (Signal × ActivePol × Signal) := none
   deriving DecidableEq, Repr, Inhabited
 
 /-- Summary report of all traced flip-flops in a structural Verilog module. -/
@@ -307,13 +374,45 @@ structure FlopKindMismatch where
   reason : String
   deriving DecidableEq, Repr, Inhabited
 
+def traceClockCached (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
+    (cache : Std.HashMap NetBit ClockOrigin) (sig : Signal) (pol : ClockPolarity) :
+    Except String (ClockOrigin × Std.HashMap NetBit ClockOrigin) :=
+  match sig with
+  | .const b => .ok ({ rootClock := .const b, polarity := pol, enables := [] }, cache)
+  | .net nb =>
+    match cache.get? nb with
+    | some orig =>
+      let pol' := match pol with | .posedge => orig.polarity | .negedge => orig.polarity.flip
+      .ok ({ orig with polarity := pol' }, cache)
+    | none => do
+      let orig ← traceClockSignalFast drvMap fuel {} (.net nb) .posedge []
+      let pol' := match pol with | .posedge => orig.polarity | .negedge => orig.polarity.flip
+      .ok ({ orig with polarity := pol' }, cache.insert nb orig)
+
+def traceResetCached (drvMap : Std.HashMap NetBit TraceDriver) (fuel : Nat)
+    (cache : Std.HashMap NetBit ResetOrigin) (sig : Signal) (pol : ActivePol) :
+    Except String (ResetOrigin × Std.HashMap NetBit ResetOrigin) :=
+  match sig with
+  | .const b => .ok ({ rootReset := .const b, pol := pol }, cache)
+  | .net nb =>
+    match cache.get? nb with
+    | some orig =>
+      let pol' := match pol with | .high => orig.pol | .low => orig.pol.flip
+      .ok ({ orig with pol := pol' }, cache)
+    | none => do
+      let orig ← traceResetSignalFast drvMap fuel {} (.net nb) .high
+      let pol' := match pol with | .high => orig.pol | .low => orig.pol.flip
+      .ok ({ orig with pol := pol' }, cache.insert nb orig)
+
 /-- Trace all flip-flop lanes in `m` under cell library `lib`. -/
 def traceModuleClocks (m : NetlistModule) (lib : CellLib) :
     Except String ClockTraceReport := do
   let decls := buildDeclTable m
   let drvMap ← buildTraceDriverMap m lib
   let fuel := drvMap.size + 2
-  let mut traced : List TracedFlop := []
+  let mut clkCache : Std.HashMap NetBit ClockOrigin := {}
+  let mut rstCache : Std.HashMap NetBit ResetOrigin := {}
+  let mut traced : Array TracedFlop := #[]
   let mut nAsync := 0
   let mut nSync := 0
   let mut nNone := 0
@@ -322,15 +421,12 @@ def traceModuleClocks (m : NetlistModule) (lib : CellLib) :
     | none => .error s!"unknown cell type `{inst.cellType}` on instance `{inst.instName}`"
     | some (.dff spec) =>
       let clkSig ← requirePortSignal decls inst.instName inst.conns spec.clkPin
-      let clkOrig ← traceClockSignal drvMap fuel [] clkSig spec.clkPol []
+      let (clkOrig, clkCache') ← traceClockCached drvMap fuel clkCache clkSig spec.clkPol
+      clkCache := clkCache'
       let mut laneIdx := 0
+      let mut prevQBit : Option NetBit := none
       for lane in spec.lanes do
         let dSig ← requirePortSignal decls inst.instName inst.conns lane.dPin lane.dBit
-        let qSig ← requirePortSignal decls inst.instName inst.conns lane.qPin lane.qBit
-        let qBit ←
-          match qSig with
-          | .net nb => .ok nb
-          | .const _ => .error s!"flop `{inst.instName}` `.{lane.qPin}` cannot be constant"
         let qnBit ←
           match lane.qnPin with
           | none => .ok none
@@ -340,6 +436,11 @@ def traceModuleClocks (m : NetlistModule) (lib : CellLib) :
             | some (.net nb) => .ok (some nb)
             | some (.const _) =>
               .error s!"flop `{inst.instName}` `.{qnP}` cannot be constant"
+        let qBit ←
+          match ← findPortSignal? decls inst.conns lane.qPin lane.qBit with
+          | some (.net nb) => .ok nb
+          | some (.const _) => .error s!"flop `{inst.instName}` `.{lane.qPin}` cannot be constant"
+          | none => .ok { name := s!"__flop_q_{inst.instName}_{laneIdx}", bit := 0 }
         let ownEn : List EnableCond ←
           match lane.en with
           | none => .ok []
@@ -353,8 +454,37 @@ def traceModuleClocks (m : NetlistModule) (lib : CellLib) :
             .error s!"flop cell `{inst.cellType}` specifies reset kind without pin"
           | _, some rPin =>
             let rSig ← requirePortSignal decls inst.instName inst.conns rPin
-            let rOrig ← traceResetSignal drvMap fuel [] rSig lane.rst.pol
+            let (rOrig, rc') ← traceResetCached drvMap fuel rstCache rSig lane.rst.pol
+            rstCache := rc'
             .ok (some (rOrig.rootReset, rOrig.pol, lane.rst.resetVal))
+        let presetNet? ←
+          match lane.preset.kind, lane.preset.pin with
+          | .none, _ => .ok none
+          | _, none =>
+            .error s!"flop cell `{inst.cellType}` specifies preset kind without pin"
+          | _, some pPin =>
+            let pSig ← requirePortSignal decls inst.instName inst.conns pPin
+            let (pOrig, rc') ← traceResetCached drvMap fuel rstCache pSig lane.preset.pol
+            rstCache := rc'
+            .ok (some (pOrig.rootReset, pOrig.pol, lane.preset.resetVal))
+        let scanNet? ←
+          match lane.scan with
+          | none => .ok none
+          | some sc =>
+            let seSig ← requirePortSignal decls inst.instName inst.conns sc.sePin
+            let (seOrig, rc') ← traceResetCached drvMap fuel rstCache seSig sc.sePol
+            rstCache := rc'
+            let siSig : Signal ←
+              if sc.siPrevLane then
+                match prevQBit with
+                | some pq => .ok (.net pq)
+                | none =>
+                  .error s!"flop `{inst.instName}` lane {laneIdx}: siPrevLane has no prior lane"
+              else
+                match ← findPortSignal? decls inst.conns sc.siPin sc.siBit with
+                | some s => .ok s
+                | none => .ok (.const false)
+            .ok (some (seOrig.rootReset, seOrig.pol, siSig))
         match lane.rst.kind with
         | .async => nAsync := nAsync + 1
         | .sync => nSync := nSync + 1
@@ -370,13 +500,17 @@ def traceModuleClocks (m : NetlistModule) (lib : CellLib) :
           , resetNet := resetNet?
           , dSig := dSig
           , qBit := qBit
-          , qnBit := qnBit }
-        traced := traced ++ [tf]
+          , qnBit := qnBit
+          , presetKind := lane.preset.kind
+          , presetNet := presetNet?
+          , scanNet := scanNet? }
+        traced := traced.push tf
+        prevQBit := some qBit
         laneIdx := laneIdx + 1
     | some _ => pure ()
   .ok
     { moduleName := m.name
-    , flops := traced
+    , flops := traced.toList
     , asyncResetCount := nAsync
     , syncResetCount := nSync
     , noResetCount := nNone }

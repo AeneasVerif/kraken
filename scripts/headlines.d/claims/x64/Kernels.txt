@@ -1,0 +1,17 @@
+# Headline claims for LeanQbe.Claims.X64.Kernels
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.rfcInnerBlock_def
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.rfcChaCha20Core_def
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.p25519_def
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.limbsVal_nil
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.limbsVal_cons
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.uf_def
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.merge_def
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.chacha20Block_x64_correct
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.rfc8439_vector_x64_nonvacuous
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.mul4x4_x64_correct
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.addMod25519_x64_correct
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.subMod25519_x64_correct
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.mul4x4_x64_nonvacuous
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.find_x64_correct
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.union_x64_correct
+LeanQbe.Claims.X64.Kernels LeanQbe.Claims.X64.Kernels.unionInline_x64_correct

@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Amd64.TargLemmas
@@ -11,9 +11,8 @@ import LeanQbe.T.SimplifyGroupPlan
 import LeanQbe.T.Opt
 import LeanQbe.T.Spill
 import LeanQbe.T.MainHints
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.PrintATTAlign
@@ -198,13 +197,13 @@ inline_mod! p0Mod p0SrcMod {} (compile := false)
 
 /-! ## Dual-Mode `(flat := false)` vs `(flat := true)` Parity -/
 
-compile_linked_chunks! p0X64Leg x64Target x64Layout x64LegalTarget x64LabelClean
-  p0Mod 32 (ext := [(⟨"p0_ext", [i64, i64], [i64]⟩, 0)]) (exits := ["p0_ext_exit"])
-  (flat := false)
+linked_seg_cert! p0X64Leg x64Target x64Layout x64LegalTarget x64LabelClean
+  (p0SrcMod.optInlinePolicy {}) (hints := live)
+  (ext := [(⟨"p0_ext", [i64, i64], [i64]⟩, 0)]) (exits := ["p0_ext_exit"]) (chunkSize := 32)
 
-compile_linked_chunks! p0X64Flat x64Target x64Layout x64LegalTarget x64LabelClean
-  p0Mod 32 (ext := [(⟨"p0_ext", [i64, i64], [i64]⟩, 0)]) (exits := ["p0_ext_exit"])
-  (flat := true)
+linked_seg_cert! p0X64Flat x64Target x64Layout x64LegalTarget x64LabelClean
+  p0Mod (hints := live) (ext := [(⟨"p0_ext", [i64, i64], [i64]⟩, 0)])
+  (exits := ["p0_ext_exit"]) (chunkSize := 32)
 
 theorem p0_x64_code_eq : p0X64Leg.code = p0X64Flat.code := rfl
 
@@ -226,12 +225,6 @@ private meta def isXorlZero (ln : String) : Bool :=
     | [r1, r2] => r1 == r2
     | _ => false
 
-private meta def hasAnyGroup {rs : List Ty} : TFlat rs → Bool
-  | .group .. => true
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => hasAnyGroup k
-  | .jnz _ t e => hasAnyGroup t || hasAnyGroup e
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
-
 -- Rank 1: `fnSpillCmpOneArm` spills and folds directly into `cmp`/`add`/`xor ...(%rsp)`
 #guard
   let h := Fn.computeHints x64Target.toIsa x64LegalTarget fnSpillCmpOneArm
@@ -249,7 +242,7 @@ private meta def hasAnyGroup {rs : List Ty} : TFlat rs → Bool
 #guard
   let tf := reifyFunc fnBigSplice.body
   let tf' := reifyFunc (Func.simplifyGroupPlan fnBigSplice.body)
-  hasSimpGroup false tf && !hasAnyGroup tf'
+  hasSimpGroup tf && !hasAnyGroup tf'
 
 -- Rank 3: `fnZeroShuffle` emits `xorl` (`>= 4`) across `.call`/`.jump`/`.ret` and ZERO `mov $0, %r`
 #guard

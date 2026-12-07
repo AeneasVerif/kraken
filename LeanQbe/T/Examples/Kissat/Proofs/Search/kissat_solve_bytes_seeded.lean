@@ -15,9 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SeededStages
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -34,9 +32,16 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.C0HeadStep
+open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+
+local macro "step_lets" : tactic =>
+  `(tactic| (
+    repeat (first | rw [wp_let_cmp_eq] | rw [wp_let_add_eq] |
+      rw [wp_let_sub_eq] | rw [wp_let_and_eq] | rw [wp_ret])
+    try simp only [i64, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
+      cast_eq, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool, Arg.val, vals]))
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -100,33 +105,33 @@ public theorem kissat_solve_bytes_seeded_dual_wp_framed (Γ : Env)
   have hc_lt : cnfBytes.length < 2 ^ 64 := by omega
   have hpad_lt : alignPad work_ptr < 8 := alignPad_lt8 work_ptr
   unfold Func.wp kissat_solve_bytes_seeded_body
-  c0_hstraight
-  refine wp_jnz_iff (fuel = 0#64) (by simp [Arg.val, beq_iff_eq]) ?_ ?_
+  step_lets
+  refine wp_jnz_iff (fuel = 0#64) (by dsimp only [Arg.val]; erw [decide_eq_true_eq]; rfl) ?_ ?_
   · intro hfl0
-    c0_hstraight
+    step_lets
     exact hret0 (fun ⟨_, _, _, _, _, hf, _⟩ => by rw [hfl0] at hf; simp at hf)
   intro _
-  c0_hstraight
-  refine wp_jnz_iff (cnf_ptr = 0#64) (by simp [Arg.val, beq_iff_eq]) ?_ ?_
+  step_lets
+  refine wp_jnz_iff (cnf_ptr = 0#64) (by dsimp only [Arg.val]; erw [decide_eq_true_eq]; rfl) ?_ ?_
   · intro hc0
-    c0_hstraight
+    step_lets
     exact hret0 (fun ⟨_, _, _, hc, _⟩ => hc hc0)
   intro _
-  c0_hstraight
-  refine wp_jnz_iff (work_ptr = 0#64) (by simp [Arg.val, beq_iff_eq]) ?_ ?_
+  step_lets
+  refine wp_jnz_iff (work_ptr = 0#64) (by dsimp only [Arg.val]; erw [decide_eq_true_eq]; rfl) ?_ ?_
   · intro hw0
-    c0_hstraight
+    step_lets
     exact hret0 (fun ⟨_, _, _, _, hw, _⟩ => hw hw0)
   intro _
-  c0_hstraight
+  step_lets
   refine wp_jnz_false ?_ ?_
   · exact bv64_ugt_sub_allOnes_false cnf_ptr (BitVec.ofNat 64 cnfBytes.length)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc_lt]; exact hfit_cnf)
-  c0_hstraight
+  step_lets
   refine wp_jnz_false ?_ ?_
   · exact bv64_ugt_sub_allOnes_false work_ptr (BitVec.ofNat 64 wlen)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]; exact hfit_w)
-  c0_hstraight
+  step_lets
   refine wp_jnz_iff (wlen < alignPad work_ptr + 3456) ?_ ?_ ?_
   · dsimp only [Arg.val]
     rw [align_pad_bv_eq work_ptr]
@@ -136,7 +141,7 @@ public theorem kissat_solve_bytes_seeded_dual_wp_framed (Γ : Env)
       Nat.mod_eq_of_lt (by omega : alignPad work_ptr < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : 3456 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
   · intro hlt
-    c0_hstraight
+    step_lets
     exact hret0 (fun ⟨mv, _, _, _, _, _, hneed, _⟩ => by
       have hfx := fullFixedBytes_ge_1472 mv
       have hext : fullM6ExtBytes = 2304 := rfl
@@ -144,7 +149,7 @@ public theorem kissat_solve_bytes_seeded_dual_wp_framed (Γ : Env)
   intro hge
   have hm6 : m6HdrTotalBytes = 3456 := rfl
   have hfit_w' : alignPad work_ptr ≤ wlen := by omega
-  c0_hstraight
+  step_lets
   rw [align_pad_bv_eq work_ptr]
   let work_base := work_ptr + BitVec.ofNat 64 (alignPad work_ptr)
   let avail := BitVec.ofNat 64 wlen - BitVec.ofNat 64 (alignPad work_ptr)
@@ -171,13 +176,15 @@ public theorem kissat_solve_bytes_seeded_dual_wp_framed (Γ : Env)
     rw [hsp, ← hav_eq] at hm0
     dsimp only [work_base]
     framecalc using hm0
-  c0_hcall hInit
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply hInit
   refine ⟨cnfBytes, region work_ptr (alignPad work_ptr) ⋆ R,
     rfl, hfit_cnf, hwb_fit, hm_split, ?_, ?_⟩
   · intro m' hm' hfail
-    c0_hstraight
+    step_lets
     refine wp_jnz_true rfl ?_
-    c0_hstraight
+    step_lets
     have hm_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' := by
       have hr1 : ((region work_ptr (alignPad work_ptr) ⋆ region work_base avail.toNat) ⋆
           (bytes cnf_ptr cnfBytes ⋆ R)) m' := by

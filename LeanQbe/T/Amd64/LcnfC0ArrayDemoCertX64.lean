@@ -9,6 +9,8 @@ public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Amd64.Examples.BenchWindow
 public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemoProof
 public import LeanQbe.T.LeanLCNF.LcnfC0DemoCertCommon
+public import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
@@ -22,7 +24,13 @@ meta import LeanQbe.T.MainHints
 Acyclically compiles `arrayDemoProgMod` (`ArrayDemo.{arrayPushSetGet, baPushSetGet, baCowSetGet}`,
 `3` fns) via `linked_seg_cert! ... (hints := live)`, appends onto `rtC0CoreCert` (`80` pure-C0
 runtime fns, `0` externs, `0` C runtime) via `LcnfC0LinkKit.linkRtC0Cert` (`83` fns total,
-`maxBound = 2048`), and delegates the concrete `64 KiB` slab runs to `LcnfC0ArrayDemoProof`.
+`maxBound = 2048`), bridges `arrayDemoLinkedMod_moduleOk` to `x64Target.Defined` + `FnSpec`,
+and proves closed concrete SysV x86-64 `Eventually` execution witnesses (`0` `import all`):
+
+1. `arrayDemoX64_arrayPushSetGet_run`: `(10, 20, 42) → boxNat 62 = 125#64` in `%rax` (`0` leaks).
+2. `arrayDemoX64_baPushSetGet_run`: `(4, 10, 20, 42) → 62#8` in `%al` (`0` leaks).
+3. `arrayDemoX64_baCowSetGet_shared_run`: shared `rc = 2` `ByteArray` `[10, 20]` updated with
+   `42#8` → returns `62#8` in `%al` **and** preserves the original `[10, 20]` object with `rc = 1`.
 -/
 
 set_option autoImplicit false

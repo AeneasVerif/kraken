@@ -7,8 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_count_binaries
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -27,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -92,104 +91,110 @@ public theorem kissat_congruence_count_binaries_wp (Γ : Env) :
           change (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat
           rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq]; omega
         rw [Blocks.get_here]; dsimp only
-        c0_hsplit
-        · have hi_lt : i.toNat < 2 * h.cur_vars.toNat := by
-            rw [← hm_eq]; exact ‹i.toNat < (h.cur_vars <<< OfNat.ofNat 1).toNat›
-          sym =>
-            fsteps
-            · ftactic => bv_omega
-            · ftactic =>
-                rename_i _ pk hpk _ hm'
-                subst pk
-                exact ⟨ws1.set i.toNat 0#32, by bv_omega, by simp [hws1l], by
-                  simpa only [CbMem, sep_assoc] using hm'⟩
-        · clear hc
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                refine wp_loop_inv (ts := [i64])
-                  (fun (l, ()) ml => ∃ ws1_l : List (BitVec 32),
-                    l.toNat ≤ 2 * h.cur_vars.toNat ∧ ws1_l.length = 2 * h.max_vars.toNat ∧
-                    CbMem hp h vs ws1_l R ml)
-                  (fun (l, ()) _ => 2 * h.cur_vars.toNat - l.toNat)
-                  (fun Jl hJl => by
-                    sym =>
-                      fsteps
-                      ftactic => exact ⟨ws1, Nat.zero_le _, hws1l, hmi⟩)
-                  (fun Jl (l, ()) ml ⟨ws1_l, hl_le, hws1ll, hml⟩ ihl => ?_)
-                rw [Blocks.get_here]; dsimp only
-                c0_hsplit
-                · have hl_lt : l.toNat < 2 * h.cur_vars.toNat := by
-                    rw [← hm_eq]; exact ‹l.toNat < (h.cur_vars <<< OfNat.ofNat 1).toNat›
-                  have hwbd_l := hwbd l.toNat hl_lt
-                  let offNat := vs.watch_vec[2 * l.toNat].toNat
-                  let wszNat := vs.watch_vec[2 * l.toNat + 1].toNat
-                  have hoff_eq : offNat = watchOff vs.watch_vec l.toNat := by
-                    dsimp only [offNat]; unfold watchOff
-                    rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-                  have hwsz_eq : wszNat = watchSize vs.watch_vec l.toNat := by
-                    dsimp only [wszNat]; unfold watchSize
-                    rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-                  have hoff_bd : offNat + wszNat ≤ h.wcap.toNat := by
-                    rw [hoff_eq, hwsz_eq]; exact hwbd_l
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        refine wp_loop_inv (ts := [i64, i32])
-                          (fun (p, _cnt, ()) mp =>
-                            offNat ≤ p.toNat ∧ p.toNat ≤ offNat + wszNat + 1 ∧
-                            CbMem hp h vs ws1_l R mp)
-                          (fun (p, _cnt, ()) _ => offNat + wszNat + 1 - p.toNat)
-                          (fun Jp hJp => by
-                            sym =>
-                              fsteps
-                              ftactic =>
-                                refine ⟨?_, ?_, hml⟩
-                                · change offNat ≤
-                                    (BitVec.setWidth 64 vs.watch_vec[2 * l.toNat]).toNat
-                                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by
-                                    exact Nat.lt_of_lt_of_le (vs.watch_vec[2 * l.toNat]).isLt
-                                      (by decide))]
-                                  exact Nat.le_refl _
-                                · change (BitVec.setWidth 64 vs.watch_vec[2 * l.toNat]).toNat ≤ _
-                                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by
-                                    exact Nat.lt_of_lt_of_le (vs.watch_vec[2 * l.toNat]).isLt
-                                      (by decide))]
-                                  omega)
-                          (fun Jp (p, cnt, ()) mp ⟨hp_lo, hp_hi, hmp⟩ ihp => ?_)
-                        rw [Blocks.get_here]; dsimp only
+        sym =>
+          fstep; fstep
+          · ftactic =>
+              have hi_lt : i.toNat < 2 * h.cur_vars.toNat := by wnf_omega
+              sym =>
+                fsteps
+                · ftactic => bv_omega
+                · ftactic =>
+                    rename_i _ pk hpk _ hm'
+                    subst pk
+                    exact ⟨ws1.set i.toNat 0#32, by bv_omega, by simp [hws1l], by
+                      simpa only [CbMem, sep_assoc] using hm'⟩
+          · ftactic =>
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    refine wp_loop_inv (ts := [i64])
+                      (fun (l, ()) ml => ∃ ws1_l : List (BitVec 32),
+                        l.toNat ≤ 2 * h.cur_vars.toNat ∧ ws1_l.length = 2 * h.max_vars.toNat ∧
+                        CbMem hp h vs ws1_l R ml)
+                      (fun (l, ()) _ => 2 * h.cur_vars.toNat - l.toNat)
+                      (fun Jl hJl => by
                         sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              have hp_lt : p.toNat < offNat + wszNat := by assumption
-                              refine wp_join_group (ts := [i64, i32])
-                                (fun (p', _cnt', ()) mp' => mp' = mp ∧
-                                  p.toNat < p'.toNat ∧ p'.toNat ≤ offNat + wszNat + 1)
-                                (fun _ ⟨p', cnt', ⟨⟩⟩ mp' ⟨rfl, hp_gt, hp2⟩ => by
-                                  sym =>
-                                    fsteps
-                                    · ftactic => omega
-                                    · ftactic => exact ⟨by omega, hp2, hmp⟩)
-                                (fun Jw hJw => by
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic => exact ⟨rfl, by bv_omega, by bv_omega⟩
-                                    · ftactic => exact ⟨rfl, by bv_omega, by bv_omega⟩)
-                          · ftactic =>
-                              have hlx : (l ^^^ 1#64).toNat < 2 * h.cur_vars.toNat := by
-                                rw [BitVec.toNat_xor, show (1#64 : BitVec 64).toNat = 1 from rfl]
-                                change litNeg l.toNat < 2 * h.cur_vars.toNat
-                                rw [litNeg_eq]; split <;> omega
-                              sym =>
-                                fsteps
-                                · ftactic => bv_omega
-                                · ftactic =>
-                                    rename_i _ pk hpk _ hm'
-                                    subst pk
-                                    exact ⟨ws1_l.set (l ^^^ 1#64).toNat cnt, by bv_omega,
-                                      by simp [hws1ll], by simpa only [CbMem, sep_assoc] using hm'⟩
-                · sym =>
-                    fsteps
-                    ftactic => exact hQ ws1_l ml hws1ll (cbMem_to_arrSet hml)
+                          fsteps
+                          ftactic => exact ⟨ws1, Nat.zero_le _, hws1l, hmi⟩)
+                      (fun Jl (l, ()) ml ⟨ws1_l, hl_le, hws1ll, hml⟩ ihl => ?_)
+                    rw [Blocks.get_here]; dsimp only
+                    sym =>
+                      fstep; fstep
+                      · ftactic =>
+                          have hl_lt : l.toNat < 2 * h.cur_vars.toNat := by wnf_omega
+                          have hwbd_l := hwbd l.toNat hl_lt
+                          let offNat := vs.watch_vec[2 * l.toNat].toNat
+                          let wszNat := vs.watch_vec[2 * l.toNat + 1].toNat
+                          have hoff_eq : offNat = watchOff vs.watch_vec l.toNat := by
+                            dsimp only [offNat]; unfold watchOff
+                            rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                          have hwsz_eq : wszNat = watchSize vs.watch_vec l.toNat := by
+                            dsimp only [wszNat]; unfold watchSize
+                            rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                          have hoff_bd : offNat + wszNat ≤ h.wcap.toNat := by
+                            rw [hoff_eq, hwsz_eq]; exact hwbd_l
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                refine wp_loop_inv (ts := [i64, i32])
+                                  (fun (p, _cnt, ()) mp =>
+                                    offNat ≤ p.toNat ∧ p.toNat ≤ offNat + wszNat + 1 ∧
+                                    CbMem hp h vs ws1_l R mp)
+                                  (fun (p, _cnt, ()) _ => offNat + wszNat + 1 - p.toNat)
+                                  (fun Jp hJp => by
+                                    sym =>
+                                      fsteps
+                                      ftactic =>
+                                        refine ⟨?_, ?_, hml⟩
+                                        · change offNat ≤
+                                            (BitVec.setWidth 64 vs.watch_vec[2 * l.toNat]).toNat
+                                          rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by
+                                            exact Nat.lt_of_lt_of_le
+                                              (vs.watch_vec[2 * l.toNat]).isLt (by decide))]
+                                          exact Nat.le_refl _
+                                        · change (BitVec.setWidth 64
+                                              vs.watch_vec[2 * l.toNat]).toNat ≤ _
+                                          rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by
+                                            exact Nat.lt_of_lt_of_le
+                                              (vs.watch_vec[2 * l.toNat]).isLt (by decide))]
+                                          omega)
+                                  (fun Jp (p, cnt, ()) mp ⟨hp_lo, hp_hi, hmp⟩ ihp => ?_)
+                                rw [Blocks.get_here]; dsimp only
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic =>
+                                      have hp_lt : p.toNat < offNat + wszNat := by assumption
+                                      refine wp_join_group (ts := [i64, i32])
+                                        (fun (p', _cnt', ()) mp' => mp' = mp ∧
+                                          p.toNat < p'.toNat ∧ p'.toNat ≤ offNat + wszNat + 1)
+                                        (fun _ ⟨p', cnt', ⟨⟩⟩ mp' ⟨rfl, hp_gt, hp2⟩ => by
+                                          sym =>
+                                            fsteps
+                                            · ftactic => omega
+                                            · ftactic => exact ⟨by omega, hp2, hmp⟩)
+                                        (fun Jw hJw => by
+                                          sym =>
+                                            fsteps_nogrp
+                                            · ftactic => exact ⟨rfl, by bv_omega, by bv_omega⟩
+                                            · ftactic => exact ⟨rfl, by bv_omega, by bv_omega⟩)
+                                  · ftactic =>
+                                      have hlx : (l ^^^ 1#64).toNat < 2 * h.cur_vars.toNat := by
+                                        rw [BitVec.toNat_xor,
+                                          show (1#64 : BitVec 64).toNat = 1 from rfl]
+                                        change litNeg l.toNat < 2 * h.cur_vars.toNat
+                                        rw [litNeg_eq]; split <;> omega
+                                      sym =>
+                                        fsteps
+                                        · ftactic => bv_omega
+                                        · ftactic =>
+                                            rename_i _ pk hpk _ hm'
+                                            subst pk
+                                            exact ⟨ws1_l.set (l ^^^ 1#64).toNat cnt, by bv_omega,
+                                              by simp [hws1ll],
+                                              by simpa only [CbMem, sep_assoc] using hm'⟩
+                      · ftactic =>
+                          sym =>
+                            fsteps
+                            ftactic => exact hQ ws1_l ml hws1ll (cbMem_to_arrSet hml)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

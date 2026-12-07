@@ -11,10 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Examples.Kissat.Src.Reduce
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.InvHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.CallHelpers
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -33,7 +30,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -326,7 +323,9 @@ public theorem kissat_reduce_purge_wp (Γ : Env)
                             sym =>
                               fsteps_nogrp
                               ftactic =>
-                                c0_hcall hNext
+                                refine wp_call_of_spec _ _ ?_
+                                dsimp only [LeanQbe.T.vals, Arg.val]
+                                apply hNext
                                 refine ⟨hL2, vsL2.arena,
                                   array64 (hp - 2304#64) ext2 ⋆
                                     ArrSet hL2 (reducePurgeArrays.erase .arena) vsL2 ⋆ R,
@@ -452,7 +451,9 @@ public theorem kissat_reduce_purge_wp (Γ : Env)
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      c0_hcall hNext
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [LeanQbe.T.vals, Arg.val]
+                      apply hNext
                       refine ⟨hL, vsL.arena,
                         array64 (hp - 2304#64) ext2 ⋆
                           ArrSet hL (reducePurgeArrays.erase .arena) vsL ⋆ R,

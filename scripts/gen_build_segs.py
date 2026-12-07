@@ -42,7 +42,11 @@ DEFAULT_KISSAT_TAIL_SEGS: tuple[str, ...] = (
     "Forward",
     "Definition",
 )
-DEFAULT_KISSAT_MAX_SEG_NODES = 2300
+LEGACY_KISSAT_MAX_SEG_NODES = 2300
+DEFAULT_KISSAT_SPLIT_SEGS: tuple[str, ...] = ()
+# Calibrated against live `module_times.tsv` (~140-293 s/kN) so every residual
+# multi-function Kissat `seg_cert!` stays <= ~120s.
+DEFAULT_KISSAT_MAX_SEG_NODES = 650
 DEFAULT_MAX_BOUND = 2048
 DEFAULT_MAX_DIRS = 600
 
@@ -262,6 +266,7 @@ def _resolve_split_budget(
     max_seg_nodes: int | None,
     seg_target_nodes: int,
     split_segs: tuple[str, ...] | None,
+    legacy_tail_only: bool = False,
     seg_thr_map: dict[str, int],
 ) -> tuple[int, int, tuple[str, ...]]:
     """Validate overrides and resolve `(max_seg_nodes, seg_target_nodes, active_split_segs)`."""
@@ -272,25 +277,27 @@ def _resolve_split_budget(
         raise ValueError(
             f"--seg-heavy-threshold references unknown segment(s): {', '.join(unknown_thr)}"
         )
-    if max_seg_nodes is not None:
-        if max_seg_nodes < 0:
-            raise ValueError(f"--max-seg-nodes must be >= 0, got {max_seg_nodes}")
-        eff_max = max_seg_nodes
-        eff_split = () if split_segs is None else split_segs
-    elif has_profile and base_ns == DEFAULT_KISSAT_BASE_NS:
-        eff_max = DEFAULT_KISSAT_MAX_SEG_NODES
-        eff_split = DEFAULT_KISSAT_TAIL_SEGS if split_segs is None else split_segs
-    else:
-        eff_max = 0
-        eff_split = () if split_segs is None else split_segs
-
+    if legacy_tail_only and split_segs is not None:
+        raise ValueError("--legacy-tail-only cannot be combined with --split-segs")
     if split_segs:
         unknown = [s for s in split_segs if s not in seg_names]
         if unknown:
             raise ValueError(f"--split-segs references unknown segment(s): {', '.join(unknown)}")
 
+    default_split = DEFAULT_KISSAT_TAIL_SEGS if legacy_tail_only else DEFAULT_KISSAT_SPLIT_SEGS
+    active_split = default_split if split_segs is None else split_segs
+
+    if max_seg_nodes is not None:
+        if max_seg_nodes < 0:
+            raise ValueError(f"--max-seg-nodes must be >= 0, got {max_seg_nodes}")
+        eff_max = max_seg_nodes
+    elif has_profile and base_ns == DEFAULT_KISSAT_BASE_NS:
+        eff_max = LEGACY_KISSAT_MAX_SEG_NODES if legacy_tail_only else DEFAULT_KISSAT_MAX_SEG_NODES
+    else:
+        eff_max = 0
+
     eff_target = seg_target_nodes if 0 < seg_target_nodes < eff_max else eff_max
-    return eff_max, eff_target, eff_split
+    return eff_max, eff_target, active_split
 
 
 def select_heavy_fns(
@@ -351,6 +358,7 @@ def load_manifest(
     max_seg_nodes: int | None = None,
     seg_target_nodes: int = 0,
     split_segs: tuple[str, ...] | None = None,
+    legacy_tail_only: bool = False,
     seg_heavy_thresholds: dict[str, int] | None = None,
 ) -> BuildManifest:
     """Build a validated `BuildManifest` from `--manifest` JSON or `Src/Full.lean`."""
@@ -377,6 +385,7 @@ def load_manifest(
             max_seg_nodes=max_seg_nodes,
             seg_target_nodes=seg_target_nodes,
             split_segs=split_segs,
+            legacy_tail_only=legacy_tail_only,
             seg_thr_map=seg_thr_map,
         )
         seen_names: list[str] = []
@@ -444,6 +453,7 @@ def load_manifest(
         max_seg_nodes=max_seg_nodes,
         seg_target_nodes=seg_target_nodes,
         split_segs=split_segs,
+        legacy_tail_only=legacy_tail_only,
         seg_thr_map=seg_thr_map,
     )
     src_pkg = src_full_mod.rsplit(".", 1)[0]
@@ -1143,9 +1153,9 @@ def render_arch_seg(mf: BuildManifest, arch: ArchInfo, seg: SegSpec) -> str:
         "module",
         "",
         "public import LeanQbe.T.MainCertSeg",
-        "public import LeanQbe.T.MainCertFlat",
         f"public import {arch.lemmas_mod}",
         f"public import {inl_mod}",
+        "import LeanQbe.T.MainCertFlat",
         "import LeanQbe.T.MainCertSegElab",
         "meta import Lean",
         f"meta import {arch.isa_mod}",
@@ -1193,20 +1203,34 @@ def render_arch_heavy_fn(
     cmd_head = f"fn_cert! cert {arch.targ} {arch.layout} {arch.lt} {arch.cl} "
     cmd_lines = wrap_line(cmd_head, items, indent="  ")
 
+    doc_title = f"# Isolated Heavy Function Cert `{seg.name}.{fn_name}` on {arch.isa_title}"
+    if len(doc_title) <= MAX_LINE_LEN:
+        doc_lines = [doc_title]
+    else:
+        doc_lines = [
+            f"# Isolated Heavy Function Cert `{seg.name}.{fn_name}`",
+            f"on {arch.isa_title}",
+        ]
+        if any(len(ln) > MAX_LINE_LEN for ln in doc_lines):
+            doc_lines = [
+                "# Isolated Heavy Function Cert",
+                f"`{seg.name}.{fn_name}` on {arch.isa_title}",
+            ]
+
     lines = [
         "module",
         "",
         "public import LeanQbe.T.MainCertSeg",
-        "public import LeanQbe.T.MainCertFlat",
         f"public import {arch.lemmas_mod}",
         f"public import {inl_mod}",
+        "import LeanQbe.T.MainCertFlat",
         "import LeanQbe.T.MainCertSegElab",
         "meta import Lean",
         f"meta import {arch.isa_mod}",
         f"meta import {oracle_mod}",
         "",
         "/-!",
-        f"# Isolated Heavy Function Cert `{seg.name}.{fn_name}` on {arch.isa_title}",
+        *doc_lines,
         "-/",
         "",
         "set_option autoImplicit false",
@@ -1226,8 +1250,23 @@ def render_arch_heavy_fn(
     return "\n".join(lines)
 
 
+def _partition_balanced_groups(items: list[str], num_groups: int) -> list[list[str]]:
+    """Split `items` into `min(num_groups, len(items))` contiguous balanced non-empty slices."""
+    if not items or num_groups <= 1:
+        return [items] if items else []
+    eff = min(num_groups, len(items))
+    base, rem = divmod(len(items), eff)
+    groups: list[list[str]] = []
+    pos = 0
+    for idx in range(eff):
+        sz = base + (1 if idx < rem else 0)
+        groups.append(items[pos : pos + sz])
+        pos += sz
+    return groups
+
+
 def render_arch_full(mf: BuildManifest, arch: ArchInfo) -> str:
-    """Render `<Base>/{Amd64,Arm64}/Full.lean` assembling `LinkedCert.ofSegs`."""
+    """Render `<Base>/{Amd64,Arm64}/Full.lean` assembling `ofSegs` or `ofCheckedSegGroups`."""
     ns = f"{mf.base_ns}.{arch.dir_name}.Full"
     inl_full = f"{mf.base_ns}.Inl.Full"
 
@@ -1285,10 +1324,83 @@ def render_arch_full(mf: BuildManifest, arch: ArchInfo) -> str:
     for idx, se in enumerate(seg_exprs):
         comma = "," if idx + 1 < len(seg_exprs) else ""
         lines.append(f"  {se}{comma}")
+    lines.append("]")
+    lines.append("")
+
+    if mf.tree_groups > 0 and seg_exprs:
+        groups = _partition_balanced_groups(seg_exprs, mf.tree_groups)
+        seg_ty = f"SegChunks {arch.targ} {arch.lt} [] 0 {mf.max_bound}"
+        grp_ty = f"CheckedSegGroup {arch.targ} {arch.lt} [] 0 {mf.max_bound}"
+        for g_idx, g_items in enumerate(groups):
+            lines.append(f"@[expose] noncomputable def group{g_idx}Seg : {seg_ty} :=")
+            lines.append("  SegChunks.ofList [")
+            for idx, se in enumerate(g_items):
+                comma = "," if idx + 1 < len(g_items) else ""
+                lines.append(f"    {se}{comma}")
+            lines.append("  ]")
+            lines.append("")
+            if g_idx == 0:
+                ext_expr = "[]"
+            else:
+                prev_ext = "[]" if g_idx == 1 else f"group{g_idx - 1}ExtIn"
+                lines.append(f"@[expose] noncomputable def group{g_idx}ExtIn :")
+                lines.append("    List (SigEntry × Nat) :=")
+                lines.append(f"  chunksNextExt {prev_ext} group{g_idx - 1}Seg.chunks")
+                lines.append("")
+                ext_expr = f"group{g_idx}ExtIn"
+            lines.append(f"private theorem group{g_idx}_ext :")
+            lines.append(f"    checkChunksExt {ext_expr} group{g_idx}Seg.chunks = true := by")
+            lines.append("  t_kernel_rfl")
+            lines.append("")
+
+        lines.append("/-- Two-level `CheckedSegGroup` tree over `allSegChunks`. -/")
+        lines.append("@[expose] noncomputable def allSegGroups :")
+        lines.append(f"    List ({grp_ty}) := [")
+        for g_idx in range(len(groups)):
+            ext_expr = "[]" if g_idx == 0 else f"group{g_idx}ExtIn"
+            comma = "," if g_idx + 1 < len(groups) else ""
+            lines.append(f"  ⟨group{g_idx}Seg, {ext_expr}, group{g_idx}_ext⟩{comma}")
+        lines.append("]")
+        lines.append("")
+        chain_lines = wrap_line(
+            "  ",
+            ["And.intro rfl <|" for _ in range(len(groups))] + ["trivial"],
+            indent="    ",
+        )
+        lines.extend(
+            [
+                "private theorem allSegGroups_chained :",
+                "    CheckedSegGroup.chainedFrom [] allSegGroups :=",
+                *chain_lines,
+                "",
+                "/-- Function-list alignment between `inlMod` and `allSegGroups`. -/",
+                "theorem allSegs_fns_eq :",
+                "    inlMod.fns = SegChunks.allFns (allSegGroups.map (·.seg)) := by",
+                "  unfold inlMod",
+                f"  rw [{inl_full}.inlFns_eq]",
+                "  t_kernel_rfl",
+                "",
+                "/-- Whole-module symbol/size link metadata check across `allSegGroups`. -/",
+                "theorem allSegs_meta :",
+                f"    checkLinkMeta {arch.layout}",
+                "      (SegChunks.allChunks (allSegGroups.map (·.seg))) = true := by",
+                "  t_kernel_rfl",
+                "",
+                "/-- Whole-module verified `LinkedCert` assembled via `ofCheckedSegGroups`. -/",
+                "@[expose] noncomputable def fullCert :",
+                f"    LinkedCert {arch.targ} {arch.layout} {arch.lt} {arch.cl}",
+                f"      inlMod [] [] 0 {mf.max_bound} :=",
+                "  LinkedCert.ofCheckedSegGroups allSegGroups allSegs_fns_eq",
+                "    allSegGroups_chained allSegs_meta",
+                "",
+                f"end {ns}",
+                "",
+            ]
+        )
+        return "\n".join(lines)
+
     lines.extend(
         [
-            "]",
-            "",
             "/-- Function-list alignment between `inlMod` and `allSegChunks`. -/",
             "theorem allSegs_fns_eq :",
             "    inlMod.fns = SegChunks.allFns allSegChunks := by",
@@ -1415,8 +1527,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "Max remaining IR nodes per seg_cert! file before pulling heaviest fns into "
-            "fn_cert! leaves (0 disables; defaults to 2300 on Kissat tail subsystems when "
-            "--profile is given)."
+            f"fn_cert! leaves (0 disables; defaults to {DEFAULT_KISSAT_MAX_SEG_NODES} across "
+            "all Kissat subsystems when --profile is given)."
         ),
     )
     ap.add_argument(
@@ -1434,7 +1546,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "Comma-separated subsystem allowlist for --max-seg-nodes splitting (or 'all'; "
-            "defaults to Kissat's 6 tail subsystems when --max-seg-nodes is omitted)."
+            "defaults to all Kissat subsystems unless --legacy-tail-only is set)."
+        ),
+    )
+    ap.add_argument(
+        "--legacy-tail-only",
+        action="store_true",
+        help=(
+            "Restrict default Kissat --max-seg-nodes sharding to the legacy 6 tail subsystems "
+            f"at {LEGACY_KISSAT_MAX_SEG_NODES} nodes."
         ),
     )
     ap.add_argument(
@@ -1575,6 +1695,7 @@ def main(argv: list[str] | None = None) -> int:
             max_seg_nodes=args.max_seg_nodes,
             seg_target_nodes=args.seg_target_nodes,
             split_segs=split_segs,
+            legacy_tail_only=args.legacy_tail_only,
             seg_heavy_thresholds=seg_thr_map,
         )
         files = build_plan(mf, arches)

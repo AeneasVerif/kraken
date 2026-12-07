@@ -14,12 +14,9 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ElimVarTail
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ElimVarResC0Sat
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ElimVarResLoops
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Join
-import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_eliminate_variable`
@@ -40,7 +37,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -52,6 +49,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Src.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem ev_two_mul_or_one (n : Nat) : (2 * n) ||| 1 = 2 * n + 1 := by
   apply Nat.eq_of_testBit_eq
@@ -311,9 +309,14 @@ private abbrev evGatesAndResExpr (p : Tup Val [i64, i32]) (ld scr vals tmp wvec 
         (Expr.call (as := [i64, i32, i32, i32, .bool]) (bs := []) "kissat_find_gates_dir"
           (Arg.var p.fst, Arg.var p.snd.fst, Arg.var np, Arg.var nn, Arg.var p345.fst, ())
           fun _p => Expr.jump Js.fst ())
-        (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "kissat_find_gates_fallback"
-          (Arg.var p.fst, Arg.var p.snd.fst, Arg.var np, Arg.var nn, ()) fun _p =>
-          Expr.jump Js.fst ()))
+        (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.imm 1056, ())) fun p_fa =>
+         Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_fa.fst, Arg.imm 4, ())) fun p_fb =>
+         Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr, Arg.var p_fb.fst, ())) fun p_fc =>
+         Expr.store (Arg.imm (t := i32) 0) (Arg.var p_fc.fst)
+          (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.imm 1057, ())) fun p_fd =>
+           Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_fd.fst, Arg.imm 4, ())) fun p_fe =>
+           Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr, Arg.var p_fe.fst, ())) fun p_ff =>
+           Expr.store (Arg.imm (t := i32) 0) (Arg.var p_ff.fst) (Expr.jump Js.fst ()))))
     (Expr.jump Jtail (Arg.var r_off, Arg.imm 0, Arg.imm 0, Arg.var ext_ok, ()))
 
 private theorem ev_gates_and_res_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
@@ -323,7 +326,6 @@ private theorem ev_gates_and_res_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
     (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F))
     (hPush : Γ.Has "kissat_elim_heap_push" (elimHeapPushSpecWith F))
     (hFGD : Γ.Has "kissat_find_gates_dir" (findGatesDirSpecWith F))
-    (hFGF : Γ.Has "kissat_find_gates_fallback" (findGatesFallbackSpecWith F))
     (hGP : Γ.Has "kissat_generate_resolvent_pair_lit" generateResolventPairLitSpec)
     (hAsn : Γ.Has "kissat_assign_at_level" (assignAtLevelSpecWith F))
     (hs2 : ElimVarInv F F0 F_cur hp h0 vs0 R h2 vs2 m2)
@@ -512,30 +514,50 @@ private theorem ev_gates_and_res_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
               ⟨hsG, by rw [hrefsG, hal2], halG.trans hal2, hcvG.trans hcv2, hscG.trans hsc2,
                hhiG, hpsG, by simpa [m8NegOff, neg_off, hm8] using hnsG⟩
         | false =>
+          have hsc2_lt16 : h2.scratch_cap.toNat < 16384 := by
+            rw [hsc2]
+            simp only [hm8, Bool.false_eq_true, ↓reduceIte] at huse_bounds
+            exact huse_bounds
+          have hscr_len : vs2.scratch_buf.length = h2.scratch_cap.toNat :=
+            hs2.lens .scratch_buf (by decide)
+          have h1056_lt : 1056 < vs2.scratch_buf.length := by rw [hscr_len, hsc2]; omega
+          have h1057_lt : 1057 < vs2.scratch_buf.length := by rw [hscr_len, hsc2]; omega
+          have hsp_eq : h2.scratch_buf = h0.scratch_buf :=
+            congrArg FullHdrCfg.scratch_buf hs2.frame.cfg
+          have hm_c := elimVar_carve_res_wr hs2
+          rw [hsp_eq] at hm_c
           sym =>
            fsteps_nogrp
            ftactic =>
-            have hsc2_lt16 : h2.scratch_cap.toNat < 16384 := by
-              rw [hsc2]
-              simp only [hm8, Bool.false_eq_true, ↓reduceIte] at huse_bounds
-              exact huse_bounds
-            refine elimVar_call_find_gates_fallback hFGF hs2
-              (by rw [hsc2]; unfold m7MinCap; omega) (by rw [hcv2]; exact hv0)
-              (by simpa [m7NegOff, hm8] using hnp_le) (by simpa [m7NegOff, hm8] using hnn_le)
-              (by rw [hcv2, hal2]; exact hpos2)
-              (by rw [hcv2, hal2]; simpa [m7NegOff, hm8] using hneg2) ?_
-            intro hG vsG mG hsG harG halG hcvG hscG h1059 hpsG hnsG
+            let scr' := (vs2.scratch_buf.set 1056 0#32).set 1057 0#32
             have hbhi2_eq : bveHeapIdx h2 = 1059 := by
               unfold bveHeapIdx; simp [Nat.not_le.mpr hsc2_lt16]
-            have hbhiG_eq : bveHeapIdx hG = 1059 := by
-              rw [show bveHeapIdx hG = bveHeapIdx h2 by simp only [bveHeapIdx, hscG], hbhi2_eq]
-            have hhiG : (vsG.scratch_buf[bveHeapIdx hG]?.getD 0#32).toNat ≤ hG.cur_vars.toNat := by
-              rw [hbhiG_eq, h1059 (by rw [hsc2]; omega), hcvG, ← hbhi2_eq]; exact hhi2
-            exact hJg (hG, vsG) mG
-              ⟨hsG, by rw [harG, halG, hal2], halG.trans hal2, hcvG.trans hcv2, hscG.trans hsc2,
-               hhiG, hpsG, by simpa [m7NegOff, neg_off, hm8] using hnsG⟩
+            have hhiG : (scr'[bveHeapIdx h2]?.getD 0#32).toNat ≤ h2.cur_vars.toNat := by
+              rw [hbhi2_eq]
+              have hne1 : 1057 ≠ 1059 := by omega
+              have hne2 : 1056 ≠ 1059 := by omega
+              simpa [scr', List.getElem?_set_ne hne1, List.getElem?_set_ne hne2, hbhi2_eq]
+                using hhi2
+            refine hJg (h2, { vs2 with scratch_buf := scr' }) _
+              ⟨elimVar_update_scr_res hs2 (by simp [scr', hscr_len]) (by rw [hsp_eq]; framecalc),
+               by rw [hal2], hal2, hcv2, hsc2, hhiG,
+               fun i hi => by
+                 have hlt : i < 512 := by simpa [hm8] using Nat.lt_of_lt_of_le hi hnp_le
+                 dsimp only [scr']
+                 rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)],
+               fun j hj => by
+                 have hlt : j < 512 := by simpa [hm8] using Nat.lt_of_lt_of_le hj hnn_le
+                 have hne1 : 1057 ≠ neg_off.toNat + j := by simp [neg_off, hm8]; omega
+                 have hne2 : 1056 ≠ neg_off.toNat + j := by simp [neg_off, hm8]; omega
+                 dsimp only [scr']
+                 rw [List.getElem?_set_ne hne1, List.getElem?_set_ne hne2]⟩
 
-set_option maxRecDepth 4096 in
+private theorem ev_wp_let_add64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {args : Tup (Arg Val) [i64, i64]} {k : Tup Val [i64] → Expr Val Cont rs}
+    (h : wp Γ Q X (k (args.1.val + args.2.1.val, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.add i64) args) k) m := by
+  rw [wp_let_add_eq]; exact h
+
 /-- Framing-parametric WP soundness theorem for `kissat_eliminate_variable`. -/
 public theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFrame}
     (hF : ElimFrameOk F)
@@ -548,7 +570,6 @@ public theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFram
     (hWU : Γ.Has "kissat_bve_weaken_unit" (bveWeakenUnitSpecWith F))
     (hWC : Γ.Has "kissat_bve_weaken_clauses" (bveWeakenClausesSpecWith F))
     (hFGD : Γ.Has "kissat_find_gates_dir" (findGatesDirSpecWith F))
-    (hFGF : Γ.Has "kissat_find_gates_fallback" (findGatesFallbackSpecWith F))
     (hGP : Γ.Has "kissat_generate_resolvent_pair_lit" generateResolventPairLitSpec)
     (hAsn : Γ.Has "kissat_assign_at_level" (assignAtLevelSpecWith F))
     (hDef : Γ.Has "kissat_defrag_vectors" (defragVectorsSpecWith F))
@@ -582,26 +603,40 @@ public theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFram
     · exact h0v
     · have := h1.mpr h1v; rw [hval0] at this; cases this
     · have := h2.mp hfv; rw [hval0] at this; cases this
-  unfold Func.wp kissat_eliminate_variable_body
-  dsimp only [vals, Arg.val]
-  sym =>
-   fsteps_nogrp
-   · ftactic =>
-      exact ev_finish_hhi hQ hs0 hhi0 1#64 (Or.inl rfl) (fun h => by cases h)
-   · ftactic =>
-      have hscap_ge : 2048 ≤ h0.scratch_cap.toNat := by
-        have hlt : ¬ h0.scratch_cap.toNat < (2048 : BitVec 64).toNat := by assumption
-        change ¬ h0.scratch_cap.toNat < 2048 at hlt; omega
-      let use_m8 := BitVec.ule 16384#64 h0.scratch_cap
-      refine wp_ternary_u32 use_m8 2001#32 512#32 _ ?_
-      refine wp_ternary_u32 use_m8 2001#32 512#32 _ ?_
-      refine wp_ternary_u32 use_m8 4002#32 1024#32 _ ?_
-      refine wp_ternary_u32 use_m8 4066#32 1040#32 _ ?_
-      refine wp_ternary_u32 use_m8 4130#32 1056#32 _ ?_
-      refine wp_ternary_u32 use_m8 4131#32 1057#32 _ ?_
-      refine wp_ternary_u64_zext use_m8 4192#32 1088#64 _ ?_
-      dsimp only
-      sym =>
+  have h_sc_load :
+      loadVal m i64 (hp + 928#64) = some h0.scratch_cap := by
+    have hm_sc : (Eq (h0.At hp) ⋆
+        (ArrSet h0 elimVarArrs vs0 ⋆ (F hp h0 ⋆ R))) m := by
+      simpa [sep_assoc] using hm0
+    change (bytes hp h0.toBytes ⋆
+      (ArrSet h0 elimVarArrs vs0 ⋆ (F hp h0 ⋆ R))) m at hm_sc
+    rw [FC.bytes_slice hp h0.toBytes 928 8 (by rw [FullHdr.toBytes_length]; decide)
+      (by rw [FullHdr.toBytes_length]; decide), FullHdr.slice_scratch_cap, sep_assoc] at hm_sc
+    exact FC.C0Stepper.loadVal_toBytes_bv_of_sep (n := 64) hm_sc (by decide)
+  rw [Func.wp]
+  refine ev_wp_let_add64 ?_
+  refine wp_load_of (v := h0.scratch_cap)
+    (by dsimp only [Arg.val]; exact h_sc_load) ?_
+  refine wp_let_cmp _ _ _ _ _ _ rfl ?_
+  refine wp_jnz_of (fun _ => ?_) (fun hlt => ?_)
+  · sym =>
+      fsteps_nogrp
+      ftactic => exact ev_finish_hhi hQ hs0 hhi0 1#64 (Or.inl rfl) (fun h => by cases h)
+  · refine wp_let_cmp _ _ _ _ _ _ rfl ?_
+    have hscap_ge : 2048 ≤ h0.scratch_cap.toNat := by
+      have hlt' : ¬ h0.scratch_cap.toNat < 2048 := by
+        simpa [cast_eq, liftCmp, CmpOp.evalBits, BitVec.ult] using hlt
+      omega
+    let use_m8 := BitVec.ule 16384#64 h0.scratch_cap
+    refine wp_ternary_u32 use_m8 2001#32 512#32 _ ?_
+    refine wp_ternary_u32 use_m8 2001#32 512#32 _ ?_
+    refine wp_ternary_u32 use_m8 4002#32 1024#32 _ ?_
+    refine wp_ternary_u32 use_m8 4066#32 1040#32 _ ?_
+    refine wp_ternary_u32 use_m8 4130#32 1056#32 _ ?_
+    refine wp_ternary_u32 use_m8 4131#32 1057#32 _ ?_
+    refine wp_ternary_u64_zext use_m8 4192#32 1088#64 _ ?_
+    dsimp only
+    sym =>
        fsteps_nogrp
        ftactic =>
         have huse_bounds :
@@ -847,7 +882,7 @@ public theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFram
                                       hr_lo (by rw [hscT]; exact hr_hi)
                                       (by rw [hcvT]; exact hresT) hQ
                                   · intro _ hJtail
-                                    refine ev_gates_and_res_wp hF hDec hPush hFGD hFGF hGP hAsn
+                                    refine ev_gates_and_res_wp hF hDec hPush hFGD hGP hAsn
                                       hs2 hal20 hcv20 hsc20 hscap_ge huse_bounds hhi2' hv0
                                       hpl_toNat hnl_toNat hnp_ok.1 hnn_ok.1 hnp_ok.2 hnn_ok.2
                                       hQ ?_
@@ -954,7 +989,6 @@ public theorem kissat_eliminate_variable_wp {Γ : Env}
     (hWU : Γ.Has "kissat_bve_weaken_unit" bveWeakenUnitSpec)
     (hWC : Γ.Has "kissat_bve_weaken_clauses" bveWeakenClausesSpec)
     (hFGD : Γ.Has "kissat_find_gates_dir" findGatesDirSpec)
-    (hFGF : Γ.Has "kissat_find_gates_fallback" findGatesFallbackSpec)
     (hGP : Γ.Has "kissat_generate_resolvent_pair_lit" generateResolventPairLitSpec)
     (hAsn : Γ.Has "kissat_assign_at_level" Spec.Backtrack.assignAtLevelSpec)
     (hDef : Γ.Has "kissat_defrag_vectors" defragVectorsSpec)
@@ -972,7 +1006,6 @@ public theorem kissat_eliminate_variable_wp {Γ : Env}
     (bveWeakenUnitSpecWith_emp_of_spec hWU)
     (bveWeakenClausesSpecWith_emp_of_spec hWC)
     (findGatesDirSpecWith_emp_of_spec hFGD)
-    (findGatesFallbackSpecWith_emp_of_spec hFGF)
     hGP
     (assignAtLevelSpecWith_emp_of_spec hAsn)
     hDef

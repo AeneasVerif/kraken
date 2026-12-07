@@ -264,8 +264,7 @@ private theorem bv_setWidth_shl1_or1_shr1 {w : Nat} (hw : w < 64) (v : BitVec w)
     (Nat.lt_of_lt_of_le v.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
 
 private theorem bv64_setWidth_self (bv : BitVec 64) : BitVec.setWidth 64 bv = bv := by
-  apply BitVec.eq_of_toNat_eq
-  simp
+  bv_omega
 
 /-- From `VarInv`, `ShadowOk`, and `casesResSafe`, extract `HState.casesTag rf.envH x tag`. -/
 public theorem casesTag_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
@@ -937,8 +936,8 @@ private theorem markExcl_invs {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
       have hht_t' : rf.envH tgt = some (vt.ty, Word.i64 bv_t) := hht_t
       obtain ⟨_, o_t, ho_t, hoa_t, horc_t⟩ := hzero_fn (by omega)
       have horc1 : o_t.rc = 1#32 := by
-        apply BitVec.eq_of_toNat_eq
-        simp [horc_t, hvt_own]
+        rw [← hvt_own, ← horc_t]
+        bv_omega
       have hnd' := rf.ctx.put_nodup hinv.2.1 vt'
       obtain ⟨hperm_lh, hcount_ex⟩ :=
         markExcl_varHandles_perm hinv.2.1 rf.envH (htid ▸ hgt : rf.ctx.get? vt.id = some vt)

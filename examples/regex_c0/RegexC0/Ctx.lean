@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 import RegexC0.Program
 

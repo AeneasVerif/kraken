@@ -8,10 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_tier1_limit
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Proof of `kissat_get_tier1_limit` (`Proofs.Tiers.kissat_get_tier1_limit`)
@@ -24,7 +21,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Tiers
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Tiers
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Config
@@ -52,7 +49,9 @@ public theorem kissat_get_tier1_limit_wp_gen (Γ : Env)
   unfold Func.wp kissat_get_tier1_limit_body
   sym =>
     ftactic => (
-      c0_hcall hEnsure
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hEnsure
       refine ⟨h, ext, R, hgeom, hok, by framecalc, ?_⟩
       intro ext1 m1 hgeom1 hi1 heq1 hpost1 hm1
       have hlen1 : ext1.length = 288 := hgeom1.len

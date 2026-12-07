@@ -336,61 +336,6 @@ private theorem stripPrefixStr_none_of_hd_ne {pre s : String}
         simp [List.take_succ_cons, beq_eq_false_iff_ne.mpr (Ne.symm hpc)]
       rw [hfalse]; rfl
 
-private theorem stripSuffixStr_append (a suf : String) :
-    stripSuffixStr suf (a ++ suf) = some a := by
-  unfold stripSuffixStr endsWithStr
-  simp [String.toList_append, List.reverse_append,
-        List.length_append, Nat.add_sub_cancel, String.ofList_toList]
-
-private theorem splitFirstStr_char_append (c : Char) (a b : String) (ha : c ∉ a.toList) :
-    splitFirstStr (String.ofList [c]) (a ++ String.ofList [c] ++ b) = some (a, b) := by
-  unfold splitFirstStr
-  have hne : (String.ofList [c]).isEmpty = false := by
-    rw [String.isEmpty_eq_false_iff]
-    intro h
-    have h0 := congrArg String.toList h
-    simp at h0
-  simp only [hne, Bool.false_eq_true, ↓reduceIte, String.toList_ofList,
-             String.toList_append, List.append_assoc, List.singleton_append]
-  suffices ∀ (xs : List Char) (acc : List Char), c ∉ xs →
-      splitFirstChars [c] acc (xs ++ c :: b.toList) =
-      some (String.ofList (acc.reverse ++ xs), b) by
-    simpa [String.ofList_toList] using this a.toList [] ha
-  intro xs
-  induction xs with
-  | nil =>
-    intro acc _
-    simp [splitFirstChars, String.ofList_toList]
-  | cons x xs ih =>
-    intro acc hmem
-    have hx : x ≠ c := fun h => hmem (h ▸ List.mem_cons_self)
-    have hxs : c ∉ xs := fun h => hmem (List.mem_cons_of_mem x h)
-    have hbeq : ([x] == [c]) = false := by
-      simp [beq_eq_false_iff_ne.mpr hx]
-    simp only [List.cons_append, splitFirstChars, List.length_singleton,
-               List.take_succ_cons, List.take_zero, hbeq, Bool.false_eq_true, ↓reduceIte]
-    rw [ih (x :: acc) hxs]
-    simp only [List.reverse_cons, List.append_assoc, List.cons_append, List.nil_append]
-
-private theorem splitOnChar_joinWith (sep : Char) :
-    ∀ (parts : List String), parts ≠ [] → (∀ p ∈ parts, sep ∉ p.toList) →
-      splitOnChar sep (joinWith (String.ofList [sep]) parts) = parts
-  | [], hne, _ => False.elim (hne rfl)
-  | [p], _, hp => by
-    unfold joinWith splitOnChar
-    rw [splitOnChar_go_nil sep p.toList (hp p List.mem_cons_self), String.ofList_toList]
-  | p :: q :: rest, _, hp => by
-    have hp0 : sep ∉ p.toList := hp p List.mem_cons_self
-    have hrest : ∀ x ∈ q :: rest, sep ∉ x.toList :=
-      fun x hx => hp x (List.mem_cons_of_mem p hx)
-    have ih := splitOnChar_joinWith sep (q :: rest) (by simp) hrest
-    unfold joinWith
-    unfold splitOnChar at ih ⊢
-    rw [String.toList_append, String.toList_append, String.toList_ofList,
-        List.append_assoc, List.singleton_append]
-    rw [splitOnChar_go_cons_sep sep p.toList _ hp0, String.ofList_toList]
-    exact congrArg (p :: ·) ih
-
 public theorem parseOpRw_pretty (rwMode : OpRw) : parseOpRw? (prettyOpRw rwMode) = some rwMode := by
   cases rwMode <;> rfl
 
@@ -472,7 +417,7 @@ public theorem parseOpLhs_pretty (lhs : String) (rhs : OpRhs)
     rw [heq] at hnone
     rw [hnone]; dsimp only; rw [hl_ne]; rfl
   | nt nm =>
-    have hsp := splitFirstStr_char_append '=' lhs (nm ++ "()") hl_noeq
+    have hsp := splitFirstStr_single_hit '=' lhs (nm ++ "()") hl_noeq
     have heq : (String.ofList ['=']) = "=" := by decide
     rw [heq] at hsp
     have hnm_ne : nm.isEmpty = false := String.isEmpty_eq_false_iff.mpr hr.1.1.1.1
@@ -482,10 +427,10 @@ public theorem parseOpLhs_pretty (lhs : String) (rhs : OpRhs)
     rw [hstr]; unfold parseOpLhs
     rw [hsp]; dsimp only; rw [hl_ne, hne2]
     simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-    rw [stripSuffixStr_append nm "()"]; dsimp only; rw [hnm_ne]
+    rw [stripSuffixStr_eq nm "()"]; dsimp only; rw [hnm_ne]
     rfl
   | reg nm =>
-    have hsp := splitFirstStr_char_append '=' lhs ("XED_REG_" ++ nm) hl_noeq
+    have hsp := splitFirstStr_single_hit '=' lhs ("XED_REG_" ++ nm) hl_noeq
     have heq : (String.ofList ['=']) = "=" := by decide
     rw [heq] at hsp
     have hnm_ne : nm.isEmpty = false := String.isEmpty_eq_false_iff.mpr hr.1.1.1.1
@@ -520,7 +465,7 @@ public theorem parseOpLhs_pretty (lhs : String) (rhs : OpRhs)
   | imm n =>
     unfold prettyOpLhs parseOpLhs
     dsimp only
-    have hsp := splitFirstStr_char_append '=' lhs (prettyNat n) hl_noeq
+    have hsp := splitFirstStr_single_hit '=' lhs (prettyNat n) hl_noeq
     have heq : (String.ofList ['=']) = "=" := by decide
     rw [heq] at hsp
     have hpn_safe := prettyNat_safe n
@@ -896,7 +841,7 @@ public theorem parseFlagActionKind_pretty (a : FlagActionKind) :
 public theorem parseFlagPair_pretty (p : String × FlagActionKind) (hp : FlagTokenWf p.1) :
     parseFlagPair (prettyFlagPair p) = .ok p := by
   unfold prettyFlagPair parseFlagPair
-  have hsp := splitFirstStr_char_append '-' p.1 (prettyFlagActionKind p.2) hp.2.2.2.2
+  have hsp := splitFirstStr_single_hit '-' p.1 (prettyFlagActionKind p.2) hp.2.2.2.2
   have hdash : String.ofList ['-'] = "-" := by decide
   rw [hdash] at hsp
   have hne : p.1.isEmpty = false := String.isEmpty_eq_false_iff.mpr hp.1.1.1.1
@@ -964,44 +909,6 @@ private theorem joinWith_sp_no_char (ch : Char) (hsp : ch ≠ ' ') :
         rw [hspL] at h1b; simp only [List.mem_singleton] at h1b; exact hsp h1b
     · exact joinWith_sp_no_char ch hsp (y :: rest)
         (fun z hz => hx z (List.mem_cons_of_mem x hz)) h2
-
-private def FirstNotWs : List Char → Prop
-  | [] => True
-  | c :: _ => isAsciiWs c = false
-
-private def FirstNotWsNe : List Char → Prop
-  | [] => False
-  | c :: _ => isAsciiWs c = false
-
-private theorem firstNotWs_of_ne {xs : List Char} (h : FirstNotWsNe xs) : FirstNotWs xs := by
-  cases xs with
-  | nil => exact False.elim h
-  | cons _ _ => exact h
-
-private theorem trimAscii_of_ends {s : String}
-    (hhead : FirstNotWs s.toList) (hlast : FirstNotWs s.toList.reverse) :
-    trimAscii s = s := by
-  unfold trimAscii dropTrailingWs
-  have h1 : dropLeadingWs s.toList = s.toList := by
-    cases hl : s.toList with
-    | nil => rfl
-    | cons c cs =>
-      rw [hl] at hhead
-      exact dropLeadingWs_of_hd hhead
-  rw [h1]
-  cases hr : s.toList.reverse with
-  | nil => simp [dropLeadingWs, ← hr, List.reverse_reverse, String.ofList_toList]
-  | cons c cs =>
-    rw [hr] at hlast
-    rw [dropLeadingWs_of_hd hlast, ← hr, List.reverse_reverse, String.ofList_toList]
-
-private theorem trimAscii_space_prepend (s : String) :
-    trimAscii (" " ++ s) = trimAscii s := by
-  unfold trimAscii dropTrailingWs
-  rw [String.toList_append]
-  have hsp : (" " : String).toList = [' '] := by decide
-  rw [hsp, List.singleton_append]
-  simp [dropLeadingWs, isAsciiWs]
 
 private theorem mapM_parseFlagPair_pretty :
     ∀ (ps : List (String × FlagActionKind)), (∀ p ∈ ps, FlagTokenWf p.1) →
@@ -1167,7 +1074,7 @@ public theorem parseFlagClause_pretty (fc : FlagClause) (hfc : FlagClauseWf fc) 
     have h1 : (" [" : String) = " " ++ "[" := by decide
     simp only [hdr, body, h1, String.append_assoc]
   rw [hstr]
-  have hsp := splitFirstStr_char_append '[' (hdr ++ " ") (body ++ "]") hhdr_no_lb
+  have hsp := splitFirstStr_single_hit '[' (hdr ++ " ") (body ++ "]") hhdr_no_lb
   have hlb : String.ofList ['['] = "[" := by decide
   rw [hlb] at hsp
   rw [hsp]
@@ -1197,7 +1104,7 @@ public theorem parseFlagClause_pretty (fc : FlagClause) (hfc : FlagClauseWf fc) 
               (" " ++ joinWith " " (prettyFlagPair q :: qs.map prettyFlagPair) ++ "]") hct
             simpa only [List.map_cons, joinWith, String.append_assoc] using h
     · exact firstNotWs_of_ne (last_not_ws_rbracket body)
-  rw [htrim_rest, stripSuffixStr_append body "]"]
+  rw [htrim_rest, stripSuffixStr_eq body "]"]
   dsimp only
   have hhdr_toks : tokSplit (hdr ++ " ") =
       match fc.cond with | none => [fc.mode] | some c => [c, fc.mode] := by

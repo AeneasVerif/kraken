@@ -12,10 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Search.CompactCall
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchCalls
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -36,7 +33,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Lucky
@@ -257,12 +254,16 @@ private theorem prepPostCompact_wp {Γ : Env}
         obtain ⟨_, hw4⟩ := hsp4
         exact ret10 h4 ext4 vs4 m4 hm64 hc4 hb4 hl4 hfl4 hw4.extend_len_le hm4
     · ftactic =>
-        c0_hcall hScale
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [vals, Arg.val]
+        apply hScale
         refine ⟨h4, ext4, vs4, R, hb4, hl4, hm4, fun d1 => ?_⟩
         sym =>
           fsteps_nogrp
           ftactic =>
-            c0_hcall hScale
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [vals, Arg.val]
+            apply hScale
             have hce4d : h4.CfgEq (h4.set_probe_limit d1) := rfl
             have hv4d : searchView (h4.set_probe_limit d1) = searchView h4 := rfl
             refine ⟨h4.set_probe_limit d1, ext4, vs4, R,
@@ -277,7 +278,9 @@ private theorem prepPostCompact_wp {Γ : Env}
             sym =>
               fsteps_nogrp
               ftactic =>
-                c0_hcall hProbe
+                refine wp_call_of_spec _ _ ?_
+                dsimp only [vals, Arg.val]
+                apply hProbe
                 refine ⟨F0, h4p, ext4, vs4, R, hm64, hb4p, hl4p, hsp4p, hcl4,
                   prepFrame_set_hdr hF h4 h4p rfl (by framecalc),
                   fun rp hp' extp vsp mp hm6p hcp hbp hlp hflp hrp hp20 hpinc hp1 hmp => ?_⟩
@@ -303,12 +306,16 @@ private theorem prepPostCompact_wp {Γ : Env}
                   · ftactic =>
                       have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
                       have ⟨hspp, hclp⟩ := hp1 hr1p (by assumption)
-                      c0_hcall hScale
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [vals, Arg.val]
+                      apply hScale
                       refine ⟨hp', extp, vsp, R, hbp, hlp, hmp, fun e1 => ?_⟩
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          c0_hcall hScale
+                          refine wp_call_of_spec _ _ ?_
+                          dsimp only [vals, Arg.val]
+                          apply hScale
                           have hce5d : hp'.CfgEq (hp'.set_probe_limit e1) := rfl
                           have hv5d : searchView (hp'.set_probe_limit e1) = searchView hp' := rfl
                           refine ⟨hp'.set_probe_limit e1, extp, vsp, R,
@@ -369,7 +376,9 @@ private theorem prepSweep_wp {Γ : Env}
         (fun Jw hJw => hJw ⟨h2, ext2, vs2⟩ _ ⟨hinv_s, hms⟩)
         (fun _ ⟨ha, exta, vsa⟩ ma ⟨⟨hm6a, hca, hba, hla, hspa, hcla, hfla⟩, hma⟩ ih => ?_)
       refine wp_jnz_true rfl ?_
-      c0_hcall hSparse
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [vals, Arg.val]
+      apply hSparse
       refine ⟨F0, ha, exta, vsa, R, hm6a, hba, hla, hspa, hcla, hma,
         fun r_s hs exts vss ms' hm6s hcfs hbs hls hsps hcvs hcls hfls hrs _ hvp_s h1u_s h20s _
           hms' => ?_⟩
@@ -384,7 +393,9 @@ private theorem prepSweep_wp {Γ : Env}
         · ftactic => exact ⟨hs, exts, vss, ⟨hm6s, hcs, hbs, hls, hsps, hcls, hfls_le⟩, hms'⟩
         · ftactic =>
             obtain ⟨Fcs, hws⟩ := hsps
-            c0_hcall hProp
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [vals, Arg.val]
+            apply hProp
             refine ⟨F0, Fcs, hs, exts, vss, R, hm6s, hbs, hls, hws, hms',
               fun r_p hp_s extp vsp mp hm6p hcfp hbp hlp hwp hcvp hclp hflp _htep hvp_p hrp h0p h1p
                 _
@@ -584,7 +595,9 @@ private theorem prepPostProp_wp {Γ : Env}
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    c0_hcall hCompact
+                    refine wp_call_of_spec _ _ ?_
+                    dsimp only [vals, Arg.val]
+                    apply hCompact
                     refine ⟨F0, h3, ext3, vs3, R, hm63, hb3, hl3, hsp3, hm3_pre,
                       fun rc hc' extc vsc mc hm6c hcc hbc hlc hrc hflc hc20 hc1 hmc => ?_⟩
                     sym =>
@@ -639,7 +652,9 @@ public theorem kissat_preprocess_wp_framed (Γ : Env)
     · ftactic => exact ret0 h0 ext0 vs0 m hm60 (.refl h0) hb0 hl0 (Nat.le_refl _) hm0
     · ftactic => exact ret0 h0 ext0 vs0 m hm60 (.refl h0) hb0 hl0 (Nat.le_refl _) hm0
     · ftactic =>
-        c0_hcall hLucky
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [vals, Arg.val]
+        apply hLucky
         refine ⟨F0, h0, ext0, vs0, R, hm60, hb0, hl0, hsp0, hm0,
           fun r1 h1 ext1 vs1 m1 hm61 hcfg1 hb1 hl1 hr1 hfl1 h20_1 h02_1 hex1 hm1 => ?_⟩
         unfold SearchPrepMem at hm1
@@ -694,7 +709,9 @@ public theorem kissat_preprocess_wp_framed (Γ : Env)
               have hsp1s := searchSparseInv_of_view hv1 hsp1
               have hc1s : CompactCfgCompat h0 h1s := .of_cfgEq hcfg1
               obtain ⟨F_cur1, hw1s⟩ := hsp1s
-              c0_hcall hProp
+              refine wp_call_of_spec _ _ ?_
+              dsimp only [vals, Arg.val]
+              apply hProp
               refine ⟨F0, F_cur1, h1s, ext1, vs1, R, hm61, hb1s, hl1s, hw1s, ?_,
                 fun r2 h2 ext2 vs2 m2 hm62 hcfg2 hb2 hl2 hw2 _ hcl2 hfl2 _ _ hr2 h0_2 h1_2 _
                   hm2 => ?_⟩

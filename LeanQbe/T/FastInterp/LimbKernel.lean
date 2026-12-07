@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.Mem
+public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.Fuse
 
 /-!
@@ -526,6 +527,66 @@ def runLimbKernelRot (op : CarryOp) (kA kB : LimbSrcKind)
         some (f2, mem')
       else
         some (f, mem')
+
+/-- Execute a `LimbKernelDesc` directly on a concrete flat `ByteArray` register frame `hi`
+and linear memory `mem` (avoiding `List UInt64` allocation for the `Pack64VM` macro-op wire).
+Returns `none` iff any required slot is out of bounds for `hi` or the up-front `O(1)` memory
+bounds check fails; otherwise returns `some (hi', mem')` with updated `sIdx` and `sCarry`. -/
+@[inline] def execLimbKernelHi (desc : LimbKernelDesc) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) : Option (ByteArray × ByteArray) :=
+  let readSlot (s : Slot) : Option UInt64 :=
+    if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none
+  let readSrcPtr (src : LimbSrc) : Option (UInt64 × UInt64) :=
+    match src with
+    | .zero => some (0, 0)
+    | .uncond ptr =>
+      match readSlot ptr with
+      | some p => some (p, 0)
+      | none => none
+    | .cond ptr len =>
+      match readSlot ptr, readSlot len with
+      | some p, some l => some (p, l)
+      | _, _ => none
+  if hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size then
+    if hsLim : desc.sLim.toNat * 8 + 7 < hi.size then
+      if hsCarry : desc.sCarry.toNat * 8 + 7 < hi.size then
+        if hsOut : desc.sOut.toNat * 8 + 7 < hi.size then
+          match readSrcPtr desc.srcA, readSrcPtr desc.srcB with
+          | some (pA, na), some (pB, nb) =>
+            let i0 := Frame.get hi desc.sIdx hsIdx hhi
+            let lim := Frame.get hi desc.sLim hsLim hhi
+            let c0 := Frame.get hi desc.sCarry hsCarry hhi
+            let pOut := Frame.get hi desc.sOut hsOut hhi
+            if desc.isRotated then
+              match runLimbKernelRot desc.op desc.srcA.kind desc.srcB.kind
+                  i0 lim c0 pA na pB nb pOut mem with
+              | none => none
+              | some (i', c', mem') =>
+                let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
+                have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
+                have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
+                  unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
+                let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
+                some (hi2, mem')
+            else
+              match runLimbKernelRaw desc.op desc.srcA.kind desc.srcB.kind
+                  i0 lim c0 pA na pB nb pOut mem with
+              | none => none
+              | some (i', c', mem') =>
+                if i0 < lim then
+                  let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
+                  have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
+                  have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
+                    unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
+                  let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
+                  some (hi2, mem')
+                else
+                  some (hi, mem')
+          | _, _ => none
+        else none
+      else none
+    else none
+  else none
 
 /-! ## 3. Symbolic Loop Recognizer & Decidable Validator -/
 
@@ -1116,20 +1177,28 @@ def checkLimbKernelAt (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
           | none => none
           | some (stBack, stExit) => validateLimbResultRot fn liveIn hdr linfo stBack stExit
 
+/-- Fast linear filter checking whether an instruction is a carry/borrow op (`addc`/`subb`).
+Functions without any carry/borrow instruction cannot contain a valid `LimbKernelDesc`. -/
+@[inline] def isCarryInstr : Instr → Bool
+  | .addc .. | .subb .. => true
+  | _ => false
+
 /-- Discover and validate all counted carry-chain limb kernels in function `fn`.
 Computes verified liveness hints via `Fuse.computeLiveHints` / `Fuse.checkFnLive`. -/
 def recognizeFnLimbKernels (P : Prog) (fn : FnInfo) : Array LimbKernelDesc :=
   let slice := extractSlice P.code fn
-  let liveIn := computeLiveHints P.fns fn slice
-  if !checkFnLive P.fns fn slice liveIn then #[]
+  if !slice.any isCarryInstr then #[]
   else
-    Id.run do
-      let mut acc : Array LimbKernelDesc := #[]
-      for hdr in [:slice.size] do
-        match checkLimbKernelAt P.fns fn slice liveIn hdr with
-        | none => pure ()
-        | some desc => acc := acc.push desc
-      return acc
+    let liveIn := computeLiveHints P.fns fn slice
+    if !checkFnLive P.fns fn slice liveIn then #[]
+    else
+      Id.run do
+        let mut acc : Array LimbKernelDesc := #[]
+        for hdr in [:slice.size] do
+          match checkLimbKernelAt P.fns fn slice liveIn hdr with
+          | none => pure ()
+          | some desc => acc := acc.push desc
+        return acc
 
 /-- Discover and validate all counted carry-chain limb kernels across program `P`.
 Each entry pairs `(fnIdx, desc)`. -/

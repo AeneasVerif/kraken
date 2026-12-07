@@ -10,6 +10,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.Logic.C0Step
 import Kraken.Separation
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `lcnf_ba_get` (`Runtime.Proofs.Containers.lcnf_ba_get`)
@@ -83,12 +84,7 @@ public theorem lcnf_ba_get_wp (Γ : Env) :
             else if idx &&& 1#64 ≠ 0#64 then (idx >>> 1).toNat else baObj.scalarData.length) :=
           hiTo
         rw [baGetVal, dite_eq_left hlt']
-        simp only [← hiEq]
-        apply BitVec.eq_of_toNat_eq
-        have hlt8 : baObj.scalarData[iBv.toNat].toNat < 2 ^ 8 :=
-          baObj.scalarData[iBv.toNat].toBitVec.isLt
-        simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-        omega
+        simp only [← hiEq, bv8_zext_setWidth64]
       rwa [hzext]
     · r2_steps
       have hval0 : (0 : BitVec 64) = baGetVal baObj.scalarData idx unboxed := by

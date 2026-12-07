@@ -1176,24 +1176,9 @@ theorem pathCondOptFlatWith_eq (plans? : Option (CrossPlan × CrossPlan))
       rw [h2, h1]
     · exact pathCondCoreFlat_eq tf hwf
 
-/-- `denoteFunc (pathCondOptFlatWith plans? as tf) = Func.pathCondOptWith plans? (denoteFunc tf)`
-under `wfCheck = true`. -/
-theorem pathCondOptFlatWith_wfCheck (plans? : Option (CrossPlan × CrossPlan))
-    {as rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (pathCondOptFlatWith plans? as tf).wfCheck (pushTypes as []) [] = true := by
-  rw [pathCondOptFlatWith_eq plans? tf hwf]
-  exact PassFlatKit.reifyFunc_wfCheck
-    (Func.pathCondOptWith_wf plans? (Func.wf_of_denote (as := as) tf rfl))
-
-theorem denoteFunc_pathCondOptFlatWith (plans? : Option (CrossPlan × CrossPlan))
-    {as rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (pathCondOptFlatWith plans? as tf) =
-      Func.pathCondOptWith plans? (denoteFunc (as := as) tf) :=
-  OptFlatSimKit.denoteFunc_of_flat_eq
-    (fun hf => Func.pathCondOptWith_wf plans? hf) tf hwf
-    (pathCondOptFlatWith_eq plans? tf hwf)
+flat_pass_corollaries_pre plans? : Option (CrossPlan × CrossPlan),
+  pathCondOptFlatWith, Func.pathCondOptWith, Func.pathCondOptWith_wf,
+  pathCondOptFlatWith_eq, denoteFunc_pathCondOptFlatWith, pathCondOptFlatWith_wfCheck
 
 end
 

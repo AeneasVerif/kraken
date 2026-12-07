@@ -80,6 +80,29 @@ theorem loadVal_toBytes_bv_of_sep_eq {n : Nat} {m : Mem 64} {a : BitVec 64} {bs 
   rw [heq] at h
   exact loadVal_toBytes_bv_of_sep h hw
 
+theorem loadVal_float_of_sep {f : Fmt} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} (h : (Eq (bs.At a) ⋆ R) m) (hl : bs.length = (Ty.float f).bytes)
+    (hw : (Ty.float f).bytes ≤ 2 ^ 64) :
+    loadVal m (.float f) a = some (BitVec.ofInt f.width (Int.ofBytes bs)) := by
+  unfold loadVal
+  rw [Mem.loadInt_sep bs a _ R m h hl hw]
+  cases f <;> rfl
+
+theorem loadVal_toBytes_float_of_sep {f : Fmt} {m : Mem 64} {a : BitVec 64} {x : BitVec f.width}
+    {R : Mem 64 → Prop} (h : (Eq ((Int.toBytes (Ty.float f).bytes x.toInt).At a) ⋆ R) m)
+    (hw : (Ty.float f).bytes ≤ 2 ^ 64) :
+    loadVal m (.float f) a = some x := by
+  rw [loadVal_float_of_sep h (Int.toBytes_length _ _) hw]
+  exact congrArg some
+    (BitVec.ofInt_ofBytes_toBytes f.width (Ty.float f).bytes (by cases f <;> rfl) x)
+
+theorem loadVal_toBytes_float_of_sep_eq {f : Fmt} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {x : BitVec f.width} {R : Mem 64 → Prop} (h : (Eq (bs.At a) ⋆ R) m)
+    (heq : bs = Int.toBytes (Ty.float f).bytes x.toInt) (hw : (Ty.float f).bytes ≤ 2 ^ 64) :
+    loadVal m (.float f) a = some x := by
+  rw [heq] at h
+  exact loadVal_toBytes_float_of_sep h hw
+
 theorem storeOk_of_sep {t : Ty} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} (h : (Eq (bs.At a) ⋆ R) m) (hl : bs.length = t.bytes)
     (hw : t.bytes ≤ 2 ^ 64) : storeOk m t a :=
@@ -93,12 +116,27 @@ theorem storeMem_bits_eq {m : Mem 64} {n k : Nat} {a : BitVec 64} {v : BitVec n}
   simp only [storeMem, toBits]
   rw [hk, BitVec.setWidth_eq]
 
+theorem storeMem_float_eq {m : Mem 64} {f : Fmt} {k : Nat} {a : BitVec 64} {v : BitVec f.width}
+    (hf : f.width = 8 * k) :
+    storeMem m (.float f) a v = Mem.storeInt m a k v.toInt := by
+  have hk : (Ty.float f).bytes = k := by
+    cases f <;> simp only [Fmt.width, Ty.bytes, Ty.size] at hf ⊢ <;> omega
+  simp only [storeMem, toBits]
+  rw [hk, ← hf, BitVec.setWidth_eq]
+
 theorem wp_store_bits_of {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost) (n k : Nat)
     (v : Arg Val (.bits n)) (a : Arg Val i64) (cont : Expr Val Cont rs) (m : Mem 64)
     (hn : n = 8 * k) (hok : storeOk m (.bits n) a.val)
     (hk : wp Γ Q X cont (Mem.storeInt m a.val k v.val.toInt)) :
     wp Γ Q X (.store v a cont) m :=
   ⟨hok, (storeMem_bits_eq hn) ▸ hk⟩
+
+theorem wp_store_float_of {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost) (f : Fmt) (k : Nat)
+    (v : Arg Val (.float f)) (a : Arg Val i64) (cont : Expr Val Cont rs) (m : Mem 64)
+    (hf : f.width = 8 * k) (hok : storeOk m (.float f) a.val)
+    (hk : wp Γ Q X cont (Mem.storeInt m a.val k v.val.toInt)) :
+    wp Γ Q X (.store v a cont) m :=
+  ⟨hok, (storeMem_float_eq hf) ▸ hk⟩
 
 theorem normIdx_toNat_shiftLeft_nat {w : Nat} (x : BitVec w) (n : Nat) :
     (x <<< n).toNat = (2 ^ n * x.toNat) % 2 ^ w := by
@@ -236,6 +274,22 @@ register_option framecalc.fcall.v2 : Bool := {
     "framecalc: enable fcall v2 (*Mem unfold, ExtraFrame inference, ArrSet merge repack)"
 }
 
+/-- Alias to `FC.protectedSpatialHeadHookRef` (initialized in `Repack`). -/
+def protectedSpatialHeadHookRef : IO.Ref (Name → Bool) :=
+  FC.protectedSpatialHeadHookRef
+
+/-- Register an additional predicate recognizing protected spatial head constants. -/
+def registerProtectedSpatialHead (p : Name → Bool) : IO Unit :=
+  FC.registerProtectedSpatialHead p
+
+/-- Alias to `FC.fcallPureCloserHookRef` (initialized in `Repack`). -/
+def fcallPureCloserHookRef : IO.Ref (Expr → FC.GrindContextM (Option Expr)) :=
+  FC.fcallPureCloserHookRef
+
+/-- Register a fallback structural closer for pure side-goals in `fcall!`. -/
+def registerFcallPureCloser (f : Expr → FC.GrindContextM (Option Expr)) : IO Unit :=
+  FC.registerFcallPureCloser f
+
 /-- The value of an argument: `Arg.var x` / `Arg.imm v` with tuple projections reduced. -/
 def argVal (a : Expr) : Sym.SymM Expr := do
   let v ← if a.isAppOfArity ``LeanQbe.T.Arg.var 3 || a.isAppOfArity ``LeanQbe.T.Arg.imm 3 then
@@ -268,15 +322,28 @@ private def toBytesBv? (bs : Expr) (n : Nat) (w : Expr) : MetaM (Option Expr) :=
 def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
     FC.GrindContextM Expr := do
   let (Γ, rs, Q, X, m) := (wpArgs[0]!, wpArgs[1]!, wpArgs[2]!, wpArgs[3]!, wpArgs[5]!)
-  let (addr, n, w) ← FC.withCtx do
+  let (addr, n, w, canonT, isFloat) ← FC.withCtx do
     let t' ← whnfR t
-    unless t'.isAppOfArity ``LeanQbe.T.Ty.bits 1 do
-      throwError "fstep: load of a non-bits type {t}"
+    let (w, canonT, isFloat) ←
+      if t'.isAppOfArity ``LeanQbe.T.Ty.bits 1 then
+        let w := t'.appArg!
+        pure (w, mkApp (mkConst ``LeanQbe.T.Ty.bits) w, false)
+      else if t'.isAppOfArity ``LeanQbe.T.Ty.float 1 then
+        let fmt := t'.appArg!
+        let w := mkApp (mkConst ``LeanQbe.T.Fmt.width) fmt
+        pure (w, mkApp (mkConst ``LeanQbe.T.Ty.float) fmt, true)
+      else
+        throwError "fstep: load of unsupported non-scalar type {t}"
     let addr ← Elab.Tactic.Grind.liftGrindM (argVal a)
-    pure (addr, ← natVal (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t), t'.appArg!)
+    pure (addr, ← natVal (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t), w, canonT, isFloat)
+  let (toBytesEqThm, toBytesThm, rawLoadThm) :=
+    if isFloat then
+      (``loadVal_toBytes_float_of_sep_eq, ``loadVal_toBytes_float_of_sep, ``loadVal_float_of_sep)
+    else
+      (``loadVal_toBytes_bv_of_sep_eq, ``loadVal_toBytes_bv_of_sep, ``loadVal_bits_of_sep)
   let f ← FC.Store.frameAccess m addr (mkNatLit n) using?
   FC.Store.keepOpening f
-  let bytesT := mkApp (mkConst ``LeanQbe.T.Ty.bytes) (mkApp (mkConst ``LeanQbe.T.Ty.bits) w)
+  let bytesT := mkApp (mkConst ``LeanQbe.T.Ty.bytes) canonT
   let hw ← FC.withCtx do
     let u64Bound ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 64]
     let pf ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit n, u64Bound])
@@ -291,7 +358,7 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
           let hToB ← mkCongrArg bs0.appFn! hInt
           let toB' ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x']]
           let heq' ← mkExpectedTypeHint hToB (← mkEq f.bs toB')
-          let hl ← mkAppM ``loadVal_toBytes_bv_of_sep_eq #[f.hmem, heq', hw]
+          let hl ← mkAppM toBytesEqThm #[f.hmem, heq', hw]
           pure (hl, x')
         | none =>
           let toB ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x]]
@@ -299,7 +366,7 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
           let eqAtom := mkApp2 (mkConst ``Eq [1]) (← inferType m) at_
           let sepE ← mkAppM ``Std.ExtHashMap.sep #[eqAtom, f.R]
           let hmem' ← mkExpectedTypeHint f.hmem (mkApp sepE m)
-          let hl ← mkAppM ``loadVal_toBytes_bv_of_sep #[hmem', hw]
+          let hl ← mkAppM toBytesThm #[hmem', hw]
           pure (hl, x)
       pure (hl, x', false)
     | none =>
@@ -316,14 +383,14 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
           | none => pure (x, hmid)
         let toB ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x']]
         let heq' ← mkExpectedTypeHint hmid' (← mkEq f.bs toB)
-        let hl ← mkAppM ``loadVal_toBytes_bv_of_sep_eq #[f.hmem, heq', hw]
+        let hl ← mkAppM toBytesEqThm #[f.hmem, heq', hw]
         return some (hl, x')
       match whole? with
       | some (hl, x) => pure (hl, x, false)
       | none =>
         let (hl, v) ← FC.withCtx do
           let hlen' ← mkExpectedTypeHint f.hlen (← mkEq (← mkAppM ``List.length #[f.bs]) bytesT)
-          let hl ← mkAppM ``loadVal_bits_of_sep #[f.hmem, hlen', hw]
+          let hl ← mkAppM rawLoadThm #[f.hmem, hlen', hw]
           let some (_, _, rhs) := (← inferType hl).eq? | throwError "fstep: unexpected load lemma"
           pure (hl, rhs.appArg!)
         pure (hl, v, true)
@@ -338,25 +405,30 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
     return mkAppN (mkConst ``wp_load_of) #[rs, Γ, Q, X, t, a, k, m, v, hl', cont]
 
 /-- One store step: transport every framing hypothesis about `m` to `m'`. For byte-aligned
-`.bits n` (`n = 8 * k`), `m' := Mem.storeInt m a k v.toInt` and the stored integer is `v.toInt`;
-other types keep `storeMem`. -/
+`.bits n` / `.float f` (`width = 8 * k`), `m' := Mem.storeInt m a k v.toInt` and the stored
+integer is `v.toInt`; other types keep `storeMem`. -/
 def stepStore (wpArgs : Array Expr) (t v a k : Expr) (using? : Option Expr) :
     FC.GrindContextM Expr := do
   let (Γ, rs, Q, X, m) := (wpArgs[0]!, wpArgs[1]!, wpArgs[2]!, wpArgs[3]!, wpArgs[5]!)
-  let (addr, val, n, bitsWidth?) ← FC.withCtx do
+  let (addr, val, n, bvStoreInfo?) ← FC.withCtx do
     let t' ← whnfR t
     let n ← natVal (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t)
-    let bitsWidth? ←
+    let bvStoreInfo? ←
       if t'.isAppOfArity ``LeanQbe.T.Ty.bits 1 then
         let w := t'.appArg!
         let wN ← natVal w
-        pure (if wN == 8 * n then some (w, wN) else none)
+        pure (if wN == 8 * n then some (false, w, w, wN) else none)
+      else if t'.isAppOfArity ``LeanQbe.T.Ty.float 1 then
+        let fmt := t'.appArg!
+        let w := mkApp (mkConst ``LeanQbe.T.Fmt.width) fmt
+        let wN ← natVal w
+        pure (if wN == 8 * n then some (true, fmt, w, wN) else none)
       else pure none
     let addr ← Elab.Tactic.Grind.liftGrindM (argVal a)
     let val ← Elab.Tactic.Grind.liftGrindM (argVal v)
-    pure (addr, val, n, bitsWidth?)
+    pure (addr, val, n, bvStoreInfo?)
   let (newMem, vInt) ← FC.withCtx do
-    if bitsWidth?.isSome then
+    if bvStoreInfo?.isSome then
       let vInt ← mkAppM ``BitVec.toInt #[val]
       let newMem ← mkAppM ``Mem.storeInt #[m, addr, mkNatLit n, vInt]
       pure (newMem, vInt)
@@ -382,15 +454,16 @@ def stepStore (wpArgs : Array Expr) (t v a k : Expr) (using? : Option Expr) :
   FC.withCtx do
     let aVal ← mkAppM ``LeanQbe.T.Arg.val #[a]
     let hok' ← mkExpectedTypeHint hok (← mkAppM ``LeanQbe.T.storeOk #[m, t, aVal])
-    if let some (w, wN) := bitsWidth? then
+    if let some (isFl, argE, wE, wN) := bvStoreInfo? then
       let hn ← mkExpectedTypeHint (← mkEqRefl (mkNatLit wN))
-        (← mkEq w (← mkAppM ``HMul.hMul #[mkNatLit 8, mkNatLit n]))
+        (← mkEq wE (← mkAppM ``HMul.hMul #[mkNatLit 8, mkNatLit n]))
       let hk' ← mkExpectedTypeHint cont (mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X k
         (← mkAppM ``Mem.storeInt
           #[m, aVal, mkNatLit n,
             ← mkAppM ``BitVec.toInt #[← mkAppM ``LeanQbe.T.Arg.val #[v]]]))
-      return mkAppN (mkConst ``wp_store_bits_of)
-        #[rs, Γ, Q, X, w, mkNatLit n, v, a, k, m, hn, hok', hk']
+      let thmNm := if isFl then ``wp_store_float_of else ``wp_store_bits_of
+      return mkAppN (mkConst thmNm)
+        #[rs, Γ, Q, X, argE, mkNatLit n, v, a, k, m, hn, hok', hk']
     else
       return mkAppN (mkConst ``wp_store_of) #[rs, Γ, Q, X, t, v, a, k, m, hok', cont]
 
@@ -847,23 +920,315 @@ def childGoal (g : Meta.Grind.Goal) (parent : LocalContext) (m : MVarId) :
 xs m` from `wp_loop_inv`, or the back-edge `ih`): apply it only when the choice is forced —
 exactly one local hypothesis has the goal's head predicate as its conclusion, and applying it
 leaves only proof obligations — with the tuple `match`es reduced via `Sym.dsimp`. -/
-def applyJoinHyp? (m : MVarId) : Sym.SymM (Option (List MVarId)) := m.withContext do
-  let ty ← instantiateMVars (← m.getType)
-  let .fvar j := ty.getAppFn | return none
-  let some gs ← withDefault do
-    let mut cands : Array LocalDecl := #[]
-    for d in (← getLCtx) do
-      if d.isImplementationDetail then continue
-      let concl ← forallTelescopeReducing d.type fun _ c => pure c
-      if concl.getAppFn == .fvar j then
-        cands := cands.push d
-    let #[d] := cands | return none
-    (observing? (do
-      let gs ← m.apply d.toExpr
-      let gs ← gs.filterM fun g => return !(← g.isAssigned)
-      unless ← gs.allM (fun g => g.withContext do isProp (← instantiateMVars (← g.getType))) do
+private partial def splitJoinSepAtoms (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
+  let e := e.consumeMData
+  if e.getAppFn.isConstOf ``Std.ExtHashMap.sep && e.getAppNumArgs ≥ 2 then
+    splitJoinSepAtoms e.appArg! (splitJoinSepAtoms e.appFn!.appArg! acc)
+  else if e.getAppFn.isConstOf ``Std.ExtHashMap.emp then acc
+  else acc.push e
+
+private partial def etaExpandStructMVar? (m : MVarId) (fuel : Nat := 3) : MetaM Bool := do
+  if fuel == 0 || (← m.isAssigned) then return false
+  let ty ← whnf (← instantiateMVars (← m.getType))
+  let .const structName lvls := ty.getAppFn | return false
+  let env ← getEnv
+  unless isStructure env structName && !isClass env structName do return false
+  let ctor := getStructureCtor env structName
+  let ctorVal ← getConstInfoCtor ctor.name
+  if ctorVal.numFields == 0 || ctorVal.numFields > 16 then return false
+  let params := ty.getAppArgs.take ctorVal.numParams
+  let ctorFn := mkAppN (mkConst ctor.name lvls) params
+  let mut curTy ← inferType ctorFn
+  let mut fieldArgs : Array Expr := #[]
+  let mut newMVars : Array MVarId := #[]
+  for _ in [:ctorVal.numFields] do
+    curTy ← whnf curTy
+    let .forallE n d b _ := curTy | return false
+    let fv ← mkFreshExprMVar d .natural n
+    fieldArgs := fieldArgs.push fv
+    newMVars := newMVars.push fv.mvarId!
+    curTy := b.instantiate1 fv
+  let val := mkAppN ctorFn fieldArgs
+  if ← isDefEq (mkMVar m) val then
+    for fm in newMVars do
+      discard <| etaExpandStructMVar? fm (fuel - 1)
+    return true
+  return false
+
+private def collectUnassignedNonPropMVars (gs : List MVarId) : MetaM (Array MVarId) := do
+  let mut seen : Std.HashSet MVarId := {}
+  let mut out : Array MVarId := #[]
+  let addMV (mv : MVarId) (seen : Std.HashSet MVarId) (out : Array MVarId) :
+      MetaM (Std.HashSet MVarId × Array MVarId) := do
+    if seen.contains mv || (← mv.isAssigned) then return (seen, out)
+    let mTy ← instantiateMVars (← mv.getType)
+    if ← isProp mTy then return (seen, out)
+    return (seen.insert mv, out.push mv)
+  for g in gs do
+    if ← g.isAssigned then continue
+    let (s, o) ← addMV g seen out
+    seen := s; out := o
+    let ty ← instantiateMVars (← g.getType)
+    let (_, st) ← (Meta.collectMVars ty).run {}
+    for mv in st.result do
+      let (s', o') ← addMV mv seen out
+      seen := s'; out := o'
+  return out
+
+private def unfoldPredHeadOnce? (p : Expr) : MetaM (Option Expr) := do
+  let p := p.cleanupAnnotations.headBeta
+  let some fnName := p.getAppFn.constName? | return none
+  if fnName == ``Std.ExtHashMap.sep || fnName == ``Std.ExtHashMap.emp || fnName == ``Eq ||
+      fnName == `LeanQbe.T.bytes || fnName == `LeanQbe.T.region ||
+      fnName == `LeanQbe.T.cell || fnName == `LeanQbe.T.cell64 ||
+      fnName == `LeanQbe.T.array || fnName == `LeanQbe.T.array64 ||
+      (← protectedSpatialHeadHookRef.get) fnName then
+    return none
+  let some unf ← withDefault (unfoldDefinition? p) | return none
+  let unf := unf.cleanupAnnotations.headBeta
+  match unf with
+  | .lam _ _ (.app f (.bvar 0)) _ =>
+    return some (if !f.hasLooseBVar 0 then f else unf)
+  | _ => return some unf
+
+private def tryDefEqDefault (a b : Expr) : MetaM Bool := do
+  let s ← saveState
+  if ← withDefault (isDefEq a b) then
+    return true
+  restoreState s
+  return false
+
+private partial def collectJoinAndConjuncts (e : Expr) (acc : Array Expr := #[]) :
+    Array Expr :=
+  let e := e.consumeMData
+  if e.isAppOfArity ``And 2 then
+    collectJoinAndConjuncts e.appArg! (collectJoinAndConjuncts e.appFn!.appArg! acc)
+  else
+    acc.push e
+
+private partial def isMVarOrStructProj (e : Expr) : Bool :=
+  let e := e.consumeMData.headBeta
+  if e.isMVar then true
+  else if e.isProj then isMVarOrStructProj e.projExpr!
+  else if e.isAppOfArity ``Prod.fst 3 || e.isAppOfArity ``Prod.snd 3 then
+    isMVarOrStructProj (e.getArg! 2)
+  else false
+
+private def collectContextMVars (m : MVarId) : MetaM (Std.HashSet MVarId) := m.withContext do
+  let mut seen : Std.HashSet MVarId := {}
+  let (_, stTgt) ← (Meta.collectMVars (← instantiateMVars (← m.getType))).run {}
+  for mv in stTgt.result do
+    seen := seen.insert mv
+  for d in (← getLCtx) do
+    if d.isImplementationDetail then continue
+    let (_, stD) ← (Meta.collectMVars (← instantiateMVars d.type)).run {}
+    for mv in stD.result do
+      seen := seen.insert mv
+  return seen
+
+private def resolveJoinSubgoals (m : MVarId) (preMVars : Std.HashSet MVarId)
+    (gs0 : List MVarId) (unifyGhost : Bool) : MetaM (List MVarId) := m.withContext do
+  let mut gs ← gs0.filterM fun g => return !(← g.isAssigned)
+  if !unifyGhost then
+    unless ← gs.allM (fun g => g.withContext do isProp (← instantiateMVars (← g.getType))) do
+      throwError "applyJoinHyp?: unresolved non-proof argument"
+    let remMVs ← collectUnassignedNonPropMVars gs
+    for mv in remMVs do
+      unless preMVars.contains mv do
         throwError "applyJoinHyp?: unresolved non-proof argument"
-      pure gs) : MetaM _)
+    return gs
+  let freshMVs ← collectUnassignedNonPropMVars gs
+  -- Collect spatial hyps in caller context once.
+  let mut spatialHyps : Array (LocalDecl × Expr × Expr) := #[]
+  for d in (← getLCtx) do
+    if d.isImplementationDetail || d.isAuxDecl then continue
+    let dTy ← instantiateMVars d.type
+    if let some (dPred, dMem) ← FC.spatialView? dTy then
+      spatialHyps := spatialHyps.push (d, dPred, dMem)
+  let runUnifyPass (gsCur : List MVarId) : MetaM (List MVarId) := do
+    for _ in [:4] do
+      let mut changed := false
+      for g in gsCur do
+        if ← g.isAssigned then continue
+        let gTy ← instantiateMVars (← g.getType)
+        if let some (_, lhs, rhs) := gTy.eq? then
+          if (isMVarOrStructProj lhs && !rhs.hasExprMVar) ||
+              (isMVarOrStructProj rhs && !lhs.hasExprMVar) then
+            if ← tryDefEqDefault lhs rhs then
+              let lhs' ← instantiateMVars lhs
+              if !lhs'.hasExprMVar then
+                g.assign (← mkEqRefl lhs')
+                changed := true
+                continue
+        if let some (gPred, gMem) ← FC.spatialView? gTy then
+          if gTy.hasExprMVar then
+            let mut matched := false
+            for (d, dPred, dMem) in spatialHyps do
+              if !(gMem == dMem || (← withNewMCtxDepth (isDefEq gMem dMem))) then continue
+              if ← tryDefEqDefault gPred dPred then
+                let dTyInst ← instantiateMVars d.type
+                let gTyInst ← instantiateMVars gTy
+                if ← tryDefEqDefault gTyInst dTyInst then
+                  g.assign d.toExpr
+                changed := true
+                matched := true
+                break
+            if matched then continue
+            let gUnf? ← unfoldPredHeadOnce? gPred
+            for (_d, dPred, dMem) in spatialHyps do
+              if !(gMem == dMem || (← withNewMCtxDepth (isDefEq gMem dMem))) then continue
+              let dUnf? ← unfoldPredHeadOnce? dPred
+              let dAtoms := splitJoinSepAtoms (dUnf?.getD dPred)
+              let mut hit := false
+              for a in dAtoms do
+                if ← tryDefEqDefault gPred a then
+                  hit := true; break
+                if let some gUnf := gUnf? then
+                  let gAtoms := splitJoinSepAtoms gUnf
+                  if gAtoms.size == 1 then
+                    if ← tryDefEqDefault gAtoms[0]! a then
+                      hit := true; break
+              if !hit then
+                if let (some gUnf, some dUnf) := (gUnf?, dUnf?) then
+                  if ← tryDefEqDefault gUnf dUnf then
+                    hit := true
+              if hit then
+                changed := true
+                break
+            if changed then continue
+        if gTy.hasExprMVar && (← isProp gTy) then
+          let mut matchD : Option LocalDecl := none
+          let mut multi := false
+          for d in (← getLCtx) do
+            if d.isImplementationDetail || d.isAuxDecl then continue
+            let dTy ← instantiateMVars d.type
+            if dTy.hasExprMVar then continue
+            let saved ← saveState
+            if ← withDefault (isDefEq gTy dTy) then
+              restoreState saved
+              if matchD.isSome then multi := true; break
+              matchD := some d
+            else
+              restoreState saved
+          if !multi then
+            if let some d := matchD then
+              if ← tryDefEqDefault gTy (← instantiateMVars d.type) then
+                g.assign d.toExpr
+                changed := true
+                continue
+        if gTy.consumeMData.isAppOfArity ``And 2 && gTy.hasExprMVar then
+          for c0 in collectJoinAndConjuncts gTy do
+            let c ← instantiateMVars c0
+            if let some (_, lhs, rhs) := c.eq? then
+              if (isMVarOrStructProj lhs && !rhs.hasExprMVar) ||
+                  (isMVarOrStructProj rhs && !lhs.hasExprMVar) then
+                if ← tryDefEqDefault lhs rhs then
+                  changed := true
+            else if let some (cPred, cMem) ← FC.spatialView? c then
+              if c.hasExprMVar then
+                let mut matched := false
+                for (_d, dPred, dMem) in spatialHyps do
+                  if !(cMem == dMem || (← withNewMCtxDepth (isDefEq cMem dMem))) then continue
+                  if ← tryDefEqDefault cPred dPred then
+                    changed := true; matched := true; break
+                unless matched do
+                  let cUnf? ← unfoldPredHeadOnce? cPred
+                  for (_d, dPred, dMem) in spatialHyps do
+                    if !(cMem == dMem || (← withNewMCtxDepth (isDefEq cMem dMem))) then continue
+                    let dUnf? ← unfoldPredHeadOnce? dPred
+                    let dAtoms := splitJoinSepAtoms (dUnf?.getD dPred)
+                    let mut hit := false
+                    for a in dAtoms do
+                      if ← tryDefEqDefault cPred a then
+                        hit := true; break
+                      if let some cUnf := cUnf? then
+                        let cAtoms := splitJoinSepAtoms cUnf
+                        if cAtoms.size == 1 then
+                          if ← tryDefEqDefault cAtoms[0]! a then
+                            hit := true; break
+                    if hit then
+                      changed := true; break
+      unless changed do break
+    gsCur.filterM fun g => return !(← g.isAssigned)
+  -- Pass 0: whole-term unification before structure eta-expansion.
+  gs ← runUnifyPass gs
+  -- Pass 1: eta-expand remaining unassigned structure/Prod ghost mvars and unify again.
+  let mut expanded := false
+  for mv in freshMVs do
+    unless ← mv.isAssigned do
+      if ← etaExpandStructMVar? mv then
+        expanded := true
+  if expanded then
+    gs ← runUnifyPass gs
+  unless ← gs.allM (fun g => g.withContext do isProp (← instantiateMVars (← g.getType))) do
+    throwError "applyJoinHyp?: unresolved non-proof argument"
+  let remMVs ← collectUnassignedNonPropMVars gs
+  for mv in remMVs do
+    unless preMVars.contains mv do
+      throwError "applyJoinHyp?: unresolved non-proof argument"
+  return gs
+
+/-- Apply a join/loop hypothesis (or explicit `proof?`) to a continuation-jump goal `m`,
+unifying ghost-state binders (`Prod`/structures + spatial hypotheses) and normalizing subgoals. -/
+def applyJoinHypWith? (m : MVarId) (proof? : Option Expr := none) (unifyGhost : Bool := true) :
+    Sym.SymM (Option (List MVarId)) := m.withContext do
+  let some gs ← withDefault do
+    let pf? ← match proof? with
+      | some p => pure (some p)
+      | none =>
+        let ty ← instantiateMVars (← m.getType)
+        let ty := if unifyGhost then FC.Head.reduceSmall ty else ty
+        let .fvar j := ty.getAppFn | pure none
+        let skipPost ← if unifyGhost then
+            let jTy := (← instantiateMVars (← inferType (.fvar j))).consumeMData
+            pure (jTy.isAppOf ``LeanQbe.T.Post)
+          else pure false
+        if skipPost then pure none
+        else
+          let mut cands : Array LocalDecl := #[]
+          for d in (← getLCtx) do
+            if d.isImplementationDetail then continue
+            let concl ← forallTelescopeReducing d.type fun _ c => pure c
+            if concl.getAppFn == .fvar j then
+              cands := cands.push d
+          match cands with
+          | #[d] => pure (some d.toExpr)
+          | _ => pure none
+    let some pf := pf? | return (none : Option (List MVarId))
+    if !unifyGhost then
+      (observing? (do
+        let gs ← m.apply pf
+        let gs ← gs.filterM fun g => return !(← g.isAssigned)
+        unless ← gs.allM (fun g => g.withContext do isProp (← instantiateMVars (← g.getType))) do
+          throwError "applyJoinHyp?: unresolved non-proof argument"
+        pure gs) : MetaM _)
+    else
+      let preMVars ← collectContextMVars m
+      let applyWithMetaFallback : MetaM (List MVarId) := do
+        let s ← saveState
+        try
+          return ← m.apply pf
+        catch _ =>
+          restoreState s
+          let pfTy ← instantiateMVars (← inferType pf)
+          let (mvars, _, concl) ← forallMetaTelescopeReducing pfTy
+          for mv in mvars do
+            unless ← mv.mvarId!.isAssigned do
+              let mTy ← instantiateMVars (← mv.mvarId!.getType)
+              unless ← isProp mTy do
+                discard <| etaExpandStructMVar? mv.mvarId!
+          let mTy ← instantiateMVars (← m.getType)
+          unless ← withDefault (isDefEq concl mTy) do
+            throwError "applyJoinHyp?: conclusion mismatch"
+          m.assign (mkAppN pf mvars)
+          let mut out : List MVarId := []
+          for mv in mvars do
+            unless ← mv.mvarId!.isAssigned do
+              out := out ++ [mv.mvarId!]
+          return out
+      (observing? (do
+        let gs ← applyWithMetaFallback
+        resolveJoinSubgoals m preMVars gs true) : MetaM _)
     | return none
   let dsimpMethods : Sym.DSimp.Methods := {
     pre := Sym.DSimp.zeta >> Sym.DSimp.beta
@@ -876,6 +1241,9 @@ def applyJoinHyp? (m : MVarId) : Sym.SymM (Option (List MVarId)) := m.withContex
     let t' ← Sym.dsimp tShared (methods := dsimpMethods)
     if t' != t then g.replaceTargetDefEq t' else pure g
   return some gs'
+
+def applyJoinHyp? (m : MVarId) : Sym.SymM (Option (List MVarId)) :=
+  applyJoinHypWith? m none false
 
 /-- Internalise the new declarations of `gs` into `g`'s E-graph. -/
 def childGoals (g : Meta.Grind.Goal) (parent : LocalContext) (gs : List MVarId) :
@@ -1113,17 +1481,16 @@ private partial def unfoldSpecHead (ty : Expr) : MetaM Expr :=
       | none => break
     return cur
 
-private def protectedSpatialHead (env : Environment) (n : Name) : Bool :=
-  n == ``Std.ExtHashMap.emp || n == ``Std.ExtHashMap.sep || n == ``Eq ||
-  n == `LeanQbe.T.bytes || n == `LeanQbe.T.region ||
-  n == `LeanQbe.T.cell || n == `LeanQbe.T.cell64 ||
-  n == `LeanQbe.T.array || n == `LeanQbe.T.array64 ||
-  n == ``LeanQbe.T.FC.contains ||
-  n == `LeanQbe.T.Examples.Kissat.Spec.ArrSet ||
-  n == `LeanQbe.T.Examples.Kissat.Spec.ArrSet.sepL ||
-  n == `LeanQbe.T.Examples.Kissat.Spec.arrAtom ||
-  !(FC.frameProcExt.getEntries env n).isEmpty ||
-  !(FC.targetProcExt.getEntries env n).isEmpty
+private def protectedSpatialHead (env : Environment) (n : Name) : IO Bool := do
+  if n == ``Std.ExtHashMap.emp || n == ``Std.ExtHashMap.sep || n == ``Eq ||
+      n == `LeanQbe.T.bytes || n == `LeanQbe.T.region ||
+      n == `LeanQbe.T.cell || n == `LeanQbe.T.cell64 ||
+      n == `LeanQbe.T.array || n == `LeanQbe.T.array64 ||
+      n == ``LeanQbe.T.FC.contains ||
+      !(FC.frameProcExt.getEntries env n).isEmpty ||
+      !(FC.targetProcExt.getEntries env n).isEmpty then
+    return true
+  return (← protectedSpatialHeadHookRef.get) n
 
 private def etaReduceMemLam (e : Expr) : Expr :=
   match e with
@@ -1141,9 +1508,7 @@ private partial def isCleanSpatialTree (e : Expr) : MetaM Bool := do
       n == `LeanQbe.T.bytes || n == `LeanQbe.T.region ||
       n == `LeanQbe.T.cell || n == `LeanQbe.T.cell64 ||
       n == `LeanQbe.T.array || n == `LeanQbe.T.array64 ||
-      n == `LeanQbe.T.Examples.Kissat.Spec.ArrSet ||
-      n == `LeanQbe.T.Examples.Kissat.Spec.ArrSet.sepL ||
-      n == `LeanQbe.T.Examples.Kissat.Spec.arrAtom then
+      (← protectedSpatialHeadHookRef.get) n then
     return true
   if e.isLambda || e.isForall then return false
   FC.isHeapPredTy (← inferType e)
@@ -1185,7 +1550,7 @@ private partial def normSpatialPred (depth : Nat) (p0 : Expr) : MetaM (Expr × O
   if depth == 0 then return (p0, none)
   let env ← getEnv
   let some fnName := p.getAppFn.constName? | return (p0, none)
-  if protectedSpatialHead env fnName then return (p0, none)
+  if ← protectedSpatialHead env fnName then return (p0, none)
   let rules := (FC.registryExt.getState env).rules
   for rule in rules do
     if rule.kind != .eqn || rule.lhsHead != fnName then continue
@@ -1420,18 +1785,17 @@ private partial def splitSepAtomsStepper (e : Expr) (acc : Array Expr := #[]) : 
   else
     acc.push e
 
-private def isPrimitiveSpatialAtom (e : Expr) : Bool :=
+private def isPrimitiveSpatialAtom (e : Expr) : IO Bool := do
   let fn := e.getAppFn
   match fn.constName? with
   | some n =>
-    n == ``Eq || n == ``Std.ExtHashMap.emp ||
-    n == `LeanQbe.T.bytes || n == `LeanQbe.T.region ||
-    n == `LeanQbe.T.cell || n == `LeanQbe.T.cell64 ||
-    n == `LeanQbe.T.array || n == `LeanQbe.T.array64 ||
-    n == `LeanQbe.T.Examples.Kissat.Spec.ArrSet ||
-    n == `LeanQbe.T.Examples.Kissat.Spec.ArrSet.sepL ||
-    n == `LeanQbe.T.Examples.Kissat.Spec.arrAtom
-  | none => false
+    if n == ``Eq || n == ``Std.ExtHashMap.emp ||
+        n == `LeanQbe.T.bytes || n == `LeanQbe.T.region ||
+        n == `LeanQbe.T.cell || n == `LeanQbe.T.cell64 ||
+        n == `LeanQbe.T.array || n == `LeanQbe.T.array64 then
+      return true
+    return (← protectedSpatialHeadHookRef.get) n
+  | none => return false
 
 private def mkEmpFrameForType? (fTy : Expr) (arity : Nat) : MetaM (Option Expr) := do
   forallBoundedTelescope fTy (some arity) fun xs retTy => do
@@ -1499,7 +1863,7 @@ private def resolveCallExtraFrames? (gt : MVarId) (using? : Option Expr) :
     for i in [:srcAtoms.size] do
       if claimed[i]! then continue
       let s := srcAtoms[i]!
-      if isPrimitiveSpatialAtom s then continue
+      if ← isPrimitiveSpatialAtom s then continue
       if s.isFVar || s.isMVar || s.getAppNumArgs < tArgs.size then continue
       let sArgs := s.getAppArgs
       let sPrefix := mkAppN s.getAppFn (sArgs[:sArgs.size - tArgs.size])
@@ -1618,7 +1982,7 @@ private partial def solvePureGoalStructural? (prop : Expr) : FC.GrindContextM (O
                 return none
           if let some pf := pf? then
             return some pf
-  return none
+  return ← (← fcallPureCloserHookRef.get) propW
 
 private def solveCallPureGoals (preTask : Bool) (taskMVars : Std.HashSet MVarId) :
     FC.GrindContextM Unit := do

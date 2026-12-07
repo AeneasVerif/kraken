@@ -40,17 +40,16 @@ structure WNormConfig where
   initFlagSlot : UInt32 := 1016
   initFnName : String := "__init_data"
   resetSpOnExportedEntry : Bool := false
+  isolatedState : Bool := true
+  auxStackBytes : Nat := 65536
   inlineMaxInstrs : Nat := 24
   inlineRounds : Nat := 2
   inlineCallerMaxInstrs : Nat := 16384
   inlineMaxAddedInstrs : Nat := 4096
   deriving DecidableEq, Repr, Inhabited
 
-/-- Active linear-memory data segment from WebAssembly Section 11. -/
-structure RawWDataSeg where
-  offset : BitVec 32
-  data : ByteArray
-  deriving Inhabited
+/-- Active linear-memory data segment from WebAssembly Section 11 (aliases core `WDataSeg`). -/
+abbrev RawWDataSeg := WDataSeg
 
 /-- Extended WebAssembly instruction AST supporting `global.set` (`0x24`). -/
 inductive RawWInstr where
@@ -168,7 +167,7 @@ elements and `0` `call_indirect`), returning declared table count (`0` or `1`). 
   if count > 1 then
     throw s!"multiple tables ({count}) unsupported in WebAssembly normalizer"
   let mut rCur := cur
-  for _ in [0:count.toNat] do
+  for _ in List.range count.toNat do
     let (elemTy, rElem) ← rCur.readU8
     if elemTy != 0x70 && elemTy != 0x6F then
       throw s!"unsupported table element type {elemTy} at offset {rCur.pos}"
@@ -190,47 +189,48 @@ elements and `0` `call_indirect`), returning declared table count (`0` or `1`). 
     throw s!"non-empty element section ({count} segments) unsupported"
   r1.ensureEmpty "element section"
 
-/-- Parse `i32.const` constant expression terminated by `0x0B`. -/
-@[expose] def decodeConstI32Expr (r : Reader) : Except String (BitVec 32 × Reader) := do
-  let (op, r1) ← r.readU8
-  if op != 0x41 then
-    throw s!"expected i32.const (0x41) in offset expr, got {op} at offset {r.pos}"
-  let (val, r2) ← decodeS32 r1
-  let (endB, r3) ← r2.readU8
-  if endB != 0x0B then
-    throw s!"expected 0x0B end in offset expr, got {endB} at offset {r2.pos}"
-  .ok (val, r3)
+/-- Decode a single raw function's locals and extended instruction body from `bodyBytes`. -/
+@[expose] def decodeRawFuncBody (fnIdx : Nat) (bodyBytes : ByteArray) :
+    Except String (List WValTy × List RawWInstr) := do
+  let bodyReader : Reader := ⟨bodyBytes, 0⟩
+  let (localDeclsCount, rLocCount) ← decodeU32 bodyReader
+  if localDeclsCount.toNat > 65536 then
+    throw s!"function {fnIdx} exceeds local declarations cap (65536)"
+  let (locals, curLoc) ← decodeLocalDecls fnIdx localDeclsCount.toNat 0 rLocCount []
+  let (body, endedElse, rEnd) ← decodeRawInstrSeq (bodyReader.remaining + 1) false curLoc
+  if endedElse then throw s!"function {fnIdx} code body terminated with unexpected 'else'"
+  rEnd.ensureEmpty s!"function {fnIdx} code body"
+  .ok (locals, body)
 
-/-- Parse Data section (id 11): active memory-0 segments with `i32.const` offsets. -/
-@[expose] def decodeDataSection (r : Reader) : Except String (List RawWDataSeg) := do
-  let (count, r1) ← decodeU32 r
-  let mut segs : List RawWDataSeg := []
-  let mut cur := r1
-  for _ in [0:count.toNat] do
-    let (mode, rMode) ← decodeU32Nat cur
-    let rAfterMem ←
-      if mode == 0 then
-        pure rMode
-      else if mode == 2 then
-        let (memIdx, rMem) ← decodeU32Nat rMode
-        if memIdx != 0 then
-          throw s!"unsupported non-zero memory index {memIdx} in data segment"
-        pure rMem
-      else
-        throw s!"unsupported data segment mode {mode} (only active memory 0 supported)"
-    let (off, rOff) ← decodeConstI32Expr rAfterMem
-    let (len, rLen) ← decodeU32Nat rOff
-    let (payload, rNext) ← rLen.readBytes len
-    segs := ⟨off, payload⟩ :: segs
-    cur := rNext
-  cur.ensureEmpty "data section"
-  .ok segs.reverse
+/-- Build secondary export forwarding stubs for raw function `i` with extra export names `rest`. -/
+@[expose] def mkRawExportAliases (i tIdx : Nat) (types : List WFuncTy) (rest : List String) :
+    List RawWFunc :=
+  let paramsLen := match types[tIdx]? with | some ft => ft.params.length | none => 0
+  let fwdBody := (List.range paramsLen).map (fun p => RawWInstr.leaf (.local_get p)) ++
+    [.leaf (.call i)]
+  rest.map fun aliasName => ⟨aliasName, tIdx, [], fwdBody, true⟩
 
-/-- Parse DataCount section (id 12): returns declared segment count. -/
-@[expose] def decodeDataCountSection (r : Reader) : Except String Nat := do
-  let (count, r1) ← decodeU32 r
-  r1.ensureEmpty "datacount section"
-  .ok count.toNat
+/-- Structurally recursive loop decoding `rem` raw code entries starting at index `i`. -/
+@[expose] def decodeRawCodeEntries (types : List WFuncTy) (typeIndices : List Nat)
+    (fnExports : List (Nat × String)) :
+    Nat → Nat → Reader → StrSet → List RawWFunc → List RawWFunc →
+    Except String (List RawWFunc × Reader)
+  | 0, _, cur, _, funcsRev, aliasesRev => .ok (funcsRev.reverse ++ aliasesRev.reverse, cur)
+  | rem + 1, i, cur, usedNames, funcsRev, aliasesRev => do
+    let (bodySize, rBodySize) ← decodeU32 cur
+    let (bodyBytes, rNext) ← rBodySize.readBytes bodySize.toNat
+    let (locals, body) ← decodeRawFuncBody i bodyBytes
+    let tIdx := typeIndices[i]?.getD 0
+    let exps := (fnExports.filter (·.1 == i)).map (·.2)
+    let (fnName, isExp, usedNames', aliasesRev') := match exps with
+      | [] =>
+        let nm := pickFreshFnNameStrSet usedNames ("wasm_fn_" ++ natToDecStr i)
+        (nm, false, usedNames.insert nm, aliasesRev)
+      | prim :: rest =>
+        let newAliases := mkRawExportAliases i tIdx types rest
+        (prim, true, usedNames, newAliases.reverse ++ aliasesRev)
+    decodeRawCodeEntries types typeIndices fnExports rem (i + 1) rNext usedNames'
+      (⟨fnName, tIdx, locals, body, isExp⟩ :: funcsRev) aliasesRev'
 
 /-- Parse Code section (id 10) into `RawWFunc` definitions with collision-free internal names
 and forwarding stubs for secondary function export aliases. -/
@@ -239,52 +239,11 @@ and forwarding stubs for secondary function export aliases. -/
   let (count, r1) ← decodeU32 r
   if count.toNat != fnCount then
     throw s!"function section count ({fnCount}) != code section count ({count})"
-  let mut usedNames : Std.HashSet String := {}
-  for (_, nm) in fnExports do
-    usedNames := usedNames.insert nm
-  let mut funcs : Array RawWFunc := Array.emptyWithCapacity fnCount
-  let mut aliases : Array RawWFunc := #[]
-  let mut cur := r1
-  for i in [0:fnCount] do
-    let (bodySize, rBodySize) ← decodeU32 cur
-    let (bodyBytes, rNext) ← rBodySize.readBytes bodySize.toNat
-    cur := rNext
-    let bodyReader : Reader := ⟨bodyBytes, 0⟩
-    let (localDeclsCount, rLocCount) ← decodeU32 bodyReader
-    if localDeclsCount.toNat > 65536 then
-      throw s!"function {i} exceeds local declarations cap (65536)"
-    let mut locals : Array WValTy := #[]
-    let mut totalLocals : Nat := 0
-    let mut curLoc := rLocCount
-    for _ in [0:localDeclsCount.toNat] do
-      let (locCnt, rNextCnt) ← decodeU32 curLoc
-      let (locTy, rNextTy) ← decodeValTy rNextCnt
-      if totalLocals + locCnt.toNat > 65536 then
-        throw s!"function {i} exceeds locals cap (65536)"
-      totalLocals := totalLocals + locCnt.toNat
-      for _ in [0:locCnt.toNat] do
-        locals := locals.push locTy
-      curLoc := rNextTy
-    let (body, endedElse, rEnd) ← decodeRawInstrSeq (bodyReader.remaining + 1) false curLoc
-    if endedElse then throw s!"function {i} code body terminated with unexpected 'else'"
-    rEnd.ensureEmpty s!"function {i} code body"
-    let tIdx := typeIndices[i]?.getD 0
-    let exps := (fnExports.filter (·.1 == i)).map (·.2)
-    let (fnName, isExp) ← match exps with
-      | [] =>
-        let nm := pickFreshFnNameSet usedNames s!"wasm_fn_{i}"
-        usedNames := usedNames.insert nm
-        pure (nm, false)
-      | prim :: rest =>
-        let paramsLen := match types[tIdx]? with | some ft => ft.params.length | none => 0
-        let fwdBody := (List.range paramsLen).map (fun p => RawWInstr.leaf (.local_get p)) ++
-          [.leaf (.call i)]
-        for aliasName in rest do
-          aliases := aliases.push ⟨aliasName, tIdx, [], fwdBody, true⟩
-        pure (prim, true)
-    funcs := funcs.push ⟨fnName, tIdx, locals.toList, body, isExp⟩
+  let usedNames := fnExports.foldl (fun s (_, nm) => s.insert nm) StrSet.empty
+  let (funcs, cur) ←
+    decodeRawCodeEntries types typeIndices fnExports fnCount 0 r1 usedNames [] []
   cur.ensureEmpty "code section"
-  .ok (funcs ++ aliases).toList
+  .ok funcs
 
 /-- WebAssembly binary section order rank (`1..9`, `12` DataCount, `10` Code, `11` Data). -/
 @[expose] def wasmSectionRank (secId : UInt8) : Except String Nat :=
@@ -303,6 +262,88 @@ and forwarding stubs for secondary function export aliases. -/
   | 11 => .ok 12
   | _ => .error s!"unknown section id {secId}"
 
+/-- Intermediate accumulator for `decodeRawSectionsLoop`. -/
+structure RawSecAcc where
+  lastRank : Nat := 0
+  types : List WFuncTy := []
+  typeIndices : List Nat := []
+  numTables : Nat := 0
+  memory : Option WMemSpec := none
+  globals : List WGlobalDecl := []
+  fnExports : List (Nat × String) := []
+  funcs : List RawWFunc := []
+  dataSegs : List RawWDataSeg := []
+  dataCount? : Option Nat := none
+  seenCode : Bool := false
+
+/-- Structurally recursive section-decoding loop for `decodeRawWasmBytes` (kernel-reducible,
+zero `while`/`repeatM`). -/
+@[expose] def decodeRawSectionsLoop (bs : ByteArray) :
+    Nat → Reader → RawSecAcc → Except String RawWModule
+  | fuel, cur, acc =>
+    if cur.pos < bs.size then
+      match fuel with
+      | 0 => .error "section loop fuel exhausted"
+      | fuel' + 1 => do
+        let (secId, r1) ← cur.readU8
+        let (secLen, r2) ← decodeU32 r1
+        let (secBytes, rNext) ← r2.readBytes secLen.toNat
+        if secId == 0 then
+          decodeRawSectionsLoop bs fuel' rNext acc
+        else
+          let rank ← wasmSectionRank secId
+          if rank ≤ acc.lastRank then
+            throw s!"section {secId} out of order or duplicated"
+          let secReader : Reader := ⟨secBytes, 0⟩
+          let acc1 := { acc with lastRank := rank }
+          let acc2 ← match secId with
+            | 1 => do
+              let ts ← decodeTypeSection secReader
+              pure { acc1 with types := ts }
+            | 2 => do
+              decodeImportSectionEmpty secReader
+              pure acc1
+            | 3 => do
+              let tis ← decodeFuncSection secReader
+              pure { acc1 with typeIndices := tis }
+            | 4 => do
+              let nt ← decodeTableSectionUnused secReader
+              pure { acc1 with numTables := nt }
+            | 5 => do
+              let mem ← decodeMemorySection secReader
+              pure { acc1 with memory := mem }
+            | 6 => do
+              let globs ← decodeGlobalSection secReader
+              pure { acc1 with globals := globs }
+            | 7 => do
+              let numMems := if acc1.memory.isSome then 1 else 0
+              let exps ← decodeExportSectionChecked
+                acc1.typeIndices.length acc1.numTables numMems acc1.globals.length secReader
+              pure { acc1 with fnExports := exps }
+            | 9 => do
+              decodeElemSectionEmpty secReader
+              pure acc1
+            | 12 => do
+              let dc ← decodeDataCountSection secReader
+              pure { acc1 with dataCount? := some dc }
+            | 10 => do
+              let fs ← decodeRawCodeSection secReader
+                acc1.typeIndices.length acc1.types acc1.typeIndices acc1.fnExports
+              pure { acc1 with funcs := fs, seenCode := true }
+            | 11 => do
+              let ds ← decodeDataSection secReader
+              pure { acc1 with dataSegs := ds }
+            | _ => throw s!"unexpected section id {secId}"
+          decodeRawSectionsLoop bs fuel' rNext acc2
+    else do
+      if !acc.typeIndices.isEmpty && !acc.seenCode then
+        throw "function section present without corresponding code section"
+      if let some dc := acc.dataCount? then
+        if dc != acc.dataSegs.length then
+          throw s!"datacount mismatch ({dc} != {acc.dataSegs.length})"
+      .ok { types := acc.types, funcs := acc.funcs, memory := acc.memory,
+            globals := acc.globals, dataSegs := acc.dataSegs }
+
 /-- Decode raw `.wasm` binary bytes into a `RawWModule` prior to AST normalization. -/
 @[expose] def decodeRawWasmBytes (bs : ByteArray) : Except String RawWModule := do
   if bs.size < 8 then throw s!"binary too short ({bs.size} bytes < 8-byte wasm header)"
@@ -310,63 +351,16 @@ and forwarding stubs for secondary function export aliases. -/
     throw "invalid WebAssembly magic header (expected '\\0asm')"
   if bs.extract 4 8 != ⟨#[0x01, 0x00, 0x00, 0x00]⟩ then
     throw "unsupported WebAssembly binary version (expected version 1)"
-  let mut cur : Reader := ⟨bs, 8⟩
-  let mut lastRank : Nat := 0
-  let mut types : List WFuncTy := []
-  let mut typeIndices : List Nat := []
-  let mut numTables : Nat := 0
-  let mut memory : Option WMemSpec := none
-  let mut globals : List WGlobalDecl := []
-  let mut fnExports : List (Nat × String) := []
-  let mut funcs : List RawWFunc := []
-  let mut dataSegs : List RawWDataSeg := []
-  let mut dataCount? : Option Nat := none
-  let mut seenCode : Bool := false
-  let mut fuel := bs.size + 100
-  while cur.pos < bs.size do
-    if fuel == 0 then throw "section loop fuel exhausted"
-    fuel := fuel - 1
-    let (secId, r1) ← cur.readU8
-    let (secLen, r2) ← decodeU32 r1
-    let (secBytes, rNext) ← r2.readBytes secLen.toNat
-    cur := rNext
-    if secId == 0 then continue
-    let rank ← wasmSectionRank secId
-    if rank ≤ lastRank then
-      throw s!"section {secId} out of order or duplicated"
-    lastRank := rank
-    let secReader : Reader := ⟨secBytes, 0⟩
-    match secId with
-    | 1 => types ← decodeTypeSection secReader
-    | 2 => decodeImportSectionEmpty secReader
-    | 3 => typeIndices ← decodeFuncSection secReader
-    | 4 => numTables ← decodeTableSectionUnused secReader
-    | 5 => memory ← decodeMemorySection secReader
-    | 6 => globals ← decodeGlobalSection secReader
-    | 7 =>
-      let numMems := if memory.isSome then 1 else 0
-      fnExports ← decodeExportSectionChecked typeIndices.length numTables numMems globals.length
-        secReader
-    | 9 => decodeElemSectionEmpty secReader
-    | 12 => dataCount? ← some <$> decodeDataCountSection secReader
-    | 10 =>
-      funcs ← decodeRawCodeSection secReader typeIndices.length types typeIndices fnExports
-      seenCode := true
-    | 11 => dataSegs ← decodeDataSection secReader
-    | _ => throw s!"unexpected section id {secId}"
-  if !typeIndices.isEmpty && !seenCode then
-    throw "function section present without corresponding code section"
-  if let some dc := dataCount? then
-    if dc != dataSegs.length then
-      throw s!"datacount mismatch ({dc} != {dataSegs.length})"
-  .ok { types := types, funcs := funcs, memory := memory, globals := globals, dataSegs := dataSegs }
+  decodeRawSectionsLoop bs (bs.size + 100) ⟨bs, 8⟩ {}
 
 /-! ## AST Normalization Analysis & Helpers -/
 
-/-- Global variable lowering target: kept immutable global or linear-memory slot. -/
+/-- Global variable lowering target: kept immutable global, linear-memory slot (legacy mode),
+or isolated auxiliary-buffer slot (`isolatedState = true`). -/
 inductive GlobalLoc where
   | imm (newIdx : Nat)
   | mem (addr : UInt32) (ty : WValTy)
+  | aux (addr : UInt32) (ty : WValTy)
   deriving DecidableEq, Repr, Inhabited
 
 /-- Per-function statistics collected prior to single-pass AST rewriting. -/
@@ -376,6 +370,7 @@ structure FnNormStats where
   callsSpilled : Bool := false
   maxExtraI32 : Nat := 0
   maxExtraI64 : Nat := 0
+  maxSpillFrameBytes : Nat := 0
   deriving Inhabited
 
 /-- Count `(i32, i64)` items in a `WValTy` list. -/
@@ -384,12 +379,70 @@ structure FnNormStats where
   | .i32 :: ts => let (n32, n64) := countValTys ts; (n32 + 1, n64)
   | .i64 :: ts => let (n32, n64) := countValTys ts; (n32, n64 + 1)
 
+/-- Pure kernel-reducible balanced binary search tree (AVL) over `Nat` (zero opaque `USize` /
+`Std.HashSet`). -/
+inductive NatSet where
+  | empty
+  | node (h : Nat) (k : Nat) (l r : NatSet)
+  deriving Inhabited
+
+@[expose] def NatSet.height : NatSet → Nat
+  | .empty => 0
+  | .node h _ _ _ => h
+
+@[expose] def NatSet.mkNode (k : Nat) (l r : NatSet) : NatSet :=
+  .node (max l.height r.height + 1) k l r
+
+@[expose] def NatSet.balance (k : Nat) (l r : NatSet) : NatSet :=
+  let hl := l.height
+  let hr := r.height
+  if hl > hr + 1 then
+    match l with
+    | .node _ lk ll lr =>
+      if ll.height ≥ lr.height then
+        NatSet.mkNode lk ll (NatSet.mkNode k lr r)
+      else
+        match lr with
+        | .node _ lrk lrl lrr =>
+          NatSet.mkNode lrk (NatSet.mkNode lk ll lrl) (NatSet.mkNode k lrr r)
+        | .empty => NatSet.mkNode k l r
+    | .empty => NatSet.mkNode k l r
+  else if hr > hl + 1 then
+    match r with
+    | .node _ rk rl rr =>
+      if rr.height ≥ rl.height then
+        NatSet.mkNode rk (NatSet.mkNode k l rl) rr
+      else
+        match rl with
+        | .node _ rlk rll rlr =>
+          NatSet.mkNode rlk (NatSet.mkNode k l rll) (NatSet.mkNode rk rlr rr)
+        | .empty => NatSet.mkNode k l r
+    | .empty => NatSet.mkNode k l r
+  else
+    NatSet.mkNode k l r
+
+@[expose] def NatSet.contains (s : NatSet) (x : Nat) : Bool :=
+  match s with
+  | .empty => false
+  | .node _ k l r =>
+    if x < k then l.contains x
+    else if x > k then r.contains x
+    else true
+
+@[expose] def NatSet.insert (s : NatSet) (x : Nat) : NatSet :=
+  match s with
+  | .empty => .node 1 x .empty .empty
+  | .node _ k l r =>
+    if x < k then NatSet.balance k (l.insert x) r
+    else if x > k then NatSet.balance k l (r.insert x)
+    else s
+
 mutual
 /-- Pre-scan raw instruction sequence to validate global/call indices and compute temp-local
 requirements plus internally called function indices. -/
 @[expose] def scanRawSeq (globals : Array WGlobalDecl) (fnParams : Array (List WValTy))
-    (maxParams : Nat) : List RawWInstr → FnNormStats → Std.HashSet Nat →
-    Except String (FnNormStats × Std.HashSet Nat)
+    (maxParams : Nat) : List RawWInstr → FnNormStats → NatSet →
+    Except String (FnNormStats × NatSet)
   | [], st, called => .ok (st, called)
   | i :: rest, st, called => do
     let (st1, called1) ← scanRawInstr globals fnParams maxParams i st called
@@ -397,8 +450,8 @@ requirements plus internally called function indices. -/
 
 /-- Pre-scan one raw instruction. -/
 @[expose] def scanRawInstr (globals : Array WGlobalDecl) (fnParams : Array (List WValTy))
-    (maxParams : Nat) (instr : RawWInstr) (st : FnNormStats) (called : Std.HashSet Nat) :
-    Except String (FnNormStats × Std.HashSet Nat) :=
+    (maxParams : Nat) (instr : RawWInstr) (st : FnNormStats) (called : NatSet) :
+    Except String (FnNormStats × NatSet) :=
   match instr with
   | .block _ body | .loop _ body => scanRawSeq globals fnParams maxParams body st called
   | .if_ _ tb eb => do
@@ -430,11 +483,13 @@ requirements plus internally called function indices. -/
           .error s!"callee {fnIdx} exceeds extra spilled param cap"
         else
           let (n32, n64) := countValTys extra
+          let frameBytes := ((8 * extra.length + 15) / 16) * 16
           let st' :=
             { st with
               callsSpilled := true
               maxExtraI32 := max st.maxExtraI32 n32
-              maxExtraI64 := max st.maxExtraI64 n64 }
+              maxExtraI64 := max st.maxExtraI64 n64
+              maxSpillFrameBytes := max st.maxSpillFrameBytes frameBytes }
           .ok (st', called')
   | .leaf _ => .ok (st, called)
 end
@@ -443,7 +498,7 @@ end
 @[expose] def readU64LE (bs : ByteArray) (i : Nat) : BitVec 64 :=
   Id.run do
     let mut acc : Nat := 0
-    for k in [0:8] do
+    for k in List.range 8 do
       let b := if i + k < bs.size then bs[i + k]!.toNat else 0
       acc := acc ||| (b <<< (8 * k))
     return BitVec.ofNat 64 acc
@@ -452,7 +507,7 @@ end
 @[expose] def readU32LE (bs : ByteArray) (i : Nat) : BitVec 32 :=
   Id.run do
     let mut acc : Nat := 0
-    for k in [0:4] do
+    for k in List.range 4 do
       let b := if i + k < bs.size then bs[i + k]!.toNat else 0
       acc := acc ||| (b <<< (8 * k))
     return BitVec.ofNat 32 acc
@@ -521,7 +576,7 @@ slots, optional shadow-stack pointer, and `initFlagSlot := 1`. -/
   if !existing.contains base then base
   else
     let rec go (fuel k : Nat) : String :=
-      let cand := s!"{base}_{k}"
+      let cand := base ++ "_" ++ natToDecStr k
       if !existing.contains cand then cand
       else match fuel with
         | 0 => cand
@@ -532,79 +587,147 @@ slots, optional shadow-stack pointer, and `initFlagSlot := 1`. -/
 @[expose] def intervalsOverlap (a aw b bw : Nat) : Bool :=
   a < b + bw && b < a + aw
 
-/-- Validate and allocate global slots and shadow-stack configuration. -/
+/-- Normalized slot, global, data-segment, and auxiliary-region allocation plan. -/
+structure WNormPlan where
+  immGlobals : List WGlobalDecl := []
+  globalLocs : Array GlobalLoc := #[]
+  mutSlots : List (UInt32 × WValTy × BitVec 64) := []
+  spInit? : Option (UInt32 × BitVec 32) := none
+  spCanShareG0 : Bool := false
+  needInit : Bool := false
+  auxBytes : Nat := 0
+  auxInits : List (UInt32 × WValTy × BitVec 64) := []
+  auxSpSlot? : Option UInt32 := none
+  auxStackBase : UInt32 := 0
+  auxStackTop : UInt32 := 0
+  deriving Inhabited
+
+/-- Validate and allocate global slots and shadow-stack configuration (supporting both
+isolated auxiliary state and legacy linear-memory mode). -/
 @[expose] def planGlobalsAndSlots (cfg : WNormConfig) (raw : RawWModule)
-    (hasSpilledFn : Bool) : Except String
-      (List WGlobalDecl × Array GlobalLoc × List (UInt32 × WValTy × BitVec 64) ×
-       Option (UInt32 × BitVec 32) × Bool × Bool) := do
+    (hasSpilledFn : Bool) : Except String WNormPlan := do
   let hasMutGlobals := raw.globals.any (·.mut_)
-  let spCanShareG0 :=
-    match raw.globals[0]? with
-    | some g0 => g0.mut_ && g0.ty == .i32 && (!hasSpilledFn || g0.init.toNat ≥ 1024)
-    | none => false
-  let needSpSlot := hasSpilledFn || spCanShareG0
-  let needInit := !raw.dataSegs.isEmpty || hasMutGlobals || hasSpilledFn
-  if needInit && raw.memory.isNone then
-    throw "normalizeRawModule: linear memory section required for normalization"
-  let mut immGlobals : Array WGlobalDecl := #[]
-  let mut locs : Array GlobalLoc := Array.emptyWithCapacity raw.globals.length
-  let mut mutSlots : Array (UInt32 × WValTy × BitVec 64) := #[]
-  let mut extraCursor : Nat :=
-    ((min cfg.spSlot.toNat cfg.initFlagSlot.toNat) / 8) * 8
-  for (g, gIdx) in raw.globals.zipIdx do
-    if !g.mut_ then
-      locs := locs.push (.imm immGlobals.size)
-      immGlobals := immGlobals.push g
-    else if gIdx == 0 && spCanShareG0 then
-      locs := locs.push (.mem cfg.spSlot .i32)
-      mutSlots := mutSlots.push (cfg.spSlot, .i32, g.init)
-    else
-      if extraCursor < 8 then
-        throw "normalizeRawModule: exhausted null-guard slot space for mutable globals"
-      extraCursor := extraCursor - 8
-      let addr := UInt32.ofNat extraCursor
-      locs := locs.push (.mem addr g.ty)
-      mutSlots := mutSlots.push (addr, g.ty, g.init)
-  let spInit? ←
-    if hasSpilledFn && !spCanShareG0 then
-      let initPages := (raw.memory.map (·.initPages)).getD 0
-      if initPages == 0 then
-        throw "normalizeRawModule: memory initPages >= 1 required for shadow stack"
-      let spNat := min (initPages * 65536) 0xFFFFFFF0
-      pure (some (cfg.spSlot, BitVec.ofNat 32 spNat))
-    else
-      pure none
-  -- Check interval bounds & non-overlap among reserved slots and data segments
-  let mut intervals : List (Nat × Nat) := []
-  if needInit then
-    intervals := (cfg.initFlagSlot.toNat, 4) :: intervals
-  if needSpSlot then
-    intervals := (cfg.spSlot.toNat, 4) :: intervals
-  for (addr, ty, _) in mutSlots do
-    if !(addr == cfg.spSlot && needSpSlot) then
-      intervals := (addr.toNat, ty.bitWidth / 8) :: intervals
-  for (s, w) in intervals do
-    if s + w > 2 ^ 32 then
-      throw s!"normalizeRawModule: slot {s} overflows 32-bit address space"
-  let revInts := intervals.reverse
-  for i in [0:revInts.length] do
-    let (s1, w1) := revInts[i]!
-    for j in [i + 1:revInts.length] do
-      let (s2, w2) := revInts[j]!
-      if intervalsOverlap s1 w1 s2 w2 then
-        throw s!"normalizeRawModule: overlapping slot addresses {s1} and {s2}"
-  let initBytes := (raw.memory.map (·.initPages)).getD 0 * 65536
-  for seg in raw.dataSegs do
-    let base := seg.offset.toNat
-    let len := seg.data.size
-    if base + len > 2 ^ 32 || base + len > initBytes then
-      let msg :=
-        s!"normalizeRawModule: data segment [{base}, {base + len}) out of bounds (init={initBytes})"
-      throw msg
+  if cfg.isolatedState then
+    if !raw.dataSegs.isEmpty && raw.memory.isNone then
+      throw "normalizeRawModule: linear memory section required for active data segments"
+    if !validateDataSegs raw.memory raw.dataSegs then
+      throw "normalizeRawModule: active data segment exceeds initial linear memory bounds"
+    let mut immGlobals : Array WGlobalDecl := #[]
+    let mut locs : Array GlobalLoc := Array.emptyWithCapacity raw.globals.length
+    let mut auxInits : Array (UInt32 × WValTy × BitVec 64) := #[]
+    let mut cursor : Nat := 0
+    for g in raw.globals do
+      if !g.mut_ then
+        locs := locs.push (.imm immGlobals.size)
+        immGlobals := immGlobals.push g
+      else
+        if cursor + 8 > 2 ^ 32 then
+          throw "normalizeRawModule: auxiliary mutable global buffer overflow"
+        let addr := UInt32.ofNat cursor
+        locs := locs.push (.aux addr g.ty)
+        auxInits := auxInits.push (addr, g.ty, g.init)
+        cursor := cursor + 8
+    let (auxSpSlot?, auxStackBase, auxStackTop, auxBytes) ←
+      if hasSpilledFn then
+        if cfg.auxStackBytes < 16 || cfg.auxStackBytes % 16 != 0 then
+          throw s!"normalizeRawModule: invalid auxStackBytes {cfg.auxStackBytes}"
+        if cursor + 8 > 2 ^ 32 then
+          throw "normalizeRawModule: auxiliary buffer overflow allocating shadow stack slot"
+        let spSlot := UInt32.ofNat cursor
+        let cursor1 := cursor + 8
+        let stackBase := ((cursor1 + 15) / 16) * 16
+        let stackTop := stackBase + cfg.auxStackBytes
+        if stackTop + 16 > 2 ^ 32 then
+          throw "normalizeRawModule: auxiliary shadow stack exceeds 32-bit address space"
+        auxInits := auxInits.push (spSlot, .i32, BitVec.ofNat 64 stackTop)
+        pure (some spSlot, UInt32.ofNat stackBase, UInt32.ofNat stackTop, stackTop)
+      else
+        if cursor > 2 ^ 32 then
+          throw "normalizeRawModule: auxiliary buffer size exceeds 32-bit range"
+        pure (none, (0 : UInt32), (0 : UInt32), cursor)
+    .ok
+      { immGlobals := immGlobals.toList
+        globalLocs := locs
+        needInit := false
+        auxBytes := auxBytes
+        auxInits := auxInits.toList
+        auxSpSlot? := auxSpSlot?
+        auxStackBase := auxStackBase
+        auxStackTop := auxStackTop }
+  else
+    let spCanShareG0 :=
+      match raw.globals[0]? with
+      | some g0 => g0.mut_ && g0.ty == .i32 && (!hasSpilledFn || g0.init.toNat ≥ 1024)
+      | none => false
+    let needSpSlot := hasSpilledFn || spCanShareG0
+    let needInit := !raw.dataSegs.isEmpty || hasMutGlobals || hasSpilledFn
+    if needInit && raw.memory.isNone then
+      throw "normalizeRawModule: linear memory section required for normalization"
+    let mut immGlobals : Array WGlobalDecl := #[]
+    let mut locs : Array GlobalLoc := Array.emptyWithCapacity raw.globals.length
+    let mut mutSlots : Array (UInt32 × WValTy × BitVec 64) := #[]
+    let mut extraCursor : Nat :=
+      ((min cfg.spSlot.toNat cfg.initFlagSlot.toNat) / 8) * 8
+    for (g, gIdx) in raw.globals.zipIdx do
+      if !g.mut_ then
+        locs := locs.push (.imm immGlobals.size)
+        immGlobals := immGlobals.push g
+      else if gIdx == 0 && spCanShareG0 then
+        locs := locs.push (.mem cfg.spSlot .i32)
+        mutSlots := mutSlots.push (cfg.spSlot, .i32, g.init)
+      else
+        if extraCursor < 8 then
+          throw "normalizeRawModule: exhausted null-guard slot space for mutable globals"
+        extraCursor := extraCursor - 8
+        let addr := UInt32.ofNat extraCursor
+        locs := locs.push (.mem addr g.ty)
+        mutSlots := mutSlots.push (addr, g.ty, g.init)
+    let initBytes := (raw.memory.map (·.initPages)).getD 0 * 65536
+    let spInit? ←
+      if hasSpilledFn && !spCanShareG0 then
+        let initPages := (raw.memory.map (·.initPages)).getD 0
+        if initPages == 0 then
+          throw "normalizeRawModule: memory initPages >= 1 required for shadow stack"
+        let spNat := min (initPages * 65536) 0xFFFFFFF0
+        pure (some (cfg.spSlot, BitVec.ofNat 32 spNat))
+      else
+        pure none
+    -- Check interval bounds & non-overlap among reserved slots and data segments
+    let mut intervals : List (Nat × Nat) := []
+    if needInit then
+      intervals := (cfg.initFlagSlot.toNat, 4) :: intervals
+    if needSpSlot then
+      intervals := (cfg.spSlot.toNat, 4) :: intervals
+    for (addr, ty, _) in mutSlots do
+      if !(addr == cfg.spSlot && needSpSlot) then
+        intervals := (addr.toNat, ty.bitWidth / 8) :: intervals
     for (s, w) in intervals do
-      if intervalsOverlap base len s w then
-        throw s!"normalizeRawModule: data segment [{base}, {base + len}) overlaps slot {s}"
-  .ok (immGlobals.toList, locs, mutSlots.toList, spInit?, spCanShareG0, needInit)
+      if s + w > 2 ^ 32 || (needInit && s + w > initBytes) then
+        throw s!"normalizeRawModule: slot {s} overflows initial memory/address space"
+    let revInts := intervals.reverse
+    for i in List.range revInts.length do
+      let (s1, w1) := revInts[i]!
+      for j in (List.range revInts.length).drop (i + 1) do
+        let (s2, w2) := revInts[j]!
+        if intervalsOverlap s1 w1 s2 w2 then
+          throw s!"normalizeRawModule: overlapping slot addresses {s1} and {s2}"
+    for seg in raw.dataSegs do
+      let base := seg.offset.toNat
+      let len := seg.data.size
+      if base + len > 2 ^ 32 || base + len > initBytes then
+        let msg :=
+          s!"normalizeRawModule: data segment [{base}, {base + len}) OOB (init={initBytes})"
+        throw msg
+      for (s, w) in intervals do
+        if intervalsOverlap base len s w then
+          throw s!"normalizeRawModule: data segment [{base}, {base + len}) overlaps slot {s}"
+    .ok
+      { immGlobals := immGlobals.toList
+        globalLocs := locs
+        mutSlots := mutSlots.toList
+        spInit? := spInit?
+        spCanShareG0 := spCanShareG0
+        needInit := needInit }
 
 /-! ## AST Rewriting (Mutable Globals & Call/Callee Spill) -/
 
@@ -619,6 +742,9 @@ structure FnRewriteCtx where
   i64GlobTmpIdx : Nat
   i32ArgBase : Nat
   i64ArgBase : Nat
+  auxSpSlot? : Option UInt32 := none
+  auxStackBase : UInt32 := 0
+  auxStackTop : UInt32 := 0
   deriving Inhabited
 
 /-- Emit spilled caller sequence for `.call callee` when `calleeParams.length > maxParams`. -/
@@ -639,29 +765,59 @@ structure FnRewriteCtx where
   let mut out := acc
   for (_, lidx) in slots.reverse do
     out := out.push (.local_set lidx)
-  let spAddr32 := BitVec.ofNat 32 ctx.cfg.spSlot.toNat
-  out := out.push (.i32_const spAddr32)
-  out := out.push (.i32_const spAddr32)
-  out := out.push (.load .i32 .w32 false { offset := 0, align := 2 })
-  out := out.push (.i32_const (BitVec.ofNat 32 frameBytes))
-  out := out.push (.binop .i32 .sub)
-  out := out.push (.local_tee ctx.spTmpIdx)
-  out := out.push (.store .i32 .w32 { offset := 0, align := 2 })
-  for j in [0:slots.size] do
-    let (vt, lidx) := slots[j]!
-    let off := UInt32.ofNat (8 * j)
+  match ctx.auxSpSlot? with
+  | some auxSpSlot =>
+    let spSlot32 := BitVec.ofNat 32 auxSpSlot.toNat
+    let minSp32 := BitVec.ofNat 32 (ctx.auxStackBase.toNat + frameBytes)
+    out := out.push (.i32_const spSlot32)
+    out := out.push (.aux_load .i32 {})
+    out := out.push (.local_tee ctx.spTmpIdx)
+    out := out.push (.i32_const minSp32)
+    out := out.push (.relop .i32 .lt_u)
+    out := out.push (.if_ .empty [.unreachable] [])
+    out := out.push (.i32_const spSlot32)
     out := out.push (.local_get ctx.spTmpIdx)
-    out := out.push (.local_get lidx)
-    out := out.push <| match vt with
-      | .i32 => .store .i32 .w32 { offset := off, align := 2 }
-      | .i64 => .store .i64 .w64 { offset := off, align := 3 }
-  out := out.push (.call (callee + ctx.fnShift))
-  out := out.push (.i32_const spAddr32)
-  out := out.push (.local_get ctx.spTmpIdx)
-  out := out.push (.i32_const (BitVec.ofNat 32 frameBytes))
-  out := out.push (.binop .i32 .add)
-  out := out.push (.store .i32 .w32 { offset := 0, align := 2 })
-  return out
+    out := out.push (.i32_const (BitVec.ofNat 32 frameBytes))
+    out := out.push (.binop .i32 .sub)
+    out := out.push (.local_tee ctx.spTmpIdx)
+    out := out.push (.aux_store .i32 {})
+    for j in List.range slots.size do
+      let (vt, lidx) := slots[j]!
+      let off := UInt32.ofNat (8 * j)
+      out := out.push (.local_get ctx.spTmpIdx)
+      out := out.push (.local_get lidx)
+      out := out.push (.aux_store vt { offset := off, align := 0 })
+    out := out.push (.call (callee + ctx.fnShift))
+    out := out.push (.i32_const spSlot32)
+    out := out.push (.local_get ctx.spTmpIdx)
+    out := out.push (.i32_const (BitVec.ofNat 32 frameBytes))
+    out := out.push (.binop .i32 .add)
+    out := out.push (.aux_store .i32 {})
+    return out
+  | none =>
+    let spAddr32 := BitVec.ofNat 32 ctx.cfg.spSlot.toNat
+    out := out.push (.i32_const spAddr32)
+    out := out.push (.i32_const spAddr32)
+    out := out.push (.load .i32 .w32 false { offset := 0, align := 2 })
+    out := out.push (.i32_const (BitVec.ofNat 32 frameBytes))
+    out := out.push (.binop .i32 .sub)
+    out := out.push (.local_tee ctx.spTmpIdx)
+    out := out.push (.store .i32 .w32 { offset := 0, align := 2 })
+    for j in List.range slots.size do
+      let (vt, lidx) := slots[j]!
+      let off := UInt32.ofNat (8 * j)
+      out := out.push (.local_get ctx.spTmpIdx)
+      out := out.push (.local_get lidx)
+      out := out.push <| match vt with
+        | .i32 => .store .i32 .w32 { offset := off, align := 2 }
+        | .i64 => .store .i64 .w64 { offset := off, align := 3 }
+    out := out.push (.call (callee + ctx.fnShift))
+    out := out.push (.i32_const spAddr32)
+    out := out.push (.local_get ctx.spTmpIdx)
+    out := out.push (.i32_const (BitVec.ofNat 32 frameBytes))
+    out := out.push (.binop .i32 .add)
+    out := out.push (.store .i32 .w32 { offset := 0, align := 2 })
+    return out
 
 /-- Remap a `WBlockTy` against `rawTypes` and intern into `typesArr`. -/
 @[expose] def remapBlockTy (rawTypes : Array WFuncTy) (typesArr : Array WFuncTy) :
@@ -720,7 +876,21 @@ mutual
             |>.push (.local_get ctx.i64GlobTmpIdx)
             |>.push (.store .i64 .w64 { offset := 0, align := 3 })
       .ok (out, typesArr)
-    | _ => .error s!"global.set on non-memory global {idx}"
+    | some (.aux addr ty) =>
+      let addr32 := BitVec.ofNat 32 addr.toNat
+      let out := match ty with
+        | .i32 =>
+          acc.push (.local_set ctx.spTmpIdx)
+            |>.push (.i32_const addr32)
+            |>.push (.local_get ctx.spTmpIdx)
+            |>.push (.aux_store .i32 {})
+        | .i64 =>
+          acc.push (.local_set ctx.i64GlobTmpIdx)
+            |>.push (.i32_const addr32)
+            |>.push (.local_get ctx.i64GlobTmpIdx)
+            |>.push (.aux_store .i64 {})
+      .ok (out, typesArr)
+    | _ => .error s!"global.set on non-mutable global {idx}"
   | .leaf (.global_get idx) =>
     match ctx.globalLocs[idx]? with
     | some (.imm newIdx) => .ok (acc.push (.global_get newIdx), typesArr)
@@ -730,6 +900,9 @@ mutual
         | .i32 => WInstr.load .i32 .w32 false { offset := 0, align := 2 }
         | .i64 => WInstr.load .i64 .w64 false { offset := 0, align := 3 }
       .ok (acc.push (.i32_const addr32) |>.push ld, typesArr)
+    | some (.aux addr ty) =>
+      let addr32 := BitVec.ofNat 32 addr.toNat
+      .ok (acc.push (.i32_const addr32) |>.push (.aux_load ty {}), typesArr)
     | none => .error s!"global.get index {idx} out of bounds"
   | .leaf (.call callee) =>
     match ctx.fnParams[callee]? with
@@ -745,8 +918,9 @@ end
 /-- Normalize a single raw function body and local declarations. -/
 @[expose] def normalizeOneFunc (cfg : WNormConfig) (rawTypes : Array WFuncTy)
     (fnParams : Array (List WValTy)) (globalLocs : Array GlobalLoc)
-    (calledFns : Std.HashSet Nat) (spResetVal? : Option (BitVec 32))
-    (needInit : Bool) (fnShift : Nat) (fnIdx : Nat) (f : RawWFunc)
+    (calledFns : NatSet) (spResetVal? : Option (BitVec 32))
+    (needInit : Bool) (fnShift : Nat) (auxSpSlot? : Option UInt32)
+    (auxStackBase auxStackTop : UInt32) (fnIdx : Nat) (f : RawWFunc)
     (newTypeIdx : Nat) (stats : FnNormStats) (typesArr : Array WFuncTy) :
     Except String (WFunc × Array WFuncTy) := do
   let origParams := fnParams[fnIdx]!
@@ -776,25 +950,42 @@ end
       ])
   if cfg.resetSpOnExportedEntry && f.isExported && !calledFns.contains fnIdx &&
       spilledParams.isEmpty then
-    if let some spVal := spResetVal? then
+    if let some spSlot := auxSpSlot? then
+      entryPrefix := entryPrefix.push (.i32_const (BitVec.ofNat 32 spSlot.toNat))
+      entryPrefix := entryPrefix.push (.i32_const (BitVec.ofNat 32 auxStackTop.toNat))
+      entryPrefix := entryPrefix.push (.aux_store .i32 {})
+    else if let some spVal := spResetVal? then
       entryPrefix := entryPrefix.push (.i32_const (BitVec.ofNat 32 cfg.spSlot.toNat))
       entryPrefix := entryPrefix.push (.i32_const spVal)
       entryPrefix := entryPrefix.push (.store .i32 .w32 { offset := 0, align := 2 })
   if !spilledParams.isEmpty then
-    entryPrefix := entryPrefix.push (.i32_const (BitVec.ofNat 32 cfg.spSlot.toNat))
-    entryPrefix := entryPrefix.push (.load .i32 .w32 false { offset := 0, align := 2 })
-    entryPrefix := entryPrefix.push (.local_set spTmpIdx)
-    for j in [0:spilledParams.length] do
-      let vt := spilledParams[j]!
-      let off := UInt32.ofNat (8 * j)
-      entryPrefix := entryPrefix.push (.local_get spTmpIdx)
-      entryPrefix := entryPrefix.push <| match vt with
-        | .i32 => .load .i32 .w32 false { offset := off, align := 2 }
-        | .i64 => .load .i64 .w64 false { offset := off, align := 3 }
-      entryPrefix := entryPrefix.push (.local_set (extraBase + j))
+    match auxSpSlot? with
+    | some spSlot =>
+      entryPrefix := entryPrefix.push (.i32_const (BitVec.ofNat 32 spSlot.toNat))
+      entryPrefix := entryPrefix.push (.aux_load .i32 {})
+      entryPrefix := entryPrefix.push (.local_set spTmpIdx)
+      for j in List.range spilledParams.length do
+        let vt := spilledParams[j]!
+        let off := UInt32.ofNat (8 * j)
+        entryPrefix := entryPrefix.push (.local_get spTmpIdx)
+        entryPrefix := entryPrefix.push (.aux_load vt { offset := off, align := 0 })
+        entryPrefix := entryPrefix.push (.local_set (extraBase + j))
+    | none =>
+      entryPrefix := entryPrefix.push (.i32_const (BitVec.ofNat 32 cfg.spSlot.toNat))
+      entryPrefix := entryPrefix.push (.load .i32 .w32 false { offset := 0, align := 2 })
+      entryPrefix := entryPrefix.push (.local_set spTmpIdx)
+      for j in List.range spilledParams.length do
+        let vt := spilledParams[j]!
+        let off := UInt32.ofNat (8 * j)
+        entryPrefix := entryPrefix.push (.local_get spTmpIdx)
+        entryPrefix := entryPrefix.push <| match vt with
+          | .i32 => .load .i32 .w32 false { offset := off, align := 2 }
+          | .i64 => .load .i64 .w64 false { offset := off, align := 3 }
+        entryPrefix := entryPrefix.push (.local_set (extraBase + j))
   let ctx : FnRewriteCtx :=
     { cfg, rawTypes, fnParams, globalLocs, fnShift,
-      spTmpIdx, i64GlobTmpIdx, i32ArgBase, i64ArgBase }
+      spTmpIdx, i64GlobTmpIdx, i32ArgBase, i64ArgBase,
+      auxSpSlot?, auxStackBase, auxStackTop }
   let (bodyArr, typesArr') ← rewriteRawSeq ctx f.body entryPrefix typesArr
   .ok ({ name := f.name, typeIdx := newTypeIdx, locals := newLocals, body := bodyArr.toList },
        typesArr')
@@ -930,6 +1121,26 @@ with no extra locals and identical signature to `target`. -/
       else none
     | _ => none
 
+/-- Structurally recursive DFS loop for `canReachSelf` (bounded by `adj.size`, zero `while`). -/
+@[expose] def canReachSelfLoop (adj : Array (Array Nat)) (start : Nat) :
+    Nat → Array Bool → Array Nat → Bool
+  | 0, _, _ => false
+  | fuel + 1, vis, stk =>
+    if stk.isEmpty then false
+    else
+      let u := stk.back!
+      let stk0 := stk.pop
+      let (found, vis', stk') := Id.run do
+        let mut visM := vis
+        let mut stkM := stk0
+        for v in adj[u]! do
+          if v == start then return (true, visM, stkM)
+          if v < adj.size && !visM[v]! then
+            visM := visM.set! v true
+            stkM := stkM.push v
+        return (false, visM, stkM)
+      if found then true else canReachSelfLoop adj start fuel vis' stk'
+
 /-- Check whether `start` can reach itself via ≥ 1 direct `call` edges (self or mutual
 recursion). -/
 @[expose] def canReachSelf (adj : Array (Array Nat)) (start : Nat) : Bool := Id.run do
@@ -941,15 +1152,7 @@ recursion). -/
     if v < n && !vis[v]! then
       vis := vis.set! v true
       stk := stk.push v
-  while !stk.isEmpty do
-    let u := stk.back!
-    stk := stk.pop
-    for v in adj[u]! do
-      if v == start then return true
-      if v < n && !vis[v]! then
-        vis := vis.set! v true
-        stk := stk.push v
-  return false
+  return canReachSelfLoop adj start n vis stk
 
 /-- Build per-function inlinability metadata over a module snapshot. -/
 @[expose] def buildCalleeInfos (cfg : WNormConfig) (rawTypes : Array WFuncTy)
@@ -958,7 +1161,7 @@ recursion). -/
   let mut adj : Array (Array Nat) := Array.emptyWithCapacity n
   for f in funcs do
     let rawCalls := rawSeqCalls #[] f.body
-    let mut seen : Std.HashSet Nat := {}
+    let mut seen : NatSet := .empty
     let mut uniq : Array Nat := #[]
     for c in rawCalls do
       if c < n && !seen.contains c then
@@ -966,7 +1169,7 @@ recursion). -/
         uniq := uniq.push c
     adj := adj.push uniq
   let mut infos : Array CalleeInlineInfo := Array.emptyWithCapacity n
-  for i in [0:n] do
+  for i in List.range n do
     let f := funcs[i]!
     let some ft := rawTypes[f.typeIdx]?
       | infos := infos.push {}
@@ -1055,11 +1258,11 @@ needed. -/
     localMap := localMap.push idx
   let mut out := acc
   -- Pop arguments from operand stack in reverse order into param scratch locals.
-  for k in [0:nParams] do
+  for k in List.range nParams do
     let pIdx := nParams - 1 - k
     out := out.push (.leaf (.local_set localMap[pIdx]!))
   -- Explicitly zero-initialize non-param locals so loop-inlined calls observe fresh zeros.
-  for j in [0:nLocs] do
+  for j in List.range nLocs do
     let locIdx := localMap[nParams + j]!
     match callee.locals[j]! with
     | .i32 => out := out.push (.leaf (.i32_const 0#32)) |>.push (.leaf (.local_set locIdx))
@@ -1162,13 +1365,13 @@ returning the transformed `RawWModule` and deterministic summary counters. -/
   let mut roundsRun : Nat := 0
   let mut forwardedSites : Nat := 0
   let mut expandedSites : Nat := 0
-  for _ in [0:cfg.inlineRounds] do
+  for _ in List.range cfg.inlineRounds do
     let snap := curFuncs
     let infos := buildCalleeInfos cfg rawTypes snap
     let mut roundFwd : Nat := 0
     let mut roundExp : Nat := 0
     let mut nextFuncs : Array RawWFunc := Array.emptyWithCapacity snap.size
-    for i in [0:snap.size] do
+    for i in List.range snap.size do
       let f := snap[i]!
       match rawTypes[f.typeIdx]? with
       | none => nextFuncs := nextFuncs.push f
@@ -1203,66 +1406,128 @@ returning the transformed `RawWModule` and deterministic summary counters. -/
 
 /-! ## Top-Level AST Normalizer & Verified Lowering Bridge -/
 
-/-- Transform a decoded `RawWModule` into a core `WModule` with `0` mutable globals,
-`0` data segments, and all functions having `≤ cfg.maxParams` parameters. -/
-@[expose] def normalizeRawModule (cfg : WNormConfig := {}) (raw : RawWModule) :
+/-- Collect per-function parameter lists and detect whether any function exceeds `maxParams`. -/
+@[expose] def collectFnParamsLoop (rawTypes : Array WFuncTy) (maxParams : Nat) :
+    List RawWFunc → Nat → Array (List WValTy) → Bool →
+    Except String (Array (List WValTy) × Bool)
+  | [], _, acc, hasSpilled => .ok (acc, hasSpilled)
+  | f :: rest, i, acc, hasSpilled =>
+    match rawTypes[f.typeIdx]? with
+    | none => .error s!"normalizeRawModule: function {i} invalid typeIdx {f.typeIdx}"
+    | some ft =>
+      let hasSpilled' := hasSpilled || decide (ft.params.length > maxParams)
+      collectFnParamsLoop rawTypes maxParams rest (i + 1) (acc.push ft.params) hasSpilled'
+
+/-- Pre-scan all raw functions to compute per-function normalization stats and called-fn set. -/
+@[expose] def scanFuncsLoop (rawGlobals : Array WGlobalDecl) (fnParamsArr : Array (List WValTy))
+    (maxParams : Nat) :
+    List RawWFunc → Array FnNormStats → NatSet → Nat →
+    Except String (Array FnNormStats × NatSet × Nat)
+  | [], statsAcc, calledFns, maxFrame => .ok (statsAcc, calledFns, maxFrame)
+  | f :: rest, statsAcc, calledFns, maxFrame => do
+    let (st, called') ← scanRawSeq rawGlobals fnParamsArr maxParams f.body {} calledFns
+    scanFuncsLoop rawGlobals fnParamsArr maxParams rest (statsAcc.push st) called'
+      (max maxFrame st.maxSpillFrameBytes)
+
+/-- Intern truncated function signatures for all functions in `fs`. -/
+@[expose] def internFuncTypesLoop (rawTypes : Array WFuncTy) (maxParams : Nat) :
+    List RawWFunc → Array WFuncTy → Array Nat → Array WFuncTy × Array Nat
+  | [], typesArr, fnIdxs => (typesArr, fnIdxs)
+  | f :: rest, typesArr, fnIdxs =>
+    let origFt := rawTypes[f.typeIdx]!
+    let truncFt : WFuncTy :=
+      { params := origFt.params.take maxParams, results := origFt.results }
+    let (ti, t') := internFuncTy typesArr truncFt
+    internFuncTypesLoop rawTypes maxParams rest t' (fnIdxs.push ti)
+
+/-- Normalize all raw functions in `fs`, threading interned `typesArr` and `outFuncs`. -/
+@[expose] def normFuncsLoop (cfg : WNormConfig) (rawTypes : Array WFuncTy)
+    (fnParamsArr : Array (List WValTy)) (globalLocs : Array GlobalLoc) (calledFns : NatSet)
+    (spResetVal? : Option (BitVec 32)) (needInit : Bool) (fnShift : Nat)
+    (auxSpSlot? : Option UInt32) (auxStackBase auxStackTop : UInt32)
+    (fnNewTypeIdxs : Array Nat) (statsArr : Array FnNormStats) :
+    List RawWFunc → Nat → Array WFuncTy → Array WFunc →
+    Except String (Array WFuncTy × Array WFunc)
+  | [], _, typesArr, outFuncs => .ok (typesArr, outFuncs)
+  | f :: rest, i, typesArr, outFuncs => do
+    let (wf, t') ← normalizeOneFunc cfg rawTypes fnParamsArr globalLocs calledFns
+      spResetVal? needInit fnShift auxSpSlot? auxStackBase auxStackTop
+      i f fnNewTypeIdxs[i]! statsArr[i]! typesArr
+    normFuncsLoop cfg rawTypes fnParamsArr globalLocs calledFns
+      spResetVal? needInit fnShift auxSpSlot? auxStackBase auxStackTop
+      fnNewTypeIdxs statsArr rest (i + 1) t' (outFuncs.push wf)
+
+/-- Inner implementation of `normalizeRawModule`. -/
+@[expose] def normalizeRawModuleBody (cfg : WNormConfig) (raw : RawWModule) :
     Except String WModule := do
   if cfg.maxParams > maxWasmParams then
     throw s!"normalizeRawModule: maxParams {cfg.maxParams} exceeds maxWasmParams {maxWasmParams}"
   let rawTypes := raw.types.toArray
   let rawGlobals := raw.globals.toArray
-  let mut fnParamsArr : Array (List WValTy) := Array.emptyWithCapacity raw.funcs.length
-  let mut hasSpilledFn := false
-  for (f, i) in raw.funcs.zipIdx do
-    match rawTypes[f.typeIdx]? with
-    | none => throw s!"normalizeRawModule: function {i} invalid typeIdx {f.typeIdx}"
-    | some ft =>
-      if ft.params.length > cfg.maxParams then hasSpilledFn := true
-      fnParamsArr := fnParamsArr.push ft.params
+  let (fnParamsArr, hasSpilledFn) ←
+    collectFnParamsLoop rawTypes cfg.maxParams raw.funcs 0
+      (Array.emptyWithCapacity raw.funcs.length) false
   let raw := (inlineRawModuleWithStats cfg raw).1
-  let mut statsArr : Array FnNormStats := Array.emptyWithCapacity raw.funcs.length
-  let mut calledFns : Std.HashSet Nat := {}
-  for f in raw.funcs do
-    let (st, called') ← scanRawSeq rawGlobals fnParamsArr cfg.maxParams f.body {} calledFns
-    statsArr := statsArr.push st
-    calledFns := called'
-  let (immGlobals, globalLocs, mutSlots, spInit?, spCanShareG0, needInit) ←
-    planGlobalsAndSlots cfg raw hasSpilledFn
-  let fnShift := if needInit then 1 else 0
-  let mut typesArr : Array WFuncTy := #[]
-  let mut initTypeIdx : Nat := 0
-  if needInit then
-    let (idx, t') := internFuncTy typesArr { params := [], results := [] }
-    initTypeIdx := idx
-    typesArr := t'
-  let mut fnNewTypeIdxs : Array Nat := Array.emptyWithCapacity raw.funcs.length
-  for f in raw.funcs do
-    let origFt := rawTypes[f.typeIdx]!
-    let truncFt : WFuncTy :=
-      { params := origFt.params.take cfg.maxParams, results := origFt.results }
-    let (ti, t') := internFuncTy typesArr truncFt
-    fnNewTypeIdxs := fnNewTypeIdxs.push ti
-    typesArr := t'
+  let (statsArr, calledFns, maxSpillFrameBytes) ←
+    scanFuncsLoop rawGlobals fnParamsArr cfg.maxParams raw.funcs
+      (Array.emptyWithCapacity raw.funcs.length) .empty 0
+  if cfg.isolatedState && hasSpilledFn && maxSpillFrameBytes > cfg.auxStackBytes then
+    throw s!"normalizeRawModule: spill frame {maxSpillFrameBytes} > {cfg.auxStackBytes}"
+  let plan ← planGlobalsAndSlots cfg raw hasSpilledFn
+  let fnShift := if plan.needInit then 1 else 0
+  let (initTypeIdx, typesArr0) :=
+    if plan.needInit then internFuncTy #[] { params := [], results := [] }
+    else (0, #[])
+  let (typesArr1, fnNewTypeIdxs) :=
+    internFuncTypesLoop rawTypes cfg.maxParams raw.funcs typesArr0
+      (Array.emptyWithCapacity raw.funcs.length)
   let spResetVal? : Option (BitVec 32) :=
-    if spCanShareG0 then some (BitVec.ofNat 32 rawGlobals[0]!.init.toNat) else none
-  let mut outFuncs : Array WFunc := Array.emptyWithCapacity (raw.funcs.length + fnShift)
-  if needInit then
-    let initName := pickFreshFnName (raw.funcs.map (·.name)) cfg.initFnName
-    let initBody := buildInitDataBody raw.dataSegs mutSlots spInit? cfg.initFlagSlot
-    outFuncs := outFuncs.push
-      { name := initName, typeIdx := initTypeIdx, locals := [], body := initBody }
-  for (f, i) in raw.funcs.zipIdx do
-    let (wf, t') ← normalizeOneFunc cfg rawTypes fnParamsArr globalLocs calledFns
-      spResetVal? needInit fnShift i f fnNewTypeIdxs[i]! statsArr[i]! typesArr
-    typesArr := t'
-    outFuncs := outFuncs.push wf
-  .ok { types := typesArr.toList, funcs := outFuncs.toList,
-        memory := raw.memory, globals := immGlobals }
+    if plan.spCanShareG0 then some (BitVec.ofNat 32 rawGlobals[0]!.init.toNat) else none
+  let outFuncs0 :=
+    if plan.needInit then
+      let initName := pickFreshFnName (raw.funcs.map (·.name)) cfg.initFnName
+      let initBody := buildInitDataBody raw.dataSegs plan.mutSlots plan.spInit? cfg.initFlagSlot
+      (Array.emptyWithCapacity (raw.funcs.length + fnShift)).push
+        { name := initName, typeIdx := initTypeIdx, locals := [], body := initBody }
+    else
+      Array.emptyWithCapacity (raw.funcs.length + fnShift)
+  let (typesArr2, outFuncs) ←
+    normFuncsLoop cfg rawTypes fnParamsArr plan.globalLocs calledFns
+      spResetVal? plan.needInit fnShift plan.auxSpSlot? plan.auxStackBase plan.auxStackTop
+      fnNewTypeIdxs statsArr raw.funcs 0 typesArr1 outFuncs0
+  .ok { types := typesArr2.toList, funcs := outFuncs.toList, memory := raw.memory,
+        globals := plan.immGlobals,
+        dataSegs := if cfg.isolatedState then raw.dataSegs else [],
+        auxBytes := plan.auxBytes, auxInits := plan.auxInits }
+
+/-- Transform a decoded `RawWModule` into a core `WModule` with `0` mutable globals and all
+functions having `≤ cfg.maxParams` parameters. -/
+@[expose] def normalizeRawModule (cfg : WNormConfig := {}) (raw : RawWModule) :
+    Except String WModule :=
+  (normalizeRawModuleBody cfg raw).map fun wm =>
+    if cfg.isolatedState then wm else { wm with dataSegs := [], auxBytes := 0, auxInits := [] }
 
 /-- Decode raw `.wasm` binary bytes and normalize into a core `WModule`. -/
 @[expose] def decodeNormalizeWasm (cfg : WNormConfig := {}) (bs : ByteArray) :
     Except String WModule := do
   let raw ← decodeRawWasmBytes bs
   normalizeRawModule cfg raw
+
+theorem normalizeRawModule_auxBytes_of_false {cfg : WNormConfig}
+    (hiso : cfg.isolatedState = false) {raw : RawWModule} {wm : WModule}
+    (h : normalizeRawModule cfg raw = .ok wm) : wm.auxBytes = 0 := by
+  simp only [normalizeRawModule, Except.map] at h
+  cases hb : normalizeRawModuleBody cfg raw <;> simp only [hb] at h
+  · cases h
+  · simp only [hiso, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at h
+    subst h; rfl
+
+theorem decodeNormalizeWasm_auxBytes_of_false {cfg : WNormConfig}
+    (hiso : cfg.isolatedState = false) {bs : ByteArray} {wm : WModule}
+    (h : decodeNormalizeWasm cfg bs = .ok wm) : wm.auxBytes = 0 := by
+  simp only [decodeNormalizeWasm, Bind.bind, Except.bind] at h
+  cases hraw : decodeRawWasmBytes bs <;> simp only [hraw] at h
+  · cases h
+  · exact normalizeRawModule_auxBytes_of_false hiso h
 
 end LeanQbe.T.Wasm

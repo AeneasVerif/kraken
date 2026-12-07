@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_forward_scan_literal`
@@ -36,6 +37,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Forward
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Src.Forward
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem sl_lm_nz_getD {lm : List (BitVec 8)} {x : Nat}
     (hbd : x < lm.length) (hnz : (lm[x]'hbd).setWidth 32 ≠ 0#32) :
@@ -799,10 +801,10 @@ public theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFra
               let end_s := off_s + sz_s
               have hoff_eq : off_s.toNat = watchOff wvec0 scan_lit.toNat := by
                 dsimp only [off_s]; unfold watchOff
-                rw [Dense.bv32_setWidth64_toNat, List.getElem?_eq_getElem h2sl0, Option.getD_some]
+                rw [Common.bv32_setWidth64_toNat, List.getElem?_eq_getElem h2sl0, Option.getD_some]
               have hsz_eq : sz_s.toNat = watchSize wvec0 scan_lit.toNat := by
                 dsimp only [sz_s]; unfold watchSize
-                rw [Dense.bv32_setWidth64_toNat, List.getElem?_eq_getElem h2sl1, Option.getD_some]
+                rw [Common.bv32_setWidth64_toNat, List.getElem?_eq_getElem h2sl1, Option.getD_some]
               have hend_eq : end_s.toNat = off_s.toNat + sz_s.toNat := by
                 dsimp only [end_s]; bv_omega
               have hend_le : end_s.toNat ≤ h.wcap.toNat := by omega
