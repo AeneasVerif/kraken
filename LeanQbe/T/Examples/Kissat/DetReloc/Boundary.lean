@@ -1126,12 +1126,9 @@ private theorem initWorkspace_canon_reloc_ne0
   have hw2_3456 : 3456 ≤ wInit₂.length := hw_len ▸ hw3456
   have hV₁ := placementOfBuffers_valid hbuf₁ hdj₁ hw3456
   have hV₂ := placementOfBuffers_valid hbuf₂ hdj₂ hw2_3456
-  have hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r := by
-    intro r hr; change r < 3 at hr
-    match r with
-    | 0 => rfl | 1 => rfl
-    | 2 => change wInit₁.length - 3456 = wInit₂.length - 3456; rw [hw_len]
-    | n + 3 => omega
+  have hsz := placementOfBuffers_size_eq hw_len
+    (inPtr₁ := inPtr₁) (workPtr₁ := workPtr₁) (inPtr₂ := inPtr₂) (workPtr₂ := workPtr₂)
+    (inLen := cnfBytes.length)
   have hfit := placementOfBuffers_relocMidFit hbuf₁ hw3456
   have hcal := cal_tbl_solveBytes hV₁ hV₂ hsz hfit rfl rfl
   have hm_rel := memRel_canonWorkInit hbuf₁ hbuf₂ hdj₁ hdj₂ hw_len hw3456 hscal_in

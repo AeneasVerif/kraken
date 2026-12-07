@@ -117,14 +117,6 @@ public theorem bnd_solve_bytes_chk :
 
 /-! ## 2. Environment Extraction, Memory & Transfer Helpers -/
 
-public theorem fullEnv_has_parse_header :
-    fullEnv.Has "kissat_parse_header" kissatParseHeaderSpec :=
-  Spec.Dimacs.has_kissat_parse_header fullEnv_sat_dimacs
-
-public theorem fullEnv_has_tiers_init :
-    fullEnv.Has "kissat_tiers_init" tiersInitSpec :=
-  Env.Sat.has fullEnv_sat_tiers List.mem_cons_self tiersInitSpec_xfree
-
 private theorem fullEnv_has_parse_dimacs_body :
     fullEnv.Has "kissat_parse_dimacs_body" parseDimacsBodySpec :=
   Env.Sat.has fullEnv_sat_parse (e := ⟨"kissat_parse_dimacs_body", [i64, i64], [i64],
@@ -313,11 +305,6 @@ private theorem fnMem_internal (i : Nat) (hi : i < Src.Internal.fns.length) :
   rw [kissatModule_fns]; unfold kissatFns
   refine List.mem_append_left _ (List.mem_append_left _ ?_)
   simp [List.getElem_mem hi]
-
-public theorem fnMem_tiers0 : Src.Tiers.fns[0] ∈ kissatModule.fns := by
-  rw [kissatModule_fns]; unfold kissatFns
-  refine List.mem_append_left _ (List.mem_append_left _ ?_)
-  simp [List.getElem_mem]
 
 private theorem fnMem_parse4 : Src.Parse.fns[4] ∈ kissatModule.fns := by
   rw [kissatModule_fns]; unfold kissatFns
