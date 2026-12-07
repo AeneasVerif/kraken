@@ -5,7 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.Base
-public import LeanQbe.T.Logic.C0StepRules
+public import LeanQbe.T.Logic.Rules
+public import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.Bytes
 import Kraken.Separation
@@ -82,7 +83,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -174,16 +174,16 @@ public theorem uint8_ofNat_setWidth8 (v : BitVec 64) :
 public theorem r2_load_array64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (array64 a xs ⋆ R) m) (hi : i.toNat < xs.length) :
     loadVal m i64 (a + 8#64 * i) = some (xs[i.toNat]'hi) := by
-  rw [BitVec.mul_comm 8#64 i]
-  exact c0_load_array64 h hi
+  rw [bv64_8mul_eq_ofNat]
+  exact loadVal_array64 hi h
 
 public theorem r2_store_array64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
     (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (h : (array64 a xs ⋆ R) m) (hi : i.toNat < xs.length) :
     storeOk m i64 (a + 8#64 * i) ∧
       (array64 a (xs.set i.toNat v) ⋆ R) (storeMem m i64 (a + 8#64 * i) v) := by
-  rw [BitVec.mul_comm 8#64 i]
-  exact c0_store_array64 v h hi
+  rw [bv64_8mul_eq_ofNat]
+  exact store_array64 v hi h
 
 public theorem r2_load_array64_add24_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (array64 (a + 24#64) xs ⋆ R) m)
