@@ -286,7 +286,317 @@ private theorem reassemble_work_bytes {workPtr memBase : BitVec 64}
 
 /-! ## 3. Polymorphic TOCTOU WP Proof (`grind_wasm_host_wp`) -/
 
-set_option maxHeartbeats 800000 in
+private theorem grind_wasm_host_post_checker
+    (Γ : Env) (PostProp : List UInt8 → Prop) (Q : Post [i64]) (X : XPost)
+    (hChecker : ∀ xs m Q X, CheckerBytesSpec PostProp xs m Q X →
+      Γ "grind_wasm_checker" [i64, i64, i64, i64, i64, i64] [i64] xs m Q X)
+    (probPtr probLen auxPtr workPtr memBase wasmCapBv memLen2
+      certOffBv clen64 availBv : BitVec 64)
+    (pb ab cb wChk wb : List UInt8) (R : Mem 64 → Prop) (m1 : Mem 64)
+    (hplen : probLen.toNat = pb.length)
+    (hplt : pb.length < 2 ^ 60)
+    (hwlt : wb.length < 2 ^ 60)
+    (hwl131 : 131104 ≤ wb.length)
+    (havail : availBv.toNat = wb.length - 32)
+    (hwcLe : wasmCapBv.toNat ≤ wb.length - 32)
+    (hwcCap : wasmCapBv.toNat ≤ 0x40000000)
+    (hco_cl_le : certOffBv.toNat + clen64.toNat ≤ wasmCapBv.toNat)
+    (hwChkLen : wChk.length = wb.length - 32 - wasmCapBv.toNat)
+    (hcbLen : cb.length = clen64.toNat)
+    (hmb : memBase = workPtr + 32#64)
+    (hwasm_sp3 : region memBase wasmCapBv.toNat =
+      (region memBase certOffBv.toNat ⋆
+       region (memBase + certOffBv) clen64.toNat ⋆
+       region (memBase + certOffBv + clen64)
+         (wasmCapBv.toNat - certOffBv.toNat - clen64.toNat)))
+    (hm_cb :
+      (bytes (memBase + certOffBv) cb ⋆
+       cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
+       cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
+       region memBase certOffBv.toNat ⋆
+       region (memBase + certOffBv + clen64)
+         (wasmCapBv.toNat - certOffBv.toNat - clen64.toNat) ⋆
+       bytes (memBase + wasmCapBv) wChk ⋆ bytes probPtr pb ⋆
+       bytes auxPtr ab ⋆ R) m1)
+    (hQ : ∀ (rc : BitVec 64) (wb' : List UInt8) (m' : Mem 64),
+      wb'.length = wb.length →
+      (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb' ⋆ R) m' →
+      (rc = 1#64 → PostProp pb) → Q (rc, ()) m') :
+    wp Γ Q X
+      (@Expr.call Val Cont [i64] "grind_wasm_checker"
+        [i64, i64, i64, i64, i64, i64] [i64]
+        (Arg.var probPtr, Arg.var probLen, Arg.var (memBase + certOffBv), Arg.var clen64,
+         Arg.var (memBase + wasmCapBv), Arg.var (availBv - wasmCapBv), ())
+        fun p => Expr.ret (Arg.var p.fst, ())) m1 := by
+  have hchkLenBv : (availBv - wasmCapBv).toNat = wChk.length := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), havail, hwChkLen]
+  let R_chk : Mem 64 → Prop :=
+    bytes auxPtr ab ⋆ cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
+    cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
+    region memBase certOffBv.toNat ⋆
+    region (memBase + certOffBv + clen64)
+      (wasmCapBv.toNat - certOffBv.toNat - clen64.toNat) ⋆ R
+  refine ⟨Q, X, ?_, fun r m' h => by c0_hstraight; exact h, fun _ _ _ _ h => h⟩
+  change Γ "grind_wasm_checker" [i64, i64, i64, i64, i64, i64] [i64]
+    (probPtr, probLen, memBase + certOffBv, clen64, memBase + wasmCapBv,
+      availBv - wasmCapBv, ()) m1 Q X
+  refine hChecker _ m1 Q X
+    ⟨pb, cb, wChk, R_chk,
+      by dsimp only [R_chk]; framecalc using hm_cb,
+      hplen, hcbLen.symm, hchkLenBv, hplt, by omega, by omega,
+      fun rc wChk' m2 hwChk' hm2 hpost => ?_⟩
+  have hm_cb_r := bytes_to_region_sep
+    (by framecalc using hm2 : (bytes (memBase + certOffBv) cb ⋆ _) m2)
+  rw [hcbLen] at hm_cb_r
+  have hm_w3 :
+      ((region memBase certOffBv.toNat ⋆
+        region (memBase + certOffBv) clen64.toNat ⋆
+        region (memBase + certOffBv + clen64)
+          (wasmCapBv.toNat - certOffBv.toNat - clen64.toNat)) ⋆
+       (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
+        cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
+        bytes (memBase + wasmCapBv) wChk' ⋆ bytes probPtr pb ⋆
+        bytes auxPtr ab ⋆ R)) m2 := by
+    framecalc using hm_cb_r
+  rw [← hwasm_sp3] at hm_w3
+  have hbvCap : BitVec.ofNat 64 wasmCapBv.toNat = wasmCapBv := bv64_ofNat_toNat wasmCapBv
+  obtain ⟨wb', hwb', hm_fin⟩ := reassemble_work_bytes (avail := wb.length - 32)
+    (workLen := wb.length) hmb (by omega) hwcLe (by omega) (hwChk'.trans hwChkLen)
+    (by simpa [hbvCap] using (by framecalc using hm_w3 :
+      (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
+       cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
+       region memBase wasmCapBv.toNat ⋆ bytes (memBase + wasmCapBv) wChk' ⋆
+       (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m2))
+  exact hQ rc wb' m2 hwb' (by framecalc using hm_fin) hpost
+
+private theorem grind_wasm_host_post_guest
+    (Γ : Env) (PostProp : List UInt8 → Prop) (Q : Post [i64]) (X : XPost)
+    (hChecker : ∀ xs m Q X, CheckerBytesSpec PostProp xs m Q X →
+      Γ "grind_wasm_checker" [i64, i64, i64, i64, i64, i64] [i64] xs m Q X)
+    (probPtr probLen auxPtr workPtr memBase availBv
+      wasmCapBv certOffBv maxCertBv memLen2 : BitVec 64)
+    (status : Val i32) (remFuel : Val i64) (certLen : Val i32)
+    (pb ab wChk wb : List UInt8) (R : Mem 64 → Prop) (m1 : Mem 64)
+    (hplen : probLen.toNat = pb.length)
+    (hplt : pb.length < 2 ^ 60)
+    (hwlt : wb.length < 2 ^ 60)
+    (hwl131 : 131104 ≤ wb.length)
+    (hmb : memBase = workPtr + 32#64)
+    (havail : availBv.toNat = wb.length - 32)
+    (hwcLe : wasmCapBv.toNat ≤ wb.length - 32)
+    (hwcCap : wasmCapBv.toNat ≤ 0x40000000)
+    (hcoLt : certOffBv.toNat < wasmCapBv.toNat)
+    (hwChkLen : wChk.length = wb.length - 32 - wasmCapBv.toNat)
+    (hlen_ge : wasmCapBv.toNat ≤ memLen2.toNat)
+    (hlen_le : memLen2.toNat ≤ wasmCapBv.toNat)
+    (hsep1 :
+      (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
+       cell64 (workPtr + 16#64) wasmCapBv ⋆ region memBase wasmCapBv.toNat ⋆
+       region (workPtr + 24#64) 8 ⋆ bytes (memBase + wasmCapBv) wChk ⋆
+       bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R) m1)
+    (hQ : ∀ (rc : BitVec 64) (wb' : List UInt8) (m' : Mem 64),
+      wb'.length = wb.length →
+      (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb' ⋆ R) m' →
+      (rc = 1#64 → PostProp pb) → Q (rc, ()) m') :
+    wp Γ Q X
+      ((fun p : Tup Val [i32, i64, i32] =>
+          Expr.let_ (op2 (OpCode.mul i64) (Arg.imm 1#64) (Arg.imm 8#64)) fun p_1 =>
+          Expr.let_ (op2 (OpCode.add i64) (Arg.var workPtr) (Arg.var p_1.fst)) fun p_2 =>
+          Expr.load i64 (Arg.var p_2.fst) fun ld =>
+          Expr.let_ (op2 (OpCode.cmp CmpOp.ne i32) (Arg.var p.fst) (Arg.imm 0#32)) fun p_3 =>
+          Expr.jnz (Arg.var p_3.fst) (Expr.ret (Arg.imm 0#64, ()))
+            (Expr.let_ (op2 (OpCode.cmp CmpOp.ugt i64) (Arg.var ld) (Arg.var wasmCapBv)) fun p_4 =>
+             Expr.jnz (Arg.var p_4.fst) (Expr.ret (Arg.imm 0#64, ()))
+               (Expr.let_ (op1 (OpCode.zext 32 64) (Arg.var p.snd.snd.fst)) fun p_5 =>
+                Expr.let_ (op2 (OpCode.cmp CmpOp.ugt i64) (Arg.var p_5.fst) (Arg.var maxCertBv))
+                  fun p_6 =>
+                Expr.jnz (Arg.var p_6.fst) (Expr.ret (Arg.imm 0#64, ()))
+                  (Expr.let_ (op2 (OpCode.cmp CmpOp.ugt i64) (Arg.var certOffBv) (Arg.var ld))
+                    fun p_7 =>
+                   Expr.jnz (Arg.var p_7.fst) (Expr.ret (Arg.imm 0#64, ()))
+                     (Expr.let_ (op2 (OpCode.sub i64) (Arg.var ld) (Arg.var certOffBv)) fun p_8 =>
+                      Expr.let_ (op2 (OpCode.cmp CmpOp.ugt i64) (Arg.var p_5.fst) (Arg.var p_8.fst))
+                        fun p_9 =>
+                      Expr.jnz (Arg.var p_9.fst) (Expr.ret (Arg.imm 0#64, ()))
+                        (Expr.let_ (op2 (OpCode.add i64) (Arg.var memBase) (Arg.var wasmCapBv))
+                          fun p_10 =>
+                         Expr.let_ (op2 (OpCode.sub i64) (Arg.var availBv) (Arg.var wasmCapBv))
+                          fun p_11 =>
+                         Expr.let_ (op2 (OpCode.add i64) (Arg.var memBase) (Arg.var certOffBv))
+                          fun p_12 =>
+                         @Expr.call Val Cont [i64] "grind_wasm_checker"
+                           [i64, i64, i64, i64, i64, i64] [i64]
+                           (Arg.var probPtr, Arg.var probLen, Arg.var p_12.fst, Arg.var p_5.fst,
+                            Arg.var p_10.fst, Arg.var p_11.fst, ())
+                           (fun p => Expr.ret (Arg.var p.fst, ()))))))))
+        (status, remFuel, certLen, ())) m1 := by
+  have haddr1 : workPtr + (1 : BitVec 64) * 8 = workPtr + 8#64 := by simp
+  c0_hstraight
+  have hld_ml2 : loadVal m1 i64 (workPtr + 8#64) = some memLen2 :=
+    loadVal_cell64 (by
+      framecalc using hsep1 :
+        (cell64 (workPtr + 8#64) memLen2 ⋆ _) m1)
+  refine ⟨memLen2, by simpa [haddr1] using hld_ml2, ?_⟩
+  c0_hstraight
+  have hRet0Post : Q (0#64, ()) m1 := by
+    have hbvCap : BitVec.ofNat 64 wasmCapBv.toNat = wasmCapBv := bv64_ofNat_toNat wasmCapBv
+    obtain ⟨wb', hwb', hm'⟩ := reassemble_work_bytes (avail := wb.length - 32)
+      (workLen := wb.length) hmb (by omega) hwcLe (by omega) hwChkLen
+      (by simpa [hbvCap] using (by framecalc using hsep1 :
+        (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
+         cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
+         region memBase wasmCapBv.toNat ⋆ bytes (memBase + wasmCapBv) wChk ⋆
+         (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m1))
+    exact hQ 0#64 wb' m1 hwb' (by framecalc using hm') (fun h => absurd h (by decide))
+  refine wp_jnz_iff (status ≠ 0#32)
+    (by dsimp only [Arg.val]; simp)
+    (fun _ => by c0_hstraight; exact hRet0Post) ?_
+  intro _
+  c0_hstraight
+  refine wp_jnz_iff (wasmCapBv.toNat < memLen2.toNat)
+    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq])
+    (fun _ => by c0_hstraight; exact hRet0Post) ?_
+  intro _
+  c0_hstraight
+  let clen64 : BitVec 64 := BitVec.setWidth 64 certLen
+  have hclen64 : clen64.toNat = certLen.toNat := by
+    have := certLen.isLt
+    dsimp only [clen64]; simp [BitVec.toNat_setWidth]; omega
+  refine wp_jnz_iff (maxCertBv.toNat < clen64.toNat)
+    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq])
+    (fun _ => by c0_hstraight; exact hRet0Post) ?_
+  intro _
+  c0_hstraight
+  refine wp_jnz_iff (memLen2.toNat < certOffBv.toNat)
+    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq])
+    (fun _ => by c0_hstraight; exact hRet0Post) ?_
+  intro hco_le_ml2
+  c0_hstraight
+  have hrem2 : (memLen2 - certOffBv).toNat = memLen2.toNat - certOffBv.toNat := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega))]
+  refine wp_jnz_iff (memLen2.toNat - certOffBv.toNat < clen64.toNat)
+    (by
+      dsimp only [Arg.val, BitVec.ult]
+      rw [decide_eq_true_eq]
+      change (memLen2 - certOffBv).toNat < clen64.toNat ↔ _
+      rw [hrem2])
+    (fun _ => by c0_hstraight; exact hRet0Post) ?_
+  intro hcl_le_rem
+  c0_hstraight
+  have hco_cl_le : certOffBv.toNat + clen64.toNat ≤ wasmCapBv.toNat := by omega
+  have hwasm_sp3 : region memBase wasmCapBv.toNat =
+      (region memBase certOffBv.toNat ⋆
+       region (memBase + certOffBv) clen64.toNat ⋆
+       region (memBase + certOffBv + clen64)
+         (wasmCapBv.toNat - certOffBv.toNat - clen64.toNat)) := by
+    have htot : wasmCapBv.toNat =
+        certOffBv.toNat +
+          (clen64.toNat + (wasmCapBv.toNat - certOffBv.toNat - clen64.toNat)) := by
+      omega
+    conv => lhs; rw [htot]
+    rw [region_split (by omega), region_split (by omega),
+      bv64_ofNat_toNat, bv64_ofNat_toNat]
+    ac_rfl
+  rw [hwasm_sp3] at hsep1
+  obtain ⟨cb, hcbLen, hm_cb⟩ := region_to_bytes_len
+    (by framecalc using hsep1 : (region (memBase + certOffBv) clen64.toNat ⋆ _) m1)
+  exact grind_wasm_host_post_checker Γ PostProp Q X hChecker probPtr probLen auxPtr workPtr
+    memBase wasmCapBv memLen2 certOffBv clen64 availBv pb ab cb wChk wb R m1
+    hplen hplt hwlt hwl131 havail hwcLe hwcCap hco_cl_le hwChkLen hcbLen hmb hwasm_sp3
+    (by framecalc using hm_cb) hQ
+
+private theorem grind_wasm_host_copy_loop
+    (Γ : Env) (Q : Post [i64]) (X : XPost)
+    (probPtr probLen workPtr memBase wasmCapBv : BitVec 64)
+    (pb : List UInt8) (R_tail : Mem 64 → Prop)
+    (Jloop : Tup Cont [[i64]])
+    (elseExpr : Expr Val Cont [i64])
+    (hJloop : Closed Γ Q X
+      ((fun Js =>
+          Blocks.cons
+            (fun p : Tup Val [i64] =>
+              Expr.let_ (op2 (OpCode.cmp CmpOp.ult i64) (Arg.var p.fst) (Arg.var probLen))
+                fun p_1 =>
+              Expr.jnz (Arg.var p_1.fst)
+                (Expr.let_ (op2 (OpCode.add i64) (Arg.var (memBase + 16392#64)) (Arg.var p.fst))
+                  fun p_2 =>
+                 Expr.let_ (op2 (OpCode.add i64) (Arg.var probPtr) (Arg.var p.fst)) fun p_3 =>
+                 Expr.load i8 (Arg.var p_3.fst) fun ld =>
+                 Expr.store (Arg.var ld) (Arg.var p_2.fst)
+                   (Expr.let_ (op2 (OpCode.add i64) (Arg.var p.fst) (Arg.imm 1#64)) fun p_4 =>
+                    Expr.jump Js.fst (Arg.var p_4.fst, ())))
+                elseExpr)
+            Blocks.nil) Jloop) Jloop)
+    (hplen : probLen.toNat = pb.length)
+    (hplt : pb.length < 2 ^ 60)
+    (hwm_split : region memBase wasmCapBv.toNat =
+      (region memBase 1016 ⋆ region (memBase + 1016#64) 8 ⋆
+       region (memBase + 1024#64) 15360 ⋆ region (memBase + 16384#64) 8 ⋆
+       region (memBase + 16392#64) pb.length ⋆
+       region (memBase + 16392#64 + probLen) (wasmCapBv.toNat - 16392 - pb.length)))
+    (hElse : ∀ ml : Mem 64,
+      WasmMemInv true workPtr memBase wasmCapBv wasmCapBv (bytes probPtr pb ⋆ R_tail) ml →
+      wp Γ Q X elseExpr ml) :
+    ∀ (rem : Nat) (iBv : BitVec 64) (ml : Mem 64),
+      iBv.toNat + rem = pb.length →
+      (region (memBase + 16392#64) pb.length ⋆
+       (region memBase 1016 ⋆ cell64 (memBase + 1016#64) 0#64 ⋆
+        region (memBase + 1024#64) 15360 ⋆ cell64 (memBase + 16384#64) probLen ⋆
+        region (memBase + 16392#64 + probLen) (wasmCapBv.toNat - 16392 - pb.length) ⋆
+        cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) wasmCapBv ⋆
+        cell64 (workPtr + 16#64) wasmCapBv ⋆ bytes probPtr pb ⋆ R_tail)) ml →
+      Jloop.1 (iBv, ()) ml := by
+  intro rem
+  induction rem with
+  | zero =>
+    intro iBv ml hi hm_l
+    apply hJloop.1 (iBv, ()) ml
+    c0_hstraight
+    refine wp_jnz_iff (iBv.toNat < pb.length)
+      (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hplen])
+      (fun hlt => by omega) ?_
+    intro _
+    have hm_init_r := cell64_to_region
+      (by framecalc using hm_l : (cell64 (memBase + 1016#64) 0#64 ⋆ _) ml)
+    have hm_len_r := cell64_to_region
+      (by framecalc using hm_init_r : (cell64 (memBase + 16384#64) probLen ⋆ _) ml)
+    have hm_wasm_full :
+        ((region memBase 1016 ⋆ region (memBase + 1016#64) 8 ⋆
+          region (memBase + 1024#64) 15360 ⋆ region (memBase + 16384#64) 8 ⋆
+          region (memBase + 16392#64) pb.length ⋆
+          region (memBase + 16392#64 + probLen) (wasmCapBv.toNat - 16392 - pb.length)) ⋆
+         (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) wasmCapBv ⋆
+          cell64 (workPtr + 16#64) wasmCapBv ⋆ bytes probPtr pb ⋆ R_tail)) ml := by
+      framecalc using hm_len_r
+    rw [← hwm_split] at hm_wasm_full
+    have hInv : WasmMemInv true workPtr memBase wasmCapBv wasmCapBv
+        (bytes probPtr pb ⋆ R_tail) ml :=
+      ⟨Nat.le_refl _, by framecalc using hm_wasm_full⟩
+    exact hElse ml hInv
+  | succ rem' ih =>
+    intro iBv ml hi hm_l
+    apply hJloop.1 (iBv, ()) ml
+    c0_hstraight
+    refine wp_jnz_iff (iBv.toNat < pb.length)
+      (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hplen])
+      ?_ (fun hge => by omega)
+    intro hlt
+    c0_hstraight
+    have hld_p := load_bytes_at (base := probPtr) (i := iBv.toNat) hlt (by omega)
+      (by framecalc using hm_l : (bytes probPtr pb ⋆ _) ml)
+    have hbv_i : BitVec.ofNat 64 iBv.toNat = iBv := bv64_ofNat_toNat iBv
+    rw [hbv_i] at hld_p
+    refine ⟨BitVec.ofNat 8 pb[iBv.toNat].toNat, hld_p, ?_⟩
+    have hst_d := region_store_u8_at (base := memBase + 16392#64) (n := pb.length)
+      (i := iBv.toNat) (BitVec.ofNat 8 pb[iBv.toNat].toNat) hlt (by omega) hm_l
+    rw [hbv_i] at hst_d
+    refine ⟨hst_d.1, ?_⟩
+    c0_hstraight
+    have hi1 : (iBv + 1#64).toNat = iBv.toNat + 1 := by
+      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+        Nat.mod_eq_of_lt (by omega)]
+    exact ih (iBv + 1#64) _ (by omega) hst_d.2
+
 /-- **One-time polymorphic FrameCalc WP soundness theorem** for `grind_wasm_solve_and_check_bytes`
 (`<= std3`, `0` sorry): works for ANY `PostProp : List UInt8 → Prop`, ANY `wasmI32x3GuestSpec`
 Wasm guest, and ANY `CheckerBytesSpec PostProp` verified C0 checker. -/
@@ -495,213 +805,24 @@ public theorem grind_wasm_host_wp (Γ : Env) (PostProp : List UInt8 → Prop)
       c0_hstraight
       -- Byte-copy loop: while (i < prob_len) { dst[i] = prob[i]; i = i + 1; }
       intro Jloop hJloop
-      have hLoop : ∀ (rem : Nat) (iBv : BitVec 64) (ml : Mem 64),
-          iBv.toNat + rem = pb.length →
-          (region (memBase + 16392#64) pb.length ⋆
-           (region memBase 1016 ⋆ cell64 (memBase + 1016#64) 0#64 ⋆
-            region (memBase + 1024#64) 15360 ⋆ cell64 (memBase + 16384#64) probLen ⋆
-            region (memBase + 16392#64 + probLen) (wasmCapBv.toNat - 16392 - pb.length) ⋆
-            cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) wasmCapBv ⋆
-            cell64 (workPtr + 16#64) wasmCapBv ⋆ R_host)) ml →
-          Jloop.1 (iBv, ()) ml := by
-        intro rem
-        induction rem with
-        | zero =>
-          intro iBv ml hi hm_l
-          apply hJloop.1 (iBv, ()) ml
-          c0_hstraight
-          refine wp_jnz_iff (iBv.toNat < pb.length)
-            (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hplen])
-            (fun hlt => by omega) ?_
-          intro _
-          c0_hstraight
-          -- Re-merge all 6 slices of wasm_mem back into `region memBase wasmCapBv.toNat`!
-          have hm_init_r := cell64_to_region
-            (by framecalc using hm_l : (cell64 (memBase + 1016#64) 0#64 ⋆ _) ml)
-          have hm_len_r := cell64_to_region
-            (by framecalc using hm_init_r : (cell64 (memBase + 16384#64) probLen ⋆ _) ml)
-          have hm_wasm_full :
-              ((region memBase 1016 ⋆ region (memBase + 1016#64) 8 ⋆
-                region (memBase + 1024#64) 15360 ⋆ region (memBase + 16384#64) 8 ⋆
-                region (memBase + 16392#64) pb.length ⋆
-                region (memBase + 16392#64 + probLen) (wasmCapBv.toNat - 16392 - pb.length)) ⋆
-               (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) wasmCapBv ⋆
-                cell64 (workPtr + 16#64) wasmCapBv ⋆ R_host)) ml := by
-            dsimp only [R_host]
-            framecalc using hm_len_r
-          rw [← hwm_split] at hm_wasm_full
-          have hInv : WasmMemInv true workPtr memBase wasmCapBv wasmCapBv R_host ml :=
-            ⟨Nat.le_refl _, by framecalc using hm_wasm_full⟩
-          -- Call untrusted Wasm-SFI guest!
-          refine ⟨WasmPost true workPtr memBase wasmCapBv wasmCapBv fuel [.i32] R_host,
-            fun _ _ _ _ => False, ?_, ?_, fun _ _ _ _ h => False.elim h⟩
-          · exact hGuest _ ml _ _ ⟨memBase, wasmCapBv, wasmCapBv, R_host, hInv, fun _ _ h => h⟩
-          · rintro ⟨status, remFuel, certLen, ⟨⟩⟩ m1 ⟨_, _, memLen2, hlen_ge, hlen_le, hsep1⟩
-            c0_hstraight
-            -- Load vm[1] (= memLen2)
-            have hld_ml2 : loadVal m1 i64 (workPtr + 8#64) = some memLen2 :=
-              loadVal_cell64 (by
-                framecalc using hsep1 :
-                  (cell64 (workPtr + 8#64) memLen2 ⋆
-                    (cell64 workPtr memBase ⋆ cell64 (workPtr + 16#64) wasmCapBv ⋆
-                     region memBase wasmCapBv.toNat ⋆ R_host)) m1)
-            refine ⟨memLen2, by simpa [haddr1] using hld_ml2, ?_⟩
-            c0_hstraight
-            -- Helper for post-guest early return 0#64
-            have hRet0Post : Q (0#64, ()) m1 := by
-              have hm_re :
-                  (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
-                   cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
-                   region memBase wasmCapBv.toNat ⋆ bytes (memBase + wasmCapBv) wChk ⋆
-                   (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m1 := by
-                dsimp only [R_host] at hsep1
-                framecalc using hsep1
-              have hbvCap : BitVec.ofNat 64 wasmCapBv.toNat = wasmCapBv :=
-                bv64_ofNat_toNat wasmCapBv
-              obtain ⟨wb', hwb', hm'⟩ := reassemble_work_bytes (workPtr := workPtr)
-                (memBase := memBase) (wasmCap := wasmCapBv.toNat) (avail := wb.length - 32)
-                (workLen := wb.length) rfl (by omega) hwcLe (by omega) hwChkLen
-                (by simpa [hbvCap] using hm_re)
-              exact hQ 0#64 wb' m1 hwb' (by framecalc using hm') (fun h => absurd h (by decide))
-            -- Check status != 0
-            refine wp_jnz_iff (status ≠ 0#32)
-              (by dsimp only [Arg.val]; simp)
-              (fun _ => by c0_hstraight; exact hRet0Post) ?_
-            intro _
-            c0_hstraight
-            -- Check mem_len2 > wasm_cap
-            refine wp_jnz_iff (wasmCapBv.toNat < memLen2.toNat)
-              (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq])
-              (fun _ => by c0_hstraight; exact hRet0Post) ?_
-            intro _
-            c0_hstraight
-            -- Check clen64 > max_cert
-            let clen64 : BitVec 64 := BitVec.setWidth 64 certLen
-            have hclen64 : clen64.toNat = certLen.toNat := by
-              have := certLen.isLt
-              dsimp only [clen64]; simp [BitVec.toNat_setWidth]; omega
-            refine wp_jnz_iff (maxCertBv.toNat < clen64.toNat)
-              (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq]; rfl)
-              (fun _ => by c0_hstraight; exact hRet0Post) ?_
-            intro _
-            c0_hstraight
-            -- Check cert_off > mem_len2
-            refine wp_jnz_iff (memLen2.toNat < certOffBv.toNat)
-              (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq]; rfl)
-              (fun _ => by c0_hstraight; exact hRet0Post) ?_
-            intro hco_le_ml2
-            c0_hstraight
-            -- Check clen64 > mem_len2 - cert_off
-            have hrem2 : (memLen2 - certOffBv).toNat = memLen2.toNat - certOffBv.toNat := by
-              rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega))]
-            refine wp_jnz_iff (memLen2.toNat - certOffBv.toNat < clen64.toNat)
-              (by
-                dsimp only [Arg.val, BitVec.ult]
-                rw [decide_eq_true_eq]
-                change (memLen2 - certOffBv).toNat < clen64.toNat ↔ _
-                rw [hrem2])
-              (fun _ => by c0_hstraight; exact hRet0Post) ?_
-            intro hcl_le_rem
-            c0_hstraight
-            -- Split `region memBase wasmCapBv.toNat` into prefix, cert, suffix
-            have hco_cl_le : certOffBv.toNat + clen64.toNat ≤ wasmCapBv.toNat := by omega
-            have hwasm_sp3 : region memBase wasmCapBv.toNat =
-                (region memBase certOffBv.toNat ⋆
-                 region (memBase + certOffBv) clen64.toNat ⋆
-                 region (memBase + certOffBv + clen64)
-                   (wasmCapBv.toNat - certOffBv.toNat - clen64.toNat)) := by
-              have htot : wasmCapBv.toNat =
-                  certOffBv.toNat +
-                    (clen64.toNat + (wasmCapBv.toNat - certOffBv.toNat - clen64.toNat)) := by
-                omega
-              conv => lhs; rw [htot]
-              rw [region_split (by omega), region_split (by omega),
-                bv64_ofNat_toNat, bv64_ofNat_toNat]
-              ac_rfl
-            rw [hwasm_sp3] at hsep1
-            obtain ⟨cb, hcbLen, hm_cb⟩ := region_to_bytes_len
-              (by framecalc using hsep1 : (region (memBase + certOffBv) clen64.toNat ⋆ _) m1)
-            -- Call verified checker on UNTOUCHED host prob + cb + wChk!
-            let R_chk : Mem 64 → Prop :=
-              bytes auxPtr ab ⋆ cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
-              cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
-              region memBase certOffBv.toNat ⋆
-              region (memBase + certOffBv + clen64)
-                (wasmCapBv.toNat - certOffBv.toNat - clen64.toNat) ⋆ R
-            have hchkLenBv : (availBv - wasmCapBv).toNat = wChk.length := by
-              rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), havail, hwChkLen]
-            refine ⟨Q, X, ?_, fun r m' h => by c0_hstraight; exact h, fun _ _ _ _ h => h⟩
-            change Γ "grind_wasm_checker" [i64, i64, i64, i64, i64, i64] [i64]
-              (probPtr, probLen, memBase + certOffBv, clen64, memBase + wasmCapBv,
-                availBv - wasmCapBv, ()) m1 Q X
-            refine hChecker _ m1 Q X
-              ⟨pb, cb, wChk, R_chk,
-                by dsimp only [R_chk, R_host] at hm_cb ⊢; framecalc using hm_cb,
-                hplen, hcbLen.symm, hchkLenBv, hplt, by omega, by omega,
-                fun rc wChk' m2 hwChk' hm2 hpost => ?_⟩
-            -- Re-merge cert slice back into wasm_mem, then reassemble workPtr bytes!
-            have hm_cb_r := bytes_to_region_sep
-              (by framecalc using hm2 : (bytes (memBase + certOffBv) cb ⋆ _) m2)
-            rw [hcbLen] at hm_cb_r
-            have hm_w3 :
-                ((region memBase certOffBv.toNat ⋆
-                  region (memBase + certOffBv) clen64.toNat ⋆
-                  region (memBase + certOffBv + clen64)
-                    (wasmCapBv.toNat - certOffBv.toNat - clen64.toNat)) ⋆
-                 (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
-                  cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
-                  bytes (memBase + wasmCapBv) wChk' ⋆ bytes probPtr pb ⋆
-                  bytes auxPtr ab ⋆ R)) m2 := by
-              framecalc using hm_cb_r
-            rw [← hwasm_sp3] at hm_w3
-            have hbvCap : BitVec.ofNat 64 wasmCapBv.toNat = wasmCapBv := bv64_ofNat_toNat wasmCapBv
-            obtain ⟨wb', hwb', hm_fin⟩ := reassemble_work_bytes (workPtr := workPtr)
-              (memBase := memBase) (wasmCap := wasmCapBv.toNat) (avail := wb.length - 32)
-              (workLen := wb.length) rfl (by omega) hwcLe (by omega) (hwChk'.trans hwChkLen)
-              (by simpa [hbvCap] using (by framecalc using hm_w3 :
-                (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
-                 cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
-                 region memBase wasmCapBv.toNat ⋆ bytes (memBase + wasmCapBv) wChk' ⋆
-                 (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m2))
-            exact hQ rc wb' m2 hwb' (by framecalc using hm_fin) hpost
-        | succ rem' ih =>
-          intro iBv ml hi hm_l
-          apply hJloop.1 (iBv, ()) ml
-          c0_hstraight
-          refine wp_jnz_iff (iBv.toNat < pb.length)
-            (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hplen])
-            ?_ (fun hge => by omega)
-          intro hlt
-          c0_hstraight
-          -- Load prob[i]
-          have hld_p := load_bytes_at (base := probPtr) (i := iBv.toNat) hlt (by omega)
-            (by
-              dsimp only [R_host] at hm_l
-              framecalc using hm_l :
-                (bytes probPtr pb ⋆
-                  (region (memBase + 16392#64) pb.length ⋆ region memBase 1016 ⋆
-                   cell64 (memBase + 1016#64) 0#64 ⋆ region (memBase + 1024#64) 15360 ⋆
-                   cell64 (memBase + 16384#64) probLen ⋆
-                   region (memBase + 16392#64 + probLen) (wasmCapBv.toNat - 16392 - pb.length) ⋆
-                   cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) wasmCapBv ⋆
-                   cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
-                   bytes (memBase + wasmCapBv) wChk ⋆ bytes auxPtr ab ⋆ R)) ml)
-          have hbv_i : BitVec.ofNat 64 iBv.toNat = iBv := bv64_ofNat_toNat iBv
-          rw [hbv_i] at hld_p
-          refine ⟨BitVec.ofNat 8 pb[iBv.toNat].toNat, hld_p, ?_⟩
-          -- Store dst[i] = prob[i]
-          have hst_d := region_store_u8_at (base := memBase + 16392#64) (n := pb.length)
-            (i := iBv.toNat) (BitVec.ofNat 8 pb[iBv.toNat].toNat) hlt (by omega) hm_l
-          rw [hbv_i] at hst_d
-          refine ⟨hst_d.1, ?_⟩
-          c0_hstraight
-          have hi1 : (iBv + 1#64).toNat = iBv.toNat + 1 := by
-            rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega)]
-          exact ih (iBv + 1#64) _ (by omega) hst_d.2
       dsimp only [Arg.val]
-      exact hLoop pb.length 0#64 _ (by simp)
-        (by dsimp only [mVm, R_host] at hstLen_m ⊢; framecalc using hstLen_m)
+      let R_tail : Mem 64 → Prop :=
+        region (workPtr + 24#64) 8 ⋆ bytes (memBase + wasmCapBv) wChk ⋆ bytes auxPtr ab ⋆ R
+      refine grind_wasm_host_copy_loop Γ Q X probPtr probLen workPtr memBase wasmCapBv pb R_tail
+        Jloop _ hJloop hplen hplt hwm_split ?_ pb.length 0#64 _ (by simp)
+        (by dsimp only [mVm, R_host, R_tail] at hstLen_m ⊢; framecalc using hstLen_m)
+      intro ml hInv
+      c0_hstraight
+      refine ⟨WasmPost true workPtr memBase wasmCapBv wasmCapBv fuel [.i32]
+          (bytes probPtr pb ⋆ R_tail),
+        fun _ _ _ _ => False, ?_, ?_, fun _ _ _ _ h => False.elim h⟩
+      · exact hGuest _ ml _ _ ⟨memBase, wasmCapBv, wasmCapBv, bytes probPtr pb ⋆ R_tail,
+          hInv, fun _ _ h => h⟩
+      · rintro ⟨status, remFuel, certLen, ⟨⟩⟩ m1 ⟨_, _, memLen2, hlen_ge, hlen_le, hsep1⟩
+        exact grind_wasm_host_post_guest Γ PostProp Q X hChecker probPtr probLen auxPtr workPtr
+          memBase availBv wasmCapBv certOffBv maxCertBv memLen2 status remFuel certLen pb ab wChk
+          wb R m1 hplen hplt hwlt hwl131 rfl havail hwcLe hwcCap hcoLt hwChkLen hlen_ge hlen_le
+          (by dsimp only [R_tail] at hsep1; framecalc using hsep1) hQ
     -- Discharge the `if (aux_len >= 8ULL)` branch into `Js.1`
     refine wp_jnz_iff (8 ≤ ab.length)
       (by

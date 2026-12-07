@@ -21,7 +21,7 @@ Portable, ISA-free (`0` Amd64 / Arm64 imports, `0` Build cert imports, `<= std3`
 `CEC2`/`CEH2` combinational equivalence checker (`cec_check_bytes`) packaged once as a `QbeUnit`,
 `InterpRealization`, and `NativeProc`, plus a pure-Lean combinational circuit equivalence API:
 
-- `cecUnit`: verified `556`-function `QbeUnit` over `cecPlanLinkedMod` (`0` externs, `0` exits),
+- `cecUnit`: verified `520`-function `QbeUnit` over `cecPlanLinkedMod` (`0` externs, `0` exits),
   ready for `byte-cec` native `Realization byteSem cecUnit` snapping with zero API changes.
 - `cecInterpRealization`: `@[interp_realization]` certified `InterpRealization cecUnit`, plus
   sharded constructor `cecInterpRealizationOfChunks`.
@@ -58,7 +58,7 @@ open LeanQbe.T.Examples.Cec.Seq
 
 /-! ## 1. Verified `QbeUnit`, `InterpRealization`, ABI, Domain & Postcondition -/
 
-/-- Verified QBE unit for closed plan-inlined CEC v2 (`556` fns, `0` externs, `0` exits). -/
+/-- Verified QBE unit for closed plan-inlined CEC v2 (`520` fns, `0` externs, `0` exits). -/
 @[expose] public def cecUnit : QbeUnit where
   mod := cecPlanLinkedMod
   env := cecPlanLinkedEnv
