@@ -471,7 +471,7 @@ def main (args : List String) : IO Unit := do
             ])
             probe_lean.write_text(probe_src, encoding="utf-8")
 
-            closure_out = _run(["lake", "env", "lean", str(probe_lean)], cwd=root, timeout=180.0).stdout
+            closure_out = _run(["lake", "env", "lean", str(probe_lean)], cwd=root, timeout=600.0).stdout
             mods = [ln[4:].strip() for ln in closure_out.splitlines() if ln.startswith("MOD ")]
             kir = root / ".lake/build/ir"
 
@@ -546,7 +546,7 @@ def main (args : List String) : IO Unit := do
             "no-loop-align" if no_loop_align else "align",
             lrat_policy,
             str(qbe_dir / arch),
-        ], cwd=root, timeout=300.0)
+        ], cwd=root, timeout=900.0)
 
         for s in suites:
             out[arch][s] = qbe_dir / arch / f"{s.lower()}_qbe.s"
