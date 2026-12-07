@@ -4,6 +4,7 @@ public import LeanQbe.T.AbiLemmas
 public import LeanQbe.T.AddrRangeOpt
 public import LeanQbe.T.AddrRangeOptLemmas
 public import LeanQbe.T.AddrRangeOptLemmas0
+public import LeanQbe.T.AddrRangeOptLemmas1
 public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Asm.Elf64
 public import LeanQbe.T.Asm.EmitElf
@@ -284,8 +285,6 @@ public import LeanQbe.T.NvKit.WTree
 public import LeanQbe.T.Ops
 public import LeanQbe.T.OpsLemmas
 public import LeanQbe.T.Opt
-public import LeanQbe.T.OptFlatAddrRange
-public import LeanQbe.T.OptFlatAddrRangeLemmas
 public import LeanQbe.T.OptFlatBranch
 public import LeanQbe.T.OptFlatBranchLemmas
 public import LeanQbe.T.OptFlatBranchLemmas0
@@ -307,8 +306,6 @@ public import LeanQbe.T.OptFlatMem
 public import LeanQbe.T.OptFlatMemLemmas
 public import LeanQbe.T.OptFlatPathCond
 public import LeanQbe.T.OptFlatPathCondLemmas
-public import LeanQbe.T.OptFlatPeel
-public import LeanQbe.T.OptFlatPeelLemmas
 public import LeanQbe.T.OptFlatPlanKit
 public import LeanQbe.T.OptFlatPlanKitLemmas
 public import LeanQbe.T.OptFlatSimKit

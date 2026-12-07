@@ -6,6 +6,8 @@ public import LeanQbe.T.WP
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.GvnLemmas
 public import LeanQbe.T.InlineLemmas
+import LeanQbe.T.FlatDirectLemmas
+import LeanQbe.T.PassFlatKit
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.WPLemmas
@@ -122,19 +124,19 @@ theorem Func.simplifyGroupFast_wf {as rs : List Ty} (f : Func as rs) :
   rw [Func.simplifyGroupFast_eq]
   dsimp only
   by_cases h : hasSimpGroup (reifyFunc f) <;>
-    simp only [h, ↓reduceIte, Bool.false_eq_true] <;> exact Func.renorm_wf _
+    simp only [h, ↓reduceIte, Bool.false_eq_true] <;> exact Func.wf_of_denote _ rfl
 
 /-- `Func.simplifyGroupFast` refines function contracts. -/
 theorem Func.simplifyGroupFast_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.simplifyGroupFast f) xs m Q X := by
-  have hwf := Func.renorm_wf f
   have hsp := Func.renorm_spec hf h
   rw [Func.simplifyGroupFast_eq]
   dsimp only
   by_cases hc : hasSimpGroup (reifyFunc f) <;>
     simp only [hc, ↓reduceIte, Bool.false_eq_true]
-  · exact Func.renorm_spec (Func.simplifyGroupPlan_wf hwf) (Func.simplifyGroupPlan_spec hwf hsp)
+  · exact SgpImpl.simplifyGroupPlanFlat_spec (reifyFunc f)
+      (PassFlatKit.reifyFunc_wfCheck hf) xs m Q X hsp
   · exact hsp
 
 /-- `Func.peelFastWith` preserves well-formedness. -/
@@ -144,20 +146,19 @@ theorem Func.peelFastWith_wf (budget maxSize : Nat) {as rs : List Ty} (f : Func 
   dsimp only
   by_cases h : (0 < tflatLoops (reifyFunc f) && tflatLoops (reifyFunc f) ≤ 1 &&
       tflatSize (reifyFunc f) ≤ maxSize) = true <;>
-    simp only [h, ↓reduceIte, Bool.false_eq_true] <;> exact Func.renorm_wf _
+    simp only [h, ↓reduceIte, Bool.false_eq_true] <;> exact Func.wf_of_denote _ rfl
 
 /-- `Func.peelFastWith` refines function contracts. -/
 theorem Func.peelFastWith_spec (budget maxSize : Nat) {as rs : List Ty} {f : Func as rs}
     (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.peelFastWith budget maxSize f) xs m Q X := by
-  have hwf := Func.renorm_wf f
   have hsp := Func.renorm_spec hf h
   rw [Func.peelFastWith_eq budget maxSize]
   dsimp only
   by_cases hc : (0 < tflatLoops (reifyFunc f) && tflatLoops (reifyFunc f) ≤ 1 &&
       tflatSize (reifyFunc f) ≤ maxSize) = true <;>
     simp only [hc, ↓reduceIte, Bool.false_eq_true]
-  · exact Func.renorm_spec (Func.peel_wf hwf budget) (Func.peel_spec hwf budget hsp)
+  · exact Peel.peelFlat_spec (reifyFunc f) budget (PassFlatKit.reifyFunc_wfCheck hf) hsp
   · exact hsp
 
 /-- `Func.peelFast` preserves well-formedness. -/
@@ -202,117 +203,435 @@ theorem tupImm?_eq_some_vals : {ts : List Ty} → {vs : Tup (Arg Val) ts} → {c
       rcases h with ⟨rfl, rfl⟩
       exact congrArg (c, ·) (tupImm?_eq_some_vals hr)
 
-theorem tupImm?_eq_of_trel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
-    {ts : List Ty} → {vs₁ : Tup (Arg V₁) ts} → {vs₂ : Tup (Arg V₂) ts} →
-    TRel (ArgRel G) vs₁ vs₂ → tupImm? vs₁ = tupImm? vs₂
-  | [], (), (), .nil => rfl
-  | _ :: _, (_, _), (_, _), .cons ha has => by
-    cases ha with
-    | var _ => rfl
-    | imm c => dsimp only [tupImm?]; rw [tupImm?_eq_of_trel has]
+private theorem listGet?_lt_length_opt {α : Type} :
+    (l : List α) → {i : Nat} → {x : α} → listGet? l i = some x → i < l.length
+  | [], _, _, h => nomatch h
+  | _ :: _, 0, _, _ => Nat.zero_lt_succ _
+  | _ :: xs, _ + 1, _, h => Nat.succ_lt_succ (listGet?_lt_length_opt xs h)
 
-theorem TRel.tupOfImm_mem {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
-    {ts : List Ty} → (cs : Tup Val ts) → TRel (ArgRel G) (tupOfImm cs) (tupOfImm cs)
-  | [], () => .nil
-  | _ :: _, (c, cs) => .cons (.imm c) (TRel.tupOfImm_mem cs)
+private theorem ctxTypes_length_eq {α : Type} {f : α → Type} :
+    {Γ : List α} → {vs : List ((a : α) × f a)} → CtxTypes Γ vs → Γ.length = vs.length
+  | _, _, .nil => rfl
+  | _, _, .cons h => by simp [ctxTypes_length_eq h]
 
-theorem lookupConstLbl_rel {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {D : Ctx L₁ L₂} :
-    (consts : List (Tup Val rs)) →
-    {cLbls₁ : Tup L₁ (constRetSig consts)} → {cLbls₂ : Tup L₂ (constRetSig consts)} →
-    (∀ p ∈ Tup.zip cLbls₁ cLbls₂, p ∈ D) →
-    ∀ v, match lookupConstLbl consts cLbls₁ v, lookupConstLbl consts cLbls₂ v with
-      | some l₁, some l₂ => ⟨[], l₁, l₂⟩ ∈ D
-      | none, none => True
-      | _, _ => False
-  | [], (), (), _, _ => trivial
-  | c :: cs, (l₁, ls₁), (l₂, ls₂), hsub, v => by
-    dsimp only [lookupConstLbl]
-    cases tupValBeq c v with
-    | true => exact hsub _ List.mem_cons_self
+private theorem checkArgs_retIdxs_gen :
+    (ts suf : List Ty) → checkArgs (pushTypes ts suf) (retIdxs ts) = true
+  | [], _ => rfl
+  | t :: ts, suf => by
+    dsimp only [retIdxs, checkArgs]
+    rw [Bool.and_eq_true]
+    refine ⟨checkArg_eq_true_iff.mpr ?_, checkArgs_retIdxs_gen ts (t :: suf)⟩
+    dsimp only [pushTypes]
+    rw [PassFlatKit.pushTypes_eq_append ts (t :: suf)]
+    have hlen : (pushTypes ts [] : List Ty).length = ts.length := by
+      simpa using PassFlatKit.pushTypes_length ts []
+    rw [← hlen]
+    exact PassFlatKit.listGet?_append_right (pushTypes ts []) 0
+
+private theorem denoteArgs_retIdxs_gen {V : Ty → Type} :
+    {ts : List Ty} → (xs : Tup V ts) → (suf : List ((u : Ty) × V u)) →
+    denoteArgs (pushTup xs suf) (retIdxs ts) = some (toArgTup xs)
+  | [], (), _ => rfl
+  | t :: ts, (x, xs), suf => by
+    dsimp only [pushTup, retIdxs, denoteArgs, toArgTup]
+    have hhead : denoteArg (pushTup xs (⟨t, x⟩ :: suf)) (.var ts.length) = some (.var x) := by
+      dsimp only [denoteArg, lookupV]
+      have hpt : pushTup xs (⟨t, x⟩ :: suf) = pushTup xs [] ++ ⟨t, x⟩ :: suf :=
+        PassFlatKit.pushTup_append xs [] (⟨t, x⟩ :: suf)
+      have hlen : (pushTup xs []).length = ts.length := by
+        rw [pushTup_length]; simp
+      have hget : listGet? (pushTup xs (⟨t, x⟩ :: suf)) ts.length = some ⟨t, x⟩ := by
+        rw [hpt, ← hlen]
+        exact PassFlatKit.listGet?_append_right (pushTup xs []) 0
+      rw [hget]; dsimp only
+      rw [PassFlatKit.castTy_self]
+    rw [hhead, denoteArgs_retIdxs_gen xs (⟨t, x⟩ :: suf)]
+
+private theorem checkArgs_tupOfImm (Γ : List Ty) :
+    {ts : List Ty} → (cs : Tup Val ts) → checkArgs Γ (tupOfImm cs) = true
+  | [], () => rfl
+  | _ :: _, (_, cs) => checkArgs_tupOfImm Γ cs
+
+private theorem denoteArgs_tupOfImm {V : Ty → Type} (vs : List ((u : Ty) × V u)) :
+    {ts : List Ty} → (cs : Tup Val ts) → denoteArgs vs (tupOfImm cs) = some (tupOfImm cs)
+  | [], () => rfl
+  | _ :: _, (c, cs) => by
+    dsimp only [tupOfImm, denoteArgs, denoteArg]
+    rw [denoteArgs_tupOfImm vs cs]
+
+private theorem tupImm?_denoteArgs {V : Ty → Type} {vs : List ((u : Ty) × V u)} :
+    {ts : List Ty} → {a : Tup (Arg K) ts} → {a' : Tup (Arg V) ts} →
+    denoteArgs vs a = some a' → tupImm? a' = tupImm? a
+  | [], (), (), _ => rfl
+  | _ :: _, (.var _, _), (_, _), h => by
+    dsimp only [denoteArgs, denoteArg] at h
+    cases hl : lookupV vs _ _ with
+    | none => rw [hl] at h; cases h
+    | some v =>
+      rw [hl] at h; dsimp only at h
+      cases hr : denoteArgs vs _ with
+      | none => rw [hr] at h; cases h
+      | some r => rw [hr] at h; injection h with h; injection h with h1 _; subst h1; rfl
+  | _ :: _, (.imm c, rest), (_, _), h => by
+    dsimp only [denoteArgs, denoteArg] at h
+    cases hr : denoteArgs vs rest with
+    | none => rw [hr] at h; cases h
+    | some r =>
+      rw [hr] at h; injection h with h; injection h with h1 h2; subst h1; subst h2
+      dsimp only [tupImm?]
+      rw [tupImm?_denoteArgs hr]
+
+private theorem listGet?_constRetSig_lt {rs : List Ty} :
+    (consts : List (Tup Val rs)) → (suf : List (List Ty)) → {i : Nat} →
+    i < consts.length →
+    listGet? (pushTypes (constRetSig consts) suf) i = some []
+  | [], _, _, h => absurd h (Nat.not_lt_zero _)
+  | _ :: cs, suf, i, h => by
+    rw [constRetSig, List.map_cons, pushTypes,
+      PassFlatKit.pushTypes_eq_append (cs.map fun _ => []) ([] :: suf)]
+    have hlen :
+        (pushTypes (cs.map fun _ => ([] : List Ty)) [] : List (List Ty)).length = cs.length := by
+      simpa using PassFlatKit.pushTypes_length (cs.map fun _ => ([] : List Ty)) []
+    by_cases hi : i < cs.length
+    · rw [PassFlatKit.listGet?_append_left (by omega)]
+      have ih := listGet?_constRetSig_lt cs ([] :: suf) hi
+      rw [constRetSig, PassFlatKit.pushTypes_eq_append (cs.map fun _ => []) ([] :: suf),
+        PassFlatKit.listGet?_append_left (by omega)] at ih
+      exact ih
+    · have heq : i = (pushTypes (cs.map fun _ => ([] : List Ty)) [] : List (List Ty)).length := by
+        simp only [List.length_cons] at h; omega
+      rw [heq]
+      exact PassFlatKit.listGet?_append_right _ 0
+
+private theorem findConstOffset_lt {rs : List Ty} :
+    (consts : List (Tup Val rs)) → {v : Tup Val rs} → {off : Nat} →
+    findConstOffset consts v = some off → off < consts.length
+  | [], _, _, h => by cases h
+  | c :: cs, v, off, h => by
+    dsimp only [findConstOffset] at h
+    cases hbeq : tupValBeq c v with
+    | true =>
+      rw [hbeq] at h; injection h with h; subst h; simp
     | false =>
-      exact lookupConstLbl_rel cs
-        (fun p hp => hsub p (List.mem_cons_of_mem _ hp)) v
+      rw [hbeq] at h
+      exact Nat.lt_trans (findConstOffset_lt cs h) (Nat.lt_succ_self _)
 
-theorem mkConstRetBlocks_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {exit₁ : L₁ rs} {exit₂ : L₂ rs}
-    (hexit : ⟨rs, exit₁, exit₂⟩ ∈ D) :
+private theorem wfCheck_mkConstRetTBlocks {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
+    (exitIdx : Nat) (hex : listGet? Δ exitIdx = some rs) :
     (consts : List (Tup Val rs)) →
-    WfB G D (mkConstRetBlocks exit₁ consts) (mkConstRetBlocks exit₂ consts)
-  | [] => .nil
-  | c :: cs =>
-    .cons (fun () () => .jump hexit (TRel.tupOfImm_mem c)) (mkConstRetBlocks_wf hexit cs)
+    (mkConstRetTBlocks exitIdx consts).wfCheck Γ Δ = true
+  | [] => rfl
+  | c :: cs => by
+    dsimp only [mkConstRetTBlocks, TBlocks.wfCheck, TFlat.wfCheck]
+    simp only [Bool.and_eq_true]
+    exact ⟨⟨checkJump_eq_true_iff.mpr hex, checkArgs_tupOfImm Γ c⟩,
+      wfCheck_mkConstRetTBlocks exitIdx hex cs⟩
 
-theorem Blocks.mergeRetsWith_get {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (exit_lbl : L rs) (consts : List (Tup Val rs)) (cLbls : Tup L (constRetSig consts)) :
-    {sig : List (List Ty)} → {bs : Blocks V L rs sig} →
-    {ts : List Ty} → (i : Member ts sig) → (xs : Tup V ts) →
-    (bs.mergeRetsWith exit_lbl consts cLbls).get i xs =
-      (bs.get i xs).mergeRetsWith exit_lbl consts cLbls
-  | _, .cons _ _, _, .here, _ => rfl
-  | _, .cons _ _, _, .there i, xs => Blocks.mergeRetsWith_get exit_lbl consts cLbls i xs
-
-theorem Blocks.mergeRets_get {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (exit_lbl : L rs) {sig : List (List Ty)} {bs : Blocks V L rs sig}
-    {ts : List Ty} (i : Member ts sig) (xs : Tup V ts) :
-    (bs.mergeRets exit_lbl).get i xs = (bs.get i xs).mergeRets exit_lbl :=
-  Blocks.mergeRetsWith_get exit_lbl [] () i xs
-
-theorem Expr.mergeRetsWith_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {exit₁ : L₁ rs} {exit₂ : L₂ rs}
-    (consts : List (Tup Val rs))
-    {cLbls₁ : Tup L₁ (constRetSig consts)} {cLbls₂ : Tup L₂ (constRetSig consts)}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (hexit : ⟨rs, exit₁, exit₂⟩ ∈ D)
-    (hcLbls : ∀ p ∈ Tup.zip cLbls₁ cLbls₂, p ∈ D)
-    {e₁ : Expr V₁ L₁ rs} {e₂ : Expr V₂ L₂ rs}
-    (hwf : Wf G D e₁ e₂) :
-    Wf G D (e₁.mergeRetsWith exit₁ consts cLbls₁) (e₂.mergeRetsWith exit₂ consts cLbls₂) := by
-  induction hwf using Wf.induct with
-  | let_ hop _ ih =>
-    exact .let_ hop fun xs₁ xs₂ => ih xs₁ xs₂ hexit hcLbls
-  | load t ha _ ih =>
-    exact .load t ha fun v₁ v₂ => ih v₁ v₂ hexit hcLbls
-  | store hv ha _ ih =>
-    exact .store hv ha (ih hexit hcLbls)
-  | call f hargs _ ih =>
-    exact .call f hargs fun xs₁ xs₂ => ih xs₁ xs₂ hexit hcLbls
-  | jnz hc _ _ iht ihe =>
-    exact .jnz hc (iht hexit hcLbls) (ihe hexit hcLbls)
-  | jump hj hargs =>
-    exact .jump hj hargs
-  | ret hvs =>
-    dsimp only [Expr.mergeRetsWith]
-    rw [tupImm?_eq_of_trel hvs]
-    cases hv : tupImm? _ with
-    | none => exact .jump hexit hvs
+mutual
+private theorem wfCheck_mergeRetsAux {rs : List Ty} (consts : List (Tup Val rs)) :
+    (tf : TFlat rs) → {Γ : List Ty} → {Δ Δ' : List (List Ty)} → (baseIdx : Nat) →
+    tf.wfCheck Γ Δ = true →
+    listGet? Δ' (baseIdx + consts.length) = some rs →
+    (∀ off, off < consts.length → listGet? Δ' (baseIdx + off) = some []) →
+    (∀ i us, i < Δ.length → listGet? Δ i = some us → listGet? Δ' i = some us) →
+    (tf.mergeRetsAux baseIdx consts).wfCheck Γ Δ' = true
+  | .let_ _ k, _, _, _, _, hwf, hex, hcs, hpre | .load _ _ k, _, _, _, _, hwf, hex, hcs, hpre
+  | .store _ _ k, _, _, _, _, hwf, hex, hcs, hpre
+  | .call _ _ _ k, _, _, _, _, hwf, hex, hcs, hpre => by
+    dsimp only [TFlat.wfCheck, TFlat.mergeRetsAux] at hwf ⊢
+    simp only [Bool.and_eq_true] at hwf ⊢
+    exact ⟨hwf.1, wfCheck_mergeRetsAux consts k _ hwf.2 hex hcs hpre⟩
+  | .jnz _ t e, _, _, _, _, hwf, hex, hcs, hpre => by
+    dsimp only [TFlat.wfCheck, TFlat.mergeRetsAux] at hwf ⊢
+    simp only [Bool.and_eq_true] at hwf ⊢
+    exact ⟨⟨hwf.1.1, wfCheck_mergeRetsAux consts t _ hwf.1.2 hex hcs hpre⟩,
+      wfCheck_mergeRetsAux consts e _ hwf.2 hex hcs hpre⟩
+  | .jump (ts := ts) j args, _, _, _, _, hwf, _, _, hpre => by
+    dsimp only [TFlat.wfCheck, TFlat.mergeRetsAux] at hwf ⊢
+    simp only [Bool.and_eq_true] at hwf ⊢
+    have hget := checkJump_eq_true_iff.mp hwf.1
+    exact ⟨checkJump_eq_true_iff.mpr (hpre j ts (listGet?_lt_length_opt _ hget) hget), hwf.2⟩
+  | .ret vs, _, _, _, baseIdx, hwf, hex, hcs, _ => by
+    dsimp only [TFlat.wfCheck, TFlat.mergeRetsAux] at hwf ⊢
+    cases hv : tupImm? vs with
+    | none =>
+      dsimp only [TFlat.wfCheck]; simp only [Bool.and_eq_true]
+      exact ⟨checkJump_eq_true_iff.mpr hex, hwf⟩
     | some v =>
       dsimp only
-      have hrel := lookupConstLbl_rel consts hcLbls v
-      cases h1 : lookupConstLbl consts cLbls₁ v <;> cases h2 : lookupConstLbl consts cLbls₂ v <;>
-        rw [h1, h2] at hrel
-      · exact .jump hexit hvs
-      · exact False.elim hrel
-      · exact False.elim hrel
-      · exact .jump hrel .nil
-  | exit f hargs =>
-    exact .exit f hargs
-  | hlt =>
-    exact .hlt
-  | group _ _ ihb ihk =>
-    refine .group (fun Js₁ Js₂ => WfB.of_get fun i xs₁ xs₂ => ?_) (fun Js₁ Js₂ => ?_)
-    · simp only [Blocks.mergeRetsWith_get]
-      exact ihb Js₁ Js₂ i xs₁ xs₂ (List.mem_append_right _ hexit)
-        (fun p hp => List.mem_append_right _ (hcLbls p hp))
-    · exact ihk Js₁ Js₂ (List.mem_append_right _ hexit)
-        (fun p hp => List.mem_append_right _ (hcLbls p hp))
+      cases hoff : findConstOffset consts v with
+      | none =>
+        dsimp only [TFlat.wfCheck]; simp only [Bool.and_eq_true]
+        exact ⟨checkJump_eq_true_iff.mpr hex, hwf⟩
+      | some off =>
+        dsimp only [TFlat.wfCheck, checkArgs]; simp only [Bool.and_true]
+        exact checkJump_eq_true_iff.mpr (hcs off (findConstOffset_lt consts hoff))
+  | .exit _ _, _, _, _, _, hwf, _, _, _ => hwf
+  | .hlt, _, _, _, _, hwf, _, _, _ => hwf
+  | .group (sig := sig) bodies k, Γ, Δ, Δ', baseIdx, hwf, hex, hcs, hpre => by
+    dsimp only [TFlat.wfCheck, TFlat.mergeRetsAux] at hwf ⊢
+    simp only [Bool.and_eq_true] at hwf ⊢
+    have hps : (pushTypes sig [] : List (List Ty)).length = sig.length := by
+      simpa using PassFlatKit.pushTypes_length sig []
+    have hex' : listGet? (pushTypes sig Δ') ((baseIdx + sig.length) + consts.length) = some rs := by
+      rw [PassFlatKit.pushTypes_eq_append sig Δ', ← hps,
+        show (baseIdx + (pushTypes sig [] : List (List Ty)).length) + consts.length =
+          (pushTypes sig [] : List (List Ty)).length + (baseIdx + consts.length) by omega]
+      exact (PassFlatKit.listGet?_append_right _ (baseIdx + consts.length)).trans hex
+    have hcs' : ∀ off, off < consts.length →
+        listGet? (pushTypes sig Δ') ((baseIdx + sig.length) + off) = some [] := by
+      intro off hoff
+      rw [PassFlatKit.pushTypes_eq_append sig Δ', ← hps,
+        show (baseIdx + (pushTypes sig [] : List (List Ty)).length) + off =
+          (pushTypes sig [] : List (List Ty)).length + (baseIdx + off) by omega]
+      exact (PassFlatKit.listGet?_append_right _ (baseIdx + off)).trans (hcs off hoff)
+    have hpre' : ∀ i us, i < (pushTypes sig Δ).length →
+        listGet? (pushTypes sig Δ) i = some us → listGet? (pushTypes sig Δ') i = some us := by
+      intro i us hlt hget
+      rw [PassFlatKit.pushTypes_eq_append sig Δ] at hlt hget
+      rw [PassFlatKit.pushTypes_eq_append sig Δ']
+      by_cases hi : i < sig.length
+      · have hir : i < (pushTypes sig [] : List (List Ty)).length := by omega
+        rw [PassFlatKit.listGet?_append_left hir] at hget ⊢; exact hget
+      · have hlen : (pushTypes sig [] : List (List Ty)).length ≤ i := by omega
+        have hi_eq : i = (pushTypes sig [] : List (List Ty)).length +
+            (i - (pushTypes sig [] : List (List Ty)).length) := by omega
+        rw [hi_eq, PassFlatKit.listGet?_append_right] at hget ⊢
+        exact hpre _ us (by rw [List.length_append] at hlt; omega) hget
+    exact ⟨wfCheckB_mergeRetsAux consts bodies (baseIdx + sig.length) hwf.1 hex' hcs' hpre',
+      wfCheck_mergeRetsAux consts k (baseIdx + sig.length) hwf.2 hex' hcs' hpre'⟩
 
-theorem Expr.mergeRets_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {exit₁ : L₁ rs} {exit₂ : L₂ rs}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (hexit : ⟨rs, exit₁, exit₂⟩ ∈ D)
-    {e₁ : Expr V₁ L₁ rs} {e₂ : Expr V₂ L₂ rs}
-    (hwf : Wf G D e₁ e₂) :
-    Wf G D (e₁.mergeRets exit₁) (e₂.mergeRets exit₂) :=
-  Expr.mergeRetsWith_wf [] hexit (fun _ hp => nomatch hp) hwf
+private theorem wfCheckB_mergeRetsAux {rs : List Ty} (consts : List (Tup Val rs)) :
+    {sig : List (List Ty)} → (tb : TBlocks rs sig) →
+    {Γ : List Ty} → {Δ Δ' : List (List Ty)} → (baseIdx : Nat) →
+    tb.wfCheck Γ Δ = true →
+    listGet? Δ' (baseIdx + consts.length) = some rs →
+    (∀ off, off < consts.length → listGet? Δ' (baseIdx + off) = some []) →
+    (∀ i us, i < Δ.length → listGet? Δ i = some us → listGet? Δ' i = some us) →
+    (tb.mergeRetsAux baseIdx consts).wfCheck Γ Δ' = true
+  | _, .nil, _, _, _, _, hwf, _, _, _ => hwf
+  | _, .cons b bs, _, _, _, baseIdx, hwf, hex, hcs, hpre => by
+    dsimp only [TBlocks.wfCheck, TBlocks.mergeRetsAux] at hwf ⊢
+    simp only [Bool.and_eq_true] at hwf ⊢
+    exact ⟨wfCheck_mergeRetsAux consts b baseIdx hwf.1 hex hcs hpre,
+      wfCheckB_mergeRetsAux consts bs baseIdx hwf.2 hex hcs hpre⟩
+end
+
+/-- `TFlat.mergeRets` preserves `wfCheck`. -/
+theorem TFlat.wfCheck_mergeRets {rs : List Ty} {Γ : List Ty} {tf : TFlat rs}
+    (hwf : tf.wfCheck Γ [] = true) :
+    tf.mergeRets.wfCheck Γ [] = true := by
+  dsimp only [TFlat.mergeRets]
+  by_cases hc : tflatRets tf ≥ 2
+  · simp only [hc, ↓reduceIte, TFlat.wfCheck, TBlocks.wfCheck, Bool.and_eq_true]
+    let consts := sharedRetConsts tf
+    have hex : listGet? (pushTypes (rs :: constRetSig consts) []) consts.length = some rs := by
+      dsimp only [pushTypes]
+      rw [PassFlatKit.pushTypes_eq_append (constRetSig consts) [rs]]
+      have hlen : (pushTypes (constRetSig consts) [] : List (List Ty)).length = consts.length := by
+        simpa [consts, constRetSig] using PassFlatKit.pushTypes_length (constRetSig consts) []
+      rw [← hlen]
+      exact PassFlatKit.listGet?_append_right _ 0
+    have hcs : ∀ off, off < consts.length →
+        listGet? (pushTypes (rs :: constRetSig consts) []) off = some [] := by
+      intro off hoff
+      exact listGet?_constRetSig_lt consts [rs] hoff
+    refine ⟨⟨?_, wfCheck_mkConstRetTBlocks consts.length hex consts⟩,
+      wfCheck_mergeRetsAux consts tf 0 hwf (by simpa using hex) (by simpa using hcs)
+        (fun _ _ h => absurd h (Nat.not_lt_zero _))⟩
+    exact checkArgs_retIdxs_gen rs Γ
+  · simp only [hc, ↓reduceIte]; exact hwf
+
+private theorem mkConstRetTBlocks_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {exit_lbl : Cont rs} (exitIdx : Nat) (vs0 : List ((t : Ty) × Val t))
+    (hexit : ∀ vs m, Q vs m → exit_lbl vs m) :
+    (consts : List (Tup Val rs)) → (cLbls : Tup Cont (constRetSig consts)) →
+    (suf : List ((ts : List Ty) × Cont ts)) →
+    lookupL (pushTup cLbls suf) rs exitIdx = some exit_lbl →
+    Closed Γ Q X (denoteB Val Cont (mkConstRetTBlocks exitIdx consts) vs0 (pushTup cLbls suf))
+      cLbls →
+    ∀ v off, findConstOffset consts v = some off →
+      ∃ cl : Cont [], lookupL (pushTup cLbls suf) [] off = some cl ∧ ∀ m, Q v m → cl () m
+  | [], (), _, _, _, _, _, h => by cases h
+  | c :: cs, (l, ls_c), suf, hlookExit, hClosed, v, off, hoff => by
+    dsimp only [findConstOffset] at hoff
+    cases hbeq : tupValBeq c v with
+    | true =>
+      rw [hbeq] at hoff; injection hoff with hoff; subst hoff
+      have hcv : c = v := (tupValBeq_eq_true_iff c v).mp hbeq
+      subst hcv
+      refine ⟨l, ?_, fun m hq => ?_⟩
+      · dsimp only [lookupL]
+        have hpt : pushTup (as := constRetSig (c :: cs)) (l, ls_c) suf =
+            pushTup ls_c (⟨[], l⟩ :: suf) := rfl
+        rw [hpt, PassFlatKit.pushTup_eq_append ls_c (⟨[], l⟩ :: suf)]
+        have hlen : (pushTup ls_c []).length = cs.length := by
+          rw [pushTup_length]; simp
+        rw [← hlen, ← Nat.add_zero (pushTup ls_c []).length, PassFlatKit.listGet?_append_right]
+        exact PassFlatKit.castListTy_self [] l
+      · have h1 := hClosed.1 () m
+        dsimp only [mkConstRetTBlocks, denoteB, denote] at h1
+        change wp Γ Q X
+          (denote Val Cont (.jump exitIdx (tupOfImm c)) vs0 (pushTup ls_c (⟨[], l⟩ :: suf))) m →
+          l () m at h1
+        dsimp only [denote] at h1
+        change lookupL (pushTup ls_c (⟨[], l⟩ :: suf)) rs exitIdx = some exit_lbl at hlookExit
+        rw [hlookExit, denoteArgs_tupOfImm] at h1
+        change exit_lbl (vals (tupOfImm c)) m → l () m at h1
+        rw [vals_tupOfImm] at h1
+        exact h1 (hexit c m hq)
+    | false =>
+      rw [hbeq] at hoff
+      exact mkConstRetTBlocks_wp exitIdx vs0 hexit cs ls_c (⟨[], l⟩ :: suf) hlookExit hClosed.2
+        v off hoff
+
+mutual
+private theorem mergeRetsAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {exit_lbl : Cont rs} (consts : List (Tup Val rs))
+    (hexitQ : ∀ vs m, Q vs m → exit_lbl vs m) :
+    (tf : TFlat rs) → {G : List Ty} → {Δ : List (List Ty)} →
+    {vs : List ((t : Ty) × Val t)} → {ls ls' : List ((ts : List Ty) × Cont ts)} →
+    (baseIdx : Nat) →
+    CtxTypes G vs → CtxTypes Δ ls → tf.wfCheck G Δ = true →
+    lookupL ls' rs (baseIdx + consts.length) = some exit_lbl →
+    (∀ v off, findConstOffset consts v = some off →
+      ∃ cl : Cont [], lookupL ls' [] (baseIdx + off) = some cl ∧ ∀ m, Q v m → cl () m) →
+    (∀ (ts : List Ty) i, i < Δ.length → lookupL ls' ts i = lookupL ls ts i) →
+    ∀ m, wp Γ Q X (denote Val Cont tf vs ls) m →
+      wp Γ Q X (denote Val Cont (tf.mergeRetsAux baseIdx consts) vs ls') m
+  | .let_ op k, _, _, vs, ls, ls', baseIdx, hG, hΔ, hwf, hex, hc, hpre, m, h => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hG hwf.1)
+    dsimp only [TFlat.mergeRetsAux, denote] at h ⊢
+    rw [ha] at h ⊢; dsimp only [wp] at h ⊢
+    exact Op.wp_mono (fun xs =>
+      mergeRetsAux_wp consts hexitQ k baseIdx (CtxTypes.push xs hG) hΔ hwf.2 hex hc hpre m) h
+  | .load t a k, _, _, vs, ls, ls', baseIdx, hG, hΔ, hwf, hex, hc, hpre, m, h => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hG hwf.1)
+    dsimp only [TFlat.mergeRetsAux, denote] at h ⊢
+    rw [ha] at h ⊢; dsimp only [wp] at h ⊢
+    rcases h with ⟨v, hv, hk⟩
+    exact ⟨v, hv, mergeRetsAux_wp consts hexitQ k baseIdx (.cons hG) hΔ hwf.2 hex hc hpre m hk⟩
+  | .store v a k, _, _, vs, ls, ls', baseIdx, hG, hΔ, hwf, hex, hc, hpre, m, h => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨v', hv⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hG hwf.1.1)
+    obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hG hwf.1.2)
+    dsimp only [TFlat.mergeRetsAux, denote] at h ⊢
+    rw [hv, ha] at h ⊢; dsimp only [wp] at h ⊢
+    exact ⟨h.1, mergeRetsAux_wp consts hexitQ k baseIdx hG hΔ hwf.2 hex hc hpre _ h.2⟩
+  | .call f bs args k, _, _, vs, ls, ls', baseIdx, hG, hΔ, hwf, hex, hc, hpre, m, h => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hG hwf.1)
+    dsimp only [TFlat.mergeRetsAux, denote] at h ⊢
+    rw [ha] at h ⊢; dsimp only [wp] at h ⊢
+    rcases h with ⟨P, E, hG', hP, hE⟩
+    exact ⟨P, E, hG', fun r m' hr =>
+      mergeRetsAux_wp consts hexitQ k baseIdx (CtxTypes.push r hG) hΔ hwf.2 hex hc hpre m'
+        (hP r m' hr), hE⟩
+  | .jnz cond t e, _, _, vs, ls, ls', baseIdx, hG, hΔ, hwf, hex, hc, hpre, m, h => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨c', hc'⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hG hwf.1.1)
+    dsimp only [TFlat.mergeRetsAux, denote] at h ⊢
+    rw [hc'] at h ⊢; dsimp only [wp] at h ⊢
+    exact ⟨fun ht => mergeRetsAux_wp consts hexitQ t baseIdx hG hΔ hwf.1.2 hex hc hpre m (h.1 ht),
+           fun he => mergeRetsAux_wp consts hexitQ e baseIdx hG hΔ hwf.2 hex hc hpre m (h.2 he)⟩
+  | .jump (ts := ts) j args, _, _, vs, ls, ls', _, hG, hΔ, hwf, _, _, hpre, m, h => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨j', hj⟩ := Option.isSome_iff_exists.1 (lookupL_isSome_of_check hΔ hwf.1)
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hG hwf.2)
+    have hlt := listGet?_lt_length_opt _ (checkJump_eq_true_iff.mp hwf.1)
+    have hl' : lookupL ls' ts j = some j' := (hpre ts j hlt).trans hj
+    dsimp only [TFlat.mergeRetsAux, denote] at h ⊢
+    rw [hj] at h; rw [hl', ha]; rw [ha] at h; exact h
+  | .ret vs', _, _, vs, ls, ls', baseIdx, hG, _, hwf, hex, hc, _, m, h => by
+    obtain ⟨vs'', hv⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hG hwf)
+    dsimp only [denote] at h; rw [hv] at h; dsimp only [wp] at h
+    dsimp only [TFlat.mergeRetsAux]
+    cases hti : tupImm? vs' with
+    | none =>
+      dsimp only [denote]; rw [hex, hv]; exact hexitQ (vals vs'') m h
+    | some v =>
+      dsimp only
+      cases hoff : findConstOffset consts v with
+      | none =>
+        dsimp only [denote]; rw [hex, hv]; exact hexitQ (vals vs'') m h
+      | some off =>
+        obtain ⟨cl, hcl, hwp⟩ := hc v off hoff
+        have hti'' : tupImm? vs'' = some v := (tupImm?_denoteArgs hv).trans hti
+        have hveq : vals vs'' = v := tupImm?_eq_some_vals hti''
+        dsimp only [denote]; rw [hcl, denoteArgs]; dsimp only [wp]
+        exact hwp m (hveq ▸ h)
+  | .exit f args, _, _, vs, _, _, _, hG, _, hwf, _, _, _, _, h => by
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hG hwf)
+    dsimp only [TFlat.mergeRetsAux, denote] at h ⊢; rw [ha] at h ⊢; exact h
+  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, h => h
+  | .group (sig := sig) bodies k, G, Δ, vs, ls, ls', baseIdx, hG, hΔ, hwf, hex, hc, hpre, m, h => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [TFlat.mergeRetsAux, denote, wp] at h ⊢
+    intro Js hClosed
+    have hplen : (pushTup Js []).length = sig.length := by rw [pushTup_length]; simp
+    have hshift : ∀ {us : List Ty} (idx : Nat),
+        lookupL (pushTup Js ls') us (baseIdx + sig.length + idx) =
+          lookupL ls' us (baseIdx + idx) := by
+      intro us idx
+      dsimp only [lookupL]
+      rw [PassFlatKit.pushTup_eq_append Js ls',
+        show baseIdx + sig.length + idx = (pushTup Js []).length + (baseIdx + idx) by omega,
+        PassFlatKit.listGet?_append_right]
+    have hex' :
+        lookupL (pushTup Js ls') rs ((baseIdx + sig.length) + consts.length) = some exit_lbl := by
+      rw [hshift]; exact hex
+    have hc' : ∀ v off, findConstOffset consts v = some off →
+        ∃ cl : Cont [], lookupL (pushTup Js ls') [] ((baseIdx + sig.length) + off) = some cl ∧
+          ∀ m, Q v m → cl () m := fun v off hoff => by
+      obtain ⟨cl, hcl, hclQ⟩ := hc v off hoff
+      exact ⟨cl, (hshift off).trans hcl, hclQ⟩
+    have hpre' : ∀ ts i, i < (pushTypes sig Δ).length →
+        lookupL (pushTup Js ls') ts i = lookupL (pushTup Js ls) ts i := by
+      intro ts i hi
+      have hdl : (pushTypes sig Δ).length = sig.length + Δ.length := by
+        simpa using PassFlatKit.pushTypes_length sig Δ
+      dsimp only [lookupL]
+      rw [PassFlatKit.pushTup_eq_append Js ls', PassFlatKit.pushTup_eq_append Js ls]
+      by_cases his : i < sig.length
+      · have hir : i < (pushTup Js []).length := by omega
+        rw [PassFlatKit.listGet?_append_left hir, PassFlatKit.listGet?_append_left hir]
+      · have hieq : i = (pushTup Js []).length + (i - sig.length) := by omega
+        rw [hieq, PassFlatKit.listGet?_append_right, PassFlatKit.listGet?_append_right]
+        exact hpre ts (i - sig.length) (by omega)
+    refine mergeRetsAux_wp consts hexitQ k (baseIdx + sig.length) hG (CtxTypes.push Js hΔ) hwf.2
+      hex' hc' hpre' m (h Js ?_)
+    rw [closed_iff] at hClosed ⊢
+    intro ts i xs m' hb
+    rw [PassFlatKit.denoteB_get_eq] at hb
+    have hClosed' := hClosed i xs m'
+    rw [PassFlatKit.denoteB_get_eq] at hClosed'
+    exact hClosed' (mergeRetsB_wp consts hexitQ bodies (baseIdx + sig.length) i hG
+      (CtxTypes.push Js hΔ) hwf.1 hex' hc' hpre' xs m' hb)
+
+private theorem mergeRetsB_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {exit_lbl : Cont rs} (consts : List (Tup Val rs))
+    (hexitQ : ∀ vs m, Q vs m → exit_lbl vs m) :
+    {sig : List (List Ty)} → (tb : TBlocks rs sig) → {G : List Ty} → {Δ : List (List Ty)} →
+    {vs : List ((t : Ty) × Val t)} → {ls ls' : List ((ts : List Ty) × Cont ts)} →
+    (baseIdx : Nat) → {ts : List Ty} → (i : Member ts sig) →
+    CtxTypes G vs → CtxTypes Δ ls → tb.wfCheck G Δ = true →
+    lookupL ls' rs (baseIdx + consts.length) = some exit_lbl →
+    (∀ v off, findConstOffset consts v = some off →
+      ∃ cl : Cont [], lookupL ls' [] (baseIdx + off) = some cl ∧ ∀ m, Q v m → cl () m) →
+    (∀ (us : List Ty) j, j < Δ.length → lookupL ls' us j = lookupL ls us j) →
+    ∀ (xs : Tup Val ts) m,
+      wp Γ Q X (denote Val Cont (PassFlatKit.tblocksGet tb i) (pushTup xs vs) ls) m →
+      wp Γ Q X (denote Val Cont (PassFlatKit.tblocksGet (tb.mergeRetsAux baseIdx consts) i)
+        (pushTup xs vs) ls') m
+  | _, .cons b _, _, _, _, _, _, baseIdx, _, .here, hG, hΔ, hwf, hex, hc, hpre, xs, m, h => by
+    dsimp only [TBlocks.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    exact mergeRetsAux_wp consts hexitQ b baseIdx (CtxTypes.push xs hG) hΔ hwf.1 hex hc hpre m h
+  | _, .cons _ bs, _, _, _, _, _, baseIdx, _, .there i, hG, hΔ, hwf, hex, hc, hpre, xs, m, h => by
+    dsimp only [TBlocks.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    exact mergeRetsB_wp consts hexitQ bs baseIdx i hG hΔ hwf.2 hex hc hpre xs m h
+end
 
 /-- `Func.mergeRets` preserves well-formedness. -/
 theorem Func.mergeRets_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
@@ -320,124 +639,47 @@ theorem Func.mergeRets_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
   rw [Func.mergeRets_eq]
   dsimp only
   by_cases hc : tflatRets (reifyFunc f) ≥ 2 <;> simp only [hc, ↓reduceIte]
-  · intro V₁ V₂ L₁ L₂ xs₁ xs₂
-    dsimp only
-    refine .group (sig := rs :: constRetSig (sharedRetConsts (reifyFunc f)))
-      (fun (exit₁, cLbls₁) (exit₂, cLbls₂) =>
-        .cons (fun r₁ r₂ => .ret (TRel.toArgTup_mem r₁ r₂))
-          (mkConstRetBlocks_wf List.mem_cons_self _))
-      (fun (exit₁, cLbls₁) (exit₂, cLbls₂) => ?_)
-    have hf_weaken := (hf V₁ V₂ L₁ L₂ xs₁ xs₂).weaken_D
-      (D' := ⟨rs, exit₁, exit₂⟩ :: Tup.zip cLbls₁ cLbls₂) (by intro _ hp; nomatch hp)
-    simpa only [Tup.zip, List.cons_append, List.append_nil] using
-      Expr.mergeRetsWith_wf (sharedRetConsts (reifyFunc f)) List.mem_cons_self
-        (fun p hp => List.mem_cons_of_mem _ hp) hf_weaken
+  · exact Func.wf_of_denote _ rfl
   · exact hf
 
-theorem lookupConstLbl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {exit_lbl : Cont rs} (hexit : ∀ vs m, Q vs m → exit_lbl vs m) :
-    (consts : List (Tup Val rs)) → (cLbls : Tup Cont (constRetSig consts)) →
-    Closed Γ Q X (mkConstRetBlocks exit_lbl consts) cLbls →
-    ∀ v cl, lookupConstLbl consts cLbls v = some cl → ∀ m, Q v m → cl () m
-  | [], _, _, _, _, h, _, _ => by cases h
-  | c :: cs, (l, ls), hClosed, v, cl, hlook, m, hq => by
-    dsimp only [lookupConstLbl] at hlook
-    cases hbeq : tupValBeq c v with
-    | true =>
-      rw [hbeq] at hlook; injection hlook with hlook; subst hlook
-      have hcv : c = v := (tupValBeq_eq_true_iff c v).mp hbeq
-      subst hcv
-      have h1 := hClosed.1 () m
-      change exit_lbl (vals (tupOfImm c)) m → l () m at h1
-      rw [vals_tupOfImm] at h1
-      exact h1 (hexit c m hq)
-    | false =>
-      rw [hbeq] at hlook
-      exact lookupConstLbl_wp hexit cs ls hClosed.2 v cl hlook m hq
-
-theorem Expr.mergeRetsWith_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {exit_lbl : Cont rs} (consts : List (Tup Val rs))
-    {cLbls : Tup Cont (constRetSig consts)}
-    (hexit : ∀ vs m, Q vs m → exit_lbl vs m)
-    (hconsts : ∀ v cl, lookupConstLbl consts cLbls v = some cl → ∀ m, Q v m → cl () m)
-    (e : Expr Val Cont rs) :
-    ∀ m, wp Γ Q X e m → wp Γ Q X (e.mergeRetsWith exit_lbl consts cLbls) m := by
-  induction e using Expr.induct with
-  | let_ op k ih =>
-    intro m h
-    dsimp only [Expr.mergeRetsWith, wp] at h ⊢
-    exact Op.wp_mono (fun r => ih r m) h
-  | load t a k ih =>
-    intro m ⟨v, hv, h⟩
-    dsimp only [Expr.mergeRetsWith, wp]
-    exact ⟨v, hv, ih v m h⟩
-  | store v a k ih =>
-    intro m ⟨hok, h⟩
-    dsimp only [Expr.mergeRetsWith, wp]
-    exact ⟨hok, ih (storeMem m _ a.val v.val) h⟩
-  | call f args k ih =>
-    intro m ⟨P, E, hG, hP, hE⟩
-    dsimp only [Expr.mergeRetsWith, wp]
-    exact ⟨P, E, hG, fun r m' hr => ih r m' (hP r m' hr), hE⟩
-  | jnz c t e iht ihe =>
-    intro m h
-    dsimp only [Expr.mergeRetsWith, wp]
-    exact ⟨fun hc => iht m (h.1 hc), fun hc => ihe m (h.2 hc)⟩
-  | jump j args =>
-    intro m h
-    exact h
-  | ret vs =>
-    intro m h
-    dsimp only [Expr.mergeRetsWith, wp] at h ⊢
-    cases hv : tupImm? vs with
-    | none => exact hexit (vals vs) m h
-    | some v =>
-      dsimp only
-      cases hlook : lookupConstLbl consts cLbls v with
-      | none => exact hexit (vals vs) m h
-      | some cl =>
-        have hveq : vals vs = v := tupImm?_eq_some_vals hv
-        exact hconsts v cl hlook m (hveq ▸ h)
-  | exit f args =>
-    intro m h
-    exact h
-  | hlt =>
-    intro m h
-    exact h
-  | group bodies k ihb ihk =>
-    intro m h Js hc
-    dsimp only [Expr.mergeRetsWith, wp]
-    refine ihk Js m (h Js ?_)
-    rw [closed_iff] at hc ⊢
-    intro ts i xs m' hb
-    have hc' := hc i xs m'
-    dsimp only at hc'
-    rw [Blocks.mergeRetsWith_get] at hc'
-    exact hc' (ihb Js i xs m' hb)
-
-theorem Expr.mergeRets_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {exit_lbl : Cont rs} (hexit : ∀ vs m, Q vs m → exit_lbl vs m)
-    (e : Expr Val Cont rs) : ∀ m, wp Γ Q X e m → wp Γ Q X (e.mergeRets exit_lbl) m :=
-  Expr.mergeRetsWith_wp [] hexit (fun _ _ h => by cases h) e
-
 /-- `Func.mergeRets` refines function contracts. -/
-theorem Func.mergeRets_spec {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) {Γ : Env}
+theorem Func.mergeRets_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.mergeRets f) xs m Q X := by
   rw [Func.mergeRets_eq]
   dsimp only
   by_cases hc : tflatRets (reifyFunc f) ≥ 2 <;> simp only [hc, ↓reduceIte]
-  · dsimp only [Func.spec, Func.wp, wp]
+  · have hwf := PassFlatKit.reifyFunc_wfCheck hf
+    have hren : Func.spec Γ (denoteFunc (as := as) (reifyFunc f)) xs m Q X :=
+      Func.renorm_spec hf h
+    dsimp only [Func.spec, Func.wp, denoteFunc, TFlat.mergeRets] at hren ⊢
+    simp only [hc, ↓reduceIte]
+    dsimp only [denote, wp]
     intro (exit_lbl, cLbls) hClosed
     dsimp only [Closed] at hClosed
-    have hexit : ∀ vs m', Q vs m' → exit_lbl vs m' := by
+    let consts := sharedRetConsts (reifyFunc f)
+    have hlookExit :
+        lookupL (pushTup cLbls [⟨rs, exit_lbl⟩]) rs (0 + consts.length) = some exit_lbl := by
+      dsimp only [lookupL]
+      rw [PassFlatKit.pushTup_eq_append cLbls [⟨rs, exit_lbl⟩]]
+      have hlen : (pushTup cLbls []).length = consts.length := by
+        rw [pushTup_length]; simp [consts, constRetSig]
+      rw [Nat.zero_add, ← hlen, ← Nat.add_zero (pushTup cLbls []).length,
+        PassFlatKit.listGet?_append_right]
+      exact PassFlatKit.castListTy_self rs exit_lbl
+    have hexitQ : ∀ vs m', Q vs m' → exit_lbl vs m' := by
       intro vs m' hq
       have h1 := hClosed.1 vs m'
-      change (Q (vals (toArgTup vs)) m' → exit_lbl vs m') at h1
+      dsimp only [denote, pushTup] at h1
+      rw [denoteArgs_retIdxs_gen] at h1
+      change Q (vals (toArgTup vs)) m' → exit_lbl vs m' at h1
       rw [toArgTup_vals] at h1
       exact h1 hq
-    have hconsts := lookupConstLbl_wp hexit (sharedRetConsts (reifyFunc f)) cLbls hClosed.2
-    exact Expr.mergeRetsWith_wp (sharedRetConsts (reifyFunc f)) hexit hconsts (f Val Cont xs) m h
+    have hconsts := mkConstRetTBlocks_wp consts.length (pushTup xs []) hexitQ consts cLbls
+      [⟨rs, exit_lbl⟩] (by simpa using hlookExit) hClosed.2
+    exact mergeRetsAux_wp consts hexitQ (reifyFunc f) 0 (CtxTypes.push xs .nil) .nil hwf
+      hlookExit (fun v off hoff => by simpa using hconsts v off hoff)
+      (fun _ _ hlt => absurd hlt (Nat.not_lt_zero _)) m hren
   · exact h
 
 private def earlyCorePasses (as rs : List Ty) : List (FuncPass as rs) :=

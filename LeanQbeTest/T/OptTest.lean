@@ -191,7 +191,12 @@ def liveChainGo {V : Ty → Type} {L : List Ty → Type} : Nat → Arg V i64 →
 def scaleLive250 : Func [i64] [i64] := fun _ _ p => liveChainGo 250 (.var p.1)
 
 theorem scaleLive250_opt_out : Func.opt scaleLive250 = scaleLive250 := by
-  t_kernel_rfl
+  have hfold : Func.fold scaleLive250 = scaleLive250 := by t_kernel_rfl
+  have hcopy : Func.copy scaleLive250 = scaleLive250 := by t_kernel_rfl
+  have hgvn  : Func.gvn  scaleLive250 = scaleLive250 := by t_kernel_rfl
+  have hdce  : Func.dceP scaleLive250 = scaleLive250 := by t_kernel_rfl
+  dsimp only [Func.opt]
+  rw [hfold, hcopy, hgvn, hcopy, hfold, hdce]
 
 theorem scaleLive250_opt_wf : (Func.opt scaleLive250).Wf :=
   Func.opt_wf (by t_wf_reify)

@@ -628,156 +628,76 @@ theorem Func.assumeElim_callsOk {allowed : List SigEntry} {exits : List Sym} {as
     (TFlat.wfCheck_assumeElim (PassFlatKit.reifyFunc_wfCheck hf))]
   exact callsOkTF_assumeElim (reifyFunc f) ((PassFlatKit.callsOkTF_reify_iff hf).2 hc)
 
-private theorem mkConstRetBlocks_callsOk {allowed : List SigEntry} {exits : List Sym}
-    {rs : List Ty} : (consts : List (Tup Val rs)) →
-    (mkConstRetBlocks (V := fun _ => Unit) (L := fun _ => Unit) () consts).callsOk allowed exits
+private theorem callsOkBs_mkConstRetTBlocks {a : List SigEntry} {e : List Sym}
+    {rs : List Ty} (exitIdx : Nat) :
+    (consts : List (Tup Val rs)) →
+    PassFlatKit.callsOkBs a e (mkConstRetTBlocks exitIdx consts)
   | [] => trivial
-  | _ :: cs => ⟨trivial, mkConstRetBlocks_callsOk cs⟩
+  | _ :: cs => ⟨trivial, callsOkBs_mkConstRetTBlocks exitIdx cs⟩
+
+mutual
+private theorem callsOkTF_mergeRetsAux {a : List SigEntry} {x : List Sym} {rs : List Ty}
+    (baseIdx : Nat) (consts : List (Tup Val rs)) :
+    (tf : TFlat rs) → PassFlatKit.callsOkTF a x tf →
+    PassFlatKit.callsOkTF a x (tf.mergeRetsAux baseIdx consts)
+  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h =>
+    callsOkTF_mergeRetsAux baseIdx consts k h
+  | .call _ _ _ k, h => ⟨h.1, callsOkTF_mergeRetsAux baseIdx consts k h.2⟩
+  | .jnz _ t e, h =>
+    ⟨callsOkTF_mergeRetsAux baseIdx consts t h.1,
+     callsOkTF_mergeRetsAux baseIdx consts e h.2⟩
+  | .jump _ _, h | .exit _ _, h | .hlt, h => h
+  | .ret vs, _ => by
+    dsimp only [TFlat.mergeRetsAux]
+    cases tupImm? vs with
+    | none => exact trivial
+    | some v =>
+      dsimp only
+      cases findConstOffset consts v <;> exact trivial
+  | .group (sig := sig) bs k, h =>
+    ⟨callsOkBs_mergeRetsAux (baseIdx + sig.length) consts bs h.1,
+     callsOkTF_mergeRetsAux (baseIdx + sig.length) consts k h.2⟩
+
+private theorem callsOkBs_mergeRetsAux {a : List SigEntry} {x : List Sym} {rs : List Ty}
+    (baseIdx : Nat) (consts : List (Tup Val rs)) :
+    {sig : List (List Ty)} → (tb : TBlocks rs sig) →
+    PassFlatKit.callsOkBs a x tb → PassFlatKit.callsOkBs a x (tb.mergeRetsAux baseIdx consts)
+  | _, .nil, h => h
+  | _, .cons b bs, h =>
+    ⟨callsOkTF_mergeRetsAux baseIdx consts b h.1,
+     callsOkBs_mergeRetsAux baseIdx consts bs h.2⟩
+end
+
+private theorem callsOkTF_mergeRets {a : List SigEntry} {x : List Sym} {rs : List Ty}
+    (tf : TFlat rs) (h : PassFlatKit.callsOkTF a x tf) :
+    PassFlatKit.callsOkTF a x tf.mergeRets := by
+  dsimp only [TFlat.mergeRets]
+  split
+  · refine ⟨⟨trivial, callsOkBs_mkConstRetTBlocks _ _⟩, callsOkTF_mergeRetsAux 0 _ tf h⟩
+  · exact h
 
 /-- `Func.mergeRets` preserves `Expr.callsOk`. -/
 theorem Func.mergeRets_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
-    {f : Func as rs}
+    {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.mergeRets f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
   rw [Func.mergeRets_eq]; dsimp only; split
-  · let consts := sharedRetConsts (reifyFunc f)
-    refine ⟨⟨trivial, mkConstRetBlocks_callsOk consts⟩,
-      expr_callsOk (Expr.mergeRetsWith () consts (Tup.units (constRetSig consts))) hc
-        (fun _ _ ih => ih _)
-        (fun _ _ _ ih => ih) (fun _ _ _ ih => ih) (fun _ _ _ hm ih => ⟨hm, ih _⟩)
-        (fun _ _ _ iht ihe => ⟨iht, ihe⟩) (fun _ _ => trivial)
-        (fun vs => by
-          dsimp only [Expr.mergeRetsWith]
-          cases tupImm? vs with
-          | none => trivial
-          | some v =>
-            dsimp only
-            cases lookupConstLbl consts (Tup.units (constRetSig consts)) v <;> trivial)
-        (fun _ _ hx => hx) trivial (fun _ _ ihb ihk =>
-          ⟨blocks_callsOk_of_get_rw _ fun i => by
-            rw [Blocks.mergeRetsWith_get]; exact ihb i _, ihk⟩)⟩
+  · rw [PassFlatKit.denoteFunc_callsOk_iff
+      (TFlat.wfCheck_mergeRets (PassFlatKit.reifyFunc_wfCheck hf))]
+    exact callsOkTF_mergeRets (reifyFunc f) ((PassFlatKit.callsOkTF_reify_iff hf).2 hc)
   · exact hc
 
 /-! ## Group simplification & loop peeling -/
-
-section SimplifyGroupCalls
-open SgpImpl
-
-private def PlanLblOk (a : List SigEntry) (x : List Sym) {rs : List Ty}
-    (D : Ctx (PlanL UnitV (fun _ => Unit) rs) (fun _ => Unit)) : Prop :=
-  ∀ p ∈ D, match p.2.1 with
-    | .keep _ | .dead => True
-    | .splice body => ∀ args, (body args).callsOk a x
-
-private theorem planLblOk_dead {a : List SigEntry} {x : List Sym} {rs : List Ty}
-    {D : Ctx (PlanL UnitV (fun _ => Unit) rs) (fun _ => Unit)} (hD : PlanLblOk a x D) :
-    ∀ (sig : List (List Ty)) (js₂ : Tup (fun _ => Unit) sig),
-      PlanLblOk a x (Tup.zip (deadTup sig) js₂ ++ D)
-  | [], (), p, hp => hD p hp
-  | _ :: sig, ((), js₂), p, hp => by
-    cases hp with | head => trivial | tail _ hp => exact planLblOk_dead hD sig js₂ p hp
-
-private theorem planLblOk_expand {a : List SigEntry} {x : List Sym} {rs : List Ty}
-    {D : Ctx (PlanL UnitV (fun _ => Unit) rs) (fun _ => Unit)} (hD : PlanLblOk a x D) :
-    ∀ (ks : List Bool) (sig : List (List Ty))
-      (js₁ : Tup (fun _ => Unit) (filterSig ks sig)) (js₂ : Tup (fun _ => Unit) sig),
-      PlanLblOk a x (Tup.zip (expandKeepLabels ks sig js₁) js₂ ++ D)
-  | _, [], (), (), p, hp => hD p hp
-  | [], _ :: sig, (), ((), js₂), p, hp => by
-    cases hp with | head => trivial | tail _ hp => exact planLblOk_dead hD sig js₂ p hp
-  | true :: ks, _ :: sig, ((), js₁), ((), js₂), p, hp => by
-    cases hp with | head => trivial | tail _ hp => exact planLblOk_expand hD ks sig js₁ js₂ p hp
-  | false :: ks, _ :: sig, js₁, ((), js₂), p, hp => by
-    cases hp with | head => trivial | tail _ hp => exact planLblOk_expand hD ks sig js₁ js₂ p hp
-
-private theorem planLblOk_rewriteSpliceLabels {a : List SigEntry} {x : List Sym} {rs : List Ty}
-    {D : Ctx (PlanL UnitV (fun _ => Unit) rs) (fun _ => Unit)} (hD : PlanLblOk a x D) :
-    ∀ (idx : Nat) (pbs : SimpPlanB) {sig : List (List Ty)}
-      (bs : Blocks (Arg UnitV) (PlanL UnitV (fun _ => Unit) rs) rs sig)
-      (js₂ : Tup (fun _ => Unit) sig),
-      (∀ {ts} (i : Member ts sig) (pb : SimpPlan) (xs : Tup (Arg UnitV) ts),
-        (rewriteExpr pb (bs.get i xs)).callsOk a x) →
-      PlanLblOk a x (Tup.zip (rewriteSpliceLabels idx pbs bs) js₂ ++ D)
-  | _, _, [], .nil, (), _, p, hp => hD p hp
-  | 0, .cons pb _, _ :: sig, .cons _ _, ((), js₂), hb, p, hp => by
-    cases hp with | head => exact hb .here pb | tail _ hp => exact planLblOk_dead hD sig js₂ p hp
-  | idx + 1, .cons _ pbs, _ :: sig, .cons _ bs, ((), js₂), hb, p, hp => by
-    cases hp with
-    | head => trivial
-    | tail _ hp =>
-      exact planLblOk_rewriteSpliceLabels hD idx pbs bs js₂ (fun i => hb (.there i)) p hp
-  | idx, .nil, _ :: sig, .cons _ _, ((), js₂), _, p, hp => by
-    cases idx <;>
-      cases hp with | head => trivial | tail _ hp => exact planLblOk_dead hD sig js₂ p hp
-
-private theorem rewriteFilteredBlocks_callsOk {a : List SigEntry} {x : List Sym} {rs : List Ty} :
-    ∀ (ks : List Bool) (pbs : SimpPlanB) {sig : List (List Ty)}
-      (bs : Blocks (Arg UnitV) (PlanL UnitV (fun _ => Unit) rs) rs sig),
-      (∀ {ts} (i : Member ts sig) (p : SimpPlan) (xs : Tup (Arg UnitV) ts),
-        (rewriteExpr p (bs.get i xs)).callsOk a x) →
-      (rewriteFilteredBlocks ks pbs bs).callsOk a x
-  | [], _, [], .nil, _ | _ :: _, _, [], .nil, _ | [], _, _ :: _, .cons _ _, _ => trivial
-  | true :: ks, .cons pb pbs, _ :: _, .cons _ bs, h =>
-    ⟨h .here pb _, rewriteFilteredBlocks_callsOk ks pbs bs fun i => h (.there i)⟩
-  | false :: ks, .cons _ _pbs, _ :: _, .cons _ bs, h =>
-    rewriteFilteredBlocks_callsOk ks _pbs bs fun i => h (.there i)
-  | false :: ks, .nil, _ :: _, .cons _ bs, h =>
-    rewriteFilteredBlocks_callsOk ks .nil bs fun i => h (.there i)
-  | true :: ks, .nil, _ :: _, .cons _ bs, h =>
-    ⟨trivial, rewriteFilteredBlocks_callsOk ks .nil bs fun i => h (.there i)⟩
-
-private theorem rewriteExpr_callsOk {a : List SigEntry} {x : List Sym} {rs : List Ty}
-    {G : Ctx (Arg UnitV) (fun _ => Unit)} {D : Ctx (PlanL UnitV (fun _ => Unit) rs) (fun _ => Unit)}
-    {e₁ : Expr (Arg UnitV) (PlanL UnitV (fun _ => Unit) rs) rs}
-    {e₂ : Expr (fun _ => Unit) (fun _ => Unit) rs} (hwf : Wf G D e₁ e₂)
-    (plan : SimpPlan) (hD : PlanLblOk a x D) (hc : e₂.callsOk a x) :
-    (rewriteExpr plan e₁).callsOk a x := by
-  refine wf_callsOk (fun p e => rewriteExpr p e) (fun _ => PlanLblOk a x) hwf plan hD hc
-    (fun _ _ p hD ih => by
-      cases p <;> first | exact trivial | exact ih (toArgTup (Tup.units _)) _ hD)
-    (fun _ _ _ p hD ih => by cases p <;> first | exact trivial | exact ih (.var ()) _ hD)
-    (fun _ _ _ p hD ih => by cases p <;> first | exact trivial | exact ih _ hD)
-    (fun _ _ _ p hD hm ih => by
-      cases p <;> first | exact trivial | exact ⟨hm, ih (toArgTup (Tup.units _)) _ hD⟩)
-    (fun _ _ _ p hD iht ihe => by cases p <;> first | exact trivial | exact ⟨iht _ hD, ihe _ hD⟩)
-    (fun j₁ _ p hD hj => by
-      have hlbl := hD _ hj; cases p with
-      | leaf =>
-        dsimp only [rewriteExpr]
-        cases j₁ with | keep _ | dead => trivial | splice _ => exact hlbl _
-      | _ => trivial)
-    (fun _ p _ => by cases p <;> exact trivial)
-    (fun _ _ p _ hx => by cases p <;> first | exact hx | exact trivial)
-    (fun p _ => by cases p <;> exact trivial) (fun {_ sig} _ _ p hD ihb ihk => ?_)
-  cases p with
-  | group act pbs pk => cases act with
-    | unwrap => exact ihk (deadTup sig) pk (planLblOk_dead hD sig (Tup.units sig))
-    | splice idx =>
-      exact ihk _ pk (planLblOk_rewriteSpliceLabels hD idx pbs _ (Tup.units sig) fun i p xs =>
-        ihb (deadTup sig) i xs p (planLblOk_dead hD sig (Tup.units sig)))
-    | filter keep =>
-      let D' := planLblOk_expand hD keep sig (Tup.units _) (Tup.units sig)
-      exact ⟨rewriteFilteredBlocks_callsOk keep pbs _ fun i p xs =>
-          ihb (expandKeepLabels keep sig _) i xs p D',
-        ihk (expandKeepLabels keep sig _) pk D'⟩
-  | _ => trivial
-
-end SimplifyGroupCalls
 
 /-- `Func.simplifyGroupPlan` preserves `Expr.callsOk`. -/
 theorem Func.simplifyGroupPlan_callsOk {allowed : List SigEntry} {exits : List Sym}
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.simplifyGroupPlan f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
-      allowed exits := by
-  unfold Func.simplifyGroupPlan; dsimp only; have hden := Func.renorm_callsOk hf hc; split
-  · unfold simplifyGroupWithPlan; split
-    · exact rewriteExpr_callsOk (Func.renorm_wf f (Arg SgpImpl.UnitV) _
-        (SgpImpl.PlanL SgpImpl.UnitV _ rs) _ (toArgTup (Tup.units as)) _) _
-        (fun _ hp => nomatch hp) hden
-    · exact hden
-  · exact hden
+      allowed exits :=
+  SgpImpl.simplifyGroupPlanFlat_callsOk (reifyFunc f) (PassFlatKit.reifyFunc_wfCheck hf)
+    (by simpa [Func.renorm] using Func.renorm_callsOk hf hc)
 
 /-- `Func.simplifyGroupFast` preserves `Expr.callsOk`. -/
 theorem Func.simplifyGroupFast_callsOk {allowed : List SigEntry} {exits : List Sym}
@@ -785,35 +705,14 @@ theorem Func.simplifyGroupFast_callsOk {allowed : List SigEntry} {exits : List S
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.simplifyGroupFast f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  rw [Func.simplifyGroupFast_eq]; dsimp only; have hden := Func.renorm_callsOk hf hc; split
-  · exact Func.renorm_callsOk (Func.simplifyGroupPlan_wf (Func.renorm_wf f))
-      (Func.simplifyGroupPlan_callsOk (Func.renorm_wf f) hden)
+  rw [Func.simplifyGroupFast_eq]; dsimp only
+  have hden : ((denoteFunc (as := as) (reifyFunc f)) (fun _ => Unit) (fun _ => Unit)
+      (Tup.units as)).callsOk allowed exits := by
+    simpa [Func.renorm] using Func.renorm_callsOk hf hc
+  split
+  · exact SgpImpl.simplifyGroupPlanFlat_callsOk (reifyFunc f)
+      (PassFlatKit.reifyFunc_wfCheck hf) hden
   · exact hden
-
-section PeelCalls
-
-private def PeelLblOk (a : List SigEntry) (x : List Sym) {rs : List Ty}
-    (D : Ctx (Peel.PeelL (fun _ => Unit) (fun _ => Unit) rs) (fun _ => Unit)) : Prop :=
-  ∀ p ∈ D, match p.2.1 with
-    | .outer _ | .probe _ => True
-    | .subst _ k => ∀ args, (k args).callsOk a x
-
-private theorem peelLblOk_outer {a : List SigEntry} {x : List Sym} {rs : List Ty}
-    {D : Ctx (Peel.PeelL (fun _ => Unit) (fun _ => Unit) rs) (fun _ => Unit)}
-    (hD : PeelLblOk a x D) : ∀ (sig : List (List Ty)) (js₁ js₂ : Tup (fun _ => Unit) sig),
-      PeelLblOk a x (Tup.zip (Peel.toOuterTup js₁) js₂ ++ D)
-  | [], (), (), p, hp => hD p hp
-  | _ :: sig, ((), js₁), ((), js₂), p, hp => by
-    cases hp with | head => trivial | tail _ hp => exact peelLblOk_outer hD sig js₁ js₂ p hp
-
-private theorem peelLblOk_subst {a : List SigEntry} {x : List Sym} {rs : List Ty}
-    {D : Ctx (Peel.PeelL (fun _ => Unit) (fun _ => Unit) rs) (fun _ => Unit)}
-    (hD : PeelLblOk a x D) {ts : List Ty} (id : Nat)
-    (k : Tup (Arg (fun _ => Unit)) ts → Expr (fun _ => Unit) (fun _ => Unit) rs)
-    (hk : ∀ args, (k args).callsOk a x) : PeelLblOk a x (⟨ts, .subst id k, ()⟩ :: D) :=
-  fun p hp => by cases hp with | head => exact hk | tail _ hp => exact hD p hp
-
-end PeelCalls
 
 /-- `Func.peel` preserves `Expr.callsOk`. -/
 theorem Func.peel_callsOk {allowed : List SigEntry} {exits : List Sym}
@@ -821,34 +720,17 @@ theorem Func.peel_callsOk {allowed : List SigEntry} {exits : List Sym}
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.peel f maxLoopSize) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  refine wf_callsOk (fun (s : Nat × Nat) e => Peel.peelAux s.1 s.2 e)
-    (fun _ => PeelLblOk allowed exits)
-    (hf (Arg _) _ (Peel.PeelL _ _ rs) _ (toArgTup (Tup.units as)) _)
-    (maxLoopSize, 0) (fun _ hp => nomatch hp) hc ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  all_goals calls_wf_std Peel.peelAux (rw [Peel.peelBAux_get])
-  · intro _ _ _ j₁ _ _ hD hj; dsimp only [Peel.peelAux]
-    cases j₁ with | subst _ _ => exact hD _ hj _ | outer _ | probe _ => trivial
-  · intro _ sig b₁ k₁ s hD ihb ihk
-    have hkeep : (Expr.group (sig := sig)
-        (fun Js => Peel.peelBAux s.1 s.2 (b₁ (Peel.toOuterTup Js)))
-        (fun Js => Peel.peelAux s.1 s.2 (k₁ (Peel.toOuterTup Js)))).callsOk allowed exits :=
-      ⟨blocks_callsOk_of_get_rw _ fun i => by
-          rw [Peel.peelBAux_get]
-          exact ihb (Peel.toOuterTup (Tup.units sig)) i _ (_, _) (peelLblOk_outer hD sig _ _),
-        ihk (Peel.toOuterTup (Tup.units sig)) (_, _) (peelLblOk_outer hD sig _ _)⟩
-    rcases sig with _ | ⟨ts, _ | ⟨_, _⟩⟩
-    · exact hkeep
-    · dsimp only [Peel.peelAux]; split
-      · refine ihk (.subst (2 * s.2 + 1) _, ()) (s.1, s.2 + 1)
-          (peelLblOk_subst hD _ _ fun args' => ?_)
-        rw [Peel.peelArgBAux_fst]
-        refine ihb (.subst (2 * s.2) _, ()) .here args' ((_ - _) / 2, s.2 + 1)
-          (peelLblOk_subst hD _ _ fun _ => ⟨blocks_callsOk_of_get_rw _ fun i => by
-            rw [Peel.peelBAux_get]
-            exact ihb (Peel.toOuterTup (Tup.units [ts])) i _ ((_ - _) / 2, s.2 + 1)
-              (peelLblOk_outer hD [ts] _ _), trivial⟩)
-      · exact hkeep
-    · exact hkeep
+  dsimp only [Func.peel]
+  by_cases hsite : Peel.hasPeelSite maxLoopSize (reifyFunc f) 0 .empty = true
+  · simp only [hsite, ↓reduceIte]
+    have hpeel := Peel.peelFlat_callsOk (reifyFunc f) maxLoopSize
+      (PassFlatKit.reifyFunc_wfCheck hf) ((PassFlatKit.callsOkTF_reify_iff hf).2 hc)
+    have hwf' := Peel.peelFlat_wfCheck (reifyFunc f) maxLoopSize (PassFlatKit.reifyFunc_wfCheck hf)
+    dsimp only [Peel.peelFlat] at hpeel hwf'
+    simp only [hsite, ↓reduceIte] at hpeel hwf'
+    exact (PassFlatKit.denoteFunc_callsOk_iff hwf').2 hpeel
+  · simp only [hsite, Bool.false_eq_true, ↓reduceIte]
+    exact hc
 
 /-- `Func.peelFastWith` preserves `Expr.callsOk`. -/
 theorem Func.peelFastWith_callsOk (budget maxSize : Nat) {allowed : List SigEntry}
@@ -857,10 +739,12 @@ theorem Func.peelFastWith_callsOk (budget maxSize : Nat) {allowed : List SigEntr
     ((Func.peelFastWith budget maxSize f) (fun _ => Unit) (fun _ => Unit)
       (Tup.units as)).callsOk allowed exits := by
   rw [Func.peelFastWith_eq budget maxSize]; dsimp only
-  have hden := Func.renorm_callsOk hf hc; split
-  · exact Func.renorm_callsOk (Func.peel_wf (Func.renorm_wf f) budget)
-      (Func.peel_callsOk (Func.renorm_wf f) budget hden)
-  · exact hden
+  split
+  · rw [PassFlatKit.denoteFunc_callsOk_iff
+      (Peel.peelFlat_wfCheck (reifyFunc f) budget (PassFlatKit.reifyFunc_wfCheck hf))]
+    exact Peel.peelFlat_callsOk (reifyFunc f) budget (PassFlatKit.reifyFunc_wfCheck hf)
+      ((PassFlatKit.callsOkTF_reify_iff hf).2 hc)
+  · simpa [Func.renorm] using Func.renorm_callsOk hf hc
 
 /-- `Func.peelFast` preserves `Expr.callsOk`. -/
 theorem Func.peelFast_callsOk {allowed : List SigEntry} {exits : List Sym}
@@ -1138,19 +1022,18 @@ theorem Func.addrRangeOptWith_callsOk (foldDisp : Bool) {allowed : List SigEntry
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.addrRangeOptWith foldDisp f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  dsimp only [Func.addrRangeOptWith]; split
-  · refine wf_callsOk4 (fun cd n pl (_ : Unit) e => addrRangeSweep cd n pl e foldDisp)
-      (hf (ARVal _) _ _ _ (freshARVals 0 as (Tup.units as) 0) _) 0 as.length _ () hc
-      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-    all_goals calls_wf4_std addrRangeSweep (rw [addrRangeSweepB_get_eq _ _ foldDisp])
-    · intro _ op _ cd n _ _ ih; unfold addrRangeSweep
-      cases op.arStep cd n foldDisp <;> dsimp only <;>
-        repeat' (first | ((try dsimp only [Expr.callsOk]); exact ih _ _ _ _ ()) | split)
-    · intro c _ _ _ _ _ _ iht ihe; dsimp only [addrRangeSweep]
-      cases c.arOut with
-      | imm bv => cases bv <;> first | exact iht _ _ _ () | exact ihe _ _ _ ()
-      | var _ => exact ⟨iht _ _ _ (), ihe _ _ _ ()⟩
-  · exact hc
+  dsimp only [Func.addrRangeOptWith]
+  cases hw : (AddrRangeOpt.buildAddrPlan foldDisp as.length (reifyFunc f)).2 with
+  | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact hc
+  | true =>
+    simp only [↓reduceIte]
+    have hco := AddrRangeOpt.addrRangeOptFlatWith_callsOk foldDisp (as := as) (reifyFunc f)
+      ((PassFlatKit.callsOkTF_reify_iff hf).2 hc)
+    have hwf' := AddrRangeOpt.addrRangeOptFlatWith_wfCheck foldDisp (as := as) (reifyFunc f)
+      (PassFlatKit.reifyFunc_wfCheck hf)
+    dsimp only [AddrRangeOpt.addrRangeOptFlatWith] at hco hwf'
+    rw [hw] at hco hwf'
+    exact (PassFlatKit.denoteFunc_callsOk_iff hwf').2 hco
 
 /-- `Func.addrRangeOpt` preserves `Expr.callsOk`. -/
 theorem Func.addrRangeOpt_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
@@ -1340,7 +1223,7 @@ private def lateCondThreadCallsPasses (allowed : List SigEntry) (exits : List Sy
       (fun {_} _ => Func.lateTailCleanWithCfg_wf cfg p34? _)
       (Func.lateTailCleanWithCfg_callsOk cfg p34?)
   , CallsPass.when cfg.mergeRets
-      (cpOf Func.mergeRets Func.mergeRets_wf (fun _ hc => Func.mergeRets_callsOk hc)) ]
+      (cpOf Func.mergeRets Func.mergeRets_wf (fun hf hc => Func.mergeRets_callsOk hf hc)) ]
 
 /-- `Func.lateCondThreadWithCfg` preserves `Expr.callsOk`. -/
 theorem Func.lateCondThreadWithCfg_callsOk (cfg : OptConfig)
