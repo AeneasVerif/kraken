@@ -774,8 +774,8 @@ bool kissat_factor_commit(FullHdr *h, u32 best_k) {
         u32 q = cs & PW_LIT_MASK;
         kissat_factor_unwatch_large(h, fs, q | PW_BIN_FLAG);
         kissat_factor_unwatch_large(h, q, fs | PW_BIN_FLAG);
-        fl[fs >> 1] = fl[fs >> 1] | FL_ELIM_C | (((fs & 1u) != 0u) ? 64u : 32u);
-        fl[q >> 1] = fl[q >> 1] | FL_ELIM_C | (((q & 1u) != 0u) ? 64u : 32u);
+        fl[fs >> 1] = fl[fs >> 1] | FL_ELIM_C;
+        fl[q >> 1] = fl[q >> 1] | FL_ELIM_C;
         if (h->num_binary > 0ULL) { h->num_binary = h->num_binary - 1ULL; }
       } else {
         u32 csz = ar[(u64)cs + 2ULL]; u32 k = 0u;

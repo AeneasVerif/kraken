@@ -14,7 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_save_core_to_top
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_raw
+public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.PartHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.DriverHelpers
@@ -2287,7 +2287,7 @@ public theorem kissat_sweep_equivalence_classes_wp (Γ : Env)
     (hRefine : Γ.Has "kissat_sweep_refine_partition_stack" sweepRefinePartStackSpec)
     (hSaveCore : Γ.Has "kitten_save_core_to_top" kittenSaveCoreToTopSpec)
     (hApplyCore : Γ.Has "kissat_sweep_apply_core" sweepApplyCoreSpec)
-    (hAddBin : Γ.Has "kissat_new_binary_clause_raw" Clause.addBinRawSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" Clause.addBinTopSpec)
     (hSubLit : Γ.Has "kissat_sweep_substitute_literal" sweepElsLitSpec) :
     ∀ args m Q X, sweepClassesSpec args m Q X →
       Func.wp Γ kissat_sweep_equivalence_classes_body args m Q X := by

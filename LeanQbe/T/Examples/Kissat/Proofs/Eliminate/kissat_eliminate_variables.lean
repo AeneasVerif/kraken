@@ -50,7 +50,7 @@ open LeanQbe.T.Examples.Kissat.Src.Eliminate
 private theorem elimVars_post_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFrameOk F)
     (F0 : CNF Nat) (F_cur : List (List Nat)) (hp res_lim : BitVec 64)
     (h0 hb : FullHdr) (vs0 vsb : ArrVals) (R : Mem 64 → Prop)
-    (fc hl : Bool) (hln : BitVec 64) (lre : Bool) (rd : BitVec 64) (mb : Mem 64)
+    (fc hl : Bool) (hln : BitVec 64) (rd : BitVec 64) (mb : Mem 64)
     (Q : Post [i64]) (X : XPost)
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       ElimVarFrame h0 h' → DenseHdrBounds h' →
@@ -64,7 +64,7 @@ private theorem elimVars_post_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : Elim
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarsArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hsb : ElimVarsInv F F0 F_cur hp h0 vs0 R hb vsb mb) :
     wp Γ Q X
-      ((Blocks.cons (fun (p : Tup Val [.bool, .bool, i64, .bool, i64]) =>
+      ((Blocks.cons (fun (p : Tup Val [.bool, .bool, i64, i64]) =>
         Expr.group (fun (_Js : Tup Cont [[]]) =>
           Blocks.cons (fun (_p : Tup Val []) =>
             Expr.group (fun (_Js : Tup Cont [[i64]]) =>
@@ -164,22 +164,21 @@ private theorem elimVars_post_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : Elim
               (Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))
                 (Arg.var p.snd.snd.fst, Arg.imm 0, ())) fun p_6 =>
               Expr.jnz (Arg.var p_6.fst)
-                (Expr.jnz (Arg.var p.snd.snd.snd.fst) (Expr.jump Js.fst (Arg.imm false, ()))
-                  (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 760, ())) fun p =>
+                (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 760, ())) fun p =>
+                Expr.load i64 (Arg.var p.fst) fun ld =>
+                Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))
+                  (Arg.var ld, Arg.imm 0, ())) fun p =>
+                Expr.jnz (Arg.var p.fst)
+                  (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 168, ())) fun p =>
                   Expr.load i64 (Arg.var p.fst) fun ld =>
-                  Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))
+                  Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide))
                     (Arg.var ld, Arg.imm 0, ())) fun p =>
-                  Expr.jnz (Arg.var p.fst)
-                    (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 168, ())) fun p =>
-                    Expr.load i64 (Arg.var p.fst) fun ld =>
-                    Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide))
-                      (Arg.var ld, Arg.imm 0, ())) fun p =>
-                    Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm true, ()))
-                      (Expr.jump Js.fst (Arg.imm false, ())))
-                    (Expr.jump Js.fst (Arg.imm false, ()))))
+                  Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm true, ()))
+                    (Expr.jump Js.fst (Arg.imm false, ())))
+                  (Expr.jump Js.fst (Arg.imm false, ())))
                 (Expr.jump Js.fst (Arg.imm false, ())))
               (Expr.jump Js.fst (Arg.imm false, ()))))
-          (Expr.jump Js.fst ())) Blocks.nil).get Member.here (fc, hl, hln, lre, rd, ())) mb := by
+          (Expr.jump Js.fst ())) Blocks.nil).get Member.here (fc, hl, hln, rd, ())) mb := by
   rw [Blocks.get_here]; dsimp only
   have hmb := hsb.mem
   have hcvb : hb.cur_vars = h0.cur_vars := hsb.frame.cur_vars
@@ -444,13 +443,13 @@ private theorem elimVars_inbr_wp (Γ : Env) (F : ElimExtraFrame)
     (h0 h3 : FullHdr) (vs0 vs3 : ArrVals) (R : Mem 64 → Prop)
     (fc1 hl1 : Bool) (hln1 : BitVec 64) (re1 : Bool) (rd : BitVec 64) (m3 : Mem 64)
     (Q : Post [i64]) (X : XPost)
-    (JoutBr Jout : Cont [.bool, .bool, i64, .bool, i64])
+    (JoutBr Jout : Cont [.bool, .bool, i64, i64])
     (hOutBr : ∀ (fc2 : Bool) (h4 : FullHdr) (vs4 : ArrVals) (m4 : Mem 64),
       ElimVarsInv F F0 F_cur hp h0 vs0 R h4 vs4 m4 →
-      JoutBr (fc2, hl1, hln1, re1, rd, ()) m4)
+      JoutBr (fc2, hl1, hln1, rd, ()) m4)
     (hJout : ∀ (fc2 : Bool) (h4 : FullHdr) (vs4 : ArrVals) (m4 : Mem 64),
       ElimVarsInv F F0 F_cur hp h0 vs0 R h4 vs4 m4 →
-      Jout (fc2, hl1, hln1, re1, rd + 1#64, ()) m4)
+      Jout (fc2, hl1, hln1, rd + 1#64, ()) m4)
     (hs3 : ElimVarsInv F F0 F_cur hp h0 vs0 R h3 vs3 m3) :
     wp Γ Q X
       (Expr.group (fun (_Js_8 : Tup Cont [[]]) =>
@@ -458,10 +457,9 @@ private theorem elimVars_inbr_wp (Γ : Env) (F : ElimExtraFrame)
           Expr.group (fun (_Js_9 : Tup Cont [[.bool]]) =>
             Blocks.cons (fun (p : Tup Val [.bool]) =>
               Expr.jnz (Arg.var p.fst)
-                (Expr.jump JoutBr (Arg.var p.fst, Arg.var hl1, Arg.var hln1, Arg.var re1,
-                  Arg.var rd, ()))
+                (Expr.jump JoutBr (Arg.var p.fst, Arg.var hl1, Arg.var hln1, Arg.var rd, ()))
                 (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var rd, Arg.imm 1, ())) fun p_37 =>
-                Expr.jump Jout (Arg.var p.fst, Arg.var hl1, Arg.var hln1, Arg.var re1,
+                Expr.jump Jout (Arg.var p.fst, Arg.var hl1, Arg.var hln1,
                   Arg.var p_37.fst, ()))) Blocks.nil) fun Js =>
           Expr.jnz (Arg.var re1) (Expr.jump Js.fst (Arg.imm false, ()))
             (Expr.jnz (Arg.var hl1) (Expr.jump Js.fst (Arg.imm false, ()))
@@ -584,33 +582,33 @@ public theorem kissat_eliminate_variables_wp_framed (Γ : Env) (F : ElimExtraFra
           have hs1a := elimVars_set_scalar (h' := h1) hF hs1 rfl rfl rfl rfl rfl rfl rfl rfl rfl
             (Nat.le_refl _) rfl rfl rfl rfl rfl rfl hm1a
           clear hm1_init hm1a
-          let OutBrInv : (Bool × Bool × BitVec 64 × Bool × BitVec 64 × FullHdr × ArrVals) →
+          let OutBrInv : (Bool × Bool × BitVec 64 × BitVec 64 × FullHdr × ArrVals) →
               Mem 64 → Prop :=
-            fun (_, _, _, _, _, hb, vsb) mb => ElimVarsInv F F0 F_cur hp h0 vs0 R hb vsb mb
-          refine wp_join_state (ts := [.bool, .bool, i64, .bool, i64])
-            (α := Bool × Bool × BitVec 64 × Bool × BitVec 64 × FullHdr × ArrVals)
-            (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2.1, s.2.2.2.2.1, ())) OutBrInv ?_ ?_
-          · rintro _ ⟨fc, hl, hln, lre, rd, hb, vsb⟩ mb hsb
+            fun (_, _, _, _, hb, vsb) mb => ElimVarsInv F F0 F_cur hp h0 vs0 R hb vsb mb
+          refine wp_join_state (ts := [.bool, .bool, i64, i64])
+            (α := Bool × Bool × BitVec 64 × BitVec 64 × FullHdr × ArrVals)
+            (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2.1, ())) OutBrInv ?_ ?_
+          · rintro _ ⟨fc, hl, hln, rd, hb, vsb⟩ mb hsb
             exact elimVars_post_loop_wp Γ F hF F0 F_cur hp res_lim h0 hb vs0 vsb R
-              fc hl hln lre rd mb Q X hQ hsb
+              fc hl hln rd mb Q X hQ hsb
           intro _ hOutBr
-          let OutLoopInv : (Bool × Bool × BitVec 64 × Bool × BitVec 64 × FullHdr × ArrVals) →
+          let OutLoopInv : (Bool × Bool × BitVec 64 × BitVec 64 × FullHdr × ArrVals) →
               Mem 64 → Prop :=
-            fun (_, _, _, _, rd, hr, vsr) mr =>
+            fun (_, _, _, rd, hr, vsr) mr =>
               rd.toNat ≤ 2 ∧ ElimVarsInv F F0 F_cur hp h0 vs0 R hr vsr mr
-          refine wp_while_state (ts := [.bool, .bool, i64, .bool, i64])
-            (α := Bool × Bool × BitVec 64 × Bool × BitVec 64 × FullHdr × ArrVals)
-            (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2.1, s.2.2.2.2.1, ()))
-            (fun s => 2 - s.2.2.2.2.1.toNat) OutLoopInv ?_ ?_
+          refine wp_while_state (ts := [.bool, .bool, i64, i64])
+            (α := Bool × Bool × BitVec 64 × BitVec 64 × FullHdr × ArrVals)
+            (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2.1, ()))
+            (fun s => 2 - s.2.2.2.1.toNat) OutLoopInv ?_ ?_
           · intro _ hJout
-            exact hJout (decide (h0.ant_sz ≠ 0#64), false, 0#64, false, 0#64, h1, vs1) m1a
+            exact hJout (decide (h0.ant_sz ≠ 0#64), false, 0#64, 0#64, h1, vs1) m1a
               ⟨by decide, hs1a⟩
-          rintro _ ⟨fc, hl, hln, lre, rd, hr, vsr⟩ mr ⟨hrd_le, hsr⟩ hJout
+          rintro _ ⟨fc, hl, hln, rd, hr, vsr⟩ mr ⟨hrd_le, hsr⟩ hJout
           rw [Blocks.get_here]; dsimp only
           have hmr := hsr.mem
           sym =>
            fsteps_nogrp
-           · ftactic => exact hOutBr (fc, hl, hln, lre, rd, hr, vsr) mr hsr
+           · ftactic => exact hOutBr (fc, hl, hln, rd, hr, vsr) mr hsr
            · ftactic =>
               have hrd_lt : rd.toNat < 2 := by
                 have hlt : rd.toNat < (2#64).toNat := by assumption
@@ -646,7 +644,7 @@ public theorem kissat_eliminate_variables_wp_framed (Γ : Env) (F : ElimExtraFra
                         have hsfa := elimVars_set_scalar (h' := hf.set_fwd_sub_cnt hr.fwd_sub_cnt)
                           hF hsf rfl rfl rfl rfl rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl
                           rfl rfl rfl (by assumption)
-                        exact hOutBr (fc, hl, hln, lre, rd, hf.set_fwd_sub_cnt hr.fwd_sub_cnt, vsf)
+                        exact hOutBr (fc, hl, hln, rd, hf.set_fwd_sub_cnt hr.fwd_sub_cnt, vsf)
                           _ hsfa
                      · ftactic =>
                         have hsfa := elimVars_set_scalar (h' := hf.set_fwd_sub_cnt hr.fwd_sub_cnt)
@@ -793,10 +791,10 @@ public theorem kissat_eliminate_variables_wp_framed (Γ : Env) (F : ElimExtraFra
                               refine elimVars_inbr_wp Γ F hFlL hCol F0 F_cur hp res_lim h0 h3 vs0
                                 vs3 R fc1 hl1 hln1 re1 rd m3 Q X _ _ ?_ ?_ hs3
                               · exact fun fc2 h4 vs4 m4 hs4 =>
-                                  hOutBr (fc2, hl1, hln1, re1, rd, h4, vs4) m4 hs4
+                                  hOutBr (fc2, hl1, hln1, rd, h4, vs4) m4 hs4
                               · intro fc2 h4 vs4 m4 hs4
                                 have hrd_inc := elimVars_bv_inc hrd_lt (by omega)
-                                exact hJout (fc2, hl1, hln1, re1, rd + 1#64, h4, vs4) m4
+                                exact hJout (fc2, hl1, hln1, rd + 1#64, h4, vs4) m4
                                   (by dsimp only; omega) ⟨by omega, hs4⟩
                             intro _ hInBr
                             let InLoopInv : (BitVec 64 × Bool × FullHdr × ArrVals) →
@@ -941,11 +939,11 @@ public theorem kissat_eliminate_variables_wp_framed (Γ : Env) (F : ElimExtraFra
                · ftactic =>
                    exact elimVars_finish hQ hs2 20#64 (Or.inr rfl)
                      (fun _ => huns1 (by assumption))
-           · ftactic => exact hOutBr (fc, hl, hln, lre, rd, hr, vsr) mr hsr
-           · ftactic => exact hOutBr (fc, hl, hln, lre, rd, hr, vsr) mr hsr
-           · ftactic => exact hOutBr (fc, hl, hln, lre, rd, hr, vsr) mr hsr
-           · ftactic => exact hOutBr (fc, hl, hln, lre, rd, hr, vsr) mr hsr
-           · ftactic => exact hOutBr (fc, hl, hln, lre, rd, hr, vsr) mr hsr
+           · ftactic => exact hOutBr (fc, hl, hln, rd, hr, vsr) mr hsr
+           · ftactic => exact hOutBr (fc, hl, hln, rd, hr, vsr) mr hsr
+           · ftactic => exact hOutBr (fc, hl, hln, rd, hr, vsr) mr hsr
+           · ftactic => exact hOutBr (fc, hl, hln, rd, hr, vsr) mr hsr
+           · ftactic => exact hOutBr (fc, hl, hln, rd, hr, vsr) mr hsr
 
 /-- Canonical FrameCalc WP soundness proof for `kissat_eliminate_variables`. -/
 public theorem kissat_eliminate_variables_wp (Γ : Env)

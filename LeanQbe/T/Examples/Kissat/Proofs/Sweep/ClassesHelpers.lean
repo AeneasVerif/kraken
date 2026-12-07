@@ -14,7 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_save_core_to_top
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_raw
+public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.PartHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.DriverHelpers
@@ -73,7 +73,7 @@ public structure ClassesEnv (Γ : Env) (Q : Post [i64]) (X : XPost) (F0 : CNF Na
   hRefine : Γ.Has "kissat_sweep_refine_partition_stack" sweepRefinePartStackSpec
   hSaveCore : Γ.Has "kitten_save_core_to_top" kittenSaveCoreToTopSpec
   hApplyCore : Γ.Has "kissat_sweep_apply_core" sweepApplyCoreSpec
-  hAddBin : Γ.Has "kissat_new_binary_clause_raw" Clause.addBinRawSpec
+  hAddBin : Γ.Has "kissat_new_binary_clause" Clause.addBinTopSpec
   hSubLit : Γ.Has "kissat_sweep_substitute_literal" sweepElsLitSpec
 
 public structure ClassesStateInv (F0 : CNF Nat) (F_cur : List (List Nat))
@@ -839,10 +839,10 @@ public theorem classes_applyCore_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       part_ok := by rw [hsc, hscr1, hmv, hsig']; exact hu.part_ok }
   exact hk ok h' vs_sub m' hu' hfail hsucc hscr1 hsig' hm_m'
 
-public theorem classes_addBinRaw_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem classes_addBin_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp : BitVec 64}
     {nv part_n neq gla glb : BitVec 32} {vs₀ vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hAddBin : Γ.Has "kissat_new_binary_clause_raw" Clause.addBinRawSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" Clause.addBinTopSpec)
     (hu : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h vs part_n neq)
     (_hgla : gla.toNat < 2 * h.cur_vars.toNat) (_hglb : glb.toNat < 2 * h.cur_vars.toNat)
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [gla.toNat, glb.toNat]))
@@ -850,46 +850,56 @@ public theorem classes_addBinRaw_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     (k : Tup Val [i64] → Expr Val Cont rs)
     (hk : ∀ (r : BitVec 64) h' vs' m',
       ClassesStateInv F0 F_cur h₀ hp nv vs₀ h' vs' part_n neq →
-      (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) → (r = 2#64 → h'.oom ≠ 0#64) →
-      h'.inconsistent = h.inconsistent → vs'.scratch_buf = vs.scratch_buf →
+      (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
+      (r = 20#64 → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
+      (r = 2#64 → h'.oom ≠ 0#64) →
+      (r ≠ 20#64 → h'.inconsistent = h.inconsistent) →
+      vs'.scratch_buf = vs.scratch_buf →
       vs'.sim_sig = vs.sim_sig →
       (Eq (h'.At hp) ⋆ ArrSet h' sweepClassesArrs vs' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause_raw"
+    wp Γ Q X (.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause"
       (Arg.var hp, Arg.var gla, Arg.var glb, ()) k) m := by
   have hlay : WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk := by
     have hw := hu.dense.witness.watches
     unfold ModeWatchesInv at hw; simp only [hu.dense.dense_nz, ↓reduceIte] at hw; exact hw.layout
-  have hok : AddBinRawOk h vs :=
+  have w := hu.dense.witness
+  have htr0 : ClauseTrailOk F0 F_cur h vs :=
+    ⟨w.ext_sound, w.inconsistent_sound, w.cur_level_le, w.trail_lits_lt, w.trail_vars_nodup,
+     w.vals_domain, w.vals_neg_iff, w.trail_vals_true, w.vals_pos_on_trail, w.vals_lvl_le,
+     w.dec_earliest, w.levels_inhabited, w.vals_level0_sound, w.trail_pos_inv,
+     w.vals_level0_rsn_none, w.frame_trail_lt, w.frame_trail_mono, w.frame_trail_before_lt⟩
+  have hok : AddBinOk F0 F_cur h vs :=
     ⟨hu.bounds.dense.max_vars_lt, hu.bounds.dense.wcap_lt, hu.bounds.dense.cur_vars_le,
-     hu.bounds.dense.wlen_le, arrLensOk_subset addBinRawArrs_sub_sweepClasses hu.lens, hlay⟩
-  rw [ArrSet.carve addBinRawArrs addBinRawArrs_sub_sweepClasses
+     hu.bounds.dense.wlen_le, hu.bounds.dense.trail_end_le, hu.bounds.dense.propagated_le,
+     hu.dense.cur_level_zero, arrLensOk_subset addBinArrs_sub_sweepClasses hu.lens,
+     htr0, hlay⟩
+  rw [ArrSet.carve addBinArrs addBinArrs_sub_sweepClasses
     sweepClassesArrs_nodup (by decide)] at hm
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAddBin
-  refine ⟨F_cur, h, vs, _, hok, ⟨F_cur, h.arena_len.toNat, vs.arena, hu.dense.witness.watches⟩,
-    fun _ _ => hent, by framecalc, fun r wlen' wu' nb' oom' vs_sub m' hab hm' => ?_⟩
-  let h' := addBinRawHdr h wlen' wu' nb' oom'
+  refine ⟨F0, F_cur, h, vs, _, hok, ⟨F_cur, h.arena_len.toNat, vs.arena, hu.dense.witness.watches⟩,
+    fun _ _ => hent, by framecalc,
+    fun r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' vs_sub m' hab hm' => ?_⟩
+  let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
   have hcfg : h.CfgEq h' := rfl
   have hm_m' : (Eq (h'.At hp) ⋆ ArrSet h' sweepClassesArrs vs_sub ⋆ R) m' := by
-    rw [ArrSet.carve addBinRawArrs addBinRawArrs_sub_sweepClasses
+    rw [ArrSet.carve addBinArrs addBinArrs_sub_sweepClasses
       sweepClassesArrs_nodup (by decide)]
-    have hrest : ArrSet h (sweepClassesArrs.filter (· ∉ addBinRawArrs)) vs =
-        ArrSet h' (sweepClassesArrs.filter (· ∉ addBinRawArrs)) vs_sub := by
+    have hrest : ArrSet h (sweepClassesArrs.filter (· ∉ addBinArrs)) vs =
+        ArrSet h' (sweepClassesArrs.filter (· ∉ addBinArrs)) vs_sub := by
       rw [ArrSet.congr_hdr hcfg]
       exact ArrSet.congr_vals fun a ha => (hab.unowned_eq a (by simp at ha; exact ha.2)).symm
     rw [← hrest]; framecalc
   have hfr1 : SweepDenseFrame h h' := ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
-    hu.dense.cur_level_zero⟩
+    hab.ok.cur_level_zero⟩
   have hb1 : SweepHdrBounds h' :=
-    { dense := { hu.bounds.dense with wlen_le := hab.ok.wlen_le }
+    { dense :=
+        { hu.bounds.dense with
+          wlen_le := hab.ok.wlen_le
+          trail_end_le := hab.ok.trail_end_le
+          propagated_le := hab.ok.propagated_le }
       scratch_cap_lt := hu.bounds.scratch_cap_lt
       tmp_len_le := hu.bounds.tmp_len_le
       min_clr_len_le := hu.bounds.min_clr_len_le }
-  have hval : vs_sub.values = vs.values := hab.unowned_eq .values (by decide)
-  have hlvl : vs_sub.level = vs.level := hab.unowned_eq .level (by decide)
-  have hrsn : vs_sub.reason = vs.reason := hab.unowned_eq .reason (by decide)
-  have htrl : vs_sub.trail = vs.trail := hab.unowned_eq .trail (by decide)
-  have htp : vs_sub.trail_pos = vs.trail_pos := hab.unowned_eq .trail_pos (by decide)
-  have hft : vs_sub.frame_trail = vs.frame_trail := hab.unowned_eq .frame_trail (by decide)
   have har : vs_sub.arena = vs.arena := hab.unowned_eq .arena (by decide)
   have hlm0 : vs_sub.lit_mark = vs.lit_mark := hab.unowned_eq .lit_mark (by decide)
   have hlm : ∀ l < 2 * h'.max_vars.toNat, vs_sub.lit_mark[l]?.getD 0#8 = 0#8 := by
@@ -899,31 +909,8 @@ public theorem classes_addBinRaw_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   have hrep : vs_sub.repr = vs.repr := hab.unowned_eq .repr (by decide)
   have hsig : vs_sub.sim_sig = vs.sim_sig := hab.unowned_eq .sim_sig (by decide)
   have hscr : vs_sub.scratch_buf = vs.scratch_buf := hab.unowned_eq .scratch_buf (by decide)
-  have w := hu.dense.witness
-  have htr' : ClauseTrailOk F0 F_cur h' vs_sub :=
-    { ext_sound := w.ext_sound, inconsistent_sound := w.inconsistent_sound
-      cur_level_le := w.cur_level_le, trail_lits_lt := htrl ▸ w.trail_lits_lt
-      trail_vars_nodup := htrl ▸ w.trail_vars_nodup, vals_domain := hval ▸ w.vals_domain
-      vals_neg_iff := hval ▸ w.vals_neg_iff, trail_vals_true := hval ▸ htrl ▸ w.trail_vals_true
-      vals_pos_on_trail := hval ▸ hlvl ▸ htrl ▸ w.vals_pos_on_trail
-      vals_lvl_le := hval ▸ hlvl ▸ w.vals_lvl_le
-      dec_earliest := hlvl ▸ hrsn ▸ htrl ▸ w.dec_earliest
-      levels_inhabited := hlvl ▸ htrl ▸ w.levels_inhabited
-      vals_level0_sound := hval ▸ hlvl ▸ w.vals_level0_sound
-      trail_pos_inv := htp ▸ htrl ▸ w.trail_pos_inv
-      vals_level0_rsn_none := hval ▸ hlvl ▸ hrsn ▸ w.vals_level0_rsn_none
-      frame_trail_lt := hft ▸ w.frame_trail_lt, frame_trail_mono := hft ▸ w.frame_trail_mono
-      frame_trail_before_lt := hft ▸ hlvl ▸ htrl ▸ w.frame_trail_before_lt }
-  have hwat' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
-      h'.dense_mode vs_sub.arena vs_sub.watch_vec vs_sub.watch_stk := by
-    change ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h'.wlen.toNat h.dense_mode
-      vs_sub.arena vs_sub.watch_vec vs_sub.watch_stk
-    rw [har]; exact modeWatchesInv_of_bin_extend w.watches hab.ok.layout hab.watch_ext
   have hd' : SweepDenseInvW F0 F_cur h' vs_sub :=
-    { witness := coreWitnessInv_of_clauseTrailOk_lvl0 htr' hu.dense.cur_level_zero
-        (har ▸ w.arena) hwat' (har ▸ w.srch_ok)
-      cur_level_zero := hu.dense.cur_level_zero, lit_marks_clear := hlm
-      arena_nodup := har ▸ hu.dense.arena_nodup, dense_nz := hu.dense.dense_nz }
+    sweepDenseInvW_of_addBin hu.dense r hfr1 rfl hab har hlm
   have hgu_eq : ∀ i < 64, i ≠ 2 → i ≠ 3 → i ≠ 24 → i ≠ 25 →
       vs_sub.glue_used[i]? = vs₀.glue_used[i]? := fun i hi h2 h3 h24 h25 =>
     (hab.gu_other i hi h24 h25).trans (hu.gu_other i hi h2 h3 h24 h25)
@@ -933,7 +920,7 @@ public theorem classes_addBinRaw_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     { fr := hu.fr.trans hfr1, cv := hu.cv, fuel := hu.fuel, bounds := hb1
       khdr := sweepKittenHdr_of_frame hu.khdr hb1 hcfg, dense := hd'
       lens := arrLensOk_merge hcfg hu.lens hab.ok.arr_lens hab.unowned_eq
-      out := fun a ha => (hab.unowned_eq a fun hm => ha (addBinRawArrs_sub_sweepClasses hm)).trans
+      out := fun a ha => (hab.unowned_eq a fun hm => ha (addBinArrs_sub_sweepClasses hm)).trans
         (hu.out a ha)
       ws1 := hws1.trans hu.ws1, refs := by rw [har]; exact hu.refs
       repr_ok := by rw [hrep]; exact hu.repr_ok, gu_other := hgu_eq
@@ -943,7 +930,7 @@ public theorem classes_addBinRaw_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       mv_eq := by rw [hscr]; exact hu.mv_eq, nv_eq := by rw [hscr]; exact hu.nv_eq
       neq_eq := by rw [hscr]; exact hu.neq_eq, eqb_ok := by rw [hws2]; exact hu.eqb_ok
       part_ok := by rw [hscr, hsig]; exact hu.part_ok }
-  exact hk r h' vs_sub m' hu' hab.ret hab.on_2 rfl hscr hsig hm_m'
+  exact hk r h' vs_sub m' hu' hab.ret hab.on_20 hab.on_2 hab.inconsistent_eq hscr hsig hm_m'
 
 public theorem classes_subLit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp : BitVec 64}

@@ -870,7 +870,6 @@ u64 kissat_eliminate_variables(FullHdr *h, u64 res_lim) {
   h->ant_sz = 0ULL;
   bool hit_lim = false;
   u64 hlen = 0ULL;
-  bool last_round_elim = false;
   u64 round = 0ULL;
   while (round < 2ULL && !hit_lim && h->res_sz <= res_lim && h->fuel > 0ULL &&
          h->oom == 0ULL && h->inconsistent == 0ULL) {
@@ -918,7 +917,6 @@ u64 kissat_eliminate_variables(FullHdr *h, u64 res_lim) {
       if (!kissat_bve_flush_units_while_connected(h, true)) { return 20ULL; }
       if (h->bve_cnt > b0) { round_elim = true; }
     }
-    last_round_elim = round_elim;
     if (h->inconsistent == 0ULL) {
       kissat_flush_large_connected(h);
       kissat_dense_collect(h);
@@ -929,10 +927,10 @@ u64 kissat_eliminate_variables(FullHdr *h, u64 res_lim) {
   }
   if (h->inconsistent == 0ULL) {
     u64 cvf = h->cur_vars;
-    // -- local bugfix: (upstream eliminate.c:466,518-544 C38) use real hlen & last_round_elim
-    // (upstream shadowed var + freed heap early); ablation D5 showed reverting times out.
+    // -- local bugfix: keep !hit_lim && res_sz <= res_lim && hlen == 0 (preventing D5 blowup on
+    // unfinished BVE passes), without !last_round_elim so completed 2-round passes advance bound.
     bool complete = (!hit_lim && h->res_sz <= res_lim && hlen == 0ULL &&
-        !last_round_elim && h->oom == 0ULL && h->fuel > 0ULL);
+        h->oom == 0ULL && h->fuel > 0ULL);
     if (complete) {
       u64 cur_b = h->elim_bound;
       if (cur_b < 16ULL) {
@@ -973,10 +971,6 @@ u64 kissat_eliminate(FullHdr *h, bool initial) {
   u64 dticks = kissat_elim_delta_ticks(h, initial);
   if (!initial) {
     h->eliminations = h->eliminations + 1ULL;
-    u64 nloge = f64u_to_u64(
-      f64u_mul(0x407F400000000000ULL, kissat_nlogpown(h->eliminations, 2ULL)));
-    u64 delta = kissat_scale_delta(h, nloge);
-    h->elim_limit = h->conflicts + delta;
   }
   if (!kissat_enter_dense_mode_extended(h, false)) {
     kissat_set_watermark(h, M6_WM_ELIM_TICKS, h->search_ticks);
@@ -1002,6 +996,12 @@ u64 kissat_eliminate(FullHdr *h, bool initial) {
   u64 rr = kissat_resume_sparse_mode(h);
   h->search_ticks = saved_st;
   kissat_classify(h);
+  if (!initial) {
+    u64 nloge = f64u_to_u64(
+      f64u_mul(0x407F400000000000ULL, kissat_nlogpown(h->eliminations, 2ULL)));
+    u64 delta = kissat_scale_delta(h, nloge);
+    h->elim_limit = h->conflicts + delta;
+  }
   kissat_set_watermark(h, M6_WM_ELIM_TICKS, h->search_ticks);
   if (res == 20ULL || rr == 20ULL || h->inconsistent != 0ULL) { return 20ULL; }
   return 1ULL;

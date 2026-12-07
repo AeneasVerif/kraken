@@ -709,7 +709,7 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
     have hge : 512 ≤ L.maxV := hL.1; omega
   have hRetFalse : Q (false, ()) m :=
     hQ false vs.glue_used vs.scratch_buf xs m hgu_len hscr_len rfl
-      (fun _ _ _ _ _ => rfl) hcnt0 hsurj0 hks_nv hkimp0 hkext_lt0 hkext_nd0
+      (fun _ _ _ _ _ => rfl) hcnt0 hsurj0 rfl hkimp0 hkext_lt0 hkext_nd0
       ⟨hinv0, hsync0, hlvl0, hna0, hbdd0, htrl0, hhwm0, hn_hwm0⟩ hm
   unfold Func.wp kissat_sweep_add_imported_clause_body
   sym =>
@@ -977,18 +977,21 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
                                         (ConeModelSet F_cur (sweepKExt L scr1) n_imp.toNat)
                                         (kittenStateOfScratch L scr1) := by
                                       rw [hks1_eq]; exact addImp_kittenInv_mono_P hP_mono hinv0
-                                    have hn_le_L : n_imp.toNat ≤ L.maxV := by
+                                    have hn_le_nv : n_imp.toNat ≤ nv_cone := by
                                       rw [hli.count_eq]
                                       have := List.countP_le_length
                                         (p := fun i =>
                                           k_imp'[i]?.getD 0xFFFFFFFF#32 != 0xFFFFFFFF#32)
                                         (l := List.range nv_cone)
-                                      rw [List.length_range] at this; omega
+                                      rwa [List.length_range] at this
                                     have hxs'_lt_nv : ∀ i < sz.toNat,
                                         (xs'[i]?.getD 0#32).toNat <
                                           2 * (kittenStateOfScratch L scr1).nv.toNat := by
-                                      intro i hi; rw [hks1_eq, hks_nv, hmv_nat]
-                                      have := (hli.xs'_pre i (by omega)).1; omega
+                                      intro i hi; rw [hks1_eq]
+                                      have h1 := (hli.xs'_pre i (by omega)).1
+                                      have h2 : nv_cone ≤ (kittenStateOfScratch L
+                                          vs.scratch_buf).nv.toNat := hks_nv
+                                      omega
                                     have hent1 : kittenSemEntails
                                         (ConeModelSet F_cur (sweepKExt L scr1) n_imp.toNat)
                                         ((xs'.take sz.toNat).map BitVec.toNat) := by
@@ -1085,7 +1088,7 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
                                         obtain ⟨i, hi_nv, hi_eq⟩ := hli.surj ki hki
                                         exact ⟨i, hi_nv, by
                                           rw [hpre_imp i (by omega)]; exact hi_eq⟩)
-                                      (by rw [hpost.nv_eq, hks1_eq]; exact hks_nv)
+                                      (by rw [hpost.nv_eq, hks1_eq])
                                       (fun i hi => by
                                         rw [hpre_imp i (by omega), hn_imp'_eq]
                                         rcases hli.kimp_ok i hi with hff | ⟨hlt, hget⟩

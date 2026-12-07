@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Sweep.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_raw
+public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_count_occurrences
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_forward_mark_removed_clause
@@ -133,7 +133,7 @@ public theorem congFindSpec_xfree : Spec.XFree congFindSpec := by xfree
 /-! ## 3. Canonical `sweepDeps` Table (`15` Upstream External Callees) -/
 
 public theorem markAddedLiteralSpec_xfree : Spec.XFree markAddedLiteralSpec := by xfree
-public theorem addBinRawSpec_xfree : Spec.XFree Clause.addBinRawSpec := by xfree
+public theorem addBinTopSpec_xfree : Spec.XFree Clause.addBinTopSpec := by xfree
 public theorem assignUnitSpec_xfree : Spec.XFree Clause.assignUnitSpec := by xfree
 public theorem kittenSaveCoreToTopSpec_xfree : Spec.XFree kittenSaveCoreToTopSpec := by xfree
 
@@ -143,7 +143,7 @@ public theorem kittenSaveCoreToTopSpec_xfree : Spec.XFree kittenSaveCoreToTopSpe
   [ ⟨"kissat_mark_added_literal", [i64, i32], [], markAddedLiteralSpec, true⟩
   , ⟨"kissat_arena_next", [i64, i32], [i32], arenaNextSpec, true⟩
   , ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩
-  , ⟨"kissat_new_binary_clause_raw", [i64, i32, i32], [i64], Clause.addBinRawSpec, true⟩
+  , ⟨"kissat_new_binary_clause", [i64, i32, i32], [i64], Clause.addBinTopSpec, true⟩
   , ⟨"kissat_assign_unit", [i64, i32], [.bool], Clause.assignUnitSpec, true⟩
   , ⟨"kissat_count_occurrences", [i64, i32, i64], [i64], countOccurrencesSpec, true⟩
   , ⟨"kissat_dense_propagate", [i64], [.bool], densePropagateSpec, true⟩
@@ -170,9 +170,9 @@ public theorem has_kissat_push_watch {Γ : Env} (h : Γ.Sat sweepDeps) :
     Γ.Has "kissat_push_watch" pushWatchSpec :=
   Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 2) (by decide)) pushWatchSpec_xfree
 
-public theorem has_kissat_new_binary_clause_raw {Γ : Env} (h : Γ.Sat sweepDeps) :
-    Γ.Has "kissat_new_binary_clause_raw" Clause.addBinRawSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 3) (by decide)) addBinRawSpec_xfree
+public theorem has_kissat_new_binary_clause {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kissat_new_binary_clause" Clause.addBinTopSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 3) (by decide)) addBinTopSpec_xfree
 
 public theorem has_kissat_assign_unit {Γ : Env} (h : Γ.Sat sweepDeps) :
     Γ.Has "kissat_assign_unit" Clause.assignUnitSpec :=
