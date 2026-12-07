@@ -837,6 +837,14 @@ public import LeanQbe.T.Examples.FastInterp.VibesatFi
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDet
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDetOrRun
 public import LeanQbe.T.Examples.FastInterp.VibesatFiLemmas
+public import LeanQbe.T.Examples.GrindCheckers.AC.Bytes
+public import LeanQbe.T.Examples.GrindCheckers.AC.Elab
+public import LeanQbe.T.Examples.GrindCheckers.AC.Proc
+public import LeanQbe.T.Examples.GrindCheckers.AC.Program
+public import LeanQbe.T.Examples.GrindCheckers.AC.Proofs1
+public import LeanQbe.T.Examples.GrindCheckers.AC.Proofs2
+public import LeanQbe.T.Examples.GrindCheckers.AC.Proofs3
+public import LeanQbe.T.Examples.GrindCheckers.AC.Wire
 public import LeanQbe.T.Examples.GrindCheckers.BenchHarness
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Bytes
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
