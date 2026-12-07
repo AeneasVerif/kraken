@@ -13,10 +13,12 @@ public meta import LeanQbe.T.MainCertInlineMeta
 # Staged Per-Pass Kernel Certificate Elaborator (`MainCertSegStaged`)
 
 ISA-generic meta evaluator and kernel equality emitter splitting single-function and
-multi-function `compileModuleFlat` verification across `15` per-pass `TFlat` literal equalities
-(`earlyOptFlat_eq`, `midStageFlat_eq`, `compileModuleFlat_single`, `compileModuleFlat_cons`) so
-heavy functions and multi-function segments verify within default kernel heartbeats and `< 10 GiB`
-RSS with zero `.olean` bloat (intermediate literals use `mkPrivateName` + `forceExpose := false`).
+multi-function `compileModuleFlat` verification across fine-grained per-pass `TFlat` and
+`CrossPlan` literal equalities (`earlyOptFlat_eq`, `midStageFlat_eq*`, sub-staged
+`pathCondOptFlat` / `pathCondOptFlatWith` / `condThreadPassFlat`, `compileModuleFlat_single`,
+`compileModuleFlat_cons`) so heavy Arisca/Kissat functions verify within default kernel
+heartbeats and `≤ 8 GiB` RSS with zero `.olean` bloat (intermediate literals use
+`mkPrivateName` + `forceExpose := false`).
 -/
 
 set_option autoImplicit false
@@ -30,15 +32,191 @@ meta section
 open Lean Elab Command Meta
 open InlineMeta
 
+private def symBitsToExpr (w : Nat) : CondThreadOpt.SymBits w → Lean.Expr
+  | .fkey k =>
+    mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.SymBits.fkey) (mkNatLit w)
+      (argKToExpr (.bits w) k)
+  | .ext kind m w' _ src =>
+    let kindE := match kind with
+      | .zext => Lean.mkConst ``LeanQbe.T.CondThreadOpt.ExtKind.zext
+      | .sext => Lean.mkConst ``LeanQbe.T.CondThreadOpt.ExtKind.sext
+    let hleE := mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (mkNatLit m) (mkNatLit w')
+      (mkApp2 (Lean.mkConst ``Eq.refl [.one]) (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true))
+    mkApp5 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.SymBits.ext) kindE
+      (mkNatLit m) (mkNatLit w') hleE (argKToExpr (.bits m) src)
+
+private def boolFactToExpr : CondThreadOpt.BoolFact → Lean.Expr
+  | .varEq id b =>
+    mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact.varEq) (mkNatLit id) (Lean.toExpr b)
+  | .cmpBits o w l r =>
+    mkApp4 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact.cmpBits)
+      (cmpOpToExpr o) (mkNatLit w) (symBitsToExpr w l) (symBitsToExpr w r)
+  | .cmpBool o l r =>
+    mkApp3 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact.cmpBool)
+      (cmpOpToExpr o) (argKToExpr .bool l) (argKToExpr .bool r)
+
+private def boolFactListToExpr (fs : List CondThreadOpt.BoolFact) : Lean.Expr :=
+  mkExprList .zero (Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact) (fs.map boolFactToExpr)
+
+private def extProvToExpr : CondThreadOpt.ExtProv → Lean.Expr
+  | ⟨kind, m, w, _, src⟩ =>
+    let kindE := match kind with
+      | .zext => Lean.mkConst ``LeanQbe.T.CondThreadOpt.ExtKind.zext
+      | .sext => Lean.mkConst ``LeanQbe.T.CondThreadOpt.ExtKind.sext
+    let hleE := mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (mkNatLit m) (mkNatLit w)
+      (mkApp2 (Lean.mkConst ``Eq.refl [.one]) (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true))
+    mkApp5 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.ExtProv.mk) kindE
+      (mkNatLit m) (mkNatLit w) hleE (argKToExpr (.bits m) src)
+
+private def pinfoToExpr (info : CondThreadOpt.PInfo) : Lean.Expr :=
+  let natTy := Lean.mkConst ``Nat
+  let idE := match info.id with
+    | none => mkApp (Lean.mkConst ``Option.none [.zero]) natTy
+    | some n => mkApp2 (Lean.mkConst ``Option.some [.zero]) natTy (mkNatLit n)
+  let epTy := Lean.mkConst ``LeanQbe.T.CondThreadOpt.ExtProv
+  let extE := match info.ext? with
+    | none => mkApp (Lean.mkConst ``Option.none [.zero]) epTy
+    | some ep => mkApp2 (Lean.mkConst ``Option.some [.zero]) epTy (extProvToExpr ep)
+  mkApp4 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.PInfo.mk)
+    idE (boolFactListToExpr info.tf) (boolFactListToExpr info.ff) extE
+
+private def pvalFamE : Lean.Expr :=
+  Lean.mkLambda `t .default (Lean.mkConst ``LeanQbe.T.Ty)
+    (mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.PVal)
+      (Lean.mkConst ``LeanQbe.T.K) (Lean.mkBVar 0))
+
+private def pvalSigmaTyE : Lean.Expr :=
+  mkApp2 (Lean.mkConst ``Sigma [.zero, .zero]) (Lean.mkConst ``LeanQbe.T.Ty) pvalFamE
+
+private def pvalTrieTyE : Lean.Expr :=
+  mkApp (Lean.mkConst ``LeanQbe.T.Trie) pvalSigmaTyE
+
+private def pvalSigmaToExpr : (t : Ty) × CondThreadOpt.PVal K t → Lean.Expr
+  | ⟨t, ⟨out, info⟩⟩ =>
+    let tE := tyToExpr t
+    let pvE := mkApp4 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.PVal.mk)
+      (Lean.mkConst ``LeanQbe.T.K) tE (argKToExpr t out) (pinfoToExpr info)
+    mkApp4 (Lean.mkConst ``Sigma.mk [.zero, .zero])
+      (Lean.mkConst ``LeanQbe.T.Ty) pvalFamE tE pvE
+
+private def pvalTrieToExpr : Trie ((t : Ty) × CondThreadOpt.PVal K t) → Lean.Expr
+  | .empty => mkApp (Lean.mkConst ``LeanQbe.T.Trie.empty) pvalSigmaTyE
+  | .node val even odd =>
+    let valE := match val with
+      | none => mkApp (Lean.mkConst ``Option.none [.zero]) pvalSigmaTyE
+      | some v => mkApp2 (Lean.mkConst ``Option.some [.zero]) pvalSigmaTyE (pvalSigmaToExpr v)
+    mkApp4 (Lean.mkConst ``LeanQbe.T.Trie.node) pvalSigmaTyE
+      valE (pvalTrieToExpr even) (pvalTrieToExpr odd)
+
+private def wrapNode1Expr : Nat → Lean.Expr → Lean.Expr
+  | 0, e => e
+  | n + 1, e => mkApp (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.node1) (wrapNode1Expr n e)
+
+mutual
+private def crossPlanToExpr : CondThreadOpt.CrossPlan → Lean.Expr
+  | .leaf => Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.leaf
+  | .node1 k => mkApp (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.node1) (crossPlanToExpr k)
+  | .node2 t e =>
+    mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.node2)
+      (crossPlanToExpr t) (crossPlanToExpr e)
+  | .jump tryInl =>
+    mkApp (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.jump) (Lean.toExpr tryInl)
+  | .group bfs inls bs k =>
+    let listBfTy :=
+      mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact)
+    let bfsE := mkExprList .zero listBfTy (bfs.map boolFactListToExpr)
+    let inlsE := mkExprList .zero (Lean.mkConst ``Bool) (inls.map Lean.toExpr)
+    mkApp4 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.group)
+      bfsE inlsE (crossPlanBToExpr bs) (crossPlanToExpr k)
+
+private def crossPlanBToExpr : CondThreadOpt.CrossPlanB → Lean.Expr
+  | .nil => Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlanB.nil
+  | .cons b bs =>
+    mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlanB.cons)
+      (crossPlanToExpr b) (crossPlanBToExpr bs)
+end
+
+/-- Threshold above which `CondThreadOpt.buildCrossPlan` splits at `.group`/`.jnz` boundaries
+so nested `fixBlkFacts` passes execute in isolated kernel WHNF arenas. -/
+private def crossSplitThreshold : Nat := 300
+
+mutual
+/-- Recursive sub-staged evaluation trace for `CondThreadOpt.buildCrossPlan`. -/
+inductive EvalBuildCrossTree where
+  | leaf (tfLit : Lean.Expr) (pLit : Lean.Expr)
+  | jnz (nSpine : Nat) (wrapSpine : Lean.Expr → Lean.Expr)
+      (inD' : Nat) (inE'Lit? : Option Lean.Expr) (outD' : Nat)
+      (cLit ftLit feLit : Lean.Expr) (tTree eTree : EvalBuildCrossTree)
+  | group (nSpine : Nat) (wrapSpine : Lean.Expr → Lean.Expr)
+      (inD' : Nat) (inE'Lit? : Option Lean.Expr) (outD' sigLen : Nat)
+      (sigLit bfsLit inlsLit : Lean.Expr)
+      (blks : Array EvalCrossBlkItem) (kTree : EvalBuildCrossTree)
+
+/-- Per-block entry inside an `EvalBuildCrossTree.group` node. -/
+structure EvalCrossBlkItem where
+  tsLit : Lean.Expr
+  tsLen : Nat
+  tailSigLit : Lean.Expr
+  fsLit : Lean.Expr
+  inELit : Lean.Expr
+  bTree : EvalBuildCrossTree
+end
+
+instance : Inhabited EvalBuildCrossTree := ⟨.leaf default default⟩
+instance : Inhabited EvalCrossBlkItem := ⟨⟨default, 0, default, default, default, default⟩⟩
+
+/-- Pre-evaluated literal expressions for one `crossOptOnceFlat` sweep (`planCrossOpt` +
+`crossWithPlanFlat`) so each step runs in an isolated kernel WHNF arena. -/
+structure EvalCrossOnceExpr where
+  asLen : Nat
+  inE0Lit : Lean.Expr
+  buildTree : EvalBuildCrossTree
+  p0Lit : Lean.Expr
+  pruneLits : Array Lean.Expr
+  finalValid : Bool
+  outLit? : Option Lean.Expr
+  deriving Inhabited
+
+/-- Pre-evaluated literal expressions for one `pathCondOptFlat` or `pathCondOptFlatWith` pass. -/
+inductive EvalPathCondExpr where
+  | leaf (outLit : Lean.Expr)
+  | groupAuto (s1 s2 : EvalCrossOnceExpr)
+  | groupPlans (v1 : Bool) (midLit? : Option Lean.Expr) (v2 : Bool) (outLit? : Option Lean.Expr)
+  deriving Inhabited
+
 /-- Pre-evaluated per-pass literal expressions for staged single-function kernel verification. -/
 structure EvalStagedPassData where
+  e0aLit : Lean.Expr
   e0Lit : Lean.Expr
+  e1aLit : Lean.Expr
+  e1bLit : Lean.Expr
   e1Lit : Lean.Expr
   tflatTyE : Lean.Expr
   tflatTyMidE : Lean.Expr
-  mLits : Array (String × Lean.Expr)
+  m0Lit : Lean.Expr
+  m1Lit : Lean.Expr
+  m2aLit : Lean.Expr
+  m2bLit : Lean.Expr
+  m2Lit : Lean.Expr
+  m3a0Lit : Lean.Expr
+  m3aLit : Lean.Expr
+  m3cLit : Lean.Expr
+  m3bLit : Lean.Expr
+  m3Lit : Lean.Expr
+  m4a0Lit : Lean.Expr
+  m4aLit : Lean.Expr
+  m4Lit : Lean.Expr
+  pc5a : EvalPathCondExpr
+  ct5bMidLit? : Option Lean.Expr
+  m5bLit : Lean.Expr
+  m5c0Lit : Lean.Expr
+  m5cLit : Lean.Expr
+  cleanTail? : Option (Lean.Expr × Lean.Expr × EvalPathCondExpr)
+  m5fLit : Lean.Expr
+  m5Lit : Lean.Expr
   extCtorLit : Lean.Expr
   hintLit : Lean.Expr
+  rawCodeLit : Lean.Expr
   codeLit : Lean.Expr
   crossPlans? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan ×
     Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
@@ -52,6 +230,220 @@ structure EvalStagedFnData where
   pass : EvalStagedPassData
   deriving Inhabited
 
+private def evalInitPValEnv (as : List Ty) :
+    Trie ((t : Ty) × CondThreadOpt.PVal K t) :=
+  OptFlatPlanKit.initEnv (fun {t} x next => CondThreadOpt.PVal.fresh t x next) as
+
+private def evalWrapCrossNode1 : Nat → CondThreadOpt.CrossPlan → CondThreadOpt.CrossPlan
+  | 0, p => p
+  | n + 1, p => .node1 (evalWrapCrossNode1 n p)
+
+private def evalBuildOracleCtxsFromInl {rs : List Ty} (inD : Nat)
+    (inE : Trie ((t : Ty) × CondThreadOpt.PVal K t)) :
+    List Bool → {s : List (List Ty)} → TBlocks rs s →
+    List (Option (CondThreadOpt.OracleBlk rs))
+  | _, _, .nil => []
+  | canInl :: inls, ts :: _, .cons b bs' =>
+    some ⟨ts, b, inD, inE, canInl⟩ :: evalBuildOracleCtxsFromInl inD inE inls bs'
+  | [], _, _ => []
+
+private def evalCrossGroupHdr {rs : List Ty} (nl : Nat)
+    (facts : List CondThreadOpt.BoolFact) (inD : Nat)
+    (inE : Trie ((t : Ty) × CondThreadOpt.PVal K t)) (outD : Nat)
+    {sig : List (List Ty)} (bs : TBlocks rs sig) (k : TFlat rs) :
+    List (List CondThreadOpt.BoolFact) × List Bool :=
+  let n := sig.length
+  let nl' := nl + n
+  let outerScoped := facts.filter (CondThreadOpt.boolFactScoped outD)
+  let blkFactsArr := CondThreadOpt.buildCrossPlan.fixBlkFacts nl inD inE outD sig bs k n nl'
+    outerScoped (min (n + 4) 12) (List.replicate n none)
+  let blkFacts := CondThreadOpt.buildCrossPlan.finalizeBlkFacts outD outerScoped sig blkFactsArr
+  (blkFacts, (CondThreadOpt.buildCrossPlan.mkCtxs inD inE outD blkFacts bs).2)
+
+private def evalCrossJnzFacts (facts : List CondThreadOpt.BoolFact) (inD : Nat)
+    (inE : Trie ((t : Ty) × CondThreadOpt.PVal K t)) (c : Arg K .bool) :
+    List CondThreadOpt.BoolFact × List CondThreadOpt.BoolFact :=
+  let cw := OptFlatPlanKit.resolveEnvArg inD inE c (fun _ => .imm default)
+  let info := CondThreadOpt.pInfo cw
+  match CondThreadOpt.resolveBool? facts cw with
+  | some true | some false => (facts, facts)
+  | none => (CondThreadOpt.pushFacts info.tf facts, CondThreadOpt.pushFacts info.ff facts)
+
+private def peelCrossSpine (rs : List Ty) (facts : List CondThreadOpt.BoolFact) :
+    TFlat rs → Nat → Trie ((t : Ty) × CondThreadOpt.PVal K t) → Nat →
+    Nat × (Lean.Expr → Lean.Expr) × TFlat rs × Nat ×
+      Trie ((t : Ty) × CondThreadOpt.PVal K t) × Nat
+  | .let_ (ts := ts) op k, inD, inE, outD =>
+    let opW : Op (CondThreadOpt.PVal K) ts :=
+      ⟨op.code, OptFlatPlanKit.resolveEnvArgs inD inE op.args (fun _ => .imm default)⟩
+    let (inE', outD') := match CondThreadOpt.pcStep opW facts outD with
+      | .elim res => (OptFlatPlanKit.insertTupEnv inD inE res, outD)
+      | .emit _ wrap =>
+        (OptFlatPlanKit.insertTupEnv inD inE (wrap (Tup.levels ts outD)), outD + ts.length)
+    let (n, mkK, tf', inD2, inE2, outD2) := peelCrossSpine rs facts k (inD + ts.length) inE' outD'
+    let wrapOne (ke : Lean.Expr) :=
+      mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.let_) (listTyToExpr rs) (listTyToExpr ts)
+        (opKToExpr op) ke
+    (n + 1, fun ke => wrapOne (mkK ke), tf', inD2, inE2, outD2)
+  | .load t a k, inD, inE, outD =>
+    let inE' := inE.insert inD ⟨t, CondThreadOpt.PVal.fresh t outD outD⟩
+    let (n, mkK, tf', inD2, inE2, outD2) := peelCrossSpine rs facts k (inD + 1) inE' (outD + 1)
+    let wrapOne (ke : Lean.Expr) :=
+      mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.load) (listTyToExpr rs) (tyToExpr t)
+        (argKToExpr i64 a) ke
+    (n + 1, fun ke => wrapOne (mkK ke), tf', inD2, inE2, outD2)
+  | .store (t := t) v a k, inD, inE, outD =>
+    let (n, mkK, tf', inD2, inE2, outD2) := peelCrossSpine rs facts k inD inE outD
+    let wrapOne (ke : Lean.Expr) :=
+      mkApp5 (Lean.mkConst ``LeanQbe.T.TFlat.store) (listTyToExpr rs) (tyToExpr t)
+        (argKToExpr t v) (argKToExpr i64 a) ke
+    (n + 1, fun ke => wrapOne (mkK ke), tf', inD2, inE2, outD2)
+  | .call f (as := as) bs args k, inD, inE, outD =>
+    let inE' := OptFlatPlanKit.insertTupEnv inD inE
+      (CondThreadOpt.freshPVals bs (Tup.levels bs outD) outD)
+    let (n, mkK, tf', inD2, inE2, outD2) :=
+      peelCrossSpine rs facts k (inD + bs.length) inE' (outD + bs.length)
+    let wrapOne (ke : Lean.Expr) :=
+      mkApp6 (Lean.mkConst ``LeanQbe.T.TFlat.call) (listTyToExpr rs) (Lean.toExpr f)
+        (listTyToExpr as) (listTyToExpr bs) (tupArgKToExpr as args) ke
+    (n + 1, fun ke => wrapOne (mkK ke), tf', inD2, inE2, outD2)
+  | tf, inD, inE, outD => (0, id, tf, inD, inE, outD)
+
+private partial def evalBuildCrossTree (rs : List Ty) (nl : Nat)
+    (facts : List CondThreadOpt.BoolFact) (tf : TFlat rs) (inD : Nat)
+    (inE : Trie ((t : Ty) × CondThreadOpt.PVal K t)) (outD : Nat)
+    (env : List (Option (CondThreadOpt.OracleBlk rs))) :
+    CondThreadOpt.CrossPlan × EvalBuildCrossTree :=
+  if tflatSize tf < crossSplitThreshold || !CondThreadOpt.tflatHasGroup tf then
+    let p := CondThreadOpt.buildCrossPlan nl facts tf inD inE outD env
+    (p, .leaf (tflatToExpr rs tf) (crossPlanToExpr p))
+  else
+    let (n, wrapSpine, tf', inD', inE', outD') := peelCrossSpine rs facts tf inD inE outD
+    if tflatSize tf' < crossSplitThreshold then
+      let p := CondThreadOpt.buildCrossPlan nl facts tf inD inE outD env
+      (p, .leaf (tflatToExpr rs tf) (crossPlanToExpr p))
+    else
+      let inE'Lit? := if n > 0 then some (pvalTrieToExpr inE') else none
+      match tf' with
+      | .jnz c t e =>
+        let (ft, fe) := evalCrossJnzFacts facts inD' inE' c
+        let (pt, tTree) := evalBuildCrossTree rs nl ft t inD' inE' outD' env
+        let (pe, eTree) := evalBuildCrossTree rs nl fe e inD' inE' outD' env
+        let p := evalWrapCrossNode1 n (.node2 pt pe)
+        (p, .jnz n wrapSpine inD' inE'Lit? outD' (argKToExpr .bool c)
+          (boolFactListToExpr ft) (boolFactListToExpr fe) tTree eTree)
+      | .group (sig := sig) bs k =>
+        let (blkFacts, blkInl) := evalCrossGroupHdr nl facts inD' inE' outD' bs k
+        let newCtxs := evalBuildOracleCtxsFromInl inD' inE' blkInl bs
+        let env' := newCtxs.reverse ++ env
+        let nl' := nl + sig.length
+        let rec goBs : {s : List (List Ty)} → List (List CondThreadOpt.BoolFact) →
+            TBlocks rs s → CondThreadOpt.CrossPlanB × List EvalCrossBlkItem
+          | _, _, .nil => (.nil, [])
+          | ts :: sig', bfs, .cons b bs' =>
+            let fs := bfs.headD []
+            let inEB := OptFlatPlanKit.insertTupEnv inD' inE'
+              (CondThreadOpt.freshPVals ts (Tup.levels ts outD') outD')
+            let (pb, bTree) := evalBuildCrossTree rs nl' fs b
+              (inD' + ts.length) inEB (outD' + ts.length) env'
+            let (pbs, items) := goBs bfs.tail bs'
+            let item : EvalCrossBlkItem := {
+              tsLit := listTyToExpr ts, tsLen := ts.length,
+              tailSigLit := listListTyToExpr sig', fsLit := boolFactListToExpr fs,
+              inELit := pvalTrieToExpr inEB, bTree
+            }
+            (.cons pb pbs, item :: items)
+        let (pbs, items) := goBs blkFacts bs
+        let (pk, kTree) := evalBuildCrossTree rs nl' facts k inD' inE' outD' env'
+        let p := evalWrapCrossNode1 n (.group blkFacts blkInl pbs pk)
+        let listBfTy :=
+          mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact)
+        let bfsLit := mkExprList .zero listBfTy (items.map (·.fsLit))
+        let inlsLit := mkExprList .zero (Lean.mkConst ``Bool) (blkInl.map Lean.toExpr)
+        (p, .group n wrapSpine inD' inE'Lit? outD' sig.length (listListTyToExpr sig)
+          bfsLit inlsLit items.toArray kTree)
+      | _ =>
+        let p := CondThreadOpt.buildCrossPlan nl facts tf inD inE outD env
+        (p, .leaf (tflatToExpr rs tf) (crossPlanToExpr p))
+
+private def evalValidateCrossPlan (as : List Ty) {rs : List Ty}
+    (plan : CondThreadOpt.CrossPlan) (tf : TFlat rs) : Bool :=
+  CondThreadOpt.validateCrossPlanFlat as.length
+    (OptFlatPlanKit.initEnv (fun {t} _ next => CondThreadOpt.PVal.fresh t (some ()) next) as)
+    0 .empty .empty as.length [] plan tf
+
+private def evalPruneCrossPlan (as : List Ty) {rs : List Ty}
+    (plan : CondThreadOpt.CrossPlan) (tf : TFlat rs) : CondThreadOpt.CrossPlan :=
+  let inE :=
+    OptFlatPlanKit.initEnv (fun {t} _ next => CondThreadOpt.PVal.fresh t (some ()) next) as
+  let bad :=
+    CondThreadOpt.collectBadJumps as.length inE 0 .empty .empty .empty as.length [] plan tf .empty
+  CondThreadOpt.applyPrunes 0 bad plan
+
+private def evalRewriteCrossPlan (as : List Ty) {rs : List Ty}
+    (plan : CondThreadOpt.CrossPlan) (tf : TFlat rs) : TFlat rs :=
+  OptFlatPathCond.rewriteCrossPlanFlat as.length
+    (OptFlatPlanKit.initEnv (fun {t} x next => CondThreadOpt.PVal.fresh t (some x) next) as)
+    0 .empty .empty as.length 0 [] plan tf
+
+private def evalCrossOnce (as rs : List Ty) (tf : TFlat rs) :
+    TFlat rs × EvalCrossOnceExpr := Id.run do
+  let inE0 := evalInitPValEnv as
+  let (p0, buildTree) := evalBuildCrossTree rs 0 [] tf as.length inE0 as.length []
+  let mut cur := p0
+  let mut pruneLits : Array Lean.Expr := #[]
+  let mut valid := false
+  for _ in [:12] do
+    if evalValidateCrossPlan as cur tf then
+      valid := true
+      break
+    cur := evalPruneCrossPlan as cur tf
+    pruneLits := pruneLits.push (crossPlanToExpr cur)
+  if !valid then
+    valid := evalValidateCrossPlan as cur tf
+  let inE0Lit := match buildTree with
+    | .leaf .. => Lean.mkConst ``Bool.false
+    | _ => pvalTrieToExpr inE0
+  if valid then
+    let out := evalRewriteCrossPlan as cur tf
+    let info : EvalCrossOnceExpr := {
+      asLen := as.length, inE0Lit, buildTree
+      p0Lit := crossPlanToExpr p0
+      pruneLits := pruneLits
+      finalValid := true
+      outLit? := some (tflatToExpr rs out)
+    }
+    return (out, info)
+  else
+    let info : EvalCrossOnceExpr := {
+      asLen := as.length, inE0Lit, buildTree
+      p0Lit := crossPlanToExpr p0
+      pruneLits := pruneLits
+      finalValid := false
+      outLit? := none
+    }
+    return (tf, info)
+
+private def evalPathCondStage (plans? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    (as rs : List Ty) (tf : TFlat rs) : TFlat rs × EvalPathCondExpr :=
+  if !CondThreadOpt.tflatHasGroup tf then
+    let out := OptFlatPathCond.pathCondCoreFlat as tf
+    (out, .leaf (tflatToExpr rs out))
+  else
+    match plans? with
+    | none =>
+      let (mid, s1) := evalCrossOnce as rs tf
+      let (out, s2) := evalCrossOnce as rs mid
+      (out, .groupAuto s1 s2)
+    | some (p1, p2) =>
+      let v1 := evalValidateCrossPlan as p1 tf
+      let mid := if v1 then evalRewriteCrossPlan as p1 tf else tf
+      let midLit? := if v1 then some (tflatToExpr rs mid) else none
+      let v2 := evalValidateCrossPlan as p2 mid
+      let out := if v2 then evalRewriteCrossPlan as p2 mid else mid
+      let outLit? := if v2 then some (tflatToExpr rs out) else none
+      (out, .groupPlans v1 midLit? v2 outLit?)
+
 /-- Evaluate a single `TFlatFn` with oracle hint `h` across all `earlyOptFlat` and `midStageFlat`
 pass boundaries, returning `EvalStagedPassData` for staged kernel verification. -/
 def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
@@ -60,14 +452,14 @@ def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     Except String EvalStagedPassData := do
   if !f.wfCheck then throw s!"{f.name}: flat wfCheck failed"
-  let e0 := OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as
-    (OptFlatValue.gvnFlat f.as (OptFlatValue.copyFlat f.as
-      (OptFlatValue.canonFlat f.as (OptFlatValue.foldFlat f.as f.body)))))
-  let e1a := if hasAnyGroup e0 then OptFlatCfg.ifOptFlat false f.as e0 else e0
-  let e1b := peelFastWithFlat 24 40 f.as (simplifyGroupFastFlat f.as e1a)
-  let e1c := if hasAnyGroup e1b then TFlat.zeroPeelWith { peelBudget := 24 } e1b else e1b
-  let e1 := dcePFlatCfg OptConfig.o2 f.as
-    (OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as e1c))
+  let e0a := OptFlatValue.gvnFlat f.as (OptFlatValue.copyFlat f.as
+    (OptFlatValue.canonFlat f.as (OptFlatValue.foldFlat f.as f.body)))
+  let e0 := OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as e0a)
+  let e1a0 := if hasAnyGroup e0 then OptFlatCfg.ifOptFlat false f.as e0 else e0
+  let e1a := peelFastWithFlat 24 40 f.as (simplifyGroupFastFlat f.as e1a0)
+  let e1c := if hasAnyGroup e1a then TFlat.zeroPeelWith { peelBudget := 24 } e1a else e1a
+  let e1b := OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as e1c)
+  let e1 := dcePFlatCfg OptConfig.o2 f.as e1b
   let ef : TFlatFn := ⟨f.name, f.as, f.rs, e1⟩
   if !ef.supportsSource lt then throw s!"{f.name}: unsupported source op for target"
   let as' := lt.legalSig ef.as
@@ -75,65 +467,71 @@ def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   let m0 := legalFlat lt (as := ef.as) ef.body
   let m1 := OptFlatValue.copyFlat as' (OptFlatMem.divConstFlat as'
     (OptFlatValue.canonFlat as' (OptFlatValue.foldFlat as' m0)))
-  let m2a := OptFlatMem.memLoadFlat as' m1
+  let m2a := OptFlatLoadGather.loadGatherFlat as' (OptFlatMem.memLoadFlat as' m1)
   let m2b := OptFlatValue.gvnFlat as' m2a
   let m2 := OptFlatValue.foldFlat as' (OptFlatMem.assumeBitsFlat as' m2b)
-  let m3a := OptFlatValue.foldFlat as' (OptFlatCfg.deadLoadElimFlat as' (assumeElimFlat
-    (simplifyGroupFastFlat as' (OptFlatCfg.ifOptFlat true as' m2))))
+  let m3a0 := simplifyGroupFastFlat as' (OptFlatCfg.ifOptFlat true as' m2)
+  let m3a := OptFlatValue.foldFlat as' (OptFlatCfg.deadLoadElimFlat as' (assumeElimFlat m3a0))
   let m3c :=
     if hasAnyGroup m3a then TFlat.copyWidenWith { useVec16 := lt.keepsPacked v4i32 } m3a else m3a
   let m3b := addrRangeOptFlatWith lt.foldAddrDisp as' m3c
   let m3 := OptFlatValue.gvnFlat as' m3b
-  let m4a := dcePFlatCfg OptConfig.o2 as' (if hasAnyGroup m3 then licmFlat as' m3 else m3)
+  let m4a0 := if hasAnyGroup m3 then licmFlat as' m3 else m3
+  let m4a := dcePFlatCfg OptConfig.o2 as' m4a0
   let m4 := if 0 < tflatLoops m4a then loopRotateFlat as' m4a else m4a
   let cp? := if h.crossData.isEmpty then none else CondThreadOpt.decodeCrossPlans h.crossData
   let p12? := cp?.map fun x => (x.1, x.2.1)
   let p34? := cp?.bind fun x => x.2.2
-  let m5a := OptFlatPathCond.pathCondOptFlatWith p12? as' m4
-  let m5b := condThreadPassFlat as' m5a
+  let (m5a, pc5a) := evalPathCondStage p12? as' rs' m4
+  let (ct1, ch1) := OptFlatBranch.condThreadPassOnceFlat as' false m5a
+  let (ct5bMidLit?, m5b) :=
+    if ch1 then (some (tflatToExpr rs' ct1), (OptFlatBranch.condThreadPassOnceFlat as' true ct1).1)
+    else (none, ct1)
   let m5c0 := dcePFlatCfg OptConfig.o2 as' (OptFlatValue.foldFlat as' m5b)
   let m5c := if hasAnyGroup m5c0 then tailDupFlat as' m5c0 {} else m5c0
   let doCleanPath := tflatLoops m5c > 0 && tflatSize m5c ≥ 400
-  let m5d := if doCleanPath then
-    OptFlatValue.foldFlat as' (OptFlatLoop.licmPureFlat as'
-      (OptFlatMem.memLoadFlat as' (OptFlatValue.gvnFlat as' m5c)))
-    else m5c
-  let m5e := if doCleanPath then OptFlatPathCond.pathCondOptFlatWith p34? as' m5d else m5d
-  let m5 :=
+  let (cleanTail?, m5f) :=
     if doCleanPath then
-      mergeRetsFlat (OptFlatCfg.dcePWithFlat true false OptConfig.o2.dcePRounds as'
-        (OptFlatValue.foldFlat as' m5e))
+      let m5d0 := OptFlatMem.memLoadFlat as' (OptFlatValue.gvnFlat as' m5c)
+      let m5d := OptFlatValue.foldFlat as' (OptFlatLoop.licmPureFlat as' m5d0)
+      let (m5e, pc5e) := evalPathCondStage p34? as' rs' m5d
+      let m5f := OptFlatCfg.dcePWithFlat true false OptConfig.o2.dcePRounds as'
+        (OptFlatValue.foldFlat as' m5e)
+      (some (tflatToExpr rs' m5d0, tflatToExpr rs' m5d, pc5e), m5f)
     else
-      mergeRetsFlat (lateTailCleanFlatWith p34? as' m5c)
+      (none, lateTailCleanFlatWith p34? as' m5c)
+  let m5 := mergeRetsFlat m5f
   let mf : TFlatFn := ⟨ef.name, as', rs', m5⟩
   let ext := TFlat.ext mf.body
-  let code ← match Rega.lowerFlatFn I h ext mf with
-    | .ok c => .ok (I.postPair c)
+  let rawCode ← match Rega.lowerFlatFn I h ext mf with
+    | .ok c => .ok c
     | .error e => .error s!"{f.name}: {e}"
+  let code := I.postPair rawCode
   let bnd ← evalOneFnBoundCheck I raBytes exits nX maxBound ext0 f.name h ext
   let tflatTyE := mkApp (Lean.mkConst ``LeanQbe.T.TFlat) (listTyToExpr f.rs)
   let tflatTyMidE := mkApp (Lean.mkConst ``LeanQbe.T.TFlat) (listTyToExpr rs')
-  let mkM (lbl : String) (v : TFlat rs') : String × Lean.Expr :=
-    (lbl, tflatToExpr rs' v)
-  let mLits :=
-    let base := #[
-      mkM "m0" m0, mkM "m1" m1, mkM "m2a" m2a, mkM "m2b" m2b, mkM "m2" m2,
-      mkM "m3a" m3a, mkM "m3b" m3b, mkM "m3" m3, mkM "m4a" m4a, mkM "m4" m4,
-      mkM "m5a" m5a, mkM "m5b" m5b
-    ]
-    if doCleanPath then
-      base ++ #[mkM "m5c" m5c, mkM "m5d" m5d, mkM "m5e" m5e, mkM "m5" m5]
-    else
-      base ++ #[mkM "m5" m5]
   let extCtorLit := mkApp2 (Lean.mkConst ``LeanQbe.T.Rega.Ext.mk)
     (listSigToExpr ext.callees) (listSymToExpr ext.exits)
   let hintsListE := Lean.toExpr [h]
   if !hintsListE.isAppOfArity ``List.cons 3 then
     throw "evalStagedFnPass: expected singleton hints list literal"
   return {
-    e0Lit := tflatToExpr f.rs e0, e1Lit := tflatToExpr f.rs e1,
-    tflatTyE, tflatTyMidE, mLits, extCtorLit,
-    hintLit := hintsListE.getArg! 1, codeLit := Lean.toExpr code,
+    e0aLit := tflatToExpr f.rs e0a, e0Lit := tflatToExpr f.rs e0,
+    e1aLit := tflatToExpr f.rs e1a, e1bLit := tflatToExpr f.rs e1b,
+    e1Lit := tflatToExpr f.rs e1,
+    tflatTyE, tflatTyMidE,
+    m0Lit := tflatToExpr rs' m0, m1Lit := tflatToExpr rs' m1,
+    m2aLit := tflatToExpr rs' m2a, m2bLit := tflatToExpr rs' m2b,
+    m2Lit := tflatToExpr rs' m2, m3a0Lit := tflatToExpr rs' m3a0,
+    m3aLit := tflatToExpr rs' m3a, m3cLit := tflatToExpr rs' m3c,
+    m3bLit := tflatToExpr rs' m3b, m3Lit := tflatToExpr rs' m3,
+    m4a0Lit := tflatToExpr rs' m4a0, m4aLit := tflatToExpr rs' m4a,
+    m4Lit := tflatToExpr rs' m4, pc5a, ct5bMidLit?,
+    m5bLit := tflatToExpr rs' m5b, m5c0Lit := tflatToExpr rs' m5c0,
+    m5cLit := tflatToExpr rs' m5c, cleanTail?,
+    m5fLit := tflatToExpr rs' m5f, m5Lit := tflatToExpr rs' m5,
+    extCtorLit, hintLit := hintsListE.getArg! 1,
+    rawCodeLit := Lean.toExpr rawCode, codeLit := Lean.toExpr code,
     crossPlans? := cp?, bndNat := bnd, sig := mf.sig
   }
 
@@ -197,7 +595,10 @@ private def appF (fn : Name) (asArg rsArg x : Lean.Expr) : Lean.Expr :=
 private def emitEarlyThms (auxNs : Name) (f0C : Lean.Expr) (sd : EvalStagedPassData) :
     CoreM (Lean.Expr × Name) := do
   let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
+  let e0aNm ← addPrivDef (auxNs ++ `s_e0a) sd.tflatTyE sd.e0aLit
   let e0Nm ← addPrivDef (auxNs ++ `s_e0) sd.tflatTyE sd.e0Lit
+  let e1aNm ← addPrivDef (auxNs ++ `s_e1a) sd.tflatTyE sd.e1aLit
+  let e1bNm ← addPrivDef (auxNs ++ `s_e1b) sd.tflatTyE sd.e1bLit
   let e1Nm ← addPrivDef (auxNs ++ `s_e1) sd.tflatTyE sd.e1Lit
   let fAsE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.as) f0C
   let fRsE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.rs) f0C
@@ -206,83 +607,451 @@ private def emitEarlyThms (auxNs : Name) (f0C : Lean.Expr) (sd : EvalStagedPassD
     (mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.name) f0C) fAsE fRsE (Lean.mkConst e1Nm)
   let efNm ← addPrivDef (auxNs ++ `s_ef) flatTy efVal
   let efC := Lean.mkConst efNm
-  let e0Lhs := appF ``LeanQbe.T.OptFlatValue.foldFlat fAsE fRsE
+  let e0aLhs := appF ``LeanQbe.T.OptFlatValue.gvnFlat fAsE fRsE
     (appF ``LeanQbe.T.OptFlatValue.copyFlat fAsE fRsE
-      (appF ``LeanQbe.T.OptFlatValue.gvnFlat fAsE fRsE
-        (appF ``LeanQbe.T.OptFlatValue.copyFlat fAsE fRsE
-          (appF ``LeanQbe.T.OptFlatValue.canonFlat fAsE fRsE
-            (appF ``LeanQbe.T.OptFlatValue.foldFlat fAsE fRsE fBodyE)))))
-  let hE0 ← addPrivEq (auxNs ++ `h_e0) sd.tflatTyE e0Lhs (Lean.mkConst e0Nm)
-  let e1Lhs := appF `LeanQbe.T.stagedEarlyTail fAsE fRsE (Lean.mkConst e0Nm)
-  let hE1 ← addPrivEq (auxNs ++ `h_e1) sd.tflatTyE e1Lhs (Lean.mkConst e1Nm)
+      (appF ``LeanQbe.T.OptFlatValue.canonFlat fAsE fRsE
+        (appF ``LeanQbe.T.OptFlatValue.foldFlat fAsE fRsE fBodyE)))
+  let hE0a ← addPrivEq (auxNs ++ `h_e0a) sd.tflatTyE e0aLhs (Lean.mkConst e0aNm)
+  let e0StepLhs := appF ``LeanQbe.T.OptFlatValue.foldFlat fAsE fRsE
+    (appF ``LeanQbe.T.OptFlatValue.copyFlat fAsE fRsE (Lean.mkConst e0aNm))
+  let hE0Step ← addPrivEq (auxNs ++ `h_e0s) sd.tflatTyE e0StepLhs (Lean.mkConst e0Nm)
+  let hE0Pf := mkAppN (Lean.mkConst `LeanQbe.T.earlyCore_eq_staged)
+    #[fAsE, fRsE, fBodyE, Lean.mkConst e0aNm, Lean.mkConst e0Nm,
+      Lean.mkConst hE0a, Lean.mkConst hE0Step]
+  let hE1a ← addPrivEq (auxNs ++ `h_e1a) sd.tflatTyE
+    (appF `LeanQbe.T.stagedEarlyMid fAsE fRsE (Lean.mkConst e0Nm)) (Lean.mkConst e1aNm)
+  let hE1b ← addPrivEq (auxNs ++ `h_e1b) sd.tflatTyE
+    (appF `LeanQbe.T.stagedEarlyZp fAsE fRsE (Lean.mkConst e1aNm)) (Lean.mkConst e1bNm)
+  let hE1s ← addPrivEq (auxNs ++ `h_e1s) sd.tflatTyE
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.dcePFlatCfg) (Lean.mkConst ``LeanQbe.T.OptConfig.o2)
+      fAsE fRsE (Lean.mkConst e1bNm)) (Lean.mkConst e1Nm)
+  let hE1Pf := mkAppN (Lean.mkConst `LeanQbe.T.stagedEarlyTail_eq)
+    #[fAsE, fRsE, Lean.mkConst e0Nm, Lean.mkConst e1aNm, Lean.mkConst e1bNm, Lean.mkConst e1Nm,
+      Lean.mkConst hE1a, Lean.mkConst hE1b, Lean.mkConst hE1s]
   let pf := mkAppN (Lean.mkConst `LeanQbe.T.earlyOptFlat_eq)
-    #[f0C, Lean.mkConst e0Nm, Lean.mkConst e1Nm, Lean.mkConst hE0, Lean.mkConst hE1]
+    #[f0C, Lean.mkConst e0Nm, Lean.mkConst e1Nm, hE0Pf, hE1Pf]
   let ty := mkApp3 (Lean.mkConst ``Eq [.succ .zero]) flatTy
     (mkApp (Lean.mkConst ``LeanQbe.T.earlyOptFlat) f0C) efC
   let hEfNm ← addPrivThm (auxNs ++ `h_ef) ty pf
   return (efC, hEfNm)
 
-private def symBitsToExpr (w : Nat) : CondThreadOpt.SymBits w → Lean.Expr
-  | .fkey k =>
-    mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.SymBits.fkey) (mkNatLit w)
-      (argKToExpr (.bits w) k)
-  | .ext kind m w' _ src =>
-    let kindE := match kind with
-      | .zext => Lean.mkConst ``LeanQbe.T.CondThreadOpt.ExtKind.zext
-      | .sext => Lean.mkConst ``LeanQbe.T.CondThreadOpt.ExtKind.sext
-    let hleE := mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (mkNatLit m) (mkNatLit w')
-      (mkApp2 (Lean.mkConst ``Eq.refl [.one]) (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true))
-    mkApp5 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.SymBits.ext) kindE
-      (mkNatLit m) (mkNatLit w') hleE (argKToExpr (.bits m) src)
+private inductive EmittedCrossTfTree where
+  | leaf (tfC pLit : Lean.Expr)
+  | jnz (tfC tfCoreE : Lean.Expr) (nSpine inD' : Nat) (inE'Lit? : Option Lean.Expr) (outD' : Nat)
+      (cLit ftLit feLit : Lean.Expr) (tSub eSub : EmittedCrossTfTree)
+  | group (tfC tfCoreE bsC : Lean.Expr) (nSpine inD' : Nat) (inE'Lit? : Option Lean.Expr)
+      (outD' sigLen : Nat) (sigLit bfsLit inlsLit : Lean.Expr)
+      (blks : Array (EvalCrossBlkItem × EmittedCrossTfTree)) (kSub : EmittedCrossTfTree)
+  deriving Inhabited
 
-private def boolFactToExpr : CondThreadOpt.BoolFact → Lean.Expr
-  | .varEq id b =>
-    mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact.varEq) (mkNatLit id) (Lean.toExpr b)
-  | .cmpBits o w l r =>
-    mkApp4 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact.cmpBits)
-      (cmpOpToExpr o) (mkNatLit w) (symBitsToExpr w l) (symBitsToExpr w r)
-  | .cmpBool o l r =>
-    mkApp3 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact.cmpBool)
-      (cmpOpToExpr o) (argKToExpr .bool l) (argKToExpr .bool r)
+private partial def emitBuildCrossTf (subNs : Name) (lRsE tflatTyMidE : Lean.Expr)
+    (rootTfC? : Option Lean.Expr) : EvalBuildCrossTree → CoreM EmittedCrossTfTree
+  | .leaf tfLit pLit => do
+    let tfC ← match rootTfC? with
+      | some c => pure c
+      | none => Lean.mkConst <$> addPrivDef (subNs ++ `s_tf) tflatTyMidE tfLit
+    return .leaf tfC pLit
+  | .jnz n wrap inD' inE'Lit? outD' cLit ftLit feLit tTree eTree => do
+    let tSub ← emitBuildCrossTf (subNs ++ `t) lRsE tflatTyMidE none tTree
+    let eSub ← emitBuildCrossTf (subNs ++ `e) lRsE tflatTyMidE none eTree
+    let tTfC := match tSub with | .leaf c _ | .jnz c .. | .group c .. => c
+    let eTfC := match eSub with | .leaf c _ | .jnz c .. | .group c .. => c
+    let tfCoreE := mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.jnz) lRsE cLit tTfC eTfC
+    let tfC ← Lean.mkConst <$> addPrivDef (subNs ++ `s_tf) tflatTyMidE (wrap tfCoreE)
+    return .jnz tfC tfCoreE n inD' inE'Lit? outD' cLit ftLit feLit tSub eSub
+  | .group n wrap inD' inE'Lit? outD' sigLen sigLit bfsLit inlsLit blks kTree => do
+    let mut blkSubs : Array (EvalCrossBlkItem × EmittedCrossTfTree) := #[]
+    for i in [:blks.size] do
+      let item := blks[i]!
+      let bSub ← emitBuildCrossTf (subNs ++ Name.mkSimple s!"b{i}") lRsE tflatTyMidE none item.bTree
+      blkSubs := blkSubs.push (item, bSub)
+    let kSub ← emitBuildCrossTf (subNs ++ `k) lRsE tflatTyMidE none kTree
+    let kTfC := match kSub with | .leaf c _ | .jnz c .. | .group c .. => c
+    let mut bsValE := mkApp (Lean.mkConst ``LeanQbe.T.TBlocks.nil) lRsE
+    for revIdx in [:blkSubs.size] do
+      let (item, bSub) := blkSubs[blkSubs.size - 1 - revIdx]!
+      let bTfC := match bSub with | .leaf c _ | .jnz c .. | .group c .. => c
+      bsValE := mkApp5 (Lean.mkConst ``LeanQbe.T.TBlocks.cons) lRsE
+        item.tsLit item.tailSigLit bTfC bsValE
+    let bsTy := mkApp2 (Lean.mkConst ``LeanQbe.T.TBlocks) lRsE sigLit
+    let bsC ← Lean.mkConst <$> addPrivDef (subNs ++ `s_bs) bsTy bsValE
+    let tfCoreE := mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.group) lRsE sigLit bsC kTfC
+    let tfC ← Lean.mkConst <$> addPrivDef (subNs ++ `s_tf) tflatTyMidE (wrap tfCoreE)
+    return .group tfC tfCoreE bsC n inD' inE'Lit? outD' sigLen sigLit bfsLit inlsLit blkSubs kSub
 
-mutual
-private def crossPlanToExpr : CondThreadOpt.CrossPlan → Lean.Expr
-  | .leaf => Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.leaf
-  | .node1 k => mkApp (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.node1) (crossPlanToExpr k)
-  | .node2 t e =>
-    mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.node2)
-      (crossPlanToExpr t) (crossPlanToExpr e)
-  | .jump tryInl =>
-    mkApp (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.jump) (Lean.toExpr tryInl)
-  | .group bfs inls bs k =>
-    let bfTy := Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact
-    let listBfTy := mkApp (Lean.mkConst ``List [.zero]) bfTy
-    let bfsE := mkExprList .zero listBfTy
-      (bfs.map fun fs => mkExprList .zero bfTy (fs.map boolFactToExpr))
-    let inlsE := mkExprList .zero (Lean.mkConst ``Bool) (inls.map Lean.toExpr)
-    mkApp4 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.group)
-      bfsE inlsE (crossPlanBToExpr bs) (crossPlanToExpr k)
+private def emitCrossSpineWrap (subNs : Name) (lRsE tflatTyMidE : Lean.Expr)
+    (nl : Nat) (factsE tfC tfCoreE : Lean.Expr) (nSpine inD inD' : Nat)
+    (inEC inE'C : Lean.Expr) (outD outD' : Nat) (envC pCoreC : Lean.Expr)
+    (corePf : Lean.Expr) : CoreM (Lean.Expr × Name) := do
+  let crossPlanTy := Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan
+  let bpTy (tfE : Lean.Expr) (d : Nat) (ieE : Lean.Expr) (od : Nat) (rhs : Lean.Expr) :=
+    mkApp3 (Lean.mkConst ``Eq [.one]) crossPlanTy
+      (mkAppN (Lean.mkConst ``LeanQbe.T.CondThreadOpt.buildCrossPlan)
+        #[lRsE, mkNatLit nl, factsE, tfE, mkNatLit d, ieE, mkNatLit od, envC]) rhs
+  if nSpine == 0 then
+    let hNm ← addPrivThm (subNs ++ `h_bp) (bpTy tfC inD inEC outD pCoreC) corePf
+    return (pCoreC, hNm)
+  else
+    let hCoreNm ← addPrivThm (subNs ++ `h_core) (bpTy tfCoreE inD' inE'C outD' pCoreC) corePf
+    let natTy := Lean.mkConst ``Nat
+    let cdTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) pvalTrieTyE natTy
+    let bcdTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) natTy cdTy
+    let abcdTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) tflatTyMidE bcdTy
+    let optAbcdTy := mkApp (Lean.mkConst ``Option [.zero]) abcdTy
+    let cdVal := mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) pvalTrieTyE natTy
+      inE'C (mkNatLit outD')
+    let bcdVal := mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) natTy cdTy (mkNatLit inD') cdVal
+    let abcdVal := mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) tflatTyMidE bcdTy tfCoreE bcdVal
+    let stepRhs := mkApp2 (Lean.mkConst ``Option.some [.zero]) abcdTy abcdVal
+    let stepLhs := mkAppN (Lean.mkConst `LeanQbe.T.stepCrossSpine)
+      #[lRsE, factsE, mkNatLit nSpine, tfC, mkNatLit inD, inEC, mkNatLit outD]
+    let hStepNm ← addPrivEq (subNs ++ `h_sp) optAbcdTy stepLhs stepRhs
+    let pNodeC ← Lean.mkConst <$> addPrivDef (subNs ++ `s_p) crossPlanTy
+      (wrapNode1Expr nSpine pCoreC)
+    let spinePf := mkAppN (Lean.mkConst `LeanQbe.T.buildCrossPlan_of_stepCrossSpine)
+      #[lRsE, mkNatLit nl, factsE, envC, mkNatLit nSpine, tfC, tfCoreE,
+        mkNatLit inD, mkNatLit inD', inEC, inE'C, mkNatLit outD, mkNatLit outD',
+        pCoreC, Lean.mkConst hStepNm, Lean.mkConst hCoreNm]
+    let hNm ← addPrivThm (subNs ++ `h_bp) (bpTy tfC inD inEC outD pNodeC) spinePf
+    return (pNodeC, hNm)
 
-private def crossPlanBToExpr : CondThreadOpt.CrossPlanB → Lean.Expr
-  | .nil => Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlanB.nil
-  | .cons b bs =>
-    mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlanB.cons)
-      (crossPlanToExpr b) (crossPlanBToExpr bs)
-end
+private partial def emitBuildCrossPf (subNs : Name) (lRsE tflatTyMidE : Lean.Expr)
+    (nl : Nat) (factsE : Lean.Expr) (inD : Nat) (inEC : Lean.Expr)
+    (outD : Nat) (envC : Lean.Expr) : EmittedCrossTfTree → CoreM (Lean.Expr × Name)
+  | .leaf tfC pLit => do
+    let crossPlanTy := Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan
+    let pC ← Lean.mkConst <$> addPrivDef (subNs ++ `s_p) crossPlanTy pLit
+    let lhs := mkAppN (Lean.mkConst ``LeanQbe.T.CondThreadOpt.buildCrossPlan)
+      #[lRsE, mkNatLit nl, factsE, tfC, mkNatLit inD, inEC, mkNatLit outD, envC]
+    let hNm ← addPrivEq (subNs ++ `h_bp) crossPlanTy lhs pC
+    return (pC, hNm)
+  | .jnz tfC tfCoreE nSpine inD' inE'Lit? outD' cLit ftLit feLit tSub eSub => do
+    let inE'C ← match inE'Lit? with
+      | none => pure inEC
+      | some lit => Lean.mkConst <$> addPrivDef (subNs ++ `s_ine) pvalTrieTyE lit
+    let tTfC := match tSub with | .leaf c _ | .jnz c .. | .group c .. => c
+    let eTfC := match eSub with | .leaf c _ | .jnz c .. | .group c .. => c
+    let bfListTy :=
+      mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact)
+    let jfProdTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) bfListTy bfListTy
+    let jfRhs := mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) bfListTy bfListTy ftLit feLit
+    let hJfNm ← addPrivEq (subNs ++ `h_jf) jfProdTy
+      (mkApp4 (Lean.mkConst `LeanQbe.T.stagedCrossJnzFacts) factsE (mkNatLit inD') inE'C cLit)
+      jfRhs
+    let (ptC, hTNm) ← emitBuildCrossPf (subNs ++ `t) lRsE tflatTyMidE nl ftLit
+      inD' inE'C outD' envC tSub
+    let (peC, hENm) ← emitBuildCrossPf (subNs ++ `e) lRsE tflatTyMidE nl feLit
+      inD' inE'C outD' envC eSub
+    let crossPlanTy := Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan
+    let pCoreC ← Lean.mkConst <$> addPrivDef (subNs ++ `s_pc) crossPlanTy
+      (mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.node2) ptC peC)
+    let corePf := mkAppN (Lean.mkConst `LeanQbe.T.buildCrossPlan_jnz_eq)
+      #[lRsE, mkNatLit nl, factsE, ftLit, feLit, cLit, tTfC, eTfC,
+        mkNatLit inD', inE'C, mkNatLit outD', envC, ptC, peC,
+        Lean.mkConst hJfNm, Lean.mkConst hTNm, Lean.mkConst hENm]
+    emitCrossSpineWrap subNs lRsE tflatTyMidE nl factsE tfC tfCoreE nSpine inD inD'
+      inEC inE'C outD outD' envC pCoreC corePf
+  | .group tfC tfCoreE bsC nSpine inD' inE'Lit? outD' sigLen sigLit bfsLit inlsLit
+      blkSubs kSub => do
+    let inE'C ← match inE'Lit? with
+      | none => pure inEC
+      | some lit => Lean.mkConst <$> addPrivDef (subNs ++ `s_ine) pvalTrieTyE lit
+    let kTfC := match kSub with | .leaf c _ | .jnz c .. | .group c .. => c
+    let bfListTy :=
+      mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact)
+    let bfsTy := mkApp (Lean.mkConst ``List [.zero]) bfListTy
+    let inlsTy := mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``Bool)
+    let hdrProdTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) bfsTy inlsTy
+    let hdrRhs := mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) bfsTy inlsTy bfsLit inlsLit
+    let hdrLhs := mkAppN (Lean.mkConst `LeanQbe.T.stagedCrossGroupHdr)
+      #[lRsE, mkNatLit nl, factsE, mkNatLit inD', inE'C, mkNatLit outD', sigLit, bsC, kTfC]
+    let hHdrNm ← addPrivEq (subNs ++ `h_hdr) hdrProdTy hdrLhs hdrRhs
+    let optOracleTy := mkApp (Lean.mkConst ``Option [.zero])
+      (mkApp (Lean.mkConst ``LeanQbe.T.CondThreadOpt.OracleBlk) lRsE)
+    let envListTy := mkApp (Lean.mkConst ``List [.zero]) optOracleTy
+    let ctxsE := mkAppN (Lean.mkConst `LeanQbe.T.buildOracleCtxsFromInl)
+      #[lRsE, mkNatLit inD', inE'C, inlsLit, sigLit, bsC]
+    let env'Val := mkApp3 (Lean.mkConst ``List.append [.zero]) optOracleTy
+      (mkApp2 (Lean.mkConst ``List.reverse [.zero]) optOracleTy ctxsE) envC
+    let env'C ← Lean.mkConst <$> addPrivDef (subNs ++ `s_env) envListTy env'Val
+    let nl' := nl + sigLen
+    let mut bResults : Array (Lean.Expr × Lean.Expr × Lean.Expr × Name × Name) := #[]
+    for i in [:blkSubs.size] do
+      let (item, bSub) := blkSubs[i]!
+      let bNs := subNs ++ Name.mkSimple s!"b{i}"
+      let inEB_C ← Lean.mkConst <$> addPrivDef (bNs ++ `s_bine) pvalTrieTyE item.inELit
+      let hInEB_Nm ← addPrivEq (bNs ++ `h_bine) pvalTrieTyE
+        (mkApp4 (Lean.mkConst `LeanQbe.T.stagedStepPValBlkEnv)
+          (mkNatLit inD') inE'C item.tsLit (mkNatLit outD')) inEB_C
+      let (pbC, hbNm) ← emitBuildCrossPf bNs lRsE tflatTyMidE nl' item.fsLit
+        (inD' + item.tsLen) inEB_C (outD' + item.tsLen) env'C bSub
+      let bTfC := match bSub with | .leaf c _ | .jnz c .. | .group c .. => c
+      bResults := bResults.push (bTfC, inEB_C, pbC, hInEB_Nm, hbNm)
+    let crossPlanBTy := Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlanB
+    let mut bfsAccE := mkApp (Lean.mkConst ``List.nil [.zero]) bfListTy
+    let mut bsAccE := mkApp (Lean.mkConst ``LeanQbe.T.TBlocks.nil) lRsE
+    let mut pbsAccE := Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlanB.nil
+    let mut hbsPf := mkAppN (Lean.mkConst `LeanQbe.T.buildCrossPlanB_nil_eq)
+      #[lRsE, mkNatLit nl', mkNatLit inD', inE'C, mkNatLit outD', env'C]
+    for revIdx in [:blkSubs.size] do
+      let idx := blkSubs.size - 1 - revIdx
+      let (item, _) := blkSubs[idx]!
+      let (bTfC, inEB_C, pbC, hInEB_Nm, hbNm) := bResults[idx]!
+      hbsPf := mkAppN (Lean.mkConst `LeanQbe.T.buildCrossPlanB_cons_eq)
+        #[lRsE, mkNatLit nl', item.fsLit, bfsAccE, item.tsLit, item.tailSigLit,
+          bTfC, bsAccE, mkNatLit inD', inE'C, inEB_C,
+          mkNatLit outD', env'C, pbC, pbsAccE,
+          Lean.mkConst hInEB_Nm, Lean.mkConst hbNm, hbsPf]
+      bfsAccE := mkApp3 (Lean.mkConst ``List.cons [.zero]) bfListTy item.fsLit bfsAccE
+      bsAccE := mkApp5 (Lean.mkConst ``LeanQbe.T.TBlocks.cons) lRsE
+        item.tsLit item.tailSigLit bTfC bsAccE
+      pbsAccE := mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlanB.cons) pbC pbsAccE
+    let pbsC ← Lean.mkConst <$> addPrivDef (subNs ++ `s_pbs) crossPlanBTy pbsAccE
+    let hbsTy := mkApp3 (Lean.mkConst ``Eq [.one]) crossPlanBTy
+      (mkAppN (Lean.mkConst ``LeanQbe.T.CondThreadOpt.buildCrossPlanB)
+        #[lRsE, mkNatLit nl', bfsLit, sigLit, bsC, mkNatLit inD', inE'C, mkNatLit outD', env'C])
+      pbsC
+    let hBsNm ← addPrivThm (subNs ++ `h_bs) hbsTy hbsPf
+    let (pkC, hKNm) ← emitBuildCrossPf (subNs ++ `k) lRsE tflatTyMidE nl' factsE
+      inD' inE'C outD' env'C kSub
+    let crossPlanTy := Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan
+    let pCoreC ← Lean.mkConst <$> addPrivDef (subNs ++ `s_pc) crossPlanTy
+      (mkApp4 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan.group) bfsLit inlsLit pbsC pkC)
+    let hEnvRefl := mkApp2 (Lean.mkConst ``Eq.refl [.one]) envListTy env'C
+    let corePf := mkAppN (Lean.mkConst `LeanQbe.T.buildCrossPlan_group_eq)
+      #[lRsE, mkNatLit nl, factsE, mkNatLit inD', inE'C, mkNatLit outD', envC, env'C,
+        sigLit, bsC, kTfC, bfsLit, inlsLit, pbsC, pkC,
+        Lean.mkConst hHdrNm, hEnvRefl, Lean.mkConst hBsNm, Lean.mkConst hKNm]
+    emitCrossSpineWrap subNs lRsE tflatTyMidE nl factsE tfC tfCoreE nSpine inD inD'
+      inEC inE'C outD outD' envC pCoreC corePf
+
+private def emitBuildCrossPlanThm (subNs : Name) (lAsE lRsE tflatTyMidE tfC p0C : Lean.Expr)
+    (st : EvalCrossOnceExpr) : CoreM Name := do
+  let crossPlanTy := Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan
+  match st.buildTree with
+  | .leaf .. =>
+    addPrivEq (subNs ++ `h_p0) crossPlanTy
+      (appF `LeanQbe.T.stagedBuildCrossPlan lAsE lRsE tfC) p0C
+  | tree =>
+    let bcNs := subNs ++ `bc
+    let inE0C ← Lean.mkConst <$> addPrivDef (bcNs ++ `s_ine0) pvalTrieTyE st.inE0Lit
+    let hInE0Nm ← addPrivEq (bcNs ++ `h_ine0) pvalTrieTyE
+      (mkApp (Lean.mkConst `LeanQbe.T.stagedInitPValEnv) lAsE) inE0C
+    let tfTree ← emitBuildCrossTf bcNs lRsE tflatTyMidE none tree
+    let tfSharedC := match tfTree with | .leaf c _ | .jnz c .. | .group c .. => c
+    let hTfNm ← addPrivEq (bcNs ++ `h_tf) tflatTyMidE tfC tfSharedC
+    let bfNilE := mkApp (Lean.mkConst ``List.nil [.zero])
+      (Lean.mkConst ``LeanQbe.T.CondThreadOpt.BoolFact)
+    let optOracleTy := mkApp (Lean.mkConst ``Option [.zero])
+      (mkApp (Lean.mkConst ``LeanQbe.T.CondThreadOpt.OracleBlk) lRsE)
+    let envNilE := mkApp (Lean.mkConst ``List.nil [.zero]) optOracleTy
+    let (pRootC, hRootBpNm) ← emitBuildCrossPf bcNs lRsE tflatTyMidE 0 bfNilE
+      st.asLen inE0C st.asLen envNilE tfTree
+    let hPOutNm ← addPrivEq (bcNs ++ `h_pout) crossPlanTy pRootC p0C
+    let fullPf := mkAppN (Lean.mkConst `LeanQbe.T.stagedBuildCrossPlan_eq)
+      #[lAsE, lRsE, tfC, tfSharedC, inE0C, pRootC, p0C,
+        Lean.mkConst hTfNm, Lean.mkConst hInE0Nm, Lean.mkConst hRootBpNm, Lean.mkConst hPOutNm]
+    let fullTy := mkApp3 (Lean.mkConst ``Eq [.one]) crossPlanTy
+      (appF `LeanQbe.T.stagedBuildCrossPlan lAsE lRsE tfC) p0C
+    addPrivThm (subNs ++ `h_p0) fullTy fullPf
+
+/-- Emit sub-staged `crossOptOnceFlat` proof (`planCrossOpt` + `crossWithPlanFlat`) in isolated
+kernel WHNF arenas, returning `(outConst, hCrossOnceNm)`. -/
+private def emitCrossOnceThm (subNs : Name) (lAsE lRsE tflatTyMidE tfC : Lean.Expr)
+    (st : EvalCrossOnceExpr) : CoreM (Lean.Expr × Name) := do
+  let crossPlanTy := Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan
+  let boolTy := Lean.mkConst ``Bool
+  let p0Nm ← addPrivDef (subNs ++ `s_p0) crossPlanTy st.p0Lit
+  let mut pConsts : Array Lean.Expr := #[Lean.mkConst p0Nm]
+  for i in [:st.pruneLits.size] do
+    let piNm ← addPrivDef (subNs ++ Name.mkSimple s!"s_pr{i}") crossPlanTy st.pruneLits[i]!
+    pConsts := pConsts.push (Lean.mkConst piNm)
+  let k := st.pruneLits.size
+  let pFinalC := pConsts[k]!
+  let hP0 ← emitBuildCrossPlanThm subNs lAsE lRsE tflatTyMidE tfC (Lean.mkConst p0Nm) st
+  let mut vFalseNms : Array Name := #[]
+  let mut prEqNms : Array Name := #[]
+  for i in [:k] do
+    let hVf ← addPrivEq (subNs ++ Name.mkSimple s!"h_vf{i}") boolTy
+      (mkApp4 (Lean.mkConst `LeanQbe.T.stagedValidateCrossPlan) lAsE lRsE pConsts[i]! tfC)
+      (Lean.mkConst ``Bool.false)
+    let hPr ← addPrivEq (subNs ++ Name.mkSimple s!"h_pr{i}") crossPlanTy
+      (mkApp4 (Lean.mkConst `LeanQbe.T.stagedPruneCrossPlan) lAsE lRsE pConsts[i]! tfC)
+      pConsts[i + 1]!
+    vFalseNms := vFalseNms.push hVf
+    prEqNms := prEqNms.push hPr
+  let valFinalLhs :=
+    mkApp4 (Lean.mkConst `LeanQbe.T.stagedValidateCrossPlan) lAsE lRsE pFinalC tfC
+  let hValFinal ← addPrivEq (subNs ++ `h_val) boolTy valFinalLhs
+    (Lean.mkConst (if st.finalValid then ``Bool.true else ``Bool.false))
+  let mut refPf : Lean.Expr :=
+    if k < 12 then
+      mkAppN (Lean.mkConst `LeanQbe.T.refineCrossPlan_of_valid)
+        #[lAsE, lRsE, tfC, mkNatLit (11 - k), pFinalC, Lean.mkConst hValFinal]
+    else
+      mkApp2 (Lean.mkConst ``Eq.refl [.one]) crossPlanTy pFinalC
+  for revIdx in [:k] do
+    let i := k - 1 - revIdx
+    refPf := mkAppN (Lean.mkConst `LeanQbe.T.refineCrossPlan_step)
+      #[lAsE, lRsE, tfC, mkNatLit (11 - i), pConsts[i]!, pConsts[i + 1]!, pFinalC,
+        Lean.mkConst vFalseNms[i]!, Lean.mkConst prEqNms[i]!, refPf]
+  let planEqPf := mkAppN (Lean.mkConst `LeanQbe.T.planCrossOpt_eq)
+    #[lAsE, lRsE, tfC, Lean.mkConst p0Nm, pFinalC, Lean.mkConst hP0, refPf]
+  let planEqTy := mkApp3 (Lean.mkConst ``Eq [.one]) crossPlanTy
+    (appF ``LeanQbe.T.CondThreadOpt.planCrossOpt lAsE lRsE tfC) pFinalC
+  let hPlanNm ← addPrivThm (subNs ++ `h_plan) planEqTy planEqPf
+  let (outC, cwpPf) ← match st.finalValid, st.outLit? with
+    | true, some outLit =>
+      let outNm ← addPrivDef (subNs ++ `s_out) tflatTyMidE outLit
+      let outC := Lean.mkConst outNm
+      let hRw ← addPrivEq (subNs ++ `h_rw) tflatTyMidE
+        (mkApp4 (Lean.mkConst `LeanQbe.T.stagedRewriteCrossPlan) lAsE lRsE pFinalC tfC) outC
+      pure (outC, mkAppN (Lean.mkConst `LeanQbe.T.crossWithPlanFlat_eq_true)
+        #[lAsE, lRsE, pFinalC, tfC, outC, Lean.mkConst hValFinal, Lean.mkConst hRw])
+    | false, _ =>
+      pure (tfC, mkAppN (Lean.mkConst `LeanQbe.T.crossWithPlanFlat_eq_false)
+        #[lAsE, lRsE, pFinalC, tfC, Lean.mkConst hValFinal])
+    | true, none => throwError "emitCrossOnceThm: missing outLit for valid plan"
+  let oncePf := mkAppN (Lean.mkConst `LeanQbe.T.crossOptOnceFlat_eq)
+    #[lAsE, lRsE, tfC, outC, pFinalC, Lean.mkConst hPlanNm, cwpPf]
+  let onceTy := mkApp3 (Lean.mkConst ``Eq [.one]) tflatTyMidE
+    (appF ``LeanQbe.T.OptFlatPathCond.crossOptOnceFlat lAsE lRsE tfC) outC
+  let hOnceNm ← addPrivThm (subNs ++ `h_once) onceTy oncePf
+  return (outC, hOnceNm)
+
+private def emitCrossWithPlanStep (subNs : Name) (lAsE lRsE tflatTyMidE planC tfC : Lean.Expr)
+    (valid : Bool) (outLit? : Option Lean.Expr) : CoreM (Lean.Expr × Name) := do
+  let boolTy := Lean.mkConst ``Bool
+  let hVal ← addPrivEq (subNs ++ `h_val) boolTy
+    (mkApp4 (Lean.mkConst `LeanQbe.T.stagedValidateCrossPlan) lAsE lRsE planC tfC)
+    (Lean.mkConst (if valid then ``Bool.true else ``Bool.false))
+  let (outC, pf) ← match valid, outLit? with
+    | true, some outLit =>
+      let outNm ← addPrivDef (subNs ++ `s_out) tflatTyMidE outLit
+      let outC := Lean.mkConst outNm
+      let hRw ← addPrivEq (subNs ++ `h_rw) tflatTyMidE
+        (mkApp4 (Lean.mkConst `LeanQbe.T.stagedRewriteCrossPlan) lAsE lRsE planC tfC) outC
+      pure (outC, mkAppN (Lean.mkConst `LeanQbe.T.crossWithPlanFlat_eq_true)
+        #[lAsE, lRsE, planC, tfC, outC, Lean.mkConst hVal, Lean.mkConst hRw])
+    | false, _ =>
+      pure (tfC, mkAppN (Lean.mkConst `LeanQbe.T.crossWithPlanFlat_eq_false)
+        #[lAsE, lRsE, planC, tfC, Lean.mkConst hVal])
+    | true, none => throwError "emitCrossWithPlanStep: missing outLit for valid plan"
+  let stepTy := mkApp3 (Lean.mkConst ``Eq [.one]) tflatTyMidE
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatPathCond.crossWithPlanFlat) lAsE lRsE planC tfC) outC
+  let hStepNm ← addPrivThm (subNs ++ `h_cwp) stepTy pf
+  return (outC, hStepNm)
+
+/-- Emit sub-staged `pathCondOptFlat` or `pathCondOptFlatWith` theorem, returning
+`(outConst, hPathCondNm)`. -/
+private def emitPathCondThm (subNs : Name) (lAsE lRsE tflatTyMidE tfC : Lean.Expr)
+    (plansC? : Option (Lean.Expr × Lean.Expr)) (pc : EvalPathCondExpr) :
+    CoreM (Lean.Expr × Name) := do
+  let boolTy := Lean.mkConst ``Bool
+  let crossPlanTy := Lean.mkConst ``LeanQbe.T.CondThreadOpt.CrossPlan
+  let pairPlanTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) crossPlanTy crossPlanTy
+  let hgLhs := mkApp2 (Lean.mkConst ``LeanQbe.T.CondThreadOpt.tflatHasGroup) lRsE tfC
+  match plansC?, pc with
+  | none, .leaf outLit =>
+    let outNm ← addPrivDef (subNs ++ `s_out) tflatTyMidE outLit
+    let outC := Lean.mkConst outNm
+    let hHg ← addPrivEq (subNs ++ `h_hg) boolTy hgLhs (Lean.mkConst ``Bool.false)
+    let hCore ← addPrivEq (subNs ++ `h_core) tflatTyMidE
+      (appF ``LeanQbe.T.OptFlatPathCond.pathCondCoreFlat lAsE lRsE tfC) outC
+    let pf := mkAppN (Lean.mkConst `LeanQbe.T.pathCondOptFlat_eq_leaf)
+      #[lAsE, lRsE, tfC, outC, Lean.mkConst hHg, Lean.mkConst hCore]
+    let ty := mkApp3 (Lean.mkConst ``Eq [.one]) tflatTyMidE
+      (appF ``LeanQbe.T.pathCondOptFlat lAsE lRsE tfC) outC
+    return (outC, ← addPrivThm (subNs ++ `h_pc) ty pf)
+  | some (cp1C, cp2C), .leaf outLit =>
+    let outNm ← addPrivDef (subNs ++ `s_out) tflatTyMidE outLit
+    let outC := Lean.mkConst outNm
+    let hHg ← addPrivEq (subNs ++ `h_hg) boolTy hgLhs (Lean.mkConst ``Bool.false)
+    let hCore ← addPrivEq (subNs ++ `h_core) tflatTyMidE
+      (appF ``LeanQbe.T.OptFlatPathCond.pathCondCoreFlat lAsE lRsE tfC) outC
+    let pf := mkAppN (Lean.mkConst `LeanQbe.T.pathCondOptFlatWith_eq_leaf)
+      #[lAsE, lRsE, cp1C, cp2C, tfC, outC, Lean.mkConst hHg, Lean.mkConst hCore]
+    let somePairE := mkApp2 (Lean.mkConst ``Option.some [.zero]) pairPlanTy
+      (mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) crossPlanTy crossPlanTy cp1C cp2C)
+    let ty := mkApp3 (Lean.mkConst ``Eq [.one]) tflatTyMidE
+      (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatPathCond.pathCondOptFlatWith)
+        somePairE lAsE lRsE tfC) outC
+    return (outC, ← addPrivThm (subNs ++ `h_pc) ty pf)
+  | none, .groupAuto s1 s2 =>
+    let hHg ← addPrivEq (subNs ++ `h_hg) boolTy hgLhs (Lean.mkConst ``Bool.true)
+    let (midC, h1Nm) ← emitCrossOnceThm (subNs ++ `sw1) lAsE lRsE tflatTyMidE tfC s1
+    let (outC, h2Nm) ← emitCrossOnceThm (subNs ++ `sw2) lAsE lRsE tflatTyMidE midC s2
+    let pf := mkAppN (Lean.mkConst `LeanQbe.T.pathCondOptFlat_eq_group)
+      #[lAsE, lRsE, tfC, midC, outC, Lean.mkConst hHg, Lean.mkConst h1Nm, Lean.mkConst h2Nm]
+    let ty := mkApp3 (Lean.mkConst ``Eq [.one]) tflatTyMidE
+      (appF ``LeanQbe.T.pathCondOptFlat lAsE lRsE tfC) outC
+    return (outC, ← addPrivThm (subNs ++ `h_pc) ty pf)
+  | some (cp1C, cp2C), .groupPlans v1 midLit? v2 outLit? =>
+    let hHg ← addPrivEq (subNs ++ `h_hg) boolTy hgLhs (Lean.mkConst ``Bool.true)
+    let (midC, h1Nm) ←
+      emitCrossWithPlanStep (subNs ++ `sw1) lAsE lRsE tflatTyMidE cp1C tfC v1 midLit?
+    let (outC, h2Nm) ←
+      emitCrossWithPlanStep (subNs ++ `sw2) lAsE lRsE tflatTyMidE cp2C midC v2 outLit?
+    let pf := mkAppN (Lean.mkConst `LeanQbe.T.pathCondOptFlatWith_eq_group)
+      #[lAsE, lRsE, cp1C, cp2C, tfC, midC, outC, Lean.mkConst hHg,
+        Lean.mkConst h1Nm, Lean.mkConst h2Nm]
+    let somePairE := mkApp2 (Lean.mkConst ``Option.some [.zero]) pairPlanTy
+      (mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) crossPlanTy crossPlanTy cp1C cp2C)
+    let ty := mkApp3 (Lean.mkConst ``Eq [.one]) tflatTyMidE
+      (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatPathCond.pathCondOptFlatWith)
+        somePairE lAsE lRsE tfC) outC
+    return (outC, ← addPrivThm (subNs ++ `h_pc) ty pf)
+  | _, _ => throwError "emitPathCondThm: mismatched CrossPlan option and trace"
+
+private def emitCondThreadThm (subNs : Name) (lAsE lRsE tflatTyMidE m5aC : Lean.Expr)
+    (midLit? : Option Lean.Expr) (m5bLit : Lean.Expr) : CoreM (Lean.Expr × Name) := do
+  let boolTy := Lean.mkConst ``Bool
+  let prodTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) tflatTyMidE boolTy
+  let m5bNm ← addPrivDef (subNs ++ `s_m5b) tflatTyMidE m5bLit
+  let m5bC := Lean.mkConst m5bNm
+  let pf ← match midLit? with
+    | none =>
+      let rhs := mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) tflatTyMidE boolTy
+        m5bC (Lean.mkConst ``Bool.false)
+      let h1 ← addPrivEq (subNs ++ `h_ct1) prodTy
+        (appF `LeanQbe.T.stagedCondThreadOnce1 lAsE lRsE m5aC) rhs
+      pure <| mkAppN (Lean.mkConst `LeanQbe.T.condThreadPassFlat_eq_false)
+        #[lAsE, lRsE, m5aC, m5bC, Lean.mkConst h1]
+    | some midLit =>
+      let midNm ← addPrivDef (subNs ++ `s_ct1) tflatTyMidE midLit
+      let midC := Lean.mkConst midNm
+      let rhs1 := mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) tflatTyMidE boolTy
+        midC (Lean.mkConst ``Bool.true)
+      let h1 ← addPrivEq (subNs ++ `h_ct1) prodTy
+        (appF `LeanQbe.T.stagedCondThreadOnce1 lAsE lRsE m5aC) rhs1
+      let h2 ← addPrivEq (subNs ++ `h_ct2) tflatTyMidE
+        (appF `LeanQbe.T.stagedCondThreadOnce2 lAsE lRsE midC) m5bC
+      pure <| mkAppN (Lean.mkConst `LeanQbe.T.condThreadPassFlat_eq_true)
+        #[lAsE, lRsE, m5aC, midC, m5bC, Lean.mkConst h1, Lean.mkConst h2]
+  let ty := mkApp3 (Lean.mkConst ``Eq [.one]) tflatTyMidE
+    (appF ``LeanQbe.T.condThreadPassFlat lAsE lRsE m5aC) m5bC
+  return (m5bC, ← addPrivThm (subNs ++ `h_m5b) ty pf)
 
 private def emitMidThms (auxNs : Name) (isaE ltE efC h0C : Lean.Expr) (sd : EvalStagedPassData) :
     CoreM (Lean.Expr × Name) := do
   let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
-  let mut mNms : Array Name := #[]
-  for (lbl, lit) in sd.mLits do
-    mNms := mNms.push (← addPrivDef (auxNs ++ Name.mkSimple s!"s_{lbl}") sd.tflatTyMidE lit)
-  if mNms.size != 13 && mNms.size != 16 then
-    throwError "emitMidThms: expected 13 or 16 mid-stage pass literals"
-  let m0Nm := mNms[0]!; let m1Nm := mNms[1]!; let m2aNm := mNms[2]!
-  let m2bNm := mNms[3]!; let m2Nm := mNms[4]!; let m3aNm := mNms[5]!
-  let m3bNm := mNms[6]!; let m3Nm := mNms[7]!; let m4aNm := mNms[8]!
-  let m4Nm := mNms[9]!; let m5aNm := mNms[10]!; let m5bNm := mNms[11]!
-  let m5Nm := mNms[mNms.size - 1]!
+  let m0Nm ← addPrivDef (auxNs ++ `s_m0) sd.tflatTyMidE sd.m0Lit
+  let m1Nm ← addPrivDef (auxNs ++ `s_m1) sd.tflatTyMidE sd.m1Lit
+  let m2aNm ← addPrivDef (auxNs ++ `s_m2a) sd.tflatTyMidE sd.m2aLit
+  let m2bNm ← addPrivDef (auxNs ++ `s_m2b) sd.tflatTyMidE sd.m2bLit
+  let m2Nm ← addPrivDef (auxNs ++ `s_m2) sd.tflatTyMidE sd.m2Lit
+  let m3a0Nm ← addPrivDef (auxNs ++ `s_m3a0) sd.tflatTyMidE sd.m3a0Lit
+  let m3aNm ← addPrivDef (auxNs ++ `s_m3a) sd.tflatTyMidE sd.m3aLit
+  let m3cNm ← addPrivDef (auxNs ++ `s_m3c) sd.tflatTyMidE sd.m3cLit
+  let m3bNm ← addPrivDef (auxNs ++ `s_m3b) sd.tflatTyMidE sd.m3bLit
+  let m3Nm ← addPrivDef (auxNs ++ `s_m3) sd.tflatTyMidE sd.m3Lit
+  let m4a0Nm ← addPrivDef (auxNs ++ `s_m4a0) sd.tflatTyMidE sd.m4a0Lit
+  let m4aNm ← addPrivDef (auxNs ++ `s_m4a) sd.tflatTyMidE sd.m4aLit
+  let m4Nm ← addPrivDef (auxNs ++ `s_m4) sd.tflatTyMidE sd.m4Lit
+  let m5c0Nm ← addPrivDef (auxNs ++ `s_m5c0) sd.tflatTyMidE sd.m5c0Lit
+  let m5cNm ← addPrivDef (auxNs ++ `s_m5c) sd.tflatTyMidE sd.m5cLit
+  let m5fNm ← addPrivDef (auxNs ++ `s_m5f) sd.tflatTyMidE sd.m5fLit
+  let m5Nm ← addPrivDef (auxNs ++ `s_m5) sd.tflatTyMidE sd.m5Lit
   let efAsE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.as) efC
   let efRsE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.rs) efC
   let efBodyE := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.body) efC
@@ -316,85 +1085,125 @@ private def emitMidThms (auxNs : Name) (isaE ltE efC h0C : Lean.Expr) (sd : Eval
       (appF ``LeanQbe.T.OptFlatValue.canonFlat lAsE lRsE
         (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE (Lean.mkConst m0Nm))))) m1Nm
   let hM2a ← mkEq "h_m2a"
-    (appF ``LeanQbe.T.OptFlatMem.memLoadFlat lAsE lRsE (Lean.mkConst m1Nm)) m2aNm
+    (appF `LeanQbe.T.stagedMemLoadGather lAsE lRsE (Lean.mkConst m1Nm)) m2aNm
   let hM2b ← mkEq "h_m2b"
     (appF ``LeanQbe.T.OptFlatValue.gvnFlat lAsE lRsE (Lean.mkConst m2aNm)) m2bNm
   let hM2 ← mkEq "h_m2" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
     (appF ``LeanQbe.T.OptFlatMem.assumeBitsFlat lAsE lRsE (Lean.mkConst m2bNm))) m2Nm
-  let hM3a ← mkEq "h_m3a" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
+  let hM3a0 ← mkEq "h_m3a0" (appF ``LeanQbe.T.simplifyGroupFastFlat lAsE lRsE
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatCfg.ifOptFlat)
+      (Lean.mkConst ``Bool.true) lAsE lRsE (Lean.mkConst m2Nm))) m3a0Nm
+  let hM3a1 ← mkEq "h_m3a1" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
     (appF ``LeanQbe.T.OptFlatCfg.deadLoadElimFlat lAsE lRsE
-      (mkApp2 (Lean.mkConst ``LeanQbe.T.assumeElimFlat) lRsE
-        (appF ``LeanQbe.T.simplifyGroupFastFlat lAsE lRsE
-          (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatCfg.ifOptFlat)
-            (Lean.mkConst ``Bool.true) lAsE lRsE (Lean.mkConst m2Nm)))))) m3aNm
-  let hM3b ← mkEq "h_m3b" (mkApp4 (Lean.mkConst `LeanQbe.T.stagedCopyWidenAddrRange)
-    ltE lAsE lRsE (Lean.mkConst m3aNm)) m3bNm
+      (mkApp2 (Lean.mkConst ``LeanQbe.T.assumeElimFlat) lRsE (Lean.mkConst m3a0Nm)))) m3aNm
+  let hM3aPf := mkAppN (Lean.mkConst `LeanQbe.T.midStage_m3a_eq)
+    #[lAsE, lRsE, Lean.mkConst m2Nm, Lean.mkConst m3a0Nm, Lean.mkConst m3aNm,
+      Lean.mkConst hM3a0, Lean.mkConst hM3a1]
+  let hM3c ← mkEq "h_m3c"
+    (mkApp3 (Lean.mkConst `LeanQbe.T.stagedCopyWiden) ltE lRsE (Lean.mkConst m3aNm)) m3cNm
+  let hM3bStep ← mkEq "h_m3bs"
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.addrRangeOptFlatWith)
+      (mkApp (Lean.mkConst ``LeanQbe.T.LegalTarget.foldAddrDisp) ltE)
+      lAsE lRsE (Lean.mkConst m3cNm)) m3bNm
+  let hM3bPf := mkAppN (Lean.mkConst `LeanQbe.T.stagedCopyWidenAddrRange_eq)
+    #[ltE, lAsE, lRsE, Lean.mkConst m3aNm, Lean.mkConst m3cNm, Lean.mkConst m3bNm,
+      Lean.mkConst hM3c, Lean.mkConst hM3bStep]
   let hM3 ← mkEq "h_m3"
     (appF ``LeanQbe.T.OptFlatValue.gvnFlat lAsE lRsE (Lean.mkConst m3bNm)) m3Nm
-  let hM4a ← mkEq "h_m4a" (appF `LeanQbe.T.stagedLicmDce lAsE lRsE (Lean.mkConst m3Nm)) m4aNm
+  let hM4a0 ← mkEq "h_m4a0"
+    (appF `LeanQbe.T.stagedLicm lAsE lRsE (Lean.mkConst m3Nm)) m4a0Nm
+  let hM4aStep ← mkEq "h_m4as"
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.dcePFlatCfg) (Lean.mkConst ``LeanQbe.T.OptConfig.o2)
+      lAsE lRsE (Lean.mkConst m4a0Nm)) m4aNm
+  let hM4aPf := mkAppN (Lean.mkConst `LeanQbe.T.stagedLicmDce_eq)
+    #[lAsE, lRsE, Lean.mkConst m3Nm, Lean.mkConst m4a0Nm, Lean.mkConst m4aNm,
+      Lean.mkConst hM4a0, Lean.mkConst hM4aStep]
   let hM4 ← mkEq "h_m4" (appF `LeanQbe.T.stagedLoopRot lAsE lRsE (Lean.mkConst m4aNm)) m4Nm
+  let emitTailDupAndMerge (m5bC : Lean.Expr) : CoreM Lean.Expr := do
+    let hM5c0 ← mkEq "h_m5c0"
+      (mkApp4 (Lean.mkConst ``LeanQbe.T.dcePFlatCfg) (Lean.mkConst ``LeanQbe.T.OptConfig.o2)
+        lAsE lRsE (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE m5bC)) m5c0Nm
+    let hM5c1 ← mkEq "h_m5c1"
+      (appF `LeanQbe.T.stagedTailDupOnly lAsE lRsE (Lean.mkConst m5c0Nm)) m5cNm
+    return mkAppN (Lean.mkConst `LeanQbe.T.stagedTailDup_eq)
+      #[lAsE, lRsE, m5bC, Lean.mkConst m5c0Nm, Lean.mkConst m5cNm,
+        Lean.mkConst hM5c0, Lean.mkConst hM5c1]
+  let emitCleanGuards : CoreM (Name × Name) := do
+    let loopsE := mkApp2 (Lean.mkConst ``LeanQbe.T.tflatLoops) lRsE (Lean.mkConst m5cNm)
+    let sizeE := mkApp2 (Lean.mkConst ``LeanQbe.T.tflatSize) lRsE (Lean.mkConst m5cNm)
+    let gt0E := mkApp2 (Lean.mkConst ``decide)
+      (mkApp4 (Lean.mkConst ``GT.gt [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLTNat)
+        loopsE (mkNatLit 0))
+      (mkApp2 (Lean.mkConst ``Nat.decLt) (mkNatLit 0) loopsE)
+    let ge32E := mkApp2 (Lean.mkConst ``decide)
+      (mkApp4 (Lean.mkConst ``GE.ge [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLENat)
+        sizeE (mkNatLit 32))
+      (mkApp2 (Lean.mkConst ``Nat.decLe) (mkNatLit 32) sizeE)
+    let ge400E := mkApp2 (Lean.mkConst ``decide)
+      (mkApp4 (Lean.mkConst ``GE.ge [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLENat)
+        sizeE (mkNatLit 400))
+      (mkApp2 (Lean.mkConst ``Nat.decLe) (mkNatLit 400) sizeE)
+    let hG ← addPrivEq (auxNs ++ `h_m5g) (Lean.mkConst ``Bool)
+      (mkApp2 (Lean.mkConst ``or) gt0E ge32E) (Lean.mkConst ``Bool.true)
+    let hP ← addPrivEq (auxNs ++ `h_m5p) (Lean.mkConst ``Bool)
+      (mkApp2 (Lean.mkConst ``and) gt0E ge400E) (Lean.mkConst ``Bool.true)
+    return (hG, hP)
   let pf ← match sd.crossPlans? with
   | none =>
     let hCd ← addPrivEq (auxNs ++ `h_cd) decOptTy decLhsE
       (mkApp (Lean.mkConst ``Option.none [.zero]) decProdTy)
-    let hM5a ← mkEq "h_m5a"
-      (appF ``LeanQbe.T.pathCondOptFlat lAsE lRsE (Lean.mkConst m4Nm)) m5aNm
-    let hM5b ← mkEq "h_m5b"
-      (appF ``LeanQbe.T.condThreadPassFlat lAsE lRsE (Lean.mkConst m5aNm)) m5bNm
-    let pfMid ←
-      if mNms.size == 16 then
-        let m5cNm := mNms[12]!; let m5dNm := mNms[13]!; let m5eNm := mNms[14]!
-        let hM5c ← mkEq "h_m5c"
-          (appF `LeanQbe.T.stagedTailDup lAsE lRsE (Lean.mkConst m5bNm)) m5cNm
-        let loopsE := mkApp2 (Lean.mkConst ``LeanQbe.T.tflatLoops) lRsE (Lean.mkConst m5cNm)
-        let sizeE := mkApp2 (Lean.mkConst ``LeanQbe.T.tflatSize) lRsE (Lean.mkConst m5cNm)
-        let gt0E := mkApp2 (Lean.mkConst ``decide)
-          (mkApp4 (Lean.mkConst ``GT.gt [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLTNat)
-            loopsE (mkNatLit 0))
-          (mkApp2 (Lean.mkConst ``Nat.decLt) (mkNatLit 0) loopsE)
-        let ge32E := mkApp2 (Lean.mkConst ``decide)
-          (mkApp4 (Lean.mkConst ``GE.ge [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLENat)
-            sizeE (mkNatLit 32))
-          (mkApp2 (Lean.mkConst ``Nat.decLe) (mkNatLit 32) sizeE)
-        let ge400E := mkApp2 (Lean.mkConst ``decide)
-          (mkApp4 (Lean.mkConst ``GE.ge [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLENat)
-            sizeE (mkNatLit 400))
-          (mkApp2 (Lean.mkConst ``Nat.decLe) (mkNatLit 400) sizeE)
-        let hG ← addPrivEq (auxNs ++ `h_m5g) (Lean.mkConst ``Bool)
-          (mkApp2 (Lean.mkConst ``or) gt0E ge32E) (Lean.mkConst ``Bool.true)
-        let hP ← addPrivEq (auxNs ++ `h_m5p) (Lean.mkConst ``Bool)
-          (mkApp2 (Lean.mkConst ``and) gt0E ge400E) (Lean.mkConst ``Bool.true)
-        let hM5d ← mkEq "h_m5d" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
-          (appF ``LeanQbe.T.OptFlatLoop.licmPureFlat lAsE lRsE
-            (appF ``LeanQbe.T.OptFlatMem.memLoadFlat lAsE lRsE
-              (appF ``LeanQbe.T.OptFlatValue.gvnFlat lAsE lRsE (Lean.mkConst m5cNm))))) m5dNm
-        let hM5e ← mkEq "h_m5e"
-          (appF ``LeanQbe.T.pathCondOptFlat lAsE lRsE (Lean.mkConst m5dNm)) m5eNm
-        let hM5 ← mkEq "h_m5" (mkApp2 (Lean.mkConst ``LeanQbe.T.mergeRetsFlat) lRsE
-          (appF `LeanQbe.T.stagedDceO2 lAsE lRsE
-            (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE (Lean.mkConst m5eNm)))) m5Nm
+    let (m5aC, hM5a) ← emitPathCondThm (auxNs ++ `pc5a) lAsE lRsE sd.tflatTyMidE
+      (Lean.mkConst m4Nm) none sd.pc5a
+    let (m5bC, hM5b) ← emitCondThreadThm (auxNs ++ `ct5b) lAsE lRsE sd.tflatTyMidE
+      m5aC sd.ct5bMidLit? sd.m5bLit
+    let hM5cPf ← emitTailDupAndMerge m5bC
+    let pfMid ← match sd.cleanTail? with
+      | some (m5d0Lit, m5dLit, pc5e) =>
+        let (hG, hP) ← emitCleanGuards
+        let m5d0Nm ← addPrivDef (auxNs ++ `s_m5d0) sd.tflatTyMidE m5d0Lit
+        let m5dNm ← addPrivDef (auxNs ++ `s_m5d) sd.tflatTyMidE m5dLit
+        let hM5d0 ← mkEq "h_m5d0" (appF ``LeanQbe.T.OptFlatMem.memLoadFlat lAsE lRsE
+          (appF ``LeanQbe.T.OptFlatValue.gvnFlat lAsE lRsE (Lean.mkConst m5cNm))) m5d0Nm
+        let hM5d1 ← mkEq "h_m5d1" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
+          (appF ``LeanQbe.T.OptFlatLoop.licmPureFlat lAsE lRsE (Lean.mkConst m5d0Nm))) m5dNm
+        let hM5dPf := mkAppN (Lean.mkConst `LeanQbe.T.midStage_m5d_eq)
+          #[lAsE, lRsE, Lean.mkConst m5cNm, Lean.mkConst m5d0Nm, Lean.mkConst m5dNm,
+            Lean.mkConst hM5d0, Lean.mkConst hM5d1]
+        let (m5eC, hM5e) ← emitPathCondThm (auxNs ++ `pc5e) lAsE lRsE sd.tflatTyMidE
+          (Lean.mkConst m5dNm) none pc5e
+        let hM5f ← mkEq "h_m5f" (appF `LeanQbe.T.stagedDceO2 lAsE lRsE
+          (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE m5eC)) m5fNm
+        let hM5m ← mkEq "h_m5m"
+          (mkApp2 (Lean.mkConst ``LeanQbe.T.mergeRetsFlat) lRsE (Lean.mkConst m5fNm)) m5Nm
+        let hM5Pf := mkAppN (Lean.mkConst `LeanQbe.T.midStage_m5_clean_eq)
+          #[lAsE, lRsE, m5eC, Lean.mkConst m5fNm, Lean.mkConst m5Nm,
+            Lean.mkConst hM5f, Lean.mkConst hM5m]
         pure <| mkAppN (Lean.mkConst `LeanQbe.T.midStageFlat_eq_clean_path)
           #[ltE, efC, Lean.mkConst m0Nm, Lean.mkConst m1Nm, Lean.mkConst m2aNm, Lean.mkConst m2bNm,
             Lean.mkConst m2Nm, Lean.mkConst m3aNm, Lean.mkConst m3bNm, Lean.mkConst m3Nm,
-            Lean.mkConst m4aNm, Lean.mkConst m4Nm, Lean.mkConst m5aNm, Lean.mkConst m5bNm,
-            Lean.mkConst m5cNm, Lean.mkConst m5dNm, Lean.mkConst m5eNm,
+            Lean.mkConst m4aNm, Lean.mkConst m4Nm, m5aC, m5bC,
+            Lean.mkConst m5cNm, Lean.mkConst m5dNm, m5eC,
             Lean.mkConst m5Nm, Lean.mkConst hM0, Lean.mkConst hM1, Lean.mkConst hM2a,
-            Lean.mkConst hM2b, Lean.mkConst hM2, Lean.mkConst hM3a, Lean.mkConst hM3b,
-            Lean.mkConst hM3, Lean.mkConst hM4a, Lean.mkConst hM4, Lean.mkConst hM5a,
-            Lean.mkConst hM5b, Lean.mkConst hM5c, Lean.mkConst hG, Lean.mkConst hP,
-            Lean.mkConst hM5d, Lean.mkConst hM5e, Lean.mkConst hM5]
-      else
-        let hM5 ← mkEq "h_m5" (mkApp2 (Lean.mkConst ``LeanQbe.T.mergeRetsFlat) lRsE
-          (appF ``LeanQbe.T.lateTailCleanFlat lAsE lRsE
-            (appF `LeanQbe.T.stagedTailDup lAsE lRsE (Lean.mkConst m5bNm)))) m5Nm
+            Lean.mkConst hM2b, Lean.mkConst hM2, hM3aPf, hM3bPf,
+            Lean.mkConst hM3, hM4aPf, Lean.mkConst hM4, Lean.mkConst hM5a,
+            Lean.mkConst hM5b, hM5cPf, Lean.mkConst hG, Lean.mkConst hP,
+            hM5dPf, Lean.mkConst hM5e, hM5Pf]
+      | none =>
+        let hM5f ← mkEq "h_m5f"
+          (appF ``LeanQbe.T.lateTailCleanFlat lAsE lRsE (Lean.mkConst m5cNm)) m5fNm
+        let hM5m ← mkEq "h_m5m"
+          (mkApp2 (Lean.mkConst ``LeanQbe.T.mergeRetsFlat) lRsE (Lean.mkConst m5fNm)) m5Nm
+        let hM5Pf := mkAppN (Lean.mkConst `LeanQbe.T.midStage_m5_short_eq)
+          #[lAsE, lRsE, m5bC, Lean.mkConst m5cNm, Lean.mkConst m5fNm, Lean.mkConst m5Nm,
+            hM5cPf, Lean.mkConst hM5f, Lean.mkConst hM5m]
         pure <| mkAppN (Lean.mkConst `LeanQbe.T.midStageFlat_eq)
           #[ltE, efC, Lean.mkConst m0Nm, Lean.mkConst m1Nm, Lean.mkConst m2aNm, Lean.mkConst m2bNm,
             Lean.mkConst m2Nm, Lean.mkConst m3aNm, Lean.mkConst m3bNm, Lean.mkConst m3Nm,
-            Lean.mkConst m4aNm, Lean.mkConst m4Nm, Lean.mkConst m5aNm, Lean.mkConst m5bNm,
+            Lean.mkConst m4aNm, Lean.mkConst m4Nm, m5aC, m5bC,
             Lean.mkConst m5Nm, Lean.mkConst hM0, Lean.mkConst hM1, Lean.mkConst hM2a,
-            Lean.mkConst hM2b, Lean.mkConst hM2, Lean.mkConst hM3a, Lean.mkConst hM3b,
-            Lean.mkConst hM3, Lean.mkConst hM4a, Lean.mkConst hM4, Lean.mkConst hM5a,
-            Lean.mkConst hM5b, Lean.mkConst hM5]
+            Lean.mkConst hM2b, Lean.mkConst hM2, hM3aPf, hM3bPf,
+            Lean.mkConst hM3, hM4aPf, Lean.mkConst hM4, Lean.mkConst hM5a,
+            Lean.mkConst hM5b, hM5Pf]
     pure <| mkAppN (Lean.mkConst `LeanQbe.T.midStageFlatWith_eq_none)
       #[ltE, crossDataE, efC, mfC, Lean.mkConst hCd, pfMid]
   | some (p1, p2, p34?) =>
@@ -414,68 +1223,63 @@ private def emitMidThms (auxNs : Name) (isaE ltE efC h0C : Lean.Expr) (sd : Eval
       (mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) crossPlanTy decInnerTy cp1C
         (mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) crossPlanTy optPairPlanTy cp2C p34OptE))
     let hCd ← addPrivEq (auxNs ++ `h_cd) decOptTy decLhsE decRhsE
-    let hM5a ← mkEq "h_m5a" (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatPathCond.pathCondOptFlatWith)
-      (mkSomePair cp1C cp2C) lAsE lRsE (Lean.mkConst m4Nm)) m5aNm
-    let hM5b ← mkEq "h_m5b"
-      (appF ``LeanQbe.T.condThreadPassFlat lAsE lRsE (Lean.mkConst m5aNm)) m5bNm
-    if mNms.size == 16 then
+    let (m5aC, hM5a) ← emitPathCondThm (auxNs ++ `pc5a) lAsE lRsE sd.tflatTyMidE
+      (Lean.mkConst m4Nm) (some (cp1C, cp2C)) sd.pc5a
+    let (m5bC, hM5b) ← emitCondThreadThm (auxNs ++ `ct5b) lAsE lRsE sd.tflatTyMidE
+      m5aC sd.ct5bMidLit? sd.m5bLit
+    let hM5cPf ← emitTailDupAndMerge m5bC
+    match sd.cleanTail? with
+    | some (m5d0Lit, m5dLit, pc5e) =>
       let some (cp3C, cp4C) := p34Pair?
         | throwError "emitMidThms: clean path requires decoded (p3, p4) plans"
-      let m5cNm := mNms[12]!; let m5dNm := mNms[13]!; let m5eNm := mNms[14]!
-      let hM5c ← mkEq "h_m5c"
-        (appF `LeanQbe.T.stagedTailDup lAsE lRsE (Lean.mkConst m5bNm)) m5cNm
-      let loopsE := mkApp2 (Lean.mkConst ``LeanQbe.T.tflatLoops) lRsE (Lean.mkConst m5cNm)
-      let sizeE := mkApp2 (Lean.mkConst ``LeanQbe.T.tflatSize) lRsE (Lean.mkConst m5cNm)
-      let gt0E := mkApp2 (Lean.mkConst ``decide)
-        (mkApp4 (Lean.mkConst ``GT.gt [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLTNat)
-          loopsE (mkNatLit 0))
-        (mkApp2 (Lean.mkConst ``Nat.decLt) (mkNatLit 0) loopsE)
-      let ge32E := mkApp2 (Lean.mkConst ``decide)
-        (mkApp4 (Lean.mkConst ``GE.ge [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLENat)
-          sizeE (mkNatLit 32))
-        (mkApp2 (Lean.mkConst ``Nat.decLe) (mkNatLit 32) sizeE)
-      let ge400E := mkApp2 (Lean.mkConst ``decide)
-        (mkApp4 (Lean.mkConst ``GE.ge [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLENat)
-          sizeE (mkNatLit 400))
-        (mkApp2 (Lean.mkConst ``Nat.decLe) (mkNatLit 400) sizeE)
-      let hG ← addPrivEq (auxNs ++ `h_m5g) (Lean.mkConst ``Bool)
-        (mkApp2 (Lean.mkConst ``or) gt0E ge32E) (Lean.mkConst ``Bool.true)
-      let hP ← addPrivEq (auxNs ++ `h_m5p) (Lean.mkConst ``Bool)
-        (mkApp2 (Lean.mkConst ``and) gt0E ge400E) (Lean.mkConst ``Bool.true)
-      let hM5d ← mkEq "h_m5d" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
-        (appF ``LeanQbe.T.OptFlatLoop.licmPureFlat lAsE lRsE
-          (appF ``LeanQbe.T.OptFlatMem.memLoadFlat lAsE lRsE
-            (appF ``LeanQbe.T.OptFlatValue.gvnFlat lAsE lRsE (Lean.mkConst m5cNm))))) m5dNm
-      let hM5e ← mkEq "h_m5e"
-        (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatPathCond.pathCondOptFlatWith)
-          (mkSomePair cp3C cp4C) lAsE lRsE (Lean.mkConst m5dNm)) m5eNm
-      let hM5 ← mkEq "h_m5" (mkApp2 (Lean.mkConst ``LeanQbe.T.mergeRetsFlat) lRsE
-        (appF `LeanQbe.T.stagedDceO2 lAsE lRsE
-          (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE (Lean.mkConst m5eNm)))) m5Nm
+      let (hG, hP) ← emitCleanGuards
+      let m5d0Nm ← addPrivDef (auxNs ++ `s_m5d0) sd.tflatTyMidE m5d0Lit
+      let m5dNm ← addPrivDef (auxNs ++ `s_m5d) sd.tflatTyMidE m5dLit
+      let hM5d0 ← mkEq "h_m5d0" (appF ``LeanQbe.T.OptFlatMem.memLoadFlat lAsE lRsE
+        (appF ``LeanQbe.T.OptFlatValue.gvnFlat lAsE lRsE (Lean.mkConst m5cNm))) m5d0Nm
+      let hM5d1 ← mkEq "h_m5d1" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
+        (appF ``LeanQbe.T.OptFlatLoop.licmPureFlat lAsE lRsE (Lean.mkConst m5d0Nm))) m5dNm
+      let hM5dPf := mkAppN (Lean.mkConst `LeanQbe.T.midStage_m5d_eq)
+        #[lAsE, lRsE, Lean.mkConst m5cNm, Lean.mkConst m5d0Nm, Lean.mkConst m5dNm,
+          Lean.mkConst hM5d0, Lean.mkConst hM5d1]
+      let (m5eC, hM5e) ← emitPathCondThm (auxNs ++ `pc5e) lAsE lRsE sd.tflatTyMidE
+        (Lean.mkConst m5dNm) (some (cp3C, cp4C)) pc5e
+      let hM5f ← mkEq "h_m5f" (appF `LeanQbe.T.stagedDceO2 lAsE lRsE
+        (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE m5eC)) m5fNm
+      let hM5m ← mkEq "h_m5m"
+        (mkApp2 (Lean.mkConst ``LeanQbe.T.mergeRetsFlat) lRsE (Lean.mkConst m5fNm)) m5Nm
+      let hM5Pf := mkAppN (Lean.mkConst `LeanQbe.T.midStage_m5_clean_eq)
+        #[lAsE, lRsE, m5eC, Lean.mkConst m5fNm, Lean.mkConst m5Nm,
+          Lean.mkConst hM5f, Lean.mkConst hM5m]
       pure <| mkAppN (Lean.mkConst `LeanQbe.T.midStageFlatWith_eq_plans_clean)
         #[ltE, crossDataE, efC, cp1C, cp2C, cp3C, cp4C,
           Lean.mkConst m0Nm, Lean.mkConst m1Nm, Lean.mkConst m2aNm, Lean.mkConst m2bNm,
           Lean.mkConst m2Nm, Lean.mkConst m3aNm, Lean.mkConst m3bNm, Lean.mkConst m3Nm,
-          Lean.mkConst m4aNm, Lean.mkConst m4Nm, Lean.mkConst m5aNm, Lean.mkConst m5bNm,
-          Lean.mkConst m5cNm, Lean.mkConst m5dNm, Lean.mkConst m5eNm,
+          Lean.mkConst m4aNm, Lean.mkConst m4Nm, m5aC, m5bC,
+          Lean.mkConst m5cNm, Lean.mkConst m5dNm, m5eC,
           Lean.mkConst m5Nm, Lean.mkConst hCd, Lean.mkConst hM0, Lean.mkConst hM1,
-          Lean.mkConst hM2a, Lean.mkConst hM2b, Lean.mkConst hM2, Lean.mkConst hM3a,
-          Lean.mkConst hM3b, Lean.mkConst hM3, Lean.mkConst hM4a, Lean.mkConst hM4,
-          Lean.mkConst hM5a, Lean.mkConst hM5b, Lean.mkConst hM5c, Lean.mkConst hG,
-          Lean.mkConst hP, Lean.mkConst hM5d, Lean.mkConst hM5e, Lean.mkConst hM5]
-    else
-      let hM5 ← mkEq "h_m5" (mkApp2 (Lean.mkConst ``LeanQbe.T.mergeRetsFlat) lRsE
-        (mkApp4 (Lean.mkConst ``LeanQbe.T.lateTailCleanFlatWith) p34OptE lAsE lRsE
-          (appF `LeanQbe.T.stagedTailDup lAsE lRsE (Lean.mkConst m5bNm)))) m5Nm
+          Lean.mkConst hM2a, Lean.mkConst hM2b, Lean.mkConst hM2, hM3aPf,
+          hM3bPf, Lean.mkConst hM3, hM4aPf, Lean.mkConst hM4,
+          Lean.mkConst hM5a, Lean.mkConst hM5b, hM5cPf, Lean.mkConst hG,
+          Lean.mkConst hP, hM5dPf, Lean.mkConst hM5e, hM5Pf]
+    | none =>
+      let hM5f ← mkEq "h_m5f"
+        (mkApp4 (Lean.mkConst ``LeanQbe.T.lateTailCleanFlatWith)
+          p34OptE lAsE lRsE (Lean.mkConst m5cNm)) m5fNm
+      let hM5m ← mkEq "h_m5m"
+        (mkApp2 (Lean.mkConst ``LeanQbe.T.mergeRetsFlat) lRsE (Lean.mkConst m5fNm)) m5Nm
+      let hM5Pf := mkAppN (Lean.mkConst `LeanQbe.T.midStage_m5_short_plans_eq)
+        #[p34OptE, lAsE, lRsE, m5bC, Lean.mkConst m5cNm, Lean.mkConst m5fNm, Lean.mkConst m5Nm,
+          hM5cPf, Lean.mkConst hM5f, Lean.mkConst hM5m]
       pure <| mkAppN (Lean.mkConst `LeanQbe.T.midStageFlatWith_eq_plans)
         #[ltE, crossDataE, efC, cp1C, cp2C, p34OptE,
           Lean.mkConst m0Nm, Lean.mkConst m1Nm, Lean.mkConst m2aNm, Lean.mkConst m2bNm,
           Lean.mkConst m2Nm, Lean.mkConst m3aNm, Lean.mkConst m3bNm, Lean.mkConst m3Nm,
-          Lean.mkConst m4aNm, Lean.mkConst m4Nm, Lean.mkConst m5aNm, Lean.mkConst m5bNm,
+          Lean.mkConst m4aNm, Lean.mkConst m4Nm, m5aC, m5bC,
           Lean.mkConst m5Nm, Lean.mkConst hCd, Lean.mkConst hM0, Lean.mkConst hM1,
-          Lean.mkConst hM2a, Lean.mkConst hM2b, Lean.mkConst hM2, Lean.mkConst hM3a,
-          Lean.mkConst hM3b, Lean.mkConst hM3, Lean.mkConst hM4a, Lean.mkConst hM4,
-          Lean.mkConst hM5a, Lean.mkConst hM5b, Lean.mkConst hM5]
+          Lean.mkConst hM2a, Lean.mkConst hM2b, Lean.mkConst hM2, hM3aPf,
+          hM3bPf, Lean.mkConst hM3, hM4aPf, Lean.mkConst hM4,
+          Lean.mkConst hM5a, Lean.mkConst hM5b, hM5Pf]
   let ty := mkApp3 (Lean.mkConst ``Eq [.succ .zero]) flatTy
     (mkApp3 (Lean.mkConst ``LeanQbe.T.midStageFlatWith) ltE crossDataE efC) mfC
   let hMfNm ← addPrivThm (auxNs ++ `h_mf) ty pf
@@ -523,11 +1327,22 @@ private def emitStagedFnStep (fnNs : Name) (b : CertBaseEnv)
     (mkApp2 (Lean.mkConst ``LeanQbe.T.TFlat.ext)
       (mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.rs) mfC)
       (mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.body) mfC)) extC
+  let rawCodeC ← Lean.mkConst <$> addPrivDef (fnNs ++ `s_raw) b.listDirTy sd.rawCodeLit
   let excCodeTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero])
     (Lean.mkConst ``String) b.listDirTy
-  let hLow ← addPrivEq (fnNs ++ `h_low) excCodeTy
-    (mkApp4 (Lean.mkConst ``LeanQbe.T.lowerFlatFnPost) b.isaE h0C extC mfC)
-    (mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) b.listDirTy codeE)
+  let okRawE :=
+    mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) b.listDirTy rawCodeC
+  let okCodeE :=
+    mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) b.listDirTy codeE
+  let hLow0 ← addPrivEq (fnNs ++ `h_low0) excCodeTy
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.Rega.lowerFlatFn) b.isaE h0C extC mfC) okRawE
+  let hLowP ← addPrivEq (fnNs ++ `h_lowp) b.listDirTy
+    (mkApp2 (Lean.mkConst ``LeanQbe.T.Isa.postPair) b.isaE rawCodeC) codeE
+  let lowPf := mkAppN (Lean.mkConst `LeanQbe.T.lowerFlatFnPost_eq)
+    #[b.isaE, h0C, extC, mfC, rawCodeC, codeE, Lean.mkConst hLow0, Lean.mkConst hLowP]
+  let lowTy := mkApp3 (Lean.mkConst ``Eq [.one]) excCodeTy
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.lowerFlatFnPost) b.isaE h0C extC mfC) okCodeE
+  let hLow ← addPrivThm (fnNs ++ `h_low) lowTy lowPf
   let optNatTy := mkApp (Lean.mkConst ``Option [.zero]) tys.natTy
   let hBnd ← addPrivEq (fnNs ++ `h_bnd) optNatTy
     (mkAppN (Lean.mkConst ``LeanQbe.T.checkAndBoundExt)
@@ -571,7 +1386,7 @@ def emitStagedChunkThms (chunkNs : Name) (b : CertBaseEnv) (ac : AcycChunkNames)
     (chunkFlatEs : Array Lean.Expr) (chunkFlats : Array TFlatFn)
     (fnIdx0 : Nat) (chunkExt : List (SigEntry × Nat))
     (evalFn : Nat → List (SigEntry × Nat) → TFlatFn → Except String EvalStagedPassData) :
-    CoreM Unit := do
+    CoreM Unit := withOptions (fun o => Elab.async.set o false) do
   let k := chunkFlatEs.size
   if k == 0 || k != chunkFlats.size then
     throwError "emitStagedChunkThms: invalid chunk size ({k} vs {chunkFlats.size})"
@@ -677,7 +1492,8 @@ def emitStagedChunkThms (chunkNs : Name) (b : CertBaseEnv) (ac : AcycChunkNames)
 equalities (`emitStagedChunkThms`). -/
 def emitStagedSegChunks (segNm auxNs : Name) (b : CertBaseEnv)
     (runFnsE flatBaseE : Lean.Expr) (fnsFlatEqNm : Name)
-    (flatFnE : Lean.Expr) (sd : EvalStagedFnData) : CommandElabM Unit := do
+    (flatFnE : Lean.Expr) (sd : EvalStagedFnData) : CommandElabM Unit :=
+  withScope (fun sc => { sc with opts := Elab.async.set sc.opts false }) do
   let some ch := sd.md.chunks.head?
     | throwError "emitStagedSegChunks: empty chunk list"
   let tys := mkCertTypes

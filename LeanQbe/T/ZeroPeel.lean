@@ -31,7 +31,10 @@ Standalone typed-IR (`TFlat`) mid-end optimization pass `Func.zeroPeel` (and con
    are compile-time constants with exact trip count `1 ≤ trip ≤ constUnrollMaxTrip` (`16`) and
    step body size `zpSize (stripJnzTrue body) ≤ constUnrollMaxBody` (`28`) within
    `trip * sz ≤ constUnrollBudget` (`280`), fully unrolling the loop into straight-line code
-   with no loop wrapper and unshifted exit labels.
+   with no loop wrapper and unshifted exit labels (gated per-function on
+   `zpSize tf ≤ constUnrollMaxFnSize` and `zpJnz tf ≤ constUnrollMaxFnJnz` to avoid switch-heavy
+   function bloat). Order-preserving counted unrolling (`unrollCountedSingle`) is likewise gated
+   on `zpJnz (stripJnzTrue body) == 0`.
 
 Correctness (`LeanQbe/T/ZeroPeelLemmas.lean`): `Func.zeroPeel_wf`, `Func.zeroPeel_spec`,
 `Func.zeroPeel_callsOk`, `Fn.zeroPeel_wf`, `Fn.zeroPeel_spec`, `Fn.zeroPeel_callsOk`, and
@@ -67,6 +70,12 @@ structure ZeroPeelConfig where
   /-- Maximum `trip * zpSize (stripJnzTrue body)` budget for constant-trip full unrolling
   (default `280`). -/
   constUnrollBudget : Nat := 280
+  /-- Maximum whole-function `zpSize tf` eligible for constant-trip full unrolling
+  (oversized switch-heavy functions skip `constUnrollSingle`; default `450`). -/
+  constUnrollMaxFnSize : Nat := 450
+  /-- Maximum whole-function `zpJnz tf` eligible for constant-trip full unrolling
+  (default `36`). -/
+  constUnrollMaxFnJnz : Nat := 36
   deriving Repr, DecidableEq, Inhabited
 
 namespace ZeroPeel
@@ -144,6 +153,20 @@ mutual
 @[expose] def zpSizeB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
   | _, .cons b bs => zpSize b + zpSizeB bs
+end
+
+mutual
+/-- Count `.jnz` branch nodes in a `TFlat` term (including nested `.group` blocks). -/
+@[expose] def zpJnz {rs : List Ty} : TFlat rs → Nat
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => zpJnz k
+  | .jnz _ t e => 1 + zpJnz t + zpJnz e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
+  | .group bodies k => zpJnzB bodies + zpJnz k
+
+/-- Block-list companion of `zpJnz`. -/
+@[expose] def zpJnzB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
+  | _, .nil => 0
+  | _, .cons b bs => zpJnz b + zpJnzB bs
 end
 
 mutual
@@ -1012,7 +1035,8 @@ def unrollCountedSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k :
     let step := stripJnzTrue body
     let sz := zpSize step
     let hasSt := hasStore step
-    if zpLoops step > 0 || sz > (if hasSt then 64 else unrollPureMaxSize) then none
+    if zpLoops step > 0 || zpJnz step > 0 ||
+        sz > (if hasSt then 64 else unrollPureMaxSize) then none
     else
       let u := if hasSt && sz ≤ 36 then min unrollN 4 else min unrollN 2
       if u < 2 then none
@@ -1247,13 +1271,25 @@ end
     {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig :=
   zpeelBsAux cfg #[]
 
+/-- Effective per-function config: disables `constUnrollSingle` when the enclosing function exceeds
+`cfg.constUnrollMaxFnSize` or `cfg.constUnrollMaxFnJnz`, preserving widening/peeling/straight-line
+counted unrolling on large switch-heavy functions. -/
+@[expose] def effConfig (cfg : ZeroPeelConfig) {rs : List Ty} (tf : TFlat rs) :
+    ZeroPeelConfig :=
+  if zpSize tf ≤ cfg.constUnrollMaxFnSize && zpJnz tf ≤ cfg.constUnrollMaxFnJnz then
+    cfg
+  else
+    { cfg with constUnrollMaxTrip := 0 }
+
 end ZeroPeel
 
 /-- Apply wide constant-fill vectorization/unrolling and bounded 1st-iteration loop peeling
 directly on a `TFlat` term. -/
 @[expose] def TFlat.zeroPeelWith (cfg : ZeroPeelConfig := {}) {rs : List Ty} (tf : TFlat rs) :
     TFlat rs :=
-  if ZeroPeel.zpSize tf < cfg.maxFnSize then ZeroPeel.zpeelTF cfg tf else tf
+  if ZeroPeel.zpSize tf < cfg.maxFnSize then
+    ZeroPeel.zpeelTF (ZeroPeel.effConfig cfg tf) tf
+  else tf
 
 /-- Apply `ZeroPeel` to a closed `Func` with explicit configuration `cfg`. Reifies once; falls back
 unchanged if `wfCheck` fails or `zpSize tf ≥ cfg.maxFnSize`. -/
@@ -1261,7 +1297,7 @@ unchanged if `wfCheck` fails or `zpSize tf ≥ cfg.maxFnSize`. -/
     Func as rs :=
   let tf := reifyFunc f
   if tf.wfCheck (pushTypes as []) [] && ZeroPeel.zpSize tf < cfg.maxFnSize then
-    denoteFunc (ZeroPeel.zpeelTF cfg tf)
+    denoteFunc (ZeroPeel.zpeelTF (ZeroPeel.effConfig cfg tf) tf)
   else
     f
 

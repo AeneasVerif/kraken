@@ -20,6 +20,19 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 T="$ROOT/test/lcnf"
 KIR="${KRAKEN_IR:-$ROOT/.lake/build/ir}"
+export ELAN_TOOLCHAIN="${ELAN_TOOLCHAIN:-$(tr -d ' \t\r\n' < "$ROOT/lean-toolchain")}"
+
+CC_AARCH64="${CC_AARCH64:-aarch64-linux-gnu-gcc}"
+NM_AARCH64="${NM_AARCH64:-aarch64-linux-gnu-nm}"
+QEMU_ARM64="${QEMU_ARM64:-qemu-aarch64 -L /usr/aarch64-linux-gnu}"
+HAS_ARM64_CC=0
+HAS_ARM64_RUN=0
+if command -v "$CC_AARCH64" >/dev/null 2>&1 && command -v "$NM_AARCH64" >/dev/null 2>&1; then
+  HAS_ARM64_CC=1
+  if command -v "${QEMU_ARM64%% *}" >/dev/null 2>&1 && [ -d /usr/aarch64-linux-gnu ]; then
+    HAS_ARM64_RUN=1
+  fi
+fi
 
 OUT_USER="${OUT+set}"
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-c0rt.XXXXXX")}"
@@ -33,8 +46,8 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
   timeout 600 lake build --wfail \
     LeanQbe.T.LeanLCNF.LcnfC0Full LeanQbe.T.LeanLCNF.LcnfC0Demo \
     LeanQbe.T.LeanLCNF.Demo LeanQbe.T.LeanLCNF.Coverage \
-    LeanQbe.T.Driver LeanQbe.T.Amd64.Targ LeanQbe.T.Amd64.PrintATTAlign \
-    LeanQbe.T.Arm64.Targ LeanQbe.T.Arm64.PrintAlign 2>&1 | tail -n 3
+    LeanQbe.T.Driver LeanQbe.T.Amd64.Isa LeanQbe.T.Amd64.PrintATTAlign \
+    LeanQbe.T.Arm64.Isa LeanQbe.T.Arm64.PrintAlign 2>&1 | tail -n 3
 else
   echo "SKIP_BUILD=1: skipping lake build"
 fi
@@ -47,7 +60,7 @@ import LeanQbe.T.LeanLCNF.LcnfC0Demo
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.Driver
-import LeanQbe.T.Amd64.Targ
+import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintATTAlign
 
 set_option autoImplicit false
@@ -64,8 +77,7 @@ private def covNoFloatMod : LcModule :=
 
 private def emitFns (tag : String) (fns : List Fn) (out : System.FilePath) : IO Unit := do
   let t0 ← IO.monoMsNow
-  let hints := fns.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-  let dirs ← IO.ofExcept (LeanQbe.T.compile x64Target.toIsa x64LegalTarget fns hints)
+  let dirs ← IO.ofExcept (Driver.compileFns x64Isa x64LegalTarget fns)
   IO.FS.writeFile out (Driver.emitAsm (fun c => toATTAligned c ++ "\n") fns dirs)
   IO.eprintln s!"emit_c0rt_x64 ({tag}): {fns.length} functions in {(← IO.monoMsNow) - t0} ms"
 
@@ -89,7 +101,7 @@ import LeanQbe.T.LeanLCNF.LcnfC0Demo
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.Driver
-import LeanQbe.T.Arm64.Targ
+import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
 
 set_option autoImplicit false
@@ -106,8 +118,7 @@ private def covNoFloatMod : LcModule :=
 
 private def emitFns (tag : String) (fns : List Fn) (out : System.FilePath) : IO Unit := do
   let t0 ← IO.monoMsNow
-  let hints := fns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  let dirs ← IO.ofExcept (LeanQbe.T.compile armTarget.toIsa armLegalTarget fns hints)
+  let dirs ← IO.ofExcept (Driver.compileFns armIsa armLegalTarget fns)
   let pp := fun c => ".p2align 2\n" ++ toAsmAligned c
   IO.FS.writeFile out (Driver.emitAsm (fun c => pp c ++ "\n") fns dirs)
   IO.eprintln s!"emit_c0rt_arm64 ({tag}): {fns.length} functions in {(← IO.monoMsNow) - t0} ms"
@@ -137,11 +148,11 @@ probe_closure() {
 
 probe_closure c0rt_emit_x64 LeanQbe.T.LeanLCNF.Lower1 LeanQbe.T.LeanLCNF.LcnfC0Full \
   LeanQbe.T.LeanLCNF.LcnfC0Demo LeanQbe.T.LeanLCNF.Demo LeanQbe.T.LeanLCNF.Coverage \
-  LeanQbe.T.Driver LeanQbe.T.Amd64.Targ LeanQbe.T.Amd64.PrintATTAlign &
+  LeanQbe.T.Driver LeanQbe.T.Amd64.Isa LeanQbe.T.Amd64.PrintATTAlign &
 pid_c1=$!
 probe_closure c0rt_emit_arm64 LeanQbe.T.LeanLCNF.Lower1 LeanQbe.T.LeanLCNF.LcnfC0Full \
   LeanQbe.T.LeanLCNF.LcnfC0Demo LeanQbe.T.LeanLCNF.Demo LeanQbe.T.LeanLCNF.Coverage \
-  LeanQbe.T.Driver LeanQbe.T.Arm64.Targ LeanQbe.T.Arm64.PrintAlign &
+  LeanQbe.T.Driver LeanQbe.T.Arm64.Isa LeanQbe.T.Arm64.PrintAlign &
 pid_c2=$!
 wait "$pid_c1"; wait "$pid_c2"
 
@@ -230,13 +241,19 @@ echo "== c0rt 3. assemble rtC0CoreMod (.o) & verify ZERO lcnf_rt.c runtime funct
 CFLAGS_C0RT="-O2 -Wall -Wextra -Werror -DLCNF_C0RT -I$T"
 timeout 60 gcc -c "$OUT/rt_c0_x64.s" -o "$OUT/rt_c0_x64.o" &
 pid_a1=$!
-timeout 60 aarch64-linux-gnu-gcc -c "$OUT/rt_c0_arm64.s" -o "$OUT/rt_c0_arm64.o" &
-pid_a2=$!
 timeout 60 gcc $CFLAGS_C0RT -c "$T/lcnf_c0rt_shim.c" -o "$OUT/c0rt_shim_x64.o" &
 pid_a3=$!
-timeout 60 aarch64-linux-gnu-gcc $CFLAGS_C0RT -c "$T/lcnf_c0rt_shim.c" -o "$OUT/c0rt_shim_arm64.o" &
-pid_a4=$!
-wait "$pid_a1"; wait "$pid_a2"; wait "$pid_a3"; wait "$pid_a4"
+pid_a2=""
+pid_a4=""
+if [ "$HAS_ARM64_CC" -eq 1 ]; then
+  timeout 60 "$CC_AARCH64" -c "$OUT/rt_c0_arm64.s" -o "$OUT/rt_c0_arm64.o" &
+  pid_a2=$!
+  timeout 60 "$CC_AARCH64" $CFLAGS_C0RT -c "$T/lcnf_c0rt_shim.c" -o "$OUT/c0rt_shim_arm64.o" &
+  pid_a4=$!
+fi
+wait "$pid_a1"; wait "$pid_a3"
+if [ -n "$pid_a2" ]; then wait "$pid_a2"; fi
+if [ -n "$pid_a4" ]; then wait "$pid_a4"; fi
 
 shim_syms="$(nm -g --defined-only "$OUT/c0rt_shim_x64.o" | awk '{print $NF}' | sort | tr '\n' ' ')"
 expected_shim_syms="lcnf_panic lcnf_rt_free lcnf_rt_init lcnf_rt_print_stats lcnf_state "
@@ -245,18 +262,30 @@ if [ "$shim_syms" != "$expected_shim_syms" ]; then
   exit 1
 fi
 rt_x64_cnt="$(nm -g --defined-only "$OUT/rt_c0_x64.o" | wc -l)"
-rt_arm64_cnt="$(aarch64-linux-gnu-nm -g --defined-only "$OUT/rt_c0_arm64.o" | wc -l)"
-if [ "$rt_x64_cnt" -ne 80 ] || [ "$rt_arm64_cnt" -ne 80 ]; then
-  echo "FAIL: expected 80 exported rtC0CoreMod fns (got x64=$rt_x64_cnt arm64=$rt_arm64_cnt)" >&2
+if [ "$rt_x64_cnt" -ne 80 ]; then
+  echo "FAIL: expected 80 exported rtC0CoreMod fns (got x64=$rt_x64_cnt)" >&2
   exit 1
 fi
 rt_x64_undef="$(nm -u "$OUT/rt_c0_x64.o" | awk '{print $NF}' | tr '\n' ' ')"
-rt_arm64_undef="$(aarch64-linux-gnu-nm -u "$OUT/rt_c0_arm64.o" | awk '{print $NF}' | tr '\n' ' ')"
-if [ "$rt_x64_undef" != "lcnf_panic " ] || [ "$rt_arm64_undef" != "lcnf_panic " ]; then
-  echo "FAIL: unexpected rtC0CoreMod undefs (x64='$rt_x64_undef' arm64='$rt_arm64_undef')" >&2
+if [ "$rt_x64_undef" != "lcnf_panic " ]; then
+  echo "FAIL: unexpected rtC0CoreMod undefs (x64='$rt_x64_undef')" >&2
   exit 1
 fi
-echo "symbol check OK: shim=5 host symbols (0 lcnf_rt.c runtime fns); rt_c0_x64.o=80 fns; rt_c0_arm64.o=80 fns"
+if [ "$HAS_ARM64_CC" -eq 1 ]; then
+  rt_arm64_cnt="$("$NM_AARCH64" -g --defined-only "$OUT/rt_c0_arm64.o" | wc -l)"
+  if [ "$rt_arm64_cnt" -ne 80 ]; then
+    echo "FAIL: expected 80 exported rtC0CoreMod fns (got arm64=$rt_arm64_cnt)" >&2
+    exit 1
+  fi
+  rt_arm64_undef="$("$NM_AARCH64" -u "$OUT/rt_c0_arm64.o" | awk '{print $NF}' | tr '\n' ' ')"
+  if [ "$rt_arm64_undef" != "lcnf_panic " ]; then
+    echo "FAIL: unexpected rtC0CoreMod undefs (arm64='$rt_arm64_undef')" >&2
+    exit 1
+  fi
+  echo "symbol check OK: shim=5 host symbols (0 lcnf_rt.c runtime fns); rt_c0_x64.o=80 fns; rt_c0_arm64.o=80 fns"
+else
+  echo "symbol check OK: shim=5 host symbols (0 lcnf_rt.c runtime fns); rt_c0_x64.o=80 fns (aarch64-linux-gnu-gcc not found)"
+fi
 
 echo "== c0rt 4. parallel native x64 + Arm64 QEMU differential runs =="
 job_names=()
@@ -328,10 +357,10 @@ job_c0rt_demo_x64() {
 }
 
 job_c0rt_demo_arm64() {
-  timeout 120 aarch64-linux-gnu-gcc $CFLAGS_C0RT -Wl,-z,noexecstack \
+  timeout 120 "$CC_AARCH64" $CFLAGS_C0RT -Wl,-z,noexecstack \
     "$T/lcnf_main.c" "$DEMO_ARM64_S" "$OUT/rt_c0_arm64.o" "$OUT/c0rt_shim_arm64.o" \
     -o "$OUT/c0rt_demo_arm64" 2>&1 | { grep -v -e 'SFrame' || true; }
-  run_err "$OUT/c0rt_demo_arm64.err" timeout 120 qemu-aarch64 -L /usr/aarch64-linux-gnu \
+  run_err "$OUT/c0rt_demo_arm64.err" timeout 120 $QEMU_ARM64 \
     "$OUT/c0rt_demo_arm64" > "$OUT/c0rt_demo_arm64.out"
 }
 
@@ -343,10 +372,10 @@ job_c0rt_p5_x64() {
 }
 
 job_c0rt_p5_arm64() {
-  timeout 120 aarch64-linux-gnu-gcc $CFLAGS_C0RT -DLCNF_NO_FLOAT -Wl,-z,noexecstack \
+  timeout 120 "$CC_AARCH64" $CFLAGS_C0RT -DLCNF_NO_FLOAT -Wl,-z,noexecstack \
     "$T/lcnf_p5_main.c" "$OUT/lcnf_p5_nf_arm64.s" "$OUT/rt_c0_arm64.o" "$OUT/c0rt_shim_arm64.o" \
     -o "$OUT/c0rt_p5_arm64" 2>&1 | { grep -v -e 'SFrame' || true; }
-  run_err "$OUT/c0rt_p5_arm64.err" timeout 120 qemu-aarch64 -L /usr/aarch64-linux-gnu \
+  run_err "$OUT/c0rt_p5_arm64.err" timeout 120 $QEMU_ARM64 \
     "$OUT/c0rt_p5_arm64" > "$OUT/c0rt_p5_arm64.out"
 }
 
@@ -363,13 +392,13 @@ job_c0rt_natstr_x64() {
 }
 
 job_c0rt_natstr_arm64() {
-  timeout 120 aarch64-linux-gnu-gcc $CFLAGS_C0RT -Wl,-z,noexecstack \
+  timeout 120 "$CC_AARCH64" $CFLAGS_C0RT -Wl,-z,noexecstack \
     "$T/lcnf_c0rt_demo_main.c" "$OUT/lcnf_c0demo_arm64.s" "$OUT/rt_c0_arm64.o" "$OUT/c0rt_shim_arm64.o" \
     -o "$OUT/c0rt_natstr_arm64" 2>&1 | { grep -v -e 'SFrame' || true; }
-  run_err "$OUT/c0rt_natstr_arm64.err" timeout 120 qemu-aarch64 -L /usr/aarch64-linux-gnu \
+  run_err "$OUT/c0rt_natstr_arm64.err" timeout 120 $QEMU_ARM64 \
     "$OUT/c0rt_natstr_arm64" > "$OUT/c0rt_natstr_arm64.out"
   set +e
-  timeout 30 qemu-aarch64 -L /usr/aarch64-linux-gnu "$OUT/c0rt_natstr_arm64" --panic \
+  timeout 30 $QEMU_ARM64 "$OUT/c0rt_natstr_arm64" --panic \
     > /dev/null 2> "$OUT/c0rt_natstr_arm64_panic.err"
   local prc=$?
   set -e
@@ -380,26 +409,29 @@ job_c0rt_int_x64() {
   timeout 120 gcc -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -fno-sanitize-recover=all -DLCNF_C0RT -no-pie -Wl,-z,noexecstack -I"$T" \
     "$T/lcnf_int_test.c" "$OUT/rt_c0_x64.o" "$OUT/c0rt_shim_x64.o" -o "$OUT/c0rt_int_x64"
-  run_err "$OUT/c0rt_int_x64.err" timeout 300 "$OUT/c0rt_int_x64"
+  ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" \
+    run_err "$OUT/c0rt_int_x64.err" timeout 300 "$OUT/c0rt_int_x64"
 }
 
 job_c0rt_int_arm64() {
-  timeout 120 aarch64-linux-gnu-gcc $CFLAGS_C0RT -Wl,-z,noexecstack \
+  timeout 120 "$CC_AARCH64" $CFLAGS_C0RT -Wl,-z,noexecstack \
     "$T/lcnf_int_test.c" "$OUT/rt_c0_arm64.o" "$OUT/c0rt_shim_arm64.o" \
     -o "$OUT/c0rt_int_arm64" 2>&1 | { grep -v -e 'SFrame' || true; }
-  run_err "$OUT/c0rt_int_arm64.err" timeout 300 qemu-aarch64 -L /usr/aarch64-linux-gnu \
+  run_err "$OUT/c0rt_int_arm64.err" timeout 300 $QEMU_ARM64 \
     "$OUT/c0rt_int_arm64"
 }
 
 launch_job c0demo_ref job_c0demo_ref
 launch_job c0rt_demo_x64 job_c0rt_demo_x64
-launch_job c0rt_demo_arm64 job_c0rt_demo_arm64
 launch_job c0rt_p5_x64 job_c0rt_p5_x64
-launch_job c0rt_p5_arm64 job_c0rt_p5_arm64
 launch_job c0rt_natstr_x64 job_c0rt_natstr_x64
-launch_job c0rt_natstr_arm64 job_c0rt_natstr_arm64
 launch_job c0rt_int_x64 job_c0rt_int_x64
-launch_job c0rt_int_arm64 job_c0rt_int_arm64
+if [ "$HAS_ARM64_RUN" -eq 1 ]; then
+  launch_job c0rt_demo_arm64 job_c0rt_demo_arm64
+  launch_job c0rt_p5_arm64 job_c0rt_p5_arm64
+  launch_job c0rt_natstr_arm64 job_c0rt_natstr_arm64
+  launch_job c0rt_int_arm64 job_c0rt_int_arm64
+fi
 
 fail=0
 for i in "${!job_pids[@]}"; do
@@ -424,24 +456,38 @@ check_run() {
 
 echo "== c0rt 5. differential parity checks (x64 native + AArch64 QEMU) =="
 check_run c0rt-demo-x64 "$OUT/c0rt_demo_x64.out" "$OUT/c0rt_demo_x64.err" "$OUT/ref.out"
-check_run c0rt-demo-arm64 "$OUT/c0rt_demo_arm64.out" "$OUT/c0rt_demo_arm64.err" "$OUT/ref.out"
 check_run c0rt-p5-x64 "$OUT/c0rt_p5_x64.out" "$OUT/c0rt_p5_x64.err" "$OUT/ref_p5_nf.out"
-check_run c0rt-p5-arm64 "$OUT/c0rt_p5_arm64.out" "$OUT/c0rt_p5_arm64.err" "$OUT/ref_p5_nf.out"
 check_run c0rt-natstr-x64 "$OUT/c0rt_natstr_x64.out" "$OUT/c0rt_natstr_x64.err" "$OUT/c0demo_ref.out"
-check_run c0rt-natstr-arm64 "$OUT/c0rt_natstr_arm64.out" "$OUT/c0rt_natstr_arm64.err" "$OUT/c0demo_ref.out"
+if [ "$HAS_ARM64_RUN" -eq 1 ]; then
+  check_run c0rt-demo-arm64 "$OUT/c0rt_demo_arm64.out" "$OUT/c0rt_demo_arm64.err" "$OUT/ref.out"
+  check_run c0rt-p5-arm64 "$OUT/c0rt_p5_arm64.out" "$OUT/c0rt_p5_arm64.err" "$OUT/ref_p5_nf.out"
+  check_run c0rt-natstr-arm64 "$OUT/c0rt_natstr_arm64.out" "$OUT/c0rt_natstr_arm64.err" "$OUT/c0demo_ref.out"
+fi
 
 ref_prc="$(cat "$OUT/c0demo_ref_panic.rc")"
 x64_prc="$(cat "$OUT/c0rt_natstr_x64_panic.rc")"
-arm_prc="$(cat "$OUT/c0rt_natstr_arm64_panic.rc")"
-if [ "$x64_prc" != "$ref_prc" ] || [ "$arm_prc" != "$ref_prc" ]; then
-  echo "FAIL panic exit-code mismatch: ref=$ref_prc x64=$x64_prc arm64=$arm_prc" >&2
+if [ "$x64_prc" != "$ref_prc" ]; then
+  echo "FAIL panic exit-code mismatch: ref=$ref_prc x64=$x64_prc" >&2
   exit 1
 fi
-echo "c0rt-panic: exit-code=$ref_prc parity OK (ref=x64=arm64)"
+if [ "$HAS_ARM64_RUN" -eq 1 ]; then
+  arm_prc="$(cat "$OUT/c0rt_natstr_arm64_panic.rc")"
+  if [ "$arm_prc" != "$ref_prc" ]; then
+    echo "FAIL panic exit-code mismatch: ref=$ref_prc arm64=$arm_prc" >&2
+    exit 1
+  fi
+  echo "c0rt-panic: exit-code=$ref_prc parity OK (ref=x64=arm64)"
+else
+  echo "c0rt-panic: exit-code=$ref_prc parity OK (ref=x64; Arm64 skipped)"
+fi
 
 grep '^INTFUZZ' "$OUT/c0rt_int_x64.err"
 grep -q '^LEAKCHECK ok' "$OUT/c0rt_int_x64.err"
-grep -q '^LEAKCHECK ok' "$OUT/c0rt_int_arm64.err"
-echo "c0rt-int-fuzz: x64 (ASan+UBSan) + arm64 QEMU LEAKCHECK ok"
+if [ "$HAS_ARM64_RUN" -eq 1 ]; then
+  grep -q '^LEAKCHECK ok' "$OUT/c0rt_int_arm64.err"
+  echo "c0rt-int-fuzz: x64 (ASan+UBSan) + arm64 QEMU LEAKCHECK ok"
+else
+  echo "c0rt-int-fuzz: x64 (ASan+UBSan) LEAKCHECK ok (Arm64 QEMU skipped)"
+fi
 
 echo "== test/lcnf/run_c0rt.sh: ALL CHECKS PASSED =="

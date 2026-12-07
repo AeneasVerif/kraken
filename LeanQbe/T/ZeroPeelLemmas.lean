@@ -2045,7 +2045,7 @@ theorem TFlat.wfCheck_zeroPeelWith (cfg : ZeroPeelConfig := {}) {rs : List Ty}
     (h : tf.wfCheck G D = true) : (tf.zeroPeelWith cfg).wfCheck G D = true := by
   dsimp only [TFlat.zeroPeelWith]
   split
-  · exact ZeroPeel.wfCheck_zpeelTF cfg tf G D h
+  · exact ZeroPeel.wfCheck_zpeelTF (ZeroPeel.effConfig cfg tf) tf G D h
   · exact h
 
 /-- Relational PHOAS well-formedness preservation for `Func.zeroPeelWith`. -/
@@ -2053,7 +2053,8 @@ theorem Func.zeroPeelWith_wf (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf) : (f.zeroPeelWith cfg).Wf := by
   dsimp only [Func.zeroPeelWith]
   split
-  · exact Func.wf_of_denote (ZeroPeel.zpeelTF cfg (reifyFunc f)) rfl
+  · exact Func.wf_of_denote
+      (ZeroPeel.zpeelTF (ZeroPeel.effConfig cfg (reifyFunc f)) (reifyFunc f)) rfl
   · exact hf
 
 /-- Weakest-precondition semantic refinement for `Func.zeroPeelWith`. -/
@@ -2066,8 +2067,9 @@ theorem Func.zeroPeelWith_spec (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
   · rename_i hcond
     rw [Bool.and_eq_true] at hcond
     have hRen := Func.renorm_spec hf h
-    exact ZeroPeel.zpeelTF_wp cfg (reifyFunc f) (pushTypes as []) [] hcond.1
-      (pushTup xs []) [] [] (ZeroPeel.CtxTypes_pushTup xs .nil) .nil .nil trivial hRen
+    exact ZeroPeel.zpeelTF_wp (ZeroPeel.effConfig cfg (reifyFunc f)) (reifyFunc f)
+      (pushTypes as []) [] hcond.1 (pushTup xs []) [] []
+      (ZeroPeel.CtxTypes_pushTup xs .nil) .nil .nil trivial hRen
   · exact h
 
 /-- Call-closure preservation for `Func.zeroPeelWith`. -/
@@ -2080,8 +2082,9 @@ theorem Func.zeroPeelWith_callsOk (cfg : ZeroPeelConfig := {})
   dsimp only [Func.zeroPeelWith]
   split
   · have hSyn := (PassFlatKit.callsOkTF_reify_iff (allowed := allowed) (exits := exits) hf).2 hc
-    exact PassFlatKit.callsOkTF_denote (ZeroPeel.zpeelTF cfg (reifyFunc f))
-      (ZeroPeel.zpeelTF_callsOk cfg (reifyFunc f) hSyn) _ _
+    exact PassFlatKit.callsOkTF_denote
+      (ZeroPeel.zpeelTF (ZeroPeel.effConfig cfg (reifyFunc f)) (reifyFunc f))
+      (ZeroPeel.zpeelTF_callsOk (ZeroPeel.effConfig cfg (reifyFunc f)) (reifyFunc f) hSyn) _ _
   · exact hc
 
 /-- Closed-function relational well-formedness preservation for `Func.zeroPeel`. -/

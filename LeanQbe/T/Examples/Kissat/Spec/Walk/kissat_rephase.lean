@@ -42,10 +42,10 @@ copies `phases` into `phases_target`, and updates `rephase_limit` while preservi
       h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h walkArrs vs ⋆ R) m ∧
       ∀ (unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
-          ctype' cref' c0' c1' st' ag' ni' inc' wcnt' rep' rlim' : BitVec 64)
+          ctype' cref' c0' c1' st' ag' ni' cfl' inc' wcnt' rep' rlim' : BitVec 64)
         (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         let h' := rephaseHdr h unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql'
-          ta' ba' oom' fuel' ctype' cref' c0' c1' st' ag' ni' inc' wcnt' rep' rlim'
+          ta' ba' oom' fuel' ctype' cref' c0' c1' st' ag' ni' cfl' inc' wcnt' rep' rlim'
         M6Geom hp ext' →
         WalkHdrBounds h' →
         ArrLensOk h' walkArrs vs' →

@@ -16,7 +16,7 @@ meta import LeanQbe.T.Amd64.AsmV2.Sound
 meta import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Examples.Kissat.Plain
-meta import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
+meta import LeanQbe.T.Examples.Bitblast.Src.Split
 meta import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbeTest.T.Common.Fixtures
@@ -627,7 +627,7 @@ run_meta do
   let (uDirs, uBytes, uInsns) ← checkObjdumpParity "allOps" allOpsTestProg (some "entry_fn") true
   let kProg ← compileCorpus "kissat" LeanQbe.T.Examples.Kissat.Plain.plainModule
   let bProg ← compileCorpus "bitblast"
-    LeanQbe.T.Examples.Bitblast.Src.ArtSolver.ariscaSolverModule
+    LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule
   let aProg ← compileCorpus "arrayDemo" LeanQbe.T.LeanLCNF.arrayDemoLinkedMod
   let lProg ← compileCorpus "lrat" LeanQbe.T.Examples.LratBytes.lratBytesModule
   let (kDirs, kBytes, kInsns) ← checkObjdumpParity "kissat" kProg none

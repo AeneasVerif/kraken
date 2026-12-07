@@ -267,25 +267,23 @@ def mergeRunsLoop {α : Type} (lt : α → α → Bool) : Nat → List (List α)
 def mergeSort {α : Type} (lt : α → α → Bool) (xs : List α) : List α :=
   mergeRunsLoop lt (xs.length + 1) (xs.map fun x => [x])
 
-/-- Kernel-reducible block set represented as `Array Bool` of length `n`. -/
-abbrev BlockMask := Array Bool
+/-- Kernel-reducible block set represented as a `Nat` bitmask (native GMP ops in kernel). -/
+abbrev BlockMask := Nat
 
 def inBitMask (bm : BlockMask) (b : Nat) : Bool :=
-  bm.getD b false
+  ((bm >>> b) &&& 1) == 1
 
 def maskSet (bm : BlockMask) (b : Nat) : BlockMask :=
-  bm.set! b true
+  bm ||| (1 <<< b)
 
 def maskAnd (a b : BlockMask) : BlockMask :=
-  foldRange 0 a.size a fun i acc =>
-    if acc.getD i false && !(b.getD i false) then acc.set! i false else acc
+  a &&& b
 
 def maskEq (a b : BlockMask) : Bool :=
-  a.size == b.size &&
-    foldRange 0 a.size true fun i acc => acc && (a.getD i false == b.getD i false)
+  a == b
 
-def maskPopcount (bm : BlockMask) : Nat :=
-  foldRange 0 bm.size 0 fun i cnt => if bm.getD i false then cnt + 1 else cnt
+def maskPopcount (n : Nat) (bm : BlockMask) : Nat :=
+  foldRange 0 n 0 fun i cnt => if inBitMask bm i then cnt + 1 else cnt
 
 /-- Build label-to-block-ID lookup table. -/
 def buildLabelMap {D C : Type} (bs : Array (RawBlock D C)) : List (Sym × Nat) :=
@@ -322,7 +320,7 @@ def buildCfg {D C : Type} (bs : Array (RawBlock D C)) (lmap : List (Sym × Nat))
 
 /-- BFS reachability mask from block `0`. -/
 def computeReachMask (n : Nat) (succs : Array (List Nat)) : BlockMask :=
-  let init := (Array.replicate n false).set! 0 true
+  let init : BlockMask := maskSet 0 0
   foldWork (n * 2 + 2) [0] init fun u rest reach =>
     succs[u]!.foldl (fun (wk, r) v =>
       if v < n && !inBitMask r v then (v :: wk, maskSet r v) else (wk, r)) (rest, reach)
@@ -331,7 +329,7 @@ def computeReachMask (n : Nat) (succs : Array (List Nat)) : BlockMask :=
 def computeDoms (n : Nat) (reach : BlockMask) (preds : Array (List Nat)) : Array BlockMask :=
   let dom0 : Array BlockMask :=
     let base := Array.replicate n reach
-    if n > 0 then base.set! 0 (maskSet (Array.replicate n false) 0) else base
+    if n > 0 then base.set! 0 (maskSet 0 0) else base
   fixIter (n + 2) dom0 fun dom =>
     foldRange 1 (n - 1) (dom, false) fun u (d, changed) =>
       if inBitMask reach u then
@@ -347,13 +345,13 @@ def computeDoms (n : Nat) (reach : BlockMask) (preds : Array (List Nat)) : Array
 /-- Natural loop bodies (`hdrMask[h]`), per-block `loopDepth`, and `innerHdr` (`-1` if none). -/
 def computeLoops (n : Nat) (reach : BlockMask) (succs preds : Array (List Nat))
     (dom : Array BlockMask) : Array BlockMask × Array Nat × Array Int :=
-  let emptyMask := Array.replicate n false
+  let emptyMask : BlockMask := 0
   let (hdrMask, isHdr) :=
-    foldRange 0 n (Array.replicate n emptyMask, Array.replicate n false) fun u (hm, ih) =>
+    foldRange 0 n (Array.replicate n emptyMask, (0 : BlockMask)) fun u (hm, ih) =>
       if inBitMask reach u then
         succs[u]!.foldl (fun (hm1, ih1) h =>
           if h < n && inBitMask dom[u]! h then
-            let ih2 := ih1.set! h true
+            let ih2 := maskSet ih1 h
             let bm0 := maskSet hm1[h]! h
             let bm1 :=
               if u != h && !inBitMask bm0 u then
@@ -369,7 +367,7 @@ def computeLoops (n : Nat) (reach : BlockMask) (succs preds : Array (List Nat))
       else (hm, ih)
   let loops : List (Nat × Nat × BlockMask) :=
     foldRange 0 n [] fun h acc =>
-      if isHdr[h]! then (maskPopcount hdrMask[h]!, h, hdrMask[h]!) :: acc else acc
+      if inBitMask isHdr h then (maskPopcount n hdrMask[h]!, h, hdrMask[h]!) :: acc else acc
   let sortedLoops := mergeSort (fun a b => a.1 < b.1 || (a.1 == b.1 && a.2.1 < b.2.1)) loops
   let (loopDepth, innerHdr) :=
     sortedLoops.foldl (fun (ld, ih) (_, h, bmask) =>
@@ -431,23 +429,23 @@ def planOrder {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) : L
     let (hdrMask, loopDepth, innerHdr) := computeLoops n reach succs preds dom
 
     -- Identify cold blocks (nofall / cold call / fixed-point outside loops)
-    let cold0 : Array Bool :=
-      foldRange 0 n (Array.replicate n false) fun i acc =>
+    let cold0 : BlockMask :=
+      foldRange 0 n 0 fun i acc =>
         let b := bs[i]!
-        if blockIsNoFall b || b.body.any ops.isColdCall then acc.set! i true else acc
-    let cold : Array Bool :=
+        if blockIsNoFall b || b.body.any ops.isColdCall then maskSet acc i else acc
+    let cold : BlockMask :=
       fixIter (n + 1) cold0 fun c =>
         foldRange 1 (n - 1) (c, false) fun i (c1, ch) =>
-          if !c1[i]! && loopDepth[i]! == 0 then
+          if !inBitMask c1 i && loopDepth[i]! == 0 then
             let ss := succs[i]!
-            if !ss.isEmpty && ss.all (fun s => s < n && c1[s]!) then
-              (c1.set! i true, true)
+            if !ss.isEmpty && ss.all (fun s => s < n && inBitMask c1 s) then
+              (maskSet c1 i, true)
             else (c1, ch)
           else (c1, ch)
 
     -- Only genuinely cold blocks (`ret`/exitJmp, cold calls, and outside-loop blocks that
     -- inevitably reach cold blocks) are sunk to the end of the function. Loop latches are hot!
-    let isColdAny : Array Bool := cold
+    let isColdAny : BlockMask := cold
 
     let lastMustStayLast : Bool :=
       match bs[n - 1]!.term with
@@ -467,7 +465,7 @@ def planOrder {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) : L
     -- Does `v` directly enter a deeper loop than `u`, or act as a 1-block preheader into one?
     let leadsToDeeper (u v : Nat) : Bool :=
       if loopDepth[v]! > loopDepth[u]! then true
-      else if !isColdAny[v]! && loopDepth[v]! == loopDepth[u]! then
+      else if !inBitMask isColdAny v && loopDepth[v]! == loopDepth[u]! then
         match succs[v]! with
         | [w] => w < n && loopDepth[w]! > loopDepth[u]!
         | _ => false
@@ -477,13 +475,13 @@ def planOrder {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) : L
     -- Holding back merges into such a join `v` keeps warm diamonds (`A -> {B,C} -> M`) in
     -- topological order (`A -> B -> jmp M; C -> M`) with zero spurious backward jumps/`.p2align`!
     let hasOtherNonDomWarmPred (u v : Nat) : Bool :=
-      !isColdAny[u]! && !isColdAny[v]! &&
+      !inBitMask isColdAny u && !inBitMask isColdAny v &&
         (preds[v]!).any fun p =>
-          p < n && p != u && !isColdAny[p]! && !isBackEdge p v && !inBitMask dom[u]! p
+          p < n && p != u && !inBitMask isColdAny p && !isBackEdge p v && !inBitMask dom[u]! p
 
     let scoreEdge (u v : Nat) (isUncond isBestArm origFt : Bool) : Int :=
-      let cu := isColdAny[u]!
-      let cv := isColdAny[v]!
+      let cu := inBitMask isColdAny u
+      let cv := inBitMask isColdAny v
       let tier : Int := if !cu && !cv then 2 else if cu && cv then 1 else 0
       let sameL : Int := if staysInLoop u v then 1 else 0
       let d : Int := if sameL == 1 then Int.ofNat (Nat.min loopDepth[u]! loopDepth[v]!) else 0
@@ -497,7 +495,7 @@ def planOrder {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) : L
     let armHotScore (u v : Nat) (origFt : Bool) : Int :=
       let hu := innerHdr[u]!
       let inL : Int := if hu ≥ 0 && inBitMask hdrMask[hu.toNat]! v then 1 else 0
-      let notC : Int := if isColdAny[v]! then 0 else 1
+      let notC : Int := if inBitMask isColdAny v then 0 else 1
       let deeper : Int := if leadsToDeeper u v then 1 else 0
       let oft : Int := if origFt then 1 else 0
       inL * 1000 + notC * 200 + deeper * 50 + oft
@@ -583,54 +581,54 @@ def planOrder {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) : L
       edges.reverse
 
     let initIds : Array Nat := (List.range n).toArray
-    let (chainHead, chainTail, chainNext, isChainHead) :=
-      sortedEdges.foldl (fun (ch, ct, cn, ich) e =>
+    let (chainHead, chainTail, chainNext, mergedHeads) :=
+      sortedEdges.foldl (fun (ch, ct, cn, mh) e =>
         let u := e.u
         let v := e.v
         let cu := ch[u]!
         let cv := ch[v]!
-        if cu != cv && ct[cu]! == u && v == cv && ich[cv]! then
+        if cu != cv && ct[cu]! == u && v == cv && !inBitMask mh cv then
           let mandatory := e.prio ≥ 1000000000
-          if (!mandatory && !isColdAny[u]! && isColdAny[v]! && loopDepth[u]! > 0) ||
+          if (!mandatory && !inBitMask isColdAny u && inBitMask isColdAny v && loopDepth[u]! > 0) ||
              (!mandatory && !staysInLoop u v) ||
              (!mandatory && hasOtherNonDomWarmPred u v) ||
              (lastMustStayLast && ct[cu]! == n - 1) then
-            (ch, ct, cn, ich)
+            (ch, ct, cn, mh)
           else
             let cn' := cn.set! u v
             let ct' := ct.set! cu ct[cv]!
-            let ich' := ich.set! cv false
+            let mh' := maskSet mh cv
             let ch' := updateChainHeads n cn' cu n cv ch
-            (ch', ct', cn', ich')
-        else (ch, ct, cn, ich))
-        (initIds, initIds, Array.replicate n n, Array.replicate n true)
+            (ch', ct', cn', mh')
+        else (ch, ct, cn, mh))
+        (initIds, initIds, Array.replicate n n, (0 : BlockMask))
 
     let chainHeads : List Nat :=
-      (foldRange 0 n [] fun i acc => if isChainHead[i]! then i :: acc else acc).reverse
+      (foldRange 0 n [] fun i acc => if !inBitMask mergedHeads i then i :: acc else acc).reverse
     let numChains := chainHeads.length
 
     let (chainIsCold, chainIsRet, chainPreds, chainWarmFwdPreds) :=
       chainHeads.foldl (fun (cc, cr, cp, cwfp) cid =>
         let mems := collectChainMembers n chainNext n cid []
-        let isC := mems.all fun b => isColdAny[b]!
-        let cc' := cc.set! cid isC
-        let cr' := cr.set! cid (mems.length == 1 && blockIsNoFall bs[cid]!)
+        let isC := mems.all fun b => inBitMask isColdAny b
+        let cc' := if isC then maskSet cc cid else cc
+        let cr' := if mems.length == 1 && blockIsNoFall bs[cid]! then maskSet cr cid else cr
         let (cp', cwfp') := mems.foldl (fun (cp1, cwfp1) b =>
           succs[b]!.foldl (fun (cp2, cwfp2) w =>
             if w < n then
               let cw := chainHead[w]!
               if cw != cid then
-                let cp3 := if !(cp2[cw]!).contains cid then cp2.set! cw (cid :: cp2[cw]!) else cp2
+                let cp3 := cp2.set! cw (maskSet cp2[cw]! cid)
                 let cwfp3 :=
-                  if !isColdAny[b]! && !isBackEdge b w && !(cwfp2[cw]!).contains cid then
-                    cwfp2.set! cw (cid :: cwfp2[cw]!)
+                  if !inBitMask isColdAny b && !isBackEdge b w then
+                    cwfp2.set! cw (maskSet cwfp2[cw]! cid)
                   else cwfp2
                 (cp3, cwfp3)
               else (cp2, cwfp2)
             else (cp2, cwfp2)) (cp1, cwfp1)) (cp, cwfp)
         (cc', cr', cp', cwfp'))
-        (Array.replicate n false, Array.replicate n false,
-         Array.replicate n [], Array.replicate n [])
+        ((0 : BlockMask), (0 : BlockMask),
+         Array.replicate n (0 : BlockMask), Array.replicate n (0 : BlockMask))
 
     let lastCid : Nat := cond lastMustStayLast (chainHead[n - 1]!) n
 
@@ -638,17 +636,18 @@ def planOrder {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) : L
       xs.foldl (fun acc x => match acc with | none => some x | some m => some (Nat.min m x)) none
 
     let (orderedC, _) :=
-      foldRange 1 (numChains - 1) ([0], (Array.replicate n false).set! 0 true)
+      foldRange 1 (numChains - 1) ([0], maskSet 0 0)
         fun _ (ord, placed) =>
           let curC := ord.head!
           let curTail := chainTail[curC]!
           let hu := innerHdr[curTail]!
           let eligible (cw : Nat) : Bool :=
-            !placed[cw]! && (cw != lastCid || ord.length + 1 == numChains)
+            !inBitMask placed cw && (cw != lastCid || ord.length + 1 == numChains)
           let hasPlacedPred (cid : Nat) : Bool :=
-            (chainPreds[cid]!).any fun p => placed[p]!
+            (chainPreds[cid]! &&& placed) != 0
           let allWarmFwdPredsPlaced (cid : Nat) : Bool :=
-            (chainWarmFwdPreds[cid]!).all fun p => placed[p]!
+            let req := chainWarmFwdPreds[cid]!
+            (req &&& placed) == req
           let pickBest (cands : List Nat) : Option Nat :=
             let topo := cands.filter allWarmFwdPredsPlaced
             if !topo.isEmpty then pickMin topo
@@ -665,19 +664,20 @@ def planOrder {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) : L
             if hu ≥ 0 then
               let bm := hdrMask[hu.toNat]!
               let sameLTopo := tailSuccCs.filter fun cw =>
-                !chainIsCold[cw]! && inBitMask bm cw && allWarmFwdPredsPlaced cw
+                !inBitMask chainIsCold cw && inBitMask bm cw && allWarmFwdPredsPlaced cw
               match pickMin sameLTopo with
               | some c => some c
               | none =>
                 let remL := chainHeads.filter fun cw =>
-                  eligible cw && !chainIsCold[cw]! && inBitMask bm cw
+                  eligible cw && !inBitMask chainIsCold cw && inBitMask bm cw
                 pickBest remL
             else none
           let nxt2? : Option Nat :=
             match nxt1? with
             | some c => some c
             | none =>
-              pickMin (tailSuccCs.filter fun cw => !chainIsCold[cw]! && allWarmFwdPredsPlaced cw)
+              pickMin (tailSuccCs.filter fun cw =>
+                !inBitMask chainIsCold cw && allWarmFwdPredsPlaced cw)
           let nxt3? : Option Nat :=
             match nxt2? with
             | some c => some c
@@ -687,7 +687,7 @@ def planOrder {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) : L
                 if hp ≥ 0 then
                   let bm := hdrMask[hp.toNat]!
                   let remL := chainHeads.filter fun cw =>
-                    eligible cw && !chainIsCold[cw]! && inBitMask bm cw
+                    eligible cw && !inBitMask chainIsCold cw && inBitMask bm cw
                   if !remL.isEmpty then pickBest remL
                   else none
                 else none
@@ -695,20 +695,20 @@ def planOrder {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) : L
             match nxt3? with
             | some c => some c
             | none =>
-              let remW := chainHeads.filter fun cw => eligible cw && !chainIsCold[cw]!
+              let remW := chainHeads.filter fun cw => eligible cw && !inBitMask chainIsCold cw
               pickBest remW
           let nxtC? : Option Nat :=
             match nxt4? with
             | some c => some c
             | none =>
               let remC := chainHeads.filter eligible
-              let nonRet := remC.filter fun cw => !chainIsRet[cw]!
+              let nonRet := remC.filter fun cw => !inBitMask chainIsRet cw
               if !nonRet.isEmpty then
                 let tsNr := tailSuccCs.filter fun cw => nonRet.contains cw
                 pickMin (if tsNr.isEmpty then nonRet else tsNr)
               else pickMin remC
           match nxtC? with
-          | some c => (c :: ord, placed.set! c true)
+          | some c => (c :: ord, maskSet placed c)
           | none => (ord, placed)
 
     orderedC.reverse.flatMap fun cid => collectChainMembers n chainNext n cid []

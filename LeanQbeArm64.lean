@@ -202,6 +202,7 @@ public import LeanQbe.T.Arm64.BitblastKbNv
 public import LeanQbe.T.Arm64.BitblastKbNvCdcl
 public import LeanQbe.T.Arm64.BitblastPlanFidelity
 public import LeanQbe.T.Arm64.BlockLayout
+public import LeanQbe.T.Arm64.BlockLayoutLemmas
 public import LeanQbe.T.Arm64.CecCert
 public import LeanQbe.T.Arm64.CecCertKitten
 public import LeanQbe.T.Arm64.CecFrontDoor19Cert
@@ -377,6 +378,7 @@ public import LeanQbe.T.Arm64.KissatPlainCert6
 public import LeanQbe.T.Arm64.KissatPlainOracle
 public import LeanQbe.T.Arm64.LcnfC0ArrayDemoCertArm64
 public import LeanQbe.T.Arm64.LcnfC0E2ECertArm64
+public import LeanQbe.T.Arm64.LcnfC0FfiCertArm64
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnBnNatPow
@@ -410,6 +412,7 @@ public import LeanQbe.T.Arm64.Native.RealizeElab
 public import LeanQbe.T.Arm64.PrintAlign
 public import LeanQbe.T.Arm64.SemExt
 public import LeanQbe.T.Arm64.Targ
+public import LeanQbe.T.Arm64.TargLegal
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.UnionFind
 public import LeanQbe.T.Arm64.WasmBulkOracle

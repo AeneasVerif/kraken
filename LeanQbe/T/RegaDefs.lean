@@ -67,6 +67,7 @@ inductive DefFact where
   | shiftVarImm (w : Nat) (sk : AluShift) (x k : Nat)
   | negVar (w x : Nat)
   | mulVarVar (w x y : Nat)
+  | mulVarImm (w x : Nat) (c : BitVec 64)
   deriving DecidableEq, Repr
 
 /-- `recordDef` fact of `lshr`/`ashr (.bits n) (.var x) (.imm k)`. -/

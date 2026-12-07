@@ -540,7 +540,7 @@ def extractLea64 (defs : Trie DefFact) :
     Option (Option Nat × Nat × AddrScale × Int64)
   | _, _, .add (.bits 64), (.var x, .imm c, ())
   | _, _, .add (.bits 64), (.imm c, .var x, ()) =>
-    match defs.find? x with
+    match addrDefOf true defs x with
     | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d + c))
     | _ =>
       match recordDef defs (.add (.bits 64)) (.var x, .imm c, ()) with
@@ -552,7 +552,7 @@ def extractLea64 (defs : Trie DefFact) :
         else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
       | _ => none
   | _, _, .sub (.bits 64), (.var x, .imm c, ()) =>
-    match defs.find? x with
+    match addrDefOf true defs x with
     | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d - c))
     | _ =>
       match recordDef defs (.sub (.bits 64)) (.var x, .imm c, ()) with
@@ -1510,7 +1510,7 @@ def deferJnzNext {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nv nl ip : N
   | _, _ => false
 
 def isLeaDeferCand {sig ts : List Ty} (shr : Bool) (selNeg : Bool := false)
-    (mulAdd : Bool := false) (code : OpCode sig ts) : Bool :=
+    (_mulAdd : Bool := false) (code : OpCode sig ts) : Bool :=
   match ts, code with
   | [.bits w], .shl (.bits _) | [.bits w], .add (.bits _) | [.bits w], .sub (.bits _) =>
     Nat.beq w 32 || Nat.beq w 64
@@ -1518,7 +1518,7 @@ def isLeaDeferCand {sig ts : List Ty} (shr : Bool) (selNeg : Bool := false)
     shr && (Nat.beq w 32 || Nat.beq w 64)
   | [.bits 64], .zext 32 64 => true
   | [.bits w], .neg (.bits _) => selNeg && [8, 16, 32, 64].contains w
-  | [.bits w], .mul (.bits _) => Nat.beq w 64 || (mulAdd && Nat.beq w 32)
+  | [.bits w], .mul (.bits _) => Nat.beq w 32 || Nat.beq w 64
   | _, _ => false
 
 /-- Lookahead deferring shift/add/sub arithmetic feeding a single-use `tryLeaArith` consumer.

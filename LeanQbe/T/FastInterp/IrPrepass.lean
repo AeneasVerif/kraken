@@ -8,6 +8,7 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.InlinePlan
 public import LeanQbe.T.OptFlatValue
 public import LeanQbe.T.OptFlatMem
+public import LeanQbe.T.OptFlatLoadGather
 public import LeanQbe.T.OptFlatCfg
 public import LeanQbe.T.OptFlatBranch
 public import LeanQbe.T.OptFlatLoop
@@ -244,6 +245,7 @@ public inductive FiPassKind
   | simplifyGroupPlan
   | divConst
   | memLoad
+  | loadGather
   | assumeBits
   | licm
   | loopRotate
@@ -262,6 +264,7 @@ public inductive FiPassKind
   | .simplifyGroupPlan, tf => OptFlatSimplifyGroup.simplifyGroupPlanFlat as tf
   | .divConst, tf => OptFlatMem.divConstFlat as tf
   | .memLoad, tf => OptFlatMem.memLoadFlat as tf
+  | .loadGather, tf => OptFlatLoadGather.loadGatherFlat as tf
   | .assumeBits, tf => OptFlatMem.assumeBitsFlat as tf
   | .licm, tf => OptFlatLoop.licmFlat as tf
   | .loopRotate, tf => fiLoopRotateFlat as tf
@@ -279,14 +282,16 @@ public inductive FiPassKind
 
 /-- Deduplicated FastInterp IR pre-pass list: strips `.prefetch` + dead address calculations
 first, runs pre-loop `fold → copy → dceP`, CFG/loop/memory passes (`simplifyGroupPlan → divConst →
-licm → memLoad → loopRotate → condThread → tailDup → simplifyGroupPlan`), and single final
-`gvn → fold → dceP` (`2x fold`, `1x copy`, `1x memLoad`, `1x gvn`, `2x dceP`). Running `memLoad`
-right after `licm` (before `loopRotate → condThread`) forwards dominating stores/loads before loop
-header rotation and condition threading; `assumeBits` is exposed on `FiPassKind` and omitted here
-after A/B measurement (`< 0.01%` dispatch reduction across all 8 suites). -/
+licm → memLoad → loadGather → loopRotate → condThread → tailDup → simplifyGroupPlan`), and single
+final `gvn → fold → dceP` (`2x fold`, `1x copy`, `1x memLoad`, `1x loadGather`, `1x gvn`,
+`2x dceP`). Running `memLoad → loadGather` right after `licm` (before `loopRotate → condThread`)
+forwards dominating stores/loads and coalesces contiguous little-endian byte-gather trees into
+wide `loaduh`/`loadw`/`loadl` loads before loop header rotation and condition threading;
+`assumeBits` is exposed on `FiPassKind` and omitted here after A/B measurement (`< 0.01%` dispatch
+reduction across all 8 suites). -/
 @[expose] public def fiPrepassPasses : List FiPassKind :=
   [ .stripPrefetch, .fold, .copy, .dceP
-  , .simplifyGroupPlan, .divConst, .licm, .memLoad, .loopRotate, .condThread
+  , .simplifyGroupPlan, .divConst, .licm, .memLoad, .loadGather, .loopRotate, .condThread
   , .tailDup, .simplifyGroupPlan
   , .gvn, .fold, .dceP
   ]

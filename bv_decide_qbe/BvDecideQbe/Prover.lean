@@ -7,6 +7,7 @@ public import BvDecideQbe.CecEncode
 public import BvDecideQbe.CecHints
 public import BvDecideQbe.CecFFI
 public import BvDecideQbe.Counterexample
+public import Std.Sync.Mutex
 public import Std.Tactic.BVDecide.Reflect
 public import Lean.Meta.Tactic.BVDecide.Prover.Basic
 public import Lean.Meta.Tactic.BVDecide.Counterexample
@@ -107,6 +108,43 @@ structure ProveResult where
   workBytesUsed : Nat
   attempts : Nat
   deriving Repr, BEq, Inhabited
+
+/-- Optional `runExec`-backed ARiSCA certification hook (installed by
+`BvDecideQbe.AriscaRunExec` to route `bv_decide_qbe.arisca` through `LeanQbe.Attest.runExec`
+without minting per-goal `_leanqbe.bv_solve.ax` conclusion axioms). -/
+abbrev AriscaRunExecHook :=
+  Array Nat → UInt64 → MetaM (Option (UnsatWitness × Nat × Nat))
+
+private initialize gAriscaRunExecHook :
+    Std.Mutex (Nat × Option AriscaRunExecHook × Option AriscaRunExecHook) ←
+  Std.Mutex.new (0, none, none)
+
+/-- Install or clear the `runExec`-backed ARiSCA prover hook. -/
+def setAriscaRunExecHook (h? : Option AriscaRunExecHook) : IO Unit :=
+  gAriscaRunExecHook.atomically do
+    let (depth, _, _) ← get
+    set (depth, h?, h?)
+
+private def getAriscaRunExecHook : IO (Option AriscaRunExecHook) :=
+  gAriscaRunExecHook.atomically do
+    return (← get).2.1
+
+/-- Run `act` with `hook` installed as the `runExec` ARiSCA prover hook across concurrent
+elaboration threads, restoring the prior hook only when the outermost active scope exits. -/
+def withAriscaRunExecHook {m : Type → Type} [Monad m] [MonadLiftT IO m] [MonadFinally m]
+    {α : Type} (hook : AriscaRunExecHook) (act : m α) : m α := do
+  (gAriscaRunExecHook.atomically do
+    let (depth, cur, saved) ← get
+    let saved' := if depth == 0 then cur else saved
+    set (depth + 1, some hook, saved') : IO Unit)
+  try act
+  finally
+    (gAriscaRunExecHook.atomically do
+      let (depth, cur, saved) ← get
+      if depth <= 1 then
+        set (0, saved, (none : Option AriscaRunExecHook))
+      else
+        set (depth - 1, cur, saved) : IO Unit)
 
 /-- Format and throw a `CounterExample` error using `explainCounterExampleQuality`. -/
 def throwCounterExample {α : Type} (cex : CounterExample) : MetaM α :=
@@ -284,12 +322,18 @@ def probeBVExpr (bvExpr : BVLogicalExpr) (ctx : QbeContext := {}) :
         | .ok (_, eqs) =>
           return .error eqs
       | _ => pure ()
-    -- Trusted in-process ARiSCA miter certification (`bv_solve_bytes_arisca`).
+    -- Trusted in-process ARiSCA miter certification: prefer `runExec` (`LeanQbeAttest`)
+    -- when `BvDecideQbe.AriscaRunExec` is active; otherwise fall back to `libarisca_qbe.so`.
     if ctx.fuel > 0 then
       let ariscaRes ←
-        withTraceNode `Meta.Tactic.sat (fun _ => return "Solving BVP1 miter via ARiSCA") do
-          (solveBVProgArrayAriscaWithStats enc.words
-            ctx.maxWorkBytes.toUInt64 : IO (Option (UnsatWitness × Nat × Nat)))
+        if let some runExecHook ← (getAriscaRunExecHook : IO _) then
+          withTraceNode `Meta.Tactic.sat
+              (fun _ => return "Solving BVP1 miter via ARiSCA (runExec)") do
+            runExecHook enc.words ctx.maxWorkBytes.toUInt64
+        else
+          withTraceNode `Meta.Tactic.sat (fun _ => return "Solving BVP1 miter via ARiSCA") do
+            (solveBVProgArrayAriscaWithStats enc.words
+              ctx.maxWorkBytes.toUInt64 : IO (Option (UnsatWitness × Nat × Nat)))
       if let some (witness, workUsed, attempts) := ariscaRes then
         return .ok (witness, workUsed, attempts)
   let outcome ←

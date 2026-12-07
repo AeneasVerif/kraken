@@ -367,8 +367,8 @@ private theorem flushTrail_core_le {as : List ArrayFieldTag}
       ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
       (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → h'.cur_level.toNat ≤ h.cur_level.toNat →
       h'.fuel.toNat ≤ h.fuel.toNat → (r = 20#64 → F0.Unsat) →
-      (r = 1#64 → h'.cur_level = 0#64 ∧ h'.trail_end = 0#64 ∧ h'.unflushed = 0#64 ∧
-        h'.inconsistent = 0#64) →
+      (r = 1#64 → h'.cur_level = 0#64 ∧ h'.trail_end = 0#64 ∧ h'.propagated = 0#64 ∧
+        h'.unflushed = 0#64 ∧ h'.inconsistent = 0#64) →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' as vs' ⋆ R) m' →
       Q (r, ()) m') :
     Spec.PropSearch.flushTrailSpec (hp, ()) m Q X := by
@@ -416,7 +416,7 @@ private theorem flushTrail_core_le {as : List ArrayFieldTag}
   exact hpost r h' ext' vs' m' hm6' hstep hfp hb' hl' hun hgu23' hcw' hwat'
     (by rw [e_ar]; exact hnd') (by rw [e_ar]; exact hperm) hr hcl hfl
     (fun h20eq => (h20 h20eq).1)
-    (fun h1eq => let ⟨hc, ht, _, _, hu, hi, _, _, _⟩ := h1 h1eq; ⟨hc, ht, hu, hi⟩)
+    (fun h1eq => let ⟨hc, ht, hp_0, _, hu, hi, _, _, _⟩ := h1 h1eq; ⟨hc, ht, hp_0, hu, hi⟩)
     hm3_out
 
 /-! ## 2. All `11` `FullLeaf.propSearchBridgeDeps` Adapters -/
@@ -493,7 +493,9 @@ public theorem compact_flushTrail_le :
       arenaClauseRefs vs.arena h.arena_len.toNat := by
     rw [hfp.arena_len]; exact hperm.1
   exact hQ r h' ext' vs' m' hm6' hstep.toW2aRel hfp.toDenseHdrFrame hb'.dense hl' hcw_ex hdw'
-    hnd' (hfp.dense_mode.trans hdm) hrefs hcl hr hfl h20 h1 hgu23 hm'
+    hnd' (hfp.dense_mode.trans hdm) hrefs hcl hr hfl h20
+    (fun h1eq => let ⟨_, ht, hp_0, hu, hi⟩ := h1 h1eq; ⟨hu, hp_0.trans ht.symm, hi, fun _ => ht⟩)
+    hgu23 hm'
 
 /-- `3`: `Reduce` call to `kissat_search_propagate`. -/
 public theorem reduce_searchPropagate_le :

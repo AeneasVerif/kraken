@@ -9,6 +9,7 @@ public import LeanQbe.T.Gvn
 public import LeanQbe.T.DceParam
 public import LeanQbe.T.DivConst
 public import LeanQbe.T.MemLoad
+public import LeanQbe.T.OptFlatLoadGatherCore
 public import LeanQbe.T.Peel
 public import LeanQbe.T.IfOpt
 public import LeanQbe.T.SimplifyGroupPlan
@@ -142,6 +143,8 @@ structure OptConfig where
   divConst : Bool := true
   /-- Enable store-to-load / dominating load forwarding (`memLoad`). -/
   memLoad : Bool := true
+  /-- Enable little-endian multi-byte load-gather coalescing (`loadGather`). -/
+  loadGather : Bool := true
   /-- Enable `.bits` assumption bit-propagation (`assumeBits`). -/
   assumeBits : Bool := true
   /-- Enable unreachable assumption elimination (`assumeElim`). -/
@@ -450,16 +453,18 @@ def Func.lateCorePre {as rs : List Ty} (f : Func as rs) : Func as rs :=
 /-- Post-`Legal` post-`renorm` memory/known-bits core parameterized by `OptConfig`. -/
 def Func.lateCorePostWith (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let f1 := if cfg.memLoad then Func.memLoad f else f
-  let f2 := if cfg.gvn then Func.gvn f1 else f1
+  let f1g := if cfg.loadGather then Func.loadGather f1 else f1
+  let f2 := if cfg.gvn then Func.gvn f1g else f1g
   let f3 := if cfg.assumeBits then Func.assumeBits f2 else f2
   Func.fold f3
 
-/-- Post-`Legal` post-`renorm` memory/known-bits core (`memLoad → gvn → assumeBits → fold`). -/
+/-- Post-`Legal` post-`renorm` memory/known-bits core (`memLoad → loadGather → gvn →
+assumeBits → fold`). -/
 def Func.lateCorePost {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.lateCorePostWith {} f
 
 /-- Post-`Legal` value/memory optimization core (`fold → canon → divConst → copy → renorm →
-memLoad → gvn → assumeBits → fold`). -/
+memLoad → loadGather → gvn → assumeBits → fold`). -/
 def Func.lateCore {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.lateCorePost (Func.renorm (Func.lateCorePre f))
 
@@ -739,7 +744,8 @@ theorem Func.lateCorePre_eq {as rs : List Ty} (f : Func as rs) :
 theorem Func.lateCorePostWith_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
     Func.lateCorePostWith cfg f =
       let f1 := if cfg.memLoad then Func.memLoad f else f
-      let f2 := if cfg.gvn then Func.gvn f1 else f1
+      let f1g := if cfg.loadGather then Func.loadGather f1 else f1
+      let f2 := if cfg.gvn then Func.gvn f1g else f1g
       let f3 := if cfg.assumeBits then Func.assumeBits f2 else f2
       Func.fold f3 :=
   rfl
@@ -749,13 +755,14 @@ theorem Func.lateCorePost_def {as rs : List Ty} (f : Func as rs) :
   rfl
 
 theorem Func.lateCorePost_eq {as rs : List Ty} (f : Func as rs) :
-    Func.lateCorePost f = Func.fold (Func.assumeBits (Func.gvn (Func.memLoad f))) :=
+    Func.lateCorePost f =
+      Func.fold (Func.assumeBits (Func.gvn (Func.loadGather (Func.memLoad f)))) :=
   rfl
 
 theorem Func.lateCore_eq {as rs : List Ty} (f : Func as rs) :
     Func.lateCore f =
-      Func.fold (Func.assumeBits (Func.gvn (Func.memLoad (Func.renorm (Func.copy
-        (Func.divConst (Func.canon (Func.fold f)))))))) :=
+      Func.fold (Func.assumeBits (Func.gvn (Func.loadGather (Func.memLoad (Func.renorm
+        (Func.copy (Func.divConst (Func.canon (Func.fold f))))))))) :=
   rfl
 
 theorem Func.lateCfgPreWithCfg_eq (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)

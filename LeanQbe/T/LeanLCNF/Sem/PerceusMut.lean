@@ -1017,7 +1017,7 @@ private theorem oset_hhih_ep_excl_step {rt : BitVec 64} {rf rf0 : RcFrame} {σ �
   have hepres' : EntryPres rf0 σ0 rf' σ' := by
     obtain ⟨hhs0, hiso0, hext0, hgh0, hgh_cnt0⟩ := hepres
     have hhs_step : HeapStepRel (rf0.extH ++ rf0.ghostH) σ σ' := by
-      refine ⟨by dsimp only [σ']; simp [RtC0State.PreservesMeta], rfl, rfl,
+      refine ⟨by dsimp only [σ']; simp [RtC0State.PreservesCallMeta], rfl, rfl,
         fun q hq hqwf hbk => ?_, fun a hb => ?_⟩
       · have hbk_all : Backed σ.objs
             (localHandlesExcept rf.ctx rf.envH vx.id ++ rf.extH ++ rf.ghostH) q.addr := by

@@ -347,3 +347,36 @@ theorem HResetRelease_mono {addr : BitVec 64} {n : Nat} {K₁ K₂ : HPost}
       ⟨idx2, hidx2, ha2, HResetRelease_mono hK k _ hrec⟩) 1 _ hdec⟩
 
 end LeanQbe.T.LeanLCNF.Sem
+
+namespace LeanQbe.T.LeanLCNF
+
+/-- Static arena/worklist metadata preserved across calls (allowing ABI `extraArgs`,
+once-cell `globals`, and lazy `s_ba_empty` updates). -/
+@[expose] public def RtC0State.PreservesCallMeta (st st' : RtC0State) : Prop :=
+  st'.hdr.s_end = st.hdr.s_end ∧
+  st'.hdr.s_work = st.hdr.s_work ∧
+  st'.hdr.s_work_cap = st.hdr.s_work_cap ∧
+  st'.hdr.s_chunks = st.hdr.s_chunks ∧
+  st'.hdr.s_nchunks = st.hdr.s_nchunks ∧
+  st'.hdr.s_chunks_cap = st.hdr.s_chunks_cap
+
+public theorem RtC0State.PreservesMeta.toCallMeta {st st' : RtC0State}
+    (h : st'.PreservesMeta st) : st'.PreservesCallMeta st :=
+  h.2.2.2
+
+public theorem RtC0State.PreservesMetaExceptBaEmpty.toCallMeta {st st' : RtC0State}
+    (h : st'.PreservesMetaExceptBaEmpty st) : st'.PreservesCallMeta st :=
+  h.2.2
+
+public theorem RtC0State.PreservesCallMeta.refl (st : RtC0State) :
+    st.PreservesCallMeta st :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+public theorem RtC0State.PreservesCallMeta.trans {st₁ st₂ st₃ : RtC0State}
+    (h12 : st₂.PreservesCallMeta st₁) (h23 : st₃.PreservesCallMeta st₂) :
+    st₃.PreservesCallMeta st₁ :=
+  ⟨h12.1.trans h23.1, h12.2.1.trans h23.2.1, h12.2.2.1.trans h23.2.2.1,
+   h12.2.2.2.1.trans h23.2.2.2.1, h12.2.2.2.2.1.trans h23.2.2.2.2.1,
+   h12.2.2.2.2.2.trans h23.2.2.2.2.2⟩
+
+end LeanQbe.T.LeanLCNF

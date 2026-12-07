@@ -249,7 +249,7 @@ T_X64_END="$(date +%s%3N)"
 echo "x64 live .so audit elapsed: $((T_X64_END - T_X64_START)) ms"
 
 echo "== [4/6] x64 .text byte-exact audit vs llvm-mc + mnemonic parity =="
-(cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_asm_x64.lean" "$TMP_DIR/kissat_x64_ref.s")
+(cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitX64.lean" --target kissat --mode asm "$TMP_DIR/kissat_x64_ref.s")
 timeout 60 llvm-mc -triple=x86_64 -filetype=obj -o "$TMP_DIR/kissat_x64_llvm.o" "$TMP_DIR/kissat_x64_ref.s"
 timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
   --arch x64 --obj "$OBJ_X64" --export bv_solve_bytes --ref-obj "$TMP_DIR/kissat_x64_llvm.o"
@@ -260,9 +260,9 @@ if [ "$SKIP_ARM64" -eq 0 ]; then
   echo "== [5/6] Arm64 cross-audit: verified emit_obj + ld.lld + binary_layout_arm64! + .text byte-exact & mnemonic parity =="
   cd "$ROOT"
   LEAN_LLD="$(lean --print-prefix)/bin/ld.lld"
-  (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_obj_arm64.lean" "$TMP_DIR/kissat_arm64.o")
+  (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target kissat --mode obj "$TMP_DIR/kissat_arm64.o")
   timeout 60 "$LEAN_LLD" -shared -o "$TMP_DIR/libkb_arm64.so" "$TMP_DIR/kissat_arm64.o"
-  (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_asm_arm64.lean" "$TMP_DIR/kissat_arm64_ref.s")
+  (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target kissat --mode asm "$TMP_DIR/kissat_arm64_ref.s")
   ARM_REF_ARGS=()
   if command -v aarch64-linux-gnu-as >/dev/null 2>&1; then
     timeout 60 aarch64-linux-gnu-as -o "$TMP_DIR/kissat_arm64_gas.o" "$TMP_DIR/kissat_arm64_ref.s"
@@ -403,7 +403,7 @@ if [ "$AUDIT_ARISCA" -eq 1 ]; then
     fi
 
     cd "$ROOT"
-    (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_asm_x64.lean" "$TMP_DIR/arisca_x64_ref.s")
+    (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitX64.lean" --target arisca --mode asm "$TMP_DIR/arisca_x64_ref.s")
     timeout 60 llvm-mc -triple=x86_64 -filetype=obj -o "$TMP_DIR/arisca_x64_llvm.o" "$TMP_DIR/arisca_x64_ref.s"
     timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
       --arch x64 --obj "$AR_HOST_OBJ" \
@@ -497,11 +497,11 @@ EOF
     if [ "$SKIP_ARM64" -eq 0 ]; then
       echo "== [--arisca Arm64] Cross-emitting arisca_host/guest Arm64 + ld.lld -Bsymbolic + binary_layout_arm64! =="
       LEAN_LLD="$(lean --print-prefix)/bin/ld.lld"
-      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_obj_arm64.lean" "$TMP_DIR/arisca_host_arm64.o")
-      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_guest_obj_arm64.lean" "$TMP_DIR/arisca_guest_arm64.o")
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target arisca --mode obj "$TMP_DIR/arisca_host_arm64.o")
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target arisca_guest --mode obj "$TMP_DIR/arisca_guest_arm64.o")
       timeout 60 "$LEAN_LLD" -shared -Bsymbolic -o "$TMP_DIR/libarisca_arm64.so" \
         "$TMP_DIR/arisca_host_arm64.o" "$TMP_DIR/arisca_guest_arm64.o"
-      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_asm_arm64.lean" "$TMP_DIR/arisca_arm64_ref.s")
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target arisca --mode asm "$TMP_DIR/arisca_arm64_ref.s")
       ARM_AR_REF=()
       if command -v aarch64-linux-gnu-as >/dev/null 2>&1; then
         timeout 60 aarch64-linux-gnu-as -o "$TMP_DIR/arisca_arm64_gas.o" "$TMP_DIR/arisca_arm64_ref.s"
@@ -688,7 +688,7 @@ print(f"cec linkage OK: {expected_so} matches readelf/ldd + Lake dynlibs")
 PY
 
     cd "$ROOT"
-    (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_cec_asm_x64.lean" "$TMP_DIR/cec_x64_ref.s")
+    (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitX64.lean" --target cec --mode asm "$TMP_DIR/cec_x64_ref.s")
     timeout 60 llvm-mc -triple=x86_64 -filetype=obj -o "$TMP_DIR/cec_x64_llvm.o" "$TMP_DIR/cec_x64_ref.s"
     timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
       --arch x64 --obj "$CEC_OBJ" \
@@ -791,9 +791,9 @@ EOF
     if [ "$SKIP_ARM64" -eq 0 ]; then
       echo "== [--cec Arm64] Cross-emitting cec Arm64 + ld.lld -Bsymbolic + binary_layout_arm64! =="
       LEAN_LLD="$(lean --print-prefix)/bin/ld.lld"
-      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_cec_obj.lean" --arch arm64 --dir "$BVDQ_DIR/c" "$TMP_DIR/cec_arm64.o")
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target cec --mode obj "$TMP_DIR/cec_arm64.o")
       timeout 60 "$LEAN_LLD" -shared -Bsymbolic -o "$TMP_DIR/libcec_arm64.so" "$TMP_DIR/cec_arm64.o"
-      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_cec_asm_arm64.lean" "$TMP_DIR/cec_arm64_ref.s")
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target cec --mode asm "$TMP_DIR/cec_arm64_ref.s")
       ARM_CEC_REF=()
       if command -v aarch64-linux-gnu-as >/dev/null 2>&1; then
         timeout 60 aarch64-linux-gnu-as -o "$TMP_DIR/cec_arm64_gas.o" "$TMP_DIR/cec_arm64_ref.s"

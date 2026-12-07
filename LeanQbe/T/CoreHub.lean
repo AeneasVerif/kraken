@@ -77,6 +77,8 @@ public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Fold
 public import LeanQbe.T.FoldLemmas
+public import LeanQbe.T.FoldLemmas0
+public import LeanQbe.T.FoldLemmas1
 public import LeanQbe.T.FoldSimpKit
 public import LeanQbe.T.GroupLfpLemmas
 public import LeanQbe.T.Gvn
@@ -223,8 +225,11 @@ public import LeanQbe.T.MainCertInlineProof
 public import LeanQbe.T.MainCertMeta
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.MainCertScc
+public import LeanQbe.T.MainCertSccElab
 public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.MainCertSegElab
+public import LeanQbe.T.MainCertSegFlat
 public import LeanQbe.T.MainCertSegStaged
 public import LeanQbe.T.MainCertSlices
 public import LeanQbe.T.MainFlat
@@ -243,6 +248,11 @@ public import LeanQbe.T.MainLinkSplice
 public import LeanQbe.T.MainSplice
 public import LeanQbe.T.MemLoad
 public import LeanQbe.T.MemLoadLemmas
+public import LeanQbe.T.MemLoadLemmas1
+public import LeanQbe.T.MemLoadLemmas2
+public import LeanQbe.T.MemLoadLemmas3
+public import LeanQbe.T.MemLoadLemmas4
+public import LeanQbe.T.MemLoadLemmas5
 public import LeanQbe.T.Module
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Native.Arena
@@ -286,8 +296,11 @@ public import LeanQbe.T.OptFlatCfg
 public import LeanQbe.T.OptFlatCfgLemmas
 public import LeanQbe.T.OptFlatCfgLemmas0
 public import LeanQbe.T.OptFlatLoadGather
+public import LeanQbe.T.OptFlatLoadGatherCore
+public import LeanQbe.T.OptFlatLoadGatherFlatLemmas
 public import LeanQbe.T.OptFlatLoadGatherLemmas
 public import LeanQbe.T.OptFlatLoadGatherLemmas0
+public import LeanQbe.T.OptFlatLoadGatherLemmas1
 public import LeanQbe.T.OptFlatLoop
 public import LeanQbe.T.OptFlatLoopLemmas
 public import LeanQbe.T.OptFlatLoopLemmas0
@@ -369,6 +382,10 @@ public import LeanQbe.T.TFlatShiftKit
 public import LeanQbe.T.TFlatShiftKitLemmas
 public import LeanQbe.T.TailDup
 public import LeanQbe.T.TailDupLemmas
+public import LeanQbe.T.TailDupLemmas1
+public import LeanQbe.T.TailDupLemmas2
+public import LeanQbe.T.TailDupLemmas3
+public import LeanQbe.T.TailDupLemmas4
 public import LeanQbe.T.Target
 public import LeanQbe.T.TargetAlong
 public import LeanQbe.T.TargetLemmas

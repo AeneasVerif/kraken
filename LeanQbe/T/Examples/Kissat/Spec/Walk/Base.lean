@@ -164,12 +164,12 @@ structure WalkHdrBounds (h : FullHdr) : Prop where
   ((((h2.set_num_binary nb').set_arena_garbage ag').set_num_irred ni').set_inconsistent
     inc').set_walk_cnt_stat wcnt'
 
-/-- Exact `FullHdr` update performed by `kissat_rephase` (`28` mutable fields). -/
+/-- Exact `FullHdr` update performed by `kissat_rephase` (`29` mutable fields). -/
 @[expose] noncomputable def rephaseHdr (h : FullHdr)
     (unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
-      ctype' cref' c0' c1' st' ag' ni' inc' wcnt' rep' rlim' : BitVec 64) : FullHdr :=
-  (((walkHdr h unass' te' prop' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
-    ctype' cref' c0' c1' st' ag' ni' inc' wcnt').set_cur_level cl').set_rephased
+      ctype' cref' c0' c1' st' ag' ni' cfl' inc' wcnt' rep' rlim' : BitVec 64) : FullHdr :=
+  ((((walkHdr h unass' te' prop' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
+    ctype' cref' c0' c1' st' ag' ni' inc' wcnt').set_cur_level cl').set_conflicts cfl').set_rephased
     rep').set_rephase_limit rlim'
 
 /-- Walk clause-collection weakens `ArenaPermEq` slightly: previously-active

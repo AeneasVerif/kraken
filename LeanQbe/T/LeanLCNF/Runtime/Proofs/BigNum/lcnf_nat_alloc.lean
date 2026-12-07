@@ -30,6 +30,7 @@ open LeanQbe.T.ProofKit
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Lib
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
@@ -96,7 +97,7 @@ private theorem replicate_append_one (n : Nat) (x : BitVec 64) :
       subst this; simp
 
 private theorem alloc_nat_body (Γ : Env)
-    (hAlloc : Γ.Has "lcnf_alloc" lcnfAllocSpec)
+    (hAlloc : Γ.Has "lcnf_alloc" lcnfAllocRemSpec)
     (rt capVal csSzVal : BitVec 64) (st : RtC0State) (R : Mem 64 → Prop)
     (Q : Val i64 × PUnit → Mem 64 → Prop)
     (X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop) (m : Mem 64)
@@ -111,6 +112,7 @@ private theorem alloc_nat_body (Γ : Env)
         limbs := List.replicate capVal.toNat 0#64
       }
       obj.Wf → p &&& 1#64 = 0#64 → st'.PreservesMeta st → st'.rem ≤ st.rem →
+      st.rem - (16 + 8 * capVal.toNat) ≤ st'.rem →
       st'.Bounded48 → (rtC0Inv rt st' ⋆ lcnfObjMem obj ⋆ R) m' → Q (p, ()) m') :
     wp Γ Q X
       ((Blocks.cons (rs := [Ty.bits 64])
@@ -204,7 +206,7 @@ private theorem alloc_nat_body (Γ : Env)
     ftactic => simp only [Blocks.get]
     fcall hAlloc
     · ftactic =>
-        rename_i p st' m' hpNz hpAlign hMeta hRem
+        rename_i p st' m' hpNz hpAlign hMeta hRem hRemLo
         have hb48' : st'.Bounded48 := by
           simp only [RtC0State.PreservesMeta, RtC0State.Bounded48] at hMeta hb48 ⊢; simp_all
         rw [hszAlign] at hm
@@ -329,14 +331,15 @@ private theorem alloc_nat_body (Γ : Env)
                   apply BitVec.eq_of_toNat_eq
                   simp [BitVec.toNat_and]
                   omega
-                exact hQ p st' ml hwf hpEven hMeta hRem hb48' hObjMem
+                exact hQ p st' ml hwf hpEven hMeta hRem
+                  (by rw [hszAlign] at hRemLo; exact hRemLo) hb48' hObjMem
     · ftactic => rw [hszAlign]; simp only [rtMinObjBytes]; omega
     · ftactic => rw [hszAlign]; simp only [rtMaxObjBytes]; omega
 
-/-- `Γ`-parametric WP soundness proof for `lcnf_nat_alloc` against `lcnfNatAllocSpec`. -/
+/-- `Γ`-parametric WP soundness proof for `lcnf_nat_alloc` against `lcnfNatAllocFullSpec`. -/
 public theorem lcnf_nat_alloc_wp (Γ : Env)
-    (hAlloc : Γ.Has "lcnf_alloc" lcnfAllocSpec) :
-    ∀ xs m Q X, lcnfNatAllocSpec xs m Q X → Func.wp Γ lcnf_nat_alloc.body xs m Q X := by
+    (hAlloc : Γ.Has "lcnf_alloc" lcnfAllocRemSpec) :
+    ∀ xs m Q X, lcnfNatAllocFullSpec xs m Q X → Func.wp Γ lcnf_nat_alloc.body xs m Q X := by
   rintro ⟨rt, nlimbs, ⟨⟩⟩ m Q X ⟨st, R, hlim, hb48, hfree, hm, hQ⟩
   dsimp only [Func.wp, lcnf_nat_alloc, lcnf_nat_alloc_body]
   have hmax : nlimbs.toNat ≤ 33554429 := hlim
@@ -355,7 +358,7 @@ public theorem lcnf_nat_alloc_wp (Γ : Env)
         refine alloc_nat_body Γ hAlloc rt 1#64 (16#64 + 8#64 * 1#64) st R Q X m
           (by decide) (by decide) (by decide) hb48 ?_ hm ?_
         · rw [hto1]; simpa only [hcap1] using hfree
-        · intro p st' m' obj hwf hpEven hMeta hRem hB48 hmOut
+        · intro p st' m' obj hwf hpEven hMeta hRem hRemLo hB48 hmOut
           have hobjEq : obj = {
               addr := p, rc := 1#32,
               csSz := if 16 + 8 * max 1 nlimbs.toNat < 65536 then
@@ -365,7 +368,7 @@ public theorem lcnf_nat_alloc_wp (Γ : Env)
               limbs := List.replicate (max 1 nlimbs.toNat) 0#64 } := by
             simp only [obj, hto1, hcs1, hcap1, hite1]
           rw [hobjEq] at hwf hmOut
-          exact hQ p st' m' hwf hpEven hMeta hRem hB48 hmOut
+          exact hQ p st' m' hwf hpEven hMeta hRem (by simpa [hto1, hcap1] using hRemLo) hB48 hmOut
     · fsteps
       · ftactic =>
           have hnNe : nlimbs ≠ 0#64 := by assumption
@@ -384,7 +387,7 @@ public theorem lcnf_nat_alloc_wp (Γ : Env)
           refine alloc_nat_body Γ hAlloc rt nlimbs (16#64 + 8#64 * nlimbs) st R Q X m
             h1le hmax (by omega) hb48 ?_ hm ?_
           · simpa only [hmaxC] using hfree
-          · intro p st' m' obj hwf hpEven hMeta hRem hB48 hmOut
+          · intro p st' m' obj hwf hpEven hMeta hRem hRemLo hB48 hmOut
             have hobjEq : obj = {
                 addr := p, rc := 1#32,
                 csSz := if 16 + 8 * max 1 nlimbs.toNat < 65536 then
@@ -394,7 +397,7 @@ public theorem lcnf_nat_alloc_wp (Γ : Env)
                 limbs := List.replicate (max 1 nlimbs.toNat) 0#64 } := by
               simp only [obj, hmaxC, hszNat, hltNat, ite_true]
             rw [hobjEq] at hwf hmOut
-            exact hQ p st' m' hwf hpEven hMeta hRem hB48 hmOut
+            exact hQ p st' m' hwf hpEven hMeta hRem (by simpa [hmaxC] using hRemLo) hB48 hmOut
       · ftactic =>
           have hnNe : nlimbs ≠ 0#64 := by assumption
           have hge65 : ¬ (BitVec.toNat 16#64 + BitVec.toNat 8#64 * nlimbs.toNat) % 2 ^ 64 <
@@ -411,7 +414,7 @@ public theorem lcnf_nat_alloc_wp (Γ : Env)
           refine alloc_nat_body Γ hAlloc rt nlimbs 0#64 st R Q X m
             h1le hmax (by decide) hb48 ?_ hm ?_
           · simpa only [hmaxC] using hfree
-          · intro p st' m' obj hwf hpEven hMeta hRem hB48 hmOut
+          · intro p st' m' obj hwf hpEven hMeta hRem hRemLo hB48 hmOut
             have hobjEq : obj = {
                 addr := p, rc := 1#32,
                 csSz := if 16 + 8 * max 1 nlimbs.toNat < 65536 then
@@ -421,6 +424,6 @@ public theorem lcnf_nat_alloc_wp (Γ : Env)
                 limbs := List.replicate (max 1 nlimbs.toNat) 0#64 } := by
               simp only [obj, hmaxC, hzero, hgeNat, ite_false]
             rw [hobjEq] at hwf hmOut
-            exact hQ p st' m' hwf hpEven hMeta hRem hB48 hmOut
+            exact hQ p st' m' hwf hpEven hMeta hRem (by simpa [hmaxC] using hRemLo) hB48 hmOut
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

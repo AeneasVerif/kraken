@@ -24,6 +24,7 @@ import LeanQbe.T.InlinePlanSeg
 import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.OptFlatValueLemmas
 import LeanQbe.T.OptFlatMemLemmas
+import LeanQbe.T.OptFlatLoadGatherFlatLemmas
 import LeanQbe.T.OptFlatCfgLemmas0
 import LeanQbe.T.OptFlatLoopLemmas
 import LeanQbe.T.OptFlatBranchLemmas
@@ -616,6 +617,10 @@ public theorem FiPassKind.apply_tflatPass :
     TFlatPass.ofPhoas OptFlatMem.memLoadFlat (fun f => Func.memLoad f)
       OptFlatMem.memLoadFlat_wfCheck OptFlatMem.denoteFunc_memLoadFlat
       Func.memLoad_callsOk (fun hf _ _ _ _ h => Func.memLoad_spec hf h)
+  | .loadGather =>
+    { wfCheck := fun tf hwf => OptFlatLoadGather.loadGatherFlat_wfCheck tf hwf
+      callsOk := fun tf hwf hc => OptFlatLoadGather.loadGatherFlat_callsOk tf hwf hc
+      spec := fun tf hwf xs m Q X hwp => OptFlatLoadGather.loadGatherFlat_spec tf hwf xs m Q X hwp }
   | .assumeBits =>
     TFlatPass.ofPhoas OptFlatMem.assumeBitsFlat (fun f => Func.assumeBits f)
       OptFlatMem.assumeBitsFlat_wfCheck OptFlatMem.denoteFunc_assumeBitsFlat

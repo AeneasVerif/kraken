@@ -256,8 +256,8 @@ private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hbij : CompactBijOk old_cv.toNat ncv vals ws1 inv)
     (hdom : ∀ l < 2 * old_cv.toNat,
       vals[l]?.getD 0#8 = 0#8 ∨ vals[l]?.getD 0#8 = 1#8 ∨ vals[l]?.getD 0#8 = 0xFF#8)
-    (hfent : ∀ l < 2 * old_cv.toNat, vals[l]?.getD 0#8 = 0xFF#8 →
-      (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]))
+    (hfent : ∀ l < 2 * old_cv.toNat, (lvl[l / 2]?.getD 0#32).toNat = 0 →
+      vals[l]?.getD 0#8 = 0xFF#8 → (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]))
     (hsrc_lt : st.src.toNat < h.arena_len.toNat)
     (hsrc_ok : st.src.toNat = h.arena_len.toNat ∨
       st.src.toNat ∈ arenaClauseRefs ar_orig h.arena_len.toNat)

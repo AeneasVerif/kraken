@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -67,10 +68,9 @@ class RegenAllCertsTest(unittest.TestCase):
             # 1. Dual-arch heavy_fns `exclude` mismatch between Amd64 and Arm64
             arm_deduce = tdir / "LeanQbe/T/Examples/Kissat/Build/Arm64/Deduce.lean"
             orig_deduce = arm_deduce.read_text(encoding="utf-8")
-            arm_deduce.write_text(
-                orig_deduce.replace('(exclude := ["kissat_deduce_first_uip_clause"])', ""),
-                encoding="utf-8",
-            )
+            mut_deduce = re.sub(r"\(exclude\s*:=\s*\[.*?\]\)", "", orig_deduce, count=1, flags=re.S)
+            self.assertNotEqual(mut_deduce, orig_deduce)
+            arm_deduce.write_text(mut_deduce, encoding="utf-8")
             errs = rac.check_kissat_dual_oracle_and_build_parity(tdir)
             self.assertTrue(any("heavy_fns `exclude` mismatch" in e for e in errs), errs)
             arm_deduce.write_text(orig_deduce, encoding="utf-8")
@@ -186,13 +186,14 @@ class RegenAllCertsTest(unittest.TestCase):
             # Stale hint arm in Check01.lean
             c01 = tdir / "LeanQbe/T/Examples/Kissat/DetReloc/Check01.lean"
             orig_c01 = c01.read_text(encoding="utf-8")
-            c01.write_text(
-                orig_c01.replace(
-                    '| _ => .empty',
-                    '| "kissat_deleted_fn" => .empty\n  | _ => .empty',
-                ),
-                encoding="utf-8",
+            mut_c01 = re.sub(
+                r"def shard01Hints\s*:\s*Sym\s*→\s*BlockHints\s*:=\s*\n\s*[^\n]+",
+                'def shard01Hints : Sym → BlockHints\n  | "kissat_deleted_fn" => .empty\n  | _ => .empty',
+                orig_c01,
+                count=1,
             )
+            self.assertNotEqual(mut_c01, orig_c01)
+            c01.write_text(mut_c01, encoding="utf-8")
             errs = rac.check_kissat_detreloc_parity(tdir)
             self.assertTrue(any("stale BlockHints arm" in e for e in errs), errs)
             c01.write_text(orig_c01, encoding="utf-8")
@@ -200,7 +201,15 @@ class RegenAllCertsTest(unittest.TestCase):
             # Count mismatch in All.lean
             all_p = tdir / "LeanQbe/T/Examples/Kissat/DetReloc/All.lean"
             orig_all = all_p.read_text(encoding="utf-8")
-            all_p.write_text(orig_all.replace("= 447 :=", "= 446 :="), encoding="utf-8")
+            mut_all = re.sub(
+                r"(kissatShardSubsets_count\s*:.*?=\s*)\d+(\s*:=)",
+                r"\g<1>999\g<2>",
+                orig_all,
+                count=1,
+                flags=re.S,
+            )
+            self.assertNotEqual(mut_all, orig_all)
+            all_p.write_text(mut_all, encoding="utf-8")
             errs = rac.check_kissat_detreloc_parity(tdir)
             self.assertTrue(any("kissatShardSubsets_count" in e for e in errs), errs)
             all_p.write_text(orig_all, encoding="utf-8")
@@ -242,6 +251,40 @@ class RegenAllCertsTest(unittest.TestCase):
                 rac.main(["--root", str(REPO_ROOT), "--stage", "all", "--dry-run"]),
                 0,
             )
+
+    def test_check_oracle_driver_parity_catches_bootstrap_and_bound_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            drv = tdir / "LeanQbeTest/T/SegCertOracleDriver.lean"
+            drv.parent.mkdir(parents=True, exist_ok=True)
+            drv.write_text(
+                (REPO_ROOT / "LeanQbeTest/T/SegCertOracleDriver.lean").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            for arch_dir in ("Amd64", "Arm64"):
+                lp = tdir / f"LeanQbe/T/Examples/Vibesat/Link/{arch_dir}.lean"
+                lp.parent.mkdir(parents=True, exist_ok=True)
+                lp.write_text(
+                    (REPO_ROOT / f"LeanQbe/T/Examples/Vibesat/Link/{arch_dir}.lean").read_text(
+                        encoding="utf-8"
+                    ),
+                    encoding="utf-8",
+                )
+            self.assertEqual(rac.check_oracle_driver_parity(tdir), [])
+
+            # Inject a forbidden Build/Oracle import -> caught immediately
+            orig_drv = drv.read_text(encoding="utf-8")
+            drv.write_text(
+                "import LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Core\n" + orig_drv,
+                encoding="utf-8",
+            )
+            errs = rac.check_oracle_driver_parity(tdir)
+            self.assertTrue(any("forbidden bootstrap import" in e for e in errs), errs)
+
+            # Inject a Vibesat guestBound mismatch -> caught immediately
+            drv.write_text(orig_drv.replace(":= 1048", ":= 9999"), encoding="utf-8")
+            errs2 = rac.check_oracle_driver_parity(tdir)
+            self.assertTrue(any("vibesatX64GuestBound" in e for e in errs2), errs2)
 
 
 if __name__ == "__main__":

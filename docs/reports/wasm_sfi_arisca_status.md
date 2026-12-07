@@ -59,7 +59,7 @@ Consequently, Assembly-level certificates that import `BitblastAriscaCert` or `A
 2. **F2 — Kernel `.wasm` Binary-to-`guestWm` Decode Provenance:**
    Replace the out-of-kernel `build_wasm.py` provenance link for `arisca_certgen_cpp.wasm` with a kernel-checked `decodeNormalizeWasm` equality proof tying raw shipped `.wasm` bytes directly to `GuestWm.guestWm`.
 3. **F3 — FastInterp Wiring for `shippedAriscaWasmGuestPkg`:**
-   Once Tier-1 FastInterp settles, instantiate `LeanQbe/T/FastInterp/SolverInstances.lean` directly on `shippedAriscaWasmGuestPkg` (no edits required to `AriscaNative` or `AriscaWasmShipped`).
+   Once Tier-1 FastInterp settles, instantiate `LeanQbe/T/Examples/FastInterp/SolverInstances.lean` directly on `shippedAriscaWasmGuestPkg` (no edits required to `AriscaNative` or `AriscaWasmShipped`).
 4. **F4 — Migrate Legacy `Claims/{X64,Arm64}/WasmSfi.lean` onto Static Oracles:**
    Add `LeanQbe/T/{Amd64,Arm64}/WasmAuditOracle.lean` mirroring `WasmBulkOracle.lean` so `Claims/{X64,Arm64}/WasmSfi.lean` drop `MainHints` and shrink `H1_CLAIMS_GF` from `12` to `10`.
 5. **F5 — Vibesat Wasm Guest Certification, `byteSem` Lifting & Tactic Integration:**

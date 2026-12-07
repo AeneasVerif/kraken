@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.Arm64.Isa
+public import LeanQbe.T.Arm64.TargLegal
 import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.Arm64.IselNarrowLemmas
 import LeanQbe.T.Arm64.IselShiftLemmas
@@ -224,7 +224,7 @@ theorem armTarget_toIsa :
         supportsAddrZextIdx := armSupportsAddrIdx,
         supportsCmpMem := armSupportsCmpMem,
         supportsCmpMemZextIdx := armSupportsCmpMem,
-        postPair? := some pairDirs } :=
+        postPair? := some (fun ds => pairDirs (armLayoutDirs ds)) } :=
   rfl
 
 /-! ## 2. Parity Theorems (`armLegalTarget` ↔ `armTarget.toIsa`) & Kernel Checks -/

@@ -506,8 +506,18 @@ private theorem combine_val_wp {m : LcModule} {Δp : PEnv} {Δr : PResEnv}
   cases v with
   | lit l =>
     cases l with
-    | nat n => exact ⟨hr.1, hK _ _ _ _ hp hr.2⟩
-    | str _ => exact False.elim hr
+    | nat n =>
+      dsimp only [PVal.wp] at hp; dsimp only [PRValWp] at hr ⊢
+      by_cases hn : n < 2 ^ 63
+      · simp only [hn, ↓reduceIte] at hr ⊢
+        exact hK _ _ _ _ hp hr
+      · simp only [hn, ↓reduceIte] at hr ⊢
+        exact ⟨hr.1, hr.2.1, hr.2.2.1, fun rem' wr' h1 h2 h3 h4 =>
+          hK _ _ _ _ hp (hr.2.2.2 rem' wr' h1 h2 h3 h4)⟩
+    | str _ =>
+      dsimp only [PVal.wp] at hp; dsimp only [PRValWp] at hr ⊢
+      exact ⟨hr.1, hr.2.1, hr.2.2.1, hr.2.2.2.1, fun rem' wr' h1 h2 h3 h4 =>
+        hK _ _ _ _ hp (hr.2.2.2.2 rem' wr' h1 h2 h3 h4)⟩
     | scalar _ => exact hK _ _ _ _ hp hr
   | erased => exact hK _ _ _ _ hp hr
   | ctor ci as =>

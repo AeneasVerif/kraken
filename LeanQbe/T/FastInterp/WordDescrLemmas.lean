@@ -37,7 +37,8 @@ theorem tyFiSupported_eq (t : Ty) : tyFiSupported t = t.wordSupported := by
 
 theorem opCodeFiSupported_eq {as rs : List Ty} (c : OpCode as rs) :
     opCodeFiSupported c = c.wordSupported := by
-  cases c <;> simp [opCodeFiSupported, OpCode.wordSupported, tyFiSupported_eq]
+  cases c <;> dsimp only [opCodeFiSupported, OpCode.wordSupported] <;>
+    simp only [tyFiSupported_eq]
 
 theorem widthMask_eq_mask64 {n : Nat} (hn : n ≤ 64) : widthMask n = mask64 n := by
   dsimp only [widthMask, mask64]
