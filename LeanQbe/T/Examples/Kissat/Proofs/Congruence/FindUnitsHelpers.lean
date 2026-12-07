@@ -12,7 +12,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
@@ -41,8 +40,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Clause
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Clause
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
+open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Pure BitVec, Slice, Resolution & Mark-Prefix Helpers -/
 

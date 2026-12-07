@@ -1,0 +1,9 @@
+# Headline claims for LeanQbe.Claims.Arm64.WasmSfiBulk
+LeanQbe.Claims.Arm64.WasmSfiBulk LeanQbe.Claims.Arm64.WasmSfiBulk.arm_bm_legalSig
+LeanQbe.Claims.Arm64.WasmSfiBulk LeanQbe.Claims.Arm64.WasmSfiBulk.arm_bm_fnspec
+LeanQbe.Claims.Arm64.WasmSfiBulk LeanQbe.Claims.Arm64.WasmSfiBulk.arm_bm_host
+LeanQbe.Claims.Arm64.WasmSfiBulk LeanQbe.Claims.Arm64.WasmSfiBulk.arm_bm_size
+LeanQbe.Claims.Arm64.WasmSfiBulk LeanQbe.Claims.Arm64.WasmSfiBulk.arm_bm_grow
+LeanQbe.Claims.Arm64.WasmSfiBulk LeanQbe.Claims.Arm64.WasmSfiBulk.arm_bm_fill
+LeanQbe.Claims.Arm64.WasmSfiBulk LeanQbe.Claims.Arm64.WasmSfiBulk.arm_bm_copy
+LeanQbe.Claims.Arm64.WasmSfiBulk LeanQbe.Claims.Arm64.WasmSfiBulk.arm_bm_oob

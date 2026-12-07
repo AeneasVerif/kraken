@@ -5,7 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
-import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -28,7 +29,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec

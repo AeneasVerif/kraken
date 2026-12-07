@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.ReduceLitInv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # BFS Watch-Scan Proof for `kissat_transitive_reduce_literal` (`Proofs.Transitive.ReduceLitBfs`)
@@ -29,6 +30,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Transitive
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem litMem_eq_unroll (hp : BitVec 64) {h_l h : FullHdr}
     (heq : h = h_l.set_trail_end h.trail_end) (vs : ArrVals) (R_ctx R : Mem 64 → Prop) :

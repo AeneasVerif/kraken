@@ -1,9 +1,9 @@
 module
 
 public import LeanQbe.T.MainCertSeg
-public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Forward
+import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.KissatForwardCollectAndS
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Forward.inl.flat.f7
+fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Forward.inl.flat.f6
   (hints := Oracle.Arm64.Forward.hint_kissat_forward_collect_and_sort)
   (ext := Oracle.Arm64.Forward.ext_kissat_forward_collect_and_sort) (maxBound := 2048)
   (pruneExt := true)

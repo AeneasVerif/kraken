@@ -81,12 +81,16 @@ def applyOptFlag (cfg : OptConfig) (rawTok : String) : Except String OptConfig :
     | "no-div-const" => .ok { cfg with divConst := false }
     | "mem-load" => .ok { cfg with memLoad := true }
     | "no-mem-load" => .ok { cfg with memLoad := false }
+    | "load-gather" => .ok { cfg with loadGather := true }
+    | "no-load-gather" => .ok { cfg with loadGather := false }
     | "assume-bits" => .ok { cfg with assumeBits := true }
     | "no-assume-bits" => .ok { cfg with assumeBits := false }
     | "assume-elim" => .ok { cfg with assumeElim := true }
     | "no-assume-elim" => .ok { cfg with assumeElim := false }
     | "dead-load-elim" => .ok { cfg with deadLoadElim := true }
     | "no-dead-load-elim" => .ok { cfg with deadLoadElim := false }
+    | "copy-widen" => .ok { cfg with copyWiden := true }
+    | "no-copy-widen" => .ok { cfg with copyWiden := false }
     | "addr-range" => .ok { cfg with addrRange := true }
     | "no-addr-range" => .ok { cfg with addrRange := false }
     | "gvn" => .ok { cfg with gvn := true }

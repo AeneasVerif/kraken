@@ -10,7 +10,8 @@ import LeanQbe.T.Examples.FastInterp.SolverInstances
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Notation
 meta import LeanQbe.T.FastInterp.Entry
@@ -46,7 +47,6 @@ namespace LeanQbeTest.T.FastInterpEntryTest
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp
 open LeanQbe.T.Examples.LratBytes
@@ -391,6 +391,111 @@ private theorem mockTag_runFastInterp_eq {P : Prog} (hc : FastInterp.compile moc
       else false
     else false
 
+/-! ## 4c. Multi-Signature `Verified Sig`, `out`-Less `Spec4At`, & Multi-Entry `VerifiedMod` -/
+
+-- Direct 2-argument stateless `Spec0At [i64, i64]` on `collatzCheckFn` (zero 6-arg wrapper!):
+private theorem collatzDirect_spec0At :
+    Spec0At [i64, i64] collatzEnv collatzMod collatzCheckFn
+      (fun _ => True)
+      (fun (n, fuel, ()) rc _ => rc = 1#64 → collatzReachesOne fuel.toNat n.toNat) := by
+  refine ⟨⟨rfl, rfl⟩, fun ⟨n, fuel, ⟨⟩⟩ bs ⟨rfl, _⟩ _ => ?_⟩
+  have hmem : collatzCheckFn ∈ collatzMod.fns := List.mem_cons_self
+  exact collatzMod_ok.ofModule.wp_mem hmem
+    ⟨List.mem_append_left _ (List.mem_map_of_mem hmem), fun rc h => h⟩
+
+-- `out`-less 4-argument 2-buffer function (`[i64, i64, i64, i64] -> [i64]`, zero workspace):
+private def mockLenDiff4Fn : Fn :=
+  tqbe $mock_len_diff4(%p1:l, %l1:l, %p2:l, %l2:l) -> l {
+    %s:l = add %l1, %l2
+    %r:l = add %s, %p2
+    ret %r
+  }
+
+private def multiEntryMod : Module :=
+  ⟨[collatzCheckFn, mockLenDiff4Fn], [], []⟩
+
+private def multiEntryEnv : Env
+  | "collatz_check", [.bits 64, .bits 64], [.bits 64] =>
+      collatzEnv "collatz_check" [i64, i64] [i64]
+  | "mock_len_diff4", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      fun (_, l1, p2, l2, ()) m Q _ => Q (l1 + l2 + p2, ()) m
+  | _, _, _ => fun _ _ _ _ => False
+
+private theorem mockLenDiff4_wf : mockLenDiff4Fn.Wf := by t_wf_reify
+private theorem multiEntryMod_acyclic : multiEntryMod.checkAcyclic = true := by t_kernel_rfl
+
+private theorem multiEntryMod_ok : ModuleOk multiEntryEnv multiEntryMod := by
+  refine Module.moduleOk_of_checkAcyclic multiEntryMod_acyclic
+    (fun fn h => by
+      simp only [multiEntryMod, List.mem_cons, List.not_mem_nil, or_false] at h
+      rcases h with rfl | rfl
+      · exact (collatzMod_ok.fnsOk [] collatzCheckFn [] rfl).1
+      · exact mockLenDiff4_wf) ?_
+  intro fn h xs m Q X hsp
+  simp only [multiEntryMod, List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with rfl | rfl
+  · have hbase := (collatzMod_ok.fnsOk [] collatzCheckFn [] rfl).2.2 xs m Q X hsp
+    exact Func.spec_env_mono
+      (fun g as bs ys m0 Q0 X0 hg => by
+        by_cases hnm : g = "collatz_check" ∧ as = [i64, i64] ∧ bs = [i64]
+        · rcases hnm with ⟨rfl, rfl, rfl⟩; exact hg
+        · exfalso
+          dsimp only [collatzEnv] at hg
+          split at hg
+          · exact hnm ⟨rfl, rfl, rfl⟩
+          · exact hg)
+      hbase
+  · rcases xs with ⟨p1, l1, p2, l2, ⟨⟩⟩
+    unfold Func.wp mockLenDiff4Fn
+    t_wp_unfold
+    exact hsp
+
+private theorem multiCollatz_specAt :
+    Spec0At [i64, i64] multiEntryEnv multiEntryMod collatzCheckFn
+      (fun _ => True)
+      (fun (n, fuel, ()) rc _ => rc = 1#64 → collatzReachesOne fuel.toNat n.toNat) := by
+  refine ⟨⟨rfl, rfl⟩, fun ⟨n, fuel, ⟨⟩⟩ bs ⟨rfl, _⟩ _ => ?_⟩
+  have hmem : collatzCheckFn ∈ multiEntryMod.fns := List.mem_cons_self
+  exact multiEntryMod_ok.ofModule.wp_mem hmem
+    ⟨List.mem_append_left _ (List.mem_map_of_mem hmem), fun rc h => h⟩
+
+private theorem multiLen4_spec4At :
+    Spec4At multiEntryEnv multiEntryMod mockLenDiff4Fn
+      (fun _ _ => True)
+      (fun bs1 bs2 rc _ => rc = BitVec.ofNat 64 (2 * bs1.length + bs2.length)) := by
+  refine ⟨⟨rfl, rfl⟩, fun bs1 bs2 _ hfit => ?_⟩
+  have hmem : mockLenDiff4Fn ∈ multiEntryMod.fns := List.mem_cons_of_mem _ List.mem_cons_self
+  refine multiEntryMod_ok.ofModule.wp_mem hmem
+    ⟨List.mem_append_left _ (List.mem_map_of_mem hmem), ?_⟩
+  change p2 bs1.length + BitVec.ofNat 64 bs2.length + p2 bs1.length =
+    BitVec.ofNat 64 (2 * bs1.length + bs2.length)
+  apply BitVec.eq_of_toNat_eq
+  simp [p2, BitVec.toNat_add, BitVec.toNat_ofNat]
+  omega
+
+-- Compile, fuse, and pack `multiEntryMod` ONCE, then run BOTH `[i64, i64]` and `[i64×4]` entries:
+#guard
+  match hc : FastInterp.compile multiEntryMod with
+  | .error _ => false
+  | .ok _ =>
+    let VM := (VerifiedMod.ofCompile hc).fuse
+    let pp := VM.pack64
+    let Vcol := VM.entry multiEntryMod_ok rfl List.mem_cons_self multiCollatz_specAt
+    let Vlen4 := VM.entry multiEntryMod_ok rfl
+      (List.mem_cons_of_mem _ List.mem_cons_self) multiLen4_spec4At.toSpecAt
+    let rc27 := runVerified0Rc Vcol (27#64, 200#64, ()) ⟨rfl, trivial⟩
+    let rcBad := runVerified0Rc Vcol (27#64, 50#64, ()) ⟨rfl, trivial⟩
+    let ba1 := toBA [1, 2, 3, 4]
+    let ba2 := toBA [10, 20, 30]
+    if hFit4 : ba1.size + ba2.size < USize.size then
+      let rc4 := runVerified4Rc Vlen4 ba1 ba2
+        ⟨ba1.data.toList, ba2.data.toList, by simp, rfl, trivial⟩ hFit4
+      let rc4P := runVerifiedPackedRc Vlen4 pp (canon4Args ba1.size ba2.size) (ba1 ++ ba2)
+        ⟨ba1.data.toList, ba2.data.toList, by simp, rfl, trivial⟩
+        (by rw [ByteArray.size_append]; exact hFit4)
+      rc27 == 1 && rcBad == 0 && rc4 == 11 && rc4P == 11
+    else false
+
 /-! ## 5. Single-Line Axiom Audit (`<= std3`) -/
 
 #print axioms LeanQbe.T.FastInterp.VM.stepSafe_mem_size
@@ -413,6 +518,20 @@ private theorem mockTag_runFastInterp_eq {P : Prog} (hc : FastInterp.compile moc
 #print axioms LeanQbe.T.FastInterp.runFastInterpRc_post
 #print axioms LeanQbe.T.FastInterp.runFastInterp_post
 #print axioms LeanQbe.T.FastInterp.runFastInterp_eq_expected
+#print axioms LeanQbe.T.FastInterp.byteArray_refines_at0
+#print axioms LeanQbe.T.FastInterp.Spec4At.toSpecAt
+#print axioms LeanQbe.T.FastInterp.Spec6At.toSpecAt
+#print axioms LeanQbe.T.FastInterp.VerifiedModProp.ofCompile
+#print axioms LeanQbe.T.FastInterp.VerifiedModProp.fuse
+#print axioms LeanQbe.T.FastInterp.VerifiedMod.progAt
+#print axioms LeanQbe.T.FastInterp.VerifiedProgAt.fuse
+#print axioms LeanQbe.T.FastInterp.verifiedProgAt_halts
+#print axioms LeanQbe.T.FastInterp.verifiedProgAt_sound
+#print axioms LeanQbe.T.FastInterp.runVerifiedWith_sound
+#print axioms LeanQbe.T.FastInterp.runVerifiedRc_post
+#print axioms LeanQbe.T.FastInterp.runVerifiedPackedWith_eq
+#print axioms LeanQbe.T.FastInterp.runVerifiedPackedWith_sound
+#print axioms LeanQbe.T.FastInterp.runVerifiedPackedRc_post
 
 #print axioms LeanQbe.T.FastInterp.runFastInterpWith_eq_detOutcome
 #print axioms LeanQbe.T.FastInterp.runFastInterp_eq_detOutcome

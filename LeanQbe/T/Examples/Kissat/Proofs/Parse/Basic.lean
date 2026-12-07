@@ -6,12 +6,14 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Parse.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.TumbleHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Framing, `ArrSet`, `FullHdr.d`, and `ParseSparseInvW` Helpers (`Proofs.Parse.Basic`)
@@ -42,6 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Parse
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. `ArrayFieldTag` Subsets, `mergeArrVals` & Spatial Carve/Merge -/
@@ -155,22 +158,6 @@ public theorem fullHdr_set_d_sep (h : FullHdr) (d' : KissatDimacs) (hp : BitVec 
       List.drop_of_length_le (le_of_eq hdlen), List.nil_append]
   rw [hd, hdrop] at hsep
   exact hsep.symm
-
-public theorem bv32_ofNat_toNat {n : Nat} (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-public theorem bv64_ofNat_toNat {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-public theorem bv64_setWidth32_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (x.setWidth 32).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
-
-public theorem bv32_setWidth64_toNat (x : BitVec 32) :
-    (x.setWidth 64).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
 
 public theorem cnf_unsat_of_entails {f1 f2 : CNF Nat}
     (hent : f1.Entails f2) (hu : f2.Unsat) : f1.Unsat := by
@@ -479,15 +466,6 @@ public theorem parseSparseInvW_tumble_init {F0 : CNF Nat} {h : FullHdr} {vs : Ar
         rw [hel]; simp
       dense_zero := hdm0 }
 
-private theorem nat_two_mul_xor_one (k : Nat) : (2 * k) ^^^ 1 = 2 * k + 1 := by
-  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind [Nat.testBit_succ]
-
-private theorem nat_two_mul_add_one_xor_one (k : Nat) : (2 * k + 1) ^^^ 1 = 2 * k := by
-  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind [Nat.testBit_succ]
-
-/-- Fresh tumble variable activation in `kissat_parse_clause`: increments `extend_len` &
-`cur_vars` from `nxt` to `nxt + 1`, sets `frame_dec[ev] := nxt`, and zeros `values[2*nxt..+1]`
-and `watch_vec[4*nxt..+3]`. -/
 public theorem parseSparseInvW_tumble_fresh_var {accCnf : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}
     (hb : ParseHdrBounds h) (hl : ArrLensOk h parseClauseArrs vs)

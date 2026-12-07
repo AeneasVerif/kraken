@@ -7,12 +7,15 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WatchFlushHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.ArenaSplitHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.kissat_flush_delayed_slow
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfExprs
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Post-Scan Watch-Slice Compaction (`Proofs.PropSearch.PostOvfCompact`)
@@ -44,76 +47,9 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
-
-/-! ## 1. Structured Expressions (`J2` / `J4`) -/
-
-/-- `J4` loop filling `watch_stk[q1 ..< ed]` with `0xFFFFFFFF` sentinels before jumping to `j3`. -/
-@[expose] public def fillSentinelExpr (wstkPtr q1 ed : BitVec 64)
-    (j3 : Cont []) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i64]])
-    (fun j4 =>
-      Blocks.cons
-        (fun b4 =>
-          let k := b4.1
-          cLet (OpCode.cmp CmpOp.ult i64 Ty.bool (by decide)) (Arg.var k, Arg.var ed, ())
-            fun c =>
-            Expr.jnz (Arg.var c.1)
-              (cLet (OpCode.mul i64) (Arg.var k, Arg.imm 4, ()) fun koff =>
-                cLet (OpCode.add i64) (Arg.var wstkPtr, Arg.var koff.1, ()) fun kaddr =>
-                  cSt i32 (Arg.imm 4294967295) (Arg.var kaddr.1)
-                    (cLet (OpCode.add i64) (Arg.var k, Arg.imm 1, ()) fun k1 =>
-                      Expr.jump j4.1 (Arg.var k1.1, ())))
-              (Expr.jump j3 ()))
-        Blocks.nil)
-    fun j4 => Expr.jump j4.1 (Arg.var q1, ())
-
-/-- `J2` compaction + `watch_vec` length update + sentinel fill tail entering `kAfter`. -/
-@[expose] public def compactSliceExpr (ctx : PropStaticCtx) (wstkPtr nl64 off p q ed : BitVec 64)
-    (kAfter : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i64, i64]])
-    (fun j2 =>
-      Blocks.cons
-        (fun b2 =>
-          let p' := b2.1
-          let q' := b2.2.1
-          cLet (OpCode.cmp CmpOp.ult i64 Ty.bool (by decide)) (Arg.var p', Arg.var ed, ())
-            fun c =>
-            Expr.jnz (Arg.var c.1)
-              (cLet (OpCode.mul i64) (Arg.var q', Arg.imm 4, ()) fun qoff =>
-                cLet (OpCode.add i64) (Arg.var wstkPtr, Arg.var qoff.1, ()) fun qaddr =>
-                  cLet (OpCode.mul i64) (Arg.var p', Arg.imm 4, ()) fun poff =>
-                    cLet (OpCode.add i64) (Arg.var wstkPtr, Arg.var poff.1, ()) fun paddr =>
-                      cLd i32 (Arg.var paddr.1) fun w =>
-                        cSt i32 (Arg.var w) (Arg.var qaddr.1)
-                          (cLet (OpCode.add i64) (Arg.var q', Arg.imm 1, ()) fun q1 =>
-                            cLet (OpCode.add i64) (Arg.var p', Arg.imm 1, ()) fun p1 =>
-                              Expr.jump j2.1 (Arg.var p1.1, Arg.var q1.1, ())))
-              (cLet (OpCode.add i64) (Arg.var nl64, Arg.imm 1, ()) fun szidx =>
-                cLet (OpCode.mul i64) (Arg.var szidx.1, Arg.imm 4, ()) fun szoff =>
-                  cLet (OpCode.add i64) (Arg.var ctx.wvecPtr, Arg.var szoff.1, ()) fun szaddr =>
-                    cLet (OpCode.sub i64) (Arg.var q', Arg.var off, ()) fun nsz64 =>
-                      cLet (OpCode.trunc 64 32) (Arg.var nsz64.1, ()) fun nsz32 =>
-                        cSt i32 (Arg.var nsz32.1) (Arg.var szaddr.1)
-                          (Expr.group (sig := [[]])
-                            (fun _ => Blocks.cons (fun _ => kAfter) Blocks.nil)
-                            fun j3 =>
-                            cLet (OpCode.cmp CmpOp.ult i64 Ty.bool (by decide))
-                              (Arg.var q', Arg.var ed, ()) fun hasDead =>
-                              Expr.jnz (Arg.var hasDead.1)
-                                (cLet (OpCode.add i64) (Arg.var ctx.hp, Arg.imm 464, ()) fun wua1 =>
-                                  cLd i64 (Arg.var wua1.1) fun wu0 =>
-                                    cLet (OpCode.sub i64) (Arg.var ed, Arg.var q', ()) fun freed =>
-                                      cLet (OpCode.add i64) (Arg.var wu0, Arg.var freed.1, ())
-                                        fun wu1 =>
-                                        cLet (OpCode.add i64) (Arg.var ctx.hp, Arg.imm 464, ())
-                                          fun wua2 =>
-                                          cSt i64 (Arg.var wu1.1) (Arg.var wua2.1)
-                                            (fillSentinelExpr wstkPtr q' ed j3.1))
-                                (Expr.jump j3.1 ()))))
-        Blocks.nil)
-    fun j2 => Expr.jump j2.1 (Arg.var p, Arg.var q, ())
 
 /-! ## 2. Slice Compaction Pure Helpers -/
 

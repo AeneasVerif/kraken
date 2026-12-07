@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.FailedLitTheory
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc Helpers for `kissat_analyze_failed_literal` — Part 0 (`FailedLitSteps0.lean`)
@@ -33,6 +34,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Focused Memory View & Shared Pure Helpers -/
 
@@ -253,7 +255,20 @@ private theorem fl_lengths_set_stats {h : FullHdr} {vs : ArrVals} (hl : FailedLi
   Expr.let_ (Op.mk (.sext 8 32) (Arg.var p_t0.fst, ())) fun p_z0 =>
   Expr.let_ (Op.mk (.cmp .slt i32 .bool rfl) (Arg.var p_9.fst, Arg.var p_z0.fst, ())) fun p_s =>
   Expr.jnz (Arg.var p_s.fst)
-    (Expr.ret (Arg.imm 20, ()))
+    (Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var hp, ()) fun _ =>
+     @Expr.group Val Cont [i64] [[]] (fun _ =>
+      Blocks.cons (fun _ => Expr.ret (Arg.imm 20, ()))
+      Blocks.nil) fun Js_cfl =>
+      Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 520, ())) fun p_pr =>
+      Expr.load i64 (Arg.var p_pr.fst) fun ld_pr =>
+      Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var ld_pr, Arg.imm 0, ())) fun p_peq =>
+      Expr.jnz (Arg.var p_peq.fst)
+        (Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 336, ())) fun p_c1 =>
+         Expr.load i64 (Arg.var p_c1.fst) fun ld_c =>
+         Expr.let_ (Op.mk (.add i64) (Arg.var ld_c, Arg.imm 1, ())) fun p_c2 =>
+         Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 336, ())) fun p_c3 =>
+         Expr.store (t := i64) (Arg.var p_c2.fst) (Arg.var p_c3.fst) (Expr.jump Js_cfl.fst ()))
+        (Expr.jump Js_cfl.fst ()))
     (@Expr.group Val Cont [i64] [[]] (fun _ =>
       Blocks.cons (fun _ =>
         Expr.let_ (Op.mk (.add i64) (Arg.var k, Arg.imm 1, ())) fun p_k1 =>
@@ -275,28 +290,40 @@ private theorem fl_lengths_set_stats {h : FullHdr} {vs : ArrVals} (hl : FailedLi
 @[expose] public def flPostExitExpr (hp : BitVec 64) : Expr Val Cont [i64] :=
   @Expr.group Val Cont [i64] [[]] (fun _ =>
     Blocks.cons (fun _ =>
-      Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 344, ())) fun p_l1 =>
-      Expr.load i64 (Arg.var p_l1.fst) fun ld_1 =>
-      Expr.let_ (Op.mk (.add i64) (Arg.var ld_1, Arg.imm 1, ())) fun p_l2 =>
-      Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 344, ())) fun p_10 =>
-      Expr.store (t := i64) (Arg.var p_l2.fst) (Arg.var p_10.fst) (
-      Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 1032, ())) fun p_it =>
-      Expr.store (t := i64) (Arg.imm 1) (Arg.var p_it.fst)
-        (Expr.ret (Arg.imm 1, ()))))
-    Blocks.nil) fun Js_em =>
-    Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 520, ())) fun p_pr =>
-    Expr.load i64 (Arg.var p_pr.fst) fun ld_pr =>
-    Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var ld_pr, Arg.imm 0, ())) fun p_peq =>
-    Expr.jnz (Arg.var p_peq.fst)
-      (Expr.call (as := [i64]) (bs := []) "kissat_tick_reluctant" (Arg.var hp, ()) fun _ =>
-      Expr.call (as := [i64, i64]) (bs := []) "kissat_update_smooth"
-        (Arg.var hp, Arg.imm 0, ()) fun _ =>
-        Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 336, ())) fun p_c1 =>
-        Expr.load i64 (Arg.var p_c1.fst) fun ld =>
-        Expr.let_ (Op.mk (.add i64) (Arg.var ld, Arg.imm 1, ())) fun p_c2 =>
-        Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 336, ())) fun p_9 =>
-        Expr.store (t := i64) (Arg.var p_c2.fst) (Arg.var p_9.fst) (Expr.jump Js_em.fst ()))
-      (Expr.jump Js_em.fst ())
+      @Expr.group Val Cont [i64] [[]] (fun _ =>
+        Blocks.cons (fun _ =>
+          Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 344, ())) fun p_l1 =>
+          Expr.load i64 (Arg.var p_l1.fst) fun ld_1 =>
+          Expr.let_ (Op.mk (.add i64) (Arg.var ld_1, Arg.imm 1, ())) fun p_l2 =>
+          Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 344, ())) fun p_10 =>
+          Expr.store (t := i64) (Arg.var p_l2.fst) (Arg.var p_10.fst) (
+          Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 1032, ())) fun p_it =>
+          Expr.store (t := i64) (Arg.imm 1) (Arg.var p_it.fst)
+            (Expr.ret (Arg.imm 1, ()))))
+        Blocks.nil) fun Js_em =>
+        Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 520, ())) fun p_pr =>
+        Expr.load i64 (Arg.var p_pr.fst) fun ld_pr =>
+        Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var ld_pr, Arg.imm 0, ())) fun p_peq =>
+        Expr.jnz (Arg.var p_peq.fst)
+          (Expr.call (as := [i64]) (bs := []) "kissat_tick_reluctant" (Arg.var hp, ()) fun _ =>
+          Expr.call (as := [i64, i64]) (bs := []) "kissat_update_smooth"
+            (Arg.var hp, Arg.imm 0, ()) fun _ =>
+            Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 336, ())) fun p_c1 =>
+            Expr.load i64 (Arg.var p_c1.fst) fun ld =>
+            Expr.let_ (Op.mk (.add i64) (Arg.var ld, Arg.imm 1, ())) fun p_c2 =>
+            Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 336, ())) fun p_9 =>
+            Expr.store (t := i64) (Arg.var p_c2.fst) (Arg.var p_9.fst) (Expr.jump Js_em.fst ()))
+          (Expr.jump Js_em.fst ()))
+    Blocks.nil) fun Js_bm =>
+    Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 272, ())) fun p_mcl =>
+    Expr.load i64 (Arg.var p_mcl.fst) fun ld_mcl =>
+    Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (Arg.var ld_mcl, Arg.imm 0, ())) fun p_gt =>
+    Expr.jnz (Arg.var p_gt.fst)
+      (Expr.call (as := [i64, .bool]) (bs := []) "kissat_bump_analyzed"
+        (Arg.var hp, Arg.imm false, ()) fun _ =>
+       Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var hp, ()) fun _ =>
+         Expr.jump Js_bm.fst ())
+      (Expr.jump Js_bm.fst ())
 
 @[expose] public def flPostLoopBlock (hp pVals pTmp cv : BitVec 64) (nf : BitVec 32) :
     Blocks Val Cont [i64] [[i64, i64, .bool, i64, i32, .bool]] :=
@@ -315,10 +342,7 @@ private theorem fl_lengths_set_stats {h : FullHdr} {vs : ArrVals} (hl : FailedLi
             Expr.let_ (Op.mk (.add i64) (Arg.var p.snd.fst, Arg.imm 1, ())) fun p =>
             Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 192, ())) fun p_4 =>
             Expr.store (t := i64) (Arg.var p.fst) (Arg.var p_4.fst) (
-            Expr.call (as := [i64, .bool]) (bs := []) "kissat_bump_analyzed"
-              (Arg.var hp, Arg.imm false, ()) fun _ =>
-            Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var hp, ()) fun _ =>
-            Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack_after_conflict"
+            Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack_without_updating_phases"
               (Arg.var hp, Arg.imm 0, ()) fun _ =>
             @Expr.group Val Cont [i64] [[i64]] (fun Js_lp =>
               Blocks.cons (fun (p_8 : Tup Val [i64]) =>
@@ -330,9 +354,10 @@ private theorem fl_lengths_set_stats {h : FullHdr} {vs : ArrVals} (hl : FailedLi
               Blocks.nil) fun Js_lp => Expr.jump Js_lp.fst (Arg.imm 0, ()))))))
     Blocks.nil
 
-/-- Helper invariant for the post-backtrack level-0 unit-assignment loop in `fl_post_loop_wp`. -/
-private structure FlAssignInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
-    (h h_k : FullHdr) (ext' : List (BitVec 64)) (vs vs_k : ArrVals)
+/-- Helper invariant for the post-backtrack level-0 unit-assignment loop (`done = false`,
+carrying `AnaMarksCov`) and post-reset exit (`done = true`, carrying `MrkZero`). -/
+private structure FlAssignInv (done : Bool) (F0 : CNF Nat) (F_cur : List (List Nat))
+    (hp : BitVec 64) (h h_k : FullHdr) (ext' : List (BitVec 64)) (vs vs_k : ArrVals)
     (tmp_t : List (BitVec 32)) : Prop where
   cfg : h.CfgEq h_k
   len : FailedLitLengthsOk h_k vs_k
@@ -348,57 +373,52 @@ private structure FlAssignInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : Bit
   ex : h_k.extend_len = h.extend_len
   ar : vs_k.arena = vs.arena
   fd : vs_k.frame_dec = vs.frame_dec
-  mz : MrkZero h_k vs_k.mark
+  marks : if done then MrkZero h_k vs_k.mark else AnaMarksCov h_k vs_k.mark vs_k.work_stk1
   tmp : vs_k.tmp_lits = tmp_t
 
 private theorem fl_assignInv_of_bt {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
-    {hp : BitVec 64} {h h_t h_b h_bt : FullHdr} {ext ext_b : List (BitVec 64)}
-    {vs vs_t vs_b vs_bt : ArrVals} {mrk_c : List (BitVec 8)}
-    {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
-    (hw : FailedLitCutCoreInvW F0 F_cur cut h vs) (hok_t : FailedStateOk h h_t vs vs_t cut)
-    (hbp : BumpPost false hp h_t h_b ext ext_b vs_t vs_b ExtRel)
-    (hlen_b : FailedLitLengthsOk h_b vs_b)
-    (htrl_b : vs_b.trail = vs_t.trail) (htp_b : vs_b.trail_pos = vs_t.trail_pos)
-    (hft_b : vs_b.frame_trail = vs_t.frame_trail) (hfd_b : vs_b.frame_dec = vs_t.frame_dec)
-    (hml_c : mrk_c.length = h_b.max_vars.toNat) (hmz_c : MrkZero h_b mrk_c)
-    (hbt : BtAfterConfl0Post F0 F_cur (h_b.set_min_clr_len 0#64) h_bt
-      { vs_b with mark := mrk_c } vs_bt) :
-    FlAssignInv F0 F_cur hp h h_bt ext_b vs vs_bt vs_t.tmp_lits := by
-  obtain ⟨_, _, hcfg_c, _, hcv_c, hal_c, hwl_c, hfu_c, hpb_c, hdm_c, hoom_c, hex_c, har_c,
-      hfd_c, htmp_c⟩ :=
-    fl_post_bump_clear_otfs hw hok_t hbp hlen_b htrl_b htp_b hft_b hfd_b hml_c
-  have hmv_bt : h_bt.max_vars = h_b.max_vars := congrArg FullHdrCfg.max_vars hbt.cfg_eq
+    {hp : BitVec 64} {h h_t h_bt : FullHdr} {ext : List (BitVec 64)}
+    {vs vs_t vs_bt : ArrVals}
+    (hok_t : FailedStateOk h h_t vs vs_t cut)
+    (hbt : BtAfterConfl0Post F0 F_cur h_t h_bt vs_t vs_bt) :
+    FlAssignInv false F0 F_cur hp h h_bt ext vs vs_bt vs_t.tmp_lits := by
+  have hcfg_t : h.CfgEq h_t := by rw [hok_t.hdr]; rfl
+  have hmv_bt : h_bt.max_vars = h_t.max_vars := congrArg FullHdrCfg.max_vars hbt.cfg_eq
+  have hmrk_bt : vs_bt.mark = vs_t.mark := hbt.unowned_eq .mark (by decide)
+  have hws1_bt : vs_bt.work_stk1 = vs_t.work_stk1 := hbt.unowned_eq .work_stk1 (by decide)
   exact
-    { cfg := hcfg_c.trans hbt.cfg_eq
+    { cfg := hcfg_t.trans hbt.cfg_eq
       len := hbt.lengths
       sp := hbt.core
       cl0 := hbt.cur_level_zero
-      cv := hbt.cur_vars_eq.trans hcv_c
-      al := hbt.arena_len_eq.trans hal_c
-      wl := hbt.wlen_eq.trans hwl_c
-      fu := hbt.fuel_eq.trans hfu_c
-      pb := hbt.probing_eq.trans hpb_c
-      dm := hbt.dense_mode_eq.trans hdm_c
-      om := hbt.oom_eq.trans hoom_c
-      ex := hbt.extend_len_eq.trans hex_c
-      ar := (hbt.unowned_eq .arena (by decide)).trans har_c
-      fd := (hbt.unowned_eq .frame_dec (by decide)).trans hfd_c
-      mz := fun v hv => by
-        rw [show vs_bt.mark = mrk_c from hbt.unowned_eq .mark (by decide)]
-        exact hmz_c v (hmv_bt ▸ hv)
-      tmp := (hbt.unowned_eq .tmp_lits (by decide)).trans htmp_c }
+      cv := hbt.cur_vars_eq.trans (by rw [hok_t.hdr]; rfl)
+      al := hbt.arena_len_eq.trans (by rw [hok_t.hdr]; rfl)
+      wl := hbt.wlen_eq.trans (by rw [hok_t.hdr]; rfl)
+      fu := hbt.fuel_eq.trans (by rw [hok_t.hdr]; rfl)
+      pb := hbt.probing_eq.trans (by rw [hok_t.hdr]; rfl)
+      dm := hbt.dense_mode_eq.trans (by rw [hok_t.hdr]; rfl)
+      om := hbt.oom_eq.trans (by rw [hok_t.hdr]; rfl)
+      ex := hbt.extend_len_eq.trans (by rw [hok_t.hdr]; rfl)
+      ar := (hbt.unowned_eq .arena (by decide)).trans
+        (show vs_t.arena = vs.arena by rw [hok_t.vals])
+      fd := (hbt.unowned_eq .frame_dec (by decide)).trans
+        (show vs_t.frame_dec = vs.frame_dec by rw [hok_t.vals])
+      marks := by
+        rw [hmrk_bt, hws1_bt]
+        exact anaMarksCov_congr_hdr hmv_bt hbt.cur_vars_eq hbt.min_clr_len_eq hok_t.cov
+      tmp := hbt.unowned_eq .tmp_lits (by decide) }
 
 private theorem fl_assignInv_of_void {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h h_k h' : FullHdr} {ext' : List (BitVec 64)} {vs vs_k vs' : ArrVals}
     {tmp_t : List (BitVec 32)}
-    (hk : FlAssignInv F0 F_cur hp h h_k ext' vs vs_k tmp_t)
+    (hk : FlAssignInv true F0 F_cur hp h h_k ext' vs vs_k tmp_t)
     (hfr : RestoreBumpHdrFrame h_k h') (hlen' : FailedLitLengthsOk h' vs')
     (hvals : vs'.values = vs_k.values) (hmrk : vs'.mark = vs_k.mark)
     (hlvl : vs'.level = vs_k.level) (hrsn : vs'.reason = vs_k.reason)
     (htrl : vs'.trail = vs_k.trail) (htp : vs'.trail_pos = vs_k.trail_pos)
     (hft : vs'.frame_trail = vs_k.frame_trail) (hfd : vs'.frame_dec = vs_k.frame_dec)
     (har : vs'.arena = vs_k.arena) :
-    FlAssignInv F0 F_cur hp h h' ext' vs vs' vs'.tmp_lits :=
+    FlAssignInv true F0 F_cur hp h h' ext' vs vs' vs'.tmp_lits :=
   { cfg := hk.cfg.trans hfr.cfg
     len := hlen'
     sp := fl_sparse_congr_hdr_void hfr hvals hlvl hrsn htrl htp hft har hk.sp
@@ -413,18 +433,87 @@ private theorem fl_assignInv_of_void {F0 : CNF Nat} {F_cur : List (List Nat)} {h
     ex := hfr.extend_len.trans hk.ex
     ar := har.trans hk.ar
     fd := hfd.trans hk.fd
-    mz := fun v hv => by
+    marks := fun v hv => by
       have hmv : h'.max_vars = h_k.max_vars := congrArg FullHdrCfg.max_vars hfr.cfg
-      rw [hmrk]; exact hk.mz v (hmv ▸ hv)
+      rw [hmrk]; exact hk.marks v (hmv ▸ hv)
+    tmp := rfl }
+
+private theorem fl_assignInv_of_reset {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
+    {h h_k : FullHdr} {ext' : List (BitVec 64)} {vs vs_k : ArrVals}
+    {tmp_t : List (BitVec 32)} {mrk' : List (BitVec 8)}
+    (hk : FlAssignInv false F0 F_cur hp h h_k ext' vs vs_k tmp_t)
+    (hml' : mrk'.length = h_k.max_vars.toNat) (hmz' : MrkZero h_k mrk') :
+    FlAssignInv true F0 F_cur hp h (h_k.set_min_clr_len 0#64) ext' vs
+      { vs_k with mark := mrk' } vs_k.tmp_lits :=
+  let h' := h_k.set_min_clr_len 0#64
+  let vs' : ArrVals := { vs_k with mark := mrk' }
+  { cfg := hk.cfg
+    len := { hk.len with
+      min_clr_len_le := by change (0#64 : BitVec 64).toNat ≤ _; exact Nat.zero_le _
+      mark_len := hml' }
+    sp := fl_sparse_congr_hdr_void (h := h_k) (h' := h') (vs := vs_k) (vs' := vs')
+      ⟨rfl, rfl, rfl⟩ rfl rfl rfl rfl rfl rfl rfl hk.sp
+    cl0 := hk.cl0
+    cv := hk.cv
+    al := hk.al
+    wl := hk.wl
+    fu := hk.fu
+    pb := hk.pb
+    dm := hk.dm
+    om := hk.om
+    ex := hk.ex
+    ar := hk.ar
+    fd := hk.fd
+    marks := hmz'
+    tmp := rfl }
+
+private theorem fl_assignInv_of_bump_reset {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
+    {h h_k h_b : FullHdr} {ext ext_b : List (BitVec 64)} {vs vs_k vs_b : ArrVals}
+    {tmp_t : List (BitVec 32)} {mrk_c : List (BitVec 8)}
+    {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
+    (hk : FlAssignInv false F0 F_cur hp h h_k ext vs vs_k tmp_t)
+    (hbp : BumpPost false hp h_k h_b ext ext_b vs_k vs_b ExtRel)
+    (hlen_b : FailedLitLengthsOk h_b vs_b)
+    (htrl_b : vs_b.trail = vs_k.trail) (htp_b : vs_b.trail_pos = vs_k.trail_pos)
+    (hft_b : vs_b.frame_trail = vs_k.frame_trail) (hfd_b : vs_b.frame_dec = vs_k.frame_dec)
+    (hml_c : mrk_c.length = h_b.max_vars.toNat) (hmz_c : MrkZero h_b mrk_c) :
+    FlAssignInv true F0 F_cur hp h (h_b.set_min_clr_len 0#64) ext_b vs
+      { vs_b with mark := mrk_c } vs_b.tmp_lits :=
+  let h_c := h_b.set_min_clr_len 0#64
+  let vs_c : ArrVals := { vs_b with mark := mrk_c }
+  let hfr : RestoreBumpHdrFrame h_k h_c := RestoreBumpHdrFrame.trans hbp.hdr ⟨rfl, rfl, rfl⟩
+  { cfg := hk.cfg.trans hfr.cfg
+    len := { hlen_b with
+      min_clr_len_le := by change (0#64 : BitVec 64).toNat ≤ _; exact Nat.zero_le _
+      mark_len := hml_c }
+    sp := fl_sparse_congr_hdr_void hfr hbp.values_eq hbp.level_eq hbp.reason_eq
+      htrl_b htp_b hft_b hbp.arena_eq hk.sp
+    cl0 := (congrArg CoreHdrExceptMcl.cur_level hfr.core).trans hk.cl0
+    cv := (congrArg CoreHdrExceptMcl.cur_vars hfr.core).trans hk.cv
+    al := (congrArg CoreHdrExceptMcl.arena_len hfr.core).trans hk.al
+    wl := (congrArg CoreHdrExceptMcl.wlen hfr.core).trans hk.wl
+    fu := (congrArg CoreHdrExceptMcl.fuel hfr.core).trans hk.fu
+    pb := (congrArg CoreHdrExceptMcl.probing hfr.core).trans hk.pb
+    dm := (congrArg CoreHdrExceptMcl.dense_mode hfr.core).trans hk.dm
+    om := (congrArg CoreHdrExceptMcl.oom hfr.core).trans hk.om
+    ex := hfr.extend_len.trans hk.ex
+    ar := hbp.arena_eq.trans hk.ar
+    fd := hfd_b.trans hk.fd
+    marks := hmz_c
     tmp := rfl }
 
 private theorem fl_post_assign_step_wp {Γ Q X}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
+    (hExtRefl : ∀ e, ExtRel e e)
+    (hF : ∀ hp h1 h2, h1.CfgEq h2 → h2.cur_vars = h1.cur_vars → h2.wlen = h1.wlen →
+      F hp h1 = F hp h2)
+    (hReset : ∀ a m Q X, flResetSpecWith F a m Q X →
+      Γ "kissat_reset_analyzed" [i64] [] a m Q X)
     (hAssign : ∀ a m Q X, flAssign0SpecWith F a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp : BitVec 64} {h h_k : FullHdr} {ext ext_b : List (BitVec 64)}
+    {hp : BitVec 64} {h h_k : FullHdr} {ext : List (BitVec 64)}
     {vs vs_k : ArrVals} {tmp_t : List (BitVec 32)} {R : Mem 64 → Prop}
     {ucnt_f k : BitVec 64} {m_k : Mem 64} {Jlp : Cont [i64]}
     (hmv_lt : h.max_vars.toNat < 2 * dimacsBound)
@@ -432,15 +521,15 @@ private theorem fl_post_assign_step_wp {Γ Q X}
     (hucnt_lt : ucnt_f.toNat < h.cur_vars.toNat)
     (hucnt1_to : (ucnt_f + 1).toNat = ucnt_f.toNat + 1)
     (hk_lt : k.toNat < (ucnt_f + 1).toNat)
-    (hm6_b : M6Geom hp ext_b) (hw2a_b : ExtRel ext ext_b)
+    (hm6 : M6Geom hp ext)
     (htmp_t : ∀ j < (ucnt_f + 1).toNat,
       (tmp_t[j]?.getD 0#32).toNat < 2 * h.cur_vars.toNat ∧
       (cnfOfClauses F_cur).EntailsClause (cnfClause [(tmp_t[j]?.getD 0#32).toNat]))
-    (hinv_k : FlAssignInv F0 F_cur hp h h_k ext_b vs vs_k tmp_t)
-    (hm_k : (FlFocusMem hp h h_k ext_b vs_k ⋆ F hp h_k ⋆ R) m_k)
+    (hinv_k : FlAssignInv false F0 F_cur hp h h_k ext vs vs_k tmp_t)
+    (hm_k : (FlFocusMem hp h h_k ext vs_k ⋆ F hp h_k ⋆ R) m_k)
     (hJlp : ∀ h_n vs_n m_n,
-      FlAssignInv F0 F_cur hp h h_n ext_b vs vs_n tmp_t →
-      (FailedLitMem hp h_n ext_b vs_n ⋆ F hp h_n ⋆ R) m_n → Jlp (k + 1, ()) m_n)
+      FlAssignInv false F0 F_cur hp h h_n ext vs vs_n tmp_t →
+      (FailedLitMem hp h_n ext vs_n ⋆ F hp h_n ⋆ R) m_n → Jlp (k + 1, ()) m_n)
     (hQ : ∀ r h' ext' vs' m',
       FailedLitPostRel ExtRel F0 F_cur hp h h' ext ext' vs vs' r →
       (FailedLitMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
@@ -449,7 +538,7 @@ private theorem fl_post_assign_step_wp {Γ Q X}
   have hmv_k : h_k.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hinv_k.cfg
   have hk_tmp : k.toNat < vs_k.tmp_lits.length := by rw [hinv_k.len.tmp_lits_len, hmv_k]; omega
   have hk_mod4 : (k * 4#64).toNat % 4 = 0 := fl_bv64_mul4_mod4 (by omega)
-  have hk_div4 : (k * 4#64).toNat / 4 = k.toNat := bv64_mul4_div4 (by omega)
+  have hk_div4 : (k * 4#64).toNat / 4 = k.toNat := bv64_mul4_div4_mul (by omega)
   let u := vs_k.tmp_lits[k.toNat]'hk_tmp
   have hu_eq : u.toNat = (tmp_t[k.toNat]?.getD 0#32).toNat := by
     have hk_t : k.toNat < tmp_t.length := by rw [← hinv_k.tmp]; exact hk_tmp
@@ -465,7 +554,7 @@ private theorem fl_post_assign_step_wp {Γ Q X}
     rw [hinv_k.len.values_len]; have := hinv_k.len.cur_vars_le; omega
   have hu_z64 : (u.setWidth 64).toNat = u.toNat := by
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := u.isLt; omega)]
-  have hm_k_f : (FailedLitMem hp h_k ext_b vs_k ⋆ F hp h_k ⋆ R) m_k := by
+  have hm_k_f : (FailedLitMem hp h_k ext vs_k ⋆ F hp h_k ⋆ R) m_k := by
     rw [← flFocusMem_eq_failedLitMem hinv_k.cfg]; exact hm_k
   have hu_get : vs_k.tmp_lits[(k * 4#64).toNat / 4]'(by rw [hk_div4]; exact hk_tmp) = u := by
     simp only [hk_div4, u]
@@ -492,21 +581,60 @@ private theorem fl_post_assign_step_wp {Γ Q X}
           rw [hinv_k.cl0] at hle; exact Nat.le_zero.mp hle
         have hnu_ent := hinv_k.sp.vals_level0_sound _ hu_opp_lt hu_opp_true hu_opp_lvl0
         have hunsat : F0.Unsat := fl_unsat_of_unit_pair hinv_k.sp.ext_sound.2 hu_ent hnu_ent
-        refine hQ 20#64 h_k ext_b vs_k m_k
-          { cfg_eq := hinv_k.cfg, m6 := hm6_b, ext_w2a := hw2a_b, lengths := hinv_k.len
-            ret_cases := Or.inr (Or.inr rfl), cur_vars_eq := hinv_k.cv, arena_len_eq := hinv_k.al
-            wlen_eq := hinv_k.wl, fuel_eq := hinv_k.fu, probing_eq := hinv_k.pb
-            dense_mode_eq := hinv_k.dm, oom_eq := hinv_k.om, extend_len_eq := hinv_k.ex,
-            arena_eq := hinv_k.ar
-            frame_dec_eq := hinv_k.fd, mrk_zero := hinv_k.mz
-            cur_level_le := by rw [hinv_k.cl0]; exact Nat.zero_le _
-            on_20 := fun _ => ⟨hunsat, hinv_k.sp.toFailedLitOtfsCoreInvW⟩
-            on_0 := fun h => by cases h
-            on_1 := fun h => by cases h } hm_k_f
+        clear hm_k
+        refine wp_call_of_spec _ _ (hReset _ _ _ _ ⟨h_k, ext, vs_k, R, hm6, hinv_k.len, hm_k_f, ?_⟩)
+        intro mrk_c m_c; dsimp only; intro hml_c _ hcov_c hm_c
+        let h_c := h_k.set_min_clr_len 0#64
+        let vs_c : ArrVals := { vs_k with mark := mrk_c }
+        have hinv_c : FlAssignInv true F0 F_cur hp h h_c ext vs vs_c vs_k.tmp_lits :=
+          fl_assignInv_of_reset hinv_k hml_c (hcov_c hinv_k.marks)
+        refine wp_join_group (ts := [])
+          (fun () m_r => ∃ h_r, FlAssignInv true F0 F_cur hp h h_r ext vs vs_c vs_c.tmp_lits ∧
+            (FailedLitMem hp h_r ext vs_c ⋆ F hp h_r ⋆ R) m_r)
+          (fun _ ⟨⟩ m_r ⟨h_r, hinv_r, hm_r⟩ => by
+            rw [Blocks.get_here]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                exact hQ 20#64 h_r ext vs_c m_r
+                  { cfg_eq := hinv_r.cfg, m6 := hm6, ext_w2a := hExtRefl ext, lengths := hinv_r.len
+                    ret_cases := Or.inr (Or.inr rfl), cur_vars_eq := hinv_r.cv
+                    arena_len_eq := hinv_r.al, wlen_eq := hinv_r.wl, fuel_eq := hinv_r.fu
+                    probing_eq := hinv_r.pb, dense_mode_eq := hinv_r.dm, oom_eq := hinv_r.om
+                    extend_len_eq := hinv_r.ex, arena_eq := hinv_r.ar, frame_dec_eq := hinv_r.fd
+                    mrk_zero := hinv_r.marks
+                    cur_level_le := by rw [hinv_r.cl0]; exact Nat.zero_le _
+                    on_20 := fun _ => ⟨hunsat, hinv_r.sp.toFailedLitOtfsCoreInvW⟩
+                    on_0 := (fun h => by cases h), on_1 := (fun h => by cases h) } hm_r)
+          (fun _ _ => by
+            have hm_c_foc : (FlFocusMem hp h h_c ext vs_c ⋆ F hp h_c ⋆ R) m_c := by
+              rw [flFocusMem_eq_failedLitMem hinv_c.cfg]; exact hm_c
+            dsimp only [FlFocusMem] at hm_c_foc
+            clear hm_c
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  rename_i m_ec hm_ec
+                  let h_ec := h_c.set_conflicts (h_c.conflicts + 1)
+                  have hfr_ec := (fl_hdr_set_stats_frame h_c (h_c.conflicts + 1)).1
+                  have hlen_ec := (fl_lengths_set_stats hinv_c.len (h_c.conflicts + 1)).1
+                  have hinv_ec := fl_assignInv_of_void hinv_c hfr_ec hlen_ec
+                    rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                  have hF_ec : F hp h_c = F hp h_ec :=
+                    hF hp h_c h_ec hfr_ec.cfg (congrArg CoreHdrExceptMcl.cur_vars hfr_ec.core)
+                      (congrArg CoreHdrExceptMcl.wlen hfr_ec.core)
+                  have hm_ec' : (FailedLitMem hp h_ec ext vs_c ⋆ F hp h_ec ⋆ R) m_ec := by
+                    rw [← flFocusMem_eq_failedLitMem hinv_ec.cfg, ← hF_ec]
+                    dsimp only [FlFocusMem, h_ec]; framecalc
+                  exact ⟨h_ec, hinv_ec, hm_ec'⟩
+              · ftactic =>
+                  have hm_c' : (FailedLitMem hp h_c ext vs_c ⋆ F hp h_c ⋆ R) m_c := by
+                    rw [← flFocusMem_eq_failedLitMem hinv_c.cfg]; exact hm_c_foc
+                  exact ⟨h_c, { hinv_c with tmp := rfl }, hm_c'⟩)
     · ftactic =>
         refine wp_join_group (ts := [])
-          (fun () m_n => ∃ h_n vs_n, FlAssignInv F0 F_cur hp h h_n ext_b vs vs_n tmp_t ∧
-            (FailedLitMem hp h_n ext_b vs_n ⋆ F hp h_n ⋆ R) m_n)
+          (fun () m_n => ∃ h_n vs_n, FlAssignInv false F0 F_cur hp h h_n ext vs vs_n tmp_t ∧
+            (FailedLitMem hp h_n ext vs_n ⋆ F hp h_n ⋆ R) m_n)
           (fun _ ⟨⟩ m_n ⟨h_n, vs_n, hinv_n, hm_n⟩ => by
             rw [Blocks.get_here]
             sym =>
@@ -523,14 +651,14 @@ private theorem fl_post_assign_step_wp {Γ Q X}
                     simpa only [hu_get, hu_z64] using h1
                   have hu_z : vs_k.values[u.toNat]?.getD 0#8 = 0#8 := by
                     rw [List.getElem?_eq_getElem hu_val', Option.getD_some]
-                    exact (bv8_sext32_eq0_iff _).mp heq0
+                    exact (bv8_sext32_eq0_iff_all _).mp heq0
                   have hte_lt : h_k.trail_end.toNat < h_k.max_vars.toNat := by
                     have := failedLitOtfs_trail_end_lt_of_unassigned
                       hinv_k.sp.toFailedLitOtfsCoreInvW hu_lt hu_z
                     have := hinv_k.len.cur_vars_le; omega
                   clear hm_k
                   refine wp_call_of_spec _ _ (hAssign _ _ _ _
-                    ⟨h_k, ext_b, vs_k, R, hm6_b, hinv_k.len, rfl,
+                    ⟨h_k, ext, vs_k, R, hm6, hinv_k.len, rfl,
                      by rw [hu_get]; exact Nat.div_lt_of_lt_mul hu_lt,
                      hte_lt, by rw [hu_get]; exact hu_z, hm_k_f, ?_⟩)
                   intro flags' qp' qn' hp' ps' phases' unass' unfl' qsi' qss' qf' ql' hl' m_n
@@ -562,105 +690,155 @@ private theorem fl_post_assign_step_wp {Γ Q X}
 private theorem fl_post_exit_wp {Γ Q X}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
+    (hExtRefl : ∀ e, ExtRel e e)
     (hF : ∀ hp h1 h2, h1.CfgEq h2 → h2.cur_vars = h1.cur_vars → h2.wlen = h1.wlen →
       F hp h1 = F hp h2)
+    (hReset : ∀ a m Q X, flResetSpecWith F a m Q X →
+      Γ "kissat_reset_analyzed" [i64] [] a m Q X)
+    (hBump : ∀ a m Q X, flBumpSpecWith F ExtRel a m Q X →
+      Γ "kissat_bump_analyzed" [i64, .bool] [] a m Q X)
     (hTick : ∀ a m Q X, flHdrVoidSpecWith F [] a m Q X →
       Γ "kissat_tick_reluctant" [i64] [] a m Q X)
     (hEma : ∀ a m Q X, flHdrVoidSpecWith F [i64] a m Q X →
       Γ "kissat_update_smooth" [i64, i64] [] a m Q X)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp : BitVec 64} {h h_k : FullHdr} {ext ext_b : List (BitVec 64)}
+    {hp : BitVec 64} {h h_k : FullHdr} {ext : List (BitVec 64)}
     {vs vs_k : ArrVals} {tmp_t : List (BitVec 32)} {R : Mem 64 → Prop} {m_k : Mem 64}
-    (hcl1 : h.cur_level.toNat = 1) (hm6_b : M6Geom hp ext_b) (hw2a_b : ExtRel ext ext_b)
-    (hinv_k : FlAssignInv F0 F_cur hp h h_k ext_b vs vs_k tmp_t)
-    (hm_k : (FlFocusMem hp h h_k ext_b vs_k ⋆ F hp h_k ⋆ R) m_k)
+    (hcl1 : h.cur_level.toNat = 1) (hm6 : M6Geom hp ext)
+    (hinv_k : FlAssignInv false F0 F_cur hp h h_k ext vs vs_k tmp_t)
+    (hm_k : (FlFocusMem hp h h_k ext vs_k ⋆ F hp h_k ⋆ R) m_k)
     (hQ : ∀ r h' ext' vs' m',
       FailedLitPostRel ExtRel F0 F_cur hp h h' ext ext' vs vs' r →
       (FailedLitMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (flPostExitExpr hp) m_k := by
   dsimp only [flPostExitExpr]
   refine wp_join_group (ts := [])
-    (fun () m_e => ∃ h_e vs_e, FlAssignInv F0 F_cur hp h h_e ext_b vs vs_e vs_e.tmp_lits ∧
-      (FailedLitMem hp h_e ext_b vs_e ⋆ F hp h_e ⋆ R) m_e)
-    (fun _ ⟨⟩ m_e ⟨h_e, vs_e, hinv_e, hm_e⟩ => by
+    (fun () m_c => ∃ h_c ext_b vs_c, M6Geom hp ext_b ∧ ExtRel ext ext_b ∧
+      FlAssignInv true F0 F_cur hp h h_c ext_b vs vs_c vs_c.tmp_lits ∧
+      (FailedLitMem hp h_c ext_b vs_c ⋆ F hp h_c ⋆ R) m_c)
+    (fun _ ⟨⟩ m_c ⟨h_c, ext_b, vs_c, hm6_b, hw2a_b, hinv_c, hm_c⟩ => by
       rw [Blocks.get_here]
-      rw [← flFocusMem_eq_failedLitMem hinv_e.cfg] at hm_e
-      dsimp only [FlFocusMem] at hm_e
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          rename_i m_fin hm_fin
-          let h_1 := h_e.set_learned_lits (h_e.learned_lits + 1)
-          let h_fin := h_1.set_iterating 1
-          have hfr1 := (fl_hdr_set_stats_frame h_e (h_e.learned_lits + 1)).2.1
-          have hfr2 := (fl_hdr_set_stats_frame h_1 1).2.2
-          have hfr := RestoreBumpHdrFrame.trans hfr1 hfr2
-          have hlen1 := (fl_lengths_set_stats hinv_e.len (h_e.learned_lits + 1)).2.1
-          have hlen_fin := (fl_lengths_set_stats hlen1 1).2.2
-          have hinv_fin := fl_assignInv_of_void hinv_e hfr hlen_fin
-            rfl rfl rfl rfl rfl rfl rfl rfl rfl
-          have hF_fin : F hp h_e = F hp h_fin :=
-            hF hp h_e h_fin hfr.cfg (congrArg CoreHdrExceptMcl.cur_vars hfr.core)
-              (congrArg CoreHdrExceptMcl.wlen hfr.core)
-          have hm_fin' : (FailedLitMem hp h_fin ext_b vs_e ⋆ F hp h_fin ⋆ R) m_fin := by
-            rw [← flFocusMem_eq_failedLitMem hinv_fin.cfg, ← hF_fin]
-            dsimp only [FlFocusMem, h_fin, h_1]; framecalc
-          refine hQ 1#64 h_fin ext_b vs_e m_fin
-            { cfg_eq := hinv_fin.cfg, m6 := hm6_b, ext_w2a := hw2a_b, lengths := hinv_fin.len
-              ret_cases := Or.inr (Or.inl rfl), cur_vars_eq := hinv_fin.cv
-              arena_len_eq := hinv_fin.al, wlen_eq := hinv_fin.wl, fuel_eq := hinv_fin.fu
-              probing_eq := hinv_fin.pb, dense_mode_eq := hinv_fin.dm, oom_eq := hinv_fin.om,
-              extend_len_eq := hinv_fin.ex
-              arena_eq := hinv_fin.ar, frame_dec_eq := hinv_fin.fd, mrk_zero := hinv_fin.mz
-              cur_level_le := hinv_fin.cl0.symm ▸ Nat.zero_le _
-              on_20 := (fun h => by cases h), on_0 := (fun h => by cases h)
-              on_1 := fun _ => ⟨hinv_fin.sp, by
-                rw [hinv_fin.cl0]; change 0 < h.cur_level.toNat; omega⟩ } hm_fin')
+      refine wp_join_group (ts := [])
+        (fun () m_e => ∃ h_e vs_e, FlAssignInv true F0 F_cur hp h h_e ext_b vs vs_e vs_e.tmp_lits ∧
+          (FailedLitMem hp h_e ext_b vs_e ⋆ F hp h_e ⋆ R) m_e)
+        (fun _ ⟨⟩ m_e ⟨h_e, vs_e, hinv_e, hm_e⟩ => by
+          rw [Blocks.get_here]
+          rw [← flFocusMem_eq_failedLitMem hinv_e.cfg] at hm_e
+          dsimp only [FlFocusMem] at hm_e
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              rename_i m_fin hm_fin
+              let h_1 := h_e.set_learned_lits (h_e.learned_lits + 1)
+              let h_fin := h_1.set_iterating 1
+              have hfr1 := (fl_hdr_set_stats_frame h_e (h_e.learned_lits + 1)).2.1
+              have hfr2 := (fl_hdr_set_stats_frame h_1 1).2.2
+              have hfr := RestoreBumpHdrFrame.trans hfr1 hfr2
+              have hlen1 := (fl_lengths_set_stats hinv_e.len (h_e.learned_lits + 1)).2.1
+              have hlen_fin := (fl_lengths_set_stats hlen1 1).2.2
+              have hinv_fin := fl_assignInv_of_void hinv_e hfr hlen_fin
+                rfl rfl rfl rfl rfl rfl rfl rfl rfl
+              have hF_fin : F hp h_e = F hp h_fin :=
+                hF hp h_e h_fin hfr.cfg (congrArg CoreHdrExceptMcl.cur_vars hfr.core)
+                  (congrArg CoreHdrExceptMcl.wlen hfr.core)
+              have hm_fin' : (FailedLitMem hp h_fin ext_b vs_e ⋆ F hp h_fin ⋆ R) m_fin := by
+                rw [← flFocusMem_eq_failedLitMem hinv_fin.cfg, ← hF_fin]
+                dsimp only [FlFocusMem, h_fin, h_1]; framecalc
+              refine hQ 1#64 h_fin ext_b vs_e m_fin
+                { cfg_eq := hinv_fin.cfg, m6 := hm6_b, ext_w2a := hw2a_b, lengths := hinv_fin.len
+                  ret_cases := Or.inr (Or.inl rfl), cur_vars_eq := hinv_fin.cv
+                  arena_len_eq := hinv_fin.al, wlen_eq := hinv_fin.wl, fuel_eq := hinv_fin.fu
+                  probing_eq := hinv_fin.pb, dense_mode_eq := hinv_fin.dm, oom_eq := hinv_fin.om,
+                  extend_len_eq := hinv_fin.ex
+                  arena_eq := hinv_fin.ar, frame_dec_eq := hinv_fin.fd, mrk_zero := hinv_fin.marks
+                  cur_level_le := hinv_fin.cl0.symm ▸ Nat.zero_le _
+                  on_20 := (fun h => by cases h), on_0 := (fun h => by cases h)
+                  on_1 := fun _ => ⟨hinv_fin.sp, by
+                    rw [hinv_fin.cl0]; change 0 < h.cur_level.toNat; omega⟩ } hm_fin')
+        (fun _ _ => by
+          rw [← flFocusMem_eq_failedLitMem hinv_c.cfg] at hm_c
+          dsimp only [FlFocusMem] at hm_c
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have hm_c_f : (FailedLitMem hp h_c ext_b vs_c ⋆ F hp h_c ⋆ R) m_c := by
+                  rw [← flFocusMem_eq_failedLitMem hinv_c.cfg]; exact hm_c
+                clear hm_c
+                refine wp_call_of_spec _ _ (hTick _ _ _ _
+                  ⟨h_c, ext_b, vs_c, R, hm6_b, hinv_c.len, hm_c_f, ?_⟩)
+                intro h_t1 vs_t1 m_t1 hfr_t1 _ hlen_t1 hv1 hm1 hl1 hr1 htr1 htp1 hft1 hfd1 har1
+                  hm_t1
+                have hinv_t1 := fl_assignInv_of_void hinv_c hfr_t1 hlen_t1
+                  hv1 hm1 hl1 hr1 htr1 htp1 hft1 hfd1 har1
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    refine wp_call_of_spec _ _ (hEma _ _ _ _
+                      ⟨h_t1, ext_b, vs_t1, R, hm6_b, hinv_t1.len, hm_t1, ?_⟩)
+                    intro h_e1 vs_e1 m_e1 hfr_e1 _ hlen_e1 hv2 hm2 hl2 hr2 htr2 htp2 hft2 hfd2 har2
+                      hm_e1
+                    have hinv_e1 := fl_assignInv_of_void hinv_t1 hfr_e1 hlen_e1
+                      hv2 hm2 hl2 hr2 htr2 htp2 hft2 hfd2 har2
+                    change (FailedLitMem hp h_e1 ext_b vs_e1 ⋆ F hp h_e1 ⋆ R) m_e1 at hm_e1
+                    rw [← flFocusMem_eq_failedLitMem hinv_e1.cfg] at hm_e1
+                    dsimp only [FlFocusMem] at hm_e1
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        rename_i m_ec hm_ec
+                        let h_ec := h_e1.set_conflicts (h_e1.conflicts + 1)
+                        have hfr_ec := (fl_hdr_set_stats_frame h_e1 (h_e1.conflicts + 1)).1
+                        have hlen_ec := (fl_lengths_set_stats hinv_e1.len (h_e1.conflicts + 1)).1
+                        have hinv_ec := fl_assignInv_of_void hinv_e1 hfr_ec hlen_ec
+                          rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                        have hF_ec : F hp h_e1 = F hp h_ec :=
+                          hF hp h_e1 h_ec hfr_ec.cfg
+                            (congrArg CoreHdrExceptMcl.cur_vars hfr_ec.core)
+                            (congrArg CoreHdrExceptMcl.wlen hfr_ec.core)
+                        have hm_ec' : (FailedLitMem hp h_ec ext_b vs_e1 ⋆ F hp h_ec ⋆ R) m_ec := by
+                          rw [← flFocusMem_eq_failedLitMem hinv_ec.cfg, ← hF_ec]
+                          dsimp only [FlFocusMem, h_ec]; framecalc
+                        exact ⟨h_ec, vs_e1, hinv_ec, hm_ec'⟩
+            · ftactic =>
+                have hm_c_f : (FailedLitMem hp h_c ext_b vs_c ⋆ F hp h_c ⋆ R) m_c := by
+                  rw [← flFocusMem_eq_failedLitMem hinv_c.cfg]; exact hm_c
+                exact ⟨h_c, vs_c, { hinv_c with tmp := rfl }, hm_c_f⟩))
     (fun _ _ => by
       dsimp only [FlFocusMem] at hm_k
       sym =>
         fsteps_nogrp
         · ftactic =>
-            have hm_k_f : (FailedLitMem hp h_k ext_b vs_k ⋆ F hp h_k ⋆ R) m_k := by
+            have hm_k_f : (FailedLitMem hp h_k ext vs_k ⋆ F hp h_k ⋆ R) m_k := by
               rw [← flFocusMem_eq_failedLitMem hinv_k.cfg]; exact hm_k
             clear hm_k
-            refine wp_call_of_spec _ _ (hTick _ _ _ _
-              ⟨h_k, ext_b, vs_k, R, hm6_b, hinv_k.len, hm_k_f, ?_⟩)
-            intro h_t1 vs_t1 m_t1 hfr_t1 _ hlen_t1 hv1 hm1 hl1 hr1 htr1 htp1 hft1 hfd1 har1 hm_t1
-            have hinv_t1 := fl_assignInv_of_void hinv_k hfr_t1 hlen_t1
-              hv1 hm1 hl1 hr1 htr1 htp1 hft1 hfd1 har1
+            refine wp_call_of_spec _ _ (hBump _ _ _ _ ⟨h_k, ext, vs_k, R, hm6, hinv_k.len,
+              ⟨hinv_k.marks.1, fun j hj => (hinv_k.marks.2.2.1 j hj).1⟩, hm_k_f, ?_⟩)
+            intro h_b ext_b vs_b m_b hbp hlen_b htrl_b htp_b hft_b hfd_b hm_b
             sym =>
               fsteps_nogrp
               ftactic =>
-                refine wp_call_of_spec _ _ (hEma _ _ _ _
-                  ⟨h_t1, ext_b, vs_t1, R, hm6_b, hinv_t1.len, hm_t1, ?_⟩)
-                intro h_e1 vs_e1 m_e1 hfr_e1 _ hlen_e1 hv2 hm2 hl2 hr2 htr2 htp2 hft2 hfd2 har2
-                  hm_e1
-                have hinv_e1 := fl_assignInv_of_void hinv_t1 hfr_e1 hlen_e1
-                  hv2 hm2 hl2 hr2 htr2 htp2 hft2 hfd2 har2
-                change (FailedLitMem hp h_e1 ext_b vs_e1 ⋆ F hp h_e1 ⋆ R) m_e1 at hm_e1
-                rw [← flFocusMem_eq_failedLitMem hinv_e1.cfg] at hm_e1
-                dsimp only [FlFocusMem] at hm_e1
+                refine wp_call_of_spec _ _ (hReset _ _ _ _
+                  ⟨h_b, ext_b, vs_b, R, hbp.m6, hlen_b, hm_b, ?_⟩)
+                intro mrk_c m_c; dsimp only; intro hml_c _ hcov_c hm_c
+                have hcov_b : AnaMarksCov h_b vs_b.mark vs_b.work_stk1 :=
+                  hbp.cov_pres hinv_k.marks
+                have hmz_c : MrkZero h_b mrk_c := hcov_c hcov_b
+                have hinv_c := fl_assignInv_of_bump_reset hinv_k hbp hlen_b
+                  htrl_b htp_b hft_b hfd_b hml_c hmz_c
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    rename_i m_ec hm_ec
-                    let h_ec := h_e1.set_conflicts (h_e1.conflicts + 1)
-                    have hfr_ec := (fl_hdr_set_stats_frame h_e1 (h_e1.conflicts + 1)).1
-                    have hlen_ec := (fl_lengths_set_stats hinv_e1.len (h_e1.conflicts + 1)).1
-                    have hinv_ec := fl_assignInv_of_void hinv_e1 hfr_ec hlen_ec
-                      rfl rfl rfl rfl rfl rfl rfl rfl rfl
-                    have hF_ec : F hp h_e1 = F hp h_ec :=
-                      hF hp h_e1 h_ec hfr_ec.cfg (congrArg CoreHdrExceptMcl.cur_vars hfr_ec.core)
-                        (congrArg CoreHdrExceptMcl.wlen hfr_ec.core)
-                    have hm_ec' : (FailedLitMem hp h_ec ext_b vs_e1 ⋆ F hp h_ec ⋆ R) m_ec := by
-                      rw [← flFocusMem_eq_failedLitMem hinv_ec.cfg, ← hF_ec]
-                      dsimp only [FlFocusMem, h_ec]; framecalc
-                    exact ⟨h_ec, vs_e1, hinv_ec, hm_ec'⟩
+                    exact ⟨h_b.set_min_clr_len 0#64, ext_b, { vs_b with mark := mrk_c },
+                      hbp.m6, hbp.ext_w2a, hinv_c, hm_c⟩
         · ftactic =>
-            have hm_k_f : (FailedLitMem hp h_k ext_b vs_k ⋆ F hp h_k ⋆ R) m_k := by
+            have hmcl0 : h_k.min_clr_len = 0#64 := by
+              have hle : ¬ (0#64 : BitVec 64) < h_k.min_clr_len := by assumption
+              bv_omega
+            have hmz : MrkZero h_k vs_k.mark := mrkZero_of_anaMarksCov_zero hinv_k.marks hmcl0
+            have hm_k_f : (FailedLitMem hp h_k ext vs_k ⋆ F hp h_k ⋆ R) m_k := by
               rw [← flFocusMem_eq_failedLitMem hinv_k.cfg]; exact hm_k
-            exact ⟨h_k, vs_k, { hinv_k with tmp := rfl }, hm_k_f⟩)
+            exact ⟨h_k, ext, vs_k, hm6, hExtRefl ext,
+              { hinv_k with marks := hmz, tmp := rfl }, hm_k_f⟩)
 
 public theorem fl_post_loop_wp {Γ Q X}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop}
@@ -677,7 +855,7 @@ public theorem fl_post_loop_wp {Γ Q X}
     (hBump : ∀ a m Q X, flBumpSpecWith F ExtRel a m Q X →
       Γ "kissat_bump_analyzed" [i64, .bool] [] a m Q X)
     (hBt : ∀ a m Q X, flBacktrack0SpecWith F P_w a m Q X →
-      Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
+      Γ "kissat_backtrack_without_updating_phases" [i64, i64] [] a m Q X)
     (hAssign : ∀ a m Q X, flAssign0SpecWith F a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     (hTick : ∀ a m Q X, flHdrVoidSpecWith F [] a m Q X →
@@ -755,7 +933,7 @@ public theorem fl_post_loop_wp {Γ Q X}
         have hucnt_mod4 : (ucnt_f * 4#64).toNat % 4 = 0 := fl_bv64_mul4_mod4 (by omega)
         have hucnt_idx : ucnt_f.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ucnt_f.toNat :=
           idx_mul4_div4 (by omega)
-        have hucnt1_to : (ucnt_f + 1).toNat = ucnt_f.toNat + 1 := bv64_add1_toNat hucnt_lt
+        have hucnt1_to : (ucnt_f + 1).toNat = ucnt_f.toNat + 1 := bv64_add1_toNat_lt hucnt_lt
         dsimp only [FlFocusMem] at hm_f
         sym =>
           fsteps_nogrp
@@ -767,6 +945,13 @@ public theorem fl_post_loop_wp {Γ Q X}
               fl_stateOk_set_tmp_len hok_f
                 (by rw [List.length_set, hok_f.len.tmp_lits_len, hmv_f]) (by omega)
             have hcfg_t : h.CfgEq h_t := by rw [hok_t.hdr]; rfl
+            have hcl_t : h_t.cur_level = h.cur_level := by rw [hok_t.hdr]; rfl
+            have hcv_t : h_t.cur_vars = h.cur_vars := by rw [hok_t.hdr]; rfl
+            have hal_t : h_t.arena_len = h.arena_len := by rw [hok_t.hdr]; rfl
+            have hwl_t : h_t.wlen = h.wlen := by rw [hok_t.hdr]; rfl
+            have hoom_t : h_t.oom = h.oom := by rw [hok_t.hdr]; rfl
+            have har_t : vs_t.arena = vs.arena := by rw [hok_t.vals]
+            have hfd_t : vs_t.frame_dec = vs.frame_dec := by rw [hok_t.vals]
             have htmp_t : ∀ k < (ucnt_f + 1).toNat,
                 (vs_t.tmp_lits[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat ∧
                 (cnfOfClauses F_cur).EntailsClause
@@ -782,67 +967,45 @@ public theorem fl_post_loop_wp {Γ Q X}
               dsimp only [FlFocusMem, vs_t, h_t]
               rw [flRest_set_tmp]; rw [hpt] at hm_t; framecalc
             clear hm_f hm_t
-            refine wp_call_of_spec _ _ (hBump _ _ _ _ ⟨h_t, ext, vs_t, R, hpre.m6, hok_t.len,
-              ⟨hok_t.cov.1, fun k hk => (hok_t.cov.2.2.1 k hk).1⟩, hm_t', ?_⟩)
-            intro h_b ext_b vs_b m_b hbp hlen_b htrl_b htp_b hft_b hfd_b hm_b
+            refine wp_call_of_spec _ _ (hBt _ _ _ _ ⟨F0, F_cur, h_t, ext, vs_t, R, hpre.m6,
+              hok_t.len, fl_otfsCoreInvW_of_ok hpre.core hok_t,
+              fun L h1 hL => by rw [hfd_t, hcv_t]; exact hpre.frame_dec_ok L h1 (hcl_t ▸ hL),
+              by rw [har_t]; exact hPw_hdr F_cur h _ vs.arena hcfg_t hcv_t hal_t hwl_t hoom_t hPw,
+              by rw [hcl_t]; omega, rfl, hm_t', ?_⟩)
+            intro h_bt vs_bt m_bt hbt hm_bt
+            have hinv_bt := fl_assignInv_of_bt (hp := hp) (ext := ext) hok_t hbt
             sym =>
               fsteps_nogrp
               ftactic =>
-                refine wp_call_of_spec _ _ (hReset _ _ _ _
-                  ⟨h_b, ext_b, vs_b, R, hbp.m6, hlen_b, hm_b, ?_⟩)
-                intro mrk_c m_c; dsimp only; intro hml_c _ hcov_c hm_c
-                have hcov_b : AnaMarksCov h_b vs_b.mark vs_b.work_stk1 := hbp.cov_pres hok_t.cov
-                have hmz_c : MrkZero h_b mrk_c := hcov_c hcov_b
-                obtain ⟨hlen_c, hotfs_c, hcfg_c, hcl_c, hcv_c, hal_c, hwl_c, _, _, _,
-                    hoom_c, _, har_c, hfd_c, _⟩ :=
-                  fl_post_bump_clear_otfs hpre.core hok_t hbp hlen_b htrl_b htp_b hft_b hfd_b hml_c
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    refine wp_call_of_spec _ _ (hBt _ _ _ _ ⟨F0, F_cur, h_b.set_min_clr_len 0#64,
-                      ext_b, { vs_b with mark := mrk_c }, R, hbp.m6, hlen_c, hotfs_c,
-                      fun L h1 hL => by
-                        rw [hfd_c, hcv_c]; exact hpre.frame_dec_ok L h1 (hcl_c ▸ hL),
-                      by
-                        rw [har_c]
-                        exact hPw_hdr F_cur h _ vs.arena hcfg_c hcv_c hal_c hwl_c hoom_c hPw,
-                      by rw [hcl_c]; omega, rfl, hm_c, ?_⟩)
-                    intro h_bt vs_bt m_bt hbt hm_bt
-                    have hinv_bt :=
-                      fl_assignInv_of_bt hpre.core hok_t hbp hlen_b htrl_b htp_b hft_b hfd_b
-                        hml_c hmz_c hbt
+                refine wp_loop_inv (ts := [i64])
+                  (fun (k, ()) m_k => ∃ h_k vs_k, k.toNat ≤ (ucnt_f + 1).toNat ∧
+                    FlAssignInv false F0 F_cur hp h h_k ext vs vs_k vs_t.tmp_lits ∧
+                    (FailedLitMem hp h_k ext vs_k ⋆ F hp h_k ⋆ R) m_k)
+                  (fun (k, ()) _ => (ucnt_f + 1).toNat - k.toNat)
+                  (by
+                    intro _ _
                     sym =>
                       fsteps_nogrp
-                      ftactic =>
-                        refine wp_loop_inv (ts := [i64])
-                          (fun (k, ()) m_k => ∃ h_k vs_k, k.toNat ≤ (ucnt_f + 1).toNat ∧
-                            FlAssignInv F0 F_cur hp h h_k ext_b vs vs_k vs_t.tmp_lits ∧
-                            (FailedLitMem hp h_k ext_b vs_k ⋆ F hp h_k ⋆ R) m_k)
-                          (fun (k, ()) _ => (ucnt_f + 1).toNat - k.toNat)
-                          (by
-                            intro _ _
-                            sym =>
-                              fsteps_nogrp
-                              ftactic => exact ⟨h_bt, vs_bt, Nat.zero_le _, hinv_bt, hm_bt⟩)
-                          (by
-                            rintro _ ⟨k, ⟨⟩⟩ m_k ⟨h_k, vs_k, hk_le, hinv_k, hm_k⟩ ih_k
-                            rw [Blocks.get_here]
-                            rw [← flFocusMem_eq_failedLitMem hinv_k.cfg] at hm_k
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  have hk_lt : k.toNat < (ucnt_f + 1).toNat := by assumption
-                                  have hk1 : (k + 1).toNat = k.toNat + 1 :=
-                                    bv64_add1_toNat (by omega)
-                                  exact fl_post_assign_step_wp hAssign hpre.lengths.max_vars_lt
-                                    hcv_le hucnt_lt hucnt1_to hk_lt hbp.m6 hbp.ext_w2a htmp_t
-                                    hinv_k hm_k
-                                    (fun h_n vs_n m_n hinv_n hm_n =>
-                                      ih_k (k + 1, ()) m_n (by dsimp only; omega)
-                                        ⟨h_n, vs_n, by omega, hinv_n, hm_n⟩)
-                                    hQ
-                              · ftactic =>
-                                  exact fl_post_exit_wp hF hTick hEma hcl1 hbp.m6 hbp.ext_w2a
-                                    hinv_k hm_k hQ)
+                      ftactic => exact ⟨h_bt, vs_bt, Nat.zero_le _, hinv_bt, hm_bt⟩)
+                  (by
+                    rintro _ ⟨k, ⟨⟩⟩ m_k ⟨h_k, vs_k, hk_le, hinv_k, hm_k⟩ ih_k
+                    rw [Blocks.get_here]
+                    rw [← flFocusMem_eq_failedLitMem hinv_k.cfg] at hm_k
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          have hk_lt : k.toNat < (ucnt_f + 1).toNat := by assumption
+                          have hk1 : (k + 1).toNat = k.toNat + 1 :=
+                            bv64_add1_toNat_lt (by omega)
+                          exact fl_post_assign_step_wp hExtRefl hF hReset hAssign
+                            hpre.lengths.max_vars_lt hcv_le hucnt_lt hucnt1_to hk_lt hpre.m6
+                            htmp_t hinv_k hm_k
+                            (fun h_n vs_n m_n hinv_n hm_n =>
+                              ih_k (k + 1, ()) m_n (by dsimp only; omega)
+                                ⟨h_n, vs_n, by omega, hinv_n, hm_n⟩)
+                            hQ
+                      · ftactic =>
+                          exact fl_post_exit_wp hExtRefl hF hReset hBump hTick hEma hcl1 hpre.m6
+                            hinv_k hm_k hQ)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Analyze

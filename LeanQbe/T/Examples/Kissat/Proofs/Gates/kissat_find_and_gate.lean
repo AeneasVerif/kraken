@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Gates.BasicM8
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_find_and_gate`
@@ -23,7 +24,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Gates
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -31,6 +32,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Gates
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private def andRestArrs : List ArrayFieldTag :=
   [.flags, .watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig]

@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_lucky` (`Proofs.Lucky.kissat_lucky`)
@@ -34,6 +35,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Lucky
 open LeanQbe.T.Examples.Kissat.Src.Lucky
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem luckyLengthsOk_set_probing {h : FullHdr} {vs : ArrVals}
     (hl : LuckyLengthsOk h vs) (v : BitVec 64) : LuckyLengthsOk (h.set_probing v) vs :=
@@ -462,7 +464,7 @@ public theorem kissat_lucky_wp_framed (Γ : Env) (strong : Bool)
                               have hv_fl : v.toNat < vs.flags.length := by
                                 rw [hinv.lengths.flags_len]; omega
                               have hv_vl : (v <<< 1#64).toNat < vs.values.length := by
-                                rw [hinv.lengths.values_len, bv64_shl1_toNat (by omega)]
+                                rw [hinv.lengths.values_len, bv64_shl1_bv_lt63_toNat (by omega)]
                                 omega
                               refine wp_join_group (ts := [])
                                 (fun _ mn =>
@@ -492,7 +494,7 @@ public theorem kissat_lucky_wp_framed (Γ : Env) (strong : Bool)
                                           hQ r' h' ext' vs' m' hres (hgu'.trans hgu) hpr' hm')
                                   · ftactic =>
                                       have hv2_eq : (v <<< 1#64).toNat = 2 * v.toNat :=
-                                        bv64_shl1_toNat (by omega)
+                                        bv64_shl1_bv_lt63_toNat (by omega)
                                       have hval0 :
                                           vs.values[2 * v.toNat]?.getD 0#8 = 0#8 := by
                                         have h_eq : BitVec.signExtend 32
@@ -500,7 +502,7 @@ public theorem kissat_lucky_wp_framed (Γ : Env) (strong : Bool)
                                               rw [Nat.div_one]; exact hv_vl)) = 0#32 :=
                                           by assumption
                                         simp only [Nat.div_one, hv2_eq] at h_eq
-                                        rw [bv8_sext32_eq0_iff] at h_eq
+                                        rw [bv8_sext32_eq0_iff_all] at h_eq
                                         have h2v_lt : 2 * v.toNat < vs.values.length := by
                                           rw [← hv2_eq]; exact hv_vl
                                         rw [List.getElem?_eq_getElem h2v_lt, Option.getD_some,
@@ -594,7 +596,7 @@ public theorem kissat_lucky_wp_framed (Γ : Env) (strong : Bool)
                                               refine ⟨?_, ?_⟩
                                               · change (BitVec.setWidth 32
                                                     (v <<< 1#64)).toNat / 2 = v.toNat
-                                                rw [bv32_lit_even hv30]; omega
+                                                rw [bv32_lit_bv_even hv30]; omega
                                               · rw [← ArrSet.congr_hdr (h := h) (h' := h_f)
                                                     rfl,
                                                   ← hF hp h h_f rfl rfl]
@@ -603,7 +605,7 @@ public theorem kissat_lucky_wp_framed (Γ : Env) (strong : Bool)
                                               refine ⟨?_, ?_⟩
                                               · change ((BitVec.setWidth 32 (v <<< 1#64)) |||
                                                     1#32).toNat / 2 = v.toNat
-                                                rw [bv32_lit_odd hv30]; omega
+                                                rw [bv32_lit_bv_odd hv30]; omega
                                               · rw [← ArrSet.congr_hdr (h := h) (h' := h_f)
                                                     rfl,
                                                   ← hF hp h h_f rfl rfl]

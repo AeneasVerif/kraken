@@ -26,14 +26,10 @@ import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_recompute_and_promote
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_deduce
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_best_implied
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_reestablish
-import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_instantiate_check
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_instantiate
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_finish
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_sift_counts
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_sort_by_counts
-import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_has_root_lit
-import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_root_simplify
-import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_reuse_prefix
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_clause
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_tier_match
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_collect
@@ -166,7 +162,6 @@ public theorem cert : SegCert deps fns specs := by
   have hFinish := Spec.Vivify.has_kissat_vivify_finish hOwn
   have hSift := Spec.Vivify.has_kissat_vivify_sift_counts hOwn
   have hSortCounts := Spec.Vivify.has_kissat_vivify_sort_by_counts hOwn
-  have hHasL0 := Spec.Vivify.has_kissat_vivify_has_root_lit hOwn
   have hClause := Spec.Vivify.has_kissat_vivify_clause hOwn
   have hMatch := Spec.Vivify.has_kissat_vivify_tier_match hOwn
   have hCollect := Spec.Vivify.has_kissat_vivify_collect hOwn
@@ -174,8 +169,8 @@ public theorem cert : SegCert deps fns specs := by
   have hSortSched := Spec.Vivify.has_kissat_vivify_sort_schedule hOwn
   have hTier := Spec.Vivify.has_kissat_vivify_tier hOwn
   simp only [fns, specs, Src.Vivify.fns, Spec.Vivify.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_unreason_wp Γ hBt⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_best_watch_slice_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_simplify_wp Γ hUnit hBin⟩
@@ -189,7 +184,6 @@ public theorem cert : SegCert deps fns specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_deduce_wp Γ hPromote hSubBin hSubCl⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_best_implied_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_reestablish_wp Γ hBt⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_instantiate_check_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_vivify_instantiate_wp Γ hBt hAssign hPropIgn hUnw hBin hMarkAdded hUnreason
         hBestWatchSlice hPush⟩
@@ -197,9 +191,6 @@ public theorem cert : SegCert deps fns specs := by
       kissat_vivify_finish_wp Γ hDed hMark hBt hCommit hReest hInst hMarkAdded⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_sift_counts_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_sort_by_counts_wp Γ hSift⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_has_root_lit_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_root_simplify_wp Γ hHasL0 hBt hSimp⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_reuse_prefix_wp Γ hBt⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_vivify_clause_wp Γ hSortCounts hAssign hPropIgn hBestImpl hFinish hBt hMark hUnit⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_tier_match_wp Γ⟩

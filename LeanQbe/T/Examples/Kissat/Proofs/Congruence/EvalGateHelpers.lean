@@ -21,6 +21,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 
 /-!
 # Congruence Gate Re-Evaluation Helpers (`Proofs.Congruence.EvalGateHelpers`)

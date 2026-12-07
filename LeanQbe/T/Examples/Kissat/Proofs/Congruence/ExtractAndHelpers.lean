@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_and_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -36,7 +35,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 /-! ## 1. Pure BitVec, Index & `countP` Helpers -/

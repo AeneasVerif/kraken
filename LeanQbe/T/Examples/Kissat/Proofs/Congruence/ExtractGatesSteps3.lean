@@ -21,6 +21,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Pass-3 XOR/ITE Step Proofs for `kissat_congruence_extract_gates`
@@ -48,6 +49,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Shared `work_stk2` Scan Lemma -/
 
@@ -243,7 +245,7 @@ public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
                       have hu_ws2 : usz.toNat < ws2.length := by omega
                       have hu_ws2_64 : (usz.setWidth 64).toNat < vsb.work_stk2.length := by
                         change (usz.setWidth 64).toNat < ws2.length
-                        rw [Dense.bv32_setWidth64_toNat]; exact hu_ws2
+                        rw [Common.bv32_setWidth64_toNat]; exact hu_ws2
                       refine eg_ws2_set_wp hinvb hu_ws2_64 hmk_arr fun ws2' m_st hws2'_l
                           hset_eq hm2' => ?_
                       have hws2'_eq : ws2' = ws2.set usz.toNat lk := hset_eq
@@ -289,7 +291,7 @@ public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
                       have hval_idx : (lk.setWidth 64).toNat =
                           (vs.arena[(p.toNat + 3 + kk.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'
                             (by rw [h4_sym, ← hp3k_n]; exact hp3k_arr)).toNat := by
-                        rw [hlk_sym, Dense.bv32_setWidth64_toNat]
+                        rw [hlk_sym, Common.bv32_setWidth64_toNat]
                       have hnsgt' := eg_vals_nsgt hlk_v' hval_idx.symm (by assumption)
                       have hne0 := eg_vals_ne0 hlk_v' hval_idx.symm (by assumption)
                       have hc_lk : lk = vs.arena[(p + 3#64 + kk.setWidth 64).toNat]'hp3k_arr :=

@@ -1,0 +1,7 @@
+# Headline claims for LeanQbe.Claims.Core.Dimacs
+LeanQbe.Claims.Core.Dimacs LeanQbe.Claims.Core.Dimacs.parseDimacs_def
+LeanQbe.Claims.Core.Dimacs LeanQbe.Claims.Core.Dimacs.ref_parseDimacs_eq_lratBytes
+LeanQbe.Claims.Core.Dimacs LeanQbe.Claims.Core.Dimacs.parseDimacs_encodeDimacs
+LeanQbe.Claims.Core.Dimacs LeanQbe.Claims.Core.Dimacs.ref_parseDimacs_encodeDimacs
+LeanQbe.Claims.Core.Dimacs LeanQbe.Claims.Core.Dimacs.parseDimacs_sample_accept
+LeanQbe.Claims.Core.Dimacs LeanQbe.Claims.Core.Dimacs.parseDimacs_sample_reject

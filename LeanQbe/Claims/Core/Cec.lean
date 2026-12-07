@@ -49,7 +49,7 @@ public import LeanQbe.T.Examples.Cec.NvTier2.FullNvTier2
 * `CecMiter`, `MiterEquiv`, `MiterCounterexample`, `MiterNonEquiv`, `CecProb`, `CecProb.toMiter`,
   `parseCecProb`, `parseGates`, `parseOutPairs`, `rd32List`, `rd32LE` (`Cec.Ref.{Miter,Wire}`).
 * `bytesMem`, `cecCheckBytesSpec`, `ModuleOk`, `Env.ofModule`, `cecCoreModule`, `cecLinkedMod`,
-  `cecPlanLinkedMod` (restated inline below).
+  `cecPlanLinkedMod` (restated inline below and in `Core/CecDefs.lean`).
 
 ## Explicit Non-Claims / Known Gaps
 * **Core IR scope only (no Kraken assembly / machine-byte proof here)**: This file establishes
@@ -87,74 +87,6 @@ public section
 
 section KeyDefinitions
 
-/-- Combinational equivalence of a dual-output AIG miter: under every primary-input assignment `ρ`,
-every output pair `(lhs, rhs)` in `m.outs` evaluates identically in `m.orig`. -/
-theorem MiterEquiv_def (m : CecMiter) :
-    MiterEquiv m ↔
-      ∀ ρ : Nat → Bool, ∀ p ∈ m.outs, m.orig.evalLit ρ p.1 = m.orig.evalLit ρ p.2 :=
-  Iff.rfl
-
-/-- Witness predicate that primary-input assignment `ρ` distinguishes at least one output pair. -/
-theorem MiterCounterexample_def (m : CecMiter) (ρ : Nat → Bool) :
-    MiterCounterexample m ρ ↔
-      ∃ p ∈ m.outs, m.orig.evalLit ρ p.1 ≠ m.orig.evalLit ρ p.2 :=
-  Iff.rfl
-
-/-- Combinational non-equivalence: existence of a distinguishing primary-input assignment `ρ`. -/
-theorem MiterNonEquiv_def (m : CecMiter) :
-    MiterNonEquiv m ↔ ∃ ρ : Nat → Bool, MiterCounterexample m ρ :=
-  Iff.rfl
-
-/-- Projection of a parsed `CEC2` problem `CecProb` to its `CecMiter` target. -/
-theorem CecProb.toMiter_def (p : CecProb) :
-    p.toMiter = ⟨p.orig, p.outs⟩ :=
-  rfl
-
-/-- AIG literal evaluation: node value at `l >>> 1` XOR polarity bit `(l &&& 1) != 0`. -/
-theorem Aig.evalLit_def (g : Aig) (ρ : Nat → Bool) (l : UInt32) :
-    g.evalLit ρ l = (g.evalNode ρ (l >>> 1).toNat ^^ ((l &&& 1) != 0)) :=
-  rfl
-
-/-- Topological AIG well-formedness: every AND gate refers strictly to earlier nodes `< A+1+i`. -/
-theorem Aig.Wf_def (g : Aig) :
-    g.Wf ↔
-      ∀ i (_h : i < g.nodes.size),
-        (g.nodes[i].1 >>> 1).toNat < g.A + 1 + i ∧
-        (g.nodes[i].2 >>> 1).toNat < g.A + 1 + i :=
-  Iff.rfl
-
-/-- Separation-logic byte-slice predicate `bytesMem ptr bs` (`array (t := i8)`). -/
-theorem bytesMem_def (ptr : BitVec 64) (bs : List UInt8) :
-    bytesMem ptr bs = array (t := i8) ptr (bs.map UInt8.toBitVec) :=
-  rfl
-
-/-- `CEC2` binary problem parser (`[magic=0x32434543, ver=2, n_pi, n_gates, n_out]`, topological
-gates, bounded output pairs, exact trailing byte-length check). -/
-theorem parseCecProb_header_def (bs : List UInt8) :
-    parseCecProb bs =
-      match rd32List bs 5 0 #[] with
-      | none => none
-      | some (hdr, pos0) =>
-        let magic := hdr.getD 0 0
-        let ver := hdr.getD 1 0
-        let nPi := (hdr.getD 2 0).toNat
-        let nGates := (hdr.getD 3 0).toNat
-        let nOut := (hdr.getD 4 0).toNat
-        let origLen := nPi + 1 + nGates
-        if magic == cec2Magic && ver == cec2Version &&
-            origLen < cecMaxNodes && 1 ≤ nOut && nOut ≤ cecMaxOut then
-          match parseGates bs nPi nGates pos0 0 #[] with
-          | none => none
-          | some (gates, pos1) =>
-            match parseOutPairs bs origLen nOut pos1 [] with
-            | none => none
-            | some (outs, pos2) =>
-              if pos2 == bs.length then
-                some { orig := { A := nPi, nodes := gates }, outs := outs }
-              else none
-        else none :=
-  rfl
-
 /-- Top-level two-buffer `cec_check_bytes` contract (`cecCheckBytesSpec`): disjoint immutable
 `CEC2` problem buffer, untrusted `CEH2` hints buffer, caller workspace, and arbitrary frame `R`;
 return code in `{20, 10, 0}`, `20 → MiterEquiv`, `10 → MiterNonEquiv`, and restored frame. -/
@@ -177,24 +109,6 @@ theorem cecCheckBytesSpec_def
           (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆
             bytesMem workPtr workBs' ⋆ R) m' →
           Q (res, ()) m' :=
-  Iff.rfl
-
-/-- Acyclic module soundness `ModuleOk Γ M`: unique names, and every function is `Wf`, calls only
-earlier functions or declared externs (`M.exits` for exits), and satisfies `Γ → Func.wp`. -/
-theorem ModuleOk_def (Γ : Env) (M : Module) :
-    ModuleOk Γ M ↔
-      M.namesNodup ∧
-      ∀ pre fn post, M.fns = pre ++ fn :: post →
-        fn.Wf ∧ fn.callsOk (pre.map Fn.sig ++ M.externs.map Extern.sig) M.exits ∧
-          ∀ xs m Q X, Γ fn.name fn.as fn.rs xs m Q X → Func.wp Γ fn.body xs m Q X :=
-  ⟨fun h => ⟨h.nodup, h.fnsOk⟩, fun ⟨h1, h2⟩ => ⟨h1, h2⟩⟩
-
-/-- Module-restricted environment `Env.ofModule M Γ`: admits only signatures declared in `M.sigs`
-with contracts from `Γ`. -/
-theorem Env.ofModule_def (M : Module) (Γ : Env) (f : Sym) (as bs : List Ty)
-    (xs : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost) :
-    Env.ofModule M Γ f as bs xs m Q X ↔
-      ((f, as, bs) ∈ M.sigs ∧ Γ f as bs xs m Q X) :=
   Iff.rfl
 
 /-- CEC v2 core module shape: `39` C0 functions (`cecCoreFns`), `12` typed externs

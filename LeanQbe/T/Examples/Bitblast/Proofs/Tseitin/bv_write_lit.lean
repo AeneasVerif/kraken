@@ -8,8 +8,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_lit
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_dec
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -33,7 +32,6 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
@@ -76,7 +74,7 @@ public theorem bv_write_lit_wp (Γ : Env)
          List.length_append, List.length_cons, List.length_nil, Nat.zero_add,
          List.nil_append] at hfit hml hQ ⊢
        rw [region_split (n1 := dbs.length) (n2 := 1) (by omega)] at hml
-       c0_call hWriteDec
+       c0_hcall hWriteDec
        refine ⟨_, (by change _ + (natToBytes _).length < 2 ^ 64; rw [hlen_dbs]; bv_omega),
          (by change (region _ (natToBytes _).length ⋆ _) ml; framecalc), fun ml' hml' => ?_⟩
        dsimp only

@@ -16,7 +16,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ControlComb
 import Kraken.Separation
 
@@ -36,7 +37,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
+local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
 local elab "r2b_to_group" : tactic => do
   let _ ← Lean.Elab.Tactic.tryTactic
     (Lean.Elab.Tactic.evalTactic (← `(tactic| change LeanQbe.T.wp _ _ _ _ _)))
@@ -48,7 +49,7 @@ local elab "r2b_to_group" : tactic => do
       st0.restore
       break
     let gs0 ← Lean.Elab.Tactic.getGoals
-    let ok ← Lean.Elab.Tactic.tryTactic (Lean.Elab.Tactic.evalTactic (← `(tactic| c0_step)))
+    let ok ← Lean.Elab.Tactic.tryTactic (Lean.Elab.Tactic.evalTactic (← `(tactic| lc_hcstep)))
     if !ok then
       st0.restore
       break
@@ -57,7 +58,7 @@ local elab "r2b_to_group" : tactic => do
       st0.restore
       break
 local macro "r2b_call" h:ident : tactic =>
-  `(tactic| (refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_); try c0_let_simp))
+  `(tactic| (refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_); try lc_hstraight))
 
 /-! ## 1. Reusable Bit-Tag, Capacity, and `strPosOpVal` Lemmas -/
 
@@ -344,14 +345,14 @@ private theorem lcnf_string_pos_op0_wp {Γ : Env}
   obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon hmS
   dsimp only [posOp0Expr]
   r2b_to_group
-  c0_step
+  lc_hcstep
   · have ha0 : (idxV &&& 1#64) = 0#64 := hc
     r2b_steps
     have hsp := hPost m (sep_cast hm (by ac_rfl))
     rwa [strPosOpVal_op0, ite_eq_left ha0] at hsp
   · have ha1 : (idxV &&& 1#64) ≠ 0#64 := hc
     r2b_to_group
-    c0_step
+    lc_hcstep
     · try rw [bv64_ushiftRight_sext1] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
       r2b_steps
@@ -388,7 +389,7 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
   have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R)) m := sep_cast hm (by ac_rfl)
   dsimp only [posOp1Expr]
   r2b_to_group
-  c0_step
+  lc_hcstep
   · have ha0 : (idxV &&& 1#64) = 0#64 := hc
     by_cases h0 : idxV = 0#64
     · r2b_call hr2_inc_obj
@@ -445,7 +446,7 @@ private theorem lcnf_string_pos_op1_wp {Γ : Env}
       unfold incObjList; rw [ite_eq_left (Or.inr ha1)]
     rw [hincId] at hPost
     r2b_to_group
-    c0_step
+    lc_hcstep
     · try rw [bv64_ushiftRight_sext1] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
       r2b_steps
@@ -493,14 +494,14 @@ private theorem lcnf_string_pos_op2_wp {Γ : Env}
   have hsz64 : bs.length < 2 ^ 64 := Nat.lt_trans hszLt strMaxCap_lt_pow64
   dsimp only [posOp2Expr]
   r2b_to_group
-  c0_step
+  lc_hcstep
   · have ha0 : (idxV &&& 1#64) = 0#64 := hc
     r2b_steps
     have hsp := hPost m (sep_cast hm (by ac_rfl))
     rwa [strPosOpVal_op2, ite_eq_left ha0] at hsp
   · have ha1 : (idxV &&& 1#64) ≠ 0#64 := hc
     r2b_to_group
-    c0_step
+    lc_hcstep
     · try rw [bv64_ushiftRight_sext1] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
       r2b_steps
@@ -532,19 +533,18 @@ private theorem posOp3_clamp_wp {Γ : Env}
     exact hk
   · intro J_out hJ_out
     r2b_to_group
-    c0_step
+    lc_hcstep
     · have ha1 : (v &&& 1#64) ≠ 0#64 := hc
       r2b_to_group
-      c0_step
+      lc_hcstep
       r2b_to_group
-      c0_step
+      lc_hcstep
       · r2b_steps
         try rw [bv64_ushiftRight_sext1] at hc
         rw [Nat.mod_eq_of_lt hsz64] at hc
         have hcEq : BitVec.ofNat 64 sz = BitVec.ofNat 64 c := by
           dsimp only [c, strPosClamp]
           rw [ite_eq_left ha1, Nat.min_eq_right (Nat.le_of_lt hc)]
-        apply hJ; simp only [Blocks.get]; c0_steps
         rw [hcEq]
         exact hJ_out (BitVec.ofNat 64 c, ()) m ⟨rfl, rfl⟩
       · r2b_steps
@@ -556,7 +556,6 @@ private theorem posOp3_clamp_wp {Γ : Env}
           rw [ite_eq_left ha1, Nat.min_eq_left hle]
           apply BitVec.eq_of_toNat_eq
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hle hsz64)]
-        apply hJ; simp only [Blocks.get]; c0_steps
         try rw [bv64_ushiftRight_sext1]
         rw [hcEq]
         exact hJ_out (BitVec.ofNat 64 c, ()) m ⟨rfl, rfl⟩
@@ -595,7 +594,7 @@ private theorem posOp3_count_loop_wp {Γ : Env}
     (fun (xs : Tup Val [i64, i64]) _ => e - xs.2.1.toNat) ?_ ?_
   · intro Jlp hJlp
     change LeanQbe.T.wp _ _ _ _ _
-    c0_steps
+    lc_hsteps
     exact hJlp (0#64, BitVec.ofNat 64 b, ()) m
       ⟨rfl, b, Nat.le_refl _, Nat.le_of_lt hbe, rfl,
         by simp only [show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.zero_add],
@@ -609,7 +608,7 @@ private theorem posOp3_count_loop_wp {Γ : Env}
     have hposTo : (BitVec.ofNat 64 posN).toNat = posN := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpos64]
     r2b_to_group
-    c0_step
+    lc_hcstep
     · rw [Nat.mod_eq_of_lt hpos64, Nat.mod_eq_of_lt he64] at hc
       have hltTake : posN < (bs.take e).length := by rw [htakeLen]; exact hc
       have hstepPos := utf8DecodeStepAt_pos hltTake
@@ -914,7 +913,7 @@ private theorem lcnf_string_pos_op3_wp {Γ : Env}
   dsimp only [posOp3Expr]
   refine posOp3_clamp_wp hsz64 (posOp3_clamp_wp hsz64 ?_)
   dsimp only [posOp3SliceExpr]
-  c0_let_simp
+  lc_hstraight
   by_cases hbe : b < e
   · have hnotGe : (BitVec.ofNat 64 e).ule (BitVec.ofNat 64 b) = false := by
       rw [BitVec.ule, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
@@ -942,7 +941,7 @@ private theorem lcnf_string_pos_op3_wp {Γ : Env}
       exact sep_cast hmE0 (by ac_rfl)
     refine wp_jnz_false ?_ ?_
     · exact hnotGe
-    c0_let_simp
+    lc_hstraight
     rw [hnewSub]
     refine posOp3_count_loop_wp hr2b_utf8_decode_step hcanon hbe heLe hmSubE fun hcntLt => ?_
     have hav' : st.hasFree (strAllocBytes (((bs.take e).drop b).length + 1)) ∨
@@ -982,14 +981,14 @@ private theorem lcnf_string_pos_op4_wp {Γ : Env}
   obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon hmS
   dsimp only [posOp4Expr]
   r2b_to_group
-  c0_step
+  lc_hcstep
   · have ha0 : (idxV &&& 1#64) = 0#64 := hc
     r2b_steps
     have hsp := hPost m (sep_cast hm (by ac_rfl))
     rwa [strPosOpVal_op4, ite_eq_left ha0] at hsp
   · have ha1 : (idxV &&& 1#64) ≠ 0#64 := hc
     r2b_to_group
-    c0_step
+    lc_hcstep
     · try rw [bv64_ushiftRight_sext1] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
       r2b_steps
@@ -1031,14 +1030,14 @@ private theorem lcnf_string_pos_op5_wp {Γ : Env}
   obtain ⟨Rest, hmExp, _⟩ := strObj_expose_bytes hcanon hmS
   dsimp only [posOp5Expr]
   r2b_to_group
-  c0_step
+  lc_hcstep
   · have ha0 : (idxV &&& 1#64) = 0#64 := hc
     r2b_steps
     have hsp := hPost m (sep_cast hm (by ac_rfl))
     rwa [strPosOpVal_op5, ite_eq_left ha0] at hsp
   · have ha1 : (idxV &&& 1#64) ≠ 0#64 := hc
     r2b_to_group
-    c0_step
+    lc_hcstep
     · try rw [bv64_ushiftRight_sext1] at hc
       rw [Nat.mod_eq_of_lt hsz64] at hc
       r2b_steps
@@ -1048,7 +1047,7 @@ private theorem lcnf_string_pos_op5_wp {Γ : Env}
       rw [Nat.mod_eq_of_lt hsz64] at hc
       have hng : ¬ bs.length < (idxV >>> 1).toNat := hc
       r2b_to_group
-      c0_step
+      lc_hcstep
       · try rw [bv64_ushiftRight_sext1] at hc
         have heq : (idxV >>> 1).toNat = bs.length := by
           have := congrArg BitVec.toNat hc; rwa [hszTo] at this
@@ -1067,9 +1066,12 @@ private theorem lcnf_string_pos_op5_wp {Γ : Env}
           | exact r2b_c0_load_bytes_add32 hmExp (by rwa [bv64_ushiftRight_sext1])
               (Nat.le_of_lt hsz64))
         r2b_to_group
-        c0_step
-        · have hmNe : (bs[(idxV >>> 1).toNat].toNat &&& 0xc0) ≠ 0x80 :=
-            fun h0 => hc ((bv8_zext_mask_iff _ _ _).mpr h0)
+        lc_hcstep
+        · have hmNe : (bs[(idxV >>> 1).toNat].toNat &&& 0xc0) ≠ 0x80 := by
+            rw [show (192 : BitVec 64) = 192#64 from rfl,
+              show (128 : BitVec 64) = 128#64 from rfl] at hc
+            intro h0; apply hc; apply BitVec.eq_of_toNat_eq
+            rw [bv8_zext_mask_eq]; exact h0
           r2b_steps
           have hsp := hPost m (sep_cast hm (by ac_rfl))
           rwa [strPosOpVal_op5, ite_eq_right ha1, ite_eq_right hng, dite_eq_left hlt,
@@ -1100,7 +1102,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
   change LeanQbe.T.wp _ _ _ _ _
   have hmS : (lcnfObjMem sObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R)) m := sep_cast hm (by ac_rfl)
   apply wp_load_of (str_load_sz hcanon hmS)
-  c0_let_simp
+  lc_hstraight
   try rw [str_sz_sub1_eq sObj hcanon] at *
   by_cases hop0 : op = 0#64
   · subst hop0
@@ -1110,7 +1112,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
     apply wp_jnz_true rfl
     exact lcnf_string_pos_op0_wp hr2b_utf8_decode_cp hcanon hm hPost
   · apply wp_jnz_false (by simpa using beq_false_of_ne hop0)
-    c0_let_simp
+    lc_hstraight
     by_cases hop1 : op = 1#64
     · subst hop1
       rw [ite_eq_left (Or.inr (Or.inl rfl))] at hPost
@@ -1120,7 +1122,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
       exact lcnf_string_pos_op1_wp hr2b_utf8_decode_step hr2_inc_obj
         hcanon (fun h => hobj1 ⟨rfl, h.1, h.2⟩) hm hPost
     · apply wp_jnz_false (by simpa using beq_false_of_ne hop1)
-      c0_let_simp
+      lc_hstraight
       by_cases hop2 : op = 2#64
       · subst hop2
         rw [ite_eq_left (Or.inr (Or.inr (Or.inl rfl)))] at hPost
@@ -1129,7 +1131,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
         apply wp_jnz_true rfl
         exact lcnf_string_pos_op2_wp hcanon hm hPost
       · apply wp_jnz_false (by simpa using beq_false_of_ne hop2)
-        c0_let_simp
+        lc_hstraight
         by_cases hop3 : op = 3#64
         · subst hop3
           rw [ite_eq_right (by simp [hop0, hop1, hop2]), ite_eq_left rfl] at hPost
@@ -1137,7 +1139,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
           exact lcnf_string_pos_op3_wp hr2b_str_alloc_cap hr2b_utf8_decode_step
             hr2_mem_copy_bytes hcanon hm hPost
         · apply wp_jnz_false (by simpa using beq_false_of_ne hop3)
-          c0_let_simp
+          lc_hstraight
           by_cases hop4 : op = 4#64
           · subst hop4
             rw [ite_eq_left (Or.inr (Or.inr (Or.inr (Or.inl rfl))))] at hPost
@@ -1146,7 +1148,7 @@ public theorem lcnf_string_pos_op_wp (Γ : Env)
             apply wp_jnz_true rfl
             exact lcnf_string_pos_op4_wp hcanon hm hPost
           · apply wp_jnz_false (by simpa using beq_false_of_ne hop4)
-            c0_let_simp
+            lc_hstraight
             by_cases hop5 : op = 5#64
             · subst hop5
               rw [ite_eq_left (Or.inr (Or.inr (Or.inr (Or.inr rfl))))] at hPost

@@ -47,12 +47,7 @@ private abbrev phase4FlagExpr {rs : List Ty} (fl_p : Val i64) (lit : Val i32)
     (k : Expr Val Cont rs) : Expr Val Cont rs :=
   cwB (.lshr i32) (.var lit) (.imm 1#32) fun v1 => cwZIdx32Ptr fl_p v1 fun p =>
   cwB (.lshr i32) (.var lit) (.imm 1#32) fun v2 => cwZIdx32 fl_p v2 fun fl =>
-  cwB (.or i32) (.var fl) (.imm 0x10#32) fun fl1 => .group (sig := [[i32]])
-    (fun _J => .cons (fun b =>
-      cwB (.or i32) (.var fl1) (.var b.1) fun fl2 => .store (.var fl2) (.var p) k) .nil)
-    (fun J => cwB (.and i32) (.var lit) (.imm 1#32) fun b1 =>
-      cwB (.cmp .ne i32) (.var b1) (.imm 0#32) fun b2 =>
-      .jnz (.var b2) (.jump J.1 (.imm 0x40#32, ())) (.jump J.1 (.imm 0x20#32, ())))
+  cwB (.or i32) (.var fl) (.imm 0x10#32) fun fl1 => .store (.var fl1) (.var p) k
 
 private abbrev phase4BinDelExpr {rs : List Ty} (hp fl_p : Val i64) (v124 v132 : Val i32)
     (b126 : Val i64) (j10 : Cont [i64]) : Expr Val Cont rs :=
@@ -179,23 +174,10 @@ private theorem phase4_flag_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   have hv_lt : (lit >>> 1#32).toNat < vs.flags.length := by rw [bv32_var_toNat]; omega
   have hm := pkg.mem; dsimp only [CommitMem] at hm
   sym => fsteps_nogrp; ftactic =>
-      refine wp_join_state1 (t := i32) (fun st : BitVec 32 × List (BitVec 32) => st.1)
-        (fun (_, fl) m1 => fl.length = vs.flags.length ∧ (Eq (h.At hp) ⋆
-          array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
-          array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
-          array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i32) h.wsort vs.wsort ⋆
-          array (t := i32) h.flags fl ⋆ array (t := i32) h.repr vs.repr ⋆
-          array (t := i32) h.scratch_buf vs.scratch_buf ⋆
-          (ArrSet h commitRestArrs vs ⋆ R)) m1) ?_ ?_
-      · intro _ ⟨fb, fl⟩ m1 ⟨hfl1, hm1⟩; rw [Blocks.get_here]; dsimp only
-        have hv_fl : (lit >>> 1#32).toNat < fl.length := by omega
-        clear hm
-        sym => fsteps_nogrp; ftactic =>
-            refine phase4_flag_finish pkg
-              (fun vs' pkg' ha hsb hrep => hk vs' _ pkg' ha hsb hrep)
-              ?_ (by framecalc)
-            omega
-      · intro J hJ; sym => fsteps_nogrp <;> ftactic => refine hJ (_, _) _ ⟨rfl, by framecalc⟩
+      refine phase4_flag_finish pkg
+        (fun vs' pkg' ha hsb hrep => hk vs' _ pkg' ha hsb hrep)
+        ?_ (by framecalc)
+      omega
 
 private theorem phase4_unwatch_one {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
@@ -211,7 +193,7 @@ private theorem phase4_unwatch_one {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     wp Γ Q X (.call (as := [i64, i32, i32]) (bs := []) "kissat_factor_unwatch_large"
       (.var hp, .var lit, .var cref, ()) fun _ => k) m := by
   have hm_a := commitMem_to_arrSet rfl (fun _ _ _ => rfl) pkg.mem
-  refine C0HeadStep.head_wp_call (vs := (hp, lit, cref, ())) rfl (hUwArr _ _ _ _ ?_)
+  refine FC.Head.head_wp_call (vs := (hp, lit, cref, ())) rfl (hUwArr _ _ _ _ ?_)
   refine ⟨h, vs, R, by decide, by decide, watchHdrBounds_of_factor pkg.st.bounds, pkg.st.lens,
     pkg.st.wit.watches.layout, hm_a, ?_⟩
   intro wvec' wstk' wu' m' h' vs' hl' _ _ _ hfw' hm'
@@ -729,7 +711,7 @@ private theorem commit_init_and_stores_step {Γ : Env} {Q : Post [Ty.bool]} {X :
         intro a ha; have := hc1.lens a ha; cases a <;> cases h1 <;> exact this
       clear hm5
       have hInitArr := initFreshVarCommit_of_spec hInitFresh
-      refine C0HeadStep.head_wp_call
+      refine FC.Head.head_wp_call
         (vs := (hp, BitVec.setWidth 32 h1.cur_vars, ())) rfl (hInitArr _ _ _ _ ?_)
       refine ⟨h1c, vs1, R, hb1c, ?_, hlen1c, ?_, ?_⟩
       · change (BitVec.setWidth 32 h1.cur_vars).toNat < (h1.cur_vars + 1#64).toNat
@@ -1185,7 +1167,7 @@ private theorem commit_pre_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m :
         exact commitState_to_Q hc0 false (fun h => absurd h Bool.false_ne_true)
           (commitMem_to_arrSet rfl (fun _ _ _ => rfl) hcm0) hQ
     · ftactic =>
-        refine C0HeadStep.head_wp_call (vs := (h0.scratch_cap, ())) rfl (hCap _ _ _ _ ?_)
+        refine FC.Head.head_wp_call (vs := (h0.scratch_cap, ())) rfl (hCap _ _ _ _ ?_)
         dsimp only [factorStepsCapSpec]
         let sc := BitVec.ofNat 32 (factorStepsCap h0.scratch_cap.toNat)
         have hsc_ne0 : sc ≠ 0#32 := by

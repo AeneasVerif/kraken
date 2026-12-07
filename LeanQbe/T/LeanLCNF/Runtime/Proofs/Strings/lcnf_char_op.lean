@@ -7,7 +7,8 @@ module
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.lcnf_char_op
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_len
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 
 /-!
 # WP Soundness Proof for `lcnf_char_op` (`Runtime.Proofs.Strings.lcnf_char_op`)
@@ -21,9 +22,9 @@ open LeanQbe.T
 open LeanQbe.T.C0Step
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
-local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
+local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
 local macro "r2b_call" h:ident : tactic =>
-  `(tactic| (refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_); try c0_let_simp))
+  `(tactic| (refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_); try lc_hstraight))
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_char_op` against `lcnfCharOpSpec`. -/
 public theorem lcnf_char_op_wp (Γ : Env)
@@ -96,24 +97,23 @@ public theorem lcnf_char_op_wp (Γ : Env)
     · subst h1
       rw [ite_eq_left (Or.inr rfl), ite_eq_right (by decide)] at hPre
       r2b_steps
-      · r2b_call hr2b_utf8_len
-        dsimp only [r2bUtf8LenSpec, vals, Tup.map, Arg.val]
-        r2b_steps
-        unfold boxNat at hPre
-        have hbox : ((BitVec.ofNat 64 (utf8LenNat (arg &&& 4294967295).toNat) <<< 1) ||| 1) =
-            BitVec.ofNat 64 (2 * utf8LenNat (arg &&& 4294967295#64).toNat + 1) := by
-          have hlenLt : utf8LenNat (arg &&& 4294967295#64).toNat ≤ 4 := by
-            unfold utf8LenNat; (split <;> try split <;> try split) <;> omega
-          rcases hCases : utf8LenNat (arg &&& 4294967295#64).toNat with _ | _ | _ | _ | _ | _
-          · simp
-          · decide
-          · decide
-          · decide
-          · decide
-          · omega
-        rw [hbox]
-        exact hPre
-      · exfalso; exact (by assumption : ¬ (1#64 : BitVec 64) = 1#64) rfl
+      r2b_call hr2b_utf8_len
+      dsimp only [r2bUtf8LenSpec, vals, Tup.map, Arg.val]
+      r2b_steps
+      unfold boxNat at hPre
+      have hbox : ((BitVec.ofNat 64 (utf8LenNat (arg &&& 4294967295).toNat) <<< 1) ||| 1) =
+          BitVec.ofNat 64 (2 * utf8LenNat (arg &&& 4294967295#64).toNat + 1) := by
+        have hlenLt : utf8LenNat (arg &&& 4294967295#64).toNat ≤ 4 := by
+          unfold utf8LenNat; (split <;> try split <;> try split) <;> omega
+        rcases hCases : utf8LenNat (arg &&& 4294967295#64).toNat with _ | _ | _ | _ | _ | _
+        · simp
+        · decide
+        · decide
+        · decide
+        · decide
+        · omega
+      rw [hbox]
+      exact hPre
     · rw [ite_eq_right (fun h => h.elim h0 h1)] at hPre
       r2b_steps
       exact hPre

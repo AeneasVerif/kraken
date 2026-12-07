@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_check_model
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb

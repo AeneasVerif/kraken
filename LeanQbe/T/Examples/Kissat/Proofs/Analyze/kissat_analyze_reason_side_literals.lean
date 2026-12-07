@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_analyze_reason_side_literals`
@@ -28,6 +29,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
 open LeanQbe.T.Examples.Kissat.Src.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure Header-Frame & Mark-Coverage Helpers -/
 
@@ -154,7 +156,7 @@ private theorem reasons_clear_step {h_p : FullHdr} {mrk : List (BitVec 8)} {ws1 
     (hcvi_ml : cvi.toNat < mrk.length) :
     ∀ v < h_p.max_vars.toNat, (mrk.set cvi.toNat 0#8)[v]?.getD 0#8 ≠ 0#8 →
       ∃ k, (ci + 1).toNat ≤ k ∧ k < h_p.min_clr_len.toNat ∧ (ws1[k]?.getD 0#32).toNat = v := by
-  have hci1 : (ci + 1).toNat = ci.toNat + 1 := bv64_add1_toNat hci_lt
+  have hci1 : (ci + 1).toNat = ci.toNat + 1 := bv64_add1_toNat_lt hci_lt
   intro v hv hnz
   by_cases hvc : v = cvi.toNat
   · subst hvc; rw [List.getElem?_set_self hcvi_ml, Option.getD_some] at hnz
@@ -167,19 +169,20 @@ private theorem reasons_clear_step {h_p : FullHdr} {mrk : List (BitVec 8)} {ws1 
 private theorem bv32_zext_add2_toNat (x : BitVec 32) :
     (x.setWidth 64 + 2#64).toNat = x.toNat + 2 := by
   have hx := x.isLt
-  rw [BitVec.toNat_add, bv32_setWidth64, show (2#64 : BitVec 64).toNat = 2 from rfl,
+  rw [BitVec.toNat_add, Common.bv32_setWidth64_toNat, show (2#64 : BitVec 64).toNat = 2 from rfl,
     Nat.mod_eq_of_lt (by omega)]
 
 private theorem bv32_zext_add3_toNat (x : BitVec 32) :
     (x.setWidth 64 + 3#64).toNat = x.toNat + 3 := by
   have hx := x.isLt
-  rw [BitVec.toNat_add, bv32_setWidth64, show (3#64 : BitVec 64).toNat = 3 from rfl,
+  rw [BitVec.toNat_add, Common.bv32_setWidth64_toNat, show (3#64 : BitVec 64).toNat = 3 from rfl,
     Nat.mod_eq_of_lt (by omega)]
 
 private theorem bv32_zext_add3_add_toNat (x y : BitVec 32) :
     (x.setWidth 64 + 3#64 + y.setWidth 64).toNat = x.toNat + 3 + y.toNat := by
   have hx := x.isLt; have hy := y.isLt
-  rw [BitVec.toNat_add, bv32_zext_add3_toNat x, bv32_setWidth64, Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.toNat_add, bv32_zext_add3_toNat x, Common.bv32_setWidth64_toNat,
+    Nat.mod_eq_of_lt (by omega)]
 
 private theorem bv64_mul4_mod4 {x : BitVec 64} (hx : x.toNat * 4 < 2 ^ 64) :
     (x * 4#64).toNat % 4 = 0 := by
@@ -416,9 +419,9 @@ private theorem reasons_clear_wp {Γ : Env} {Q : Post []} {X : XPost} {exactHdr 
             sym =>
               fsteps_nogrp
               ftactic =>
-                have hci1 : (ci + 1).toNat = ci.toNat + 1 := bv64_add1_toNat hci_lt; omega
+                have hci1 : (ci + 1).toNat = ci.toNat + 1 := bv64_add1_toNat_lt hci_lt; omega
               ftactic =>
-                have hci1 : (ci + 1).toNat = ci.toNat + 1 := bv64_add1_toNat hci_lt
+                have hci1 : (ci + 1).toNat = ci.toNat + 1 := bv64_add1_toNat_lt hci_lt
                 exact ⟨by omega, mrk', hml', hrem', hmc'⟩
           · intro _ _
             sym =>
@@ -585,7 +588,8 @@ private theorem reasons_rollback_wp {Γ : Env} {Q : Post []} {X : XPost} {exactH
               have hmcl_pos : 0 < mcl_r.toNat := by
                 have h1' : w2.toNat < h_r.min_clr_len.toNat := by assumption
                 rw [hmcl_r_eq] at h1'; omega
-              have hm1_toNat : (mcl_r - 1).toNat = mcl_r.toNat - 1 := bv64_sub1_toNat hmcl_pos
+              have hm1_toNat : (mcl_r - 1).toNat = mcl_r.toNat - 1 :=
+                bv64_sub1_toNat_of_pos hmcl_pos
               have hm1_ws : (mcl_r - 1).toNat < ws1_r.length := by omega
               have hm1_mul4 : ((h_r.min_clr_len - 1) * 4#64).toNat / 4 = (mcl_r - 1).toNat := by
                 rw [hmcl_r_eq, BitVec.toNat_mul]; exact idx_mul4_div4 (by omega)
@@ -986,9 +990,10 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat hk_lt; omega
+                            have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat_lt hk_lt
+                            omega
                           ftactic =>
-                            have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat hk_lt
+                            have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat_lt hk_lt
                             exact ⟨by omega, hst2⟩
                       · intro _ _
                         sym =>
@@ -1188,12 +1193,12 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                                                                   ftactic =>
                                                                     have hi1 : (i + 1).toNat =
                                                                         i.toNat + 1 :=
-                                                                      bv64_add1_toNat hi_lt
+                                                                      bv64_add1_toNat_lt hi_lt
                                                                     omega
                                                                   ftactic =>
                                                                     have hi1 : (i + 1).toNat =
                                                                         i.toNat + 1 :=
-                                                                      bv64_add1_toNat hi_lt
+                                                                      bv64_add1_toNat_lt hi_lt
                                                                     exact ⟨by omega, hst⟩)
                                                               (fun Jrs hJrs =>
                                                                 reasons_rsn_body_wp hF hpre hfr1
@@ -1245,22 +1250,29 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                               refine wp_loop_inv (ts := [i64, i64])
                                 (fun (w2, ti, ()) m2 => ti.toNat ≤ h.tmp_len.toNat ∧
                                   LoopState w2 m2)
-                                (fun (_, ti, ()) _ => h.tmp_len.toNat - ti.toNat) ?_ ?_
+                                (fun (_, ti, ()) _ => ti.toNat) ?_ ?_
                               · intro _ _
                                 sym =>
                                   fsteps_nogrp
                                   ftactic =>
-                                    exact ⟨Nat.zero_le _, mrk1, ws1_1, hml1, hwl1, hcov1, hm1⟩
+                                    exact ⟨Nat.le_refl _, mrk1, ws1_1, hml1, hwl1, hcov1, hm1⟩
                               · rintro _ ⟨w2, ti, ⟨⟩⟩ m2 ⟨hti_le, mrk2, ws1_2, hml2, hwl2, hcov2,
                                   hm2⟩ _
                                 rw [Blocks.get_here]; dsimp only
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                      have hti_lt : ti.toNat < h.tmp_len.toNat := by assumption
-                                      have hti_tmp : ti.toNat < tmp.length := by omega
+                                      have hti_pos : 0 < ti.toNat := by
+                                        have h1 : (0#64 : BitVec 64).toNat < ti.toNat := by
+                                          assumption
+                                        simpa using h1
+                                      have hti1_to : (ti - 1#64).toNat = ti.toNat - 1 :=
+                                        bv64_sub1_toNat_of_pos hti_pos
+                                      have hti1_lt : (ti - 1#64).toNat < h.tmp_len.toNat := by omega
+                                      have hti1_tmp : (ti - 1#64).toNat < tmp.length := by omega
                                       have hidx_ti :
-                                          ti.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ti.toNat :=
+                                          (ti - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
+                                            (ti - 1#64).toNat :=
                                         idx_mul4_div4 (by omega)
                                       refine wp_join_group (ts := [i64])
                                         (fun (w3, ()) m3 => LoopState w3 m3) ?_ ?_
@@ -1269,22 +1281,21 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                                         sym =>
                                           fsteps_nogrp
                                           ftactic =>
-                                            have hti1 : (ti + 1).toNat = ti.toNat + 1 :=
-                                              bv64_add1_toNat hti_lt; omega
+                                            have hti1 : (ti - 1).toNat = ti.toNat - 1 := hti1_to
+                                            omega
                                           ftactic =>
-                                            have hti1 : (ti + 1).toNat = ti.toNat + 1 :=
-                                              bv64_add1_toNat hti_lt
+                                            have hti1 : (ti - 1).toNat = ti.toNat - 1 := hti1_to
                                             exact ⟨by omega, hst3⟩
                                       · intro _ _
                                         sym =>
                                           fsteps_nogrp
                                           · ftactic =>
                                               rename_i pk_m hpm hpk_m _ _ pk_w hpw hpk_w _
-                                              let tv := (tmp[ti.toNat]'hti_tmp) >>> 1
+                                              let tv := (tmp[(ti - 1#64).toNat]'hti1_tmp) >>> 1
                                               have htv_lt : tv.toNat < h.cur_vars.toNat := by
-                                                have h1 : ((tmp[ti.toNat * (4 % 2 ^ 64) %
+                                                have h1 : ((tmp[(ti - 1#64).toNat * (4 % 2 ^ 64) %
                                                     2 ^ 64 / 4]'(by
-                                                    rw [hidx_ti]; exact hti_tmp)) >>> 1).toNat %
+                                                    rw [hidx_ti]; exact hti1_tmp)) >>> 1).toNat %
                                                     2 ^ 64 < h.cur_vars.toNat := by assumption
                                                 simp only [hidx_ti] at h1
                                                 change tv.toNat % 2 ^ 64 < h.cur_vars.toNat at h1
@@ -1292,9 +1303,9 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                                               have htv_ml : tv.toNat < mrk2.length := by omega
                                               have hmrk_eq0 : mrk2[tv.toNat]?.getD 0#8 = 0#8 := by
                                                 have h1 : BitVec.setWidth 32
-                                                    (mrk2[((tmp[ti.toNat * (4 % 2 ^ 64) %
+                                                    (mrk2[((tmp[(ti - 1#64).toNat * (4 % 2 ^ 64) %
                                                       2 ^ 64 / 4]'(by
-                                                      rw [hidx_ti]; exact hti_tmp)) >>>
+                                                      rw [hidx_ti]; exact hti1_tmp)) >>>
                                                       1).toNat]'(by
                                                       simp only [hidx_ti]; exact htv_ml)) =
                                                     0#32 := by assumption
@@ -1306,7 +1317,9 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                                                 (h_a := h.set_min_clr_len w2) ⟨rfl, rfl, rfl⟩
                                                 hml2 hwl2 hcov2 htv_lt hmrk_eq0
                                               have hw2_lt : w2.toNat < h.cur_vars.toNat := hpush.1
-                                              have hti_mul4 : (ti * 4#64).toNat / 4 = ti.toNat := by
+                                              have hti_mul4 :
+                                                  ((ti - 1#64) * 4#64).toNat / 4 =
+                                                    (ti - 1#64).toNat := by
                                                 rw [BitVec.toNat_mul]; exact hidx_ti
                                               have hw2_mul4 : (w2 * 4#64).toNat / 4 = w2.toNat := by
                                                 rw [BitVec.toNat_mul]

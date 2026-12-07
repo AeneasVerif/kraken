@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.SolverSpec
+import LeanQbe.T.Examples.Dimacs.RoundTrip
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc
@@ -701,7 +702,7 @@ theorem kissat_skip_clause_syntax_wp (Γ : Env)
             (cnfBytes.drop j) := by
         rw [parseClauseAux_eq_nextLitPure, hnl, ← hdrop]
       rw [← hpc_inv, hstep]
-      exact parseClauseAux_fuel_irrel (by simp) (by simp; omega)
+      exact Dimacs.parseClauseAux_fuel_irrel (by simp) (by simp; omega)
   · intro L hL; wp_unfold
     exact hL (cnfBytes.length - i0) () m
       ⟨i0, val0, [], Nat.le_refl _, hi0, rfl, (fun _ h => by cases h), rfl, hm⟩

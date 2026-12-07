@@ -13,7 +13,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Examples.Arisca.Spec.Ctx
 import LeanQbe.T.Examples.Arisca.Spec.Sem
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -33,7 +34,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca
@@ -89,32 +89,32 @@ public theorem arisca_check_bytes_rc_wp (Γ : LeanQbe.T.Env)
       Q (ret, ⟨⟩) m') :
     Func.wp Γ arisca_check_bytes_body
       (aigPtr, aigLen, artPtr, artLen, workPtr, workLen, ⟨⟩) m Q X := by
-  c0_hstraight
-  c0_hsplit
-  · c0_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
-  · clear hc; c0_hstraight
-    c0_hsplit
-    · c0_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
-    · clear hc; c0_hstraight
-      c0_hsplit
-      · c0_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
+  ar_hstraight
+  ar_hsplit
+  · ar_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
+  · clear hc; ar_hstraight
+    ar_hsplit
+    · ar_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
+    · clear hc; ar_hstraight
+      ar_hsplit
+      · ar_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
       · have hw_ne0 : workPtr ≠ 0#64 := hc; clear hc
         have hw_pos : 0 < workPtr.toNat :=
           Nat.pos_of_ne_zero fun h0 => hw_ne0 (BitVec.eq_of_toNat_eq (by simp [h0]))
-        c0_hstraight
-        refine head_wp_jnz rfl (fun hc => ?_) (fun _ => ?_)
-        · c0_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
-        · c0_hstraight
-          refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
-          · c0_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
+        ar_hstraight
+        refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun _ => ?_)
+        · ar_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
+        · ar_hstraight
+          refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+          · ar_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
           · have hartFit : artPtr.toNat + artBytes.length < 2 ^ 64 := by
               rw [← hartLen]; exact bv64_ult_sub_max_toNat artPtr artLen hc
-            c0_hstraight
-            refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
-            · c0_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
+            ar_hstraight
+            refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+            · ar_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
             · have hw_fit : workPtr.toNat + workLen.toNat < 2 ^ 64 :=
                 bv64_ult_sub_max_toNat workPtr workLen hc
-              c0_hstraight
+              ar_hstraight
               let padNat := (8 - workPtr.toNat % 8) % 8
               have hpad_lt8 : padNat < 8 := Nat.mod_lt _ (by decide)
               have hpad_eq :
@@ -130,8 +130,8 @@ public theorem arisca_check_bytes_rc_wp (Γ : LeanQbe.T.Env)
                   (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&&
                     (7 : BitVec 64)).toNat + 776) % 2 ^ 64 = padNat + 776 := by
                 rw [hpad_eq, Nat.mod_eq_of_lt (by omega)]
-              c0_hsplit
-              · c0_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
+              ar_hsplit
+              · ar_hstraight; exact hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
               · have hlen_ge : padNat + 776 ≤ workLen.toNat := by
                   have h776 :
                       (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&&
@@ -154,7 +154,7 @@ public theorem arisca_check_bytes_rc_wp (Γ : LeanQbe.T.Env)
                   (R := region (workBase + 776#64) (avail - 776) ⋆
                     bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆ padR)
                   (m := m) hm_sp2
-                c0_hstraight
+                ar_hstraight
                 rw [hpad_bv]
                 have hav_bv : workLen - BitVec.ofNat 64 padNat = BitVec.ofNat 64 avail := by
                   apply BitVec.eq_of_toNat_eq
@@ -174,9 +174,9 @@ public theorem arisca_check_bytes_rc_wp (Γ : LeanQbe.T.Env)
                         region (workBase + 776#64) (avail - 776) ⋆
                         bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆ padR) mL) ?_ ?_
                 · intro J rem ⟨zi, ⟨⟩⟩ mL hrec ⟨hzi_le, _, zs, hzs_len, hzs0_k, hmL⟩
-                  c0_hstraight
-                  refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
-                  · c0_hstraight
+                  ar_hstraight
+                  refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+                  · ar_hstraight
                     simp only [Arg.val, BitVec.ult, decide_eq_true_eq] at hc
                     rw [show ((776 : BitVec 64)).toNat = 776 from rfl] at hc
                     have hzi1 : (zi + 1#64).toNat = zi.toNat + 1 := by
@@ -188,7 +188,7 @@ public theorem arisca_check_bytes_rc_wp (Γ : LeanQbe.T.Env)
                         (BitVec.truncate 8 0#32) (by framecalc using hmL)
                         (by rw [hzs_len]; exact hc))
                       fun m_st hm_st => ?_
-                    c0_hstraight
+                    ar_hstraight
                     rw [show BitVec.truncate 8 0#32 = 0#8 from rfl] at hm_st
                     exact hrec (776 - (zi + 1#64).toNat) (zi + 1#64, ⟨⟩) m_st (by omega)
                       ⟨by omega, by rw [hzi1], zs.set zi.toNat 0#8, by simp [hzs_len],
@@ -218,7 +218,7 @@ public theorem arisca_check_bytes_rc_wp (Γ : LeanQbe.T.Env)
                       (R := region (workBase + 776#64) (avail - 776) ⋆
                         bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆ padR)
                       (m := mL) (by framecalc using hmL)
-                    c0_hsteps_nogrp
+                    ar_hsteps_nogrp
                     let s0 : ArCtxState :=
                       { zeroArCtxState with
                         w := workBase, wlen := BitVec.ofNat 64 avail, top := 776#64 }
@@ -251,13 +251,13 @@ public theorem arisca_check_bytes_rc_wp (Γ : LeanQbe.T.Env)
                       have : padNat + (776 + (avail - 776)) = workLen.toNat := by omega
                       framecalc [→ arCtxMem_to_region]
                     cases ok
-                    · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-                      c0_hstraight
+                    · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+                      ar_hstraight
                       exact hQ 0#64 m' (Or.inl rfl) (fun h => absurd h (by decide)) hm'_reg
-                    · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-                      c0_hstraight
+                    · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+                      ar_hstraight
                       exact hQ 20#64 m' (Or.inr rfl) (fun _ => hok rfl) hm'_reg
-                · intro J hJ; c0_hsteps_nogrp
+                · intro J hJ; ar_hsteps_nogrp
                   exact hJ 776 (0#64, ⟨⟩) m ⟨Nat.zero_le _, Nat.sub_zero _, zs0, hzs0,
                     fun k hk => absurd hk (Nat.not_lt_zero k), by framecalc using hm_arr⟩
 

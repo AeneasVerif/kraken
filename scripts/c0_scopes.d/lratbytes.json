@@ -1,0 +1,17 @@
+{
+  "name": "LratBytes",
+  "root": "LeanQbe/T/Examples/LratBytes/",
+  "mod_prefix": "LeanQbe.T.Examples.LratBytes",
+  "src_map": {
+    "Prog": [
+      "LeanQbe/T/Examples/LratBytesProg.lean"
+    ]
+  },
+  "legacy_globs": [
+    "LeanQbe/T/Examples/LratBytes.lean",
+    "LeanQbe/T/Examples/LratBytes*Lemmas.lean",
+    "LeanQbe/T/Examples/LratBytesSpec.lean"
+  ],
+  "legacy_import_re": "(?:^|\\.)Examples\\.LratBytes(?:C0Rules|.*Lemmas|Spec)?$",
+  "legacy_label": "Examples.LratBytes*"
+}

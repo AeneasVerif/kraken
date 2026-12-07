@@ -16,6 +16,7 @@ import LeanQbe.T.DceLemmas
 import LeanQbe.T.DceParamLemmas
 import LeanQbe.T.DivConstLemmas
 import LeanQbe.T.MemLoadLemmas
+import LeanQbe.T.OptFlatLoadGatherLemmas1
 import LeanQbe.T.PeelLemmas
 import LeanQbe.T.IfOptLemmas
 import LeanQbe.T.SimplifyGroupPlanLemmas
@@ -25,6 +26,7 @@ import LeanQbe.T.LoopRotateLemmas
 import LeanQbe.T.CondThreadOptLemmas
 import LeanQbe.T.TailDupLemmas
 import LeanQbe.T.ZeroPeelLemmas
+import LeanQbe.T.CopyWidenLemmas
 import LeanQbe.T.AssumeBitsLemmas
 
 /-!
@@ -171,44 +173,146 @@ theorem Func.peelFast_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : 
   rw [Func.peelFast_def f budget]
   exact Func.peelFastWith_spec budget 40 hf h
 
-theorem Blocks.mergeRets_get {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (exit_lbl : L rs) :
+theorem tupValBeq_eq_true_iff : {ts : List Ty} → (a b : Tup Val ts) →
+    tupValBeq a b = true ↔ a = b
+  | [], (), () => ⟨fun _ => rfl, fun _ => rfl⟩
+  | t :: _, (a, as), (b, bs) => by
+    dsimp only [tupValBeq]
+    rw [Bool.and_eq_true, tupValBeq_eq_true_iff as bs]
+    cases h : Val.decEq t a b with
+    | isTrue hab =>
+      subst hab; simp
+    | isFalse hne =>
+      simp [hne]
+
+theorem vals_tupOfImm : {ts : List Ty} → (cs : Tup Val ts) → vals (tupOfImm (V := Val) cs) = cs
+  | [], () => rfl
+  | _ :: _, (c, cs) => congrArg (c, ·) (vals_tupOfImm cs)
+
+theorem tupImm?_eq_some_vals : {ts : List Ty} → {vs : Tup (Arg Val) ts} → {cs : Tup Val ts} →
+    tupImm? vs = some cs → vals vs = cs
+  | [], (), (), _ => rfl
+  | _ :: _, (.var _, _), _, h => by cases h
+  | _ :: _, (.imm c, rest), (c', cs'), h => by
+    dsimp only [tupImm?] at h
+    cases hr : tupImm? rest with
+    | none => rw [hr] at h; cases h
+    | some r =>
+      rw [hr] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩
+      exact congrArg (c, ·) (tupImm?_eq_some_vals hr)
+
+theorem tupImm?_eq_of_trel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
+    {ts : List Ty} → {vs₁ : Tup (Arg V₁) ts} → {vs₂ : Tup (Arg V₂) ts} →
+    TRel (ArgRel G) vs₁ vs₂ → tupImm? vs₁ = tupImm? vs₂
+  | [], (), (), .nil => rfl
+  | _ :: _, (_, _), (_, _), .cons ha has => by
+    cases ha with
+    | var _ => rfl
+    | imm c => dsimp only [tupImm?]; rw [tupImm?_eq_of_trel has]
+
+theorem TRel.tupOfImm_mem {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
+    {ts : List Ty} → (cs : Tup Val ts) → TRel (ArgRel G) (tupOfImm cs) (tupOfImm cs)
+  | [], () => .nil
+  | _ :: _, (c, cs) => .cons (.imm c) (TRel.tupOfImm_mem cs)
+
+theorem lookupConstLbl_rel {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {D : Ctx L₁ L₂} :
+    (consts : List (Tup Val rs)) →
+    {cLbls₁ : Tup L₁ (constRetSig consts)} → {cLbls₂ : Tup L₂ (constRetSig consts)} →
+    (∀ p ∈ Tup.zip cLbls₁ cLbls₂, p ∈ D) →
+    ∀ v, match lookupConstLbl consts cLbls₁ v, lookupConstLbl consts cLbls₂ v with
+      | some l₁, some l₂ => ⟨[], l₁, l₂⟩ ∈ D
+      | none, none => True
+      | _, _ => False
+  | [], (), (), _, _ => trivial
+  | c :: cs, (l₁, ls₁), (l₂, ls₂), hsub, v => by
+    dsimp only [lookupConstLbl]
+    cases tupValBeq c v with
+    | true => exact hsub _ List.mem_cons_self
+    | false =>
+      exact lookupConstLbl_rel cs
+        (fun p hp => hsub p (List.mem_cons_of_mem _ hp)) v
+
+theorem mkConstRetBlocks_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {exit₁ : L₁ rs} {exit₂ : L₂ rs}
+    (hexit : ⟨rs, exit₁, exit₂⟩ ∈ D) :
+    (consts : List (Tup Val rs)) →
+    WfB G D (mkConstRetBlocks exit₁ consts) (mkConstRetBlocks exit₂ consts)
+  | [] => .nil
+  | c :: cs =>
+    .cons (fun () () => .jump hexit (TRel.tupOfImm_mem c)) (mkConstRetBlocks_wf hexit cs)
+
+theorem Blocks.mergeRetsWith_get {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (exit_lbl : L rs) (consts : List (Tup Val rs)) (cLbls : Tup L (constRetSig consts)) :
     {sig : List (List Ty)} → {bs : Blocks V L rs sig} →
     {ts : List Ty} → (i : Member ts sig) → (xs : Tup V ts) →
-    (bs.mergeRets exit_lbl).get i xs = (bs.get i xs).mergeRets exit_lbl
+    (bs.mergeRetsWith exit_lbl consts cLbls).get i xs =
+      (bs.get i xs).mergeRetsWith exit_lbl consts cLbls
   | _, .cons _ _, _, .here, _ => rfl
-  | _, .cons _ _, _, .there i, xs => Blocks.mergeRets_get exit_lbl i xs
+  | _, .cons _ _, _, .there i, xs => Blocks.mergeRetsWith_get exit_lbl consts cLbls i xs
 
-theorem Expr.mergeRets_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+theorem Blocks.mergeRets_get {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (exit_lbl : L rs) {sig : List (List Ty)} {bs : Blocks V L rs sig}
+    {ts : List Ty} (i : Member ts sig) (xs : Tup V ts) :
+    (bs.mergeRets exit_lbl).get i xs = (bs.get i xs).mergeRets exit_lbl :=
+  Blocks.mergeRetsWith_get exit_lbl [] () i xs
+
+theorem Expr.mergeRetsWith_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {exit₁ : L₁ rs} {exit₂ : L₂ rs}
+    (consts : List (Tup Val rs))
+    {cLbls₁ : Tup L₁ (constRetSig consts)} {cLbls₂ : Tup L₂ (constRetSig consts)}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (hexit : ⟨rs, exit₁, exit₂⟩ ∈ D)
+    (hcLbls : ∀ p ∈ Tup.zip cLbls₁ cLbls₂, p ∈ D)
     {e₁ : Expr V₁ L₁ rs} {e₂ : Expr V₂ L₂ rs}
     (hwf : Wf G D e₁ e₂) :
-    Wf G D (e₁.mergeRets exit₁) (e₂.mergeRets exit₂) := by
+    Wf G D (e₁.mergeRetsWith exit₁ consts cLbls₁) (e₂.mergeRetsWith exit₂ consts cLbls₂) := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    exact .let_ hop fun xs₁ xs₂ => ih xs₁ xs₂ hexit
+    exact .let_ hop fun xs₁ xs₂ => ih xs₁ xs₂ hexit hcLbls
   | load t ha _ ih =>
-    exact .load t ha fun v₁ v₂ => ih v₁ v₂ hexit
+    exact .load t ha fun v₁ v₂ => ih v₁ v₂ hexit hcLbls
   | store hv ha _ ih =>
-    exact .store hv ha (ih hexit)
+    exact .store hv ha (ih hexit hcLbls)
   | call f hargs _ ih =>
-    exact .call f hargs fun xs₁ xs₂ => ih xs₁ xs₂ hexit
+    exact .call f hargs fun xs₁ xs₂ => ih xs₁ xs₂ hexit hcLbls
   | jnz hc _ _ iht ihe =>
-    exact .jnz hc (iht hexit) (ihe hexit)
+    exact .jnz hc (iht hexit hcLbls) (ihe hexit hcLbls)
   | jump hj hargs =>
     exact .jump hj hargs
   | ret hvs =>
-    exact .jump hexit hvs
+    dsimp only [Expr.mergeRetsWith]
+    rw [tupImm?_eq_of_trel hvs]
+    cases hv : tupImm? _ with
+    | none => exact .jump hexit hvs
+    | some v =>
+      dsimp only
+      have hrel := lookupConstLbl_rel consts hcLbls v
+      cases h1 : lookupConstLbl consts cLbls₁ v <;> cases h2 : lookupConstLbl consts cLbls₂ v <;>
+        rw [h1, h2] at hrel
+      · exact .jump hexit hvs
+      · exact False.elim hrel
+      · exact False.elim hrel
+      · exact .jump hrel .nil
   | exit f hargs =>
     exact .exit f hargs
   | hlt =>
     exact .hlt
   | group _ _ ihb ihk =>
     refine .group (fun Js₁ Js₂ => WfB.of_get fun i xs₁ xs₂ => ?_) (fun Js₁ Js₂ => ?_)
-    · simp only [Blocks.mergeRets_get]
+    · simp only [Blocks.mergeRetsWith_get]
       exact ihb Js₁ Js₂ i xs₁ xs₂ (List.mem_append_right _ hexit)
+        (fun p hp => List.mem_append_right _ (hcLbls p hp))
     · exact ihk Js₁ Js₂ (List.mem_append_right _ hexit)
+        (fun p hp => List.mem_append_right _ (hcLbls p hp))
+
+theorem Expr.mergeRets_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {exit₁ : L₁ rs} {exit₂ : L₂ rs}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (hexit : ⟨rs, exit₁, exit₂⟩ ∈ D)
+    {e₁ : Expr V₁ L₁ rs} {e₂ : Expr V₂ L₂ rs}
+    (hwf : Wf G D e₁ e₂) :
+    Wf G D (e₁.mergeRets exit₁) (e₂.mergeRets exit₂) :=
+  Expr.mergeRetsWith_wf [] hexit (fun _ hp => nomatch hp) hwf
 
 /-- `Func.mergeRets` preserves well-formedness. -/
 theorem Func.mergeRets_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
@@ -218,46 +322,82 @@ theorem Func.mergeRets_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
   by_cases hc : tflatRets (reifyFunc f) ≥ 2 <;> simp only [hc, ↓reduceIte]
   · intro V₁ V₂ L₁ L₂ xs₁ xs₂
     dsimp only
-    refine .group (sig := [rs])
-      (fun (_, ()) (_, ()) => .cons (fun r₁ r₂ => ?_) .nil)
-      (fun (exit₁, ()) (exit₂, ()) => ?_)
-    · exact .ret (TRel.toArgTup_mem r₁ r₂)
-    · have hf_weaken := (hf V₁ V₂ L₁ L₂ xs₁ xs₂).weaken_D
-        (D' := [⟨rs, exit₁, exit₂⟩]) (by intro _ hp; nomatch hp)
-      exact Expr.mergeRets_wf (List.mem_singleton_self _) hf_weaken
+    refine .group (sig := rs :: constRetSig (sharedRetConsts (reifyFunc f)))
+      (fun (exit₁, cLbls₁) (exit₂, cLbls₂) =>
+        .cons (fun r₁ r₂ => .ret (TRel.toArgTup_mem r₁ r₂))
+          (mkConstRetBlocks_wf List.mem_cons_self _))
+      (fun (exit₁, cLbls₁) (exit₂, cLbls₂) => ?_)
+    have hf_weaken := (hf V₁ V₂ L₁ L₂ xs₁ xs₂).weaken_D
+      (D' := ⟨rs, exit₁, exit₂⟩ :: Tup.zip cLbls₁ cLbls₂) (by intro _ hp; nomatch hp)
+    simpa only [Tup.zip, List.cons_append, List.append_nil] using
+      Expr.mergeRetsWith_wf (sharedRetConsts (reifyFunc f)) List.mem_cons_self
+        (fun p hp => List.mem_cons_of_mem _ hp) hf_weaken
   · exact hf
 
-theorem Expr.mergeRets_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {exit_lbl : Cont rs} (hexit : ∀ vs m, Q vs m → exit_lbl vs m)
-    (e : Expr Val Cont rs) : ∀ m, wp Γ Q X e m → wp Γ Q X (e.mergeRets exit_lbl) m := by
+theorem lookupConstLbl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {exit_lbl : Cont rs} (hexit : ∀ vs m, Q vs m → exit_lbl vs m) :
+    (consts : List (Tup Val rs)) → (cLbls : Tup Cont (constRetSig consts)) →
+    Closed Γ Q X (mkConstRetBlocks exit_lbl consts) cLbls →
+    ∀ v cl, lookupConstLbl consts cLbls v = some cl → ∀ m, Q v m → cl () m
+  | [], _, _, _, _, h, _, _ => by cases h
+  | c :: cs, (l, ls), hClosed, v, cl, hlook, m, hq => by
+    dsimp only [lookupConstLbl] at hlook
+    cases hbeq : tupValBeq c v with
+    | true =>
+      rw [hbeq] at hlook; injection hlook with hlook; subst hlook
+      have hcv : c = v := (tupValBeq_eq_true_iff c v).mp hbeq
+      subst hcv
+      have h1 := hClosed.1 () m
+      change exit_lbl (vals (tupOfImm c)) m → l () m at h1
+      rw [vals_tupOfImm] at h1
+      exact h1 (hexit c m hq)
+    | false =>
+      rw [hbeq] at hlook
+      exact lookupConstLbl_wp hexit cs ls hClosed.2 v cl hlook m hq
+
+theorem Expr.mergeRetsWith_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {exit_lbl : Cont rs} (consts : List (Tup Val rs))
+    {cLbls : Tup Cont (constRetSig consts)}
+    (hexit : ∀ vs m, Q vs m → exit_lbl vs m)
+    (hconsts : ∀ v cl, lookupConstLbl consts cLbls v = some cl → ∀ m, Q v m → cl () m)
+    (e : Expr Val Cont rs) :
+    ∀ m, wp Γ Q X e m → wp Γ Q X (e.mergeRetsWith exit_lbl consts cLbls) m := by
   induction e using Expr.induct with
   | let_ op k ih =>
     intro m h
-    dsimp only [Expr.mergeRets, wp] at h ⊢
+    dsimp only [Expr.mergeRetsWith, wp] at h ⊢
     exact Op.wp_mono (fun r => ih r m) h
   | load t a k ih =>
     intro m ⟨v, hv, h⟩
-    dsimp only [Expr.mergeRets, wp]
+    dsimp only [Expr.mergeRetsWith, wp]
     exact ⟨v, hv, ih v m h⟩
   | store v a k ih =>
     intro m ⟨hok, h⟩
-    dsimp only [Expr.mergeRets, wp]
+    dsimp only [Expr.mergeRetsWith, wp]
     exact ⟨hok, ih (storeMem m _ a.val v.val) h⟩
   | call f args k ih =>
     intro m ⟨P, E, hG, hP, hE⟩
-    dsimp only [Expr.mergeRets, wp]
+    dsimp only [Expr.mergeRetsWith, wp]
     exact ⟨P, E, hG, fun r m' hr => ih r m' (hP r m' hr), hE⟩
   | jnz c t e iht ihe =>
     intro m h
-    dsimp only [Expr.mergeRets, wp]
+    dsimp only [Expr.mergeRetsWith, wp]
     exact ⟨fun hc => iht m (h.1 hc), fun hc => ihe m (h.2 hc)⟩
   | jump j args =>
     intro m h
     exact h
   | ret vs =>
     intro m h
-    dsimp only [Expr.mergeRets, wp] at h ⊢
-    exact hexit (vals vs) m h
+    dsimp only [Expr.mergeRetsWith, wp] at h ⊢
+    cases hv : tupImm? vs with
+    | none => exact hexit (vals vs) m h
+    | some v =>
+      dsimp only
+      cases hlook : lookupConstLbl consts cLbls v with
+      | none => exact hexit (vals vs) m h
+      | some cl =>
+        have hveq : vals vs = v := tupImm?_eq_some_vals hv
+        exact hconsts v cl hlook m (hveq ▸ h)
   | exit f args =>
     intro m h
     exact h
@@ -266,14 +406,19 @@ theorem Expr.mergeRets_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact h
   | group bodies k ihb ihk =>
     intro m h Js hc
-    dsimp only [Expr.mergeRets, wp]
+    dsimp only [Expr.mergeRetsWith, wp]
     refine ihk Js m (h Js ?_)
     rw [closed_iff] at hc ⊢
     intro ts i xs m' hb
     have hc' := hc i xs m'
     dsimp only at hc'
-    rw [Blocks.mergeRets_get] at hc'
+    rw [Blocks.mergeRetsWith_get] at hc'
     exact hc' (ihb Js i xs m' hb)
+
+theorem Expr.mergeRets_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {exit_lbl : Cont rs} (hexit : ∀ vs m, Q vs m → exit_lbl vs m)
+    (e : Expr Val Cont rs) : ∀ m, wp Γ Q X e m → wp Γ Q X (e.mergeRets exit_lbl) m :=
+  Expr.mergeRetsWith_wp [] hexit (fun _ _ h => by cases h) e
 
 /-- `Func.mergeRets` refines function contracts. -/
 theorem Func.mergeRets_spec {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) {Γ : Env}
@@ -283,7 +428,7 @@ theorem Func.mergeRets_spec {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) {Γ 
   dsimp only
   by_cases hc : tflatRets (reifyFunc f) ≥ 2 <;> simp only [hc, ↓reduceIte]
   · dsimp only [Func.spec, Func.wp, wp]
-    intro (exit_lbl, ()) hClosed
+    intro (exit_lbl, cLbls) hClosed
     dsimp only [Closed] at hClosed
     have hexit : ∀ vs m', Q vs m' → exit_lbl vs m' := by
       intro vs m' hq
@@ -291,7 +436,8 @@ theorem Func.mergeRets_spec {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) {Γ 
       change (Q (vals (toArgTup vs)) m' → exit_lbl vs m') at h1
       rw [toArgTup_vals] at h1
       exact h1 hq
-    exact Expr.mergeRets_wp hexit (f Val Cont xs) m h
+    have hconsts := lookupConstLbl_wp hexit (sharedRetConsts (reifyFunc f)) cLbls hClosed.2
+    exact Expr.mergeRetsWith_wp (sharedRetConsts (reifyFunc f)) hexit hconsts (f Val Cont xs) m h
   · exact h
 
 private def earlyCorePasses (as rs : List Ty) : List (FuncPass as rs) :=
@@ -420,6 +566,8 @@ theorem Func.lateCorePre_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ
 
 private def lateCorePostPasses (cfg : OptConfig) (as rs : List Ty) : List (FuncPass as rs) :=
   [ FuncPass.when cfg.memLoad (fpOf Func.memLoad Func.memLoad_wf Func.memLoad_spec)
+  , FuncPass.when cfg.loadGather
+      (fpOf Func.loadGather (fun {_} _ => Func.loadGather_wf _) Func.loadGather_spec)
   , FuncPass.when cfg.gvn (fpOf Func.gvn Func.gvn_wf Func.gvn_spec)
   , FuncPass.when cfg.assumeBits (fpOf Func.assumeBits Func.assumeBits_wf Func.assumeBits_spec)
   , fpOf Func.fold Func.fold_wf Func.fold_spec ]
@@ -453,8 +601,8 @@ theorem Func.lateCorePost_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {�
 /-- `Func.lateCore` preserves well-formedness. -/
 theorem Func.lateCore_wf {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) :
     (Func.lateCore f).Wf := by
-  rw [Func.lateCore_eq]
-  exact FuncPass.runList_wf (lateCorePostPasses {} as rs) (Func.renorm_wf _)
+  rw [Func.lateCore_eq, ← Func.lateCorePre_eq, ← Func.lateCorePost_eq]
+  exact Func.lateCorePost_wf (Func.renorm_wf _)
 
 /-- `Func.lateCore` refines function contracts. -/
 theorem Func.lateCore_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
@@ -466,8 +614,8 @@ theorem Func.lateCore_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : 
     , fpRenorm
     , fpOf Func.lateCorePost Func.lateCorePost_wf Func.lateCorePost_spec ] hf h
 
-private def lateCfgPrePasses (cfg : OptConfig) (foldAddrDisp : Bool) (as rs : List Ty) :
-    List (FuncPass as rs) :=
+private def lateCfgPrePasses (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
+    (as rs : List Ty) : List (FuncPass as rs) :=
   [ FuncPass.when cfg.ifOpt
       (fpOf Func.ifOptBits (fun hf => Func.ifOptBits_wf hf) Func.ifOptBits_spec)
   , FuncPass.when cfg.simplifyGroup
@@ -478,51 +626,59 @@ private def lateCfgPrePasses (cfg : OptConfig) (foldAddrDisp : Bool) (as rs : Li
   , FuncPass.when cfg.deadLoadElim
       (fpOf Func.deadLoadElim Func.deadLoadElim_wf Func.deadLoadElim_spec)
   , fpOf Func.fold Func.fold_wf Func.fold_spec
+  , FuncPass.whenPred cfg.copyWiden
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (fpOf (Func.copyWidenWith { useVec16 })
+        (Func.copyWidenWith_wf _) (Func.copyWidenWith_spec _))
   , FuncPass.when cfg.addrRange
       (fpOf (Func.addrRangeOptWith foldAddrDisp)
         (Func.addrRangeOptWith_wf foldAddrDisp) (Func.addrRangeOptWith_spec foldAddrDisp))
   , FuncPass.when cfg.gvn (fpOf Func.gvn Func.gvn_wf Func.gvn_spec) ]
 
 /-- `Func.lateCfgPreWithCfg` preserves well-formedness. -/
-theorem Func.lateCfgPreWithCfg_wf (cfg : OptConfig) (foldAddrDisp : Bool) {as rs : List Ty}
-    {f : Func as rs} (hf : f.Wf) : (Func.lateCfgPreWithCfg cfg foldAddrDisp f).Wf := by
+theorem Func.lateCfgPreWithCfg_wf (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
+    {as rs : List Ty}
+    {f : Func as rs} (hf : f.Wf) : (Func.lateCfgPreWithCfg cfg foldAddrDisp useVec16 f).Wf := by
   rw [Func.lateCfgPreWithCfg_eq]
-  exact FuncPass.runList_wf (lateCfgPrePasses cfg foldAddrDisp as rs) hf
+  exact FuncPass.runList_wf (lateCfgPrePasses cfg foldAddrDisp useVec16 as rs) hf
 
 /-- `Func.lateCfgPreWithCfg` refines function contracts. -/
-theorem Func.lateCfgPreWithCfg_spec (cfg : OptConfig) (foldAddrDisp : Bool) {as rs : List Ty}
+theorem Func.lateCfgPreWithCfg_spec (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
+    {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64}
     {Q : Post rs} {X : XPost} (h : Func.spec Γ f xs m Q X) :
-    Func.spec Γ (Func.lateCfgPreWithCfg cfg foldAddrDisp f) xs m Q X := by
+    Func.spec Γ (Func.lateCfgPreWithCfg cfg foldAddrDisp useVec16 f) xs m Q X := by
   rw [Func.lateCfgPreWithCfg_eq]
-  exact FuncPass.runList_spec (lateCfgPrePasses cfg foldAddrDisp as rs) hf h
+  exact FuncPass.runList_spec (lateCfgPrePasses cfg foldAddrDisp useVec16 as rs) hf h
 
 /-- `Func.lateCfgPreWith` preserves well-formedness. -/
-theorem Func.lateCfgPreWith_wf (foldAddrDisp : Bool) {as rs : List Ty} {f : Func as rs}
-    (hf : f.Wf) : (Func.lateCfgPreWith foldAddrDisp f).Wf := by
+theorem Func.lateCfgPreWith_wf (foldAddrDisp useVec16 : Bool)
+    {as rs : List Ty} {f : Func as rs}
+    (hf : f.Wf) : (Func.lateCfgPreWith foldAddrDisp useVec16 f).Wf := by
   rw [Func.lateCfgPreWith_eq]
-  exact Func.lateCfgPreWithCfg_wf {} foldAddrDisp hf
+  exact Func.lateCfgPreWithCfg_wf {} foldAddrDisp useVec16 hf
 
 /-- `Func.lateCfgPreWith` refines function contracts. -/
-theorem Func.lateCfgPreWith_spec (foldAddrDisp : Bool) {as rs : List Ty} {f : Func as rs}
+theorem Func.lateCfgPreWith_spec (foldAddrDisp useVec16 : Bool)
+    {as rs : List Ty} {f : Func as rs}
     (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) :
-    Func.spec Γ (Func.lateCfgPreWith foldAddrDisp f) xs m Q X := by
+    Func.spec Γ (Func.lateCfgPreWith foldAddrDisp useVec16 f) xs m Q X := by
   rw [Func.lateCfgPreWith_eq]
-  exact Func.lateCfgPreWithCfg_spec {} foldAddrDisp hf h
+  exact Func.lateCfgPreWithCfg_spec {} foldAddrDisp useVec16 hf h
 
 /-- `Func.lateCfgPre` preserves well-formedness. -/
 theorem Func.lateCfgPre_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (Func.lateCfgPre f).Wf := by
   rw [Func.lateCfgPre_eq]
-  exact Func.lateCfgPreWith_wf false hf
+  exact Func.lateCfgPreWith_wf false false hf
 
 /-- `Func.lateCfgPre` refines function contracts. -/
 theorem Func.lateCfgPre_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCfgPre f) xs m Q X := by
   rw [Func.lateCfgPre_eq]
-  exact Func.lateCfgPreWith_spec false hf h
+  exact Func.lateCfgPreWith_spec false false hf h
 
 private def lateCfgPostPasses (cfg : OptConfig) (as rs : List Ty) : List (FuncPass as rs) :=
   [ FuncPass.whenPred cfg.licm
@@ -765,8 +921,8 @@ private def lateOptPasses (cfg : OptConfig) (as rs : List Ty) : List (FuncPass a
       (Func.lateCorePreWith_spec cfg))
   , fpRenormStage (fpOf (Func.lateCorePostWith cfg) (Func.lateCorePostWith_wf cfg)
       (Func.lateCorePostWith_spec cfg))
-  , fpRenormStage (fpOf (Func.lateCfgPreWithCfg cfg false)
-      (Func.lateCfgPreWithCfg_wf cfg false) (Func.lateCfgPreWithCfg_spec cfg false))
+  , fpRenormStage (fpOf (Func.lateCfgPreWithCfg cfg false false)
+      (Func.lateCfgPreWithCfg_wf cfg false false) (Func.lateCfgPreWithCfg_spec cfg false false))
   , fpRenormStage (fpOf (Func.lateCfgPostWith cfg) (Func.lateCfgPostWith_wf cfg)
       (Func.lateCfgPostWith_spec cfg))
   , fpRenormStage (fpLoopRotate cfg)

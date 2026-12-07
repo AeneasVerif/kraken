@@ -10,9 +10,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WatchFlushHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WitnessHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.ArenaSplitHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerBin
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerState
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Inner Large-Watch Helpers & Invariant Updates (`Proofs.PropSearch.InnerLargeHelpers`)
@@ -41,56 +42,11 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 /-! ## 1. `PropOvfExit` & Pure Arena / Invariant Helpers -/
-
-/-- Delayed-watch overflow exit state produced by `innerReplDelExpr` (`pok = true`) after storing
-`arena[cref + 1] := ri` and leaving the watched slots `[0]/[1]/[ri]` unswapped for
-`PostOvfTail`. -/
-public structure PropOvfExit (mode : PropSearchMode) (F0 : CNF Nat) (F_cur : List (List Nat))
-    (ctx : PropStaticCtx) (hSlice : FullHdr) (vs0 : ArrVals) (hMem h : FullHdr) (vs : ArrVals)
-    (notLit32 w0 cref other repl : BitVec 32) (off end_v : Nat) (ri : BitVec 64)
-    (st : PropInnerState) (R : Mem 64 → Prop) (m : Mem 64) : Prop where
-  inv_ovf : PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h vs st
-  q_add2_le_p : st.q.toNat + 2 ≤ st.p.toNat
-  dlim_le : ctx.dlim.toNat ≤ st.di.toNat
-  cref_lt31 : cref.toNat < 0x80000000
-  cref_ref : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat
-  cref_ng : arenaClauseGarb vs.arena cref.toNat = false
-  csz_ge3 : 3 ≤ arenaClauseSize vs.arena cref.toNat
-  ri_ge2 : 2 ≤ ri.toNat
-  ri_lt : ri.toNat < arenaClauseSize vs.arena cref.toNat
-  w0_lt : w0.toNat < 2 * h.cur_vars.toNat
-  w0_flag : (w0 &&& pwBinFlag) = 0#32
-  repl_lt : repl.toNat < 2 * h.cur_vars.toNat
-  repl_ne_not : repl.toNat ≠ notLit32.toNat
-  other_lt : other.toNat < 2 * h.cur_vars.toNat
-  other_flag : (other &&& pwBinFlag) = 0#32
-  ar_lits :
-    ((vs.arena[cref.toNat + 3]?.getD 0#32 = notLit32 ∧
-        vs.arena[cref.toNat + 4]?.getD 0#32 = other) ∨
-      (vs.arena[cref.toNat + 4]?.getD 0#32 = notLit32 ∧
-        vs.arena[cref.toNat + 3]?.getD 0#32 = other)) ∧
-    vs.arena[cref.toNat + 3 + ri.toNat]? = some repl
-  cref_not_pref : cref.toNat ∉
-    (arenaWatchLargePairs vs.watch_stk off (st.q.toNat - off)).map (·.2.toNat)
-  cref_not_rem : cref.toNat ∉
-    (arenaWatchLargePairs vs.watch_stk st.p.toNat (end_v - st.p.toNat)).map (·.2.toNat)
-  cref_not_del : ∀ j < st.di.toNat / 3, (vs.delayed[3 * j + 2]?.getD 0#32).toNat ≠ cref.toNat
-  cref_not_other_wlp : cref.toNat ∉
-    (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec repl.toNat)
-      (watchSize vs.watch_vec repl.toNat)).map (·.2.toNat)
-  no_large_absurd : PropNoLarge hSlice vs0 → False
-  mem : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m
-
-public theorem arenaPermEq_trans {al : Nat} {a0 a1 a2 : List (BitVec 32)}
-    (h01 : ArenaPermEq al a0 a1) (h12 : ArenaPermEq al a1 a2) : ArenaPermEq al a0 a2 := by
-  refine ⟨h12.1.trans h01.1, fun r hr => ?_⟩
-  have h0 := h01.2 r hr
-  have h1 := h12.2 r (h01.1 ▸ hr)
-  exact ⟨h1.1.trans h0.1, h1.2.1.trans h0.2.1, h1.2.2.trans h0.2.2⟩
 
 public theorem lits_xor_other {l0 l1 not_lit : BitVec 32}
     (hl : l0 = not_lit ∨ l1 = not_lit) :

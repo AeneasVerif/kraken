@@ -18,7 +18,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_remove_duplicated_binaries
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_flush_large
-public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_dense_roundtrip
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_reconnect_irredundant
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_scan_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_check_clause
@@ -161,7 +160,7 @@ public abbrev unwatchLargeSpec : Spec [i64, i32, i32] [] :=
 public theorem unwatchLargeSpec_xfree : Spec.XFree unwatchLargeSpec := by xfree
 
 /-- Small-footprint `5`-array framed contract for `kissat_flush_binary_watches(h)`
-(for `kissat_forward_dense_roundtrip` overflow fallback). -/
+(for dense-mode roundtrip overflow fallback). -/
 @[expose] public def flushBinaryWatchesSpecWith (F : FwdExtraFrame) : Spec [i64] [] :=
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32))
@@ -209,22 +208,6 @@ public theorem arenaNextSpecWith_emp_of_spec {Γ : Env}
     Γ.Has "kissat_arena_next" (arenaNextSpecWith fwdEmpFrame) := by
   rintro ⟨hp, cref, ⟨⟩⟩ m Q X ⟨hdr, ar, R, hok, hm, hQ⟩
   exact h (hp, cref, ()) m Q X ⟨hdr, ar, R, hok, by simpa only [fwdEmpFrame, sep_emp] using hm, hQ⟩
-
-/-- `F`-framed wrapper for `Spec.Dense.countOccurrencesSpec`. -/
-@[expose] public def countOccurrencesSpecWith (F : FwdExtraFrame) : Spec [i64, i32, i64] [i64] :=
-  fun (hp, lit, _cap, ()) m Q _ =>
-    ∃ (h : FullHdr) (wvec wstk : List (BitVec 32)) (R : Mem 64 → Prop),
-      OccCountOk wvec wstk lit ∧
-      (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
-        array (t := i32) h.watch_stk wstk ⋆ F hp h ⋆ R) m ∧
-      ∀ r : BitVec 64, Q (r, ()) m
-
-public theorem countOccurrencesSpecWith_emp_of_spec {Γ : Env}
-    (h : Γ.Has "kissat_count_occurrences" countOccurrencesSpec) :
-    Γ.Has "kissat_count_occurrences" (countOccurrencesSpecWith fwdEmpFrame) := by
-  rintro ⟨hp, lit, cap, ⟨⟩⟩ m Q X ⟨hdr, wvec, wstk, R, hok, hm, hQ⟩
-  exact h (hp, lit, cap, ()) m Q X
-    ⟨hdr, wvec, wstk, R, hok, by simpa only [fwdEmpFrame, sep_emp] using hm, hQ⟩
 
 /-- `F`-framed wrapper for `Spec.Backbone.countWatchesSpec`. -/
 @[expose] public def countWatchesSpecWith (F : FwdExtraFrame) : Spec [i64, i32] [i64] :=
@@ -455,33 +438,6 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
           ModeWatchesInv F_cur h.cur_vars.toNat alen wlen'.toNat h.dense_mode ar wvec' wstk') →
         (Eq (h'.At hp) ⋆ array (t := i32) h.watch_vec wvec' ⋆
           array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort' ⋆ F hp h' ⋆ R) m' →
-        Q () m'
-
-/-- `F`-framed contract for `kissat_forward_dense_roundtrip`. -/
-@[expose] public def forwardDenseRoundtripSpecWith (F : FwdExtraFrame) : Spec [i64] [] :=
-  fun (hp, ()) m Q _ =>
-    ∃ (h : FullHdr) (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32))
-      (vals : List (BitVec 8)) (lvl : List (BitVec 32)) (lm : List (BitVec 8))
-      (wvec wstk wsort scr : List (BitVec 32)) (R : Mem 64 → Prop),
-      DenseRoundtripOk h vals lvl lm wvec wstk wsort scr ∧
-      LitMarksClear h.max_vars.toNat lm ∧
-      ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar wvec wstk ∧
-      (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
-        array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.watch_vec wvec ⋆
-        array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆
-        array (t := i32) h.scratch_buf scr ⋆ F hp h ⋆ R) m ∧
-      ∀ (oom' wlen' wusable' nb' : BitVec 64) (lm' : List (BitVec 8))
-        (wvec' wstk' wsort' scr' : List (BitVec 32)) (m' : Mem 64),
-        let h' := (((h.set_oom oom').set_wlen wlen').set_wusable wusable').set_num_binary nb'
-        DenseRoundtripOk h' vals lvl lm' wvec' wstk' wsort' scr' →
-        LitMarksClear h.max_vars.toNat lm' →
-        ModeWatchesInv F_cur h.cur_vars.toNat alen wlen'.toNat h.dense_mode ar wvec' wstk' →
-        (∀ l < 2 * h.cur_vars.toNat,
-          Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l) = []) →
-        (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
-          array (t := i8) h.lit_mark lm' ⋆ array (t := i32) h.watch_vec wvec' ⋆
-          array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort' ⋆
-          array (t := i32) h.scratch_buf scr' ⋆ F hp h' ⋆ R) m' →
         Q () m'
 
 /-- `F`-framed contract for `kissat_forward_reconnect_irredundant`. -/

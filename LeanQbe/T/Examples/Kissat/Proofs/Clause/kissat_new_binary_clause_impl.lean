@@ -251,7 +251,7 @@ private theorem addBinFlagsNb_wp (Γ : Env)
     (hDone : ∀ (flags' glue_used' : List (BitVec 32)) (m' : Mem 64),
       flags'.length = h2.max_vars.toNat →
       glue_used'.length = 64 →
-      glue_used'[23]? = vs2.glue_used[23]? →
+      (∀ i < 64, i ≠ 24 → i ≠ 25 → glue_used'[i]? = vs2.glue_used[i]?) →
       (Eq ((h2.set_num_binary (h2.num_binary + 1#64)).At hp) ⋆
         ArrSet (h2.set_num_binary (h2.num_binary + 1#64)) addBinArrs
           { vs2 with flags := flags', glue_used := glue_used' } ⋆
@@ -328,24 +328,26 @@ private theorem addBinFlagsNb_wp (Γ : Env)
               rename_i pk hpk_eq hpk_len hm6
               let h3 := h2.set_num_binary (h2.num_binary + 1#64)
               let vs3 : ArrVals := { vs2 with flags := pk, glue_used := gu2 }
-              have hgu1_23 : gu1[23]? = vs2.glue_used[23]? := by
+              have hgu1_oth : ∀ i < 64, i ≠ 24 → i ≠ 25 → gu1[i]? = vs2.glue_used[i]? := by
+                intro i _ h24 h25
                 dsimp [gu1]
                 by_cases h1 : ((vs2.flags[a.toNat / 2]?.getD 0#32) &&&
                     (if (a &&& 1#32) ≠ 0#32 then 64#32 else 32#32)) = 0#32
                 · rw [ite_eq_left h1]; simp only [extSet64List,
-                    List.getElem?_set_ne (by decide : 24 + 1 ≠ 23),
-                    List.getElem?_set_ne (by decide : 24 ≠ 23)]
+                    List.getElem?_set_ne (by omega : 24 + 1 ≠ i),
+                    List.getElem?_set_ne (by omega : 24 ≠ i)]
                 · rw [ite_eq_right h1]
-              have hgu2_23 : gu2[23]? = vs2.glue_used[23]? := by
-                refine (?_ : gu2[23]? = gu1[23]?).trans hgu1_23
+              have hgu2_oth : ∀ i < 64, i ≠ 24 → i ≠ 25 → gu2[i]? = vs2.glue_used[i]? := by
+                intro i hi h24 h25
+                refine (?_ : gu2[i]? = gu1[i]?).trans (hgu1_oth i hi h24 h25)
                 dsimp [gu2]
                 by_cases h2 : ((fl1[b.toNat / 2]?.getD 0#32) &&&
                     (if (b &&& 1#32) ≠ 0#32 then 64#32 else 32#32)) = 0#32
                 · rw [ite_eq_left h2]; simp only [extSet64List,
-                    List.getElem?_set_ne (by decide : 24 + 1 ≠ 23),
-                    List.getElem?_set_ne (by decide : 24 ≠ 23)]
+                    List.getElem?_set_ne (by omega : 24 + 1 ≠ i),
+                    List.getElem?_set_ne (by omega : 24 ≠ i)]
                 · rw [ite_eq_right h2]
-              refine hDone pk gu2 _ (hpk_len.trans hfl1_len) hgu2_len hgu2_23 ?_
+              refine hDone pk gu2 _ (hpk_len.trans hfl1_len) hgu2_len hgu2_oth ?_
               have hcfg3 : h2.CfgEq h3 := rfl
               rw [arrSet_carve_addBin_mark h3 vs3]
               rw [← ArrSet.congr_hdr hcfg3, ← hF hp h2 h3 hcfg3]
@@ -409,7 +411,7 @@ private theorem addBinPushTail_wp (Γ : Env)
       (m' : Mem 64),
       flags'.length = h.max_vars.toNat →
       glue_used'.length = 64 →
-      glue_used'[23]? = vs.glue_used[23]? →
+      (∀ i < 64, i ≠ 24 → i ≠ 25 → glue_used'[i]? = vs.glue_used[i]?) →
       PushWatchPost h vs.watch_vec vs.watch_stk a
         ((b &&& 0x7FFFFFFF#32) ||| 0x80000000#32) 0#32 1#32 true wlen1 wvec1 wstk1 wsort1 →
       PushWatchPost (pushWatchHdr h wlen1 wu1) wvec1 wstk1 b
@@ -598,7 +600,7 @@ public theorem kissat_new_binary_clause_impl_wp_framed (Γ : Env)
         (m' : Mem 64),
         flags'.length = h.max_vars.toNat →
         glue_used'.length = 64 →
-        glue_used'[23]? = vs.glue_used[23]? →
+        (∀ i < 64, i ≠ 24 → i ≠ 25 → glue_used'[i]? = vs.glue_used[i]?) →
         PushWatchPost h vs.watch_vec vs.watch_stk a
           ((b &&& 0x7FFFFFFF#32) ||| 0x80000000#32) 0#32 1#32 true wlen1 wvec1 wstk1 wsort1 →
         PushWatchPost (pushWatchHdr h wlen1 wu1) wvec1 wstk1 b
@@ -620,7 +622,7 @@ public theorem kissat_new_binary_clause_impl_wp_framed (Γ : Env)
   have hval_len : vs.values.length = 2 * h.max_vars.toNat := hok.arr_lens .values (by decide)
   have hflg_len : vs.flags.length = h.max_vars.toNat := hok.arr_lens .flags (by decide)
   have hshl1 : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat :=
-    bv64_shl1_toNat (by omega)
+    bv64_shl1_bv_toNat (by omega)
   rw [ArrSet.carve (h := h) (as := addBinArrs) (vs := vs) [.values, .flags]
     (by decide) addBinArrs_nodup (by decide)] at hm
   dsimp only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrAtom] at hm
@@ -782,7 +784,8 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
     ?_ ?_ ?_ ?_ ?_ ?_
   · have hpost : AddBinPost F0 F_cur h h vs vs 0#64 :=
       ⟨Or.inl rfl, hok, fun _ _ => rfl, watchBinExtendOk_refl F_cur h vs, id,
-        fun hc => absurd hc (by decide), fun hc => absurd hc (by decide), rfl⟩
+        fun hc => absurd hc (by decide), fun hc => absurd hc (by decide), rfl,
+        fun _ _ _ _ => rfl, fun _ => rfl⟩
     rw [← addBinHdr_self h] at hm hpost
     exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ vs m hpost hm
   · intro _ _ _ _ huns m' hm'
@@ -800,7 +803,7 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
     have hpost : AddBinPost F0 F_cur h (h.set_inconsistent 1#64) vs vs 20#64 :=
       ⟨Or.inr (Or.inr (Or.inr rfl)), hok_i, fun _ _ => rfl, watchBinExtendOk_refl F_cur h vs, id,
         (fun _ => ⟨hf0_uns, by change (1#64 : BitVec 64) ≠ 0#64; decide⟩),
-        fun hc => absurd hc (by decide), rfl⟩
+        fun hc => absurd hc (by decide), rfl, fun _ _ _ _ => rfl, fun hc => absurd rfl hc⟩
     rw [← addBinHdr_set_inc h 1#64] at hm'' hpost
     exact hQ 20#64 _ _ _ _ _ _ _ _ _ _ _ _ _ vs m' hpost hm''
   · intro unit _ hlt hz hent_u flags' qprev' qnext' heap' pos' phases'
@@ -846,7 +849,8 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
       ⟨Nat.le_refl _, fun _ _ => rfl, fun _ h1 h2 => absurd h1 (Nat.not_le_of_gt h2)⟩
     have hpost : AddBinPost F0 F_cur h h' vs vs' 1#64 :=
       ⟨Or.inr (Or.inl rfl), hok', hun, hwext, id,
-        fun hc => absurd hc (by decide), fun hc => absurd hc (by decide), rfl⟩
+        fun hc => absurd hc (by decide), fun hc => absurd hc (by decide), rfl,
+        fun _ _ _ _ => rfl, fun _ => rfl⟩
     have hh' : addBinHdr h (h.trail_end + 1#64) unass' unfl' h.wlen h.wusable h.num_binary h.oom
         h.inconsistent qsi' qss' qf' ql' hl' = h' :=
       addBinHdr_assignLvl h unass' unfl' qsi' qss' qf' ql' hl'
@@ -871,7 +875,8 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
     have hpost : AddBinPost F0 F_cur h h1 vs vs1 2#64 :=
       ⟨Or.inr (Or.inr (Or.inl rfl)), hok1, hun1, watchBinExtendOk_of_push_fail F_cur hpost1,
         (fun hc => absurd hc (by change (1#64 : BitVec 64) ≠ 0#64; decide)),
-        fun hc => absurd hc (by decide), fun _ => by change (1#64 : BitVec 64) ≠ 0#64; decide, rfl⟩
+        fun hc => absurd hc (by decide), fun _ => by change (1#64 : BitVec 64) ≠ 0#64; decide, rfl,
+        fun _ _ _ _ => rfl, fun _ => rfl⟩
     have hh1 : addBinHdr h h.trail_end h.unassigned h.unflushed wlen1 wu1 h.num_binary 1#64
         h.inconsistent h.q_search_idx h.q_search_stamp h.q_first h.q_last h.heap_len = h1 :=
       addBinHdr_push1_oom h wlen1 wu1 1#64
@@ -910,14 +915,15 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
       ⟨Or.inr (Or.inr (Or.inl rfl)), hok2, hun2,
         watchBinExtendOk_trans (hcv := rfl) hw1_ext hw2_ext,
         (fun hc => absurd hc (by change (1#64 : BitVec 64) ≠ 0#64; decide)),
-        fun hc => absurd hc (by decide), fun _ => by change (1#64 : BitVec 64) ≠ 0#64; decide, rfl⟩
+        fun hc => absurd hc (by decide), fun _ => by change (1#64 : BitVec 64) ≠ 0#64; decide, rfl,
+        fun _ _ _ _ => rfl, fun _ => rfl⟩
     have hh2 : addBinHdr h h.trail_end h.unassigned h.unflushed wlen2 wu2 h.num_binary 1#64
         h.inconsistent h.q_search_idx h.q_search_stamp h.q_first h.q_last h.heap_len = h2 :=
       addBinHdr_push2_oom h wlen1 wu1 wlen2 wu2 1#64
     rw [← hh2] at hm'' hpost
     exact hQ 2#64 _ _ _ _ _ _ _ _ _ _ _ _ _ vs2 m' hpost hm''
   · intro hlt_a hlt_b _ _ wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wvec2 wstk2 wsort2
-      flags' glue_used' m' hfl hgu hgu23 hpost1 hpost2 hm'
+      flags' glue_used' m' hfl hgu hgu_oth hpost1 hpost2 hm'
     let h1 := pushWatchHdr h wlen1 wu1
     let vs1 := { vs with watch_vec := wvec1, watch_stk := wstk1, wsort := wsort1 }
     let h2 := pushWatchHdr h1 wlen2 wu2
@@ -959,7 +965,8 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
     have hw_eq : WatchBinExtendOk F_cur h vs vs3 := hw12
     have hpost : AddBinPost F0 F_cur h h3 vs vs3 1#64 :=
       ⟨Or.inr (Or.inl rfl), hok3, hun3, hw_eq, id,
-        fun hc => absurd hc (by decide), fun hc => absurd hc (by decide), hgu23⟩
+        fun hc => absurd hc (by decide), fun hc => absurd hc (by decide),
+        hgu_oth 23 (by decide) (by decide) (by decide), hgu_oth, fun _ => rfl⟩
     have hh3 : addBinHdr h h.trail_end h.unassigned h.unflushed wlen2 wu2
         (h2.num_binary + 1#64) h.oom h.inconsistent
         h.q_search_idx h.q_search_stamp h.q_first h.q_last h.heap_len = h3 :=

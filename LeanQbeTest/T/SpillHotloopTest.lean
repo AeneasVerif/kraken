@@ -280,6 +280,88 @@ meta def cmpJnzLeaLoadStoreX64Fn : Fn :=
 #guard x64Check cmpJnzLeaLoadStoreX64Fn
 #guard (x64Code cmpJnzLeaLoadStoreX64Fn).filter isSetccDir == []
 
+/-! ## 3c. H1 Single-Arm Cold Spill Sinking & Pass-Through BP Slot Coalescing -/
+
+meta def countHintSt (nip : Nat) (h : x64Target.toIsa.Hints) : Nat :=
+  (List.range nip).foldl (fun n ip =>
+    n + ((h.pre.find? ip).map fun ps =>
+      (ps.moves.filter fun | .st .. => true | _ => false).length).getD 0) 0
+
+/-- Under high GPR pressure (`14` live-across values > `7 + 6` x64 GPRs), a loop-local value `v`
+that spills and is live ONLY on the cold call/exit arm of a `jnz` (dead on the hot latch `continue`
+arm) sinks its spill store off the hot loop body (`sink = true` emits strictly fewer or equal
+non-CS stack stores and lowers cleanly). -/
+meta def coldArmSingleSideSinkFn : Fn :=
+  ⟨"coldArmSingleSideSink", [i64, i64, i64], [i64], fun _ _ (n, p, q, ()) =>
+    .load i64 (.var p) fun a0 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 8#64)) fun (p1, ()) => .load i64 (.var p1) fun a1 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 16#64)) fun (p2, ()) => .load i64 (.var p2) fun a2 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 24#64)) fun (p3, ()) => .load i64 (.var p3) fun a3 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 32#64)) fun (p4, ()) => .load i64 (.var p4) fun a4 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 40#64)) fun (p5, ()) => .load i64 (.var p5) fun a5 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 48#64)) fun (p6, ()) => .load i64 (.var p6) fun a6 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 56#64)) fun (p7, ()) => .load i64 (.var p7) fun a7 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 64#64)) fun (p8, ()) => .load i64 (.var p8) fun a8 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 72#64)) fun (p9, ()) => .load i64 (.var p9) fun a9 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 80#64)) fun (pa, ()) => .load i64 (.var pa) fun aa =>
+    .let_ (op2 (.add i64) (.var p) (.imm 88#64)) fun (pb, ()) => .load i64 (.var pb) fun ab =>
+    .group (sig := [[i64], [i64, i64]])
+      (fun (exitBlk, lp, ()) =>
+        .cons (fun (r, ()) =>
+          .let_ (op2 (.add i64) (.var r) (.var a0)) fun (s0, ()) =>
+          .let_ (op2 (.add i64) (.var s0) (.var a1)) fun (s1, ()) =>
+          .let_ (op2 (.add i64) (.var s1) (.var a2)) fun (s2, ()) =>
+          .let_ (op2 (.add i64) (.var s2) (.var a3)) fun (s3, ()) =>
+          .let_ (op2 (.add i64) (.var s3) (.var a4)) fun (s4, ()) =>
+          .let_ (op2 (.add i64) (.var s4) (.var a5)) fun (s5, ()) =>
+          .let_ (op2 (.add i64) (.var s5) (.var a6)) fun (s6, ()) =>
+          .let_ (op2 (.add i64) (.var s6) (.var a7)) fun (s7, ()) =>
+          .let_ (op2 (.add i64) (.var s7) (.var a8)) fun (s8, ()) =>
+          .let_ (op2 (.add i64) (.var s8) (.var a9)) fun (s9, ()) =>
+          .let_ (op2 (.add i64) (.var s9) (.var aa)) fun (sa, ()) =>
+          .let_ (op2 (.add i64) (.var sa) (.var ab)) fun (sb, ()) =>
+          .ret (.var sb, ()))
+        (.cons (fun (i, passthru, ()) =>
+          .let_ (op2 (.cmp .ult i64) (.var i) (.var n)) fun (c, ()) =>
+          .jnz (.var c)
+            (.let_ (op2 (.xor i64) (.var i) (.var q)) fun (coldVal, ()) =>
+             .let_ (op2 (.add i64) (.var i) (.imm 1#64)) fun (i1, ()) =>
+             .let_ (op2 (.cmp .ult i64) (.var i1) (.var n)) fun (fastOk, ()) =>
+             .jnz (.var fastOk)
+               (.jump lp (.var i1, .var passthru, ()))
+               (.call (as := [i64]) (bs := [i64]) "extFn" (.var passthru, ()) fun (cr, ()) =>
+                .let_ (op2 (.add i64) (.var cr) (.var coldVal)) fun (out, ()) =>
+                .jump exitBlk (.var out, ())))
+            (.jump exitBlk (.var passthru, ()))) .nil))
+      (fun (_, lp, ()) => .jump lp (.imm 0#64, .var q, ()))⟩
+
+#guard x64Check coldArmSingleSideSinkFn [(⟨"extFn", [i64], [i64]⟩, 0)]
+#guard
+  let mf := coldArmSingleSideSinkFn.mid x64LegalTarget
+  let nip := (Live.Tree.ofFn mf).2.2.2.2.1
+  let hSink := Spill.hints x64Target.toIsa mf (cfg := {})
+  let hNoSink := Spill.hints x64Target.toIsa mf (cfg := { sink := false })
+  (Rega.lowerFn x64Target.toIsa hSink mf.ext mf).isOk &&
+  (Rega.lowerFn x64Target.toIsa hNoSink mf.ext mf).isOk &&
+  countHintSt nip hSink ≤ countHintSt nip hNoSink
+
+-- `coalescePassThroughSlotBPs` coalesces a pure jump-forwarding block parameter (`isBp = true`,
+-- `opUse = false`) from `.gpr` into its partner's `.slot s0 .w64` when interference-free, while
+-- keeping block parameters that have direct operand uses (`opUse = true`) in `.gpr`.
+#guard
+  let h0 : Array (Spill.Home Unit) := #[.slot 2 .w64, .gpr 0, .gpr 1]
+  let isBP : Array Bool := #[false, true, true]
+  let opUse : Array Bool := #[true, false, true]
+  let interf : Array (List Nat) := #[#[].toList, #[].toList, #[].toList]
+  let aff : Array (List (Nat × Nat)) := #[[(1, 100), (2, 100)], [(0, 100)], [(0, 100)]]
+  let emptyL : Array (List Nat) := #[#[].toList, #[].toList, #[].toList]
+  let emptyP : Array (List (Nat × Nat)) := #[#[].toList, #[].toList, #[].toList]
+  let (h1, ns1) := Spill.coalescePassThroughSlotBPs 3 isBP opUse interf emptyL emptyL aff emptyP
+    #[none, none, none] .empty h0 3
+  match h1[1]!, h1[2]! with
+  | .slot 2 .w64, .gpr 1 => ns1 == 3
+  | _, _ => false
+
 /-! ## 4. Target Isolation Check -/
 
 open Lean in

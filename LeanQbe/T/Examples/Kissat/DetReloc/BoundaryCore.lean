@@ -4,18 +4,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Det.ClaimTypes
-public import LeanQbe.T.Det.Frame
+public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryMem
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryCallees
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Kissat End-to-End Boundary Core (`Kissat.DetReloc.BoundaryCore`)
@@ -32,7 +26,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.C0HeadStep
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Det.BoundaryKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref
@@ -57,16 +51,6 @@ private theorem ltSeededEnv_has :
   (Env.Sat.ofTable_self (by decide)).has List.mem_cons_self
     (by unfold ltSeededSpec; xfree)
 
-public theorem bv64_mod8_0 {w : BitVec 64} (hw : w.toNat % 8 = 0) :
-    ((8 - (w &&& 7) &&& 7 : BitVec 64)) = 0 := by
-  have h0 : (w &&& 7 : BitVec 64) = 0 := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, show (7 : BitVec 64).toNat = 2 ^ 3 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod, show (0 : BitVec 64).toNat = 0 from rfl]
-    omega
-  rw [h0]
-  decide
-
 private theorem ltSeeded_moduleOk : ModuleOk ltSeededEnv kissatModule := by
   refine ⟨full_moduleOk.nodup, fun pre fn post hsplit => ?_⟩
   obtain ⟨hwf, hcalls, _⟩ := full_moduleOk.fnsOk pre fn post hsplit
@@ -89,29 +73,22 @@ private theorem ltSeeded_moduleOk : ModuleOk ltSeededEnv kissatModule := by
     rcases hlt with ⟨hmod8, hwlt, hQ⟩
     rw [show fnSolveBytesSeeded.body = Src.Search.kissat_solve_bytes_seeded_body from rfl]
     unfold Func.wp Src.Search.kissat_solve_bytes_seeded_body
-    c0_hstraight
-    refine wp_jnz_iff (fl = 0#64) (by simp [Arg.val, beq_iff_eq])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (c = 0#64) (by simp [Arg.val, beq_iff_eq])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (w = 0#64) (by simp [Arg.val, beq_iff_eq])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (~~~(0 : BitVec 64) - c < cl)
-      (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, BitVec.lt_def])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (~~~(0 : BitVec 64) - w < wl)
-      (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, BitVec.lt_def])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    rw [bv64_mod8_0 hmod8, show (0 : BitVec 64) + 3456 = fullM6HdrBytes64 from rfl]
-    have hlt' : wl < fullM6HdrBytes64 := by
-      rw [BitVec.lt_def]; change wl.toNat < fullM6HdrBytes; exact hwlt
-    refine wp_jnz_true (by dsimp only [Arg.val, BitVec.ult]; exact decide_eq_true hlt')
-      (by c0_hstraight; exact hQ)
+    have hlt' : wl.ult ((0 : BitVec 64) + 3456#64) = true := by
+      simp only [BitVec.ult, decide_eq_true_eq]
+      exact hwlt
+    have hmod := bv64_mod8_0 hmod8
+    sym =>
+      fsteps_nogrp
+      all_goals tactic =>
+        first
+        | exact hQ
+        | (exfalso
+           have h0 : ((8#64 - (w &&& 7#64)) &&& 7#64) = 0#64 := hmod
+           have h1 : (wl.ult (((8#64 - (w &&& 7#64)) &&& 7#64) + 3456#64)) = true := by
+             rw [h0]; exact hlt'
+           have h2 : ¬ wl.ult (((8#64 - (w &&& 7#64)) &&& 7#64) + 3456#64) = true := by
+             simp only [BitVec.ult, decide_eq_true_eq, Nat.not_lt]; omega
+           exact h2 h1)
   · exact nomatch hfalse.2
 
 /-- When `wlen < 3456` and `workPtr` is `8`-aligned, `kissat_solve_bytes` returns `0#64`
@@ -136,46 +113,11 @@ public theorem kissat_solve_bytes_lt3456_eq
       (fun r m' => r = (0#64, ()) ∧ m' = m) (fun _ _ _ _ => False) := by
     rw [show fnSolveBytes.body = Src.Search.kissat_solve_bytes_body from rfl]
     unfold Func.wp Src.Search.kissat_solve_bytes_body
-    c0_hcall hCall
-    refine ⟨hal, hw_bv, ?_⟩
-    c0_hfast_nogrp
-    exact ⟨rfl, rfl⟩
-  obtain ⟨fuel', res, m', hrun, hok⟩ :=
-    interpFn_terminates_of_wp ltSeeded_moduleOk rfl fnSolveBytes_mem hwp
-  rw [detOutcome_eq_of_interpFn hrun, hok.1, hok.2]; rfl
+    refine wp_call_of_spec _ _ (hCall _ _ _ _ ⟨hal, hw_bv, ?_⟩)
+    det_early_ret_wp
+  exact detOutcome_eq_of_wp ltSeeded_moduleOk rfl fnSolveBytes_mem hwp
 
 /-! ## 2. Canonical Relocation Theorem (`3456 ≤ wlen`, `canonWorkInit`) -/
-
-public theorem bytes_At_inter_empty {p₁ p₂ : BitVec 64} {bs₁ bs₂ : List UInt8}
-    (h1 : p₁.toNat + bs₁.length < 2 ^ 64) (h2 : p₂.toNat + bs₂.length < 2 ^ 64)
-    (hdj : DisjointBytes p₁ bs₁.length p₂ bs₂.length) :
-    (bs₁.At p₁).inter (bs₂.At p₂) = ∅ := by
-  rw [eq_empty_iff_forall_not_mem]
-  intro a ha
-  rw [inter_eq, mem_inter_iff, mem_At_iff, mem_At_iff] at ha
-  rcases ha with ⟨⟨i, hi, rfl⟩, ⟨j, hj, hij⟩⟩
-  have hnat := congrArg BitVec.toNat hij
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnat
-  rcases hdj with h0 | h0 | hlt | hlt <;> omega
-
-public theorem solveBytesSpec_mem {inPtr workPtr : BitVec 64}
-    {cnfBytes w : List UInt8} {wlen : Nat}
-    (hwl : w.length = wlen)
-    (hin_fit : inPtr.toNat + cnfBytes.length < 2 ^ 64)
-    (hw_fit : workPtr.toNat + wlen < 2 ^ 64)
-    (hdj : DisjointBytes inPtr cnfBytes.length workPtr wlen) :
-    (bytes inPtr cnfBytes ⋆ region workPtr wlen ⋆ emp)
-      ((cnfBytes.At inPtr).union (w.At workPtr)) := by
-  subst hwl
-  have hdisj := bytes_At_inter_empty hin_fit hw_fit hdj
-  have hm_b : (bytes inPtr cnfBytes ⋆ bytes workPtr w) ((cnfBytes.At inPtr).union (w.At workPtr)) :=
-    sep_iff.mpr ⟨cnfBytes.At inPtr, w.At workPtr, rfl, hdisj, rfl, rfl⟩
-  have hreg : (bytes inPtr cnfBytes ⋆ region workPtr w.length)
-      ((cnfBytes.At inPtr).union (w.At workPtr)) :=
-    sep_mono_r (fun _ hb => bytes_to_region hb) hm_b
-  rwa [sep_emp]
 
 private theorem solveBytesSpec_canon {inPtr workPtr : BitVec 64}
     {cnfBytes wInit : List UInt8}
@@ -270,13 +212,9 @@ public theorem kissat_solve_bytes_reloc_canon
   have hw2_3456 : fullM6HdrBytes ≤ wInit₂.length := hw_len ▸ hw3456
   have hV₁ := placementOfBuffers_valid hbuf₁ hdj₁ hw3456
   have hV₂ := placementOfBuffers_valid hbuf₂ hdj₂ hw2_3456
-  have hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r := by
-    intro r hr; change r < 3 at hr
-    match r with
-    | 0 => rfl
-    | 1 => rfl
-    | 2 => change wInit₁.length - fullM6HdrBytes = wInit₂.length - fullM6HdrBytes; rw [hw_len]
-    | n + 3 => omega
+  have hsz := placementOfBuffers_size_eq hw_len
+    (inPtr₁ := inPtr₁) (workPtr₁ := workPtr₁) (inPtr₂ := inPtr₂) (workPtr₂ := workPtr₂)
+    (inLen := cnfBytes.length)
   have hfit := placementOfBuffers_relocMidFit hbuf₁ hw3456
   have hcal := cal_tbl_solveBytes hV₁ hV₂ hsz hfit rfl rfl
   have hm_rel := memRel_canonWorkInit hbuf₁ hbuf₂ hdj₁ hdj₂ hw_len hw3456 hscal_in

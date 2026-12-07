@@ -14,14 +14,12 @@ public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
 public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WitnessHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.ArenaSplitHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerBin
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfFlushHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfFlush
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerState
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerExprs
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

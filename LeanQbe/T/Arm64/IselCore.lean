@@ -164,9 +164,123 @@ def armIsValidLogicalImm (w : RegWidth) (v : BitVec 64) : Bool :=
       let pat := vNat &&& ((1 <<< E) - 1)
       vNat == armRepeatElement pat wBits E && armIsRotatedRunOfOnesAux pat E E
 
-/-- Materialize 64-bit constant `c` into `x_d` via `MOVZ`, `MOVN`, 1-insn logical `ORR`,
-2-insn `MOVZ+MOVK` / `MOVN+MOVK`, or literal-pool `LDR` fallback (`3..4` non-trivial chunks). -/
+/-- `ORR x_d, xzr, #c` (`Instr`, for valid 64-bit ARMv8-A logical bitmask `c`). -/
+abbrev armOrrImm64I (d : XReg) (c : BitVec 64) : Instr :=
+  armIselInsI (.ORR_i (.low (.reg d) .W64) (xzr .W64) (.int64 (Int64.ofBitVec c)))
+
+/-- Replace the 16-bit lane at `sh` in `c` with `repl`. -/
+def armSetChunk16 (c : BitVec 64) (sh : MovShift .W64) (repl : Nat) : BitVec 64 :=
+  (c &&& ~~~(0xFFFF#64 <<< sh.toNat)) ||| (BitVec.ofNat 64 repl <<< sh.toNat)
+
+/-- Test whether `ORR x_d, xzr, #base; MOVK x_d, #k, sh` materializes `c` cleanly. -/
+def armTryOrrMovk1? (d : XReg) (c base : BitVec 64) (sh : MovShift .W64) :
+    Option (List Instr) :=
+  let k := (c.toNat >>> sh.toNat) &&& 0xFFFF
+  if armIsValidLogicalImm .W64 base &&
+      (((base &&& ~~~(0xFFFF#64 <<< sh.toNat)) ||| (BitVec.ofNat 64 k <<< sh.toNat)) == c) then
+    some [armOrrImm64I d base, armMovkI d k sh]
+  else none
+
+/-- Find a 2-instruction `ORR_i + MOVK` sequence for `c` (complete across `E ∈ {2..64}`).
+Pre-filters by opposite-lane equality (`E ≤ 32`) and presence of a `0`/`0xFFFF` lane (`E = 64`)
+so non-bitmask 4-chunk constants reject in `O(1)` without calling `armIsValidLogicalImm`. -/
+def armMovImmOrrMovk1? (d : XReg) (c : BitVec 64) : Option (List Instr) :=
+  let n := c.toNat
+  let c0 := n &&& 0xFFFF
+  let c1 := (n >>> 16) &&& 0xFFFF
+  let c2 := (n >>> 32) &&& 0xFFFF
+  let c3 := (n >>> 48) &&& 0xFFFF
+  let hasZOrF (a b e : Nat) : Bool :=
+    a == 0 || a == 0xFFFF || b == 0 || b == 0xFFFF || e == 0 || e == 0xFFFF
+  let tryLane (sh : MovShift .W64) (opp : Nat) (pairEq zf : Bool) : Option (List Instr) :=
+    (if pairEq then armTryOrrMovk1? d c (armSetChunk16 c sh opp) sh else none) <|>
+    (if zf then
+      armTryOrrMovk1? d c (armSetChunk16 c sh 0) sh <|>
+      armTryOrrMovk1? d c (armSetChunk16 c sh 0xFFFF) sh
+     else none)
+  tryLane .LSL0 c2 (c1 == c3) (hasZOrF c1 c2 c3) <|>
+  tryLane .LSL16 c3 (c0 == c2) (hasZOrF c0 c2 c3) <|>
+  tryLane .LSL32 c0 (c1 == c3) (hasZOrF c0 c1 c3) <|>
+  tryLane .LSL48 c1 (c0 == c2) (hasZOrF c0 c1 c2)
+
+/-- 3-chunk 64-bit constant materialization (`MOVZ+MOVK+MOVK` or `MOVN+MOVK+MOVK`),
+avoiding literal-pool `LDR` when `c` or `~~~c` has 3 non-zero 16-bit chunks. -/
+def armMovImm3Chunk? (d : XReg) (c : BitVec 64) : Option (List Instr) :=
+  match armNonZeroChunks c with
+  | [(k1, sh1), (k2, sh2), (k3, sh3)] =>
+    some [armMovzI d k1 sh1, armMovkI d k2 sh2, armMovkI d k3 sh3]
+  | _ => match armNonZeroChunks (~~~c) with
+    | [(k1, sh1), (k2, sh2), (k3, sh3)] =>
+      some [armMovnI d k1 sh1, armMovkI d (k2 ^^^ 0xFFFF) sh2, armMovkI d (k3 ^^^ 0xFFFF) sh3]
+    | _ => none
+
+/-- Test whether `ORR x_d, xzr, #base; MOVK #k1, sh1; MOVK #k2, sh2` materializes `c`. -/
+def armTryOrrMovk2? (d : XReg) (c base : BitVec 64) (sh1 sh2 : MovShift .W64) :
+    Option (List Instr) :=
+  let k1 := (c.toNat >>> sh1.toNat) &&& 0xFFFF
+  let k2 := (c.toNat >>> sh2.toNat) &&& 0xFFFF
+  let r1 := (base &&& ~~~(0xFFFF#64 <<< sh1.toNat)) ||| (BitVec.ofNat 64 k1 <<< sh1.toNat)
+  let r2 := (r1 &&& ~~~(0xFFFF#64 <<< sh2.toNat)) ||| (BitVec.ofNat 64 k2 <<< sh2.toNat)
+  if armIsValidLogicalImm .W64 base && (r2 == c) then
+    some [armOrrImm64I d base, armMovkI d k1 sh1, armMovkI d k2 sh2]
+  else none
+
+/-- Find a 3-instruction `ORR_i + 2×MOVK` sequence for `c` when two 16-bit chunks share a
+valid repeating 16-bit logical bitmask pattern `p` (e.g., `0x3ff199999999999a`). -/
+def armMovImmOrrMovk2? (d : XReg) (c : BitVec 64) : Option (List Instr) :=
+  let n := c.toNat
+  let c0 := n &&& 0xFFFF
+  let c1 := (n >>> 16) &&& 0xFFFF
+  let c2 := (n >>> 32) &&& 0xFFFF
+  let c3 := (n >>> 48) &&& 0xFFFF
+  let rep16 (p : Nat) : BitVec 64 := BitVec.ofNat 64 (p * 0x0001000100010001)
+  (if c1 == c2 then armTryOrrMovk2? d c (rep16 c1) .LSL0 .LSL48 else none) <|>
+  (if c0 == c1 then armTryOrrMovk2? d c (rep16 c0) .LSL32 .LSL48 else none) <|>
+  (if c2 == c3 then armTryOrrMovk2? d c (rep16 c2) .LSL0 .LSL16 else none) <|>
+  (if c0 == c2 then armTryOrrMovk2? d c (rep16 c0) .LSL16 .LSL48 else none) <|>
+  (if c0 == c3 then armTryOrrMovk2? d c (rep16 c0) .LSL16 .LSL32 else none) <|>
+  (if c1 == c3 then armTryOrrMovk2? d c (rep16 c1) .LSL0 .LSL32 else none)
+
+/-- Unconditional 4-instruction `MOVZ + 3×MOVK` 64-bit constant materialization (zero pools). -/
+def armMovImm4I (d : XReg) (c : BitVec 64) : List Instr :=
+  let n := c.toNat
+  [armMovzI d (n &&& 0xFFFF) .LSL0,
+   armMovkI d ((n >>> 16) &&& 0xFFFF) .LSL16,
+   armMovkI d ((n >>> 32) &&& 0xFFFF) .LSL32,
+   armMovkI d ((n >>> 48) &&& 0xFFFF) .LSL48]
+
+/-- Materialize 64-bit constant `c` into `x_d` strictly inline (`1..4` pure ALU instructions,
+zero literal-pool `LDR`, keeping every emitted function relocatable by `BlockLayout`):
+1 insn: `MOVZ`/`MOVN` (0, -1, 1-chunk), or `ORR_i` (bitmask);
+2 insns: `MOVZ+MOVK`, `MOVN+MOVK`, or `ORR_i+MOVK` (bitmask ± 1 chunk);
+3 insns: `MOVZ+2×MOVK`, `MOVN+2×MOVK`, or `ORR_i+2×MOVK` (repeating-chunk bitmask ± 2 chunks);
+4 insns: `MOVZ+3×MOVK`. -/
 def armMovImmI (d : XReg) (c : BitVec 64) : List Instr :=
+  if c == 0#64 then [armMovzI d 0 .LSL0]
+  else if c == ~~~0#64 then [armMovnI d 0 .LSL0]
+  else match armNonZeroChunks c with
+    | [(k, sh)] => [armMovzI d k sh]
+    | _ => match armNonZeroChunks (~~~c) with
+      | [(k, sh)] => [armMovnI d k sh]
+      | _ =>
+        if armIsValidLogicalImm .W64 c then
+          [armOrrImm64I d c]
+        else match armNonZeroChunks c with
+          | [(k1, sh1), (k2, sh2)] => [armMovzI d k1 sh1, armMovkI d k2 sh2]
+          | _ => match armNonZeroChunks (~~~c) with
+            | [(k1, sh1), (k2, sh2)] =>
+              [armMovnI d k1 sh1, armMovkI d (k2 ^^^ 0xFFFF) sh2]
+            | _ => match armMovImmOrrMovk1? d c with
+              | some is => is
+              | none => match armMovImm3Chunk? d c with
+                | some is => is
+                | none => match armMovImmOrrMovk2? d c with
+                  | some is => is
+                  | none => armMovImm4I d c
+
+/-- Extended 64-bit constant materialization (`armMovImmI` + 3-chunk `MOVZ/MOVN+MOVK+MOVK`),
+falling back to literal-pool `LDR` only for 4-chunk non-bitmask constants. -/
+def armMovImm3I (d : XReg) (c : BitVec 64) : List Instr :=
   if c == 0#64 then [armMovzI d 0 .LSL0]
   else if c == ~~~0#64 then [armMovnI d 0 .LSL0]
   else match armNonZeroChunks c with
@@ -179,9 +293,13 @@ def armMovImmI (d : XReg) (c : BitVec 64) : List Instr :=
             (.ORR_i (.low (.reg d) .W64) (xzr .W64) (.int64 (Int64.ofBitVec c)))]
         else match armNonZeroChunks c with
           | [(k1, sh1), (k2, sh2)] => [armMovzI d k1 sh1, armMovkI d k2 sh2]
+          | [(k1, sh1), (k2, sh2), (k3, sh3)] =>
+            [armMovzI d k1 sh1, armMovkI d k2 sh2, armMovkI d k3 sh3]
           | _ => match armNonZeroChunks (~~~c) with
             | [(k1, sh1), (k2, sh2)] =>
               [armMovnI d k1 sh1, armMovkI d (k2 ^^^ 0xFFFF) sh2]
+            | [(k1, sh1), (k2, sh2), (k3, sh3)] =>
+              [armMovnI d k1 sh1, armMovkI d (k2 ^^^ 0xFFFF) sh2, armMovkI d (k3 ^^^ 0xFFFF) sh3]
             | _ => [armIselLdrPoolBvI d c]
 
 /-- Drop scratch-constant cache entries whose register appears in `gClob`. -/
@@ -307,6 +425,20 @@ def armJcc (c : ArmCond) (l : Sym) : List Directive :=
 def armFitsScaledOff (scale : Nat) (disp : Int64) : Bool :=
   Nat.ble disp.toBitVec.toNat (4095 * scale) && (disp.toBitVec.toNat % scale == 0)
 
+/-- True iff `disp` fits as a 9-bit signed unscaled offset (`[-256, 255]`) for `LDUR`/`STUR`. -/
+def armFitsUnscaledOff (disp : Int64) : Bool :=
+  decide (-256 ≤ disp.toInt ∧ disp.toInt ≤ 255)
+
+/-- Return an `UnscaledAddrExpr` when `addr` is an unindexed immediate offset that does not fit
+a scaled unsigned offset at `scale` but fits `LDUR`/`STUR` (`[-256, 255]`). -/
+def armUnscaledAddr? (scale : Nat) (addr : AddrExpr) : Option UnscaledAddrExpr :=
+  match addr.off with
+  | .imm { imm := .int64 disp, index := none } =>
+    if !armFitsScaledOff scale disp && armFitsUnscaledOff disp then
+      some { base := addr.base, imm := .int64 disp }
+    else none
+  | _ => none
+
 /-- True iff `[rb, ri, sc, disp]` lowers via `armSetupAddrIns` using at most `.X16`. -/
 def armAddrIdxValid (scale : Nat) (sc : AddrScale) (disp : Int64) : Bool :=
   (disp != 0 && armFitsScaledOff scale disp) ||
@@ -351,7 +483,8 @@ def armSetupAddrScr2 (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg))
     (c, atReg .X16, scr', none)
   | .baseDisp (.reg rb) disp =>
     if disp == 0 then ([], atReg rb, scr, sa)
-    else if armFitsScaledOff scale disp then ([], armAtDisp rb disp, scr, sa)
+    else if armFitsScaledOff scale disp || armFitsUnscaledOff disp then
+      ([], armAtDisp rb disp, scr, sa)
     else
       let (c, scr') := armMovImmScr scr .X16 disp.toBitVec
       (c, armAtIdx rb .X16, scr', none)
@@ -405,22 +538,48 @@ def armMemScale : Ty → Option Nat
   | .bits 64 => some 8
   | _ => none
 
-/-- Single load `Instr` from effective address `addr` into `x_d`/`w_d`. -/
+/-- Single load `Instr` from effective address `addr` into `x_d`/`w_d` (selecting `LDUR*` for
+unscaled signed offsets in `[-256, 255]`). -/
 def armLoadDirI (t : Ty) (d : XReg) (addr : AddrExpr) : Option Instr :=
   match t with
-  | .bool | .bits 8 => some (armIselInsI (.LDRB (zr d .W32) addr))
-  | .bits 16 => some (armIselInsI (.LDRH (zr d .W32) addr))
-  | .bits 32 => some (armIselInsI (w := .W32) (.LDR (zr d .W32) (.addr addr)))
-  | .bits 64 => some (armIselInsI (w := .W64) (.LDR (zr d .W64) (.addr addr)))
+  | .bool | .bits 8 =>
+    match armUnscaledAddr? 1 addr with
+    | some u => some (armIselInsI (.LDURB (zr d .W32) u))
+    | none => some (armIselInsI (.LDRB (zr d .W32) addr))
+  | .bits 16 =>
+    match armUnscaledAddr? 2 addr with
+    | some u => some (armIselInsI (.LDURH (zr d .W32) u))
+    | none => some (armIselInsI (.LDRH (zr d .W32) addr))
+  | .bits 32 =>
+    match armUnscaledAddr? 4 addr with
+    | some u => some (armIselInsI (w := .W32) (.LDUR (zr d .W32) u))
+    | none => some (armIselInsI (w := .W32) (.LDR (zr d .W32) (.addr addr)))
+  | .bits 64 =>
+    match armUnscaledAddr? 8 addr with
+    | some u => some (armIselInsI (w := .W64) (.LDUR (zr d .W64) u))
+    | none => some (armIselInsI (w := .W64) (.LDR (zr d .W64) (.addr addr)))
   | _ => none
 
-/-- Single store `Instr` from `x_s`/`w_s` (or `xzr`/`wzr`) to effective address `addr`. -/
+/-- Single store `Instr` from `x_s`/`w_s` (or `xzr`/`wzr`) to effective address `addr` (selecting
+`STUR*` for unscaled signed offsets in `[-256, 255]`). -/
 def armStoreDirI (t : Ty) (s : XRegOrXzr) (addr : AddrExpr) : Option Instr :=
   match t with
-  | .bool | .bits 8 => some (armIselInsI (.STRB (.low s .W32) addr))
-  | .bits 16 => some (armIselInsI (.STRH (.low s .W32) addr))
-  | .bits 32 => some (armIselInsI (w := .W32) (.STR (.low s .W32) addr))
-  | .bits 64 => some (armIselInsI (w := .W64) (.STR (.low s .W64) addr))
+  | .bool | .bits 8 =>
+    match armUnscaledAddr? 1 addr with
+    | some u => some (armIselInsI (.STURB (.low s .W32) u))
+    | none => some (armIselInsI (.STRB (.low s .W32) addr))
+  | .bits 16 =>
+    match armUnscaledAddr? 2 addr with
+    | some u => some (armIselInsI (.STURH (.low s .W32) u))
+    | none => some (armIselInsI (.STRH (.low s .W32) addr))
+  | .bits 32 =>
+    match armUnscaledAddr? 4 addr with
+    | some u => some (armIselInsI (w := .W32) (.STUR (.low s .W32) u))
+    | none => some (armIselInsI (w := .W32) (.STR (.low s .W32) addr))
+  | .bits 64 =>
+    match armUnscaledAddr? 8 addr with
+    | some u => some (armIselInsI (w := .W64) (.STUR (.low s .W64) u))
+    | none => some (armIselInsI (w := .W64) (.STR (.low s .W64) addr))
   | _ => none
 
 /-- Address validity gate for AArch64 scalar loads/stores at byte access size `scale`. -/
@@ -429,12 +588,22 @@ def armAddrValid (scale : Nat) : AddrArg Reg → Bool
   | .baseIdxDisp .. => false
   | _ => true
 
-/-- Single sign-extending load `Instr` (`ldrsb`/`ldrsh`/`ldrsw`) into 64-bit `x_d`. -/
+/-- Single sign-extending load `Instr` (`ldrsb`/`ldrsh`/`ldrsw`, or `ldursb`/`ldursh`/`ldursw`
+for unscaled signed offsets in `[-256, 255]`) into 64-bit `x_d`. -/
 def armLoadSextDirI (m : Nat) (d : XReg) (addr : AddrExpr) : Option Instr :=
   match m with
-  | 8 => some (armIselInsI (w := .W64) (.LDRSB (zr d .W64) addr))
-  | 16 => some (armIselInsI (w := .W64) (.LDRSH (zr d .W64) addr))
-  | 32 => some (armIselInsI (w := .W64) (.LDRSW (zr d .W64) (.addr addr)))
+  | 8 =>
+    match armUnscaledAddr? 1 addr with
+    | some u => some (armIselInsI (w := .W64) (.LDURSB (zr d .W64) u))
+    | none => some (armIselInsI (w := .W64) (.LDRSB (zr d .W64) addr))
+  | 16 =>
+    match armUnscaledAddr? 2 addr with
+    | some u => some (armIselInsI (w := .W64) (.LDURSH (zr d .W64) u))
+    | none => some (armIselInsI (w := .W64) (.LDRSH (zr d .W64) addr))
+  | 32 =>
+    match armUnscaledAddr? 4 addr with
+    | some u => some (armIselInsI (w := .W64) (.LDURSW (zr d .W64) u))
+    | none => some (armIselInsI (w := .W64) (.LDRSW (zr d .W64) (.addr addr)))
   | _ => none
 
 /-- Shared tail builder for `armLoadSextIns` and `armLoadSextZextIdxIns`. -/
@@ -885,7 +1054,17 @@ def armPow2Shift? {n : Nat} (c : BitVec n) : Option Nat :=
 def armPow2Plus1Shift? {n : Nat} (c : BitVec n) : Option Nat :=
   (List.range n).tail.find? fun k => c == (1#n <<< k) + 1#n
 
-/-- Scratch-aware `armMulRegImmIns` avoiding `MADD` for `0`, `1`, `-1`, `2^k`, and `2^k + 1`. -/
+/-- Shift-add pair `(kAdd, kShl)` for `c ∈ {6, 10, 12}` (`c == ((1 <<< kAdd) + 1) <<< kShl`),
+lowering `r * c` to `add d, r, r, lsl #kAdd; lsl d, d, #kShl` with zero scratch clobber. -/
+def armMulShiftAdd? {n : Nat} (c : BitVec n) : Option (Nat × Nat) :=
+  if n < 4 then none
+  else if c == 6#n then some (1, 1)
+  else if c == 10#n then some (2, 1)
+  else if c == 12#n then some (1, 2)
+  else none
+
+/-- Scratch-aware `armMulRegImmIns` avoiding `MADD` for `0`, `1`, `-1`, `2^k`, `2^k + 1`,
+and shift-add constants `6`, `10`, `12`. -/
 def armMulRegImmScrIns (scr : List (Reg × BitVec 64)) {n : Nat} (w : RegWidth) (d r : XReg)
     (imm : BitVec n) : List Instr × List (Reg × BitVec 64) :=
   if imm == 0#n then (armMovImmI d 0#64, scr)
@@ -899,9 +1078,15 @@ def armMulRegImmScrIns (scr : List (Reg × BitVec 64)) {n : Nat} (w : RegWidth) 
       | some k =>
         ([armIselInsI (.ADD_s (zr d w) (zr r w)
             { reg := zr r w, amount := Int64.ofNat k, shift := .LSL })], scr)
-      | none =>
-        let (ci, scr') := armMovImmScr scr .X17 (imm.setWidth 64)
-        (ci ++ [armBinDirI .mul w d r .X17], scr')
+      | none => match armMulShiftAdd? imm with
+        | some (kAdd, kShl) =>
+          ([armIselInsI (.ADD_s (zr d w) (zr r w)
+              { reg := zr r w, amount := Int64.ofNat kAdd, shift := .LSL }),
+            armIselInsI (.UBFM (zr d w) (zr d w)
+              ((w.bits - kShl) % w.bits) (w.bits - 1 - kShl))], scr)
+        | none =>
+          let (ci, scr') := armMovImmScr scr .X17 (imm.setWidth 64)
+          (ci ++ [armBinDirI .mul w d r .X17], scr')
 
 def armMulRegImmIns {n : Nat} (w : RegWidth) (d r : XReg) (imm : BitVec n) : List Instr :=
   (armMulRegImmScrIns [] w d r imm).1
@@ -1673,7 +1858,8 @@ def armPreferRegImm : {sig rs : List Ty} → OpCode sig rs → Nat → BitVec 64
     cw != 0#n && cw != 1#n && cw != ~~~0#n
   | _, _, .mul (.bits _), n, c64 =>
     let cw : BitVec n := c64.setWidth n
-    cw != 0#n && cw != ~~~0#n && (armPow2Shift? cw).isNone && (armPow2Plus1Shift? cw).isNone
+    cw != 0#n && cw != ~~~0#n && (armPow2Shift? cw).isNone && (armPow2Plus1Shift? cw).isNone &&
+      (armMulShiftAdd? cw).isNone
   | _, _, _, _, _ => false
 
 /-- Prefer live GPR over materializing non-zero immediate in `.X17` for stores (`OPT-7c`). -/

@@ -9,8 +9,6 @@ public import LeanQbe.T.Examples.GrindCheckers.CommRing.MonProofs
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.PolyLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `GrindCheckers.CommRing.IntCombineProofs`: Profile B Copy / Scan / Combine WP Proofs
@@ -26,7 +24,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Targeted Workspace Splitters & Algebraic Helpers -/

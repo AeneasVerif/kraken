@@ -282,13 +282,42 @@ def finalizeKissatCrossOracle (outDir : System.FilePath)
     s!"CrossOracle: packed {interleaved.size} entries into {shardFiles.length} shards -> {inlDir}"
   return true
 
+/-- Strip `--seg <csv>` / `--seg=<csv>` flags and optionally restrict `segs` to matching names. -/
+def filterKissatSegs (args : List String) (segs : List SegInput) : List SegInput × List String :=
+  let rec go (sel : List String) (kept : List String) : List String → List String × List String
+    | [] => (sel, kept.reverse)
+    | "--seg" :: v :: rest =>
+      let parts := (v.splitOn ",").filter (!·.isEmpty)
+      go (sel ++ parts) kept rest
+    | a :: rest =>
+      if a.startsWith "--seg=" then
+        let v := (a.drop 6).toString
+        let parts := (v.splitOn ",").filter (!·.isEmpty)
+        go (sel ++ parts) kept rest
+      else
+        go sel (a :: kept) rest
+  let (sel, restArgs) := go [] [] args
+  let segs' := if sel.isEmpty then segs else segs.filter fun s => sel.contains s.name
+  (segs', restArgs)
+
+/-- Finalize interleaved `CrossOracleS00..S<NN>.lean` shards in `computeSegPlans` fn order. -/
+def finalizeKissatCrossFromSegs (outDir : System.FilePath) (policy : InlinePolicy)
+    (segs : List SegInput) (baseNs : String := "LeanQbe.T.Examples.Kissat.Build") : IO Unit := do
+  let (_, infos) := computeSegPlans policy segs
+  let fnOrder := (infos.flatMap (·.inlinedFlats)).map (·.name)
+  let ok ← finalizeKissatCrossOracle outDir baseNs fnOrder
+  if !ok then
+    throw (IO.userError s!"kissat-finalize: missing cross_x64.tsv or cross_arm64.tsv in {outDir}")
+
 /-- Parallelized Kissat per-ISA oracle + `CrossPlan` generator (replacing sequential
 `runKissatOracle` with `Task.spawn` + `CrossOracleS00..S<NN>` synthesis). -/
 def runKissatOracleWithCross (cfg : ArchOracleCfg) (args : List String)
     (policy : InlinePolicy) (segs : List SegInput)
     (crossMinM4Size : Nat := 180) : IO Unit := do
+  let (segs, args) := filterKissatSegs args segs
   let nonFlagArgs := args.filter fun a => !a.startsWith "--"
   let freshCross := args.contains "--fresh-cross"
+  let noFinalize := args.contains "--no-finalize"
   let outDir : System.FilePath := nonFlagArgs.headD ".lake/kissat-oracle"
   let baseNs := "LeanQbe.T.Examples.Kissat.Build"
   let archShort := if cfg.archTag == "x64" then "x64" else "arm"
@@ -336,14 +365,15 @@ def runKissatOracleWithCross (cfg : ArchOracleCfg) (args : List String)
     allMetrics := allMetrics ++ rows
   writeCrossTsv (outDir / s!"cross_{cfg.archTag}.tsv") crossRows.toList
   writeIfChanged (outDir / s!"profile_{cfg.archTag}.json") (formatProfileJson allMetrics)
-  let fnOrder := allFlats.map (·.name)
-  let finalized ← finalizeKissatCrossOracle outDir baseNs fnOrder
-  if !finalized then
-    -- Single-arch invocation: pack this arch's `CrossOracle` entries directly so `Oracle/<Arch>`
-    -- has zero unresolved placeholders.
-    let singleEntries := crossRows.toList.map fun (_, nm, ns) => (archShort, nm, ns)
-    let (_, resolved) := packCrossOracleShards singleEntries
-    resolveStagedOracleDir archDir archShort baseNs resolved
+  if !noFinalize then
+    let fnOrder := allFlats.map (·.name)
+    let finalized ← finalizeKissatCrossOracle outDir baseNs fnOrder
+    if !finalized then
+      -- Single-arch invocation: pack this arch's `CrossOracle` entries directly so `Oracle/<Arch>`
+      -- has zero unresolved placeholders.
+      let singleEntries := crossRows.toList.map fun (_, nm, ns) => (archShort, nm, ns)
+      let (_, resolved) := packCrossOracleShards singleEntries
+      resolveStagedOracleDir archDir archShort baseNs resolved
   IO.println <|
     s!"KissatOracle{cfg.archTitle}: wrote {infos.length} oracle files " ++
     s!"({allMetrics.length} fns, {crossRows.size} crossData) -> {outDir}"
@@ -351,21 +381,11 @@ def runKissatOracleWithCross (cfg : ArchOracleCfg) (args : List String)
 /-! ## 3. Additional Dual-Arch Solver & Runtime Oracle Drivers (`P0-07`) -/
 
 /-- Generate `Cec/Build/Oracle/<ArchDir>/FrontDoor.lean` (`20` fns, `maxBound = 4096`). -/
-def runCecFrontDoorOracle (cfg : ArchOracleCfg) (args : List String)
-    (cecCoreFns cecFdFns : List Fn)
-    (cecCoreExt : List (SigEntry × Nat)) (cecCoreHints : List cfg.isa.Hints) : IO Unit := do
-  let buildDir := args.headD "LeanQbe/T/Examples/Cec/Build"
+def runCecFrontDoorOracle (cfg : ArchOracleCfg) (buildDir : String)
+    (cecFdFns : List Fn) (chkPair : SigEntry × Nat) : IO Unit := do
   let outDir := s!"{buildDir}/Oracle/{cfg.archDir}"
   IO.FS.createDirAll outDir
-  let coreBounds ← match compileModule cfg.isa cfg.lt cfg.isa.frame.raBytes
-      cecCoreExt [] 0 cecCoreFns cecCoreHints with
-    | .ok (_, bs) => pure bs
-    | .error e => throw (IO.userError s!"cecCore compileModule failed: {e}")
-  let some chkFn := cecCoreFns.find? (·.name == "cec_check_bytes")
-    | throw (IO.userError "cec_check_bytes not found in cecCoreModule")
-  let some (_, chkBnd) := coreBounds.find? (·.1 == "cec_check_bytes")
-    | throw (IO.userError "cec_check_bytes bound not found")
-  let ext0 := [(chkFn.sig, chkBnd)]
+  let ext0 := [chkPair]
   let modNs := s!"LeanQbe.T.Examples.Cec.Build.Oracle.{cfg.archDir}.FrontDoor"
   let preFns ← match preEvalOracleFlats cfg.isa cfg.lt (fun _ => false) 0
       (cecFdFns.map toTFlatFn) with
@@ -393,26 +413,13 @@ private def fmtExtDefNamed (defName : String) (doc : String)
   s!"/-- {doc} -/\n@[expose] def {defName} : List (SigEntry × Nat) :=\n  [" ++
     String.intercalate ",\n   " items ++ "]\n"
 
-/-- Generate `Vibesat/Link/<ArchDir>/Oracle.lean` (`23` tail fns + `vgHelperExt` + `vgPhase3Ext`)
-with zero `FEmitData` / `CrossOracle` dependency. -/
-def runVibesatOracle (cfg : ArchOracleCfg) (args : List String)
-    (policy : InlinePolicy) (kissatSegs : List SegInput)
-    (hostGuestExt : List (SigEntry × Nat)) (tailFns : List Fn) : IO Unit := do
-  let defaultOut := s!"LeanQbe/T/Examples/Vibesat/Link/{cfg.archDir}/Oracle.lean"
-  let outFile : System.FilePath := args.headD defaultOut
+/-- Generate `Vibesat/Link/<ArchDir>/Oracle.lean` (`25` tail fns + `vgHelperExt` + `vgPhase3Ext`)
+from precomputed `kissatLeafExt` with zero `FEmitData` / `CrossOracle` dependency. -/
+def runVibesatOracle (cfg : ArchOracleCfg) (outFile : System.FilePath)
+    (kissatLeafExt hostGuestExt : List (SigEntry × Nat)) (tailFns : List Fn) : IO Unit := do
   if let some parent := outFile.parent then
     IO.FS.createDirAll parent
-  let (_, infos) := computeSegPlans policy kissatSegs
-  let leafFlats := (infos.dropLast).flatMap (·.inlinedFlats)
-  let leafPre ← match preEvalOracleFlats cfg.isa cfg.lt (fun _ => false) 0 leafFlats with
-    | .ok xs => pure xs
-    | .error e => throw (IO.userError e)
-  let mut kissatExt : List (SigEntry × Nat) := []
-  for pf in leafPre do
-    match checkAndBoundExt cfg.isa cfg.isa.frame.raBytes [] 0 kissatExt pf.hints pf.ext with
-    | some b => kissatExt := (pf.sig, b) :: kissatExt
-    | none => throw (IO.userError s!"Vibesat Kissat-leaf bound check failed: {pf.name}")
-  let ext0 := hostGuestExt ++ kissatExt
+  let ext0 := hostGuestExt ++ kissatLeafExt
   let modNs := s!"LeanQbe.T.Examples.Vibesat.Link.{cfg.archDir}.Oracle"
   let preFns ← match preEvalOracleFlats cfg.isa cfg.lt (fun _ => false) 0
       (tailFns.map toTFlatFn) with
@@ -436,10 +443,8 @@ def runVibesatOracle (cfg : ArchOracleCfg) (args : List String)
   IO.println s!"{cfg.archTag} Vibesat Oracle: {rows.length} fns, maxBound={maxB} -> {outFile}"
 
 /-- Generate `LeanQbe/T/<ArchDir>/LcnfC0FullCert<ArchTitle>Oracle.lean` (`80` fns + `allExt`). -/
-def runLcnfC0Oracle (cfg : ArchOracleCfg) (args : List String)
+def runLcnfC0Oracle (cfg : ArchOracleCfg) (outFile : System.FilePath)
     (rtC0Fns : List Fn) (exits : List Sym := ["lcnf_panic"]) (nX : Nat := 64) : IO Unit := do
-  let defaultOut := s!"LeanQbe/T/{cfg.archDir}/LcnfC0FullCert{cfg.archTitle}Oracle.lean"
-  let outFile : System.FilePath := args.headD defaultOut
   if let some parent := outFile.parent then
     IO.FS.createDirAll parent
   let modNs := s!"LeanQbe.T.{cfg.archDir}.LcnfC0FullCert{cfg.archTitle}Oracle"

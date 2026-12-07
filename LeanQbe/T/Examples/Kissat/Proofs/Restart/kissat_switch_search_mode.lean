@@ -27,6 +27,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_switch_search_mode` (`Proofs.Restart.kissat_switch_search_mode`)
@@ -50,6 +51,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Restart
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem u32_setWidth64_toNat (x : BitVec 32) : (BitVec.setWidth 64 x).toNat = x.toNat := by
   grind

@@ -343,7 +343,468 @@ private theorem rewriteDupFlat_both {rs : List Ty} :
                 ((ihs (acts', pbs') hbs).2)
             | dup | drop => exact (ihs (acts', pbs') hbs).2⟩
 
-/-! ## 3. Public `tailDupFlat` Equivalence Theorems -/
+/-! ## 3. `validateSpecPlanFlat` Equivalence -/
+
+private theorem tupFreshWith_unitArg_eq :
+    (ts : List Ty) → (xs : Tup K ts) → (n : Nat) →
+    tupFreshWith (W := Arg UnitV) (fun _ _ => .var ()) ts xs n = toArgTup (Tup.units ts)
+  | [], (), _ => rfl
+  | _ :: ts, (_, xs), n => by
+    dsimp only [tupFreshWith, Tup.units, toArgTup]
+    rw [tupFreshWith_unitArg_eq ts xs (n + 1)]
+
+private theorem listAll_vals_eq {ty : Ty} (f₁ f₂ : Val ty → Bool) :
+    (vs : List (Val ty)) → (∀ v, f₁ v = f₂ v) → vs.all f₁ = vs.all f₂
+  | [], _ => rfl
+  | v :: vs, hf => by dsimp only [List.all]; rw [hf v, listAll_vals_eq f₁ f₂ vs hf]
+
+private theorem validateSpecPlanFlat_both {rs : List Ty} :
+    (∀ (tf : TFlat rs) {Γ Δ vs ls inVD} {_outVD : Nat} {inLD} {_outLD : Nat} {inVE inLE}
+      (plan : SpecPlan),
+      CtxTypes Γ vs → CtxTypes Δ ls → TrieCtxMatch inVD inVE vs →
+      (CtxTypes Δ ls ∧ TrieCtxMatch inLD inLE ls) → tf.wfCheck Γ Δ = true →
+      validateSpecPlanFlat plan inVD inVE inLD inLE tf =
+        validateSpecPlan plan (denote (Arg UnitV) SpecValidL tf vs ls)) ∧
+    (∀ {sig : List (List Ty)} (tb : TBlocks rs sig)
+      {Γ Δ vs ls inVD} {_outVD : Nat} {inLD} {_outLD : Nat} {inVE inLE}
+      (sp : List BlockSpecAct × SpecPlanB),
+      CtxTypes Γ vs → CtxTypes Δ ls → TrieCtxMatch inVD inVE vs →
+      (CtxTypes Δ ls ∧ TrieCtxMatch inLD inLE ls) → tb.wfCheck Γ Δ = true →
+      validateSpecBlocksFlat sp.1 sp.2 inVD inVE inLD inLE tb =
+        validateSpecBlocks sp.1 sp.2 (denoteB (Arg UnitV) SpecValidL tb vs ls)) := by
+  refine relSim_mutual
+    (LR := fun Δ inLD inLE ls => CtxTypes Δ ls ∧ TrieCtxMatch inLD inLE ls) ⟨
+    fun plan op k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨ha, hk⟩ := wf_let hwf
+      dsimp only [denote]
+      rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV op.args ha]; dsimp only
+      cases plan with
+      | node1 pk =>
+        rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def]; dsimp only
+        cases hev : evalSpecLet? op.code (flattenArgs (resolveEnvArgs _ _ op.args)) with
+        | none =>
+          dsimp only
+          exact ih (outVD' := 0) (outLD' := 0) pk (ctxTypes_pushTup_rev _ hΓ)
+            (trieCtxMatch_insertTupEnv hmV _) hlr hk
+        | some out =>
+          dsimp only
+          exact ih (outVD' := 0) (outLD' := 0) pk (ctxTypes_pushTup_rev out hΓ)
+            (trieCtxMatch_insertTupEnv hmV out) hlr hk
+      | leaf | node2 _ _ | group _ _ _ => rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def],
+    fun plan t a k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨ha, hk⟩ := wf_load hwf
+      dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]; dsimp only
+      cases plan with
+      | node1 pk =>
+        rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def]; dsimp only
+        exact ih (outVD' := 0) (outLD' := 0) pk (.cons hΓ) (hmV.cons t (Arg.var ())) hlr hk
+      | leaf | node2 _ _ | group _ _ _ => rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def],
+    fun plan v a k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨hv, ha, hk⟩ := wf_store hwf
+      dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hmV v hv,
+        denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]; dsimp only
+      cases plan with
+      | node1 pk =>
+        rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def]; dsimp only
+        exact ih (outVD' := 0) (outLD' := 0) pk hΓ hmV hlr hk
+      | leaf | node2 _ _ | group _ _ _ => rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def],
+    fun plan f bs args k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨ha, hk⟩ := wf_call hwf
+      dsimp only [denote]
+      rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]; dsimp only
+      cases plan with
+      | node1 pk =>
+        rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def]; dsimp only
+        exact ih (outVD' := 0) (outLD' := 0) pk (ctxTypes_pushTup_rev _ hΓ)
+          (trieCtxMatch_insertTupEnv hmV _) hlr hk
+      | leaf | node2 _ _ | group _ _ _ => rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def],
+    fun plan c t e hΓ _ hmV _ hwf iht ihe => by
+      obtain ⟨hc, ht, he⟩ := wf_jnz hwf
+      dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hmV c hc]; dsimp only
+      cases plan with
+      | node2 pt pe =>
+        rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def]; dsimp only
+        cases flattenArg (resolveEnvArg _ _ c) with
+        | imm b => cases b <;> dsimp only <;> first | exact iht pt ht | exact ihe pe he
+        | var _ => dsimp only; rw [iht pt ht, ihe pe he]
+      | leaf | node1 _ | group _ _ _ => rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def],
+    fun plan j args hΓ _ hmV hlr hwf => by
+      obtain ⟨hj, ha⟩ := wf_jump hwf
+      obtain ⟨_, hlk, hres⟩ := lookupL_eq_some_resolveLabel hlr.1 hlr.2 hj
+      dsimp only [denote]
+      rw [hlk, denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]; dsimp only
+      cases plan with
+      | leaf => rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def]; dsimp only; rw [hres]
+      | node1 _ | node2 _ _ | group _ _ _ =>
+        rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def],
+    fun plan vs' hΓ _ _ _ hwf => by
+      obtain ⟨_, hargs⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf)
+      dsimp only [denote]; rw [hargs]; dsimp only
+      cases plan <;> rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def],
+    fun plan f args hΓ _ _ _ hwf => by
+      obtain ⟨_, hargs⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf)
+      dsimp only [denote]; rw [hargs]; dsimp only
+      cases plan <;> rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def],
+    fun plan _ _ _ _ _ => by
+      dsimp only [denote]; cases plan <;> rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def],
+    @fun sig _ Δ _ _ inVD outVD inLD outLD inVE inLE plan bodies k _ hΔ _ hlr hwf ihB ihK => by
+      obtain ⟨hb, hk⟩ := wf_group hwf
+      dsimp only [denote]
+      cases plan with
+      | group acts pbs pk =>
+        rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def]; dsimp only
+        let ls := buildSpecLabels acts sig (Tup.units (specGroupSig acts sig))
+        have hlr' : CtxTypes (pushTypes sig Δ) (pushTup ls _) ∧
+            TrieCtxMatch (inLD + sig.length) (insertTupEnv inLD inLE ls) (pushTup ls _) :=
+          ⟨ctxTypes_pushTup_rev ls hlr.1, trieCtxMatch_insertTupEnv hlr.2 ls⟩
+        rw [ihB (outLD' := outLD) (acts, pbs) hlr'.1 hlr' hb,
+          ihK (outLD' := outLD) pk hlr'.1 hlr' hk]
+      | leaf | node1 _ | node2 _ _ => rw [validateSpecPlanFlat.eq_def, validateSpecPlan.eq_def],
+    fun ⟨acts, pbs⟩ _ _ _ _ _ => by
+      cases pbs <;> cases acts <;>
+        rw [validateSpecBlocksFlat.eq_def, validateSpecBlocks.eq_def] <;> rfl,
+    fun ⟨acts, pbs⟩ b bs hΓ _ hmV hlr hwf ih ihs => by
+      obtain ⟨hb, hbs⟩ := wf_cons hwf
+      cases pbs with
+      | nil =>
+        cases acts <;>
+          (rw [validateSpecBlocksFlat.eq_def, denoteB.eq_def, validateSpecBlocks.eq_def]; rfl)
+      | cons pb pbs' =>
+        cases acts with
+        | nil => rw [validateSpecBlocksFlat.eq_def, denoteB.eq_def, validateSpecBlocks.eq_def]; rfl
+        | cons a acts' =>
+          rw [validateSpecBlocksFlat.eq_def, denoteB.eq_def, validateSpecBlocks.eq_def]; simp only
+          have htl := ihs (acts', pbs') hbs
+          have hkeep := ih (outVD' := 0) (outLD' := 0) pb
+            (ctxTypes_pushTup_rev (toArgTup (Tup.units _)) hΓ)
+            (trieCtxMatch_insertTupEnv hmV _) hlr hb
+          cases a with
+          | keep => dsimp only; rw [hkeep, htl]
+          | spec p ty vals keepOrig =>
+            dsimp only
+            cases specMember? p ty _ with
+            | none => dsimp only; rw [hkeep, htl]
+            | some m =>
+              dsimp only
+              have hv : vals.all (fun v => validateSpecPlanFlat pb _ (insertTupEnv _ _
+                    (specInsertTupMem m (.imm v) (toArgTup (Tup.units (specEraseMem m)))))
+                    _ _ b) =
+                  vals.all (fun v => validateSpecPlan pb (denote (Arg UnitV) SpecValidL b
+                    (pushTup
+                      (specInsertTupMem m (.imm v) (toArgTup (Tup.units (specEraseMem m)))) _)
+                    _)) :=
+                listAll_vals_eq _ _ vals fun v =>
+                  ih (outVD' := 0) (outLD' := 0) pb
+                    (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hb
+              rw [hkeep, hv, htl]⟩
+
+/-! ## 4. `rewriteSpecFlat` Equivalence -/
+
+private theorem toTFlat_emitSpecL {rs ts : List Ty} (l : SpecL KL ts) (args : Tup (Arg K) ts)
+    (ovd old : Nat) :
+    toTFlat (l.emit (rs := rs) args) ovd old = emitSpecLFlat ovd old args l := by
+  cases l with
+  | keep _ => rfl
+  | spec m orig? clones =>
+    dsimp only [SpecL.emit, emitSpecLFlat]
+    cases specGetTupMem m args with
+    | var _ => cases orig? <;> rfl
+    | imm c =>
+      dsimp only
+      cases clones.find? (fun p => p.1 == c) with
+      | some _ => rfl
+      | none => cases orig? <;> rfl
+
+private theorem toTBlocks_specBlocksAppend {rs : List Ty} :
+    {s₁ s₂ : List (List Ty)} →
+    (bs₁ : Blocks K KL rs s₁) → (bs₂ : Blocks K KL rs s₂) → (ovd old : Nat) →
+    toTBlocks (specBlocksAppend bs₁ bs₂) ovd old =
+      specBlocksAppendFlat (toTBlocks bs₁ ovd old) (toTBlocks bs₂ ovd old)
+  | [], _, .nil, _, _, _ => rfl
+  | _ :: _, _, .cons _ bs₁, bs₂, ovd, old => by
+    rw [specBlocksAppend.eq_def]; simp only [toTBlocks, specBlocksAppendFlat]
+    rw [toTBlocks_specBlocksAppend bs₁ bs₂ ovd old]
+
+private theorem toTBlocks_condConsSpecBlock {rs ts : List Ty} (b : Bool)
+    (blk : Unit → Tup K ts → Expr K KL rs) {rest : List (List Ty)} (tl : Blocks K KL rs rest)
+    (ovd old : Nat) :
+    toTBlocks (condConsSpecBlock b blk tl) ovd old =
+      condConsSpecBlockFlat b (fun _ => toTFlat (blk () (Tup.levels ts ovd)) (ovd + ts.length) old)
+        (toTBlocks tl ovd old) := by
+  cases b <;> rfl
+
+private theorem toTBlocks_mapSpecBlocks {rs ts' : List Ty} {ty : Ty} :
+    (vals : List (Val ty)) → (f : Val ty → Tup K ts' → Expr K KL rs) → (ovd old : Nat) →
+    toTBlocks (mapSpecBlocks vals f) ovd old =
+      mapSpecBlocksFlat vals (fun v => toTFlat (f v (Tup.levels ts' ovd)) (ovd + ts'.length) old)
+  | [], _, _, _ => rfl
+  | _ :: vs, f, ovd, old => by
+    dsimp only [mapSpecBlocks, toTBlocks, mapSpecBlocksFlat]
+    rw [toTBlocks_mapSpecBlocks vs f ovd old]
+
+private theorem toTBlocks_mkSpecCurBlocks {rs ts : List Ty} {ty : Ty} (keepOrig : Bool)
+    (vals : List (Val ty))
+    (rwOrig : Tup K ts → Expr K KL rs)
+    (rwVal : (m : Member ty ts) → Val ty → Tup K (specEraseMem m) → Expr K KL rs)
+    (rwOrigF : TFlat rs) (rwValF : (m : Member ty ts) → Val ty → TFlat rs)
+    (ovd old : Nat)
+    (ho : toTFlat (rwOrig (Tup.levels ts ovd)) (ovd + ts.length) old = rwOrigF)
+    (hv : ∀ m v, toTFlat (rwVal m v (Tup.levels (specEraseMem m) ovd))
+        (ovd + (specEraseMem m).length) old = rwValF m v) :
+    (sp : Option (Member ty ts)) →
+    toTBlocks (mkSpecCurBlocks keepOrig vals rwOrig rwVal sp) ovd old =
+      mkSpecCurBlocksFlat keepOrig vals rwOrigF rwValF sp
+  | none => by
+    dsimp only [mkSpecCurBlocks, toTBlocks, mkSpecCurBlocksFlat]
+    exact congrArg (fun x => TBlocks.cons x .nil) ho
+  | some m => by
+    dsimp only [mkSpecCurBlocks, mkSpecCurBlocksFlat]
+    rw [toTBlocks_condConsSpecBlock, ho, toTBlocks_mapSpecBlocks]
+    exact congrArg (condConsSpecBlockFlat (ts := ts) keepOrig (fun _ => rwOrigF)) (by
+      induction vals with
+      | nil => rfl
+      | cons v vs ihv =>
+        dsimp only [mapSpecBlocksFlat]
+        rw [hv m v, ihv])
+
+private theorem toTBlocks_mkSpecHltBlocks {rs : List Ty} :
+    (sig : List (List Ty)) → (ovd old : Nat) →
+    toTBlocks (mkSpecHltBlocks (V := K) (L := KL) (rs := rs) sig) ovd old = mkHltTBlocks sig
+  | [], _, _ => rfl
+  | _ :: sig, ovd, old => by
+    dsimp only [mkSpecHltBlocks, toTBlocks, toTFlat, mkHltTBlocks]
+    rw [toTBlocks_mkSpecHltBlocks sig ovd old]
+
+private theorem rewriteSpecBlocks_nil_eq {rs : List Ty} :
+    (acts : List BlockSpecAct) → {sig : List (List Ty)} →
+    (bs : Blocks (Arg K) (SpecL KL) rs sig) → (ovd old : Nat) →
+    toTBlocks (rewriteSpecBlocks acts .nil bs) ovd old = mkHltTBlocks (specGroupSig acts sig)
+  | _, [], .nil, ovd, old => by
+    rw [rewriteSpecBlocks.eq_def]; exact toTBlocks_mkSpecHltBlocks _ ovd old
+  | [], _ :: _, .cons _ _, ovd, old => by
+    rw [rewriteSpecBlocks.eq_def]; exact toTBlocks_mkSpecHltBlocks _ ovd old
+  | _ :: _, _ :: _, .cons _ _, ovd, old => by
+    rw [rewriteSpecBlocks.eq_def]; exact toTBlocks_mkSpecHltBlocks _ ovd old
+
+private theorem rewriteSpecFlat_both {rs : List Ty} :
+    (∀ (tf : TFlat rs) {Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (plan : SpecPlan),
+      CtxTypes Γ vs → CtxTypes Δ ls → TrieCtxMatch inVD inVE vs →
+      (CtxTypes Δ ls ∧ TrieCtxMatch inLD inLE ls) → tf.wfCheck Γ Δ = true →
+      toTFlat (rewriteSpecExpr plan (denote (Arg K) (SpecL KL) tf vs ls)) outVD outLD =
+        rewriteSpecFlat plan inVD inVE inLD inLE outVD outLD tf) ∧
+    (∀ {sig : List (List Ty)} (tb : TBlocks rs sig)
+      {Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (sp : List BlockSpecAct × SpecPlanB),
+      CtxTypes Γ vs → CtxTypes Δ ls → TrieCtxMatch inVD inVE vs →
+      (CtxTypes Δ ls ∧ TrieCtxMatch inLD inLE ls) → tb.wfCheck Γ Δ = true →
+      toTBlocks (rewriteSpecBlocks sp.1 sp.2 (denoteB (Arg K) (SpecL KL) tb vs ls)) outVD outLD =
+        rewriteSpecBlocksFlat sp.1 sp.2 inVD inVE inLD inLE outVD outLD tb) := by
+  refine relSim_mutual
+    (LR := fun Δ inLD inLE ls => CtxTypes Δ ls ∧ TrieCtxMatch inLD inLE ls) ⟨
+    @fun ts _ Δ _ _ inVD outVD _ outLD inVE _ plan op k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨ha, hk⟩ := wf_let hwf
+      dsimp only [denote]
+      rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV op.args ha]; dsimp only
+      cases plan with
+      | node1 pk =>
+        rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; dsimp only
+        cases evalSpecLet? op.code (flattenArgs (resolveEnvArgs inVD inVE op.args)) with
+        | none =>
+          dsimp only [toTFlat]
+          have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV ts outVD
+          rw [mkFreshVar_eq_toArgTup] at hfresh
+          refine congrArg (TFlat.let_ _)
+            (ih (outVD' := outVD + ts.length) (outLD' := outLD) pk
+              (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
+        | some out =>
+          dsimp only
+          exact ih (outVD' := outVD) (outLD' := outLD) pk
+            (ctxTypes_pushTup_rev out hΓ) (trieCtxMatch_insertTupEnv hmV out) hlr hk
+      | leaf | node2 _ _ | group _ _ _ => rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; rfl,
+    @fun _ Δ _ _ _ outVD _ outLD _ _ plan t a k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨ha, hk⟩ := wf_load hwf
+      dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]; dsimp only
+      cases plan with
+      | node1 pk =>
+        rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; dsimp only [toTFlat]
+        refine congrArg (TFlat.load t _)
+          (ih (outVD' := outVD + 1) (outLD' := outLD) pk (.cons hΓ)
+            (hmV.cons t (Arg.var outVD)) hlr hk)
+      | leaf | node2 _ _ | group _ _ _ => rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; rfl,
+    @fun _ _ Δ _ _ _ outVD _ outLD _ _ plan v a k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨hv, ha, hk⟩ := wf_store hwf
+      dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hmV v hv,
+        denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]; dsimp only
+      cases plan with
+      | node1 pk =>
+        rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; dsimp only [toTFlat]
+        refine congrArg (TFlat.store _ _)
+          (ih (outVD' := outVD) (outLD' := outLD) pk hΓ hmV hlr hk)
+      | leaf | node2 _ _ | group _ _ _ => rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; rfl,
+    @fun _ _ Δ _ _ inVD outVD _ outLD inVE _ plan f bs args k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨ha, hk⟩ := wf_call hwf
+      dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]; dsimp only
+      cases plan with
+      | node1 pk =>
+        rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; dsimp only [toTFlat]
+        have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV bs outVD
+        rw [mkFreshVar_eq_toArgTup] at hfresh
+        refine congrArg (TFlat.call f bs _)
+          (ih (outVD' := outVD + bs.length) (outLD' := outLD) pk
+            (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
+      | leaf | node2 _ _ | group _ _ _ => rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; rfl,
+    fun plan c t e hΓ _ hmV _ hwf iht ihe => by
+      obtain ⟨hc, ht, he⟩ := wf_jnz hwf
+      dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV c hc]; dsimp only
+      cases plan with
+      | node2 pt pe =>
+        rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; dsimp only
+        cases flattenArg (resolveEnvArg _ _ c) with
+        | imm b => cases b <;> dsimp only <;> first | exact iht pt ht | exact ihe pe he
+        | var v => dsimp only [toTFlat]; rw [iht pt ht, ihe pe he]
+      | leaf | node1 _ | group _ _ _ => rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; rfl,
+    fun plan j args hΓ _ hmV hlr hwf => by
+      obtain ⟨hj, ha⟩ := wf_jump hwf
+      obtain ⟨w, hlk, hres⟩ := lookupL_eq_some_resolveLabel hlr.1 hlr.2 hj
+      dsimp only [denote]; rw [hlk, denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]; dsimp only
+      cases plan with
+      | leaf =>
+        rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; dsimp only; rw [hres]; dsimp only
+        exact toTFlat_emitSpecL w _ _ _
+      | node1 _ | node2 _ _ | group _ _ _ =>
+        rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; rfl,
+    fun plan vs' hΓ _ hmV _ hwf => by
+      dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV vs' hwf]; dsimp only
+      cases plan <;> (rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; try rfl) <;>
+        (dsimp only [toTFlat]; rfl),
+    fun plan f args hΓ _ hmV _ hwf => by
+      dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args hwf]; dsimp only
+      cases plan <;> (rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; try rfl) <;>
+        (dsimp only [toTFlat]; rfl),
+    fun plan _ _ _ _ _ => by
+      dsimp only [denote]
+      cases plan <;> rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def] <;> rfl,
+    @fun sig _ Δ _ _ inVD outVD inLD outLD inVE inLE plan bodies k _ hΔ _ hlr hwf ihB ihK => by
+      obtain ⟨hb, hk⟩ := wf_group hwf
+      dsimp only [denote]
+      cases plan with
+      | group acts pbs pk =>
+        rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; dsimp only [toTFlat]
+        let outSig := specGroupSig acts sig
+        let ls := buildSpecLabels acts sig (Tup.levels outSig outLD)
+        have hlr' : CtxTypes (pushTypes sig Δ) (pushTup ls _) ∧
+            TrieCtxMatch (inLD + sig.length) (insertTupEnv inLD inLE ls) (pushTup ls _) :=
+          ⟨ctxTypes_pushTup_rev ls hlr.1, trieCtxMatch_insertTupEnv hlr.2 ls⟩
+        rw [ihB (outLD' := outLD + outSig.length) (acts, pbs) hlr'.1 hlr' hb,
+          ihK (outLD' := outLD + outSig.length) pk hlr'.1 hlr' hk]
+      | leaf | node1 _ | node2 _ _ => rw [rewriteSpecExpr.eq_def, rewriteSpecFlat.eq_def]; rfl,
+    @fun _ _ _ _ inVD outVD _ outLD _ _ ⟨acts, pbs⟩ _ _ _ _ _ => by
+      rw [rewriteSpecBlocks.eq_def, denoteB.eq_def, rewriteSpecBlocksFlat.eq_def]
+      exact toTBlocks_mkSpecHltBlocks _ outVD outLD,
+    @fun ts sig' _ Δ _ _ inVD outVD inLD outLD inVE inLE ⟨acts, pbs⟩ b bs
+        hΓ _ hmV hlr hwf ih ihs => by
+      obtain ⟨hb, hbs⟩ := wf_cons hwf
+      cases acts with
+      | nil =>
+        rw [rewriteSpecBlocks.eq_def, denoteB.eq_def, rewriteSpecBlocksFlat.eq_def]
+        exact toTBlocks_mkSpecHltBlocks _ outVD outLD
+      | cons a acts' =>
+        cases pbs with
+        | nil =>
+          rw [rewriteSpecBlocksFlat.eq_def, denoteB.eq_def]
+          exact rewriteSpecBlocks_nil_eq (a :: acts') (.cons _ _) outVD outLD
+        | cons pb pbs' =>
+          rw [rewriteSpecBlocks.eq_def, denoteB.eq_def, rewriteSpecBlocksFlat.eq_def]
+          simp only
+          rw [toTBlocks_specBlocksAppend]
+          refine (congrArg (fun h => specBlocksAppendFlat h _) ?_).trans
+            (congrArg (specBlocksAppendFlat _) (ihs (acts', pbs') hbs))
+          · have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV ts outVD
+            rw [mkFreshVar_eq_toArgTup] at hfresh
+            have horig := ih (outVD' := outVD + ts.length) (outLD' := outLD) pb
+              (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hb
+            cases a with
+            | keep => dsimp only [toTBlocks]; exact congrArg (fun x => TBlocks.cons x .nil) horig
+            | spec p ty vals keepOrig =>
+              dsimp only
+              exact toTBlocks_mkSpecCurBlocks keepOrig vals
+                (fun xs => rewriteSpecExpr pb
+                  (denote (Arg K) (SpecL KL) b (pushTup (toArgTup xs) _) _))
+                (fun m v xs => rewriteSpecExpr pb (denote (Arg K) (SpecL KL) b
+                  (pushTup (specInsertTupMem m (.imm v) (toArgTup xs)) _) _))
+                _ _ outVD outLD horig (fun m v =>
+                  ih (outVD' := outVD + (specEraseMem m).length) (outLD' := outLD) pb
+                    (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hb)
+                (specMember? p ty ts)⟩
+
+/-! ## 5. Public `tailDupFlat` Equivalence Theorems -/
+
+/-- `constSpecWithPlanFlat as plan tf = reifyFunc (Func.constSpecWithPlan plan (denoteFunc tf))`
+under `wfCheck = true`. -/
+theorem constSpecWithPlanFlat_eq {as rs : List Ty} (plan : SpecPlan) (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    constSpecWithPlanFlat as plan tf =
+      reifyFunc (Func.constSpecWithPlan plan (denoteFunc (as := as) tf)) := by
+  dsimp only [constSpecWithPlanFlat, Func.constSpecWithPlan, denoteFunc, reifyFunc]
+  have hmU := trieCtxMatch_initEnv (W := Arg UnitV) (fun {t} _ _ => (.var () : Arg UnitV t)) as
+  rw [tupFreshWith_unitArg_eq] at hmU
+  have hval := validateSpecPlanFlat_both.1 tf plan
+    (ctxTypes_pushTup_rev (toArgTup (Tup.units as)) .nil) .nil hmU ⟨.nil, TrieCtxMatch.empty⟩ hwf
+    (_outVD := 0) (_outLD := 0)
+  rw [hval]
+  by_cases hval' : validateSpecPlan plan
+      (denote (Arg UnitV) SpecValidL tf (pushTup (toArgTup (Tup.units as)) []) []) = true
+  · simp only [hval', ↓reduceIte]
+    have hmV := trieCtxMatch_initEnv (fun x _ => Arg.var x) as
+    rw [tupFreshVar_eq_toArgTup] at hmV
+    have hrw := rewriteSpecFlat_both.1 tf plan (ctxTypes_pushTup_rev _ .nil) .nil hmV
+      ⟨.nil, TrieCtxMatch.empty⟩ hwf (outVD := as.length) (outLD := 0)
+    exact hrw.symm
+  · simp only [hval', Bool.false_eq_true, ↓reduceIte]
+    exact (reifyFunc_denoteFunc_eq tf hwf).symm
+
+/-- `constSpecOnceFlat` agrees with `Func.constSpecOnce` on `changed` and reifies `.1`. -/
+theorem constSpecOnceFlat_eq {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (constSpecOnceFlat as tf).1 =
+        reifyFunc (Func.constSpecOnce (denoteFunc (as := as) tf)).1 ∧
+      (constSpecOnceFlat as tf).2 =
+        (Func.constSpecOnce (denoteFunc (as := as) tf)).2 := by
+  dsimp only [constSpecOnceFlat, Func.constSpecOnce]
+  rw [reifyFunc_denoteFunc_eq tf hwf]
+  split
+  · exact ⟨constSpecWithPlanFlat_eq _ tf hwf, rfl⟩
+  · exact ⟨(reifyFunc_denoteFunc_eq tf hwf).symm, rfl⟩
+
+/-- `constSpecLoopFlat` matches `Func.constSpecLoop` on `.2` and reifies `.1` under `wfCheck`. -/
+theorem constSpecLoopFlat_eq {as rs : List Ty} :
+    (fuel : Nat) → (tf : TFlat rs) → tf.wfCheck (pushTypes as []) [] = true →
+    (constSpecLoopFlat as fuel tf).1 =
+        reifyFunc (Func.constSpecLoop fuel (denoteFunc (as := as) tf)).1 ∧
+      (constSpecLoopFlat as fuel tf).2 =
+        (Func.constSpecLoop fuel (denoteFunc (as := as) tf)).2
+  | 0, tf, hwf => ⟨(reifyFunc_denoteFunc_eq tf hwf).symm, rfl⟩
+  | fuel + 1, tf, hwf => by
+    dsimp only [constSpecLoopFlat, Func.constSpecLoop]
+    have h1 := constSpecOnceFlat_eq tf hwf
+    rw [h1.2]
+    by_cases hch : (Func.constSpecOnce (denoteFunc (as := as) tf)).2 = true
+    · simp only [hch, ↓reduceIte]
+      have hwf1 : (Func.constSpecOnce (denoteFunc (as := as) tf)).1.Wf :=
+        Func.constSpecOnce_wf
+      have hwfFlat : (constSpecOnceFlat as tf).1.wfCheck (pushTypes as []) [] = true := by
+        rw [h1.1]; exact PassFlatKit.reifyFunc_wfCheck hwf1
+      have hrec := constSpecLoopFlat_eq fuel (constSpecOnceFlat as tf).1 hwfFlat
+      rw [hrec.1, h1.1]
+      exact ⟨congrArg reifyFunc (congrArg (fun f => (Func.constSpecLoop fuel f).1)
+        (Func.renorm_eq_self hwf1)), trivial⟩
+    · have hchf : (Func.constSpecOnce (denoteFunc (as := as) tf)).2 = false :=
+        Bool.eq_false_iff.mpr hch
+      simp only [hchf, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨h1.1, trivial⟩
 
 /-- `tailDupWithPlanFlat as plan tf = reifyFunc (Func.tailDupWithPlan plan (denoteFunc tf))`
 under `wfCheck = true`. -/
@@ -404,8 +865,44 @@ theorem tailDupLoopFlat_eq {as rs : List Ty} (cfg : TailDupConfig) :
 `wfCheck = true`. -/
 theorem tailDupFlat_eq {as rs : List Ty} (tf : TFlat rs) (cfg : TailDupConfig := {})
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    tailDupFlat as tf cfg = reifyFunc (Func.tailDup (denoteFunc (as := as) tf) cfg) :=
-  tailDupLoopFlat_eq cfg cfg.maxIters tf hwf
+    tailDupFlat as tf cfg = reifyFunc (Func.tailDup (denoteFunc (as := as) tf) cfg) := by
+  unfold tailDupFlat Func.tailDup
+  have h1 := tailDupLoopFlat_eq cfg cfg.maxIters tf hwf
+  cases cfg.constSpec
+  · exact h1
+  · simp only [↓reduceIte]
+    have hf1 : (Func.tailDupLoop cfg cfg.maxIters (denoteFunc (as := as) tf)).Wf :=
+      Func.tailDupLoop_wf cfg cfg.maxIters (Func.wf_of_denote tf rfl)
+    have hwf1 : (tailDupLoopFlat as cfg cfg.maxIters tf).wfCheck (pushTypes as []) [] = true := by
+      rw [h1]; exact PassFlatKit.reifyFunc_wfCheck hf1
+    have h2 :=
+      constSpecLoopFlat_eq cfg.constSpecIters (tailDupLoopFlat as cfg cfg.maxIters tf) hwf1
+    have hch :
+        (constSpecLoopFlat as cfg.constSpecIters (tailDupLoopFlat as cfg cfg.maxIters tf)).2 =
+        (Func.constSpecLoop cfg.constSpecIters
+          (Func.tailDupLoop cfg cfg.maxIters (denoteFunc (as := as) tf))).2 := by
+      rw [h2.2, h1]; exact congrArg (fun f => (Func.constSpecLoop cfg.constSpecIters f).2)
+        (Func.renorm_eq_self hf1)
+    have hres1 :
+        (constSpecLoopFlat as cfg.constSpecIters (tailDupLoopFlat as cfg cfg.maxIters tf)).1 =
+        reifyFunc (Func.constSpecLoop cfg.constSpecIters
+          (Func.tailDupLoop cfg cfg.maxIters (denoteFunc (as := as) tf))).1 := by
+      rw [h2.1, h1]
+      exact congrArg reifyFunc
+        (congrArg (fun f => (Func.constSpecLoop cfg.constSpecIters f).1) (Func.renorm_eq_self hf1))
+    rw [hch]
+    split
+    · have hf2 : (Func.constSpecLoop cfg.constSpecIters
+          (Func.tailDupLoop cfg cfg.maxIters (denoteFunc (as := as) tf))).1.Wf :=
+        Func.constSpecLoop_wf cfg.constSpecIters hf1
+      have hwf2 : (constSpecLoopFlat as cfg.constSpecIters
+          (tailDupLoopFlat as cfg cfg.maxIters tf)).1.wfCheck (pushTypes as []) [] = true := by
+        rw [hres1]; exact PassFlatKit.reifyFunc_wfCheck hf2
+      have h3 := (tailDupOnceFlat_eq _ cfg hwf2).1
+      rw [h3, hres1]
+      exact congrArg reifyFunc (congrArg (fun f => (Func.tailDupOnce f cfg).1)
+        (Func.renorm_eq_self hf2))
+    · exact hres1
 
 flat_pass_corollaries_tail cfg : TailDupConfig := {},
   tailDupFlat, Func.tailDup, Func.tailDup_wf,

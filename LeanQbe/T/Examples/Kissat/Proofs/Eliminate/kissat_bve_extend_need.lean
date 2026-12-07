@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_bve_extend_need`
@@ -99,7 +100,7 @@ public theorem kissat_bve_extend_need_wp (Γ : Env) :
                         have hw2_n :
                             (BitVec.setWidth 64 scr[(off + i).toNat] + 2#64).toNat =
                             scr[(off + i).toNat].toNat + 2 := by
-                          rw [BitVec.toNat_add, Dense.bv32_setWidth64_toNat]; simp; omega
+                          rw [BitVec.toNat_add, Common.bv32_setWidth64_toNat]; simp; omega
                         have hw2_ar : (BitVec.setWidth 64 scr[(off + i).toNat] + 2#64).toNat <
                             ar.length := by omega
                         sym =>

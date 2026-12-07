@@ -2,9 +2,10 @@ module
 
 public import LeanQbe.T.Examples.Kissat.PlainSpec
 import LeanQbe.T.Examples.Kissat.DimacsLemmas
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Dimacs.RoundTrip
+import LeanQbe.T.Examples.Kissat.PlainStepTactics
 meta import Lean.Elab.Tactic
-meta import LeanQbe.T.Logic.C0Step
+meta import LeanQbe.T.Examples.Kissat.PlainStepTactics
 
 /-!
 # Soundness Proofs for Kissat `D-Plain` Clause Addition, Skip & Ingestion (`Stage 3`, Part 1)
@@ -803,7 +804,7 @@ theorem plain_skip_cl_wp (Γ : Env)
             parseClauseAux ((cnfBytes.drop idx).length + 1) mv revLits (cnfBytes.drop idx) =
             parseClauseAux (cnfBytes.drop idx).length mv (kissatLitToDimacsLiteral l :: revLits)
               (cnfBytes.drop j) := by rw [parseClauseAux_eq_nextLitPure, hnl, ← hdrop]
-        rw [← hpc_inv, hstep]; exact parseClauseAux_fuel_irrel (by simp) (by simp; omega)
+        rw [← hpc_inv, hstep]; exact Dimacs.parseClauseAux_fuel_irrel (by simp) (by simp; omega)
     · cases (by assumption : true = false)
   · intro L hL; pi_steps; exact hL (cnfBytes.length - i0) () m
       ⟨i0, val0, [], Nat.le_refl _, hi0, rfl, (fun _ h => by cases h), rfl, hm⟩
@@ -1328,7 +1329,7 @@ theorem plain_ingest_cl_wp (Γ : Env)
               ((l :: revLits).map kissatLitToDimacsLiteral) (cnfBytes.drop j) := by
           rw [parseClauseAux_eq_nextLitPure, hnl, ← hdrop]; rfl
         rw [← hpc_inv, hstep]
-        exact parseClauseAux_fuel_irrel (by simp only [List.length_drop]; omega)
+        exact Dimacs.parseClauseAux_fuel_irrel (by simp only [List.length_drop]; omega)
           (by simp only [List.length_drop]; omega)
       refine wp_join_group
         (fun (tl', taut', _err', ()) m_s =>

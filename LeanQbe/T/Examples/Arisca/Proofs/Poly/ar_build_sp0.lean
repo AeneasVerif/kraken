@@ -20,7 +20,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Sp0Loop
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -43,7 +44,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -194,7 +194,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
   have h2n_eq : 2 * n = g.I := by omega
   dsimp only [ar_build_sp0_body]
   simp only [sp0FindElse, sp0StepStraight]
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   refine wp_loop_group (fun (rem : Nat) (args : Tup Val [i32]) (mL : Mem 64) =>
       let ⟨jV, ⟨⟩⟩ := args
       jV.toNat ≤ w ∧ rem = w - jV.toNat ∧
@@ -211,7 +211,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
       ⟨hj_le, _, pt, qn, pool0C, pool1C, qmC, qsC, qlC, qhC,
         ⟨hpt, hqn, hp0C, hp1C, hqmC, hqsC, hqlC, hqhC, hSl, hSorted, hSig, hW⟩, hEv, hmL⟩
     dsimp only [Sp0MulHeap] at hmL
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hj_lt : jV.toNat < w := by rw [hs_modW]; exact hc
       have hj_arr : jV.toNat < outRefArr.length := by have := hBind.out_len; omega
       have hmL_out : (array (t := i32) s.out_ref outRefArr ⋆
@@ -224,7 +224,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
       refine wp_load_arr32_idx (off := 0) (i := jV) (hm := hmL_out) ?_ ?_ ?_
       · dsimp only [Sp0LoopState]; simp
       · simpa using hj_arr
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let rf := outRefArr[0 + jV.toNat]'(by simpa using hj_arr)
       have hrf_eq : rf = outRefArr.getD jV.toNat 0#32 := by
         dsimp only [rf]
@@ -256,7 +256,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
               pt' qn' pool0' pool1' qm' qs' ql' qh' restQ R0 mJ1) ?_ ?_
       · rintro JJ1 ⟨_, _, ⟨⟩⟩ mJ1 ⟨pt', qn', pool0', pool1', qm', qs', ql', qh',
           ⟨hpt', hqn', hp0', hp1', hqm', hqs', hql', hqh', hSl', hSorted', hSig', hW'⟩, hEv', hmJ1⟩
-        c0_hsteps
+        ar_hsteps
         have hjp1 : (jV + 1#32).toNat = jV.toNat + 1 := by c0_bv_omega
         refine hrec1 (w - (jV + 1#32).toNat) (jV + 1#32, ⟨⟩) mJ1 (by omega)
           ⟨by omega, rfl, pt', qn', pool0', pool1', qm', qs', ql', qh',
@@ -264,7 +264,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
             ?_, hmJ1⟩
         intro ρ; rw [hjp1]; exact hEv' ρ
       · intro JJ1 hJJ1
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · have hodd : (rf &&& 1#32) ≠ 0#32 := hc
           refine sp0_call_addQ_wp Γ hAddQ 0 0 0 rfl rfl rfl rfl hpt hqn hpc htc hqcap32 hpcap32
             hnnets hnn2 hp0C hp1C hp0_len hp1_len hqmC hqsC hqlC hqhC
@@ -272,7 +272,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
             (fun h => by cases h) hW hmL hFail
             (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
               hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1 hW1 hEv1 hm1 => by
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               let Rcn1 := array (t := i32) s.bind bindArr ⋆ array (t := i32) s.in_net inNetArr ⋆
                 array (t := i32) s.out_ref outRefArr ⋆ array (t := i32) s.partner partnerArr ⋆
                 tMem (Sp0LoopState s pt1 qn1) tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0_1 pool1_1 ⋆
@@ -299,7 +299,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
                 (fun pt2 qn2 pool0_2 pool1_2 qm2 qs2 ql2 qh2 m2
                   hpt2 hqn2 hp0_2 hp1_2 hqm2 hqs2 hql2 hqh2 hSl2 hSorted2 hSig2
                   hW2 hEv2 hm2 => by
-                  c0_hsteps
+                  ar_hsteps
                   refine hJJ1 (l1, h1, ⟨⟩) m2 ⟨pt2, qn2, pool0_2, pool1_2, qm2, qs2, ql2, qh2,
                     ⟨hpt2, hqn2, hp0_2, hp1_2, hqm2, hqs2, hql2, hqh2, hSl2, hSorted2, hSig2,
                       hW2⟩, ?_, hm2⟩
@@ -324,7 +324,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
             (fun h => by cases h) hW hmL hFail
             (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
               hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1 hW1 hEv1 hm1 => by
-              c0_hsteps
+              ar_hsteps
               refine hJJ1 (l0, h0, ⟨⟩) m1 ⟨pt1, qn1, pool0_1, pool1_1, qm1, qs1, ql1, qh1,
                 ⟨hpt1, hqn1, hp0_1, hp1_1, hqm1, hqs1, hql1, hqh1, hSl1, hSorted1, hSig1,
                   hW1⟩, ?_, hm1⟩
@@ -338,7 +338,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
         have hc' : ¬ jV.toNat < s.n_out.toNat := by simpa [Sp0LoopState] using hc
         omega
       rw [hj_done] at hEv
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       refine wp_loop_group (fun (remi : Nat) (args : Tup Val [i32]) (mO : Mem 64) =>
           let ⟨iV, ⟨⟩⟩ := args
           iV.toNat ≤ n ∧ remi = n - iV.toNat ∧
@@ -361,7 +361,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
             ⟨hptO, hqnO, hp0O, hp1O, hqmO, hqsO, hqlO, hqhO, hSlO, hSortedO, hSigO, hWO⟩,
             hEvO, hmO⟩
         dsimp only [Sp0MulHeap] at hmO
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · have hi_lt : iV.toNat < n := by
             have hc' : iV.toNat < s.n_in.toNat / 2 := by simpa [Sp0LoopState] using hc
             dsimp only [n]; rw [← hBind.in_eq]; exact hc'
@@ -392,7 +392,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
                 ⟨hptK, hqnK, hp0K, hp1K, hqmK, hqsK, hqlK, hqhK, hSlK, hSortedK, hSigK, hWK⟩,
                 hEvK, hmK⟩
             dsimp only [Sp0MulHeap] at hmK
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             · have hk_lt : kV.toNat < n := by
                 have hc' : kV.toNat < s.n_in.toNat / 2 := by simpa [Sp0LoopState] using hc
                 dsimp only [n]; rw [← hBind.in_eq]; exact hc'
@@ -421,7 +421,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
               · rintro JJ ⟨⟩ mJ ⟨pt', qn', pool0', pool1', qm', qs', ql', qh',
                   ⟨hpt', hqn', hp0', hp1', hqm', hqs', hql', hqh', hSl', hSorted', hSig', hW'⟩,
                   hEv', hmJ⟩
-                c0_hsteps
+                ar_hsteps
                 refine hreck (n - (kV + 1#32).toNat) (kV + 1#32, ⟨⟩) mJ (by omega)
                   ⟨by omega, rfl, pt', qn', pool0', pool1', qm', qs', ql', qh',
                     ⟨hpt', hqn', hp0', hp1', hqm', hqs', hql', hqh', hSl', hSorted', hSig', hW'⟩,
@@ -444,7 +444,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
                 have hn_eq' : s.n_in.toNat / 2 = n := by dsimp only [n]; rw [hBind.in_eq]
                 omega
               rw [hk_done] at hEvK
-              c0_hsteps
+              ar_hsteps
               have hip1 : (iV + 1#32).toNat = iV.toNat + 1 :=
                 bv32_succ_toNat (by have := s.n_in.isLt; omega)
               refine hreci (n - (iV + 1#32).toNat) (iV + 1#32, ⟨⟩) mK (by omega)
@@ -455,7 +455,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
               exact sp0_loop2_row_done (cSig g ρ bindArr) (decide (s.spec = 1#32)) n inNetArr
                 hi_in _ _ _ (hEvK ρ)
           · intro Jk hJk
-            c0_hsteps
+            ar_hsteps
             refine hJk n (0#32, ⟨⟩) mO
               ⟨Nat.zero_le _, rfl, ptO, qnO, pool0O, pool1O, qmO, qsO, qlO, qhO,
                 ⟨hptO, hqnO, hp0O, hp1O, hqmO, hqsO, hqlO, hqhO, hSlO, hSortedO, hSigO, hWO⟩,
@@ -486,7 +486,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
             (fun ρ => (hw ▸ hEvO ρ).trans (sp0_done_eval_eq hBind hns ρ))
             hqBack hmO hExitQ
       · intro Ji hJi
-        c0_hsteps
+        ar_hsteps
         refine hJi n (0#32, ⟨⟩) mL
           ⟨Nat.zero_le _, rfl, pt, qn, pool0C, pool1C, qmC, qsC, qlC, qhC,
             ⟨hpt, hqn, hp0C, hp1C, hqmC, hqsC, hqlC, hqhC, hSl, hSorted, hSig, hW⟩, ?_, hmL⟩
@@ -495,7 +495,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env)
           show (0 : BitVec w) = 0#w from rfl, BitVec.zero_mul, BitVec.sub_zero]
         exact hEv ρ
   · intro J1 hJ1
-    c0_hsteps
+    ar_hsteps
     refine hJ1 w (0#32, ⟨⟩) m
       ⟨Nat.zero_le _, rfl, 0, 0, pool0, pool1, qm, qs, ql, qh,
         ⟨Nat.zero_le _, Nat.zero_le _, rfl, rfl, rfl, rfl, rfl, rfl,
@@ -611,8 +611,8 @@ public theorem ar_build_sp0_wp (Γ : T.Env)
     rw [hol', hrn']
     dsimp only [R0] at hm'; framecalc using hm'
   rw [hqEq] at hm
-  c0_hstraight
-  c0_hsplit
+  ar_hstraight
+  ar_hsplit
   · have hspec2 : s.spec = 2#32 := by simpa using hc
     change wp Γ Q X (sp0FindTrue 20 (ar_build_sp0_body Val Cont (cx, ()))) _
     exact sp0_miter_loop_wp Γ hAddQ hMerge hCneg hCpow2 rfl hspec2 hpc htc htcap30 hqcap32 hpcap32

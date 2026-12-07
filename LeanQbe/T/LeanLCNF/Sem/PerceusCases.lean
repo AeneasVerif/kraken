@@ -75,56 +75,25 @@ private theorem backed_of_perm {objs : List LcnfObj} {h1 h2 : List (BitVec 64)}
   · exact Or.inl hpers
   · exact Or.inr ⟨r, hp.mem_iff.mp hr, hreach⟩
 
-private theorem obj_eq_of_mem_nodup {objs : List LcnfObj} (hnd : (objs.map LcnfObj.addr).Nodup)
-    {o1 o2 : LcnfObj} (h1 : o1 ∈ objs) (h2 : o2 ∈ objs) (ha : o1.addr = o2.addr) : o1 = o2 := by
-  induction objs with
-  | nil => nomatch h1
-  | cons x xs ih =>
-    simp only [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.mp h1 with rfl | h1s
-    · rcases List.mem_cons.mp h2 with rfl | h2s
-      · rfl
-      · exact absurd (ha ▸ List.mem_map.mpr ⟨_, h2s, rfl⟩) hnd.1
-    · rcases List.mem_cons.mp h2 with rfl | h2s
-      · exact absurd (ha.symm ▸ List.mem_map.mpr ⟨_, h1s, rfl⟩) hnd.1
-      · exact ih hnd.2 h1s h2s
+private theorem isLive_of_flags_eq {u w : RcVar} (hno : u.noRc = w.noRc)
+    (hp : u.persistent = w.persistent) (ho : u.owned = w.owned) (hrt : u.resetTok = w.resetTok)
+    (hbr : u.borrowed = true → w.borrowed = true) (hl : u.isLive = true) :
+    w.isLive = true := by
+  unfold RcVar.isLive at hl ⊢
+  rw [hno, hp, ho, hrt] at hl
+  simp only [Bool.or_eq_true] at hl ⊢
+  rcases hl with (((ha | hb) | hc) | hd) | he
+  · exact Or.inl (Or.inl (Or.inl (Or.inl ha)))
+  · exact Or.inl (Or.inl (Or.inl (Or.inr hb)))
+  · exact Or.inl (Or.inl (Or.inr hc))
+  · exact Or.inl (Or.inr (hbr hd))
+  · exact Or.inr he
 
 private theorem nonPersistReach_end_nonPersist {objs : List LcnfObj} {r v : BitVec 64}
     (hr : NonPersistReach objs r v) : ∃ o, o ∈ objs ∧ o.addr = v ∧ o.rc ≠ 0#32 := by
   cases hr with
   | refl h => exact h
   | step _ _ _ h => exact h
-
-private theorem nonPersistRefs_pos_of_mem {objs : List LcnfObj} {o : LcnfObj} (ho : o ∈ objs)
-    (hne : o.rc ≠ 0#32) {v : BitVec 64} (hv : v ∈ o.childFields) : 0 < nonPersistRefs objs v := by
-  have hfold : ∀ (acc : Nat) (l : List LcnfObj),
-      acc ≤ List.foldl
-        (fun a (p : LcnfObj) => if p.rc = 0#32 then a else a + List.count v p.childFields)
-        acc l := by
-    intro acc l
-    induction l generalizing acc with
-    | nil => exact Nat.le_refl acc
-    | cons x xs ih =>
-      simp only [List.foldl_cons]
-      by_cases h0 : LcnfObj.rc x = 0#32
-      · simp only [h0, ↓reduceIte]; exact ih acc
-      · simp only [h0, ↓reduceIte]
-        exact Nat.le_trans (Nat.le_add_right acc _) (ih _)
-  have hstep : ∀ (acc : Nat) (l : List LcnfObj), o ∈ l →
-      0 < List.foldl
-        (fun a (p : LcnfObj) => if p.rc = 0#32 then a else a + List.count v p.childFields)
-        acc l := by
-    intro acc l hl
-    induction l generalizing acc with
-    | nil => nomatch hl
-    | cons x xs ih =>
-      simp only [List.foldl_cons]
-      rcases List.mem_cons.mp hl with rfl | hxs
-      · have hc : 0 < List.count v o.childFields := List.count_pos_iff.mpr hv
-        simp only [hne, ↓reduceIte]
-        exact Nat.lt_of_lt_of_le (by omega) (hfold _ xs)
-      · exact ih _ hxs
-  exact hstep 0 objs ho
 
 private theorem nonPersistReach_eq_or_refs_pos {rt : BitVec 64} {σ : HState}
     (hc : HeapClean rt σ) {r bv : BitVec 64} (hr : NonPersistReach σ.objs r bv) :
@@ -134,8 +103,8 @@ private theorem nonPersistReach_eq_or_refs_pos {rt : BitVec 64} {σ : HState}
   | step hru hstep _ _ =>
     obtain ⟨o, ho, hoa, hv⟩ := hstep
     obtain ⟨ou, hou, houa, hou_rc⟩ := nonPersistReach_end_nonPersist hru
-    have hoeq : o = ou := obj_eq_of_mem_nodup hc.2 ho hou (hoa.trans houa.symm)
-    exact Or.inr (nonPersistRefs_pos_of_mem ho (hoeq ▸ hou_rc) hv)
+    have hoeq : o = ou := obj_eq_of_addr_nodup hc.2 ho hou (hoa.trans houa.symm)
+    exact Or.inr (nonPersistRefs_pos_of_mem_cf ho (hoeq ▸ hou_rc) hv)
 
 private theorem mem_localHandlesExcept_of_mem {ctx : RcCtx} {envH : HValEnv} {w : RcVar}
     (hw : w ∈ ctx.vars) {s : Nat} (hne : w.id ≠ s) {a : BitVec 64}
@@ -187,7 +156,7 @@ private theorem not_borrowed_of_sharedZero {rt : BitVec 64} {rf : RcFrame} {σ :
     obtain ⟨_, hback_sub⟩ := hbor hno hpers hbr hev
     have no_pers : ¬∃ op, op ∈ σ.objs ∧ op.addr = bv' ∧ op.rc = 0#32 := by
       rintro ⟨op, hop, hopa, hop0⟩
-      have hoeq := obj_eq_of_mem_nodup hinv.1.2 hop ho0 (hopa.trans hoa0.symm)
+      have hoeq := obj_eq_of_addr_nodup hinv.1.2 hop ho0 (hopa.trans hoa0.symm)
       exact horc_ne0 (hoeq ▸ hop0)
     cases hpar : vt.parent? with
     | none =>
@@ -547,16 +516,8 @@ private theorem markScalarBranch_var_invs {rt : BitVec 64} {rf : RcFrame} {σ : 
     obtain ⟨w, hw, hid, htyw, hnow, hpw, how, hew, hrw, hbrw⟩ := invalidateChildren_live_back x hu
     rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨hwm, _⟩
     · exact absurd (hid.trans hxid) hne
-    · refine ⟨w, hwm, hid, htyw, hnow, hpw, how, hew, hrw, hbrw, fun hl => ?_⟩
-      unfold RcVar.isLive at hl ⊢
-      rw [hnow, hpw, how, hrw] at hl
-      simp only [Bool.or_eq_true] at hl ⊢
-      rcases hl with (((ha | hb) | hc) | hd) | he
-      · exact Or.inl (Or.inl (Or.inl (Or.inl ha)))
-      · exact Or.inl (Or.inl (Or.inl (Or.inr hb)))
-      · exact Or.inl (Or.inl (Or.inr hc))
-      · exact Or.inl (Or.inr (hbrw hd).1)
-      · exact Or.inr he
+    · refine ⟨w, hwm, hid, htyw, hnow, hpw, how, hew, hrw, hbrw,
+        fun hl => isLive_of_flags_eq hnow hpw how hrw (fun h => (hbrw h).1) hl⟩
   refine ⟨fun u hu hul => ?_, fun p hp vx1 hgv hno => ?_, ?_, ?_, fun a hiso => ?_⟩
   · by_cases hux : u.id = x
     · obtain ⟨w, hw, hid, htyw, hnow, hpw, how, hew, hrw, hbrw⟩ := invalidateChildren_live_back x hu
@@ -639,6 +600,36 @@ private theorem markScalarBranch_var_invs {rt : BitVec 64} {rf : RcFrame} {σ : 
     · obtain ⟨w0, hwm, hid, htyw, _, _, _, _, _, _, hlw⟩ := hback hv hvx
       exact hiso.1 w0 hwm (hlw hvl) (htyw ▸ hvns) w
         (by change rf.envH w0.id = some (w0.ty, w); rw [← hid, ← htyw]; exact hhv)
+
+private theorem sp_inv_of_preserve {rf : RcFrame} {objs : List LcnfObj} {ctx' : RcCtx}
+    {p : Nat × Nat} {wb wv vx1 : RcVar}
+    (hsp : SharedPredInv rf objs) (hp0 : p ∈ rf.ctx.sharedPreds)
+    (hgb0 : rf.ctx.get? p.1 = some wb) (hgv0 : rf.ctx.get? p.2 = some wv)
+    (hlb0 : wb.isLive = true) (hno0 : wv.noRc = false) (hps0 : wv.persistent = false)
+    (htyv : vx1.ty = wv.ty) (hown : vx1.owned = wv.owned)
+    (hc_eq : ∀ a, List.count a (localHandlesExcept ctx' rf.envH p.2) =
+      List.count a (localHandlesExcept rf.ctx rf.envH p.2)) :
+    ((({ rf with ctx := ctx' }.envP p.1).bind PVal.tag? = some 0 →
+      ∃ bv, { rf with ctx := ctx' }.envH p.2 = some (vx1.ty, Word.i64 bv) ∧
+        bv &&& 1#64 = 0#64 ∧
+        (0 < vx1.owned → nonPersistRefs objs bv +
+          (localHandlesExcept { rf with ctx := ctx' }.ctx { rf with ctx := ctx' }.envH p.2 ++
+            { rf with ctx := ctx' }.extH ++ { rf with ctx := ctx' }.ghostH).count bv = 0 ∧
+          ∃ o ∈ objs, o.addr = bv ∧ o.rc.toNat = vx1.owned)) ∧
+    (({ rf with ctx := ctx' }.envP p.1).bind PVal.tag? = some 1 → 0 < vx1.owned →
+      ∃ bv, { rf with ctx := ctx' }.envH p.2 = some (vx1.ty, Word.i64 bv) ∧
+        bv &&& 1#64 = 0#64 ∧
+        ∃ o ∈ objs, o.addr = bv ∧ (o.rc = 0#32 ∨ vx1.owned < o.rc.toNat))) := by
+  obtain ⟨h0, h1⟩ := hsp p hp0 wb wv hgb0 hgv0 hlb0 hno0 hps0
+  refine ⟨fun he0 => ?_, fun he1 ho1 => ?_⟩
+  · obtain ⟨bv, hh, hev, hfn⟩ := h0 he0
+    refine ⟨bv, by rw [htyv]; exact hh, hev, fun ho1 => ?_⟩
+    obtain ⟨hz, o, hom, hoa, horc⟩ := hfn (by rw [← hown]; exact ho1)
+    simp only [List.count_append] at hz ⊢
+    rw [hc_eq bv]
+    exact ⟨hz, o, hom, hoa, by rw [hown]; exact horc⟩
+  · obtain ⟨bv, hh, hev, o, hom, hoa, horc⟩ := h1 he1 (by rw [← hown]; exact ho1)
+    exact ⟨bv, by rw [htyv]; exact hh, hev, o, hom, hoa, by rw [hown]; exact horc⟩
 
 private theorem markScalarBranch_var_invs' {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
@@ -727,42 +718,15 @@ private theorem markScalarBranch_var_invs' {rt : BitVec 64} {rf rf0 : RcFrame} {
       rcases (RcCtx.put_mem_iff hinv.2.1).mp hwb with rfl | ⟨hwbm, _⟩
       · have hp1x : p.1 = x := hb1id.symm.trans (hidb.trans hxid)
         have hgb0 : rf.ctx.get? p.1 = some vx := by rw [hp1x]; exact hgx
-        have hlb0 : vx.isLive = true := hlx
-        obtain ⟨h0, h1⟩ :=
-          hinv.2.2.2.2 p hp0 vx wv hgb0 hgv0 hlb0 (hnowv ▸ hno1) (hpswv ▸ hpers1)
-        refine ⟨fun he0 => ?_, fun he1 ho1 => ?_⟩
-        · obtain ⟨bv, hh, hev, hfn⟩ := h0 he0
-          refine ⟨bv, htyv ▸ hh, hev, fun ho1 => ?_⟩
-          obtain ⟨hz, ho⟩ := hfn (hownwv ▸ ho1)
-          simp only [List.count_append] at hz ⊢
-          rw [hc_eq bv]
-          exact ⟨hz, by obtain ⟨o, hom, hoa, horc⟩ := ho; exact ⟨o, hom, hoa, hownwv ▸ horc⟩⟩
-        · obtain ⟨bv, hh, hev, o, hom, hoa, horc⟩ := h1 he1 (hownwv ▸ ho1)
-          exact ⟨bv, htyv ▸ hh, hev, o, hom, hoa, hownwv ▸ horc⟩
+        exact sp_inv_of_preserve hinv.2.2.2.2 hp0 hgb0 hgv0 hlx (hnowv ▸ hno1) (hpswv ▸ hpers1)
+          htyv hownwv hc_eq
       · have hwb_id : p.1 = wb.id := hb1id.symm.trans hidb
         have hgb0 : rf.ctx.get? p.1 = some wb := by
           rw [hwb_id]; exact (RcCtx.mem_get?_iff hinv.2.1).mpr hwbm
-        have hlb0 : wb.isLive = true := by
-          unfold RcVar.isLive at hlb1 ⊢
-          rw [hnob, hpsb, hownb, hrb] at hlb1
-          simp only [Bool.or_eq_true] at hlb1 ⊢
-          rcases hlb1 with (((ha | hb) | hc) | hd) | he
-          · simp [ha]
-          · simp [hb]
-          · simp [hc]
-          · simp [(hbrb hd).1]
-          · simp [he]
-        obtain ⟨h0, h1⟩ :=
-          hinv.2.2.2.2 p hp0 wb wv hgb0 hgv0 hlb0 (hnowv ▸ hno1) (hpswv ▸ hpers1)
-        refine ⟨fun he0 => ?_, fun he1 ho1 => ?_⟩
-        · obtain ⟨bv, hh, hev, hfn⟩ := h0 he0
-          refine ⟨bv, htyv ▸ hh, hev, fun ho1 => ?_⟩
-          obtain ⟨hz, ho⟩ := hfn (hownwv ▸ ho1)
-          simp only [List.count_append] at hz ⊢
-          rw [hc_eq bv]
-          exact ⟨hz, by obtain ⟨o, hom, hoa, horc⟩ := ho; exact ⟨o, hom, hoa, hownwv ▸ horc⟩⟩
-        · obtain ⟨bv, hh, hev, o, hom, hoa, horc⟩ := h1 he1 (hownwv ▸ ho1)
-          exact ⟨bv, htyv ▸ hh, hev, o, hom, hoa, hownwv ▸ horc⟩
+        have hlb0 : wb.isLive = true :=
+          isLive_of_flags_eq hnob hpsb hownb hrb (fun h => (hbrb h).1) hlb1
+        exact sp_inv_of_preserve hinv.2.2.2.2 hp0 hgb0 hgv0 hlb0 (hnowv ▸ hno1) (hpswv ▸ hpers1)
+          htyv hownwv hc_eq
   have hsbv1 : SharedBoolVars ctx1 := by
     intro p hp vb hgb
     have hp0 : p ∈ rf.ctx.sharedPreds := hsp_sub hp
@@ -1006,19 +970,8 @@ private theorem markExcl_invs {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
               rfl, rfl, rfl, rfl, rfl, rfl⟩
         obtain ⟨vb0, hgb0, _, _, _, _, _, hlb0⟩ := hget_back hgb1
         obtain ⟨vx0, hgv0, _, htyv, hnov, hpsv, hownv, _⟩ := hget_back hgv1
-        obtain ⟨h0, h1⟩ :=
-          hinv.2.2.2.2 p hp0 vb0 vx0 hgb0 hgv0 (hlb0 ▸ hlb1) (hnov ▸ hno1) (hpsv ▸ hpers1)
-        refine ⟨fun he0 => ?_, fun he1 ho1 => ?_⟩
-        · obtain ⟨bv, hh, hev, hfn⟩ := h0 he0
-          refine ⟨bv, htyv ▸ hh, hev, fun ho1 => ?_⟩
-          obtain ⟨hz, ho⟩ := hfn (hownv ▸ ho1)
-          simp only [List.count_append] at hz ⊢
-          change nonPersistRefs σ.objs bv + (List.count bv (localHandlesExcept ctx' rf.envH p.2) +
-            List.count bv rf.extH + List.count bv rf.ghostH) = 0 ∧ _
-          rw [hsub, hcount_ex p.2 bv]
-          exact ⟨hz, by obtain ⟨o, hom, hoa, horc⟩ := ho; exact ⟨o, hom, hoa, hownv ▸ horc⟩⟩
-        · obtain ⟨bv, hh, hev, o, hom, hoa, horc⟩ := h1 he1 (hownv ▸ ho1)
-          exact ⟨bv, htyv ▸ hh, hev, o, hom, hoa, hownv ▸ horc⟩
+        exact sp_inv_of_preserve hinv.2.2.2.2 hp0 hgb0 hgv0 (hlb0 ▸ hlb1)
+          (hnov ▸ hno1) (hpsv ▸ hpers1) htyv hownv (fun a => by rw [hsub, hcount_ex p.2 a])
       have hnd_ctx' : (ctx'.vars.map RcVar.id).Nodup := by rw [hsub]; exact hnd'
       have hrc' : RcInv rt rf' σ :=
         ⟨hinv.1, hnd_ctx', handlesRcSound_of_perm hfh_perm.symm hinv.2.2.1, hvar', hpred'⟩

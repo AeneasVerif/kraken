@@ -1691,27 +1691,33 @@ private def isZeroImmCopy {ts : List Ty} (op : Op VNat ts) : Bool :=
   let { sig := _, code, args } := op
   match ts, code, args with
   | [_], .copy (.bits _), (.imm c, ()) => c == 0#_
+  | [_], .copy .bool, (.imm false, ()) => true
+  | [_], .ofBool _, (.imm false, ()) => true
+  | [_], .bitcast (.bits _) (.bits _) _, (.imm c, ()) => c == 0#_
   | _, _, _ => false
 
 private def checkFlagOnlyUses (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
     (elide deferJnz deferLea deadFlags : Trie Bool) (variant : Trie VariantHint)
-    (dest : Trie I.Loc) (nv0 : Nat) (reqMask : FlagMask) : Tree → Bool
+    (dest : Trie I.Loc) (nv0 : Nat) (cc : I.Cond) (reqMask : FlagMask) : Tree → Bool
   | .let_ lv ip2 nv2 _ op2 k2 =>
     if !natMem nv0 lv then true
     else if natMem nv0 (opVarIds op2) && !isFlagOnlyCmpUse nv0 op2 then false
     else if !natMem nv0 k2.lv then true
     else if elide.getD ip2 false then
-      checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+      checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0 cc
         reqMask k2
-    else if deadFlags.getD ip2 false && isZeroImmCopy op2 then false
+    else if I.gpr.moviDeadFlags?.isSome && deadFlags.getD ip2 false && isZeroImmCopy op2 then
+      false
     else
       let vh := variant.getD ip2 .default
-      let fArg := fun x => match dest.find? x with | some (.flag c) => some c | _ => none
+      let fArg := fun x =>
+        if Nat.beq x nv0 then some cc
+        else match dest.find? x with | some (.flag c) => some c | _ => none
       let fDst := fun x => match dest.find? x with | some (.flag c) => some c | _ => none
       match probeOp I r0 r1 v0 v1 fArg fDst none nv2 op2 vh with
       | some cl =>
         FlagMask.disjoint reqMask cl &&
-          checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+          checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0 cc
             reqMask k2
       | none => false
   | .load lv _ _ t a k2 =>
@@ -1722,7 +1728,7 @@ private def checkFlagOnlyUses (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
       match I.gpr.load t r0 (.baseDisp r0 0) <|> v0.bind (I.vec.vload t · (.baseDisp r0 0)) with
       | some (_, cl) =>
         FlagMask.disjoint reqMask cl &&
-          checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+          checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0 cc
             reqMask k2
       | none => false
   | .store lv _ _ v a k2 =>
@@ -1733,7 +1739,7 @@ private def checkFlagOnlyUses (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
       match I.gpr.store (.bits 64) (.gpr r0) (.baseDisp r0 0) with
       | some (_, cl) =>
         FlagMask.disjoint reqMask cl &&
-          checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+          checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0 cc
             reqMask k2
       | none => false
   | .jnz lv _ cx _ t2 e2 =>
@@ -1744,14 +1750,14 @@ private def checkFlagOnlyUses (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
         (match dest.find? cx with | some (.flag _) => true | _ => false) ||
         FlagMask.disjoint reqMask (I.gpr.jnzGpr r0 "").2
       okJnz &&
-        checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+        checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0 cc
           reqMask t2 &&
-        checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+        checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0 cc
           reqMask e2
   | .skip lv _ k2 =>
     if !natMem nv0 lv then true
     else
-      checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+      checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0 cc
         reqMask k2
   | cur => !natMem nv0 cur.lv
 
@@ -1775,7 +1781,7 @@ private def collectFlagOnlyTree (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg
               else match I.gpr.condOfCmp? co' with
                 | some cc =>
                   if checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant
-                      dest nv0 (I.gpr.condReads cc) k then
+                      dest nv0 cc (I.gpr.condReads cc) k then
                     acc.insert ip true
                   else acc
                 | none => acc

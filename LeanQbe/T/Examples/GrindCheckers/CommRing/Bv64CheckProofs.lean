@@ -5,10 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.Bv64EvalProofs
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `GrindCheckers.CommRing.Bv64CheckProofs`: Profile A Top-Level Checker WP & `ModuleOk`
@@ -25,7 +24,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Workspace Slice / Rejoin / Init Helpers -/

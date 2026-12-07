@@ -54,6 +54,14 @@ public section
 
 section KeyDefinitions
 
+/-- `chacha20BlockSpec`: ChaCha20 QBE contract reading `init` at `inp` and writing `out`. -/
+public theorem chacha20BlockSpec_def (out inp : BitVec 64) (m : Mem 64) (Q : Post []) (X : XPost) :
+    Examples.ChaCha.chacha20BlockSpec (out, inp, ()) m Q X ↔
+      ∃ (init : State) (old : List Row) (R : Mem 64 → Prop),
+        old.length = 4 ∧ (array (t := v4i32) out old ⋆ array (t := v4i32) inp init.toRows ⋆ R) m ∧
+        ∀ m', (array (t := v4i32) out (rfcChaCha20Core init).toRows ⋆
+          array (t := v4i32) inp init.toRows ⋆ R) m' → Q () m' := Iff.rfl
+
 /-- RFC 8439 §2.3 ChaCha20 inner double-round: column quarter rounds then diagonal rounds. -/
 public theorem rfcInnerBlock_def (s : State) :
     Examples.ChaCha.rfcInnerBlock s =
@@ -65,6 +73,10 @@ public theorem rfcChaCha20Core_def (init : State) :
 
 /-- Curve25519 prime modulus (`2^255 - 19`). -/
 public theorem p25519_def : p25519 = 2 ^ 255 - 19 := rfl
+
+/-- Base-`2^n` little-endian limb valuation (`limbsVal` base and cons step). -/
+public theorem limbsVal_def {n : Nat} (a : BitVec n) (as : List (BitVec n)) :
+    limbsVal (n := n) [] = 0 ∧ limbsVal (a :: as) = a.toNat + 2 ^ n * limbsVal as := ⟨rfl, rfl⟩
 
 /-- Empty 64-bit limb list evaluates to `0`. -/
 public theorem limbsVal_nil : limbsVal ([] : List (BitVec 64)) = 0 := rfl
@@ -180,6 +192,16 @@ theorem mul4x4_x64_nonvacuous :
         region (0x0ff8#64 - BitVec.ofNat 64 (mul4x4Compiled.bound "mul4x4"))
           (mul4x4Compiled.bound "mul4x4" + 8) ⋆ emp))
       ⟨mul4x4State0, Labels.label "mul4x4"⟩ := Bignum.mul4x4_x64_nonvacuous
+/-- Concrete execution of `addMod25519` wrapping `(p25519 - 1) + 20 = 19` mod `p25519`. -/
+theorem addMod25519_x64_nonvacuous :
+    letI : Host := addMod25519Compiled.host
+    Eventually (step1 Host.exe) (fun st => st.pc = 0x1234 ∧ (st.data.dmem =⋆ (fun m' =>
+          ∃ rs : List (BitVec 64), rs.length = 4 ∧ limbsVal rs = 19 ∧
+            (array64 0x1000#64 rs ⋆ array64 0x1020#64 Bignum.nvAddA ⋆
+              array64 0x1040#64 Bignum.nvAddB) m') ⋆
+        region (0x0ff8#64 - BitVec.ofNat 64 (addMod25519Compiled.bound "addMod25519"))
+          (addMod25519Compiled.bound "addMod25519" + 8) ⋆ emp))
+      ⟨Bignum.addMod25519State0, Labels.label "addMod25519"⟩ := Bignum.addMod25519_x64_nonvacuous
 /-- Arbitrary-`Host` correctness of Union-Find `find`. -/
 theorem find_x64_correct [hh : Host] (k₀ : Nat)
     (hc : UnionFind.compiled.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
@@ -210,6 +232,15 @@ theorem union_x64_correct [hh : Host] (k₀ : Nat) (p x y : BitVec 64)
           ⋆ region (s.regs.get64 .rsp - BitVec.ofNat 64 (UnionFind.compiled.bound "union"))
             (UnionFind.compiled.bound "union" + 8) ⋆ R)) ⟨s, Labels.label "union"⟩ :=
   UnionFind.union_x64_correct k₀ hc hu p x y n rep hx hy s ra R hp hxx hyy hsp hmem
+/-- Concrete Union-Find `union(0x1000, 1, 2)` witness on `UnionFind.compiled.host`. -/
+theorem union_x64_nonvacuous :
+    letI : Host := UnionFind.compiled.host
+    Eventually (step1 Host.exe) (fun st => st.pc = 0x1234 ∧
+        (st.data.dmem =⋆ uf 0x1000#64 4 (merge id 1 2) ⋆
+          region (0x0ff8#64 - BitVec.ofNat 64 (UnionFind.compiled.bound "union"))
+            (UnionFind.compiled.bound "union" + 8) ⋆ emp) ∧
+        merge id 1 2 1 = merge id 1 2 2 ∧ merge id 1 2 0 ≠ merge id 1 2 1)
+      ⟨UnionFind.unionState0, Labels.label "union"⟩ := UnionFind.union_x64_nonvacuous
 /-- Arbitrary-`Host` correctness of inlined Union-Find `unionInline`. -/
 theorem unionInline_x64_correct [hh : Host] (k₀ : Nat) (p x y : BitVec 64)
     (hc : UnionFind.compiled.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)

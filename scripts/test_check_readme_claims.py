@@ -30,6 +30,7 @@ def _make_sample_repo(
     manifest: dict | None = None,
     lean_files: dict[str, str] | None = None,
     headline_files: dict[str, str] | None = None,
+    legacy_single_manifest: bool = False,
 ) -> Path:
     default_lean = {
         "LeanQbe/T/Sample.lean": (
@@ -84,10 +85,26 @@ def _make_sample_repo(
             }
         ],
     }
-    _write(
-        tmp / "docs" / "claims_manifest.json",
-        json.dumps(manifest if manifest is not None else default_manifest, indent=2),
-    )
+    m = manifest if manifest is not None else default_manifest
+    if legacy_single_manifest:
+        _write(tmp / "docs" / "claims_manifest.json", json.dumps(m, indent=2))
+    else:
+        meta = {k: v for k, v in m.items() if k != "claims"}
+        _write(tmp / "docs" / "claims_meta.json", json.dumps(meta, indent=2) + "\n")
+        grouped: dict[str, list[object]] = {}
+        raw_claims = m.get("claims", [])
+        if isinstance(raw_claims, list):
+            for c in raw_claims:
+                ws = str(c.get("workstream") or "misc") if isinstance(c, dict) else "misc"
+                fname = crc.workstream_group_filename(ws)
+                grouped.setdefault(fname, []).append(c)
+        if not grouped:
+            grouped["empty.json"] = []
+        for fname, gclaims in sorted(grouped.items()):
+            _write(
+                tmp / "docs" / "claims.d" / fname,
+                json.dumps({"claims": gclaims}, indent=2) + "\n",
+            )
     return tmp
 
 
@@ -97,12 +114,12 @@ class TestRealRepoClaimsGuard(unittest.TestCase):
         self.assertEqual(errors, [])
 
     def test_real_repo_live_count_globs(self) -> None:
-        manifest = json.loads(
-            (REPO_ROOT / "docs" / "claims_manifest.json").read_text(encoding="utf-8")
+        meta = json.loads(
+            (REPO_ROOT / "docs" / "claims_meta.json").read_text(encoding="utf-8")
         )
         counts = {
             k: crc.compute_glob_count(REPO_ROOT, pat)
-            for k, pat in manifest["counts"].items()
+            for k, pat in meta["counts"].items()
         }
         for key in ("kissat_src_files", "kissat_spec_files", "kissat_proofs_files", "xed_datafiles"):
             self.assertIn(key, counts)
@@ -729,6 +746,115 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
                     any("invalid or missing 'level'" in e for e in errs),
                     f"expected rejection for level={bad_lvl!r}, got {errs}",
                 )
+
+
+class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
+    def test_schema_defaults_and_relative_theorems_pass(self) -> None:
+        lean = {
+            "LeanQbe/Claims/X64/Demo.lean": (
+                "section KeyDefinitions\n"
+                "end KeyDefinitions\n"
+                "theorem demo_thm (host : T.mach.Host) : T.FnSpec host \"f\" env 0 0 := by exact h\n"
+                "#guard_msgs in #print axioms demo_thm\n"
+            )
+        }
+        headlines = {
+            "scripts/headlines.d/claims/x64/Demo.txt": (
+                "LeanQbe.Claims.X64.Demo LeanQbe.Claims.X64.Demo.demo_thm\n"
+            )
+        }
+        manifest = {
+            "schema_version": 2,
+            "readme": "LeanQbe-README.md",
+            "counts": {},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [
+                {
+                    "id": "demo_compact",
+                    "workstream": "Demo",
+                    "status": "landed",
+                    "file": "LeanQbe/Claims/X64/Demo.lean",
+                    "theorems": ["demo_thm"],
+                    "layout": "arbitrary_host",
+                    "level": "Assembly",
+                    "arch": "x64",
+                    "verdicts": ["ok"],
+                    "witness": "none",
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td),
+                readme="# Demo\n",
+                manifest=manifest,
+                lean_files=lean,
+                headline_files=headlines,
+            )
+            self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=True), [])
+
+    def test_default_forbid_hypotheses_rejects_module_ok(self) -> None:
+        lean = {
+            "LeanQbe/T/Sample.lean": (
+                "theorem bad_modok (hm : ModuleOk G m) (host : T.mach.Host) : "
+                "T.FnSpec host \"f\" env 0 0 := by exact h\n"
+            )
+        }
+        manifest = {
+            "schema_version": 2,
+            "readme": "LeanQbe-README.md",
+            "counts": {},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [
+                {
+                    "id": "modok_default",
+                    "workstream": "Sample",
+                    "status": "landed",
+                    "file": "LeanQbe/T/Sample.lean",
+                    "theorems": ["bad_modok"],
+                    "layout": "arbitrary_host",
+                    "headlines_file": "scripts/headlines.d/sample.txt",
+                    "level": "Assembly",
+                    "arch": "core",
+                    "verdicts": ["ok"],
+                    "witness": "none",
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td), readme="# Demo\n", manifest=manifest, lean_files=lean
+            )
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            self.assertTrue(any("forbidden hypothesis 'ModuleOk'" in e for e in errs), errs)
+
+    def test_compact_claim_strips_defaults_and_prefixes(self) -> None:
+        raw = {
+            "id": "c1",
+            "file": "LeanQbe/Claims/Arm64/Demo.lean",
+            "module": "LeanQbe.Claims.Arm64.Demo",
+            "theorems": ["LeanQbe.Claims.Arm64.Demo.thm1", "Other.Ns.thm2"],
+            "axioms": "std3",
+            "forbid_hypotheses": ["ModuleOk"],
+            "headlines_file": "scripts/headlines.d/claims/arm64/Demo.txt",
+        }
+        comp = crc.compact_claim(raw)
+        self.assertNotIn("module", comp)
+        self.assertNotIn("axioms", comp)
+        self.assertNotIn("forbid_hypotheses", comp)
+        self.assertNotIn("headlines_file", comp)
+        self.assertEqual(comp["theorems"], ["thm1", "Other.Ns.thm2"])
+
+    def test_check_sync_flags_stale_and_invalid_base_commit(self) -> None:
+        self.assertEqual(
+            crc.run_checks(REPO_ROOT, fast=False, verify_headlines=False, check_sync=True), []
+        )
+        stale_errs = crc.check_manifest_sync(
+            REPO_ROOT, {"base_commit": "17fecef5c1e20e476198b6093f4da548c01afe4e"}, max_behind=50
+        )
+        self.assertTrue(any("stale base_commit" in e for e in stale_errs), stale_errs)
+        bad_errs = crc.check_manifest_sync(REPO_ROOT, {"base_commit": "000000000000"})
+        self.assertTrue(any("not a valid commit" in e for e in bad_errs), bad_errs)
 
 
 if __name__ == "__main__":

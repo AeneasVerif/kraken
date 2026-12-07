@@ -8,6 +8,7 @@ import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.Amd64.IselZeroLemmas
 import LeanQbe.T.Amd64.IselVecLemmas3
 import LeanQbe.T.Amd64.FrameLemmas
+import LeanQbe.T.Amd64.BlockLayoutLemmas
 
 /-!
 # SysV x64 `LabelClean`, `TargetLayout`, `TargetInit`, & Concrete Lifting
@@ -64,6 +65,10 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
     cases h1; exact x64Gpr_cmpMemAddrScr_noLab h2 l
   testMemZextIdx _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
     cases h1; exact x64Gpr_testMemZextIdx_noLab h2 l
+  testOpScr _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
+    cases h1; exact x64Gpr_testOpScr_noLab h2 l
+  testMemScr _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
+    cases h1; exact x64Gpr_testMemScr_noLab h2 l
   load _ _ _ _ _ h l := x64Gpr_load_noLab h l
   store _ _ _ _ _ h l := x64Gpr_store_noLab h l
   clearFlags l := x64Gpr_clearFlags_noLab l
@@ -84,6 +89,14 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   call := x64Call_noLab
   exitJmp := x64ExitJmp_noLab
   ret := x64Ret_noLab
+  postPair_label_mem := x64LayoutDirs_label_mem_or_syn
+  postPair_labelsUnique := x64LayoutDirs_labelsUnique
+
+/-- `x64Target`'s post-lowering `x64LayoutDirs` (X4 profile-free block placement &
+branch-polarity layout) pass preserves labels and soundness. -/
+instance x64PostPairOk : PostPairOk x64Target where
+  label_mem _ := x64LayoutDirs_label_mem_of_mem
+  lowerFn_correct _ := x64_lowerFn_layout_correct x64LabelClean
 
 /-! ## 2. Concrete Kraken x64 `TargetLayout` -/
 

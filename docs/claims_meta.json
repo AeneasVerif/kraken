@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "base_commit": "338b888a5822",
+  "readme": "LeanQbe-README.md",
+  "counts": {
+    "kissat_src_files": "LeanQbe/T/Examples/Kissat/Src/**/*.lean",
+    "kissat_spec_files": "LeanQbe/T/Examples/Kissat/Spec/**/*.lean",
+    "kissat_proofs_files": "LeanQbe/T/Examples/Kissat/Proofs/**/*.lean",
+    "xed_datafiles": "third_party/xed-v2026.08.23/{dgen,enum}/*.txt",
+    "claims_modules": "LeanQbe/Claims/**/*.lean"
+  },
+  "unlanded_denylist_in_status_table": [
+    "cec_check_bytes",
+    "CecSound",
+    "XedMatchesKraken",
+    "CodeImage.Returns",
+    "CodeBlobRefinesHost"
+  ]
+}

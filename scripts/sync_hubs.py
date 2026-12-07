@@ -2,14 +2,16 @@
 """Check and generate LeanQbe barrel and subsystem hub modules.
 
 Inspects tracked `.lean` files under `LeanQbe/` and validates or generates the
-11 pure re-export barrel/hub files (`LeanQbe.lean`, `LeanQbeAmd64.lean`,
-`LeanQbeArm64.lean`, `LeanQbeBootstrap0.lean`, and the 7 subsystem `*Hub.lean`
+12 pure re-export barrel/hub files (`LeanQbe.lean`, `LeanQbeAmd64.lean`,
+`LeanQbeArm64.lean`, `LeanQbeBootstrap0.lean`, and the 8 subsystem `*Hub.lean`
 files), respecting the exact arch-isolation partition from `lakefile.toml` and
 `scripts/check.sh`.
 
 Usage:
   python3 -B scripts/sync_hubs.py --check [--strict] [--root .]
   python3 -B scripts/sync_hubs.py --write [--root .]
+  python3 -B scripts/sync_hubs.py --list-hubs
+  python3 -B scripts/sync_hubs.py --merge-driver BASE OURS THEIRS [PATH]
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from lean_imports import (
     ARISCA_ARM_PFX,
     ARISCA_X64_PFX,
     ARM_PFX,
+    BARREL_PATHS,
     BITBLAST_ARM_PFX,
     BITBLAST_X64_PFX,
     CEC_ARM_PFX,
@@ -45,6 +48,8 @@ from lean_imports import (
     rel_path_to_mod,
     strip_comments_line,
 )
+
+HUB_PATHS: tuple[str, ...] = tuple(mod_to_rel_path(h).as_posix() for h in ALL_HUBS)
 
 HUB_DOCSTRINGS: dict[str, str] = {
     "LeanQbe": (
@@ -83,6 +88,10 @@ HUB_DOCSTRINGS: dict[str, str] = {
         "/-! Subsystem hub re-exporting LeanLCNF frontend and coverage "
         "modules. -/"
     ),
+    "LeanQbe.T.FastInterp.Hub": (
+        "/-!\nSubsystem hub re-exporting FastInterp VM, bytecode, compiler, and\n"
+        "verified execution modules (`LeanQbe.T.FastInterp.*`).\n-/"
+    ),
     "LeanQbe.T.Examples.Hub": (
         "/-! Subsystem hub re-exporting non-Kissat, non-XED example, LRAT, and "
         "benchmark program modules. -/"
@@ -94,67 +103,161 @@ HUB_DOCSTRINGS: dict[str, str] = {
 }
 
 
-def parse_barrel_file(path: Path) -> tuple[list[ImportStmt], list[str]]:
-    """Validate that `path` is a pure re-export barrel/hub file."""
+def parse_barrel_text(
+    text: str, label: str | Path = "<hub>"
+) -> tuple[list[ImportStmt], list[str]]:
+    """Validate that `text` is a pure re-export barrel/hub file."""
     imports: list[ImportStmt] = []
     errors: list[str] = []
     seen_module = False
     depth = 0
     seen_mods: set[str] = set()
 
-    with path.open("r", encoding="utf-8") as fh:
-        for lineno, raw_line in enumerate(fh, start=1):
-            s, depth, _ = strip_comments_line(raw_line, depth)
-            if not s:
-                continue
-            if s == "module":
-                if seen_module:
-                    errors.append(f"{path}:{lineno}: duplicate `module` line")
-                seen_module = True
-                continue
-            if s == "set_option autoImplicit false":
-                continue
-            m = IMPORT_LINE_RE.match(s)
-            if m:
-                vis, is_meta, is_all, mod = (
-                    m.group(1),
-                    m.group(2),
-                    m.group(3),
-                    m.group(4),
-                )
-                if vis != "public" or is_meta is not None or is_all is not None:
-                    errors.append(
-                        f"{path}:{lineno}: hub import `{s}` must be plain "
-                        f"`public import {mod}`"
-                    )
-                if mod in seen_mods:
-                    errors.append(
-                        f"{path}:{lineno}: duplicate import `{mod}`"
-                    )
-                seen_mods.add(mod)
-                imports.append(
-                    ImportStmt(
-                        line=lineno,
-                        module=mod,
-                        is_public=(vis == "public"),
-                        is_meta=(is_meta is not None),
-                        is_all=(is_all is not None),
-                    )
-                )
-                continue
-            errors.append(
-                f"{path}:{lineno}: non-barrel statement in hub file: `{s}`"
+    for lineno, raw_line in enumerate(text.splitlines(keepends=True), start=1):
+        s, depth, _ = strip_comments_line(raw_line, depth)
+        if not s:
+            continue
+        if s == "module":
+            if seen_module:
+                errors.append(f"{label}:{lineno}: duplicate `module` line")
+            seen_module = True
+            continue
+        if s == "set_option autoImplicit false":
+            continue
+        m = IMPORT_LINE_RE.match(s)
+        if m:
+            vis, is_meta, is_all, mod = (
+                m.group(1),
+                m.group(2),
+                m.group(3),
+                m.group(4),
             )
+            if vis != "public" or is_meta is not None or is_all is not None:
+                errors.append(
+                    f"{label}:{lineno}: hub import `{s}` must be plain "
+                    f"`public import {mod}`"
+                )
+            if mod in seen_mods:
+                errors.append(
+                    f"{label}:{lineno}: duplicate import `{mod}`"
+                )
+            seen_mods.add(mod)
+            imports.append(
+                ImportStmt(
+                    line=lineno,
+                    module=mod,
+                    is_public=(vis == "public"),
+                    is_meta=(is_meta is not None),
+                    is_all=(is_all is not None),
+                )
+            )
+            continue
+        errors.append(
+            f"{label}:{lineno}: non-barrel statement in hub file: `{s}`"
+        )
     if not seen_module:
-        errors.append(f"{path}: missing `module` header")
+        errors.append(f"{label}: missing `module` header")
     if depth != 0:
-        errors.append(f"{path}: unclosed block comment")
+        errors.append(f"{label}: unclosed block comment")
     return imports, errors
 
 
+def parse_barrel_file(path: Path) -> tuple[list[ImportStmt], list[str]]:
+    """Validate that `path` is a pure re-export barrel/hub file."""
+    return parse_barrel_text(path.read_text(encoding="utf-8"), path)
+
+
+def _order_hub_imports(hub: str | None, mods: set[str]) -> list[str]:
+    if hub == "LeanQbe":
+        sub_order = {m: idx for idx, m in enumerate(SUBSYSTEM_HUBS)}
+        return sorted(mods, key=lambda m: (sub_order.get(m, len(SUBSYSTEM_HUBS)), m))
+    if hub in ("LeanQbeAmd64", "LeanQbeArm64") and "LeanQbe.T.CoreHub" in mods:
+        return ["LeanQbe.T.CoreHub", *sorted(mods - {"LeanQbe.T.CoreHub"})]
+    return sorted(mods)
+
+
+def merge_barrel_texts(
+    base_txt: str,
+    ours_txt: str,
+    theirs_txt: str,
+    *,
+    rel_path: str = "",
+    hub: str | None = None,
+) -> tuple[str | None, list[str]]:
+    """Perform semantic 3-way set merge of pure-barrel hub files.
+
+    Returns `(merged_text, errors)`. If any side has non-barrel statements
+    (other than an empty `base_txt` in add/add conflicts), returns `(None, errors)`.
+    """
+    all_errs: list[str] = []
+    if base_txt.strip():
+        base_imps, base_errs = parse_barrel_text(base_txt, f"{rel_path or 'hub'}:base")
+        all_errs.extend(base_errs)
+    else:
+        base_imps = []
+    ours_imps, ours_errs = parse_barrel_text(ours_txt, f"{rel_path or 'hub'}:ours")
+    all_errs.extend(ours_errs)
+    theirs_imps, theirs_errs = parse_barrel_text(theirs_txt, f"{rel_path or 'hub'}:theirs")
+    all_errs.extend(theirs_errs)
+    if all_errs:
+        return None, all_errs
+
+    base_set = {i.module for i in base_imps}
+    ours_set = {i.module for i in ours_imps}
+    theirs_set = {i.module for i in theirs_imps}
+    merged_set = ((ours_set | theirs_set) - (base_set - ours_set) - (base_set - theirs_set))
+
+    hub_name = hub
+    if hub_name is None and rel_path:
+        cand = rel_path_to_mod(Path(rel_path))
+        if cand in HUB_DOCSTRINGS:
+            hub_name = cand
+
+    ordered = _order_hub_imports(hub_name, merged_set)
+    if hub_name in HUB_DOCSTRINGS:
+        return render_hub(hub_name, ordered), []
+
+    doc_match = re.search(r"/-!.*?-/", ours_txt, flags=re.DOTALL)
+    doc = doc_match.group(0) if doc_match else "/-! Auto-merged pure re-export hub. -/"
+    lines: list[str] = ["module", ""]
+    for mod in ordered:
+        lines.append(f"public import {mod}")
+    lines.extend(["", "set_option autoImplicit false", "", doc, ""])
+    return "\n".join(lines), []
+
+
+def run_merge_driver(args: list[str]) -> int:
+    """Git custom merge driver (`merge.leanqbe-hub.driver`) entrypoint: `BASE OURS THEIRS [PATH]`."""
+    if len(args) not in (3, 4):
+        print(
+            "ERROR: --merge-driver requires 3 or 4 args: BASE OURS THEIRS [PATH]",
+            file=sys.stderr,
+        )
+        return 2
+    base_p, ours_p, theirs_p = Path(args[0]), Path(args[1]), Path(args[2])
+    rel_path = args[3] if len(args) == 4 else ""
+    merged, errs = merge_barrel_texts(
+        base_p.read_text(encoding="utf-8"),
+        ours_p.read_text(encoding="utf-8"),
+        theirs_p.read_text(encoding="utf-8"),
+        rel_path=rel_path,
+    )
+    if merged is not None:
+        ours_p.write_text(merged, encoding="utf-8")
+        return 0
+    fallback = subprocess.run(
+        ["git", "merge-file", str(ours_p), str(base_p), str(theirs_p)],
+        check=False,
+    )
+    if errs and fallback.returncode != 0:
+        for e in errs[:5]:
+            print(f"sync_hubs --merge-driver fallback ({e})", file=sys.stderr)
+    return fallback.returncode if fallback.returncode != 0 else 1
+
+
 ARCH_CORE_EXCLUDE_RE = re.compile(
-    r"^(?:Arisca(?:Cert.*)?|Bitblast(?:FidelityParam|PlanFidelity|AriscaCert|KbNv.*)"
-    r"|Cec(?:FrontDoor)?(?:Cert.*|HybCert.*|NvTier2.*)?|Determinism"
+    r"^(?:Aiger(?:Witness|Bmc)Cert.*|Arisca(?:Cert.*)?|Bitblast(?:FidelityParam|PlanFidelity|AriscaCert|KbNv.*)"
+    r"|Cec(?:FrontDoor(?:19)?)?(?:Cert.*|Hyb(?:Guest)?Cert.*|NvTier2.*)?|Determinism"
     r"|Examples\.Native(?:AriscaCheck|Cec.*)|Kissat.*|LcnfC0.*Cert.*)$"
 )
 
@@ -176,11 +279,11 @@ def _expand_lib_seeds(entry: dict[str, object], tracked: dict[str, Path]) -> lis
         for pat in vals:
             if not isinstance(pat, str):
                 continue
-            if pat.endswith(".+"):
+            if pat.endswith(".*"):
                 base = pat[:-2]
                 pfx = base + "."
                 matched = sorted(m for m in tracked if m == base or m.startswith(pfx))
-            elif pat.endswith(".*"):
+            elif pat.endswith(".+"):
                 pfx = pat[:-1]
                 matched = sorted(m for m in tracked if m.startswith(pfx))
             else:
@@ -261,11 +364,10 @@ def verify_lakefile(
             if not entry:
                 continue
             globs = entry.get("globs", [])
-            if not isinstance(globs, list) or not globs or any(
-                g.endswith((".*", ".+")) for g in globs
-            ):
+            if not isinstance(globs, list) or not globs:
                 continue
-            glob_set = set(globs)
+            expanded = _expand_lib_seeds(entry, tracked)
+            glob_set = set(expanded)
             want = {
                 mod
                 for mod in tracked
@@ -275,7 +377,20 @@ def verify_lakefile(
             if not want:
                 continue
             missing_globs = sorted(want - glob_set)
-            stale_globs = sorted(g for g in globs if g not in tracked)
+            stale_globs = sorted(
+                g for g in globs if not g.endswith((".*", ".+")) and g not in tracked
+            )
+            empty_wildcards = sorted(
+                g
+                for g in globs
+                if g.endswith((".*", ".+"))
+                and not _expand_lib_seeds({"globs": [g]}, tracked)
+            )
+            excluded_matched = sorted(
+                mod
+                for mod in glob_set
+                if mod.startswith(pfx) and ARCH_CORE_EXCLUDE_RE.match(mod[len(pfx):])
+            )
             if missing_globs:
                 errors.append(
                     f"lakefile.toml {lib_name}.globs missing module(s): "
@@ -285,6 +400,16 @@ def verify_lakefile(
                 errors.append(
                     f"lakefile.toml {lib_name}.globs has non-existent module(s): "
                     + ", ".join(stale_globs)
+                )
+            if empty_wildcards:
+                errors.append(
+                    f"lakefile.toml {lib_name}.globs wildcard(s) match no modules: "
+                    + ", ".join(empty_wildcards)
+                )
+            if excluded_matched:
+                errors.append(
+                    f"lakefile.toml {lib_name}.globs matched excluded cert/Kissat module(s): "
+                    + ", ".join(excluded_matched)
                 )
     return errors
 
@@ -366,6 +491,8 @@ def classify_module(mod: str) -> str | None:
         return "LeanQbe.T.Frontend.C0.Hub"
     if mod.startswith("LeanQbe.T.LeanLCNF."):
         return "LeanQbe.T.LeanLCNF.Hub"
+    if mod.startswith("LeanQbe.T.FastInterp."):
+        return "LeanQbe.T.FastInterp.Hub"
     if mod.startswith("LeanQbe.T.Examples.Kissat."):
         return "LeanQbe.T.Examples.Kissat.BaseHub"
     if mod.startswith("LeanQbe.T.Examples."):
@@ -598,6 +725,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Deterministically write sorted pure re-export hub files.",
     )
+    mode.add_argument(
+        "--list-hubs",
+        action="store_true",
+        help="Print the repo-relative paths of all 12 generated hub files and exit.",
+    )
+    mode.add_argument(
+        "--merge-driver",
+        nargs="+",
+        metavar="ARG",
+        help="Git 3-way custom merge driver: BASE OURS THEIRS [PATH].",
+    )
     ap.add_argument(
         "--strict",
         action="store_true",
@@ -609,6 +747,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Repository root (default: cwd if LeanQbe checkout, else script parent).",
     )
     args = ap.parse_args(argv)
+    if args.list_hubs:
+        for hp in HUB_PATHS:
+            print(hp)
+        return 0
+    if args.merge_driver is not None:
+        return run_merge_driver(args.merge_driver)
     root = Path(args.root).resolve() if args.root else default_root()
 
     if args.check:

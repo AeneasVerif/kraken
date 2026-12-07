@@ -145,8 +145,8 @@ theorem aigBmc_moduleOk : ModuleOk aigBmcEnv aigBmcModule :=
 theorem aigBmcLinked_moduleOk : ModuleOk aigBmcLinkedEnv aigBmcLinkedMod :=
   LeanQbe.T.Examples.Cec.Bmc.Link.aigBmcLinked_moduleOk
 
-/-- Exact function count of the closed linked module (`556 + 24`). -/
-theorem aigBmcLinkedMod_fns_length : aigBmcLinkedMod.fns.length = 580 :=
+/-- Exact function count of the closed linked module (`520 + 24`). -/
+theorem aigBmcLinkedMod_fns_length : aigBmcLinkedMod.fns.length = 544 :=
   LeanQbe.T.Examples.Cec.Bmc.Link.aigBmcLinkedMod_fns_length
 
 /-- End-to-end closed IR WP soundness for `aig_bmc` under

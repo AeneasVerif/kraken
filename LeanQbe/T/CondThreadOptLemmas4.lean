@@ -889,6 +889,57 @@ theorem pcStep_opt_wp {ρ : PEnv} {next : Nat} {F : List BoolFact}
       exact (List.mem_append.1 hq).elim (hctx _) ((hG.1.updTup ys) _)
     · exact (List.mem_append.1 hq).elim (hreal _) (hG.2 _)
 
+private theorem pValShapeEq_unoptArg {t : Ty} (a : Arg (PVal (CTOptV Val)) t) :
+    PValShapeEq (toPVal a) (toPVal (unoptArg a)) := by
+  cases a with
+  | imm c => exact ⟨rfl, rfl⟩
+  | var p =>
+    refine ⟨rfl, ?_⟩
+    dsimp only [toPVal, unoptArg, unoptPVal]
+    cases p.out <;> first | exact trivial | exact rfl
+
+private theorem trel_toPVals_unoptArgs_shape :
+    {ts : List Ty} → (a : Tup (Arg (PVal (CTOptV Val))) ts) →
+    TRel (fun _ => PValShapeEq) (toPVals a) (toPVals (unoptArgs a))
+  | [], () => .nil
+  | _ :: _, (x, xs) => .cons (pValShapeEq_unoptArg x) (trel_toPVals_unoptArgs_shape xs)
+
+private theorem pGoodArgs_unopt_resolveBoolArgs {ρ : PEnv} {b : Nat} {F : List BoolFact}
+    (hF : FactsOk ρ b F) {G : Ctx (PVal (CTOptV Val)) Val} (hG : PGoodOptCtx ρ b G) :
+    {ts : List Ty} → {a₁ : Tup (Arg (PVal (CTOptV Val))) ts} → {a₂ : Tup (Arg Val) ts} →
+    TRel (ArgRel G) a₁ a₂ →
+    PGoodArgs ρ b (unoptArgs (resolveBoolArgs F a₁)) (vals a₂)
+  | [], (), (), .nil => trivial
+  | t :: _, (x₁, _), (x₂, _), .cons hx hxs => by
+    have ih := pGoodArgs_unopt_resolveBoolArgs hF hG hxs
+    cases t with
+    | bool =>
+      dsimp only [resolveBoolArgs, unoptArgs, vals]
+      refine ⟨?_, ih⟩
+      dsimp only [resolveBoolArg]
+      cases hres : resolveBool? F x₁ with
+      | some bv =>
+        exact ⟨(resolveBool?_opt_sound hF hG hx hres).symm, PInfoOk.empty _⟩
+      | none =>
+        obtain ⟨_, _, _, hpg⟩ := argRel_pGoodOpt hG hx
+        exact hpg
+    | bits _ | float _ | pair _ _ =>
+      obtain ⟨_, _, _, hpg⟩ := argRel_pGoodOpt hG hx
+      exact ⟨hpg, ih⟩
+
+/-- Soundness of `factsImpliedAtJump` on `PVal (CTOptV Val)` under `PGoodOptCtx`. -/
+theorem factsImpliedAtJump_opt_sound {ρ : PEnv} {baseD next : Nat}
+    {F : List BoolFact} (hF : FactsOk ρ next F)
+    {G : Ctx (PVal (CTOptV Val)) Val} (hG : PGoodOptCtx ρ next G)
+    {ts : List Ty} {a₁ : Tup (Arg (PVal (CTOptV Val))) ts} {a₂ : Tup (Arg Val) ts}
+    (hargs : TRel (ArgRel G) a₁ a₂) {reqFacts : List BoolFact}
+    (himp : factsImpliedAtJump baseD F (resolveBoolArgs F a₁) reqFacts = true) :
+    FactsOk (PEnv.updTup ρ baseD (vals a₂)) (baseD + ts.length) reqFacts := by
+  have himp' : factsImpliedAtJump baseD F (unoptArgs (resolveBoolArgs F a₁)) reqFacts = true := by
+    rw [← factsImpliedAtJump_shape_eq baseD F (trel_toPVals_unoptArgs_shape (resolveBoolArgs F a₁))]
+    exact himp
+  exact factsImpliedAtJump_sound hF (pGoodArgs_unopt_resolveBoolArgs hF hG hargs) himp'
+
 end CondThreadOptImpl
 
 end LeanQbe.T

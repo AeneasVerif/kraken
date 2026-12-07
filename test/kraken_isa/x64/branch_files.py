@@ -295,20 +295,29 @@ def main() -> int:
         common.assert_canary("x64")
         files = write_branch_corpus(out_dir)
         assert len(files) <= 120, f"Exceeded 120 file budget: {len(files)}"
+        asm_tests, _ = common.load_kraken_modules("x64")
+        asm_tests.SDE_RUNNER = None
         bin_root = common.resolve_bin_root("krakenrunner_x64")
-        asm_tests_script = bin_root / "Kraken/X64/Test/asm_tests.py"
-        if not asm_tests_script.exists():
-            asm_tests_script = common.ROOT / "Kraken/X64/Test/asm_tests.py"
-        print(f"[branch_files] Running {len(files)} .S files via {asm_tests_script} --skip-sde (cwd={bin_root})")
-        res = subprocess.run(
-            [sys.executable, "-B", str(asm_tests_script), "--skip-sde", str(out_dir)],
-            cwd=bin_root,
-            timeout=580,
-        )
+        print(f"[branch_files] Running {len(files)} .S files via asm_tests.test_file (cwd={bin_root})")
+        import os
+        old_cwd = os.getcwd()
+        failures = []
+        try:
+            os.chdir(bin_root)
+            for f in files:
+                ok, err = asm_tests.test_file(f)
+                if not ok:
+                    failures.append((f.name, err))
+        finally:
+            os.chdir(old_cwd)
+        if failures:
+            for nm, err in failures[:10]:
+                print(f"  [FAIL] {nm}:\n{err}", file=sys.stderr)
+        rc = 1 if failures else 0
         dt = time.perf_counter() - t0
         ctrl_covered = ["jcc(20 codes x taken/not-taken)", "jmp(rel/reg/mem)", "call(rel/reg)", "ret", "push", "pop(incl. %rsp)", "nop", ".align"]
-        print(f"[branch_files] files={len(files)} rc={res.returncode} wall={dt:.1f}s ctrl_ops={len(ctrl_covered)}/8: {', '.join(ctrl_covered)}")
-        return res.returncode
+        print(f"[branch_files] files={len(files)} rc={rc} wall={dt:.1f}s ctrl_ops={len(ctrl_covered)}/8: {', '.join(ctrl_covered)}")
+        return rc
     finally:
         if cleanup:
             shutil.rmtree(out_dir, ignore_errors=True)

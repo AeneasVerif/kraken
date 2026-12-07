@@ -1348,7 +1348,7 @@ private theorem extractLea64_addImm {G : VCtx} {defs : Trie DefFact}
     (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {x : Nat} {vx c rv : BitVec 64}
     (hmx : ⟨i64, vx, x⟩ ∈ G) (hrv : rv = vx + c)
     {base? : Option Nat} {idx : Nat} {sc : AddrScale} {disp : Int64}
-    (h : (match defs.find? x with
+    (h : (match addrDefOf true defs x with
       | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d + c))
       | _ =>
         match recordAddVarImm defs x c with
@@ -1362,40 +1362,59 @@ private theorem extractLea64_addImm {G : VCtx} {defs : Trie DefFact}
     ∃ vi : BitVec 64, ⟨i64, vi, idx⟩ ∈ G ∧ ∃ vb : BitVec 64,
       (∀ b, base? = some b → ⟨i64, vb, b⟩ ∈ G) ∧
       rv = (if base?.isSome then vb else 0#64) + (vi <<< sc.shift) + disp.toBitVec := by
-  cases hdx : defs.find? x with
-  | none => simp [hdx, recordAddVarImm] at h
-  | some d =>
-    have hxok := hdefs x d hdx
-    rw [hdx] at h
-    cases d with
-    | imm64 _ | addImm64 _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
-    | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _
-    | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ | mulVarVar _ _ _ =>
-      simp [recordAddVarImm, hdx] at h
-    | scaleOff idx0 sh0 d0 =>
-      simp only [recordAddVarImm, hdx] at h
-      split at h
-      · cases h
-      · obtain ⟨sc0, hsc, he⟩ := Option.map_eq_some_iff.mp h
-        cases he
+  have fallback : (match recordAddVarImm defs x c with
+      | .scaleOff idx sh disp =>
+        if Nat.beq sh 0 then none
+        else (AddrScale.ofShift? sh).map fun sc => (none, idx, sc, Int64.ofBitVec disp)
+      | .addrSum b idx sh disp =>
+        if Nat.beq sh 0 && disp == 0#64 then none
+        else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
+      | _ => none) = some (base?, idx, sc, disp) →
+      ∃ vi : BitVec 64, ⟨i64, vi, idx⟩ ∈ G ∧ ∃ vb : BitVec 64,
+        (∀ b, base? = some b → ⟨i64, vb, b⟩ ∈ G) ∧
+        rv = (if base?.isSome then vb else 0#64) + (vi <<< sc.shift) + disp.toBitVec := by
+    intro hf
+    cases hdx : defs.find? x with
+    | none => simp [hdx, recordAddVarImm] at hf
+    | some d =>
+      have hxok := hdefs x d hdx
+      cases d with
+      | imm64 _ | addImm64 _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
+      | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _
+      | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
+      | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ =>
+        simp [recordAddVarImm, hdx] at hf
+      | scaleOff idx0 sh0 d0 =>
+        simp only [recordAddVarImm, hdx] at hf
+        split at hf; · cases hf
+        obtain ⟨sc0, hsc, he⟩ := Option.map_eq_some_iff.mp hf; cases he
         obtain ⟨vi, hi, hvx⟩ := hxok vx hmx
         exact ⟨vi, hi, 0#64, by simp, by
           simp [hrv, hvx, addrScale_ofShift_eq hsc, BitVec.add_assoc]⟩
+      | addrSum b0 idx0 sh0 d0 =>
+        cases sh0 with
+        | zero => simp [recordAddVarImm, hdx] at hf
+        | succ _ =>
+          simp only [recordAddVarImm, hdx, Nat.beq_eq, Nat.add_one_ne_zero, ↓reduceIte] at hf
+          obtain ⟨sc0, hsc, he⟩ := Option.map_eq_some_iff.mp hf; cases he
+          obtain ⟨vb, vi, hb, hi, hvx⟩ := hxok.1 vx hmx
+          exact ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hb, by
+            simp [hrv, hvx, addrScale_ofShift_eq hsc, BitVec.add_assoc]⟩
+  cases hax : addrDefOf true defs x with
+  | none => rw [hax] at h; exact fallback h
+  | some d =>
+    rw [hax] at h
+    cases d with
     | addrSum b0 idx0 sh0 d0 =>
       cases sh0 with
       | zero =>
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         rcases h with ⟨rfl, rfl, rfl, rfl⟩
-        obtain ⟨vb, vi, hb, hi, hvx⟩ := hxok.1 vx hmx
+        obtain ⟨vb, vi, hb, hi, hvx⟩ := (addrDefOf_ok hdefs hax).1 vx hmx
         exact ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hb, by
           simp [hrv, hvx, AddrScale.shift, Int64.toBitVec_ofBitVec, BitVec.add_assoc]⟩
-      | succ sh' =>
-        simp only [recordAddVarImm, hdx, Nat.beq_eq, Nat.add_one_ne_zero, ↓reduceIte] at h
-        obtain ⟨sc0, hsc, he⟩ := Option.map_eq_some_iff.mp h
-        cases he
-        obtain ⟨vb, vi, hb, hi, hvx⟩ := hxok.1 vx hmx
-        exact ⟨vi, hi, vb, fun _ hb' => by cases hb'; exact hb, by
-          simp [hrv, hvx, addrScale_ofShift_eq hsc, BitVec.add_assoc]⟩
+      | succ _ => exact fallback h
+    | _ => exact fallback h
 
 private theorem extractLea64_varVar_aux {G : VCtx} {defs : Trie DefFact}
     (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {x y : Nat} {vx vy : BitVec 64}
@@ -1501,7 +1520,7 @@ private theorem extractLea64_some_addImm {G : VCtx} {defs : Trie DefFact}
     (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {x : Nat} {vx c rv : BitVec 64}
     (hmx : ⟨i64, vx, x⟩ ∈ G) (hrv : rv = vx + c)
     {base? : Option Nat} {idx : Nat} {sc : AddrScale} {disp : Int64}
-    (h : (match defs.find? x with
+    (h : (match addrDefOf true defs x with
       | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d + c))
       | _ =>
         match some (recordAddVarImm defs x c) with
@@ -1515,7 +1534,7 @@ private theorem extractLea64_some_addImm {G : VCtx} {defs : Trie DefFact}
     ∃ vi : BitVec 64, ⟨i64, vi, idx⟩ ∈ G ∧ ∃ vb : BitVec 64,
       (∀ b, base? = some b → ⟨i64, vb, b⟩ ∈ G) ∧
       rv = (if base?.isSome then vb else 0#64) + (vi <<< sc.shift) + disp.toBitVec := by
-  have h' : (match defs.find? x with
+  have h' : (match addrDefOf true defs x with
       | some (.addrSum b idx 0 d) => some (some b, idx, .s1, Int64.ofBitVec (d + c))
       | _ =>
         match recordAddVarImm defs x c with
@@ -1526,7 +1545,7 @@ private theorem extractLea64_some_addImm {G : VCtx} {defs : Trie DefFact}
           if Nat.beq sh 0 && disp == 0#64 then none
           else (AddrScale.ofShift? sh).map fun sc => (some b, idx, sc, Int64.ofBitVec disp)
         | _ => none) = some (base?, idx, sc, disp) := by
-    cases hdx : defs.find? x with
+    cases hdx : addrDefOf true defs x with
     | none =>
       rw [hdx] at h
       cases hrec : recordAddVarImm defs x c <;> simp only [hrec] at h <;> exact h
@@ -1596,7 +1615,8 @@ private theorem extractLea64_recAddVarImm {G : VCtx} {defs : Trie DefFact}
     cases d with
     | imm64 _ | addImm64 _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
     | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _
-    | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ | mulVarVar _ _ _ =>
+    | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
+    | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ =>
       simp [recordAddVarImm, hdx] at h
     | scaleOff idx0 sh0 d0 =>
       simp only [recordAddVarImm, hdx] at h
@@ -2202,7 +2222,7 @@ private theorem extractLeaZextImm_ok {G : VCtx} {defs : Trie DefFact}
         exact ⟨vi, hmi, 0#64, by simp, by
           simp [hvx, Int64.toBitVec_ofBitVec, BitVec.add_assoc]⟩
       · simp at hs
-  cases hdx : defs.find? x with
+  cases hdx : addrDefOf true defs x with
   | none => rw [hdx] at h; exact fallback h
   | some df =>
     rw [hdx] at h
@@ -2210,7 +2230,7 @@ private theorem extractLeaZextImm_ok {G : VCtx} {defs : Trie DefFact}
     | addrSum b i sh d =>
       obtain ⟨⟨rb, ridx, zv⟩, hz, he⟩ := Option.map_eq_some_iff.mp h
       simp only [Prod.mk.injEq] at he; rcases he with ⟨rfl, rfl, rfl, rfl⟩
-      obtain ⟨vb0, vi0, hb0, hi0, hvx⟩ := (hdefs x _ hdx).1 vx hmx
+      obtain ⟨vb0, vi0, hb0, hi0, hvx⟩ := (addrDefOf_ok hdefs hdx).1 vx hmx
       obtain ⟨vb, vi, hmb, hmi, hsum⟩ := zextAddrSumVar_ok hdefs hb0 hi0 hz
       refine ⟨vi, hmi, vb, fun _ hb' => by cases hb'; exact hmb, ?_⟩
       simp [hvx, Int64.toBitVec_ofBitVec]

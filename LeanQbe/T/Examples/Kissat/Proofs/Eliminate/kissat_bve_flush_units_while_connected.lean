@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_bve_flush_units_while_connected`
@@ -38,6 +39,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Src.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure Header, Array-Length, and Scratch-Buffer Helpers -/
 
@@ -708,7 +710,7 @@ private theorem flush_heap_push_call_wp {τ : List Ty} (Γ : Env)
         flush_heap_push_arrs hb1 hwv_l hws hqs_l hws1 hsc_l hss, hlay,
         flush_sep_hpush.mp hm0, fun hlen' ws1' ss' m2 hws1' hss' hbd hm2 => ?_⟩
       have hbd' : hlen'.toNat ≤ h1.cur_vars.toNat := by
-        apply hbd; rw [Dense.bv32_setWidth64_toNat]
+        apply hbd; rw [Common.bv32_setWidth64_toNat]
         have hok0 := (hscr.2.2 hhh h2048).2
         rw [← hhidx, List.getElem?_eq_getElem hidx_lt, Option.getD_some] at hok0; exact hok0
       have hm2_u := flush_sep_hpush.mpr hm2; clear hm0 hm2
@@ -1269,11 +1271,11 @@ public theorem kissat_bve_flush_units_while_connected_wp (Γ : Env)
                                 let endv : BitVec 64 := offv + szv
                                 have hoff_n : offv.toNat = watchOff wvec unit.toNat := by
                                   dsimp only [offv]; unfold watchOff
-                                  rw [Dense.bv32_setWidth64_toNat,
+                                  rw [Common.bv32_setWidth64_toNat,
                                     List.getElem?_eq_getElem h2u_lt, Option.getD_some]
                                 have hsz_n : szv.toNat = watchSize wvec unit.toNat := by
                                   dsimp only [szv]; unfold watchSize
-                                  rw [Dense.bv32_setWidth64_toNat,
+                                  rw [Common.bv32_setWidth64_toNat,
                                     List.getElem?_eq_getElem h2u1_lt, Option.getD_some]
                                 have hlay_bd := hdwC.layout.bounds unit.toNat hunit_lt
                                 have hend_n : endv.toNat = offv.toNat + szv.toNat := by

@@ -12,7 +12,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_filter_row
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.TryLitHelpers
@@ -49,7 +48,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Factor
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Src.Factor
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 

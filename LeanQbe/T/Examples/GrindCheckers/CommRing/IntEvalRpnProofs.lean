@@ -7,8 +7,6 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntEvalLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `GrindCheckers.CommRing.IntEvalRpnProofs`: Profile B RPN Loop & Hypothesis Loader WP Proofs
@@ -24,7 +22,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Pure Helpers for `crp_int_eval_rpn` and `crp_int_load_hyps` -/

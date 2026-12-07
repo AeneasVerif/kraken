@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_bump_analyzed` (`Proofs.Bump.kissat_bump_analyzed`)
@@ -35,7 +36,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Bump
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Src.Bump
 open LeanQbe.T.Examples.Kissat.Ref
@@ -43,6 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Config
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Bump
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem ws_loop_step_wp {Γ : Env} {Q : Post []} {X : XPost}
     {k cnt work_stk1 : BitVec 64} {ws : List (BitVec 32)}

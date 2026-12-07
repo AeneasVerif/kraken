@@ -307,6 +307,8 @@ structure AddBinPost (F0 : CNF Nat) (F_cur : List (List Nat))
   on_20 : r = 20#64 → F0.Unsat ∧ h'.inconsistent ≠ 0#64
   on_2 : r = 2#64 → h'.oom ≠ 0#64
   glue_used_23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
+  gu_other : ∀ i < 64, i ≠ 24 → i ≠ 25 → vs'.glue_used[i]? = vs.glue_used[i]?
+  inconsistent_eq : r ≠ 20#64 → h'.inconsistent = h.inconsistent
 
 /-- Bounds and trail soundness for `kissat_assign_unit` (`14` arrays). -/
 structure AssignUnitOk (F0 : CNF Nat) (F_cur : List (List Nat))

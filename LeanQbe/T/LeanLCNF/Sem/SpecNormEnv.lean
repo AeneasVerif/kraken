@@ -21,6 +21,12 @@ open LeanQbe.T
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 
+theorem lcnfNatAllocFullSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64]} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost}
+    (h : lcnfNatAllocFullSpec xs m Q X) :
+    rtC0CoreEnv "lcnf_nat_alloc" [i64, i64] [i64] xs m Q X :=
+  Runtime.Spec.BigNum.has_lcnf_nat_alloc_full rtC0CoreEnv_sat_bignum xs m Q X h
+
 theorem lcnfNatAllocSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (h : lcnfNatAllocSpec xs m Q X) : rtC0CoreEnv "lcnf_nat_alloc" [i64, i64] [i64] xs m Q X :=

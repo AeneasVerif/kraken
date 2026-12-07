@@ -9,6 +9,7 @@ public import LeanQbe.T.Gvn
 public import LeanQbe.T.DceParam
 public import LeanQbe.T.DivConst
 public import LeanQbe.T.MemLoad
+public import LeanQbe.T.OptFlatLoadGatherCore
 public import LeanQbe.T.Peel
 public import LeanQbe.T.IfOpt
 public import LeanQbe.T.SimplifyGroupPlan
@@ -18,6 +19,7 @@ public import LeanQbe.T.LoopRotate
 public import LeanQbe.T.CondThreadOpt
 public import LeanQbe.T.TailDup
 public import LeanQbe.T.ZeroPeel
+public import LeanQbe.T.CopyWiden
 public import LeanQbe.T.AssumeBits
 public import LeanQbe.T.Inline
 public import LeanQbe.T.Module
@@ -141,12 +143,16 @@ structure OptConfig where
   divConst : Bool := true
   /-- Enable store-to-load / dominating load forwarding (`memLoad`). -/
   memLoad : Bool := true
+  /-- Enable little-endian multi-byte load-gather coalescing (`loadGather`). -/
+  loadGather : Bool := true
   /-- Enable `.bits` assumption bit-propagation (`assumeBits`). -/
   assumeBits : Bool := true
   /-- Enable unreachable assumption elimination (`assumeElim`). -/
   assumeElim : Bool := true
   /-- Enable dead-load elimination (`deadLoadElim`). -/
   deadLoadElim : Bool := true
+  /-- Enable multi-IV counted copy-loop widening (`copyWidenWith`). -/
+  copyWiden : Bool := true
   /-- Enable loop address reassociation and range-check collapse (`addrRangeOpt`). -/
   addrRange : Bool := true
   /-- Enable global value numbering (`gvn`). -/
@@ -183,6 +189,7 @@ tail-duplication passes. -/
 def o1 : OptConfig :=
   { peel := false
   , zeroPeel := false
+  , copyWiden := false
   , loopRotate := false
   , pathCond := false
   , tailDup := false
@@ -264,43 +271,138 @@ def tblocksRets {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → N
   | _, .cons b bs => tflatRets b + tblocksRets bs
 end
 
+/-- Decidable boolean equality on `Tup Val ts`. -/
+def tupValBeq : {ts : List Ty} → Tup Val ts → Tup Val ts → Bool
+  | [], (), () => true
+  | t :: _, (a, as), (b, bs) =>
+    (match Val.decEq t a b with | isTrue _ => true | isFalse _ => false) && tupValBeq as bs
+
+/-- Extract all-immediate tuple values `Tup Val ts` from `Tup (Arg V) ts`, returning `none` if
+any element is a `.var`. -/
+def tupImm? {V : Ty → Type} : {ts : List Ty} → Tup (Arg V) ts → Option (Tup Val ts)
+  | [], () => some ()
+  | _ :: _, (.imm c, rest) => (tupImm? rest).map fun r => (c, r)
+  | _ :: _, (.var _, _) => none
+
+/-- Convert `Tup Val ts` into an all-immediate `Tup (Arg V) ts`. -/
+def tupOfImm {V : Ty → Type} : {ts : List Ty} → Tup Val ts → Tup (Arg V) ts
+  | [], () => ()
+  | _ :: _, (c, cs) => (.imm c, tupOfImm cs)
+
+/-- Increment count of constant return tuple `c` in `acc`, preserving first-seen order. -/
+def addRetConst {rs : List Ty} (c : Tup Val rs) :
+    List (Tup Val rs × Nat) → List (Tup Val rs × Nat)
+  | [] => [(c, 1)]
+  | (c', n) :: rest =>
+    if tupValBeq c' c then (c', n + 1) :: rest
+    else (c', n) :: addRetConst c rest
+
 mutual
-/-- Replace all `.ret vs` with `.jump exit_lbl vs` throughout an `Expr`. -/
-def Expr.mergeRets {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (exit_lbl : L rs) : Expr V L rs → Expr V L rs
-  | .let_ op k => .let_ op fun xs => (k xs).mergeRets exit_lbl
-  | .load t a k => .load t a fun v => (k v).mergeRets exit_lbl
-  | .store v a k => .store v a (k.mergeRets exit_lbl)
-  | .call f args k => .call f args fun xs => (k xs).mergeRets exit_lbl
-  | .jnz c t e => .jnz c (t.mergeRets exit_lbl) (e.mergeRets exit_lbl)
+/-- Collect occurrence counts of all-immediate `.ret` tuples inside a `TFlat` AST. -/
+def collectRetConsts {rs : List Ty} :
+    TFlat rs → List (Tup Val rs × Nat) → List (Tup Val rs × Nat)
+  | .let_ _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k, acc =>
+    collectRetConsts k acc
+  | .jnz _ t e, acc => collectRetConsts e (collectRetConsts t acc)
+  | .jump _ _, acc | .exit _ _, acc | .hlt, acc => acc
+  | .ret vs, acc =>
+    match tupImm? vs with
+    | some c => addRetConst c acc
+    | none => acc
+  | .group bodies k, acc => collectRetConsts k (collectRetConstsB bodies acc)
+
+/-- Block-list companion of `collectRetConsts`. -/
+def collectRetConstsB {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → List (Tup Val rs × Nat) → List (Tup Val rs × Nat)
+  | _, .nil, acc => acc
+  | _, .cons b bs, acc => collectRetConstsB bs (collectRetConsts b acc)
+end
+
+/-- All-immediate return tuples occurring at `≥ 2` `.ret` sites (empty for void `rs = []`). -/
+def sharedRetConsts {rs : List Ty} (tf : TFlat rs) : List (Tup Val rs) :=
+  if rs.isEmpty then []
+  else (collectRetConsts tf []).filterMap fun (c, n) => if n ≥ 2 then some c else none
+
+/-- Block-parameter signature list for zero-parameter constant-return trampolines. -/
+def constRetSig {rs : List Ty} (consts : List (Tup Val rs)) : List (List Ty) :=
+  consts.map fun _ => []
+
+/-- Build zero-parameter constant-return trampoline blocks `{ jump exit_lbl K }`. -/
+def mkConstRetBlocks {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (exit_lbl : L rs) : (consts : List (Tup Val rs)) → Blocks V L rs (constRetSig consts)
+  | [] => .nil
+  | c :: cs => .cons (fun () => .jump exit_lbl (tupOfImm c)) (mkConstRetBlocks exit_lbl cs)
+
+/-- Lookup the trampoline label for all-immediate return tuple `v`. -/
+def lookupConstLbl {L : List Ty → Type} {rs : List Ty} :
+    (consts : List (Tup Val rs)) → Tup L (constRetSig consts) → Tup Val rs → Option (L [])
+  | [], _, _ => none
+  | c :: cs, (l, ls), v =>
+    if tupValBeq c v then some l else lookupConstLbl cs ls v
+
+mutual
+/-- Replace all `.ret vs` with a jump to a matching shared constant-return trampoline in `cLbls`
+(when `vs` is all-immediate and listed in `consts`) or to `exit_lbl` otherwise. -/
+def Expr.mergeRetsWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (exit_lbl : L rs) (consts : List (Tup Val rs))
+    (cLbls : Tup L (constRetSig consts)) : Expr V L rs → Expr V L rs
+  | .let_ op k => .let_ op fun xs => (k xs).mergeRetsWith exit_lbl consts cLbls
+  | .load t a k => .load t a fun v => (k v).mergeRetsWith exit_lbl consts cLbls
+  | .store v a k => .store v a (k.mergeRetsWith exit_lbl consts cLbls)
+  | .call f args k => .call f args fun xs => (k xs).mergeRetsWith exit_lbl consts cLbls
+  | .jnz c t e =>
+    .jnz c (t.mergeRetsWith exit_lbl consts cLbls) (e.mergeRetsWith exit_lbl consts cLbls)
   | .jump j args => .jump j args
-  | .ret vs => .jump exit_lbl vs
+  | .ret vs =>
+    match tupImm? vs with
+    | some v =>
+      match lookupConstLbl consts cLbls v with
+      | some cl => .jump cl ()
+      | none => .jump exit_lbl vs
+    | none => .jump exit_lbl vs
   | .exit f args => .exit f args
   | .hlt => .hlt
   | .group bodies k =>
-    .group (fun Js => (bodies Js).mergeRets exit_lbl)
-      (fun Js => (k Js).mergeRets exit_lbl)
+    .group (fun Js => (bodies Js).mergeRetsWith exit_lbl consts cLbls)
+      (fun Js => (k Js).mergeRetsWith exit_lbl consts cLbls)
+
+/-- Block-list companion of `Expr.mergeRetsWith`. -/
+def Blocks.mergeRetsWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (exit_lbl : L rs) (consts : List (Tup Val rs))
+    (cLbls : Tup L (constRetSig consts)) :
+    {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
+  | _, .nil => .nil
+  | _, .cons b bs =>
+    .cons (fun xs => (b xs).mergeRetsWith exit_lbl consts cLbls)
+      (bs.mergeRetsWith exit_lbl consts cLbls)
+end
+
+/-- Replace all `.ret vs` with `.jump exit_lbl vs` throughout an `Expr`. -/
+def Expr.mergeRets {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (exit_lbl : L rs) (e : Expr V L rs) : Expr V L rs :=
+  e.mergeRetsWith exit_lbl [] ()
 
 /-- Block-list companion of `Expr.mergeRets`. -/
 def Blocks.mergeRets {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (exit_lbl : L rs) : {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
-  | _, .nil => .nil
-  | _, .cons b bs =>
-    .cons (fun xs => (b xs).mergeRets exit_lbl) (bs.mergeRets exit_lbl)
-end
+    (exit_lbl : L rs) {sig : List (List Ty)} (bs : Blocks V L rs sig) : Blocks V L rs sig :=
+  bs.mergeRetsWith exit_lbl [] ()
 
-/-- Unified Epilogue Merging (`Func.mergeRets`): when a function has `≥ 2` `.ret` sites,
-rewrite the body into a single outer `Expr.group` with one shared exit join block
-`exit_blk(ret_vals) -> .ret ret_vals`, replacing every interior `.ret xs` with
-`.jump exit_blk xs`. Single-return (`retCount ≤ 1`) functions bypass rewriting without
-modifying the body. -/
+/-- Unified Epilogue & Constant-Return Trampoline Merging (`Func.mergeRets`): when a function has
+`≥ 2` `.ret` sites, rewrite the body into a single outer `Expr.group` with one shared exit join
+block `exit_blk(ret_vals) -> .ret ret_vals` plus one zero-parameter trampoline block
+`const_blk() -> .jump exit_blk K` for each all-immediate return tuple `K` used at `≥ 2` sites,
+redirecting matching constant returns to their shared trampoline and all other returns to
+`exit_blk`. Single-return (`retCount ≤ 1`) functions bypass rewriting without modifying the body. -/
 def Func.mergeRets {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let tf := reifyFunc f
   if tflatRets tf ≥ 2 then
+    let consts := sharedRetConsts tf
     fun V L params =>
-      .group (sig := [rs])
-        (fun (_, ()) => .cons (fun r_params => .ret (toArgTup r_params)) .nil)
-        (fun (exit_lbl, ()) => (f V L params).mergeRets exit_lbl)
+      .group (sig := rs :: constRetSig consts)
+        (fun (exit_lbl, _) =>
+          .cons (fun r_params => .ret (toArgTup r_params))
+            (mkConstRetBlocks exit_lbl consts))
+        (fun (exit_lbl, cLbls) => (f V L params).mergeRetsWith exit_lbl consts cLbls)
   else f
 
 /-- Pre-`Legal` value-optimization core (`fold → canon → copy → gvn → copy → fold`). -/
@@ -351,39 +453,46 @@ def Func.lateCorePre {as rs : List Ty} (f : Func as rs) : Func as rs :=
 /-- Post-`Legal` post-`renorm` memory/known-bits core parameterized by `OptConfig`. -/
 def Func.lateCorePostWith (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let f1 := if cfg.memLoad then Func.memLoad f else f
-  let f2 := if cfg.gvn then Func.gvn f1 else f1
+  let f1g := if cfg.loadGather then Func.loadGather f1 else f1
+  let f2 := if cfg.gvn then Func.gvn f1g else f1g
   let f3 := if cfg.assumeBits then Func.assumeBits f2 else f2
   Func.fold f3
 
-/-- Post-`Legal` post-`renorm` memory/known-bits core (`memLoad → gvn → assumeBits → fold`). -/
+/-- Post-`Legal` post-`renorm` memory/known-bits core (`memLoad → loadGather → gvn →
+assumeBits → fold`). -/
 def Func.lateCorePost {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.lateCorePostWith {} f
 
 /-- Post-`Legal` value/memory optimization core (`fold → canon → divConst → copy → renorm →
-memLoad → gvn → assumeBits → fold`). -/
+memLoad → loadGather → gvn → assumeBits → fold`). -/
 def Func.lateCore {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.lateCorePost (Func.renorm (Func.lateCorePre f))
 
 /-- Target- and config-parameterized post-`Legal` CFG/cleanup pre-`licm` core. -/
-def Func.lateCfgPreWithCfg (cfg : OptConfig) (foldAddrDisp : Bool) {as rs : List Ty}
-    (f : Func as rs) : Func as rs :=
+def Func.lateCfgPreWithCfg (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
+    {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let f1 := if cfg.ifOpt then Func.ifOptBits f else f
   let f2 := if cfg.simplifyGroup then Func.simplifyGroupFast f1 else f1
   let f3 := if cfg.assumeElim then Func.assumeElim f2 else f2
   let f4 := if cfg.deadLoadElim then Func.deadLoadElim f3 else f3
   let f5 := Func.fold f4
-  let f6 := if cfg.addrRange then Func.addrRangeOptWith foldAddrDisp f5 else f5
+  let f5c :=
+    if cfg.copyWiden && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc f5)) then
+      Func.copyWidenWith { useVec16 } f5
+    else f5
+  let f6 := if cfg.addrRange then Func.addrRangeOptWith foldAddrDisp f5c else f5c
   if cfg.gvn then Func.gvn f6 else f6
 
 /-- Target-parameterized post-`Legal` CFG/cleanup pre-`licm` core (`ifOptBits →
-simplifyGroupFast → assumeElim → deadLoadElim → fold → addrRangeOptWith foldAddrDisp → gvn`). -/
-def Func.lateCfgPreWith (foldAddrDisp : Bool) {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  Func.lateCfgPreWithCfg {} foldAddrDisp f
+simplifyGroupFast → assumeElim → deadLoadElim → fold → copyWidenWith → addrRangeOptWith → gvn`). -/
+def Func.lateCfgPreWith (foldAddrDisp useVec16 : Bool) {as rs : List Ty}
+    (f : Func as rs) : Func as rs :=
+  Func.lateCfgPreWithCfg {} foldAddrDisp useVec16 f
 
 /-- Post-`Legal` CFG/cleanup pre-`licm` core (`ifOptBits → simplifyGroupFast → assumeElim →
-deadLoadElim → fold → addrRangeOpt → gvn`). -/
+deadLoadElim → fold → copyWidenWith → addrRangeOpt → gvn`). -/
 def Func.lateCfgPre {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  Func.lateCfgPreWith false f
+  Func.lateCfgPreWith false false f
 
 /-- Config-parameterized post-`Legal` CFG/cleanup post-`licm` core (`licm → dceP`). -/
 def Func.lateCfgPostWith (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) : Func as rs :=
@@ -501,7 +610,7 @@ structure OptStageBody (as rs : List Ty) where
   else
     let s0 := renormOptStage (Func.lateCorePreWith cfg f)
     let s1 := renormOptStage (Func.lateCorePostWith cfg s0.body)
-    let s2 := renormOptStage (Func.lateCfgPreWithCfg cfg false s1.body)
+    let s2 := renormOptStage (Func.lateCfgPreWithCfg cfg false false s1.body)
     let s3 := renormOptStage (Func.lateCfgPostWith cfg s2.body)
     let s4 :=
       renormOptStage
@@ -545,10 +654,13 @@ theorem Func.mergeRets_eq {as rs : List Ty} (f : Func as rs) :
     Func.mergeRets f =
       let tf := reifyFunc f
       if tflatRets tf ≥ 2 then
+        let consts := sharedRetConsts tf
         fun V L params =>
-          .group (sig := [rs])
-            (fun (_, ()) => .cons (fun r_params => .ret (toArgTup r_params)) .nil)
-            (fun (exit_lbl, ()) => (f V L params).mergeRets exit_lbl)
+          .group (sig := rs :: constRetSig consts)
+            (fun (exit_lbl, _) =>
+              .cons (fun r_params => .ret (toArgTup r_params))
+                (mkConstRetBlocks exit_lbl consts))
+            (fun (exit_lbl, cLbls) => (f V L params).mergeRetsWith exit_lbl consts cLbls)
       else f :=
   rfl
 
@@ -632,7 +744,8 @@ theorem Func.lateCorePre_eq {as rs : List Ty} (f : Func as rs) :
 theorem Func.lateCorePostWith_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
     Func.lateCorePostWith cfg f =
       let f1 := if cfg.memLoad then Func.memLoad f else f
-      let f2 := if cfg.gvn then Func.gvn f1 else f1
+      let f1g := if cfg.loadGather then Func.loadGather f1 else f1
+      let f2 := if cfg.gvn then Func.gvn f1g else f1g
       let f3 := if cfg.assumeBits then Func.assumeBits f2 else f2
       Func.fold f3 :=
   rfl
@@ -642,33 +755,40 @@ theorem Func.lateCorePost_def {as rs : List Ty} (f : Func as rs) :
   rfl
 
 theorem Func.lateCorePost_eq {as rs : List Ty} (f : Func as rs) :
-    Func.lateCorePost f = Func.fold (Func.assumeBits (Func.gvn (Func.memLoad f))) :=
+    Func.lateCorePost f =
+      Func.fold (Func.assumeBits (Func.gvn (Func.loadGather (Func.memLoad f)))) :=
   rfl
 
 theorem Func.lateCore_eq {as rs : List Ty} (f : Func as rs) :
     Func.lateCore f =
-      Func.fold (Func.assumeBits (Func.gvn (Func.memLoad (Func.renorm (Func.copy
-        (Func.divConst (Func.canon (Func.fold f)))))))) :=
+      Func.fold (Func.assumeBits (Func.gvn (Func.loadGather (Func.memLoad (Func.renorm
+        (Func.copy (Func.divConst (Func.canon (Func.fold f))))))))) :=
   rfl
 
-theorem Func.lateCfgPreWithCfg_eq (cfg : OptConfig) (foldAddrDisp : Bool)
+theorem Func.lateCfgPreWithCfg_eq (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
     {as rs : List Ty} (f : Func as rs) :
-    Func.lateCfgPreWithCfg cfg foldAddrDisp f =
+    Func.lateCfgPreWithCfg cfg foldAddrDisp useVec16 f =
       let f1 := if cfg.ifOpt then Func.ifOptBits f else f
       let f2 := if cfg.simplifyGroup then Func.simplifyGroupFast f1 else f1
       let f3 := if cfg.assumeElim then Func.assumeElim f2 else f2
       let f4 := if cfg.deadLoadElim then Func.deadLoadElim f3 else f3
       let f5 := Func.fold f4
-      let f6 := if cfg.addrRange then Func.addrRangeOptWith foldAddrDisp f5 else f5
+      let f5c :=
+        if cfg.copyWiden && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc f5)) then
+          Func.copyWidenWith { useVec16 } f5
+        else f5
+      let f6 := if cfg.addrRange then Func.addrRangeOptWith foldAddrDisp f5c else f5c
       if cfg.gvn then Func.gvn f6 else f6 :=
   rfl
 
-theorem Func.lateCfgPreWith_eq (foldAddrDisp : Bool) {as rs : List Ty} (f : Func as rs) :
-    Func.lateCfgPreWith foldAddrDisp f = Func.lateCfgPreWithCfg {} foldAddrDisp f :=
+theorem Func.lateCfgPreWith_eq (foldAddrDisp useVec16 : Bool)
+    {as rs : List Ty} (f : Func as rs) :
+    Func.lateCfgPreWith foldAddrDisp useVec16 f =
+      Func.lateCfgPreWithCfg {} foldAddrDisp useVec16 f :=
   rfl
 
 theorem Func.lateCfgPre_eq {as rs : List Ty} (f : Func as rs) :
-    Func.lateCfgPre f = Func.lateCfgPreWith false f :=
+    Func.lateCfgPre f = Func.lateCfgPreWith false false f :=
   rfl
 
 theorem Func.lateCfgPostWith_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
@@ -773,7 +893,8 @@ theorem Func.lateCfg_def {as rs : List Ty} (f : Func as rs) :
 
 theorem Func.lateCfg_eq {as rs : List Ty} (f : Func as rs) :
     Func.lateCfg f =
-      Func.lateCfgPostWith {} (Func.renorm (Func.lateCfgPreWithCfg {} false (Func.renorm f))) :=
+      Func.lateCfgPostWith {} (Func.renorm
+        (Func.lateCfgPreWithCfg {} false false (Func.renorm f))) :=
   rfl
 
 theorem Func.lateOptWithCfg_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
@@ -782,7 +903,7 @@ theorem Func.lateOptWithCfg_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as 
       else
         let s0 := Func.renorm (Func.lateCorePreWith cfg f)
         let s1 := Func.renorm (Func.lateCorePostWith cfg s0)
-        let s2 := Func.renorm (Func.lateCfgPreWithCfg cfg false s1)
+        let s2 := Func.renorm (Func.lateCfgPreWithCfg cfg false false s1)
         let s3 := Func.renorm (Func.lateCfgPostWith cfg s2)
         let s4 := Func.renorm
           (if cfg.loopRotate && (!cfg.skipLeafLoopPasses || 0 < tflatLoops (reifyFunc s3)) then

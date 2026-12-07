@@ -1,0 +1,17 @@
+# Headline claims for LeanQbe.Claims.Arm64.AsmV2
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.ArmXmlKrakenDecodeRel_def
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.Arm64V2CodeLoaded_def
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.arm64V2HostNativeSem_mayReturn_def
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.byteSem_mayReturn_def
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratPost_def
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.assembleArm64CodeImage_spec
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.arm64V2HostOfBuild_loaded
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.arm64V2_hostSpec_of_fnSpec
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.arm64V2_linkedCert_native_spec
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.arm64V2_linkedCertScc_native_spec
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64_spec
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_accept
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_rat_accept
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64_returns_reject
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratArm64_consistent
+LeanQbe.Claims.Arm64.AsmV2 LeanQbe.Claims.Arm64.AsmV2.lratProc_arm64_returns_rat_accept

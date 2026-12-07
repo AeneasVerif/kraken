@@ -567,6 +567,8 @@ def checkOpCode (cfg : RelocCfg) (nv : Nat) (env : Trie VarInfo) :
     {sig rs : List Ty} → OpCode sig rs → Tup (Arg K) sig → Option (List VarInfo)
   | _, _, .copy t, (a, ()) =>
       (argInfo nv env t a).map fun vi => [vi]
+  | _, _, .prefetch _, (a, ()) =>
+      (argInfo nv env i64 a).map fun _ => []
   | _, _, .not .bool, (a, ()) =>
       match argInfo nv env .bool a with
       | some vi =>

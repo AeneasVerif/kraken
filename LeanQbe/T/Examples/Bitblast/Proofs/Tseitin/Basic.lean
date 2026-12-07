@@ -6,9 +6,9 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.Base
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
+import LeanQbe.T.Examples.Dimacs.RoundTrip
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -34,7 +34,6 @@ open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
@@ -68,71 +67,32 @@ public theorem bv32_lsr1_add1_toNat (x : BitVec 32) :
 public theorem natToBytesAux_succ (fuel n : Nat) (acc : List UInt8) :
     natToBytesAux (fuel + 1) n acc =
       if n < 10 then (48 + n % 10).toUInt8 :: acc
-      else natToBytesAux fuel (n / 10) ((48 + n % 10).toUInt8 :: acc) := rfl
+      else natToBytesAux fuel (n / 10) ((48 + n % 10).toUInt8 :: acc) :=
+  Dimacs.natToBytesAux_succ fuel n acc
 
 public theorem natToBytesAux_acc (fuel n : Nat) (acc : List UInt8) :
-    natToBytesAux fuel n acc = natToBytesAux fuel n [] ++ acc := by
-  induction fuel generalizing n acc with
-  | zero => simp [natToBytesAux]
-  | succ fuel ih =>
-    rw [natToBytesAux_succ, natToBytesAux_succ]
-    by_cases h : n < 10
-    · simp [h]
-    · simp only [h, ↓reduceIte]
-      rw [ih, ih (acc := [(48 + n % 10).toUInt8]), List.append_assoc, List.singleton_append]
+    natToBytesAux fuel n acc = natToBytesAux fuel n [] ++ acc :=
+  Dimacs.natToBytesAux_acc fuel n acc
 
 public theorem natToBytesAux_fuel_irrel {f1 f2 n : Nat} (acc : List UInt8)
     (h1 : n < f1) (h2 : n < f2) :
-    natToBytesAux f1 n acc = natToBytesAux f2 n acc := by
-  induction f1 generalizing f2 n acc with
-  | zero => omega
-  | succ f1 ih =>
-    cases f2 with
-    | zero => omega
-    | succ f2 =>
-      rw [natToBytesAux_succ, natToBytesAux_succ]
-      by_cases h : n < 10
-      · simp [h]
-      · simp only [h, ↓reduceIte]
-        exact ih _ (by omega) (by omega)
+    natToBytesAux f1 n acc = natToBytesAux f2 n acc :=
+  Dimacs.natToBytesAux_fuel_irrel acc h1 h2
 
 public theorem natToBytes_lt_10 {n : Nat} (h : n < 10) :
-    natToBytes n = [(48 + n).toUInt8] := by
-  unfold natToBytes
-  rw [natToBytesAux_succ]
-  simp [h]
+    natToBytes n = [(48 + n).toUInt8] :=
+  Dimacs.natToBytes_lt_10 h
 
 public theorem natToBytes_ge_10 {n : Nat} (h : 10 ≤ n) :
-    natToBytes n = natToBytes (n / 10) ++ [(48 + n % 10).toUInt8] := by
-  unfold natToBytes
-  conv => lhs; rw [natToBytesAux_succ]
-  simp only [show ¬ n < 10 by omega, ↓reduceIte]
-  rw [natToBytesAux_acc, natToBytesAux_fuel_irrel (f2 := n / 10 + 1) [] (by omega) (by omega)]
+    natToBytes n = natToBytes (n / 10) ++ [(48 + n % 10).toUInt8] :=
+  Dimacs.natToBytes_ge_10 h
 
-public theorem natToBytes_length_pos (n : Nat) : 0 < (natToBytes n).length := by
-  by_cases h : n < 10
-  · rw [natToBytes_lt_10 h, List.length_singleton]; decide
-  · rw [natToBytes_ge_10 (by omega), List.length_append, List.length_singleton]; omega
-
-private theorem natToBytes_length_pow10 :
-    ∀ k n : Nat, n < 10 ^ (k + 1) → (natToBytes n).length ≤ k + 1
-  | 0, n, hn => by
-    have h10 : n < 10 := by simpa using hn
-    rw [natToBytes_lt_10 h10, List.length_singleton]
-    decide
-  | k + 1, n, hn => by
-    by_cases h10 : n < 10
-    · rw [natToBytes_lt_10 h10, List.length_singleton]; omega
-    · rw [natToBytes_ge_10 (by omega), List.length_append, List.length_singleton]
-      have hd : n / 10 < 10 ^ (k + 1) := by
-        rw [Nat.div_lt_iff_lt_mul (by decide), ← Nat.pow_succ]
-        exact hn
-      have ih := natToBytes_length_pow10 k (n / 10) hd
-      omega
+public theorem natToBytes_length_pos (n : Nat) : 0 < (natToBytes n).length :=
+  Dimacs.natToBytes_length_pos n
 
 public theorem natToBytes_length_le_10 {n : Nat} (hn : n < 2 ^ 32) :
     (natToBytes n).length ≤ 10 :=
-  natToBytes_length_pow10 9 n (Nat.lt_trans hn (by decide))
+  Dimacs.natToBytes_length_le_10 hn
 
 public theorem encodeDimacsLit_eq_bv (l : BitVec 32) :
     encodeDimacsLit (litToDimacs (UInt32.ofBitVec l)) =
@@ -899,15 +859,6 @@ public theorem bvCoiMemDataAt_to_dimacsSep
       (Expr.jump Js1.1 (Arg.imm 0#32, Arg.imm 0#32, Arg.imm 0#32, Arg.imm 0#32, ())))
     (Expr.jump Js.1 (Arg.imm 0#32, Arg.imm 0#32, Arg.imm 0#32, Arg.imm 0#32, ()))
 
-@[local c0_load] private theorem c0_load_array64_u32_mul8 {a : BitVec 64} {i : BitVec 32}
-    {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (array64 a xs ⋆ R) m) (hi : i.toNat < xs.length) :
-    loadVal m i64 (a + i.setWidth 64 * 8#64) = some (xs[i.toNat]'hi) := by
-  have heq : i.setWidth 64 * 8#64 = BitVec.ofNat 64 (8 * i.toNat) := BitVec.eq_of_toNat_eq <| by
-    have := i.isLt
-    simp [BitVec.toNat_mul, Nat.mod_eq_of_lt (by omega : 8 * i.toNat < 2 ^ 64), Nat.mul_comm]
-  rw [heq]; exact loadVal_array64 hi h
-
 /-- Reusable WP proof for `detectIteExpr` matching `Ref.Tseitin.detectIte`. -/
 public theorem wp_detectIteExpr {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost)
     (aigPtr : Val i64) (A : Val i32) (g : Aig) (aigUsed : List (BitVec 64))
@@ -989,78 +940,95 @@ public theorem wp_detectIteExpr {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPo
               (g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).2 := by
           have hg := haig_w.gate_eq _ hrn_sub
           simpa only [hrn_eq, hshr1_eq] using hg
-        c0_hstraight
-        simp only [hlp_get, hrp_get, packAigGate_lo, packAigGate_hi]
-        have hdet_eq : detectIte g k hk =
-            let l0 := (g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).1
-            let l1 := (g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).2
-            let r0 := (g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).1
-            let r1 := (g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).2
-            if l0 == (r0 ^^^ 1) then some (l0, l1 ^^^ 1, r1 ^^^ 1)
-            else if l0 == (r1 ^^^ 1) then some (l0, l1 ^^^ 1, r0 ^^^ 1)
-            else if l1 == (r0 ^^^ 1) then some (l1, l0 ^^^ 1, r1 ^^^ 1)
-            else if l1 == (r1 ^^^ 1) then some (l1, l0 ^^^ 1, r0 ^^^ 1)
-            else none := by
-          unfold detectIte; dsimp only
-          simp only [hneg, ↓reduceIte, hln_gt, hln_sub, hrn_gt, hrn_sub, and_self, ↓reduceDIte]
-        refine wp_join_state (ts := [i32, i32, i32, i32])
-          (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2, ())) P
-          (fun _ st ml h => by c0_hsteps; exact hJ1 st ml h) fun _ hJ2 => ?_
-        c0_hstraight; c0_hsplit
-        · have hm1 := (heq_xor _ _).mp hc
-          c0_hstraight
-          exact hJ2 _ m ⟨rfl, by rw [hdet_eq]; dsimp only; simp only [hm1, ↓reduceIte]; rfl⟩
-        · have hm1 : ((g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).1 ==
-              ((g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).1 ^^^ 1)) = false :=
-            Bool.eq_false_iff.mpr fun h => hc ((heq_xor _ _).mpr h)
-          clear hc
-          refine wp_join_state (ts := [i32, i32, i32, i32])
-            (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2, ())) P
-            (fun _ st ml h => by c0_hsteps; exact hJ2 st ml h)
-            fun _ hJ3 => ?_
-          c0_hstraight; c0_hsplit
-          · have hm2 := (heq_xor _ _).mp hc
-            c0_hstraight
-            exact hJ3 _ m ⟨rfl, by
-              rw [hdet_eq]; dsimp only
-              simp only [hm1, Bool.false_eq_true, ↓reduceIte, hm2]; rfl⟩
-          · have hm2 : ((g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).1 ==
-                ((g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).2 ^^^ 1)) = false :=
-              Bool.eq_false_iff.mpr fun h => hc ((heq_xor _ _).mpr h)
-            clear hc
+        have hln_aw64 :
+            (BitVec.setWidth 64 ((g.nodes[k]'hk).1.toBitVec >>> 1#32)).toNat < aigUsed.length := by
+          have hlt := ((g.nodes[k]'hk).1.toBitVec >>> 1#32).isLt
+          rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+          exact hln_aw
+        have hrn_aw64 :
+            (BitVec.setWidth 64 ((g.nodes[k]'hk).2.toBitVec >>> 1#32)).toNat < aigUsed.length := by
+          have hlt := ((g.nodes[k]'hk).2.toBitVec >>> 1#32).isLt
+          rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+          exact hrn_aw
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            simp only [hlp_get, hrp_get, packAigGate_lo, packAigGate_hi]
+            have hdet_eq : detectIte g k hk =
+                let l0 := (g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).1
+                let l1 := (g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).2
+                let r0 := (g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).1
+                let r1 := (g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).2
+                if l0 == (r0 ^^^ 1) then some (l0, l1 ^^^ 1, r1 ^^^ 1)
+                else if l0 == (r1 ^^^ 1) then some (l0, l1 ^^^ 1, r0 ^^^ 1)
+                else if l1 == (r0 ^^^ 1) then some (l1, l0 ^^^ 1, r1 ^^^ 1)
+                else if l1 == (r1 ^^^ 1) then some (l1, l0 ^^^ 1, r0 ^^^ 1)
+                else none := by
+              unfold detectIte; dsimp only
+              simp only [hneg, ↓reduceIte, hln_gt, hln_sub, hrn_gt, hrn_sub, and_self,
+                ↓reduceDIte]
             refine wp_join_state (ts := [i32, i32, i32, i32])
               (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2, ())) P
-              (fun _ st ml h => by c0_hsteps; exact hJ3 st ml h)
-              fun _ hJ4 => ?_
+              (fun _ st ml h => by c0_hsteps; exact hJ1 st ml h) fun _ hJ2 => ?_
             c0_hstraight; c0_hsplit
-            · have hm3 := (heq_xor _ _).mp hc
+            · have hm1 := (heq_xor _ _).mp hc
               c0_hstraight
-              exact hJ4 _ m ⟨rfl, by
-                rw [hdet_eq]; dsimp only
-                simp only [hm1, hm2, Bool.false_eq_true, ↓reduceIte, hm3]; rfl⟩
-            · have hm3 : ((g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).2 ==
+              exact hJ2 _ m ⟨rfl, by rw [hdet_eq]; dsimp only; simp only [hm1, ↓reduceIte]; rfl⟩
+            · have hm1 : ((g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).1 ==
                   ((g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).1 ^^^ 1)) =
                   false :=
                 Bool.eq_false_iff.mpr fun h => hc ((heq_xor _ _).mpr h)
               clear hc
               refine wp_join_state (ts := [i32, i32, i32, i32])
                 (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2, ())) P
-                (fun _ st ml h => by c0_hsteps; exact hJ4 st ml h)
-                fun _ hJ5 => ?_
+                (fun _ st ml h => by c0_hsteps; exact hJ2 st ml h)
+                fun _ hJ3 => ?_
               c0_hstraight; c0_hsplit
-              · have hm4 := (heq_xor _ _).mp hc
+              · have hm2 := (heq_xor _ _).mp hc
                 c0_hstraight
-                exact hJ5 _ m ⟨rfl, by
+                exact hJ3 _ m ⟨rfl, by
                   rw [hdet_eq]; dsimp only
-                  simp only [hm1, hm2, hm3, Bool.false_eq_true, ↓reduceIte, hm4]; rfl⟩
-              · have hm4 : ((g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).2 ==
+                  simp only [hm1, Bool.false_eq_true, ↓reduceIte, hm2]; rfl⟩
+              · have hm2 : ((g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).1 ==
                     ((g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).2 ^^^ 1)) =
                     false :=
                   Bool.eq_false_iff.mpr fun h => hc ((heq_xor _ _).mpr h)
-                c0_hstraight
-                exact hJ5 (0#32, 0#32, 0#32, 0#32) m ⟨rfl, by
-                  rw [hdet_eq]; dsimp only
-                  simp only [hm1, hm2, hm3, hm4, Bool.false_eq_true, ↓reduceIte]⟩
+                clear hc
+                refine wp_join_state (ts := [i32, i32, i32, i32])
+                  (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2, ())) P
+                  (fun _ st ml h => by c0_hsteps; exact hJ3 st ml h)
+                  fun _ hJ4 => ?_
+                c0_hstraight; c0_hsplit
+                · have hm3 := (heq_xor _ _).mp hc
+                  c0_hstraight
+                  exact hJ4 _ m ⟨rfl, by
+                    rw [hdet_eq]; dsimp only
+                    simp only [hm1, hm2, Bool.false_eq_true, ↓reduceIte, hm3]; rfl⟩
+                · have hm3 :
+                      ((g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).2 ==
+                      ((g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).1 ^^^ 1)) =
+                      false :=
+                    Bool.eq_false_iff.mpr fun h => hc ((heq_xor _ _).mpr h)
+                  clear hc
+                  refine wp_join_state (ts := [i32, i32, i32, i32])
+                    (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2, ())) P
+                    (fun _ st ml h => by c0_hsteps; exact hJ4 st ml h)
+                    fun _ hJ5 => ?_
+                  c0_hstraight; c0_hsplit
+                  · have hm4 := (heq_xor _ _).mp hc
+                    c0_hstraight
+                    exact hJ5 _ m ⟨rfl, by
+                      rw [hdet_eq]; dsimp only
+                      simp only [hm1, hm2, hm3, Bool.false_eq_true, ↓reduceIte, hm4]; rfl⟩
+                  · have hm4 :
+                        ((g.nodes[((g.nodes[k]'hk).1 >>> 1).toNat - (g.A + 1)]'hln_sub).2 ==
+                        ((g.nodes[((g.nodes[k]'hk).2 >>> 1).toNat - (g.A + 1)]'hrn_sub).2 ^^^ 1)) =
+                        false :=
+                      Bool.eq_false_iff.mpr fun h => hc ((heq_xor _ _).mpr h)
+                    c0_hstraight
+                    exact hJ5 (0#32, 0#32, 0#32, 0#32) m ⟨rfl, by
+                      rw [hdet_eq]; dsimp only
+                      simp only [hm1, hm2, hm3, hm4, Bool.false_eq_true, ↓reduceIte]⟩
       · have hrn_le : ¬ g.A < ((g.nodes[k]'hk).2 >>> 1).toNat := by
           rw [← hA, ← hshr1_div]; exact hc
         have hd_none : detectIte g k hk = none := by

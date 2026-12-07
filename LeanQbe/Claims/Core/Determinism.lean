@@ -7,9 +7,16 @@ module
 public import LeanQbe.T.Det.ClaimTypes
 public import LeanQbe.T.Det.RelocCheck
 public import LeanQbe.T.Det.FlatInterpDet
-public import LeanQbe.T.Examples.Kissat.DetReloc.Target
-public import LeanQbe.T.Examples.Bitblast.DetReloc.Target
+public import LeanQbe.T.Examples.Kissat.DetReloc.SolverSpec
+public import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
+public import LeanQbe.T.Examples.Kissat.DetReloc.Check12
+public import LeanQbe.T.Examples.Kissat.Src.Full
+public import LeanQbe.T.Examples.Bitblast.Src.Header
+public import LeanQbe.T.Examples.Bitblast.Src.Split
+public import LeanQbe.T.Examples.Bitblast.DetReloc.Overlay
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Target
+import LeanQbe.T.Examples.Kissat.DetReloc.Target
+import LeanQbe.T.Examples.Bitblast.DetReloc.Target
 import LeanQbe.T.Logic.Bytes
 import Kraken.Separation
 
@@ -52,9 +59,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.DetReloc
 open LeanQbe.T.Examples.Bitblast.Src
-open LeanQbe.T.Examples.Bitblast.Spec.Driver
-open LeanQbe.T.Examples.Bitblast.Proofs.Full
-open LeanQbe.T.Examples.Bitblast.Proofs.Driver
 open LeanQbe.T.Examples.Bitblast.DetReloc
 open LeanQbe.T.Examples.Vibesat.Src.Full
 open LeanQbe.T.Examples.Vibesat.Src.Search
@@ -69,7 +73,7 @@ public theorem DetBuffersOk_def (inPtr workPtr : BitVec 64) (inLen workLen : Nat
       inPtr ≠ 0#64 ∧ workPtr ≠ 0#64 ∧ workPtr.toNat % 64 = 0 ∧
       inPtr.toNat + inLen + workLen + 2 ^ 40 < 2 ^ 64 ∧
       workPtr.toNat + inLen + workLen + 2 ^ 40 < 2 ^ 64 ∧
-      inLen + workLen < 2 ^ 56 := Iff.rfl
+      inLen + workLen < 2 ^ 56 := DetBuffersOk.iff _ _ _ _
 
 /-- Little-endian 64-bit integer read from byte offset `off` (zero-padded). -/
 public theorem readU64LE_def (bs : List UInt8) (off : Nat) :
@@ -159,7 +163,7 @@ public theorem kissat_solve_bytes_det_ir :
           (bytes inPtr cnfBytes ⋆ bytes workPtr workOut) res.2 ∧
           kissatScalarBytesEq workOut obs.2.2 ∧
           (obs.1 = 10#64 → extractSolverModel workPtr workOut = obs.2.1) := by
-  obtain ⟨F0, hF0⟩ := kissat_solve_bytes_pure_det
+  obtain ⟨F0, hF0⟩ := LeanQbe.T.Examples.Kissat.DetReloc.kissat_solve_bytes_pure_det
   let F : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 × List UInt8 × List UInt8 :=
     fun cb wi fl =>
       if h : cb.length + wi.length < 2 ^ 56 then
@@ -176,7 +180,7 @@ public theorem kissat_solve_bytes_det_ir :
     change cnfBytes.At inPtr = m1 at h1; change workInit.At workPtr = m2 at h2
     subst h1; subst h2; exact hu.symm
   subst hm_eq
-  have hfit : cnfBytes.length + workInit.length < 2 ^ 56 := hbuf.2.2.2.2.2
+  have hfit : cnfBytes.length + workInit.length < 2 ^ 56 := hbuf.total_lt
   have hobs := hF0 cnfBytes workInit fuel inPtr workPtr hfit hbuf hdj
   let args : Tup Val [i64, i64, i64, i64, i64] :=
     (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 workInit.length, fuel, ())

@@ -1,8 +1,8 @@
 module
-
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof0
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Dual-Arch WP Proof for `FactLoop` (`LcnfC0LoopDemoProof1`)
@@ -16,7 +16,7 @@ set_option framecalc.check false
 
 public section
 namespace LeanQbe.T.LeanLCNF
-open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil Std Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.ProofUtil Std Std.ExtHashMap
 open scoped LeanQbe.T.ProofUtil LeanQbe.T.FC
 open Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Containers Runtime.Spec.Strings
 open Runtime.Proofs.Full Runtime.Proofs.Lib

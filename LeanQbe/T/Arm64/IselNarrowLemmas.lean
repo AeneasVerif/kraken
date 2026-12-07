@@ -1759,5 +1759,93 @@ theorem armCmpMemZextIdxAddrScr_spec
         ⟨h1, h2, h3, h4, h5, h6, h7, h8 hrb hri⟩)
       htail0 hargs hd hload hpb)
 
+/-! ## `PureB` Bounds for `armCmpMem*` -/
+
+private theorem armCmpMemSwapSeq_pure {sgn n pb sq}
+    (h : armCmpMemSwapSeq sgn n pb = some sq) : PureIns 5 sq := by
+  dsimp only [armCmpMemSwapSeq] at h
+  cases pb <;> try (apply empty_elim_pure; assumption)
+  all_goals try cases ‹Reg›
+  all_goals pure_ins h
+
+macro_rules
+  | `(tactic| pure_ins_raw) => `(tactic| (apply armCmpMemSwapSeq_pure; assumption))
+
+private theorem armCmpSeqFinish_pure {m : Nat} {pre : List Instr} {cond : ArmCond}
+    {dst : PDst Reg Empty ArmCond Ty.bool} {ci : List Instr} {cl : FlagMask}
+    (hm : armCmpSeqFinish pre cond dst = some (ci, cl))
+    (hpre : PureIns m pre) : PureIns (m + 1) ci := by
+  dsimp only [armCmpSeqFinish] at hm
+  cases dst <;> try cases ‹Reg›
+  all_goals pure_ins hm
+
+macro_rules
+  | `(tactic| pure_ins_raw) => `(tactic| (apply armCmpSeqFinish_pure; assumption; pure_ins_raw))
+
+private theorem armCmpMemTailIns_pure {k o n setup addr pb dst ci cl}
+    (hs : PureIns k setup) (ha : isPureAddrExpr addr = true)
+    (h : armCmpMemTailIns o n setup addr pb dst = some (ci, cl)) :
+    PureIns (k + 7) ci := by
+  dsimp only [armCmpMemTailIns] at h
+  simp only [Bind.bind, Option.bind] at h
+  split at h <;> (
+    rcases Option.bind_eq_some_iff.mp h with ⟨ldDir, hld, h⟩
+    have hldPure : isPureInstr ldDir = true := by pure_instr
+    clear hld
+    cases pb <;> try (apply empty_elim_pure; assumption)
+    all_goals try cases ‹Reg›
+    all_goals pure_ins h)
+
+private theorem armCmpMemAddrScrIns_pure {scr sa o n a pb dst ci cl scr' sa'}
+    (h : armCmpMemAddrScrIns scr sa o n a pb dst = some (ci, cl, scr', sa')) :
+    PureIns 12 ci := by
+  dsimp only [armCmpMemAddrScrIns] at h
+  split at h; · cases h
+  rcases Option.bind_eq_some_iff.mp h with ⟨scale, _, h⟩
+  split at h; · cases h
+  rcases Option.bind_eq_some_iff.mp h with ⟨⟨_, _⟩, htail, h⟩
+  cases h
+  have hsup := armSetupAddrScr2_pure scr sa scale a
+  exact armCmpMemTailIns_pure hsup.1 hsup.2 htail
+
+theorem armCmpMemAddrScr_pureB {scr sa o n a pb dst ci cl scr' sa'}
+    (h : armCmpMemAddrScr scr sa o n a pb dst = some (ci, cl, scr', sa')) :
+    PureB ci :=
+  PureB.of_map4 h fun _ _ _ _ => armCmpMemAddrScrIns_pure
+
+theorem armCmpMem_pureB {o n a pb dst ci cl}
+    (h : armCmpMem o n a pb dst = some (ci, cl)) :
+    PureB ci :=
+  PureB.of_emitCleanPair h fun _ _ hc => by
+    rcases Option.map_eq_some_iff.mp hc with ⟨⟨_, _, _, _⟩, h1, h2⟩
+    cases h2; exact armCmpMemAddrScrIns_pure h1
+
+private theorem armCmpMemZextIdxAddrScrIns_pure
+    {scr sa o n base idx sc disp pb dst ci cl scr' sa'}
+    (h : armCmpMemZextIdxAddrScrIns scr sa o n base idx sc disp pb dst =
+      some (ci, cl, scr', sa')) :
+    PureIns 8 ci := by
+  dsimp only [armCmpMemZextIdxAddrScrIns] at h
+  split at h; · cases h
+  rcases Option.bind_eq_some_iff.mp h with ⟨_, _, h⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨⟨_, _, _, _⟩, hsup, h⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨⟨_, _⟩, htail, h⟩
+  cases h
+  have hsup' := armSetupAddrZextScr2_pure hsup
+  exact armCmpMemTailIns_pure hsup'.1 hsup'.2 htail
+
+theorem armCmpMemZextIdxAddrScr_pureB
+    {scr sa o n base idx sc disp pb dst ci cl scr' sa'}
+    (h : armCmpMemZextIdxAddrScr scr sa o n base idx sc disp pb dst =
+      some (ci, cl, scr', sa')) :
+    PureB ci :=
+  PureB.of_map4 h fun _ _ _ _ => armCmpMemZextIdxAddrScrIns_pure
+
+theorem armCmpMemZextIdx_pureB {o n base idx sc disp pb dst ci cl}
+    (h : armCmpMemZextIdx o n base idx sc disp pb dst = some (ci, cl)) :
+    PureB ci :=
+  PureB.of_emitCleanPair h fun _ _ hc => by
+    rcases Option.map_eq_some_iff.mp hc with ⟨⟨_, _, _, _⟩, h1, h2⟩
+    cases h2; exact armCmpMemZextIdxAddrScrIns_pure h1
 
 end LeanQbe.T.Arm64

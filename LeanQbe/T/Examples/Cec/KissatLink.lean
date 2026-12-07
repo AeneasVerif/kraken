@@ -7,8 +7,10 @@ module
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.InlinePlanLemmas
 public import LeanQbe.T.Examples.Kissat.Src.Full
-public import LeanQbe.T.Examples.Kissat.Proofs.Full
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
+public import LeanQbe.T.Examples.Cec.KissatLinkMod
+public import LeanQbe.T.Examples.Cec.KissatLinkSpec
+import LeanQbe.T.Examples.Kissat.Proofs.Full
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Cec.Src.Module
 public import LeanQbe.T.Examples.Cec.Proofs.Full
@@ -37,7 +39,7 @@ namespace LeanQbe.T.Examples.Cec.KissatLink
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Bitblast.Src.Split
 open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Cec.Ref
@@ -48,36 +50,20 @@ open LeanQbe.T.Examples.Cec.Proofs.AigStrash
 open LeanQbe.T.Examples.Cec.Proofs.Full
 open LeanQbe.T.Examples.Cec.Proofs.BvLink
 
-/-! ## 1. Linked Module & Environment Definitions -/
+/-! ## 1. Linked Environment Definitions -/
 
-/-- Intermediate linked module `K.link bbCoreModule` (`K.fns ++ bbCoreFns`). -/
-@[expose] def cecKbCoreModOf (K : Module) : Module :=
-  K.link bbCoreModule
-
-/-- Intermediate linked environment combining `Kissat.Proofs.Full.fullEnv` and `bbCoreEnvX`. -/
+/-- Intermediate linked environment combining `kissatFullEnv` (`= Kissat.Proofs.Full.fullEnv`)
+and `bbCoreEnvX`. -/
 @[expose] def cecKbCoreEnvOf (K : Module) : Env :=
-  Env.linkUnion K fullEnv bbCoreModule bbCoreEnvX
-
-/-- Closed linked CEC v2 module `(K.link bbCoreModule).link cecCoreModule`
-(`(K.fns ++ bbCoreFns) ++ cecCoreFns`, `externs = K.externs`, `exits = []`). -/
-@[expose] def cecLinkedModOf (K : Module) : Module :=
-  (cecKbCoreModOf K).link cecCoreModule
+  Env.linkUnion K kissatFullEnv bbCoreModule bbCoreEnvX
 
 /-- Closed linked CEC v2 environment combining `cecKbCoreEnvOf K` and `cecEnv`. -/
 @[expose] def cecLinkedEnvOf (K : Module) : Env :=
   Env.linkUnion (cecKbCoreModOf K) (cecKbCoreEnvOf K) cecCoreModule cecEnv
 
-/-- Un-inlined closed linked CEC v2 module (`419 + 63 + 35 = 517` functions, `0` externs). -/
-@[expose] def cecLinkedMod : Module :=
-  cecLinkedModOf kissatModule
-
 /-- Un-inlined closed linked CEC v2 environment. -/
 @[expose] def cecLinkedEnv : Env :=
   cecLinkedEnvOf kissatModule
-
-/-- Plan-inlined closed linked CEC v2 module matching M4 `KLinked.kbCoreMod ++ cecCoreFns`. -/
-@[expose] def cecPlanLinkedMod : Module :=
-  cecLinkedModOf (kissatModule.inlinePlan fullPlan)
 
 /-- Plan-inlined closed linked CEC v2 environment. -/
 @[expose] def cecPlanLinkedEnv : Env :=
@@ -240,9 +226,9 @@ private theorem names_eq_of_fnSigs_eq {K : Module}
 
 /-! ## 3. Parametric & Instantiated `ModuleOk` Theorems -/
 
-/-- Step 1: Link `(K, fullEnv)` with `(bbCoreModule, bbCoreEnvX)`. -/
+/-- Step 1: Link `(K, kissatFullEnv)` with `(bbCoreModule, bbCoreEnvX)`. -/
 theorem cecKbCore_moduleOk (K : Module)
-    (hOk : ModuleOk fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
+    (hOk : ModuleOk kissatFullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :
     ModuleOk (cecKbCoreEnvOf K) (cecKbCoreModOf K) := by
   have hNames := names_eq_of_fnSigs_eq hSigs
@@ -277,7 +263,7 @@ private theorem fullEnv_noExit_all :
 /-- Parametric closed `ModuleOk` for `cecLinkedModOf K` over any verified Kissat module `K`
 having the same function signatures as `kissatModule` (`0` externs, `0` exits). -/
 theorem cecLinked_moduleOk (K : Module)
-    (hOk : ModuleOk fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
+    (hOk : ModuleOk kissatFullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :
     ModuleOk (cecLinkedEnvOf K) (cecLinkedModOf K) := by
   have hKb := cecKbCore_moduleOk K hOk hExt hEx hSigs
@@ -380,7 +366,7 @@ theorem cecLinkedEnvOf_cecCheckBytesSpec (K : Module)
 /-- Parametric top-level linked WP soundness for `cec_check_bytes` under
 `Env.ofModule (cecLinkedModOf K) (cecLinkedEnvOf K)` (`XPost := False`). -/
 theorem cec_check_bytes_linked_sound_of (K : Module)
-    (hOk : ModuleOk fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
+    (hOk : ModuleOk kissatFullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig)
     (probPtr probLen hintsPtr hintsLen workPtr workCap : BitVec 64)
     (probBs hintsBs workBs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64) (Q : Post [i64])

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure Helpers, Invariants & `ArrSet` Carves for `Proofs.Deduce` (`Proofs.Deduce.Basic`)
@@ -34,42 +35,9 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure `BitVec`, `Nat` & `List` Helpers -/
-
-public theorem nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 :=
-  litVar_litNeg l
-
-public theorem nat_xor1_xor1 (l : Nat) : (l ^^^ 1) ^^^ 1 = l :=
-  litNeg_litNeg l
-
-public theorem bv32_lshr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  have h1 : x >>> 1#32 = x >>> (1 : Nat) := rfl
-  rw [h1, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-public theorem bv32_setWidth64_toNat (x : BitVec 32) :
-    (x.setWidth 64).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
-
-public theorem bv64_setWidth32_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (x.setWidth 32).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
-
-public theorem bv32_ofNat_toNat {n : Nat} (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-public theorem bv64_ofNat_toNat {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-public theorem bv32_xor1_toNat (x : BitVec 32) :
-    (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
-  simp [BitVec.toNat_xor]
-
-public theorem bv64_add1_toNat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
 
 public theorem bv32_and_lo31_toNat (x : BitVec 32) :
     (x &&& pwLitMask).toNat = x.toNat % 2 ^ 31 := by
@@ -105,23 +73,6 @@ public theorem bv32_lt_highbit_iff (r : BitVec 32) :
       have h1 : (r.toNat >>> 31) &&& 1 = 0 := by simpa [Nat.testBit, bne_iff_ne] using h31.symm
       rwa [Nat.shiftRight_eq_div_pow, Nat.and_one_is_mod] at h1
     have hlt := r.isLt; omega
-
-public theorem bv32_or_garb_bits (hdr : BitVec 32) :
-    let h' := hdr ||| phGarb
-    (h' &&& phGarb) ≠ 0#32 ∧ (h' &&& phRed) = (hdr &&& phRed) ∧
-    (h' &&& phShrk) = (hdr &&& phShrk) := by
-  intro h'
-  have h19 : (h' &&& phGarb) ≠ 0#32 := by
-    intro h0; have := congrArg (·[19]) h0
-    revert this; simp [h', phGarb, show (0x00080000#32)[19] = true from rfl]
-  have hdisj : ∀ mask : BitVec 32, (phGarb &&& mask) = 0#32 →
-      (h' &&& mask) = (hdr &&& mask) := fun mask hm => by
-    ext i hi
-    have hi0 := congrArg (·[i]) hm
-    simp only [BitVec.getElem_and, BitVec.getElem_zero] at hi0
-    simp only [h', BitVec.getElem_and, BitVec.getElem_or]
-    rw [Bool.and_or_distrib_right, hi0, Bool.or_false]
-  exact ⟨h19, hdisj phRed (by decide), hdisj phShrk (by decide)⟩
 
 public theorem bv32_or_shrk_bits (hdr : BitVec 32) :
     ((hdr ||| phShrk) &&& phGarb) = (hdr &&& phGarb) ∧ ((hdr ||| phShrk) &&& phShrk) ≠ 0#32 := by

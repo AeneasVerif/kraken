@@ -12,7 +12,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -56,7 +57,7 @@ public theorem lcnf_array_set_wp (Γ : Env)
     rw [hf] at hm
     exact sep_cast hm (by ac_rfl)
   dsimp only [Func.wp, lcnf_array_set_body]
-  c0_steps
+  lc_hsteps
   have hsz := arr_load_sz_mid hcanon hmArr
   rw [haddr] at hsz
   apply wp_load_of hsz
@@ -116,9 +117,9 @@ public theorem lcnf_array_set_wp (Γ : Env)
                 (by simp only [mkArrObj]; rw [hiTo]; exact hlt) hm1Obj
               simp only [mkArrObj, hiTo] at hloadOld
               let old := arrObj.fields[iNat]
-              c0_steps
+              lc_hsteps
               apply wp_load_of hloadOld
-              c0_steps
+              lc_hsteps
               have hm1S := lcnfObjMem_array_elim hcanPre hm1Obj
               have hmArrPre : (array64 (r + 24#64) arrObj.fields ⋆
                   (cell64 r rPre.header ⋆

@@ -26,29 +26,11 @@ public theorem bv_setWidth_toNat {w1 w2 : Nat} (x : BitVec w1) (hle : w1 ≤ w2)
   rw [BitVec.toNat_setWidth,
     Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by omega) hle))]
 
-public theorem bv32_shr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by grind
-
-public theorem bv64_shl1_toNat {v : BitVec 64} (hv : v.toNat < 2 ^ 63) :
-    (v <<< (1 : Nat)).toNat = 2 * v.toNat := by grind
-
-public theorem bv64_shl1_or1_toNat {v : BitVec 64} (hv : v.toNat < 2 ^ 63) :
-    ((v <<< (1 : Nat)) ||| 1#64).toNat = 2 * v.toNat + 1 := by
-  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
-
 public theorem bv32_xor1_lt {x : BitVec 32} {n : Nat} (hx : x.toNat / 2 < n) :
     (x ^^^ 1#32).toNat < 2 * n := by
   have : (x ^^^ 1#32).toNat / 2 = x.toNat / 2 := by
     apply Nat.eq_of_testBit_eq; intro i; grind [Nat.testBit_div_two_pow]
   grind
-
-public theorem bv32_and_mask_lt (x : BitVec 32) :
-    (x &&& 0x7FFFFFFF#32).toNat < 2 ^ 31 := by grind
-
-public theorem bv32_and_cnt_lt (x : BitVec 32) :
-    (x &&& 0x3FFFFFFF#32).toNat < 2 ^ 30 := by grind
-
-public theorem bv32_and_perm_lt (x : BitVec 32) :
-    (x &&& 0x1FFFFFFF#32).toNat < 2 ^ 29 := by grind
 
 /-! ## 2. Clause Literal Filtering Helpers (`kissat_weaken_clause`) -/
 

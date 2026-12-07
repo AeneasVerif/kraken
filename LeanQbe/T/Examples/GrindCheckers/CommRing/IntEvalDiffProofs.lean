@@ -7,8 +7,6 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntCheckLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `GrindCheckers.CommRing.IntEvalDiffProofs`: Profile B Goal Difference WP Proof
@@ -22,7 +20,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 
 private theorem intWorkMem_split_hdr_prob {work unit prob : BitVec 64}

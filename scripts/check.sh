@@ -20,11 +20,11 @@
 #   CHECK_RDEPS_MAX=<N>
 #       Maximum reverse-dependency closure size allowed for `rdeps` before failing closed
 #       (default: `250`).
-#   LAKE_JOBS=<N>
+#   LAKE_JOBS=<N|auto>
 #       Sets `LEAN_NUM_THREADS=$LAKE_JOBS` for Step 1 `lake build` (defaults to
-#       `${LEAN_NUM_THREADS:-6}` so uncapped runs never spawn `nproc` `lean` workers;
-#       Lake 5.0 controls build concurrency via `LEAN_NUM_THREADS`, as `lake build -j`
-#       does not exist).
+#       `${LEAN_NUM_THREADS:-auto}`: adaptive from idle cores & MemAvailable keeping
+#       >= 32 GiB free; explicit integer `LAKE_JOBS` or `LEAN_NUM_THREADS` is always
+#       respected). Lake 5.0 controls build concurrency via `LEAN_NUM_THREADS`.
 #   CHECK_LOCK_FILE=<path>
 #       Advisory `flock` lockfile serializing heavy Step 1 `lake build` (`full|x64|arm64`)
 #       (default: `/tmp/leanqbe_check_build.lock`). Fast-lane `rdeps` builds use a 2-slot
@@ -63,17 +63,25 @@ cd "$ROOT"
 
 # shellcheck source=scripts/common.sh
 source "$ROOT/scripts/common.sh"
-leanqbe_export_lake_cache
+leanqbe_export_lake_cache "$ROOT"
 
 classify_stdin() {
   python3 -B "$ROOT/scripts/lean_imports.py" classify-stdin
 }
 
 MODE="run"
+CLI_JOBS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --classify-stdin) MODE="classify_stdin"; shift ;;
     --print-scope) MODE="print_scope"; shift ;;
+    -j|--jobs)
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "check.sh: $1 requires a non-empty argument" >&2; exit 2; }
+      CLI_JOBS="$2"; shift 2 ;;
+    --jobs=*)
+      CLI_JOBS="${1#--jobs=}"
+      [ -n "$CLI_JOBS" ] || { echo "check.sh: --jobs requires a non-empty argument" >&2; exit 2; }
+      shift ;;
     -h|--help)
       sed -n '2,51p' "${BASH_SOURCE[0]}"
       exit 0 ;;
@@ -90,7 +98,7 @@ fi
 
 BUILD_TIMEOUT="${BUILD_TIMEOUT:-3600}"
 LEAN_TIMEOUT="${LEAN_TIMEOUT:-600}"
-LAKE_JOBS="${LAKE_JOBS:-${LEAN_NUM_THREADS:-6}}"
+LAKE_JOBS="${CLI_JOBS:-${LAKE_JOBS:-${LEAN_NUM_THREADS:-auto}}}"
 USER_CHECK_LOCK_FILE="${CHECK_LOCK_FILE+set}"
 USER_CHECK_MEM_MAX="${CHECK_MEM_MAX+set}"
 CHECK_LOCK_FILE="${CHECK_LOCK_FILE:-/tmp/leanqbe_check_build.lock}"
@@ -221,14 +229,9 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
     python3 -B -m unittest discover -s "$ROOT/scripts" -p 'test_*.py' \
     >"$TMP/scripts_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/scripts_unittest.log"; err "scripts unit tests failed (unittest discover)"; }
-  timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
-    python3 -B -m unittest discover -s "$ROOT/bench/kissat" -p 'test_*.py' \
-    >"$TMP/bench_kissat_unittest.log" 2>&1 \
-    || { tail -n 30 "$TMP/bench_kissat_unittest.log"; err "bench/kissat unit tests failed (unittest discover)"; }
-  timeout 60 env PYTHONDONTWRITEBYTECODE=1 \
-    python3 -B -m unittest discover -s "$ROOT/bv_decide_qbe/scripts" -p 'test_*.py' \
-    >"$TMP/bvdq_unittest.log" 2>&1 \
-    || { tail -n 30 "$TMP/bvdq_unittest.log"; err "bv_decide_qbe/scripts unit tests failed (unittest discover)"; }
+  CHECK_NO_LAKE_TESTS=1 bash "$ROOT/scripts/run_py_tests.sh" \
+    >"$TMP/run_py_tests.log" 2>&1 \
+    || { tail -n 60 "$TMP/run_py_tests.log"; err "run_py_tests.sh failed"; }
   timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref \
     || err "incrementality firewall check failed (check_firewall.py)"
   timeout 60 python3 -B "$ROOT/scripts/sync_hubs.py" --root "$ROOT" --check --strict \
@@ -297,12 +300,34 @@ else
   TARGETS+=("${SCOPED_TESTS[@]}")
 fi
 
+LAKE_JOBS_WAS_AUTO=0
+if [ "$LAKE_JOBS" = "auto" ]; then
+  LAKE_JOBS_WAS_AUTO=1
+  if [ "$RESOLVED_SCOPE" = "rdeps" ]; then
+    LAKE_JOBS="$(leanqbe_adaptive_jobs 8)"
+  else
+    LAKE_JOBS="$(leanqbe_adaptive_jobs 16)"
+  fi
+fi
+
 ACTIVE_MEM_MAX="$CHECK_MEM_MAX"
 if [ "$RESOLVED_SCOPE" = "rdeps" ] && [ -z "$USER_CHECK_MEM_MAX" ]; then
   ACTIVE_MEM_MAX="$CHECK_FAST_MEM_MAX"
+elif [ -z "$USER_CHECK_MEM_MAX" ] && [ "$LAKE_JOBS_WAS_AUTO" -eq 1 ]; then
+  ACTIVE_MEM_MAX="$(leanqbe_adaptive_mem_gib "$LAKE_JOBS" 48 64)G"
 fi
 
 echo "== 1. build (warnings as errors, LAKE_JOBS=$LAKE_JOBS, MemoryMax=$ACTIVE_MEM_MAX): ${TARGETS[*]}"
+if [ "${LEANQBE_NO_SINGLEFLIGHT:-0}" != "1" ] && leanqbe_targets_need_singleflight "${TARGETS[@]}"; then
+  echo "   single-flight check for heavy cert roots (LAKE_CACHE_DIR=${LAKE_CACHE_DIR:-<default>})"
+  sf_rc=0
+  leanqbe_maybe_singleflight "$ROOT" "$LAKE_JOBS" "$ACTIVE_MEM_MAX" "$BUILD_TIMEOUT" 1 -- "${TARGETS[@]}" \
+    >"$TMP/singleflight.log" 2>&1 || sf_rc=$?
+  [ -s "$TMP/singleflight.log" ] && tail -n 40 "$TMP/singleflight.log"
+  if [ "$sf_rc" -ne 0 ]; then
+    echo "   single-flight holder exited with $sf_rc; running scoped lake build for full diagnostics"
+  fi
+fi
 cgroup_lock_args=()
 if [ "$RESOLVED_SCOPE" = "rdeps" ] && [ -z "$USER_CHECK_LOCK_FILE" ]; then
   cgroup_lock_args=(--fast-lock "$CHECK_FAST_LOCK_PREFIX")
@@ -315,6 +340,24 @@ run_cgroup --mem "$ACTIVE_MEM_MAX" --unit-prefix leanqbe-check \
   env "LEAN_NUM_THREADS=$LAKE_JOBS" lake build --wfail "${TARGETS[@]}" || rc=$?
 leanqbe_print_build_summary "$TMP/build.log"
 [ $rc -eq 0 ] || err "lake build exited with $rc (124 = timeout); full log: rerun 'lake build --wfail ${TARGETS[*]}'"
+
+STANDALONE_LEAN_SCRIPTS=(
+  scripts/GenKissatNvCdcl.lean
+  scripts/KissatEmitSmokeX64.lean
+  test/asm_elf64/emit_m0_test.lean
+  test/asm_elf64/emit_x64_m0_test.lean
+  test/cec/emit_cec_cpp.lean
+  test/wasm_spec/wasm_lean_bridge.lean
+)
+for script in "${STANDALONE_LEAN_SCRIPTS[@]}"; do
+  if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -qxF "$script"; then
+    if [ -f "$ROOT/$script" ]; then
+      echo "== 1b. standalone script typecheck ($script)"
+      timeout "$LEAN_TIMEOUT" lake env lean -DwarningAsError=true "$ROOT/$script" \
+        || err "$script failed typecheck (--wfail)"
+    fi
+  fi
+done
 
 echo "== 2. sorry"
 if leanqbe_has_sorry_in_log "$TMP/build.log"; then
@@ -356,19 +399,31 @@ if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^
     >"$TMP/scripts_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/scripts_unittest.log"; err "scripts unit tests failed (unittest discover)"; }
 fi
-if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^bench/kissat/'; then
-  echo "== 3c2. bench/kissat unit tests (unittest discover)"
-  timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
-    python3 -B -m unittest discover -s "$ROOT/bench/kissat" -p 'test_*.py' \
-    >"$TMP/bench_kissat_unittest.log" 2>&1 \
-    || { tail -n 30 "$TMP/bench_kissat_unittest.log"; err "bench/kissat unit tests failed (unittest discover)"; }
-fi
-if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^bv_decide_qbe/scripts/'; then
-  echo "== 3c3. bv_decide_qbe/scripts unit tests (unittest discover)"
-  timeout 60 env PYTHONDONTWRITEBYTECODE=1 \
-    python3 -B -m unittest discover -s "$ROOT/bv_decide_qbe/scripts" -p 'test_*.py' \
-    >"$TMP/bvdq_unittest.log" 2>&1 \
-    || { tail -n 30 "$TMP/bvdq_unittest.log"; err "bv_decide_qbe/scripts unit tests failed (unittest discover)"; }
+if [ "$RESOLVED_SCOPE" = "full" ]; then
+  echo "== 3c1. fast Python unit suites (run_py_tests.sh)"
+  bash "$ROOT/scripts/run_py_tests.sh" \
+    >"$TMP/run_py_tests.log" 2>&1 \
+    || { tail -n 60 "$TMP/run_py_tests.log"; err "run_py_tests.sh failed"; }
+else
+  py_suites=()
+  if printf '%s\n' "$CHANGED_FILES" | grep -qE '^(scripts/perf/|bench/kissat/)'; then
+    py_suites+=(--suite perf)
+  fi
+  if printf '%s\n' "$CHANGED_FILES" | grep -q '^bench/kissat/'; then
+    py_suites+=(--suite kissat)
+  fi
+  if printf '%s\n' "$CHANGED_FILES" | grep -q '^bv_decide_qbe/scripts/'; then
+    py_suites+=(--suite bv_decide)
+  fi
+  if printf '%s\n' "$CHANGED_FILES" | grep -q '^tools/cec/'; then
+    py_suites+=(--suite cec)
+  fi
+  if [ "${#py_suites[@]}" -gt 0 ]; then
+    echo "== 3c1. incremental Python unit suites (${py_suites[*]})"
+    bash "$ROOT/scripts/run_py_tests.sh" "${py_suites[@]}" \
+      >"$TMP/run_py_tests.log" 2>&1 \
+      || { tail -n 60 "$TMP/run_py_tests.log"; err "run_py_tests.sh (${py_suites[*]}) failed"; }
+  fi
 fi
 
 echo "== 4. axiom & isUnsafe audit"

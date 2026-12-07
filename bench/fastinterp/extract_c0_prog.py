@@ -19,6 +19,12 @@ C0_MACRO_RE = re.compile(
     r'(?:\s*\([^)]*\))?\s+([A-Za-z0-9_]+)\s+"((?:\\.|[^"\\])*)"',
     re.S,
 )
+WRAP5_FUEL_RE = re.compile(
+    r'fastinterp_wrap5_fuel_c0!\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)'
+)
+WRAP6_RE = re.compile(
+    r'fastinterp_wrap6_c0!\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)'
+)
 C0_HEADER_RE = re.compile(
     r'c0_header!\s+"([^"]+)"\s+"((?:\\.|[^"\\])*)"',
     re.S,
@@ -61,11 +67,41 @@ def extract_bundle(
         txt = (root / rel).read_text(encoding="utf-8")
         for hm in C0_HEADER_RE.finditer(txt):
             headers[hm.group(1)] = unescape_lean_str(hm.group(2))
+        file_blocks: list[tuple[int, str, str]] = []
         for bm in C0_MACRO_RE.finditer(txt):
-            bname = bm.group(1)
+            file_blocks.append((bm.start(), bm.group(1), unescape_lean_str(bm.group(2))))
+        for wm in WRAP5_FUEL_RE.finditer(txt):
+            bname, entry, callee = wm.group(1), wm.group(2), wm.group(3)
+            wsrc = (
+                f"extern u64 {callee}(u64 a0, u64 a1, u64 work_ptr, u64 work_cap, u64 fuel);\n\n"
+                f"u64 {entry}(u64 p1, u64 len1, u64 p2, u64 len2, u64 po, u64 n) {{\n"
+                "  (void)p2;\n"
+                "  (void)len2;\n"
+                "  if (len1 < 16ULL) { return 0ULL; }\n"
+                "  u64 w = (po + 63ULL) & (~63ULL);\n"
+                "  if (w - po > n) { return 0ULL; }\n"
+                "  u64 fuel = 0ULL;\n"
+                "  memcpy(&fuel, (const void *)(uintptr_t)p1, 8);\n"
+                f"  return {callee}(p1 + 16ULL, len1 - 16ULL, w, n - (w - po), fuel);\n"
+                "}\n"
+            )
+            file_blocks.append((wm.start(), bname, wsrc))
+        for wm in WRAP6_RE.finditer(txt):
+            bname, entry, callee = wm.group(1), wm.group(2), wm.group(3)
+            wsrc = (
+                f"extern u64 {callee}(u64 a0, u64 a1, u64 a2, u64 a3, u64 work_ptr, u64 work_cap);\n\n"
+                f"u64 {entry}(u64 p1, u64 len1, u64 p2, u64 len2, u64 po, u64 n) {{\n"
+                "  if (len1 < 16ULL) { return 0ULL; }\n"
+                "  u64 w = (po + 63ULL) & (~63ULL);\n"
+                "  if (w - po > n) { return 0ULL; }\n"
+                f"  return {callee}(p1 + 16ULL, len1 - 16ULL, p2, len2, w, n - (w - po));\n"
+                "}\n"
+            )
+            file_blocks.append((wm.start(), bname, wsrc))
+        for _, bname, bbody in sorted(file_blocks, key=lambda x: x[0]):
             if only_blocks is not None and bname not in only_blocks:
                 continue
-            blocks.append((bname, unescape_lean_str(bm.group(2))))
+            blocks.append((bname, bbody))
     if not blocks:
         raise RuntimeError(f"no C0 blocks extracted for {out_file}")
     hdr_set = set(headers.keys())

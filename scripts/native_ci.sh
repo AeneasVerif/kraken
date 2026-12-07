@@ -79,6 +79,7 @@ fi
 
 # shellcheck source=scripts/common.sh
 source "$ROOT/scripts/common.sh"
+leanqbe_export_lake_cache "$ROOT"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-native-ci.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
@@ -130,7 +131,7 @@ if leanqbe_scope_available; then
 fi
 RUN_SCOPE=()
 build_cgroup_cmd RUN_SCOPE 18G "" leanqbe-builds.slice -- \
-  env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
+  env "LAKE_CACHE_DIR=$LAKE_CACHE_DIR" LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
   "LEAN_NUM_THREADS=$JOBS"
 
 echo "== native_ci: 0. host & Lean 4 toolchain audit =="
@@ -295,7 +296,8 @@ if [ "$HAS_SYSTEMD_USER" -eq 1 ]; then
       -p MemoryMax=18G -p MemorySwapMax=0 -p OOMPolicy=kill \
       -p MemoryDenyWriteExecute=yes \
       -p "WorkingDirectory=$ROOT/examples/$dir" \
-      env -u LAKE_CACHE_DIR -u LEANQBE_NATIVE_HOST \
+      env -u LEANQBE_NATIVE_HOST \
+      "LAKE_CACHE_DIR=$LAKE_CACHE_DIR" \
       LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
       "LEAN_NUM_THREADS=$JOBS" \
       lake lean "$file" >"$log" 2>&1
@@ -549,7 +551,8 @@ if [ "$HAS_SYSTEMD_USER" -eq 1 ]; then
     -p MemoryMax=18G -p MemorySwapMax=0 -p OOMPolicy=kill \
     -p MemoryDenyWriteExecute=yes \
     -p "WorkingDirectory=$ONEFILE_DIR" \
-    env -u LAKE_CACHE_DIR -u LEANQBE_NATIVE_HOST \
+    env -u LEANQBE_NATIVE_HOST \
+    "LAKE_CACHE_DIR=$LAKE_CACHE_DIR" \
     LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
     "LEAN_NUM_THREADS=$JOBS" \
     lake lean CollatzOneFile.lean >"$log" 2>&1

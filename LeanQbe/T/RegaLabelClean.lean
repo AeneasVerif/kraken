@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Target
+public import LeanQbe.T.RegaDefs
 
 /-!
 # Target-Side Label Hygiene Side Conditions (`Rega.NoLab`, `Rega.LabelClean`)
@@ -124,6 +125,14 @@ structure LabelClean (I : Isa) : Prop where
     I.gpr.testMemZextIdx? = some fn →
     fn w neg rb ri sc disp pb pd = some (c, cl) → NoLab I c :=
     by intros; contradiction
+  testOpScr : ∀ fn scr w neg pa pb pd c cl scrOut,
+    I.gpr.testOpScr? = some fn →
+    fn scr w neg pa pb pd = some (c, cl, scrOut) → NoLab I c :=
+    by intros; contradiction
+  testMemScr : ∀ fn scr w neg a pb pd c cl scrOut,
+    I.gpr.testMemScr? = some fn →
+    fn scr w neg a pb pd = some (c, cl, scrOut) → NoLab I c :=
+    by intros; contradiction
   storeAddrScr : ∀ fn scr sa t pa a c cl scrOut saOut,
     I.gpr.storeAddrScr? = some fn → fn scr sa t pa a = some (c, cl, scrOut, saOut) →
     NoLab I c :=
@@ -173,9 +182,11 @@ structure LabelClean (I : Isa) : Prop where
     by intro _ _ _ h; cases h
   (canonAbi : ∀ t r, NoLab I (I.frame.canonAbi t r).1) (call : ∀ f, NoLab I (I.frame.call f))
   (exitJmp : ∀ f, NoLab I (I.frame.exitJmp f)) (ret : NoLab I I.frame.ret)
-  postPair_label_mem : ∀ (ds : List I.Directive) (l : Sym),
-    I.frame.label l ∈ I.postPair ds ↔ I.frame.label l ∈ ds :=
-    by intro _ _; exact Iff.rfl
+  postPair_label_mem : ∀ (ds : List I.Directive) (fn l : Sym),
+    ds.head? = some (I.frame.label fn) →
+    I.frame.label l ∈ I.postPair ds →
+    I.frame.label l ∈ ds ∨ ∃ a : Nat, l = Rega.lname fn a :=
+    by intro _ _ _ _ h; exact Or.inl h
   postPair_labelsUnique : ∀ (ds : List I.Directive),
     (∀ (i j : Nat) (l : Sym), ds[i]? = some (I.frame.label l) →
       ds[j]? = some (I.frame.label l) → i = j) →

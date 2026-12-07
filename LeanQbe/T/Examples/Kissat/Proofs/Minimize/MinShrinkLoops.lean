@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_block
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinShrinkHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 private theorem ms_get_div2_toNat {xs : List (BitVec 32)} {x : BitVec 32}
     {m : Nat} (hm : x.toNat / 2 = m) (hx : m < xs.length) :
@@ -1081,7 +1082,7 @@ public theorem minShrink_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullH
           have hbeg_v_lt : (bb.tmp[beg_bv.toNat]'hbeg_arr >>> 1).toNat < h.cur_vars.toNat := by
             have hl := (hs_lits beg_bv.toNat hbeg_lt).1
             rw [← hbeg_eq, List.getElem?_eq_getElem hbeg_arr, Option.getD_some] at hl
-            rw [bv32_lshr_1]; omega
+            rw [Common.bv32_shr1_toNat]; omega
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -1089,7 +1090,7 @@ public theorem minShrink_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullH
                   bb.tmp[beg_bv.toNat]'hbeg_arr := by congr 1
               have hbv_idx : (bb.tmp[(beg_bv * 4#64).toNat / 4]'hbeg_bd >>> 1).toNat =
                   (tmp_s[beg_bv.toNat]?.getD 0#32).toNat / 2 := by
-                rw [hblit_eq, bv32_lshr_1,
+                rw [hblit_eq, Common.bv32_shr1_toNat,
                   ← Option.getD_some (b := 0#32) (a := bb.tmp[beg_bv.toNat]'hbeg_arr),
                   ← List.getElem?_eq_getElem hbeg_arr, hbeg_eq]
               have hbv1_lt : (tmp_s[beg_bv.toNat]?.getD 0#32).toNat / 2 < h.cur_vars.toNat := by
@@ -1168,7 +1169,7 @@ public theorem minShrink_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullH
                                 have hev_idx :
                                     (bb.tmp[(end_b * 4#64).toNat / 4]'he_bd >>> 1).toNat =
                                       (tmp_s[end_b.toNat]?.getD 0#32).toNat / 2 := by
-                                  rw [helit_eq, bv32_lshr_1,
+                                  rw [helit_eq, Common.bv32_shr1_toNat,
                                     ← Option.getD_some (b := 0#32)
                                       (a := bb.tmp[end_b.toNat]'he_arr),
                                     ← List.getElem?_eq_getElem he_arr, he_eq]

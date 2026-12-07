@@ -136,10 +136,10 @@ public theorem cert :
     ⟨⟨rfl, rfl, rfl⟩, bn_bitwise_wp Γ hTrim⟩,
     ⟨⟨rfl, rfl, rfl⟩, bn_shl_wp Γ hZero hCopy hTrim⟩,
     ⟨⟨rfl, rfl, rfl⟩, bn_shr_wp Γ hCopy hTrim⟩,
-    ⟨⟨rfl, rfl, rfl⟩, bn_divmod_wp Γ hZero hCmpFixed⟩,
+    ⟨⟨rfl, rfl, rfl⟩, bn_divmod_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, bn_nat_pow_wp Γ hNatLen hLoadNat hMul hCopy hNatFromLimbs⟩,
     ⟨⟨rfl, rfl, rfl⟩,
-      bn_nat_gcd_wp Γ hNatLen hReq hLoadNat hCmp hCopy hDivMod hTrim hNatFromLimbs⟩,
+      bn_nat_gcd_wp Γ hNatLen hReq hLoadNat hCmp hDivMod hTrim hNatFromLimbs⟩,
     ⟨⟨rfl, rfl, rfl⟩,
       lcnf_nat_arith_wp Γ hNatLen hReq hLoadNat hAdd hCmp hSub hSubOne hMul hDivMod
         hNatFromLimbs⟩,
@@ -199,10 +199,15 @@ public theorem rt_scratch_cap_sound :
     ∀ xs m Q X, rtScratchCapSpec xs m Q X → Func.wp rtR1Env rt_scratch_cap.body xs m Q X :=
   rt_scratch_cap_wp rtR1Env
 
+/-- Closed R1 soundness theorem: `lcnf_nat_alloc` satisfies `lcnfNatAllocFullSpec`. -/
+public theorem lcnf_nat_alloc_full_sound :
+    ∀ xs m Q X, lcnfNatAllocFullSpec xs m Q X → Func.wp rtR1Env lcnf_nat_alloc.body xs m Q X :=
+  lcnf_nat_alloc_wp rtR1Env (Runtime.Spec.BigNum.has_lcnf_alloc rtR1Env_sat_extern)
+
 /-- Closed R1 soundness theorem: `lcnf_nat_alloc` satisfies `lcnfNatAllocSpec`. -/
 public theorem lcnf_nat_alloc_sound :
     ∀ xs m Q X, lcnfNatAllocSpec xs m Q X → Func.wp rtR1Env lcnf_nat_alloc.body xs m Q X :=
-  lcnf_nat_alloc_wp rtR1Env (Runtime.Spec.BigNum.has_lcnf_alloc rtR1Env_sat_extern)
+  fun xs m Q X hs => lcnf_nat_alloc_full_sound xs m Q X (lcnfNatAllocSpec_to_full hs)
 
 public theorem bn_dec_nat_sound :
     ∀ xs m Q X, bnDecNatSpec xs m Q X → Func.wp rtR1Env bn_dec_nat.body xs m Q X :=
@@ -281,6 +286,23 @@ public theorem bn_mul_sound :
     ∀ xs m Q X, bnMulSpec xs m Q X → Func.wp rtR1Env bn_mul_body xs m Q X :=
   bn_mul_wp rtR1Env (has_bn_zero rtR1Env_sat) (has_bn_trim rtR1Env_sat)
 
+public theorem bn_mul_sqr_sound :
+    ∀ (a na out : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
+      (aXs outXs : List (BitVec 64)) (R : Mem 64 → Prop),
+      let sq := limbsVal (aXs.take na.toNat) * limbsVal (aXs.take na.toNat)
+      let tn := limbLenNat sq
+      na.toNat ≤ aXs.length →
+      na.toNat + na.toNat ≤ outXs.length → na.toNat + na.toNat < 2 ^ 64 →
+      (array64 a aXs ⋆ array64 out outXs ⋆ R) m →
+      (∀ outXs' m', outXs'.length = outXs.length → tn ≤ outXs.length →
+        limbsVal (outXs'.take tn) = sq →
+        (array64 a aXs ⋆ array64 out outXs' ⋆ R) m' →
+        Q (BitVec.ofNat 64 tn, ()) m') →
+      Func.wp rtR1Env bn_mul_body (a, na, a, na, out, ()) m Q X :=
+  fun a na out m Q X aXs outXs R hna hnout hsum hm hQ =>
+    bn_mul_sqr_wp rtR1Env (has_bn_trim rtR1Env_sat) (a, na, a, na, out, ()) m Q X
+      ⟨rfl, rfl, aXs, outXs, R, hna, hnout, hsum, hm, hQ⟩
+
 public theorem bn_bitwise_sound :
     ∀ xs m Q X, bnBitwiseSpec xs m Q X → Func.wp rtR1Env bn_bitwise_body xs m Q X :=
   bn_bitwise_wp rtR1Env (has_bn_trim rtR1Env_sat)
@@ -296,7 +318,7 @@ public theorem bn_shr_sound :
 
 public theorem bn_divmod_sound :
     ∀ xs m Q X, bnDivModSpec xs m Q X → Func.wp rtR1Env bn_divmod_body xs m Q X :=
-  bn_divmod_wp rtR1Env (has_bn_zero rtR1Env_sat) (has_bn_cmp_fixed rtR1Env_sat)
+  bn_divmod_wp rtR1Env
 
 public theorem bn_nat_pow_sound :
     ∀ xs m Q X, bnNatPowSpec xs m Q X → Func.wp rtR1Env bn_nat_pow.body xs m Q X :=
@@ -306,7 +328,7 @@ public theorem bn_nat_pow_sound :
 public theorem bn_nat_gcd_sound :
     ∀ xs m Q X, bnNatGcdSpec xs m Q X → Func.wp rtR1Env bn_nat_gcd.body xs m Q X :=
   bn_nat_gcd_wp rtR1Env (has_bn_nat_len rtR1Env_sat) (has_bn_require_scratch rtR1Env_sat)
-    (has_bn_load_nat rtR1Env_sat) (has_bn_cmp rtR1Env_sat) (has_bn_copy rtR1Env_sat)
+    (has_bn_load_nat rtR1Env_sat) (has_bn_cmp rtR1Env_sat)
     (has_bn_divmod rtR1Env_sat) (has_bn_trim rtR1Env_sat) (has_bn_nat_from_limbs rtR1Env_sat)
 
 public theorem lcnf_nat_arith_sound :

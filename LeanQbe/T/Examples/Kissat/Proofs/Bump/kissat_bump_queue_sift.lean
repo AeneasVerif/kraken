@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_bump_queue_sift` (`Proofs.Bump.kissat_bump_queue_sift`)
@@ -23,10 +24,11 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Bump
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Src.Bump
 open LeanQbe.T.Examples.Kissat.Spec.Bump
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-- Swap elements `i` and `j` of a list. -/
 @[expose] public def listSwap {α : Type} (xs : List α) (i j : Nat)
@@ -169,7 +171,7 @@ public theorem kissat_bump_queue_sift_wp (Γ : Env) :
         (fun J1 (root, ()) m1 ⟨ana1, hlen1, hrt_le, hpm1, htail1, hcov1, hm1⟩ ih1 => ?_)
       rw [Blocks.get_here]; dsimp only
       have hsh_lt : (root <<< (1 : Nat)).toNat = 2 * root.toNat :=
-        bv64_shl1_toNat (by omega)
+        LeanQbe.T.bv64_shl1_toNat (by omega)
       have hch_lt : ((root <<< (1 : Nat)) + 1#64).toNat = 2 * root.toNat + 1 := by
         grind (instances := 0)
       sym =>

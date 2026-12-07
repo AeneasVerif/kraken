@@ -12,10 +12,10 @@ import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.Det.Frame
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Bitblast `opsDet` & Kissat Overlay Discharge (`FastInterp.BvFiDetOverlay`)
@@ -37,7 +37,6 @@ namespace LeanQbe.T.Examples.FastInterp
 open Std Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Spec
@@ -580,8 +579,8 @@ private theorem overlay_detBuffersOk
     have := congrArg BitVec.toNat h
     rw [hd_nat, BitVec.toNat_zero] at this
     omega
-  refine ⟨⟨hd_ne, hw_ne, Nat.mod_eq_zero_of_dvd halign,
-      by rw [hd_nat]; omega, by omega, by omega⟩,
+  refine ⟨DetBuffersOk.ofFields hd_ne hw_ne (Nat.mod_eq_zero_of_dvd halign)
+      (by rw [hd_nat]; omega) (by omega) (by omega),
     Or.inr (Or.inr (Or.inr (by rw [hd_nat]; exact Nat.le_refl _)))⟩
 
 /-- Strong `BvKissatOverlayHyp` discharge for `kbPlanLinkedMod kissatUnsatPkg`, also delivering

@@ -10,18 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FbCallees
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_watch_fallback
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_assign_fallback
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_mtf_fallback
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_backtrack_fallback
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_propagate_fallback
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_analyze_clause_fallback
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_analyze_fallback
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_solve_fallback
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_core_fallback
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_certify_unit
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_definition_fallback
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_gates_fallback
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_max_vars
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_add_ticks
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_watch
@@ -37,14 +26,12 @@ import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_pick_random
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_shrink_and_shuffle
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_extract_and_solve
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_definition_dir
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_definition
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_gates_dir
-import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_gates
 
 /-!
 # Canonical Upward-Only Certificate Hub for `Definition` (`Proofs.Definition`)
 
-Assembles `SegCert deps Src.Definition.fns Spec.Definition.specs` from the `30` per-function
+Assembles `SegCert deps Src.Definition.fns Spec.Definition.specs` from the `17` per-function
 FrameCalc WP proofs under `LeanQbe.T.Examples.Kissat.Proofs.Definition.*`
 (`set_option framecalc.check true`, `0` `Proof.*` imports, `0` `FullMem`, `0` `public section`).
 -/
@@ -59,18 +46,10 @@ open LeanQbe.T.Examples.Kissat.Src.Definition
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
-/-- Small-footprint upstream specification table covering all `12` external callees of
+/-- Small-footprint upstream specification table covering all `8` external callees of
 `Src.Definition`. -/
 @[expose] public def deps : List SpecEntry :=
-  [ ⟨"kissat_find_equivalence_gate_fallback", [i64, i32, i32], [.bool],
-      findEquivGateM7SpecWith defGatesEmpFrame, true⟩
-  , ⟨"kissat_find_and_gate_fallback", [i64, i32, i32, i32], [.bool],
-      findAndGateM7SpecWith defGatesEmpFrame, true⟩
-  , ⟨"kissat_find_if_then_else_gate_fallback", [i64, i32, i32, i32], [.bool],
-      findIteGateM7SpecWith defGatesEmpFrame, true⟩
-  , ⟨"kissat_find_xor_gate", [i64, i32, i32, i32], [.bool],
-      findXorGateM7SpecWith defGatesEmpFrame, true⟩
-  , ⟨"kitten_max_vars", [i64], [i64], kittenMaxVarsSpec, true⟩
+  [ ⟨"kitten_max_vars", [i64], [i64], kittenMaxVarsSpec, true⟩
   , ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevel0Spec, true⟩
   , ⟨"kitten_init", [i64, i32], [], kittenInitUnitSpec, true⟩
   , ⟨"kitten_add_clause", [i64, i64, i32], [.bool], kittenAddClauseUnitSpec, true⟩
@@ -97,29 +76,9 @@ public theorem deps_nodup :
     (deps.map SpecEntry.name).Nodup := by
   decide
 
-/-- Top-level segmented soundness certificate for `Src.Definition` (`30` functions, `12` deps). -/
+/-- Top-level segmented soundness certificate for `Src.Definition` (`17` functions, `8` deps). -/
 public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := by
   intro Γ hDeps hOwn
-  have hEqFb : Γ.Has "kissat_find_equivalence_gate_fallback"
-      (findEquivGateM7SpecWith defGatesEmpFrame) :=
-    hDeps.has (e := ⟨"kissat_find_equivalence_gate_fallback", [i64, i32, i32], [.bool],
-        findEquivGateM7SpecWith defGatesEmpFrame, true⟩)
-      (by simp [deps]) (by xfree)
-  have hAndFb : Γ.Has "kissat_find_and_gate_fallback"
-      (findAndGateM7SpecWith defGatesEmpFrame) :=
-    hDeps.has (e := ⟨"kissat_find_and_gate_fallback", [i64, i32, i32, i32], [.bool],
-        findAndGateM7SpecWith defGatesEmpFrame, true⟩)
-      (by simp [deps]) (by xfree)
-  have hIteFb : Γ.Has "kissat_find_if_then_else_gate_fallback"
-      (findIteGateM7SpecWith defGatesEmpFrame) :=
-    hDeps.has (e := ⟨"kissat_find_if_then_else_gate_fallback", [i64, i32, i32, i32], [.bool],
-        findIteGateM7SpecWith defGatesEmpFrame, true⟩)
-      (by simp [deps]) (by xfree)
-  have hXorFb : Γ.Has "kissat_find_xor_gate"
-      (findXorGateM7SpecWith defGatesEmpFrame) :=
-    hDeps.has (e := ⟨"kissat_find_xor_gate", [i64, i32, i32, i32], [.bool],
-        findXorGateM7SpecWith defGatesEmpFrame, true⟩)
-      (by simp [deps]) (by xfree)
   have hKMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec :=
     hDeps.has (e := ⟨"kitten_max_vars", [i64], [i64], kittenMaxVarsSpec, true⟩)
       (by simp [deps]) (by unfold kittenMaxVarsSpec; xfree)
@@ -151,51 +110,10 @@ public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := b
     hDeps.has (e := ⟨"kissat_find_ite_gate_side", [i64, i32, i32, i32, .bool], [.bool],
         findIteGateSideM8SpecWith defGatesEmpFrame, true⟩)
       (by simp [deps]) (findIteGateSideM8SpecWith_xfree _)
-  have hWatchFb : Γ.Has "kissat_def_kitten_watch_fallback" defKittenWatchFallbackSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_watch_fallback", [i64, i32, i32, i32, i32], [],
-        defKittenWatchFallbackSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenWatchFallbackSpec; xfree)
-  have hAssignFb : Γ.Has "kissat_def_kitten_assign_fallback" defKittenAssignFallbackSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_assign_fallback", [i64, i32, i32], [],
-        defKittenAssignFallbackSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenAssignFallbackSpec; xfree)
-  have hMtfFb : Γ.Has "kissat_def_kitten_mtf_fallback" defKittenMtfFallbackSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_mtf_fallback", [i64, i32], [],
-        defKittenMtfFallbackSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenMtfFallbackSpec; xfree)
-  have hBtFb : Γ.Has "kissat_def_kitten_backtrack_fallback" defKittenBacktrackFallbackSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_backtrack_fallback", [i64, i32], [],
-        defKittenBacktrackFallbackSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenBacktrackFallbackSpec; xfree)
-  have hPropFb : Γ.Has "kissat_def_kitten_propagate_fallback" defKittenPropagateFallbackSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_propagate_fallback", [i64], [i32],
-        defKittenPropagateFallbackSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenPropagateFallbackSpec; xfree)
-  have hAnaClFb :
-      Γ.Has "kissat_def_kitten_analyze_clause_fallback" defKittenAnalyzeClauseFallbackSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_analyze_clause_fallback", [i64, i32, i32], [],
-        defKittenAnalyzeClauseFallbackSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenAnalyzeClauseFallbackSpec; xfree)
-  have hAnaFb : Γ.Has "kissat_def_kitten_analyze_fallback" defKittenAnalyzeFallbackSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_analyze_fallback", [i64, i32], [.bool],
-        defKittenAnalyzeFallbackSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenAnalyzeFallbackSpec; xfree)
-  have hSolveFb : Γ.Has "kissat_def_kitten_solve_fallback" defKittenSolveFallbackSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_solve_fallback", [i64, i64, i32], [i64],
-        defKittenSolveFallbackSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenSolveFallbackSpec; xfree)
-  have hCoreFb : Γ.Has "kissat_def_kitten_core_fallback" defKittenCoreFallbackSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_core_fallback", [i64], [],
-        defKittenCoreFallbackSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenCoreFallbackSpec; xfree)
   have hCert : Γ.Has "kissat_def_certify_unit" defCertifyUnitSpec :=
     hOwn.has (e := ⟨"kissat_def_certify_unit", [i64, i32, i32, i32, i32, i32], [.bool],
         defCertifyUnitSpec, true⟩)
       (by simp [Spec.Definition.specs]) (by unfold defCertifyUnitSpec; xfree)
-  have hFindDefFb : Γ.Has "kissat_find_definition_fallback" findDefinitionFallbackSpec :=
-    hOwn.has (e := ⟨"kissat_find_definition_fallback", [i64, i32, i32, i32], [],
-        findDefinitionFallbackSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold findDefinitionFallbackSpec; xfree)
   have hDefMaxV : Γ.Has "kissat_def_kitten_max_vars" defKittenMaxVarsSpec :=
     hOwn.has (e := ⟨"kissat_def_kitten_max_vars", [i64], [i64],
         defKittenMaxVarsSpec, true⟩)
@@ -254,30 +172,10 @@ public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := b
     hOwn.has (e := ⟨"kissat_find_definition_dir", [i64, i32, i32, i32, .bool], [],
         findDefinitionDirSpec, true⟩)
       (by simp [Spec.Definition.specs]) (by unfold findDefinitionDirSpec; xfree)
-  have hFindGatesDir : Γ.Has "kissat_find_gates_dir" findGatesDirSpec :=
-    hOwn.has (e := ⟨"kissat_find_gates_dir", [i64, i32, i32, i32, .bool], [],
-        findGatesDirSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold findGatesDirSpec; xfree)
   simp only [Src.Definition.fns, Spec.Definition.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_watch_fallback_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_assign_fallback_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_mtf_fallback_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_backtrack_fallback_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_propagate_fallback_wp Γ hAssignFb⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_analyze_clause_fallback_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_def_kitten_analyze_fallback_wp Γ hAnaClFb hBtFb hMtfFb hWatchFb hAssignFb⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_def_kitten_solve_fallback_wp Γ hBtFb hAssignFb hPropFb hAnaFb⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_core_fallback_wp Γ⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_def_certify_unit_wp Γ hKMaxV hKInit hKAdd hKSolve hAssignLvl0⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_find_definition_fallback_wp Γ hWatchFb hSolveFb hCoreFb hCert⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_find_gates_fallback_wp Γ hEqFb hAndFb hIteFb hXorFb hFindDefFb⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_max_vars_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_add_ticks_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_watch_wp Γ⟩
@@ -296,8 +194,6 @@ public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := b
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_def_kitten_extract_and_solve_wp Γ hDefMaxV hWatch hSolve hCore⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_definition_dir_wp Γ hDefMaxV hExtract hShrink hCert⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_definition_wp Γ hFindDefDir⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_gates_dir_wp Γ hEqDir hAnd hIte hFindDefDir⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_gates_wp Γ hFindGatesDir⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

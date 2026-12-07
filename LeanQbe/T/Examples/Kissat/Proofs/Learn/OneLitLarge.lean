@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Large-Clause Branch for `kissat_one_literal_on_conflict_level`
@@ -43,6 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Src.Learn
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure Arithmetic & Small Postcondition Helpers -/
 
@@ -194,7 +196,7 @@ private theorem oneLit_large_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
   have hlen2 : OneLitLengthsOk h2 vs2 := oneLitLengths_of_backtrack hpi.len hbt2
   have hcref_ne : cref ≠ 0xFFFFFFFF#32 := bv32_lit_neq_ff hcr32
   have hcref_lg : (cref &&& 0x80000000#32) = 0#32 :=
-    (bv32_lit_lo31_props (Nat.lt_trans hcr32 (by omega))).2.2
+    (bv32_lit_lo31_msb0 (Nat.lt_trans hcr32 (by omega))).2.2
   let hpre : OneLitTailPre F0 F_cur h h_c vs vs_c cut1 clvlv.toNat jlvlv.toNat forcedv cref :=
     { cfg_eq := hpi.cfg_eq, len := hpi.len, hw := hpi.hw, cl_eq := hpi.cl, cl_le := hcl_le,
       cv_eq := hpi.cv, al_eq := hpi.al, fuel_eq := hpi.fuel, prob_eq := hpi.prob,
@@ -546,7 +548,7 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
           exact getElem_congr_idx hoth_idx'
         have hoth_31 : oth.toNat < 2 ^ 31 - 1 := by
           rw [hoth_eq]; have := hpi.len.cur_vars_le; omega
-        have hoth_m := bv32_lit_lo31_props (Nat.lt_trans hoth_31 (by omega))
+        have hoth_m := bv32_lit_lo31_msb0 (Nat.lt_trans hoth_31 (by omega))
         have hoth_m_ne : (oth &&& 0x7FFFFFFF#32) ≠ 0xFFFFFFFF#32 := by
           rw [hoth_m.1]; exact bv32_lit_neq_ff hoth_31
         have hcr_ne : cref ≠ 0xFFFFFFFF#32 := bv32_lit_neq_ff hcr32

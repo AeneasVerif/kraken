@@ -140,8 +140,8 @@ private theorem watchSortArrs_sub :
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 20#64 → F0.Unsat) →
-        (r = 1#64 → h'.cur_level = 0#64 ∧ h'.trail_end = 0#64 ∧ h'.unflushed = 0#64 ∧
-          h'.inconsistent = 0#64) →
+        (r = 1#64 → h'.unflushed = 0#64 ∧ h'.propagated = h'.trail_end ∧
+          h'.inconsistent = 0#64 ∧ (h'.cur_level = 0#64 → h'.trail_end = 0#64)) →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
           ArrSet h' as vs' ⋆ F hp h' ⋆ R) m' →
@@ -247,8 +247,8 @@ public theorem compactRewatchSpec_xfree : Spec.XFree compactRewatchSpec := by xf
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 20#64 → F0.Unsat) →
-        (r = 1#64 → h'.cur_level = 0#64 ∧ h'.trail_end = 0#64 ∧ h'.unflushed = 0#64 ∧
-          h'.inconsistent = 0#64) →
+        (r = 1#64 → h'.unflushed = 0#64 ∧ h'.propagated = h'.trail_end ∧
+          h'.inconsistent = 0#64 ∧ (h'.cur_level = 0#64 → h'.trail_end = 0#64)) →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
           ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
@@ -475,6 +475,8 @@ public theorem compactRewatchSpec_xfree : Spec.XFree compactRewatchSpec := by xf
 /-- Bundled framed callees required by `kissat_compact_wp_framed`. -/
 public structure CompactCallees (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop) : Prop where
   frame : CompactFrameOk F
+  frame_clr : ∀ hp h m, F hp h m →
+    F hp (((h.set_cur_level 0#64).set_trail_end 0#64).set_propagated 0#64) m
   flush : Γ.Has "kissat_compact_flush_trail" (compactFlushCallSpecWith F)
   map : Γ.Has "kissat_compact_assign_map" (compactAssignMapCallSpecWith F)
   ext : Γ.Has "kissat_compact_record_extend" (compactRecordExtCallSpecWith F)
@@ -901,6 +903,7 @@ public theorem compactCallees_emp {Γ : Env}
     (hrw : Γ.Has "kissat_rewatch_arena" rewatchArenaSpec) :
     CompactCallees Γ compactEmpFrame :=
   { frame := compactFrameOk_emp
+    frame_clr := fun _ _ _ h => h
     flush := compactFlushCall_emp_of_spec hfl
     map := compactAssignMapCall_emp_of_spec hmp
     ext := compactRecordExtCall_emp_of_spec hre

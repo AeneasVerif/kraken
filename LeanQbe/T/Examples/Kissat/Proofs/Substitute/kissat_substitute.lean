@@ -8,12 +8,13 @@ public import LeanQbe.T.Examples.Kissat.Src.Substitute
 public import LeanQbe.T.Examples.Kissat.Spec.Substitute.kissat_substitute
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Canonical FrameCalc WP Proof for `kissat_substitute`
@@ -40,6 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 private theorem sub_wp_call {Γ : Env} {rs ps rets : List Ty} {Q : Post rs} {X : XPost}

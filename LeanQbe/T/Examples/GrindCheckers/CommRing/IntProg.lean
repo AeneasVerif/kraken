@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.GrindCheckers.CommRing.MonProg
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.GrindCheckers.CommRing.Elab
 
 /-!
 # `GrindCheckers.CommRing.IntProg`: Profile B (General `[CommRing α]` / `Int` + `LcnfC0BigNum`)

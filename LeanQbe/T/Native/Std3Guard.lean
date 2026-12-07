@@ -1,11 +1,13 @@
 module
 
 public import LeanQbe.T.Native.Std3GuardElab
+public import LeanQbe.T.Native.Std3GuardSyntax
 
 /-!
 # Reusable `std3`-Only Environment Guard (`LeanQbe.T.Native.Std3Guard`)
 
-Public entry point re-exporting `LeanQbe.T.Native.Std3Guard`:
+Public entry point re-exporting `LeanQbe.T.Native.Std3GuardElab` and
+`LeanQbe.T.Native.Std3GuardSyntax` outside the TCB-capped `Std3GuardElab.lean` core:
 - `ensureStd3Closed (h : Expr) : MetaM Unit`
 - `ensureStd3ClosedOfType (h expectedType : Expr) : MetaM Unit`
 - `checkDeclStd3 (declName : Name) : CoreM Unit`

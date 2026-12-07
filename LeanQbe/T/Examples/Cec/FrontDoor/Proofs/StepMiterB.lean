@@ -7,15 +7,12 @@ module
 public import LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Inv
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Common
-public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Header
-public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.ParseAigerEnd
-public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiterA
+public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiterCommon
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -31,7 +28,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -41,172 +37,6 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
-
-private theorem fd_rd32LE_pos {bs : List UInt8} {pos pos' : Nat} {v : UInt32}
-    (h : rd32LE bs pos = some (v, pos')) : pos' = pos + 4 := by
-  simp only [rd32LE] at h
-  split at h <;> simp_all
-
-private theorem rd32List4_pos {bs : List UInt8} {k pos pos1 : Nat} {acc res : Array UInt32}
-    (h : rd32List bs k pos acc = some (res, pos1)) :
-    res.size = acc.size + k ∧ pos1 = pos + 4 * k := by
-  induction k generalizing pos acc with
-  | zero =>
-    unfold rd32List at h
-    cases h
-    exact ⟨rfl, by omega⟩
-  | succ k ih =>
-    unfold rd32List at h
-    cases hrd : rd32LE bs pos with
-    | none => simp [hrd] at h
-    | some p =>
-      rcases p with ⟨v, p'⟩
-      have hp' := fd_rd32LE_pos hrd
-      simp only [hrd] at h
-      have ih' := ih h
-      refine ⟨by have := ih'.1; simp [Array.size_push] at this; omega, by omega⟩
-
-private theorem parseRMapEntriesAux_props {bs : List UInt8} {L0 k pos posEnd : Nat}
-    {acc entries : Array RMapEntry}
-    (h : parseRMapEntriesAux bs L0 k pos acc = some (entries, posEnd)) :
-    entries.size = acc.size + k ∧
-    posEnd = pos + 4 * k ∧
-    ∀ t (ht : t < acc.size), entries.getD t .free = acc[t] := by
-  induction k generalizing pos acc with
-  | zero =>
-    unfold parseRMapEntriesAux at h
-    cases h
-    exact ⟨rfl, by omega, fun t ht => by unfold Array.getD; simp [ht]⟩
-  | succ k ih =>
-    unfold parseRMapEntriesAux at h
-    cases hrd : rd32LE bs pos with
-    | none => simp [hrd] at h
-    | some p =>
-      rcases p with ⟨w, pos'⟩
-      have hp' := fd_rd32LE_pos hrd
-      simp only [hrd] at h
-      split at h
-      · have ih' := ih h
-        have hSz : entries.size = acc.size + 1 + k := by
-          have := ih'.1; simp [Array.size_push] at this; omega
-        refine ⟨by omega, by omega, fun t ht => ?_⟩
-        have hg := ih'.2.2 t (by simp; omega)
-        rwa [Array.getElem_push_lt ht] at hg
-      · split at h
-        · have ih' := ih h
-          have hSz : entries.size = acc.size + 1 + k := by
-            have := ih'.1; simp [Array.size_push] at this; omega
-          refine ⟨by omega, by omega, fun t ht => ?_⟩
-          have hg := ih'.2.2 t (by simp; omega)
-          rwa [Array.getElem_push_lt ht] at hg
-        · split at h
-          · have ih' := ih h
-            have hSz : entries.size = acc.size + 1 + k := by
-              have := ih'.1; simp [Array.size_push] at this; omega
-            refine ⟨by omega, by omega, fun t ht => ?_⟩
-            have hg := ih'.2.2 t (by simp; omega)
-            rwa [Array.getElem_push_lt ht] at hg
-          · split at h
-            · cases h
-            · have ih' := ih h
-              have hSz : entries.size = acc.size + 1 + k := by
-                have := ih'.1; simp [Array.size_push] at this; omega
-              refine ⟨by omega, by omega, fun t ht => ?_⟩
-              have hg := ih'.2.2 t (by simp; omega)
-              rwa [Array.getElem_push_lt ht] at hg
-
-private theorem parseRMapPiConstsAux_props {bs : List UInt8} {I0 k pos posEnd : Nat}
-    {prev : Option Nat} {acc res : List (Nat × Bool)}
-    (h : parseRMapPiConstsAux bs I0 k pos prev acc = some (res, posEnd)) :
-    res.length = acc.length + k ∧ posEnd = pos + 8 * k := by
-  induction k generalizing pos prev acc with
-  | zero =>
-    unfold parseRMapPiConstsAux at h
-    cases h
-    exact ⟨by simp, by omega⟩
-  | succ k ih =>
-    unfold parseRMapPiConstsAux at h
-    cases hr1 : rd32LE bs pos with
-    | none => simp [hr1] at h
-    | some p1 =>
-      rcases p1 with ⟨pi32, pos1⟩
-      have hp1 := fd_rd32LE_pos hr1
-      simp only [hr1] at h
-      cases hr2 : rd32LE bs pos1 with
-      | none => simp [hr2] at h
-      | some p2 =>
-        rcases p2 with ⟨val32, pos2⟩
-        have hp2 := fd_rd32LE_pos hr2
-        simp only [hr2] at h
-        split at h
-        · cases h
-        · split at h
-          · cases h
-          · cases prev with
-            | none =>
-              simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-              have ih' := ih h
-              refine ⟨?_, by omega⟩
-              have hL := ih'.1; simp [List.length_cons] at hL; omega
-            | some p =>
-              dsimp only at h
-              split at h
-              · cases h
-              · have ih' := ih h
-                refine ⟨?_, by omega⟩
-                have hL := ih'.1; simp [List.length_cons] at hL; omega
-
-public theorem parseRMap_destruct_some {bs : List UInt8} {I0 L0 L1 : Nat} {rm : RMap}
-    (hne : bs.length ≠ 0) (h : parseRMap bs I0 L0 L1 = some rm) :
-    bs.length = 16 + 4 * L1 + 8 * rm.piConsts.length ∧
-    rm.entries.size = L1 ∧
-    parseRMapEntriesAux bs L0 L1 16 #[] = some (rm.entries, 16 + 4 * L1) ∧
-    parseRMapPiConstsAux bs I0 rm.piConsts.length (16 + 4 * L1) none [] =
-      some (rm.piConsts, bs.length) := by
-  have he : bs.isEmpty = false := by cases bs <;> simp_all
-  unfold parseRMap at h
-  simp only [he, Bool.false_eq_true, ↓reduceIte] at h
-  cases hHdr : rd32List bs 4 0 #[] with
-  | none => simp [hHdr] at h
-  | some p =>
-    rcases p with ⟨hdr, pos1⟩
-    have hP1 := rd32List4_pos hHdr
-    have hPos1Eq : pos1 = 16 := by omega
-    simp only [hHdr] at h
-    split at h
-    · rename_i hCond
-      simp only [Bool.and_eq_true, beq_iff_eq] at hCond
-      rcases hCond with ⟨⟨⟨_, _⟩, _⟩, hLenEq⟩
-      cases hEnt : parseRMapEntriesAux bs L0 L1 pos1 #[] with
-      | none => rw [hEnt] at h; cases h
-      | some p2 =>
-        rcases p2 with ⟨entries, pos2⟩
-        have hEP := parseRMapEntriesAux_props hEnt
-        have hPos2Eq : pos2 = 16 + 4 * L1 := by omega
-        rw [hEnt] at h
-        dsimp only at h
-        cases hPc : parseRMapPiConstsAux bs I0 (hdr.getD 3 0).toNat pos2 none [] with
-        | none => rw [hPc] at h; cases h
-        | some p3 =>
-          rcases p3 with ⟨piConsts, pos3⟩
-          have hPP := parseRMapPiConstsAux_props hPc
-          rw [hPc] at h
-          dsimp only at h
-          split at h
-          · have hEq : ({ entries := entries, piConsts := piConsts } : RMap) = rm :=
-              Option.some.inj h
-            have hNPc : piConsts.length = (hdr.getD 3 0).toNat := by simpa using hPP.1
-            have hLenFin : bs.length = 16 + 4 * L1 + 8 * piConsts.length := by omega
-            have hEntFin : entries.size = L1 := by simpa using hEP.1
-            rw [hPos1Eq, hPos2Eq] at hEnt
-            rw [hPos2Eq] at hPc
-            have hPc' : parseRMapPiConstsAux bs I0 piConsts.length (16 + 4 * L1) none [] =
-                some (piConsts, bs.length) := by
-              rw [hNPc, hPc]; congr 2; omega
-            subst hEq
-            exact ⟨hLenFin, hEntFin, by simpa using hEnt, by simpa using hPc'⟩
-          · cases h
-    · cases h
 
 private theorem parseRMapEntriesAux_step_some {bs : List UInt8} {L0 total j endPos : Nat}
     {acc entries : Array RMapEntry} (hj : j < total) (hAcc : acc.size = j)
@@ -499,7 +329,8 @@ private theorem fd_fill_tables_r1_target {s : FdCtxState} {rm : RMap} {hdr0 hdr1
       have h1 : freeK.toNat ≤ rm.nFree := by
         rw [hFreeK]; exact countFreeBefore_le_nFree rm.entries j.toNat (by omega)
       omega
-    c0_bv_omega [hI0, hL0, hFreeK, hBdFree]
+    simp only [UInt32.toNat_toBitVec, UInt32.toNat_ofNat']
+    wnf; omega
   · have hbF : (w == rmapFree) = false := beq_false_of_ne hwF
     simp only [hbF, Bool.false_eq_true, ↓reduceIte]
     by_cases hw0 : w = rmapConst0
@@ -528,7 +359,7 @@ private theorem fd_fill_tables_r1_target {s : FdCtxState} {rm : RMap} {hdr0 hdr1
         have hSr : (w.toBitVec >>> 1#32).toNat = (w >>> 1).toNat := rfl
         have hMul : (2#32 * (s.I0 + 1#32 + (w.toBitVec >>> 1#32))).toNat =
             2 * (hdr0.I + 1 + (w >>> 1).toNat) := by
-          c0_bv_omega [hI0, hIdxLt, hBdGold, hSr]
+          bv_omega
         rw [BitVec.toNat_xor, hMul]
         by_cases hb : (w &&& 1) != 0
         · simp only [hb, ↓reduceIte]
@@ -546,7 +377,8 @@ private theorem fd_fill_tables_r1_target {s : FdCtxState} {rm : RMap} {hdr0 hdr1
             rcases h01' with h0 | h1
             · exact BitVec.eq_of_toNat_eq h0
             · exact absurd (hInv.mpr (BitVec.eq_of_toNat_eq h1)) hb
-          rw [hBit0, UInt32.toNat_toBitVec, UInt32.toNat_xor, UInt32.toNat_ofNat']
+          rw [hBit0, UInt32.toNat_toBitVec, UInt32.toNat_xor, UInt32.toNat_ofNat',
+            Nat.mod_eq_of_lt (by omega : 2 * (hdr0.I + 1 + (w >>> 1).toNat) < 2 ^ 32)]
           simp
 
 private theorem countFreeBefore_le_self (entries : Array RMapEntry) (j : Nat) :
@@ -744,13 +576,13 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
                 8#64 * BitVec.setWidth 64 k =
                 s.rmap_ptr + BitVec.ofNat 64 (pcBase + 8 * k.toNat) := by
             have := k.isLt; dsimp only [pcBase]
-            c0_bv_omega [_hRmLen, hRmLenEq, hL1, hkLt]
+            bv_omega
           have hPtr2 :
               s.rmap_ptr + (16#64 + 4#64 * BitVec.setWidth 64 s.L1) +
                 8#64 * BitVec.setWidth 64 k + 4#64 =
                 s.rmap_ptr + BitVec.ofNat 64 (pcBase + 8 * k.toNat + 4) := by
             have := k.isLt; dsimp only [pcBase]
-            c0_bv_omega [_hRmLen, hRmLenEq, hL1, hkLt]
+            bv_omega
           rw [bytesMem_slice s.rmap_ptr rmapBs (off := pcBase + 8 * k.toNat)
             (len := 4) hOff1, ← hPtr1, ← hPtr2] at hm
           have hL1d : 4 ≤ ((rmapBs.drop (pcBase + 8 * k.toNat)).take 4).length := by
@@ -778,7 +610,7 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
               rename_i curPv' hPvEq _ hmPost
               have hkLt32 : k.toNat + 1 < 2 ^ 32 := by
                 have := s.n_pi_const.isLt; omega
-              have hkAdd : (k + 1).toNat = k.toNat + 1 := by c0_bv_omega [hkLt32]
+              have hkAdd : (k + 1).toNat = k.toNat + 1 := by bv_omega
               have hFresh : ∀ c ∈ accPc, c.1 < pi32.toNat := by
                 intro c hc
                 cases hPrev : prevOpt with
@@ -789,7 +621,7 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
                   exact Nat.lt_of_le_of_lt (hMaxPrev c hc p hPrev) (hMono p hPrev)
               refine ⟨(curPv', (pi32.toNat, val32 == 1) :: accPc, some pi32.toNat),
                 ⟨by rw [hkAdd]; omega, by rw [hPvEq]; simp [hPvL],
-                 by simp [hAccPc], (fun h => by cases h), ?_,
+                 by simp [hAccPc]; omega, (fun h => by cases h), ?_,
                  by rw [hkAdd]; exact hPcNext, ?_, ?_⟩,
                 by rw [hkAdd]; omega⟩
               · intro c hc p hp
@@ -888,7 +720,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
           have hiLt : i.toNat < hdr0.I := by
             have : i < s.I0 := ‹_›
             rw [BitVec.lt_def, hI0] at this; exact this
-          have hIAdd : (i + 1).toNat = i.toNat + 1 := by c0_bv_omega [hI0, hI0Max, hiLt]
+          have hIAdd : (i + 1).toNat = i.toNat + 1 := by bv_omega
           refine ⟨curPv', ⟨by rw [hIAdd]; omega, by rw [hCurEq]; simp [hLen], ?_,
             by framecalc using hmPost⟩, by rw [hIAdd]; omega⟩
           intro t ht
@@ -929,10 +761,10 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                   have hjLt : j.toNat < hdr1.L := by
                     have : j < s.L1 := ‹_›; rw [BitVec.lt_def, hL1] at this; exact this
                   have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                    c0_bv_omega [hL1, hL1Max', hjLt]
+                    bv_omega
                   have hVal : 2#32 * (s.I0 + 1#32 + j) =
                       BitVec.ofNat 32 (2 * (hdr0.I + 1 + j.toNat)) := by
-                    apply BitVec.eq_of_toNat_eq; c0_bv_omega [hI0, hI0Max, hL1Max', hjLt]
+                    apply BitVec.eq_of_toNat_eq; bv_omega
                   refine ⟨curR1', ⟨by rw [hJAdd]; omega, by rw [hR1Eq]; simp [hR1L], ?_,
                     by framecalc using hmPost⟩, by rw [hJAdd]; omega⟩
                   intro t ht; rw [hJAdd] at ht; rw [hR1Eq]
@@ -1002,7 +834,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                     cases hRdW; rfl
                   have hPtr : s.rmap_ptr + 16#64 + 4#64 * BitVec.setWidth 64 j =
                       s.rmap_ptr + BitVec.ofNat 64 (16 + 4 * j.toNat) := by
-                    have := j.isLt; c0_bv_omega [hRmLen, hRmLenEq, hjLt]
+                    have := j.isLt; bv_omega
                   rw [bytesMem_split s.rmap_ptr rmapBs (off := 16 + 4 * j.toNat)
                     (by omega), ← hPtr] at hm
                   have hLenDrop : 4 ≤ (rmapBs.drop (16 + 4 * j.toNat)).length := by
@@ -1016,9 +848,9 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                       have hFreeLe : freeK.toNat ≤ j.toNat :=
                         hFreeK ▸ countFreeBefore_le_self rm.entries j.toNat
                       have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                        c0_bv_omega [hL1, hL1Max', hjLt]
+                        bv_omega
                       have hFreeAdd : (freeK + 1#32).toNat = freeK.toNat + 1 := by
-                        c0_bv_omega [hL1Max', hFreeLe, hjLt]
+                        bv_omega
                       have hCountStep : countFreeBefore rm.entries (j.toNat + 1) =
                           countFreeBefore rm.entries j.toNat +
                             (if w == rmapFree then 1 else 0) :=
@@ -1054,7 +886,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                                   else if w == rmapConst1 then .constVal true
                                   else .goldBit (w >>> 1).toNat ((w &&& 1) != 0))),
                                   ⟨by rw [hJAdd]; omega, by rw [hJAdd]; exact hfk', hl',
-                                   by rw [hJAdd]; exact hp', by simp [hAccSz],
+                                   by rw [hJAdd]; exact hp', by simp [hAccSz]; omega,
                                    by rw [hJAdd]; exact hNextAux, hm'⟩,
                                   by rw [hJAdd]; omega⟩
                           · intro Js hJs

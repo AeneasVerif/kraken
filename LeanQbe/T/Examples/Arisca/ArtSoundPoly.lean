@@ -103,6 +103,7 @@ theorem monoTrue_lor (m m' : Nat) :
     · rw [hm] at hi; exact h2 i (by simpa using hi)
     · exact h1 i hm
 
+@[local grind =]
 theorem monoVal_lor (m m' : Nat) :
     monoVal w σ (Nat.lor m m') = monoVal w σ m * monoVal w σ m' := by
   by_cases h1 : MonoTrue σ m
@@ -112,6 +113,7 @@ theorem monoVal_lor (m m' : Nat) :
     · rw [monoVal_false _ (fun h => h2 ((monoTrue_lor m m').1 h).2), monoVal_false m' h2]; grind
   · rw [monoVal_false _ (fun h => h1 ((monoTrue_lor m m').1 h).1), monoVal_false m h1]; grind
 
+@[local grind =]
 theorem monoVal_zero : monoVal w σ 0 = 1 := by
   apply monoVal_true
   intro i h
@@ -163,11 +165,11 @@ theorem negC_ofNat (M c : Nat) (hM : M = 2 ^ w) :
 
 /-! ## Equation lemmas -/
 
-theorem evalP_nil : evalP w σ .nil = 0 := rfl
-theorem evalP_cons (c m : Nat) (p : Poly) :
+@[local grind =] theorem evalP_nil : evalP w σ .nil = 0 := rfl
+@[local grind =] theorem evalP_cons (c m : Nat) (p : Poly) :
     evalP w σ (.cons c m p) = BitVec.ofNat w c * monoVal w σ m + evalP w σ p := rfl
-theorem evalL_nil : evalL w σ [] = 0 := rfl
-theorem evalL_cons (p : Poly) (ps : List Poly) :
+@[local grind =] theorem evalL_nil : evalL w σ [] = 0 := rfl
+@[local grind =] theorem evalL_cons (p : Poly) (ps : List Poly) :
     evalL w σ (p :: ps) = evalP w σ p + evalL w σ ps := rfl
 
 theorem merge_nil (M : Nat) (q : Poly) : merge M .nil q = q := rfl
@@ -247,51 +249,43 @@ theorem filterS_cons (bs c m : Nat) (p : Poly) :
 theorem merge_eval (M : Nat) (hM : M = 2 ^ w) (p q : Poly) :
     evalP w σ (merge M p q) = evalP w σ p + evalP w σ q := by
   induction p generalizing q with
-  | nil => rw [merge_nil, evalP_nil]; grind
+  | nil => rw [merge_nil]; grind
   | cons c₁ m₁ p₁ ih₁ =>
     induction q with
-    | nil => rw [merge_cons_nil, evalP_nil]; grind
+    | nil => rw [merge_cons_nil]; grind
     | cons c₂ m₂ q₂ ih₂ =>
       rw [merge_cc]
       cases h1 : Nat.beq m₁ m₂
       · cases h2 : Nat.ble m₂ m₁
-        · dsimp only
-          rw [evalP_cons, ih₂, evalP_cons, evalP_cons]; grind
-        · dsimp only
-          rw [evalP_cons, ih₁, evalP_cons, evalP_cons]; grind
+        · have := ih₂; grind
+        · have := ih₁ (Poly.cons c₂ m₂ q₂); grind
       · have hm : m₁ = m₂ := Nat.eq_of_beq_eq_true h1
         subst hm
         cases h2 : Nat.beq (Nat.mod (Nat.add c₁ c₂) M) 0
-        · dsimp only
-          rw [evalP_cons, ih₁, evalP_cons, evalP_cons, bv_mod M _ hM, bv_add]; grind
-        · dsimp only
-          have h0 := bv_zero_of_mod M _ hM (Nat.eq_of_beq_eq_true h2)
+        · have := ih₁ q₂; grind [bv_mod M _ hM, bv_add]
+        · have h0 := bv_zero_of_mod M _ hM (Nat.eq_of_beq_eq_true h2)
           rw [bv_add] at h0
-          rw [ih₁, evalP_cons, evalP_cons]; grind
+          have := ih₁ q₂; grind
 
 theorem single_eval (M : Nat) (hM : M = 2 ^ w) (c m : Nat) :
     evalP w σ (single M c m) = BitVec.ofNat w c * monoVal w σ m := by
   show evalP w σ (Bool.rec (motive := fun _ => Poly) (Poly.cons (Nat.mod c M) m Poly.nil) Poly.nil
     (Nat.beq (Nat.mod c M) 0)) = _
   cases h : Nat.beq (Nat.mod c M) 0
-  · dsimp only
-    rw [evalP_cons, evalP_nil, bv_mod M c hM]; grind
-  · dsimp only
-    rw [evalP_nil, bv_zero_of_mod M c hM (Nat.eq_of_beq_eq_true h)]; grind
+  · grind [bv_mod M c hM]
+  · grind [bv_zero_of_mod M c hM (Nat.eq_of_beq_eq_true h)]
 
 theorem scaleP_eval (M : Nat) (hM : M = 2 ^ w) (k : Nat) (p : Poly) :
     evalP w σ (scaleP M k p) = BitVec.ofNat w k * evalP w σ p := by
   induction p with
-  | nil => rw [scaleP_nil, evalP_nil]; grind
+  | nil => rw [scaleP_nil]; grind
   | cons c m p ih =>
     rw [scaleP_cons]
     cases h : Nat.beq (Nat.mod (Nat.mul k c) M) 0
-    · dsimp only
-      rw [evalP_cons, evalP_cons, ih, bv_mod M _ hM, bv_mul]; grind
-    · dsimp only
-      have h0 := bv_zero_of_mod M _ hM (Nat.eq_of_beq_eq_true h)
+    · grind [bv_mod M _ hM, bv_mul]
+    · have h0 := bv_zero_of_mod M _ hM (Nat.eq_of_beq_eq_true h)
       rw [bv_mul] at h0
-      rw [evalP_cons, ih]; grind
+      grind
 
 theorem foldM_eval (M : Nat) (hM : M = 2 ^ w) (ps : List Poly) :
     evalP w σ (foldM M ps) = evalL w σ ps := by
@@ -330,29 +324,22 @@ theorem mulTerm_eval (M : Nat) (hM : M = 2 ^ w) (van : Nat → Bool) (hv : VanOk
     evalL w σ (mulTerm M van c m R acc) =
       BitVec.ofNat w c * monoVal w σ m * evalP w σ R + evalL w σ acc := by
   induction R with
-  | nil => rw [mulTerm_nil, evalP_nil]; grind
+  | nil => rw [mulTerm_nil]; grind
   | cons c' m' R ih =>
     rw [mulTerm_cons]
     cases h : Nat.beq (Nat.mod (Nat.mul c c') M) 0
     · cases hvm : van (Nat.lor m m')
-      · dsimp only
-        rw [evalL_cons, ih, evalP_cons, evalP_cons, evalP_nil, bv_mod M _ hM, bv_mul,
-          monoVal_lor]
-        grind
-      · dsimp only
-        have h0 := hv _ hvm
-        rw [monoVal_lor] at h0
-        rw [ih, evalP_cons]; grind
-    · dsimp only
-      have h0 := bv_zero_of_mod M _ hM (Nat.eq_of_beq_eq_true h)
+      · grind [bv_mod M _ hM, bv_mul]
+      · have := hv _ hvm; grind
+    · have h0 := bv_zero_of_mod M _ hM (Nat.eq_of_beq_eq_true h)
       rw [bv_mul] at h0
-      rw [ih, evalP_cons]; grind
+      grind
 
 theorem mulTerms_eval (M : Nat) (hM : M = 2 ^ w) (van : Nat → Bool) (hv : VanOk w σ van)
     (W R : Poly) : evalL w σ (mulTerms M van W R) = evalP w σ W * evalP w σ R := by
   induction W with
-  | nil => rw [mulTerms_nil, evalL_nil, evalP_nil]; grind
-  | cons c m W ih => rw [mulTerms_cons, mulTerm_eval M hM van hv, ih, evalP_cons]; grind
+  | nil => rw [mulTerms_nil]; grind
+  | cons c m W ih => rw [mulTerms_cons, mulTerm_eval M hM van hv, ih]; grind
 
 theorem noVan_ok : VanOk w σ noVan := by
   intro m h
@@ -371,7 +358,7 @@ theorem normP_eval (van : Nat → Bool) (hv : VanOk w σ van) (p : Poly) :
     rw [normP_cons]
     cases h : van m
     · dsimp only; rw [evalP_cons, evalP_cons, ih]
-    · dsimp only; rw [ih, evalP_cons, hv m h]; grind
+    · have := hv m h; grind
 
 theorem testBit_of_land_ne (m s : Nat) (h : Nat.land m (Nat.pow 2 s) ≠ 0) : m.testBit s = true := by
   cases hb : m.testBit s
@@ -389,17 +376,16 @@ theorem split_eval (s : Nat) (P : Poly) :
     evalP w σ P = evalP w σ (filterS (Nat.pow 2 s) P) +
       bv w (σ s) * evalP w σ (collectS (Nat.pow 2 s) P) := by
   induction P with
-  | nil => rw [filterS_nil, collectS_nil, evalP_nil]; grind
+  | nil => rw [filterS_nil, collectS_nil]; grind
   | cons c m p ih =>
     rw [filterS_cons, collectS_cons]
     cases h1 : Nat.ble (Nat.pow 2 s) m
-    · dsimp only; rw [evalP_nil]; grind
+    · grind
     · cases h2 : Nat.beq (Nat.land m (Nat.pow 2 s)) 0
-      · dsimp only
-        have hb := testBit_of_land_ne m s (Nat.ne_of_beq_eq_false h2)
-        rw [evalP_cons, evalP_cons, ih, monoVal_split m s hb]; grind
-      · dsimp only
-        rw [evalP_cons, evalP_cons, ih]; grind
+      · have hb := testBit_of_land_ne m s (Nat.ne_of_beq_eq_false h2)
+        have := @monoVal_split w σ m s hb
+        grind
+      · grind
 
 /-- the SUBST step preserves the value when `σ s = value of R`. -/
 theorem substP_eval (M : Nat) (hM : M = 2 ^ w) (van : Nat → Bool) (hv : VanOk w σ van)

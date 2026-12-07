@@ -7,14 +7,12 @@ module
 public import LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Inv
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Common
-public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Header
-public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.ParseAigerEnd
+public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiterCommon
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -29,7 +27,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -40,57 +37,9 @@ open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
 
-private theorem align8_bv64_mask (x : BitVec 64) :
-    (x &&& 0xFFFFFFFFFFFFFFF8#64) = (x >>> 3) <<< 3 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
-  have hmask : ∀ k < 64, (0xFFFFFFFFFFFFFFF8#64 : BitVec 64).getLsbD k = decide (3 ≤ k) := by
-    decide
-  rw [hmask i hi]
-  by_cases h3 : i < 3
-  · have hd : decide (3 ≤ i) = false := decide_eq_false (by omega)
-    simp [hd, h3]
-  · have hge : 3 ≤ i := by omega
-    have hd : decide (3 ≤ i) = true := decide_eq_true hge
-    have hlt : ¬ i < 3 := by omega
-    have hi3 : 3 + (i - 3) = i := by omega
-    simp [hd, hlt, hi, hi3]
-
-public theorem align8_bv64 (k : Nat) (hk : k + 7 < 2 ^ 64) :
-    (BitVec.ofNat 64 k + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64 = BitVec.ofNat 64 (align8Nat k) := by
-  rw [align8_bv64_mask]
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_add,
-    BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt (by omega : k < 2 ^ 64), Nat.mod_eq_of_lt (by omega : 7 < 2 ^ 64),
-    Nat.mod_eq_of_lt hk]
-  have hDiv : (k + 7) >>> 3 = (k + 7) / 8 := Nat.shiftRight_eq_div_pow _ 3
-  have hMul : ((k + 7) / 8) <<< 3 = ((k + 7) / 8) * 8 := by
-    rw [Nat.shiftLeft_eq, show (2 ^ 3 : Nat) = 8 by decide]
-  rw [hDiv, hMul]
-  have hLt : ((k + 7) / 8) * 8 < 2 ^ 64 := by omega
-  have hLt2 : align8Nat k < 2 ^ 64 := by unfold align8Nat; omega
-  rw [Nat.mod_eq_of_lt hLt, Nat.mod_eq_of_lt hLt2]
-  unfold align8Nat; rfl
-
-public theorem fdRd32At_drop_zero (bs : List UInt8) (pos : Nat) (h : pos + 4 ≤ bs.length) :
-    rd32LE bs pos = some (fdRd32At (bs.drop pos) 0, pos + 4) := by
-  simp only [rd32LE, h, ↓reduceDIte, fdRd32At, Nat.zero_add, List.getD_eq_getElem?_getD,
-    List.getElem?_eq_getElem (by simp; omega : 0 < (bs.drop pos).length),
-    List.getElem?_eq_getElem (by simp; omega : 1 < (bs.drop pos).length),
-    List.getElem?_eq_getElem (by simp; omega : 2 < (bs.drop pos).length),
-    List.getElem?_eq_getElem (by simp; omega : 3 < (bs.drop pos).length),
-    Option.getD_some, List.getElem_drop, Nat.add_zero]
-
 private theorem rd32LE_bv_at (bs : List UInt8) (pos : Nat) (h : pos + 4 ≤ bs.length) :
     rd32LE bs pos = some (UInt32.ofBitVec (fdRd32At (bs.drop pos) 0).toBitVec, pos + 4) := by
   rw [fdRd32At_drop_zero bs pos h]
-
-public theorem fdRd32At_take4 (bs : List UInt8) :
-    fdRd32At (bs.take 4) 0 = fdRd32At bs 0 := by
-  simp only [fdRd32At, Nat.zero_add, List.getD_eq_getElem?_getD, List.getElem?_take]
-  simp
 
 public theorem parseRMap_empty_ok {bs : List UInt8} {I0 L0 L1 : Nat}
     (he : bs.length = 0) (hL : L0 = L1) :
@@ -491,7 +440,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                   s.rmap_ptr + BitVec.ofNat 64 (16 + 4 * i.toNat) := by
                               have := i.isLt; have := s.L1.isLt
                               have hNw' := hNw hrNz
-                              c0_bv_omega [hLen, hRmapLen, hiLt]
+                              wnf; omega
                             rw [bytesMem_split s.rmap_ptr rmapBs (off := 16 + 4 * i.toNat)
                               (by omega), ← hPtrEq] at hm
                             have hLenDrop : 4 ≤ (rmapBs.drop (16 + 4 * i.toNat)).length := by
@@ -510,9 +459,9 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                 have hNmLt : nm.toNat + 1 < 2 ^ 32 := by
                                   have := s.L1.isLt; omega
                                 have hNfAdd : (nf + 1#32).toNat = nf.toNat + 1 := by
-                                  c0_bv_omega [hNfLt]
+                                  wnf; omega
                                 have hNmAdd : (nm + 1#32).toNat = nm.toNat + 1 := by
-                                  c0_bv_omega [hNmLt]
+                                  wnf; omega
                                 refine wp_join_group (ts := [i32, i32])
                                   (fun (nf', nm', ()) m' =>
                                     nf'.toNat = nf.toNat + (if w == rmapFree then 1 else 0) ∧
@@ -523,7 +472,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                   ?_ ?_
                                 · rintro _ ⟨nf', nm', ⟨⟩⟩ m' ⟨hnf', hnm', hOkW, hm'⟩
                                   have hIAdd : (i + 1).toNat = i.toNat + 1 := by
-                                    have := s.L1.isLt; c0_bv_omega [hiLt]
+                                    have := s.L1.isLt; wnf; omega
                                   have hrW : rd32LE rmapBs (16 + 4 * i.toNat) =
                                       some (w, 16 + 4 * i.toNat + 4) :=
                                     fdRd32At_drop_zero rmapBs (16 + 4 * i.toNat) hOff
@@ -538,7 +487,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                     fsteps_nogrp
                                     ftactic =>
                                       refine ⟨acc.push e, ⟨by rw [hIAdd]; omega,
-                                        by simp [hAcc], ?_, ?_, ?_, ?_, by framecalc⟩,
+                                        by simp [hAcc]; omega, ?_, ?_, ?_, ?_, by framecalc⟩,
                                         by rw [hIAdd]; omega⟩
                                       · rw [hnf', Array.size_push, countFreeBefore_push, hNf]
                                         dsimp only [e]
@@ -650,7 +599,9 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                                           (w >>> 1).toNat < s.L0.toNat := by
                                                         rw [u32_lsr1_toNat]
                                                         exact Nat.lt_of_not_le
-                                                          (by simpa [w] using hc)
+                                                          (by simpa [w, BitVec.toNat_ushiftRight,
+                                                            Nat.shiftRight_eq_div_pow,
+                                                            Nat.pow_one] using hc)
                                                       refine ⟨rfl, fun _ => hL0Lt, by framecalc⟩
                         · tactic =>
                             have hIEq : i.toNat = s.L1.toNat := by
@@ -701,14 +652,14 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                           8#64 * BitVec.setWidth 64 k =
                                           s.rmap_ptr + BitVec.ofNat 64 (pcBase + 8 * k.toNat) := by
                                       have := s.L1.isLt; have := k.isLt; have := nPc32.toBitVec.isLt
-                                      dsimp only [pcBase]; c0_bv_omega [hLen, hRmapLen, hkLt]
+                                      dsimp only [pcBase]; wnf; omega
                                     have hPtr2 :
                                         s.rmap_ptr + (16#64 + 4#64 * BitVec.setWidth 64 s.L1) +
                                           8#64 * BitVec.setWidth 64 k + 4#64 =
                                           s.rmap_ptr +
                                             BitVec.ofNat 64 (pcBase + 8 * k.toNat + 4) := by
                                       have := s.L1.isLt; have := k.isLt; have := nPc32.toBitVec.isLt
-                                      dsimp only [pcBase]; c0_bv_omega [hLen, hRmapLen, hkLt]
+                                      dsimp only [pcBase]; wnf; omega
                                     rw [bytesMem_slice s.rmap_ptr rmapBs
                                       (off := pcBase + 8 * k.toNat) (len := 4) hOff1,
                                       ← hPtr1, ← hPtr2] at hm
@@ -766,7 +717,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                               Nat.lt_of_lt_of_le (Nat.succ_lt_succ hkLt)
                                                 nPc32.toBitVec.isLt
                                             have hkAdd : (k + 1).toNat = k.toNat + 1 := by
-                                              c0_bv_omega [hkLt32]
+                                              wnf; omega
                                             have hr1' :=
                                               fdRd32At_drop_zero rmapBs (pcBase + 8 * k.toNat) hOff1
                                             have hr1 : rd32LE rmapBs (pcBase + 8 * k.toNat) =
@@ -785,7 +736,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                                 refine ⟨((pi32.toNat, val32 == 1) :: accPc,
                                                   some pi32.toNat),
                                                   ⟨by rw [hkAdd]; omega,
-                                                   by simp [hAccPc],
+                                                   by simp [hAccPc]; omega,
                                                    fun h => absurd h (by decide),
                                                    fun _ => ⟨pi32.toNat, rfl, rfl⟩,
                                                    by rw [hkAdd, hParse2]; exact hP2Next,
@@ -824,12 +775,6 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                           nm).set_n_pi_const nPc32.toBitVec).At cx) ⋆
                                           bytesMem s.rmap_ptr rmapBs ⋆ R) _
                                         dsimp only [nPc32]; framecalc)
-
-public theorem align8Nat_le (n : Nat) : n ≤ align8Nat n := by
-  unfold align8Nat; omega
-
-public theorem align8Nat_le_add7 (n : Nat) : align8Nat n ≤ n + 7 := by
-  unfold align8Nat; omega
 
 private theorem split_region_head {a : BitVec 64} {n m1 : Nat}
     (hle : m1 ≤ n) (hn : n ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
@@ -873,7 +818,7 @@ private theorem split_aligned_i32 {p next : BitVec 64} {rem k : Nat}
     have := align8Nat_le (4 * k); omega
   have hPtr : p + BitVec.ofNat 64 (4 * k) + BitVec.ofNat 64 (align8Nat (4 * k) - 4 * k) =
       next := by
-    have := align8Nat_le (4 * k); c0_bv_omega [hNext]
+    rw [ptr_add_ofNat_assoc, Nat.add_sub_of_le (align8Nat_le (4 * k)), hNext]
   rw [hSub, hPtr] at h2
   exact ⟨xs, hxs, by framecalc using h2⟩
 
@@ -887,7 +832,7 @@ private theorem bytesMem_to_fdArenaMem {s : FdCtxState} {cxPtr : BitVec 64}
     {workBs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (hWle : s.work_ptr.toNat ≤ cxPtr.toNat)
     (hCtxLe : cxPtr.toNat + fdCtxBytesNat ≤ s.work_ptr.toNat + s.work_cap.toNat)
-    (hNoWrap : s.work_ptr.toNat + s.work_cap.toNat < 2 ^ 64)
+    (_hNoWrap : s.work_ptr.toNat + s.work_cap.toNat < 2 ^ 64)
     (hWorkLen : workBs.length = cxPtr.toNat - s.work_ptr.toNat)
     (hOEq : s.O1 = s.O0)
     (hPtrPi : s.pi_val = s.work_ptr + BitVec.ofNat 64 (align8Nat s.cec2_len.toNat))
@@ -936,7 +881,8 @@ private theorem bytesMem_to_fdArenaMem {s : FdCtxState} {cxPtr : BitVec 64}
   clear h1
   have hp1 : s.work_ptr + BitVec.ofNat 64 cec2Bs.length +
       BitVec.ofNat 64 (off - cec2Bs.length) = s.pi_val := by
-    have := align8Nat_le s.cec2_len.toNat; c0_bv_omega [hPtrPi, hCecLen]
+    rw [ptr_add_ofNat_assoc,
+      Nat.add_sub_of_le (by rw [hCecLen]; exact align8Nat_le s.cec2_len.toNat), hPtrPi]
   have hl1 : cxPtr.toNat - (s.work_ptr.toNat + s.cec2_len.toNat) - (off - cec2Bs.length) =
       cxPtr.toNat - (s.work_ptr.toNat + off) := by
     have := align8Nat_le s.cec2_len.toNat; omega
@@ -985,8 +931,11 @@ private theorem bytesMem_to_fdArenaMem {s : FdCtxState} {cxPtr : BitVec 64}
   clear h8
   have hPtrEnd : s.out1 + BitVec.ofNat 64 (align8Nat (4 * s.O1.toNat)) =
       BitVec.ofNat 64 scrEnd := by
-    rw [hOEq]; dsimp only [scrEnd]
-    c0_bv_omega [hOEq, hPtrO1, hPtrL1, hPtrO0, hPtrL0, hPtrR1, hPtrPi]
+    rw [hOEq, hPtrO1, hPtrL1, hPtrO0, hPtrL0, hPtrR1, hPtrPi]
+    simp only [ptr_add_ofNat_assoc]
+    apply BitVec.eq_of_toNat_eq
+    dsimp only [scrEnd, off, szPi, szR1, szL0, szO0]
+    wnf; omega
   have hl7 : cxPtr.toNat - (s.work_ptr.toNat + off + szPi + szR1 + szL0 + szO0 + szR1) -
       align8Nat (4 * s.O1.toNat) = cxPtr.toNat - scrEnd := by
     dsimp only [scrEnd]; rw [hOEq]; omega
@@ -1031,16 +980,16 @@ public theorem fd_setup_layout_wp (Γ : Env) :
                 have hZ : rawONat = 0 := by
                   have h0 : (BitVec.setWidth 64 s.O0 + BitVec.setWidth 64 s.n_mapped).toNat = 0 :=
                     congrArg BitVec.toNat ‹_›
-                  c0_bv_omega [h0, hOMax, hMapLe, hL1B]
+                  wnf at h0; dsimp only [rawONat]; omega
                 simp [hZ]; framecalc using hm
             · ftactic =>
                 have hNz : rawONat ≠ 0 := by
                   intro hz
                   apply ‹¬ BitVec.setWidth 64 s.O0 + BitVec.setWidth 64 s.n_mapped = 0#64›
                   apply BitVec.eq_of_toNat_eq
-                  c0_bv_omega [hz]
+                  wnf; omega
                 simp only [hNz, ↓reduceIte]
-                refine ⟨by c0_bv_omega [hOMax, hMapLe, hL1B], by framecalc using hm⟩)
+                refine ⟨by wnf; omega, by framecalc using hm⟩)
       rintro _ ⟨nO64, ⟨⟩⟩ m1 ⟨hnO, hm1⟩
       sym =>
         fsteps_nogrp
@@ -1095,7 +1044,7 @@ public theorem fd_setup_layout_wp (Γ : Env) :
               unfold fdCecMaxOutNat at hOLe; omega
             have hCecBv : 20 + 8 * (BitVec.setWidth 64 s.A0 + BitVec.setWidth 64 s.A1) +
                 8 * nO64 = BitVec.ofNat 64 cec2LenNat := by
-              apply BitVec.eq_of_toNat_eq; c0_bv_omega [hCecBd]
+              apply BitVec.eq_of_toNat_eq; wnf; omega
             have hOffToNat :
                 (20 + 8 * (BitVec.setWidth 64 s.A0 + BitVec.setWidth 64 s.A1) +
                   8 * nO64 + 7 &&& 18446744073709551608).toNat = offNat := by
@@ -1106,7 +1055,7 @@ public theorem fd_setup_layout_wp (Γ : Env) :
             have hPiToNat :
                 (4 * BitVec.setWidth 64 s.I0 + 7 &&& 18446744073709551608).toNat = szPiNat := by
               rw [show 4 * BitVec.setWidth 64 s.I0 = BitVec.ofNat 64 (4 * s.I0.toNat) by
-                  apply BitVec.eq_of_toNat_eq; c0_bv_omega [hPiBd],
+                  apply BitVec.eq_of_toNat_eq; wnf; omega,
                 show (7 : BitVec 64) = 7#64 from rfl,
                 show (18446744073709551608 : BitVec 64) = 0xFFFFFFFFFFFFFFF8#64 from rfl,
                 align8_bv64 (4 * s.I0.toNat) hPiBd, BitVec.toNat_ofNat,
@@ -1114,7 +1063,7 @@ public theorem fd_setup_layout_wp (Γ : Env) :
             have hR1ToNat :
                 (4 * BitVec.setWidth 64 s.L1 + 7 &&& 18446744073709551608).toNat = szR1Nat := by
               rw [show 4 * BitVec.setWidth 64 s.L1 = BitVec.ofNat 64 (4 * s.L1.toNat) by
-                  apply BitVec.eq_of_toNat_eq; c0_bv_omega [hR1Bd],
+                  apply BitVec.eq_of_toNat_eq; wnf; omega,
                 show (7 : BitVec 64) = 7#64 from rfl,
                 show (18446744073709551608 : BitVec 64) = 0xFFFFFFFFFFFFFFF8#64 from rfl,
                 align8_bv64 (4 * s.L1.toNat) hR1Bd, BitVec.toNat_ofNat,
@@ -1122,7 +1071,7 @@ public theorem fd_setup_layout_wp (Γ : Env) :
             have hL0ToNat :
                 (4 * BitVec.setWidth 64 s.L0 + 7 &&& 18446744073709551608).toNat = szL0Nat := by
               rw [show 4 * BitVec.setWidth 64 s.L0 = BitVec.ofNat 64 (4 * s.L0.toNat) by
-                  apply BitVec.eq_of_toNat_eq; c0_bv_omega [hL0Bd],
+                  apply BitVec.eq_of_toNat_eq; wnf; omega,
                 show (7 : BitVec 64) = 7#64 from rfl,
                 show (18446744073709551608 : BitVec 64) = 0xFFFFFFFFFFFFFFF8#64 from rfl,
                 align8_bv64 (4 * s.L0.toNat) hL0Bd, BitVec.toNat_ofNat,
@@ -1130,7 +1079,7 @@ public theorem fd_setup_layout_wp (Γ : Env) :
             have hO0ToNat :
                 (4 * BitVec.setWidth 64 s.O0 + 7 &&& 18446744073709551608).toNat = szO0Nat := by
               rw [show 4 * BitVec.setWidth 64 s.O0 = BitVec.ofNat 64 (4 * s.O0.toNat) by
-                  apply BitVec.eq_of_toNat_eq; c0_bv_omega [hO0Bd],
+                  apply BitVec.eq_of_toNat_eq; wnf; omega,
                 show (7 : BitVec 64) = 7#64 from rfl,
                 show (18446744073709551608 : BitVec 64) = 0xFFFFFFFFFFFFFFF8#64 from rfl,
                 align8_bv64 (4 * s.O0.toNat) hO0Bd, BitVec.toNat_ofNat,
@@ -1205,16 +1154,16 @@ public theorem fd_setup_layout_wp (Γ : Env) :
                 ((4#64 * BitVec.setWidth 64 s.O0 + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) +
                 ((4#64 * BitVec.setWidth 64 s.L1 + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) }
             have hsCecLen : s'.cec2_len.toNat = cec2LenNat := by
-              dsimp only [s', cec2LenNat]; c0_bv_omega [hCecBd]
+              dsimp only [s', cec2LenNat]; wnf; omega
             have hsPi : s'.n_pi_m.toNat = nPiNat := by
               dsimp only [s', nPiNat]; unfold fdCecMaxNodesNat at hNodesLt
-              c0_bv_omega [hI0B, hL0B, hFreeLe, hL1B, hNodesLt]
+              wnf; omega
             have hsG : s'.n_gates_m.toNat = nGNat := by
               dsimp only [s', nGNat]; unfold fdCecMaxNodesNat at hNodesLt
-              c0_bv_omega [hA0B, hA1B, hNodesLt]
+              wnf; omega
             have hsO : s'.n_out_m.toNat = nO64.toNat := by
               dsimp only [s']; unfold fdCecMaxOutNat at hOLe
-              c0_bv_omega [hOLe]
+              wnf; omega
             have hsPtrPi : s'.pi_val =
                 s'.work_ptr + BitVec.ofNat 64 (align8Nat s'.cec2_len.toNat) := by
               rw [hsCecLen]; dsimp only [s']
@@ -1226,31 +1175,31 @@ public theorem fd_setup_layout_wp (Γ : Env) :
                 s'.pi_val + BitVec.ofNat 64 (align8Nat (4 * s'.I0.toNat)) := by
               dsimp only [s']; rw [show 4#64 * BitVec.setWidth 64 s.I0 =
                   BitVec.ofNat 64 (4 * s.I0.toNat) by
-                apply BitVec.eq_of_toNat_eq; c0_bv_omega [hPiBd]]
+                apply BitVec.eq_of_toNat_eq; wnf; omega]
               exact congrArg _ (align8_bv64 (4 * s.I0.toNat) hPiBd)
             have hsPtrL0 : s'.lnxt0 =
                 s'.remap1_latch + BitVec.ofNat 64 (align8Nat (4 * s'.L1.toNat)) := by
               dsimp only [s']; rw [show 4#64 * BitVec.setWidth 64 s.L1 =
                   BitVec.ofNat 64 (4 * s.L1.toNat) by
-                apply BitVec.eq_of_toNat_eq; c0_bv_omega [hR1Bd]]
+                apply BitVec.eq_of_toNat_eq; wnf; omega]
               exact congrArg _ (align8_bv64 (4 * s.L1.toNat) hR1Bd)
             have hsPtrO0 : s'.out0 =
                 s'.lnxt0 + BitVec.ofNat 64 (align8Nat (4 * s'.L0.toNat)) := by
               dsimp only [s']; rw [show 4#64 * BitVec.setWidth 64 s.L0 =
                   BitVec.ofNat 64 (4 * s.L0.toNat) by
-                apply BitVec.eq_of_toNat_eq; c0_bv_omega [hL0Bd]]
+                apply BitVec.eq_of_toNat_eq; wnf; omega]
               exact congrArg _ (align8_bv64 (4 * s.L0.toNat) hL0Bd)
             have hsPtrL1 : s'.lnxt1 =
                 s'.out0 + BitVec.ofNat 64 (align8Nat (4 * s'.O0.toNat)) := by
               dsimp only [s']; rw [show 4#64 * BitVec.setWidth 64 s.O0 =
                   BitVec.ofNat 64 (4 * s.O0.toNat) by
-                apply BitVec.eq_of_toNat_eq; c0_bv_omega [hO0Bd]]
+                apply BitVec.eq_of_toNat_eq; wnf; omega]
               exact congrArg _ (align8_bv64 (4 * s.O0.toNat) hO0Bd)
             have hsPtrO1 : s'.out1 =
                 s'.lnxt1 + BitVec.ofNat 64 (align8Nat (4 * s'.L1.toNat)) := by
               dsimp only [s']; rw [show 4#64 * BitVec.setWidth 64 s.L1 =
                   BitVec.ofNat 64 (4 * s.L1.toNat) by
-                apply BitVec.eq_of_toNat_eq; c0_bv_omega [hR1Bd]]
+                apply BitVec.eq_of_toNat_eq; wnf; omega]
               exact congrArg _ (align8_bv64 (4 * s.L1.toNat) hR1Bd)
             have hmEnd' : (bytesMem s'.work_ptr workBs ⋆ fdCtxMem cx s' ⋆
                 region (cx + BitVec.ofNat 64 fdCtxBytesNat)

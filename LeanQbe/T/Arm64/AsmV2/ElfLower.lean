@@ -14,7 +14,8 @@ import Std.Data.HashSet
 Routes AArch64 ELF64 `ET_REL` `.o` emission directly through `Arm64/AsmV2`
 (`assembleArm64` + `assembleArm64_sound` over `148` official Arm `ISA_A64_xml` rows)
 and shared `LeanQbe.T.Asm.EmitElf`, adding only:
-1. `.p2align 4` backward-branch loop-header `RelaxChoices` padding (`PrintAlign.detectLoopHeaders`).
+1. `.p2align 4` function-entry and backward-branch loop-header `RelaxChoices` padding
+   (`!isLocalLabel` + `PrintAlign.detectLoopHeaders`).
 2. External/global `B` / `BL` relocation recording (`R_AARCH64_JUMP26` / `R_AARCH64_CALL26`).
 3. `$x` / `$d` mapping symbols and `STV_HIDDEN` / `STT_FUNC` symbol metadata.
 -/
@@ -50,7 +51,8 @@ public structure LayoutPlan where
       if st.labelsMap.contains l then
         throw s!"duplicate label '{l}'"
       let rem := st.pc % 16
-      let pad := if loopAlign && loopHdrs.contains l && rem != 0 then (16 - rem) / 4 else 0
+      let isAligned := !LeanQbe.T.PrintAlignCommon.isLocalLabel l || loopHdrs.contains l
+      let pad := if loopAlign && isAligned && rem != 0 then (16 - rem) / 4 else 0
       let pc' := st.pc + 4 * pad
       let padMap' := if pad > 0 then st.padMap.insert l pad else st.padMap
       st := { pc := pc', labelsMap := st.labelsMap.insert l pc', padMap := padMap' }
@@ -133,9 +135,10 @@ public structure LayoutPlan where
       .error "ElfLower: .word directive is not supported in AArch64 code stream"
 
 /-- Lower `dirs` with exported `.globl` names `globals` into an `ElfLoweredModule` via
-`Arm64/AsmV2.assembleArm64`. When `loopAlign = true`, backward-branch loop headers are padded
-with `.p2align 4` `NOP` words via `RelaxChoices`. When `bindDefinedGlobalsLocally = true`,
-intra-module `B`/`BL` calls/jumps to defined globals resolve directly with zero relocations. -/
+`Arm64/AsmV2.assembleArm64`. When `loopAlign = true`, non-local function entries and
+backward-branch loop headers are padded with `.p2align 4` `NOP` words via `RelaxChoices`.
+When `bindDefinedGlobalsLocally = true`, intra-module `B`/`BL` calls/jumps to defined globals
+resolve directly with zero relocations. -/
 @[expose] public def lowerDirectives (globals : List String) (dirs : List Directive)
     (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false) :
     Except String ElfLoweredModule := do

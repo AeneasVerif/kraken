@@ -11,7 +11,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -182,10 +183,10 @@ public theorem lcnf_array_get_wp (Γ : Env)
     rw [hf] at hm
     exact sep_cast hm (by ac_rfl)
   dsimp only [Func.wp, lcnf_array_get_body]
-  c0_steps
+  lc_hsteps
   apply wp_load_of (arr_load_sz_mid hcanon hmArr)
-  c0_step
-  c0_step
+  lc_hcstep
+  lc_hcstep
   · have hunb : (flags &&& 2#64) ≠ 0#64 := ‹_›
     rw [ite_eq_left_of_eq_true _ _ (eq_true hunb)] at hPost
     by_cases hoob : arrObj.fields.length ≤ idx.toNat

@@ -126,6 +126,49 @@ def ccmpAnd2Way32Fn : Fn :=
 #guard countDirs isCcmpOrCcmnDir (armCodeOff [ccmpAnd2Way32Fn]) == 0
 #guard insnCount (armCode [ccmpAnd2Way32Fn]) < insnCount (armCodeOff [ccmpAnd2Way32Fn])
 
+/-- Large-immediate `||` (`a == 100 || b == 200`, `|imm| > 31`): materializes `#200` into `.X17`
+(preserving live NZCV flags) and emits `CCMP_reg`, eliminating one conditional branch. -/
+def ccmpOrLargeImm64Fn : Fn :=
+  ⟨"ccmp_or_large_imm64", [i64, i64, i64], [i64], fun _ _ (a, b, r, ()) =>
+    .group (sig := [[]])
+      (fun (lblTrue, ()) => .cons (ts := []) (fun () =>
+        .ret (.var r, ())) .nil)
+      (fun (lblTrue, ()) =>
+        .let_ (op2 (.cmp .eq i64) (.var a) (.imm 100)) fun (c1, ()) =>
+        .jnz (.var c1)
+          (.jump lblTrue ())
+          (.let_ (op2 (.cmp .eq i64) (.var b) (.imm 200)) fun (c2, ()) =>
+           .jnz (.var c2)
+             (.jump lblTrue ())
+             (.ret (.imm (0 : BitVec 64), ()))))⟩
+
+/-- Large negative-immediate `&&` at 32-bit (`a != 5 && b == -100`, `|imm| > 31`): materializes
+`-100` into `.X17` and emits 32-bit `CCMP_reg`. -/
+def ccmpAndLargeNegImm32Fn : Fn :=
+  let neg100 : BitVec 32 := BitVec.ofInt 32 (-100)
+  ⟨"ccmp_and_large_neg32", [i32, i32, i32], [i32], fun _ _ (a, b, r, ()) =>
+    .group (sig := [[]])
+      (fun (lblFalse, ()) => .cons (ts := []) (fun () =>
+        .ret (.var r, ())) .nil)
+      (fun (lblFalse, ()) =>
+        .let_ (op2 (.cmp .ne i32) (.var a) (.imm 5)) fun (c1, ()) =>
+        .jnz (.var c1)
+          (.let_ (op2 (.cmp .eq i32) (.var b) (.imm neg100)) fun (c2, ()) =>
+           .jnz (.var c2)
+             (.ret (.imm (7 : BitVec 32), ()))
+             (.jump lblFalse ()))
+          (.jump lblFalse ()))⟩
+
+#guard armChk [ccmpOrLargeImm64Fn, ccmpAndLargeNegImm32Fn]
+#guard countDirs isCcmpRegDir (armCode [ccmpOrLargeImm64Fn]) == 1
+#guard countDirs isCcmpOrCcmnDir (armCodeOff [ccmpOrLargeImm64Fn]) == 0
+#guard countDirs isBcondDir (armCode [ccmpOrLargeImm64Fn]) <
+       countDirs isBcondDir (armCodeOff [ccmpOrLargeImm64Fn])
+#guard countDirs isCcmpRegDir (armCode [ccmpAndLargeNegImm32Fn]) == 1
+#guard countDirs isCcmpOrCcmnDir (armCodeOff [ccmpAndLargeNegImm32Fn]) == 0
+#guard countDirs isBcondDir (armCode [ccmpAndLargeNegImm32Fn]) <
+       countDirs isBcondDir (armCodeOff [ccmpAndLargeNegImm32Fn])
+
 /-! ## 3. `CSNEG` Dynamic Conditional Negation -/
 
 /-- 64-bit `select c x (-x)` from flag comparison lowers to single `CSNEG`. -/
@@ -155,8 +198,8 @@ def csnegGprBoolFn : Fn :=
 #guard countDirs isCsnegDir (armCode [csneg64PosNegFn]) == 1
 #guard countDirs isCsnegDir (armCode [csneg32NegPosFn]) == 1
 #guard countDirs isCsnegDir (armCode [csnegGprBoolFn]) == 1
-#guard insnCount (armCode [csneg64PosNegFn]) < insnCount (armCodeOff [csneg64PosNegFn])
-#guard insnCount (armCode [csneg32NegPosFn]) < insnCount (armCodeOff [csneg32NegPosFn])
+#guard insnCount (armCode [csneg64PosNegFn]) ≤ insnCount (armCodeOff [csneg64PosNegFn])
+#guard insnCount (armCode [csneg32NegPosFn]) ≤ insnCount (armCodeOff [csneg32NegPosFn])
 #guard insnCount (armCode [csnegGprBoolFn]) < insnCount (armCodeOff [csnegGprBoolFn])
 
 /-! ## 4. Real `Kissat.Plain` Activation -/

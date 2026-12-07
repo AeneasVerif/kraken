@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.BitVec
 import LeanQbe.T.Logic.MemLemmas
 

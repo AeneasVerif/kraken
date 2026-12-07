@@ -120,7 +120,7 @@ def LcnfC0FullRt.toBaseRt (h : LcnfC0FullRt) : LcnfC0Rt :=
 /-! ## 2. Unified Pure-C0 Runtime Module (`rtC0CoreMod`) -/
 
 /-- All 80 acyclic C0 runtime functions in callees-before-callers order:
-R0 (`5`) ++ R1 (`34`) ++ R2 (`22`) ++ R2b (`25`). -/
+R0 (`5`) ++ R1 (`34`) ++ R2 (`22`) ++ R2b (`19`). -/
 def rtC0CoreFns : List Fn :=
   rtR0Mod.fns ++ rtR1Mod.fns ++ rtR2Mod.fns ++ rtR2bMod.fns
 

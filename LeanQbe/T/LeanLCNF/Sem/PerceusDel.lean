@@ -402,7 +402,7 @@ public theorem del_heap_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
   have hepres' : EntryPres rf0 σ0 rf' σ' := by
     obtain ⟨hhs0, hiso0, hext0, hgh0, hcnt0⟩ := hepres
     have hhs_step : HeapStepRel (rf0.extH ++ rf0.ghostH) σ σ' := by
-      refine ⟨hmeta, rfl, rfl, fun q hq hqwf hbk => ?_, fun a hb => ?_⟩
+      refine ⟨hmeta.toCallMeta, rfl, rfl, fun q hq hqwf hbk => ?_, fun a hb => ?_⟩
       · have hbk_all : Backed σ.objs (localHandlesExcept rf.ctx rf.envH x ++ rf.extH ++ rf.ghostH)
             q.addr := by
           refine backed_mono_roots (fun r hr => ?_) hbk

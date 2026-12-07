@@ -15,8 +15,8 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Binary-Conflict Branch for `kissat_one_literal_on_conflict_level` (`Proofs.Learn.OneLitBin`)
@@ -40,6 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Src.Learn
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem bin_jr_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h1 : FullHdr} {te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2 : BitVec 64}

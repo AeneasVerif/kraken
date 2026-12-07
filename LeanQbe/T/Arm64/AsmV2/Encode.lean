@@ -95,6 +95,8 @@ def groupForOp : ArmXmlOp → ArmXmlGroup
   | .strPos | .ldrPos | .ldrswPos | .prfmPos => grpLdStPos
   | .strbReg | .ldrbReg | .ldrsbReg | .strhReg | .ldrhReg | .ldrshReg
   | .strReg | .ldrReg | .ldrswReg | .prfmReg => grpLdStReg
+  | .sturb | .ldurb | .ldursb | .sturh | .ldurh | .ldursh | .stur | .ldur | .ldursw =>
+    grpLdStUnscaled
   | .addExt | .addsExt | .subExt | .subsExt | .addSh | .addsSh | .subSh | .subsSh => grpAddSubReg
   | .andSh | .orrSh | .ornSh | .eorSh | .andsSh => grpLogShift
   | .adcs | .sbcs => grpAddSubCarry
@@ -226,6 +228,12 @@ def selectMemScalar (posOp regOp : ArmXmlOp) (w : RegWidth) (scale rtCode : Nat)
     emitRow regOp w [(.rm, regZrCode reg.reg), (.option, memExtendTypeCode ext.type),
       (.sBit, sBit), (.rn, regSpCode a.base), (.rt, rtCode)]
 
+def selectMemUnscaled (op : ArmXmlOp) (w : RegWidth) (rtCode : Nat)
+    (u : UnscaledAddrExpr) : Except String (ArmXmlRow × FieldEnv) := do
+  let off ← evalConstInt u.imm
+  let imm9 ← checkSignedBits "unscaled mem offset" 9 off
+  emitRow op w [(.imm9, imm9), (.rn, regSpCode u.base), (.rt, rtCode)]
+
 def selectPairMem (offOp preOp postOp : ArmXmlOp) (w : RegWidth) (rt1 rt2 : RegOrZr w)
     (a : AddrExpr) : Except String (ArmXmlRow × FieldEnv) :=
   match a.off with
@@ -321,6 +329,15 @@ def selectEncoding (resolveLabel : String → Except String Int)
   | ⟨_, .LDRSW rt (.lit l)⟩ => do
     let imm19 ← resolveLitTarget resolveLabel resolvePool l
     emitRow .ldrswLit .W64 [(.imm19, imm19), (.rt, regZrCode rt)]
+  | ⟨w, .LDUR rt u⟩ => selectMemUnscaled .ldur w (regZrCode rt) u
+  | ⟨w, .STUR rt u⟩ => selectMemUnscaled .stur w (regZrCode rt) u
+  | ⟨_, .LDURB rt u⟩ => selectMemUnscaled .ldurb .W32 (regZrCode rt) u
+  | ⟨_, .STURB rt u⟩ => selectMemUnscaled .sturb .W32 (regZrCode rt) u
+  | ⟨w, .LDURSB rt u⟩ => selectMemUnscaled .ldursb w (regZrCode rt) u
+  | ⟨_, .LDURH rt u⟩ => selectMemUnscaled .ldurh .W32 (regZrCode rt) u
+  | ⟨_, .STURH rt u⟩ => selectMemUnscaled .sturh .W32 (regZrCode rt) u
+  | ⟨w, .LDURSH rt u⟩ => selectMemUnscaled .ldursh w (regZrCode rt) u
+  | ⟨_, .LDURSW rt u⟩ => selectMemUnscaled .ldursw .W64 (regZrCode rt) u
   -- Class 4 (`_s`) & Class 5 (logical shifted)
   | ⟨_, .ADD_s rd rn sr⟩ => selectShiftReg .addSh false rd rn sr
   | ⟨_, .ADDS_s rd rn sr⟩ => selectShiftReg .addsSh false rd rn sr

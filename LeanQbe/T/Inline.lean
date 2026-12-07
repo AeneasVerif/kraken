@@ -331,6 +331,418 @@ propagating 1 transitive hop to direct callees of loop-hot functions. -/
 def fnsLoopCallSites (fns : List Fn) : List (Sym × Nat) :=
   fnsLoopCallSitesBounded 1 fns
 
+/-! ## Generic `W6-E` Size, Loop-Depth, and Register-Pressure Cost Model -/
+
+/-- True iff `op` is a zero-cost register copy or width-truncation/zero-extension cast. -/
+def isZeroCostInlOp : {sig rs : List Ty} → OpCode sig rs → Bool
+  | _, _, .copy _ | _, _, .zext _ _ | _, _, .trunc _ _ => true
+  | _, _, _ => false
+
+/-- Insert `x` into a deduplicated `Nat` list. -/
+def inlNatAdd (x : Nat) (xs : List Nat) : List Nat :=
+  if xs.contains x then xs else x :: xs
+
+/-- Left-to-right deduplicated union of two `Nat` lists. -/
+def inlNatUnion (a b : List Nat) : List Nat :=
+  b.foldl (fun acc x => inlNatAdd x acc) a
+
+/-- Variable IDs (`Nat`) referenced in a single `Arg (fun _ => Nat) t`. -/
+def inlArgVars {t : Ty} (a : Arg (fun _ => Nat) t) : List Nat :=
+  match a with | .var i => [i] | .imm _ => []
+
+/-- Variable IDs (`Nat`) referenced across a `Tup (Arg (fun _ => Nat)) ts`. -/
+def inlTupVars : {ts : List Ty} → Tup (Arg (fun _ => Nat)) ts → List Nat
+  | [], () => []
+  | _ :: _, (a, as) => inlNatUnion (inlArgVars a) (inlTupVars as)
+
+/-- Variable IDs (`Nat`) referenced by an `Op (fun _ => Nat) rs`. -/
+def inlOpVars {rs : List Ty} (op : Op (fun _ => Nat) rs) : List Nat :=
+  inlTupVars op.args
+
+mutual
+/-- Compact first-order control/dataflow skeleton reified in `O(N)` from PHOAS `Expr`
+with zero-cost PHOAS `.copy`/`.zext`/`.trunc` variable coalescing. -/
+inductive InlCNode where
+  | step (cost : Nat) (nv : Nat) (uses : List Nat) (k : InlCNode)
+  | call (f : Sym) (nv : Nat) (uses : List Nat) (k : InlCNode)
+  | jnz (uses : List Nat) (tTriv eTriv : Bool) (t e : InlCNode)
+  | jmp (j : Nat) (uses : List Nat)
+  | term (cost : Nat) (uses : List Nat)
+  | grp (nv nl : Nat) (blocks : InlCBlocks) (k : InlCNode)
+
+/-- Block-list companion of `InlCNode`. -/
+inductive InlCBlocks where
+  | nil
+  | cons (lbl : Nat) (b : InlCNode) (bs : InlCBlocks)
+end
+
+/-- True if an `InlCNode` arm performs only straight-line steps before `.jmp` or `.term`. -/
+def isTrivInlCNode : InlCNode → Bool
+  | .step _ _ _ k => isTrivInlCNode k
+  | .jmp _ _ | .term _ _ => true
+  | _ => false
+
+/-- Number of blocks in an `InlCBlocks` list. -/
+def inlCBlocksLen : InlCBlocks → Nat
+  | .nil => 0
+  | .cons _ _ bs => 1 + inlCBlocksLen bs
+
+mutual
+/-- Reify a PHOAS `Expr` once in `O(N)` into an `InlCNode`, coalescing `.copy`, `.zext`,
+and `.trunc` single-variable bindings directly at PHOAS binder instantiation time. -/
+def toInlCNode {rs : List Ty} (nv nl : Nat) :
+    Expr (fun _ => Nat) (fun _ => Nat) rs → InlCNode
+  | .let_ ⟨.copy _, (.var src, ())⟩ k => toInlCNode nv nl (k (src, ()))
+  | .let_ ⟨.zext _ _, (.var src, ())⟩ k => toInlCNode nv nl (k (src, ()))
+  | .let_ ⟨.trunc _ _, (.var src, ())⟩ k => toInlCNode nv nl (k (src, ()))
+  | .let_ (ts := ts) op k =>
+      let c := if isZeroCostInlOp op.code then 0 else 1
+      .step c nv (inlOpVars op) (toInlCNode (nv + ts.length) nl (k (Tup.levels ts nv)))
+  | .load _ a k =>
+      .step 1 nv (inlArgVars a) (toInlCNode (nv + 1) nl (k nv))
+  | .store v a k =>
+      .step 1 nv (inlNatUnion (inlArgVars v) (inlArgVars a)) (toInlCNode nv nl k)
+  | .call f (bs := bs) args k =>
+      .call f nv (inlTupVars args)
+        (toInlCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
+  | .jnz c t e =>
+      let ct := toInlCNode nv nl t
+      let ce := toInlCNode nv nl e
+      .jnz (inlArgVars c) (isTrivInlCNode ct) (isTrivInlCNode ce) ct ce
+  | .jump j args => .jmp j (inlTupVars args)
+  | .ret vs | .exit _ vs => .term 1 (inlTupVars vs)
+  | .hlt => .term 1 []
+  | .group (sig := sig) bodies k =>
+      let ls := Tup.levels sig nl
+      let nl' := nl + sig.length
+      .grp nv nl (toInlCBlocks nv nl nl' (bodies ls)) (toInlCNode nv nl' (k ls))
+
+/-- Block-list companion of `toInlCNode`. -/
+def toInlCBlocks {rs : List Ty} (nv curLbl nl' : Nat) :
+    {sig : List (List Ty)} → Blocks (fun _ => Nat) (fun _ => Nat) rs sig → InlCBlocks
+  | _, .nil => .nil
+  | ts :: _, .cons b bs =>
+      .cons curLbl (toInlCNode (nv + ts.length) nl' (b (Tup.levels ts nv)))
+        (toInlCBlocks nv (curLbl + 1) nl' bs)
+end
+
+/-- Look up a `Nat`-keyed entry in an association list (`d` if absent). -/
+def inlLookupNatMap {α : Type} (d : α) : List (Nat × α) → Nat → α
+  | [], _ => d
+  | (k, v) :: rest, q => if k == q then v else inlLookupNatMap d rest q
+
+/-- Insert or overwrite a `Nat`-keyed entry in an association list. -/
+def inlSetNatMap {α : Type} : List (Nat × α) → Nat → α → List (Nat × α)
+  | [], k, v => [(k, v)]
+  | (k0, v0) :: rest, k, v =>
+      if k0 == k then (k, v) :: rest else (k0, v0) :: inlSetNatMap rest k v
+
+mutual
+/-- Single `O(N)` bottom-up sweep updating scoped label reachability and header liveness. -/
+def sweepInlCNode (lblReach lblLive : List (Nat × List Nat)) :
+    InlCNode → List Nat × List Nat × List (Nat × List Nat) × List (Nat × List Nat)
+  | .step _ nv uses k =>
+      let (rk, lk, lr, ll) := sweepInlCNode lblReach lblLive k
+      (rk, inlNatUnion (lk.filter (· < nv)) uses, lr, ll)
+  | .call _ nv uses k =>
+      let (rk, lk, lr, ll) := sweepInlCNode lblReach lblLive k
+      (rk, inlNatUnion (lk.filter (· < nv)) uses, lr, ll)
+  | .jnz uses _ _ t e =>
+      let (rt, lt, lr1, ll1) := sweepInlCNode lblReach lblLive t
+      let (re, le, lr2, ll2) := sweepInlCNode lr1 ll1 e
+      (inlNatUnion rt re, inlNatUnion uses (inlNatUnion lt le), lr2, ll2)
+  | .jmp j uses =>
+      let rj := inlNatAdd j (inlLookupNatMap [] lblReach j)
+      let lj := inlNatUnion uses (inlLookupNatMap [] lblLive j)
+      (rj, lj, lblReach, lblLive)
+  | .term _ uses => ([], uses, lblReach, lblLive)
+  | .grp nv nl blocks k =>
+      let nl' := nl + inlCBlocksLen blocks
+      let (rk, lk, lr0, ll0) := sweepInlCNode lblReach lblLive k
+      let (rBs, lBs, lr1, ll1) := sweepInlCBlocks nv nl' lr0 ll0 blocks
+      ((inlNatUnion rk rBs).filter (· < nl), inlNatUnion lk lBs, lr1, ll1)
+
+/-- Block-list companion of `sweepInlCNode`. -/
+def sweepInlCBlocks (nv nl' : Nat) (lr ll : List (Nat × List Nat)) :
+    InlCBlocks → List Nat × List Nat × List (Nat × List Nat) × List (Nat × List Nat)
+  | .nil => ([], [], lr, ll)
+  | .cons lbl b bs =>
+      let (rb, lb, lr1, ll1) := sweepInlCNode lr ll b
+      let rbScoped := rb.filter (· < nl')
+      let lbOuter := lb.filter (· < nv)
+      let lr2 := inlSetNatMap lr1 lbl rbScoped
+      let ll2 := inlSetNatMap ll1 lbl lbOuter
+      let (rRest, lRest, lr3, ll3) := sweepInlCBlocks nv nl' lr2 ll2 bs
+      (inlNatUnion rbScoped rRest, inlNatUnion lbOuter lRest, lr3, ll3)
+end
+
+/-- Aggregated static call-edge summary for `(caller, callee)` inside one caller function. -/
+structure InlCallEdge where
+  callee : Sym
+  count : Nat
+  maxDepth : Nat
+  maxLive : Nat
+  allTriv : Bool
+  deriving DecidableEq, Repr
+
+/-- Record one call-site observation `(f, d, lv, triv)` into an `InlCallEdge` list. -/
+def addInlCallEdge (f : Sym) (d lv : Nat) (triv : Bool) :
+    List InlCallEdge → List InlCallEdge
+  | [] => [⟨f, 1, d, lv, triv⟩]
+  | e :: rest =>
+      if e.callee == f then
+        ⟨f, e.count + 1, Nat.max e.maxDepth d, Nat.max e.maxLive lv,
+         e.allTriv && triv⟩ :: rest
+      else e :: addInlCallEdge f d lv triv rest
+
+/-- Merge two `InlCallEdge` summaries across sibling control-flow subtrees. -/
+def mergeInlCallEdges (a b : List InlCallEdge) : List InlCallEdge :=
+  b.foldl (fun acc x =>
+    match acc.find? (fun y => y.callee == x.callee) with
+    | none => acc ++ [x]
+    | some _ => acc.map fun y =>
+        if y.callee == x.callee then
+          ⟨y.callee, y.count + x.count, Nat.max y.maxDepth x.maxDepth,
+           Nat.max y.maxLive x.maxLive, y.allTriv && x.allTriv⟩
+        else y) a
+
+mutual
+/-- Collect effective post-simplification instruction count, peak live GPR pressure, total
+`.call` count, and per-callee `InlCallEdge` summaries in `O(N)`. -/
+def collectInlCNode (loopLbls : List Nat) (lblReach lblLive : List (Nat × List Nat))
+    (enclLoops : List Nat) (inTriv : Bool) :
+    InlCNode → List Nat × List Nat × Nat × Nat × Nat × List InlCallEdge
+  | .step cost nv uses k =>
+      let (rk, lk, szK, pkK, nCalls, csK) :=
+        collectInlCNode loopLbls lblReach lblLive enclLoops inTriv k
+      let lkPre := lk.filter (· < nv)
+      let lv0 := inlNatUnion lkPre uses
+      (rk, lv0, cost + szK, Nat.max pkK (Nat.max lv0.length lk.length), nCalls, csK)
+  | .call f nv uses k =>
+      let (rk, lk, szK, pkK, nCalls, csK) :=
+        collectInlCNode loopLbls lblReach lblLive enclLoops inTriv k
+      let lkPre := lk.filter (· < nv)
+      let lv0 := inlNatUnion lkPre uses
+      let activeLoops := enclLoops.filter (fun lp => rk.contains lp)
+      let cs' := addInlCallEdge f activeLoops.length lkPre.length inTriv csK
+      (rk, lv0, 2 + szK, Nat.max pkK (Nat.max lv0.length lk.length), nCalls + 1, cs')
+  | .jnz uses tTriv eTriv t e =>
+      let (rt, lt, szT, pkT, ncT, csT) :=
+        collectInlCNode loopLbls lblReach lblLive enclLoops (inTriv || eTriv) t
+      let (re, le, szE, pkE, ncE, csE) :=
+        collectInlCNode loopLbls lblReach lblLive enclLoops (inTriv || tTriv) e
+      let lv0 := inlNatUnion uses (inlNatUnion lt le)
+      (inlNatUnion rt re, lv0, 1 + szT + szE,
+       Nat.max (Nat.max pkT pkE) lv0.length, ncT + ncE, mergeInlCallEdges csT csE)
+  | .jmp j uses =>
+      let rj := inlNatAdd j (inlLookupNatMap [] lblReach j)
+      let lj := inlNatUnion uses (inlLookupNatMap [] lblLive j)
+      let jmpCost := if loopLbls.contains j then 1 else 0
+      (rj, lj, jmpCost, lj.length, 0, [])
+  | .term cost uses => ([], uses, cost, uses.length, 0, [])
+  | .grp nv nl blocks k =>
+      let (rk, lk, szK, pkK, ncK, csK) :=
+        collectInlCNode loopLbls lblReach lblLive enclLoops inTriv k
+      let (rBs, lBs, szBs, pkBs, ncBs, csBs) :=
+        collectInlCBlocks nv loopLbls lblReach lblLive enclLoops inTriv blocks
+      let lv0 := inlNatUnion lk lBs
+      ((inlNatUnion rk rBs).filter (· < nl), lv0, szK + szBs,
+       Nat.max (Nat.max pkK pkBs) lv0.length, ncK + ncBs, mergeInlCallEdges csBs csK)
+
+/-- Block-list companion of `collectInlCNode`. -/
+def collectInlCBlocks (nv : Nat) (loopLbls : List Nat)
+    (lblReach lblLive : List (Nat × List Nat)) (enclLoops : List Nat) (inTriv : Bool) :
+    InlCBlocks → List Nat × List Nat × Nat × Nat × Nat × List InlCallEdge
+  | .nil => ([], [], 0, 0, 0, [])
+  | .cons lbl b bs =>
+      let isLp := loopLbls.contains lbl
+      let encl' := if isLp then lbl :: enclLoops else enclLoops
+      let triv' := if isLp then false else inTriv
+      let (rb, lb, szB, pkB, ncB, csB) :=
+        collectInlCNode loopLbls lblReach lblLive encl' triv' b
+      let lbOuter := lb.filter (· < nv)
+      let (rRest, lRest, szRest, pkRest, ncRest, csRest) :=
+        collectInlCBlocks nv loopLbls lblReach lblLive enclLoops inTriv bs
+      (inlNatUnion rb rRest, inlNatUnion lbOuter lRest,
+       (if isLp then 1 else 0) + szB + szRest, Nat.max pkB pkRest, ncB + ncRest,
+       mergeInlCallEdges csB csRest)
+end
+
+/-- Structural cost-model summary of a function `Fn`. -/
+structure FnCostSummary where
+  name : Sym
+  effSize : Nat
+  numLoops : Nat
+  numCalls : Nat
+  peakLive : Nat
+  edges : List InlCallEdge
+  deriving DecidableEq, Repr
+
+/-- Compute `FnCostSummary` in `O(N)` (reify once + 3 linear dataflow sweeps + 1 collect). -/
+def Fn.costSummary (fn : Fn) : FnCostSummary :=
+  let cn := toInlCNode fn.as.length 0
+    (fn.body (fun _ => Nat) (fun _ => Nat) (Tup.levels fn.as 0))
+  let (_, _, lr1, ll1) := sweepInlCNode [] [] cn
+  let (_, _, lr2, ll2) := sweepInlCNode lr1 ll1 cn
+  let (_, _, lr3, ll3) := sweepInlCNode lr2 ll2 cn
+  let loopLbls := lr3.foldl (fun acc (lbl, r) => if r.contains lbl then lbl :: acc else acc) []
+  let (_, _, effSz, pk, nCalls, cs) := collectInlCNode loopLbls lr3 ll3 [] false cn
+  ⟨fn.name, effSz, loopLbls.length, nCalls, Nat.max pk fn.as.length, cs⟩
+
+/-- Post-simplification effective IR size of `fn` (zero-cost copies/casts & join wrappers). -/
+def Fn.effSize (fn : Fn) : Nat :=
+  fn.costSummary.effSize
+
+/-- Estimated peak simultaneously live GPR-class SSA values inside `fn`. -/
+def Fn.estPeakLive (fn : Fn) : Nat :=
+  fn.costSummary.peakLive
+
+/-- Parameters of the `W6-E` generic size, loop-nesting, single-caller, and register-pressure
+inline cost model (`0` per-symbol tables). -/
+structure InlineCostModel where
+  /-- Max effective size `Fn.effSize` eligible to enter the module candidate pool. -/
+  maxCandEffSize : Nat := 240
+  /-- Always-inline threshold (`effSize`) for loop-free leaves with `peakLive ≤ 7`. -/
+  tinyLeafMax : Nat := 40
+  /-- Always-inline threshold (`effSize`) for 1-loop fill/trim leaves (`peakLive ≤ 5`). -/
+  tinyFillLoopMax : Nat := 20
+  /-- Max non-leaf thin-wrapper `effSize` (`numCalls ≤ 2`, `numLoops = 0`, `maxLive ≤ 8`). -/
+  thinWrapperMax : Nat := 30
+  /-- Loop-free leaf `effSize` cap at cold sites (`d = 0`), single loops (`d = 1`), and deep
+  nested loops (`d ≥ 2`). -/
+  leafColdMax : Nat := 55
+  leafLoop1Max : Nat := 115
+  leafDeepMax : Nat := 140
+  /-- Single-caller (`k == sites`) loop-free leaf `effSize` caps (`d = 0` vs `d ≥ 1`). -/
+  singleCallerColdMax : Nat := 115
+  singleCallerLoopMax : Nat := 180
+  /-- Small 1-loop comparison/search leaf (`peakLive ≤ 8`) `effSize` cap in loops (`d ≥ 1`). -/
+  smallLoopLeafMax : Nat := 45
+  /-- Max combined `(callerLiveAcross + calleePeakLive)` GPR budget for loop-free leaves. -/
+  maxNoLoopCombinedLive : Nat := 34
+  /-- Max combined `(callerLiveAcross + calleePeakLive)` GPR budget for medium loop leaves. -/
+  maxLoopCombinedLive : Nat := 22
+  /-- Stricter combined GPR budget when `callee.effSize > 80` and `callee.numLoops ≥ 2`. -/
+  maxMultiLoopCombinedLive : Nat := 19
+  /-- Max net module-wide duplicated `effSize` `(sites - 1) * effSize` for loop-free leaves. -/
+  maxNoLoopNetDup : Nat := 1200
+  /-- Max net module-wide duplicated `effSize` for 1-loop comparison/search leaves. -/
+  maxLoopLeafNetDup : Nat := 480
+  /-- Max `callsInCaller * callee.numLoops` for multi-caller loop-containing callees. -/
+  maxCallerLoopDup : Nat := 4
+  /-- Default post-inline caller `effSize` cap (and elevated cap for tiny leaves). -/
+  maxCallerCap : Nat := 1250
+  tinyCallerCap : Nat := 2400
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Evaluate whether `callee` is profitable and register-pressure-safe to inline along `edge`
+into `caller` given module-wide static call count `sites`. -/
+def InlineCostModel.allowEdge (cm : InlineCostModel) (sites : Nat)
+    (caller : FnCostSummary) (edge : InlCallEdge) (callee : FnCostSummary) : Bool :=
+  let csz := callee.effSize
+  let clp := callee.numLoops
+  let isLeaf := callee.numCalls == 0
+  let d := edge.maxDepth
+  let k := edge.count
+  let fsz := caller.effSize
+  let netDup := (sites - 1) * csz
+  let singleCaller := sites > 0 && k == sites && k ≤ 3
+  let tinyLeaf :=
+    clp == 0 && isLeaf && csz ≤ cm.tinyLeafMax && callee.peakLive ≤ 7 &&
+    (d ≥ 1 || k * csz ≤ 360 || callee.peakLive ≤ 5)
+  let tinyFillLoop :=
+    clp == 1 && isLeaf && csz ≤ cm.tinyFillLoopMax && callee.peakLive ≤ 7 &&
+    k * csz ≤ 360 && k ≤ cm.maxCallerLoopDup
+  if tinyLeaf then true
+  else if tinyFillLoop then singleCaller || netDup ≤ 450
+  else if !isLeaf then
+    if callee.numCalls > 2 then false
+    else if clp == 0 && csz ≤ cm.thinWrapperMax && edge.maxLive ≤ 8 &&
+        (singleCaller || netDup ≤ 450) then true
+    else if clp == 0 && singleCaller && k == 1 && d == 0 && caller.numLoops == 0 &&
+        csz ≤ 65 && fsz + csz ≤ 180 then true
+    else if singleCaller && k == 1 && d ≥ 2 && edge.maxLive ≤ 10 &&
+        fsz ≤ 160 && csz ≤ 215 && fsz + csz ≤ 360 then true
+    else false
+  else if clp == 0 then
+    let pressureOk :=
+      (csz ≤ 45 && callee.peakLive ≤ 8) ||
+      edge.maxLive + callee.peakLive ≤ cm.maxNoLoopCombinedLive
+    let dupOk := singleCaller || netDup ≤ cm.maxNoLoopNetDup
+    if !pressureOk || !dupOk then false
+    else if singleCaller then
+      if d ≥ 1 then csz ≤ cm.singleCallerLoopMax && fsz + k * csz ≤ 950
+      else csz ≤ cm.singleCallerColdMax && fsz + k * csz ≤ 550
+    else if sites ≤ 3 && netDup ≤ 240 && edge.maxLive ≤ 14 then
+      csz ≤ 110 && fsz + k * csz ≤ 750
+    else if d ≥ 2 then csz ≤ cm.leafDeepMax
+    else if d == 1 then csz ≤ cm.leafLoop1Max
+    else csz ≤ cm.leafColdMax && caller.numCalls ≤ 12
+  else
+    if !singleCaller && k * clp > cm.maxCallerLoopDup then false
+    else if d == 0 && caller.numLoops == 0 && edge.allTriv && csz ≥ 25 then false
+    else if clp == 1 && csz ≤ cm.smallLoopLeafMax && callee.peakLive ≤ 8 then
+      if edge.maxLive + callee.peakLive > 30 then false
+      else if d == 0 then csz ≤ 28 && k ≤ 3 && (singleCaller || netDup ≤ 350)
+      else singleCaller || netDup ≤ cm.maxLoopLeafNetDup
+    else if clp == 1 && d ≥ 1 && callee.peakLive ≤ 11 && edge.maxLive ≤ 14 &&
+        edge.maxLive + callee.peakLive ≤ 25 then
+      if singleCaller then csz ≤ 140 && fsz + k * csz ≤ 750
+      else sites ≤ 2 && csz ≤ 170 && netDup ≤ 200 && fsz + k * csz ≤ 700
+    else if singleCaller && k == 1 && d ≥ 1 && clp ≤ 4 && csz ≤ 140 &&
+        callee.peakLive ≤ 15 && edge.maxLive ≤ 22 && fsz + csz ≤ 520 then true
+    else
+      let gprCap :=
+        if csz > 80 && clp ≥ 2 then cm.maxMultiLoopCombinedLive else cm.maxLoopCombinedLive
+      if callee.peakLive > 14 || edge.maxLive + callee.peakLive > gprCap then false
+      else if d == 0 then
+        singleCaller && k == 1 && clp ≤ 2 && csz ≤ 65 && fsz + csz ≤ 200
+      else if singleCaller && k == 1 then
+        csz ≤ 160 && clp ≤ 4 && fsz + csz ≤ 520
+      else if d ≥ 1 && sites ≤ 2 && k == 1 && clp ≤ 4 && csz ≤ 140 &&
+          callee.peakLive ≤ 10 && fsz + csz ≤ 900 then true
+      else
+        clp ≤ 2 && csz ≤ 80 && (singleCaller || netDup ≤ 360) && fsz ≤ 480
+
+/-- Insert a `FnCostSummary` ascending by `effSize`. -/
+def insertSummaryByEff (p : FnCostSummary) : List FnCostSummary → List FnCostSummary
+  | [] => [p]
+  | q :: qs => if p.effSize ≤ q.effSize then p :: q :: qs else q :: insertSummaryByEff p qs
+
+/-- Sort `FnCostSummary` entries ascending by `effSize`. -/
+def sortSummariesByEff : List FnCostSummary → List FnCostSummary
+  | [] => []
+  | p :: ps => insertSummaryByEff p (sortSummariesByEff ps)
+
+/-- Select eligible callee names for `fn` under `cm : InlineCostModel` and `siteCounts`. -/
+def selectCandsGenericNames (cm : InlineCostModel) (keepOutOfLine : List String)
+    (siteCounts : List (Sym × Nat)) (cands : List Fn) (fn : Fn) : List Sym :=
+  let caller := fn.costSummary
+  let baseCap :=
+    if caller.effSize + 180 > cm.maxCallerCap then caller.effSize + 180 else cm.maxCallerCap
+  let elig := caller.edges.filterMap fun edge =>
+    if keepOutOfLine.contains edge.callee then none
+    else
+      match cands.find? (fun c => c.name == edge.callee) with
+      | none => none
+      | some cFn =>
+          let cal := cFn.costSummary
+          let sites := lookupCallSite siteCounts cal.name
+          if cm.allowEdge sites caller edge cal then some cal else none
+  let sorted := sortSummariesByEff elig
+  let (_, chosen) := sorted.foldl (fun (curSz, acc) cal =>
+    let k := match caller.edges.find? (fun e => e.callee == cal.name) with
+      | some e => e.count | none => 1
+    let tiny :=
+      (cal.numLoops == 0 && cal.numCalls == 0 && cal.effSize ≤ cm.tinyLeafMax) ||
+      (cal.numLoops == 1 && cal.numCalls == 0 && cal.effSize ≤ cm.tinyFillLoopMax)
+    let cap := if tiny then Nat.max baseCap cm.tinyCallerCap else baseCap
+    let nextSz := curSz + k * cal.effSize
+    if nextSz ≤ cap then (nextSz, acc ++ [cal.name])
+    else (curSz, acc)
+  ) (caller.effSize, [])
+  chosen
+
 /-- Policy controlling per-callee size budgets, leaf/single-site elevation, structural caps,
 caller caps, and optional explicit out-of-line exclusions. -/
 structure InlinePolicy where
@@ -366,10 +778,18 @@ structure InlinePolicy where
   coldLoopGuardMax : Nat := 0
   /-- Optional caller-supplied callee symbols that stay out-of-line. -/
   keepOutOfLine : List String := []
+  /-- Optional `W6-E` size, loop-depth, single-caller, and GPR-pressure cost model. -/
+  costModel? : Option InlineCostModel := none
 
 /-- Constant-budget policy matching the legacy `maxSize : Nat` threshold. -/
 def InlinePolicy.const (maxSize : Nat := 40) : InlinePolicy :=
   { budget := fun _ => maxSize }
+
+/-- Generic `W6-E` multi-C0 inline policy backed by `InlineCostModel` (`0` per-symbol tables). -/
+def InlinePolicy.generic (cm : InlineCostModel := {}) : InlinePolicy :=
+  { singleSiteMax := cm.maxCandEffSize
+    maxCallerSize := cm.maxCallerCap
+    costModel? := some cm }
 
 /-- Tuned general `b5` inline policy: combines loop-free leaf/hot-helper elevation with
 multi-call loop duplication and cold single-sided slow-path guard caps under a `660`-node
@@ -421,11 +841,17 @@ def InlinePolicy.structuralOk (policy : InlinePolicy) (sites loopSites sz : Nat)
 and passes `checkCallsOk`. -/
 def inlineCandidateOkPolicy (policy : InlinePolicy) (sites loopSites : Nat)
     (allowed : List SigEntry) (exits : List Sym) (fn : Fn) : Bool :=
-  let sz := fn.size
-  !policy.keepOutOfLine.contains fn.name &&
-  policy.structuralOk sites loopSites sz fn &&
-  Nat.ble sz (policy.effectiveBudget sites fn.isLeaf fn.name) &&
-  fn.checkCallsOk allowed exits
+  match policy.costModel? with
+  | some cm =>
+      !policy.keepOutOfLine.contains fn.name &&
+      Nat.ble fn.effSize cm.maxCandEffSize &&
+      fn.checkCallsOk allowed exits
+  | none =>
+      let sz := fn.size
+      !policy.keepOutOfLine.contains fn.name &&
+      policy.structuralOk sites loopSites sz fn &&
+      Nat.ble sz (policy.effectiveBudget sites fn.isLeaf fn.name) &&
+      fn.checkCallsOk allowed exits
 
 /-- Keep only candidates actually called in `callerCalls`, caching each candidate's `Fn.size`
 once and gating `> budget` candidates by `allowElevated`. -/
@@ -497,55 +923,81 @@ def blocksTrivGuardCalls {rs : List Ty} (nl : Nat) (inTriv : Bool) :
         blocksTrivGuardCalls nl inTriv bs
 end
 
-/-- Filter `cands` for caller `fn` according to `policy.maxCallerSize` and
-`policy.maxCallerCalls` in linear `O(N)` pass over `cands` (`Fn.size` computed once per called
-candidate). -/
-def selectCandsForCaller (policy : InlinePolicy) (cands : List Fn) (fn : Fn) : List Fn :=
-  if policy.maxCallerSize == 0 && policy.maxCallerCalls == 0 then cands
+/-- Compute `(effAllow, effBudget, initCallerSz, maxCallerSz)` for caller `fn`, supporting both
+legacy `InlinePolicy` gates and `policy.costModel?` (`InlineCostModel`). -/
+def callerEffectiveGates (policy : InlinePolicy) (siteCounts : List (Sym × Nat))
+    (callerCalls : List (Sym × Nat)) (cands : List Fn) (fn : Fn) :
+    Bool × (Sym → Nat) × Nat × Nat :=
+  match policy.costModel? with
+  | some cm =>
+      let chosen := selectCandsGenericNames cm policy.keepOutOfLine siteCounts cands fn
+      let b : Sym → Nat := fun s =>
+        if chosen.contains s then
+          match cands.find? (fun c => c.name == s) with
+          | some c => c.size
+          | none => 0
+        else 0
+      let totRaw := cands.foldl
+        (fun acc c =>
+          if chosen.contains c.name then acc + lookupCallSite callerCalls c.name * c.size
+          else acc)
+        1
+      (false, b, 0, totRaw)
+  | none =>
+      let callerNCalls := callerCalls.foldl (fun a p => a + p.2) 0
+      let allowElevated := policy.maxCallerCalls == 0 || callerNCalls ≤ policy.maxCallerCalls
+      let useGates :=
+        policy.maxCallerLoopDup > 0 || policy.coldLoopGuardMax > 0 ||
+          policy.exemptNoLoopMax > 0
+      let effAllow := if useGates then false else allowElevated
+      let effBudget : Sym → Nat :=
+        if !useGates then policy.budget
+        else
+          let callerLoops := fn.numLoops
+          let trivCalls :=
+            if policy.coldLoopGuardMax > 0 && callerLoops == 0 then
+              exprTrivGuardCalls 0 false
+                (fn.body (fun _ => Unit) (fun _ => Nat) (Tup.units fn.as))
+            else []
+          fun s =>
+            match cands.find? (fun c => c.name == s) with
+            | none => policy.budget s
+            | some c =>
+              let k := lookupCallSite callerCalls s
+              let csz := c.size
+              let clp := c.numLoops
+              let lpDupFail :=
+                policy.maxCallerLoopDup > 0 && clp > 0 &&
+                  k * clp > policy.maxCallerLoopDup
+              let coldGuardFail :=
+                policy.coldLoopGuardMax > 0 && callerLoops == 0 && clp > 0 &&
+                  csz ≥ policy.coldLoopGuardMin && csz ≤ policy.coldLoopGuardMax &&
+                  trivCalls.any (fun p => p.1 == s) &&
+                  trivCalls.all (fun p => p.1 != s || p.2)
+              if lpDupFail || coldGuardFail then 0
+              else if allowElevated || (policy.exemptNoLoopMax > 0 && clp == 0 &&
+                  csz ≤ policy.exemptNoLoopMax) then
+                Nat.max (policy.budget s) csz
+              else policy.budget s
+      (effAllow, effBudget, fn.size, policy.maxCallerSize)
+
+/-- Filter `cands` for caller `fn` using `policy` and module-wide `siteCounts`. -/
+def selectCandsForCallerWithSites (policy : InlinePolicy) (siteCounts : List (Sym × Nat))
+    (cands : List Fn) (fn : Fn) : List Fn :=
+  if policy.maxCallerSize == 0 && policy.maxCallerCalls == 0 && policy.costModel?.isNone then
+    cands
   else
     let callerCalls :=
       exprCallSites [] (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as))
-    let callerNCalls := callerCalls.foldl (fun a p => a + p.2) 0
-    let allowElevated := policy.maxCallerCalls == 0 || callerNCalls ≤ policy.maxCallerCalls
-    let useGates :=
-      policy.maxCallerLoopDup > 0 || policy.coldLoopGuardMax > 0 ||
-        policy.exemptNoLoopMax > 0
-    let effAllow := if useGates then false else allowElevated
-    let effBudget : Sym → Nat :=
-      if !useGates then policy.budget
-      else
-        let callerLoops := fn.numLoops
-        let trivCalls :=
-          if policy.coldLoopGuardMax > 0 && callerLoops == 0 then
-            exprTrivGuardCalls 0 false
-              (fn.body (fun _ => Unit) (fun _ => Nat) (Tup.units fn.as))
-          else []
-        fun s =>
-          match cands.find? (fun c => c.name == s) with
-          | none => policy.budget s
-          | some c =>
-            let k := lookupCallSite callerCalls s
-            let csz := c.size
-            let clp := c.numLoops
-            let lpDupFail :=
-              policy.maxCallerLoopDup > 0 && clp > 0 &&
-                k * clp > policy.maxCallerLoopDup
-            let coldGuardFail :=
-              policy.coldLoopGuardMax > 0 && callerLoops == 0 && clp > 0 &&
-                csz ≥ policy.coldLoopGuardMin && csz ≤ policy.coldLoopGuardMax &&
-                trivCalls.any (fun p => p.1 == s) &&
-                trivCalls.all (fun p => p.1 != s || p.2)
-            if lpDupFail || coldGuardFail then 0
-            else if allowElevated || (policy.exemptNoLoopMax > 0 && clp == 0 &&
-                csz ≤ policy.exemptNoLoopMax) then
-              Nat.max (policy.budget s) csz
-            else policy.budget s
-    let rel := filterRelevantCands callerCalls effAllow effBudget cands
-    if policy.maxCallerSize == 0 then rel.map Prod.fst
-    else
-      let fsz := fn.size
-      if fsz > policy.maxCallerSize then []
-      else selectCandsAux callerCalls policy.maxCallerSize fsz (sortPairsBySize rel)
+    let g := callerEffectiveGates policy siteCounts callerCalls cands fn
+    let rel := filterRelevantCands callerCalls g.1 g.2.1 cands
+    if g.2.2.2 == 0 then rel.map Prod.fst
+    else if g.2.2.1 > g.2.2.2 then []
+    else selectCandsAux callerCalls g.2.2.2 g.2.2.1 (sortPairsBySize rel)
+
+/-- Filter `cands` for caller `fn` according to `policy` (without module-wide `siteCounts`). -/
+def selectCandsForCaller (policy : InlinePolicy) (cands : List Fn) (fn : Fn) : List Fn :=
+  selectCandsForCallerWithSites policy [] cands fn
 
 /-- Incrementally inline prior eligible callees across a callee-first function list under
 `policy` and precomputed `(siteCounts, loopCounts)`, preserving function order and sigs. -/
@@ -554,7 +1006,7 @@ def inlineFnsPolicy (policy : InlinePolicy) (siteCounts loopCounts : List (Sym �
     List SigEntry → List Fn → List Fn → List Fn
   | _, _, [] => []
   | seenSigs, cands, fn :: rest =>
-      let candsFn := selectCandsForCaller policy cands fn
+      let candsFn := selectCandsForCallerWithSites policy siteCounts cands fn
       let fn' := fn.inline candsFn
       let allowed := seenSigs ++ extSigs
       let sites := lookupCallSite siteCounts fn'.name

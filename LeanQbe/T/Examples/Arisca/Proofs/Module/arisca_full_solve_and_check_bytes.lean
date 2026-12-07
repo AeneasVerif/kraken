@@ -17,7 +17,8 @@ import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.Arith
@@ -49,7 +50,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Arisca.Proofs.Module
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.C0Step LeanQbe.T.C0HeadStep
+open LeanQbe.T LeanQbe.T.C0Step
 open LeanQbe.T.ProofKit LeanQbe.T.ProofUtil LeanQbe.T.Wasm
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Spec
@@ -142,22 +143,22 @@ public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
   have hm0 : WasmMemInv true vmCtx memBase memLen memCap Rhost m := hm
   have hQ0 : ∀ m', WasmMemInv true vmCtx memBase memLen memCap Rhost m' → Q (0#64, ()) m' :=
     fun m' hm' => hQ 0#64 m' (fun h => absurd h (by decide)) ⟨memLen, Nat.le_refl _, hm'⟩
-  c0_hstraight
-  c0_hsplit
-  · c0_hstraight; exact hQ0 m hm0
-  · clear hc; c0_hstraight
-    c0_hsplit
-    · c0_hstraight; exact hQ0 m hm0
-    · clear hc; c0_hstraight
-      c0_hsplit
-      · c0_hstraight; exact hQ0 m hm0
+  ar_hstraight
+  ar_hsplit
+  · ar_hstraight; exact hQ0 m hm0
+  · clear hc; ar_hstraight
+    ar_hsplit
+    · ar_hstraight; exact hQ0 m hm0
+    · clear hc; ar_hstraight
+      ar_hsplit
+      · ar_hstraight; exact hQ0 m hm0
       · have hw_pos : 0 < workPtr.toNat :=
           Nat.pos_of_ne_zero fun h0 => hc (BitVec.eq_of_toNat_eq (by simp [h0]))
-        clear hc; c0_hstraight
-        refine head_wp_jnz rfl (fun _ => by c0_hstraight; exact hQ0 m hm0) (fun hc => ?_)
+        clear hc; ar_hstraight
+        refine FC.Head.head_wp_jnz rfl (fun _ => by ar_hstraight; exact hQ0 m hm0) (fun hc => ?_)
         have hw_fit : workPtr.toNat + workLen.toNat < 2 ^ 64 :=
           bv64_ult_sub_max_toNat workPtr workLen hc
-        clear hc; c0_hstraight
+        clear hc; ar_hstraight
         let padNat := (8 - workPtr.toNat % 8) % 8
         have hpad_lt8 : padNat < 8 := Nat.mod_lt _ (by decide)
         have hpad_eq :
@@ -168,7 +169,7 @@ public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
               BitVec.ofNat 64 padNat :=
           BitVec.eq_of_toNat_eq
             (by rw [hpad_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
-        refine head_wp_jnz rfl (fun _ => by c0_hstraight; exact hQ0 m hm0) (fun hc => ?_)
+        refine FC.Head.head_wp_jnz rfl (fun _ => by ar_hstraight; exact hQ0 m hm0) (fun hc => ?_)
         have hlen_ge : padNat + 776 ≤ workLen.toNat := by
           have h776 :
               (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64)) +
@@ -187,14 +188,14 @@ public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
           have hm0_2 := hm0.2
           dsimp only [Rhost, Rvm] at hm0_2 ⊢
           framecalc using hm0_2 [-FC.region_open]
-        c0_hstraight
-        c0_hsplit
-        · c0_hstraight; exact hQ0 m hm0
-        · clear hc; c0_hstraight
-          c0_hsplit
-          · c0_hstraight; exact hQ0 m hm0
-          · clear hc; c0_hstraight
-            refine head_wp_jnz rfl (fun _ => by c0_hstraight; exact hQ0 m hm0) (fun _ => ?_)
+        ar_hstraight
+        ar_hsplit
+        · ar_hstraight; exact hQ0 m hm0
+        · clear hc; ar_hstraight
+          ar_hsplit
+          · ar_hstraight; exact hQ0 m hm0
+          · clear hc; ar_hstraight
+            refine FC.Head.head_wp_jnz rfl (fun _ => by ar_hstraight; exact hQ0 m hm0) (fun _ => ?_)
             let workBase := workPtr + BitVec.ofNat 64 padNat
             let avail := workLen.toNat - padNat
             have hav_bv : workLen - BitVec.ofNat 64 padNat = BitVec.ofNat 64 avail := by
@@ -217,10 +218,10 @@ public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
               rw [hwork_sp] at hm0_2
               dsimp only [padR, Rvm]
               framecalc using hm0_2 [-FC.region_open]
-            c0_hstraight
+            ar_hstraight
             rw [hpad_bv, hav_bv]
             refine zero_arctx_loop hm_sp2 fun mL hmL_ctx => ?_
-            c0_hstraight
+            ar_hstraight
             let s0 : ArCtxState :=
               { zeroArCtxState with w := workBase, wlen := BitVec.ofNat 64 avail, top := 776#64 }
             have hwb_toNat : workBase.toNat = workPtr.toNat + padNat := by
@@ -243,25 +244,18 @@ public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
                 hs1top, hs1tle, hm1⟩
             · rw [show s0.w = workBase from rfl,
                 show s0.wlen = BitVec.ofNat 64 avail from rfl, hav64] at hm1
-              c0_hstraight
-              refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-              c0_hstraight
+              ar_hstraight
+              refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+              ar_hstraight
               refine hQ 0#64 m1 (fun h => absurd h (by decide)) ⟨memLen, Nat.le_refl _, hm0.1, ?_⟩
               dsimp only [Rhost, padR, Rvm] at hm1 ⊢; rw [hwork_sp]
               framecalc using hm1 [→ arCtxMem_to_region, -FC.region_open]
             · rw [show s0.w = workBase from rfl] at hs1w hs1aig hs1ol
               rw [show s0.wlen = BitVec.ofNat 64 avail from rfl] at hs1wl
               rw [hs1w] at hm1; rw [hs1wl, hav64] at hs1tle hm1
-              c0_hstraight
-              refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-              c0_hstraight
-              have hm1_top : (arCtxMem workBase s1 ⋆
-                  (array64 s1.aig aigArr ⋆ array (t := i32) s1.olit olit ⋆
-                    region (workBase + s1.top) (avail - s1.top.toNat) ⋆
-                    bytes aigPtr aigBytes ⋆ padR)) m1 := by
-                framecalc using hm1 [-FC.region_open]
-              refine wp_load_of (load_top hm1_top) ?_
-              c0_hstraight
+              ar_hstraight
+              refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+              ar_hstraight
               have hs1top' : s1.top.toNat = 776 + 8 * aigArr.length + 4 * olit.length := by
                 rw [hs1top, hAigRep.aig_len, hAigRep.olit_len]
               have hs1ol' : s1.olit = workBase + BitVec.ofNat 64 (776 + 8 * aigArr.length) := by
@@ -281,14 +275,14 @@ public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
                     hs1aig hs1ol' (by framecalc using hm' [-FC.region_open])
                   dsimp only [Rhost, padR, Rvm] at hcol ⊢; rw [hwork_sp]
                   framecalc using hcol [→ arCtxMem_to_region, -FC.region_open]⟩
-              refine head_wp_jnz rfl (fun _ => ?_) (fun hc => ?_)
-              · c0_hstraight; exact hQ0 m1 (collapse_pre hm1)
+              refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun hc => ?_)
+              · ar_hstraight; exact hQ0 m1 (collapse_pre hm1)
               · have hd_le : align8 s1.top.toNat ≤ avail := by
                   simp only [Arg.val, BitVec.ult, decide_eq_false_iff_not, hav64, hd_eq] at hc
                   omega
                 clear hc
-                refine head_wp_jnz rfl (fun _ => ?_) (fun hc => ?_)
-                · c0_hstraight; exact hQ0 m1 (collapse_pre hm1)
+                refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun hc => ?_)
+                · ar_hstraight; exact hQ0 m1 (collapse_pre hm1)
                 · have hd32_le : align8 s1.top.toNat + 32 ≤ avail := by
                     dsimp only [Arg.val, lift2, liftCmp] at hc
                     simp only [CmpOp.evalBits, BitVec.ult, decide_eq_false_iff_not] at hc
@@ -338,19 +332,8 @@ public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
                   have hm1_d : (arCtxMem workBase s1 ⋆
                       (arAigDescMem descPtr a0 o0 m0 i0 a1 o1 ⋆ Rbuf)) m1 :=
                     sep_swap12 hm1_desc
-                  clear hm1 hm1_top hm1_sp hm1_desc
-                  rw [hdOff_bv]; c0_hstraight
-                  have hm_s0 := sep_swap12 hm1_d; clear hm1_d; c0_hstraight
-                  refine wp_load_of (load_olit (sep_swap12 ‹(arAigDescMem _ _ _ _ _ _ _ ⋆ _) _›))
-                    ?_ ; c0_hstraight
-                  refine wp_load_of (load_M (sep_swap12 ‹(arAigDescMem _ _ _ _ _ _ _ ⋆ _) _›))
-                    ?_ ; c0_hstraight
-                  refine wp_load_of (load_I (sep_swap12 ‹(arAigDescMem _ _ _ _ _ _ _ ⋆ _) _›))
-                    ?_ ; c0_hstraight
-                  refine wp_load_of (load_A (sep_swap12 ‹(arAigDescMem _ _ _ _ _ _ _ ⋆ _) _›))
-                    ?_ ; c0_hstraight
-                  refine wp_load_of (load_O (sep_swap12 ‹(arAigDescMem _ _ _ _ _ _ _ ⋆ _) _›))
-                    ?_ ; c0_hstraight
+                  clear hm1 hm1_sp hm1_desc
+                  rw [hdOff_bv]; ar_hstraight
                   have hsub32 : BitVec.ofNat 64 avail - (BitVec.ofNat 64 dOff + (32 : BitVec 64)) =
                       BitVec.ofNat 64 (avail - (dOff + 32)) := by
                     apply BitVec.eq_of_toNat_eq

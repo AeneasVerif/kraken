@@ -15,8 +15,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.XorExtHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 public import LeanQbe.T.Examples.Kissat.Proofs.Arena.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
@@ -43,6 +45,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Arena
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
@@ -166,8 +169,8 @@ public theorem eg_bv64_add1_lt {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
 public theorem eg_bv64_add_zext32 {p : BitVec 64} {a k : BitVec 32}
     (hp : p.toNat + k.toNat + a.toNat < 2 ^ 64) :
     (p + k.setWidth 64 + a.setWidth 64).toNat = p.toNat + k.toNat + a.toNat := by
-  rw [BitVec.toNat_add, BitVec.toNat_add, Dense.bv32_setWidth64_toNat,
-    Dense.bv32_setWidth64_toNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.toNat_add, BitVec.toNat_add, Common.bv32_setWidth64_toNat,
+    Common.bv32_setWidth64_toNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
 
 public theorem eg_list_getElem_congr {α : Type _} {l : List α} {i j : Nat}
     (hij : i = j) (hi : i < l.length) (hj : j < l.length) : l[i]'hi = l[j]'hj := by
@@ -666,7 +669,7 @@ public theorem eg_arena_next_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hnp_bd := arenaNextOff_bounds (ar := vs.arena) (alen := h.arena_len.toNat)
     (cref := p.toNat) hp_wf.1
   have hnp_n : np.toNat = arenaNextOff vs.arena h.arena_len.toNat p.toNat := by
-    dsimp only [np]; rw [hp_tr, Dense.bv32_setWidth64_toNat, bv32_ofNat_toNat (by omega)]
+    dsimp only [np]; rw [hp_tr, Common.bv32_setWidth64_toNat, bv32_ofNat_toNat (by omega)]
   refine ⟨hp_tr, by rw [hnp_n]; exact hnp_bd.2, ?_, ?_⟩
   · rw [hnp_n]; exact cg_arenaClauseRefs_next_or_end inv.arena_inv hp_ref
   · rw [hnp_n]; have := hp_wf.2.1; have := hp_wf.2.2.1; omega
@@ -676,7 +679,7 @@ public theorem eg_arena_np_toNat {ar : List (BitVec 32)} {alen : Nat} {p : BitVe
     (hptr : (p.setWidth 32).toNat = p.toNat) :
     ((BitVec.ofNat 32 (arenaNextOff ar alen (p.setWidth 32).toNat)).setWidth 64).toNat =
       arenaNextOff ar alen (p.setWidth 32).toNat := by
-  rw [Dense.bv32_setWidth64_toNat, hptr]
+  rw [Common.bv32_setWidth64_toNat, hptr]
   have hbd := arenaNextOff_bounds (ar := ar) (alen := alen) (cref := p.toNat) hp_wf
   exact bv32_ofNat_toNat (by omega)
 
@@ -712,9 +715,9 @@ public theorem eg_arena_lit_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hcv_le := inv.bounds.cur_vars_le
   have hvals_l : vs.values.length = 2 * h.max_vars.toNat := inv.arr_lens .values (by decide)
   have hlk_v : (lk.setWidth 64).toNat < vs.values.length := by
-    rw [Dense.bv32_setWidth64_toNat]; omega
+    rw [Common.bv32_setWidth64_toNat]; omega
   refine ⟨hlk_eq, hlk_lt, hlk_v, ?_⟩
-  rw [Dense.bv32_setWidth64_toNat]; exact inv.vals_sound.domain lk.toNat hlk_lt
+  rw [Common.bv32_setWidth64_toNat]; exact inv.vals_sound.domain lk.toNat hlk_lt
 
 public theorem eg_collect_append_ok {ar : List (BitVec 32)} {vals : List (BitVec 8)}
     {cv p_n k_n usz_n : Nat} {ws2 : List (BitVec 32)} {idxs : List Nat} {lk : BitVec 32}
@@ -800,7 +803,7 @@ public theorem eg_collect_false_ok {ar : List (BitVec 32)} {vals : List (BitVec 
   · rw [hqk]; right
     have hk_ar : ar[p_n + 3 + k_n]?.getD 0#32 = lk := by
       rw [List.getElem?_eq_getElem hbd_k, Option.getD_some, hlk_eq]
-    rw [hk_ar, ← Dense.bv32_setWidth64_toNat lk]
+    rw [hk_ar, ← Common.bv32_setWidth64_toNat lk]
     exact bv8_dom_neg_of_not_pos_ne0 hdom hnsgt hne0
   · exact hcov_k q (by omega)
 

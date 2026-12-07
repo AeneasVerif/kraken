@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.MonProg
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.GrindCheckers.CommRing.Elab
 
 /-!
 # `GrindCheckers.CommRing.Bv64Prog`: Profile A (`BitVec 64` Native `u64`, Zero BigNum) C0 Checker

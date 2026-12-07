@@ -190,4 +190,11 @@ example := @bvFi_eq_native_zero_work
 #print axioms LeanQbe.T.Examples.FastInterp.bv_solve_bytes_zero_work_det_of_cert
 #print axioms LeanQbe.T.Examples.FastInterp.bvFi_eq_native_zero_work
 
+#print axioms LeanQbe.T.Examples.FastInterp.wrap5Fuel_orRun_moduleOk
+#print axioms LeanQbe.T.Examples.FastInterp.wrap5Fuel_inner_orRun_framed
+#print axioms LeanQbe.T.Examples.FastInterp.wrap5Fuel_detOutcome_eq_inner
+#print axioms LeanQbe.T.Examples.FastInterp.wrap5Fuel_runFastInterpWith_inner_bytes
+#print axioms LeanQbe.T.Examples.FastInterp.det_zero_work_eventually_of_fnSpec
+#print axioms LeanQbe.T.Examples.FastInterp.wrap5Fuel_native_eventually_of_fnSpec
+
 end LeanQbeTest.T.FastInterpDetBridgeTest

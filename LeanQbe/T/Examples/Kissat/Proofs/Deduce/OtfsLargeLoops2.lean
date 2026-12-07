@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsLargeLoops1
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Watch & Header Loops for `kissat_large_on_the_fly_strengthen`
@@ -22,6 +23,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Deduce LeanQbe.T.Examples.Kissat.Src.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv32_setWidth64_toNat
 local macro "fs" ppSpace "{" t:tacticSeq "}" : tactic =>
   `(tactic| sym => (fsteps_nogrp; ftactic => $t))
 local macro "fsa" ppSpace "{" t:tacticSeq "}" : tactic =>

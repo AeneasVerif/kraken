@@ -89,6 +89,10 @@ theorem OpCode.isLicmPure_spec : {as rs : List Ty} → (c : OpCode as rs) →
   | _, _, .subb _, _, (_, _, _, ()) => ⟨_, fun _ => Iff.rfl⟩
   | _, _, .umulw _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
   | _, _, .smulw _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
+  | _, _, .udiv0 _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
+  | _, _, .sdiv0 _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
+  | _, _, .urem0 _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
+  | _, _, .srem0 _, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
   | _, _, .bitcast _ _ _, _, (_, ()) => ⟨_, fun _ => Iff.rfl⟩
   | _, _, .shufd t imm, h, (a, ()) => by
     have h' : (!t.hasFloat && t.size != 0 && t.size % 128 == 0) = true := h
@@ -112,8 +116,7 @@ theorem OpCode.isLicmPure_spec : {as rs : List Ty} → (c : OpCode as rs) →
   | _, _, .sha256msg1, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
   | _, _, .sha256msg2, _, (_, _, ()) => ⟨_, fun _ => Iff.rfl⟩
   | _, _, .udiv _, h, _ | _, _, .sdiv _, h, _ | _, _, .urem _, h, _ | _, _, .srem _, h, _
-  | _, _, .udiv0 _, h, _ | _, _, .sdiv0 _, h, _
-  | _, _, .urem0 _, h, _ | _, _, .srem0 _, h, _ | _, _, .mkpair _ _, h, _
+  | _, _, .mkpair _ _, h, _
   | _, _, .unpair _ _, h, _ | _, _, .fadd _, h, _ | _, _, .fsub _, h, _
   | _, _, .fmul _, h, _ | _, _, .fdiv _, h, _ | _, _, .ffma _, h, _ | _, _, .fsqrt _, h, _
   | _, _, .fneg _, h, _ | _, _, .fabs _, h, _ | _, _, .fcmp _ _ _ _, h, _

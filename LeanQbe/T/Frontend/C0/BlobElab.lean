@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Logic.Bytes
-public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Arith
 public meta import Lean.Elab.Command

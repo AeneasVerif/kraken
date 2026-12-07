@@ -52,6 +52,22 @@ def isLdr : Directive → Bool
   | .instr ⟨_, .LDR _ (.addr _)⟩ => true
   | _ => false
 
+def isSubSp : Directive → Bool
+  | .instr ⟨.W64, .SUB_e (.low .SP .W64) (.low .SP .W64) _⟩ => true
+  | _ => false
+
+def isAddSp : Directive → Bool
+  | .instr ⟨.W64, .ADD_e (.low .SP .W64) (.low .SP .W64) _⟩ => true
+  | _ => false
+
+def isStpPre : Directive → Bool
+  | .instr ⟨_, .STP _ _ ⟨.low .SP .W64, .imm ⟨_, some .Pre⟩⟩⟩ => true
+  | _ => false
+
+def isLdpPost : Directive → Bool
+  | .instr ⟨_, .LDP _ _ ⟨.low .SP .W64, .imm ⟨_, some .Post⟩⟩⟩ => true
+  | _ => false
+
 #guard countDirs isStp (armSaveRegs 0 [.reg .X19, .reg .X20, .reg .X21, .reg .X22]) == 2
 #guard countDirs isStr (armSaveRegs 0 [.reg .X19, .reg .X20, .reg .X21, .reg .X22]) == 0
 #guard countDirs isLdp (armRestoreRegs 0 [.reg .X19, .reg .X20, .reg .X21, .reg .X22]) == 2
@@ -115,25 +131,76 @@ meta def leafFn : Fn :=
 meta def hintWithSlots (ns : Nat) (sv : List Reg) : armTarget.toIsa.Hints :=
   { Fn.computeHints armTarget.toIsa armLegalTarget leafFn with nslots := ns, saved := sv }
 
+meta def hCs1 : armTarget.toIsa.Hints :=
+  hintWithSlots 0 [.reg .X19]
+
 meta def hCs3 : armTarget.toIsa.Hints :=
   hintWithSlots 0 [.reg .X19, .reg .X20, .reg .X21]
 
 meta def hCs4 : armTarget.toIsa.Hints :=
   hintWithSlots 0 [.reg .X19, .reg .X20, .reg .X21, .reg .X22]
 
+meta def hSlot1Even : armTarget.toIsa.Hints :=
+  hintWithSlots 1 [.reg .X19, .reg .X20]
+
+meta def hSlot2Odd : armTarget.toIsa.Hints :=
+  hintWithSlots 2 [.reg .X19, .reg .X20, .reg .X21]
+
 meta def hAt504 : armTarget.toIsa.Hints := hintWithSlots 63 [.reg .X19, .reg .X20]
 meta def hAt512 : armTarget.toIsa.Hints := hintWithSlots 64 [.reg .X19, .reg .X20]
 
+-- 0-slot odd (`[x19]`) fuses into `stp x19, x30, [sp, #-16]!` / `ldp x19, x30, [sp], #16`.
+#guard chk [leafFn] [hCs1]
+#guard countDirs isStp (codeOf [leafFn] [hCs1]) == 1
+#guard countDirs isLdp (codeOf [leafFn] [hCs1]) == 1
+#guard countDirs isStpPre (codeOf [leafFn] [hCs1]) == 1
+#guard countDirs isLdpPost (codeOf [leafFn] [hCs1]) == 1
+#guard countDirs isStr (codeOf [leafFn] [hCs1]) == 0
+#guard countDirs isLdr (codeOf [leafFn] [hCs1]) == 0
+#guard countDirs isSubSp (codeOf [leafFn] [hCs1]) == 0
+#guard countDirs isAddSp (codeOf [leafFn] [hCs1]) == 0
+
+-- 0-slot odd (`[x19..x21]`): `x21`+`x30` pair + pre/post `stp`/`ldp`, 0 `str`/`ldr`/`sub sp`.
 #guard chk [leafFn] [hCs3]
 #guard chk [leafFn] [hCs4]
-#guard countDirs isStp (codeOf [leafFn] [hCs3]) == 1
-#guard countDirs isLdp (codeOf [leafFn] [hCs3]) == 1
-#guard countDirs isStr (codeOf [leafFn] [hCs3]) == 2
-#guard countDirs isLdr (codeOf [leafFn] [hCs3]) == 2
+#guard countDirs isStp (codeOf [leafFn] [hCs3]) == 2
+#guard countDirs isLdp (codeOf [leafFn] [hCs3]) == 2
+#guard countDirs isStpPre (codeOf [leafFn] [hCs3]) == 1
+#guard countDirs isLdpPost (codeOf [leafFn] [hCs3]) == 1
+#guard countDirs isStr (codeOf [leafFn] [hCs3]) == 0
+#guard countDirs isLdr (codeOf [leafFn] [hCs3]) == 0
+#guard countDirs isSubSp (codeOf [leafFn] [hCs3]) == 0
+#guard countDirs isAddSp (codeOf [leafFn] [hCs3]) == 0
+
+-- 0-slot even (`[x19..x22]`): pre/post `stp`/`ldp`, 0 `sub sp`/`add sp`, 1 `str`/`ldr` for `x30`.
 #guard countDirs isStp (codeOf [leafFn] [hCs4]) == 2
 #guard countDirs isLdp (codeOf [leafFn] [hCs4]) == 2
+#guard countDirs isStpPre (codeOf [leafFn] [hCs4]) == 1
+#guard countDirs isLdpPost (codeOf [leafFn] [hCs4]) == 1
 #guard countDirs isStr (codeOf [leafFn] [hCs4]) == 1
 #guard countDirs isLdr (codeOf [leafFn] [hCs4]) == 1
+#guard countDirs isSubSp (codeOf [leafFn] [hCs4]) == 0
+#guard countDirs isAddSp (codeOf [leafFn] [hCs4]) == 0
+
+-- 1-slot even (`[x19, x20]`): `stp xzr, x19, [sp, #-32]!` + `stp x20, x30, [sp, #16]`.
+#guard chk [leafFn] [hSlot1Even]
+#guard countDirs isStp (codeOf [leafFn] [hSlot1Even]) == 2
+#guard countDirs isLdp (codeOf [leafFn] [hSlot1Even]) == 2
+#guard countDirs isStpPre (codeOf [leafFn] [hSlot1Even]) == 1
+#guard countDirs isLdpPost (codeOf [leafFn] [hSlot1Even]) == 1
+#guard countDirs isStr (codeOf [leafFn] [hSlot1Even]) == 0
+#guard countDirs isLdr (codeOf [leafFn] [hSlot1Even]) == 0
+#guard countDirs isSubSp (codeOf [leafFn] [hSlot1Even]) == 0
+#guard countDirs isAddSp (codeOf [leafFn] [hSlot1Even]) == 0
+
+-- 2-slot odd (`[x19..x21]`): `sub sp, #48` + `stp x19, x20` + `stp x21, x30` (0 `str`/`ldr`).
+#guard chk [leafFn] [hSlot2Odd]
+#guard countDirs isStp (codeOf [leafFn] [hSlot2Odd]) == 2
+#guard countDirs isLdp (codeOf [leafFn] [hSlot2Odd]) == 2
+#guard countDirs isStr (codeOf [leafFn] [hSlot2Odd]) == 0
+#guard countDirs isLdr (codeOf [leafFn] [hSlot2Odd]) == 0
+#guard countDirs isSubSp (codeOf [leafFn] [hSlot2Odd]) == 1
+#guard countDirs isAddSp (codeOf [leafFn] [hSlot2Odd]) == 1
 
 #guard chk [leafFn] [hAt504]
 #guard chk [leafFn] [hAt512]
@@ -175,7 +242,8 @@ theorem armSaveRestore_roundtrip {h : Host} {k : Nat} {s : MachineData} {ra : In
       armFrameSpec.CsFrame
         (armMach.getGpr s1 armFrame.sp + BitVec.ofNat 64 (armFrame.frameSize (0 + rs.length)))
         ra 0 (rs.map (armMach.getGpr s)) ⋆ R := by
-    rw [hsp1, BitVec.sub_add_cancel]
+    rw [hsp1] at hm1 ⊢
+    rw [BitVec.sub_add_cancel]
     exact hm1
   refine armFrameSpec.leaveFn_spec hleave hnd hsub hsp1Ok (by decide) hm1' hc.append.2
     fun s2 hq2 _ => ?_

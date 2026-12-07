@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -29,7 +29,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 open Std
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -106,7 +105,7 @@ public theorem wp_load_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : 
   have ha' : a.val = base + BitVec.ofNat 64 (8 * i.toNat) := by
     rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mul_comm i.toNat 8]
-  exact head_wp_load ha' (loadVal_array64 hi hm) hk
+  exact FC.Head.head_wp_load ha' (loadVal_array64 hi hm) hk
 
 public theorem wp_store_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {v : Arg Val i64} {a : Arg Val i64} {val : BitVec 64} {k : Expr Val Cont rs}
@@ -118,7 +117,7 @@ public theorem wp_store_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X :
   have ha' : a.val = base + BitVec.ofNat 64 (8 * idx.toNat) := by
     rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mul_comm idx.toNat 8]
-  exact head_wp_store hv ha' (store_array64 val hi hm) hk
+  exact FC.Head.head_wp_store hv ha' (store_array64 val hi hm) hk
 
 public theorem list_take_range_map {α : Type} (f : Nat → α) (a b : Nat) :
     (List.range (a + b)).map f =

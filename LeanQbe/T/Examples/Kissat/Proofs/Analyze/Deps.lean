@@ -10,7 +10,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_restore_bump_analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze_failed_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze_core
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_without_updating_phases
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -33,6 +35,7 @@ open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
@@ -66,6 +69,31 @@ public theorem failedLitMem_carve_assign0 (hp : BitVec 64) (h : FullHdr)
   dsimp only [FailedLitMem]; rw [hc]
   simp only [failedLitAssign0RestTags]
   rw [sep_swap_23 (Eq (h.At hp)) (array64 (hp - 2304#64) ext)]
+
+@[expose] public def backtrackRawArrays : List ArrayFieldTag :=
+  [.values, .flags, .level, .reason, .trail, .trail_pos, .q_stamp, .frame_trail,
+   .heap, .pos, .score]
+
+@[expose] public def failedLitBtRawRestTags : List ArrayFieldTag :=
+  failedLitArrays.filter (· ∉ backtrackRawArrays)
+
+public theorem backtrackRawArrays_nodup : backtrackRawArrays.Nodup := by decide
+public theorem backtrackRawArrays_subset_failedLit : backtrackRawArrays ⊆ failedLitArrays := by
+  decide
+
+public theorem failedLitMem_carve_backtrackRaw (hp : BitVec 64) (h : FullHdr)
+    (ext : List (BitVec 64)) (vs : ArrVals) :
+    FailedLitMem hp h ext vs =
+      (Spec.Backtrack.BacktrackRawMem hp h vs.values vs.flags vs.level vs.reason vs.trail
+          vs.trail_pos vs.q_stamp vs.frame_trail vs.heap vs.pos vs.score ⋆
+        (array64 (hp - 2304#64) ext ⋆ ArrSet h failedLitBtRawRestTags vs)) := by
+  have hc := ArrSet.carve (h := h) (as := failedLitArrays) (vs := vs) backtrackRawArrays
+    backtrackRawArrays_subset_failedLit failedLitArrays_nodup backtrackRawArrays_nodup
+  dsimp only [FailedLitMem]; rw [hc]
+  simp only [failedLitBtRawRestTags]
+  rw [sep_swap_23 (Eq (h.At hp)) (array64 (hp - 2304#64) ext)]
+  simp only [Spec.Backtrack.BacktrackRawMem, backtrackRawArrays, ArrSet.cons, ArrSet.nil, arrAtom,
+    sep_emp, sep_assoc]
 
 /-- Pure `0`-array `M6HdrExt` W2a delay/rate contract (`kissat_delaying`,
 `kissat_decision_rate_allow`, `kissat_bump_delay`, `kissat_reduce_delay`). -/
@@ -285,7 +313,8 @@ public theorem hdrScratchVoidSpec_xfree (ea : List Ty) : Spec.XFree (hdrScratchV
   intro _ _ _ _ _ h; exact h
 public theorem resetAnalyzedSpec_xfree : Spec.XFree resetAnalyzedSpec := by xfree
 public theorem bumpAnalyzedSpec_xfree : Spec.XFree bumpAnalyzedSpec := by xfree
-public theorem btAfterConfl0Spec_xfree : Spec.XFree btAfterConfl0Spec := by xfree
+public theorem btWithoutPhasesSpec_xfree :
+    Spec.XFree Spec.Backtrack.backtrackWithoutUpdatingPhasesSpec := by xfree
 public theorem assignAtLevel0Spec_xfree : Spec.XFree assignAtLevel0Spec := by xfree
 public theorem deduce1uipSpec_xfree : Spec.XFree deduce1uipSpec := by xfree
 
@@ -725,56 +754,16 @@ public structure FailedLitPostRel
 
 /-! ## 3. `patchArrVals` & Group A/B/C Pure-Spec Bridges -/
 
-@[expose] public def patchArrVals (tags : List ArrayFieldTag) (vs vs' : ArrVals) : ArrVals where
-  values := if .values ∈ tags then vs'.values else vs.values
-  lit_mark := if .lit_mark ∈ tags then vs'.lit_mark else vs.lit_mark
-  mark := if .mark ∈ tags then vs'.mark else vs.mark
-  flags := if .flags ∈ tags then vs'.flags else vs.flags
-  level := if .level ∈ tags then vs'.level else vs.level
-  reason := if .reason ∈ tags then vs'.reason else vs.reason
-  trail := if .trail ∈ tags then vs'.trail else vs.trail
-  trail_pos := if .trail_pos ∈ tags then vs'.trail_pos else vs.trail_pos
-  tmp_lits := if .tmp_lits ∈ tags then vs'.tmp_lits else vs.tmp_lits
-  min_clr := if .min_clr ∈ tags then vs'.min_clr else vs.min_clr
-  frame_trail := if .frame_trail ∈ tags then vs'.frame_trail else vs.frame_trail
-  frame_dec := if .frame_dec ∈ tags then vs'.frame_dec else vs.frame_dec
-  watch_vec := if .watch_vec ∈ tags then vs'.watch_vec else vs.watch_vec
-  repr := if .repr ∈ tags then vs'.repr else vs.repr
-  min_stk := if .min_stk ∈ tags then vs'.min_stk else vs.min_stk
-  arena := if .arena ∈ tags then vs'.arena else vs.arena
-  watch_stk := if .watch_stk ∈ tags then vs'.watch_stk else vs.watch_stk
-  walk_vals := if .walk_vals ∈ tags then vs'.walk_vals else vs.walk_vals
-  phases := if .phases ∈ tags then vs'.phases else vs.phases
-  phases_target := if .phases_target ∈ tags then vs'.phases_target else vs.phases_target
-  phases_best := if .phases_best ∈ tags then vs'.phases_best else vs.phases_best
-  walk_best := if .walk_best ∈ tags then vs'.walk_best else vs.walk_best
-  heap := if .heap ∈ tags then vs'.heap else vs.heap
-  pos := if .pos ∈ tags then vs'.pos else vs.pos
-  shrink_stk := if .shrink_stk ∈ tags then vs'.shrink_stk else vs.shrink_stk
-  q_prev := if .q_prev ∈ tags then vs'.q_prev else vs.q_prev
-  q_next := if .q_next ∈ tags then vs'.q_next else vs.q_next
-  q_stamp := if .q_stamp ∈ tags then vs'.q_stamp else vs.q_stamp
-  wsort := if .wsort ∈ tags then vs'.wsort else vs.wsort
-  work_stk1 := if .work_stk1 ∈ tags then vs'.work_stk1 else vs.work_stk1
-  work_stk2 := if .work_stk2 ∈ tags then vs'.work_stk2 else vs.work_stk2
-  tarjan_mark := if .tarjan_mark ∈ tags then vs'.tarjan_mark else vs.tarjan_mark
-  tarjan_reach := if .tarjan_reach ∈ tags then vs'.tarjan_reach else vs.tarjan_reach
-  score := if .score ∈ tags then vs'.score else vs.score
-  sim_sig := if .sim_sig ∈ tags then vs'.sim_sig else vs.sim_sig
-  glue_used := if .glue_used ∈ tags then vs'.glue_used else vs.glue_used
-  last_learned := if .last_learned ∈ tags then vs'.last_learned else vs.last_learned
-  delayed := if .delayed ∈ tags then vs'.delayed else vs.delayed
-  red_refs := if .red_refs ∈ tags then vs'.red_refs else vs.red_refs
-  extend_stk := if .extend_stk ∈ tags then vs'.extend_stk else vs.extend_stk
-  scratch_buf := if .scratch_buf ∈ tags then vs'.scratch_buf else vs.scratch_buf
+@[expose] public def patchArrVals (tags : List ArrayFieldTag) (vs vs' : ArrVals) : ArrVals :=
+  ArrVals.ofFn fun a => if a ∈ tags then vs' a else vs a
 
 public theorem patchArrVals_in (tags : List ArrayFieldTag) (vs vs' : ArrVals) :
-    ∀ a ∈ tags, (patchArrVals tags vs vs').get a = vs'.get a := by
-  intro a ha; cases a <;> (simp only [patchArrVals, ArrVals.get, ha, ↓reduceIte]; rfl)
+    ∀ a ∈ tags, (patchArrVals tags vs vs').get a = vs'.get a := fun a ha => by
+  dsimp only [patchArrVals]; rw [ArrVals.get_ofFn]; simp [ha]
 
 public theorem patchArrVals_out (tags : List ArrayFieldTag) (vs vs' : ArrVals) :
-    ∀ a ∉ tags, (patchArrVals tags vs vs').get a = vs.get a := by
-  intro a ha; cases a <;> (simp only [patchArrVals, ArrVals.get, ha, ↓reduceIte]; rfl)
+    ∀ a ∉ tags, (patchArrVals tags vs vs').get a = vs.get a := fun a ha => by
+  dsimp only [patchArrVals]; rw [ArrVals.get_ofFn]; simp [ha]
 
 public theorem eq_len {α : Type} {xs ys : List α} {n : Nat}
     (h1 : xs = ys) (h2 : ys.length = n) : xs.length = n :=
@@ -825,14 +814,16 @@ public theorem restoreResetSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 6
     by simpa only [sep_assoc] using hm, ?_⟩
   intro mrk' m' hml hpres hcov hm'
   let h' := h.set_min_clr_len 0#64
-  let vs' := { vs with mark := mrk' }
+  let vs' := vs.set .mark mrk'
   have hrest : ArrSet h' restoreResetRestTags vs' = ArrSet h restoreResetRestTags vs := by
     rw [ArrSet.congr_hdr (h := h') (h' := h) rfl]
-    exact ArrSet.congr_vals fun a ha => by
-      cases a <;> first | rfl | exact absurd ha (by decide)
+    exact ArrSet.congr_vals fun _ ha =>
+      ArrVals.get_set_of_not_mem (a := .mark) (by decide)
+        (of_decide_eq_true (List.mem_filter.mp ha).2)
   refine hQ mrk' m' hml hpres hcov ?_
+  change (RestoreBumpMem hp h' ext vs' ⋆ F hp h' ⋆ R) m'
   rw [restoreBumpMem_carve_reset, hrest, ← hF hp h h' ⟨rfl, rfl, rfl⟩]
-  simpa only [h', vs', FullHdr.set_min_clr_len, sep_assoc] using hm'
+  simpa only [h', vs', ArrVals.set, FullHdr.set_min_clr_len, sep_assoc] using hm'
 
 public theorem failedLitSpec_le_framed :
     Spec.Analyze.anaFailedLitSpec.Le (failedLitCallSpecWith analyzeEmpFrame) := by
@@ -858,14 +849,16 @@ public theorem flResetSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
     by simpa only [sep_assoc] using hm, ?_⟩
   intro mrk' m' hml hpres hcov hm'
   let h' := h.set_min_clr_len 0#64
-  let vs' := { vs with mark := mrk' }
+  let vs' := vs.set .mark mrk'
   have hrest : ArrSet h' failedLitResetRestTags vs' = ArrSet h failedLitResetRestTags vs := by
     rw [ArrSet.congr_hdr (h := h') (h' := h) rfl]
-    exact ArrSet.congr_vals fun a ha => by
-      cases a <;> first | rfl | exact absurd ha (by decide)
+    exact ArrSet.congr_vals fun _ ha =>
+      ArrVals.get_set_of_not_mem (a := .mark) (by decide)
+        (of_decide_eq_true (List.mem_filter.mp ha).2)
   refine hQ mrk' m' hml hpres hcov ?_
+  change (FailedLitMem hp h' ext vs' ⋆ F hp h' ⋆ R) m'
   rw [failedLitMem_carve_reset, hrest, ← hF hp h h' rfl rfl rfl]
-  simpa only [h', vs', FullHdr.set_min_clr_len, sep_assoc] using hm'
+  simpa only [h', vs', ArrVals.set, FullHdr.set_min_clr_len, sep_assoc] using hm'
 
 public theorem flBumpSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : ∀ hp h h', h.CfgEq h' → h'.cur_vars = h.cur_vars → h'.wlen = h.wlen → F hp h = F hp h') :
@@ -942,23 +935,217 @@ public theorem flBumpSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → 
   rw [hrb_eq, hrest_eq]
   simpa only [analyzeEmpFrame, sep_emp, sep_assoc] using hm'
 
-public theorem flBacktrack0SpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+private theorem nodup_map_div2_of_inj {trl : List (BitVec 32)} {n : Nat}
+    (hn : n ≤ trl.length)
+    (hinj : ∀ i j, i < n → j < n →
+      (trl[i]?.getD 0#32).toNat / 2 = (trl[j]?.getD 0#32).toNat / 2 → i = j) :
+    ((trl.take n).map (fun l => l.toNat / 2)).Nodup := by
+  rw [List.Nodup, List.pairwise_iff_getElem]
+  intro i j hi hj hij heq
+  have hlen : ((trl.take n).map (fun l => l.toNat / 2)).length = n := by
+    rw [List.length_map, List.length_take, Nat.min_eq_left hn]
+  have hi' : i < n := hlen ▸ hi
+  have hj' : j < n := hlen ▸ hj
+  simp only [List.getElem_map, List.getElem_take] at heq
+  have hi_l : i < trl.length := by omega
+  have hj_l : j < trl.length := by omega
+  have h1 : (trl[i]?.getD 0#32).toNat / 2 = (trl[j]?.getD 0#32).toNat / 2 := by
+    simpa [List.getElem?_eq_getElem hi_l, List.getElem?_eq_getElem hj_l] using heq
+  have := hinj i j hi' hj' h1
+  omega
+
+private theorem inj_of_nodup_map_div2 {trl : List (BitVec 32)} {n : Nat}
+    (hn : n ≤ trl.length)
+    (hnd : ((trl.take n).map (fun l => l.toNat / 2)).Nodup) :
+    ∀ i j, i < n → j < n →
+      (trl[i]?.getD 0#32).toNat / 2 = (trl[j]?.getD 0#32).toNat / 2 → i = j := by
+  have hpw := List.pairwise_iff_getElem.mp hnd
+  have hlen : ((trl.take n).map (fun l => l.toNat / 2)).length = n := by
+    rw [List.length_map, List.length_take, Nat.min_eq_left hn]
+  intro i j hi hj heq
+  by_cases hij : i = j
+  · exact hij
+  · have hi_l : i < trl.length := by omega
+    have hj_l : j < trl.length := by omega
+    simp only [List.getElem?_eq_getElem hi_l, List.getElem?_eq_getElem hj_l,
+      Option.getD_some] at heq
+    rcases Nat.lt_or_gt_of_ne hij with hlt | hgt
+    · have h := hpw i j (by omega) (by omega) hlt
+      simp only [List.getElem_map, List.getElem_take] at h
+      exact absurd heq h
+    · have h := hpw j i (by omega) (by omega) hgt
+      simp only [List.getElem_map, List.getElem_take] at h
+      exact absurd heq.symm h
+
+public theorem flBacktrack0SpecWith_of_rawSpec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : ∀ hp h h', h.CfgEq h' → h'.cur_vars = h.cur_vars → h'.wlen = h.wlen → F hp h = F hp h') :
-    (flBacktrack0SpecWith F).Le btAfterConfl0Spec := by
+    (flBacktrack0SpecWith F).Le Spec.Backtrack.backtrackWithoutUpdatingPhasesSpec := by
   rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, _, hl, hc, _, _, hpos, htl0, hm, hQ⟩
-  rw [failedLitMem_carve_backtrack] at hm
-  refine ⟨F0, F_cur, h, vs,
-    (array64 (hp - 2304#64) ext ⋆ ArrSet h failedLitBtRestTags vs) ⋆ F hp h ⋆ R,
-    hl, hc, hpos, htl0, by simpa only [sep_assoc] using hm, ?_⟩
-  intro h' vs' m' hpst hm'
-  have hrest_eq : ArrSet h' failedLitBtRestTags vs' = ArrSet h failedLitBtRestTags vs := by
-    rw [ArrSet.congr_hdr hpst.cfg_eq.symm]
-    exact ArrSet.congr_vals fun a ha => hpst.unowned_eq a (by
-      simp only [failedLitBtRestTags, List.mem_filter, decide_eq_true_eq] at ha; exact ha.2)
-  refine hQ h' vs' m' hpst ?_
-  rw [failedLitMem_carve_backtrack, hrest_eq,
-    ← hF hp h h' hpst.cfg_eq hpst.cur_vars_eq hpst.wlen_eq]
-  simpa only [sep_assoc] using hm'
+  rw [failedLitMem_carve_backtrackRaw] at hm
+  have hmv_lt := hl.max_vars_lt; unfold dimacsBound at hmv_lt
+  have hcv_le := hl.cur_vars_le
+  have hte_le := hl.trail_end_le
+  have hok : Spec.Backtrack.BacktrackRawOk h vs.values vs.flags vs.level vs.reason vs.trail
+      vs.trail_pos vs.q_stamp vs.frame_trail vs.heap vs.pos vs.score tl :=
+    { cur_vars_le := hcv_le
+      max_vars_lt := by omega
+      trail_end_le := hte_le
+      target_lvl_lt := fun hlt => by
+        have hcl_le := hc.cur_level_le
+        rw [hl.frame_trail_len]; omega
+      vals_len := by rw [hl.values_len]; omega
+      fl_len := by rw [hl.flags_len]; omega
+      lvl_len := by rw [hl.level_len]; omega
+      rsns_len := by rw [hl.reason_len]; omega
+      trl_len := by rw [hl.trail_len]; omega
+      tpos_len := by rw [hl.trail_pos_len]; omega
+      qs_len := by rw [hl.q_stamp_len]; omega
+      hp_len := by rw [hl.heap_len_arr]; omega
+      ps_len := by rw [hl.pos_len]; omega
+      sc_len := by rw [hl.score_len]; omega }
+  refine ⟨h, vs.values, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos, vs.q_stamp,
+    vs.frame_trail, vs.heap, vs.pos, vs.score,
+    (array64 (hp - 2304#64) ext ⋆ ArrSet h failedLitBtRawRestTags vs) ⋆ F hp h ⋆ R,
+    hok, by simpa only [sep_assoc] using hm, ?_⟩
+  have hnot : ¬ (h.cur_level.toNat ≤ tl.toNat) := by rw [htl0]; exact Nat.not_le_of_gt hpos
+  rw [ite_eq_right hnot]
+  intro hl' unass' qsi' qss' te' prop' vals' lvl' rsns' trl' tpos' hp' ps' m'
+  dsimp only
+  intro hraw hm'
+  let h' := Spec.Backtrack.backtrackRawHdrSet h hl' unass' qsi' qss' te' prop' tl
+  let vs' : ArrVals :=
+    ((((((vs.set .values vals').set .level lvl').set .reason rsns').set .trail trl').set
+      .trail_pos tpos').set .heap hp').set .pos ps'
+  have hcfg' : h.CfgEq h' := by cases h; rfl
+  have hinv0 : Spec.Backtrack.BacktrackTrailInv h vs.values vs.level vs.trail vs.trail_pos
+      vs.frame_trail :=
+    ⟨hc.trail_lits_lt,
+     nodup_map_div2_of_inj (by rw [hl.trail_len]; omega) hc.trail_vars_nodup,
+     hc.vals_domain, hc.vals_neg_iff, hc.trail_vals_true, hc.vals_pos_on_trail, hc.vals_lvl_le,
+     hc.trail_pos_inv, hc.frame_trail_lt, hc.frame_trail_mono, hc.frame_trail_before_lt⟩
+  rcases hraw with ⟨hvl, hll, hrl, htl_len, htpl, hhpl, hpsl, htele, hprople, _, _, _, _,
+    hrsn_le0, hpost⟩
+  obtain ⟨hinv', _, _, hvals_eq, _, _⟩ := hpost hinv0
+  have hcl' : h'.cur_level = 0#64 := htl0
+  have hcl0 : h'.cur_level.toNat = 0 := by rw [hcl']; rfl
+  have hcv' : h'.cur_vars = h.cur_vars := rfl
+  have hmv' : h'.max_vars = h.max_vars := rfl
+  have hte' : h'.trail_end = te' := rfl
+  have hal' : h'.arena_len = h.arena_len := rfl
+  have hwl' : h'.wlen = h.wlen := rfl
+  have hvl0_old : ∀ l < 2 * h.cur_vars.toNat, vals'[l]?.getD 0#8 = 1#8 →
+      (vs.level[l / 2]?.getD 0#32).toNat = 0 ∧ vs.values[l]?.getD 0#8 = 1#8 := by
+    intro l hl_lt hv1
+    have hve := hvals_eq l hl_lt
+    rw [htl0] at hve
+    by_cases h0 : (vs.level[l / 2]?.getD 0#32).toNat ≤ (0#64 : BitVec 64).toNat
+    · rw [ite_eq_left h0] at hve
+      exact ⟨Nat.le_zero.mp h0, hve.symm.trans hv1⟩
+    · rw [ite_eq_right h0] at hve
+      rw [hve] at hv1; cases hv1
+  have hvl0_rsn : ∀ l < 2 * h'.cur_vars.toNat, vs'.values[l]?.getD 0#8 = 1#8 →
+      (vs'.level[l / 2]?.getD 0#32).toNat = 0 →
+      vs'.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := by
+    intro l hl_lt hv1 _
+    rw [hcv'] at hl_lt
+    obtain ⟨hl0, hv_old⟩ := hvl0_old l hl_lt hv1
+    have hr_eq := hrsn_le0 (l / 2) (by omega) (by rw [htl0]; exact Nat.le_of_eq hl0)
+    exact hr_eq.trans (hc.vals_level0_rsn_none l hl_lt hv_old hl0)
+  have htrl_rsn_none : ∀ idx < h'.trail_end.toNat,
+      vs'.reason[(vs'.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := by
+    intro idx hidx
+    have hlt := hinv'.trail_lits_lt idx hidx
+    have hvt := hinv'.trail_vals_true idx hidx
+    have hlv := hinv'.vals_lvl_le _ hlt hvt
+    rw [hcl'] at hlv
+    exact hvl0_rsn _ hlt hvt (Nat.le_zero.mp hlv)
+  have hlen' : FailedLitLengthsOk h' vs' :=
+    { max_vars_lt := hl.max_vars_lt
+      arena_cap_lt := hl.arena_cap_lt
+      scratch_cap_lt := hl.scratch_cap_lt
+      cur_vars_le := hcv_le
+      arena_len_le := hl.arena_len_le
+      tmp_len_le := hl.tmp_len_le
+      min_clr_len_le := hl.min_clr_len_le
+      values_len := hvl.trans hl.values_len
+      mark_len := hl.mark_len
+      flags_len := hl.flags_len
+      level_len := hll.trans hl.level_len
+      reason_len := hrl.trans hl.reason_len
+      tmp_lits_len := hl.tmp_lits_len
+      repr_len := hl.repr_len
+      arena_len_arr := hl.arena_len_arr
+      heap_len_arr := hhpl.trans hl.heap_len_arr
+      pos_len := hpsl.trans hl.pos_len
+      q_prev_len := hl.q_prev_len
+      q_next_len := hl.q_next_len
+      q_stamp_len := hl.q_stamp_len
+      wsort_len := hl.wsort_len
+      work_stk1_len := hl.work_stk1_len
+      score_len := hl.score_len
+      scratch_buf_len := hl.scratch_buf_len
+      trail_end_le := Nat.le_trans htele hte_le
+      propagated_le := hprople
+      trail_len := htl_len.trans hl.trail_len
+      trail_pos_len := htpl.trans hl.trail_pos_len
+      frame_trail_len := hl.frame_trail_len
+      frame_dec_len := hl.frame_dec_len
+      phases_len := hl.phases_len
+      phases_target_len := hl.phases_target_len
+      phases_best_len := hl.phases_best_len }
+  have hcore' : FailedLitSparseCoreInvW F0 F_cur h' vs' :=
+    { ext_sound := hc.ext_sound
+      inconsistent_sound := hc.inconsistent_sound
+      dense_zero := hc.dense_zero
+      arena := arenaClausesInv_congr_hdr (h := h) (h' := h') hcv' hal' hc.arena
+      cur_level_le := by rw [hcl']; exact Nat.zero_le _
+      trail_lits_lt := hinv'.trail_lits_lt
+      trail_vars_nodup :=
+        inj_of_nodup_map_div2 (by
+          have h1 := hlen'.trail_len; have h2 := hlen'.trail_end_le; have h3 := hlen'.cur_vars_le
+          omega)
+          hinv'.trail_vars_nodup
+      vals_domain := hinv'.vals_domain
+      vals_neg_iff := hinv'.vals_neg_iff
+      trail_vals_true := hinv'.trail_vals_true
+      vals_pos_on_trail := hinv'.vals_pos_on_trail
+      vals_lvl_le := hinv'.vals_lvl_le
+      dec_earliest := fun _ j _ hj _ ⟨hpos_lv, _⟩ => by
+        have hlt := hinv'.trail_lits_lt j hj
+        have hvt := hinv'.trail_vals_true j hj
+        have hlv := hinv'.vals_lvl_le _ hlt hvt
+        dsimp only [vs', ArrVals.set] at hpos_lv
+        rw [hcl0] at hlv; omega
+      levels_inhabited := fun L h1 hle => by rw [hcl0] at hle; omega
+      vals_level0_sound := fun l hl_lt hv1 _ => by
+        obtain ⟨hl0, hv_old⟩ := hvl0_old l hl_lt hv1
+        exact hc.vals_level0_sound l hl_lt hv_old hl0
+      trail_pos_inv := hinv'.trail_pos_inv
+      vals_level0_rsn_none := hvl0_rsn
+      frame_trail_lt := hinv'.frame_trail_lt
+      frame_trail_mono := hinv'.frame_trail_mono
+      frame_trail_before_lt := fun L h1 hle => by rw [hcl0] at hle; omega
+      reason_inv_below := fun idx hidx _ hne => absurd (htrl_rsn_none idx hidx) hne
+      reason_lit_mem_below := fun idx hidx _ hne => absurd (htrl_rsn_none idx hidx) hne
+      reason_inv := fun idx hidx hne => absurd (htrl_rsn_none idx hidx) hne
+      reason_lit_mem := fun idx hidx hne => absurd (htrl_rsn_none idx hidx) hne }
+  have hun_raw : ∀ a, a ∉ backtrackRawArrays → vs' a = vs a := fun _ hn =>
+    (ArrVals.get_set_of_not_mem (a := .pos) (by decide) hn).trans <|
+    (ArrVals.get_set_of_not_mem (a := .heap) (by decide) hn).trans <|
+    (ArrVals.get_set_of_not_mem (a := .trail_pos) (by decide) hn).trans <|
+    (ArrVals.get_set_of_not_mem (a := .trail) (by decide) hn).trans <|
+    (ArrVals.get_set_of_not_mem (a := .reason) (by decide) hn).trans <|
+    (ArrVals.get_set_of_not_mem (a := .level) (by decide) hn).trans <|
+      ArrVals.get_set_of_not_mem (a := .values) (by decide) hn
+  have hunowned : ∀ a, a ∉ backtrackArrays → vs' a = vs a := fun a ha =>
+    hun_raw a (fun hr => ha ((by decide : backtrackRawArrays ⊆ backtrackArrays) hr))
+  have hrest_eq : ArrSet h' failedLitBtRawRestTags vs' = ArrSet h failedLitBtRawRestTags vs := by
+    rw [ArrSet.congr_hdr hcfg'.symm]
+    exact ArrSet.congr_vals fun a ha => hun_raw a (of_decide_eq_true (List.mem_filter.mp ha).2)
+  refine hQ h' vs' m'
+    ⟨hcfg', hlen', hunowned, hcore', hcl', hcv', hal', hwl', rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ ?_
+  rw [failedLitMem_carve_backtrackRaw, hrest_eq, ← hF hp h h' hcfg' hcv' hwl']
+  simpa only [h', vs', ArrVals.set, sep_assoc] using hm'
 
 public theorem flAssign0SpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : ∀ hp h h', h.CfgEq h' → h'.cur_vars = h.cur_vars → h'.wlen = h.wlen → F hp h = F hp h') :
@@ -977,21 +1164,32 @@ public theorem flAssign0SpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
              unflushed := unfl', q_search_idx := qsi', q_search_stamp := qss',
              q_first := qf', q_last := ql', heap_len := hl' }
   let vs' : ArrVals :=
-    { vs with
-      values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
-      flags := flags', level := vs.level.set v 0#32, reason := vs.reason.set v 0xFFFFFFFF#32
-      trail := vs.trail.set h.trail_end.toNat lit
-      trail_pos := vs.trail_pos.set v (h.trail_end.setWidth 32), phases := phases',
-      q_prev := qp', q_next := qn', heap := hp', pos := ps' }
+    ((((((((((vs.set .values ((vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8)).set
+      .flags flags').set .level (vs.level.set v 0#32)).set
+      .reason (vs.reason.set v 0xFFFFFFFF#32)).set .trail (vs.trail.set h.trail_end.toNat lit)).set
+      .trail_pos (vs.trail_pos.set v (h.trail_end.setWidth 32))).set .phases phases').set
+      .q_prev qp').set .q_next qn').set .heap hp').set .pos ps'
   have hrest_eq : ArrSet h' failedLitAssign0RestTags vs' =
       ArrSet h failedLitAssign0RestTags vs := by
     rw [ArrSet.congr_hdr (h := h') (h' := h) rfl]
-    exact ArrSet.congr_vals fun a ha => by
-      cases a <;> first | rfl | exact absurd ha (by decide)
+    exact ArrSet.congr_vals fun _ ha =>
+      have hn : _ ∉ assign0Arrays := of_decide_eq_true (List.mem_filter.mp ha).2
+      (ArrVals.get_set_of_not_mem (a := .pos) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .heap) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .q_next) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .q_prev) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .phases) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .trail_pos) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .trail) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .reason) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .level) (by decide) hn).trans <|
+      (ArrVals.get_set_of_not_mem (a := .flags) (by decide) hn).trans <|
+        ArrVals.get_set_of_not_mem (a := .values) (by decide) hn
   refine hQ flags' qp' qn' hp' ps' phases' unass' unfl' qsi' qss' qf' ql' hl' m'
     hfll hphl hqpl hqnl hhpl hpsl ?_
+  change (FailedLitMem hp h' ext vs' ⋆ F hp h' ⋆ R) m'
   rw [failedLitMem_carve_assign0, hrest_eq, ← hF hp h h' rfl rfl rfl]
-  simpa only [h', vs', sep_assoc] using hm'
+  simpa only [h', vs', ArrVals.set, sep_assoc] using hm'
 
 public theorem flHdrVoidSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     {ea : List Ty}

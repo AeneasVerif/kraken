@@ -1,0 +1,574 @@
+"""Hints (H1) and Lean 4.37 module-system (M1-M6) firewall checks."""
+
+from __future__ import annotations
+
+import collections
+from collections.abc import Mapping, Set as AbstractSet
+from pathlib import Path
+
+from lean_imports import (
+    BARRELS,
+    ImportStmt,
+    list_lean_files,
+    module_to_path,
+    rel_path_to_mod,
+    scan_import_all_sites,
+)
+
+from .allowlists import (
+    COMPILER_SPEC_MOD_RE,
+    H1_BRIDGE_FORBIDDEN_MODS,
+    H1_CLAIMS_GF,
+    H1_CORE_FORBIDDEN_MODS,
+    H1_SCOPE_RE,
+    M1_DIRECT_EXEC_ROOTS,
+    M1_EXTRA_CERT_ELAB_FILES,
+    M1_VERIFIED_EXEC_ALLOWLIST,
+    M2_SCOPE_RE,
+    M3_ALLOWLIST_EXACT_PATHS,
+    M3_ALLOWLIST_EXACT_STEMS,
+    M3_EXACT_PAIR_ALLOWLIST,
+    M4_PROOF_EXACT_MODS,
+    M4_PROOF_PREFIXES,
+    M5_KRAKEN_READONLY_ALLOWLIST,
+    MODSYS_ROOTS,
+)
+from .models import Violation, load_imports
+
+
+def _discover_modsys_files(
+    root: Path, roots: tuple[str, ...] = MODSYS_ROOTS
+) -> list[str]:
+    """List repo-relative `.lean` paths under `roots`, excluding `.lake`/`.git`/`Kraken`."""
+    present = tuple(r for r in roots if (root / r).is_dir())
+    if not present:
+        return []
+    rels = list_lean_files(
+        root,
+        *present,
+        excludes=("Kraken", "bv_decide_qbe", "native", "archive", ".lake", ".git"),
+    )
+    return [
+        r.as_posix()
+        for r in rels
+        if ".lake" not in r.parts and ".git" not in r.parts
+    ]
+
+
+def _is_m1_proof_module(mod: str) -> bool:
+    """Return True if `mod` is a proof/lemma/spec/check/tactic module banned from `metaTransTrace`."""
+    leaf = mod.rsplit(".", 1)[-1]
+    if "Lemmas" in mod or "Check" in leaf or COMPILER_SPEC_MOD_RE.match(mod):
+        return True
+    if ".Proof." in mod or mod.endswith(".Proof"):
+        return True
+    if mod == "Kraken.SeparationTactics":
+        return True
+    if mod.startswith(("LeanQbe.T.Logic.C0Step", "LeanQbe.T.Logic.ProofKit")):
+        return True
+    return False
+
+
+def _walk_m1_shortest_proof_hits(
+    root: Path,
+    start_imports: list[ImportStmt],
+    cache: dict[Path, list[ImportStmt]],
+) -> list[tuple[str, list[str], int]]:
+    """BFS over ALL import edges (public, private, meta, all) stopping at proof hits."""
+    q: collections.deque[tuple[str, list[str], int]] = collections.deque(
+        (imp.module, [imp.module], imp.line) for imp in start_imports
+    )
+    visited: set[str] = set()
+    hits: list[tuple[str, list[str], int]] = []
+    while q:
+        mod, chain, first_line = q.popleft()
+        if mod in visited:
+            continue
+        visited.add(mod)
+        if _is_m1_proof_module(mod):
+            hits.append((mod, chain, first_line))
+            continue
+        path = module_to_path(root, mod)
+        if path is None or not path.is_file():
+            continue
+        for nxt in load_imports(path, cache):
+            if nxt.module not in visited:
+                q.append((nxt.module, [*chain, nxt.module], first_line))
+    return hits
+
+
+def check_m1_exec_meta_firewall(
+    root: Path,
+    cache: dict[Path, list[ImportStmt]],
+) -> tuple[list[str], list[Violation]]:
+    """M1: Executable-root zero-proof `metaTransTrace` firewall (walks private imports!)."""
+    exec_files = [
+        rel
+        for rel in M1_DIRECT_EXEC_ROOTS
+        if rel not in M1_VERIFIED_EXEC_ALLOWLIST and (root / rel).is_file()
+    ]
+    cert_elab_set: set[str] = set()
+    t_dir = root / "LeanQbe" / "T"
+    if t_dir.is_dir():
+        for p in sorted(t_dir.rglob("*Cert*Elab*.lean")):
+            if ".lake" in p.parts or ".git" in p.parts:
+                continue
+            cert_elab_set.add(p.relative_to(root).as_posix())
+    for rel in M1_EXTRA_CERT_ELAB_FILES:
+        if (root / rel).is_file():
+            cert_elab_set.add(rel)
+    cert_elab_files = sorted(cert_elab_set)
+
+    violations: list[Violation] = []
+    for rel in exec_files:
+        imps = load_imports(root / rel, cache)
+        for mod, chain, line in _walk_m1_shortest_proof_hits(root, imps, cache):
+            violations.append(
+                Violation(
+                    leak_id="M1",
+                    file=rel,
+                    line=line,
+                    module=mod,
+                    kind="m1-exec-proof-leak",
+                    detail=(
+                        "executable root reaches proof module via metaTransTrace "
+                        "(including private imports): " + " -> ".join(chain)
+                    ),
+                )
+            )
+
+    for rel in cert_elab_files:
+        imps = load_imports(root / rel, cache)
+        meta_imps = [imp for imp in imps if imp.is_meta]
+        for mod, chain, line in _walk_m1_shortest_proof_hits(root, meta_imps, cache):
+            violations.append(
+                Violation(
+                    leak_id="M1",
+                    file=rel,
+                    line=line,
+                    module=mod,
+                    kind="m1-cert-elab-meta-proof-leak",
+                    detail=(
+                        "cert elaborator `meta import` reaches proof module via "
+                        "metaTransTrace: " + " -> ".join(chain)
+                    ),
+                )
+            )
+
+    return [*exec_files, *cert_elab_files], violations
+
+
+def check_m2_build_cert_imports(
+    root: Path,
+    all_files: list[str],
+    cache: dict[Path, list[ImportStmt]],
+) -> tuple[list[str], list[Violation]]:
+    """M2: `Build/*` & `*Cert*` elaborator (`import *Elab`) and target (`meta import *.Isa`) firewall."""
+    scoped = [rel for rel in all_files if M2_SCOPE_RE.match(rel)]
+    violations: list[Violation] = []
+    for rel in scoped:
+        imps = load_imports(root / rel, cache)
+        for imp in imps:
+            if not imp.is_meta:
+                continue
+            leaf = imp.module.rsplit(".", 1)[-1]
+            if leaf.endswith("Elab"):
+                violations.append(
+                    Violation(
+                        leak_id="M2",
+                        file=rel,
+                        line=imp.line,
+                        module=imp.module,
+                        kind="m2-meta-elab-import",
+                        detail=(
+                            f"forbidden `meta import {imp.module}` in Build/Cert module "
+                            f"(use plain private `import {imp.module}`)"
+                        ),
+                    )
+                )
+            elif imp.module.endswith(".Targ"):
+                violations.append(
+                    Violation(
+                        leak_id="M2",
+                        file=rel,
+                        line=imp.line,
+                        module=imp.module,
+                        kind="m2-meta-targ-import",
+                        detail=(
+                            f"forbidden `meta import {imp.module}` walks Targ private "
+                            "proof imports (use `meta import *.Isa`)"
+                        ),
+                    )
+                )
+    return scoped, violations
+
+
+def _is_m3_allowlisted(rel: str) -> bool:
+    """Return True if `rel` is allowlisted to use `public meta import`."""
+    if rel.startswith(("LeanQbeTest/", "LeanQbeBootstrap0Test/")):
+        return False
+    if rel.endswith("/Src/Header.lean") or rel == "Src/Header.lean":
+        return False
+    if "/Proof/" in f"/{rel}":
+        return False
+    stem = Path(rel).stem
+    if "Lemmas" in stem or stem.startswith(("Wp", "Helpers")):
+        return False
+    if rel in M3_ALLOWLIST_EXACT_PATHS:
+        return True
+    if stem in M3_ALLOWLIST_EXACT_STEMS:
+        return True
+    if stem.endswith(("Elab", "Attr", "Syntax")) or stem.startswith("Notation"):
+        return True
+    if "Tactics" in stem or "Splice" in stem:
+        return True
+    return False
+
+
+_M3_PUBLIC_ELAB_PAIR_ALLOWLIST: dict[str, frozenset[str]] = {
+    # Intentional umbrella re-export facades for frontend / guard / exec-config syntax.
+    "LeanQbe/T/Frontend/C0.lean": frozenset(
+        {
+            "LeanQbe.T.Frontend.C0.BlobElab",
+            "LeanQbe.T.Frontend.C0.ConstTableElab",
+            "LeanQbe.T.Frontend.C0.Elab",
+            "LeanQbe.T.Frontend.C0.LayoutElab",
+        }
+    ),
+    "LeanQbe/T/Native/ExecConfig.lean": frozenset({"LeanQbe.T.Native.ExecConfigElab"}),
+    "LeanQbe/T/Native/Std3Guard.lean": frozenset({"LeanQbe.T.Native.Std3GuardElab"}),
+    # Shrink-only grandfather list for pre-existing callers outside `Examples/Native*`.
+    "LeanQbe/T/Bootstrap0/Bridge0.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Bootstrap0/Splice0.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Bootstrap0/StageC.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/AriscaFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/BvAriscaFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/BvFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/CecFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/CecHybridFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/KissatFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/VibesatFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/GrindCheckers/AC/Program.lean": frozenset(
+        {"LeanQbe.T.Examples.GrindCheckers.AC.Elab"}
+    ),
+    "LeanQbeTest/T/FrameCalc/RecordBytesTest.lean": frozenset(
+        {"LeanQbe.T.Frontend.C0.RecordBytesElab"}
+    ),
+    "LeanQbeTest/T/GrindCheckersACX64.lean": frozenset(
+        {"LeanQbe.T.Amd64.AsmV2.ImageCheckElab"}
+    ),
+}
+
+
+def check_m3_public_meta_allowlist(
+    root: Path,
+    all_files: list[str],
+    cache: dict[Path, list[ImportStmt]],
+) -> list[Violation]:
+    """M3: Ban `public meta import` outside allowlisted meta/elab/syntax modules and `public import *Elab` outside `*Elab`/`*Hub`."""
+    violations: list[Violation] = []
+    for rel in all_files:
+        stem = Path(rel).stem
+        mod = rel_path_to_mod(Path(rel))
+        imps = load_imports(root / rel, cache)
+        if not _is_m3_allowlisted(rel):
+            allowed_mods = M3_EXACT_PAIR_ALLOWLIST.get(rel, frozenset())
+            for imp in imps:
+                if imp.is_public and imp.is_meta and imp.module not in allowed_mods:
+                    violations.append(
+                        Violation(
+                            leak_id="M3",
+                            file=rel,
+                            line=imp.line,
+                            module=imp.module,
+                            kind="m3-public-meta-import",
+                            detail=(
+                                f"forbidden `public meta import {imp.module}` outside "
+                                "allowlisted meta/elab modules"
+                            ),
+                        )
+                    )
+        if mod in BARRELS or stem.endswith(("Elab", "Hub", "Syntax")):
+            continue
+        allowed_elab = _M3_PUBLIC_ELAB_PAIR_ALLOWLIST.get(rel, frozenset())
+        for imp in imps:
+            leaf = imp.module.rsplit(".", 1)[-1]
+            if (
+                imp.is_public
+                and not imp.is_meta
+                and leaf.endswith("Elab")
+                and imp.module not in allowed_elab
+            ):
+                violations.append(
+                    Violation(
+                        leak_id="M3",
+                        file=rel,
+                        line=imp.line,
+                        module=imp.module,
+                        kind="m3-public-elab-import",
+                        detail=(
+                            f"forbidden `public import {imp.module}` outside "
+                            "`*Elab.lean`/`*Hub.lean` (use private `import`)"
+                        ),
+                    )
+                )
+    return violations
+
+
+def _is_m4_proof_tactic_module(mod: str) -> bool:
+    """Return True if `mod` is a proof-automation/tactic module banned from `public import`."""
+    if mod in M4_PROOF_EXACT_MODS:
+        return True
+    if mod.endswith(".Proof.Lib.ContractLemmas"):
+        return True
+    if not mod.endswith("Rules") and mod.startswith(M4_PROOF_PREFIXES):
+        return True
+    leaf = mod.rsplit(".", 1)[-1]
+    if "Tactics" in leaf:
+        return True
+    return False
+
+
+def check_m4_proof_public_imports(
+    root: Path,
+    all_files: list[str],
+    cache: dict[Path, list[ImportStmt]],
+) -> tuple[list[str], list[Violation]]:
+    """M4: Ban `public import` of pure tactic/proof-automation modules in `Proof/` & `*Lemmas*`."""
+    scoped = [
+        rel
+        for rel in all_files
+        if rel.startswith("LeanQbe/")
+        and ("/Proof/" in f"/{rel}" or "Lemmas" in Path(rel).stem)
+    ]
+    violations: list[Violation] = []
+    for rel in scoped:
+        imps = load_imports(root / rel, cache)
+        for imp in imps:
+            if imp.is_public and _is_m4_proof_tactic_module(imp.module):
+                violations.append(
+                    Violation(
+                        leak_id="M4",
+                        file=rel,
+                        line=imp.line,
+                        module=imp.module,
+                        kind="m4-proof-public-import",
+                        detail=(
+                            f"proof-only module `{imp.module}` must use private "
+                            "`import`, not `public import`"
+                        ),
+                    )
+                )
+    return scoped, violations
+
+
+def check_m5_import_all_repo_wide(
+    root: Path,
+    allowlist: AbstractSet[str] | Mapping[str, AbstractSet[str]] | None = None,
+) -> list[Violation]:
+    """M5: Repo-wide strict zero `import all` rule across `LeanQbe*` / `LeanQbe*Test`."""
+    eff_allowlist = M5_KRAKEN_READONLY_ALLOWLIST if allowlist is None else allowlist
+    violations: list[Violation] = []
+    for rel, imp in scan_import_all_sites(root, roots=MODSYS_ROOTS, allowlist=None):
+        if not imp.is_public and not imp.is_meta:
+            if isinstance(eff_allowlist, Mapping):
+                if imp.module in eff_allowlist.get(rel, ()):
+                    continue
+            elif rel in eff_allowlist:
+                continue
+        is_bad = imp.is_public or imp.is_meta or imp.module.startswith("LeanQbe")
+        kind = "bad-import-all" if is_bad else "import-all"
+        prefix = f"{'public ' if imp.is_public else ''}{'meta ' if imp.is_meta else ''}"
+        detail = (
+            f"forbidden `{prefix}import all {imp.module}`"
+            + (" (BAD_IMPORT_ALL)" if is_bad else " (M5 repo-wide ban)")
+        )
+        violations.append(
+            Violation(
+                leak_id="M5",
+                file=rel,
+                line=imp.line,
+                module=imp.module,
+                kind=kind,
+                detail=detail,
+            )
+        )
+    return violations
+
+
+def check_m6_hub_and_leaf_tests(
+    root: Path,
+    all_files: list[str],
+    cache: dict[Path, list[ImportStmt]],
+) -> list[Violation]:
+    """M6: Ban `*Hub` imports in library/test modules and `public [meta] import` in leaf tests."""
+    rdep_counts: dict[str, int] = collections.defaultdict(int)
+    file_imps: list[tuple[str, str, list[ImportStmt]]] = []
+    for rel in all_files:
+        mod = rel_path_to_mod(Path(rel))
+        imps = load_imports(root / rel, cache)
+        file_imps.append((rel, mod, imps))
+        if mod in BARRELS:
+            continue
+        for imp in imps:
+            rdep_counts[imp.module] += 1
+    scripts_dir = root / "scripts"
+    if scripts_dir.is_dir():
+        for sp in sorted(scripts_dir.rglob("*.lean")):
+            for imp in load_imports(sp, cache):
+                rdep_counts[imp.module] += 1
+
+    violations: list[Violation] = []
+    for rel, mod, imps in file_imps:
+        if mod in BARRELS:
+            continue
+        is_test = rel.startswith(("LeanQbeTest/", "LeanQbeBootstrap0Test/"))
+        is_leaf_test = is_test and rdep_counts.get(mod, 0) == 0
+        for imp in imps:
+            if imp.module in BARRELS:
+                violations.append(
+                    Violation(
+                        leak_id="M6",
+                        file=rel,
+                        line=imp.line,
+                        module=imp.module,
+                        kind="m6-hub-import",
+                        detail=(
+                            f"forbidden hub/barrel import `{imp.module}` "
+                            "(replace with minimal direct imports)"
+                        ),
+                    )
+                )
+            if is_leaf_test and imp.is_public:
+                if imp.is_meta:
+                    violations.append(
+                        Violation(
+                            leak_id="M6",
+                            file=rel,
+                            line=imp.line,
+                            module=imp.module,
+                            kind="m6-leaf-test-public-meta-import",
+                            detail=(
+                                f"leaf test (`rdeps == 0`) uses `public meta import "
+                                f"{imp.module}` (use `meta import`)"
+                            ),
+                        )
+                    )
+                else:
+                    violations.append(
+                        Violation(
+                            leak_id="M6",
+                            file=rel,
+                            line=imp.line,
+                            module=imp.module,
+                            kind="m6-leaf-test-public-import",
+                            detail=(
+                                f"leaf test (`rdeps == 0`) uses `public import "
+                                f"{imp.module}` (use private `import`)"
+                            ),
+                        )
+                    )
+    return violations
+
+
+def _reverse_bfs_reach(
+    targets: AbstractSet[str],
+    rev_adj: Mapping[str, list[str]],
+) -> dict[str, tuple[int, str | None, str]]:
+    """Compute shortest `(hops, next_hop, sink)` from each module reaching `targets`."""
+    dist: dict[str, tuple[int, str | None, str]] = {
+        t: (0, None, t) for t in sorted(targets)
+    }
+    queue: collections.deque[str] = collections.deque(sorted(targets))
+    while queue:
+        cur = queue.popleft()
+        hops, _, sink = dist[cur]
+        for caller in rev_adj.get(cur, ()):
+            if caller not in dist:
+                dist[caller] = (hops + 1, cur, sink)
+                queue.append(caller)
+    return dist
+
+
+def _shortest_chain_from_imps(
+    imps: list[ImportStmt],
+    dist: Mapping[str, tuple[int, str | None, str]],
+) -> tuple[ImportStmt, str, list[str]] | None:
+    """Return `(first_imp, sink, chain)` minimizing hop count to `dist`, breaking ties by line."""
+    best: tuple[int, int, ImportStmt, str] | None = None
+    for imp in imps:
+        hit = dist.get(imp.module)
+        if hit is None:
+            continue
+        cand = (hit[0], imp.line, imp, hit[2])
+        if best is None or (cand[0], cand[1]) < (best[0], best[1]):
+            best = cand
+    if best is None:
+        return None
+    _, _, first_imp, sink = best
+    chain: list[str] = [first_imp.module]
+    nxt = dist[first_imp.module][1]
+    while nxt is not None:
+        chain.append(nxt)
+        nxt = dist[nxt][1]
+    return first_imp, sink, chain
+
+
+def check_h1_hints_firewall(
+    root: Path,
+    all_files: list[str],
+    cache: dict[Path, list[ImportStmt]],
+    *,
+    scoped_files: list[str] | None = None,
+    gf_claims: AbstractSet[str] | None = None,
+) -> tuple[list[str], list[Violation]]:
+    """H1: Ban `{Build/*, Vibesat/Link/*, MainCert*, Claims/*}` transitive paths to Live/Spill."""
+    eff_gf = H1_CLAIMS_GF if gf_claims is None else gf_claims
+    graph_files = (
+        all_files
+        if scoped_files is None
+        else sorted(set(all_files) | set(_discover_modsys_files(root, ("LeanQbe",))))
+    )
+    scoped = sorted(
+        rel
+        for rel in (all_files if scoped_files is None else scoped_files)
+        if H1_SCOPE_RE.match(rel)
+    )
+    rev_adj: dict[str, list[str]] = collections.defaultdict(list)
+    imps_by_rel: dict[str, list[ImportStmt]] = {}
+    for rel in graph_files:
+        mod = rel_path_to_mod(Path(rel))
+        imps = load_imports(root / rel, cache)
+        imps_by_rel[rel] = imps
+        for imp in imps:
+            rev_adj[imp.module].append(mod)
+
+    core_dist = _reverse_bfs_reach(H1_CORE_FORBIDDEN_MODS, rev_adj)
+    bridge_dist = _reverse_bfs_reach(H1_BRIDGE_FORBIDDEN_MODS, rev_adj)
+    violations: list[Violation] = []
+    for rel in scoped:
+        if rel in eff_gf:
+            continue
+        imps = imps_by_rel.get(rel)
+        if imps is None:
+            imps = load_imports(root / rel, cache)
+        hit = _shortest_chain_from_imps(imps, core_dist) or _shortest_chain_from_imps(
+            imps, bridge_dist
+        )
+        if hit is None:
+            continue
+        first_imp, sink, chain = hit
+        violations.append(
+            Violation(
+                leak_id="H1",
+                file=rel,
+                line=first_imp.line,
+                module=sink,
+                kind="h1-hints-firewall-leak",
+                detail=(
+                    f"transitive path to `{sink}` (via `{' -> '.join(chain)}`; "
+                    "keep live hints behind `MainHints`)"
+                ),
+            )
+        )
+    return scoped, violations

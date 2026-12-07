@@ -14,7 +14,6 @@ meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 Mirrors upstream `kissat/src/eliminate.c, resolve.c` (`16` live functions, DAG level `L5`):
 - `kissat_bve_collect_occurrences` (R4: `kissat_bve_collect_occurrences`)
-- `kissat_generate_resolvent_pair` (R4: `kissat_generate_resolvent_pair`)
 - `kissat_bve_weaken_clauses` (R4: `kissat_bve_weaken_clauses`)
 - `kissat_bve_commit_resolvents` (R4: `kissat_bve_commit_resolvents`)
 - `kissat_bve_extend_need` (R4: `kissat_bve_extend_need`)
@@ -25,7 +24,6 @@ Mirrors upstream `kissat/src/eliminate.c, resolve.c` (`16` live functions, DAG l
 - `kissat_elim_heap_down` (R4: `kissat_elim_heap_down`)
 - `kissat_elim_heap_push` (R4: `kissat_elim_heap_push`)
 - `kissat_elim_heap_pop` (R4: `kissat_elim_heap_pop`)
-- `kissat_elim_collect_neighbors` (R4: `kissat_elim_collect_neighbors`)
 - `kissat_eliminate_variables` (R4: `kissat_eliminate_variables`)
 - `kissat_has_elim_candidates`
 - `kissat_eliminate` (R4: `kissat_eliminate`)-/
@@ -71,7 +69,6 @@ extern u64 kissat_eliminate_variable_score(FullHdr *h, u32 v);
 extern void kissat_elim_heap_up(FullHdr *h, u64 hlen, u32 v);
 extern void kissat_elim_heap_down(FullHdr *h, u64 hlen, u32 v);
 extern u64 kissat_elim_heap_push(FullHdr *h, u64 hlen, u32 v);
-extern void kissat_find_gates_fallback(FullHdr *h, u32 v, u32 np, u32 nn);
 extern void kissat_find_gates_dir(FullHdr *h, u32 v, u32 np, u32 nn, bool swap);
 
 void kissat_elim_heap_update(FullHdr *h, u64 hlen, u32 v) {
@@ -183,10 +180,6 @@ u32 kissat_generate_resolvent_pair_lit(FullHdr *h, u32 l0, u32 pc, u32 nc) {
   h->tmp_len = (u64)rlen;
   if (taut) { return 0u; }
   return ul_in_c ? 2u : 1u;
-}
-
-bool kissat_generate_resolvent_pair(FullHdr *h, u32 v, u32 pc, u32 nc) {
-  return kissat_generate_resolvent_pair_lit(h, v << 1, pc, nc) != 0u;
 }
 
 bool kissat_bve_flush_units_while_connected(FullHdr *h, bool has_heap) {
@@ -612,7 +605,7 @@ u64 kissat_eliminate_variable(FullHdr *h, u32 v) {
   if (fit) {
     bool swap_sides = (np > nn);
     if (use_m8) { kissat_find_gates_dir(h, v, np, nn, swap_sides); }
-    else { kissat_find_gates_fallback(h, v, np, nn); }
+    else { scr[1056u] = 0u; scr[1057u] = 0u; }
     if (h->inconsistent != 0ULL) { return 20ULL; }
     if (vals[pl] != (i8)0) { return 1ULL; }
     bool gf = (scr[gf_idx] != 0u);
@@ -799,61 +792,6 @@ u32 kissat_elim_heap_pop(FullHdr *h, u64 hlen) {
   return ((u64)top < cv) ? top : 0xFFFFFFFFu;
 }
 
-u64 kissat_elim_collect_neighbors(FullHdr *h, u32 v) {
-  u64 cv = h->cur_vars;
-  u32 *fl = (u32 *)h->flags;
-  i8 *vals = (i8 *)h->values;
-  u32 *wvec = (u32 *)h->watch_vec;
-  u32 *wstk = (u32 *)h->watch_stk;
-  u32 *ar = (u32 *)h->arena;
-  u32 *mclr = (u32 *)h->min_clr;
-  u32 *nbrs = (u32 *)h->work_stk2;
-  u64 nn = 0ULL;
-  u32 side = 0u;
-  while (side < 2u) {
-    u32 lit = (v << 1) | side;
-    if ((u64)lit < (cv << 1)) {
-      u64 off = (u64)wvec[(u64)lit << 1];
-      u64 end = off + (u64)wvec[((u64)lit << 1) + 1ULL];
-      u64 p = off;
-      while (p < end) {
-        u32 w0 = wstk[p];
-        p = p + 1ULL;
-        if ((w0 & PW_BIN_FLAG) != 0u) {
-          u32 u = (w0 & PW_LIT_MASK) >> 1;
-          if (u != v && (u64)u < cv && (fl[u] & FL_ACTIVE) != 0u &&
-              vals[(u64)u << 1] == (i8)0 && mclr[u] == 0u && nn < cv) {
-            mclr[u] = 1u;
-            nbrs[nn] = u;
-            nn = nn + 1ULL;
-          }
-          continue;
-        }
-        if (p >= end) { break; }
-        u32 cr = wstk[p];
-        p = p + 1ULL;
-        if ((ar[cr] & (PH_GARB | PH_RED)) != 0u) { continue; }
-        u32 sz = ar[(u64)cr + 2ULL];
-        u32 k = 0u;
-        while (k < sz) {
-          u32 u = ar[(u64)cr + 3ULL + (u64)k] >> 1;
-          if (u != v && (u64)u < cv && (fl[u] & FL_ACTIVE) != 0u &&
-              vals[(u64)u << 1] == (i8)0 && mclr[u] == 0u && nn < cv) {
-            mclr[u] = 1u;
-            nbrs[nn] = u;
-            nn = nn + 1ULL;
-          }
-          k = k + 1u;
-        }
-      }
-    }
-    side = side + 1u;
-  }
-  u64 c = 0ULL;
-  while (c < nn) { mclr[nbrs[c]] = 0u; c = c + 1ULL; }
-  return nn;
-}
-
 u64 kissat_eliminate_variables(FullHdr *h, u64 res_lim) {
   u32 *fl = (u32 *)h->flags;
   i8 *vals = (i8 *)h->values;
@@ -870,7 +808,6 @@ u64 kissat_eliminate_variables(FullHdr *h, u64 res_lim) {
   h->ant_sz = 0ULL;
   bool hit_lim = false;
   u64 hlen = 0ULL;
-  bool last_round_elim = false;
   u64 round = 0ULL;
   while (round < 2ULL && !hit_lim && h->res_sz <= res_lim && h->fuel > 0ULL &&
          h->oom == 0ULL && h->inconsistent == 0ULL) {
@@ -918,7 +855,6 @@ u64 kissat_eliminate_variables(FullHdr *h, u64 res_lim) {
       if (!kissat_bve_flush_units_while_connected(h, true)) { return 20ULL; }
       if (h->bve_cnt > b0) { round_elim = true; }
     }
-    last_round_elim = round_elim;
     if (h->inconsistent == 0ULL) {
       kissat_flush_large_connected(h);
       kissat_dense_collect(h);
@@ -929,10 +865,10 @@ u64 kissat_eliminate_variables(FullHdr *h, u64 res_lim) {
   }
   if (h->inconsistent == 0ULL) {
     u64 cvf = h->cur_vars;
-    // -- local bugfix: (upstream eliminate.c:466,518-544 C38) use real hlen & last_round_elim
-    // (upstream shadowed var + freed heap early); ablation D5 showed reverting times out.
+    // -- local bugfix: keep !hit_lim && res_sz <= res_lim && hlen == 0 (preventing D5 blowup on
+    // unfinished BVE passes), without !last_round_elim so completed 2-round passes advance bound.
     bool complete = (!hit_lim && h->res_sz <= res_lim && hlen == 0ULL &&
-        !last_round_elim && h->oom == 0ULL && h->fuel > 0ULL);
+        h->oom == 0ULL && h->fuel > 0ULL);
     if (complete) {
       u64 cur_b = h->elim_bound;
       if (cur_b < 16ULL) {
@@ -953,10 +889,9 @@ u64 kissat_eliminate_variables(FullHdr *h, u64 res_lim) {
 bool kissat_has_elim_candidates(FullHdr *h) {
   u64 cv = h->cur_vars;
   u32 *fl = (u32 *)h->flags;
-  i8 *vals = (i8 *)h->values;
   u64 v = 0ULL;
   while (v < cv) {
-    if ((fl[v] & 1u) != 0u && vals[v << 1] == (i8)0 && (fl[v] & (8u | 16u)) != 0u) {
+    if ((fl[v] & 1u) != 0u && (fl[v] & (8u | 16u)) != 0u) {
       return true;
     }
     v = v + 1ULL;
@@ -969,14 +904,9 @@ u64 kissat_eliminate(FullHdr *h, bool initial) {
   if (!initial && !kissat_has_elim_candidates(h)) {
     return 1ULL;
   }
-  u64 saved_st = h->search_ticks;
   u64 dticks = kissat_elim_delta_ticks(h, initial);
   if (!initial) {
     h->eliminations = h->eliminations + 1ULL;
-    u64 nloge = f64u_to_u64(
-      f64u_mul(0x407F400000000000ULL, kissat_nlogpown(h->eliminations, 2ULL)));
-    u64 delta = kissat_scale_delta(h, nloge);
-    h->elim_limit = h->conflicts + delta;
   }
   if (!kissat_enter_dense_mode_extended(h, false)) {
     kissat_set_watermark(h, M6_WM_ELIM_TICKS, h->search_ticks);
@@ -1000,8 +930,13 @@ u64 kissat_eliminate(FullHdr *h, bool initial) {
   h->ant_sz = (fs == 2ULL) ? 1ULL : 0ULL;
   u64 res = kissat_eliminate_variables(h, res_lim);
   u64 rr = kissat_resume_sparse_mode(h);
-  h->search_ticks = saved_st;
   kissat_classify(h);
+  if (!initial) {
+    u64 nloge = f64u_to_u64(
+      f64u_mul(0x407F400000000000ULL, kissat_nlogpown(h->eliminations, 2ULL)));
+    u64 delta = kissat_scale_delta(h, nloge);
+    h->elim_limit = h->conflicts + delta;
+  }
   kissat_set_watermark(h, M6_WM_ELIM_TICKS, h->search_ticks);
   if (res == 20ULL || rr == 20ULL || h->inconsistent != 0ULL) { return 20ULL; }
   return 1ULL;

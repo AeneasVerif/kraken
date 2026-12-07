@@ -14,7 +14,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -29,7 +28,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -86,7 +84,7 @@ private theorem fd_parse_outs_core (Γ : Env)
   have hTakeBuf : bufBytes.take bufLen.toNat = bufBytes := by rw [hBufLen, List.take_length]
   have hMaxM : hdr.M ≤ aigerMaxM := hHdrProps.1
   unfold aigerMaxM at hMaxM
-  have hMaxLit : (2#32 * vM + 1#32).toNat = 2 * hdr.M + 1 := by c0_bv_omega [hVM, hMaxM]
+  have hMaxLit : (2#32 * vM + 1#32).toNat = 2 * hdr.M + 1 := by bv_omega
   sym =>
     tactic =>
       refine wp_join_group (ts := [i64])
@@ -195,7 +193,7 @@ private theorem fd_parse_outs_core (Γ : Env)
                                         omega
                                       have hJCur : j.toNat < curOut.length := by omega
                                       have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                                        have := vO.isLt; c0_bv_omega [hJLt, hVO]
+                                        have := vO.isLt; bv_omega
                                       have hRem :
                                           hdr.O - j.toNat = (hdr.O - (j.toNat + 1)) + 1 := by
                                         omega
@@ -219,7 +217,7 @@ private theorem fd_parse_outs_core (Γ : Env)
                                       refine ⟨(outNew, accOut.push (UInt32.ofBitVec lit1)),
                                         ⟨by rw [hJAdd]; omega,
                                           by rw [hOutEq]; simp [hLen],
-                                          by simp [hAcc],
+                                          by simp [hAcc]; omega,
                                           fun k hk => by
                                             rw [hJAdd] at hk
                                             rw [hOutEq]
@@ -404,129 +402,8 @@ private theorem parseAigAndsAux_step {bs : List UInt8} {I L total j pos pos1 pos
   have hb1 : ¬ (2 * (I + L + 1 + j) - d0.toNat < d1.toNat) := by omega
   simp only [hj, ↓reduceIte, hv0, hb0, Bool.false_eq_true, hv1, hb1]
 
-public theorem u32sLE_append (xs ys : List Nat) :
-    u32sLE (xs ++ ys) = u32sLE xs ++ u32sLE ys := by
-  simp [u32sLE]
-
-public theorem u32LE_len4 (n : Nat) : (u32LE n).length = 4 := by
-  simp [u32LE]
-
-public theorem cec2_write_pair_props {curCec2 mid : List UInt8} {baseOff j total : Nat}
-    (hj : j < total) (hLen : baseOff + 8 * total ≤ curCec2.length) (hMid : mid.length = 8) :
-    let slotOff := baseOff + 8 * j
-    let curCec2' := curCec2.take slotOff ++ mid ++ curCec2.drop (slotOff + 8)
-    curCec2'.length = curCec2.length ∧
-    curCec2'.take baseOff = curCec2.take baseOff ∧
-    curCec2'.drop (baseOff + 8 * total) = curCec2.drop (baseOff + 8 * total) ∧
-    (curCec2'.drop baseOff).take (8 * (j + 1)) =
-      (curCec2.drop baseOff).take (8 * j) ++ mid := by
-  intro slotOff curCec2'
-  have hTakeSlot : (curCec2.take slotOff).length = slotOff := by
-    rw [List.length_take]; omega
-  have hDropLen : (curCec2.drop (slotOff + 8)).length = curCec2.length - (slotOff + 8) :=
-    List.length_drop
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · simp only [curCec2', List.length_append, hTakeSlot, hMid, hDropLen]; omega
-  · have h1 : curCec2'.take baseOff = (curCec2.take slotOff).take baseOff := by
-      dsimp only [curCec2']
-      rw [List.append_assoc, List.take_append_of_le_length (by omega)]
-    rw [h1, List.take_take, Nat.min_eq_left (by omega)]
-  · have hPrefLen : (curCec2.take slotOff ++ mid).length = slotOff + 8 := by
-      simp [hTakeSlot, hMid]
-    have hGe : slotOff + 8 ≤ baseOff + 8 * total := by omega
-    dsimp only [curCec2']
-    rw [List.drop_append]
-    have hDropZero : List.drop (baseOff + 8 * total) (List.take slotOff curCec2 ++ mid) = [] := by
-      rw [List.drop_eq_nil_iff, hPrefLen]; omega
-    rw [hDropZero, List.nil_append, hPrefLen, List.drop_drop]
-    congr 1; omega
-  · have hTakeDecomp :
-        curCec2.take slotOff =
-          curCec2.take baseOff ++ (curCec2.drop baseOff).take (8 * j) := by
-      have h1 := List.take_add (l := curCec2) (i := baseOff) (j := 8 * j)
-      simpa [slotOff] using h1
-    dsimp only [curCec2']
-    rw [hTakeDecomp, List.append_assoc, List.append_assoc]
-    have hLenBase : (curCec2.take baseOff).length = baseOff := by
-      rw [List.length_take]; omega
-    have hDropNil : List.drop baseOff (curCec2.take baseOff) = [] :=
-      List.drop_eq_nil_of_le (Nat.le_of_eq hLenBase)
-    rw [List.drop_append, hDropNil, hLenBase, Nat.sub_self, List.drop_zero,
-      List.nil_append, ← List.append_assoc]
-    have hLHS : ((curCec2.drop baseOff).take (8 * j) ++ mid).length = 8 * (j + 1) := by
-      simp [List.length_take, hMid]; omega
-    exact (List.take_append_of_le_length (Nat.le_of_eq hLHS.symm)).trans
-      (List.take_of_length_le (Nat.le_of_eq hLHS))
-
-public theorem cec2_slice_for_pair {workPtr dst : BitVec 64} {curCec2 : List UInt8}
-    {baseOff j total : Nat} {R : Mem 64 → Prop} {m : Mem 64}
-    (hj : j < total) (hLen : baseOff + 8 * total ≤ curCec2.length)
-    (hDst : dst = workPtr + BitVec.ofNat 64 (baseOff + 8 * j))
-    (hm : (bytesMem workPtr curCec2 ⋆ R) m) :
-    let slotOff := baseOff + 8 * j
-    let mid0 := ((curCec2.drop slotOff).take 8).take 4
-    let mid1 := ((curCec2.drop slotOff).take 8).drop 4
-    mid0.length = 4 ∧ mid1.length = 4 ∧
-    (bytesMem dst mid0 ⋆ bytesMem (dst + 4#64) mid1 ⋆
-      (bytesMem workPtr (curCec2.take slotOff) ⋆
-       bytesMem (workPtr + BitVec.ofNat 64 (slotOff + 8)) (curCec2.drop (slotOff + 8)) ⋆ R)) m := by
-  intro slotOff mid0 mid1
-  have hle : slotOff + 8 ≤ curCec2.length := by omega
-  have hMidLen : ((curCec2.drop slotOff).take 8).length = 8 := by
-    rw [List.length_take, List.length_drop]; omega
-  refine ⟨by simp [mid0, hMidLen], by simp [mid1, hMidLen], ?_⟩
-  rw [bytesMem_slice workPtr curCec2 hle,
-    bytesMem_split (workPtr + BitVec.ofNat 64 slotOff) ((curCec2.drop slotOff).take 8)
-      (off := 4) (by rw [hMidLen]; omega)] at hm
-  have hPtr4 : workPtr + BitVec.ofNat 64 slotOff + BitVec.ofNat 64 4 = dst + 4#64 := by
-    rw [hDst]
-  have hSwap :
-      bytesMem (workPtr + BitVec.ofNat 64 slotOff + BitVec.ofNat 64 4)
-          (((curCec2.drop slotOff).take 8).drop 4) =
-        bytesMem (dst + 4#64) mid1 := by
-    rw [hPtr4]
-  have hSwap0 :
-      bytesMem (workPtr + BitVec.ofNat 64 slotOff) (((curCec2.drop slotOff).take 8).take 4) =
-        bytesMem dst mid0 := by
-    rw [← hDst]
-  rw [hSwap, hSwap0] at hm
-  framecalc using hm
-
-public theorem cec2_rejoin_pair {workPtr dst : BitVec 64} {curCec2 : List UInt8}
-    {baseOff j : Nat} {m1 m0 : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
-    (hLen : baseOff + 8 * j + 8 ≤ curCec2.length)
-    (hDst : dst = workPtr + BitVec.ofNat 64 (baseOff + 8 * j))
-    (hm :
-      (bytesMem dst (u32LE m1.toNat) ⋆ bytesMem (dst + 4#64) (u32LE m0.toNat) ⋆
-        (bytesMem workPtr (curCec2.take (baseOff + 8 * j)) ⋆
-         bytesMem (workPtr + BitVec.ofNat 64 (baseOff + 8 * j + 8))
-           (curCec2.drop (baseOff + 8 * j + 8)) ⋆ R)) m) :
-    (bytesMem workPtr
-      (curCec2.take (baseOff + 8 * j) ++ (u32LE m1.toNat ++ u32LE m0.toNat) ++
-        curCec2.drop (baseOff + 8 * j + 8)) ⋆ R) m := by
-  have hMid8 : (u32LE m1.toNat ++ u32LE m0.toNat).length = 8 := by
-    simp [u32LE_len4]
-  have hJoin :
-      (bytesMem dst (u32LE m1.toNat) ⋆ bytesMem (dst + 4#64) (u32LE m0.toNat)) =
-      bytesMem (workPtr + BitVec.ofNat 64 (baseOff + 8 * j))
-        (u32LE m1.toNat ++ u32LE m0.toNat) := by
-    symm
-    rw [bytesMem_append (workPtr + BitVec.ofNat 64 (baseOff + 8 * j))
-      (u32LE m1.toNat) (u32LE m0.toNat), u32LE_len4, ← hDst]
-  rw [← bytesMem_replace (a := workPtr) (bs := curCec2)
-    (mid := u32LE m1.toNat ++ u32LE m0.toNat) (off := baseOff + 8 * j) (len := 8)
-    hMid8 hLen]
-  have hFrame :
-      (bytesMem (workPtr + BitVec.ofNat 64 (baseOff + 8 * j))
-          (u32LE m1.toNat ++ u32LE m0.toNat) ⋆
-        (bytesMem workPtr (curCec2.take (baseOff + 8 * j)) ⋆
-         bytesMem (workPtr + BitVec.ofNat 64 (baseOff + 8 * j + 8))
-           (curCec2.drop (baseOff + 8 * j + 8)) ⋆ R)) m := by
-    rw [← hJoin]; exact hm
-  framecalc using hFrame
-
 private theorem ands_iter_bv {vI vL j d0 d1 : BitVec 32} {I L M jNat : Nat}
-    (hMaxM : M ≤ 0x03FFFFFE) (hVI : vI.toNat = I) (hVL : vL.toNat = L) (hj : j.toNat = jNat)
+    (_hMaxM : M ≤ 0x03FFFFFE) (hVI : vI.toNat = I) (hVL : vL.toNat = L) (hj : j.toNat = jNat)
     (hIL : I + L + 1 + jNat ≤ M) (hd0Ne : d0 ≠ 0#32)
     (hd0LeNat : d0.toNat ≤ 2 * (I + L + 1 + jNat))
     (hd1LeNat : d1.toNat ≤ 2 * (I + L + 1 + jNat) - d0.toNat) :
@@ -539,10 +416,10 @@ private theorem ands_iter_bv {vI vL j d0 d1 : BitVec 32} {I L M jNat : Nat}
   have hd0U32Ne : UInt32.ofBitVec d0 ≠ 0 := fun h0 => hd0Ne (congrArg UInt32.toBitVec h0)
   have hr0Eq : (2 : BitVec 32) * (vI + vL + 1 + j) - d0 = BitVec.ofNat 32 r0Nat := by
     apply BitVec.eq_of_toNat_eq
-    dsimp only [r0Nat]; c0_bv_omega [hVI, hVL, hj, hMaxM, hIL, hd0LeNat]
+    dsimp only [r0Nat]; bv_omega
   have hr1Eq : (2 : BitVec 32) * (vI + vL + 1 + j) - d0 - d1 = BitVec.ofNat 32 r1Nat := by
     apply BitVec.eq_of_toNat_eq
-    dsimp only [r1Nat]; c0_bv_omega [hVI, hVL, hj, hMaxM, hIL, hd0LeNat, hd1LeNat]
+    dsimp only [r1Nat]; bv_omega
   exact ⟨hd0U32Ne, by omega, by omega, hr0Eq, hr1Eq⟩
 
 private theorem emit_next_eq {curCec2 : List UInt8} {accAnds : Array (UInt32 × UInt32)}
@@ -601,13 +478,13 @@ private theorem ands_d1_le {vI vL j d0 d1 : BitVec 32} {I L M jNat : Nat}
 private theorem ands_dst_eq {workPtr relOff : BitVec 64} {j : BitVec 32}
     {baseOff total cecLen : Nat}
     (hRel : relOff = BitVec.ofNat 64 (baseOff - 20))
-    (h20 : 20 ≤ baseOff) (hFit : baseOff + 8 * total ≤ cecLen) (h64 : cecLen < 2 ^ 64)
-    (hj : j.toNat < total) :
+    (h20 : 20 ≤ baseOff) (_hFit : baseOff + 8 * total ≤ cecLen) (_h64 : cecLen < 2 ^ 64)
+    (_hj : j.toNat < total) :
     workPtr + 20#64 + relOff + 8#64 * BitVec.setWidth 64 j =
       workPtr + BitVec.ofNat 64 (baseOff + 8 * j.toNat) := by
   rw [hRel]
   have := j.isLt
-  c0_bv_omega [h20, hFit, h64, hj]
+  bv_omega
 
 private theorem fd_emit_ands_gold (Γ : Env)
     (hWr32 : Γ.Has "fd_wr32" fdWr32Spec) (hPvar : Γ.Has "fd_pvarint" fdPvarintSpec)
@@ -779,7 +656,7 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                             have : j.toNat < s.A0.toNat := BitVec.lt_def.mp hJLtLt
                                             omega
                                           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                                            have := s.A0.isLt; c0_bv_omega [hJLt, hVA]
+                                            have := s.A0.isLt; bv_omega
                                           have hd0LeNat := ands_d0_le hMaxM hVI hVL rfl (by omega)
                                             hd0Le
                                           have hd1LeNat := ands_d1_le hMaxM hVI hVL rfl (by omega)
@@ -901,7 +778,7 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                                      by rw [hL', hCecLen'],
                                                      by rw [hPre', hPrefPre],
                                                      by rw [hPost', hPrefPost],
-                                                     by simp [hAcc],
+                                                     by simp [hAcc]; omega,
                                                      by rw [hJAdd]; exact hEmitNext,
                                                      by rw [hJAdd]; exact hPNext,
                                                      ?_⟩,
@@ -1069,7 +946,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                     fsteps_nogrp
                                     ftactic =>
                                       refine ⟨?_, hm6⟩
-                                      have := s.A0.isLt; dsimp only [relOff]; c0_bv_omega)
+                                      have := s.A0.isLt; dsimp only [relOff]; bv_omega)
                               rintro _ ⟨relInit, ⟨⟩⟩ m7 ⟨hdbI, hm7⟩; subst relInit
                               rw [← fdCtxMem_eq_At, hRinit] at hm7
                               sym =>
@@ -1123,7 +1000,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                             have : j.toNat < s.A1.toNat := BitVec.lt_def.mp hJLtLt
                                             omega
                                           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                                            have := s.A1.isLt; c0_bv_omega [hJLt, hVA]
+                                            have := s.A1.isLt; bv_omega
                                           have hd0LeNat := ands_d0_le hMaxM hVI hVL rfl (by omega)
                                             hd0Le
                                           have hd1LeNat := ands_d1_le hMaxM hVI hVL rfl (by omega)
@@ -1245,7 +1122,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                                      by rw [hL', hCecLen'],
                                                      by rw [hPre', hPrefPre],
                                                      by rw [hPost', hPrefPost],
-                                                     by simp [hAcc],
+                                                     by simp [hAcc]; omega,
                                                      by rw [hJAdd]; exact hEmitNext,
                                                      by rw [hJAdd]; exact hPNext,
                                                      ?_⟩,

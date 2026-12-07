@@ -11,10 +11,11 @@ public import LeanQbe.T.Examples.Cec.HybLink
 public import LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # CEC v2 Hybrid FastInterp Base-0 Wrapper Proofs (`FastInterp.CecHybridFiLemmas`)
@@ -44,7 +45,6 @@ namespace LeanQbe.T.Examples.FastInterp
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Wasm
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Arisca.WasmFull
 open LeanQbe.T.Examples.Arisca.Spec.Lib
@@ -53,7 +53,7 @@ open LeanQbe.T.Examples.Bitblast.Proofs.AriscaFull
 open LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Src.HybModule
 open LeanQbe.T.Examples.Cec.Spec
@@ -441,6 +441,9 @@ public theorem cec_hyb_check_fi_wp (Γ : Env)
         show (128#64 : BitVec 64).toNat = 128 from rfl]
     have hm_top : (bytes 0#64 bs1 ⋆ (bytes p2 bs2 ⋆ region po n.toNat ⋆ R)) m :=
       sep_cast hm (by ac_rfl)
+    have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
+    c0_hstraight
+    refine ⟨readU64LE bs1 0, hld, ?_⟩
     c0_hstraight
     rw [hyb_wp_group]
     intro Js hJs
@@ -491,6 +494,9 @@ public theorem cec_hyb_check_fi_wp (Γ : Env)
           have hwk_le : workCap ≤ hostRem := BitVec.le_def.mpr (by omega)
           have har_nat : arWorkCap.toNat = hostRem.toNat - workCap.toNat := by
             dsimp only [arWorkCap]; rw [BitVec.toNat_sub_of_le hwk_le]
+          c0_hstraight
+          have hld8 := loadVal_bytes_u64_readU64LE (off := 8) (by omega) (by omega) hm_top
+          refine ⟨readU64LE bs1 8, hld8, ?_⟩
           c0_hstraight
           rw [hyb_wp_group]
           intro JsF hJsF

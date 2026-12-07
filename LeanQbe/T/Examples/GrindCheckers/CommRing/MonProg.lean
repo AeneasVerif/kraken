@@ -4,10 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.GrindCheckers.CommRing.Elab
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.Spec
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.GrindCheckers.CommRing.Elab
 
 /-!
 # `GrindCheckers.CommRing.MonProg`: Shared Monomial & Merge-Sort C0 Kernels

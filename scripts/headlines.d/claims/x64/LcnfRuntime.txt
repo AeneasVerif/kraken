@@ -1,0 +1,16 @@
+# Headline claims for LeanQbe.Claims.X64.LcnfRuntime
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.listSumSpec_def
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.treeDemoSpecs_def
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.factLoopEnv_factStr_iff
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.factStrSpec_def
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.arrayPushSetGetSpec_def
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.baCowSetGetSpec_def
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.mutRecDemoSpecs_def
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.recDemoX64_listSum_fnSpec
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.recDemoX64_listSum_10_20_30_run
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.treeDemoX64_treeSum_fnSpec
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.treeDemoX64_treeSum_sample_run
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.factLoopX64_factStr_fnSpec
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.arrayDemoX64_fnSpecs
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.mutRecDemoX64_fnSpecs
+LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.mutRecDemoX64_roseSum_sample_run

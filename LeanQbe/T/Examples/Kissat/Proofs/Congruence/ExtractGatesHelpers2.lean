@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ExtractGatesHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
@@ -44,7 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Shared Compact IR Builders -/
 
@@ -748,19 +748,19 @@ public theorem eg_pass0_cas9_ht_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
   obtain ⟨hg0, hi1, hi2, hh3, he4⟩ :=
     eg_cas9_u32_ok (by omega) hu3 hu5 hlt5 hc3_ff hc4_ff
   rw [← hcas9] at hg0 hi1 hi2 hh3 he4; dsimp only at hg0 hi1 hi2 hh3 he4
-  refine eg_tr_inc_wp inv0 (by rw [Dense.bv32_setWidth64_toNat, htrl0]; omega) hmp
+  refine eg_tr_inc_wp inv0 (by rw [Common.bv32_setWidth64_toNat, htrl0]; omega) hmp
     fun tr1 m1 htr1 hm1 => ?_
   let vs1 := vs0.set .tarjan_reach tr1
   have inv1 : EgInv F0 F_cur h vs1 := egInv_with_tr inv0 htr1
   refine eg_tr_inc_wp inv1 (by
-      rw [Dense.bv32_setWidth64_toNat]; change _ < tr1.length; rw [htr1]; omega) hm1
+      rw [Common.bv32_setWidth64_toNat]; change _ < tr1.length; rw [htr1]; omega) hm1
     fun tr2 m2 htr2 hm2 => ?_
   let vs2 := vs0.set .tarjan_reach tr2
   have hvs2_eq : vs1.set .tarjan_reach tr2 = vs2 := by cases vs0; rfl
   rw [hvs2_eq] at hm2
   have inv2 : EgInv F0 F_cur h vs2 := egInv_with_tr inv0 htr2
   refine eg_tr_inc_wp inv2 (by
-      rw [Dense.bv32_setWidth64_toNat]; change _ < tr2.length; rw [htr2]; omega) hm2
+      rw [Common.bv32_setWidth64_toNat]; change _ < tr2.length; rw [htr2]; omega) hm2
     fun tr3 m3 htr3 hm3 => ?_
   let vs3 := vs0.set .tarjan_reach tr3
   have hvs3_eq : vs2.set .tarjan_reach tr3 = vs3 := by cases vs0; rfl
@@ -854,7 +854,7 @@ public theorem eg_pass0_cas9_ht_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
             have htrl4 : vs4.tarjan_reach.length = 2 * h.max_vars.toNat :=
               inv4.arr_lens .tarjan_reach (by decide)
             have he4_tr : (e4.setWidth 64).toNat < vs4.tarjan_reach.length := by
-              rw [Dense.bv32_setWidth64_toNat, htrl4]
+              rw [Common.bv32_setWidth64_toNat, htrl4]
               exact Nat.lt_of_lt_of_le (he4 hge5) (by omega)
             exact eg_tr_inc_wp inv4 he4_tr hm4 fun tr5 m5 htr5 hm5 =>
               hJ5 () m5 ⟨vs4.set .tarjan_reach tr5, egInv_with_tr inv4 htr5,
@@ -868,7 +868,7 @@ public theorem eg_pass0_cas9_ht_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
           have htrl3 : vs3.tarjan_reach.length = 2 * h.max_vars.toNat :=
             inv3.arr_lens .tarjan_reach (by decide)
           have hh3_tr : (h3.setWidth 64).toNat < vs3.tarjan_reach.length := by
-            rw [Dense.bv32_setWidth64_toNat, htrl3]
+            rw [Common.bv32_setWidth64_toNat, htrl3]
             exact Nat.lt_of_lt_of_le (hh3 hge4) (by omega)
           exact eg_tr_inc_wp inv3 hh3_tr hm3 fun tr4 m4 htr4 hm4 =>
             hJ4 () m4 ⟨vs0.set .tarjan_reach tr4, egInv_with_tr inv0 htr4,

@@ -4,8 +4,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Arm64.BitblastKbNv
-public import LeanQbe.T.Arm64.BitblastKbNvCdcl
+public import LeanQbe.T.Arm64.BenchAbi
+public import LeanQbe.T.Examples.Bitblast.Build.Arm64.KLinked
+public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
+public import LeanQbe.T.Examples.Bitblast.NvCdcl.FullNvCdcl
+import LeanQbe.T.Arm64.BitblastKbNv
+import LeanQbe.T.Arm64.BitblastKbNvCdcl
 
 /-!
 # Kissat-Invoking `kbCert` Non-Vacuity Witnesses on Arm64 (`LeanQbe/Claims/Arm64/BitblastKb.lean`)
@@ -45,7 +49,6 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.BitblastKb
 
 open Std.Sat Std.Tactic.BVDecide Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64
-open LeanQbe.T.Arm64.BitblastKbNv LeanQbe.T.Arm64.BitblastKbNvCdcl
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
 open LeanQbe.T.Examples.Bitblast.NvCdcl
@@ -59,6 +62,36 @@ section KeyDefinitions
 /-- `armTarget.Defined h l`: label `l` occurs in `h.prog`. -/
 public theorem armTarget_Defined_def (h : _root_.Host) (l : Sym) :
     armTarget.Defined h l ↔ ∃ k : Nat, h.prog[k]? = some (armTarget.frame.label l) := Iff.rfl
+
+/-- `armTarget.FnSpec h sym spec n nX`: machine execution satisfies `spec` on valid AAPCS64
+entry states with `n`-byte stack + frame `R`, returning via `Q` or exiting cleanly via `X`. -/
+public theorem armTarget_FnSpec_def (h : _root_.Host) (sym : Sym) {as bs : List Ty}
+    (spec : Spec as bs) (n nX : Nat) :
+    armTarget.FnSpec h sym spec n nX ↔
+      ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+      ∀ (s : armTarget.mach.MData) (ra : armTarget.mach.Addr) (R : Mem 64 → Prop),
+        armTarget.ArgsIn args s → armTarget.frameSpec.raReg s ra →
+        armTarget.frameSpec.spEntry (armTarget.mach.getGpr s armTarget.frame.sp) →
+        (armTarget.mach.mem s =⋆ Eq m ⋆
+          armTarget.Entry (armTarget.mach.getGpr s armTarget.frame.sp) ra n ⋆ R) →
+        Eventually (armTarget.mach.step h) (fun st =>
+          (armTarget.mach.pc st = ra ∧ ∃ rets m', Q rets m' ∧
+            armTarget.RetsIn rets (armTarget.mach.data st) ∧
+            armTarget.Restored s (armTarget.mach.data st) ∧
+            (armTarget.mach.mem (armTarget.mach.data st) =⋆
+              Eq m' ⋆ armTarget.Exit (armTarget.mach.getGpr s armTarget.frame.sp) n ⋆ R)) ∨
+          (∃ sym' cs xs m', X sym' cs xs m' ∧ armTarget.Defined h sym' ∧
+            armTarget.mach.pc st = armTarget.mach.labelAddr h sym' ∧
+            armTarget.ArgsIn xs (armTarget.mach.data st) ∧
+            armTarget.frameSpec.spEntry
+              (armTarget.mach.getGpr (armTarget.mach.data st) armTarget.frame.sp) ∧
+            ∃ (ra' : armTarget.mach.Addr) (n' : Nat) (F : Mem 64 → Prop),
+              nX ≤ n' ∧ n' + armTarget.frame.raBytes ≤ 2 ^ 64 ∧
+              armTarget.frameSpec.raReg (armTarget.mach.data st) ra' ∧
+              (armTarget.mach.mem (armTarget.mach.data st) =⋆ Eq m' ⋆
+                armTarget.Entry (armTarget.mach.getGpr (armTarget.mach.data st) armTarget.frame.sp)
+                  ra' n' ⋆ F ⋆ R)))
+          (armTarget.mach.mkState s (armTarget.mach.labelAddr h sym)) := Iff.rfl
 
 /-- `bvSolveTrivialUnsatCond`: constant-input negated-true root bytecode forcing `ret0 = 20#64`. -/
 public theorem bvSolveTrivialUnsatCond_def (progPtr : BitVec 64) (progBytes : List UInt8)

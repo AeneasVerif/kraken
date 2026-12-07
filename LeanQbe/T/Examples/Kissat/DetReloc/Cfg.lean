@@ -147,7 +147,6 @@ def specialPhaseSigs : SigTable := [
   ("kissat_move_redundant_pass2", mkSig [kHdr, kScal, kScal, kScal, kDataPtr] []),
   ("kissat_move_redundant_buffered", mkSig [kHdr, kScal, kScal, kDataPtr] []),
   ("kissat_compact_queue_sift", mkSig [kDataPtr, kDataPtr, kScal, kScal] []),
-  ("kissat_compact_heap_sift", mkSig [kDataPtr, kDataPtr, kDataPtr, kScal, kScal] []),
   ("kissat_reducible_less", mkSig [kDataPtr, kScal, kScal] [kScal]),
   ("kissat_reducible_sift", mkSig [kDataPtr, kDataPtr, kScal, kScal] []),
   ("kissat_vivify_best_watch_slice", mkSig [kHdr, kDataPtr, kScal, kScal] []),
@@ -178,16 +177,6 @@ def specialPhaseSigs : SigTable := [
   ("kitten_analyze_clause", mkSig [kDataPtr, kScal, kScal] []),
   ("kitten_analyze", mkSig [kDataPtr, kScal] [kScal]),
   ("kissat_sweep_add_imported_clause", mkSig [kHdr, kDataPtr, kScal] [kScal]),
-  ("kissat_sweep_candidate_sift", mkSig [kDataPtr, kDataPtr, kScal, kScal] []),
-  ("kissat_def_kitten_watch_fallback", mkSig [kDataPtr, kScal, kScal, kScal, kScal] []),
-  ("kissat_def_kitten_assign_fallback", mkSig [kDataPtr, kScal, kScal] []),
-  ("kissat_def_kitten_mtf_fallback", mkSig [kDataPtr, kScal] []),
-  ("kissat_def_kitten_backtrack_fallback", mkSig [kDataPtr, kScal] []),
-  ("kissat_def_kitten_propagate_fallback", mkSig [kDataPtr] [kScal]),
-  ("kissat_def_kitten_analyze_clause_fallback", mkSig [kDataPtr, kScal, kScal] []),
-  ("kissat_def_kitten_analyze_fallback", mkSig [kDataPtr, kScal] [kScal]),
-  ("kissat_def_kitten_solve_fallback", mkSig [kHdr, kDataPtr, kScal] [kScal]),
-  ("kissat_def_kitten_core_fallback", mkSig [kDataPtr] []),
   ("kissat_def_kitten_max_vars", pureScalSig 1 1),
   ("kissat_bve_collect_occurrences", mkSig [kHdr, kScal, kDataPtr, kScal] [kScal]),
   ("kissat_factor_steps_cap", pureScalSig 1 1),
@@ -306,7 +295,6 @@ def stdPhaseSigsA : SigTable := [
   ("kissat_mark_reason_clauses", hdrScalSig 2 0),
   ("kissat_compacting", hdrScalSig 1 1),
   ("kissat_compact_flush_trail", hdrScalSig 1 1),
-  ("kissat_compact_mark_live", hdrScalSig 1 0),
   ("kissat_compact_assign_map", hdrScalSig 1 1),
   ("kissat_compact_record_extend", hdrScalSig 3 1),
   ("kissat_compact_binaries", hdrScalSig 3 0),
@@ -367,14 +355,10 @@ def stdPhaseSigsA : SigTable := [
   ("kissat_vivify_deduce", hdrScalSig 4 1),
   ("kissat_vivify_best_implied", hdrScalSig 2 1),
   ("kissat_vivify_reestablish", hdrScalSig 2 0),
-  ("kissat_vivify_instantiate_check", hdrScalSig 4 1),
   ("kissat_vivify_instantiate", hdrScalSig 3 1),
   ("kissat_vivify_finish", hdrScalSig 6 1),
   ("kissat_vivify_sift_counts", hdrScalSig 3 0),
-  ("kissat_vivify_sort_by_counts", hdrScalSig 2 0),
-  ("kissat_vivify_has_root_lit", hdrScalSig 3 1),
-  ("kissat_vivify_root_simplify", hdrScalSig 3 1),
-  ("kissat_vivify_reuse_prefix", hdrScalSig 3 0)
+  ("kissat_vivify_sort_by_counts", hdrScalSig 2 0)
 ]
 
 /-- Second half of standard `(FullHdr *h, scalar...) → scalar/void` phase signatures (`181` fns). -/
@@ -413,7 +397,6 @@ def stdPhaseSigsB : SigTable := [
   ("kissat_resume_sparse_mode", hdrScalSig 1 1),
   ("kissat_dense_propagate_literal", hdrScalSig 2 1),
   ("kissat_dense_propagate", hdrScalSig 1 1),
-  ("kissat_dense_propagate_unit", hdrScalSig 2 1),
   ("kissat_dense_flush_units", hdrScalSig 1 1),
   ("kissat_watch_large_clauses", hdrScalSig 1 0),
   ("kissat_forward_mark_removed_clause", hdrScalSig 2 0),
@@ -451,7 +434,6 @@ def stdPhaseSigsB : SigTable := [
   ("kissat_sweep_refine_signatures", hdrScalSig 3 0),
   ("kissat_sweep_randomize_phases", hdrScalSig 2 0),
   ("kissat_sweep_solve", hdrScalSig 3 1),
-  ("kissat_sweep_flip_round", hdrScalSig 2 1),
   ("kissat_sweep_simulate", hdrScalSig 3 1),
   ("kissat_sweep_refine_partition_stack", hdrScalSig 3 1),
   ("kissat_sweep_backbone_units", hdrScalSig 4 1),
@@ -467,32 +449,19 @@ def stdPhaseSigsB : SigTable := [
   ("kissat_sweep", hdrScalSig 3 1),
   ("kissat_remove_duplicated_binaries", hdrScalSig 1 1),
   ("kissat_forward_flush_large", hdrScalSig 1 0),
-  ("kissat_forward_dense_roundtrip", hdrScalSig 1 0),
   ("kissat_forward_reconnect_irredundant", hdrScalSig 1 0),
   ("kissat_forward_scan_literal", hdrScalSig 5 1),
   ("kissat_forward_check_clause", hdrScalSig 2 1),
   ("kissat_forward_connect_subsumer", hdrScalSig 2 0),
   ("kissat_forward_collect_and_sort", hdrScalSig 1 1),
   ("kissat_forward_subsume_during_elimination", hdrScalSig 2 1),
-  ("kissat_find_equivalence_gate_fallback", hdrScalSig 3 1),
-  ("kissat_find_and_gate_fallback", hdrScalSig 4 1),
-  ("kissat_get_ternary_clause", hdrScalSig 4 1),
-  ("kissat_match_ternary_clause_fallback", hdrScalSig 6 1),
-  ("kissat_find_ite_gate_side_fallback", hdrScalSig 5 1),
-  ("kissat_find_if_then_else_gate_fallback", hdrScalSig 4 1),
-  ("kissat_xor_gate_pattern", hdrScalSig 4 1),
-  ("kissat_find_xor_gate", hdrScalSig 4 1),
   ("kissat_find_equivalence_gate_dir", hdrScalSig 4 1),
-  ("kissat_find_equivalence_gate", hdrScalSig 3 1),
   ("kissat_find_and_gate", hdrScalSig 4 1),
   ("kissat_match_ternary_clause", hdrScalSig 6 1),
   ("kissat_find_ite_gate_side", hdrScalSig 5 1),
-  ("kissat_find_if_then_else_gate", hdrScalSig 4 1),
   ("kissat_bve_elim_clause", hdrScalSig 3 0),
   ("kissat_bve_get_ternary_clause", hdrScalSig 4 1),
   ("kissat_def_certify_unit", hdrScalSig 6 1),
-  ("kissat_find_definition_fallback", hdrScalSig 4 0),
-  ("kissat_find_gates_fallback", hdrScalSig 4 0),
   ("kissat_def_kitten_add_ticks", hdrScalSig 2 0),
   ("kissat_def_kitten_watch", hdrScalSig 5 0),
   ("kissat_def_kitten_assign", hdrScalSig 3 0),
@@ -507,10 +476,7 @@ def stdPhaseSigsB : SigTable := [
   ("kissat_def_pick_random", hdrScalSig 2 1),
   ("kissat_def_kitten_shrink_and_shuffle", hdrScalSig 2 1),
   ("kissat_find_definition_dir", hdrScalSig 5 0),
-  ("kissat_find_definition", hdrScalSig 4 0),
   ("kissat_find_gates_dir", hdrScalSig 5 0),
-  ("kissat_find_gates", hdrScalSig 4 0),
-  ("kissat_generate_resolvent_pair", hdrScalSig 4 1),
   ("kissat_generate_resolvent_pair_lit", hdrScalSig 4 1),
   ("kissat_bve_weaken_clauses", hdrScalSig 4 1),
   ("kissat_bve_commit_resolvents", hdrScalSig 3 1),
@@ -524,7 +490,6 @@ def stdPhaseSigsB : SigTable := [
   ("kissat_elim_heap_push", hdrScalSig 3 1),
   ("kissat_elim_heap_pop", hdrScalSig 2 1),
   ("kissat_elim_heap_update", hdrScalSig 3 0),
-  ("kissat_elim_collect_neighbors", hdrScalSig 2 1),
   ("kissat_eliminate_variables", hdrScalSig 2 1),
   ("kissat_has_elim_candidates", hdrScalSig 1 1),
   ("kissat_eliminate", hdrScalSig 2 1),
@@ -537,7 +502,6 @@ def stdPhaseSigsB : SigTable := [
   ("kissat_factor_commit", hdrScalSig 2 1),
   ("kissat_factor_try_literal", hdrScalSig 3 1),
   ("kissat_factor", hdrScalSig 2 1),
-  ("kissat_has_factor_candidates", hdrScalSig 1 1),
   ("kissat_reorder_sift", hdrScalSig 3 0),
   ("kissat_reorder_impl", hdrScalSig 1 1),
   ("kissat_reorder", hdrScalSig 2 1),
@@ -584,7 +548,7 @@ def kissatEntryWrapperSigs : SigTable := [
     mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal] [kScal])
 ]
 
-/-- Full `454`-entry callee table for `Fn.relocCheckEntry` verification of the `6` entry/init
+/-- Full `418`-entry callee table for `Fn.relocCheckEntry` verification of the `6` entry/init
 wrappers (`kissat_init_arenas`, `kissat_init_state_impl`, `kissat_init_state`,
 `kissat_init_workspace`, `kissat_solve_bytes_seeded`, `kissat_solve_bytes`). -/
 def kissatEntryTbl : SigTable :=
@@ -595,9 +559,9 @@ theorem kissatPhaseTbl_init_ptrs_none : kissatPhaseTbl.lookup "kissat_init_ptrs"
 
 end
 
-#guard kissatPhaseTbl.length == 447
+#guard kissatPhaseTbl.length == 411
 #guard kissatEntryWrapperSigs.length == 7
-#guard kissatEntryTbl.length == 454
-#guard (kissatEntryTbl.map Prod.fst).eraseDups.length == 454
+#guard kissatEntryTbl.length == 418
+#guard (kissatEntryTbl.map Prod.fst).eraseDups.length == 418
 
 end LeanQbe.T.Examples.Kissat.DetReloc

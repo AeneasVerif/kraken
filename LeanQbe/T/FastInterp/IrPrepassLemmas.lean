@@ -11,11 +11,15 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.FoldLemmas
 import LeanQbe.T.CopyLemmas
 import LeanQbe.T.GvnLemmas
+import LeanQbe.T.DceLemmas
 import LeanQbe.T.DceParamLemmas
+import LeanQbe.T.IfOptLemmas
 import LeanQbe.T.TailDupLemmas
 import LeanQbe.T.LicmLemmas
 import LeanQbe.T.LoopRotateLemmas
 import LeanQbe.T.CondThreadOptLemmas2
+import LeanQbe.T.CondThreadOptLemmas4
+import LeanQbe.T.CondThreadOptLemmas5
 import LeanQbe.T.SimplifyGroupPlanLemmas
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.MainLinkReuseCalls
@@ -24,11 +28,16 @@ import LeanQbe.T.InlinePlanSeg
 import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.OptFlatValueLemmas
 import LeanQbe.T.OptFlatMemLemmas
+import LeanQbe.T.OptFlatLoadGatherFlatLemmas
 import LeanQbe.T.OptFlatCfgLemmas0
+import LeanQbe.T.OptFlatCfgLemmas
 import LeanQbe.T.OptFlatLoopLemmas
 import LeanQbe.T.OptFlatBranchLemmas
+import LeanQbe.T.OptFlatPathCondLemmas
 import LeanQbe.T.OptFlatSimplifyGroupLemmas
 import LeanQbe.T.DivConstLemmas
+import LeanQbe.T.MemLoadLemmas
+import LeanQbe.T.AssumeBitsLemmas
 import LeanQbe.T.PassFlatKit
 
 /-!
@@ -610,6 +619,22 @@ public theorem FiPassKind.apply_tflatPass :
     TFlatPass.ofPhoas OptFlatMem.divConstFlat (fun f => Func.divConst f)
       OptFlatMem.divConstFlat_wfCheck OptFlatMem.denoteFunc_divConstFlat
       Func.divConst_callsOk (fun hf _ _ _ _ h => Func.divConst_spec hf h)
+  | .memLoad =>
+    TFlatPass.ofPhoas OptFlatMem.memLoadFlat (fun f => Func.memLoad f)
+      OptFlatMem.memLoadFlat_wfCheck OptFlatMem.denoteFunc_memLoadFlat
+      Func.memLoad_callsOk (fun hf _ _ _ _ h => Func.memLoad_spec hf h)
+  | .loadGather =>
+    { wfCheck := fun tf hwf => OptFlatLoadGather.loadGatherFlat_wfCheck tf hwf
+      callsOk := fun tf hwf hc => OptFlatLoadGather.loadGatherFlat_callsOk tf hwf hc
+      spec := fun tf hwf xs m Q X hwp => OptFlatLoadGather.loadGatherFlat_spec tf hwf xs m Q X hwp }
+  | .deadLoadElim =>
+    TFlatPass.ofPhoas OptFlatCfg.deadLoadElimFlat (fun f => Func.deadLoadElim f)
+      OptFlatCfg.deadLoadElimFlat_wfCheck OptFlatCfg.denoteFunc_deadLoadElimFlat
+      Func.deadLoadElim_callsOk (fun hf _ _ _ _ h => Func.deadLoadElim_spec hf h)
+  | .assumeBits =>
+    TFlatPass.ofPhoas OptFlatMem.assumeBitsFlat (fun f => Func.assumeBits f)
+      OptFlatMem.assumeBitsFlat_wfCheck OptFlatMem.denoteFunc_assumeBitsFlat
+      Func.assumeBits_callsOk (fun hf _ _ _ _ h => Func.assumeBits_spec hf h)
   | .licm =>
     TFlatPass.ofPhoas OptFlatLoop.licmFlat (fun f => Func.licm f)
       OptFlatLoop.licmFlat_wfCheck OptFlatLoop.denoteFunc_licmFlat
@@ -620,6 +645,10 @@ public theorem FiPassKind.apply_tflatPass :
       (fun tf hwf => denoteFunc_fiLoopRotateFlat tf hwf)
       (fun hf hc => fiLoopRotatePhoas_callsOk hf hc)
       (fun hf _ _ _ _ h => fiLoopRotatePhoas_spec hf h)
+  | .pathCond =>
+    TFlatPass.ofPhoas OptFlatPathCond.pathCondOptFlat (fun f => Func.pathCondOpt f)
+      OptFlatPathCond.pathCondOptFlat_wfCheck OptFlatPathCond.denoteFunc_pathCondOptFlat
+      Func.pathCondOpt_callsOk (fun hf _ _ _ _ h => Func.pathCondOpt_spec hf h)
   | .condThread =>
     TFlatPass.ofPhoas fiCondThreadFlat fiCondThreadPhoas
       (fun tf hwf => fiCondThreadFlat_wfCheck tf hwf)
@@ -633,6 +662,14 @@ public theorem FiPassKind.apply_tflatPass :
       (fun tf hwf => OptFlatBranch.denoteFunc_tailDupFlat tf {} hwf)
       (fun hf hc => Func.tailDup_callsOk hf {} hc)
       (fun hf _ _ _ _ h => Func.tailDup_spec hf {} h)
+  | .ifOpt =>
+    TFlatPass.ofPhoas (OptFlatCfg.ifOptFlat false) (fun f => Func.ifOpt f)
+      (OptFlatCfg.ifOptFlat_wfCheck false) (OptFlatCfg.denoteFunc_ifOptFlat_false)
+      Func.ifOpt_callsOk (fun hf _ _ _ _ h => Func.ifOpt_spec hf h)
+  | .ifOptBits =>
+    TFlatPass.ofPhoas (OptFlatCfg.ifOptFlat true) (fun f => Func.ifOptBits f)
+      (OptFlatCfg.ifOptFlat_wfCheck true) (OptFlatCfg.denoteFunc_ifOptFlat_true)
+      Func.ifOptBits_callsOk (fun hf _ _ _ _ h => Func.ifOptBits_spec hf h)
 
 /-- Any sequential `List FiPassKind` pipeline is a sound `TFlatPass`. -/
 public theorem runFiPasses_tflatPass (passes : List FiPassKind) :

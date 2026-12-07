@@ -4,8 +4,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0HeadStep
-
 /-!
 # framecalc v2: Bedrock2 `swap.v` (`swap`, `bad_swap`, `swap_swap`), memory safety + frame
 

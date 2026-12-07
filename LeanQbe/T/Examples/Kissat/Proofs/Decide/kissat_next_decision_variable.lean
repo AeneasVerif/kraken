@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_next_decision_variable`
@@ -24,12 +25,13 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Decide
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Decide
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Decide
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem nextDecVar_mem_unfold (h : FullHdr) (vs : ArrVals) :
     ArrSet h nextDecVarArrs vs =
@@ -125,7 +127,7 @@ public theorem kissat_next_decision_variable_wp (Γ : Env)
                         fsteps_nogrp
                         · ftactic => (
                             have hsh : (v <<< (1 : Nat)).toNat = 2 * v.toNat :=
-                              bv64_shl1_toNat_lt (by omega)
+                              LeanQbe.T.bv64_shl1_toNat (by omega)
                             have hidx_lt : (v <<< (1 : Nat)).toNat / 1 < vs.values.length := by
                               rw [hsh]; omega
                             have hse : (vs.values[(v <<< (1 : Nat)).toNat / 1].signExtend 32) =
@@ -136,7 +138,7 @@ public theorem kissat_next_decision_variable_wp (Γ : Env)
                             have hval0 : vs.values[2 * v.toNat]?.getD 0#8 = 0#8 := by
                               rw [← hsh, ← Nat.div_one (v <<< (1 : Nat)).toNat,
                                 List.getElem?_eq_getElem hidx_lt, Option.getD_some]
-                              exact bv8_sext32_eq_zero _ hse
+                              exact bv8_sext32_eq0_of_eq0 hse
                             refine hQ hl' h.q_search_idx h.q_search_stamp hp' ps' v m1
                               hhp' hps' (.inr ⟨hv_lt, hval0⟩) ?_
                             rw [nextDecVarHdr_eq_set_hl,
@@ -218,7 +220,7 @@ public theorem kissat_next_decision_variable_wp (Γ : Env)
                               have hval0 : vs.values[2 * top.toNat]?.getD 0#8 = 0#8 := by
                                 rw [← Nat.div_one (2 * top.toNat),
                                   List.getElem?_eq_getElem hidx_lt, Option.getD_some]
-                                exact bv8_sext32_eq_zero _ hse
+                                exact bv8_sext32_eq0_of_eq0 hse
                               refine hQ hl' h.q_search_idx h.q_search_stamp hp' ps' t64 m1
                                 hhp' hps' (.inr ⟨by omega, by rwa [ht64_n]⟩) ?_
                               rw [nextDecVarHdr_eq_set_hl,
@@ -299,7 +301,7 @@ public theorem kissat_next_decision_variable_wp (Γ : Env)
                                       fsteps_nogrp
                                       · ftactic => (
                                           have hsh : (cur2 <<< (1 : Nat)).toNat = 2 * cur2.toNat :=
-                                            bv64_shl1_toNat_lt (by omega)
+                                            LeanQbe.T.bv64_shl1_toNat (by omega)
                                           have hidx_lt : (cur2 <<< (1 : Nat)).toNat / 1 <
                                               vs.values.length := by rw [hsh]; omega
                                           have hse : (vs.values[(cur2 <<< (1 : Nat)).toNat /
@@ -308,7 +310,7 @@ public theorem kissat_next_decision_variable_wp (Γ : Env)
                                               0#8 := by
                                             rw [← hsh, ← Nat.div_one (cur2 <<< (1 : Nat)).toNat,
                                               List.getElem?_eq_getElem hidx_lt, Option.getD_some]
-                                            exact bv8_sext32_eq_zero _ hse
+                                            exact bv8_sext32_eq0_of_eq0 hse
                                           let qss' := (vs.q_stamp[(cur2 * 4#64).toNat / 4]'(by
                                             rw [hmul4, Nat.mul_div_cancel _ (by decide)]
                                             omega)).setWidth 64
@@ -360,7 +362,7 @@ public theorem kissat_next_decision_variable_wp (Γ : Env)
                                 fsteps_nogrp
                                 · ftactic => (
                                     have hsh : (cur <<< (1 : Nat)).toNat = 2 * cur.toNat :=
-                                      bv64_shl1_toNat_lt (by omega)
+                                      LeanQbe.T.bv64_shl1_toNat (by omega)
                                     have hidx_lt : (cur <<< (1 : Nat)).toNat / 1 <
                                         vs.values.length := by rw [hsh]; omega
                                     have hse : (vs.values[(cur <<< (1 : Nat)).toNat /
@@ -368,7 +370,7 @@ public theorem kissat_next_decision_variable_wp (Γ : Env)
                                     have hval0 : vs.values[2 * cur.toNat]?.getD 0#8 = 0#8 := by
                                       rw [← hsh, ← Nat.div_one (cur <<< (1 : Nat)).toNat,
                                         List.getElem?_eq_getElem hidx_lt, Option.getD_some]
-                                      exact bv8_sext32_eq_zero _ hse
+                                      exact bv8_sext32_eq0_of_eq0 hse
                                     let qss' := (vs.q_stamp[(cur * 4#64).toNat / 4]'(by
                                       rw [hmul4, Nat.mul_div_cancel _ (by decide)]; omega)).setWidth
                                       64

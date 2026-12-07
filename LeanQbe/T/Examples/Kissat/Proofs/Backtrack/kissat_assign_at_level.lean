@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_assign_at_level`
@@ -33,6 +34,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.A
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Src.Backtrack
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem cfg_unass (h : FullHdr) (x : BitVec 64) :
     (h.set_unassigned x).cfg = h.cfg := by cases h; rfl

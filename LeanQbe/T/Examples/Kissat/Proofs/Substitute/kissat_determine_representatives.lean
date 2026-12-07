@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Substitute.kissat_determine_representatives
 public import LeanQbe.T.Examples.Kissat.Src.Substitute
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.TarjanInv
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.TarjanSteps
@@ -17,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_determine_representatives`
@@ -41,7 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
 open LeanQbe.T.Examples.Kissat.Src.Substitute
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
 
 private structure TarjanInitPure (h0 : FullHdr) (vs0 vs : ArrVals) (i : Nat) : Prop where
   len : ArrLensOk h0 tarjanSccArrs vs
@@ -508,7 +508,7 @@ public theorem kissat_determine_representatives_wp_framed (Γ : Env) (F : SubstE
                           grind
                         have hr_lt := hdfs.reached_lt_of_unvisited hrt_lt htmk0
                         have hr1 : (reached + 1#32).toNat = reached.toNat + 1 :=
-                          bv32_add1_toNat (by omega)
+                          bv32_add1_bv_toNat (by omega)
                         have hrt32 : BitVec.setWidth 32 root = BitVec.ofNat 32 root.toNat :=
                           BitVec.eq_of_toNat_eq (by grind)
                         have hr32 : reached + 1#32 = BitVec.ofNat 32 (reached.toNat + 1) :=

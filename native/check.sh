@@ -719,6 +719,89 @@ native_runtime_summary = (
     else ""
 )
 
+# 8. Static VerifiedKernelTest hex self-consistency & parity-hook check: when
+# `native/Test/VerifiedKernelTest.lean` embeds `lratX64Hex` / `lratArm64Hex`, verify the
+# embedded hex decodes cleanly, matches its declared `size`/`fnv1a64`/`entry < size` constants,
+# and is cross-checked by `LeanQbeTest/T/AsmV2NativeBridge{X64,Arm64}Test.lean`.
+vk_test_path = native_dir / "Test" / "VerifiedKernelTest.lean"
+vk_parity_summary = ""
+if vk_test_path.is_file():
+    vk_src = vk_test_path.read_text(encoding="utf-8")
+    if "lratX64Hex" in vk_src or "lratArm64Hex" in vk_src:
+        def _fnv1a64(bs: bytes) -> int:
+            h = 0xCBF29CE484222325
+            for b in bs:
+                h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+            return h
+
+        def _extract_vk_hex(var_name: str) -> bytes | None:
+            m_blk = re.search(
+                rf"private\s+def\s+{re.escape(var_name)}\s*:\s*String\s*:=\s*String\.join\s*\[(.*?)\n\s*\]",
+                vk_src,
+                re.DOTALL,
+            )
+            if not m_blk:
+                errs.append(f"native/Test/VerifiedKernelTest.lean: missing `{var_name}` String.join block")
+                return None
+            hex_str = "".join(re.findall(r'"([0-9a-fA-F]*)"', m_blk.group(1)))
+            if len(hex_str) % 2 != 0 or not hex_str:
+                errs.append(f"native/Test/VerifiedKernelTest.lean: malformed hex length in `{var_name}`")
+                return None
+            return bytes.fromhex(hex_str)
+
+        vk_specs = (
+            ("x64", "x86_64", "lratX64Hex"),
+            ("arm64", "aarch64", "lratArm64Hex"),
+        )
+        vk_sizes: list[str] = []
+        for label, arch_ctor, var_name in vk_specs:
+            raw_bs = _extract_vk_hex(var_name)
+            m_ent = re.search(
+                rf"\|\s*\.{arch_ctor}\s*=>\s*do\s+return\s*\(←\s*hexDecodeIO\s+\"{var_name}\"\s+{var_name},\s*(\d+)\)",
+                vk_src,
+            )
+            m_sz = re.search(rf'"{label} lrat text\.size == (\d+)"', vk_src)
+            m_fnv = re.search(rf'"{label} lrat fnv1a64 parity"\s*\(fnv1a64\s+\w+\s*==\s*(0x[0-9a-fA-F]+)\)', vk_src)
+            if not m_ent:
+                errs.append(f"native/Test/VerifiedKernelTest.lean: missing .{arch_ctor} entry offset")
+            if not m_sz:
+                errs.append(f"native/Test/VerifiedKernelTest.lean: missing `{label} lrat text.size` check")
+            if not m_fnv:
+                errs.append(f"native/Test/VerifiedKernelTest.lean: missing `{label} lrat fnv1a64 parity` check")
+            if raw_bs is not None and m_ent and m_sz and m_fnv:
+                ent = int(m_ent.group(1))
+                decl_sz = int(m_sz.group(1))
+                decl_fnv = int(m_fnv.group(1), 16)
+                actual_fnv = _fnv1a64(raw_bs)
+                if len(raw_bs) != decl_sz:
+                    errs.append(
+                        f"native/Test/VerifiedKernelTest.lean: `{var_name}` byte length "
+                        f"{len(raw_bs)} != declared {decl_sz}"
+                    )
+                if ent >= len(raw_bs):
+                    errs.append(
+                        f"native/Test/VerifiedKernelTest.lean: `{var_name}` entry {ent} >= {len(raw_bs)}"
+                    )
+                if actual_fnv != decl_fnv:
+                    errs.append(
+                        f"native/Test/VerifiedKernelTest.lean: `{var_name}` FNV-1a-64 "
+                        f"{actual_fnv:#018x} != declared {decl_fnv:#018x}"
+                    )
+                vk_sizes.append(f"{label}={len(raw_bs)}B@{ent}")
+
+        for test_rel in (
+            "LeanQbeTest/T/AsmV2NativeBridgeX64Test.lean",
+            "LeanQbeTest/T/AsmV2NativeBridgeArm64Test.lean",
+        ):
+            tp = repo_root / test_rel
+            if (repo_root / "LeanQbeTest").is_dir():
+                if not tp.is_file() or "native/Test/VerifiedKernelTest.lean" not in tp.read_text(encoding="utf-8"):
+                    errs.append(
+                        f"{test_rel}: missing live VerifiedKernelTest.lean hex parity guard"
+                    )
+        if vk_sizes:
+            vk_parity_summary = f"verified-kernel hex static guard: OK ({', '.join(vk_sizes)})"
+
 if errs:
     for e in errs[:40]:
         print(f"FAIL: {e}", file=sys.stderr)
@@ -736,6 +819,8 @@ if std3_guard_summary:
     print(std3_guard_summary)
 if native_runtime_summary:
     print(native_runtime_summary)
+if vk_parity_summary:
+    print(vk_parity_summary)
 PY
 fi
 

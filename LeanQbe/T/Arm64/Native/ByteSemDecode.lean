@@ -261,6 +261,20 @@ private theorem decMemExtendAmt_of_matches
     else none
   | _, _ => none
 
+@[expose] public def decMemUnscaled (op : ArmXmlOp) (w : RegWidth) (rt : Nat)
+    (u : UnscaledAddrExpr) : Option _root_.Instr :=
+  match op with
+  | .ldur => some ⟨w, .LDUR (decRegOrZr w rt) u⟩
+  | .stur => some ⟨w, .STUR (decRegOrZr w rt) u⟩
+  | .ldurb => if w == .W32 then some ⟨.W32, .LDURB (decRegOrZr .W32 rt) u⟩ else none
+  | .sturb => if w == .W32 then some ⟨.W32, .STURB (decRegOrZr .W32 rt) u⟩ else none
+  | .ldursb => some ⟨w, .LDURSB (decRegOrZr w rt) u⟩
+  | .ldurh => if w == .W32 then some ⟨.W32, .LDURH (decRegOrZr .W32 rt) u⟩ else none
+  | .sturh => if w == .W32 then some ⟨.W32, .STURH (decRegOrZr .W32 rt) u⟩ else none
+  | .ldursh => some ⟨w, .LDURSH (decRegOrZr w rt) u⟩
+  | .ldursw => if w == .W64 then some ⟨.W64, .LDURSW (decRegOrZr .W64 rt) u⟩ else none
+  | _ => none
+
 @[expose] public def scaleOfScalarMemOp (w : RegWidth) : ArmXmlOp → Option Nat
   | .ldrPos | .ldrReg | .strPos | .strReg => some w.bytes
   | .ldrbPos | .ldrbReg | .strbPos | .strbReg | .ldrsbPos | .ldrsbReg => some 1
@@ -445,6 +459,10 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
       base := decRegOrSp .W64 rn
       off := .reg { reg := ⟨regW, decRegOrZr regW rm⟩, ext := ⟨extType, amt⟩ }
     }
+  | .ldur | .stur | .ldurb | .sturb | .ldursb
+  | .ldurh | .sturh | .ldursh | .ldursw =>
+    let imm : ConstExpr := .int64 (Int64.ofInt (signedUnscaledImm (dec.vals.fget .imm9)))
+    decMemUnscaled dec.op w rt { base := decRegOrSp .W64 rn, imm }
   | .addSh | .addsSh | .subSh | .subsSh =>
     let sh := decShiftType (dec.vals.fget .shift)
     let imm6 := dec.vals.fget .imm6
@@ -566,6 +584,10 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
     some { base := a.base, off := .imm { imm := imm', index } }
   | .reg re => some { base := a.base, off := .reg re }
 
+@[expose] public def normUnscaledAddrExpr (u : UnscaledAddrExpr) : Option UnscaledAddrExpr := do
+  let imm' ← normConstExpr u.imm
+  some { base := u.base, imm := imm' }
+
 @[expose] public def normLiteral : Literal → Option Literal
   | .addr _ => none
   | .pool { expr } => do
@@ -625,6 +647,15 @@ Returns `none` for `.lit (.addr _)` and unsupported directives. -/
   | ⟨w, .LDRSH rt a⟩ => do some ⟨w, .LDRSH rt (← normAddrExpr a)⟩
   | ⟨_, .LDRSW rt (.addr a)⟩ => do some ⟨.W64, .LDRSW rt (.addr (← normAddrExpr a))⟩
   | ⟨_, .LDRSW rt (.lit l)⟩ => do some ⟨.W64, .LDRSW rt (.lit (← normLiteral l))⟩
+  | ⟨w, .LDUR rt u⟩ => do some ⟨w, .LDUR rt (← normUnscaledAddrExpr u)⟩
+  | ⟨w, .STUR rt u⟩ => do some ⟨w, .STUR rt (← normUnscaledAddrExpr u)⟩
+  | ⟨_, .LDURB rt u⟩ => do some ⟨.W32, .LDURB rt (← normUnscaledAddrExpr u)⟩
+  | ⟨_, .STURB rt u⟩ => do some ⟨.W32, .STURB rt (← normUnscaledAddrExpr u)⟩
+  | ⟨w, .LDURSB rt u⟩ => do some ⟨w, .LDURSB rt (← normUnscaledAddrExpr u)⟩
+  | ⟨_, .LDURH rt u⟩ => do some ⟨.W32, .LDURH rt (← normUnscaledAddrExpr u)⟩
+  | ⟨_, .STURH rt u⟩ => do some ⟨.W32, .STURH rt (← normUnscaledAddrExpr u)⟩
+  | ⟨w, .LDURSH rt u⟩ => do some ⟨w, .LDURSH rt (← normUnscaledAddrExpr u)⟩
+  | ⟨_, .LDURSW rt u⟩ => do some ⟨.W64, .LDURSW rt (← normUnscaledAddrExpr u)⟩
   | ⟨_, .ADD_s rd rn sr⟩ => some ⟨_, .ADD_s rd rn sr⟩
   | ⟨_, .ADDS_s rd rn sr⟩ => some ⟨_, .ADDS_s rd rn sr⟩
   | ⟨_, .SUB_s rd rn sr⟩ => some ⟨_, .SUB_s rd rn sr⟩
@@ -963,6 +994,21 @@ private theorem decodeMemScalar_pos {posOp regOp : ArmXmlOp} {w : RegWidth}
   · exact ⟨hw, hrt, Or.inr ⟨hreg.1, normAddrExpr_memReg_of_matches hreg.2⟩⟩
 
 
+private theorem normUnscaledAddrExpr_of_matches {op : ArmXmlOp} {w : RegWidth}
+    {rtCode : Nat} {u : UnscaledAddrExpr} {dec : ArmXmlDecoded}
+    (hm : memUnscaledMatches op w rtCode u dec) :
+    dec.op = op ∧ dec.width = w ∧ dec.vals.fget .rt = rtCode ∧
+    normUnscaledAddrExpr u = some {
+      base := decRegOrSp .W64 (dec.vals.fget .rn)
+      imm := .int64 (Int64.ofInt (signedUnscaledImm (dec.vals.fget .imm9)))
+    } := by
+  rcases hm with ⟨hop, hw, hrt, hrn, off, hev, hoff⟩
+  refine ⟨hop, hw, hrt, ?_⟩
+  rcases u with ⟨base, imm⟩
+  dsimp only at hrn hev
+  unfold normUnscaledAddrExpr normConstExpr
+  simp only [hev, bind, Option.bind, hoff, hrn, decRegOrSp_regSpCode]
+
 /-! ## 6. Master Normalization & Decode Determinism Theorems -/
 
 private theorem normInstr_eq_of_addSubE {dec : ArmXmlDecoded} {w : RegWidth}
@@ -996,6 +1042,34 @@ private theorem normInstr_eq_of_addSubE {dec : ArmXmlDecoded} {w : RegWidth}
 
 private theorem w32_beq : (RegWidth.W32 == RegWidth.W32) = true := rfl
 private theorem w64_beq : (RegWidth.W64 == RegWidth.W64) = true := rfl
+
+private theorem normInstr_eq_of_memUnscaled {dec : ArmXmlDecoded} {w : RegWidth}
+    {op : Operation w} {pcOff : Nat} {labelsNat : String → Option Nat}
+    {poolAddr : UInt64 → Option Nat} {readPool : Nat → Option UInt64}
+    (hm : ArmMatchesKraken dec ⟨w, op⟩ pcOff labelsNat poolAddr)
+    (hcase : (∃ rt u, op = .LDUR rt u) ∨ (∃ rt u, op = .STUR rt u) ∨
+      (∃ (h : w = .W32), ∃ rt u, op = h ▸ .LDURB rt u) ∨
+      (∃ (h : w = .W32), ∃ rt u, op = h ▸ .STURB rt u) ∨
+      (∃ rt u, op = .LDURSB rt u) ∨
+      (∃ (h : w = .W32), ∃ rt u, op = h ▸ .LDURH rt u) ∨
+      (∃ (h : w = .W32), ∃ rt u, op = h ▸ .STURH rt u) ∨
+      (∃ rt u, op = .LDURSH rt u) ∨
+      (∃ (h : w = .W64), ∃ rt u, op = h ▸ .LDURSW rt u)) :
+    normInstr pcOff labelsNat ⟨w, op⟩ = decodeToKrakenWith readPool dec ∧
+    (decodeToKrakenWith readPool dec).isSome = true := by
+  rcases dec with ⟨raw, dop, dw, vals⟩
+  rcases hcase with ⟨rt, u, rfl⟩ | ⟨rt, u, rfl⟩ | ⟨rfl, rt, u, rfl⟩ | ⟨rfl, rt, u, rfl⟩ |
+      ⟨rt, u, rfl⟩ | ⟨rfl, rt, u, rfl⟩ | ⟨rfl, rt, u, rfl⟩ | ⟨rt, u, rfl⟩ |
+      ⟨rfl, rt, u, rfl⟩ <;>
+  · obtain ⟨hop, hw, hrt, hnorm⟩ := normUnscaledAddrExpr_of_matches hm
+    dsimp only at hop hw hrt hnorm
+    subst hw
+    unfold normInstr decodeToKrakenWith
+    dsimp only
+    rw [hop]; dsimp only
+    rw [hnorm]
+    simp only [bind, Option.bind, decMemUnscaled, hrt, decRegOrZr_regZrCode,
+      w32_beq, w64_beq, Option.isSome_some, and_self, ite_true]
 
 private theorem shiftType_bne_ror : ∀ {s : ShiftType}, s ≠ .ROR → (s != .ROR) = true
   | .LSL, _ => rfl
@@ -1312,6 +1386,31 @@ public theorem normInstr_eq_decodeToKrakenWith
       cases prfop <;>
         simp [bind, Option.bind, scaleOfScalarMemOp, decMemScalar, decPrefetchOp,
           prefetchOpCode, w64_beq, hnorm, ht, ha, hrt]
+  | LDUR rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm (Or.inl ⟨rt, u, rfl⟩)
+  | STUR rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm (Or.inr (Or.inl ⟨rt, u, rfl⟩))
+  | LDURB rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inl ⟨rfl, rt, u, rfl⟩)))
+  | STURB rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rt, u, rfl⟩))))
+  | LDURSB rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rt, u, rfl⟩)))))
+  | LDURH rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rt, u, rfl⟩))))))
+  | STURH rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rt, u, rfl⟩)))))))
+  | LDURSH rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rt, u, rfl⟩))))))))
+  | LDURSW rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rt, u, rfl⟩))))))))
   | _ => exact False.elim hm
 
 /-- **Decode determinism of `ArmMatchesKraken`**: at any instruction `pcOff`, `labelsNat`, and

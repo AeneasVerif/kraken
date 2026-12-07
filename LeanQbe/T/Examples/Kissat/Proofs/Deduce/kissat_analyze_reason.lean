@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.AnalyzeReasonHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_analyze_reason` (`Proofs.Deduce.kissat_analyze_reason`)
@@ -25,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -34,6 +35,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
 open LeanQbe.T.Examples.Kissat.Src.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem bv32_ushr1_toNat (x : BitVec 32) : (x >>> (1 : BitVec 32)).toNat = x.toNat / 2 :=
   bv32_lshr1_toNat x

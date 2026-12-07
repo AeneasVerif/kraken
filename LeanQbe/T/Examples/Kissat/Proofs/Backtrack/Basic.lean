@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure Helpers for `Proofs.Backtrack` (`Proofs.Backtrack.Basic`)
@@ -23,43 +24,18 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Backtrack
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure `BitVec` & `Nat` Arithmetic Helpers -/
-
-public theorem bv32_lshr1_toNat (lit : BitVec 32) : (lit >>> 1#32).toNat = lit.toNat / 2 := by
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 public theorem bv32_zext64_lshr1_toNat (lit : BitVec 32) :
     ((lit >>> 1#32).setWidth 64).toNat = lit.toNat / 2 := by grind
 
-public theorem bv64_zext32_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by grind
-
 public theorem bv32_trunc64_eq_ofNat (x : BitVec 64) :
     x.setWidth 32 = BitVec.ofNat 32 x.toNat := by grind
 
-public theorem bv32_trunc64_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (x.setWidth 32).toNat = x.toNat := by grind
-
-public theorem bv32_xor1_toNat (lit : BitVec 32) : (lit ^^^ 1#32).toNat = lit.toNat ^^^ 1 := by
-  simp
-
-public theorem nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 := by
-  apply Nat.eq_of_testBit_eq; intro k; grind
-
-public theorem nat_xor1_lt {l n : Nat} (hl : l < 2 * n) : l ^^^ 1 < 2 * n := by
-  have h := nat_xor1_div2 l; omega
-
 public theorem nat_ne_xor1 (l : Nat) : l ≠ l ^^^ 1 := by
   intro h; have := congrArg (·.testBit 0) h; grind
-
-public theorem bv64_add1_toNat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by grind
-
-public theorem bv64_sub1_toNat {x : BitVec 64} (hx : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by grind
-
-public theorem bv64_shl1_toNat {k : BitVec 64} (hk : 2 * k.toNat < 2 ^ 64) :
-    (k <<< 1#64).toNat = 2 * k.toNat := by grind
 
 public theorem bv64_ult_iff_lt (a b : BitVec 64) : a.ult b = true ↔ a.toNat < b.toNat := by
   simp [BitVec.ult]

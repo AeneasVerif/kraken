@@ -12,8 +12,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
 public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
@@ -46,40 +47,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Pure `BitVec`, `Nat` & `List` Helpers -/
 
-public theorem bv64_add_toNat {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
-public theorem bv64_add1_toNat {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
-    (a + 1#64).toNat = a.toNat + 1 := bv64_add_toNat (by simpa using h)
-
-public theorem bv64_add2_toNat {a : BitVec 64} (h : a.toNat + 2 < 2 ^ 64) :
-    (a + 2#64).toNat = a.toNat + 2 := bv64_add_toNat (by simpa using h)
-
-public theorem bv64_add3_toNat {a : BitVec 64} (h : a.toNat + 3 < 2 ^ 64) :
-    (a + 3#64).toNat = a.toNat + 3 := bv64_add_toNat (by simpa using h)
-
-public theorem bv64_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
-    (a - b).toNat = a.toNat - b.toNat := by
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)]
-
-public theorem bv64_sub1_toNat {f : BitVec 64} (hf : f ≠ 0#64) :
-    (f - 1#64).toNat = f.toNat - 1 := by
-  have hpos : 0 < f.toNat := Nat.pos_of_ne_zero fun h0 =>
-    hf (BitVec.eq_of_toNat_eq (by simpa using h0))
-  have h1 : (1#64 : BitVec 64).toNat ≤ f.toNat := hpos
-  exact bv64_sub_toNat h1
-
 public theorem bv64_toNat_pos_of_ne_zero {f : BitVec 64} (hf : f ≠ 0#64) : 0 < f.toNat :=
   Nat.pos_of_ne_zero fun h0 => hf (BitVec.eq_of_toNat_eq (by simpa using h0))
-
-public theorem bv64_ofNat_toNat_lt {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
 
 public theorem bv64_shl1_u32 (x : BitVec 32) : (x.setWidth 64 <<< 1#64).toNat = 2 * x.toNat := by
   have hx := x.isLt
@@ -91,10 +65,6 @@ public theorem bv64_shl1_u32_add1 (x : BitVec 32) :
     (x.setWidth 64 <<< 1#64 + 1#64).toNat = 2 * x.toNat + 1 := by
   have hx := x.isLt
   rw [bv64_add1_toNat (by rw [bv64_shl1_u32]; omega), bv64_shl1_u32]
-
-public theorem bv32_lshr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  have h1 : x >>> 1#32 = x >>> (1 : Nat) := rfl
-  rw [h1, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 public theorem bv32_lshr1_zext64_toNat (x : BitVec 32) :
     ((x >>> 1#32).setWidth 64).toNat = x.toNat / 2 := by
@@ -165,7 +135,7 @@ public theorem bv32_xor1_props {lit : BitVec 32} {cv : Nat} (hlt : lit.toNat < 2
 
 public theorem bv64_mul3_toNat {n : Nat} (hn : 3 * n < 2 ^ 64) (hlt : n < 2 ^ 64) :
     (BitVec.ofNat 64 n * 3#64).toNat = 3 * n := by
-  rw [BitVec.toNat_mul, bv64_ofNat_toNat_lt hlt,
+  rw [BitVec.toNat_mul, bv64_ofNat_toNat hlt,
     show (3#64 : BitVec 64).toNat = 3 from rfl, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
 
 public theorem list_set_eq_self {α : Type} {xs : List α} {i : Nat} {v : α}
@@ -346,11 +316,11 @@ public theorem arrLensOk_of_propSearchHdr {h : FullHdr} {as : List ArrayFieldTag
 
 public theorem arrLensOk_of_flushTrailHdr {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
     (hl : ArrLensOk h as vs)
-    (ta ba hl' unass qsi qss qf ql te prop cl unfl wlen wu fuel ctype cref c0 c1 oom st inc :
+    (ta ba hl' unass qsi qss qf ql te prop cl unfl wlen wu fuel ctype cref c0 c1 oom st cfl inc :
       BitVec 64) :
     ArrLensOk
       (flushTrailHdr h ta ba hl' unass qsi qss qf ql te prop cl unfl wlen wu fuel ctype cref c0 c1
-        oom st inc)
+        oom st cfl inc)
       as vs :=
   arrLensOk_congr_hdr rfl hl
 
@@ -359,6 +329,17 @@ public theorem flushTrailHdrPres_of_bt_prop {h h1 h2 : FullHdr}
       h1 = Spec.Backtrack.backtrackHdrSet h ta ba hl unass qsi qss te prop cl)
     (h2p : PropSearchHdrPres h1 h2) (inc : BitVec 64) :
     FlushTrailHdrPres h (h2.set_inconsistent inc) := by
+  rcases h1eq with ⟨ta, ba, hl, unass, qsi, qss, te, prop, cl, rfl⟩
+  have h2eq := h2p.exact_eq
+  refine ⟨?_⟩
+  rw [h2eq]
+  cases h; rfl
+
+public theorem flushTrailHdrPres_of_bt_prop_cfl {h h1 h2 : FullHdr}
+    (h1eq : ∃ ta ba hl unass qsi qss te prop cl,
+      h1 = Spec.Backtrack.backtrackHdrSet h ta ba hl unass qsi qss te prop cl)
+    (h2p : PropSearchHdrPres h1 h2) (cfl inc : BitVec 64) :
+    FlushTrailHdrPres h ((h2.set_conflicts cfl).set_inconsistent inc) := by
   rcases h1eq with ⟨ta, ba, hl, unass, qsi, qss, te, prop, cl, rfl⟩
   have h2eq := h2p.exact_eq
   refine ⟨?_⟩

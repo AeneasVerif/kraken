@@ -133,18 +133,7 @@ private theorem mulRowAcc_eq {a0 a1 a2 a3 bj acc0 acc1 acc2 acc3 o0 o1 o2 o3 o4 
       (o0.toNat + B * (o1.toNat + B * (o2.toNat + B * (o3.toNat + B * o4.toNat)))) =
       (a0.toNat + B * (a1.toNat + B * (a2.toNat + B * a3.toNat))) * bj.toNat +
       (acc0.toNat + B * (acc1.toNat + B * (acc2.toNat + B * acc3.toNat))) := by
-    calc (ox3.toNat + cx4.toNat) * (B * (B * (B * (B * B)))) +
-          (o0.toNat + B * (o1.toNat + B * (o2.toNat + B * (o3.toNat + B * o4.toNat))))
-        = o0.toNat + B * (cx4.toNat * (B * (B * (B * B))) + (o1.toNat + B * (o2.toNat + B *
-            (o3.toNat + B * o4.toNat)))) + B * (ox3.toNat * (B * (B * (B * B)))) := by
-              simp only [Nat.add_mul, Nat.mul_add, ← Nat.mul_assoc]; ac_rfl
-      _ = (cx0.toNat * B + o0.toNat) + B * (ox3.toNat * (B * (B * (B * B))) +
-            (u1 + B * (u2 + B * (u3 + B * u4)))) + B * (l1 + B * (l2 + B * (l3 + B * 0))) := by
-              rw [hcx]; simp only [Nat.mul_add]; ac_rfl
-      _ = ((h0 * B + l0) + B * ((h1 * B + l1) + B * ((h2 * B + l2) + B * (h3 * B + l3)))) +
-            (acc0.toNat + B * (acc1.toNat + B * (acc2.toNat + B * acc3.toNat))) := by
-              rw [hcx0, hox]; simp only [Nat.mul_add, Nat.mul_zero, Nat.add_zero]; ac_rfl
-      _ = _ := by rw [hm0, hm1, hm2, hm3]; simp only [Nat.add_mul, Nat.mul_assoc]
+    dsimp only [B]; grind
   have hlt1 := Nat.add_lt_add_of_le_of_lt (Nat.mul_le_mul_right bj.toNat
     (Nat.le_of_lt (limbsVal4_lt_pow256 a0 a1 a2 a3))) (limbsVal4_lt_pow256 acc0 acc1 acc2 acc3)
   have hlt2 : 2 ^ 256 * bj.toNat + 2 ^ 256 ≤ B * (B * (B * (B * B))) := by
@@ -173,12 +162,7 @@ private theorem mul4x4_combine {B A b0 b1 b2 b3 r0 r1 r2 t u v w : Nat}
     (e0 : r0 + B * t = A * b0) (e1 : r1 + B * u = A * b1 + t)
     (e2 : r2 + B * v = A * b2 + u) (e3 : w = A * b3 + v) :
     r0 + B * (r1 + B * (r2 + B * w)) = A * (b0 + B * (b1 + B * (b2 + B * b3))) := by
-  rw [show r2 + B * w = A * b2 + u + B * (A * b3) by rw [e3, ← e2]; simp [Nat.mul_add]; ac_rfl,
-    show r1 + B * (A * b2 + u + B * (A * b3)) =
-      A * b1 + t + B * (A * b2 + B * (A * b3)) by rw [← e1]; simp [Nat.mul_add]; ac_rfl,
-    show r0 + B * (A * b1 + t + B * (A * b2 + B * (A * b3))) =
-      (r0 + B * t) + B * (A * b1 + B * (A * b2 + B * (A * b3))) by simp [Nat.mul_add]; ac_rfl,
-    e0]; simp [Nat.mul_add, ← Nat.mul_assoc, Nat.mul_comm B A]
+  grind
 
 theorem load4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {p : BitVec 64} (x0 x1 x2 x3 : BitVec 64) {R : Mem 64 → Prop}

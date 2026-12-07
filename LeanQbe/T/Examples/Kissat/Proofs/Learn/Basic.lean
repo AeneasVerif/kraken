@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure Helpers for `Proofs.Learn` (`Proofs.Learn.Basic`)
@@ -31,37 +32,15 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure BitVec & Arithmetic Helpers -/
-
-public theorem bv32_lshr_1 (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 public theorem bv32_zext64_lshr_1 (x : BitVec 32) :
     (x.setWidth 64 >>> 1#64).toNat = x.toNat / 2 := by
   have hx := x.isLt
   simp [BitVec.toNat_ushiftRight, BitVec.toNat_setWidth,
     Nat.mod_eq_of_lt (by omega : x.toNat < 2 ^ 64), Nat.shiftRight_eq_div_pow]
-
-public theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
-
-public theorem bv64_add1_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
-
-public theorem bv64_sub1_toNat {x : BitVec 64} (h : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by
-  have hx := x.isLt; bv_omega
-
-public theorem bv64_ofNat_toNat {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-public theorem bv32_ofNat_toNat {n : Nat} (h : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 
 public theorem arena_add2_toNat (cr : BitVec 32) :
     (cr.setWidth 64 + 2#64).toNat = cr.toNat + 2 := by
@@ -121,49 +100,17 @@ public theorem bin_rsn_mask_props {l : BitVec 32} (hl : l.toNat < 2 ^ 31 - 1) :
     rw [hff] at hnat; omega
   · rw [hand_hi]; decide
 
-public theorem bv32_lit_lo31_props {l : BitVec 32} (hl : l.toNat < 2 ^ 31) :
-    (l &&& 0x7FFFFFFF#32) = l ∧ ((l &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 ∧
-      (l &&& 0x80000000#32) = 0#32 := by
-  have hb31 : l[31] = false := by
-    rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-      Nat.div_eq_of_lt hl]; rfl
-  have hlo : (l &&& 0x7FFFFFFF#32) = l := by
-    ext i hi; simp only [BitVec.getElem_and, maskLo31_bit ⟨i, hi⟩]
-    by_cases h31 : i = 31
-    · subst h31; simp [hb31]
-    · simp [show i < 31 by omega]
-  have hhi : (l &&& 0x80000000#32) = 0#32 := by
-    ext i hi; simp only [BitVec.getElem_and, BitVec.getElem_zero, mask31_bit ⟨i, hi⟩]
-    by_cases h31 : i = 31
-    · subst h31; simp [hb31]
-    · simp [h31]
-  exact ⟨hlo, by rw [hlo]; exact hhi, hhi⟩
-
 public theorem bv32_lit_neq_ff {l : BitVec 32} (hl : l.toNat < 2 ^ 31 - 1) :
     l ≠ 0xFFFFFFFF#32 := by
   intro heq; have h := congrArg BitVec.toNat heq
   have hff : (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 := rfl
   rw [hff] at h; omega
 
-public theorem nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 := by
-  apply Nat.eq_of_testBit_eq; intro k
-  rw [← Nat.testBit_succ, Nat.testBit_xor, ← Nat.testBit_succ]
-  have h1 : (1 : Nat).testBit (k + 1) = false := by
-    rw [Nat.testBit_succ]; simp
-  simp [h1]
-
-public theorem nat_xor1_lt {l n : Nat} (h : l < 2 * n) : l ^^^ 1 < 2 * n := by
-  have := nat_xor1_div2 l; omega
-
 public theorem nat_xor1_ne_self (l : Nat) : l ^^^ 1 ≠ l := by
   intro heq
   have h0 := congrArg (fun x => Nat.testBit x 0) heq
   simp at h0
   omega
-
-public theorem nat_xor1_xor1 (l : Nat) : (l ^^^ 1) ^^^ 1 = l := by
-  apply Nat.eq_of_testBit_eq; intro i
-  simp [Nat.testBit_xor]
 
 public theorem getElem_congr_idx {α : Type _} {xs : List α} {i j : Nat}
     {hi : i < xs.length} {hj : j < xs.length} (h : i = j) :

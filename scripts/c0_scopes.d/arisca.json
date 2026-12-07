@@ -1,0 +1,35 @@
+{
+  "name": "Arisca",
+  "root": "LeanQbe/T/Examples/Arisca/",
+  "mod_prefix": "LeanQbe.T.Examples.Arisca",
+  "src_map": {
+    "Header": [
+      "LeanQbe/T/Examples/Arisca/Src/Header.lean"
+    ],
+    "Parse": [
+      "LeanQbe/T/Examples/Arisca/Src/Parse.lean"
+    ],
+    "Poly": [
+      "LeanQbe/T/Examples/Arisca/Src/Poly.lean"
+    ],
+    "Driver": [
+      "LeanQbe/T/Examples/Arisca/Src/Driver.lean"
+    ],
+    "Module": [
+      "LeanQbe/T/Examples/Arisca/WasmFull/Module.lean"
+    ]
+  },
+  "legacy_globs": [
+    "LeanQbe/T/Examples/Arisca/Proof/*.lean",
+    "LeanQbe/T/Examples/Arisca/WasmFull/Proof*.lean"
+  ],
+  "legacy_import_re": "(?:^|\\.)Arisca\\.(?:Proof|WasmFull\\.Proof[A-Za-z]*)(?:\\.|$)",
+  "legacy_label": "Arisca.Proof.*",
+  "exempt_spec_top": [
+    "Ctx",
+    "HdrFrame",
+    "HdrRecord",
+    "Ref",
+    "Sem"
+  ]
+}

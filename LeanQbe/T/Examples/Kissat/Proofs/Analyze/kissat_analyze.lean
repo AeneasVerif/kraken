@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_analyze` (`Proofs.Analyze.kissat_analyze`)
@@ -124,7 +125,7 @@ public theorem kissat_analyze_wp_framed (Γ : Env)
           have hfalse : ∀ l < 2 * h.cur_vars.toNat, vs.values[l]?.getD 0#8 = 0xFF#8 →
               (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]) := fun l hl hfl => by
             have ht := (hc.vals_neg_iff l hl).mp hfl
-            have hlt := litNeg_lt_two_mul hl
+            have hlt := Common.litNeg_lt_two_mul hl
             have hlv := hc.vals_lvl_le _ hlt ht
             exact hc.vals_level0_sound _ hlt ht (by omega)
           refine unsat_of_entails_nil ?_

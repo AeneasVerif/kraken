@@ -1,0 +1,18 @@
+# Headline claims for LeanQbe.Claims.Arm64.Compiler
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.armDefined_def
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.armFnSpec_def
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.isEvenVal_def
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.compile_arm64_sound
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.armTarget_toIsa
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.armGprSpec
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.armFrameSpec
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.armLabelClean
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.isEven_arm64_correct
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.tracer_arm64_correct
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.isEven_4_arm64_nonvacuous
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.tracer_arm64_nonvacuous
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.linkedCert_arm64_fnSpec
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.arm_frameSpec
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.isEven_5_arm64_nonvacuous
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.recSum_normal_arm64_nonvacuous
+LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.recSum_out_of_fuel_arm64_nonvacuous

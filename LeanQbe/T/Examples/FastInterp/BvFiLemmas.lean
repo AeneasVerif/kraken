@@ -8,12 +8,13 @@ public import LeanQbe.T.Examples.FastInterp.BvFi
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
-public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
+public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKbMod
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # Bitblast FastInterp Base-0 Wrapper Proofs (`FastInterp.BvFiLemmas`)
@@ -41,12 +42,11 @@ namespace LeanQbe.T.Examples.FastInterp
 open Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Bitblast.Src.Full
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
@@ -82,7 +82,7 @@ public theorem bvFiModOf_exits (M : Module) : (bvFiModOf M).exits = [] := rfl
 public theorem bvFiModOf_entry_mem (M : Module) : bv_solve_fi ∈ (bvFiModOf M).fns :=
   entry_mem_linkEntry M bv_solve_fi bvSolveBytesExtern
 
-/-! ## 2. Arithmetic & Name-Freshness Helpers (Opaque Over 485-Fn Modules) -/
+/-! ## 2. Name-Freshness Helpers (Opaque Over 485-Fn Modules) -/
 
 private theorem fullSpecs_no_bv_fi : !(fullSpecs.map SpecEntry.name).elem "bv_solve_fi" = true :=
   by t_kernel_rfl
@@ -105,7 +105,7 @@ private theorem not_mem_bitblastPlanLinkedMod_names (P : KissatUnsatPkg) (plan :
     List.map_append, inlinePlan_names_of_closed plan hExt, List.mem_append] at hm
   rcases hm with hP | hB
   · exact hFreshP hP
-  · exact not_mem_of_elem_false bitblast_no_bv_fi hB
+  · exact not_mem_of_elem_eq_false bitblast_no_bv_fi hB
 
 private theorem not_mem_bitblastLinkedMod_names (P : KissatUnsatPkg)
     (hFreshP : "bv_solve_fi" ∉ P.mod.fns.map Fn.name) :
@@ -115,7 +115,7 @@ private theorem not_mem_bitblastLinkedMod_names (P : KissatUnsatPkg)
     List.map_append, List.mem_append] at hm
   rcases hm with hP | hB
   · exact hFreshP hP
-  · exact not_mem_of_elem_false bitblast_no_bv_fi hB
+  · exact not_mem_of_elem_eq_false bitblast_no_bv_fi hB
 
 private theorem bvSolveBytesExtern_sig_mem_plan (P : KissatUnsatPkg) (plan : InlPlan) :
     bvSolveBytesExtern.sig ∈ (bitblastPlanLinkedModOfPkg P plan).sigs :=
@@ -136,77 +136,22 @@ public theorem bv_solve_fi_wp (Γ : Env)
       Γ "bv_solve_bytes" [i64, i64, i64, i64, i64] [i64] xs m Q X) :
     ∀ xs m Q X, bvFiSpec xs m Q X → Func.wp Γ bv_solve_fi.body xs m Q X := by
   rintro ⟨p1, len1, p2, len2, po, n, ⟨⟩⟩ m Q X ⟨bs1, R, rfl, rfl, hbs_lt, hpo_fit, hm, hQ⟩
-  have hlen1 : (BitVec.ofNat 64 bs1.length).toNat = bs1.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs_lt]
-  change Func.wp Γ bv_solve_fi_body _ m Q X
-  unfold Func.wp bv_solve_fi_body
-  c0_hstraight
-  refine wp_jnz_iff (bs1.length < 16)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hlen1]; rfl)
-    (fun hlt => by
-      c0_hstraight
-      exact hQ 0#64 m ⟨fun h => absurd h (by decide), fun h16 _ _ => by omega⟩ hm) ?_
-  intro hge16
-  have h16 : 16 ≤ bs1.length := by omega
-  c0_hstraight
-  refine wp_jnz_iff (n.toNat < (fiAlign64Bv po - po).toNat)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq]; rfl)
-    (fun hgt => by
-      c0_hstraight
-      have hbad : n.toNat < fiAlign64PadNat po.toNat := by
-        have hiff := fiAlign64Bv_sub_le_iff hpo_fit
-        omega
-      exact hQ 0#64 m ⟨fun h => absurd h (by decide), fun _ hpad _ => by omega⟩ hm) ?_
-  intro hle_raw
-  have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
-  have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
-  have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := sep_cast hm (by ac_rfl)
-  have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
-  refine ⟨readU64LE bs1 0, hld, ?_⟩
-  c0_hstraight
-  let Rframe : Mem 64 → Prop :=
-    bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R
-  have hmem_eq :
-      (bytes 0#64 bs1 ⋆ region po n.toNat ⋆ R) =
-      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
-        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ Rframe) := by
-    rw [bytes_zero_split16 h16 (by omega), region_align64_split hpo_fit hpad]
-    dsimp only [Rframe, fiInnerInPtr]
-    ac_rfl
-  have hm_in :
-      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
-        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ Rframe) m := by
-    rwa [← hmem_eq]
-  have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
-  have harg_len : BitVec.ofNat 64 bs1.length - 16#64 = BitVec.ofNat 64 (bs1.length - 16) :=
-    bv64_sub16_ofNat h16 hbs_lt
-  have harg_cap : n - (fiAlign64Bv po - po) =
-      BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) :=
-    bv64_sub_pad_of_le hpo_fit hle
-  have hpay_len : (BitVec.ofNat 64 (bs1.length - 16)).toNat = (FiHdr.payload bs1).length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    simp [FiHdr.payload, fiHdrSize]
-  have hcap_nat : (BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat)).toNat =
-      n.toNat - fiAlign64PadNat po.toNat := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := n.isLt; omega)]
-  refine ⟨fun rs m' => BvFiPost bs1 po n rs.1 ∧
-      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
-        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ Rframe) m',
-    X, ?_, ?_, fun _ _ _ _ h => h⟩
-  · dsimp only [Arg.val]
-    change Γ "bv_solve_bytes" [i64, i64, i64, i64, i64] [i64]
-      ((0#64 : BitVec 64) + 16#64, BitVec.ofNat 64 bs1.length - 16#64,
-        fiAlign64Bv po, n - (fiAlign64Bv po - po), readU64LE bs1 0, ()) m _ X
-    rw [harg_in, harg_len, harg_cap]
-    refine hExt _ m _ X ⟨FiHdr.payload bs1, Rframe, hpay_len, ?_, ?_⟩
-    · rwa [hcap_nat]
-    · intro r m' hm' h20 htriv
-      rw [hcap_nat] at hm'
-      exact ⟨⟨h20, fun _ _ hcond => htriv hcond⟩, hm'⟩
-  · rintro ⟨r, ⟨⟩⟩ m' ⟨hpost, hm'⟩
-    c0_hstraight
-    rw [← hmem_eq] at hm'
-    exact hQ r m' hpost hm'
+  refine wrap5Fuel_wp_of_reify (callee := "bv_solve_bytes")
+    (by funext _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩; rfl) rfl Γ BvFiPost ?_ ?_
+    bs1 p2 len2 po n R m Q X hbs_lt hpo_fit hm hQ
+  · intro bs1' po' n' hbad
+    exact ⟨fun h => absurd h (by decide), fun h16 hpad _ => by omega⟩
+  · intro bs1' po' n' R' m' Q' X' h16 hbs_lt' _ hpad' hm' hQ'
+    have hpay_len : (BitVec.ofNat 64 (bs1'.length - 16)).toNat = (FiHdr.payload bs1').length := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      simp [FiHdr.payload, fiHdrSize]
+    have hcap_nat : (BitVec.ofNat 64 (n'.toNat - fiAlign64PadNat po'.toNat)).toNat =
+        n'.toNat - fiAlign64PadNat po'.toNat := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := n'.isLt; omega)]
+    refine hExt _ m' Q' X' ⟨FiHdr.payload bs1', R', hpay_len, hcap_nat.symm ▸ hm', ?_⟩
+    intro r m'' hm'' h20 htriv
+    rw [hcap_nat] at hm''
+    exact hQ' r m'' ⟨h20, fun _ _ hcond => htriv hcond⟩ hm''
 
 /-! ## 4. `ModuleOk` & `noExit` for `bvFiModOf` (Parametric & `kbPlanLinkedMod` / `kbMod`) -/
 
@@ -273,7 +218,7 @@ public theorem kbPlanFiMod_moduleOk (pkg : KissatUnsatPkg)
   have hExt : pkg.mod.externs = [] := by rw [hmod]; rfl
   have hFreshP : "bv_solve_fi" ∉ pkg.mod.fns.map Fn.name := by
     rw [hmod, ← fullSpecs_names]
-    exact not_mem_of_elem_false fullSpecs_no_bv_fi
+    exact not_mem_of_elem_eq_false fullSpecs_no_bv_fi
   exact bvFiModOf_moduleOk (kbPlanLinked_moduleOk pkg hEntry hmod) rfl
     (not_mem_bitblastPlanLinkedMod_names pkg fullPlan hExt hFreshP)
     (bvSolveBytesExtern_sig_mem_plan pkg fullPlan)
@@ -304,7 +249,7 @@ private theorem bvFiSpec_of_base0 (bs1 bs2 : List UInt8) (n : Nat)
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hm := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
   refine ⟨bs1, bytes (fiPtr2 bs1.length) bs2, rfl, rfl, by omega,
-    fiCanon_po_n_fit hfit, ?_, ?_⟩
+    fiPtrOut_n_fit hfit, ?_, ?_⟩
   · rw [hn]; exact sep_cast hm (by ac_rfl)
   · intro r m' hpost hm'
     rw [hn] at hm'

@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_flush_delayed_slow`
@@ -43,6 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 open LeanQbe.T.Examples.Kissat.Src.PropSearch
@@ -846,7 +848,7 @@ public theorem kissat_flush_delayed_slow_wp (Γ : Env)
                       have hj_eq : j + 3 = BitVec.ofNat 64 (3 * (idx0 + 1)) := by
                         apply BitVec.eq_of_toNat_eq
                         change (j + 3#64).toNat = _
-                        rw [bv64_add3_toNat (by omega), bv64_ofNat_toNat_lt (by omega), hj0]
+                        rw [bv64_add3_toNat (by omega), bv64_ofNat_toNat (by omega), hj0]
                         omega
                       rw [hst_eq, hj_eq]
                       exact hJ (idx0 + 1, h1, wvec1, wstk1, wsort1) m1 ⟨by omega, heq1, hfl1, hm1⟩
@@ -916,10 +918,10 @@ public theorem kissat_flush_delayed_slow_wp (Γ : Env)
                                         BitVec.ofNat 64 (3 * (idx + 1)) := by
                                       apply BitVec.eq_of_toNat_eq
                                       have hbv : (BitVec.ofNat 64 (3 * idx)).toNat = 3 * idx :=
-                                        bv64_ofNat_toNat_lt (by omega)
+                                        bv64_ofNat_toNat (by omega)
                                       change (BitVec.ofNat 64 (3 * idx) + 3#64).toNat = _
                                       rw [bv64_add3_toNat (by omega), hbv,
-                                        bv64_ofNat_toNat_lt (by omega)]
+                                        bv64_ofNat_toNat (by omega)]
                                       omega
                                     rw [hj_next]
                                     exact hRec (idx + 1, h', wvec', wstk', wsort') m' (by omega)

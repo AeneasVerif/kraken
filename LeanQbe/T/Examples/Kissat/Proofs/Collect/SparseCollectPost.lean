@@ -13,7 +13,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper

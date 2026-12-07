@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_lower_litera
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.ShrinkBlkHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.ShrinkBlkLoops
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_shrink_block` (`Proofs.Minimize.kissat_shrink_block`)
@@ -252,7 +253,7 @@ private theorem shrink_blk_trail_find_wp {Γ : Env} {F_cur : List (List Nat)} {h
                       (fun _ _ _ => by omega) h8_lit
                     exact hBaw () (false, lit, t_c, ()) m_i ⟨rfl, fun _ =>
                       ⟨htc_le, htc_te, (congrArg BitVec.toNat hlit_eq).symm,
-                        by rwa [← bv32_lshr_1], hbl, hcnt', h8'⟩⟩
+                        by rwa [← Common.bv32_shr1_toNat], hbl, hcnt', h8'⟩⟩
                 · ftactic =>
                     exact hBaw () (true, uip_i, t_c, ()) m_i ⟨rfl, fun h' => by cases h'⟩
                 · ftactic =>
@@ -429,7 +430,7 @@ private theorem shrink_blk_reason_step_wp {Γ : Env} {F_cur : List (List Nat)} {
     rw [← hueq]; exact htr.trail_lits_lt t_a.toNat hte
   have hur4 : ((uip_a >>> 1).setWidth 64 * 4#64).toNat / 4 = uip_a.toNat / 2 := by grind
   have hur_nat : ((uip_a >>> 1).setWidth 64 * 4#64).toNat / 4 = (uip_a >>> 1).toNat := by
-    rw [hur4, bv32_lshr_1]
+    rw [hur4, Common.bv32_shr1_toNat]
   have hur_bd : ((uip_a >>> 1).setWidth 64 * 4#64).toNat / 4 < rsns.length := by
     rw [hur4]; exact lt_of_lt_of_le (by omega) hbds.rsns_len
   have hur_bd' : (uip_a >>> 1).toNat < rsns.length := by rw [← hur_nat]; exact hur_bd
@@ -450,7 +451,7 @@ private theorem shrink_blk_reason_step_wp {Γ : Env} {F_cur : List (List Nat)} {
           have hbd_r : (trl[t_a.toNat]?.getD 0#32).toNat / 2 < rsns.length := by
             rw [hueq]; exact lt_of_lt_of_le (by omega) hbds.rsns_len
           rw [List.getElem?_eq_getElem hbd_r, Option.getD_some]
-          dsimp only [rsn]; congr 1; rw [bv32_lshr_1, hueq]
+          dsimp only [rsn]; congr 1; rw [Common.bv32_shr1_toNat, hueq]
         let is_bin := ((rsn &&& 0x80000000#32) != 0#32)
         have his_bin : (is_bin = true) ↔ (rsn &&& 0x80000000#32) ≠ 0#32 := by
           dsimp only [is_bin]; simp
@@ -910,7 +911,7 @@ private theorem shrink_blk_init_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
               have hk_bd' : k.toNat < tmp.length := by omega
               have hv_eq : v = tmp[k.toNat]'hk_bd' >>> 1 := by dsimp only [v]; grind
               have hv_lt : v.toNat < h.cur_vars.toNat := by
-                rw [hv_eq, bv32_lshr_1]
+                rw [hv_eq, Common.bv32_shr1_toNat]
                 have := hblk_lt k.toNat hbk hk_lt
                 rw [List.getElem?_eq_getElem hk_bd', Option.getD_some] at this
                 exact this

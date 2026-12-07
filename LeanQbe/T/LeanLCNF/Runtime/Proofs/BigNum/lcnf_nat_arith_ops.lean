@@ -16,7 +16,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -24,6 +23,9 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Binary Arith/Cmp Phase Helpers for `lcnf_nat_arith` (`Runtime.Proofs.BigNum.lcnf_nat_arith_ops`)
@@ -280,7 +282,7 @@ private theorem lcnf_nat_arith_op678_wp {Γ : Env} (hCmp : Γ.Has "bn_cmp" bnCmp
     array64 (scr + BitVec.ofNat 64 (8 * (limbLenNat aVal + limbLenNat bVal))) scrOut ⋆
       lcnfHeap objs ⋆ R
   dsimp only [natArithOp678Expr, natArithCmpExpr]
-  c0_let_simp
+  c0_hstraight
   by_cases h6 : op = 6#64
   · subst h6
     apply l2c_wp_jnz_true Γ rfl
@@ -293,7 +295,7 @@ private theorem lcnf_nat_arith_op678_wp {Γ : Env} (hCmp : Γ.Has "bn_cmp" bnCmp
     · intro _ hJs
       apply bn_cmp_call_wp Γ hCmp (aXs := scrA') (bXs := scrB') (R := R_cmp) hna_leA hnb_leB
         (by dsimp only [R_cmp]; framecalc using hm)
-      c0_let_simp; rw [hvalA', hvalB']
+      c0_hstraight; rw [hvalA', hvalB']
       by_cases heq : aVal = bVal
       · apply l2c_wp_jnz_true Γ ((cmpResult64_eq0_iff aVal bVal).mpr heq)
         rw [wp_jump]; exact hJs (1#64, ()) m ⟨by simp [heq], rfl⟩
@@ -302,7 +304,7 @@ private theorem lcnf_nat_arith_op678_wp {Γ : Env} (hCmp : Γ.Has "bn_cmp" bnCmp
         apply l2c_wp_jnz_false Γ hf0
         rw [wp_jump]; exact hJs (0#64, ()) m ⟨by simp [heq], rfl⟩
   · apply l2c_wp_jnz_false Γ (beq_false_of_ne h6)
-    c0_let_simp
+    c0_hstraight
     by_cases h7 : op = 7#64
     · subst h7
       apply l2c_wp_jnz_true Γ rfl
@@ -315,7 +317,7 @@ private theorem lcnf_nat_arith_op678_wp {Γ : Env} (hCmp : Γ.Has "bn_cmp" bnCmp
       · intro _ hJs
         apply bn_cmp_call_wp Γ hCmp (aXs := scrA') (bXs := scrB') (R := R_cmp) hna_leA hnb_leB
           (by dsimp only [R_cmp]; framecalc using hm)
-        c0_let_simp; rw [hvalA', hvalB']
+        c0_hstraight; rw [hvalA', hvalB']
         by_cases hlt : aVal < bVal
         · apply l2c_wp_jnz_true Γ ((cmpResult64_slt0_iff aVal bVal).mpr hlt)
           rw [wp_jump]; exact hJs (1#64, ()) m ⟨by simp [hlt], rfl⟩
@@ -324,7 +326,7 @@ private theorem lcnf_nat_arith_op678_wp {Γ : Env} (hCmp : Γ.Has "bn_cmp" bnCmp
           apply l2c_wp_jnz_false Γ hf0
           rw [wp_jump]; exact hJs (0#64, ()) m ⟨by simp [hlt], rfl⟩
     · apply l2c_wp_jnz_false Γ (beq_false_of_ne h7)
-      c0_let_simp
+      c0_hstraight
       have h8 : op = 8#64 := by
         rcases (by simpa using hop : op.toNat = 6 ∨ op.toNat = 7 ∨ op.toNat = 8) with h | h | h
         · exact absurd (BitVec.eq_of_toNat_eq (by simpa using h)) h6
@@ -341,7 +343,7 @@ private theorem lcnf_nat_arith_op678_wp {Γ : Env} (hCmp : Γ.Has "bn_cmp" bnCmp
       · intro _ hJs
         apply bn_cmp_call_wp Γ hCmp (aXs := scrA') (bXs := scrB') (R := R_cmp) hna_leA hnb_leB
           (by dsimp only [R_cmp]; framecalc using hm)
-        c0_let_simp; rw [hvalA', hvalB']
+        c0_hstraight; rw [hvalA', hvalB']
         by_cases hle : aVal ≤ bVal
         · apply l2c_wp_jnz_true Γ ((cmpResult64_sle0_iff aVal bVal).mpr hle)
           rw [wp_jump]; exact hJs (1#64, ()) m ⟨by simp [hle], rfl⟩
@@ -432,7 +434,7 @@ private theorem nat_arith_from_out_wp {Γ : Env}
     (fun hge => by rw [hvalO'] at hge; rw [htrim]; exact halloc hge)
     (by dsimp only [R_outFrom]; framecalc using hm')
   intro p st' objs' m2 hmst hrem hb' hrep hsm hbg hm2
-  c0_step
+  c0_hstraight
   rw [hvalO'] at hrep hsm hbg
   refine nat_arith_finish op hwf hlenA hlenB hlenTot hlenO' hmst hrem hb' ?_
     (by dsimp only [R_outFrom] at hm2; framecalc using hm2) hQ
@@ -530,11 +532,11 @@ private theorem lcnf_nat_arith_op2_wp {Γ : Env}
   dsimp only [natArithOp2Expr]
   apply bn_cmp_call_wp Γ hCmp (aXs := scrA') (bXs := scrB') (R := R_cmp) hna_leA hnb_leB
     (by dsimp only [R_cmp]; framecalc using hm)
-  c0_let_simp
+  c0_hstraight
   rw [hvalA', hvalB']
   by_cases hle : aVal ≤ bVal
   · apply l2c_wp_jnz_true Γ ((cmpResult64_sle0_iff aVal bVal).mpr hle)
-    c0_step
+    c0_hstraight
     refine nat_arith_finish 2 hwf hlenA hlenB hlenTot rfl (preservesMeta_refl _)
       (Nat.le_refl _) hwf.1 ?_ hm hQ
     dsimp only [natArithPost, natArithRes, natRep]
@@ -590,22 +592,22 @@ private theorem lcnf_nat_arith_op3_wp {Γ : Env}
   let R_abOut : Mem 64 → Prop := rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
     cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ lcnfHeap objs ⋆ R
   dsimp only [natArithOp3Expr]
-  c0_let_simp
+  c0_hstraight
   by_cases ha0 : aVal = 0
   · have hna0 : BitVec.ofNat 64 (limbLenNat aVal) = 0#64 := by simp [ha0, limbLenNat]
     apply l2c_wp_jnz_true Γ (by rw [hna0]; rfl)
-    c0_step
+    c0_hstraight
     refine nat_arith_finish 3 hwf hlenA hlenB hlenTot rfl (preservesMeta_refl _)
       (Nat.le_refl _) hwf.1 ?_ hm hQ
     simp [natArithPost, natArithRes, natRep, ha0]
   · have hna_pos : 0 < limbLenNat aVal := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero ha0)
     have hna_lt64 : limbLenNat aVal < 2 ^ 64 := by unfold mpzMaxLimbs at hna_max; omega
     apply l2c_wp_jnz_false Γ (bv64_ne0_of_pos_lt hna_pos hna_lt64)
-    c0_let_simp
+    c0_hstraight
     by_cases hb0 : bVal = 0
     · have hnb0 : BitVec.ofNat 64 (limbLenNat bVal) = 0#64 := by simp [hb0, limbLenNat]
       apply l2c_wp_jnz_true Γ (by rw [hnb0]; rfl)
-      c0_step
+      c0_hstraight
       refine nat_arith_finish 3 hwf hlenA hlenB hlenTot rfl (preservesMeta_refl _)
         (Nat.le_refl _) hwf.1 ?_ hm hQ
       simp [natArithPost, natArithRes, natRep, hb0]
@@ -664,11 +666,11 @@ private theorem lcnf_nat_arith_op4_wp {Γ : Env}
     cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ lcnfHeap objs ⋆ R
   have h8mul := bv64_mul8_of_lt (limbLenNat aVal) (by unfold mpzMaxLimbs at hna_max; omega)
   dsimp only [natArithOp4Expr]
-  c0_let_simp
+  c0_hstraight
   by_cases hb0 : bVal = 0
   · have hnb0 : BitVec.ofNat 64 (limbLenNat bVal) = 0#64 := by simp [hb0, limbLenNat]
     apply l2c_wp_jnz_true Γ (by rw [hnb0]; rfl)
-    c0_step
+    c0_hstraight
     refine nat_arith_finish 4 hwf hlenA hlenB hlenTot rfl (preservesMeta_refl _)
       (Nat.le_refl _) hwf.1 ?_ hm hQ
     simp [natArithPost, natArithRes, natRep, hb0]
@@ -677,11 +679,11 @@ private theorem lcnf_nat_arith_op4_wp {Γ : Env}
     apply l2c_wp_jnz_false Γ (bv64_ne0_of_pos_lt hnb_pos hnb_lt64)
     apply bn_cmp_call_wp Γ hCmp (aXs := scrA') (bXs := scrB') (R := R_cmp) hna_leA hnb_leB
       (by dsimp only [R_cmp]; framecalc using hm)
-    c0_let_simp
+    c0_hstraight
     rw [hvalA', hvalB']
     by_cases hlt : aVal < bVal
     · apply l2c_wp_jnz_true Γ ((cmpResult64_slt0_iff aVal bVal).mpr hlt)
-      c0_step
+      c0_hstraight
       refine nat_arith_finish 4 hwf hlenA hlenB hlenTot rfl (preservesMeta_refl _)
         (Nat.le_refl _) hwf.1 ?_ hm hQ
       simp [natArithPost, natArithRes, natRep, Nat.div_eq_of_lt hlt]
@@ -690,7 +692,7 @@ private theorem lcnf_nat_arith_op4_wp {Γ : Env}
       have hlt_f : (cmpResult64 aVal bVal).slt 0#64 = false :=
         Bool.eq_false_iff.mpr fun ht => hlt ((cmpResult64_slt0_iff aVal bVal).mp ht)
       apply l2c_wp_jnz_false Γ hlt_f
-      c0_let_simp
+      c0_hstraight
       rw [h8mul]
       have hm_split := hm
       rw [array64_split_len
@@ -735,7 +737,7 @@ private theorem lcnf_nat_arith_op4_wp {Γ : Env}
         (fun hge => by rw [hvalQ] at hge; rw [htrimQ]; exact halloc hge)
         (by dsimp only [R_abOut] at hm1; framecalc using hm1)
       intro p st' objs' m2 hmst hrem hb' hrep hsm hbg hm2
-      c0_step
+      c0_hstraight
       have hqr_len : (qXs' ++ rXs').length = scrOut.length := by
         rw [List.length_append, hlenQ, hlenR, List.length_take_of_le (by omega),
           List.length_drop]; omega
@@ -830,7 +832,7 @@ private theorem lcnf_nat_arith_op5_wp {Γ : Env}
       hna_leA (by rw [hna_bv]; exact hna_max) hwf.1
       (fun hge => by rw [hvalA'] at hge; rw [htrimA]; exact halloc hge) (by framecalc using hm')
     intro p st' objs' m2 hmst hrem hb' hrep hsm hbg hm2
-    c0_step
+    c0_hstraight
     rw [hvalA'] at hrep hsm hbg
     refine nat_arith_finish 5 hwf hlenA hlenB hlenTot rfl hmst hrem hb' ?_
       (by framecalc using hm2) hQ
@@ -842,7 +844,7 @@ private theorem lcnf_nat_arith_op5_wp {Γ : Env}
     · rcases hbg (by omega) with ⟨newObj, _, _, rfl⟩
       exact List.mem_cons_of_mem _ ho
   · intro _ hJs
-    c0_let_simp
+    c0_hstraight
     by_cases hb0 : bVal = 0
     · have hnb0 : BitVec.ofNat 64 (limbLenNat bVal) = 0#64 := by simp [hb0, limbLenNat]
       apply l2c_wp_jnz_true Γ (by rw [hnb0]; rfl)
@@ -852,7 +854,7 @@ private theorem lcnf_nat_arith_op5_wp {Γ : Env}
       apply l2c_wp_jnz_false Γ (bv64_ne0_of_pos_lt hnb_pos hnb_lt64)
       apply bn_cmp_call_wp Γ hCmp (aXs := scrA') (bXs := scrB') (R := R_cmp) hna_leA hnb_leB
         (by dsimp only [R_cmp]; framecalc using hm)
-      c0_let_simp
+      c0_hstraight
       rw [hvalA', hvalB']
       by_cases hlt : aVal < bVal
       · apply l2c_wp_jnz_true Γ ((cmpResult64_slt0_iff aVal bVal).mpr hlt)
@@ -862,7 +864,7 @@ private theorem lcnf_nat_arith_op5_wp {Γ : Env}
         have hlt_f : (cmpResult64 aVal bVal).slt 0#64 = false :=
           Bool.eq_false_iff.mpr fun ht => hlt ((cmpResult64_slt0_iff aVal bVal).mp ht)
         apply l2c_wp_jnz_false Γ hlt_f
-        c0_let_simp
+        c0_hstraight
         rw [h8mul]
         have hm_split := hm
         rw [array64_split_len
@@ -906,7 +908,7 @@ private theorem lcnf_nat_arith_op5_wp {Γ : Env}
           (fun hge => by rw [hvalR] at hge; rw [htrimR]; exact halloc hge)
           (by dsimp only [R_abOut] at hm1; framecalc using hm1)
         intro p st' objs' m2 hmst hrem hb' hrep hsm hbg hm2
-        c0_step
+        c0_hstraight
         have hqr_len : (qXs' ++ rXs').length = scrOut.length := by
           rw [List.length_append, hlenQ, hlenR, List.length_take_of_le (by omega),
             List.length_drop]; omega
@@ -974,7 +976,7 @@ public theorem lcnf_nat_arith_op123_wp {Γ : Env}
     simp [hlenA, hlenB]; omega
   have hout_ge : limbLenNat aVal + limbLenNat bVal + 2 ≤ scrOut.length := by omega
   dsimp only [natArithOp123Expr]
-  c0_let_simp
+  c0_hstraight
   by_cases h1 : op = 1#64
   · subst h1
     apply l2c_wp_jnz_true Γ rfl
@@ -982,14 +984,14 @@ public theorem lcnf_nat_arith_op123_wp {Γ : Env}
       m Q X hwf hlenA hlenB hvalA' hvalB' hna_bv hnb_bv hna_leA hnb_leB hlenTot hout_ge
       hna_max hnb_max hok hm hQ
   · apply l2c_wp_jnz_false Γ (beq_false_of_ne h1)
-    c0_let_simp
+    c0_hstraight
     by_cases h2 : op = 2#64
     · subst h2
       apply l2c_wp_jnz_true Γ rfl
       exact lcnf_nat_arith_op2_wp hCmp hSub hFrom rt aVal bVal st scr scrLimbs scrA' scrB' scrOut
         objs R m Q X hwf hlenA hlenB hvalA' hvalB' hna_bv hna_leA hnb_leB hlenTot hout_ge hok hm hQ
     · apply l2c_wp_jnz_false Γ (beq_false_of_ne h2)
-      c0_let_simp
+      c0_hstraight
       by_cases h3 : op = 3#64
       · subst h3
         apply l2c_wp_jnz_true Γ rfl
@@ -997,7 +999,7 @@ public theorem lcnf_nat_arith_op123_wp {Γ : Env}
           objs R m Q X hwf hlenA hlenB hvalA' hvalB' hna_bv hnb_bv hna_leA hnb_leB hlenTot hout_ge
           hna_max hnb_max hok hm hQ
       · apply l2c_wp_jnz_false Γ (beq_false_of_ne h3)
-        c0_let_simp
+        c0_hstraight
         by_cases h4 : op = 4#64
         · subst h4
           apply l2c_wp_jnz_true Γ rfl
@@ -1005,7 +1007,7 @@ public theorem lcnf_nat_arith_op123_wp {Γ : Env}
             scrOut objs R m Q X hwf hlenA hlenB hvalA' hvalB' hna_bv hnb_bv hna_leA hnb_leB hlenTot
             hout_ge hna_max hnb_max hok hm hQ
         · apply l2c_wp_jnz_false Γ (beq_false_of_ne h4)
-          c0_let_simp
+          c0_hstraight
           by_cases h5 : op = 5#64
           · subst h5
             apply l2c_wp_jnz_true Γ rfl

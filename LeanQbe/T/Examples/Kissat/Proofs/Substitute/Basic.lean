@@ -8,9 +8,13 @@ public import LeanQbe.T.Examples.Kissat.Spec.Substitute.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.Base
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 
@@ -45,6 +49,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Extend
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Array Footprints, `mergeArrVals` & Spatial Carving Helpers -/
@@ -346,21 +351,8 @@ public theorem substRewriteInvW_set_inconsistent {F0 : CNF Nat} {F_cur : List (L
 
 /-! ## 3. Pure `BitVec`, List & Indexing Helpers -/
 
-public theorem bv64_add_toNat {x y : BitVec 64} (h : x.toNat + y.toNat < 2 ^ 64) :
-    (x + y).toNat = x.toNat + y.toNat := by grind
-
-public theorem bv64_add1_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 :=
-  bv64_add_toNat h
-
-public theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
-    (x + 1#32).toNat = x.toNat + 1 := by grind
-
 public theorem bv32_add2_toNat {x : BitVec 32} (h : x.toNat + 2 < 2 ^ 32) :
     (x + 2#32).toNat = x.toNat + 2 := by grind
-
-public theorem bv64_sub1_toNat {x : BitVec 64} (h : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by grind
 
 public theorem bv64_mul4_div4 (p : BitVec 64) (hp : p.toNat < 2 ^ 61) :
     (p * 4#64).toNat / 4 = p.toNat := by grind
@@ -368,20 +360,9 @@ public theorem bv64_mul4_div4 (p : BitVec 64) (hp : p.toNat < 2 ^ 61) :
 public theorem bv32_zext_mul4_div4 (x : BitVec 32) :
     (x.setWidth 64 * 4#64).toNat / 4 = x.toNat := by grind
 
-public theorem bv64_add3_zext_toNat {p : BitVec 64} {k : BitVec 32}
-    (h : p.toNat + 3 + k.toNat < 2 ^ 64) :
-    (p + 3#64 + k.setWidth 64).toNat = p.toNat + 3 + k.toNat := by grind
-
 public theorem bv64_add3_zext_mul4_div4 {p : BitVec 64} {k : BitVec 32}
     (h : p.toNat + 3 + k.toNat < 2 ^ 61) :
     ((p + 3#64 + k.setWidth 64) * 4#64).toNat / 4 = p.toNat + 3 + k.toNat := by grind
-
-public theorem nat_two_mul_xor_one (n : Nat) : (2 * n) ^^^ 1 = 2 * n + 1 := by
-  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
-
-public theorem litNeg_lt_two_mul {l cv : Nat} (hl : l < 2 * cv) : l ^^^ 1 < 2 * cv := by
-  have hdiv : (l ^^^ 1) / 2 = l / 2 := litVar_litNeg l
-  omega
 
 public theorem bv32_and_litMask_lt (w0 : BitVec 32) :
     (w0 &&& 0x7FFFFFFF#32).toNat < 0x80000000 := by grind

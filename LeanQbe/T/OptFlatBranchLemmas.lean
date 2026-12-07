@@ -5,6 +5,7 @@ import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.PassFlatKit
 import LeanQbe.T.OptFlatSimKit
 import LeanQbe.T.CondThreadOptLemmas2
+import LeanQbe.T.OptFlatBranchShortcircuitLemmas
 
 /-!
 # Conditional Branch Threading Equivalence Proofs (`OptFlatBranchLemmas`)
@@ -1019,11 +1020,18 @@ theorem condThreadPassOnceFlat_eq {as rs : List Ty} (tf : TFlat rs)
         reifyFunc (Func.condThreadPassOnce splitOnly (denoteFunc (as := as) tf)).1 ∧
       (condThreadPassOnceFlat as splitOnly tf).2 =
         (Func.condThreadPassOnce splitOnly (denoteFunc (as := as) tf)).2 := by
-  dsimp only [condThreadPassOnceFlat, Func.condThreadPassOnce]
+  dsimp only [condThreadPassOnceFlat, Func.condThreadPassOnce, Func.boolShortcircuit]
   rw [reifyFunc_denoteFunc_eq tf hwf]
   split
-  · exact ⟨condThreadWithPlanFlat_eq _ tf hwf, rfl⟩
-  · exact ⟨(reifyFunc_denoteFunc_eq tf hwf).symm, rfl⟩
+  · refine ⟨?_, rfl⟩
+    let plan := buildCTPlan [] tf (collectStats 0 tf).fst splitOnly
+    rw [← condThreadWithPlanFlat_eq plan tf hwf]
+    have hwf1 : (condThreadWithPlanFlat as plan tf).wfCheck (pushTypes as []) [] = true := by
+      rw [condThreadWithPlanFlat_eq plan tf hwf]
+      exact PassFlatKit.reifyFunc_wfCheck
+        (Func.condThreadWithPlan_wf plan (Func.wf_of_denote tf rfl))
+    exact (reifyFunc_denoteFunc_eq _ (boolShortcircuitFlat_wfCheck _ hwf1)).symm
+  · exact ⟨(reifyFunc_denoteFunc_eq _ (boolShortcircuitFlat_wfCheck tf hwf)).symm, rfl⟩
 
 /-- `condThreadPassFlat as tf = reifyFunc (Func.condThreadPass (denoteFunc tf))` under
 `wfCheck = true`. -/

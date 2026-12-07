@@ -8,8 +8,8 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_count_atoms
 public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -27,7 +27,6 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Validate
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Validate
@@ -53,12 +52,7 @@ private theorem countAtoms_zero_mono {bs : List UInt8} {k n : Nat} (hle : k ≤ 
 private theorem c0_read_u32_idx_norm {k : Nat} (hk : k < 2 ^ 32) :
     ((8 : BitVec 64) + ((BitVec.ofNat 32 k).setWidth 64 <<< (1 : Nat)) + 1).toNat =
       8 + 2 * k + 1 := by
-  rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
-    BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
-  have h1 : (1 : BitVec 64).toNat = 1 := rfl
-  have h8 : (8 : BitVec 64).toNat = 8 := rfl
-  rw [h1, h8, Nat.pow_one]
-  omega
+  c0_bv_omega
 
 private theorem countAtoms_succ_eq (bs : List UInt8) (k : Nat) :
     countAtoms bs (k + 1) =
@@ -102,15 +96,7 @@ private theorem bv64_dimacs_sub_eq {w : Nat} (hw : w < bvDimacsBound) :
     ((268435456 : BitVec 64) - 1 - (BitVec.ofNat 32 w).setWidth 64) =
       BitVec.ofNat 64 (bvDimacsBound - 1 - w) := by
   unfold bvDimacsBound at hw ⊢
-  apply BitVec.eq_of_toNat_eq
-  have h1 : (268435456 : BitVec 64) - 1 = BitVec.ofNat 64 268435455 := by decide
-  rw [h1, BitVec.toNat_sub]
-  simp only [BitVec.toNat_ofNat, BitVec.toNat_setWidth,
-    Nat.mod_eq_of_lt (by omega : w < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : w < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 268435455 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 268435455 - w < 2 ^ 64)]
-  omega
+  bv_omega
 
 /-- WP soundness proof for `bv_count_atoms` against `bvCountAtomsSpec`. -/
 public theorem bv_count_atoms_wp (Γ : Env)
@@ -129,10 +115,12 @@ public theorem bv_count_atoms_wp (Γ : Env)
     subst hml
     c0_hstraight
     c0_hsplit
-    · have hk_lt : k < nVars.toNat := by c0_bound
+    · have hk_lt : k < nVars.toNat := by
+        have hk32' : k < 2 ^ 32 := Nat.lt_of_le_of_lt hk_le nVars.isLt
+        c0_bv_omega [hc, hk32']
       have hk32 : k < 2 ^ 32 := by omega
       c0_hstraight
-      c0_call hRead
+      c0_hcall hRead
       refine ⟨progBytes, R, hfit, ?_, hm, ?_⟩
       · rw [c0_read_u32_idx_norm hk32]; omega
       · rw [c0_read_u32_idx_norm hk32]
@@ -160,7 +148,7 @@ public theorem bv_count_atoms_wp (Γ : Env)
           have hsub_lt : bvDimacsBound - 1 - u32At progBytes (8 + 2 * k + 1) < 2 ^ 64 := by
             unfold bvDimacsBound at hw_lt ⊢; omega
           c0_hstraight
-          refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+          refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
           · rw [hsub] at hc
             simp only [Arg.val, BitVec.ult, BitVec.toNat_ofNat,
               Nat.mod_eq_of_lt hsub_lt, Nat.mod_eq_of_lt hlt1_64, decide_eq_true_eq] at hc

@@ -71,6 +71,14 @@ meta def isLdrX30Dir : Directive → Bool
   | .instr ⟨.W64, .LDR (.low (.reg .X30) .W64) _⟩ => true
   | _ => false
 
+meta def isStpPreSpDir : Directive → Bool
+  | .instr ⟨.W64, .STP _ _ ⟨.low .SP .W64, .imm ⟨_, some .Pre⟩⟩⟩ => true
+  | _ => false
+
+meta def isLdpPostSpDir : Directive → Bool
+  | .instr ⟨.W64, .LDP _ _ ⟨.low .SP .W64, .imm ⟨_, some .Post⟩⟩⟩ => true
+  | _ => false
+
 meta def probeFn : Fn := tqbe $probe(%x:l, %y:l) -> l {
   %z =l add %x, %y
   ret %z
@@ -142,30 +150,32 @@ meta def effFrameFn (f : Fn) : Nat :=
 #guard
   let ds := codeOf [evenodd, sumto] (hintsOf [evenodd, sumto])
   countDirs isSubSpDir ds == 0 && countDirs isAddSpDir ds == 0 &&
-    countDirs isStrX30Dir ds == 0 && countDirs isLdrX30Dir ds == 0
+    countDirs isStrX30Dir ds == 0 && countDirs isLdrX30Dir ds == 0 &&
+    countDirs isStpPreSpDir ds == 0 && countDirs isLdpPostSpDir ds == 0
 
 #guard
   let ds := codeOf [check] (hintsOf [check]) ["fail"]
   countDirs isSubSpDir ds == 0 && countDirs isAddSpDir ds == 0 &&
-    countDirs isStrX30Dir ds == 0 && countDirs isLdrX30Dir ds == 0
+    countDirs isStrX30Dir ds == 0 && countDirs isLdrX30Dir ds == 0 &&
+    countDirs isStpPreSpDir ds == 0 && countDirs isLdpPostSpDir ds == 0
 
--- Zero-slot non-leaf keeps its 16-byte frame and X30 save/restore.
+-- Zero-slot non-leaf keeps its 16-byte frame via pre/post-index `stp`/`ldp`.
 #guard !isZeroLeafFn callZeroFn
 #guard effFrameFn callZeroFn == 16
 #guard chk [probeFn, callZeroFn]
 #guard
   let ds := codeOf [probeFn, callZeroFn] (hintsOf [probeFn, callZeroFn])
-  countDirs isSubSpDir ds == 1 && countDirs isAddSpDir ds == 1 &&
-    countDirs isStrX30Dir ds == 1 && countDirs isLdrX30Dir ds == 1
+  countDirs isSubSpDir ds == 0 && countDirs isAddSpDir ds == 0 &&
+    countDirs isStpPreSpDir ds == 1 && countDirs isLdpPostSpDir ds == 1
 
--- Leaf with non-zero saved regs or slots keeps its frame.
+-- Leaf with non-zero saved regs or slots keeps its frame (`stp x19, x30, [sp, #-16]!`).
 #guard
   let hSaved : armTarget.toIsa.Hints :=
     { Fn.computeHints armTarget.toIsa armLegalTarget simpleFn with saved := [.reg .X19] }
   let ds := codeOf [simpleFn] [hSaved]
   checkCompile armTarget armLayout armLegalTarget [] [] 0 [simpleFn] [hSaved] 2048 &&
-    countDirs isSubSpDir ds == 1 && countDirs isAddSpDir ds == 1 &&
-    countDirs isStrX30Dir ds == 1 && countDirs isLdrX30Dir ds == 1
+    countDirs isSubSpDir ds == 0 && countDirs isAddSpDir ds == 0 &&
+    countDirs isStpPreSpDir ds == 1 && countDirs isLdpPostSpDir ds == 1
 
 -- `Arm64.Litmus` zero-frame leaf bounds drop to `0`.
 #guard Arm64.Litmus.evenoddCompiled.bound "evenodd" == 0
@@ -339,6 +349,87 @@ meta def checkIndirectTailCFI : Except String Unit := do
   if !strContains multiSome "\t// epilogue (br x16)\n\t.cfi_remember_state\n" then
     throw "missing epilogue/remember_state for arm64 br x16 tail"
 
+meta def checkFusedCsrAndPairedX30 : Except String Unit := do
+  let hBase := Fn.computeHints armTarget.toIsa armLegalTarget simpleFn
+  let chkParity (lbl : String) (ns : Nat) (sv : List Reg) (code : List Directive) :
+      Except String String := do
+    let h : Arm64Hints := { hBase with nslots := ns, saved := sv }
+    let sSome ← emitArm64DebugAsmChecked [simpleFn] code (some [h]) ["ext_tail"] true true
+    let sNone ← emitArm64DebugAsmChecked [simpleFn] code none ["ext_tail"] true true
+    if sSome != sNone then
+      throw s!"{lbl}: fused/paired hints vs auto mismatch"
+    pure sSome
+  let fusedShapes : List (String × Nat × List Reg) := [
+    ("fused_0_3", 3, []),
+    ("fused_1_2", 2, [.reg .X19]),
+    ("fused_2_2", 2, [.reg .X19, .reg .X20]),
+    ("fused_3_2", 2, [.reg .X19, .reg .X20, .reg .X21]),
+    ("fused_3_60", 60, [.reg .X19, .reg .X20, .reg .X21]),
+    ("fused_0_64", 64, []),
+    ("fused_1_5000", 5000, [.reg .X19])
+  ]
+  for (lbl, ns, sv) in fusedShapes do
+    let ent := (armEnterFnFused ns sv).1
+    let lv := (armLeaveFnFused ns sv).1
+    let code := [.label "big_fn"] ++ ent ++
+      [.instr ⟨.W64, .CBZ (.low (.reg .X0) .W64) (.label "big_fn.L0")⟩] ++
+      lv ++ [armRetD, .label "big_fn.L0"] ++ lv ++ [armJmpD "ext_tail"]
+    let asm ← chkParity lbl ns sv code
+    let sz := armFrameSize (ns + sv.length)
+    if !strContains asm s!"// fn big_fn: frame={sz}B cfa=sp+{sz}" ||
+        !strContains asm s!"\t.cfi_def_cfa_offset {sz}\n" ||
+        !strContains asm "\t.cfi_restore x30\n" ||
+        !strContains asm "\t.cfi_def_cfa_offset 0\n" then
+      throw s!"{lbl}: missing expected CFI directives"
+  -- Post-IselPair paired body/x30 at entry & exit (local-bottom, CSR-bottom, hoisted insns).
+  let pairedCases : List (String × Nat × List Reg × List Directive) := [
+    ("pair_local_direct", 3, [],
+      [.label "big_fn"] ++ (armEnterFn 3 []).1 ++
+      armSlotSt 2 (.reg .X2) ++ armSlotLd (.reg .X2) 2 ++ (armLeaveFn 3 []).1 ++ [armRetD]),
+    ("pair_local_mov", 3, [],
+      [.label "big_fn"] ++ (armEnterFn 3 []).1 ++
+      [.instr ⟨.W64, .MOVZ (.low (.reg .X3) .W64) (.int64 0) .LSL0⟩] ++
+      armSlotSt 2 (.reg .X2) ++ armSlotLd (.reg .X2) 2 ++ (armLeaveFn 3 []).1 ++ [armRetD]),
+    ("pair_local_str", 3, [],
+      [.label "big_fn"] ++ (armEnterFn 3 []).1 ++
+      armSlotSt 0 (.reg .X0) ++ armSlotSt 2 (.reg .X2) ++ armSlotLd (.reg .X2) 2 ++
+      (armLeaveFn 3 []).1 ++ [armRetD]),
+    ("pair_fused_even_mov", 2, [.reg .X19, .reg .X20],
+      [.label "big_fn"] ++ (armEnterFnFused 2 [.reg .X19, .reg .X20]).1 ++
+      [.instr ⟨.W64, .MOVZ (.low (.reg .X3) .W64) (.int64 1) .LSL0⟩] ++
+      armSlotStAt 2 0 (.reg .X0) ++ (armLeaveFnFused 2 [.reg .X19, .reg .X20]).1 ++ [armRetD]),
+    ("pair_fused_even_str", 2, [.reg .X19, .reg .X20],
+      [.label "big_fn"] ++ (armEnterFnFused 2 [.reg .X19, .reg .X20]).1 ++
+      armSlotStAt 2 1 (.reg .X1) ++ armSlotStAt 2 0 (.reg .X0) ++
+      (armLeaveFnFused 2 [.reg .X19, .reg .X20]).1 ++ [armRetD]),
+    ("pair_fused_big", 64, [],
+      [.label "big_fn"] ++ (armEnterFnFused 64 []).1 ++
+      armSlotStAt 0 0 (.reg .X0) ++ armSlotLdAt 0 (.reg .X0) 0 ++
+      (armLeaveFnFused 64 []).1 ++ [armRetD])
+  ]
+  for (lbl, ns, sv, rawCode) in pairedCases do
+    let paired := armTarget.toIsa.postPair rawCode
+    let asm ← chkParity lbl ns sv paired
+    if !strContains asm "\t.cfi_offset x30, " || !strContains asm "\t.cfi_restore x30\n" then
+      throw s!"{lbl}: missing paired x30 CFI"
+  -- Negative checks for invalid fused/small/unaligned prologues.
+  let badPrologues : List (String × List Directive) := [
+    ("missing_x30", [.label "big_fn"] ++ armSubSp 32 ++ [armRetD]),
+    ("small_csr_sub", [.label "big_fn"] ++ armSubSp 32 ++ armSlotSt 0 (.reg .X30) ++ [armRetD]),
+    ("too_big_pre", [.label "big_fn", .instr (armStpPreSpI (.reg .X30) .XZR 512), armRetD]),
+    ("too_small_sz", [.label "big_fn", .instr (armStpPreSpI (.reg .X19) (.reg .X20) 16),
+      .instr ⟨.W64, .STP (.low (.reg .X21) .W64) (.low (.reg .X30) .W64) (atOff .SP 16)⟩,
+      armRetD]),
+    ("unaligned_pre", [.label "big_fn", .instr (armStpPreSpI (.reg .X19) (.reg .X30) 24), armRetD])
+  ]
+  for (lbl, bad) in badPrologues do
+    match emitArm64DebugAsmChecked [simpleFn] bad (some [hBase]) [] with
+    | .error _ => pure ()
+    | .ok _ => throw s!"{lbl}: expected hints error"
+    match emitArm64DebugAsmChecked [simpleFn] bad none [] with
+    | .error _ => pure ()
+    | .ok _ => throw s!"{lbl}: expected auto error"
+
 meta def runAllChecks : Except String Unit := do
   for m in allModules do
     checkModule m
@@ -347,6 +438,7 @@ meta def runAllChecks : Except String Unit := do
   checkMultiExitAndBigFrame
   checkNegativePrologues
   checkIndirectTailCFI
+  checkFusedCsrAndPairedX30
 
 #guard match runAllChecks with | .ok () => true | .error _ => false
 

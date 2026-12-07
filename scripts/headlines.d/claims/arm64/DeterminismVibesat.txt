@@ -1,0 +1,3 @@
+# Headline claims for LeanQbe.Claims.Arm64.DeterminismVibesat
+LeanQbe.Claims.Arm64.DeterminismVibesat LeanQbe.Claims.Arm64.DeterminismVibesat.vibesat_solve_bytes_det_arm64
+LeanQbe.Claims.Arm64.DeterminismVibesat LeanQbe.Claims.Arm64.DeterminismVibesat.vibesat_solve_bytes_zero_work_det_arm64

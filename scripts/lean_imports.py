@@ -4,13 +4,20 @@
 from __future__ import annotations
 
 import collections
+import hashlib
+import json
+import multiprocessing
+import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Mapping
+import threading
+from concurrent.futures import ProcessPoolExecutor
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
 IMPORT_LINE_RE = re.compile(
     r"^\s*(?:(public|private)\s+)?(?:(meta)\s+)?import\s+(?:(all)\s+)?"
@@ -229,7 +236,7 @@ class ParsedLeanFile:
 
 def mod_to_rel_path(mod: str) -> Path:
     """Convert a Lean module name into its relative `.lean` path."""
-    return Path(*mod.split(".")).with_suffix(".lean")
+    return Path(mod.replace(".", "/") + ".lean")
 
 
 def rel_path_to_mod(rel: Path) -> str:
@@ -239,8 +246,8 @@ def rel_path_to_mod(rel: Path) -> str:
 
 def module_to_path(root: Path, mod: str) -> Path | None:
     """Resolve a workspace-local Lean module name to a `.lean` path."""
-    candidate = root / mod_to_rel_path(mod)
-    return candidate if candidate.is_file() else None
+    cand = os.path.join(os.fspath(root), mod.replace(".", "/") + ".lean")
+    return Path(cand) if os.path.isfile(cand) else None
 
 
 def advance_block_comment(raw: str, depth: int) -> int:
@@ -266,6 +273,14 @@ def strip_comments_line(
     raw_line: str, depth: int
 ) -> tuple[str, int, bool]:
     """Strip `--` and nested `/- ... -/` comments from a single line."""
+    if depth == 0:
+        if "-" not in raw_line:
+            return raw_line.strip(), 0, False
+        if "/-" not in raw_line:
+            return raw_line.split("--", 1)[0].strip(), 0, False
+    elif "/-" not in raw_line and "-/" not in raw_line:
+        return "", depth, False
+
     out: list[str] = []
     i = 0
     n = len(raw_line)
@@ -303,32 +318,37 @@ def _parse_imports_lines(lines: Iterable[str]) -> tuple[bool, list[ImportStmt]]:
     seen_header = False
     imports: list[ImportStmt] = []
     depth = 0
+    match_import = IMPORT_LINE_RE.match
 
     for lineno, raw_line in enumerate(lines, start=1):
-        s, depth, _ = strip_comments_line(raw_line, depth)
+        if depth == 0 and "-" not in raw_line:
+            s = raw_line.strip()
+        else:
+            s, depth, _ = strip_comments_line(raw_line, depth)
         if not s:
             continue
-        if not seen_header and s in ("module", "prelude"):
+        if not seen_header and (s == "module" or s == "prelude"):
             if s == "module":
                 uses_module_system = True
             seen_header = True
             continue
-        m = IMPORT_LINE_RE.match(s)
-        if m:
-            seen_header = True
-            vis = m.group(1)
-            is_public = (vis == "public") if uses_module_system else (vis != "private")
-            imports.append(
-                ImportStmt(
-                    line=lineno,
-                    module=m.group(4),
-                    is_public=is_public,
-                    is_meta=m.group(2) is not None,
-                    is_all=m.group(3) is not None,
-                    comment=m.group(5),
+        if s[0] in ("i", "p", "m") and s.startswith(("import", "public", "private", "meta")):
+            m = match_import(s)
+            if m:
+                seen_header = True
+                vis = m.group(1)
+                is_public = (vis == "public") if uses_module_system else (vis != "private")
+                imports.append(
+                    ImportStmt(
+                        line=lineno,
+                        module=m.group(4),
+                        is_public=is_public,
+                        is_meta=m.group(2) is not None,
+                        is_all=m.group(3) is not None,
+                        comment=m.group(5),
+                    )
                 )
-            )
-            continue
+                continue
         if seen_header or depth == 0:
             break
     return uses_module_system, imports
@@ -345,7 +365,7 @@ def parse_imports(path: Path) -> tuple[bool, list[ImportStmt]]:
     Stops immediately at the first non-comment, non-import line so large proof
     or data modules are scanned in microseconds.
     """
-    with path.open("r", encoding="utf-8") as fh:
+    with open(path, "r", encoding="utf-8") as fh:
         return _parse_imports_lines(fh)
 
 
@@ -463,6 +483,11 @@ def split_lean_file(text: str) -> ParsedLeanFile:
     )
 
 
+_STRIP_NORMAL_RE = re.compile(r'--|/-|"|\'')
+_STRIP_COMMENT_RE = re.compile(r'/-|-/')
+_STRIP_STR_RE = re.compile(r'\\|"')
+
+
 def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
     """Strip Lean comments, strings, and char literals; also flag top-level doc opens."""
     out: list[str] = []
@@ -472,78 +497,100 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
     n = len(src)
     depth = 0
     in_str = False
+    find_nl = src.find
+    count_nl = src.count
+    search_normal = _STRIP_NORMAL_RE.search
+    search_comment = _STRIP_COMMENT_RE.search
+    search_str = _STRIP_STR_RE.search
+
+    def _record_newlines(nl_cnt: int, *, emit: bool) -> None:
+        nonlocal cur_doc
+        if nl_cnt <= 0:
+            return
+        if emit:
+            out.append("\n" * nl_cnt)
+        if cur_doc:
+            doc_opens.append(True)
+            if nl_cnt > 1:
+                doc_opens.extend([False] * (nl_cnt - 1))
+            cur_doc = False
+        else:
+            doc_opens.extend([False] * nl_cnt)
+
     while i < n:
-        ch = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
         if depth > 0:
-            if ch == "/" and nxt == "-":
-                depth += 1
-                i += 2
-                continue
-            if ch == "-" and nxt == "/":
-                depth -= 1
-                i += 2
-                continue
-            if ch == "\n":
-                out.append("\n")
-                doc_opens.append(cur_doc)
-                cur_doc = False
-            i += 1
+            m = search_comment(src, i)
+            pos = m.start() if m else n
+            _record_newlines(count_nl("\n", i, pos), emit=True)
+            if m is None:
+                break
+            depth += 1 if src[pos] == "/" else -1
+            i = pos + 2
             continue
+
         if in_str:
-            if ch == "\\" and i + 1 < n:
-                if src[i + 1] == "\n":
-                    out.append("\n")
-                    doc_opens.append(cur_doc)
-                    cur_doc = False
-                i += 2
-                continue
-            if ch == '"':
+            m = search_str(src, i)
+            pos = m.start() if m else n
+            _record_newlines(count_nl("\n", i, pos), emit=True)
+            if m is None:
+                break
+            if src[pos] == "\\":
+                if pos + 1 < n:
+                    if src[pos + 1] == "\n":
+                        out.append("\n")
+                        doc_opens.append(cur_doc)
+                        cur_doc = False
+                    i = pos + 2
+                else:
+                    i = pos + 1
+            else:
                 in_str = False
-                i += 1
-                continue
-            if ch == "\n":
-                out.append("\n")
-                doc_opens.append(cur_doc)
-                cur_doc = False
-            i += 1
+                i = pos + 1
             continue
-        if ch == "-" and nxt == "-":
-            while i < n and src[i] != "\n":
-                i += 1
-            continue
-        if ch == "/" and nxt == "-":
-            if i + 2 < n and src[i + 2] in ("!", "-"):
+
+        m = search_normal(src, i)
+        if m is None:
+            out.append(src[i:])
+            _record_newlines(count_nl("\n", i, n), emit=False)
+            break
+
+        pos = m.start()
+        if pos > i:
+            out.append(src[i:pos])
+            _record_newlines(count_nl("\n", i, pos), emit=False)
+
+        ch = src[pos]
+        if ch == "-":
+            nl = find_nl("\n", pos + 2)
+            if nl == -1:
+                break
+            i = nl
+        elif ch == "/":
+            if pos + 2 < n and src[pos + 2] in ("!", "-"):
                 cur_doc = True
             depth = 1
-            i += 2
-            continue
-        if ch == '"':
+            i = pos + 2
+        elif ch == '"':
             in_str = True
             out.append('""')
-            i += 1
-            continue
-        if ch == "'" and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] in "_'")):
-            if i + 2 < n and src[i + 1] == "\\":
-                j = i + 2
-                while j < n and src[j] != "\n" and src[j] != "'" and j - i < 12:
-                    j += 1
-                if j < n and src[j] == "'":
+            i = pos + 1
+        else:
+            if pos == 0 or not (src[pos - 1].isalnum() or src[pos - 1] in "_'"):
+                if pos + 2 < n and src[pos + 1] == "\\":
+                    j = pos + 2
+                    while j < n and src[j] != "\n" and src[j] != "'" and j - pos < 12:
+                        j += 1
+                    if j < n and src[j] == "'":
+                        out.append("''")
+                        i = j + 1
+                        continue
+                elif pos + 2 < n and src[pos + 1] != "\n" and src[pos + 2] == "'":
                     out.append("''")
-                    i = j + 1
+                    i = pos + 3
                     continue
-            elif i + 2 < n and src[i + 1] != "\n" and src[i + 2] == "'":
-                out.append("''")
-                i += 3
-                continue
-        if ch == "\n":
-            out.append("\n")
-            doc_opens.append(cur_doc)
-            cur_doc = False
-            i += 1
-            continue
-        out.append(ch)
-        i += 1
+            out.append("'")
+            i = pos + 1
+
     doc_opens.append(cur_doc)
     return "".join(out), doc_opens
 
@@ -647,13 +694,13 @@ def expand_braces(pattern: str) -> list[str]:
 
 
 def check_headlines_static(root: Path) -> list[str]:
-    """Verify every `<Module> <Const>` in `scripts/headlines.d/*.txt` exists on disk & is unique."""
+    """Verify every `<Module> <Const>` in `scripts/headlines.d/**/*.txt` exists on disk & is unique."""
     hdir = root / "scripts" / "headlines.d"
     if not hdir.is_dir():
         return []
     errs: list[str] = []
     seen: dict[tuple[str, str], str] = {}
-    for p in sorted(hdir.glob("*.txt")):
+    for p in sorted(p for p in hdir.rglob("*.txt") if not p.name.startswith(".")):
         rel_h = p.relative_to(root).as_posix()
         for lineno, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
             s = raw.strip()
@@ -679,6 +726,44 @@ def check_headlines_static(root: Path) -> list[str]:
     return errs
 
 
+_AUDIT_BANNED_PRE_RE = re.compile(
+    r"\b(?:sorry|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
+    r"|trustCompiler|axiom|opaque)\b|\+native"
+)
+_WEIRD_NEWLINES = ("\r", "\x0b", "\x0c", "\x85", "\u2028", "\u2029")
+UNSAFE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_'.])unsafe(?![A-Za-z0-9_'])")
+
+
+_T = TypeVar("_T")
+_R = TypeVar("_R")
+
+
+def _fork_pool_workers(n_items: int, threshold: int = 32) -> int:
+    """Return worker count for a Linux `fork` pool, or 0 for inline execution."""
+    if n_items < threshold or threading.active_count() > 1:
+        return 0
+    if "fork" not in multiprocessing.get_all_start_methods():
+        return 0
+    workers = min(16, os.cpu_count() or 1)
+    return workers if workers > 1 else 0
+
+
+def _map_fork_or_inline(
+    fn: Callable[[_T], _R],
+    items: Sequence[_T],
+    *,
+    threshold: int = 32,
+    chunksize: int = 1,
+) -> list[_R]:
+    """Map `fn` across `items` via a `fork` pool when large enough, else inline."""
+    workers = _fork_pool_workers(len(items), threshold=threshold)
+    if not workers:
+        return [fn(item) for item in items]
+    ctx = multiprocessing.get_context("fork")
+    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
+        return list(pool.map(fn, items, chunksize=chunksize))
+
+
 def audit_lean_source(
     rel_path: str,
     text: str,
@@ -702,18 +787,20 @@ def audit_lean_source(
     conflicts: list[int] = []
 
     is_proof_shard = is_proof_shard_path(rel_path)
+    is_polyfill = rel_path.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
     proof_import_all: list[int] = []
     proof_expose_section: list[dict[str, int]] = []
     proof_long_theorems: list[dict[str, object]] = []
     long_decls: list[dict[str, object]] = []
 
     cleaned, doc_opens = _strip_lean_lines(text)
-    for m in BANNED_ATTR_RE.finditer(cleaned):
-        full = _ATTR_BLOCK_RE.match(cleaned, m.start())
-        if full is not None and is_allowed_extern_attr(rel_path, full.group(0)):
-            continue
-        lineno = cleaned[: m.start()].count("\n") + 1
-        banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:90])
+    if "@[" in cleaned and ("extern" in cleaned or "implemented_by" in cleaned):
+        for m in BANNED_ATTR_RE.finditer(cleaned):
+            full = _ATTR_BLOCK_RE.match(cleaned, m.start())
+            if full is not None and is_allowed_extern_attr(rel_path, full.group(0)):
+                continue
+            lineno = cleaned.count("\n", 0, m.start()) + 1
+            banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:90])
 
     cleaned_lines = cleaned.splitlines()
     # Pad if trailing newline edge cases cause a mismatch.
@@ -721,6 +808,10 @@ def audit_lean_source(
         cleaned_lines.append("")
     while len(doc_opens) < loc:
         doc_opens.append(False)
+
+    has_banned_pre = bool(_AUDIT_BANNED_PRE_RE.search(cleaned))
+    has_import_all = "import" in cleaned and "all" in cleaned
+    has_expose_text = "expose" in cleaned
 
     pending_expose = False
     scopes: list[tuple[str, str | None, bool, int]] = []
@@ -761,16 +852,23 @@ def audit_lean_source(
         in_decl = None
 
     for idx, raw in enumerate(raw_lines, 1):
-        if CONFLICT_RE.match(raw):
+        if raw and raw[0] in "<=>" and CONFLICT_RE.match(raw):
             conflicts.append(idx)
         if len(raw) > max_col:
             long_lines.append({"line": idx, "cols": len(raw)})
 
         raw_clean = cleaned_lines[idx - 1]
         code = raw_clean.strip()
-        indent = len(raw) - len(raw.lstrip())
+        if not code:
+            if in_decl is not None and doc_opens[idx - 1]:
+                indent = 0 if (not raw or not raw[0].isspace()) else len(raw) - len(raw.lstrip())
+                if indent <= in_decl[4]:
+                    _flush_decl()
+            continue
+
+        indent = 0 if not raw[0].isspace() else len(raw) - len(raw.lstrip())
         is_doc_start = doc_opens[idx - 1]
-        without_attrs = ANY_ATTR_RE.sub("", code).strip() if code else ""
+        without_attrs = ANY_ATTR_RE.sub("", code).strip() if "@[" in code else code
 
         if in_decl is not None:
             decl_indent = in_decl[4]
@@ -782,86 +880,85 @@ def audit_lean_source(
             ):
                 _flush_decl()
 
-        if not code:
-            continue
-
-        if BAD_IMPORT_ALL_RE.match(code):
-            bad_import_all.append(idx)
-        if ANY_IMPORT_ALL_RE.match(code):
-            import_all_lines.append(idx)
-            total_import_all += 1
-            if is_proof_shard:
-                proof_import_all.append(idx)
-        if (
+        if has_import_all and "import" in code and "all" in code:
+            if BAD_IMPORT_ALL_RE.match(code):
+                bad_import_all.append(idx)
+            if ANY_IMPORT_ALL_RE.match(code):
+                import_all_lines.append(idx)
+                total_import_all += 1
+                if is_proof_shard:
+                    proof_import_all.append(idx)
+        if has_banned_pre and (
             BANNED_TOKEN_RE.search(code)
             or AXIOM_DECL_RE.search(code)
-            or (
-                rel_path.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
-                and _POLYFILL_OPAQUE_RE.search(code)
-            )
+            or (is_polyfill and _POLYFILL_OPAQUE_RE.search(code))
         ):
             banned_by_line.setdefault(idx, code[:90])
 
+        has_expose = has_expose_text and ("expose" in code) and bool(EXPOSE_ATTR_RE.search(code))
+
         # Track section/namespace/mutual scopes when not inside a declaration body.
         if in_decl is None:
-            m_ns = NS_OPEN_RE.match(code)
-            m_sec = SEC_OPEN_RE.match(code)
+            m_ns = NS_OPEN_RE.match(code) if code.startswith("namespace") else None
+            m_sec = SEC_OPEN_RE.match(code) if "section" in code else None
             if m_ns:
                 scopes.append(("ns", m_ns.group(1), False, idx))
-            elif MUTUAL_OPEN_RE.match(code):
+            elif code.startswith("mutual") and MUTUAL_OPEN_RE.match(code):
                 scopes.append(("mutual", None, False, idx))
             elif m_sec:
-                sec_expose = bool(EXPOSE_ATTR_RE.search(code)) or pending_expose
+                sec_expose = has_expose or pending_expose
                 scopes.append(("sec", m_sec.group(1), sec_expose, idx))
                 pending_expose = False
-            else:
+            elif code.startswith("end"):
                 m_end = END_SCOPE_RE.match(code)
                 if m_end:
                     _pop_scope(scopes, m_end.group(1))
 
-        has_expose = bool(EXPOSE_ATTR_RE.search(code))
-        m_decl = DECL_RE.match(without_attrs)
-        is_thm = bool(
-            in_decl is None and m_decl and m_decl.group(1) in ("theorem", "lemma")
-        )
+            m_decl = DECL_RE.match(without_attrs)
+            is_thm = bool(m_decl and m_decl.group(1) in ("theorem", "lemma"))
+            if is_thm:
+                if has_expose or pending_expose:
+                    expose_on_thm.append(idx)
+                pending_expose = False
+                if is_proof_shard:
+                    for kind, _sname, sec_exp, sec_ln in scopes:
+                        if kind == "sec" and sec_exp and sec_ln not in flagged_expose_secs:
+                            flagged_expose_secs.add(sec_ln)
+                            proof_expose_section.append(
+                                {"section_line": sec_ln, "theorem_line": idx}
+                            )
+            else:
+                if has_expose:
+                    pending_expose = (
+                        not m_sec
+                        and (not without_attrs or bool(MODIFIER_ONLY_RE.match(without_attrs)))
+                    )
+                elif pending_expose:
+                    if not (not without_attrs or MODIFIER_ONLY_RE.match(without_attrs)):
+                        pending_expose = False
 
-        if is_thm:
-            if has_expose or pending_expose:
-                expose_on_thm.append(idx)
-            pending_expose = False
-            if is_proof_shard:
-                for kind, _sname, sec_exp, sec_ln in scopes:
-                    if kind == "sec" and sec_exp and sec_ln not in flagged_expose_secs:
-                        flagged_expose_secs.add(sec_ln)
-                        proof_expose_section.append(
-                            {"section_line": sec_ln, "theorem_line": idx}
-                        )
+            if m_decl:
+                ns_prefix = ".".join(
+                    sname for skind, sname, _, _ in scopes if skind == "ns" and sname
+                )
+                in_decl = (
+                    m_decl.group(1),
+                    m_decl.group(2) or "<anon>",
+                    ns_prefix,
+                    idx,
+                    indent,
+                )
+                last_decl_code_ln = idx
         else:
             if has_expose:
-                if (
-                    not SEC_OPEN_RE.match(code)
-                    and (not without_attrs or MODIFIER_ONLY_RE.match(without_attrs))
-                ):
-                    pending_expose = True
-                else:
-                    pending_expose = False
+                is_sec = bool(SEC_OPEN_RE.match(code)) if "section" in code else False
+                pending_expose = (
+                    not is_sec
+                    and (not without_attrs or bool(MODIFIER_ONLY_RE.match(without_attrs)))
+                )
             elif pending_expose:
                 if not (not without_attrs or MODIFIER_ONLY_RE.match(without_attrs)):
                     pending_expose = False
-
-        if m_decl and in_decl is None:
-            ns_prefix = ".".join(
-                sname for skind, sname, _, _ in scopes if skind == "ns" and sname
-            )
-            in_decl = (
-                m_decl.group(1),
-                m_decl.group(2) or "<anon>",
-                ns_prefix,
-                idx,
-                indent,
-            )
-            last_decl_code_ln = idx
-        elif in_decl is not None:
             last_decl_code_ln = idx
 
     _flush_decl()
@@ -890,7 +987,8 @@ def audit_lean_source(
 SUBSYSTEM_HUBS: tuple[str, ...] = (
     "LeanQbe.T.CoreHub", "LeanQbe.T.Logic.ExtraHub",
     "LeanQbe.T.Wasm.Hub", "LeanQbe.T.Frontend.C0.Hub", "LeanQbe.T.LeanLCNF.Hub",
-    "LeanQbe.T.Examples.Hub", "LeanQbe.T.Examples.Kissat.BaseHub",
+    "LeanQbe.T.FastInterp.Hub", "LeanQbe.T.Examples.Hub",
+    "LeanQbe.T.Examples.Kissat.BaseHub",
 )
 ROOT_LIBS: tuple[str, ...] = (
     "LeanQbe", "LeanQbeAmd64", "LeanQbeArm64", "LeanQbeBootstrap0",
@@ -1026,8 +1124,14 @@ def list_lean_files(
     cmd.extend(f":(exclude){ex}" for ex in excludes)
     res = run_git(root, *cmd, text=False)
     if res.returncode == 0:
-        rels = (Path(b.decode("utf-8")) for b in res.stdout.split(b"\0") if b)
-        return sorted({r for r in rels if r.suffix == ".lean"})
+        rel_strs = {
+            b.decode("utf-8")
+            for b in res.stdout.split(b"\0")
+            if b.endswith(b".lean") and b != b".lean" and not b.endswith(b"/.lean")
+        }
+        if not any("//" in s or s.startswith("./") for s in rel_strs):
+            return [Path(s) for s in sorted(rel_strs, key=lambda s: s.split("/"))]
+        return sorted(Path(s) for s in rel_strs)
     bases = [root / p for p in paths] if paths else [root]
     out = {
         p.relative_to(root)
@@ -1043,6 +1147,7 @@ def compute_import_closure(
 ) -> set[str]:
     """Compute transitive import closure of `roots` across local `.lean` files."""
     cache = import_cache if import_cache is not None else {}
+    root_str = os.fspath(root)
     seen: set[str] = set()
     stack = list(roots)
     while stack:
@@ -1050,12 +1155,15 @@ def compute_import_closure(
         if mod in seen:
             continue
         seen.add(mod)
-        if mod not in cache:
-            path = root / mod_to_rel_path(mod)
-            if not path.is_file():
+        imps = cache.get(mod)
+        if imps is None:
+            path_str = os.path.join(root_str, mod.replace(".", "/") + ".lean")
+            if not os.path.isfile(path_str):
                 continue
-            _, cache[mod] = parse_imports(path)
-        for imp in cache[mod]:
+            with open(path_str, "r", encoding="utf-8") as fh:
+                _, imps = _parse_imports_lines(fh)
+            cache[mod] = imps
+        for imp in imps:
             if imp.module not in seen:
                 stack.append(imp.module)
     return seen
@@ -1279,6 +1387,17 @@ def classify_git_edit_kind(root: Path, rel_str: str, base: str | None) -> str:
     return classify_lean_diff_edit_kind(old.stdout, p.read_text(encoding="utf-8"))
 
 
+def _scan_import_all_one(args: tuple[str, str]) -> list[tuple[str, ImportStmt]]:
+    """Parse header imports of one file and return any `import all` statements."""
+    root_str, rel_str = args
+    full_str = os.path.join(root_str, rel_str)
+    if not os.path.isfile(full_str):
+        return []
+    with open(full_str, "r", encoding="utf-8") as fh:
+        _, imps = _parse_imports_lines(fh)
+    return [(rel_str, imp) for imp in imps if imp.is_all]
+
+
 def scan_import_all_sites(
     root: Path,
     *,
@@ -1294,24 +1413,28 @@ def scan_import_all_sites(
         *present_roots,
         excludes=("Kraken", "bv_decide_qbe", "native", "archive", ".lake", ".git"),
     )
+    root_str = os.fspath(root)
+    work_items = [
+        (root_str, rel.as_posix())
+        for rel in rel_paths
+        if ".lake" not in rel.parts and ".git" not in rel.parts
+    ]
+    raw_hits: list[tuple[str, ImportStmt]] = []
+    for file_hits in _map_fork_or_inline(
+        _scan_import_all_one, work_items, threshold=256, chunksize=128
+    ):
+        if file_hits:
+            raw_hits.extend(file_hits)
+    if allowlist is None:
+        return raw_hits
     hits: list[tuple[str, ImportStmt]] = []
-    for rel in rel_paths:
-        if ".lake" in rel.parts or ".git" in rel.parts:
-            continue
-        rel_str = rel.as_posix()
-        full = root / rel
-        if not full.is_file():
-            continue
-        _, imps = parse_imports(full)
-        for imp in imps:
-            if not imp.is_all:
+    for rel_str, imp in raw_hits:
+        if isinstance(allowlist, Mapping):
+            if imp.module in allowlist.get(rel_str, ()):
                 continue
-            if isinstance(allowlist, Mapping):
-                if imp.module in allowlist.get(rel_str, ()):
-                    continue
-            elif allowlist is not None and rel_str in allowlist:
-                continue
-            hits.append((rel_str, imp))
+        elif rel_str in allowlist:
+            continue
+        hits.append((rel_str, imp))
     return hits
 
 
@@ -1487,9 +1610,13 @@ def read_headline_entries(lines: Iterable[str]) -> list[tuple[str, str]]:
 
 
 def collect_active_headlines(root: Path) -> list[tuple[str, str]]:
-    """Collect `<module> <constant>` entries from `scripts/headlines.d/*.txt`."""
+    """Collect `<module> <constant>` entries from `scripts/headlines.d/**/*.txt`."""
     hdir = root / "scripts" / "headlines.d"
-    files = sorted(hdir.glob("*.txt")) if hdir.is_dir() else []
+    files = (
+        sorted(p for p in hdir.rglob("*.txt") if not p.name.startswith("."))
+        if hdir.is_dir()
+        else []
+    )
     out: list[tuple[str, str]] = []
     for fp in files:
         out.extend(read_headline_entries(fp.read_text(encoding="utf-8").splitlines()))
@@ -1610,36 +1737,216 @@ def collect_hygiene_violations(
     return errs
 
 
+def _scan_forbidden_one(args: tuple[str, str]) -> list[str]:
+    """Scan one relative `.lean` file under `root_str` for banned tokens/axioms."""
+    root_str, rel_str = args
+    full_str = os.path.join(root_str, rel_str)
+    if not os.path.isfile(full_str):
+        return [f"{rel_str}: tracked file missing from working tree"]
+    with open(full_str, "r", encoding="utf-8") as fh:
+        raw_txt = fh.read()
+    is_polyfill = rel_str.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
+    if not is_polyfill and not FORBIDDEN_TOKENS_PRE_RE.search(raw_txt):
+        return []
+    cleaned = strip_lean_code(raw_txt)
+    has_tok = bool(FORBIDDEN_TOKENS_PRE_RE.search(cleaned))
+    has_opaque = is_polyfill and ("opaque" in cleaned)
+    if not has_tok and not has_opaque:
+        return []
+    hits: list[str] = []
+    for lineno, line in enumerate(cleaned.splitlines(), 1):
+        if not line:
+            continue
+        if (
+            (has_tok and (
+                AXIOM_DECL_RE.search(line)
+                or (BANNED_TOKEN_RE.search(line) and not is_allowed_banned_line(rel_str, line))
+            ))
+            or (has_opaque and _POLYFILL_OPAQUE_RE.search(line))
+        ):
+            hits.append(f"{rel_str}:{lineno}: {line.strip()}")
+    if has_tok and "@[" in cleaned and ("extern" in cleaned or "implemented_by" in cleaned):
+        for m in BANNED_ATTR_RE.finditer(cleaned):
+            full = _ATTR_BLOCK_RE.match(cleaned, m.start())
+            if full is not None and is_allowed_extern_attr(rel_str, full.group(0)):
+                continue
+            hits.append(f"{rel_str}:{cleaned.count(chr(10), 0, m.start()) + 1}: {m.group(0)}")
+    return hits
+
+
+_SCAN_CACHE_MAX_ENTRIES = 30000
+
+
+def _scan_cache_version() -> str:
+    """Return a short hash invalidating cached clean verdicts if scanner rules change."""
+    h = hashlib.sha256()
+    for pat in (
+        FORBIDDEN_TOKENS_PRE_RE.pattern,
+        BANNED_TOKEN_RE.pattern,
+        BANNED_ATTR_RE.pattern,
+        AXIOM_DECL_RE.pattern,
+        _ATTR_BLOCK_RE.pattern,
+        _EXTERN_C_INLINE_ATTR_RE.pattern,
+        _POLYFILL_OPAQUE_RE.pattern,
+    ):
+        h.update(pat.encode("utf-8"))
+        h.update(b"\0")
+    for rel in sorted(EXTERN_C_INLINE_POLYFILL_ALLOWLIST):
+        h.update(f"polyfill:{rel}\0".encode("utf-8"))
+    for rel, toks in sorted(BANNED_TOKEN_ALLOWLIST.items()):
+        h.update(f"tok:{rel}:{','.join(sorted(toks))}\0".encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
+def _forbidden_scan_cache_path() -> Path | None:
+    """Return path to `~/.cache/lean-qbe/forbidden_scan.json`, or None if disabled."""
+    if os.environ.get("LEANQBE_NO_SCAN_CACHE") == "1":
+        return None
+    xdg = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return Path(xdg) / "lean-qbe" / "forbidden_scan.json"
+
+
+def _load_clean_blob_cache(cache_path: Path | None, version: str) -> set[str]:
+    """Load clean git-blob cache keys matching `version`."""
+    if cache_path is None or not cache_path.is_file():
+        return set()
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(data, dict) or data.get("version") != version:
+        return set()
+    keys = data.get("clean")
+    return {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
+
+
+def _save_clean_blob_cache(
+    cache_path: Path | None, version: str, known_clean: set[str], new_clean: set[str]
+) -> None:
+    """Atomically merge `new_clean` blob keys into the persistent scan cache."""
+    if cache_path is None or not new_clean:
+        return
+    try:
+        merged = _load_clean_blob_cache(cache_path, version) | known_clean | new_clean
+        if len(merged) > _SCAN_CACHE_MAX_ENTRIES:
+            keep = set(new_clean)
+            for k in sorted(merged):
+                if len(keep) >= _SCAN_CACHE_MAX_ENTRIES:
+                    break
+                keep.add(k)
+            merged = keep
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache_path.with_name(f"{cache_path.name}.tmp.{os.getpid()}")
+        payload = json.dumps({"version": version, "clean": sorted(merged)}, separators=(",", ":"))
+        tmp.write_text(payload, encoding="utf-8")
+        os.replace(tmp, cache_path)
+    except OSError:
+        pass
+
+
+def _scan_forbidden_git_index(
+    root: Path, excludes: tuple[str, ...]
+) -> tuple[list[str], dict[str, str], set[str]] | None:
+    """Collect sorted `.lean` paths, clean tracked blob SHAs, and untracked/dirty exclusions."""
+    ex_args = [f":(exclude){ex}" for ex in excludes]
+    ls_res = run_git(root, "ls-files", "-s", "-z", "--cached", "*.lean", *ex_args, text=False)
+    if ls_res.returncode != 0:
+        return None
+    diff_res = run_git(root, "diff-files", "--name-only", "-z", "*.lean", *ex_args, text=False)
+    untr_res = run_git(
+        root, "ls-files", "-z", "--others", "--exclude-standard", "*.lean", *ex_args, text=False
+    )
+    if diff_res.returncode != 0 or untr_res.returncode != 0:
+        return None
+
+    dirty_or_untracked: set[str] = set()
+    for raw_b in diff_res.stdout.split(b"\0"):
+        if raw_b and raw_b.endswith(b".lean"):
+            dirty_or_untracked.add(raw_b.decode("utf-8"))
+    untracked: set[str] = set()
+    for raw_b in untr_res.stdout.split(b"\0"):
+        if raw_b and raw_b.endswith(b".lean") and raw_b != b".lean" and not raw_b.endswith(b"/.lean"):
+            rel = raw_b.decode("utf-8")
+            untracked.add(rel)
+            dirty_or_untracked.add(rel)
+
+    blob_by_rel: dict[str, str] = {}
+    all_rels: set[str] = set(untracked)
+    for rec in ls_res.stdout.split(b"\0"):
+        if not rec:
+            continue
+        meta, _, path_b = rec.partition(b"\t")
+        if not path_b.endswith(b".lean") or path_b == b".lean" or path_b.endswith(b"/.lean"):
+            continue
+        rel = path_b.decode("utf-8")
+        all_rels.add(rel)
+        parts = meta.split()
+        if len(parts) == 3 and parts[2] == b"0":
+            sha = parts[1].decode("ascii")
+            if rel in blob_by_rel:
+                dirty_or_untracked.add(rel)
+            else:
+                blob_by_rel[rel] = sha
+        else:
+            dirty_or_untracked.add(rel)
+
+    if not any("//" in s or s.startswith("./") for s in all_rels):
+        sorted_rels = sorted(all_rels, key=lambda s: s.split("/"))
+    else:
+        sorted_rels = [p.as_posix() for p in sorted(Path(s) for s in all_rels)]
+    return sorted_rels, blob_by_rel, dirty_or_untracked
+
+
 def scan_forbidden_tokens(root: Path) -> list[str]:
     """Scan all tracked/untracked non-Kraken `.lean` files for banned tokens/axioms."""
     excludes = (
         "Kraken", "Kraken*.lean", "Att2Intel.lean", "Bedrock2C.lean",
         "bv_decide_qbe", "native",
     )
+    root_str = os.fspath(root)
+    cache_path = _forbidden_scan_cache_path()
+    cache_ver = _scan_cache_version() if cache_path is not None else ""
+    git_info = _scan_forbidden_git_index(root, excludes) if cache_path is not None else None
+
+    if git_info is None:
+        items = [(root_str, rel.as_posix()) for rel in list_lean_files(root, excludes=excludes)]
+        clean_keys: set[str] = set()
+        key_by_rel: dict[str, str] = {}
+    else:
+        sorted_rels, blob_by_rel, dirty_or_untracked = git_info
+        clean_keys = _load_clean_blob_cache(cache_path, cache_ver)
+        items = []
+        key_by_rel = {}
+        for rel_str in sorted_rels:
+            sha = blob_by_rel.get(rel_str)
+            if sha is not None and rel_str not in dirty_or_untracked:
+                is_allowlisted = (
+                    rel_str.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
+                    or rel_str in BANNED_TOKEN_ALLOWLIST
+                )
+                ckey = f"{sha}:{rel_str}" if is_allowlisted else sha
+                if ckey in clean_keys and os.path.isfile(os.path.join(root_str, rel_str)):
+                    continue
+                key_by_rel[rel_str] = ckey
+            items.append((root_str, rel_str))
+
     hits: list[str] = []
-    for rel in list_lean_files(root, excludes=excludes):
-        p = root / rel
-        if not p.is_file():
-            hits.append(f"{rel}: tracked file missing from working tree")
-            continue
-        raw_txt = p.read_text(encoding="utf-8")
-        rel_str = rel.as_posix() if isinstance(rel, Path) else str(rel)
-        is_polyfill = rel_str.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
-        if not is_polyfill and not FORBIDDEN_TOKENS_PRE_RE.search(raw_txt):
-            continue
-        cleaned = strip_lean_code(raw_txt)
-        for lineno, line in enumerate(cleaned.splitlines(), 1):
-            if (
-                AXIOM_DECL_RE.search(line)
-                or (BANNED_TOKEN_RE.search(line) and not is_allowed_banned_line(rel_str, line))
-                or (is_polyfill and _POLYFILL_OPAQUE_RE.search(line))
-            ):
-                hits.append(f"{rel}:{lineno}: {line.strip()}")
-        for m in BANNED_ATTR_RE.finditer(cleaned):
-            full = _ATTR_BLOCK_RE.match(cleaned, m.start())
-            if full is not None and is_allowed_extern_attr(rel_str, full.group(0)):
-                continue
-            hits.append(f"{rel}:{cleaned[: m.start()].count(chr(10)) + 1}: {m.group(0)}")
+    dirty_hits_rels: set[str] = set()
+    for (_, rel_str), file_hits in zip(
+        items,
+        _map_fork_or_inline(_scan_forbidden_one, items, threshold=64, chunksize=128),
+    ):
+        if file_hits:
+            hits.extend(file_hits)
+            dirty_hits_rels.add(rel_str)
+
+    if key_by_rel:
+        new_clean = {
+            ckey for rel_str, ckey in key_by_rel.items()
+            if rel_str not in dirty_hits_rels
+        }
+        _save_clean_blob_cache(cache_path, cache_ver, clean_keys, new_clean)
+
     return hits
 
 
@@ -1670,6 +1977,125 @@ def classify_scope_paths(files: Iterable[str]) -> str:
     ):
         return "arm64"
     return "full"
+
+
+def _batch_read_git_blobs(root: Path, rev: str, rel_paths: list[str]) -> dict[str, str]:
+    """Read tracked blobs at `rev` using one `git cat-file --batch` invocation."""
+    out: dict[str, str] = {}
+    if not rel_paths:
+        return out
+    newline_paths = [r for r in rel_paths if "\n" in r]
+    batch_paths = [r for r in rel_paths if "\n" not in r]
+    for rel in newline_paths:
+        res = run_git(root, "show", f"{rev}:{rel}")
+        if res.returncode == 0:
+            out[rel] = res.stdout
+    if not batch_paths:
+        return out
+    payload = "".join(f"{rev}:{rel}\n" for rel in batch_paths).encode("utf-8")
+    proc = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "--batch"],
+        input=payload,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        for rel in batch_paths:
+            res = run_git(root, "show", f"{rev}:{rel}")
+            if res.returncode == 0:
+                out[rel] = res.stdout
+        return out
+    buf = proc.stdout
+    pos = 0
+    for rel in batch_paths:
+        nl = buf.find(b"\n", pos)
+        if nl == -1:
+            break
+        hdr = buf[pos:nl].decode("utf-8", errors="replace")
+        pos = nl + 1
+        if hdr.endswith(" missing") or hdr.endswith(" ambiguous"):
+            continue
+        parts = hdr.rsplit(" ", 2)
+        if len(parts) != 3:
+            continue
+        obj_type, size = parts[1], int(parts[2])
+        raw_blob = buf[pos : pos + size]
+        pos += size + 1
+        if obj_type == "blob":
+            out[rel] = raw_blob.decode("utf-8")
+    return out
+
+
+def _batch_diff_changed_lines(
+    root: Path, base_ref: str, rel_paths: list[str]
+) -> dict[str, set[int]]:
+    """Run batched `git diff -U0` across `rel_paths` and return `{rel: {1-based lines}}`."""
+    out: dict[str, set[int]] = {}
+    if not rel_paths:
+        return out
+    if len(rel_paths) > 200:
+        d_res = run_git(
+            root, "-c", "core.quotepath=false", "diff", "-U0",
+            "--no-renames", "--src-prefix=a/", "--dst-prefix=b/",
+            base_ref, "--", "*.lean",
+        )
+        if d_res.returncode == 0:
+            out.update(parse_diff_changed_lines(d_res.stdout))
+        return out
+    d_res = run_git(
+        root, "-c", "core.quotepath=false", "diff", "-U0",
+        "--no-renames", "--src-prefix=a/", "--dst-prefix=b/",
+        base_ref, "--", *rel_paths,
+    )
+    if d_res.returncode == 0:
+        out.update(parse_diff_changed_lines(d_res.stdout))
+    return out
+
+
+def _hygiene_worker(
+    args: tuple[str, str, set[str] | None],
+) -> tuple[str, dict[str, object] | None, list[str]]:
+    """Audit one changed `.lean` file and check its local imports."""
+    root_str, rel_path, tracked_lean = args
+    full_str = os.path.join(root_str, rel_path)
+    if not os.path.isfile(full_str):
+        return rel_path, None, []
+    with open(full_str, "r", encoding="utf-8") as fh:
+        text = fh.read()
+    rep = audit_lean_source(
+        rel_path, text, max_loc=DEFAULT_MAX_LOC, max_col=DEFAULT_MAX_COL,
+        max_proof_thm_loc=DEFAULT_MAX_PROOF_THM_LOC,
+        max_decl_loc=DEFAULT_MAX_DECL_LOC,
+    )
+    imp_errs = (
+        check_tracked_local_imports(Path(root_str), rel_path, text, tracked_lean)
+        if tracked_lean is not None
+        else []
+    )
+    return rel_path, rep, imp_errs
+
+
+def _audit_base_long_decls_worker(
+    args: tuple[str, str],
+) -> tuple[str, dict[tuple[str, str, str], int]]:
+    """Audit `base_txt` to build the grandfathered long-decl baseline map."""
+    rel_path, base_txt = args
+    base_rep = audit_lean_source(
+        rel_path, base_txt, max_loc=DEFAULT_MAX_LOC,
+        max_col=DEFAULT_MAX_COL,
+        max_proof_thm_loc=DEFAULT_MAX_PROOF_THM_LOC,
+        max_decl_loc=DEFAULT_MAX_DECL_LOC,
+    )
+    base_long_decls: dict[tuple[str, str, str], int] = {}
+    for bd in base_rep["long_decls"]:  # type: ignore[attr-defined]
+        bname = str(bd["name"])
+        if bname == "<anon>":
+            continue
+        bkey = (str(bd.get("ns", "")), str(bd["kind"]), bname)
+        blines = int(bd["lines"])
+        if blines > base_long_decls.get(bkey, 0):
+            base_long_decls[bkey] = blines
+    return rel_path, base_long_decls
 
 
 def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
@@ -1704,66 +2130,244 @@ def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
             if b and b.endswith(b".lean")
         }
 
-    errs: list[str] = []
-    for f in sorted(changed):
-        p = root / f
-        if not p.is_file():
+    sorted_changed = sorted(changed)
+    root_str = os.fspath(root)
+    worker_args = [(root_str, f, tracked_lean) for f in sorted_changed]
+    file_results = _map_fork_or_inline(
+        _hygiene_worker, worker_args, threshold=32, chunksize=16
+    )
+
+    needs_base_files: list[str] = []
+    needs_diff_files: list[str] = []
+    for f, rep, _ in file_results:
+        if rep is None:
             continue
-        text = p.read_text(encoding="utf-8")
-        rep = audit_lean_source(
-            f, text, max_loc=DEFAULT_MAX_LOC, max_col=DEFAULT_MAX_COL,
-            max_proof_thm_loc=DEFAULT_MAX_PROOF_THM_LOC,
-            max_decl_loc=DEFAULT_MAX_DECL_LOC,
+        if rep["over_loc"] or rep["long_lines"] or rep["long_decls"]:
+            needs_base_files.append(f)
+            if rep["long_lines"] or rep["long_decls"]:
+                needs_diff_files.append(f)
+
+    base_blobs: dict[str, str] = {}
+    diff_lines_by_file: dict[str, set[int]] = {}
+    base_long_decls_by_file: dict[str, dict[tuple[str, str, str], int]] = {}
+    if needs_base_files and base_tree_ref is not None:
+        base_blobs = _batch_read_git_blobs(root, base_tree_ref, needs_base_files)
+        diff_targets = [f for f in needs_diff_files if f in base_blobs]
+        if diff_targets:
+            diff_lines_by_file = _batch_diff_changed_lines(root, base_tree_ref, diff_targets)
+        long_decl_items = [
+            (f, base_blobs[f])
+            for f, rep, _ in file_results
+            if rep is not None and rep["long_decls"] and f in base_blobs
+        ]
+        if long_decl_items:
+            for rel_f, bmap in _map_fork_or_inline(
+                _audit_base_long_decls_worker, long_decl_items, threshold=16
+            ):
+                base_long_decls_by_file[rel_f] = bmap
+
+    errs: list[str] = []
+    for f, rep, imp_errs in file_results:
+        if rep is None:
+            continue
+        base_txt = base_blobs.get(f)
+        base_loc = len(base_txt.splitlines()) if base_txt is not None else None
+        changed_lines = (
+            diff_lines_by_file.get(f, set())
+            if (base_txt is not None and (rep["long_lines"] or rep["long_decls"]))
+            else None
         )
-        base_loc: int | None = None
-        changed_lines: set[int] | None = None
-        base_long_decls: dict[tuple[str, str, str], int] | None = None
-        needs_base = bool(rep["over_loc"] or rep["long_lines"] or rep["long_decls"])
-        if needs_base and base_tree_ref is not None:
-            res = run_git(root, "show", f"{base_tree_ref}:{f}")
-            if res.returncode == 0:
-                base_txt = res.stdout
-                base_loc = len(base_txt.splitlines())
-                if rep["long_lines"] or rep["long_decls"]:
-                    d_res = run_git(
-                        root, "-c", "core.quotepath=false", "diff", "-U0",
-                        "--no-renames", "--src-prefix=a/", "--dst-prefix=b/",
-                        base_tree_ref, "--", f,
-                    )
-                    if d_res.returncode == 0:
-                        changed_lines = parse_diff_changed_lines(d_res.stdout).get(f, set())
-                    if rep["long_decls"]:
-                        base_rep = audit_lean_source(
-                            f, base_txt, max_loc=DEFAULT_MAX_LOC,
-                            max_col=DEFAULT_MAX_COL,
-                            max_proof_thm_loc=DEFAULT_MAX_PROOF_THM_LOC,
-                            max_decl_loc=DEFAULT_MAX_DECL_LOC,
-                        )
-                        base_long_decls = {}
-                        for bd in base_rep["long_decls"]:  # type: ignore[attr-defined]
-                            bname = str(bd["name"])
-                            if bname == "<anon>":
-                                continue
-                            bkey = (str(bd.get("ns", "")), str(bd["kind"]), bname)
-                            blines = int(bd["lines"])
-                            if blines > base_long_decls.get(bkey, 0):
-                                base_long_decls[bkey] = blines
+        base_long_decls = base_long_decls_by_file.get(f)
         errs.extend(
             collect_hygiene_violations(
                 f, rep, base_loc=base_loc, changed_lines=changed_lines,
                 base_long_decls=base_long_decls,
             )
         )
-        if tracked_lean is not None:
-            errs.extend(check_tracked_local_imports(root, f, text, tracked_lean))
+        errs.extend(imp_errs)
     return len(changed), errs
+
+
+_FORK_CFN_CACHE: dict[tuple[str, str], frozenset[str] | None] | None = None
+
+
+def _ensure_c0_layout():
+    """Lazily import `c0_layout` while avoiding duplicate `lean_imports` loads."""
+    sys.modules.setdefault("lean_imports", sys.modules[__name__])
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import c0_layout  # noqa: E402
+    return c0_layout
+
+
+def _tcb_c0_file_worker(
+    args: tuple[str, str, set[int], str | None],
+) -> list[str]:
+    """Check P0-1 `unsafe` diff guard and C0 Spec/Proofs rules for one `.lean` file."""
+    c0_layout = _ensure_c0_layout()
+
+    root_str, rel, changed_lines, prefetched_text = args
+    in_c0_scope = c0_layout.find_scope_for_new_tree(rel) is not None
+    if not in_c0_scope and not changed_lines:
+        return []
+    if prefetched_text is not None:
+        raw_text = prefetched_text
+    else:
+        full_str = os.path.join(root_str, rel)
+        if not os.path.isfile(full_str):
+            return []
+        with open(full_str, "r", encoding="utf-8") as fh:
+            raw_text = fh.read()
+
+    if not in_c0_scope:
+        if "unsafe" not in raw_text and "-/" not in raw_text:
+            return []
+        if not any(ch in raw_text for ch in _WEIRD_NEWLINES):
+            raw_lines = raw_text.splitlines()
+            if not any(
+                1 <= ln <= len(raw_lines)
+                and ("unsafe" in raw_lines[ln - 1] or "-/" in raw_lines[ln - 1])
+                for ln in changed_lines
+            ):
+                return []
+        else:
+            raw_lines = raw_text.splitlines()
+    else:
+        raw_lines = raw_text.splitlines()
+
+    cleaned_lines = strip_lean_code(raw_text).splitlines()
+    while len(cleaned_lines) < len(raw_lines):
+        cleaned_lines.append("")
+
+    errs: list[str] = []
+    if changed_lines:
+        n_clean = len(cleaned_lines)
+        for ln in sorted(changed_lines):
+            if 1 <= ln <= n_clean:
+                code = cleaned_lines[ln - 1].strip()
+                if code and "unsafe" in code and UNSAFE_TOKEN_RE.search(code):
+                    if (
+                        rel == "scripts/AuditAxioms.lean"
+                        and "unsafe enableInitializersExecution" in code
+                    ):
+                        continue
+                    if rel in UNSAFE_ALLOWLIST:
+                        continue
+                    errs.append(f"{rel}:{ln}: forbidden TCB token `unsafe` in `{code[:90]}`")
+
+    if in_c0_scope:
+        cfn_cache = _FORK_CFN_CACHE if _FORK_CFN_CACHE is not None else {}
+        errs.extend(
+            c0_layout.check_changed_file(
+                rel,
+                raw_text,
+                cleaned_lines,
+                changed_lines,
+                Path(root_str),
+                raw_lines=raw_lines,
+                cfn_cache=cfn_cache,
+                fail_on_gf_r7=True,
+            )
+        )
+    return errs
+
+
+def run_preflight_tcb_c0_guards(root: Path, base: str) -> tuple[int, list[str]]:
+    """Run P0-1 TCB (`unsafe`) diff guard and C0 per-function Spec/Proofs guards."""
+    global _FORK_CFN_CACHE
+    c0_layout = _ensure_c0_layout()
+
+    base_ref: str | None = None
+    if run_git(root, "rev-parse", "--verify", f"{base}^{{commit}}").returncode == 0:
+        mb = run_git(root, "merge-base", base, "HEAD")
+        base_ref = mb.stdout.strip() if (mb.returncode == 0 and mb.stdout.strip()) else base
+    elif run_git(root, "rev-parse", "--verify", "HEAD^{commit}").returncode == 0:
+        base_ref = "HEAD"
+
+    changed_lines_map: dict[str, set[int]] = {}
+    prefetched: dict[str, str] = {}
+
+    def _add_full_file_lines(*git_args: str) -> None:
+        res = run_git(root, *git_args, text=False)
+        if res.returncode != 0:
+            return
+        for raw_b in res.stdout.split(b"\0"):
+            if not raw_b:
+                continue
+            rel = raw_b.decode("utf-8")
+            if rel not in changed_lines_map:
+                p = root / rel
+                if p.is_file():
+                    txt = p.read_text(encoding="utf-8")
+                    prefetched[rel] = txt
+                    changed_lines_map[rel] = set(range(1, len(txt.splitlines()) + 1))
+
+    if base_ref is not None:
+        diff_res = run_git(
+            root, "-c", "core.quotepath=false",
+            "diff", "-U0", "--no-renames", "--diff-filter=ACMR",
+            "--src-prefix=a/", "--dst-prefix=b/",
+            base_ref, "--", "*.lean",
+        )
+        if diff_res.returncode == 0:
+            changed_lines_map.update(parse_diff_changed_lines(diff_res.stdout))
+        name_res = run_git(
+            root, "-c", "core.quotepath=false",
+            "diff", "--name-only", "-z", "--no-renames", "--diff-filter=ACMR",
+            base_ref, "--", "*.lean",
+            text=False,
+        )
+        if name_res.returncode == 0:
+            for raw_b in name_res.stdout.split(b"\0"):
+                if raw_b:
+                    changed_lines_map.setdefault(raw_b.decode("utf-8"), set())
+    else:
+        _add_full_file_lines("ls-files", "-z", "--cached", "--", "*.lean")
+
+    _add_full_file_lines(
+        "ls-files", "-z", "--others", "--exclude-standard", "--", "*.lean"
+    )
+
+    root_str = os.fspath(root)
+    work_items: list[tuple[str, str, set[int], str | None]] = []
+    touched_scopes: dict[str, object] = {}
+    for rel in sorted(changed_lines_map):
+        if rel.startswith(("bv_decide_qbe/", "archive/")) or is_kraken_path(rel):
+            continue
+        if not os.path.isfile(os.path.join(root_str, rel)):
+            continue
+        found = c0_layout.find_scope_for_new_tree(rel)
+        if found is not None:
+            touched_scopes[found[0].name] = found[0]
+        work_items.append((root_str, rel, changed_lines_map[rel], prefetched.get(rel)))
+
+    cfn_cache: dict[tuple[str, str], frozenset[str] | None] = {}
+    for scope in touched_scopes.values():
+        c0_layout.extract_scope_all_cfns(scope, root, cfn_cache)
+
+    errs: list[str] = []
+    prev_cache = _FORK_CFN_CACHE
+    _FORK_CFN_CACHE = cfn_cache
+    try:
+        for file_errs in _map_fork_or_inline(
+            _tcb_c0_file_worker, work_items, threshold=32, chunksize=16
+        ):
+            if file_errs:
+                errs.extend(file_errs)
+    finally:
+        _FORK_CFN_CACHE = prev_cache
+
+    errs.extend(c0_layout.check_legacy_ratchet(changed_lines_map, base_ref, root, cfn_cache=cfn_cache))
+    return len(changed_lines_map), errs
 
 
 def _cli_main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
         print(
-            "Usage: lean_imports.py <preflight-hygiene|classify-stdin|scan-forbidden>",
+            "Usage: lean_imports.py "
+            "<preflight-hygiene|preflight-tcb-c0|classify-stdin|scan-forbidden>",
             file=sys.stderr,
         )
         return 2
@@ -1776,6 +2380,15 @@ def _cli_main(argv: list[str] | None = None) -> int:
             print("\n".join(f"FAIL: {e}" for e in errs[:40]), file=sys.stderr)
             return 1
         print(f"preflight .lean hygiene: OK ({count} changed file(s))")
+        return 0
+    if cmd == "preflight-tcb-c0":
+        base = args[1] if len(args) > 1 else "HEAD~1"
+        root = Path(args[2]).resolve() if len(args) > 2 else Path.cwd()
+        count, errs = run_preflight_tcb_c0_guards(root, base)
+        if errs:
+            print("\n".join(f"FAIL: {e}" for e in errs[:40]), file=sys.stderr)
+            return 1
+        print(f"preflight P0-1 / Kissat guards: OK ({count} changed .lean file(s))")
         return 0
     if cmd == "classify-stdin":
         print(classify_scope_paths(sys.stdin))

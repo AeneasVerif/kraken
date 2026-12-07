@@ -10,7 +10,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.FrameCalc
@@ -32,7 +33,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 open Std
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC
@@ -107,8 +107,8 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
     have := hsTi_ok.g_outs; rw [show (BitVec.signExtend 64 0#32).toNat = 0 from by decide]; omega
   have hgvs3_lt : (BitVec.signExtend 64 3#32).toNat < sTi.g_vs.length := by
     have := hsTi_ok.g_vs; rw [show (BitVec.signExtend 64 3#32).toNat = 3 from by decide]; omega
-  apply head_wp_add (va := cx) (vb := (756 : BitVec 64)) (by rfl) (by rfl)
-  c0_hsteps_nogrp
+  apply FC.Head.head_wp_add (va := cx) (vb := (756 : BitVec 64)) (by rfl) (by rfl)
+  ar_hsteps_nogrp
   refine wp_join_group (fun _ mV =>
       ∃ sV, sV = { s with
         pos := sL.pos, g_outs := sO.g_outs, g_innet := sI.g_innet, g_inneg := sI.g_inneg,
@@ -136,8 +136,8 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
       (fun Jto kto ⟨_, j, _⟩ mTo hrecTo ⟨hj_le, hk_to, sTo, sN'', sP'',
         mN'', mV'', hsN'', hsP'', hmN'', hmV'', hsTo_eq, hTto, hmTo⟩ => by
         dsimp only at hrecTo hj_le hsN'' hsP'' hmN'' hmV'' hTto hmTo ⊢
-        c0_hstep
-        refine head_wp_jnz rfl (fun hc => by
+        ar_hstep
+        refine FC.Head.head_wp_jnz rfl (fun hc => by
           have hj_lt : j.toNat < nout.toNat := by simpa [BitVec.ult] using hc
           have hsTo_ok := gate_ctx_ok (cx := cx) (R := bytes s.art artBytes ⋆ gateBodyMem s aig
             olit bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr sN'' sP'' mN''
@@ -166,7 +166,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
             rw [gate_aig_eq hto_g, gate_scratch_eq hto_g, show sTo.bind = s.bind by rw [hto_g]]
             exact sep_cast hmTo (by ac_rfl)
           have hmTo_ld := hmTo_tt; dsimp only [F_tt] at hmTo_ld
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           refine gate_ttsim_step hTtsim (cx := cx) (s := sTo)
             (lit := bindArr[(sTo.g_outs[j.toNat]'hgo_j').toNat]'hbo_j'') (all := all)
             (stkN := sN'') (stkP := sP'') (memoN := mN'') (memoV := mV'') (dense := dense)
@@ -177,8 +177,8 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
             (fun okT tv sN3 sP3 mN3 mV3 mT3 hsN3 hsP3 hmN3 hmV3 hokT hmT3 => by
               dsimp only [F_tt] at hmT3
               cases hokT_b : okT
-              · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-                c0_hstraight
+              · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+                ar_hstraight
                 refine hFail sTo sN3 sP3 mN3 mV3 mT3
                   (by rw [hsTo_eq]; exact hrsn) (by rw [hsTo_eq]; exact hrspt)
                   (by rw [hsTo_eq]; exact hposL) hto_g
@@ -187,8 +187,8 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
                       show sTo.bind = s.bind by rw [hto_g]] at hmT3
                     dsimp only [gateBodyMem]; rw [netTablesMem_unpack]
                     exact sep_cast hmT3 (by ac_rfl))
-              · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-                c0_hstraight
+              · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+                ar_hstraight
                 let sTo' := { sTo with g_tto := sTo.g_tto.set (BitVec.toNat j) tv }
                 have hsTo_b : array (t := i32) sTo.bind bindArr =
                     array (t := i32) s.bind bindArr := by rw [show sTo.bind = s.bind by rw [hto_g]]
@@ -319,7 +319,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
               rw [← gate_mem_same_rw hsF_base] at hmF'
               dsimp only [gateBodyMem]; exact sep_cast hmF' (by ac_rfl))))
       (fun Jto hJto => by
-        c0_hsteps; exact hJto nout.toNat (ok_ti, 0#32, ()) mV ⟨Nat.zero_le _, Nat.sub_zero _,
+        ar_hsteps; exact hJto nout.toNat (ok_ti, 0#32, ()) mV ⟨Nat.zero_le _, Nat.sub_zero _,
           sV, sN', sP', mN', mV', hsn', hsp', hmn', hmv', (by rw [hsV_eq]),
           fun _ _ hq => absurd hq (Nat.not_lt_zero _), hmV⟩)
   · intro Jv hJv
@@ -350,7 +350,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
       rw [show sTi.g_vs = sI.g_vs by rw [hsTi_eq]]
       exact hVsIn q (by rcases hnin with rfl | rfl <;> exact lt_of_lt_of_le hq (by decide))
     have hsTi_len : sTi.g_vs.length = 4 := hsTi_ok.g_vs
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · refine hJv () _ ⟨_, hsTi_mk _, ?_, sep_cast ‹_› (by ac_rfl)⟩
       intro j hj
       have hk3 : (BitVec.ofNat 64 3 * 4).toNat / 4 = 3 := by decide
@@ -440,8 +440,8 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
       have hsTi_len := gate_ctx_ok (cx := cx) (R := bytes s.art artBytes ⋆ gateBodyMem s aig
         olit bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr sN' sP' mN' mV'
         dense gsy gcl gch rsM rsL rsH rsPool R) (sep_cast hmTi (by ac_rfl))
-      c0_hstep
-      refine head_wp_jnz rfl (fun hc => by
+      ar_hstep
+      refine FC.Head.head_wp_jnz rfl (fun hc => by
         have hj_lt : j.toNat < nin.toNat := by simpa [BitVec.ult] using hc
         refine wp_join_group (fun _ mT2 => ∃ sT2 sN'' sP'' mN'' mV'',
             sN''.length = stkN.length ∧ sP''.length = stkP.length ∧ mN''.length = memoN.length ∧
@@ -462,7 +462,7 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
               rsM rsL rsH rsPool R) mT2)
           (fun _ ⟨okT, _⟩ mT2 ⟨sT2, sN'', sP'', mN'', mV'', hsN'', hsP'', hmN'', hmV2'',
             hsT2_eq, hTin0', hTin1', hmT2⟩ => by
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             refine hrecTi (nin.toNat - (j + 1).toNat) (okT, j + 1, ()) mT2
               (by rw [bv32_add1_toNat (by omega), hk_ti]; omega)
               ⟨by rw [bv32_add1_toNat (by omega)]; omega, rfl,
@@ -471,7 +471,7 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
                fun he ρ q hq => hTin1' he ρ q (by rw [bv32_add1_toNat (by omega)] at hq; exact hq),
                hmT2⟩)
           (fun Jm hJm => by
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             · have hexp : expl ≠ 0#32 := by simpa [expl] using hc
               have hj_in : (BitVec.setWidth 64 j).toNat < sTi.g_innet.length := by
                 rw [bv64_sw_toNat, hsTi_len.g_innet]; omega
@@ -498,7 +498,7 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
                 rw [gate_aig_eq hti_g, gate_scratch_eq hti_g, show sTi.bind = s.bind by rw [hti_g]]
                 exact sep_cast hmTi (by ac_rfl)
               have hmTt_ld := hmTt; dsimp only [F_tt] at hmTt_ld
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               refine gate_ttsim_step hTtsim (cx := cx) (s := sTi)
                 (lit := bindArr[(sTi.g_innet[j.toNat]'hj_in').toNat]'hbi_in'') (all := all)
                 (stkN := sN') (stkP := sP') (memoN := mN') (memoV := mV') (dense := dense)
@@ -506,8 +506,8 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
                 ?_ ?_ ?_ ?_ hmTt (fun okT tv sN'' sP'' mN'' mV'' mT2 hsN'' hsP'' hmN'' hmV2''
                   hokT hmT2 => by
                   dsimp only [F_tt] at hmT2; cases hokT_b : okT
-                  · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-                    c0_hstraight
+                  · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+                    ar_hstraight
                     refine hFail sTi sN'' sP'' mN'' mV'' mT2 (by rw [hsTi_eq]; exact hrsn)
                       (by rw [hsTi_eq]; exact hrspt) (by rw [hsTi_eq]; exact hposL) hti_g
                       (hsN''.trans hsN') (hsP''.trans hsP') (hmN''.trans hmN') (hmV2''.trans hmV'')
@@ -515,8 +515,8 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
                             show sTi.bind = s.bind by rw [hti_g]] at hmT2
                           dsimp only [gateBodyMem]; rw [netTablesMem_unpack]
                           exact sep_cast hmT2 (by ac_rfl))
-                  · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-                    c0_hstraight
+                  · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+                    ar_hstraight
                     have hsTi_b : array (t := i32) sTi.bind bindArr =
                         array (t := i32) s.bind bindArr := by
                       rw [show sTi.bind = s.bind by rw [hti_g]]
@@ -544,7 +544,7 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
             · have he0 : expl = 0#32 := by simpa [expl] using hc
               apply wp_call_of_spec
               refine hMask6 (j, ()) _ _ _ ⟨by omega, ?_⟩
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               have hg_len : j.toNat < sTi.g_tin.length := by have := hsTi_len.g_tin; omega
               refine hJm (ok_ti, ()) _ ⟨{ sTi with g_tin := sTi.g_tin.set (BitVec.toNat j) _ },
                 sN', sP', mN', mV', hsN', hsP', hmN', hmV'', by rw [hsTi_eq],
@@ -560,7 +560,7 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
           houts hneU hins hVsIn hposL hsTi_eq (fun he => hbs0 he) hLnode (fun he => hTin0 he)
           (fun he => hTin1 he) hmTi hFail hQ))
     (fun Jti hJti => by
-      c0_hsteps
+      ar_hsteps
       exact hJti nin.toNat (ok_l, 0#32, ()) mL
         ⟨Nat.zero_le _, Nat.sub_zero _, sL, stkN, stkP, memoN, memoV,
          rfl, rfl, rfl, rfl, (by rw [hsL_eq]),
@@ -633,8 +633,8 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
         (fun Jl kl ⟨ok_l, j, _⟩ mL hrecL ⟨hj_le, hk_l, sL, bs, hbs_l, hposL,
           hsL_eq, hbs0, hLnode, hmL⟩ => by
           dsimp only at hrecL hj_le hbs_l hposL hbs0 hLnode hmL ⊢
-          c0_hstep
-          refine head_wp_jnz rfl (fun hc => by
+          ar_hstep
+          refine FC.Head.head_wp_jnz rfl (fun hc => by
             have hj_lt : j.toNat < nl.toNat := by simpa [BitVec.ult] using hc
             refine wp_join_group (ts := [.bool, i32]) (fun ⟨_, b, _⟩ mB => ∃ sB,
               (s.pos.toNat ≤ s.nw.toNat → sB.pos.toNat ≤ s.nw.toNat) ∧
@@ -668,7 +668,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                   congrArg (fun x => { x with g_lnode := sB1.g_lnode }) hsB_eq
                 have hgl_j_set : (BitVec.setWidth 64 j).toNat < sB1.g_lnode.length := by
                   dsimp only [sB1]; rw [List.length_set]; exact hgl_j
-                c0_hsteps_nogrp
+                ar_hsteps_nogrp
                 refine wp_loop_group (ts := [i32]) (fun kq ⟨q, _⟩ mQ =>
                   q.toNat ≤ j.toNat ∧ kq = j.toNat - q.toNat ∧
                   (arCtxMem cx sB1 ⋆ bytes s.art artBytes ⋆ Frest) mQ)
@@ -680,7 +680,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                       have := hsB1_ok.g_lnode; rw [bv64_sw_toNat]; omega
                     have hgl_q_nat : q.toNat < sB1.g_lnode.length := by
                       simpa [bv64_sw_toNat] using hgl_q_set
-                    c0_hsteps_nogrp
+                    ar_hsteps_nogrp
                     · exact hFailPre sB1 mQ (by rw [hsB1_eq]; exact hrsn)
                         (by rw [hsB1_eq]; exact hrspt) hposB (by rw [hsB1_eq]; rfl) hmQ
                     · have hq_lt : q.toNat < j.toNat := by
@@ -695,7 +695,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                         msk = if b &&& 1#32 ≠ 0#32 then all else 0#64)
                         (fun _ ⟨msk, _⟩ mM ⟨hm_m, hmsk⟩ => by
                           have hgm_j1 : (BitVec.setWidth 64 j).toNat < sB1.g_lmask.length := hgm_j
-                          c0_hsteps_nogrp
+                          ar_hsteps_nogrp
                           let sB2 := { sB1 with g_lmask := (sB1.g_lmask.set (BitVec.toNat j)
                             ((BitVec.ofNat 64 (xmask j.toNat) &&& all) ^^^ msk)) }
                           refine hrecL (nl.toNat - (j + 1).toNat) (okB, j + 1, ()) _
@@ -726,16 +726,16 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                                 show sB.g_lmask = sL.g_lmask by rw [hsB_eq]]
                               exact hLnode q hqlt)
                         (fun Jm hJm => by
-                          c0_hsteps_nogrp
+                          ar_hsteps_nogrp
                           · exact hJm (all, ()) mQ ⟨hmQ, (ite_eq_left hc).symm⟩
                           · exact hJm (0#64, ()) mQ ⟨hmQ, (ite_eq_right (fun h => h hc)).symm⟩))
                   (fun Jq hJq => by
-                    c0_hsteps
+                    ar_hsteps
                     refine hJq j.toNat (0#32, ()) _ ⟨Nat.zero_le _, Nat.sub_zero _, ?_⟩
                     dsimp only [sB1]
                     exact sep_cast ‹(arCtxMem cx _ ⋆ _) _› (by ac_rfl)))
               (fun Jb hJb => by
-                c0_hsteps_nogrp
+                ar_hsteps_nogrp
                 · have hexp : expl ≠ 0#32 := by simpa [expl] using hc
                   have hmL' : (arCtxMem cx sL ⋆ bytes sL.art artBytes ⋆ Frest) mL := by
                     rw [show sL.art = s.art by rw [hsL_eq]]
@@ -745,16 +745,16 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                     (by rw [show sL.nw = s.nw by rw [hsL_eq]]; exact hnw4) hmL' ?_ ?_
                   · rfl
                   · intro _ mB1 hmB1
-                    c0_hstep <;> first
+                    ar_hstep <;> first
                       | contradiction
-                      | (c0_hsteps_nogrp; rw [show sL.art = s.art by rw [hsL_eq]] at hmB1
+                      | (ar_hsteps_nogrp; rw [show sL.art = s.art by rw [hsL_eq]] at hmB1
                          exact hFailPre sL mB1 (by rw [hsL_eq]; exact hrsn)
                            (by rw [hsL_eq]; exact hrspt) hposL (by rw [hsL_eq]; rfl) hmB1)
                   · intro b sB1 mB1 _ hposB1 _ hsB1_eq hmB1
                     have hposB1' : s.pos.toNat ≤ s.nw.toNat → sB1.pos.toNat ≤ s.nw.toNat :=
                       fun _ => by rw [show sL.nw = s.nw by rw [hsL_eq]] at hposB1; exact hposB1
                     rw [show sL.art = s.art by rw [hsL_eq]] at hmB1
-                    (c0_hstep <;> first | contradiction | c0_hsteps_nogrp)
+                    (ar_hstep <;> first | contradiction | ar_hsteps_nogrp)
                     · exact hFailPre sB1 mB1 (by rw [hsB1_eq, hsL_eq]; exact hrsn)
                         (by rw [hsB1_eq, hsL_eq]; exact hrspt) hposB1'
                         (by rw [hsB1_eq, hsL_eq]; rfl) hmB1
@@ -782,7 +782,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                     rw [show s.bind = sL.bind by rw [hsL_eq],
                       show s.rule_n = sL.rule_n by rw [hsL_eq]] at hmLp
                     exact hmLp
-                  c0_hsteps_nogrp; refine hJb (ok_l, _, ()) mL ⟨sL, hposL, hsL_eq, ?_, hmL⟩
+                  ar_hsteps_nogrp; refine hJb (ok_l, _, ()) mL ⟨sL, hposL, hsL_eq, ?_, hmL⟩
                   · intro _; simp only [bv64_sw_toNat]
                     rw [← d_getD_eq_getElem bindArr 0#32 hbi_nl', ← d_getD_eq_getElem sL.g_innet
                       0#32 hnin_lt_in, show sL.g_innet = sI.g_innet by rw [hsL_eq]])) (fun hc => by
@@ -796,12 +796,12 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
             change wp Γ Q X (gateTailExpr cx ok_l kraw nout nin nl all) mL
             exact hTail sL ok_l bs all mL hall hposL hsL_eq hbs0' hLnode hmL))
         (fun Jl hJl => by
-          c0_hsteps; exact hJl nl.toNat (ok_nl, 0#32, ()) mNl
+          ar_hsteps; exact hJl nl.toNat (ok_nl, 0#32, ()) mNl
             ⟨Nat.zero_le _, Nat.sub_zero _, sN, List.replicate 6 0#32, by decide, hposN,
              by rw [hsN_eq], fun _ _ hq => absurd hq (Nat.not_lt_zero _),
              fun _ hq => absurd hq (Nat.not_lt_zero _), hmN⟩))
     (fun Ja hJa => by
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       · exact hJa (~~~0#64, ()) mNl ⟨rfl, fun t ht => by
           have hnl6' : nl.toNat = 6 := by rw [‹nl = 6#32›]; decide
           have ht64 : t < 64 := by rw [hnl6'] at ht; omega
@@ -872,7 +872,7 @@ public theorem ar_do_gate_nl_wp {Γ : LeanQbe.T.Env}
         ar_do_gate_tail_wp hcm hkraw hnout hnin hnl1 hnl6 hnl_e0 hall houts hneU hins hVsIn
           hposL hsL_eq hbs0 hLnode hmL hFail hQ)
   · intro Jnl hJnl
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hmI' : (arCtxMem cx sI ⋆ bytes sI.art artBytes ⋆ Frest) mI := by
         rw [show sI.art = s.art by rw [hsI_eq]]; exact hmI
       refine gate_nw_step (F := Frest) (cx := cx) hNW ?_
@@ -880,16 +880,16 @@ public theorem ar_do_gate_nl_wp {Γ : LeanQbe.T.Env}
         (by rw [show sI.nw = s.nw by rw [hsI_eq]]; exact hnw4) hmI' ?_ ?_
       · rfl
       · intro _ mN1 hmN1
-        c0_hstep <;> first
+        ar_hstep <;> first
           | contradiction
-          | (c0_hsteps_nogrp; rw [show sI.art = s.art by rw [hsI_eq]] at hmN1
+          | (ar_hsteps_nogrp; rw [show sI.art = s.art by rw [hsI_eq]] at hmN1
              exact hFailPre sI mN1 (by rw [hsI_eq]; exact hrsn)
                (by rw [hsI_eq]; exact hrspt) hposI (by rw [hsI_eq]; rfl) hmN1)
       · intro nl sN1 mN1 _ hposN1 _ hsN1_eq hmN1
         have hposN1' : s.pos.toNat ≤ s.nw.toNat → sN1.pos.toNat ≤ s.nw.toNat := fun _ => by
           rw [show sI.nw = s.nw by rw [hsI_eq]] at hposN1; exact hposN1
         rw [show sI.art = s.art by rw [hsI_eq]] at hmN1
-        (c0_hstep <;> first | contradiction | c0_hsteps_nogrp) <;>
+        (ar_hstep <;> first | contradiction | ar_hsteps_nogrp) <;>
           try {
             exact hFailPre sN1 mN1 (by rw [hsN1_eq, hsI_eq]; exact hrsn)
               (by rw [hsN1_eq, hsI_eq]; exact hrspt) hposN1' (by rw [hsN1_eq, hsI_eq]; rfl) hmN1
@@ -952,7 +952,7 @@ public theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
       (arCtxMem cx sI ⋆ bytes s.art artBytes ⋆ Frest) mI)
     (fun J2 kj ⟨okI, j, _⟩ mI hrec2 ⟨hokI, hj_le, hk_2, sI, hposI, hsI_eq, hInsI, hVsI, hmI⟩ => by
       dsimp only at hrec2 hj_le hposI hInsI hmI ⊢
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       · have hj_lt : j.toNat < nin.toNat := by simpa [BitVec.ult] using hc
         have hmI' : (arCtxMem cx sI ⋆ bytes sI.art artBytes ⋆ Frest) mI := by
           rw [show sI.art = s.art by rw [hsI_eq]]; exact hmI
@@ -960,9 +960,9 @@ public theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
           (by rw [show sI.art = s.art by rw [hsI_eq]]; exact hart64)
           (by rw [show sI.nw = s.nw by rw [hsI_eq]]; exact hnw4) hmI' ?_ ?_
         · intro _ mI1 hmI1
-          c0_hstep <;> first
+          ar_hstep <;> first
             | contradiction
-            | (c0_hsteps_nogrp; rw [show sI.art = s.art by rw [hsI_eq]] at hmI1
+            | (ar_hsteps_nogrp; rw [show sI.art = s.art by rw [hsI_eq]] at hmI1
                exact hFailPre sI mI1 (by rw [hsI_eq]; exact hrsn)
                  (by rw [hsI_eq]; exact hrspt) hposI (by rw [hsI_eq]; rfl) hmI1)
         · intro wd sI1 mI1 _ hposI1 _ hsI1_eq hmI1
@@ -1000,14 +1000,14 @@ public theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
               (hP : P = (array (t := i32) sI1.bind bindArr ⋆
                 array (t := i32) sI1.rule_n ruleN ⋆ Fnb)) =>
             hFailPre sI2 mF hsnI2 hsptI2 hposI1' hsI2_g (hPackI sI2 mF P hmF hP)
-          (c0_hstep <;> first | contradiction | c0_hsteps_nogrp)
-          · exact failI2 _ ‹_› (by try simp only [Std.ExtHashMap.sep_emp]; ac_rfl)
+          (ar_hstep <;> first | contradiction | ar_hsteps_nogrp)
+          · exact failI2 _ ‹_› (by ac_rfl)
           · have hin_lt : (wd >>> 1#32).toNat < s.n_nets.toNat := by
               rw [show s.n_nets = sI1.n_nets by rw [hsI1_eq, hsI_eq]]; exact Nat.lt_of_not_le hc
             have hin_lt_b : (BitVec.setWidth 64 (wd >>> 1#32)).toNat < bindArr.length := by
               rw [bv64_sw_toNat]; omega
-            dsimp only; c0_hsteps_nogrp
-            · exact failI2 _ ‹_› (by try simp only [Std.ExtHashMap.sep_emp]; ac_rfl)
+            dsimp only; ar_hsteps_nogrp
+            · exact failI2 _ ‹_› (by ac_rfl)
             · let sI3 := { sI2 with g_vs := sI2.g_vs.set (BitVec.toNat j) (2#32 * (wd >>> 1#32)) }
               refine hrec2 (nin.toNat - (j + 1).toNat) (true, j + 1, ()) _
                 (by rw [bv32_add1_toNat (by omega), hk_2]; omega)
@@ -1015,8 +1015,7 @@ public theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
                  by dsimp only [sI3, sI2]; exact hposI1',
                  by dsimp only [sI3, sI2]; rw [hsI1_eq, hsI_eq], fun q hq => ?_,
                  fun q hq => ?_,
-                 hPackI sI3 _ _ ‹(arCtxMem cx { sI2 with g_vs := _ } ⋆ _) _›
-                   (by try simp only [Std.ExtHashMap.sep_emp]; ac_rfl)⟩
+                 hPackI sI3 _ _ ‹(arCtxMem cx { sI2 with g_vs := _ } ⋆ _) _› (by ac_rfl)⟩
               · dsimp only [sI3, sI2]; rw [bv32_add1_toNat (by omega)] at hq
                 rcases Nat.eq_or_lt_of_le (Nat.lt_succ_iff.mp hq) with rfl | hqlt
                 · rw [d_getD_set_eq _ 0#32 _ hj_lt_in]; exact hin_lt
@@ -1039,7 +1038,7 @@ public theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
         change wp Γ Q X (gateNlExpr cx kraw nout nin) mI
         exact hNl sI mI hInsI hVsI hposI hsI_eq hmI)
     (fun J2 hJ2 => by
-      c0_hsteps
+      ar_hsteps
       exact hJ2 nin.toNat (true, 0#32, ()) mO
         ⟨rfl, Nat.zero_le _, Nat.sub_zero _, sO, hposO, by rw [hsO_eq],
          fun _ h => absurd h (Nat.not_lt_zero _),

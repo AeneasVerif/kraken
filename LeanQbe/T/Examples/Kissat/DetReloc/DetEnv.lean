@@ -23,15 +23,10 @@ import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SeededStages
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
+import LeanQbe.T.Det.BoundaryKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -53,7 +48,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.C0HeadStep
+open LeanQbe.T LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC ProofUtil
 open LeanQbe.T.Examples.Kissat
@@ -1351,5 +1346,18 @@ public theorem kissatDetModuleOk (ρ₁ : Placement) :
           exact Bool.false_ne_true (this.symm.trans (List.any_eq_true.mpr ⟨g, hmem, by simp⟩))
         exact (detEnv_eq_fullEnv_of_not_mem hout).mpr hfull)
       m (hwp_full xs m Q X hfull_spec)
+
+public theorem fullEnv_has_parse_header :
+    fullEnv.Has "kissat_parse_header" kissatParseHeaderSpec :=
+  Spec.Dimacs.has_kissat_parse_header fullEnv_sat_dimacs
+
+public theorem fullEnv_has_tiers_init :
+    fullEnv.Has "kissat_tiers_init" tiersInitSpec :=
+  Spec.Tiers.has_kissat_tiers_init fullEnv_sat_tiers
+
+public theorem fnMem_tiers0 : Src.Tiers.fns[0] ∈ kissatModule.fns := by
+  rw [kissatModule_fns]; unfold kissatFns
+  refine List.mem_append_left _ (List.mem_append_left _ ?_)
+  simp [List.getElem_mem]
 
 end LeanQbe.T.Examples.Kissat.DetReloc

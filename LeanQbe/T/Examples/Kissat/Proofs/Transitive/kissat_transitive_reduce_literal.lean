@@ -10,6 +10,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_reduce
 public import LeanQbe.T.Examples.Kissat.Src.Transitive
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 
 /-!
 # Soundness Proof for `kissat_transitive_reduce_literal`
@@ -36,6 +38,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Transitive
 open LeanQbe.T.Examples.Kissat.Src.Transitive
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem litMem_folded_to_arrSet {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {R_ctx R : Mem 64 → Prop} {m : Mem 64}

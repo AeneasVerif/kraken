@@ -25,6 +25,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+import gen_build_twins  # noqa: E402
+
 MAX_LINE_LEN = 100
 MAX_FILE_LINES = 1500
 DEFAULT_HEAVY_THRESHOLD = 1000
@@ -37,7 +42,11 @@ DEFAULT_KISSAT_TAIL_SEGS: tuple[str, ...] = (
     "Forward",
     "Definition",
 )
-DEFAULT_KISSAT_MAX_SEG_NODES = 2300
+LEGACY_KISSAT_MAX_SEG_NODES = 2300
+DEFAULT_KISSAT_SPLIT_SEGS: tuple[str, ...] = ()
+# Calibrated against live `module_times.tsv` (~140-293 s/kN) so every residual
+# multi-function Kissat `seg_cert!` stays <= ~120s.
+DEFAULT_KISSAT_MAX_SEG_NODES = 650
 DEFAULT_MAX_BOUND = 2048
 DEFAULT_MAX_DIRS = 600
 
@@ -257,6 +266,7 @@ def _resolve_split_budget(
     max_seg_nodes: int | None,
     seg_target_nodes: int,
     split_segs: tuple[str, ...] | None,
+    legacy_tail_only: bool = False,
     seg_thr_map: dict[str, int],
 ) -> tuple[int, int, tuple[str, ...]]:
     """Validate overrides and resolve `(max_seg_nodes, seg_target_nodes, active_split_segs)`."""
@@ -267,25 +277,27 @@ def _resolve_split_budget(
         raise ValueError(
             f"--seg-heavy-threshold references unknown segment(s): {', '.join(unknown_thr)}"
         )
-    if max_seg_nodes is not None:
-        if max_seg_nodes < 0:
-            raise ValueError(f"--max-seg-nodes must be >= 0, got {max_seg_nodes}")
-        eff_max = max_seg_nodes
-        eff_split = () if split_segs is None else split_segs
-    elif has_profile and base_ns == DEFAULT_KISSAT_BASE_NS:
-        eff_max = DEFAULT_KISSAT_MAX_SEG_NODES
-        eff_split = DEFAULT_KISSAT_TAIL_SEGS if split_segs is None else split_segs
-    else:
-        eff_max = 0
-        eff_split = () if split_segs is None else split_segs
-
+    if legacy_tail_only and split_segs is not None:
+        raise ValueError("--legacy-tail-only cannot be combined with --split-segs")
     if split_segs:
         unknown = [s for s in split_segs if s not in seg_names]
         if unknown:
             raise ValueError(f"--split-segs references unknown segment(s): {', '.join(unknown)}")
 
+    default_split = DEFAULT_KISSAT_TAIL_SEGS if legacy_tail_only else DEFAULT_KISSAT_SPLIT_SEGS
+    active_split = default_split if split_segs is None else split_segs
+
+    if max_seg_nodes is not None:
+        if max_seg_nodes < 0:
+            raise ValueError(f"--max-seg-nodes must be >= 0, got {max_seg_nodes}")
+        eff_max = max_seg_nodes
+    elif has_profile and base_ns == DEFAULT_KISSAT_BASE_NS:
+        eff_max = LEGACY_KISSAT_MAX_SEG_NODES if legacy_tail_only else DEFAULT_KISSAT_MAX_SEG_NODES
+    else:
+        eff_max = 0
+
     eff_target = seg_target_nodes if 0 < seg_target_nodes < eff_max else eff_max
-    return eff_max, eff_target, eff_split
+    return eff_max, eff_target, active_split
 
 
 def select_heavy_fns(
@@ -346,6 +358,7 @@ def load_manifest(
     max_seg_nodes: int | None = None,
     seg_target_nodes: int = 0,
     split_segs: tuple[str, ...] | None = None,
+    legacy_tail_only: bool = False,
     seg_heavy_thresholds: dict[str, int] | None = None,
 ) -> BuildManifest:
     """Build a validated `BuildManifest` from `--manifest` JSON or `Src/Full.lean`."""
@@ -372,6 +385,7 @@ def load_manifest(
             max_seg_nodes=max_seg_nodes,
             seg_target_nodes=seg_target_nodes,
             split_segs=split_segs,
+            legacy_tail_only=legacy_tail_only,
             seg_thr_map=seg_thr_map,
         )
         seen_names: list[str] = []
@@ -439,6 +453,7 @@ def load_manifest(
         max_seg_nodes=max_seg_nodes,
         seg_target_nodes=seg_target_nodes,
         split_segs=split_segs,
+        legacy_tail_only=legacy_tail_only,
         seg_thr_map=seg_thr_map,
     )
     src_pkg = src_full_mod.rsplit(".", 1)[0]
@@ -1138,9 +1153,9 @@ def render_arch_seg(mf: BuildManifest, arch: ArchInfo, seg: SegSpec) -> str:
         "module",
         "",
         "public import LeanQbe.T.MainCertSeg",
-        "public import LeanQbe.T.MainCertFlat",
         f"public import {arch.lemmas_mod}",
         f"public import {inl_mod}",
+        "import LeanQbe.T.MainCertFlat",
         "import LeanQbe.T.MainCertSegElab",
         "meta import Lean",
         f"meta import {arch.isa_mod}",
@@ -1188,20 +1203,34 @@ def render_arch_heavy_fn(
     cmd_head = f"fn_cert! cert {arch.targ} {arch.layout} {arch.lt} {arch.cl} "
     cmd_lines = wrap_line(cmd_head, items, indent="  ")
 
+    doc_title = f"# Isolated Heavy Function Cert `{seg.name}.{fn_name}` on {arch.isa_title}"
+    if len(doc_title) <= MAX_LINE_LEN:
+        doc_lines = [doc_title]
+    else:
+        doc_lines = [
+            f"# Isolated Heavy Function Cert `{seg.name}.{fn_name}`",
+            f"on {arch.isa_title}",
+        ]
+        if any(len(ln) > MAX_LINE_LEN for ln in doc_lines):
+            doc_lines = [
+                "# Isolated Heavy Function Cert",
+                f"`{seg.name}.{fn_name}` on {arch.isa_title}",
+            ]
+
     lines = [
         "module",
         "",
         "public import LeanQbe.T.MainCertSeg",
-        "public import LeanQbe.T.MainCertFlat",
         f"public import {arch.lemmas_mod}",
         f"public import {inl_mod}",
+        "import LeanQbe.T.MainCertFlat",
         "import LeanQbe.T.MainCertSegElab",
         "meta import Lean",
         f"meta import {arch.isa_mod}",
         f"meta import {oracle_mod}",
         "",
         "/-!",
-        f"# Isolated Heavy Function Cert `{seg.name}.{fn_name}` on {arch.isa_title}",
+        *doc_lines,
         "-/",
         "",
         "set_option autoImplicit false",
@@ -1498,8 +1527,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "Max remaining IR nodes per seg_cert! file before pulling heaviest fns into "
-            "fn_cert! leaves (0 disables; defaults to 2300 on Kissat tail subsystems when "
-            "--profile is given)."
+            f"fn_cert! leaves (0 disables; defaults to {DEFAULT_KISSAT_MAX_SEG_NODES} across "
+            "all Kissat subsystems when --profile is given)."
         ),
     )
     ap.add_argument(
@@ -1517,7 +1546,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "Comma-separated subsystem allowlist for --max-seg-nodes splitting (or 'all'; "
-            "defaults to Kissat's 6 tail subsystems when --max-seg-nodes is omitted)."
+            "defaults to all Kissat subsystems unless --legacy-tail-only is set)."
+        ),
+    )
+    ap.add_argument(
+        "--legacy-tail-only",
+        action="store_true",
+        help=(
+            "Restrict default Kissat --max-seg-nodes sharding to the legacy 6 tail subsystems "
+            f"at {LEGACY_KISSAT_MAX_SEG_NODES} nodes."
         ),
     )
     ap.add_argument(
@@ -1530,50 +1567,52 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--max-dirs", type=int, default=DEFAULT_MAX_DIRS)
     ap.add_argument("--chunk-size", type=int, default=1)
     ap.add_argument("--tree-groups", type=int, default=0)
+    ap.add_argument("--all-twins", action="store_true", help="Process all scripts/manifests/*.json.")
     ap.add_argument("--dry-run", action="store_true", help="Validate without writing files.")
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="Verify every planned file matches disk cleanly (exit 1 on drift).",
+    )
     return ap.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint."""
-    args = parse_args(argv)
-    try:
-        split_segs = parse_split_segs(args.split_segs)
-        seg_thr_map = parse_seg_heavy_thresholds(args.seg_heavy_threshold)
-        mf = load_manifest(
-            Path(args.root).resolve(),
-            Path(args.manifest) if args.manifest else None,
-            base_ns=args.base_ns,
-            src_full_mod=args.src_full_mod,
-            src_full_mod_sym=args.src_full_mod_sym,
-            heavy_threshold=args.heavy_threshold,
-            profile_path=Path(args.profile) if args.profile else None,
-            max_bound=args.max_bound,
-            max_dirs=args.max_dirs,
-            chunk_size=args.chunk_size,
-            tree_groups=args.tree_groups,
-            max_seg_nodes=args.max_seg_nodes,
-            seg_target_nodes=args.seg_target_nodes,
-            split_segs=split_segs,
-            seg_heavy_thresholds=seg_thr_map,
-        )
-        arches = ["amd64", "arm64"] if args.arch == "both" else [args.arch]
-        files = build_plan(mf, arches)
-    except ValueError as err:
-        print(f"error: {err}", file=sys.stderr)
-        return 1
+def check_files_match(out_root: Path, files: list[tuple[str, str]]) -> tuple[int, list[str]]:
+    """Verify every planned `(rel, content)` matches `out_root / rel` byte-for-byte."""
+    mismatches: list[str] = []
+    matched = 0
+    for rel, content in files:
+        dest = out_root / rel
+        if not dest.exists():
+            mismatches.append(f"{rel}: missing generated file")
+            continue
+        if dest.read_text(encoding="utf-8") != content:
+            mismatches.append(f"{rel}: drifted from manifest (re-run gen_build_segs.py)")
+            continue
+        matched += 1
+    return matched, mismatches
 
-    mode = "dry-run" if args.dry_run else "write"
-    heavy_cnt = sum(len(s.heavy_fns) for s in mf.segs)
-    print(
-        f"gen_build_segs ({mode}): segs={len(mf.segs)} heavy={heavy_cnt} "
-        f"max_seg_nodes={mf.max_seg_nodes} arch={args.arch} files={len(files)}"
-    )
-    if args.dry_run:
+
+def _emit_or_check(
+    mode: str,
+    header: str,
+    files: list[tuple[str, str]],
+    *,
+    dry_run: bool,
+    check: bool,
+    out_root: Path,
+) -> int:
+    print(header)
+    if dry_run:
         for rel, content in files:
             print(f"  [plan] {rel} ({len(content.splitlines())}L)")
         return 0
-    out_root = Path(args.out_dir).resolve()
+    if check:
+        matched, mismatches = check_files_match(out_root, files)
+        for m in mismatches[:30]:
+            print(f"  [drift] {m}", file=sys.stderr)
+        print(f"gen_build_segs (check): matched={matched} drifted={len(mismatches)}")
+        return 1 if mismatches else 0
     wrote = 0
     unchanged = 0
     for rel, content in files:
@@ -1587,6 +1626,91 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  [wrote] {dest}")
     print(f"gen_build_segs (summary): wrote={wrote} unchanged={unchanged}")
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint."""
+    args = parse_args(argv)
+    arches = ["amd64", "arm64"] if args.arch == "both" else [args.arch]
+    repo_root = Path(args.root).resolve()
+    out_root = Path(args.out_dir).resolve()
+    mode = "dry-run" if args.dry_run else ("check" if args.check else "write")
+
+    try:
+        if args.all_twins:
+            manifests = sorted((repo_root / "scripts" / "manifests").glob("*.json"))
+            if not manifests:
+                raise ValueError(f"no manifests found under {repo_root / 'scripts' / 'manifests'}")
+            all_files: list[tuple[str, str]] = []
+            for mp in manifests:
+                twin_res = gen_build_twins.load_twin_manifest_if_applicable(
+                    mp, arches, ARCH_INFOS, repo_root
+                )
+                if twin_res is None:
+                    raise ValueError(f"{mp}: expected kind='dual_arch_twins'")
+                all_files.extend(twin_res[0])
+            validate_files(all_files)
+            return _emit_or_check(
+                mode,
+                f"gen_build_segs ({mode}): manifests={len(manifests)} "
+                f"arch={args.arch} files={len(all_files)}",
+                all_files,
+                dry_run=args.dry_run,
+                check=args.check,
+                out_root=out_root,
+            )
+
+        if args.manifest:
+            mpath = Path(args.manifest)
+            twin_res = gen_build_twins.load_twin_manifest_if_applicable(
+                mpath, arches, ARCH_INFOS, repo_root
+            )
+            if twin_res is not None:
+                files, _ = twin_res
+                validate_files(files)
+                return _emit_or_check(
+                    mode,
+                    f"gen_build_segs ({mode}): manifest={mpath.name} "
+                    f"arch={args.arch} files={len(files)}",
+                    files,
+                    dry_run=args.dry_run,
+                    check=args.check,
+                    out_root=out_root,
+                )
+
+        split_segs = parse_split_segs(args.split_segs)
+        seg_thr_map = parse_seg_heavy_thresholds(args.seg_heavy_threshold)
+        mf = load_manifest(
+            repo_root,
+            Path(args.manifest) if args.manifest else None,
+            base_ns=args.base_ns,
+            src_full_mod=args.src_full_mod,
+            src_full_mod_sym=args.src_full_mod_sym,
+            heavy_threshold=args.heavy_threshold,
+            profile_path=Path(args.profile) if args.profile else None,
+            max_bound=args.max_bound,
+            max_dirs=args.max_dirs,
+            chunk_size=args.chunk_size,
+            tree_groups=args.tree_groups,
+            max_seg_nodes=args.max_seg_nodes,
+            seg_target_nodes=args.seg_target_nodes,
+            split_segs=split_segs,
+            legacy_tail_only=args.legacy_tail_only,
+            seg_heavy_thresholds=seg_thr_map,
+        )
+        files = build_plan(mf, arches)
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+
+    heavy_cnt = sum(len(s.heavy_fns) for s in mf.segs)
+    header = (
+        f"gen_build_segs ({mode}): segs={len(mf.segs)} heavy={heavy_cnt} "
+        f"max_seg_nodes={mf.max_seg_nodes} arch={args.arch} files={len(files)}"
+    )
+    return _emit_or_check(
+        mode, header, files, dry_run=args.dry_run, check=args.check, out_root=out_root
+    )
 
 
 if __name__ == "__main__":

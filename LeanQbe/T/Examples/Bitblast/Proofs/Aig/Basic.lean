@@ -6,8 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.Base
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_mk_and
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ProofKit
 
 /-!
@@ -23,7 +22,6 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open Std.ExtHashMap
@@ -94,7 +92,7 @@ public theorem bv_mk_and_step {Γ : Env}
       wp Γ Q X (k (ret, ())) m') :
     wp Γ Q X (.call "bv_mk_and" (as := [i64, i32, i32]) (bs := [i32])
       (Arg.var (t := i64) h, Arg.var (t := i32) lhs, Arg.var (t := i32) rhs, ()) k) m := by
-  c0_call hMkAnd
+  refine wp_call_of_spec _ _ (hMkAnd _ _ _ _ ?_)
   exact ⟨hdr, g, aigWords, htSlots, R, hinv, hbd, hm,
     fun ret hdr' g' aw' ht' m' hfr hext hsz hinv' hoom1 hoom0 heval hm' =>
       hk ret hdr' g' aw' ht' m' hfr hext hsz hinv' hoom1 hoom0 heval hm'⟩

@@ -27,7 +27,7 @@ TEMPLATES: dict[tuple[str, str], str] = {
     ("x64", "kissat"): """\
 import LeanQbe.T.Examples.Kissat.Solver
 import LeanQbe.T.Driver
-import LeanQbe.T.Amd64.Targ
+import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintATTAlign
 
 set_option autoImplicit false
@@ -38,8 +38,7 @@ public def main (args : List String) : IO Unit := do
   let outPath : System.FilePath := match args with
     | p :: _ => p
     | [] => "/tmp/kissat_x64.s"
-  let hints := kissatFns.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-  let dirs ← match LeanQbe.T.compile x64Target.toIsa x64LegalTarget kissatFns hints with
+  let dirs ← match Driver.compileFns x64Isa x64LegalTarget kissatFns with
     | .ok d => pure d
     | .error e => throw (IO.userError e)
   let asm := Driver.emitAsm (fun c => toATTAligned c ++ "\\n") kissatFns dirs
@@ -48,7 +47,7 @@ public def main (args : List String) : IO Unit := do
     ("arm64", "kissat"): """\
 import LeanQbe.T.Examples.Kissat.Solver
 import LeanQbe.T.Driver
-import LeanQbe.T.Arm64.Targ
+import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
 
 open LeanQbe.T LeanQbe.T.Examples.Kissat LeanQbe.T.Arm64
@@ -57,8 +56,7 @@ public def main (args : List String) : IO Unit := do
   let outPath : System.FilePath := match args with
     | p :: _ => p
     | [] => "/tmp/kissat_arm64.s"
-  let hints := kissatFns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  let dirs ← match LeanQbe.T.compile armTarget.toIsa armLegalTarget kissatFns hints with
+  let dirs ← match Driver.compileFns armIsa armLegalTarget kissatFns with
     | .ok d => pure d
     | .error e => throw (IO.userError e)
   let pp := fun c => ".p2align 2\\n" ++ toAsmAligned c
@@ -67,7 +65,7 @@ public def main (args : List String) : IO Unit := do
     ("x64", "plain"): """\
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Driver
-import LeanQbe.T.Amd64.Targ
+import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintATTAlign
 
 set_option autoImplicit false
@@ -78,8 +76,7 @@ public def main (args : List String) : IO Unit := do
   let outPath : System.FilePath := match args with
     | p :: _ => p
     | [] => "/tmp/plain_x64.s"
-  let hints := plainFns.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-  let dirs ← match LeanQbe.T.compile x64Target.toIsa x64LegalTarget plainFns hints with
+  let dirs ← match Driver.compileFns x64Isa x64LegalTarget plainFns with
     | .ok d => pure d
     | .error e => throw (IO.userError e)
   let asm := Driver.emitAsm (fun c => toATTAligned c ++ "\\n") plainFns dirs
@@ -88,7 +85,7 @@ public def main (args : List String) : IO Unit := do
     ("arm64", "plain"): """\
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Driver
-import LeanQbe.T.Arm64.Targ
+import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
 
 open LeanQbe.T LeanQbe.T.Examples.Kissat.Plain LeanQbe.T.Arm64
@@ -97,8 +94,7 @@ public def main (args : List String) : IO Unit := do
   let outPath : System.FilePath := match args with
     | p :: _ => p
     | [] => "/tmp/plain_arm64.s"
-  let hints := plainFns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  let dirs ← match LeanQbe.T.compile armTarget.toIsa armLegalTarget plainFns hints with
+  let dirs ← match Driver.compileFns armIsa armLegalTarget plainFns with
     | .ok d => pure d
     | .error e => throw (IO.userError e)
   let pp := fun c => ".p2align 2\\n" ++ toAsmAligned c
@@ -109,7 +105,7 @@ import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.Driver
-import LeanQbe.T.Amd64.Targ
+import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintATTAlign
 
 set_option autoImplicit false
@@ -120,8 +116,7 @@ private def emitOne (tag : String) (m : LcModule) (out : System.FilePath) : IO U
   let t0 ← IO.monoMsNow
   let tfs ← IO.ofExcept (lowerModule m)
   let fns := Frontend.C0.tflatFnsToFns tfs
-  let hints := fns.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-  let dirs ← IO.ofExcept (LeanQbe.T.compile x64Target.toIsa x64LegalTarget fns hints)
+  let dirs ← IO.ofExcept (Driver.compileFns x64Isa x64LegalTarget fns)
   IO.FS.writeFile out (Driver.emitAsm (fun c => toATTAligned c ++ "\\n") fns dirs)
   IO.eprintln s!"emit_x64 ({tag}): {fns.length} functions in {(← IO.monoMsNow) - t0} ms"
 
@@ -137,7 +132,7 @@ import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.Driver
-import LeanQbe.T.Arm64.Targ
+import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
 
 set_option autoImplicit false
@@ -148,8 +143,7 @@ private def emitOne (tag : String) (m : LcModule) (out : System.FilePath) : IO U
   let t0 ← IO.monoMsNow
   let tfs ← IO.ofExcept (lowerModule m)
   let fns := Frontend.C0.tflatFnsToFns tfs
-  let hints := fns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  let dirs ← IO.ofExcept (LeanQbe.T.compile armTarget.toIsa armLegalTarget fns hints)
+  let dirs ← IO.ofExcept (Driver.compileFns armIsa armLegalTarget fns)
   let pp := fun c => ".p2align 2\\n" ++ toAsmAligned c
   IO.FS.writeFile out (Driver.emitAsm (fun c => pp c ++ "\\n") fns dirs)
   IO.eprintln s!"emit_arm64 ({tag}): {fns.length} functions in {(← IO.monoMsNow) - t0} ms"

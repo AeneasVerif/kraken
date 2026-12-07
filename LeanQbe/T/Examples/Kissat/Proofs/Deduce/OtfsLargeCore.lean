@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_large_on_the_fly_strengthen
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Helpers for `kissat_large_on_the_fly_strengthen` (`Proofs.Deduce.OtfsLargeCore`)
@@ -30,6 +31,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. BitVec, Header & `OtfsLargeOk` Frame Helpers -/
 

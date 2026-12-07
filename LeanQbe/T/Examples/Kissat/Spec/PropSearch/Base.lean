@@ -191,12 +191,12 @@ public theorem PropSearchHdrPres.switched {h h' : FullHdr} (hp : PropSearchHdrPr
 
 /-- Exact `FullHdr` update performed by `kissat_flush_trail`. -/
 @[expose] public noncomputable def flushTrailHdr (h : FullHdr)
-    (ta ba hl unass qsi qss qf ql te prop cl unfl wlen wu fuel ctype cref c0 c1 oom st inc :
+    (ta ba hl unass qsi qss qf ql te prop cl unfl wlen wu fuel ctype cref c0 c1 oom st cfl inc :
       BitVec 64) : FullHdr :=
   let h1 := Spec.Backtrack.backtrackHdrSet h ta ba hl unass qsi qss te prop cl
   let h2 := propSearchHdr h1 unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st
     qsi qss qf ql hl
-  h2.set_inconsistent inc
+  (h2.set_conflicts cfl).set_inconsistent inc
 
 /-- Exact header preservation across `kissat_flush_trail`. -/
 public structure FlushTrailHdrPres (h h' : FullHdr) : Prop where
@@ -204,7 +204,7 @@ public structure FlushTrailHdrPres (h h' : FullHdr) : Prop where
     h'.unassigned h'.q_search_idx h'.q_search_stamp h'.q_first h'.q_last
     h'.trail_end h'.propagated h'.cur_level
     h'.unflushed h'.wlen h'.wusable h'.fuel h'.confl_type h'.confl_ref h'.confl_lit0
-    h'.confl_lit1 h'.oom h'.search_ticks h'.inconsistent
+    h'.confl_lit1 h'.oom h'.search_ticks h'.conflicts h'.inconsistent
 
 public theorem FlushTrailHdrPres.cfg {h h' : FullHdr} (hp : FlushTrailHdrPres h h') :
     h.CfgEq h' := by

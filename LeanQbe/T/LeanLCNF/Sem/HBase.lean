@@ -124,6 +124,17 @@ abbrev HValEnv : Type := Nat → Option (LcTy × Word)
   | p :: ps, w :: ws => (ρ.set p.id p.ty w).bindAll ps ws
   | _, _ => ρ
 
+@[scoped grind =] theorem hValEnv_bindAll_nil (ρ : HValEnv) (ws : List Word) :
+    ρ.bindAll [] ws = ρ := rfl
+
+@[scoped grind =] theorem hValEnv_bindAll_cons_nil (ρ : HValEnv) (p : LcParam)
+    (ps : List LcParam) :
+    ρ.bindAll (p :: ps) [] = ρ := rfl
+
+@[scoped grind =] theorem hValEnv_bindAll_cons (ρ : HValEnv) (p : LcParam) (ps : List LcParam)
+    (w : Word) (ws : List Word) :
+    ρ.bindAll (p :: ps) (w :: ws) = (ρ.set p.id p.ty w).bindAll ps ws := rfl
+
 /-- Evaluate an `LcArg` at expected type `t` (matching `Lower1.argAt`). -/
 @[expose] def HValEnv.evalArgAt (ρ : HValEnv) (a : LcArg) (t : LcTy) : Option Word :=
   match a with
@@ -132,6 +143,17 @@ abbrev HValEnv : Type := Nat → Option (LcTy × Word)
     match ρ x with
     | some (_, w) => if w.1 = t.toTTy then some w else none
     | none => none
+
+@[scoped grind =] theorem hValEnv_evalArgAt_erased (ρ : HValEnv) (t : LcTy) :
+    ρ.evalArgAt .erased t = some ⟨t.toTTy, BitVec.ofNat t.width (if t.isScalar then 0 else 1)⟩ :=
+  rfl
+
+@[scoped grind =] theorem hValEnv_evalArgAt_var (ρ : HValEnv) (x : Nat) (t : LcTy) :
+    ρ.evalArgAt (.var x) t =
+      match ρ x with
+      | some (_, w) => if w.1 = t.toTTy then some w else none
+      | none => none :=
+  rfl
 
 /-- Evaluate an `LcArg` at its own type (matching `Lower1.argOwn`). -/
 @[expose] def HValEnv.evalArgOwn (ρ : HValEnv) : LcArg → Option Word
@@ -148,6 +170,10 @@ abbrev HValEnv : Type := Nat → Option (LcTy × Word)
 @[expose] def HValEnv.getBV64? (ρ : HValEnv) (x : Nat) : Option (BitVec 64) :=
   (ρ.evalArgOwn (.var x)).bind Word.toBV64?
 
+@[scoped grind =] theorem hValEnv_getBV64?_eq (ρ : HValEnv) (x : Nat) :
+    ρ.getBV64? x = (ρ x).bind (fun p => p.2.toBV64?) := by
+  cases h : ρ x <;> simp [HValEnv.getBV64?, HValEnv.evalArgOwn, h]
+
 /-- Look up `(ty, addr64)` for variable `x`. -/
 @[expose] def HValEnv.getTypedBV64? (ρ : HValEnv) (x : Nat) : Option (LcTy × BitVec 64) :=
   match ρ x with
@@ -161,6 +187,15 @@ abbrev HValEnv : Type := Nat → Option (LcTy × Word)
     match ρ.evalArgOwn a, ρ.evalArgsOwn as with
     | some w, some ws => some (w :: ws)
     | _, _ => none
+
+@[scoped grind =] theorem hValEnv_evalArgsOwn_nil (ρ : HValEnv) :
+    ρ.evalArgsOwn [] = some [] := rfl
+
+@[scoped grind =] theorem hValEnv_evalArgsOwn_cons (ρ : HValEnv) (a : LcArg) (as : List LcArg) :
+    ρ.evalArgsOwn (a :: as) =
+      match ρ.evalArgOwn a, ρ.evalArgsOwn as with
+      | some w, some ws => some (w :: ws)
+      | _, _ => none := rfl
 
 /-- Evaluate an argument list as 64-bit object words (`.tobject`). -/
 @[expose] def HValEnv.evalObjArgs (ρ : HValEnv) : List LcArg → Option (List (BitVec 64))
@@ -347,3 +382,36 @@ theorem HResetRelease_mono {addr : BitVec 64} {n : Nat} {K₁ K₂ : HPost}
       ⟨idx2, hidx2, ha2, HResetRelease_mono hK k _ hrec⟩) 1 _ hdec⟩
 
 end LeanQbe.T.LeanLCNF.Sem
+
+namespace LeanQbe.T.LeanLCNF
+
+/-- Static arena/worklist metadata preserved across calls (allowing ABI `extraArgs`,
+once-cell `globals`, and lazy `s_ba_empty` updates). -/
+@[expose] public def RtC0State.PreservesCallMeta (st st' : RtC0State) : Prop :=
+  st'.hdr.s_end = st.hdr.s_end ∧
+  st'.hdr.s_work = st.hdr.s_work ∧
+  st'.hdr.s_work_cap = st.hdr.s_work_cap ∧
+  st'.hdr.s_chunks = st.hdr.s_chunks ∧
+  st'.hdr.s_nchunks = st.hdr.s_nchunks ∧
+  st'.hdr.s_chunks_cap = st.hdr.s_chunks_cap
+
+public theorem RtC0State.PreservesMeta.toCallMeta {st st' : RtC0State}
+    (h : st'.PreservesMeta st) : st'.PreservesCallMeta st :=
+  h.2.2.2
+
+public theorem RtC0State.PreservesMetaExceptBaEmpty.toCallMeta {st st' : RtC0State}
+    (h : st'.PreservesMetaExceptBaEmpty st) : st'.PreservesCallMeta st :=
+  h.2.2
+
+public theorem RtC0State.PreservesCallMeta.refl (st : RtC0State) :
+    st.PreservesCallMeta st :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+public theorem RtC0State.PreservesCallMeta.trans {st₁ st₂ st₃ : RtC0State}
+    (h12 : st₂.PreservesCallMeta st₁) (h23 : st₃.PreservesCallMeta st₂) :
+    st₃.PreservesCallMeta st₁ :=
+  ⟨h12.1.trans h23.1, h12.2.1.trans h23.2.1, h12.2.2.1.trans h23.2.2.1,
+   h12.2.2.2.1.trans h23.2.2.2.1, h12.2.2.2.2.1.trans h23.2.2.2.2.1,
+   h12.2.2.2.2.2.trans h23.2.2.2.2.2⟩
+
+end LeanQbe.T.LeanLCNF

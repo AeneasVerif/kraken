@@ -10,7 +10,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
-import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -33,7 +32,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -145,7 +143,7 @@ private theorem sat_bn_externs {Γ : Env} (hRt : Γ.Sat Runtime.Spec.Rt.specs) :
   intro e he xs m Q X hs
   simp only [Runtime.Spec.BigNum.externSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl
-  · exact Runtime.Spec.Rt.has_lcnf_alloc_basic hRt xs m Q X hs
+  · exact Runtime.Spec.Rt.has_lcnf_alloc hRt xs m Q X hs
   · exact Runtime.Spec.Rt.has_lcnf_dec_ref_cold hRt xs m Q X hs
 
 private theorem sat_c_externs {Γ : Env} (hRt : Γ.Sat Runtime.Spec.Rt.specs) :

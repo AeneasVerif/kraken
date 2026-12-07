@@ -1,0 +1,6 @@
+(set-logic ALL)
+(declare-const x Int)
+(assert (< 0 x))
+(assert (not (< 0 (div x 1))))
+(check-sat)
+(get-proof)

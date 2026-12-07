@@ -239,7 +239,6 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           continue;
         }
         u32 cref = wstk[p + 1ULL];
-        c0_prefetch1(ar + (u64)cref);
         p = p + 2ULL;
         if (vals[w0] > (i8)0) {
           wstk[q] = w0;
@@ -247,6 +246,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           q = q + 2ULL;
           continue;
         }
+        c0_prefetch1(ar + (u64)cref);
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }
@@ -580,7 +580,6 @@ u64 kissat_search_propagate(FullHdr *h) {
           continue;
         }
         u32 cref = wstk[p + 1ULL];
-        c0_prefetch1(ar + (u64)cref);
         p = p + 2ULL;
         if (vals[w0] > (i8)0) {
           wstk[q] = w0;
@@ -588,6 +587,7 @@ u64 kissat_search_propagate(FullHdr *h) {
           q = q + 2ULL;
           continue;
         }
+        c0_prefetch1(ar + (u64)cref);
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }
@@ -811,7 +811,11 @@ u64 kissat_flush_trail(FullHdr *h) {
   if (h->oom != 0ULL) { return 0ULL; }
   if (h->propagated < h->trail_end) {
     u64 pr = kissat_search_propagate(h);
-    if (pr == 1ULL) { h->inconsistent = 1ULL; return 20ULL; }
+    if (pr == 1ULL) {
+      if (h->probing == 0ULL) { h->conflicts = h->conflicts + 1ULL; }
+      h->inconsistent = 1ULL;
+      return 20ULL;
+    }
     if (pr != 0ULL || h->oom != 0ULL) { return 0ULL; }
   }
   h->trail_end = 0ULL;
@@ -923,7 +927,6 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           continue;
         }
         u32 cref = wstk[p + 1ULL];
-        c0_prefetch1(ar + (u64)cref);
         p = p + 2ULL;
         if (vals[w0] > (i8)0) {
           wstk[q] = w0;
@@ -931,6 +934,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           q = q + 2ULL;
           continue;
         }
+        c0_prefetch1(ar + (u64)cref);
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }

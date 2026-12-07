@@ -8,18 +8,20 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_ba_len
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
-import LeanQbe.T.Logic.C0HeadStep
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proof for `lcnf_ffi_ba_len` (`Runtime.Proofs.Ffi.lcnf_ffi_ba_len`)
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
+open scoped LeanQbe.T.FC LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.FcRec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 
 /-- Canonical `Γ`-parametric WP soundness proof for `lcnf_ffi_ba_len`. -/
@@ -28,9 +30,12 @@ public theorem lcnf_ffi_ba_len_wp (Γ : Env) :
       Func.wp Γ lcnf_ffi_ba_len_body xs m Q X := by
   intro ⟨ba, ⟨⟩⟩ m Q X ⟨baObj, R, haddr, hcanon, hm, hQ⟩
   subst haddr
+  have htag := hcanon.2.2.2.2.2.1
+  have hsz := hcanon.2.2.2.2.2.2.1
   dsimp only [Func.wp, lcnf_ffi_ba_len_body]
-  try change LeanQbe.T.wp _ _ _ _ _
-  c0_hsteps
-  exact hQ
+  change LeanQbe.T.wp _ _ _ _ _
+  sym =>
+    fsteps
+    ftactic => rw [hsz]; exact hQ
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi

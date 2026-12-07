@@ -15,7 +15,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -23,6 +22,9 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # FrameCalc WP Proof for `bn_nat_pow` (`Runtime.Proofs.BigNum.bn_nat_pow`)
@@ -100,7 +102,7 @@ private theorem bn_nat_pow_mul_step {Γ : Env}
                         (Arg.var bufRes, Arg.var bufProd, Arg.var p.fst, ()) fun _ =>
                       Expr.jump J1 (Arg.var p.fst, ())))
             (Expr.jump J1 (Arg.var rnBV, ()))) mL := by
-  c0_step
+  c0_hstraight
   by_cases hodd : expBV.toNat % 2 = 1
   · have hne0 : (expBV &&& 1#64 != 0#64) = true := by
       simp only [bne_iff_ne, ne_eq]; intro h
@@ -118,7 +120,7 @@ private theorem bn_nat_pow_mul_step {Γ : Env}
       rw [hrn_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : limbLenNat resVal < 2 ^ 64)]
     have hbn_to : bnBV.toNat = limbLenNat baseVal := by
       rw [hbn_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : limbLenNat baseVal < 2 ^ 64)]
-    c0_let_simp
+    c0_hstraight
     have hadd_rb : rnBV + bnBV = BitVec.ofNat 64 (limbLenNat resVal + limbLenNat baseVal) := by
       apply BitVec.eq_of_toNat_eq
       rw [BitVec.toNat_add, hrn_to, hbn_to, BitVec.toNat_ofNat, Nat.mod_eq_of_lt
@@ -213,7 +215,7 @@ private theorem bn_nat_pow_sq_step {Γ : Env}
                       Expr.jump J2 (Arg.var p.fst, ())))
           (Expr.jump J2 (Arg.var bnBV, ()))) m1 := by
   by_cases hnext0 : nextExp = 0
-  · c0_let_simp
+  · c0_hstraight
     refine l2c_wp_jnz_false Γ (by rw [hnext0]; decide) ?_
     rw [wp_jump, hbn_eq]
     exact hJ2 baseVal sBaseL sTmpL sProd1 m1 hbase_pos (by simpa [hnext0] using heq1)
@@ -229,9 +231,9 @@ private theorem bn_nat_pow_sq_step {Γ : Env}
       have := limbLenNat_add_le_of_mul_lt hbase_pos hbase_pos hbb_lt; omega
     have hbn_to : bnBV.toNat = limbLenNat baseVal := by
       rw [hbn_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : limbLenNat baseVal < 2 ^ 64)]
-    c0_let_simp
+    c0_hstraight
     refine l2c_wp_jnz_true Γ (bv64_ult_ofNat_true (by decide) hnext_lt_64 hnext_pos) ?_
-    c0_let_simp
+    c0_hstraight
     have hbn_add : bnBV + bnBV = BitVec.ofNat 64 (limbLenNat baseVal + limbLenNat baseVal) := by
       apply BitVec.eq_of_toNat_eq
       rw [BitVec.toNat_add, hbn_to, BitVec.toNat_ofNat,
@@ -283,7 +285,7 @@ public theorem bn_nat_pow_wp (Γ : Env)
   rcases xs with ⟨rt, a, b, ⟨⟩⟩
   rcases hspec with ⟨st, scr, scrLimbs, objs, aVal, bVal, R, hwf, hna, hnb, hpow, hm, hpost⟩
   rcases hwf with ⟨h48, hrtb, hscr0, hscrm, hlen64, hscr64⟩
-  unfold Func.wp bn_nat_pow bn_nat_pow_body; dsimp only; c0_step
+  unfold Func.wp bn_nat_pow bn_nat_pow_body; dsimp only; c0_hstraight
   by_cases hb0 : bVal = 0
   · refine l2c_wp_jnz_true Γ (by simp [(bv64_eq_one_iff_natRep_zero hnb).mpr hb0]) ?_
     rw [wp_ret]
@@ -291,7 +293,7 @@ public theorem bn_nat_pow_wp (Γ : Env)
       ⟨h48, hrtb, hscr0, hscrm, hlen64, hscr64⟩ (by simp [hb0, Nat.pow_zero, natRep])
       (fun o ho _ => ho) (fun o ho _ => ho) hm
   · have hbne : b ≠ 1#64 := fun h => hb0 ((bv64_eq_one_iff_natRep_zero hnb).mp h)
-    refine l2c_wp_jnz_false Γ (by simp [hbne]) ?_; c0_step
+    refine l2c_wp_jnz_false Γ (by simp [hbne]) ?_; c0_hstraight
     by_cases ha0 : aVal = 0
     · refine l2c_wp_jnz_true Γ (by simp [(bv64_eq_one_iff_natRep_zero hna).mpr ha0]) ?_
       rw [wp_ret]
@@ -300,7 +302,7 @@ public theorem bn_nat_pow_wp (Γ : Env)
         (by simp [ha0, Nat.zero_pow (Nat.pos_of_ne_zero hb0), natRep])
         (fun o ho _ => ho) (fun o ho _ => ho) hm
     · have hane1 : a ≠ 1#64 := fun h => ha0 ((bv64_eq_one_iff_natRep_zero hna).mp h)
-      refine l2c_wp_jnz_false Γ (by simp [hane1]) ?_; c0_step
+      refine l2c_wp_jnz_false Γ (by simp [hane1]) ?_; c0_hstraight
       by_cases ha1 : aVal = 1
       · refine l2c_wp_jnz_true Γ (by simp [(bv64_eq_three_iff_natRep_one hna).mpr ha1]) ?_
         rw [wp_ret]
@@ -318,13 +320,14 @@ public theorem bn_nat_pow_wp (Γ : Env)
           have htn_pos : 1 ≤ tn := limbLenNat_pos_iff.mpr hpow_pos
           have hna_le_tn : na ≤ tn := limbLenNat_mono (Nat.le_self_pow (by omega) aVal)
           have hna_max : na ≤ mpzMaxLimbs := limbLenNat_le_max_of_natRep hna
-          rcases natRep_small_bits hnb hb63 with ⟨_, hbshift⟩
-          refine l2c_wp_jnz_false Γ (by simp [hane3]) ?_; c0_step; c0_step
+          rcases natRep_small_bits hnb hb63 with ⟨hb1, hbshift⟩
+          refine l2c_wp_jnz_false Γ (by simp [hane3]) ?_; c0_hstraight
+          refine l2c_wp_jnz_false Γ (by simp [hb1]) ?_; c0_hstraight
           apply bn_nat_len_call_wp Γ hLen hna (by
             unfold bigNumRtInv at hm; framecalc using hm)
-          rw [hbshift]; dsimp only; c0_step
+          rw [hbshift]; dsimp only; c0_hstraight
           refine l2c_wp_jnz_false Γ (bv64_ult_ofNat_false (by decide) (by omega) hna_max) ?_
-          c0_step
+          c0_hstraight
           unfold bigNumRtInv at hm
           have hm_cap : (cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
               (rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆ array64 scr scrLimbs ⋆
@@ -332,15 +335,15 @@ public theorem bn_nat_pow_wp (Γ : Env)
           rw [wp_load]
           refine ⟨BitVec.ofNat 64 scrLimbs.length,
             by simpa [Arg.val] using loadVal_cell64 hm_cap, ?_⟩
-          c0_step
+          c0_hstraight
           have hm_scr : (cell64 (rt + 33672#64) scr ⋆ (rtC0Inv rt st ⋆
               cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ array64 scr scrLimbs ⋆
               lcnfHeap objs ⋆ R)) m := by framecalc using hm
           rw [wp_load]
           refine ⟨scr, by simpa [Arg.val] using loadVal_cell64 hm_scr, ?_⟩
           refine wp_join_group (fun _ _ => False) (by rintro J _ _ hF; exact hF.elim) ?_
-          intro _ _; c0_step
-          refine l2c_wp_jnz_false Γ (by simp [hscr0]) ?_; c0_step
+          intro _ _; c0_hstraight
+          refine l2c_wp_jnz_false Γ (by simp [hscr0]) ?_; c0_hstraight
           refine l2c_wp_jnz_false Γ (bv64_ult_ofNat_false hlen64 (by decide)
             (Nat.le_trans (Nat.le_mul_of_pos_right 4 (Nat.succ_pos _)) hscr_cap)) ?_
           apply wp_udiv_of (by simp); dsimp only [Arg.val]
@@ -350,12 +353,12 @@ public theorem bn_nat_pow_wp (Γ : Env)
             rw [BitVec.toNat_udiv, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
               show (4 : BitVec 64).toNat = 4 by decide, Nat.mod_eq_of_lt hlen64,
               Nat.mod_eq_of_lt (by omega : scrLimbs.length / 4 < 2 ^ 64)]]
-          c0_step
+          c0_hstraight
           let sliceNat := scrLimbs.length / 4
           have hslice_ge : tn + 1 ≤ sliceNat := by dsimp [sliceNat]; omega
           have hslice_lt : sliceNat < 2 ^ 64 := by dsimp [sliceNat]; omega
           refine l2c_wp_jnz_false Γ (bv64_ult_ofNat_false hslice_lt (by omega)
-            (by omega : na ≤ sliceNat)) ?_; c0_step
+            (by omega : na ≤ sliceNat)) ?_; c0_hstraight
           let bufRes := scr; let bufBase := scr + 8#64 * BitVec.ofNat 64 sliceNat
           let bufTmp := scr + 16#64 * BitVec.ofNat 64 sliceNat
           let bufProd := scr + 24#64 * BitVec.ofNat 64 sliceNat
@@ -432,7 +435,7 @@ public theorem bn_nat_pow_wp (Γ : Env)
           · rintro J ⟨expBV, rnBV, bnBV, ⟨⟩⟩ mL ⟨resVal, baseVal, sResL, sBaseL, sTmpL, sProdL,
               hres_pos, hbase_pos, heq, hrn_eq, hbn_eq, hrn_le, hbn_le, hsResL, hsBaseL, hsTmpL,
               hsProdL, hresVal, hbaseVal, hmL⟩ hrec
-            dsimp only; c0_step
+            dsimp only; c0_hstraight; dsimp only
             by_cases hexp0 : expBV.toNat = 0
             · refine l2c_wp_jnz_false Γ (by rw [BitVec.ult]; simp [hexp0]) ?_
               have hres_final : resVal = aVal ^ bVal := by
@@ -479,7 +482,7 @@ public theorem bn_nat_pow_wp (Γ : Env)
               apply wp_join_group PowMid1
               · rintro _ ⟨rn1BV, ⟨⟩⟩ m1 ⟨resVal1, sRes1, sProd1, hres1_pos, heq1, hrn1_eq,
                   hrn1_le, hsRes1, hsProd1, hres1Val, hm1⟩
-                c0_step
+                c0_hstraight
                 have hnext_eq : expBV >>> 1 = BitVec.ofNat 64 (expBV.toNat / 2) := by
                   apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ushiftRight]
                   simp [Nat.shiftRight_eq_div_pow]

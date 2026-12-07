@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ExtractGatesHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ExtractGatesHelpers2
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
@@ -44,7 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Shared Heap Helpers (`work_stk2`, `red_refs`, `h->res_sz` + `extract_and`) -/
 
@@ -122,7 +122,7 @@ public theorem eg_ws2_set_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hmx := inv.bounds.max_vars_lt; unfold dimacsBound at hmx
   have hws2l : vs.work_stk2.length = 2 * h.max_vars.toNat :=
     inv.arr_lens .work_stk2 (by decide)
-  have hu_n : (usz.setWidth 64).toNat = usz.toNat := Dense.bv32_setWidth64_toNat usz
+  have hu_n : (usz.setWidth 64).toNat = usz.toNat := Common.bv32_setWidth64_toNat usz
   have hu_lt_raw : (usz.setWidth 64 * 4#64).toNat / 4 < vs.work_stk2.length := by
     rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
       hu_n, Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
@@ -390,7 +390,7 @@ public theorem eg_pass1_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
           have hval_idx : (lk.setWidth 64).toNat =
               (vs.arena[(p.toNat + 3 + kk.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(
                 by rw [h4_sym, ← hp3k_n]; exact hp3k_arr)).toNat := by
-            rw [hlk_sym, Dense.bv32_setWidth64_toNat]
+            rw [hlk_sym, Common.bv32_setWidth64_toNat]
           sym =>
             fsteps_nogrp
             · ftactic =>
@@ -431,10 +431,10 @@ public theorem eg_pass1_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
                       have hu_ws2 : usz.toNat < ws2.length := by omega
                       have hu_ws2_64 : (usz.setWidth 64).toNat < vsb.work_stk2.length := by
                         change (usz.setWidth 64).toNat < ws2.length
-                        rw [Dense.bv32_setWidth64_toNat]; exact hu_ws2
+                        rw [Common.bv32_setWidth64_toNat]; exact hu_ws2
                       have hlk_ws1 : (lk.setWidth 64).toNat < vsb.work_stk1.length := by
                         change (lk.setWidth 64).toNat < vs.work_stk1.length
-                        rw [Dense.bv32_setWidth64_toNat, hws1l]; omega
+                        rw [Common.bv32_setWidth64_toNat, hws1l]; omega
                       clear hmk_s
                       refine eg_ws2_set_wp hinvb hu_ws2_64 hmk_arr fun ws2' m_st hws2'_l
                           hset_eq hm2' => ?_

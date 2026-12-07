@@ -17,7 +17,8 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.FrameCalc
@@ -36,7 +37,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 open Std
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC
@@ -653,12 +653,12 @@ private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
     have hki := hp3i.1; have hin3 := hp3i.2.1; have hgsy3 := hp3i.2.2.1
     have hgcl3 := hp3i.2.2.2.1; have hgch3 := hp3i.2.2.2.2.1
     have htail3 := hp3i.2.2.2.2.2.2.1; have hn16 := hinv2.1
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hi_lt : iV3.toNat < nV.toNat := hc
       have hip1 := bv32_add1_toNat (by omega : iV3.toNat + 1 < 2 ^ 32)
       have hi_gcl3 : (BitVec.setWidth 64 iV3).toNat < gcl3.length := by rw [bv64_sw_toNat]; omega
       have hi_gch3 : (BitVec.setWidth 64 iV3).toNat < gch3.length := by rw [bv64_sw_toNat]; omega
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       refine wp_loop_group (fun remj ⟨lV, hV, jV, ⟨⟩⟩ mj =>
           iV3.toNat + 1 ≤ jV.toNat ∧ jV.toNat ≤ nV.toNat ∧ remj = nV.toNat - jV.toNat ∧
           mj = m3 ∧ (∀ dlt < jV.toNat - iV3.toNat,
@@ -675,26 +675,26 @@ private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
                 (arCtxMem cx s ⋆ array64 dPtr d ⋆ array (t := i32) s.gsy gsy_k ⋆
                   array64 s.gcl gcl_k ⋆ array64 s.gch gch_k ⋆ Rpad) mk')
               (fun _ ⟨kN, ⟨⟩⟩ mk' ⟨gsy_k, gcl_k, gch_k, hpn, hmk'⟩ => by
-                c0_hsteps; exact hrecp3 (nV.toNat - jV.toNat) (jV, kN, ⟨⟩) mk' (by omega)
+                ar_hsteps; exact hrecp3 (nV.toNat - jV.toNat) (jV, kN, ⟨⟩) mk' (by omega)
                   ⟨rfl, gsy_k, gcl_k, gch_k, hpn, hmk'⟩)
               (fun Jkn hJkn => by
                 refine wp_join0 (fun mk' => mk' = m3 ∧ (lV ≠ 0#64 ∨ hV ≠ 0#64))
                   (fun _ mk' ⟨hmk', _⟩ => by
-                    subst mk'; c0_hsteps_nogrp
+                    subst mk'; ar_hsteps_nogrp
                     refine wp_loop_group (fun remq ⟨qV, ⟨⟩⟩ mq => remq = 5 - qV.toNat ∧
                         ∃ gsy_q, Copy5Inv gsy3 gsy_q (5 * kV.toNat) (5 * iV3.toNat) qV.toNat ∧
                         (arCtxMem cx s ⋆ array64 dPtr d ⋆ array (t := i32) s.gsy gsy_q ⋆
                           array64 s.gcl gcl3 ⋆ array64 s.gch gch3 ⋆ Rpad) mq) ?_ ?_
                     · intro Jq remq ⟨qV, ⟨⟩⟩ mq hrecq ⟨_, gsy_q, hcpq, hmq⟩
                       have hq_le := hcpq.1; have hgl_q := hcpq.2.1
-                      c0_hsteps_nogrp
+                      ar_hsteps_nogrp
                       · have hq5 : qV.toNat < 5 := hc; clear hc
                         have hqp1 := bv32_add1_toNat (by omega : qV.toNat + 1 < 2 ^ 32)
                         have h5k := bv32_mul5_toNat (by omega : 5 * kV.toNat < 2 ^ 32)
                         have h5i3 := bv32_mul5_toNat (by omega : 5 * iV3.toNat < 2 ^ 32)
                         have h5kq : (BitVec.setWidth 64 (5 * kV + qV)).toNat < gsy_q.length :=
                           bv64_sw_mul5_add_lt (by omega) hq5 (by omega)
-                        c0_hsteps_nogrp
+                        ar_hsteps_nogrp
                         refine hrecq (5 - (qV + 1).toNat) (qV + 1, ⟨⟩) _ (by omega)
                           ⟨rfl, gsy_q.set (5 * kV.toNat + qV.toNat)
                             (gsy_q.getD (5 * iV3.toNat + qV.toNat) 0#32), ?_, ?_⟩
@@ -709,7 +709,7 @@ private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
                           framecalc
                       · have hq5 : qV.toNat = 5 := by simp only [BitVec.reduceToNat] at hc; omega
                         rw [hq5] at hcpq
-                        have hkp1 := bv32_add1_toNat (by omega : kV.toNat + 1 < 2 ^ 32); c0_hsteps
+                        have hkp1 := bv32_add1_toNat (by omega : kV.toNat + 1 < 2 ^ 32); ar_hsteps
                         refine hJkn (kV + 1, ⟨⟩) _
                           ⟨gsy_q, gcl3.set kV.toNat lV, gch3.set kV.toNat hV, ?_, ?_⟩
                         · rw [hkp1]; exact phase3_step_nonzero hp3i hinv2 hij hjn hcpq
@@ -717,17 +717,17 @@ private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
                         · rw [set_eq_of_eq (j := kV.toNat) (w := hV) bv64_sw_toNat rfl,
                             set_eq_of_eq (j := kV.toNat) (w := lV) bv64_sw_toNat rfl] at hm
                           framecalc
-                    · intro Jq hJq; c0_hsteps
+                    · intro Jq hJq; ar_hsteps
                       exact hJq 5 (0#32, ⟨⟩) m3 ⟨rfl, gsy3, copy5Inv_init gsy3 _ _, hm3⟩)
                   (fun Js hJs => by
-                    c0_hsteps
+                    ar_hsteps
                     · exact hJs m3 ⟨rfl, Or.inl hc⟩
                     · exact hJs m3 ⟨rfl, Or.inr hc⟩
                     · rw [‹lV = 0#64›, ‹hV = 0#64›, coeff128_zero] at hlhj
                       exact hJkn (kV, ⟨⟩) m3 ⟨gsy3, gcl3, gch3,
                         phase3_step_zero hp3i hinv2 hij hjn hsymj hlhj.symm, hm3⟩)))
           (fun Jex3 hJex3 => by
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             · have hjn' : jV.toNat < nV.toNat := hc; clear hc
               have hjp1 := bv32_add1_toNat (by omega : jV.toNat + 1 < 2 ^ 32)
               have hsi_0 : (gsy3.getD (5 * iV3.toNat) 0#32).toNat ≤ 4 := by
@@ -742,7 +742,7 @@ private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
                 have ht0 : gsy3.getD (5 * jV.toNat) 0#32 = gsy2.getD (5 * jV.toNat) 0#32 := by
                   simpa only [Nat.add_zero] using this
                 rw [ht0]; exact (hinv2.2.1 jV.toNat hjn').2.1
-              c0_hsteps_nogrp; dsimp only [Arg.val]; apply wp_call_of_spec
+              ar_hsteps_nogrp; dsimp only [Arg.val]; apply wp_call_of_spec
               refine ar_mcmp_gsy hMcmp (offA := 5 * jV.toNat) (offB := 5 * iV3.toNat)
                 (base := s.gsy) (gsy := gsy3)
                 (R := arCtxMem cx s ⋆ array64 dPtr d ⋆ array64 s.gcl gcl3 ⋆
@@ -757,7 +757,7 @@ private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
                 rw [BitVec.toNat_mul, bv64_sw_toNat, bv32_mul5_toNat (by omega),
                   BitVec.toNat_ofNat, show (4 : BitVec 64).toNat = 4 from rfl,
                   Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-              · c0_hsteps_nogrp
+              · ar_hsteps_nogrp
                 · have hr0 : r = 0#32 := hc
                   have hsym_j : symListAt gsy2 (5 * jV.toNat) = symListAt gsy2 (5 * iV3.toNat) := by
                     have h3 := hr hr0
@@ -769,7 +769,7 @@ private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
                   refine ⟨s, array64 dPtr d ⋆ array (t := i32) s.gsy gsy3 ⋆
                       array64 s.gcl gcl3 ⋆ array64 s.gch gch3 ⋆ Rpad,
                     hmasks, by dsimp only [Arg.val]; framecalc, fun l' h' hlh' => ?_⟩
-                  c0_hsteps
+                  ar_hsteps
                   refine hrecj (nV.toNat - (jV + 1).toNat) (l', h', jV + 1, ⟨⟩) m3
                     (by omega) ⟨by omega, by omega, rfl, rfl, fun dlt hdlt => ?_, ?_⟩
                   · rw [hjp1] at hdlt; have hdlt' : dlt < (jV.toNat - iV3.toNat) + 1 := by omega
@@ -788,7 +788,7 @@ private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
                       d_getD_eq_getElem gch3 0#64 (i := jV.toNat) (by omega)] using hlh'
                 · exact hJex3 m3 rfl
             · exact hJex3 m3 rfl)
-      · intro Jj hJj; c0_hsteps
+      · intro Jj hJj; ar_hsteps
         simp only [bv64_sw_toNat, ← d_getD_eq_getElem gcl3 0#64 (i := iV3.toNat) (by omega),
           ← d_getD_eq_getElem gch3 0#64 (i := iV3.toNat) (by omega)]
         refine hJj (nV.toNat - (iV3 + 1).toNat)
@@ -801,7 +801,7 @@ private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
             (htail3 iV3.toNat (Nat.le_refl _) hi_lt).2.2, Nat.add_zero]
     · have hin_eq : iV3.toNat = nV.toNat := by omega
       have hpe := hp3i.2.2.2.2.2.2.2
-      simp only [hin_eq, Nat.sub_self, polyEvalRange_zero, BitVec.add_zero] at hpe; c0_hsteps
+      simp only [hin_eq, Nat.sub_self, polyEvalRange_zero, BitVec.add_zero] at hpe; ar_hsteps
       have hm_pad : (arCtxMem cx s ⋆ array64 dPtr d ⋆ arrayPad i32 s.gsy gsy3 ⋆
           array64 s.gcl gcl3 ⋆ array64 s.gch gch3 ⋆ R) m3 := by
         have hm3' : (array (t := i32) s.gsy gsy3 ⋆
@@ -815,7 +815,7 @@ private theorem ar_dcanon_p3 (Γ : LeanQbe.T.Env)
       refine hQ kV gsy3 gcl3 gch3 m3 (by omega) hgsy3 (by omega) (by omega)
         hp3i.2.2.2.2.2.1.2.1 hp3i.2.2.2.2.2.1.2.2 (fun σ => ?_) hm_pad
       rw [hpe σ, heval2 σ]
-  · intro Jp3 hJp3; c0_hsteps
+  · intro Jp3 hJp3; ar_hsteps
     exact hJp3 nV.toNat (0#32, 0#32, ⟨⟩) m2 ⟨Nat.sub_zero _, gsy2, gcl2, gch2,
       ⟨Nat.zero_le _, Nat.zero_le _, hgsy2, rfl, rfl,
         ⟨Nat.zero_le _, fun _ hk => absurd hk (Nat.not_lt_zero _),
@@ -859,14 +859,14 @@ private theorem ar_dcanon_p2_j (Γ : LeanQbe.T.Env)
         (arCtxMem cx s ⋆ array64 dPtr d ⋆ array (t := i32) s.gsy gsy_j ⋆
           array64 s.gcl gcl_j ⋆ array64 s.gch gch_j ⋆ Rpad) mj')
       (fun _ mj' hmj' => by
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         refine wp_loop_group (fun remf ⟨kV, ⟨⟩⟩ mf => remf = 5 - kV.toNat ∧ ∃ gsy_f,
             Copy5Inv gsy_j gsy_f (5 * jV.toNat) 80 kV.toNat ∧
             (arCtxMem cx s ⋆ array64 dPtr d ⋆ array (t := i32) s.gsy gsy_f ⋆
               array64 s.gcl gcl_j ⋆ array64 s.gch gch_j ⋆ Rpad) mf) ?_ ?_
         · intro Jf remf ⟨kV, ⟨⟩⟩ mf hrecf ⟨_, gsy_f, hcpf, hmf⟩
           have hk_le := hcpf.1; have hgl_f := hcpf.2.1
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · have hk5f : kV.toNat < 5 := hc
             have hkp1 := bv32_add1_toNat (by omega : kV.toNat + 1 < 2 ^ 32)
             have h5jk : (BitVec.setWidth 64 (5 * jV + kV)).toNat < gsy_f.length :=
@@ -874,7 +874,7 @@ private theorem ar_dcanon_p2_j (Γ : LeanQbe.T.Env)
             have h80k :
                 (BitVec.ofNat 64 80).toNat + (BitVec.setWidth 64 kV).toNat < gsy_f.length := by
               rw [BitVec.toNat_ofNat, bv64_sw_toNat, Nat.mod_eq_of_lt (by decide)]; omega
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             refine hrecf (5 - (kV + 1).toNat) (kV + 1, ⟨⟩) _ (by omega)
               ⟨rfl, gsy_f.set (5 * jV.toNat + kV.toNat) (gsy_f.getD (80 + kV.toNat) 0#32), ?_, ?_⟩
             · rw [hkp1]
@@ -893,21 +893,21 @@ private theorem ar_dcanon_p2_j (Γ : LeanQbe.T.Env)
               rwa [set_eq_of_eq hi1 hv1] at hm1
           · have hk5f : kV.toNat = 5 := by simp only [BitVec.reduceToNat] at hc; omega
             rw [hk5f] at hcpf; have hip1 := bv32_add1_toNat (by omega : iV.toNat + 1 < 2 ^ 32)
-            c0_hsteps
+            ar_hsteps
             refine hrecp2 (nV.toNat - (iV + 1).toNat) (iV + 1, ⟨⟩) _ (by omega)
               ⟨Or.inl (by omega), rfl, _, _, _,
                 phase2_finish_j hp2i hjinv hi_n hcpf (by omega) (by omega), ?_⟩
             rw [set_eq_of_eq (j := jV.toNat) (w := th) bv64_sw_toNat rfl,
               set_eq_of_eq (j := jV.toNat) (w := tl) bv64_sw_toNat rfl] at hm
             framecalc
-        · intro Jf hJf; c0_hsteps
+        · intro Jf hJf; ar_hsteps
           exact hJf 5 (0#32, ⟨⟩) mj' ⟨rfl, gsy_j, copy5Inv_init gsy_j _ _, hmj'⟩)
       (fun Jex2 hJex2 => by
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · have hj0 : 0 < jV.toNat := hc; have hjm1 := bv32_sub1_toNat hj0
           have h5jm1 : (5 * (jV - 1)).toNat = 5 * (jV.toNat - 1) := by
             rw [bv32_mul5_toNat (by omega), hjm1]
-          c0_hsteps_nogrp; dsimp only [Arg.val]; apply wp_call_of_spec
+          ar_hsteps_nogrp; dsimp only [Arg.val]; apply wp_call_of_spec
           refine ar_mcmp_gsy hMcmp (offA := 5 * (jV.toNat - 1)) (offB := 80)
             (base := s.gsy) (gsy := gsy_j)
             (R := arCtxMem cx s ⋆ array64 dPtr d ⋆ array64 s.gcl gcl_j ⋆
@@ -919,7 +919,7 @@ private theorem ar_dcanon_p2_j (Γ : LeanQbe.T.Env)
             rw [BitVec.toNat_mul, bv64_sw_toNat, h5jm1, BitVec.toNat_ofNat,
               show (4 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega),
               Nat.mod_eq_of_lt (by omega)]; omega
-          · c0_hsteps_nogrp
+          · ar_hsteps_nogrp
             · clear hc
               refine wp_loop_group (fun remm ⟨kV, ⟨⟩⟩ mm =>
                   remm = 5 - kV.toNat ∧ ∃ gsy_m,
@@ -928,12 +928,12 @@ private theorem ar_dcanon_p2_j (Γ : LeanQbe.T.Env)
                       array64 s.gcl gcl_j ⋆ array64 s.gch gch_j ⋆ Rpad) mm) ?_ ?_
               · intro Jm remm ⟨kV, ⟨⟩⟩ mm hrecm ⟨_, gsy_m, hcpm, hmm⟩
                 have hk_le := hcpm.1; have hgl_m := hcpm.2.1
-                c0_hsteps_nogrp
+                ar_hsteps_nogrp
                 · have hk5m : kV.toNat < 5 := hc
                   have hkp1 := bv32_add1_toNat (by omega : kV.toNat + 1 < 2 ^ 32)
                   have h5jk : (BitVec.setWidth 64 (5 * jV + kV)).toNat < gsy_m.length :=
                     bv64_sw_mul5_add_lt (by omega) hk5m (by omega)
-                  c0_hsteps_nogrp
+                  ar_hsteps_nogrp
                   refine hrecm (5 - (kV + 1).toNat) (kV + 1, ⟨⟩) _ (by omega)
                     ⟨rfl, gsy_m.set (5 * jV.toNat + kV.toNat)
                       (gsy_m.getD (5 * (jV.toNat - 1) + kV.toNat) 0#32), ?_, ?_⟩
@@ -945,7 +945,7 @@ private theorem ar_dcanon_p2_j (Γ : LeanQbe.T.Env)
                         (getElem_eq_getD 0#32 (by rw [h5jm1]; omega) (by rw [h5jm1]))] at hm
                     framecalc
                 · have hk5m : kV.toNat = 5 := by simp only [BitVec.reduceToNat] at hc; omega
-                  rw [hk5m] at hcpm; c0_hsteps
+                  rw [hk5m] at hcpm; ar_hsteps
                   refine hrecj (jV - 1).toNat (kV, jV - 1, ⟨⟩) m (by omega)
                     ⟨rfl, gsy_m, gcl_j.set jV.toNat (gcl_j.getD (jV.toNat - 1) 0#64),
                       gch_j.set jV.toNat (gch_j.getD (jV.toNat - 1) 0#64), ?_, ?_⟩
@@ -959,11 +959,11 @@ private theorem ar_dcanon_p2_j (Γ : LeanQbe.T.Env)
                         (getElem_eq_getD 0#64 (by rw [bv64_sw_toNat, hjm1]; omega)
                           (by rw [bv64_sw_toNat, hjm1]))] at hm
                     framecalc
-              · intro Jm hJm; c0_hsteps
+              · intro Jm hJm; ar_hsteps
                 exact hJm 5 (0#32, ⟨⟩) mj ⟨rfl, gsy_j, copy5Inv_init gsy_j _ _, hmj⟩
             · exact hJex2 mj hmj
         · exact hJex2 mj hmj)
-  · intro Jj hJj; c0_hsteps
+  · intro Jj hJj; ar_hsteps
     exact hJj iV.toNat (kV, iV, ⟨⟩) mc ⟨rfl, gsy_c, gcl2, gch2,
       htl ▸ hth ▸ phase2_start_j hi_n hp2i (hk5 ▸ hcp), hmc⟩
 
@@ -989,14 +989,14 @@ private theorem ar_dcanon_p2 (Γ : LeanQbe.T.Env)
   · intro Jp2 rem2 ⟨iV, ⟨⟩⟩ m2 hrecp2 ⟨hi_b, _, gsy2, gcl2, gch2, hp2i, hm2⟩
     have hgsy2 := hp2i.1; have hgcl2 := hp2i.2.1; have hgch2 := hp2i.2.2.1
     have hn16 := hp2i.2.2.2.1.1
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hi_n : iV.toNat < nV.toNat := hc
       have h5i := bv32_mul5_toNat (by omega : 5 * iV.toNat < 2 ^ 32)
       have hi_gcl : iV.toNat < gcl2.length := by omega
       have hi_gch : iV.toNat < gch2.length := by omega
       have hi_gcl' : (BitVec.setWidth 64 iV).toNat < gcl2.length := by rw [bv64_sw_toNat]; omega
       have hi_gch' : (BitVec.setWidth 64 iV).toNat < gch2.length := by rw [bv64_sw_toNat]; omega
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let tl := gcl2[(BitVec.setWidth 64 iV).toNat]'hi_gcl'
       let th := gch2[(BitVec.setWidth 64 iV).toNat]'hi_gch'
       have htl_eq : tl = gcl2.getD iV.toNat 0#64 := getElem_eq_getD 0#64 hi_gcl' bv64_sw_toNat
@@ -1007,14 +1007,14 @@ private theorem ar_dcanon_p2 (Γ : LeanQbe.T.Env)
             array64 s.gcl gcl2 ⋆ array64 s.gch gch2 ⋆ Rpad) mc) ?_ ?_
       · intro Jc remc ⟨kV, ⟨⟩⟩ mc hrecc ⟨_, gsy_c, hcp, hmc⟩
         have hk_le := hcp.1; have hgl_c := hcp.2.1
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · have hk5 : kV.toNat < 5 := hc
           have hkp1 := bv32_add1_toNat (by omega : kV.toNat + 1 < 2 ^ 32)
           have hsrc : (5 * iV).toNat + kV.toNat < gsy_c.length := by rw [h5i]; omega
           have h80k :
               (BitVec.ofNat 64 80).toNat + (BitVec.setWidth 64 kV).toNat < gsy_c.length := by
             rw [BitVec.toNat_ofNat, bv64_sw_toNat, Nat.mod_eq_of_lt (by decide)]; omega
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           refine hrecc (5 - (kV + 1).toNat) (kV + 1, ⟨⟩) _ (by omega)
             ⟨rfl, gsy_c.set (80 + kV.toNat) (gsy_c.getD (5 * iV.toNat + kV.toNat) 0#32), ?_, ?_⟩
           · rw [hkp1]
@@ -1024,11 +1024,11 @@ private theorem ar_dcanon_p2 (Γ : LeanQbe.T.Env)
                 (getElem_eq_getD 0#32 (by rw [h5i]; omega) (by rw [h5i]))] at hm
             framecalc
         · have hk5 : kV.toNat = 5 := by simp only [BitVec.reduceToNat] at hc; omega
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           change wp Γ Q X (dcanonP2J cx s.gsy s.gcl s.gch nV iV kV tl th Jp2) mc
           exact ar_dcanon_p2_j Γ hMcmp hgsy_len hgcl_len hgch_len hgsy1 hgcl1 hgch1
             hp2i hi_n htl_eq hth_eq hcp hk5 hmc (fun r x m' h => hrecp2 r x m' (by omega))
-      · intro Jc hJc; c0_hsteps; exact hJc 5 (0#32, ⟨⟩) m2 ⟨rfl, gsy2, copy5Inv_init gsy2 _ _, hm2⟩
+      · intro Jc hJc; ar_hsteps; exact hJc 5 (0#32, ⟨⟩) m2 ⟨rfl, gsy2, copy5Inv_init gsy2 _ _, hm2⟩
     · have heval2 : ∀ σ : Nat → Bool, polyEval s.modW σ gsy2 gsyMOff gcl2 gch2 nV.toNat =
           denseEvalNOut s.modW σ s.g_vs d := fun σ => by
         rw [polyEval_eq_of_perm s.modW σ gsy2 gsy1 gcl2 gch2 gcl1 gch1 nV.toNat hn16
@@ -1036,7 +1036,7 @@ private theorem ar_dcanon_p2 (Γ : LeanQbe.T.Env)
       change wp Γ Q X (dcanonP3 cx s.gsy nV) m2
       exact ar_dcanon_p3 Γ hCadd hMcmp hRpad hmasks hgsy_len hgcl_len hgch_len hgsy2
         (hgcl2.trans hgcl1) (hgch2.trans hgch1) hp2i.2.2.2.1 heval2 hm2 hQ
-  · intro Jp2 hJp2; c0_hsteps
+  · intro Jp2 hJp2; ar_hsteps
     refine hJp2 (nV.toNat - 1) (1#32, ⟨⟩) m1 ⟨?_, rfl, gsy1, gcl1, gch1,
       ⟨hgsy1, rfl, rfl, hpinv.2.2.2.2.1, List.Perm.refl _⟩, hm1⟩
     by_cases hn0 : nV.toNat = 0
@@ -1062,7 +1062,7 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
   have hm0' : (arCtxMem cx s ⋆ (array64 dPtr d ⋆ array (t := i32) s.gsy gsy0 ⋆
       array64 s.gcl gcl0 ⋆ array64 s.gch gch0 ⋆ Rpad)) m := by framecalc using hm0
   have hvs_len : s.g_vs.length = 4 := (arCtxLengths_of_mem hm0').g_vs
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   refine wp_loop_group (fun rem ⟨nV, maskV, ⟨⟩⟩ m1 =>
       maskV.toNat ≤ 16 ∧ rem = 16 - maskV.toNat ∧
       ∃ gsy1 gcl1 gch1, Phase1MaskInv s d gsy0 gsy1 gcl0 gcl1 gch0 gch1 nV.toNat maskV.toNat ∧
@@ -1071,19 +1071,19 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
   · intro J1 rem ⟨nV, maskV, ⟨⟩⟩ m1 hrec1 ⟨hmask_le, _, gsy1, gcl1, gch1, hpinv, hm1⟩
     have hn_le := hpinv.1; have hgsy1 := hpinv.2.1
     have hgcl1 := hpinv.2.2.1; have hgch1 := hpinv.2.2.2.1
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hmask16 : maskV.toNat < 16 := hc; clear hc
       refine wp_join_group (fun ⟨n2V, ⟨⟩⟩ m2 => ∃ gsy2 gcl2 gch2,
           Phase1MaskInv s d gsy0 gsy2 gcl0 gcl2 gch0 gch2 n2V.toNat (maskV.toNat + 1) ∧
           (arCtxMem cx s ⋆ array64 dPtr d ⋆ array (t := i32) s.gsy gsy2 ⋆
             array64 s.gcl gcl2 ⋆ array64 s.gch gch2 ⋆ Rpad) m2)
         (fun _ ⟨n2V, ⟨⟩⟩ m2 ⟨gsy2, gcl2, gch2, hpinv2, hm2⟩ => by
-          c0_hsteps; have hmp1 := bv32_add1_toNat (by omega : maskV.toNat + 1 < 2 ^ 32)
+          ar_hsteps; have hmp1 := bv32_add1_toNat (by omega : maskV.toNat + 1 < 2 ^ 32)
           exact hrec1 (16 - (maskV + 1).toNat) (n2V, maskV + 1, ⟨⟩) m2 (by omega)
             ⟨by omega, rfl, gsy2, gcl2, gch2, by simpa [hmp1] using hpinv2, hm2⟩)
         (fun J2 hJ2 => by
           have hd_idx : maskV.toNat < d.length := by omega
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · clear hc; dsimp only [Arg.val]; apply wp_call_of_spec; apply hCfrom
             refine ⟨s, array64 dPtr d ⋆ array (t := i32) s.gsy gsy1 ⋆
                 array64 s.gcl gcl1 ⋆ array64 s.gch gch1 ⋆ Rpad,
@@ -1096,7 +1096,7 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
               (fun _ ⟨n2V, ⟨⟩⟩ m2 h => hJ2 (n2V, ⟨⟩) m2 h)
               (fun J2a hJ2a => by
                 refine wp_join0 (fun m' => m' = m1 ∧ (l ≠ 0#64 ∨ h ≠ 0#64)) (fun _ m' ⟨hm', _⟩ => by
-                    subst hm'; c0_hsteps_nogrp
+                    subst hm'; ar_hsteps_nogrp
                     refine wp_loop_group (fun rem ⟨lenV, jV, ⟨⟩⟩ mj =>
                         rem = 4 - jV.toNat ∧ ∃ gsy_j,
                           Phase1JInv s gsy0 gsy1 gsy_j nV.toNat maskV.toNat jV.toNat lenV.toNat ∧
@@ -1104,7 +1104,7 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                             array64 s.gcl gcl1 ⋆ array64 s.gch gch1 ⋆ Rpad) mj) ?_ ?_
                     · intro Jj rem ⟨lenV, jV, ⟨⟩⟩ mj hrecj ⟨_, gsy_j, hjinv, hmj⟩
                       have hlen_le := hjinv.2.1; have hgsy_j := hjinv.2.2.1
-                      c0_hsteps_nogrp
+                      ar_hsteps_nogrp
                       · have hj4 : jV.toNat < 4 := hc; clear hc
                         refine wp_join_group (fun ⟨lenN, ⟨⟩⟩ mj' => ∃ gsy_n,
                             Phase1JInv s gsy0 gsy1 gsy_n nV.toNat maskV.toNat
@@ -1112,18 +1112,18 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                             (arCtxMem cx s ⋆ array64 dPtr d ⋆ array (t := i32) s.gsy gsy_n ⋆
                               array64 s.gcl gcl1 ⋆ array64 s.gch gch1 ⋆ Rpad) mj')
                           (fun _ ⟨lenN, ⟨⟩⟩ mj' ⟨gsy_n, hninv, hmj'⟩ => by
-                            c0_hsteps
+                            ar_hsteps
                             have hjp1 := bv32_add1_toNat (by omega : jV.toNat + 1 < 2 ^ 32)
                             exact hrecj (4 - (jV + 1).toNat) (lenN, jV + 1, ⟨⟩) mj' (by omega)
                               ⟨rfl, gsy_n, by simpa [hjp1] using hninv, hmj'⟩)
                           (fun Jjn hJjn => by
-                            c0_hsteps_nogrp
+                            ar_hsteps_nogrp
                             · have hbit : maskV.toNat.testBit jV.toNat = true := by
                                 rw [← bv32_shr_and1_ne0 maskV.toNat jV.toNat hmask16 hj4]
                                 simpa [BitVec.ofNat_toNat] using hc
                               clear hc
                               have h5n := bv32_mul5_toNat (by omega : 5 * nV.toNat < 2 ^ 32)
-                              c0_hsteps_nogrp
+                              ar_hsteps_nogrp
                               refine wp_loop_group (fun remq ⟨qV, ⟨⟩⟩ mq =>
                                   mq = mj ∧ qV.toNat ≤ lenV.toNat ∧ remq = qV.toNat ∧
                                   (∀ r, qV.toNat + 1 ≤ r → r ≤ lenV.toNat →
@@ -1149,7 +1149,7 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                                               (gsy_j.getD (5 * nV.toNat + qV.toNat) 0#32).toNat <
                                                 (s.g_vs.getD jV.toNat 0#32).toNat))
                                           (fun _ mq' ⟨hmq', hq_lt_x⟩ => by
-                                            subst mq'; c0_hsteps_nogrp
+                                            subst mq'; ar_hsteps_nogrp
                                             refine wp_loop_group (fun remk ⟨kV, ⟨⟩⟩ mk =>
                                                 remk = kV.toNat - qV.toNat ∧ ∃ gsy_k,
                                                   Phase1KInv s gsy0 gsy1 gsy_j gsy_k
@@ -1162,7 +1162,7 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                                             · intro Jk remk ⟨kV, ⟨⟩⟩ mk hreck ⟨_, gsy_k, hkinv, hmk⟩
                                               have hqk := hkinv.1; have hkl := hkinv.2.1
                                               have hgsy_k := hkinv.2.2.1
-                                              c0_hsteps_nogrp
+                                              ar_hsteps_nogrp
                                               · have hkgt : qV.toNat < kV.toNat := hc
                                                 have hkp1 :=
                                                   bv32_add1_toNat (by omega : kV.toNat + 1 < 2 ^ 32)
@@ -1176,7 +1176,7 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                                                   rw [h5n]; omega
                                                 have hk_dst : (5 * nV).toNat + (kV + 1).toNat <
                                                     gsy_k.length := by rw [h5n, hkp1]; omega
-                                                c0_hsteps_nogrp
+                                                ar_hsteps_nogrp
                                                 refine hreck ((kV - 1).toNat - qV.toNat)
                                                   (kV - 1, ⟨⟩) _ (by omega)
                                                   ⟨rfl, gsy_k.set (5 * nV.toNat + kV.toNat + 1)
@@ -1201,7 +1201,7 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                                                     (by omega : lenV.toNat + 1 < 2 ^ 32)
                                                 have hdst : (5 * nV).toNat + (qV + 1).toNat <
                                                     gsy_k.length := by rw [h5n, hqp1]; omega
-                                                c0_hsteps
+                                                ar_hsteps
                                                 refine hJdup (lenV + 1, ⟨⟩) _
                                                   ⟨gsy_k.set (5 * nV.toNat + qV.toNat + 1)
                                                     (s.g_vs.getD jV.toNat 0#32), ?_, ?_⟩
@@ -1214,7 +1214,7 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                                                       (by rw [hqp1, h5n]; omega)
                                                       (getElem_eq_getD 0#32 (by omega) rfl)] at hm
                                                   framecalc
-                                            · intro Jk hJk; c0_hsteps
+                                            · intro Jk hJk; ar_hsteps
                                               exact hJk (lenV.toNat - qV.toNat) (lenV, ⟨⟩) mj
                                                 ⟨rfl, gsy_j, ⟨hq_le, Nat.le_refl _, hgsy_j,
                                                   hjinv.2.2.2.1, fun _ _ _ => rfl,
@@ -1223,7 +1223,7 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                                             by_cases hq0 : 0 < qV.toNat
                                             · have h5nr :=
                                                 bv32_mul5_r_toNat (by omega : 5 * nV.toNat < 2 ^ 32)
-                                              c0_hsteps_nogrp
+                                              ar_hsteps_nogrp
                                               · have hmemq :
                                                   gsy_j.getD (5 * nV.toNat + qV.toNat) 0#32 =
                                                     s.g_vs.getD jV.toNat 0#32 := by
@@ -1245,13 +1245,13 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                                                 · omega
                                                 · exact Nat.lt_of_le_of_ne hle
                                                     (fun h => hne (BitVec.eq_of_toNat_eq h))
-                                            · c0_hsteps_nogrp <;>
+                                            · ar_hsteps_nogrp <;>
                                                 exact hJndup mj ⟨rfl, Or.inl (by omega)⟩)))
                                   (fun Jwhile hJwhile => by
                                     by_cases hq0 : 0 < qV.toNat
                                     · have h5nr :=
                                         bv32_mul5_r_toNat (by omega : 5 * nV.toNat < 2 ^ 32)
-                                      c0_hsteps_nogrp
+                                      ar_hsteps_nogrp
                                       · have hqm1 := bv32_sub1_toNat hq0
                                         have hgt : (s.g_vs.getD jV.toNat 0#32).toNat <
                                             (gsy_j.getD (5 * nV.toNat + qV.toNat) 0#32).toNat := by
@@ -1274,8 +1274,8 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                                             by simpa [BitVec.lt_def, h5nr, Nat.add_comm] using hc
                                           omega
                                         exact hJwhile mj ⟨rfl, Or.inr hnotlt⟩
-                                    · c0_hsteps_nogrp <;> exact hJwhile mj ⟨rfl, Or.inl (by omega)⟩)
-                              · intro Jq hJq; c0_hsteps
+                                    · ar_hsteps_nogrp <;> exact hJwhile mj ⟨rfl, Or.inl (by omega)⟩)
+                              · intro Jq hJq; ar_hsteps
                                 exact hJq lenV.toNat (lenV, ⟨⟩) mj
                                   ⟨rfl, Nat.le_refl _, rfl, fun r hr1 hr2 => by omega⟩
                             · have hnbit : maskV.toNat.testBit jV.toNat = false := by
@@ -1287,7 +1287,7 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                                   rw [BitVec.ofNat_toNat, BitVec.ofNat_toNat] at hne
                                   simp only [Nat.mod_eq_of_lt (by omega : jV.toNat < 32)] at hc
                                   exact hne hc
-                              c0_hsteps
+                              ar_hsteps
                               exact hJjn (lenV, ⟨⟩) mj
                                 ⟨gsy_j, phase1JInv_skip hjinv hj4 hnbit, hmj⟩)
                       · have hjeq : jV.toNat = 4 := by
@@ -1301,7 +1301,7 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                         have h5n0_mod : (BitVec.ofNat 64 0 * 4).toNat % 4 = 0 := rfl
                         have hgcl_lt : nV.toNat < gcl1.length := by omega
                         have hgch_lt : nV.toNat < gch1.length := by omega
-                        c0_hsteps_nogrp
+                        ar_hsteps_nogrp
                         have hnp1 := bv32_add1_toNat (by omega : nV.toNat + 1 < 2 ^ 32)
                         refine hJ2a (nV + 1, ⟨⟩) _
                           ⟨gsy_j.set (5 * nV.toNat) lenV, gcl1.set nV.toNat l, gch1.set nV.toNat h,
@@ -1317,13 +1317,13 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                               Nat.zero_div, Nat.add_zero]
                           rw [bv64_sw_toNat, h5n'] at hm
                           framecalc
-                    · intro Jj hJj; c0_hsteps
+                    · intro Jj hJj; ar_hsteps
                       exact hJj 4 (0#32, 0#32, ⟨⟩) m' ⟨rfl, gsy1, ⟨by decide, by decide, hgsy1,
                         fun _ _ => rfl, fun z => by
                           simp only [BitVec.toNat_ofNat, Nat.zero_mod, Nat.not_lt_zero,
                             false_and, exists_false], List.Pairwise.nil⟩, hm1⟩)
                   (fun Js1 hJs1 => by
-                    c0_hsteps
+                    ar_hsteps
                     · exact hJs1 m1 ⟨rfl, Or.inl hc⟩
                     · exact hJs1 m1 ⟨rfl, Or.inr hc⟩
                     · rw [‹l = 0#64›, ‹h = 0#64›, coeff128_zero] at hlh
@@ -1332,13 +1332,13 @@ public theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
                       rw [d_getD_eq_getElem d 0#64 hd_idx, ← hlh]))
           · have hdz : d.getD maskV.toNat 0#64 = 0#64 := by
               rw [d_getD_eq_getElem d 0#64 hd_idx]; exact hc
-            c0_hsteps
+            ar_hsteps
             refine hJ2 (nV, ⟨⟩) m1 ⟨gsy1, gcl1, gch1, phase1MaskInv_step_zero hpinv ?_, hm1⟩
             rw [hdz]; rfl)
     · have hmeq : maskV.toNat = 16 := by simp only [BitVec.reduceToNat] at hc; omega
-      rw [hmeq] at hpinv; c0_hsteps_nogrp; change wp Γ Q X (dcanonP23 cx s.gsy nV) m1
+      rw [hmeq] at hpinv; ar_hsteps_nogrp; change wp Γ Q X (dcanonP23 cx s.gsy nV) m1
       exact ar_dcanon_p2 Γ hCadd hMcmp rfl hmasks hgsy_len hgcl_len hgch_len hpinv hm1 hQ
-  · intro J1 hJ1; c0_hsteps
+  · intro J1 hJ1; ar_hsteps
     refine hJ1 16 (0#32, 0#32, ⟨⟩) m ⟨by decide, rfl, gsy0, gcl0, gch0,
       ⟨by decide, rfl, rfl, rfl,
         ⟨by decide, fun _ hk => absurd hk (Nat.not_lt_zero _),

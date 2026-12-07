@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ElimVarHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Second-Half Callee Bridges & Resolvent Helpers for `kissat_eliminate_variable`
@@ -36,6 +37,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Forward
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Additional Carve Tags & Separation-Logic Reassociation Helpers -/
 
@@ -1041,55 +1043,6 @@ public theorem elimVar_call_find_gates_dir {Γ : Env} {F : ElimExtraFrame} {F0 :
     elimVar_def_m8_post_inv hs hscr0 hext htmk' hm'
   exact hK h' _ m' hsU hrefsU halU hcvU hscU
     (by rw [hscrU]; exact hhi')
-    (fun i hi => by rw [hscrU]; exact hp' i hi)
-    (fun j hj => by rw [hscrU]; exact hn' j hj)
-
-public theorem elimVar_call_find_gates_fallback {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {hp : BitVec 64} {v np nn : BitVec 32}
-    {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost} {k : Tup Val [] → Expr Val Cont [i64]}
-    (hFGF : Γ.Has "kissat_find_gates_fallback" (findGatesFallbackSpecWith F))
-    (hs : ElimVarInv F F0 F_cur hp h0 vs0 R h vs m)
-    (hcap : m7MinCap ≤ h.scratch_cap.toNat)
-    (hv : v.toNat < h.cur_vars.toNat) (hnp : np.toNat ≤ m7NegOff) (hnn : nn.toNat ≤ m7NegOff)
-    (hpos : ∀ i < np.toNat,
-      BveEntryOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena (2 * v.toNat)
-        (vs.scratch_buf[i]?.getD 0#32))
-    (hneg : ∀ j < nn.toNat,
-      BveEntryOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena (2 * v.toNat + 1)
-        (vs.scratch_buf[m7NegOff + j]?.getD 0#32))
-    (hK : ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      ElimVarInv F F0 F_cur hp h0 vs0 R h' vs' m' →
-      vs'.arena = vs.arena → h'.arena_len = h.arena_len →
-      h'.cur_vars = h.cur_vars → h'.scratch_cap = h.scratch_cap →
-      (1059 < h.scratch_cap.toNat → vs'.scratch_buf[1059]? = vs.scratch_buf[1059]?) →
-      (∀ i < np.toNat, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
-      (∀ j < nn.toNat, vs'.scratch_buf[m7NegOff + j]? = vs.scratch_buf[m7NegOff + j]?) →
-      wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call (as := [i64, i32, i32, i32]) "kissat_find_gates_fallback"
-      (Arg.var hp, Arg.var v, Arg.var np, Arg.var nn, ()) k) m := by
-  refine wp_call_of_spec _ _ (hFGF (hp, v, np, nn, ()) m _ _ ?_)
-  dsimp only [findGatesFallbackSpecWith, vals, Arg.val]
-  have hm_c := hs.mem
-  rw [ArrSet.carve (h := h) (vs := vs) defGatesArrs ev_def_sub elimVarArrs_nodup (by decide)]
-    at hm_c
-  have hal_le : h.arena_len.toNat ≤ vs.arena.length := by
-    have : vs.arena.length = h.arena_cap.toNat := hs.lens .arena (by decide)
-    rw [this]; exact hs.bounds.arena_len_le
-  have hlm_clr : LitMarkClear vs.lit_mark := fun l hl => by
-    have hll : vs.lit_mark.length = 2 * h.max_vars.toNat := hs.lens .lit_mark (by decide)
-    exact hs.lm l (by omega)
-  refine ⟨h, F_cur, vs, ArrSet h (elimVarArrs.filter (· ∉ defGatesArrs)) vs ⋆ R,
-    ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.cap.scratch_cap_lt, hs.bounds.cur_vars_le,
-     hs.bounds.arena_len_le, hs.bounds.trail_end_le, hs.frame.cur_level_zero, hs.dense⟩,
-    defArrLensOk_of_arrLensOk (fun _ ha => ha) (fun a ha => hs.lens a (ev_def_sub ha)),
-    defValsOk_of_coreWitness hs.wit hs.frame.cur_level_zero, hlm_clr, hs.tmk, hcap, hv, hnp, hnn,
-    fun i hi => defEntryOk_of_bveEntryOk hal_le hs.wit.arena (hpos i hi),
-    fun j hj => defEntryOk_of_bveEntryOk hal_le hs.wit.arena (hneg j hj),
-    ev_sep_carve_sub.mp hm_c, fun h' vs' m' hext htmk' hp' hn' h1059 hm' => ?_⟩
-  obtain ⟨hsU, harU, halU, hcvU, hscU, hscrU⟩ := elimVar_def_post_inv hs hext htmk' hm'
-  exact hK h' _ m' hsU harU halU hcvU hscU
-    (fun hcap1 => by rw [hscrU]; exact h1059 hcap1)
     (fun i hi => by rw [hscrU]; exact hp' i hi)
     (fun j hj => by rw [hscrU]; exact hn' j hj)
 
