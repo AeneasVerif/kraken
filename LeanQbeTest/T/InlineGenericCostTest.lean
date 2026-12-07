@@ -5,6 +5,7 @@ import LeanQbe.T.InlineLemmas
 import LeanQbe.T.InlinePlan
 import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.MainInline
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Inline
 meta import LeanQbe.T.InlinePlan
 
@@ -246,6 +247,71 @@ private def nonLeafMod : Module where
 #guard hasCall "mid_nonleaf"
     ((nonLeafMod.inlinePolicy InlinePolicy.generic).fns.getD 1 dummyFn) == true
 
+/-! ## 5b. Multi-site `tinyFillLoop` (`k ≤ maxCallerLoopDup`) & cold `tinyLeaf` switch caps -/
+
+private def tinyFillCallee : Fn := mkLoopLeaf "tiny_fill" 8
+
+private def callChain (callee : Sym) : (n : Nat) → {V : Ty → Type} → {L : List Ty → Type} →
+    Arg V i64 → Expr V L [i64]
+  | 0, _, _, a => .ret (a, ())
+  | n + 1, _, _, a =>
+      .call callee (as := [i64]) (bs := [i64]) (a, ()) fun (r, ()) =>
+      callChain callee n (.var r)
+
+private def fewFillCaller : Fn :=
+  ⟨"few_fill_caller", [i64], [i64], fun _ _ (x, ()) => callChain "tiny_fill" 2 (.var x)⟩
+
+private def manyFillCaller : Fn :=
+  ⟨"many_fill_caller", [i64], [i64], fun _ _ (x, ()) => callChain "tiny_fill" 6 (.var x)⟩
+
+private def tinyFillCapMod : Module where
+  fns := [tinyFillCallee, fewFillCaller, manyFillCaller]
+
+#guard tinyFillCallee.effSize ≤ 20 && tinyFillCallee.numLoops == 1
+#guard hasCall "tiny_fill"
+    ((tinyFillCapMod.inlinePolicy InlinePolicy.generic).fns.getD 1 dummyFn) == false
+#guard hasCall "tiny_fill"
+    ((tinyFillCapMod.inlinePolicy InlinePolicy.generic).fns.getD 2 dummyFn) == true
+
+private def medTinyLeaf : Fn :=
+  ⟨"med_tiny_leaf", [i64, i64, i64, i64, i64, i64], [i64],
+    fun _ _ (a0, a1, a2, a3, a4, a5, ()) =>
+      .let_ (op2 (.add i64) (.var a0) (.var a1)) fun (s0, ()) =>
+      .let_ (op2 (.add i64) (.var s0) (.var a2)) fun (s1, ()) =>
+      .let_ (op2 (.add i64) (.var s1) (.var a3)) fun (s2, ()) =>
+      .let_ (op2 (.add i64) (.var s2) (.var a4)) fun (s3, ()) =>
+      .let_ (op2 (.add i64) (.var s3) (.var a5)) fun (s4, ()) =>
+      addChain 26 (.var s4)⟩
+
+private def callChain6 (callee : Sym) : (n : Nat) → {V : Ty → Type} → {L : List Ty → Type} →
+    Arg V i64 → Expr V L [i64]
+  | 0, _, _, a => .ret (a, ())
+  | n + 1, _, _, a =>
+      .call callee (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+        (a, a, a, a, a, a, ()) fun (r, ()) =>
+      callChain6 callee n (.var r)
+
+private def coldSwitchCaller : Fn :=
+  ⟨"cold_switch_caller", [i64], [i64], fun _ _ (x, ()) => callChain6 "med_tiny_leaf" 13 (.var x)⟩
+
+private def hotLoopLeafCaller : Fn :=
+  ⟨"hot_loop_leaf_caller", [i64], [i64], fun _ _ (x, ()) =>
+    .group (sig := [[i64]])
+      (fun (lp, ()) => .cons (fun (i, ()) =>
+        .call "med_tiny_leaf" (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+          (.var i, .var i, .var i, .var i, .var i, .var i, ()) fun (r, ()) =>
+        .jnz (.imm false) (.jump lp (.var r, ())) (.ret (.var r, ()))) .nil)
+      (fun (lp, ()) => .jump lp (.var x, ()))⟩
+
+private def coldLeafCapMod : Module where
+  fns := [medTinyLeaf, coldSwitchCaller, hotLoopLeafCaller]
+
+#guard medTinyLeaf.effSize ≥ 30 && medTinyLeaf.effSize ≤ 40 && medTinyLeaf.estPeakLive == 6
+#guard hasCall "med_tiny_leaf"
+    ((coldLeafCapMod.inlinePolicy InlinePolicy.generic).fns.getD 1 dummyFn) == true
+#guard hasCall "med_tiny_leaf"
+    ((coldLeafCapMod.inlinePolicy InlinePolicy.generic).fns.getD 2 dummyFn) == false
+
 /-! ## 6. `optInlineGeneric` == `inlinePlan (genericInlPlan M)` & Soundness (`<= std3`) -/
 
 private def reifyModNamesAndSizes (M : Module) : List (Sym × Nat) :=
@@ -283,12 +349,12 @@ theorem generic_plan_ok {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     ModuleOk Γ (M.inlinePlan (genericInlPlan M)) :=
   Module.inlinePlan_ok (genericInlPlan M) hM
 
-#print axioms generic_inlines_ok
-#print axioms generic_opt_ok
-#print axioms generic_opt_wf
-#print axioms generic_opt_acyc
-#print axioms generic_opt_supp
-#print axioms generic_plan_ok
+#assert_std3 generic_inlines_ok
+#assert_std3 generic_opt_ok
+#assert_std3 generic_opt_wf
+#assert_std3 generic_opt_acyc
+#assert_std3 generic_opt_supp
+#assert_std3 generic_plan_ok
 
 end
 

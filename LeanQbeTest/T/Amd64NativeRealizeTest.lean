@@ -1,14 +1,16 @@
 module
 
 import LeanQbe.T.Amd64.Native.Realize
+import LeanQbe.T.Amd64.Native.RealizeElab
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbeTest.T.MainLinkFixtures
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.Amd64.Native.RealizeElab
 meta import LeanQbe.T.Amd64.AsmV2.NativeBridge
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.MainLinkFixtures
@@ -259,6 +261,44 @@ def buildOk : Bool :=
 
 #guard buildOk
 
+/-! ## 6b. `qbe_realize` Regression: `(staged := true)`, `(cert := ...)`, `(imageShards := 2)` -/
+
+qbe_realize twoUnit exports ["bump", "doubleBump"] (name := twoStaged) (staged := true)
+
+qbe_realize twoUnit exports ["bump", "doubleBump"]
+  (name := twoReuseSharded) (cert := twoCert) (imageShards := 2)
+
+theorem twoStaged_consistent (d : UInt64) :
+    ¬ QbeCallSpec twoUnit "bump" (cellAbi d) (cellDom d) (fun _ _ => False) :=
+  twoStagedReal.consistent (P := bumpProc d) List.mem_cons_self (cellDom_empty d)
+
+theorem twoReuseSharded_consistent (x : UInt64) :
+    ¬ QbeCallSpec twoUnit "doubleBump" (cellAbi x) (cellDom x) (fun _ _ => False) :=
+  twoReuseShardedReal.consistent (P := doubleBumpProc x)
+    (List.mem_cons_of_mem _ List.mem_cons_self) (cellDom_empty x)
+
+#guard twoStagedImg.text == twoReuseShardedImg.text
+
+section RealizeMetaChecks
+meta section
+open Lean Meta
+#eval show MetaM Unit from do
+  let env ← getEnv
+  for nm in [``twoReuseShardedImg ++ `shards ++ `ds0,
+             ``twoReuseShardedImg ++ `shards ++ `ds1,
+             ``twoReuseShardedImg ++ `shards ++ `code_eq_flatten,
+             ``twoReuseShardedImg ++ `shards ++ `abiClean_prog,
+             ``twoReuseShardedImg ++ `shards ++ `noBareRel_prog] do
+    if !env.contains nm then
+      throwError "expected sharded qbe_realize declaration '{nm}'"
+  let autoDef := Lean.mkPrivateName env (``twoStagedCert ++ `aux ++ `autoFlat ++ `flat ++ `f0)
+  if !env.contains autoDef then
+    throwError "expected auto-materialized private TFlatFn '{autoDef}'"
+  if !Lean.isNoncomputable env autoDef then
+    throwError "expected auto-materialized TFlatFn '{autoDef}' to be noncomputable"
+end
+end RealizeMetaChecks
+
 /-! ## 7. `<= std3` Audits -/
 
 -- Arch-free certificate bridge.
@@ -306,5 +346,13 @@ def buildOk : Bool :=
 #assert_std3 doubleBump_consistent
 #assert_std3 doubleBump_exists_run
 #assert_std3 doubleBump_end_to_end_scc
+#assert_std3 twoStagedReal
+#assert_std3 twoStaged_abiClean
+#assert_std3 twoStaged_noBareRelLabel
+#assert_std3 twoStaged_consistent
+#assert_std3 twoReuseShardedReal
+#assert_std3 twoReuseSharded_abiClean
+#assert_std3 twoReuseSharded_noBareRelLabel
+#assert_std3 twoReuseSharded_consistent
 
 end LeanQbeTest.T.Amd64NativeRealizeTest

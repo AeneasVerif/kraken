@@ -125,6 +125,14 @@ structure LabelClean (I : Isa) : Prop where
     I.gpr.testMemZextIdx? = some fn →
     fn w neg rb ri sc disp pb pd = some (c, cl) → NoLab I c :=
     by intros; contradiction
+  testOpScr : ∀ fn scr w neg pa pb pd c cl scrOut,
+    I.gpr.testOpScr? = some fn →
+    fn scr w neg pa pb pd = some (c, cl, scrOut) → NoLab I c :=
+    by intros; contradiction
+  testMemScr : ∀ fn scr w neg a pb pd c cl scrOut,
+    I.gpr.testMemScr? = some fn →
+    fn scr w neg a pb pd = some (c, cl, scrOut) → NoLab I c :=
+    by intros; contradiction
   storeAddrScr : ∀ fn scr sa t pa a c cl scrOut saOut,
     I.gpr.storeAddrScr? = some fn → fn scr sa t pa a = some (c, cl, scrOut, saOut) →
     NoLab I c :=
@@ -152,6 +160,12 @@ structure LabelClean (I : Isa) : Prop where
   leaArithZextScr : ∀ fn sa base? idx sh disp rd c cl saOut,
     I.gpr.leaArithZextScr? = some fn → fn sa base? idx sh disp rd = some (c, cl, saOut) →
     NoLab I c :=
+    by intros; contradiction
+  cmpZeroMemJcc : ∀ fn co w a l c cl,
+    I.gpr.cmpZeroMemJcc? = some fn → fn co w a l = some (c, cl) → NoLab I c :=
+    by intros; contradiction
+  cmpZeroMemZextIdxJcc : ∀ fn co w rb ri sc disp l c cl,
+    I.gpr.cmpZeroMemZextIdxJcc? = some fn → fn co w rb ri sc disp l = some (c, cl) → NoLab I c :=
     by intros; contradiction
   (load : ∀ t r a c cl, I.gpr.load t r a = some (c, cl) → NoLab I c)
   (store : ∀ t pa a c cl, I.gpr.store t pa a = some (c, cl) → NoLab I c)

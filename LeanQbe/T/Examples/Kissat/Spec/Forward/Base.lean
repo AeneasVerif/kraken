@@ -115,7 +115,7 @@ structure FlushLargeOk (h : FullHdr) (wvec wstk wsort : List (BitVec 32)) : Prop
   wstk_len : wstk.length = h.wcap.toNat
   wsort_len : wsort.length = 2 * h.max_vars.toNat
 
-/-- Small-footprint `7`-array bounds for `kissat_forward_dense_roundtrip` (`sparse` and `dense`). -/
+/-- Small-footprint `7`-array bounds for dense-mode roundtrip transitions (`sparse` and `dense`). -/
 structure DenseRoundtripOk (h : FullHdr) (vals : List (BitVec 8)) (lvl : List (BitVec 32))
     (lm : List (BitVec 8)) (wvec wstk wsort scr : List (BitVec 32)) : Prop where
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound

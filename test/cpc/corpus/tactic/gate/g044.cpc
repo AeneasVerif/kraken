@@ -1,0 +1,5 @@
+(define @t1 () (< 0 0))
+(assume @p1 @t1)
+(assume @p2 (not false))
+(step @p3 (= @t1 false) :rule evaluate :args (@t1))
+(step @p4 false :rule eq_resolve :premises (@p1 @p3))

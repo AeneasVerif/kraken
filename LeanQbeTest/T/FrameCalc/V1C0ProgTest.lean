@@ -2,6 +2,7 @@ module
 
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Examples.Bitblast.Src.OpsCore
@@ -10,8 +11,6 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
-meta import LeanQbe.T.Logic.C0HeadStep
-
 /-!
 # End-to-End C0 `wp` Program Proofs Using `framecalc` and `C0Bridges`
 
@@ -149,7 +148,7 @@ theorem silly1_wp_correct (Γ : Env) (X : XPost) (a : BitVec 64) (v : BitVec 32)
   · framecalc
   · framecalc
 
-#eval Lean.collectAxioms ``bv_blast_get_lsb_d_wp_with_framecalc
-#eval Lean.collectAxioms ``silly1_wp_correct
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``bv_blast_get_lsb_d_wp_with_framecalc, ``silly1_wp_correct]
 end FCV1C0ProgTest

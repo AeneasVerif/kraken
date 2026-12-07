@@ -7,6 +7,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=test/common/clang_probe.sh
+source "$ROOT/test/common/clang_probe.sh"
 
 OUT_USER="${OUT+set}"
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-c0.XXXXXX")}"
@@ -19,62 +21,10 @@ trap cleanup EXIT
 mkdir -p "$OUT/logs" "$OUT/bin"
 echo "outputs in $OUT (C0_STRICT_UB=${C0_STRICT_UB:-0})"
 
-# Discover clang (PATH or elan toolchain) and ensure <stddef.h> + sanitizer support are probed.
-RAW_CLANG="$(command -v clang || true)"
-if [ -z "$RAW_CLANG" ]; then
-  TOOLCHAIN_CLANG="$HOME/.elan/toolchains/leanprover--lean4-nightly---nightly-2026-11-08/bin/clang"
-  if [ -x "$TOOLCHAIN_CLANG" ]; then
-    RAW_CLANG="$TOOLCHAIN_CLANG"
-  fi
-fi
-GCC_INC_DIR="$(gcc -print-file-name=include 2>/dev/null || true)"
-HAS_CLANG=0
-CLANG_HAS_FULL_SAN=0
-CLANG_HAS_TRAP_SAN=0
-if [ -n "$RAW_CLANG" ]; then
-  HAS_CLANG=1
-  if ! echo '#include <stddef.h>' | "$RAW_CLANG" -x c - -fsyntax-only >/dev/null 2>&1 \
-      && [ -n "$GCC_INC_DIR" ] && [ -d "$GCC_INC_DIR" ]; then
-    cat > "$OUT/bin/clang" <<EOF
-#!/usr/bin/env bash
-exec "$RAW_CLANG" -isystem "$GCC_INC_DIR" "\$@"
-EOF
-    chmod +x "$OUT/bin/clang"
-    export PATH="$OUT/bin:$PATH"
-  elif ! command -v clang >/dev/null 2>&1; then
-    ln -sf "$RAW_CLANG" "$OUT/bin/clang"
-    export PATH="$OUT/bin:$PATH"
-  fi
-  if echo 'int main(void){return 0;}' | clang -x c - \
-      -fsanitize=undefined,address,signed-integer-overflow,shift -fno-sanitize-recover=all \
-      -o "$OUT/probe_clang_san" >/dev/null 2>&1; then
-    CLANG_HAS_FULL_SAN=1
-    rm -f "$OUT/probe_clang_san"
-  elif echo 'int main(void){return 0;}' | clang -x c - \
-      -fsanitize=undefined,signed-integer-overflow,shift -fsanitize-trap=all \
-      -o "$OUT/probe_clang_trap" >/dev/null 2>&1; then
-    CLANG_HAS_TRAP_SAN=1
-    rm -f "$OUT/probe_clang_trap"
-  fi
-fi
-
-HAS_CLANGXX_SAN=0
-if command -v clang++ >/dev/null 2>&1; then
-  if echo 'int main(){return 0;}' | clang++ -x c++ - -fsanitize=undefined,address \
-      -o "$OUT/probe_clangxx" >/dev/null 2>&1; then
-    HAS_CLANGXX_SAN=1
-    rm -f "$OUT/probe_clangxx"
-  fi
-fi
+leanqbe_probe_clang "$OUT" --wrap-path
 
 STRICT_UB="${C0_STRICT_UB:-0}"
 STRICT_SAN_FLAGS="-fsanitize=undefined,address,signed-integer-overflow,shift -fno-sanitize-recover=all"
-CLANG_STRICT_SAN_FLAGS=""
-if [ "$CLANG_HAS_FULL_SAN" -eq 1 ]; then
-  CLANG_STRICT_SAN_FLAGS="$STRICT_SAN_FLAGS"
-elif [ "$CLANG_HAS_TRAP_SAN" -eq 1 ]; then
-  CLANG_STRICT_SAN_FLAGS="-fsanitize=undefined,signed-integer-overflow,shift -fsanitize-trap=all"
-fi
 
 if [ "$STRICT_UB" = "1" ]; then
   C99_FLAGS="-std=c99 -O2 -Wall -Wextra -Werror"

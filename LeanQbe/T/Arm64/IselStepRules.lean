@@ -51,7 +51,7 @@ namespace IselStep
 
 @[scoped isel_step]
 theorem eval_add_sp_imm64 (s : MachineData) (imm : ConstExpr) (c : Int64)
-    (himm : ∀ [Labels] (p : Std.Rco Int64), imm.interp p = c) :
+    (himm : ∀ [Labels] (p : Std.Rco Int64), imm.interp! p = c) :
     armDirFallsTo
       (ins (w := .W64) (.ADD_e (.low (.reg .X16) .W64) (.low .SP .W64)
         (.imm { imm := imm, shift := .S0 })))

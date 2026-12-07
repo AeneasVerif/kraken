@@ -8,7 +8,8 @@ import LeanQbe.T.RegaLemmas3c
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbeTest.T.X64DirPreds
-meta import LeanQbe.T.Amd64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.X64DirPreds
 
@@ -38,9 +39,9 @@ open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 /-! ## Helpers -/
 
-meta def regaCodeOf (f : Fn) : List x64Target.toIsa.Directive :=
-  let h := Spill.hints x64Target.toIsa f
-  match Rega.lowerFn x64Target.toIsa h f.ext f with
+meta def regaCodeOf (f : Fn) : List x64Isa.Directive :=
+  let h := Spill.hints x64Isa f
+  match Rega.lowerFn x64Isa h f.ext f with
   | .ok ds => ds
   | .error _ => []
 
@@ -244,9 +245,9 @@ meta def zext32NarrowThenWideFn : Fn :=
 
 /-! ## 4. Standard-Axiom Audit -/
 
-#print axioms LeanQbe.T.Rega.reuseCmpPair_ok
-#print axioms LeanQbe.T.Rega.cmpZeroFlagCond_ok
-#print axioms LeanQbe.T.Rega.tryReuseFlagCmp_ok
-#print axioms LeanQbe.T.Rega.lowerFn_correct
+#assert_std3 LeanQbe.T.Rega.reuseCmpPair_ok
+#assert_std3 LeanQbe.T.Rega.cmpZeroFlagCond_ok
+#assert_std3 LeanQbe.T.Rega.tryReuseFlagCmp_ok
+#assert_std3 LeanQbe.T.Rega.lowerFn_correct
 
 end LeanQbeTest.T.SignCheckFlagTest

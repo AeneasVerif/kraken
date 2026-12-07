@@ -6,7 +6,8 @@ import LeanQbe.T.MainLemmas
 import LeanQbe.T.RegaLemmas
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.X64DirPreds
-meta import LeanQbe.T.Amd64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Main
 meta import LeanQbeTest.T.RegaTestKit
 meta import LeanQbeTest.T.X64DirPreds
@@ -282,6 +283,6 @@ theorem x64_cmp_mem_lowerFn_correct
     x64Target.FnSpec host f.name (Func.spec Γ f.body) n nX :=
   Rega.lowerFn_correct x64Target host hints E f Γ n nX bound hwf hl hc hu hfr hn hcal hex
 
-#print axioms x64_cmp_mem_lowerFn_correct
+#assert_std3 x64_cmp_mem_lowerFn_correct
 
 end LeanQbeTest.T.X64CmpMemMultiUseTest

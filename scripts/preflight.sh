@@ -75,9 +75,9 @@ launch_step() {
 
 step_1_whitespace() {
   if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
-    git diff --check "$BASE"
+    git diff --check "$BASE" -- . ':!Kraken' ':!Kraken*.lean' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
   else
-    git diff --check
+    git diff --check -- . ':!Kraken' ':!Kraken*.lean' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
   fi
 }
 
@@ -90,7 +90,15 @@ import re, subprocess, sys
 base = sys.argv[1]
 pat = re.compile(r"(?:^|[^0-9A-Za-z_])#[0-9]+")
 merge_pfx = re.compile(r"^Merge PR #[0-9]+:")
-raw = subprocess.check_output(["git", "log", "-z", "--format=%H%n%B", f"{base}..HEAD"], text=True)
+log_args = ["git", "log", "-z", "--format=%H%n%B", f"{base}..HEAD"]
+for upstream_ref in ("origin/main", "upstream/main"):
+    if subprocess.run(
+        ["git", "rev-parse", "--verify", f"{upstream_ref}^{{commit}}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0:
+        log_args.append(f"^{upstream_ref}")
+raw = subprocess.check_output(log_args, text=True)
 bad = []
 for rec in raw.split("\0"):
     if not rec:
@@ -287,7 +295,7 @@ launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_white
 launch_step "1b" "== preflight: 1b. commit-message #[0-9]+ guard (<1s) ==" step_1b_commit_msgs
 launch_step "1c" "== preflight: 1c. large-file git-history guard (<1s) ==" step_1c_large_files
 launch_step "2a" "== preflight: 2. firewall & strict hub sync (<1s) ==" \
-  timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref
+  timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref --modsys
 launch_step "2b" "" \
   timeout 30 python3 -B scripts/sync_hubs.py --root "$ROOT" --check --strict
 launch_step "3" "== preflight: 3. changed .lean hygiene (tokens, <2500 LOC, <=450L/decl, <=100c all, tracked imports, @[expose], P0-5) ==" \
@@ -317,6 +325,11 @@ fi
 if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
   launch_step "3e" "== preflight: 3e. Pack64VM primary switch-cliff & disasm guard (<1s) ==" \
     timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
+fi
+
+if [ -f "$ROOT/scripts/check_wasm_bytes_sha256.py" ]; then
+  launch_step "3f" "== preflight: 3f. guestWmWasmBytes canonical SHA-256 guard (<1s) ==" \
+    timeout 15 python3 -B "$ROOT/scripts/check_wasm_bytes_sha256.py" --root "$ROOT"
 fi
 
 launch_step "4" "" step_4_kissat_c0

@@ -323,6 +323,9 @@ private def budgetFnToFnName : Name := `LeanQbe.T.BudgetFn.toFn
 private def flatBudgetFnNm : Name := `LeanQbe.T.FlatBudgetFn
 private def flatBudgetFnMkName : Name := `LeanQbe.T.FlatBudgetFn.mk
 private def flatBudgetFnToBudgetFnName : Name := `LeanQbe.T.FlatBudgetFn.toBudgetFn
+private def qbeUnitNm : Name := `LeanQbe.T.Native.QbeUnit
+private def qbeUnitMkName : Name := `LeanQbe.T.Native.QbeUnit.mk
+private def qbeUnitModName : Name := `LeanQbe.T.Native.QbeUnit.mod
 
 private def findConstVal? (nm : Name) : OptionT MetaM Lean.Expr := do
   let some ci := (← getEnv).find? nm | failure
@@ -337,6 +340,21 @@ private partial def unfoldConstValue (e0 : Lean.Expr) : MetaM Lean.Expr := do
         return ← unfoldConstValue v
   return e
 
+private partial def resolveQbeUnitMod (uE : Lean.Expr) (fuel : Nat := 16) :
+    OptionT MetaM Lean.Expr := do
+  match fuel with
+  | 0 => failure
+  | fuel' + 1 =>
+    let u := uE.consumeMData
+    if u.isAppOfArity qbeUnitMkName 3 then return u.getArg! 0
+    else if let .const nm [] := u then
+      resolveQbeUnitMod (← findConstVal? nm) fuel'
+    else if let .const nm [] := u.getAppFn.consumeMData then
+      let v ← findConstVal? nm
+      if v.isLambda then resolveQbeUnitMod (v.beta u.getAppArgs) fuel'
+      else failure
+    else failure
+
 private partial def resolveModFnsField (mkNm : Name) (allowLcnf : Bool)
     (modE : Lean.Expr) (fuel : Nat := 16) : OptionT MetaM Lean.Expr := do
   match fuel with
@@ -346,6 +364,12 @@ private partial def resolveModFnsField (mkNm : Name) (allowLcnf : Bool)
     if m.isAppOfArity mkNm 3 then return m.getArg! 0
     else if allowLcnf && m.isAppOfArity lcnfProgModName 1 then
       return mkApp (Lean.mkConst c0TFlatFnsToFnsName) (m.getArg! 0)
+    else if m.isAppOfArity qbeUnitModName 1 then
+      resolveModFnsField mkNm allowLcnf (← resolveQbeUnitMod (m.getArg! 0) fuel') fuel'
+    else if let .proj nm 0 uE := m then
+      if nm == qbeUnitNm then
+        resolveModFnsField mkNm allowLcnf (← resolveQbeUnitMod uE fuel') fuel'
+      else failure
     else if let .const nm [] := m then
       resolveModFnsField mkNm allowLcnf (← findConstVal? nm) fuel'
     else if let .const nm [] := m.getAppFn.consumeMData then
@@ -456,6 +480,12 @@ private def mkListEqProof (eqLevel : Level) (listTy lhs rhs : Lean.Expr) : Lean.
   let eqTy := mkApp3 (Lean.mkConst ``Eq [eqLevel]) listTy lhs rhs
   let reflPf := mkApp2 (Lean.mkConst ``Eq.refl [eqLevel]) listTy rhs
   mkApp2 (Lean.mkConst ``id [.zero]) eqTy reflPf
+
+/-- Resolve a `List Fn` expression `fnsE` (handling `Module.fns`, `QbeUnit.mod`, `List.append`,
+`List.take`/`List.drop`, `List.map`, and constant aliases) into element `Lean.Expr`s without
+running `whnf` on function bodies. -/
+def resolveFnListExpr (fnsE : Lean.Expr) : MetaM (Option (Array Lean.Expr)) :=
+  OptionT.run (resolveListExpr none fnsE)
 
 /-- Decode a `List Fn` expression `fnsE` from exposed `.olean` definitions into
 `(flatFns, flatListExpr, fnsFlatEqProof)` with `fnsE = flatListExpr.map TFlatFn.toFn`,

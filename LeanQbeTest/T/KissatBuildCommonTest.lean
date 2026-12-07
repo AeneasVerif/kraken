@@ -8,7 +8,10 @@ import LeanQbe.T.Examples.Kissat.Src.InlPolicy
 import LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
 import LeanQbe.T.FlatLemmas
 import LeanQbeTest.T.KissatOracleSegs
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.KissatOracleSegs
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Leaf Guard & Axiom Audit for `Src.InlPolicy` and `Build.Common.CertParamCommon`
@@ -37,8 +40,8 @@ open LeanQbeTest.T.KissatOracleSegs
 example : kissatModule.fns.length = 418 := by t_kernel_rfl
 #guard kissatSegSpecs.length == 41
 #guard (kissatSegSpecs.foldl (fun acc s => acc + s.2.2.length) 0) == 418
-example : kissatPgoOverrides.length = 144 := rfl
-example : kissatInlPolicy.leafMax = 165 := rfl
+example : kissatPgoOverrides.length = 146 := rfl
+example : kissatInlPolicy.leafMax = 75 := rfl
 example : kissatInlPolicy.singleSiteMax = 0 := rfl
 example : kissatInlPolicy.maxCallerSize = 2800 := rfl
 example : kissatInlPolicy.maxCalleeCalls = 2 := rfl
@@ -47,12 +50,12 @@ example : kissatInlPolicy.maxTotalDup = 1500 := rfl
 example : kissatInlPolicy.requireLoopSite = false := rfl
 example : kissatInlPolicy.maxCallerCalls = 24 := rfl
 example : kissatInlPolicy.keepOutOfLine =
-  [ "kissat_assign_unit", "kissat_tiers_init", "kissat_push_watch_slow"
+  [ "kissat_assign_unit", "kissat_assign_at_level", "kissat_tiers_init", "kissat_push_watch_slow"
   , "kissat_push_watch", "kissat_push_heap", "kissat_pop_heap", "kissat_bubble_down"
-  , "kissat_flush_delayed_slow", "kissat_flush_delayed_watches"
-  , "kissat_propagate_ignore_hot", "kitten_init"
-  , "kitten_flip_literal", "kissat_walk_flip_literal"
-  , "kissat_next_lit", "f64u_add_slow"
+  , "kissat_set_watermark", "kissat_flush_delayed_slow", "kissat_flush_delayed_watches"
+  , "kissat_propagate_ignore_hot", "kissat_reset_analyzed", "kitten_init"
+  , "kitten_flip_literal", "kissat_forward_mark_removed_clause", "kissat_walk_break_value"
+  , "kissat_walk_flip_literal", "kissat_next_lit", "f64u_msb64", "f64u_add_slow", "f64u_add"
   , "f64u_round_pack", "kissat_minimize_mark", "kissat_shrink_lower_literal" ] := rfl
 example : kissatInlChunkPolicy.singleSiteMax = 0 := rfl
 example : kissatInlChunkPolicy.maxTotalDup = 0 := rfl
@@ -70,6 +73,13 @@ example : kissatPgoBudget "kissat_assign_unit" = 0 := rfl
 example : kissatPgoBudget "kissat_tiers_init" = 0 := rfl
 example : kissatPgoBudget "kitten_init" = 0 := rfl
 example : kissatPgoBudget "kissat_next_lit" = 0 := rfl
+example : kissatPgoBudget "f64u_add" = 0 := rfl
+example : kissatPgoBudget "f64u_msb64" = 0 := rfl
+example : kissatPgoBudget "kissat_reset_analyzed" = 0 := rfl
+example : kissatPgoBudget "kissat_assign_at_level" = 0 := rfl
+example : kissatPgoBudget "kissat_set_watermark" = 0 := rfl
+example : kissatPgoBudget "kissat_forward_mark_removed_clause" = 0 := rfl
+example : kissatPgoBudget "kissat_walk_break_value" = 0 := rfl
 example : kissatPgoBudget "unlisted_cold_fn" = 15 := rfl
 
 -- `Src.InlPolicy` public guard theorems
@@ -117,44 +127,18 @@ abbrev ax_solve_compile_maxB := @solve_bytes_unsat_of_compile_maxB
 abbrev ax_nv_compile_maxB := @unsat_nonvacuous_of_compile_maxB
 abbrev ax_run_compile_maxB := @run_unsat_of_compile_maxB
 
-#print axioms ax_inl_overrides_live
-#print axioms ax_inl_overrides_nodup
-#print axioms ax_inl_budget_eq
-#print axioms ax_inl_ne_default_live
-#print axioms ax_inl_kool_live
-#print axioms ax_inl_kool_zero
-#print axioms ax_inl_chunk_singleSite
-#print axioms ax_inl_chunk_maxDup
-#print axioms ax_inl_chunk_reqLoop
-#print axioms ax_inl_chunk_parity
-#print axioms ax_solve_fnspec
-#print axioms ax_correct_fnspec
-#print axioms ax_nv_fnspec
-#print axioms ax_run_fnspec
-#print axioms ax_entry_pack_mono
-#print axioms ax_entry_pack_abi
-#print axioms ax_entry_pack_compile
-#print axioms ax_entry_pack_solve
-#print axioms ax_entry_pack_correct
-#print axioms ax_entry_pack_nv
-#print axioms ax_entry_pack_run
-#print axioms ax_run_entry_cert
-#print axioms ax_run_maxB_cert
-#print axioms ax_mod_fnspec_abi
-#print axioms ax_mod_fnspec_compile
-#print axioms ax_mod_fnspec_maxB_compile
-#print axioms ax_solve_abi
-#print axioms ax_correct_abi
-#print axioms ax_nv_abi
-#print axioms ax_run_abi
-#print axioms ax_solve_entry_abi
-#print axioms ax_nv_entry_abi
-#print axioms ax_run_entry_abi
-#print axioms ax_solve_maxB_abi
-#print axioms ax_nv_maxB_abi
-#print axioms ax_run_maxB_abi
-#print axioms ax_solve_compile_maxB
-#print axioms ax_nv_compile_maxB
-#print axioms ax_run_compile_maxB
+#assert_std3 ax_inl_overrides_live
+#assert_std3 ax_inl_overrides_nodup
+#assert_std3 ax_inl_budget_eq
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``ax_inl_ne_default_live, ``ax_inl_kool_live, ``ax_inl_kool_zero, ``ax_inl_chunk_singleSite,
+  ``ax_inl_chunk_maxDup, ``ax_inl_chunk_reqLoop, ``ax_inl_chunk_parity, ``ax_solve_fnspec,
+  ``ax_correct_fnspec, ``ax_nv_fnspec, ``ax_run_fnspec, ``ax_entry_pack_mono,
+  ``ax_entry_pack_abi, ``ax_entry_pack_compile, ``ax_entry_pack_solve, ``ax_entry_pack_correct,
+  ``ax_entry_pack_nv, ``ax_entry_pack_run, ``ax_run_entry_cert, ``ax_run_maxB_cert,
+  ``ax_mod_fnspec_abi, ``ax_mod_fnspec_compile, ``ax_mod_fnspec_maxB_compile, ``ax_solve_abi,
+  ``ax_correct_abi, ``ax_nv_abi, ``ax_run_abi, ``ax_solve_entry_abi, ``ax_nv_entry_abi,
+  ``ax_run_entry_abi, ``ax_solve_maxB_abi, ``ax_nv_maxB_abi, ``ax_run_maxB_abi,
+  ``ax_solve_compile_maxB, ``ax_nv_compile_maxB, ``ax_run_compile_maxB]
 
 end LeanQbeTest.T.KissatBuildCommonTest

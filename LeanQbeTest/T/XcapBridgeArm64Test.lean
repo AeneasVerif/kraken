@@ -11,9 +11,9 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import Lean
 meta import LeanQbe.T.MainHints
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbeTest.T.XcapBridgeTest
 
 /-!
@@ -113,10 +113,10 @@ theorem armOpaqueIncBody_op :
 def armOpaqueIncCode : List Directive :=
   opaqueIncCode armTarget armOpaqueIncBody
 
-splice_module_hints armCallerHints armTarget.toIsa armLegalTarget callerFns
+splice_module_hints armCallerHints armIsa armLegalTarget callerFns
 
 splice_chunk_literals armCallerCode armCallerBounds armCallerSigs
-  armTarget.toIsa armLegalTarget armTarget.frame.raBytes
+  armIsa armLegalTarget armFrame.raBytes
   opaqueExtCallees [] 0 callerFns armCallerHints
 
 theorem armCaller_cm :

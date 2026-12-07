@@ -6,11 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_not
 public import LeanQbe.T.Examples.Bitblast.Src.Aig
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_aig_not` (`Proofs.Aig.bv_aig_not`)
@@ -21,9 +17,8 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
-open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Src.Aig
 

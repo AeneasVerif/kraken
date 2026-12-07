@@ -13,7 +13,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -39,7 +38,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -206,14 +204,14 @@ public theorem isListInHeap_and1 {objs : List LcnfObj} {p : BitVec 64} {xs : Lis
     exact ⟨fun _ => ⟨hd, tl, nxt, node, rfl, hmem, ha, hc, hf, htl⟩,
       fun hne => absurd hp0 hne⟩
 
-@[c0_load] public theorem r2b_c0_load_cell64_raw8 {a v0 v1 v2 : BitVec 64} {R : Mem 64 → Prop}
+public theorem r2b_c0_load_cell64_raw8 {a v0 v1 v2 : BitVec 64} {R : Mem 64 → Prop}
     {m : Mem 64} (h : (cell64 a v0 ⋆ cell64 (a + 8#64) v1 ⋆ cell64 (a + 16#64) v2 ⋆ R) m) :
     loadVal m i64 (a + 8) = some v1 := by
   have hm' : (cell64 (a + 8#64) v1 ⋆ (cell64 a v0 ⋆ cell64 (a + 16#64) v2 ⋆ R)) m := by
     framecalc [-FC.cell64_eq_bytes]
   exact loadVal_cell64 hm'
 
-@[c0_load] public theorem r2b_c0_load_cell64_raw16 {a v0 v1 v2 : BitVec 64} {R : Mem 64 → Prop}
+public theorem r2b_c0_load_cell64_raw16 {a v0 v1 v2 : BitVec 64} {R : Mem 64 → Prop}
     {m : Mem 64} (h : (cell64 a v0 ⋆ cell64 (a + 8#64) v1 ⋆ cell64 (a + 16#64) v2 ⋆ R) m) :
     loadVal m i64 (a + 16) = some v2 := by
   have hm' : (cell64 (a + 16#64) v2 ⋆ (cell64 a v0 ⋆ cell64 (a + 8#64) v1 ⋆ R)) m := by
@@ -224,15 +222,21 @@ public theorem wp_store64_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     {a v0 : BitVec 64} (v : Val i64) {R : Mem 64 → Prop} {k : Expr Val Cont rs} {m : Mem 64}
     (hm : (cell64 a v0 ⋆ R) m)
     (hk : ∀ m', (cell64 a v ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (Expr.store (Arg.imm (t := i64) v) (Arg.var (t := i64) a) k) m :=
-  wp_store_sep (by simpa only [Arg.val_var, Arg.val_imm] using store_cell64 v hm) hk
+    wp Γ Q X (Expr.store (Arg.imm (t := i64) v) (Arg.var (t := i64) a) k) m := by
+  have ⟨hok, hm'⟩ := store_cell64 v hm
+  rw [wp_store]
+  simp only [Arg.val_var, Arg.val_imm]
+  exact ⟨hok, hk _ hm'⟩
 
 public theorem wp_store64_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {a v0 v : BitVec 64} {R : Mem 64 → Prop} {k : Expr Val Cont rs} {m : Mem 64}
     (hm : (cell64 a v0 ⋆ R) m)
     (hk : ∀ m', (cell64 a v ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (Expr.store (Arg.var (t := i64) v) (Arg.var (t := i64) a) k) m :=
-  wp_store_sep (by simpa only [Arg.val_var] using store_cell64 v hm) hk
+    wp Γ Q X (Expr.store (Arg.var (t := i64) v) (Arg.var (t := i64) a) k) m := by
+  have ⟨hok, hm'⟩ := store_cell64 v hm
+  rw [wp_store]
+  simp only [Arg.val_var]
+  exact ⟨hok, hk _ hm'⟩
 
 public theorem r2b_mkArrObj_mem_of_parts {p : BitVec 64} {rc : BitVec 32} {cap : Nat}
     {elems : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}

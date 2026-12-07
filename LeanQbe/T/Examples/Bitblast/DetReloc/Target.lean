@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Bitblast.DetReloc.Overlay
 import LeanQbe.T.Examples.Kissat.Proofs.Full
 import LeanQbe.T.Examples.Bitblast.Proofs.Full
 import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_solve_bytes
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.FlatLemmas
 import Kraken.Mem
 
@@ -33,7 +33,6 @@ namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
 open Std Std.Sat Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Src.Full
@@ -130,7 +129,7 @@ private theorem bvSolveBytes_lt128_eq {progPtr workPtr fuel : BitVec 64}
           c0_hsplit
           · exact absurd hc hbuf.work_ne
           · clear hc; c0_hstraight
-            refine head_wp_jnz rfl
+            refine FC.Head.head_wp_jnz rfl
               (fun hc => False.elim
                 (bv64_sub_max_contra workPtr (BitVec.ofNat 64 workInit.length) hc
                   (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hwfit)))
@@ -142,7 +141,7 @@ private theorem bvSolveBytes_lt128_eq {progPtr workPtr fuel : BitVec 64}
                 show (128#64 : BitVec 64).toNat = 128 from rfl,
                 Nat.mod_eq_of_lt (by omega : workInit.length < 2 ^ 64), decide_eq_true_eq]
               omega
-            exact head_wp_jnz h128_lt (fun _ => by c0_hstraight; exact ⟨rfl, rfl⟩)
+            exact FC.Head.head_wp_jnz h128_lt (fun _ => by c0_hstraight; exact ⟨rfl, rfl⟩)
               (fun hc => by cases hc)
     have ⟨fuel', res, m', hrun, hr, hm'⟩ :=
       interpFn_terminates_of_wp kbLinkedMod_moduleOk rfl hf0_mem hwp

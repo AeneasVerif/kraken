@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Cec.Ref.Wire
 import LeanQbe.T.Examples.Cec.Model.Strash
 import LeanQbe.T.Examples.Cec.Model.ConeTseitin
 import LeanQbe.T.Examples.Cec.Model.Checker
+import LeanQbe.T.Native.Std3Guard
 meta import Std.Sat.CNF
 meta import LeanQbe.T.Examples.Bitblast.Ref.Aig
 meta import LeanQbe.T.Examples.LratBytes.Ref.Format
@@ -20,6 +21,7 @@ meta import LeanQbe.T.Examples.Cec.Ref.Wire
 meta import LeanQbe.T.Examples.Cec.Model.Strash
 meta import LeanQbe.T.Examples.Cec.Model.ConeTseitin
 meta import LeanQbe.T.Examples.Cec.Model.Checker
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Pure Unit Tests & Axiom Audits for CEC v2 Stage M1a (`Cec.Ref.*` + `Cec.Model.*`)
@@ -392,29 +394,155 @@ private def dirtyMapGarbage : Array Nat :=
   let cnf := equivDimacsCnf absorbWorkAig st.nodeToLocal [3, 4] 8 2
   cnf.clauses.size == 8 && !(LeanQbe.T.Examples.LratBytes.encodeDimacs cnf).isEmpty
 
-/-! ## 4. `#print axioms` Audit (`<= std3`, `0` unsafe / `sorryAx`) -/
+-- All 8 `Ceh2Op` constructors round-trip through `parseCecHints` (`@[csimp]` -> `ByteArray` slice)
+#guard parseCecHints (encodeCecHints [
+    .strash 8,
+    .equivSat 7 10 1 [4, 5, 6],
+    .equivArtCut [14] [10] [1, 2] [4, 5] [7],
+    .outputSat [4, 5, 6],
+    .cexPi #[1, 2, 3],
+    .equivSim 7 10 0 [1, 2] [4, 5],
+    .reStrash [3, 4, 5],
+    .equivArtCutAux 1 [14] [10] [1] [4] [2, 4] [2, 4] [7]
+  ]) == some [
+    .strash 8,
+    .equivSat 7 10 1 [4, 5, 6],
+    .equivArtCut [14] [10] [1, 2] [4, 5] [7],
+    .outputSat [4, 5, 6],
+    .cexPi #[1, 2, 3],
+    .equivSim 7 10 0 [1, 2] [4, 5],
+    .reStrash [3, 4, 5],
+    .equivArtCutAux 1 [14] [10] [1] [4] [2, 4] [2, 4] [7]
+  ]
 
-#print axioms LeanQbe.T.Examples.Cec.Model.strashStep_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.strashRange_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.substUpdate_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.substUpdateList_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.foldMiterXor_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.mapEquivCone_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.mapOutputCone_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.equivLocalCnf0_unsat_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.miterLocalCnf0_unsat_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.equivDimacsCnf_unsat_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.miterDimacsCnf_unsat_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.validDimacs_equivDimacsCnf
-#print axioms LeanQbe.T.Examples.Cec.Model.validDimacs_miterDimacsCnf
-#print axioms LeanQbe.T.Examples.Cec.Model.parseCecProb_wf
-#print axioms LeanQbe.T.Examples.Cec.Model.checkConeEquivSat_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.checkConeOutputSat_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.cecCheckWith_domain
-#print axioms LeanQbe.T.Examples.Cec.Model.cecCheckWith_accept_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.cecCheckWith_sat_sound
-#print axioms smallCnfUnsat_sound
-#print axioms smallArtCheck_sound
-#print axioms trivialUnsatOracle_sound
+/-! ## 4. `O(N)` 100k-Byte Wire Parsing Regression Test (`@[csimp]` -> `ByteArray`) -/
+
+#eval show IO Unit from do
+  -- Synthetic 100,028-byte `CEC2` problem buffer (12,500 topological AND gates)
+  let nGates : Nat := 12500
+  let gates : List (Nat × Nat) := List.replicate nGates (2, 4)
+  let outLit : Nat := 2 * (2 + nGates)
+  let probBytes : List UInt8 := encodeCecProb 2 gates [(outLit, outLit)]
+  if probBytes.length < 100000 then
+    throw <| IO.userError s!"expected >= 100000 CEC2 bytes, got {probBytes.length}"
+  let mut resProb : Option CecProb := none
+  let t0 ← IO.monoNanosNow
+  for _ in [0:1] do
+    resProb := parseCecProb probBytes
+  let t1 ← IO.monoNanosNow
+  let probMs := (t1 - t0).toFloat / 1000000.0
+  let gates2 : List (Nat × Nat) := List.replicate (nGates + 1) (2, 4)
+  let outLit2 : Nat := 2 * (2 + nGates + 1)
+  let probBytes2 : List UInt8 := encodeCecProb 2 gates2 [(outLit2, outLit2)]
+  if probBytes2.length < 100000 then
+    throw <| IO.userError s!"expected >= 100000 CEC2 bytes, got {probBytes2.length}"
+  let mut resProbFast : Option CecProb := none
+  let t0f ← IO.monoNanosNow
+  for _ in [0:1] do
+    resProbFast := parseCecProbFast probBytes2
+  let t1f ← IO.monoNanosNow
+  let probFastMs := (t1f - t0f).toFloat / 1000000.0
+  match resProb, parseCecProbFast probBytes, resProbFast with
+  | some prob, some pFast, some pFast2 =>
+    if prob.orig.A != 2 || prob.orig.nodes.size != nGates ||
+        prob.outs != [(UInt32.ofNat outLit, UInt32.ofNat outLit)] then
+      throw <| IO.userError "100k-byte parseCecProb decoded unexpected structure"
+    if pFast.orig.A != prob.orig.A || pFast.orig.nodes != prob.orig.nodes ||
+        pFast.outs != prob.outs then
+      throw <| IO.userError "100k-byte parseCecProb != parseCecProbFast"
+    if pFast2.orig.nodes.size != nGates + 1 then
+      throw <| IO.userError "100k-byte parseCecProbFast decoded unexpected size"
+  | _, _, _ => throw <| IO.userError "100k-byte parseCecProb or parseCecProbFast returned none"
+
+  -- Synthetic 102,008-byte multi-record `CEH2` hints buffer (8,500 `.strash` records)
+  let nOps : Nat := 8500
+  let opsMany : List Ceh2Op := (List.range nOps).map fun i => .strash (i + 3)
+  let hintsManyBytes : List UInt8 := encodeCecHints opsMany
+  if hintsManyBytes.length < 100000 then
+    throw <| IO.userError
+      s!"expected >= 100000 multi-op CEH2 bytes, got {hintsManyBytes.length}"
+  let mut resMany : Option (List Ceh2Op) := none
+  let t2 ← IO.monoNanosNow
+  for _ in [0:1] do
+    resMany := parseCecHints hintsManyBytes
+  let t3 ← IO.monoNanosNow
+  let manyMs := (t3 - t2).toFloat / 1000000.0
+  if resMany != some opsMany || resMany != parseCecHintsFast hintsManyBytes then
+    throw <| IO.userError "100k-byte multi-record parseCecHints mismatch"
+
+  -- Synthetic 100,020-byte single-record `CEH2` hints buffer (25,000-entry `.outputSat` cone)
+  let coneBig : List Nat := List.range 25000
+  let opsBig : List Ceh2Op := [.outputSat coneBig]
+  let hintsBigBytes : List UInt8 := encodeCecHints opsBig
+  if hintsBigBytes.length < 100000 then
+    throw <| IO.userError
+      s!"expected >= 100000 single-op CEH2 bytes, got {hintsBigBytes.length}"
+  let mut resBig : Option (List Ceh2Op) := none
+  let t4 ← IO.monoNanosNow
+  for _ in [0:1] do
+    resBig := parseCecHints hintsBigBytes
+  let t5 ← IO.monoNanosNow
+  let bigMs := (t5 - t4).toFloat / 1000000.0
+  if resBig != some opsBig || resBig != parseCecHintsFast hintsBigBytes then
+    throw <| IO.userError "100k-byte large-payload parseCecHints mismatch"
+
+  -- Guard against O(N^2) regression (O(N) finishes in ~40-130ms in VM; O(N^2) takes seconds)
+  let maxMs : Float := 1000.0
+  if probMs > maxMs || probFastMs > maxMs || manyMs > maxMs || bigMs > maxMs then
+    throw <| IO.userError <|
+      s!"100k-byte wire regression: prob={probMs}ms " ++
+      s!"fast={probFastMs}ms many={manyMs}ms big={bigMs}ms"
+  IO.println s!"CecModelTest 100k-byte wire O(N) PASS: CEC2({probBytes.length}B)={probMs}ms \
+    (fast={probFastMs}ms), CEH2-many({hintsManyBytes.length}B)={manyMs}ms, \
+    CEH2-big({hintsBigBytes.length}B)={bigMs}ms"
+
+/-! ## 5. `#print axioms` & `#assert_std3` Audit (`<= std3`, `0` unsafe / `sorryAx`) -/
+
+#assert_std3 LeanQbe.T.Examples.Cec.Model.rd32LEBA_eq
+#assert_std3 LeanQbe.T.Examples.Cec.Model.rd32ListBA_eq
+#assert_std3 LeanQbe.T.Examples.Cec.Model.rdNatListBA_eq
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseGatesBA_eq
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseOutPairsBA_eq
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseCecProbBA_eq
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseCeh2PayloadBA_eq
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseCeh2OpsAuxBA_eq
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseCecHintsBA_eq
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseCecProb_csimp
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseCecHints_csimp
+#assert_std3 LeanQbe.T.Examples.Cec.Model.rd32List_csimp
+#assert_std3 LeanQbe.T.Examples.Cec.Model.rdNatList_csimp
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseGates_csimp
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseOutPairs_csimp
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseCeh2OpsAux_csimp
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseCecProb_wf
+#assert_std3 LeanQbe.T.Examples.Cec.Model.cecCheckWith_domain
+#assert_std3 LeanQbe.T.Examples.Cec.Model.cecCheckWith_accept_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.cecCheckWith_sat_sound
+#assert_std3 smallCnfUnsat_sound
+#assert_std3 smallArtCheck_sound
+#assert_std3 trivialUnsatOracle_sound
+
+#assert_std3 LeanQbe.T.Examples.Cec.Model.strashStep_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.strashRange_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.substUpdate_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.substUpdateList_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.foldMiterXor_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.mapEquivCone_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.mapOutputCone_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.equivLocalCnf0_unsat_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.miterLocalCnf0_unsat_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.equivDimacsCnf_unsat_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.miterDimacsCnf_unsat_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.validDimacs_equivDimacsCnf
+#assert_std3 LeanQbe.T.Examples.Cec.Model.validDimacs_miterDimacsCnf
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseCecProb_wf
+#assert_std3 LeanQbe.T.Examples.Cec.Model.checkConeEquivSat_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.checkConeOutputSat_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.cecCheckWith_domain
+#assert_std3 LeanQbe.T.Examples.Cec.Model.cecCheckWith_accept_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.cecCheckWith_sat_sound
+#assert_std3 smallCnfUnsat_sound
+#assert_std3 smallArtCheck_sound
+#assert_std3 trivialUnsatOracle_sound
 
 end LeanQbeTest.T.CecModelTest

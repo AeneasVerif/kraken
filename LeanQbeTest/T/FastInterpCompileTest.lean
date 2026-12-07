@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.LitmusProgs
 import LeanQbe.T.Examples.BignumProg
 import LeanQbe.T.Examples.UnionFindProg
 import LeanQbe.T.Examples.LratBytesProg
+import LeanQbe.T.Native.Std3Guard
 
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
@@ -586,9 +587,9 @@ private theorem collatz_compile_ok :
     (compile Collatz.collatzMod).isOk = true := by
   decide
 
-#print axioms LeanQbe.T.FastInterp.compile
-#print axioms LeanQbe.T.FastInterp.AVM.run
-#print axioms LeanQbe.T.Module.fiSupported
-#print axioms collatz_compile_ok
+#assert_std3 LeanQbe.T.FastInterp.compile
+#assert_std3 LeanQbe.T.FastInterp.AVM.run
+#assert_std3 LeanQbe.T.Module.fiSupported
+#assert_std3 collatz_compile_ok
 
 end LeanQbeTest.T.FastInterpCompileTest

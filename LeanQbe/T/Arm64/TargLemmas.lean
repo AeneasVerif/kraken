@@ -52,6 +52,8 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   op _ _ _ _ _ _ h l := armOp_noLab h l
   testOp _ _ _ _ _ _ _ h l := armTestOp_noLab h l
   cmpZeroJcc _ _ _ _ _ _ h l := armCmpZeroJcc_noLab h l
+  cmpZeroMemJcc _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
+  cmpZeroMemZextIdxJcc _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
   testJcc _ _ _ _ _ _ _ h l := armTestJcc_noLab h l
   load _ _ _ _ _ h l := armLoad_noLab h l
   loadSext _ _ _ _ _ _ h l := armLoadSext_noLab h l
@@ -122,7 +124,7 @@ instance armPostPairOk : PostPairOk armTarget where
 /-! ## 2. Concrete Kraken AArch64 `TargetLayout` -/
 
 /-- Uniform AArch64 layout: 4 bytes per instruction, 0 bytes per label, base address `0x1000`. -/
-@[expose, instance_reducible] def armUniformLayout : Layout where
+@[expose, instance_reducible] def armUniformLayout : LayoutSpec where
   start := 0x1000
   instrSize _ := 4
   instrSize_pos _ := by decide
@@ -161,7 +163,7 @@ private theorem size_map_armUniformLayout :
 theorem armUniformLayout_small (p : List Directive) (h : armProgSmall p = true) :
     (armUniformLayout.apply p).sizeBefore p.length < 2 ^ 64 := by
   have hs : (armUniformLayout.apply p).sizeBefore p.length = (p.map armDirSize).sum := by
-    simp only [Kraken.Executable.sizeBefore, Kraken.Layout.apply]
+    simp only [Kraken.Executable.sizeBefore, Kraken.LayoutSpec.apply_eq]
     rw [List.take_of_length_le (by simp)]
     simpa using congrArg List.sum (size_map_armUniformLayout p 0)
   rw [hs]

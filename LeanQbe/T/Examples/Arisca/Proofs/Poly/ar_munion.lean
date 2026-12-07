@@ -12,7 +12,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import Kraken.Separation
 
 /-!
@@ -28,7 +29,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Poly
@@ -496,7 +496,7 @@ public theorem ar_munion_wp (Γ : T.Env)
         let Rb' := array (t := i32) outPtr outCur ⋆ array (t := i32) aBase aArr ⋆ R
         have hk_w64 : (BitVec.setWidth 64 k).toNat = k.toNat := by
           rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := k.isLt; omega)]
-        c0_hsteps
+        ar_hsteps
         · -- `i <= la`, check `a[i] == s`
           have hi_le_la : i.toNat ≤ la := by
             have h0 : aArr[4 * aOff / 4]'(by simpa using hA0) = aArr[aOff]'hA0 := by
@@ -505,10 +505,10 @@ public theorem ar_munion_wp (Γ : T.Env)
             rw [h0, ← getD_eq_getElem aArr 0#32 hA0] at hle'
             exact hle'
           have hlt_a : aOff + i.toNat < aArr.length := by have := hA.2; omega
-          try c0_hsteps
+          try ar_hsteps
           · exact wp_load_arr32_idx (base := aBase) (off := aOff) (i := i) (R := Ra')
               rfl hlt_a (sep_cast hm' (by dsimp only [Ra']; ac_rfl)) (by
-                c0_hsteps
+                ar_hsteps
                 · -- `a[i] == sym`: skip `i`
                   have ha_eq : aArr.getD (aOff + i.toNat) 0#32 = sym := by
                     rw [getD_eq_getElem aArr 0#32 hlt_a]
@@ -539,9 +539,9 @@ public theorem ar_munion_wp (Γ : T.Env)
                     omega
                   exact wp_load_arr32_idx (base := aBase) (off := aOff) (i := i) (R := Ra')
                     rfl hlt_a (sep_cast hm' (by dsimp only [Ra']; ac_rfl)) (by
-                    try c0_hsteps
+                    try ar_hsteps
                     refine wp_call_of_spec _ _ (hSig _ _ _ _ (fun sig hsig => ?_))
-                    c0_hsteps
+                    ar_hsteps
                     dsimp only [Arg.val] at hsig
                     refine hrec ((la + 1 - (i + 1#32).toNat) + (lb + 1 - j.toNat))
                       (i + 1#32, j, k + 1#32, g ||| sig, ⟨⟩) _ (by
@@ -555,7 +555,7 @@ public theorem ar_munion_wp (Γ : T.Env)
                           have hstore := ‹(array outPtr _ ⋆ _) _›
                           rw [hk_w64] at hstore
                           exact sep_cast hstore
-                            (by simp only [Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc]))))
+                            (by simp only [Std.ExtHashMap.sep_assoc]))))
                 · -- `a[i] != sym`, `j <= lb` -> load `a[i]`, load `b[j]`, compare
                   have hne_s : aArr.getD (aOff + i.toNat) 0#32 ≠ sym := by
                     rw [getD_eq_getElem aArr 0#32 hlt_a]
@@ -577,20 +577,20 @@ public theorem ar_munion_wp (Γ : T.Env)
                   have hlt_b : bOff + j.toNat < bArr.length := by have := hB.2; omega
                   exact wp_load_arr32_idx (base := aBase) (off := aOff) (i := i) (R := Ra')
                     rfl hlt_a (sep_cast hm' (by dsimp only [Ra']; ac_rfl)) (by
-                    try c0_hsteps
+                    try ar_hsteps
                     · exact wp_load_arr32_idx (base := bBase) (off := bOff) (i := j) (R := Rb')
                         rfl hlt_b (sep_cast hm' (by dsimp only [Rb']; ac_rfl)) (by
-                        c0_hsteps
+                        ar_hsteps
                         · -- `a[i] < b[j]`: x = a[i], i' = i+1, j' = j
                           have hab_lt : (aArr[aOff + i.toNat]'hlt_a).toNat <
                               (bArr[bOff + j.toNat]'hlt_b).toNat := hc
-                          try c0_hsteps
+                          try ar_hsteps
                           exact wp_load_arr32_idx (base := aBase) (off := aOff) (i := i)
                             (R := Ra') rfl hlt_a
                             (sep_cast hm' (by dsimp only [Ra']; ac_rfl)) (by
-                            try c0_hsteps
+                            try ar_hsteps
                             refine wp_call_of_spec _ _ (hSig _ _ _ _ (fun sig hsig => ?_))
-                            c0_hsteps
+                            ar_hsteps
                             dsimp only [Arg.val] at hsig
                             refine hrec ((la + 1 - (i + 1#32).toNat) + (lb + 1 - j.toNat))
                               (i + 1#32, j, k + 1#32, g ||| sig, ⟨⟩) _ (by
@@ -608,29 +608,28 @@ public theorem ar_munion_wp (Γ : T.Env)
                                     rw [getD_eq_getElem bArr 0#32 hlt_b] at this; omega)
                                 (by
                                   have hs := ‹(array outPtr _ ⋆ _) _›; rw [hk_w64] at hs
-                                  exact sep_cast hs (by simp only [Std.ExtHashMap.sep_emp,
-                                    Std.ExtHashMap.sep_assoc]))))
+                                  exact sep_cast hs (by simp only [Std.ExtHashMap.sep_assoc]))))
                         · -- `¬ (a[i] < b[j])`: reload `a[i]`, `b[j]`
-                          try c0_hsteps
+                          try ar_hsteps
                           · exact wp_load_arr32_idx (base := aBase) (off := aOff) (i := i)
                               (R := Ra') rfl hlt_a
                               (sep_cast hm' (by dsimp only [Ra']; ac_rfl)) (by
-                              try c0_hsteps
+                              try ar_hsteps
                               · exact wp_load_arr32_idx (base := bBase) (off := bOff) (i := j)
                                   (R := Rb') rfl hlt_b
                                   (sep_cast hm' (by dsimp only [Rb']; ac_rfl)) (by
-                                  c0_hsteps
+                                  ar_hsteps
                                   · -- `a[i] > b[j]`: `x = b[j]`, `i' = i`, `j' = j+1`
                                     have hba_lt : (bArr[bOff + j.toNat]'hlt_b).toNat <
                                         (aArr[aOff + i.toNat]'hlt_a).toNat := hc
-                                    try c0_hsteps
+                                    try ar_hsteps
                                     exact wp_load_arr32_idx (base := bBase) (off := bOff)
                                       (i := j) (R := Rb') rfl hlt_b
                                       (sep_cast hm' (by dsimp only [Rb']; ac_rfl)) (by
-                                      try c0_hsteps
+                                      try ar_hsteps
                                       refine wp_call_of_spec _ _
                                         (hSig _ _ _ _ (fun sig hsig => ?_))
-                                      c0_hsteps
+                                      ar_hsteps
                                       dsimp only [Arg.val] at hsig
                                       refine hrec
                                         ((la + 1 - i.toNat) + (lb + 1 - (j + 1#32).toNat))
@@ -659,17 +658,17 @@ public theorem ar_munion_wp (Γ : T.Env)
                                           (by
                                             have hs := ‹(array outPtr _ ⋆ _) _›
                                             rw [hk_w64] at hs
-                                            exact sep_cast hs (by simp only [
-                                              Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc]))))
+                                            exact sep_cast hs
+                                              (by simp only [Std.ExtHashMap.sep_assoc]))))
                                   · -- `a[i] == b[j]`: `x = a[i]`, `i' = i+1`, `j' = j+1`
-                                    try c0_hsteps
+                                    try ar_hsteps
                                     exact wp_load_arr32_idx (base := aBase) (off := aOff)
                                       (i := i) (R := Ra') rfl hlt_a
                                       (sep_cast hm' (by dsimp only [Ra']; ac_rfl)) (by
-                                      try c0_hsteps
+                                      try ar_hsteps
                                       refine wp_call_of_spec _ _
                                         (hSig _ _ _ _ (fun sig hsig => ?_))
-                                      c0_hsteps
+                                      ar_hsteps
                                       dsimp only [Arg.val] at hsig
                                       have heq_ab :
                                           (aArr[aOff + i.toNat]'hlt_a) =
@@ -695,7 +694,6 @@ public theorem ar_munion_wp (Γ : T.Env)
                                               have hs := ‹(array outPtr _ ⋆ _) _›
                                               rw [hk_w64] at hs
                                               exact sep_cast hs (by simp only [
-                                                Std.ExtHashMap.sep_emp,
                                                 Std.ExtHashMap.sep_assoc])))))))))
         · -- `i > la`, `j <= lb` -> `x = b[j]`, `i' = i`, `j' = j+1`
           have hi_eq : i.toNat = la + 1 := by
@@ -717,12 +715,12 @@ public theorem ar_munion_wp (Γ : T.Env)
             simp only [hif, ↓reduceIte] at hk_bd; omega
           have hk_lt_out : k.toNat < outCur.length := by omega
           have hlt_b : bOff + j.toNat < bArr.length := by have := hB.2; omega
-          try c0_hsteps
+          try ar_hsteps
           · exact wp_load_arr32_idx (base := bBase) (off := bOff) (i := j) (R := Rb')
               rfl hlt_b (sep_cast hm' (by dsimp only [Rb']; ac_rfl)) (by
-              try c0_hsteps
+              try ar_hsteps
               refine wp_call_of_spec _ _ (hSig _ _ _ _ (fun sig hsig => ?_))
-              c0_hsteps
+              ar_hsteps
               dsimp only [Arg.val] at hsig
               exact hrec ((la + 1 - i.toNat) + (lb + 1 - (j + 1#32).toNat))
                 (i, j + 1#32, k + 1#32, g ||| sig, ⟨⟩) _ (by
@@ -738,7 +736,7 @@ public theorem ar_munion_wp (Γ : T.Env)
                     have hstore := ‹(array outPtr _ ⋆ _) _›
                     rw [hk_w64] at hstore
                     exact sep_cast hstore
-                      (by simp only [Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc]))))
+                      (by simp only [Std.ExtHashMap.sep_assoc]))))
         · -- `i > la` and `j > lb`: exit loop, store `out[0] = k - 1`, return `g`
           have hi_done : i.toNat = la + 1 := by
             have hlt_nat : (aArr[4 * aOff / 4]'(by simpa using hA0)).toNat < i.toNat :=
@@ -762,14 +760,14 @@ public theorem ar_munion_wp (Γ : T.Env)
             have hif : idx0 < i.toNat := by omega
             simp only [hif, ↓reduceIte] at hk_bd; omega
           have h0_lt : 0 < outCur.length := by omega
-          try c0_hsteps
+          try ar_hsteps
           have hstore := ‹(array outPtr _ ⋆ _) _›
           simp only [BitVec.toNat_ofNat, Nat.zero_mod] at hstore
           refine munion_exit_post (outPtr := outPtr) (aBase := aBase) (bBase := bBase)
             (R := R) hk1 hkl h0_lt hout_cur_len hi_done hj_done hpres
             hmem_inv hsig_inv hsort_inv ?_ hQ
           rw [show (1 : BitVec 32) = 1#32 from rfl] at hstore
-          exact sep_cast hstore (by simp only [Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc])
+          exact sep_cast hstore (by simp only [Std.ExtHashMap.sep_assoc])
       · intro J hJ
         sym =>
           fsteps_nogrp

@@ -13,7 +13,8 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RPass2Loop
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -36,7 +37,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -413,7 +413,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
   · rintro JI irem ⟨i, k2, ⟨⟩⟩ mC hrecI
       ⟨rm2C, rl2C, rh2C, hrm2C_len, hrl2C_len, hrh2C_len, hrm2C_rc, hrl2C_rc, hrh2C_rc,
        hk2_le_i, hi_le_n, hirem, hpref, hwC, hevC, hmC⟩
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hi_lt : i.toNat < n.toNat := hc
       have hi_a : i.toNat < aArr.length := by omega
       have hip1 : (i + 1#32).toNat = i.toNat + 1 := by
@@ -434,7 +434,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
           array (t := i32) s.rm2 rm2C ⋆ array64 s.rl2 rl2C ⋆ array64 s.rh2 rh2C ⋆
           array (t := i32) bPtr bArr ⋆ Rro)
         (by simp) (by simpa using hi_a) (by framecalc using hmC0) ?_
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       have hh0_idx : (aArr[0 + i.toNat]'(by simpa using hi_a)) = h0 := by simp [h0]
       rw [hh0_idx]
       refine wp_load_arr64_idx (i := h0) (base := s.rl) (xs := rl)
@@ -443,7 +443,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
           array (t := i32) s.rm2 rm2C ⋆ array64 s.rl2 rl2C ⋆ array64 s.rh2 rh2C ⋆
           array (t := i32) bPtr bArr ⋆ Rro)
         rfl hh0_rl (by framecalc using hmC0) ?_
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let l0 := rl[h0.toNat]'hh0_rl
       let h_init := rh[h0.toNat]'hh0_rh
       refine wp_loop_group (CombineRJInv s.modW n.toNat i.toNat Valid
@@ -451,12 +451,12 @@ public theorem buildR_combine_wp (Γ : T.Env)
       · rintro JJ jrem ⟨l, h, j, ⟨⟩⟩ mJ hrecJ ⟨hmJ, hj_lo, hj_le, hjrem, hwJ, hsumJ⟩
         subst mJ
         refine wp_join_group (fun (_ : Tup Val []) mE => mE = mC) ?_ ?_
-        · rintro JE ⟨⟩ mE hmE; subst mE; c0_hsteps_nogrp
+        · rintro JE ⟨⟩ mE hmE; subst mE; ar_hsteps_nogrp
           refine wp_join_group (fun vK mK =>
               vK.1.toNat ≤ n.toNat ∧
               CombineRAllInv s.modW Valid rpool rm rl rh aArr n.toNat s.rcap.toNat
                 s.rm2 s.rl2 s.rh2 rm2 rl2 rh2 Rcmb (n.toNat - j.toNat) (j, vK.1, ⟨⟩) mK) ?_ ?_
-          · rintro JK ⟨k2', ⟨⟩⟩ mK ⟨_, hinvK⟩; c0_hsteps_nogrp
+          · rintro JK ⟨k2', ⟨⟩⟩ mK ⟨_, hinvK⟩; ar_hsteps_nogrp
             exact hrecI (n.toNat - j.toNat) (j, k2', ⟨⟩) mK (by omega) hinvK
           · intro JK hJK
             refine wp_join_group (fun (_ : Tup Val []) mD => mD = mC) ?_ ?_
@@ -465,7 +465,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
               have hkp1 : (k2 + 1#32).toNat = k2.toNat + 1 := by
                 rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
                   Nat.mod_eq_of_lt (by omega : k2.toNat + 1 < 2 ^ 32)]
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               have hh0_64 : (BitVec.setWidth 64 h0).toNat = h0.toNat := bv64_zext32 h0
               have hm_elem : rm[(BitVec.setWidth 64 h0).toNat]'(by rw [hh0_64]; exact hh0_rm) =
                   rm.getD h0.toNat 0#32 := by
@@ -479,13 +479,13 @@ public theorem buildR_combine_wp (Γ : T.Env)
                 hrm2C_rc hrl2C_rc hrh2C_rc hn_rcap hk2_le_i hj_lo hj_le hkp1 hh0_lt hSl hpref
                 hwJ hwC hsumJ hevC hmK_new)
             · intro JD hJD
-              c0_hsplit
+              ar_hsplit
               · exact hJD ⟨⟩ mC rfl
-              · c0_hsplit
+              · ar_hsplit
                 · exact hJD ⟨⟩ mC rfl
                 · have hl0 : l = 0#64 := by c0_bv_omega
                   have hh0_0 : h = 0#64 := by c0_bv_omega
-                  c0_hfast_nogrp
+                  ar_hfast_nogrp
                   have hk2_j : k2.toNat ≤ j.toNat :=
                     Nat.le_trans hk2_le_i (Nat.le_trans (Nat.le_succ _) hj_lo)
                   refine hJK (k2, ⟨⟩) mC ⟨Nat.le_trans hk2_j hj_le, rm2C, rl2C, rh2C, hrm2C_len,
@@ -500,7 +500,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
                       have hjS := hsumJ σ hσ
                       rw [h0c, BitVec.zero_add] at hjS; rw [hjS]; exact hevC σ hσ),
                     hmC⟩
-        · intro JE hJE; c0_hsteps_nogrp
+        · intro JE hJE; ar_hsteps_nogrp
           · have hj_lt : j.toNat < n.toNat := hc
             have hj_a : j.toNat < aArr.length := by omega
             have haj_eq : aArr[j.toNat]'hj_a = aArr.getD j.toNat 0#32 :=
@@ -520,7 +520,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
                 array (t := i32) s.rm2 rm2C ⋆ array64 s.rl2 rl2C ⋆ array64 s.rh2 rh2C ⋆
                 array (t := i32) bPtr bArr ⋆ Rro)
               rfl haj_rm64 (by framecalc using hmC0) ?_
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             let aj := aArr[j.toNat]'hj_a
             have haj_eq' : aj = aArr.getD j.toNat 0#32 := haj_eq
             have haj_eq64 : aArr[(BitVec.setWidth 64 j).toNat]'hj_a64 = aj := by
@@ -538,7 +538,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
               arCtxMem cx s ⋆ array (t := i32) aPtr aArr ⋆ array64 s.rl rl ⋆ array64 s.rh rh ⋆
               array (t := i32) s.rm rm ⋆ array (t := i32) s.rm2 rm2C ⋆ array64 s.rl2 rl2C ⋆
               array64 s.rh2 rh2C ⋆ array (t := i32) bPtr bArr ⋆ Rro
-            refine head_wp_call rfl (hMcmp _ _ _ _
+            refine FC.Head.head_wp_call rfl (hMcmp _ _ _ _
               ⟨s.rpool, rpool, rm_aj.toNat, rm_h0.toNat, Rmc,
                 (by apply BitVec.eq_of_toNat_eq; dsimp only [rm_aj]; simp [Nat.mul_comm]),
                 (by apply BitVec.eq_of_toNat_eq; dsimp only [rm_h0]; simp [hh0_64, Nat.mul_comm]),
@@ -546,7 +546,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
                 (by rw [hrm_h0_eq]; exact (hSl _ hh0_lt).1),
                 (by rw [hrm_aj_eq, ← haj_eq]; exact (hSl _ haj_lt).2),
                 (by dsimp only [Rmc]; framecalc using hmC0), fun cmp hcmp => ?_⟩)
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             · have hcmp0 : cmp = 0#32 := by assumption
               have hsym : symListAt rpool (rm.getD (aArr.getD j.toNat 0#32).toNat 0#32).toNat =
                   symListAt rpool (rm.getD h0.toNat 0#32).toNat := by
@@ -568,13 +568,13 @@ public theorem buildR_combine_wp (Γ : T.Env)
                 array (t := i32) s.rm rm ⋆ array (t := i32) s.rpool rpool ⋆
                 array (t := i32) s.rm2 rm2C ⋆ array64 s.rl2 rl2C ⋆ array64 s.rh2 rh2C ⋆
                 array (t := i32) bPtr bArr ⋆ Rro
-              refine head_wp_call rfl (hCadd _ _ _ _
+              refine FC.Head.head_wp_call rfl (hCadd _ _ _ _
                 ⟨s, Rcadd, hMasks, (by dsimp only [Arg.val, Rcadd]; framecalc using hmC0),
                   fun nl nh hcadd => ?_⟩)
               have hjp1 : (j + 1#32).toNat = j.toNat + 1 := by
                 rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
                   Nat.mod_eq_of_lt (by omega : j.toNat + 1 < 2 ^ 32)]
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               exact hrecJ (n.toNat - (j + 1#32).toNat) (nl, nh, j + 1#32, ⟨⟩) mC
                 (by omega) (combineR_cadd_step hj_lt hj_lo hjp1 hsym
                   (by rw [← hrlj_eq, ← hrhj_eq]; exact hcadd) hwJ hsumJ)
@@ -600,7 +600,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
           simp [hi_eq, tailRWords_zero]
         omega
       dsimp only [Rcmb] at hmC
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let s' : ArCtxState := { s with
         cur_rm := s.rm2, cur_rl := s.rl2, cur_rh := s.rh2, cur_rp := s.rpool, cur_nr := k2 }
       have hm_ret : (arCtxMem cx s' ⋆ array (t := i32) s'.rule_off ruleOff ⋆

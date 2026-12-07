@@ -10,10 +10,9 @@ public import LeanQbe.T.Examples.Bitblast.Src.Aig
 import LeanQbe.T.Examples.Bitblast.Proofs.Aig.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -24,14 +23,13 @@ Requires zero `Cache.WF` invariant on `htSlots`: relies solely on dynamic verifi
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
-open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
-open LeanQbe.T.ProofKit
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open Std.ExtHashMap
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
@@ -40,39 +38,19 @@ open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Src.Aig
 open LeanQbe.T.Examples.Bitblast.Ref
 
-@[local c0_load] private theorem c0_load_array64_u32_mem {a : BitVec 64} {i : BitVec 32}
-    {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (array64 a xs ⋆ R) m) (hi : i.toNat < xs.length) :
-    loadVal m i64 (a + i.setWidth 64 * 8) = some (xs[i.toNat]'hi) := by
-  rw [array64_eq_array] at hm
-  exact c0_load_array_i64_u32 hm hi
-
-@[local c0_store] private theorem c0_store_array64_u32_mem {a : BitVec 64} {i : BitVec 32}
-    {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (v : BitVec 64) (hm : (array64 a xs ⋆ R) m) (hi : i.toNat < xs.length) :
-    storeOk m i64 (a + i.setWidth 64 * 8) ∧
-      (array64 a (xs.set i.toNat v) ⋆ R) (storeMem m i64 (a + i.setWidth 64 * 8) v) := by
-  rw [array64_eq_array] at hm ⊢
-  exact c0_store_array_i64_u32 v hm hi
-
 private theorem packAigGate_zext_shl32 (l r : BitVec 32) :
     l.setWidth 64 ||| (r.setWidth 64 <<< 32) =
       packAigGate (UInt32.ofBitVec l) (UInt32.ofBitVec r) := rfl
 
 private theorem bv32_shl1_shr1_toNat {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     ((x <<< 1) >>> 1).toNat = x.toNat := by
-  rw [bv_c0_toNat_ushiftRight_nat, bv_c0_toNat_shiftLeft_nat, Nat.pow_one,
-    Nat.mod_eq_of_lt (by omega)]
-  omega
+  wnf_omega
 
 private theorem u32_ofBv_shl1 {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     UInt32.ofBitVec (x <<< 1) = UInt32.ofNat (2 * x.toNat) := by
-  apply UInt32.toBitVec_inj.mp
-  apply BitVec.eq_of_toNat_eq
-  change (x <<< 1).toNat = (UInt32.ofNat (2 * x.toNat)).toNat
-  rw [UInt32.toNat_ofNat', bv_c0_toNat_shiftLeft_nat, Nat.pow_one,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
+  apply UInt32.toBitVec_inj.mp; apply BitVec.eq_of_toNat_eq
+  change (x <<< 1).toNat = (BitVec.ofNat 32 (2 * x.toNat)).toNat
+  wnf_omega
 
 private theorem evalLit_two_mul_node (g : Aig) (ρ : Nat → Bool) {idx : BitVec 32}
     (hidx : idx.toNat < 2 ^ 31) :
@@ -81,14 +59,10 @@ private theorem evalLit_two_mul_node (g : Aig) (ρ : Nat → Bool) {idx : BitVec
   have hlsr : ((UInt32.ofBitVec (idx <<< 1)) >>> 1).toNat = idx.toNat := by
     rw [u32_ofBv_shr1_toNat, bv32_shl1_shr1_toNat hidx]
   have hand : (UInt32.ofBitVec (idx <<< 1) &&& 1) = 0 := by
-    apply UInt32.toBitVec_inj.mp
-    apply BitVec.eq_of_toNat_eq
+    apply UInt32.toBitVec_inj.mp; apply BitVec.eq_of_toNat_eq
     change ((idx <<< 1) &&& 1#32).toNat = 0
-    rw [bv_c0_toNat_and_one_32, bv_c0_toNat_shiftLeft_nat, Nat.pow_one,
-      Nat.mod_eq_of_lt (show idx.toNat * 2 < 2 ^ 32 by omega)]
-    omega
-  rw [hlsr, hand]
-  simp
+    rw [bv32_and1_toNat]; wnf_omega
+  rw [hlsr, hand]; simp
 
 private theorem evalLit_hit_gate {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {idx l r : BitVec 32}
     {i : Nat} (hi : i < g.nodes.size) (hidx : idx.toNat = g.A + 1 + i)
@@ -190,7 +164,9 @@ private theorem bv_mk_and_push_post {Q : Post [i32]} {h : Val i64} {lhs rhs l r 
     (fun _ _ _ => hoom0) (fun _ => ⟨?_, fun ρ => ?_⟩) ?_
   · have : (hdr.aig_len <<< 1 >>> 1).toNat = hdr.aig_len.toNat :=
       bv32_shl1_shr1_toNat hlen_lt_31
-    c0_bv_omega [this, hlen_plus1_lt32]
+    dsimp only
+    have h1 : (hdr.aig_len + 1#32).toNat = hdr.aig_len.toNat + 1 := by bv_omega
+    omega
   · have hres_eq : UInt32.ofBitVec (hdr.aig_len <<< 1) = res.2 := by
       rw [u32_ofBv_shl1 hlen_lt_31, hinv.aig_len_eq]
       rfl
@@ -276,7 +252,7 @@ private theorem bv_mk_and_hit_post {Q : Post [i32]} {h : Val i64} {lhs rhs l r i
     (Modifies.refl _ hdr) (Aig.extends_rfl g) (Nat.le_succ _) hinv
     (fun h => absurd hoom0 h) (fun _ _ _ => hoom0) (fun _ => ⟨?_, fun ρ => ?_⟩) hm
   · have hshr := bv32_shl1_shr1_toNat hidx_31
-    c0_bv_omega [hshr, hidx_lt]
+    omega
   · rw [evalLit_hit_gate hinv.wf ρ hi_lt hidx_eq hidx_31 hl_eq hr_eq, heval_lr]
 
 /-- WP soundness proof for `bv_mk_and` against `bvMkAndSpec`. -/
@@ -285,208 +261,225 @@ public theorem bv_mk_and_wp (Γ : Env)
     ∀ xs m Q X, bvMkAndSpec xs m Q X → Func.wp Γ bv_mk_and_body xs m Q X := by
   rintro ⟨h, lhs, rhs, ⟨⟩⟩ m Q X
     ⟨hdr, g, aigWords, htSlots, R, hinv, hbd_in, hm, hQ⟩
-  c0_hstraight; c0_hsplit
-  · have hoom_ne : hdr.oom ≠ 0#32 := by c0_bv_omega [hc]
-    c0_hsteps
-    exact hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
-      (Nat.le_succ _) hinv (fun _ => hoom_ne)
-      (fun h0 => absurd h0 hoom_ne) (fun h0 => absurd h0 hoom_ne) hm
-  have hoom0 : hdr.oom = 0#32 := by c0_bv_omega [hc]
-  clear hc
-  have ⟨hl_bd, hr_bd⟩ := hbd_in hoom0
-  have hlen_pos : 0 < hdr.aig_len.toNat := by
-    have := hinv.aig_len_eq; omega
-  c0_hstraight; c0_hsplit
-  · have hl0 : lhs = 0#32 := by c0_bv_omega [hc]
-    subst hl0; c0_hsteps
-    exact hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
-      (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
-      (fun _ => ⟨by simpa using hlen_pos, fun ρ => by simp⟩) hm
-  clear hc; c0_hstraight; c0_hsplit
-  · have hr0 : rhs = 0#32 := by c0_bv_omega [hc]
-    subst hr0; c0_hsteps
-    exact hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
-      (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
-      (fun _ => ⟨by simpa using hlen_pos, fun ρ => by simp⟩) hm
-  clear hc; c0_hstraight; c0_hsplit
-  · have hl1 : lhs = 1#32 := by c0_bv_omega [hc]
-    subst hl1; c0_hsteps
-    exact hQ rhs hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
-      (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
-      (fun _ => ⟨hr_bd, fun ρ => by simp⟩) hm
-  clear hc; c0_hstraight; c0_hsplit
-  · have hr1 : rhs = 1#32 := by c0_bv_omega [hc]
-    subst hr1; c0_hsteps
-    exact hQ lhs hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
-      (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
-      (fun _ => ⟨hl_bd, fun ρ => by simp⟩) hm
-  clear hc; c0_hstraight; c0_hsplit
-  · have hlr : lhs = rhs := by c0_bv_omega [hc]
-    subst hlr; c0_hsteps
-    exact hQ lhs hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
-      (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
-      (fun _ => ⟨hl_bd, fun ρ => by simp⟩) hm
-  clear hc; c0_hstraight; c0_hsplit
-  · have hcomp : lhs = rhs ^^^ 1#32 := by simpa [beq_iff_eq] using hc
-    subst hcomp; c0_hsteps
-    refine hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
-      (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
-      (fun _ => ⟨by simpa using hlen_pos, fun ρ => ?_⟩) hm
-    rw [evalLit_ofBv_xor1]; simp
-  clear hc
-  refine wp_join_state_pure (α := BitVec 32 × BitVec 32)
-    (fun lr => (lr.1, lr.2, ()))
-    (fun lr => (lr.1 >>> 1).toNat < hdr.aig_len.toNat ∧
-      (lr.2 >>> 1).toNat < hdr.aig_len.toNat ∧
-      ∀ ρ, (g.evalLit ρ (UInt32.ofBitVec lr.1) && g.evalLit ρ (UInt32.ofBitVec lr.2)) =
-        (g.evalLit ρ (UInt32.ofBitVec lhs) && g.evalLit ρ (UInt32.ofBitVec rhs)))
-    ?_ ?_
-  · intro J ⟨l, r⟩ ⟨hl_lt, hr_lt, heval_lr⟩
-    c0_hstraight
-    refine wp_join0 (fun _ => False) (fun _ _ h => h.elim) (fun J' hJ' => ?_)
-    c0_hstraight
-    have ha_lt_len : ¬ hdr.aig_len.toNat ≤ hdr.num_atoms.toNat := by
-      have h1 := hinv.num_atoms_eq; have h2 := hinv.aig_len_eq; omega
-    c0_hsplit
-    · exfalso; exact ha_lt_len (by c0_bv_omega [hc])
-    clear hc; c0_hstraight; c0_hsplit
-    · exfalso; c0_bv_omega [hc, hl_lt]
-    clear hc; c0_hstraight; c0_hsplit
-    · exfalso; c0_bv_omega [hc, hr_lt]
-    clear hc; clear hJ'
-    c0_hstraight
-    c0_call hHash
-    intro h0_hash
-    c0_hsteps_nogrp
-    have hmask_h0 : (h0_hash &&& hdr.ht_mask).toNat < htSlots.length :=
-      hinv.ht_mask_lt h0_hash
-    refine wp_while_break_state
-      (β := BitVec 32 × BitVec 32 × BitVec 32)
-      (α := BitVec 32 × BitVec 32)
-      (fun b => (b.1, b.2.1, b.2.2, ()))
-      (fun b ml => ml = m ∧ b.2.1.toNat < htSlots.length)
-      (fun s => (s.1, s.2, ()))
-      (fun s => 64 - s.2.toNat)
-      (fun s ml => ml = m ∧ s.1.toNat < htSlots.length ∧ s.2.toNat ≤ 64)
-      ?_ ?_ ?_
-    · intro B ⟨slot, wslot, probe⟩ m_after ⟨hm_after, hwslot⟩
-      dsimp only at hwslot
-      subst m_after
-      c0_hstraight
-      have hlen_gt : hdr.num_atoms.toNat + 1 ≤ hdr.aig_len.toNat := by
-        have := hinv.num_atoms_eq; have := hinv.aig_len_eq; omega
-      have hna1_eq : (hdr.num_atoms + 1#32).toNat = g.A + 1 := by
-        have := hinv.num_atoms_eq; have := hinv.aig_len_eq; c0_bv_omega [this]
-      have hng_eq : (hdr.aig_len - (hdr.num_atoms + 1#32)).toNat = g.nodes.size := by
-        have := hinv.num_atoms_eq; have := hinv.aig_len_eq; c0_bv_omega [this, hna1_eq]
-      have hcap_lt_dim : hdr.aig_cap.toNat < bvDimacsBound :=
-        hinv.aig_cap_eq ▸ hinv.aig_cap_lt
-      have hdim_val : bvDimacsBound = 268435456 := rfl
-      refine wp_join0 (fun m_oom => m_oom = m ∧
-        ¬(hdr.aig_len.toNat < hdr.aig_cap.toNat ∧ g.nodes.size < bvMaxGates)) ?_ ?_
-      · intro _ m_oom ⟨hm_oom, hfail⟩
-        subst hm_oom
-        c0_hsteps
-        simp only [sep_emp] at hm
-        change (bvHdrMem h { hdr with oom := 1#32 } ⋆
-          (array64 hdr.aig_ptr aigWords ⋆
-            (array (t := i32) hdr.ht_ptr htSlots ⋆ R))) m at hm
-        exact bv_mk_and_oom_post hinv hoom0 hfail hm hQ
-      · intro Joom hJoom
-        c0_hstraight; c0_hsplit
-        · have hge : ¬ hdr.aig_len.toNat < hdr.aig_cap.toNat := by c0_bv_omega [hc]
-          c0_hsteps; exact hJoom m ⟨rfl, fun ⟨h1, _⟩ => hge h1⟩
-        have hcap_ok : hdr.aig_len.toNat < hdr.aig_cap.toNat := by c0_bv_omega [hc]
-        clear hc; c0_hstraight; c0_hsplit
-        · exfalso
-          have hge : bvDimacsBound ≤ hdr.aig_len.toNat := by
-            unfold bvDimacsBound; c0_bv_omega [hc]
-          omega
-        have hlen_dim : hdr.aig_len.toNat < bvDimacsBound := by
-          unfold bvDimacsBound; c0_bv_omega [hc]
-        clear hc; c0_hstraight
-        have hgs : g.nodes.size < 2 ^ 32 := by
-          have := hinv.gates_bound; unfold bvMaxGates at this; omega
-        have hmv : (bvMaxGates : Nat) < 2 ^ 32 := by unfold bvMaxGates; decide
-        have hng_bv : hdr.aig_len - (hdr.num_atoms + (1 : BitVec 32)) =
-            BitVec.ofNat 32 g.nodes.size := by
-          apply BitVec.eq_of_toNat_eq
-          rw [show (1 : BitVec 32) = 1#32 from rfl, hng_eq, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt hgs]
-        have hbvmax : (89478485 : BitVec 32) = BitVec.ofNat 32 bvMaxGates := rfl
-        refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
-        · rw [hng_bv, hbvmax] at hc
-          simp only [Arg.val, BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hgs,
-            Nat.mod_eq_of_lt hmv, decide_eq_true_eq] at hc
-          c0_hsteps
-          exact hJoom m ⟨rfl, fun ⟨_, h2⟩ => by omega⟩
-        rw [hng_bv, hbvmax] at hc
-        simp only [Arg.val, BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hgs,
-          Nat.mod_eq_of_lt hmv, decide_eq_false_iff_not] at hc
-        have hng_max : g.nodes.size < bvMaxGates := by omega
-        clear hc hJoom
-        have hlen_lt_aw : hdr.aig_len.toNat < aigWords.length :=
-          hinv.aig_cap_eq ▸ hcap_ok
-        iterate 6 c0_hstep
-        have hsw : (BitVec.setWidth 64 hdr.aig_len).toNat = hdr.aig_len.toNat := by simp
-        have hkey : BitVec.setWidth 64 l ||| BitVec.setWidth 64 r <<< OfNat.ofNat 32 =
-            packAigGate (UInt32.ofBitVec l) (UInt32.ofBitVec r) := rfl
-        rw [hsw, hkey] at hm
-        iterate 7 c0_hstep
-        have hwsw : (BitVec.setWidth 64 wslot).toNat = wslot.toNat := by simp
-        simp only [sep_emp] at hm
-        rw [hwsw] at hm
-        try rw [show (1 : BitVec 32) = 1#32 from rfl] at hm
-        exact bv_mk_and_push_post hinv hl_lt hr_lt heval_lr hoom0 hcap_ok hlen_dim hng_max
-          (sep_ac hm) hQ
-    · intro B L ⟨slot, probe⟩ ml hB hL ⟨hm_eq, hslot_lt, hprobe_le⟩
-      subst ml
-      c0_hstraight; c0_hsplit
-      · have hprobe_lt : probe.toNat < 64 := by c0_bv_omega [hc]
-        clear hc
-        c0_hstraight; c0_hsplit
-        · c0_hsteps
-          exact hB (slot, slot, probe) m ⟨rfl, hslot_lt⟩
-        clear hc
-        c0_hstraight
-        refine wp_join0 (fun ml' => ml' = m) ?_ ?_
-        · intro _ ml' hml'
-          subst ml'
-          c0_hsteps
-          have hslot'_lt : ((slot + (probe + 1#32)) &&& hdr.ht_mask).toNat < htSlots.length :=
-            hinv.ht_mask_lt (slot + (probe + 1#32))
-          exact hL ((slot + (probe + 1#32)) &&& hdr.ht_mask, probe + 1#32) m
-            (by c0_bv_omega [hprobe_lt]) ⟨rfl, hslot'_lt, by c0_bv_omega [hprobe_lt]⟩
-        · intro Jmiss hJmiss
-          c0_hstraight; c0_hsplit
-          · have hidx_gt : hdr.num_atoms.toNat < (htSlots[slot.toNat]).toNat := by
-              c0_bv_omega [hc]
-            clear hc
-            c0_hstraight; c0_hsplit
-            · have hidx_lt : (htSlots[slot.toNat]).toNat < hdr.aig_len.toNat := by
-                c0_bv_omega [hc]
-              clear hc
-              have hidx_lt_aw : (htSlots[slot.toNat]).toNat < aigWords.length := by
-                have := hinv.aig_len_eq; have := hinv.aig_len_le_cap; omega
-              c0_hstraight; c0_hsplit
-              · have hkey_eq : aigWords[(htSlots[slot.toNat]).toNat]'hidx_lt_aw =
-                    packAigGate (UInt32.ofBitVec l) (UInt32.ofBitVec r) := by
-                  simpa [packAigGate_zext_shl32] using hc
-                clear hc
-                c0_hsteps
-                exact bv_mk_and_hit_post hinv heval_lr hoom0 hidx_gt hidx_lt hidx_lt_aw
-                  hkey_eq hm hQ
-              · c0_hsteps; exact hJmiss m rfl
-            · c0_hsteps; exact hJmiss m rfl
-          · c0_hsteps; exact hJmiss m rfl
-      · c0_hsteps
-        exact hB (slot, h0_hash &&& hdr.ht_mask, probe) m ⟨rfl, hmask_h0⟩
-    · intro B L hB hL
-      c0_hsteps
-      exact hL (h0_hash &&& hdr.ht_mask, 0#32) m ⟨rfl, hmask_h0, by dsimp only; decide⟩
-  · intro J hJ
-    c0_hstraight; c0_hsplit
-    · c0_hsteps; exact hJ (rhs, lhs) ⟨hr_bd, hl_bd, fun ρ => Bool.and_comm _ _⟩
-    · c0_hsteps; exact hJ (lhs, rhs) ⟨hl_bd, hr_bd, fun _ => rfl⟩
+  have haig_cap_eq := hinv.aig_cap_eq
+  have haig_len_le_cap := hinv.aig_len_le_cap
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hoom_ne : hdr.oom ≠ 0#32 := by bv_omega
+        exact hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
+          (Nat.le_succ _) hinv (fun _ => hoom_ne)
+          (fun h0 => absurd h0 hoom_ne) (fun h0 => absurd h0 hoom_ne) hm
+    · ftactic =>
+        have hoom0 : hdr.oom = 0#32 := by bv_omega
+        have hl0 : lhs = 0#32 := by bv_omega
+        subst hl0
+        have hlen_pos : 0 < hdr.aig_len.toNat := by have := hinv.aig_len_eq; omega
+        exact hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
+          (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
+          (fun _ => ⟨by simpa using hlen_pos, fun ρ => by simp⟩) hm
+    · ftactic =>
+        have hoom0 : hdr.oom = 0#32 := by bv_omega
+        have hr0 : rhs = 0#32 := by bv_omega
+        subst hr0
+        have hlen_pos : 0 < hdr.aig_len.toNat := by have := hinv.aig_len_eq; omega
+        exact hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
+          (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
+          (fun _ => ⟨by simpa using hlen_pos, fun ρ => by simp⟩) hm
+    · ftactic =>
+        have hoom0 : hdr.oom = 0#32 := by bv_omega
+        have ⟨_, hr_bd⟩ := hbd_in hoom0
+        have hl1 : lhs = 1#32 := by bv_omega
+        subst hl1
+        exact hQ rhs hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
+          (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
+          (fun _ => ⟨hr_bd, fun ρ => by simp⟩) hm
+    · ftactic =>
+        have hoom0 : hdr.oom = 0#32 := by bv_omega
+        have ⟨hl_bd, _⟩ := hbd_in hoom0
+        have hr1 : rhs = 1#32 := by bv_omega
+        subst hr1
+        exact hQ lhs hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
+          (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
+          (fun _ => ⟨hl_bd, fun ρ => by simp⟩) hm
+    · ftactic =>
+        have hoom0 : hdr.oom = 0#32 := by bv_omega
+        have ⟨hl_bd, _⟩ := hbd_in hoom0
+        have hlr : lhs = rhs := by bv_omega
+        subst hlr
+        exact hQ lhs hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
+          (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
+          (fun _ => ⟨hl_bd, fun ρ => by simp⟩) hm
+    · ftactic =>
+        have hoom0 : hdr.oom = 0#32 := by bv_omega
+        have hcomp : lhs = rhs ^^^ 1#32 := by bv_omega
+        subst hcomp
+        have hlen_pos : 0 < hdr.aig_len.toNat := by have := hinv.aig_len_eq; omega
+        refine hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
+          (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
+          (fun _ => ⟨by simpa using hlen_pos, fun ρ => ?_⟩) hm
+        rw [evalLit_ofBv_xor1]; simp
+    · ftactic =>
+        have hoom0 : hdr.oom = 0#32 := by bv_omega
+        have ⟨hl_bd, hr_bd⟩ := hbd_in hoom0
+        refine wp_join_state_pure (α := BitVec 32 × BitVec 32)
+          (fun lr => (lr.1, lr.2, ()))
+          (fun lr => (lr.1 >>> 1).toNat < hdr.aig_len.toNat ∧
+            (lr.2 >>> 1).toNat < hdr.aig_len.toNat ∧
+            ∀ ρ, (g.evalLit ρ (UInt32.ofBitVec lr.1) && g.evalLit ρ (UInt32.ofBitVec lr.2)) =
+              (g.evalLit ρ (UInt32.ofBitVec lhs) && g.evalLit ρ (UInt32.ofBitVec rhs)))
+          ?_ ?_
+        · intro J ⟨l, r⟩ ⟨hl_lt, hr_lt, heval_lr⟩
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have ha_lt_len : ¬ hdr.aig_len.toNat ≤ hdr.num_atoms.toNat := by
+                  have h1 := hinv.num_atoms_eq; have h2 := hinv.aig_len_eq; omega
+                refine wp_join0 (fun _ => False) (fun _ _ h => h.elim) (fun J' hJ' => ?_)
+                sym =>
+                  fsteps_nogrp
+                  fcall hHash
+                  fsteps_nogrp
+                  ftactic =>
+                        clear hJ'
+                        rename_i h0_hash
+                        have hmask_h0 : (h0_hash &&& hdr.ht_mask).toNat < htSlots.length :=
+                          hinv.ht_mask_lt h0_hash
+                        refine wp_while_break_state
+                          (β := BitVec 32 × BitVec 32 × BitVec 32)
+                          (α := BitVec 32 × BitVec 32)
+                          (fun b => (b.1, b.2.1, b.2.2, ()))
+                          (fun b ml => ml = m ∧ b.2.1.toNat < htSlots.length)
+                          (fun s => (s.1, s.2, ()))
+                          (fun s => 64 - s.2.toNat)
+                          (fun s ml => ml = m ∧ s.1.toNat < htSlots.length ∧ s.2.toNat ≤ 64)
+                          ?_ ?_ ?_
+                        · intro B ⟨slot, wslot, probe⟩ m_after ⟨hm_after, hwslot⟩
+                          dsimp only at hwslot
+                          subst m_after
+                          sym =>
+                            fsteps_nogrp
+                            ftactic =>
+                              have hlen_gt : hdr.num_atoms.toNat + 1 ≤ hdr.aig_len.toNat := by
+                                have := hinv.num_atoms_eq; have := hinv.aig_len_eq; omega
+                              have hcap_lt_dim : hdr.aig_cap.toNat < bvDimacsBound :=
+                                hinv.aig_cap_eq ▸ hinv.aig_cap_lt
+                              have hdim_val : bvDimacsBound = 268435456 := rfl
+                              refine wp_join0 (fun m_oom => m_oom = m ∧
+                                ¬(hdr.aig_len.toNat < hdr.aig_cap.toNat ∧
+                                  g.nodes.size < bvMaxGates)) ?_ ?_
+                              · intro _ m_oom ⟨hm_oom, hfail⟩
+                                subst hm_oom
+                                sym =>
+                                  fsteps
+                                  ftactic =>
+                                    exact bv_mk_and_oom_post hinv hoom0 hfail (by framecalc) hQ
+                              · intro Joom hJoom
+                                have hsub_eq :
+                                    (2 ^ 32 - (hdr.num_atoms.toNat + 1) % 2 ^ 32 +
+                                      hdr.aig_len.toNat) % 2 ^ 32 = g.nodes.size := by
+                                  have h1 : hdr.num_atoms.toNat = g.A := hinv.num_atoms_eq
+                                  have h2 : hdr.aig_len.toNat = g.A + 1 + g.nodes.size :=
+                                    hinv.aig_len_eq
+                                  have hlt : hdr.aig_len.toNat < 2 ^ 32 := hdr.aig_len.isLt
+                                  rw [h2] at hlt
+                                  rw [h1, h2]
+                                  rw [Nat.mod_eq_of_lt (by omega : g.A + 1 < 2 ^ 32)]
+                                  have he : 2 ^ 32 - (g.A + 1) + (g.A + 1 + g.nodes.size) =
+                                      g.nodes.size + 2 ^ 32 := by omega
+                                  rw [he, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic =>
+                                      have hge :
+                                          ¬ hdr.aig_len.toNat < hdr.aig_cap.toNat := by bv_omega
+                                      exact ⟨rfl, fun ⟨h1, _⟩ => hge h1⟩
+                                  · ftactic =>
+                                      have hng_lt : ¬ g.nodes.size < bvMaxGates := by
+                                        simp only [BitVec.reduceToNat] at *
+                                        rw [hsub_eq] at *
+                                        unfold bvMaxGates
+                                        omega
+                                      exact ⟨rfl, fun ⟨_, h2⟩ => hng_lt h2⟩
+                                  · ftactic =>
+                                      have hcap_ok :
+                                          hdr.aig_len.toNat < hdr.aig_cap.toNat := by bv_omega
+                                      have hlen_dim : hdr.aig_len.toNat < bvDimacsBound := by
+                                        unfold bvDimacsBound; bv_omega
+                                      have hng_max : g.nodes.size < bvMaxGates := by
+                                        simp only [BitVec.reduceToNat] at *
+                                        rw [hsub_eq] at *
+                                        unfold bvMaxGates
+                                        omega
+                                      clear hJoom
+                                      have hlen_lt_aw : hdr.aig_len.toNat < aigWords.length :=
+                                        hinv.aig_cap_eq ▸ hcap_ok
+                                      subst_vars
+                                      try simp only [Prod.snd]
+                                      rw [packAigGate_zext_shl32] at *
+                                      refine bv_mk_and_push_post (wslot := wslot) hinv hl_lt hr_lt
+                                        heval_lr hoom0 hcap_ok hlen_dim hng_max ?_ hQ
+                                      framecalc
+                        · intro B L ⟨slot, probe⟩ ml hB hL ⟨hm_eq, hslot_lt, hprobe_le⟩
+                          subst ml
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                exact hB (slot, slot, probe) m ⟨rfl, hslot_lt⟩
+                            · ftactic =>
+                                have hprobe_lt : probe.toNat < 64 := by bv_omega
+                                refine wp_join0 (fun ml' => ml' = m) ?_ ?_
+                                · intro _ ml' hml'
+                                  subst ml'; rw [Blocks.get_here]
+                                  sym =>
+                                    fsteps
+                                    ftactic =>
+                                      have hslot'_lt := hinv.ht_mask_lt (slot + (probe + 1#32))
+                                      exact hL
+                                        ((slot + (probe + 1#32)) &&& hdr.ht_mask, probe + 1#32)
+                                        m (by bv_omega) ⟨rfl, hslot'_lt, by bv_omega⟩
+                                · intro Jmiss hJmiss
+                                  have haig_len_aw : hdr.aig_len.toNat ≤ aigWords.length := by
+                                    have := hinv.aig_len_eq; omega
+                                  sym =>
+                                    fsteps_nogrp
+                                    · ftactic =>
+                                        have hidx_gt :
+                                            hdr.num_atoms.toNat < (htSlots[slot.toNat]).toNat := by
+                                          assumption
+                                        have hidx_lt :
+                                            (htSlots[slot.toNat]).toNat < hdr.aig_len.toNat := by
+                                          assumption
+                                        have hidx_lt_aw :
+                                            (htSlots[slot.toNat]).toNat < aigWords.length := by
+                                          omega
+                                        have hkey_raw :
+                                            aigWords[(htSlots[slot.toNat]).toNat]'hidx_lt_aw =
+                                              BitVec.setWidth 64 l |||
+                                                BitVec.setWidth 64 r <<< OfNat.ofNat 32 := by
+                                          assumption
+                                        have hkey_eq :
+                                            aigWords[(htSlots[slot.toNat]).toNat]'hidx_lt_aw =
+                                              packAigGate (UInt32.ofBitVec l)
+                                                (UInt32.ofBitVec r) :=
+                                          hkey_raw.trans (packAigGate_zext_shl32 l r)
+                                        exact bv_mk_and_hit_post hinv heval_lr hoom0 hidx_gt hidx_lt
+                                          hidx_lt_aw hkey_eq hm hQ
+                                    · ftactic => exact rfl
+                                    · ftactic => exact rfl
+                                    · ftactic => exact rfl
+                            · ftactic =>
+                                exact hB (slot, h0_hash &&& hdr.ht_mask, probe) m ⟨rfl, hmask_h0⟩
+                        · intro B L hB hL
+                          sym =>
+                            fsteps
+                            ftactic =>
+                              exact hL (h0_hash &&& hdr.ht_mask, 0#32) m
+                                ⟨rfl, hmask_h0, by dsimp only; decide⟩
+        · intro J hJ
+          sym =>
+            fsteps
+            · ftactic => exact hJ (rhs, lhs) ⟨hr_bd, hl_bd, fun _ => Bool.and_comm _ _⟩
+            · ftactic => exact hJ (lhs, rhs) ⟨hl_bd, hr_bd, fun _ => rfl⟩
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Aig

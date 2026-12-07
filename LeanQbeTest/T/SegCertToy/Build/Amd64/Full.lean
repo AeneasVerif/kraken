@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbeTest.T.SegCertToy.SrcFull
 public import LeanQbeTest.T.SegCertToy.Build.Inl.Full
@@ -8,6 +8,9 @@ public import LeanQbeTest.T.SegCertToy.Build.Amd64.S1
 public import LeanQbeTest.T.SegCertToy.Build.Amd64.S2
 public import LeanQbeTest.T.SegCertToy.Build.Amd64.S2.ToyMix2
 public import LeanQbeTest.T.SegCertToy.Build.Amd64.S3
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Whole-Module Subsystem-Aligned Certificate on SysV x64
@@ -52,5 +55,9 @@ theorem allSegs_link :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       inlMod [] [] 0 2048 :=
   LinkedCert.ofSegs allSegChunks allSegs_fns_eq allSegs_link
+
+
+#assert_std3 allSegs_fns_eq
+#assert_std3 allSegs_link
 
 end LeanQbeTest.T.SegCertToy.Build.Amd64.Full

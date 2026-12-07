@@ -10,7 +10,8 @@ import LeanQbe.T.MainInline
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.RegaTestKit
-meta import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.IselCcmpLemmas
 meta import LeanQbe.T.RegaLemmas4
 meta import LeanQbe.T.RegaFlatLemmas
@@ -49,9 +50,9 @@ open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds
 
 /-! ## 1. Compilation & Inspection Helpers -/
 
-/-- `armTarget.toIsa` with Wave 6.2-B `OPT-8` (`ccmp?`, `selectNeg?`) switched off. -/
+/-- `armIsa` with Wave 6.2-B `OPT-8` (`ccmp?`, `selectNeg?`) switched off. -/
 meta def armIsaNoOpt8 : Isa :=
-  { armTarget.toIsa with
+  { armIsa with
     gpr :=
       { armGpr with
         ccmp? := none
@@ -218,7 +219,7 @@ meta def okCsnegCount : Except String (List Directive) → Nat
 meta def hotStats (nm : Sym) : Nat × Nat × Nat × Nat :=
   match plainPolFns.find? (·.name == nm) with
   | some f =>
-    let onRes := Driver.compileFnFlat armTarget.toIsa armLegalTarget f
+    let onRes := Driver.compileFnFlat armIsa armLegalTarget f
     let offRes := Driver.compileFnFlat armIsaNoOpt8 armLegalTarget f
     (okInsns onRes, okInsns offRes, okCcmpCount onRes, okCsnegCount onRes)
   | none => (0, 0, 0, 0)
@@ -243,12 +244,12 @@ meta def hotWins (nm : Sym) : Bool :=
 
 /-! ## 5. Axiom Audit (`std3` only) -/
 
-#print axioms LeanQbe.T.Arm64.armTarget
-#print axioms LeanQbe.T.Arm64.armLabelClean
-#print axioms LeanQbe.T.compile_sound
-#print axioms LeanQbe.T.Arm64.armCcmp_spec
-#print axioms LeanQbe.T.Arm64.armSelectNeg_spec
-#print axioms LeanQbe.T.Rega.lowerFn_correct
-#print axioms LeanQbe.T.Rega.lowerFlatFn_eq_lowerFn
+#assert_std3 LeanQbe.T.Arm64.armTarget
+#assert_std3 LeanQbe.T.Arm64.armLabelClean
+#assert_std3 LeanQbe.T.compile_sound
+#assert_std3 LeanQbe.T.Arm64.armCcmp_spec
+#assert_std3 LeanQbe.T.Arm64.armSelectNeg_spec
+#assert_std3 LeanQbe.T.Rega.lowerFn_correct
+#assert_std3 LeanQbe.T.Rega.lowerFlatFn_eq_lowerFn
 
 end LeanQbeTest.T.Arm64W62CcmpTest

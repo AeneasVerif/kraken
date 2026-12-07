@@ -26,10 +26,9 @@ import LeanQbe.T.Logic.MemLemmas
 # Framed Callee Contracts & Ops for Definition DFc (`Proofs.Definition.FcCallees`)
 
 Parameterized callee contracts and frame-preservation records shared between the framed WP proofs
-of `kissat_def_kitten_extract_and_solve`, `kissat_find_definition`, and `kissat_find_gates`, their
-canonical unframed specializations, and the legacy `ShimFc` compatibility bridge (`0` `Src.*`
-imports, `0` `Proof.*` imports, `0` `FullMem`, `0` `public section`,
-`set_option framecalc.check true`).
+of `kissat_def_kitten_extract_and_solve` and `kissat_find_definition_dir`, and their canonical
+unframed specializations (`0` `Src.*` imports, `0` `Proof.*` imports, `0` `FullMem`,
+`0` `public section`, `set_option framecalc.check true`).
 -/
 
 set_option autoImplicit false
@@ -176,7 +175,7 @@ public theorem adapt_watch_emp {Γ : Env}
     unfold defGatesEmpFrame
     have hrest : ArrSet h extractNonScrArrs { vs with scratch_buf := scr' } =
         ArrSet h extractNonScrArrs vs :=
-      ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+      ArrSet.set_of_not_mem (as := extractNonScrArrs) (a := .scratch_buf) (by decide) scr'
     rw [hrest]
     simpa only [emp_sep, sep_assoc] using hm'
 
@@ -198,7 +197,7 @@ public theorem adapt_solve_emp {Γ : Env}
     have hrest : ArrSet (h.set_fuel fuel') extractNonScrArrs { vs with scratch_buf := scr' } =
         ArrSet h extractNonScrArrs vs := by
       rw [← ArrSet.congr_hdr (h := h) (h' := h.set_fuel fuel') rfl]
-      exact ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+      exact ArrSet.set_of_not_mem (as := extractNonScrArrs) (a := .scratch_buf) (by decide) scr'
     rw [hrest]
     change (Eq ((h.set_fuel fuel').At hp) ⋆ (array (t := i32) h.scratch_buf scr' ⋆
       ArrSet h extractNonScrArrs vs) ⋆ emp ⋆ R) m'
@@ -219,14 +218,14 @@ public theorem adapt_core_emp {Γ : Env}
     unfold defGatesEmpFrame
     have hrest : ArrSet h extractNonScrArrs { vs with scratch_buf := scr' } =
         ArrSet h extractNonScrArrs vs :=
-      ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+      ArrSet.set_of_not_mem (as := extractNonScrArrs) (a := .scratch_buf) (by decide) scr'
     rw [hrest]
     simpa only [emp_sep, sep_assoc] using hm'
 
-/-! ## 2. Framed Contracts & Ops for `kissat_find_definition` -/
+/-! ## 2. Framed Contracts & Ops for `kissat_find_definition_dir` -/
 
 /-- `DefUnitStep` preserves `DefArrLensOk` on any `ArrayFieldTag` list `as`. -/
-public theorem defUnitStep_pres_arrLensOk {Fg : List (List Nat)} {allowLm : Bool}
+private theorem defUnitStep_pres_arrLensOk {Fg : List (List Nat)} {allowLm : Bool}
     {as : List ArrayFieldTag}
     {h h' : FullHdr} {vs vs' : ArrVals}
     (hlen : DefArrLensOk h as vs)
@@ -288,7 +287,7 @@ public theorem defUnitStep_pres_arrLensOk {Fg : List (List Nat)} {allowLm : Bool
     | _ => exact hlen _ ha
 
 /-- `DefUnitExt` preserves `DefArrLensOk` on any `ArrayFieldTag` list `as`. -/
-public theorem defUnitExt_pres_arrLensOk {Fg : List (List Nat)} {allowLm : Bool}
+private theorem defUnitExt_pres_arrLensOk {Fg : List (List Nat)} {allowLm : Bool}
     {as : List ArrayFieldTag}
     {h h' : FullHdr} {vs vs' : ArrVals}
     (hlen : DefArrLensOk h as vs)
@@ -306,7 +305,7 @@ public theorem defUnitExt_pres_arrLensOk {Fg : List (List Nat)} {allowLm : Bool}
     rcases st3 with ⟨h3, vs3⟩
     exact defUnitStep_pres_arrLensOk (ih h1) hstep
 
-/-- Operations on abstract `(Entry, Rel, F)` carried through `kissat_find_definition`. -/
+/-- Operations on abstract `(Entry, Rel, F)` carried through `kissat_find_definition_dir`. -/
 public structure DefUnitCallOps
     (Entry : FullHdr → ArrVals → Nat → BitVec 32 → Prop)
     (Rel : (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop)
@@ -357,7 +356,7 @@ public structure DefUnitCallOps
         Q (ok, ()) m'
 
 /-- Framed `defUnitArrs` call contract for `kissat_def_kitten_extract_and_solve` inside
-`kissat_find_definition*`. -/
+`kissat_find_definition_dir`. -/
 @[expose] public def defKittenExtractAndSolveUnitSpecWith
     (Fg : List (List Nat))
     (Entry : FullHdr → ArrVals → Nat → BitVec 32 → Prop)
@@ -445,31 +444,6 @@ public structure DefUnitCallOps
         (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
         Q () m'
 
-/-- Framed specification for `kissat_find_definition`. -/
-@[expose] public def findDefinitionSpecWith
-    (Fg : List (List Nat))
-    (Entry : FullHdr → ArrVals → Nat → BitVec 32 → Prop)
-    (Rel : (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop)
-    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
-    Spec [i64, i32, i32, i32] [] :=
-  fun (hp, v, np, nn, ()) m Q _ =>
-    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      DefHdrBounds h ∧ DefArrLensOk h defUnitArrs vs ∧
-      DefValsOk Fg h.cur_vars.toNat h.trail_end.toNat vs.values ∧
-      TmkZeroArr vs.tarjan_mark h.cur_vars.toNat ∧ m8MinCap ≤ h.scratch_cap.toNat ∧
-      v.toNat < h.cur_vars.toNat ∧ np.toNat ≤ m8NegOff ∧ nn.toNat ≤ m8NegOff ∧
-      (∀ i < np.toNat, Entry h vs (2 * v.toNat) (vs.scratch_buf[i]?.getD 0#32)) ∧
-      (∀ j < nn.toNat, Entry h vs (2 * v.toNat + 1) (vs.scratch_buf[m8NegOff + j]?.getD 0#32)) ∧
-      (Eq (h.At hp) ⋆ ArrSet h defUnitArrs vs ⋆ F hp h vs ⋆ R) m ∧
-      ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        Rel (h, vs) (h', vs') →
-        TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
-        (∀ i < np.toNat, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
-        (∀ j < nn.toNat, vs'.scratch_buf[m8NegOff + j]? = vs.scratch_buf[m8NegOff + j]?) →
-        (∀ i, 4132 ≤ i → i < fkhInitCnt → vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
-        (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
-        Q () m'
-
 public theorem defUnitCallOps_canon (Fg : List (List Nat)) :
     DefUnitCallOps
       (fun h vs lit w => DefEntryOk Fg vs.arena h.cur_vars.toNat lit w)
@@ -520,7 +494,13 @@ public theorem adapt_extract_canon {Γ : Env} (Fg : List (List Nat))
     unfold defGatesEmpFrame
     have hrest : ArrSet h' unitNonExtractArrs vs' = ArrSet h unitNonExtractArrs vs := by
       rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]
-      exact ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+      exact
+        (ArrSet.set_of_not_mem (as := unitNonExtractArrs)
+          (a := .scratch_buf) (by decide) scr').trans <|
+        (ArrSet.set_of_not_mem (as := unitNonExtractArrs)
+          (a := .tarjan_mark) (by decide) tmk').trans <|
+        (ArrSet.set_of_not_mem (as := unitNonExtractArrs) (a := .wsort) (by decide) wsort').trans <|
+        ArrSet.set_of_not_mem (as := unitNonExtractArrs) (a := .tmp_lits) (by decide) tmp'
     rw [hrest]
     simpa only [emp_sep, sep_assoc] using hm'
 
@@ -569,153 +549,10 @@ public theorem adapt_shrink_canon {Γ : Env} (Fg : List (List Nat))
     unfold defGatesEmpFrame
     have hrest : ArrSet h' unitNonScrArrs vs' = ArrSet h unitNonScrArrs vs := by
       rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]
-      exact ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+      exact ArrSet.set_of_not_mem (as := unitNonScrArrs) (a := .scratch_buf) (by decide) scr'
     rw [hrest]
     change (Eq (h'.At hp) ⋆ (array (t := i32) h.scratch_buf scr' ⋆
       ArrSet h unitNonScrArrs vs) ⋆ emp ⋆ R) m'
-    simpa only [emp_sep, sep_assoc] using hm'
-
-/-! ## 3. Framed Contracts & Ops for `kissat_find_gates` -/
-
-/-- Operations on abstract `(Entry, Rel, F)` carried through `kissat_find_gates`. -/
-public structure DefGatesCallOps
-    (Entry : FullHdr → ArrVals → Nat → BitVec 32 → Prop)
-    (Rel : (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop)
-    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) : Prop where
-  refl : ∀ st, Rel st st
-  trans : ∀ {s1 s2 s3}, Rel s1 s2 → Rel s2 s3 → Rel s1 s3
-  entry_bin : ∀ {h vs lit w}, Entry h vs lit w → GateBinEntryOk h.cur_vars.toNat w
-  entry_pres_lm_scr : ∀ {h vs lm' scr' lit w},
-    Entry h vs lit w → Entry h { vs with lit_mark := lm', scratch_buf := scr' } lit w
-  step_scr : ∀ {hp h vs scr' m}, DefArrLensOk h defGatesArrs vs →
-    scr'.length = h.scratch_cap.toNat →
-    (∀ i < m8PosMask, scr'[i]? = vs.scratch_buf[i]?) →
-    Rel (h, vs) (h, { vs with scratch_buf := scr' }) ∧
-    (F hp h vs m → F hp h { vs with scratch_buf := scr' } m)
-  step_lm_scr : ∀ {h vs lm' scr'},
-    lm'.length = 2 * h.max_vars.toNat → LitMarkClear lm' → scr'.length = h.scratch_cap.toNat →
-    Rel (h, vs) (h, { vs with lit_mark := lm', scratch_buf := scr' })
-
-/-- Extra frame handed to `defGateCallArrs` callees (`equiv`/`and`/`ite`) from `defGatesArrs`. -/
-@[expose] public def gatesCallFrame
-    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
-    BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop :=
-  fun hp h vs => ArrSet h gatesNonCallArrs vs ⋆ F hp h vs
-
-/-- Extra frame handed to `kissat_find_definition` (`defUnitArrs`) from `defGatesArrs`. -/
-@[expose] public def gatesDefFrame
-    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
-    BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop :=
-  fun hp h vs => array (t := i8) h.lit_mark vs.lit_mark ⋆ F hp h vs
-
-/-- Framed `defGateCallArrs` contract for `kissat_find_and_gate` parameterized by `Entry` & `F`. -/
-@[expose] public def findAndGateM8CallSpecWith
-    (Entry : FullHdr → ArrVals → Nat → BitVec 32 → Prop)
-    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
-    Spec [i64, i32, i32, i32] [.bool] :=
-  fun (hp, lit, lit_n, opp_n, ()) m Q _ =>
-    let lit_off : Nat := if (lit &&& 1#32) ≠ 0#32 then gatesM8.half else 0
-    let opp_off : Nat := if (lit &&& 1#32) ≠ 0#32 then 0 else gatesM8.half
-    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      DefHdrBounds h ∧ DefArrLensOk h defGateCallArrs vs ∧ LitMarkClear vs.lit_mark ∧
-      gatesM8.capMin ≤ h.scratch_cap.toNat ∧ lit.toNat < 2 * h.cur_vars.toNat ∧
-      lit_n.toNat ≤ gatesM8.half ∧ opp_n.toNat ≤ gatesM8.half ∧
-      (∀ i < lit_n.toNat,
-        Entry h vs lit.toNat (vs.scratch_buf[lit_off + i]?.getD 0#32)) ∧
-      (∀ j < opp_n.toNat,
-        Entry h vs ((lit ^^^ 1#32).toNat) (vs.scratch_buf[opp_off + j]?.getD 0#32)) ∧
-      (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs ⋆ F hp h vs ⋆ R) m ∧
-      ∀ (ok : Bool) (lm' : List (BitVec 8)) (scr' : List (BitVec 32)) (m' : Mem 64),
-        let vs' := { vs with lit_mark := lm', scratch_buf := scr' }
-        lm'.length = 2 * h.max_vars.toNat → LitMarkClear lm' →
-        ScrFrame vs.scratch_buf scr' gatesM8.winLo gatesM8.winHi →
-        (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs' ⋆ F hp h vs' ⋆ R) m' →
-        Q (ok, ()) m'
-
-/-- Framed `defGateCallArrs` contract for `kissat_find_if_then_else_gate` parameterized by
-`Entry` & `F`. -/
-@[expose] public def findIteGateM8CallSpecWith
-    (Entry : FullHdr → ArrVals → Nat → BitVec 32 → Prop)
-    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
-    Spec [i64, i32, i32, i32] [.bool] :=
-  fun (hp, v, np, nn, ()) m Q _ =>
-    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      DefHdrBounds h ∧ DefArrLensOk h defGateCallArrs vs ∧ LitMarkClear vs.lit_mark ∧
-      gatesM8Ite.capMin ≤ h.scratch_cap.toNat ∧ v.toNat < h.cur_vars.toNat ∧
-      np.toNat ≤ gatesM8Ite.half ∧ nn.toNat ≤ gatesM8Ite.half ∧
-      (∀ i < np.toNat,
-        Entry h vs (2 * v.toNat) (vs.scratch_buf[i]?.getD 0#32)) ∧
-      (∀ j < nn.toNat,
-        Entry h vs (2 * v.toNat + 1) (vs.scratch_buf[gatesM8Ite.half + j]?.getD 0#32)) ∧
-      (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs ⋆ F hp h vs ⋆ R) m ∧
-      ∀ (ok : Bool) (scr' : List (BitVec 32)) (m' : Mem 64),
-        let vs' := { vs with scratch_buf := scr' }
-        ScrFrame vs.scratch_buf scr' gatesM8Ite.winLo gatesM8Ite.winHi →
-        (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs' ⋆ F hp h vs' ⋆ R) m' →
-        Q (ok, ()) m'
-
-/-- Framed specification for `kissat_find_gates`. -/
-@[expose] public def findGatesSpecWith
-    (Fg : List (List Nat))
-    (Entry : FullHdr → ArrVals → Nat → BitVec 32 → Prop)
-    (Rel : (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop)
-    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
-    Spec [i64, i32, i32, i32] [] :=
-  fun (hp, v, np, nn, ()) m Q _ =>
-    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      DefHdrBounds h ∧ DefArrLensOk h defGatesArrs vs ∧
-      DefValsOk Fg h.cur_vars.toNat h.trail_end.toNat vs.values ∧
-      LitMarkClear vs.lit_mark ∧ TmkZeroArr vs.tarjan_mark h.cur_vars.toNat ∧
-      m8MinCap ≤ h.scratch_cap.toNat ∧
-      v.toNat < h.cur_vars.toNat ∧ np.toNat ≤ m8NegOff ∧ nn.toNat ≤ m8NegOff ∧
-      (∀ i < np.toNat, Entry h vs (2 * v.toNat) (vs.scratch_buf[i]?.getD 0#32)) ∧
-      (∀ j < nn.toNat, Entry h vs (2 * v.toNat + 1) (vs.scratch_buf[m8NegOff + j]?.getD 0#32)) ∧
-      (Eq (h.At hp) ⋆ ArrSet h defGatesArrs vs ⋆ F hp h vs ⋆ R) m ∧
-      ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        Rel (h, vs) (h', vs') →
-        TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
-        (∀ i < np.toNat, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
-        (∀ j < nn.toNat, vs'.scratch_buf[m8NegOff + j]? = vs.scratch_buf[m8NegOff + j]?) →
-        (Eq (h'.At hp) ⋆ ArrSet h' defGatesArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
-        Q () m'
-
-public theorem defGatesCallOps_canon (Fg : List (List Nat)) :
-    DefGatesCallOps
-      (fun h vs lit w => DefEntryOk Fg vs.arena h.cur_vars.toNat lit w)
-      (DefUnitExt Fg true) defGatesEmpFrame where
-  refl := DefUnitExt.refl
-  trans := defUnitExt_trans
-  entry_bin := defEntryOk_gateBinEntryOk
-  entry_pres_lm_scr := fun he => he
-  step_scr := fun hl hscr _ =>
-    ⟨defUnitExt_single (defUnitStep_scr_only (defArrLensOk_sub defUnitArrs_sub_gates hl) hscr), id⟩
-  step_lm_scr := fun hlm hclr hscr =>
-    defUnitExt_single (DefUnitStep.litMarkScr _ _ rfl hlm hclr hscr)
-
-public theorem adapt_and_m8_canon {Γ : Env} (Fg : List (List Nat))
-    (hAnd : Γ.Has "kissat_find_and_gate" (findAndGateM8SpecWith defGatesEmpFrame)) :
-    Γ.Has "kissat_find_and_gate"
-      (findAndGateM8CallSpecWith
-        (fun h vs lit w => DefEntryOk Fg vs.arena h.cur_vars.toNat lit w)
-        (gatesCallFrame defGatesEmpFrame)) := by
-  rintro ⟨hp, lit, ln, on_, ⟨⟩⟩ m Q X
-    ⟨h, vs, R, hb, hlen, hclr, hcap, hlit, hln, hon, hlp, hop, hm, hQ⟩
-  refine hAnd (hp, lit, ln, on_, ()) m Q X
-    ⟨h, vs, ArrSet h gatesNonCallArrs vs ⋆ R, hb, hlen, hclr, hcap, hlit, hln, hon,
-      fun i hi => (hlp i hi).1, fun j hj => (hop j hj).1, ?_, ?_⟩
-  · unfold gatesCallFrame at hm
-    unfold defGatesEmpFrame at hm ⊢
-    simpa only [emp_sep, sep_assoc] using hm
-  · intro ok lm' scr' m'
-    dsimp only
-    intro hlm' hclr' hfr hm'
-    refine hQ ok lm' scr' m' hlm' hclr' hfr ?_
-    unfold gatesCallFrame
-    unfold defGatesEmpFrame at hm' ⊢
-    have hrest : ArrSet h gatesNonCallArrs { vs with lit_mark := lm', scratch_buf := scr' } =
-        ArrSet h gatesNonCallArrs vs :=
-      ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
-    rw [hrest]
     simpa only [emp_sep, sep_assoc] using hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

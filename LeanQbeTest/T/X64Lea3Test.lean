@@ -7,7 +7,8 @@ import LeanQbe.T.RegaLemmas2
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbeTest.T.X64DirPreds
-meta import LeanQbe.T.Amd64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.X64DirPreds
 
@@ -134,10 +135,10 @@ meta def reuseShift32Fn : Fn :=
 
 /-! ## 3. Axiom Audit -/
 
-#print axioms LeanQbe.T.Rega.lowerFn_correct
-#print axioms LeanQbe.T.Rega.lowerOp_ok
-#print axioms LeanQbe.T.Amd64.x64Gpr_leaArith_spec
-#print axioms LeanQbe.T.Amd64.x64Gpr_leaArith_zero32
-#print axioms LeanQbe.T.Amd64.x64GprSpec
+#assert_std3 LeanQbe.T.Rega.lowerFn_correct
+#assert_std3 LeanQbe.T.Rega.lowerOp_ok
+#assert_std3 LeanQbe.T.Amd64.x64Gpr_leaArith_spec
+#assert_std3 LeanQbe.T.Amd64.x64Gpr_leaArith_zero32
+#assert_std3 LeanQbe.T.Amd64.x64GprSpec
 
 end LeanQbeTest.T.X64Lea3Test

@@ -12,6 +12,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/perf/bench_util.sh
+source "$ROOT/scripts/perf/bench_util.sh"
 
 BIN="$ROOT/.lake/build/bin/fastinterp_bench"
 MEM_MAX="${FI_BENCH_MEM:-16G}"
@@ -68,54 +70,12 @@ if [ "${SKIP_BUILD:-0}" != "1" ] || [ ! -x "$BIN" ]; then
     -j "${FI_BUILD_JOBS:-2}" -m "${FI_BUILD_MEM:-18G}" -t 1200 --wfail fastinterp_bench
 fi
 
-pick_idle_cpu() {
-  python3 -B - <<'PY'
-import os, pathlib, time
-
-allowed = sorted(os.sched_getaffinity(0))
-def read_stat():
-    out = {}
-    for ln in pathlib.Path("/proc/stat").read_text().splitlines():
-        if ln.startswith("cpu") and ln[3:4].isdigit():
-            ps = ln.split()
-            cid = int(ps[0][3:])
-            vals = [int(x) for x in ps[1:9]]
-            idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
-            out[cid] = (idle, sum(vals))
-    return out
-
-s0 = read_stat()
-time.sleep(0.10)
-s1 = read_stat()
-idle_frac = {
-    c: ((s1[c][0] - s0[c][0]) / (s1[c][1] - s0[c][1]) if (s1[c][1] - s0[c][1]) > 0 else 1.0)
-    for c in allowed if c in s0 and c in s1
-}
-best_cpu, best_score = allowed[0], (-1.0, -1.0)
-for c in allowed:
-    sib_p = pathlib.Path(f"/sys/devices/system/cpu/cpu{c}/topology/thread_siblings_list")
-    sibs = [c]
-    if sib_p.is_file():
-        sibs = []
-        for part in sib_p.read_text().strip().split(","):
-            if "-" in part:
-                a, b = part.split("-", 1)
-                sibs.extend(range(int(a), int(b) + 1))
-            else:
-                sibs.append(int(part))
-    sc = (min(idle_frac.get(x, 0.5) for x in sibs), idle_frac.get(c, 0.5))
-    if sc > best_score:
-        best_score, best_cpu = sc, c
-print(f"{best_cpu} {idle_frac.get(best_cpu, 1.0) * 100.0:.1f}")
-PY
-}
-
 PIN_PREFIX=()
 refresh_pin() {
   if [ "$PIN_ENABLE" -eq 1 ] && command -v taskset >/dev/null 2>&1; then
     if [ "$CPU_SPEC" = "auto" ]; then
       local info cpu pct
-      info="$(pick_idle_cpu)"
+      info="$(bench_pick_idle_cpu 0.10)"
       read -r cpu pct <<<"$info"
       PIN_PREFIX=(taskset -c "$cpu")
     else
@@ -192,50 +152,11 @@ timeout 60 "$CC" "${DRV_CFLAGS[@]}" -DBENCH_CEC "$DRV" \
 
 echo ""
 echo "== 3. Generating deterministic C0 workloads & 18 SAT/UNSAT + canary CNFs =="
-mkdir -p "$TMP/wk" "$TMP/cnfs" "$TMP/canaries"
+mkdir -p "$TMP/wk"
 timeout 60 python3 -B "$ROOT/bench/fastinterp/gen_c0_workloads.py" \
   --root "$ROOT" --out-dir "$TMP/wk"
-timeout 30 python3 -B "$ROOT/bench/kissat/gen_canary_cnfs.py" "$TMP/canaries" >/dev/null
-timeout 30 python3 -B - "$ROOT" "$TMP/cnfs" <<'PY'
-import sys
-root, out_dir = sys.argv[1], sys.argv[2]
-sys.path.insert(0, f"{root}/bench/kissat")
-from cnf_families import gen_php, gen_rand3sat, write_cnf
-
-for p in (4, 5, 6, 7):
-    nv, cls = gen_php(p, p - 1)
-    write_cnf(f"{out_dir}/php_{p}_{p-1}.cnf", nv, cls)
-
-for n, m, seed, tag in [
-    (50, 200, 1, "r3sat_50_200_sat"),
-    (75, 320, 3, "r3sat_75_320_sat"),
-    (50, 230, 2, "r3sat_50_230_unsat"),
-    (100, 426, 7, "r3sat_100_426_unsat"),
-]:
-    nv, cls = gen_rand3sat(n, m, seed)
-    write_cnf(f"{out_dir}/{tag}.cnf", nv, cls)
-PY
-
-KISSAT_CNFS=(
-  "$TMP/cnfs/php_4_3.cnf"
-  "$TMP/cnfs/php_5_4.cnf"
-  "$TMP/cnfs/php_6_5.cnf"
-  "$TMP/cnfs/php_7_6.cnf"
-  "$TMP/cnfs/r3sat_50_200_sat.cnf"
-  "$TMP/cnfs/r3sat_75_320_sat.cnf"
-  "$TMP/cnfs/r3sat_50_230_unsat.cnf"
-  "$TMP/cnfs/r3sat_100_426_unsat.cnf"
-  "$TMP/canaries/c01_bva_prod6_8x32.cnf"
-  "$TMP/canaries/c02_miter_add16.cnf"
-  "$TMP/canaries/c03_sweep_cone230.cnf"
-  "$TMP/canaries/c04_xor3_sys_n60.cnf"
-  "$TMP/canaries/c04_urquhart_u4.cnf"
-  "$TMP/canaries/c06_deep_chrono_180.cnf"
-  "$TMP/canaries/c08_pebbling_h8.cnf"
-  "$TMP/canaries/c08_schur_3_14.cnf"
-  "$TMP/canaries/c08_mycielski5_4col.cnf"
-  "$TMP/canaries/c09_big_backbone_500.cnf"
-)
+KISSAT_CNFS=()
+bench_populate_kissat_18_cnfs "$ROOT" "$TMP" KISSAT_CNFS
 
 echo ""
 echo "== 4. Running FastInterp vs native C (-O3) measurements (best-of-${REPS}) =="

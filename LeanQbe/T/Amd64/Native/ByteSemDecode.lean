@@ -1549,10 +1549,15 @@ addresses. -/
   | .jmp (.mem a) | .call (.mem a) => noBareRelLabelAddr a
   | _ => true
 
+@[expose] public def noBareRelLabelAvxRm {w : AvxWidth} : AvxRegOrMem w → Bool
+  | .avx _ => true
+  | .mem a => noBareRelLabelAddr a
+
 /-- True iff `ins` has no bare `.label _` in `.jmp (.rel _)`, `.call (.rel _)`, or RIP-relative
 memory operands. -/
 @[expose] public def noBareRelLabelInstr : _root_.Instr → Bool
   | .regular _ _ op => noBareRelLabelOp op
+  | .avx _ _ (.movups d s) => noBareRelLabelAvxRm d && noBareRelLabelAvxRm s
   | .avx _ _ _ => true
 
 /-- True iff no instruction in `prog` uses bare `.label _` in `.jmp`/`.call`/RIP-relative ops. -/

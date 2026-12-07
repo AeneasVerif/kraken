@@ -214,10 +214,15 @@ def jnzSetupFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nl ipT ipE :
     fuseJnzChoiceFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft (fun inv l =>
       I.gpr.cmpZeroJcc (if inv then co.neg else co) w r l) fwd
   | .cmpZeroMem co w x aa cc =>
+    fuseJnzChoiceFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft (fun inv l =>
+      I.gpr.cmpZeroMemJcc?.bind fun f => f (if inv then co.neg else co) w aa l) fwd <|>
     (I.gpr.cmpMem co w aa (.imm 0#w) (.flag cc)).map fun (cmpCode, cl) =>
       let fl := (cmpMemRes I st1 co w (.var x) (.immBits w 0#64) (.flag cc) cmpCode cl).2.2.1
       finishCmpJnzFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft fwd cc cmpCode cl fl
   | .cmpZeroMemZext co w x rb ri sc d cc =>
+    fuseJnzChoiceFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft (fun inv l =>
+      I.gpr.cmpZeroMemZextIdxJcc?.bind fun f => f (if inv then co.neg else co) w rb ri sc d l)
+      fwd <|>
     (I.gpr.cmpMemZextIdx co w rb ri sc d (.imm 0#w) (.flag cc)).map fun (cmpCode, cl) =>
       let fl := (cmpMemRes I st1 co w (.var x) (.immBits w 0#64) (.flag cc) cmpCode cl).2.2.1
       finishCmpJnzFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft fwd cc cmpCode cl fl
@@ -340,8 +345,12 @@ def deferJnzNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
           match findJnzCond I h.nslots stAfter nv with
           | some (.flag _) => true
           | some (.cmpZero co w r) => (I.gpr.cmpZeroJcc co w r (lname fn nl)).isSome
-          | some (.cmpZeroMem _ _ _ _ cc)
-          | some (.cmpZeroMemZext _ _ _ _ _ _ _ cc)
+          | some (.cmpZeroMem co w _ aa cc) =>
+            h.dest.find? nv != some (.flag cc) ||
+              (I.gpr.cmpZeroMemJcc?.bind fun f => f co w aa (lname fn nl)).isSome
+          | some (.cmpZeroMemZext co w _ rb ri sc d cc) =>
+            h.dest.find? nv != some (.flag cc) ||
+              (I.gpr.cmpZeroMemZextIdxJcc?.bind fun f => f co w rb ri sc d (lname fn nl)).isSome
           | some (.cmpZeroFlag _ _ _ _ cc) => h.dest.find? nv != some (.flag cc)
           | some (.testImm neg w r mask) => (I.gpr.testJcc neg w r mask (lname fn nl)).isSome
           | _ => false
@@ -371,6 +380,115 @@ def deferLeaNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (vd' : Nat) (ve' : T
           | none => false
         | none => false
       | none => false
+    | _, _ => false
+
+mutual
+/-- Flat mirror of `Rega.exprFreeOfVarL`. -/
+def exprFreeOfVarFlat {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
+    TFlat rs → Nat → Trie Nat → List Nat → Nat → Nat → Bool
+  | .let_ (ts := ts) op k, vd, ve, le, nv, nl =>
+    !argsHaveVar (flatArgs vd ve op.args) x &&
+      exprFreeOfVarFlat h x k (vd + ts.length) (insertVLevels ts.length vd nv ve) le
+        (nv + ts.length) nl
+  | .load _ a k, vd, ve, le, nv, nl =>
+    !argHasVar (flatArg vd ve a) x &&
+      exprFreeOfVarFlat h x k (vd + 1) (ve.insert vd nv) le (nv + 1) nl
+  | .store v a k, vd, ve, le, nv, nl =>
+    !argHasVar (flatArg vd ve v) x && !argHasVar (flatArg vd ve a) x &&
+      exprFreeOfVarFlat h x k vd ve le nv nl
+  | .call (bs := bs) _ args k, vd, ve, le, nv, nl =>
+    !argsHaveVar (flatArgs vd ve args) x &&
+      exprFreeOfVarFlat h x k (vd + bs.length) (insertVLevels bs.length vd nv ve) le
+        (nv + bs.length) nl
+  | .jnz c t e, vd, ve, le, nv, nl =>
+    !argHasVar (flatArg vd ve c) x &&
+      exprFreeOfVarFlat h x t vd ve le nv nl && exprFreeOfVarFlat h x e vd ve le nv nl
+  | .jump j args, vd, ve, le, _, _ =>
+    !argsHaveVar (flatArgs vd ve args) x &&
+      match h.entry.find? (flatLabel le j) with
+      | some en => en.live.all fun (sa, _) => !symArgEq sa (.var x)
+      | none => true
+  | .ret vs, vd, ve, _, _, _ => !argsHaveVar (flatArgs vd ve vs) x
+  | .exit _ args, vd, ve, _, _, _ => !argsHaveVar (flatArgs vd ve args) x
+  | .hlt, _, _, _, _, _ => true
+  | .group (sig := sig) bodies k, vd, ve, le, nv, nl =>
+    let le' := pushLLevels sig nl le
+    exprFreeOfVarFlat h x k vd ve le' nv (nl + sig.length) &&
+      blocksFreeOfVarFlat h x bodies vd ve le' nv (nl + sig.length)
+
+def blocksFreeOfVarFlat {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → Nat → Trie Nat → List Nat → Nat → Nat → Bool
+  | _, .nil, _, _, _, _, _ => true
+  | _, .cons (ts := ts) b bs, vd, ve, le, nv, nl =>
+    exprFreeOfVarFlat h x b (vd + ts.length) (insertVLevels ts.length vd nv ve) le
+      (nv + ts.length) nl &&
+      blocksFreeOfVarFlat h x bs vd ve le nv nl
+end
+
+/-- Flat mirror of `Rega.deferExtraNext`. -/
+def deferExtraNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
+    (vd' : Nat) (ve' : Trie Nat) (le : List Nat) (nv nl ip : Nat)
+    (st1 : SymState I) {ts : List Ty} (op : Op VNat ts) (k : TFlat rs) : Bool :=
+  if I.gpr.moviDeadFlags?.isNone then false
+  else
+    match ts, k with
+    | [.bool], .let_ (ts := ts2) op2 k2 =>
+      let op2' := flatOp vd' ve' op2
+      let vd2 := vd' + ts2.length
+      let ve2 := insertVLevels ts2.length vd' (nv + 1) ve'
+      match recordBoolDef st1.defs op.code op.args with
+      | some df@(.testBitVar _ _ _ mask) =>
+        if mask != 1#64 then false
+        else match stepPre I h (ip + 1) { st1 with defs := st1.defs.insert nv df } with
+          | some (_, stAfter) =>
+            match resolveDsts I h ts2 (nv + 1) with
+            | some dsts2 =>
+              (trySelectBitMask I stAfter op2'.code op2'.args dsts2).isSome &&
+                exprFreeOfVarFlat h nv k2 vd2 ve2 le (nv + 1 + ts2.length) nl
+            | none => false
+          | none => false
+      | _ => false
+    | [.bits w0], .let_ (ts := ts2) op2 k2 =>
+      let op2' := flatOp vd' ve' op2
+      let vd2 := vd' + ts2.length
+      let ve2 := insertVLevels ts2.length vd' (nv + 1) ve'
+      let ofBoolDefer :=
+        if !Nat.beq w0 64 then false
+        else match recordDefC I.gpr.addrCse st1.defs op.code op.args with
+          | some df@(.ofBoolVar 64 _) =>
+            match stepPre I h (ip + 1) { st1 with defs := st1.defs.insert nv df } with
+            | some (_, stAfter) =>
+              match resolveDsts I h ts2 (nv + 1) with
+              | some dsts2 =>
+                (tryAddCarry I stAfter op2'.code op2'.args dsts2).isSome &&
+                  exprFreeOfVarFlat h nv k2 vd2 ve2 le (nv + 1 + ts2.length) nl
+              | none => false
+            | none => false
+          | _ => false
+      let signShiftDefer :=
+        match ts2, signShiftVar? op with
+        | [.bool], some (w, x) =>
+          match k2 with
+          | .jnz (.var cx) t e =>
+            Nat.beq (flatVar vd2 ve2 cx) (nv + 1) && h.deferJnz.getD (ip + 1) false &&
+              preEmpty h (ip + 1) && preEmpty h (ip + 2) &&
+              match recordDefC I.gpr.addrCse st1.defs op.code op.args with
+              | some df =>
+                let defs1 := st1.defs.insert nv df
+                match recordBoolDef defs1 op2'.code op2'.args with
+                | some (.testBitVar neg w' x' mask') =>
+                  Nat.beq w' w && Nat.beq x' x && mask' == (1#64 <<< (w - 1)) &&
+                    match findGprFor I true st1.regs (.var x) with
+                    | some rx =>
+                      (I.gpr.testJcc neg w rx (1#w <<< (w - 1)) (lname fn nl)).isSome &&
+                        exprFreeOfVarFlat h nv t vd2 ve2 le (nv + 2) (nl + 1) &&
+                        exprFreeOfVarFlat h nv e vd2 ve2 le (nv + 2) (nl + 1)
+                    | none => false
+                | _ => false
+              | none => false
+          | _ => false
+        | _, _ => false
+      ofBoolDefer || signShiftDefer
     | _, _ => false
 
 def blockTrampoline?Flat {rs : List Ty} (I : Isa) (h : I.Hints) (defs : Trie DefFact)
@@ -545,7 +663,8 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
       let vd' := vDepth + ts.length
       let ve' := insertVLevels ts.length vDepth nv vEnv
       let df := deferJnzNextFlat I h fn vd' ve' nv nl ip st1 op' k ||
-        deferLeaNextFlat I h vd' ve' nv ip st1 op' k
+        deferLeaNextFlat I h vd' ve' nv ip st1 op' k ||
+        deferExtraNextFlat I h fn vd' ve' lEnv nv nl ip st1 op' k
       match lowerOp I h nv ip st1 op' df (h.mulHiIps.getD ip false) with
       | none => .error "let: op"
       | some (c, st2) =>

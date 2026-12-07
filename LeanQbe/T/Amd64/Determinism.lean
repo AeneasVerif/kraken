@@ -5,12 +5,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Amd64.KissatAbi
-public import LeanQbe.T.Amd64.KissatFidelity
-public import LeanQbe.T.Amd64.BitblastPlanFidelity
-public import LeanQbe.T.Examples.Kissat.DetReloc.Target
-public import LeanQbe.T.Examples.Bitblast.DetReloc.Target
-public import LeanQbe.T.Examples.Vibesat.DetReloc.Target
-public import LeanQbe.T.Examples.Vibesat.Link.Amd64
+public import LeanQbe.T.Examples.Kissat.DetReloc.SolverSpec
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Full
+public import LeanQbe.T.Examples.Bitblast.Src.Header
+public import LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked
+import LeanQbe.T.Amd64.KissatFidelity
+import LeanQbe.T.Amd64.BitblastPlanFidelity
+import LeanQbe.T.Examples.Kissat.DetReloc.Target
+import LeanQbe.T.Examples.Bitblast.DetReloc.Target
 import LeanQbe.T.Logic.Bytes
 import Kraken.Separation
 
@@ -20,8 +22,8 @@ import Kraken.Separation
 Thin ISA instantiations of Theorem B determinism over arbitrary `[hh : Host]`:
 1. Kissat 4.0.4 (`454` fns, `Build.Amd64.Full.fullCert`): `kissat_solve_bytes_det_x64` & zero-work.
 2. Bitblast + Kissat (`518` fns, `KLinked.kbCert`): `bv_solve_bytes_det_x64` & zero-work.
-3. Vibesat (`472` host fns + acyclic Wasm guest, `vibesatX64HostCert`):
-   `vibesat_solve_bytes_det_x64` & zero-work.
+Shared `ArchKissatAbi` lifting combinators (`abi_det_pre`, `abi_det_post`) are also reused
+by `Claims/X64/DeterminismVibesat.lean`.
 -/
 
 set_option autoImplicit false
@@ -31,15 +33,13 @@ public section
 namespace LeanQbe.T.Amd64.Determinism
 
 open Std.ExtHashMap Kraken
-open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Wasm
+open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Kissat.Build.Amd64.Full
 open LeanQbe.T.Examples.Kissat.DetReloc
+open LeanQbe.T.Examples.Kissat.KissatCertCommon (ArchKissatAbi)
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Build.Amd64
 open LeanQbe.T.Examples.Bitblast.DetReloc
-open LeanQbe.T.Examples.Vibesat.DetReloc
-open LeanQbe.T.Examples.Vibesat.Link.Common
-open LeanQbe.T.Examples.Vibesat.Link.Amd64
 
 private theorem mem_sep_union_of_bytes {p1 p2 : BitVec 64} {b1 b2 : List UInt8}
     {E R : Mem 64 → Prop} {m : Mem 64}
@@ -55,24 +55,38 @@ private theorem mem_sep_union_of_bytes {p1 p2 : BitVec 64} {b1 b2 : List UInt8}
   exact sep_iff.mpr ⟨m12e, mr, hu, hdj,
     sep_iff.mpr ⟨(b1.At p1).union (b2.At p2), me, hu12e, hdj12e, rfl, hme⟩, hmr⟩
 
-private theorem x64_entry_sep_of_mem {s : MachineData} {ra : Int64} {b : Nat}
-    {P R : Mem 64 → Prop}
-    (h : (P ⋆ (region (s.regs.get64 .rsp - BitVec.ofNat 64 b) b ⋆
-      cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆ R) s.dmem) :
-    (P ⋆ x64Target.Entry (x64Target.mach.getGpr s x64Target.frame.sp) ra b ⋆ R)
-      (x64Target.mach.mem s) := by
+private theorem mem_sep_mid_lift {Q₁ Q₂ : Mem 64 → Prop} {P R : Mem 64 → Prop} {m : Mem 64}
+    (himp : ∀ ⦃x⦄, Q₁ x → Q₂ x) (h : (P ⋆ Q₁ ⋆ R) m) : (P ⋆ Q₂ ⋆ R) m := by
   obtain ⟨mpe, mr, hu, hdj, hmpe, hmr⟩ := sep_iff.mp h
   obtain ⟨mp, me, hu', hdj', hmp, hme⟩ := sep_iff.mp hmpe
-  exact sep_iff.mpr ⟨mpe, mr, hu, hdj,
-    sep_iff.mpr ⟨mp, me, hu', hdj', hmp, x64KissatAbi.entry_of_entryFrame hme⟩, hmr⟩
+  exact sep_iff.mpr ⟨mpe, mr, hu, hdj, sep_iff.mpr ⟨mp, me, hu', hdj', hmp, himp hme⟩, hmr⟩
 
-private theorem x64_exit_sep_of_mem {s : MachineData} {b : Nat} {P R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ x64Target.Exit (x64Target.mach.getGpr s x64Target.frame.sp) b ⋆ R) m) :
-    (P ⋆ region (s.regs.get64 .rsp - BitVec.ofNat 64 b) (b + 8) ⋆ R) m := by
-  obtain ⟨mpe, mr, hu, hdj, hmpe, hmr⟩ := sep_iff.mp h
-  obtain ⟨mp, me, hu', hdj', hmp, hme⟩ := sep_iff.mp hmpe
-  exact sep_iff.mpr ⟨mpe, mr, hu, hdj,
-    sep_iff.mpr ⟨mp, me, hu', hdj', hmp, x64KissatAbi.exitFrame_of_exit hme⟩, hmr⟩
+/-- Lift `(P ⋆ abi.entryFrame s ra b ⋆ R) (abi.T.mach.mem s)` and register/stack preconditions
+to `Target.ArgsIn`, `raReg`, `spEntry`, and `Target.Entry`. -/
+theorem abi_det_pre (abi : ArchKissatAbi) {s : abi.T.mach.MData} {ra : abi.T.mach.Addr}
+    {a0 a1 a2 a3 a4 : BitVec 64} {b : Nat} {P R : Mem 64 → Prop}
+    (hargs : abi.args5Ok s a0 a1 a2 a3 a4) (hsp : abi.stackPre s ra)
+    (hmem : (P ⋆ abi.entryFrame s ra b ⋆ R) (abi.T.mach.mem s)) :
+    abi.T.ArgsIn (as := [i64, i64, i64, i64, i64]) (a0, a1, a2, a3, a4, ()) s ∧
+    abi.T.frameSpec.raReg s ra ∧
+    abi.T.frameSpec.spEntry (abi.T.mach.getGpr s abi.T.frame.sp) ∧
+    (P ⋆ abi.T.Entry (abi.T.mach.getGpr s abi.T.frame.sp) ra b ⋆ R) (abi.T.mach.mem s) :=
+  ⟨abi.argsIn_of_args5 hargs, (abi.raReg_spEntry_of_stackPre hsp).1,
+    (abi.raReg_spEntry_of_stackPre hsp).2,
+    mem_sep_mid_lift (fun _ h => abi.entry_of_entryFrame h) hmem⟩
+
+/-- Lower target-level `RetsIn`, `Restored`, and `Target.Exit` frame back to concrete
+`abi.retGpr`, `abi.calleeSpOk`, and `abi.exitFrame`. -/
+theorem abi_det_post (abi : ArchKissatAbi) {s st_data : abi.T.mach.MData} {b : Nat}
+    {ret : BitVec 64} {P R : Mem 64 → Prop} {m : Mem 64}
+    (hrets : abi.T.RetsIn (bs := [i64]) (ret, ()) st_data)
+    (hrest : abi.T.Restored s st_data)
+    (hmem : (P ⋆ abi.T.Exit (abi.T.mach.getGpr s abi.T.frame.sp) b ⋆ R) m) :
+    abi.retGpr st_data = ret ∧
+    abi.calleeSpOk s st_data ∧
+    (P ⋆ abi.exitFrame s b ⋆ R) m :=
+  ⟨abi.retGpr_eq_of_retsIn hrets, abi.calleeSpOk_of_restored hrest,
+    mem_sep_mid_lift (fun _ h => abi.exitFrame_of_exit h) hmem⟩
 
 /-! ### 1. Kissat (`kissat_solve_bytes`, `454` fns, `fullCert`, arbitrary `Host`) -/
 
@@ -124,18 +138,16 @@ theorem kissat_solve_bytes_det_x64 :
   have hfit : cnfBytes.length + workInit.length < 2 ^ 56 := hbuf.total_lt
   have hdj : DisjointBytes cnfPtr cnfBytes.length workPtr workInit.length :=
     disjointBytes_of_bytes_sep hbuf.in_fit hbuf.work_fit (by rw [sep_assoc] at hmem; exact hmem)
-  have hmem' := x64_entry_sep_of_mem (mem_sep_union_of_bytes hmem)
-  have ha := x64KissatAbi.argsIn_of_args5 ⟨hrdi, hrsi, hrdx, hrcx, hr8⟩
-  have hst := x64KissatAbi.raReg_spEntry_of_stackPre (ra := ra) hsp
+  have ⟨ha, hra, hsp', hmem'⟩ := abi_det_pre x64KissatAbi (ra := ra)
+    ⟨hrdi, hrsi, hrdx, hrcx, hr8⟩ hsp (mem_sep_union_of_bytes hmem)
   have hev := hdet hh k₀ hc hu cnfBytes workInit fuel cnfPtr workPtr hfit hbuf hdj s ra R ha
-    hst.1 hst.2 hmem'
+    hra hsp' hmem'
   refine eventually_weaken _ _ _ _ (fun st hpost => ?_) hev
   rcases hpost with ⟨hpc, _, hrets, hrest, wOut, hwl, hmask, hmod, hmemOut⟩
+  have ⟨hrax0, hcal, hmemOut'⟩ := abi_det_post x64KissatAbi hrets hrest hmemOut
   have hrax : st.data.regs.get64 .rax = (F cnfBytes workInit fuel).1 := by
-    have h1 := x64KissatAbi.retGpr_eq_of_retsIn hrets
-    dsimp only [F]; simp only [hfit, ↓reduceDIte]; exact h1
-  have hcal := x64KissatAbi.calleeSpOk_of_restored hrest
-  refine ⟨hpc, hrax, hcal.1, hcal.2, wOut, hwl, fun h10 => ?_, ?_, ?_⟩
+    dsimp only [F]; simp only [hfit, ↓reduceDIte]; exact hrax0
+  refine ⟨hpc, hrax, hcal.1, hcal.2, wOut, hwl, fun h10 => ?_, ?_, hmemOut'⟩
   · have h10' : (solveDet ⟨(cnfBytes, maskKissatScalars workInit, fuel),
         by rw [maskKissatScalars_length]; exact hfit⟩).1 = 10#64 := by
       have := hrax.symm.trans h10
@@ -143,7 +155,6 @@ theorem kissat_solve_bytes_det_x64 :
     dsimp only [F]; simp only [hfit, ↓reduceDIte]; exact hmod h10'
   · dsimp only [F]; simp only [hfit, ↓reduceDIte]
     rw [← hmask]; exact kissatScalarBytesEq_mask_self wOut
-  · exact x64_exit_sep_of_mem hmemOut
 
 /-- Zero-initialized work buffer (`workInit := List.replicate wlen 0`) specialization for
 SysV x86-64 Kissat `fullCert`. -/
@@ -234,17 +245,14 @@ theorem bv_solve_bytes_det_x64 :
     bv_solve_bytes_det_of_cert KLinked.kbCert BitblastPlanFidelity.kb_x64_legalSigAll
   refine ⟨F, fun [hh : Host] k₀ hc hu progPtr workPtr fuel progBytes workInit s ra R hbuf
       hrdi hrsi hrdx hrcx hr8 hsp hmem => ?_⟩
-  have hmem' := x64_entry_sep_of_mem hmem
-  have ha := x64KissatAbi.argsIn_of_args5 ⟨hrdi, hrsi, hrdx, hrcx, hr8⟩
-  have hst := x64KissatAbi.raReg_spEntry_of_stackPre (ra := ra) hsp
-  have hev := hdet hh k₀ hc hu progBytes workInit fuel progPtr workPtr hbuf s ra R ha hst.1 hst.2
+  have ⟨ha, hra, hsp', hmem'⟩ := abi_det_pre x64KissatAbi (ra := ra)
+    ⟨hrdi, hrsi, hrdx, hrcx, hr8⟩ hsp hmem
+  have hev := hdet hh k₀ hc hu progBytes workInit fuel progPtr workPtr hbuf s ra R ha hra hsp'
     hmem'
   refine eventually_weaken _ _ _ _ (fun st hpost => ?_) hev
   rcases hpost with ⟨hpc, hrets, hrest, workOut, hwl, h10, hmemOut⟩
-  have hrax := x64KissatAbi.retGpr_eq_of_retsIn hrets
-  have hcal := x64KissatAbi.calleeSpOk_of_restored hrest
-  refine ⟨hpc, hrax, hcal.1, hcal.2, workOut, hwl, fun hr => h10 (hrax.symm.trans hr), ?_⟩
-  exact x64_exit_sep_of_mem hmemOut
+  have ⟨hrax, hcal, hmemOut'⟩ := abi_det_post x64KissatAbi hrets hrest hmemOut
+  exact ⟨hpc, hrax, hcal.1, hcal.2, workOut, hwl, fun hr => h10 (hrax.symm.trans hr), hmemOut'⟩
 
 /-- Zero-initialized work buffer (`workInit := List.replicate wlen 0`) specialization for
 SysV x86-64 Bitblast + Kissat `KLinked.kbCert`. -/
@@ -292,143 +300,6 @@ theorem bv_solve_bytes_zero_work_det_x64 :
     (by rw [hw_len]; exact hbuf) hrdi hrsi hrdx (by rw [hw_len]; exact hrcx) hr8 hsp hmem
   refine eventually_weaken _ _ _ _ (fun st hpost => ?_) hev
   rcases hpost with ⟨hpc, hrax, hcal, hrsp, wOut, hwl, h10, hmemOut⟩
-  exact ⟨hpc, hrax, hcal, hrsp, wOut, hwl.trans hw_len, h10, hmemOut⟩
-
-/-! ### 3. Vibesat (`vibesat_solve_bytes`, `472` host fns + acyclic Wasm guest, arbitrary `Host`) -/
-
-/-- Guest-parametric arbitrary-`Host` SysV x86-64 buffer-address-independent determinism for
-472-fn `vibesatX64HostCert` composed with any acyclic reloc-checked Wasm `XorGauss` guest. -/
-theorem vibesat_solve_bytes_det_x64 {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
-    {wm : WModule} {qm topoMod : Module} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
-    {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
-    (hmem : wm.memory.isSome = true)
-    (hty : wm.types[wf.typeIdx]?.getD {} =
-      { params := [.i32, .i32, .i32], results := [.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (hdisj : ∀ nm ∈ topoMod.fns.map Fn.name, nm ∉ vibesatHostInlMod.fns.map Fn.name)
-    (hGuestEntrySig : guestTbl.lookup "vibesat_wasm_xorgauss" = some vibesatWasmExtRelocSig)
-    (hGuestReloc : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
-    (guestCert : LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean topoMod [] [] 0
-      maxBG [])
-    (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc)
-    (hble : guestCert.bound "vibesat_wasm_xorgauss" ≤ vibesatX64GuestBound) :
-    ∃ F : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 × List UInt8 × List UInt8,
-      ∀ [Host] (k_g k_h : Nat),
-        guestCert.code.IsInfixAt Host.prog k_g →
-        vibesatX64HostCert.code.IsInfixAt Host.prog k_h → Host.LabelsUnique →
-        ∀ (cnfPtr workPtr fuel : BitVec 64) (cnfBytes workInit : List UInt8)
-          (s : MachineData) (ra : Int64) (R : Mem 64 → Prop),
-          DetBuffersOk cnfPtr workPtr cnfBytes.length workInit.length →
-          s.regs.get64 .rdi = cnfPtr →
-          s.regs.get64 .rsi = BitVec.ofNat 64 cnfBytes.length →
-          s.regs.get64 .rdx = workPtr →
-          s.regs.get64 .rcx = BitVec.ofNat 64 workInit.length →
-          s.regs.get64 .r8 = fuel →
-          (s.regs.get64 .rsp + 8#64).toNat % 16 = 0 →
-          (bytes cnfPtr cnfBytes ⋆ bytes workPtr workInit ⋆
-            (region (s.regs.get64 .rsp -
-              BitVec.ofNat 64 (vibesatX64HostCert.bound "vibesat_solve_bytes"))
-              (vibesatX64HostCert.bound "vibesat_solve_bytes") ⋆
-              cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆ R) s.dmem →
-          Eventually (step1 Host.exe)
-            (fun st =>
-              st.pc = ra ∧
-              st.data.regs.get64 .rax = (F cnfBytes workInit fuel).1 ∧
-              (∀ r ∈ [Reg64.rbx, .rbp, .r12, .r13, .r14, .r15],
-                st.data.regs.get64 r = s.regs.get64 r) ∧
-              st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64 ∧
-              ∃ workOut : List UInt8,
-                workOut.length = workInit.length ∧
-                (st.data.regs.get64 .rax = 10#64 →
-                  extractSolverModel workPtr workOut = (F cnfBytes workInit fuel).2.1) ∧
-                vibesatScalarBytesEq workOut (F cnfBytes workInit fuel).2.2 ∧
-                (bytes cnfPtr cnfBytes ⋆ bytes workPtr workOut ⋆
-                  region (s.regs.get64 .rsp -
-                    BitVec.ofNat 64 (vibesatX64HostCert.bound "vibesat_solve_bytes"))
-                    (vibesatX64HostCert.bound "vibesat_solve_bytes" + 8) ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "vibesat_solve_bytes"⟩ := by
-  have hmax : vibesatX64GuestBound + x64Target.frame.raBytes ≤ 2 ^ 64 := by decide
-  obtain ⟨F, hdet⟩ := vibesat_solve_bytes_det_of_cert hdec haux hsub hwf hnm hmem hty hfEntry hdisj
-    hGuestEntrySig hGuestReloc guestCert hacyc hble hmax vibesatX64HostCert rfl rfl
-  refine ⟨F, fun [hh : Host] k_g k_h hc_g hc_h hu cnfPtr workPtr fuel cnfBytes workInit s ra R
-      hbuf hrdi hrsi hrdx hrcx hr8 hsp hmemPre => ?_⟩
-  have hmem' := x64_entry_sep_of_mem hmemPre
-  have ha := x64KissatAbi.argsIn_of_args5 ⟨hrdi, hrsi, hrdx, hrcx, hr8⟩
-  have hst := x64KissatAbi.raReg_spEntry_of_stackPre (ra := ra) hsp
-  have hev := hdet hh k_g k_h hc_g hc_h hu cnfBytes workInit fuel cnfPtr workPtr hbuf s ra R ha
-    hst.1 hst.2 hmem'
-  refine eventually_weaken _ _ _ _ (fun st hpost => ?_) hev
-  rcases hpost with ⟨hpc, hrets, hrest, workOut, hwl, h10, hsc, hmemOut⟩
-  have hrax := x64KissatAbi.retGpr_eq_of_retsIn hrets
-  have hcal := x64KissatAbi.calleeSpOk_of_restored hrest
-  refine ⟨hpc, hrax, hcal.1, hcal.2, workOut, hwl, fun hr => h10 (hrax.symm.trans hr), hsc, ?_⟩
-  exact x64_exit_sep_of_mem hmemOut
-
-/-- Zero-initialized work buffer (`workInit := List.replicate wlen 0`) specialization for
-SysV x86-64 Vibesat (`vibesatX64HostCert` + acyclic Wasm guest). -/
-theorem vibesat_solve_bytes_zero_work_det_x64 {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
-    {wm : WModule} {qm topoMod : Module} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
-    {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
-    (hmem : wm.memory.isSome = true)
-    (hty : wm.types[wf.typeIdx]?.getD {} =
-      { params := [.i32, .i32, .i32], results := [.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (hdisj : ∀ nm ∈ topoMod.fns.map Fn.name, nm ∉ vibesatHostInlMod.fns.map Fn.name)
-    (hGuestEntrySig : guestTbl.lookup "vibesat_wasm_xorgauss" = some vibesatWasmExtRelocSig)
-    (hGuestReloc : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
-    (guestCert : LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean topoMod [] [] 0
-      maxBG [])
-    (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc)
-    (hble : guestCert.bound "vibesat_wasm_xorgauss" ≤ vibesatX64GuestBound) :
-    ∃ F : List UInt8 → Nat → BitVec 64 → BitVec 64 × List UInt8,
-      ∀ [_hh : Host] (k_g k_h : Nat),
-        guestCert.code.IsInfixAt Host.prog k_g →
-        vibesatX64HostCert.code.IsInfixAt Host.prog k_h → Host.LabelsUnique →
-        ∀ (cnfPtr workPtr fuel : BitVec 64) (cnfBytes : List UInt8) (wlen : Nat)
-          (s : MachineData) (ra : Int64) (R : Mem 64 → Prop),
-          DetBuffersOk cnfPtr workPtr cnfBytes.length wlen →
-          s.regs.get64 .rdi = cnfPtr →
-          s.regs.get64 .rsi = BitVec.ofNat 64 cnfBytes.length →
-          s.regs.get64 .rdx = workPtr →
-          s.regs.get64 .rcx = BitVec.ofNat 64 wlen →
-          s.regs.get64 .r8 = fuel →
-          (s.regs.get64 .rsp + 8#64).toNat % 16 = 0 →
-          (bytes cnfPtr cnfBytes ⋆ bytes workPtr (List.replicate wlen 0) ⋆
-            (region (s.regs.get64 .rsp -
-              BitVec.ofNat 64 (vibesatX64HostCert.bound "vibesat_solve_bytes"))
-              (vibesatX64HostCert.bound "vibesat_solve_bytes") ⋆
-              cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆ R) s.dmem →
-          Eventually (step1 Host.exe)
-            (fun st =>
-              st.pc = ra ∧
-              st.data.regs.get64 .rax = (F cnfBytes wlen fuel).1 ∧
-              (∀ r ∈ [Reg64.rbx, .rbp, .r12, .r13, .r14, .r15],
-                st.data.regs.get64 r = s.regs.get64 r) ∧
-              st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64 ∧
-              ∃ workOut : List UInt8,
-                workOut.length = wlen ∧
-                (st.data.regs.get64 .rax = 10#64 →
-                  extractSolverModel workPtr workOut = (F cnfBytes wlen fuel).2) ∧
-                (bytes cnfPtr cnfBytes ⋆ bytes workPtr workOut ⋆
-                  region (s.regs.get64 .rsp -
-                    BitVec.ofNat 64 (vibesatX64HostCert.bound "vibesat_solve_bytes"))
-                    (vibesatX64HostCert.bound "vibesat_solve_bytes" + 8) ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "vibesat_solve_bytes"⟩ := by
-  obtain ⟨F0, hdet⟩ := vibesat_solve_bytes_det_x64 hdec haux hsub hwf hnm hmem hty hfEntry hdisj
-    hGuestEntrySig hGuestReloc guestCert hacyc hble
-  refine ⟨fun cb wl fl =>
-      ((F0 cb (List.replicate wl 0) fl).1, (F0 cb (List.replicate wl 0) fl).2.1),
-    fun [hh : Host] k_g k_h hc_g hc_h hu cnfPtr workPtr fuel cnfBytes wlen s ra R hbuf hrdi hrsi
-      hrdx hrcx hr8 hsp hmemPre => ?_⟩
-  have hw_len : (List.replicate wlen (0 : UInt8)).length = wlen := List.length_replicate
-  have hev := hdet k_g k_h hc_g hc_h hu cnfPtr workPtr fuel cnfBytes (List.replicate wlen 0) s ra R
-    (by rw [hw_len]; exact hbuf) hrdi hrsi hrdx (by rw [hw_len]; exact hrcx) hr8 hsp hmemPre
-  refine eventually_weaken _ _ _ _ (fun st hpost => ?_) hev
-  rcases hpost with ⟨hpc, hrax, hcal, hrsp, wOut, hwl, h10, _, hmemOut⟩
   exact ⟨hpc, hrax, hcal, hrsp, wOut, hwl.trans hw_len, h10, hmemOut⟩
 
 end LeanQbe.T.Amd64.Determinism

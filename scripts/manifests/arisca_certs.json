@@ -1,0 +1,174 @@
+{
+  "kind": "dual_arch_twins",
+  "forbid_hints_live": true,
+  "kind_defaults": {
+    "flat_slice_seg": {
+      "module": "{ns_prefix}.AriscaCert{id}",
+      "namespace": "{ns_prefix}.AriscaCert{id}",
+      "title": "`ariscaModule` {long_isa_title} Certificate Slice {id}",
+      "public_imports": [
+        "LeanQbe.T.MainCertSegApi",
+        "{lemmas_mod}",
+        "LeanQbe.T.Examples.Arisca.Build.Flat"
+      ],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab"],
+      "meta_imports": [
+        "Lean",
+        "{isa_mod}",
+        "LeanQbe.T.Examples.Arisca.Build.Oracle.{dir_name}.Hints",
+        "LeanQbe.T.Examples.Arisca.Build.Oracle.{dir_name}.Ext"
+      ],
+      "opens": [
+        "LeanQbe.T",
+        "{ns_prefix}",
+        "LeanQbe.T.Examples.Arisca.Build",
+        "LeanQbe.T.Examples.Arisca.Build.Oracle.{dir_name}"
+      ],
+      "scoped_opens": ["LeanQbe.T"],
+      "cert_sym": "cert",
+      "fns_source": "ariscaFlatMod.fns",
+      "hints_source": "Hints.hints",
+      "ext_after_expr": "Ext.extBefore {start}",
+      "total": 45,
+      "chunk_size": 1,
+      "max_dirs": 450,
+      "max_bound": 2048,
+      "prune_ext": true,
+      "staged": true
+    },
+    "flat_fn_leaf": {
+      "module": "{ns_prefix}.AriscaCertFn{id}",
+      "namespace": "{ns_prefix}.AriscaCertFn{id}",
+      "title": "Isolated Heavy Function {long_isa_title} Cert `{fn_name}`",
+      "public_imports": [
+        "LeanQbe.T.MainCertSegApi",
+        "{lemmas_mod}",
+        "LeanQbe.T.Examples.Arisca.Build.Flat"
+      ],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab"],
+      "meta_imports": [
+        "Lean",
+        "{isa_mod}",
+        "LeanQbe.T.Examples.Arisca.Build.Oracle.{dir_name}.Hints"
+      ],
+      "opens": [
+        "LeanQbe.T",
+        "{ns_prefix}",
+        "LeanQbe.T.Examples.Arisca.Build",
+        "LeanQbe.T.Examples.Arisca.Build.Oracle.{dir_name}.Hints"
+      ],
+      "scoped_opens": ["LeanQbe.T"],
+      "cert_sym": "cert",
+      "flat_mod": "ariscaFlatMod.flat",
+      "max_bound": 2048,
+      "prune_ext": true,
+      "staged": true
+    }
+  },
+  "items": [
+    {
+      "kind": "flat_slice_seg",
+      "id": "S0",
+      "title": "`ariscaModule` {long_isa_title} Certificate Slice S0 (`[0, 15)`, Header ++ Parse)",
+      "start": 0,
+      "count": 15,
+      "exclude": ["ar_parse_art_header_and_tables"]
+    },
+    {
+      "kind": "flat_slice_seg",
+      "id": "S1",
+      "title": "`ariscaModule` {long_isa_title} Certificate Slice S1 (`[15, 25)`, Poly part 1)",
+      "start": 15,
+      "count": 10,
+      "exclude": ["ar_sort_combine"]
+    },
+    {
+      "kind": "flat_slice_seg",
+      "id": "S2",
+      "title": "`ariscaModule` {long_isa_title} Certificate Slice S2 (`[25, 31)`, Poly part 2)",
+      "start": 25,
+      "count": 6,
+      "exclude": ["ar_apply", "ar_build_sp0", "ar_build_R"]
+    },
+    {
+      "kind": "flat_slice_seg",
+      "id": "S3",
+      "title": "`ariscaModule` {long_isa_title} Certificate Slice S3 (`[31, 39)`, Driver part 1)",
+      "start": 31,
+      "count": 8,
+      "exclude": ["ar_ttsim", "ar_dcanon"]
+    },
+    {
+      "kind": "flat_slice_seg",
+      "id": "S4",
+      "title": "`ariscaModule` {long_isa_title} Certificate Slice S4 (`[39, 45)`, Driver part 2)",
+      "start": 39,
+      "count": null,
+      "exclude": ["ar_do_gate"]
+    },
+    {"kind": "flat_fn_leaf", "id": "ParseArt", "flat_idx": 14, "fn_name": "ar_parse_art_header_and_tables"},
+    {"kind": "flat_fn_leaf", "id": "SortCombine", "flat_idx": 22, "fn_name": "ar_sort_combine"},
+    {"kind": "flat_fn_leaf", "id": "Apply", "flat_idx": 25, "fn_name": "ar_apply"},
+    {"kind": "flat_fn_leaf", "id": "BuildSp0", "flat_idx": 27, "fn_name": "ar_build_sp0"},
+    {"kind": "flat_fn_leaf", "id": "BuildR", "flat_idx": 30, "fn_name": "ar_build_R"},
+    {"kind": "flat_fn_leaf", "id": "Ttsim", "flat_idx": 31, "fn_name": "ar_ttsim"},
+    {"kind": "flat_fn_leaf", "id": "Dcanon", "flat_idx": 36, "fn_name": "ar_dcanon"},
+    {"kind": "flat_fn_leaf", "id": "DoGate", "flat_idx": 39, "fn_name": "ar_do_gate"},
+    {
+      "kind": "flat_slice_seg",
+      "id": "WasmFullWrappers",
+      "module": "LeanQbe.T.Examples.Arisca.Build.{dir_name}.WasmFullWrappers",
+      "namespace": "LeanQbe.T.Examples.Arisca.Build.{dir_name}.WasmFullWrappers",
+      "title": "Track-1B `WasmFull` Host-Wrapper Certificate (`Arisca.Build.{dir_name}.WasmFullWrappers`)",
+      "doc_lines": [
+        "Certifies the `2` host-side wrapper functions (`arisca_full_solve_and_check_aig` and",
+        "`arisca_full_solve_and_check_bytes`) via `seg_cert!` using precomputed computable oracle",
+        "hints `Oracle.{dir_name}.WasmFull.{{hints, ext}}` (`maxBound := 32768`,",
+        "`wasmGuestStackBound := 30720`), with zero recompilation of `AriscaCertS0`..`S4`."
+      ],
+      "public_imports": [
+        "LeanQbe.T.MainCertSegApi",
+        "{lemmas_mod}",
+        "LeanQbe.T.Examples.Arisca.Build.WasmFullFlat",
+        "LeanQbe.T.Examples.Arisca.WasmFull.Module",
+        "LeanQbe.T.Examples.Arisca.Build.Oracle.{dir_name}.WasmFull"
+      ],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab", "LeanQbe.T.FlatLemmas"],
+      "meta_imports": [
+        "Lean",
+        "{isa_mod}",
+        "LeanQbe.T.Examples.Arisca.Build.Oracle.{dir_name}.WasmFull"
+      ],
+      "opens": [
+        "LeanQbe.T",
+        "{ns_prefix}",
+        "LeanQbe.T.Examples.Arisca.Build",
+        "LeanQbe.T.Examples.Arisca.WasmFull"
+      ],
+      "scoped_opens": ["LeanQbe.T"],
+      "fns_expr": "LeanQbe.T.Examples.Arisca.Build.wasmFullFlatMod.fns",
+      "hints_expr": "LeanQbe.T.Examples.Arisca.Build.Oracle.{dir_name}.WasmFull.hints",
+      "ext_expr": "LeanQbe.T.Examples.Arisca.Build.Oracle.{dir_name}.WasmFull.ext",
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "max_bound": 32768,
+      "prune_ext": true,
+      "staged": false,
+      "pre_cert_decls": [
+        "",
+        "/-- Host-wrapper sub-module `{{ fns := fullHostFns }}` certified by `wrapperLC`. -/",
+        "@[expose] def wrapperMod : Module := {{ fns := fullHostFns }}"
+      ],
+      "linked_cert": {
+        "fns_thm": "wrappers_fns_eq",
+        "link_thm": "wrappers_link",
+        "def_name": "wrapperLC",
+        "mod": "wrapperMod",
+        "change_lhs": "fullHostFns",
+        "fns_eq_thm": "wasmFullFlatMod_fns_eq.symm",
+        "ext_short": "Oracle.{dir_name}.WasmFull.ext",
+        "doc": "`LinkedCert` for Track-1B host wrappers (`2` fns, `maxBound = 32768`)."
+      }
+    }
+  ]
+}

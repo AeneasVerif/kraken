@@ -183,15 +183,15 @@ attribute [local framecalc] int4Array_nil
     (xs : List (BitVec 64)) (hfit : xs.length ≤ 2 ^ 64) (m : Mem 64)
     (h : byte1Array a xs m) : region a xs.length m := byte1Array_to_region hfit h
 
-private def regionSeq : List (BitVec 64 × Nat) → Mem 64 → Prop
+@[expose] public def regionSeq : List (BitVec 64 × Nat) → Mem 64 → Prop
   | [] => emp
   | (a, n) :: rs => region a n ⋆ regionSeq rs
 
-private def Contig (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
+@[expose] public def Contig (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
   | [] => True
   | (b, n) :: rs => b = a ∧ Contig (b + BitVec.ofNat 64 n) rs
 
-private theorem regionSeq_to_region (a : BitVec 64) (rs : List (BitVec 64 × Nat))
+public theorem regionSeq_to_region (a : BitVec 64) (rs : List (BitVec 64 × Nat))
     (hcon : Contig a rs) (hfit : (rs.map Prod.snd).sum ≤ 2 ^ 64) {m : Mem 64}
     (h : regionSeq rs m) : region a (rs.map Prod.snd).sum m := by
   induction rs generalizing a m with

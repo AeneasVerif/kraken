@@ -5,6 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.Claims.Core.CecHybrid
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # CEC v2 Hybrid Full Module Link & Claims Verification Test (`LeanQbeTest.T.CecHybridLinkTest`)
@@ -103,15 +106,15 @@ theorem smoke_hybrid_cex_nonequiv
 
 /-! ## 3. Axiom Hygiene Checks (`<= std3`) -/
 
-#print axioms LeanQbe.Claims.Core.CecHybrid.cecHyb_moduleOk
-#print axioms LeanQbe.Claims.Core.CecHybrid.cecHybModule_wf
-#print axioms LeanQbe.Claims.Core.CecHybrid.cecHybLinked_moduleOk
-#print axioms LeanQbe.Claims.Core.CecHybrid.cecHybPlanLinked_moduleOk
-#print axioms LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_linked_sound
-#print axioms LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_planLinked_sound
-#print axioms LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_nv_accept
-#print axioms LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_nv_cex
-#print axioms smoke_hybrid_accept_equiv
-#print axioms smoke_hybrid_cex_nonequiv
+#assert_std3 LeanQbe.Claims.Core.CecHybrid.cecHybModule_wf
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.Claims.Core.CecHybrid.cecHyb_moduleOk,
+  ``LeanQbe.Claims.Core.CecHybrid.cecHybLinked_moduleOk,
+  ``LeanQbe.Claims.Core.CecHybrid.cecHybPlanLinked_moduleOk,
+  ``LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_linked_sound,
+  ``LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_planLinked_sound,
+  ``LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_nv_accept,
+  ``LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_nv_cex, ``smoke_hybrid_accept_equiv,
+  ``smoke_hybrid_cex_nonequiv]
 end LeanQbeTest.T.CecHybridLinkTest

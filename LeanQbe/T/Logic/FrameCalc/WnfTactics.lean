@@ -74,10 +74,152 @@ attribute [wnf]
   BitVec.toNat_ofBool BitVec.setWidth_eq BitVec.ofNat_toNat
   BitVec.toInt_add BitVec.toInt_sub BitVec.toInt_mul
   BitVec.toInt_neg BitVec.toInt_setWidth BitVec.toInt_ofInt
+  UInt16.toNat_toBitVec UInt16.toNat_ofBitVec
+  UInt32.toNat_toBitVec UInt32.toNat_ofBitVec
+  UInt64.toNat_toBitVec UInt64.toNat_ofBitVec
+  UInt8.toNat_add UInt8.toNat_mul UInt8.toNat_div UInt8.toNat_mod UInt8.toNat_and
+  UInt8.toNat_shiftLeft UInt8.toNat_shiftRight UInt8.toNat_ofNat UInt8.toNat_ofNat'
+  UInt8.toNat_toUInt16 UInt8.toNat_toUInt32 UInt8.toNat_toUInt64
+  UInt16.toNat_add UInt16.toNat_mul UInt16.toNat_div UInt16.toNat_mod UInt16.toNat_and
+  UInt16.toNat_shiftLeft UInt16.toNat_shiftRight UInt16.toNat_ofNat UInt16.toNat_ofNat'
+  UInt16.toNat_toUInt8 UInt16.toNat_toUInt32 UInt16.toNat_toUInt64
+  UInt32.toNat_add UInt32.toNat_mul UInt32.toNat_div UInt32.toNat_mod UInt32.toNat_and
+  UInt32.toNat_shiftLeft UInt32.toNat_shiftRight UInt32.toNat_ofNat UInt32.toNat_ofNat'
+  UInt32.toNat_toUInt8 UInt32.toNat_toUInt16 UInt32.toNat_toUInt64
+  UInt64.toNat_add UInt64.toNat_mul UInt64.toNat_div UInt64.toNat_mod UInt64.toNat_and
+  UInt64.toNat_shiftLeft UInt64.toNat_shiftRight UInt64.toNat_ofNat UInt64.toNat_ofNat'
+  UInt64.toNat_toUInt8 UInt64.toNat_toUInt16 UInt64.toNat_toUInt32
 
 attribute [wnf_ext]
   BitVec.toNat_or BitVec.toNat_xor BitVec.truncate_eq_setWidth
   BitVec.toNat_cast UInt8.toNat_toBitVec UInt8.toNat_ofBitVec
+  UInt8.toNat_or UInt8.toNat_xor UInt16.toNat_or UInt16.toNat_xor
+  UInt32.toNat_or UInt32.toNat_xor UInt64.toNat_or UInt64.toNat_xor
+
+@[wnf] theorem uint8_toNat_sub (a b : UInt8) :
+    (a - b).toNat = (2 ^ 8 - b.toNat + a.toNat) % 2 ^ 8 :=
+  BitVec.toNat_sub a.toBitVec b.toBitVec
+
+@[wnf] theorem uint16_toNat_sub (a b : UInt16) :
+    (a - b).toNat = (2 ^ 16 - b.toNat + a.toNat) % 2 ^ 16 :=
+  BitVec.toNat_sub a.toBitVec b.toBitVec
+
+@[wnf] theorem uint32_toNat_sub (a b : UInt32) :
+    (a - b).toNat = (2 ^ 32 - b.toNat + a.toNat) % 2 ^ 32 :=
+  BitVec.toNat_sub a.toBitVec b.toBitVec
+
+@[wnf] theorem uint64_toNat_sub (a b : UInt64) :
+    (a - b).toNat = (2 ^ 64 - b.toNat + a.toNat) % 2 ^ 64 :=
+  BitVec.toNat_sub a.toBitVec b.toBitVec
+
+@[wnf] theorem uint8_toNat_neg (a : UInt8) : (-a).toNat = (2 ^ 8 - a.toNat) % 2 ^ 8 :=
+  BitVec.toNat_neg a.toBitVec
+
+@[wnf] theorem uint16_toNat_neg (a : UInt16) : (-a).toNat = (2 ^ 16 - a.toNat) % 2 ^ 16 :=
+  BitVec.toNat_neg a.toBitVec
+
+@[wnf] theorem uint32_toNat_neg (a : UInt32) : (-a).toNat = (2 ^ 32 - a.toNat) % 2 ^ 32 :=
+  BitVec.toNat_neg a.toBitVec
+
+@[wnf] theorem uint64_toNat_neg (a : UInt64) : (-a).toNat = (2 ^ 64 - a.toNat) % 2 ^ 64 :=
+  BitVec.toNat_neg a.toBitVec
+
+@[wnf] theorem uint8_le_eq (x y : UInt8) : (x ≤ y) = (x.toNat ≤ y.toNat) :=
+  propext UInt8.le_iff_toNat_le
+
+@[wnf] theorem uint8_lt_eq (x y : UInt8) : (x < y) = (x.toNat < y.toNat) :=
+  propext UInt8.lt_iff_toNat_lt
+
+@[wnf] theorem uint16_le_eq (x y : UInt16) : (x ≤ y) = (x.toNat ≤ y.toNat) :=
+  propext UInt16.le_iff_toNat_le
+
+@[wnf] theorem uint16_lt_eq (x y : UInt16) : (x < y) = (x.toNat < y.toNat) :=
+  propext UInt16.lt_iff_toNat_lt
+
+@[wnf] theorem uint32_le_eq (x y : UInt32) : (x ≤ y) = (x.toNat ≤ y.toNat) :=
+  propext UInt32.le_iff_toNat_le
+
+@[wnf] theorem uint32_lt_eq (x y : UInt32) : (x < y) = (x.toNat < y.toNat) :=
+  propext UInt32.lt_iff_toNat_lt
+
+@[wnf] theorem uint64_le_eq (x y : UInt64) : (x ≤ y) = (x.toNat ≤ y.toNat) :=
+  propext UInt64.le_iff_toNat_le
+
+@[wnf] theorem uint64_lt_eq (x y : UInt64) : (x < y) = (x.toNat < y.toNat) :=
+  propext UInt64.lt_iff_toNat_lt
+
+@[wnf] theorem beq_uint8_eq_true (x y : UInt8) : ((x == y) = true) = (x = y) :=
+  propext beq_iff_eq
+
+@[wnf] theorem beq_uint8_eq_false (x y : UInt8) : ((x == y) = false) = (x ≠ y) :=
+  propext beq_eq_false_iff_ne
+
+@[wnf] theorem beq_uint16_eq_true (x y : UInt16) : ((x == y) = true) = (x = y) :=
+  propext beq_iff_eq
+
+@[wnf] theorem beq_uint16_eq_false (x y : UInt16) : ((x == y) = false) = (x ≠ y) :=
+  propext beq_eq_false_iff_ne
+
+@[wnf] theorem beq_uint32_eq_true (x y : UInt32) : ((x == y) = true) = (x = y) :=
+  propext beq_iff_eq
+
+@[wnf] theorem beq_uint32_eq_false (x y : UInt32) : ((x == y) = false) = (x ≠ y) :=
+  propext beq_eq_false_iff_ne
+
+@[wnf] theorem beq_uint64_eq_true (x y : UInt64) : ((x == y) = true) = (x = y) :=
+  propext beq_iff_eq
+
+@[wnf] theorem beq_uint64_eq_false (x y : UInt64) : ((x == y) = false) = (x ≠ y) :=
+  propext beq_eq_false_iff_ne
+
+@[wnf_bit high] theorem toNat_and_not_two_pow_sub_one {w : Nat} (x : BitVec w) (k : Nat) :
+    (x &&& ~~~(BitVec.ofNat w (2 ^ k - 1))).toNat = x.toNat - x.toNat % 2 ^ k := by
+  have heq : x &&& ~~~(BitVec.ofNat w (2 ^ k - 1)) = (x >>> k) <<< k := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_ofNat,
+      Nat.testBit_two_pow_sub_one, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
+    by_cases hik : i < k
+    · simp [hi, hik]
+    · have hge : k ≤ i := Nat.le_of_not_lt hik
+      simp [hi, hik, Nat.add_sub_cancel' hge]
+  rw [heq, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+    Nat.shiftLeft_eq]
+  have hle : (x.toNat / 2 ^ k) * 2 ^ k ≤ x.toNat := Nat.div_mul_le_self x.toNat (2 ^ k)
+  rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hle x.isLt), Nat.mul_comm]
+  exact Nat.eq_sub_of_add_eq (Nat.div_add_mod x.toNat (2 ^ k))
+
+@[wnf_bit high] theorem toNat_and_neg_two_pow {w : Nat} (x : BitVec w) (k : Nat) :
+    (x &&& -(BitVec.ofNat w (2 ^ k))).toNat = x.toNat - x.toNat % 2 ^ k := by
+  rw [bv_neg_two_pow_eq_not_sub_one, toNat_and_not_two_pow_sub_one]
+
+@[wnf_bit] theorem nat_and_toNat_not_two_pow_sub_one {w : Nat} (x : BitVec w) (k : Nat) :
+    x.toNat &&& (~~~(BitVec.ofNat w (2 ^ k - 1))).toNat = x.toNat - x.toNat % 2 ^ k := by
+  rw [← BitVec.toNat_and, toNat_and_not_two_pow_sub_one]
+
+@[wnf_bit] theorem nat_and_neg_two_pow_mod {w : Nat} (x : BitVec w) (k : Nat) :
+    x.toNat &&& (2 ^ w - 2 ^ k % 2 ^ w) % 2 ^ w = x.toNat - x.toNat % 2 ^ k := by
+  have hneg : (-(BitVec.ofNat w (2 ^ k))).toNat = (2 ^ w - 2 ^ k % 2 ^ w) % 2 ^ w := by
+    rw [BitVec.toNat_neg, BitVec.toNat_ofNat]
+  rw [← hneg, ← BitVec.toNat_and, toNat_and_neg_two_pow]
+
+@[wnf_bit] theorem nat_xor_one_div_two (a : Nat) : (a ^^^ 1) / 2 = a / 2 := by
+  simpa using Nat.xor_div_two_pow (a := a) (b := 1) (n := 1)
+
+@[wnf_bit] theorem nat_xor_one_self (a : Nat) : (a ^^^ 1) ^^^ 1 = a := by
+  rw [Nat.xor_assoc, Nat.xor_self, Nat.xor_zero]
+
+@[wnf_bit] theorem toNat_xor_one_div_two {w : Nat} (x : BitVec w) :
+    (x ^^^ BitVec.ofNat w 1).toNat / 2 = x.toNat / 2 := by
+  cases w with
+  | zero => simp [BitVec.eq_nil x]
+  | succ k =>
+    have h1 : (BitVec.ofNat (k + 1) 1).toNat = 1 :=
+      Nat.mod_eq_of_lt (Nat.one_lt_two_pow (Nat.succ_ne_zero k))
+    rw [BitVec.toNat_xor, h1, nat_xor_one_div_two]
+
+@[wnf_bit] theorem toNat_xor_ofNat_one_div_two {w : Nat} (x : BitVec w) :
+    (x ^^^ (1 : BitVec w)).toNat / 2 = x.toNat / 2 :=
+  toNat_xor_one_div_two x
 
 @[wnf] theorem toNat_shiftLeft_nat {w : Nat} (x : BitVec w) (n : Nat) :
     (x <<< n).toNat = (2 ^ n * x.toNat) % 2 ^ w := by
@@ -239,6 +381,28 @@ attribute [wnf_ext]
 
 @[wnf_wrap] theorem nat_mul_div_cancel_right {c t : Nat} (hc : 0 < c) : t * c / c = t :=
   Nat.mul_div_cancel t hc
+
+@[wnf_or_wrap] theorem toNat_shiftLeft_or {w : Nat} (x y : BitVec w) (k : Nat)
+    (hy : y.toNat < 2 ^ k) (hx : 2 ^ k * x.toNat < 2 ^ w) :
+    ((x <<< k) ||| y).toNat = 2 ^ k * x.toNat + y.toNat := by
+  rw [BitVec.toNat_or, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm,
+    Nat.mod_eq_of_lt hx]
+  exact nat_or_eq_add_of_mod_lt (Nat.mul_mod_right (2 ^ k) x.toNat) hy
+
+@[wnf_or_wrap] theorem toNat_or_shiftLeft {w : Nat} (y x : BitVec w) (k : Nat)
+    (hy : y.toNat < 2 ^ k) (hx : 2 ^ k * x.toNat < 2 ^ w) :
+    (y ||| (x <<< k)).toNat = y.toNat + 2 ^ k * x.toNat := by
+  rw [BitVec.or_comm, toNat_shiftLeft_or x y k hy hx, Nat.add_comm]
+
+@[wnf_or_wrap] theorem toNat_shiftLeft_bv_or {w w' : Nat} (x y : BitVec w) (kv : BitVec w')
+    (hy : y.toNat < 2 ^ kv.toNat) (hx : 2 ^ kv.toNat * x.toNat < 2 ^ w) :
+    ((x <<< kv) ||| y).toNat = 2 ^ kv.toNat * x.toNat + y.toNat := by
+  rw [BitVec.shiftLeft_eq']; exact toNat_shiftLeft_or x y kv.toNat hy hx
+
+@[wnf_or_wrap] theorem toNat_or_shiftLeft_bv {w w' : Nat} (y x : BitVec w) (kv : BitVec w')
+    (hy : y.toNat < 2 ^ kv.toNat) (hx : 2 ^ kv.toNat * x.toNat < 2 ^ w) :
+    (y ||| (x <<< kv)).toNat = y.toNat + 2 ^ kv.toNat * x.toNat := by
+  rw [BitVec.shiftLeft_eq']; exact toNat_or_shiftLeft y x kv.toNat hy hx
 
 /-! ## Helper Lemmas for Targeted Simprocs & Interval Proof Construction -/
 
@@ -479,6 +643,45 @@ def formatRetainedWraps (wraps : Array RetainedWrap) : MetaM MessageData := do
 private def mkBoolTrueRefl : Expr :=
   mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true)
 
+mutual
+
+/-- Evaluate a closed `BitVec w` literal expression to its `Nat` value `< 2 ^ w`. -/
+partial def evalConstBvVal? (w : Nat) (v : Expr) : Option Nat := do
+  if w > 256 then failure
+  let v := v.consumeMData
+  if v.isAppOfArity ``BitVec.ofNat 2 then
+    return (← evalConstNat? (v.getArg! 1)) % (2 ^ w)
+  if v.isAppOfArity ``OfNat.ofNat 3 then
+    return (← evalConstNat? (v.getArg! 1)) % (2 ^ w)
+  if v.isAppOfArity ``BitVec.allOnes 1 then
+    return 2 ^ w - 1
+  if v.isAppOfArity ``Complement.complement 3 then
+    let a ← evalConstBvVal? w (v.getArg! 2)
+    return (2 ^ w - 1) - a
+  if v.isAppOfArity ``Neg.neg 3 then
+    let a ← evalConstBvVal? w (v.getArg! 2)
+    return (2 ^ w - a) % (2 ^ w)
+  if v.isAppOfArity ``HAnd.hAnd 6 then
+    return (← evalConstBvVal? w (v.getArg! 4)) &&& (← evalConstBvVal? w (v.getArg! 5))
+  if v.isAppOfArity ``HOr.hOr 6 then
+    return (← evalConstBvVal? w (v.getArg! 4)) ||| (← evalConstBvVal? w (v.getArg! 5))
+  if v.isAppOfArity ``HXor.hXor 6 then
+    return (← evalConstBvVal? w (v.getArg! 4)) ^^^ (← evalConstBvVal? w (v.getArg! 5))
+  failure
+
+/-- Evaluate a closed `UInt{8,16,32,64}` literal expression to its `Nat` value. -/
+partial def evalConstUIntVal? (w : Nat) (tyNm : Name) (u : Expr) : Option Nat := do
+  let u := u.consumeMData
+  if u.isAppOfArity ``OfNat.ofNat 3 && (u.getArg! 0).isConstOf tyNm then
+    return (← evalConstNat? (u.getArg! 1)) % (2 ^ w)
+  if u.isAppOfArity (tyNm ++ `ofNat) 1 then
+    return (← evalConstNat? u.appArg!) % (2 ^ w)
+  if u.isAppOfArity ``Complement.complement 3 then
+    return (2 ^ w - 1) - (← evalConstUIntVal? w tyNm (u.getArg! 2))
+  if u.isAppOfArity ``Neg.neg 3 then
+    return (2 ^ w - (← evalConstUIntVal? w tyNm (u.getArg! 2))) % (2 ^ w)
+  failure
+
 /-- Evaluate a closed `Nat` arithmetic expression (literals, `+`, `-`, `*`, `/`, `%`, `^`). -/
 partial def evalConstNat? (e : Expr) : Option Nat := do
   if let some n := e.nat? <|> e.rawNatLit? then
@@ -487,15 +690,15 @@ partial def evalConstNat? (e : Expr) : Option Nat := do
     return (← evalConstNat? e.appArg!) + 1
   if e.isAppOfArity ``BitVec.toNat 2 then
     let w ← evalConstNat? (e.getArg! 0)
-    if w > 256 then failure
-    let v := e.getArg! 1
-    if v.isAppOfArity ``BitVec.ofNat 2 then
-      let k ← evalConstNat? (v.getArg! 1)
-      return k % (2 ^ w)
-    if v.isAppOfArity ``OfNat.ofNat 3 then
-      let k ← evalConstNat? (v.getArg! 1)
-      return k % (2 ^ w)
-    failure
+    return ← evalConstBvVal? w (e.getArg! 1)
+  if e.isAppOfArity ``UInt8.toNat 1 then
+    return ← evalConstUIntVal? 8 ``UInt8 e.appArg!
+  if e.isAppOfArity ``UInt16.toNat 1 then
+    return ← evalConstUIntVal? 16 ``UInt16 e.appArg!
+  if e.isAppOfArity ``UInt32.toNat 1 then
+    return ← evalConstUIntVal? 32 ``UInt32 e.appArg!
+  if e.isAppOfArity ``UInt64.toNat 1 then
+    return ← evalConstUIntVal? 64 ``UInt64 e.appArg!
   let fn := e.getAppFn
   let args := e.getAppArgs
   if args.size == 6 && args[0]!.isConstOf ``Nat && args[1]!.isConstOf ``Nat &&
@@ -520,6 +723,8 @@ partial def evalConstNat? (e : Expr) : Option Nat := do
     if fn.isConstOf ``Nat.pow && b ≤ 256 then return a ^ b
   failure
 
+end
+
 /-- Evaluate a closed `Int` literal/negation/power expression. -/
 partial def evalConstInt? (e : Expr) : Option Int := do
   if let some i := e.int? then return i
@@ -543,6 +748,37 @@ def maskExp? (n : Nat) : Option Nat :=
       let k := p.log2
       if k ≥ 1 && k ≤ 128 && (2 ^ k) - 1 == n then some k else none
     else none
+
+/-- If `n = 2 ^ w - 2 ^ k` with `1 ≤ k` and `k + 2 ≤ w ≤ 128`, return `some (w, k)`. -/
+def highMaskExp? (n : Nat) : Option (Nat × Nat) := do
+  if n == 0 then failure
+  let k := (n ^^^ (n - 1)).log2
+  if k < 1 || k > 128 then failure
+  let len ← maskExp? (n >>> k)
+  let w := k + len
+  if len ≥ 2 && w ≤ 128 && (2 ^ w - 2 ^ k == n) then return (w, k) else failure
+
+/-- Recognize `UInt{8,16,32,64}` type, returning `(width, toNatFn, eqThm, neThm, ltThm, leThm,
+neZeroThm)`. -/
+private def uintTypeInfo? (ty : Expr) :
+    Option (Nat × Name × Name × Name × Name × Name × Name) :=
+  if ty.isConstOf ``UInt8 then
+    some (8, ``UInt8.toNat, ``LeanQbe.T.FC.Wnf.uint8_eq_toNat, ``LeanQbe.T.FC.Wnf.uint8_ne_toNat,
+      ``LeanQbe.T.FC.Wnf.nat_uint8_lt_toNat, ``LeanQbe.T.FC.Wnf.nat_uint8_le_toNat,
+      ``LeanQbe.T.FC.Wnf.nat_uint8_ne_zero_ge_one)
+  else if ty.isConstOf ``UInt16 then
+    some (16, ``UInt16.toNat, ``LeanQbe.T.FC.Wnf.uint16_eq_toNat,
+      ``LeanQbe.T.FC.Wnf.uint16_ne_toNat, ``LeanQbe.T.FC.Wnf.nat_uint16_lt_toNat,
+      ``LeanQbe.T.FC.Wnf.nat_uint16_le_toNat, ``LeanQbe.T.FC.Wnf.nat_uint16_ne_zero_ge_one)
+  else if ty.isConstOf ``UInt32 then
+    some (32, ``UInt32.toNat, ``LeanQbe.T.FC.Wnf.uint32_eq_toNat,
+      ``LeanQbe.T.FC.Wnf.uint32_ne_toNat, ``LeanQbe.T.FC.Wnf.nat_uint32_lt_toNat,
+      ``LeanQbe.T.FC.Wnf.nat_uint32_le_toNat, ``LeanQbe.T.FC.Wnf.nat_uint32_ne_zero_ge_one)
+  else if ty.isConstOf ``UInt64 then
+    some (64, ``UInt64.toNat, ``LeanQbe.T.FC.Wnf.uint64_eq_toNat,
+      ``LeanQbe.T.FC.Wnf.uint64_ne_toNat, ``LeanQbe.T.FC.Wnf.nat_uint64_lt_toNat,
+      ``LeanQbe.T.FC.Wnf.nat_uint64_le_toNat, ``LeanQbe.T.FC.Wnf.nat_uint64_ne_zero_ge_one)
+  else none
 
 /-- Recognize `2 ^ w` (returning `some w`) for concrete `w ≤ 256`. -/
 def twoPowExp? (e : Expr) : Option Nat := do
@@ -724,6 +960,22 @@ private partial def harvestHyp (env : IntervalEnv) (ty pf : Expr) (fuel : Nat :=
     let ay := mkApp2 (mkConst ``BitVec.toNat) w y
     let pf' := mkApp4 (mkConst ``LeanQbe.T.FC.Wnf.nat_bv_le_toNat) w x y pf
     return env.ingestNatIneq ax ay pf' false
+  if ty.isAppOfArity ``LT.lt 4 || ty.isAppOfArity ``GT.gt 4 then
+    if let some (_, toNatFn, _, _, ltThm, _, _) := uintTypeInfo? (ty.getArg! 0) then
+      let (x, y) :=
+        if ty.isAppOfArity ``LT.lt 4 then (ty.getArg! 2, ty.getArg! 3)
+        else (ty.getArg! 3, ty.getArg! 2)
+      let ax := mkApp (mkConst toNatFn) x
+      let ay := mkApp (mkConst toNatFn) y
+      return env.ingestNatIneq ax ay (mkApp3 (mkConst ltThm) x y pf) true
+  if ty.isAppOfArity ``LE.le 4 || ty.isAppOfArity ``GE.ge 4 then
+    if let some (_, toNatFn, _, _, _, leThm, _) := uintTypeInfo? (ty.getArg! 0) then
+      let (x, y) :=
+        if ty.isAppOfArity ``LE.le 4 then (ty.getArg! 2, ty.getArg! 3)
+        else (ty.getArg! 3, ty.getArg! 2)
+      let ax := mkApp (mkConst toNatFn) x
+      let ay := mkApp (mkConst toNatFn) y
+      return env.ingestNatIneq ax ay (mkApp3 (mkConst leThm) x y pf) false
   if let some inner := ty.not? then
     if let some (a, b) := natLeArgs? inner then
       let pf' := mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.nat_lt_of_not_le) b a pf
@@ -742,6 +994,12 @@ private partial def harvestHyp (env : IntervalEnv) (ty pf : Expr) (fuel : Nat :=
         if ← withNewMCtxDepth (isDefEq b (mkApp2 (mkConst ``BitVec.ofNat) w (mkNatLit 0))) then
           let pf' := mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.nat_bv_ne_zero_ge_one) w a pf
           return env.addLower ax 1 pf'
+      if let some (_, toNatFn, _, _, _, _, neZeroThm) := uintTypeInfo? α then
+        if evalConstNat? (mkApp (mkConst toNatFn) b) == some 0 then
+          let zeroU ← mkNumeral α 0
+          if ← withNewMCtxDepth (isDefEq b zeroU) then
+            let ax := mkApp (mkConst toNatFn) a
+            return env.addLower ax 1 (mkApp2 (mkConst neZeroThm) a pf)
   if let some (α, a, b) := ty.eq? then
     if α.isConstOf ``Nat then
       let pfLe := mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.nat_le_of_eq) a b pf
@@ -765,6 +1023,15 @@ private def seedEnvBitVecBound (env : IntervalEnv) (term : Expr) : IntervalEnv :
   else if t.isAppOfArity ``UInt8.toNat 1 then
     let pfHi := mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_uint8_toNat_le) t.appArg!
     env.addUpper t 255 pfHi
+  else if t.isAppOfArity ``UInt16.toNat 1 then
+    let pfHi := mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_uint16_toNat_le) t.appArg!
+    env.addUpper t 65535 pfHi
+  else if t.isAppOfArity ``UInt32.toNat 1 then
+    let pfHi := mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_uint32_toNat_le) t.appArg!
+    env.addUpper t 4294967295 pfHi
+  else if t.isAppOfArity ``UInt64.toNat 1 then
+    let pfHi := mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_uint64_toNat_le) t.appArg!
+    env.addUpper t 18446744073709551615 pfHi
   else if t.isAppOfArity ``Bool.toNat 1 then
     let pfHi := mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_bool_toNat_le) t.appArg!
     env.addUpper t 1 pfHi
@@ -869,6 +1136,16 @@ partial def natIntervalOf (env : IntervalEnv) (e : Expr) (extended : Bool := fal
   if e.isAppOfArity ``UInt8.toNat 1 then
     let pfHi := mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_uint8_toNat_le) e.appArg!
     return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := some (255, pfHi) }
+  if e.isAppOfArity ``UInt16.toNat 1 then
+    let pfHi := mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_uint16_toNat_le) e.appArg!
+    return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := some (65535, pfHi) }
+  if e.isAppOfArity ``UInt32.toNat 1 then
+    let pfHi := mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_uint32_toNat_le) e.appArg!
+    return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := some (4294967295, pfHi) }
+  if e.isAppOfArity ``UInt64.toNat 1 then
+    let pfHi := mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_uint64_toNat_le) e.appArg!
+    return tightenWithEnv env e
+      { lo := 0, pfLo := zeroLo, hi? := some (18446744073709551615, pfHi) }
   if e.isAppOfArity ``Bool.toNat 1 then
     let pfHi := mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_bool_toNat_le) e.appArg!
     return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := some (1, pfHi) }
@@ -971,7 +1248,9 @@ partial def natIntervalOf (env : IntervalEnv) (e : Expr) (extended : Bool := fal
   return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := none }
 
 private partial def collectToNatAtoms (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
-  if e.isAppOfArity ``BitVec.toNat 2 then
+  if e.isAppOfArity ``BitVec.toNat 2 || e.isAppOfArity ``UInt8.toNat 1 ||
+      e.isAppOfArity ``UInt16.toNat 1 || e.isAppOfArity ``UInt32.toNat 1 ||
+      e.isAppOfArity ``UInt64.toNat 1 then
     if acc.contains e then acc else acc.push e
   else match e with
   | .app f a => collectToNatAtoms a (collectToNatAtoms f acc)
@@ -1096,7 +1375,7 @@ partial def intIntervalOf? (e : Expr) : MetaM (Option IntInterval) := do
 
 /-! ## Minimal Targeted Simprocs (N3, N5, Canonical Scaling & Masks) -/
 
-private def isWordAtomOrLit (e : Expr) : Bool :=
+private partial def isWordAtomOrLit (e : Expr) : Bool :=
   let e := e.consumeMData
   if e.isFVar || e.isMVar || e.isConst then true
   else if e.isAppOfArity ``OfNat.ofNat 3 then true
@@ -1104,19 +1383,42 @@ private def isWordAtomOrLit (e : Expr) : Bool :=
     (evalConstNat? (e.getArg! 1)).isSome
   else if e.isAppOfArity ``BitVec.ofInt 2 then
     (evalConstInt? (e.getArg! 1)).isSome
+  else if (e.isAppOfArity ``UInt8.ofNat 1 || e.isAppOfArity ``UInt16.ofNat 1 ||
+      e.isAppOfArity ``UInt32.ofNat 1 || e.isAppOfArity ``UInt64.ofNat 1) then
+    (evalConstNat? e.appArg!).isSome
   else
     let fn := e.getAppFn
     if fn.isConstOf ``HAdd.hAdd || fn.isConstOf ``HSub.hSub || fn.isConstOf ``HMul.hMul ||
         fn.isConstOf ``HDiv.hDiv || fn.isConstOf ``HMod.hMod || fn.isConstOf ``Neg.neg ||
         fn.isConstOf ``HShiftLeft.hShiftLeft || fn.isConstOf ``HShiftRight.hShiftRight ||
         fn.isConstOf ``BitVec.setWidth || fn.isConstOf ``BitVec.signExtend ||
-        fn.isConstOf ``BitVec.zeroExtend || fn.isConstOf ``BitVec.ofBool then
+        fn.isConstOf ``BitVec.zeroExtend || fn.isConstOf ``BitVec.ofBool ||
+        fn.isConstOf ``UInt8.toUInt16 || fn.isConstOf ``UInt8.toUInt32 ||
+        fn.isConstOf ``UInt8.toUInt64 || fn.isConstOf ``UInt16.toUInt8 ||
+        fn.isConstOf ``UInt16.toUInt32 || fn.isConstOf ``UInt16.toUInt64 ||
+        fn.isConstOf ``UInt32.toUInt8 || fn.isConstOf ``UInt32.toUInt16 ||
+        fn.isConstOf ``UInt32.toUInt64 || fn.isConstOf ``UInt64.toUInt8 ||
+        fn.isConstOf ``UInt64.toUInt16 || fn.isConstOf ``UInt64.toUInt32 ||
+        fn.isConstOf ``UInt16.ofBitVec || fn.isConstOf ``UInt32.ofBitVec ||
+        fn.isConstOf ``UInt64.ofBitVec || fn.isConstOf ``UInt16.toBitVec ||
+        fn.isConstOf ``UInt32.toBitVec || fn.isConstOf ``UInt64.toBitVec then
       false
+    else if fn.isConstOf ``HOr.hOr && e.getAppNumArgs == 6 then
+      isWordAtomOrLit (e.getArg! 4) && isWordAtomOrLit (e.getArg! 5)
     else if fn.isConstOf ``HAnd.hAnd && e.getAppNumArgs == 6 then
+      let α := e.getArg! 0
       let rhs := e.getArg! 5
-      if let some w := bvWidth? (e.getArg! 0) then
-        match evalConstNat? (mkApp2 (mkConst ``BitVec.toNat) (mkNatLit w) rhs) with
-        | some mv => (maskExp? mv).isNone
+      if let some w := bvWidth? α then
+        match evalConstBvVal? w rhs with
+        | some mv =>
+          (maskExp? mv).isNone && ((highMaskExp? mv).filter (fun (hw, _) => hw == w)).isNone
+        | none =>
+          let r0 := rhs.consumeMData
+          !(r0.isAppOfArity ``Complement.complement 3 || r0.isAppOfArity ``Neg.neg 3)
+      else if let some (w, _, _, _, _, _, _) := uintTypeInfo? α then
+        match evalConstUIntVal? w α.constName! rhs with
+        | some mv =>
+          (maskExp? mv).isNone && ((highMaskExp? mv).filter (fun (hw, _) => hw == w)).isNone
         | none => true
       else true
     else true
@@ -1154,35 +1456,137 @@ private def wnfEvalGround : Sym.Simp.Simproc := fun e => do
       return .step vE pf (done := true)
   Sym.Simp.evalGround {} e0
 
-/-- Rule N3: send non-atom `BitVec` equations to `.toNat` (or all `Eq`/`Ne` when `atomEqs`). -/
+/-- Rule N3: send non-atom `BitVec` / `UInt` equations to `.toNat` (or all `Eq`/`Ne` when
+`atomEqs`). -/
 private def wnfBvEq (atomEqs : Bool := false) : Sym.Simp.Simproc := fun e => do
   let e0 := e.consumeMData
-  let stepFor (rel thm : Name) (α lhs rhs : Expr) : Sym.SymM Sym.Simp.Result := do
-    let some _ := bvWidth? α | return .rfl
-    let w := α.appArg!
-    let lhsN ← Sym.share (mkApp2 (mkConst ``BitVec.toNat) w lhs)
-    let rhsN ← Sym.share (mkApp2 (mkConst ``BitVec.toNat) w rhs)
-    let e' ← Sym.share (mkApp3 (mkConst rel [Level.one]) (mkConst ``Nat) lhsN rhsN)
-    return .step e' (mkApp3 (mkConst thm) w lhs rhs)
+  let resolveWordTy (α : Expr) : MetaM Expr := do
+    if α.isAppOfArity ``BitVec 1 || (uintTypeInfo? α).isSome then return α
+    if α.isConstOf ``Nat || α.isConstOf ``Int || α.isConstOf ``Bool || α.isSort then return α
+    whnfR α
+  let stepFor (isNe : Bool) (α0 lhs rhs : Expr) : Sym.SymM Sym.Simp.Result := do
+    let α ← resolveWordTy α0
+    let rel := if isNe then ``Ne else ``Eq
+    if α.isAppOfArity ``BitVec 1 then
+      if !atomEqs && (bvWidth? α).isNone then return .rfl
+      let w := α.appArg!
+      let thm := if isNe then ``LeanQbe.T.FC.Wnf.bv_ne_toNat else ``LeanQbe.T.FC.Wnf.bv_eq_toNat
+      let lhsN ← Sym.share (mkApp2 (mkConst ``BitVec.toNat) w lhs)
+      let rhsN ← Sym.share (mkApp2 (mkConst ``BitVec.toNat) w rhs)
+      let e' ← Sym.share (mkApp3 (mkConst rel [Level.one]) (mkConst ``Nat) lhsN rhsN)
+      return .step e' (mkApp3 (mkConst thm) w lhs rhs)
+    if let some (_, toNatFn, eqThm, neThm, _, _, _) := uintTypeInfo? α then
+      let thm := if isNe then neThm else eqThm
+      let lhsN ← Sym.share (mkApp (mkConst toNatFn) lhs)
+      let rhsN ← Sym.share (mkApp (mkConst toNatFn) rhs)
+      let e' ← Sym.share (mkApp3 (mkConst rel [Level.one]) (mkConst ``Nat) lhsN rhsN)
+      return .step e' (mkApp2 (mkConst thm) lhs rhs)
+    return .rfl
   if let some (α, lhs, rhs) := e0.eq? then
     if !atomEqs && isWordAtomOrLit lhs && isWordAtomOrLit rhs then return .rfl
-    return ← stepFor ``Eq ``LeanQbe.T.FC.Wnf.bv_eq_toNat α lhs rhs
+    return ← stepFor false α lhs rhs
   if atomEqs && e0.isAppOfArity ``Ne 3 then
-    return ← stepFor ``Ne ``LeanQbe.T.FC.Wnf.bv_ne_toNat
-      (e0.getArg! 0) (e0.getArg! 1) (e0.getArg! 2)
+    return ← stepFor true (e0.getArg! 0) (e0.getArg! 1) (e0.getArg! 2)
   return .rfl
 
-/-- Canonicalize literal scaling factors (`t * c ↦ c * t`, `c1 * (c2 * t) ↦ (c1 * c2) * t`) and
-power-of-two bitmasks (`a &&& (2^k - 1) ↦ a % 2^k`). -/
-private def wnfCanonScaleAndMask : Sym.Simp.Simproc := fun e => do
+/-- Build `2 ^ k` as a shared `Nat` term following Rule N5 (evaluated literal when `k ≤ 8`,
+symbolic `2 ^ k` when `k > 8`). -/
+private def mkTwoPowN5 (k : Nat) : Sym.SymM Expr := do
+  if k ≤ 8 then
+    Sym.share (mkNatLit (2 ^ k))
+  else
+    let kLit ← Sym.share (mkNatLit k)
+    Sym.share (← mkAppM ``HPow.hPow #[mkNatLit 2, kLit])
+
+/-- Syntactic 2-adic valuation: returns `(maxK, mkModZeroPf)` where `maxK ≥ 1` and `mkModZeroPf k`
+constructs a kernel proof of `e % 2 ^ k = 0` for any `1 ≤ k ≤ maxK`. -/
+private partial def natTwoAdicDiv? (e : Expr) : Option (Nat × (Nat → Expr)) := do
+  let e0 := e.consumeMData
+  if let some c := evalConstNat? e0 then
+    if c == 0 then failure
+    let k := (c ^^^ (c - 1)).log2
+    if k ≥ 1 && k ≤ 128 && c % (2 ^ k) == 0 then
+      return (k, fun k' =>
+        mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.nat_mod_two_pow_const) e (mkNatLit k') mkBoolTrueRefl)
+    failure
+  if let some (a, b) := natMulArgs? e0 then
+    if let some n := twoPowExp? a then
+      if n ≥ 1 then
+        return (n, fun k' =>
+          mkApp4 (mkConst ``LeanQbe.T.FC.Wnf.nat_mod_two_pow_pow_mul)
+            (mkNatLit n) b (mkNatLit k') mkBoolTrueRefl)
+    if let some (ka, mkA) := natTwoAdicDiv? a then
+      return (ka, fun k' =>
+        mkApp4 (mkConst ``LeanQbe.T.FC.Wnf.nat_mod_two_pow_mul_left)
+          a b (mkNatLit k') (mkA k'))
+    if let some (kb, mkB) := natTwoAdicDiv? b then
+      return (kb, fun k' =>
+        mkApp4 (mkConst ``LeanQbe.T.FC.Wnf.nat_mod_two_pow_mul_right)
+          a b (mkNatLit k') (mkB k'))
+    failure
+  if let some (a, r) := natSubArgs? e0 then
+    if let some (a', d) := natModArgs? r.consumeMData then
+      if a == a' then
+        if let some (kd, mkD) := natTwoAdicDiv? d then
+          return (kd, fun k' =>
+            mkApp4 (mkConst ``LeanQbe.T.FC.Wnf.nat_mod_two_pow_sub_mod)
+              a d (mkNatLit k') (mkD k'))
+    failure
+  if let some (a, b) := natAddArgs? e0 then
+    let (ka, mkA) ← natTwoAdicDiv? a
+    let (kb, mkB) ← natTwoAdicDiv? b
+    let km := min ka kb
+    if km ≥ 1 then
+      return (km, fun k' =>
+        mkApp5 (mkConst ``LeanQbe.T.FC.Wnf.nat_mod_two_pow_add)
+          a b (mkNatLit k') (mkA k') (mkB k'))
+  failure
+
+/-- Try to rewrite `a ||| b ↦ a + b` at `Nat` when one operand is divisible by `2 ^ k` and the
+other is `< 2 ^ k` (discharged quietly without recording spurious wrap diagnostics). -/
+private def natDisjointOrStep? (quietProveLt? : Expr → Nat → Sym.SymM (Option Expr))
+    (a b : Expr) : Sym.SymM (Option (Expr × Expr)) := do
+  if let some (ka, mkA) := natTwoAdicDiv? a then
+    if let some pfHb ← quietProveLt? b ka then
+      let sum ← Sym.share (← mkAppM ``HAdd.hAdd #[a, b])
+      let pf := mkApp5 (mkConst ``LeanQbe.T.FC.Wnf.nat_or_eq_add_of_mod_lt)
+        (mkNatLit ka) a b (mkA ka) pfHb
+      return some (sum, pf)
+  if let some (kb, mkB) := natTwoAdicDiv? b then
+    if let some pfHa ← quietProveLt? a kb then
+      let sum ← Sym.share (← mkAppM ``HAdd.hAdd #[a, b])
+      let pf := mkApp5 (mkConst ``LeanQbe.T.FC.Wnf.nat_or_eq_add_of_lt_mod)
+        (mkNatLit kb) a b pfHa (mkB kb)
+      return some (sum, pf)
+  return none
+
+/-- Canonicalize literal scaling factors (`t * c ↦ c * t`, `c1 * (c2 * t) ↦ (c1 * c2) * t`),
+low-bit masks (`a &&& (2^k - 1) ↦ a % 2^k`), high-bit masks (`a &&& (2^w - 2^k) ↦ a - a % 2^k`
+when `a < 2^w`), and disjoint bitwise OR (`a ||| b ↦ a + b`). -/
+private def wnfCanonScaleAndMask
+    (quietProveLt? : Expr → Nat → Sym.SymM (Option Expr))
+    (disjointOr : Bool := true) : Sym.Simp.Simproc := fun e => do
   if let some (a, m) := natAndArgs? e then
     if let some mv := evalConstNat? m then
       if let some k := maskExp? mv then
-        let kLit ← Sym.share (mkNatLit k)
-        let twoPow ← Sym.share (← mkAppM ``HPow.hPow #[mkNatLit 2, kLit])
+        let twoPow ← mkTwoPowN5 k
         let e' ← Sym.share (← mkAppM ``HMod.hMod #[a, twoPow])
         let hm := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) m
-        let pf := mkApp4 (mkConst ``LeanQbe.T.FC.Wnf.nat_and_mask) a m kLit hm
+        let pf := mkApp4 (mkConst ``LeanQbe.T.FC.Wnf.nat_and_mask) a m (mkNatLit k) hm
+        return .step e' pf
+      if disjointOr then
+        if let some (w, k) := highMaskExp? mv then
+          if let some pfHa ← quietProveLt? a w then
+            let twoPowK ← mkTwoPowN5 k
+            let modE ← Sym.share (← mkAppM ``HMod.hMod #[a, twoPowK])
+            let e' ← Sym.share (← mkAppM ``HSub.hSub #[a, modE])
+            let hm := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) m
+            let pf := mkApp6 (mkConst ``LeanQbe.T.FC.Wnf.nat_and_high_mask)
+              a m (mkNatLit w) (mkNatLit k) pfHa hm
+            return .step e' pf
+  if disjointOr then
+    if let some (a, b) := natOrArgs? e then
+      if let some (e', pf) ← natDisjointOrStep? quietProveLt? a b then
         return .step e' pf
   if let some (a, b) := natMulArgs? e then
     if (evalConstNat? b).isSome && (evalConstNat? a).isNone then
@@ -1198,6 +1602,59 @@ private def wnfCanonScaleAndMask : Sym.Simp.Simproc := fun e => do
             let pf := mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.nat_mul_assoc_const) a b1 b2
             return .step e' pf
   return .rfl
+
+/-- In default `wnf` (`!atomEqs`), normalize `(x ||| y).toNat ↦ lhs' + rhs'` on `BitVec`/`UInt`
+whenever `x` and `y` simplify to provably bit-disjoint `Nat` terms, while leaving non-disjoint
+`(x ||| y).toNat` untouched. -/
+private def wnfWordDisjointOr (methodsRef : IO.Ref Sym.Simp.Methods)
+    (quietProveLt? : Expr → Nat → Sym.SymM (Option Expr)) : Sym.Simp.Simproc := fun e => do
+  let e0 := e.consumeMData
+  let splitWordOr? : Option (Expr × Expr × Expr) :=
+    if e0.isAppOfArity ``BitVec.toNat 2 then
+      let wE := e0.getArg! 0
+      let arg := (e0.getArg! 1).consumeMData
+      if arg.isAppOfArity ``HOr.hOr 6 then
+        let x := arg.getArg! 4; let y := arg.getArg! 5
+        if isWordAtomOrLit x && isWordAtomOrLit y then none
+        else
+          some (mkApp2 (mkConst ``BitVec.toNat) wE x,
+            mkApp2 (mkConst ``BitVec.toNat) wE y,
+            mkApp3 (mkConst ``BitVec.toNat_or) wE x y)
+      else none
+    else
+      let tryUInt (toNatFn orThm : Name) : Option (Expr × Expr × Expr) :=
+        if e0.isAppOfArity toNatFn 1 then
+          let arg := e0.appArg!.consumeMData
+          if arg.isAppOfArity ``HOr.hOr 6 then
+            let x := arg.getArg! 4; let y := arg.getArg! 5
+            if isWordAtomOrLit x && isWordAtomOrLit y then none
+            else
+              some (mkApp (mkConst toNatFn) x, mkApp (mkConst toNatFn) y,
+                mkApp2 (mkConst orThm) x y)
+          else none
+        else none
+      tryUInt ``UInt16.toNat ``UInt16.toNat_or <|>
+      tryUInt ``UInt32.toNat ``UInt32.toNat_or <|>
+      tryUInt ``UInt64.toNat ``UInt64.toNat_or
+  let some (lhs0, rhs0, pfOr) := splitWordOr? | return .rfl
+  let methods ← methodsRef.get
+  let lhsPre ← Sym.preprocessExpr lhs0
+  let rhsPre ← Sym.preprocessExpr rhs0
+  let resL ← Sym.simp lhsPre methods
+  let resR ← Sym.simp rhsPre methods
+  let (lhs', pfL) := match resL with
+    | .rfl _ _ => (lhsPre, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) lhsPre)
+    | .step e' h _ _ => (e', h)
+  let (rhs', pfR) := match resR with
+    | .rfl _ _ => (rhsPre, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) rhsPre)
+    | .step e' h _ _ => (e', h)
+  let some (sumE, pfDisj) ← natDisjointOrStep? quietProveLt? lhs' rhs' | return .rfl
+  let orRaw ← mkAppM ``HOr.hOr #[lhsPre, rhsPre]
+  let orNorm ← mkAppM ``HOr.hOr #[lhs', rhs']
+  let pfCongr ← mkCongr (← mkCongrArg (orRaw.appFn!.appFn!) pfL) pfR
+  let pf1 := mkApp6 (mkConst ``Eq.trans [Level.one]) (mkConst ``Nat) e0 orRaw orNorm pfOr pfCongr
+  let pfTotal := mkApp6 (mkConst ``Eq.trans [Level.one]) (mkConst ``Nat) e0 orNorm sumE pf1 pfDisj
+  return .step sumE pfTotal
 
 /-! ## Custom Interval + Bounded `SymM` `Grind` Discharger (`Sym.Simp.Discharger`) -/
 
@@ -1291,26 +1748,64 @@ def mkWnfDischarger (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr)
 /-- Assemble `Sym.Simp.Methods` for `wnf` from the `@[wnf]` and `@[wnf_wrap]` simpsets plus
 `mkWnfDischarger`. Using `<|>` ensures `Sym.simp` simplifies newly created subterms bottom-up
 before checking outer wraps. -/
-def mkWnfMethods (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
-    (retainedRef : IO.Ref (Array RetainedWrap)) (atomEqs : Bool := false) :
-    MetaM Sym.Simp.Methods := do
+private def mkWnfMethodsCore (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
+    (retainedRef : IO.Ref (Array RetainedWrap)) (atomEqs : Bool := false)
+    (disjointOr : Bool := true) : MetaM Sym.Simp.Methods := do
   let wnfThms ← wnfExt.getTheorems
+  let baseThms ←
+    if disjointOr then
+      let bitThms ← wnfBitExt.getTheorems
+      pure (wnfThms.rewrite <|> bitThms.rewrite)
+    else
+      pure wnfThms.rewrite
   let coreThms ←
     if atomEqs then
       let extraThms ← wnfNormExt.getTheorems
-      pure (wnfThms.rewrite <|> extraThms.rewrite)
+      pure (baseThms <|> extraThms.rewrite)
     else
-      pure wnfThms.rewrite
+      pure baseThms
   let wrapThms ← wnfWrapExt.getTheorems
+  let orWrapThms ← wnfOrWrapExt.getTheorems
   let curRedexRef ← IO.mkRef (mkConst ``True)
   let disch := mkWnfDischarger env tier2 curRedexRef retainedRef atomEqs
+  let quietRedexRef ← IO.mkRef (mkConst ``True)
+  let quietRetainedRef ← IO.mkRef (#[] : Array RetainedWrap)
+  let quietDisch := mkWnfDischarger env tier2 quietRedexRef quietRetainedRef atomEqs
+  let quietProveLt? (t : Expr) (k : Nat) : Sym.SymM (Option Expr) := do
+    if k > 256 then return none
+    let mv := 2 ^ k
+    let twoPowE ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]
+    let iv ← natIntervalOf env t atomEqs
+    if let some (hi, pfHi) := iv.hi? then
+      if hi < mv then
+        return some (mkApp5 (mkConst ``LeanQbe.T.FC.Wnf.nat_lt_of_le_of_ble)
+          t (mkNatLit hi) twoPowE pfHi mkBoolTrueRefl)
+    tier2 (← mkAppM ``LT.lt #[t, twoPowE])
   let wrapProc : Sym.Simp.Simproc := fun e => do
     curRedexRef.set e
     wrapThms.rewrite disch e
+  let orWrapProc : Sym.Simp.Simproc := orWrapThms.rewrite quietDisch
+  let methodsRef ← IO.mkRef ({} : Sym.Simp.Methods)
   let pre := Sym.Simp.simpControl >> Sym.Simp.simpArrowTelescope
   let post :=
-    wnfEvalGround <|> wnfBvEq atomEqs <|> coreThms <|> wnfCanonScaleAndMask <|> wrapProc
-  return { pre, post }
+    if !disjointOr then
+      wnfEvalGround <|> wnfBvEq atomEqs <|> coreThms <|>
+        wnfCanonScaleAndMask quietProveLt? false <|> wrapProc
+    else if atomEqs then
+      wnfEvalGround <|> wnfBvEq true <|> coreThms <|>
+        wnfCanonScaleAndMask quietProveLt? true <|> wrapProc <|> orWrapProc
+    else
+      wnfEvalGround <|> wnfBvEq false <|> coreThms <|>
+        wnfCanonScaleAndMask quietProveLt? true <|> wrapProc <|> orWrapProc <|>
+        wnfWordDisjointOr methodsRef quietProveLt?
+  let methods : Sym.Simp.Methods := { pre, post }
+  methodsRef.set methods
+  return methods
+
+def mkWnfMethods (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
+    (retainedRef : IO.Ref (Array RetainedWrap)) (atomEqs : Bool := false) :
+    MetaM Sym.Simp.Methods :=
+  mkWnfMethodsCore env tier2 retainedRef atomEqs true
 
 private def filterActiveWraps (e' : Expr) (wraps : Array RetainedWrap) : Array RetainedWrap :=
   wraps.filter fun w => (e'.find? (· == w.expr)).isSome
@@ -1396,11 +1891,11 @@ def mkGrindTier2Factory (initGoal? : Option Meta.Grind.Goal := none) :
 
 /-! ## Core Expression & Location Entry Points -/
 
-/-- Normalize expression `e` in `SymM`, returning `(e', eqPf?, activeWraps)`. -/
-def wnfExprSym (e : Expr) (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
-    (atomEqs : Bool := false) : Sym.SymM (Expr × Option Expr × Array RetainedWrap) := do
+private def wnfExprSymCore (e : Expr) (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
+    (atomEqs : Bool := false) (disjointOr : Bool := true) :
+    Sym.SymM (Expr × Option Expr × Array RetainedWrap) := do
   let retainedRef ← IO.mkRef (#[] : Array RetainedWrap)
-  let methods ← mkWnfMethods env tier2 retainedRef atomEqs
+  let methods ← mkWnfMethodsCore env tier2 retainedRef atomEqs disjointOr
   let e0 ← instantiateMVars e
   let ePre ← Sym.preprocessExpr e0
   let res ← Sym.simp ePre methods
@@ -1413,8 +1908,15 @@ def wnfExprSym (e : Expr) (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option
     trace[wnf] "{← formatRetainedWraps active}"
   return (e', pf?, active)
 
-/-- Normalize `e` in `GrindM` using `wnfExprSym`, reusing `egoal` for Tier 2 bounded `grind`
-and an optional `IntervalEnv` (rebuilt via `buildIntervalEnv` when `none`). -/
+/-- Normalize expression `e` in `SymM`, returning `(e', eqPf?, activeWraps)`. Preserves bitwise-OR
+atoms when `atomEqs = false` (used by implicit `framecalc` index canonicalization). -/
+def wnfExprSym (e : Expr) (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
+    (atomEqs : Bool := false) : Sym.SymM (Expr × Option Expr × Array RetainedWrap) :=
+  wnfExprSymCore e env tier2 atomEqs atomEqs
+
+/-- Normalize `e` in `GrindM` using `wnfExprSymCore`, reusing `egoal` for Tier 2 bounded `grind`
+and an optional `IntervalEnv` (rebuilt via `buildIntervalEnv` when `none`). Preserves bitwise-OR
+atoms during implicit `framecalc.canonAddr` array-index focusing. -/
 def wnfExprOnSession (egoal : Meta.Grind.Goal) (e : Expr)
     (env? : Option IntervalEnv := none) :
     Meta.Grind.GrindM (Expr × Option Expr × IntervalEnv) := do
@@ -1422,7 +1924,7 @@ def wnfExprOnSession (egoal : Meta.Grind.Goal) (e : Expr)
     | some env => pure env
     | none => buildIntervalEnv
   let tier2For ← mkGrindTier2Factory (some egoal)
-  let (e', pf?, _) ← wnfExprSym e env (tier2For egoal.mvarId)
+  let (e', pf?, _) ← wnfExprSymCore e env (tier2For egoal.mvarId) false false
   return (e', pf?, env)
 
 /-- Run `wnf` over a `Location` on `mvarId` inside `SymM`, refreshing Tier 1 `IntervalEnv` and
@@ -1439,7 +1941,7 @@ def wnfAtLocationSym (mvarId : MVarId) (loc : Location) (strict : Bool)
     return env
   let (cur, allWraps) ← FC.SymSimp.simpAtLocationSym "wnf" mvarId loc fun cur e => do
     let env ← getEnv cur
-    wnfExprSym e env (tier2For cur) atomEqs
+    wnfExprSymCore e env (tier2For cur) atomEqs true
   if strict && !allWraps.isEmpty then
     cur.withContext do
       throwError "{← formatRetainedWraps allWraps}"
@@ -1474,7 +1976,9 @@ private def isWordConstName (n : Name) : Bool :=
   n == ``UInt32 || n == ``UInt32.toNat || n == ``UInt64 || n == ``UInt64.toNat ||
   n == ``Int.ofNat || n == ``Int.negSucc || n == ``Int.natAbs || n == ``Bool.toNat ||
   n == ``HMod.hMod || n == ``HDiv.hDiv ||
-  n == ``HShiftLeft.hShiftLeft || n == ``HShiftRight.hShiftRight
+  n == ``HShiftLeft.hShiftLeft || n == ``HShiftRight.hShiftRight ||
+  n == ``HAnd.hAnd || n == ``HOr.hOr || n == ``HXor.hXor ||
+  n == ``Nat.lor || n == ``Nat.xor || n == `LeanQbe.T.Val
 
 private partial def exprNeedsWnfNorm (e : Expr) : Bool :=
   let e := e.consumeMData
@@ -1494,37 +1998,49 @@ private def exprHasWordTerm (e : Expr) : Bool :=
     | _ => false).isSome
 
 private def isWpOrJoinHyp (ty : Expr) : MetaM Bool := do
-  if !ty.isForall && !(ty.isAppOf `LeanQbe.T.Expr.wp || ty.isAppOf `LeanQbe.T.Func.wp) then
+  if !ty.isForall && !(ty.isAppOf `LeanQbe.T.wp || ty.isAppOf `LeanQbe.T.Expr.wp ||
+      ty.isAppOf `LeanQbe.T.Func.wp) then
     return (← FC.spatialView? ty).isSome
-  let concl ← forallTelescopeReducing ty fun _ c => pure c
-  if (← FC.spatialView? concl).isSome then return true
-  let fn := concl.getAppFn
-  return fn.isConstOf `LeanQbe.T.Expr.wp || fn.isConstOf `LeanQbe.T.Func.wp
+  forallTelescope ty fun xs concl => do
+    if (← FC.spatialView? concl).isSome then return true
+    let fn := concl.getAppFn
+    if fn.isConstOf `LeanQbe.T.wp || fn.isConstOf `LeanQbe.T.Expr.wp ||
+        fn.isConstOf `LeanQbe.T.Func.wp then
+      return true
+    xs.anyM fun x => do
+      let xTy ← instantiateMVars (← inferType x)
+      FC.isSpatialHyp xTy
 
-private def wnfOmegaPureHypsLocation (mvarId : MVarId) : MetaM (Option Location) := do
+/-- Normalize all pure word-bearing hypotheses of `mvarId` in place (including hygienic `hc✝`
+hypotheses from `sym => fsteps_nogrp`) and append changed copies via one `assertHypotheses` call
+without mutating or reallocating existing `FVarId`s. -/
+private def wnfOmegaAssertPureHyps (mvarId : MVarId)
+    (tier2For : MVarId → Expr → Sym.SymM (Option Expr)) : Sym.SymM (Option MVarId) :=
   mvarId.withContext do
     let lctx ← getLCtx
-    let mut hyps : Array Syntax := #[]
-    let mut needWildcard := false
+    let env ← buildIntervalEnv
+    let tier2 := tier2For mvarId
+    let mut newHyps : Array Hypothesis := #[]
+    let mut idx : Nat := 0
     for d in lctx do
       if d.isImplementationDetail || d.isAuxDecl then continue
       if !exprNeedsWnfNorm d.type then continue
       let ty ← instantiateMVars d.type
-      if ← isProp ty then
-        if ← FC.isSpatialHyp ty then continue
-        if ← isWpOrJoinHyp ty then continue
-        let resolvedOk :=
-          !d.userName.hasMacroScopes &&
-          (lctx.findFromUserName? d.userName).map (·.fvarId) == some d.fvarId
-        if !resolvedOk then
-          needWildcard := true
-        else
-          hyps := hyps.push (mkIdent d.userName : Syntax)
-    if needWildcard then
-      return some .wildcard
-    if hyps.isEmpty then
+      if !(← isProp ty) then continue
+      if ← FC.isSpatialHyp ty then continue
+      if ← isWpOrJoinHyp ty then continue
+      let (ty', pf?, _) ← wnfExprSym ty env tier2 true
+      if let some hEq := pf? then
+        newHyps := newHyps.push {
+          userName := Name.mkSimple s!"_wnf_h{idx}"
+          type := ty'
+          value := mkApp4 (mkConst ``Eq.mp [Level.zero]) ty ty' hEq d.toExpr
+        }
+        idx := idx + 1
+    if newHyps.isEmpty then
       return none
-    return some (.targets hyps false)
+    let (_, mvarId') ← mvarId.assertHypotheses newHyps
+    return some mvarId'
 
 private partial def visitOmegaExpr (seenRef : IO.Ref ExprSet) (extraRef : IO.Ref (List Expr))
     (visitRef : IO.Ref ExprSet) (e : Expr) : MetaM Unit := do
@@ -1553,6 +2069,10 @@ private partial def visitOmegaExpr (seenRef : IO.Ref ExprSet) (extraRef : IO.Ref
       if !seen.contains e then
         seenRef.set (seen.insert e)
         extraRef.modify (mkApp (mkConst ``UInt64.toNat_lt) e.appArg! :: ·)
+    else if let some (a, b) := natXorArgs? e then
+      if evalConstNat? b == some 1 && !seen.contains e then
+        seenRef.set (seen.insert e)
+        extraRef.modify (mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_xor_one_cases) a :: ·)
   match e with
   | .app f a =>
     visitOmegaExpr seenRef extraRef visitRef f
@@ -1663,10 +2183,10 @@ syntax (name := tacWnfOmega) "wnf_omega" (ppSpace Parser.Tactic.location)? : tac
     runOmegaFastThenBounds mvarId1
   catch firstErr =>
     restoreState saved
-    let some hypsLoc ← wnfOmegaPureHypsLocation mvarId1 | throw firstErr
     let params ← Meta.Grind.mkDefaultParams (wnfGrindConfig {})
-    let mvarId2 ← Meta.Grind.GrindM.run (params := params) do
-      wnfAtLocationSym mvarId1 hypsLoc false (← mkGrindTier2Factory none) true
+    let some mvarId2 ← Meta.Grind.GrindM.run (params := params) do
+        wnfOmegaAssertPureHyps mvarId1 (← mkGrindTier2Factory none)
+      | throw firstErr
     runOmegaFastThenBounds mvarId2
 
 /-- `wnf` in `sym =>` mode: shares the ambient `Sym` hash-consing table and `Grind.Goal` E-graph. -/
@@ -1730,11 +2250,23 @@ syntax (name := grindWnfOmega) "wnf_omega" (ppSpace Parser.Tactic.location)? : g
     Elab.Tactic.Grind.replaceMainGoal []
   catch firstErr =>
     restoreState saved
-    if let some hypsLoc ← wnfOmegaPureHypsLocation mvarId1 then
-      if ← trySolve g1 hypsLoc then return
-      let mvarId2 ← runAt g1 hypsLoc
-      Elab.Tactic.Grind.liftGrindM (runOmegaWithBounds mvarId2)
-      Elab.Tactic.Grind.replaceMainGoal []
+    let mvarId2? ← Elab.Tactic.Grind.liftGrindM do
+      let tier2For ← mkGrindTier2Factory (some g1)
+      wnfOmegaAssertPureHyps mvarId1 tier2For
+    if let some mvarId2 := mvarId2? then
+      try
+        Elab.Tactic.Grind.liftGrindM (runOmegaWithBounds mvarId2)
+        Elab.Tactic.Grind.replaceMainGoal []
+        return
+      catch _ =>
+        let leftover? ← Elab.Tactic.Grind.liftGrindM do
+          let g2 ← (← Meta.Grind.mkGoal mvarId2).internalizeAll
+          Meta.Grind.solve g2
+        if leftover?.isNone then
+          Elab.Tactic.Grind.replaceMainGoal []
+          return
+        restoreState saved
+        throw firstErr
     else
       let leftover? ← Elab.Tactic.Grind.liftGrindM (Meta.Grind.solve g1)
       if leftover?.isNone then

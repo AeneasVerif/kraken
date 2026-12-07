@@ -7,10 +7,12 @@ public import LeanQbe.T.Module
 # Translating WordLoop to the typed QBE-level IR `LeanQbe.T`
 
 - `Body.toT` maps a body to a `LeanQbe.T.Expr`, constructor for constructor and parametrically in
-  the variable and label instantiation. `Module.toT` collects a module's functions, named by
-  position, into a `LeanQbe.T.Module`.
+  the variable and label instantiation. `Module.toT` evaluates module-level `letconst` chains via
+  `Op.evalT` (materializing constant bindings via `Op.toT`) and collects the module's functions,
+  named by position, into a `LeanQbe.T.Module`.
 - `Body.toT_wp` transfers a `Body.Wp` proof to `LeanQbe.T.wp` of the translation.
-- `Module.toT_ok` transfers a `Module.Wp` proof to `LeanQbe.T.ModuleOk` of the translated module.
+- `Module.toT_ok` transfers a `Module.Wp` / `Module.WpWith` proof (including arbitrary chained
+  `letconst` bindings!) to `LeanQbe.T.ModuleOk` of the translated module.
 
 See `README.md` in this directory for an overview.
 -/
@@ -44,10 +46,20 @@ def ofTup {V : Ty → Type} : (ts : List type) → Tup V (tys ts) → vars (TVar
   | [], () => ()
   | _ :: ts, (x, xs) => (x, ofTup ts xs)
 
+/-- The exact value `Op.toT` produces in `LeanQbe.T` (shift amounts masked modulo 64). -/
+def Op.evalT {t : type} : (argts : List type) → Op argts t → vars type.Interp argts → t.Interp
+  | _, .const c, () => c
+  | _, .add, (a, b, ()) => a + b
+  | _, .ceq, (a, b, ()) => if a = b then 1 else 0
+  | _, .cult, (a, b, ()) => if a < b then 1 else 0
+  | _, .shl, (a, b, ()) => a <<< (b.toNat % 64)
+  | _, .lshr, (a, b, ()) => a >>> (b.toNat % 64)
+
 /-- The IR code of one operation, binding its result for `k`. Comparisons produce an IR `bool`,
 which is widened back to a word. -/
 def Op.toT {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {t : type} :
-    (argts : List type) → Op argts t → vars (TVar V) argts → (TVar V t → Expr V L rs) → Expr V L rs
+    (argts : List type) → Op argts t → vars (TVar V) argts → (TVar V t → Expr V L rs) →
+      Expr V L rs
   | _, .const c, (), k => .let_ (op1 (.copy i64) (.imm c)) fun r => k r.1
   | _, .add, (a, b, ()), k => .let_ (op2 (.add i64) (.var a) (.var b)) fun r => k r.1
   | _, .ceq, (a, b, ()), k =>
@@ -80,31 +92,42 @@ def Body.toT {V : Ty → Type} {L : List Ty → Type} {t : type} :
 
 /-! ## Modules
 
-`Module.toT` names the functions of a module by position and collects them into a `LeanQbe.T`
-module. It is minimal: `letconst` is rejected (the module is cut off there, and a function that
-would need the constant is `hlt`). -/
+`Module.toT` names the functions of a module by position, evaluates `letconst` bindings across the
+module spine, and materializes every enclosing `letconst` inside each translated function body. -/
 
 section modules
 variable {sig : List FnTy} (names : List Sym)
-variable {var : type → Type} {label : List type → Type}
 
-/-- The signatures of the module's functions, in order. -/
-def Module.fnSigs : Nat → Module var label TFn sig → List FnTy
-  | _, .letconst .. => []
+/-- The signatures of the module's functions, in order (traversing `letconst` via `Op.evalT`). -/
+def Module.fnSigs {label : List type → Type} :
+    Nat → Module (TVar Val) label TFn sig → List FnTy
+  | j, .letconst argts args op k => fnSigs j (k (op.evalT argts args))
   | j, .letfn (t_r := t_r) argts _ k => (argts, t_r) :: fnSigs (j + 1) (k (names.getD j ""))
   | _, .export_ _ => []
 
-/-- The names of the exported functions. -/
-def Module.exportNames : Nat → Module var label TFn sig → Option (fns TFn sig)
-  | _, .letconst .. => none
+/-- The names of the exported functions (traversing `letconst` via `Op.evalT`). -/
+def Module.exportNames {label : List type → Type} :
+    Nat → Module (TVar Val) label TFn sig → Option (fns TFn sig)
+  | j, .letconst argts args op k => exportNames j (k (op.evalT argts args))
   | j, .letfn _ _ k => exportNames (j + 1) (k (names.getD j ""))
   | _, .export_ fs => some fs
 
+/-- The evaluated 64-bit word constants bound by `letconst` in module order. -/
+def Module.constVals {label : List type → Type} :
+    Nat → Module (TVar Val) label TFn sig → List (BitVec 64)
+  | j, .letconst (t' := t') argts args op k =>
+    let v := op.evalT argts args
+    let w : BitVec 64 := match t', v with | .word, w => w
+    w :: constVals j (k v)
+  | j, .letfn _ _ k => constVals (j + 1) (k (names.getD j ""))
+  | _, .export_ _ => []
+
 /-- The translated body of function number `i`, expected to have signature `(as, t)`; `j` is the
-number of the next `letfn`. -/
+number of the next `letfn`, and enclosing `letconst` bindings are materialized via `Op.toT`. -/
 def Module.fnBody {V : Ty → Type} {L : List Ty → Type} (as : List type) (t : type)
     (xs : Tup V (tys as)) (i : Nat) : Nat → Module (TVar V) (TLabel L) TFn sig → Expr V L [t.ty]
-  | _, .letconst .. => .hlt
+  | j, .letconst argts args op k =>
+    op.toT argts args fun r => fnBody as t xs i j (k r)
   | j, .letfn (t_r := t_r) argts f k =>
     if j = i then
       if h : argts = as ∧ t_r = t then h.2 ▸ (f (ofTup argts (h.1 ▸ xs))).toT else .hlt
@@ -120,14 +143,10 @@ def Module.toT (m : ∀ var label, Module var label TFn sig) : LeanQbe.T.Module 
 
 end modules
 
-/-! ## Correctness -/
+/-! ## Specification Structures & Environment -/
 
 /-- The IR values of a tuple of words. -/
 def toTup (ts : List type) (a : vars type.Interp ts) : Tup Val (tys ts) := vals (toArgs ts a)
-
-theorem ofTup_toTup : ∀ (ts : List type) (a : vars type.Interp ts), ofTup ts (toTup ts a) = a
-  | [], () => rfl
-  | _ :: ts, (x, xs) => congrArg (Prod.mk x) (ofTup_toTup ts xs)
 
 /-- The IR continuation `J` accepts, in memory `m`, every argument tuple that `P` admits. -/
 def LabelOk (m : Mem 64) : ∀ ts, Pre ts → Cont (tys ts) → Prop :=
@@ -139,6 +158,48 @@ def FnOk (Γ : Env) : ∀ as t, FnWp as t → Sym → Prop :=
   fun as t F f => ∀ args (Q : t.Interp → Prop) (m : Mem 64), F args Q →
     Γ f (tys as) [t.ty] (toTup as args) m (fun r m' => Q r.1 ∧ m' = m) (fun _ _ _ _ => False)
 
+/-- A function spec together with its signature. -/
+structure AnySpec where
+  as : List type
+  t : type
+  F : FnWp as t
+
+/-- `Module.Wp` with the specs of the module's functions listed in order (supporting arbitrary
+`letconst` bindings). -/
+def Module.WpWith {sig : List FnTy} :
+    List AnySpec → Module type.Interp Pre FnWp sig → fns FnWp sig → Prop
+  | Fs, .letconst argts args op k, specs =>
+    ∃ Q', op.Wp argts args Q' ∧ WpWith Fs (k (op.evalT argts args)) specs
+  | S :: Fs, .letfn (t_r := t_r) argts f k, specs =>
+    ∃ F : FnWp argts t_r, S = ⟨argts, t_r, F⟩ ∧ (∀ args Q, F args Q → Body.Wp (f args) Q) ∧
+      WpWith Fs (k F) specs
+  | [], .export_ funcs, specs =>
+    Forall₂ (fun _ spec f => ∀ args Q, spec args Q → f args Q) sig specs funcs
+  | _, _, _ => False
+
+/-- The contract environment in which function number `i` has exactly its spec `Fs[i]`. -/
+def envOf (names : List Sym) (Fs : List AnySpec) : Env :=
+  fun f as bs xs m Q _ =>
+    ∃ (i : Nat) (S : AnySpec) (args : vars type.Interp S.as) (Q' : S.t.Interp → Prop),
+      Fs[i]? = some S ∧ f = names.getD i "" ∧ S.F args Q' ∧
+      (⟨as, bs, xs, Q⟩ : (as : List Ty) × (bs : List Ty) × (Tup Val as × Post bs)) =
+        ⟨tys S.as, [S.t.ty], toTup S.as args, fun r m' => Q' r.1 ∧ m' = m⟩
+
+end WordLoop
+
+end
+
+public section
+
+namespace WordLoop
+open LeanQbe.T (Ty Val Tup Expr Blocks Arg Sym i64 Cont Post XPost Env Fn op1 op2 OpCode vals)
+
+/-! ## Correctness -/
+
+theorem ofTup_toTup : ∀ (ts : List type) (a : vars type.Interp ts), ofTup ts (toTup ts a) = a
+  | [], () => rfl
+  | _ :: ts, (x, xs) => congrArg (Prod.mk x) (ofTup_toTup ts xs)
+
 /-- `lshr64` is `>>>`. Kept here rather than in `WordLoop`, which is axiom-free. -/
 theorem lshr64_eq (a b : BitVec 64) : lshr64 a b = a >>> b := by
   apply BitVec.eq_of_toNat_eq
@@ -149,28 +210,58 @@ theorem ofNat_decide (p : Prop) [Decidable p] :
     BitVec.ofNat 64 (decide p).toNat = if p then 1 else 0 := by
   by_cases h : p <;> simp [h]
 
+theorem Op.Wp_evalT {t : type} {argts : List type} (op : Op argts t)
+    (args : vars type.Interp argts) (Q : t.Interp → Prop) (h : op.Wp argts args Q) :
+    Q (op.evalT argts args) := by
+  cases op with
+  | const =>
+    rcases args with ⟨⟩
+    exact h
+  | add | ceq | cult =>
+    rcases args with ⟨_, _, ⟨⟩⟩
+    exact h
+  | shl =>
+    rcases args with ⟨a, b, ⟨⟩⟩
+    exact h _ fun hlt => by
+      dsimp only [Op.evalT]
+      rw [Nat.mod_eq_of_lt hlt]
+      rfl
+  | lshr =>
+    rcases args with ⟨a, b, ⟨⟩⟩
+    exact h _ fun hlt => by
+      dsimp only [Op.evalT]
+      rw [Nat.mod_eq_of_lt hlt, lshr64_eq]
+      rfl
+
+theorem Op.toT_evalT_wp {Γ : Env} {X : XPost} {rs : List Ty} {R : Post rs} {m : Mem 64} {t : type}
+    {argts : List type} (op : Op argts t) (args : vars type.Interp argts)
+    {k : TVar Val t → Expr Val Cont rs}
+    (hk : LeanQbe.T.wp Γ R X (k (op.evalT argts args)) m) :
+    LeanQbe.T.wp Γ R X (op.toT argts args k) m := by
+  cases op with
+  | const =>
+    rcases args with ⟨⟩
+    exact hk
+  | add | shl | lshr =>
+    rcases args with ⟨_, _, ⟨⟩⟩
+    exact hk
+  | ceq =>
+    rcases args with ⟨a, b, ⟨⟩⟩
+    show LeanQbe.T.wp Γ R X (k (BitVec.ofNat 64 (decide (a = b)).toNat)) m
+    rw [ofNat_decide]
+    exact hk
+  | cult =>
+    rcases args with ⟨a, b, ⟨⟩⟩
+    show LeanQbe.T.wp Γ R X (k (BitVec.ofNat 64 (a.ult b).toNat)) m
+    rw [show a.ult b = decide (a < b) from rfl, ofNat_decide]
+    exact hk
+
 theorem Op.toT_wp {Γ : Env} {X : XPost} {rs : List Ty} {R : Post rs} {m : Mem 64} {t : type}
     {argts : List type} (op : Op argts t) (args : vars type.Interp argts) {Q' : t.Interp → Prop}
     {k : TVar Val t → Expr Val Cont rs} (hop : op.Wp argts args Q')
     (hk : ∀ r, Q' r → LeanQbe.T.wp Γ R X (k r) m) :
-    LeanQbe.T.wp Γ R X (op.toT argts args k) m := by
-  cases op with
-  | const c => exact hk _ hop
-  | add => exact hk _ hop
-  | ceq =>
-    show LeanQbe.T.wp Γ R X (k (BitVec.ofNat 64 (decide (args.1 = args.2.1)).toNat)) m
-    rw [ofNat_decide]
-    exact hk _ hop
-  | cult =>
-    show LeanQbe.T.wp Γ R X (k (BitVec.ofNat 64 (args.1.ult args.2.1).toNat)) m
-    rw [show args.1.ult args.2.1 = decide (args.1 < args.2.1) from rfl, ofNat_decide]
-    exact hk _ hop
-  | shl =>
-    show LeanQbe.T.wp Γ R X (k (args.1 <<< (args.2.1.toNat % 64))) m
-    exact hk _ (hop _ fun hlt => by rw [Nat.mod_eq_of_lt hlt]; rfl)
-  | lshr =>
-    show LeanQbe.T.wp Γ R X (k (args.1 >>> (args.2.1.toNat % 64))) m
-    exact hk _ (hop _ fun hlt => by rw [Nat.mod_eq_of_lt hlt, lshr64_eq]; rfl)
+    LeanQbe.T.wp Γ R X (op.toT argts args k) m :=
+  op.toT_evalT_wp args (hk _ (op.Wp_evalT args Q' hop))
 
 /-- **Correctness of the translation.** A WP proof of a body is a WP proof of its translation, in
 any memory `m` (which the translated code never touches) and for any exit postcondition. -/
@@ -208,33 +299,25 @@ theorem Body.toT_wp {Γ : Env} {m : Mem 64} {X : XPost} {t : type} {Q : t.Interp
 
 /-! ## Correctness of `Module.toT`
 
-`Module.toT_ok` turns a `Module.Wp` proof into `ModuleOk` of the translated module, for the
-contract environment `envOf` built from the function specs. Its side conditions are all checked
-per module by evaluation or by `sim_auto`. -/
+`Module.toT_ok` turns a `Module.Wp` / `Module.WpWith` proof (including arbitrary `letconst` chains)
+into `ModuleOk` of the translated module, for the contract environment `envOf` built from the
+function specs. -/
 
-/-- A function spec together with its signature. -/
-structure AnySpec where
-  as : List type
-  t : type
-  F : FnWp as t
+/-- Direct `letconst` introduction rule for `Module.WpWith` (analogous to `Body.Wp.letin'`). -/
+theorem Module.WpWith.letconst' {sig : List FnTy} {Fs : List AnySpec}
+    {t' : type} {argts : List type} {args : vars type.Interp argts} {op : Op argts t'}
+    {k : t'.Interp → Module type.Interp Pre FnWp sig} {specs : fns FnWp sig}
+    (h : op.Wp argts args fun x => Module.WpWith Fs (k x) specs) :
+    Module.WpWith Fs (.letconst argts args op k) specs :=
+  ⟨_, h, op.Wp_evalT args _ h⟩
 
-/-- `Module.Wp` with the specs of the module's functions listed in order. -/
-def Module.WpWith {sig : List FnTy} :
-    List AnySpec → Module type.Interp Pre FnWp sig → fns FnWp sig → Prop
-  | S :: Fs, .letfn (t_r := t_r) argts f k, specs =>
-    ∃ F : FnWp argts t_r, S = ⟨argts, t_r, F⟩ ∧ (∀ args Q, F args Q → Body.Wp (f args) Q) ∧
-      WpWith Fs (k F) specs
-  | [], .export_ funcs, specs =>
-    Forall₂ (fun _ spec f => ∀ args Q, spec args Q → f args Q) sig specs funcs
-  | _, _, _ => False
-
-/-- The contract environment in which function number `i` has exactly its spec `Fs[i]`. -/
-def envOf (names : List Sym) (Fs : List AnySpec) : Env :=
-  fun f as bs xs m Q _ =>
-    ∃ (i : Nat) (S : AnySpec) (args : vars type.Interp S.as) (Q' : S.t.Interp → Prop),
-      Fs[i]? = some S ∧ f = names.getD i "" ∧ S.F args Q' ∧
-      (⟨as, bs, xs, Q⟩ : (as : List Ty) × (bs : List Ty) × (Tup Val as × Post bs)) =
-        ⟨tys S.as, [S.t.ty], toTup S.as args, fun r m' => Q' r.1 ∧ m' = m⟩
+/-- Every module reaches `export_`, even across arbitrary `letconst` chains. -/
+theorem Module.exportNames_isSome {sig : List FnTy} {label : List type → Type}
+    (names : List Sym) :
+    ∀ (j : Nat) (m : Module (TVar Val) label TFn sig), (Module.exportNames names j m).isSome
+  | j, .letconst argts args op k => exportNames_isSome names j (k (op.evalT argts args))
+  | j, .letfn _ _ k => exportNames_isSome names (j + 1) (k (names.getD j ""))
+  | _, .export_ _ => rfl
 
 theorem envOf_fnOk {names : List Sym} {Fs : List AnySpec} {i : Nat} {as : List type} {t : type}
     {F : FnWp as t} (h : Fs[i]? = some ⟨as, t, F⟩) :
@@ -255,12 +338,16 @@ section
 variable {sig : List FnTy} {names : List Sym} {specs : fns FnWp sig}
   {m₁ : Module type.Interp Pre FnWp sig} {m₂ : Module (TVar Val) (TLabel Cont) TFn sig}
 
-/-- A module that exports (so has no `letconst`) and has a WP has one with listed specs. -/
+/-- Any parametric module (with or without `letconst`) that has a `Module.Wp` has a `Module.WpWith`
+for some ordered list of function specs `Fs`. -/
 theorem Module.Wp.exists_with (h : Module.Sim (fun _ _ _ _ => True) m₁ m₂) :
     ∀ j, (Module.exportNames names j m₂).isSome → Module.Wp m₁ specs →
       ∃ Fs, Module.WpWith Fs m₁ specs := by
   induction h with
-  | letconst => intro j hs; cases hs
+  | @letconst _ argts args op _ _ _ ih =>
+    intro j hs ⟨Q', hop, hk⟩
+    obtain ⟨Fs, hFs⟩ := ih (op.evalT argts args) j hs (hk _ (op.Wp_evalT args Q' hop))
+    exact ⟨Fs, Q', hop, hFs⟩
   | letfn _ _ ih =>
     intro j hs ⟨F, hF, hk⟩
     obtain ⟨Fs, h⟩ := ih F (names.getD j "") trivial (j + 1) hs hk
@@ -268,8 +355,8 @@ theorem Module.Wp.exists_with (h : Module.Sim (fun _ _ _ _ => True) m₁ m₂) :
   | export_ => exact fun _ _ hw => ⟨[], hw⟩
 
 /-- Walking the module from function number `j`, with `Fs` the specs of the remaining functions:
-the signatures agree, every remaining function's translated body satisfies its spec, and the
-exports meet `specs`. -/
+the signatures agree, every remaining function's translated body (with materialized `letconst`s)
+satisfies its spec, and the exports meet `specs`. -/
 theorem Module.toT_walk {FsAll : List AnySpec}
     (h : Module.Sim (FnOk (envOf names FsAll)) m₁ m₂) :
     ∀ (j : Nat) (Fs : List AnySpec), (∀ k S, Fs[k]? = some S → FsAll[j + k]? = some S) →
@@ -282,7 +369,12 @@ theorem Module.toT_walk {FsAll : List AnySpec}
       ∃ exps, Module.exportNames names j m₂ = some exps ∧
         FnsRel (FnOk (envOf names FsAll)) sig specs exps := by
   induction h with
-  | letconst => intro j Fs _ hw; cases Fs <;> exact hw.elim
+  | @letconst _ argts args op _ _ _ ih =>
+    intro j Fs hsuf ⟨_, _, hw⟩
+    obtain ⟨hs, hb, he⟩ := ih (op.evalT argts args) j Fs hsuf hw
+    refine ⟨hs, ?_, he⟩
+    intro k S hk fArgs Q m X hq
+    exact op.toT_evalT_wp args (hb k S hk fArgs Q m X hq)
   | @letfn t_r argts f₁ f₂ k₁ k₂ hbody _ ih =>
     intro j Fs hsuf hw
     cases Fs with
@@ -312,14 +404,14 @@ theorem Module.toT_walk {FsAll : List AnySpec}
     intro j Fs _ hw
     cases Fs with
     | cons => exact hw.elim
-    | nil => exact ⟨rfl, fun k S hk => absurd hk (by simp), _, rfl, FnsRel.of_forall₂_fnOk hw hfs⟩
+    | nil => exact ⟨rfl, fun _ _ hk => absurd hk (by simp), _, rfl, FnsRel.of_forall₂_fnOk hw hfs⟩
 
 end
 
 theorem nodup_getElem_inj {l : List Sym} (h : l.Nodup) :
     ∀ {i j : Nat} (hi : i < l.length) (hj : j < l.length), l[i] = l[j] → i = j := by
   induction l with
-  | nil => intro i j hi; cases hi
+  | nil => intro i _ hi; cases hi
   | cons a l ih =>
     obtain ⟨ha, hl⟩ := List.nodup_cons.mp h
     intro i j hi hj e
@@ -329,10 +421,9 @@ theorem nodup_getElem_inj {l : List Sym} (h : l.Nodup) :
     · exact absurd (e ▸ List.getElem_mem _) ha
     · exact congrArg (· + 1) (ih hl _ _ e)
 
-/-- **Correctness of `Module.toT`.** A module with a WP, whose function specs are `Fs`, translates
-to a verified `LeanQbe.T` module under the contracts `envOf names Fs`, and its exported symbols
-meet the module's specs. The hypotheses other than `hw` are checked per module: `hsim` by
-`sim_auto`, `hwf` by `t_wf_reify` per function, the rest by evaluation. -/
+/-- **Correctness of `Module.toT`.** A module (including arbitrary `letconst` chains) with a WP,
+whose function specs are `Fs`, translates to a verified `LeanQbe.T` module under `envOf names Fs`,
+and its exported symbols meet the module's specs. -/
 theorem Module.toT_ok {sig : List FnTy} (names : List Sym) (Fs : List AnySpec)
     (m : ∀ var label fn, Module var label fn sig) {specs : fns FnWp sig}
     (hw : Module.WpWith Fs (m type.Interp Pre FnWp) specs)
@@ -371,14 +462,17 @@ theorem Module.toT_ok {sig : List FnTy} (names : List Sym) (Fs : List AnySpec)
   have := hbodies i' S hS args Q' m X hF
   rwa [Nat.zero_add] at this
 
-/-- `Module.toT_ok` from a plain `Module.Wp` proof, for some list of function specs. -/
+/-- `Module.toT_ok` from a plain `Module.Wp` proof (for any module, including `letconst` chains). -/
 theorem Module.toT_ok_of_wp {sig : List FnTy} (names : List Sym)
     (m : ∀ var label fn, Module var label fn sig) {specs : fns FnWp sig}
     (hw : Module.Wp (m type.Interp Pre FnWp) specs)
     (hsim : ∀ RF : ∀ as t, FnWp as t → TFn as t → Prop,
       Module.Sim RF (m type.Interp Pre FnWp) (m (TVar Val) (TLabel Cont) TFn))
-    (hexp : (Module.exportNames names 0 (m (TVar Val) (TLabel Cont) TFn)).isSome) :
+    (hexp : (Module.exportNames names 0 (m (TVar Val) (TLabel Cont) TFn)).isSome :=
+      Module.exportNames_isSome names 0 (m (TVar Val) (TLabel Cont) TFn)) :
     ∃ Fs, Module.WpWith Fs (m type.Interp Pre FnWp) specs :=
   Module.Wp.exists_with (hsim _) 0 hexp hw
 
 end WordLoop
+
+end

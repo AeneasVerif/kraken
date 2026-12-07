@@ -52,11 +52,11 @@ section KeyDefinitions
 /-! ### 1. Kraken x86-64 `Host`, `step1`, and `Effects.All` -/
 
 /-- `Host.exe` applies `Host.layout` to `Host.prog`. -/
-theorem Host.exe_def [Host] : Host.exe = Kraken.Layout.apply Host.layout Host.prog := rfl
+theorem Host.exe_def [Host] : Host.exe = Kraken.Layout.apply Host.prog Host.layout := rfl
 
 /-- Single x86-64 omnisemantic step `step1 e s post` evaluates `Executable.step` under
 `Effects.All`. -/
-theorem step1_def [Layout] (e : Executable) (s : MachineState) (post : MachineState → Prop) :
+theorem step1_def (e : Executable) (s : MachineState) (post : MachineState → Prop) :
     step1 e s post ↔ (Executable.step e s .done).All post := Iff.rfl
 
 /-- `Effects.All`: `.done a` checks `post a`. -/
@@ -103,7 +103,7 @@ theorem Effects.All_require_exec_def (post : MachineState → Prop) (p : Std.Rco
 
 /-- `x64Mach.step h` is Kraken x86-64 `step1 Host.exe` at host `h`. -/
 theorem x64Mach_step_def (h : Host) (st : MachineState) (post : MachineState → Prop) :
-    x64Mach.step h st post ↔ @step1 h.layout (@Host.exe h) st post := Iff.rfl
+    x64Mach.step h st post ↔ step1 (@Host.exe h) st post := Iff.rfl
 
 /-- SysV x86-64 register banks and return-address slot size (`8` bytes on stack). -/
 theorem x64Frame_abi_def :

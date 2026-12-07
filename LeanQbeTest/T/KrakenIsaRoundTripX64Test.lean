@@ -19,12 +19,10 @@ meta import Kraken.X64.PrintATT
 # x86-64 Printer/Parser Round-Trip Tests (`KrakenIsaRoundTripX64Test`)
 
 Verifies `Kraken.X64.Parser.Meta.parse (toATT p) == p` and aligned-printer round-trips
-(after dropping `.p2align 4` and `.p2align 5,,12`) directly on compiled `LeanQbe.T` programs:
-all 17 distinct built-in programs from `LeanQbe.T.programs` plus a scalar/bitcnt/carry/SIMD
-coverage fixture. Base-less SIB memory operands (`lea disp(,%idx,scale), %rd` from
-`LeanQbe.T.Amd64.atIdx`) are checked forward-compatibly for upstream Kraken PR 272: if
-`Meta.parse` accepts them they must round-trip identically; if pre-PR 272 `Meta.parse` rejects
-them they are recorded as the sole excluded parser-gap directives.
+(after dropping `.p2align 4`, `.p2align 5,,12`, and `.p2align 4,,10`) directly on compiled
+`LeanQbe.T` programs: all 17 distinct built-in programs from `LeanQbe.T.programs` plus a
+scalar/bitcnt/carry/SIMD coverage fixture, including base-less SIB memory operands
+(`lea disp(,%idx,scale), %rd` from `LeanQbe.T.Amd64.atIdx`).
 -/
 
 set_option autoImplicit false
@@ -82,10 +80,6 @@ private meta def scalarBitSimdFn : Fn :=
     .let_ (op2 (.fsub v4f32) (.var fa) (.var f0)) fun (fout, ()) =>
     .ret (.var out64, .var vout, .var fout, ())⟩
 
-private meta def isNoBaseDir : Directive → Bool
-  | .instr (.regular _ _ (.lea _ a)) => a.base.isNone && a.idx.isSome
-  | _ => false
-
 private meta def stripAlignLines (asm : String) : String :=
   "\n".intercalate <| (asm.splitOn "\n").filter fun ln =>
     let t := ln.trimAscii.toString
@@ -98,44 +92,28 @@ private meta def dedupProgs : List (String × List Fn) → List String → List 
     if seen.contains key then dedupProgs rest seen
     else (nm, fs) :: dedupProgs rest (key :: seen)
 
-private meta def checkOneSuite (name : String) (fs : List Fn) : MetaM (Nat × Nat) := do
+private meta def checkOneSuite (name : String) (fs : List Fn) : MetaM Nat := do
   let inl := (Module.optInline { fns := fs }).fns
   let ds ← match Driver.compileFns x64Isa x64LegalTarget inl with
     | .ok d => pure d
     | .error e => throwError "compile failed for {name}: {e}"
   if stripAlignLines (toATTAligned ds) != Kraken.X64.toATT ds then
     throwError "stripAlignLines(toATTAligned) != toATT for {name}"
-  let (noBase, roundTrippable) := ds.partition isNoBaseDir
-  let mut parsedNoBase := 0
-  for d in noBase do
-    match ← observing? (Meta.parse (Kraken.X64.toATT [d])) with
-    | some p =>
-      if p != [d] then
-        throwError "no-base SIB round-trip mismatch in {name}"
-      parsedNoBase := parsedNoBase + 1
-    | none => pure ()
-  if parsedNoBase != 0 && parsedNoBase != noBase.length then
-    throwError "inconsistent no-base SIB parser support in {name}: {parsedNoBase}/{noBase.length}"
-  let pPlain ← Meta.parse (Kraken.X64.toATT roundTrippable)
-  if pPlain != roundTrippable then
+  let pPlain ← Meta.parse (Kraken.X64.toATT ds)
+  if pPlain != ds then
     throwError "x64 plain round-trip mismatch in {name}"
-  let pAligned ← Meta.parse (stripAlignLines (toATTAligned roundTrippable))
-  if pAligned != roundTrippable then
+  let pAligned ← Meta.parse (stripAlignLines (toATTAligned ds))
+  if pAligned != ds then
     throwError "x64 aligned round-trip mismatch in {name}"
-  return (roundTrippable.length + parsedNoBase, noBase.length - parsedNoBase)
+  return ds.length
 
 run_meta do
   let suites := dedupProgs LeanQbe.T.programs [] ++ [("rt_x64_forms", [scalarBitSimdFn])]
   let mut totalDirs := 0
-  let mut totalNoBaseGap := 0
   for (name, fs) in suites do
-    let (okCnt, gapCnt) ← checkOneSuite name fs
+    let okCnt ← checkOneSuite name fs
     totalDirs := totalDirs + okCnt
-    totalNoBaseGap := totalNoBaseGap + gapCnt
-  if totalNoBaseGap != 0 && totalNoBaseGap != 4 then
-    throwError
-      "unexpected no-base SIB parser-gap count: {totalNoBaseGap} (expected 0 or 4)"
   IO.println (s!"OK (KrakenIsaRoundTripX64Test): {suites.length} suites, " ++
-    s!"{totalDirs} dirs round-tripped, {totalNoBaseGap} pre-PR272 no-base atIdx lea gaps verified")
+    s!"{totalDirs} dirs round-tripped")
 
 end LeanQbeTest.T.KrakenIsaRoundTripX64Test

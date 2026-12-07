@@ -1,12 +1,13 @@
 module
 
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbeTest.T.CompilerCoverageFixture
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeTest.T.CompilerCoverageFixture
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainHints
@@ -46,10 +47,10 @@ noncomputable def covX64OptFlatCast :
       [(⟨"cov_ext", [i64], [i64]⟩, 0)] ["cov_ext_exit"] 0 2048 :=
   covX64OptFlat.castModule covOptMod.eq
 
-#print axioms x64_opt_code_eq
-#print axioms x64_opt_bounds_eq
-#print axioms covX64OptLeg
-#print axioms covX64OptFlat
-#print axioms covX64OptFlatCast
+#assert_std3 x64_opt_code_eq
+#assert_std3 x64_opt_bounds_eq
+#assert_std3 covX64OptLeg
+#assert_std3 covX64OptFlat
+#assert_std3 covX64OptFlatCast
 
 end LeanQbeTest.T.CompilerCoverageX64OptTest

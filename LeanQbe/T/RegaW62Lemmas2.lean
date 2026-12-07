@@ -748,7 +748,7 @@ theorem tryRmwStore_ok {zl : Bool} {G : VCtx} {nv : Nat} {vh : VariantHint}
             | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
             | sextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
             | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
-            | mulVarVar _ _ _ | mulVarImm _ _ _ => simp [hdz] at hz
+            | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ => simp [hdz] at hz
         dsimp only [Arg.val]
         rcases orElse_eq_some hk with hk1 | hk2
         · exact tryZ_ok hmx hrhs hva hk1
@@ -764,7 +764,8 @@ theorem tryRmwStore_ok {zl : Bool} {G : VCtx} {nv : Nat} {vh : VariantHint}
     | addImm64 _ _ | scaleOff _ _ _ | addrSum _ _ _ _ | imm64 _
     | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
     | sextVar _ _ _ | zextVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
-    | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ | mulVarVar _ _ _ | mulVarImm _ _ _ =>
+    | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ | mulVarVar _ _ _ | mulVarImm _ _ _
+    | ofBoolVar _ _ =>
       simp only [hdef] at h
       obtain ⟨⟨op, x, rhs⟩, hrf, hk⟩ := Option.bind_eq_some_iff.mp h
       obtain ⟨vx, rhs₁, hmx, hrhs, hvy⟩ := rmwFact_ok (hA.defs y _ hdef) hmy hrf
@@ -1474,11 +1475,11 @@ theorem tryArg_some {st : SymState I} {pref : List I.Cond} {α : Type} {t : Ty} 
 
 theorem pickPArgsCode_some {st : SymState I} {pref : List I.Cond} {sig₀ rs₀ : List Ty}
     {code : OpCode sig₀ rs₀} {α : Type} :
-    ∀ {sig : List Ty} {args : Tup (Arg VNat) sig}
+    ∀ {idx : Nat} {sig : List Ty} {args : Tup (Arg VNat) sig}
       {k : Tup (PArg I.Reg I.VReg I.Cond) sig → Option α} {res : α},
-    pickPArgsCode I st pref code args k = some res → ∃ pas, k pas = some res
-  | [], (), _, _, h => ⟨(), h⟩
-  | _ :: _, (_, _), _, _, h => by
+    pickPArgsCode I st pref code idx args k = some res → ∃ pas, k pas = some res
+  | _, [], (), _, _, h => ⟨(), h⟩
+  | _, _ :: _, (_, _), _, _, h => by
     obtain ⟨pa, h⟩ := tryArgPref_some h
     obtain ⟨pas, h⟩ := pickPArgsCode_some h
     exact ⟨_, h⟩

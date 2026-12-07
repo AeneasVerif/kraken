@@ -35,17 +35,16 @@ static void test_pow2ceil(void) {
 static void test_initial_work_bytes(void) {
   assert(kissat_initial_work_bytes(1024u, 0u) == 0u);
 
-  /* Below 4 MiB floor (<= 8 KiB * 512) -> clamped up to 4 MiB. */
-  assert(kissat_initial_work_bytes(0u, 64u * MiB) == 4u * MiB);
-  assert(kissat_initial_work_bytes(741u, 64u * MiB) == 4u * MiB);
-  assert(kissat_initial_work_bytes(8u * KiB, 64u * MiB) == 4u * MiB);
-
-  /* Smooth power-of-2 steps above 8 KiB * 512 = 4 MiB up to 64 MiB cap. */
-  assert(kissat_initial_work_bytes(8u * KiB + 1u, 64u * MiB) == 8u * MiB);
-  assert(kissat_initial_work_bytes(15u * KiB, 64u * MiB) == 8u * MiB);
-  assert(kissat_initial_work_bytes(16u * KiB, 64u * MiB) == 8u * MiB);
-  assert(kissat_initial_work_bytes(16u * KiB + 1u, 64u * MiB) == 16u * MiB);
+  /* Below 16 MiB floor (<= 32 KiB * 512) -> clamped up to 16 MiB. */
+  assert(kissat_initial_work_bytes(0u, 64u * MiB) == 16u * MiB);
+  assert(kissat_initial_work_bytes(741u, 64u * MiB) == 16u * MiB);
+  assert(kissat_initial_work_bytes(8u * KiB, 64u * MiB) == 16u * MiB);
+  assert(kissat_initial_work_bytes(16u * KiB, 64u * MiB) == 16u * MiB);
   assert(kissat_initial_work_bytes(24u * KiB, 64u * MiB) == 16u * MiB);
+  assert(kissat_initial_work_bytes(32u * KiB, 64u * MiB) == 16u * MiB);
+
+  /* Smooth power-of-2 steps above 32 KiB * 512 = 16 MiB up to 64 MiB cap. */
+  assert(kissat_initial_work_bytes(32u * KiB + 1u, 64u * MiB) == 32u * MiB);
   assert(kissat_initial_work_bytes(48u * KiB, 64u * MiB) == 32u * MiB);
   assert(kissat_initial_work_bytes(64u * KiB, 64u * MiB) == 32u * MiB);
   assert(kissat_initial_work_bytes(64u * KiB + 1u, 64u * MiB) == 64u * MiB);
@@ -53,11 +52,12 @@ static void test_initial_work_bytes(void) {
   assert(kissat_initial_work_bytes(32u * MiB, 64u * MiB) == 64u * MiB);
   assert(kissat_initial_work_bytes((size_t)-1, 64u * MiB) == 64u * MiB);
 
-  /* Respect explicit max_work_bytes < 4 MiB (e.g. --work-mb 1) and > 64 MiB. */
+  /* Respect explicit max_work_bytes < 16 MiB (e.g. --work-mb 1) and > 64 MiB. */
   assert(kissat_initial_work_bytes(100u, 1u * MiB) == 1u * MiB);
-  assert(kissat_initial_work_bytes(12u * KiB, 16u * MiB) == 8u * MiB);
+  assert(kissat_initial_work_bytes(12u * KiB, 8u * MiB) == 8u * MiB);
+  assert(kissat_initial_work_bytes(12u * KiB, 16u * MiB) == 16u * MiB);
   assert(kissat_initial_work_bytes(48u * KiB, 16u * MiB) == 16u * MiB);
-  assert(kissat_initial_work_bytes(100u, 512u * MiB) == 4u * MiB);
+  assert(kissat_initial_work_bytes(100u, 512u * MiB) == 16u * MiB);
   assert(kissat_initial_work_bytes(32u * MiB, 512u * MiB) == 64u * MiB);
 }
 
@@ -68,7 +68,8 @@ static void test_next_work_bytes(void) {
   assert(kissat_next_work_bytes(32u * MiB, 64u * MiB) == 64u * MiB);
   assert(kissat_next_work_bytes(1u * MiB, 1u * MiB) == 0u);
   assert(kissat_next_work_bytes(4u * MiB, 0u) == 0u);
-  assert(kissat_next_work_bytes(0u, 16u * MiB) == 4u * MiB);
+  assert(kissat_next_work_bytes(0u, 32u * MiB) == 16u * MiB);
+  assert(kissat_next_work_bytes(0u, 16u * MiB) == 16u * MiB);
   assert(kissat_next_work_bytes(0u, 2u * MiB) == 2u * MiB);
   assert(kissat_next_work_bytes(((size_t)-1) / 2u, (size_t)-1) == (size_t)-1);
 }
@@ -100,19 +101,19 @@ static void test_thp_policy(void) {
   assert(kissat_should_disable_thp(0u) == 0);
   assert(kissat_should_disable_thp(1u * MiB) == 1);
   assert(kissat_should_disable_thp(4u * MiB) == 1);
-  assert(kissat_should_disable_thp(8u * MiB) == 1);
-  assert(kissat_should_disable_thp(16u * MiB - 1u) == 1);
-  assert(kissat_should_disable_thp(16u * MiB) == 0);
-  assert(kissat_should_disable_thp(32u * MiB) == 0);
+  assert(kissat_should_disable_thp(16u * MiB) == 1);
+  assert(kissat_should_disable_thp(32u * MiB) == 1);
+  assert(kissat_should_disable_thp(64u * MiB - 1u) == 1);
   assert(kissat_should_disable_thp(64u * MiB) == 0);
+  assert(kissat_should_disable_thp(128u * MiB) == 0);
 
-  assert(kissat_apply_work_thp_policy(NULL, 4u * MiB, 4u * MiB) == 0);
+  assert(kissat_apply_work_thp_policy(NULL, 16u * MiB, 16u * MiB) == 0);
 
   size_t pg = (size_t)sysconf(_SC_PAGESIZE);
-  size_t sz = 4u * MiB;
+  size_t sz = 16u * MiB;
   uint8_t *small_map = mmap(NULL, sz + 2u * pg, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   assert(small_map != MAP_FAILED);
-  assert(kissat_apply_work_thp_policy(small_map + pg, sz, 4u * MiB) == 0);
+  assert(kissat_apply_work_thp_policy(small_map + pg, sz, 16u * MiB) == 0);
   assert(mprotect(small_map + pg, sz, PROT_READ | PROT_WRITE) == 0);
   small_map[pg] = 1;
 #if defined(__linux__)
@@ -121,10 +122,10 @@ static void test_thp_policy(void) {
 #endif
   assert(munmap(small_map, sz + 2u * pg) == 0);
 
-  size_t lsz = 16u * MiB;
+  size_t lsz = 64u * MiB;
   uint8_t *large_map = mmap(NULL, lsz + 2u * pg, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   assert(large_map != MAP_FAILED);
-  assert(kissat_apply_work_thp_policy(large_map + pg, lsz, 16u * MiB) == 0);
+  assert(kissat_apply_work_thp_policy(large_map + pg, lsz, 64u * MiB) == 0);
   assert(mprotect(large_map + pg, lsz, PROT_READ | PROT_WRITE) == 0);
   large_map[pg] = 1;
 #if defined(__linux__)
@@ -293,39 +294,39 @@ static uint64_t run_adaptive_retry_sim(
 }
 
 static void test_adaptive_retry_loop(void) {
-  /* 1. Small CNF starts at 4 MiB with MADV_NOHUGEPAGE and 4x-grows to 16 MiB (no nh). */
+  /* 1. Small CNF starts at 16 MiB with MADV_NOHUGEPAGE and 4x-grows to 64 MiB (no nh). */
   {
     mock_solver_ctx_t ctx;
     memset(&ctx, 0, sizeof(ctx));
-    ctx.threshold_bytes = 12u * MiB;
+    ctx.threshold_bytes = 40u * MiB;
     ctx.ok_verdict = 20ULL;
     ctx.oom_mode = MOCK_OOM_RUNTIME_M6;
     uint64_t got = run_adaptive_retry_sim(512u, 64u * MiB, 1000ULL, &ctx);
     assert(got == 20ULL);
     assert(ctx.n_attempts == 2u);
-    assert(ctx.attempts[0] == 4u * MiB);
-    assert(ctx.attempts[1] == 16u * MiB);
-    assert(ctx.peak_bytes == 16u * MiB);
+    assert(ctx.attempts[0] == 16u * MiB);
+    assert(ctx.attempts[1] == 64u * MiB);
+    assert(ctx.peak_bytes == 64u * MiB);
 #if defined(__linux__)
     if (ctx.nh_flags[0] >= 0) assert(ctx.nh_flags[0] == 1);
     if (ctx.nh_flags[1] >= 0) assert(ctx.nh_flags[1] == 0);
 #endif
   }
 
-  /* 2. Init-time OOM retries 4 MiB -> 16 MiB -> 64 MiB and matches direct 64 MiB verdict. */
+  /* 2. Init-time OOM retries 16 MiB -> 64 MiB -> 256 MiB and matches direct verdict. */
   {
     mock_solver_ctx_t ctx;
     memset(&ctx, 0, sizeof(ctx));
-    ctx.threshold_bytes = 40u * MiB;
+    ctx.threshold_bytes = 128u * MiB;
     ctx.ok_verdict = 10ULL;
     ctx.oom_mode = MOCK_OOM_INIT_M6;
-    uint64_t got = run_adaptive_retry_sim(1024u, 64u * MiB, 1000ULL, &ctx);
+    uint64_t got = run_adaptive_retry_sim(1024u, 256u * MiB, 1000ULL, &ctx);
     assert(got == 10ULL);
     assert(ctx.n_attempts == 3u);
-    assert(ctx.attempts[0] == 4u * MiB);
-    assert(ctx.attempts[1] == 16u * MiB);
-    assert(ctx.attempts[2] == 64u * MiB);
-    assert(ctx.peak_bytes == 64u * MiB);
+    assert(ctx.attempts[0] == 16u * MiB);
+    assert(ctx.attempts[1] == 64u * MiB);
+    assert(ctx.attempts[2] == 256u * MiB);
+    assert(ctx.peak_bytes == 256u * MiB);
 #if defined(__linux__)
     if (ctx.nh_flags[0] >= 0) assert(ctx.nh_flags[0] == 1);
     if (ctx.nh_flags[1] >= 0) assert(ctx.nh_flags[1] == 0);
@@ -333,33 +334,33 @@ static void test_adaptive_retry_loop(void) {
 #endif
   }
 
-  /* 3. PlainHdr runtime OOM retries cleanly to 16 MiB and succeeds. */
+  /* 3. PlainHdr runtime OOM retries cleanly to 64 MiB and succeeds. */
   {
     mock_solver_ctx_t ctx;
     memset(&ctx, 0, sizeof(ctx));
-    ctx.threshold_bytes = 10u * MiB;
+    ctx.threshold_bytes = 40u * MiB;
     ctx.ok_verdict = 10ULL;
     ctx.oom_mode = MOCK_OOM_RUNTIME_PLAIN;
     uint64_t got = run_adaptive_retry_sim(256u, 64u * MiB, 1000ULL, &ctx);
     assert(got == 10ULL);
     assert(ctx.n_attempts == 2u);
-    assert(ctx.attempts[0] == 4u * MiB);
-    assert(ctx.attempts[1] == 16u * MiB);
+    assert(ctx.attempts[0] == 16u * MiB);
+    assert(ctx.attempts[1] == 64u * MiB);
   }
 
-  /* 4. Strict --work-mb 8 cap: 4 MiB -> 8 MiB (both <16 MiB -> nh=1), never exceeds 8 MiB. */
+  /* 4. Strict --work-mb 32 cap: 16 MiB -> 32 MiB (both <64 MiB -> nh=1), never exceeds 32 MiB. */
   {
     mock_solver_ctx_t ctx;
     memset(&ctx, 0, sizeof(ctx));
-    ctx.threshold_bytes = 12u * MiB;
+    ctx.threshold_bytes = 48u * MiB;
     ctx.ok_verdict = 20ULL;
     ctx.oom_mode = MOCK_OOM_RUNTIME_M6;
-    uint64_t got = run_adaptive_retry_sim(512u, 8u * MiB, 1000ULL, &ctx);
+    uint64_t got = run_adaptive_retry_sim(512u, 32u * MiB, 1000ULL, &ctx);
     assert(got == 0ULL);
     assert(ctx.n_attempts == 2u);
-    assert(ctx.attempts[0] == 4u * MiB);
-    assert(ctx.attempts[1] == 8u * MiB);
-    assert(ctx.peak_bytes == 8u * MiB);
+    assert(ctx.attempts[0] == 16u * MiB);
+    assert(ctx.attempts[1] == 32u * MiB);
+    assert(ctx.peak_bytes == 32u * MiB);
 #if defined(__linux__)
     if (ctx.nh_flags[0] >= 0) assert(ctx.nh_flags[0] == 1);
     if (ctx.nh_flags[1] >= 0) assert(ctx.nh_flags[1] == 1);
@@ -412,7 +413,7 @@ static void test_adaptive_retry_loop(void) {
     uint64_t got = run_adaptive_retry_sim(512u, 64u * MiB, 0ULL, &ctx);
     assert(got == 0ULL);
     assert(ctx.n_attempts == 1u);
-    assert(ctx.attempts[0] == 4u * MiB);
+    assert(ctx.attempts[0] == 16u * MiB);
   }
 }
 

@@ -7,6 +7,8 @@ import LeanQbe.T.ZeroPeelLemmas2
 import LeanQbe.T.ZeroPeelLemmas3
 import LeanQbe.T.ZeroPeelLemmas4
 import LeanQbe.T.ZeroPeelAffineLemmas
+import LeanQbe.T.ZeroPeelPrefixLemmas
+import LeanQbe.T.ZeroPeelLebLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
@@ -713,20 +715,6 @@ private theorem evalSymCmp_correct {vsOuter : List ((t : Ty) × Val t)} {iVal : 
     | (have hvb : vb = iVal := sigma_val_eq hb; subst hvb; exact evalSymCmp_left false ha)
   | eq | ne | slt | sle | sgt | sge => exact trivial
 
-private theorem denoteArgs_singleton_some {V : Ty → Type}
-    {vs : List ((t : Ty) × V t)} {t : Ty} {a : Arg K t} {va : Arg V t}
-    (h : denoteArgs vs (ts := [t]) (a, ()) = some (va, ())) : denoteArg vs a = some va := by
-  rw [denoteArgs_singleton_eq] at h
-  cases hd : denoteArg vs a <;> simp_all
-
-private theorem denoteArgs_pair_some {V : Ty → Type}
-    {vs : List ((t : Ty) × V t)} {t₁ t₂ : Ty} {a : Arg K t₁} {b : Arg K t₂}
-    {va : Arg V t₁} {vb : Arg V t₂}
-    (h : denoteArgs vs (ts := [t₁, t₂]) (a, b, ()) = some (va, vb, ())) :
-    denoteArg vs a = some va ∧ denoteArg vs b = some vb := by
-  rw [denoteArgs_pair_eq] at h
-  cases hda : denoteArg vs a <;> cases hdb : denoteArg vs b <;> simp_all
-
 private theorem evalSymOp_wp {vsOuter : List ((t : Ty) × Val t)} {iVal : Val i64}
     {vsLocal : List ((t : Ty) × Val t)} {env : Array Sym64}
     (hm : SymEnvMatch vsOuter iVal vsLocal env)
@@ -1007,18 +995,6 @@ private theorem liftOp_shl_wp {a : Arg Val i64} {s : BitVec 64} {K : Tup Val [i6
     (hK : K (a.val <<< (s.toNat % 64), ())) :
     OpCode.wp (OpCode.shl i64) (vals (a, (.imm s : Arg Val i64), ())) K := by
   rw [OpCode.wp_shl]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]; cases a <;> exact hK
-private theorem denoteArg_var0 {V : Ty → Type} {t : Ty} (v : V t) (vs : List ((t' : Ty) × V t')) :
-    denoteArg (⟨t, v⟩ :: vs) (.var 0 : Arg K t) = some (.var v) := by
-  dsimp only [denoteArg, lookupV]; rw [listGet?_cons_zero_eq]; dsimp only
-  rw [PassFlatKit.castTy_self]
-private theorem lookupL_0 {L : List Ty → Type} {ts : List Ty} (l : L ts)
-    (ls : List ((ts' : List Ty) × L ts')) : lookupL (⟨ts, l⟩ :: ls) ts 0 = some l := by
-  dsimp only [lookupL]; rw [listGet?_cons_zero_eq]; dsimp only; exact castListTy_self ts l
-private theorem lookupL_1 {L : List Ty → Type} {ts ts0 : List Ty} (l0 : L ts0) (l : L ts)
-    (ls : List ((ts' : List Ty) × L ts')) :
-    lookupL (⟨ts0, l0⟩ :: ⟨ts, l⟩ :: ls) ts 1 = some l := by
-  dsimp only [lookupL, listGet?]; exact castListTy_self ts l
-
 private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X : XPost}
     {GOuter : List Ty} {DOuter : List (List Ty)}
     {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
@@ -1268,8 +1244,6 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
       rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_1, hInitSh]; dsimp only
       rw [wp_jump, hVals1]; exact hJInit
 
-/-! ## Section 5: Full-Function WF, WP, CallsOk & Module Correctness -/
-
 private theorem zpeelTFAux_let (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs ts : List Ty}
     (op : Op K ts) (k : TFlat rs) :
     zpeelTFAux cfg cenv (.let_ op k) =
@@ -1323,12 +1297,21 @@ private def zpeelGroupWrap (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs : List T
           match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
           | some g => g
           | none =>
-            match unrollCountedSingle cfg.unrollN ts0 body k' with
-            | some g => g
-            | none =>
-              match peelSingle cfg ts0 body k' with
+            if isCopyLikeSingle ts0 body k' then
+              .group (sig := [ts0]) (.cons body .nil) k'
+            else
+              match unrollCountedSingle cfg.unrollN ts0 body k' with
               | some g => g
-              | none => .group (sig := [ts0]) (.cons body .nil) k'
+              | none =>
+                match tryPeelSwitchPrefix cfg cenv ts0 body k' with
+                | some g => g
+                | none =>
+                  match unrollBoundedStep cfg cenv ts0 body k' with
+                  | some g => g
+                  | none =>
+                    match peelSingle cfg ts0 body k' with
+                    | some g => g
+                    | none => .group (sig := [ts0]) (.cons body .nil) k'
   | _, _ => .group bs' k'
 private theorem zpeelGroupWrap_nil (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs : List Ty}
     (k' : TFlat rs) :
@@ -1345,9 +1328,13 @@ private theorem zpeelGroupWrap_cons_nil (cfg : ZeroPeelConfig) (cenv : ConstEnv)
       | some g => g | none => match widenFillSingle cfg.unrollN ts0 body k' with
         | some g => g | none => match widenFillExt cfg.unrollN ts0 body k' with
           | some g => g | none => match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
-            | some g => g | none => match unrollCountedSingle cfg.unrollN ts0 body k' with
-              | some g => g | none => match peelSingle cfg ts0 body k' with
-                | some g => g | none => .group (sig := [ts0]) (.cons body .nil) k') := rfl
+            | some g => g | none =>
+              if isCopyLikeSingle ts0 body k' then .group (sig := [ts0]) (.cons body .nil) k'
+              else match unrollCountedSingle cfg.unrollN ts0 body k' with
+                | some g => g | none => match tryPeelSwitchPrefix cfg cenv ts0 body k' with
+                  | some g => g | none => match unrollBoundedStep cfg cenv ts0 body k' with
+                    | some g => g | none => match peelSingle cfg ts0 body k' with
+                      | some g => g | none => .group (sig := [ts0]) (.cons body .nil) k') := rfl
 
 private theorem zpeelTFAux_group (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs : List Ty}
     {sig : List (List Ty)} (bs : TBlocks rs sig) (k : TFlat rs) :
@@ -1378,15 +1365,24 @@ private theorem zpeelGroupWrap_wf {rs : List Ty} (cfg : ZeroPeelConfig) (cenv : 
             cases haff : ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
             | some g => exact ZeroPeelAffine.widenAffine_wf hwf haff
             | none =>
-              cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
-              | some g => exact unrollCountedSingle_wf hwf hu
-              | none =>
-                cases hp : peelSingle cfg ts0 body k' with
-                | some g =>
-                  rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true,
-                    Bool.and_eq_true] at hwf
-                  exact wfCheck_peelSingle hwf.1 hwf.2 hp
-                | none => exact hwf
+              by_cases hcp : isCopyLikeSingle ts0 body k' = true
+              · simp only [hcp, ↓reduceIte]; exact hwf
+              · simp only [hcp, Bool.false_eq_true, ↓reduceIte]
+                cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
+                | some g => exact unrollCountedSingle_wf hwf hu
+                | none =>
+                  cases hsw : tryPeelSwitchPrefix cfg cenv ts0 body k' with
+                  | some g => exact tryPeelSwitchPrefix_wf hwf hsw
+                  | none =>
+                    cases hbd : unrollBoundedStep cfg cenv ts0 body k' with
+                    | some g => exact unrollBoundedStep_wf hwf hbd
+                    | none =>
+                      cases hp : peelSingle cfg ts0 body k' with
+                      | some g =>
+                        rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true,
+                          Bool.and_eq_true] at hwf
+                        exact wfCheck_peelSingle hwf.1 hwf.2 hp
+                      | none => exact hwf
     | cons _ _ => exact hwf
 
 mutual
@@ -1439,72 +1435,6 @@ private theorem wfCheck_zpeelTF (cfg : ZeroPeelConfig) {rs : List Ty}
     (tf : TFlat rs) (G : List Ty) (D : List (List Ty))
     (h : tf.wfCheck G D = true) : (zpeelTF cfg tf).wfCheck G D = true :=
   wfCheck_zpeelTFAux cfg #[] tf G D h
-
-private theorem CtxTypes_pushTup {α : Type} {f : α → Type} :
-    ∀ {ts : List α} (xs : Tup f ts) {G : List α} {vs : List ((a : α) × f a)},
-      CtxTypes G vs → CtxTypes (pushTypes ts G) (pushTup xs vs)
-  | [], _, _, _, h => h
-  | _ :: _, (_, xs), _, _, h => CtxTypes_pushTup xs (.cons h)
-
-private def LabelLe :
-    List ((ts : List Ty) × Cont ts) → List ((ts : List Ty) × Cont ts) → Prop
-  | [], [] => True
-  | ⟨ts₁, l₁⟩ :: xs₁, ⟨ts₂, l₂⟩ :: xs₂ =>
-    ∃ (h : ts₁ = ts₂), (∀ args m, l₁ args m → l₂ (h ▸ args) m) ∧ LabelLe xs₁ xs₂
-  | _, _ => False
-
-private theorem labelLe_refl : ∀ (ls : List ((ts : List Ty) × Cont ts)), LabelLe ls ls
-  | [] => trivial
-  | ⟨_, _⟩ :: ls => ⟨rfl, fun _ _ h => h, labelLe_refl ls⟩
-
-private theorem labelLe_pushTup :
-    ∀ {sig : List (List Ty)} (Js : Tup Cont sig)
-      {ls₁ ls₂ : List ((ts : List Ty) × Cont ts)},
-      LabelLe ls₁ ls₂ → LabelLe (pushTup Js ls₁) (pushTup Js ls₂)
-  | [], _, _, _, h => h
-  | _ :: _, (_, Js), _, _, h => labelLe_pushTup Js ⟨rfl, fun _ _ hx => hx, h⟩
-
-private theorem labelLe_pushTup2 :
-    ∀ {sig : List (List Ty)} {Js₁ Js₂ : Tup Cont sig}
-      {ls₁ ls₂ : List ((ts : List Ty) × Cont ts)},
-      (∀ {ts : List Ty} (i : Member ts sig) xs m, Js₁.get i xs m → Js₂.get i xs m) →
-      LabelLe ls₁ ls₂ → LabelLe (pushTup Js₁ ls₁) (pushTup Js₂ ls₂)
-  | [], _, _, _, _, _, hLs => hLs
-  | _ :: _, (_, Js₁), (_, Js₂), _, _, hJs, hLs => by
-    dsimp only [pushTup]
-    exact labelLe_pushTup2 (fun {ts'} i xs m hy => hJs (Member.there i) xs m hy)
-      ⟨rfl, fun args m hx => hJs Member.here args m hx, hLs⟩
-
-private theorem lookupL_cons_succ {L : List Ty → Type} (e : (ts : List Ty) × L ts)
-    (xs : List ((ts : List Ty) × L ts)) (ts : List Ty) (idx : Nat) :
-    lookupL (e :: xs) ts (idx + 1) = lookupL xs ts idx := by
-  simp only [lookupL, listGet?_eq_getElem?, List.getElem?_cons_succ]
-
-private theorem labelLe_lookupL :
-    ∀ {ls₁ ls₂ : List ((ts : List Ty) × Cont ts)} {ts : List Ty} {idx : Nat} {l₁ : Cont ts},
-      LabelLe ls₁ ls₂ → lookupL ls₁ ts idx = some l₁ →
-      ∃ l₂, lookupL ls₂ ts idx = some l₂ ∧ ∀ args m, l₁ args m → l₂ args m
-  | [], _, _, _, _, _, h => by simp [lookupL, listGet?.eq_1] at h
-  | ⟨_, _⟩ :: _, [], _, _, _, hRel, _ => nomatch hRel
-  | ⟨ts₁, l₁'⟩ :: _, ⟨_, l₂'⟩ :: _, ts, 0, l₁, hRel, hLk => by
-    obtain ⟨hEq, hImp, _⟩ := hRel
-    subst hEq
-    simp only [lookupL, listGet?.eq_2] at hLk ⊢
-    cases hTy : listTyDecEq ts₁ ts with
-    | isFalse hne =>
-      have : castListTy ts₁ ts l₁' = none := by simp [castListTy, hTy]
-      simp [this] at hLk
-    | isTrue heq =>
-      subst heq
-      rw [castListTy_self] at hLk ⊢
-      simp only [Option.some.injEq] at hLk
-      subst hLk
-      exact ⟨l₂', rfl, hImp⟩
-  | ⟨_, _⟩ :: xs₁, ⟨_, _⟩ :: xs₂, ts, idx + 1, l₁, hRel, hLk => by
-    obtain ⟨_, _, hTail⟩ := hRel
-    have hLk' : lookupL xs₁ ts idx = some l₁ := by simpa [lookupL, listGet?_eq_getElem?] using hLk
-    obtain ⟨l₂, hLk₂, hImp⟩ := labelLe_lookupL hTail hLk'
-    exact ⟨l₂, by simpa [lookupL, listGet?_eq_getElem?] using hLk₂, hImp⟩
 
 private def ConstEnvMatch (vs : List ((t : Ty) × Val t)) (env : ConstEnv) : Prop :=
   env.size ≤ vs.length ∧
@@ -1710,14 +1640,24 @@ private theorem zpeelGroupWrap_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
             cases haff : ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
             | some g => exact ZeroPeelAffine.widenAffine_wp hG hD hwf haff hwp
             | none =>
-              cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
-              | some g => exact unrollCountedSingle_wp hG hD hwf hu hwp
-              | none =>
-                cases hp : peelSingle cfg ts0 body k' with
-                | some g =>
-                  rw [wfCheck_group_eq, Bool.and_eq_true] at hwf
-                  exact peelSingle_wp hG hD hwf.2 hp hwp
-                | none => exact hwp
+              by_cases hcp : isCopyLikeSingle ts0 body k' = true
+              · simp only [hcp, ↓reduceIte]; exact hwp
+              · simp only [hcp, Bool.false_eq_true, ↓reduceIte]
+                cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
+                | some g => exact unrollCountedSingle_wp hG hD hwf hu hwp
+                | none =>
+                  cases hsw : tryPeelSwitchPrefix cfg cenv ts0 body k' with
+                  | some g =>
+                    exact tryPeelSwitchPrefix_wp hG (resolveConstVal_correct hC) hwf hsw hwp
+                  | none =>
+                    cases hbd : unrollBoundedStep cfg cenv ts0 body k' with
+                    | some g => exact unrollBoundedStep_wp hG hD hwf hbd hwp
+                    | none =>
+                      cases hp : peelSingle cfg ts0 body k' with
+                      | some g =>
+                        rw [wfCheck_group_eq, Bool.and_eq_true] at hwf
+                        exact peelSingle_wp hG hD hwf.2 hp hwp
+                      | none => exact hwp
     | cons _ _ => rw [zpeelGroupWrap_cons2]; exact hwp
 
 mutual
@@ -1875,36 +1815,6 @@ private theorem zpeelTF_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
 section
 open PassFlatKit (callsOkTF callsOkBs)
 
-private theorem letBindTup_callsOk {allowed : List SigEntry} {exits : List Sym}
-    {rs : List Ty} :
-    {ts : List Ty} → (args : Tup (Arg K) ts) → (d : Nat) → {body : TFlat rs} →
-    callsOkTF allowed exits body → callsOkTF allowed exits (letBindTup args d body)
-  | [], _, _, _, h => h
-  | _ :: _, (_, as), d, _, h => by
-    simp only [letBindTup, PassFlatKit.callsOkTF_let]
-    exact letBindTup_callsOk as (d + 1) h
-
-private theorem inlineJump0_callsOk {allowed : List SigEntry} {exits : List Sym}
-    {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) (hb : callsOkTF allowed exits body) :
-    ∀ (d : Nat) (k : TFlat rs),
-      callsOkTF allowed exits k → callsOkTF allowed exits (inlineJump0 body ts0 d k)
-  | _, .let_ _ k, hk | _, .load _ _ k, hk | _, .store _ _ k, hk => by
-    simp [inlineJump0] at hk ⊢
-    exact inlineJump0_callsOk body ts0 hb _ k hk
-  | _, .call _ _ _ k, hk => by
-    simp [inlineJump0] at hk ⊢
-    exact ⟨hk.1, inlineJump0_callsOk body ts0 hb _ k hk.2⟩
-  | d, .jnz _ t e, hk => by
-    simp [inlineJump0] at hk ⊢
-    exact ⟨inlineJump0_callsOk body ts0 hb d t hk.1, inlineJump0_callsOk body ts0 hb d e hk.2⟩
-  | d, .jump _ _, _ => by
-    dsimp only [inlineJump0]; split
-    · split; exact letBindTup_callsOk _ 0 (callsOk_shiftTFlat ts0.length d body hb)
-      simp
-    · simp
-  | _, .ret _, _ | _, .hlt, _ => by simp [inlineJump0]
-  | _, .exit _ _, hk | _, .group _ _, hk => hk
-
 private theorem mkStoreChainGoRest_callsOk {allowed : List SigEntry}
     {exits : List Sym} {rs : List Ty} (fill64 : BitVec 64) (stepK : Nat) :
     ∀ (m remStores curIDepth : Nat),
@@ -1973,19 +1883,33 @@ private theorem zpeelGroupWrap_callsOk {allowed : List SigEntry} {exits : List S
             | some g =>
               simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
               exact ZeroPeelAffine.widenAffine_callsOk hbs.1 haff
-            | none => cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
-            | some g =>
-              simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
-              exact unrollCountedSingle_callsOk hbs.1 hu
             | none =>
-              cases hp : peelSingle cfg ts0 body k' with
-              | some g =>
-                dsimp only [peelSingle] at hp; split at hp
-                · simp only [Option.some.injEq] at hp; subst hp
-                  simp only [PassFlatKit.callsOkBs_cons] at hbs
-                  simp [hbs, inlineJump0_callsOk body ts0 hbs.1 0 k' hk]
-                · cases hp
-              | none => simp [hbs, hk]
+              by_cases hcp : isCopyLikeSingle ts0 body k' = true
+              · simp only [hcp, ↓reduceIte, PassFlatKit.callsOkTF_group, hbs, hk, and_self]
+              · simp only [hcp, Bool.false_eq_true, ↓reduceIte]
+                cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
+                | some g =>
+                  simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
+                  exact unrollCountedSingle_callsOk hbs.1 hu
+                | none =>
+                  cases hsw : tryPeelSwitchPrefix cfg cenv ts0 body k' with
+                  | some g =>
+                    simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
+                    exact tryPeelSwitchPrefix_callsOk hbs.1 hsw
+                  | none =>
+                    cases hbd : unrollBoundedStep cfg cenv ts0 body k' with
+                    | some g =>
+                      simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
+                      exact unrollBoundedStep_callsOk hbs.1 hbd
+                    | none =>
+                      cases hp : peelSingle cfg ts0 body k' with
+                      | some g =>
+                        dsimp only [peelSingle] at hp; split at hp
+                        · simp only [Option.some.injEq] at hp; subst hp
+                          simp only [PassFlatKit.callsOkBs_cons] at hbs
+                          simp [hbs, inlineJump0_callsOk body ts0 hbs.1 0 k' hk]
+                        · cases hp
+                      | none => simp [hbs, hk]
     | cons _ _ => rw [zpeelGroupWrap_cons2]; simp [hbs, hk]
 
 mutual

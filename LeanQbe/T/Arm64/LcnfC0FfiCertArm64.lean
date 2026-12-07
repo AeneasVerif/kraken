@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.MainCertProof
 import LeanQbe.T.MainCertSegElab

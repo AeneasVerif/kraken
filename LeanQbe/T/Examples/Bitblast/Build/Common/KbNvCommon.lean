@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.ArchClaimBundle
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
 public import LeanQbe.T.Examples.Bitblast.NvCdcl.FullNvCdcl
 
@@ -25,7 +25,7 @@ open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.BenchmarkCertKit LeanQbe.T.NvKit
 open LeanQbe.T.Examples.ArchClaimBundle
 open LeanQbe.T.Examples.Kissat.Src.Full LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Src.Full
 open LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
 open LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb

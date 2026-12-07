@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
+import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
 # Working-AIG Structural Hashing & `SubstOk` Soundness (`Cec.Model.Strash`)
@@ -25,6 +26,7 @@ namespace LeanQbe.T.Examples.Cec.Model
 
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-! ## 1. Working-AIG Substitution Invariant & Helpers -/
 
@@ -98,49 +100,16 @@ public section
 
 /-! ## 2. Bitwise, Array, & Substitution Evaluation Lemmas -/
 
-theorem u32_lsr1_xor1 (l : UInt32) : ((l ^^^ 1) >>> 1).toNat = (l >>> 1).toNat := by
-  have : ((l ^^^ 1) >>> 1) = (l >>> 1) := by
-    apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i
-    simp [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_xor]
-  rw [this]
+theorem u32_lsr1_xor1 (l : UInt32) : ((l ^^^ 1) >>> 1).toNat = (l >>> 1).toNat :=
+  Cec.Seq.AigGrind.u32_lsr1_xor1 l
 
 private theorem u32_xor1_and1_ne (l : UInt32) :
-    (((l ^^^ 1) &&& 1) != 0) = !((l &&& 1) != 0) := by
-  have hx : ((l ^^^ (1 : UInt32)) &&& (1 : UInt32)) =
-      (l &&& (1 : UInt32)) ^^^ (1 : UInt32) := by
-    apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i _
-    simp [BitVec.getLsbD_and, BitVec.getLsbD_xor]
-    cases l.toBitVec.getLsbD i <;> cases decide (i = 0) <;> rfl
-  rw [hx]
-  rcases Nat.mod_two_eq_zero_or_one l.toNat with hmod | hmod
-  · have h0 : (l &&& (1 : UInt32)) = 0 := by
-      apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-      change (l &&& (1 : UInt32)).toNat = 0
-      rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod, hmod]
-    rw [h0]; decide
-  · have h1 : (l &&& (1 : UInt32)) = 1 := by
-      apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-      change (l &&& (1 : UInt32)).toNat = 1
-      rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod, hmod]
-    rw [h1]; decide
+    (((l ^^^ 1) &&& 1) != 0) = !((l &&& 1) != 0) :=
+  Cec.Seq.AigGrind.u32_xor1_and1 l
 
 theorem evalNode_ofNat2_eq {g : Aig} {ρ : Nat → Bool} {n : Nat} (hn : 2 * n < 2 ^ 32) :
-    g.evalLit ρ (UInt32.ofNat (2 * n)) = g.evalNode ρ n := by
-  unfold Aig.evalLit
-  have hto : (UInt32.ofNat (2 * n)).toNat = 2 * n := by
-    rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hn]
-  have hshr : ((UInt32.ofNat (2 * n)) >>> 1).toNat = n := by
-    rw [UInt32.toNat_shiftRight, hto, show (1 : UInt32).toNat = 1 from rfl,
-      show 1 % 32 = 1 from rfl, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-    omega
-  have hand : (UInt32.ofNat (2 * n) &&& 1) = 0 := by
-    apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-    change (UInt32.ofNat (2 * n) &&& 1).toNat = (0 : UInt32).toNat
-    rw [UInt32.toNat_and, hto, show (1 : UInt32).toNat = 1 from rfl,
-      show (0 : UInt32).toNat = 0 from rfl, Nat.and_one_is_mod]
-    omega
-  rw [hshr, hand]
-  simp
+    g.evalLit ρ (UInt32.ofNat (2 * n)) = g.evalNode ρ n :=
+  Cec.Seq.AigGrind.evalNode_ofNat2_eq g ρ n hn
 
 private theorem setIfInBounds_getD {α : Type} (arr : Array α) (i j : Nat) (v d : α)
     (hi : i < arr.size) :

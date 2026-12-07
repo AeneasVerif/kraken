@@ -8,16 +8,19 @@ import LeanQbe.T.Driver
 import LeanQbe.T.Examples.LitmusProgs
 import LeanQbe.T.Notation
 import LeanQbe.T.Spill
+import LeanQbeTest.T.Arm64DirPreds
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.DebugAsm
 meta import LeanQbe.T.Arm64.Frame
 meta import LeanQbe.T.Arm64.Litmus
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.LitmusProgs
 meta import LeanQbe.T.Notation
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.Common.EmitKit
 meta import LeanQbeTest.T.RegaTestKit
+meta import LeanQbeTest.T.Arm64DirPreds
 
 /-!
 # AAPCS64 Arm64 `S1` Zero-Frame Leaf & DebugAsm CFI Regression Tests
@@ -115,23 +118,22 @@ meta def simpleFn : Fn := tqbe $big_fn(%x:l, %y:l) -> l {
   ret %z
 }
 
-meta def hintsOf (fs : List Fn) : List armTarget.toIsa.Hints :=
-  fs.map (Fn.computeHints armTarget.toIsa armLegalTarget)
+meta abbrev hintsOf := LeanQbeTest.T.Arm64DirPreds.armHintsOf
 
-meta def chk (fs : List Fn) (exits : List Sym := []) : Bool :=
-  checkCompile armTarget armLayout armLegalTarget [] exits 0 fs (hintsOf fs) 2048
+meta abbrev chk (fs : List Fn) (exits : List Sym := []) : Bool :=
+  LeanQbeTest.T.Arm64DirPreds.armChk fs [] 2048 exits
 
-meta def codeOf (fs : List Fn) (hs : List armTarget.toIsa.Hints) (exits : List Sym := []) :
+meta abbrev codeOf (fs : List Fn) (hs : List armIsa.Hints) (exits : List Sym := []) :
     List Directive :=
-  extractCode (compileModule armTarget.toIsa armLegalTarget 0 [] exits 0 fs hs)
+  LeanQbeTest.T.Arm64DirPreds.armCodeWithHints fs hs [] exits
 
 meta def isZeroLeafFn (f : Fn) : Bool :=
-  let h := Fn.computeHints armTarget.toIsa armLegalTarget f
-  Rega.isZeroLeaf armTarget.toIsa h (f.mid armLegalTarget).ext
+  let h := Fn.computeHints armIsa armLegalTarget f
+  Rega.isZeroLeaf armIsa h (f.mid armLegalTarget).ext
 
 meta def effFrameFn (f : Fn) : Nat :=
-  let h := Fn.computeHints armTarget.toIsa armLegalTarget f
-  Rega.effFrame armTarget.toIsa h (f.mid armLegalTarget).ext
+  let h := Fn.computeHints armIsa armLegalTarget f
+  Rega.effFrame armIsa h (f.mid armLegalTarget).ext
 
 -- Zero-slot leaves elide frame completely (`effFrame = 0`, 0 SP/X30 directives).
 #guard isZeroLeafFn probeFn
@@ -170,10 +172,10 @@ meta def effFrameFn (f : Fn) : Nat :=
 
 -- Leaf with non-zero saved regs or slots keeps its frame (`stp x19, x30, [sp, #-16]!`).
 #guard
-  let hSaved : armTarget.toIsa.Hints :=
-    { Fn.computeHints armTarget.toIsa armLegalTarget simpleFn with saved := [.reg .X19] }
+  let hSaved : armIsa.Hints :=
+    { Fn.computeHints armIsa armLegalTarget simpleFn with saved := [.reg .X19] }
   let ds := codeOf [simpleFn] [hSaved]
-  checkCompile armTarget armLayout armLegalTarget [] [] 0 [simpleFn] [hSaved] 2048 &&
+  LeanQbeTest.T.Arm64DirPreds.armChkWithHints [simpleFn] [hSaved] &&
     countDirs isSubSpDir ds == 0 && countDirs isAddSpDir ds == 0 &&
     countDirs isStpPreSpDir ds == 1 && countDirs isLdpPostSpDir ds == 1
 
@@ -188,8 +190,8 @@ meta def hasUnscrubbedLabel (fn asm : String) : Bool :=
   (asm.splitOn "\n").any fun ln => ln.startsWith (fn ++ ".L") && ln.endsWith ":"
 
 meta def checkModule (m : Module) : Except String Unit := do
-  let hs := m.fns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  let dirs ← compile armTarget.toIsa armLegalTarget m.fns hs
+  let hs := m.fns.map (Fn.computeHints armIsa armLegalTarget)
+  let dirs ← compile armIsa armLegalTarget m.fns hs
   let asmSome ← emitArm64DebugAsmChecked m.fns dirs (some hs) m.exits true
   let asmNone ← emitArm64DebugAsmChecked m.fns dirs none m.exits true
   if asmSome != asmNone then
@@ -212,11 +214,11 @@ meta def checkModule (m : Module) : Except String Unit := do
 
 meta def checkZeroFrameLeaves : Except String Unit := do
   let leafFns := [evenodd, sumto]
-  let leafHs := leafFns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
+  let leafHs := leafFns.map (Fn.computeHints armIsa armLegalTarget)
   for (f, h) in leafFns.zip leafHs do
     if h.nslots != 0 || !h.saved.isEmpty then
       throw s!"expected totalSlots=0 for {f.name}"
-  let dirs ← compile armTarget.toIsa armLegalTarget leafFns leafHs
+  let dirs ← compile armIsa armLegalTarget leafFns leafHs
   let asmSome ← emitArm64DebugAsmChecked leafFns dirs (some leafHs) [] true
   let asmNone ← emitArm64DebugAsmChecked leafFns dirs none [] true
   if asmSome != asmNone then
@@ -230,8 +232,8 @@ meta def checkZeroFrameLeaves : Except String Unit := do
     throw "unexpected sp manipulation in zero-frame leaves"
   if countSub asmSome "\t.ltorg" != 2 then
     throw "expected post-.size .ltorg on zero-frame leaves"
-  let chkHint := Fn.computeHints armTarget.toIsa armLegalTarget check
-  let chkDirs ← compile armTarget.toIsa armLegalTarget [check] [chkHint]
+  let chkHint := Fn.computeHints armIsa armLegalTarget check
+  let chkDirs ← compile armIsa armLegalTarget [check] [chkHint]
   let chkSome ← emitArm64DebugAsmChecked [check] chkDirs (some [chkHint]) ["fail"] true
   let chkNone ← emitArm64DebugAsmChecked [check] chkDirs none ["fail"] true
   if chkSome != chkNone then
@@ -243,8 +245,8 @@ meta def checkZeroFrameLeaves : Except String Unit := do
 
 meta def checkNonLeafZeroSlot : Except String Unit := do
   let fns := [probeFn, callZeroFn]
-  let hs := fns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  let dirs ← compile armTarget.toIsa armLegalTarget fns hs
+  let hs := fns.map (Fn.computeHints armIsa armLegalTarget)
+  let dirs ← compile armIsa armLegalTarget fns hs
   let asmSome ← emitArm64DebugAsmChecked fns dirs (some hs) [] true
   let asmNone ← emitArm64DebugAsmChecked fns dirs none [] true
   if asmSome != asmNone then
@@ -261,12 +263,12 @@ meta def checkNonLeafZeroSlot : Except String Unit := do
 
 meta def checkMultiExitAndBigFrame : Except String Unit := do
   let meHint : Arm64Hints :=
-    { Fn.computeHints armTarget.toIsa armLegalTarget multiExitFn with
+    { Fn.computeHints armIsa armLegalTarget multiExitFn with
       saved := [.reg .X19, .reg .X20, .reg .X21, .reg .X29] }
-  let prHint := Fn.computeHints armTarget.toIsa armLegalTarget probeFn
+  let prHint := Fn.computeHints armIsa armLegalTarget probeFn
   let fns := [probeFn, multiExitFn]
   let hs := [prHint, meHint]
-  let dirs ← compile armTarget.toIsa armLegalTarget fns hs
+  let dirs ← compile armIsa armLegalTarget fns hs
   let asmSome ← emitArm64DebugAsmChecked fns dirs (some hs) ["abort_hook"] true
   let asmNone ← emitArm64DebugAsmChecked fns dirs none ["abort_hook"] true
   if asmSome != asmNone then
@@ -276,16 +278,16 @@ meta def checkMultiExitAndBigFrame : Except String Unit := do
   if rems < 1 || rems != rests then
     throw s!"expected >=1 remember/restore pairs, got {rems}/{rests}"
   let bigHint : Arm64Hints :=
-    { Fn.computeHints armTarget.toIsa armLegalTarget simpleFn with
+    { Fn.computeHints armIsa armLegalTarget simpleFn with
       nslots := 600, saved := [.reg .X19, .reg .X20] }
-  let bigDirs ← compile armTarget.toIsa armLegalTarget [simpleFn] [bigHint]
+  let bigDirs ← compile armIsa armLegalTarget [simpleFn] [bigHint]
   let bigSome ← emitArm64DebugAsmChecked [simpleFn] bigDirs (some [bigHint]) [] true
   let bigNone ← emitArm64DebugAsmChecked [simpleFn] bigDirs none [] true
   if bigSome != bigNone then
     throw "big-frame hints/auto mismatch"
 
 meta def checkNegativePrologues : Except String Unit := do
-  let hZero := Fn.computeHints armTarget.toIsa armLegalTarget simpleFn
+  let hZero := Fn.computeHints armIsa armLegalTarget simpleFn
   if hZero.nslots != 0 || !hZero.saved.isEmpty then
     throw "expected totalSlots=0 for simpleFn"
   let badCallCode : List Directive := [.label "big_fn", armCallD "probe", armRetD]
@@ -318,7 +320,7 @@ meta def checkNegativePrologues : Except String Unit := do
   | .ok _ => throw "expected auto error on x30 clobber without prologue"
 
 meta def checkIndirectTailCFI : Except String Unit := do
-  let hZero := Fn.computeHints armTarget.toIsa armLegalTarget simpleFn
+  let hZero := Fn.computeHints armIsa armLegalTarget simpleFn
   let leafIndTail : List Directive :=
     [.label "big_fn", .instr ⟨.W64, .BR (.low (.reg .X16) .W64)⟩]
   let leafSome ← emitArm64DebugAsmChecked [simpleFn] leafIndTail (some [hZero]) [] true
@@ -349,6 +351,87 @@ meta def checkIndirectTailCFI : Except String Unit := do
   if !strContains multiSome "\t// epilogue (br x16)\n\t.cfi_remember_state\n" then
     throw "missing epilogue/remember_state for arm64 br x16 tail"
 
+meta def checkFusedCsrAndPairedX30 : Except String Unit := do
+  let hBase := Fn.computeHints armIsa armLegalTarget simpleFn
+  let chkParity (lbl : String) (ns : Nat) (sv : List Reg) (code : List Directive) :
+      Except String String := do
+    let h : Arm64Hints := { hBase with nslots := ns, saved := sv }
+    let sSome ← emitArm64DebugAsmChecked [simpleFn] code (some [h]) ["ext_tail"] true true
+    let sNone ← emitArm64DebugAsmChecked [simpleFn] code none ["ext_tail"] true true
+    if sSome != sNone then
+      throw s!"{lbl}: fused/paired hints vs auto mismatch"
+    pure sSome
+  let fusedShapes : List (String × Nat × List Reg) := [
+    ("fused_0_3", 3, []),
+    ("fused_1_2", 2, [.reg .X19]),
+    ("fused_2_2", 2, [.reg .X19, .reg .X20]),
+    ("fused_3_2", 2, [.reg .X19, .reg .X20, .reg .X21]),
+    ("fused_3_60", 60, [.reg .X19, .reg .X20, .reg .X21]),
+    ("fused_0_64", 64, []),
+    ("fused_1_5000", 5000, [.reg .X19])
+  ]
+  for (lbl, ns, sv) in fusedShapes do
+    let ent := (armEnterFnFused ns sv).1
+    let lv := (armLeaveFnFused ns sv).1
+    let code := [.label "big_fn"] ++ ent ++
+      [.instr ⟨.W64, .CBZ (.low (.reg .X0) .W64) (.label "big_fn.L0")⟩] ++
+      lv ++ [armRetD, .label "big_fn.L0"] ++ lv ++ [armJmpD "ext_tail"]
+    let asm ← chkParity lbl ns sv code
+    let sz := armFrameSize (ns + sv.length)
+    if !strContains asm s!"// fn big_fn: frame={sz}B cfa=sp+{sz}" ||
+        !strContains asm s!"\t.cfi_def_cfa_offset {sz}\n" ||
+        !strContains asm "\t.cfi_restore x30\n" ||
+        !strContains asm "\t.cfi_def_cfa_offset 0\n" then
+      throw s!"{lbl}: missing expected CFI directives"
+  -- Post-IselPair paired body/x30 at entry & exit (local-bottom, CSR-bottom, hoisted insns).
+  let pairedCases : List (String × Nat × List Reg × List Directive) := [
+    ("pair_local_direct", 3, [],
+      [.label "big_fn"] ++ (armEnterFn 3 []).1 ++
+      armSlotSt 2 (.reg .X2) ++ armSlotLd (.reg .X2) 2 ++ (armLeaveFn 3 []).1 ++ [armRetD]),
+    ("pair_local_mov", 3, [],
+      [.label "big_fn"] ++ (armEnterFn 3 []).1 ++
+      [.instr ⟨.W64, .MOVZ (.low (.reg .X3) .W64) (.int64 0) .LSL0⟩] ++
+      armSlotSt 2 (.reg .X2) ++ armSlotLd (.reg .X2) 2 ++ (armLeaveFn 3 []).1 ++ [armRetD]),
+    ("pair_local_str", 3, [],
+      [.label "big_fn"] ++ (armEnterFn 3 []).1 ++
+      armSlotSt 0 (.reg .X0) ++ armSlotSt 2 (.reg .X2) ++ armSlotLd (.reg .X2) 2 ++
+      (armLeaveFn 3 []).1 ++ [armRetD]),
+    ("pair_fused_even_mov", 2, [.reg .X19, .reg .X20],
+      [.label "big_fn"] ++ (armEnterFnFused 2 [.reg .X19, .reg .X20]).1 ++
+      [.instr ⟨.W64, .MOVZ (.low (.reg .X3) .W64) (.int64 1) .LSL0⟩] ++
+      armSlotStAt 2 0 (.reg .X0) ++ (armLeaveFnFused 2 [.reg .X19, .reg .X20]).1 ++ [armRetD]),
+    ("pair_fused_even_str", 2, [.reg .X19, .reg .X20],
+      [.label "big_fn"] ++ (armEnterFnFused 2 [.reg .X19, .reg .X20]).1 ++
+      armSlotStAt 2 1 (.reg .X1) ++ armSlotStAt 2 0 (.reg .X0) ++
+      (armLeaveFnFused 2 [.reg .X19, .reg .X20]).1 ++ [armRetD]),
+    ("pair_fused_big", 64, [],
+      [.label "big_fn"] ++ (armEnterFnFused 64 []).1 ++
+      armSlotStAt 0 0 (.reg .X0) ++ armSlotLdAt 0 (.reg .X0) 0 ++
+      (armLeaveFnFused 64 []).1 ++ [armRetD])
+  ]
+  for (lbl, ns, sv, rawCode) in pairedCases do
+    let paired := armIsa.postPair rawCode
+    let asm ← chkParity lbl ns sv paired
+    if !strContains asm "\t.cfi_offset x30, " || !strContains asm "\t.cfi_restore x30\n" then
+      throw s!"{lbl}: missing paired x30 CFI"
+  -- Negative checks for invalid fused/small/unaligned prologues.
+  let badPrologues : List (String × List Directive) := [
+    ("missing_x30", [.label "big_fn"] ++ armSubSp 32 ++ [armRetD]),
+    ("small_csr_sub", [.label "big_fn"] ++ armSubSp 32 ++ armSlotSt 0 (.reg .X30) ++ [armRetD]),
+    ("too_big_pre", [.label "big_fn", .instr (armStpPreSpI (.reg .X30) .XZR 512), armRetD]),
+    ("too_small_sz", [.label "big_fn", .instr (armStpPreSpI (.reg .X19) (.reg .X20) 16),
+      .instr ⟨.W64, .STP (.low (.reg .X21) .W64) (.low (.reg .X30) .W64) (atOff .SP 16)⟩,
+      armRetD]),
+    ("unaligned_pre", [.label "big_fn", .instr (armStpPreSpI (.reg .X19) (.reg .X30) 24), armRetD])
+  ]
+  for (lbl, bad) in badPrologues do
+    match emitArm64DebugAsmChecked [simpleFn] bad (some [hBase]) [] with
+    | .error _ => pure ()
+    | .ok _ => throw s!"{lbl}: expected hints error"
+    match emitArm64DebugAsmChecked [simpleFn] bad none [] with
+    | .error _ => pure ()
+    | .ok _ => throw s!"{lbl}: expected auto error"
+
 meta def runAllChecks : Except String Unit := do
   for m in allModules do
     checkModule m
@@ -357,6 +440,7 @@ meta def runAllChecks : Except String Unit := do
   checkMultiExitAndBigFrame
   checkNegativePrologues
   checkIndirectTailCFI
+  checkFusedCsrAndPairedX30
 
 #guard match runAllChecks with | .ok () => true | .error _ => false
 
@@ -376,8 +460,8 @@ open LeanQbeTest.T.Arm64LeafZeroTest
 theorem armTarget_leafZero_ax :
     LeanQbe.T.Arm64.armTarget.toIsa.frame.leafZeroFrame = true := rfl
 
-#print axioms armFrame_leafZeroFrame_rfl
-#print axioms armTarget_leafZero_ax
-#print axioms sumto_zero_frame_nv
-#print axioms LeanQbe.T.Arm64.armFrameSpec
-#print axioms LeanQbe.T.Arm64.armLabelClean
+#assert_std3 armFrame_leafZeroFrame_rfl
+#assert_std3 armTarget_leafZero_ax
+#assert_std3 sumto_zero_frame_nv
+#assert_std3 LeanQbe.T.Arm64.armFrameSpec
+#assert_std3 LeanQbe.T.Arm64.armLabelClean

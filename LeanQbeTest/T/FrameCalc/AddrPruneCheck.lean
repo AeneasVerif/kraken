@@ -4,10 +4,12 @@ import LeanQbe.T.Logic.FrameCalc
 meta import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbe.T.Examples.Kissat.Proofs.Heap
 import LeanQbe.T.Examples.Kissat.Proofs.Arena
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat
 import LeanQbe.T.Examples.Arisca.Proofs.Driver
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `framecalc.addr.pruneCheck` Corpus Sweep Gate (`LeanQbeTest.T.FrameCalc.AddrPruneCheck`)
@@ -115,5 +117,11 @@ end AriscaDriver
     solver={st.totalSolverCalls} falsePrunes={st.pruneFalsePrunes}"
   if st.pruneFalsePrunes != 0 then
     throwError "AddrPruneCheck FAILED: {st.pruneFalsePrunes} false prune(s) detected!"
+
+
+#assert_std3 kissat_heap_prune_check
+#assert_std3 kissat_arena_prune_check
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``cec_conesat_prune_check, ``cec_bytes_merge_prune_check, ``arisca_driver_prune_check]
 
 end FCAddrPruneCheck

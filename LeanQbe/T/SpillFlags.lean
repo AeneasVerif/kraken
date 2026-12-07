@@ -557,15 +557,26 @@ def tryColorWeb (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
               let fDst x := if Nat.beq x (nv0 + 1) then some cc else none
               (probeOp I r0 r1 v0 v1 fArg fDst immF nv0 opN vh).bind fun cl =>
                 if FlagMask.disjoint cm cl then some cl else none
-            let clr? := match cin with
-              | .imm false =>
-                vhs.findSome? fun vh =>
-                  let immF := if I.gpr.zeroFlags.contains cc then some cc else none
-                  (tryVh immF vh).bind fun cl =>
+            let tryPlain (vs : List VariantHint) :=
+              vs.findSome? fun vh => (tryVh none vh).map (lockVh ip vh · stAcc)
+            let tryClr (vs : List VariantHint) (skipCl? : Option FlagMask) :=
+              vs.findSome? fun vh =>
+                let immF := if I.gpr.zeroFlags.contains cc then some cc else none
+                (tryVh immF vh).bind fun cl =>
+                  if skipCl? == some cl then none
+                  else
                     (placeOrHoistClear I r0 r1 v0 v1 conds isCand info cc ip varSet stAcc).map
                       (lockVh ip vh cl ·)
-              | _ => none
-            clr? <|> vhs.findSome? fun vh => (tryVh none vh).map (lockVh ip vh · stAcc)
+            match cin with
+            | .imm false =>
+              if hasOther then
+                match tryVh none .default with
+                | some clPlain =>
+                  tryClr (vhs.filter (· != .default)) (some clPlain) <|>
+                    tryPlain vhs <|> tryClr (vhs.filter (· == .default)) none
+                | none => tryClr vhs none <|> tryPlain vhs
+              else tryPlain vhs <|> tryClr vhs none
+            | _ => tryPlain vhs
           | _, _, _ => none
         | _ => none) (some st)
     let st2? := st1?.bind fun st1 => vars.foldl (fun acc? v => acc?.bind fun stAcc =>
@@ -1254,15 +1265,26 @@ def tryColorWebArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : Li
               let fDst x := if Nat.beq x (nv0 + 1) then some cc else none
               (probeOp I r0 r1 v0 v1 fArg fDst immF nv0 opN vh).bind fun cl =>
                 if FlagMask.disjoint cm cl then some cl else none
-            let clr? := match cin with
-              | .imm false =>
-                vhs.findSome? fun vh =>
-                  let immF := if I.gpr.zeroFlags.contains cc then some cc else none
-                  (tryVh immF vh).bind fun cl =>
+            let tryPlain (vs : List VariantHint) :=
+              vs.findSome? fun vh => (tryVh none vh).map (lockVhArr ip vh · stAcc)
+            let tryClr (vs : List VariantHint) (skipCl? : Option FlagMask) :=
+              vs.findSome? fun vh =>
+                let immF := if I.gpr.zeroFlags.contains cc then some cc else none
+                (tryVh immF vh).bind fun cl =>
+                  if skipCl? == some cl then none
+                  else
                     (placeOrHoistClearArr I r0 r1 v0 v1 conds isCandArr s0 ra cc ip varSet
                       stAcc badDistinct).map (lockVhArr ip vh cl ·)
-              | _ => none
-            clr? <|> vhs.findSome? fun vh => (tryVh none vh).map (lockVhArr ip vh · stAcc)
+            match cin with
+            | .imm false =>
+              if hasOther then
+                match tryVh none .default with
+                | some clPlain =>
+                  tryClr (vhs.filter (· != .default)) (some clPlain) <|>
+                    tryPlain vhs <|> tryClr (vhs.filter (· == .default)) none
+                | none => tryClr vhs none <|> tryPlain vhs
+              else tryPlain vhs <|> tryClr vhs none
+            | _ => tryPlain vhs
           | _, _, _ => none
         | _ => none) (some st)
     let st2? := st1?.bind fun st1 => vars.foldl (fun acc? v => acc?.bind fun stAcc =>
@@ -1589,6 +1611,48 @@ def fillDeadNoFlagsB (df : Array Bool) : TreeBlocks → Trie VariantHint → Tri
   | .cons _ _ b bs, vh => fillDeadNoFlagsB df bs (fillDeadNoFlags df b vh)
 end
 
+/-- True when `I` supports a dedicated flag-preserving `.mulxFast` variant on 64-bit `.umulw`
+(strictly narrower flag clobber than `.default`: `true` on x86-64 `mulx`, `false` on Arm64). -/
+def isaHasMulxFast (I : Isa) (r0 r1 : I.Reg) : Bool :=
+  if r0 == r1 then false
+  else
+    match I.gpr.op (.umulw 64) (.gpr r0, .gpr r1, ()) (.gpr r0, .gpr r1, ()) .default,
+          I.gpr.op (.umulw 64) (.gpr r0, .gpr r1, ()) (.gpr r0, .gpr r1, ()) .mulxFast with
+    | some (_, mDef), some (_, mFast) => !(mDef == FlagMask.none) && (mFast == FlagMask.none)
+    | _, _ => false
+
+mutual
+/-- Unconditionally set `.mulxFast` on every unlocked `.umulw` node whose `.mulxFast` probe
+succeeds (`X1`: avoids `mulq` `%rax`/`%rdx` shuffles even outside live flag webs). -/
+def fillUmulwMulxFast (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) :
+    Tree → Trie VariantHint → Trie VariantHint
+  | .let_ _ ip nv0 _ op k, vh =>
+    let vh1 :=
+      if (vh.find? ip).isNone then
+        let { sig := _, code, args := _ } := op
+        match code with
+        | .umulw _ =>
+          if (probeOp I r0 r1 v0 v1 (fun _ => none) (fun _ => none) none nv0 op .mulxFast).isSome
+          then vh.insert ip .mulxFast
+          else vh
+        | _ => vh
+      else vh
+    fillUmulwMulxFast I r0 r1 v0 v1 k vh1
+  | .load _ _ _ _ _ k, vh | .store _ _ _ _ _ k, vh | .skip _ _ k, vh
+  | .call _ _ _ _ _ _ _ k, vh => fillUmulwMulxFast I r0 r1 v0 v1 k vh
+  | .jnz _ _ _ _ t e, vh =>
+    fillUmulwMulxFast I r0 r1 v0 v1 t (fillUmulwMulxFast I r0 r1 v0 v1 e vh)
+  | .group _ bs k, vh =>
+    fillUmulwMulxFastB I r0 r1 v0 v1 bs (fillUmulwMulxFast I r0 r1 v0 v1 k vh)
+  | _, vh => vh
+
+def fillUmulwMulxFastB (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) :
+    TreeBlocks → Trie VariantHint → Trie VariantHint
+  | .nil, vh => vh
+  | .cons _ _ b bs, vh =>
+    fillUmulwMulxFastB I r0 r1 v0 v1 bs (fillUmulwMulxFast I r0 r1 v0 v1 b vh)
+end
+
 /-- Flag-web coloring to a fixpoint: a candidate left uncolored (e.g. an `.addc`/`.subb` carry-out
 whose `adcx`/`adox` variant another web targeted) is demoted to a non-candidate and the round
 is rerun, so no colored web relies on an unchosen variant. -/
@@ -1600,6 +1664,7 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
   let nip := maxIpTree t 0
   let emptyNext := nextCmpEmptyArr t nip
   let doPlainNf := isaHasPlainBinNoFlags I r0 r1
+  let doMulxFast := isaHasMulxFast I r0 r1
   let isBoolArr : Array Bool := Id.run do
     let mut a := Array.replicate nv false
     for x in [0:nv] do
@@ -1613,7 +1678,8 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
       (Array.replicate nip false)
     let df1 := protectReuseFlagsArr emptyNext [] .empty t df0
     let vh0 := if doPlainNf then fillDeadNoFlags df1 t .empty else .empty
-    { variant := vh0, deadFlags := arrayToDeadTrie df1 }
+    let vh1 := if doMulxFast then fillUmulwMulxFast I r0 r1 v0 v1 t vh0 else vh0
+    { variant := vh1, deadFlags := arrayToDeadTrie df1 }
   else
     let initS : ScanArrInfo := {
       nv, nip,
@@ -1675,7 +1741,8 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
           fh := fh.insert x cc
       fh
     let vhTrie0 := st.variant.fold (fun m ip vh => m.insert ip vh) .empty
-    let vhTrie := if doPlainNf then fillDeadNoFlags df0 t vhTrie0 else vhTrie0
+    let vhTrie1 := if doPlainNf then fillDeadNoFlags df0 t vhTrie0 else vhTrie0
+    let vhTrie := if doMulxFast then fillUmulwMulxFast I r0 r1 v0 v1 t vhTrie1 else vhTrie1
     let clrTrie := st.clearAt.fold (fun m ip => m.insert ip true) .empty
     let distTrie := st.distinctOps.fold (fun m ip v => m.insert ip v) .empty
     { flagHome := fhTrie, variant := vhTrie, clearAt := clrTrie,

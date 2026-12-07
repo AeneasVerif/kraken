@@ -29,7 +29,7 @@ namespace WPTests
 
 private def prog : Program := [.blTo "f", .bTo "e", .label "f", .ret, .label "e"]
 
-@[instance_reducible] private def layout : Layout :=
+@[instance_reducible] private def layout : Kraken.LayoutSpec Instr ConstExpr :=
   { start := 0x1000, instrSize := fun _ => 4, instrSize_pos := fun _ => by decide }
 
 private abbrev host : Host := .ofLayout prog layout (by decide)
@@ -59,7 +59,7 @@ namespace WPTests.Indirect
 private def prog : Program :=
   [.blr (.reg .X30), .br (.reg .X8), .label "f", .ret, .label "e"]
 
-@[instance_reducible] private def layout : Layout :=
+@[instance_reducible] private def layout : Kraken.LayoutSpec Instr ConstExpr :=
   { start := 0x2000, instrSize := fun _ => 4, instrSize_pos := fun _ => by decide }
 
 private abbrev host : Host := .ofLayout prog layout (by decide)
@@ -92,7 +92,7 @@ private def prog : Program :=
   [.tbzTo (w := .W64) (.reg .X0) 3 "zero", .tbnzTo (w := .W32) (.reg .X1) 5 "nz",
    .label "zero", .label "nz"]
 
-@[instance_reducible] private def layout : Layout :=
+@[instance_reducible] private def layout : Kraken.LayoutSpec Instr ConstExpr :=
   { start := 0x3000, instrSize := fun _ => 4, instrSize_pos := fun _ => by decide }
 
 private abbrev host : Host := .ofLayout prog layout (by decide)
@@ -128,7 +128,7 @@ namespace WPTests.SymAddr
 private def prog : Program :=
   [.adrp .X8 "f", .addLo12 .X8 .X8 "f", .br (.reg .X8), .label "f", .ret]
 
-@[instance_reducible] private def layout : Layout :=
+@[instance_reducible] private def layout : Kraken.LayoutSpec Instr ConstExpr :=
   { start := 0x1001234, instrSize := fun _ => 4, instrSize_pos := fun _ => by decide }
 
 private abbrev host : Host := .ofLayout prog layout (by decide)

@@ -1,0 +1,426 @@
+{
+  "kind": "dual_arch_twins",
+  "forbid_hints_live": true,
+  "items": [
+    {
+      "kind": "flat_slice_seg",
+      "module": "LeanQbe.T.Examples.Cec.Build.{dir_name}.Core",
+      "namespace": "LeanQbe.T.Examples.Cec.Build.{dir_name}.Core",
+      "title": "CEC v2 Core Certificate (`Cec.Build.{dir_name}.Core`)",
+      "doc_lines": [
+        "Certifies all `39` C0 functions of `Cec.Src.Module.cecCoreModule` against",
+        "`Oracle.{dir_name}.Core.ext` (`6` Bitblast Core + `6` Kissat/Kitten externs from",
+        "`KLinked.kbCoreCert.bounds`) on {isa_title} (`maxBound = 4096`)."
+      ],
+      "public_imports": [
+        "LeanQbe.T.MainCertSegApi",
+        "{lemmas_mod}",
+        "LeanQbe.T.Examples.Cec.Build.Flat",
+        "LeanQbe.T.Examples.Cec.Src.Module",
+        "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Core"
+      ],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab", "LeanQbe.T.FlatLemmas"],
+      "meta_imports": [
+        "Lean",
+        "{isa_mod}",
+        "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Core"
+      ],
+      "opens": ["LeanQbe.T", "{ns_prefix}", "LeanQbe.T.Examples.Cec.Build", "LeanQbe.T.Examples.Cec.Src.Module"],
+      "scoped_opens": ["LeanQbe.T"],
+      "fns_expr": "LeanQbe.T.Examples.Cec.Build.cecFlatMod.fns",
+      "hints_expr": "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Core.hints",
+      "ext_expr": "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Core.ext",
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "max_bound": 4096,
+      "prune_ext": true,
+      "linked_cert": {
+        "fns_thm": "cecCore_fns_eq",
+        "link_thm": "cecCore_link",
+        "def_name": "cecCoreLC",
+        "mod": "cecCoreModule",
+        "fns_eq_thm": "cecFlatMod_fns_eq.symm",
+        "ext_short": "Oracle.{dir_name}.Core.ext",
+        "doc": "`LinkedCert` for `cecCoreModule` (`39` fns, `12` externs, `maxBound = 4096`)."
+      }
+    },
+    {
+      "kind": "flat_slice_seg",
+      "module": "LeanQbe.T.Examples.Cec.Build.{dir_name}.Art",
+      "namespace": "LeanQbe.T.Examples.Cec.Build.{dir_name}.Art",
+      "title": "CEC v2 Hybrid Art Bridge Certificate (`Cec.Build.{dir_name}.Art`)",
+      "doc_lines": [
+        "Certifies all `14` C0 functions of `Cec.Build.cecArtModule` (`cec_art_fns`) against",
+        "`Oracle.{dir_name}.Art.ext` (`8` CEC Core externs + `arisca_full_solve_and_check_aig`) on",
+        "{isa_title} (`maxBound = 34816`)."
+      ],
+      "public_imports": [
+        "LeanQbe.T.MainCertSegApi",
+        "{lemmas_mod}",
+        "LeanQbe.T.Examples.Cec.Build.FlatArt",
+        "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Art"
+      ],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab", "LeanQbe.T.FlatLemmas"],
+      "meta_imports": [
+        "Lean",
+        "{isa_mod}",
+        "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Art"
+      ],
+      "opens": ["LeanQbe.T", "{ns_prefix}", "LeanQbe.T.Examples.Cec.Build"],
+      "scoped_opens": ["LeanQbe.T"],
+      "fns_expr": "LeanQbe.T.Examples.Cec.Build.cecArtFlatMod.fns",
+      "hints_expr": "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Art.hints",
+      "ext_expr": "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Art.ext",
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "max_bound": 34816,
+      "prune_ext": true,
+      "linked_cert": {
+        "fns_thm": "cecArt_fns_eq",
+        "link_thm": "cecArt_link",
+        "def_name": "cecArtLC",
+        "mod": "cecArtModule",
+        "fns_eq_thm": "cecArtFlatMod_fns_eq.symm",
+        "ext_short": "Oracle.{dir_name}.Art.ext",
+        "doc": "`LinkedCert` for `cecArtModule` (`14` fns, `9` externs, `maxBound = 34816`)."
+      }
+    },
+    {
+      "kind": "flat_slice_seg",
+      "module": "LeanQbe.T.Examples.Cec.Build.{dir_name}.FrontDoor",
+      "namespace": "LeanQbe.T.Examples.Cec.Build.{dir_name}.FrontDoor",
+      "title": "CEC Front-Door Segment Certificate (`Cec.Build.{dir_name}.FrontDoor`)",
+      "doc_lines": [
+        "Certifies all `20` C0 functions of `cecFrontDoorPairModule` against",
+        "`Oracle.{dir_name}.FrontDoor.ext` (sole extern `cec_check_bytes`) on {isa_title}",
+        "(`maxBound = 4096`, `0` `Spill`/`Live` imports)."
+      ],
+      "public_imports": [
+        "LeanQbe.T.MainCertSegApi",
+        "{lemmas_mod}",
+        "LeanQbe.T.Examples.Cec.Build.FrontDoorFlat",
+        "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.FrontDoor"
+      ],
+      "private_imports": ["LeanQbe.T.MainCertFlat", "LeanQbe.T.MainCertSegElab", "LeanQbe.T.FlatLemmas"],
+      "meta_imports": [
+        "Lean",
+        "{isa_mod}",
+        "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.FrontDoor"
+      ],
+      "opens": [
+        "LeanQbe.T",
+        "{ns_prefix}",
+        "LeanQbe.T.Examples.Cec.Build",
+        "LeanQbe.T.Examples.Cec.FrontDoor.Src.Module"
+      ],
+      "scoped_opens": ["LeanQbe.T"],
+      "fns_expr": "LeanQbe.T.Examples.Cec.Build.cecFdFlatMod.fns",
+      "hints_expr": "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.FrontDoor.hints",
+      "ext_expr": "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.FrontDoor.ext",
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "max_bound": 4096,
+      "prune_ext": true,
+      "linked_cert": {
+        "fns_thm": "cecFd_fns_eq",
+        "link_thm": "cecFd_link",
+        "def_name": "cecFdLC",
+        "mod": "cecFrontDoorPairModule",
+        "fns_eq_thm": "cecFdFlatMod_fns_eq.symm",
+        "ext_short": "Oracle.{dir_name}.FrontDoor.ext",
+        "doc": "`LinkedCert` for `cecFrontDoorPairModule` (`20` fns, `1` extern, `maxBound = 4096`)."
+      }
+    },
+    {
+      "kind": "emit_data",
+      "module": "LeanQbe.T.Examples.Cec.Build.{dir_name}.EmitData",
+      "namespace": "LeanQbe.T.Examples.Cec.Build.{dir_name}.EmitData",
+      "title": "Computable Emission Data for CEC + Bitblast + Kissat on {isa_title}",
+      "doc_lines": [
+        "Pure computable function list `fns` (`556` fns = `454` Kissat + `63` Bitblast Core +",
+        "`39` CEC Core) and matching oracle hint list `hints` with zero arch cert imports, linked",
+        "directly to `Cec.Build.{dir_name}.Linked.cecCert` via `cec_emit_eq`."
+      ],
+      "public_imports": [
+        "LeanQbe.T.Main",
+        "{isa_mod}",
+        "LeanQbe.T.Examples.Kissat.Src.Full",
+        "LeanQbe.T.Examples.Kissat.Build.Inl.Full",
+        "LeanQbe.T.Examples.Bitblast.Src.Split",
+        "LeanQbe.T.Examples.Cec.Src.Module",
+        "LeanQbe.T.Examples.Bitblast.Build.{dir_name}.KEmitData",
+        "LeanQbe.T.Examples.Bitblast.Build.Oracle.{dir_name}.Core",
+        "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Core"
+      ],
+      "opens": ["LeanQbe.T", "{ns_prefix}"],
+      "decls": [
+        {
+          "name": "fns",
+          "type": "List Fn",
+          "doc": "Combined `556`-function list matching `Linked.cecCert` order.",
+          "body": [
+            "(LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan",
+            "  LeanQbe.T.Examples.Kissat.Build.Inl.Full.fullPlan).fns ++",
+            "LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreFns ++",
+            "LeanQbe.T.Examples.Cec.Src.Module.cecCoreFns"
+          ]
+        },
+        {
+          "name": "hints",
+          "type": "List {isa_sym}.Hints",
+          "doc": "Combined hint list matching `Linked.cecCert.chunks`.",
+          "body": [
+            "LeanQbe.T.Examples.Bitblast.Build.{dir_name}.KEmitData.kissatHints ++",
+            "LeanQbe.T.Examples.Bitblast.Build.Oracle.{dir_name}.Core.hints ++",
+            "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Core.hints"
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "emit_data",
+      "module": "LeanQbe.T.Examples.Cec.Build.{dir_name}.FrontDoorEmitData",
+      "namespace": "LeanQbe.T.Examples.Cec.Build.{dir_name}.FrontDoorEmitData",
+      "title": "Computable Emission Data for Front-Door + CEC + Bitblast + Kissat on {isa_title}",
+      "doc_lines": [
+        "Pure computable function list `fns` (`576` fns = `454` Kissat + `63` Bitblast Core +",
+        "`39` CEC Core + `20` Front-Door) and matching oracle hint list `hints` with zero arch cert",
+        "imports, linked directly to `Cec.Build.{dir_name}.FrontDoorLinked.cecFdCert` via",
+        "`cecFd_emit_eq`."
+      ],
+      "public_imports": [
+        "LeanQbe.T.Main",
+        "{isa_mod}",
+        "LeanQbe.T.Examples.Cec.FrontDoor.Src.Module",
+        "LeanQbe.T.Examples.Cec.Build.{dir_name}.EmitData",
+        "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.FrontDoor"
+      ],
+      "opens": ["LeanQbe.T", "{ns_prefix}", "LeanQbe.T.Examples.Cec.FrontDoor.Src.Module"],
+      "decls": [
+        {
+          "name": "fns",
+          "type": "List Fn",
+          "doc": "Combined `576`-function list matching `FrontDoorLinked.cecFdCert` order.",
+          "body": ["EmitData.fns ++ cecFrontDoorPairFns"]
+        },
+        {
+          "name": "hints",
+          "type": "List {isa_sym}.Hints",
+          "doc": "Combined hint list matching `FrontDoorLinked.cecFdCert.chunks`.",
+          "body": [
+            "EmitData.hints ++ LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.FrontDoor.hints"
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "emit_data",
+      "module": "LeanQbe.T.Examples.Cec.Build.{dir_name}.HybEmitData",
+      "namespace": "LeanQbe.T.Examples.Cec.Build.{dir_name}.HybEmitData",
+      "title": "Computable Emission Data for Hybrid CEC + Bitblast/ARiSCA + Kissat on {isa_title}",
+      "doc_lines": [
+        "Pure computable function list `fns` and deduplicated-Kissat hint list `hints` with zero",
+        "arch cert imports, linked directly to `Cec.Build.{dir_name}.HybLinked.cecHybCert` via",
+        "`cecHyb_emit_eq`."
+      ],
+      "public_imports": [
+        "LeanQbe.T.Main",
+        "{isa_mod}",
+        "LeanQbe.T.Examples.Kissat.Src.Full",
+        "LeanQbe.T.Examples.Kissat.Build.Inl.Full",
+        "LeanQbe.T.Examples.Bitblast.Src.ArtSolver",
+        "LeanQbe.T.Examples.Bitblast.Build.{dir_name}.AEmitData",
+        "LeanQbe.T.Examples.Bitblast.Build.{dir_name}.KEmitData",
+        "LeanQbe.T.Examples.Cec.Src.Module",
+        "LeanQbe.T.Examples.Cec.Src.ArtBridge",
+        "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Core",
+        "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Art"
+      ],
+      "opens": ["LeanQbe.T", "{ns_prefix}"],
+      "decls": [
+        {
+          "name": "fns",
+          "type": "List Fn",
+          "doc": "Combined hybrid host function list matching `HybLinked.cecHybCert` order.",
+          "body": [
+            "(LeanQbe.T.Examples.Bitblast.Build.{dir_name}.AEmitData.fns ++",
+            "  ((LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan",
+            "    LeanQbe.T.Examples.Kissat.Build.Inl.Full.fullPlan).fns.filter",
+            "      (fun fn => fn.name != \"u64_mul128\"))) ++",
+            "(LeanQbe.T.Examples.Cec.Src.Module.cecCoreFns ++",
+            "  LeanQbe.T.Examples.Cec.Src.ArtBridge.cec_art_fns)"
+          ]
+        },
+        {
+          "name": "hints",
+          "type": "List {isa_sym}.Hints",
+          "doc": "Combined hybrid hint list matching `HybLinked.cecHybCert.chunks`.",
+          "body": [
+            "((LeanQbe.T.Examples.Bitblast.Build.{dir_name}.AEmitData.hints ++",
+            "  (LeanQbe.T.Examples.Bitblast.Build.{dir_name}.KEmitData.kissatHints.take 10 ++",
+            "    LeanQbe.T.Examples.Bitblast.Build.{dir_name}.KEmitData.kissatHints.drop 11)) ++",
+            "  LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Core.hints) ++",
+            "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Art.hints"
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "linked_cert_disj",
+      "module": "LeanQbe.T.Examples.Cec.Build.{dir_name}.Linked",
+      "namespace": "LeanQbe.T.Examples.Cec.Build.{dir_name}.Linked",
+      "title": "Kernel-Checked Linked Binary Certificate for Standalone {dir_name} CEC",
+      "public_imports": [
+        "{isa_mod}",
+        "{lemmas_mod}",
+        "LeanQbe.T.MainCertSegApi",
+        "LeanQbe.T.Examples.Bitblast.Build.{dir_name}.KLinked",
+        "LeanQbe.T.Examples.Cec.KissatLinkMod",
+        "LeanQbe.T.Examples.Cec.Build.{dir_name}.Core",
+        "LeanQbe.T.Examples.Cec.Build.{dir_name}.EmitData"
+      ],
+      "private_imports": [
+        "LeanQbe.T.FlatLemmas",
+        "LeanQbe.T.Examples.Bitblast.Build.LinkedElab",
+        "LeanQbe.T.Examples.Bitblast.Build.{dir_name}.KHints.S15"
+      ],
+      "opens": [
+        "LeanQbe.T",
+        "{ns_prefix}",
+        "LeanQbe.T.Examples",
+        "LeanQbe.T.Examples.Bitblast.Build",
+        "LeanQbe.T.Examples.Cec.KissatLink",
+        "LeanQbe.T.Examples.Cec.Src.Module"
+      ],
+      "ext": "([] : List (SigEntry × Nat))",
+      "max_bound": 4096,
+      "mod": "cecMod",
+      "mod_expr": "cecPlanLinkedMod",
+      "prev_mod": "Bitblast.Build.{dir_name}.KLinked.kbCoreMod",
+      "seg_mod": "cecCoreModule",
+      "prev_cert": "Bitblast.Build.{dir_name}.KLinked.kbCoreCert",
+      "seg_cert": "Core.cecCoreLC",
+      "cert": "cecCert",
+      "h_fns": "h_cec_fns",
+      "h_link": "h_cec_link",
+      "pfx": "cec",
+      "emit_fns": "EmitData.fns",
+      "emit_hints": "EmitData.hints",
+      "entry_sym": "cec_check_bytes",
+      "disj_helper_mod": "Bitblast.Build.{dir_name}.KLinked",
+      "disj_pred_name": "isCecName",
+      "disj_pred_body": [
+        "  match s.toByteArray.data.toList with",
+        "  | b0 :: b1 :: b2 :: b3 :: _ =>",
+        "    b0.toBitVec.toNat == 99 && b1.toBitVec.toNat == 101 &&",
+        "    b2.toBitVec.toNat == 99 && b3.toBitVec.toNat == 95",
+        "  | _ => false"
+      ],
+      "prev_code_lt_thm": "Bitblast.Build.{dir_name}.KLinked.kbCore_code_lt",
+      "seg_code_lt_thm": "cecCoreLC_code_lt",
+      "arch_overrides": {
+        "amd64": {"exact_bound": 2120},
+        "arm64": {"exact_bound": 1904, "bound_le_2048": "cec_bound_le_2048"}
+      },
+      "hints_by_lines": [
+        "dsimp only [EmitData.hints, cecCert, LinkedCert.append,",
+        "  Bitblast.Build.{dir_name}.KLinked.kbCoreCert, Bitblast.Build.{dir_name}.Core.coreLC,",
+        "  LinkedCert.ofSegs]",
+        "rw [CertHelpers.chunksHints_append, CertHelpers.chunksHints_append,",
+        "  ← Bitblast.Build.{dir_name}.KLinked.h_kissat_hints,",
+        "  ← Bitblast.Build.{dir_name}.KHints.S15.core_hints_eq]",
+        "kb_hints_unfold LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Core"
+      ]
+    },
+    {
+      "kind": "linked_cert_macro",
+      "module": "LeanQbe.T.Examples.Cec.Build.{dir_name}.FrontDoorLinked",
+      "namespace": "LeanQbe.T.Examples.Cec.Build.{dir_name}.FrontDoorLinked",
+      "title": "Kernel-Checked Linked Binary Certificate for Standalone {dir_name} CEC FrontDoor",
+      "public_imports": [
+        "{isa_mod}",
+        "{lemmas_mod}",
+        "LeanQbe.T.MainCertSegApi",
+        "LeanQbe.T.Examples.Cec.FrontDoor.Link",
+        "LeanQbe.T.Examples.Cec.FrontDoor.Src.Module",
+        "LeanQbe.T.Examples.Cec.Build.{dir_name}.Linked",
+        "LeanQbe.T.Examples.Cec.Build.{dir_name}.FrontDoor",
+        "LeanQbe.T.Examples.Cec.Build.{dir_name}.FrontDoorEmitData"
+      ],
+      "private_imports": ["LeanQbe.T.Examples.Bitblast.Build.LinkedElab"],
+      "opens": [
+        "LeanQbe.T",
+        "{ns_prefix}",
+        "LeanQbe.T.Examples",
+        "LeanQbe.T.Examples.Bitblast.Build",
+        "LeanQbe.T.Examples.Cec.FrontDoor.Link",
+        "LeanQbe.T.Examples.Cec.FrontDoor.Src.Module"
+      ],
+      "macro_name": "def_append_linked_cert",
+      "args": [
+        "(ext := ([] : List (SigEntry × Nat)))",
+        "(maxBound := 4096)",
+        "(mod := cecFdMod)",
+        "(modExpr := cecFrontDoorLinkedMod)",
+        "(prevMod := Linked.cecMod)",
+        "(segMod := cecFrontDoorPairModule)",
+        "(prevCert := Linked.cecCert)",
+        "(segCert := FrontDoor.cecFdLC)",
+        "(cert := cecFdCert)",
+        "(hFns := h_cecFd_fns)",
+        "(hLink := h_cecFd_link)",
+        "(pfx := cecFd)",
+        "(emitFns := FrontDoorEmitData.fns)",
+        "(emitHints := FrontDoorEmitData.hints)",
+        "(entrySym := \"cec_check_aiger_pair\")"
+      ],
+      "arch_overrides": {
+        "amd64": {"exact_bound": 2168},
+        "arm64": {"exact_bound": 1952, "bound_le_2048": "cecFd_bound_le_2048"}
+      },
+      "hints_by_lines": [
+        "dsimp only [FrontDoorEmitData.hints, cecFdCert, LinkedCert.append, FrontDoor.cecFdLC,",
+        "  LinkedCert.ofSegs]",
+        "rw [CertHelpers.chunksHints_append, ← Linked.cec_hints_eq]",
+        "kb_hints_unfold LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.FrontDoor"
+      ]
+    },
+    {
+      "kind": "linked_cert_macro",
+      "module": "LeanQbe.T.Examples.Cec.Build.{dir_name}.HybLinked",
+      "namespace": "LeanQbe.T.Examples.Cec.Build.{dir_name}.HybLinked",
+      "title": "Kernel-Checked Linked Binary Certificate for {dir_name} Hybrid CEC",
+      "public_imports": [
+        "{isa_mod}",
+        "{lemmas_mod}",
+        "LeanQbe.T.MainCertSegApi",
+        "LeanQbe.T.Examples.Bitblast.Build.{dir_name}.ALinked",
+        "LeanQbe.T.Examples.Bitblast.Build.{dir_name}.KLinked",
+        "LeanQbe.T.Examples.Cec.HybLink",
+        "LeanQbe.T.Examples.Cec.Build.HybHelpers",
+        "LeanQbe.T.Examples.Cec.Build.{dir_name}.Core",
+        "LeanQbe.T.Examples.Cec.Build.{dir_name}.Art",
+        "LeanQbe.T.Examples.Cec.Build.{dir_name}.HybEmitData"
+      ],
+      "private_imports": ["LeanQbe.T.Examples.Bitblast.Build.LinkedElab"],
+      "opens": ["LeanQbe.T", "{ns_prefix}", "LeanQbe.T.Examples"],
+      "macro_name": "def_hyb_linked_cert",
+      "args": [
+        "(baCert := Bitblast.Build.{dir_name}.ALinked.baCert)",
+        "(baMod := Bitblast.Build.{dir_name}.ALinked.baMod)",
+        "(baExt := Bitblast.Build.{dir_name}.ALinked.baExt)",
+        "(baHintsEq := Bitblast.Build.{dir_name}.ALinked.ba_hints_eq)",
+        "(fullCert := Kissat.Build.{dir_name}.Full.fullCert)",
+        "(fullInlMod := Kissat.Build.{dir_name}.Full.inlMod)",
+        "(kissatHintsEq := Bitblast.Build.{dir_name}.KLinked.h_kissat_hints)",
+        "(coreLC := Core.cecCoreLC)",
+        "(coreOracle := LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Core)",
+        "(artLC := Art.cecArtLC)",
+        "(artOracle := LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Art)",
+        "(emitFns := HybEmitData.fns)",
+        "(emitHints := HybEmitData.hints)",
+        "(exactBound := 31120)"
+      ]
+    }
+  ]
+}

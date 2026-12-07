@@ -188,7 +188,6 @@ PURITY_SPEC_DEPS_RE = re.compile(
 PURITY_SPEC_FORBIDDEN_EXACT: frozenset[str] = frozenset(
     {
         "LeanQbe.T.Logic.C0Step",
-        "LeanQbe.T.Logic.C0HeadStep",
         "LeanQbe.T.Logic.ControlComb",
         "LeanQbe.T.Logic.SlabChain",
         "Kraken.SeparationTactics",
@@ -234,7 +233,7 @@ M1_EXTRA_CERT_ELAB_FILES: tuple[str, ...] = (
 )
 M2_SCOPE_RE = re.compile(
     r"^(?:LeanQbe/(?:.*/)?Build/(?:Inl|Amd64|Arm64)/[^/]+\.lean"
-    r"|LeanQbe/T/(?:Amd64|Arm64)/[^/]*Cert[^/]*\.lean)$"
+    r"|LeanQbe/T/(?:Amd64|Arm64)/(?:[^/]*Cert[^/]*|LratBytes(?:S[0-3])?)\.lean)$"
 )
 M3_ALLOWLIST_EXACT_STEMS: frozenset[str] = frozenset(
     {
@@ -288,7 +287,6 @@ M4_PROOF_EXACT_MODS: frozenset[str] = frozenset(
 )
 M4_PROOF_PREFIXES: tuple[str, ...] = (
     "LeanQbe.T.Logic.C0Step",
-    "LeanQbe.T.Logic.C0HeadStep",
     "LeanQbe.T.Logic.ProofKit",
 )
 # Read-only external `import all Kraken.*` exceptions that still fail compilation

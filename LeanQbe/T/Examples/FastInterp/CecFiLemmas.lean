@@ -12,8 +12,9 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Native.CecFrontDoorProc
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Frontend.C0.ProjectElab
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # CEC v2 & Front-Door FastInterp Base-0 Wrapper Proofs (`FastInterp.CecFiLemmas`)
@@ -36,11 +37,10 @@ namespace LeanQbe.T.Examples.FastInterp
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Bitblast.Src.Split
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Src.Module

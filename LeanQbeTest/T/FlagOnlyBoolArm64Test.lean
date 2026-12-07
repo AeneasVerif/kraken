@@ -10,7 +10,8 @@ import LeanQbe.T.MainHints
 import LeanQbe.T.Spill
 import LeanQbe.T.Examples.Kissat.Src.PropSearch
 import LeanQbeTest.T.RegaTestKit
-meta import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Examples.Kissat.Src.PropSearch
@@ -35,7 +36,7 @@ namespace LeanQbeTest.T.FlagOnlyBoolArm64Test
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbeTest.T.RegaTestKit
 
-meta def countCsetArm64 (ds : List armTarget.Directive) : Nat :=
+meta def countCsetArm64 (ds : List armIsa.Directive) : Nat :=
   ds.foldl (fun acc d => match d with
     | .instr ins => match ins.operation with
       | .CSINC _ (.low .XZR _) (.low .XZR _) _ => acc + 1
@@ -82,12 +83,12 @@ meta def cmpImmVarFn : Fn :=
 meta def testForceFlagOnlyEliminatesCset (f : Fn) : Bool :=
   let mf := f.mid armLegalTarget
   let ip := firstCmpIpOf f
-  let h0 := Spill.hints armTarget.toIsa mf
+  let h0 := Spill.hints armIsa mf
   let hGpr := { h0 with dest := h0.dest.insert (mf.as.length) (.gpr (.reg .X0)),
                         flagOnlyBool := .empty }
   let hFlag := { hGpr with flagOnlyBool := Trie.empty.insert ip true }
-  match Rega.lowerFn armTarget.toIsa hGpr mf.ext mf,
-        Rega.lowerFn armTarget.toIsa hFlag mf.ext mf with
+  match Rega.lowerFn armIsa hGpr mf.ext mf,
+        Rega.lowerFn armIsa hFlag mf.ext mf with
   | .ok c0, .ok c1 => countCsetArm64 c0 == 1 && countCsetArm64 c1 == 0
   | _, _ => false
 
@@ -98,10 +99,10 @@ meta def testForceFlagOnlyEliminatesCset (f : Fn) : Bool :=
   [cmpImmImmFn, cmpImmVarFn].all fun f =>
     let mf := f.mid armLegalTarget
     let ip := firstCmpIpOf f
-    let h0 := Spill.hints armTarget.toIsa mf
+    let h0 := Spill.hints armIsa mf
     let hFlag := { h0 with flagOnlyBool := Trie.empty.insert ip true }
-    (Rega.lowerFn armTarget.toIsa hFlag mf.ext mf).isOk &&
-    (compileModule armTarget.toIsa armLegalTarget armTarget.frame.raBytes [] [] 0 [f]
+    (Rega.lowerFn armIsa hFlag mf.ext mf).isOk &&
+    (compileModule armIsa armLegalTarget armFrame.raBytes [] [] 0 [f]
       [hFlag]).isOk
 
 #guard
@@ -110,12 +111,12 @@ meta def testForceFlagOnlyEliminatesCset (f : Fn) : Bool :=
   | none => false
   | some f =>
     let mf := f.mid armLegalTarget
-    let h := Fn.computeHints armTarget.toIsa armLegalTarget f
-    match Rega.lowerFn armTarget.toIsa h mf.ext mf with
+    let h := Fn.computeHints armIsa armLegalTarget f
+    match Rega.lowerFn armIsa h mf.ext mf with
     | .ok c => countCsetArm64 c ≤ 1
     | .error _ => false
 
-#print axioms LeanQbe.T.Rega.lowerOp_ok
-#print axioms LeanQbe.T.Arm64.armTarget
+#assert_std3 LeanQbe.T.Rega.lowerOp_ok
+#assert_std3 LeanQbe.T.Arm64.armTarget
 
 end LeanQbeTest.T.FlagOnlyBoolArm64Test

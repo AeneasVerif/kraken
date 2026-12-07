@@ -1,15 +1,20 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
 module
 
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.MainCertInlineProof
-public import LeanQbe.T.MainCertProof
-public import LeanQbe.T.MainInline
 public meta import Lean
 public meta import LeanQbe.T.MainCertInlineMeta
 
 /-!
 # Certified Inlined Compilation Bridge & `inline_mod!` Materializer (`MainCertInline`)
 
-Re-exports `LeanQbe.T.MainCertInlineProof` alongside the `inline_mod!` MetaM materializer.
+Re-exports `LeanQbe.T.MainCertSegApi` and `LeanQbe.T.MainCertInlineProof` alongside the
+`inline_mod!` MetaM materializer (constructing `fns_eq` directly in `CoreM` without re-inferring
+`optInlinePolicy`).
 -/
 
 set_option autoImplicit false
@@ -56,16 +61,18 @@ scoped elab_rules : command
       let flatFnsNm := inlNm ++ `flatFns
       addCertDef flatFnsNm listFlatTy (mkListLit .zero flatTy flatConsts) compile
       addCertDef inlNm modTy (matModExpr fnConsts matData) compile
-      let modFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) (Lean.mkConst inlNm)
+      let inlC := Lean.mkConst inlNm
+      let modFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) inlC
       let mapFlatE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])
         flatTy fnTy (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) (Lean.mkConst flatFnsNm)
       addKernelEqThm (inlNm ++ `fns_flat_eq) listFnTy modFnsE mapFlatE .one
-      addKernelEqThm (inlNm ++ `eq) modTy (Lean.mkConst inlNm) optInlE .one
-    let (fnsEqTy, fnsEqProof) ← liftTermElabM do
-      let proof ← mkAppM ``congrArg
-        #[Lean.mkConst ``LeanQbe.T.Module.fns, Lean.mkConst (inlNm ++ `eq)]
-      return (← instantiateMVars (← inferType proof), ← instantiateMVars proof)
-    liftCoreM <| addCertThm (inlNm ++ `fns_eq) fnsEqTy fnsEqProof
+      addKernelEqThm (inlNm ++ `eq) modTy inlC optInlE .one
+      let fnsEqTy := mkApp3 (Lean.mkConst ``Eq [2]) listFnTy
+        modFnsE (mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) optInlE)
+      let fnsEqProof := mkAppN (Lean.mkConst ``congrArg [2, 2])
+        #[modTy, listFnTy, inlC, optInlE,
+          Lean.mkConst ``LeanQbe.T.Module.fns, Lean.mkConst (inlNm ++ `eq)]
+      addCertThm (inlNm ++ `fns_eq) fnsEqTy fnsEqProof
 
 end
 

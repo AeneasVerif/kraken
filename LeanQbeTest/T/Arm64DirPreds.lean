@@ -1,16 +1,15 @@
 module
 
-public import LeanQbe.T.Arm64.TargLemmas
-public import LeanQbe.T.Arm64.IselLemmas4
+public import LeanQbe.T.Arm64.TargLegal
 public import Kraken.AArch64.Print
 public import LeanQbeTest.T.RegaTestKit
 
 /-!
 # AArch64 Directive Inspection Predicates (`Arm64DirPreds`)
 
-Directive-matching predicates for testing instruction selection, branch fusion,
-and constant materialization on `armTarget`. This module imports ONLY AArch64 / AAPCS64
-constructs and never imports `Kraken.X64`.
+Pure-`Isa` directive-matching predicates for testing instruction selection, branch fusion,
+and constant materialization on `armIsa` (`0` `*Lemmas*` or `FrameCalc` imports, and zero
+`Kraken.X64` / `Amd64` imports).
 -/
 
 set_option autoImplicit false
@@ -24,19 +23,33 @@ open LeanQbeTest.T.RegaTestKit
 
 export LeanQbeTest.T.RegaTestKit (countDirs)
 
-def armHintsOf (fs : List Fn) : List armTarget.toIsa.Hints :=
-  hintsOf armTarget armLegalTarget fs
+def armHintsOf (fs : List Fn) : List armIsa.Hints :=
+  hintsOfIsa armIsa armLegalTarget fs
 
-def armChk (fs : List Fn) (exs : List (SigEntry × Nat) := []) (maxBound : Nat := 2048) : Bool :=
-  chk armTarget armLayout armLegalTarget fs exs maxBound
+def armChk (fs : List Fn) (exs : List (SigEntry × Nat) := []) (maxBound : Nat := 2048)
+    (exits : List Sym := []) : Bool :=
+  chkIsa armIsa armLegalProgSmall armLegalTarget fs exs maxBound exits
 
-def armCode (fs : List Fn) (exs : List (SigEntry × Nat) := []) : List Directive :=
-  codeOf armTarget armLegalTarget fs exs
+def armChkWithHints (fs : List Fn) (hs : List armIsa.Hints)
+    (exs : List (SigEntry × Nat) := []) (maxBound : Nat := 2048)
+    (exits : List Sym := []) : Bool :=
+  chkIsaWithHints armIsa armLegalProgSmall armLegalTarget fs hs exs maxBound exits
+
+def armCode (fs : List Fn) (exs : List (SigEntry × Nat) := [])
+    (exits : List Sym := []) : List Directive :=
+  codeOfIsa armIsa armLegalTarget fs exs exits
+
+def armCodeWithHints (fs : List Fn) (hs : List armIsa.Hints)
+    (exs : List (SigEntry × Nat) := []) (exits : List Sym := []) : List Directive :=
+  codeOfIsaWithHints armIsa armLegalTarget fs hs exs exits
 
 def armCodeWith (isa : Isa) (fs : List Fn) (exs : List (SigEntry × Nat) := []) :
     List isa.Directive :=
-  extractCode (compileModule isa armLegalTarget armTarget.frame.raBytes exs [] 0 fs
+  extractCode (compileModule isa armLegalTarget armFrame.raBytes exs [] 0 fs
     (fs.map (Fn.computeHints isa armLegalTarget)))
+
+def armFlatParityCheck (f : Fn) : Bool :=
+  flatParityCheckIsa armIsa armLegalTarget f
 
 def isLabelDir : Directive → Bool
   | .label _ => true
@@ -58,7 +71,7 @@ def isLdrswDir : Directive → Bool
   | _ => false
 
 /-- `cset` is `CSINC xd, xzr, xzr, ¬c`. -/
-def isCsetDir (d : armTarget.toIsa.Directive) : Bool :=
+def isCsetDir (d : Directive) : Bool :=
   (Kraken.AArch64.Print.directive d).startsWith "csinc"
 
 def isCbzDir : Directive → Bool
@@ -187,26 +200,26 @@ def isExt32Dir : Directive → Bool
   | .instr { operation := .SBFM _ _ 0 15, .. } => true
   | _ => false
 
-def isArmAddSubOrPoolDir (d : armTarget.toIsa.Directive) : Bool :=
+def isArmAddSubOrPoolDir (d : Directive) : Bool :=
   let s := Kraken.AArch64.Print.directive d
   !(s.startsWith "add sp," || s.startsWith "sub sp,") &&
     (s.startsWith "add " || s.startsWith "sub " || s.contains '=')
 
-def isArmAddSubShlOrPoolDir (d : armTarget.toIsa.Directive) : Bool :=
+def isArmAddSubShlOrPoolDir (d : Directive) : Bool :=
   let s := Kraken.AArch64.Print.directive d
   !(s.startsWith "add sp," || s.startsWith "sub sp," || s.endsWith ", #0") &&
     (s.startsWith "add " || s.startsWith "sub " || s.startsWith "lsl " || s.contains '=')
 
-def isArmSibDir (d : armTarget.toIsa.Directive) : Bool :=
+def isArmSibDir (d : Directive) : Bool :=
   let s := Kraken.AArch64.Print.directive d
   (s.startsWith "ldr" || s.startsWith "str") &&
     (s.contains ", lsl #1" || s.contains ", lsl #2" || s.contains ", lsl #3")
 
-def isArmOrrWOrUbfmDir (d : armTarget.toIsa.Directive) : Bool :=
+def isArmOrrWOrUbfmDir (d : Directive) : Bool :=
   let s := Kraken.AArch64.Print.directive d
   s.startsWith "orr w" || s.startsWith "ubfm"
 
-def isArmSext32Dir (d : armTarget.toIsa.Directive) : Bool :=
+def isArmSext32Dir (d : Directive) : Bool :=
   let s := Kraken.AArch64.Print.directive d
   s.startsWith "sbfm x" && s.contains ", #0, #31"
 

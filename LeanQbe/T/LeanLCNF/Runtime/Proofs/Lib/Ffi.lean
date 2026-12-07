@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.Base
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-public import LeanQbe.T.Logic.C0StepRules
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Cells
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath

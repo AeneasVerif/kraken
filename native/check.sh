@@ -297,7 +297,6 @@ axiom_decl_seen: set[str] = set()
 axiom_bypass_allow = {
     "LeanQbeTest/T/CompilerCoverageFixture.lean",
     "bv_decide_qbe/BvDecideQbeTest/UnitTest.lean",
-    "scripts/AuditAxioms.lean",
 }
 axiom_bypass_re = re.compile(
     r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking)(?![A-Za-z0-9_'])"
@@ -454,6 +453,7 @@ elif exec_elab_mod.is_file():
         "mkObsExpr",
         "abiToExpr",
         "kCheckProbes",
+        "tryInterpHook",
     )
     tcb_max_code_lines = 40
     begin_marker = "-- BEGIN TCB_RUNTIME_ENCODE"

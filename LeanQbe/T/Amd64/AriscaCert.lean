@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Amd64.BenchAbi
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.Arisca.Build.CertCommon
 public import LeanQbe.T.Examples.Arisca.Build.Flat
 public import LeanQbe.T.Amd64.AriscaCertS0
@@ -28,7 +28,7 @@ public import LeanQbe.T.FlatLemmas
 
 Assembles the five verified `Amd64` `seg_cert!` slices (`AriscaCertS0`..`S4`) and `8` isolated
 heavy `fn_cert!` leaves (`AriscaCertFn*`) via `LinkedCert.ofSegs` into `ariscaX64Cert` over all `45`
-functions of `ariscaModule` (`0` externs, `0` exits, max stack bound `704` bytes), and exports:
+functions of `ariscaModule` (`0` externs, `0` exits, max stack bound `816` bytes), and exports:
 * standalone compiler-cert theorems (`ariscaX64_compileModule`, `ariscaX64_checkLit`,
   `ariscaX64_checkCompile`, `ariscaX64_legalSigAll`, `ariscaX64_bounds_len`,
   `ariscaX64_bounds_le`, `ariscaX64_entry_bound`);
@@ -120,14 +120,14 @@ theorem ariscaX64_legalSigAll : LegalSigAll x64LegalTarget ariscaModule.fns :=
 theorem ariscaX64_bounds_len : ariscaX64Cert.bounds.length = 45 :=
   ariscaX64Cert.bounds_length.trans ariscaModule_fns_len
 
-/-- Every stack bound in `ariscaX64Cert.bounds` is at most `704` bytes. -/
+/-- Every stack bound in `ariscaX64Cert.bounds` is at most `816` bytes. -/
 theorem ariscaX64_bounds_le :
-    ariscaX64Cert.bounds.all (fun p => Nat.ble p.2 704) = true := by
+    ariscaX64Cert.bounds.all (fun p => Nat.ble p.2 816) = true := by
   t_kernel_rfl
 
-/-- Exact SysV x86-64 stack bound (`704` bytes) for top-level `"arisca_check_bytes"`. -/
+/-- Exact SysV x86-64 stack bound (`816` bytes) for top-level `"arisca_check_bytes"`. -/
 theorem ariscaX64_entry_bound :
-    ariscaX64Cert.bound "arisca_check_bytes" = 704 :=
+    ariscaX64Cert.bound "arisca_check_bytes" = 816 :=
   arisca_entry_bound_of_getElem x64BenchAbi ariscaX64Cert (by t_kernel_rfl)
 
 /-- Every function's stack bound in `ariscaX64Cert` is at most `2048` bytes. -/

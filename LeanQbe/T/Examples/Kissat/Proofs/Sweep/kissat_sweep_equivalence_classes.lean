@@ -57,320 +57,160 @@ open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 /-! ## 3. Modular C0 AST Shorthands & Exact Structural Correspondence -/
 
-private def swClsRemAst (k tlim : Val i64) (J : Cont [i64]) : Expr Val Cont [i64] :=
-  swLoad32 (Arg.var k) (Arg.imm 11) fun tk => swZ32 (Arg.var tk) fun tkz =>
-  swC64 .ult (Arg.var tkz.1) (Arg.var tlim) fun c => Expr.jnz (Arg.var c.1)
-    (swLoad32 (Arg.var k) (Arg.imm 11) fun tk2 => swZ32 (Arg.var tk2) fun tkz2 =>
-      swS64 (Arg.var tlim) (Arg.var tkz2.1) fun diff =>
-      Expr.jump J (Arg.var diff.1, ()))
-    (Expr.jump J (Arg.imm 0, ()))
+private c0_subexpr_slice! swClsTopSlice from kissat_sweep_equivalence_classes_body at []
+  cut [k_lp at [to_jnz 2, jnzF, to_group]]
+private c0_subexpr! swClsLoopSub from kissat_sweep_equivalence_classes_body at [to_jnz 2, jnzF,
+  to_group]
+private c0_subexpr_slice! swClsLoopSlice from swClsLoopSub at []
+  cut [k_cmp at [entry, body 0, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz,
+    jnzT, to_jnz, jnzT, to_group, entry],
+       k_pc at [entry, body 0, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT,
+         to_jnz, jnzT, to_group, body 0]]
+private c0_subexpr! swClsIterRoot from swClsLoopSub at
+  [entry, body 0, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz,
+    jnzT, to_group]
+private c0_subexpr! swClsCompactSub from swClsIterRoot at [entry]
+private c0_subexpr! swClsCompactSegSub from swClsCompactSub at
+  [to_jnz, jnzT, body 0, to_jnz, jnzT, body 0, to_jnz, jnzF]
+private c0_subexpr! swClsPostCompactSub from swClsIterRoot at [body 0]
+private c0_subexpr_slice! swClsPostCompactSlice from swClsPostCompactSub at []
+  cut [k_jth at [to_jnz 2, jnzF, to_group, body 0]]
+private c0_subexpr! swClsJthBodySub from swClsPostCompactSub at [to_jnz 2, jnzF, to_group, body 0]
+private c0_subexpr_slice! swClsJthBodySlice from swClsJthBodySub at []
+  cut [k_js5 at [entry, body 0],
+       k_pl at [entry, entry, to_jnz, jnzT, to_jnz, jnzT]]
+private c0_subexpr! swClsPopLitSub from swClsJthBodySub at [entry, entry, to_jnz, jnzT, to_jnz,
+  jnzT]
+private c0_subexpr! swClsJs5Sub from swClsJthBodySub at [entry, body 0]
+private c0_subexpr_slice! swClsJs5Slice from swClsJs5Sub at []
+  cut [k_sb at [entry, body 0],
+       k_po at [entry, entry, to_jnz, jnzT, to_jnz, jnzT]]
+private c0_subexpr! swClsPopOtherSub from swClsJs5Sub at [entry, entry, to_jnz, jnzT, to_jnz, jnzT]
+private c0_subexpr! swClsSolveBlockSub from swClsJs5Sub at [entry, body 0]
+private c0_subexpr_slice! swClsSolveBlockSlice from swClsSolveBlockSub at []
+  cut [k_rem at [entry],
+       k_s2 at [body 0, to_jnz 3, jnzF, body 0]]
+private c0_subexpr! swClsRemSub from swClsSolveBlockSub at [entry]
+private c0_subexpr! swClsSolve2BranchSub from swClsSolveBlockSub at [body 0, to_jnz 3, jnzF, body 0]
 
-private def swClsSolve2BranchAst (hp _tlim k assump k_ext part eqb cone_elim rem2 : Val i64)
+private noncomputable def swClsRemAst (k tlim : Val i64) (J : Cont [i64]) : Expr Val Cont [i64] :=
+  swClsRemSub tlim k (J, ())
+
+private noncomputable def swClsSolve2BranchAst (hp _tlim k assump k_ext part eqb cone_elim rem2 :
+  Val i64)
     (nv part_n neq steps1 third lit other c0_off c0_cnt : Val i32)
     (J_ret : Cont [i32, i32, i32]) (J_lp : Cont [i32, i32, i32])
     (J_after : Cont [i32, i32]) : Expr Val Cont [i64] :=
-  swOff4 (Arg.var k) (Arg.imm 15) fun p15 =>
-  Expr.store (t := i32) (Arg.imm 2) (Arg.var p15.1)
-    (swSext32 (Arg.imm 0) fun z0 => swM64 (Arg.var z0.1) (Arg.imm 4) fun o0 =>
-      swA64 (Arg.var assump) (Arg.var o0.1) fun pa0 =>
-      Expr.store (t := i32) (Arg.var lit) (Arg.var pa0.1)
-        (swSext32 (Arg.imm 1) fun z1 => swM64 (Arg.var z1.1) (Arg.imm 4) fun o1 =>
-          swA64 (Arg.var assump) (Arg.var o1.1) fun pa1 =>
-          swX32 (Arg.var other) (Arg.imm 1) fun ox =>
-          Expr.store (t := i32) (Arg.var ox.1) (Arg.var pa1.1)
-            (Expr.call (as := [i64, i32, i64]) (bs := [i64]) "kissat_sweep_solve"
-              (Arg.var hp, Arg.var nv, Arg.var rem2, ()) fun d2 =>
-              swC64 .eq (Arg.var d2.1) (Arg.imm 10) fun c10 => Expr.jnz (Arg.var c10.1)
-                (Expr.call (as := [i64, i32, i32]) (bs := [i32])
-                  "kissat_sweep_refine_partition_stack"
-                  (Arg.var hp, Arg.var nv, Arg.var part_n, ()) fun pn =>
-                  Expr.jump J_lp (Arg.var pn.1, Arg.var neq, Arg.var steps1, ()))
-                (swC64 .ne (Arg.var d2.1) (Arg.imm 20) fun cne => Expr.jnz (Arg.var cne.1)
-                  (swC64 .eq (Arg.var d2.1) (Arg.imm 0) fun c0 => Expr.jnz (Arg.var c0.1)
-                    (Expr.jump J_ret (Arg.var part_n, Arg.var neq, Arg.var steps1, ()))
-                    (Expr.jump J_lp (Arg.var part_n, Arg.var neq, Arg.var steps1, ())))
-                  (Expr.call (as := [i64, i32]) (bs := [i32]) "kitten_save_core_to_top"
-                    (Arg.var hp, Arg.var c0_off, ()) fun c1_cnt =>
-                    swS32 (Arg.var c0_off) (Arg.var c1_cnt.1) fun c1_off =>
-                    swLshr32 (Arg.var lit) (Arg.imm 1) fun lv =>
-                    swLoad32 (Arg.var k_ext) (Arg.var lv.1) fun gv_l =>
-                    swLshr32 (Arg.var other) (Arg.imm 1) fun ov =>
-                    swLoad32 (Arg.var k_ext) (Arg.var ov.1) fun gv_o =>
-                    swShl32 (Arg.var gv_l) (Arg.imm 1) fun gls =>
-                    swN32 (Arg.var lit) (Arg.imm 1) fun lb =>
-                    swO32 (Arg.var gls.1) (Arg.var lb.1) fun gl =>
-                    swShl32 (Arg.var gv_o) (Arg.imm 1) fun gos =>
-                    swN32 (Arg.var other) (Arg.imm 1) fun ob =>
-                    swO32 (Arg.var gos.1) (Arg.var ob.1) fun go =>
-                    swClsApplyBinPairAst hp k part eqb cone_elim part_n neq steps1 third lit other
-                      gl.1 go.1 c0_off c0_cnt c1_off.1 c1_cnt.1 J_after)))))
+  swClsSolve2BranchSub hp nv k assump k_ext eqb part cone_elim (J_ret, ()) (J_lp, ())
+    neq steps1 part_n lit other third (J_after, ()) c0_cnt c0_off rem2
 
-private def swClsSolveBlockAst (hp tlim k assump k_ext part eqb cone_elim : Val i64)
+private noncomputable def swClsSolveBlockAst (hp tlim k assump k_ext part eqb cone_elim : Val i64)
     (nv part_n neq steps1 third lit other : Val i32)
     (J_ret : Cont [i32, i32, i32]) (J_lp : Cont [i32, i32, i32])
     (J_after : Cont [i32, i32]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun pr1 =>
-    swOff4 (Arg.var k) (Arg.imm 15) fun p15 =>
-    Expr.store (t := i32) (Arg.imm 2) (Arg.var p15.1)
-      (swSext32 (Arg.imm 0) fun z0 => swM64 (Arg.var z0.1) (Arg.imm 4) fun o0 =>
-        swA64 (Arg.var assump) (Arg.var o0.1) fun pa0 =>
-        swX32 (Arg.var lit) (Arg.imm 1) fun lx =>
-        Expr.store (t := i32) (Arg.var lx.1) (Arg.var pa0.1)
-          (swSext32 (Arg.imm 1) fun z1 => swM64 (Arg.var z1.1) (Arg.imm 4) fun o1 =>
-            swA64 (Arg.var assump) (Arg.var o1.1) fun pa1 =>
-            Expr.store (t := i32) (Arg.var other) (Arg.var pa1.1)
-              (Expr.call (as := [i64, i32, i64]) (bs := [i64]) "kissat_sweep_solve"
-                (Arg.var hp, Arg.var nv, Arg.var pr1.1, ()) fun d1 =>
-                swC64 .eq (Arg.var d1.1) (Arg.imm 10) fun c10 => Expr.jnz (Arg.var c10.1)
-                  (Expr.call (as := [i64, i32, i32]) (bs := [i32])
-                    "kissat_sweep_refine_partition_stack"
-                    (Arg.var hp, Arg.var nv, Arg.var part_n, ()) fun pn =>
-                    Expr.jump J_lp (Arg.var pn.1, Arg.var neq, Arg.var steps1, ()))
-                  (swC64 .ne (Arg.var d1.1) (Arg.imm 20) fun cne => Expr.jnz (Arg.var cne.1)
-                    (swC64 .eq (Arg.var d1.1) (Arg.imm 0) fun c0 => Expr.jnz (Arg.var c0.1)
-                      (Expr.jump J_ret (Arg.var part_n, Arg.var neq, Arg.var steps1, ()))
-                      (Expr.jump J_lp (Arg.var part_n, Arg.var neq, Arg.var steps1, ())))
-                    (swLoad32 (Arg.var k) (Arg.imm 14) fun acap =>
-                      Expr.call (as := [i64, i32]) (bs := [i32]) "kitten_save_core_to_top"
-                        (Arg.var hp, Arg.var acap, ()) fun c0_cnt =>
-                        swS32 (Arg.var acap) (Arg.var c0_cnt.1) fun c0_off =>
-                        swLoad32 (Arg.var k) (Arg.imm 11) fun tk => swZ32 (Arg.var tk) fun tkz =>
-                        swC64 .uge (Arg.var tkz.1) (Arg.var tlim) fun cu => Expr.jnz (Arg.var cu.1)
-                          (Expr.jump J_lp (Arg.var part_n, Arg.var neq, Arg.var steps1, ()))
-                          (Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun pr2 =>
-                            swClsSolve2BranchAst hp tlim k assump k_ext part eqb cone_elim pr2.1
-                              nv part_n neq steps1 third lit other c0_off.1 c0_cnt.1
-                              J_ret J_lp J_after) Blocks.nil) fun Jr2 =>
-                            swClsRemAst k tlim Jr2.1))))))) Blocks.nil) fun Jr1 =>
-    swClsRemAst k tlim Jr1.1
+  swClsSolveBlockSlice hp nv tlim k assump (J_ret, ()) (J_lp, ()) neq steps1 part_n lit other
+    (fun J_rem => swClsRemAst k tlim J_rem.1)
+    (fun c0_cnt c0_off rem2 =>
+      swClsSolve2BranchAst hp tlim k assump k_ext part eqb cone_elim rem2
+        nv part_n neq steps1 third lit other c0_off c0_cnt J_ret J_lp J_after)
 
-private def swClsPostCompactAst (hp tlim k assump k_ext part eqb cone_elim : Val i64)
+private noncomputable def swClsPopOtherAst (part : Val i64) (part_n neq third : Val i32)
+    (J_after : Cont [i32, i32]) : Expr Val Cont [i64] :=
+  swClsPopOtherSub part neq part_n third (J_after, ())
+
+private noncomputable def swClsJs5Ast (hp tlim k assump k_ext part eqb cone_elim : Val i64)
+    (nv part_n neq steps1 third lit other : Val i32)
+    (J_ret J_lp : Cont [i32, i32, i32]) (J_cont : Cont [i32, i32]) : Expr Val Cont [i64] :=
+  swClsJs5Slice hp k other (J_cont, ())
+    (fun J_after =>
+      swClsSolveBlockAst hp tlim k assump k_ext part eqb cone_elim
+        nv part_n neq steps1 third lit other J_ret J_lp J_after.1)
+    (fun J_after => swClsPopOtherAst part part_n neq third J_after.1)
+
+private noncomputable def swClsPopLitAst (part : Val i64) (part_n neq third other : Val i32)
+    (J_cont : Cont [i32, i32]) : Expr Val Cont [i64] :=
+  swClsPopLitSub part neq part_n other third (J_cont, ())
+
+private noncomputable def swClsJthBodyAst (hp tlim k assump k_ext part eqb cone_elim : Val i64)
+    (nv part_n neq steps1 third lit other : Val i32)
+    (J_ret J_lp : Cont [i32, i32, i32]) : Expr Val Cont [i64] :=
+  swClsJthBodySlice hp k (J_lp, ()) steps1 lit
+    (fun J_cont =>
+      swClsJs5Ast hp tlim k assump k_ext part eqb cone_elim
+        nv part_n neq steps1 third lit other J_ret J_lp J_cont.1)
+    (fun J_cont => swClsPopLitAst part part_n neq third other J_cont.1)
+
+private noncomputable def swClsPostCompactAst (hp tlim k assump k_ext part eqb cone_elim : Val i64)
     (nv part_n neq steps1 : Val i32) (J_ret : Cont [i32, i32, i32])
     (J_lp : Cont [i32, i32, i32]) : Expr Val Cont [i64] :=
-  swC32 .eq (Arg.var part_n) (Arg.imm 0) fun c0 => Expr.jnz (Arg.var c0.1)
-    (Expr.jump J_ret (Arg.var part_n, Arg.var neq, Arg.var steps1, ()))
-    (swC32 .ule (Arg.var part_n) (Arg.imm 2) fun c2 => Expr.jnz (Arg.var c2.1)
-      (Expr.jump J_ret (Arg.imm 0, Arg.var neq, Arg.var steps1, ()))
-      (swS32 (Arg.var part_n) (Arg.imm 3) fun pn3 =>
-        swLoad32 (Arg.var part) (Arg.var pn3.1) fun lit =>
-        swS32 (Arg.var part_n) (Arg.imm 2) fun pn2 =>
-        swLoad32 (Arg.var part) (Arg.var pn2.1) fun other =>
-        Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pt =>
-          Expr.group (sig := [[i32, i32]]) (fun _ => Blocks.cons (fun pa =>
-            Expr.jump J_lp (Arg.var pa.1, Arg.var pa.2.1, Arg.var steps1, ())) Blocks.nil)
-            fun J_cont =>
-          Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-            Expr.group (sig := [[i32, i32]]) (fun _ => Blocks.cons (fun pb =>
-              Expr.jump J_cont.1 (Arg.var pb.1, Arg.var pb.2.1, ())) Blocks.nil) fun J_after =>
-            Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-              swClsSolveBlockAst hp tlim k assump k_ext part eqb cone_elim
-                nv part_n neq steps1 pt.1 lit other J_ret J_lp J_after.1) Blocks.nil)
-              fun Js7 =>
-            swLoad32 (Arg.var k) (Arg.imm 18) fun st2 =>
-            swC32 .eq (Arg.var st2) (Arg.imm 10) fun cs2 => Expr.jnz (Arg.var cs2.1)
-              (Expr.call (as := [i64, i32]) (bs := [.bool]) "kitten_flip_literal"
-                (Arg.var hp, Arg.var other, ()) fun ok => Expr.jnz (Arg.var ok.1)
-                (Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun p =>
-                  Expr.jump J_after.1 (Arg.var p.1, Arg.var neq, ())) Blocks.nil) fun Ja =>
-                  swC32 .eq (Arg.var pt.1) (Arg.imm 0xFFFFFFFF#32) fun c3 => Expr.jnz (Arg.var c3.1)
-                    (swS32 (Arg.var part_n) (Arg.imm 3) fun pn3 =>
-                      Expr.jump Ja.1 (Arg.var pn3.1, ()))
-                    (swS32 (Arg.var part_n) (Arg.imm 2) fun pn2 =>
-                      swOff4 (Arg.var part) (Arg.var pn2.1) fun pp2 =>
-                      Expr.store (t := i32) (Arg.imm 0xFFFFFFFF#32) (Arg.var pp2.1)
-                        (swS32 (Arg.var part_n) (Arg.imm 1) fun pn1 =>
-                          Expr.jump Ja.1 (Arg.var pn1.1, ()))))
-                (Expr.jump Js7.1 ()))
-              (Expr.jump Js7.1 ())) Blocks.nil) fun Js5 =>
-          swLoad32 (Arg.var k) (Arg.imm 18) fun st1 =>
-          swC32 .eq (Arg.var st1) (Arg.imm 10) fun cs1 => Expr.jnz (Arg.var cs1.1)
-            (Expr.call (as := [i64, i32]) (bs := [.bool]) "kitten_flip_literal"
-              (Arg.var hp, Arg.var lit, ()) fun ok => Expr.jnz (Arg.var ok.1)
-              (Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pc =>
-                Expr.jump J_cont.1 (Arg.var pc.1, Arg.var neq, ())) Blocks.nil) fun Jc =>
-                swC32 .eq (Arg.var pt.1) (Arg.imm 0xFFFFFFFF#32) fun c3 => Expr.jnz (Arg.var c3.1)
-                  (swS32 (Arg.var part_n) (Arg.imm 3) fun pna =>
-                    Expr.jump Jc.1 (Arg.var pna.1, ()))
-                  (swS32 (Arg.var part_n) (Arg.imm 3) fun pnb =>
-                    swOff4 (Arg.var part) (Arg.var pnb.1) fun pp3 =>
-                    Expr.store (t := i32) (Arg.var other) (Arg.var pp3.1)
-                      (swS32 (Arg.var part_n) (Arg.imm 2) fun pnc =>
-                        swOff4 (Arg.var part) (Arg.var pnc.1) fun pp2 =>
-                        Expr.store (t := i32) (Arg.imm 0xFFFFFFFF#32) (Arg.var pp2.1)
-                          (swS32 (Arg.var part_n) (Arg.imm 1) fun pnd =>
-                            Expr.jump Jc.1 (Arg.var pnd.1, ())))))
-              (Expr.jump Js5.1 ()))
-            (Expr.jump Js5.1 ())) Blocks.nil) fun Jth =>
-          swC32 .eq (Arg.var part_n) (Arg.imm 3) fun ce3 => Expr.jnz (Arg.var ce3.1)
-            (Expr.jump Jth.1 (Arg.imm 0xFFFFFFFF#32, ()))
-            (swS32 (Arg.var part_n) (Arg.imm 4) fun pn4 =>
-              swLoad32 (Arg.var part) (Arg.var pn4.1) fun v3 =>
-              Expr.jump Jth.1 (Arg.var v3, ()))))
+  swClsPostCompactSlice part (J_ret, ()) neq steps1 part_n
+    (fun lit other third =>
+      swClsJthBodyAst hp tlim k assump k_ext part eqb cone_elim
+        nv part_n neq steps1 third lit other J_ret J_lp)
 
-private def swClsCompactSegAst (hp part : Val i64) (dst src end_src : Val i32)
+private noncomputable def swClsCompactSegAst (hp part : Val i64) (dst src end_src : Val i32)
     (J_outer : Cont [i32, i32]) : Expr Val Cont [i64] :=
-  swS32 (Arg.var end_src) (Arg.var src) fun sz0 =>
-  Expr.group (sig := [[i32, i32, i32]]) (fun _ => Blocks.cons (fun pe =>
-    Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pd =>
-      swA32 (Arg.var end_src) (Arg.imm 1) fun s1 =>
-      Expr.jump J_outer (Arg.var pd.1, Arg.var s1.1, ())) Blocks.nil) fun Jnxt =>
-    swC32 .ugt (Arg.var pe.1) (Arg.imm 1) fun c => Expr.jnz (Arg.var c.1)
-      (swOff4 (Arg.var part) (Arg.var pe.2.1) fun pp =>
-        Expr.store (t := i32) (Arg.imm 0xFFFFFFFF#32) (Arg.var pp.1)
-          (swA32 (Arg.var pe.2.1) (Arg.imm 1) fun q1 => Expr.jump Jnxt.1 (Arg.var q1.1, ())))
-      (Expr.jump Jnxt.1 (Arg.var dst, ()))) Blocks.nil) fun Jend =>
-  Expr.group (sig := [[i32, i32, i32]]) (fun Jp => Blocks.cons (fun qi =>
-    swC32 .ult (Arg.var qi.2.2.1) (Arg.var end_src) fun cp => Expr.jnz (Arg.var cp.1)
-      (swLoad32 (Arg.var part) (Arg.var qi.2.2.1) fun lit =>
-        swA32 (Arg.var qi.2.2.1) (Arg.imm 1) fun p1 =>
-        Expr.group (sig := [[i32, i32]]) (fun _ => Blocks.cons (fun pn =>
-          Expr.jump Jp.1 (Arg.var pn.1, Arg.var pn.2.1, Arg.var p1.1, ())) Blocks.nil) fun Jn =>
-        Expr.call (as := [i64, i32]) (bs := [.bool]) "kitten_flip_literal"
-          (Arg.var hp, Arg.var lit, ()) fun ok => Expr.jnz (Arg.var ok.1)
-          (swS32 (Arg.var qi.1) (Arg.imm 1) fun sz1 =>
-            swC32 .ult (Arg.var sz1.1) (Arg.imm 2) fun c2 => Expr.jnz (Arg.var c2.1)
-              (Expr.jump Jend.1 (Arg.var sz1.1, Arg.var qi.2.1, Arg.var p1.1, ()))
-              (Expr.jump Jn.1 (Arg.var sz1.1, Arg.var qi.2.1, ())))
-          (swOff4 (Arg.var part) (Arg.var qi.2.1) fun pq =>
-            Expr.store (t := i32) (Arg.var lit) (Arg.var pq.1)
-              (swA32 (Arg.var qi.2.1) (Arg.imm 1) fun q1 =>
-                Expr.jump Jn.1 (Arg.var qi.1, Arg.var q1.1, ()))))
-      (Expr.jump Jend.1 (Arg.var qi.1, Arg.var qi.2.1, Arg.var qi.2.2.1, ()))) Blocks.nil)
-    fun Jp => Expr.jump Jp.1 (Arg.var sz0.1, Arg.var dst, Arg.var src, ())
+  swClsCompactSegSub hp part (J_outer, ()) dst src end_src
 
-private def swClsCompactAst (hp tlim k part : Val i64) (part_n neq steps1 : Val i32)
+private noncomputable def swClsCompactAst (hp tlim k part : Val i64) (part_n neq steps1 : Val i32)
     (J_ret : Cont [i32, i32, i32]) (J_after : Cont [i32]) : Expr Val Cont [i64] :=
-  swLoad32 (Arg.var k) (Arg.imm 18) fun st =>
-  swC32 .eq (Arg.var st) (Arg.imm 10) fun c => Expr.jnz (Arg.var c.1)
-    (Expr.group (sig := [[i32, i32]]) (fun Jo => Blocks.cons (fun ds =>
-      swC32 .ult (Arg.var ds.2.1) (Arg.var part_n) fun cs => Expr.jnz (Arg.var cs.1)
-        (Expr.group (sig := [[i32]]) (fun Je => Blocks.cons (fun es =>
-          swLoad32 (Arg.var part) (Arg.var es.1) fun w =>
-          swC32 .ne (Arg.var w) (Arg.imm 0xFFFFFFFF#32) fun cw => Expr.jnz (Arg.var cw.1)
-            (swA32 (Arg.var es.1) (Arg.imm 1) fun es1 => Expr.jump Je.1 (Arg.var es1.1, ()))
-            (swClsCompactSegAst hp part ds.1 ds.2.1 es.1 Jo.1)) Blocks.nil) fun Je =>
-          Expr.jump Je.1 (Arg.var ds.2.1, ()))
-        (swLoad32 (Arg.var k) (Arg.imm 11) fun tk => swZ32 (Arg.var tk) fun tkz =>
-          swC64 .uge (Arg.var tkz.1) (Arg.var tlim) fun ct => Expr.jnz (Arg.var ct.1)
-            (Expr.jump J_ret (Arg.var ds.1, Arg.var neq, Arg.var steps1, ()))
-            (swA64 (Arg.var hp) (Arg.imm 168) fun pf => Expr.load i64 (Arg.var pf.1) fun fl =>
-              swC64 .eq (Arg.var fl) (Arg.imm 0) fun cf => Expr.jnz (Arg.var cf.1)
-                (Expr.jump J_ret (Arg.var ds.1, Arg.var neq, Arg.var steps1, ()))
-                (Expr.jump J_after (Arg.var ds.1, ()))))) Blocks.nil) fun Jo =>
-      Expr.jump Jo.1 (Arg.imm 0, Arg.imm 0, ()))
-    (Expr.jump J_after (Arg.var part_n, ()))
+  swClsCompactSub hp tlim k part (J_ret, ()) part_n neq steps1 (J_after, ())
 
-private def swClsLoopAst (hp tlim k assump k_ext part eqb cone_elim : Val i64)
+private noncomputable def swClsLoopAst (hp tlim k assump k_ext part eqb cone_elim : Val i64)
     (nv rbit_in steps0 : Val i32) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i32, i32, i32]]) (fun _ => Blocks.cons (fun _ =>
-    Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun pr =>
-      Expr.ret (Arg.var pr.1, ())) Blocks.nil) fun Jr =>
-    swA64 (Arg.var hp) (Arg.imm 1024) fun pi => Expr.load i64 (Arg.var pi.1) fun inc =>
-    swC64 .ne (Arg.var inc) (Arg.imm 0) fun ci => Expr.jnz (Arg.var ci.1)
-      (Expr.jump Jr.1 (Arg.imm 20, ())) (Expr.jump Jr.1 (Arg.imm 1, ()))) Blocks.nil)
-    fun J_ret =>
-  Expr.group (sig := [[i32, i32, i32]]) (fun J_lp => Blocks.cons (fun pl =>
-    swC32 .ugt (Arg.var pl.1) (Arg.imm 0) fun c1 => Expr.jnz (Arg.var c1.1)
-      (swC32 .ugt (Arg.var pl.2.2.1) (Arg.imm 0) fun c2 => Expr.jnz (Arg.var c2.1)
-        (swA64 (Arg.var hp) (Arg.imm 1024) fun pi => Expr.load i64 (Arg.var pi.1) fun inc =>
-          swC64 .eq (Arg.var inc) (Arg.imm 0) fun c3 => Expr.jnz (Arg.var c3.1)
-            (swA64 (Arg.var hp) (Arg.imm 760) fun po => Expr.load i64 (Arg.var po.1) fun om =>
-              swC64 .eq (Arg.var om) (Arg.imm 0) fun c4 => Expr.jnz (Arg.var c4.1)
-                (swA64 (Arg.var hp) (Arg.imm 168) fun pf => Expr.load i64 (Arg.var pf.1) fun fl =>
-                  swC64 .ugt (Arg.var fl) (Arg.imm 0) fun c5 => Expr.jnz (Arg.var c5.1)
-                    (swLoad32 (Arg.var k) (Arg.imm 11) fun tk => swZ32 (Arg.var tk) fun tkz =>
-                      swC64 .ult (Arg.var tkz.1) (Arg.var tlim) fun c6 => Expr.jnz (Arg.var c6.1)
-                        (swS32 (Arg.var pl.2.2.1) (Arg.imm 1) fun stp1 =>
-                          Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pa =>
-                            swClsPostCompactAst hp tlim k assump k_ext part eqb cone_elim
-                              nv pa.1 pl.2.1 stp1.1 J_ret.1 J_lp.1) Blocks.nil) fun J_after =>
-                          swClsCompactAst hp tlim k part pl.1 pl.2.1 stp1.1 J_ret.1 J_after.1)
-                        (Expr.jump J_ret.1 (Arg.var pl.1, Arg.var pl.2.1, Arg.var pl.2.2.1, ())))
-                    (Expr.jump J_ret.1 (Arg.var pl.1, Arg.var pl.2.1, Arg.var pl.2.2.1, ())))
-                (Expr.jump J_ret.1 (Arg.var pl.1, Arg.var pl.2.1, Arg.var pl.2.2.1, ())))
-            (Expr.jump J_ret.1 (Arg.var pl.1, Arg.var pl.2.1, Arg.var pl.2.2.1, ())))
-        (Expr.jump J_ret.1 (Arg.var pl.1, Arg.var pl.2.1, Arg.var pl.2.2.1, ())))
-      (Expr.jump J_ret.1 (Arg.var pl.1, Arg.var pl.2.1, Arg.var pl.2.2.1, ()))) Blocks.nil)
-    fun J_lp => Expr.jump J_lp.1 (Arg.var rbit_in, Arg.imm 0, Arg.var steps0, ())
+  swClsLoopSlice hp rbit_in tlim k steps0
+    (fun J_ret part_n neq steps1 J_after =>
+      swClsCompactAst hp tlim k part part_n neq steps1 J_ret.1 J_after.1)
+    (fun J_ret J_lp neq steps1 part_n =>
+      swClsPostCompactAst hp tlim k assump k_ext part eqb cone_elim
+        nv part_n neq steps1 J_ret.1 J_lp.1)
 
-private def swClsTopAst (hp : Val i64) (nv rbit_in : Val i32) (tlim : Val i64) :
-    Expr Val Cont [i64] :=
-  swA64 (Arg.var hp) (Arg.imm 928) fun psc => Expr.load i64 (Arg.var psc.1) fun sc =>
-  Expr.call (as := [i64]) (bs := [i64]) "kitten_max_vars" (Arg.var sc, ()) fun rmv =>
-  swTr32 (Arg.var rmv.1) fun mv =>
-  swC32 .eq (Arg.var mv.1) (Arg.imm 0) fun cz => Expr.jnz (Arg.var cz.1)
-    (Expr.ret (Arg.imm 1, ()))
-    (swC32 .ugt (Arg.var nv) (Arg.var mv.1) fun cu => Expr.jnz (Arg.var cu.1)
-      (Expr.ret (Arg.imm 1, ()))
-      (swA64 (Arg.var hp) (Arg.imm 920) fun psb => Expr.load i64 (Arg.var psb.1) fun scr =>
-        swShl32 (Arg.var mv.1) (Arg.imm 1) fun mv2 =>
-        swA32 (Arg.imm 1280) (Arg.var mv2.1) fun kb32 =>
-        swZ32 (Arg.var kb32.1) fun kbz => swM64 (Arg.var kbz.1) (Arg.imm 4) fun kbo =>
-        swA64 (Arg.var scr) (Arg.var kbo.1) fun k =>
-        swOff4 (Arg.var k.1) (Arg.imm 21) fun pk21 => Expr.load i32 (Arg.var pk21.1) fun kmv =>
-        swM32 (Arg.imm 9) (Arg.var kmv) fun km9 => swA32 (Arg.imm 32) (Arg.var km9.1) fun ao32 =>
-        swZ32 (Arg.var ao32.1) fun aoz => swM64 (Arg.var aoz.1) (Arg.imm 4) fun aoo =>
-        swA64 (Arg.var k.1) (Arg.var aoo.1) fun assump =>
-        swA32 (Arg.imm 1280) (Arg.var mv.1) fun ke32 =>
-        swZ32 (Arg.var ke32.1) fun kez => swM64 (Arg.var kez.1) (Arg.imm 4) fun keo =>
-        swA64 (Arg.var scr) (Arg.var keo.1) fun k_ext =>
-        swA64 (Arg.var hp) (Arg.imm 856) fun peq => Expr.load i64 (Arg.var peq.1) fun eqb =>
-        swA64 (Arg.var hp) (Arg.imm 824) fun ppt => Expr.load i64 (Arg.var ppt.1) fun part =>
-        swA64 (Arg.var hp) (Arg.imm 240) fun pce => Expr.load i64 (Arg.var pce.1) fun cone_elim =>
-        swOff4 (Arg.var k.1) (Arg.imm 24) fun pk24 =>
-        Expr.store (t := i32) (Arg.imm 0) (Arg.var pk24.1)
-          (swShl32 (Arg.var nv) (Arg.imm 2) fun nv4 =>
-            swA32 (Arg.var nv4.1) (Arg.imm 64) fun steps0 =>
-            swClsLoopAst hp tlim k.1 assump.1 k_ext.1 part eqb cone_elim nv rbit_in steps0.1)))
+private theorem swClsSolveBlock_eq (hp tlim k assump k_ext part eqb cone_elim : Val i64)
+    (nv part_n neq steps1 third lit other : Val i32)
+    (J_ret J_lp : Cont [i32, i32, i32]) (J_after : Cont [i32, i32]) :
+    swClsSolveBlockAst hp tlim k assump k_ext part eqb cone_elim nv part_n neq steps1 third lit
+      other J_ret J_lp J_after =
+    swClsSolveBlockSub hp nv tlim k assump k_ext eqb part cone_elim (J_ret, ()) (J_lp, ())
+      neq steps1 part_n lit other third (J_after, ()) := rfl
 
-private theorem cls_e_let {V L rs ts} {op₁ op₂ : Op V ts} {k₁ k₂ : Tup V ts → Expr V L rs}
-    (ho : op₁ = op₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.let_ op₁ k₁ = Expr.let_ op₂ k₂ := by
-  subst ho; exact congrArg (Expr.let_ op₁) (funext hk)
-private theorem cls_e_load {V L rs t} {a₁ a₂ : Arg V i64} {k₁ k₂ : V t → Expr V L rs}
-    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.load t a₁ k₁ = Expr.load t a₂ k₂ := by
-  subst ha; exact congrArg (Expr.load t a₁) (funext hk)
-private theorem cls_e_store {V L rs t} {v₁ v₂ : Arg V t} {a₁ a₂ : Arg V i64}
-    {k₁ k₂ : Expr V L rs} (hv : v₁ = v₂) (ha : a₁ = a₂) (hk : k₁ = k₂) :
-    Expr.store v₁ a₁ k₁ = Expr.store v₂ a₂ k₂ := by subst hv; subst ha; subst hk; rfl
-private theorem cls_e_call {V L rs} (f : Sym) {as bs : List Ty}
-    {a₁ a₂ : Tup (Arg V) as} {k₁ k₂ : Tup V bs → Expr V L rs}
-    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.call f a₁ k₁ = Expr.call f a₂ k₂ := by
-  subst ha; exact congrArg (Expr.call f a₁) (funext hk)
-private theorem cls_e_jnz {V L rs} {c₁ c₂ : Arg V Ty.bool} {t₁ t₂ e₁ e₂ : Expr V L rs}
-    (hc : c₁ = c₂) (ht : t₁ = t₂) (he : e₁ = e₂) : Expr.jnz c₁ t₁ e₁ = Expr.jnz c₂ t₂ e₂ := by
-  subst hc; subst ht; subst he; rfl
-private theorem cls_e_grp {V L rs sig} {b₁ b₂ : Tup L sig → Blocks V L rs sig}
-    {k₁ k₂ : Tup L sig → Expr V L rs} (hb : ∀ j, b₁ j = b₂ j) (hk : ∀ j, k₁ j = k₂ j) :
-    Expr.group b₁ k₁ = Expr.group b₂ k₂ := by rw [funext hb, funext hk]
-private theorem cls_e_cons {V L rs ts sig} {h₁ h₂ : Tup V ts → Expr V L rs}
-    {t₁ t₂ : Blocks V L rs sig} (hh : ∀ x, h₁ x = h₂ x) (ht : t₁ = t₂) :
-    Blocks.cons h₁ t₁ = Blocks.cons h₂ t₂ := by rw [funext hh, ht]
+private theorem swClsJs5_eq (hp tlim k assump k_ext part eqb cone_elim : Val i64)
+    (nv part_n neq steps1 third lit other : Val i32)
+    (J_ret J_lp : Cont [i32, i32, i32]) (J_cont : Cont [i32, i32]) :
+    swClsJs5Ast hp tlim k assump k_ext part eqb cone_elim nv part_n neq steps1 third lit other
+      J_ret J_lp J_cont =
+    swClsJs5Sub hp nv tlim k assump k_ext eqb part cone_elim (J_ret, ()) (J_lp, ())
+      neq steps1 part_n lit other third (J_cont, ()) := by
+  unfold swClsJs5Ast swClsPopOtherAst; simp only [swClsSolveBlock_eq]
 
-local syntax "cls_p1" : tactic
-local macro_rules
-  | `(tactic| cls_p1) => `(tactic| first
-      | refine cls_e_let rfl (fun _ => ?_)
-      | refine cls_e_load rfl (fun _ => ?_)
-      | refine cls_e_store rfl rfl ?_
-      | refine cls_e_call _ rfl (fun _ => ?_)
-      | refine cls_e_jnz rfl ?_ ?_
-      | refine cls_e_grp (fun _ => ?_) (fun _ => ?_)
-      | refine cls_e_cons (fun _ => ?_) ?_
-      | exact rfl)
-local syntax "cls_p4" : tactic
-local macro_rules | `(tactic| cls_p4) => `(tactic|
-  (all_goals try cls_p1); (all_goals try cls_p1);
-  (all_goals try cls_p1); (all_goals try cls_p1))
-local syntax "cls_p16" : tactic
-local macro_rules | `(tactic| cls_p16) => `(tactic| cls_p4; cls_p4; cls_p4; cls_p4)
-local syntax "cls_p64" : tactic
-local macro_rules | `(tactic| cls_p64) => `(tactic| cls_p16; cls_p16; cls_p16; cls_p16)
+private theorem swClsJthBody_eq (hp tlim k assump k_ext part eqb cone_elim : Val i64)
+    (nv part_n neq steps1 third lit other : Val i32)
+    (J_ret J_lp : Cont [i32, i32, i32]) :
+    swClsJthBodyAst hp tlim k assump k_ext part eqb cone_elim nv part_n neq steps1 third lit other
+      J_ret J_lp =
+    swClsJthBodySub hp nv tlim k assump k_ext eqb part cone_elim (J_ret, ()) (J_lp, ())
+      neq steps1 part_n lit other third := by
+  unfold swClsJthBodyAst swClsPopLitAst; simp only [swClsJs5_eq]
 
-private theorem swClsTop_eq (hp : Val i64) (nv rbit_in : Val i32) (tlim : Val i64) :
+private theorem swClsPostCompact_eq (hp tlim k assump k_ext part eqb cone_elim : Val i64)
+    (nv part_n neq steps1 : Val i32) (J_ret J_lp : Cont [i32, i32, i32]) :
+    swClsPostCompactAst hp tlim k assump k_ext part eqb cone_elim nv part_n neq steps1 J_ret J_lp =
+    swClsPostCompactSub hp nv tlim k assump k_ext eqb part cone_elim (J_ret, ()) (J_lp, ())
+      neq steps1 part_n := by
+  unfold swClsPostCompactAst; simp only [swClsJthBody_eq]
+
+private theorem swClsLoop_eq (hp tlim k assump k_ext part eqb cone_elim : Val i64)
+    (nv rbit_in steps0 : Val i32) :
+    swClsLoopAst hp tlim k assump k_ext part eqb cone_elim nv rbit_in steps0 =
+    swClsLoopSub hp nv rbit_in tlim k assump k_ext eqb part cone_elim steps0 := by
+  unfold swClsLoopAst swClsCompactAst; simp only [swClsPostCompact_eq]
+
+set_option maxRecDepth 2000 in
+private theorem swClsTop_eq (hp tlim : Val i64) (nv rbit_in : Val i32) :
     kissat_sweep_equivalence_classes_body Val Cont (hp, nv, rbit_in, tlim, ()) =
-      swClsTopAst hp nv rbit_in tlim := by
-  rw [kissat_sweep_equivalence_classes_body.eq_def]
-  cls_p64; cls_p64; cls_p64; cls_p64; cls_p64; cls_p64
+      swClsTopSlice hp nv (fun k assump k_ext eqb part cone_elim steps0 =>
+        swClsLoopAst hp tlim k assump k_ext part eqb cone_elim nv rbit_in steps0) := by
+  simp only [swClsLoop_eq]
+  exact swClsTopSlice_eq hp nv rbit_in tlim
 
 /-! ## 4. Partition Compaction Proof (`classes_compact_wp`) -/
 
@@ -1073,51 +913,6 @@ private theorem classes_rem_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · ftactic =>
         rw [wp_jump]; exact hJ 0#64
 
-private def swClsPopOtherAst (part : Val i64) (part_n neq third : Val i32)
-    (J_after : Cont [i32, i32]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun p =>
-    Expr.jump J_after (Arg.var p.1, Arg.var neq, ())) Blocks.nil) fun Ja =>
-    swC32 .eq (Arg.var third) (Arg.imm 0xFFFFFFFF#32) fun c3 => Expr.jnz (Arg.var c3.1)
-      (swS32 (Arg.var part_n) (Arg.imm 3) fun pn3 =>
-        Expr.jump Ja.1 (Arg.var pn3.1, ()))
-      (swS32 (Arg.var part_n) (Arg.imm 2) fun pn2 =>
-        swOff4 (Arg.var part) (Arg.var pn2.1) fun pp2 =>
-        Expr.store (t := i32) (Arg.imm 0xFFFFFFFF#32) (Arg.var pp2.1)
-          (swS32 (Arg.var part_n) (Arg.imm 1) fun pn1 =>
-            Expr.jump Ja.1 (Arg.var pn1.1, ())))
-
-private def swClsPopLitAst (part : Val i64) (part_n neq third other : Val i32)
-    (J_cont : Cont [i32, i32]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pc =>
-    Expr.jump J_cont (Arg.var pc.1, Arg.var neq, ())) Blocks.nil) fun Jc =>
-    swC32 .eq (Arg.var third) (Arg.imm 0xFFFFFFFF#32) fun c3 => Expr.jnz (Arg.var c3.1)
-      (swS32 (Arg.var part_n) (Arg.imm 3) fun pna =>
-        Expr.jump Jc.1 (Arg.var pna.1, ()))
-      (swS32 (Arg.var part_n) (Arg.imm 3) fun pnb =>
-        swOff4 (Arg.var part) (Arg.var pnb.1) fun pp3 =>
-        Expr.store (t := i32) (Arg.var other) (Arg.var pp3.1)
-          (swS32 (Arg.var part_n) (Arg.imm 2) fun pnc =>
-            swOff4 (Arg.var part) (Arg.var pnc.1) fun pp2 =>
-            Expr.store (t := i32) (Arg.imm 0xFFFFFFFF#32) (Arg.var pp2.1)
-              (swS32 (Arg.var part_n) (Arg.imm 1) fun pnd =>
-                Expr.jump Jc.1 (Arg.var pnd.1, ()))))
-
-private def swClsJs5Ast (hp tlim k assump k_ext part eqb cone_elim : Val i64)
-    (nv part_n neq steps1 third lit other : Val i32)
-    (J_ret J_lp : Cont [i32, i32, i32]) (J_cont : Cont [i32, i32]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i32, i32]]) (fun _ => Blocks.cons (fun pb =>
-    Expr.jump J_cont (Arg.var pb.1, Arg.var pb.2.1, ())) Blocks.nil) fun J_after =>
-  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-    swClsSolveBlockAst hp tlim k assump k_ext part eqb cone_elim
-      nv part_n neq steps1 third lit other J_ret J_lp J_after.1) Blocks.nil) fun Js7 =>
-  swLoad32 (Arg.var k) (Arg.imm 18) fun st2 =>
-  swC32 .eq (Arg.var st2) (Arg.imm 10) fun cs2 => Expr.jnz (Arg.var cs2.1)
-    (Expr.call (as := [i64, i32]) (bs := [.bool]) "kitten_flip_literal"
-      (Arg.var hp, Arg.var other, ()) fun ok => Expr.jnz (Arg.var ok.1)
-      (swClsPopOtherAst part part_n neq third J_after.1)
-      (Expr.jump Js7.1 ()))
-    (Expr.jump Js7.1 ())
-
 private theorem classes_cmp64_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (o : CmpOp) (a b : Arg Val i64) (t f : Expr Val Cont rs)
     (ht : o.evalBits a.val b.val = true → wp Γ Q X t m)
@@ -1210,7 +1005,6 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hm_s : (array (t := i32) h.scratch_buf vs.scratch_buf ⋆
       (Eq (h.At hp) ⋆ ArrSet h (sweepClassesArrs.filter (· ∉ [.scratch_buf])) vs ⋆ R)) m := by
     rw [sweepClasses_carve_scr h vs] at hm; exact sep_cast hm (by ac_rfl)
-  dsimp only [swOff4, swZ32, swM64, swA64, swSext32, swX32]
   sym =>
     fstep; fstep; fstep
     ftactic =>
@@ -1318,7 +1112,7 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     rw [wp_let]
                     dsimp only [Op.wp, OpCode.wp, Arg.val, vals, Ty.hasFloat, lift2,
                       BitVec.toNat_ofNat, Nat.reduceMod]
-                    try simp only [Bool.false_eq_true, ↓reduceIte]
+                    try rw [Bool.false_eq_true, ite_false]
                   let gv_l := vs_sc.scratch_buf[1280 + L.maxV + lit.toNat / 2]?.getD 0#32
                   let gv_o := vs_sc.scratch_buf[1280 + L.maxV + other.toNat / 2]?.getD 0#32
                   have hks := sweep_ks_nv_le_kmv hu.cone
@@ -1431,7 +1225,7 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     rw [hkext_3, hl_div, ho_div2, hgvl_pre, hgvo_pre, hox1, ← hgo_n,
                       classes_go_xor1_eq gv_l lit hgvl_30, ← hgl_eq] at h2c
                     exact h2c
-                  exact classes_applyBinPair_wp E hu_sc hpt_sc hpart3
+                  exact classes_applyBinPair_wp (steps1 := steps1) E hu_sc hpt_sc hpart3
                     (by rw [hsig_sc]; exact hlit) (by rw [hsig_sc]; exact hoth)
                     (by rw [hsig_sc]; exact hthird) hgl_lt hgo_lt hdiv hc0_sc
                     hc1_off_bd hent1 hent2 hm_sc J_after hJ_after
@@ -1915,22 +1709,6 @@ private theorem classes_postCompact_js5_wp {Γ : Env} {Q : Post [i64]} {X : XPos
                       ⟨h, vs'', hu'', hpt, hm''⟩
         · ftactic => exact ⟨vs, hu, rfl, hm⟩
 
-private def swClsJthBodyAst (hp tlim k assump k_ext part eqb cone_elim : Val i64)
-    (nv part_n neq steps1 third lit other : Val i32)
-    (J_ret J_lp : Cont [i32, i32, i32]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i32, i32]]) (fun _ => Blocks.cons (fun pa =>
-    Expr.jump J_lp (Arg.var pa.1, Arg.var pa.2.1, Arg.var steps1, ())) Blocks.nil) fun J_cont =>
-  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-    swClsJs5Ast hp tlim k assump k_ext part eqb cone_elim nv part_n neq steps1
-      third lit other J_ret J_lp J_cont.1) Blocks.nil) fun Js5 =>
-  swLoad32 (Arg.var k) (Arg.imm 18) fun st1 =>
-  swC32 .eq (Arg.var st1) (Arg.imm 10) fun cs1 => Expr.jnz (Arg.var cs1.1)
-    (Expr.call (as := [i64, i32]) (bs := [.bool]) "kitten_flip_literal"
-      (Arg.var hp, Arg.var lit, ()) fun ok => Expr.jnz (Arg.var ok.1)
-      (swClsPopLitAst part part_n neq third other J_cont.1)
-      (Expr.jump Js5.1 ()))
-    (Expr.jump Js5.1 ())
-
 private theorem classes_jth_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp tlim k assump k_ext : BitVec 64}
     {nv part_n neq steps1 third lit other : BitVec 32}
@@ -2031,24 +1809,6 @@ private theorem classes_postCompact_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (swClsPostCompactAst hp tlim k assump k_ext h.sim_sig h.work_stk2 h.min_clr
       nv part_n neq steps1 J_ret J_lp) m := by
   unfold swClsPostCompactAst
-  change wp Γ Q X
-    (swC32 .eq (Arg.var part_n) (Arg.imm 0) fun c0 => Expr.jnz (Arg.var c0.1)
-      (Expr.jump J_ret (Arg.var part_n, Arg.var neq, Arg.var steps1, ()))
-      (swC32 .ule (Arg.var part_n) (Arg.imm 2) fun c2 => Expr.jnz (Arg.var c2.1)
-        (Expr.jump J_ret (Arg.imm 0, Arg.var neq, Arg.var steps1, ()))
-        (swS32 (Arg.var part_n) (Arg.imm 3) fun pn3 =>
-          swLoad32 (Arg.var h.sim_sig) (Arg.var pn3.1) fun lit =>
-          swS32 (Arg.var part_n) (Arg.imm 2) fun pn2 =>
-          swLoad32 (Arg.var h.sim_sig) (Arg.var pn2.1) fun other =>
-          Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pt =>
-            swClsJthBodyAst hp tlim k assump k_ext h.sim_sig h.work_stk2 h.min_clr
-              nv part_n neq steps1 pt.1 lit other J_ret J_lp) Blocks.nil) fun Jth =>
-          swC32 .eq (Arg.var part_n) (Arg.imm 3) fun ce3 => Expr.jnz (Arg.var ce3.1)
-            (Expr.jump Jth.1 (Arg.imm 0xFFFFFFFF#32, ()))
-            (swS32 (Arg.var part_n) (Arg.imm 4) fun pn4 =>
-              swLoad32 (Arg.var h.sim_sig) (Arg.var pn4.1) fun v3 =>
-              Expr.jump Jth.1 (Arg.var v3, ()))))) m
-  dsimp only [swC32]
   sym =>
     fsteps_nogrp
     · ftactic => exact hJ_ret h vs part_n neq m hu hpt hm
@@ -2296,8 +2056,7 @@ public theorem kissat_sweep_equivalence_classes_wp (Γ : Env)
   let E : ClassesEnv Γ Q X F0 F_cur h hp tlim nv vs R :=
     ⟨hpost, hFlip, hSolve, hRefine, hSaveCore, hApplyCore, hAddBin, hSubLit⟩
   unfold Func.wp
-  rw [swClsTop_eq hp nv rbit_in tlim]
-  unfold swClsTopAst
+  rw [swClsTop_eq]
   have hscr_ge := hcone.scr_ge; have hcap_lt := hkhdr.1.scratch_cap_lt
   have hL := kittenLayoutOfCap_valid hscr_ge hcap_lt
   have hL_scr := kittenLayoutOfCap_scrLen hscr_ge
@@ -2325,7 +2084,6 @@ public theorem kissat_sweep_equivalence_classes_wp (Γ : Env)
     have h1 := hL.1; have h2 := hL.2.1
     rw [Nat.mod_eq_of_lt (by omega : (kittenLayoutOfCap h.scratch_cap.toNat).maxV < 2 ^ 32)]
     exact hcone.nv_le_maxV
-  dsimp only [swA64, swTr32, swC32, swShl32, swA32, swZ32, swM64, swOff4, swM32]
   sym =>
     fsteps_nogrp
     fcall! hMaxV

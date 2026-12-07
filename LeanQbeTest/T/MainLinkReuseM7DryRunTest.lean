@@ -9,9 +9,10 @@ import LeanQbe.T.Amd64.KissatPlainCert2
 import LeanQbe.T.Amd64.KissatPlainCert5
 import LeanQbe.T.Amd64.KissatPlainBounds
 import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainLinkReuseElab
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.KissatPlainBounds
 meta import LeanQbe.T.Examples.Kissat.Dimacs
 meta import LeanQbe.T.Examples.Kissat.Plain1
@@ -158,11 +159,11 @@ theorem s5_reuses_code_bounds :
 
 /-! ## 3. Axiom audit (`std3` only) -/
 
-#print axioms LeanQbe.T.calleesCover_of_checkRaw
-#print axioms LeanQbe.T.calleesCover_rawLegal
-#print axioms LeanQbe.T.relinkLinkedCertCover
-#print axioms ax_s2_cert
-#print axioms ax_s5_raw
-#print axioms ax_s5_cert
+#assert_std3 LeanQbe.T.calleesCover_of_checkRaw
+#assert_std3 LeanQbe.T.calleesCover_rawLegal
+#assert_std3 LeanQbe.T.relinkLinkedCertCover
+#assert_std3 ax_s2_cert
+#assert_std3 ax_s5_raw
+#assert_std3 ax_s5_cert
 
 end LeanQbeTest.T.MainLinkReuseM7DryRunTest

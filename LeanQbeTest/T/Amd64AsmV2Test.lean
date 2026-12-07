@@ -6,17 +6,18 @@ import LeanQbe.T.Amd64.AsmV2.InstrSound6
 import LeanQbe.T.Asm.Elf64
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbeTest.T.Common.AxiomAudit
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Amd64.AsmV2.Sound
 meta import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Examples.Kissat.Plain
-meta import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
+meta import LeanQbe.T.Examples.Bitblast.Src.Split
 meta import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbeTest.T.Common.Fixtures
@@ -68,12 +69,12 @@ theorem x64V2Cert_codeBlob_sound
     (Γ : Env) (hwf : ∀ f ∈ certMod.fns, f.Wf)
     (hwp : ∀ f ∈ certMod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X) :
     ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
-      h.prog = effProg ∧ h.layout = mkX64V2Layout rc effProg baseAddr ∧
+      h.prog = effProg ∧ h.layout.toSpec = mkX64V2Layout rc effProg baseAddr ∧
       x64V2Cert.code.IsInfixAt h.prog k₀ ∧
       blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
       @_root_.Host.LabelsUnique h ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
-        effProg h.layout blob ∧
+        effProg h.layout.toSpec blob ∧
       (∀ f ∈ certMod.fns,
         x64Target.Defined h f.name ∧
         x64Target.FnSpec h f.name
@@ -87,12 +88,12 @@ theorem x64V2Scc_codeBlob_sound
     (hasm : assembleX64With rc x64V2Scc.code entry? = .ok blob) (baseAddr : Int64)
     (hwf : ∀ f ∈ certMod.fns, f.Wf) :
     ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
-      h.prog = effProg ∧ h.layout = mkX64V2Layout rc effProg baseAddr ∧
+      h.prog = effProg ∧ h.layout.toSpec = mkX64V2Layout rc effProg baseAddr ∧
       x64V2Scc.code.IsInfixAt h.prog k₀ ∧
       blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
       @_root_.Host.LabelsUnique h ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
-        effProg h.layout blob ∧
+        effProg h.layout.toSpec blob ∧
       (∀ f ∈ certMod.fns,
         x64Target.Defined h f.name ∧
         x64Target.FnSpec h f.name
@@ -379,7 +380,7 @@ private meta def checkObjdumpParity (tag : String) (prog : _root_.Program)
 
 private meta def compileCorpus (tag : String) (m : LeanQbe.T.Module) : IO _root_.Program := do
   match Driver.compileFns x64Isa x64LegalTarget m.fns with
-  | .ok dirs => pure (dirs ++ m.exits.map x64Target.frame.label)
+  | .ok dirs => pure (dirs ++ m.exits.map x64Frame.label)
   | .error e => throw <| IO.userError s!"{tag}: Driver.compileFns failed: {e}"
 
 /-! ## 4. Negative Kernel Regression Tests (`¬ XedKrakenDecodeRel`) -/
@@ -627,7 +628,7 @@ run_meta do
   let (uDirs, uBytes, uInsns) ← checkObjdumpParity "allOps" allOpsTestProg (some "entry_fn") true
   let kProg ← compileCorpus "kissat" LeanQbe.T.Examples.Kissat.Plain.plainModule
   let bProg ← compileCorpus "bitblast"
-    LeanQbe.T.Examples.Bitblast.Src.ArtSolver.ariscaSolverModule
+    LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule
   let aProg ← compileCorpus "arrayDemo" LeanQbe.T.LeanLCNF.arrayDemoLinkedMod
   let lProg ← compileCorpus "lrat" LeanQbe.T.Examples.LratBytes.lratBytesModule
   let (kDirs, kBytes, kInsns) ← checkObjdumpParity "kissat" kProg none
@@ -665,12 +666,12 @@ run_meta do
     s!"kissat={kDirs}/{kInsns} ({kBytes}B), bitblast={bDirs}/{bInsns} ({bBytes}B), " ++
     s!"arrayDemo={aDirs}/{aInsns} ({aBytes}B), lrat={lDirs}/{lInsns} ({lBytes}B)"
 
-#print axioms encodeDirectiveAt_instr_sound
-#print axioms assembleX64With_refines
-#print axioms x64AsmArch_assemble_refines
-#print axioms linkedCert_codeBlob_sound
-#print axioms linkedCertScc_codeBlob_sound
-#print axioms x64V2Cert_codeBlob_sound
-#print axioms x64V2Scc_codeBlob_sound
+#assert_std3 encodeDirectiveAt_instr_sound
+#assert_std3 assembleX64With_refines
+#assert_std3 x64AsmArch_assemble_refines
+#assert_std3 linkedCert_codeBlob_sound
+#assert_std3 linkedCertScc_codeBlob_sound
+#assert_std3 x64V2Cert_codeBlob_sound
+#assert_std3 x64V2Scc_codeBlob_sound
 
 end LeanQbeTest.T.Amd64AsmV2Test

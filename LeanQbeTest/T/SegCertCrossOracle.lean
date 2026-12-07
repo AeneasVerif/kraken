@@ -94,8 +94,6 @@ private def renderCrossShardFile (shardMod : String) (blocks : List (List String
     "-/",
     "module",
     "",
-    "public import LeanQbe.T.Target",
-    "",
     "/-!",
     s!"# Precomputed `CrossPlan` RLE Oracle Shard `{shardMod}`",
     "-/",
@@ -381,21 +379,11 @@ def runKissatOracleWithCross (cfg : ArchOracleCfg) (args : List String)
 /-! ## 3. Additional Dual-Arch Solver & Runtime Oracle Drivers (`P0-07`) -/
 
 /-- Generate `Cec/Build/Oracle/<ArchDir>/FrontDoor.lean` (`20` fns, `maxBound = 4096`). -/
-def runCecFrontDoorOracle (cfg : ArchOracleCfg) (args : List String)
-    (cecCoreFns cecFdFns : List Fn)
-    (cecCoreExt : List (SigEntry × Nat)) (cecCoreHints : List cfg.isa.Hints) : IO Unit := do
-  let buildDir := args.headD "LeanQbe/T/Examples/Cec/Build"
+def runCecFrontDoorOracle (cfg : ArchOracleCfg) (buildDir : String)
+    (cecFdFns : List Fn) (chkPair : SigEntry × Nat) : IO Unit := do
   let outDir := s!"{buildDir}/Oracle/{cfg.archDir}"
   IO.FS.createDirAll outDir
-  let coreBounds ← match compileModule cfg.isa cfg.lt cfg.isa.frame.raBytes
-      cecCoreExt [] 0 cecCoreFns cecCoreHints with
-    | .ok (_, bs) => pure bs
-    | .error e => throw (IO.userError s!"cecCore compileModule failed: {e}")
-  let some chkFn := cecCoreFns.find? (·.name == "cec_check_bytes")
-    | throw (IO.userError "cec_check_bytes not found in cecCoreModule")
-  let some (_, chkBnd) := coreBounds.find? (·.1 == "cec_check_bytes")
-    | throw (IO.userError "cec_check_bytes bound not found")
-  let ext0 := [(chkFn.sig, chkBnd)]
+  let ext0 := [chkPair]
   let modNs := s!"LeanQbe.T.Examples.Cec.Build.Oracle.{cfg.archDir}.FrontDoor"
   let preFns ← match preEvalOracleFlats cfg.isa cfg.lt (fun _ => false) 0
       (cecFdFns.map toTFlatFn) with
@@ -423,26 +411,13 @@ private def fmtExtDefNamed (defName : String) (doc : String)
   s!"/-- {doc} -/\n@[expose] def {defName} : List (SigEntry × Nat) :=\n  [" ++
     String.intercalate ",\n   " items ++ "]\n"
 
-/-- Generate `Vibesat/Link/<ArchDir>/Oracle.lean` (`23` tail fns + `vgHelperExt` + `vgPhase3Ext`)
-with zero `FEmitData` / `CrossOracle` dependency. -/
-def runVibesatOracle (cfg : ArchOracleCfg) (args : List String)
-    (policy : InlinePolicy) (kissatSegs : List SegInput)
-    (hostGuestExt : List (SigEntry × Nat)) (tailFns : List Fn) : IO Unit := do
-  let defaultOut := s!"LeanQbe/T/Examples/Vibesat/Link/{cfg.archDir}/Oracle.lean"
-  let outFile : System.FilePath := args.headD defaultOut
+/-- Generate `Vibesat/Link/<ArchDir>/Oracle.lean` (`25` tail fns + `vgHelperExt` + `vgPhase3Ext`)
+from precomputed `kissatLeafExt` with zero `FEmitData` / `CrossOracle` dependency. -/
+def runVibesatOracle (cfg : ArchOracleCfg) (outFile : System.FilePath)
+    (kissatLeafExt hostGuestExt : List (SigEntry × Nat)) (tailFns : List Fn) : IO Unit := do
   if let some parent := outFile.parent then
     IO.FS.createDirAll parent
-  let (_, infos) := computeSegPlans policy kissatSegs
-  let leafFlats := (infos.dropLast).flatMap (·.inlinedFlats)
-  let leafPre ← match preEvalOracleFlats cfg.isa cfg.lt (fun _ => false) 0 leafFlats with
-    | .ok xs => pure xs
-    | .error e => throw (IO.userError e)
-  let mut kissatExt : List (SigEntry × Nat) := []
-  for pf in leafPre do
-    match checkAndBoundExt cfg.isa cfg.isa.frame.raBytes [] 0 kissatExt pf.hints pf.ext with
-    | some b => kissatExt := (pf.sig, b) :: kissatExt
-    | none => throw (IO.userError s!"Vibesat Kissat-leaf bound check failed: {pf.name}")
-  let ext0 := hostGuestExt ++ kissatExt
+  let ext0 := hostGuestExt ++ kissatLeafExt
   let modNs := s!"LeanQbe.T.Examples.Vibesat.Link.{cfg.archDir}.Oracle"
   let preFns ← match preEvalOracleFlats cfg.isa cfg.lt (fun _ => false) 0
       (tailFns.map toTFlatFn) with
@@ -466,10 +441,8 @@ def runVibesatOracle (cfg : ArchOracleCfg) (args : List String)
   IO.println s!"{cfg.archTag} Vibesat Oracle: {rows.length} fns, maxBound={maxB} -> {outFile}"
 
 /-- Generate `LeanQbe/T/<ArchDir>/LcnfC0FullCert<ArchTitle>Oracle.lean` (`80` fns + `allExt`). -/
-def runLcnfC0Oracle (cfg : ArchOracleCfg) (args : List String)
+def runLcnfC0Oracle (cfg : ArchOracleCfg) (outFile : System.FilePath)
     (rtC0Fns : List Fn) (exits : List Sym := ["lcnf_panic"]) (nX : Nat := 64) : IO Unit := do
-  let defaultOut := s!"LeanQbe/T/{cfg.archDir}/LcnfC0FullCert{cfg.archTitle}Oracle.lean"
-  let outFile : System.FilePath := args.headD defaultOut
   if let some parent := outFile.parent then
     IO.FS.createDirAll parent
   let modNs := s!"LeanQbe.T.{cfg.archDir}.LcnfC0FullCert{cfg.archTitle}Oracle"

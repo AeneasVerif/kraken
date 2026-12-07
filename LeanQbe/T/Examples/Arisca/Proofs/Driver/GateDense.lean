@@ -11,7 +11,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.FrameCalc
@@ -32,7 +33,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 open Std
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC
@@ -185,14 +185,14 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
   let Rest := DenseRest s bindArr ruleOff ruleN partnerArr dRest gsy gcl gch rsM rsL rsH rsPool F
   change Dense8 cx s Rest d0 d1 d2 d3 d4 d5 d6 d7 m at hm
   dsimp only [Dense8] at hm
-  apply head_wp_add (va := cx) (vb := (176 : BitVec 64)) rfl rfl
-  c0_hsteps_nogrp
+  apply FC.Head.head_wp_add (va := cx) (vb := (176 : BitVec 64)) rfl rfl
+  ar_hsteps_nogrp
   refine dense_dlit hDlit (arCtxMem cx s ⋆ array64 (s.dense + 128#64) d1 ⋆
       array64 (s.dense + 256#64) d2 ⋆ array64 (s.dense + 384#64) d3 ⋆
       array64 (s.dense + 512#64) d4 ⋆ array64 (s.dense + 640#64) d5 ⋆
       array64 (s.dense + 768#64) d6 ⋆ array64 (s.dense + 896#64) d7 ⋆ Rest)
     (by decide) hd0 (by dsimp only [Arg.val]; framecalc) fun a0 _ ha0 hm0 => ?_
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   refine dense_dlit hDlit (arCtxMem cx s ⋆ array64 s.dense a0 ⋆
       array64 (s.dense + 256#64) d2 ⋆ array64 (s.dense + 384#64) d3 ⋆
       array64 (s.dense + 512#64) d4 ⋆ array64 (s.dense + 640#64) d5 ⋆
@@ -203,7 +203,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
       Dense8 cx s Rest a0 a1 a2 d3 d4 d5 d6 d7 m2) ?_ ?_
   · rintro _ _ m2 ⟨a2, ha2, hm2⟩
     dsimp only [Dense8] at hm2
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     refine dense_dzero hDzero (arCtxMem cx s ⋆ array64 s.dense a0 ⋆
         array64 (s.dense + 128#64) a1 ⋆ array64 (s.dense + 256#64) a2 ⋆
         array64 (s.dense + 384#64) d3 ⋆ array64 (s.dense + 512#64) d4 ⋆
@@ -231,7 +231,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
       framecalc using hm'
     · intro J hJ
       let Rbase : Mem 64 → Prop := arCtxMem cx s ⋆ array64 (s.dense + 256#64) a2 ⋆ Rest
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       · refine dense_dmul hDmul (array64 (s.dense + 384#64) d3 ⋆
             array64 (s.dense + 512#64) d4 ⋆ array64 (s.dense + 640#64) d5 ⋆
             array64 (s.dense + 896#64) a7 ⋆ Rbase)
@@ -246,7 +246,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
           · rintro _ _ _ rfl
             let R4 := array64 (s.dense + 512#64) d4 ⋆ array64 (s.dense + 640#64) d5 ⋆
               array64 (s.dense + 896#64) a7 ⋆ Rbase
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             refine dense_dmul hDmul (array64 (s.dense + 768#64) d6 ⋆ R4) ha0 ha1 hd3
               (by simp only [R4, Rbase, Arg.val, doff16, doff48] at hm7 ⊢; framecalc)
               fun b3 _ hb3 hma => ?_
@@ -265,7 +265,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                 ∃ d6c : List (BitVec 64), d6c.length = 16) ?_ ?_
             · rintro _ ⟨_, _⟩ m5 ⟨⟨c0, c1, c2, c3, c4, c5, c6, c7, hc0, hc1, hc2, hc3, hc4,
                 hc5, hc6, hc7, hm5⟩, _⟩
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               refine dense_daxpy hDaxpy (arCtxMem cx s ⋆ array64 s.dense c0 ⋆
                   array64 (s.dense + 128#64) c1 ⋆ array64 (s.dense + 256#64) c2 ⋆
                   array64 (s.dense + 512#64) c4 ⋆ array64 (s.dense + 640#64) c5 ⋆
@@ -275,7 +275,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
               exact hJ2 () _ ⟨c0, c1, c2, c3, c4, c5, c6', c7, hc0, hc1, hc2, hc3, hc4, hc5,
                 hc6', hc7, by simp only [Dense8, Arg.val, doff48, doff96] at hmf ⊢; framecalc⟩
             · intro J4 hJ4
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               · exact hJ4 ((-1#64), ()) _ ⟨⟨a0, a1, a2, b3, d4, d5, b6'', a7, ha0, ha1, ha2, hb3,
                   hd4, hd5, hb6'', ha7, by
                     simp only [Dense8, R4, Rbase, Arg.val, doff16, doff96] at hmd ⊢
@@ -285,7 +285,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                     simp only [Dense8, R4, Rbase, Arg.val, doff16, doff96] at hmd ⊢
                     framecalc⟩, b6'', hb6''⟩
           · intro J3 hJ3
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             · exact hJ3 () m7 rfl
             · exact hJ3 () m7 rfl
             · refine wp_join_group (fun _ m4o => DenseInv cx s Rest m4o)
@@ -294,7 +294,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                 · rintro _ _ _ rfl
                   let R5 := array64 (s.dense + 896#64) a7 ⋆ Rbase
                   let R5no2 := array64 (s.dense + 896#64) a7 ⋆ arCtxMem cx s ⋆ Rest
-                  c0_hsteps_nogrp
+                  ar_hsteps_nogrp
                   refine dense_dzero hDzero (array64 s.dense a0 ⋆ array64 (s.dense + 128#64) a1 ⋆
                       array64 (s.dense + 384#64) d3 ⋆ array64 (s.dense + 512#64) d4 ⋆
                       array64 (s.dense + 640#64) d5 ⋆ R5) hd6
@@ -343,7 +343,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                   refine wp_join_group (fun _ mW => DenseInv cx s Rest mW)
                     (fun _ _ mW hmW => hJ4o () mW hmW) fun J5 hJ5 => by
                     let R3 := array64 (s.dense + 512#64) c4' ⋆ R5
-                    c0_hsteps_nogrp
+                    ar_hsteps_nogrp
                     · refine dense_dzero hDzero (array64 s.dense a0 ⋆
                           array64 (s.dense + 128#64) a1 ⋆
                           array64 (s.dense + 640#64) c5 ⋆ array64 (s.dense + 768#64) c6_3 ⋆ R3) hc3
@@ -391,13 +391,13 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                         (fun Jq kq ⟨q, _⟩ mQ hrecQ ⟨hq_le, hkq, r6, hr6, hmQ⟩ => by
                           subst hkq
                           dsimp only [Dense8] at hrecQ hq_le hmQ ⊢
-                          c0_hsteps_nogrp
+                          ar_hsteps_nogrp
                           · have hq_lt : q.toNat < 16 := hc
                             have hq36 : (BitVec.setWidth 64 q).toNat < c3_6.length := by
                               rw [bv64_sw_toNat, hc3_6]; exact hq_lt
                             have hqr6 : (BitVec.setWidth 64 q).toNat < r6.length := by
                               rw [bv64_sw_toNat]; omega
-                            refine head_wp_load
+                            refine FC.Head.head_wp_load
                               (addr := s.dense + 384#64 + BitVec.setWidth 64 q * 8)
                               (by simp only [Arg.val, doff48])
                               (c0_load_array64 (R := arCtxMem cx s ⋆ array64 s.dense a0 ⋆
@@ -405,7 +405,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                                 array64 (s.dense + 512#64) c4' ⋆ array64 (s.dense + 640#64) c5 ⋆
                                 array64 (s.dense + 768#64) r6 ⋆ array64 (s.dense + 896#64) a7 ⋆
                                 Rest) (by framecalc using hmQ) hq36) ?_
-                            refine head_wp_store
+                            refine FC.Head.head_wp_store
                               (addr := s.dense + 768#64 + BitVec.setWidth 64 q * 8)
                               rfl (by simp only [Arg.val, doff96])
                               (c0_store_array64 (R := arCtxMem cx s ⋆ array64 s.dense a0 ⋆
@@ -413,7 +413,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                                 array64 (s.dense + 384#64) c3_6 ⋆ array64 (s.dense + 512#64) c4' ⋆
                                 array64 (s.dense + 640#64) c5 ⋆ array64 (s.dense + 896#64) a7 ⋆
                                 Rest) _ (by framecalc using hmQ) hqr6) fun mQ' hmQ' => ?_
-                            c0_hsteps_nogrp
+                            ar_hsteps_nogrp
                             let r6' := r6.set (BitVec.setWidth 64 q).toNat
                               (c3_6[(BitVec.setWidth 64 q).toNat]'hq36)
                             refine hrecQ (16 - (q + 1).toNat) (q + 1, ()) mQ'
@@ -425,7 +425,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                           · exact hJ5 () mQ (dense_inv_last ha0 ha1 ha2 hc3_6 hc4' hc5 hr6 ha7
                               hmQ))
                         (fun Jq hJq => by
-                          c0_hsteps
+                          ar_hsteps
                           exact hJq 16 (0#32, ()) _ ⟨Nat.zero_le _, rfl, c6_3, hc6_3, by
                             simp only [Dense8, R3, R5, Rbase, Arg.val, doff48, doff80] at hmN ⊢
                             framecalc⟩)
@@ -440,7 +440,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                         (fun _ _ mK hmK => hJ5 () mK hmK) fun J6 hJ6 => by
                         let R7 := array64 (s.dense + 384#64) c3 ⋆ array64 (s.dense + 512#64) c4' ⋆
                           array64 (s.dense + 640#64) c5 ⋆ array64 (s.dense + 768#64) c6_4 ⋆ Rbase
-                        c0_hsteps_nogrp
+                        ar_hsteps_nogrp
                         · refine dense_daxpy hDaxpy (array64 (s.dense + 128#64) a1 ⋆ R7) ha7 ha0
                             (by
                               simp only [R7, R3, R5, Rbase, Arg.val, doff80, doff96,
@@ -469,7 +469,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                               8 < c7_3.length := by
                             rw [show (BitVec.ofNat (OfNat.ofNat 64)
                                 (OfNat.ofNat 8) * 8).toNat / 8 = 8 from by decide]; omega
-                          c0_hsteps_nogrp
+                          ar_hsteps_nogrp
                           let c7_4 := c7_3.set idx8 (c7_3[idx8]'hidx8 + (0 - 2))
                           exact hJ6 () _ (dense_inv_last (a7 := c7_4) ha0 ha1 ha2 hc3 hc4' hc5 hc6_4
                             (by dsimp only [c7_4]; rw [List.length_set]; exact hc7_3)
@@ -481,7 +481,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                               simp only [Dense8, R3, R5, Rbase, Arg.val, doff80, doff96] at hmI ⊢
                               framecalc))
                 · intro J4 hJ4
-                  c0_hsteps_nogrp
+                  ar_hsteps_nogrp
                   · exact hJ4 () m7 rfl
                   · exact hJ4 () m7 rfl
                   · exact hJ4 () m7 rfl
@@ -509,14 +509,14 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                         b7_2.length := by
                       rw [show (BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 8) * 8).toNat / 8 =
                         8 from by decide]; omega
-                    c0_hsteps_nogrp
+                    ar_hsteps_nogrp
                     let b7_3 := b7_2.set idx8 (b7_2[idx8]'hidx8 + (0 - 2))
                     exact hJ4o () _ (dense_inv_last (a7 := b7_3) ha0 ha1 ha2 hd3 hd4 hd5 hb6
                       (by dsimp only [b7_3]; rw [List.length_set]; exact hb7_2)
                       (by simp only [Dense8, Rbase, b7_3, idx8, doff16, doff112] at hm ⊢
                           framecalc using hm))
   · intro J2 hJ2
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · refine dense_dlit hDlit (arCtxMem cx s ⋆ array64 s.dense a0 ⋆
           array64 (s.dense + 128#64) a1 ⋆ array64 (s.dense + 384#64) d3 ⋆
           array64 (s.dense + 512#64) d4 ⋆ array64 (s.dense + 640#64) d5 ⋆

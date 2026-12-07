@@ -10,6 +10,7 @@ import LeanQbe.T.OptLemmas
 import LeanQbe.T.Main
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.IfOpt
 meta import LeanQbe.T.LoopRotate
 meta import LeanQbe.T.Opt
@@ -519,19 +520,19 @@ def plainMidFns : List Fn :=
 
 /-! ## 4. Axiom audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.Func.ifOpt_wf
-#print axioms LeanQbe.T.Func.ifOpt_spec
-#print axioms LeanQbe.T.Func.ifOpt_callsOk
-#print axioms LeanQbe.T.Func.ifOptBits_wf
-#print axioms LeanQbe.T.Func.ifOptBits_spec
-#print axioms LeanQbe.T.Func.ifOptBits_callsOk
-#print axioms LeanQbe.T.Func.loopRotate_wf
-#print axioms LeanQbe.T.Func.loopRotate_spec
-#print axioms LeanQbe.T.Func.loopRotate_callsOk
-#print axioms LeanQbeTest.T.IfOptLoopRotB5Test.bvaHop1Diamond_spec
-#print axioms LeanQbeTest.T.IfOptLoopRotB5Test.propLitRawClamp_spec
-#print axioms LeanQbeTest.T.IfOptLoopRotB5Test.threeLevelCall_callsOk
-#print axioms LeanQbeTest.T.IfOptLoopRotB5Test.partialTailLoop_rot_spec
-#print axioms LeanQbeTest.T.IfOptLoopRotB5Test.pWrap_rot_callsOk
+#assert_std3 LeanQbe.T.Func.ifOpt_wf
+#assert_std3 LeanQbe.T.Func.ifOpt_spec
+#assert_std3 LeanQbe.T.Func.ifOpt_callsOk
+#assert_std3 LeanQbe.T.Func.ifOptBits_wf
+#assert_std3 LeanQbe.T.Func.ifOptBits_spec
+#assert_std3 LeanQbe.T.Func.ifOptBits_callsOk
+#assert_std3 LeanQbe.T.Func.loopRotate_wf
+#assert_std3 LeanQbe.T.Func.loopRotate_spec
+#assert_std3 LeanQbe.T.Func.loopRotate_callsOk
+#assert_std3 LeanQbeTest.T.IfOptLoopRotB5Test.bvaHop1Diamond_spec
+#assert_std3 LeanQbeTest.T.IfOptLoopRotB5Test.propLitRawClamp_spec
+#assert_std3 LeanQbeTest.T.IfOptLoopRotB5Test.threeLevelCall_callsOk
+#assert_std3 LeanQbeTest.T.IfOptLoopRotB5Test.partialTailLoop_rot_spec
+#assert_std3 LeanQbeTest.T.IfOptLoopRotB5Test.pWrap_rot_callsOk
 
 end LeanQbeTest.T.IfOptLoopRotB5Test

@@ -32,15 +32,12 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
-import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -102,12 +99,6 @@ DOWNSTREAM_TARGETS: tuple[str, ...] = (
     "kissat-plain",
 )
 
-DOWNSTREAM_WAVES: tuple[tuple[str, ...], ...] = (
-    ("bitblast", "vibesat", "lcnf-c0", "kissat-plain"),
-    ("arisca", "cec"),
-    ("cec-art", "cec-frontdoor"),
-)
-
 ARCH_TO_SCRIPT: dict[str, str] = {
     "common": "scripts/GenOracleCommon.lean",
     "x64": "scripts/GenOracleX64.lean",
@@ -123,30 +114,9 @@ ARCH_TO_EXE: dict[str, str] = {
 INTERPRETED_BUILD_LIBS: tuple[str, ...] = (
     "LeanQbeTest.T.SegCertOracleCommon",
     "LeanQbeTest.T.SegCertCrossOracle",
+    "LeanQbeTest.T.SegCertOracleDriver",
     "LeanQbeTest.T.DetRelocOracle",
     "LeanQbeTest.T.KissatOracleSegs",
-)
-
-KISSAT_DOWNSTREAM_INPUTS: tuple[str, ...] = (
-    "LeanQbe/T/Examples/Kissat/Build/Oracle/Search.lean",
-    "LeanQbe/T/Examples/Kissat/Build/Oracle/Amd64/Internal.lean",
-    "LeanQbe/T/Examples/Kissat/Build/Oracle/Amd64/Kitten.lean",
-    "LeanQbe/T/Examples/Kissat/Build/Oracle/Amd64/Search.lean",
-    "LeanQbe/T/Examples/Kissat/Build/Oracle/Arm64/Internal.lean",
-    "LeanQbe/T/Examples/Kissat/Build/Oracle/Arm64/Kitten.lean",
-    "LeanQbe/T/Examples/Kissat/Build/Oracle/Arm64/Search.lean",
-)
-
-BITBLAST_CORE_OUTPUTS: tuple[str, ...] = (
-    "LeanQbe/T/Examples/Bitblast/Build/Oracle/Amd64/Core.lean",
-    "LeanQbe/T/Examples/Bitblast/Build/Oracle/Arm64/Core.lean",
-)
-
-WAVE2_DOWNSTREAM_INPUTS: tuple[str, ...] = (
-    "LeanQbe/T/Examples/Arisca/Build/Oracle/Amd64/WasmFull.lean",
-    "LeanQbe/T/Examples/Arisca/Build/Oracle/Arm64/WasmFull.lean",
-    "LeanQbe/T/Examples/Cec/Build/Oracle/Amd64/Core.lean",
-    "LeanQbe/T/Examples/Cec/Build/Oracle/Arm64/Core.lean",
 )
 
 FIDELITY_HELPER_THMS: tuple[str, ...] = (
@@ -412,7 +382,7 @@ def render_fidelity_obj_shard(
     dir_nm = "Amd64" if is_x64 else "Arm64"
     targ = "x64Target" if is_x64 else "armTarget"
     imports = [
-        "public import LeanQbe.T.MainCertSeg",
+        "public import LeanQbe.T.MainCertSegApi",
         f"public import LeanQbe.T.{dir_nm}.TargLemmas",
     ]
     has_heavy = False
@@ -976,12 +946,51 @@ def check_kissat_detreloc_parity(root: Path) -> list[str]:
     return errs
 
 
+def check_oracle_driver_parity(root: Path) -> list[str]:
+    """Verify bootstrap-free `GenOracle*` imports and Vibesat guest-bound parity when present."""
+    driver_p = root / "LeanQbeTest/T/SegCertOracleDriver.lean"
+    if not driver_p.is_file():
+        return []
+    errs: list[str] = []
+    check_rels = (
+        "LeanQbeTest/T/SegCertOracleDriver.lean",
+        "scripts/GenOracleX64.lean",
+        "scripts/GenOracleArm64.lean",
+        "scripts/GenOracleCommon.lean",
+    )
+    imp_re = re.compile(r"^\s*(?:public\s+)?(?:meta\s+)?import\s+([A-Za-z0-9_.]+)", re.M)
+    for rel in check_rels:
+        p = root / rel
+        if not p.is_file():
+            continue
+        for mod in imp_re.findall(p.read_text(encoding="utf-8")):
+            if ".Build." in mod:
+                errs.append(f"{rel}: forbidden bootstrap import `{mod}`")
+    dtxt = driver_p.read_text(encoding="utf-8")
+    for const_nm, link_rel in (
+        ("vibesatX64GuestBound", "LeanQbe/T/Examples/Vibesat/Link/Amd64.lean"),
+        ("vibesatArm64GuestBound", "LeanQbe/T/Examples/Vibesat/Link/Arm64.lean"),
+    ):
+        lp = root / link_rel
+        if not lp.is_file():
+            continue
+        m_drv = re.search(rf"\bdef\s+{const_nm}\s*:\s*Nat\s*:=\s*(\d+)", dtxt)
+        m_lnk = re.search(r"\(guestBound\s*:=\s*(\d+)\)", lp.read_text(encoding="utf-8"))
+        if not m_drv or not m_lnk or m_drv.group(1) != m_lnk.group(1):
+            errs.append(
+                f"SegCertOracleDriver.{const_nm} ({m_drv.group(1) if m_drv else 'missing'}) != "
+                f"{link_rel} guestBound ({m_lnk.group(1) if m_lnk else 'missing'})"
+            )
+    return errs
+
+
 def run_all_checks(root: Path) -> int:
     """Run all `<1s` static dual-arch parity, CrossOracle, FidelityObj, and DetReloc checks."""
     errs: list[str] = []
     errs.extend(check_kissat_dual_oracle_and_build_parity(root))
     errs.extend(check_fidelity_obj_drift(root))
     errs.extend(check_kissat_detreloc_parity(root))
+    errs.extend(check_oracle_driver_parity(root))
     if errs:
         print(f"regen_all_certs (--check): FAILED ({len(errs)} issue(s)):", file=sys.stderr)
         for e in errs[:40]:
@@ -1079,49 +1088,6 @@ def _resolve_oracle_cmd(
     if not interpreted and (dry_run or (root / exe_rel).is_file()):
         return [exe_rel, target, *extra]
     return ["lake", "env", "lean", "--run", ARCH_TO_SCRIPT[arch], target, *extra]
-
-
-def _snapshot_sha256s(root: Path, rel_paths: Iterable[str]) -> dict[str, bytes | None]:
-    snaps: dict[str, bytes | None] = {}
-    for rel in rel_paths:
-        p = root / rel
-        snaps[rel] = hashlib.sha256(p.read_bytes()).digest() if p.is_file() else None
-    return snaps
-
-
-def _changed_since_snapshot(root: Path, before: dict[str, bytes | None]) -> list[str]:
-    changed: list[str] = []
-    for rel, old_digest in before.items():
-        p = root / rel
-        cur_digest = hashlib.sha256(p.read_bytes()).digest() if p.is_file() else None
-        if cur_digest != old_digest:
-            changed.append(rel)
-    return changed
-
-
-def _rebuild_downstream_inputs(
-    *,
-    root: Path,
-    jobs: int,
-    dry_run: bool,
-    interpreted: bool,
-    changed_lean_paths: list[str],
-) -> None:
-    """Rebuild downstream generator `.olean`/binaries after upstream oracle files change."""
-    if not changed_lean_paths:
-        return
-    if interpreted:
-        targets = [
-            ".".join(Path(rel).with_suffix("").parts) for rel in changed_lean_paths
-        ]
-    else:
-        targets = [ARCH_TO_EXE["x64"], ARCH_TO_EXE["arm64"]]
-    _run_cmd(
-        ["bash", "scripts/build_bounded.sh", *targets],
-        cwd=root,
-        jobs=jobs,
-        dry_run=dry_run,
-    )
 
 
 def _write_if_changed(dest: Path, content: str, *, dry_run: bool) -> bool:
@@ -1251,11 +1217,6 @@ def run_regeneration(args: argparse.Namespace) -> int:
     try:
         stage_dir = Path(args.stage_dir).resolve() if args.stage_dir else Path(tmp_ctx.name)
         kissat_build_dst = out_root / "LeanQbe/T/Examples/Kissat/Build"
-        kissat_in_snap = (
-            _snapshot_sha256s(root, KISSAT_DOWNSTREAM_INPUTS)
-            if (want_plans or want_oracle) and want_down and out_root == root and not dry_run
-            else {}
-        )
 
         if want_plans:
             print("== regen_all_certs: 1. Kissat arch-neutral plans & Exports ==")
@@ -1397,45 +1358,23 @@ def run_regeneration(args: argparse.Namespace) -> int:
 
         if want_down:
             print("== regen_all_certs: 6. Downstream dual-arch solver & runtime Oracles ==")
-            if not args.skip_build and kissat_in_snap:
-                _rebuild_downstream_inputs(
-                    root=root,
-                    jobs=jobs,
-                    dry_run=dry_run,
-                    interpreted=interpreted,
-                    changed_lean_paths=_changed_since_snapshot(root, kissat_in_snap),
-                )
-            wave_inputs: tuple[tuple[str, ...], ...] = (
-                BITBLAST_CORE_OUTPUTS,
-                WAVE2_DOWNSTREAM_INPUTS,
-                (),
-            )
-            for wave_targets, watch_rels in zip(DOWNSTREAM_WAVES, wave_inputs):
-                before_wave = (
-                    _snapshot_sha256s(root, watch_rels)
-                    if watch_rels and not dry_run and not args.skip_build
-                    else {}
-                )
-                cmds = [
+            down_extra = ["--out-root", str(out_root)] if out_root != root else []
+            _run_parallel_cmds(
+                [
                     _resolve_oracle_cmd(
                         root,
                         arch,
-                        tgt,
+                        "all-downstream",
+                        *down_extra,
                         interpreted=interpreted,
                         dry_run=dry_run,
                     )
-                    for tgt in wave_targets
                     for arch in ("x64", "arm64")
-                ]
-                _run_parallel_cmds(cmds, cwd=root, jobs=jobs, dry_run=dry_run)
-                if before_wave:
-                    _rebuild_downstream_inputs(
-                        root=root,
-                        jobs=jobs,
-                        dry_run=dry_run,
-                        interpreted=interpreted,
-                        changed_lean_paths=_changed_since_snapshot(root, before_wave),
-                    )
+                ],
+                cwd=root,
+                jobs=jobs,
+                dry_run=dry_run,
+            )
 
         sync_script = root / "scripts/sync_hubs.py"
         if (

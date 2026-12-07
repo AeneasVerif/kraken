@@ -8,6 +8,7 @@ public import Std.Sat.CNF
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
+public import LeanQbe.T.Examples.Cec.Model.WireFast
 public import LeanQbe.T.Examples.Cec.Model.Strash
 public import LeanQbe.T.Examples.Cec.Model.ConeTseitin
 

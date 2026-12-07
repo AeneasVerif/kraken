@@ -4,9 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # Shared Pure-Lits Helpers for `Proofs.OpsShiftMul.*` (`Proofs.OpsShiftMul.Basic`)
@@ -20,8 +19,8 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
 open Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.ProofKit.U32Kit (bv32_setWidth64_toNat)
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib

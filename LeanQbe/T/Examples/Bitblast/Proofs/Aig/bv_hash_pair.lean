@@ -6,11 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_hash_pair
 public import LeanQbe.T.Examples.Bitblast.Src.Aig
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_hash_pair` (`Proofs.Aig.bv_hash_pair`)
@@ -21,9 +17,8 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
-open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Src.Aig
 
@@ -31,8 +26,7 @@ open LeanQbe.T.Examples.Bitblast.Src.Aig
 public theorem bv_hash_pair_wp (Γ : Env) :
     ∀ xs m Q X, bvHashPairSpec xs m Q X → Func.wp Γ bv_hash_pair_body xs m Q X := by
   rintro ⟨lhs, rhs, ⟨⟩⟩ m Q X hQ
-  rw [Func.wp]
-  delta bv_hash_pair_body
+  rw [Func.wp]; delta bv_hash_pair_body
   sym => fsteps
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Aig

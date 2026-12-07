@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Arm64.IselPairLemmas2
+public import LeanQbe.T.Arm64.IselPairLemmas4
 public import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Logic.MemLemmas
@@ -67,7 +67,7 @@ private theorem pair_labelAddr_inv {hp : PairHost} {j : Nat} {l : Sym}
     | atBase pIdx =>
       rw [hm] at hlab; simp only [PairAddr.real.injEq] at hlab
       exact ⟨hp.k0 + pIdx, hlab, rfl⟩
-    | inPair _ _ | inPair3_1 _ _ | inPair3_2 _ _ => rw [hm] at hlab; cases hlab
+    | inPair _ _ | inPair3_1 _ _ | inPair3_2 _ _ | inBlk _ _ _ => rw [hm] at hlab; cases hlab
 
 private theorem lift_local_run {hp : PairHost} {k : Nat} {c : List Directive}
     {s : MachineData} {post : PairState → Prop}
@@ -324,6 +324,15 @@ theorem pairGprSpec : GprTarget pairMach armGpr armScratch where
   selectNeg_spec hfn hs ha hrx hrd hpc hgx := by
     cases hfn; exact pair_fallsTo_of_arm (armSelectNeg_pureB hs)
       (armTarget.gprSpec.selectNeg_spec rfl hs ha hrx hrd hpc hgx)
+  cmpZeroMemJcc_spec hfn hcz hc hlab ha hm hcont := by
+    cases hfn
+    exact lift_branch_run _ hc (armCmpZeroMemJcc_nonpair hcz) hlab hcont
+      fun hc' hlab' hcont' => armTarget.gprSpec.cmpZeroMemJcc_spec rfl hcz hc' hlab' ha hm hcont'
+  cmpZeroMemZextIdxJcc_spec hfn hcz hc hlab hrb hri hvb hvi hm hcont := by
+    cases hfn
+    exact lift_branch_run _ hc (armCmpZeroMemZextIdxJcc_nonpair hcz) hlab hcont
+      fun hc' hlab' hcont' => armTarget.gprSpec.cmpZeroMemZextIdxJcc_spec rfl hcz hc' hlab'
+        hrb hri hvb hvi hm hcont'
 
 theorem pairGprSpecExt : GprTargetExt pairMach armGpr armScratch where
   cmpMemZextIdx_spec hcm hb hi ha hd hgb hgi hm hpb :=
@@ -538,15 +547,33 @@ theorem pairDirs_ne_nil_of_ne_nil {ds : List Directive} (h : ds ≠ []) :
   | nil => exact absurd rfl h
   | cons d1 tl =>
     cases tl with
-    | nil => simp [pairDirs]
+    | nil => simp [pairDirs, pairDirsAux]
     | cons d2 tl' =>
       cases tl' with
-      | nil => dsimp only [pairDirs]; split <;> simp
+      | nil => dsimp only [pairDirs, pairDirsAux, List.length]; split <;> simp
       | cons d3 tl'' =>
-        dsimp only [pairDirs]
+        dsimp only [pairDirs, List.length, pairDirsAux]
         split
         · simp
-        · split <;> simp
+        · split
+          · split
+            · split
+              · rename_i out hb
+                intro hnil
+                have hlen := (pairBlock_props hb).2.1
+                have := congrArg List.length hnil
+                simp only [List.length_append, List.length_nil] at this; omega
+              · simp
+            · simp
+          · split
+            · split
+              · rename_i out hb
+                intro hnil
+                have hlen := (pairBlock_props hb).2.1
+                have := congrArg List.length hnil
+                simp only [List.length_append, List.length_nil] at this; omega
+              · simp
+            · simp
 
 theorem lowerFn_pairDirs_ne_nil {hints : armIsa.Hints} {E : Rega.Ext} {f : Fn}
     {origCode : List Directive} (hl : Rega.lowerFn armIsa hints E f = .ok origCode) :
@@ -562,17 +589,7 @@ theorem lowerFn_pairDirs_ne_nil {hints : armIsa.Hints} {E : Rega.Ext} {f : Fn}
     · cases h4 : Rega.lowerExpr _ _ _ _ _ _ _ _ _ _ <;> rw [h4] at hl <;> dsimp only at hl
       · cases hl
       · simp only [Except.ok.injEq] at hl; subst hl
-        generalize Rega.fnPrologueSave armIsa hints E ++ _ = rest
-        cases rest with
-        | nil => simp [pairDirs]
-        | cons d2 tl =>
-          cases tl with
-          | nil => dsimp only [pairDirs]; split <;> simp
-          | cons d3 tl' =>
-            dsimp only [pairDirs]
-            split
-            · simp
-            · split <;> simp
+        exact pairDirs_ne_nil_of_ne_nil (List.cons_ne_nil _ _)
 
 /-- End-to-end Arm64 lowering soundness after the `pairDirs` (`stp`/`ldp`) peephole pass:
 if `Rega.lowerFn` emits `origCode` and `pairDirs origCode` appears at `k₀` inside `host`, then

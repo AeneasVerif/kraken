@@ -13,6 +13,7 @@ import Kraken.AArch64.Parser
 import Kraken.AArch64.Semantics
 meta import Kraken.AArch64.Semantics
 import Kraken.AArch64.Sep
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Track C Held Benchmark: AArch64 `KStep` over C Structs (`record → bytes`)
@@ -32,6 +33,7 @@ set_option framecalc.check true
 namespace LeanQbeTest.T.FrameCalc.RecordArm64KStepBenchTest
 
 open Std Std.ExtHashMap Kraken.AArch64.Parser
+open Kraken (WellFormedLayout)
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open scoped LeanQbe.T.FC
 
@@ -119,11 +121,12 @@ def arm_ar_init_read_prog : Program := ⸨prog|
   ldr w10, [sp, #24]
 ⸩
 
-theorem arm_ar_init_read_correct [layout : Layout] (s₀ : MachineData)
+theorem arm_ar_init_read_correct [layout : WellFormedLayout arm_ar_init_read_prog]
+    (s₀ : MachineData)
     (R : DataMem → Prop)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (hm : (region s₀.regs.SP.toBitVec 32 ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_ar_init_read_prog))
+    Eventually (step1 arm_ar_init_read_prog.toExecutable)
       (fun s' =>
         s'.1.regs.X7 = s₀.regs.X1 ∧
         s'.1.regs.X9 = s₀.regs.X2 ∧
@@ -140,7 +143,6 @@ theorem arm_ar_init_read_correct [layout : Layout] (s₀ : MachineData)
       ⟨s₀, layout.start⟩ := by
   obtain ⟨desc0, hdesc0⟩ := ArAigDesc.of_region_frame hm
   clear hm
-  apply step_cps
   kprologue arm_ar_init_read_prog with s₀
   simp only at hdesc0 hsp_align
   have h_pos16 : (16 : Int64).toInt = 16 := rfl
@@ -192,18 +194,18 @@ def arm_bst_bump_key_prog : Program := ⸨prog|
   ldr x3, [sp, #0]
 ⸩
 
-theorem arm_bst_bump_key_correct [layout : Layout] (s₀ : MachineData)
+theorem arm_bst_bump_key_correct [layout : WellFormedLayout arm_bst_bump_key_prog]
+    (s₀ : MachineData)
     (b : BstNode) (R : DataMem → Prop)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (hm : (Eq (b.At s₀.regs.SP.toBitVec) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_bst_bump_key_prog))
+    Eventually (step1 arm_bst_bump_key_prog.toExecutable)
       (fun s' =>
         s'.1.regs.X3 = UInt64.ofBitVec b.left ∧
         (Eq (({ b with key := b.key + 1#32, right := s₀.regs.X2.toBitVec } : BstNode).At
             s₀.regs.SP.toBitVec) ⋆ R)
           s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue arm_bst_bump_key_prog with s₀
   simp only at hm hsp_align
   have h_pos8 : (8 : Int64).toInt = 8 := rfl
@@ -242,28 +244,28 @@ def arm_outer_dimacs_prog : Program := ⸨prog|
   str x3, [sp, #32]
 ⸩
 
-theorem arm_outer_dimacs_correct [layout : Layout] (s₀ : MachineData)
+theorem arm_outer_dimacs_correct [layout : WellFormedLayout arm_outer_dimacs_prog]
+    (s₀ : MachineData)
     (o : OuterDimacs) (R : DataMem → Prop)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (hm : (Eq (o.At s₀.regs.SP.toBitVec) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_outer_dimacs_prog))
+    Eventually (step1 arm_outer_dimacs_prog.toExecutable)
       (fun s' =>
         (Eq (({ o with d := { o.d with mv := o.d.mv + 1#64 }, arena_cap := s₀.regs.X3.toBitVec }
             : OuterDimacs).At s₀.regs.SP.toBitVec) ⋆ R)
           s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue arm_outer_dimacs_prog with s₀
   simp only at hm hsp_align
   have h_pos32 : (32 : Int64).toInt = 32 := rfl
   sym =>
   kstep
   tactic =>
-  simp only [hsp_align, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Int64.toInt_zero]
+  simp only [hsp_align, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
   sym =>
   kstep; kframe; kstep; kframe; kstep
   tactic =>
-  simp only [hsp_align, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Int64.toInt_zero]
+  simp only [hsp_align, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
   sym =>
   kstep; kframe; kstep; kframe; kstep
   tactic =>
@@ -284,16 +286,16 @@ def arm_bst_init_free_prog : Program := ⸨prog|
   str x3, [sp, #16]
 ⸩
 
-theorem arm_bst_init_free_correct [layout : Layout] (s₀ : MachineData)
+theorem arm_bst_init_free_correct [layout : WellFormedLayout arm_bst_init_free_prog]
+    (s₀ : MachineData)
     (R : DataMem → Prop)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (hm : (region s₀.regs.SP.toBitVec 24 ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_bst_init_free_prog))
+    Eventually (step1 arm_bst_init_free_prog.toExecutable)
       (fun s' => (region s₀.regs.SP.toBitVec 24 ⋆ R) s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
   obtain ⟨b0, hb0⟩ := BstNode.of_region_frame hm
   clear hm
-  apply step_cps
   kprologue arm_bst_init_free_prog with s₀
   simp only at hb0 hsp_align
   have h_pos8 : (8 : Int64).toInt = 8 := rfl
@@ -316,9 +318,9 @@ theorem arm_bst_init_free_correct [layout : Layout] (s₀ : MachineData)
   apply Eventually.done
   framecalc
 
-#eval Lean.collectAxioms ``arm_ar_init_read_correct
-#eval Lean.collectAxioms ``arm_bst_bump_key_correct
-#eval Lean.collectAxioms ``arm_outer_dimacs_correct
-#eval Lean.collectAxioms ``arm_bst_init_free_correct
+#assert_std3 arm_ar_init_read_correct
+#assert_std3 arm_bst_bump_key_correct
+#assert_std3 arm_outer_dimacs_correct
+#assert_std3 arm_bst_init_free_correct
 
 end LeanQbeTest.T.FrameCalc.RecordArm64KStepBenchTest

@@ -82,16 +82,6 @@ end LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 namespace LeanQbe.T.Examples.Bitblast.Spec
 
-public theorem BVWorkspaceOk.of_opsFrame {pin : Bool} {cfg : BVWorkspaceCfg} {hdr hdr' : BVHdrState}
-    {atomBases sliceOffs : List (BitVec 32)} {aigWords aigWords' : List (BitVec 64)}
-    {htSlots htSlots' litsPool litsPool' : List (BitVec 32)}
-    (hok : BVWorkspaceOkGen pin cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
-    (hfr : hdr.OpsFrame hdr')
-    (haig' : aigWords'.length = cfg.aig_cap) (hht' : htSlots'.length = cfg.ht_slots)
-    (hlits' : litsPool'.length = cfg.lits_cap) :
-    BVWorkspaceOkGen pin cfg hdr' atomBases sliceOffs aigWords' htSlots' litsPool' :=
-  hok.of_modifies hfr haig' hht' hlits'
-
 end LeanQbe.T.Examples.Bitblast.Spec
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Lib
@@ -105,17 +95,6 @@ public theorem opsShiftMulSpecTable_nodup : (opsShiftMulSpecTable.map SpecEntry.
     , "bv_mk_and", "bv_aig_or", "bv_aig_ite", "bv_lits_mark"
     , "bv_lits_release", "bv_lits_alloc", "bv_slice_ok", "bv_blast_add" ] : List String).Nodup
   decide
-
-public theorem opsShiftMulFnSpecTable_sigs :
-    opsShiftMulFnSpecTable.map SpecEntry.sig = opsShiftMulFns.map Fn.sig := by
-  rfl
-
-public theorem opsShiftMulSpecTable_noExit : ∀ e ∈ opsShiftMulSpecTable, e.noExit = true := by
-  intro e he
-  simp only [opsShiftMulSpecTable, opsShiftMulFnSpecTable, opsShiftMulExternSpecTable,
-    List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
 public theorem opsShiftMulEnv_sat : opsShiftMulEnv.Sat opsShiftMulSpecTable :=
   Env.Sat.ofTable_self opsShiftMulSpecTable_nodup

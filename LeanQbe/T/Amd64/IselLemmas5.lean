@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Amd64.IselZeroLemmas
+public import LeanQbe.T.Amd64.IselLemmasTestScr
 import LeanQbe.T.IselStepAttr
 
 /-!
@@ -514,11 +515,17 @@ private theorem x64Gpr_opScr_select_wp [Host] {E : Int64 → MachineData → Pro
         PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb) (fun w (p, q) =>
         match pc with
         | .imm b => (opCopyBitsIns w (if b then p else q) rd).map fun (c, cl) => (c, cl, scr)
-        | .flag cc =>
-          (selectFlagSeqScrIns scr w cc p q rd).map fun (c, scr1) => (c, maskNone, scr1)
+        | .flag cc => selectFlagSeqScrIns scr w cc p q rd
         | .gpr rc =>
-          (selectFlagSeqScrIns scr w .nz p q rd).map fun (c, scr1) =>
-            (x64InsI .W8 (.test (.reg (b8 rc)) (.reg (b8 rc))) :: c, maskAll, scr1)
+          let fast? : Option (List Instr × FlagMask × List (Reg64 × BitVec 64)) :=
+            match p, q with
+            | .imm ca, .imm cb => (selectGprMaskIns w rc ca cb rd).map fun (c, cl) => (c, cl, scr)
+            | _, _ => none
+          match fast? with
+          | some res => some res
+          | none =>
+            (selectFlagSeqScrIns scr w .nz p q rd).map fun (c, _, scr1) =>
+              (x64InsI .W8 (.test (.reg (b8 rc)) (.reg (b8 rc))) :: c, maskAll, scr1)
         | .vec _ => none) = some (ci, clob, scrOut))
     (hargs : ∀ r ∈ tupArgGprs (ts := [.bool, .bits n, .bits n]) (pc, pa, pb, ()), r ∉ x64Scratch)
     (hrd_sc : rd ∉ x64Scratch)
@@ -584,36 +591,68 @@ private theorem x64Gpr_opScr_select_wp [Host] {E : Int64 → MachineData → Pro
       scrOk_mono hscr fun r hr => hfr.1 r
         fun hm' => hrd_sc (by simp only [List.mem_singleton] at hm'; exact hm' ▸ hr)⟩
   | flag cc =>
-    rcases Option.map_eq_some_iff.mp hw' with ⟨⟨seq, scr1⟩, hseq, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
     have hcc : cc.interp s.status = vc := hc'
-    refine Program.wp.mono (selectFlagSeqScr_wp z32 w cc scr hz32_fn hseq hrd_sc
+    refine Program.wp.mono (selectFlagSeqScr_wp z32 w cc scr hz32_fn hw' hrd_sc
       (fun r hr => arg3_not_sc hargs r (by simpa [PArg.gprs] using hr)) hscr ha hb) ?_
-    rintro s' ⟨hrd', hzv, hfr, hm, hz', hst', hsc'⟩
+    rintro s' ⟨hrd', hzv, hfr, hm, hz', huf', hsc'⟩
     rw [hcc] at hrd' hzv
     exact ⟨(GprHolds.bits_iff w _ _).2 hrd', hz_abi s' hzv, hm,
       x64_frame_of_eq (fun r hr => hfr r (by simpa [tupDstGprs, PDst.gprs] using hr))
-        hz' (updFlags_of_status_eq hst' _), hsc'⟩
+        hz' huf', hsc'⟩
   | gpr rc =>
-    rcases Option.map_eq_some_iff.mp hw' with ⟨⟨seq, scr1⟩, hseq, hmk⟩
-    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
-    simp only [emitClean_cons]
-    refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_testb_self s rc hc')) ?_
-    rintro s1 ⟨st', rfl, hnz⟩
-    have hscr1 : ScrOk x64Mach x64Scratch scr { s with status := st' } := hscr
-    have ha1 : x64Mach.PArgHolds { s with status := st' } (.bits w.bits) pa va := by cases pa <;>
-      exact ha
-    have hb1 : x64Mach.PArgHolds { s with status := st' } (.bits w.bits) pb vb := by cases pb <;>
-      exact hb
-    refine Program.wp.mono (selectFlagSeqScr_wp z32 w .nz scr hz32_fn hseq hrd_sc
-      (fun r hr => hargs r (by
-        simp [tupArgGprs, PArg.gprs] at hr ⊢
-        exact Or.inr hr)) hscr1 ha1 hb1) ?_
-    rintro s2 ⟨hrd2, hzv2, hfr2, hm2, hz2, _, hsc2⟩
-    rw [hnz] at hrd2 hzv2
-    exact ⟨(GprHolds.bits_iff w _ _).2 hrd2, hz_abi s2 hzv2, hm2,
-      x64_frame_of_eq (fun r hr => hfr2 r (by simpa [tupDstGprs, PDst.gprs] using hr))
-        hz2 (updFlags_maskAll _ _), hsc2⟩
+    have hfallback (hfb : (selectFlagSeqScrIns scr w .nz pa pb rd).map
+        (fun (c, _, scr1) =>
+          (x64InsI .W8 (.test (.reg (b8 rc)) (.reg (b8 rc))) :: c, maskAll, scr1)) =
+        some (ci, clob, scrOut)) :
+        _root_.Program.wp (emitClean ci) (fun s' =>
+          GprHolds (s'.regs.get64 rd) (.bits w.bits) (if vc then va else vb) ∧
+          (x64Gpr.zeroExtOp (.select (.bits w.bits)) (.gpr rc, pa, pb, ())
+            (PDst.gpr rd, ()) = true →
+            AbiGprHolds (x64Mach.getGpr s' rd) (.bits w.bits) (if vc then va else vb)) ∧
+          x64Mach.mem s' = x64Mach.mem s ∧
+          x64Mach.Frame x64CondReads s s' ([rd] ++ x64Scratch) [] clob ∧
+          ScrOk x64Mach x64Scratch scrOut s') E s := by
+      rcases Option.map_eq_some_iff.mp hfb with ⟨⟨seq, cl0, scr1⟩, hseq, hmk⟩
+      simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
+      simp only [emitClean_cons]
+      refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_testb_self s rc hc')) ?_
+      rintro s1 ⟨st', rfl, hnz⟩
+      have hscr1 : ScrOk x64Mach x64Scratch scr { s with status := st' } := hscr
+      have ha1 : x64Mach.PArgHolds { s with status := st' } (.bits w.bits) pa va := by cases pa <;>
+        exact ha
+      have hb1 : x64Mach.PArgHolds { s with status := st' } (.bits w.bits) pb vb := by cases pb <;>
+        exact hb
+      refine Program.wp.mono (selectFlagSeqScr_wp z32 w .nz scr hz32_fn hseq hrd_sc
+        (fun r hr => hargs r (by
+          simp [tupArgGprs, PArg.gprs] at hr ⊢
+          exact Or.inr hr)) hscr1 ha1 hb1) ?_
+      rintro s2 ⟨hrd2, hzv2, hfr2, hm2, hz2, _, hsc2⟩
+      rw [hnz] at hrd2 hzv2
+      exact ⟨(GprHolds.bits_iff w _ _).2 hrd2, hz_abi s2 hzv2, hm2,
+        x64_frame_of_eq (fun r hr => hfr2 r (by simpa [tupDstGprs, PDst.gprs] using hr))
+          hz2 (updFlags_maskAll _ _), hsc2⟩
+    dsimp only at hw'
+    cases pa with
+    | gpr _ | vec _ => exact hfallback hw'
+    | imm ca =>
+      cases pb with
+      | gpr _ | vec _ => exact hfallback hw'
+      | imm cb =>
+        rcases ha with rfl; rcases hb with rfl
+        dsimp only at hw'
+        cases hgm : selectGprMaskIns w rc ca cb rd with
+        | none => rw [hgm] at hw'; exact hfallback hw'
+        | some p =>
+          rcases p with ⟨c0, cl0⟩
+          rw [hgm] at hw'
+          simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hw'
+          rcases hw' with ⟨rfl, rfl, rfl⟩
+          refine Program.wp.mono (wp_selectGprMask_z z32 w rc hgm hc') ?_
+          rintro s' ⟨hrd', hzv, hfr, hm, hz', huf'⟩
+          exact ⟨(GprHolds.bits_iff w _ _).2 hrd', hz_abi s' hzv, hm,
+            x64_frame_of_eq (fun r hr => hfr r fun hm' => hr (List.mem_append_left _ hm'))
+              hz' huf',
+            scrOk_mono hscr fun r hr => hfr r fun hm' => hrd_sc (List.mem_singleton.mp hm' ▸ hr)⟩
 
 private theorem finishRd_scr {h : x64Mach.Host} {k : Nat}
     {scr : List (Reg64 × BitVec 64)} {sig rs : List Ty} {code : OpCode sig rs}
@@ -947,6 +986,173 @@ private theorem opScr_rot_case {h : x64Mach.Host} {k : Nat}
                 rw [show decide (Width.W32 = Width.W32) = true from rfl, Bool.true_and]
                 exact hze) rfl,
             hm, hfr⟩) rfl)
+
+private theorem scrOk_funnel {w : Width} {isRight : Bool}
+    {pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)} {cb : BitVec w.bits} {rd : Reg64}
+    {clob : FlagMask} {scr : List (Reg64 × BitVec 64)} {s s' : MachineData}
+    (hscr : ScrOk x64Mach x64Scratch scr s) (hrd_sc : rd ∉ x64Scratch)
+    (hfr : x64Mach.Frame x64CondReads s s'
+      (if cb.toNat % w.bits == 0 then [rd]
+       else funnelImmClobRegs w (if isRight then pb else pa) (if isRight then pa else pb) rd)
+      [] clob) :
+    ScrOk x64Mach x64Scratch (x64FunnelImmScr isRight pa pb (.imm cb) rd scr) s' := by
+  dsimp only [x64FunnelImmScr]
+  by_cases h0 : cb.toNat % w.bits == 0
+  · simp only [h0, ↓reduceIte] at hfr ⊢
+    exact scrOk_mono hscr fun r hr => hfr.1 r fun hm => hrd_sc (List.mem_singleton.mp hm ▸ hr)
+  · simp only [h0, Bool.false_eq_true, ↓reduceIte] at hfr ⊢
+    cases hdst : (if isRight then pb else pa) <;> cases hsrc : (if isRight then pa else pb)
+    all_goals rw [hdst, hsrc] at hfr; dsimp only [funnelImmClobRegs] at hfr
+    all_goals first
+      | (intro _ hp; cases hp)
+      | (split at hfr
+         · rename_i h; simp only [h, ↓reduceIte]
+           exact scrOk_mono hscr fun r hr => hfr.1 r fun hm =>
+             hrd_sc (List.mem_singleton.mp hm ▸ hr)
+         · rename_i h; simp only [h, Bool.false_eq_true, ↓reduceIte]
+           refine scrOk_kill hscr fun r hr hnot => hfr.1 r fun hm => ?_
+           simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+           rcases hm with rfl | rfl
+           · exact hrd_sc hr
+           · exact hnot List.mem_cons_self)
+      | (refine scrOk_kill hscr fun r hr hnot => hfr.1 r fun hm => ?_
+         simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+         rcases hm with rfl | rfl
+         · exact hrd_sc hr
+         · exact hnot List.mem_cons_self)
+
+private theorem funnelClob_sub_dst {w : Width} {isRight : Bool}
+    {pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)} {cb : BitVec w.bits} {rd : Reg64} :
+    ∀ r ∈ (if cb.toNat % w.bits == 0 then [rd]
+      else funnelImmClobRegs w (if isRight then pb else pa) (if isRight then pa else pb) rd),
+      r ∈ [rd] ++ x64Scratch := by
+  intro r hr
+  by_cases h0 : cb.toNat % w.bits == 0
+  · simp only [h0, ↓reduceIte, List.mem_singleton] at hr; subst hr; simp
+  · simp only [h0, Bool.false_eq_true, ↓reduceIte] at hr
+    cases hdst : (if isRight then pb else pa) <;> cases hsrc : (if isRight then pa else pb)
+    all_goals rw [hdst, hsrc] at hr; dsimp only [funnelImmClobRegs] at hr
+    all_goals first
+      | (simpa [List.singleton_append] using hr)
+      | (split at hr <;> simp only [List.mem_cons, List.not_mem_nil, or_false, x64Scratch,
+          List.singleton_append] at hr ⊢ <;> rcases hr with rfl | rfl <;> simp)
+      | (simp only [List.mem_cons, List.not_mem_nil, or_false, x64Scratch,
+          List.singleton_append] at hr ⊢; rcases hr with rfl | rfl <;> simp)
+
+private theorem opScr_funnel_imm_wp [Host] {E : Int64 → MachineData → Prop}
+    {scr : List (Reg64 × BitVec 64)} (isRight : Bool) {w : Width} (hw' : w = .W32 ∨ w = .W64)
+    {pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)} {cb : BitVec w.bits} {rd : Reg64}
+    {ci : List Instr} {clob : FlagMask} {va vb : BitVec w.bits} {s : MachineData}
+    (hw : opFunnelIns w isRight pa pb (.imm cb) rd = some (ci, clob))
+    (hrd_sc : rd ∉ x64Scratch)
+    (hargs2 : ∀ r ∈ pa.gprs ++ pb.gprs, r ∉ x64Scratch)
+    (hscr : ScrOk x64Mach x64Scratch scr s)
+    (ha : x64Mach.PArgHolds s (.bits w.bits) pa va)
+    (hb : x64Mach.PArgHolds s (.bits w.bits) pb vb) :
+    let code : OpCode [.bits w.bits, .bits w.bits, .bits w.bits] [.bits w.bits] :=
+      if isRight then .fshr w.bits else .fshl w.bits
+    let want := if isRight then ((va ++ vb) >>> (cb.toNat % w.bits)).extractLsb' 0 w.bits
+      else ((va ++ vb) <<< (cb.toNat % w.bits)).extractLsb' w.bits w.bits
+    _root_.Program.wp (emitClean ci) (fun s' =>
+      GprHolds (s'.regs.get64 rd) (.bits w.bits) want ∧
+      (x64Gpr.zeroExtOp code (pa, pb, .imm cb, ()) (.gpr rd, ()) = true →
+        AbiGprHolds (x64Mach.getGpr s' rd) (.bits w.bits) want) ∧
+      x64Mach.mem s' = x64Mach.mem s ∧
+      x64Mach.Frame x64CondReads s s' ([rd] ++ x64Scratch) [] clob ∧
+      ScrOk x64Mach x64Scratch (x64FunnelImmScr isRight pa pb (.imm cb) rd scr) s') E s := by
+  intro code want
+  let z32 : Bool := (w == .W32) && (cb.toNat % 32 != 0 ||
+    match (if isRight then pb else pa) with | .imm _ => true | .gpr rs => rs != rd | _ => false)
+  have hz_fn : z32 = true → w = .W32 ∧
+      (cb.toNat % 32 ≠ 0 ∨ (if isRight then pb else pa) ≠ .gpr rd) := fun h1 => by
+    obtain ⟨hw32b, hor⟩ := Bool.and_eq_true_iff.mp h1
+    refine ⟨by cases w <;> simp at hw32b <;> rfl, ?_⟩
+    rcases Bool.or_eq_true_iff.mp hor with hnz | hne
+    · exact .inl (bne_iff_ne.mp hnz)
+    · refine .inr fun heq => by rw [heq] at hne; simp at hne
+  refine Program.wp.mono (opFunnel_imm_clob_wp z32 w hw' isRight hz_fn hw hrd_sc hargs2 ha hb) ?_
+  rintro s' ⟨hhold, hzv, hm, hfr⟩
+  refine ⟨hhold, fun hze => ?_, hm,
+    hfr.weaken (fun r hr => funnelClob_sub_dst r hr) (fun _ hf => hf) (by simp),
+    scrOk_funnel hscr hrd_sc hfr⟩
+  have hw32 : w = .W32 := by
+    cases hw' with
+    | inl h32 => exact h32
+    | inr h64 =>
+      subst h64
+      cases isRight <;> simp [code, x64Gpr, x64ZeroExtOp, x64ZeroUpper32Op, Width.bits] at hze
+  subst hw32
+  have hz1 : z32 = true := by
+    have ite_tf : ∀ b : Bool, (if b = true then true else false) = b := fun b => by cases b <;> rfl
+    cases isRight
+    · cases pa <;>
+        (simp only [code, z32, x64Gpr, x64ZeroExtOp, x64ZeroUpper32Op, x64ZeroUpper32Bits32,
+          Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, ite_tf] at hze ⊢
+         rw [show (Width.W32 == .W32) = true from rfl, Bool.true_and]; exact hze)
+    · cases pb <;>
+        (simp only [code, z32, x64Gpr, x64ZeroExtOp, x64ZeroUpper32Op, x64ZeroUpper32Bits32,
+          ↓reduceIte, ↓reduceDIte, ite_tf] at hze ⊢
+         rw [show (Width.W32 == .W32) = true from rfl, Bool.true_and]; exact hze)
+  exact ⟨width_bits_le_64 .W32, hzv hz1 rfl⟩
+
+private theorem opScr_funnel_case {h : x64Mach.Host} {k : Nat}
+    {scr : List (Reg64 × BitVec 64)} (isRight : Bool) (n : Nat) {sig rs : List Ty}
+    (hsig : sig = [.bits n, .bits n, .bits n]) (hrs : rs = [.bits n])
+    (letFun : OpCode [.bits n, .bits n, .bits n] [.bits n])
+    (hfun : letFun = if isRight then .fshr n else .fshl n)
+    {code : OpCode sig rs} (hcode : code = hsig ▸ hrs ▸ letFun)
+    {pas : Tup (PArg Reg64 RegMm CondCode) sig} {dsts : Tup (PDst Reg64 RegMm CondCode) rs}
+    {vh : VariantHint} {c : List Directive} {clob : FlagMask} {scrOut : List (Reg64 × BitVec 64)}
+    {vs : Tup Val sig} {P : Tup Val rs → Prop} {s : MachineData} {post : MachineState → Prop}
+    (hc0 : x64OpScr scr code pas dsts vh = some (c, clob, scrOut))
+    (hargs : ∀ r ∈ tupArgGprs pas, r ∉ x64Scratch)
+    (hdst : ∀ r ∈ tupDstGprs dsts, r ∉ x64Scratch)
+    (hscr : ScrOk x64Mach x64Scratch scr s)
+    (hvs : TRel (x64Mach.PArgHolds s) pas vs) (hwp : code.wp vs P) :
+    x64Mach.FallsTo x64Gpr.condReads h k c (tupDstGprs dsts ++ x64Scratch) [] clob s
+      (fun s' => (∃ rvs, P rvs ∧ TRel (x64Mach.PDstHolds s') dsts rvs ∧
+          (∀ {t0} {ht : rs = [t0]} {rd}, dsts = ht ▸ (.gpr rd, ()) →
+            x64Gpr.zeroExtOp code pas dsts = true →
+            AbiGprHolds (x64Mach.getGpr s' rd) t0 (ht ▸ rvs).1) ∧
+          (∀ {co w pa pb pd lf} {h1 : sig = [.bits w, .bits w]} {h2 : rs = [.bool]}
+              {_he : code = h1 ▸ h2 ▸ (.cmp co (.bits w) .bool rfl)},
+            pas = h1 ▸ (pa, pb, ()) → dsts = h2 ▸ (pd, ()) →
+            x64Gpr.cmpFlagsOut? co w pa pb pd = some lf →
+            FlagCmpOk x64Mach x64Gpr s'
+              (if lf then (h1 ▸ vs).1 else (h1 ▸ vs).2.1)
+              (if lf then (h1 ▸ vs).2.1 else (h1 ▸ vs).1) false)) ∧
+        x64Mach.mem s' = x64Mach.mem s ∧ ScrOk x64Mach x64Scratch scrOut s') post := by
+  subst hsig hrs hcode
+  cases isRight <;> simp only [Bool.false_eq_true, ↓reduceIte] at hfun <;> subst hfun <;> (
+    dsimp only [x64OpScr] at hc0
+    rcases pas with ⟨pa, pb, pc, ⟨⟩⟩; rcases vs with ⟨va, vb, vc, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+    obtain ⟨ha, hb, hc'⟩ := trel3 hvs
+    dsimp only [OpCode.wp] at hwp
+    rcases Option.map_eq_some_iff.mp hc0 with ⟨⟨c0, cl0⟩, h0, hmk⟩
+    simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, hscr_eq⟩
+    cases pd with
+    | vec _ => dsimp only [x64Op, emitCleanPair, Option.map, x64OpIns] at h0; cases h0
+    | gpr rd =>
+      cases pc with
+      | gpr _ | vec _ =>
+        have hs0 : scrOut = [] := by simpa [x64FunnelImmScr] using hscr_eq.symm
+        exact finishEmpty_scr hargs hdst hvs hwp (fun {_ _ _ h2} _ => by cases h2) h0 hs0
+      | imm cb =>
+        rcases hc' with rfl; subst hscr_eq
+        dsimp only [x64Op] at h0; obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp h0
+        dsimp only [x64OpIns] at hc
+        refine withWideWidth_elim hc fun w hn hw => ?_; subst hn
+        have hw' : w = .W32 ∨ w = .W64 := by
+          cases w <;>
+            first | exact .inl rfl | exact .inr rfl | (unfold withWideWidth at hc; cases hc)
+        refine x64_fallsTo_of_wp fun {_} _ =>
+          Program.wp.mono (opScr_funnel_imm_wp _ hw' hw (dst_gpr_not_sc hdst)
+            (fun r hr => hargs r (by simpa [tupArgGprs, PArg.gprs] using hr)) hscr ha hb) ?_
+        rintro s' ⟨hhold, hab, hm, hfr, hsc'⟩
+        exact ⟨⟨⟨(_, ()), hwp, TRel.cons hhold .nil,
+          fun {_} ht rd' hd' hze => by cases ht; cases hd'; exact hab hze,
+          fun {_ _ _ _ _ _} _ h2 _ => by cases h2⟩, hm, hsc'⟩,
+          by simpa [tupDstGprs, PDst.gprs] using hfr⟩)
 
 private theorem opScr_bswap_case {h : x64Mach.Host} {k : Nat}
     {scr : List (Reg64 × BitVec 64)} {t : Ty} {sig rs : List Ty}
@@ -1426,6 +1632,10 @@ theorem x64Gpr_opScr_spec {h : x64Mach.Host} {k : Nat}
           (fun hw32 => x64ZeroExtOp_bitcnt_false w .popcnt hw32 pa rd)
   case rotl t => exact opScr_rot_case false t rfl rfl (.rotl t) rfl rfl hc0 hargs hdst hscr hvs hwp
   case rotr t => exact opScr_rot_case true t rfl rfl (.rotr t) rfl rfl hc0 hargs hdst hscr hvs hwp
+  case fshl n =>
+    exact opScr_funnel_case false n rfl rfl (.fshl n) rfl rfl hc0 hargs hdst hscr hvs hwp
+  case fshr n =>
+    exact opScr_funnel_case true n rfl rfl (.fshr n) rfl rfl hc0 hargs hdst hscr hvs hwp
 
 theorem x64Gpr_opAddrScr_spec {h : x64Mach.Host} {k : Nat}
     {scr : List (Reg64 × BitVec 64)} {sa : Option (ScrAddr Reg64)} {sig rs : List Ty}
@@ -1600,6 +1810,21 @@ theorem x64Gpr_cmpMemAddrScr_noLab {scr : List (Reg64 × BitVec 64)} {sa : Optio
     ∀ l, Kraken.Directive.label l ∉ c := by
   unfold x64CmpMemAddrScr at h; nolab_auto h
 
+theorem x64Gpr_testOpScr_noLab {scr : List (Reg64 × BitVec 64)} {n : Nat} {neg : Bool}
+    {pa pb : PArg Reg64 RegMm CondCode (.bits n)} {pd : PDst Reg64 RegMm CondCode .bool}
+    {c : List Directive} {clob : FlagMask} {scrOut : List (Reg64 × BitVec 64)}
+    (h : x64TestOpScr scr n neg pa pb pd = some (c, clob, scrOut)) :
+    ∀ l, Kraken.Directive.label l ∉ c := by
+  unfold x64TestOpScr at h; nolab_auto h
+
+theorem x64Gpr_testMemScr_noLab {scr : List (Reg64 × BitVec 64)} {n : Nat} {neg : Bool}
+    {a : AddrArg Reg64} {pb : PArg Reg64 RegMm CondCode (.bits n)}
+    {pd : PDst Reg64 RegMm CondCode .bool} {c : List Directive} {clob : FlagMask}
+    {scrOut : List (Reg64 × BitVec 64)}
+    (h : x64TestMemScr scr n neg a pb pd = some (c, clob, scrOut)) :
+    ∀ l, Kraken.Directive.label l ∉ c := by
+  unfold x64TestMemScr at h; nolab_auto h
+
 private theorem x64Gpr_testMemZextIdx_core {h : x64Mach.Host} {k n : Nat} {neg : Bool}
     {rb ri : Reg64} {sc : AddrScale} {disp : Int64}
     {pb : PArg Reg64 RegMm CondCode (.bits n)} {pd : PDst Reg64 RegMm CondCode .bool}
@@ -1759,6 +1984,8 @@ theorem x64GprSpecExt : GprTargetExt x64Mach x64Gpr x64Scratch where
   cmpMemAddrScr_spec := fun hfn => by cases hfn; exact x64Gpr_cmpMemAddrScr_spec
   testMemZextIdx_spec := x64Gpr_testMemZextIdx_spec
   testMemZextIdx_boolFlag_spec := x64Gpr_testMemZextIdx_boolFlag_spec
+  testOpScr_spec := fun hfn => by cases hfn; exact x64Gpr_testOpScr_spec
+  testMemScr_spec := fun hfn => by cases hfn; exact x64Gpr_testMemScr_spec
 
 end
 

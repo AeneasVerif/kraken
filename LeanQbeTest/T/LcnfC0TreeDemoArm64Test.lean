@@ -1,10 +1,11 @@
 module
 
 import LeanQbe.T.Arm64.LcnfC0TreeDemoCertArm64
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertScc
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 
@@ -64,26 +65,26 @@ example : boxNat 4 = 9#64 := rfl
   for (nm, fn) in [(treeDemoSumName, treeDemoSumFn), (treeDemoSizeName, treeDemoSizeFn)] do
     let badFrame : List BudgetFn := [⟨fn, 40, 272⟩]
     let badEntry : List BudgetFn := [⟨fn, 48, 264⟩]
-    if (evalLinkedBudgetSccChunks armTarget.toIsa armLegalTarget (Spill.hints armTarget.toIsa)
-        armTarget.frame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 1040 0
+    if (evalLinkedBudgetSccChunks armIsa armLegalTarget (Spill.hints armIsa)
+        armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 1040 0
         [(nm, 1040)]).toOption.isSome then
       throwError "expected maxFrame=40 < 48 rejection on arm64 for {nm}"
-    if (evalLinkedBudgetSccChunks armTarget.toIsa armLegalTarget (Spill.hints armTarget.toIsa)
-        armTarget.frame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 1040 0
+    if (evalLinkedBudgetSccChunks armIsa armLegalTarget (Spill.hints armIsa)
+        armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 1040 0
         [(nm, 1040)]).toOption.isSome then
       throwError "expected minEntry=264 < 272 rejection on arm64 for {nm}"
 
-#print axioms LeanQbe.T.LeanLCNF.treeSum_budgetSemScc
-#print axioms LeanQbe.T.LeanLCNF.treeSize_budgetSemScc
-#print axioms LeanQbe.T.Arm64.treeDemoArm64ProgCert
-#print axioms LeanQbe.T.Arm64.treeDemoArm64Cert
-#print axioms LeanQbe.T.Arm64.treeDemoArm64Cert_treeSum_bound
-#print axioms LeanQbe.T.Arm64.treeDemoArm64Cert_treeSize_bound
-#print axioms LeanQbe.T.Arm64.treeDemoArm64_treeSum_fnSpec
-#print axioms LeanQbe.T.Arm64.treeDemoArm64_treeSize_fnSpec
-#print axioms LeanQbe.T.Arm64.treeDemoArm64_treeSum_sample_run
-#print axioms LeanQbe.T.Arm64.treeDemoArm64_treeSum_leaf_run
-#print axioms LeanQbe.T.Arm64.treeDemoArm64_treeSize_sample_run
-#print axioms LeanQbe.T.Arm64.treeDemoArm64_treeSize_leaf_run
+#assert_std3 LeanQbe.T.LeanLCNF.treeSum_budgetSemScc
+#assert_std3 LeanQbe.T.LeanLCNF.treeSize_budgetSemScc
+#assert_std3 LeanQbe.T.Arm64.treeDemoArm64ProgCert
+#assert_std3 LeanQbe.T.Arm64.treeDemoArm64Cert
+#assert_std3 LeanQbe.T.Arm64.treeDemoArm64Cert_treeSum_bound
+#assert_std3 LeanQbe.T.Arm64.treeDemoArm64Cert_treeSize_bound
+#assert_std3 LeanQbe.T.Arm64.treeDemoArm64_treeSum_fnSpec
+#assert_std3 LeanQbe.T.Arm64.treeDemoArm64_treeSize_fnSpec
+#assert_std3 LeanQbe.T.Arm64.treeDemoArm64_treeSum_sample_run
+#assert_std3 LeanQbe.T.Arm64.treeDemoArm64_treeSum_leaf_run
+#assert_std3 LeanQbe.T.Arm64.treeDemoArm64_treeSize_sample_run
+#assert_std3 LeanQbe.T.Arm64.treeDemoArm64_treeSize_leaf_run
 
 end LeanQbeTest.T.LcnfC0TreeDemoArm64Test

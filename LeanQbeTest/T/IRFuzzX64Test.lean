@@ -13,7 +13,7 @@ meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.DebugAsm
 
 /-!
@@ -35,8 +35,8 @@ open LeanQbeTest.T.IRFuzz.DiffTest
 
 def checkX64One (seed : Nat) (checkCfi : Bool := false) : Except String Unit := do
   let f := genCoreTFlatFn seed
-  let (d0, fn0, h0) ← compileFlatFnO0 x64Target.toIsa x64LegalTarget f
-  let (d2, fn2, h2) ← compileFlatFnO2 x64Target.toIsa x64LegalTarget f
+  let (d0, fn0, h0) ← compileFlatFnO0 x64Isa x64LegalTarget f
+  let (d2, fn2, h2) ← compileFlatFnO2 x64Isa x64LegalTarget f
   if checkCfi then
     let ax0 ← emitX64DebugAsmChecked [fn0.toFn] d0 (some [h0])
     let ax0n ← emitX64DebugAsmChecked [fn0.toFn] d0 none
@@ -51,7 +51,7 @@ def checkX64Batch (start count : Nat) (cfiStride : Nat := 8) : Bool :=
 
 def checkX64O0RawBatch (start count : Nat) : Bool :=
   (List.range count).all fun i =>
-    (compileFlatFnO0Raw x64Target.toIsa x64LegalTarget (genCoreTFlatFn (start + i))).isOk
+    (compileFlatFnO0Raw x64Isa x64LegalTarget (genCoreTFlatFn (start + i))).isOk
 
 def renderU64Hex (v : BitVec 64) : String :=
   let digits := Nat.toDigits 16 v.toNat
@@ -164,9 +164,9 @@ def renderNativeX64Harness (seeds : List Nat) : IO (String × String) := do
   for s in seeds do
     let f0 := { genCoreTFlatFn s with name := s!"fuzz_{s}_o0" }
     let f2 := { genCoreTFlatFn s with name := s!"fuzz_{s}_o2" }
-    let (d0, fn0, h0) ← match compileFlatFnO0 x64Target.toIsa x64LegalTarget f0 with
+    let (d0, fn0, h0) ← match compileFlatFnO0 x64Isa x64LegalTarget f0 with
       | .ok r => pure r | .error e => throw <| IO.userError e
-    let (d2, fn2, h2) ← match compileFlatFnO2 x64Target.toIsa x64LegalTarget f2 with
+    let (d2, fn2, h2) ← match compileFlatFnO2 x64Isa x64LegalTarget f2 with
       | .ok r => pure r | .error e => throw <| IO.userError e
     let a0 ← match emitX64DebugAsmChecked [fn0.toFn] d0 (some [h0]) with
       | .ok txt => pure txt | .error e => throw <| IO.userError e

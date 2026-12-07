@@ -8,6 +8,7 @@ public import LeanQbe.T.FastInterp.SuperOpSpec
 public import LeanQbe.T.FastInterp.VMStep
 public import LeanQbe.T.FastInterp.VMSuperLemmas
 import LeanQbe.T.FastInterp.AVMFrameLemmas
+import LeanQbe.T.FastInterp.FrameLemmas
 
 /-!
 # CFG-Safe Superinstruction Soundness & Generic Composition Lemmas (`SuperOpLemmas`)
@@ -776,7 +777,7 @@ with zero runtime overhead. -/
   let imm32 := simm w o hf hz
   match k, h with
   | .jmp, _ =>
-    cont imm32.toUSize hi mem hhi hmem (fun hft => by cases hft) rfl
+    cont (imm32 >>> 3).toUSize hi mem hhi hmem (fun hft => by cases hft) rfl
   | .addM64, h =>
     let v := Frame.get hi s2 h.2.1 hhi + Frame.get hi s3 h.2.2 hhi
     cont (pc + 1) (Frame.set hi s1 v h.1 hhi) mem
@@ -795,7 +796,8 @@ with zero runtime overhead. -/
         rfl)
   | .jult, h =>
     let c := Frame.get hi s1 h.1 hhi < Frame.get hi s2 h.2 hhi
-    cont (if c then imm32.toUSize else pc + 1) hi mem hhi hmem (fun hft => by cases hft) rfl
+    cont (if c then (imm32 >>> 3).toUSize else pc + 1) hi mem hhi hmem
+      (fun hft => by cases hft) rfl
   | .shlI64, h =>
     let v := Frame.get hi s2 h.2 hhi <<< (sb3 w o hf hz).toUInt64
     cont (pc + 1) (Frame.set hi s1 v h.1 hhi) mem
@@ -837,7 +839,8 @@ with zero runtime overhead. -/
         rfl)
   | .jnz, h =>
     let c := Frame.get hi s1 h hhi != 0
-    cont (if c then imm32.toUSize else pc + 1) hi mem hhi hmem (fun hft => by cases hft) rfl
+    cont (if c then (imm32 >>> 3).toUSize else pc + 1) hi mem hhi hmem
+      (fun hft => by cases hft) rfl
   | .st4, h =>
     let vv := Frame.get hi s1 h.1 hhi
     let addr := Frame.get hi s2 h.2.1 hhi
@@ -851,14 +854,16 @@ with zero runtime overhead. -/
         rfl)
   | .jeqI8, h =>
     let c := Frame.get hi s1 h hhi == (sb2 w o hf hz).toUInt64
-    cont (if c then imm32.toUSize else pc + 1) hi mem hhi hmem (fun hft => by cases hft) rfl
+    cont (if c then (imm32 >>> 3).toUSize else pc + 1) hi mem hhi hmem
+      (fun hft => by cases hft) rfl
   | .lshrI, h =>
     let v := Frame.get hi s2 h.2 hhi >>> (sb3 w o hf hz).toUInt64
     cont (pc + 1) (Frame.set hi s1 v h.1 hhi) mem
       (superSet_lt_usize hi s1 v h.1 hhi) hmem (fun _ => rfl) rfl
   | .jneI8, h =>
     let c := Frame.get hi s1 h hhi != (sb2 w o hf hz).toUInt64
-    cont (if c then imm32.toUSize else pc + 1) hi mem hhi hmem (fun hft => by cases hft) rfl
+    cont (if c then (imm32 >>> 3).toUSize else pc + 1) hi mem hhi hmem
+      (fun hft => by cases hft) rfl
   | .addI32, h =>
     let v := (Frame.get hi s2 h.2 hhi + imm32.toUInt64) &&& 0xffffffff
     cont (pc + 1) (Frame.set hi s1 v h.1 hhi) mem
@@ -869,7 +874,8 @@ with zero runtime overhead. -/
       (superSet_lt_usize hi s1 v h.1 hhi) hmem (fun _ => rfl) rfl
   | .juge, h =>
     let c := Frame.get hi s2 h.2 hhi ≤ Frame.get hi s1 h.1 hhi
-    cont (if c then imm32.toUSize else pc + 1) hi mem hhi hmem (fun hft => by cases hft) rfl
+    cont (if c then (imm32 >>> 3).toUSize else pc + 1) hi mem hhi hmem
+      (fun hft => by cases hft) rfl
   | .st8, h =>
     let vv := Frame.get hi s1 h.1 hhi
     let addr := Frame.get hi s2 h.2.1 hhi
@@ -1065,10 +1071,690 @@ public theorem stepSafe_of_baseAux {P : Prog} {s : VM.State} (hs : VM.SafeStep P
     hs.hmem hs.hhi superNilPoolOk hcode hs.hins hins'
   exact congrArg VM.LoopOut.toStepOut (hinsEq.trans hctl)
 
-/-! ## 4. Generic Pair & Triple Inline Executors and Soundness Theorems -/
+/-! ## 4. Zero-STLF Register Forwarding (`BaseWrite`) & Pair/Triple Inline Executors -/
 
-/-- `@[always_inline]` 2-op superinstruction CPS executor composing `withBaseStep` across
-`(k1, k2)` with `k1.isFallthrough = true` and zero runtime overhead. -/
+/-- Direct register reader from `hi` (`0` pending writes). -/
+@[expose, always_inline] public def fwdGet0 (hi : @& ByteArray) (hhi : hi.size < USize.size)
+    (s : Slot) (hs : Frame.SlotOk hi s) : UInt64 :=
+  Frame.get hi s hs hhi
+
+public theorem slotOk_of_size_eq {hi hiS : ByteArray} {s : Slot}
+    (hsz : hiS.size = hi.size) (h : Frame.SlotOk hiS s) : Frame.SlotOk hi s := by
+  unfold Frame.SlotOk at h ⊢; omega
+
+public theorem slotOk_to_size_eq {hi hiS : ByteArray} {s : Slot}
+    (hsz : hiS.size = hi.size) (h : Frame.SlotOk hi s) : Frame.SlotOk hiS s := by
+  unfold Frame.SlotOk at h ⊢; omega
+
+/-- Deferred register-file write effect of a single `BaseKind` instruction.
+Eliminated completely at compile time by `@[always_inline]` specialization when `k : BaseKind`
+is statically known, allowing all reads across a pair/triple to forward values branchlessly
+before any `Frame.set` store executes (0 Zen 3 STLF stalls). -/
+public inductive BaseWrite (hi : ByteArray) where
+  | w0 (taken : Bool) (tgtImm : UInt32)
+  | w1 (d : Slot) (v : UInt64) (hd : Frame.SlotOk hi d)
+  | w2 (d0 d1 : Slot) (v0 v1 : UInt64) (hd0 : Frame.SlotOk hi d0) (hd1 : Frame.SlotOk hi d1)
+
+@[expose, always_inline] public def BaseWrite.taken {hi : ByteArray} : BaseWrite hi → Bool
+  | .w0 t _ => t
+  | _ => false
+
+@[expose, always_inline] public def BaseWrite.tgtImm {hi : ByteArray} : BaseWrite hi → UInt32
+  | .w0 _ imm => imm
+  | _ => 0
+
+/-- Commit a deferred `BaseWrite` to `hiS` (`hiS.size = hi.size`). -/
+@[expose, always_inline] public def BaseWrite.apply {hi : ByteArray} (hiS : ByteArray)
+    (hsz : hiS.size = hi.size) (hhi : hi.size < USize.size) : BaseWrite hi → ByteArray
+  | .w0 _ _ => hiS
+  | .w1 d v hd => Frame.set hiS d v (slotOk_to_size_eq hsz hd) (hsz ▸ hhi)
+  | .w2 d0 d1 v0 v1 hd0 hd1 =>
+    let hi1 := Frame.set hiS d0 v0 (slotOk_to_size_eq hsz hd0) (hsz ▸ hhi)
+    have hsz1 : hi1.size = hi.size := (Frame.set_size ..).trans hsz
+    Frame.set hi1 d1 v1 (slotOk_to_size_eq hsz1 hd1) (hsz1 ▸ hhi)
+
+public theorem BaseWrite.apply_size {hi : ByteArray} (hiS : ByteArray)
+    (hsz : hiS.size = hi.size) (hhi : hi.size < USize.size) (bw : BaseWrite hi) :
+    (bw.apply hiS hsz hhi).size = hi.size := by
+  cases bw with
+  | w0 _ _ => exact hsz
+  | w1 d v hd =>
+    dsimp only [BaseWrite.apply]
+    rw [Frame.set_size]; exact hsz
+  | w2 d0 d1 v0 v1 hd0 hd1 =>
+    dsimp only [BaseWrite.apply]
+    rw [Frame.set_size, Frame.set_size]; exact hsz
+
+/-- Branchless register-value forwarder layering a deferred `BaseWrite` on top of reader `rd`.
+Reads `rd s hs` before any `Frame.set` executes, then selects `v` via `if s == d` (`cmove`). -/
+@[expose, always_inline] public def BaseWrite.get {hi : ByteArray} (bw : BaseWrite hi)
+    (rd : (s : Slot) → Frame.SlotOk hi s → UInt64)
+    (s : Slot) (hs : Frame.SlotOk hi s) : UInt64 :=
+  match bw with
+  | .w0 _ _ => rd s hs
+  | .w1 d1 v1 _ =>
+    let raw := rd s hs
+    if s == d1 then v1 else raw
+  | .w2 d0 d1 v0 v1 _ _ =>
+    let raw := rd s hs
+    let r0 := if s == d0 then v0 else raw
+    if s == d1 then v1 else r0
+
+public theorem BaseWrite.get_eq {hi hiS : ByteArray} (hsz : hiS.size = hi.size)
+    (hhi : hi.size < USize.size) (bw : BaseWrite hi)
+    (rd : (s : Slot) → Frame.SlotOk hi s → UInt64)
+    (hrd : ∀ (s : Slot) (hs : Frame.SlotOk hi s),
+      rd s hs = Frame.get hiS s (slotOk_to_size_eq hsz hs) (hsz ▸ hhi))
+    (s : Slot) (hs : Frame.SlotOk hi s) :
+    bw.get rd s hs =
+      Frame.get (bw.apply hiS hsz hhi) s
+        (slotOk_to_size_eq (bw.apply_size hiS hsz hhi) hs)
+        (bw.apply_size hiS hsz hhi ▸ hhi) := by
+  cases bw with
+  | w0 _ _ => exact hrd s hs
+  | w1 d1 v1 hd1 =>
+    dsimp only [BaseWrite.get, BaseWrite.apply]
+    by_cases heq : s = d1
+    · subst heq
+      simp only [beq_self_eq_true, ↓reduceIte]
+      exact (Frame.get_set_same hiS s v1 (slotOk_to_size_eq hsz hd1) (hsz ▸ hhi)).symm
+    · have hbeq : (s == d1) = false := beq_false_of_ne heq
+      simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
+      exact (hrd s hs).trans
+        (Frame.get_set_other hiS d1 s v1 (Ne.symm heq) (slotOk_to_size_eq hsz hd1)
+          (slotOk_to_size_eq hsz hs) (hsz ▸ hhi)).symm
+  | w2 d0 d1 v0 v1 hd0 hd1 =>
+    dsimp only [BaseWrite.get, BaseWrite.apply]
+    let hi1 := Frame.set hiS d0 v0 (slotOk_to_size_eq hsz hd0) (hsz ▸ hhi)
+    have hsz1 : hi1.size = hi.size := (Frame.set_size ..).trans hsz
+    have hstep0 : (if (s == d0) = true then v0 else rd s hs) =
+        Frame.get hi1 s (slotOk_to_size_eq hsz1 hs) (hsz1 ▸ hhi) := by
+      by_cases heq0 : s = d0
+      · subst heq0
+        simp only [beq_self_eq_true, ↓reduceIte]
+        exact (Frame.get_set_same hiS s v0 (slotOk_to_size_eq hsz hd0) (hsz ▸ hhi)).symm
+      · have hbeq0 : (s == d0) = false := beq_false_of_ne heq0
+        simp only [hbeq0, Bool.false_eq_true, ↓reduceIte]
+        exact (hrd s hs).trans
+          (Frame.get_set_other hiS d0 s v0 (Ne.symm heq0) (slotOk_to_size_eq hsz hd0)
+            (slotOk_to_size_eq hsz hs) (hsz ▸ hhi)).symm
+    by_cases heq1 : s = d1
+    · subst heq1
+      simp only [beq_self_eq_true, ↓reduceIte]
+      exact (Frame.get_set_same hi1 s v1 (slotOk_to_size_eq hsz1 hd1) (hsz1 ▸ hhi)).symm
+    · have hbeq1 : (s == d1) = false := beq_false_of_ne heq1
+      simp only [hbeq1, Bool.false_eq_true, ↓reduceIte]
+      exact hstep0.trans
+        (Frame.get_set_other hi1 d1 s v1 (Ne.symm heq1) (slotOk_to_size_eq hsz1 hd1)
+          (slotOk_to_size_eq hsz1 hs) (hsz1 ▸ hhi)).symm
+
+/-- Prop-erased oracle contract connecting a register reader `rd` over base `hi` to any
+ghost frame `hiS` satisfying `P_hi hiS`. Since `P_hi : ByteArray → Prop` lives purely in `Prop`,
+intermediate `Frame.set` terms are completely erased before LCNF and never execute before reads. -/
+@[expose] public def BaseReadOk (P : Prog) (k : BaseKind) (w : ByteArray) (o : USize)
+    (hf : o.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit)
+    (pc : USize) (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (rd : (s : Slot) → Frame.SlotOk hi s → UInt64) (P_hi : ByteArray → Prop) : Prop :=
+  ∀ hiS, P_hi hiS →
+    hiS.size = hi.size ∧
+    (∀ (s : Slot) (hs : Frame.SlotOk hi s) (hszS : hiS.size = hi.size),
+      rd s hs = Frame.get hiS s (slotOk_to_size_eq hszS hs) (hszS ▸ hhi)) ∧
+    VM.InstrSafe P ⟨pc, hiS, mem, [], 0⟩ (decodeBaseWord k w o hf hz)
+
+public theorem baseEval_cmpI_step (P : Prog) (k : BaseKind) (w : ByteArray) (o : USize)
+    (hf : o.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit) (pc : USize)
+    (hiS mem : ByteArray) (hmem : mem.size < USize.size) (hhiS : hiS.size < USize.size)
+    (oc : CmpCode) (d a : Slot) (imm : UInt64) (sh : UInt8)
+    (hk : decodeBaseWord k w o hf hz = .cmpI oc d a imm sh)
+    (h : VM.InstrSafe P ⟨pc, hiS, mem, [], 0⟩ (decodeBaseWord k w o hf hz))
+    (h' : VM.InstrSafe P ⟨pc, hiS, mem, [], 0⟩ (.cmpI oc d a imm sh))
+    (v : UInt64)
+    (hv : VM.vmEvalCmp oc sh (Frame.get hiS a h'.2 hhiS) imm = v) :
+    VM.stepSafeAux P P.fns rfl pc hiS mem ⟨[], [], 0, 0⟩ hmem hhiS superNilPoolOk false
+      (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) h =
+      .next (pc + 1) (Frame.set hiS d v h'.1 hhiS) mem ⟨[], [], 0, 0⟩ :=
+  superBaseWord_cmpI_step P k w o hf hz pc hiS mem hmem hhiS oc d a imm sh hk h h' v hv
+
+/-- Single-continuation deferred-write `@[always_inline]` CPS evaluator for all 28 `BaseKind`s.
+Reads inputs through `rd` without mutating `hi`, passing a `BaseWrite hi` to `cont`. -/
+@[expose, always_inline] public def withBaseEval {α : Type} (P : Prog) (k : BaseKind)
+    (w : @& ByteArray) (o : USize) (hf : o.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit)
+    (pc : USize) (hi : @& ByteArray) (mem : ByteArray)
+    (hhi : hi.size < USize.size) (hmem : mem.size < USize.size)
+    (rd : (s : Slot) → Frame.SlotOk hi s → UInt64)
+    (P_hi : ByteArray → Prop) (hPhiEx : ∃ hiS, P_hi hiS)
+    (hPhi : BaseReadOk P k w o hf hz pc hi mem hhi rd P_hi)
+    (cont : (bw : BaseWrite hi) → (mem' : ByteArray) → (hmem' : mem'.size < USize.size) →
+      (k.isFallthrough = true → bw.taken = false) →
+      (bw.taken = true → bw.tgtImm = simm w o hf hz) →
+      (∀ hiS (hp : P_hi hiS),
+        VM.stepSafeAux P P.fns rfl pc hiS mem ⟨[], [], 0, 0⟩ hmem ((hPhi hiS hp).1 ▸ hhi)
+          superNilPoolOk false (fun hm => Bool.noConfusion hm)
+          (decodeBaseWord k w o hf hz) (hPhi hiS hp).2.2 =
+          .next (if bw.taken then (bw.tgtImm >>> 3).toUSize else pc + 1)
+            (bw.apply hiS (hPhi hiS hp).1 hhi) mem' ⟨[], [], 0, 0⟩) → α) : α :=
+  let s1 := ss1 w o hf hz
+  let s2 := ss2 w o hf hz
+  let s3 := ss3 w o hf hz
+  let imm32 := simm w o hf hz
+  match k, hPhi with
+  | .jmp, hPhi =>
+    cont (.w0 true imm32) mem hmem (fun hft => by cases hft) (fun _ => rfl) fun _ _ => rfl
+  | .addM64, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.1
+    have hs3 : Frame.SlotOk hi s3 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.2
+    let v := rd s2 hs2 + rd s3 hs3
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [v, BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [hrdS s2 hs2 hszS, hrdS s3 hs3 hszS, u64_and_allOnes_eq]; rfl
+  | .addI64, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2
+    let v := rd s2 hs2 + imm32.toUInt64
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [v, BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [hrdS s2 hs2 hszS, u64_and_allOnes_eq]; rfl
+  | .jult, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2
+    let c : Bool := decide (rd s1 hs1 < rd s2 hs2)
+    cont (.w0 c imm32) mem hmem (fun hft => by cases hft) (fun _ => rfl) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [c, BaseWrite.taken, BaseWrite.tgtImm, BaseWrite.apply, decodeBaseWord,
+        VM.stepSafeAux]
+      simp only [hrdS s1 hs1 hszS, hrdS s2 hs2 hszS, decide_eq_true_eq]; rfl
+  | .shlI64, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2
+    let v := rd s2 hs2 <<< (sb3 w o hf hz).toUInt64
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [v, BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [hrdS s2 hs2 hszS, u64_and_allOnes_eq]; rfl
+  | .ld4x, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.1
+    have hs3 : Frame.SlotOk hi s3 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.2.1
+    let addr := rd s2 hs2 + (rd s3 hs3 <<< 2) + imm32.toUInt64
+    have haddr : addr.toUSize.toNat + 3 < mem.size := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      dsimp only [addr]; rw [hrdS s2 hs2 hszS, hrdS s3 hs3 hszS]
+      exact hinsS.2.2.2 (hszS ▸ hhi) _ _
+    let v := ld4 mem addr.toUSize haddr hmem
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      have haEq : addr =
+          Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi) +
+            (Frame.get hiS s3 hinsS.2.2.1 (hszS ▸ hhi) <<< 2) + imm32.toUInt64 := by
+        dsimp only [addr]; rw [hrdS s2 hs2 hszS, hrdS s3 hs3 hszS]
+      have hvEq : v = ld4 mem
+          (Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi) +
+            (Frame.get hiS s3 hinsS.2.2.1 (hszS ▸ hhi) <<< 2) + imm32.toUInt64).toUSize
+          (hinsS.2.2.2 (hszS ▸ hhi) hinsS.2.1 hinsS.2.2.1) hmem := by
+        dsimp only [v]; revert haddr; rw [haEq]; intro _; rfl
+      dsimp only [BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [← hvEq, superLd4_and_ffffffff]; rfl
+  | .movI32, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2
+    cont (.w1 s1 imm32.toUInt64 hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun _ _ => rfl
+  | .ld4, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.1
+    let addr := rd s2 hs2
+    have haddr : addr.toUSize.toNat + 3 < mem.size := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      dsimp only [addr]; rw [hrdS s2 hs2 hszS]; exact hinsS.2.2 (hszS ▸ hhi) _
+    let v := ld4 mem addr.toUSize haddr hmem
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      have haEq : addr = Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi) := hrdS s2 hs2 hszS
+      have hvEq : v = ld4 mem (Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi)).toUSize
+          (hinsS.2.2 (hszS ▸ hhi) hinsS.2.1) hmem := by
+        dsimp only [v]; revert haddr; rw [haEq]; intro _; rfl
+      dsimp only [BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [← hvEq, superLd4_and_ffffffff]; rfl
+  | .ld8, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.1
+    let addr := rd s2 hs2
+    have haddr : addr.toUSize.toNat + 7 < mem.size := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      dsimp only [addr]; rw [hrdS s2 hs2 hszS]; exact hinsS.2.2 (hszS ▸ hhi) _
+    let v := ld8 mem addr.toUSize haddr hmem
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      have haEq : addr = Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi) := hrdS s2 hs2 hszS
+      have hvEq : v = ld8 mem (Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi)).toUSize
+          (hinsS.2.2 (hszS ▸ hhi) hinsS.2.1) hmem := by
+        dsimp only [v]; revert haddr; rw [haEq]; intro _; rfl
+      dsimp only [BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [← hvEq, u64_and_allOnes_eq]; rfl
+  | .jnz, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2
+    let c := rd s1 hs1 != 0
+    cont (.w0 c imm32) mem hmem (fun hft => by cases hft) (fun _ => rfl) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [c, BaseWrite.taken, BaseWrite.tgtImm, BaseWrite.apply, decodeBaseWord,
+        VM.stepSafeAux]
+      simp only [hrdS s1 hs1 hszS]; rfl
+  | .st4, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.1
+    let vv := rd s1 hs1
+    let addr := rd s2 hs2
+    have haddr : addr.toUSize.toNat + 3 < mem.size := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      dsimp only [addr]; rw [hrdS s2 hs2 hszS]; exact hinsS.2.2 (hszS ▸ hhi) _
+    let mem' := st4 mem addr.toUSize vv haddr hmem
+    cont (.w0 false 0) mem' (superSt4_size mem addr.toUSize vv haddr hmem ▸ hmem)
+      (fun _ => rfl) (fun hf0 => by cases hf0) fun hiS hp => by
+        have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+        have haEq : addr = Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi) := hrdS s2 hs2 hszS
+        have hvEq : vv = Frame.get hiS s1 hinsS.1 (hszS ▸ hhi) := hrdS s1 hs1 hszS
+        have hmEq : mem' = st4 mem (Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi)).toUSize
+            (Frame.get hiS s1 hinsS.1 (hszS ▸ hhi)) (hinsS.2.2 (hszS ▸ hhi) hinsS.2.1) hmem := by
+          dsimp only [mem']; revert haddr; rw [haEq, hvEq]; intro _; rfl
+        dsimp only [BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+        simp only [Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, hmEq]; rfl
+  | .jeqI8, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2
+    let c := rd s1 hs1 == (sb2 w o hf hz).toUInt64
+    cont (.w0 c imm32) mem hmem (fun hft => by cases hft) (fun _ => rfl) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [c, BaseWrite.taken, BaseWrite.tgtImm, BaseWrite.apply, decodeBaseWord,
+        VM.stepSafeAux]
+      simp only [hrdS s1 hs1 hszS]; rfl
+  | .lshrI, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2
+    let v := rd s2 hs2 >>> (sb3 w o hf hz).toUInt64
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [v, BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [hrdS s2 hs2 hszS]; rfl
+  | .jneI8, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2
+    let c := rd s1 hs1 != (sb2 w o hf hz).toUInt64
+    cont (.w0 c imm32) mem hmem (fun hft => by cases hft) (fun _ => rfl) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [c, BaseWrite.taken, BaseWrite.tgtImm, BaseWrite.apply, decodeBaseWord,
+        VM.stepSafeAux]
+      simp only [hrdS s1 hs1 hszS]; rfl
+  | .addI32, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2
+    let v := (rd s2 hs2 + imm32.toUInt64) &&& 0xffffffff
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [v, BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [hrdS s2 hs2 hszS]; rfl
+  | .mov, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2
+    let v := rd s2 hs2
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [v, BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [hrdS s2 hs2 hszS]; rfl
+  | .juge, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2
+    let c : Bool := decide (rd s2 hs2 ≤ rd s1 hs1)
+    cont (.w0 c imm32) mem hmem (fun hft => by cases hft) (fun _ => rfl) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [c, BaseWrite.taken, BaseWrite.tgtImm, BaseWrite.apply, decodeBaseWord,
+        VM.stepSafeAux]
+      simp only [hrdS s1 hs1 hszS, hrdS s2 hs2 hszS, decide_eq_true_eq]; rfl
+  | .st8, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.1
+    let vv := rd s1 hs1
+    let addr := rd s2 hs2
+    have haddr : addr.toUSize.toNat + 7 < mem.size := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      dsimp only [addr]; rw [hrdS s2 hs2 hszS]; exact hinsS.2.2 (hszS ▸ hhi) _
+    let mem' := st8 mem addr.toUSize vv haddr hmem
+    cont (.w0 false 0) mem' (superSt8_size mem addr.toUSize vv haddr hmem ▸ hmem)
+      (fun _ => rfl) (fun hf0 => by cases hf0) fun hiS hp => by
+        have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+        have haEq : addr = Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi) := hrdS s2 hs2 hszS
+        have hvEq : vv = Frame.get hiS s1 hinsS.1 (hszS ▸ hhi) := hrdS s1 hs1 hszS
+        have hmEq : mem' = st8 mem (Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi)).toUSize
+            (Frame.get hiS s1 hinsS.1 (hszS ▸ hhi)) (hinsS.2.2 (hszS ▸ hhi) hinsS.2.1) hmem := by
+          dsimp only [mem']; revert haddr; rw [haEq, hvEq]; intro _; rfl
+        dsimp only [BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+        simp only [Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, hmEq]; rfl
+  | .st1, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.1
+    let vv := rd s1 hs1
+    let addr := rd s2 hs2
+    have haddr : addr.toUSize.toNat < mem.size := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      dsimp only [addr]; rw [hrdS s2 hs2 hszS]; exact hinsS.2.2 (hszS ▸ hhi) _
+    let mem' := st1 mem addr.toUSize vv haddr
+    cont (.w0 false 0) mem' (superSt1_size mem addr.toUSize vv haddr ▸ hmem)
+      (fun _ => rfl) (fun hf0 => by cases hf0) fun hiS hp => by
+        have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+        have haEq : addr = Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi) := hrdS s2 hs2 hszS
+        have hvEq : vv = Frame.get hiS s1 hinsS.1 (hszS ▸ hhi) := hrdS s1 hs1 hszS
+        have hmEq : mem' = st1 mem (Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi)).toUSize
+            (Frame.get hiS s1 hinsS.1 (hszS ▸ hhi)) (hinsS.2.2 (hszS ▸ hhi) hinsS.2.1) := by
+          dsimp only [mem']; revert haddr; rw [haEq, hvEq]; intro _; rfl
+        dsimp only [BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+        simp only [Bool.false_eq_true, ↓reduceIte, hmEq]; rfl
+  | .andI32, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2
+    let v := rd s2 hs2 &&& imm32.toUInt64
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [v, BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [hrdS s2 hs2 hszS]; rfl
+  | .ld1x, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.1
+    have hs3 : Frame.SlotOk hi s3 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.2.1
+    let addr := rd s2 hs2 + rd s3 hs3 + imm32.toUInt64
+    have haddr : addr.toUSize.toNat < mem.size := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      dsimp only [addr]; rw [hrdS s2 hs2 hszS, hrdS s3 hs3 hszS]
+      exact hinsS.2.2.2 (hszS ▸ hhi) _ _
+    let v := ld1 mem addr.toUSize haddr
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      have haEq : addr =
+          Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi) +
+            Frame.get hiS s3 hinsS.2.2.1 (hszS ▸ hhi) + imm32.toUInt64 := by
+        dsimp only [addr]; rw [hrdS s2 hs2 hszS, hrdS s3 hs3 hszS]
+      have hvEq : v = ld1 mem
+          (Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi) +
+            Frame.get hiS s3 hinsS.2.2.1 (hszS ▸ hhi) + imm32.toUInt64).toUSize
+          (hinsS.2.2.2 (hszS ▸ hhi) hinsS.2.1 hinsS.2.2.1) := by
+        dsimp only [v]; revert haddr; rw [haEq]; intro _; rfl
+      dsimp only [BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [← hvEq, superLd1_and_ff]; rfl
+  | .ld1, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.1
+    let addr := rd s2 hs2
+    have haddr : addr.toUSize.toNat < mem.size := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      dsimp only [addr]; rw [hrdS s2 hs2 hszS]; exact hinsS.2.2 (hszS ▸ hhi) _
+    let v := ld1 mem addr.toUSize haddr
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      have haEq : addr = Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi) := hrdS s2 hs2 hszS
+      have hvEq : v = ld1 mem (Frame.get hiS s2 hinsS.2.1 (hszS ▸ hhi)).toUSize
+          (hinsS.2.2 (hszS ▸ hhi) hinsS.2.1) := by
+        dsimp only [v]; revert haddr; rw [haEq]; intro _; rfl
+      dsimp only [BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [← hvEq, superLd1_and_ff]; rfl
+  | .cmpIult32, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2
+    let v := if rd s2 hs2 < imm32.toUInt64 then 1 else 0
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      exact baseEval_cmpI_step P .cmpIult32 w o hf hz pc hiS mem hmem (hszS ▸ hhi)
+        2 s1 s2 imm32.toUInt64 (sb3 w o hf hz) rfl hinsS hinsS v
+        (by dsimp only [v]; simp only [hrdS s2 hs2 hszS]; exact superVmEvalCmp_eq_2 _ _ _)
+  | .cmpIuge32, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2
+    let v := if imm32.toUInt64 ≤ rd s2 hs2 then 1 else 0
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      exact baseEval_cmpI_step P .cmpIuge32 w o hf hz pc hiS mem hmem (hszS ▸ hhi)
+        5 s1 s2 imm32.toUInt64 (sb3 w o hf hz) rfl hinsS hinsS v
+        (by dsimp only [v]; simp only [hrdS s2 hs2 hszS]; exact superVmEvalCmp_eq_5 _ _ _)
+  | .cmpIsge8, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2
+    let v := if superSext8Cmp (rd s2 hs2) imm32.toUInt64 then 1 else 0
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, hinsS⟩ := hPhi hiS hp
+      exact baseEval_cmpI_step P .cmpIsge8 w o hf hz pc hiS mem hmem (hszS ▸ hhi)
+        9 s1 s2 imm32.toUInt64 56 rfl hinsS hinsS v
+        (by dsimp only [v]; simp only [hrdS s2 hs2 hszS]; exact superVmEvalCmp_eq_sge8 _ _)
+  | .or, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.1
+    have hs3 : Frame.SlotOk hi s3 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.2
+    let v := rd s2 hs2 ||| rd s3 hs3
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [v, BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [hrdS s2 hs2 hszS, hrdS s3 hs3 hszS]; rfl
+  | .shlI32, hPhi =>
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2
+    let v := (rd s2 hs2 <<< (sb3 w o hf hz).toUInt64) &&& 0xffffffff
+    cont (.w1 s1 v hs1) mem hmem (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+      have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+      dsimp only [v, BaseWrite.taken, BaseWrite.apply, decodeBaseWord, VM.stepSafeAux]
+      rw [hrdS s2 hs2 hszS]; rfl
+  | .subb, hPhi =>
+    let s4 := ss4 w o hf hz
+    let s5 := ss5 w o hf hz
+    have hs1 : Frame.SlotOk hi s1 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.1
+    have hs2 : Frame.SlotOk hi s2 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.1
+    have hs3 : Frame.SlotOk hi s3 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.2.1
+    have hs4 : Frame.SlotOk hi s4 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.2.2.1
+    have hs5 : Frame.SlotOk hi s5 := by
+      obtain ⟨hiS, hp⟩ := hPhiEx; exact slotOk_of_size_eq (hPhi hiS hp).1 (hPhi hiS hp).2.2.2.2.2.2
+    let va := rd s3 hs3
+    let vb := rd s4 hs4
+    let cin : UInt64 := (decide (rd s5 hs5 != 0)).toUInt64
+    let r1 : UInt64 := (decide (va < vb)).toUInt64 ||| ((decide (va == vb)).toUInt64 &&& cin)
+    cont (.w2 s1 s2 (va - vb - cin) r1 hs1 hs2) mem hmem
+      (fun _ => rfl) (fun h => by cases h) fun hiS hp => by
+        have ⟨hszS, hrdS, _⟩ := hPhi hiS hp
+        dsimp only [va, vb, cin, r1, BaseWrite.taken, BaseWrite.apply, decodeBaseWord,
+          VM.stepSafeAux]
+        simp only [hrdS s3 hs3 hszS, hrdS s4 hs4 hszS, hrdS s5 hs5 hszS, u64_and_allOnes_eq]
+        rfl
+
+public theorem withBaseEval_spec {α : Type} {P : Prog} (k : BaseKind)
+    (w : ByteArray) (o : USize) (hf : o.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit)
+    (pc : USize) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) (hmem : mem.size < USize.size)
+    (rd : (s : Slot) → Frame.SlotOk hi s → UInt64)
+    (P_hi : ByteArray → Prop) (hPhiEx : ∃ hiS, P_hi hiS)
+    (hPhi : BaseReadOk P k w o hf hz pc hi mem hhi rd P_hi)
+    (cont : (bw : BaseWrite hi) → (mem' : ByteArray) → (hmem' : mem'.size < USize.size) →
+      (k.isFallthrough = true → bw.taken = false) →
+      (bw.taken = true → bw.tgtImm = simm w o hf hz) →
+      (∀ hiS (hp : P_hi hiS),
+        VM.stepSafeAux P P.fns rfl pc hiS mem ⟨[], [], 0, 0⟩ hmem ((hPhi hiS hp).1 ▸ hhi)
+          superNilPoolOk false (fun hm => Bool.noConfusion hm)
+          (decodeBaseWord k w o hf hz) (hPhi hiS hp).2.2 =
+          .next (if bw.taken then (bw.tgtImm >>> 3).toUSize else pc + 1)
+            (bw.apply hiS (hPhi hiS hp).1 hhi) mem' ⟨[], [], 0, 0⟩) → α)
+    (Q : α → Prop)
+    (hQ : ∀ bw m' hm' hft htgt haux, Q (cont bw m' hm' hft htgt haux)) :
+    Q (withBaseEval P k w o hf hz pc hi mem hhi hmem rd P_hi hPhiEx hPhi cont) := by
+  unfold withBaseEval
+  cases k <;> dsimp only <;> exact hQ ..
+
+public theorem usize_add_two_add_one (pc : USize) : (pc + 2) + 1 = pc + 3 := by
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have htwo : (2 : USize) + 1 = 3 := by
+    apply USize.toNat.inj
+    have h1_lt : 1 < 2 ^ System.Platform.numBits := by omega
+    have h2_lt : 2 < 2 ^ System.Platform.numBits := by omega
+    have h3_lt : 3 < 2 ^ System.Platform.numBits := by omega
+    have h1 : (1 : USize).toNat = 1 := by
+      change 1 % USize.size = 1; exact Nat.mod_eq_of_lt (by simpa [USize.size] using h1_lt)
+    have h2 : (2 : USize).toNat = 2 := by
+      change 2 % USize.size = 2; exact Nat.mod_eq_of_lt (by simpa [USize.size] using h2_lt)
+    have h3 : (3 : USize).toNat = 3 := by
+      change 3 % USize.size = 3; exact Nat.mod_eq_of_lt (by simpa [USize.size] using h3_lt)
+    rw [USize.toNat_add, h2, h1, h3]
+    change 3 % USize.size = 3; exact Nat.mod_eq_of_lt (by simpa [USize.size] using h3_lt)
+  rw [USize.add_assoc, htwo]
+
+public theorem baseReadOk_step {P : Prog} {k : BaseKind} {w : ByteArray} {o : USize}
+    {hf : o.toNat + 8 ≤ w.size} {hz : w.size < superWordsLimit} {pc : USize}
+    {hi hiS mem : ByteArray} (hsz : hiS.size = hi.size) (hhi : hi.size < USize.size)
+    (bw : BaseWrite hi) (rd : (s : Slot) → Frame.SlotOk hi s → UInt64)
+    (hrd : ∀ (s : Slot) (hs : Frame.SlotOk hi s),
+      rd s hs = Frame.get hiS s (slotOk_to_size_eq hsz hs) (hsz ▸ hhi))
+    (hins : VM.InstrSafe P ⟨pc, bw.apply hiS hsz hhi, mem, [], 0⟩ (decodeBaseWord k w o hf hz)) :
+    BaseReadOk P k w o hf hz pc hi mem hhi (bw.get rd) (fun h => h = bw.apply hiS hsz hhi) := by
+  intro hi' hp; subst hp
+  exact ⟨bw.apply_size hiS hsz hhi, fun s hs _ => bw.get_eq hsz hhi rd hrd s hs, hins⟩
+
+/-- Core STLF-free 2-op superinstruction CPS executor with deferred register writes and
+branchless forwarding (`BaseWrite.get`). Executes BOTH reads before committing any `Frame.set`. -/
+@[expose, always_inline] public def execSuperPairCore {α : Type} (P : Prog)
+    (k1 k2 : BaseKind) (hft1 : k1.isFallthrough = true)
+    (w : @& ByteArray) (o1 o2 : USize)
+    (hf1 : o1.toNat + 8 ≤ w.size) (hf2 : o2.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit)
+    (pc : USize) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) (hmem : mem.size < USize.size)
+    (hins1 : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord k1 w o1 hf1 hz))
+    (hstep2 : ∀ (hi1 mem1 : ByteArray),
+      VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
+        (fun h => Bool.noConfusion h) (decodeBaseWord k1 w o1 hf1 hz) hins1 =
+        .next (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ →
+      VM.InstrSafe P ⟨pc + 1, hi1, mem1, [], 0⟩ (decodeBaseWord k2 w o2 hf2 hz))
+    (cont : (taken : Bool) → (tgtImm : UInt32) →
+      (hft : k2.isFallthrough = true → taken = false) →
+      (htgt : taken = true → tgtImm = simm w o2 hf2 hz) →
+      (hi1 mem1 : ByteArray) → (hhi1 : hi1.size < USize.size) → (hmem1 : mem1.size < USize.size) →
+      (hi2 mem2 : ByteArray) → (hhi2 : hi2.size < USize.size) → (hmem2 : mem2.size < USize.size) →
+      (haux1 : VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
+        (fun h => Bool.noConfusion h) (decodeBaseWord k1 w o1 hf1 hz) hins1 =
+        .next (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩) →
+      (haux2 : VM.stepSafeAux P P.fns rfl (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ hmem1 hhi1
+        superNilPoolOk false (fun h => Bool.noConfusion h) (decodeBaseWord k2 w o2 hf2 hz)
+        (hstep2 hi1 mem1 haux1) =
+        .next (if taken then (tgtImm >>> 3).toUSize else pc + 2) hi2 mem2 ⟨[], [], 0, 0⟩) →
+      α) : α :=
+  have hadd2 := usize_add_one_add_one pc
+  have hPhi1 : BaseReadOk P k1 w o1 hf1 hz pc hi mem hhi (fwdGet0 hi hhi) (fun h => h = hi) := by
+    intro hiS hp; subst hp; exact ⟨rfl, fun _ _ _ => rfl, hins1⟩
+  withBaseEval P k1 w o1 hf1 hz pc hi mem hhi hmem (fwdGet0 hi hhi) (fun h => h = hi) ⟨hi, rfl⟩
+    hPhi1 fun bw1 mem1 hmem1 hft1' _ haux1 =>
+      have ha1 : VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
+          (fun h => Bool.noConfusion h) (decodeBaseWord k1 w o1 hf1 hz) hins1 =
+          .next (pc + 1) (bw1.apply hi rfl hhi) mem1 ⟨[], [], 0, 0⟩ := by
+        have h1 := haux1 hi rfl
+        rw [hft1' hft1] at h1
+        exact h1
+      withBaseEval P k2 w o2 hf2 hz (pc + 1) hi mem1 hhi hmem1 (bw1.get (fwdGet0 hi hhi))
+        (fun h => h = bw1.apply hi rfl hhi) ⟨bw1.apply hi rfl hhi, rfl⟩
+        (baseReadOk_step rfl hhi bw1 (fwdGet0 hi hhi) (fun _ _ => rfl)
+          (hstep2 (bw1.apply hi rfl hhi) mem1 ha1))
+        fun bw2 mem2 hmem2 hft2' htgt2 haux2 =>
+          let hi1 := bw1.apply hi rfl hhi
+          have hsz1 : hi1.size = hi.size := bw1.apply_size hi rfl hhi
+          have hhi1 : hi1.size < USize.size := hsz1 ▸ hhi
+          let hi2 := bw2.apply hi1 hsz1 hhi
+          have hhi2 : hi2.size < USize.size := bw2.apply_size hi1 hsz1 hhi ▸ hhi
+          cont bw2.taken bw2.tgtImm hft2' htgt2 hi1 mem1 hhi1 hmem1 hi2 mem2 hhi2 hmem2 ha1
+            (by
+              have h2 := haux2 hi1 rfl
+              rw [hadd2] at h2
+              exact h2)
+
+public theorem execSuperPairCore_spec {α : Type} {P : Prog}
+    (k1 k2 : BaseKind) (hft1 : k1.isFallthrough = true)
+    (w : ByteArray) (o1 o2 : USize)
+    (hf1 : o1.toNat + 8 ≤ w.size) (hf2 : o2.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit)
+    (pc : USize) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) (hmem : mem.size < USize.size)
+    (hins1 : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord k1 w o1 hf1 hz))
+    (hstep2 : ∀ (hi1 mem1 : ByteArray),
+      VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
+        (fun h => Bool.noConfusion h) (decodeBaseWord k1 w o1 hf1 hz) hins1 =
+        .next (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ →
+      VM.InstrSafe P ⟨pc + 1, hi1, mem1, [], 0⟩ (decodeBaseWord k2 w o2 hf2 hz))
+    (cont : (taken : Bool) → (tgtImm : UInt32) →
+      (hft : k2.isFallthrough = true → taken = false) →
+      (htgt : taken = true → tgtImm = simm w o2 hf2 hz) →
+      (hi1 mem1 : ByteArray) → (hhi1 : hi1.size < USize.size) → (hmem1 : mem1.size < USize.size) →
+      (hi2 mem2 : ByteArray) → (hhi2 : hi2.size < USize.size) → (hmem2 : mem2.size < USize.size) →
+      (haux1 : VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
+        (fun h => Bool.noConfusion h) (decodeBaseWord k1 w o1 hf1 hz) hins1 =
+        .next (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩) →
+      (haux2 : VM.stepSafeAux P P.fns rfl (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ hmem1 hhi1
+        superNilPoolOk false (fun h => Bool.noConfusion h) (decodeBaseWord k2 w o2 hf2 hz)
+        (hstep2 hi1 mem1 haux1) =
+        .next (if taken then (tgtImm >>> 3).toUSize else pc + 2) hi2 mem2 ⟨[], [], 0, 0⟩) →
+      α)
+    (Q : α → Prop)
+    (hQ : ∀ taken tgtImm hft htgt hi1 mem1 hhi1 hmem1 hi2 mem2 hhi2 hmem2 haux1 haux2,
+      Q (cont taken tgtImm hft htgt hi1 mem1 hhi1 hmem1 hi2 mem2 hhi2 hmem2 haux1 haux2)) :
+    Q (execSuperPairCore P k1 k2 hft1 w o1 o2 hf1 hf2 hz pc hi mem hhi hmem hins1 hstep2 cont) := by
+  unfold execSuperPairCore
+  apply withBaseEval_spec
+  intro _ _ _ _ _ _
+  apply withBaseEval_spec
+  intro _ _ _ _ _ _
+  exact hQ ..
+
+/-- `@[always_inline]` 2-op superinstruction CPS executor with STLF-free register forwarding. -/
 @[expose, always_inline] public def execSuperPair {α : Type} (P : Prog)
     (k1 k2 : BaseKind) (hft1 : k1.isFallthrough = true)
     (w : @& ByteArray) (o1 o2 : USize)
@@ -1092,17 +1778,10 @@ public theorem stepSafe_of_baseAux {P : Prog} {s : VM.State} (hs : VM.SafeStep P
       (haux2 : VM.stepSafeAux P P.fns rfl (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ hmem1 hhi1
         superNilPoolOk false (fun h => Bool.noConfusion h) (decodeBaseWord k2 w o2 hf2 hz)
         (hstep2 hi1 mem1 haux1) = .next pc2 hi2 mem2 ⟨[], [], 0, 0⟩) → α) : α :=
-  withBaseStep P k1 w o1 hf1 hz pc hi mem hhi hmem hins1
-    fun pc1 hi1 mem1 hhi1 hmem1 hpc1 haux1 =>
-      let h1 : pc1 = pc + 1 := hpc1 hft1
-      let haux1' : VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi
-          superNilPoolOk false (fun h => Bool.noConfusion h)
-          (decodeBaseWord k1 w o1 hf1 hz) hins1 =
-          .next (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ := h1 ▸ haux1
-      let hins2 := hstep2 hi1 mem1 haux1'
-      withBaseStep P k2 w o2 hf2 hz (pc + 1) hi1 mem1 hhi1 hmem1 hins2
-        fun pc2 hi2 mem2 hhi2 hmem2 _hpc2 haux2 =>
-          cont pc1 hi1 mem1 hhi1 hmem1 pc2 hi2 mem2 hhi2 hmem2 h1 haux1' haux2
+  execSuperPairCore P k1 k2 hft1 w o1 o2 hf1 hf2 hz pc hi mem hhi hmem hins1 hstep2
+    fun taken tgtImm _ _ hi1 mem1 hhi1 hmem1 hi2 mem2 hhi2 hmem2 haux1 haux2 =>
+      cont (pc + 1) hi1 mem1 hhi1 hmem1 (if taken then (tgtImm >>> 3).toUSize else pc + 2)
+        hi2 mem2 hhi2 hmem2 rfl haux1 haux2
 
 /-- Generic specification principle for `execSuperPair`. -/
 public theorem execSuperPair_spec {α : Type} {P : Prog}
@@ -1133,14 +1812,161 @@ public theorem execSuperPair_spec {α : Type} {P : Prog}
       Q (cont pc1 hi1 mem1 hhi1 hmem1 pc2 hi2 mem2 hhi2 hmem2 h1 haux1 haux2)) :
     Q (execSuperPair P k1 k2 hft1 w o1 o2 hf1 hf2 hz pc hi mem hhi hmem hins1 hstep2 cont) := by
   unfold execSuperPair
-  apply withBaseStep_spec
-  intro pc1 hi1 mem1 hhi1 hmem1 hpc1 haux1
-  apply withBaseStep_spec
-  intro pc2 hi2 mem2 hhi2 hmem2 _hpc2 haux2
-  exact hQ _ _ _ _ _ _ _ _ _ _ _ _ _
+  apply execSuperPairCore_spec
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  exact hQ ..
 
-/-- `@[always_inline]` 3-op superinstruction CPS executor composing `withBaseStep` across
-`(k1, k2, k3)` with `k1.isFallthrough = true` and `k2.isFallthrough = true`. -/
+/-- Core STLF-free 3-op superinstruction CPS executor with deferred register writes and
+branchless 2-deep register forwarding (`bw1.get` into step 2, `bw2.get (bw1.get ...)` into step 3).
+All 3 steps read from `hi` before ANY `Frame.set` store executes. -/
+@[expose, always_inline] public def execSuperTripleCore {α : Type} (P : Prog)
+    (k1 k2 k3 : BaseKind) (hft1 : k1.isFallthrough = true) (hft2 : k2.isFallthrough = true)
+    (w : @& ByteArray) (o1 o2 o3 : USize)
+    (hf1 : o1.toNat + 8 ≤ w.size) (hf2 : o2.toNat + 8 ≤ w.size) (hf3 : o3.toNat + 8 ≤ w.size)
+    (hz : w.size < superWordsLimit)
+    (pc : USize) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) (hmem : mem.size < USize.size)
+    (hins1 : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord k1 w o1 hf1 hz))
+    (hstep2 : ∀ (hi1 mem1 : ByteArray),
+      VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
+        (fun h => Bool.noConfusion h) (decodeBaseWord k1 w o1 hf1 hz) hins1 =
+        .next (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ →
+      VM.InstrSafe P ⟨pc + 1, hi1, mem1, [], 0⟩ (decodeBaseWord k2 w o2 hf2 hz))
+    (hstep3 : ∀ (hi1 mem1 : ByteArray) (hhi1 : hi1.size < USize.size)
+      (hmem1 : mem1.size < USize.size)
+      (haux1 : VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
+        (fun h => Bool.noConfusion h) (decodeBaseWord k1 w o1 hf1 hz) hins1 =
+        .next (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
+      (hi2 mem2 : ByteArray),
+      VM.stepSafeAux P P.fns rfl (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ hmem1 hhi1 superNilPoolOk
+        false (fun h => Bool.noConfusion h) (decodeBaseWord k2 w o2 hf2 hz)
+        (hstep2 hi1 mem1 haux1) = .next (pc + 2) hi2 mem2 ⟨[], [], 0, 0⟩ →
+      VM.InstrSafe P ⟨pc + 2, hi2, mem2, [], 0⟩ (decodeBaseWord k3 w o3 hf3 hz))
+    (cont : (taken : Bool) → (tgtImm : UInt32) →
+      (hft : k3.isFallthrough = true → taken = false) →
+      (htgt : taken = true → tgtImm = simm w o3 hf3 hz) →
+      (hi1 mem1 : ByteArray) → (hhi1 : hi1.size < USize.size) → (hmem1 : mem1.size < USize.size) →
+      (hi2 mem2 : ByteArray) → (hhi2 : hi2.size < USize.size) → (hmem2 : mem2.size < USize.size) →
+      (hi3 mem3 : ByteArray) → (hhi3 : hi3.size < USize.size) → (hmem3 : mem3.size < USize.size) →
+      (haux1 : VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
+        (fun h => Bool.noConfusion h) (decodeBaseWord k1 w o1 hf1 hz) hins1 =
+        .next (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩) →
+      (haux2 : VM.stepSafeAux P P.fns rfl (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ hmem1 hhi1
+        superNilPoolOk false (fun h => Bool.noConfusion h) (decodeBaseWord k2 w o2 hf2 hz)
+        (hstep2 hi1 mem1 haux1) = .next (pc + 2) hi2 mem2 ⟨[], [], 0, 0⟩) →
+      (haux3 : VM.stepSafeAux P P.fns rfl (pc + 2) hi2 mem2 ⟨[], [], 0, 0⟩ hmem2 hhi2
+        superNilPoolOk false (fun h => Bool.noConfusion h) (decodeBaseWord k3 w o3 hf3 hz)
+        (hstep3 hi1 mem1 hhi1 hmem1 haux1 hi2 mem2 haux2) =
+        .next (if taken then (tgtImm >>> 3).toUSize else pc + 3) hi3 mem3 ⟨[], [], 0, 0⟩) →
+      α) : α :=
+  have hadd2 := usize_add_one_add_one pc
+  have hadd3 := usize_add_two_add_one pc
+  have hPhi1 : BaseReadOk P k1 w o1 hf1 hz pc hi mem hhi (fwdGet0 hi hhi) (fun h => h = hi) := by
+    intro hiS hp; subst hp; exact ⟨rfl, fun _ _ _ => rfl, hins1⟩
+  withBaseEval P k1 w o1 hf1 hz pc hi mem hhi hmem (fwdGet0 hi hhi) (fun h => h = hi) ⟨hi, rfl⟩
+    hPhi1 fun bw1 mem1 hmem1 hft1' _ haux1 =>
+      have ha1 : VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
+          (fun h => Bool.noConfusion h) (decodeBaseWord k1 w o1 hf1 hz) hins1 =
+          .next (pc + 1) (bw1.apply hi rfl hhi) mem1 ⟨[], [], 0, 0⟩ := by
+        have h1 := haux1 hi rfl
+        rw [hft1' hft1] at h1
+        exact h1
+      withBaseEval P k2 w o2 hf2 hz (pc + 1) hi mem1 hhi hmem1 (bw1.get (fwdGet0 hi hhi))
+        (fun h => h = bw1.apply hi rfl hhi) ⟨bw1.apply hi rfl hhi, rfl⟩
+        (baseReadOk_step rfl hhi bw1 (fwdGet0 hi hhi) (fun _ _ => rfl)
+          (hstep2 (bw1.apply hi rfl hhi) mem1 ha1))
+        fun bw2 mem2 hmem2 hft2' _ haux2 =>
+          have hsz1G : (bw1.apply hi rfl hhi).size = hi.size := bw1.apply_size hi rfl hhi
+          have hhi1G : (bw1.apply hi rfl hhi).size < USize.size := by rw [hsz1G]; exact hhi
+          have ha2 : VM.stepSafeAux P P.fns rfl (pc + 1) (bw1.apply hi rfl hhi) mem1 ⟨[], [], 0, 0⟩
+              hmem1 hhi1G superNilPoolOk false (fun h => Bool.noConfusion h)
+              (decodeBaseWord k2 w o2 hf2 hz) (hstep2 (bw1.apply hi rfl hhi) mem1 ha1) =
+              .next (pc + 2) (bw2.apply (bw1.apply hi rfl hhi) hsz1G hhi) mem2 ⟨[], [], 0, 0⟩ := by
+            have h2 := haux2 (bw1.apply hi rfl hhi) rfl
+            rw [hft2' hft2, hadd2] at h2
+            exact h2
+          withBaseEval P k3 w o3 hf3 hz (pc + 2) hi mem2 hhi hmem2
+            (bw2.get (bw1.get (fwdGet0 hi hhi)))
+            (fun h => h = bw2.apply (bw1.apply hi rfl hhi) hsz1G hhi)
+            ⟨bw2.apply (bw1.apply hi rfl hhi) hsz1G hhi, rfl⟩
+            (baseReadOk_step hsz1G hhi bw2 (bw1.get (fwdGet0 hi hhi))
+              (fun s hs => bw1.get_eq rfl hhi (fwdGet0 hi hhi) (fun _ _ => rfl) s hs)
+              (hstep3 (bw1.apply hi rfl hhi) mem1 hhi1G hmem1 ha1
+                (bw2.apply (bw1.apply hi rfl hhi) hsz1G hhi) mem2 ha2))
+            fun bw3 mem3 hmem3 hft3' htgt3 haux3 =>
+              let hi1 := bw1.apply hi rfl hhi
+              have hsz1 : hi1.size = hi.size := bw1.apply_size hi rfl hhi
+              have hhi1 : hi1.size < USize.size := hsz1 ▸ hhi
+              let hi2 := bw2.apply hi1 hsz1 hhi
+              have hsz2 : hi2.size = hi.size := bw2.apply_size hi1 hsz1 hhi
+              have hhi2 : hi2.size < USize.size := hsz2 ▸ hhi
+              let hi3 := bw3.apply hi2 hsz2 hhi
+              have hhi3 : hi3.size < USize.size := bw3.apply_size hi2 hsz2 hhi ▸ hhi
+              cont bw3.taken bw3.tgtImm hft3' htgt3 hi1 mem1 hhi1 hmem1 hi2 mem2 hhi2 hmem2
+                hi3 mem3 hhi3 hmem3 ha1 ha2
+                (by
+                  have h3 := haux3 hi2 rfl
+                  rw [hadd3] at h3
+                  exact h3)
+
+public theorem execSuperTripleCore_spec {α : Type} {P : Prog}
+    (k1 k2 k3 : BaseKind) (hft1 : k1.isFallthrough = true) (hft2 : k2.isFallthrough = true)
+    (w : ByteArray) (o1 o2 o3 : USize)
+    (hf1 : o1.toNat + 8 ≤ w.size) (hf2 : o2.toNat + 8 ≤ w.size) (hf3 : o3.toNat + 8 ≤ w.size)
+    (hz : w.size < superWordsLimit)
+    (pc : USize) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) (hmem : mem.size < USize.size)
+    (hins1 : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord k1 w o1 hf1 hz))
+    (hstep2 : ∀ (hi1 mem1 : ByteArray),
+      VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
+        (fun h => Bool.noConfusion h) (decodeBaseWord k1 w o1 hf1 hz) hins1 =
+        .next (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ →
+      VM.InstrSafe P ⟨pc + 1, hi1, mem1, [], 0⟩ (decodeBaseWord k2 w o2 hf2 hz))
+    (hstep3 : ∀ (hi1 mem1 : ByteArray) (hhi1 : hi1.size < USize.size)
+      (hmem1 : mem1.size < USize.size)
+      (haux1 : VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
+        (fun h => Bool.noConfusion h) (decodeBaseWord k1 w o1 hf1 hz) hins1 =
+        .next (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
+      (hi2 mem2 : ByteArray),
+      VM.stepSafeAux P P.fns rfl (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ hmem1 hhi1 superNilPoolOk
+        false (fun h => Bool.noConfusion h) (decodeBaseWord k2 w o2 hf2 hz)
+        (hstep2 hi1 mem1 haux1) = .next (pc + 2) hi2 mem2 ⟨[], [], 0, 0⟩ →
+      VM.InstrSafe P ⟨pc + 2, hi2, mem2, [], 0⟩ (decodeBaseWord k3 w o3 hf3 hz))
+    (cont : (taken : Bool) → (tgtImm : UInt32) →
+      (hft : k3.isFallthrough = true → taken = false) →
+      (htgt : taken = true → tgtImm = simm w o3 hf3 hz) →
+      (hi1 mem1 : ByteArray) → (hhi1 : hi1.size < USize.size) → (hmem1 : mem1.size < USize.size) →
+      (hi2 mem2 : ByteArray) → (hhi2 : hi2.size < USize.size) → (hmem2 : mem2.size < USize.size) →
+      (hi3 mem3 : ByteArray) → (hhi3 : hi3.size < USize.size) → (hmem3 : mem3.size < USize.size) →
+      (haux1 : VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
+        (fun h => Bool.noConfusion h) (decodeBaseWord k1 w o1 hf1 hz) hins1 =
+        .next (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩) →
+      (haux2 : VM.stepSafeAux P P.fns rfl (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ hmem1 hhi1
+        superNilPoolOk false (fun h => Bool.noConfusion h) (decodeBaseWord k2 w o2 hf2 hz)
+        (hstep2 hi1 mem1 haux1) = .next (pc + 2) hi2 mem2 ⟨[], [], 0, 0⟩) →
+      (haux3 : VM.stepSafeAux P P.fns rfl (pc + 2) hi2 mem2 ⟨[], [], 0, 0⟩ hmem2 hhi2
+        superNilPoolOk false (fun h => Bool.noConfusion h) (decodeBaseWord k3 w o3 hf3 hz)
+        (hstep3 hi1 mem1 hhi1 hmem1 haux1 hi2 mem2 haux2) =
+        .next (if taken then (tgtImm >>> 3).toUSize else pc + 3) hi3 mem3 ⟨[], [], 0, 0⟩) →
+      α)
+    (Q : α → Prop)
+    (hQ : ∀ taken tgtImm hft htgt hi1 mem1 hhi1 hmem1 hi2 mem2 hhi2 hmem2 hi3 mem3 hhi3 hmem3
+      haux1 haux2 haux3,
+      Q (cont taken tgtImm hft htgt hi1 mem1 hhi1 hmem1 hi2 mem2 hhi2 hmem2 hi3 mem3 hhi3 hmem3
+        haux1 haux2 haux3)) :
+    Q (execSuperTripleCore P k1 k2 k3 hft1 hft2 w o1 o2 o3 hf1 hf2 hf3 hz pc hi mem hhi hmem
+        hins1 hstep2 hstep3 cont) := by
+  unfold execSuperTripleCore
+  apply withBaseEval_spec
+  intro _ _ _ _ _ _
+  apply withBaseEval_spec
+  intro _ _ _ _ _ _
+  apply withBaseEval_spec
+  intro _ _ _ _ _ _
+  exact hQ ..
+
+/-- `@[always_inline]` 3-op superinstruction CPS executor with STLF-free 2-deep register
+forwarding. -/
 @[expose, always_inline] public def execSuperTriple {α : Type} (P : Prog)
     (k1 k2 k3 : BaseKind) (hft1 : k1.isFallthrough = true) (hft2 : k2.isFallthrough = true)
     (w : @& ByteArray) (o1 o2 o3 : USize)
@@ -1181,27 +2007,13 @@ public theorem execSuperPair_spec {α : Type} {P : Prog}
         superNilPoolOk false (fun h => Bool.noConfusion h) (decodeBaseWord k3 w o3 hf3 hz)
         (hstep3 hi1 mem1 hhi1 hmem1 haux1 hi2 mem2 haux2) =
         .next pc3 hi3 mem3 ⟨[], [], 0, 0⟩) → α) : α :=
-  withBaseStep P k1 w o1 hf1 hz pc hi mem hhi hmem hins1
-    fun pc1 hi1 mem1 hhi1 hmem1 hpc1 haux1 =>
-      let h1 : pc1 = pc + 1 := hpc1 hft1
-      let haux1' : VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi
-          superNilPoolOk false (fun h => Bool.noConfusion h)
-          (decodeBaseWord k1 w o1 hf1 hz) hins1 =
-          .next (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ := h1 ▸ haux1
-      let hins2 := hstep2 hi1 mem1 haux1'
-      withBaseStep P k2 w o2 hf2 hz (pc + 1) hi1 mem1 hhi1 hmem1 hins2
-        fun pc2 hi2 mem2 hhi2 hmem2 hpc2 haux2 =>
-          let hadd := usize_add_one_add_one pc
-          let h2 : pc2 = pc + 2 := (hpc2 hft2).trans hadd
-          let haux2' : VM.stepSafeAux P P.fns rfl (pc + 1) hi1 mem1 ⟨[], [], 0, 0⟩ hmem1 hhi1
-              superNilPoolOk false (fun h => Bool.noConfusion h)
-              (decodeBaseWord k2 w o2 hf2 hz) hins2 =
-              .next (pc + 2) hi2 mem2 ⟨[], [], 0, 0⟩ := hadd ▸ (hpc2 hft2) ▸ haux2
-          let hins3 := hstep3 hi1 mem1 hhi1 hmem1 haux1' hi2 mem2 haux2'
-          withBaseStep P k3 w o3 hf3 hz (pc + 2) hi2 mem2 hhi2 hmem2 hins3
-            fun pc3 hi3 mem3 hhi3 hmem3 _hpc3 haux3 =>
-              cont pc1 hi1 mem1 hhi1 hmem1 pc2 hi2 mem2 hhi2 hmem2 pc3 hi3 mem3 hhi3 hmem3
-                h1 h2 haux1' haux2' haux3
+  execSuperTripleCore P k1 k2 k3 hft1 hft2 w o1 o2 o3 hf1 hf2 hf3 hz pc hi mem hhi hmem
+    hins1 hstep2 hstep3
+    fun taken tgtImm _ _ hi1 mem1 hhi1 hmem1 hi2 mem2 hhi2 hmem2 hi3 mem3 hhi3 hmem3
+        haux1 haux2 haux3 =>
+      cont (pc + 1) hi1 mem1 hhi1 hmem1 (pc + 2) hi2 mem2 hhi2 hmem2
+        (if taken then (tgtImm >>> 3).toUSize else pc + 3) hi3 mem3 hhi3 hmem3
+        rfl rfl haux1 haux2 haux3
 
 /-- Generic specification principle for `execSuperTriple`. -/
 public theorem execSuperTriple_spec {α : Type} {P : Prog}
@@ -1252,12 +2064,8 @@ public theorem execSuperTriple_spec {α : Type} {P : Prog}
     Q (execSuperTriple P k1 k2 k3 hft1 hft2 w o1 o2 o3 hf1 hf2 hf3 hz pc hi mem hhi hmem
         hins1 hstep2 hstep3 cont) := by
   unfold execSuperTriple
-  apply withBaseStep_spec
-  intro pc1 hi1 mem1 hhi1 hmem1 hpc1 haux1
-  apply withBaseStep_spec
-  intro pc2 hi2 mem2 hhi2 hmem2 hpc2 haux2
-  apply withBaseStep_spec
-  intro pc3 hi3 mem3 hhi3 hmem3 _hpc3 haux3
-  exact hQ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  apply execSuperTripleCore_spec
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  exact hQ ..
 
 end LeanQbe.T.FastInterp

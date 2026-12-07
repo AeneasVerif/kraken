@@ -1,7 +1,7 @@
 # Historical Archive (`docs/reports/`)
 
-> **Archive Notice:** The files in this directory are **historical pre-split E1 and early T-track
-> snapshots**. Many relative paths referenced inside these reports point to retired untyped
+> **Archive Notice:** Many files in this directory are **historical pre-split E1, early T-track,
+> and point-in-time Wave-2/W3 engineering snapshots**. Older reports may reference retired untyped
 > `LeanQbe/*` modules or superseded prototypes and are intentionally preserved as historical
 > records rather than live documentation.
 >

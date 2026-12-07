@@ -903,9 +903,7 @@ public theorem fs_reduce_k_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hmsz_lt_bv : msz.toNat % 2 ^ 64 < h.cur_vars.toNat := by assumption
-                          have hmsz_lt : msz.toNat < h.cur_vars.toNat := by
-                            rwa [Nat.mod_eq_of_lt (by omega)] at hmsz_lt_bv
+                          have hmsz_lt : msz.toNat < h.cur_vars.toNat := by omega
                           have hmsz1 : (msz + 1).toNat = msz.toNat + 1 := by
                             rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
                               Nat.mod_eq_of_lt (by omega)]
@@ -1268,10 +1266,7 @@ public theorem fs_pass1_k_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find"
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                              have hmsz_lt_bv : msz.toNat % 2 ^ 64 < h.cur_vars.toNat := by
-                                assumption
-                              have hmsz_lt : msz.toNat < h.cur_vars.toNat := by
-                                rwa [Nat.mod_eq_of_lt (by omega)] at hmsz_lt_bv
+                              have hmsz_lt : msz.toNat < h.cur_vars.toNat := by omega
                               have hmsz1 : (msz + 1).toNat = msz.toNat + 1 := by
                                 rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
                                   Nat.mod_eq_of_lt (by omega)]

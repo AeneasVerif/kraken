@@ -337,7 +337,7 @@ theorem x64ScalarLabelClean : Rega.LabelClean x64ScalarTarget.toIsa where
   ret := x64Ret_noLab
 
 /-- Uniform scalar x64 layout: 4 bytes per instruction, 0 bytes per label, base `0x1000`. -/
-@[expose, instance_reducible] def x64ScalarUniformLayout : Layout where
+@[expose, instance_reducible] def x64ScalarUniformLayout : LayoutSpec where
   start := 0x1000
   instrSize _ := 4
   instrSize_pos _ := by decide
@@ -377,7 +377,7 @@ theorem x64ScalarUniformLayout_small (p : List Directive) (h : x64ScalarProgSmal
     (x64ScalarUniformLayout.apply p).sizeBefore p.length < 2 ^ 64 := by
   have hs :
       (x64ScalarUniformLayout.apply p).sizeBefore p.length = (p.map x64ScalarDirSize).sum := by
-    simp only [Kraken.Executable.sizeBefore, Kraken.Layout.apply]
+    simp only [Kraken.Executable.sizeBefore, Kraken.LayoutSpec.apply_eq]
     rw [List.take_of_length_le (by simp)]
     simpa using congrArg List.sum (size_map_x64ScalarUniformLayout p 0)
   rw [hs]

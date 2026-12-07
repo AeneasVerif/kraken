@@ -1031,4 +1031,246 @@ theorem encodeNop_sound {len : Nat} {pkt : EncPacket} (tail : List UInt8)
       fun h2 => by omega, fun _ => ⟨o0, m, hops, hm, hmw, hosz, heosz⟩⟩
   | 0 | _ + 10 => simp [encodeNopPacket] at h
 
+/-! ## 5. SSE2 `MOVUPS` Soundness -/
+
+@[expose] def movupsDesc (isStore isReg : Bool) : XedFormDesc :=
+  ⟨⟨"MOVUPS", false, [0x0F, if isStore then 0x11 else 0x10], none, some isReg, none,
+      some false, false, none, 0, .none⟩,
+    1, false, false, false,
+    if isStore then (if isReg then [.xmmB, .xmmR] else [.mem, .xmmR])
+    else (if isReg then [.xmmR, .xmmB] else [.xmmR, .mem])⟩
+
+private theorem hasFormSpec_movups (isStore isReg : Bool) :
+    hasFormSpec (movupsDesc isStore isReg) = true := by
+  apply hasFormSpec_of_chunks [ruleChunk17]
+  · intro c hc; simp only [List.mem_singleton] at hc; subst hc
+    simp [ruleChunksList]
+  · cases isStore <;> cases isReg <;> decide
+
+private theorem movupsDesc_memWidth (isStore isReg : Bool) :
+    descExpectedMemWidth (movupsDesc isStore isReg) = "ps" := by
+  cases isStore <;> cases isReg <;> decide
+
+private theorem xmmToReg64_matches {r : RegMm} {r64 : Reg64}
+    (h : xmmToReg64? r = some r64) :
+    xedXmmRegMatches r
+      (xmmNames.getD ((if regHi1 r64 then 1 else 0) * 8 + (regLo3 r64).toNat) "XMM0") := by
+  unfold xedXmmRegMatches
+  cases r <;> simp [xmmToReg64?] at h <;> subst h <;> decide
+
+theorem movups_mem_body_len_eq (isStore : Bool) (r64 : Reg64) (a : AddrExpr)
+    (rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)) (p1 p2 : EncPacket) :
+    (do
+      let ma ← resolveMemAddr rr1 0 a
+      let (x, b) := addrRexXB ma
+      @Except.ok String EncPacket
+        { iclass := "MOVUPS",
+          spine := .legacy false false (mkRex? false (regHi1 r64) x b false),
+          opcodes := [0x0F, if isStore then 0x11 else 0x10],
+          modrm? := some (regLo3 r64, .mem ma) }) = .ok p1 →
+    (do
+      let ma ← resolveMemAddr rr2 0 a
+      let (x, b) := addrRexXB ma
+      @Except.ok String EncPacket
+        { iclass := "MOVUPS",
+          spine := .legacy false false (mkRex? false (regHi1 r64) x b false),
+          opcodes := [0x0F, if isStore then 0x11 else 0x10],
+          modrm? := some (regLo3 r64, .mem ma) }) = .ok p2 →
+    (encodePacket p1).length = (encodePacket p2).length := by
+  intro h1 h2
+  dsimp only [bind, Except.bind] at h1 h2
+  cases ha1 : resolveMemAddr rr1 0 a with
+  | error _ => rw [ha1] at h1; cases h1
+  | ok ma1 =>
+    cases ha2 : resolveMemAddr rr2 0 a with
+    | error _ => rw [ha2] at h2; cases h2
+    | ok ma2 =>
+      rw [ha1] at h1; rw [ha2] at h2; simp only [Except.ok.injEq] at h1 h2
+      subst h1; subst h2
+      have ha := resolveMemAddr_shape_eq ha1 ha2
+      have hsp : (encodeSpine (.legacy false false
+          (mkRex? false (regHi1 r64) (addrRexXB ma1).1 (addrRexXB ma1).2 false))).length =
+          (encodeSpine (.legacy false false
+            (mkRex? false (regHi1 r64) (addrRexXB ma2).1 (addrRexXB ma2).2 false))).length := by
+        rw [ha.1]
+      simp only [encodePacket, encodeRm, List.length_append, hsp, ha.2]
+
+private theorem encodeMovups_mem_core (isStore : Bool) {r : RegMm} {r64 : Reg64} {a : AddrExpr}
+    {ma : MemAddr} {resRip : Nat → ConstExpr → Except String (BitVec 32)}
+    {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
+    (hr : xmmToReg64? r = some r64) (p : EncPacket)
+    (hpkt : p =
+      { iclass := "MOVUPS",
+        spine := .legacy false false
+          (mkRex? false (regHi1 r64) (addrRexXB ma).1 (addrRexXB ma).2 false),
+        opcodes := [0x0F, if isStore then 0x11 else 0x10],
+        modrm? := some (regLo3 r64, .mem ma) })
+    (ha : resolveMemAddr (fun _ disp => resRip (encodePacket p).length disp) 0 a = .ok ma)
+    (hrip : RipResInv resRip pc (encodePacket p).length labels) :
+    let d : AvxRegOrMem .W128 := if isStore then .mem a else .avx (.xmm r)
+    let s : AvxRegOrMem .W128 := if isStore then .avx (.xmm r) else .mem a
+    XedKrakenDecodeRel (encodePacket p ++ tail) (encodePacket p).length
+      (.avx .W64 .W128 (.movups d s)) pc labels := by
+  subst hpkt
+  let pkt0 : EncPacket :=
+    { iclass := "MOVUPS",
+      spine := .legacy false false
+        (mkRex? false (regHi1 r64) (addrRexXB ma).1 (addrRexXB ma).2 false),
+      opcodes := [0x0F, if isStore then 0x11 else 0x10],
+      modrm? := some (regLo3 r64, .mem ma) }
+  have hva : validMemAddr ma = true := validMemAddr_of_resolveMemAddr ha
+  have hlen : 1 ≤ (encodePacket pkt0).length ∧ (encodePacket pkt0).length ≤ 15 :=
+    encodePacket_len_bounds (by simp [pkt0])
+      (by
+        have h1 := encodeSpine_legacy_length_le_2 (h66 := false) (hF3 := false)
+          (rex? := mkRex? false (regHi1 r64) (addrRexXB ma).1 (addrRexXB ma).2 false) (by decide)
+        simp only [pkt0, List.length_cons, List.length_nil, Option.isSome_none,
+          Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+        omega)
+      (by simp [pkt0, encodeImm])
+      (fun _ => by
+        have h1 := encodeSpine_legacy_length_le_2 (h66 := false) (hF3 := false)
+          (rex? := mkRex? false (regHi1 r64) (addrRexXB ma).1 (addrRexXB ma).2 false) (by decide)
+        simp only [pkt0, encodeImm, List.length_cons, List.length_nil,
+          Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+        omega)
+  have hval : validPacket pkt0 = true :=
+    validPacket_legacy_std ⟨_, _, _, rfl⟩
+      (fun b0 br h0 => by
+        simp only [pkt0, List.cons.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩
+        exact ⟨by decide, fun _ => by simp⟩)
+      (fun h0 => by simp [pkt0] at h0) (fun _ _ _ hs => by simp [pkt0] at hs)
+      (fun _ rm0 hm => by
+        simp only [pkt0, Option.some.injEq, Prod.mk.injEq] at hm
+        rw [← hm.2]; exact hva) hlen
+  let desc := movupsDesc isStore false
+  have hmat : PacketMatchesDesc pkt0 false false desc = true := by
+    apply packetMatchesDesc_legacy rfl rfl rfl (by cases isStore <;> rfl) rfl rfl
+      (by cases isStore <;> rfl) rfl
+      (by simp [desc, movupsDesc]; exact option_elim_const_true _)
+      (Or.inr ⟨rfl, by cases isStore <;> decide, by cases isStore <;> decide⟩) rfl rfl rfl rfl
+  obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
+    encodePacket_decodes_of_desc_w tail (hasFormSpec_movups isStore false) hval hmat
+      (fun hc => by cases hc)
+  have hrex := rexr_of_legacy_mkRex hfin (by rfl : pkt0.spine = _)
+  have hreg := hfin.2.2.2.1; rw [show pkt0.modrm? = some (regLo3 r64, .mem ma) from rfl] at hreg
+  have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+  have hxmm : xedXmmRegMatches r (xmmNames.getD (env₂.get "REXR" * 8 + env₂.get "REG") "XMM0") := by
+    rw [hrex.1, hreg.2.1]; exact xmmToReg64_matches hr
+  cases isStore
+  · have hroles2 : collectOpRoles form.operands = some [.xmmR, .mem] := by
+      simpa [desc, movupsDesc] using hroles
+    obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
+    obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin rfl ha ⟨hrex.2.1, hrex.2.2⟩
+      (fun c d32 _ _ hrr => hrip c d32 hrr) ho1
+    have hmw : o1.width = "ps" :=
+      (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans (movupsDesc_memWidth false false)
+    exact ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2⟩, rfl, hoszRep.1, trivial,
+      o0, o1, hopsEq, ⟨_, ho0, hxmm⟩, ⟨m, hm, hmw, hxm⟩⟩
+  · have hroles2 : collectOpRoles form.operands = some [.mem, .xmmR] := by
+      simpa [desc, movupsDesc] using hroles
+    obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
+    obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin rfl ha ⟨hrex.2.1, hrex.2.2⟩
+      (fun c d32 _ _ hrr => hrip c d32 hrr) ho0
+    have hmw : o0.width = "ps" :=
+      (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans (movupsDesc_memWidth true false)
+    exact ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2⟩, rfl, hoszRep.1, trivial,
+      o0, o1, hopsEq, ⟨m, hm, hmw, hxm⟩, ⟨_, ho1, hxmm⟩⟩
+
+theorem encodeMovups_sound {resRip : Nat → ConstExpr → Except String (BitVec 32)}
+    {d s : AvxRegOrMem .W128} {p : EncPacket}
+    {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
+    (h : encodeMovups resRip d s = .ok p)
+    (hrip : RipResInv resRip pc (encodePacket p).length labels) :
+    XedKrakenDecodeRel (encodePacket p ++ tail) (encodePacket p).length
+      (.avx .W64 .W128 (.movups d s)) pc labels := by
+  match d, s with
+  | .avx (.xmm rd), .avx (.xmm rs) =>
+    unfold encodeMovups at h
+    cases hd : xmmToReg64? rd with
+    | none => simp [hd] at h
+    | some r64d =>
+      cases hs : xmmToReg64? rs with
+      | none => simp [hd, hs] at h
+      | some r64s =>
+        simp only [hd, hs, Except.ok.injEq] at h; subst h
+        let pkt0 : EncPacket :=
+          { iclass := "MOVUPS",
+            spine := .legacy false false (mkRex? false (regHi1 r64d) false (regHi1 r64s) false),
+            opcodes := [0x0F, 0x10], modrm? := some (regLo3 r64d, .reg r64s) }
+        have hlen : 1 ≤ (encodePacket pkt0).length ∧ (encodePacket pkt0).length ≤ 15 :=
+          encodePacket_len_bounds (by simp [pkt0])
+            (by
+              have h1 := encodeSpine_legacy_length_le_2 (h66 := false) (hF3 := false)
+                (rex? := mkRex? false (regHi1 r64d) false (regHi1 r64s) false) (by decide)
+              simp only [pkt0, List.length_cons, List.length_nil, Option.isSome_none,
+                Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+              omega)
+            (by simp [pkt0, encodeImm])
+            (fun _ => by
+              have h1 := encodeSpine_legacy_length_le_2 (h66 := false) (hF3 := false)
+                (rex? := mkRex? false (regHi1 r64d) false (regHi1 r64s) false) (by decide)
+              simp only [pkt0, encodeImm, List.length_cons, List.length_nil,
+                Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+              omega)
+        have hval : validPacket pkt0 = true :=
+          validPacket_legacy_std ⟨_, _, _, rfl⟩
+            (fun b0 br h0 => by
+              simp only [pkt0, List.cons.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩
+              exact ⟨by decide, fun _ => by simp⟩)
+            (fun h0 => by simp [pkt0] at h0) (fun _ _ _ hs0 => by simp [pkt0] at hs0)
+            (fun _ rm0 hm => by
+              simp only [pkt0, Option.some.injEq, Prod.mk.injEq] at hm
+              rw [← hm.2]; rfl) hlen
+        let desc := movupsDesc false true
+        have hmat : PacketMatchesDesc pkt0 false false desc = true :=
+          packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl rfl rfl
+            (by simp [desc, movupsDesc]; exact option_elim_const_true _)
+            (Or.inr ⟨rfl, by decide, by decide⟩) rfl rfl rfl rfl
+        obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
+          encodePacket_decodes_of_desc tail (hasFormSpec_movups false true) hval hmat
+            (fun hc => by cases hc)
+        have hroles2 : collectOpRoles form.operands = some [.xmmR, .xmmB] := by
+          simpa [desc, movupsDesc] using hroles
+        obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
+        have hrex := rexr_of_legacy_mkRex hfin (by rfl : pkt0.spine = _)
+        have hreg := hfin.2.2.2.1
+        rw [show pkt0.modrm? = some (regLo3 r64d, .reg r64s) from rfl] at hreg
+        have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+        have hxdM :
+            xedXmmRegMatches rd (xmmNames.getD (env₂.get "REXR" * 8 + env₂.get "REG") "XMM0") := by
+          rw [hrex.1, hreg.2.1]; exact xmmToReg64_matches hd
+        have hxsM :
+            xedXmmRegMatches rs (xmmNames.getD (env₂.get "REXB" * 8 + env₂.get "RM") "XMM0") := by
+          rw [hrex.2.2, hreg.2.2]; exact xmmToReg64_matches hs
+        exact ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2⟩, rfl, hoszRep.1, trivial,
+          o0, o1, hopsEq, ⟨_, ho0, hxdM⟩, ⟨_, ho1, hxsM⟩⟩
+  | .avx (.xmm rd), .mem a =>
+    unfold encodeMovups at h
+    cases hd : xmmToReg64? rd with
+    | none => simp [hd] at h
+    | some r64d =>
+      simp only [hd] at h
+      obtain ⟨_, _, hk⟩ := withRipEst_spec h (movups_mem_body_len_eq false r64d a)
+      dsimp only [bind, Except.bind] at hk
+      cases ha : resolveMemAddr (fun _ disp => resRip (encodePacket p).length disp) 0 a with
+      | error _ => rw [ha] at hk; cases hk
+      | ok ma =>
+        rw [ha] at hk; simp only [Except.ok.injEq] at hk
+        exact encodeMovups_mem_core false tail hd p hk.symm ha hrip
+  | .mem a, .avx (.xmm rs) =>
+    unfold encodeMovups at h
+    cases hs : xmmToReg64? rs with
+    | none => simp [hs] at h
+    | some r64s =>
+      simp only [hs] at h
+      obtain ⟨_, _, hk⟩ := withRipEst_spec h (movups_mem_body_len_eq true r64s a)
+      dsimp only [bind, Except.bind] at hk
+      cases ha : resolveMemAddr (fun _ disp => resRip (encodePacket p).length disp) 0 a with
+      | error _ => rw [ha] at hk; cases hk
+      | ok ma =>
+        rw [ha] at hk; simp only [Except.ok.injEq] at hk
+        exact encodeMovups_mem_core true tail hs p hk.symm ha hrip
+  | .mem _, .mem _ => simp [encodeMovups] at h
+
 end LeanQbe.T.Amd64.AsmV2

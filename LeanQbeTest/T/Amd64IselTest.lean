@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Legal
 import LeanQbe.T.FlatLemmas
 import LeanQbeTest.T.X64DirPreds
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Amd64.Isel
 meta import LeanQbe.T.Amd64.IselVec
 meta import LeanQbe.T.Amd64.Frame
@@ -16,6 +17,7 @@ meta import LeanQbe.T.Main
 meta import LeanQbe.T.Examples.Bignum
 meta import LeanQbe.T.Legal
 meta import LeanQbeTest.T.X64DirPreds
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification Tests & Audit for `LeanQbe.T.Amd64`
@@ -414,12 +416,9 @@ theorem hints_and_wide_ops_rfl :
     x64Gpr.op (.addc 64) (.gpr .rbx, .gpr .rdi, .flag .o, ()) (.gpr .rbx, .flag .o, ()) .adox =
       some ([ins (.adox (q .rbx) (.reg (q .rdi)))], maskOF) ∧
     x64Gpr.op (.umulw 64) (.gpr .rax, .gpr .rdx, ()) (.gpr .r8, .gpr .r9, ()) .mulxFast =
-      some ([movW .W64 .r11 .rax, movD .r10 .rdx,
-             ins (.mulx (q .r9) (q .r8) (.reg (q .r11))), movD .rdx .r10], maskNone) ∧
+      some ([ins (.mulx (q .r9) (q .r8) (.reg (q .rax)))], maskNone) ∧
     x64Gpr.op (.fshl 64) (.gpr .rax, .gpr .rsi, .imm 8#64, ()) (.gpr .rax, ()) .default =
-      some ([movW .W64 .r11 .rax, movW .W64 .r10 .rsi,
-             ins (.shld (.reg (q .r11)) (q .r10) (.imm8 (.int64 8))),
-             movW .W64 .rax .r11], maskAll) ∧
+      some ([ins (.shld (.reg (q .rax)) (q .rsi) (.imm8 (.int64 8)))], maskAll) ∧
     x64Gpr.load i64 .rax (.baseDisp .rdi 24) =
       some ([ins (.mov (.reg (q .rax)) (.mem (atDisp .rdi 24)))], maskNone) ∧
     x64Gpr.store i32 (.imm 7#32) (.baseDisp .rdi 0) =
@@ -822,52 +821,23 @@ theorem c6b_testMemZextIdx_dirty_hi_spec {h : x64Mach.Host} {k : Nat} {s : Machi
 
 /-! ## 6. Axiom Audit -/
 
-#print axioms x64GprSpec
-#print axioms x64GprSpecExt
-#print axioms x64Gpr_op_spec
-#print axioms x64Op_supportsScalarOp
-#print axioms x64SupportsScalarOp_complete
-#print axioms x64Gpr_op_noLab
-#print axioms x64Gpr_testOp_noLab
-#print axioms x64Gpr_cmpMem_noLab
-#print axioms x64Gpr_testMem_noLab
-#print axioms x64Gpr_testMemZextIdx_noLab
-#print axioms x64Gpr_clearFlags_noLab
-#print axioms x64Gpr_mov_noLab
-#print axioms x64Gpr_movi_noLab
-#print axioms x64Gpr_setcc_noLab
-#print axioms x64Gpr_jmp_noLab
-#print axioms x64Gpr_jcc_noLab
-#print axioms x64Gpr_jnzGpr_noLab
-#print axioms x64Gpr_load_noLab
-#print axioms x64Gpr_store_noLab
-#print axioms sib_load32_spec
-#print axioms lea_nondestructive_add_spec
-#print axioms zero32_load_op_rfl
-#print axioms zero32_load_spec
-#print axioms zero32_add_spec
-#print axioms c4c_opt_encodings_rfl
-#print axioms c4c_testOp_spec
-#print axioms c4c_cmpMem_b8_spec
-#print axioms c4c_testMem_32_spec
-#print axioms c6b_testMem_byte2_spec
-#print axioms c6b_testMemZextIdx_dirty_hi_spec
-#print axioms bignum_mul4x4_backendOk
-#print axioms bignum_addMod25519_backendOk
-#print axioms bignum_subMod25519_backendOk
-#print axioms lratBytes_all_backendOk
-#print axioms pitfall_a_bool_jnz_spec
-#print axioms pitfall_a_ofBool_spec
-#print axioms pitfall_c_var_shl8_spec
-#print axioms bmi2_shlx64_flags_spec
-#print axioms bmi2_rorx32_flags_spec
-#print axioms bitcnt_clz8_spec
-#print axioms bitcnt_cls16_spec
-#print axioms bitcnt_ctz32_spec
-#print axioms bitcnt_popcnt64_spec
-#print axioms loadVal_bool_checks
-#print axioms backendOk_accepts_bitcnt
-#print axioms backendOk_rejects_rbit
+#assert_std3 x64GprSpec
+#assert_std3 x64GprSpecExt
+#assert_std3 x64Gpr_op_spec
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``x64Op_supportsScalarOp, ``x64SupportsScalarOp_complete, ``x64Gpr_op_noLab,
+  ``x64Gpr_testOp_noLab, ``x64Gpr_cmpMem_noLab, ``x64Gpr_testMem_noLab,
+  ``x64Gpr_testMemZextIdx_noLab, ``x64Gpr_clearFlags_noLab, ``x64Gpr_mov_noLab,
+  ``x64Gpr_movi_noLab, ``x64Gpr_setcc_noLab, ``x64Gpr_jmp_noLab, ``x64Gpr_jcc_noLab,
+  ``x64Gpr_jnzGpr_noLab, ``x64Gpr_load_noLab, ``x64Gpr_store_noLab, ``sib_load32_spec,
+  ``lea_nondestructive_add_spec, ``zero32_load_op_rfl, ``zero32_load_spec, ``zero32_add_spec,
+  ``c4c_opt_encodings_rfl, ``c4c_testOp_spec, ``c4c_cmpMem_b8_spec, ``c4c_testMem_32_spec,
+  ``c6b_testMem_byte2_spec, ``c6b_testMemZextIdx_dirty_hi_spec, ``bignum_mul4x4_backendOk,
+  ``bignum_addMod25519_backendOk, ``bignum_subMod25519_backendOk, ``lratBytes_all_backendOk,
+  ``pitfall_a_bool_jnz_spec, ``pitfall_a_ofBool_spec, ``pitfall_c_var_shl8_spec,
+  ``bmi2_shlx64_flags_spec, ``bmi2_rorx32_flags_spec, ``bitcnt_clz8_spec, ``bitcnt_cls16_spec,
+  ``bitcnt_ctz32_spec, ``bitcnt_popcnt64_spec, ``loadVal_bool_checks,
+  ``backendOk_accepts_bitcnt, ``backendOk_rejects_rbit]
 
 end LeanQbeTest.T.Amd64IselTest
 end

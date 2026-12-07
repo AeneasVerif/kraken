@@ -335,8 +335,11 @@ meta def elabConstTableDecls (ns : Name) (tbl : ResolvedConstTable)
       let es := tbl.vals.map fun n => bvNatLit (mkNatLit w) n
       pure (vTy, listLit bvTy es, s!"(LeanQbe.T.Ty.bits {w})", s!"BitVec {w}")
   liftCoreM <| addExposedDecl valsName valsTy valsExpr false
+  let isPubScope := (← getScope).isPublic
+  let homAttr := if isPubScope then "@[simp, grind hom]" else "@[simp, local grind hom]"
+  let eqAttr := if isPubScope then "@[grind =]" else "@[local grind =]"
   elabGeneratedConstCmd <|
-    s!"@[simp] theorem {tblName}_vals_length : {tblName}_vals.length = {len} := by rfl"
+    s!"{homAttr} theorem {tblName}_vals_length : {tblName}_vals.length = {len} := by rfl"
   let expAttr := if forceExpose then "@[expose] " else ""
   let totalBits := len * w
   if totalBits ≤ 64 then
@@ -352,7 +355,7 @@ meta def elabConstTableDecls (ns : Name) (tbl : ResolvedConstTable)
         s!"  (({tblName}_packed >>> (idx.toNat % 64)) &&& 1#64) != 0#64"
       if hasWp then
         elabGeneratedConstCmd <|
-          s!"theorem {tblName}_packed_get (i : BitVec 64)\n" ++
+          s!"{eqAttr} theorem {tblName}_packed_get (i : BitVec 64)\n" ++
           s!"    (hi : i.toNat < {tblName}_vals.length) :\n" ++
           s!"    ((({tblName}_packed >>> (i.toNat % 64)) &&& 1#64) != 0#64) =\n" ++
           s!"      {tblName}_vals[i.toNat]'hi := by\n" ++
@@ -393,7 +396,7 @@ meta def elabConstTableDecls (ns : Name) (tbl : ResolvedConstTable)
         s!"  {tblName}_packed >>> ((idx <<< 6).toNat % 64)"
       if hasWp then
         elabGeneratedConstCmd <|
-          s!"theorem {tblName}_packed_get (i : BitVec 64)\n" ++
+          s!"{eqAttr} theorem {tblName}_packed_get (i : BitVec 64)\n" ++
           s!"    (hi : i.toNat < {tblName}_vals.length) :\n" ++
           s!"    ({tblName}_packed >>> ((i <<< 6).toNat % 64)) =\n" ++
           s!"      {tblName}_vals[i.toNat]'hi := by\n" ++
@@ -430,7 +433,7 @@ meta def elabConstTableDecls (ns : Name) (tbl : ResolvedConstTable)
         s!"  ({tblName}_packed >>> ((idx <<< {sh}).toNat % 64)).setWidth {w}"
       if hasWp then
         elabGeneratedConstCmd <|
-          s!"theorem {tblName}_packed_get (i : BitVec 64)\n" ++
+          s!"{eqAttr} theorem {tblName}_packed_get (i : BitVec 64)\n" ++
           s!"    (hi : i.toNat < {tblName}_vals.length) :\n" ++
           s!"    ({tblName}_packed >>> ((i <<< {sh}).toNat % 64)).setWidth {w} =\n" ++
           s!"      {tblName}_vals[i.toNat]'hi := by\n" ++

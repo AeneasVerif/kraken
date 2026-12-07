@@ -10,19 +10,13 @@ public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_rat_exhaustive
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_rat_check
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
-import LeanQbe.T.Examples.LratBytes.Proofs.Lib.C0Rules
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RatSound
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.PropState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
-import Kraken.SeparationTactics
 import Kraken.Separation
-import LeanQbe.T.Logic.C0HeadStep
-meta import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
-meta import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proof for `lb_rup_check` (`LratBytes.Proofs.Prog.lb_rup_check`)
@@ -38,8 +32,7 @@ open Std.Tactic.BVDecide.LRAT.Internal
 open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
-open LeanQbe.T.ProofKit
-open LeanQbe.T.C0HeadStep
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
 
@@ -154,7 +147,7 @@ public theorem lb_rup_check_wp (Γ : Env)
   rintro _ m Q X ⟨c, id, c_ptr, prf_ptr, prfBytes, idx0, poolUsed, poolRem, clits, ptrs,
     table, PoolUsed, R, rfl, hid_cap, hprf_fit, hidx0, hvalid_c, ⟨R_c, hpu_c⟩, hm, hQ⟩
   unfold lbRupCheck Func.wp
-  obtain ⟨hsum, htbl, hpu, hm_u⟩ := workState_sep.mp (sep_ac hm :
+  obtain ⟨hsum, htbl, hpu, hm_u⟩ := workState_sep.mp (by framecalc using hm :
     (WorkState c poolUsed poolRem (prf_ptr + BitVec.ofNat 64 idx0) ptrs table PoolUsed ⋆
       (Eq (prfBytes.At prf_ptr) ⋆ R)) m)
   clear hm
@@ -165,282 +158,292 @@ public theorem lb_rup_check_wp (Γ : Env)
     have htb : c.tRaw ≤ c.tBytes := by unfold WorkCfg.tBytes; omega
     unfold WorkCfg.activeBytes WorkCfg.tRaw at *; omega
   have htraw : c.tRaw = 4 * (c.mv + 1) := rfl
-  c0_hsteps_nogrp
-  simp only [WorkCfg.hdrWords, List.getElem_cons_succ, List.getElem_cons_zero,
-    BitVec.reduceToNat, Nat.reduceDiv]
-  refine wp_join0 (fun m' => clauseCheckPure c.mv id clits table (prfBytes.drop idx0) = none ∧
-      (Eq (prfBytes.At prf_ptr) ⋆ region c.hdr c.activeBytes ⋆ R) m')
-    (fun _ m' ⟨hnone, hreg⟩ => by c0_hstraight; grind) ?_
-  intro Jfail hJfail
-  let RupTail : Mem 64 → Prop :=
-    wsRupRest c pcur cur0 ptrs poolRem ⋆ (Eq (prfBytes.At prf_ptr) ⋆ R)
-  have goFail : ∀ {te : BitVec 64} {assign : Assignment} {trail tf : List (BitVec 64)}
-      {m' : Mem 64}, clauseCheckPure c.mv id clits table (prfBytes.drop idx0) = none →
-      (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ (PoolUsed ⋆ RupTail)) m' →
-      Jfail () m' := fun hnone hm' =>
-    hJfail _
-      ⟨hnone, by have hreg := pstate_rupRest_to_region hsum htbl hpu hm'; framecalc using hreg⟩
-  refine wp_join_state (fun st : RupState => (prf_ptr + BitVec.ofNat 64 st.idx, st.te, ()))
-    (fun st m' => st.idx ≤ prfBytes.length ∧
-      clauseCheckPure c.mv id clits table (prfBytes.drop idx0) =
-        consumeHintsPure id table (prfBytes.drop st.idx) ∧
-      (PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
-        (PoolUsed ⋆ RupTail)) m')
-    (fun _ ⟨idx_c, cte, assign_c, trail_c, tf_c⟩ m_c ⟨hidx_c, hpure_c, hm_c⟩ => by
-      dsimp only at *
-      refine wp_while_state1 (fun st : Nat × Nat => prf_ptr + BitVec.ofNat 64 st.2)
-        (fun st => st.1)
-        (fun st m' => (prfBytes.drop st.2).length < st.1 ∧ st.2 ≤ prfBytes.length ∧
+  rw [word8Array_hdrWords_eq_At] at hm_u
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rw [← word8Array_hdrWords_eq_At] at hm_u
+      dsimp only [WorkCfg.toWsState]
+      refine wp_join0 (fun m' => clauseCheckPure c.mv id clits table (prfBytes.drop idx0) = none ∧
+          (Eq (prfBytes.At prf_ptr) ⋆ region c.hdr c.activeBytes ⋆ R) m')
+        (fun _ m' ⟨hnone, hreg⟩ => by wp_unfold; dsimp only [vals, Arg.val]; grind) ?_
+      intro Jfail hJfail
+      let RupTail : Mem 64 → Prop :=
+        wsRupRest c pcur cur0 ptrs poolRem ⋆ (Eq (prfBytes.At prf_ptr) ⋆ R)
+      have goFail : ∀ {te : BitVec 64} {assign : Assignment} {trail tf : List (BitVec 64)}
+          {m' : Mem 64}, clauseCheckPure c.mv id clits table (prfBytes.drop idx0) = none →
+          (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ (PoolUsed ⋆ RupTail)) m' →
+          Jfail () m' := fun hnone hm' =>
+        hJfail _
+          ⟨hnone, by have hreg := pstate_rupRest_to_region hsum htbl hpu hm'; framecalc using hreg⟩
+      refine wp_join_state (fun st : RupState => (prf_ptr + BitVec.ofNat 64 st.idx, st.te, ()))
+        (fun st m' => st.idx ≤ prfBytes.length ∧
           clauseCheckPure c.mv id clits table (prfBytes.drop idx0) =
-            consumeHintsAux st.1 id table (prfBytes.drop st.2) ∧
-          (PState c.mv c.vb c.tb cte assign_c trail_c tf_c (c.mv + 1) ⋆
-            (PoolUsed ⋆ RupTail)) m')
-        (fun Jcloop hJcloop => by
-          wp_unfold; exact hJcloop ((prfBytes.drop idx_c).length + 1, idx_c) m_c
-            ⟨by dsimp; omega, hidx_c, hpure_c, hm_c⟩)
-        (fun Jcloop ⟨fuel, idx⟩ m' ⟨hfuel_gt, hidx, hpure, hm'⟩ ih => by
-          obtain ⟨fuel', rfl⟩ : ∃ fuel', fuel = fuel' + 1 := ⟨fuel - 1, by dsimp at hfuel_gt; omega⟩
-          dsimp only [Blocks.get_here] at *
-          refine rupHintStep hid_cap hprf_fit htbl hidx hm'
-            (fun hnone => goFail (by rw [consumeHintsAux.eq_2, hnone] at hpure; exact hpure) hm')
-            (fun bs' hleb hbs' hidx'_le => by
-              rw [consumeHintsAux.eq_2, hleb] at hpure
-              have hmv_lt := c.hmv; unfold dimacsBound at hmv_lt
-              refine backtrack_spec (by omega) hm' (fun m_bt hm_bt => ?_)
-              have hstore := c0_store_ws_72
-                (cur' := prf_ptr + BitVec.ofNat 64 (prfBytes.length - bs'.length))
-                (backtrack_wsRupRest_to_ws hsum htbl hpu hm_bt)
-              wp_unfold; refine ⟨hstore.1, ?_⟩
-              exact hQ 1 _ (by
-                rw [hpure]
-                exact ⟨rfl, hbs', hidx'_le, by have hs := hstore.2; framecalc using hs⟩))
-            (fun u_pred bs' hleb hodd => goFail (by
-              rw [consumeHintsAux.eq_2, hleb] at hpure
-              have hb : ((u_pred + 1) % 2 != 0) = true := bne_iff_ne.mpr hodd
-              simp only [hb, ↓reduceIte] at hpure; exact hpure) hm')
-            (fun u_pred bs' hleb hev hbad => goFail (by
-              rw [consumeHintsAux.eq_2, hleb] at hpure; dsimp only at hpure
-              have hb : ((u_pred + 1) % 2 != 0) = false := bne_eq_false_iff_eq.mpr hev
-              simp only [hb, Bool.false_eq_true, ↓reduceIte] at hpure
-              rcases hbad with hge | hnone
-              · simp only [hge, ↓reduceIte] at hpure; exact hpure
-              · simp only [hnone, ite_self] at hpure; exact hpure) hm')
-            (fun u_pred bs' alits _ hleb hlt hbs' hidx'_le heven haid hsome _ _ _ => by
-              rw [consumeHintsAux.eq_2, hleb] at hpure
-              have heven_b : ((u_pred + 1) % 2 != 0) = false := by simp [heven]
-              simp only [heven_b, Bool.false_eq_true, ↓reduceIte, haid, hsome] at hpure
-              exact ih ⟨fuel', prfBytes.length - bs'.length⟩ _ (by dsimp; omega)
-                ⟨by dsimp; rw [← hbs']; omega, hidx'_le, by dsimp; rw [← hbs']; exact hpure, hm'⟩)))
-    ?_
-  intro Jconsume hJconsume
-  refine wp_join_state (fun st : RupState => (cur0, st.te, ()))
-    (fun st m' => st.idx = idx0 ∧
-      clauseCheckPure c.mv id clits table (prfBytes.drop idx0) =
-        clausePhase2Aux ((prfBytes.drop idx0).length + 1) c.mv id clits table
-          (assignBytes c.mv st.assign) st.trail.length true (prfBytes.drop idx0) ∧
-      (PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
-        (PoolUsed ⋆ RupTail)) m')
-    (fun _ ⟨_, hte, assign0, trail0, tf0_p2⟩ m_p2 ⟨_, hpure_p2, hm_p2⟩ => by
-      dsimp only at *
-      refine wp_while_state (fun st : RupOuterSt =>
-          (prf_ptr + BitVec.ofNat 64 st.idx, st.te, ()))
-        (fun st => st.fuel)
-        (fun st m' => (prfBytes.drop st.idx).length < st.fuel ∧ idx0 ≤ st.idx ∧
-          st.idx ≤ prfBytes.length ∧
-          clauseCheckPure c.mv id clits table (prfBytes.drop idx0) =
-            clausePhase2Aux st.fuel c.mv id clits table (assignBytes c.mv st.assign)
-              st.trail.length (decide (st.idx = idx0)) (prfBytes.drop st.idx) ∧
+            consumeHintsPure id table (prfBytes.drop st.idx) ∧
           (PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
             (PoolUsed ⋆ RupTail)) m')
-        (fun Jouter hJouter => by
-          wp_unfold
-          exact hJouter ⟨⟨idx0, hte, assign0, trail0, tf0_p2⟩, (prfBytes.drop idx0).length + 1⟩
-            m_p2 ⟨Nat.lt_succ_self _, Nat.le_refl _, hidx0, by simpa using hpure_p2,
-              by simpa [cur0] using hm_p2⟩)
-        (fun Jouter ⟨⟨idx, te, assign, trail, tf⟩, fuel⟩ m'
-            ⟨hfuel_gt, hidx0_le, hidx, hpure, hm'⟩ ih => by
-          obtain ⟨fuel', rfl⟩ : ∃ fuel', fuel = fuel' + 1 := ⟨fuel - 1, by dsimp at hfuel_gt; omega⟩
-          dsimp only [Blocks.get_here] at *
-          have h32_c : ∀ x ∈ clits, IsInt32 x := fun x hx => (hvalid_c x hx).1
-          have hne0_c : ∀ x ∈ clits, x ≠ 0 := fun x hx => (hvalid_c x hx).2.1
-          have htlen : table.length = c.cap := htbl.2.1
-          refine rupHintStep hid_cap hprf_fit htbl hidx hm'
-            (fun hnone => goFail (by
-              unfold clausePhase2Aux at hpure; rw [hnone] at hpure; exact hpure) hm')
-            (fun bs' hleb hbs' hidx'_le => by
-              unfold clausePhase2Aux at hpure; rw [hleb] at hpure; dsimp only at hpure
-              have hstart_iff : (prf_ptr + BitVec.ofNat 64 idx = cur0) ↔ idx = idx0 := by
-                dsimp only [cur0]
-                constructor
-                · intro heq; c0_bv_omega
-                · rintro rfl; rfl
+        (fun _ ⟨idx_c, cte, assign_c, trail_c, tf_c⟩ m_c ⟨hidx_c, hpure_c, hm_c⟩ => by
+          dsimp only at *
+          refine wp_while_state1 (fun st : Nat × Nat => prf_ptr + BitVec.ofNat 64 st.2)
+            (fun st => st.1)
+            (fun st m' => (prfBytes.drop st.2).length < st.1 ∧ st.2 ≤ prfBytes.length ∧
+              clauseCheckPure c.mv id clits table (prfBytes.drop idx0) =
+                consumeHintsAux st.1 id table (prfBytes.drop st.2) ∧
+              (PState c.mv c.vb c.tb cte assign_c trail_c tf_c (c.mv + 1) ⋆
+                (PoolUsed ⋆ RupTail)) m')
+            (fun Jcloop hJcloop => by
+              wp_unfold; exact hJcloop ((prfBytes.drop idx_c).length + 1, idx_c) m_c
+                ⟨by dsimp; omega, hidx_c, hpure_c, hm_c⟩)
+            (fun Jcloop ⟨fuel, idx⟩ m' ⟨hfuel_gt, hidx, hpure, hm'⟩ ih => by
+              obtain ⟨fuel', rfl⟩ : ∃ fuel', fuel = fuel' + 1 :=
+                ⟨fuel - 1, by dsimp at hfuel_gt; omega⟩
+              dsimp only [Blocks.get_here] at *
+              refine rupHintStep hid_cap hprf_fit htbl hidx hm'
+                (fun hnone =>
+                  goFail (by rw [consumeHintsAux.eq_2, hnone] at hpure; exact hpure) hm')
+                (fun bs' hleb hbs' hidx'_le => by
+                  rw [consumeHintsAux.eq_2, hleb] at hpure
+                  have hmv_lt := c.hmv; unfold dimacsBound at hmv_lt
+                  refine backtrack_spec (by omega) hm' (fun m_bt hm_bt => ?_)
+                  have hstore := store_ws_cur
+                    (cur' := prf_ptr + BitVec.ofNat 64 (prfBytes.length - bs'.length))
+                    (backtrack_wsRupRest_to_ws hsum htbl hpu hm_bt)
+                  wp_unfold; refine ⟨hstore.1, ?_⟩
+                  exact hQ 1 _ (by
+                    rw [hpure]
+                    exact ⟨rfl, hbs', hidx'_le, by have hs := hstore.2; framecalc using hs⟩))
+                (fun u_pred bs' hleb hodd => goFail (by
+                  rw [consumeHintsAux.eq_2, hleb] at hpure
+                  have hb : ((u_pred + 1) % 2 != 0) = true := bne_iff_ne.mpr hodd
+                  simp only [hb, ↓reduceIte] at hpure; exact hpure) hm')
+                (fun u_pred bs' hleb hev hbad => goFail (by
+                  rw [consumeHintsAux.eq_2, hleb] at hpure; dsimp only at hpure
+                  have hb : ((u_pred + 1) % 2 != 0) = false := bne_eq_false_iff_eq.mpr hev
+                  simp only [hb, Bool.false_eq_true, ↓reduceIte] at hpure
+                  rcases hbad with hge | hnone
+                  · simp only [hge, ↓reduceIte] at hpure; exact hpure
+                  · simp only [hnone, ite_self] at hpure; exact hpure) hm')
+                (fun u_pred bs' alits _ hleb hlt hbs' hidx'_le heven haid hsome _ _ _ => by
+                  rw [consumeHintsAux.eq_2, hleb] at hpure
+                  have heven_b : ((u_pred + 1) % 2 != 0) = false := by simp [heven]
+                  simp only [heven_b, Bool.false_eq_true, ↓reduceIte, haid, hsome] at hpure
+                  exact ih ⟨fuel', prfBytes.length - bs'.length⟩ _ (by dsimp; omega)
+                    ⟨by dsimp; rw [← hbs']; omega, hidx'_le,
+                      by dsimp; rw [← hbs']; exact hpure, hm'⟩)))
+        ?_
+      intro Jconsume hJconsume
+      refine wp_join_state (fun st : RupState => (cur0, st.te, ()))
+        (fun st m' => st.idx = idx0 ∧
+          clauseCheckPure c.mv id clits table (prfBytes.drop idx0) =
+            clausePhase2Aux ((prfBytes.drop idx0).length + 1) c.mv id clits table
+              (assignBytes c.mv st.assign) st.trail.length true (prfBytes.drop idx0) ∧
+          (PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
+            (PoolUsed ⋆ RupTail)) m')
+        (fun _ ⟨_, hte, assign0, trail0, tf0_p2⟩ m_p2 ⟨_, hpure_p2, hm_p2⟩ => by
+          dsimp only at *
+          refine wp_while_state (fun st : RupOuterSt =>
+              (prf_ptr + BitVec.ofNat 64 st.idx, st.te, ()))
+            (fun st => st.fuel)
+            (fun st m' => (prfBytes.drop st.idx).length < st.fuel ∧ idx0 ≤ st.idx ∧
+              st.idx ≤ prfBytes.length ∧
+              clauseCheckPure c.mv id clits table (prfBytes.drop idx0) =
+                clausePhase2Aux st.fuel c.mv id clits table (assignBytes c.mv st.assign)
+                  st.trail.length (decide (st.idx = idx0)) (prfBytes.drop st.idx) ∧
+              (PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
+                (PoolUsed ⋆ RupTail)) m')
+            (fun Jouter hJouter => by
               wp_unfold
-              refine ⟨fun hsat => ?_, fun hnsat => ?_⟩
-              · have hidxeq := hstart_iff.mp hsat
-                have hallow : decide (idx = idx0) = true := decide_eq_true hidxeq
-                simp only [hallow, ↓reduceIte] at hpure
-                have hm_zti : (ZeroTermInts c_ptr clits ⋆ (R_c ⋆
-                    (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ RupTail))) m' := by
-                  rw [hpu_c] at hm'; framecalc using hm'
-                rw [show c_ptr = c_ptr + BitVec.ofNat 64 (4 * 0) by simp]
-                refine zeroTerm_jnz_step (Nat.zero_le _) h32_c hne0_c hm_zti
-                  (fun hlt_c => ?_) (fun heq_c => ?_)
-                · obtain ⟨piv, rest, hcl⟩ : ∃ piv rest, clits = piv :: rest := by
-                    cases clits with
-                    | nil => simp at hlt_c
-                    | cons p r => exact ⟨p, r, rfl⟩
-                  have hpiv_v : IsValidLit c.mv piv := hvalid_c piv (by simp [hcl])
-                  have hpiv_g : clits[0] = piv := by simp [hcl]
-                  rw [hpiv_g, sext32 _ hpiv_v.1]
-                  conv at hpure => rhs; rw [hcl]
-                  dsimp only at hpure; rw [htlen] at hpure
-                  rw [show (0 : BitVec 64) - piv = -piv by simp]
-                  have hnp_nz : (-piv) ≠ 0 := (isValidLit_neg hpiv_v).2.1
-                  obtain ⟨R_exh, hm_ex, hback⟩ := pstate_wsRupRest_to_exh hm'
-                  refine wp_call_ret1 _ _
-                    (fun r m1 =>
-                      r = (if ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx)
-                        then (1 : BitVec 64) else 0) ∧ m1 = m') ?_ ?_
-                  · exact hRatExh _ _ _ _ ⟨c, idx, -piv, prf_ptr, pcur, cur0, prfBytes, ptrs,
-                      table, PoolUsed, R_exh, rfl, hprf_fit, hidx, hnp_nz, htbl, hm_ex,
-                      fun r hr => ⟨hr, rfl⟩⟩
-                  rintro exok m_ex ⟨rfl, rfl⟩
-                  have hex_nz_iff :
-                      (if ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx) = true
-                        then (1 : BitVec 64) else 0) ≠ 0 ↔
-                      ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx) = true := by
-                    cases ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx) <;> decide
+              exact hJouter ⟨⟨idx0, hte, assign0, trail0, tf0_p2⟩, (prfBytes.drop idx0).length + 1⟩
+                m_p2 ⟨Nat.lt_succ_self _, Nat.le_refl _, hidx0, by simpa using hpure_p2,
+                  by simpa [cur0] using hm_p2⟩)
+            (fun Jouter ⟨⟨idx, te, assign, trail, tf⟩, fuel⟩ m'
+                ⟨hfuel_gt, hidx0_le, hidx, hpure, hm'⟩ ih => by
+              obtain ⟨fuel', rfl⟩ : ∃ fuel', fuel = fuel' + 1 :=
+                ⟨fuel - 1, by dsimp at hfuel_gt; omega⟩
+              dsimp only [Blocks.get_here] at *
+              have h32_c : ∀ x ∈ clits, IsInt32 x := fun x hx => (hvalid_c x hx).1
+              have hne0_c : ∀ x ∈ clits, x ≠ 0 := fun x hx => (hvalid_c x hx).2.1
+              have htlen : table.length = c.cap := htbl.2.1
+              refine rupHintStep hid_cap hprf_fit htbl hidx hm'
+                (fun hnone => goFail (by
+                  unfold clausePhase2Aux at hpure; rw [hnone] at hpure; exact hpure) hm')
+                (fun bs' hleb hbs' hidx'_le => by
+                  unfold clausePhase2Aux at hpure; rw [hleb] at hpure; dsimp only at hpure
+                  have hstart_iff : (prf_ptr + BitVec.ofNat 64 idx = cur0) ↔ idx = idx0 := by
+                    dsimp only [cur0]
+                    constructor
+                    · intro heq; have := hprf_fit; c0_grind
+                    · rintro rfl; rfl
                   wp_unfold
-                  refine ⟨fun hnz => ?_, fun hz => ?_⟩
-                  · have hexh := hex_nz_iff.mp hnz
-                    simp only [hexh, ↓reduceIte] at hpure
-                    have hmv_lt := c.hmv; unfold dimacsBound at hmv_lt
-                    refine backtrack_spec (by omega) (hback _ hm_ex) (fun m_bt hm_bt => ?_)
-                    have hstore := c0_store_ws_72
-                      (cur' := prf_ptr + BitVec.ofNat 64 (prfBytes.length - bs'.length))
-                      (backtrack_wsRupRest_to_ws hsum htbl hpu hm_bt)
-                    wp_unfold; refine ⟨hstore.1, ?_⟩
-                    exact hQ 1 _ (by
-                      rw [hpure]; exact ⟨rfl, hbs', hidx'_le,
-                        by have hs := hstore.2; framecalc using hs⟩)
-                  · have hexh_f :
-                        ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx) = false := by
-                      cases hb : ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx)
-                      · rfl
-                      · simp [hb] at hz
-                    simp only [hexh_f, Bool.false_eq_true, ↓reduceIte] at hpure
-                    exact goFail hpure hm'
-                · have hcl : clits = [] := List.eq_nil_of_length_eq_zero heq_c.symm
-                  conv at hpure => rhs; rw [hcl]
-                  dsimp only at hpure
-                  exact goFail hpure hm'
-              · have hallow : decide (idx = idx0) = false :=
-                  decide_eq_false (fun h => hnsat (hstart_iff.mpr h))
-                simp only [hallow, Bool.false_eq_true, ↓reduceIte] at hpure
-                exact goFail hpure hm')
-            (fun u_pred bs' hleb hodd => by
-              unfold clausePhase2Aux at hpure; rw [hleb] at hpure; dsimp only at hpure
-              have hodd_b : ((u_pred + 1) % 2 != 0) = true := bne_iff_ne.mpr hodd
-              simp only [hodd_b, ↓reduceIte] at hpure
-              have hm_zti : (ZeroTermInts c_ptr clits ⋆ (R_c ⋆
-                  (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ RupTail))) m' := by
-                rw [hpu_c] at hm'; framecalc using hm'
-              rw [show c_ptr = c_ptr + BitVec.ofNat 64 (4 * 0) by simp]
-              wp_unfold
-              refine zeroTerm_jnz_step (Nat.zero_le _) h32_c hne0_c hm_zti
-                (fun hlt_c => ?_) (fun heq_c => ?_)
-              · obtain ⟨piv, rest, hcl⟩ : ∃ piv rest, clits = piv :: rest := by
-                  cases clits with
-                  | nil => simp at hlt_c
-                  | cons p r => exact ⟨p, r, rfl⟩
-                have hpiv_v : IsValidLit c.mv piv := hvalid_c piv (by simp [hcl])
-                have hpiv_g : clits[0] = piv := by simp [hcl]
-                rw [hpiv_g, sext32 _ hpiv_v.1]
-                conv at hpure => rhs; rw [hcl]
-                dsimp only at hpure; rw [htlen] at hpure
-                refine wp_call_ret1 _ _
-                  (fun rok m_r =>
-                    match ratCheckPure c.mv c.cap piv table (assignBytes c.mv assign)
-                        trail.length (prfBytes.drop idx) with
-                    | none => rok = 0 ∧
-                        (Eq (prfBytes.At prf_ptr) ⋆ region c.hdr c.activeBytes ⋆ R) m_r
-                    | some bs'' =>
-                      let idx'' := prfBytes.length - bs''.length
-                      rok = 1 ∧ bs'' = prfBytes.drop idx'' ∧ idx'' ≤ prfBytes.length ∧
-                        (Eq (prfBytes.At prf_ptr) ⋆
-                          WorkState c poolUsed poolRem (prf_ptr + BitVec.ofNat 64 idx'')
-                            ptrs table PoolUsed ⋆ R) m_r) ?_ ?_
-                · exact hRatChk _ _ _ _ ⟨c, idx, poolUsed, poolRem, piv, te, prf_ptr, cur0,
-                    prfBytes, assign, trail, tf, ptrs, table, PoolUsed, R, rfl, hprf_fit, hidx,
-                    hpiv_v, hsum, htbl, hpu, pstate_wsRupRest_to_spec hm', fun r m_r hr => hr⟩
-                · rintro rok m_r hres; wp_unfold; rw [← hpure] at hres; exact hQ rok m_r hres
-              · have hcl : clits = [] := List.eq_nil_of_length_eq_zero heq_c.symm
-                conv at hpure => rhs; rw [hcl]
-                dsimp only at hpure
-                exact goFail hpure hm')
-            (fun u_pred bs' hleb hev hbad => goFail (by
-              unfold clausePhase2Aux at hpure; rw [hleb] at hpure; dsimp only at hpure
-              have hb : ((u_pred + 1) % 2 != 0) = false := bne_eq_false_iff_eq.mpr hev
-              simp only [hb, Bool.false_eq_true, ↓reduceIte] at hpure
-              rcases hbad with hge | hnone
-              · simp only [hge, ↓reduceIte] at hpure; exact hpure
-              · simp only [hnone, ite_self] at hpure; exact hpure) hm')
-            (fun u_pred bs' alits R_a hleb hlt hbs' hidx'_le heven haid hsome hvalid_a _ hpu_a => by
-              unfold clausePhase2Aux at hpure; rw [hleb] at hpure; dsimp only at hpure
-              have heven_b : ((u_pred + 1) % 2 != 0) = false := by simp [heven]
-              simp only [heven_b, Bool.false_eq_true, ↓reduceIte, haid, hsome] at hpure
-              let idx' := prfBytes.length - bs'.length
-              have hstep : idx < idx' := (readLeb128Pure_drop hidx hleb).2.2.2.1
-              refine wp_join_state (fun st : IdoneSt => (st.unit, st.te, ()))
-                (fun st m'' => rupInnerPure c.mv alits 0 (assignBytes c.mv assign) trail.length =
-                    some (st.unit, assignBytes c.mv st.assign, st.trail.length) ∧
-                  (PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
-                    (PoolUsed ⋆ RupTail)) m'')
-                (fun _ ⟨unit, t2, assign2, trail2, tf2⟩ m'' ⟨hinner_ok, hm''⟩ => by
-                  dsimp only [Blocks.get_here] at *; wp_unfold; simp only [hinner_ok] at hpure
-                  refine ⟨fun htu => ?_, fun hntu => ?_⟩
-                  · simp only [bne_iff_ne.mpr htu, ↓reduceIte] at hpure
-                    have hnot0 : decide (idx' = idx0) = false := decide_eq_false (by omega)
-                    have hpure' : clauseCheckPure c.mv id clits table (prfBytes.drop idx0) =
-                        clausePhase2Aux fuel' c.mv id clits table (assignBytes c.mv assign2)
-                          trail2.length (decide (idx' = idx0)) (prfBytes.drop idx') := by
-                      dsimp only [idx']; rw [hnot0, ← hbs']; exact hpure
-                    exact ih ⟨⟨idx', t2, assign2, trail2, tf2⟩, fuel'⟩ _ (by dsimp; omega)
-                      ⟨by dsimp [idx']; rw [← hbs']; omega,
-                        Nat.le_of_lt (Nat.lt_of_le_of_lt hidx0_le hstep), hidx'_le, hpure', hm''⟩
-                  · simp only [bne_eq_false_iff_eq.mpr hntu, Bool.false_eq_true, ↓reduceIte]
-                      at hpure
-                    exact hJconsume ⟨idx', t2, assign2, trail2, tf2⟩ m''
-                      ⟨hidx'_le, by dsimp [idx']; rw [← hbs']; exact hpure, hm''⟩)
-                (fun Jidone hJidone => by
-                  rw [hpu_a, sep_assoc] at hm'
-                  refine rupInner_spec hvalid_a rfl htfit hm'
-                    (fun m'' t2 assign2 trail2 tf2 hinner_none hm''_in => by
-                      simp only [hinner_none] at hpure
-                      rw [← sep_assoc (q := R_a), ← hpu_a] at hm''_in
-                      exact goFail hpure hm''_in)
-                    (fun m'' unit t2 assign2 trail2 tf2 hinner_ok hm''_in => by
-                      rw [← sep_assoc (q := R_a), ← hpu_a] at hm''_in
-                      exact hJidone ⟨unit, t2, assign2, trail2, tf2⟩ m''
-                        ⟨hinner_ok, hm''_in⟩))))) ?_
-  intro Jph2 hJph2
-  have hmv_lt := c.hmv; unfold dimacsBound at hmv_lt
-  have hm_tb := ws_to_tb_wsRupRest hm_u
-  obtain ⟨tf0, hm_tf0⟩ := sep_ex_l.mp
-    (sep_mono (fun _ => region_to_int4Array (c.mv + 1) (by omega)) hm_tb)
-  obtain ⟨htf0_len, hm_tf0⟩ := sep_pure_l.mp hm_tf0; rw [hpu_c] at hm_tf0
-  refine rupPhase1_spec hvalid_c rfl htfit
-    ((pstate_sep (F := ZeroTermInts c_ptr clits ⋆ (R_c ⋆ RupTail))).mpr
-      ⟨by simp, trailCoversAssign_empty c.mv, by simp, by simpa using htf0_len,
-        by dsimp only [RupTail]; simp only [List.nil_append]; framecalc using hm_tf0⟩)
-    (fun m' te assign trail tf h hm' => by
-      rw [← sep_assoc (q := R_c), ← hpu_c] at hm'
-      exact goFail (by rw [clauseCheckPure, h]) hm')
-    (fun m' te assign trail tf h hm' => by
-      rw [← sep_assoc (q := R_c), ← hpu_c] at hm'
-      exact hJconsume ⟨idx0, te, assign, trail, tf⟩ m' ⟨hidx0, by rw [clauseCheckPure, h], hm'⟩)
-    (fun m' te assign trail tf h hm' => by
-      rw [← sep_assoc (q := R_c), ← hpu_c] at hm'
-      exact hJph2 ⟨idx0, te, assign, trail, tf⟩ m' ⟨rfl, by rw [clauseCheckPure, h], hm'⟩)
+                  refine ⟨fun hsat => ?_, fun hnsat => ?_⟩
+                  · have hidxeq := hstart_iff.mp hsat
+                    have hallow : decide (idx = idx0) = true := decide_eq_true hidxeq
+                    simp only [hallow, ↓reduceIte] at hpure
+                    have hm_zti : (ZeroTermInts c_ptr clits ⋆ (R_c ⋆
+                        (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ RupTail))) m' := by
+                      rw [hpu_c] at hm'; framecalc using hm'
+                    rw [show c_ptr = c_ptr + BitVec.ofNat 64 (4 * 0) by simp]
+                    refine zeroTerm_jnz_step (Nat.zero_le _) h32_c hne0_c hm_zti
+                      (fun hlt_c => ?_) (fun heq_c => ?_)
+                    · obtain ⟨piv, rest, hcl⟩ : ∃ piv rest, clits = piv :: rest := by
+                        cases clits with
+                        | nil => simp at hlt_c
+                        | cons p r => exact ⟨p, r, rfl⟩
+                      have hpiv_v : IsValidLit c.mv piv := hvalid_c piv (by simp [hcl])
+                      have hpiv_g : clits[0] = piv := by simp [hcl]
+                      rw [hpiv_g, sext32 _ hpiv_v.1]
+                      conv at hpure => rhs; rw [hcl]
+                      dsimp only at hpure; rw [htlen] at hpure
+                      rw [show (0 : BitVec 64) - piv = -piv by simp]
+                      have hnp_nz : (-piv) ≠ 0 := (isValidLit_neg hpiv_v).2.1
+                      obtain ⟨R_exh, hm_ex, hback⟩ := pstate_wsRupRest_to_exh hm'
+                      refine wp_call_ret1 _ _
+                        (fun r m1 =>
+                          r = (if ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx)
+                            then (1 : BitVec 64) else 0) ∧ m1 = m') ?_ ?_
+                      · exact hRatExh _ _ _ _ ⟨c, idx, -piv, prf_ptr, pcur, cur0, prfBytes, ptrs,
+                          table, PoolUsed, R_exh, rfl, hprf_fit, hidx, hnp_nz, htbl, hm_ex,
+                          fun r hr => ⟨hr, rfl⟩⟩
+                      rintro exok m_ex ⟨rfl, rfl⟩
+                      have hex_nz_iff :
+                          (if ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx) = true
+                            then (1 : BitVec 64) else 0) ≠ 0 ↔
+                          ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx) = true := by
+                        cases ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx) <;> decide
+                      wp_unfold
+                      refine ⟨fun hnz => ?_, fun hz => ?_⟩
+                      · have hexh := hex_nz_iff.mp hnz
+                        simp only [hexh, ↓reduceIte] at hpure
+                        have hmv_lt := c.hmv; unfold dimacsBound at hmv_lt
+                        refine backtrack_spec (by omega) (hback _ hm_ex) (fun m_bt hm_bt => ?_)
+                        have hstore := store_ws_cur
+                          (cur' := prf_ptr + BitVec.ofNat 64 (prfBytes.length - bs'.length))
+                          (backtrack_wsRupRest_to_ws hsum htbl hpu hm_bt)
+                        wp_unfold; refine ⟨hstore.1, ?_⟩
+                        exact hQ 1 _ (by
+                          rw [hpure]; exact ⟨rfl, hbs', hidx'_le,
+                            by have hs := hstore.2; framecalc using hs⟩)
+                      · have hexh_f :
+                            ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx) = false := by
+                          cases hb : ratExhaustivePure c.cap (-piv) table (prfBytes.drop idx)
+                          · rfl
+                          · simp [hb] at hz
+                        simp only [hexh_f, Bool.false_eq_true, ↓reduceIte] at hpure
+                        exact goFail hpure hm'
+                    · have hcl : clits = [] := List.eq_nil_of_length_eq_zero heq_c.symm
+                      conv at hpure => rhs; rw [hcl]
+                      dsimp only at hpure
+                      exact goFail hpure hm'
+                  · have hallow : decide (idx = idx0) = false :=
+                      decide_eq_false (fun h => hnsat (hstart_iff.mpr h))
+                    simp only [hallow, Bool.false_eq_true, ↓reduceIte] at hpure
+                    exact goFail hpure hm')
+                (fun u_pred bs' hleb hodd => by
+                  unfold clausePhase2Aux at hpure; rw [hleb] at hpure; dsimp only at hpure
+                  have hodd_b : ((u_pred + 1) % 2 != 0) = true := bne_iff_ne.mpr hodd
+                  simp only [hodd_b, ↓reduceIte] at hpure
+                  have hm_zti : (ZeroTermInts c_ptr clits ⋆ (R_c ⋆
+                      (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ RupTail))) m' := by
+                    rw [hpu_c] at hm'; framecalc using hm'
+                  rw [show c_ptr = c_ptr + BitVec.ofNat 64 (4 * 0) by simp]
+                  wp_unfold
+                  refine zeroTerm_jnz_step (Nat.zero_le _) h32_c hne0_c hm_zti
+                    (fun hlt_c => ?_) (fun heq_c => ?_)
+                  · obtain ⟨piv, rest, hcl⟩ : ∃ piv rest, clits = piv :: rest := by
+                      cases clits with
+                      | nil => simp at hlt_c
+                      | cons p r => exact ⟨p, r, rfl⟩
+                    have hpiv_v : IsValidLit c.mv piv := hvalid_c piv (by simp [hcl])
+                    have hpiv_g : clits[0] = piv := by simp [hcl]
+                    rw [hpiv_g, sext32 _ hpiv_v.1]
+                    conv at hpure => rhs; rw [hcl]
+                    dsimp only at hpure; rw [htlen] at hpure
+                    refine wp_call_ret1 _ _
+                      (fun rok m_r =>
+                        match ratCheckPure c.mv c.cap piv table (assignBytes c.mv assign)
+                            trail.length (prfBytes.drop idx) with
+                        | none => rok = 0 ∧
+                            (Eq (prfBytes.At prf_ptr) ⋆ region c.hdr c.activeBytes ⋆ R) m_r
+                        | some bs'' =>
+                          let idx'' := prfBytes.length - bs''.length
+                          rok = 1 ∧ bs'' = prfBytes.drop idx'' ∧ idx'' ≤ prfBytes.length ∧
+                            (Eq (prfBytes.At prf_ptr) ⋆
+                              WorkState c poolUsed poolRem (prf_ptr + BitVec.ofNat 64 idx'')
+                                ptrs table PoolUsed ⋆ R) m_r) ?_ ?_
+                    · exact hRatChk _ _ _ _ ⟨c, idx, poolUsed, poolRem, piv, te, prf_ptr, cur0,
+                        prfBytes, assign, trail, tf, ptrs, table, PoolUsed, R, rfl, hprf_fit, hidx,
+                        hpiv_v, hsum, htbl, hpu, pstate_wsRupRest_to_spec hm', fun r m_r hr => hr⟩
+                    · rintro rok m_r hres; wp_unfold; rw [← hpure] at hres; exact hQ rok m_r hres
+                  · have hcl : clits = [] := List.eq_nil_of_length_eq_zero heq_c.symm
+                    conv at hpure => rhs; rw [hcl]
+                    dsimp only at hpure
+                    exact goFail hpure hm')
+                (fun u_pred bs' hleb hev hbad => goFail (by
+                  unfold clausePhase2Aux at hpure; rw [hleb] at hpure; dsimp only at hpure
+                  have hb : ((u_pred + 1) % 2 != 0) = false := bne_eq_false_iff_eq.mpr hev
+                  simp only [hb, Bool.false_eq_true, ↓reduceIte] at hpure
+                  rcases hbad with hge | hnone
+                  · simp only [hge, ↓reduceIte] at hpure; exact hpure
+                  · simp only [hnone, ite_self] at hpure; exact hpure) hm')
+                (fun u_pred bs' alits R_a hleb hlt hbs' hidx'_le heven haid hsome
+                    hvalid_a _ hpu_a => by
+                  unfold clausePhase2Aux at hpure; rw [hleb] at hpure; dsimp only at hpure
+                  have heven_b : ((u_pred + 1) % 2 != 0) = false := by simp [heven]
+                  simp only [heven_b, Bool.false_eq_true, ↓reduceIte, haid, hsome] at hpure
+                  let idx' := prfBytes.length - bs'.length
+                  have hstep : idx < idx' := (readLeb128Pure_drop hidx hleb).2.2.2.1
+                  refine wp_join_state (fun st : IdoneSt => (st.unit, st.te, ()))
+                    (fun st m'' =>
+                      rupInnerPure c.mv alits 0 (assignBytes c.mv assign) trail.length =
+                        some (st.unit, assignBytes c.mv st.assign, st.trail.length) ∧
+                      (PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
+                        (PoolUsed ⋆ RupTail)) m'')
+                    (fun _ ⟨unit, t2, assign2, trail2, tf2⟩ m'' ⟨hinner_ok, hm''⟩ => by
+                      dsimp only [Blocks.get_here] at *; wp_unfold; simp only [hinner_ok] at hpure
+                      refine ⟨fun htu => ?_, fun hntu => ?_⟩
+                      · simp only [bne_iff_ne.mpr htu, ↓reduceIte] at hpure
+                        have hnot0 : decide (idx' = idx0) = false := decide_eq_false (by omega)
+                        have hpure' : clauseCheckPure c.mv id clits table (prfBytes.drop idx0) =
+                            clausePhase2Aux fuel' c.mv id clits table (assignBytes c.mv assign2)
+                              trail2.length (decide (idx' = idx0)) (prfBytes.drop idx') := by
+                          dsimp only [idx']; rw [hnot0, ← hbs']; exact hpure
+                        exact ih ⟨⟨idx', t2, assign2, trail2, tf2⟩, fuel'⟩ _ (by dsimp; omega)
+                          ⟨by dsimp [idx']; rw [← hbs']; omega,
+                            Nat.le_of_lt (Nat.lt_of_le_of_lt hidx0_le hstep),
+                            hidx'_le, hpure', hm''⟩
+                      · simp only [bne_eq_false_iff_eq.mpr hntu, Bool.false_eq_true, ↓reduceIte]
+                          at hpure
+                        exact hJconsume ⟨idx', t2, assign2, trail2, tf2⟩ m''
+                          ⟨hidx'_le, by dsimp [idx']; rw [← hbs']; exact hpure, hm''⟩)
+                    (fun Jidone hJidone => by
+                      rw [hpu_a, sep_assoc] at hm'
+                      refine rupInner_spec hvalid_a rfl htfit hm'
+                        (fun m'' t2 assign2 trail2 tf2 hinner_none hm''_in => by
+                          simp only [hinner_none] at hpure
+                          rw [← sep_assoc (q := R_a), ← hpu_a] at hm''_in
+                          exact goFail hpure hm''_in)
+                        (fun m'' unit t2 assign2 trail2 tf2 hinner_ok hm''_in => by
+                          rw [← sep_assoc (q := R_a), ← hpu_a] at hm''_in
+                          exact hJidone ⟨unit, t2, assign2, trail2, tf2⟩ m''
+                            ⟨hinner_ok, hm''_in⟩))))) ?_
+      intro Jph2 hJph2
+      have hmv_lt := c.hmv; unfold dimacsBound at hmv_lt
+      have hm_tb := ws_to_tb_wsRupRest hm_u
+      obtain ⟨tf0, hm_tf0⟩ := sep_ex_l.mp
+        (sep_mono (fun _ => region_to_int4Array (c.mv + 1) (by omega)) hm_tb)
+      obtain ⟨htf0_len, hm_tf0⟩ := sep_pure_l.mp hm_tf0; rw [hpu_c] at hm_tf0
+      refine rupPhase1_spec hvalid_c rfl htfit
+        ((pstate_sep (F := ZeroTermInts c_ptr clits ⋆ (R_c ⋆ RupTail))).mpr
+          ⟨by simp, trailCoversAssign_empty c.mv, by simp, by simpa using htf0_len,
+            by dsimp only [RupTail]; simp only [List.nil_append]; framecalc using hm_tf0⟩)
+        (fun m' te assign trail tf h hm' => by
+          rw [← sep_assoc (q := R_c), ← hpu_c] at hm'
+          exact goFail (by rw [clauseCheckPure, h]) hm')
+        (fun m' te assign trail tf h hm' => by
+          rw [← sep_assoc (q := R_c), ← hpu_c] at hm'
+          exact hJconsume ⟨idx0, te, assign, trail, tf⟩ m' ⟨hidx0, by rw [clauseCheckPure, h], hm'⟩)
+        (fun m' te assign trail tf h hm' => by
+          rw [← sep_assoc (q := R_c), ← hpu_c] at hm'
+          exact hJph2 ⟨idx0, te, assign, trail, tf⟩ m' ⟨rfl, by rw [clauseCheckPure, h], hm'⟩)
 
 end LeanQbe.T.Examples.LratBytes.Proofs.Prog

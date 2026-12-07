@@ -4,6 +4,7 @@ import LeanQbe.T.Examples.ChaCha
 import LeanQbe.T.Examples.Bignum
 import LeanQbe.T.Examples.UnionFindLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.ChaCha
 meta import LeanQbe.T.Examples.Bignum
 meta import LeanQbe.T.Examples.UnionFind
@@ -183,18 +184,18 @@ theorem audit_uf_mod : ModuleOk UnionFind.ufEnv UnionFind.ufModule :=
 
 /-! ## 5. Logical Foundations Audit (`#print axioms`) -/
 
-#print axioms audit_chacha_qr
-#print axioms audit_chacha_vec
-#print axioms audit_chacha_ir
-#print axioms audit_chacha_rfc
-#print axioms audit_chacha_mod
-#print axioms audit_mul4x4_ir
-#print axioms audit_add25519_ir
-#print axioms audit_sub25519_ir
-#print axioms audit_bignum_mod
-#print axioms audit_uf_find_ir
-#print axioms audit_uf_union_ir
-#print axioms audit_uf_in_ir
-#print axioms audit_uf_mod
+#assert_std3 audit_chacha_qr
+#assert_std3 audit_chacha_vec
+#assert_std3 audit_chacha_ir
+#assert_std3 audit_chacha_rfc
+#assert_std3 audit_chacha_mod
+#assert_std3 audit_mul4x4_ir
+#assert_std3 audit_add25519_ir
+#assert_std3 audit_sub25519_ir
+#assert_std3 audit_bignum_mod
+#assert_std3 audit_uf_find_ir
+#assert_std3 audit_uf_union_ir
+#assert_std3 audit_uf_in_ir
+#assert_std3 audit_uf_mod
 
 end WorkloadsAuditSpec

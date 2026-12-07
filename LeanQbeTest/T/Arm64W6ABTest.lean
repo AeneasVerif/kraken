@@ -7,7 +7,8 @@ import LeanQbe.T.MainInline
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.RegaTestKit
-meta import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainLemmas
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.MainInline
@@ -46,10 +47,10 @@ open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds
 
 /-! ## 1. Compilation helpers (bundle on / off) -/
 
-/-- `armTarget.toIsa` with every `w6ab` and later `opt3b`/`opt3c` hook switched off
+/-- `armIsa` with every `w6ab` and later `opt3b`/`opt3c` hook switched off
 (the pre-`w6ab` Arm64 backend). -/
 meta def armIsaNoW6ab : Isa :=
-  { armTarget.toIsa with
+  { armIsa with
     gpr :=
       { armGpr with
         addrCse := false
@@ -435,7 +436,7 @@ meta def plainPolFn? (nm : Sym) : Option Fn :=
 meta def hotPair (nm : Sym) : Nat × Nat :=
   match plainPolFn? nm with
   | some f =>
-    (okInsns (Driver.compileFnFlat armTarget.toIsa armLegalTarget f),
+    (okInsns (Driver.compileFnFlat armIsa armLegalTarget f),
       okInsns (Driver.compileFnFlat armIsaNoW6ab armLegalTarget f))
   | none => (0, 0)
 
@@ -455,8 +456,8 @@ meta def hotWins (nm : Sym) : Bool :=
 
 /-! ## 7. Axiom audit (`std3` only) -/
 
-#print axioms LeanQbe.T.Arm64.armTarget
-#print axioms LeanQbe.T.Arm64.armLabelClean
-#print axioms LeanQbe.T.compile_sound
+#assert_std3 LeanQbe.T.Arm64.armTarget
+#assert_std3 LeanQbe.T.Arm64.armLabelClean
+#assert_std3 LeanQbe.T.compile_sound
 
 end LeanQbeTest.T.Arm64W6ABTest

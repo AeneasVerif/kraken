@@ -774,6 +774,8 @@ def BitsIdiomGood (ρ : FEnv) (b : Nat) : {n : Nat} → BitsIdiom Val n → BitV
       ArgKeyGood ρ b cout coutk
   | n, .ofBoolVal _ c ck, v =>
     0 < n ∧ v = BitVec.ofNat n c.val.toNat ∧ ArgKeyGood ρ b c ck
+  | _, .selectConst cond condk k1 k2, v =>
+    v = (if cond.val then k1 else k2) ∧ ArgKeyGood ρ b cond condk
   | n, .addOfBool _ x xk c ck, v =>
     0 < n ∧ v = x.val + BitVec.ofNat n c.val.toNat ∧ ArgKeyGood ρ b x xk ∧ ArgKeyGood ρ b c ck
   | n, .subOfBool _ x xk c ck, v =>
@@ -850,6 +852,8 @@ theorem BitsIdiomGood.upd_all {ρ : FEnv} {b : Nat} {ts : List Ty} (xs : Tup Val
       by rwa [FKey.fev_fupdTup xs hc1lt], hc1lt.add, hcout.upd_all xs⟩
   | ofBoolVal _ _ _ =>
     dsimp only [BitsIdiomGood] at h ⊢; exact ⟨h.1, h.2.1, h.2.2.upd_all xs⟩
+  | selectConst _ _ _ _ =>
+    dsimp only [BitsIdiomGood] at h ⊢; exact ⟨h.1, h.2.upd_all xs⟩
   | addOfBool _ _ _ _ _ =>
     dsimp only [BitsIdiomGood] at h ⊢
     exact ⟨h.1, h.2.1, h.2.2.1.upd_all xs, h.2.2.2.upd_all xs⟩

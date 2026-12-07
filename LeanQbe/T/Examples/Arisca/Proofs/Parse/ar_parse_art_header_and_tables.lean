@@ -14,7 +14,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.Arith
@@ -34,7 +35,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Parse
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step LeanQbe.T.C0HeadStep
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step
 open LeanQbe.T.ProofKit LeanQbe.T.ProofUtil LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Spec
@@ -727,7 +728,7 @@ c0_subexpr! artLoopCExpr from ar_parse_art_header_and_tables_body at
 private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
     (hNW : ∀ xs m Q X, arNextWordSpec xs m Q X → Γ "ar_next_word" [i64] [.bool, i32] xs m Q X)
     (C : ArtLoopCtx) {X : XPost} {bC roC rnC pC inC outRefArr : List (BitVec 32)}
-    {fC : List (BitVec 8)} {m : Mem 64} (okB : Bool) (idxB : BitVec 32)
+    {fC : List (BitVec 8)} {m : Mem 64} (okB : Bool)
     (lb : bC.length = C.h5.toNat) (lro : roC.length = C.h5.toNat) (lrn : rnC.length = C.h5.toNat)
     (lp : pC.length = C.h5.toNat) (lf : fC.length = C.h5.toNat)
     (linC : inC.length = C.h3.toNat) (lou0 : outRefArr.length = C.h4.toNat)
@@ -741,7 +742,7 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
       { C.s2 with pos := BitVec.ofNat 64 (10 + C.h5.toNat + C.h3.toNat) }
       bC roC rnC pC fC inC outRefArr C.olit C.aig C.g.outs.length C.h5.toNat C.h3.toNat
       C.h4.toNat C.top15.toNat C.stkN C.stkP C.memoN C.memoV C.dense C.gsy C.gcl C.gch
-      C.artBytes C.R m) : wp Γ C.Q X (artLoopCExpr C.cx 0#64 0#64 okB idxB) m := by
+      C.artBytes C.R m) : wp Γ C.Q X (artLoopCExpr C.cx okB) m := by
   obtain ⟨_, _, _, hart_fit, _, _, _, _, hO_eq⟩ := C.hbounds
   obtain ⟨hs2_w, hs2_wl, hs2_art, _, hs2_nw_le, _, _, _, _, _, hs2_spec, _, hs2_nout,
       hs2_nnets, _⟩ :=
@@ -764,19 +765,19 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
          bk ≠ cNone32 ∧ (bk ^^^ ((ouC.getD k 0#32) &&& 1#32)).toNat = C.g.outs.getD k 0)))
     (fun JC hJC => by
       conv => arg 4; whnf
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       exact hJC ⟨okB, 0#32⟩ m
         ⟨outRefArr, by simp, lou0, by simpa using hm0, fun k hk => by simp at hk⟩)
     (fun JC stC mC ⟨ouC, hjC, louC, hmC, hinvC⟩ hJC => by
       dsimp only [ArtLoopMem] at hmC
-      c0_hsplit
+      ar_hsplit
       · have hjC_lt : stC.idx.toNat < C.h4.toNat := by rw [hs2_nout] at hc; exact hc
-        clear hc; c0_hsteps_nogrp
+        clear hc; ar_hsteps_nogrp
         c0_hcall (ar_nw_step Γ hNW { C.s2 with pos := BitVec.ofNat 64 (10 + C.h5.toNat +
           C.h3.toNat + stC.idx.toNat + 1) } hmC hs2_art hart_fit hs2_nw_le rfl
           (hltC _ hjC_lt) rfl)
-        intro okC r mC' hokC_t hokC_f; c0_hsplit; rotate_left
-        · c0_hstraight; obtain ⟨s', hw', hwl', hm'⟩ := hokC_f (by simp [hc])
+        intro okC r mC' hokC_t hokC_f; ar_hsplit; rotate_left
+        · ar_hstraight; obtain ⟨s', hw', hwl', hm'⟩ := hokC_f (by simp [hc])
           exact art_fail_ctx C s' lb lro lrn lp lf linC louC (hs2_w ▸ hw') (hs2_wl ▸ hwl') hm'
         obtain ⟨_, _, hmC_ok⟩ := hokC_t hc; clear hc
         let sC1 :=
@@ -789,15 +790,15 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
         have houj64 : (stC.idx.setWidth 64).toNat < ouC.length := by rw [hj64]; exact houj
         have hjC1 : (stC.idx + 1#32).toNat = stC.idx.toNat + 1 := bv32_add1_toNat_of_lt hjC_lt
         refine wp_unroll_group fun _ _ => ?_
-        c0_hsplit
+        ar_hsplit
         · have hr_none : r = cNone32 := hc; clear hc
-          c0_hsplit
-          · c0_hstraight
+          ar_hsplit
+          · ar_hstraight
             exact art_fail_ctx C sC1 lb lro lrn lp lf linC louC hs2_w hs2_wl hmC_ok
           · have hspec2 : C.h2 = 2#32 := by rw [← hs2_spec]; exact hc
             clear hc; try dsimp only [ArCtxState.olit]
-            c0_hsplit_nobound
-            · c0_hstraight
+            ar_hsplit_nobound
+            · ar_hstraight
               exact art_fail_ctx C sC1 lb lro lrn lp lf linC louC hs2_w hs2_wl hmC_ok
             · have hol_le1 : C.g.outs.getD stC.idx.toNat 0 ≤ 1 := by
                 have hnot :
@@ -809,7 +810,7 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
                 rw [← C.hrep.olit_eq stC.idx.toNat
                   (by rw [← hO_eq, ← congrArg BitVec.toNat hh4_O]; exact hjC_lt)]
                 exact hle1
-              clear hc; c0_hsteps_nogrp
+              clear hc; ar_hsteps_nogrp
               dsimp only [ArCtxState.out_ref] at hm; rw [hj64] at hm
               refine hJC ⟨okC, stC.idx + 1#32⟩ m
                 (by dsimp only; rw [hjC1]; exact Nat.sub_lt_sub_left hjC_lt (Nat.lt_succ_self _))
@@ -828,8 +829,8 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
               · have heq : k = stC.idx.toNat := by omega
                 simp only [heq, ↓reduceIte]; exact Or.inl ⟨hspec2, trivial, hol_le1⟩
         · clear hc
-          c0_hsplit
-          · c0_hstraight; exact art_fail_ctx C sC1 lb lro lrn lp lf linC louC hs2_w hs2_wl hmC_ok
+          ar_hsplit
+          · ar_hstraight; exact art_fail_ctx C sC1 lb lro lrn lp lf linC louC hs2_w hs2_wl hmC_ok
           · have hr_lt : (r >>> 1#32).toNat < C.h5.toNat := by
               rw [hs2_nnets] at hc; rw [bv32_shr1_toNat]; try rw [Nat.shiftRight_eq_div_pow] at hc
               exact Nat.lt_of_not_le hc
@@ -839,22 +840,22 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
             have hbr_len : (r >>> 1#32).toNat < bC.length := by rw [lb]; exact hr_lt
             have hbr_len2 : r.toNat / 2 < bC.length := by rw [← bv32_shr1_toNat]; exact hbr_len
             have hbr64 : ((r >>> 1#32).setWidth 64).toNat < bC.length := by rw [hr64]; exact hbr_len
-            c0_hsplit_nobound
-            · c0_hstraight; exact art_fail_ctx C sC1 lb lro lrn lp lf linC louC hs2_w hs2_wl hmC_ok
+            ar_hsplit_nobound
+            · ar_hstraight; exact art_fail_ctx C sC1 lb lro lrn lp lf linC louC hs2_w hs2_wl hmC_ok
             have hb_ne : bC.getD (r >>> 1#32).toNat 0#32 ≠ cNone32 := by
               rw [bv32_shr1_toNat, List.getD_eq_getElem?_getD,
                 List.getElem?_eq_getElem hbr_len2, Option.getD_some]; exact hc
             clear hc
             try dsimp only [ArCtxState.olit]
-            c0_hsplit_nobound
-            · c0_hstraight; exact art_fail_ctx C sC1 lb lro lrn lp lf linC louC hs2_w hs2_wl hmC_ok
+            ar_hsplit_nobound
+            · ar_hstraight; exact art_fail_ctx C sC1 lb lro lrn lp lf linC louC hs2_w hs2_wl hmC_ok
             have hxor_eq : (bC.getD (r >>> 1#32).toNat 0#32 ^^^ (r &&& 1#32)) =
                 C.olit.getD stC.idx.toNat 0#32 := by
               rw [bv32_shr1_toNat, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hbr_len2,
                 Option.getD_some, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem holj,
                 Option.getD_some]; exact hc
             clear hc
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             dsimp only [ArCtxState.out_ref] at hm; rw [hj64] at hm
             refine hJC ⟨okC, stC.idx + 1#32⟩ m
               (by dsimp only; rw [hjC1]; exact Nat.sub_lt_sub_left hjC_lt (Nat.lt_succ_self _))
@@ -872,14 +873,14 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
                 (by rw [← hO_eq, ← congrArg BitVec.toNat hh4_O]; exact hjC_lt)
       · have hjC_eq : stC.idx.toNat = C.h4.toNat := by
           rw [hs2_nout] at hc; exact Nat.le_antisymm hjC (Nat.le_of_not_lt hc)
-        clear hc; c0_hsteps
+        clear hc; ar_hsteps
         exact art_build_true_post C lb lro lrn lp lf linC louC hinvA hinvB
           (fun k hk => hinvC k (hjC_eq ▸ hk)) hjC_eq hmC)
 
 private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
     (hNW : ∀ xs m Q X, arNextWordSpec xs m Q X → Γ "ar_next_word" [i64] [.bool, i32] xs m Q X)
     (C : ArtLoopCtx) {X : XPost} {bC roC rnC pC inNetArr outRefArr : List (BitVec 32)}
-    {fC : List (BitVec 8)} {m : Mem 64} (okA : Bool) (idxA : BitVec 32)
+    {fC : List (BitVec 8)} {m : Mem 64} (okA : Bool)
     (lb : bC.length = C.h5.toNat) (lro : roC.length = C.h5.toNat) (lrn : rnC.length = C.h5.toNat)
     (lp : pC.length = C.h5.toNat) (lf : fC.length = C.h5.toNat)
     (lin0 : inNetArr.length = C.h3.toNat) (lou0 : outRefArr.length = C.h4.toNat)
@@ -888,7 +889,7 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
     (hm0 : ArtLoopMem C.cx C.art C.s2 { C.s2 with pos := BitVec.ofNat 64 (10 + C.h5.toNat) }
       bC roC rnC pC fC inNetArr outRefArr C.olit C.aig C.g.outs.length C.h5.toNat C.h3.toNat
       C.h4.toNat C.top15.toNat C.stkN C.stkP C.memoN C.memoV C.dense C.gsy C.gcl C.gch
-      C.artBytes C.R m) : wp Γ C.Q X (artLoopBExpr C.cx 0#64 0#64 okA idxA) m := by
+      C.artBytes C.R m) : wp Γ C.Q X (artLoopBExpr C.cx okA) m := by
   obtain ⟨_, _, _, hart_fit, _⟩ := C.hbounds
   obtain ⟨hs2_w, hs2_wl, hs2_art, _, hs2_nw_le, _, _, _, _, _, hs2_spec, hs2_nin, _,
       hs2_nnets, _⟩ :=
@@ -909,19 +910,19 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
          (bC.getD (inC.getD k 0#32).toNat 0#32).toNat = 2 * (k + 1))))
     (fun JB hJB => by
       conv => arg 4; whnf
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       exact hJB ⟨okA, 0#32⟩ m
         ⟨inNetArr, by simp, lin0, by simpa using hm0, fun k hk => by simp at hk⟩)
     (fun JB stB mB ⟨inC, hiB, linC, hmB, hinvB⟩ hJB => by
       dsimp only [ArtLoopMem] at hmB
-      c0_hsplit
+      ar_hsplit
       · have hiB_lt : stB.idx.toNat < C.h3.toNat := by rw [hs2_nin] at hc; exact hc
-        clear hc; c0_hsteps_nogrp
+        clear hc; ar_hsteps_nogrp
         c0_hcall (ar_nw_step Γ hNW
           { C.s2 with pos := BitVec.ofNat 64 (10 + C.h5.toNat + stB.idx.toNat + 1) }
           hmB hs2_art hart_fit hs2_nw_le rfl (hltB _ hiB_lt) rfl)
-        intro okB v mB' hokB_t hokB_f; c0_hsplit; rotate_left
-        · c0_hstraight; obtain ⟨s', hw', hwl', hm'⟩ := hokB_f (by simp [hc])
+        intro okB v mB' hokB_t hokB_f; ar_hsplit; rotate_left
+        · ar_hstraight; obtain ⟨s', hw', hwl', hm'⟩ := hokB_f (by simp [hc])
           exact art_fail_ctx C s' lb lro lrn lp lf linC lou0 (hs2_w ▸ hw') (hs2_wl ▸ hwl') hm'
         obtain ⟨_, _, hmB_ok⟩ := hokB_t hc; clear hc
         let sB1 := { C.s2 with pos := BitVec.ofNat 64 (10 + C.h5.toNat + stB.idx.toNat + 1) }
@@ -930,13 +931,13 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
           rw [u64_setWidth_toNat]; exact hini
         have hiB1 : (stB.idx + 1#32).toNat = stB.idx.toNat + 1 := bv32_add1_toNat_of_lt hiB_lt
         refine wp_unroll_group fun _ _ => ?_
-        c0_hsplit
+        ar_hsplit
         · have hv_none : v = cNone32 := hc; clear hc
-          c0_hsteps_nogrp
-          c0_hsplit
-          · c0_hstraight; exact art_fail_ctx C sB1 lb lro lrn lp lf linC lou0 hs2_w hs2_wl hmB_ok
+          ar_hsteps_nogrp
+          ar_hsplit
+          · ar_hstraight; exact art_fail_ctx C sB1 lb lro lrn lp lf linC lou0 hs2_w hs2_wl hmB_ok
           · have hspec2 : C.h2 = 2#32 := by rw [← hs2_spec]; exact hc
-            clear hc; c0_hstraight; try dsimp only; c0_hfast_nobound
+            clear hc; ar_hstraight; try dsimp only; ar_hfast_nobound
             dsimp only [ArCtxState.in_net] at hm
             rw [u64_setWidth_toNat stB.idx] at hm
             refine hJB ⟨okB, stB.idx + 1#32⟩ m
@@ -953,19 +954,19 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
             · have heq : k = stB.idx.toNat := by omega
               simp only [heq, ↓reduceIte]; exact Or.inl ⟨hspec2, trivial⟩
         · clear hc
-          c0_hsplit
-          · c0_hstraight; exact art_fail_ctx C sB1 lb lro lrn lp lf linC lou0 hs2_w hs2_wl hmB_ok
+          ar_hsplit
+          · ar_hstraight; exact art_fail_ctx C sB1 lb lro lrn lp lf linC lou0 hs2_w hs2_wl hmB_ok
           · have hv_lt : v.toNat < C.h5.toNat := by rw [hs2_nnets] at hc; exact Nat.lt_of_not_le hc
             clear hc; have hv64 : (v.setWidth 64).toNat = v.toNat := u64_setWidth_toNat v
             have hbv_len : v.toNat < bC.length := by rw [lb]; exact hv_lt
             have hbv64 : (v.setWidth 64).toNat < bC.length := by rw [hv64]; exact hbv_len
-            c0_hstraight; try dsimp only; c0_hsplit_nobound
-            · c0_hstraight; exact art_fail_ctx C sB1 lb lro lrn lp lf linC lou0 hs2_w hs2_wl hmB_ok
+            ar_hstraight; try dsimp only; ar_hsplit_nobound
+            · ar_hstraight; exact art_fail_ctx C sB1 lb lro lrn lp lf linC lou0 hs2_w hs2_wl hmB_ok
             have hbv_eq : bC.getD v.toNat 0#32 = 2#32 * (stB.idx + 1#32) := by
               rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hbv_len, Option.getD_some]
               exact hc
             clear hc
-            c0_hstraight; try dsimp only; c0_hfast_nobound
+            ar_hstraight; try dsimp only; ar_hfast_nobound
             dsimp only [ArCtxState.in_net] at hm
             rw [u64_setWidth_toNat stB.idx] at hm
             refine hJB ⟨okB, stB.idx + 1#32⟩ m
@@ -982,8 +983,8 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
               exact Or.inr ⟨hv_lt, by rw [hbv_eq, bv32_mul2_add1_i hh3_le hiB_lt]⟩
       · have hiB_eq : stB.idx.toNat = C.h3.toNat := by
           rw [hs2_nin] at hc; exact Nat.le_antisymm hiB (Nat.le_of_not_lt hc)
-        clear hc; c0_hstraight; change wp Γ C.Q X (artLoopCExpr C.cx 0#64 0#64 stB.ok stB.idx) mB
-        exact art_loopC_wp Γ hNW C stB.ok stB.idx lb lro lrn lp lf linC lou0 hinvA
+        clear hc; ar_hstraight; change wp Γ C.Q X (artLoopCExpr C.cx stB.ok) mB
+        exact art_loopC_wp Γ hNW C stB.ok lb lro lrn lp lf linC lou0 hinvA
           (fun k hk => hinvB k (hiB_eq ▸ hk)) (by rw [hiB_eq] at hmB; simpa using hmB))
 
 private theorem art_loopA_wp (Γ : LeanQbe.T.Env)
@@ -999,7 +1000,7 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env)
       bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr C.olit C.aig
       C.g.outs.length C.h5.toNat C.h3.toNat C.h4.toNat C.top15.toNat C.stkN C.stkP C.memoN C.memoV
       C.dense C.gsy C.gcl C.gch C.artBytes C.R m) :
-    wp Γ C.Q X (artLoopAExpr C.cx 0#64 0#64 ok9 0#32) m := by
+    wp Γ C.Q X (artLoopAExpr C.cx ok9) m := by
   obtain ⟨_, _, _, hart_fit, hM_le, hM_eq, _⟩ := C.hbounds
   obtain ⟨hs2_w, hs2_wl, hs2_art, _, hs2_nw_le, _, hs2_M, _, _, _, _, _, _, hs2_nnets, _⟩ :=
     C.hs2_eqs
@@ -1017,20 +1018,20 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env)
         rnC.getD k 0#32 = cNone32 ∧ pC.getD k 0#32 = cNone32 ∧ fC.getD k 0#8 = 0#8))
     (fun JA hJA => by
       conv => arg 4; whnf
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       exact hJA ⟨ok9, 0#32⟩ m ⟨bindArr, ruleOff, ruleN, partnerArr, flippedArr,
         by simp, hb0, hro0, hrn0, hp0, hf0, hm0, fun k hk => by simp at hk⟩)
     (fun JA stA mA ⟨bC, roC, rnC, pC, fC, hiA, lb, lro, lrn, lp, lf, hmA, hinvA⟩ hJA => by
       dsimp only [ArtLoopMem] at hmA
-      c0_hsplit
+      ar_hsplit
       · have hiA_lt : stA.idx.toNat < C.h5.toNat := by rw [hs2_nnets] at hc; exact hc
-        clear hc; c0_hsteps_nogrp
+        clear hc; ar_hsteps_nogrp
         c0_hcall (ar_nw_step Γ hNW { C.s2 with pos := BitVec.ofNat 64 (10 + stA.idx.toNat + 1) }
           hmA hs2_art hart_fit hs2_nw_le rfl (hltA _ hiA_lt) rfl)
-        intro okA b mA' hokA_t hokA_f; c0_hsplit; rotate_left
-        · c0_hsteps; obtain ⟨s', hw', hwl', hm'⟩ := hokA_f (by simp [hc])
+        intro okA b mA' hokA_t hokA_f; ar_hsplit; rotate_left
+        · ar_hsteps; obtain ⟨s', hw', hwl', hm'⟩ := hokA_f (by simp [hc])
           exact art_fail_ctx C s' lb lro lrn lp lf lin0 lou0 (hs2_w ▸ hw') (hs2_wl ▸ hwl') hm'
-        obtain ⟨_, _, hmA_ok⟩ := hokA_t hc; clear hc; c0_hsteps_nogrp
+        obtain ⟨_, _, hmA_ok⟩ := hokA_t hc; clear hc; ar_hsteps_nogrp
         refine wp_join_group (fun _ mJ1 => (b ≠ cNone32 → b.toNat ≤ 2 * C.g.M + 1) ∧ mJ1 = mA' ∧
           ArtLoopMem C.cx C.art C.s2 { C.s2 with pos := BitVec.ofNat 64 (10 + stA.idx.toNat + 1) }
             bC roC rnC pC fC inNetArr outRefArr C.olit C.aig C.g.outs.length C.h5.toNat
@@ -1045,9 +1046,9 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env)
           have hfi : stA.idx.toNat < fC.length := by rw [lf]; exact hiA_lt
           have hfi64 : (stA.idx.setWidth 64).toNat < fC.length := by
             rw [u64_setWidth_toNat]; exact hfi
-          c0_hfast_nobound; try dsimp only; c0_hfast_nobound; try dsimp only; c0_hfast_nobound
-          try dsimp only; c0_hfast_nobound; try dsimp only; c0_hfast_nobound
-          try dsimp only; c0_hfast_nobound
+          ar_hfast_nobound; try dsimp only; ar_hfast_nobound; try dsimp only; ar_hfast_nobound
+          try dsimp only; ar_hfast_nobound; try dsimp only; ar_hfast_nobound
+          try dsimp only; ar_hfast_nobound
           have hiA1 : (stA.idx + 1#32).toNat = stA.idx.toNat + 1 := bv32_add1_toNat_of_lt hiA_lt
           rw [u64_setWidth_toNat stA.idx] at hm
           dsimp only [ArCtxState.bind, ArCtxState.rule_off, ArCtxState.rule_n,
@@ -1075,9 +1076,9 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env)
             simp only [hne, ↓reduceIte]; exact hinvA k hlt
           · have heq : k = stA.idx.toNat := by omega
             simp only [heq, ↓reduceIte]; exact ⟨hb_ok, trivial, trivial, trivial⟩
-        · intro J1 hJ1; c0_hsplit
-          · have hb_ne : b ≠ cNone32 := hc; clear hc; c0_hsplit
-            · c0_hstraight
+        · intro J1 hJ1; ar_hsplit
+          · have hb_ne : b ≠ cNone32 := hc; clear hc; ar_hsplit
+            · ar_hstraight
               exact art_fail_ctx C
                 { C.s2 with pos := BitVec.ofNat 64 (10 + stA.idx.toNat + 1) }
                 lb lro lrn lp lf lin0 lou0 hs2_w hs2_wl hmA_ok
@@ -1086,43 +1087,43 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env)
                   show (1 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
                     (Nat.add_le_add_right (Nat.mul_le_mul_left 2 hM_le) 1) (by decide))] at hc
                 rw [← hM_eq]; exact Nat.le_of_not_lt hc
-              c0_hstraight; exact hJ1 () mA' ⟨fun _ => hb_le, rfl, hmA_ok⟩
+              ar_hstraight; exact hJ1 () mA' ⟨fun _ => hb_le, rfl, hmA_ok⟩
           · have hb_eq : b = cNone32 := hc; clear hc
-            c0_hstraight; exact hJ1 () mA' ⟨fun h => absurd hb_eq h, rfl, hmA_ok⟩
+            ar_hstraight; exact hJ1 () mA' ⟨fun h => absurd hb_eq h, rfl, hmA_ok⟩
       · have hiA_eq : stA.idx.toNat = C.h5.toNat := by
           rw [hs2_nnets] at hc; exact Nat.le_antisymm hiA (Nat.le_of_not_lt hc)
-        clear hc; c0_hstraight; change wp Γ C.Q X (artLoopBExpr C.cx 0#64 0#64 stA.ok stA.idx) mA
-        exact art_loopB_wp Γ hNW C stA.ok stA.idx lb lro lrn lp lf lin0 lou0
+        clear hc; ar_hstraight; change wp Γ C.Q X (artLoopBExpr C.cx stA.ok) mA
+        exact art_loopB_wp Γ hNW C stA.ok lb lro lrn lp lf lin0 lou0
           (fun k hk => hinvA k (hiA_eq ▸ hk)) (by rw [hiA_eq] at hmA; simpa using hmA))
 
 local macro "art_nw_word" k:num knext:num Γ:ident hNW:ident s0:ident hart_fit:ident
     hnw_le:ident hm_pre_fail:ident okX:ident hX:ident mX:ident hm:ident hc:ident
     hmCur:ident : tactic =>
   `(tactic| (
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     c0_hcall (ar_nw_step $Γ $hNW ($s0 $knext) $hmCur rfl $hart_fit ($hnw_le $k) rfl (by decide) rfl)
-    intro $okX $hX $mX h_t h_f; c0_hsplit; rotate_left
-    · c0_hsteps; obtain ⟨s', hw', hwl', hm'⟩ := h_f (by have h_eq := $hc; simp [h_eq])
+    intro $okX $hX $mX h_t h_f; ar_hsplit; rotate_left
+    · ar_hsteps; obtain ⟨s', hw', hwl', hm'⟩ := h_f (by have h_eq := $hc; simp [h_eq])
       exact $hm_pre_fail s' hw' hwl' $mX hm'
     obtain ⟨_, _, $hm⟩ := h_t $hc; clear $hc))
 
 local macro "art_hdr_chk" hm_pre_fail:ident s0:ident m9:ident hm:ident hc:ident p:tactic : tactic =>
-  `(tactic| (c0_hsplit
-             · c0_hsteps; exact $hm_pre_fail ($s0 10) rfl rfl $m9 $hm
+  `(tactic| (ar_hsplit
+             · ar_hsteps; exact $hm_pre_fail ($s0 10) rfl rfl $m9 $hm
              $p; clear $hc))
 
 local macro "art_alloc" Γ:ident hAlloc:ident hm:ident hwpos:ident hfit:ident hbP:ident htP:ident
     pX:ident topX:ident hbX:ident htX:ident hX:ident mkS:term : tactic =>
   `(tactic| (
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     c0_hcall (art_aalloc_step $Γ $hAlloc $mkS (fun _ => rfl) $hm $hwpos $hfit $hbP $htP)
     intro $pX $topX _ $hbX $htX $hX _))
 
 local macro "art_alloc_ok" pX:ident hpX:ident htX:ident hX:ident s2Raw:ident top15:ident
     m:ident hm:ident hc:ident hb15:ident ht15:ident hm_mid_fail:ident : tactic =>
   `(tactic| (
-    c0_hsplit
-    · c0_hsteps; exact $hm_mid_fail $s2Raw $top15 $m rfl rfl $hb15 $ht15 $hm
+    ar_hsplit
+    · ar_hsteps; exact $hm_mid_fail $s2Raw $top15 $m rfl rfl $hb15 $ht15 $hm
     have hne : $pX ≠ 0#64 := (by have h_eq := $hc; simpa using h_eq); clear $hc
     have h_x := $hX; rcases h_x with ⟨rfl, _⟩ | ⟨_, $hpX, $htX⟩; · exact absurd rfl hne))
 
@@ -1146,14 +1147,14 @@ public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
       m' → Q (false, ⟨⟩) m' := fun s' hw' hwl' m' hm' =>
     hQ false m' (Or.inl ⟨rfl, s', hw', hwl',
       art_pre_collapse hfit htop_fn htop_le haig_ptr hol_fn hm'⟩)
-  c0_hsplit
-  · c0_hsteps; exact hm_pre_fail s rfl rfl m (by framecalc [-FC.region_open])
+  ar_hsplit
+  · ar_hsteps; exact hm_pre_fail s rfl rfl m (by framecalc [-FC.region_open])
   · have h4nw : 4 * (art_len >>> 2).toNat = artBytes.length := by
       rw [← hart_len]; exact u64_and3_shr2 hc
     clear hc
     let s0 : Nat → ArCtxState :=
       fun k => { s with art := art, nw := art_len >>> 2, pos := BitVec.ofNat 64 k }
-    c0_hsteps_nogrp; dsimp only at hm; simp only [sep_emp] at hm
+    ar_hsteps_nogrp; dsimp only at hm
     have hnw_le : ∀ k, 4 * (s0 k).nw.toNat ≤ artBytes.length := fun _ => by dsimp only [s0]; omega
     have hm0 : (arCtxMem cx (s0 0) ⋆ (bytes art artBytes ⋆ (array64 s.aig aig ⋆
         (array (t := i32) s.olit olit ⋆
@@ -1161,10 +1162,10 @@ public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
       framecalc [-FC.region_open]
     art_nw_word 0 1 Γ hNW s0 hart_fit hnw_le hm_pre_fail ok0 h0 m0 hm hc hm0
     art_nw_word 1 2 Γ hNW s0 hart_fit hnw_le hm_pre_fail ok1 h1 m1 hm hc hm
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     c0_hcall (ar_nw_step Γ hNW (s0 3) hm rfl hart_fit (hnw_le 2) rfl (by decide) rfl)
-    intro ok2 h2 m2 h_t2 h_f2; c0_hsplit; rotate_left
-    · c0_hsteps; obtain ⟨s', hw', hwl', hm'⟩ := h_f2 (by have h_eq := hc; simp [h_eq])
+    intro ok2 h2 m2 h_t2 h_f2; ar_hsplit; rotate_left
+    · ar_hsteps; obtain ⟨s', hw', hwl', hm'⟩ := h_f2 (by have h_eq := hc; simp [h_eq])
       exact hm_pre_fail s' hw' hwl' m2 hm'
     obtain ⟨_, hh2_word, hm⟩ := h_t2 hc; clear hc
     art_nw_word 3 4 Γ hNW s0 hart_fit hnw_le hm_pre_fail ok3 h3 m3 hm hc hm
@@ -1173,17 +1174,17 @@ public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
     art_nw_word 6 7 Γ hNW s0 hart_fit hnw_le hm_pre_fail ok6 h6 m6 hm hc hm
     art_nw_word 7 8 Γ hNW s0 hart_fit hnw_le hm_pre_fail ok7 h7 m7 hm hc hm
     art_nw_word 8 9 Γ hNW s0 hart_fit hnw_le hm_pre_fail ok8 h8 m8 hm hc hm
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     c0_hcall (ar_nw_step Γ hNW (s0 10) hm rfl hart_fit (hnw_le 9) rfl (by decide) rfl)
-    intro ok9 h9 m9 hok9_t hok9_f; c0_hsplit; rotate_left
-    · c0_hsteps; obtain ⟨s', hw', hwl', hm'⟩ := hok9_f (by simp [hc])
+    intro ok9 h9 m9 hok9_t hok9_f; ar_hsplit; rotate_left
+    · ar_hsteps; obtain ⟨s', hw', hwl', hm'⟩ := hok9_f (by simp [hc])
       exact hm_pre_fail s' hw' hwl' m9 hm'
     obtain ⟨hnw_gt9, _, hm⟩ := hok9_t hc; clear hc
     art_hdr_chk hm_pre_fail s0 m9 hm hc (skip)
     art_hdr_chk hm_pre_fail s0 m9 hm hc (skip)
     art_hdr_chk hm_pre_fail s0 m9 hm hc
       (have hspec : h2 = 0#32 ∨ h2 = 1#32 ∨ h2 = 2#32 := bv32_eq_0_1_2 hc)
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     refine wp_join_group (fun (v : Tup Val [i32]) mW => mW = m9 ∧
       (h2 ≠ 2#32 → h3.toNat % 2 = 0 ∧ 2 ≤ h3.toNat) ∧ h3 = s.I ∧
       (if h2 = 2#32 then h4.toNat % 2 = 0 ∧ 2 ≤ h4.toNat ∧ h4.toNat / 2 ≤ 128
@@ -1215,12 +1216,12 @@ public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
         have hmod : s1.modW = mw.toNat := by
           dsimp only [s1, ArCtxState.modW]; exact hmw_eq.symm
         rw [hmod]; exact hmasks
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       refine wp_join_group (fun _ mJ => (arCtxMem cx s1 ⋆ (bytes art artBytes ⋆
         (array64 s.aig aig ⋆ (array (t := i32) s.olit olit ⋆
          (region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R))))) mJ) ?_ ?_
-      · intro J _ mJ hmJ; c0_hsplit
-        · c0_hsteps; exact hm_pre_fail s1 rfl rfl mJ hmJ
+      · intro J _ mJ hmJ; ar_hsplit
+        · ar_hsteps; exact hm_pre_fail s1 rfl rfl mJ hmJ
         · have hh3_le : h3.toNat ≤ 0x3FFFFFFF := by
             rw [hh3_I, hI_eq]; exact Nat.le_trans hrep.i_le_m (by omega)
           have hh4_le256 : h4.toNat ≤ 256 := by
@@ -1310,7 +1311,7 @@ public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
               flipped := pFlip, in_net := pIn, out_ref := pOut, stk_n := pStkN, stk_p := pStkP,
               memo_n := pMemN, memo_v := pMemV, dense := pDense, gsy := pGsy, gcl := pGcl,
               gch := pGch }
-          c0_hstraight; dsimp only at hm; change (arCtxMem cx s2Raw ⋆ _) m at hm
+          ar_hstraight; dsimp only at hm; change (arCtxMem cx s2Raw ⋆ _) m at hm
           art_alloc_ok pBind hpB_eq htB_eq hB s2Raw top15 m hm hc hb15 ht15 hm_mid_fail
           art_alloc_ok pRoff hpRo_eq htRo_eq hRo s2Raw top15 m hm hc hb15 ht15 hm_mid_fail
           art_alloc_ok pRn hpRn_eq htRn_eq hRn s2Raw top15 m hm hc hb15 ht15 hm_mid_fail
@@ -1374,32 +1375,32 @@ public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
                by rw [hs2_eq], by rw [hs2_eq]; exact hmasks_s1⟩,
               ⟨hh2_word, hspec, hh3_ev, hh3_I, hh3_le, hh4_bd, hh4_O, hh5_le⟩,
               ⟨hsn_len, hsp_len, hmn_len, hmv_len, hd_len, hgy_len, hcl_len, hch_len⟩⟩
-          c0_hstraight; change wp Γ C.Q X (artLoopAExpr C.cx 0#64 0#64 ok9 0#32) m
+          ar_hstraight; change wp Γ C.Q X (artLoopAExpr C.cx ok9) m
           exact art_loopA_wp Γ hNW C ok9 hb_len hro_len hrn_len hp_len hf_len hin_len hout_len
             hm_unp0
-      · intro J hJ; c0_hsteps_nogrp
-        c0_hsplit
-        · have h128 : mw = 128#32 := hc; clear hc; c0_hsteps; dsimp only [s0] at hm
+      · intro J hJ; ar_hsteps_nogrp
+        ar_hsplit
+        · have h128 : mw = 128#32 := hc; clear hc; ar_hsteps; dsimp only [s0] at hm
           exact hJ () m (by
             dsimp only [s1, mlo, mhi]
             simp only [h128, show (128#32 : BitVec 32).toNat ≥ 64 from by decide, ↓reduceIte]
             exact hm)
         · have hne128 : mw ≠ 128#32 := hc; clear hc
           refine wp_unroll_group fun _ _ => ?_
-          c0_hsplit
+          ar_hsplit
           · have hgt64 : 64 < mw.toNat := hc; clear hc
             have hge64 : mw.toNat ≥ 64 := by omega
-            c0_hsteps; dsimp only [s0] at hm
+            ar_hsteps; dsimp only [s0] at hm
             rw [bv64_shl_sub64_lt128 hge64 hmw_le128 hne128] at hm
             exact hJ () m (by
               dsimp only [s1, mlo, mhi]
               simp only [hge64, ↓reduceIte, hne128]; exact hm)
           · have hle64 : mw.toNat ≤ 64 := Nat.not_lt.mp hc; clear hc
             refine wp_unroll_group fun _ _ => ?_
-            c0_hsplit
+            ar_hsplit
             · have heq64 : mw = 64#32 := hc; clear hc
               have hge64 : mw.toNat ≥ 64 := by rw [heq64]; decide
-              c0_hsteps; dsimp only [s0] at hm
+              ar_hsteps; dsimp only [s0] at hm
               exact hJ () m (by
                 dsimp only [s1, mlo, mhi]
                 simp only [hge64, ↓reduceIte, show mw ≠ 128#32 by rw [heq64]; decide]
@@ -1410,12 +1411,12 @@ public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
                   hne64 (BitVec.eq_of_toNat_eq (by simpa using h))
                 omega
               have hnot64 : ¬ mw.toNat ≥ 64 := by omega
-              c0_hsteps; dsimp only [s0] at hm
+              ar_hsteps; dsimp only [s0] at hm
               rw [bv64_shl_setWidth_lt64 hlt64] at hm
               exact hJ () m (by
                 dsimp only [s1, mlo, mhi]; simp only [hnot64, ↓reduceIte]; exact hm)
     · intro Jmw hJmw
-      c0_hsplit
+      ar_hsplit
       · have h2eq : h2 = 2#32 := hc; clear hc
         art_hdr_chk hm_pre_fail s0 m9 hm hc (have hh3_I : h3 = s.I := hc)
         art_hdr_chk hm_pre_fail s0 m9 hm hc (have hh4_O : h4 = s.O := hc)
@@ -1427,7 +1428,7 @@ public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
             simp only [Nat.pow_one] at hc
             change ¬ (128 : Nat) < h4.toNat / 2 at hc
             omega)
-        c0_hsteps; refine hJmw (h4 >>> 1#32, ⟨⟩) m9 ⟨rfl, ?_⟩
+        ar_hsteps; refine hJmw (h4 >>> 1#32, ⟨⟩) m9 ⟨rfl, ?_⟩
         refine ⟨fun h => absurd h2eq h, hh3_I, by simp [h2eq, hh4_even, hh4_ge2, hh4_half_le],
           hh4_O, ?_⟩
         simp only [h2eq, ↓reduceIte]; exact bv32_shr1_toNat h4
@@ -1441,7 +1442,7 @@ public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
           (have hh4_ge1 : 1 ≤ h4.toNat := bv32_ge_of_not_ult hc (by decide))
         art_hdr_chk hm_pre_fail s0 m9 hm hc
           (have hh4_le128 : h4.toNat ≤ 128 := bv32_le_of_not_ugt hc (by decide))
-        c0_hsteps; refine hJmw (h4, ⟨⟩) m9 ⟨rfl, ?_⟩
+        ar_hsteps; refine hJmw (h4, ⟨⟩) m9 ⟨rfl, ?_⟩
         exact ⟨fun _ => ⟨hh3_even, hh3_ge2⟩, hh3_I, by simp [h2ne, hh4_ge1, hh4_le128],
           hh4_O, by simp [h2ne]⟩
 

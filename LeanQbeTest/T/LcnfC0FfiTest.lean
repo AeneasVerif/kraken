@@ -5,11 +5,13 @@ import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification & Interpreter Tests for `LcnfC0Ffi` (`Shard F2`)
@@ -260,34 +262,18 @@ private def checkBaNatRoundTrip (bs : List UInt8) : Bool :=
 
 /-! ## 4. Strict `std3` Axiom Audits -/
 
-#print axioms ffiMod_fns_wf
-#print axioms ffiMod_sysv_args_le_6
-#print axioms bytesOfNatS_natOfBytesS
-#print axioms natOfBytesS_lt_2p63_iff
-#print axioms rtC0Inv_carve_top_split
-#print axioms rtC0Inv_restore_top_merge
-#print axioms lcnf_ffi_get_end_sound
-#print axioms lcnf_ffi_carve_scratch_sound
-#print axioms lcnf_ffi_restore_scratch_sound
-#print axioms lcnf_ffi_ba_ptr_sound
-#print axioms lcnf_ffi_ba_len_sound
-#print axioms lcnf_ffi_mk_ok_sound
-#print axioms lcnf_ffi_ba_of_bytes_sound
-#print axioms lcnf_ffi_ba_wrap_ok_sound
-#print axioms lcnf_ffi_sentinel_byte_idx_sound
-#print axioms lcnf_ffi_nat_bytes_len_sound
-#print axioms lcnf_ffi_nat_bytes_ptr_sound
-#print axioms lcnf_ffi_nat_of_bytes_sound
-#print axioms lcnf_ffi_nat_wrap_ok_sound
-#print axioms lcnf_ffi_ba_to_nat_s_sound
-#print axioms lcnf_ffi_nat_s_to_ba_sound
-#print axioms ffiMod_moduleOk
-#print axioms rtC0WithFfiMod_moduleOk
-#print axioms rtMpzNatCanon_iff_bnMpzNatCanon
-#print axioms nvFfiMem_ok
-#print axioms nv_ffi_carve_ba_reclaim
-#print axioms nv_ffi_oom_no_abort
-#print axioms nv_ffi_nat_tagged_and_boxed
-#print axioms nv_ffi_ba_to_nat_to_ba
+#assert_std3 ffiMod_fns_wf
+#assert_std3 ffiMod_sysv_args_le_6
+#assert_std3 bytesOfNatS_natOfBytesS
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``natOfBytesS_lt_2p63_iff, ``rtC0Inv_carve_top_split, ``rtC0Inv_restore_top_merge,
+  ``lcnf_ffi_get_end_sound, ``lcnf_ffi_carve_scratch_sound, ``lcnf_ffi_restore_scratch_sound,
+  ``lcnf_ffi_ba_ptr_sound, ``lcnf_ffi_ba_len_sound, ``lcnf_ffi_mk_ok_sound,
+  ``lcnf_ffi_ba_of_bytes_sound, ``lcnf_ffi_ba_wrap_ok_sound, ``lcnf_ffi_sentinel_byte_idx_sound,
+  ``lcnf_ffi_nat_bytes_len_sound, ``lcnf_ffi_nat_bytes_ptr_sound, ``lcnf_ffi_nat_of_bytes_sound,
+  ``lcnf_ffi_nat_wrap_ok_sound, ``lcnf_ffi_ba_to_nat_s_sound, ``lcnf_ffi_nat_s_to_ba_sound,
+  ``ffiMod_moduleOk, ``rtC0WithFfiMod_moduleOk, ``rtMpzNatCanon_iff_bnMpzNatCanon,
+  ``nvFfiMem_ok, ``nv_ffi_carve_ba_reclaim, ``nv_ffi_oom_no_abort,
+  ``nv_ffi_nat_tagged_and_boxed, ``nv_ffi_ba_to_nat_to_ba]
 
 end LeanQbeTest.T.LcnfC0FfiTest

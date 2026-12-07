@@ -1,7 +1,9 @@
 module
 
 import LeanQbe.T.Logic.FrameCalc.Std
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Logic.FrameCalc.Std
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # framecalc v2: negative tests with asserted diagnostics (gate G2)
@@ -112,7 +114,7 @@ theorem no_ematching_with_bounds (m : Mem 64) (a : BitVec 64) (xs : List UInt8) 
 #guard_msgs (substring := true) in
 @[framecalc norm] private theorem norm_bad_head (P : Mem 64 → Prop) : P = P := rfl
 
-#eval Lean.collectAxioms ``sole_candidate_with_bounds
-#eval Lean.collectAxioms ``no_ematching_with_bounds
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``sole_candidate_with_bounds, ``no_ematching_with_bounds]
 end FCNegativeTest

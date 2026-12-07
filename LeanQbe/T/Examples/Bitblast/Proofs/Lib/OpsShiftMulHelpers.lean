@@ -16,8 +16,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_alloc
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_copy_lits
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -28,7 +27,6 @@ set_option autoImplicit false
 
 open Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open Std.ExtHashMap
 open LeanQbe.T.Examples.Bitblast.Ref
@@ -64,9 +62,7 @@ far (`0 .. w`). -/
     (pow : Nat) : BitVec w :=
   bvShiftSem op va (BitVec.ofNat nw (vb.toNat % 2 ^ pow))
 
-
 /-! ## 2. AIG Literal, `SliceLitsWf`, and `evalPoolSlice` Lemmas -/
-
 
 public theorem ofBv_shr1_toNat (l : BitVec 32) :
     ((UInt32.ofBitVec l) >>> 1).toNat = (l >>> 1).toNat := by
@@ -94,11 +90,6 @@ public theorem SliceLitsWf.zero_shr1 (g : Aig) :
   rw [show ((0#32 : BitVec 32) >>> 1).toNat = 0 from rfl]
   omega
 
-public theorem SliceLitsWf.one_shr1 (g : Aig) :
-    ((1#32 : BitVec 32) >>> 1).toNat < g.A + 1 + g.nodes.size := by
-  rw [show ((1#32 : BitVec 32) >>> 1).toNat = 0 from rfl]
-  omega
-
 public theorem SliceLitsWf.getD {g : Aig} {litsPool : List (BitVec 32)} {off w j : Nat}
     (hwf : SliceLitsWf g litsPool off w) (hj : j < w) :
     ((litsPool.getD (off + j) 0#32) >>> 1).toNat < g.A + 1 + g.nodes.size :=
@@ -118,12 +109,6 @@ public theorem SliceLitsWf.of_agree {g : Aig} {pool1 pool2 : List (BitVec 32)} {
   intro j hj
   rw [hagree j hj]
   exact hwf j hj
-
-public theorem SliceLitsWf.of_prefix {g : Aig} {pool1 pool2 : List (BitVec 32)} {off w n : Nat}
-    (hle : off + w ≤ n) (hagree : ∀ p < n, pool2.getD p 0#32 = pool1.getD p 0#32)
-    (hwf : SliceLitsWf g pool1 off w) :
-    SliceLitsWf g pool2 off w :=
-  SliceLitsWf.of_agree (fun j hj => hagree (off + j) (by omega)) hwf
 
 public theorem SliceLitsWf.set_at {g : Aig} {pool : List (BitVec 32)} {off w k : Nat} {v : BitVec
     32}
@@ -188,114 +173,6 @@ public theorem evalPoolSlice_of_agree {g : Aig} {ρ : Nat → Bool} {pool1 pool2
 
 /-! ## 3. Pure-Lits Semantic Bridge Lemmas (`replicate`, `rotl`, `rotr`, `ashrc`, `reverse`) -/
 
-public theorem SliceLitsWf_of_idxFn {g : Aig} {pool1 pool2 : List (BitVec 32)}
-    {off1 off2 w1 w2 : Nat} {idxFn : Nat → Nat}
-    (hbd : ∀ j < w2, off1 ≤ idxFn j ∧ idxFn j < off1 + w1)
-    (heq : ∀ j < w2, pool2.getD (off2 + j) 0#32 = pool1.getD (idxFn j) 0#32)
-    (hwf : SliceLitsWf g pool1 off1 w1) :
-    SliceLitsWf g pool2 off2 w2 := by
-  intro j hj
-  rw [heq j hj]
-  have ⟨h1, h2⟩ := hbd j hj
-  have hk : idxFn j - off1 < w1 := by omega
-  have hplus : off1 + (idxFn j - off1) = idxFn j := by omega
-  simpa [hplus] using hwf (idxFn j - off1) hk
-
-private theorem sliceDenotes_pure_bridge {g : Aig} {ρ : Nat → Bool}
-    {pool1 pool2 : List (BitVec 32)} {off1 off2 w1 w2 : Nat}
-    {va : BitVec w1} {vr : BitVec w2} {idxFn : Nat → Nat}
-    (hle1 : off1 + w1 ≤ pool1.length) (hle2 : off2 + w2 ≤ pool2.length)
-    (hsd : SliceDenotes g ρ (litsSlice pool1 off1 w1) va)
-    (hpool : ∀ j < w2, pool2.getD (off2 + j) 0#32 = pool1.getD (idxFn j) 0#32)
-    (hbd : ∀ j < w2, off1 ≤ idxFn j ∧ idxFn j < off1 + w1)
-    (hbit : ∀ j < w2, va.getLsbD (idxFn j - off1) = vr.getLsbD j) :
-    SliceDenotes g ρ (litsSlice pool2 off2 w2) vr := by
-  refine ⟨litsSlice_length hle2, fun j hj => ?_⟩
-  rw [litsSlice_getD hle2 hj, hpool j hj]
-  have ⟨h1, h2⟩ := hbd j hj
-  have hk : idxFn j - off1 < w1 := by omega
-  have hplus : off1 + (idxFn j - off1) = idxFn j := by omega
-  have hsd_k := hsd.2 (idxFn j - off1) hk
-  rw [litsSlice_getD hle1 hk, hplus] at hsd_k
-  rw [hsd_k, hbit j hj]
-
-public theorem sliceDenotes_replicate_of_pool {g : Aig} {ρ : Nat → Bool}
-    {pool1 pool2 : List (BitVec 32)} {off1 off2 aw n : Nat} {va : BitVec aw}
-    (hle1 : off1 + aw ≤ pool1.length) (hle2 : off2 + aw * n ≤ pool2.length)
-    (hsd : SliceDenotes g ρ (litsSlice pool1 off1 aw) va)
-    (hpool : ∀ j < aw * n, pool2.getD (off2 + j) 0#32 = pool1.getD (off1 + j % aw) 0#32) :
-    SliceDenotes g ρ (litsSlice pool2 off2 (aw * n)) (BitVec.replicate n va) := by
-  have haw : 0 < aw * n → 0 < aw := fun h => by
-    rcases Nat.eq_zero_or_pos aw with h0 | hp
-    · subst h0; simp at h
-    · exact hp
-  refine sliceDenotes_pure_bridge hle1 hle2 hsd hpool ?_ ?_
-  · intro j hj
-    exact ⟨Nat.le_add_right _ _, Nat.add_lt_add_left (Nat.mod_lt _ (haw (by omega))) _⟩
-  · intro j hj
-    rw [BitVec.getLsbD_replicate, show off1 + j % aw - off1 = j % aw by omega,
-      decide_eq_true hj, Bool.true_and]
-
-public theorem sliceDenotes_rotl_of_pool {g : Aig} {ρ : Nat → Bool}
-    {pool1 pool2 : List (BitVec 32)} {off1 off2 w n : Nat} {va : BitVec w}
-    (hle1 : off1 + w ≤ pool1.length) (hle2 : off2 + w ≤ pool2.length)
-    (hsd : SliceDenotes g ρ (litsSlice pool1 off1 w) va)
-    (hpool : ∀ j < w,
-      pool2.getD (off2 + j) 0#32 =
-        pool1.getD (off1 + (if j < n % w then w - n % w + j else j - n % w)) 0#32) :
-    SliceDenotes g ρ (litsSlice pool2 off2 w) (va.rotateLeft n) := by
-  refine sliceDenotes_pure_bridge hle1 hle2 hsd hpool ?_ ?_
-  · intro j hj
-    split <;> omega
-  · intro j hj
-    rw [BitVec.getLsbD_rotateLeft]
-    split <;> simp [hj, Nat.add_sub_cancel_left]
-
-public theorem sliceDenotes_rotr_of_pool {g : Aig} {ρ : Nat → Bool}
-    {pool1 pool2 : List (BitVec 32)} {off1 off2 w n : Nat} {va : BitVec w}
-    (hle1 : off1 + w ≤ pool1.length) (hle2 : off2 + w ≤ pool2.length)
-    (hsd : SliceDenotes g ρ (litsSlice pool1 off1 w) va)
-    (hpool : ∀ j < w,
-      pool2.getD (off2 + j) 0#32 =
-        pool1.getD (off1 + (if j < w - n % w then n % w + j else j - (w - n % w))) 0#32) :
-    SliceDenotes g ρ (litsSlice pool2 off2 w) (va.rotateRight n) := by
-  refine sliceDenotes_pure_bridge hle1 hle2 hsd hpool ?_ ?_
-  · intro j hj
-    have hr : n % w < w := Nat.mod_lt _ (by omega)
-    split <;> omega
-  · intro j hj
-    rw [BitVec.getLsbD_rotateRight]
-    split <;> simp [hj, Nat.add_sub_cancel_left]
-
-public theorem sliceDenotes_ashrc_of_pool {g : Aig} {ρ : Nat → Bool}
-    {pool1 pool2 : List (BitVec 32)} {off1 off2 w n : Nat} {va : BitVec w}
-    (hle1 : off1 + w ≤ pool1.length) (hle2 : off2 + w ≤ pool2.length)
-    (hsd : SliceDenotes g ρ (litsSlice pool1 off1 w) va)
-    (hpool : ∀ j < w,
-      pool2.getD (off2 + j) 0#32 =
-        pool1.getD (off1 + (if n + j < w then n + j else w - 1)) 0#32) :
-    SliceDenotes g ρ (litsSlice pool2 off2 w) (va.sshiftRight n) := by
-  refine sliceDenotes_pure_bridge hle1 hle2 hsd hpool ?_ ?_
-  · intro j hj
-    split <;> omega
-  · intro j hj
-    rw [BitVec.getLsbD_sshiftRight, decide_eq_false (by omega), Bool.not_false, Bool.true_and,
-      BitVec.msb_eq_getLsbD_last]
-    split <;> simp
-
-public theorem sliceDenotes_reverse_of_pool {g : Aig} {ρ : Nat → Bool}
-    {pool1 pool2 : List (BitVec 32)} {off1 off2 w : Nat} {va : BitVec w}
-    (hle1 : off1 + w ≤ pool1.length) (hle2 : off2 + w ≤ pool2.length)
-    (hsd : SliceDenotes g ρ (litsSlice pool1 off1 w) va)
-    (hpool : ∀ j < w,
-      pool2.getD (off2 + j) 0#32 = pool1.getD (off1 + (w - 1 - j)) 0#32) :
-    SliceDenotes g ρ (litsSlice pool2 off2 w) va.reverse := by
-  refine sliceDenotes_pure_bridge hle1 hle2 hsd hpool ?_ ?_
-  · intro j hj; omega
-  · intro j hj
-    rw [BitVec.getLsbD_reverse, BitVec.getMsbD, decide_eq_true hj, Bool.true_and]
-    simp
-
 /-! ## 4. `sliceOkBool`, `anyOrBool`, Shift, Mul, and Clz Mathematical Lemmas -/
 
 public theorem sliceOkBool_true_iff (hdr : BVHdrState) (off w : BitVec 32) :
@@ -306,15 +183,6 @@ public theorem sliceOkBool_true_iff (hdr : BVHdrState) (off w : BitVec 32) :
       w.toNat ≤ hdr.lits_len.toNat - off.toNat := by
   unfold sliceOkBool
   rw [decide_eq_true_eq]
-
-public theorem sliceOkBool_mono_lits_len {hdr hdr' : BVHdrState} {off w : BitVec 32}
-    (hptr : hdr'.lits_ptr = hdr.lits_ptr)
-    (hle1 : hdr.lits_len.toNat ≤ hdr'.lits_len.toNat)
-    (hle2 : hdr'.lits_len.toNat ≤ hdr'.lits_cap.toNat)
-    (hok : sliceOkBool hdr off w = true) :
-    sliceOkBool hdr' off w = true := by
-  rw [sliceOkBool_true_iff] at hok ⊢
-  refine ⟨hle2, fun hw => hptr ▸ hok.2.1 hw, by omega, by omega⟩
 
 public theorem anyOrBool_le (p : Nat → Bool) {lo hi : Nat} (hle : hi ≤ lo) :
     anyOrBool p lo hi = false := by
@@ -355,15 +223,6 @@ public theorem anyOrBool_mono (p : Nat → Bool) {lo hi hi' : Nat}
   rw [anyOrBool_eq_true_iff] at h ⊢
   obtain ⟨i, h1, h2, hp⟩ := h
   exact ⟨i, h1, by omega, hp⟩
-
-public theorem bvShiftSem_shl {w nw : Nat} (va : BitVec w) (vb : BitVec nw) :
-    bvShiftSem 19#32 va vb = va <<< vb := rfl
-
-public theorem bvShiftSem_ushr {w nw : Nat} (va : BitVec w) (vb : BitVec nw) :
-    bvShiftSem 20#32 va vb = va >>> vb := rfl
-
-public theorem bvShiftSem_ashr {w nw : Nat} (va : BitVec w) (vb : BitVec nw) :
-    bvShiftSem 21#32 va vb = va.sshiftRight' vb := rfl
 
 private theorem ushiftRight_add_nat {w : Nat} (x : BitVec w) (m n : Nat) :
     x >>> (m + n) = (x >>> m) >>> n := by
@@ -641,210 +500,7 @@ private theorem clzAux_eq_clzAuxRec {w : Nat} (va : BitVec w) :
   | 0 => by rw [BitVec.clzAuxRec_zero, clzAux, clzAux]; simp
   | k + 1 => by rw [BitVec.clzAuxRec_succ, clzAux, clzAux_eq_clzAuxRec va k]
 
-public theorem clzAux_final {w : Nat} (va : BitVec w) (hw : 0 < w) :
-    clzAux va w = va.clz := by
-  rw [BitVec.clz_eq_clzAuxRec]
-  have hw1 : w = (w - 1) + 1 := by omega
-  have hclz : clzAux va w = clzAux va ((w - 1) + 1) := congrArg (clzAux va) hw1
-  rw [hclz, clzAux_eq_clzAuxRec]
-
 /-! ## 5. Separation-Logic Focus & C0 Call Step Helpers -/
-
-public theorem ops_lits_only_focus {h : BitVec 64} {hdr : BVHdrState}
-    {aigWords : List (BitVec 64)} {htSlots litsPool : List (BitVec 32)} {R : Mem 64 → Prop}
-    {m : Mem 64}
-    (hm : (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigWords ⋆
-      array (t := i32) hdr.ht_ptr htSlots ⋆ array (t := i32) hdr.lits_ptr litsPool ⋆ R) m) :
-    (bvHdrMem h hdr ⋆ array (t := i32) hdr.lits_ptr litsPool ⋆
-      (array64 hdr.aig_ptr aigWords ⋆ array (t := i32) hdr.ht_ptr htSlots ⋆ R)) m :=
-  sep_ac hm
-
-public theorem ops_aig_frame_unfocus {h : BitVec 64} {hdr hdr' : BVHdrState}
-    {aigWords' : List (BitVec 64)} {htSlots' litsPool : List (BitVec 32)} {R : Mem 64 → Prop}
-    {m' : Mem 64} (hfr : hdr.OpsFrame hdr')
-    (hm' : (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords' ⋆
-      array (t := i32) hdr'.ht_ptr htSlots' ⋆
-      (array (t := i32) hdr.lits_ptr litsPool ⋆ R)) m') :
-    (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords' ⋆
-      array (t := i32) hdr'.ht_ptr htSlots' ⋆
-      array (t := i32) hdr'.lits_ptr litsPool ⋆ R) m' := by
-  rw [hfr.lits_ptr]
-  exact sep_ac hm'
-
-public theorem ops_hdr_unfocus_aig {h : BitVec 64} {hdr hdr' : BVHdrState}
-    {aigWords : List (BitVec 64)} {htSlots litsPool : List (BitVec 32)} {R : Mem 64 → Prop}
-    {m' : Mem 64} (hfr : hdr.OpsFrame hdr')
-    (hm' : (bvHdrMem h hdr' ⋆ (array64 hdr.aig_ptr aigWords ⋆
-      array (t := i32) hdr.ht_ptr htSlots ⋆ array (t := i32) hdr.lits_ptr litsPool ⋆ R)) m') :
-    (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords ⋆
-      array (t := i32) hdr'.ht_ptr htSlots ⋆
-      array (t := i32) hdr'.lits_ptr litsPool ⋆ R) m' := by
-  rw [hfr.aig_ptr, hfr.ht_ptr, hfr.lits_ptr]
-  exact sep_ac hm'
-
-public theorem ops_hdr_unfocus_lits {h : BitVec 64} {hdr hdr' : BVHdrState}
-    {litsPool : List (BitVec 32)} {R : Mem 64 → Prop} {m' : Mem 64} (hfr : hdr.OpsFrame hdr')
-    (hm' : (bvHdrMem h hdr' ⋆ (array (t := i32) hdr.lits_ptr litsPool ⋆ R)) m') :
-    (bvHdrMem h hdr' ⋆ array (t := i32) hdr'.lits_ptr litsPool ⋆ R) m' := by
-  rw [hfr.lits_ptr]
-  exact sep_ac hm'
-
-public theorem call_bv_slice_ok {Γ : Env} (hSlice : Γ.Has "bv_slice_ok" smBvSliceOkSpec)
-    {h : BitVec 64} {off w : BitVec 32} {hdr : BVHdrState} {R : Mem 64 → Prop}
-    {m : Mem 64} {Q : Post [.bool]} {X : XPost}
-    (hm : (bvHdrMem h hdr ⋆ R) m)
-    (hQ : Q (sliceOkBool hdr off w, ⟨⟩) m) :
-    Γ "bv_slice_ok" [i64, i32, i32] [.bool] (h, off, w, ⟨⟩) m Q X :=
-  hSlice (h, off, w, ⟨⟩) m Q X ⟨hdr, R, hm, hQ⟩
-
-public theorem call_bv_lits_mark {Γ : Env} (hMark : Γ.Has "bv_lits_mark" bvLitsMarkSpec)
-    {h : BitVec 64} {hdr : BVHdrState} {R : Mem 64 → Prop}
-    {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (hm : (bvHdrMem h hdr ⋆ R) m)
-    (hQ : Q (hdr.lits_len, ⟨⟩) m) :
-    Γ "bv_lits_mark" [i64] [i32] (h, ⟨⟩) m Q X :=
-  hMark (h, ⟨⟩) m Q X ⟨hdr, R, hm, hQ⟩
-
-public theorem call_bv_lits_release_le {Γ : Env} (hRel : Γ.Has "bv_lits_release" bvLitsReleaseSpec)
-    {h : BitVec 64} {mark : BitVec 32} {hdr : BVHdrState} {R : Mem 64 → Prop}
-    {m : Mem 64} {Q : Post []} {X : XPost}
-    (hle : mark.toNat ≤ hdr.lits_len.toNat) (hm : (bvHdrMem h hdr ⋆ R) m)
-    (hQ : ∀ m', (bvHdrMem h { hdr with lits_len := mark } ⋆ R) m' → Q ⟨⟩ m') :
-    Γ "bv_lits_release" [i64, i32] [] (h, mark, ⟨⟩) m Q X := by
-  refine hRel (h, mark, ⟨⟩) m Q X ⟨hdr, R, hm, ?_⟩
-  simp only [hle, ↓reduceIte]
-  exact hQ
-
-public theorem call_bv_lits_alloc {Γ : Env} (hAlloc : Γ.Has "bv_lits_alloc" bvLitsAllocSpec)
-    {h : BitVec 64} {count : BitVec 32} {hdr : BVHdrState} {R : Mem 64 → Prop}
-    {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (hm : (bvHdrMem h hdr ⋆ R) m)
-    (hok : hdr.oom = 0#32 → hdr.lits_len.toNat ≤ hdr.lits_cap.toNat →
-      count.toNat ≤ hdr.lits_cap.toNat - hdr.lits_len.toNat →
-      ∀ m', (bvHdrMem h { hdr with lits_len := hdr.lits_len + count } ⋆ R) m' →
-        Q (hdr.lits_len, ⟨⟩) m')
-    (hfail : ¬ (hdr.oom = 0#32 ∧ hdr.lits_len.toNat ≤ hdr.lits_cap.toNat ∧
-        count.toNat ≤ hdr.lits_cap.toNat - hdr.lits_len.toNat) →
-      ∀ m', (bvHdrMem h { hdr with oom := if hdr.oom ≠ 0#32 then hdr.oom else 1#32 } ⋆ R) m' →
-        Q (0xFFFFFFFF#32, ⟨⟩) m') :
-    Γ "bv_lits_alloc" [i64, i32] [i32] (h, count, ⟨⟩) m Q X := by
-  refine hAlloc (h, count, ⟨⟩) m Q X ⟨hdr, R, hm, ?_⟩
-  split
-  · next hcond => exact hok hcond.1 hcond.2.1 hcond.2.2
-  · next hcond => exact hfail hcond
-
-public theorem call_bv_mk_and {Γ : Env} (hAnd : Γ.Has "bv_mk_and" bvMkAndSpec)
-    {h : BitVec 64} {lhs rhs : BitVec 32} {hdr : BVHdrState} {g : Aig}
-    {aigWords : List (BitVec 64)} {htSlots litsPool : List (BitVec 32)} {R : Mem 64 → Prop}
-    {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (haig : AigInv hdr g aigWords htSlots)
-    (hbd : hdr.oom = 0#32 →
-      (lhs >>> 1).toNat < hdr.aig_len.toNat ∧ (rhs >>> 1).toNat < hdr.aig_len.toNat)
-    (hm : (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigWords ⋆
-      array (t := i32) hdr.ht_ptr htSlots ⋆ array (t := i32) hdr.lits_ptr litsPool ⋆ R) m)
-    (hQ : ∀ (ret : BitVec 32) (hdr' : BVHdrState) (g' : Aig)
-      (aigWords' : List (BitVec 64)) (htSlots' : List (BitVec 32)) (m' : Mem 64),
-      hdr.OpsFrame hdr' → hdr'.lits_len = hdr.lits_len → g ≤ g' →
-      AigInv hdr' g' aigWords' htSlots' →
-      (hdr.oom ≠ 0#32 → hdr'.oom ≠ 0#32) →
-      (hdr'.oom = 0#32 →
-        (ret >>> 1).toNat < hdr'.aig_len.toNat ∧
-        ∀ ρ : Nat → Bool,
-          g'.evalLit ρ (UInt32.ofBitVec ret) =
-            (g.evalLit ρ (UInt32.ofBitVec lhs) && g.evalLit ρ (UInt32.ofBitVec rhs))) →
-      (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords' ⋆
-        array (t := i32) hdr'.ht_ptr htSlots' ⋆
-        array (t := i32) hdr'.lits_ptr litsPool ⋆ R) m' →
-      Q (ret, ⟨⟩) m') :
-    Γ "bv_mk_and" [i64, i32, i32] [i32] (h, lhs, rhs, ⟨⟩) m Q X := by
-  refine hAnd (h, lhs, rhs, ⟨⟩) m Q X ⟨hdr, g, aigWords, htSlots,
-    array (t := i32) hdr.lits_ptr litsPool ⋆ R, haig, hbd, sep_ac hm,
-    fun ret hdr' g' aw' ht' m' hfr hext _ haig' hoom _ heval hm' => ?_⟩
-  exact hQ ret hdr' g' aw' ht' m' hfr.mono hfr.lits_len hext haig' hoom heval
-    (ops_aig_frame_unfocus hfr.mono hm')
-
-public theorem call_bv_aig_or {Γ : Env} (hOr : Γ.Has "bv_aig_or" bvAigOrSpec)
-    {h : BitVec 64} {lhs rhs : BitVec 32} {hdr : BVHdrState} {g : Aig}
-    {aigWords : List (BitVec 64)} {htSlots litsPool : List (BitVec 32)} {R : Mem 64 → Prop}
-    {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (haig : AigInv hdr g aigWords htSlots)
-    (hbd : hdr.oom = 0#32 →
-      (lhs >>> 1).toNat < hdr.aig_len.toNat ∧ (rhs >>> 1).toNat < hdr.aig_len.toNat)
-    (hm : (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigWords ⋆
-      array (t := i32) hdr.ht_ptr htSlots ⋆ array (t := i32) hdr.lits_ptr litsPool ⋆ R) m)
-    (hQ : ∀ (ret : BitVec 32) (hdr' : BVHdrState) (g' : Aig)
-      (aigWords' : List (BitVec 64)) (htSlots' : List (BitVec 32)) (m' : Mem 64),
-      hdr.OpsFrame hdr' → hdr'.lits_len = hdr.lits_len → g ≤ g' →
-      AigInv hdr' g' aigWords' htSlots' →
-      (hdr.oom ≠ 0#32 → hdr'.oom ≠ 0#32) →
-      (hdr'.oom = 0#32 →
-        (ret >>> 1).toNat < hdr'.aig_len.toNat ∧
-        ∀ ρ : Nat → Bool,
-          g'.evalLit ρ (UInt32.ofBitVec ret) =
-            (g.evalLit ρ (UInt32.ofBitVec lhs) || g.evalLit ρ (UInt32.ofBitVec rhs))) →
-      (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords' ⋆
-        array (t := i32) hdr'.ht_ptr htSlots' ⋆
-        array (t := i32) hdr'.lits_ptr litsPool ⋆ R) m' →
-      Q (ret, ⟨⟩) m') :
-    Γ "bv_aig_or" [i64, i32, i32] [i32] (h, lhs, rhs, ⟨⟩) m Q X := by
-  refine hOr (h, lhs, rhs, ⟨⟩) m Q X ⟨hdr, g, aigWords, htSlots,
-    array (t := i32) hdr.lits_ptr litsPool ⋆ R, haig, hbd, sep_ac hm,
-    fun ret hdr' g' aw' ht' m' hfr hext _ haig' hoom _ heval hm' => ?_⟩
-  exact hQ ret hdr' g' aw' ht' m' hfr.mono hfr.lits_len hext haig' hoom heval
-    (ops_aig_frame_unfocus hfr.mono hm')
-
-public theorem call_bv_aig_ite {Γ : Env} (hIte : Γ.Has "bv_aig_ite" bvAigIteSpec)
-    {h : BitVec 64} {c t f : BitVec 32} {hdr : BVHdrState} {g : Aig}
-    {aigWords : List (BitVec 64)} {htSlots litsPool : List (BitVec 32)} {R : Mem 64 → Prop}
-    {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (haig : AigInv hdr g aigWords htSlots)
-    (hbd : hdr.oom = 0#32 →
-      (c >>> 1).toNat < hdr.aig_len.toNat ∧
-      (t >>> 1).toNat < hdr.aig_len.toNat ∧
-      (f >>> 1).toNat < hdr.aig_len.toNat)
-    (hm : (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigWords ⋆
-      array (t := i32) hdr.ht_ptr htSlots ⋆ array (t := i32) hdr.lits_ptr litsPool ⋆ R) m)
-    (hQ : ∀ (ret : BitVec 32) (hdr' : BVHdrState) (g' : Aig)
-      (aigWords' : List (BitVec 64)) (htSlots' : List (BitVec 32)) (m' : Mem 64),
-      hdr.OpsFrame hdr' → hdr'.lits_len = hdr.lits_len → g ≤ g' →
-      AigInv hdr' g' aigWords' htSlots' →
-      (hdr.oom ≠ 0#32 → hdr'.oom ≠ 0#32) →
-      (hdr'.oom = 0#32 →
-        (ret >>> 1).toNat < hdr'.aig_len.toNat ∧
-        ∀ ρ : Nat → Bool,
-          g'.evalLit ρ (UInt32.ofBitVec ret) =
-            cond (g.evalLit ρ (UInt32.ofBitVec c))
-              (g.evalLit ρ (UInt32.ofBitVec t))
-              (g.evalLit ρ (UInt32.ofBitVec f))) →
-      (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords' ⋆
-        array (t := i32) hdr'.ht_ptr htSlots' ⋆
-        array (t := i32) hdr'.lits_ptr litsPool ⋆ R) m' →
-      Q (ret, ⟨⟩) m') :
-    Γ "bv_aig_ite" [i64, i32, i32, i32] [i32] (h, c, t, f, ⟨⟩) m Q X := by
-  refine hIte (h, c, t, f, ⟨⟩) m Q X ⟨hdr, g, aigWords, htSlots,
-    array (t := i32) hdr.lits_ptr litsPool ⋆ R, haig, hbd, sep_ac hm,
-    fun ret hdr' g' aw' ht' m' hfr hext _ haig' hoom _ heval hm' => ?_⟩
-  exact hQ ret hdr' g' aw' ht' m' hfr.mono hfr.lits_len hext haig' hoom heval
-    (ops_aig_frame_unfocus hfr.mono hm')
-
-public theorem call_bv_copy_lits {Γ : Env} (hCopy : Γ.Has "bv_copy_lits" bvCopyLitsSpec)
-    {h : BitVec 64} {dstOff srcOff w : BitVec 32} {hdr : BVHdrState}
-    {litsPool : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post []} {X : XPost}
-    (hlt : litsPool.length < 2 ^ 32)
-    (hdst : dstOff.toNat + w.toNat ≤ litsPool.length)
-    (hsrc : srcOff.toNat + w.toNat ≤ litsPool.length)
-    (hdisj : dstOff.toNat + w.toNat ≤ srcOff.toNat ∨ srcOff.toNat + w.toNat ≤ dstOff.toNat)
-    (hm : (bvHdrMem h hdr ⋆ array (t := i32) hdr.lits_ptr litsPool ⋆ R) m)
-    (hQ : ∀ (litsPool' : List (BitVec 32)) (m' : Mem 64),
-      litsPool'.length = litsPool.length →
-      (∀ p, p < dstOff.toNat ∨ dstOff.toNat + w.toNat ≤ p →
-        litsPool'.getD p 0#32 = litsPool.getD p 0#32) →
-      (∀ j < w.toNat,
-        litsPool'.getD (dstOff.toNat + j) 0#32 = litsPool.getD (srcOff.toNat + j) 0#32) →
-      (bvHdrMem h hdr ⋆ array (t := i32) hdr.lits_ptr litsPool' ⋆ R) m' →
-      Q ⟨⟩ m') :
-    Γ "bv_copy_lits" [i64, i32, i32, i32] [] (h, dstOff, srcOff, w, ⟨⟩) m Q X :=
-  hCopy (h, dstOff, srcOff, w, ⟨⟩) m Q X ⟨hdr, litsPool, R, hlt, hdst, hsrc, hdisj, hm, hQ⟩
 
 public theorem ops_lits_pure_guard_oom (hdr : BVHdrState) :
     { hdr with oom := 1#32 }.aig_len = hdr.aig_len ∧

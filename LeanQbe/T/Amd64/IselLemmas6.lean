@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Amd64.IselLemmas4
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # x64 Scalar `GprTarget` Proofs — Part 6 (`opBinLeaMul?` & `x64Gpr.testJcc`)
@@ -1433,7 +1434,7 @@ theorem wp_x64MovImmScr [Host] {E : Int64 → MachineData → Prop}
         (fun r _ hne => Reg64s.get64_set64_of_ne _ _ r _ hne.symm),
       X64RegFrame.of_set64 _ _ _ _, rfl, rfl, rfl⟩
 
-private theorem wp_movR11Scr [Host] {E : Int64 → MachineData → Prop}
+theorem wp_movR11Scr [Host] {E : Int64 → MachineData → Prop}
     {scr0 : List (Reg64 × BitVec 64)} {c : BitVec 64} {s : MachineData}
     (hscr : ScrOk x64Mach x64Scratch scr0 s) :
     let mv := if scr0.any (fun p => p.1 == .r11 && p.2 == c) then [] else [moviI .r11 c]
@@ -1460,7 +1461,7 @@ private theorem wp_movR11Scr [Host] {E : Int64 → MachineData → Prop}
         (fun r _ hne => Reg64s.get64_set64_of_ne s.regs .r11 r c hne.symm),
       X64RegFrame.of_set64 _ .r11 _ _, rfl, rfl, rfl⟩
 
-private theorem wp_addrToExpr_scr [Host] {E : Int64 → MachineData → Prop} (s : MachineData)
+theorem wp_addrToExpr_scr [Host] {E : Int64 → MachineData → Prop} (s : MachineData)
     (a : AddrArg Reg64) (ha : ∀ r ∈ a.regs, r ∉ x64Scratch) :
     _root_.Program.wp (addrToExpr a).1 (fun s' =>
       ((addrToExprIns a).1.isEmpty = true → s'.regs.get64 .r10 = s.regs.get64 .r10) ∧
@@ -1841,7 +1842,8 @@ theorem x64Gpr_storeScr_spec {h : x64Mach.Host} {k : Nat}
       refine _root_.Program.wp_singleton fun _ _ => ?_
       have htrunc : (Int64.ofNat b0.toNat).toBitVec.truncate 8 = BitVec.ofNat 8 b0.toNat := by
         cases b0 <;> rfl
-      simp only [t_step_simp, ConstExpr.interp, MachineData.store, Effects.All_require_write_access,
+      simp only [t_step_simp, ConstExpr.interp!, MachineData.store,
+        Effects.All_require_write_access,
         Width.bytes, haddr1 s1.regs (fun _ _ => rfl), hm1, hload1, htrunc]
       refine Or.inl ⟨trivial, ⟨trivial, ?_⟩,
         x64_frame_of_eq (fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1) hz1 hf1⟩

@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -33,48 +34,34 @@ class CacheEntry:
     kind: str  # "artifact" | "output" | "other"
 
 
-def _toolchain_candidates(tc: str) -> list[str]:
-    tc_dir = tc.replace("/", "--").replace(":", "---")
-    cands = [tc_dir]
-    if ":nightly-" in tc:
-        lhs, rhs = tc.split(":", 1)
-        if not lhs.endswith("-nightly"):
-            alt = f"{lhs}-nightly:{rhs}".replace("/", "--").replace(":", "---")
-            cands.append(alt)
-    return cands
-
-
 def resolve_lake_cache_dir(
     root: Path | None = None,
     *,
     env: dict[str, str] | None = None,
     home: Path | None = None,
 ) -> Path:
-    """Resolve the canonical unified `LAKE_CACHE_DIR` matching `common.sh`."""
-    cur_env = os.environ if env is None else env
-    explicit = cur_env.get("LAKE_CACHE_DIR", "").strip()
-    if explicit:
-        return Path(explicit)
-
+    """Resolve the canonical unified `LAKE_CACHE_DIR` via `scripts/common.sh`."""
+    scripts_dir = Path(__file__).resolve().parent
+    repo_root = scripts_dir.parent if root is None else root
     eff_home = Path.home() if home is None else home
-    elan_home = Path(cur_env.get("ELAN_HOME") or (eff_home / ".elan"))
-    repo_root = Path(__file__).resolve().parent.parent if root is None else root
-    tc_file = repo_root / "lean-toolchain"
-    if tc_file.is_file():
-        lines = [ln.strip() for ln in tc_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        if lines:
-            cands = _toolchain_candidates(lines[0])
-            for cand in cands:
-                cache_path = elan_home / "toolchains" / cand / "lake" / "cache"
-                if cache_path.is_dir():
-                    return cache_path
-            for cand in cands:
-                tc_path = elan_home / "toolchains" / cand
-                if tc_path.is_dir():
-                    return tc_path / "lake" / "cache"
-
-    xdg = Path(cur_env.get("XDG_CACHE_HOME") or (eff_home / ".cache"))
-    return xdg / "lake"
+    sub_env: dict[str, str] = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(eff_home),
+    }
+    if env is None:
+        sub_env.update(os.environ)
+        if home is not None:
+            sub_env["HOME"] = str(eff_home)
+    else:
+        sub_env["LEANQBE_NO_LEAN_PROBE"] = "1"
+        sub_env.update(env)
+    out = subprocess.check_output(
+        ["bash", "-c", 'source "$1"; leanqbe_resolve_lake_cache_dir "$2"', "_",
+         str(scripts_dir / "common.sh"), str(repo_root)],
+        env=sub_env,
+        text=True,
+    ).strip()
+    return Path(out)
 
 
 def _is_tmp_file(name: str) -> bool:

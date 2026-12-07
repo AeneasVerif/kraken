@@ -8,9 +8,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore.bv_blast_xor
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore.bv_blast_bin_bitwise
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_blast_xor` (`Proofs.OpsCore.bv_blast_xor`)
@@ -21,10 +19,10 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
-open scoped LeanQbe.T.FC
 
 /-- WP soundness proof for `bv_blast_xor` against `bvBlastXorSpec`. -/
 public theorem bv_blast_xor_wp (Γ : Env)
@@ -35,7 +33,10 @@ public theorem bv_blast_xor_wp (Γ : Env)
   sym =>
     fsteps
     ftactic =>
-      c0_hcall hBin
-      exact hbin
+      refine wp_call_of_spec _ _ ?_
+      dsimp only at hbin; simp only [wp_ret, vals, Arg.val]
+      have hQeq : (fun (r : Tup Val [i32]) m' => Q (r.fst, ()) m') = Q := by
+        funext ⟨_, ⟨⟩⟩ _; rfl
+      rw [hQeq]; exact hBin _ _ _ _ hbin
 
 end LeanQbe.T.Examples.Bitblast.Proofs.OpsCore

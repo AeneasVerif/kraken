@@ -6,29 +6,29 @@ module
 
 public import LeanQbe.T.Arm64.Native.Realize
 public import LeanQbe.T.Arm64.AsmV2.ImageCheck
-public import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
+import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Arm64.CecCert
 public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Native.ExecConfig
-public import LeanQbe.T.Arm64.Examples.NativeCec.Chunks
-public import LeanQbe.T.Arm64.Examples.NativeCec.Meta
+import LeanQbe.T.Arm64.Examples.NativeCec.Chunks
+import LeanQbe.T.Arm64.Examples.NativeCec.Meta
 public import LeanQbe.T.Arm64.Examples.NativeCec.Lit
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check0
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check1
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check2
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check3
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check4
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check5
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check6
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check7
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check8
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check9
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check10
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check11
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check12
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check13
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check14
-public import LeanQbe.T.Arm64.Examples.NativeCec.Check15
+import LeanQbe.T.Arm64.Examples.NativeCec.Check0
+import LeanQbe.T.Arm64.Examples.NativeCec.Check1
+import LeanQbe.T.Arm64.Examples.NativeCec.Check2
+import LeanQbe.T.Arm64.Examples.NativeCec.Check3
+import LeanQbe.T.Arm64.Examples.NativeCec.Check4
+import LeanQbe.T.Arm64.Examples.NativeCec.Check5
+import LeanQbe.T.Arm64.Examples.NativeCec.Check6
+import LeanQbe.T.Arm64.Examples.NativeCec.Check7
+import LeanQbe.T.Arm64.Examples.NativeCec.Check8
+import LeanQbe.T.Arm64.Examples.NativeCec.Check9
+import LeanQbe.T.Arm64.Examples.NativeCec.Check10
+import LeanQbe.T.Arm64.Examples.NativeCec.Check11
+import LeanQbe.T.Arm64.Examples.NativeCec.Check12
+import LeanQbe.T.Arm64.Examples.NativeCec.Check13
+import LeanQbe.T.Arm64.Examples.NativeCec.Check14
+import LeanQbe.T.Arm64.Examples.NativeCec.Check15
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import Lean
@@ -424,22 +424,17 @@ private theorem nvAccept_hev (off : Nat)
       h 0 cecImg_hc cecImg_hload.labels_unique acceptState0 0x1234 Plo
       rfl rfl rfl rfl rfl rfl ⟨rfl, by decide⟩ hmem)
 
-private theorem nvAccept_pinned :
-    cecImg.image.Returns (pinnedSem (imageHostOf cecImg.core)) "cec_check_bytes"
-      (cecAbi cecWorkCapSmoke) #[nvProbBs, []] { rc := cecAccept64 } := by
-  obtain ⟨off, hent, hoff⟩ := cecImg_ok.entry_ok "cec_check_bytes" List.mem_cons_self
-  obtain ⟨R, hconf⟩ := nvAccept_conforming
-  exact arm64V2_returns_of_eventually (hostOf := imageHostOf cecImg.core) 0x400000
-    cecImg_hfit0 off hent hoff acceptInBufs acceptScrBufs acceptState0 0x1234 R
-    cecImg_hload hconf (nvAccept_hev off hent)
-
 /-- Closed host-free AArch64 operational `ByteSteps` `Returns` witness for accepting `CEC2` miter
 (`nvProbBs`, `X0 = 20#64`). -/
 public theorem cecArm64_returns_accept :
     cecImg.image.Returns byteSem "cec_check_bytes" (cecAbi cecWorkCapSmoke)
-      #[nvProbBs, []] { rc := cecAccept64 } :=
-  returns_byteSem_of_pinned (cecArm64_pinned_spec cecWorkCapSmoke)
-    cecImg_ok.size_lt cecDom_nvAccept cec_noLitAddr nvAccept_pinned
+      #[nvProbBs, []] { rc := cecAccept64 } := by
+  obtain ⟨off, hent, hoff⟩ := cecImg_ok.entry_ok "cec_check_bytes" List.mem_cons_self
+  obtain ⟨R, hconf⟩ := nvAccept_conforming
+  exact returns_byteSem_of_eventually (cecArm64_pinned_spec cecWorkCapSmoke)
+    cecImg_ok.size_lt cecDom_nvAccept cec_noLitAddr
+    0x400000 (by decide) cecImg_hfit0 off hent hoff acceptInBufs acceptScrBufs
+    acceptState0 0x1234 R cecImg_hload hconf (nvAccept_hev off hent)
 
 private def cexInBufs : List (BitVec 64 × List UInt8) :=
   [(nvProbPtr, nvBadProbBs), (nvHintsPtr, nvCexHintsBs)]
@@ -558,22 +553,17 @@ private theorem nvCex_hev (off : Nat)
       h 0 cecImg_hc cecImg_hload.labels_unique cexState0 0x1234 Plo
       rfl rfl rfl rfl rfl rfl ⟨rfl, by decide⟩ hmem)
 
-private theorem nvCex_pinned :
-    cecImg.image.Returns (pinnedSem (imageHostOf cecImg.core)) "cec_check_bytes"
-      (cecAbi cecWorkCapSmoke) #[nvBadProbBs, nvCexHintsBs] { rc := cecSat64 } := by
-  obtain ⟨off, hent, hoff⟩ := cecImg_ok.entry_ok "cec_check_bytes" List.mem_cons_self
-  obtain ⟨R, hconf⟩ := nvCex_conforming
-  exact arm64V2_returns_of_eventually (hostOf := imageHostOf cecImg.core) 0x400000
-    cecImg_hfit0 off hent hoff cexInBufs cexScrBufs cexState0 0x1234 R
-    cecImg_hload hconf (nvCex_hev off hent)
-
 /-- Closed host-free AArch64 operational `ByteSteps` `Returns` witness for counterexample `CEC2`
 miter (`nvBadProbBs` + `nvCexHintsBs`, `X0 = 10#64`). -/
 public theorem cecArm64_returns_cex :
     cecImg.image.Returns byteSem "cec_check_bytes" (cecAbi cecWorkCapSmoke)
-      #[nvBadProbBs, nvCexHintsBs] { rc := cecSat64 } :=
-  returns_byteSem_of_pinned (cecArm64_pinned_spec cecWorkCapSmoke)
-    cecImg_ok.size_lt cecDom_nvCex cec_noLitAddr nvCex_pinned
+      #[nvBadProbBs, nvCexHintsBs] { rc := cecSat64 } := by
+  obtain ⟨off, hent, hoff⟩ := cecImg_ok.entry_ok "cec_check_bytes" List.mem_cons_self
+  obtain ⟨R, hconf⟩ := nvCex_conforming
+  exact returns_byteSem_of_eventually (cecArm64_pinned_spec cecWorkCapSmoke)
+    cecImg_ok.size_lt cecDom_nvCex cec_noLitAddr
+    0x400000 (by decide) cecImg_hfit0 off hent hoff cexInBufs cexScrBufs
+    cexState0 0x1234 R cecImg_hload hconf (nvCex_hev off hent)
 
 /-- Closed arch-free `NativeProc.Returns` witness for accept (`20#64`) lifted from AArch64. -/
 public theorem cecProc_arm64_returns_accept :

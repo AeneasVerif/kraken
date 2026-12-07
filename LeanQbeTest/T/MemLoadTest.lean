@@ -5,6 +5,8 @@ import LeanQbe.T.MemLoadLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # Tests of `LeanQbe.T.MemLoad`, `Func.deadLoadElim`, and `Func.assumeElim`
@@ -453,25 +455,25 @@ theorem assumeCallHlt_unchanged : Func.assumeElim assumeCallHltProg = fun _ _ p 
 
 /-! ## 7. Axiom audit -/
 
-#print axioms LeanQbe.T.memLoad_wp
-#print axioms LeanQbe.T.memLoad_wf
-#print axioms LeanQbe.T.Func.memLoad_wf
-#print axioms LeanQbe.T.Func.memLoad_spec
-#print axioms LeanQbe.T.Func.deadLoadElim_wf
-#print axioms LeanQbe.T.Func.deadLoadElim_spec
-#print axioms LeanQbe.T.assumeElim_wp
-#print axioms LeanQbe.T.assumeElim_wf
-#print axioms LeanQbe.T.Func.assumeElim_wf
-#print axioms LeanQbe.T.Func.assumeElim_spec
-#print axioms LeanQbe.T.MemLoadTest.struct_out
-#print axioms LeanQbe.T.MemLoadTest.struct_opt_wf
-#print axioms LeanQbe.T.MemLoadTest.struct_flat
-#print axioms LeanQbe.T.MemLoadTest.struct_spec
-#print axioms LeanQbe.T.MemLoadTest.alias_out
-#print axioms LeanQbe.T.MemLoadTest.mb5Group_out
-#print axioms LeanQbe.T.MemLoadTest.groupEntryKill_spec
-#print axioms LeanQbe.T.MemLoadTest.deadLoad_spec
-#print axioms LeanQbe.T.MemLoadTest.assume_out
-#print axioms LeanQbe.T.MemLoadTest.assume_spec
+#assert_std3 LeanQbe.T.memLoad_wp
+#assert_std3 LeanQbe.T.memLoad_wf
+#assert_std3 LeanQbe.T.Func.memLoad_wf
+#assert_std3 LeanQbe.T.Func.memLoad_spec
+#assert_std3 LeanQbe.T.Func.deadLoadElim_wf
+#assert_std3 LeanQbe.T.Func.deadLoadElim_spec
+#assert_std3 LeanQbe.T.assumeElim_wp
+#assert_std3 LeanQbe.T.assumeElim_wf
+#assert_std3 LeanQbe.T.Func.assumeElim_wf
+#assert_std3 LeanQbe.T.Func.assumeElim_spec
+#assert_std3 LeanQbe.T.MemLoadTest.struct_out
+#assert_std3 LeanQbe.T.MemLoadTest.struct_opt_wf
+#assert_std3 LeanQbe.T.MemLoadTest.struct_flat
+#assert_std3 LeanQbe.T.MemLoadTest.struct_spec
+#assert_std3 LeanQbe.T.MemLoadTest.alias_out
+#assert_std3 LeanQbe.T.MemLoadTest.mb5Group_out
+#assert_std3 LeanQbe.T.MemLoadTest.groupEntryKill_spec
+#assert_std3 LeanQbe.T.MemLoadTest.deadLoad_spec
+#assert_std3 LeanQbe.T.MemLoadTest.assume_out
+#assert_std3 LeanQbe.T.MemLoadTest.assume_spec
 
 end LeanQbe.T.MemLoadTest

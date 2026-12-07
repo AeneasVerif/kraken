@@ -4,6 +4,7 @@ import LeanQbe.T.Frontend.C0.Elab
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.PrintCpp
 
@@ -349,9 +350,9 @@ theorem sum_multi_init_correct :
   · wp_unfold
     exact hJ n.toNat (0#32, 0#32, m, ()) mem ⟨Nat.zero_le _, by simp, by simp, rfl, rfl⟩
 
-#print axioms ModPruned.run_proto_wf
-#print axioms sum_multi_init_wf
-#print axioms sum_multi_init_correct
+#assert_std3 ModPruned.run_proto_wf
+#assert_std3 sum_multi_init_wf
+#assert_std3 sum_multi_init_correct
 
 end WpVerify
 

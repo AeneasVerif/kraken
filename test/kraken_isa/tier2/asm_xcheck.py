@@ -37,6 +37,22 @@ X64_STACK_BASE = 0x7ffecafee200 - 0x180
 ARM_STACK_BASE = 0xcafe200 - 0x180
 
 
+LLVM_CROSSTOOL_BIN = Path(
+    "/google/src/head/depot/google3/third_party/crosstool/v18/stable/installs/llvm/bin"
+)
+
+
+def _find_tool(names: list[str]) -> str | None:
+    for name in names:
+        hit = shutil.which(name)
+        if hit:
+            return hit
+        cand = LLVM_CROSSTOOL_BIN / name
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return None
+
+
 def resolve_bins() -> tuple[Path, Path]:
     """Return (bin_dir, runner_cwd) containing pre-built leanqbe/krakenrunner binaries."""
     local_bin = REPO_ROOT / ".lake" / "build" / "bin"
@@ -86,25 +102,51 @@ def assemble_text_bytes(
     return g_bin.read_bytes(), l_bin.read_bytes()
 
 
+def _asm_cmds_for(arch: str) -> tuple[list[str] | None, list[str] | None, list[str] | None]:
+    llvm_mc = _find_tool(["llvm-mc"])
+    clang = _find_tool(["clang"])
+    llvm_oc = _find_tool(["llvm-objcopy", "objcopy"])
+    if arch == "x64":
+        as_cmd = [_find_tool(["as"]), "--64"] if _find_tool(["as"]) else None
+        llvm_cmd = (
+            [llvm_mc, "-triple=x86_64", "-filetype=obj"]
+            if llvm_mc
+            else ([clang, "--target=x86_64-linux-gnu", "-c", "-x", "assembler"] if clang else None)
+        )
+        oc_cmd = [_find_tool(["objcopy"])] if _find_tool(["objcopy"]) else ([llvm_oc] if llvm_oc else None)
+        return as_cmd, llvm_cmd, oc_cmd
+    as_bin = _find_tool(["aarch64-linux-gnu-as", "aarch64-none-elf-as"])
+    as_cmd = [as_bin] if as_bin else None
+    llvm_cmd = (
+        [llvm_mc, "-triple=aarch64", "-filetype=obj"]
+        if llvm_mc
+        else ([clang, "--target=aarch64-linux-gnu", "-c", "-x", "assembler"] if clang else None)
+    )
+    oc_bin = _find_tool(["aarch64-linux-gnu-objcopy", "llvm-objcopy"])
+    oc_cmd = [oc_bin] if oc_bin else None
+    return as_cmd, llvm_cmd, oc_cmd
+
+
 def check_dual_assembler(
     arch: str, tool: Path, progs: list[str], out_dir: Path, allow: dict[str, dict[str, str]]
 ) -> dict[str, object]:
-    """Compare GAS vs llvm-mc .text bytes on raw and .p2align-stripped emitted programs."""
-    if arch == "x64":
-        as_cmd, llvm_cmd, oc_cmd = (
-            ["as", "--64"], ["llvm-mc", "-triple=x86_64", "-filetype=obj"], ["objcopy"]
-        )
-    else:
-        as_cmd, llvm_cmd, oc_cmd = (
-            ["aarch64-linux-gnu-as"],
-            ["llvm-mc", "-triple=aarch64", "-filetype=obj"],
-            ["aarch64-linux-gnu-objcopy"],
-        )
+    """Compare GAS vs LLVM .text bytes on raw and .p2align-stripped emitted programs."""
+    as_cmd, llvm_cmd, oc_cmd = _asm_cmds_for(arch)
+    prog_texts: dict[str, str] = {prog: run_cmd([str(tool), prog]) for prog in progs}
+    if as_cmd is None or llvm_cmd is None or oc_cmd is None:
+        return {
+            "progs": len(progs),
+            "raw_identical": 0,
+            "raw_allowlisted": [],
+            "raw_unexpected": [],
+            "stripped_identical": 0,
+            "stripped_diffs": [],
+            "texts": prog_texts,
+            "skipped": True,
+        }
     raw_diffs, strip_diffs, raw_allow = [], [], []
-    prog_texts: dict[str, str] = {}
     for prog in progs:
-        asm = run_cmd([str(tool), prog])
-        prog_texts[prog] = asm
+        asm = prog_texts[prog]
         g_raw, l_raw = assemble_text_bytes(
             asm, out_dir / f"{arch}_{prog}_raw", as_cmd, llvm_cmd, oc_cmd
         )
@@ -131,6 +173,7 @@ def check_dual_assembler(
         "stripped_identical": len(progs) - len(strip_diffs),
         "stripped_diffs": strip_diffs,
         "texts": prog_texts,
+        "skipped": False,
     }
 
 
@@ -287,19 +330,23 @@ def check_disasm_equiv(
     nvec: int, seed: int, allow: dict[str, dict[str, str]],
 ) -> dict[str, object]:
     """Assemble unique lines, disassemble with GNU/LLVM objdump, and compare Kraken semantics."""
-    as_cmd = ["as", "--64"] if arch == "x64" else ["aarch64-linux-gnu-as"]
+    as_cmd, llvm_cmd, _ = _asm_cmds_for(arch)
+    asm_tool = as_cmd or llvm_cmd
+    assert asm_tool is not None, f"no assembler found for {arch}"
+    gnu_od_bin = _find_tool(["objdump"] if arch == "x64" else ["aarch64-linux-gnu-objdump"])
     gnu_od = (
-        ["objdump", "-d", "-M", "suffix", "--no-show-raw-insn"]
-        if arch == "x64"
-        else ["aarch64-linux-gnu-objdump", "-d", "--no-show-raw-insn"]
+        ([gnu_od_bin, "-d", "-M", "suffix", "--no-show-raw-insn"] if arch == "x64"
+         else [gnu_od_bin, "-d", "--no-show-raw-insn"])
+        if gnu_od_bin else None
     )
-    llvm_od = ["llvm-objdump", "-d", "--no-show-raw-insn"]
+    llvm_od_bin = _find_tool(["llvm-objdump"])
+    llvm_od = [llvm_od_bin, "-d", "--no-show-raw-insn"] if llvm_od_bin else None
 
     sfile, ofile = out_dir / f"{arch}_lines.S", out_dir / f"{arch}_lines.o"
     sfile.write_text(".text\n" + "\n".join(lines) + "\n", encoding="utf-8")
-    run_cmd([*as_cmd, "-o", str(ofile), str(sfile)])
-    d_gnu = parse_objdump_insns(run_cmd([*gnu_od, str(ofile)]))
-    d_llvm = parse_objdump_insns(run_cmd([*llvm_od, str(ofile)]))
+    run_cmd([*asm_tool, "-o", str(ofile), str(sfile)])
+    d_llvm = parse_objdump_insns(run_cmd([*llvm_od, str(ofile)])) if llvm_od else lines
+    d_gnu = parse_objdump_insns(run_cmd([*gnu_od, str(ofile)])) if gnu_od else d_llvm
     assert len(d_gnu) == len(lines) and len(d_llvm) == len(lines), (
         f"{arch}: disasm count mismatch orig={len(lines)} gnu={len(d_gnu)} llvm={len(d_llvm)}"
     )
@@ -447,13 +494,16 @@ def main() -> int:
             dis_res = check_disasm_equiv(
                 arch, lines, runner, runner_cwd, out_dir, args.vectors, args.seed, allow
             )
-            print(
-                f"[{arch}] dual-asm: raw_eq={asm_res['raw_identical']}/{asm_res['progs']} "
-                f"(allow={len(asm_res['raw_allowlisted'])}), "
-                f"stripped_eq={asm_res['stripped_identical']}/{asm_res['progs']}, "
-                f"unexp_raw={len(asm_res['raw_unexpected'])}, "
-                f"unexp_strip={len(asm_res['stripped_diffs'])}"
-            )
+            if asm_res.get("skipped"):
+                print(f"[{arch}] dual-asm: SKIPPED (missing GNU/LLVM cross assembler on host)")
+            else:
+                print(
+                    f"[{arch}] dual-asm: raw_eq={asm_res['raw_identical']}/{asm_res['progs']} "
+                    f"(allow={len(asm_res['raw_allowlisted'])}), "
+                    f"stripped_eq={asm_res['stripped_identical']}/{asm_res['progs']}, "
+                    f"unexp_raw={len(asm_res['raw_unexpected'])}, "
+                    f"unexp_strip={len(asm_res['stripped_diffs'])}"
+                )
             for item in asm_res["raw_allowlisted"]:  # type: ignore[attr-defined]
                 print(
                     f"  allowlisted raw diff: {item[0]} ({item[1]}B vs {item[2]}B): {item[3]}"

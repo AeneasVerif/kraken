@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Seq.Model
+import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
 # Pure-Lean Binary AIGER 1.0/1.9 & `RMAP1` Specification (`Cec.Seq.Aiger`)
@@ -417,72 +418,38 @@ def parseRMap (bs : List UInt8) (I0 L0 L1 : Nat) : Option RMap :=
 
 /-! ## 4. `UInt32` Bit Lemmas & Parser Well-Formedness -/
 
-theorem u32_lsr1_toNat (x : UInt32) : (x >>> 1).toNat = x.toNat / 2 := by
-  have h1 : (x.toBitVec >>> 1).toNat = x.toNat / 2 := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-    rfl
-  exact h1
+theorem u32_lsr1_toNat (x : UInt32) : (x >>> 1).toNat = x.toNat / 2 :=
+  AigGrind.u32_lsr1_toNat x
 
 theorem u32_ofNat_two_mul_lsr1 {n : Nat} (hn : 2 * n < 2 ^ 32) :
-    ((UInt32.ofNat (2 * n)) >>> 1).toNat = n := by
-  rw [u32_lsr1_toNat, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hn]
-  omega
+    ((UInt32.ofNat (2 * n)) >>> 1).toNat = n :=
+  AigGrind.u32_ofNat_two_mul_lsr1 n hn
 
 theorem u32_ofNat_two_mul_and1 {n : Nat} (hn : 2 * n < 2 ^ 32) :
-    (UInt32.ofNat (2 * n) &&& 1) = 0 := by
-  apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-  change (UInt32.ofNat (2 * n)).toNat &&& (1 : UInt32).toNat = 0
-  rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hn, show (1 : UInt32).toNat = 1 from rfl,
-    Nat.and_one_is_mod]
-  omega
+    (UInt32.ofNat (2 * n) &&& 1) = 0 :=
+  AigGrind.u32_ofNat_two_mul_and1 n hn
 
-theorem u32_xor1_lsr1 (l : UInt32) : ((l ^^^ 1) >>> 1) = (l >>> 1) := by
-  apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i _
-  change ((l.toBitVec ^^^ 1#32) >>> 1).getLsbD i = (l.toBitVec >>> 1).getLsbD i
-  simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_xor]
-  have h0 : (1#32 : BitVec 32).getLsbD (i + 1) = false := by
-    rw [BitVec.getLsbD_one]; simp
-  rw [Nat.add_comm 1 i, h0, Bool.xor_false]
+theorem u32_xor1_lsr1 (l : UInt32) : ((l ^^^ 1) >>> 1) = (l >>> 1) :=
+  AigGrind.u32_xor1_lsr1 l
 
 theorem u32_xor_and1_lsr1 (a b : UInt32) :
-    ((a ^^^ (b &&& 1)) >>> 1) = (a >>> 1) := by
-  apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i _
-  change ((a.toBitVec ^^^ (b.toBitVec &&& 1#32)) >>> 1).getLsbD i = (a.toBitVec >>> 1).getLsbD i
-  simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_xor, BitVec.getLsbD_and]
-  have h0 : (1#32 : BitVec 32).getLsbD (i + 1) = false := by
-    rw [BitVec.getLsbD_one]; simp
-  rw [Nat.add_comm 1 i, h0, Bool.and_false, Bool.xor_false]
+    ((a ^^^ (b &&& 1)) >>> 1) = (a >>> 1) :=
+  AigGrind.u32_xor_and1_lsr1 a b
 
-theorem u32_and1_ne0 (x : UInt32) : ((x &&& 1) != 0) = x.toBitVec.getLsbD 0 := by
-  have h : (x &&& 1).toNat = x.toNat % 2 := by
-    rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod]
-  change ((x &&& 1) != 0) = x.toBitVec.toNat.testBit 0
-  rw [Nat.testBit_zero]
-  rcases Nat.mod_two_eq_zero_or_one x.toNat with hm | hm
-  · have h0 : x &&& 1 = 0 :=
-      UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by change (x &&& 1).toNat = 0; omega))
-    simp [h0, hm]
-  · have h1 : x &&& 1 = 1 :=
-      UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by change (x &&& 1).toNat = 1; omega))
-    simp [h1, hm]
+theorem u32_and1_ne0 (x : UInt32) : ((x &&& 1) != 0) = x.toBitVec.getLsbD 0 :=
+  AigGrind.u32_and1_ne0 x
 
 theorem u32_xor_and1_and1 (a b : UInt32) :
-    (((a ^^^ (b &&& 1)) &&& 1) != 0) = (((a &&& 1) != 0) ^^ ((b &&& 1) != 0)) := by
-  rw [u32_and1_ne0, u32_and1_ne0, u32_and1_ne0]
-  change (a.toBitVec ^^^ (b.toBitVec &&& 1#32)).getLsbD 0 =
-    (a.toBitVec.getLsbD 0 ^^ b.toBitVec.getLsbD 0)
-  simp
+    (((a ^^^ (b &&& 1)) &&& 1) != 0) = (((a &&& 1) != 0) ^^ ((b &&& 1) != 0)) :=
+  AigGrind.u32_xor_and1_and1 a b
 
 theorem u32_xor1_and1 (a : UInt32) :
-    (((a ^^^ 1) &&& 1) != 0) = !((a &&& 1) != 0) := by
-  have h := u32_xor_and1_and1 a 1
-  have h1 : ((1 : UInt32) &&& 1) = 1 := rfl
-  rw [h1] at h
-  simpa using h
+    (((a ^^^ 1) &&& 1) != 0) = !((a &&& 1) != 0) :=
+  AigGrind.u32_xor1_and1 a
 
 theorem u32_lsr1_lt_of_toNat_lt {l : UInt32} {N : Nat} (h : l.toNat < 2 * N) :
-    (l >>> 1).toNat < N := by
-  rw [u32_lsr1_toNat]; omega
+    (l >>> 1).toNat < N :=
+  AigGrind.u32_lsr1_lt_of_toNat_lt h
 
 private theorem parseAigerHdr_wf {bs : List UInt8} {hdr : AigerHdr} {p1 : Nat}
     (h : parseAigerHdr bs = some (hdr, p1)) :

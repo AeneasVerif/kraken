@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.AddrRangeOptLemmas
-import LeanQbe.T.OptFlatAddrRangeLemmas
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.Arm64.TargLemmas
@@ -14,8 +13,9 @@ import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.MainInline
 import LeanQbe.T.Examples.Kissat.Plain
 import Kraken.AArch64.Syntax
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainInline
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import Kraken.AArch64.Syntax
@@ -24,7 +24,7 @@ meta import Kraken.AArch64.Syntax
 # `OPT-5` Displacement-into-Hoisted-Base Folding Tests (`AddrDispHoistTest`)
 
 Verifies `LegalTarget.foldAddrDisp` (`true` on `armLegalTarget`, `false` on `x64LegalTarget`),
-`Func.addrRangeOptWith`, and `OptFlatAddrRange.addrRangeOptFlatWith`:
+`Func.addrRangeOptWith`, and `AddrRangeOpt.addrRangeOptFlatWith`:
 1. Unit litmus loops (`addrShl` and `addrPlain` with unique non-zero `+12` displacement) hoist
    `((base + (inv <<< 2)) + 12)` out of the loop when `foldDisp = true` and emit single-instruction
    `ldr w, [xH, wI, uxtw #2]` on AArch64 (`0` `add x16` + `[x16, #12]` pairs).
@@ -131,21 +131,21 @@ def funcOuterLets {as rs : List Ty} (f : Func as rs) : Nat :=
 #guard funcOuterLets (Func.dceP (Func.licm (Func.lateCfgPreWith true false dispPlainLoop))) == 2
 #guard funcOuterLets (Func.dceP (Func.licm (Func.lateCfgPreWith false false dispPlainLoop))) == 1
 
--- Multi-displacement `(base, inv, sh=2)` with `{8, 12}` MUST NOT fold either `+disp`.
+-- Multi-displacement `(base, inv, sh=2)` with `{8, 12}` MUST NOT set `plan.foldDisp` or hoist
+-- either `+disp` out of the loop (both `true` and `false` hoist only 3 outer lets).
 theorem multiDispGuardLoop_no_disp_fold :
-    Func.addrRangeOptWith true multiDispGuardLoop =
-      Func.addrRangeOptWith false multiDispGuardLoop := by
+    AddrRangeOpt.buildAddrPlan true 3 (reifyFunc multiDispGuardLoop) =
+      AddrRangeOpt.buildAddrPlan false 3 (reifyFunc multiDispGuardLoop) := by
   rfl
 
-theorem multiDispGuardLoop_flat_no_disp_fold :
-    OptFlatAddrRange.addrRangeOptFlatWith true [i64, i32, i32] (reifyFunc multiDispGuardLoop) =
-      OptFlatAddrRange.addrRangeOptFlatWith false [i64, i32, i32]
-        (reifyFunc multiDispGuardLoop) := by
-  rfl
+#guard funcOuterLets (Func.dceP (Func.licm (Func.lateCfgPreWith true false multiDispGuardLoop)))
+  == 3
+#guard funcOuterLets (Func.dceP (Func.licm (Func.lateCfgPreWith false false multiDispGuardLoop)))
+  == 3
 
 /-! ## 3. End-to-End AArch64 Unit Codegen Checks -/
 
-private abbrev ArmDir := Arm64.armTarget.toIsa.Directive
+private abbrev ArmDir := Arm64.armIsa.Directive
 
 private def isRegX16 {w : RegWidth} : RegOrSp w → Bool
   | .low (.reg .X16) _ => true
@@ -207,7 +207,7 @@ private def multiDispArmFn : Fn :=
   ⟨"multiDispArm", [i64, i32, i32], [i64], multiDispGuardLoop⟩
 
 private def compileArmOk (f : Fn) : Except String (List ArmDir) :=
-  Driver.compileFnFlat Arm64.armTarget.toIsa Arm64.armLegalTarget f
+  Driver.compileFnFlat Arm64.armIsa Arm64.armLegalTarget f
 
 private def armHasSingleIdxLdrNoX16 (f : Fn) : Bool :=
   match compileArmOk f with
@@ -215,20 +215,20 @@ private def armHasSingleIdxLdrNoX16 (f : Fn) : Bool :=
     countX16Uxtw2Disp12 ds == 0 && (ds.filter isArmIdxScale2Ldr).length >= 1
   | .error _ => false
 
-private def armNoDispFoldOnMulti (f : Fn) : Bool :=
+private def armSameDepthCseOnMulti (f : Fn) : Bool :=
   match compileArmOk f with
-  | .ok ds => countX16Uxtw2Disp12 ds >= 1
+  | .ok ds => countX16Uxtw2Disp12 ds == 0
   | .error _ => false
 
 #guard armHasSingleIdxLdrNoX16 dispShlArmFn
 #guard match compileArmOk dispPlainArmFn with
   | .ok ds => countX16AnyDispPairs ds == 0
   | .error _ => false
-#guard armNoDispFoldOnMulti multiDispArmFn
+#guard armSameDepthCseOnMulti multiDispArmFn
 
 /-! ## 4. Kissat `Plain` Arm64 Activation `#guard`s -/
 
-private meta abbrev ArmDirM := Arm64.armTarget.toIsa.Directive
+private meta abbrev ArmDirM := Arm64.armIsa.Directive
 
 private meta def isRegX16M {w : RegWidth} : RegOrSp w → Bool
   | .low (.reg .X16) _ => true
@@ -284,7 +284,7 @@ private meta def checkKissatArm64 (nm : Sym) (maxUxtw2Disp12 maxTotalPairs : Nat
   match findPlainInlFn nm with
   | none => false
   | some f =>
-    match Driver.compileFnFlat Arm64.armTarget.toIsa Arm64.armLegalTarget f with
+    match Driver.compileFnFlat Arm64.armIsa Arm64.armLegalTarget f with
     | .error _ => false
     | .ok ds =>
       countX16Uxtw2Disp12M ds <= maxUxtw2Disp12 && countX16AnyDispPairsM ds <= maxTotalPairs
@@ -296,10 +296,10 @@ private meta def checkKissatArm64 (nm : Sym) (maxUxtw2Disp12 maxTotalPairs : Nat
 
 /-! ## 5. Axiom Audit -/
 
-#print axioms LeanQbe.T.Func.addrRangeOptWith_wf
-#print axioms LeanQbe.T.Func.addrRangeOptWith_spec
-#print axioms LeanQbe.T.OptFlatAddrRange.addrRangeOptFlatWith_eq
-#print axioms LeanQbe.T.Func.lateCfgPreWith_wf
-#print axioms LeanQbe.T.Func.lateCfgPreWith_spec
+#assert_std3 LeanQbe.T.Func.addrRangeOptWith_wf
+#assert_std3 LeanQbe.T.Func.addrRangeOptWith_spec
+#assert_std3 LeanQbe.T.AddrRangeOpt.addrRangeOptFlatWith_eq
+#assert_std3 LeanQbe.T.Func.lateCfgPreWith_wf
+#assert_std3 LeanQbe.T.Func.lateCfgPreWith_spec
 
 end LeanQbeTest.T.AddrDispHoistTest

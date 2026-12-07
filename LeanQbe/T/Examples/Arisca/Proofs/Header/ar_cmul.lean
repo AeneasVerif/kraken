@@ -9,7 +9,8 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.u64_mul128
 public import LeanQbe.T.Examples.Arisca.Src.Header
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 
@@ -32,9 +33,9 @@ public theorem ar_cmul_wp (Γ : Env)
     (hMul : Γ.Has "u64_mul128" u64Mul128Spec) :
     ∀ xs m Q X, arCmulSpec xs m Q X → Func.wp Γ ar_cmul_body xs m Q X := by
   rintro ⟨cx, al, ah, bl, bh, ⟨⟩⟩ m Q X ⟨s, R, hmasks, hm, hQ⟩
-  c0_hsteps
+  ar_hsteps
   refine wp_call_of_spec _ _ (hMul _ _ _ _ (fun l h hm128 => ?_))
-  c0_hsteps
+  ar_hsteps
   refine hQ _ _ ?_
   rw [coeff128_mask hmasks]
   have hmul : coeff128 s.modW l (h + al * bh + ah * bl) =

@@ -15,7 +15,9 @@ import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
 import LeanQbe.T.Examples.Kissat.DetReloc.All
 import LeanQbe.T.Examples.Kissat.DetReloc.InitCarve
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FlatLemmas
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # PR-3a Core & Kissat `453/454` Relocation Determinism Test Suite (`KissatDetRelocTest`)
@@ -331,25 +333,25 @@ theorem synth_slicePart_and_infer :
 
 /-! ## 8. Axiom Audit (`<= std3`: `propext`, `Classical.choice`, `Quot.sound`) -/
 
-#print axioms LeanQbe.T.Fn.relocCheck_extendRegions
-#print axioms LeanQbe.T.Fn.relocCheckEntry_extendRegions
-#print axioms LeanQbe.T.CalleeRelocChecked.of_fnSubsets
-#print axioms LeanQbe.T.CalleeRelocChecked.extendRegions
-#print axioms LeanQbe.T.Fn.relocCheckEntry_sound
-#print axioms LeanQbe.T.Fn.relocCheckEntry_cal
-#print axioms LeanQbe.T.detFunc_of_reloc
-#print axioms LeanQbe.T.fnsRelocChecked_of_sliceParts
-#print axioms LeanQbe.T.mem_slicePart_2
-#print axioms LeanQbe.T.findFnByName_mem
-#print axioms LeanQbe.T.Examples.Kissat.DetReloc.kissat_calleeRelocChecked
-#print axioms LeanQbe.T.Examples.Kissat.DetReloc.kissat_calleeRelocChecked_extendRegions
-#print axioms LeanQbe.T.Examples.Kissat.DetReloc.kissat_init_ptrs_calleeBoundary
-#print axioms LeanQbe.T.Examples.Kissat.DetReloc.kissat_init_arenas_calleeBoundary
-#print axioms fnWrapGuards_relocCheck
-#print axioms fnConstJnzDead_sound
-#print axioms fnEntryDemo_reloc_any_valid
-#print axioms kissat_417_of_418_verified
-#print axioms initCarve_union_boundary
-#print axioms synth_slicePart_and_infer
+#assert_std3 LeanQbe.T.Fn.relocCheck_extendRegions
+#assert_std3 LeanQbe.T.Fn.relocCheckEntry_extendRegions
+#assert_std3 LeanQbe.T.CalleeRelocChecked.of_fnSubsets
+#assert_std3 LeanQbe.T.CalleeRelocChecked.extendRegions
+#assert_std3 LeanQbe.T.Fn.relocCheckEntry_sound
+#assert_std3 LeanQbe.T.Fn.relocCheckEntry_cal
+#assert_std3 LeanQbe.T.detFunc_of_reloc
+#assert_std3 LeanQbe.T.fnsRelocChecked_of_sliceParts
+#assert_std3 LeanQbe.T.mem_slicePart_2
+#assert_std3 LeanQbe.T.findFnByName_mem
+#assert_std3 LeanQbe.T.Examples.Kissat.DetReloc.kissat_calleeRelocChecked
+#assert_std3 LeanQbe.T.Examples.Kissat.DetReloc.kissat_calleeRelocChecked_extendRegions
+#assert_std3 LeanQbe.T.Examples.Kissat.DetReloc.kissat_init_ptrs_calleeBoundary
+#assert_std3 LeanQbe.T.Examples.Kissat.DetReloc.kissat_init_arenas_calleeBoundary
+#assert_std3 fnWrapGuards_relocCheck
+#assert_std3 fnConstJnzDead_sound
+#assert_std3 fnEntryDemo_reloc_any_valid
+#assert_std3 kissat_417_of_418_verified
+#assert_std3 initCarve_union_boundary
+#assert_std3 synth_slicePart_and_infer
 
 end LeanQbeTest.T.KissatDetRelocTest

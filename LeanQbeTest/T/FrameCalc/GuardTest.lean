@@ -3,7 +3,9 @@ module
 import LeanQbe.T.Logic.FrameCalc.Std
 meta import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbeTest.T.FrameCalc.LetStepper
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.FrameCalc.Budget
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # framecalc v2: gate tests for guards, obligations and termination (step 2)
@@ -330,33 +332,13 @@ example (m : Mem 64) (a : BitVec 64) (n : Nat) (bs : List UInt8) (R : Mem 64 →
     ∃ (ys : List UInt8) (F : Mem 64 → Prop), (bytes (a + 4) ys ⋆ F) m ∧ ys.length = n := by
   framecalc
 
-#eval Lean.collectAxioms ``bundle_eq
-#eval Lean.collectAxioms ``bundle_unfold
-#eval Lean.collectAxioms ``bundle_fold
-#eval Lean.collectAxioms ``duo_close
-#eval Lean.collectAxioms ``duo_open
-#eval Lean.collectAxioms ``duo_unfold
-#eval Lean.collectAxioms ``duo_fold
-#eval Lean.collectAxioms ``sep_ex_r
-#eval Lean.collectAxioms ``lseg_close
-#eval Lean.collectAxioms ``lseg_open
-#eval Lean.collectAxioms ``lseg_unfold_once
-#eval Lean.collectAxioms ``lsegm_close
-#eval Lean.collectAxioms ``lsegm_open
-#eval Lean.collectAxioms ``lsegm_unfold_twice
-#eval Lean.collectAxioms ``lseg_fold
-#eval Lean.collectAxioms ``lsegc_close
-#eval Lean.collectAxioms ``lsegc_open
-#eval Lean.collectAxioms ``lsegc_two_loads_reuse
-#eval Lean.collectAxioms ``boxG_close
-#eval Lean.collectAxioms ``boxL_close
-#eval Lean.collectAxioms ``boxG_provable
-#eval Lean.collectAxioms ``boxL_provable
-#eval Lean.collectAxioms ``boxL_undecided
-#eval Lean.collectAxioms ``region_unknown_provable
-#eval Lean.collectAxioms ``tWrapG_close
-#eval Lean.collectAxioms ``tWrapL_close
-#eval Lean.collectAxioms ``wrapL_unknown_provable
-#eval Lean.collectAxioms ``wrapL_unknown_undecided
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``bundle_eq, ``bundle_unfold, ``bundle_fold]
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``duo_close, ``duo_open, ``duo_unfold, ``duo_fold, ``sep_ex_r, ``lseg_close, ``lseg_open,
+  ``lseg_unfold_once, ``lsegm_close, ``lsegm_open, ``lsegm_unfold_twice, ``lseg_fold,
+  ``lsegc_close, ``lsegc_open, ``lsegc_two_loads_reuse, ``boxG_close, ``boxL_close,
+  ``boxG_provable, ``boxL_provable, ``boxL_undecided, ``region_unknown_provable, ``tWrapG_close,
+  ``tWrapL_close, ``wrapL_unknown_provable, ``wrapL_unknown_undecided]
 
 end FCGuardTest

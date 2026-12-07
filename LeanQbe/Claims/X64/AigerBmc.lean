@@ -122,7 +122,7 @@ theorem bmc_x64_obj_sound (globals : List String) (lm : ElfLoweredModule)
       assembleX64With rc BmcLinked.bmcCert.code none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
       let blob := CodeBlob.mkChecked .x86_64 lm.bytes
       let layout := mkX64V2Layout rc BmcLinked.bmcCert.code baseAddr
-      let exe := Kraken.Layout.apply layout BmcLinked.bmcCert.code
+      let exe := layout.apply BmcLinked.bmcCert.code
       (∃ hsmall : exe.sizeBefore BmcLinked.bmcCert.code.length < 2 ^ 64,
         @_root_.Host.LabelsUnique (mkX64V2Host BmcLinked.bmcCert.code layout hsmall)) ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf

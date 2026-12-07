@@ -7,7 +7,8 @@ import LeanQbe.T.MainInline
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.RegaTestKit
-meta import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainLemmas
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.MainInline
@@ -46,15 +47,16 @@ open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds
 
 /-! ## 1. Compilation & Inspection Helpers -/
 
-/-- `armTarget.toIsa` with every Wave 6.2-A `OPT-7` / `OPT-10` hook switched off. -/
+/-- `armIsa` with every Wave 6.2-A `OPT-7` / `OPT-10` hook switched off. -/
 meta def armIsaNoOpt710 : Isa :=
-  { armTarget.toIsa with
+  { armIsa with
     gpr :=
       { armGpr with
         zeroExtOp := fun _ _ _ => false
         zeroExtBoolCmp := false
         zeroExtSetcc := false
         preferRegImm? := none
+        preferRegImmArg? := none
         preferStoreRegImm := fun _ _ => false
         mulHi? := none
         storeScr? := none
@@ -123,8 +125,9 @@ def scrReuseStoreFn : Fn :=
 
 #guard armChk [scrReuseStoreFn]
 #guard insnCount (armCode [scrReuseStoreFn]) < insnCount (armCodeOff [scrReuseStoreFn])
-#guard countDirs isLdrPoolDir (armCode [scrReuseStoreFn]) == 1 &&
-  countDirs isLdrPoolDir (armCodeOff [scrReuseStoreFn]) == 3
+#guard countDirs isLdrPoolDir (armCode [scrReuseStoreFn]) == 0 &&
+  countDirs isMovkDir (armCode [scrReuseStoreFn]) == 3 &&
+  countDirs isMovkDir (armCodeOff [scrReuseStoreFn]) == 9
 
 /-- Repeated 64-bit constant in straight-line `xor` ops reuses `.X17` across instructions. -/
 def scrReuseAluFn : Fn :=
@@ -170,9 +173,9 @@ def preferRegImmFn : Fn :=
         .ret (.var s, .var k, ()))⟩
 
 #guard armChk [preferRegImmFn]
-#guard countDirs isLdrPoolDir (armCode [preferRegImmFn]) == 2
-#guard countDirs isLdrPoolDir (armCode [preferRegImmFn]) <
-  countDirs isLdrPoolDir (armCodeOff [preferRegImmFn])
+#guard countDirs isLdrPoolDir (armCode [preferRegImmFn]) == 0
+#guard countDirs isMovkDir (armCode [preferRegImmFn]) <
+  countDirs isMovkDir (armCodeOff [preferRegImmFn])
 #guard insnCount (armCode [preferRegImmFn]) < insnCount (armCodeOff [preferRegImmFn])
 
 /-! ## 5. `OPT-10a`: Canonical Zero-Extension Elision & Cross-Block `.gprZ` -/
@@ -261,7 +264,7 @@ meta def plainPolFns : List Fn :=
 meta def hotPair (nm : Sym) : Nat × Nat :=
   match plainPolFns.find? (·.name == nm) with
   | some f =>
-    (okInsns (Driver.compileFnFlat armTarget.toIsa armLegalTarget f),
+    (okInsns (Driver.compileFnFlat armIsa armLegalTarget f),
       okInsns (Driver.compileFnFlat armIsaNoOpt710 armLegalTarget f))
   | none => (0, 0)
 
@@ -327,8 +330,8 @@ def crossRegZext8ArmFn : Fn :=
 
 /-! ## 9. Axiom Audit (`std3` only) -/
 
-#print axioms LeanQbe.T.Arm64.armTarget
-#print axioms LeanQbe.T.Arm64.armLabelClean
-#print axioms LeanQbe.T.compile_sound
+#assert_std3 LeanQbe.T.Arm64.armTarget
+#assert_std3 LeanQbe.T.Arm64.armLabelClean
+#assert_std3 LeanQbe.T.compile_sound
 
 end LeanQbeTest.T.Arm64W62Opt710Test

@@ -104,7 +104,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS81
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS82
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Decide
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Deduce
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Deduce.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Definition
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Dense
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports
@@ -172,6 +171,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Extend
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Factor
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Float64
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Forward
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Heap
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Internal
@@ -253,7 +253,6 @@ public import LeanQbe.T.Examples.Kissat.ExportCnfEntryProof0
 public import LeanQbe.T.Examples.Kissat.ExportCnfEntryProofNv
 public import LeanQbe.T.Examples.Kissat.ExportCnfFmt
 public import LeanQbe.T.Examples.Kissat.ExportCnfFmtProof
-public import LeanQbe.T.Examples.Kissat.ExportCnfRecord
 public import LeanQbe.T.Examples.Kissat.ExportCnfState
 public import LeanQbe.T.Examples.Kissat.ExportCnfStateProof
 public import LeanQbe.T.Examples.Kissat.ExportCnfSummary
@@ -312,6 +311,7 @@ public import LeanQbe.T.Examples.Kissat.PlainSearchLemmas1
 public import LeanQbe.T.Examples.Kissat.PlainSpec
 public import LeanQbe.T.Examples.Kissat.PlainSpec1
 public import LeanQbe.T.Examples.Kissat.PlainSpec2
+public import LeanQbe.T.Examples.Kissat.PlainStepTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.AnalyzeCoreSteps
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Basic
@@ -423,6 +423,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsInv
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsPhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Callees
+public import LeanQbe.T.Examples.Kissat.Proofs.Compact.CompactPosGuard
+public import LeanQbe.T.Examples.Kissat.Proofs.Compact.CompactTrail0
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.CompactWitness
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.VarsState
@@ -1356,6 +1358,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_read_nat
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws1
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
+public import LeanQbe.T.Examples.Kissat.Spec.DimacsDoc
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_collect_occurrences

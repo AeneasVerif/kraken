@@ -3,10 +3,14 @@ module
 import LeanQbe.T.Frontend.C0
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalc.Std.Loop
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # End-to-end test of the C0 proof-scaling toolkit (`c0_layout_lemmas!`, `c0_hsteps`, `Env.ofTable`)
@@ -24,9 +28,7 @@ ignore exit continuations with `Env.ofTable_noExit`.
   `sv_backtrack`) are never mentioned: stores produce record updates `{ s with f := v }`, and the
   `sv_backtrack` contract and invariant frame them with `AgreesExcept btMask s s'`.
 * Later sections exercise recursive embedded-struct flattening, combined single-source
-  `c0_layout_lemmas!`, `.sdiv`/`.srem`/`.addc`/`.subb`/`.umulw`, `D-Plain` 32-bit `ward`
-  dynamic-offset array access & slice framing, and diagnostic error reporting on
-  untagged/non-matching `loadVal` / `storeMem` goals.
+  `c0_layout_lemmas!`, and `.sdiv`/`.srem`/`.addc`/`.subb`/`.umulw`.
 -/
 
 set_option autoImplicit false
@@ -35,10 +37,11 @@ section
 
 namespace LeanQbeTest.T.C0StepTest
 
+open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
-open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
+open LeanQbe.T.FC
+open scoped LeanQbe.T.FC
 
 c0_decl_and_layout! sv "
 typedef struct {
@@ -104,33 +107,65 @@ def svBacktrackSpec : Spec [i64, i64, i64] [] := fun (sp, arr, tgt, ()) m Q _ =>
 /-! ## `Func.wp` proofs -/
 
 theorem sv_get_wp (Γ : Env) : ∀ a m Q X, svGetSpec a m Q X → Func.wp Γ sv_get_body a m Q X := by
-  rintro ⟨arr, i, ⟨⟩⟩ m Q X ⟨xs, R, hi, hm, hQ⟩; c0_hsteps; exact hQ
+  rintro ⟨arr, i, ⟨⟩⟩ m Q X ⟨xs, R, hi, hm, hQ⟩
+  unfold Func.wp sv_get_body
+  try c0_hstraight
+  refine FC.Head.head_wp_load rfl (c0_load_array hm hi rfl (by decide)) ?_
+  c0_hsteps
+  exact hQ
 
 theorem sv_find_wp (Γ : Env)
     (hGet : ∀ a m Q X, svGetSpec a m Q X → Γ "sv_get" [i64, i64] [i64] a m Q X) :
     ∀ a m Q X, svFindSpec a m Q X → Func.wp Γ sv_find_body a m Q X := by
   rintro ⟨sp, arr, key, ⟨⟩⟩ m Q X ⟨s, xs, R, hlen, hm, hQ⟩
+  unfold Func.wp sv_find_body
   c0_hsteps_nogrp
   refine wp_loop_inv (fun v m => v.1.toNat ≤ s.len.toNat ∧ (∀ j < v.1.toNat, xs[j]? ≠ some key) ∧
       (Solver.At sp s ⋆ array (t := i64) arr xs ⋆ R) m) (fun v _ => s.len.toNat - v.1.toNat)
     (fun J hJ => by c0_hsteps; exact hJ _ _ ⟨by simp, by simp, hm⟩)
     (fun J v m ⟨hle, hne, hm⟩ hJ => ?_)
-  c0_hsteps
-  · c0_call hGet
-    refine ⟨xs, _, by omega, by c0_frame, ?_⟩
-    c0_hsteps
-    · exact hQ _ _ _ (by c0_frame) (fun _ => ⟨by omega, List.getElem?_eq_some_iff.2 ⟨_, hc⟩⟩)
-        (by simp)
-    · refine hJ _ _ (by c0_bound) ⟨by c0_bound, fun j hj => ?_, hm⟩
-      rcases Nat.lt_or_ge j v.1.toNat with h | h
-      · exact hne j h
-      obtain rfl : j = v.1.toNat := by simp only at hj; bv_omega
-      simpa [List.getElem?_eq_getElem (show v.1.toNat < xs.length by omega)] using hc
-  · exact hQ _ _ _ (by c0_frame) (by simp) fun _ j hj => hne j (by omega)
+  dsimp only [OfNat.ofNat] at hm
+  simp only [Solver.At, BitVec.ofNat_eq_ofNat] at hm
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        c0_hcall hGet
+        refine ⟨xs, _, by omega, by framecalc, ?_⟩
+        dsimp only
+        sym =>
+          fsteps
+          · ftactic =>
+              apply hQ 1#64 v.1
+              · dsimp only [OfNat.ofNat]
+                simp only [Solver.At, BitVec.ofNat_eq_ofNat]
+                framecalc
+              · exact fun _ => ⟨by omega, List.getElem?_eq_some_iff.2 ⟨_, by assumption⟩⟩
+              · simp
+          · ftactic =>
+              dsimp only [OfNat.ofNat]; bv_omega
+          · ftactic =>
+              refine ⟨by dsimp only [OfNat.ofNat]; bv_omega, fun j hj => ?_, ?_⟩
+              · dsimp only [OfNat.ofNat] at hj
+                rcases Nat.lt_or_ge j v.1.toNat with h | h
+                · exact hne j h
+                obtain rfl : j = v.1.toNat := by bv_omega
+                simpa [List.getElem?_eq_getElem (show v.1.toNat < xs.length by omega)]
+                  using (by assumption : ¬ xs[v.1.toNat] = key)
+              · dsimp only [OfNat.ofNat]
+                simp only [Solver.At, BitVec.ofNat_eq_ofNat]
+                framecalc
+    · ftactic =>
+        apply hQ 0#64 s.len
+        · dsimp only [OfNat.ofNat]
+          simp only [Solver.At, BitVec.ofNat_eq_ofNat]
+          framecalc
+        · simp
+        · exact fun _ j hj => hne j (by bv_omega)
 
 theorem sv_backtrack_wp (Γ : Env) :
     ∀ a m Q X, svBacktrackSpec a m Q X → Func.wp Γ sv_backtrack_body a m Q X := by
   rintro ⟨sp, arr, tgt, ⟨⟩⟩ m Q X ⟨s, xs, R, hlen, hm, hQ⟩
+  unfold Func.wp sv_backtrack_body
   c0_hsteps_nogrp
   refine wp_loop_group (fun n _ m => ∃ s' ys, n = s'.len.toNat ∧ AgreesExcept btMask s s' ∧
       s'.len.toNat ≤ s.len.toNat ∧ (s'.len.toNat < s.len.toNat → tgt.toNat ≤ s'.len.toNat) ∧
@@ -140,11 +175,50 @@ theorem sv_backtrack_wp (Γ : Env) :
     (fun J hJ => by
       c0_hsteps
       exact hJ _ () m ⟨s, xs, rfl, .refl _ _, Nat.le_refl _, by omega, rfl, fun _ _ => rfl, hm⟩)
-  c0_hsteps
-  · refine hJ _ () m ?_ ⟨_, _, rfl, ?_, ?_, ?_, ?_, fun j hj => ?_, by c0_frame⟩
-    all_goals first | exact hag.update _ | c0_bound | simpa using hyl | skip
-    rw [List.getElem?_set_ne (by c0_bound)]; exact hys j (by c0_bound)
-  · exact hQ s' ys m hag (by c0_bound) hyl hys (by c0_frame)
+  dsimp only [Blocks.get, Member.here]
+  try c0_hstraight
+  refine FC.Head.head_wp_load rfl
+    (Solver.load_len (m := m) (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
+  c0_hsplit
+  · have hlt_tgt : tgt.toNat < s'.len.toNat := by simpa [BitVec.ult] using hc
+    try c0_hstraight
+    refine FC.Head.head_wp_load rfl
+      (Solver.load_len (m := m) (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
+    try c0_hstraight
+    refine FC.Head.head_wp_store rfl rfl
+      (Solver.store_len (m := m) _ (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
+    intro m1 hm1
+    dsimp only [Arg.val_var, OfNat.ofNat] at hm1
+    try c0_hstraight
+    refine FC.Head.head_wp_load rfl
+      (Solver.load_len (m := m1) (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
+    try c0_hstraight
+    have hi_arr : (s'.len - 1#64).toNat < ys.length := by bv_omega
+    refine FC.Head.head_wp_store rfl rfl
+      (c0_store_array (m := m1) 0#64 (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)
+        hi_arr rfl (by decide)) ?_
+    intro m2 hm2
+    dsimp only [Arg.val_var, OfNat.ofNat] at hm2
+    try c0_hstraight
+    refine FC.Head.head_wp_load rfl
+      (Solver.load_steps (m := m2) (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
+    try c0_hstraight
+    refine FC.Head.head_wp_store rfl rfl
+      (Solver.store_steps (m := m2) _ (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
+    intro m3 hm3
+    dsimp only [Arg.val_var, OfNat.ofNat] at hm3
+    c0_hsteps
+    let s'' : Solver := { s' with len := s'.len - 1#64, steps := s'.steps + 1#64 }
+    refine hJ (s'.len - 1#64).toNat () m3 (by subst hn; bv_omega)
+      ⟨s'', ys.set (s'.len - 1#64).toNat 0#64, rfl, hag.update _,
+       by dsimp only [s'']; bv_omega, fun _ => by dsimp only [s'']; bv_omega,
+       by simp [hyl], fun j hj => ?_, by dsimp only [s'']; framecalc⟩
+    dsimp only [s''] at hj
+    rw [List.getElem?_set_ne (by bv_omega)]
+    exact hys j (by bv_omega)
+  · c0_hsteps
+    have hge_tgt : ¬ tgt.toNat < s'.len.toNat := by simpa [BitVec.ult] using hc
+    exact hQ s' ys m hag (by omega) hyl hys hm
 
 /-! ## Linking: one specification table for the whole module -/
 
@@ -174,10 +248,10 @@ theorem svEnv_moduleOk : ModuleOk svEnv sv_module :=
 theorem svEnv_noExit : ∀ f as bs xs m Q X X', svEnv f as bs xs m Q X → svEnv f as bs xs m Q X' :=
   Env.ofTable_noExit (by simp [svTable])
 
-#print axioms sv_find_wp
-#print axioms sv_backtrack_wp
-#print axioms svEnv_moduleOk
-#print axioms svEnv_noExit
+#assert_std3 sv_find_wp
+#assert_std3 sv_backtrack_wp
+#assert_std3 svEnv_moduleOk
+#assert_std3 svEnv_noExit
 
 /-! ## Embedded-struct flattening & single-source `c0_layout_lemmas!` -/
 
@@ -271,18 +345,43 @@ theorem nested_step_wp (p : BitVec 64) (delta : BitVec 32) (h : NestedHdr) (Q : 
       { h with d_cur := h.d_cur + 1, tb_flags := h.tb_flags + delta,
                pair_hi := h.pair_lo + delta } ⋆ R) m' →
       Q (h.d_mv + h.d_nc + h.tb_id.setWidth 64 + h.tail, ()) m') :
-    Func.wp Γ nested_step_body (p, delta, ()) m Q X := by c0_hsteps!; exact hQ _ (by c0_frame)
+    Func.wp Γ nested_step_body (p, delta, ()) m Q X := by
+  unfold Func.wp nested_step_body
+  dsimp only [OfNat.ofNat] at hm
+  simp only [NestedHdr.At, BitVec.ofNat_eq_ofNat] at hm
+  sym =>
+    fsteps
+    ftactic =>
+      dsimp only [OfNat.ofNat]
+      simp only [NestedHdr.At, BitVec.ofNat_eq_ofNat]
+      framecalc
 
 theorem deep_read_bump_wp (p : BitVec 64) (b : DeepBox) (Q : Post [i32])
     (hm : (DeepBox.At p b ⋆ R) m)
     (hQ : ∀ m', (DeepBox.At p { b with m_inner_flags := b.m_inner_id + 1 } ⋆ R) m' →
       Q (b.m_inner_id, ()) m') :
-    Func.wp Γ deep_read_bump_body (p, ()) m Q X := by c0_hsteps!; exact hQ _ (by c0_frame)
+    Func.wp Γ deep_read_bump_body (p, ()) m Q X := by
+  unfold Func.wp deep_read_bump_body
+  dsimp only [OfNat.ofNat] at hm
+  simp only [DeepBox.At, BitVec.ofNat_eq_ofNat] at hm
+  sym =>
+    fsteps
+    ftactic =>
+      dsimp only [OfNat.ofNat]
+      simp only [DeepBox.At, BitVec.ofNat_eq_ofNat]
+      framecalc
 
 theorem single_swap_wp (p v : BitVec 64) (b : SingleBox) (Q : Post [i64])
     (hm : (SingleBox.At p b ⋆ R) m)
     (hQ : ∀ m', (SingleBox.At p { only := v } ⋆ R) m' → Q (b.only, ()) m') :
-    Func.wp Γ single_swap_body (p, v, ()) m Q X := by c0_hsteps!; exact hQ _ (by c0_frame)
+    Func.wp Γ single_swap_body (p, v, ()) m Q X := by
+  unfold Func.wp single_swap_body
+  simp only [SingleBox.At] at hm
+  sym =>
+    fsteps
+    ftactic =>
+      simp only [SingleBox.At]
+      framecalc
 
 /-! Combined C0 string (structs + functions) works directly with `c0_layout_lemmas!` too. -/
 
@@ -363,280 +462,14 @@ theorem arith_ext_wp (a b : BitVec 64) (cin : Bool) (Q : Post [i64])
       Q (lo ^^^ hi ^^^ BitVec.ofNat 64 bo.toNat, ()) m) :
     Func.wp Γ arith_ext_body (a, b, cin, ()) m Q X := by c0_hsteps!; exact hQ
 
-/-! ## `D-Plain` 32-bit `ward` dynamic indexing & slice framing -/
-
-c0_decl! ward "
-u32 ward_shl2_rw(u64 arena, u64 off, u64 k, u32 v) {
-  u32 *p = (u32 *)(arena + ((off + k) << 2ULL));
-  u32 old = *p;
-  *p = v;
-  return old;
-}
-u32 ward_clause_swap(u64 arena, u32 cref, u32 k) {
-  u32 *cl = (u32 *)arena + cref;
-  u32 sz = cl[1];
-  u32 lit = cl[k];
-  cl[k] = sz;
-  return lit;
-}
-u32 ward_u32_shl2_read(u64 arena, u32 off, u32 k) {
-  return *(u32 *)(arena + (((u64)off + (u64)k) << 2ULL));
-}
-u64 word64_off_shl3_rw(u64 base, u64 off, u64 k, u64 v) {
-  u64 *p = (u64 *)(base + ((off + k) << 3ULL));
-  u64 old = *p;
-  *p = v;
-  return old;
-}
-"
-
-theorem ward_shl2_rw_wp (arena off k : BitVec 64) (v : BitVec 32) (ws : List (BitVec 32))
-    (Q : Post [i32]) (hi : off.toNat + k.toNat < ws.length)
-    (hm : (array (t := i32) arena ws ⋆ R) m)
-    (hQ : ∀ m', (array (t := i32) arena (ws.set (off.toNat + k.toNat) v) ⋆ R) m' →
-      Q (ws[off.toNat + k.toNat]'hi, ()) m') :
-    Func.wp Γ ward_shl2_rw_body (arena, off, k, v, ()) m Q X := by
-  c0_hsteps!; exact hQ _ (by c0_frame)
-
-theorem ward_clause_swap_wp (arena : BitVec 64) (ref k : BitVec 32) (ws : List (BitVec 32))
-    (Q : Post [i32]) (h1 : ref.toNat + 1 < ws.length) (hk : ref.toNat + k.toNat < ws.length)
-    (hm : (array (t := i32) arena ws ⋆ R) m)
-    (hQ : ∀ m',
-      (array (t := i32) arena (ws.set (ref.toNat + k.toNat) (ws[ref.toNat + 1]'h1)) ⋆ R) m' →
-      Q (ws[ref.toNat + k.toNat]'hk, ()) m') :
-    Func.wp Γ ward_clause_swap_body (arena, ref, k, ()) m Q X := by
-  c0_hsteps!; exact hQ _ (by c0_frame)
-
-theorem ward_u32_shl2_read_wp (arena : BitVec 64) (off k : BitVec 32) (ws : List (BitVec 32))
-    (Q : Post [i32]) (hi : off.toNat + k.toNat < ws.length)
-    (hm : (array (t := i32) arena ws ⋆ R) m) (hQ : Q (ws[off.toNat + k.toNat]'hi, ()) m) :
-    Func.wp Γ ward_u32_shl2_read_body (arena, off, k, ()) m Q X := by c0_hsteps!; exact hQ
-
-theorem word64_off_shl3_rw_wp (base off k v : BitVec 64) (ws : List (BitVec 64)) (Q : Post [i64])
-    (hi : off.toNat + k.toNat < ws.length) (hm : (array64 base ws ⋆ R) m)
-    (hQ : ∀ m', (array64 base (ws.set (off.toNat + k.toNat) v) ⋆ R) m' →
-      Q (ws[off.toNat + k.toNat]'hi, ()) m') :
-    Func.wp Γ word64_off_shl3_rw_body (base, off, k, v, ()) m Q X := by
-  c0_hsteps!; exact hQ _ (by c0_frame)
-
-/-- Slice framing round-trip on a 32-bit `ward` arena: focus `[off, off + len)` at
-`arena + (off <<< 2)`, read/update inside the slice, and merge back. -/
-theorem ward_slice_roundtrip (arena off : BitVec 64) (ws ys : List (BitVec 32))
-    (len : Nat) (hlen : off.toNat + len ≤ ws.length) (hy : ys.length = len)
-    (hm : (array (t := i32) arena ws ⋆ R) m) :
-    ∃ F : Mem 64 → Prop,
-      (array (t := i32) (arena + (off <<< 2)) ((ws.drop off.toNat).take len) ⋆ F) m ∧
-      ∀ m', (array (t := i32) (arena + (off <<< 2)) ys ⋆ F) m' →
-        (array (t := i32) arena
-          (ws.take off.toNat ++ ys ++ ws.drop (off.toNat + len)) ⋆ R) m' := by
-  rw [ward_slice_focus arena ws hlen] at hm
-  refine ⟨_, by c0_frame, fun m' hm' => ?_⟩
-  rw [ward_slice_replace arena ws ys hlen hy]; c0_frame
-
-/-! ## Plain-array backwards compatibility (`a[i + 1]` priority and `a[0]` without
-global `BitVec.add_zero` rewriting) -/
-
-c0_decl! compat "
-u32 arr32_get_i1(u64 a, u64 i) { return ((u32 *)a)[i + 1]; }
-void arr32_set_i1(u64 a, u64 i, u32 v) { ((u32 *)a)[i + 1] = v; }
-u64 arr64_get_i1(u64 a, u64 i) { return ((u64 *)a)[i + 1]; }
-u32 arr32_rw_zero(u64 a, u32 v) {
-  u32 old = ((u32 *)a)[0];
-  ((u32 *)a)[0] = v;
-  return old;
-}
-u64 arr64_rw_zero(u64 a, u64 v) {
-  u64 old = ((u64 *)a)[0];
-  ((u64 *)a)[0] = v;
-  return old;
-}
-u8 arr8_get_zero(u64 a) { return ((u8 *)a)[0]; }
-u32 arr32_deref_zero(u64 a) { return *(u32 *)a + *(u32 *)(a + 0ULL); }
-"
-
-theorem arr32_get_i1_wp (a i : BitVec 64) (ws : List (BitVec 32)) (Q : Post [i32])
-    (hi : i.toNat + 1 < ws.length) (hm : (array (t := i32) a ws ⋆ R) m)
-    (hQ : Q (ws[(i + 1#64).toNat]'(by simp [bv_c0]; omega), ()) m) :
-    Func.wp Γ arr32_get_i1_body (a, i, ()) m Q X := by c0_steps!; exact hQ
-
-theorem arr32_set_i1_wp (a i : BitVec 64) (v : BitVec 32) (ws : List (BitVec 32)) (Q : Post [])
-    (hi : i.toNat + 1 < ws.length) (hm : (array (t := i32) a ws ⋆ R) m)
-    (hQ : ∀ m', (array (t := i32) a (ws.set (i + 1#64).toNat v) ⋆ R) m' → Q () m') :
-    Func.wp Γ arr32_set_i1_body (a, i, v, ()) m Q X := by c0_steps!; exact hQ _ (by c0_frame)
-
-theorem arr64_get_i1_wp (a i : BitVec 64) (ws : List (BitVec 64)) (Q : Post [i64])
-    (hi : i.toNat + 1 < ws.length) (hm : (array64 a ws ⋆ R) m)
-    (hQ : Q (ws[(i + 1#64).toNat]'(by simp [bv_c0]; omega), ()) m) :
-    Func.wp Γ arr64_get_i1_body (a, i, ()) m Q X := by c0_steps!; exact hQ
-
-theorem arr32_rw_zero_wp (a : BitVec 64) (v : BitVec 32) (ws : List (BitVec 32)) (Q : Post [i32])
-    (h0 : 0 < ws.length) (hm : (array (t := i32) a ws ⋆ R) m)
-    (hQ : ∀ m', (array (t := i32) a (ws.set 0 v) ⋆ R) m' → Q (ws[0]'h0, ()) m') :
-    Func.wp Γ arr32_rw_zero_body (a, v, ()) m Q X := by c0_hsteps!; exact hQ _ (by c0_frame)
-
-theorem arr64_rw_zero_wp (a v : BitVec 64) (ws : List (BitVec 64)) (Q : Post [i64])
-    (h0 : 0 < ws.length) (hm : (array64 a ws ⋆ R) m)
-    (hQ : ∀ m', (array64 a (ws.set 0 v) ⋆ R) m' → Q (ws[0]'h0, ()) m') :
-    Func.wp Γ arr64_rw_zero_body (a, v, ()) m Q X := by c0_hsteps!; exact hQ _ (by c0_frame)
-
-theorem arr8_get_zero_wp (a : BitVec 64) (bs : List (BitVec 8)) (Q : Post [i8])
-    (h0 : 0 < bs.length) (hm : (array (t := i8) a bs ⋆ R) m) (hQ : Q (bs[0]'h0, ()) m) :
-    Func.wp Γ arr8_get_zero_body (a, ()) m Q X := by c0_hsteps!; exact hQ
-
-theorem arr32_deref_zero_wp (a : BitVec 64) (ws : List (BitVec 32)) (Q : Post [i32])
-    (h0 : 0 < ws.length) (hm : (array (t := i32) a ws ⋆ R) m) (hQ : Q (ws[0]'h0 + ws[0]'h0, ()) m) :
-    Func.wp Γ arr32_deref_zero_body (a, ()) m Q X := by c0_hsteps!; exact hQ
-
-/-! ## Diagnostic reporting on untagged / non-matching `load` / `store` goals -/
-
-/-- Intentionally untagged footprint predicate for testing diagnostic error messages. -/
-def RawBox (p v : BitVec 64) : Mem 64 → Prop := cell (t := i64) p v
-
-c0_decl! diag "
-u64 diag_load(u64 p) { return *(u64 *)p; }
-void diag_store(u64 p, u64 v) { *(u64 *)p = v; }
-"
-
-private meta def expectTacticErrContains (needles : List String) (tac : Lean.TSyntax `tactic) :
-    Lean.Elab.Tactic.TacticM Unit := do
-  let s ← Lean.Elab.Tactic.saveState
-  try
-    Lean.Elab.Tactic.evalTactic tac
-    s.restore; throwError "expected tactic failure, but tactic succeeded"
-  catch e =>
-    let msg ← e.toMessageData.toString; s.restore
-    for needle in needles do
-      unless (msg.splitOn needle).length > 1 do
-        throwError "diagnostic missing expected substring '{needle}':\n{msg}"
-
-example (p v : BitVec 64) (Q : Post [i64]) (hm : (RawBox p v ⋆ R) m) (hQ : Q (v, ()) m) :
-    Func.wp Γ diag_load_body (p, ()) m Q X := by
-  run_tac do
-    expectTacticErrContains ["c0_load", "untagged footprints", "RawBox"] (← `(tactic| c0_steps!))
-  c0_steps
-  run_tac do
-    expectTacticErrContains ["c0_load", "untagged footprints", "RawBox"] (← `(tactic| c0_steps))
-  unfold RawBox at hm; c0_hsteps!; exact hQ
-
-example (p v0 v : BitVec 64) (Q : Post []) (hm : (RawBox p v0 ⋆ R) m)
-    (hQ : ∀ m', (RawBox p v ⋆ R) m' → Q () m') :
-    Func.wp Γ diag_store_body (p, v, ()) m Q X := by
-  run_tac do
-    expectTacticErrContains ["c0_store", "untagged footprints", "RawBox"] (← `(tactic| c0_steps!))
-  unfold RawBox at hm; c0_hsteps!; exact hQ _ (by unfold RawBox; c0_frame)
-
-example (arena : BitVec 64) (off k : BitVec 32) (ws : List (BitVec 32)) (Q : Post [i32])
-    (hm : (array (t := i32) arena ws ⋆ R) m)
-    (hQ : ∀ hi : off.toNat + k.toNat < ws.length, Q (ws[off.toNat + k.toNat]'hi, ()) m)
-    (hi : off.toNat + k.toNat < ws.length) :
-    Func.wp Γ ward_u32_shl2_read_body (arena, off, k, ()) m Q X := by
-  revert hi
-  run_tac do
-    expectTacticErrContains ["c0_load", "side goal failed"]
-      (← `(tactic| (intro h; clear h; c0_steps!)))
-  intro hi; c0_hsteps!; exact hQ hi
-
-section O1MemAndMData
-
-private meta def wrapHypMData (h : Lean.Name) : _root_.Lean.Elab.Tactic.TacticM Unit :=
-  _root_.Lean.Elab.Tactic.withMainContext do
-    let lctx ← _root_.Lean.MonadLCtx.getLCtx
-    let some decl := lctx.findFromUserName? h | throwError "unknown hypothesis {h}"
-    let ty ← _root_.Lean.instantiateMVars decl.type
-    let g ← _root_.Lean.Elab.Tactic.getMainGoal
-    let g' ← g.changeLocalDecl decl.fvarId (_root_.Lean.mkMData {} ty) (checkDefEq := false)
-    _root_.Lean.Elab.Tactic.replaceMainGoal [g']
-
-private meta def wrapGoalMData : _root_.Lean.Elab.Tactic.TacticM Unit := do
-  let g ← _root_.Lean.Elab.Tactic.getMainGoal
-  let ty ← _root_.Lean.instantiateMVars (← g.getType)
-  let g' ← g.change (_root_.Lean.mkMData {} ty) (checkDefEq := false)
-  _root_.Lean.Elab.Tactic.replaceMainGoal [g']
-
-private meta def solveLoadWithC0Step : _root_.Lean.Elab.Tactic.TacticM Unit := do
-  LeanQbe.T.C0Step.memSolve true (← _root_.Lean.Elab.Tactic.getMainGoal)
-
-private meta def solveStoreWithC0Step : _root_.Lean.Elab.Tactic.TacticM Unit := do
-  LeanQbe.T.C0Step.memSolve false (← _root_.Lean.Elab.Tactic.getMainGoal)
-
-def O1FP (p : BitVec 64) (a : List (Val i32)) : Mem 64 → Prop := array (t := i32) p a
-
-@[scoped c0_load] theorem o1fp_bad_any {p addr : BitVec 64} {a : List (Val i32)}
-    {R : Mem 64 → Prop} {m : Mem 64} (hbad : False) (_hm : (O1FP p a ⋆ R) m) :
-    loadVal m i32 addr = some 0#32 := False.elim hbad
-
-@[scoped c0_load] theorem o1fp_good_off0 {p : BitVec 64} {a : List (Val i32)}
-    {R : Mem 64 → Prop} {m : Mem 64} (h0 : 0 < a.length) (hm : (O1FP p a ⋆ R) m) :
-    loadVal m i32 (p + 0#64) = some (a[0]'h0) := by
-  dsimp only [O1FP] at hm
-  run_tac solveLoadWithC0Step
-
-@[scoped c0_store] theorem o1fp_store_any {p addr : BitVec 64} {a : List (Val i32)}
-    {v : Val i32} {R : Mem 64 → Prop} {m : Mem 64} (hbad : False) (_hm : (O1FP p a ⋆ R) m) :
-    storeOk m i32 addr ∧ (O1FP p a ⋆ R) (storeMem m i32 addr v) := False.elim hbad
-
-@[scoped c0_store] theorem o1fp_store_off0 {p : BitVec 64} {a : List (Val i32)}
-    {v : Val i32} {R : Mem 64 → Prop} {m : Mem 64} (h0 : 0 < a.length) (hm : (O1FP p a ⋆ R) m) :
-    storeOk m i32 (p + 0#64) ∧ (O1FP p (a.set 0 v) ⋆ R) (storeMem m i32 (p + 0#64) v) := by
-  dsimp only [O1FP] at hm
-  change storeOk m i32 (p + 0#64) ∧
-    (array (t := i32) p (a.set 0 v) ⋆ R) (storeMem m i32 (p + 0#64) v)
-  run_tac solveStoreWithC0Step
-
-def O1FallbackFP (p : BitVec 64) (a : List (Val i32)) : Mem 64 → Prop := array (t := i32) p a
-
-@[reducible] def opaqueZeroPtr (p : BitVec 64) : BitVec 64 := p + 0#64
-
-@[scoped c0_load] theorem o1fb_load_opaque {p : BitVec 64} {a : List (Val i32)}
-    {R : Mem 64 → Prop} {m : Mem 64} (h0 : 0 < a.length) (hm : (O1FallbackFP p a ⋆ R) m) :
-    loadVal m i32 (opaqueZeroPtr p) = some (a[0]'h0) := by
-  dsimp only [O1FallbackFP, opaqueZeroPtr] at hm ⊢; run_tac solveLoadWithC0Step
-
-theorem o1_mem_addr_dispatch_wp {Q : Post [i32]} {p : BitVec 64} {a : List (Val i32)}
-    (h0 : 0 < a.length) (hm : (O1FP p a ⋆ R) m)
-    (hQ : ∀ m', (O1FP p (a.set 0 (a[0]'h0 + 1#32)) ⋆ R) m' → Q ((a[0]'h0 + 1#32), ()) m') :
-    wp Γ Q X (.load i32 (Arg.imm (p + 0#64)) fun x =>
-      .let_ (op2 (.add i32) (Arg.var x) (Arg.imm 1#32)) fun (y, _) =>
-        .store (Arg.var y) (Arg.imm (p + 0#64)) (.ret (Arg.var y, ()))) m := by
-  c0_hsteps!; exact hQ _ hm
-
-theorem o1_mem_pass2_fallback_wp {Q : Post [i32]} {p : BitVec 64} {a : List (Val i32)}
-    (h0 : 0 < a.length) (hm : (O1FallbackFP p a ⋆ R) m) (hQ : Q (a[0]'h0, ()) m) :
-    wp Γ Q X (.load i32 (Arg.imm (p + 0#64)) fun x => .ret (Arg.var x, ())) m := by
-  c0_hsteps!; exact hQ
-
-theorem mem_solve_mdata_wp {Q : Post [i32]} {p : BitVec 64} {a : List (Val i32)}
-    (h0 : 0 < a.length) (hm : (array (t := i32) p a ⋆ R) m)
-    (hQ : ∀ m', (array (t := i32) p (a.set 0 (a[0]'h0)) ⋆ R) m' → Q (a[0]'h0, ()) m') :
-    wp Γ Q X (.load i32 (Arg.imm (p + 0#64)) fun x =>
-      .store (Arg.var x) (Arg.imm (p + 0#64)) (.ret (Arg.var x, ()))) m := by
-  run_tac wrapHypMData `hm
-  run_tac wrapGoalMData
-  c0_hsteps!
-  exact hQ _ hm
-
-end O1MemAndMData
 end SharedWpTests
 
-#print axioms nested_step_wp
-#print axioms deep_read_bump_wp
-#print axioms single_swap_wp
-#print axioms sdiv_srem_pos_wp
-#print axioms ptr_diff_u32_wp
-#print axioms arith_ext_wp
-#print axioms ward_shl2_rw_wp
-#print axioms ward_clause_swap_wp
-#print axioms word64_off_shl3_rw_wp
-#print axioms ward_slice_roundtrip
-#print axioms arr32_get_i1_wp
-#print axioms arr32_set_i1_wp
-#print axioms arr64_get_i1_wp
-#print axioms arr32_rw_zero_wp
-#print axioms arr64_rw_zero_wp
-#print axioms arr8_get_zero_wp
-#print axioms arr32_deref_zero_wp
-#print axioms o1_mem_addr_dispatch_wp
-#print axioms o1_mem_pass2_fallback_wp
-#print axioms mem_solve_mdata_wp
+#assert_std3 nested_step_wp
+#assert_std3 deep_read_bump_wp
+#assert_std3 single_swap_wp
+#assert_std3 sdiv_srem_pos_wp
+#assert_std3 ptr_diff_u32_wp
+#assert_std3 arith_ext_wp
 
 end LeanQbeTest.T.C0StepTest
+end

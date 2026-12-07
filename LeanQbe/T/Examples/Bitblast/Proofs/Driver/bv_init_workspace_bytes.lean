@@ -6,19 +6,20 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # Exact-Bytes Partitioning & Joining Helpers for `bv_init_workspace`
 
 Pure byte-level splitting and joining theorems supporting `bv_init_workspace_bytes_wp`:
-- `bvInitHtSlotsLoop`, `bvInitAtomBases`, `bvInitOutDataBytes`
+- `bvInitHtSlotsLoop`, `bvInitAtomBases`, `bvInitOutDataBytes`, `bvInitCfgExact`
 - `bytes_split_initWorkspace_sep`, `bytes_join_data_out`
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver
 
@@ -49,8 +50,7 @@ private theorem bytes_split_right {a : BitVec 64} {bs : List UInt8} (k : Nat)
     (hm : (L ⋆ (bytes a bs ⋆ F)) m) :
     ((L ⋆ bytes a (bs.take k)) ⋆ (bytes (a + BitVec.ofNat 64 k) (bs.drop k) ⋆ F)) m := by
   have h1 : (bytes a bs ⋆ (L ⋆ F)) m := sep_ac hm
-  have h2 := bytes_split_at_sep k hk hfit h1
-  exact sep_ac h2
+  exact sep_ac (bytes_split_at_sep k hk hfit h1)
 
 private theorem bytes_join_next {a : BitVec 64} {xs ys : List UInt8}
     (hfit : xs.length + ys.length ≤ 2 ^ 64) {F : Mem 64 → Prop} {m : Mem 64}
@@ -60,6 +60,20 @@ private theorem bytes_join_next {a : BitVec 64} {xs ys : List UInt8}
   change (Eq (xs.At a) ⋆ (Eq (ys.At (a + BitVec.ofNat 64 xs.length)) ⋆ F)) m at hm
   rw [← sep_assoc, ← he] at hm
   exact hm
+
+private theorem bytes_join_step {base a : BitVec 64} {xs ys : List UInt8}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (ha : a = base + BitVec.ofNat 64 xs.length)
+    (hfit : xs.length + ys.length ≤ 2 ^ 64)
+    (hm : (bytes base xs ⋆ (bytes a ys ⋆ F)) m) :
+    (bytes base (xs ++ ys) ⋆ F) m := by
+  subst ha; exact bytes_join_next hfit hm
+
+private theorem wb128_add_eq {wb a : BitVec 64} {n : Nat}
+    (h : a = wb + BitVec.ofNat 64 (128 + n)) :
+    a = wb + 128 + BitVec.ofNat 64 n := by
+  rw [h, show (128 : BitVec 64) = BitVec.ofNat 64 128 from rfl,
+    BitVec.add_assoc, ← BitVec.ofNat_add]
 
 @[expose] public def bvInitHtSlotsLoop (rem s : Nat) : Nat :=
   if _h : 8 * s ≤ rem / 2 ∧ s < 2 ^ 30 ∧ 0 < s then
@@ -106,7 +120,7 @@ public theorem bvInitAtomBases_eq {progBytes : List UInt8} {nv : Nat} {ab : List
     (hpref : ∀ k < nv, (ab.getD k 0#32).toNat = countAtoms progBytes k) :
     ab = bvInitAtomBases progBytes nv := by
   apply List.ext_getElem (by simp [bvInitAtomBases, hlen])
-  intro k hk1 hk2
+  intro k hk1 _
   have hkn : k < nv := hlen ▸ hk1
   have hk_get := hpref k hkn
   simp only [bvInitAtomBases, List.getElem_map, List.getElem_range]
@@ -176,7 +190,6 @@ public theorem bytes_split_initWorkspace_sep (cfg : BVWorkspaceCfg) (bs : List U
   have hadd1 : ∀ (a : BitVec 64) (x y : Nat),
       a + BitVec.ofNat 64 x + BitVec.ofNat 64 y = a + BitVec.ofNat 64 (x + y) := fun a x y => by
     rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  have hp_ab : cfg.work_base + BitVec.ofNat 64 128 = cfg.work_base + 128 := rfl
   have hp_apad : cfg.work_base + 128 + BitVec.ofNat 64 (4 * cfg.n_vars) =
       cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars) := by
     rw [show cfg.work_base + 128 = cfg.work_base + BitVec.ofNat 64 128 from rfl, hadd1]
@@ -187,8 +200,7 @@ public theorem bytes_split_initWorkspace_sep (cfg : BVWorkspaceCfg) (bs : List U
       128 + cfg.atom_bytes by omega]
   have hp_spad : cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes) +
       BitVec.ofNat 64 (4 * cfg.n_nodes) =
-      cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes) := by
-    rw [hadd1]
+      cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes) := hadd1 ..
   have hp_aig : cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes) +
       BitVec.ofNat 64 (cfg.slice_bytes - 4 * cfg.n_nodes) = cfg.aig_ptr := by
     rw [hadd1, haig_ptr, show 128 + cfg.atom_bytes + 4 * cfg.n_nodes +
@@ -229,27 +241,22 @@ public theorem bytes_split_initWorkspace_sep (cfg : BVWorkspaceCfg) (bs : List U
   have hlen_lp : ((bs.drop (128 + cfg.atom_bytes + cfg.slice_bytes + 8 * cfg.aig_cap +
       4 * cfg.ht_slots)).take (4 * cfg.lits_cap)).length = 4 * cfg.lits_cap :=
     List.length_take_of_le (by simp [hbs_len]; omega)
-  have hm_hdr := sep_ex_l.mp (sep_mono (fun _ h =>
+  obtain ⟨hdr0, hm_hdr⟩ := sep_ex_l.mp (sep_mono (fun _ h =>
     region_to_bvHdrMem (hlen_hdr ▸ bytes_to_region h)) hm7')
-  obtain ⟨hdr0, hm_hdr⟩ := hm_hdr
-  have hm_ab := sep_ex_l.mp (sep_mono (fun _ h =>
+  obtain ⟨ab0, hx_ab⟩ := sep_ex_l.mp (sep_mono (fun _ h =>
     region_to_array32 cfg.n_vars (by omega) (hlen_ab ▸ bytes_to_region h)) (sep_pull1 hm_hdr))
-  obtain ⟨ab0, hx_ab⟩ := hm_ab
   obtain ⟨hab0, hm_ab⟩ := sep_pure_l.mp hx_ab
-  have hm_so := sep_ex_l.mp (sep_mono (fun _ h =>
+  obtain ⟨so0, hx_so⟩ := sep_ex_l.mp (sep_mono (fun _ h =>
     bytes_to_array32 cfg.n_nodes hlen_so (by omega) h) (sep_pull3 hm_ab))
-  obtain ⟨so0, hx_so⟩ := hm_so
   obtain ⟨hso0, hm_so⟩ := sep_pure_l.mp hx_so
   obtain ⟨hso_bs, hm_so⟩ := sep_pure_l.mp hm_so
   rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm_so
-  have hm_ht := sep_ex_l.mp (sep_mono (fun _ h =>
+  obtain ⟨ht0, hx_ht⟩ := sep_ex_l.mp (sep_mono (fun _ h =>
     region_to_array32 cfg.ht_slots (by omega) (hlen_ht ▸ bytes_to_region h)) (sep_pull3 hm_so))
-  obtain ⟨ht0, hx_ht⟩ := hm_ht
   obtain ⟨hht0, hm_ht⟩ := sep_pure_l.mp hx_ht
   rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm_ht
-  have hm_lp := sep_ex_l.mp (sep_mono (fun _ h =>
+  obtain ⟨lp0, hx_lp⟩ := sep_ex_l.mp (sep_mono (fun _ h =>
     bytes_to_array32 cfg.lits_cap hlen_lp (by omega) h) (sep_pull1 hm_ht))
-  obtain ⟨lp0, hx_lp⟩ := hm_lp
   obtain ⟨hlp0, hm_lp⟩ := sep_pure_l.mp hx_lp
   obtain ⟨hlp_bs, hm_lp⟩ := sep_pure_l.mp hm_lp
   rw [show (fun m => bvHdrMem cfg.work_base hdr0 m) = bvHdrMem cfg.work_base hdr0 from rfl] at hm_lp
@@ -312,102 +319,26 @@ public theorem bytes_join_data_out {cfg : BVWorkspaceCfg} {hdr2 : BVHdrState}
     rw [hlp_bs]; exact List.length_take_of_le (by simp [hinit_len]; omega)
   have hlpad_len :
       (initBytes.drop (128 + atomB + sliceB + 8 * cfg.aig_cap + 4 * s + 4 * lcap)).length =
-        litsB - 4 * lcap := by
-    rw [List.length_drop, hinit_len]; omega
-  have hab_fit : i32.bytes * ab.length ≤ 2 ^ 64 := by rw [← bytesOf_length, hab_len]; omega
-  have hso_fit : i32.bytes * so0.length ≤ 2 ^ 64 := by rw [← bytesOf_length, hso_len]; omega
+        litsB - 4 * lcap := by rw [List.length_drop, hinit_len]; omega
+  have ha_i32 : ∀ (p : BitVec 64) (xs : List (BitVec 32)), i32.bytes * xs.length ≤ 2 ^ 64 →
+      array (t := i32) p xs = bytes p (bytesOf (t := i32) xs) := fun p xs hf => by
+    funext h; exact propext ⟨fun ha => (array_eq_bytesOf _ _ hf ha).symm,
+      fun hb => hb ▸ array_bytes _ _ hf⟩
+  have ha_ab := ha_i32 (cfg.work_base + 128) ab (by rw [← bytesOf_length, hab_len]; omega)
+  have ha_so := ha_i32 (cfg.work_base + BitVec.ofNat 64 (128 + atomB)) so0
+    (by rw [← bytesOf_length, hso_len]; omega)
+  have ha_ht := ha_i32 cfg.ht_ptr (List.replicate s 0#32)
+    (by rw [← bytesOf_length, hht_len]; omega)
+  have ha_lp := ha_i32 cfg.lits_ptr lp0 (by rw [← bytesOf_length, hlp_len]; omega)
   have haw_fit : i64.bytes * aw.length ≤ 2 ^ 64 := by rw [← bytesOf_length, haw_len]; omega
-  have hht_fit : i32.bytes * (List.replicate s 0#32).length ≤ 2 ^ 64 := by
-    rw [← bytesOf_length, hht_len]; omega
-  have hlp_fit : i32.bytes * lp0.length ≤ 2 ^ 64 := by rw [← bytesOf_length, hlp_len]; omega
-  have ha_ab : array (t := i32) (cfg.work_base + 128) ab =
-      bytes (cfg.work_base + 128) (bytesOf (t := i32) ab) := by
-    funext h; exact propext ⟨fun ha => (array_eq_bytesOf _ _ hab_fit ha).symm,
-      fun hb => hb ▸ array_bytes _ _ hab_fit⟩
-  have ha_so : array (t := i32) (cfg.work_base + BitVec.ofNat 64 (128 + atomB)) so0 =
-      bytes (cfg.work_base + BitVec.ofNat 64 (128 + atomB)) (bytesOf (t := i32) so0) := by
-    funext h; exact propext ⟨fun ha => (array_eq_bytesOf _ _ hso_fit ha).symm,
-      fun hb => hb ▸ array_bytes _ _ hso_fit⟩
   have ha_aw : array64 cfg.aig_ptr aw = bytes cfg.aig_ptr (bytesOf (t := i64) aw) := by
     funext h; rw [array64_eq_array]
     exact propext ⟨fun ha => (array_eq_bytesOf _ _ haw_fit ha).symm,
       fun hb => hb ▸ array_bytes _ _ haw_fit⟩
-  have ha_ht : array (t := i32) cfg.ht_ptr (List.replicate s 0#32) =
-      bytes cfg.ht_ptr (bytesOf (t := i32) (List.replicate s 0#32)) := by
-    funext h; exact propext ⟨fun ha => (array_eq_bytesOf _ _ hht_fit ha).symm,
-      fun hb => hb ▸ array_bytes _ _ hht_fit⟩
-  have ha_lp : array (t := i32) cfg.lits_ptr lp0 =
-      bytes cfg.lits_ptr (bytesOf (t := i32) lp0) := by
-    funext h; exact propext ⟨fun ha => (array_eq_bytesOf _ _ hlp_fit ha).symm,
-      fun hb => hb ▸ array_bytes _ _ hlp_fit⟩
   rw [hs_mod, ha_ab, ha_so, ha_aw, ha_ht, ha_lp, hso_bs, haw_bs, hlp_bs] at hm
-  unfold bvInitOutDataBytes
-  dsimp only
+  unfold bvInitOutDataBytes; dsimp only
   rw [← hcfg_nv, ← hcfg_nn, ← hab_def, ← hsb_def, ← hcfg_ac, ← hs_loop, ← hlb_def, ← hlc_def,
     ← hab_eq]
-  have hadd1 : ∀ (a : BitVec 64) (x y : Nat),
-      a + BitVec.ofNat 64 x + BitVec.ofNat 64 y = a + BitVec.ofNat 64 (x + y) := fun a x y => by
-    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  have ha1 : cfg.work_base + 128 + BitVec.ofNat 64 (bytesOf (t := i32) ab).length =
-      cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars) := by
-    rw [hab_len, show (128 : BitVec 64) = BitVec.ofNat 64 128 from rfl, hadd1]
-  have ha2 : cfg.work_base + 128 + BitVec.ofNat 64 ((bytesOf (t := i32) ab ++
-      (initBytes.drop (128 + 4 * cfg.n_vars)).take (atomB - 4 * cfg.n_vars)).length) =
-      cfg.work_base + BitVec.ofNat 64 (128 + atomB) := by
-    rw [List.length_append, hab_len, hapad_len,
-      show (128 : BitVec 64) = BitVec.ofNat 64 128 from rfl, hadd1,
-      show 128 + (4 * cfg.n_vars + (atomB - 4 * cfg.n_vars)) = 128 + atomB by omega]
-  have ha3 : cfg.work_base + 128 + BitVec.ofNat 64 ((bytesOf (t := i32) ab ++
-      (initBytes.drop (128 + 4 * cfg.n_vars)).take (atomB - 4 * cfg.n_vars) ++
-      (initBytes.drop (128 + atomB)).take (4 * cfg.n_nodes)).length) =
-      cfg.work_base + BitVec.ofNat 64 (128 + atomB + 4 * cfg.n_nodes) := by
-    simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len]
-    rw [show (128 : BitVec 64) = BitVec.ofNat 64 128 from rfl, hadd1,
-      show 128 + (4 * cfg.n_vars + (atomB - 4 * cfg.n_vars) + 4 * cfg.n_nodes) =
-        128 + atomB + 4 * cfg.n_nodes by omega]
-  have ha4 : cfg.work_base + 128 + BitVec.ofNat 64 ((bytesOf (t := i32) ab ++
-      (initBytes.drop (128 + 4 * cfg.n_vars)).take (atomB - 4 * cfg.n_vars) ++
-      (initBytes.drop (128 + atomB)).take (4 * cfg.n_nodes) ++
-      (initBytes.drop (128 + atomB + 4 * cfg.n_nodes)).take (sliceB - 4 * cfg.n_nodes)).length) =
-      cfg.aig_ptr := by
-    simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len]
-    rw [show (128 : BitVec 64) = BitVec.ofNat 64 128 from rfl, hadd1, hcfg_ap,
-      show 128 + (4 * cfg.n_vars + (atomB - 4 * cfg.n_vars) + 4 * cfg.n_nodes +
-        (sliceB - 4 * cfg.n_nodes)) = 128 + atomB + sliceB by omega]
-  have ha5 : cfg.work_base + 128 + BitVec.ofNat 64 ((bytesOf (t := i32) ab ++
-      (initBytes.drop (128 + 4 * cfg.n_vars)).take (atomB - 4 * cfg.n_vars) ++
-      (initBytes.drop (128 + atomB)).take (4 * cfg.n_nodes) ++
-      (initBytes.drop (128 + atomB + 4 * cfg.n_nodes)).take (sliceB - 4 * cfg.n_nodes) ++
-      (initBytes.drop (128 + atomB + sliceB)).take (8 * cfg.aig_cap)).length) =
-      cfg.ht_ptr := by
-    simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len,
-      hspad_len, haw_bs ▸ haw_len]
-    rw [show (128 : BitVec 64) = BitVec.ofNat 64 128 from rfl, hadd1, hcfg_hp, hcfg_ap, hadd1]
-    congr 2; omega
-  have ha6 : cfg.work_base + 128 + BitVec.ofNat 64 ((bytesOf (t := i32) ab ++
-      (initBytes.drop (128 + 4 * cfg.n_vars)).take (atomB - 4 * cfg.n_vars) ++
-      (initBytes.drop (128 + atomB)).take (4 * cfg.n_nodes) ++
-      (initBytes.drop (128 + atomB + 4 * cfg.n_nodes)).take (sliceB - 4 * cfg.n_nodes) ++
-      (initBytes.drop (128 + atomB + sliceB)).take (8 * cfg.aig_cap) ++
-      bytesOf (t := i32) (List.replicate s 0#32)).length) = cfg.lits_ptr := by
-    simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len,
-      haw_bs ▸ haw_len, hht_len]
-    rw [show (128 : BitVec 64) = BitVec.ofNat 64 128 from rfl, hadd1, hcfg_lp, hcfg_hp, hcfg_ap,
-      hadd1, hadd1]
-    congr 2; omega
-  have ha7 : cfg.work_base + 128 + BitVec.ofNat 64 ((bytesOf (t := i32) ab ++
-      (initBytes.drop (128 + 4 * cfg.n_vars)).take (atomB - 4 * cfg.n_vars) ++
-      (initBytes.drop (128 + atomB)).take (4 * cfg.n_nodes) ++
-      (initBytes.drop (128 + atomB + 4 * cfg.n_nodes)).take (sliceB - 4 * cfg.n_nodes) ++
-      (initBytes.drop (128 + atomB + sliceB)).take (8 * cfg.aig_cap) ++
-      bytesOf (t := i32) (List.replicate s 0#32) ++
-      (initBytes.drop (128 + atomB + sliceB + 8 * cfg.aig_cap + 4 * s)).take (4 * lcap)).length) =
-      cfg.lits_ptr + BitVec.ofNat 64 (4 * lcap) := by
-    simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len,
-      haw_bs ▸ haw_len, hht_len, hlp_bs ▸ hlp_len]
-    rw [show (128 : BitVec 64) = BitVec.ofNat 64 128 from rfl, hadd1, hcfg_lp, hcfg_hp, hcfg_ap,
-      hadd1, hadd1, hadd1]
-    congr 2; omega
   have hm0 : (bytes (cfg.work_base + 128) (bytesOf (t := i32) ab) ⋆
       (bytes (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
         ((initBytes.drop (128 + 4 * cfg.n_vars)).take (atomB - 4 * cfg.n_vars)) ⋆
@@ -422,28 +353,46 @@ public theorem bytes_join_data_out {cfg : BVWorkspaceCfg} {hdr2 : BVHdrState}
       (bytes (cfg.lits_ptr + BitVec.ofNat 64 (4 * lcap))
         (initBytes.drop (128 + atomB + sliceB + 8 * cfg.aig_cap + 4 * s + 4 * lcap)) ⋆
       (bvHdrMem cfg.work_base hdr2 ⋆ bytes progPtr progBytes ⋆ R))))))))) m := sep_ac hm
-  rw [← ha1] at hm0
-  have h1 := bytes_join_next (by rw [hab_len, hapad_len]; omega) hm0
-  rw [← ha2] at h1
-  have h2 := bytes_join_next
+  have h1 := bytes_join_step (wb128_add_eq (by rw [hab_len]))
+    (by rw [hab_len, hapad_len]; omega) hm0
+  have h2 := bytes_join_step
+    (wb128_add_eq (by simp only [List.length_append, hab_len, hapad_len]; congr 2; omega))
     (by simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len]; omega) h1
-  rw [← ha3] at h2
-  have h3 := bytes_join_next
+  have h3 := bytes_join_step
+    (wb128_add_eq (by
+      simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len]; congr 2; omega))
     (by simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len]; omega) h2
-  rw [← ha4] at h3
-  have h4 := bytes_join_next
+  have h4 := bytes_join_step
+    (wb128_add_eq (by
+      rw [hcfg_ap]
+      simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len]
+      congr 2; omega))
     (by simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len,
       haw_bs ▸ haw_len]; omega) h3
-  rw [← ha5] at h4
-  have h5 := bytes_join_next
+  have h5 := bytes_join_step
+    (wb128_add_eq (by
+      rw [hcfg_hp, hcfg_ap, BitVec.add_assoc, ← BitVec.ofNat_add]
+      simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len,
+        haw_bs ▸ haw_len]
+      congr 2; omega))
     (by simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len,
       haw_bs ▸ haw_len, hht_len]; omega) h4
-  rw [← ha6] at h5 ha7
-  have h6 := bytes_join_next
+  have h6 := bytes_join_step
+    (wb128_add_eq (by
+      rw [hcfg_lp, hcfg_hp, hcfg_ap, BitVec.add_assoc, ← BitVec.ofNat_add,
+        BitVec.add_assoc, ← BitVec.ofNat_add]
+      simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len,
+        haw_bs ▸ haw_len, hht_len]
+      congr 2; omega))
     (by simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len,
       haw_bs ▸ haw_len, hht_len, hlp_bs ▸ hlp_len]; omega) h5
-  rw [← ha7] at h6
-  have h7 := bytes_join_next
+  have h7 := bytes_join_step
+    (wb128_add_eq (by
+      rw [hcfg_lp, hcfg_hp, hcfg_ap, BitVec.add_assoc, ← BitVec.ofNat_add,
+        BitVec.add_assoc, ← BitVec.ofNat_add, BitVec.add_assoc, ← BitVec.ofNat_add]
+      simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len,
+        haw_bs ▸ haw_len, hht_len, hlp_bs ▸ hlp_len]
+      congr 2; omega))
     (by simp only [List.length_append, hab_len, hapad_len, hso_bs ▸ hso_len, hspad_len,
       haw_bs ▸ haw_len, hht_len, hlp_bs ▸ hlp_len, hlpad_len]; omega) h6
   simp only [List.append_assoc] at h7

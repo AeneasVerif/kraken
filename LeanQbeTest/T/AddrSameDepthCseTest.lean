@@ -1,19 +1,19 @@
 module
 
 import LeanQbe.T.AddrRangeOptLemmas
-import LeanQbe.T.OptFlatAddrRangeLemmas
 import LeanQbe.T.MainFlatLemmas
 import LeanQbe.T.MainLinkReuseCalls
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Driver
 import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.AddrRangeOpt
-meta import LeanQbe.T.OptFlatAddrRange
 meta import LeanQbe.T.Flat
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.PrintAlign
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # M4-ADDR: Same-Depth Address Reassociation Tests (`AddrSameDepthCseTest`)
@@ -143,15 +143,14 @@ meta def armCompile (f : Fn) : String :=
 meta def countMatchingLines (s : String) (p : String → Bool) : Nat :=
   (s.splitOn "\n").foldl (fun acc ln => if p ln then acc + 1 else acc) 0
 
-meta def hasSubstr (s sub : String) : Bool :=
-  (s.splitOn sub).length > 1
+open LeanQbeTest.T.Common.StrUtil (strContains)
 
 meta def isAddX16Line (ln : String) : Bool :=
   ln.startsWith "add x16,"
 
 meta def isAddScaledNonX16Line (ln : String) : Bool :=
   ln.startsWith "add x" && !(ln.startsWith "add x16,") &&
-    (hasSubstr ln "lsl #2" || hasSubstr ln "uxtw #2")
+    (strContains ln "lsl #2" || strContains ln "uxtw #2")
 
 meta def armSameDepthDispFn : Fn :=
   ⟨"armSameDepthDisp", [i64, i64], [i32], fun _ _ (base, idx, ()) =>
@@ -216,13 +215,14 @@ meta def arenaAsm : String := armCompile armChainedArenaLoopFn
 -- `a2` or the loop, so the loop uses a single scaled-index `ldr w_, [x_, x_, lsl #2]`.
 #guard arenaAsm != ""
 #guard countMatchingLines arenaAsm isAddX16Line == 1
-#guard countMatchingLines arenaAsm (fun ln => hasSubstr ln "ldr w" && hasSubstr ln ", lsl #2]") == 1
+#guard countMatchingLines arenaAsm
+  (fun ln => strContains ln "ldr w" && strContains ln ", lsl #2]") == 1
 
 /-! ## 4. Standard-Axiom Audit -/
 
-#print axioms LeanQbe.T.Func.addrRangeOptWith_wf
-#print axioms LeanQbe.T.Func.addrRangeOptWith_spec
-#print axioms LeanQbe.T.denoteFunc_addrRangeOptFlatWith
-#print axioms LeanQbe.T.Func.addrRangeOptWith_callsOk
+#assert_std3 LeanQbe.T.Func.addrRangeOptWith_wf
+#assert_std3 LeanQbe.T.Func.addrRangeOptWith_spec
+#assert_std3 LeanQbe.T.AddrRangeOpt.denoteFunc_addrRangeOptFlatWith
+#assert_std3 LeanQbe.T.Func.addrRangeOptWith_callsOk
 
 end LeanQbeTest.T.AddrSameDepthCseTest

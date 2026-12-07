@@ -14,8 +14,10 @@ Vendor-neutral standard-cell abstraction for structural netlists:
 - `CombExpr`: auditable combinational Boolean formulas over cell input pin names
 - `ClockPolarity`, `ActivePol`, `ResetKind`: explicit distinction between **async** vs
   **sync** reset/set, active-high vs active-low reset & enable, and posedge vs negedge
-- `DffCellSpec`: single- and multi-bit flip-flops (`DFF_MB2`, `DFF_MB4`)
+- `DffCellSpec`: single- and multi-bit flip-flops (`DFF_MB2`, `DFF_MB4`, scan-mux `SDFF*`,
+  dual clear/preset, and inverted `QN` outputs)
 - `IcgCellSpec`: integrated clock-gating primitives (`ICG_POS`, `ICG_NEG`)
+- `LatchCellSpec`: level-sensitive lockup-latch primitives (`LOCKUP_LATCH_H`, `LOCKUP_LATCH_L`)
 - `BlackboxCellSpec`: black-box macro port declarations
 - `CellLib` & `genericCellLib`: parameterized cell lookup table with a complete
   generic standard-cell library
@@ -92,6 +94,11 @@ def flip : ClockPolarity → ClockPolarity
   | .posedge => .negedge
   | .negedge => .posedge
 
+/-- Total `String` label without `Std.Format`. -/
+def describe : ClockPolarity → String
+  | .posedge => "posedge"
+  | .negedge => "negedge"
+
 end ClockPolarity
 
 /-- Active signal polarity (active-high vs active-low). -/
@@ -118,6 +125,11 @@ def activeBool : ActivePol → Bool
   | .high => true
   | .low => false
 
+/-- Total `String` label without `Std.Format`. -/
+def describe : ActivePol → String
+  | .high => "high"
+  | .low => "low"
+
 end ActivePol
 
 /-- Flip-flop reset/preset timing discipline: none, asynchronous, or synchronous. -/
@@ -126,6 +138,16 @@ inductive ResetKind where
   | async
   | sync
   deriving DecidableEq, Repr, Inhabited
+
+namespace ResetKind
+
+/-- Total `String` label without `Std.Format`. -/
+def describe : ResetKind → String
+  | .none => "none"
+  | .async => "async"
+  | .sync => "sync"
+
+end ResetKind
 
 /-- Reset/preset specification for one flip-flop lane. -/
 structure DffResetSpec where
@@ -141,6 +163,17 @@ structure DffEnableSpec where
   pol : ActivePol := .high
   deriving DecidableEq, Repr, Inhabited
 
+/-- Scan-mux specification (`d_eff = if seActive then si else d`) for DFT scan flip-flops.
+When `siPrevLane = true` on lane `k + 1` of a multi-bit bank, the scan input comes from
+lane `k`'s `Q` output (internal scan daisy chain); otherwise it reads `siPin[siBit]`. -/
+structure DffScanSpec where
+  sePin : String := "SE"
+  sePol : ActivePol := .high
+  siPin : String := "SI"
+  siBit : Nat := 0
+  siPrevLane : Bool := false
+  deriving DecidableEq, Repr, Inhabited
+
 /-- Specification of a single 1-bit storage lane inside a single- or multi-bit DFF. -/
 structure DffLaneSpec where
   dPin : String
@@ -151,6 +184,8 @@ structure DffLaneSpec where
   qnBit : Nat := 0
   en : Option DffEnableSpec := none
   rst : DffResetSpec := {}
+  preset : DffResetSpec := {}
+  scan : Option DffScanSpec := none
   deriving DecidableEq, Repr, Inhabited
 
 /-- Single- or multi-bit D flip-flop standard-cell specification. -/
@@ -170,6 +205,21 @@ structure IcgCellSpec where
   edgePol : ClockPolarity := .posedge
   deriving DecidableEq, Repr, Inhabited
 
+/-- Level-sensitive latch specification (such as a DFT scan-chain lockup latch).
+When `transparent = true`, synchronous lowering treats the latch as a combinational
+pass-through (`Q := D`, optional `QN := !D`) only after verifying that `enPin` either
+traces to constant-active (`enPol.activeBool`) or to the module's ungated synchronous
+`rootClock`. Opaque/gated/arbitrary-enable latches and `transparent = false` latches
+are rejected during synchronous lowering. -/
+structure LatchCellSpec where
+  dPin : String := "D"
+  enPin : String := "E"
+  enPol : ActivePol := .high
+  qPin : String := "Q"
+  qnPin : Option String := some "QN"
+  transparent : Bool := true
+  deriving DecidableEq, Repr, Inhabited
+
 /-- Named port of a black-box macro cell. -/
 structure BlackboxPortSpec where
   name : String
@@ -187,8 +237,72 @@ inductive CellKind where
   | comb (spec : CombCellSpec)
   | dff (spec : DffCellSpec)
   | icg (spec : IcgCellSpec)
+  | latch (spec : LatchCellSpec)
   | blackbox (spec : BlackboxCellSpec)
   deriving DecidableEq, Repr, Inhabited
+
+namespace DffCellSpec
+
+/-- Declared `(pinName, bitIndex)` pairs referenced by a `DffCellSpec`. -/
+def pinBitRefs (spec : DffCellSpec) : List (String × Nat) :=
+  (spec.clkPin, 0) ::
+    spec.lanes.flatMap fun lane =>
+      let base : List (String × Nat) := [(lane.dPin, lane.dBit), (lane.qPin, lane.qBit)]
+      let qnL := match lane.qnPin with | some p => [(p, lane.qnBit)] | none => []
+      let enL := match lane.en with | some es => [(es.pin, 0)] | none => []
+      let rstL :=
+        match lane.rst.kind, lane.rst.pin with
+        | .none, _ | _, none => []
+        | _, some p => [(p, 0)]
+      let setL :=
+        match lane.preset.kind, lane.preset.pin with
+        | .none, _ | _, none => []
+        | _, some p => [(p, 0)]
+      let scanL :=
+        match lane.scan with
+        | none => []
+        | some sc =>
+          (sc.sePin, 0) :: (if sc.siPrevLane then [] else [(sc.siPin, sc.siBit)])
+      base ++ qnL ++ enL ++ rstL ++ setL ++ scanL
+
+/-- Expected bit width of `pin` on `spec` (`none` if `pin` is not a valid port of `spec`). -/
+def portWidth? (spec : DffCellSpec) (pin : String) : Option Nat :=
+  let hits := spec.pinBitRefs.filter (fun (p, _) => p == pin)
+  if hits.isEmpty then none
+  else some (hits.foldl (fun acc (_, b) => max acc (b + 1)) 1)
+
+/-- Expected bit width of a known pin `pin` on `spec` (defaulting to `1`). -/
+def pinWidth (spec : DffCellSpec) (pin : String) : Nat :=
+  (spec.portWidth? pin).getD 1
+
+end DffCellSpec
+
+namespace CellKind
+
+/-- Expected bit width of `port` on a standard cell or black-box macro (`none` if `port` is
+not a declared pin of this cell). -/
+def portWidth? (k : CellKind) (port : String) : Option Nat :=
+  match k with
+  | .comb spec =>
+    if spec.inputs.contains port || spec.outputs.any (fun (p, _) => p == port) then some 1
+    else none
+  | .dff spec => spec.portWidth? port
+  | .icg spec =>
+    if port == spec.clkPin || port == spec.enPin || port == spec.gclkPin ||
+        spec.tePin == some port then
+      some 1
+    else
+      none
+  | .latch spec =>
+    if port == spec.dPin || port == spec.enPin || port == spec.qPin ||
+        spec.qnPin == some port then
+      some 1
+    else
+      none
+  | .blackbox spec =>
+    (spec.ports.find? (fun p => p.name == port)).map (·.width)
+
+end CellKind
 
 /-! ## 3. Parameterized Cell Library & Generic Standard-Cell Library -/
 
@@ -225,22 +339,62 @@ def comb1 (a : String) (e : CombExpr) : CellKind :=
 def comb2 (a b : String) (e : CombExpr) : CellKind :=
   .comb { inputs := [a, b], outputs := [("Y", e)] }
 
+def comb3 (a b c : String) (e : CombExpr) : CellKind :=
+  .comb { inputs := [a, b, c], outputs := [("Y", e)] }
+
 def stdLane (en : Option DffEnableSpec := none)
-    (rst : DffResetSpec := {}) : DffLaneSpec :=
-  { dPin := "D", qPin := "Q", qnPin := some "QN", en := en, rst := rst }
+    (rst : DffResetSpec := {}) (preset : DffResetSpec := {})
+    (scan : Option DffScanSpec := none) : DffLaneSpec :=
+  { dPin := "D", qPin := "Q", qnPin := some "QN"
+  , en := en, rst := rst, preset := preset, scan := scan }
 
-def bankLane (idx : Nat) : DffLaneSpec :=
-  { dPin := s!"D{idx}", qPin := s!"Q{idx}" }
+def scanLane (en : Option DffEnableSpec := none)
+    (rst : DffResetSpec := {}) (preset : DffResetSpec := {})
+    (scan : DffScanSpec := {}) : DffLaneSpec :=
+  stdLane en rst preset (some scan)
 
-/-- Generic, vendor-neutral standard-cell library (`AND2`, `OR2`, `NAND2`, `NOR2`, `XOR2`,
-`XNOR2`, `INV`, `BUF`, `MUX2`, `AOI21`, `OAI21`, `HA`, `FA`, `TIE0`, `TIE1`, `DFF`,
-`DFF_ARST`, `DFF_SRST`, `DFF_EN`, `DFF_EN_ARST`, `DFF_MB2`, `DFF_MB4`, `ICG_POS`, `ICG_NEG`,
-plus active-low and negedge variants). -/
+def bankLane (idx : Nat) (en : Option DffEnableSpec := none)
+    (rst : DffResetSpec := {}) (preset : DffResetSpec := {})
+    (scan : Option DffScanSpec := none) : DffLaneSpec :=
+  { dPin := s!"D{idx}", qPin := s!"Q{idx}", qnPin := some s!"QN{idx}"
+  , en := en, rst := rst, preset := preset, scan := scan }
+
+/-- Construct `n` multi-bit DFF lanes with optional shared reset/preset/enable and internal
+daisy-chained DFT scan path (`SI -> lane 0 -> lane 1 -> ... -> lane (n - 1)`). -/
+def scanBankLanes (n : Nat) (rst : DffResetSpec := {}) (preset : DffResetSpec := {})
+    (en : Option DffEnableSpec := none) (sePin : String := "SE")
+    (sePol : ActivePol := .high) (siPin : String := "SI") : List DffLaneSpec :=
+  (List.range n).map fun idx =>
+    bankLane idx en rst preset
+      (some { sePin := sePin, sePol := sePol, siPin := siPin, siPrevLane := idx != 0 })
+
+/-- Generic, vendor-neutral standard-cell library (`AND2/3`, `OR2/3`, `NAND2/3`, `NOR2/3`,
+`XOR2`, `XNOR2`, `INV`, `BUF`, `MUX2`, `AOI21/22`, `OAI21/22`, `HA`, `FA`, `TIE0/1`, `DFF*`,
+scan-mux `SDFF*`, dual clear/preset, multi-bit `DFF_MB2/4` & `SDFF_MB2/4` with `QN`,
+`ICG_POS/NEG`, and transparent lockup latches `LOCKUP_LATCH_H/L`). -/
 def genericCellEntries : List (String × CellKind) :=
+  let arstHi : DffResetSpec := { kind := .async, pin := some "RST", pol := .high }
+  let arstLo : DffResetSpec := { kind := .async, pin := some "RST_N", pol := .low }
+  let srstHi : DffResetSpec := { kind := .sync, pin := some "RST", pol := .high }
+  let srstLo : DffResetSpec := { kind := .sync, pin := some "RST_N", pol := .low }
+  let asetHi : DffResetSpec :=
+    { kind := .async, pin := some "SET", pol := .high, resetVal := true }
+  let asetLo : DffResetSpec :=
+    { kind := .async, pin := some "SET_N", pol := .low, resetVal := true }
+  let ssetHi : DffResetSpec :=
+    { kind := .sync, pin := some "SET", pol := .high, resetVal := true }
+  let ssetLo : DffResetSpec :=
+    { kind := .sync, pin := some "SET_N", pol := .low, resetVal := true }
+  let enHi : Option DffEnableSpec := some { pin := "EN", pol := .high }
+  let enLo : Option DffEnableSpec := some { pin := "EN_N", pol := .low }
   [ ("AND2", comb2 "A" "B" (.and (.pin "A") (.pin "B")))
+  , ("AND3", comb3 "A" "B" "C" (.and (.and (.pin "A") (.pin "B")) (.pin "C")))
   , ("OR2", comb2 "A" "B" (.or (.pin "A") (.pin "B")))
+  , ("OR3", comb3 "A" "B" "C" (.or (.or (.pin "A") (.pin "B")) (.pin "C")))
   , ("NAND2", comb2 "A" "B" (.not (.and (.pin "A") (.pin "B"))))
+  , ("NAND3", comb3 "A" "B" "C" (.not (.and (.and (.pin "A") (.pin "B")) (.pin "C"))))
   , ("NOR2", comb2 "A" "B" (.not (.or (.pin "A") (.pin "B"))))
+  , ("NOR3", comb3 "A" "B" "C" (.not (.or (.or (.pin "A") (.pin "B")) (.pin "C"))))
   , ("XOR2", comb2 "A" "B" (.xor (.pin "A") (.pin "B")))
   , ("XNOR2", comb2 "A" "B" (.not (.xor (.pin "A") (.pin "B"))))
   , ("INV", comb1 "A" (.not (.pin "A")))
@@ -254,6 +408,14 @@ def genericCellEntries : List (String × CellKind) :=
   , ("OAI21", .comb
       { inputs := ["A1", "A2", "B"]
       , outputs := [("Y", .not (.and (.or (.pin "A1") (.pin "A2")) (.pin "B")))] })
+  , ("AOI22", .comb
+      { inputs := ["A1", "A2", "B1", "B2"]
+      , outputs :=
+          [("Y", .not (.or (.and (.pin "A1") (.pin "A2")) (.and (.pin "B1") (.pin "B2"))))] })
+  , ("OAI22", .comb
+      { inputs := ["A1", "A2", "B1", "B2"]
+      , outputs :=
+          [("Y", .not (.and (.or (.pin "A1") (.pin "A2")) (.or (.pin "B1") (.pin "B2"))))] })
   , ("HA", .comb
       { inputs := ["A", "B"]
       , outputs :=
@@ -269,32 +431,64 @@ def genericCellEntries : List (String × CellKind) :=
   , ("TIE1", .comb { inputs := [], outputs := [("Y", .const true)] })
   , ("DFF", .dff { lanes := [stdLane] })
   , ("DFF_NEG", .dff { clkPol := .negedge, lanes := [stdLane] })
-  , ("DFF_ARST", .dff
-      { lanes := [stdLane none { kind := .async, pin := some "RST", pol := .high }] })
-  , ("DFF_ARST_N", .dff
-      { lanes := [stdLane none { kind := .async, pin := some "RST_N", pol := .low }] })
-  , ("DFF_SRST", .dff
-      { lanes := [stdLane none { kind := .sync, pin := some "RST", pol := .high }] })
-  , ("DFF_SRST_N", .dff
-      { lanes := [stdLane none { kind := .sync, pin := some "RST_N", pol := .low }] })
-  , ("DFF_ASET", .dff
-      { lanes :=
-          [stdLane none
-            { kind := .async, pin := some "SET", pol := .high, resetVal := true }] })
-  , ("DFF_SSET", .dff
-      { lanes :=
-          [stdLane none
-            { kind := .sync, pin := some "SET", pol := .high, resetVal := true }] })
-  , ("DFF_EN", .dff { lanes := [stdLane (some { pin := "EN", pol := .high })] })
-  , ("DFF_EN_N", .dff { lanes := [stdLane (some { pin := "EN_N", pol := .low })] })
-  , ("DFF_EN_ARST", .dff
-      { lanes :=
-          [stdLane (some { pin := "EN", pol := .high })
-            { kind := .async, pin := some "RST", pol := .high }] })
+  , ("DFF_ARST", .dff { lanes := [stdLane none arstHi] })
+  , ("DFF_ARST_N", .dff { lanes := [stdLane none arstLo] })
+  , ("DFF_SRST", .dff { lanes := [stdLane none srstHi] })
+  , ("DFF_SRST_N", .dff { lanes := [stdLane none srstLo] })
+  , ("DFF_ASET", .dff { lanes := [stdLane none asetHi] })
+  , ("DFF_ASET_N", .dff { lanes := [stdLane none asetLo] })
+  , ("DFF_SSET", .dff { lanes := [stdLane none ssetHi] })
+  , ("DFF_SSET_N", .dff { lanes := [stdLane none ssetLo] })
+  , ("DFF_ARST_ASET", .dff { lanes := [stdLane none arstHi asetHi] })
+  , ("DFF_ARST_N_ASET_N", .dff { lanes := [stdLane none arstLo asetLo] })
+  , ("DFF_SRST_SSET", .dff { lanes := [stdLane none srstHi ssetHi] })
+  , ("DFF_SRST_N_SSET_N", .dff { lanes := [stdLane none srstLo ssetLo] })
+  , ("DFF_EN", .dff { lanes := [stdLane enHi] })
+  , ("DFF_EN_N", .dff { lanes := [stdLane enLo] })
+  , ("DFF_EN_ARST", .dff { lanes := [stdLane enHi arstHi] })
+  , ("DFF_EN_ARST_N", .dff { lanes := [stdLane enHi arstLo] })
   , ("DFF_MB2", .dff { lanes := [bankLane 0, bankLane 1] })
   , ("DFF_MB4", .dff { lanes := [bankLane 0, bankLane 1, bankLane 2, bankLane 3] })
+  , ("DFF_MB2_ARST_N", .dff { lanes := [bankLane 0 none arstLo, bankLane 1 none arstLo] })
+  , ("DFF_MB4_ARST_N", .dff
+      { lanes :=
+          [ bankLane 0 none arstLo, bankLane 1 none arstLo
+          , bankLane 2 none arstLo, bankLane 3 none arstLo ] })
+  , ("SDFF", .dff { lanes := [scanLane] })
+  , ("SDFF_NEG", .dff { clkPol := .negedge, lanes := [scanLane] })
+  , ("SDFF_ARST", .dff { lanes := [scanLane none arstHi] })
+  , ("SDFF_ARST_N", .dff { lanes := [scanLane none arstLo] })
+  , ("SDFF_SRST", .dff { lanes := [scanLane none srstHi] })
+  , ("SDFF_SRST_N", .dff { lanes := [scanLane none srstLo] })
+  , ("SDFF_ASET", .dff { lanes := [scanLane none asetHi] })
+  , ("SDFF_ASET_N", .dff { lanes := [scanLane none asetLo] })
+  , ("SDFF_SSET", .dff { lanes := [scanLane none ssetHi] })
+  , ("SDFF_SSET_N", .dff { lanes := [scanLane none ssetLo] })
+  , ("SDFF_ARST_ASET", .dff { lanes := [scanLane none arstHi asetHi] })
+  , ("SDFF_ARST_N_ASET_N", .dff { lanes := [scanLane none arstLo asetLo] })
+  , ("SDFF_SRST_SSET", .dff { lanes := [scanLane none srstHi ssetHi] })
+  , ("SDFF_SRST_N_SSET_N", .dff { lanes := [scanLane none srstLo ssetLo] })
+  , ("SDFF_EN", .dff { lanes := [scanLane enHi] })
+  , ("SDFF_EN_N", .dff { lanes := [scanLane enLo] })
+  , ("SDFF_EN_ARST", .dff { lanes := [scanLane enHi arstHi] })
+  , ("SDFF_EN_ARST_N", .dff { lanes := [scanLane enHi arstLo] })
+  , ("SDFF_MB2", .dff { lanes := scanBankLanes 2 })
+  , ("SDFF_MB4", .dff { lanes := scanBankLanes 4 })
+  , ("SDFF_MB2_ARST_N", .dff { lanes := scanBankLanes 2 arstLo })
+  , ("SDFF_MB4_ARST_N", .dff { lanes := scanBankLanes 4 arstLo })
+  , ("SDFF_MB2_SRST_N", .dff { lanes := scanBankLanes 2 srstLo })
+  , ("SDFF_MB4_SRST_N", .dff { lanes := scanBankLanes 4 srstLo })
   , ("ICG_POS", .icg { edgePol := .posedge })
   , ("ICG_NEG", .icg { edgePol := .negedge })
+  , ("LOCKUP_LATCH_H", .latch
+      { dPin := "D", enPin := "E", enPol := .high, qPin := "Q"
+      , qnPin := some "QN", transparent := true })
+  , ("LOCKUP_LATCH_L", .latch
+      { dPin := "D", enPin := "EN", enPol := .low, qPin := "Q"
+      , qnPin := some "QN", transparent := true })
+  , ("LATCH_H", .latch
+      { dPin := "D", enPin := "E", enPol := .high, qPin := "Q"
+      , qnPin := some "QN", transparent := false })
   ]
 
 /-- Default generic standard-cell library instance. -/

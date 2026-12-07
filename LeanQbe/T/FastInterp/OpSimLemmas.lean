@@ -435,21 +435,24 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     | float _ | pair _ _ => simp [Ty.wordSupported] at hs
   | clz n =>
     rcases xs with ⟨a, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     injection h with h; subst h
     dsimp only [evalWord, encWordTup]
     simp only [hs, ↓reduceIte, clzAux_eq hs]
   | ctz n =>
     rcases xs with ⟨a, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     injection h with h; subst h
     dsimp only [evalWord, encWordTup]
     simp only [hs, ↓reduceIte, ctzAux_eq hs]
   | popcnt n =>
     rcases xs with ⟨a, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     injection h with h; subst h
     dsimp only [evalWord, encWordTup]
@@ -467,7 +470,8 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     cases c <;> simp [enc_bool]
   | zext m n =>
     rcases xs with ⟨a, ⟨⟩⟩
-    simp only [OpCode.wordSupported, Bool.and_eq_true, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     split at h
     · rename_i hmn
@@ -481,7 +485,8 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     · contradiction
   | sext m n =>
     rcases xs with ⟨a, ⟨⟩⟩
-    simp only [OpCode.wordSupported, Bool.and_eq_true, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     split at h
     · rename_i hmn
@@ -492,7 +497,8 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     · contradiction
   | trunc m n =>
     rcases xs with ⟨a, ⟨⟩⟩
-    simp only [OpCode.wordSupported, Bool.and_eq_true, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     split at h
     · rename_i hnm
@@ -505,7 +511,8 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     · contradiction
   | ofBool n =>
     rcases xs with ⟨c, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     injection h with h; subst h
     dsimp only [evalWord, encWordTup]
@@ -515,35 +522,40 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     rw [and_mask64_toNat hs, enc_bool_toNat, enc_bits_toNat hs, BitVec.toNat_ofNat]
   | addc n =>
     rcases xs with ⟨a, b, c, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     injection h with h; subst h
     dsimp only [evalWord, encWordTup]
     simp only [hs, ↓reduceIte, addcWord_eq hs]
   | subb n =>
     rcases xs with ⟨a, b, c, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     injection h with h; subst h
     dsimp only [evalWord, encWordTup]
     simp only [hs, ↓reduceIte, subbWord_eq hs]
   | umulw n =>
     rcases xs with ⟨a, b, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     injection h with h; subst h
     dsimp only [evalWord, encWordTup]
     simp only [hs, ↓reduceIte, mulWord_bits_eq hs, umulHiWord_eq hs]
   | smulw n =>
     rcases xs with ⟨a, b, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     injection h with h; subst h
     dsimp only [evalWord, encWordTup]
     simp only [hs, ↓reduceIte, mulWord_bits_eq hs, smulHiWord_eq hs]
   | udiv n =>
     rcases xs with ⟨a, b, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     split at h
     · rename_i hb
@@ -557,7 +569,8 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     · contradiction
   | sdiv n =>
     rcases xs with ⟨a, b, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     split at h
     · rename_i hok
@@ -569,7 +582,8 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     · contradiction
   | urem n =>
     rcases xs with ⟨a, b, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     split at h
     · rename_i hb
@@ -583,7 +597,8 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     · contradiction
   | srem n =>
     rcases xs with ⟨a, b, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     split at h
     · rename_i hok
@@ -595,7 +610,8 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     · contradiction
   | udiv0 n =>
     rcases xs with ⟨a, b, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     injection h with h; subst h
     dsimp only [evalWord, encWordTup]
@@ -611,7 +627,8 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
         BitVec.toNat_udiv]
   | sdiv0 n =>
     rcases xs with ⟨a, b, ⟨⟩⟩
-    simp only [OpCode.wordSupported, decide_eq_true_eq] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [decide_eq_true_eq] at hs
     dsimp only [OpCode.eval?] at h
     injection h with h; subst h
     dsimp only [evalWord, encWordTup]
@@ -623,7 +640,8 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     · simp only [hb, decide_false, Bool.false_eq_true, ↓reduceIte, sdivWord_eq hs]
   | bitcast t u hsz =>
     rcases xs with ⟨a, ⟨⟩⟩
-    simp only [OpCode.wordSupported, Bool.and_eq_true] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    simp only [Bool.and_eq_true] at hs
     dsimp only [OpCode.eval?] at h
     injection h with h; subst h
     dsimp only [evalWord, encWordTup]
@@ -639,6 +657,7 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
   | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
   | urem0 _ | srem0 _ =>
-    simp [OpCode.wordSupported] at hs
+    dsimp only [OpCode.wordSupported] at hs
+    cases hs
 
 end LeanQbe.T.FastInterp

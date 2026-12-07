@@ -55,12 +55,6 @@ public theorem ctxWeakens_trans {c1 c2 c3 : RcCtx}
 private theorem except_str_throw_eq {α : Type} (s : String) :
     (throw s : Except String α) = Except.error s := rfl
 
-private theorem except_bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}
-    (h : (x >>= f) = Except.ok b) : ∃ a, x = Except.ok a ∧ f a = Except.ok b := by
-  cases x with
-  | error e => simp [bind, Except.bind] at h
-  | ok a => exact ⟨a, rfl, h⟩
-
 private def mergePairVar (v1 v2 : RcVar) : RcVar :=
   let b := v1.borrowed && v2.borrowed && (v1.parent? == v2.parent?)
   let p? := if b = true then v1.parent? else none

@@ -3,7 +3,9 @@ module
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # framecalc v2: Bedrock2's ARP responder in C0 (memory safety + frame)
@@ -74,7 +76,7 @@ theorem arp_safe (Γ : Env) (X : XPost) (eth len : BitVec 64) (packet : List UIn
   fsteps
   all_goals framecalc
 
-#eval Lean.collectAxioms ``arp_safe
+#assert_std3 arp_safe
 
 theorem bytes_slice_chain_framecalc (a : BitVec 64) (xs p0 p1 p2 : List UInt8)
     (R : Mem 64 → Prop) (m : Mem 64)
@@ -110,19 +112,9 @@ theorem arp_safe_foldPk_compat (Γ : Env) (X : XPost) (eth len : BitVec 64)
   fsteps
   all_goals framecalc
 
-open Lean in
-run_meta do
-  let allowed : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
-  let targets : Array Name := #[
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
     ``arp_safe,
     ``bytes_slice_chain_framecalc,
     ``fold_pk_slice_chain,
     ``arp_safe_foldPk_compat
   ]
-  for nm in targets do
-    let axs ← Lean.collectAxioms nm
-    for ax in axs do
-      if !allowed.contains ax then
-        throwError "unexpected axiom `{ax}` in `{nm}`"
-
-end FCC0ArpTest

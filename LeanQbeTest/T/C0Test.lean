@@ -6,6 +6,7 @@ import LeanQbe.T.PrintCpp
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbeTest.T.Common.C0TestKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.PrintCpp
@@ -264,7 +265,7 @@ theorem sum_pos64_correct :
   · wp_unfold
     exact hJ n.toNat (0#64, 0#64, ()) m ⟨Nat.zero_le _, by simp, by simp [sumPosList], hm⟩
 
-#print axioms sum_pos64_correct
+#assert_std3 sum_pos64_correct
 
 end V4WpSmoke
 
@@ -289,7 +290,7 @@ theorem xed_ild_decode_len_wf : Func.Wf xed_ild_decode_len_body := by t_wf_reify
 
 #guard (PrintC.ppModule xedild_fns).isOk
 #guard (PrintC.ppHeader xedild_fns).isOk
-#print axioms xed_ild_decode_len_wf
+#assert_std3 xed_ild_decode_len_wf
 
 end XedIld
 

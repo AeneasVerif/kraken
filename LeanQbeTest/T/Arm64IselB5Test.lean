@@ -8,8 +8,9 @@ import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.Arm64DirPreds
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.Isel
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LratBytes
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.Examples.Kissat.Plain1
@@ -77,7 +78,8 @@ theorem armMovImm_u32max_rfl :
 #guard (armMovImmI .X0 0xFFFF_FFFF_0000_0000#64).length == 1
 #guard (armMovImmI .X0 0x0F0F_0F0F_0F0F_0F0F#64).length == 1
 #guard (armMovImmI .X0 0x5555_5555_5555_5555#64).length == 1
-#guard (armMovImmI .X0 0x1234_5678_9ABC_DEF0#64).all fun i => isLdrPoolDir (.instr i)
+#guard (armMovImmI .X0 0x1234_5678_9ABC_DEF0#64).length == 4
+#guard (armMovImmI .X0 0x1234_5678_9ABC_DEF0#64).all fun i => !isLdrPoolDir (.instr i)
 
 #guard match armGpr.op (.add i64) (.gpr (.reg .X1), .imm (-42#64), ())
     (.gpr (.reg .X0), ()) .default with
@@ -212,7 +214,7 @@ meta def storeConstsFn : Fn :=
 
 #guard armChk [negSub0Fn]
 #guard countDirs isMovz0Dir (armCode [negSub0Fn]) == 0
-#guard countDirs isSubsZrDir (armCode [negSub0Fn]) == 2
+#guard countDirs isSubZrDir (armCode [negSub0Fn]) == 2
 
 #guard armChk [storeConstsFn]
 #guard countDirs isMovnDir (armCode [storeConstsFn]) == 1
@@ -242,30 +244,17 @@ theorem lratBytes_compiled_check :
 
 /-! ## 5. Axiom audit -/
 
-#print axioms LeanQbe.T.Arm64.armGprSpec
-#print axioms LeanQbe.T.Arm64.armLoad_zext
-#print axioms LeanQbe.T.Arm64.armLoad_spec
-#print axioms LeanQbe.T.Arm64.armMovImm_wp
-#print axioms LeanQbe.T.Arm64.armOp_spec
-#print axioms LeanQbe.T.Arm64.LratBytes.compiled_check
-#print axioms LeanQbe.T.Arm64.LratBytes.lrat_check_bytes_arm64_correct
+#assert_std3 LeanQbe.T.Arm64.armGprSpec
+#assert_std3 LeanQbe.T.Arm64.armLoad_zext
+#assert_std3 LeanQbe.T.Arm64.armLoad_spec
+#assert_std3 LeanQbe.T.Arm64.armMovImm_wp
+#assert_std3 LeanQbe.T.Arm64.armOp_spec
+#assert_std3 LeanQbe.T.Arm64.LratBytes.compiled_check
+#assert_std3 LeanQbe.T.Arm64.LratBytes.lrat_check_bytes_arm64_correct
 
 /-! ## 6. Flag-to-slot jump argument lowering (`jumpSlotMoves` `.flag cc` -> `.slot s`) -/
 
-meta def adds {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (a : V i64) :
-    Nat → (List (V i64) → Expr V L rs) → Expr V L rs
-  | 0, body => body []
-  | n + 1, body =>
-    .let_ (op2 (.add i64) (.var a) (.imm (BitVec.ofNat 64 (n + 1)))) fun (x, ()) =>
-      adds a n fun xs => body (x :: xs)
-
-meta def mix {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    List (V i64) → V i64 → (V i64 → Expr V L rs) → Expr V L rs
-  | [], acc, k => k acc
-  | x :: xs, acc, k =>
-    .let_ (op2 (.xor i64) (.var acc) (.var x)) fun (y, ()) =>
-    .let_ (op2 (.add i64) (.var y) (.var x)) fun (z, ()) =>
-    .let_ (op2 (.xor i64) (.var z) (.var x)) fun (w, ()) => mix xs w k
+open LeanQbeTest.T.RegaTestKit (adds mix heavyMix)
 
 meta def heavyMix {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (xs : List (V i64)) (acc : V i64) : Nat → (V i64 → Expr V L rs) → Expr V L rs
@@ -289,7 +278,7 @@ meta def flagJumpSlotArm64Fn : Fn :=
           (.store (t := i64) (.var a) (.var q)
             (.jump j (.imm false, ()))))⟩
 
-#guard (compile armTarget.toIsa armLegalTarget [flagJumpSlotArm64Fn]
-  [Fn.computeHints armTarget.toIsa armLegalTarget flagJumpSlotArm64Fn]).isOk = true
+#guard (compile armIsa armLegalTarget [flagJumpSlotArm64Fn]
+  [Fn.computeHints armIsa armLegalTarget flagJumpSlotArm64Fn]).isOk = true
 
 end LeanQbeTest.T.Arm64IselB5Test

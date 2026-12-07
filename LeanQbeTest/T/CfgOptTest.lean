@@ -4,6 +4,9 @@ import LeanQbe.T.IfOptLemmas
 import LeanQbe.T.SimplifyGroupPlanLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Tests of `LeanQbe.T.IfOpt` and `LeanQbe.T.SimplifyGroupPlan`
@@ -417,14 +420,14 @@ theorem nestedGroupProg_simp_spec (Γ : Env) (x : BitVec 64) (m : Mem 64) :
 
 /-! ## 4. Axiom audits -/
 
-#print axioms LeanQbe.T.ifOpt_wf
-#print axioms LeanQbe.T.Func.ifOpt_wf
-#print axioms LeanQbe.T.ifOpt_wp
-#print axioms LeanQbe.T.Func.ifOpt_spec
-#print axioms LeanQbe.T.Func.simplifyGroupPlan_wf
-#print axioms LeanQbe.T.Func.simplifyGroupPlan_spec
-#print axioms mb3Diamond_ifSimp_spec
-#print axioms deadGroupProg_spec
-#print axioms nestedGroupProg_simp_spec
+#assert_std3 LeanQbe.T.ifOpt_wf
+#assert_std3 LeanQbe.T.Func.ifOpt_wf
+#assert_std3 LeanQbe.T.ifOpt_wp
+#assert_std3 LeanQbe.T.Func.ifOpt_spec
+#assert_std3 LeanQbe.T.Func.simplifyGroupPlan_wf
+#assert_std3 LeanQbe.T.Func.simplifyGroupPlan_spec
+#assert_std3 mb3Diamond_ifSimp_spec
+#assert_std3 deadGroupProg_spec
+#assert_std3 nestedGroupProg_simp_spec
 
 end LeanQbeTest.T.CfgOptTest

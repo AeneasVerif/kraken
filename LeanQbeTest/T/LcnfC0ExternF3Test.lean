@@ -4,10 +4,10 @@ import LeanQbe.T.Amd64.LcnfC0FfiCertX64
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbeTest.T.LcnfC0ExternF3Common
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.LcnfC0FfiCertX64
 meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbeTest.T.LcnfC0ExternF3Common

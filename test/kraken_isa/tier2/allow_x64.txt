@@ -6,10 +6,4 @@
 # When .p2align directives are stripped, GAS and llvm-mc produce 100% byte-identical .text.
 RAW_ALIGN_DIFF | lrat_trim | .p2align 5,,12 12B pad: GAS emits 90 + 11B nopw vs llvm-mc 12B nopw (0x194)
 RAW_ALIGN_DIFF | lrat_bytes | .p2align 5,,12 12B pad: GAS vs llvm-mc NOP choice at 0x814 shifts later pad by 3B (3734B vs 3737B)
-
-# 2. Known Kraken.X64.Parser unsupported syntax (Kraken/X64/PrintATT.lean: "memory operands without a base register").
-# Emitted by LeanQbe.T.Amd64.Isel.atIdx; verified by GAS & llvm-mc to assemble identically, and
-# rejected identically by Kraken.X64.Parser across L, D_gnu, and D_llvm.
-PARSER_GAP | lea 4(,%rdi,4), %rcx | Base-less SIB AddrExpr from LeanQbe.T.Amd64.atIdx unsupported by Kraken.X64.Parser
-PARSER_GAP | lea 11(,%rdi,4), %r12 | Base-less SIB AddrExpr from LeanQbe.T.Amd64.atIdx unsupported by Kraken.X64.Parser
-PARSER_GAP | lea (,%r8,8), %r12 | Base-less SIB AddrExpr from LeanQbe.T.Amd64.atIdx unsupported by Kraken.X64.Parser
+RAW_ALIGN_DIFF | nested | .p2align 5,,12 12B pad at 0x14: GAS emits 90 + 11B nopw vs LLVM 10B nopw + 66 90 (both 80B)

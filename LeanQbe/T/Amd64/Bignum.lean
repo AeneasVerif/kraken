@@ -67,7 +67,7 @@ meta def isAdoxDir : Directive → Bool
 meta def isSetccDir : Directive → Bool
   | .instr (.regular _ _ (.setcc _ _)) => true | _ => false
 
-#guard (mul4x4Compiled.code.filter isMulxDir).length == 11
+#guard (mul4x4Compiled.code.filter isMulxDir).length == 16
 #guard (mul4x4Compiled.code.filter isAdcxDir).length == 12
 #guard (mul4x4Compiled.code.filter isAdoxDir).length == 12
 #guard (mul4x4Compiled.code.filter isSetccDir).length == 0

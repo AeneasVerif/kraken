@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_update_target_and_best_phases
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_without_updating_phases
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
@@ -18,18 +17,16 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 Defines spatial framing helpers (`btRawMem_eq_heap`, `btMem_eq_savePhases`, `btMem_eq_raw`),
 `FullHdr` setter/cfg helpers, and the loop invariant (`BtRawLoopInv`) for
-`kissat_backtrack_without_updating_phases` (`set_option framecalc.check true`, `0` `Src.*`
-imports, `0` `Proof.*` imports, `0` `FullMem`).
+`kissat_backtrack_without_updating_phases` (`0` `Src.*` imports, `0` `Proof.*` imports,
+`0` `FullMem`).
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Backtrack
 
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC ProofUtil
+open scoped ProofUtil
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
@@ -49,10 +46,6 @@ public theorem FullHdr.cfg_set_best_assigned (h : FullHdr) (x : BitVec 64) :
 public theorem FullHdr.cfg_set_heap_len (h : FullHdr) (x : BitVec 64) :
     (h.set_heap_len x).cfg = h.cfg := by cases h; rfl
 
-public theorem FullHdr.cfg_assignHdrSet (h : FullHdr) (lit : BitVec 32)
-    (fl : List (BitVec 32)) (alvl : BitVec 32) :
-    (assignHdrSet h lit fl alvl).cfg = h.cfg := by cases h; rfl
-
 public theorem FullHdr.cfg_savePhasesHdrSet (h : FullHdr) :
     (savePhasesHdrSet h).cfg = h.cfg := by
   by_cases h1 : h.probing ≠ 0#64 ∨ h.stable = 0#64
@@ -67,201 +60,8 @@ public theorem FullHdr.cfg_backtrackRawHdrSet (h : FullHdr)
     (backtrackRawHdrSet h hl' unass' qsi' qss' te' prop' cl').cfg = h.cfg := by
   cases h; rfl
 
-public theorem FullHdr.cfg_backtrackHdrSet (h : FullHdr)
-    (ta' ba' hl' unass' qsi' qss' te' prop' cl' : BitVec 64) :
-    (backtrackHdrSet h ta' ba' hl' unass' qsi' qss' te' prop' cl').cfg = h.cfg := by
-  cases h; rfl
-
-private theorem bt_repack_ta_ba (h : FullHdr) (ta ba hl unass qsi qss te prop cl : BitVec 64) :
-    (backtrackRawHdrSet (((h.set_target_assigned ta).set_best_assigned ba).set_probing 1#64)
-      hl unass qsi qss te prop cl).set_probing h.probing =
-      backtrackHdrSet h ta ba hl unass qsi qss te prop cl := by
-  cases h; rfl
-
-private theorem bt_repack_ta (h : FullHdr) (ta hl unass qsi qss te prop cl : BitVec 64) :
-    (backtrackRawHdrSet ((h.set_target_assigned ta).set_probing 1#64)
-      hl unass qsi qss te prop cl).set_probing h.probing =
-      backtrackHdrSet h ta h.best_assigned hl unass qsi qss te prop cl := by
-  cases h; rfl
-
-private theorem bt_repack_ba (h : FullHdr) (ba hl unass qsi qss te prop cl : BitVec 64) :
-    (backtrackRawHdrSet ((h.set_best_assigned ba).set_probing 1#64)
-      hl unass qsi qss te prop cl).set_probing h.probing =
-      backtrackHdrSet h h.target_assigned ba hl unass qsi qss te prop cl := by
-  cases h; rfl
-
-public theorem hdr_backtrack_raw_probing (h : FullHdr)
-    (hl' unass' qsi' qss' te' prop' cl' : BitVec 64) :
-    ((backtrackRawHdrSet (h.set_probing 1#64)
-      hl' unass' qsi' qss' te' prop' cl').set_probing h.probing) =
-      backtrackHdrSet h h.target_assigned h.best_assigned
-        hl' unass' qsi' qss' te' prop' cl' := by
-  cases h; rfl
-
-public theorem hdr_backtrack_repack (h : FullHdr)
-    (hl' unass' qsi' qss' te' prop' cl' : BitVec 64) :
-    ((backtrackRawHdrSet ((savePhasesHdrSet h).set_probing 1#64)
-      hl' unass' qsi' qss' te' prop' cl').set_probing h.probing) =
-      backtrackHdrSet h (savePhasesHdrSet h).target_assigned
-        (savePhasesHdrSet h).best_assigned hl' unass' qsi' qss' te' prop' cl' := by
-  by_cases h1 : h.probing ≠ 0#64 ∨ h.stable = 0#64
-  · simp only [savePhasesHdrSet, h1, ↓reduceIte, hdr_backtrack_raw_probing]
-  · simp only [savePhasesHdrSet, h1, ↓reduceIte]
-    by_cases h2 : h.target_assigned.toNat < (savePhasesAssigned h).toNat <;>
-      by_cases h3 : h.best_assigned.toNat < (savePhasesAssigned h).toNat
-    · simp only [h2, h3, ↓reduceIte]
-      have hta : (((h.set_target_assigned (savePhasesAssigned h)).set_best_assigned
-          (savePhasesAssigned h)).target_assigned) = savePhasesAssigned h := by cases h; rfl
-      have hba : (((h.set_target_assigned (savePhasesAssigned h)).set_best_assigned
-          (savePhasesAssigned h)).best_assigned) = savePhasesAssigned h := by cases h; rfl
-      rw [hta, hba, bt_repack_ta_ba]
-    · simp only [h2, h3, ↓reduceIte]
-      have hta : (h.set_target_assigned (savePhasesAssigned h)).target_assigned =
-          savePhasesAssigned h := by cases h; rfl
-      have hba : (h.set_target_assigned (savePhasesAssigned h)).best_assigned =
-          h.best_assigned := by cases h; rfl
-      rw [hta, hba, bt_repack_ta]
-    · simp only [h2, h3, ↓reduceIte]
-      have hta : (h.set_best_assigned (savePhasesAssigned h)).target_assigned =
-          h.target_assigned := by cases h; rfl
-      have hba : (h.set_best_assigned (savePhasesAssigned h)).best_assigned =
-          savePhasesAssigned h := by cases h; rfl
-      rw [hta, hba, bt_repack_ba]
-    · simp only [h2, h3, ↓reduceIte, hdr_backtrack_raw_probing]
-
-private theorem bt_comm_ta_ba_prob0 (h : FullHdr) (hprob : h.probing = 0#64)
-    (ta ba hl unass qsi qss te prop cl : BitVec 64) :
-    (((backtrackRawHdrSet (h.set_probing 1#64) hl unass qsi qss te prop cl).set_probing
-      0#64).set_target_assigned ta).set_best_assigned ba =
-      backtrackHdrSet h ta ba hl unass qsi qss te prop cl := by
-  cases h; cases hprob; rfl
-
-private theorem bt_comm_ta_prob0 (h : FullHdr) (hprob : h.probing = 0#64)
-    (ta hl unass qsi qss te prop cl : BitVec 64) :
-    ((backtrackRawHdrSet (h.set_probing 1#64) hl unass qsi qss te prop cl).set_probing
-      0#64).set_target_assigned ta =
-      backtrackHdrSet h ta h.best_assigned hl unass qsi qss te prop cl := by
-  cases h; cases hprob; rfl
-
-private theorem bt_comm_ba_prob0 (h : FullHdr) (hprob : h.probing = 0#64)
-    (ba hl unass qsi qss te prop cl : BitVec 64) :
-    ((backtrackRawHdrSet (h.set_probing 1#64) hl unass qsi qss te prop cl).set_probing
-      0#64).set_best_assigned ba =
-      backtrackHdrSet h h.target_assigned ba hl unass qsi qss te prop cl := by
-  cases h; cases hprob; rfl
-
-private theorem bt_comm_prob0 (h : FullHdr) (hprob : h.probing = 0#64)
-    (hl unass qsi qss te prop cl : BitVec 64) :
-    (backtrackRawHdrSet (h.set_probing 1#64) hl unass qsi qss te prop cl).set_probing 0#64 =
-      backtrackHdrSet h h.target_assigned h.best_assigned hl unass qsi qss te prop cl := by
-  cases h; cases hprob; rfl
-
-private theorem hdr_after_confl_one_aux (h h1 : FullHdr) (hprob : h.probing = 0#64)
-    (hl1 unass1 qsi1 qss1 te1 prop1 back : BitVec 64)
-    (hh1 : h1 = (backtrackRawHdrSet (h.set_probing 1#64)
-      hl1 unass1 qsi1 qss1 te1 prop1 back).set_probing 0#64) :
-    savePhasesHdrSet h1 = backtrackHdrSet h (savePhasesHdrSet h1).target_assigned
-      (savePhasesHdrSet h1).best_assigned hl1 unass1 qsi1 qss1 te1 prop1 back := by
-  have h1_eq : h1 = backtrackHdrSet h h.target_assigned h.best_assigned
-      hl1 unass1 qsi1 qss1 te1 prop1 back := by
-    rw [hh1]; exact bt_comm_prob0 h hprob hl1 unass1 qsi1 qss1 te1 prop1 back
-  have hta1 : h1.target_assigned = h.target_assigned := by rw [h1_eq]; cases h; rfl
-  have hba1 : h1.best_assigned = h.best_assigned := by rw [h1_eq]; cases h; rfl
-  by_cases hc1 : h1.probing ≠ 0#64 ∨ h1.stable = 0#64
-  · simp only [savePhasesHdrSet, hc1, ↓reduceIte]; rw [hta1, hba1, h1_eq]
-  · simp only [savePhasesHdrSet, hc1, ↓reduceIte]
-    by_cases hc2 : h1.target_assigned.toNat < (savePhasesAssigned h1).toNat <;>
-      by_cases hc3 : h1.best_assigned.toNat < (savePhasesAssigned h1).toNat <;>
-      simp only [hc2, hc3, ↓reduceIte]
-    · have hta : ((h1.set_target_assigned (savePhasesAssigned h1)).set_best_assigned
-          (savePhasesAssigned h1)).target_assigned = savePhasesAssigned h1 := by cases h1; rfl
-      have hba : ((h1.set_target_assigned (savePhasesAssigned h1)).set_best_assigned
-          (savePhasesAssigned h1)).best_assigned = savePhasesAssigned h1 := by cases h1; rfl
-      rw [hta, hba, hh1]; exact bt_comm_ta_ba_prob0 h hprob _ _ _ _ _ _ _ _ _
-    · have hta : (h1.set_target_assigned (savePhasesAssigned h1)).target_assigned =
-          savePhasesAssigned h1 := by cases h1; rfl
-      have hba : (h1.set_target_assigned (savePhasesAssigned h1)).best_assigned =
-          h.best_assigned := by rw [h1_eq]; cases h; rfl
-      rw [hta, hba, hh1]; exact bt_comm_ta_prob0 h hprob _ _ _ _ _ _ _ _
-    · have hta : (h1.set_best_assigned (savePhasesAssigned h1)).target_assigned =
-          h.target_assigned := by rw [h1_eq]; cases h; rfl
-      have hba : (h1.set_best_assigned (savePhasesAssigned h1)).best_assigned =
-          savePhasesAssigned h1 := by cases h1; rfl
-      rw [hta, hba, hh1]; exact bt_comm_ba_prob0 h hprob _ _ _ _ _ _ _ _
-    · rw [hta1, hba1, h1_eq]
-
-public theorem hdr_after_confl_one_repack (h : FullHdr) (hprob : h.probing = 0#64)
-    (hl1 unass1 qsi1 qss1 te1 prop1 back : BitVec 64) :
-    let h1 := (backtrackRawHdrSet (h.set_probing 1#64)
-      hl1 unass1 qsi1 qss1 te1 prop1 back).set_probing 0#64
-    let h2 := savePhasesHdrSet h1
-    h2 = backtrackHdrSet h h2.target_assigned h2.best_assigned
-      hl1 unass1 qsi1 qss1 te1 prop1 back :=
-  hdr_after_confl_one_aux h _ hprob _ _ _ _ _ _ _ rfl
-
-private theorem bt_two_aux (h : FullHdr) (hprob : h.probing = 0#64)
-    (ta ba hl1 unass1 qsi1 qss1 te1 prop1 back hl2 unass2 qsi2 qss2 te2 prop2 tlvl :
-      BitVec 64) :
-    let h1 := (backtrackRawHdrSet (h.set_probing 1#64)
-      hl1 unass1 qsi1 qss1 te1 prop1 back).set_probing 0#64
-    let h2 := (h1.set_target_assigned ta).set_best_assigned ba
-    (backtrackRawHdrSet (h2.set_probing 1#64)
-      hl2 unass2 qsi2 qss2 te2 prop2 tlvl).set_probing 0#64 =
-      backtrackHdrSet h ta ba hl2 unass2 qsi2 qss2 te2 prop2 tlvl := by
-  cases h; cases hprob; rfl
-
-private theorem bt_two_step (h h1 h2 : FullHdr) (hprob : h.probing = 0#64)
-    (hl1 unass1 qsi1 qss1 te1 prop1 back hl2 unass2 qsi2 qss2 te2 prop2 tlvl : BitVec 64)
-    (hh1 : h1 = (backtrackRawHdrSet (h.set_probing 1#64)
-      hl1 unass1 qsi1 qss1 te1 prop1 back).set_probing 0#64)
-    (hh2 : h2 = (h1.set_target_assigned h2.target_assigned).set_best_assigned
-      h2.best_assigned) :
-    (backtrackRawHdrSet (h2.set_probing 1#64)
-      hl2 unass2 qsi2 qss2 te2 prop2 tlvl).set_probing 0#64 =
-      backtrackHdrSet h h2.target_assigned h2.best_assigned
-        hl2 unass2 qsi2 qss2 te2 prop2 tlvl := by
-  subst hh1; rw [hh2]
-  exact bt_two_aux h hprob _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-
-private theorem hdr_after_confl_two_aux (h h1 : FullHdr) (hprob : h.probing = 0#64)
-    (hl1 unass1 qsi1 qss1 te1 prop1 back hl2 unass2 qsi2 qss2 te2 prop2 tlvl : BitVec 64)
-    (hh1 : h1 = (backtrackRawHdrSet (h.set_probing 1#64)
-      hl1 unass1 qsi1 qss1 te1 prop1 back).set_probing 0#64) :
-    let h2 := savePhasesHdrSet h1
-    (backtrackRawHdrSet (h2.set_probing 1#64)
-      hl2 unass2 qsi2 qss2 te2 prop2 tlvl).set_probing 0#64 =
-      backtrackHdrSet h h2.target_assigned h2.best_assigned
-        hl2 unass2 qsi2 qss2 te2 prop2 tlvl := by
-  dsimp only
-  by_cases hc1 : h1.probing ≠ 0#64 ∨ h1.stable = 0#64
-  · simp only [savePhasesHdrSet, hc1, ↓reduceIte]
-    exact bt_two_step h h1 h1 hprob _ _ _ _ _ _ _ _ _ _ _ _ _ _ hh1 (by cases h1; rfl)
-  · simp only [savePhasesHdrSet, hc1, ↓reduceIte]
-    by_cases hc2 : h1.target_assigned.toNat < (savePhasesAssigned h1).toNat <;>
-      by_cases hc3 : h1.best_assigned.toNat < (savePhasesAssigned h1).toNat <;>
-      simp only [hc2, hc3, ↓reduceIte]
-    · exact bt_two_step h h1 _ hprob _ _ _ _ _ _ _ _ _ _ _ _ _ _ hh1 (by cases h1; rfl)
-    · exact bt_two_step h h1 _ hprob _ _ _ _ _ _ _ _ _ _ _ _ _ _ hh1 (by cases h1; rfl)
-    · exact bt_two_step h h1 _ hprob _ _ _ _ _ _ _ _ _ _ _ _ _ _ hh1 (by cases h1; rfl)
-    · exact bt_two_step h h1 _ hprob _ _ _ _ _ _ _ _ _ _ _ _ _ _ hh1 (by cases h1; rfl)
-
-public theorem hdr_after_confl_two_repack (h : FullHdr) (hprob : h.probing = 0#64)
-    (hl1 unass1 qsi1 qss1 te1 prop1 back hl2 unass2 qsi2 qss2 te2 prop2 tlvl : BitVec 64) :
-    let h1 := (backtrackRawHdrSet (h.set_probing 1#64)
-      hl1 unass1 qsi1 qss1 te1 prop1 back).set_probing 0#64
-    let h2 := savePhasesHdrSet h1
-    let h3 := (backtrackRawHdrSet (h2.set_probing 1#64)
-      hl2 unass2 qsi2 qss2 te2 prop2 tlvl).set_probing 0#64
-    h3 = backtrackHdrSet h h2.target_assigned h2.best_assigned
-      hl2 unass2 qsi2 qss2 te2 prop2 tlvl :=
-  hdr_after_confl_two_aux h _ hprob _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl
-
 public theorem FullHdr.set_heap_len_idem (h : FullHdr) (a b : BitVec 64) :
     (h.set_heap_len a).set_heap_len b = h.set_heap_len b := by
-  cases h; rfl
-
-public theorem FullHdr.set_probing_idem (h : FullHdr) (a b : BitVec 64) :
-    (h.set_probing a).set_probing b = h.set_probing b := by
   cases h; rfl
 
 /-! ## 3. Spatial Memory Carving & Re-framing Lemmas -/
@@ -294,17 +94,8 @@ public theorem btRawMem_eq_heap (p : BitVec 64) (h : FullHdr) (vals : List (BitV
     (R : Mem 64 → Prop) :
     (BacktrackRawMem p h vals fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R) =
       (HeapMem p h hp ps sc ⋆ (btRawFixedHeap h vals fl lvl rsns trl tpos qs ftrl ⋆ R)) := by
-  funext m; apply propext
   unfold BacktrackRawMem HeapMem btRawFixedHeap
-  constructor <;> intro hm <;> framecalc
-
-public theorem btRawOk_to_heapOk {h : FullHdr} {vals : List (BitVec 8)}
-    {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)} {sc : List (BitVec 64)}
-    {target_lvl : BitVec 64}
-    (hok : BacktrackRawOk h vals fl lvl rsns trl tpos qs ftrl hp ps sc target_lvl) :
-    HeapOk h hp ps sc :=
-  ⟨Nat.lt_of_le_of_lt hok.cur_vars_le (Nat.lt_trans hok.max_vars_lt (by decide)),
-    hok.hp_len, hok.ps_len, hok.sc_len⟩
+  ac_rfl
 
 /-- Arrays of `BacktrackMem` outside `SavePhasesMem`. -/
 @[expose] public def btSaveFixed (h : FullHdr)
@@ -340,9 +131,8 @@ public theorem btMem_eq_savePhases (p : BitVec 64) (h : FullHdr)
     (BacktrackMem p h vals ptgt pbst fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R) =
       (SavePhasesMem p h vals ptgt pbst ⋆
         (btSaveFixed h fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R)) := by
-  funext m; apply propext
   unfold BacktrackMem SavePhasesMem btSaveFixed
-  constructor <;> intro hm <;> framecalc
+  ac_rfl
 
 public theorem btOk_to_savePhasesOk {h : FullHdr} {vals ptgt pbst : List (BitVec 8)}
     {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)} {sc : List (BitVec 64)}
@@ -370,9 +160,8 @@ public theorem btMem_eq_raw (p : BitVec 64) (h : FullHdr) (vals ptgt pbst : List
     (BacktrackMem p h vals ptgt pbst fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R) =
       (BacktrackRawMem p h vals fl lvl rsns trl tpos qs ftrl hp ps sc ⋆
         (btPhaseFrame h ptgt pbst ⋆ R)) := by
-  funext m; apply propext
   unfold BacktrackMem BacktrackRawMem btPhaseFrame
-  constructor <;> intro hm <;> framecalc
+  ac_rfl
 
 public theorem btOk_to_rawOk {h : FullHdr} {vals ptgt pbst : List (BitVec 8)}
     {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)} {sc : List (BitVec 64)}

@@ -5,7 +5,7 @@ import LeanQbe.T.Examples.Bignum
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.Arm64DirPreds
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Examples.Bignum
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
@@ -57,7 +57,7 @@ open LeanQbeTest.T.Arm64DirPreds
 /-! ## 4. Per-call splitting: cold-branch call, spill-free fast path -/
 
 meta def selMid : Fn := selFn.mid armLegalTarget
-meta def selHints : armTarget.toIsa.Hints := Spill.hints armTarget.toIsa selMid
+meta def selHints : armIsa.Hints := Spill.hints armIsa selMid
 meta def selTree : Live.Tree × List (Nat × Ty) × Nat × Nat × Nat × Trie Ty := Live.Tree.ofFn selMid
 
 #guard armChk [slowFn, selFn]
@@ -108,11 +108,11 @@ meta def addrSkipArm64Fn : Fn :=
 #guard countDirs isArmAddSubOrPoolDir (armCode [addrDispFn]) == 0
 #guard countDirs isCsetDir (armCode [addrDispFn]) == 0
 #guard armChk [slowFn, addrCallFn]
-#guard (Fn.computeHints armTarget.toIsa armLegalTarget addrCallFn).elide.getD 0 false == true
+#guard (Fn.computeHints armIsa armLegalTarget addrCallFn).elide.getD 0 false == true
 #guard armChk [addrSkipArm64Fn]
-#guard (Fn.computeHints armTarget.toIsa armLegalTarget addrSkipArm64Fn).elide.getD 0 false == false
-#guard (Fn.computeHints armTarget.toIsa armLegalTarget addrSkipArm64Fn).elide.getD 2 false == false
-#guard (Fn.computeHints armTarget.toIsa armLegalTarget addrSkipArm64Fn).elide.getD 4 false == false
+#guard (Fn.computeHints armIsa armLegalTarget addrSkipArm64Fn).elide.getD 0 false == false
+#guard (Fn.computeHints armIsa armLegalTarget addrSkipArm64Fn).elide.getD 2 false == false
+#guard (Fn.computeHints armIsa armLegalTarget addrSkipArm64Fn).elide.getD 4 false == false
 
 /-! ## 6. `[base, idx, lsl #k]` scaled-index addressing (`armSupportsAddrIdx`) -/
 
@@ -154,20 +154,20 @@ meta def sibSkipArm64Fn : Fn :=
     .ret (.var sum, ())⟩
 
 #guard armChk [sibIdx64Fn]
-#guard (Fn.computeHints armTarget.toIsa armLegalTarget sibIdx64Fn).elide.getD 1 false == true
-#guard (Fn.computeHints armTarget.toIsa armLegalTarget sibIdx64Fn).elide.getD 2 false == true
-#guard (Fn.computeHints armTarget.toIsa armLegalTarget sibIdx64Fn).elide.getD 5 false == true
-#guard (Fn.computeHints armTarget.toIsa armLegalTarget sibIdx64Fn).elide.getD 6 false == true
+#guard (Fn.computeHints armIsa armLegalTarget sibIdx64Fn).elide.getD 1 false == true
+#guard (Fn.computeHints armIsa armLegalTarget sibIdx64Fn).elide.getD 2 false == true
+#guard (Fn.computeHints armIsa armLegalTarget sibIdx64Fn).elide.getD 5 false == true
+#guard (Fn.computeHints armIsa armLegalTarget sibIdx64Fn).elide.getD 6 false == true
 #guard countDirs isArmAddSubShlOrPoolDir (armCode [sibIdx64Fn]) == 0
 #guard countDirs isCsetDir (armCode [sibIdx64Fn]) == 0
 #guard countDirs isArmSibDir (armCode [sibIdx64Fn]) == 2
 #guard armChk [slowFn, sibCallFn]
-#guard (Fn.computeHints armTarget.toIsa armLegalTarget sibCallFn).elide.getD 0 false == true
-#guard (Fn.computeHints armTarget.toIsa armLegalTarget sibCallFn).elide.getD 1 false == true
+#guard (Fn.computeHints armIsa armLegalTarget sibCallFn).elide.getD 0 false == true
+#guard (Fn.computeHints armIsa armLegalTarget sibCallFn).elide.getD 1 false == true
 #guard countDirs isArmSibDir (armCode [slowFn, sibCallFn]) == 1
 #guard armChk [sibSkipArm64Fn]
-#guard (Fn.computeHints armTarget.toIsa armLegalTarget sibSkipArm64Fn).elide.getD 0 false == false
-#guard (Fn.computeHints armTarget.toIsa armLegalTarget sibSkipArm64Fn).elide.getD 3 false == false
+#guard (Fn.computeHints armIsa armLegalTarget sibSkipArm64Fn).elide.getD 0 false == false
+#guard (Fn.computeHints armIsa armLegalTarget sibSkipArm64Fn).elide.getD 3 false == false
 #guard countDirs isArmSibDir (armCode [sibSkipArm64Fn]) == 0
 
 /-! ## 7. Upper-32 zeroing parity (`zext 32->64` elision vs `sext 32->64`) -/

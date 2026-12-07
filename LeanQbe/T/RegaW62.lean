@@ -481,18 +481,18 @@ def tryArgPref (I : Isa) (st : SymState I) (pref : List I.Cond) (preferReg : Boo
         tryVec I st.regs (.immVec w ((toBits (.pair a b) c).setWidth 512)) (fun v => k (.vec v))
   | .float _, _ => none
 
-/-- `pickPArgs` variant consulting `I.gpr.preferRegImm?` for `code`. -/
+/-- `pickPArgs` variant consulting `I.gpr.prefersRegImm` for argument `idx` (onwards) of `code`. -/
 def pickPArgsCode (I : Isa) (st : SymState I) (pref : List I.Cond) {sig₀ rs₀ : List Ty}
-    (code : OpCode sig₀ rs₀) {α : Type} :
+    (code : OpCode sig₀ rs₀) {α : Type} (idx : Nat) :
     {sig : List Ty} → Tup (Arg VNat) sig →
     (Tup (PArg I.Reg I.VReg I.Cond) sig → Option α) → Option α
   | [], (), k => k ()
   | t :: _, (a, as), k =>
-    let pReg := match t, a, I.gpr.preferRegImm? with
-      | .bits n, .imm c, some fn => fn code n (c.setWidth 64)
-      | _, _, _ => false
+    let pReg := match t, a with
+      | .bits n, .imm c => I.gpr.prefersRegImm code idx n (c.setWidth 64)
+      | _, _ => false
     tryArgPref I st pref pReg t a fun pa =>
-      pickPArgsCode I st pref code as fun pas => k (pa, pas)
+      pickPArgsCode I st pref code (idx + 1) as fun pas => k (pa, pas)
 
 /-! ## Factored Helpers from `Rega.lean` -/
 
@@ -634,6 +634,8 @@ def recordDef (defs : Trie DefFact) :
     | _, _ => none
   | _, _, .neg (.bits n), (.var x, ()) =>
     if Nat.ble n 64 then some (.negVar n x) else none
+  | _, _, .ofBool n, (.var b, ()) =>
+    if Nat.blt 0 n && Nat.ble n 64 then some (.ofBoolVar n b) else none
   | _, _, _, _ => none
 
 /-- `recordDef`, except that under `cse` an `x ± c` over a scaled `addrSum` `x` is recorded as
@@ -907,8 +909,7 @@ def subGprZFact? (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List T
       match args, dsts with
       | (.var x, .imm c, ()), (.gpr rd, ()) =>
         if (Nat.beq m 8 || Nat.beq m 16) && Nat.blt c.toNat 4096 &&
-            !(match I.gpr.preferRegImm? with
-              | some fn => fn (.sub (.bits m)) m (c.setWidth 64) | none => false) then
+            !I.gpr.prefersRegImm (.sub (.bits m)) 1 m (c.setWidth 64) then
           match tryGpr I st.regs (.var x) some with
           | some rx =>
             if holdsVarGprZ I st.regs x rx &&

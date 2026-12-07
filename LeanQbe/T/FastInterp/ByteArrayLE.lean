@@ -109,11 +109,13 @@ public def usetUInt64LE (a : ByteArray) (i : USize) (v : UInt64)
   a6.set (i.toNat + 7) (v >>> 56).toUInt8
     (by simp only [size_set_eq, a6, a5, a4, a3, a2, a1, a0]; omega)
 
+@[simp, grind hom]
 public theorem size_usetUInt32LE (a : ByteArray) (i : USize) (v : UInt32)
     (h : i.toNat + 4 ≤ a.size) : (a.usetUInt32LE i v h).size = a.size := by
   unfold usetUInt32LE
   simp only [size_set_eq]
 
+@[simp, grind hom]
 public theorem size_usetUInt64LE (a : ByteArray) (i : USize) (v : UInt64)
     (h : i.toNat + 8 ≤ a.size) : (a.usetUInt64LE i v h).size = a.size := by
   unfold usetUInt64LE
@@ -284,6 +286,7 @@ private theorem testBit_u64_byteLane (v : UInt64) (k idx : Nat) (hk : k < 8) :
     have hout : decide (k * 8 ≤ idx ∧ idx < k * 8 + 8) = false := decide_eq_false (by omega)
     simp [hge, hout]
 
+@[simp, grind =]
 public theorem ugetUInt32LE_usetUInt32LE_self (a : ByteArray) (i : USize) (v : UInt32)
     (h : i.toNat + 4 ≤ a.size) :
     (a.usetUInt32LE i v h).ugetUInt32LE i (by rw [size_usetUInt32LE]; exact h) = v := by
@@ -349,6 +352,7 @@ public theorem ugetUInt32LE_usetUInt32LE_self (a : ByteArray) (i : USize) (v : U
     have ha3 : ¬(idx < 32) := by omega
     simp [ha0, ha1, ha2, ha3, hfalse]
 
+@[simp, grind =]
 public theorem ugetUInt64LE_usetUInt64LE_self (a : ByteArray) (i : USize) (v : UInt64)
     (h : i.toNat + 8 ≤ a.size) :
     (a.usetUInt64LE i v h).ugetUInt64LE i (by rw [size_usetUInt64LE]; exact h) = v := by

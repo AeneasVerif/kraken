@@ -96,7 +96,7 @@ def Effects.allExt (io : X64IoModel) (post : MachineState → X64Ghost io → Pr
       (cont ())
 
 /-- Extended single-step relation over `(MachineState × X64Ghost io)`. -/
-def step1Ext [Layout] (io : X64IoModel) (e : Executable)
+def step1Ext (io : X64IoModel) (e : Executable)
     (sg : MachineState × X64Ghost io) (post : MachineState × X64Ghost io → Prop) : Prop :=
   Effects.allExt io (fun st' g' => post (st', g')) sg.2 (Executable.step e sg.1 .done)
 
@@ -147,7 +147,7 @@ theorem Effects.allExt_of_all (io : X64IoModel) {P : MachineState → Prop} :
       (fun _ _ ⟨hp, hd, ht, hs⟩ => ⟨hp, hd, ht, Nat.le_of_succ_le hs⟩)
       (cont ()) _ (Effects.allExt_of_all io (cont ()) _ h)
 
-theorem step1Ext_of_step1 [Layout] (io : X64IoModel) (e : Executable)
+theorem step1Ext_of_step1 (io : X64IoModel) (e : Executable)
     {st : MachineState} {post : MachineState → Prop} (g : X64Ghost io)
     (h : step1 e st post) :
     step1Ext io e (st, g)
@@ -156,7 +156,7 @@ theorem step1Ext_of_step1 [Layout] (io : X64IoModel) (e : Executable)
 
 /-- Lift any multi-step `Eventually (step1 e)` computation (including any `x64Target.FnSpec`!)
 into `Eventually (step1Ext io e)` with unchanged device state and MMIO trace. -/
-theorem eventually_step1Ext_of_step1 [Layout] (io : X64IoModel) (e : Executable)
+theorem eventually_step1Ext_of_step1 (io : X64IoModel) (e : Executable)
     {post : MachineState → Prop} {st : MachineState}
     (hev : Eventually (step1 e) post st) (g : X64Ghost io) :
     Eventually (step1Ext io e)
@@ -215,7 +215,7 @@ theorem x64MmioRead32_interp_ext [Labels] (io : X64IoModel) (s : MachineData) (p
       (x64MmioRead32Instr.interp s p (fun s' => .done ⟨s', nextAddr⟩)
         (fun a s' => .done ⟨s', a⟩)) := by
   dsimp only [x64MmioRead32Instr, x64InsI, Instr.interp, Effects.allExt, Operation.interp,
-    Operand.interp, RegOrMem.interp, AddrExpr.interp, ConstExpr.interp, atReg,
+    Operand.interp, RegOrMem.interp, AddrExpr.interp, ConstExpr.interp!, atReg,
     BitVec.toAddressSize, Width.bits, MachineData.load]
   have haddr : BitVec.zeroExtend 64
       (BitVec.ofInt 64 ((BitVec.take (s.regs.get64 .rdi) 64).signed + 0 + Int64.toInt 0)) =
@@ -244,7 +244,7 @@ theorem x64MmioWrite32_interp_ext [Labels] (io : X64IoModel) (s : MachineData) (
         (fun a s' => .done ⟨s', a⟩)) := by
   dsimp only [x64MmioWrite32Instr, x64InsI, Instr.interp, Effects.allExt, Operation.interp,
     Operand.interp, RegOrMem.interp, Reg.interp, MachineData.set, AddrExpr.interp,
-    ConstExpr.interp, atReg, BitVec.toAddressSize, Width.bits, MachineData.store]
+    ConstExpr.interp!, atReg, BitVec.toAddressSize, Width.bits, MachineData.store]
   have haddr : BitVec.zeroExtend 64
       (BitVec.ofInt 64 ((BitVec.take (s.regs.get64 .rdi) 64).signed + 0 + Int64.toInt 0)) =
       s.regs.get64 .rdi := by
@@ -261,24 +261,31 @@ theorem x64MmioWrite32_interp_ext [Labels] (io : X64IoModel) (s : MachineData) (
 /-- Construct a same-address x86-64 `Host` trapping at `@Host.addrOf h j` while keeping all byte
 offsets and label addresses identical to `h`. -/
 @[reducible] def x64TrapAt (h : Host) (j : Nat) : Host where
-  prog := trapProgAtAddr (l := h.layout) (.int64 0) h.prog (@Host.addrOf h j)
-  layout := h.layout
+  prog := trapProgAtAddr (l := h.layout.toSpec) (.int64 0) h.prog (@Host.addrOf h j)
+  layout := h.layout.toSpec.toLayout _
   addr_determines_offset m n heq := by
+    change (h.layout.toSpec.apply (trapProgAtAddr (l := h.layout.toSpec) (.int64 0) h.prog
+        (@Host.addrOf h j))).addrOf m =
+      (h.layout.toSpec.apply (trapProgAtAddr (l := h.layout.toSpec) (.int64 0) h.prog
+        (@Host.addrOf h j))).addrOf n at heq
     rw [trapProgAtAddr_addrOf, trapProgAtAddr_addrOf] at heq
+    change (h.layout.toSpec.apply (trapProgAtAddr (l := h.layout.toSpec) (.int64 0) h.prog
+        (@Host.addrOf h j))).sizeBefore m =
+      (h.layout.toSpec.apply (trapProgAtAddr (l := h.layout.toSpec) (.int64 0) h.prog
+        (@Host.addrOf h j))).sizeBefore n
     rw [trapProgAtAddr_sizeBefore, trapProgAtAddr_sizeBefore]
     exact h.addr_determines_offset m n heq
 
 theorem x64TrapAt_addrOf (h : Host) (j k : Nat) :
     @Host.addrOf (x64TrapAt h j) k = @Host.addrOf h k :=
-  trapProgAtAddr_addrOf (l := h.layout) (.int64 0) h.prog (@Host.addrOf h j) k
+  trapProgAtAddr_addrOf (l := h.layout.toSpec) (.int64 0) h.prog (@Host.addrOf h j) k
 
 theorem x64TrapAt_labels (h : Host) (j : Nat) :
     Executable.labels (@Host.exe (x64TrapAt h j)) = Executable.labels (@Host.exe h) := by
   dsimp only [Executable.labels]
   congr 1
   funext lab
-  exact congrArg (Option.getD · (-1))
-    (trapProgAtAddr_findLabel (l := h.layout) (.int64 0) h.prog (@Host.addrOf h j) lab)
+  exact trapProgAtAddr_findLabel (l := h.layout.toSpec) (.int64 0) h.prog (@Host.addrOf h j) lab
 
 /-- At any PC other than `@Host.addrOf h j`, `Executable.step` on `x64TrapAt h j` is identical to
 `@Host.exe h` (lifting straight-line specs without PC/label shifts!). -/
@@ -287,7 +294,7 @@ theorem x64TrapAt_step_eq (h : Host) (j : Nat) {st : MachineState}
     Executable.step (@Host.exe (x64TrapAt h j)) st ret = Executable.step (@Host.exe h) st ret := by
   unfold Executable.step
   rw [x64TrapAt_labels h j]
-  have hd := trapProgAtAddr_directivesAtAddress_ne (l := h.layout) (.int64 0) h.prog
+  have hd := trapProgAtAddr_directivesAtAddress_ne (l := h.layout.toSpec) (.int64 0) h.prog
     (@Host.addrOf h j) st.pc hne
   change (@Host.exe (x64TrapAt h j)).directivesAtAddress st.pc =
     (@Host.exe h).directivesAtAddress st.pc at hd
@@ -296,15 +303,19 @@ theorem x64TrapAt_step_eq (h : Host) (j : Nat) {st : MachineState}
 /-- At `@Host.addrOf h j`, any positive-size directive traps (`step1 ↔ False`) in
 `x64TrapAt h j`. -/
 theorem x64TrapAt_traps (h : Host) {j : Nat} {d : Directive}
-    (hd : h.prog[j]? = some d) (hsz : 0 < h.layout.size d j)
+    (hd : h.prog[j]? = some d) (hsz : 0 < h.layout.size j)
     (s : MachineData) (post : MachineState → Prop) :
-    @step1 h.layout (@Host.exe (x64TrapAt h j)) ⟨s, @Host.addrOf h j⟩ post ↔ False := by
+    step1 (@Host.exe (x64TrapAt h j)) ⟨s, @Host.addrOf h j⟩ post ↔ False := by
   rw [← x64TrapAt_addrOf h j j]
-  have hd_trap : (trapProgAtAddr (l := h.layout) (.int64 0) h.prog (@Host.addrOf h j))[j]? =
-      some (.word (h.layout.size d j) (.int64 0)) := by
+  have hsz_eq : h.layout.toSpec.size d j = h.layout.size j :=
+    (Kraken.LayoutSpec.toLayout_size h.layout.toSpec hd).symm
+  have hd_trap : (trapProgAtAddr (l := h.layout.toSpec) (.int64 0) h.prog (@Host.addrOf h j))[j]? =
+      some (.word (h.layout.size j) (.int64 0)) := by
     rw [trapProgAtAddr_getElem?, hd]
-    simp [Host.addrOf, Host.exe, hsz]
-  have hsz_trap : 0 < (x64TrapAt h j).layout.size (.word (h.layout.size d j) (.int64 0)) j := hsz
+    have haddr_eq : (h.layout.toSpec.apply h.prog).addrOf j = @Host.addrOf h j := rfl
+    simp [haddr_eq, hsz_eq, hsz]
+  have hsz_trap : 0 < (x64TrapAt h j).layout.size j := by
+    rw [Kraken.LayoutSpec.toLayout_size h.layout.toSpec hd_trap]; exact hsz
   rw [@Host.step1_iff_interp (x64TrapAt h j) j _ hd_trap hsz_trap]
   obtain ⟨n, hn⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hsz)
   rw [hn]
@@ -361,11 +372,98 @@ def x64DirIsDoit : Directive → Bool
 def x64ProgIsDoit (prog : List Directive) : Bool :=
   prog.all x64DirIsDoit
 
-/-- `S-B` verification: `selectFlagSeqIns` (`cmovcc` lowering) is 100% branch-free (`NoCtl`) and
-DOIT constant-time across all widths, condition codes, and operand classes. -/
+private theorem selectFlagMaskIns_noCtl_doit (w : Width) (cc : CondCode)
+    (ca cb : BitVec w.bits) (rd : Reg64) {seq : List Instr} {cl : FlagMask}
+    (h : selectFlagMaskIns w cc ca cb rd = some (seq, cl)) :
+    seq.all x64InstrNoCtl = true ∧ seq.all x64InstrIsDoit = true := by
+  have hemit : ∀ (cc0 : CondCode) (orOne : Bool),
+      (let cw : Width := if w == .W64 then .W64 else .W32
+       let orIns : List Instr :=
+         if orOne then [x64InsI cw (.or (.reg (regW cw rd)) (immBitsOp cw 1#cw.bits))] else []
+       let orIns8 : List Instr :=
+         if orOne then [x64InsI .W8 (.or (.reg (b8 rd)) (immBitsOp .W8 1#8))] else []
+       if cc0 == .c then
+         some ([x64InsI cw (.sbb (.reg (regW cw rd)) (.reg (regW cw rd)))] ++ orIns, maskAll)
+       else if w == .W8 then
+         some ([x64InsI .W8 (.setcc cc0 (.reg (b8 rd))),
+                x64InsI .W8 (.neg (.reg (b8 rd)))] ++ orIns8, maskAll)
+       else if !orOne then
+         some ([x64InsI .W8 (.setcc cc0 (.reg (b8 rd))),
+                x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 rd))),
+                x64InsI cw (.neg (.reg (regW cw rd)))], maskAll)
+       else none) = some (seq, cl) →
+      seq.all x64InstrNoCtl = true ∧ seq.all x64InstrIsDoit = true := by
+    intro cc0 orOne hh
+    dsimp only at hh
+    split at hh
+    · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj hh)
+      cases orOne <;> exact ⟨rfl, rfl⟩
+    · split at hh
+      · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj hh)
+        cases orOne <;> exact ⟨rfl, rfl⟩
+      · split at hh
+        · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj hh)
+          exact ⟨rfl, rfl⟩
+        · cases hh
+  unfold selectFlagMaskIns at h
+  dsimp only at h
+  split at h
+  · exact hemit cc false h
+  · split at h
+    · exact hemit (x64NegCond cc) false h
+    · split at h
+      · exact hemit cc true h
+      · split at h
+        · exact hemit (x64NegCond cc) true h
+        · cases h
+
+private theorem selectGprMaskIns_noCtl_doit (w : Width) (rc : Reg64)
+    (ca cb : BitVec w.bits) (rd : Reg64) {seq : List Instr} {cl : FlagMask}
+    (h : selectGprMaskIns w rc ca cb rd = some (seq, cl)) :
+    seq.all x64InstrNoCtl = true ∧ seq.all x64InstrIsDoit = true := by
+  have hmovi : ∀ r imm,
+      x64InstrNoCtl (moviI r imm) = true ∧ x64InstrIsDoit (moviI r imm) = true := by
+    intro r imm; unfold moviI; split <;> (try split) <;> exact ⟨rfl, rfl⟩
+  have hprep :
+      (if w == .W8 then (if rc == rd then [] else [movWI .W8 rd rc])
+       else [x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 rc)))]).all x64InstrNoCtl = true ∧
+      (if w == .W8 then (if rc == rd then [] else [movWI .W8 rd rc])
+       else [x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 rc)))]).all x64InstrIsDoit = true := by
+    constructor <;> (cases w <;> (try split) <;> (try split) <;> rfl)
+  unfold selectGprMaskIns at h
+  dsimp only at h
+  split at h
+  · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
+    exact ⟨by simp [(hmovi _ _).1], by simp [(hmovi _ _).2]⟩
+  · split at h
+    · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h); exact ⟨rfl, rfl⟩
+    · split at h
+      · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h); exact ⟨rfl, rfl⟩
+      · split at h
+        · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
+          exact ⟨by simpa [List.all_append, x64InsI, x64InstrNoCtl, x64OpNoCtl] using hprep.1,
+                 by simpa [List.all_append, x64InsI, x64InstrIsDoit, x64OpIsDoit] using hprep.2⟩
+        · split at h
+          · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
+            exact ⟨by simpa [List.all_append, x64InsI, x64InstrNoCtl, x64OpNoCtl] using hprep.1,
+                   by simpa [List.all_append, x64InsI, x64InstrIsDoit, x64OpIsDoit] using hprep.2⟩
+          · split at h
+            · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
+              exact ⟨by simpa [List.all_append, x64InsI, x64InstrNoCtl, x64OpNoCtl] using hprep.1,
+                     by simpa [List.all_append, x64InsI, x64InstrIsDoit, x64OpIsDoit] using hprep.2⟩
+            · split at h
+              · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
+                exact ⟨by simpa [List.all_append, x64InsI, x64InstrNoCtl, x64OpNoCtl] using hprep.1,
+                       by simpa [List.all_append, x64InsI,
+                         x64InstrIsDoit, x64OpIsDoit] using hprep.2⟩
+              · cases h
+
+/-- `S-B` verification: `selectFlagSeqIns` (`cmovcc` / bitmask lowering) is 100% branch-free
+(`NoCtl`) and DOIT constant-time across all widths, condition codes, and operand classes. -/
 theorem x64_selectFlagSeqIns_noCtl_doit (w : Width) (cc : CondCode)
-    (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) {seq : List Instr}
-    (h : selectFlagSeqIns w cc pa pb rd = some seq) :
+    (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64)
+    {seq : List Instr} {cl : FlagMask}
+    (h : selectFlagSeqIns w cc pa pb rd = some (seq, cl)) :
     seq.all x64InstrNoCtl = true ∧ seq.all x64InstrIsDoit = true := by
   have hmovW : ∀ cw r1 r2,
       x64InstrNoCtl (movWI cw r1 r2) = true ∧ x64InstrIsDoit (movWI cw r1 r2) = true := by
@@ -381,35 +479,41 @@ theorem x64_selectFlagSeqIns_noCtl_doit (w : Width) (cc : CondCode)
   dsimp only at h
   split at h
   · split at h
-    · obtain rfl := Option.some.inj h
+    · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
       split
       · exact ⟨rfl, rfl⟩
       · exact ⟨by simp [(hmovW _ _ _).1], by simp [(hmovW _ _ _).2]⟩
     · split at h
-      · obtain rfl := Option.some.inj h; exact ⟨rfl, rfl⟩
+      · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h); exact ⟨rfl, rfl⟩
       · split at h
-        · obtain rfl := Option.some.inj h; exact ⟨rfl, rfl⟩
-        · obtain rfl := Option.some.inj h
+        · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h); exact ⟨rfl, rfl⟩
+        · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
           exact ⟨by simp [(hmovW _ _ _).1, (hcmov _ _ _ _).1],
                  by simp [(hmovW _ _ _).2, (hcmov _ _ _ _).2]⟩
   · split at h <;> (
-      obtain rfl := Option.some.inj h
+      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
       exact ⟨by simp [(hmovi _ _).1, (hcmov _ _ _ _).1],
              by simp [(hmovi _ _).2, (hcmov _ _ _ _).2]⟩)
   · split at h <;> (
-      obtain rfl := Option.some.inj h
+      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
       exact ⟨by simp [(hmovi _ _).1, (hcmov _ _ _ _).1],
              by simp [(hmovi _ _).2, (hcmov _ _ _ _).2]⟩)
   · split at h
-    · obtain rfl := Option.some.inj h
+    · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
       exact ⟨by simp [(hmovi _ _).1], by simp [(hmovi _ _).2]⟩
     · split at h
-      · obtain rfl := Option.some.inj h; exact ⟨rfl, rfl⟩
+      · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h); exact ⟨rfl, rfl⟩
       · split at h
-        · obtain rfl := Option.some.inj h; exact ⟨rfl, rfl⟩
-        · obtain rfl := Option.some.inj h
-          exact ⟨by simp [(hmovi _ _).1, (hcmov _ _ _ _).1],
-                 by simp [(hmovi _ _).2, (hcmov _ _ _ _).2]⟩
+        · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h); exact ⟨rfl, rfl⟩
+        · rename_i ca cb _ _ _
+          cases hfm : selectFlagMaskIns w cc ca cb rd with
+          | some res =>
+            rw [hfm] at h; obtain rfl := Option.some.inj h
+            exact selectFlagMaskIns_noCtl_doit w cc ca cb rd hfm
+          | none =>
+            rw [hfm] at h; obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
+            exact ⟨by simp [(hmovi _ _).1, (hcmov _ _ _ _).1],
+                   by simp [(hmovi _ _).2, (hcmov _ _ _ _).2]⟩
   · cases h
 
 /-- `S-B` verification: `opSelectIns` (`.select` lowering on x86-64) never emits branches or
@@ -436,14 +540,19 @@ theorem x64_opSelectIns_noCtl_doit (w : Width) (pc : PArg Reg64 RegMm CondCode .
     · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
       exact ⟨by simp [(hmovi _ _).1], by simp [(hmovi _ _).2]⟩
     · cases h
-  · obtain ⟨s, hs, h1⟩ := Option.map_eq_some_iff.mp h
-    obtain ⟨rfl, _⟩ := Prod.mk.inj h1
-    exact x64_selectFlagSeqIns_noCtl_doit w _ pa pb rd hs
-  · obtain ⟨s, hs, h1⟩ := Option.map_eq_some_iff.mp h
-    obtain ⟨rfl, _⟩ := Prod.mk.inj h1
-    have ⟨hnc, hdt⟩ := x64_selectFlagSeqIns_noCtl_doit w .nz pa pb rd hs
-    exact ⟨by simpa [x64InsI, x64InstrNoCtl, x64OpNoCtl] using hnc,
-           by simpa [x64InsI, x64InstrIsDoit, x64OpIsDoit] using hdt⟩
+  · exact x64_selectFlagSeqIns_noCtl_doit w _ pa pb rd h
+  · rename_i rc
+    dsimp only at h
+    split at h
+    · rename_i res hfast
+      obtain rfl := Option.some.inj h
+      cases pa <;> cases pb <;> try (simp at hfast; done)
+      exact selectGprMaskIns_noCtl_doit w rc _ _ rd hfast
+    · obtain ⟨⟨s, _⟩, hs, h1⟩ := Option.map_eq_some_iff.mp h
+      obtain ⟨rfl, _⟩ := Prod.mk.inj h1
+      have ⟨hnc, hdt⟩ := x64_selectFlagSeqIns_noCtl_doit w .nz pa pb rd hs
+      exact ⟨by simpa [x64InsI, x64InstrNoCtl, x64OpNoCtl] using hnc,
+             by simpa [x64InsI, x64InstrIsDoit, x64OpIsDoit] using hdt⟩
   · cases h
 
 end LeanQbe.T.Amd64

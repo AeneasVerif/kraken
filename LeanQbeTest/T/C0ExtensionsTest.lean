@@ -5,10 +5,12 @@ import LeanQbe.T.PrintCpp
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Flat
 import LeanQbeTest.T.Common.C0TestKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Flat
 meta import LeanQbeTest.T.Common.C0TestKit
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Combined C0 Frontend Extensions Verification & Composition Suite
@@ -371,6 +373,14 @@ u32 read_magic(BaseMeta *m) { return *(u32 *)((u8 *)m + offsetof(BaseMeta, magic
 "
 #guard BaseMeta.sizeof == 8
 theorem read_magic_wf : Func.Wf read_magic_body := by t_wf_reify
+
+#assert_std3 get_packet_payload_wf
+#assert_std3 k6_ticks_manual_eq
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``k6_ticks_offsetof_eq, ``full_fuel_manual_eq, ``full_fuel_offsetof_eq, ``full_val_manual_eq,
+  ``full_val_offsetof_eq, ``k6_get_ticks_typed_wf, ``full_get_fuel_typed_wf,
+  ``block_assert_demo_wf, ``read_magic_wf]
+
 end LayoutIncludeDemo
 
 end Ext3Offset
@@ -642,6 +652,12 @@ u32 k6_sweep_compact(FullHdr *h, u32 *begin, u32 *end, u32 tag) {
 }
 "
 
+
+#assert_std3 cong_bounded_raw_ir_eq
+#assert_std3 full_cong_bounded_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``void_call_eq, ``chained_for_eq, ``void_call_proto_wf, ``chained_for_proto_wf]
+
 end ComposedAll5
 
 namespace ManualBaseline
@@ -754,5 +770,9 @@ extern u64 kitten_max_vars(u64 cap);
 #guard checkAll5Audit.toOption == some true
 
 end All5Combined
+
+
+#assert_std3 composed_all5_ir_eq
+#assert_std3 composed_all5_wf
 
 end LeanQbeTest.T.C0ExtensionsTest

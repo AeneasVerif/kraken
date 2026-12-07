@@ -8,12 +8,11 @@ public import LeanQbe.T.OptFlatValue
 public import LeanQbe.T.OptFlatMem
 public import LeanQbe.T.OptFlatLoadGather
 public import LeanQbe.T.OptFlatCfg
-public import LeanQbe.T.OptFlatAddrRange
 public import LeanQbe.T.OptFlatPathCond
 public import LeanQbe.T.OptFlatBranch
 public import LeanQbe.T.OptFlatLoop
-public import LeanQbe.T.OptFlatSimplifyGroup
-public import LeanQbe.T.OptFlatPeel
+public import LeanQbe.T.SimplifyGroupPlan
+public import LeanQbe.T.Peel
 
 /-!
 # Staged `TFlat`-Direct Compilation Driver (`MainFlat`)
@@ -24,9 +23,9 @@ Implements first-order `TFlat` equivalents of the mid-end and end-to-end compila
   `TFlat.mergeRets`, `OptFlatValue.{foldFlat,copyFlat,canonFlat,gvnFlat}`,
   `OptFlatMem.{memLoadFlat,assumeBitsFlat,divConstFlat}`,
   `OptFlatCfg.{dcePFlat,deadLoadElimFlat,ifOptFlat}`,
-  `OptFlatAddrRange.addrRangeOptFlat`, `OptFlatPathCond.pathCondOptFlat`,
-  `OptFlatBranch.{condThreadPassFlat,tailDupFlat}`, `OptFlatSimplifyGroup.simplifyGroupPlanFlat`,
-  `OptFlatPeel.peelFlat`, `TFlat.zeroPeelWith`, `licmFlat`, `loopRotateFlat`.
+  `AddrRangeOpt.addrRangeOptFlat`, `OptFlatPathCond.pathCondOptFlat`,
+  `OptFlatBranch.{condThreadPassFlat,tailDupFlat}`, `SgpImpl.simplifyGroupPlanFlat`,
+  `Peel.peelFlat`, `TFlat.zeroPeelWith`, `licmFlat`, `loopRotateFlat`.
 * End-to-end entry points matching `Fn.earlyOpt`, `Fn.midFromEarly`, `compileFn`, and
   `compileModule`: `earlyOptFlat`, `midStageFlat`, `compileFlatFn`, `compileModuleFlat`.
 -/
@@ -43,67 +42,6 @@ namespace LeanQbe.T
 def assumeElimFlat {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   tf.assumeElim
 
-/-- Fresh block-parameter de Bruijn variable indices for `ret (toArgTup r_params)`. -/
-def retIdxs : (ts : List Ty) → Tup (Arg K) ts
-  | [] => ()
-  | _ :: ts => (.var ts.length, retIdxs ts)
-
-/-- Relative de Bruijn offset of constant return tuple `v` inside `consts` (newest-first, matching
-`pushTup`: `c :: cs` places `c` at offset `cs.length`). -/
-def findConstOffset {rs : List Ty} : List (Tup Val rs) → Tup Val rs → Option Nat
-  | [], _ => none
-  | c :: cs, v =>
-    if tupValBeq c v then some cs.length
-    else findConstOffset cs v
-
-/-- Build `TBlocks` for zero-parameter constant-return trampolines `{ jump exitIdx K }`. -/
-def mkConstRetTBlocks (exitIdx : Nat) {rs : List Ty} :
-    (consts : List (Tup Val rs)) → TBlocks rs (constRetSig consts)
-  | [] => .nil
-  | c :: cs => .cons (.jump exitIdx (tupOfImm c)) (mkConstRetTBlocks exitIdx cs)
-
-mutual
-/-- Rewrite every `.ret vs` inside `tf` into a jump to a matching shared constant-return trampoline
-at `baseIdx + off` (when `vs` is all-immediate and in `consts`) or to `baseIdx + consts.length`
-(the shared exit block) otherwise, shifting `baseIdx` across inner `group` binders. -/
-def TFlat.mergeRetsAux (baseIdx : Nat) {rs : List Ty} (consts : List (Tup Val rs)) :
-    TFlat rs → TFlat rs
-  | .let_ op k => .let_ op (k.mergeRetsAux baseIdx consts)
-  | .load t a k => .load t a (k.mergeRetsAux baseIdx consts)
-  | .store v a k => .store v a (k.mergeRetsAux baseIdx consts)
-  | .call f bs args k => .call f bs args (k.mergeRetsAux baseIdx consts)
-  | .jnz c t e => .jnz c (t.mergeRetsAux baseIdx consts) (e.mergeRetsAux baseIdx consts)
-  | .jump j args => .jump j args
-  | .ret vs =>
-    match tupImm? vs with
-    | some v =>
-      match findConstOffset consts v with
-      | some off => .jump (ts := []) (baseIdx + off) ()
-      | none => .jump (baseIdx + consts.length) vs
-    | none => .jump (baseIdx + consts.length) vs
-  | .exit f args => .exit f args
-  | .hlt => .hlt
-  | .group (sig := sig) bodies k =>
-    .group (bodies.mergeRetsAux (baseIdx + sig.length) consts)
-      (k.mergeRetsAux (baseIdx + sig.length) consts)
-
-/-- Block-list companion of `TFlat.mergeRetsAux`. -/
-def TBlocks.mergeRetsAux (baseIdx : Nat) {rs : List Ty} (consts : List (Tup Val rs)) :
-    {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
-  | _, .nil => .nil
-  | _, .cons b bs => .cons (b.mergeRetsAux baseIdx consts) (bs.mergeRetsAux baseIdx consts)
-end
-
-/-- Direct `TFlat` unified epilogue + constant-return trampoline merge matching `Func.mergeRets`. -/
-def TFlat.mergeRets {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
-  if tflatRets tf ≥ 2 then
-    let consts := sharedRetConsts tf
-    .group (sig := rs :: constRetSig consts)
-      (.cons (.ret (retIdxs rs)) (mkConstRetTBlocks consts.length consts))
-      (tf.mergeRetsAux 0 consts)
-  else
-    tf
-
 /-- Direct `TFlat` `mergeRets` entry point. -/
 def mergeRetsFlat {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   tf.mergeRets
@@ -112,7 +50,7 @@ def mergeRetsFlat {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
 `reifyFunc (Func.simplifyGroupFast (denoteFunc tf))`. -/
 def simplifyGroupFastFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   if hasSimpGroup tf then
-    OptFlatSimplifyGroup.simplifyGroupPlanFlat as tf
+    SgpImpl.simplifyGroupPlanFlat as tf
   else tf
 
 /-- Native `TFlat` `peelFastWith` matching
@@ -120,7 +58,7 @@ def simplifyGroupFastFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat 
 def peelFastWithFlat (budget maxSize : Nat) (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
     TFlat rs :=
   if 0 < tflatLoops tf && tflatLoops tf ≤ 1 && tflatSize tf ≤ maxSize then
-    OptFlatPeel.peelFlat as tf budget
+    Peel.peelFlat as tf budget
   else tf
 
 /-- Native `TFlat` `peelFast` matching `reifyFunc (Func.peelFast (denoteFunc tf) budget)`. -/
@@ -151,7 +89,7 @@ def loopRotateFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
 (`addrRangeOptWith`). -/
 def addrRangeOptFlatWith (foldDisp : Bool) (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
     TFlat rs :=
-  OptFlatAddrRange.addrRangeOptFlatWith foldDisp as tf
+  AddrRangeOpt.addrRangeOptFlatWith foldDisp as tf
 
 /-- Native `TFlat` loop-aware address reassociation and range-check collapse (`addrRangeOpt`). -/
 def addrRangeOptFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
@@ -243,6 +181,116 @@ def lateTailCleanFlatWith
 `reifyFunc (Func.lateTailClean (denoteFunc tf))`. -/
 def lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   lateTailCleanFlatWith none as tf
+
+/-- Synthesize `(p1, p2)` `CrossPlan`s alongside `OptFlatPathCond.pathCondOptFlat as tf`. -/
+def synthesizePathCondCrossFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
+    (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan) × TFlat rs :=
+  if CondThreadOpt.tflatHasGroup tf then
+    let p1 := CondThreadOpt.planCrossOpt as tf
+    let t1 := OptFlatPathCond.crossWithPlanFlat as p1 tf
+    let p2 := CondThreadOpt.planCrossOpt as t1
+    ((p1, p2), OptFlatPathCond.crossWithPlanFlat as p2 t1)
+  else
+    ((.leaf, .leaf), OptFlatPathCond.pathCondCoreFlat as tf)
+
+/-- Synthesize optional `(p3, p4)` `CrossPlan`s during `lateTailCleanFlatWithCfg`, returning
+`(p34?, tfClean)` matching `lateTailCleanFlatWithCfg cfg none as tf` verbatim. -/
+def lateTailCleanSynthesizeCrossFlatWithCfg (cfg : OptConfig)
+    (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
+    Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan) × TFlat rs :=
+  let loops := tflatLoops tf
+  if loops > 0 || tflatSize tf ≥ cfg.lateTailMinSize then
+    let tf1 := if cfg.gvn then OptFlatValue.gvnFlat as tf else tf
+    let tf2 := if cfg.memLoad then OptFlatMem.memLoadFlat as tf1 else tf1
+    let tf3 :=
+      if cfg.licm && (!cfg.skipLeafLoopPasses || hasAnyGroup tf) then
+        OptFlatLoop.licmPureFlat as tf2
+      else tf2
+    let tf4 := OptFlatValue.foldFlat as tf3
+    let pc :=
+      if cfg.pathCond && loops > 0 && tflatSize tf ≥ cfg.pathCondMinSize then
+        let r := synthesizePathCondCrossFlat as tf4
+        (some r.1, OptFlatValue.foldFlat as r.2)
+      else
+        (none, tf4)
+    let tf6 :=
+      if cfg.dceP then
+        let rds := if cfg.skipLeafLoopPasses && !hasAnyGroup tf then 0 else cfg.dcePRounds
+        OptFlatCfg.dcePWithFlat true false rds as pc.2
+      else pc.2
+    (pc.1, tf6)
+  else (none, tf)
+
+/-- Pre-`condThread` prefix (`legalFlat` through `loopRotateFlat`) of `midStageFlatCore cfg lt`,
+exported directly for `SegCertOracleCommon.preEvalOneOracleFn` so oracle `CrossPlan` synthesis
+never drifts from `midStageFlatCore`. -/
+def midStagePreCrossFlat (cfg : OptConfig) (lt : LegalTarget) (ef : TFlatFn) :
+    TFlat (lt.legalSig ef.rs) :=
+  let as' := lt.legalSig ef.as
+  let tf0 := legalFlat lt (as := ef.as) ef.body
+  if !cfg.enableLate then tf0
+  else
+    let tf1a := OptFlatValue.canonFlat as' (OptFlatValue.foldFlat as' tf0)
+    let tf1b := if cfg.divConst then OptFlatMem.divConstFlat as' tf1a else tf1a
+    let tf1 := OptFlatValue.copyFlat as' tf1b
+    let tf2a := if cfg.memLoad then OptFlatMem.memLoadFlat as' tf1 else tf1
+    let tf2g := if cfg.loadGather then OptFlatLoadGather.loadGatherFlat as' tf2a else tf2a
+    let tf2b := if cfg.gvn then OptFlatValue.gvnFlat as' tf2g else tf2g
+    let tf2c := if cfg.assumeBits then OptFlatMem.assumeBitsFlat as' tf2b else tf2b
+    let tf2 := OptFlatValue.foldFlat as' tf2c
+    let tf3a := if cfg.ifOpt then OptFlatCfg.ifOptFlat true as' tf2 else tf2
+    let tf3b := if cfg.simplifyGroup then simplifyGroupFastFlat as' tf3a else tf3a
+    let tf3c := if cfg.assumeElim then assumeElimFlat tf3b else tf3b
+    let tf3d := if cfg.deadLoadElim then OptFlatCfg.deadLoadElimFlat as' tf3c else tf3c
+    let tf3e := OptFlatValue.foldFlat as' tf3d
+    let tf3ec :=
+      if cfg.copyWiden && (!cfg.skipLeafLoopPasses || hasAnyGroup tf3e) then
+        TFlat.copyWidenWith { useVec16 := lt.keepsPacked v4i32 } tf3e
+      else tf3e
+    let tf3f := if cfg.addrRange then addrRangeOptFlatWith lt.foldAddrDisp as' tf3ec else tf3ec
+    let tf3 := if cfg.gvn then OptFlatValue.gvnFlat as' tf3f else tf3f
+    let tf4a :=
+      if cfg.licm && (!cfg.skipLeafLoopPasses || hasAnyGroup tf3) then licmFlat as' tf3 else tf3
+    let tf4b := dcePFlatCfg cfg as' tf4a
+    if cfg.loopRotate && (!cfg.skipLeafLoopPasses || 0 < tflatLoops tf4b) then
+      loopRotateFlat as' tf4b
+    else tf4b
+
+/-- Complete `midStageFlatCore cfg lt` from `tf4 = midStagePreCrossFlat cfg lt ef`, optionally
+synthesizing packed `CrossPlan` `crossData` when `emitCross` holds without re-running the
+pre-`condThread` pipeline when `emitCross = false`. -/
+def midStageSynthesizeCrossFlat (cfg : OptConfig) (lt : LegalTarget) (emitCross : Bool)
+    (ef : TFlatFn) (tf4 : TFlat (lt.legalSig ef.rs)) : TFlatFn × List Nat :=
+  let as' := lt.legalSig ef.as
+  let rs' := lt.legalSig ef.rs
+  if !cfg.enableLate then
+    (⟨ef.name, as', rs', tf4⟩, [])
+  else if emitCross && cfg.condThread && CondThreadOpt.tflatHasGroup tf4 then
+    let p1 := CondThreadOpt.planCrossOpt as' tf4
+    let t1 := OptFlatPathCond.crossWithPlanFlat as' p1 tf4
+    let p2 := CondThreadOpt.planCrossOpt as' t1
+    let tf5a := condThreadPassFlat as' (OptFlatPathCond.crossWithPlanFlat as' p2 t1)
+    let tf5b := OptFlatValue.foldFlat as' tf5a
+    let tf5c := dcePFlatCfg cfg as' tf5b
+    let tf5d :=
+      if cfg.tailDup && (!cfg.skipLeafLoopPasses || hasAnyGroup tf5c) then
+        tailDupFlat as' tf5c
+      else tf5c
+    let clean := lateTailCleanSynthesizeCrossFlatWithCfg cfg as' tf5d
+    let tf5 := if cfg.mergeRets then mergeRetsFlat clean.2 else clean.2
+    let packed := 6 :: CondThreadOpt.packCrossBytes (CondThreadOpt.encodeCrossPlans p1 p2 clean.1)
+    (⟨ef.name, as', rs', tf5⟩, packed)
+  else
+    let tf5a := if cfg.condThread then condThreadLateOptFlatWith none as' tf4 else tf4
+    let tf5b := OptFlatValue.foldFlat as' tf5a
+    let tf5c := dcePFlatCfg cfg as' tf5b
+    let tf5d :=
+      if cfg.tailDup && (!cfg.skipLeafLoopPasses || hasAnyGroup tf5c) then
+        tailDupFlat as' tf5c
+      else tf5c
+    let tf5e := lateTailCleanFlatWithCfg cfg none as' tf5d
+    let tf5 := if cfg.mergeRets then mergeRetsFlat tf5e else tf5e
+    (⟨ef.name, as', rs', tf5⟩, [])
 
 /-- Config- and plan-parameterized post-`earlyOpt` first-order mid-end mirror of
 `Fn.midStageWithCfg cfg lt p12? p34?`. -/

@@ -7,10 +7,10 @@ module
 public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
+import LeanQbe.T.Examples.NvBridgeKit
 import LeanQbe.T.NvKit.InterpPin
 import LeanQbe.T.Examples.Kissat.Build.Inl.Full
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 
 /-!
 # Arch-Free Plan-Linked Tier-1 Kitten Witness Bridge (`Cec.KittenPlanBridge`)
@@ -35,6 +35,7 @@ namespace LeanQbe.T.Examples.Cec.KittenPlanBridge
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.NvKit LeanQbe.T.BenchmarkCertKit
+open LeanQbe.T.Examples.NvBridgeKit
 open LeanQbe.T.Examples.Bitblast.Src.Split
 open LeanQbe.T.Examples.Kissat.Build
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
@@ -96,46 +97,6 @@ private theorem inlKittenOnlyTbl_in_planLinked :
       · exact seg_flat_mem_planLinked (seg := Inl.Tiers.inl.seg) (by simp [allSegs]) hT
     · exact seg_flat_mem_planLinked (seg := Inl.Kitten.inl.seg) (by simp [allSegs]) hK
 
-private noncomputable def nvKittenPlanEnv : Env :=
-  fun f as bs xs m Q X =>
-    cecPlanLinkedEnv f as bs xs m Q X ∨ slabEnv inlKittenOnlyTbl f as bs xs m Q X
-
-private theorem moduleOk_checkAcyclic {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    M.checkAcyclic = true :=
-  LeanQbe.T.Examples.Kissat.Spec.moduleCheckAcyclic_of_moduleOk hM
-
-private theorem moduleOk_wf {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    ∀ f ∈ M.fns, f.Wf := fun f hf => by
-  obtain ⟨pre, post, hsp⟩ := List.append_of_mem hf
-  exact (hM.fnsOk pre f post hsp).1
-
-private theorem cecPlanLinked_wp :
-    ∀ f ∈ cecPlanLinkedMod.fns, ∀ xs m Q X,
-      cecPlanLinkedEnv f.name f.as f.rs xs m Q X → Func.wp cecPlanLinkedEnv f.body xs m Q X :=
-  fun f hf => by
-    obtain ⟨pre, post, hsp⟩ := List.append_of_mem hf
-    exact (cecPlanLinked_moduleOk.fnsOk pre f post hsp).2.2
-
-private theorem nvKittenPlanEnv_wp :
-    ∀ f ∈ cecPlanLinkedMod.fns, ∀ xs m Q X,
-      nvKittenPlanEnv f.name f.as f.rs xs m Q X → Func.wp nvKittenPlanEnv f.body xs m Q X := by
-  intro f hf xs m Q X h
-  rcases h with hOrig | hSlab
-  · exact Func.spec_env_mono (fun _ _ _ _ _ _ _ hg => Or.inl hg)
-      (cecPlanLinked_wp f hf xs m Q X hOrig)
-  · exact slabEnv_wp_of_mem (List.nodup_append.mp cecPlanLinked_moduleOk.nodup).1
-      inlKittenOnlyTbl_in_planLinked (fun _ _ _ _ _ _ _ hs => Or.inr hs) f hf xs m Q X hSlab
-
-private theorem nvKittenPlanEnv_noExit :
-    ∀ args m Q X X',
-      nvKittenPlanEnv "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] args m Q X →
-      nvKittenPlanEnv "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] args m Q X' := by
-  intro args m Q X X' h
-  rcases h with h1 | h2
-  · exact Or.inl (cecLinkedEnvOf_noExit _ _ _ _ _ _ _ _ _ h1)
-  · rcases h2 with ⟨tf, fuel, s, s', res, hl, hrel, hrun, hQ⟩
-    exact Or.inr ⟨tf, fuel, s, s', res, hl, hrel, hrun, hQ⟩
-
 private noncomputable def runInlSlabKitten : Option (Tup Val [i64] × SlabMem) :=
   let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
     (nvKProbPtr, nvKProbLen, nvKHintsPtr, nvKHintsLen, nvKWorkPtr, nvKWorkCap, ())
@@ -157,8 +118,8 @@ private noncomputable def checkInlKittenRun : Bool :=
 private theorem checkInlKittenRun_eq : checkInlKittenRun = true := by
   t_kernel_rfl
 
-private theorem nvKittenPlanEnv_witness :
-    nvKittenPlanEnv "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64]
+private theorem nvKittenSlab_witness :
+    slabEnv inlKittenOnlyTbl "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64]
       (nvKProbPtr, nvKProbLen, nvKHintsPtr, nvKHintsLen, nvKWorkPtr,
       nvKWorkCap, ()) nvKMem
       (fun rets m' => rets = (cecAccept64, ()) ∧ nvKittenEvidence m')
@@ -175,10 +136,10 @@ private theorem nvKittenPlanEnv_witness :
     simp only [Bool.and_eq_true, beq_iff_eq] at hchk
     rcases hchk with ⟨⟨⟨⟨⟨⟨hr, hkok⟩, hout⟩, hnvc⟩, hinc⟩, htik⟩, hsts⟩
     subst hr
-    exact Or.inr (slabEnv_of_runCall_q nvKSlab_rel hs
+    exact slabEnv_of_runCall_q nvKSlab_rel hs
       (fun rets m' => rets = (cecAccept64, ()) ∧ nvKittenEvidence m')
       (fun _ hm' => ⟨rfl, nvKittenEvidence_of_slab hm' hkok hout hnvc hinc htik hsts⟩)
-      (fun _ _ _ _ => False))
+      (fun _ _ _ _ => False)
 
 /-- Closed `A.init` machine execution non-vacuity witness returning `20#64` for `nvKProbBs`
 (`FullNvCec` 2-PI / 2-gate miter, `520 KiB` workspace, Tier-1 Kitten without Kissat) on
@@ -201,34 +162,14 @@ theorem cec_check_bytes_nv_kitten_run_of_plan_cert (A : BenchAbi) [PostPairOk A.
           nvKSlabBytes
           (nvKProbPtr, nvKProbLen, nvKHintsPtr, nvKHintsLen, nvKWorkPtr, nvKWorkCap, ()))
         (A.T.mach.labelAddr cert.host "cec_check_bytes")) := by
-  have hfn :=
-    (cert.fnSpec_noExit_of_legalSigAll cert.host nvKittenPlanEnv 0
-      cert.code_infix_host cert.labelsUnique
-      (moduleOk_checkAcyclic cecPlanLinked_moduleOk)
-      (moduleOk_wf cecPlanLinked_moduleOk)
-      hleg nvKittenPlanEnv_wp (cecCheckBytesFn_mem_linked _) nvKittenPlanEnv_noExit).2
-  let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
-    (nvKProbPtr, nvKProbLen, nvKHintsPtr, nvKHintsLen, nvKWorkPtr, nvKWorkCap, ())
-  have hargs : (A.T.toIsa.assignArgs [i64, i64, i64, i64, i64, i64]).isSome = true :=
-    A.assignArgs_i64 6 (by decide)
-  have hmem := A.init.mem_entry (cert.bound "cec_check_bytes") nvKSlabBytes args hb hlen
-  rw [← A.init.get_sp (cert.bound "cec_check_bytes") nvKSlabBytes args] at hmem
   refine eventually_weaken _ _ _ _ ?_
-    (hfn args nvKMem
-      (fun rets m' => rets = (cecAccept64, ()) ∧ nvKittenEvidence m')
-      (fun _ _ _ _ => False)
-      nvKittenPlanEnv_witness
-      (A.init.initState (cert.bound "cec_check_bytes") nvKSlabBytes args)
-      A.init.ra0 emp
-      (A.init.argsIn _ _ _ hargs)
-      (A.init.raReg _ _ _)
-      (by rw [A.init.get_sp]; exact A.init.spEntry)
-      hmem)
-  rintro st (⟨hpc, rets, m', ⟨hret, hev⟩, hrets, _, hm'⟩ | ⟨_, _, _, _, hx, _⟩)
-  · subst hret
-    rw [A.init.get_sp] at hm'
-    exact ⟨hpc, A.retGpr_eq_of_retsIn hrets, cec_nv_kitten_parse_equiv,
-      m', hev, sep_mono_mid (fun _ h => A.initExitFrame_of_exit h) hm'⟩
-  · exact hx.elim
+    (nvLinkedCert_run_post_of_legalSigAll A cecPlanLinked_moduleOk inlKittenOnlyTbl_in_planLinked
+      cert hleg (cecCheckBytesFn_mem_linked _) rfl rfl rfl
+      (fun xs m Q X X' h => cecLinkedEnvOf_noExit _ _ _ _ xs m Q X X' h)
+      (A.assignArgs_i64 6 (by decide)) hb nvKSlabBytes hlen
+      (nvKProbPtr, nvKProbLen, nvKHintsPtr, nvKHintsLen, nvKWorkPtr, nvKWorkCap, ())
+      nvKMem rfl cecAccept64 nvKittenEvidence nvKittenSlab_witness)
+  rintro st ⟨hpc, hret, m', hev, hm'⟩
+  exact ⟨hpc, hret, cec_nv_kitten_parse_equiv, m', hev, hm'⟩
 
 end LeanQbe.T.Examples.Cec.KittenPlanBridge

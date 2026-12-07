@@ -8,8 +8,9 @@ consumes.
 |---|---|
 | [WordLoopQbe.lean](WordLoopQbe.lean) | the translation and its correctness theorems |
 | [WordLoopQbeCollatz.lean](WordLoopQbeCollatz.lean) | the Collatz example as a verified `LeanQbe.T` module |
+| [WordLoopQbeConst.lean](WordLoopQbeConst.lean) | a verified `WordLoop` module with chained `letconst` bindings |
 | [WordLoopQbeExec.lean](WordLoopQbeExec.lean) | running the compiled Collatz checker inside a proof |
-| `host/{x64,arm64,none}/WordLoopHost.lean` | compiles the example for the build machine, or does nothing |
+| [WordLoopHost.lean](WordLoopHost.lean) | compiles the example for the build machine via `examples/_common` (`QbeCompiler`), or does nothing on `host/none` |
 
 Build with `lake build` in this directory.
 
@@ -21,8 +22,8 @@ labels, and functions become symbol names.
 
 - `Body.toT` translates a function body, constructor for constructor. A `loop` becomes a group of
   two join points. Comparisons produce an IR `bool`, which is widened back to a word.
-- `Module.toT` names the functions by position and collects them into a `LeanQbe.T` module. It
-  rejects `letconst`.
+- `Module.toT` names the functions by position, evaluates `letconst` chains via `Op.evalT`
+  (materializing constant bindings via `Op.toT`), and collects them into a `LeanQbe.T` module.
 
 ## The theorems
 
@@ -48,8 +49,8 @@ execution requires of a function.
 
 ## Running the compiled code
 
-`WordLoopHost` compiles the translated module with LeanQbe's verified compiler (`qbe_realize`). The
-lakefile picks the variant for the build machine: x86-64 Linux, AArch64 Linux, or none.
+`WordLoopHost` compiles the translated module with LeanQbe's verified compiler (`qbe_realize` via
+`QbeCompiler` in `examples/_common`), which selects x86-64 Linux, AArch64 Linux, or a no-op `none`.
 
 `WordLoopQbeExec.lean` then proves Collatz statements with the tactic `qbe_collatz`, which runs
 `collatz_check` through LeanQbe's attestation hook:
@@ -71,5 +72,4 @@ proves `collatz_27`, but `collatz_837799` runs out of heartbeats.
 
 ## Limits
 
-- `Module.toT` does not support `letconst`.
 - The proofs use the fact that WordLoop has a single type.

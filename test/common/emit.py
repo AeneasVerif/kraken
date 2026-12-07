@@ -1,18 +1,6 @@
 #!/usr/bin/env python3
-"""Unified target-parameterized assembly emitter CLI (`test/common/emit.py`).
-
-Direct Python launcher for emitting target assembly that:
-  - Avoids an outer `import Lean` process startup on every invocation
-  - Uses `tempfile.TemporaryDirectory` + signal cleanup (zero leaked `/tmp/leanqbe_emit_*.lean`)
-  - Respects `STAGE_LEAN_PATH` and `LEAN_PATH`
-  - Supports `--both-arches` to spawn x64 and Arm64 emissions in parallel
-
-Usage:
-  python3 -B test/common/emit.py --arch <x64|arm64> --suite <suite> [args...]
-  python3 -B test/common/emit.py --both-arches --suite <suite> [common_args...]
-  python3 -B test/common/emit.py --both-arches --suite <suite> \
-      --x64-arg <arg> [--x64-arg ...] --arm64-arg <arg> [--arm64-arg ...]
-"""
+"""Unified target-parameterized assembly emitter CLI (`test/common/emit.py`)."""
+from __future__ import annotations
 
 import os
 import pathlib
@@ -23,229 +11,122 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
+ARCH_CFG: dict[str, dict[str, str]] = {
+    "x64": {
+        "ns": "Amd64",
+        "pr_mod": "PrintATTAlign",
+        "isa": "x64Isa",
+        "legal": "x64LegalTarget",
+        "pp_fn": '(fun c => toATTAligned c ++ "\\n")',
+        "hdr_pfx": '".text\\n.globl "',
+        "hdr_sep": '"\\n"',
+        "to_asm": "toATTAligned",
+    },
+    "arm64": {
+        "ns": "Arm64",
+        "pr_mod": "PrintAlign",
+        "isa": "armIsa",
+        "legal": "armLegalTarget",
+        "pp_fn": '(fun c => ".p2align 2\\n" ++ toAsmAligned c ++ "\\n")',
+        "hdr_pfx": '".text\\n.globl "',
+        "hdr_sep": '"\\n.p2align 2\\n"',
+        "to_asm": "toAsmAligned",
+    },
+}
+
+
+def _render_template(arch: str, suite: str) -> str:
+    c = ARCH_CFG[arch]
+    hdr = f"import LeanQbe.T.{c['ns']}.Isa\nimport LeanQbe.T.{c['ns']}.{c['pr_mod']}\nset_option autoImplicit false\n"
+    if suite in ("kissat", "plain"):
+        mod = "LeanQbe.T.Examples.Kissat.Solver" if suite == "kissat" else "LeanQbe.T.Examples.Kissat.Plain"
+        ns = "LeanQbe.T.Examples.Kissat" if suite == "kissat" else "LeanQbe.T.Examples.Kissat.Plain"
+        fns = "kissatFns" if suite == "kissat" else "plainFns"
+        return (
+            f"import {mod}\nimport LeanQbe.T.Driver\n{hdr}\n"
+            f"open LeanQbe.T {ns} LeanQbe.T.{c['ns']}\n\n"
+            f"public def main (args : List String) : IO Unit := do\n"
+            f'  let outPath : System.FilePath := args.headD "/tmp/{suite}_{arch}.s"\n'
+            f"  let dirs ← IO.ofExcept (Driver.compileFns {c['isa']} {c['legal']} {fns})\n"
+            f"  IO.FS.writeFile outPath (Driver.emitAsm {c['pp_fn']} {fns} dirs)\n"
+        )
+    if suite == "lcnf":
+        return (
+            "import LeanQbe.T.LeanLCNF.Lower1\nimport LeanQbe.T.LeanLCNF.Demo\n"
+            f"import LeanQbe.T.LeanLCNF.Coverage\nimport LeanQbe.T.Driver\n{hdr}\n"
+            f"open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.{c['ns']}\n\n"
+            "private def emitOne (tag : String) (m : LcModule) (out : System.FilePath) : IO Unit := do\n"
+            "  let t0 ← IO.monoMsNow\n"
+            "  let fns := Frontend.C0.tflatFnsToFns (← IO.ofExcept (lowerModule m))\n"
+            f"  let dirs ← IO.ofExcept (Driver.compileFns {c['isa']} {c['legal']} fns)\n"
+            f"  IO.FS.writeFile out (Driver.emitAsm {c['pp_fn']} fns dirs)\n"
+            f'  IO.eprintln s!"emit_{arch} ({{tag}}): {{fns.length}} functions in {{(← IO.monoMsNow) - t0}} ms"\n\n'
+            "def main (args : List String) : IO Unit := do\n"
+            f'  emitOne "demo" Demo.lcnfProgram (args.headD "lcnf_{arch}.s")\n'
+            '  match args with\n  | _ :: covOut :: _ => emitOne "cov" Coverage.covProgram covOut\n  | _ => pure ()\n'
+        )
+    if suite == "lcnf_c0rt":
+        return (
+            "import LeanQbe.T.LeanLCNF.Lower1\nimport LeanQbe.T.LeanLCNF.LcnfC0Full\n"
+            "import LeanQbe.T.LeanLCNF.LcnfC0Demo\nimport LeanQbe.T.LeanLCNF.Demo\n"
+            f"import LeanQbe.T.LeanLCNF.Coverage\nimport LeanQbe.T.Driver\n{hdr}\n"
+            f"open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.{c['ns']}\n\n"
+            "private def covNoFloatMod : LcModule :=\n"
+            "  let m := Coverage.covProgram\n"
+            '  let bad (n : String) : Bool := n.contains "floatBench" || n.contains "applyFloat"\n'
+            '  { m with roots := m.roots.filter (!bad ·), decls := m.decls.filter (fun d => !bad d.name),\n'
+            '           externs := m.externs.filter (fun e => !e.name.startsWith "Float.") }\n\n'
+            "private def emitFns (tag : String) (fns : List Fn) (out : System.FilePath) : IO Unit := do\n"
+            "  let t0 ← IO.monoMsNow\n"
+            f"  let dirs ← IO.ofExcept (Driver.compileFns {c['isa']} {c['legal']} fns)\n"
+            f"  IO.FS.writeFile out (Driver.emitAsm {c['pp_fn']} fns dirs)\n"
+            f'  IO.eprintln s!"emit_c0rt_{arch} ({{tag}}): {{fns.length}} functions in {{(← IO.monoMsNow) - t0}} ms"\n\n'
+            "def main (args : List String) : IO Unit := do\n"
+            "  let [rtOut, p5Out, c0demoOut, demoOut] := args\n"
+            f'    | throw (IO.userError "usage: emit_c0rt_{arch} <rt.s> <p5_nf.s> <c0demo.s> <demo.s|->")\n'
+            '  emitFns "rtC0Core" rtC0CoreMod.fns rtOut\n'
+            '  emitFns "cov_nofloat" (Frontend.C0.tflatFnsToFns (← IO.ofExcept (lowerModule covNoFloatMod))) p5Out\n'
+            '  emitFns "c0demo" demoNatStrProgMod.fns c0demoOut\n'
+            '  if demoOut != "-" then\n'
+            '    emitFns "demo" (Frontend.C0.tflatFnsToFns (← IO.ofExcept (lowerModule Demo.lcnfProgram))) demoOut\n'
+        )
+    if suite == "bignum":
+        return (
+            f"import LeanQbe.T.{c['ns']}.Bignum\nimport LeanQbe.T.{c['ns']}.{c['pr_mod']}\n"
+            f"set_option autoImplicit false\nopen LeanQbe.T.{c['ns']}.Bignum\n\n"
+            f"private def emitFn (name body : String) : String := {c['hdr_pfx']} ++ name ++ {c['hdr_sep']} ++ body ++ \"\\n\"\n\n"
+            "def main (args : List String) : IO UInt32 := do\n"
+            '  let outDir := args.headD "/tmp/leanqbe-tbignum"\n'
+            f'  IO.FS.writeFile s!"{{outDir}}/mul4x4_{arch}.s" (emitFn "mul4x4" (LeanQbe.T.{c["ns"]}.{c["to_asm"]} mul4x4Compiled.code))\n'
+            f'  IO.FS.writeFile s!"{{outDir}}/addMod25519_{arch}.s" (emitFn "addMod25519" (LeanQbe.T.{c["ns"]}.{c["to_asm"]} addMod25519Compiled.code))\n'
+            f'  IO.FS.writeFile s!"{{outDir}}/subMod25519_{arch}.s" (emitFn "subMod25519" (LeanQbe.T.{c["ns"]}.{c["to_asm"]} subMod25519Compiled.code))\n'
+            "  return 0\n"
+        )
+    if suite == "chacha":
+        return (
+            f"import LeanQbe.T.{c['ns']}.ChaCha\nimport LeanQbe.T.{c['ns']}.{c['pr_mod']}\n"
+            f"set_option autoImplicit false\nopen LeanQbe.T.{c['ns']}.ChaCha\n\n"
+            "def main (args : List String) : IO UInt32 := do\n"
+            '  let outDir := args.headD "/tmp/leanqbe-tchacha"\n'
+            f'  let asm := {c["hdr_pfx"]} ++ "chacha20Block" ++ {c["hdr_sep"]} ++ LeanQbe.T.{c["ns"]}.{c["to_asm"]} compiled.code ++ "\\n"\n'
+            f'  IO.FS.writeFile s!"{{outDir}}/chacha_{arch}.s" asm\n'
+            "  return 0\n"
+        )
+    raise ValueError(f"unknown suite {suite}")
+
+
+SUITES = ("kissat", "plain", "lcnf", "lcnf_c0rt", "bignum", "chacha")
 TEMPLATES: dict[tuple[str, str], str] = {
-    ("x64", "kissat"): """\
-import LeanQbe.T.Examples.Kissat.Solver
-import LeanQbe.T.Driver
-import LeanQbe.T.Amd64.Isa
-import LeanQbe.T.Amd64.PrintATTAlign
-
-set_option autoImplicit false
-
-open LeanQbe.T LeanQbe.T.Examples.Kissat LeanQbe.T.Amd64
-
-public def main (args : List String) : IO Unit := do
-  let outPath : System.FilePath := match args with
-    | p :: _ => p
-    | [] => "/tmp/kissat_x64.s"
-  let dirs ← match Driver.compileFns x64Isa x64LegalTarget kissatFns with
-    | .ok d => pure d
-    | .error e => throw (IO.userError e)
-  let asm := Driver.emitAsm (fun c => toATTAligned c ++ "\\n") kissatFns dirs
-  IO.FS.writeFile outPath asm
-""",
-    ("arm64", "kissat"): """\
-import LeanQbe.T.Examples.Kissat.Solver
-import LeanQbe.T.Driver
-import LeanQbe.T.Arm64.Isa
-import LeanQbe.T.Arm64.PrintAlign
-
-open LeanQbe.T LeanQbe.T.Examples.Kissat LeanQbe.T.Arm64
-
-public def main (args : List String) : IO Unit := do
-  let outPath : System.FilePath := match args with
-    | p :: _ => p
-    | [] => "/tmp/kissat_arm64.s"
-  let dirs ← match Driver.compileFns armIsa armLegalTarget kissatFns with
-    | .ok d => pure d
-    | .error e => throw (IO.userError e)
-  let pp := fun c => ".p2align 2\\n" ++ toAsmAligned c
-  IO.FS.writeFile outPath (Driver.emitAsm (fun c => pp c ++ "\\n") kissatFns dirs)
-""",
-    ("x64", "plain"): """\
-import LeanQbe.T.Examples.Kissat.Plain
-import LeanQbe.T.Driver
-import LeanQbe.T.Amd64.Isa
-import LeanQbe.T.Amd64.PrintATTAlign
-
-set_option autoImplicit false
-
-open LeanQbe.T LeanQbe.T.Examples.Kissat.Plain LeanQbe.T.Amd64
-
-public def main (args : List String) : IO Unit := do
-  let outPath : System.FilePath := match args with
-    | p :: _ => p
-    | [] => "/tmp/plain_x64.s"
-  let dirs ← match Driver.compileFns x64Isa x64LegalTarget plainFns with
-    | .ok d => pure d
-    | .error e => throw (IO.userError e)
-  let asm := Driver.emitAsm (fun c => toATTAligned c ++ "\\n") plainFns dirs
-  IO.FS.writeFile outPath asm
-""",
-    ("arm64", "plain"): """\
-import LeanQbe.T.Examples.Kissat.Plain
-import LeanQbe.T.Driver
-import LeanQbe.T.Arm64.Isa
-import LeanQbe.T.Arm64.PrintAlign
-
-open LeanQbe.T LeanQbe.T.Examples.Kissat.Plain LeanQbe.T.Arm64
-
-public def main (args : List String) : IO Unit := do
-  let outPath : System.FilePath := match args with
-    | p :: _ => p
-    | [] => "/tmp/plain_arm64.s"
-  let dirs ← match Driver.compileFns armIsa armLegalTarget plainFns with
-    | .ok d => pure d
-    | .error e => throw (IO.userError e)
-  let pp := fun c => ".p2align 2\\n" ++ toAsmAligned c
-  IO.FS.writeFile outPath (Driver.emitAsm (fun c => pp c ++ "\\n") plainFns dirs)
-""",
-    ("x64", "lcnf"): """\
-import LeanQbe.T.LeanLCNF.Lower1
-import LeanQbe.T.LeanLCNF.Demo
-import LeanQbe.T.LeanLCNF.Coverage
-import LeanQbe.T.Driver
-import LeanQbe.T.Amd64.Isa
-import LeanQbe.T.Amd64.PrintATTAlign
-
-set_option autoImplicit false
-
-open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Amd64
-
-private def emitOne (tag : String) (m : LcModule) (out : System.FilePath) : IO Unit := do
-  let t0 ← IO.monoMsNow
-  let tfs ← IO.ofExcept (lowerModule m)
-  let fns := Frontend.C0.tflatFnsToFns tfs
-  let dirs ← IO.ofExcept (Driver.compileFns x64Isa x64LegalTarget fns)
-  IO.FS.writeFile out (Driver.emitAsm (fun c => toATTAligned c ++ "\\n") fns dirs)
-  IO.eprintln s!"emit_x64 ({tag}): {fns.length} functions in {(← IO.monoMsNow) - t0} ms"
-
-def main (args : List String) : IO Unit := do
-  let out : System.FilePath := args.headD "lcnf_x64.s"
-  emitOne "demo" Demo.lcnfProgram out
-  match args with
-  | _ :: covOut :: _ => emitOne "cov" Coverage.covProgram covOut
-  | _ => pure ()
-""",
-    ("arm64", "lcnf"): """\
-import LeanQbe.T.LeanLCNF.Lower1
-import LeanQbe.T.LeanLCNF.Demo
-import LeanQbe.T.LeanLCNF.Coverage
-import LeanQbe.T.Driver
-import LeanQbe.T.Arm64.Isa
-import LeanQbe.T.Arm64.PrintAlign
-
-set_option autoImplicit false
-
-open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64
-
-private def emitOne (tag : String) (m : LcModule) (out : System.FilePath) : IO Unit := do
-  let t0 ← IO.monoMsNow
-  let tfs ← IO.ofExcept (lowerModule m)
-  let fns := Frontend.C0.tflatFnsToFns tfs
-  let dirs ← IO.ofExcept (Driver.compileFns armIsa armLegalTarget fns)
-  let pp := fun c => ".p2align 2\\n" ++ toAsmAligned c
-  IO.FS.writeFile out (Driver.emitAsm (fun c => pp c ++ "\\n") fns dirs)
-  IO.eprintln s!"emit_arm64 ({tag}): {fns.length} functions in {(← IO.monoMsNow) - t0} ms"
-
-def main (args : List String) : IO Unit := do
-  let out : System.FilePath := args.headD "lcnf_arm64.s"
-  emitOne "demo" Demo.lcnfProgram out
-  match args with
-  | _ :: covOut :: _ => emitOne "cov" Coverage.covProgram covOut
-  | _ => pure ()
-""",
-    ("x64", "bignum"): """\
-import LeanQbe.T.Amd64.Bignum
-import LeanQbe.T.Amd64.PrintATTAlign
-
-set_option autoImplicit false
-
-open LeanQbe.T.Amd64.Bignum
-
-private def emitFn (name body : String) : String :=
-  ".text\\n.globl " ++ name ++ "\\n" ++ body ++ "\\n"
-
-def main (args : List String) : IO UInt32 := do
-  let outDir := args.headD "/tmp/leanqbe-tbignum"
-  IO.FS.writeFile s!"{outDir}/mul4x4_x64.s"
-    (emitFn "mul4x4" (LeanQbe.T.Amd64.toATTAligned mul4x4Compiled.code))
-  IO.FS.writeFile s!"{outDir}/addMod25519_x64.s"
-    (emitFn "addMod25519" (LeanQbe.T.Amd64.toATTAligned addMod25519Compiled.code))
-  IO.FS.writeFile s!"{outDir}/subMod25519_x64.s"
-    (emitFn "subMod25519" (LeanQbe.T.Amd64.toATTAligned subMod25519Compiled.code))
-  return 0
-""",
-    ("arm64", "bignum"): """\
-import LeanQbe.T.Arm64.Bignum
-import LeanQbe.T.Arm64.PrintAlign
-
-open LeanQbe.T.Arm64.Bignum
-
-private def emitFn (name body : String) : String :=
-  ".text\\n.globl " ++ name ++ "\\n.p2align 2\\n" ++ body ++ "\\n"
-
-def main (args : List String) : IO UInt32 := do
-  let outDir := args.headD "/tmp/leanqbe-tbignum"
-  IO.FS.writeFile s!"{outDir}/mul4x4_arm64.s"
-    (emitFn "mul4x4" (LeanQbe.T.Arm64.toAsmAligned mul4x4Compiled.code))
-  IO.FS.writeFile s!"{outDir}/addMod25519_arm64.s"
-    (emitFn "addMod25519" (LeanQbe.T.Arm64.toAsmAligned addMod25519Compiled.code))
-  IO.FS.writeFile s!"{outDir}/subMod25519_arm64.s"
-    (emitFn "subMod25519" (LeanQbe.T.Arm64.toAsmAligned subMod25519Compiled.code))
-  return 0
-""",
-    ("x64", "chacha"): """\
-import LeanQbe.T.Amd64.ChaCha
-import LeanQbe.T.Amd64.PrintATTAlign
-
-set_option autoImplicit false
-
-open LeanQbe.T.Amd64.ChaCha
-
-def main (args : List String) : IO UInt32 := do
-  let outDir := args.headD "/tmp/leanqbe-tchacha"
-  let asm := ".text\\n.globl chacha20Block\\n" ++
-    LeanQbe.T.Amd64.toATTAligned compiled.code ++ "\\n"
-  IO.FS.writeFile s!"{outDir}/chacha_x64.s" asm
-  return 0
-""",
-    ("arm64", "chacha"): """\
-import LeanQbe.T.Arm64.ChaCha
-import LeanQbe.T.Arm64.PrintAlign
-
-open LeanQbe.T.Arm64.ChaCha
-
-def main (args : List String) : IO UInt32 := do
-  let outDir := args.headD "/tmp/leanqbe-tchacha"
-  let asm :=
-    ".text\\n.globl chacha20Block\\n.p2align 2\\n" ++
-      LeanQbe.T.Arm64.toAsmAligned compiled.code ++ "\\n"
-  IO.FS.writeFile s!"{outDir}/chacha_arm64.s" asm
-  return 0
-""",
+    (a, s): _render_template(a, s) for a in ("x64", "arm64") for s in SUITES
 }
-
-SUITE_ALIASES: dict[str, str] = {
-    "kissat": "kissat",
-    "solver": "kissat",
-    "dmin": "kissat",
-    "plain": "plain",
-    "lcnf": "lcnf",
-    "bignum": "bignum",
-    "t_bignum": "bignum",
-    "chacha": "chacha",
-    "t_chacha": "chacha",
+SUITE_ALIASES = {
+    "kissat": "kissat", "solver": "kissat", "dmin": "kissat", "plain": "plain",
+    "lcnf": "lcnf", "lcnf_c0rt": "lcnf_c0rt", "c0rt": "lcnf_c0rt",
+    "bignum": "bignum", "t_bignum": "bignum", "chacha": "chacha", "t_chacha": "chacha",
 }
-
-ARCH_ALIASES: dict[str, str] = {
-    "x64": "x64",
-    "x86_64": "x64",
-    "x86-64": "x64",
-    "amd64": "x64",
-    "arm64": "arm64",
-    "aarch64": "arm64",
-    "arm": "arm64",
+ARCH_ALIASES = {
+    "x64": "x64", "x86_64": "x64", "x86-64": "x64", "amd64": "x64",
+    "arm64": "arm64", "aarch64": "arm64", "arm": "arm64",
 }
 
 
@@ -253,23 +134,23 @@ def get_lean_cmd_and_env() -> tuple[list[str], dict[str, str]]:
     env = os.environ.copy()
     stage = env.get("STAGE_LEAN_PATH", "")
     if stage:
-        lake_lib = str(ROOT / ".lake" / "build" / "lib" / "lean")
-        existing = env.get("LEAN_PATH", "")
-        parts = [p for p in [stage, lake_lib, existing] if p]
-        env["LEAN_PATH"] = ":".join(parts)
+        lake_lib = str(ROOT / ".lake/build/lib/lean")
+        env["LEAN_PATH"] = ":".join(p for p in (stage, lake_lib, env.get("LEAN_PATH", "")) if p)
         return ["lean"], env
     if env.get("LEAN_PATH", ""):
         return ["lean"], env
     return ["lake", "env", "lean"], env
 
 
-def parse_args(argv: list[str]) -> tuple[list[str], str, dict[str, list[str]]]:
+def parse_args(argv: list[str]) -> tuple[list[str], str, dict[str, list[str]], dict[str, str]]:
     arch: str | None = None
-    both_arches = False
+    both = False
     suite_raw: str | None = None
     rest: list[str] = []
     x64_args: list[str] = []
     arm64_args: list[str] = []
+    write_paths: dict[str, str] = {}
+    write_single: str | None = None
     i = 0
     while i < len(argv):
         tok = argv[i]
@@ -279,7 +160,7 @@ def parse_args(argv: list[str]) -> tuple[list[str], str, dict[str, list[str]]]:
                 raise ValueError(f"invalid --arch '{argv[i + 1]}'")
             i += 2
         elif tok == "--both-arches":
-            both_arches = True
+            both = True
             i += 1
         elif tok == "--suite" and i + 1 < len(argv):
             suite_raw = argv[i + 1].lower()
@@ -290,54 +171,49 @@ def parse_args(argv: list[str]) -> tuple[list[str], str, dict[str, list[str]]]:
         elif tok == "--arm64-arg" and i + 1 < len(argv):
             arm64_args.append(argv[i + 1])
             i += 2
+        elif tok == "--write-source" and i + 1 < len(argv):
+            write_single = argv[i + 1]
+            i += 2
+        elif tok == "--write-x64" and i + 1 < len(argv):
+            write_paths["x64"] = argv[i + 1]
+            i += 2
+        elif tok == "--write-arm64" and i + 1 < len(argv):
+            write_paths["arm64"] = argv[i + 1]
+            i += 2
         elif tok in ("-h", "--help"):
-            print(
-                "usage: python3 -B test/common/emit.py "
-                "(--arch <x64|arm64> | --both-arches) --suite <suite> "
-                "[--x64-arg <arg> ...] [--arm64-arg <arg> ...] [args...]"
-            )
+            print("usage: python3 -B test/common/emit.py (--arch <x64|arm64> | --both-arches) --suite <suite> [args...]")
             sys.exit(0)
         else:
             rest.append(tok)
             i += 1
-
     if suite_raw is None or suite_raw not in SUITE_ALIASES:
-        raise ValueError(
-            "missing or invalid --suite "
-            "<kissat|plain|lcnf|bignum|chacha>"
-        )
+        raise ValueError("missing or invalid --suite <kissat|plain|lcnf|lcnf_c0rt|bignum|chacha>")
     suite = SUITE_ALIASES[suite_raw]
-
-    if both_arches:
+    if both:
         if arch is not None:
             raise ValueError("cannot specify both --arch and --both-arches")
-        return (
-            ["x64", "arm64"],
-            suite,
-            {
-                "x64": x64_args if (x64_args or arm64_args) else rest,
-                "arm64": arm64_args if (x64_args or arm64_args) else rest,
-            },
-        )
+        has_per = bool(x64_args or arm64_args)
+        return ["x64", "arm64"], suite, {"x64": x64_args if has_per else rest, "arm64": arm64_args if has_per else rest}, write_paths
     if arch is None:
         raise ValueError("missing --arch <x64|arm64> or --both-arches")
-    per_arch = x64_args if (arch == "x64" and x64_args) else (
-        arm64_args if (arch == "arm64" and arm64_args) else rest
-    )
-    return [arch], suite, {arch: per_arch}
+    if write_single:
+        write_paths[arch] = write_single
+    per = x64_args if (arch == "x64" and x64_args) else (arm64_args if (arch == "arm64" and arm64_args) else rest)
+    return [arch], suite, {arch: per}, write_paths
 
 
 def main(argv: list[str]) -> int:
     try:
-        arches, suite, arch_args = parse_args(argv)
+        arches, suite, arch_args, write_paths = parse_args(argv)
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
-        print(
-            "usage: python3 -B test/common/emit.py "
-            "(--arch <x64|arm64> | --both-arches) --suite <suite> [args...]",
-            file=sys.stderr,
-        )
         return 2
+    if write_paths:
+        for arch in arches:
+            dst = pathlib.Path(write_paths[arch])
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(TEMPLATES[(arch, suite)], encoding="utf-8")
+        return 0
 
     cmd_prefix, env = get_lean_cmd_and_env()
     procs: list[tuple[str, subprocess.Popen[bytes]]] = []
@@ -359,38 +235,20 @@ def main(argv: list[str]) -> int:
                     except OSError:
                         pass
 
-    def handle_signal(signum: int, _frame: object) -> None:
-        terminate_children()
-        raise SystemExit(128 + signum)
-
-    old_term = signal.signal(signal.SIGTERM, handle_signal)
-    old_int = signal.signal(signal.SIGINT, handle_signal)
+    old_term = signal.signal(signal.SIGTERM, lambda s, _f: (terminate_children(), sys.exit(128 + s)))
+    old_int = signal.signal(signal.SIGINT, lambda s, _f: (terminate_children(), sys.exit(128 + s)))
     try:
         with tempfile.TemporaryDirectory(prefix="leanqbe_emit_") as tmpdir:
             for arch in arches:
-                code = TEMPLATES.get((arch, suite))
-                if code is None:
-                    print(
-                        f"ERROR: unknown (arch, suite) combination: ({arch}, {suite})",
-                        file=sys.stderr,
-                    )
-                    return 2
                 script = os.path.join(tmpdir, f"emit_{arch}_{suite}.lean")
-                with open(script, "w", encoding="utf-8") as fh:
-                    fh.write(code)
-                cmd = cmd_prefix + ["--run", script] + arch_args[arch]
-                procs.append((arch, subprocess.Popen(cmd, env=env)))
-
+                pathlib.Path(script).write_text(TEMPLATES[(arch, suite)], encoding="utf-8")
+                procs.append((arch, subprocess.Popen([*cmd_prefix, "--run", script, *arch_args[arch]], env=env)))
             rc = 0
             for arch, p in procs:
                 ret = p.wait()
                 if ret != 0:
-                    print(
-                        f"ERROR: emit ({arch}, {suite}) exited with status {ret}",
-                        file=sys.stderr,
-                    )
-                    if rc == 0:
-                        rc = ret
+                    print(f"ERROR: emit ({arch}, {suite}) exited with status {ret}", file=sys.stderr)
+                    rc = rc or ret
             return rc
     finally:
         terminate_children()

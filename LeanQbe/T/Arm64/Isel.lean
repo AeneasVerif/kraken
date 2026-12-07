@@ -82,7 +82,12 @@ open LeanQbe.T
       some (ca' ++ [armBinDirFlagsI .sub w d ra rb], maskNZCV, scr')
   | .and, .gpr (.reg ra), .imm cb =>
     let c64 := cb.setWidth 64
-    if armIsValidLogicalImm w c64 then
+    if cb == 0#n then
+      some ([armIselInsI (.ANDS_s (zr d w) (xzr w)
+        { reg := xzr w, amount := 0, shift := .LSL })], maskNZCV, scr)
+    else if cb == ~~~0#n then
+      some ([armIselInsI (.ANDS_s (zr d w) (zr ra w) (sh ra))], maskNZCV, scr)
+    else if armIsValidLogicalImm w c64 then
       let dir ← armLogicImmFlagsDirI .and w d ra (Int64.ofBitVec c64)
       some ([dir], maskNZCV, scr)
     else
@@ -90,7 +95,12 @@ open LeanQbe.T
       some (cb' ++ [armBinDirFlagsI .and w d ra rb], maskNZCV, scr')
   | .and, .imm ca, .gpr (.reg rb) =>
     let c64 := ca.setWidth 64
-    if armIsValidLogicalImm w c64 then
+    if ca == 0#n then
+      some ([armIselInsI (.ANDS_s (zr d w) (xzr w)
+        { reg := xzr w, amount := 0, shift := .LSL })], maskNZCV, scr)
+    else if ca == ~~~0#n then
+      some ([armIselInsI (.ANDS_s (zr d w) (zr rb w) (sh rb))], maskNZCV, scr)
+    else if armIsValidLogicalImm w c64 then
       let dir ← armLogicImmFlagsDirI .and w d rb (Int64.ofBitVec c64)
       some ([dir], maskNZCV, scr)
     else
@@ -445,8 +455,7 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
     let cmpSeq ← match pb with
       | .gpr (.reg rb) =>
         if n == 8 || n == 16 then
-          some [armExt32I sgn n .X16 rb,
-            armIselInsI (.SUBS_s (xzr .W32) (zr .X17 .W32) (sh .X16))]
+          some [armExtCmpInstrI .W32 .X17 rb (armExtOfNarrow sgn n) .E0]
         else
           some [armIselInsI (.SUBS_s (xzr rw) (zr .X17 rw) (sh rb))]
       | .imm cb =>
@@ -471,7 +480,7 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
     match pb with | .gpr (.reg _) => n == 32 || n == 64 | _ => false
   else
     match pb with
-    | .gpr (.reg _) => n == 32 || n == 64
+    | .gpr (.reg _) => true
     | .imm cb =>
       if n == 8 || n == 16 then
         let c32 := if armIsSignedCmp o then cb.signExtend 32 else cb.setWidth 32
@@ -552,6 +561,54 @@ and `maskNZCV`. -/
     Option (List Directive × FlagMask) :=
   emitCleanPair (armCmpMemZextIdxIns o n base idx sc disp pb dst)
 
+/-! ## 2b. Fused Load + Zero-Compare Branch (`ldrb`/`ldrh` + `CBZ`/`CBNZ`/`TBZ`/`TBNZ`) -/
+
+/-- Compare-against-zero branch lowering with `isZext : Bool` provenance. When `isZext = true`
+at `n ∈ {8, 16}` for `.eq`/`.ne`/`.ule`/`.ugt`, emits 1-instruction `CBZ`/`CBNZ w_x, l` instead
+of `UBFM` + `CBZ`/`CBNZ`. Falls back to `armCmpZeroJccIns` otherwise. -/
+@[expose]
+def armCmpZeroZextJccIns (isZext : Bool) (co : CmpOp) (n : Nat) (r : Reg) (l : Sym) :
+    Option (List Instr × FlagMask) :=
+  if isZext && (n == 8 || n == 16) then
+    match r, co with
+    | .reg x, .eq | .reg x, .ule =>
+      some ([armIselInsI (w := .W32) (.CBZ (zr x .W32) (.label l))], maskNone)
+    | .reg x, .ne | .reg x, .ugt =>
+      some ([armIselInsI (w := .W32) (.CBNZ (zr x .W32) (.label l))], maskNone)
+    | _, _ => armCmpZeroJccIns co n r l
+  else armCmpZeroJccIns co n r l
+
+/-- Clean directive lowering for `armCmpZeroZextJccIns`. -/
+@[expose]
+def armCmpZeroZextJcc (isZext : Bool) (co : CmpOp) (n : Nat) (r : Reg) (l : Sym) :
+    Option (List Directive × FlagMask) :=
+  emitCleanPair (armCmpZeroZextJccIns isZext co n r l)
+
+/-- Fused `n ∈ {8, 16}` single-instruction zero-extending load `ld` into `.X17` (`ldrb`/`ldrh`, no
+address setup) followed by a flag-preserving `co`-against-zero branch on `.X17` (`CBZ`/`CBNZ w17`
+or `TBZ`/`TBNZ w17, #(n-1)`). -/
+@[expose] def armCmpZeroMemJccTail (co : CmpOp) (n : Nat) (ld : Option (List Instr × FlagMask))
+    (l : Sym) : Option (List Instr × FlagMask) := do
+  if !(n == 8 || n == 16) then none
+  else
+    let (lc, _) ← ld
+    match lc with
+    | [li] =>
+      let (bc, cl) ← armCmpZeroZextJccIns true co n (.reg .X17) l
+      some (li :: bc, cl)
+    | _ => none
+
+/-- Fused `ldrb`/`ldrh [a]` + compare-against-zero branch (`GprIsa.cmpZeroMemJcc?`). -/
+@[expose] def armCmpZeroMemJcc (co : CmpOp) (n : Nat) (a : AddrArg Reg) (l : Sym) :
+    Option (List Directive × FlagMask) :=
+  emitCleanPair (armCmpZeroMemJccTail co n (armLoadIns (.bits n) (.reg .X17) a) l)
+
+/-- `zext 32 64`-indexed form of `armCmpZeroMemJcc` (`GprIsa.cmpZeroMemZextIdxJcc?`). -/
+@[expose] def armCmpZeroMemZextIdxJcc (co : CmpOp) (n : Nat) (base idx : Reg) (sc : AddrScale)
+    (disp : Int64) (l : Sym) : Option (List Directive × FlagMask) :=
+  emitCleanPair
+    (armCmpZeroMemJccTail co n (armLoadZextIdxIns (.bits n) (.reg .X17) base idx sc disp) l)
+
 /-- Operand-order flag-reuse oracle (`some true` = `va - vb`) matching `armCmpMem`.
 Guarantees full `FlagCmpOk ... false` on `32`/`64`-bit compares and signed `8`/`16`-bit
 compares (`LDRSB`/`LDRSH` sign-extended to 32 bits). -/
@@ -610,7 +667,7 @@ Returns `some true` (`mem - pb`) for signed comparisons (`LDRSB`/`LDRSH`/`LDR`),
   | _, .bitcast _ _ _, _ | _, .ofBool _, _ | _, .neg _, _ | _, .not _, _ => true
   | _, .shl (.bits n), (.gpr (.reg _), .imm _, ())
   | _, .lshr (.bits n), (.gpr (.reg _), .imm _, ())
-  | _, .ashr (.bits n), (.gpr (.reg _), .imm _, ()) => n == 32 || n == 64
+  | _, .ashr (.bits n), (.gpr (.reg _), .imm _, ()) => [8, 16, 32, 64].contains n
   | _, _, _ => false
 
 /-- 8-op fast-path (`add`, `sub`, `mul`, `and`, `or`, `xor`, `cmp`, `select`) factored out of
@@ -741,6 +798,7 @@ non-scratch scalar ops (`OPT-7b`). -/
   zeroExtBoolCmp := true
   zeroExtSetcc := true
   preferRegImm? := some armPreferRegImm
+  preferRegImmArg? := some armPreferRegImmArg
   preferStoreRegImm := armPreferStoreRegImm
   mulHi? := some armMulHi
   storeScr? := some armStoreScr
@@ -765,5 +823,7 @@ non-scratch scalar ops (`OPT-7b`). -/
   cmpMemZextIdxAddrScr? := some armCmpMemZextIdxAddrScr
   loadSextAddrScr? := some armLoadSextAddrScr
   loadSextZextIdxAddrScr? := some armLoadSextZextIdxAddrScr
+  cmpZeroMemJcc? := some armCmpZeroMemJcc
+  cmpZeroMemZextIdxJcc? := some armCmpZeroMemZextIdxJcc
 
 end LeanQbe.T.Arm64

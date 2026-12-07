@@ -6,7 +6,6 @@ public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
-public import LeanQbe.T.Logic.C0HeadStep
 public import LeanQbe.T.Logic.ProofKit
 /-!
 # Dual-Arch WP Proof for `FactLoop` (`LcnfC0LoopDemoProof`)
@@ -17,7 +16,7 @@ with zero edits to `Core`, `Kissat`, `Bootstrap0`, or `LcnfC0FullCert*`.
 set_option autoImplicit false
 public section
 namespace LeanQbe.T.LeanLCNF
-open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil Std Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.ProofUtil Std Std.ExtHashMap
 open scoped LeanQbe.T.ProofUtil
 open Runtime.Ref Runtime.Spec Runtime.Spec.BigNum Runtime.Spec.Strings
 open Runtime.Proofs.Full Runtime.Proofs.Lib

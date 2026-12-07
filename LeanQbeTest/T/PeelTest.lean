@@ -5,6 +5,9 @@ import LeanQbe.T.OptLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Tests of `LeanQbe.T.Peel`
@@ -605,12 +608,13 @@ theorem sumLoopFn_peel_spec (Γ : Env) (n : BitVec 64) (m : Mem 64) (X : XPost) 
       X :=
   Fn.peel_spec sumLoopFn sumLoop_wf 40 (sumLoop_spec Γ n m X)
 
-#print axioms LeanQbe.T.peel_wf
-#print axioms LeanQbe.T.peel_wp
-#print axioms LeanQbe.T.Func.peel_wf
-#print axioms LeanQbe.T.Func.peel_spec
-#print axioms LeanQbe.T.Fn.peel_spec
-#print axioms LeanQbe.T.PeelTest.licmArith_peel_opt_spec
-#print axioms LeanQbe.T.PeelTest.mb5Load_peel_gvn_spec
+#assert_std3 LeanQbe.T.Peel.peelFlat_wfCheck
+#assert_std3 LeanQbe.T.Peel.peelFlat_callsOk
+#assert_std3 LeanQbe.T.Peel.peelFlat_spec
+#assert_std3 LeanQbe.T.Func.peel_wf
+#assert_std3 LeanQbe.T.Func.peel_spec
+#assert_std3 LeanQbe.T.Fn.peel_spec
+#assert_std3 LeanQbe.T.PeelTest.licmArith_peel_opt_spec
+#assert_std3 LeanQbe.T.PeelTest.mb5Load_peel_gvn_spec
 
 end LeanQbe.T.PeelTest

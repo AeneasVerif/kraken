@@ -29,7 +29,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open Std.ExtHashMap
 open scoped LeanQbe.T.FC
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Src.Kitten
@@ -310,92 +310,23 @@ public theorem k1_flip_break {Γ : Env} {Q : Post [.bool]} {X : XPost}
 
 /-! ## 3. Inner Replacement Scan Loop Helper (`k1_flip_scan`) -/
 
-@[expose, reducible] public def k1FlipScanExpr {ts : List Ty} (B2 : Cont [i32, i32, i32])
-    (E : KittenSub) (kPtr : BitVec 64) (lit off sz : BitVec 32) :
-    Expr Val Cont ts :=
-  Expr.group (sig := [[i32]])
-    (fun Js_4 => Blocks.cons (fun p_98 =>
-      Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-          args := (Arg.var p_98.fst, Arg.var sz, ()) } fun p_99 =>
-      Expr.jnz (Arg.var p_99.fst)
-        (Expr.let_
-          { sig := [i32, i32], code := OpCode.add i32,
-            args := (Arg.var off, Arg.var p_98.fst, ()) } fun p_100 =>
-          Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_100.fst, ()) }
-            fun p_101 =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.mul i64,
-              args := (Arg.var p_101.fst, Arg.imm 4, ()) }
-            fun p_102 =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.add i64,
-              args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)),
-                Arg.var p_102.fst, ()) } fun p_103 =>
-          Expr.load i32 (Arg.var p_103.fst) fun ld =>
-          Expr.group (sig := [[]])
-            (fun _Js => Blocks.cons (fun _p =>
-              Expr.let_
-                { sig := [i32, i32], code := OpCode.add i32,
-                  args := (Arg.var p_98.fst, Arg.imm 1, ()) } fun p =>
-              Expr.jump Js_4.fst (Arg.var p.fst, ())) Blocks.nil)
-            fun Js_5 =>
-            Expr.let_
-              { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
-                args := (Arg.var ld, Arg.var lit, ()) } fun p =>
-            Expr.jnz (Arg.var p.fst)
-              (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) }
-                fun p =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oVals)),
-                      Arg.var p.fst, ()) } fun p =>
-                Expr.load i8 (Arg.var p.fst) fun ld_10 =>
-                Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 1, ()) }
-                  fun p =>
-                Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var ld_10, ()) }
-                  fun p_104 =>
-                Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var p.fst, ()) }
-                  fun p =>
-                Expr.let_
-                  { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-                    args := (Arg.var p_104.fst, Arg.var p.fst, ()) } fun p =>
-                Expr.jnz (Arg.var p.fst)
-                  (Expr.jump B2 (Arg.var p_98.fst, Arg.var p_98.fst, Arg.var ld, ()))
-                  (Expr.jump Js_5.fst ()))
-              (Expr.jump Js_5.fst ()))
-        (Expr.jump B2 (Arg.var p_98.fst, Arg.imm 4294967295, Arg.imm 0, ()))) Blocks.nil)
-    fun Js => Expr.jump Js.fst (Arg.imm 2, ())
+private c0_subexpr! k1FlipRelocFull from kitten_flip_literal_body at
+  [to_jnz 5, jnzF, body 0, to_group, entry, body 0, to_jnz, jnzT, to_group, body 0, to_jnz, jnzF]
+c0_subexpr_slice! k1FlipRelocSub from k1FlipRelocFull at []
+  cut [k_do at [to_group, body 0, body 0, to_jnz, jnzF]]
+c0_subexpr! k1FlipScanSub from k1FlipRelocFull at [to_group, body 0, entry]
+c0_subexpr! k1FlipRelocDoSub from k1FlipRelocFull at [to_group, body 0, body 0, to_jnz, jnzF]
+c0_subexpr! k1FlipTailWalkSub from k1FlipRelocFull at [to_group, body 0, body 0, to_jnz, jnzT]
 
-@[expose, reducible] public def k1FlipTailWalkExpr
+public noncomputable abbrev k1FlipScanExpr (B2 : Cont [i32, i32, i32])
+    (E : KittenSub) (kPtr : BitVec 64) (lit off sz : BitVec 32) : Expr Val Cont [.bool] :=
+  k1FlipScanSub (kPtr + BitVec.ofNat 64 (4 * E.oVals)) lit
+    (kPtr + BitVec.ofNat 64 (4 * E.oArena)) off sz (B2, ())
+
+public noncomputable abbrev k1FlipTailWalkExpr
     (B : Cont [i32, i32, i64, i64, Ty.bool]) (E : KittenSub) (kPtr : BitVec 64)
     (w prev nxt : BitVec 32) (visits ticks : BitVec 64) : Expr Val Cont [.bool] :=
-  Expr.group (sig := [[i64, i32]])
-    (fun Js_3 => Blocks.cons (fun p =>
-      Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
-          args := (Arg.var p.snd.fst, Arg.imm 4294967295, ()) } fun p_91 =>
-      Expr.jnz (Arg.var p_91.fst)
-        (Expr.let_
-           { sig := [i64, i64], code := OpCode.add i64,
-             args := (Arg.var p.fst, Arg.imm 1, ()) } fun p_92 =>
-        Expr.let_
-          { sig := [i32, i32], code := OpCode.shl i32,
-            args := (Arg.var p.snd.fst, Arg.imm 1, ()) } fun p =>
-        Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
-          fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64,
-            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)), Arg.var p.fst, ()) }
-          fun p =>
-        Expr.load i32 (Arg.var p.fst) fun ld =>
-        Expr.jump Js_3.fst (Arg.var p_92.fst, Arg.var ld, ()))
-        (Expr.jump B (Arg.var w, Arg.var prev, Arg.var p.fst, Arg.var ticks,
-          Arg.imm false, ()))) Blocks.nil)
-    fun Js => Expr.jump Js.fst (Arg.var visits, Arg.var nxt, ())
+  k1FlipTailWalkSub (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (B, ()) w prev nxt visits ticks
 
 public theorem k1_flip_tail_walk {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {ksW : KittenState}
@@ -925,196 +856,14 @@ public structure K1FlipL1St where
   chains : List (List Nat)
   wslot : Nat → Nat
 
-@[expose] public def k1FlipRelocDoExpr (L1 : Cont [i32, i32, i64, i64])
+@[expose] public noncomputable def k1FlipRelocDoExpr (L1 : Cont [i32, i32, i64, i64])
     (E : KittenSub) (kPtr : BitVec 64)
     (lit prev w nxt : BitVec 32) (visits1 ticks1 : BitVec 64)
     (off other ri repl : BitVec 32) : Expr Val Cont [.bool] :=
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var off, ()) } fun p_111 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64,
-      args := (Arg.var p_111.fst, Arg.imm 4, ()) } fun p_112 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64,
-      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_112.fst, ()) }
-    fun p_113 =>
-  Expr.store (Arg.var (t := i32) other) (Arg.var p_113.fst)
-    (Expr.let_
-       { sig := [i32, i32], code := OpCode.add i32,
-         args := (Arg.var off, Arg.imm 1, ()) } fun p_114 =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_114.fst, ()) }
-      fun p_115 =>
-    Expr.let_
-      { sig := [i64, i64], code := OpCode.mul i64,
-        args := (Arg.var p_115.fst, Arg.imm 4, ()) } fun p_116 =>
-    Expr.let_
-      { sig := [i64, i64], code := OpCode.add i64,
-        args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_116.fst, ()) }
-      fun p_117 =>
-    Expr.store (Arg.var (t := i32) repl) (Arg.var p_117.fst)
-      (Expr.let_
-         { sig := [i32, i32], code := OpCode.add i32,
-           args := (Arg.var off, Arg.var ri, ()) } fun p_118 =>
-      Expr.let_
-        { sig := [i32], code := OpCode.zext 32 64,
-          args := (Arg.var p_118.fst, ()) } fun p_119 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.var p_119.fst, Arg.imm 4, ()) } fun p_120 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)),
-            Arg.var p_120.fst, ()) }
-        fun p_121 =>
-      Expr.store (Arg.var (t := i32) lit) (Arg.var p_121.fst)
-        (Expr.group (sig := [[]])
-          (fun _Js => Blocks.cons (fun _p_122 =>
-            Expr.group (sig := [[]])
-              (fun _Js => Blocks.cons (fun _p =>
-                Expr.let_
-                  { sig := [i32], code := OpCode.zext 32 64,
-                    args := (Arg.var (w <<< (1 : BitVec 32)), ()) } fun p =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)),
-                    Arg.var p.fst, ()) } fun p =>
-                Expr.store (Arg.imm (t := i32) 4294967295) (Arg.var p.fst)
-                  (Expr.let_
-                     { sig := [i32, i32], code := OpCode.add i32,
-                       args := (Arg.var (w <<< (1 : BitVec 32)), Arg.imm 1, ()) } fun p =>
-                  Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var p.fst, ()) } fun p =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)),
-                      Arg.var p.fst, ()) } fun p =>
-                  Expr.store (Arg.var (t := i32) other) (Arg.var p.fst)
-                    (Expr.group (sig := [[]])
-                      (fun _Js => Blocks.cons (fun _p =>
-                        Expr.let_
-                          { sig := [i32], code := OpCode.zext 32 64,
-                            args := (Arg.var repl, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)),
-                            Arg.var p.fst, ()) } fun p =>
-                        Expr.store (Arg.var (t := i32) w) (Arg.var p.fst)
-                          (Expr.jump L1 (Arg.var nxt, Arg.var prev,
-                            Arg.var visits1, Arg.var ticks1, ()))) Blocks.nil)
-                      fun Js =>
-                      Expr.let_
-                        { sig := [i32], code := OpCode.zext 32 64,
-                          args := (Arg.var repl, ()) } fun p =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.mul i64,
-                          args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.add i64,
-                          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)),
-                          Arg.var p.fst, ()) } fun p =>
-                      Expr.load i32 (Arg.var p.fst) fun ld =>
-                      Expr.let_
-                        { sig := [i32, i32],
-                          code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-                          args := (Arg.var ld, Arg.imm 4294967295, ()) } fun p =>
-                      Expr.jnz (Arg.var p.fst)
-                        (Expr.let_
-                           { sig := [i32], code := OpCode.zext 32 64,
-                             args := (Arg.var repl, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWHead)),
-                            Arg.var p.fst, ()) } fun p =>
-                        Expr.store (Arg.var (t := i32) w) (Arg.var p.fst)
-                          (Expr.jump Js.fst ()))
-                        (Expr.let_
-                           { sig := [i32], code := OpCode.zext 32 64,
-                             args := (Arg.var repl, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)),
-                            Arg.var p.fst, ()) } fun p =>
-                        Expr.load i32 (Arg.var p.fst) fun ld =>
-                        Expr.let_
-                          { sig := [i32, i32], code := OpCode.shl i32,
-                            args := (Arg.var ld, Arg.imm 1, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i32], code := OpCode.zext 32 64,
-                            args := (Arg.var p.fst, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)),
-                            Arg.var p.fst, ()) } fun p =>
-                        Expr.store (Arg.var (t := i32) w) (Arg.var p.fst)
-                          (Expr.jump Js.fst ()))))) Blocks.nil)
-              fun Js =>
-              Expr.let_
-                { sig := [i32, i32],
-                  code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-                  args := (Arg.var nxt, Arg.imm 4294967295, ()) } fun p_123 =>
-              Expr.jnz (Arg.var p_123.fst)
-                (Expr.let_
-                   { sig := [i32], code := OpCode.zext 32 64,
-                     args := (Arg.var lit, ()) } fun p =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)),
-                    Arg.var p.fst, ()) } fun p =>
-                Expr.store (Arg.var (t := i32) prev) (Arg.var p.fst)
-                  (Expr.jump Js.fst ()))
-                (Expr.jump Js.fst ())) Blocks.nil)
-          fun Js =>
-          Expr.let_
-            { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-              args := (Arg.var prev, Arg.imm 4294967295, ()) } fun p_122 =>
-          Expr.jnz (Arg.var p_122.fst)
-            (Expr.let_
-               { sig := [i32], code := OpCode.zext 32 64,
-                 args := (Arg.var lit, ()) } fun p =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.mul i64,
-                args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWHead)),
-                Arg.var p.fst, ()) } fun p =>
-            Expr.store (Arg.var (t := i32) nxt) (Arg.var p.fst) (Expr.jump Js.fst ()))
-            (Expr.let_
-               { sig := [i32, i32], code := OpCode.shl i32,
-                 args := (Arg.var prev, Arg.imm 1, ()) } fun p =>
-            Expr.let_
-              { sig := [i32], code := OpCode.zext 32 64,
-                args := (Arg.var p.fst, ()) } fun p =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.mul i64,
-                args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)),
-                Arg.var p.fst, ()) } fun p =>
-            Expr.store (Arg.var (t := i32) nxt) (Arg.var p.fst)
-              (Expr.jump Js.fst ())))))
+  k1FlipRelocDoSub lit (kPtr + BitVec.ofNat 64 (4 * E.oWHead))
+    (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kPtr + BitVec.ofNat 64 (4 * E.oWTail))
+    (kPtr + BitVec.ofNat 64 (4 * E.oArena)) (L1, ()) w prev (w <<< 1) nxt visits1 ticks1
+    off other ri repl
 
 private theorem k1_flip_reloc_do {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64} {ks ksW : KittenState}
@@ -1358,92 +1107,16 @@ private theorem k1_flip_reloc_do {Γ : Env} {Q : Post [.bool]} {X : XPost}
         dsimp only [ks1u, ar', wh1, wn1]; simp only [hp, ↓reduceIte]; exact hm_un
     exact hJs1 _ hks_eq
 
-@[expose] public def k1FlipRelocExpr
+@[expose] public noncomputable def k1FlipRelocExpr
     (L1 : Cont [i32, i32, i64, i64]) (B : Cont [i32, i32, i64, i64, Ty.bool])
     (E : KittenSub) (kPtr : BitVec 64) (lit prev w nxt : BitVec 32)
     (visits1 ticks1 : BitVec 64) : Expr Val Cont [.bool] :=
-  Expr.let_ { sig := [i32, i32], code := OpCode.lshr i32, args := (Arg.var w, Arg.imm 1, ()) }
-    fun p_91 =>
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_91.fst, ()) } fun p_92 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64,
-      args := (Arg.var p_92.fst, Arg.imm 4, ()) } fun p_93 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64,
-      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oClOff)), Arg.var p_93.fst, ()) } fun p_94 =>
-  Expr.load i32 (Arg.var p_94.fst) fun ld_7 =>
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_91.fst, ()) } fun p_95 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64,
-      args := (Arg.var p_95.fst, Arg.imm 4, ()) } fun p_96 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64,
-      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oClSz)), Arg.var p_96.fst, ()) } fun p_97 =>
-  Expr.load i32 (Arg.var p_97.fst) fun ld_8 =>
-  Expr.let_
-    { sig := [i32, i32], code := OpCode.and i32,
-      args := (Arg.var ld_8, Arg.imm 16383, ()) } fun p_98 =>
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld_7, ()) } fun p_99 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64,
-      args := (Arg.var p_99.fst, Arg.imm 4, ()) } fun p_100 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64,
-      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_100.fst, ()) }
-    fun p_101 =>
-  Expr.load i32 (Arg.var p_101.fst) fun ld_9 =>
-  Expr.let_
-    { sig := [i32, i32], code := OpCode.add i32,
-      args := (Arg.var ld_7, Arg.imm 1, ()) } fun p_102 =>
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_102.fst, ()) }
-    fun p_103 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64,
-      args := (Arg.var p_103.fst, Arg.imm 4, ()) } fun p_104 =>
-  Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64,
-      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_104.fst, ()) }
-    fun p_105 =>
-  Expr.load i32 (Arg.var p_105.fst) fun ld_10 =>
-  Expr.let_
-    { sig := [i32, i32], code := OpCode.xor i32,
-      args := (Arg.var ld_9, Arg.var ld_10, ()) } fun p_106 =>
-  Expr.let_
-    { sig := [i32, i32], code := OpCode.xor i32,
-      args := (Arg.var p_106.fst, Arg.var lit, ()) } fun p_107 =>
-  Expr.group (sig := [[]])
-    (fun _Js_3 => Blocks.cons (fun _p_108 =>
-      Expr.group (sig := [[i32, i32, i32]])
-        (fun _Js_4 => Blocks.cons (fun p_109 =>
-          Expr.let_
-            { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-              args := (Arg.var p_109.snd.fst, Arg.imm 4294967295, ()) } fun p_110 =>
-          Expr.jnz (Arg.var p_110.fst)
-            (k1FlipTailWalkExpr B E kPtr w prev nxt visits1 ticks1)
-            (k1FlipRelocDoExpr L1 E kPtr lit prev w nxt visits1 ticks1
-              ld_7 p_107.fst p_109.snd.fst p_109.snd.snd.fst)) Blocks.nil)
-        fun Js => k1FlipScanExpr Js.fst E kPtr lit ld_7 p_98.fst) Blocks.nil)
-    fun Js =>
-    Expr.let_
-      { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
-        args := (Arg.var p_107.fst, Arg.var lit, ()) } fun p =>
-    Expr.jnz (Arg.var p.fst)
-      (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_107.fst, ()) }
-        fun p =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oVals)), Arg.var p.fst, ()) } fun p =>
-      Expr.load i8 (Arg.var p.fst) fun ld_11 =>
-      Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 1, ()) } fun p =>
-      Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var ld_11, ()) } fun p_108 =>
-      Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var p.fst, ()) } fun p =>
-      Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-          args := (Arg.var p_108.fst, Arg.var p.fst, ()) } fun p =>
-      Expr.jnz (Arg.var p.fst)
-        (Expr.jump L1 (Arg.var nxt, Arg.var w, Arg.var visits1, Arg.var ticks1, ()))
-        (Expr.jump Js.fst ()))
-      (Expr.jump Js.fst ())
+  k1FlipRelocSub (kPtr + BitVec.ofNat 64 (4 * E.oVals)) lit
+    (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kPtr + BitVec.ofNat 64 (4 * E.oClOff))
+    (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) (kPtr + BitVec.ofNat 64 (4 * E.oArena))
+    (B, ()) (L1, ()) w prev nxt visits1 ticks1
+    (fun off other ri repl =>
+      k1FlipRelocDoExpr L1 E kPtr lit prev w nxt visits1 ticks1 off other ri repl)
 
 public theorem k1_flip_reloc {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64} {ks ksW : KittenState}
