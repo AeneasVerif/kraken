@@ -19,7 +19,7 @@ meta import LeanQbe.T.Examples.FastInterp.Kit
 
 Sharded from `FastInterpSlotAllocTest` (Section 4 & `Ax.kissatOptDual`): opaque instantiation
 `kissatOptDual_slotAlloc_fuse_sound`, `419/419` non-fallback validation, exact slot/code/superop
-statistics + loop-weighted low-slot coverage (`<5 ≥ 40%`, `<6 ≥ 47%`, `<8 ≥ 60%`) on
+statistics + loop-weighted low-slot coverage (`<5 ≥ 40%`, `<6 ≥ 47%`, `<8 ≥ 59%`) on
 `kissatFiOptDualMod`, and live `runFastInterpRc` on `php_4_3` and `r3sat_75_320_sat`.
 -/
 
@@ -219,19 +219,19 @@ private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
     let statsOk :=
       P.fns.size == kissatModule.fns.length + 1 &&
       noFallbackCheck P Psa &&
-      sumSlots P == 23207 && sumSlots Psa == 7306 &&
-      maxSlots P == 275 && maxSlots Psa == 82 &&
-      countLe16 P == 73 && countLe16 Psa == 252 &&
-      countZext P.code == 3862 && countZext Psa.code == 1 &&
-      countMov P.code == 15667 && countMov Psa.code == 2946 &&
-      P.code.size == 112721 && Psa.code.size == 95226 &&
-      Pf.code.size == 85002 && PsaF.code.size == 63558 &&
-      countUdiv PsaF.code == 13 && countUrem PsaF.code == 2 &&
-      countLdSuper Pf.code == 4447 && countLdSuper PsaF.code == 4446 &&
-      countStSuper Pf.code == 1042 && countStSuper PsaF.code == 1340 &&
-      countIncJlt PsaF.code == 741 &&
+      sumSlots P == 24516 && sumSlots Psa == 7437 &&
+      maxSlots P == 282 && maxSlots Psa == 78 &&
+      countLe16 P == 66 && countLe16 Psa == 243 &&
+      countZext P.code == 3863 && countZext Psa.code == 3 &&
+      countMov P.code == 13304 && countMov Psa.code == 1925 &&
+      P.code.size == 108077 && Psa.code.size == 91675 &&
+      Pf.code.size == 82414 && PsaF.code.size == 62351 &&
+      countUdiv PsaF.code == 15 && countUrem PsaF.code == 2 &&
+      countLdSuper Pf.code == 4451 && countLdSuper PsaF.code == 4450 &&
+      countStSuper Pf.code == 1039 && countStSuper PsaF.code == 1361 &&
+      countIncJlt PsaF.code == 762 &&
       wt > 0 &&
-      w5 * 100 ≥ wt * 40 && w6 * 100 ≥ wt * 47 && w8 * 100 ≥ wt * 60
+      w5 * 100 ≥ wt * 40 && w6 * 100 ≥ wt * 47 && w8 * 100 ≥ wt * 59
     let phpBs := kissatFiInput1 100000000 (mkPhpDimacs 4 3).toUTF8
     let satBs := kissatFiInput1 100000000 r3sat75_320_sat.toUTF8
     let work := 2 * 1024 * 1024

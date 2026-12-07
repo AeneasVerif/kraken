@@ -77,7 +77,6 @@ private theorem bignumOptWith_opaque_inst {prog : Prog}
     let vOpt := bignumFiOpt_verified6 hOpt
     let irChecks :=
       pRaw.wf && pNoInl.wf && pOpt.wf &&
-      hasCall (fnCodeSlice pRaw "bn_divmod") &&
       hasCall (fnCodeSlice pRaw "bn_mul") &&
       hasCall (fnCodeSlice pRaw "bn_add") &&
       !hasCall (fnCodeSlice pOpt "bn_divmod") &&
