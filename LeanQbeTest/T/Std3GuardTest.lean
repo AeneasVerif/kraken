@@ -16,7 +16,8 @@ Verifies:
    `std3` theorems (including `Init` pure helpers `mixHash` / `System.Platform.getNumBits` /
    `String.Internal.append`, polymorphic `List.length_append`, `Classical.em`,
    `LeanQbe.T.Native.CodeImage.post_of_returns`, user `inductive` `ctorIdx` + `BEq`/`DecidableEq`,
-   real `LeanQbe.T.Examples.Native.Collatz.collatz_callSpec`, and same-file theorems).
+   `ByteArray.toList` / `List.attachWith`, real
+   `LeanQbe.T.Examples.Native.Collatz.collatz_callSpec`, and same-file theorems).
 2. Adversarial negative cases (via `fail_if_success` and isolated `withoutModifyingEnv` checks):
    - Local hypotheses / section variables (`hasFVar`) in proof term and in expected type.
    - Unresolved expression metavariables (`hasMVar`) and level metavariables (`hasLevelMVar`).
@@ -25,8 +26,8 @@ Verifies:
    - Compiler-trust axioms (`Lean.ofReduceBool`, `Lean.trustCompiler`).
    - `unsafe` declaration direct and nested behind a helper, plus direct `T.ctorIdx._impl`.
    - Non-`Init` `@[implemented_by]` split-brain override direct and nested behind a theorem, plus
-     forged `._impl` overrides on non-`inductive` defs, 1-ctor inductives, and bogus `ctorIdx`
-     bodies.
+     forged `._impl` overrides on non-`inductive` defs, 1-ctor inductives, bogus `ctorIdx` bodies,
+     and forged non-`Init` `@[implemented_by]` overrides naming `attachWithImpl`.
    - Non-`Init` `@[extern]` declaration direct and nested, plus untrusted `Init` opaque `@[extern]`.
    - Direct `Lean.Kernel.check` rejection of ill-typed `Expr` and `Kernel.isDefEq` type mismatch.
 -/
@@ -66,9 +67,25 @@ private theorem sampleOp_neq_witness :
     SampleOp.nop ≠ SampleOp.imm 7 ∧ SampleOp.nop.ctorIdx ≠ (SampleOp.imm 7).ctorIdx := by
   decide
 
+private def localUtf8BytesLen (s : String) : Nat :=
+  s.toUTF8.toList.length
+
+private theorem localUtf8BytesLen_def (s : String) :
+    localUtf8BytesLen s = s.toUTF8.toList.length := rfl
+
+private theorem localByteArray_empty_toList :
+    ByteArray.empty.toList = [] := by
+  simp [ByteArray.toList, ByteArray.toList.loop]
+
+private theorem localAttachWith_len (xs : List Nat) :
+    (xs.attachWith (fun _ => True) (fun _ _ => trivial)).length = xs.length := by
+  simp [List.attachWith]
+
 -- 1. Top-level commands: positive cases
 #assert_std3 Nat.add_comm
 #assert_std3 List.length_append
+#assert_std3 ByteArray.toList
+#assert_std3 List.attachWith
 #assert_std3 Classical.em
 #assert_std3 LeanQbe.T.Native.CodeImage.post_of_returns
 #assert_std3 LeanQbe.T.Examples.Native.Collatz.collatz_callSpec
@@ -78,6 +95,10 @@ private theorem sampleOp_neq_witness :
 #assert_std3 localArraySum_empty
 #assert_std3 sampleOp_ctorIdx_beq_decEq
 #assert_std3 sampleOp_neq_witness
+#assert_std3 localUtf8BytesLen
+#assert_std3 localUtf8BytesLen_def
+#assert_std3 localByteArray_empty_toList
+#assert_std3 localAttachWith_len
 #assert_std3 (Nat.add_comm 3 5)
 
 assert_std3 localPureThm
@@ -85,6 +106,9 @@ assert_std3 localClassicalThm
 assert_std3 localArraySum_empty
 assert_std3 sampleOp_ctorIdx_beq_decEq
 assert_std3 sampleOp_neq_witness
+assert_std3 localUtf8BytesLen_def
+assert_std3 localByteArray_empty_toList
+assert_std3 localAttachWith_len
 assert_std3 LeanQbe.T.Examples.Native.Collatz.collatz_callSpec
 
 -- 2. Tactic mode: positive and direct negative (`FVar` / `MVar`) checks
@@ -156,6 +180,11 @@ private def runAllLoopholeTests : MetaM Unit := do
   checkDeclStd3 ``localArraySum_empty
   checkDeclStd3 ``sampleOp_ctorIdx_beq_decEq
   checkDeclStd3 ``sampleOp_neq_witness
+  checkDeclStd3 ``ByteArray.toList
+  checkDeclStd3 ``List.attachWith
+  checkDeclStd3 ``localUtf8BytesLen_def
+  checkDeclStd3 ``localByteArray_empty_toList
+  checkDeclStd3 ``localAttachWith_len
   checkDeclStd3 ``LeanQbe.T.Examples.Native.Collatz.collatz_callSpec
   ensureStd3Closed (Expr.const ``mixHash [])
   ensureStd3Closed (Expr.const ``System.Platform.getNumBits [])
@@ -458,6 +487,45 @@ private def runAllLoopholeTests : MetaM Unit := do
     let repChainImpl ← auditExprStd3 (Expr.const ``SampleOp.ctorIdx [])
     expectReject "ctorIdx_impl_chained_impl_by" repChainImpl fun r =>
       r.implementedByDecls.contains (``SampleOp.ctorIdx, imp)
+
+  -- K7: Forged non-`Init` `@[implemented_by]` naming `attachWithImpl` + strict/direct checks
+  let attachImp :=
+    ((Name.mkSimple "_private" ++ `Init.Data.List.Attach).num 0) ++ `List.attachWithImpl
+  withoutModifyingEnv do
+    let some ci := (← getEnv).find? ``List.attachWith | throwError "missing List.attachWith"
+    let some val := ci.value? | throwError "missing List.attachWith value"
+    let forged := `Std3Test.ForgedAttachWith
+    Lean.addDecl (.defnDecl {
+      name := forged, levelParams := ci.levelParams, type := ci.type,
+      value := val, hints := .regular 0, safety := .safe
+    })
+    setEnv (← ofExcept (Lean.Compiler.setImplementedBy (← getEnv) forged attachImp))
+    let repForgedDecl ← auditDeclStd3 forged
+    expectReject "forged_non_init_attachWithImpl_decl" repForgedDecl fun r =>
+      r.implementedByDecls.contains (forged, attachImp)
+    let repForgedExpr ← auditExprStd3 (Expr.const forged [Level.zero])
+    expectReject "forged_non_init_attachWithImpl_expr" repForgedExpr fun r =>
+      r.implementedByDecls.contains (forged, attachImp)
+    let localImp := `Std3Test.List.attachWithImpl
+    let forgedLocal := `Std3Test.ForgedAttachWithLocal
+    Lean.addDecl (.defnDecl {
+      name := localImp, levelParams := ci.levelParams, type := ci.type,
+      value := val, hints := .regular 0, safety := .safe
+    })
+    Lean.addDecl (.defnDecl {
+      name := forgedLocal, levelParams := ci.levelParams, type := ci.type,
+      value := val, hints := .regular 0, safety := .safe
+    })
+    setEnv (← ofExcept (Lean.Compiler.setImplementedBy (← getEnv) forgedLocal localImp))
+    let repLocal ← auditDeclStd3 forgedLocal
+    expectReject "forged_local_attachWithImpl" repLocal fun r =>
+      r.implementedByDecls.contains (forgedLocal, localImp)
+  let repStrictAttach ← auditDeclStd3 ``List.attachWith { allowInitRuntime := false }
+  expectReject "strict_list_attachWith" repStrictAttach fun r =>
+    r.implementedByDecls.contains (``List.attachWith, attachImp)
+  let repDirectAttachImp ← auditExprStd3 (Expr.const attachImp [Level.zero])
+  expectReject "direct_attachWithImpl_rejected" repDirectAttachImp fun r =>
+    r.missingDecls.contains attachImp || r.unsafeDecls.contains attachImp
 
   assertTrue "all_loopholes_caught" true
 
