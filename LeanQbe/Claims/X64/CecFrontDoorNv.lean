@@ -4,7 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Amd64.CecFrontDoorCert
+public import LeanQbe.T.Amd64.BenchAbi
+public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Core
+public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.FullNv
+public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoorLinked
+import LeanQbe.T.Amd64.CecFrontDoorCert
 
 /-!
 # SysV x86-64 Front-Door AIGER Pair NV Runs (`Claims/X64/CecFrontDoorNv.lean`)
@@ -19,7 +23,6 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.X64.CecFrontDoorNv
 
 open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64
-open LeanQbe.T.Amd64.CecFrontDoorCert
 open LeanQbe.T.Examples.Cec
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq

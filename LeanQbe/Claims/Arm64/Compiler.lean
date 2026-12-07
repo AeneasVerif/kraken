@@ -1,15 +1,12 @@
 module
 
-public import LeanQbe.T.MainLemmas
-public import LeanQbe.T.MainCertProof
+public import Kraken.Separation
 public import LeanQbe.T.Arm64.Targ
 public import LeanQbe.T.Arm64.TargLemmas
-public import LeanQbe.T.Arm64.IselLemmas4
-public import LeanQbe.T.Arm64.FrameLemmas
+public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.Arm64.LinkRec
 public import LeanQbe.T.Arm64.Litmus
-public import LeanQbe.T.Examples.LinkRec
-public import LeanQbe.T.Logic.Mem
+import LeanQbe.T.MainLemmas
 
 /-!
 # AAPCS64 AArch64 Compiler Soundness (`LeanQbe/Claims/Arm64/Compiler.lean`)
@@ -163,7 +160,7 @@ theorem armTarget_toIsa :
   LeanQbe.T.Arm64.armTarget_toIsa
 
 /-- Verified AArch64 GPR instruction selection contract. -/
-theorem armGprSpec : GprTarget armMach armGpr armScratch := LeanQbe.T.Arm64.armGprSpec
+theorem armGprSpec : GprTarget armMach armGpr armScratch := LeanQbe.T.Arm64.arm_gprSpec
 
 /-- Exact verified AAPCS64 `X30`/`SP` frame contract (`T/Arm64/Targ.lean:196`, binding
 `armFramePreds`: `SP % 16 = 0`, `X30 = ra`, `region sp 0`). -/
