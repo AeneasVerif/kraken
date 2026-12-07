@@ -202,53 +202,66 @@ private theorem wfCheck_mkUnrollWrapper {rs : List Ty} {GOuter : List Ty}
     (hChainWf : (mkUnrollChain (stripJnzTrue body) (.bits w) u).wfCheck
       (.bits w :: GOuter) ([.bits w] :: [.bits w] :: DOuter) = true) :
     (mkUnrollWrapper w isLt initArg bnd body u).wfCheck GOuter ([.bits w] :: DOuter) = true := by
-  dsimp only [mkUnrollWrapper]; rw [wfCheck_group_eq, wfCheckB_cons_nil, Bool.and_eq_true]
-  have hVar0 := checkArg_bits_var0 GOuter w
-  have hVar0b := checkArg_bits_var0 (.bits w :: GOuter) w
-  have hVar2 := checkArg_bits_var2 GOuter Ty.bool (.bits w) w
+  dsimp only [mkUnrollWrapper]
+  have hShiftArg : ∀ (GPre : List Ty) (a : Arg K (.bits w)),
+      checkArg GOuter (.bits w) a = true →
+      checkArg (GPre ++ GOuter) (.bits w) (tArgShift GPre.length a) = true := fun GPre a ha =>
+    (wfCheck_tArgShift GPre GOuter a).trans ha
+  have hJump0 : ∀ (GPre : List Ty),
+      TFlat.wfCheck (rs := rs) (GPre ++ GOuter) ([.bits w] :: DOuter)
+        (.jump (ts := [.bits w]) 0 (tArgShift GPre.length initArg, ())) = true := fun GPre => by
+    rw [wfCheck_jump_eq, Bool.and_eq_true]
+    rw [listGet?_cons_zero_eq]; dsimp only
+    cases listTyDecEq [.bits w] [.bits w] with
+    | isFalse h => exact absurd rfl h
+    | isTrue _ => exact ⟨rfl, by simp [checkArgs, hShiftArg GPre initArg hInitWf]⟩
+  rw [wfCheck_let_eq]; dsimp only [op2]
+  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨hInitWf, hBndWf⟩, ?_⟩
+  rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨rfl, ?_⟩, hJump0 [.bool]⟩
+  rw [wfCheck_let_eq]; dsimp only [op2]
+  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨hShiftArg [.bool] bnd hBndWf, hShiftArg [.bool] initArg hInitWf⟩, ?_⟩
+  rw [wfCheck_let_eq]; dsimp only [op2]
+  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨checkArg_bits_var0 (.bool :: GOuter) w, rfl⟩, ?_⟩
+  rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨rfl, ?_⟩, hJump0 [.bool, .bits w, .bool]⟩
+  rw [wfCheck_let_eq]; dsimp only [op2]
+  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨hShiftArg [.bool, .bits w, .bool] bnd hBndWf, rfl⟩, ?_⟩
+  rw [wfCheck_group_eq, wfCheckB_cons_nil, Bool.and_eq_true]
+  let G4 : List Ty := [.bits w, .bool, .bits w, .bool] ++ GOuter
   constructor
   · rw [wfCheck_let_eq]; dsimp only [op2]
     rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-    have hB1 : checkArg (pushTypes [.bits w] GOuter) (.bits w) (tArgShift 1 bnd) = true := by
-      change checkArg ([.bits w] ++ GOuter) (.bits w)
-        (tArgShift ([.bits w] : List Ty).length bnd) = true
-      rw [wfCheck_tArgShift]; exact hBndWf
-    refine ⟨⟨hB1, hVar0⟩, ?_⟩
-    rw [wfCheck_let_eq]; dsimp only [op2]
-    rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-    refine ⟨⟨hVar0b, rfl⟩, ?_⟩
+    have hV0 : checkArg (.bits w :: G4) (.bits w) (.var 0) = true := checkArg_bits_var0 G4 w
+    have hV1 : checkArg (.bits w :: G4) (.bits w) (.var 1) = true := by
+      dsimp only [G4, List.cons_append, checkArg, lookupV, listGet?]
+      cases tyDecEq (.bits w) (.bits w) with
+      | isTrue _ => rfl
+      | isFalse h => exact absurd rfl h
+    refine ⟨⟨hV0, hV1⟩, ?_⟩
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+    have hV1b : checkArg (.bool :: .bits w :: G4) (.bits w) (.var 1) = true := by
+      dsimp only [checkArg, lookupV, listGet?]
+      cases tyDecEq (.bits w) (.bits w) with
+      | isTrue _ => rfl
+      | isFalse h => exact absurd rfl h
     refine ⟨⟨rfl, ?_⟩, ?_⟩
     · rw [wfCheck_let_eq, Bool.and_eq_true]; dsimp only [op1, checkArgs]; rw [Bool.and_true]
-      refine ⟨hVar2, ?_⟩
-      have hSh := wfCheck_shiftTFlat [.bits w] [Ty.bool, .bits w, .bits w] GOuter
+      refine ⟨hV1b, ?_⟩
+      have hSh := wfCheck_shiftTFlat [.bits w]
+        [.bool, .bits w, .bits w, .bool, .bits w, .bool] GOuter
         ([.bits w] :: [.bits w] :: DOuter) (mkUnrollChain (stripJnzTrue body) (.bits w) u)
       rw [List.length_singleton] at hSh; exact hSh.trans hChainWf
     · rw [wfCheck_jump_eq, Bool.and_eq_true]; dsimp only [pushTypes]
       rw [listGet?_cons_succ_eq, listGet?_cons_zero_eq]; dsimp only
       cases listTyDecEq [.bits w] [.bits w] with
       | isFalse h => exact absurd rfl h
-      | isTrue _ => exact ⟨rfl, by simp [checkArgs, hVar2]⟩
-  · rw [wfCheck_let_eq]; dsimp only [op2]
-    rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-    refine ⟨⟨hInitWf, hBndWf⟩, ?_⟩
-    rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-    have hISh : checkArg (pushTypes [.bool] GOuter) (.bits w) (tArgShift 1 initArg) = true := by
-      change checkArg ([.bool] ++ GOuter) (.bits w)
-        (tArgShift ([.bool] : List Ty).length initArg) = true
-      rw [wfCheck_tArgShift]; exact hInitWf
-    dsimp only [pushTypes] at hISh
-    refine ⟨⟨rfl, ?_⟩, ?_⟩
-    · rw [wfCheck_jump_eq, Bool.and_eq_true]; dsimp only [pushTypes]
-      rw [listGet?_cons_zero_eq]; dsimp only
-      cases listTyDecEq [.bits w] [.bits w] with
-      | isFalse h => exact absurd rfl h
-      | isTrue _ => exact ⟨rfl, by simp [checkArgs, hISh]⟩
-    · rw [wfCheck_jump_eq, Bool.and_eq_true]; dsimp only [pushTypes]
-      rw [listGet?_cons_succ_eq, listGet?_cons_zero_eq]; dsimp only
-      cases listTyDecEq [.bits w] [.bits w] with
-      | isFalse h => exact absurd rfl h
-      | isTrue _ => exact ⟨rfl, by simp [checkArgs, hISh]⟩
+      | isTrue _ => exact ⟨rfl, by simpa [G4, checkArgs] using hV1b⟩
+  · exact hJump0 [.bits w, .bool, .bits w, .bool]
 
 public theorem unrollCountedSingle_wf {unrollN : Nat} {rs ts0 : List Ty}
     {GOuter : List Ty} {DOuter : List (List Ty)} {body k res : TFlat rs}
@@ -1151,135 +1164,164 @@ private theorem unrollCountedSingle_wp_core {Γ : Env} {rs : List Ty} {Q : Post 
         JLoop (iEnd, ()) mEnd → JUnr (iEnd, ()) mEnd) →
       wp Γ Q X (denote Val Cont (mkUnrollChain (stripJnzTrue body) (.bits w) u)
         (⟨.bits w, i'⟩ :: vs) (⟨[.bits w], JUnr⟩ :: ⟨[.bits w], JLoop⟩ :: ls)) m') :
-    let wb : TFlat rs :=
-      .let_ (op2 (.sub (.bits w)) (tArgShift 1 bnd) (.var 0))
-        (.let_ (op2 (.cmp .uge (.bits w) .bool rfl) (.var 0) (.imm (BitVec.ofNat w u)))
-          (.jnz (.var 0)
-            (.let_ (op1 (.copy (.bits w)) (.var 2))
-              (shiftTFlat 1 3 (mkUnrollChain (stripJnzTrue body) (.bits w) u)))
-            (.jump (ts := [.bits w]) 1 (.var 2, ()))))
-    let kCheck : TFlat rs :=
-      .let_ (op2 (.cmp (if isLt then .ult else .ule) (.bits w) .bool rfl) initArg bnd)
-        (.jnz (.var 0) (.jump (ts := [.bits w]) 0 (tArgShift 1 initArg, ()))
-          (.jump (ts := [.bits w]) 1 (tArgShift 1 initArg, ())))
-    wp Γ Q X (Expr.group (sig := [[.bits w]])
-      (fun Js => denoteB Val Cont (.cons (ts := [.bits w]) wb .nil) vs
-        (pushTup Js (⟨[.bits w], JLoop⟩ :: ls)))
-      (fun Js => denote Val Cont kCheck vs (pushTup Js (⟨[.bits w], JLoop⟩ :: ls)))) m := by
-  let wb : TFlat rs :=
-    .let_ (op2 (.sub (.bits w)) (tArgShift 1 bnd) (.var 0))
-      (.let_ (op2 (.cmp .uge (.bits w) .bool rfl) (.var 0) (.imm (BitVec.ofNat w u)))
-        (.jnz (.var 0)
-          (.let_ (op1 (.copy (.bits w)) (.var 2))
-            (shiftTFlat 1 3 (mkUnrollChain (stripJnzTrue body) (.bits w) u)))
-          (.jump (ts := [.bits w]) 1 (.var 2, ()))))
-  let kCheck : TFlat rs :=
-    .let_ (op2 (.cmp (if isLt then .ult else .ule) (.bits w) .bool rfl) initArg bnd)
-      (.jnz (.var 0) (.jump (ts := [.bits w]) 0 (tArgShift 1 initArg, ()))
-        (.jump (ts := [.bits w]) 1 (tArgShift 1 initArg, ())))
-  have hEqGroup :
-      Expr.group (sig := [[.bits w]])
-        (fun Js => denoteB Val Cont (.cons (ts := [.bits w]) wb .nil) vs
-          (pushTup Js (⟨[.bits w], JLoop⟩ :: ls)))
-        (fun Js => denote Val Cont kCheck vs (pushTup Js (⟨[.bits w], JLoop⟩ :: ls))) =
-      Expr.group (sig := [[.bits w]])
-        (fun Js : Tup Cont [[.bits w]] => Blocks.cons
-          (fun xs => denote Val Cont wb (pushTup xs vs)
-            (⟨[.bits w], Js.fst⟩ :: ⟨[.bits w], JLoop⟩ :: ls))
-          Blocks.nil)
-        (fun Js => denote Val Cont kCheck vs
-          (⟨[.bits w], Js.fst⟩ :: ⟨[.bits w], JLoop⟩ :: ls)) := by
-    congr 1 <;> funext Js <;> rcases Js with ⟨jw, ⟨⟩⟩ <;>
-      · dsimp only [pushTup]; try rw [denoteB_cons_eq, denoteB_nil_eq]; rfl
-  dsimp only [wb, kCheck] at hEqGroup ⊢; rw [hEqGroup]
-  let Inv : Nat → Tup Val [.bits w] → Mem 64 → Prop := fun n xs m' =>
-    xs.fst.toNat ≤ bndA.val.toNat ∧ n = bndA.val.toNat - xs.fst.toNat ∧ JLoop xs m'
-  refine wp_loop
-    (fun JUnr xs => denote Val Cont wb (pushTup xs vs)
-      (⟨[.bits w], JUnr⟩ :: ⟨[.bits w], JLoop⟩ :: ls))
-    (fun JUnr => denote Val Cont kCheck vs (⟨[.bits w], JUnr⟩ :: ⟨[.bits w], JLoop⟩ :: ls))
-    Inv ?_ ?_
-  · intro JUnr n xs m' ih ⟨hLe, hn, hJL⟩
-    rcases xs with ⟨i', ⟨⟩⟩
-    dsimp only at hLe hn hJL; subst hn
-    dsimp only [wb, op2]
-    rw [denote_let_eq, denoteArgs_pair_eq, pushTup_singleton]
-    have hBnd1 : denoteArg (⟨.bits w, i'⟩ :: vs) (tArgShift 1 bnd) = some bndA := by
-      simpa [tArgShift] using (denoteArg_shiftArgAbove (vsPre := []) [⟨.bits w, i'⟩] vs bnd).trans
-        hdBnd
-    rw [hBnd1, denoteArg_var0, wp_let]; dsimp only [Op.wp]
-    refine liftOp_sub_args_wp hwEq (a := bndA) (b := (.var i' : Arg Val (.bits w))) ?_
-    rw [show (Arg.var i' : Arg Val (.bits w)).val = i' from rfl]
-    let rem := bndA.val - i'
-    rw [denote_let_eq, denoteArgs_pair_eq]
-    have hImmU : denoteArg (⟨.bits w, rem⟩ :: ⟨.bits w, i'⟩ :: vs)
+    wp Γ Q X (denote Val Cont (mkUnrollWrapper w isLt initArg bnd body u) vs
+      (⟨[.bits w], JLoop⟩ :: ls)) m := by
+  have huW : u < 2 ^ w := by rcases hwEq with rfl | rfl <;> omega
+  dsimp only [mkUnrollWrapper, op2]
+  rw [denote_let_eq, denoteArgs_pair_eq, hdInit, hdBnd, wp_let]; dsimp only [Op.wp]
+  refine liftOp_cmp_args_wp hwEq (o := if isLt then .ult else .ule) (a := initA) (b := bndA) ?_
+  let cInit := (if isLt then CmpOp.ult else CmpOp.ule).evalBits initA.val bndA.val
+  rw [pushTup_singleton (t := Ty.bool), denote_jnz_eq, denoteArg_var0]
+  dsimp only; rw [wp_jnz, show (Arg.var cInit : Arg Val Ty.bool).val = cInit from rfl]
+  have hInitSh1 : denoteArg (⟨Ty.bool, cInit⟩ :: vs) (tArgShift 1 initArg) = some initA := by
+    simpa [tArgShift] using (denoteArg_shiftArgAbove (vsPre := []) [⟨Ty.bool, cInit⟩] vs
+      initArg).trans hdInit
+  have hBndSh1 : denoteArg (⟨Ty.bool, cInit⟩ :: vs) (tArgShift 1 bnd) = some bndA := by
+    simpa [tArgShift] using (denoteArg_shiftArgAbove (vsPre := []) [⟨Ty.bool, cInit⟩] vs
+      bnd).trans hdBnd
+  constructor
+  · intro hcTrue
+    have hLeInit : initA.val.toNat ≤ bndA.val.toNat := by
+      dsimp only [cInit] at hcTrue
+      cases isLt <;> dsimp only [CmpOp.evalBits] at hcTrue
+      · exact of_decide_eq_true (by unfold BitVec.ule at hcTrue; exact hcTrue)
+      · exact Nat.le_of_lt (of_decide_eq_true (by unfold BitVec.ult at hcTrue; exact hcTrue))
+    rw [denote_let_eq, denoteArgs_pair_eq, hBndSh1, hInitSh1, wp_let]; dsimp only [Op.wp]
+    refine liftOp_sub_args_wp hwEq (a := bndA) (b := initA) ?_
+    let rem0 := bndA.val - initA.val
+    rw [pushTup_singleton (t := Ty.bits w), denote_let_eq, denoteArgs_pair_eq, denoteArg_var0]
+    have hImmU0 : denoteArg (⟨.bits w, rem0⟩ :: ⟨Ty.bool, cInit⟩ :: vs)
         (.imm (BitVec.ofNat w u) : Arg K (.bits w)) = some (.imm (BitVec.ofNat w u)) := rfl
-    rw [pushTup_singleton (t := Ty.bits w), denoteArg_var0, hImmU, wp_let]; dsimp only [Op.wp]
-    refine liftOp_cmp_args_wp hwEq (o := .uge) (a := (.var rem : Arg Val (.bits w)))
+    rw [hImmU0, wp_let]; dsimp only [Op.wp]
+    refine liftOp_cmp_args_wp hwEq (o := .uge) (a := (.var rem0 : Arg Val (.bits w)))
       (b := (.imm (BitVec.ofNat w u) : Arg Val (.bits w))) ?_
-    rw [show (Arg.var rem : Arg Val (.bits w)).val = rem from rfl,
+    rw [show (Arg.var rem0 : Arg Val (.bits w)).val = rem0 from rfl,
       show (Arg.imm (BitVec.ofNat w u) : Arg Val (.bits w)).val = BitVec.ofNat w u from rfl]
-    let cU := CmpOp.uge.evalBits rem (BitVec.ofNat w u)
-    let vs3 : List ((t : Ty) × Val t) := [⟨Ty.bool, cU⟩, ⟨.bits w, rem⟩, ⟨.bits w, i'⟩]
-    rw [pushTup_singleton (t := Ty.bool), denote_jnz_eq]
-    have hVs3 : (⟨Ty.bool, CmpOp.uge.evalBits rem (BitVec.ofNat w u)⟩ ::
-        ⟨.bits w, bndA.val - i'⟩ :: ⟨.bits w, i'⟩ :: vs) = vs3 ++ vs := rfl
-    rw [hVs3]; dsimp only [vs3, List.cons_append]; rw [denoteArg_var0]; dsimp only; rw [wp_jnz]
-    rw [show (Arg.var cU : Arg Val Ty.bool).val = cU from rfl]
-    constructor
-    · intro hcTrue
-      have huW : u < 2 ^ w := by rcases hwEq with rfl | rfl <;> omega
-      have hRemGe : u ≤ bndA.val.toNat - i'.toNat := by
-        have hc' : (BitVec.ofNat w u).toNat ≤ rem.toNat := by
-          dsimp only [cU, CmpOp.evalBits] at hcTrue
-          exact of_decide_eq_true (by unfold BitVec.ule at hcTrue; exact hcTrue)
-        rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt huW,
-          BitVec.toNat_sub_of_le (BitVec.le_def.mpr hLe)] at hc'
-      dsimp only [op1]; rw [denote_let_eq, denoteArgs_singleton_eq]
-      have hV2 : denoteArg (vs3 ++ vs) (.var 2 : Arg K (.bits w)) = some (.var i') := by
-        dsimp only [vs3, List.cons_append, List.nil_append, denoteArg, lookupV, listGet?]
-        rw [PassFlatKit.castTy_self]
-      dsimp only [vs3, List.cons_append, List.nil_append] at hV2
-      rw [List.nil_append, hV2, wp_let]; dsimp only [Op.wp]; rw [OpCode.wp_copy]
-      dsimp only [vals, Arg.val, pushTup]
-      have hSh := denote_shiftTFlat Val Cont (mkUnrollChain (stripJnzTrue body) (.bits w) u)
-        [⟨.bits w, i'⟩] vs3 vs (⟨[.bits w], JUnr⟩ :: ⟨[.bits w], JLoop⟩ :: ls)
-      rw [List.length_singleton] at hSh
-      have hLen3 : vs3.length = 3 := rfl
-      dsimp only [vs3, List.cons_append, List.nil_append] at hSh
-      rw [← hLen3, hSh]
-      exact hChainWp JUnr i' m' (by omega) hJL (fun iEnd mEnd hLt hEndLe hJEnd =>
-        ih (bndA.val.toNat - iEnd.toNat) (iEnd, ()) mEnd (by omega) ⟨hEndLe, rfl, hJEnd⟩)
-    · intro _
-      have hV2 : denoteArg (vs3 ++ vs) (.var 2 : Arg K (.bits w)) = some (.var i') := by
-        dsimp only [vs3, List.cons_append, List.nil_append, denoteArg, lookupV, listGet?]
-        rw [PassFlatKit.castTy_self]
-      dsimp only [vs3, List.cons_append, List.nil_append] at hV2
-      rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_1, List.nil_append, hV2]
-      dsimp only; rw [wp_jump]; exact hJL
-  · intro JUnr hInv
-    dsimp only [kCheck, op2]
-    rw [denote_let_eq, denoteArgs_pair_eq, hdInit, hdBnd, wp_let]; dsimp only [Op.wp]
-    refine liftOp_cmp_args_wp hwEq (o := if isLt then .ult else .ule) (a := initA) (b := bndA) ?_
-    let cInit := (if isLt then CmpOp.ult else CmpOp.ule).evalBits initA.val bndA.val
+    let cRem := CmpOp.uge.evalBits rem0 (BitVec.ofNat w u)
+    let vs3 : List ((t : Ty) × Val t) := [⟨Ty.bool, cRem⟩, ⟨.bits w, rem0⟩, ⟨Ty.bool, cInit⟩]
     rw [pushTup_singleton (t := Ty.bool), denote_jnz_eq, denoteArg_var0]
-    dsimp only; rw [wp_jnz, show (Arg.var cInit : Arg Val Ty.bool).val = cInit from rfl]
-    have hInitSh1 : denoteArg (⟨Ty.bool, cInit⟩ :: vs) (tArgShift 1 initArg) = some initA := by
-      simpa [tArgShift] using (denoteArg_shiftArgAbove (vsPre := []) [⟨Ty.bool, cInit⟩] vs
+    dsimp only; rw [wp_jnz, show (Arg.var cRem : Arg Val Ty.bool).val = cRem from rfl]
+    have hInitSh3 : denoteArg (vs3 ++ vs) (tArgShift 3 initArg) = some initA := by
+      simpa [tArgShift, vs3] using (denoteArg_shiftArgAbove (vsPre := []) vs3 vs
         initArg).trans hdInit
+    have hBndSh3 : denoteArg (vs3 ++ vs) (tArgShift 3 bnd) = some bndA := by
+      simpa [tArgShift, vs3] using (denoteArg_shiftArgAbove (vsPre := []) vs3 vs
+        bnd).trans hdBnd
     constructor
-    · intro hcTrue
-      rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_0, hInitSh1]
-      dsimp only; rw [wp_jump]
-      have hLe : initA.val.toNat ≤ bndA.val.toNat := by
-        dsimp only [cInit] at hcTrue
-        cases isLt <;> dsimp only [CmpOp.evalBits] at hcTrue
-        · exact of_decide_eq_true (by unfold BitVec.ule at hcTrue; exact hcTrue)
-        · exact Nat.le_of_lt (of_decide_eq_true (by unfold BitVec.ult at hcTrue; exact hcTrue))
-      exact hInv (bndA.val.toNat - initA.val.toNat) (initA.val, ()) m ⟨hLe, rfl, hJInit⟩
+    · intro hRemTrue
+      have hRemGe : u ≤ bndA.val.toNat - initA.val.toNat := by
+        have hc' : (BitVec.ofNat w u).toNat ≤ rem0.toNat := by
+          dsimp only [cRem, CmpOp.evalBits] at hRemTrue
+          exact of_decide_eq_true (by unfold BitVec.ule at hRemTrue; exact hRemTrue)
+        rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt huW,
+          BitVec.toNat_sub_of_le (BitVec.le_def.mpr hLeInit)] at hc'
+      have huLeBnd : u ≤ bndA.val.toNat := by omega
+      change wp Γ Q X (denote Val Cont _ (vs3 ++ vs) _) m
+      rw [denote_let_eq, denoteArgs_pair_eq, hBndSh3]
+      have hImmU3 : denoteArg (vs3 ++ vs) (.imm (BitVec.ofNat w u) : Arg K (.bits w)) =
+          some (.imm (BitVec.ofNat w u)) := rfl
+      rw [hImmU3, wp_let]; dsimp only [Op.wp]
+      refine liftOp_sub_args_wp hwEq (a := bndA)
+        (b := (.imm (BitVec.ofNat w u) : Arg Val (.bits w))) ?_
+      rw [show (Arg.imm (BitVec.ofNat w u) : Arg Val (.bits w)).val = BitVec.ofNat w u from rfl]
+      let lim := bndA.val - BitVec.ofNat w u
+      have hLimNat : lim.toNat = bndA.val.toNat - u := by
+        have hle : BitVec.ofNat w u ≤ bndA.val := by
+          rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt huW]; exact huLeBnd
+        rw [show lim = bndA.val - BitVec.ofNat w u from rfl, BitVec.toNat_sub_of_le hle,
+          BitVec.toNat_ofNat, Nat.mod_eq_of_lt huW]
+      let vs4 : List ((t : Ty) × Val t) := ⟨.bits w, lim⟩ :: vs3
+      rw [pushTup_singleton (t := Ty.bits w)]
+      change wp Γ Q X (denote Val Cont _ (vs4 ++ vs) _) m
+      rw [denote_group_eq]
+      let wb : TFlat rs :=
+        .let_ (op2 (.cmp .ule (.bits w) .bool rfl) (.var 0) (.var 1))
+          (.jnz (.var 0)
+            (.let_ (op1 (.copy (.bits w)) (.var 1))
+              (shiftTFlat 1 6 (mkUnrollChain (stripJnzTrue body) (.bits w) u)))
+            (.jump (ts := [.bits w]) 1 (.var 1, ())))
+      have hEqGroup :
+          Expr.group (sig := [[.bits w]])
+            (fun Js => denoteB Val Cont (.cons (ts := [.bits w]) wb .nil) (vs4 ++ vs)
+              (pushTup Js (⟨[.bits w], JLoop⟩ :: ls)))
+            (fun Js => denote Val Cont (.jump (ts := [.bits w]) 0 (tArgShift 4 initArg, ()))
+              (vs4 ++ vs) (pushTup Js (⟨[.bits w], JLoop⟩ :: ls))) =
+          Expr.group (sig := [[.bits w]])
+            (fun Js : Tup Cont [[.bits w]] => Blocks.cons
+              (fun xs => denote Val Cont wb (pushTup xs (vs4 ++ vs))
+                (⟨[.bits w], Js.fst⟩ :: ⟨[.bits w], JLoop⟩ :: ls))
+              Blocks.nil)
+            (fun Js => denote Val Cont (.jump (ts := [.bits w]) 0 (tArgShift 4 initArg, ()))
+              (vs4 ++ vs) (⟨[.bits w], Js.fst⟩ :: ⟨[.bits w], JLoop⟩ :: ls)) := by
+        congr 1 <;> funext Js <;> rcases Js with ⟨jw, ⟨⟩⟩ <;>
+          · dsimp only [pushTup]; try rw [denoteB_cons_eq, denoteB_nil_eq]; rfl
+      dsimp only [wb, op2] at hEqGroup ⊢; rw [hEqGroup]
+      let Inv : Nat → Tup Val [.bits w] → Mem 64 → Prop := fun n xs m' =>
+        xs.fst.toNat ≤ bndA.val.toNat ∧ n = bndA.val.toNat - xs.fst.toNat ∧ JLoop xs m'
+      refine wp_loop
+        (fun JUnr xs => denote Val Cont wb (pushTup xs (vs4 ++ vs))
+          (⟨[.bits w], JUnr⟩ :: ⟨[.bits w], JLoop⟩ :: ls))
+        (fun JUnr => denote Val Cont (.jump (ts := [.bits w]) 0 (tArgShift 4 initArg, ()))
+          (vs4 ++ vs) (⟨[.bits w], JUnr⟩ :: ⟨[.bits w], JLoop⟩ :: ls))
+        Inv ?_ ?_
+      · intro JUnr n xs m' ih ⟨hLe, hn, hJL⟩
+        rcases xs with ⟨i', ⟨⟩⟩
+        dsimp only at hLe hn hJL; subst hn
+        dsimp only [wb, op2]
+        rw [denote_let_eq, denoteArgs_pair_eq, pushTup_singleton]
+        have hV1Lim : denoteArg (⟨.bits w, i'⟩ :: (vs4 ++ vs)) (.var 1 : Arg K (.bits w)) =
+            some (.var lim) := by
+          dsimp only [vs4, List.cons_append, denoteArg, lookupV, listGet?]
+          rw [PassFlatKit.castTy_self]
+        rw [denoteArg_var0, hV1Lim, wp_let]; dsimp only [Op.wp]
+        refine liftOp_cmp_args_wp hwEq (o := .ule) (a := (.var i' : Arg Val (.bits w)))
+          (b := (.var lim : Arg Val (.bits w))) ?_
+        rw [show (Arg.var i' : Arg Val (.bits w)).val = i' from rfl,
+          show (Arg.var lim : Arg Val (.bits w)).val = lim from rfl]
+        let cU := CmpOp.ule.evalBits i' lim
+        let vs6 : List ((t : Ty) × Val t) := ⟨Ty.bool, cU⟩ :: ⟨.bits w, i'⟩ :: vs4
+        rw [pushTup_singleton (t := Ty.bool), denote_jnz_eq]
+        have hVs6 : (⟨Ty.bool, cU⟩ :: ⟨.bits w, i'⟩ :: (vs4 ++ vs)) = vs6 ++ vs := rfl
+        rw [hVs6]; dsimp only [vs6, List.cons_append]; rw [denoteArg_var0]; dsimp only; rw [wp_jnz]
+        rw [show (Arg.var cU : Arg Val Ty.bool).val = cU from rfl]
+        have hV1I : denoteArg (vs6 ++ vs) (.var 1 : Arg K (.bits w)) = some (.var i') := by
+          dsimp only [vs6, vs4, vs3, List.cons_append, denoteArg, lookupV, listGet?]
+          rw [PassFlatKit.castTy_self]
+        constructor
+        · intro hcLim
+          have hiLeLim : i'.toNat ≤ lim.toNat := by
+            dsimp only [cU, CmpOp.evalBits] at hcLim
+            exact of_decide_eq_true (by unfold BitVec.ule at hcLim; exact hcLim)
+          dsimp only [op1]; rw [denote_let_eq, denoteArgs_singleton_eq]
+          dsimp only [vs6, List.cons_append] at hV1I
+          rw [hV1I, wp_let]; dsimp only [Op.wp]; rw [OpCode.wp_copy]
+          dsimp only [vals, Arg.val, pushTup]
+          have hSh := denote_shiftTFlat Val Cont (mkUnrollChain (stripJnzTrue body) (.bits w) u)
+            [⟨.bits w, i'⟩] vs6 vs (⟨[.bits w], JUnr⟩ :: ⟨[.bits w], JLoop⟩ :: ls)
+          rw [List.length_singleton] at hSh
+          have hLen6 : vs6.length = 6 := rfl
+          dsimp only [vs6, List.cons_append, List.nil_append] at hSh
+          rw [← hLen6, hSh]
+          exact hChainWp JUnr i' m' (by omega) hJL (fun iEnd mEnd hLt hEndLe hJEnd =>
+            ih (bndA.val.toNat - iEnd.toNat) (iEnd, ()) mEnd (by omega) ⟨hEndLe, rfl, hJEnd⟩)
+        · intro _
+          dsimp only [vs6, List.cons_append] at hV1I
+          rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_1, hV1I]
+          dsimp only; rw [wp_jump]; exact hJL
+      · intro JUnr hInv
+        have hInitSh4 : denoteArg (vs4 ++ vs) (tArgShift 4 initArg) = some initA := by
+          simpa [tArgShift, vs4, vs3] using (denoteArg_shiftArgAbove (vsPre := []) vs4 vs
+            initArg).trans hdInit
+        rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_0, hInitSh4]
+        dsimp only; rw [wp_jump]
+        exact hInv (bndA.val.toNat - initA.val.toNat) (initA.val, ()) m ⟨hLeInit, rfl, hJInit⟩
     · intro _
-      rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_1, hInitSh1]
+      change wp Γ Q X (denote Val Cont _ (vs3 ++ vs) _) m
+      rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_0, hInitSh3]
       dsimp only; rw [wp_jump]; exact hJInit
+  · intro _
+    rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_0, hInitSh1]
+    dsimp only; rw [wp_jump]; exact hJInit
 
 private theorem unrollCountedSingle_wp_case {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {GOuter : List Ty} {DOuter : List (List Ty)}
@@ -1341,7 +1383,7 @@ private theorem unrollCountedSingle_wp_case {Γ : Env} {rs : List Ty} {Q : Post 
     change wp Γ Q X ((denoteB Val Cont (.cons (ts := [.bits w]) body .nil) vs
       (pushTup (lfp Γ Q X bodies) ls)).get Member.here (i', ())) m' at hUnr
     rw [hPushJs, denoteB_cons_eq] at hUnr; exact hUnr
-  rw [hPushJs]; dsimp only [mkUnrollWrapper]; rw [denote_group_eq]
+  rw [hPushJs]
   refine unrollCountedSingle_wp_core hwEq hu2 hu4 hdInit hdBnd hJInit ?_
   intro JUnr i' m' hSum hJL hDone
   exact hChainWp hdBnd hStepLoop i' m' hSum hJL hDone
@@ -1462,7 +1504,7 @@ public theorem unrollCountedSingle_callsOk {allowed : List SigEntry} {exits : Li
     intro w isLt _ _ u; dsimp only [mkUnrollWrapper]
     simp only [PassFlatKit.callsOkTF_group, PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil,
       PassFlatKit.callsOkTF_let, PassFlatKit.callsOkTF_jnz, PassFlatKit.callsOkTF_jump, and_true]
-    exact callsOk_shiftTFlat 1 3 _ (callsOk_mkUnrollChain _ (.bits w) hStep u)
+    exact callsOk_shiftTFlat 1 6 _ (callsOk_mkUnrollChain _ (.bits w) hStep u)
   rcases hCase with ⟨initArg, bnd, isLt, rfl, rfl, _, rfl⟩ |
       ⟨initArg, bnd, isLt, rfl, rfl, _, rfl⟩ <;> simp [hb, hWrap]
 
