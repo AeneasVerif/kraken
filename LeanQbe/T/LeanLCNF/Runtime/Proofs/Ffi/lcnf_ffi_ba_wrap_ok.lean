@@ -10,6 +10,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_ba_of_bytes
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_mk_ok
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.FfiTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

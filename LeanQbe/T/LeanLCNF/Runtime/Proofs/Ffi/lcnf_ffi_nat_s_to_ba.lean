@@ -11,6 +11,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_nat_bytes_ptr
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_ba_wrap_ok
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.FfiTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr

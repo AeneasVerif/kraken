@@ -9,6 +9,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_nat_bytes_len
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_sentinel_byte_idx
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.FfiTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState

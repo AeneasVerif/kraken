@@ -15,7 +15,6 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbeTest.T.FrameCalc.Budget
 
 /-!

@@ -9,8 +9,8 @@ public import LeanQbe.T.Module
 # C0 proof-scaling rules: spec tables, `AgreesExcept`, memory lemmas, and `bv_c0`
 
 Pure definitions and theorems factored out of `LeanQbe.T.Logic.C0Step`
-(`0` `meta import`, `0` `Kraken.SeparationTactics`). Tactics live in
-`LeanQbe.T.Logic.C0StepTactics`.
+(`0` `meta import`, `0` `Kraken.SeparationTactics`). Kissat-local legacy tactics live in
+`LeanQbe.T.Examples.Kissat.PlainStepTactics`.
 -/
 
 set_option autoImplicit false

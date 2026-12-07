@@ -559,7 +559,7 @@ private theorem store_cec_u32 (i : Nat) (hi : i < 14) (off : BitVec 64)
 
 end CecCtxAccessors
 
-public scoped macro "cec_call" h:term : tactic =>
+macro "cec_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_) <;>
     try simp only [
       LeanQbe.T.op1_eq_mk, LeanQbe.T.op2_eq_mk, LeanQbe.T.op3_eq_mk,
