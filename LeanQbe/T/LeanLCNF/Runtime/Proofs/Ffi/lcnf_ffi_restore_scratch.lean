@@ -9,10 +9,8 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_restore_scratch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proof for `lcnf_ffi_restore_scratch` (`Runtime.Proofs.Ffi.lcnf_ffi_restore_scratch`)
@@ -24,12 +22,10 @@ set_option framecalc.check true
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 
 open LeanQbe.T
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.FcRec
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
-
-local macro "ffi_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_hsteps))
 
 /-- Canonical `Γ`-parametric WP soundness proof for `lcnf_ffi_restore_scratch`. -/
 public theorem lcnf_ffi_restore_scratch_wp (Γ : Env) :
@@ -41,16 +37,16 @@ public theorem lcnf_ffi_restore_scratch_wp (Γ : Env) :
   have hmerge := rtC0Inv_restore_top_merge (st := stMid) hMidEnd hadd1 hnat1 hnat2
   have hle : stMid.hdr.s_cur.toNat ≤ savedEnd.toNat := by
     have := stMid.curLeEnd; rw [hMidEnd] at this; omega
-  have hst := rtC0Inv_store_s_end savedEnd hle (R := _) (m := m) (by framecalc [-FC.region_open])
-  ffi_steps
-  refine ⟨hst.1, ?_⟩
-  have hm' := hst.2
-  ffi_steps
-  refine hk (stMid.withEnd savedEnd hle) _
-    (stMid.withEnd_preservesMetaExceptEnd savedEnd hle) rfl hmerge.2.1 ?_
-  unfold rtC0Inv largeFreeList
-  rw [← hmerge.1]
-  dsimp only [Arg.val, RtC0State.withEnd] at hm' ⊢
-  framecalc [-FC.region_open, -FC.region_len0]
+  change LeanQbe.T.wp _ _ _ _ _
+  sym =>
+    fsteps
+    ftactic =>
+      refine hk (stMid.withEnd savedEnd hle) _
+        (stMid.withEnd_preservesMetaExceptEnd savedEnd hle) rfl hmerge.2.1 ?_
+      unfold rtC0Inv
+      rw [← hmerge.1, LcnfC0Rt_At_eq_RtHdrRec_At]
+      dsimp only [RtC0State.withEnd]
+      simp only [toRtHdrRec_set_s_end, Std.ExtHashMap.sep_assoc] at *
+      assumption
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi

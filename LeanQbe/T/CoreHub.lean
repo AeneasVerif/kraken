@@ -201,6 +201,7 @@ public import LeanQbe.T.Logic.FrameCalc.WnfAttr
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+public import LeanQbe.T.Logic.FrameCalcExt.StateLens
 public import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.MemLemmas
@@ -363,6 +364,7 @@ public import LeanQbe.T.RegaLemmas3a
 public import LeanQbe.T.RegaLemmas3b
 public import LeanQbe.T.RegaLemmas3c
 public import LeanQbe.T.RegaLemmas3d
+public import LeanQbe.T.RegaLemmas3e
 public import LeanQbe.T.RegaLemmas4
 public import LeanQbe.T.RegaLemmas4Base
 public import LeanQbe.T.RegaLemmas4Ccmp
@@ -391,8 +393,25 @@ public import LeanQbe.T.SpillFast
 public import LeanQbe.T.SpillFlags
 public import LeanQbe.T.SpillRemat
 public import LeanQbe.T.SpillW62
+public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_alloc
+public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_free
+public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_free_range
+public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_push
+public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_unlink
+public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_heap_init
+public import LeanQbe.T.Std.Alloc.Proofs.BuddyCert
 public import LeanQbe.T.Std.Alloc.Proofs.Lib.Bitmap256
+public import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
+public import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
+public import LeanQbe.T.Std.Alloc.Spec.Base
+public import LeanQbe.T.Std.Alloc.Spec.Buddy
 public import LeanQbe.T.Std.Alloc.Spec.SizeClass
+public import LeanQbe.T.Std.Alloc.Src.Header
+public import LeanQbe.T.Std.Alloc.Src.HeaderElab
+public import LeanQbe.T.Std.Alloc.Src.PageBuddy
+public import LeanQbe.T.Std.Containers.GenContainers
+public import LeanQbe.T.Std.Containers.GenMap
+public import LeanQbe.T.Std.Containers.GenVec
 public import LeanQbe.T.StepSimp
 public import LeanQbe.T.TFlatShiftKit
 public import LeanQbe.T.TFlatShiftKitLemmas
@@ -432,6 +451,8 @@ public import LeanQbe.T.ZeroPeelLemmas1
 public import LeanQbe.T.ZeroPeelLemmas2
 public import LeanQbe.T.ZeroPeelLemmas3
 public import LeanQbe.T.ZeroPeelLemmas4
+public import LeanQbe.T.ZeroPeelLemmas4a
+public import LeanQbe.T.ZeroPeelLemmasBase
 public import LeanQbe.T.ZeroPeelPrefixLemmas
 
 set_option autoImplicit false

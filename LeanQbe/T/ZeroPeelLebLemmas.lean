@@ -28,73 +28,7 @@ open Std Std.ExtHashMap
 namespace ZeroPeel
 open PassFlatKit (pushTup_singleton callsOkTF callsOkBs)
 
-/-! ## Local Helpers -/
-
-private theorem CtxTypes_pushTup {α : Type} {f : α → Type} :
-    ∀ {ts : List α} (xs : Tup f ts) {G : List α} {vs : List ((a : α) × f a)},
-      CtxTypes G vs → CtxTypes (pushTypes ts G) (pushTup xs vs)
-  | [], _, _, _, h => h
-  | _ :: _, (_, xs), _, _, h => CtxTypes_pushTup xs (.cons h)
-
-private theorem lookupL_0 {L : List Ty → Type} {ts : List Ty} (l : L ts)
-    (ls : List ((ts' : List Ty) × L ts')) : lookupL (⟨ts, l⟩ :: ls) ts 0 = some l := by
-  dsimp only [lookupL]; rw [listGet?_cons_zero_eq]; dsimp only; exact castListTy_self ts l
-
-private theorem lookupL_1 {L : List Ty → Type} {ts ts0 : List Ty} (l0 : L ts0) (l : L ts)
-    (ls : List ((ts' : List Ty) × L ts')) :
-    lookupL (⟨ts0, l0⟩ :: ⟨ts, l⟩ :: ls) ts 1 = some l := by
-  dsimp only [lookupL, listGet?]; exact castListTy_self ts l
-
-private theorem letBindTup_callsOk {allowed : List SigEntry} {exits : List Sym}
-    {rs : List Ty} :
-    {ts : List Ty} → (args : Tup (Arg K) ts) → (d : Nat) → {body : TFlat rs} →
-    callsOkTF allowed exits body → callsOkTF allowed exits (letBindTup args d body)
-  | [], _, _, _, h => h
-  | _ :: _, (_, as), d, _, h => by
-    simp only [letBindTup, PassFlatKit.callsOkTF_let]
-    exact letBindTup_callsOk as (d + 1) h
-
-private theorem inlineJump0_callsOk {allowed : List SigEntry} {exits : List Sym}
-    {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) (hb : callsOkTF allowed exits body) :
-    ∀ (d : Nat) (k : TFlat rs),
-      callsOkTF allowed exits k → callsOkTF allowed exits (inlineJump0 body ts0 d k)
-  | _, .let_ _ k, hk | _, .load _ _ k, hk | _, .store _ _ k, hk => by
-    simp [inlineJump0] at hk ⊢
-    exact inlineJump0_callsOk body ts0 hb _ k hk
-  | _, .call _ _ _ k, hk => by
-    simp [inlineJump0] at hk ⊢
-    exact ⟨hk.1, inlineJump0_callsOk body ts0 hb _ k hk.2⟩
-  | d, .jnz _ t e, hk => by
-    simp [inlineJump0] at hk ⊢
-    exact ⟨inlineJump0_callsOk body ts0 hb d t hk.1, inlineJump0_callsOk body ts0 hb d e hk.2⟩
-  | d, .jump _ _, _ => by
-    dsimp only [inlineJump0]; split
-    · split; exact letBindTup_callsOk _ 0 (callsOk_shiftTFlat ts0.length d body hb)
-      simp
-    · simp
-  | _, .ret _, _ | _, .hlt, _ => by simp [inlineJump0]
-  | _, .exit _ _, hk | _, .group _ _, hk => hk
-
 /-! ## Section 1: WF Lemmas for `unrollBoundedStep` -/
-
-private theorem checkArg_listGet?_some {G : List Ty} {t : Ty} {i : Nat}
-    (h : checkArg G t (.var i) = true) : listGet? G i = some t := by
-  dsimp only [checkArg] at h
-  cases hg : listGet? G i with
-  | none => rw [hg] at h; cases h
-  | some u =>
-    rw [hg] at h; dsimp only at h
-    cases hdec : tyDecEq u t with
-    | isFalse _ => rw [hdec] at h; cases h
-    | isTrue heq => subst heq; rfl
-
-private theorem checkArg_append_left {G1 G2 : List Ty} {t : Ty} {i : Nat}
-    (h : checkArg G1 t (.var i) = true) : checkArg (G1 ++ G2) t (.var i) = true := by
-  have hget := checkArg_listGet?_some h
-  have hlt : i < G1.length := (List.getElem?_eq_some_iff.mp (listGet?_eq_getElem? G1 i ▸ hget)).1
-  dsimp only [checkArg]
-  rw [listGet?_eq_getElem?, List.getElem?_append_left hlt, ← listGet?_eq_getElem?, hget]
-  dsimp only; cases tyDecEq t t with | isTrue _ => rfl | isFalse hc => exact absurd rfl hc
 
 private theorem remapArg2_wf {GExtra GLoc GOuter : List Ty} {i0 i1 : Nat} {t : Ty}
     {a a' : Arg K t}
@@ -143,215 +77,70 @@ private theorem remapArg2_wf {GExtra GLoc GOuter : List Ty} {i0 i1 : Nat} {t : T
           (idx - (GExtra.length + GLoc.length)) + 2 by omega]
         rw [listGet?_cons_succ_eq, listGet?_cons_succ_eq]; exact ha
 
-private theorem remapTup2_wf {GExtra GLoc GOuter : List Ty} {i0 i1 : Nat} :
-    {ts : List Ty} → {args args' : Tup (Arg K) ts} →
-    remapTup2 GLoc.length i0 i1 GExtra.length args = some args' →
-    checkArgs (GExtra ++ GLoc ++ GOuter) args = true →
-    checkArgs (GExtra ++ i64 :: i64 :: GOuter) args' = true
-  | [], (), (), _, _ => rfl
-  | _ :: _, (a, rest), _, hr, ha => by
-    dsimp only [remapTup2] at hr
-    cases h1 : remapArg2 GLoc.length i0 i1 GExtra.length a with
-    | none => simp [h1] at hr
-    | some a' =>
-      cases h2 : remapTup2 GLoc.length i0 i1 GExtra.length rest with
-      | none => simp [h1, h2] at hr
-      | some rest' =>
-        simp only [h1, h2, Option.some.injEq] at hr; subst hr
-        dsimp only [checkArgs] at ha ⊢; rw [Bool.and_eq_true] at ha ⊢
-        exact ⟨remapArg2_wf h1 ha.1, remapTup2_wf h2 ha.2⟩
+private theorem remapTup2_eq_with (span i0 i1 extra : Nat) :
+    {ts : List Ty} → (args : Tup (Arg K) ts) →
+    remapTup2 span i0 i1 extra args = remapTupWith (remapArg2 span i0 i1) extra args
+  | [], () => rfl
+  | _ :: _, (_, rest) => by
+    dsimp only [remapTup2, remapTupWith]
+    rw [remapTup2_eq_with span i0 i1 extra rest]; rfl
 
 mutual
+private theorem remapTFlat2_eq_with (span i0 i1 : Nat) {rs : List Ty} :
+    ∀ (extra : Nat) (tf : TFlat rs),
+      remapTFlat2 span i0 i1 extra tf = remapTFlatWith (remapArg2 span i0 i1) extra tf
+  | extra, .let_ (ts := ts) op k => by
+    unfold remapTFlat2 remapTFlatWith
+    rw [remapTup2_eq_with, remapTFlat2_eq_with span i0 i1 (extra + ts.length) k]; rfl
+  | extra, .load _ _ k => by
+    unfold remapTFlat2 remapTFlatWith
+    rw [remapTFlat2_eq_with span i0 i1 (extra + 1) k]; rfl
+  | extra, .store _ _ k => by
+    unfold remapTFlat2 remapTFlatWith
+    rw [remapTFlat2_eq_with span i0 i1 extra k]; rfl
+  | extra, .call _ bs _ k => by
+    unfold remapTFlat2 remapTFlatWith
+    rw [remapTup2_eq_with, remapTFlat2_eq_with span i0 i1 (extra + bs.length) k]; rfl
+  | extra, .jnz _ t e => by
+    unfold remapTFlat2 remapTFlatWith
+    rw [remapTFlat2_eq_with span i0 i1 extra t, remapTFlat2_eq_with span i0 i1 extra e]; rfl
+  | extra, .jump _ _ => by unfold remapTFlat2 remapTFlatWith; rw [remapTup2_eq_with]
+  | extra, .ret _ => by unfold remapTFlat2 remapTFlatWith; rw [remapTup2_eq_with]
+  | extra, .exit _ _ => by unfold remapTFlat2 remapTFlatWith; rw [remapTup2_eq_with]
+  | _, .hlt => rfl
+  | extra, .group bs k => by
+    unfold remapTFlat2 remapTFlatWith
+    rw [remapTBlocks2_eq_with span i0 i1 extra bs, remapTFlat2_eq_with span i0 i1 extra k]; rfl
+
+private theorem remapTBlocks2_eq_with (span i0 i1 : Nat) {rs : List Ty} :
+    ∀ {sig : List (List Ty)} (extra : Nat) (bs : TBlocks rs sig),
+      remapTBlocks2 span i0 i1 extra bs = remapTBlocksWith (remapArg2 span i0 i1) extra bs
+  | _, _, .nil => rfl
+  | _, extra, .cons (ts := ts) b bs => by
+    unfold remapTBlocks2 remapTBlocksWith
+    rw [remapTFlat2_eq_with span i0 i1 (extra + ts.length) b,
+      remapTBlocks2_eq_with span i0 i1 extra bs]; rfl
+end
+
 private theorem remapTFlat2_wf {rs : List Ty} {GLoc GOuter : List Ty} {D : List (List Ty)}
-    {i0 i1 : Nat} :
-    (tf : TFlat rs) → (GExtra : List Ty) → {tf' : TFlat rs} →
+    {i0 i1 : Nat} : (tf : TFlat rs) → (GExtra : List Ty) → {tf' : TFlat rs} →
     remapTFlat2 GLoc.length i0 i1 GExtra.length tf = some tf' →
     tf.wfCheck (GExtra ++ GLoc ++ GOuter) D = true →
-    tf'.wfCheck (GExtra ++ i64 :: i64 :: GOuter) D = true
-  | .let_ (ts := ts) op k, GExtra, _, hr, hwf => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapTup2 GLoc.length i0 i1 GExtra.length op.args with
-    | none => simp [h1] at hr
-    | some args' =>
-      cases h2 : remapTFlat2 GLoc.length i0 i1 (GExtra.length + ts.length) k with
-      | none => simp [h1, h2] at hr
-      | some k' =>
-        simp only [h1, h2, Option.some.injEq] at hr; subst hr
-        rw [wfCheck_let_eq, Bool.and_eq_true] at hwf ⊢
-        have hk := remapTFlat2_wf (GLoc := GLoc) (GOuter := GOuter) k (pushTypes ts GExtra)
-          (by rw [pushTypes_length]; exact h2)
-          (by rw [← pushTypes_append, ← pushTypes_append]; exact hwf.2)
-        rw [← pushTypes_append] at hk
-        exact ⟨remapTup2_wf h1 hwf.1, hk⟩
-  | .load t a k, GExtra, _, hr, hwf => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapArg2 GLoc.length i0 i1 GExtra.length a with
-    | none => simp [h1] at hr
-    | some a' =>
-      cases h2 : remapTFlat2 GLoc.length i0 i1 (GExtra.length + 1) k with
-      | none => simp [h1, h2] at hr
-      | some k' =>
-        simp only [h1, h2, Option.some.injEq] at hr; subst hr
-        rw [wfCheck_load_eq, Bool.and_eq_true] at hwf ⊢
-        exact ⟨remapArg2_wf h1 hwf.1, remapTFlat2_wf k (t :: GExtra) h2 hwf.2⟩
-  | .store v a k, GExtra, _, hr, hwf => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapArg2 GLoc.length i0 i1 GExtra.length v with
-    | none => simp [h1] at hr
-    | some v' =>
-      cases h2 : remapArg2 GLoc.length i0 i1 GExtra.length a with
-      | none => simp [h1, h2] at hr
-      | some a' =>
-        cases h3 : remapTFlat2 GLoc.length i0 i1 GExtra.length k with
-        | none => simp [h1, h2, h3] at hr
-        | some k' =>
-          simp only [h1, h2, h3, Option.some.injEq] at hr; subst hr
-          rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf ⊢
-          exact ⟨⟨remapArg2_wf h1 hwf.1.1, remapArg2_wf h2 hwf.1.2⟩,
-            remapTFlat2_wf k GExtra h3 hwf.2⟩
-  | .call f bs args k, GExtra, _, hr, hwf => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapTup2 GLoc.length i0 i1 GExtra.length args with
-    | none => simp [h1] at hr
-    | some args' =>
-      cases h2 : remapTFlat2 GLoc.length i0 i1 (GExtra.length + bs.length) k with
-      | none => simp [h1, h2] at hr
-      | some k' =>
-        simp only [h1, h2, Option.some.injEq] at hr; subst hr
-        rw [wfCheck_call_eq, Bool.and_eq_true] at hwf ⊢
-        have hk := remapTFlat2_wf (GLoc := GLoc) (GOuter := GOuter) k (pushTypes bs GExtra)
-          (by rw [pushTypes_length]; exact h2)
-          (by rw [← pushTypes_append, ← pushTypes_append]; exact hwf.2)
-        rw [← pushTypes_append] at hk
-        exact ⟨remapTup2_wf h1 hwf.1, hk⟩
-  | .jnz c t e, GExtra, _, hr, hwf => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapArg2 GLoc.length i0 i1 GExtra.length c with
-    | none => simp [h1] at hr
-    | some c' =>
-      cases h2 : remapTFlat2 GLoc.length i0 i1 GExtra.length t with
-      | none => simp [h1, h2] at hr
-      | some t' =>
-        cases h3 : remapTFlat2 GLoc.length i0 i1 GExtra.length e with
-        | none => simp [h1, h2, h3] at hr
-        | some e' =>
-          simp only [h1, h2, h3, Option.some.injEq] at hr; subst hr
-          rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf ⊢
-          exact ⟨⟨remapArg2_wf h1 hwf.1.1, remapTFlat2_wf t GExtra h2 hwf.1.2⟩,
-            remapTFlat2_wf e GExtra h3 hwf.2⟩
-  | .jump j args, GExtra, _, hr, hwf => by
-    dsimp only [remapTFlat2] at hr
-    rcases Option.map_eq_some_iff.mp hr with ⟨args', h1, rfl⟩
-    rw [wfCheck_jump_eq, Bool.and_eq_true] at hwf ⊢
-    exact ⟨hwf.1, remapTup2_wf h1 hwf.2⟩
-  | .ret vs, GExtra, _, hr, hwf => by
-    dsimp only [remapTFlat2] at hr
-    rcases Option.map_eq_some_iff.mp hr with ⟨vs', h1, rfl⟩
-    rw [wfCheck_ret_eq] at hwf ⊢; exact remapTup2_wf h1 hwf
-  | .exit f args, GExtra, _, hr, hwf => by
-    dsimp only [remapTFlat2] at hr
-    rcases Option.map_eq_some_iff.mp hr with ⟨args', h1, rfl⟩
-    rw [wfCheck_exit_eq] at hwf ⊢; exact remapTup2_wf h1 hwf
-  | .hlt, _, _, hr, _ => by dsimp only [remapTFlat2] at hr; cases hr; rfl
-  | .group bs k, GExtra, _, hr, hwf => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapTBlocks2 GLoc.length i0 i1 GExtra.length bs with
-    | none => simp [h1] at hr
-    | some bs' =>
-      cases h2 : remapTFlat2 GLoc.length i0 i1 GExtra.length k with
-      | none => simp [h1, h2] at hr
-      | some k' =>
-        simp only [h1, h2, Option.some.injEq] at hr; subst hr
-        rw [wfCheck_group_eq, Bool.and_eq_true] at hwf ⊢
-        exact ⟨remapTBlocks2_wf bs GExtra h1 hwf.1, remapTFlat2_wf k GExtra h2 hwf.2⟩
+    tf'.wfCheck (GExtra ++ i64 :: i64 :: GOuter) D = true := by
+  intro tf GExtra tf' hr hwf
+  rw [remapTFlat2_eq_with] at hr
+  have hwf' : tf.wfCheck (GExtra ++ (GLoc ++ GOuter)) D = true := by
+    simpa only [List.append_assoc] using hwf
+  exact remapTFlatWith_wf (G1 := GLoc ++ GOuter) (G2 := i64 :: i64 :: GOuter)
+    (fun _ {_ _ _} h ha =>
+      remapArg2_wf h (by simpa only [List.append_assoc] using ha)) tf GExtra hr hwf'
 
-private theorem remapTBlocks2_wf {rs : List Ty} {GLoc GOuter : List Ty} {D : List (List Ty)}
-    {i0 i1 : Nat} :
-    {sig : List (List Ty)} → (bs : TBlocks rs sig) → (GExtra : List Ty) →
-    {bs' : TBlocks rs sig} →
-    remapTBlocks2 GLoc.length i0 i1 GExtra.length bs = some bs' →
-    bs.wfCheck (GExtra ++ GLoc ++ GOuter) D = true →
-    bs'.wfCheck (GExtra ++ i64 :: i64 :: GOuter) D = true
-  | _, .nil, _, _, hr, _ => by dsimp only [remapTBlocks2] at hr; cases hr; rfl
-  | _, .cons (ts := ts) b bs, GExtra, _, hr, hwf => by
-    dsimp only [remapTBlocks2] at hr
-    cases h1 : remapTFlat2 GLoc.length i0 i1 (GExtra.length + ts.length) b with
-    | none => simp [h1] at hr
-    | some b' =>
-      cases h2 : remapTBlocks2 GLoc.length i0 i1 GExtra.length bs with
-      | none => simp [h1, h2] at hr
-      | some bs' =>
-        simp only [h1, h2, Option.some.injEq] at hr; subst hr
-        rw [wfCheckB_cons_eq, Bool.and_eq_true] at hwf ⊢
-        have hb := remapTFlat2_wf (GLoc := GLoc) (GOuter := GOuter) b (pushTypes ts GExtra)
-          (by rw [pushTypes_length]; exact h1)
-          (by rw [← pushTypes_append, ← pushTypes_append]; exact hwf.1)
-        rw [← pushTypes_append] at hb
-        exact ⟨hb, remapTBlocks2_wf bs GExtra h2 hwf.2⟩
-end
-
-mutual
 private theorem zpJumps_remapTFlat2 {rs : List Ty} {span i0 i1 : Nat} :
     (tf : TFlat rs) → (extra l : Nat) → {tf' : TFlat rs} →
-    remapTFlat2 span i0 i1 extra tf = some tf' → zpJumps l tf' = zpJumps l tf
-  | .let_ (ts := ts) op k, extra, l, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapTup2 span i0 i1 extra op.args <;> simp [h1] at hr
-    cases h2 : remapTFlat2 span i0 i1 (extra + ts.length) k <;> simp [h2] at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlat2 k (extra + ts.length) l h2
-  | .load _ a k, extra, l, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapArg2 span i0 i1 extra a <;> simp [h1] at hr
-    cases h2 : remapTFlat2 span i0 i1 (extra + 1) k <;> simp [h2] at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlat2 k (extra + 1) l h2
-  | .store v a k, extra, l, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapArg2 span i0 i1 extra v <;> simp [h1] at hr
-    cases h2 : remapArg2 span i0 i1 extra a <;> simp [h2] at hr
-    cases h3 : remapTFlat2 span i0 i1 extra k <;> simp [h3] at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlat2 k extra l h3
-  | .call _ bs args k, extra, l, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapTup2 span i0 i1 extra args <;> simp [h1] at hr
-    cases h2 : remapTFlat2 span i0 i1 (extra + bs.length) k <;> simp [h2] at hr
-    subst hr; dsimp only [zpJumps]; exact zpJumps_remapTFlat2 k (extra + bs.length) l h2
-  | .jnz c t e, extra, l, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapArg2 span i0 i1 extra c <;> simp [h1] at hr
-    cases h2 : remapTFlat2 span i0 i1 extra t <;> simp [h2] at hr
-    cases h3 : remapTFlat2 span i0 i1 extra e <;> simp [h3] at hr
-    subst hr; dsimp only [zpJumps]
-    rw [zpJumps_remapTFlat2 t extra l h2, zpJumps_remapTFlat2 e extra l h3]
-  | .jump j args, extra, l, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    rcases Option.map_eq_some_iff.mp hr with ⟨_, _, rfl⟩; rfl
-  | .ret vs, extra, _, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    rcases Option.map_eq_some_iff.mp hr with ⟨_, _, rfl⟩; rfl
-  | .exit _ args, extra, _, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    rcases Option.map_eq_some_iff.mp hr with ⟨_, _, rfl⟩; rfl
-  | .hlt, _, _, _, hr => by dsimp only [remapTFlat2] at hr; cases hr; rfl
-  | .group (sig := sig) bs k, extra, l, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapTBlocks2 span i0 i1 extra bs <;> simp [h1] at hr
-    cases h2 : remapTFlat2 span i0 i1 extra k <;> simp [h2] at hr
-    subst hr; dsimp only [zpJumps]
-    rw [zpJumpsB_remapTBlocks2 bs extra (l + sig.length) h1,
-      zpJumps_remapTFlat2 k extra (l + sig.length) h2]
-
-private theorem zpJumpsB_remapTBlocks2 {rs : List Ty} {span i0 i1 : Nat} :
-    {sig : List (List Ty)} → (bs : TBlocks rs sig) → (extra l : Nat) → {bs' : TBlocks rs sig} →
-    remapTBlocks2 span i0 i1 extra bs = some bs' → zpJumpsB l bs' = zpJumpsB l bs
-  | _, .nil, _, _, _, hr => by dsimp only [remapTBlocks2] at hr; cases hr; rfl
-  | _, .cons (ts := ts) b bs, extra, l, _, hr => by
-    dsimp only [remapTBlocks2] at hr
-    cases h1 : remapTFlat2 span i0 i1 (extra + ts.length) b <;> simp [h1] at hr
-    cases h2 : remapTBlocks2 span i0 i1 extra bs <;> simp [h2] at hr
-    subst hr; dsimp only [zpJumpsB]
-    rw [zpJumps_remapTFlat2 b (extra + ts.length) l h1, zpJumpsB_remapTBlocks2 bs extra l h2]
-end
-
+    remapTFlat2 span i0 i1 extra tf = some tf' → zpJumps l tf' = zpJumps l tf := by
+  intro tf extra l tf' hr
+  rw [remapTFlat2_eq_with] at hr
+  exact zpJumps_remapTFlatWith (remapArg2 span i0 i1) tf extra l hr
 private theorem wfCheck_outlineSpine {rs : List Ty} {ts0 : List Ty} {GOuter : List Ty}
     {DOuter : List (List Ty)} :
     (tf : TFlat rs) → (localTys : List Ty) → {doneBlk skel : TFlat rs} →
@@ -643,120 +432,22 @@ private theorem denoteArg_remapArg2 (V : Ty → Type) {vsExtra vsLoc vsOuter : L
           (idx - (vsExtra.length + vsLoc.length)) + 2 by omega]
         rw [listGet?_cons_succ_eq, listGet?_cons_succ_eq]
 
-private theorem denoteArgs_remapTup2 (V : Ty → Type) {vsExtra vsLoc vsOuter : List ((t : Ty) × V t)}
-    {i0 i1 : Nat} {v0 v1 : V i64}
-    (h0 : listGet? vsLoc i0 = some ⟨i64, v0⟩) (h1 : listGet? vsLoc i1 = some ⟨i64, v1⟩) :
-    {ts : List Ty} → {args args' : Tup (Arg K) ts} →
-    remapTup2 vsLoc.length i0 i1 vsExtra.length args = some args' →
-    denoteArgs (vsExtra ++ ⟨i64, v1⟩ :: ⟨i64, v0⟩ :: vsOuter) args' =
-      denoteArgs (vsExtra ++ vsLoc ++ vsOuter) args
-  | [], (), (), _ => rfl
-  | _ :: _, (a, rest), _, hr => by
-    dsimp only [remapTup2] at hr
-    cases h1' : remapArg2 vsLoc.length i0 i1 vsExtra.length a <;> simp [h1'] at hr
-    cases h2' : remapTup2 vsLoc.length i0 i1 vsExtra.length rest <;> simp [h2'] at hr
-    subst hr; rw [denoteArgs_cons_eq, denoteArgs_cons_eq,
-      denoteArg_remapArg2 V h0 h1 h1', denoteArgs_remapTup2 V h0 h1 h2']
-
-mutual
 private theorem denote_remapTFlat2 (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     {vsLoc vsOuter : List ((t : Ty) × V t)} {i0 i1 : Nat} {v0 v1 : V i64}
     (h0 : listGet? vsLoc i0 = some ⟨i64, v0⟩) (h1 : listGet? vsLoc i1 = some ⟨i64, v1⟩) :
-    (tf : TFlat rs) → (vsExtra : List ((t : Ty) × V t)) →
-    (ls : List ((ts : List Ty) × L ts)) → {tf' : TFlat rs} →
-    remapTFlat2 vsLoc.length i0 i1 vsExtra.length tf = some tf' →
+    (tf : TFlat rs) → (vsExtra : List ((t : Ty) × V t)) → (ls : List ((ts : List Ty) × L ts)) →
+    {tf' : TFlat rs} → remapTFlat2 vsLoc.length i0 i1 vsExtra.length tf = some tf' →
     denote V L tf' (vsExtra ++ ⟨i64, v1⟩ :: ⟨i64, v0⟩ :: vsOuter) ls =
-      denote V L tf (vsExtra ++ vsLoc ++ vsOuter) ls
-  | .let_ (ts := ts) op k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    cases ha : remapTup2 vsLoc.length i0 i1 vsExtra.length op.args <;> simp [ha] at hr
-    cases hk : remapTFlat2 vsLoc.length i0 i1 (vsExtra.length + ts.length) k <;> simp [hk] at hr
-    subst hr; rw [denote_let_eq, denote_let_eq, denoteArgs_remapTup2 V h0 h1 ha]
-    cases denoteArgs (vsExtra ++ vsLoc ++ vsOuter) op.args with
-    | none => rfl
-    | some _ =>
-      dsimp only; congr 1; funext res
-      have hRec := denote_remapTFlat2 V L (vsOuter := vsOuter) h0 h1 k (pushTup res vsExtra) ls
-        (by rw [pushTup_length]; exact hk)
-      simpa [pushTup_append_assoc] using hRec
-  | .load t a k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    cases ha : remapArg2 vsLoc.length i0 i1 vsExtra.length a <;> simp [ha] at hr
-    cases hk : remapTFlat2 vsLoc.length i0 i1 (vsExtra.length + 1) k <;> simp [hk] at hr
-    subst hr; rw [denote_load_eq, denote_load_eq, denoteArg_remapArg2 V h0 h1 ha]
-    cases denoteArg (vsExtra ++ vsLoc ++ vsOuter) a with
-    | none => rfl
-    | some _ =>
-      dsimp only; congr 1; funext v
-      exact denote_remapTFlat2 V L h0 h1 k (⟨t, v⟩ :: vsExtra) ls hk
-  | .store v a k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    cases hv : remapArg2 vsLoc.length i0 i1 vsExtra.length v <;> simp [hv] at hr
-    cases ha : remapArg2 vsLoc.length i0 i1 vsExtra.length a <;> simp [ha] at hr
-    cases hk : remapTFlat2 vsLoc.length i0 i1 vsExtra.length k <;> simp [hk] at hr
-    subst hr; rw [denote_store_eq, denote_store_eq, denoteArg_remapArg2 V h0 h1 hv,
-      denoteArg_remapArg2 V h0 h1 ha, denote_remapTFlat2 V L h0 h1 k vsExtra ls hk]
-  | .call f bs args k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    cases ha : remapTup2 vsLoc.length i0 i1 vsExtra.length args <;> simp [ha] at hr
-    cases hk : remapTFlat2 vsLoc.length i0 i1 (vsExtra.length + bs.length) k <;> simp [hk] at hr
-    subst hr; rw [denote_call_eq, denote_call_eq, denoteArgs_remapTup2 V h0 h1 ha]
-    cases denoteArgs (vsExtra ++ vsLoc ++ vsOuter) args with
-    | none => rfl
-    | some _ =>
-      dsimp only; congr 1; funext res
-      have hRec := denote_remapTFlat2 V L (vsOuter := vsOuter) h0 h1 k (pushTup res vsExtra) ls
-        (by rw [pushTup_length]; exact hk)
-      simpa [pushTup_append_assoc] using hRec
-  | .jnz c t e, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    cases hc : remapArg2 vsLoc.length i0 i1 vsExtra.length c <;> simp [hc] at hr
-    cases ht : remapTFlat2 vsLoc.length i0 i1 vsExtra.length t <;> simp [ht] at hr
-    cases he : remapTFlat2 vsLoc.length i0 i1 vsExtra.length e <;> simp [he] at hr
-    subst hr; rw [denote_jnz_eq, denote_jnz_eq, denoteArg_remapArg2 V h0 h1 hc,
-      denote_remapTFlat2 V L h0 h1 t vsExtra ls ht, denote_remapTFlat2 V L h0 h1 e vsExtra ls he]
-  | .jump j args, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    rcases Option.map_eq_some_iff.mp hr with ⟨args', ha, rfl⟩
-    rw [denote_jump_eq, denote_jump_eq, denoteArgs_remapTup2 V h0 h1 ha]
-  | .ret vs', vsExtra, ls, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    rcases Option.map_eq_some_iff.mp hr with ⟨vs'', ha, rfl⟩
-    rw [denote_ret_eq, denote_ret_eq, denoteArgs_remapTup2 V h0 h1 ha]
-  | .exit f args, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    rcases Option.map_eq_some_iff.mp hr with ⟨args', ha, rfl⟩
-    rw [denote_exit_eq, denote_exit_eq, denoteArgs_remapTup2 V h0 h1 ha]
-  | .hlt, _, _, _, hr => by dsimp only [remapTFlat2] at hr; cases hr; rfl
-  | .group bs k, vsExtra, ls, _, hr => by
-    dsimp only [remapTFlat2] at hr
-    cases hb : remapTBlocks2 vsLoc.length i0 i1 vsExtra.length bs <;> simp [hb] at hr
-    cases hk : remapTFlat2 vsLoc.length i0 i1 vsExtra.length k <;> simp [hk] at hr
-    subst hr; rw [denote_group_eq, denote_group_eq]; congr 1
-    · funext Js; exact denoteB_remapTBlocks2 V L h0 h1 bs vsExtra (pushTup Js ls) hb
-    · funext Js; exact denote_remapTFlat2 V L h0 h1 k vsExtra (pushTup Js ls) hk
-
-private theorem denoteB_remapTBlocks2 (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
-    {vsLoc vsOuter : List ((t : Ty) × V t)} {i0 i1 : Nat} {v0 v1 : V i64}
-    (h0 : listGet? vsLoc i0 = some ⟨i64, v0⟩) (h1 : listGet? vsLoc i1 = some ⟨i64, v1⟩) :
-    {sig : List (List Ty)} → (bs : TBlocks rs sig) → (vsExtra : List ((t : Ty) × V t)) →
-    (ls : List ((ts : List Ty) × L ts)) → {bs' : TBlocks rs sig} →
-    remapTBlocks2 vsLoc.length i0 i1 vsExtra.length bs = some bs' →
-    denoteB V L bs' (vsExtra ++ ⟨i64, v1⟩ :: ⟨i64, v0⟩ :: vsOuter) ls =
-      denoteB V L bs (vsExtra ++ vsLoc ++ vsOuter) ls
-  | _, .nil, _, _, _, hr => by dsimp only [remapTBlocks2] at hr; cases hr; rfl
-  | _, .cons (ts := ts) b bs, vsExtra, ls, _, hr => by
-    dsimp only [remapTBlocks2] at hr
-    cases hb : remapTFlat2 vsLoc.length i0 i1 (vsExtra.length + ts.length) b <;> simp [hb] at hr
-    cases hbs : remapTBlocks2 vsLoc.length i0 i1 vsExtra.length bs <;> simp [hbs] at hr
-    subst hr; rw [denoteB_cons_eq, denoteB_cons_eq]; congr 1
-    · funext xs
-      have hRec := denote_remapTFlat2 V L (vsOuter := vsOuter) h0 h1 b (pushTup xs vsExtra) ls
-        (by rw [pushTup_length]; exact hb)
-      simpa [pushTup_append_assoc] using hRec
-    · exact denoteB_remapTBlocks2 V L h0 h1 bs vsExtra ls hbs
-end
-
+      denote V L tf (vsExtra ++ vsLoc ++ vsOuter) ls := by
+  intro tf vsExtra ls tf' hr
+  rw [remapTFlat2_eq_with] at hr
+  have hR := denote_remapTFlatWith V L
+    (vs1 := vsLoc ++ vsOuter) (vs2 := ⟨i64, v1⟩ :: ⟨i64, v0⟩ :: vsOuter)
+    (fun _ {_ _ _} h => by
+      have hD := denoteArg_remapArg2 V (vsOuter := vsOuter) h0 h1 h
+      simpa only [List.append_assoc] using hD.symm)
+    tf vsExtra ls hr
+  simpa only [List.append_assoc] using hR.symm
 private theorem ctxTypes_get?_i64 {G : List Ty} {vs : List ((t : Ty) × Val t)}
     (hCtx : CtxTypes G vs) {i : Nat} (hChk : checkArg G i64 (.var i) = true) :
     ∃ v : Val i64, listGet? vs i = some ⟨i64, v⟩ := by
@@ -1060,73 +751,13 @@ public theorem unrollBoundedStep_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} 
 
 /-! ## Section 3: Call-Closure for `unrollBoundedStep` -/
 
-mutual
 private theorem remapTFlat2_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} {span i0 i1 : Nat} : (tf : TFlat rs) → (extra : Nat) → {tf' : TFlat rs} →
     remapTFlat2 span i0 i1 extra tf = some tf' →
-    callsOkTF allowed exits tf → callsOkTF allowed exits tf'
-  | .let_ (ts := ts) op k, extra, _, hr, h => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapTup2 span i0 i1 extra op.args <;> simp [h1] at hr
-    cases h2 : remapTFlat2 span i0 i1 (extra + ts.length) k <;> simp [h2] at hr
-    subst hr; simp only [PassFlatKit.callsOkTF_let] at h ⊢
-    exact remapTFlat2_callsOk k (extra + ts.length) h2 h
-  | .load _ a k, extra, _, hr, h => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapArg2 span i0 i1 extra a <;> simp [h1] at hr
-    cases h2 : remapTFlat2 span i0 i1 (extra + 1) k <;> simp [h2] at hr
-    subst hr; simp only [PassFlatKit.callsOkTF_load] at h ⊢
-    exact remapTFlat2_callsOk k (extra + 1) h2 h
-  | .store v a k, extra, _, hr, h => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapArg2 span i0 i1 extra v <;> simp [h1] at hr
-    cases h2 : remapArg2 span i0 i1 extra a <;> simp [h2] at hr
-    cases h3 : remapTFlat2 span i0 i1 extra k <;> simp [h3] at hr
-    subst hr; simp only [PassFlatKit.callsOkTF_store] at h ⊢
-    exact remapTFlat2_callsOk k extra h3 h
-  | .call _ bs args k, extra, _, hr, h => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapTup2 span i0 i1 extra args <;> simp [h1] at hr
-    cases h2 : remapTFlat2 span i0 i1 (extra + bs.length) k <;> simp [h2] at hr
-    subst hr; simp only [PassFlatKit.callsOkTF_call] at h ⊢
-    exact ⟨h.1, remapTFlat2_callsOk k (extra + bs.length) h2 h.2⟩
-  | .jnz c t e, extra, _, hr, h => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapArg2 span i0 i1 extra c <;> simp [h1] at hr
-    cases h2 : remapTFlat2 span i0 i1 extra t <;> simp [h2] at hr
-    cases h3 : remapTFlat2 span i0 i1 extra e <;> simp [h3] at hr
-    subst hr; simp only [PassFlatKit.callsOkTF_jnz] at h ⊢
-    exact ⟨remapTFlat2_callsOk t extra h2 h.1, remapTFlat2_callsOk e extra h3 h.2⟩
-  | .jump _ _, _, _, hr, _ => by
-    dsimp only [remapTFlat2] at hr
-    rcases Option.map_eq_some_iff.mp hr with ⟨_, _, rfl⟩; simp
-  | .ret _, _, _, hr, _ => by
-    dsimp only [remapTFlat2] at hr
-    rcases Option.map_eq_some_iff.mp hr with ⟨_, _, rfl⟩; simp
-  | .exit _ _, _, _, hr, h => by
-    dsimp only [remapTFlat2] at hr
-    rcases Option.map_eq_some_iff.mp hr with ⟨_, _, rfl⟩; exact h
-  | .hlt, _, _, hr, _ => by dsimp only [remapTFlat2] at hr; cases hr; simp
-  | .group bs k, extra, _, hr, h => by
-    dsimp only [remapTFlat2] at hr
-    cases h1 : remapTBlocks2 span i0 i1 extra bs <;> simp [h1] at hr
-    cases h2 : remapTFlat2 span i0 i1 extra k <;> simp [h2] at hr
-    subst hr; simp only [PassFlatKit.callsOkTF_group] at h ⊢
-    exact ⟨remapTBlocks2_callsOk bs extra h1 h.1, remapTFlat2_callsOk k extra h2 h.2⟩
-
-private theorem remapTBlocks2_callsOk {allowed : List SigEntry} {exits : List Sym}
-    {rs : List Ty} {span i0 i1 : Nat} : {sig : List (List Ty)} → (bs : TBlocks rs sig) →
-    (extra : Nat) → {bs' : TBlocks rs sig} → remapTBlocks2 span i0 i1 extra bs = some bs' →
-    callsOkBs allowed exits bs → callsOkBs allowed exits bs'
-  | _, .nil, _, _, hr, _ => by dsimp only [remapTBlocks2] at hr; cases hr; trivial
-  | _, .cons (ts := ts) b bs, extra, _, hr, h => by
-    dsimp only [remapTBlocks2] at hr
-    cases h1 : remapTFlat2 span i0 i1 (extra + ts.length) b <;> simp [h1] at hr
-    cases h2 : remapTBlocks2 span i0 i1 extra bs <;> simp [h2] at hr
-    subst hr; simp only [PassFlatKit.callsOkBs_cons] at h ⊢
-    exact ⟨remapTFlat2_callsOk b (extra + ts.length) h1 h.1, remapTBlocks2_callsOk bs extra h2 h.2⟩
-end
-
+    callsOkTF allowed exits tf → callsOkTF allowed exits tf' := by
+  intro tf extra tf' hr h
+  rw [remapTFlat2_eq_with] at hr
+  exact remapTFlatWith_callsOk tf extra hr h
 private theorem outlineSpine_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} : (tf : TFlat rs) → (localTys : List Ty) → {doneBlk skel : TFlat rs} →
     outlineSpine localTys tf = some (doneBlk, skel) →

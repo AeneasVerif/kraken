@@ -25,7 +25,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_nat_of_bytes
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_nat_wrap_ok
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_ba_to_nat_s
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_nat_s_to_ba
-import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.Rules
 
 /-!

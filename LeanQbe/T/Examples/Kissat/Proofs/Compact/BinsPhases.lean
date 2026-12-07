@@ -9,10 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Compact
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsInv
-public import LeanQbe.T.Logic.FrameCalc
-public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
@@ -178,20 +175,6 @@ public theorem bv64_shl2_add_nat {x : BitVec 64} {d : Nat} (hd : d < 4)
   fun Js => Expr.jump Js.fst (Arg.var kept, Arg.var off64, Arg.var off64, ())
 
 
-private structure BPKSt (q0 end0 : Nat) where
-  k : BitVec 64
-  hk_ge : q0 ≤ k.toNat
-  hk_le : k.toNat ≤ end0
-
-private structure BPInSt (off0 end0 : Nat) where
-  kept : BitVec 64
-  p : BitVec 64
-  q : BitVec 64
-  hq_ge : off0 ≤ q.toNat
-  hqp : q.toNat ≤ p.toNat
-  hp_le : p.toNat ≤ end0
-
-
 private theorem kissat_compact_binaries_post_p {Γ : Env} {Q : Post []} {X : XPost}
     {J1 : Cont [i64, i64]} {h : FullHdr} {F_cur : List (List Nat)} {alen : Nat}
     {inv ar : List (BitVec 32)} {vals : List (BitVec 8)} {lvl ws1 : List (BitVec 32)}
@@ -246,48 +229,46 @@ private theorem kissat_compact_binaries_post_p {Γ : Env} {Q : Post []} {X : XPo
   have hend_bv : end64 = BitVec.ofNat 64 (off0 + sz0) :=
     BitVec.eq_of_toNat_eq (by rw [hend64, bv64_ofNat_toNat (by omega)])
   unfold binsPostPExpr
-  refine wp_while_state (fun stk : BPKSt q.toNat (off0 + sz0) => (stk.k, ()))
-    (fun stk => off0 + sz0 - stk.k.toNat)
-    (fun stk mK =>
-      ∃ wstkK : List (BitVec 32), wstkK.length = h.wcap.toNat ∧
-        (∀ i, i < off0 ∨ off0 + sz0 ≤ i → wstkK[i]? = wstkL[i]?) ∧
-        (∀ i, off0 ≤ i → i < q.toNat → wstkK[i]? = wstkP[i]?) ∧
-        (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-          array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-          array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkK ⋆ R) mK)
-    ?_ ?_
-  · intro Jk hJk
-    sym => fstep; ftactic => refine hJk ⟨q, Nat.le_refl _, hq_le⟩ mP ⟨wstkP, hwsP, houtP,
-      fun _ _ _ => rfl, hmP⟩
-  · rintro Jk stk mK ⟨wstkK, hwsK, houtK, hpreK, hmK⟩ hstepk
-    rw [Blocks.get_here]; dsimp only
-    sym =>
+  sym =>
+    floop_inv
+      (inv := fun (k, ()) mK =>
+        q.toNat ≤ k.toNat ∧ k.toNat ≤ off0 + sz0 ∧
+        ∃ wstkK : List (BitVec 32), wstkK.length = h.wcap.toNat ∧
+          (∀ i, i < off0 ∨ off0 + sz0 ≤ i → wstkK[i]? = wstkL[i]?) ∧
+          (∀ i, off0 ≤ i → i < q.toNat → wstkK[i]? = wstkP[i]?) ∧
+          (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
+            array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+            array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkK ⋆ R) mK)
+      (μ := fun (k, ()) => off0 + sz0 - k.toNat)
+    · fsteps_nogrp
+      ftactic =>
+        exact ⟨Nat.le_refl _, hq_le, wstkP, hwsP, houtP, fun _ _ _ => rfl, hmP⟩
+    · ftactic => rename_i _Jk _mK _hstepk _hk_ge _hk_le wstkK hwsK houtK hpreK _hmK
       fstep; fstep
       · ftactic =>
-          have h1 : stk.k.toNat < end64.toNat := hc
-          have hk_lt : stk.k.toNat < off0 + sz0 := by omega
+          have _h1 : k.toNat < end64.toNat := hc
+          have hk_lt : k.toNat < off0 + sz0 := by omega
           clear hc
-          have hk_ws : stk.k.toNat < wstkK.length := by omega
-          have hge := stk.hk_ge
-          have hk1_eq : (stk.k + 1#64).toNat = stk.k.toNat + 1 := bv64_add1_toNat (by omega)
-          sym =>
-            fsteps <;> ftactic =>
-              (rename_i mK' wstkK' heqK' hlenK' hmK'
-               refine hstepk ⟨stk.k + 1#64, by rw [hk1_eq]; have := stk.hk_ge; omega,
-                 by rw [hk1_eq]; omega⟩ mK' (by rw [hk1_eq]; omega)
-                 ⟨wstkK', hlenK'.trans hwsK, fun i hi => ?_, fun i h1 h2 => ?_, ?_⟩
-               · rw [heqK', bv64_mul4_eq (by omega), List.getElem?_set_ne (by omega)]
-                 exact houtK i hi
-               · rw [heqK', bv64_mul4_eq (by omega), List.getElem?_set_ne (by omega)]
-                 exact hpreK i h1 h2
-               · simpa only [Std.ExtHashMap.sep_assoc] using hmK')
+          have _hk_ws : k.toNat < wstkK.length := by omega
+          have hk1_eq : (k + 1#64).toNat = k.toNat + 1 := bv64_add1_toNat (by omega)
+        fsteps_nogrp
+        · ftactic => erw [hk1_eq]; omega
+        · ftactic =>
+            rename_i _mK' wstkK' heqK' hlenK' hmK'
+            refine ⟨by erw [hk1_eq]; omega, by erw [hk1_eq]; omega,
+              wstkK', hlenK'.trans hwsK, fun i hi => ?_, fun i h1 h2 => ?_, ?_⟩
+            · rw [heqK', bv64_mul4_eq (by omega), List.getElem?_set_ne (by omega)]
+              exact houtK i hi
+            · rw [heqK', bv64_mul4_eq (by omega), List.getElem?_set_ne (by omega)]
+              exact hpreK i h1 h2
+            · simpa only [Std.ExtHashMap.sep_assoc] using hmK'
       · ftactic =>
           clear hc
           have hpreK_ok : CompactPreBinSliceOk ncv.toNat inv F_cur wstkK
               l.toNat (watchOff wvecL l.toNat) (q.toNat - watchOff wvecL l.toNat) :=
             compactPreBinSliceOk_relocate
               (fun idx hi => hpreK (watchOff wvecL l.toNat + idx) (by omega) (by omega)) hpreP
-          have hfin := compactBins_finish_lit (cmax := h.max_vars.toNat)
+          obtain ⟨hfin1, hfin2, hfin3, hfin4⟩ := compactBins_finish_lit (cmax := h.max_vars.toNat)
             (wcap := h.wcap.toNat) (cv := old_cv.toNat) (wlen := h.wlen.toNat)
             (ncv := ncv.toNat) (inv := inv) (F_cur := F_cur)
             (by unfold dimacsBound; exact hwc) (hcv_eq ▸ hcv_le) hwvL hwl_le
@@ -296,80 +277,66 @@ private theorem kissat_compact_binaries_post_p {Γ : Env} {Q : Post []} {X : XPo
             if q.toNat = off0 then (wvecL.set (2 * l.toNat) 0#32).set (2 * l.toNat + 1) 0#32
             else wvecL.set (2 * l.toNat + 1) (BitVec.ofNat 32 (q.toNat - off0))
           let wuG : BitVec 64 := wuL + (end64 - q)
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine wp_join_group (ts := [])
-                (fun _ mG =>
-                  (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-                    array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-                    array (t := i32) h.watch_vec wvecG ⋆ array (t := i32) h.watch_stk wstkK ⋆ R) mG)
-                ?_ ?_
-              · rintro _ ⟨⟩ mG hmG
-                sym =>
-                  fsteps
-                  · ftactic => erw [hl1_eq]; omega
-                  · ftactic =>
-                      rename_i mG' hmG'
-                      have hpreG : ∀ ol < (l + 1).toNat, CompactPreBinSliceOk ncv.toNat inv F_cur
-                          wstkK ol (watchOff wvecG ol) (watchSize wvecG ol) := by
-                        intro ol hol
-                        erw [hl1_eq] at hol
-                        by_cases hol_eq : ol = l.toNat
-                        · subst hol_eq; exact hfin.2.2.2
-                        · obtain ⟨hs_eq, hws_eq⟩ := hfin.2.2.1 ol (by omega) hol_eq
-                          rw [hs_eq.1, hs_eq.2]
-                          exact compactPreBinSliceOk_relocate hws_eq (hpreL ol (by omega))
-                      have hwatG : ∀ ol, (l + 1).toNat ≤ ol → ol < 2 * old_cv.toNat →
-                          WatchSliceOk F_cur old_cv.toNat alen ar wstkK ol
-                            (watchOff wvecG ol) (watchSize wvecG ol) := by
-                        intro ol hlo hol
-                        erw [hl1_eq] at hlo
-                        obtain ⟨hs_eq, hws_eq⟩ := hfin.2.2.1 ol (by omega) (by omega)
-                        rw [hs_eq.1, hs_eq.2]
-                        exact compact_watchSliceOk_relocate hws_eq (hwatL ol (by omega) hol)
-                      exact ⟨by erw [hl1_eq]; omega, by erw [hl1_eq]; exact hkept_end,
-                        wvecG, wstkK, wuG, hfin.1, hwsK, hfin.2.1, hpreG, hwatG,
-                        by simpa only [Std.ExtHashMap.sep_assoc, FullHdr.set_wusable, wuG] using
-                          hmG'⟩
-              · intro Jg hJg
-                have h2l_st : (l <<< (1 : Nat)).toNat < wvecL.length := by rw [h2l_eq]; omega
-                have h2l1_st : (l <<< (1 : Nat) + 1#64).toNat < wvecL.length := by
-                  rw [h2l1_eq]; omega
-                have h2l1_set : (l <<< (1 : Nat) + 1#64).toNat <
-                    (wvecL.set (l <<< (1 : Nat)).toNat 0#32).length := by
-                  rw [List.length_set]; exact h2l1_st
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have hq_off : q.toNat = off0 := by
-                        have hbv : q = off64 := hc
-                        rw [hbv, hoff64]
-                      sym =>
-                        fsteps <;> ftactic =>
-                          (rename_i mG1 w1 h1 _ hm1 mG2 w2 h2 _ hm2
-                           have hweq : w2 = wvecG := by
-                             rw [h2, h1]
-                             dsimp only [wvecG]
-                             rw [ite_eq_left hq_off, bv64_mul4_eq (by rw [h2l_eq]; omega),
-                               bv64_mul4_eq (by rw [h2l1_eq]; omega), h2l_eq, h2l1_eq]
-                           rw [← hweq]
-                           simpa only [Std.ExtHashMap.sep_assoc] using hm2)
-                  · ftactic =>
-                      have hq_ne : q.toNat ≠ off0 := by
-                        intro heq; apply hc; apply BitVec.eq_of_toNat_eq; rw [hoff64, heq]
-                      have hsub32 : (q - off64).setWidth 32 = BitVec.ofNat 32 (q.toNat - off0) :=
-                        by grind
-                      sym =>
-                        fsteps <;> ftactic =>
-                          (rename_i mG1 w1 h1 _ hm1
-                           have hweq : w1 = wvecG := by
-                             rw [h1]
-                             dsimp only [wvecG]
-                             rw [ite_eq_right hq_ne, bv64_mul4_eq (by rw [h2l1_eq]; omega),
-                               h2l1_eq, hsub32]
-                           rw [← hweq]
-                           simpa only [Std.ExtHashMap.sep_assoc] using hm1)
+        fjoin0 (fun mG =>
+          (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
+            array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+            array (t := i32) h.watch_vec wvecG ⋆ array (t := i32) h.watch_stk wstkK ⋆ R) mG)
+        · ftactic => rename_i _Jg _mG _hmG
+          fsteps_nogrp
+          · ftactic => erw [hl1_eq]; omega
+          · ftactic =>
+              rename_i _mG' hmG'
+              have hpreG : ∀ ol < (l + 1).toNat, CompactPreBinSliceOk ncv.toNat inv F_cur
+                  wstkK ol (watchOff wvecG ol) (watchSize wvecG ol) := by
+                intro ol hol
+                erw [hl1_eq] at hol
+                by_cases hol_eq : ol = l.toNat
+                · subst hol_eq; exact hfin4
+                · obtain ⟨hs_eq, hws_eq⟩ := hfin3 ol (by omega) hol_eq
+                  rw [hs_eq.1, hs_eq.2]
+                  exact compactPreBinSliceOk_relocate hws_eq (hpreL ol (by omega))
+              have hwatG : ∀ ol, (l + 1).toNat ≤ ol → ol < 2 * old_cv.toNat →
+                  WatchSliceOk F_cur old_cv.toNat alen ar wstkK ol
+                    (watchOff wvecG ol) (watchSize wvecG ol) := by
+                intro ol hlo hol
+                erw [hl1_eq] at hlo
+                obtain ⟨hs_eq, hws_eq⟩ := hfin3 ol (by omega) (by omega)
+                rw [hs_eq.1, hs_eq.2]
+                exact compact_watchSliceOk_relocate hws_eq (hwatL ol (by omega) hol)
+              exact ⟨by erw [hl1_eq]; omega, by erw [hl1_eq]; exact hkept_end,
+                wvecG, wstkK, wuG, hfin1, hwsK, hfin2, hpreG, hwatG,
+                by simpa only [Std.ExtHashMap.sep_assoc, FullHdr.set_wusable, wuG] using hmG'⟩
+        · ftactic =>
+            rename_i _Jg _hJg
+            have h2l_st : (l <<< (1 : Nat)).toNat < wvecL.length := by rw [h2l_eq]; omega
+            have h2l1_st : (l <<< (1 : Nat) + 1#64).toNat < wvecL.length := by rw [h2l1_eq]; omega
+            have h2l1_set : (l <<< (1 : Nat) + 1#64).toNat <
+                (wvecL.set (l <<< (1 : Nat)).toNat 0#32).length := by
+              rw [List.length_set]; exact h2l1_st
+          fsteps_nogrp
+          · ftactic =>
+              have hq_off : q.toNat = off0 := by
+                have hbv : q = off64 := hc
+                rw [hbv, hoff64]
+              rename_i _mG1 _w1 h1 _ _hm1 _mG2 w2 h2 _ hm2
+              have hweq : w2 = wvecG := by
+                rw [h2, h1]
+                dsimp only [wvecG]
+                rw [ite_eq_left hq_off, bv64_mul4_eq (by rw [h2l_eq]; omega),
+                  bv64_mul4_eq (by rw [h2l1_eq]; omega), h2l_eq, h2l1_eq]
+              rw [← hweq]
+              simpa only [Std.ExtHashMap.sep_assoc] using hm2
+          · ftactic =>
+              have hq_ne : q.toNat ≠ off0 := by
+                intro heq; apply hc; apply BitVec.eq_of_toNat_eq; rw [hoff64, heq]
+              have hsub32 : (q - off64).setWidth 32 = BitVec.ofNat 32 (q.toNat - off0) := by grind
+              rename_i _mG1 w1 h1 _ hm1
+              have hweq : w1 = wvecG := by
+                rw [h1]
+                dsimp only [wvecG]
+                rw [ite_eq_right hq_ne, bv64_mul4_eq (by rw [h2l1_eq]; omega), h2l1_eq, hsub32]
+              rw [← hweq]
+              simpa only [Std.ExtHashMap.sep_assoc] using hm1
 
 public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost}
     {J1 : Cont [i64, i64]} {h : FullHdr} {F_cur : List (List Nat)} {alen : Nat}
@@ -421,267 +388,212 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
   unfold dimacsBound at hmx hwc
   have hov_le : old_cv.toNat ≤ h.max_vars.toNat := hcv_eq ▸ hcv_le
   unfold binsPLoopExpr
-  refine wp_while_state
-    (fun stp : BPInSt off0 (off0 + sz0) => (stp.kept, stp.p, stp.q, ()))
-    (fun stp => off0 + sz0 - stp.p.toNat)
-    (fun stp mP =>
-      stp.kept.toNat ≤ l.toNat * h.wcap.toNat + (stp.q.toNat - off0) ∧
-      ∃ wstkP : List (BitVec 32), wstkP.length = h.wcap.toNat ∧
-        (∀ i, (i < off0 ∨ stp.p.toNat ≤ i) → wstkP[i]? = wstkL[i]?) ∧
-        CompactPreBinSliceOk ncv.toNat inv F_cur wstkP l.toNat off0 (stp.q.toNat - off0) ∧
-        WatchSliceOk F_cur old_cv.toNat alen ar wstkP l.toNat
-          stp.p.toNat (off0 + sz0 - stp.p.toNat) ∧
-        (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-          array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-          array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkP ⋆ R) mP)
-    ?_ ?_
-  · intro Jp hJp
-    sym =>
-      fstep
+  sym =>
+    floop_inv
+      (inv := fun (kept1, p, q, ()) mP =>
+        off0 ≤ q.toNat ∧ q.toNat ≤ p.toNat ∧ p.toNat ≤ off0 + sz0 ∧
+        kept1.toNat ≤ l.toNat * h.wcap.toNat + (q.toNat - off0) ∧
+        ∃ wstkP : List (BitVec 32), wstkP.length = h.wcap.toNat ∧
+          (∀ i, (i < off0 ∨ p.toNat ≤ i) → wstkP[i]? = wstkL[i]?) ∧
+          CompactPreBinSliceOk ncv.toNat inv F_cur wstkP l.toNat off0 (q.toNat - off0) ∧
+          WatchSliceOk F_cur old_cv.toNat alen ar wstkP l.toNat p.toNat (off0 + sz0 - p.toNat) ∧
+          (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
+            array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+            array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkP ⋆ R) mP)
+      (μ := fun (_, p, _, ()) => off0 + sz0 - p.toNat)
+    · fsteps_nogrp
       ftactic =>
         have h0_sub : off64.toNat - off0 = 0 := by omega
-        refine hJp ⟨kept, off64, off64, by omega, by omega, by omega⟩ mL
-          ⟨by dsimp only; rw [h0_sub, Nat.add_zero]; exact hkept_le,
-           wstkL, hwsL, fun _ _ => rfl, by dsimp only; rw [h0_sub]; exact .empty,
-           by rw [hoff64, Nat.add_sub_cancel_left]; exact hslice_l, hmL⟩
-  · rintro Jp stp mP ⟨hkp_le, wstkP, hwsP, houtP, hpreP, hremP, hmP⟩ hstepp
-    have hq_ge := stp.hq_ge
-    have hqp := stp.hqp
-    have hpe := stp.hp_le
-    have hkp_bd : stp.kept.toNat ≤ (l.toNat + 1) * h.wcap.toNat := by
-      have hq1 : stp.q.toNat - off0 ≤ sz0 := by omega
-      have hq2 : sz0 ≤ h.wcap.toNat := by omega
-      rw [Nat.add_mul, Nat.one_mul]; omega
-    rw [Blocks.get_here]; dsimp only
-    sym =>
+        exact ⟨by omega, by omega, by omega, by rw [h0_sub, Nat.add_zero]; exact hkept_le,
+          wstkL, hwsL, fun _ _ => rfl, by rw [h0_sub]; exact .empty,
+          by rw [hoff64, Nat.add_sub_cancel_left]; exact hslice_l, hmL⟩
+    · ftactic =>
+        rename_i _Jp _mP hstepp hq_ge _hqp _hpe hkp_le wstkP hwsP houtP hpreP hremP hmP
+        have hkp_bd : kept1.toNat ≤ (l.toNat + 1) * h.wcap.toNat := by
+          have hq1 : q.toNat - off0 ≤ sz0 := by omega
+          have hq2 : sz0 ≤ h.wcap.toNat := by omega
+          rw [Nat.add_mul, Nat.one_mul]; omega
       fstep; fstep
       · ftactic =>
-          have h1 : stp.p.toNat < end64.toNat := hc
-          have hp_lt : stp.p.toNat < off0 + sz0 := by omega
+          have _h1 : p.toNat < end64.toNat := hc
+          have hp_lt : p.toNat < off0 + sz0 := by omega
           clear hc
-          have hp_wstk : stp.p.toNat < wstkP.length := by omega
-          let w0 := wstkP[stp.p.toNat]'hp_wstk
-          have hw0_some : wstkP[stp.p.toNat]? = some w0 := List.getElem?_eq_getElem hp_wstk
-          have hstep := compact_watchSliceOk_step hremP (by omega) hw0_some
-          sym =>
+          have hp_wstk : p.toNat < wstkP.length := by omega
+          let w0 := wstkP[p.toNat]'hp_wstk
+          have hw0_some : wstkP[p.toNat]? = some w0 := List.getElem?_eq_getElem hp_wstk
+          obtain ⟨hstep_bin, hstep_lg⟩ := compact_watchSliceOk_step hremP (by omega) hw0_some
+        fsteps_nogrp
+        fjoin (fun (kept', p', q', ()) mP' =>
+          off0 ≤ q'.toNat ∧ q'.toNat ≤ p'.toNat ∧ p'.toNat ≤ off0 + sz0 ∧
+          p.toNat < p'.toNat ∧
+          kept'.toNat ≤ l.toNat * h.wcap.toNat + (q'.toNat - off0) ∧
+          ∃ wstkP' : List (BitVec 32), wstkP'.length = h.wcap.toNat ∧
+            (∀ i, (i < off0 ∨ p'.toNat ≤ i) → wstkP'[i]? = wstkL[i]?) ∧
+            CompactPreBinSliceOk ncv.toNat inv F_cur wstkP' l.toNat off0 (q'.toNat - off0) ∧
+            WatchSliceOk F_cur old_cv.toNat alen ar wstkP' l.toNat
+              p'.toNat (off0 + sz0 - p'.toNat) ∧
+            (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
+              array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+              array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkP' ⋆ R) mP')
+        · ftactic =>
+            rename_i _Jstep mP' hq' hqp' hp' hp_inc hkp' wstkP' hwsP' houtP' hpreP' hremP' hmP'
+            exact (wp_jump _ _).mpr (hstepp (kept', p', q', ()) mP'
+              (Nat.sub_lt_sub_left hp_lt hp_inc)
+              ⟨hq', hqp', hp', hkp', wstkP', hwsP', houtP', hpreP', hremP', hmP'⟩)
+        · ftactic => rename_i _Jstep _hJstep
+          fsteps_nogrp
+          · ftactic =>
+              have hp_mul : (p * 4#64).toNat / 4 = p.toNat := by grind
+              have hp_mul_nat : p.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = p.toNat := by grind
+              have hbin0 : (w0 &&& 0x80000000#32) ≠ 0#32 := by grind
+              clear hc
+              have ⟨_, _, hent, htail⟩ := hstep_bin hbin0
+              have hrem' : WatchSliceOk F_cur old_cv.toNat alen ar wstkP l.toNat
+                  (p.toNat + 1) (off0 + sz0 - (p.toNat + 1)) := by
+                simpa [Nat.sub_sub] using htail
+              have hp1_eq : (p + 1#64).toNat = p.toNat + 1 := by grind
+              let ot := w0 &&& 0x7FFFFFFF#32
             fsteps_nogrp
-            ftactic =>
-              refine wp_join_group (ts := [i64, i64, i64])
-                (fun (kept', p', q', ()) mP' =>
-                  off0 ≤ q'.toNat ∧ q'.toNat ≤ p'.toNat ∧ p'.toNat ≤ off0 + sz0 ∧
-                  stp.p.toNat < p'.toNat ∧
-                  kept'.toNat ≤ l.toNat * h.wcap.toNat + (q'.toNat - off0) ∧
-                  ∃ wstkP' : List (BitVec 32), wstkP'.length = h.wcap.toNat ∧
-                    (∀ i, (i < off0 ∨ p'.toNat ≤ i) → wstkP'[i]? = wstkL[i]?) ∧
-                    CompactPreBinSliceOk ncv.toNat inv F_cur wstkP' l.toNat off0
-                      (q'.toNat - off0) ∧
-                    WatchSliceOk F_cur old_cv.toNat alen ar wstkP' l.toNat
-                      p'.toNat (off0 + sz0 - p'.toNat) ∧
-                    (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-                      array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-                      array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkP' ⋆
-                      R) mP')
-                (fun _ ⟨kept', p', q', ⟨⟩⟩ mP'
-                    ⟨hq', hqp', hp', hp_inc, hkp', wstkP', hwsP', houtP', hpreP', hremP', hmP'⟩ =>
-                  by
-                    sym => fsteps; ftactic =>
-                      exact hstepp ⟨kept', p', q', hq', hqp', hp'⟩ mP'
-                        (Nat.sub_lt_sub_left hp_lt hp_inc)
-                        ⟨hkp', wstkP', hwsP', houtP', hpreP', hremP', hmP'⟩)
-                (fun Jstep hJstep => by
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hp_mul : (stp.p * 4#64).toNat / 4 = stp.p.toNat := by grind
-                        have hp_mul_nat : stp.p.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                            stp.p.toNat := by grind
-                        have hbin0 : (w0 &&& 0x80000000#32) ≠ 0#32 := by grind
-                        clear hc
-                        have ⟨_, _, hent, htail⟩ := hstep.1 hbin0
-                        have hrem' : WatchSliceOk F_cur old_cv.toNat alen ar wstkP l.toNat
-                            (stp.p.toNat + 1) (off0 + sz0 - (stp.p.toNat + 1)) := by
-                          simpa [Nat.sub_sub] using htail
-                        have hp1_eq : (stp.p + 1#64).toNat = stp.p.toNat + 1 := by grind
-                        let ot := w0 &&& 0x7FFFFFFF#32
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            refine wp_join_group (ts := [i64, i64])
-                              (fun (kept', q', ()) mP' =>
-                                off0 ≤ q'.toNat ∧ q'.toNat ≤ stp.p.toNat + 1 ∧
-                                kept'.toNat ≤ l.toNat * h.wcap.toNat + (q'.toNat - off0) ∧
-                                ∃ wstkP' : List (BitVec 32), wstkP'.length = h.wcap.toNat ∧
-                                  (∀ i, (i < off0 ∨ stp.p.toNat + 1 ≤ i) → wstkP'[i]? = wstkL[i]?) ∧
-                                  CompactPreBinSliceOk ncv.toNat inv F_cur wstkP' l.toNat off0
-                                    (q'.toNat - off0) ∧
-                                  WatchSliceOk F_cur old_cv.toNat alen ar wstkP' l.toNat
-                                    (stp.p.toNat + 1) (off0 + sz0 - (stp.p.toNat + 1)) ∧
-                                  (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-                                    array (t := i32) h.level lvl ⋆
-                                    array (t := i32) h.work_stk1 ws1 ⋆
-                                    array (t := i32) h.watch_vec wvecL ⋆
-                                    array (t := i32) h.watch_stk wstkP' ⋆ R) mP')
-                              (fun _ ⟨kept', q', ⟨⟩⟩ mP'
-                                  ⟨hq', hqp', hkp', wstkP', hwsP', houtP', hpreP', hremP', hmP'⟩ =>
-                                by
-                                  sym => fsteps; ftactic =>
-                                    exact ⟨hq', by erw [hp1_eq]; omega, by erw [hp1_eq]; omega,
-                                      by erw [hp1_eq]; omega, hkp', wstkP', hwsP',
-                                      fun i hi => houtP' i (hi.elim Or.inl
-                                        fun h2 => Or.inr (by erw [hp1_eq] at h2; omega)),
-                                      hpreP', by erw [hp1_eq]; exact hremP', hmP'⟩)
-                              (fun Jkeep hJkeep => by
-                                sym =>
-                                  fsteps_nogrp
-                                  · ftactic =>
-                                      have h_ot_lt : ot.toNat < 2 * old_cv.toNat := by grind
-                                      have hot_ws1 :
-                                          ((ot >>> (1 : BitVec 32)).setWidth 64).toNat <
-                                          ws1.length := by grind
-                                      have hot_lvl :
-                                          (((ot >>> (1 : BitVec 32)).setWidth 64) * 4#64).toNat /
-                                            4 < lvl.length := by grind
-                                      have hot_vals : (ot.setWidth 64).toNat < vals.length := by
-                                        grind
-                                      refine wp_join_group (ts := []) (fun () mJ => mJ = mP)
-                                        ?_ ?_
-                                      · rintro _ ⟨⟩ mJ rfl
-                                        sym =>
-                                          fsteps
-                                          ftactic =>
-                                            rename_i mP' wstkP_raw heq_w hlenP' hmP'
-                                            have hmap_ot :
-                                                ws1[ot.toNat / 2]? ≠ some 0xFFFFFFFF#32 := by
-                                              intro heq
-                                              rw [List.getElem?_eq_getElem (by grind)] at heq
-                                              grind
-                                            rcases hbij.map_ok (ot.toNat / 2) (by omega) with
-                                                hff | ⟨nv', hnv', hle_ot, hm_ot, hi_ot⟩
-                                            · exact absurd hff hmap_ot
-                                            · have hnv'_30 : nv' < 2 ^ 30 := by omega
-                                              have hpack := bv32_lit_pack hnv'_30 ot
-                                              have hnot_lt :
-                                                  ((BitVec.ofNat 32 nv' <<< 1#32) |||
-                                                    (ot &&& 1#32)).toNat < 0x7FFFFFFF := by
-                                                grind
-                                              have hbw := bv32_bin_word_props hnot_lt
-                                              let wnew :=
-                                                (((BitVec.ofNat 32 nv' <<< 1#32) |||
-                                                  (ot &&& 1#32)) &&& 0x7FFFFFFF#32) |||
-                                                0x80000000#32
-                                              have hq_wstk : stp.q.toNat < wstkP.length := by
-                                                omega
-                                              have hq1_eq : (stp.q + 1#64).toNat =
-                                                  stp.q.toNat + 1 := by grind
-                                              have hkp1_eq :
-                                                  (stp.kept + 1#64).toNat =
-                                                  stp.kept.toNat + 1 := by
-                                                have : (l.toNat + 1) * h.wcap.toNat ≤
-                                                    2 * h.max_vars.toNat * h.wcap.toNat :=
-                                                  Nat.mul_le_mul_right _ (by omega)
-                                                grind
-                                              let wstkP' := wstkP.set stp.q.toNat wnew
-                                              have hun :
-                                                  compactUnmapLit inv
-                                                    (wnew &&& 0x7FFFFFFF#32).toNat =
-                                                  ot.toNat := by
-                                                rw [hbw.2.2, hpack, compactUnmapLit_pair
-                                                  (ov := ot.toNat / 2) (by grind)
-                                                  (Nat.mod_lt _ (by decide))]
-                                                omega
-                                              have hpre' : CompactPreBinSliceOk ncv.toNat inv
-                                                  F_cur wstkP' l.toNat off0
-                                                  (stp.q.toNat + 1 - off0) := by
-                                                rw [show stp.q.toNat + 1 - off0 =
-                                                  (stp.q.toNat - off0) + 1 by omega]
-                                                exact compactPreBinSliceOk_append_bin hpreP
-                                                  (fun idx hi => by
-                                                    dsimp only [wstkP']
-                                                    rw [List.getElem?_set_ne (by omega)])
-                                                  (by
-                                                    dsimp only [wstkP']
-                                                    rw [show off0 + (stp.q.toNat - off0) =
-                                                      stp.q.toNat by omega,
-                                                      List.getElem?_set_self hq_wstk])
-                                                  hbw.1 hbw.2.1 (by grind) (hun ▸ hent)
-                                              have hrem_set : WatchSliceOk F_cur old_cv.toNat alen
-                                                  ar wstkP' l.toNat (stp.p.toNat + 1)
-                                                  (off0 + sz0 - (stp.p.toNat + 1)) := by
-                                                refine compact_watchSliceOk_relocate ?_ hrem'
-                                                intro idx _
-                                                dsimp only [wstkP']
-                                                rw [List.getElem?_set_ne (by omega)]
-                                              have hq_mul : (stp.q * 4#64).toNat / 4 =
-                                                  stp.q.toNat := by grind
-                                              have h_idx_w :
-                                                  ws1[((wstkP[(stp.p * 4#64).toNat / 4]'(by
-                                                    rw [hp_mul]; exact hp_wstk) &&&
-                                                    0x7FFFFFFF#32) >>> (1 : Nat)).toNat]'(by
-                                                      grind) =
-                                                  BitVec.ofNat 32 nv' := by
-                                                rw [← Option.some_inj, ← List.getElem?_eq_getElem]
-                                                grind
-                                              have h_w0_eq :
-                                                  wstkP[(stp.p * 4#64).toNat / 4]'(by
-                                                    rw [hp_mul]; exact hp_wstk) = w0 := by
-                                                dsimp only [w0]; congr 1
-                                              have heq_w_raw : wstkP_raw = wstkP' := by
-                                                rw [heq_w]
-                                                dsimp only [wstkP', wnew, ot]
-                                                rw [hq_mul, h_idx_w, h_w0_eq]; rfl
-                                              refine ⟨by erw [hq1_eq]; omega,
-                                                by erw [hq1_eq]; omega,
-                                                by erw [hkp1_eq, hq1_eq]; omega,
-                                                wstkP', by simp [wstkP', hwsP], fun i hi => ?_,
-                                                by erw [hq1_eq]; exact hpre', hrem_set, ?_⟩
-                                              · dsimp only [wstkP']
-                                                rw [List.getElem?_set_ne (by omega)]
-                                                exact houtP i (hi.elim Or.inl
-                                                  fun h2 => Or.inr (by omega))
-                                              · rw [← heq_w_raw]
-                                                simpa only [Std.ExtHashMap.sep_assoc] using hmP'
-                                      · intro Js_3 hJs_3
-                                        sym =>
-                                          fsteps_nogrp
-                                          · ftactic =>
-                                              sym => fsteps; ftactic =>
-                                                exact ⟨hq_ge, by omega, hkp_le, wstkP,
-                                                  hwsP, fun i hi => houtP i (hi.elim Or.inl
-                                                    fun h2 => Or.inr (by omega)),
-                                                  hpreP, hrem', hmP⟩
-                                          · ftactic => exact rfl
-                                          · ftactic => exact rfl
-                                  all_goals
-                                    (ftactic =>
-                                       sym => fsteps; ftactic =>
-                                         exact ⟨hq_ge, by omega, hkp_le, wstkP, hwsP,
-                                           fun i hi => houtP i (hi.elim Or.inl
-                                             fun h2 => Or.inr (by omega)),
-                                           hpreP, hrem', hmP⟩))
-                    · ftactic =>
-                        have hlg0 : (w0 &&& 0x80000000#32) = 0#32 := by grind
-                        clear hc
-                        have ⟨_, hrem'⟩ := hstep.2 hlg0
-                        have hp2_eq : (stp.p + 2#64).toNat = stp.p.toNat + 2 := by grind
-                        have hrem_p2 : WatchSliceOk F_cur old_cv.toNat alen ar wstkP l.toNat
-                            (stp.p.toNat + 2) (off0 + sz0 - (stp.p.toNat + 2)) := by
-                          simpa [Nat.sub_sub] using hrem'
-                        sym => fsteps; ftactic =>
-                          exact ⟨hq_ge, by erw [hp2_eq]; omega, by erw [hp2_eq]; omega,
-                            by erw [hp2_eq]; omega, hkp_le, wstkP, hwsP,
-                            fun i hi => houtP i (hi.elim Or.inl
-                              fun h2 => Or.inr (by erw [hp2_eq] at h2; omega)),
-                            hpreP, by erw [hp2_eq]; exact hrem_p2, hmP⟩)
+            fjoin (fun (kept', q', ()) mP' =>
+              off0 ≤ q'.toNat ∧ q'.toNat ≤ p.toNat + 1 ∧
+              kept'.toNat ≤ l.toNat * h.wcap.toNat + (q'.toNat - off0) ∧
+              ∃ wstkP' : List (BitVec 32), wstkP'.length = h.wcap.toNat ∧
+                (∀ i, (i < off0 ∨ p.toNat + 1 ≤ i) → wstkP'[i]? = wstkL[i]?) ∧
+                CompactPreBinSliceOk ncv.toNat inv F_cur wstkP' l.toNat off0 (q'.toNat - off0) ∧
+                WatchSliceOk F_cur old_cv.toNat alen ar wstkP' l.toNat
+                  (p.toNat + 1) (off0 + sz0 - (p.toNat + 1)) ∧
+                (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
+                  array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+                  array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkP' ⋆ R) mP')
+            · ftactic =>
+                rename_i _Jkeep _mP' hq' _hqp' hkp' wstkP' hwsP' houtP' hpreP' hremP' hmP'
+              fsteps_nogrp
+              ftactic =>
+                exact ⟨hq', by erw [hp1_eq]; omega, by erw [hp1_eq]; omega,
+                  by erw [hp1_eq]; omega, hkp', wstkP', hwsP',
+                  fun i hi => houtP' i (hi.elim Or.inl
+                    fun h2 => Or.inr (by erw [hp1_eq] at h2; omega)),
+                  hpreP', by erw [hp1_eq]; exact hremP', hmP'⟩
+            · ftactic => rename_i _Jkeep _hJkeep
+              fsteps_nogrp
+              · ftactic =>
+                  have h_ot_lt : ot.toNat < 2 * old_cv.toNat := by grind
+                  have hot_ws1 : ((ot >>> (1 : BitVec 32)).setWidth 64).toNat < ws1.length := by
+                    grind
+                  have hot_lvl : (((ot >>> (1 : BitVec 32)).setWidth 64) * 4#64).toNat / 4 <
+                      lvl.length := by grind
+                  have hot_vals : (ot.setWidth 64).toNat < vals.length := by grind
+                fjoin0_same
+                · ftactic => rename_i _Js_3
+                  fsteps_nogrp
+                  ftactic =>
+                    rename_i _mP' wstkP_raw heq_w _hlenP' hmP'
+                    have hmap_ot : ws1[ot.toNat / 2]? ≠ some 0xFFFFFFFF#32 := by
+                      intro heq
+                      rw [List.getElem?_eq_getElem (by grind)] at heq
+                      grind
+                    rcases hbij.map_ok (ot.toNat / 2) (by omega) with
+                        hff | ⟨nv', hnv', hle_ot, hm_ot, hi_ot⟩
+                    · exact absurd hff hmap_ot
+                    · have hnv'_30 : nv' < 2 ^ 30 := by omega
+                      have hpack := bv32_lit_pack hnv'_30 ot
+                      have hnot_lt :
+                          ((BitVec.ofNat 32 nv' <<< 1#32) ||| (ot &&& 1#32)).toNat < 0x7FFFFFFF :=
+                        by grind
+                      have hbw := bv32_bin_word_props hnot_lt
+                      let wnew :=
+                        (((BitVec.ofNat 32 nv' <<< 1#32) ||| (ot &&& 1#32)) &&& 0x7FFFFFFF#32) |||
+                        0x80000000#32
+                      have hq_wstk : q.toNat < wstkP.length := by omega
+                      have hq1_eq : (q + 1#64).toNat = q.toNat + 1 := by grind
+                      have hkp1_eq : (kept1 + 1#64).toNat = kept1.toNat + 1 := by
+                        have : (l.toNat + 1) * h.wcap.toNat ≤ 2 * h.max_vars.toNat * h.wcap.toNat :=
+                          Nat.mul_le_mul_right _ (by omega)
+                        grind
+                      let wstkP' := wstkP.set q.toNat wnew
+                      have hun : compactUnmapLit inv (wnew &&& 0x7FFFFFFF#32).toNat = ot.toNat := by
+                        rw [hbw.2.2, hpack, compactUnmapLit_pair (ov := ot.toNat / 2) (by grind)
+                          (Nat.mod_lt _ (by decide))]
+                        omega
+                      have hpre' : CompactPreBinSliceOk ncv.toNat inv F_cur wstkP' l.toNat off0
+                          (q.toNat + 1 - off0) := by
+                        rw [show q.toNat + 1 - off0 = (q.toNat - off0) + 1 by omega]
+                        exact compactPreBinSliceOk_append_bin hpreP
+                          (fun idx hi => by
+                            dsimp only [wstkP']; rw [List.getElem?_set_ne (by omega)])
+                          (by
+                            dsimp only [wstkP']
+                            rw [show off0 + (q.toNat - off0) = q.toNat by omega,
+                              List.getElem?_set_self hq_wstk])
+                          hbw.1 hbw.2.1 (by grind) (hun ▸ hent)
+                      have hrem_set : WatchSliceOk F_cur old_cv.toNat alen ar wstkP' l.toNat
+                          (p.toNat + 1) (off0 + sz0 - (p.toNat + 1)) := by
+                        refine compact_watchSliceOk_relocate ?_ hrem'
+                        intro idx _; dsimp only [wstkP']; rw [List.getElem?_set_ne (by omega)]
+                      have hq_mul : (q * 4#64).toNat / 4 = q.toNat := by grind
+                      have h_idx_w :
+                          ws1[((wstkP[(p * 4#64).toNat / 4]'(by
+                            rw [hp_mul]; exact hp_wstk) &&&
+                            0x7FFFFFFF#32) >>> (1 : Nat)).toNat]'(by grind) =
+                          BitVec.ofNat 32 nv' := by
+                        rw [← Option.some_inj, ← List.getElem?_eq_getElem]; grind
+                      have h_w0_eq :
+                          wstkP[(p * 4#64).toNat / 4]'(by rw [hp_mul]; exact hp_wstk) = w0 := by
+                        dsimp only [w0]; congr 1
+                      have heq_w_raw : wstkP_raw = wstkP' := by
+                        rw [heq_w]; dsimp only [wstkP', wnew, ot]
+                        rw [hq_mul, h_idx_w, h_w0_eq]; rfl
+                      refine ⟨by erw [hq1_eq]; omega, by erw [hq1_eq]; omega,
+                        by erw [hkp1_eq, hq1_eq]; omega,
+                        wstkP', by simp [wstkP', hwsP], fun i hi => ?_,
+                        by erw [hq1_eq]; exact hpre', hrem_set, ?_⟩
+                      · dsimp only [wstkP']
+                        rw [List.getElem?_set_ne (by omega)]
+                        exact houtP i (hi.elim Or.inl fun h2 => Or.inr (by omega))
+                      · rw [← heq_w_raw]
+                        simpa only [Std.ExtHashMap.sep_assoc] using hmP'
+                · ftactic => rename_i _Js_3 _hJs_3
+                  fsteps_nogrp
+                  ftactic =>
+                    exact ⟨hq_ge, by omega, hkp_le, wstkP, hwsP,
+                      fun i hi => houtP i (hi.elim Or.inl fun h2 => Or.inr (by omega)),
+                      hpreP, hrem', hmP⟩
+              · ftactic =>
+                  exact ⟨hq_ge, by omega, hkp_le, wstkP, hwsP,
+                    fun i hi => houtP i (hi.elim Or.inl fun h2 => Or.inr (by omega)),
+                    hpreP, hrem', hmP⟩
+              · ftactic =>
+                  exact ⟨hq_ge, by omega, hkp_le, wstkP, hwsP,
+                    fun i hi => houtP i (hi.elim Or.inl fun h2 => Or.inr (by omega)),
+                    hpreP, hrem', hmP⟩
+              · ftactic =>
+                  exact ⟨hq_ge, by omega, hkp_le, wstkP, hwsP,
+                    fun i hi => houtP i (hi.elim Or.inl fun h2 => Or.inr (by omega)),
+                    hpreP, hrem', hmP⟩
+          · ftactic =>
+              have hlg0 : (w0 &&& 0x80000000#32) = 0#32 := by grind
+              clear hc
+              have ⟨_, hrem'⟩ := hstep_lg hlg0
+              have hp2_eq : (p + 2#64).toNat = p.toNat + 2 := by grind
+              have hrem_p2 : WatchSliceOk F_cur old_cv.toNat alen ar wstkP l.toNat
+                  (p.toNat + 2) (off0 + sz0 - (p.toNat + 2)) := by
+                simpa [Nat.sub_sub] using hrem'
+              exact ⟨hq_ge, by erw [hp2_eq]; omega, by erw [hp2_eq]; omega,
+                by erw [hp2_eq]; omega, hkp_le, wstkP, hwsP,
+                fun i hi => houtP i (hi.elim Or.inl
+                  fun h2 => Or.inr (by erw [hp2_eq] at h2; omega)),
+                hpreP, by erw [hp2_eq]; exact hrem_p2, hmP⟩
       · ftactic =>
-          have hp_eq : stp.p.toNat = off0 + sz0 := by
-            have h1 : ¬ stp.p.toNat < end64.toNat := hc
+          have hp_eq : p.toNat = off0 + sz0 := by
+            have _h1 : ¬ p.toNat < end64.toNat := hc
             omega
           clear hc
           rw [hp_eq] at houtP
-          clear hstepp Jp
+          clear hstepp _Jp
           exact kissat_compact_binaries_post_p hoff_def hsz_def hcv_eq hcv_le
             (by unfold dimacsBound; exact hmx) (by unfold dimacsBound; exact hwc)
-            hwl_le hwvL hlayL hl_lt hoff64 hend64 hbd_l hsz_pos hq_ge (by omega)
+            hwl_le hwvL hlayL hl_lt hoff64 hend64 hbd_l hsz_pos hq_ge
+            (by dsimp only; omega)
             hkp_bd hwsP houtP hpreP hpreL hwatL hmP hLoop1
 
 

@@ -1273,87 +1273,61 @@ public theorem perceus_code_sim {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {�
       hjsc hjok hjmut hpb hq hx
     obtain ⟨hchk, hclv, hcc1⟩ := checkCode_uset_unwrap hcc
     refine uset_step hwf hchk hclv hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hex hsmwf hsh hres ?_
-    intro rf' σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hex'
-      hsmwf' hsh' hres' hrel
-    rcases rf' with ⟨ctx', envP', envH', extH', ghostH'⟩
-    rcases hrel with ⟨rfl, rfl, henvH, hrho_eq⟩
-    dsimp only at henvH
-    have hjok' := jpsOk_mut_step_sameEnvH (ghostH' := ghostH') hjok
-      ⟨fun _ => ⟨rfl, fun h => h⟩, fun _ h => h⟩ henvH
-      (fun z hz => ⟨(hrho_eq z hz).2, (hrho_eq z hz).1⟩) (fun _ h => h)
-    have hmap_info :
-        (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }).map JpEntry.info =
-          jpsOk.map JpEntry.info := by
-      simp [List.map_map, Function.comp_def]
-    have hjmut' : ∀ e ∈ (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }),
-        jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars k = true := fun e he => by
-      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
-      simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e0 he0
-    have hpb' : ∀ e ∈ (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }),
-        ∀ pvs, e.PBody pvs := fun e he pvs => by
-      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
-      exact hpb e0 he0 pvs
-    exact perceus_code_sim hmwf hcompat k (hmap_info ▸ hcc1) (hmap_info ▸ hwf') (hmap_info ▸ hpr')
+    rintro ⟨ctx', envP', envH', extH', ghostH'⟩ σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth'
+      hhih' hep' hsbv' hex' hsmwf' hsh' hres' ⟨rfl, rfl, henvH, hrho_eq⟩
+    exact perceus_code_sim hmwf hcompat k
+      (by simpa [List.map_map, Function.comp_def] using hcc1)
+      (by simpa [List.map_map, Function.comp_def] using hwf')
+      (by simpa [List.map_map, Function.comp_def] using hpr')
       hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hsbp hex' hsmwf' hsh' hres'
-      (hmap_info ▸ hjsc) hjok' hjmut' hpb' hq hx
+      (by simpa [List.map_map, Function.comp_def] using hjsc)
+      (jpsOk_mut_step_sameEnvH (ghostH' := ghostH') hjok ⟨fun _ => ⟨rfl, fun h => h⟩, fun _ h => h⟩
+        henvH (fun z hz => ⟨(hrho_eq z hz).2, (hrho_eq z hz).1⟩) (fun _ h => h))
+      (fun e he => by
+        rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
+        simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e0 he0)
+      (fun e he pvs => by rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩; exact hpb e0 he0 pvs) hq hx
   | .sset x n off y ty k =>
     intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
       hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
       hjsc hjok hjmut hpb hq hx
     obtain ⟨hchk, hclv, hcc1⟩ := checkCode_sset_unwrap hcc
     refine sset_step hwf hchk hclv hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hex hsmwf hsh hres ?_
-    intro rf' σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hex'
-      hsmwf' hsh' hres' hrel
-    rcases rf' with ⟨ctx', envP', envH', extH', ghostH'⟩
-    rcases hrel with ⟨rfl, rfl, henvH, hrho_eq⟩
-    dsimp only at henvH
-    have hjok' := jpsOk_mut_step_sameEnvH (ghostH' := ghostH') hjok
-      ⟨fun _ => ⟨rfl, fun h => h⟩, fun _ h => h⟩ henvH
-      (fun z hz => ⟨(hrho_eq z hz).2, (hrho_eq z hz).1⟩) (fun _ h => h)
-    have hmap_info :
-        (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }).map JpEntry.info =
-          jpsOk.map JpEntry.info := by
-      simp [List.map_map, Function.comp_def]
-    have hjmut' : ∀ e ∈ (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }),
-        jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars k = true := fun e he => by
-      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
-      simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e0 he0
-    have hpb' : ∀ e ∈ (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }),
-        ∀ pvs, e.PBody pvs := fun e he pvs => by
-      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
-      exact hpb e0 he0 pvs
-    exact perceus_code_sim hmwf hcompat k (hmap_info ▸ hcc1) (hmap_info ▸ hwf') (hmap_info ▸ hpr')
+    rintro ⟨ctx', envP', envH', extH', ghostH'⟩ σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth'
+      hhih' hep' hsbv' hex' hsmwf' hsh' hres' ⟨rfl, rfl, henvH, hrho_eq⟩
+    exact perceus_code_sim hmwf hcompat k
+      (by simpa [List.map_map, Function.comp_def] using hcc1)
+      (by simpa [List.map_map, Function.comp_def] using hwf')
+      (by simpa [List.map_map, Function.comp_def] using hpr')
       hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hsbp hex' hsmwf' hsh' hres'
-      (hmap_info ▸ hjsc) hjok' hjmut' hpb' hq hx
+      (by simpa [List.map_map, Function.comp_def] using hjsc)
+      (jpsOk_mut_step_sameEnvH (ghostH' := ghostH') hjok ⟨fun _ => ⟨rfl, fun h => h⟩, fun _ h => h⟩
+        henvH (fun z hz => ⟨(hrho_eq z hz).2, (hrho_eq z hz).1⟩) (fun _ h => h))
+      (fun e he => by
+        rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
+        simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e0 he0)
+      (fun e he pvs => by rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩; exact hpb e0 he0 pvs) hq hx
   | .setTag x cidx k =>
     intro Jh Jp Qp Xp Qh Xh jpsOk rf0 rf σ0 σ sm ρP rem wr rcr jumps
       hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres
       hjsc hjok hjmut hpb hq hx
     obtain ⟨hchk, hcc1⟩ := checkCode_setTag_unwrap hcc
     refine setTag_step hwf hchk hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hex hsmwf hsh hres ?_
-    intro rf' σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hex'
-      hsmwf' hsh' hres' hrel
-    rcases rf' with ⟨ctx', envP', envH', extH', ghostH'⟩
-    rcases hrel with ⟨rfl, rfl, henvH, hrho_eq⟩
-    dsimp only at henvH
-    have hjok' := jpsOk_mut_step_sameEnvH (ghostH' := ghostH') hjok
-      ⟨fun _ => ⟨rfl, fun h => h⟩, fun _ h => h⟩ henvH
-      (fun z hz => ⟨(hrho_eq z hz).2, (hrho_eq z hz).1⟩) (fun _ h => h)
-    have hmap_info :
-        (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }).map JpEntry.info =
-          jpsOk.map JpEntry.info := by
-      simp [List.map_map, Function.comp_def]
-    have hjmut' : ∀ e ∈ (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }),
-        jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars k = true := fun e he => by
-      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
-      simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e0 he0
-    have hpb' : ∀ e ∈ (jpsOk.map fun e => { e with mutVars := x :: e.mutVars }),
-        ∀ pvs, e.PBody pvs := fun e he pvs => by
-      rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
-      exact hpb e0 he0 pvs
-    exact perceus_code_sim hmwf hcompat k (hmap_info ▸ hcc1) (hmap_info ▸ hwf') (hmap_info ▸ hpr')
+    rintro ⟨ctx', envP', envH', extH', ghostH'⟩ σ' ρP' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth'
+      hhih' hep' hsbv' hex' hsmwf' hsh' hres' ⟨rfl, rfl, henvH, hrho_eq⟩
+    exact perceus_code_sim hmwf hcompat k
+      (by simpa [List.map_map, Function.comp_def] using hcc1)
+      (by simpa [List.map_map, Function.comp_def] using hwf')
+      (by simpa [List.map_map, Function.comp_def] using hpr')
       hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hsbp hex' hsmwf' hsh' hres'
-      (hmap_info ▸ hjsc) hjok' hjmut' hpb' hq hx
+      (by simpa [List.map_map, Function.comp_def] using hjsc)
+      (jpsOk_mut_step_sameEnvH (ghostH' := ghostH') hjok ⟨fun _ => ⟨rfl, fun h => h⟩, fun _ h => h⟩
+        henvH (fun z hz => ⟨(hrho_eq z hz).2, (hrho_eq z hz).1⟩) (fun _ h => h))
+      (fun e he => by
+        rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩
+        simpa [jpLiveNoMut, jpLiveNoMut._f] using hjmut e0 he0)
+      (fun e he pvs => by rcases List.mem_map.mp he with ⟨e0, he0, rfl⟩; exact hpb e0 he0 pvs)
+      hq hx
 termination_by c => sizeOf c
 decreasing_by all_goals (simp; try (first | exact hlt_b | omega))
 

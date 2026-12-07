@@ -11,17 +11,11 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.L1Helpers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -43,7 +37,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
@@ -51,6 +44,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 open scoped LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
+open scoped LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open scoped LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 open scoped LeanQbe.T.FC
 
@@ -277,249 +271,413 @@ public theorem lcnf_clo_under_wp (Γ : Env)
   have hnfix_lt : nfix < 65536 := hsp.2.1
   have hf_ne0 : f ≠ 0#64 := by rw [← hfcAddr]; exact hfcWf.1
   have hf_al : f.toNat % 8 = 0 := by rw [← hfcAddr]; exact hfcWf.2.1
-  have hmUnpack : (cell64 (f + 16#64) fc.cloMeta ⋆ cell64 f fc.header ⋆
-      cell64 (f + 8#64) fc.funId ⋆ array64 (f + 24#64) fc.fields ⋆
-      region (f + BitVec.ofNat 64 (24 + 8 * nfix)) (fc.csSz - (24 + 8 * nfix)) ⋆
-      rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R) m := by framecalc using hm
-  lc_hsteps_nogrp
   have hcloAr : fc.cloMeta &&& 65535#64 = BitVec.ofNat 64 fc.arity := fc_cloMeta_arity fc harity
   have hcloNf : (fc.cloMeta >>> (OfNat.ofNat 16 : BitVec 64)) &&& 65535#64 =
       BitVec.ofNat 64 nfix := by
     rw [show fc.cloMeta >>> (OfNat.ofNat 16 : BitVec 64) = fc.cloMeta >>> 16 from rfl]
     exact fc_cloMeta_nfix fc harity hnfix_lt
-  dsimp only; erw [hcloAr, hcloNf]
-  refine wp_join_group (fun _ _ => False) (fun _ _ _ hf => False.elim hf) ?_
-  intro _J0 _hJ0
-  lc_hsteps_nogrp; dsimp only
   have hv9 : BitVec.ofNat 64 nfix + k = BitVec.ofNat 64 (nfix + k.toNat) := by bv_omega
   have hv11 : 24#64 + 8#64 * (BitVec.ofNat 64 nfix + k) = BitVec.ofNat 64 sz := by
     rw [hv9]; bv_omega
-  rw [hv11]
   have hmAlloc : (rtC0Inv rt st ⋆ (lcnfObjMem fc ⋆ lcnfHeap objs ⋆ R)) m := sep_cast hm (by ac_rfl)
-  refine wp_call_ret1 _ _ (fun c m1 => ∃ st',
-      c ≠ 0#64 ∧ c.toNat % 8 = 0 ∧ st'.PreservesMeta st ∧ st'.rem ≤ st.rem ∧
-      ((rtC0Inv rt st' ⋆ region c sz) ⋆ (lcnfObjMem fc ⋆ lcnfHeap objs ⋆ R)) m1) ?_ ?_
-  · apply hAlloc
-    have hsz : (BitVec.ofNat 64 sz).toNat = sz := Nat.mod_eq_of_lt (by omega)
-    have hal : align8 (BitVec.ofNat 64 sz).toNat = sz := by unfold align8; rw [hsz]; omega
-    refine ⟨st, lcnfObjMem fc ⋆ lcnfHeap objs ⋆ R, by dsimp only [Arg.val]; rw [hsz]; omega,
-      by dsimp only [Arg.val]; rw [hal]; exact hMinSz,
-      by dsimp only [Arg.val]; rw [hal]
-         exact Nat.lt_trans hMaxSz (by decide : 65536 < rtMaxObjBytes),
-      by dsimp only [Arg.val]; rw [hal]; exact hRoom, hmAlloc,
-      fun c st' m1 hc0 hcAl hmMeta hmRem hm1 => by
-        dsimp only [Arg.val] at hm1; rw [hal] at hm1; exact ⟨st', hc0, hcAl, hmMeta, hmRem, hm1⟩⟩
-  · intro c m1 ⟨st', hcNe0, hcAlign, hMeta1, hRem1, hm1⟩
-    let F_tail : Mem 64 → Prop := cell64 f fc.header ⋆ cell64 (f + 8#64) fc.funId ⋆
-      cell64 (f + 16#64) fc.cloMeta ⋆ array64 (f + 24#64) fc.fields ⋆
-      region (f + BitVec.ofNat 64 (24 + 8 * nfix)) (fc.csSz - (24 + 8 * nfix)) ⋆
-      rtC0Inv rt st' ⋆ lcnfHeap objs ⋆ R
-    have hm1_r : (region c sz ⋆ F_tail) m1 := by
-      dsimp only [F_tail]; framecalc using hm1
-    obtain ⟨v0, h0⟩ := sep_ex_l.mp (sep_mono (fun _ h => split_clo_region (by omega) h) hm1_r)
-    obtain ⟨v8, h1⟩ := sep_ex_l.mp h0
-    obtain ⟨v16, h2⟩ := sep_ex_l.mp h1
-    obtain ⟨dst, h3⟩ := sep_ex_l.mp h2
-    obtain ⟨hdstLen, h4⟩ := sep_pure_l.mp h3
-    have hm1' : (cell64 c v0 ⋆ cell64 (c + 8#64) v8 ⋆ cell64 (c + 16#64) v16 ⋆
-        array64 (c + 24#64) dst ⋆ region (c + BitVec.ofNat 64 (24 + 8 * nfix)) (8 * k.toNat) ⋆
-        F_tail) m1 := sep_cast h4 (by ac_rfl)
-    dsimp only [F_tail] at hm1'
-    let cHdr : BitVec 64 :=
-      1#64 ||| BitVec.ofNat 64 sz <<< 32 ||| BitVec.ofNat 64 closureTag <<< 56
-    let cMeta : BitVec 64 := cloMetaWord fc.arity (nfix + k.toNat)
-    iterate 6 lc_hstep; dsimp only
-    have hcHdrEq : (1#64 ||| BitVec.ofNat 64 sz <<< (OfNat.ofNat 32 : BitVec 64) |||
-        245#64 <<< (OfNat.ofNat 56 : BitVec 64)) = cHdr := by dsimp [cHdr]; congr 1
-    erw [hcHdrEq]; lc_hsteps_nogrp
-    have hcMetaEq : (BitVec.ofNat 64 fc.arity |||
-        (BitVec.ofNat 64 nfix + k) <<< (OfNat.ofNat 16 : BitVec 64)) = cMeta := by
-      dsimp [cMeta, cloMetaWord]; rw [hv9]
-    let F_L1 : Mem 64 → Prop :=
-      cell64 c cHdr ⋆ cell64 (c + 8#64) fc.funId ⋆ cell64 (c + 16#64) cMeta ⋆
-      region (c + BitVec.ofNat 64 (24 + 8 * nfix)) (8 * k.toNat) ⋆ cell64 f fc.header ⋆
-      cell64 (f + 8#64) fc.funId ⋆ cell64 (f + 16#64) fc.cloMeta ⋆
-      region (f + BitVec.ofNat 64 (24 + 8 * nfix)) (fc.csSz - (24 + 8 * nfix)) ⋆
-      rtC0Inv rt st' ⋆ lcnfHeap objs ⋆ R
-    have hm4 : (array64 (c + 24#64) dst ⋆ array64 (f + 24#64) fc.fields ⋆ F_L1) m := by
-      dsimp only [F_L1]; framecalc using hm
-    refine wp_while_state (fun (s : Nat × List (BitVec 64)) => (BitVec.ofNat 64 s.1, ()))
-      (fun s => nfix - s.1) (fun (i, curDst) curM => i ≤ nfix ∧ curDst.length = nfix ∧
-        curDst.take i = fc.fields.take i ∧
-        (array64 (c + 24#64) curDst ⋆ array64 (f + 24#64) fc.fields ⋆ F_L1) curM)
-      (fun _ hJ1 => hJ1 (0, dst) m ⟨Nat.zero_le _, hdstLen, by simp, hm4⟩)
-      (fun J1 (i, curDst) mL1 ⟨hiLe, hDstLen, hTakeEq, hmL1⟩ hIH1 => by
-        dsimp; lc_hsteps_nogrp
-        · have hiLt : i < nfix := by
-            rw [Nat.mod_eq_of_lt (by omega : i < 2 ^ 64),
-              Nat.mod_eq_of_lt (by omega : nfix < 2 ^ 64)] at hc; exact hc
-          lc_hsteps_nogrp
-          have hiNat : (BitVec.ofNat 64 i).toNat = i := Nat.mod_eq_of_lt (by omega)
-          erw [show BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) by bv_omega]
-          refine hIH1 (i + 1, curDst.set i fc.fields[i]) _ (by omega)
-            ⟨by omega, by simp [hDstLen], list_take_set_succ (by omega) hiLt hTakeEq, ?_⟩
-          simp only [hiNat] at hm; rw [sep_assoc]; exact hm
-        · have hiEq : i = nfix := by
-            rw [Nat.mod_eq_of_lt (by omega : i < 2 ^ 64),
-              Nat.mod_eq_of_lt (by omega : nfix < 2 ^ 64)] at hc; omega
-          subst hiEq
-          have hCurEq : curDst = fc.fields := clo_take_eq_of_take_eq hDstLen rfl hTakeEq
-          rw [hCurEq] at hmL1
-          let C_mem : Mem 64 → Prop := cloNewObjMem c fc sz k.toNat fc.fields
-          have hmL1_pack : (rtC0Inv rt st' ⋆ lcnfObjMem fc ⋆ C_mem ⋆ lcnfHeap objs ⋆ R) mL1 := by
-            dsimp only [F_L1, C_mem, cloNewObjMem] at hmL1 ⊢; framecalc using hmL1
-          have hmL1_hdr : (cell64 f fc.header ⋆ lcnfObjBody fc ⋆ rtC0Inv rt st' ⋆ C_mem ⋆
-              lcnfHeap objs ⋆ R) mL1 := by
-            have h1 := hmL1_pack; rw [lcnfObjMem_eq_header_body fc, hfcAddr] at h1
-            exact sep_cast h1 (by ac_rfl)
-          lc_hsteps_nogrp
-          rw [LcnfObj.header_rc fc hfcWf.2.2.2.1 hfcWf.2.2.2.2.1 hfcWf.2.2.2.2.2.1]
-          refine wp_join_group (fun _ m2 => Q (c, ()) m2)
-            (fun _ _ m2 hQ => by dsimp; exact hQ) ?_
-          intro J2 hJ2; lc_hsteps_nogrp
-          · have hrc1 : fc.rc = 1#32 := by have := fc.rc.isLt; bv_omega
-            have hFreePre : (rtC0Inv rt st' ⋆ freeObjLayout f fc.totalBytes fc.header ⋆
-                ((C_mem ⋆ lcnfHeap objs) ⋆ R)) mL1 := by
-              have h1 : (lcnfObjMem fc ⋆ (rtC0Inv rt st' ⋆ C_mem ⋆ lcnfHeap objs ⋆ R)) mL1 :=
-                sep_cast hmL1_pack (by ac_rfl)
-              have h2 := sep_mono (P := lcnfObjMem fc)
-                (P' := freeObjLayout fc.addr fc.totalBytes fc.header)
-                (fun _ hx => lcnfObjMem_to_freeObjLayout hfcWf hx) h1
-              rw [hfcAddr] at h2; exact sep_cast h2 (by ac_rfl)
-            refine wp_call_of_spec _ _ ?_; apply hFree
-            have hEven : ¬(f &&& 1#64 ≠ 0#64) := fun h => h (BitVec.eq_of_toNat_eq (by
-              rw [BitVec.toNat_and, BitVec.toNat_zero,
-                show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]; omega))
-            dsimp [lcnfFreeObjSpec]; simp only [hEven, ↓reduceIte]
-            refine ⟨st', fc.header, fc.totalBytes, (C_mem ⋆ lcnfHeap objs) ⋆ R, hf_ne0, hf_al,
-              hfcWf.2.2.2.2.2.2.1, hfcWf.2.2.2.2.2.2.2.1, hfcWf.2.2.2.2.2.2.2.2.1, hFreePre, ?_⟩
-            intro st'' mFree hMeta2 hRem2 _ hmFree
-            refine hJ2 () mFree (hPost c st'' objs mFree hcNe0 hcAlign
-              (Lib.preservesMeta_trans hMeta1 hMeta2) (by omega) (by simp [hrc1]) ?_)
-            simp only [hrc1, ↓reduceIte, sep_emp, C_mem, cloNewObjMem, sz, nfix, sep_assoc]
-              at hmFree ⊢
-            exact hmFree
-          · have hrcNe1 : fc.rc ≠ 1#32 := fun hEq => hc (by rw [hEq]; rfl)
-            let F_L3 : Mem 64 → Prop := rtC0Inv rt st' ⋆ C_mem ⋆ R
-            refine wp_while_state (fun (s : Nat × List LcnfObj) => (BitVec.ofNat 64 s.1, ()))
-              (fun s => nfix - s.1) (fun (j, curObjs) curM => j ≤ nfix ∧
-                CloUnderIncRel (fc.fields.take j) objs curObjs ∧
-                (lcnfHeap curObjs ⋆ (lcnfObjMem fc ⋆ F_L3)) curM)
-              (fun _ hJ3 => hJ3 (0, objs) mL1 ⟨Nat.zero_le _, cloUnderIncRel_init hObjsWf hObjsCl,
-                by dsimp [F_L3]; exact sep_cast hmL1_pack (by ac_rfl)⟩)
-              (fun J3 (j, curObjs) mL3 ⟨hjLe, hRel, hmL3⟩ hIH3 => by
-                dsimp; lc_hsteps_nogrp
-                · have hjLt : j < nfix := by
-                    rw [Nat.mod_eq_of_lt (by omega : j < 2 ^ 64),
-                      Nat.mod_eq_of_lt (by omega : nfix < 2 ^ 64)] at hc; exact hc
-                  have hmL3_arr : (array64 (f + 24#64) fc.fields ⋆
-                      (cell64 f fc.header ⋆ cell64 (f + 8#64) fc.funId ⋆
-                        cell64 (f + 16#64) fc.cloMeta ⋆
-                        region (f + BitVec.ofNat 64 (24 + 8 * nfix)) (fc.csSz - (24 + 8 * nfix)) ⋆
-                        lcnfHeap curObjs ⋆ F_L3)) mL3 := by framecalc using hmL3
-                  lc_hsteps_nogrp
-                  simp only [show (BitVec.ofNat 64 j).toNat = j from Nat.mod_eq_of_lt (by omega)]
-                  let p : BitVec 64 := fc.fields[j]
-                  refine wp_join_state0 (fun (curObjs' : List LcnfObj) (curM4 : Mem 64) =>
-                      CloUnderIncRel (fc.fields.take (j + 1)) objs curObjs' ∧
-                      (lcnfHeap curObjs' ⋆ (lcnfObjMem fc ⋆ F_L3)) curM4)
-                    (fun _ curObjs' m4 ⟨hRel', hm4'⟩ => by
-                      lc_hsteps_nogrp
-                      erw [show BitVec.ofNat 64 j + 1#64 = BitVec.ofNat 64 (j + 1) by bv_omega]
-                      exact hIH3 (j + 1, curObjs') m4 (by omega) ⟨by omega, hRel', hm4'⟩) ?_
-                  intro J4 hJ4; lc_hsteps_nogrp
-                  · obtain ⟨o0, ho0Mem, ho0Addr⟩ := hFieldsMem p (List.getElem_mem hjLt) ‹_›
-                    rw [List.mem_iff_getElem] at ho0Mem
-                    obtain ⟨idx, hidx0, rfl⟩ := ho0Mem
-                    rcases hRel with ⟨hlenRel, hClRel, hForallRel⟩
-                    have hidx : idx < curObjs.length := by omega
-                    have hrow := hForallRel _ (zip_mem_pair hlenRel hidx0 hidx)
-                    dsimp only at hrow
-                    rcases hrow with ⟨hCurWf, hCurAddr, _, _, _, _, _, _, _, _, _, _, _, hCurRc⟩
-                    have hCurAddrP : curObjs[idx].addr = p := hCurAddr.trans ho0Addr
-                    have huniq : ∀ j' (hj' : j' < curObjs.length),
-                        j' ≠ idx → curObjs[j'].addr ≠ p := fun j' hj' hji => by
-                      rw [← hCurAddrP]; exact (lcnfHeap_addr_ne hmL3 hidx hj' hji.symm).symm
-                    refine wp_load_of (hCurAddrP ▸ lcnfHeap_load_header hidx hmL3) ?_
-                    lc_hsteps_nogrp
-                    rw [LcnfObj.header_rc curObjs[idx] hCurWf.2.2.2.1 hCurWf.2.2.2.2.1
-                      hCurWf.2.2.2.2.2.1]
-                    refine wp_join_state0 (fun (curObjs' : List LcnfObj) (curM5 : Mem 64) =>
-                        CloUnderIncRel (fc.fields.take (j + 1)) objs curObjs' ∧
-                        (lcnfHeap curObjs' ⋆ (lcnfObjMem fc ⋆ F_L3)) curM5)
-                      (fun _ curObjs' m5 hm5 => hJ4 curObjs' m5 hm5) ?_
-                    intro J5 hJ5
-                    have hbound : curObjs[idx].rc.toInt < 2147483647 := by
-                      rcases hCurRc with ⟨_, hz⟩ | ⟨hpos0, hrcSum⟩
-                      · rw [hz]; decide
-                      · have hle : (fc.fields.take j).count p + 1 ≤ fc.fields.count p := by
-                          simpa [p] using list_count_take_lt fc.fields hjLt
-                        have hB := hRcBound objs[idx] (List.getElem_mem hidx0) hpos0
-                        rw [ho0Addr] at hB; rw [hrcSum, ho0Addr]; omega
-                    lc_hsteps_nogrp
-                    · have hRcNz32 : curObjs[idx].rc ≠ 0#32 := fun h0 =>
-                        ‹¬BitVec.ofNat 64 curObjs[idx].rc.toNat = 0#64› (by rw [h0]; rfl)
-                      have hst := lcnfHeap_store_rc hidx (curObjs[idx].rc + 1#32) hmL3
-                      rw [hCurAddrP, ← lcnfObjHeader_add1 curObjs[idx] hCurWf.2.2.2.1
-                        hCurWf.2.2.2.2.1 hCurWf.2.2.2.2.2.1 hCurWf.2.2.1 hbound] at hst
-                      refine wp_store_sep hst (fun mL3' hmL3' => hJ5 _ mL3' ⟨?_, hmL3'⟩)
-                      rw [← List.take_append_getElem hjLt]
-                      exact cloUnderIncRel_step_pos ⟨hlenRel, hClRel, hForallRel⟩ hidx
-                        hCurAddrP hRcNz32 hbound huniq
-                    · exfalso
-                      have hrcNat : curObjs[idx].rc.toNat < 2147483647 := by
-                        have hnn := hCurWf.2.2.1; rw [BitVec.toInt_eq_toNat_cond] at hnn hbound
-                        split at hbound <;> omega
-                      rw [Nat.mod_eq_of_lt (Nat.lt_trans curObjs[idx].rc.isLt
-                          (by decide : 2 ^ 32 < 2 ^ 64)),
-                        show (2147483647 : Nat) % 2 ^ 64 = 2147483647 from rfl] at hc; omega
-                    · have hRcZ32 : curObjs[idx].rc = 0#32 := by
-                        have := curObjs[idx].rc.isLt; bv_omega
-                      refine hJ5 curObjs mL3 ⟨?_, hmL3⟩; rw [← List.take_append_getElem hjLt]
-                      exact cloUnderIncRel_step_zero ⟨hlenRel, hClRel, hForallRel⟩ hidx
-                        hCurAddrP hRcZ32 huniq
-                  · refine hJ4 curObjs mL3 ⟨?_, hmL3⟩; rw [← List.take_append_getElem hjLt]
-                    exact cloUnderIncRel_step_skip hRel ‹_›
-                · have hjEq : j = nfix := by
-                    rw [Nat.mod_eq_of_lt (by omega : j < 2 ^ 64),
-                      Nat.mod_eq_of_lt (by omega : nfix < 2 ^ 64)] at hc; omega
-                  subst hjEq
-                  have hRelFull : CloUnderIncRel fc.fields objs curObjs := by
-                    rwa [List.take_of_length_le (Nat.le_refl _)] at hRel
-                  refine wp_join_group (fun _ m6 => Q (c, ()) m6)
-                    (fun _ _ m6 hQ => hJ2 () m6 hQ) ?_
-                  intro J6 hJ6; lc_hsteps_nogrp
-                  · have hlt := objWf_rc_lt hfcWf
-                    have hgt1 : 1 < fc.rc.toNat := by
-                      have hprev := ‹1 % 2 ^ 64 < fc.rc.toNat % 2 ^ 64›
-                      rwa [Nat.mod_eq_of_lt (by omega : fc.rc.toNat < 2 ^ 64)] at hprev
-                    have hst := lcnfObjMem_store_rc (fc.rc - 1#32)
-                      (show (lcnfObjMem fc ⋆ (lcnfHeap curObjs ⋆ F_L3)) mL3 from
-                        sep_cast hmL3 (by ac_rfl))
-                    rw [hfcAddr, ← lcnfObjHeader_sub1 fc hfcWf.2.2.2.1 hfcWf.2.2.2.2.1
-                      hfcWf.2.2.2.2.2.1 hfcWf.2.2.1 hgt1] at hst
-                    refine wp_store_sep hst (fun mL3' hmL3' => ?_)
-                    have hrcNz : fc.rc ≠ 0#32 := fun h0 => by
-                      have : fc.rc.toNat = 0 := by rw [h0]; rfl
-                      omega
-                    refine hJ6 () mL3' (hPost c st' curObjs mL3' hcNe0 hcAlign hMeta1 hRem1
-                      (by simp only [hrcNe1, ↓reduceIte]; exact hRelFull) ?_)
-                    simp only [hrcNe1, ↓reduceIte, hrcNz]
-                    dsimp only [F_L3, C_mem, cloNewObjMem, sz, nfix] at hmL3' ⊢
-                    framecalc using hmL3'
-                  · exfalso; have hrcLt : fc.rc.toNat < 2147483648 := objWf_rc_lt hfcWf
-                    rw [Nat.mod_eq_of_lt (Nat.lt_trans fc.rc.isLt (by decide : 2 ^ 32 < 2 ^ 64)),
-                      show (2147483648 : Nat) % 2 ^ 64 = 2147483648 from rfl] at hc; omega
-                  · have hlt := objWf_rc_lt hfcWf
-                    have hrc0 : fc.rc = 0#32 := by have := fc.rc.isLt; bv_omega
-                    refine hJ6 () mL3 (hPost c st' curObjs mL3 hcNe0 hcAlign hMeta1 hRem1
-                      (by simp only [hrcNe1, ↓reduceIte]; exact hRelFull) ?_)
-                    have hwr0 : fc.withRc 0#32 = fc := by
-                      cases fc; simp only [LcnfObj.withRc] at hrc0 ⊢; subst hrc0; rfl
-                    simp only [hrc0, show (0#32 : BitVec 32) ≠ 1#32 by decide, ↓reduceIte,
-                      show (0#32 - 0#32 : BitVec 32) = 0#32 from rfl, hwr0]
-                    dsimp only [F_L3, C_mem, cloNewObjMem, sz, nfix] at hmL3 ⊢
-                    framecalc using hmL3))
+  clear hm
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      dsimp only; erw [hcloAr, hcloNf]
+      refine wp_join_group (fun _ _ => False) (fun _ _ _ hf => False.elim hf) ?_
+      intro _J0 _hJ0
+      sym =>
+        fsteps_nogrp
+        all_goals ftactic =>
+          first
+            | (exfalso; c0_grind)
+            | (dsimp only; rw [hv11]
+               refine wp_call_ret1 _ _ (fun c m1 => ∃ st',
+                   c ≠ 0#64 ∧ c.toNat % 8 = 0 ∧ st'.PreservesMeta st ∧ st'.rem ≤ st.rem ∧
+                   ((rtC0Inv rt st' ⋆ region c sz) ⋆ (lcnfObjMem fc ⋆ lcnfHeap objs ⋆ R)) m1) ?_ ?_
+               · apply hAlloc
+                 have hsz : (BitVec.ofNat 64 sz).toNat = sz := Nat.mod_eq_of_lt (by omega)
+                 have hal : align8 (BitVec.ofNat 64 sz).toNat = sz := by
+                   unfold align8; rw [hsz]; omega
+                 refine ⟨st, lcnfObjMem fc ⋆ lcnfHeap objs ⋆ R,
+                   by dsimp only [Arg.val]; rw [hsz]; omega,
+                   by dsimp only [Arg.val]; rw [hal]; exact hMinSz,
+                   by dsimp only [Arg.val]; rw [hal]
+                      exact Nat.lt_trans hMaxSz (by decide : 65536 < rtMaxObjBytes),
+                   by dsimp only [Arg.val]; rw [hal]; exact hRoom, hmAlloc,
+                   fun c st' m1 hc0 hcAl hmMeta hmRem hm1 => by
+                     dsimp only [Arg.val] at hm1; rw [hal] at hm1
+                     exact ⟨st', hc0, hcAl, hmMeta, hmRem, hm1⟩⟩
+               · intro c m1 ⟨st', hcNe0, hcAlign, hMeta1, hRem1, hm1⟩
+                 let F_tail : Mem 64 → Prop := cell64 f fc.header ⋆
+                   cell64 (f + 16#64) fc.cloMeta ⋆ array64 (f + 24#64) fc.fields ⋆
+                   region (f + BitVec.ofNat 64 (24 + 8 * nfix)) (fc.csSz - (24 + 8 * nfix)) ⋆
+                   rtC0Inv rt st' ⋆ lcnfHeap objs ⋆ R
+                 have hm1_r : (region c sz ⋆ (cell64 (f + 8#64) fc.funId ⋆ F_tail)) m1 := by
+                   dsimp only [F_tail]; framecalc using hm1
+                 obtain ⟨v0, h0⟩ := sep_ex_l.mp
+                   (sep_mono (fun _ h => split_clo_region (by omega) h) hm1_r)
+                 obtain ⟨v8, h1⟩ := sep_ex_l.mp h0
+                 obtain ⟨v16, h2⟩ := sep_ex_l.mp h1
+                 obtain ⟨dst, h3⟩ := sep_ex_l.mp h2
+                 obtain ⟨hdstLen, h4⟩ := sep_pure_l.mp h3
+                 have hm1' : (cell64 c v0 ⋆ cell64 (c + 8#64) v8 ⋆ cell64 (c + 16#64) v16 ⋆
+                     cell64 (f + 8#64) fc.funId ⋆
+                     array64 (c + 24#64) dst ⋆
+                     region (c + BitVec.ofNat 64 (24 + 8 * nfix)) (8 * k.toNat) ⋆
+                     F_tail) m1 := sep_cast h4 (by ac_rfl)
+                 clear hm1 hm1_r h0 h1 h2 h3 h4
+                 let cHdr : BitVec 64 :=
+                   1#64 ||| BitVec.ofNat 64 sz <<< 32 ||| BitVec.ofNat 64 closureTag <<< 56
+                 let cMeta : BitVec 64 := cloMetaWord fc.arity (nfix + k.toNat)
+                 have hcHdrEq : (1#64 ||| BitVec.ofNat 64 sz <<< (OfNat.ofNat 32 : BitVec 64) |||
+                     245#64 <<< (OfNat.ofNat 56 : BitVec 64)) = cHdr := by dsimp [cHdr]; congr 1
+                 have hcMetaEq : (BitVec.ofNat 64 fc.arity |||
+                     (BitVec.ofNat 64 nfix + k) <<< (OfNat.ofNat 16 : BitVec 64)) = cMeta := by
+                   dsimp [cMeta, cloMetaWord]; rw [hv9]
+                 sym =>
+                   fsteps_nogrp
+                   ftactic =>
+                     rename_i m4 hm4Raw
+                     let F_L1 : Mem 64 → Prop :=
+                       cell64 c cHdr ⋆ cell64 (c + 8#64) fc.funId ⋆ cell64 (c + 16#64) cMeta ⋆
+                       region (c + BitVec.ofNat 64 (24 + 8 * nfix)) (8 * k.toNat) ⋆
+                       cell64 f fc.header ⋆ cell64 (f + 8#64) fc.funId ⋆
+                       cell64 (f + 16#64) fc.cloMeta ⋆
+                       region (f + BitVec.ofNat 64 (24 + 8 * nfix)) (fc.csSz - (24 + 8 * nfix)) ⋆
+                       rtC0Inv rt st' ⋆ lcnfHeap objs ⋆ R
+                     have hm4 : (array64 (c + 24#64) dst ⋆ array64 (f + 24#64) fc.fields ⋆
+                         F_L1) m4 := by
+                       dsimp only [F_tail, F_L1] at hm4Raw ⊢
+                       have hcHdr' : (1#64 ||| BitVec.ofNat 64 sz <<< 32 |||
+                           17654110539292344320#64) = cHdr := by
+                         dsimp [cHdr, closureTag]
+                       have hcMeta' : (BitVec.ofNat 64 fc.arity |||
+                           (BitVec.ofNat 64 nfix + k) <<< 16) = cMeta := by
+                         dsimp [cMeta, cloMetaWord]; rw [hv9]
+                       rw [hcHdr', hcMeta'] at hm4Raw
+                       exact sep_cast hm4Raw (by ac_rfl)
+                     clear hm4Raw
+                     refine rt_wp_while_state
+                       (fun (s : Nat × List (BitVec 64)) => (BitVec.ofNat 64 s.1, ()))
+                       (fun s => nfix - s.1)
+                       (fun (i, curDst) curM => i ≤ nfix ∧ curDst.length = nfix ∧
+                         curDst.take i = fc.fields.take i ∧
+                         (array64 (c + 24#64) curDst ⋆ array64 (f + 24#64) fc.fields ⋆ F_L1) curM)
+                       (fun _ hJ1 => hJ1 (0, dst) m4 ⟨Nat.zero_le _, hdstLen, by simp, hm4⟩)
+                       (fun J1 (i, curDst) mL1 ⟨hiLe, hDstLen, hTakeEq, hmL1⟩ hIH1 => by
+                         dsimp
+                         sym =>
+                           fsteps_nogrp
+                           ftactic =>
+                             have hiLt : i < nfix := by
+                               have h1 : i < 2 ^ 64 := by omega
+                               have h2 : nfix < 2 ^ 64 := by omega
+                               c0_grind
+                             have hidxEq : (8#64 * BitVec.ofNat 64 i).toNat / 8 = i := by bv_omega
+                             sym =>
+                               fsteps_nogrp
+                               ftactic =>
+                                 rename_i mNext pk hpk _ hmNext
+                                 subst hpk
+                                 simp only [hidxEq] at hmNext
+                                 erw [show BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) by
+                                   bv_omega]
+                                 refine hIH1 (i + 1, curDst.set i fc.fields[i]) mNext (by omega)
+                                   ⟨by omega, by simp [hDstLen],
+                                     list_take_set_succ (by omega) hiLt hTakeEq, ?_⟩
+                                 exact sep_cast hmNext (by ac_rfl)
+                           ftactic =>
+                             have hiEq : i = nfix := by
+                               have h1 : i < 2 ^ 64 := by omega
+                               have h2 : nfix < 2 ^ 64 := by omega
+                               c0_grind
+                             subst hiEq
+                             have hCurEq : curDst = fc.fields :=
+                               clo_take_eq_of_take_eq hDstLen rfl hTakeEq
+                             rw [hCurEq] at hmL1
+                             let C_mem : Mem 64 → Prop := cloNewObjMem c fc sz k.toNat fc.fields
+                             have hmL1_pack : (rtC0Inv rt st' ⋆ lcnfObjMem fc ⋆ C_mem ⋆
+                                 lcnfHeap objs ⋆ R) mL1 := by
+                               dsimp only [F_L1, C_mem, cloNewObjMem] at hmL1 ⊢
+                               framecalc using hmL1
+                             clear hmL1
+                             sym =>
+                               fsteps_nogrp
+                               ftactic =>
+                                 rw [LcnfObj.header_rc fc hfcWf.2.2.2.1 hfcWf.2.2.2.2.1
+                                   hfcWf.2.2.2.2.2.1]
+                                 refine wp_join_group (fun _ m2 => Q (c, ()) m2)
+                                   (fun _ _ m2 hQ => by dsimp; exact hQ) ?_
+                                 intro J2 hJ2
+                                 sym =>
+                                   fsteps_nogrp
+                                   ftactic =>
+                                     have hrc1 : fc.rc = 1#32 := by
+                                       have := fc.rc.isLt; bv_omega
+                                     have hFreePre : (rtC0Inv rt st' ⋆
+                                         freeObjLayout f fc.totalBytes fc.header ⋆
+                                         ((C_mem ⋆ lcnfHeap objs) ⋆ R)) mL1 := by
+                                       have h1 : (lcnfObjMem fc ⋆ (rtC0Inv rt st' ⋆ C_mem ⋆
+                                           lcnfHeap objs ⋆ R)) mL1 := sep_cast hmL1_pack (by ac_rfl)
+                                       have h2 := sep_mono (P := lcnfObjMem fc)
+                                         (P' := freeObjLayout fc.addr fc.totalBytes fc.header)
+                                         (fun _ hx => lcnfObjMem_to_freeObjLayout hfcWf hx) h1
+                                       rw [hfcAddr] at h2; exact sep_cast h2 (by ac_rfl)
+                                     refine wp_call_of_spec _ _ ?_; apply hFree
+                                     have hEven : ¬(f &&& 1#64 ≠ 0#64) := fun h => h
+                                       (BitVec.eq_of_toNat_eq (by
+                                         rw [BitVec.toNat_and, BitVec.toNat_zero,
+                                           show (1#64 : BitVec 64).toNat = 1 from rfl,
+                                           Nat.and_one_is_mod]; omega))
+                                     dsimp [lcnfFreeObjSpec, vals, Arg.val]
+                                     simp only [hEven, ↓reduceIte]
+                                     refine ⟨st', fc.header, fc.totalBytes,
+                                       (C_mem ⋆ lcnfHeap objs) ⋆ R, hf_ne0, hf_al,
+                                       hfcWf.2.2.2.2.2.2.1, hfcWf.2.2.2.2.2.2.2.1,
+                                       hfcWf.2.2.2.2.2.2.2.2.1, hFreePre, ?_⟩
+                                     intro st'' mFree hMeta2 hRem2 _ hmFree
+                                     refine hJ2 () mFree (hPost c st'' objs mFree hcNe0 hcAlign
+                                       (Lib.preservesMeta_trans hMeta1 hMeta2) (by omega)
+                                       (by simp [hrc1]) ?_)
+                                     simp only [hrc1, ↓reduceIte, sep_emp, C_mem, cloNewObjMem, sz,
+                                       nfix, sep_assoc] at hmFree ⊢
+                                     exact hmFree
+                                   ftactic =>
+                                     have hrcNe1 : fc.rc ≠ 1#32 := fun hEq =>
+                                       (by assumption : ¬ BitVec.ofNat 64 fc.rc.toNat = 1#64)
+                                         (by rw [hEq]; rfl)
+                                     let F_L3 : Mem 64 → Prop := rtC0Inv rt st' ⋆ C_mem ⋆ R
+                                     refine rt_wp_while_state
+                                       (fun (s : Nat × List LcnfObj) => (BitVec.ofNat 64 s.1, ()))
+                                       (fun s => nfix - s.1)
+                                       (fun (j, curObjs) curM => j ≤ nfix ∧
+                                         CloUnderIncRel (fc.fields.take j) objs curObjs ∧
+                                         (lcnfHeap curObjs ⋆ (lcnfObjMem fc ⋆ F_L3)) curM)
+                                       (fun _ hJ3 => hJ3 (0, objs) mL1
+                                         ⟨Nat.zero_le _, cloUnderIncRel_init hObjsWf hObjsCl,
+                                           by dsimp [F_L3]; exact sep_cast hmL1_pack (by ac_rfl)⟩)
+                                       (fun J3 (j, curObjs) mL3 ⟨hjLe, hRel, hmL3⟩ hIH3 => by
+                                         dsimp
+                                         have hidxEq : (8#64 * BitVec.ofNat 64 j).toNat / 8 =
+                                             j := by bv_omega
+                                         sym =>
+                                           fsteps_nogrp
+                                           ftactic =>
+                                             have hjLt : j < nfix := by
+                                               have h1 : j < 2 ^ 64 := by omega
+                                               have h2 : nfix < 2 ^ 64 := by omega
+                                               c0_grind
+                                             simp only [hidxEq]
+                                             let p : BitVec 64 := fc.fields[j]
+                                             refine wp_join_state0
+                                               (fun (curObjs' : List LcnfObj)
+                                                    (curM4 : Mem 64) =>
+                                                 CloUnderIncRel (fc.fields.take (j + 1)) objs
+                                                   curObjs' ∧
+                                                 (lcnfHeap curObjs' ⋆
+                                                   (lcnfObjMem fc ⋆ F_L3)) curM4)
+                                               (fun _ curObjs' m4 ⟨hRel', hm4'⟩ => by
+                                                 have hStep := hIH3 (j + 1, curObjs') m4 (by omega)
+                                                   ⟨by omega, hRel', hm4'⟩
+                                                 clear hm4'
+                                                 sym =>
+                                                   fsteps_nogrp
+                                                   ftactic =>
+                                                     erw [show BitVec.ofNat 64 j + 1#64 =
+                                                       BitVec.ofNat 64 (j + 1) by bv_omega]
+                                                     exact hStep) ?_
+                                             intro J4 hJ4
+                                             have hSkipCont : p &&& 1#64 ≠ 0#64 →
+                                                 J4 () mL3 := fun hOdd => by
+                                               refine hJ4 curObjs mL3 ⟨?_, hmL3⟩
+                                               rw [← List.take_append_getElem hjLt]
+                                               exact cloUnderIncRel_step_skip hRel hOdd
+                                             have hmWrap : True →
+                                                 (lcnfHeap curObjs ⋆ (lcnfObjMem fc ⋆ F_L3)) mL3 :=
+                                               fun _ => hmL3
+                                             clear hmL3
+                                             sym =>
+                                               fsteps_nogrp
+                                               ftactic =>
+                                                 obtain ⟨o0, ho0Mem, ho0Addr⟩ :=
+                                                   hFieldsMem p (List.getElem_mem hjLt)
+                                                     (by assumption)
+                                                 rw [List.mem_iff_getElem] at ho0Mem
+                                                 obtain ⟨idx, hidx0, rfl⟩ := ho0Mem
+                                                 rcases hRel with ⟨hlenRel, hClRel, hForallRel⟩
+                                                 have hidx : idx < curObjs.length := by omega
+                                                 have hrow := hForallRel _
+                                                   (zip_mem_pair hlenRel hidx0 hidx)
+                                                 dsimp only at hrow
+                                                 rcases hrow with
+                                                   ⟨hCurWf, hCurAddr, _, _, _, _, _, _, _, _,
+                                                     _, _, _, hCurRc⟩
+                                                 have hCurAddrP : curObjs[idx].addr = p :=
+                                                   hCurAddr.trans ho0Addr
+                                                 have huniq : ∀ j' (hj' : j' < curObjs.length),
+                                                     j' ≠ idx → curObjs[j'].addr ≠ p :=
+                                                   fun j' hj' hji => by
+                                                     rw [← hCurAddrP]
+                                                     exact (lcnfHeap_addr_ne (hmWrap trivial)
+                                                       hidx hj' hji.symm).symm
+                                                 rw [wp_load]
+                                                 refine ⟨curObjs[idx].header,
+                                                   hCurAddrP ▸ lcnfHeap_load_header hidx
+                                                     (hmWrap trivial), ?_⟩
+                                                 sym =>
+                                                   fsteps_nogrp
+                                                   ftactic =>
+                                                     rw [LcnfObj.header_rc curObjs[idx]
+                                                       hCurWf.2.2.2.1 hCurWf.2.2.2.2.1
+                                                       hCurWf.2.2.2.2.2.1]
+                                                     refine wp_join_state0
+                                                       (fun (curObjs' : List LcnfObj)
+                                                            (curM5 : Mem 64) =>
+                                                         CloUnderIncRel
+                                                           (fc.fields.take (j + 1)) objs
+                                                           curObjs' ∧
+                                                         (lcnfHeap curObjs' ⋆
+                                                           (lcnfObjMem fc ⋆ F_L3)) curM5)
+                                                       (fun _ curObjs' m5 hm5 =>
+                                                         hJ4 curObjs' m5 hm5) ?_
+                                                     intro J5 hJ5
+                                                     have hbound :
+                                                         curObjs[idx].rc.toInt < 2147483647 := by
+                                                       rcases hCurRc with ⟨_, hz⟩ |
+                                                         ⟨hpos0, hrcSum⟩
+                                                       · rw [hz]; decide
+                                                       · have hle : (fc.fields.take j).count
+                                                             fc.fields[j] + 1 ≤
+                                                             fc.fields.count fc.fields[j] :=
+                                                           list_count_take_lt fc.fields hjLt
+                                                         have hB := hRcBound objs[idx]
+                                                           (List.getElem_mem hidx0) hpos0
+                                                         rw [ho0Addr] at hB
+                                                         rw [hrcSum, ho0Addr]
+                                                         change objs[idx].rc.toInt +
+                                                           ((fc.fields.take j).count
+                                                             fc.fields[j] : Int) < 2147483647
+                                                         change objs[idx].rc.toInt +
+                                                           (fc.fields.count fc.fields[j] : Int) <
+                                                           2147483648 at hB
+                                                         omega
+                                                     have hrcNat :
+                                                         curObjs[idx].rc.toNat < 2147483647 := by
+                                                       have hnn := hCurWf.2.2.1
+                                                       rw [BitVec.toInt_eq_toNat_cond] at hnn hbound
+                                                       split at hbound <;> omega
+                                                     sym =>
+                                                       fsteps_nogrp
+                                                       ftactic =>
+                                                         have hRcNz32 :
+                                                             curObjs[idx].rc ≠ 0#32 :=
+                                                           fun h0 =>
+                                                             (by assumption :
+                                                               ¬ BitVec.ofNat 64
+                                                                 curObjs[idx].rc.toNat = 0#64)
+                                                               (by rw [h0]; rfl)
+                                                         have hst := lcnfHeap_store_rc hidx
+                                                           (curObjs[idx].rc + 1#32)
+                                                           (hmWrap trivial)
+                                                         rw [hCurAddrP,
+                                                           ← lcnfObjHeader_add1 curObjs[idx]
+                                                             hCurWf.2.2.2.1 hCurWf.2.2.2.2.1
+                                                             hCurWf.2.2.2.2.2.1 hCurWf.2.2.1
+                                                             hbound] at hst
+                                                         refine FC.Head.head_wp_store rfl rfl hst
+                                                           (fun mL3' hmL3' =>
+                                                             hJ5 _ mL3' ⟨?_, hmL3'⟩)
+                                                         rw [← List.take_append_getElem hjLt]
+                                                         exact cloUnderIncRel_step_pos
+                                                           ⟨hlenRel, hClRel, hForallRel⟩ hidx
+                                                           hCurAddrP hRcNz32 hbound huniq
+                                                       ftactic =>
+                                                         have hRcZ32 :
+                                                             curObjs[idx].rc = 0#32 := by
+                                                           have := curObjs[idx].rc.isLt
+                                                           bv_omega
+                                                         refine hJ5 curObjs mL3
+                                                           ⟨?_, hmWrap trivial⟩
+                                                         rw [← List.take_append_getElem hjLt]
+                                                         exact cloUnderIncRel_step_zero
+                                                           ⟨hlenRel, hClRel, hForallRel⟩ hidx
+                                                           hCurAddrP hRcZ32 huniq
+                                               ftactic =>
+                                                 exact hSkipCont (by assumption)
+                                           ftactic =>
+                                             have hjEq : j = nfix := by
+                                               have h1 : j < 2 ^ 64 := by omega
+                                               have h2 : nfix < 2 ^ 64 := by omega
+                                               c0_grind
+                                             subst hjEq
+                                             have hRelFull : CloUnderIncRel fc.fields objs
+                                                 curObjs := by
+                                               rwa [List.take_of_length_le (Nat.le_refl _)] at hRel
+                                             refine wp_join_group (fun _ m6 => Q (c, ()) m6)
+                                               (fun _ _ m6 hQ => hJ2 () m6 hQ) ?_
+                                             intro J6 hJ6
+                                             have hrcLt : fc.rc.toNat < 2147483648 :=
+                                               objWf_rc_lt hfcWf
+                                             have hStoreDec : 1 < fc.rc.toNat →
+                                                 storeOk mL3 i64 f ∧
+                                                 (lcnfObjMem (fc.withRc (fc.rc - 1#32)) ⋆
+                                                   (lcnfHeap curObjs ⋆ F_L3))
+                                                   (storeMem mL3 i64 f (fc.header - 1#64)) :=
+                                               fun hgt1 => by
+                                                 have hst := lcnfObjMem_store_rc (fc.rc - 1#32)
+                                                   (show (lcnfObjMem fc ⋆
+                                                       (lcnfHeap curObjs ⋆ F_L3)) mL3 from
+                                                     sep_cast hmL3 (by ac_rfl))
+                                                 rwa [hfcAddr, ← lcnfObjHeader_sub1 fc
+                                                   hfcWf.2.2.2.1 hfcWf.2.2.2.2.1 hfcWf.2.2.2.2.2.1
+                                                   hfcWf.2.2.1 hgt1] at hst
+                                             have hDoneZero : fc.rc = 0#32 → J6 () mL3 :=
+                                               fun hrc0 => by
+                                                 refine hJ6 () mL3 (hPost c st' curObjs mL3
+                                                   hcNe0 hcAlign hMeta1 hRem1
+                                                   (by simp only [hrcNe1, ↓reduceIte];
+                                                       exact hRelFull) ?_)
+                                                 have hwr0 : fc.withRc 0#32 = fc := by
+                                                   cases fc
+                                                   simp only [LcnfObj.withRc] at hrc0 ⊢
+                                                   subst hrc0; rfl
+                                                 simp only [hrc0,
+                                                   show (0#32 : BitVec 32) ≠ 1#32 by decide,
+                                                   ↓reduceIte,
+                                                   show (0#32 - 0#32 : BitVec 32) = 0#32 from rfl,
+                                                   hwr0]
+                                                 dsimp only [F_L3, C_mem, cloNewObjMem, sz, nfix]
+                                                   at hmL3 ⊢
+                                                 framecalc using hmL3
+                                             clear hmL3
+                                             sym =>
+                                               fsteps_nogrp
+                                               ftactic =>
+                                                 have hgt1 : 1 < fc.rc.toNat := by
+                                                   have hlt64 : fc.rc.toNat < 2 ^ 64 :=
+                                                     Nat.lt_trans fc.rc.isLt (by decide)
+                                                   have h := (by assumption :
+                                                     1 % 2 ^ 64 < fc.rc.toNat % 2 ^ 64)
+                                                   rwa [Nat.mod_eq_of_lt hlt64] at h
+                                                 refine FC.Head.head_wp_store rfl rfl
+                                                   (hStoreDec hgt1) (fun mL3' hmL3' => ?_)
+                                                 have hrcNz : fc.rc ≠ 0#32 := fun h0 => by
+                                                   have : fc.rc.toNat = 0 := by rw [h0]; rfl
+                                                   omega
+                                                 refine hJ6 () mL3' (hPost c st' curObjs mL3'
+                                                   hcNe0 hcAlign hMeta1 hRem1
+                                                   (by simp only [hrcNe1, ↓reduceIte];
+                                                       exact hRelFull) ?_)
+                                                 simp only [hrcNe1, ↓reduceIte, hrcNz]
+                                                 dsimp only [F_L3, C_mem, cloNewObjMem, sz, nfix]
+                                                   at hmL3' ⊢
+                                                 framecalc using hmL3'
+                                               ftactic =>
+                                                 have hrc0 : fc.rc = 0#32 := by
+                                                   have := fc.rc.isLt; bv_omega
+                                                 exact hDoneZero hrc0)))
 
 end
 

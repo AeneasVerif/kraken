@@ -223,6 +223,41 @@ theorem normIdx_mul_mod_mod (a b m : Nat) : (a * (b % m)) % m = (a * b) % m := b
 theorem normIdx_mod_mod (a m : Nat) : a % m % m = a % m :=
   Nat.mod_mod a m
 
+theorem normIdx_mod_2pow32_mod_32 (a : Nat) : a % 2 ^ 32 % 32 = a % 32 :=
+  Nat.mod_mod_of_dvd a ⟨2 ^ 27, by decide⟩
+theorem normIdx_mod_2pow64_mod_64 (a : Nat) : a % 2 ^ 64 % 64 = a % 64 :=
+  Nat.mod_mod_of_dvd a ⟨2 ^ 58, by decide⟩
+theorem normIdx_mod_2pow32_mod_64 (a : Nat) : a % 2 ^ 32 % 64 = a % 64 :=
+  Nat.mod_mod_of_dvd a ⟨2 ^ 26, by decide⟩
+theorem normIdx_mod_2pow16_mod_16 (a : Nat) : a % 2 ^ 16 % 16 = a % 16 :=
+  Nat.mod_mod_of_dvd a ⟨2 ^ 12, by decide⟩
+theorem normIdx_mod_2pow8_mod_8 (a : Nat) : a % 2 ^ 8 % 8 = a % 8 :=
+  Nat.mod_mod_of_dvd a ⟨2 ^ 5, by decide⟩
+theorem normIdx_mod_256_mod_8 (a : Nat) : a % 256 % 8 = a % 8 :=
+  Nat.mod_mod_of_dvd a ⟨32, by decide⟩
+theorem normIdx_mod_2pow16_mod_2pow32 (a : Nat) : a % 2 ^ 16 % 2 ^ 32 = a % 2 ^ 16 :=
+  Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt a (by decide)) (by decide))
+theorem normIdx_mod_256_mod_2pow32 (a : Nat) : a % 256 % 2 ^ 32 = a % 256 :=
+  Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt a (by decide)) (by decide))
+theorem normIdx_mod_2pow16_mod_32 (a : Nat) : a % 2 ^ 16 % 32 = a % 32 :=
+  Nat.mod_mod_of_dvd a ⟨2 ^ 11, by decide⟩
+theorem normIdx_mod_256_mod_32 (a : Nat) : a % 256 % 32 = a % 32 :=
+  Nat.mod_mod_of_dvd a ⟨8, by decide⟩
+theorem normIdx_ofNat32_toNat_mod_32 (n : Nat) : (BitVec.ofNat 32 n).toNat % 32 = n % 32 := by
+  rw [BitVec.toNat_ofNat]; exact normIdx_mod_2pow32_mod_32 n
+theorem normIdx_ofNat64_toNat_mod_64 (n : Nat) : (BitVec.ofNat 64 n).toNat % 64 = n % 64 := by
+  rw [BitVec.toNat_ofNat]; exact normIdx_mod_2pow64_mod_64 n
+theorem normIdx_ofNat32_toNat_mod_64 (n : Nat) : (BitVec.ofNat 32 n).toNat % 64 = n % 64 := by
+  rw [BitVec.toNat_ofNat]; exact normIdx_mod_2pow32_mod_64 n
+theorem normIdx_ofNat16_toNat_mod_16 (n : Nat) : (BitVec.ofNat 16 n).toNat % 16 = n % 16 := by
+  rw [BitVec.toNat_ofNat]; exact normIdx_mod_2pow16_mod_16 n
+theorem normIdx_ofNat8_toNat_mod_8 (n : Nat) : (BitVec.ofNat 8 n).toNat % 8 = n % 8 := by
+  rw [BitVec.toNat_ofNat]; exact normIdx_mod_2pow8_mod_8 n
+theorem normIdx_bv64_mul4_toNat (k : BitVec 64) : (k * 4#64).toNat = (4 * k.toNat) % 2 ^ 64 := by
+  rw [BitVec.toNat_mul, show (4#64).toNat = 4 from rfl, Nat.mul_comm]
+theorem normIdx_bv64_mul8_toNat (k : BitVec 64) : (k * 8#64).toNat = (8 * k.toNat) % 2 ^ 64 := by
+  rw [BitVec.toNat_mul, show (8#64).toNat = 8 from rfl, Nat.mul_comm]
+
 theorem fc_forall_eq {α : Sort _} {p q : α → Prop} (h : ∀ x, p x = q x) :
     (∀ x, p x) = (∀ x, q x) :=
   propext ⟨fun hp x => (h x) ▸ hp x, fun hq x => (h x) ▸ hq x⟩
@@ -565,6 +600,26 @@ private def mentionsSpatialOrWp (e : Expr) : Bool :=
     ``LeanQbe.T.array, ``LeanQbe.T.array64
   ]
 
+private def hasNestedOrOfNatMod (e : Expr) : Bool :=
+  (e.find? fun sub =>
+    let s := sub.consumeMData
+    let outerLhs? :=
+      if s.isAppOfArity ``HMod.hMod 6 && (s.getArg! 0).isConstOf ``Nat then
+        some (s.getArg! 4)
+      else if s.isAppOfArity ``Nat.mod 2 then
+        some (s.getArg! 0)
+      else none
+    match outerLhs? with
+    | some inner =>
+      let i0 := inner.consumeMData
+      (i0.isAppOfArity ``HMod.hMod 6 && (i0.getArg! 0).isConstOf ``Nat) ||
+        i0.isAppOfArity ``Nat.mod 2 ||
+        (i0.isAppOfArity ``BitVec.toNat 2 &&
+          let bv := (i0.getArg! 1).consumeMData
+          bv.isAppOfArity ``BitVec.ofNat 2 || bv.isAppOfArity ``BitVec.setWidth 3 ||
+            bv.isAppOfArity ``BitVec.zeroExtend 3)
+    | none => false).isSome
+
 private def needsBvIdxNorm (ty : Expr) : Bool :=
   if ty.hasExprMVar then false
   else
@@ -572,11 +627,12 @@ private def needsBvIdxNorm (ty : Expr) : Bool :=
       | .forallE _ _ b _ => !b.hasLooseBVar 0
       | _ => true
     nonDep && !mentionsSpatialOrWp ty &&
-      hasConstAny ty #[``BitVec.toNat] &&
-      hasConstAny ty #[
-        ``HShiftLeft.hShiftLeft, ``HShiftRight.hShiftRight,
-        ``HMul.hMul, ``BitVec.setWidth, ``BitVec.zeroExtend, ``HAnd.hAnd
-      ]
+      ((hasConstAny ty #[``BitVec.toNat] &&
+        hasConstAny ty #[
+          ``HShiftLeft.hShiftLeft, ``HShiftRight.hShiftRight,
+          ``HMul.hMul, ``BitVec.setWidth, ``BitVec.zeroExtend, ``HAnd.hAnd
+        ]) ||
+       hasNestedOrOfNatMod ty)
 
 private partial def evalNormIdxNat? (e0 : Expr) : Option Nat := do
   let e := e0.consumeMData
@@ -724,6 +780,7 @@ private def mkChildTier2Factory :
 private initialize normIdxThmsRef : IO.Ref (Option Sym.Simp.Theorems) ← IO.mkRef none
 
 private def normIdxThmNames : Array Name := #[
+  ``normIdx_bv64_mul4_toNat, ``normIdx_bv64_mul8_toNat,
   ``BitVec.toNat_add, ``BitVec.toNat_sub, ``BitVec.toNat_mul,
   ``BitVec.toNat_udiv, ``BitVec.toNat_umod, ``BitVec.toNat_and,
   ``BitVec.toNat_setWidth, ``BitVec.toNat_ofNat,
@@ -734,11 +791,19 @@ private def normIdxThmNames : Array Name := #[
   ``normIdx_bv32_setWidth64_toNat,
   ``normIdx_bv32_shr1_nat_toNat, ``normIdx_bv32_shr1_toNat,
   ``normIdx_bv32_and_7fffffff_toNat,
+  ``normIdx_ofNat32_toNat_mod_32, ``normIdx_ofNat64_toNat_mod_64,
+  ``normIdx_ofNat32_toNat_mod_64, ``normIdx_ofNat16_toNat_mod_16,
+  ``normIdx_ofNat8_toNat_mod_8,
   ``Nat.add_zero, ``Nat.zero_add, ``Nat.mul_one, ``Nat.one_mul,
   ``Nat.mul_zero, ``Nat.zero_mul, ``Nat.sub_zero, ``Nat.div_one,
   ``Nat.shiftLeft_eq, ``Nat.shiftRight_eq_div_pow,
   ``normIdx_mod_add_mod, ``normIdx_add_mod_mod,
   ``normIdx_mod_mul_mod, ``normIdx_mul_mod_mod, ``normIdx_mod_mod,
+  ``normIdx_mod_2pow32_mod_32, ``normIdx_mod_2pow64_mod_64,
+  ``normIdx_mod_2pow32_mod_64, ``normIdx_mod_2pow16_mod_16,
+  ``normIdx_mod_2pow8_mod_8, ``normIdx_mod_256_mod_8,
+  ``normIdx_mod_2pow16_mod_2pow32, ``normIdx_mod_256_mod_2pow32,
+  ``normIdx_mod_2pow16_mod_32, ``normIdx_mod_256_mod_32,
   ``normIdx_nat_not_le, ``normIdx_nat_not_lt,
   ``normIdx_not_not_lt, ``normIdx_not_not_le,
   ``normIdx_bv_lt, ``normIdx_bv_le
@@ -2081,10 +2146,10 @@ private def repackPostHeap (g : Meta.Grind.Goal) (parent : LocalContext)
         restoreState b
     if let some (pf', ty') := repacked? then
       let preRepackLCtx := (← cur.mvarId.getDecl).lctx
-      let (mNext, addedLets) ← cur.mvarId.withContext do
+      let (mNext, extractedLetFVs) ← cur.mvarId.withContext do
         let mut mCur := cur.mvarId
         let mut tyCur := ty'
-        let mut addedLets := false
+        let mut extractedLetFVs : Array FVarId := #[]
         if v2 then
           let letTargets := (← FC.postHeapLetExtractHookRef.get) tyCur
           for (lName, lVal) in letTargets do
@@ -2094,7 +2159,7 @@ private def repackPostHeap (g : Meta.Grind.Goal) (parent : LocalContext)
             let (lFv, mIntroLet) ← mDef.intro1P
             tyCur := tyCur.replace fun sub => if sub == lVal then some (.fvar lFv) else none
             mCur := mIntroLet
-            addedLets := true
+            extractedLetFVs := extractedLetFVs.push lFv
         let mAssert ← mCur.assert `hm tyCur pf'
         let (_, mIntro) ← mAssert.intro1P
         let dIntro ← mIntro.getDecl
@@ -2102,12 +2167,25 @@ private def repackPostHeap (g : Meta.Grind.Goal) (parent : LocalContext)
         let mClean ← mkFreshExprMVarAt lctx' dIntro.localInstances dIntro.type
           .syntheticOpaque dIntro.userName
         mIntro.assign mClean
-        return (mClean.mvarId!, addedLets)
+        return (mClean.mvarId!, extractedLetFVs)
       cur := { cur with mvarId := mNext }
-      if addedLets then
+      if !extractedLetFVs.isEmpty then
         let dNext ← mNext.getDecl
         cur ← Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run' cur <|
           withLCtx dNext.lctx dNext.localInstances (FC.internaliseDecls dNext.lctx preRepackLCtx)
+        -- Hide extracted `let` binders after internalising so `grind` learns them without
+        -- shifting `rename_i` binder counts across call sites.
+        let mHidden ← cur.mvarId.withContext do
+          if ← cur.mvarId.isAssigned then
+            return cur.mvarId
+          let dNow ← cur.mvarId.getDecl
+          let lctx' := extractedLetFVs.foldl
+            (fun lc fv => if lc.contains fv then lc.setKind fv .implDetail else lc) dNow.lctx
+          let mClean ← mkFreshExprMVarAt lctx' dNow.localInstances dNow.type
+            .syntheticOpaque dNow.userName
+          cur.mvarId.assign mClean
+          return mClean.mvarId!
+        cur := { cur with mvarId := mHidden }
   return cur
 
 def runFcallGoal (g : Meta.Grind.Goal) (spec? : Option Expr) (using? : Option Expr)

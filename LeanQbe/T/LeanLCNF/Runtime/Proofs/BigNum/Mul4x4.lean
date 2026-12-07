@@ -107,6 +107,7 @@ private theorem set8_take8 (xs : List (BitVec 64)) (r0 r1 r2 r3 r4 r5 r6 r7 : Bi
     · simp
     · omega
 
+set_option linter.unusedVariables false in
 /-- Unified WP soundness proof for the inline `4×4` multiply fast path (`mul4x4Expr`). -/
 public theorem mul4x4_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     {a na b nb out : BitVec 64}
@@ -126,10 +127,8 @@ public theorem mul4x4_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
       limbsVal (outXs'.take tn) = prod →
       (array64 out outXs' ⋆ (array64 b bXs ⋆ R)) m' →
       Q (BitVec.ofNat 64 tn, ()) m') :
-    wp Γ Q X (mul4x4Expr a na b nb out) m := by
+    wp Γ Q X (mul4x4Expr a b out) m := by
   unfold mul4x4Expr
-  dsimp only [LeanQbe.T.FC.Ext.exprJnzT, LeanQbe.T.FC.Ext.exprJnzF, LeanQbe.T.FC.Ext.exprLetK,
-    LeanQbe.T.FC.Ext.exprGroupEntry, cast_eq, ↓reduceDIte]
   -- Load a[0..3]
   step_addr; rw [wp_load]; refine ⟨a0, hA0, ?_⟩
   step_addr; rw [wp_load]; refine ⟨a1, hA1, ?_⟩

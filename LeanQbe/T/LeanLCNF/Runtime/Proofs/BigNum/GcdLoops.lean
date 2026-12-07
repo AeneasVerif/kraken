@@ -454,6 +454,7 @@ public theorem gcdNb1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 4. Top-63-Bit Extraction (`gcdExtract_wp`) -/
 
+set_option linter.unusedVariables false in
 public theorem gcdExtract_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {na nb u v t0 t1 : BitVec 64} {Js : Tup Cont [[i64, i64]]}
     {sU sV : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -478,7 +479,7 @@ public theorem gcdExtract_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (sV[nb.toNat - 1]'(by omega)) >>> (64 - lz.toNat)
           else 0#64
       Js.1 (uh64, vh64, ()) m) :
-    wp Γ Q X (gcdExtractExpr na nb u v t0 t1
+    wp Γ Q X (gcdExtractExpr na nb u v
       (sU[na.toNat - 1]'(by omega)) (sU[na.toNat - 1]'(by omega)).clz Js) m := by
   let topU := sU[na.toNat - 1]'(by omega)
   let lz := topU.clz
@@ -761,6 +762,7 @@ private theorem gcd_limbsVal_take_min_succ (xs : List (BitVec 64)) (n k : Nat)
   · simp only [hlt, ↓reduceDIte, Nat.min_eq_right (by omega : n ≤ k + 1),
       Nat.min_eq_right (by omega : n ≤ k), Nat.mul_zero, Nat.add_zero]
 
+set_option linter.unusedVariables false in
 public theorem gcdLincombPair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     {na nb u v t0 t1 p1 n1 p2 n2 cA cB cC cD : BitVec 64}
@@ -781,7 +783,7 @@ public theorem gcdLincombPair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (array64 p1 sP1 ⋆ array64 p2 sP2 ⋆ array64 t0 sT0' ⋆ array64 t1 sT1' ⋆ R) m' →
       Js.1 (BitVec.ofNat 64 (limbLenNat Uk), BitVec.ofNat 64 (limbLenNat Vk),
         t0, t1, u, v, ()) m') :
-    wp Γ Q X (gcdLincombPairExpr na nb u v t0 t1 Js p1 n1 p2 n2 cA cB cC cD) m := by
+    wp Γ Q X (gcdLincombPairExpr na u v t0 t1 Js p1 n1 p2 n2 cA cB cC cD) m := by
   unfold gcdLincombPairExpr
   -- Loop 1: `t0[k] = (cA * p1[k] - cB * p2[k])`
   refine wp_loop_inv

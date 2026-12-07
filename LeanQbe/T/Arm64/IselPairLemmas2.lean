@@ -1123,7 +1123,7 @@ private theorem shiftAnchor_addr_eq (xbv : BitVec 64) (o anchor : Int64) :
 
 private theorem wr_setXReg_self (s : MachineData) (x : XReg) :
     wr s x (s.regs.getXReg x).toBitVec = s := by
-  rcases s with ⟨regs, st, m⟩
+  rcases s with ⟨regs, vr, st, m⟩
   simp only [wr, MachineData.mk.injEq, and_true]
   exact Reg64s.setXReg_getXReg_self regs x
 

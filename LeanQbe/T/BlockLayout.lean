@@ -416,11 +416,76 @@ def updateChainHeads (n : Nat) (chainNext : Array Nat) (cu : Nat) :
     if nxt ≥ n then ch'
     else updateChainHeads n chainNext cu fuel nxt ch'
 
-/-- Untrusted profile-free Pettis-Hansen chain planner producing a permutation of `0..n-1`. -/
-def planOrder {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) : List Nat :=
+/-- Pure first-order arm hotness rank for choosing the 1-branch `jcc` target when neither
+successor of a conditional terminator is immediately adjacent in `order`. -/
+def brHotRank (n : Nat) (dom hdrMask : Array BlockMask) (loopDepth : Array Nat)
+    (innerHdr : Array Int) (isColdAny : BlockMask) (u v : Nat) : Nat :=
+  let hu := innerHdr[u]!
+  let inL : Nat := if hu ≥ 0 && inBitMask hdrMask[hu.toNat]! v then 1 else 0
+  let back : Nat := if v < n && inBitMask dom[u]! v then 1 else 0
+  let notC : Nat := if inBitMask isColdAny v then 0 else 1
+  inL * 10000 + back * 1000 + notC * 100 + loopDepth[v]!
+
+/-- First-order check whether block `u` (followed in `order` by `nxt?`) should invert its
+2-instruction conditional terminator (`jcc cold; jmp hot` -> `jncc hot; jmp cold`). -/
+def shouldFlipBlock {D C : Type} (bs : Array (RawBlock D C)) (lmap : List (Sym × Nat))
+    (dom hdrMask : Array BlockMask) (loopDepth : Array Nat) (innerHdr : Array Int)
+    (isColdAny : BlockMask) (u : Nat) (nxt? : Option Nat) : Bool :=
+  let n := bs.size
+  match bs[u]!.term with
+  | .condFall _ tgt =>
+    let fv := u + 1
+    if fv < n && nxt? != some fv then
+      match lookupBid lmap tgt with
+      | some tv =>
+        nxt? != some tv &&
+          brHotRank n dom hdrMask loopDepth innerHdr isColdAny u fv >
+          brHotRank n dom hdrMask loopDepth innerHdr isColdAny u tv
+      | none => false
+    else false
+  | .condJmp _ tgt fall =>
+    let adj :=
+      match nxt? with
+      | some nxt =>
+        if h : nxt < bs.size then
+          let nl := bs[nxt].allLbls
+          nl.contains fall || nl.contains tgt
+        else false
+      | none => false
+    if adj then false
+    else
+      match lookupBid lmap tgt, lookupBid lmap fall with
+      | some tv, some fv =>
+        brHotRank n dom hdrMask loopDepth innerHdr isColdAny u fv >
+        brHotRank n dom hdrMask loopDepth innerHdr isColdAny u tv
+      | _, _ => false
+  | _ => false
+
+/-- First-order kernel-fast scan computing the per-block polarity-flip bitmask along `order`. -/
+def computeFlipMask {D C : Type} (bs : Array (RawBlock D C)) (lmap : List (Sym × Nat))
+    (dom hdrMask : Array BlockMask) (loopDepth : Array Nat) (innerHdr : Array Int)
+    (isColdAny : BlockMask) : List Nat → BlockMask → BlockMask
+  | [], acc => acc
+  | [u], acc =>
+    if shouldFlipBlock bs lmap dom hdrMask loopDepth innerHdr isColdAny u none then
+      maskSet acc u
+    else acc
+  | u :: nxt :: rest, acc =>
+    let acc' :=
+      if shouldFlipBlock bs lmap dom hdrMask loopDepth innerHdr isColdAny u (some nxt) then
+        maskSet acc u
+      else acc
+    computeFlipMask bs lmap dom hdrMask loopDepth innerHdr isColdAny (nxt :: rest) acc'
+
+/-- Untrusted profile-free Pettis-Hansen chain planner producing a permutation of `0..n-1`
+together with a per-block bitmask `flipMask` requesting branch-polarity inversion
+(`jcc cold_exit; jmp hot_backedge` -> `jncc hot_backedge; jmp cold_exit`) when neither
+successor of a conditional terminator is immediately adjacent in the emitted layout. -/
+def planOrderAndFlips {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) :
+    List Nat × BlockMask :=
   let n := bs.size
   if n ≤ 2 then
-    List.range n
+    (List.range n, 0)
   else
     let lmap := buildLabelMap bs
     let (succs, preds) := buildCfg bs lmap
@@ -711,7 +776,14 @@ def planOrder {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) : L
           | some c => (c :: ord, maskSet placed c)
           | none => (ord, placed)
 
-    orderedC.reverse.flatMap fun cid => collectChainMembers n chainNext n cid []
+    let order := orderedC.reverse.flatMap fun cid => collectChainMembers n chainNext n cid []
+    let flipMask :=
+      computeFlipMask bs lmap dom hdrMask loopDepth innerHdr isColdAny order 0
+    (order, flipMask)
+
+/-- Untrusted profile-free Pettis-Hansen chain planner producing a permutation of `0..n-1`. -/
+def planOrder {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) : List Nat :=
+  (planOrderAndFlips ops bs).1
 
 /-! ## 4. Verified Permutation Checker & Emitter -/
 
@@ -754,9 +826,11 @@ def checkPerm {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
   checkPermAux ops bs order
 
 /-- Emit the rewritten terminator directives (and any referenced label targets) for block `bid`
-given the labels `nextLbls` of the immediately following block in `order`. -/
+given the labels `nextLbls` of the immediately following block in `order`. When neither successor
+of a conditional branch is immediately adjacent and `flipMask` has bit `bid` set, invert polarity
+(`mkCond (negCond cc) fall; mkJmp tgt`) so hot backedges/warm arms take 1 branch instead of 2. -/
 def emitTermWithRefs {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
-    (bid : Nat) (nextLbls : List Sym) : List D × List Sym :=
+    (bid : Nat) (nextLbls : List Sym) (flipMask : BlockMask := 0) : List D × List Sym :=
   if h : bid < bs.size then
     let b := bs[bid]
     match b.term with
@@ -775,25 +849,30 @@ def emitTermWithRefs {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D 
         let fl := bs[bid + 1].idLbl
         if nextLbls.contains fl then ([ops.mkCond cc tgt], [tgt])
         else if nextLbls.contains tgt then ([ops.mkCond (ops.negCond cc) fl], [fl])
+        else if flipMask != 0 && inBitMask flipMask bid then
+          ([ops.mkCond (ops.negCond cc) fl, ops.mkJmp tgt], [fl, tgt])
         else ([ops.mkCond cc tgt, ops.mkJmp fl], [tgt, fl])
       else ([ops.mkCond cc tgt], [tgt])
     | .condJmp cc tgt fall =>
       if nextLbls.contains fall then ([ops.mkCond cc tgt], [tgt])
       else if nextLbls.contains tgt then ([ops.mkCond (ops.negCond cc) fall], [fall])
+      else if flipMask != 0 && inBitMask flipMask bid then
+        ([ops.mkCond (ops.negCond cc) fall, ops.mkJmp tgt], [fall, tgt])
       else ([ops.mkCond cc tgt, ops.mkJmp fall], [tgt, fall])
   else ([], [])
 
 /-- Compute `(emittedTerm, referencedLabels)` for every block in `order`. -/
-def collectTerms {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) :
+def collectTerms {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (flipMask : BlockMask := 0) :
     List Nat → List (Nat × List D) × List Sym
   | [] => ([], [])
   | [bid] =>
-    let (td, refs) := emitTermWithRefs ops bs bid []
+    let (td, refs) := emitTermWithRefs ops bs bid [] flipMask
     ([(bid, td)], refs)
   | bid :: nxt :: rest =>
     let nextLbls := if h : nxt < bs.size then bs[nxt].allLbls else []
-    let (td, refs) := emitTermWithRefs ops bs bid nextLbls
-    let (tailTerms, tailRefs) := collectTerms ops bs (nxt :: rest)
+    let (td, refs) := emitTermWithRefs ops bs bid nextLbls flipMask
+    let (tailTerms, tailRefs) := collectTerms ops bs flipMask (nxt :: rest)
     ((bid, td) :: tailTerms, refs ++ tailRefs)
 
 /-- Emit directives for one placed block `(bid, termDirs)` given the set of referenced targets. -/
@@ -808,10 +887,10 @@ def emitOneBlock {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
     b.lbls.map ops.mkLabel ++ synDirs ++ b.body ++ termDirs
   else []
 
-/-- Emit the complete laid-out directive list for a validated `order`. -/
+/-- Emit the complete laid-out directive list for a validated `order` and `flipMask`. -/
 def emitPerm {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
-    (order : List Nat) : List D :=
-  let (terms, usedRefs) := collectTerms ops bs order
+    (order : List Nat) (flipMask : BlockMask := 0) : List D :=
+  let (terms, usedRefs) := collectTerms ops bs flipMask order
   terms.flatMap fun (bid, td) => emitOneBlock ops bs usedRefs bid td
 
 /-- Top-level verified block-placement & branch-polarity layout pass.
@@ -841,9 +920,10 @@ def layoutDirs {D C : Type} (ops : LayoutOps D C) (dirs : List D) : List D :=
                 let bs := blocksList.toArray
                 if !blocksTermsValid bs then dirs
                 else
-                  let order := planOrder ops bs
-                  if !checkPerm ops bs order then dirs
-                  else emitPerm ops bs order
+                  match planOrderAndFlips ops bs with
+                  | (order, flipMask) =>
+                    if !checkPerm ops bs order then dirs
+                    else emitPerm ops bs order flipMask
 
 end BlockLayout
 end LeanQbe.T

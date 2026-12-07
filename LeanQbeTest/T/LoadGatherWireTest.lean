@@ -18,6 +18,7 @@ import LeanQbe.T.OptFlatLoadGatherLemmas
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.IrPrepassLemmas
+import LeanQbe.T.FastInterp.LoadGatherPass
 import LeanQbe.T.Examples.Bitblast.Src.Full
 import LeanQbe.T.Examples.Cec.Src.Module
 import LeanQbe.T.Examples.FastInterp.KitLemmas
