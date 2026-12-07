@@ -149,29 +149,42 @@ public theorem kissat_compact_queue_sift_wp (Γ : Env) :
                       fsteps_nogrp
                       · ftactic => exact hm1
                       · ftactic =>
-                          rename_i pk1 hpk1 hlen1 hm1' m2 pk2 hpk2 hlen2 hm2
-                          let rv := st.wsL[(st.root * 4#64).toNat / 4]'hr_idx
-                          have hrv_in : ∃ j, j < n.toNat ∧ some rv = ws[j]? := by
-                            obtain ⟨j, hj, hj_eq⟩ := st.hlo st.root.toNat hr_lt
-                            refine ⟨j, hj, ?_⟩
-                            rw [← hj_eq, ← hr4_div, List.getElem?_eq_getElem hr_idx]
-                          have hws_n : n.toNat ≤ st.wsL.length := by rw [st.hlen]; exact hn_le
-                          have h1 := slice_set_lo_pres (dst := (st.root * 4#64).toNat / 4)
-                            (v := cst.cv) (by rw [hr4_div]; exact hr_lt) hws_n cst.hcv_in
-                            st.hlen st.hhi st.hlo
-                          have hws1_n : n.toNat ≤
-                              (st.wsL.set ((st.root * 4#64).toNat / 4) cst.cv).length := by
-                            rw [List.length_set]; exact hws_n
-                          have h2 := slice_set_lo_pres (dst := (cst.ch * 4#64).toNat / 4)
-                            (v := rv) (by rw [hc4_div]; exact cst.hlt) hws1_n hrv_in
-                            h1.1 h1.2.1 h1.2.2
-                          have hpk_eq : pk2 = (st.wsL.set ((st.root * 4#64).toNat / 4) cst.cv).set
-                              ((cst.ch * 4#64).toNat / 4) rv := by
-                            rw [hpk2, hpk1]
-                          rw [← hpk_eq] at h2
-                          refine hL ⟨cst.ch, pk2, cst.hlt, h2.1, h2.2.1, h2.2.2⟩ m2 ?_ ?_
-                          · dsimp only; have := cst.hgt; have := cst.hlt; omega
-                          · dsimp only; rw [Std.ExtHashMap.sep_assoc]; exact hm2
+                          refine wp_join0 (fun m2 => m2 = m') ?_ ?_
+                          · rintro _ m2 rfl
+                            rw [Blocks.get_here]
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                rename_i pk1 hpk1 hlen1 hm1' m2 pk2 hpk2 hlen2 hm2
+                                let rv := st.wsL[(st.root * 4#64).toNat / 4]'hr_idx
+                                have hrv_in : ∃ j, j < n.toNat ∧ some rv = ws[j]? := by
+                                  obtain ⟨j, hj, hj_eq⟩ := st.hlo st.root.toNat hr_lt
+                                  refine ⟨j, hj, ?_⟩
+                                  rw [← hj_eq, ← hr4_div, List.getElem?_eq_getElem hr_idx]
+                                have hws_n : n.toNat ≤ st.wsL.length := by rw [st.hlen]; exact hn_le
+                                have h1 := slice_set_lo_pres (dst := (st.root * 4#64).toNat / 4)
+                                  (v := cst.cv) (by rw [hr4_div]; exact hr_lt) hws_n cst.hcv_in
+                                  st.hlen st.hhi st.hlo
+                                have hws1_n : n.toNat ≤
+                                    (st.wsL.set ((st.root * 4#64).toNat / 4) cst.cv).length := by
+                                  rw [List.length_set]; exact hws_n
+                                have h2 := slice_set_lo_pres (dst := (cst.ch * 4#64).toNat / 4)
+                                  (v := rv) (by rw [hc4_div]; exact cst.hlt) hws1_n hrv_in
+                                  h1.1 h1.2.1 h1.2.2
+                                have hpk_eq : pk2 =
+                                    (st.wsL.set ((st.root * 4#64).toNat / 4) cst.cv).set
+                                      ((cst.ch * 4#64).toNat / 4) rv := by
+                                  rw [hpk2, hpk1]
+                                rw [← hpk_eq] at h2
+                                refine hL ⟨cst.ch, pk2, cst.hlt, h2.1, h2.2.1, h2.2.2⟩ m2 ?_ ?_
+                                · dsimp only; have := cst.hgt; have := cst.hlt; omega
+                                · dsimp only; rw [Std.ExtHashMap.sep_assoc]; exact hm2
+                          · intro _ _
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic => exact hm1
+                              · ftactic => rfl
+                              · ftactic => rfl
                   · intro J hJ
                     have hch_gt : st.root.toNat < (st.root <<< 1#64 + 1#64).toNat := by
                       rw [hch_eq]; omega
@@ -255,12 +268,22 @@ public theorem kissat_compact_queue_sift_wp (Γ : Env) :
                                         st.wsL[(st.root <<< 1#64 + 1#64 + 1#64).toNat]'hc2_ws := by
                                     congr 1
                                   rw [hget, ← hj_eq, List.getElem?_eq_getElem hc2_ws]
-                                sym =>
-                                  fsteps_nogrp
-                                  · ftactic =>
-                                      exact hJ1 ⟨ch2, sv, ss, hc2_gt, hc2_lt, hsv_in⟩ m1 rfl
-                                  · ftactic =>
-                                      exact hJ1 ⟨ch, cv, cs, hch_gt, hch_lt, hcv_in⟩ m1 rfl
+                                refine wp_join0 (fun m2 => m2 = m1) ?_ ?_
+                                · rintro _ m2 rfl
+                                  rw [Blocks.get_here]
+                                  sym =>
+                                    fsteps
+                                    ftactic =>
+                                      exact hJ1 ⟨ch2, sv, ss, hc2_gt, hc2_lt, hsv_in⟩ m2 rfl
+                                · intro _ _
+                                  sym =>
+                                    fsteps_nogrp
+                                    · ftactic => rfl
+                                    · ftactic => rfl
+                                    · ftactic =>
+                                        exact hJ1 ⟨ch, cv, cs, hch_gt, hch_lt, hcv_in⟩ m1 rfl
+                                    · ftactic =>
+                                        exact hJ1 ⟨ch, cv, cs, hch_gt, hch_lt, hcv_in⟩ m1 rfl
                       · ftactic =>
                           exact hJ ⟨ch, cv, cs, hch_gt, hch_lt, hcv_in⟩ m1 rfl
       · intro _ L _ hL

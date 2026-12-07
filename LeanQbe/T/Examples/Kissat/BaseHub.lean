@@ -379,6 +379,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsInv
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsPhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Callees
+public import LeanQbe.T.Examples.Kissat.Proofs.Compact.CompactPosGuard
+public import LeanQbe.T.Examples.Kissat.Proofs.Compact.CompactTrail0
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.CompactWitness
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.VarsState
