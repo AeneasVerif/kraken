@@ -18,13 +18,16 @@ public import LeanQbe.T.FastInterp.SortShiftKernelLemmas
 # Soundness of Unified Stdlib Kernel Dispatch (`LeanQbe.T.FastInterp.Pack64StdKernelLemmas`)
 
 Proves `stepPackLimbStd_sound : PackStepSpec P pcByte hi mem bank (stepPackLimbStd ...)` (`<= std3`,
-`0` sorry, `0` unsafe) for opcode `130` covering all 6 verified pure-Lean stdlib kernels:
-* `MemKernel` (`subop = 0`), `Leb128Kernel` (`subop = 3`), `MemBitKernel` (`subop = 4`) via the
-  unified `packStepSpec_of_packedStepRel_liveAgree` combinator.
-* `LimbAddKernel` (`subop = 1`) and `ScanKernel` (`subop = 2`, all 3 variants: `u64AndNz`, `u8Ws`,
-  `u8Dec`) via `Pack64LimbLemmas.packStepSpec_of_avm_liveRel`.
-* `NatGcdKernel` (`subop = 5`) safely delegates to `stepPackCold` in bit-exact `runPackedSafe`
-  (with its separation-logical refinement theorem proved separately in `Pack64NatGcdLemmas`).
+`0` sorry, `0` unsafe) for opcode `130` covering all 9 verified pure-Lean stdlib kernels
+(`subop = 0..8`):
+* `MemKernel` (`subop = 0`), `ScanKernel` v2 (`subop = 2`: `u8WsRot`, `u32OrEq`, `u32ShlEq`),
+  `Leb128Kernel` (`subop = 3`), `MemBitKernel` (`subop = 4`), `IndirectScanKernel` (`subop = 6`),
+  and `SortShiftKernel` (`subop = 7`) via `packStepSpec_of_packedStepRel_liveAgree`.
+* `LimbAddKernel` (`subop = 1`) and `ScanKernel` v1 (`subop = 2`: `u64AndNz`, `u8Ws`, `u8Dec`) via
+  `Pack64LimbLemmas.packStepSpec_of_avm_liveRel`.
+* `NatGcdKernel` (`subop = 5`) and `Pack64Float64` (`subop = 8`) safely delegate to `stepPackCold`
+  in bit-exact `runPackedSafe` (with their refinement theorems proved separately in
+  `Pack64NatGcdLemmas` and `Pack64Float64Lemmas`).
 -/
 
 set_option autoImplicit false
