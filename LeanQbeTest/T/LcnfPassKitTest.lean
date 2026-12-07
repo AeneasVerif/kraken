@@ -3,7 +3,9 @@ module
 import LeanQbe.T.LeanLCNF.Basic
 meta import LeanQbe.T.LeanLCNF.Basic
 import LeanQbe.T.LeanLCNF.Passes.PassKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.Passes.PassKit
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # `Basic` `DecidableEq`/`LawfulBEq` & `Passes.PassKit` Test Suite (`LcnfPassKitTest`)
@@ -239,6 +241,15 @@ theorem str_append_empty_test {va r : PVal} (h : primStringP ["append"] [va, .st
 
 theorem prop_mark_test {a y r : PVal} (h : primP "String.propagateMark" [a, y] = some r) : r = y :=
   primP_propagateMark_id h (Or.inl ⟨rfl, a, rfl⟩)
+
+
+#assert_std3 code_beq_iff_eq_test
+#assert_std3 sampleCodeA_fresh_var_unused
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``sampleCodeA_fresh_jp_unused, ``ret_env_agree_test, ``hwp_ret_env_agree_test,
+  ``dead_let_elim_test, ``subst_rename_test, ``idMod_peval_adequacy_test, ``nat_add_zero_test,
+  ``nat_mul_zero_test, ``nat_diag_eq_test, ``uint_xor_zero_test, ``uint_diag_sub_test,
+  ``int64_diag_lt_test, ``float_toBits_test, ``str_append_empty_test, ``prop_mark_test]
 
 end LeanQbeTest.T.LcnfPassKitTest
 

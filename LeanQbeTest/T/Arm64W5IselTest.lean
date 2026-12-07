@@ -11,7 +11,7 @@ import LeanQbeTest.T.Arm64DirPreds
 import Kraken.AArch64.Parser
 meta import LeanQbe.T.Arm64.IselShift
 meta import LeanQbe.T.Arm64.IselNarrow
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbeTest.T.RegaTestKit
@@ -158,7 +158,7 @@ example :
 
 /-! ## 2. End-to-End Lowering Regressions & `Kissat.Plain` Check -/
 
-meta def hasAddScaledX16 (d : armTarget.toIsa.Directive) : Bool :=
+meta def hasAddScaledX16 (d : armIsa.Directive) : Bool :=
   (Kraken.AArch64.Print.directive d).startsWith "add x16, x"
 
 meta def sext32To64LoadFn : Fn :=
@@ -180,17 +180,14 @@ meta def leaNoBaseScaledDispFn : Fn :=
     .let_ (op2 (.add i64) (.var s) (.imm 12)) fun (r, ()) =>
     .ret (.var r, ())⟩
 
-#guard chk armTarget armLayout armLegalTarget [sext32To64LoadFn]
-#guard countDirs isLdrswDir
-    (codeOf armTarget armLegalTarget [sext32To64LoadFn]) == 1
-#guard countDirs isArmSext32Dir
-    (codeOf armTarget armLegalTarget [sext32To64LoadFn]) == 0
+#guard armChk [sext32To64LoadFn]
+#guard countDirs isLdrswDir (armCode [sext32To64LoadFn]) == 1
+#guard countDirs isArmSext32Dir (armCode [sext32To64LoadFn]) == 0
 
-#guard chk armTarget armLayout armLegalTarget [leaDispFn]
-#guard countDirs hasAddScaledX16
-    (codeOf armTarget armLegalTarget [leaDispFn]) ≥ 1
+#guard armChk [leaDispFn]
+#guard countDirs hasAddScaledX16 (armCode [leaDispFn]) ≥ 1
 
-#guard chk armTarget armLayout armLegalTarget [leaNoBaseScaledDispFn]
+#guard armChk [leaNoBaseScaledDispFn]
 
 #guard match Driver.compileFns armIsa armLegalTarget Examples.Kissat.Plain.plainModule.fns with
   | .ok code => code.length > 5000
@@ -335,8 +332,7 @@ theorem witness_cmp_zero_zext_jcc_cbz {s : MachineData}
     letI := cbzZextHost
     Host.label_eq_addrOf rfl ((Host.labelsUnique_of_nodup (by decide)).first rfl)
   refine armCmpZeroZextJcc_spec (h := cbzZextHost) (k := 0) (j := 2) (isZext := true) (co := .ule)
-    (n := 8) (r := .reg .X1) (l := "L_zero") (v := 0#8) rfl hc hl
-    (by simp [armScratch]) ha ?_
+    (n := 8) (r := .reg .X1) (l := "L_zero") (v := 0#8) rfl hc hl ha ?_
   intro s' _ _
   refine ⟨fun _ => Eventually.done _ rfl, fun hf => by simp [CmpOp.evalBits] at hf⟩
 

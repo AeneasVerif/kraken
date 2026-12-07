@@ -9,6 +9,9 @@ public import Std.Tactic.BVDecide.Reflect
 public import LeanQbe.T.Examples.Arisca.WasmFull.Proof
 public import LeanQbeTest.T.WasmAriscaBVBlast
 import Init.Data.BitVec.Bitblast
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Verified `BVExpr` -> `Bitblast.Ref.Aig` Bitblaster & `O(A)` AIGER Encoder (`WasmAriscaBVCore`)
@@ -1501,4 +1504,20 @@ theorem ushiftRight_nat_ge_zero (w k : Nat) (hk : w ≤ k) (x : BitVec w) : x >>
   exact BitVec.getLsbD_of_ge x (k + i) (by omega)
 
 end
+
+#assert_std3 varSlicesBound_extend
+#assert_std3 varSlicesDenotes_extend
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``blastClzAux_bound, ``blastCpopAux_bound, ``blastVarShiftAux_bound, ``blastBVBinOp_bound,
+  ``blastBVUnOp_bound, ``blastVarShift_bound, ``blastBVExpr_bound, ``mkVarSlices_len_le,
+  ``blastBVSteps_bound, ``blastBVDag_size_le, ``blastClz_spec, ``blastCpop_spec,
+  ``blastVarShiftAux_le, ``blastVarShift_spec, ``blastBVBinOp_le, ``blastBVUnOp_le,
+  ``blastBVBinOp_spec, ``blastBVUnOp_spec, ``blastBVExpr_le, ``blastBVExpr_spec,
+  ``evalBVSteps_widths, ``blastBVSteps_le, ``blastBVSteps_spec, ``mkVarVals_widths,
+  ``mkVarSlices_spec, ``envBitsAux_slot, ``mkVarVals_envBits, ``arisca_wasm_sound_bv_dag_fast,
+  ``evalBVSteps_cons_step, ``bvPrimaryVar_evalEnv_eq, ``bvDagVar_evalEnv_eq,
+  ``sub_eq_add_not_add_one, ``neg_eq_not_add_one, ``setWidth_gt_eq_append,
+  ``signExtend_gt_eq_append, ``shiftLeft_nat_eq_bv, ``ushiftRight_nat_eq_bv,
+  ``shiftLeft_nat_ge_zero, ``ushiftRight_nat_ge_zero]
+
 end LeanQbeTest.T.WasmAriscaBVCore

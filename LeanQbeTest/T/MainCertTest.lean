@@ -7,11 +7,13 @@ import LeanQbe.T.BenchmarkCertKit
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbe.T.FlatLemmas
 meta import Lean
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Amd64.Targ
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Chunked Native Compilation Certificate Test on SysV x64 (`MainCert`)
@@ -259,38 +261,21 @@ theorem x64_appended_run_sep :
 
 /-! ## 4. Axiom Audit -/
 
-#print axioms LeanQbe.T.LinkedCert.bound_at_fn_idx
-#print axioms LeanQbe.T.LinkedCert.bound_at_idx
-#print axioms LeanQbe.T.LinkedCert.fnSpec
-#print axioms LeanQbe.T.LinkedCert.fnSpec_linked
-#print axioms LeanQbe.T.LinkedCert.fnSpec_host
-#print axioms LeanQbe.T.LinkedCert.fnSpec_host_src
-#print axioms LeanQbe.T.LinkedCert.fnSpec_host_src_at_idx
-#print axioms LeanQbe.T.LinkedCert.fnSpec_host_sig_idx
-#print axioms LeanQbe.T.LinkedCert.fnSpec_noExit_id
-#print axioms LeanQbe.T.LinkedCert.fnSpec_noExit_sig_idx
-#print axioms LeanQbe.T.LinkedCert.eventually_fnSpec
-#print axioms LeanQbe.T.LinkedCert.eventually_fnSpec_at_idx
-#print axioms LeanQbe.T.LinkedCert.eventually_ret1_sep_i64
-#print axioms LeanQbe.T.LinkedCert.eventually_ret1_sep_idx
-#print axioms LeanQbe.T.LinkedCert.eventually_ret1_sep_sig_idx
-#print axioms LeanQbe.T.LinkedCert.eventually_ret1_i64
-#print axioms LeanQbe.T.LinkedCert.eventually_ret1_idx
-#print axioms LeanQbe.T.LinkedCert.append
-#print axioms x64Cert3
-#print axioms x64Cert2
-#print axioms x64ExitCert
-#print axioms x64EmptyCert
-#print axioms x64ExtCert
-#print axioms x64AdaptiveCert
-#print axioms x64AppendedCert
-#print axioms x64_module_fnspec
-#print axioms x64_main_fnSpec
-#print axioms x64_main_fnSpec_idx
-#print axioms x64_main_eventually
-#print axioms x64_run_main_sep
-#print axioms x64_run_main_sep_idx
-#print axioms x64_cert2_run_sep
-#print axioms x64_appended_run_sep
+#assert_std3 LeanQbe.T.LinkedCert.bound_at_fn_idx
+#assert_std3 LeanQbe.T.LinkedCert.bound_at_idx
+#assert_std3 LeanQbe.T.LinkedCert.fnSpec
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.LinkedCert.fnSpec_linked, ``LeanQbe.T.LinkedCert.fnSpec_host,
+  ``LeanQbe.T.LinkedCert.fnSpec_host_src, ``LeanQbe.T.LinkedCert.fnSpec_host_src_at_idx,
+  ``LeanQbe.T.LinkedCert.fnSpec_host_sig_idx, ``LeanQbe.T.LinkedCert.fnSpec_noExit_id,
+  ``LeanQbe.T.LinkedCert.fnSpec_noExit_sig_idx, ``LeanQbe.T.LinkedCert.eventually_fnSpec,
+  ``LeanQbe.T.LinkedCert.eventually_fnSpec_at_idx, ``LeanQbe.T.LinkedCert.append, ``x64Cert3,
+  ``x64Cert2, ``x64ExitCert, ``x64EmptyCert, ``x64ExtCert, ``x64AdaptiveCert, ``x64AppendedCert,
+  ``x64_module_fnspec, ``x64_main_fnSpec, ``x64_main_fnSpec_idx, ``x64_run_main_sep,
+  ``x64_run_main_sep_idx, ``x64_cert2_run_sep, ``x64_appended_run_sep]
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.LinkedCert.eventually_ret1_sep_i64, ``LeanQbe.T.LinkedCert.eventually_ret1_sep_idx,
+  ``LeanQbe.T.LinkedCert.eventually_ret1_sep_sig_idx, ``LeanQbe.T.LinkedCert.eventually_ret1_i64,
+  ``LeanQbe.T.LinkedCert.eventually_ret1_idx, ``x64_main_eventually]
 end LeanQbeTest.T.MainCertTest

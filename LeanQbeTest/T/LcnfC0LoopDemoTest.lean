@@ -2,6 +2,7 @@ module
 
 import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
 import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
 meta import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof
@@ -45,25 +46,25 @@ open LeanQbe.T LeanQbe.T.LeanLCNF
 #guard fact25Bytes ==
   "15511210043330985984000000".toList.map (fun c => UInt8.ofNat c.toNat)
 
-#print axioms fact25_acc_eq
-#print axioms fact25Bytes_len
-#print axioms fact25Bytes_eq_ascii
-#print axioms fact25_dec
-#print axioms lcnf_nat_alloc_rem_wp
-#print axioms bn_nat_from_limbs_rem_wp
-#print axioms lcnf_nat_mul_arith_wp
-#print axioms lcnf_nat_mul_slow_wp
-#print axioms lcnf_nat_to_str_two_limb_wp
-#print axioms rtC0CoreMod_loop_wp
-#print axioms rtC0CoreMod_loopModuleOk
-#print axioms factAcc_wp
-#print axioms factStr_wp
-#print axioms factLoopLinkedMod_wp
-#print axioms factLoopLinkedMod_fns_wf
-#print axioms factLoopLinkedMod_acyclic
-#print axioms factLoopLinkedMod_moduleOk
-#print axioms factLoopEnv_noex
-#print axioms loopRtMem_ok
-#print axioms fact25_str_spec
+#assert_std3 fact25_acc_eq
+#assert_std3 fact25Bytes_len
+#assert_std3 fact25Bytes_eq_ascii
+#assert_std3 fact25_dec
+#assert_std3 lcnf_nat_alloc_rem_wp
+#assert_std3 bn_nat_from_limbs_rem_wp
+#assert_std3 lcnf_nat_mul_arith_wp
+#assert_std3 lcnf_nat_mul_slow_wp
+#assert_std3 lcnf_nat_to_str_two_limb_wp
+#assert_std3 rtC0CoreMod_loop_wp
+#assert_std3 rtC0CoreMod_loopModuleOk
+#assert_std3 factAcc_wp
+#assert_std3 factStr_wp
+#assert_std3 factLoopLinkedMod_wp
+#assert_std3 factLoopLinkedMod_fns_wf
+#assert_std3 factLoopLinkedMod_acyclic
+#assert_std3 factLoopLinkedMod_moduleOk
+#assert_std3 factLoopEnv_noex
+#assert_std3 loopRtMem_ok
+#assert_std3 fact25_str_spec
 
 end LeanQbeTest.T.LcnfC0LoopDemoTest

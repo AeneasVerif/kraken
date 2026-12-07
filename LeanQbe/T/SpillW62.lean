@@ -1253,13 +1253,36 @@ private def findEvictableHolders (I : Isa) (candsPool : List I.Reg) (loopBlks : 
     let cb := (if b.2.2.1 then 0 else extHdrEntries) + b.2.2.2
     Nat.ble ca cb
 
+private def preHasSlotReload {I : Isa} (pre : Trie (PreStep I.Reg I.VReg I.Cond))
+    (sv ip : Nat) : Bool :=
+  match pre.find? ip with
+  | none => false
+  | some ps => ps.moves.any fun | .ld _ i => Nat.beq i sv | _ => false
+
+/-- True when `t` contains an explicit `.ld _ sv` reload move in `pre` (excluding `.group` defs). -/
+private def treeHasSlotReload {I : Isa} (pre : Trie (PreStep I.Reg I.VReg I.Cond))
+    (sv : Nat) : Tree → Bool
+  | .let_ _ ip _ _ _ k | .load _ ip _ _ _ k | .store _ ip _ _ _ k
+  | .call _ ip _ _ _ _ _ k | .skip _ ip k =>
+    preHasSlotReload pre sv ip || treeHasSlotReload pre sv k
+  | .jnz _ ip _ _ t1 t2 =>
+    preHasSlotReload pre sv ip || treeHasSlotReload pre sv t1 || treeHasSlotReload pre sv t2
+  | .group _ _ k => treeHasSlotReload pre sv k
+  | .jump _ ip _ _ _ | .ret _ ip _ _ | .exit _ ip _ _ _ => preHasSlotReload pre sv ip
+  | .stop _ => false
+
 /-- Evict variable `x` from register `r` across every block in `loopBlks` (reusing its existing
-`.slot` when `alreadyInSlot = true`, or allocating fresh slot `nslots`). -/
+`.slot` when `alreadyInSlot = true`, reusing `evSlots[x]` if previously evicted, or allocating
+fresh slot `nslots`). -/
 private def evictRegInLoop {I : Isa} (loopBlks : List Nat) (r : I.Reg) (x : Nat)
-    (alreadyInSlot : Bool) (nslots : Nat)
+    (alreadyInSlot : Bool) (nslots : Nat) (evSlots : Std.HashMap Nat Nat)
     (curEntry : Trie (Entry I.Reg I.VReg I.Cond)) :
-    Trie (Entry I.Reg I.VReg I.Cond) × Nat :=
-  let (slotOpt, nslots') := if alreadyInSlot then (none, nslots) else (some nslots, nslots + 1)
+    Trie (Entry I.Reg I.VReg I.Cond) × Nat × Std.HashMap Nat Nat :=
+  let (slotOpt, nslots', evSlots') :=
+    if alreadyInSlot then (none, nslots, evSlots)
+    else match evSlots.get? x with
+      | some s => (some s, nslots, evSlots)
+      | none => (some nslots, nslots + 1, evSlots.insert x nslots)
   let entry' := loopBlks.foldl (fun m b =>
     match m.find? b with
     | none => m
@@ -1279,7 +1302,7 @@ private def evictRegInLoop {I : Isa} (loopBlks : List Nat) (r : I.Reg) (x : Nat)
         let lv' := en.live.map fun (sa, loc) =>
           if isTarget sa loc then (sa, .slot s .w64) else (sa, loc)
         m.insert b { en with live := lv' }) curEntry
-  (entry', nslots')
+  (entry', nslots', evSlots')
 
 /-- Append `(sa, .gpr r)` with `liveZ` flag `z` to every block in `loopBlks`. -/
 private def addRegLiveInLoop {I : Isa} (loopBlks : List Nat) (sa : SymArg) (r : I.Reg)
@@ -1301,17 +1324,21 @@ private def slotLiveZOf {I : Isa} (en : Entry I.Reg I.VReg I.Cond) (v sv : Nat) 
     z && symArgEq sa (.var v) && locEq loc (.slot sv .w64)
 
 /-- Pass 2 of `hoistLoopConsts`: promote spilled loop-invariant scalar GPR variables into GPRs
-inside tight single-entry call-free inner loops (`loopBlks.length <= 4`) by using spare GPRs or
-evicting 0-inner-use outer-loop GPR holders with low exit-reload cost. -/
-private def promoteHotLoopSlots (I : Isa) (tys : Trie Ty) (addrDeps rmwDeps : Trie (List Nat))
-    (gprPool : List I.Reg) (pre : Trie (PreStep I.Reg I.VReg I.Cond)) (elide : Trie Bool)
+inside single-entry inner loops by using spare GPRs or evicting 0-inner-use outer-loop GPR/CSR
+holders with low exit-reload cost (skipping eviction for already memory-folded x64 compares). -/
+private def promoteHotLoopSlots (I : Isa) (isWide : Bool) (tys : Trie Ty)
+    (addrDeps rmwDeps : Trie (List Nat)) (gprPool csPool : List I.Reg)
+    (pre : Trie (PreStep I.Reg I.VReg I.Cond)) (elide : Trie Bool)
     (dest : Trie I.Loc) (blkMap : Std.HashMap Nat Tree) (blkParams : Std.HashMap Nat (List Nat))
     (tRoot : Tree) (tBlocks : List (Nat × List (Nat × Ty) × Tree))
     (loopHdrsInner : List (Nat × Nat × List Nat))
-    (entry0 : Trie (Entry I.Reg I.VReg I.Cond)) (nslots0 : Nat) :
+    (entry0 : Trie (Entry I.Reg I.VReg I.Cond)) (nslots0 : Nat)
+    (evSlots0 : Std.HashMap Nat Nat) :
     Trie (Entry I.Reg I.VReg I.Cond) × Nat :=
-  loopHdrsInner.foldl (fun (curEntry, curNs) (sz, hdr, loopBlks) =>
-    if sz > 2 || !(loopBlks.all fun b => (curEntry.find? b).isSome) then (curEntry, curNs)
+  let maxSz := if isWide then 24 else 2
+  let (eOut, nsOut, _) := loopHdrsInner.foldl (fun (curEntry, curNs, curEvs) (sz, hdr, loopBlks) =>
+    if sz > maxSz || !(loopBlks.all fun b => (curEntry.find? b).isSome) then
+      (curEntry, curNs, curEvs)
     else
       let (eh0, es0) := countJumpsSplit hdr loopBlks tRoot
       let (extHdrEntries, extSideEntries) := tBlocks.foldl (fun (eh, es) (b, _, body) =>
@@ -1319,7 +1346,7 @@ private def promoteHotLoopSlots (I : Isa) (tys : Trie Ty) (addrDeps rmwDeps : Tr
         else
           let (h1, s1) := countJumpsSplit hdr loopBlks body
           (eh + h1, es + s1)) (eh0, es0)
-      if extSideEntries > 0 || extHdrEntries > 1 then (curEntry, curNs)
+      if extSideEntries > 0 || extHdrEntries > 1 then (curEntry, curNs, curEvs)
       else
         let (bodyRegs, hasCall, _) := loopBlks.foldl (fun (us, hc, cs) b =>
           let usEn := match curEntry.find? b with
@@ -1328,82 +1355,108 @@ private def promoteHotLoopSlots (I : Isa) (tys : Trie Ty) (addrDeps rmwDeps : Tr
           match blkMap.get? b with
           | some body => scanLoopTree I elide dest pre usEn hc cs body
           | none => (usEn, hc, cs)) ([], false, [])
-        if hasCall then (curEntry, curNs)
+        if hasCall && !isWide then (curEntry, curNs, curEvs)
         else
-          let (usedVars, touchedVars0, writeSlots) := loopBlks.foldl (fun acc b =>
-            let acc1 := match blkMap.get? b with
-              | some body => scanLoopVarsAndSlots addrDeps rmwDeps pre body acc
-              | none => acc
-            let ps := blkParams.getD b []
-            (acc1.1, addVarsSet acc1.2.1 ps, acc1.2.2)) ({}, {}, {})
-          let hdrLive := match curEntry.find? hdr with | some en => en.live | none => []
-          let hdrBody := blkMap.getD hdr (.stop 0)
-          -- Candidate spilled loop-invariant scalar GPR variables used unconditionally in `hdr`.
-          let slotCands0 : List (Nat × Nat × Nat) := hdrLive.filterMap fun (sa, loc) =>
-            match sa, loc with
-            | .var v, .slot sv w =>
-              if !slotWidthEq w .w64 || !isGprTy I (tys.getD v i64) ||
-                  !usedVars.contains v || writeSlots.contains sv then none
-              else
-                let hdrUses := countVarUsesInTree addrDeps rmwDeps v hdrBody
-                let inAll := hdrUses >= 1 && loopBlks.all fun b =>
-                  match curEntry.find? b with
-                  | some en =>
-                    en.live.any (fun (s', l') =>
-                      symArgEq s' (.var v) && locEq l' (.slot sv .w64)) &&
-                    !(en.live.any fun (s', l') =>
-                      symArgEq s' (.var v) && (regOfLoc? l').isSome) &&
-                    !(blkParams.getD b []).contains v
-                  | none => false
-                if !inAll then none
+          let activePool := if hasCall then csPool else gprPool
+          if activePool.isEmpty then (curEntry, curNs, curEvs)
+          else
+            let (usedVars, touchedVars0, writeSlots) := loopBlks.foldl (fun acc b =>
+              let acc1 := match blkMap.get? b with
+                | some body => scanLoopVarsAndSlots addrDeps rmwDeps pre body acc
+                | none => acc
+              let ps := blkParams.getD b []
+              (acc1.1, addVarsSet acc1.2.1 ps, acc1.2.2)) ({}, {}, {})
+            let hdrLive := match curEntry.find? hdr with | some en => en.live | none => []
+            let hdrBody := blkMap.getD hdr (.stop 0)
+            let slotCands0 : List (Nat × Bool × Nat × Nat) := hdrLive.filterMap fun (sa, loc) =>
+              match sa, loc with
+              | .var v, .slot sv w =>
+                if !slotWidthEq w .w64 || !isGprTy I (tys.getD v i64) ||
+                    !usedVars.contains v || writeSlots.contains sv then none
                 else
+                  let hdrUses := countVarUsesInTree addrDeps rmwDeps v hdrBody
                   let uCnt := loopBlks.foldl (fun n b =>
                     match blkMap.get? b with
                     | some body => n + countVarUsesInTree addrDeps rmwDeps v body
                     | none => n) 0
-                  if uCnt == 0 then none else some (uCnt, v, sv)
-            | _, _ => none
-          if slotCands0.isEmpty then (curEntry, curNs)
-          else
-            let slotCands := slotCands0.mergeSort fun a b => Nat.ble b.1 a.1
-            let liveRegs := loopBlks.foldl (fun rs b =>
-              match curEntry.find? b with
-              | some en => (en.live.filterMap fun (_, loc) => regOfLoc? loc) ++ rs
-              | none => rs) bodyRegs
-            let freePool := gprPool.filter fun r =>
-              !(liveRegs.contains r) && !(I.frame.scratch.contains r)
-            let loopSet : Std.HashSet Nat :=
-              loopBlks.foldl (fun s b => s.insert b) {}
-            let evCands := findEvictableHolders I gprPool loopBlks loopSet blkMap
-              bodyRegs touchedVars0 curEntry (max 1 extHdrEntries)
-            let effEn := max 1 extHdrEntries
-            let rec go (ce : Trie (Entry I.Reg I.VReg I.Cond)) (ns evUsed : Nat)
-                (fr : List I.Reg) (evs : List (I.Reg × Nat × Bool × Nat)) :
-                List (Nat × Nat × Nat) → Trie (Entry I.Reg I.VReg I.Cond) × Nat
-              | [] => (ce, ns)
-              | (uCnt, v, sv) :: rest =>
-                -- Prefer spare GPR (>= 1 free headroom) before evicting an outer holder.
-                match fr with
-                | r :: r2 :: frRest =>
-                  let ce1 := addRegLiveInLoop loopBlks (.var v) r (slotLiveZOf · v sv) ce
-                  go ce1 ns evUsed (r2 :: frRest) evs rest
-                | _ =>
-                  if evUsed >= 1 then (ce, ns)
-                  else match evs with
-                    | [] => (ce, ns)
-                    | (r, x, inS, nEx) :: evRest =>
-                      let ok := inS || (effEn == 1 && nEx <= 1)
-                      if !ok then go ce ns evUsed fr evRest ((uCnt, v, sv) :: rest)
-                      else
-                        let (ce1, ns1) := evictRegInLoop loopBlks r x inS ns ce
-                        let ce2 := addRegLiveInLoop loopBlks (.var v) r (slotLiveZOf · v sv) ce1
-                        go ce2 ns1 (evUsed + 1) fr evRest rest
-            go curEntry curNs 0 freePool evCands slotCands) (entry0, nslots0)
+                  let useOk := if sz <= 2 && !hasCall then hdrUses >= 1 && uCnt >= 1
+                               else uCnt >= 2
+                  let inAll := useOk && loopBlks.all fun b =>
+                    match curEntry.find? b with
+                    | some en =>
+                      en.live.any (fun (s', l') =>
+                        symArgEq s' (.var v) && locEq l' (.slot sv .w64)) &&
+                      !(en.live.any fun (s', l') =>
+                        symArgEq s' (.var v) && (regOfLoc? l').isSome) &&
+                      !(blkParams.getD b []).contains v
+                    | none => false
+                  if !inAll then none
+                  else
+                    let hasRl := !I.supportsCmpMem i64 || loopBlks.any fun b =>
+                      match blkMap.get? b with
+                      | some body => treeHasSlotReload pre sv body
+                      | none => false
+                    if !hasRl && uCnt <= 1 then none
+                    else some (uCnt, hasRl, v, sv)
+              | _, _ => none
+            if slotCands0.isEmpty then (curEntry, curNs, curEvs)
+            else
+              let slotCands := slotCands0.mergeSort fun a b => Nat.ble b.1 a.1
+              let liveRegs := loopBlks.foldl (fun rs b =>
+                match curEntry.find? b with
+                | some en => (en.live.filterMap fun (_, loc) => regOfLoc? loc) ++ rs
+                | none => rs) bodyRegs
+              let freePool := activePool.filter fun r =>
+                !(liveRegs.contains r) && !(I.frame.scratch.contains r)
+              let loopSet : Std.HashSet Nat :=
+                loopBlks.foldl (fun s b => s.insert b) {}
+              let evPool := if hasCall then csPool.reverse else gprPool
+              let evCands := findEvictableHolders I evPool loopBlks loopSet blkMap
+                bodyRegs touchedVars0 curEntry (max 1 extHdrEntries)
+              let effEn := max 1 extHdrEntries
+              let maxEv := if isWide then 2 else 1
+              let rec tryEvict (ce : Trie (Entry I.Reg I.VReg I.Cond)) (ns : Nat)
+                  (esMap : Std.HashMap Nat Nat) (uCnt : Nat) (hasRl : Bool) (v sv : Nat) :
+                  List (I.Reg × Nat × Bool × Nat) →
+                  Option (Trie (Entry I.Reg I.VReg I.Cond) × Nat × Std.HashMap Nat Nat ×
+                    List (I.Reg × Nat × Bool × Nat))
+                | [] => none
+                | (er, x, inS, nEx) :: evRest =>
+                  let maxEx := if isWide && uCnt >= 3 then 3 else 1
+                  let ok := (inS || (effEn == 1 && nEx <= maxEx)) && (hasRl || inS)
+                  if !ok then tryEvict ce ns esMap uCnt hasRl v sv evRest
+                  else
+                    let (ce1, ns1, es1) := evictRegInLoop loopBlks er x inS ns esMap ce
+                    let ce2 := addRegLiveInLoop loopBlks (.var v) er (slotLiveZOf · v sv) ce1
+                    some (ce2, ns1, es1, evRest)
+              let rec go (ce : Trie (Entry I.Reg I.VReg I.Cond)) (ns evUsed : Nat)
+                  (esMap : Std.HashMap Nat Nat) (fr : List I.Reg)
+                  (evs : List (I.Reg × Nat × Bool × Nat)) :
+                  List (Nat × Bool × Nat × Nat) →
+                  Trie (Entry I.Reg I.VReg I.Cond) × Nat × Std.HashMap Nat Nat
+                | [] => (ce, ns, esMap)
+                | (uCnt, hasRl, v, sv) :: rest =>
+                  -- Prefer spare GPR (on wide targets any free reg; on narrow >= 1 headroom).
+                  match (match fr with
+                    | r :: frRest => if isWide || !frRest.isEmpty then some (r, frRest) else none
+                    | [] => none) with
+                  | some (r, frRest) =>
+                    let ce1 := addRegLiveInLoop loopBlks (.var v) r (slotLiveZOf · v sv) ce
+                    go ce1 ns evUsed esMap frRest evs rest
+                  | none =>
+                    if evUsed >= maxEv || (!hasRl && !isWide) then (ce, ns, esMap)
+                    else match tryEvict ce ns esMap uCnt hasRl v sv evs with
+                      | none => (ce, ns, esMap)
+                      | some (ce2, ns1, es1, evRest) =>
+                        go ce2 ns1 (evUsed + 1) es1 fr evRest rest
+              go curEntry curNs 0 curEvs freePool evCands slotCands)
+    (entry0, nslots0, evSlots0)
+  (eOut, nsOut)
 
 /-- Hoist multi-use, multi-instruction, or single-entry loop constants (including store imms)
-into unused GPRs / already-saved CSRs (or evicted 0-inner-use outer-loop CSRs when `hasCall` and
-expensive multi-insn constants need registers), then promote spilled loop-invariant GPRs inside
-tight call-free inner loops via `Entry.live`. Returns `(entry', nslots')`. -/
+into unused GPRs / already-saved CSRs (or evicted 0-inner-use outer-loop GPRs/CSRs when
+profitable), then promote spilled loop-invariant GPRs inside hot inner loops via `Entry.live`.
+Returns `(entry', nslots')`. -/
 def hoistLoopConsts (I : Isa) (gReg : Trie I.Reg) (gAlloc usedCs : List Nat)
     (loops : Trie Bool) (loopReach : Trie (List Nat)) (elide : Trie Bool)
     (dest : Trie I.Loc) (pre : Trie (PreStep I.Reg I.VReg I.Cond))
@@ -1431,110 +1484,121 @@ def hoistLoopConsts (I : Isa) (gReg : Trie I.Reg) (gAlloc usedCs : List Nat)
     let gprPool := (gAlloc.reverse ++ usedCs).filterMap fun rid => gReg.find? rid
     let csPool := usedCs.filterMap fun rid => gReg.find? rid
     let isWide := Nat.ble 12 gAlloc.length
-    let (entry1, nslots1) := loopHdrs.foldl (fun (curEntry, curNs) (_, hdr, loopBlks) =>
-      if !(loopBlks.all fun b => (curEntry.find? b).isSome) then (curEntry, curNs)
-      else
-        let (eh0, es0) := countJumpsSplit hdr loopBlks tRoot
-        let (extHdrEntries, extSideEntries) := tBlocks.foldl (fun (eh, es) (b, _, body) =>
-          if loopBlks.contains b then (eh, es)
-          else
-            let (h1, s1) := countJumpsSplit hdr loopBlks body
-            (eh + h1, es + s1)) (eh0, es0)
-        if extSideEntries > 0 then (curEntry, curNs)
+    let (entry1, nslots1, evSlots1) := loopHdrs.foldl
+      (fun (curEntry, curNs, curEvs) (_, hdr, loopBlks) =>
+        if !(loopBlks.all fun b => (curEntry.find? b).isSome) then (curEntry, curNs, curEvs)
         else
-          let alreadyHoisted : List (BitVec 64) :=
-            match curEntry.find? hdr with
-            | some en => en.live.filterMap fun (sa, loc) =>
-                match sa, loc with
-                | .immBits _ c, .gpr _ => some c
-                | _, _ => none
-            | none => []
-          let (bodyRegs, hasCall, rawCands) := loopBlks.foldl (fun (us, hc, cs) b =>
-            let usEn := match curEntry.find? b with
-              | some en => (en.ploc.filterMap regOfLoc?) ++ us
-              | none => us
-            match blkMap.get? b with
-            | some body => scanLoopTree I elide dest pre usEn hc cs body
-            | none => (usEn, hc, cs)) ([], false, [])
-          if rawCands.isEmpty then (curEntry, curNs)
-          else
-            let usedRegs := loopBlks.foldl (fun rs b =>
-              match curEntry.find? b with
-              | some en => (en.live.filterMap fun (_, loc) => regOfLoc? loc) ++ rs
-              | none => rs) bodyRegs
-            let freeAll := gprPool.filter fun r =>
-              !(usedRegs.contains r) && !(I.frame.scratch.contains r)
-            let pool := (if hasCall then csPool else gprPool).filter fun r =>
-              !(usedRegs.contains r) && !(I.frame.scratch.contains r)
-            let effEntries := max 1 extHdrEntries
-            let agg := rawCands.foldl (fun acc (c, cost) => insertConstCount acc c cost) []
-            let worthy := (agg.filter fun (c, uses, totCost) =>
-              !(alreadyHoisted.contains c) &&
-                ((Nat.ble 2 totCost && (Nat.ble 2 uses || Nat.ble effEntries 2)) ||
-                 (Nat.ble 1 totCost && Nat.ble effEntries 1))).mergeSort
-              fun a b => Nat.ble b.2.2 a.2.2
-            if worthy.isEmpty then (curEntry, curNs)
+          let (eh0, es0) := countJumpsSplit hdr loopBlks tRoot
+          let (extHdrEntries, extSideEntries) := tBlocks.foldl (fun (eh, es) (b, _, body) =>
+            if loopBlks.contains b then (eh, es)
             else
-              let singleCost (c : BitVec 64) : Nat := match I.frame.allocatable.head? with
-                | some r0 => (I.gpr.movi r0 c).length
-                | none => 1
-              let hasCost3 := worthy.any fun (c, _, _) => Nat.ble 3 (singleCost c)
-              let maxHoist :=
-                if isWide && hasCost3 then 5
-                else if hasCall then 3
-                else if Nat.ble 6 pool.length then 3
-                else 2
-              let headroom := if freeAll.length > pool.length then pool.length else pool.length - 1
-              let freeBudget := min maxHoist headroom
-              let rec assign : List (BitVec 64 × Nat × Nat) → List I.Reg → List (BitVec 64 × I.Reg)
-                | [], _ | _, [] => []
-                | (c, _, _) :: cs, r :: rs => (c, r) :: assign cs rs
-              let chosenFree := assign (worthy.take freeBudget) pool
-              let curEntry1 := chosenFree.foldl (fun m (c, r) =>
-                addRegLiveInLoop loopBlks (.immBits 64 c) r (fun _ => false) m) curEntry
-              let remBudget := maxHoist - chosenFree.length
-              let remWorthy := worthy.drop chosenFree.length
-              if !hasCall || remBudget == 0 || remWorthy.isEmpty || extHdrEntries > 2 then
-                (curEntry1, curNs)
+              let (h1, s1) := countJumpsSplit hdr loopBlks body
+              (eh + h1, es + s1)) (eh0, es0)
+          if extSideEntries > 0 then (curEntry, curNs, curEvs)
+          else
+            let alreadyHoisted : List (BitVec 64) :=
+              match curEntry.find? hdr with
+              | some en => en.live.filterMap fun (sa, loc) =>
+                  match sa, loc with
+                  | .immBits _ c, .gpr _ => some c
+                  | _, _ => none
+              | none => []
+            let (bodyRegs, hasCall, rawCands) := loopBlks.foldl (fun (us, hc, cs) b =>
+              let usEn := match curEntry.find? b with
+                | some en => (en.ploc.filterMap regOfLoc?) ++ us
+                | none => us
+              match blkMap.get? b with
+              | some body => scanLoopTree I elide dest pre usEn hc cs body
+              | none => (usEn, hc, cs)) ([], false, [])
+            if rawCands.isEmpty then (curEntry, curNs, curEvs)
+            else
+              let usedRegs := loopBlks.foldl (fun rs b =>
+                match curEntry.find? b with
+                | some en => (en.live.filterMap fun (_, loc) => regOfLoc? loc) ++ rs
+                | none => rs) bodyRegs
+              let freeAll := gprPool.filter fun r =>
+                !(usedRegs.contains r) && !(I.frame.scratch.contains r)
+              let pool := (if hasCall then csPool else gprPool).filter fun r =>
+                !(usedRegs.contains r) && !(I.frame.scratch.contains r)
+              let effEntries := max 1 extHdrEntries
+              let agg := rawCands.foldl (fun acc (c, cost) => insertConstCount acc c cost) []
+              let worthy := (agg.filter fun (c, uses, totCost) =>
+                !(alreadyHoisted.contains c) &&
+                  ((Nat.ble 2 totCost && (Nat.ble 2 uses || Nat.ble effEntries 2)) ||
+                   (Nat.ble 1 totCost && Nat.ble effEntries 1))).mergeSort
+                fun a b => Nat.ble b.2.2 a.2.2
+              if worthy.isEmpty then (curEntry, curNs, curEvs)
               else
-                let wantEvict := remWorthy.filter fun (c, _, _) =>
-                  let sc := singleCost c
-                  Nat.ble 3 sc || (isWide && Nat.ble 2 sc && Nat.ble effEntries 1)
-                if wantEvict.isEmpty then (curEntry1, curNs)
+                let singleCost (c : BitVec 64) : Nat := match I.frame.allocatable.head? with
+                  | some r0 => (I.gpr.movi r0 c).length
+                  | none => 1
+                let hasCost3 := worthy.any fun (c, _, _) => Nat.ble 3 (singleCost c)
+                let maxHoist :=
+                  if isWide && hasCost3 then 5
+                  else if hasCall then 3
+                  else if Nat.ble 6 pool.length then 3
+                  else 2
+                let headroom :=
+                  if isWide || freeAll.length > pool.length then pool.length else pool.length - 1
+                let freeBudget := min maxHoist headroom
+                let rec assign :
+                    List (BitVec 64 × Nat × Nat) → List I.Reg → List (BitVec 64 × I.Reg)
+                  | [], _ | _, [] => []
+                  | (c, _, _) :: cs, r :: rs => (c, r) :: assign cs rs
+                let chosenFree := assign (worthy.take freeBudget) pool
+                let curEntry1 := chosenFree.foldl (fun m (c, r) =>
+                  addRegLiveInLoop loopBlks (.immBits 64 c) r (fun _ => false) m) curEntry
+                let remBudget := maxHoist - chosenFree.length
+                let remWorthy := worthy.drop chosenFree.length
+                if remBudget == 0 || remWorthy.isEmpty || extHdrEntries > 2 then
+                  (curEntry1, curNs, curEvs)
                 else
-                  let (_, touchedVars, _) := loopBlks.foldl (fun acc b =>
-                    let acc1 := match blkMap.get? b with
-                      | some body => scanLoopVarsAndSlots addrDeps rmwDeps pre body acc
-                      | none => acc
-                    let ps := blkParams.getD b []
-                    (acc1.1, addVarsSet acc1.2.1 ps, acc1.2.2)) ({}, {}, {})
-                  let loopSet : Std.HashSet Nat :=
-                    loopBlks.foldl (fun s b => s.insert b) {}
-                  let evCands := findEvictableHolders I csPool.reverse loopBlks loopSet blkMap
-                    bodyRegs touchedVars curEntry1 effEntries
-                  let rec assignEv (ce : Trie (Entry I.Reg I.VReg I.Cond)) (ns rem : Nat)
-                      (evs : List (I.Reg × Nat × Bool × Nat)) :
-                      List (BitVec 64 × Nat × Nat) → Trie (Entry I.Reg I.VReg I.Cond) × Nat
-                    | [] => (ce, ns)
-                    | (c, _, _) :: rest =>
-                      if rem == 0 then (ce, ns)
-                      else match evs with
-                        | [] => (ce, ns)
-                        | (r, x, inS, nEx) :: evRest =>
-                          let sc := singleCost c
-                          let ok := (Nat.ble 3 sc && (inS || nEx <= 2)) ||
-                            (isWide && Nat.ble 2 sc && effEntries <= 1 && (inS || nEx <= 1))
-                          if !ok then assignEv ce ns rem evRest ((c, 0, 0) :: rest)
-                          else
-                            let (ce1, ns1) := evictRegInLoop loopBlks r x inS ns ce
-                            let ce2 :=
-                              addRegLiveInLoop loopBlks (.immBits 64 c) r (fun _ => false) ce1
-                            assignEv ce2 ns1 (rem - 1) evRest rest
-                  assignEv curEntry1 curNs remBudget evCands wantEvict) (entry, nslots0)
-    -- Pass 2: tight call-free inner-loop hot-slot promotion (innermost first).
+                  let isInnerLoop :=
+                    loopHdrs0.any fun (_, oh, olbs) => oh != hdr && olbs.contains hdr
+                  let minEvCost := if !hasCall && isInnerLoop then 1 else 2
+                  let wantEvict := remWorthy.filter fun (c, _, _) =>
+                    let sc := singleCost c
+                    Nat.ble 3 sc || (isWide && Nat.ble minEvCost sc && Nat.ble effEntries 1)
+                  if wantEvict.isEmpty then (curEntry1, curNs, curEvs)
+                  else
+                    let (_, touchedVars, _) := loopBlks.foldl (fun acc b =>
+                      let acc1 := match blkMap.get? b with
+                        | some body => scanLoopVarsAndSlots addrDeps rmwDeps pre body acc
+                        | none => acc
+                      let ps := blkParams.getD b []
+                      (acc1.1, addVarsSet acc1.2.1 ps, acc1.2.2)) ({}, {}, {})
+                    let loopSet : Std.HashSet Nat :=
+                      loopBlks.foldl (fun s b => s.insert b) {}
+                    let evPool := if hasCall then csPool.reverse else gprPool
+                    let evCands := findEvictableHolders I evPool loopBlks loopSet blkMap
+                      bodyRegs touchedVars curEntry1 effEntries
+                    let rec assignEv (ce : Trie (Entry I.Reg I.VReg I.Cond)) (ns rem : Nat)
+                        (esMap : Std.HashMap Nat Nat) (evs : List (I.Reg × Nat × Bool × Nat)) :
+                        List (BitVec 64 × Nat × Nat) →
+                        Trie (Entry I.Reg I.VReg I.Cond) × Nat × Std.HashMap Nat Nat
+                      | [] => (ce, ns, esMap)
+                      | (c, _, _) :: rest =>
+                        if rem == 0 then (ce, ns, esMap)
+                        else match evs with
+                          | [] => (ce, ns, esMap)
+                          | (r, x, inS, nEx) :: evRest =>
+                            let sc := singleCost c
+                            let ok := (Nat.ble 3 sc && (inS || nEx <= 2)) ||
+                              (isWide && Nat.ble minEvCost sc && effEntries <= 1 &&
+                                (inS || nEx <= 1))
+                            if !ok then assignEv ce ns rem esMap evRest ((c, 0, 0) :: rest)
+                            else
+                              let (ce1, ns1, es1) := evictRegInLoop loopBlks r x inS ns esMap ce
+                              let ce2 :=
+                                addRegLiveInLoop loopBlks (.immBits 64 c) r (fun _ => false) ce1
+                              assignEv ce2 ns1 (rem - 1) es1 evRest rest
+                    assignEv curEntry1 curNs remBudget curEvs evCands wantEvict)
+      (entry, nslots0, ({} : Std.HashMap Nat Nat))
+    -- Pass 2: inner-loop hot-slot promotion (innermost first).
     let loopHdrsInner := loopHdrs0.mergeSort fun a b => Nat.ble a.1 b.1
-    promoteHotLoopSlots I tys addrDeps rmwDeps gprPool pre elide dest blkMap blkParams tRoot
-      tBlocks loopHdrsInner entry1 nslots1
+    promoteHotLoopSlots I isWide tys addrDeps rmwDeps gprPool csPool pre elide dest blkMap
+      blkParams tRoot tBlocks loopHdrsInner entry1 nslots1 evSlots1
+
 
 /-- Collect `(ip, imm64)` occurrences with `cost >= 3` inside straight-line segments (resetting at
 `.call` and recursing independently into `.jnz` arms). -/

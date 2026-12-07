@@ -6,6 +6,7 @@ import LeanQbe.T.Wasm.Safety
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Spill
 import LeanQbeTest.T.WasmCertKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Wasm.Normalize
 meta import LeanQbe.T.Wasm.Pipeline
 meta import LeanQbe.T.MainFlat
@@ -392,6 +393,6 @@ theorem binInline_preserves_host_mem {wm : WModule} {mod : Module}
   exact wasm_preserves_host_mem_state hv Γext hf vmCtx memBase memLen memCap auxBase fuel args
     hmem Q X hpost
 
-#print axioms binInline_preserves_host_mem
+#assert_std3 binInline_preserves_host_mem
 
 end LeanQbeTest.T.WasmNormalizeInlineTest

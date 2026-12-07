@@ -219,6 +219,7 @@ public import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe51
 public import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe52
 public import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe64
 public import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP256AddSub
+public import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP256Ecc
 public import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP384C448
 public import LeanQbe.T.Arm64.Examples.NativeAriscaCheck
 public import LeanQbe.T.Arm64.Examples.NativeCec
@@ -359,6 +360,7 @@ public import LeanQbe.T.Arm64.IselPairLemmas2
 public import LeanQbe.T.Arm64.IselPairLemmas3
 public import LeanQbe.T.Arm64.IselPairLemmas4
 public import LeanQbe.T.Arm64.IselPairLemmas5
+public import LeanQbe.T.Arm64.IselPairLemmas6
 public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.IselShift
 public import LeanQbe.T.Arm64.IselShiftLemmas

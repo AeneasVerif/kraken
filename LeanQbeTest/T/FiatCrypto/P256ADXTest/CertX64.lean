@@ -10,12 +10,12 @@ import LeanQbe.T.Amd64.Native.Realize
 import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 import LeanQbe.T.Amd64.SemExt
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.BignumProg
 meta import LeanQbe.T.Examples.FiatCrypto.Sat.SatK
@@ -131,7 +131,7 @@ public theorem p256_sqr_x64_exists_returns (a : Nat) :
 
 /-! ## 3. C-ABI `p256Module` Slice (`p256_mul`, `p256_sqr`), DOIT Audit & `.s` Emitter -/
 
-private noncomputable def isX64RetDir : x64Target.toIsa.Directive → Bool
+private noncomputable def isX64RetDir : x64Isa.Directive → Bool
   | .instr (.regular _ _ .ret) => true
   | _ => false
 

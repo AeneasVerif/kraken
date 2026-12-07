@@ -798,6 +798,14 @@ private theorem layoutGprSpec (S : LayoutHostSpec T ops) :
   selectNeg_spec hfn hsn h1 h2 h3 h4 h5 :=
     S.lift_fallsTo (S.labelClean.selectNeg _ _ _ _ _ _ _ _ hfn hsn)
       (fun _ _ _ => T.gprSpec.selectNeg_spec hfn hsn h1 h2 h3 h4 h5)
+  cmpZeroMemJcc_spec hfn hcz hc hlab h1 h2 hcont :=
+    S.lift_branch _ (S.labelClean.cmpZeroMemJcc _ _ _ _ _ _ _ hfn hcz) hc hlab hcont
+      (fun _ _ _ _ hc' hlab' hcont' =>
+        T.gprSpec.cmpZeroMemJcc_spec hfn hcz hc' hlab' h1 h2 hcont')
+  cmpZeroMemZextIdxJcc_spec hfn hcz hc hlab h1 h2 h3 h4 h5 hcont :=
+    S.lift_branch _ (S.labelClean.cmpZeroMemZextIdxJcc _ _ _ _ _ _ _ _ _ _ hfn hcz) hc hlab
+      hcont (fun _ _ _ _ hc' hlab' hcont' =>
+        T.gprSpec.cmpZeroMemZextIdxJcc_spec hfn hcz hc' hlab' h1 h2 h3 h4 h5 hcont')
 
 private theorem layoutGprSpecExt (S : LayoutHostSpec T ops) :
     GprTargetExt (layoutMach T ops S.padDir) T.gpr T.frame.scratch where

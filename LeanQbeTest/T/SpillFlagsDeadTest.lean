@@ -7,14 +7,15 @@ import LeanQbe.T.RegaLemmasZero
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbe.T.MainFlatLemmas
+import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbeTest.T.X64DirPreds
 meta import Lean
-meta import LeanQbe.T.Amd64.TargLemmas
-meta import LeanQbe.T.Amd64.IselZeroLemmas
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.OptFlatPathCond
-meta import LeanQbe.T.RegaLemmasZero
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.MainFlat
+meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbeTest.T.X64DirPreds
 
 /-!
@@ -40,32 +41,20 @@ section
 
 namespace LeanQbeTest.T.SpillFlagsDeadTest
 
-open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.X64DirPreds
 
 /-! ## Helpers -/
 
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  fs.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
+meta abbrev chk (fs : List Fn) : Bool := x64Chk fs
+meta abbrev codeOf (fs : List Fn) : List Directive := x64Code fs
 
-meta def chk (fs : List Fn) : Bool :=
-  checkCompile x64Target x64Layout x64LegalTarget [] [] 0 fs (hintsOf fs) 2048
-
-meta def directHints (f : Fn) : x64Target.toIsa.Hints :=
-  Spill.hints x64Target.toIsa f
+meta def directHints (f : Fn) : x64Isa.Hints :=
+  Spill.hints x64Isa f
 
 meta def directLowerOk (f : Fn) : Bool :=
-  match Rega.lowerFn x64Target.toIsa (directHints f) f.ext f with
+  match Rega.lowerFn x64Isa (directHints f) f.ext f with
   | .ok _ => true
   | .error _ => false
-
-meta def codeOf (fs : List Fn) : List Directive :=
-  extractCode (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 fs
-    (hintsOf fs))
-
-meta def isXorZeroDir : Directive → Bool
-  | .instr (.regular _ .W32 (.xor (.reg (.low rd .W32)) (.regOrMem (.reg (.low rs .W32))))) =>
-    rd == rs
-  | _ => false
 
 /-! ## 1. `.jump` with `.imm false` + `.imm 0#64` (`jumpHasFlagImm`) -/
 
@@ -89,10 +78,10 @@ meta def boolImmZeroShuffleFn : Fn :=
 #guard directLowerOk boolImmZeroShuffleFn
 #guard chk [boolImmZeroShuffleFn]
 
-meta def hasClearAt (h : x64Target.toIsa.Hints) (ip : Nat) : Bool :=
+meta def hasClearAt (h : x64Isa.Hints) (ip : Nat) : Bool :=
   (h.pre.find? ip).any (·.clearFlags)
 
-meta def clearFlagIps (h : x64Target.toIsa.Hints) : List Nat :=
+meta def clearFlagIps (h : x64Isa.Hints) : List Nat :=
   (List.range 64).filter (hasClearAt h)
 
 meta def boolImmZeroPoisonFails : Bool :=
@@ -101,7 +90,7 @@ meta def boolImmZeroPoisonFails : Bool :=
   !clrIps.isEmpty &&
     clrIps.all fun ip =>
       let hBad := { h with deadFlags := h.deadFlags.insert ip true }
-      match Rega.lowerFn x64Target.toIsa hBad boolImmZeroShuffleFn.ext boolImmZeroShuffleFn with
+      match Rega.lowerFn x64Isa hBad boolImmZeroShuffleFn.ext boolImmZeroShuffleFn with
       | .error "jump: shuffle" => true
       | _ => false
 
@@ -214,21 +203,10 @@ meta def boolParamHeadDirectFn : Fn :=
 
 /-! ## 5. Axiom Audit (`std3`) & Target Isolation -/
 
-open Lean in
-#eval show MetaM Unit from do
-  let env ← getEnv
-  for m in env.header.moduleNames do
-    let s := m.toString
-    if (s.splitOn "Arm64").length > 1 || s.startsWith "Kraken.AArch64" ||
-        (s.splitOn "Vll").length > 1 then
-      throwError "SpillFlagsDeadTest imports Arm64/AArch64/Vll: {s}"
-  for nm in [``LeanQbe.T.Rega.lowerFn_correct, ``LeanQbe.T.Rega.tryMoviZero_ok,
-      ``LeanQbe.T.OptFlatPathCond.pathCondOptFlat_eq] do
-    let axs ← Lean.collectAxioms nm
-    let allowed := [``propext, ``Classical.choice, ``Quot.sound]
-    let bad := axs.filter (!allowed.contains ·)
-    if !bad.isEmpty then throwError "Disallowed axioms for {nm}: {bad.toList}"
-    let some ci := env.find? nm | throwError "Missing {nm}"
-    if ci.isUnsafe then throwError "{nm} is unsafe"
+#assert_std3 LeanQbe.T.Rega.lowerFn_correct
+#assert_std3 LeanQbe.T.Rega.tryMoviZero_ok
+#assert_std3 LeanQbe.T.OptFlatPathCond.pathCondOptFlat_eq
+
+#eval checkEnvNoArmOrVll "SpillFlagsDeadTest"
 
 end LeanQbeTest.T.SpillFlagsDeadTest

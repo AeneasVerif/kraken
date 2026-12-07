@@ -50,6 +50,27 @@ inductive TokenKind where
   | attrClose
   deriving DecidableEq, Repr, Inhabited
 
+/-- Total `String` label for `TokenKind` without `Std.Format`. -/
+def TokenKind.describe : TokenKind → String
+  | .kw s => s!"keyword `{s}`"
+  | .ident s => s!"identifier `{s}`"
+  | .num n => s!"number `{n}`"
+  | .litBits bs => s!"{bs.length}-bit literal"
+  | .lparen => "`(`"
+  | .rparen => "`)`"
+  | .lbrack => "`[`"
+  | .rbrack => "`]`"
+  | .lbrace => "`{`"
+  | .rbrace => "`}`"
+  | .comma => "`,`"
+  | .semi => "`;`"
+  | .colon => "`:`"
+  | .dot => "`.`"
+  | .eq => "`=`"
+  | .hash => "`#`"
+  | .attrOpen => "`(*`"
+  | .attrClose => "`*)`"
+
 /-- Token with 1-based source line number for diagnostics. -/
 structure Token where
   kind : TokenKind
@@ -72,7 +93,8 @@ def isIdentCont (c : Char) : Bool :=
 
 def isKeyword (s : String) : Bool :=
   s == "module" || s == "endmodule" || s == "input" || s == "output" ||
-    s == "inout" || s == "wire" || s == "reg" || s == "assign"
+    s == "inout" || s == "wire" || s == "reg" || s == "assign" ||
+    s == "parameter" || s == "localparam" || s == "defparam"
 
 def skipLineComment (chars : Array Char) (pos : Nat) : Nat :=
   if h : pos < chars.size then
@@ -259,7 +281,7 @@ def lexStep (chars : Array Char) (pos line : Nat) :
     else if c == '\\' then
       let (nxt, body) := scanWhile chars (pos + 1) (fun ch => !isWs ch) ""
       if body.isEmpty then .error s!"line {line}: empty escaped identifier"
-      else .ok (nxt, line, some { kind := .ident body, line := line })
+      else .ok (nxt, line, some { kind := .ident ("\\" ++ body), line := line })
     else if isDigit c then
       match lexNumber chars pos line with
       | .error e => .error e
@@ -411,35 +433,22 @@ def expectKind (st : PState) (want : TokenKind) (msg : String) :
   match st.peek? with
   | some t =>
     if t.kind == want then .ok st.advance
-    else .error s!"line {t.line}: expected {msg}, got {repr t.kind}"
+    else .error s!"line {t.line}: expected {msg}, got {t.kind.describe}"
   | none => .error s!"line {st.line}: expected {msg}, got EOF"
 
 def expectIdent (st : PState) (msg : String) :
     Except String (String × PState) :=
   match st.peek? with
   | some { kind := .ident s, .. } => .ok (s, st.advance)
-  | some t => .error s!"line {t.line}: expected {msg}, got {repr t.kind}"
+  | some t => .error s!"line {t.line}: expected {msg}, got {t.kind.describe}"
   | none => .error s!"line {st.line}: expected {msg}, got EOF"
 
 def expectNat (st : PState) (msg : String) :
     Except String (Nat × PState) :=
   match st.peek? with
   | some { kind := .num n, .. } => .ok (n, st.advance)
-  | some t => .error s!"line {t.line}: expected {msg}, got {repr t.kind}"
+  | some t => .error s!"line {t.line}: expected {msg}, got {t.kind.describe}"
   | none => .error s!"line {st.line}: expected {msg}, got EOF"
-
-def skipBalancedParensAux (fuel : Nat) (st : PState) (depth : Nat) :
-    Except String PState :=
-  match fuel with
-  | 0 => .error s!"line {st.line}: parser fuel exhausted skipping parameter list"
-  | fuel + 1 =>
-    match st.peek? with
-    | none => .error s!"line {st.line}: unterminated `(...)`"
-    | some { kind := .lparen, .. } => skipBalancedParensAux fuel st.advance (depth + 1)
-    | some { kind := .rparen, .. } =>
-      if depth ≤ 1 then .ok st.advance
-      else skipBalancedParensAux fuel st.advance (depth - 1)
-    | some _ => skipBalancedParensAux fuel st.advance depth
 
 def skipAttrBody (fuel : Nat) (s : PState) (bb : Bool) :
     Except String (Bool × PState) :=
@@ -507,7 +516,7 @@ def parseExprFuel (fuel : Nat) (st : PState) : Except String (Expr × PState) :=
           let st3 ← expectKind st2 .rbrack "`]`"
           .ok (.bitSelect name idx1, st3)
       | _ => .ok (.ident name, st1)
-    | some t => .error s!"line {t.line}: unexpected token {repr t.kind} in expression"
+    | some t => .error s!"line {t.line}: unexpected token {t.kind.describe} in expression"
     | none => .error s!"line {st.line}: unexpected EOF in expression"
 
 def parseConcatFuel (fuel : Nat) (st : PState) (acc : List Expr) :
@@ -524,6 +533,44 @@ def parseConcatFuel (fuel : Nat) (st : PState) (acc : List Expr) :
     | none => .error s!"line {cur1.line}: unexpected EOF in concatenation"
 end
 
+def parseHeaderPortsLoop :
+    Nat → PState → Option PortDir → Option BitRange → Array String → Array NetDecl →
+      Except String (List String × List NetDecl × PState)
+  | 0, cur, _, _, _, _ =>
+    .error s!"line {cur.line}: parser fuel exhausted in module header"
+  | r + 1, cur, curDir, curRange, ports, decls =>
+    match cur.peek? with
+    | none => .error s!"line {cur.line}: unexpected EOF in module port list"
+    | some t => do
+      let (curDir', curRange', ports', decls', cur') ←
+        match parsePortDir? t.kind with
+        | some dir => do
+          let st1 := match cur.advance.peek? with
+            | some { kind := .kw "wire", .. }
+            | some { kind := .kw "reg", .. } => cur.advance.advance
+            | _ => cur.advance
+          let (rng, st2) ← parseOptionalRange st1
+          let (pName, st3) ← expectIdent st2 "port name"
+          .ok (some dir, rng, ports.push pName,
+            decls.push { dir := some dir, range := rng, name := pName }, st3)
+        | none =>
+          match t.kind with
+          | .ident pName =>
+            let decls' :=
+              if curDir.isSome then
+                decls.push { dir := curDir, range := curRange, name := pName }
+              else decls
+            .ok (curDir, curRange, ports.push pName, decls', cur.advance)
+          | _ => .error s!"line {t.line}: expected port name in header"
+      match cur'.peek? with
+      | some { kind := .comma, .. } =>
+        parseHeaderPortsLoop r cur'.advance curDir' curRange' ports' decls'
+      | some { kind := .rparen, .. } => do
+        let endSt ← expectKind cur'.advance .semi "`;` after module port list"
+        .ok (ports'.toList, decls'.toList, endSt)
+      | some tok => .error s!"line {tok.line}: expected `,` or `)` in module header"
+      | none => .error s!"line {cur'.line}: unexpected EOF after port name"
+
 def parseModuleHeaderPorts (fuel : Nat) (st : PState) :
     Except String (List String × List NetDecl × PState) := do
   match st.peek? with
@@ -534,194 +581,142 @@ def parseModuleHeaderPorts (fuel : Nat) (st : PState) :
     | some { kind := .rparen, .. } =>
       let st1 ← expectKind st0.advance .semi "`;` after module port list"
       .ok ([], [], st1)
-    | _ =>
-      let mut ports : Array String := #[]
-      let mut decls : Array NetDecl := #[]
-      let mut curDir : Option PortDir := none
-      let mut curRange : Option BitRange := none
-      let mut cur := st0
-      let mut rem := fuel
-      let mut done := false
-      while !done do
-        match rem with
-        | 0 => .error s!"line {cur.line}: parser fuel exhausted in module header"
-        | r + 1 =>
-          rem := r
-          match cur.peek? with
-          | none => .error s!"line {cur.line}: unexpected EOF in module port list"
-          | some t =>
-            match parsePortDir? t.kind with
-            | some dir =>
-              curDir := some dir
-              let mut st1 := cur.advance
-              match st1.peek? with
-              | some { kind := .kw "wire", .. }
-              | some { kind := .kw "reg", .. } => st1 := st1.advance
-              | _ => pure ()
-              let (rng, st2) ← parseOptionalRange st1
-              curRange := rng
-              let (pName, st3) ← expectIdent st2 "port name"
-              ports := ports.push pName
-              decls := decls.push { dir := curDir, range := curRange, name := pName }
-              cur := st3
-            | none =>
-              match t.kind with
-              | .ident pName =>
-                ports := ports.push pName
-                if curDir.isSome then
-                  decls := decls.push { dir := curDir, range := curRange, name := pName }
-                cur := cur.advance
-              | _ => .error s!"line {t.line}: expected port name in header"
-            match cur.peek? with
-            | some { kind := .comma, .. } => cur := cur.advance
-            | some { kind := .rparen, .. } =>
-              cur ← expectKind cur.advance .semi "`;` after module port list"
-              done := true
-            | some tok => .error s!"line {tok.line}: expected `,` or `)` in module header"
-            | none => .error s!"line {cur.line}: unexpected EOF after port name"
-      .ok (ports.toList, decls.toList, cur)
+    | _ => parseHeaderPortsLoop fuel st0 none none #[] #[]
   | some t => .error s!"line {t.line}: expected `(` or `;` after module name"
   | none => .error s!"line {st.line}: unexpected EOF in module header"
 
+def parseDeclIdsLoop (dir : Option PortDir) (rng : Option BitRange) :
+    Nat → PState → Array NetDecl → Except String (List NetDecl × PState)
+  | 0, cur, _ => .error s!"line {cur.line}: parser fuel exhausted in net declaration"
+  | r + 1, cur, decls => do
+    let (nm, cur1) ← expectIdent cur "net identifier"
+    let decls' := decls.push { dir := dir, range := rng, name := nm }
+    match cur1.peek? with
+    | some { kind := .comma, .. } => parseDeclIdsLoop dir rng r cur1.advance decls'
+    | some { kind := .semi, .. } => .ok (decls'.toList, cur1.advance)
+    | some t => .error s!"line {t.line}: expected `,` or `;` in declaration"
+    | none => .error s!"line {cur1.line}: unexpected EOF in declaration"
+
 def parseDeclStmt (fuel : Nat) (st : PState) (dir : Option PortDir) :
     Except String (List NetDecl × PState) := do
-  let mut st0 := st.advance
-  if dir.isSome then
-    match st0.peek? with
-    | some { kind := .kw "wire", .. }
-    | some { kind := .kw "reg", .. } => st0 := st0.advance
-    | _ => pure ()
+  let st0 :=
+    if dir.isSome then
+      match st.advance.peek? with
+      | some { kind := .kw "wire", .. }
+      | some { kind := .kw "reg", .. } => st.advance.advance
+      | _ => st.advance
+    else st.advance
   let (rng, st1) ← parseOptionalRange st0
-  let mut decls : Array NetDecl := #[]
-  let mut cur := st1
-  let mut rem := fuel
-  let mut done := false
-  while !done do
-    match rem with
-    | 0 => .error s!"line {cur.line}: parser fuel exhausted in net declaration"
-    | r + 1 =>
-      rem := r
-      let (nm, cur1) ← expectIdent cur "net identifier"
-      decls := decls.push { dir := dir, range := rng, name := nm }
-      match cur1.peek? with
-      | some { kind := .comma, .. } => cur := cur1.advance
-      | some { kind := .semi, .. } =>
-        cur := cur1.advance
-        done := true
-      | some t => .error s!"line {t.line}: expected `,` or `;` in declaration"
-      | none => .error s!"line {cur1.line}: unexpected EOF in declaration"
-  .ok (decls.toList, cur)
+  parseDeclIdsLoop dir rng fuel st1 #[]
+
+def parsePortConnsLoop :
+    Nat → PState → Array PortConn → Except String (List PortConn × PState)
+  | 0, cur, _ => .error s!"line {cur.line}: parser fuel exhausted in port connections"
+  | r + 1, cur, conns => do
+    let cur1 ← expectKind cur .dot "`.` for named port connection"
+    let (pName, cur2) ← expectIdent cur1 "port name"
+    let cur3 ← expectKind cur2 .lparen "`(` after port name"
+    let (expr?, cur4) ←
+      match cur3.peek? with
+      | some { kind := .rparen, .. } => .ok (none, cur3.advance)
+      | _ => do
+        let (e, curE) ← parseExprFuel r cur3
+        let curC ← expectKind curE .rparen "`)` after port expression"
+        .ok (some e, curC)
+    let conns' := conns.push { port := pName, expr := expr? }
+    match cur4.peek? with
+    | some { kind := .comma, .. } => parsePortConnsLoop r cur4.advance conns'
+    | some { kind := .rparen, .. } => .ok (conns'.toList, cur4.advance)
+    | some t => .error s!"line {t.line}: expected `,` or `)` in port map"
+    | none => .error s!"line {cur4.line}: unexpected EOF in port map"
 
 def parsePortConns (fuel : Nat) (st : PState) :
     Except String (List PortConn × PState) := do
   let st0 ← expectKind st .lparen "`(` in cell instantiation"
   match st0.peek? with
   | some { kind := .rparen, .. } => .ok ([], st0.advance)
-  | _ =>
-    let mut conns : Array PortConn := #[]
-    let mut cur := st0
-    let mut rem := fuel
-    let mut done := false
-    while !done do
-      match rem with
-      | 0 => .error s!"line {cur.line}: parser fuel exhausted in port connections"
-      | r + 1 =>
-        rem := r
-        let cur1 ← expectKind cur .dot "`.` for named port connection"
-        let (pName, cur2) ← expectIdent cur1 "port name"
-        let cur3 ← expectKind cur2 .lparen "`(` after port name"
-        let (expr?, cur4) ←
-          match cur3.peek? with
-          | some { kind := .rparen, .. } => .ok (none, cur3.advance)
-          | _ => do
-            let (e, curE) ← parseExprFuel r cur3
-            let curC ← expectKind curE .rparen "`)` after port expression"
-            .ok (some e, curC)
-        conns := conns.push { port := pName, expr := expr? }
-        match cur4.peek? with
-        | some { kind := .comma, .. } => cur := cur4.advance
-        | some { kind := .rparen, .. } =>
-          cur := cur4.advance
-          done := true
-        | some t => .error s!"line {t.line}: expected `,` or `)` in port map"
-        | none => .error s!"line {cur4.line}: unexpected EOF in port map"
-    .ok (conns.toList, cur)
+  | _ => parsePortConnsLoop fuel st0 #[]
+
+def parseModuleBodyLoop (m : NetlistModule) :
+    Nat → PState → Array NetDecl → Array AssignStmt → Array CellInst →
+      Except String (NetlistModule × PState)
+  | 0, cur, _, _, _ => .error s!"line {cur.line}: parser fuel exhausted in module body"
+  | r + 1, cur, decls, assigns, insts => do
+    let (_, cur0) ← skipAttributesAux r cur false
+    match cur0.peek? with
+    | none => .error s!"line {cur0.line}: unexpected EOF before `endmodule`"
+    | some { kind := .kw "endmodule", .. } =>
+      .ok ({ m with decls := decls.toList, assigns := assigns.toList, insts := insts.toList },
+        cur0.advance)
+    | some { kind := .semi, .. } =>
+      parseModuleBodyLoop m r cur0.advance decls assigns insts
+    | some { kind := .kw "input", .. } =>
+      let (ds, cur1) ← parseDeclStmt r cur0 (some .input)
+      parseModuleBodyLoop m r cur1 (ds.foldl Array.push decls) assigns insts
+    | some { kind := .kw "output", .. } =>
+      let (ds, cur1) ← parseDeclStmt r cur0 (some .output)
+      parseModuleBodyLoop m r cur1 (ds.foldl Array.push decls) assigns insts
+    | some { kind := .kw "inout", .. } =>
+      let (ds, cur1) ← parseDeclStmt r cur0 (some .inout)
+      parseModuleBodyLoop m r cur1 (ds.foldl Array.push decls) assigns insts
+    | some { kind := .kw "wire", .. } =>
+      let (ds, cur1) ← parseDeclStmt r cur0 none
+      parseModuleBodyLoop m r cur1 (ds.foldl Array.push decls) assigns insts
+    | some { kind := .kw "assign", .. } =>
+      let (lhs, cur1) ← parseExprFuel r cur0.advance
+      let cur2 ← expectKind cur1 .eq "`=` in assign statement"
+      let (rhs, cur3) ← parseExprFuel r cur2
+      let cur4 ← expectKind cur3 .semi "`;` after assign statement"
+      parseModuleBodyLoop m r cur4 decls (assigns.push { lhs := lhs, rhs := rhs }) insts
+    | some { kind := .kw "parameter", line := ln }
+    | some { kind := .kw "localparam", line := ln }
+    | some { kind := .kw "defparam", line := ln } =>
+      .error s!"line {ln}: parameterized modules/instances are not supported"
+    | some { kind := .ident cellTy, .. } =>
+      let stCell := cur0.advance
+      match stCell.peek? with
+      | some { kind := .hash, line := ln } =>
+        .error s!"line {ln}: parameterized instances (#(...)) are not supported"
+      | _ => pure ()
+      let (instName, cur1) ← expectIdent stCell "instance name"
+      let (conns, cur2) ← parsePortConns r cur1
+      let cur3 ← expectKind cur2 .semi "`;` after cell instantiation"
+      let inst : CellInst := { cellType := cellTy, instName := instName, conns := conns }
+      parseModuleBodyLoop m r cur3 decls assigns (insts.push inst)
+    | some t =>
+      .error s!"line {t.line}: unexpected token {t.kind.describe} in module `{m.name}`"
 
 def parseModuleBody (fuel : Nat) (st : PState) (m : NetlistModule) :
-    Except String (NetlistModule × PState) := do
-  let mut decls : Array NetDecl := m.decls.toArray
-  let mut assigns : Array AssignStmt := m.assigns.toArray
-  let mut insts : Array CellInst := m.insts.toArray
-  let mut cur := st
-  let mut rem := fuel
-  let mut done := false
-  while !done do
-    match rem with
-    | 0 => .error s!"line {cur.line}: parser fuel exhausted in module body"
-    | r + 1 =>
-      rem := r
-      let (_, cur0) ← skipAttributesAux r cur false
-      match cur0.peek? with
-      | none => .error s!"line {cur0.line}: unexpected EOF before `endmodule`"
-      | some { kind := .kw "endmodule", .. } =>
-        cur := cur0.advance
-        done := true
-      | some { kind := .semi, .. } =>
-        cur := cur0.advance
-      | some { kind := .kw "input", .. } =>
-        let (ds, cur1) ← parseDeclStmt r cur0 (some .input)
-        for d in ds do decls := decls.push d
-        cur := cur1
-      | some { kind := .kw "output", .. } =>
-        let (ds, cur1) ← parseDeclStmt r cur0 (some .output)
-        for d in ds do decls := decls.push d
-        cur := cur1
-      | some { kind := .kw "inout", .. } =>
-        let (ds, cur1) ← parseDeclStmt r cur0 (some .inout)
-        for d in ds do decls := decls.push d
-        cur := cur1
-      | some { kind := .kw "wire", .. } =>
-        let (ds, cur1) ← parseDeclStmt r cur0 none
-        for d in ds do decls := decls.push d
-        cur := cur1
-      | some { kind := .kw "assign", .. } =>
-        let (lhs, cur1) ← parseExprFuel r cur0.advance
-        let cur2 ← expectKind cur1 .eq "`=` in assign statement"
-        let (rhs, cur3) ← parseExprFuel r cur2
-        let cur4 ← expectKind cur3 .semi "`;` after assign statement"
-        assigns := assigns.push { lhs := lhs, rhs := rhs }
-        cur := cur4
-      | some { kind := .ident cellTy, .. } =>
-        let mut stCell := cur0.advance
-        match stCell.peek? with
-        | some { kind := .hash, .. } =>
-          let stHash ← expectKind stCell.advance .lparen "`(` after `#`"
-          stCell ← skipBalancedParensAux r stHash 1
-        | _ => pure ()
-        let (instName, cur1) ← expectIdent stCell "instance name"
-        let (conns, cur2) ← parsePortConns r cur1
-        let cur3 ← expectKind cur2 .semi "`;` after cell instantiation"
-        insts := insts.push { cellType := cellTy, instName := instName, conns := conns }
-        cur := cur3
-      | some t =>
-        .error s!"line {t.line}: unexpected token {repr t.kind} in module `{m.name}`"
-  .ok ({ m with decls := decls.toList, assigns := assigns.toList, insts := insts.toList }, cur)
+    Except String (NetlistModule × PState) :=
+  parseModuleBodyLoop m fuel st m.decls.toArray m.assigns.toArray m.insts.toArray
 
 def parseOneModule (fuel : Nat) (st : PState) :
     Except String (NetlistModule × PState) := do
   let (isBb, st0) ← skipAttributesAux fuel st false
   let st1 ← expectKind st0 (.kw "module") "`module`"
   let (modName, st2) ← expectIdent st1 "module name"
-  let mut st3 := st2
-  match st3.peek? with
-  | some { kind := .hash, .. } =>
-    let stHash ← expectKind st3.advance .lparen "`(` after `#`"
-    st3 ← skipBalancedParensAux fuel stHash 1
+  match st2.peek? with
+  | some { kind := .hash, line := ln } =>
+    .error s!"line {ln}: parameterized modules (#(...)) are not supported"
   | _ => pure ()
-  let (ports, hdrDecls, st4) ← parseModuleHeaderPorts fuel st3
+  let (ports, hdrDecls, st4) ← parseModuleHeaderPorts fuel st2
   let initMod : NetlistModule :=
     { name := modName, ports := ports, decls := hdrDecls, isBlackbox := isBb }
   parseModuleBody fuel st4 initMod
+
+def parseModulesLoop (modFuel : Nat) :
+    Nat → PState → Array NetlistModule → Except String (List NetlistModule)
+  | 0, st, mods =>
+    if st.idx < st.toks.size then
+      .error s!"line {st.line}: parser fuel exhausted"
+    else
+      .ok mods.toList
+  | r + 1, st, mods =>
+    if st.idx < st.toks.size then do
+      let (m, st') ← parseOneModule modFuel st
+      parseModulesLoop modFuel r st' (mods.push m)
+    else
+      .ok mods.toList
 
 end Detail
 
@@ -729,18 +724,8 @@ end Detail
 def parseDesign (src : String) : Except String VerilogDesign := do
   let toks ← tokenize src
   let fuel := toks.size * 2 + 16
-  let mut st : Detail.PState := { toks := toks, idx := 0 }
-  let mut mods : Array NetlistModule := #[]
-  let mut rem := fuel
-  while st.idx < toks.size do
-    match rem with
-    | 0 => .error s!"line {st.line}: parser fuel exhausted"
-    | r + 1 =>
-      rem := r
-      let (m, st') ← Detail.parseOneModule fuel st
-      mods := mods.push m
-      st := st'
-  .ok { modules := mods.toList }
+  let mods ← Detail.parseModulesLoop fuel fuel { toks := toks, idx := 0 } #[]
+  .ok { modules := mods }
 
 /-- Parse a single structural Verilog module (returning an error if zero or multiple). -/
 def parseModule (src : String) : Except String NetlistModule := do

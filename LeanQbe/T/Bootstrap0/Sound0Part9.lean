@@ -27,6 +27,22 @@ open LeanQbe.T
 open LeanQbe.T.Amd64
 open Std Std.ExtHashMap
 
+private theorem prePushGroup0_work_len :
+    ∀ (bs : List (List Ty0 × TFlat0)) (venv : List UInt32) (out : PreOut0),
+      (prePushGroup0 bs venv out).work.length = bs.length + out.work.length
+  | [], _, _ => by dsimp only [prePushGroup0]; simp only [List.length_nil, Nat.zero_add]
+  | (_, _) :: bs, venv, out => by
+    dsimp only [prePushGroup0, prePushOne0]
+    rw [prePushGroup0_work_len bs venv _]; simp only [List.length_cons]; omega
+
+private theorem regaPrepGroup0_metas_len :
+    ∀ (bs : List (List Ty0 × TFlat0)) (venv : List UInt32) (gp : GroupPrepOut0),
+      (regaPrepGroup0 bs venv gp).metas.length = bs.length + gp.metas.length
+  | [], _, _ => by dsimp only [regaPrepGroup0]; simp only [List.length_nil, Nat.zero_add]
+  | (_, _) :: bs, venv, gp => by
+    dsimp only [regaPrepGroup0, prepOneBlock0, prepOneBind0, prepFinishBlock0]
+    rw [regaPrepGroup0_metas_len bs venv _]; simp only [List.length_cons]; omega
+
 theorem regaStep0_prefix_split {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
     {preRes : PreSt0} {nextSc : UInt32} {preSt : PreSt0} {curPre : PreItem0}
     {restPre₁ restPre₂ : List PreItem0} {seenJnz : Bool} {st : RegaSt0} {ctrl : CtrlSt0}
@@ -50,7 +66,7 @@ theorem regaStep0_prefix_split {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : N
     (by simpa only [List.cons_append] using h)
   have hcur_ok := h.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨hpn, _, _, _, _, _, _, _, _, hsbg, _⟩ := hcur_ok
+  obtain ⟨hpn, _, _, _, _, _, _, _, _, _⟩ := hcur_ok
   have hcl := regaStep0_clean_append preRes.escaped cur st ctrl rest₁ w₂
   dsimp only at hcl
   have hl_m2 : m₂.length = w₂.length := by
@@ -64,16 +80,6 @@ theorem regaStep0_prefix_split {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : N
     simp only [List.length_append] at h1 h2 ⊢
     omega
   have hpw_split : ∃ pw₁', pw₁'.length = lsClean.work.length ∧ out.work = pw₁' ++ restPre₂ := by
-    have hpre_split : ∀ bodies k, curPre.node = .group bodies k →
-        bodies = [] ∨ ∃ pts b, bodies = [(pts, b)] := fun bodies k he => by
-      rw [← hpn, he] at hsbg
-      dsimp only [TFlat0.singleBlockGroups] at hsbg
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hsbg
-      cases bodies with
-      | nil => exact Or.inl rfl
-      | cons p bs => cases bs with
-        | nil => exact Or.inr ⟨p.1, p.2, rfl⟩
-        | cons _ _ => simp at hsbg
     rcases hnd : cur.node with
       op | a | t | t | fnSym | fnSym | c | j | vs | fnSym | _ | bodies
     · exact ⟨PreItem0.mk (linK0 curPre.node)
@@ -123,28 +129,18 @@ theorem regaStep0_prefix_split {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : N
     · exact ⟨restPre₁, by simp [lsClean, regaStep0, regaStepCtrl0, hnd, hlpw],
         by dsimp only [out, preStepPush0]; simp [isTerm0, hpn, hnd]⟩
     · rename_i k
-      rcases hpre_split bodies k (hpn.trans hnd) with rfl | ⟨pts, b, rfl⟩
-      · exact ⟨PreItem0.mk k curPre.venv nextSc :: restPre₁, by
-            dsimp only [lsClean, regaStep0]; rw [hnd]
-            dsimp only [stepGroupFinish0, stepGroupPrep0, regaPrepGroup0,
-              groupEnqCont0, regaEnqueueGroup0]
-            simp only [List.length_cons, hlpw],
-          by dsimp only [out, preStepPush0]; rw [hpn, hnd]
-             simp only [isTerm0, Bool.false_eq_true, ↓reduceIte]
-             dsimp only [preStepGroup0, prePushGroup0, preEnqueueGroup0]
-             rw [List.cons_append]⟩
-      · exact ⟨PreItem0.mk k curPre.venv (nextSc + 1) ::
-            PreItem0.mk b (preBindLoop0 (tyLenU0 pts 0) nextSc curPre.venv preSt1).1
-              nextSc :: restPre₁,
-          by dsimp only [lsClean, regaStep0]; rw [hnd]
-             dsimp only [stepGroupFinish0, stepGroupPrep0, regaPrepGroup0,
-               prepOneBlock0, prepOneBind0, prepFinishBlock0, prepUpdCtrl0,
-               groupEnqCont0, regaEnqueueGroup0]
-             simp only [List.length_cons, hlpw],
-          by dsimp only [out, preStepPush0]; rw [hpn, hnd]
-             simp only [isTerm0, Bool.false_eq_true, ↓reduceIte]
-             dsimp only [preStepGroup0, prePushGroup0, prePushOne0, preEnqueueGroup0]
-             rw [List.cons_append, List.cons_append]⟩
+      let pOut := prePushGroup0 bodies curPre.venv (PreOut0.mk preSt1 nextSc [])
+      let pw₁' := PreItem0.mk k curPre.venv pOut.nextScope :: (pOut.work.reverse ++ restPre₁)
+      exact ⟨pw₁',
+        by dsimp only [pw₁', pOut, lsClean, regaStep0]; rw [hnd]
+           dsimp only [stepGroupFinish0, stepGroupPrep0, groupEnqCont0]
+           rw [regaEnqueueGroup0_eq]; dsimp only [regaGroupTasks0]
+           simp only [List.length_cons, List.length_append, List.length_reverse, List.length_map,
+             regaPrepGroup0_metas_len, prePushGroup0_work_len, List.length_nil, Nat.add_zero, hlpw],
+        by dsimp only [out, preStepPush0]; rw [hpn, hnd]
+           simp only [isTerm0, Bool.false_eq_true, ↓reduceIte]
+           dsimp only [preStepGroup0, pw₁', pOut]
+           rw [preEnqueueGroup0_eq, List.cons_append, List.append_assoc]⟩
   obtain ⟨pw₁', hlpw', hout_eq⟩ := hpw_split
   exact ⟨seenJnz', pw₁', headMeta ++ restM₁, hlpw', hl_hm, hout_eq, by
     simpa only [List.append_assoc] using hinv'⟩
@@ -276,7 +272,7 @@ theorem regaRunAux0_step_prefix :
             rw [← hN, List.map_cons]; dsimp only [workNodeCount0]
             have := nodeCount0_pos cur.node; omega
           have hN_lt32 : N < 2 ^ 32 := by
-            have htot := hinv.ctrl_nl.2
+            have htot := hinv.ctrl_nl.2.2
             rw [List.cons_append] at htot
             have hN_le : N ≤ workNodeCount0 ((cur :: (rest₁ ++ w₂)).map RegaTask0.node) := by
               rw [← hN, List.map_cons, List.map_cons, List.map_append]

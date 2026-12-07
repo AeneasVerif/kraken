@@ -1229,7 +1229,6 @@ private def mkProof192 : ByteArray :=
   let cnf := mkDimacs192
   let prf := mkProof192
   let procExpr := mkApp (mkConst ``lratProc) (mkNatLit 8192)
-  setInterpHook none
   let _ ← runExec procExpr #[cnf, prf] { policy := some .interpOnly }
   let t0 ← IO.monoNanosNow
   let (r0, _) ← runExec procExpr #[cnf, prf] { policy := some .interpOnly }
@@ -1238,13 +1237,12 @@ private def mkProof192 : ByteArray :=
   | .error e => throwError "reg failed: {e}"
   | .ok _ =>
     resetPack64HookStats
-    setInterpHook (some pack64InterpHook)
     let p0 ← IO.monoNanosNow
-    let (r1, _) ← runExec procExpr #[cnf, prf] { policy := some .interpOnly }
+    let r1 ← pack64InterpHook ``lratUnit 0 "lrat_check_bytes" (lratProc 8192).abi #[cnf, prf]
     let p1 ← IO.monoNanosNow
-    setInterpHook none
     let st ← getPack64HookStats
-    IO.println s!"ATTEST|lrat_192|vm_ns={t1 - t0}|pack64_ns={p1 - p0}|rc_old={r0.rc}|rc_new={r1.rc}|hits={st.hits}"
+    let rc1 := (r1.map Prod.fst).getD 0
+    IO.println s!"ATTEST|lrat_192|vm_ns={t1 - t0}|pack64_ns={p1 - p0}|rc_old={r0.rc}|rc_new={rc1}|hits={st.hits}"
 """,
                 encoding="utf-8",
             )

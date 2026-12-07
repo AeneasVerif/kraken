@@ -1,10 +1,11 @@
 module
 
 import LeanQbe.T.Amd64.LcnfC0RecDemoCertX64
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertScc
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0RecDemo
 
@@ -56,21 +57,21 @@ example : boxNat 60 = 121#64 := rfl
   let rtSigs := rtC0CoreMod.fns.map Fn.sig
   let badFrame : List BudgetFn := [⟨recDemoListSumFn, 24, 256⟩]
   let badEntry : List BudgetFn := [⟨recDemoListSumFn, 32, 248⟩]
-  if (evalLinkedBudgetSccChunks x64Target.toIsa x64LegalTarget (Spill.hints x64Target.toIsa)
-      x64Target.frame.raBytes rtC0CoreAllExt rtSigs rtExitSyms 64 badFrame 1 768 0
+  if (evalLinkedBudgetSccChunks x64Isa x64LegalTarget (Spill.hints x64Isa)
+      x64Frame.raBytes rtC0CoreAllExt rtSigs rtExitSyms 64 badFrame 1 768 0
       [(recDemoListSumName, 768)]).toOption.isSome then
     throwError "expected maxFrame=24 < 32 rejection on x64"
-  if (evalLinkedBudgetSccChunks x64Target.toIsa x64LegalTarget (Spill.hints x64Target.toIsa)
-      x64Target.frame.raBytes rtC0CoreAllExt rtSigs rtExitSyms 64 badEntry 1 768 0
+  if (evalLinkedBudgetSccChunks x64Isa x64LegalTarget (Spill.hints x64Isa)
+      x64Frame.raBytes rtC0CoreAllExt rtSigs rtExitSyms 64 badEntry 1 768 0
       [(recDemoListSumName, 768)]).toOption.isSome then
     throwError "expected minEntry=248 < 256 rejection on x64"
 
-#print axioms LeanQbe.T.LeanLCNF.listSum_budgetSemScc
-#print axioms LeanQbe.T.Amd64.recDemoX64ProgCert
-#print axioms LeanQbe.T.Amd64.recDemoX64Cert
-#print axioms LeanQbe.T.Amd64.recDemoX64Cert_listSum_bound
-#print axioms LeanQbe.T.Amd64.recDemoX64_listSum_fnSpec
-#print axioms LeanQbe.T.Amd64.recDemoX64_listSum_10_20_30_run
-#print axioms LeanQbe.T.Amd64.recDemoX64_listSum_nil_run
+#assert_std3 LeanQbe.T.LeanLCNF.listSum_budgetSemScc
+#assert_std3 LeanQbe.T.Amd64.recDemoX64ProgCert
+#assert_std3 LeanQbe.T.Amd64.recDemoX64Cert
+#assert_std3 LeanQbe.T.Amd64.recDemoX64Cert_listSum_bound
+#assert_std3 LeanQbe.T.Amd64.recDemoX64_listSum_fnSpec
+#assert_std3 LeanQbe.T.Amd64.recDemoX64_listSum_10_20_30_run
+#assert_std3 LeanQbe.T.Amd64.recDemoX64_listSum_nil_run
 
 end LeanQbeTest.T.LcnfC0RecDemoX64Test

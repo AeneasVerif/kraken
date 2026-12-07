@@ -234,17 +234,24 @@ def selectMemUnscaled (op : ArmXmlOp) (w : RegWidth) (rtCode : Nat)
   let imm9 ← checkSignedBits "unscaled mem offset" 9 off
   emitRow op w [(.imm9, imm9), (.rn, regSpCode u.base), (.rt, rtCode)]
 
-def selectPairMem (offOp preOp postOp : ArmXmlOp) (w : RegWidth) (rt1 rt2 : RegOrZr w)
-    (a : AddrExpr) : Except String (ArmXmlRow × FieldEnv) :=
+def selectPairMem (isLoad : Bool) (offOp preOp postOp : ArmXmlOp) (w : RegWidth)
+    (rt1 rt2 : RegOrZr w) (a : AddrExpr) : Except String (ArmXmlRow × FieldEnv) :=
   match a.off with
   | .imm { imm, index } => do
+    let t1 := regZrCode rt1
+    let t2 := regZrCode rt2
+    let rn := regSpCode a.base
+    if isLoad && t1 == t2 then
+      throw "LDP: CONSTRAINED UNPREDICTABLE Rt == Rt2"
+    if index.isSome && rn != 31 && (t1 == rn || t2 == rn) then
+      throw "LDP/STP: CONSTRAINED UNPREDICTABLE writeback base/transfer overlap"
     let off ← evalConstInt imm
     let sc : Nat := if w == .W64 then 8 else 4
     if off % Int.ofNat sc != 0 then
       throw s!"pair offset {off} not aligned to {sc}"
     let imm7 ← checkSignedBits "pair offset" 7 (off / Int.ofNat sc)
-    emitRow (pairMemOpForIndex offOp preOp postOp index) w [(.imm7, imm7), (.rt2, regZrCode rt2),
-      (.rn, regSpCode a.base), (.rt, regZrCode rt1)]
+    emitRow (pairMemOpForIndex offOp preOp postOp index) w [(.imm7, imm7), (.rt2, t2),
+      (.rn, rn), (.rt, t1)]
   | .reg _ => .error "LDP/STP only supports immediate offsets"
 
 /-! ## 4. Direct `Kraken.AArch64.Instr` Table-Driven Encoder -/
@@ -317,8 +324,8 @@ def selectEncoding (resolveLabel : String → Except String Int)
     let imm19 ← resolveLitTarget resolveLabel resolvePool l
     emitRow .ldrLit w [(.imm19, imm19), (.rt, regZrCode rt)]
   | ⟨w, .STR rt a⟩ => selectMemScalar .strPos .strReg w w.bytes (regZrCode rt) a
-  | ⟨w, .LDP rt1 rt2 a⟩ => selectPairMem .ldp .ldpPre .ldpPost w rt1 rt2 a
-  | ⟨w, .STP rt1 rt2 a⟩ => selectPairMem .stp .stpPre .stpPost w rt1 rt2 a
+  | ⟨w, .LDP rt1 rt2 a⟩ => selectPairMem true .ldp .ldpPre .ldpPost w rt1 rt2 a
+  | ⟨w, .STP rt1 rt2 a⟩ => selectPairMem false .stp .stpPre .stpPost w rt1 rt2 a
   | ⟨_, .LDRB rt a⟩ => selectMemScalar .ldrbPos .ldrbReg .W32 1 (regZrCode rt) a
   | ⟨_, .STRB rt a⟩ => selectMemScalar .strbPos .strbReg .W32 1 (regZrCode rt) a
   | ⟨w, .LDRSB rt a⟩ => selectMemScalar .ldrsbPos .ldrsbReg w 1 (regZrCode rt) a

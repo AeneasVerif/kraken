@@ -227,7 +227,8 @@ private def test_mul_diff (var : QType → Type) (fn : QType → QType → Type)
     .ret (.binop .mul (.const 15#4) (.const 15#4))
 
 #guard checkPos test_mul_diff "8'he1"
-#guard hasSubstr (EmitSv.ppUpstream (test_mul_diff Pp.QVar Pp.QFnName)) "8'(4'd15 * 4'd15)"
+#guard hasSubstr (EmitSv.ppUpstream (test_mul_diff Pp.QVar Pp.QFnName))
+  "8'($unsigned(4'd15) * $unsigned(4'd15))"
 
 -- 16. test_mul_shift
 private def test_mul_shift (var : QType → Type) (fn : QType → QType → Type) :

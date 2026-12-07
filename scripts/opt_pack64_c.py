@@ -10,11 +10,11 @@ Modes:
     bitwise/equality commutative canon, hot 64-bit bitops, and `.text.vm_cold` verified stdlib
     kernels (`MemKernel`, `LimbAddKernel`, `ScanKernel`, `Leb128Kernel`, `MemBitKernel`,
     `NatGcdKernel`) + BigNum 4x/1x cold matchers.
-  - `v6-zen5`: Zen 5 `32 KiB` Op-Cache profile (`%r14+%r15` 2-reg accumulator + `r1`-only +
-    2-op acc tiles + wider cloning).
-  - `v6-arm64`: AArch64 `--no-clone` + 2-reg accumulator (`<= 32 KiB`, `0 bl`, `0 sp`).
-  - `v6-arm64-v2`: AArch64 Neoverse-V2 `-O2` profile (`acc=2`, full cloning, 64-bit packed
-    `p_u64` + `ubfx` payload decode, `<= 32 KiB` `< 50%` of 64 KiB L1i, 100% 16B-aligned, `0 bl`, `0 sp`).
+  - `v6-zen5`: Zen 5 `32 KiB` Op-Cache profile (`%r14` 1-reg accumulator + 0-store dead-intermediate
+    chaining + static `h_ret{0,1,2}` + `runPackedSafe` fast entry + 16-way cloning).
+  - `v6-arm64`: AArch64 `--no-clone` + LDP-pipelined payload word (`<= 32 KiB`, `0 bl`, `0 sp`).
+  - `v6-arm64-v2`: AArch64 Neoverse-V2 `-O2` profile (LDP-pipelined payload word `pw` in `x23`,
+    `__restrict__`, zero-`cset` `JS8`/`JBIT31`, full cloning, `<= 32 KiB`, 100% 16B-aligned, `0 bl`, `0 sp`).
   - `v6-arm64-k8`: legacy AArch64 `K=8` `preserve_none` 15-GPR pinning profile.
   - `v6-auto`: selects `v6-arm64-v2` on aarch64 and `v6-zen5` on x86-64.
 
@@ -86,6 +86,10 @@ KNOWN_V6_OPCODES: frozenset[int] = frozenset(list(range(127)) + [128, 129, 130, 
 FUNC_DEF_RE = re.compile(
     r"LEAN_EXPORT\s+lean_object\*\s+"
     r"(lp_[A-Za-z0-9_]*runPackedLoop(?:___redArg)?)\s*\(([^;{}]*)\)\s*\{"
+)
+SAFE_FUNC_DEF_RE = re.compile(
+    r"LEAN_EXPORT\s+lean_object\*\s+"
+    r"(lp_[A-Za-z0-9_]*runPackedSafe___redArg)\s*\(([^;{}]*)\)\s*\{"
 )
 FIRST_RUNG_RE = re.compile(
     r"(?P<kvar>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?P<kval>[0-9]+)\s*;\s*"
@@ -241,7 +245,7 @@ def _inline_shared_tail_jps(func_body: str, min_refs: int = 3) -> tuple[str, int
             continue
         if not inner.endswith("goto _start;"):
             continue
-        if re.search(r"\breturn\b|^[A-Za-z_][A-Za-z0-9_]*:\s*$", inner, re.M):
+        if re.search(r"\breturn\b|^[A-Za-z_][A-Za-z0-9_]*:\s*(?:\{|$)", inner, re.M):
             continue
         if len(inner.splitlines()) > 45:
             continue
@@ -317,8 +321,8 @@ def _build_threaded_256(
         "#define _P64_CASE(k) _p64_op_##k:",
         "#define _P64_DEFAULT _p64_def:",
         "#define _P64_BREAK",
-        f"#define _P64_DISPATCH() do {{ uint8_t _p64_op = lean_byte_array_uget({w_var}, {pc_expr}); "
-        "goto *_p64_jt[_p64_op]; } while (0)",
+        f"#define _P64_DISPATCH() do {{ {op_var} = lean_byte_array_uget({w_var}, {pc_expr}); "
+        f"goto *_p64_jt[(uint8_t)({op_var})]; }} while (0)",
         f"static const void * const _p64_jt[256] = {{ {jt_entries} }};",
         f"goto *_p64_jt[(uint8_t)({op_var})];",
         "#else",
@@ -402,9 +406,19 @@ _V6_PRIMS: dict[str, tuple[int, bool, bool]] = {
     "CMP_RI8":   (4,  False, True),
     "JUGT_RI64": (16, True,  False),
     "JULT_RI64": (16, True,  False),
+    "J_RANGE8":  (8,  True,  False),
+    "J_WS8":     (8,  True,  False),
 }
 
-# Compact rule specification: "K0|role:K1|..." (already pruned of zero-hit & <30k-hit rules).
+_V6_PSEUDO_PRIMS: dict[str, tuple[int, bool, bool]] = {
+    **_V6_PRIMS,
+    "JS8_GE0":   (8,  True,  False),
+    "JS8_GT0":   (8,  True,  False),
+    "JBIT31_T":  (12, True,  False),
+    "JBIT31_F":  (12, True,  False),
+}
+
+# Compact rule specification: "K0|role:K1|..." (Wave-5 surgical 1-for-1 swap).
 _V6_RULE_STRS: tuple[str, ...] = (
     # 1. Hot 0-STLF Load + Branch
     "LD1|a:JEQ_RI8", "LD1S|a:JEQ_RI8", "LD1|a:JS8", "LD1S|a:JS8", "LD1|a:JTST8",
@@ -414,67 +428,94 @@ _V6_RULE_STRS: tuple[str, ...] = (
     "LD8S|a:JEQ_RR", "LD4|JLT_RR",
     # 2. EBB Branch-Crossing Pairs
     "JEQ_RI8|ADD64I", "JEQ_RI8|ADD32I", "JEQ_RI8|MOVI32", "JEQ_RI8|LD4", "JEQ_RI8|LD8",
-    "JEQ_RI8|LD1", "JEQ_RI8|SHRAND", "JEQ_RI8|LEA64", "JEQ_RI8|ST4", "JEQ_RI8|JEQ_RI8",
-    "JEQ_RI8|JLT_RR", "JLT_RR|LD4", "JLT_RR|LD8", "JLT_RR|ST4", "JLT_RR|ADD64I",
+    "JEQ_RI8|SHRAND", "JEQ_RI8|LEA64", "JEQ_RI8|ST4", "JEQ_RI8|JEQ_RI8",
+    "JEQ_RI8|JLT_RR", "JEQ_RI8|JTST8", "JLT_RR|LD4", "JLT_RR|LD8", "JLT_RR|ST4", "JLT_RR|ADD64I",
     "JLT_RR|ADD32I", "JLT_RR|LEA64", "JLT_RR|MOVI32", "JLT_RR|SHRAND", "JLT_RR|INCJLT",
-    "JLT_RR|JLT_RR", "JEQ_RI32|LD4", "JEQ_RI32|ST4", "JEQ_RI32|ADD64I", "JEQ_RI32|SHRAND",
+    "JLT_RR|JLT_RR", "JEQ_RI32|LD4", "JEQ_RI32|ST4", "JEQ_RI32|ADD64I",
     "JLT_RI32|JLT_RI32", "JLT_RI32|ADD64I", "JTST32|LD4", "JTST8|ADD64I", "JS8|ADD64I",
     "JEQ_RR|LD4", "JEQ_RR|ADD64I", "JEQ_RR|LD1", "JLT_RI8|ADD64I", "JLT_RI8|JMP",
     # 3. 0-STLF ALU/LEA + Branch
     "ADD64I|a:JLT_RR", "ADD64I|a:JEQ_RR", "ADD64I|a:JEQ_RI8", "ADD64I|a:JLT_RI8",
-    "ADD64I|JLT_RR", "ADD64I|JEQ_RI8", "ADD32I|a:JLT_RR", "ADD32I|a:JEQ_RI8",
+    "ADD64I|JLT_RR", "ADD64I|JEQ_RI8", "ADD64I|JS64", "ADD32I|a:JLT_RR", "ADD32I|a:JEQ_RI8",
     "ADD32I|a:JLT_RI8", "LEA64|a:JLT_RR", "LEA64|a:JEQ_RI8", "LEA32|a:JLT_RR",
-    "SHRAND|a:JLT_RR", "SHRAND|a:JEQ_RI8", "BITR|a:JEQ_RI8", "SUB32|a:JLT_RR",
+    "SHRAND|a:JLT_RR", "SHRAND|a:JEQ_RI8", "SHRAND|JTST32", "BITR|a:JEQ_RI8", "SUB32|a:JLT_RR",
     # 4. 0-STLF Chained ALU/Addr/Load/Store
-    "ADD32I|c:LD4", "ADD32I|c:LD4S", "LEA32|c:LD4", "ADD64I|c:LD4", "ADD64I|b:LD8",
-    "LEA64|b:LD4", "LEA64|c:LD4", "LEA64|b:LD8", "SHRAND|c:LD4", "SHRAND|c:LD4S",
+    "ADD32I|c:LD4", "ADD32I|c:LD4S", "LEA32|c:LD4",
+    "LEA64|b:LD4", "LEA64|c:LD4", "LEA64|b:LD8", "LEA64|b:ST8", "SHRAND|c:LD4", "SHRAND|c:LD4S",
     "SHRAND|c:LD1S", "ADD32I|c:LEA64", "LEA32|c:LEA64", "SHRAND|c:LEA64",
     "LD4|b:SHRAND", "LD4S|b:SHRAND", "LD4|b:SHRXOR", "LD4|b:ADD32I", "LD4|b:ADD64I",
     "LD4|c:LEA64", "LD4|b:BITR", "LD4|v:ST4", "LD8|b:SHRAND", "LD8|v:ST8",
     "ADD32I|v:ST4", "SHROR|v:ST4", "BITR|v:ST4", "SHRXOR|c:ST1", "SHRXOR|c:ST1I",
     "MULI32|b:ADD32I", "MULI32|c:LEA64", "BITR|b:BITR", "SHRAND|b:BITR", "SHRAND|b:SHROR",
-    "SHRAND|b:XOR_RR", "XOR_RR|b:AND_RR", "SHRAND|b:XOR_RR|b:AND_RR",
+    "SHRAND|b:XOR_RR", "SHRAND|b:XOR_RR|b:AND_RR",
     "SELECT|SELECT", "CMP_RR|b:SELECT", "CMP_RI8|b:SELECT",
     # 5. Parallel Independent Pairs
     "LD4|LD4", "LD4|LD4S", "LD4S|LD4", "LD4S|LD4S", "LD8|LD8",
     "ST4|ST4", "ST4|ST4S", "ST4|ST4I", "ST4I|ST4", "ST8|ST8", "ST1I|ST1I",
-    "ST4|LD4", "ST4|ADD64I", "ST4|ADD32I", "ST4|JLT_RR", "ST4|JEQ_RI8",
-    "ST4|INCJLT", "ST8|INCJLT", "ADD64I|ADD64I", "ADD64I|ADD32I", "ADD32I|ADD32I",
-    "ADD64I|LEA64", "LEA64|LEA64", "LEA64|LEA32", "LEA32|LEA32", "LD4|ADD64I",
+    "ST4|LD4", "ST4|ADD64I", "ST4|ADD32I", "ST4|JLT_RR",
+    "ST4|INCJLT", "ST8|INCJLT", "ADD64I|ADD64I", "ADD32I|ADD32I",
+    "ADD64I|LEA64", "LEA64|ADD64I", "ADD64I|ST8", "ADD64I|LD8D", "ADD64I|SHRAND",
+    "LEA64|LEA64", "LEA64|LEA32", "LEA32|LEA32", "LD4|ADD64I", "LD4|ADD32I",
     "LD4S|ADD64I", "LD4S|LEA64", "SHRAND|SHRAND", "SHRAND|ST4", "SHRAND|ADD64I",
     "MOVI32|MOVI32", "ADD64I|MOVI32", "ADD32I|INCJLT", "LEA32|SHRAND",
     # 6. Op + JMP
-    "ADD64I|JMP", "ADD32I|JMP", "MOVI32|JMP", "LEA64|JMP", "ST4|JMP", "ST8|JMP", "ST1|JMP",
+    "ADD64I|JMP", "ADD32I|JMP", "MOVI32|JMP", "ST4|JMP", "ST8|JMP",
     # 7. High-Impact 0-STLF Triples (BB + EBB Superblock)
     "LD1S|a:JEQ_RI8|MOVI32", "LD1|a:JEQ_RI8|LD4", "LD1|a:JEQ_RI8|ADD64I",
-    "LD4|a:JEQ_RI8|ADD64I", "LD4S|a:JEQ_RI8|LD4", "LD4S|a:JEQ_RI32|LD4",
+    "LD4|a:JEQ_RI8|ADD64I", "LD4S|a:JEQ_RI32|LD4",
     "LD4|a:JTST32|ADD64I", "LD4S|a:JEQ_RI32|ADD64I", "JEQ_RI8|JEQ_RI8|ADD64I",
-    "LD4|a:JLT_RR|ADD64I", "LD4|a:JLT_RR|LD4", "JLT_RR|ST4|JMP",
+    "LD4|a:JLT_RR|ADD64I", "JLT_RR|ST4|JMP",
     "JEQ_RI8|ADD64I|JMP", "JEQ_RI8|ADD32I|JMP", "JEQ_RI8|MOVI32|JMP",
-    "JEQ_RI8|LD4|a:JEQ_RI8", "JLT_RR|LD4|a:JLT_RR", "JLT_RR|LD4|a:JEQ_RI8",
+    "JLT_RR|LD4|a:JLT_RR", "JLT_RR|LD4|a:JEQ_RI8",
     "LD1|a:JS8|ADD64I", "LEA64|b:LD4|a:JEQ_RI8", "LEA64|b:LD4|a:JLT_RR",
-    "LD4|c:LD1|a:JEQ_RI8", "LD4|LD1|a:JS8", "LD4|LD4|LD4", "LD4|LD4|a:JLT_RR",
-    "LD4|b:SHRAND|a:JEQ_RI8", "LD4|b:SHRAND|a:JLT_RR", "LD4|b:SHRAND|c:LD4",
-    "LD4|b:ADD32I|v:ST4", "ST4|ST4|ST4", "ST4|ST4|ADD64I", "ST4|ST4|ADD32I",
-    "ST4|ADD64I|a:JLT_RR", "ST4|ADD32I|JMP", "ST1I|SHRXOR|c:ST1I", "LD8|LD8|LD8",
-    "ADD64I|ADD64I|JMP", "ST4|ST4|JMP", "MULI32|ADD32I|c:LEA64",
+    "LD4|c:LD1|a:JEQ_RI8", "LD4|LD1|a:JS8", "LD4|LD4|LD4",
+    "LD4|b:SHRAND|a:JLT_RR", "LD4|b:SHRAND|c:LD4", "LD8|b:SHRAND|a:JLT_RR",
+    "LD4|b:ADD32I|v:ST4", "ST4|ST4|ST4", "ST4|ST4|ADD64I",
+    "ST4|ADD64I|a:JLT_RR", "ST4|ADD32I|JMP", "ST8|ADD32I|JMP", "ST8|JEQ_RI8|ADD64I",
+    "LD4|b:CMP_RR|b:BITR", "LD4|c:LEA32|a:JEQ_RR",
+    "ST1I|SHRXOR|c:ST1I", "LD8|LD8|LD8",
+    "ADD64I|ADD64I|JMP", "MULI32|ADD32I|c:LEA64",
     # 8. High-Impact 0-STLF Quads
     "ST4|ST4|ST4|ST4", "ADD64I|SHRAND|c:LD1S|a:JEQ_RI8",
-    "BITR|b:BITR|LD1S|a:JS8", "ST4|ST4|ADD64I|a:JLT_RR",
+    "BITR|b:BITR|LD1S|a:JS8", "ST4|ST4|ADD64I|JLT_RR",
+    "LEA64|c:LD4|LD1|a:JS8", "LEA64|c:LD4|JLT_RR|INCJLT",
     "LD1|a:JEQ_RI8|LD1|a:JEQ_RI8", "LEA32|c:LD4S|ADD32I|c:LD4S",
 )
 
+# 0-Store dead-intermediate 2-op rules: (rule_str, other_read_role_in_u1_or_None)
+_V6_NOSTORE_2OP: tuple[tuple[str, str | None], ...] = (
+    ("LD1|a:JS8", None),
+    ("LD4|a:JLT_RR", "b"),
+    ("LD4|a:JEQ_RI8", None),
+    ("LD4|a:JTST32", None),
+    ("LEA64|b:LD4", "c"),
+    ("LEA64|c:LD4", "b"),
+    ("LD4|b:SHRAND", None),
+    ("SHRAND|c:LD4", "b"),
+)
+
+# Zero-CSET specialized branch rules: (pseudo_rule_str, base_rule_str, has_ns0, spec_tag)
+# spec_tag: 1=JS8_GE0(fl==3), 2=JS8_GT0(fl==0), 3=JBIT31_T(0x80000000,inv==0), 4=JBIT31_F(0x80000000,inv==1)
+_V6_SPEC_BR_RULES: tuple[tuple[str, str, bool, int], ...] = (
+    ("LD1|a:JS8_GE0", "LD1|a:JS8", True, 1),
+    ("LD1|a:JS8_GT0", "LD1|a:JS8", True, 2),
+    ("LD4|a:JBIT31_T", "LD4|a:JTST32", True, 3),
+    ("LD1|a:JS8_GE0|ADD64I", "LD1|a:JS8|ADD64I", False, 1),
+    ("LD4|a:JBIT31_T|ADD64I", "LD4|a:JTST32|ADD64I", False, 3),
+    ("LEA64|c:LD4|LD1|a:JS8_GE0", "LEA64|c:LD4|LD1|a:JS8", False, 1),
+)
+
 _V6_ACC1_CONSUMERS: tuple[tuple[str, str], ...] = (
-    ("JLT_RR", "a"), ("JEQ_RR", "a"), ("JEQ_RI8", "a"), ("JEQ_RI32", "a"),
+    ("JEQ_RR", "a"), ("JEQ_RI8", "a"), ("JEQ_RI32", "a"),
     ("JLT_RI8", "a"), ("JTST8", "a"), ("JS8", "a"), ("LD4", "b"), ("LD4", "c"),
-    ("LD8", "b"), ("LD1", "c"), ("ADD64I", "b"), ("ADD32I", "b"), ("LEA64", "b"),
+    ("LD1", "c"), ("ADD64I", "b"), ("ADD32I", "b"), ("LEA64", "b"),
     ("LEA64", "c"), ("SHRAND", "b"), ("ST4", "v"), ("ST8", "v"),
     ("JULT_RR", "a"), ("JUGE_RR", "a"), ("JNE_RI8", "a"), ("JNE_RI32", "a"),
-    ("LD4D", "b"), ("LD8D", "b"), ("LD1D", "b"), ("SELECT", "b"), ("JS64", "a"),
-    ("JUGT_RI64", "a"), ("JULT_RI64", "a"), ("CMOV_EQ", "b"),
+    ("LD4D", "b"), ("LD8D", "b"), ("LD1D", "b"),
+    ("JUGT_RI64", "a"), ("JULT_RI64", "a"),
 )
 _V6_ACC_R2_TILES: tuple[tuple[str, str], ...] = (
-    ("LD4|a:JEQ_RI8", "b"), ("LD4|a:JLT_RR", "b"),
+    ("LD4|a:JEQ_RI8", "b"),
     ("LEA64|b:LD4", "b"), ("ADD64I|JMP", "b"),
 )
 _V6_ACC2_CONSUMERS: tuple[tuple[str, str, str], ...] = (
@@ -491,6 +532,14 @@ _V6_CLONE_SPEC: tuple[tuple[str, int, int], ...] = (
     ("h_u_LD4__a_JTST32", 4, 1), ("h_u_LD8S__a_JEQ_RR", 4, 1),
     ("h_u_LEA64", 8, 2), ("h_u_ADD64I", 8, 2), ("h_u_SHRAND", 8, 2),
     ("h_u_MOVI32", 8, 2), ("h_u_LD8D", 4, 2), ("h_u_LD8", 4, 2),
+)
+_V6_CLONE_SPEC_ARM64_V2: tuple[tuple[str, int, int], ...] = (
+    ("h_u_JULT_RR", 4, 1), ("h_u_JUGE_RR", 4, 1), ("h_u_JEQ_RI8", 4, 1),
+    ("h_u_JNE_RI8", 4, 1), ("h_u_JEQ_RI32", 4, 1), ("h_u_JNE_RI32", 4, 1),
+    ("h_u_LD4__a_JTST32", 2, 1), ("h_u_LD8S__a_JEQ_RR", 2, 1),
+    ("h_u_LEA64", 8, 2), ("h_u_ADD64I", 8, 2), ("h_u_SHRAND", 8, 2),
+    ("h_u_MOVI32", 8, 2), ("h_u_LD8D", 4, 2), ("h_u_LD8", 4, 2),
+    ("h_u_LD4", 4, 2), ("h_u_LD4D", 4, 2), ("h_u_INCJLT", 4, 1), ("h_u_ST4", 4, 2),
 )
 _V6_CLONE_SPEC_ZEN5: tuple[tuple[str, int, int], ...] = (
     ("h_u_JULT_RR", 8, 1), ("h_u_JUGE_RR", 8, 1), ("h_u_JEQ_RI8", 8, 1),
@@ -534,7 +583,7 @@ def _rule_hname(rule: tuple[tuple[str, str | None], ...]) -> str:
 
 
 def _ins_slots(rule: tuple[tuple[str, str | None], ...]) -> int:
-    tot = sum(_V6_PRIMS[k][0] for k, _ in rule)
+    tot = sum(_V6_PSEUDO_PRIMS[k][0] for k, _ in rule)
     if tot <= 8:
         return 1
     if tot <= 24:
@@ -558,6 +607,8 @@ def _prim_code(
     chain_role2: str | None = None,
     wt_vs: str | None = None,
     wt_slot: int | None = None,
+    is_first: bool = False,
+    omit_store: bool = False,
 ) -> str:
     ov_decl = f"uint64_t {out_var} = " if out_var else "uint64_t _v = "
     ov = out_var or "_v"
@@ -575,129 +626,145 @@ def _prim_code(
     wt = f" {wt_vs} = {ov};" if wt_vs else ""
     acc = f" r0 = {ov};" if set_acc == 1 else (f" r1 = r0; r0 = {ov};" if set_acc == 2 else "")
     dst_slot = f"slots[{wt_slot}]" if wt_slot is not None else "slots[P_B(0)]"
-    st_out = f"{dst_slot} = {ov};{wt}{acc}"
+    st_out = f"{wt}{acc}".lstrip() if omit_store else f"{dst_slot} = {ov};{wt}{acc}"
+    i4 = "P_INIT4_0" if is_first else "P_INIT4"
+    i8 = "P_INIT8_0" if is_first else "P_INIT8"
+    i12 = "P_INIT12_0" if is_first else "P_INIT12"
+    i16 = "P_INIT16_0" if is_first else "P_INIT16"
 
+    if kind == "J_RANGE8":
+        return f"{{ {i8}({p_expr}); if ((uint32_t)(({ra} - (uint64_t)P_B(1)) < (uint64_t)P_B(2)) ^ P_B(3)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+    if kind == "J_WS8":
+        return f"{{ {i8}({p_expr}); uint64_t _x = {ra}; uint8_t _f = P_B(3); if ((uint32_t)((_x == (uint64_t)P_B(1)) | ((_x - (uint64_t)P_B(2)) < (uint64_t)(_f >> 1))) ^ (_f & 1U)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+    if kind == "JS8_GE0":
+        return f"{{ {i8}({p_expr}); if (!({ra} & 0x80ULL)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+    if kind == "JS8_GT0":
+        return f"{{ {i8}({p_expr}); if ((int8_t)(uint8_t){ra} > 0) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+    if kind == "JBIT31_T":
+        return f"{{ {i8}({p_expr}); if ({ra} & 0x80000000ULL) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+    if kind == "JBIT31_F":
+        return f"{{ {i8}({p_expr}); if (!({ra} & 0x80000000ULL)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "ADD64I":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}{rb} + P_I32_4(); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}{rb} + P_I32_4(); {st_out} }}"
     if kind == "ADD32I":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}(uint32_t)({rb} + P_U32_4()); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}(uint32_t)({rb} + P_U32_4()); {st_out} }}"
     if kind == "MOVI32":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}(uint64_t)P_U32_4(); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}(uint64_t)P_U32_4(); {st_out} }}"
     if kind == "LEA64":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}{rb} + ({rc} << P_B(3)) + P_I32_4(); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}{rb} + ({rc} << P_B(3)) + P_I32_4(); {st_out} }}"
     if kind == "LEA32":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}(uint32_t)({rb} + ({rc} << P_B(3)) + P_U32_4()); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}(uint32_t)({rb} + ({rc} << P_B(3)) + P_U32_4()); {st_out} }}"
     if kind == "SHRAND":
-        return f"{{ P_INIT8({p_expr}); uint64_t _m = (uint64_t)P_U32_4() | ((uint64_t)(int64_t)P_I8(3) << 32); {ov_decl}({rb} >> P_B(2)) & _m; {st_out} }}"
+        return f"{{ {i8}({p_expr}); uint64_t _m = (uint64_t)P_U32_4() | ((uint64_t)(int64_t)P_I8(3) << 32); {ov_decl}({rb} >> P_B(2)) & _m; {st_out} }}"
     if kind == "SHRXOR":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}({rb} >> P_B(2)) ^ (uint64_t)P_U32_4(); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}({rb} >> P_B(2)) ^ (uint64_t)P_U32_4(); {st_out} }}"
     if kind == "SHROR":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}({rb} >> P_B(2)) | (uint64_t)P_U32_4(); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}({rb} >> P_B(2)) | (uint64_t)P_U32_4(); {st_out} }}"
     if kind == "BITR":
-        return f"{{ P_INIT4({p_expr}); uint64_t _x = {rb}, _y = {rc}; uint8_t _t = P_B(3); uint64_t _ma = -(uint64_t)(_t & 1), _mx = -(uint64_t)((_t >> 1) & 1); {ov_decl}((_x & _y) & _ma) | ((_x ^ _y) & _mx); {st_out} }}"
+        return f"{{ {i4}({p_expr}); uint64_t _x = {rb}, _y = {rc}; uint8_t _t = P_B(3); uint64_t _ma = -(uint64_t)(_t & 1), _mx = -(uint64_t)((_t >> 1) & 1); {ov_decl}((_x & _y) & _ma) | ((_x ^ _y) & _mx); {st_out} }}"
     if kind == "AND_RR":
-        return f"{{ P_INIT4({p_expr}); {ov_decl}{rb} & {rc}; {st_out} }}"
+        return f"{{ {i4}({p_expr}); {ov_decl}{rb} & {rc}; {st_out} }}"
     if kind == "OR_RR":
-        return f"{{ P_INIT4({p_expr}); {ov_decl}{rb} | {rc}; {st_out} }}"
+        return f"{{ {i4}({p_expr}); {ov_decl}{rb} | {rc}; {st_out} }}"
     if kind == "XOR_RR":
-        return f"{{ P_INIT4({p_expr}); {ov_decl}{rb} ^ {rc}; {st_out} }}"
+        return f"{{ {i4}({p_expr}); {ov_decl}{rb} ^ {rc}; {st_out} }}"
     if kind == "SUB32":
-        return f"{{ P_INIT4({p_expr}); {ov_decl}(uint32_t)({rb} - {rc}); {st_out} }}"
+        return f"{{ {i4}({p_expr}); {ov_decl}(uint32_t)({rb} - {rc}); {st_out} }}"
     if kind == "SUB64":
-        return f"{{ P_INIT4({p_expr}); {ov_decl}{rb} - {rc}; {st_out} }}"
+        return f"{{ {i4}({p_expr}); {ov_decl}{rb} - {rc}; {st_out} }}"
     if kind == "MULI32":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}(uint32_t)({rb} * (uint64_t)P_U32_4()); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}(uint32_t)({rb} * (uint64_t)P_U32_4()); {st_out} }}"
     if kind == "LD4":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}rd32(mem + {rb} + ({rc} << 2) + P_I32_4()); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}rd32(mem + (uint64_t)({rb} + ({rc} << 2) + P_I32_4())); {st_out} }}"
     if kind == "LD4D":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}rd32(mem + {rb} + P_I32_4()); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}rd32(mem + (uint64_t)({rb} + P_I32_4())); {st_out} }}"
     if kind == "LD4S":
-        return f"{{ P_INIT8({p_expr}); uint64_t _t0 = {rc} << 2; slots[P_B(5)] = _t0; uint64_t _ad = {rb} + _t0 + P_I16_6(); slots[P_B(4)] = _ad; {ov_decl}rd32(mem + _ad); {st_out} }}"
+        return f"{{ {i8}({p_expr}); uint64_t _t0 = {rc} << 2; slots[P_B(5)] = _t0; uint64_t _ad = (uint64_t)({rb} + _t0 + P_I16_6()); slots[P_B(4)] = _ad; {ov_decl}rd32(mem + _ad); {st_out} }}"
     if kind == "LD8":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}rd64(mem + {rb} + ({rc} << 3) + P_I32_4()); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}rd64(mem + (uint64_t)({rb} + ({rc} << 3) + P_I32_4())); {st_out} }}"
     if kind == "LD8D":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}rd64(mem + {rb} + P_I32_4()); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}rd64(mem + (uint64_t)({rb} + P_I32_4())); {st_out} }}"
     if kind == "LD8S":
-        return f"{{ P_INIT8({p_expr}); uint64_t _t0 = {rc} << 3; slots[P_B(5)] = _t0; uint64_t _ad = {rb} + _t0 + P_I16_6(); slots[P_B(4)] = _ad; {ov_decl}rd64(mem + _ad); {st_out} }}"
+        return f"{{ {i8}({p_expr}); uint64_t _t0 = {rc} << 3; slots[P_B(5)] = _t0; uint64_t _ad = (uint64_t)({rb} + _t0 + P_I16_6()); slots[P_B(4)] = _ad; {ov_decl}rd64(mem + _ad); {st_out} }}"
     if kind == "LD1":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}mem[{rb} + {rc} + P_I32_4()]; {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}mem[(uint64_t)({rb} + {rc} + P_I32_4())]; {st_out} }}"
     if kind == "LD1D":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}mem[{rb} + P_I32_4()]; {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}mem[(uint64_t)({rb} + P_I32_4())]; {st_out} }}"
     if kind == "LD1S":
-        return f"{{ P_INIT8({p_expr}); uint64_t _ad = {rb} + {rc} + P_I16_6(); slots[P_B(4)] = _ad; {ov_decl}mem[_ad]; {st_out} }}"
+        return f"{{ {i8}({p_expr}); uint64_t _ad = (uint64_t)({rb} + {rc} + P_I16_6()); slots[P_B(4)] = _ad; {ov_decl}mem[_ad]; {st_out} }}"
     if kind == "ST4":
-        return f"{{ P_INIT8({p_expr}); wr32(mem + {rb} + ({rc} << 2) + P_I32_4(), (uint32_t){rv}); }}"
+        return f"{{ {i8}({p_expr}); wr32(mem + (uint64_t)({rb} + ({rc} << 2) + P_I32_4()), (uint32_t){rv}); }}"
     if kind == "ST4S":
-        return f"{{ P_INIT8({p_expr}); uint64_t _t0 = {rc} << 2; slots[P_B(5)] = _t0; uint64_t _ad = {rb} + _t0 + P_I16_6(); slots[P_B(4)] = _ad; wr32(mem + _ad, (uint32_t){rv}); }}"
+        return f"{{ {i8}({p_expr}); uint64_t _t0 = {rc} << 2; slots[P_B(5)] = _t0; uint64_t _ad = (uint64_t)({rb} + _t0 + P_I16_6()); slots[P_B(4)] = _ad; wr32(mem + _ad, (uint32_t){rv}); }}"
     if kind == "ST4I":
-        return f"{{ P_INIT8({p_expr}); uint32_t _im = P_U32_4(); slots[P_B(3)] = _im; wr32(mem + slots[P_B(0)] + (slots[P_B(1)] << P_B(2)), _im); }}"
+        return f"{{ {i8}({p_expr}); uint32_t _im = P_U32_4(); uint64_t _ad = (uint64_t)(slots[P_B(0)] + (slots[P_B(1)] << P_B(2))); slots[P_B(3)] = _im; wr32(mem + _ad, _im); }}"
     if kind == "ST1":
-        return f"{{ P_INIT8({p_expr}); mem[{rb} + {rc} + P_I32_4()] = (uint8_t){rv}; }}"
+        return f"{{ {i8}({p_expr}); mem[(uint64_t)({rb} + {rc} + P_I32_4())] = (uint8_t){rv}; }}"
     if kind == "ST1I":
-        return f"{{ P_INIT8({p_expr}); mem[{rb} + {rc} + P_I32_4()] = P_B(0); }}"
+        return f"{{ {i8}({p_expr}); mem[(uint64_t)({rb} + {rc} + P_I32_4())] = P_B(0); }}"
     if kind == "ST8":
-        return f"{{ P_INIT8({p_expr}); wr64(mem + {rb} + ({rc} << 3) + P_I32_4(), {rv}); }}"
+        return f"{{ {i8}({p_expr}); wr64(mem + (uint64_t)({rb} + ({rc} << 3) + P_I32_4()), {rv}); }}"
     if kind == "SELECT":
-        return f"{{ P_INIT4({p_expr}); {ov_decl}{rb} ? slots[P_B(2)] : slots[P_B(3)]; {st_out} }}"
+        return f"{{ {i4}({p_expr}); {ov_decl}{rb} ? slots[P_B(2)] : slots[P_B(3)]; {st_out} }}"
     if kind == "CMOV_EQ":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}({rb} == {rc}) ? slots[P_B(3)] : slots[P_B(4)]; {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}({rb} == {rc}) ? slots[P_B(3)] : slots[P_B(4)]; {st_out} }}"
     if kind == "CMOV_LT":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}({rb} < {rc}) ? slots[P_B(3)] : slots[P_B(4)]; {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}({rb} < {rc}) ? slots[P_B(3)] : slots[P_B(4)]; {st_out} }}"
     if kind == "CMOV_EQI8":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}({rb} == (uint64_t)P_B(2)) ? slots[P_B(3)] : slots[P_B(4)]; {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}({rb} == (uint64_t)P_B(2)) ? slots[P_B(3)] : slots[P_B(4)]; {st_out} }}"
     if kind == "CMOV_LTI8":
-        return f"{{ P_INIT8({p_expr}); {ov_decl}({rb} < (uint64_t)P_B(2)) ? slots[P_B(3)] : slots[P_B(4)]; {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}({rb} < (uint64_t)P_B(2)) ? slots[P_B(3)] : slots[P_B(4)]; {st_out} }}"
     if kind == "CMP_RR":
         return (
-            f"{{ P_INIT4({p_expr}); uint64_t _a = {rb}, _b = {rc}; uint8_t _op = P_B(3); uint32_t _c;"
+            f"{{ {i4}({p_expr}); uint64_t _a = {rb}, _b = {rc}; uint8_t _op = P_B(3); uint32_t _c;"
             f" if (_op < 2) _c = (uint32_t)(_a == _b) ^ _op;"
             f" else {{ uint64_t _x = (_op==3||_op==4)?_b:_a, _y = (_op==3||_op==4)?_a:_b; _c = (uint32_t)(_x < _y) ^ (_op==3||_op==5); }}"
             f" {ov_decl}(uint64_t)_c; {st_out} }}"
         )
     if kind == "CMP_RI8":
         return (
-            f"{{ P_INIT4({p_expr}); uint64_t _a = {rb}, _b = (uint64_t)P_B(2); uint8_t _op = P_B(3); uint32_t _c;"
+            f"{{ {i4}({p_expr}); uint64_t _a = {rb}, _b = (uint64_t)P_B(2); uint8_t _op = P_B(3); uint32_t _c;"
             f" if (_op < 2) _c = (uint32_t)(_a == _b) ^ _op;"
             f" else {{ uint64_t _x = (_op==3||_op==4)?_b:_a, _y = (_op==3||_op==4)?_a:_b; _c = (uint32_t)(_x < _y) ^ (_op==3||_op==5); }}"
             f" {ov_decl}(uint64_t)_c; {st_out} }}"
         )
     if kind == "JLT_RR":
-        return f"{{ P_INIT8({p_expr}); if ((uint32_t)({ra} < {rb}) ^ P_B(2)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i8}({p_expr}); if ((uint32_t)({ra} < {rb}) ^ P_B(2)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JULT_RR":
-        return f"{{ P_INIT8({p_expr}); if ({ra} < {rb}) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i8}({p_expr}); if ({ra} < {rb}) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JUGE_RR":
-        return f"{{ P_INIT8({p_expr}); if ({ra} >= {rb}) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i8}({p_expr}); if ({ra} >= {rb}) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JEQ_RR":
-        return f"{{ P_INIT8({p_expr}); if ((uint32_t)({ra} == {rb}) ^ P_B(2)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i8}({p_expr}); if ((uint32_t)({ra} == {rb}) ^ P_B(2)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JEQ_RI8":
-        return f"{{ P_INIT8({p_expr}); if ((uint32_t)({ra} == (uint64_t)P_B(2)) ^ P_B(1)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i8}({p_expr}); if ((uint32_t)({ra} == (uint64_t)P_B(2)) ^ P_B(1)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JNE_RI8":
-        return f"{{ P_INIT8({p_expr}); if ({ra} != (uint64_t)P_B(2)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i8}({p_expr}); if ({ra} != (uint64_t)P_B(2)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JLT_RI8":
-        return f"{{ P_INIT8({p_expr}); uint64_t _aa = {ra}, _bb = (uint64_t)P_B(2); uint32_t _lt = P_B(3) ? (_bb < _aa) : (_aa < _bb); if (_lt ^ P_B(1)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i8}({p_expr}); uint64_t _aa = {ra}, _bb = (uint64_t)P_B(2); uint32_t _lt = P_B(3) ? (_bb < _aa) : (_aa < _bb); if (_lt ^ P_B(1)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JEQ_RI32":
-        return f"{{ P_INIT12({p_expr}); if ((uint32_t)({ra} == (uint64_t)P_U32_8()) ^ P_B(1)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i12}({p_expr}); if ((uint32_t)({ra} == (uint64_t)P_U32_8()) ^ P_B(1)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JNE_RI32":
-        return f"{{ P_INIT12({p_expr}); if ({ra} != (uint64_t)P_U32_8()) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i12}({p_expr}); if ({ra} != (uint64_t)P_U32_8()) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JLT_RI32":
-        return f"{{ P_INIT12({p_expr}); uint64_t _aa = {ra}, _bb = (uint64_t)P_U32_8(); uint32_t _lt = P_B(2) ? (_bb < _aa) : (_aa < _bb); if (_lt ^ P_B(1)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i12}({p_expr}); uint64_t _aa = {ra}, _bb = (uint64_t)P_U32_8(); uint32_t _lt = P_B(2) ? (_bb < _aa) : (_aa < _bb); if (_lt ^ P_B(1)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JTST8":
-        return f"{{ P_INIT8({p_expr}); if ((uint32_t)(({ra} & (uint64_t)P_B(2)) != 0) ^ P_B(1)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i8}({p_expr}); if ((uint32_t)(({ra} & (uint64_t)P_B(2)) != 0) ^ P_B(1)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JTST32":
-        return f"{{ P_INIT12({p_expr}); if ((uint32_t)(({ra} & (uint64_t)P_U32_8()) != 0) ^ P_B(1)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i12}({p_expr}); if ((uint32_t)(({ra} & (uint64_t)P_U32_8()) != 0) ^ P_B(1)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JS8":
-        return f"{{ P_INIT8({p_expr}); uint8_t _vv = (uint8_t){ra}; uint8_t _fl = P_B(1); uint32_t _c = (_fl & 2) ? ((_vv >> 7) & 1U) : ((uint32_t)((uint8_t)(_vv - 1) < 0x7fU)); if (_c ^ (_fl & 1U)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i8}({p_expr}); uint8_t _vv = (uint8_t){ra}; uint8_t _fl = P_B(1); uint32_t _c = (_fl & 2) ? ((_vv >> 7) & 1U) : ((uint32_t)((uint8_t)(_vv - 1) < 0x7fU)); if (_c ^ (_fl & 1U)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JS64":
-        return f"{{ P_INIT8({p_expr}); uint64_t _vv = {ra}; uint8_t _fl = P_B(1); uint32_t _c = (_fl & 2) ? (uint32_t)(_vv >> 63) : (uint32_t)((_vv - 1ULL) < 0x7fffffffffffffffULL); if (_c ^ (_fl & 1U)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i8}({p_expr}); uint64_t _vv = {ra}; uint8_t _fl = P_B(1); uint32_t _c = (_fl & 2) ? (uint32_t)(_vv >> 63) : (uint32_t)((_vv - 1ULL) < 0x7fffffffffffffffULL); if (_c ^ (_fl & 1U)) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JUGT_RI64":
-        return f"{{ P_INIT16({p_expr}); if ({ra} > P_U64_8()) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i16}({p_expr}); if ({ra} > P_U64_8()) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JULT_RI64":
-        return f"{{ P_INIT16({p_expr}); if ({ra} < P_U64_8()) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i16}({p_expr}); if ({ra} < P_U64_8()) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "INCJLT":
         src_i = in_var if (chain_role == "a" and in_var) else "slots[P_B(0)]"
-        return f"{{ P_INIT8({p_expr}); uint64_t _v = {src_i} + 1; if (P_B(2)) _v = (uint32_t)_v; {dst_slot} = _v;{wt} if (_v < slots[P_B(1)]) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
+        return f"{{ {i8}({p_expr}); uint64_t _v = {src_i} + 1; if (P_B(2)) _v = (uint32_t)_v; {dst_slot} = _v;{wt} if (_v < slots[P_B(1)]) {{ JUMP_REL(P_I32_4()); }}{ft} }}"
     if kind == "JMP":
-        return f"{{ P_INIT4({p_expr}); JUMP_REL(P_I32_0()); }}"
+        return f"{{ {i4}({p_expr}); JUMP_REL(P_I32_0()); }}"
     raise ValueError(kind)
 
 
@@ -707,41 +774,42 @@ def _resolve_v6_profile(mode: str) -> tuple[str, int, int, bool, bool, bool]:
         mach = platform.machine().lower()
         mode = "v6-arm64-v2" if mach in ("aarch64", "arm64") else "v6-zen5"
     if mode == "v6":
-        return mode, 1, 64, True, False, False
+        return mode, 1, 96, True, False, False
     if mode == "v6-zen5":
-        return mode, 2, 64, True, True, False
+        return mode, 1, 96, True, True, False
     if mode == "v6-arm64-v2":
-        return mode, 2, 64, True, False, False
+        return mode, 1, 96, True, False, False
     if mode == "v6-arm64":
-        return mode, 2, 64, False, False, False
+        return mode, 1, 96, False, False, False
     if mode == "v6-arm64-k8":
-        return mode, 0, 64, False, False, True
+        return mode, 0, 96, False, False, True
     raise ValueError(f"unknown V6 profile `{mode}`")
 
 
 _V6_BIGNUM_COLD_C = r"""
 /* Verified opcode 128 (`LimbKernelDesc`) & 129 (`NatDivKernel`) + BigNum 4x/1x cold kernels */
 H_COLD static lean_object* h_limb_desc_loop(H_ARGS) {
-    uint64_t idx = slots[pc->b[0]], lim = slots[pc->b[1]], obase = slots[pc->b[2]], carry = slots[pc->b[3]] != 0;
-    uint8_t fl = pc->b[4], is_sub = fl & 1, is_rot = (fl >> 1) & 1, kA = (fl >> 2) & 3, kB = (fl >> 4) & 3;
-    uint64_t pA = kA ? slots[pc->b[5]] : 0, lA = (kA == 2) ? slots[pc->b[6]] : 0;
-    uint64_t pB = kB ? slots[pc->b[7]] : 0, lB = (kB == 2) ? slots[pc->b[8]] : 0;
+    const uint8_t *pb = (const uint8_t *)pc + 8;
+    uint64_t idx = slots[pb[0]], lim = slots[pb[1]], obase = slots[pb[2]], carry = slots[pb[3]] != 0;
+    uint8_t fl = pb[4], is_sub = fl & 1, is_rot = (fl >> 1) & 1, kA = (fl >> 2) & 3, kB = (fl >> 4) & 3;
+    uint64_t pA = kA ? slots[pb[5]] : 0, lA = (kA == 2) ? slots[pb[6]] : 0;
+    uint64_t pB = kB ? slots[pb[7]] : 0, lB = (kB == 2) ? slots[pb[8]] : 0;
     if (is_rot || idx < lim) {
         do {
-            uint64_t va = (kA == 0) ? 0 : ((kA == 1 || idx < lA) ? rd64(mem + pA + (idx << 3)) : 0);
-            uint64_t vb = (kB == 0) ? 0 : ((kB == 1 || idx < lB) ? rd64(mem + pB + (idx << 3)) : 0);
+            uint64_t va = (kA == 0) ? 0 : ((kA == 1 || idx < lA) ? rd64(mem + (uint64_t)(pA + (idx << 3))) : 0);
+            uint64_t vb = (kB == 0) ? 0 : ((kB == 1 || idx < lB) ? rd64(mem + (uint64_t)(pB + (idx << 3))) : 0);
             if (!is_sub) {
                 uint64_t s1 = va + vb, s2 = s1 + carry;
-                carry = (s1 < va) | (s2 < s1); wr64(mem + obase + (idx << 3), s2);
+                carry = (s1 < va) | (s2 < s1); wr64(mem + (uint64_t)(obase + (idx << 3)), s2);
             } else {
                 uint64_t bout = (va < vb) | ((va == vb) & carry);
-                wr64(mem + obase + (idx << 3), va - vb - carry); carry = bout;
+                wr64(mem + (uint64_t)(obase + (idx << 3)), va - vb - carry); carry = bout;
             }
             idx++;
         } while (idx < lim);
-        slots[pc->b[0]] = idx; slots[pc->b[3]] = carry;
+        slots[pb[0]] = idx; slots[pb[3]] = carry;
     }
-    JUMP_REL(p_i32(pc->b + 12));
+    JUMP_REL(p_i32(pb + 12));
 }
 
 H_COLD static lean_object* h_nat_divmod(H_ARGS) {
@@ -753,36 +821,36 @@ H_COLD static lean_object* h_nat_divmod(H_ARGS) {
               (q + aB <= a || a + aB <= q) && (q + aB <= b || b + bB <= q) &&
               (r + bB <= a || a + aB <= r) && (r + bB <= b || b + bB <= r) &&
               (q + aB <= r || r + bB <= q) && (a + aB <= b || b + bB <= a) &&
-              rd64(mem + b + ((nb - 1) << 3)) != 0);
+              rd64(mem + (uint64_t)(b + ((nb - 1) << 3))) != 0);
     if (!ok) NEXT1();
     memset(mem + q, 0, (size_t)aB); memset(mem + r, 0, (size_t)bB);
     for (uint64_t w = na; w > 0; w--) {
-        uint64_t aw = rd64(mem + a + ((w - 1) << 3)), qw = 0;
+        uint64_t aw = rd64(mem + (uint64_t)(a + ((w - 1) << 3))), qw = 0;
         for (int bit = 63; bit >= 0; bit--) {
             uint64_t c = (aw >> bit) & 1ULL;
             for (uint64_t i = 0; i < nb; i++) {
-                uint64_t rv = rd64(mem + r + (i << 3));
-                wr64(mem + r + (i << 3), (rv << 1) | c); c = rv >> 63;
+                uint64_t rv = rd64(mem + (uint64_t)(r + (i << 3)));
+                wr64(mem + (uint64_t)(r + (i << 3)), (rv << 1) | c); c = rv >> 63;
             }
             int ge = (c != 0);
             if (!ge) {
                 ge = 1;
                 for (uint64_t i = nb; i > 0; i--) {
-                    uint64_t rv = rd64(mem + r + ((i - 1) << 3)), bv = rd64(mem + b + ((i - 1) << 3));
+                    uint64_t rv = rd64(mem + (uint64_t)(r + ((i - 1) << 3))), bv = rd64(mem + (uint64_t)(b + ((i - 1) << 3)));
                     if (rv != bv) { ge = (rv > bv); break; }
                 }
             }
             if (ge) {
                 uint64_t bo = 0;
                 for (uint64_t i = 0; i < nb; i++) {
-                    uint64_t rv = rd64(mem + r + (i << 3)), bv = rd64(mem + b + (i << 3));
+                    uint64_t rv = rd64(mem + (uint64_t)(r + (i << 3))), bv = rd64(mem + (uint64_t)(b + (i << 3)));
                     uint64_t nb2 = (rv < bv) | ((rv == bv) & bo);
-                    wr64(mem + r + (i << 3), rv - bv - bo); bo = nb2;
+                    wr64(mem + (uint64_t)(r + (i << 3)), rv - bv - bo); bo = nb2;
                 }
                 qw |= (1ULL << bit);
             }
         }
-        wr64(mem + q + ((w - 1) << 3), qw);
+        wr64(mem + (uint64_t)(q + ((w - 1) << 3)), qw);
     }
     if (csp == ctx->cstack_base) return build_ret_pair_cold(ctx, slots, 0, 0);
     csp--;
@@ -798,9 +866,9 @@ H_COLD static lean_object* h_limb_addsub4_loop(H_ARGS) {
     do {
         for (uint64_t k = 0; k < 4; k++) {
             uint64_t off = (idx + k) << 3;
-            uint64_t va = rd64(mem + abase + off), vb = rd64(mem + bbase + off);
-            if (!is_sub) { uint64_t s1 = va + vb, s2 = s1 + carry; carry = (s1 < va) | (s2 < s1); wr64(mem + obase + off, s2); }
-            else { uint64_t bo = (va < vb) | ((va == vb) & carry); wr64(mem + obase + off, va - vb - carry); carry = bo; }
+            uint64_t va = rd64(mem + (uint64_t)(abase + off)), vb = rd64(mem + (uint64_t)(bbase + off));
+            if (!is_sub) { uint64_t s1 = va + vb, s2 = s1 + carry; carry = (s1 < va) | (s2 < s1); wr64(mem + (uint64_t)(obase + off), s2); }
+            else { uint64_t bo = (va < vb) | ((va == vb) & carry); wr64(mem + (uint64_t)(obase + off), va - vb - carry); carry = bo; }
         }
         idx += 4;
     } while (idx < lim);
@@ -811,16 +879,16 @@ H_COLD static lean_object* h_limb_mul1_loop(H_ARGS) {
     uint64_t ai = slots[pc->b[4]], carry = slots[pc->b[5]], z = pc->b[7] ? 0 : slots[pc->b[6]];
     if (z == 0) {
         do {
-            uint64_t off = j << 3, bj = rd64(mem + bbase + off);
+            uint64_t off = j << 3, bj = rd64(mem + (uint64_t)(bbase + off));
             unsigned __int128 p = (unsigned __int128)bj * (unsigned __int128)ai + (unsigned __int128)carry;
-            wr64(mem + obase + off, (uint64_t)p); carry = (uint64_t)(p >> 64); j++;
+            wr64(mem + (uint64_t)(obase + off), (uint64_t)p); carry = (uint64_t)(p >> 64); j++;
         } while (j < lim);
     } else {
         do {
-            uint64_t off = j << 3, bj = rd64(mem + bbase + off);
+            uint64_t off = j << 3, bj = rd64(mem + (uint64_t)(bbase + off));
             unsigned __int128 p = (unsigned __int128)bj * (unsigned __int128)ai;
             uint64_t lo = (uint64_t)p, hi = (uint64_t)(p >> 64), s1 = lo + carry, s2 = s1 + 1, c1 = (s1 < lo) | (s2 < s1);
-            wr64(mem + obase + off, s2); carry = hi + z + c1; j++;
+            wr64(mem + (uint64_t)(obase + off), s2); carry = hi + z + c1; j++;
         } while (j < lim);
     }
     slots[pc->b[0]] = j; slots[pc->b[5]] = carry; if (pc->b[7]) slots[pc->b[6]] = 0; NEXT1();
@@ -831,9 +899,9 @@ H_COLD static lean_object* h_limb_mul4_loop(H_ARGS) {
     if (z == 0) {
         do {
             for (uint64_t k = 0; k < 4; k++) {
-                uint64_t off = (j + k) << 3, bj = rd64(mem + bbase + off);
+                uint64_t off = (j + k) << 3, bj = rd64(mem + (uint64_t)(bbase + off));
                 unsigned __int128 p = (unsigned __int128)bj * (unsigned __int128)ai + (unsigned __int128)carry;
-                wr64(mem + obase + off, (uint64_t)p); carry = (uint64_t)(p >> 64);
+                wr64(mem + (uint64_t)(obase + off), (uint64_t)p); carry = (uint64_t)(p >> 64);
             }
             j += 4;
         } while (j < lim);
@@ -841,10 +909,10 @@ H_COLD static lean_object* h_limb_mul4_loop(H_ARGS) {
         do {
             uint64_t h = carry, c = 1;
             for (uint64_t k = 0; k < 4; k++) {
-                uint64_t off = (j + k) << 3, bj = rd64(mem + bbase + off);
+                uint64_t off = (j + k) << 3, bj = rd64(mem + (uint64_t)(bbase + off));
                 unsigned __int128 p = (unsigned __int128)bj * (unsigned __int128)ai;
                 uint64_t lo = (uint64_t)p, hi = (uint64_t)(p >> 64), s1 = lo + h, s2 = s1 + c;
-                c = (s1 < lo) | (s2 < s1); wr64(mem + obase + off, s2); h = hi;
+                c = (s1 < lo) | (s2 < s1); wr64(mem + (uint64_t)(obase + off), s2); h = hi;
             }
             carry = h + z + c; j += 4;
         } while (j < lim);
@@ -856,18 +924,18 @@ H_COLD static lean_object* h_limb_addmul1_z_loop(H_ARGS) {
     uint64_t ai = slots[pc->b[4]], carry = slots[pc->b[5]], z = pc->b[7] ? 0 : slots[pc->b[6]];
     if (z == 0) {
         do {
-            uint64_t off = j << 3, bj = rd64(mem + bbase + off), ov = rd64(mem + obase + off);
+            uint64_t off = j << 3, bj = rd64(mem + (uint64_t)(bbase + off)), ov = rd64(mem + (uint64_t)(obase + off));
             unsigned __int128 sum = (unsigned __int128)ai * (unsigned __int128)bj + (unsigned __int128)ov + (unsigned __int128)carry;
-            wr64(mem + obase + off, (uint64_t)sum); carry = (uint64_t)(sum >> 64); j++;
+            wr64(mem + (uint64_t)(obase + off), (uint64_t)sum); carry = (uint64_t)(sum >> 64); j++;
         } while (j < lim);
     } else {
         do {
-            uint64_t off = j << 3, bj = rd64(mem + bbase + off), ov = rd64(mem + obase + off);
+            uint64_t off = j << 3, bj = rd64(mem + (uint64_t)(bbase + off)), ov = rd64(mem + (uint64_t)(obase + off));
             unsigned __int128 p = (unsigned __int128)ai * (unsigned __int128)bj;
             uint64_t lo = (uint64_t)p, hi = (uint64_t)(p >> 64);
             uint64_t s1 = lo + carry, s2 = s1 + 1, ca = (s1 < lo) | (s2 < s1);
             uint64_t t1 = ov + s2, t2 = t1 + 1, cb = (t1 < ov) | (t2 < t1);
-            wr64(mem + obase + off, t2); carry = (hi + z + ca) + z + cb; j++;
+            wr64(mem + (uint64_t)(obase + off), t2); carry = (hi + z + ca) + z + cb; j++;
         } while (j < lim);
     }
     slots[pc->b[0]] = j; slots[pc->b[5]] = carry; if (pc->b[7]) slots[pc->b[6]] = 0; NEXT1();
@@ -878,9 +946,9 @@ H_COLD static lean_object* h_limb_addmul4_loop(H_ARGS) {
     if (z == 0) {
         do {
             for (uint64_t k = 0; k < 4; k++) {
-                uint64_t off = (j + k) << 3, bj = rd64(mem + bbase + off), ov = rd64(mem + obase + off);
+                uint64_t off = (j + k) << 3, bj = rd64(mem + (uint64_t)(bbase + off)), ov = rd64(mem + (uint64_t)(obase + off));
                 unsigned __int128 sum = (unsigned __int128)ai * (unsigned __int128)bj + (unsigned __int128)ov + (unsigned __int128)carry;
-                wr64(mem + obase + off, (uint64_t)sum); carry = (uint64_t)(sum >> 64);
+                wr64(mem + (uint64_t)(obase + off), (uint64_t)sum); carry = (uint64_t)(sum >> 64);
             }
             j += 4;
         } while (j < lim);
@@ -888,12 +956,12 @@ H_COLD static lean_object* h_limb_addmul4_loop(H_ARGS) {
         do {
             uint64_t h = carry, ca = 1, cb = 1;
             for (uint64_t k = 0; k < 4; k++) {
-                uint64_t off = (j + k) << 3, bj = rd64(mem + bbase + off), ov = rd64(mem + obase + off);
+                uint64_t off = (j + k) << 3, bj = rd64(mem + (uint64_t)(bbase + off)), ov = rd64(mem + (uint64_t)(obase + off));
                 unsigned __int128 p = (unsigned __int128)ai * (unsigned __int128)bj;
                 uint64_t lo = (uint64_t)p, hi = (uint64_t)(p >> 64);
                 uint64_t s1 = lo + h, s2 = s1 + ca; ca = (s1 < lo) | (s2 < s1);
                 uint64_t t1 = ov + s2, t2 = t1 + cb; cb = (t1 < ov) | (t2 < t1);
-                wr64(mem + obase + off, t2); h = hi;
+                wr64(mem + (uint64_t)(obase + off), t2); h = hi;
             }
             carry = (h + z + ca) + z + cb; j += 4;
         } while (j < lim);
@@ -904,12 +972,12 @@ H_COLD static lean_object* h_limb_mulsub1_loop(H_ARGS) {
     uint64_t j = slots[pc->b[0]], nb = slots[pc->b[1]], bbase = slots[pc->b[2]], ubase = slots[pc->b[3]];
     uint64_t qh = slots[pc->b[4]], bo = slots[pc->b[5]], z = slots[pc->b[6]], zc = (z != 0);
     do {
-        uint64_t off = j << 3, bv = rd64(mem + bbase + off), uv = rd64(mem + ubase + off);
+        uint64_t off = j << 3, bv = rd64(mem + (uint64_t)(bbase + off)), uv = rd64(mem + (uint64_t)(ubase + off));
         unsigned __int128 p = (unsigned __int128)bv * (unsigned __int128)qh;
         uint64_t lo = (uint64_t)p, hi = (uint64_t)(p >> 64);
         uint64_t s1 = lo + bo, s2 = s1 + zc, c1 = (s1 < lo) | (s2 < s1);
         uint64_t b1 = (uv < s2) | ((uv == s2) & zc);
-        wr64(mem + ubase + off, uv - s2 - zc);
+        wr64(mem + (uint64_t)(ubase + off), uv - s2 - zc);
         bo = (hi + z + c1) + z + b1; j++;
     } while (j < nb);
     slots[pc->b[0]] = j; slots[pc->b[5]] = bo; NEXT1();
@@ -920,19 +988,120 @@ H_COLD static lean_object* h_limb_mulsub4_loop(H_ARGS) {
     do {
         uint64_t pv[4], h = bo, ca = zc;
         for (uint64_t k = 0; k < 4; k++) {
-            unsigned __int128 p = (unsigned __int128)rd64(mem + bbase + ((j + k) << 3)) * (unsigned __int128)qh;
+            unsigned __int128 p = (unsigned __int128)rd64(mem + (uint64_t)(bbase + ((j + k) << 3))) * (unsigned __int128)qh;
             uint64_t lo = (uint64_t)p, hi = (uint64_t)(p >> 64), s1 = lo + h, s2 = s1 + ca;
             ca = (s1 < lo) | (s2 < s1); pv[k] = s2; h = hi;
         }
         uint64_t c_hi = h + z + ca, br = zc;
         for (uint64_t k = 0; k < 4; k++) {
-            uint64_t off = (j + k) << 3, uv = rd64(mem + ubase + off);
+            uint64_t off = (j + k) << 3, uv = rd64(mem + (uint64_t)(ubase + off));
             uint64_t nb2 = (uv < pv[k]) | ((uv == pv[k]) & br);
-            wr64(mem + ubase + off, uv - pv[k] - br); br = nb2;
+            wr64(mem + (uint64_t)(ubase + off), uv - pv[k] - br); br = nb2;
         }
         bo = c_hi + z + br; j += 4;
     } while (nb >= j + 4);
     slots[pc->b[0]] = j; slots[pc->b[5]] = bo; NEXT1();
+}
+"""
+
+_V6_P0_SOUND_COLD_C = r"""
+static int v6_std_seplogic_enabled(void) {
+    const char *e = getenv("FI_V6_SEPLOGIC_KERNELS");
+    return e && e[0] == '1' && e[1] == '\0';
+}
+
+#define PB ((const uint8_t *)pc + 8)
+H_COLD static lean_object* h_c_ld_gen(H_ARGS) {
+    const uint8_t *pb = PB;
+    uint64_t idx = pb[5] ? (slots[pb[2]] << pb[4]) : 0ULL;
+    uint64_t ad = (uint64_t)(slots[pb[1]] + idx + p_u64(pb + 16));
+    uint64_t v = 0;
+    if (pb[3] == 1) v = mem[ad];
+    else if (pb[3] == 2) v = rd16(mem + ad);
+    else if (pb[3] == 4) v = rd32(mem + ad);
+    else v = rd64(mem + ad);
+    slots[pb[0]] = v & p_u64(pb + 8);
+    NEXT2();
+}
+H_COLD static lean_object* h_c_addc64(H_ARGS) { uint64_t va=slots[PB[2]], vb=slots[PB[3]], cin=slots[PB[4]]!=0, s1=va+vb, s2=s1+cin; slots[PB[0]]=s2; slots[PB[1]]=(s1<va)|(s2<s1); NEXT1(); }
+H_COLD static lean_object* h_c_addc_gen(H_ARGS) { uint64_t mask=p_u64(PB+8), va=slots[PB[2]], vb=slots[PB[3]], cin=slots[PB[4]]!=0; if (PB[5]==64) { uint64_t s1=va+vb, s2=s1+cin; slots[PB[0]]=s2; slots[PB[1]]=(s1<va)|(s2<s1); } else { uint64_t s=va+vb+cin; slots[PB[0]]=s&mask; slots[PB[1]]=s>mask; } NEXT2(); }
+H_COLD static lean_object* h_c_subb64(H_ARGS) { uint64_t va=slots[PB[2]], vb=slots[PB[3]], cin=slots[PB[4]]!=0, bout=(va<vb)|((va==vb)&cin); slots[PB[0]]=va-vb-cin; slots[PB[1]]=bout; NEXT1(); }
+H_COLD static lean_object* h_c_subb_gen(H_ARGS) { uint64_t mask=p_u64(PB+8), va=slots[PB[2]], vb=slots[PB[3]], cin=slots[PB[4]]!=0, bout=(va<vb)|((va==vb)&cin); slots[PB[0]]=(va-vb-cin)&mask; slots[PB[1]]=bout; NEXT2(); }
+H_COLD static lean_object* h_c_umulw64(H_ARGS) { unsigned __int128 p=(unsigned __int128)slots[PB[2]]*slots[PB[3]]; slots[PB[0]]=(uint64_t)p; slots[PB[1]]=(uint64_t)(p>>64); NEXT1(); }
+H_COLD static lean_object* h_c_umulw_gen(H_ARGS) { uint64_t mask=p_u64(PB+8), a=slots[PB[2]], b=slots[PB[3]]; uint8_t n=PB[4]; if(n==64){ unsigned __int128 p=(unsigned __int128)a*b; slots[PB[0]]=(uint64_t)p; slots[PB[1]]=(uint64_t)(p>>64); } else if(n<=32){ uint64_t p=a*b; slots[PB[0]]=p&mask; slots[PB[1]]=p>>n; } else { unsigned __int128 p=(unsigned __int128)a*b; slots[PB[0]]=(uint64_t)p&mask; slots[PB[1]]=(uint64_t)(p>>n)&mask; } NEXT2(); }
+H_COLD static lean_object* h_c_smulw_gen(H_ARGS) { uint64_t mask=p_u64(PB+8); int64_t sa=vm_sext64(PB[5],slots[PB[2]]), sb=vm_sext64(PB[5],slots[PB[3]]); __int128 p=(__int128)sa*sb; if(PB[4]==64){ slots[PB[0]]=(uint64_t)p; slots[PB[1]]=(uint64_t)(p>>64); } else { slots[PB[0]]=(uint64_t)p&mask; slots[PB[1]]=(uint64_t)(p>>PB[4])&mask; } NEXT2(); }
+H_COLD static lean_object* h_c_udiv(H_ARGS)  { uint64_t b=slots[PB[2]]; if(__builtin_expect(!b,0))abort(); slots[PB[0]] = slots[PB[1]] / b; NEXT1(); }
+H_COLD static lean_object* h_c_urem(H_ARGS)  { uint64_t b=slots[PB[2]]; if(__builtin_expect(!b,0))abort(); slots[PB[0]] = slots[PB[1]] % b; NEXT1(); }
+H_COLD static lean_object* h_c_udiv0(H_ARGS) { uint64_t b = slots[PB[2]]; slots[PB[0]] = b ? (slots[PB[1]] / b) : 0; NEXT1(); }
+H_COLD static lean_object* h_c_sdiv_gen(H_ARGS)  { int64_t sa=vm_sext64(PB[3],slots[PB[1]]), sb=vm_sext64(PB[3],slots[PB[2]]); if(__builtin_expect(sb==0||(sa==INT64_MIN&&sb==-1),0))abort(); slots[PB[0]]=(uint64_t)(sa/sb)&p_u64(PB+8); NEXT2(); }
+H_COLD static lean_object* h_c_srem_gen(H_ARGS)  { int64_t sa=vm_sext64(PB[3],slots[PB[1]]), sb=vm_sext64(PB[3],slots[PB[2]]); if(__builtin_expect(sb==0||(sa==INT64_MIN&&sb==-1),0))abort(); slots[PB[0]]=(uint64_t)(sa%sb)&p_u64(PB+8); NEXT2(); }
+H_COLD static lean_object* h_c_sdiv0_gen(H_ARGS) { int64_t sa=vm_sext64(PB[3],slots[PB[1]]), sb=vm_sext64(PB[3],slots[PB[2]]); uint64_t r=sb?((sa==INT64_MIN&&sb==-1)?(uint64_t)INT64_MIN:(uint64_t)(sa/sb)):0ULL; slots[PB[0]]=r&p_u64(PB+8); NEXT2(); }
+H_COLD static lean_object* h_c_clz(H_ARGS)    { uint64_t x = slots[PB[1]]; slots[PB[0]] = (x ? (uint64_t)__builtin_clzll(x) : 64) - PB[2]; NEXT1(); }
+H_COLD static lean_object* h_c_ctz(H_ARGS)    { uint64_t x = slots[PB[1]]; uint64_t c = x ? (uint64_t)__builtin_ctzll(x) : 64; slots[PB[0]] = c > PB[2] ? PB[2] : c; NEXT1(); }
+H_COLD static lean_object* h_c_popcnt(H_ARGS) { slots[PB[0]] = (uint64_t)__builtin_popcountll(slots[PB[1]]); NEXT1(); }
+H_COLD static lean_object* h_c_bswap(H_ARGS)  { slots[PB[0]] = __builtin_bswap64(slots[PB[1]]) >> PB[2]; NEXT1(); }
+H_COLD static lean_object* h_c_ld2(H_ARGS)    { slots[PB[0]] = rd16(mem + slots[PB[1]]); NEXT1(); }
+H_COLD static lean_object* h_c_ldBool(H_ARGS) { slots[PB[0]] = mem[slots[PB[1]]] != 0; NEXT1(); }
+H_COLD static lean_object* h_c_st2(H_ARGS)    { wr16(mem + slots[PB[1]], (uint16_t)slots[PB[0]]); NEXT1(); }
+H_COLD static lean_object* h_c_ld4x_u(H_ARGS) { slots[PB[0]] = rd32(mem + (uint64_t)(slots[PB[1]] + (slots[PB[2]] << 2) + p_u64(PB + 8))); NEXT2(); }
+H_COLD static lean_object* h_c_ld1x_u(H_ARGS) { slots[PB[0]] = mem[(uint64_t)(slots[PB[1]] + slots[PB[2]] + p_u64(PB + 8))]; NEXT2(); }
+H_COLD static lean_object* h_c_ld8d_u(H_ARGS) { slots[PB[0]] = rd64(mem + (uint64_t)(slots[PB[1]] + p_u64(PB + 8))); NEXT2(); }
+H_COLD static lean_object* h_c_st4x_u(H_ARGS) { wr32(mem + (uint64_t)(slots[PB[1]] + (slots[PB[2]] << 2) + p_u64(PB + 8)), (uint32_t)slots[PB[0]]); NEXT2(); }
+H_COLD static lean_object* h_c_st1x_u(H_ARGS) { mem[(uint64_t)(slots[PB[1]] + slots[PB[2]] + p_u64(PB + 8))] = (uint8_t)slots[PB[0]]; NEXT2(); }
+H_COLD static lean_object* h_c_st8d_u(H_ARGS) { wr64(mem + (uint64_t)(slots[PB[1]] + p_u64(PB + 8)), slots[PB[0]]); NEXT2(); }
+H_COLD static lean_object* h_c_jeqI64(H_ARGS) { if (slots[PB[0]] == p_u64(PB + 8)) JUMP_REL(p_i32(PB + 4)); else NEXT2(); }
+H_COLD static lean_object* h_c_jneI64(H_ARGS) { if (slots[PB[0]] != p_u64(PB + 8)) JUMP_REL(p_i32(PB + 4)); else NEXT2(); }
+H_COLD static lean_object* h_c_jtst64(H_ARGS) { if ((slots[PB[0]] & p_u64(PB + 8)) != 0) JUMP_REL(p_i32(PB + 4)); else NEXT2(); }
+H_COLD static lean_object* h_c_jntst64(H_ARGS){ if ((slots[PB[0]] & p_u64(PB + 8)) == 0) JUMP_REL(p_i32(PB + 4)); else NEXT2(); }
+H_COLD static lean_object* h_c_jcmpI_gen(H_ARGS){ if (vm_eval_cmp(PB[1], PB[2], slots[PB[0]], p_u64(PB + 8))) JUMP_REL(p_i32(PB + 4)); else NEXT2(); }
+H_COLD static lean_object* h_c_jcmp_gen(H_ARGS) { if (vm_eval_cmp(PB[2], PB[3], slots[PB[0]], slots[PB[1]])) JUMP_REL(p_i32(PB + 4)); else NEXT1(); }
+H_COLD static lean_object* h_c_jvgt(H_ARGS)   { uint64_t v = mem[(uint64_t)(slots[PB[0]] + slots[PB[1]])]; if ((v - 1) < 0x7fULL) JUMP_REL(p_i32(PB + 4)); else NEXT1(); }
+H_COLD static lean_object* h_c_jvge(H_ARGS)   { if ((mem[(uint64_t)(slots[PB[0]] + slots[PB[1]])] & 0x80) == 0) JUMP_REL(p_i32(PB + 4)); else NEXT1(); }
+H_COLD static lean_object* h_c_trap(H_ARGS)   { abort(); }
+#undef PB
+"""
+
+_V6_P0_SOUND_GROW_C = r"""
+static CallFrame* v6_grow_cstack(VmCtx *ctx, CallFrame *csp) {
+    size_t depth = (size_t)(csp - g_v6_cstack);
+    size_t new_cap = g_v6_cstack_cap ? g_v6_cstack_cap : 16384U;
+    while (depth + 8U > new_cap) {
+        if (new_cap > (~(size_t)0 / 2U) / sizeof(CallFrame)) abort();
+        new_cap *= 2U;
+    }
+    CallFrame *nb = (CallFrame *)realloc(g_v6_cstack, new_cap * sizeof(CallFrame));
+    if (!nb) abort();
+    g_v6_cstack = nb;
+    g_v6_cstack_cap = new_cap;
+    ctx->cstack_base = nb;
+    ctx->cstack_end = nb + (new_cap - 4U);
+    return nb + depth;
+}
+
+static uint64_t* v6_grow_vslots(VmCtx *ctx, CallFrame *csp, uint64_t *slots, size_t need_slots) {
+    size_t depth = (size_t)(csp - ctx->cstack_base);
+    size_t cur_off = (size_t)(slots - g_v6_vslots);
+    if (cur_off > g_v6_vslots_cap || need_slots > (~(size_t)0 / sizeof(uint64_t)) - cur_off) abort();
+    size_t total_need = cur_off + need_slots;
+    if (total_need <= g_v6_vslots_cap) return slots;
+    size_t new_cap = g_v6_vslots_cap ? g_v6_vslots_cap : 262144U;
+    while (new_cap < total_need) {
+        if (new_cap > (~(size_t)0 / 2U) / sizeof(uint64_t)) abort();
+        new_cap *= 2U;
+    }
+    size_t *offs = depth ? (size_t *)malloc(depth * sizeof(size_t)) : NULL;
+    if (depth && !offs) abort();
+    for (size_t k = 0; k < depth; k++) offs[k] = (size_t)(ctx->cstack_base[k].caller_slots - g_v6_vslots);
+    uint64_t *nv = (uint64_t *)realloc(g_v6_vslots, new_cap * sizeof(uint64_t));
+    if (!nv) abort();
+    memset(nv + g_v6_vslots_cap, 0, (new_cap - g_v6_vslots_cap) * sizeof(uint64_t));
+    g_v6_vslots = nv;
+    g_v6_vslots_cap = new_cap;
+    ctx->vslots_base = nv;
+    ctx->vslots_end = nv + new_cap;
+    for (size_t k = 0; k < depth; k++) ctx->cstack_base[k].caller_slots = nv + offs[k];
+    free(offs);
+    return nv + cur_off;
 }
 """
 
@@ -943,7 +1112,13 @@ def _emit_v6_engine_c(*, mode: str, is_pc_byte: bool) -> str:
     prim_names = list(_V6_PRIMS.keys())
     singles = [((p, None),) for p in prim_names]
     all_rules = singles + rules
-    clone_spec = (_V6_CLONE_SPEC_ZEN5 if zen5_clone else _V6_CLONE_SPEC) if do_clone else ()
+    if do_clone:
+        clone_spec = (
+            _V6_CLONE_SPEC_ZEN5 if zen5_clone
+            else (_V6_CLONE_SPEC_ARM64_V2 if rmode == "v6-arm64-v2" else _V6_CLONE_SPEC)
+        )
+    else:
+        clone_spec = ()
     clone_map = {n: (k, m) for n, k, m in clone_spec}
     max_k = max((k for _, k, _ in clone_spec), default=8)
     role_id = {"a": 1, "b": 2, "c": 3, "v": 4, "self": 5}
@@ -957,6 +1132,7 @@ def _emit_v6_engine_c(*, mode: str, is_pc_byte: bool) -> str:
         acc_role1: str | None = None,
         k8_slot: int | None = None,
         k8_role: str | None = None,
+        omit_store0: bool = False,
     ) -> str:
         nslots = _ins_slots(rule)
         nm = f"NEXT{nslots}"
@@ -966,7 +1142,7 @@ def _emit_v6_engine_c(*, mode: str, is_pc_byte: bool) -> str:
             lines.append(f'    __asm__ volatile("" :: "i"({clone_k}));')
         off = 0
         for idx, (k, ch) in enumerate(rule):
-            psz, _, has_out = _V6_PRIMS[k]
+            psz, _, has_out = _V6_PSEUDO_PRIMS[k]
             is_last = idx == len(rule) - 1
             in_v = f"_r{idx - 1}" if ch else None
             in_v2, ch2, cur_ch, wt_vs, wt_slot = None, None, ch, None, None
@@ -992,16 +1168,17 @@ def _emit_v6_engine_c(*, mode: str, is_pc_byte: bool) -> str:
                 lines.append(f"    uint64_t {out_v};")
             sa = 1 if (acc_mode == 1 and is_last and has_out) else (2 if (acc_mode == 2 and has_out) else 0)
             code = _prim_code(
-                k, f"pc->b + {off}",
+                k, f"((const uint8_t *)pc + {8 + off})",
                 in_var=in_v, chain_role=cur_ch, out_var=out_v, next_macro=nm,
                 is_last=is_last, set_acc=sa, in_var2=in_v2, chain_role2=ch2,
-                wt_vs=wt_vs, wt_slot=wt_slot,
+                wt_vs=wt_vs, wt_slot=wt_slot, is_first=(idx == 0),
+                omit_store=(omit_store0 and idx == 0),
             )
             if out_v:
                 code = code.replace(f"uint64_t {out_v} = ", f"{out_v} = ")
             lines.append("    " + code)
             off += psz
-        if not _V6_PRIMS[rule[-1][0]][1]:
+        if not _V6_PSEUDO_PRIMS[rule[-1][0]][1]:
             lines.append(f"    {nm}();")
         lines.append("}")
         return "\n".join(lines)
@@ -1013,6 +1190,30 @@ def _emit_v6_engine_c(*, mode: str, is_pc_byte: bool) -> str:
         if rn in clone_map:
             for ck in range(1, clone_map[rn][0]):
                 h_chunks.append(gen_handler(r, suffix=f"_cl{ck}", clone_k=ck))
+
+    ns2_entries: list[str] = []
+    for r_str, other_role in _V6_NOSTORE_2OP:
+        rt = _parse_rule(r_str)
+        if rt in rules:
+            rn = _rule_hname(rt)
+            h_chunks.append(gen_handler(rt, suffix="_ns0", omit_store0=True))
+            ocr = 0 if other_role is None else role_id[other_role]
+            ns2_entries.append(f"    {{ {rn}, {rn}_ns0, {ocr} }},")
+
+    spec_br_entries: list[str] = []
+    if rmode.startswith("v6-arm64") and not arm64_k8:
+        for p_str, b_str, has_ns0, stag in _V6_SPEC_BR_RULES:
+            prt = _parse_rule(p_str)
+            brt = _parse_rule(b_str)
+            if brt in rules:
+                prn = _rule_hname(prt)
+                brn = _rule_hname(brt)
+                b_idx = 3 if len(brt) == 4 else 1
+                h_chunks.append(gen_handler(prt))
+                spec_br_entries.append(f"    {{ {brn}, {prn}, {b_idx}, {stag} }},")
+                if has_ns0:
+                    h_chunks.append(gen_handler(prt, suffix="_ns0", omit_store0=True))
+                    spec_br_entries.append(f"    {{ {brn}_ns0, {prn}_ns0, {b_idx}, {stag} }},")
 
     acc1_entries: list[str] = []
     acc_r2_entries: list[str] = []
@@ -1087,10 +1288,20 @@ def _emit_v6_engine_c(*, mode: str, is_pc_byte: bool) -> str:
     header_c = f"""
 {OPT_MARKER_V6}
 /* profile={rmode} is_pc_byte={1 if is_pc_byte else 0} acc={acc_mode} k8={1 if arm64_k8 else 0} */
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && (__BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__)
+#  error "opt_pack64_c V6 requires a little-endian host"
+#endif
 #define P64_IS_PC_BYTE {1 if is_pc_byte else 0}
 #define V6_ACC_MODE {acc_mode}
 #define V6_INLINE_MAX {inline_max}
 #define V6_ARM64_K8 {1 if arm64_k8 else 0}
+#if defined(__aarch64__) && !V6_ARM64_K8 && V6_ACC_MODE == 1
+#  define V6_PW_PIPE 1
+#  define V6_R __restrict__
+#else
+#  define V6_PW_PIPE 0
+#  define V6_R
+#endif
 
 #if defined(__clang__)
 #  define P64_MTAIL __attribute__((musttail))
@@ -1120,17 +1331,18 @@ struct CallFrame;
 struct CompiledProg;
 
 typedef struct V6Src {{
-    const uint8_t *wb; size_t wsz;
-    lean_object *fns_arr; const uint8_t *cb; lean_object *cold_arr; lean_object *limbs_arr;
-    lean_object *std_arr;
+    lean_object *w_obj; const uint8_t *wb; size_t wsz;
+    lean_object *fns_arr; lean_object *consts_obj; const uint8_t *cb;
+    lean_object *cold_arr; lean_object *limbs_arr; lean_object *std_arr;
 }} V6Src;
 
 typedef lean_object* (*Handler)(
-    struct VmCtx *ctx, struct CallFrame *csp, uint64_t r0, uint64_t r1,
-    const struct Ins *pc, uint64_t *slots, uint8_t *mem{extra_params}
+    struct VmCtx * V6_R ctx, struct CallFrame * V6_R csp, uint64_t r0, uint64_t r1,
+    const struct Ins * V6_R pc, uint64_t * V6_R slots, uint8_t * V6_R mem{extra_params}
 ) P64_PNONE;
 
-typedef struct Ins {{ Handler fn; uint8_t b[8]; }} Ins;
+typedef struct Ins {{ Handler fn; union {{ uint8_t b[8]; uint64_t w; }}; }} Ins;
+_Static_assert(sizeof(Handler) == 8 && sizeof(Ins) == 16 && __builtin_offsetof(Ins, b) == 8, "Ins layout");
 typedef struct CallFrame {{ const Ins *ret_pc; uint64_t *caller_slots; uint16_t ret_base, caller_ret_count; }} CallFrame;
 typedef struct FnMeta {{
     const Ins *entry_pc; uint32_t entry_rpc, end_rpc;
@@ -1144,14 +1356,34 @@ typedef struct VmCtx {{
 
 #define H_HOT  P64_PNONE __attribute__((noinline, section(".text.vm_hot")))
 #define H_COLD P64_PNONE __attribute__((noinline, cold, section(".text.vm_cold")))
-#define H_ARGS struct VmCtx *ctx, struct CallFrame *csp, uint64_t r0, uint64_t r1, const Ins *pc, uint64_t *slots, uint8_t *mem{extra_params}
-#define TAIL_CALL(nxt, sl) do {{ P64_MTAIL return (nxt)->fn(ctx, csp, r0, r1, (nxt), (sl), mem{extra_pass}); }} while (0)
-#define TAIL_CALL_FN(fn_, pc_, sl_) do {{ P64_MTAIL return (fn_)(ctx, csp, r0, r1, (pc_), (sl_), mem{extra_pass}); }} while (0)
+#define H_ARGS struct VmCtx * V6_R ctx, struct CallFrame * V6_R csp, uint64_t r0, uint64_t r1, const Ins * V6_R pc, uint64_t * V6_R slots, uint8_t * V6_R mem{extra_params}
+static int v6_std_seplogic_enabled(void);
+static CallFrame* v6_grow_cstack(VmCtx *ctx, CallFrame *csp);
+static uint64_t* v6_grow_vslots(VmCtx *ctx, CallFrame *csp, uint64_t *slots, size_t need_slots);
+H_COLD static lean_object* h_c_ld_gen(H_ARGS);
+#if V6_PW_PIPE
+#  define TAIL_CALL(nxt, sl) do {{ const Ins *_nx = (nxt); Handler _f = _nx->fn; uint64_t _nw = _nx->w; P64_MTAIL return _f(ctx, csp, r0, _nw, _nx, (sl), mem{extra_pass}); }} while (0)
+#  define TAIL_CALL_FN(fn_, pc_, sl_) do {{ const Ins *_px = (pc_); P64_MTAIL return (fn_)(ctx, csp, r0, _px->w, _px, (sl_), mem{extra_pass}); }} while (0)
+#else
+#  define TAIL_CALL(nxt, sl) do {{ P64_MTAIL return (nxt)->fn(ctx, csp, r0, r1, (nxt), (sl), mem{extra_pass}); }} while (0)
+#  define TAIL_CALL_FN(fn_, pc_, sl_) do {{ P64_MTAIL return (fn_)(ctx, csp, r0, r1, (pc_), (sl_), mem{extra_pass}); }} while (0)
+#endif
 #define NEXT1() do {{ const Ins *_n = pc + 1; TAIL_CALL(_n, slots); }} while (0)
 #define NEXT2() do {{ const Ins *_n = pc + 2; TAIL_CALL(_n, slots); }} while (0)
 #define NEXT3() do {{ const Ins *_n = pc + 3; TAIL_CALL(_n, slots); }} while (0)
 #define JUMP_REL(off) do {{ const Ins *_n = (const Ins *)((const char *)pc + (intptr_t)(off)); TAIL_CALL(_n, slots); }} while (0)
 #if defined(__aarch64__)
+#  if V6_PW_PIPE
+#    define P_INIT4_0(p)  uint64_t _pw = r1
+#    define P_INIT8_0(p)  uint64_t _pw = r1
+#    define P_INIT12_0(p) uint64_t _pw = r1; uint32_t _im12 = p_u32((p) + 8)
+#    define P_INIT16_0(p) uint64_t _pw = r1; uint64_t _im16 = p_u64((p) + 8)
+#  else
+#    define P_INIT4_0(p)  uint32_t _pw = p_u32(p)
+#    define P_INIT8_0(p)  uint64_t _pw = p_u64(p)
+#    define P_INIT12_0(p) const uint8_t *_p12 = (p); uint64_t _pw = p_u64(_p12); uint32_t _im12 = p_u32(_p12 + 8)
+#    define P_INIT16_0(p) const uint8_t *_p16 = (p); uint64_t _pw = p_u64(_p16); uint64_t _im16 = p_u64(_p16 + 8)
+#  endif
 #  define P_INIT4(p)  uint32_t _pw = p_u32(p)
 #  define P_INIT8(p)  uint64_t _pw = p_u64(p)
 #  define P_INIT12(p) const uint8_t *_p12 = (p); uint64_t _pw = p_u64(_p12); uint32_t _im12 = p_u32(_p12 + 8)
@@ -1165,6 +1397,10 @@ typedef struct VmCtx {{
 #  define P_U32_8()   (_im12)
 #  define P_U64_8()   (_im16)
 #else
+#  define P_INIT4_0(p)  const uint8_t *_p = (p)
+#  define P_INIT8_0(p)  const uint8_t *_p = (p)
+#  define P_INIT12_0(p) const uint8_t *_p = (p)
+#  define P_INIT16_0(p) const uint8_t *_p = (p)
 #  define P_INIT4(p)  const uint8_t *_p = (p)
 #  define P_INIT8(p)  const uint8_t *_p = (p)
 #  define P_INIT12(p) const uint8_t *_p = (p)
@@ -1261,7 +1497,21 @@ static void init_u_tables(void) {{
     for (int i = (int)(sizeof(g_r4)/sizeof(g_r4[0])) - 1; i >= 0; i--) {{ g_r4_next[i] = g_r4_head[g_r4[i].k0][g_r4[i].k1]; g_r4_head[g_r4[i].k0][g_r4[i].k1] = (int16_t)i; }}
 }}
 
-typedef struct UOp {{ uint8_t kind, fb_slots; int8_t fb_broff; uint8_t out_slot; Handler fb_fn; uint32_t br_tgt; uint8_t payload[24]; }} UOp;
+typedef struct UOp {{ uint8_t kind, fb_slots; int8_t fb_broff; uint8_t out_slot; Handler fb_fn; uint32_t br_tgt; uint8_t payload[24]; Live256 lv_after; }} UOp;
+
+typedef struct Ns2Ent {{ Handler orig_fn, ns_fn; uint8_t other_cr; }} Ns2Ent;
+static const Ns2Ent g_ns2[] = {{
+{chr(10).join(ns2_entries)}
+    {{ NULL, NULL, 0 }}
+}};
+static const size_t g_n_ns2 = {len(ns2_entries)};
+
+typedef struct SpecBrEnt {{ Handler orig_fn, spec_fn; uint8_t br_idx, stag; }} SpecBrEnt;
+static const SpecBrEnt g_spec_br[] = {{
+{chr(10).join(spec_br_entries)}
+    {{ NULL, NULL, 0, 0 }}
+}};
+static const size_t g_n_spec_br = {len(spec_br_entries)};
 
 static inline int check_chain(const UOp *prev, const UOp *cur, uint8_t cr) {{
     if (cr == CR_NONE) return 1;
@@ -1303,11 +1553,152 @@ static inline const Rule4 *match_r4(const UOp *u0, const UOp *u1, const UOp *u2,
         + _V6_RAW_DECODE_AND_LIVE_C
         + _V6_KERNELS_AND_COLD_C
         + _V6_BIGNUM_COLD_C
+        + _V6_P0_SOUND_COLD_C
         + _V6_STD_KERNEL_HANDLERS_C
         + tables_c
+        + _V6_W5_LOWER_HELPERS_C
         + _V6_MATCH_AND_LOWER_C
         + _V6_COMPILE_AND_ENTRY_C
+        + _V6_P0_SOUND_GROW_C
     )
+
+
+_V6_W5_LOWER_HELPERS_C = r"""
+static inline int v6_is_pure_op_tag(uint8_t tag) {
+    switch (tag) {
+        case RT_ADDM: case RT_SUBM: case RT_MULM: case RT_NEGM: case RT_NOTM:
+        case RT_AND: case RT_OR: case RT_XOR: case RT_SHLM: case RT_LSHR: case RT_ASHR: case RT_ROTL: case RT_ROTR:
+        case RT_ADDI: case RT_SUBI: case RT_MULI: case RT_ANDI: case RT_ORI: case RT_XORI:
+        case RT_SHLI: case RT_LSHRI: case RT_ASHRI: case RT_ROTLI: case RT_ROTRI:
+        case RT_MOV: case RT_MOVI: case RT_CMP: case RT_CMPI: case RT_SELECT:
+        case RT_ZEXT: case RT_SEXT: case RT_TRUNC: case RT_CLZ: case RT_CTZ: case RT_POPCNT: case RT_BSWAP:
+            return 1;
+        default: return 0;
+    }
+}
+
+static inline void v6_sink_local_addr(const RawProg *rp, RawOp *bb_seq, size_t slen) {
+    for (size_t k = 0; k + 3 < slen; k++) {
+        if (bb_seq[k].tag == RT_SHLI && bb_seq[k].mask == ~0ULL && (bb_seq[k].aux1 == 2 || bb_seq[k].aux1 == 3) &&
+            bb_seq[k+1].tag == RT_ADDM && bb_seq[k+1].mask == ~0ULL &&
+            ((bb_seq[k+1].s1 == bb_seq[k].s0) ^ (bb_seq[k+1].s2 == bb_seq[k].s0))) {
+            uint16_t tsh = bb_seq[k].s0, tad = bb_seq[k+1].s0, idx_s = bb_seq[k].s1;
+            uint16_t base_s = (bb_seq[k+1].s1 == tsh) ? bb_seq[k+1].s2 : bb_seq[k+1].s1;
+            RawOp *mid = &bb_seq[k+2], *memop = &bb_seq[k+3];
+            int is_m = ((bb_seq[k].aux1 == 2 && (memop->tag == RT_LD4 || memop->tag == RT_ST4)) ||
+                        (bb_seq[k].aux1 == 3 && (memop->tag == RT_LD8 || memop->tag == RT_ST8))) && memop->s1 == tad;
+            if (is_m && v6_is_pure_op_tag(mid->tag)) {
+                Live256 md, mu; raw_op_defs_uses(rp, mid, &md, &mu);
+                if (!lv_get(&mu, tsh) && !lv_get(&mu, tad) && !lv_get(&md, tsh) && !lv_get(&md, tad) &&
+                    !lv_get(&md, idx_s) && !lv_get(&md, base_s)) {
+                    RawOp s0 = bb_seq[k], s1 = bb_seq[k+1], m0 = bb_seq[k+2];
+                    bb_seq[k] = m0; bb_seq[k+1] = s0; bb_seq[k+2] = s1;
+                }
+            }
+        }
+    }
+}
+
+static size_t v6_try_w5_peep(const RawOp *seq, const Live256 *lv, size_t i, size_t n, uint8_t sink, UOp *u) {
+    const RawOp *r0 = &seq[i];
+    if (i + 8 < n && r0->tag == RT_SEXT && r0->aux1 == 32 && r0->mask == ~0ULL &&
+        seq[i+1].tag == RT_ASHRI && seq[i+1].aux1 == 63 && seq[i+1].aux2 == 0 && seq[i+1].mask == ~0ULL && seq[i+1].s1 == r0->s0 &&
+        seq[i+2].tag == RT_XOR && seq[i+2].mask == ~0ULL && ((seq[i+2].s1 == r0->s0 && seq[i+2].s2 == seq[i+1].s0) || (seq[i+2].s2 == r0->s0 && seq[i+2].s1 == seq[i+1].s0)) &&
+        seq[i+3].tag == RT_SUBM && seq[i+3].mask == ~0ULL && seq[i+3].s1 == seq[i+2].s0 && seq[i+3].s2 == seq[i+1].s0 &&
+        r0->s0 != seq[i+1].s0 &&
+        seq[i+4].tag == RT_ADDM && seq[i+4].mask == ~0ULL && ((seq[i+4].s1 == seq[i+3].s0) ^ (seq[i+4].s2 == seq[i+3].s0)) &&
+        seq[i+5].tag == RT_LD1 && (seq[i+5].mask & 0xffULL) == 0xffULL && seq[i+5].s1 == seq[i+4].s0 &&
+        seq[i+6].tag == RT_SEXT && seq[i+6].aux1 == 56 && seq[i+6].mask == ~0ULL && seq[i+6].s1 == seq[i+5].s0 &&
+        seq[i+7].tag == RT_XOR && seq[i+7].mask == ~0ULL && ((seq[i+7].s1 == seq[i+6].s0 && seq[i+7].s2 == seq[i+1].s0) || (seq[i+7].s2 == seq[i+6].s0 && seq[i+7].s1 == seq[i+1].s0)) &&
+        seq[i+8].tag == RT_SUBM && seq[i+8].mask == ~0ULL && seq[i+8].s1 == seq[i+7].s0 && seq[i+8].s2 == seq[i+1].s0) {
+        uint16_t res_s = seq[i+8].s0, sx_s = r0->s0, m_s = seq[i+1].s0, ad_s = seq[i+4].s0;
+        uint16_t vb_s = (seq[i+4].s1 == seq[i+3].s0) ? seq[i+4].s2 : seq[i+4].s1;
+        int m_safe = (m_s != seq[i+2].s0 && m_s != seq[i+3].s0 && m_s != ad_s &&
+                      m_s != seq[i+5].s0 && m_s != seq[i+6].s0 && m_s != seq[i+7].s0);
+        int dead_ok = m_safe &&
+                      (!lv_get(&lv[i+8], seq[i+2].s0) || seq[i+2].s0 == res_s || seq[i+2].s0 == ad_s) &&
+                      (!lv_get(&lv[i+8], seq[i+3].s0) || seq[i+3].s0 == res_s || seq[i+3].s0 == ad_s) &&
+                      (!lv_get(&lv[i+8], seq[i+5].s0) || seq[i+5].s0 == res_s) &&
+                      (!lv_get(&lv[i+8], seq[i+6].s0) || seq[i+6].s0 == res_s) &&
+                      (!lv_get(&lv[i+8], seq[i+7].s0) || seq[i+7].s0 == res_s) &&
+                      (!lv_get(&lv[i+8], sx_s) || sx_s == res_s || (sx_s != ad_s && sx_s != m_s)) &&
+                      vb_s != sx_s && vb_s != m_s && vb_s != seq[i+3].s0 && vb_s != seq[i+2].s0;
+        if (dead_ok) {
+            u->fb_fn = h_c_abs32_ld1_cneg; u->fb_slots = 1; u->fb_broff = -1; u->out_slot = (uint8_t)res_s;
+            u->payload[0] = (uint8_t)res_s; u->payload[1] = (uint8_t)r0->s1; u->payload[2] = (uint8_t)vb_s;
+            u->payload[3] = (lv_get(&lv[i+8], sx_s) && sx_s != res_s) ? (uint8_t)sx_s : sink;
+            u->payload[4] = (lv_get(&lv[i+8], m_s) && m_s != res_s) ? (uint8_t)m_s : sink;
+            u->payload[5] = (lv_get(&lv[i+8], ad_s) && ad_s != res_s) ? (uint8_t)ad_s : sink;
+            return 9;
+        }
+    }
+    if (i + 3 < n && r0->tag == RT_CMPI && seq[i+1].tag == RT_CMPI && seq[i+2].tag == RT_AND && (seq[i+2].mask & 1ULL) == 1ULL &&
+        (seq[i+3].tag == RT_JNZ || ((seq[i+3].tag == RT_JEQI || seq[i+3].tag == RT_JNEI) && seq[i+3].imm == 0)) &&
+        r0->s1 == seq[i+1].s1 && r0->s0 != r0->s1 && seq[i+1].s0 != r0->s1 && r0->s0 != seq[i+1].s0 &&
+        ((seq[i+2].s1 == r0->s0 && seq[i+2].s2 == seq[i+1].s0) || (seq[i+2].s2 == r0->s0 && seq[i+2].s1 == seq[i+1].s0)) &&
+        seq[i+3].s0 == seq[i+2].s0 &&
+        !lv_get(&lv[i+3], r0->s0) && !lv_get(&lv[i+3], seq[i+1].s0) && !lv_get(&lv[i+3], seq[i+2].s0)) {
+        int64_t lo = -1, hi = -1;
+        for (int k2 = 0; k2 < 2; k2++) {
+            const RawOp *rc = (k2 == 0) ? r0 : &seq[i+1];
+            if (rc->aux1 == 2 && rc->imm < 256) hi = (int64_t)rc->imm;
+            else if (rc->aux1 == 3 && rc->imm < 255) hi = (int64_t)rc->imm + 1;
+            else if (rc->aux1 == 5 && rc->imm < 256) lo = (int64_t)rc->imm;
+            else if (rc->aux1 == 4 && rc->imm < 255) lo = (int64_t)rc->imm + 1;
+        }
+        if (lo >= 0 && hi > lo && (hi - lo) < 256) {
+            u->kind = UK_J_RANGE8; u->payload[0] = (uint8_t)r0->s1; u->payload[1] = (uint8_t)lo;
+            u->payload[2] = (uint8_t)(hi - lo); u->payload[3] = (seq[i+3].tag == RT_JEQI) ? 1 : 0;
+            u->br_tgt = seq[i+3].tgt;
+            return 4;
+        }
+    }
+    if (i + 4 < n && r0->tag == RT_CMPI && r0->aux1 == 0 && r0->imm < 256 &&
+        (seq[i+1].tag == RT_SUBI || seq[i+1].tag == RT_ADDI) && seq[i+1].mask == ~0ULL && seq[i+1].s1 == r0->s1 &&
+        r0->s0 != r0->s1 && seq[i+1].s0 != r0->s1 && seq[i+1].s0 != r0->s0 && seq[i+2].s0 != r0->s0 &&
+        seq[i+2].tag == RT_CMPI && seq[i+2].aux1 == 2 && seq[i+2].imm < 128 && seq[i+2].s1 == seq[i+1].s0 &&
+        seq[i+3].tag == RT_OR && (seq[i+3].mask & 1ULL) == 1ULL && ((seq[i+3].s1 == r0->s0 && seq[i+3].s2 == seq[i+2].s0) || (seq[i+3].s2 == r0->s0 && seq[i+3].s1 == seq[i+2].s0)) &&
+        (seq[i+4].tag == RT_JNZ || ((seq[i+4].tag == RT_JEQI || seq[i+4].tag == RT_JNEI) && seq[i+4].imm == 0)) &&
+        seq[i+4].s0 == seq[i+3].s0 &&
+        !lv_get(&lv[i+4], r0->s0) && !lv_get(&lv[i+4], seq[i+1].s0) && !lv_get(&lv[i+4], seq[i+2].s0) && !lv_get(&lv[i+4], seq[i+3].s0)) {
+        uint64_t lo = (seq[i+1].tag == RT_SUBI) ? seq[i+1].imm : (0ULL - seq[i+1].imm);
+        if (lo < 256) {
+            uint8_t inv = (seq[i+4].tag == RT_JEQI) ? 1 : 0;
+            u->kind = UK_J_WS8; u->payload[0] = (uint8_t)r0->s1; u->payload[1] = (uint8_t)r0->imm;
+            u->payload[2] = (uint8_t)lo; u->payload[3] = (uint8_t)(((uint8_t)seq[i+2].imm << 1) | inv);
+            u->br_tgt = seq[i+4].tgt;
+            return 5;
+        }
+    }
+    if (i + 5 < n && r0->tag == RT_CMPI && seq[i+1].tag == RT_CMPI && seq[i+2].tag == RT_AND && (seq[i+2].mask & 1ULL) == 1ULL &&
+        seq[i+3].tag == RT_CMPI && seq[i+3].aux1 == 0 && seq[i+3].imm < 256 && seq[i+3].s1 == r0->s1 &&
+        r0->s1 == seq[i+1].s1 && r0->s0 != r0->s1 && seq[i+1].s0 != r0->s1 && r0->s0 != seq[i+1].s0 &&
+        seq[i+2].s0 != r0->s1 && seq[i+3].s0 != seq[i+2].s0 &&
+        ((seq[i+2].s1 == r0->s0 && seq[i+2].s2 == seq[i+1].s0) || (seq[i+2].s2 == r0->s0 && seq[i+2].s1 == seq[i+1].s0)) &&
+        seq[i+4].tag == RT_OR && (seq[i+4].mask & 1ULL) == 1ULL && ((seq[i+4].s1 == seq[i+2].s0 && seq[i+4].s2 == seq[i+3].s0) || (seq[i+4].s2 == seq[i+2].s0 && seq[i+4].s1 == seq[i+3].s0)) &&
+        (seq[i+5].tag == RT_JNZ || ((seq[i+5].tag == RT_JEQI || seq[i+5].tag == RT_JNEI) && seq[i+5].imm == 0)) &&
+        seq[i+5].s0 == seq[i+4].s0 &&
+        !lv_get(&lv[i+5], r0->s0) && !lv_get(&lv[i+5], seq[i+1].s0) && !lv_get(&lv[i+5], seq[i+2].s0) &&
+        !lv_get(&lv[i+5], seq[i+3].s0) && !lv_get(&lv[i+5], seq[i+4].s0)) {
+        int64_t lo = -1, hi = -1;
+        for (int k2 = 0; k2 < 2; k2++) {
+            const RawOp *rc = (k2 == 0) ? r0 : &seq[i+1];
+            if (rc->aux1 == 2 && rc->imm < 256) hi = (int64_t)rc->imm;
+            else if (rc->aux1 == 3 && rc->imm < 255) hi = (int64_t)rc->imm + 1;
+            else if (rc->aux1 == 5 && rc->imm < 256) lo = (int64_t)rc->imm;
+            else if (rc->aux1 == 4 && rc->imm < 255) lo = (int64_t)rc->imm + 1;
+        }
+        if (lo >= 0 && hi > lo && (hi - lo) < 128) {
+            uint8_t inv = (seq[i+5].tag == RT_JEQI) ? 1 : 0;
+            u->kind = UK_J_WS8; u->payload[0] = (uint8_t)r0->s1; u->payload[1] = (uint8_t)seq[i+3].imm;
+            u->payload[2] = (uint8_t)lo; u->payload[3] = (uint8_t)(((uint8_t)(hi - lo) << 1) | inv);
+            u->br_tgt = seq[i+5].tgt;
+            return 6;
+        }
+    }
+    return 0;
+}
+"""
 
 
 def transform_pack64_c(
@@ -1377,6 +1768,15 @@ def transform_pack64_c(
             src[: target.start()] + fb_def + engine_c
             + src[target.start() : open_brace + 1] + wrapper + src[close_brace:]
         )
+        m_safe = SAFE_FUNC_DEF_RE.search(out_src, target.start())
+        if m_safe:
+            sparams = [p[1] for p in _parse_params(m_safe.group(2))]
+            shook = (
+                f"\n  {{ lean_object *_v6_fr = p64_v6_run_safe_fast("
+                f"{sparams[0]}, {sparams[1]}, {sparams[2]}, {sparams[3]}, {sparams[4]}, {sparams[5]}); "
+                f"if (_v6_fr) return _v6_fr; }}\n"
+            )
+            out_src = out_src[: m_safe.end()] + shook + out_src[m_safe.end() :]
         rmode = _resolve_v6_profile(mode)[0]
         return out_src, TransformStats(
             func_name=func_name, op_var=op_var, num_arms=len(arms),
@@ -1395,6 +1795,24 @@ def transform_pack64_c(
             raise ValueError(
                 f"could not locate `{op_var} = lean_byte_array_uget(w, pc)` before dispatch ladder"
             )
+        m_start = re.search(r"\b_start\s*:", func_body[:span_start])
+        pro_start = m_start.end() if m_start else 0
+        if m_uget.start() < pro_start:
+            raise ValueError("threaded256 requires opcode uget inside `_start:` loop prologue")
+        prologue = re.sub(r"/\*.*?\*/|//[^\n]*", "", func_body[pro_start:span_start], flags=re.S)
+        prologue = prologue.replace("{", "").replace("}", "")
+        uget_stmt_re = re.compile(
+            rf"^{re.escape(op_var)}\s*=\s*lean_byte_array_uget\(\s*"
+            rf"{re.escape(m_uget.group(1).strip())}\s*,\s*{re.escape(m_uget.group(2).strip())}\s*\)$"
+        )
+        decl_re = re.compile(
+            r"^(?:const\s+)?(?:(?:un)?signed\s+)?(?:uint(?:8|16|32|64)_t|int(?:8|16|32|64)_t|size_t|int|lean_object)"
+            r"(?:\s*\*+\s*|\s+)(?:\*+\s*)?[A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*(?:\*+\s*)?[A-Za-z_][A-Za-z0-9_]*)*$"
+        )
+        for stmt in (s.strip() for s in prologue.split(";")):
+            if not stmt or uget_stmt_re.match(stmt) or decl_re.match(stmt):
+                continue
+            raise ValueError(f"threaded256 rejected impure `_start` prologue statement `{stmt}`")
         w_var, pc_expr = m_uget.group(1).strip(), m_uget.group(2).strip()
         switch_code, has_cold_255 = _build_threaded_256(op_var, w_var, pc_expr, arms, fallback_body)
         table_size = 256

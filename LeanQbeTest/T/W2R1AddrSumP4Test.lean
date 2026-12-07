@@ -6,6 +6,7 @@ import LeanQbe.T.RegaW62Lemmas2
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbeTest.T.X64DirPreds
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.X64DirPreds
 
@@ -351,10 +352,10 @@ meta def x64AddrCseIsa : Isa :=
 
 /-! ## 2. Standard-Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Rega.wp_recordDef
-#print axioms LeanQbe.T.Rega.addrDefOf_ok
-#print axioms LeanQbe.T.Rega.tryMulAdd_ok
-#print axioms LeanQbe.T.Rega.lowerFn_correct
-#print axioms LeanQbe.T.Amd64.x64_gprSpec
+#assert_std3 LeanQbe.T.Rega.wp_recordDef
+#assert_std3 LeanQbe.T.Rega.addrDefOf_ok
+#assert_std3 LeanQbe.T.Rega.tryMulAdd_ok
+#assert_std3 LeanQbe.T.Rega.lowerFn_correct
+#assert_std3 LeanQbe.T.Amd64.x64_gprSpec
 
 end LeanQbeTest.T.W2R1AddrSumP4Test

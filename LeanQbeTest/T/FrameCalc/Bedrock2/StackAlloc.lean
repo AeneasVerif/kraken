@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.Frontend.C0
+public import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -82,11 +82,13 @@ bytes. `cell (t := i64) a v` (= `cell64 a v`) is one 64-bit little-endian word.
 
 set_option autoImplicit false
 
+@[expose] public section
+
 namespace LeanQbeTest.T.FrameCalc.Bedrock2.StackAlloc
 
 open LeanQbe.T LeanQbe.T.Frontend.C0
 
-c0_decl! b2stackalloc "
+run_cmd LeanQbe.T.Frontend.C0.elabC0Module (some `b2stackalloc) (forceExpose := true) "
 void stacktrivial(u8 *t) {
 }
 

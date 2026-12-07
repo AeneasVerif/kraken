@@ -300,6 +300,12 @@ class span {
 
   constexpr T * begin() const noexcept { return m_data; }
   constexpr T * end() const noexcept { return m_data + m_len; }
+
+  span<T> first(u64 cnt) const noexcept { return subspan(0ULL, cnt); }
+  span<T> last(u64 cnt) const noexcept {
+    check(cnt <= m_len);
+    return subspan(m_len - cnt, cnt);
+  }
 };
 
 template <typename T, typename V>
@@ -326,6 +332,18 @@ inline optional<u64> find(const T (&arr)[N], const V & target) noexcept {
 
 namespace std {
 #if !CPP0_HAS_HOST_STD_ALGO
+template <typename T>
+struct remove_ref { using type = T; };
+template <typename T>
+struct remove_ref<T &> { using type = T; };
+template <typename T>
+struct remove_ref<T &&> { using type = T; };
+
+template <typename T>
+constexpr typename remove_ref<T>::type && move(T && x) noexcept {
+  return static_cast<typename remove_ref<T>::type &&>(x);
+}
+
 template <typename T>
 constexpr const T & min(const T & a, const T & b) noexcept {
   return (b < a) ? b : a;
@@ -355,6 +373,327 @@ using ::cpp0::nullopt_t;
 using ::cpp0::optional;
 using ::cpp0::span;
 }  // namespace std
+
+extern "C" {
+u64 c0_calloc(void * h, u64 nmemb, u64 esz);
+void c0_free(void * h, u64 p);
+}
+
+namespace bssl {
+
+template <typename T>
+constexpr ::cpp0::span<T> MakeSpan(T * ptr, u64 len) noexcept {
+  return ::cpp0::span<T>(ptr, len);
+}
+
+template <typename T, size_t N>
+constexpr ::cpp0::span<T> MakeSpan(T (&arr)[N]) noexcept {
+  return ::cpp0::span<T>(arr, static_cast<u64>(N));
+}
+
+template <typename T>
+constexpr ::cpp0::span<const T> MakeConstSpan(const T * ptr, u64 len) noexcept {
+  return ::cpp0::span<const T>(ptr, len);
+}
+
+template <typename T, size_t N>
+constexpr ::cpp0::span<const T> MakeConstSpan(const T (&arr)[N]) noexcept {
+  return ::cpp0::span<const T>(arr, static_cast<u64>(N));
+}
+
+template <typename T>
+class UniquePtr {
+ private:
+  T * m_ptr;
+  void * m_heap;
+
+ public:
+  constexpr UniquePtr() noexcept : m_ptr(nullptr), m_heap(nullptr) {}
+  constexpr UniquePtr(decltype(nullptr)) noexcept
+      : m_ptr(nullptr), m_heap(nullptr) {}
+  explicit constexpr UniquePtr(T * p) noexcept : m_ptr(p), m_heap(nullptr) {}
+  constexpr UniquePtr(void * h, T * p) noexcept : m_ptr(p), m_heap(h) {}
+
+  UniquePtr(const UniquePtr &) = delete;
+  UniquePtr & operator=(const UniquePtr &) = delete;
+
+  constexpr UniquePtr(UniquePtr && other) noexcept
+      : m_ptr(other.m_ptr), m_heap(other.m_heap) {
+    other.m_ptr = nullptr;
+    other.m_heap = nullptr;
+  }
+
+  UniquePtr & operator=(UniquePtr && other) noexcept {
+    if (this != &other) {
+      reset();
+      m_ptr = other.m_ptr;
+      m_heap = other.m_heap;
+      other.m_ptr = nullptr;
+      other.m_heap = nullptr;
+    }
+    return *this;
+  }
+
+  UniquePtr & operator=(decltype(nullptr)) noexcept {
+    reset();
+    return *this;
+  }
+
+  ~UniquePtr() noexcept { reset(); }
+
+  constexpr T * get() const noexcept { return m_ptr; }
+
+  T * release() noexcept {
+    T * tmp = m_ptr;
+    m_ptr = nullptr;
+    m_heap = nullptr;
+    return tmp;
+  }
+
+  void reset(T * p = nullptr) noexcept {
+    if (m_ptr != nullptr) {
+      m_ptr->~T();
+      if (m_heap != nullptr) {
+        c0_free(m_heap, reinterpret_cast<u64>(m_ptr));
+      }
+    }
+    m_ptr = p;
+    if (p == nullptr) {
+      m_heap = nullptr;
+    }
+  }
+
+  void reset(void * h, T * p) noexcept {
+    reset();
+    m_ptr = p;
+    m_heap = h;
+  }
+
+  constexpr explicit operator bool() const noexcept { return m_ptr != nullptr; }
+  T & operator*() const noexcept {
+    check(m_ptr != nullptr);
+    return *m_ptr;
+  }
+  T * operator->() const noexcept {
+    check(m_ptr != nullptr);
+    return m_ptr;
+  }
+};
+
+template <typename T>
+constexpr bool operator==(const UniquePtr<T> & p, decltype(nullptr)) noexcept {
+  return p.get() == nullptr;
+}
+template <typename T>
+constexpr bool operator==(decltype(nullptr), const UniquePtr<T> & p) noexcept {
+  return p.get() == nullptr;
+}
+template <typename T>
+constexpr bool operator!=(const UniquePtr<T> & p, decltype(nullptr)) noexcept {
+  return p.get() != nullptr;
+}
+template <typename T>
+constexpr bool operator!=(decltype(nullptr), const UniquePtr<T> & p) noexcept {
+  return p.get() != nullptr;
+}
+
+template <typename T>
+UniquePtr<T> MakeUnique(void * h) noexcept {
+  if (h == nullptr) return UniquePtr<T>();
+  u64 raw = c0_calloc(h, 1ULL, sizeof(T));
+  if (raw == 0ULL) return UniquePtr<T>();
+  T * p = reinterpret_cast<T *>(raw);
+  *p = T{};
+  return UniquePtr<T>(h, p);
+}
+
+template <typename T, typename V>
+UniquePtr<T> MakeUnique(void * h, V v) noexcept {
+  if (h == nullptr) return UniquePtr<T>();
+  u64 raw = c0_calloc(h, 1ULL, sizeof(T));
+  if (raw == 0ULL) return UniquePtr<T>();
+  T * p = reinterpret_cast<T *>(raw);
+  *p = static_cast<T>(v);
+  return UniquePtr<T>(h, p);
+}
+
+template <typename T>
+class Array {
+ private:
+  T * m_data;
+  u64 m_size;
+  void * m_heap;
+
+ public:
+  constexpr Array() noexcept
+      : m_data(nullptr), m_size(0ULL), m_heap(nullptr) {}
+  explicit constexpr Array(void * h) noexcept
+      : m_data(nullptr), m_size(0ULL), m_heap(h) {}
+
+  Array(const Array &) = delete;
+  Array & operator=(const Array &) = delete;
+
+  constexpr Array(Array && other) noexcept
+      : m_data(other.m_data), m_size(other.m_size), m_heap(other.m_heap) {
+    other.m_data = nullptr;
+    other.m_size = 0ULL;
+    other.m_heap = nullptr;
+  }
+
+  Array & operator=(Array && other) noexcept {
+    if (this != &other) {
+      Reset();
+      m_data = other.m_data;
+      m_size = other.m_size;
+      m_heap = other.m_heap;
+      other.m_data = nullptr;
+      other.m_size = 0ULL;
+      other.m_heap = nullptr;
+    }
+    return *this;
+  }
+
+  ~Array() noexcept { Reset(); }
+
+  void Reset() noexcept {
+    if (m_data != nullptr) {
+      for (u64 i = m_size; i > 0ULL; --i) {
+        m_data[i - 1ULL].~T();
+      }
+      if (m_heap != nullptr) {
+        c0_free(m_heap, reinterpret_cast<u64>(m_data));
+      }
+      m_data = nullptr;
+    }
+    m_size = 0ULL;
+  }
+
+  bool Init(void * h, u64 n) noexcept {
+    Reset();
+    m_heap = h;
+    if (n == 0ULL) return true;
+    if (m_heap == nullptr) return false;
+    u64 raw = c0_calloc(m_heap, n, sizeof(T));
+    if (raw == 0ULL) return false;
+    m_data = reinterpret_cast<T *>(raw);
+    m_size = n;
+    return true;
+  }
+
+  bool Init(u64 n) noexcept { return Init(m_heap, n); }
+
+  T * data() noexcept { return m_data; }
+  const T * data() const noexcept { return m_data; }
+  constexpr u64 size() const noexcept { return m_size; }
+  constexpr bool empty() const noexcept { return m_size == 0ULL; }
+
+  T & operator[](u64 idx) noexcept {
+    check(idx < m_size);
+    return m_data[idx];
+  }
+  const T & operator[](u64 idx) const noexcept {
+    check(idx < m_size);
+    return m_data[idx];
+  }
+
+  ::cpp0::span<T> MakeSpan() noexcept {
+    return ::cpp0::span<T>(m_data, m_size);
+  }
+  ::cpp0::span<const T> MakeSpan() const noexcept {
+    return ::cpp0::span<const T>(m_data, m_size);
+  }
+  ::cpp0::span<const T> MakeConstSpan() const noexcept {
+    return ::cpp0::span<const T>(m_data, m_size);
+  }
+  T * begin() noexcept { return m_data; }
+  T * end() noexcept { return m_data + m_size; }
+  const T * begin() const noexcept { return m_data; }
+  const T * end() const noexcept { return m_data + m_size; }
+};
+
+template <typename T, size_t N>
+class InplaceVector {
+ private:
+  T m_data[N == 0 ? 1 : N];
+  u64 m_size;
+
+ public:
+  constexpr InplaceVector() noexcept : m_data{}, m_size(0ULL) {}
+  constexpr u64 size() const noexcept { return m_size; }
+  constexpr u64 capacity() const noexcept { return static_cast<u64>(N); }
+  constexpr bool empty() const noexcept { return m_size == 0ULL; }
+  void clear() noexcept { m_size = 0ULL; }
+
+  bool TryPushBack(T v) noexcept {
+    if (m_size >= static_cast<u64>(N)) return false;
+    m_data[m_size] = v;
+    m_size += 1ULL;
+    return true;
+  }
+
+  void PopBack() noexcept {
+    check(m_size > 0ULL);
+    m_size -= 1ULL;
+  }
+
+  T * data() noexcept { return m_data; }
+  const T * data() const noexcept { return m_data; }
+
+  T & operator[](u64 idx) noexcept {
+    check(idx < m_size);
+    return m_data[idx];
+  }
+  const T & operator[](u64 idx) const noexcept {
+    check(idx < m_size);
+    return m_data[idx];
+  }
+
+  ::cpp0::span<T> MakeSpan() noexcept {
+    return ::cpp0::span<T>(m_data, m_size);
+  }
+  ::cpp0::span<const T> MakeSpan() const noexcept {
+    return ::cpp0::span<const T>(m_data, m_size);
+  }
+  ::cpp0::span<const T> MakeConstSpan() const noexcept {
+    return ::cpp0::span<const T>(m_data, m_size);
+  }
+  T * begin() noexcept { return m_data; }
+  T * end() noexcept { return m_data + m_size; }
+  const T * begin() const noexcept { return m_data; }
+  const T * end() const noexcept { return m_data + m_size; }
+};
+
+template <typename T>
+::cpp0::span<T> MakeSpan(Array<T> & a) noexcept { return a.MakeSpan(); }
+template <typename T>
+::cpp0::span<const T> MakeSpan(const Array<T> & a) noexcept {
+  return a.MakeConstSpan();
+}
+template <typename T>
+::cpp0::span<const T> MakeConstSpan(const Array<T> & a) noexcept {
+  return a.MakeConstSpan();
+}
+template <typename T, size_t N>
+::cpp0::span<T> MakeSpan(InplaceVector<T, N> & v) noexcept {
+  return v.MakeSpan();
+}
+template <typename T, size_t N>
+::cpp0::span<const T> MakeSpan(const InplaceVector<T, N> & v) noexcept {
+  return v.MakeConstSpan();
+}
+template <typename T, size_t N>
+::cpp0::span<const T> MakeConstSpan(const InplaceVector<T, N> & v) noexcept {
+  return v.MakeConstSpan();
+}
+
+}  // namespace bssl
+
+using ::bssl::Array;
+using ::bssl::InplaceVector;
+using ::bssl::MakeConstSpan;
+using ::bssl::MakeSpan;
+using ::bssl::MakeUnique;
+using ::bssl::UniquePtr;
 
 using ::cpp0::expected;
 using ::cpp0::nullopt;

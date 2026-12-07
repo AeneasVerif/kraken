@@ -64,18 +64,18 @@ theorem natRep_to_natInHeap_small {w : BitVec 64} {n : Nat} {objs : List LcnfObj
   rw [NatInHeap, ite_eq_left (ofNat64_box_and1_ne hs), ofNat64_box_shr1 hs]
 
 theorem mpzNatCanon_to_mpzCanon {obj : LcnfObj} {n : Nat}
-    (hc : mpzNatCanon obj n) (hcs0 : obj.csSz = 0) :
+    (hc : mpzNatCanon obj n) :
     MpzCanon obj ∧ mpzLimbsVal (obj.limbs.take obj.arrSize) = n := by
   rcases hc with ⟨hwf, htag, hoth, harr, _, _, _, hval, _⟩
-  rcases hwf with ⟨h0, h8, hrc, _, _, _, _, _, _, hkind⟩
+  rcases hwf with ⟨h0, h8, hrc, hcs, _, _, _, _, _, hkind⟩
   simp only [htag, show mpzTag = 250 from rfl, closureTag, arrayTag, sarrayTag, stringTag] at hkind
   rcases hkind with ⟨hlcap, hcap, _⟩
   have harrcap : obj.arrSize ≤ obj.cap := by omega
-  refine ⟨⟨h0, h8, hrc, hcs0, hoth, htag, hlcap, harrcap, hcap⟩, ?_⟩
+  refine ⟨⟨h0, h8, hrc, hcs, hoth, htag, hlcap, harrcap, hcap⟩, ?_⟩
   rw [harr, List.take_length, mpzLimbsVal_eq_limbsVal, hval]
 
 theorem natRep_to_natInHeap {w : BitVec 64} {n : Nat} {objs : List LcnfObj}
-    (hrep : natRep w n objs) (hcs0 : ∀ o ∈ objs, o.addr = w → o.csSz = 0) :
+    (hrep : natRep w n objs) :
     NatInHeap w n objs := by
   by_cases hs : n < 2 ^ 63
   · exact natRep_to_natInHeap_small hs hrep
@@ -83,7 +83,7 @@ theorem natRep_to_natInHeap {w : BitVec 64} {n : Nat} {objs : List LcnfObj}
     rcases hrep with ⟨hw0, obj, hmem, had, hc⟩
     have hnot : ¬ ((w &&& 1#64) ≠ 0#64) := fun h => h hw0
     rw [NatInHeap, ite_eq_right hnot]
-    obtain ⟨hmc, hval⟩ := mpzNatCanon_to_mpzCanon hc (hcs0 obj hmem had)
+    obtain ⟨hmc, hval⟩ := mpzNatCanon_to_mpzCanon hc
     exact ⟨obj, hmem, had, hmc, hval.symm⟩
 
 theorem natInHeap_to_natRep_small {w : BitVec 64} {n : Nat} {objs : List LcnfObj}

@@ -6,11 +6,12 @@ import LeanQbe.T.Amd64.AsmV2.InstrSound6
 import LeanQbe.T.Asm.Elf64
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbeTest.T.Common.AxiomAudit
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Amd64.AsmV2.Sound
 meta import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
@@ -379,7 +380,7 @@ private meta def checkObjdumpParity (tag : String) (prog : _root_.Program)
 
 private meta def compileCorpus (tag : String) (m : LeanQbe.T.Module) : IO _root_.Program := do
   match Driver.compileFns x64Isa x64LegalTarget m.fns with
-  | .ok dirs => pure (dirs ++ m.exits.map x64Target.frame.label)
+  | .ok dirs => pure (dirs ++ m.exits.map x64Frame.label)
   | .error e => throw <| IO.userError s!"{tag}: Driver.compileFns failed: {e}"
 
 /-! ## 4. Negative Kernel Regression Tests (`¬ XedKrakenDecodeRel`) -/
@@ -672,12 +673,12 @@ run_meta do
     s!"kissat={kDirs}/{kInsns} ({kBytes}B), bitblast={bDirs}/{bInsns} ({bBytes}B), " ++
     s!"arrayDemo={aDirs}/{aInsns} ({aBytes}B), lrat={lDirs}/{lInsns} ({lBytes}B)"
 
-#print axioms encodeDirectiveAt_instr_sound
-#print axioms assembleX64With_refines
-#print axioms x64AsmArch_assemble_refines
-#print axioms linkedCert_codeBlob_sound
-#print axioms linkedCertScc_codeBlob_sound
-#print axioms x64V2Cert_codeBlob_sound
-#print axioms x64V2Scc_codeBlob_sound
+#assert_std3 encodeDirectiveAt_instr_sound
+#assert_std3 assembleX64With_refines
+#assert_std3 x64AsmArch_assemble_refines
+#assert_std3 linkedCert_codeBlob_sound
+#assert_std3 linkedCertScc_codeBlob_sound
+#assert_std3 x64V2Cert_codeBlob_sound
+#assert_std3 x64V2Scc_codeBlob_sound
 
 end LeanQbeTest.T.Amd64AsmV2Test

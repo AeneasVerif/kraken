@@ -582,8 +582,10 @@ private theorem combine_val_wp {m : LcModule} {Δp : PEnv} {Δr : PResEnv}
       simp only [has] at hp hr ⊢
       by_cases hoob : (f == "outOfBounds._redArg") = true
       · simp only [hoob, ↓reduceIte] at hp hr ⊢
-        simp only [hr.1, ↓reduceIte] at hp
-        exact ⟨hr.1, hX _ _ _ _ hp hr.2⟩
+        rcases vs with _ | ⟨dv, _ | _⟩
+        · exact False.elim hr
+        · exact ⟨hr.1, hK _ _ _ _ hp hr.2⟩
+        · exact False.elim hr
       · simp only [hoob, Bool.false_eq_true, ↓reduceIte] at hp hr ⊢
         by_cases hfd : ((mkRcModEnv m).decls.find? (·.1 == f)).isSome = true
         · have hnp := mkRcModEnv_decl_not_prim hmwf hfd

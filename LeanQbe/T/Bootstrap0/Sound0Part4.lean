@@ -7,9 +7,6 @@ public import LeanQbe.T.Bootstrap0.Sound0Part3
 
 Establishes structural and pass-level invariants for `LeanQbe.T.Bootstrap0.Compiler0` without
 modifying `Compiler0.lean` (Option a), adding:
-* **Bug C guard (`TFlat0.noGroupAfterJnz`)**: checks DFS worklist order matching `regaWorkLoop0`
-  so no `.group` executes after any `.jnz` has incremented `ctrl.nextLbl` without growing
-  `ctrl.lblSlots`.
 * **AST bounds (`TFlatFn0.boundsFitU32`)** and full guard bundle (`TFlatFn0.okGuardsFull`,
   `TFlatModule0.okGuardsFull`).
 * **Worklist decomposition (`preRunAux0` / `regaRunAux0`)**: exact fuel-independence, append
@@ -29,7 +26,7 @@ namespace LeanQbe.T.Bootstrap0
 open LeanQbe.T
 open LeanQbe.T.Amd64
 
-/-! ## 1. Bug C Guard (`noGroupAfterJnz`), AST Bounds, & `okGuardsFull` -/
+/-! ## 1. AST Bounds & `okGuardsFull` -/
 
 theorem nodeCount0_pos (n : TFlat0) : 0 < nodeCount0 n := by
   cases n <;> dsimp only [nodeCount0] <;> omega
@@ -54,66 +51,6 @@ theorem workNodeCount0_map_snd (bs : List (List Ty0 × TFlat0)) :
     rw [List.map_cons]
     dsimp only [workNodeCount0, blocksNodeCount0]
     rw [ih]
-
-/-- Nat-fueled structural version of `jnzGroupSafeWork0` (avoids WF `.eq_def` bloat). -/
-@[expose] def jnzGroupSafeWorkNat0 (seenJnz : Bool) : Nat → List TFlat0 → Bool
-  | _, [] => true
-  | 0, _ :: _ => false
-  | m + 1, .let1 _ _ k :: rest | m + 1, .let2Umulw64 _ _ k :: rest
-  | m + 1, .load _ _ k :: rest | m + 1, .store _ _ _ k :: rest
-  | m + 1, .call _ _ _ _ k :: rest =>
-    jnzGroupSafeWorkNat0 seenJnz m (k :: rest)
-  | m + 1, .jnz _ t e :: rest =>
-    jnzGroupSafeWorkNat0 true m (e :: t :: rest)
-  | m + 1, .group bodies k :: rest =>
-    !seenJnz && jnzGroupSafeWorkNat0 seenJnz m (k :: (bodies.map Prod.snd ++ rest))
-  | m + 1, .tailCall _ _ _ :: rest | m + 1, .jump _ _ :: rest | m + 1, .ret _ :: rest
-  | m + 1, .exit _ _ _ :: rest | m + 1, .hlt :: rest =>
-    jnzGroupSafeWorkNat0 seenJnz m rest
-
-/-- Worklist-DFS checker tracking whether any `.jnz` precedes `.group` (Bug C guard). -/
-@[expose] def jnzGroupSafeWork0 (seenJnz : Bool) (work : List TFlat0) : Bool :=
-  jnzGroupSafeWorkNat0 seenJnz (workNodeCount0 work) work
-
-theorem jnzGroupSafeWorkNat0_fuel_indep :
-    ∀ (m₁ m₂ : Nat) (seenJnz : Bool) (work : List TFlat0),
-      workNodeCount0 work ≤ m₁ → workNodeCount0 work ≤ m₂ →
-      jnzGroupSafeWorkNat0 seenJnz m₁ work = jnzGroupSafeWorkNat0 seenJnz m₂ work
-  | 0, 0, _, [], _, _ | 0, _ + 1, _, [], _, _ | _ + 1, 0, _, [], _, _
-  | _ + 1, _ + 1, _, [], _, _ => rfl
-  | m₁ + 1, m₂ + 1, seenJnz, nd :: rest, h1, h2 => by
-    cases nd with
-    | let1 _ _ k | let2Umulw64 _ _ k | load _ _ k | store _ _ _ k | call _ _ _ _ k =>
-      dsimp only [workNodeCount0, nodeCount0] at h1 h2
-      dsimp only [jnzGroupSafeWorkNat0]
-      exact jnzGroupSafeWorkNat0_fuel_indep m₁ m₂ seenJnz (k :: rest)
-        (by dsimp only [workNodeCount0]; omega) (by dsimp only [workNodeCount0]; omega)
-    | jnz _ t e =>
-      dsimp only [workNodeCount0, nodeCount0] at h1 h2
-      dsimp only [jnzGroupSafeWorkNat0]
-      exact jnzGroupSafeWorkNat0_fuel_indep m₁ m₂ true (e :: t :: rest)
-        (by dsimp only [workNodeCount0]; omega) (by dsimp only [workNodeCount0]; omega)
-    | group bodies k =>
-      dsimp only [workNodeCount0, nodeCount0] at h1 h2
-      dsimp only [jnzGroupSafeWorkNat0]
-      have hc : workNodeCount0 (k :: (bodies.map Prod.snd ++ rest)) ≤ m₁ ∧
-          workNodeCount0 (k :: (bodies.map Prod.snd ++ rest)) ≤ m₂ := by
-        dsimp only [workNodeCount0]
-        rw [workNodeCount0_append, workNodeCount0_map_snd]
-        omega
-      rw [jnzGroupSafeWorkNat0_fuel_indep m₁ m₂ seenJnz _ hc.1 hc.2]
-    | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt =>
-      dsimp only [workNodeCount0, nodeCount0] at h1 h2
-      dsimp only [jnzGroupSafeWorkNat0]
-      exact jnzGroupSafeWorkNat0_fuel_indep m₁ m₂ seenJnz rest (by omega) (by omega)
-  | 0, _, _, nd :: _, h1, _ => by
-    dsimp only [workNodeCount0] at h1; have := nodeCount0_pos nd; omega
-  | _ + 1, 0, _, nd :: _, _, h2 => by
-    dsimp only [workNodeCount0] at h2; have := nodeCount0_pos nd; omega
-
-/-- True iff no `.group` is processed after any `.jnz` in `Compiler0` worklist DFS order. -/
-@[expose] def TFlat0.noGroupAfterJnz (n : TFlat0) : Bool :=
-  jnzGroupSafeWork0 false [n]
 
 mutual
 /-- Total variable binders introduced inside a `TFlat0` AST. -/
@@ -242,9 +179,9 @@ theorem workArgCount0_map_snd (bs : List (List Ty0 × TFlat0)) :
   decide (nodeCount0 fn.body < 2 ^ 30) &&
   decide (argCount0 fn.body < 2 ^ 31)
 
-/-- Full decidable precondition bundle on one `TFlatFn0` (Bugs A/B/C + `UInt32` bounds). -/
+/-- Full decidable precondition bundle on one `TFlatFn0` (Bug B + `UInt32` bounds). -/
 @[expose] def TFlatFn0.okGuardsFull (fn : TFlatFn0) : Bool :=
-  fn.okGuards && fn.body.noGroupAfterJnz && fn.sigLensFitU32 && fn.boundsFitU32
+  fn.okGuards && fn.sigLensFitU32 && fn.boundsFitU32
 
 /-- Full decidable precondition bundle on a `TFlatModule0`. -/
 @[expose] def TFlatModule0.okGuardsFull (mod : TFlatModule0) : Bool :=
@@ -254,21 +191,11 @@ theorem workArgCount0_map_snd (bs : List (List Ty0 × TFlat0)) :
 
 theorem TFlatFn0.okGuardsFull_okGuards {fn : TFlatFn0} (h : fn.okGuardsFull = true) :
     fn.okGuards = true := by
-  simp only [TFlatFn0.okGuardsFull, Bool.and_eq_true] at h; exact h.1.1.1
-
-theorem TFlatFn0.okGuardsFull_singleBlock {fn : TFlatFn0} (h : fn.okGuardsFull = true) :
-    fn.body.singleBlockGroups = true := by
-  have hg := fn.okGuardsFull_okGuards h
-  simp only [TFlatFn0.okGuards, Bool.and_eq_true] at hg; exact hg.1
+  simp only [TFlatFn0.okGuardsFull, Bool.and_eq_true] at h; exact h.1.1
 
 theorem TFlatFn0.okGuardsFull_noNegBool {fn : TFlatFn0} (h : fn.okGuardsFull = true) :
-    fn.body.noNegBool = true := by
-  have hg := fn.okGuardsFull_okGuards h
-  simp only [TFlatFn0.okGuards, Bool.and_eq_true] at hg; exact hg.2
-
-theorem TFlatFn0.okGuardsFull_noGroupAfterJnz {fn : TFlatFn0} (h : fn.okGuardsFull = true) :
-    fn.body.noGroupAfterJnz = true := by
-  simp only [TFlatFn0.okGuardsFull, Bool.and_eq_true] at h; exact h.1.1.2
+    fn.body.noNegBool = true :=
+  fn.okGuardsFull_okGuards h
 
 theorem TFlatFn0.okGuardsFull_sigLensFitU32 {fn : TFlatFn0} (h : fn.okGuardsFull = true) :
     fn.sigLensFitU32 = true := by
@@ -2139,8 +2066,7 @@ termination_by n => sizeOf n
 /-- Structural validity predicate for one `PreItem0` at state `nextVid`. -/
 @[expose] def PreItemOk0 (ctx : LegalCtx0) (maxVid : Nat) (p : PreItem0) : Prop :=
   ∃ vT lT, p.venv.length = vT.length ∧ (∀ v ∈ p.venv, v.toNat < maxVid) ∧
-    WfNode0 ctx vT lT p.node ∧ p.node.sigLensFitU32 = true ∧
-    p.node.singleBlockGroups = true ∧ p.node.noNegBool = true
+    WfNode0 ctx vT lT p.node ∧ p.node.sigLensFitU32 = true ∧ p.node.noNegBool = true
 
 /-- Sum of `spineUses0` across items matching scope `ds`. -/
 @[expose] def sameScopeSpineSum0 (vid : UInt32) (ds : Nat) (nextVid : UInt32) :
@@ -2162,10 +2088,21 @@ structure PreWorkInv0 (ctx : LegalCtx0) (nextSc : UInt32) (st : PreSt0)
   scopes_lt : ∀ p ∈ work, p.scope.toNat < nextSc.toNat
   items_ok : ∀ p ∈ work, PreItemOk0 ctx st.nextVid.toNat p
   nextVid_bound : st.nextVid.toNat + workBinderCount0 (work.map PreItem0.node) < 2 ^ 31
-  nextSc_bound : nextSc.toNat + 2 * workNodeCount0 (work.map PreItem0.node) < 2 ^ 31
+  nextSc_bound :
+    nextSc.toNat + 2 * workNodeCount0 (work.map PreItem0.node) < 2 ^ 31 + 2 * work.length ∧
+    workNodeCount0 (work.map PreItem0.node) < 2 ^ 30
   argCount_bound : workArgCount0 (work.map PreItem0.node) < 2 ^ 31
   uses_bound : ∀ v < st.nextVid.toNat,
     st.uses.getD v 0 + workArgCount0 (work.map PreItem0.node) < 2 ^ 31
+
+theorem workPreNodeCount0_ge_len :
+    ∀ (work : List PreItem0), work.length ≤ workNodeCount0 (work.map PreItem0.node)
+  | [] => Nat.le_refl 0
+  | p :: rest => by
+    have := nodeCount0_pos p.node
+    have := workPreNodeCount0_ge_len rest
+    rw [List.length_cons, List.map_cons]; dsimp only [workNodeCount0]
+    omega
 
 theorem sameScopeSpineSum0_eq_zero {vid : UInt32} {ds : Nat} {nxt : UInt32} :
     ∀ {work : List PreItem0},
@@ -2195,42 +2132,50 @@ theorem sameScopeSpineSum0_congr_nv {vid : UInt32} {ds : Nat} {nv₁ nv₂ : UIn
       rw [hs]
     · rfl
 
-theorem wfNode0_group_single_inv {ctx : LegalCtx0} {vT : List Ty0}
+theorem blocksSigLensFitU32_mem {bodies : List (List Ty0 × TFlat0)}
+    (h : blocksSigLensFitU32 bodies = true) {pts : List Ty0} {b : TFlat0} (hm : (pts, b) ∈ bodies) :
+    pts.length < 2 ^ 32 ∧ b.sigLensFitU32 = true := by
+  induction bodies with
+  | nil => cases hm
+  | cons p rest ih =>
+    rcases p with ⟨pts0, b0⟩
+    dsimp only [blocksSigLensFitU32, listLenFitsU32] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    rcases List.mem_cons.mp hm with heq | hrest
+    · cases heq; exact h.1
+    · exact ih h.2 hrest
+
+theorem blocksNoNegBool_mem {bodies : List (List Ty0 × TFlat0)}
+    (h : blocksNoNegBool bodies = true) {pts : List Ty0} {b : TFlat0} (hm : (pts, b) ∈ bodies) :
+    b.noNegBool = true := by
+  induction bodies with
+  | nil => cases hm
+  | cons p rest ih =>
+    rcases p with ⟨pts0, b0⟩
+    dsimp only [blocksNoNegBool] at h; rw [Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hm with heq | hrest
+    · cases heq; exact h.1
+    · exact ih h.2 hrest
+
+theorem wfNode0_group_inv {ctx : LegalCtx0} {vT : List Ty0}
     {lT : List (List Ty0)} {bodies : List (List Ty0 × TFlat0)} {k : TFlat0}
     (hwf : WfNode0 ctx vT lT (.group bodies k))
     (hfit : (TFlat0.group bodies k).sigLensFitU32 = true)
-    (hsbg : (TFlat0.group bodies k).singleBlockGroups = true)
     (hnb : (TFlat0.group bodies k).noNegBool = true) :
     WfNode0 ctx vT (legalAddSigs0 bodies lT) k ∧
-    k.sigLensFitU32 = true ∧ k.singleBlockGroups = true ∧ k.noNegBool = true ∧
-    (bodies = [] ∨ ∃ pts b, bodies = [(pts, b)] ∧
-      pts.length < 2 ^ 32 ∧
-      WfNode0 ctx (pushTys0 pts vT) (legalAddSigs0 bodies lT) b ∧
-      b.sigLensFitU32 = true ∧ b.singleBlockGroups = true ∧ b.noNegBool = true) := by
+    k.sigLensFitU32 = true ∧ k.noNegBool = true ∧
+    (∀ entry ∈ bodies,
+      entry.1.length < 2 ^ 32 ∧
+      WfNode0 ctx (pushTys0 entry.1 vT) (legalAddSigs0 bodies lT) entry.2 ∧
+      entry.2.sigLensFitU32 = true ∧ entry.2.noNegBool = true) := by
   cases hwf with
   | group hbs hk =>
     dsimp only [TFlat0.sigLensFitU32] at hfit; rw [Bool.and_eq_true] at hfit
-    dsimp only [TFlat0.singleBlockGroups] at hsbg
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsbg
     dsimp only [TFlat0.noNegBool] at hnb; rw [Bool.and_eq_true] at hnb
-    refine ⟨hk, hfit.2, hsbg.2, hnb.2, ?_⟩
-    cases bodies with
-    | nil => exact Or.inl rfl
-    | cons p rest =>
-      rcases p with ⟨pts, b⟩
-      cases rest with
-      | nil =>
-        have hbf := hfit.1
-        have hbsg := hsbg.1.2
-        have hbnb := hnb.1
-        dsimp only [blocksSigLensFitU32, listLenFitsU32] at hbf
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hbf
-        dsimp only [blocksSingleBlockGroups] at hbsg; rw [Bool.and_eq_true] at hbsg
-        dsimp only [blocksNoNegBool] at hbnb; rw [Bool.and_eq_true] at hbnb
-        exact Or.inr ⟨pts, b, rfl, hbf.1.1, hbs (pts, b) List.mem_cons_self,
-          hbf.1.2, hbsg.1, hbnb.1⟩
-      | cons _ _ =>
-        simp only [List.length_cons] at hsbg; omega
+    refine ⟨hk, hfit.2, hnb.2, fun ⟨pts, b⟩ hm => ?_⟩
+    have hf := blocksSigLensFitU32_mem hfit.1 hm
+    have hnb_b := blocksNoNegBool_mem hnb.1 hm
+    exact ⟨hf.1, hbs (pts, b) hm, hf.2, hnb_b⟩
 
 private theorem let1_noNegBool {op : OpCode0} {args : List Arg0} {k : TFlat0}
     (h : (TFlat0.let1 op args k).noNegBool = true) : k.noNegBool = true := by
@@ -2250,14 +2195,13 @@ theorem pushTypes_length : ∀ (ts acc : List Ty0),
 
 theorem wfNode0_lin_inv {ctx : LegalCtx0} {vT : List Ty0} {lT : List (List Ty0)}
     {node : TFlat0} (hwf : WfNode0 ctx vT lT node)
-    (hfit : node.sigLensFitU32 = true) (hsbg : node.singleBlockGroups = true)
+    (hfit : node.sigLensFitU32 = true)
     (hnb : node.noNegBool = true) (hlin : isTerm0 node = false)
     (hnj : ∀ c t e, node ≠ .jnz c t e) (hng : ∀ bodies k, node ≠ .group bodies k) :
     (linCnt0 node).toNat < 2 ^ 32 ∧
     (legalNextVenv0 node vT).length = vT.length + (linCnt0 node).toNat ∧
     WfNode0 ctx (legalNextVenv0 node vT) lT (linK0 node) ∧
     (linK0 node).sigLensFitU32 = true ∧
-    (linK0 node).singleBlockGroups = true ∧
     (linK0 node).noNegBool = true ∧
     binderCount0 (linK0 node) + (linCnt0 node).toNat = binderCount0 node ∧
     argCount0 (linK0 node) ≤ argCount0 node ∧
@@ -2268,8 +2212,7 @@ theorem wfNode0_lin_inv {ctx : LegalCtx0} {vT : List Ty0} {lT : List (List Ty0)}
     cases hwf with
     | let1 _ hk =>
       dsimp only [TFlat0.sigLensFitU32] at hfit
-      dsimp only [TFlat0.singleBlockGroups] at hsbg
-      refine ⟨by simp [linCnt0], by simp [legalNextVenv0, linCnt0], hk, hfit, hsbg,
+      refine ⟨by simp [linCnt0], by simp [legalNextVenv0, linCnt0], hk, hfit,
         let1_noNegBool hnb,
         by dsimp only [linK0, linCnt0, binderCount0]; simp only [UInt32.toNat_one]; omega,
         by dsimp only [linK0, argCount0]; omega,
@@ -2278,9 +2221,8 @@ theorem wfNode0_lin_inv {ctx : LegalCtx0} {vT : List Ty0} {lT : List (List Ty0)}
     cases hwf with
     | let2Umulw64 _ _ hk =>
       dsimp only [TFlat0.sigLensFitU32] at hfit
-      dsimp only [TFlat0.singleBlockGroups] at hsbg
       dsimp only [TFlat0.noNegBool] at hnb
-      refine ⟨by simp [linCnt0], by simp [legalNextVenv0, linCnt0], hk, hfit, hsbg, hnb,
+      refine ⟨by simp [linCnt0], by simp [legalNextVenv0, linCnt0], hk, hfit, hnb,
         by dsimp only [linK0, linCnt0, binderCount0]
            rw [show (2 : UInt32).toNat = 2 from rfl]; omega,
         by dsimp only [linK0, argCount0]; omega,
@@ -2289,9 +2231,8 @@ theorem wfNode0_lin_inv {ctx : LegalCtx0} {vT : List Ty0} {lT : List (List Ty0)}
     cases hwf with
     | load _ hk =>
       dsimp only [TFlat0.sigLensFitU32] at hfit
-      dsimp only [TFlat0.singleBlockGroups] at hsbg
       dsimp only [TFlat0.noNegBool] at hnb
-      refine ⟨by simp [linCnt0], by simp [legalNextVenv0, linCnt0], hk, hfit, hsbg, hnb,
+      refine ⟨by simp [linCnt0], by simp [legalNextVenv0, linCnt0], hk, hfit, hnb,
         by dsimp only [linK0, linCnt0, binderCount0]; simp only [UInt32.toNat_one]; omega,
         by dsimp only [linK0, argCount0]; omega,
         by dsimp only [linK0, nodeCount0]; omega, rfl⟩
@@ -2299,9 +2240,8 @@ theorem wfNode0_lin_inv {ctx : LegalCtx0} {vT : List Ty0} {lT : List (List Ty0)}
     cases hwf with
     | store _ _ hk =>
       dsimp only [TFlat0.sigLensFitU32] at hfit
-      dsimp only [TFlat0.singleBlockGroups] at hsbg
       dsimp only [TFlat0.noNegBool] at hnb
-      refine ⟨by simp [linCnt0], by simp [legalNextVenv0, linCnt0], hk, hfit, hsbg, hnb,
+      refine ⟨by simp [linCnt0], by simp [legalNextVenv0, linCnt0], hk, hfit, hnb,
         by dsimp only [linK0, linCnt0, binderCount0]; rw [UInt32.toNat_zero, Nat.add_zero],
         by dsimp only [linK0, argCount0]; omega,
         by dsimp only [linK0, nodeCount0]; omega, rfl⟩
@@ -2310,14 +2250,13 @@ theorem wfNode0_lin_inv {ctx : LegalCtx0} {vT : List Ty0} {lT : List (List Ty0)}
     | call _ _ _ _ hk =>
       dsimp only [TFlat0.sigLensFitU32, listLenFitsU32] at hfit
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hfit
-      dsimp only [TFlat0.singleBlockGroups] at hsbg
       dsimp only [TFlat0.noNegBool] at hnb
       have hcnt : (tyLenU0 bs 0).toNat = bs.length := tyLenU0_eq_of_lt hfit.1.2
       have hvlen : (legalNextVenv0 (.call fnSym as bs args k) vT).length =
           vT.length + bs.length := by
         dsimp only [legalNextVenv0]
         rw [pushTys0_eq_pushTypes, pushTypes_length]
-      refine ⟨by simpa only [linCnt0, hcnt] using hfit.1.2, ?_, hk, hfit.2, hsbg, hnb, ?_, ?_, ?_,
+      refine ⟨by simpa only [linCnt0, hcnt] using hfit.1.2, ?_, hk, hfit.2, hnb, ?_, ?_, ?_,
         rfl⟩
       · simpa only [linCnt0, hcnt] using hvlen
       · dsimp only [linK0, linCnt0, binderCount0]; rw [hcnt]; omega

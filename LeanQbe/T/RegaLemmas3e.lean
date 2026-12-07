@@ -1120,7 +1120,7 @@ theorem lowerOpBody_pickPArgs_ok {zl : Bool}
     (hdg : ∀ r ∈ tupDstGprs dsts, isAllocGpr T.toIsa hints.saved r = true)
     (hdv : ∀ v ∈ tupDstVecs dsts,
       isAllocVec T.toIsa v = true) (hc : c'.IsInfixAt (T.mach.prog host) k)
-    (hpick : pickPArgsCode T.toIsa st (tupDstFlags dsts) codeN argsN (fun pas =>
+    (hpick : pickPArgsCode T.toIsa st (tupDstFlags dsts) codeN 0 argsN (fun pas =>
       if (tupDstVecs dsts).isEmpty && (tupArgVecs pas).isEmpty then
         ((lowerOpAddrScr T.toIsa st vh codeN pas dsts).map fun (c, cl, scr, sa) =>
           let (fl, ex) := cmpOpFlags? T.toIsa st codeN argsN pas dsts nv cl

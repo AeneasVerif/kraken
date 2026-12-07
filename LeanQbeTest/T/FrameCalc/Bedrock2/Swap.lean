@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.Frontend.C0
+public import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -59,11 +59,13 @@ Bedrock2 specs used: `spec_of_swap`, `spec_of_bad_swap` (whose proof is `Abort`e
 
 set_option autoImplicit false
 
+@[expose] public section
+
 namespace LeanQbeTest.T.FrameCalc.Bedrock2.Swap
 
 open LeanQbe.T LeanQbe.T.Frontend.C0
 
-c0_decl! swapmod "
+run_cmd LeanQbe.T.Frontend.C0.elabC0Module (some `swapmod) (forceExpose := true) "
 void swap(u64 *a, u64 *b) {
   u64 t = *b;
   *b = *a;

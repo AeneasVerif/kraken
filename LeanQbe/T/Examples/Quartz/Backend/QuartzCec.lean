@@ -28,6 +28,7 @@ public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
 public import LeanQbe.T.Examples.Quartz.Backend.BitsPack
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
+import LeanQbe.T.Examples.Quartz.Grind
 public import LeanQbe.T.Examples.Quartz.Backend.Bitblast
 public import LeanQbe.T.Examples.Quartz.Backend.BitblastLemmas
 public import LeanQbe.T.Examples.Quartz.Backend.FastEncode
@@ -147,13 +148,6 @@ end
 public section
 
 /-! ## 2. Marshaling & Fast-Compilation Bridge Lemmas -/
-
-private theorem bitsToBitVec_getLsbD {w : Nat} (bv : BitVec w) :
-    bitsToBitVec w (fun i : Fin w => bv.getLsbD i.val) = bv := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  rw [getLsbD_bitsToBitVec]
-  simp [hi]
 
 theorem qtypeOfBits_qtypeToBits (t : QType) (v : t.interp) :
     qtypeOfBits t (qtypeToBits t v) = v := by

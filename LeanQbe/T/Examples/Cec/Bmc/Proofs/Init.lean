@@ -343,7 +343,7 @@ public theorem bmc_setup_wp (Γ : Env) :
       have hT := bmc_tail_eq hPtrs
       wnf at hProp hKo hNodes hFit
       have hNeed := hPtrs.2.2.2.2.2.2.2
-      have hTn : (s.state.toNat + (s.L.toNat + 7 &&& 18446744073709551608)) % 2 ^ 64 =
+      have hTn : (s.state.toNat + (s.L.toNat + 7 - (s.L.toNat + 7) % 8)) % 2 ^ 64 =
           s.work_ptr.toNat + wcNeedBytes s := by
         have h := congrArg BitVec.toNat hT
         rw [bmc_tail_toNat hPtrs hNw] at h

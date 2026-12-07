@@ -2,6 +2,8 @@ module
 
 import LeanQbeTest.T.FrameCalc.LetStepper
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # framecalc v2: sessions, context extension and hypothesis choice (§12)
@@ -238,22 +240,6 @@ theorem hygienic_load_assumption (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
   lstep
   exact ‹x = some (Int.ofBytes (bs.take 8))›
 
-#eval Lean.collectAxioms ``using_selects
-#eval Lean.collectAxioms ``using_selects_grind
-#eval Lean.collectAxioms ``using_type_selects
-#eval Lean.collectAxioms ``using_type_selects_grind
-#eval Lean.collectAxioms ``load_reads_slice
-#eval Lean.collectAxioms ``store_updates_all
-#eval Lean.collectAxioms ``load_using
-#eval Lean.collectAxioms ``store_through_contains
-#eval Lean.collectAxioms ``memo_across_backtrack
-#eval Lean.collectAxioms ``fast_nat_egraph_carving
-#eval Lean.collectAxioms ``fast_bitvec_affine_eq
-#eval Lean.collectAxioms ``hetero_happend_length
-#eval Lean.collectAxioms ``fastprop_disabled_fallback
-#eval Lean.collectAxioms ``bitvec_computed_width_eq
-#eval Lean.collectAxioms ``store_prefers_full_over_contains
-#eval Lean.collectAxioms ``hygienic_load_assumption
 
 -- Record-view projection congruence (`R2` / `CfgEq`) and `ExtraFrame` congruence tests.
 section ViewAndExtraFrameTests
@@ -314,9 +300,6 @@ example (m : Mem 64) (hp : BitVec 64) (r1 r2 : TestRec)
   fail_if_success framecalc
   exact hm
 
-#eval Lean.collectAxioms ``test_view_proj_congr
-#eval Lean.collectAxioms ``test_extra_frame_congr
-#eval Lean.collectAxioms ``test_solvePredEq_extra_frame
 
 def updTestRec (r : TestRec) (v1 v2 : BitVec 64) : TestRec :=
   (r.set_mut1 v1).set_mut2 v2
@@ -343,9 +326,15 @@ theorem test_let_nonreducible_rec_canonAddr (m : Mem 64) (r0 : TestRec) (v1 v2 :
   intro r1
   framecalc
 
-#eval Lean.collectAxioms ``test_let_nonreducible_rec_frame
-#eval Lean.collectAxioms ``test_let_nonreducible_rec_canonAddr
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``using_selects, ``using_selects_grind, ``using_type_selects, ``using_type_selects_grind,
+  ``load_reads_slice, ``store_updates_all, ``load_using, ``store_through_contains,
+  ``memo_across_backtrack, ``fast_nat_egraph_carving, ``fast_bitvec_affine_eq,
+  ``hetero_happend_length, ``fastprop_disabled_fallback, ``bitvec_computed_width_eq,
+  ``store_prefers_full_over_contains, ``hygienic_load_assumption, ``test_view_proj_congr,
+  ``test_extra_frame_congr, ``test_solvePredEq_extra_frame, ``test_let_nonreducible_rec_frame,
+  ``test_let_nonreducible_rec_canonAddr]
 end ViewAndExtraFrameTests
 
 section RankHypsTests
@@ -400,10 +389,10 @@ example (m : Mem 64) (a : BitVec 64) (P Q : Mem 64 → Prop) (h1 : (pt a 1 ⋆ P
     (h2 : (Q ⋆ pt a 1) m) : ∃ F : Mem 64 → Prop, (pt a 1 ⋆ F) m := by
   framecalc
 
-#eval Lean.collectAxioms ``rankHyps_prefers_already_carved_slice
-#eval Lean.collectAxioms ``rankHyps_prefers_no_overabsorb
-#eval Lean.collectAxioms ``rankHyps_prefers_direct_hit
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``rankHyps_prefers_already_carved_slice, ``rankHyps_prefers_no_overabsorb,
+  ``rankHyps_prefers_direct_hit]
 end RankHypsTests
 
 end FCSessionTest

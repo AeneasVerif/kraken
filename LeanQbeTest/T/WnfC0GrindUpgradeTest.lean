@@ -7,6 +7,7 @@ module
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.SepTree
 meta import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # `WnfC0GrindUpgradeTest`: Unit Tests for PR-PA-7 (`Wnf` + `C0Grind` + `c0_bv_pack`)
@@ -215,10 +216,7 @@ theorem test_prelude_scoped_grind_common_bitvec (l : Nat) (b : BitVec 8)
 #grind_lint check in LeanQbe.T.C0Grind
 #grind_lint check in LeanQbe.T.Examples.Kissat.Proofs.Common
 
-open Lean in
-#eval show CoreM Unit from do
-  let std3 : List Name := [``propext, ``Classical.choice, ``Quot.sound]
-  let thms : List Name := [
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
     ``uint32_64_wnf_arith_and_casts,
     ``uint64_sub_no_underflow,
     ``uint32_genuine_wrap_preserved,
@@ -241,10 +239,3 @@ open Lean in
     ``test_uint64_pack_projections,
     ``test_prelude_scoped_grind_common_bitvec
   ]
-  for thm in thms do
-    let axs ← collectAxioms thm
-    for ax in axs do
-      unless ax ∈ std3 do
-        throwError "disallowed axiom {ax} in {thm}"
-
-end LeanQbeTest.T.WnfC0GrindUpgradeTest

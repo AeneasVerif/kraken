@@ -7,6 +7,7 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Image
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # End-to-End Tests for the Arch-Free Native Core (`NativePortableTest`)
@@ -501,31 +502,25 @@ theorem toyPtr_not_deterministic :
 #assert_std3 LeanQbe.T.Native.littleEndian_decodeBytesAux_eq
 #assert_std3 LeanQbe.T.Native.decodeBytesAux_mod
 #assert_std3 LeanQbe.T.Native.decodeBytesAux_eq_iff
-#assert_std3 LeanQbe.T.Native.drop_decodeBytesAux
-#assert_std3 LeanQbe.T.Native.take_decodeBytesAux
-#assert_std3 LeanQbe.T.Native.slice_decodeBytesAux
-#assert_std3 LeanQbe.T.Native.slice_decodeBytesAux_eq_iff
-#assert_std3 LeanQbe.T.Native.getElem_decodeBytesAux_eq
-#assert_std3 LeanQbe.T.Native.SizedBytes.valid_iff
-#assert_std3 LeanQbe.T.Native.SizedBytes.valid_iff_isEncodedBytes
-#assert_std3 LeanQbe.T.Native.SizedBytes.toList_length
-#assert_std3 LeanQbe.T.Native.SizedBytes.toList_eq_decodeBytes
-#assert_std3 LeanQbe.T.Native.SizedBytes.getElem_toList
-#assert_std3 LeanQbe.T.Native.SizedBytes.littleEndian_toList
-#assert_std3 LeanQbe.T.Native.SizedBytes.ofList_valid
-#assert_std3 LeanQbe.T.Native.SizedBytes.toList_ofList
-#assert_std3 LeanQbe.T.Native.SizedBytes.ofList_toList
-#assert_std3 LeanQbe.T.Native.SizedBytes.eq_of_toList_eq
-#assert_std3 LeanQbe.T.Native.SizedBytes.n_eq_toNat_add
-#assert_std3 LeanQbe.T.Native.SizedBytes.ofByteArray_eq_ofList
-#assert_std3 LeanQbe.T.Native.SizedBytes.ofByteArray_valid
-#assert_std3 LeanQbe.T.Native.SizedBytes.toList_ofByteArray
-#assert_std3 LeanQbe.T.Native.SizedBytes.toByteArray_data_toList
-#assert_std3 LeanQbe.T.Native.SizedBytes.toByteArray_ofByteArray
-#assert_std3 LeanQbe.T.Native.SizedBytes.ofByteArray_toByteArray
-#assert_std3 LeanQbe.T.Native.SizedBytes.toByteArray_eq_decodeByteArray
-#assert_std3 LeanQbe.T.Native.SizedBytes.ofNat_valid
-#assert_std3 LeanQbe.T.Native.SizedBytes.toNat_ofNat
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Native.drop_decodeBytesAux, ``LeanQbe.T.Native.take_decodeBytesAux,
+  ``LeanQbe.T.Native.slice_decodeBytesAux, ``LeanQbe.T.Native.slice_decodeBytesAux_eq_iff,
+  ``LeanQbe.T.Native.getElem_decodeBytesAux_eq, ``LeanQbe.T.Native.SizedBytes.valid_iff,
+  ``LeanQbe.T.Native.SizedBytes.valid_iff_isEncodedBytes,
+  ``LeanQbe.T.Native.SizedBytes.toList_length,
+  ``LeanQbe.T.Native.SizedBytes.toList_eq_decodeBytes,
+  ``LeanQbe.T.Native.SizedBytes.getElem_toList,
+  ``LeanQbe.T.Native.SizedBytes.littleEndian_toList, ``LeanQbe.T.Native.SizedBytes.ofList_valid,
+  ``LeanQbe.T.Native.SizedBytes.toList_ofList, ``LeanQbe.T.Native.SizedBytes.ofList_toList,
+  ``LeanQbe.T.Native.SizedBytes.eq_of_toList_eq, ``LeanQbe.T.Native.SizedBytes.n_eq_toNat_add,
+  ``LeanQbe.T.Native.SizedBytes.ofByteArray_eq_ofList,
+  ``LeanQbe.T.Native.SizedBytes.ofByteArray_valid,
+  ``LeanQbe.T.Native.SizedBytes.toList_ofByteArray,
+  ``LeanQbe.T.Native.SizedBytes.toByteArray_data_toList,
+  ``LeanQbe.T.Native.SizedBytes.toByteArray_ofByteArray,
+  ``LeanQbe.T.Native.SizedBytes.ofByteArray_toByteArray,
+  ``LeanQbe.T.Native.SizedBytes.toByteArray_eq_decodeByteArray,
+  ``LeanQbe.T.Native.SizedBytes.ofNat_valid, ``LeanQbe.T.Native.SizedBytes.toNat_ofNat]
 -- `Image.lean`
 #assert_std3 LeanQbe.T.Native.CodeImage.ofNat_arch
 #assert_std3 LeanQbe.T.Native.CodeImage.ofNat_entries

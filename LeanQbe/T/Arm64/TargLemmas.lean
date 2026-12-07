@@ -52,6 +52,8 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   op _ _ _ _ _ _ h l := armOp_noLab h l
   testOp _ _ _ _ _ _ _ h l := armTestOp_noLab h l
   cmpZeroJcc _ _ _ _ _ _ h l := armCmpZeroJcc_noLab h l
+  cmpZeroMemJcc _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
+  cmpZeroMemZextIdxJcc _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
   testJcc _ _ _ _ _ _ _ h l := armTestJcc_noLab h l
   load _ _ _ _ _ h l := armLoad_noLab h l
   loadSext _ _ _ _ _ _ h l := armLoadSext_noLab h l

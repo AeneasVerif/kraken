@@ -1017,6 +1017,17 @@ separation-logical `.natGcd`). -/
         .next ((UInt32.ofNat (fn.entry.toNat + d.targetOff ex)).toUSize <<< 3) hi' mem' bank
       | none => coldFallback ()
     | .natGcd => coldFallback ()
+    | .indirectScan d =>
+      match execIndirectScanHi d hi mem hs.hhi with
+      | some (exitOff, hi', mem') =>
+        .next ((UInt32.ofNat (fn.entry.toNat + exitOff)).toUSize <<< 3) hi' mem' bank
+      | none => coldFallback ()
+    | .sortShift d =>
+      match execSortShiftHi d hi mem hs.hhi with
+      | some (hi', mem') =>
+        .next ((UInt32.ofNat (fn.entry.toNat + d.exitOff)).toUSize <<< 3) hi' mem' bank
+      | none => coldFallback ()
+    | .float64 _ => coldFallback ()
   else
     coldFallback ()
 
@@ -1042,6 +1053,38 @@ failure. -/
   have hs := packHaltsByte_bankSafe hm hp
   have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
   match natGcdBankStep hi mem bank hs.hhi hs.hmem hs.hbank hstk with
+  | some out => bankOutToByte out
+  | none =>
+    have hdec : decodeWord w env.consts env.cold pcByte hf hz =
+        some (P.code.uget (pcByte >>> 3) hs.hpc) := by
+      subst henv; exact decodeBase_of_op_byte hchk hw hs.hpc hpcB hf hOp rfl
+    have hidx := decodeWord_stdKernel_bound hOp hdec
+    have hsafe := cast_hins (decodeWord_stdKernel_ins hOp hdec).symm hs.hins
+    stepPackCold P env hfns (pcByte >>> 3) hi mem bank hs.hmem hs.hhi hs.hbank
+      (pimm w pcByte hf hz) hidx hsafe
+
+/-- Whole-function guarded `Pack64Float64` macro-op step (`opcode 130`, `subop = 8`).
+Executes pure-integer bit-exact `float64BankStep` (`f64u_add` / `f64u_mul`) on validated canonical
+entries (proved bit-exact in `Pack64Float64Lemmas.stepPackFloat64_refines`); falls back to
+`stepPackCold` on guard failure. -/
+@[expose, noinline] public def stepPackFloat64 (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (env : PackEnv)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (w : @& ByteArray) (hw : w = pp.words)
+    (op : Float64Op) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
+    (hp : PackHaltsByte P pcByte hi mem bank)
+    (hf : pcByte.toNat + 8 ≤ w.size)
+    (hOp : pb0 w hf = stdKernelOpcode)
+    (hstk : match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount) :
+    BankOut :=
+  have hm := (checkPacked_sound hchk).1
+  have hz : w.size < packWordsLimit := hw ▸ checkMeta_words_lt hm
+  have hpcB := packHaltsByte_pcByte hm hp
+  have hs := packHaltsByte_bankSafe hm hp
+  have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
+  match float64BankStep op hi mem bank hs.hhi hs.hbank hstk with
   | some out => bankOutToByte out
   | none =>
     have hdec : decodeWord w env.consts env.cold pcByte hf hz =

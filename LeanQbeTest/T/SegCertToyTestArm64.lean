@@ -12,10 +12,12 @@ import LeanQbeTest.T.SegCertToyTest
 import LeanQbeTest.T.SegCertToy.Build.Arm64.Full
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbeTest.T.SegCertToy.SrcFull
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Gate G1 AAPCS64 Arm64 End-to-End Soundness & Legacy Parity (`SegCertToyTestArm64`)
@@ -88,5 +90,12 @@ theorem arm64_seg_vs_legacy_code_eq :
 
 theorem arm64_seg_vs_legacy_bounds_eq :
     Build.Arm64.Full.fullCert.bounds = legacyArm64Cert.bounds := rfl
+
+
+#assert_std3 toyModule_legalSig_arm64
+#assert_std3 toy_arm64_fnspec
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``toy_main_arm64_68, ``arm64_seg_vs_legacy_code_eq, ``arm64_seg_vs_legacy_bounds_eq,
+  ``toy_main_arm64_eventually]
 
 end LeanQbeTest.T.SegCertToyTestArm64

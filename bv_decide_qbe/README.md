@@ -35,7 +35,7 @@ semantics (`BVLogicalExpr.Unsat`) across three layers:
 
 | Mode | Entrypoint / Script | Target / Runtime | Formal Guarantee |
 | :--- | :--- | :--- | :--- |
-| **1. In-Lean tactic plugin** | `import BvDecideQbe` ([`BvDecideQbe.lean`](BvDecideQbe.lean), [`scripts/check.sh`](scripts/check.sh)); optional `import BvDecideQbe.AriscaRunExec` | Linux x86-64 / AArch64 (`libkissat_qbe`, `libarisca_qbe`, `libcec_qbe`) | **Experimental:** default `import BvDecideQbe` mints `_leanqbe.bv_solve.ax` outside `kbCert`/`baCert`'s kernel cone; importing `AriscaRunExec` routes ARiSCA through `runExec` (`.interpOnly` = verified `interpFlatCallBA`, `.kernelOnly` = `Cec.verifyBvpFraig` `≤ 256` gates `≤ std3`, `.auto` = `AriscaFFI` via trust-bearing `shippedAriscaInterpHook`); `cec_decide` (`≤ 256` gates) & pure `bv_cut_qbe` ring steps are `≤ std3` |
+| **1. In-Lean tactic plugin** | `import BvDecideQbe` ([`BvDecideQbe.lean`](BvDecideQbe.lean), [`scripts/check.sh`](scripts/check.sh)); optional `import BvDecideQbe.AriscaRunExec` | Linux x86-64 / AArch64 (`libkissat_qbe`, `libarisca_qbe`, `libcec_qbe`) | **Experimental:** default `import BvDecideQbe` mints `_leanqbe.bv_solve.ax` outside `kbCert`/`baCert`'s kernel cone; importing `AriscaRunExec` routes ARiSCA through `runExec` (`.auto` = x86-64 `@[native_realization]` `shippedAriscaRealX64` `_native_obs` or pure verified `interpFlatCallBA` fallback, `.interpOnly` = verified `interpFlatCallBA` `_interp_obs`, `.kernelOnly` = `Cec.verifyBvpFraig` `≤ 256` gates `≤ std3`); `cec_decide` (`≤ 256` gates) & pure `bv_cut_qbe` ring steps are `≤ std3` |
 | **2. Standalone SMT-LIB2 `QF_BV` CLI** | [`tools/vibebv/vibebv.py`](../tools/vibebv/vibebv.py), [`build_vibebv_cli.sh`](../tools/vibebv/build_vibebv_cli.sh) | Linux x86-64 / AArch64 (`ctypes` `.so` or `vibebv_bvp1_cli`) | Verified `BVP1` IR lowered via `Driver.compileFnFlatWith` + `AsmV2.emitElf64` (untrusted Python parser & C runner; SAT models independently checked against SMT-LIB2 AST) |
 | **3. Native ELF64 `.o` & 8-suite bench** | [`c/EmitX64.lean`](c/EmitX64.lean), [`c/EmitArm64.lean`](c/EmitArm64.lean) (via [`c/EmitCommon.lean`](c/EmitCommon.lean)), [`stage_c0_8suite_static.py`](../scripts/perf/stage_c0_8suite_static.py) | Linux x86-64 / AArch64 (`AsmV2` ELF64 `.o` / static `bv_qbe`) | `EmitX64.lean` / `EmitArm64.lean` (`--target kissat|arisca|arisca_guest|cec`) compile `KEmitData` / `AEmitData` matching `kb_*_emit_eq` / `ba_*_emit_eq` (`loopAlign = false`, `bindDefinedGlobalsLocally = true`; ELF64 container serialization & relocations sit outside proofs); `stage_c0_8suite_static.py` benchmarks live `optInline` `.s` |
 | **4. Verified bytecode VM (`FastInterp`)** | `fastinterp_bench bv` ([`BenchMain.lean`](../LeanQbe/T/FastInterp/BenchMain.lean)) or [`stage_fi_8suite_static.py`](../scripts/perf/stage_fi_8suite_static.py) | Pure-Lean `Pack64VM` (`483`-fn `bv.p64`) | Fuel-free QBE-IR + VM UNSAT soundness (`≤ std3`), zero C/CPU-ISA assumptions on the solver binary |
@@ -170,14 +170,12 @@ three standard axioms (`propext`, `Classical.choice`, `Quot.sound`; `0` `sorry`,
   `LeanQbeTest.T.WasmAriscaPilotTactic` mints `_leanqbe.arisca_wasm.ax_*`). Importing
   [`BvDecideQbe.AriscaRunExec`](BvDecideQbe/AriscaRunExec.lean) activates `runExec`-backed
   `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` over the closed `425`-fn QBE-IR
-  `shippedAriscaWasmUnit`: `.interpOnly` runs pure verified `interpFlatCallBA` (minting
-  `_interp_obs`), `.kernelOnly` certifies miters `≤ 256` AIG gates via `Cec.verifyBvpFraig`
-  (`≤ std3`, `0` extra axioms, without kernel-reducing `shippedAriscaWasmUnit`), while default
-  `.auto` accelerates via `libarisca_qbe.so` (`AriscaFFI`) and records `_interp_obs` through
-  `LeanQbe.Attest.setInterpHook` (`shippedAriscaInterpHook`) — making `libarisca_qbe.so`,
-  `AriscaFFI`, and the hook trust-bearing for `_interp_obs` because `shippedAriscaWasmUnit` has no
-  `@[native_realization]` yet (`LeanQbeAttest` trusts hook outputs verbatim without re-running
-  `interpFlatCallBA`).
+  `shippedAriscaWasmUnit`: default `.auto` on x86-64 runs the closed `byteSem`
+  `@[native_realization]` `shippedAriscaRealX64` natively (`≤ std3` + `_native_obs`, zero
+  `AriscaFFI`/hook TCB) and falls back to pure verified `interpFlatCallBA` on hosts without a
+  `@[native_realization]`, `.interpOnly` runs pure verified `interpFlatCallBA` (minting
+  `_interp_obs`), and `.kernelOnly` certifies miters `≤ 256` AIG gates via `Cec.verifyBvpFraig`
+  (`≤ std3`, `0` extra axioms, without kernel-reducing `shippedAriscaWasmUnit`).
 - **Kraken directives (`step1`) vs. fetched machine bytes (`stepB`):** Both `kbCert` and `baCert`
   stop at symbolic Kraken assembly directives (`step1 Host.exe`), not closed `ByteSem` (`stepB`).
   In `bv_decide_qbe`, [`c/EmitX64.lean`](c/EmitX64.lean) and

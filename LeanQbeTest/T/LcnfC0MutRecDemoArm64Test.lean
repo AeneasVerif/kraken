@@ -1,10 +1,11 @@
 module
 
 import LeanQbe.T.Arm64.LcnfC0MutRecDemoCertArm64
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertScc
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemo
 
@@ -67,25 +68,25 @@ example : boxNat 80 = 161#64 := rfl
     [⟨mutRecDemoRoseFn, 40, 272⟩, ⟨mutRecDemoForestFn, 40, 272⟩]
   let badEntry : List BudgetFn :=
     [⟨mutRecDemoRoseFn, 48, 264⟩, ⟨mutRecDemoForestFn, 48, 264⟩]
-  if (evalLinkedBudgetSccChunks armTarget.toIsa armLegalTarget (Spill.hints armTarget.toIsa)
-      armTarget.frame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 1040 0
+  if (evalLinkedBudgetSccChunks armIsa armLegalTarget (Spill.hints armIsa)
+      armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 1040 0
       mutRecDemoExportBounds).toOption.isSome then
     throwError "expected maxFrame=40 < 48 rejection on arm64 for mutual SCC"
-  if (evalLinkedBudgetSccChunks armTarget.toIsa armLegalTarget (Spill.hints armTarget.toIsa)
-      armTarget.frame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 1040 0
+  if (evalLinkedBudgetSccChunks armIsa armLegalTarget (Spill.hints armIsa)
+      armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 1040 0
       mutRecDemoExportBounds).toOption.isSome then
     throwError "expected minEntry=264 < 272 rejection on arm64 for mutual SCC"
 
-#print axioms LeanQbe.T.LeanLCNF.mutRec_budgetSemScc
-#print axioms LeanQbe.T.Arm64.mutRecDemoArm64ProgCert
-#print axioms LeanQbe.T.Arm64.mutRecDemoArm64Cert
-#print axioms LeanQbe.T.Arm64.mutRecDemoArm64ProgCert_numChunks
-#print axioms LeanQbe.T.Arm64.mutRecDemoArm64Cert_roseSum_bound
-#print axioms LeanQbe.T.Arm64.mutRecDemoArm64Cert_forestSum_bound
-#print axioms LeanQbe.T.Arm64.mutRecDemoArm64_roseSum_fnSpec
-#print axioms LeanQbe.T.Arm64.mutRecDemoArm64_forestSum_fnSpec
-#print axioms LeanQbe.T.Arm64.mutRecDemoArm64_roseSum_sample_run
-#print axioms LeanQbe.T.Arm64.mutRecDemoArm64_forestSum_sample_run
-#print axioms LeanQbe.T.Arm64.mutRecDemoArm64_forestSum_nil_run
+#assert_std3 LeanQbe.T.LeanLCNF.mutRec_budgetSemScc
+#assert_std3 LeanQbe.T.Arm64.mutRecDemoArm64ProgCert
+#assert_std3 LeanQbe.T.Arm64.mutRecDemoArm64Cert
+#assert_std3 LeanQbe.T.Arm64.mutRecDemoArm64ProgCert_numChunks
+#assert_std3 LeanQbe.T.Arm64.mutRecDemoArm64Cert_roseSum_bound
+#assert_std3 LeanQbe.T.Arm64.mutRecDemoArm64Cert_forestSum_bound
+#assert_std3 LeanQbe.T.Arm64.mutRecDemoArm64_roseSum_fnSpec
+#assert_std3 LeanQbe.T.Arm64.mutRecDemoArm64_forestSum_fnSpec
+#assert_std3 LeanQbe.T.Arm64.mutRecDemoArm64_roseSum_sample_run
+#assert_std3 LeanQbe.T.Arm64.mutRecDemoArm64_forestSum_sample_run
+#assert_std3 LeanQbe.T.Arm64.mutRecDemoArm64_forestSum_nil_run
 
 end LeanQbeTest.T.LcnfC0MutRecDemoArm64Test

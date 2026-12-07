@@ -24,7 +24,6 @@ import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.Region
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -45,7 +44,6 @@ namespace LeanQbe.T.Examples.Cec.IndInv.Proofs
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Ref
@@ -279,11 +277,11 @@ public theorem ii_rd32_wp (Γ : Env) :
   rw [bytesMem_eq_bytes bPtr bs hLenFit] at hm
   have h0 : pos.toNat < bs.length := by omega
   have h1 : (pos + 1#64).toNat = pos.toNat + 1 := by
-    have := pos.isLt; c0_bv_omega [hPos4, hFit]
+    have := pos.isLt; wnf; omega
   have h2 : (pos + 2#64).toNat = pos.toNat + 2 := by
-    have := pos.isLt; c0_bv_omega [hPos4, hFit]
+    have := pos.isLt; wnf; omega
   have h3 : (pos + 3#64).toNat = pos.toNat + 3 := by
-    have := pos.isLt; c0_bv_omega [hPos4, hFit]
+    have := pos.isLt; wnf; omega
   have h1lt : (pos + 1#64).toNat < bs.length := by omega
   have h2lt : (pos + 2#64).toNat < bs.length := by omega
   have h3lt : (pos + 3#64).toNat < bs.length := by omega

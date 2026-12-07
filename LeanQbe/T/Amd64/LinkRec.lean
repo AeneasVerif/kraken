@@ -3,13 +3,13 @@ module
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.LinkRecLemmas
 public import LeanQbe.T.Examples.BenchmarkCertKit
-public import LeanQbe.T.MainSplice
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Mem
 import Kraken.Separation
 meta import Lean
 meta import LeanQbe.T.MainSplice
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.LinkRec
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.LinkRec
 
 /-!
@@ -28,20 +28,70 @@ open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Amd64 Kraken
 
 /-! ## 1. Hint Splicing and Kernel-Certified `CompiledRec` Bundles -/
 
-splice_module_hints evenOddHints (x64Target.toIsa) x64LegalTarget evenOddRecMod.fns
-splice_module_hints recSumHints  (x64Target.toIsa) x64LegalTarget recSumMod.fns
+splice_module_hints evenOddHints x64Isa x64LegalTarget evenOddRecMod.fns
+splice_module_hints recSumHints  x64Isa x64LegalTarget recSumMod.fns
+
+meta section
+private def spliceRecOut (codeNm baseNm stepNm : Lean.Name)
+    (res : Except String (List x64Isa.Directive × Nat × Nat)) :
+    Lean.Elab.Command.CommandElabM Unit := do
+  let ns ← Lean.getCurrNamespace
+  match res with
+  | .error e => throwError "compileModuleRec failed: {e}"
+  | .ok (code, base, step) =>
+    Lean.Elab.Command.liftCoreM do
+      addCertDef (ns ++ codeNm)
+        (Lean.mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``_root_.Directive))
+        (Lean.toExpr code) true
+      addCertDef (ns ++ baseNm) (Lean.mkConst ``Nat) (Lean.mkNatLit base) true
+      addCertDef (ns ++ stepNm) (Lean.mkConst ``Nat) (Lean.mkNatLit step) true
+
+run_cmd do
+  let eoHs := evenOddRecMod.fns.map (Fn.computeHints x64Isa x64LegalTarget)
+  spliceRecOut `evenOddCode `evenOddBase `evenOddStep
+    (compileModuleRec x64Isa x64LegalTarget x64Isa.frame.raBytes [] [] 0 32 2048
+      evenOddRecMod.fns eoHs)
+  let rsHs := recSumMod.fns.map (Fn.computeHints x64Isa x64LegalTarget)
+  spliceRecOut `recSumCode `recSumBase `recSumStep
+    (compileModuleRec x64Isa x64LegalTarget x64Isa.frame.raBytes [] ["out_of_fuel"] 16 16 2048
+      recSumMod.fns rsHs)
+end
+
+theorem evenOdd_cm :
+    compileModuleRec x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 32 2048
+      evenOddRecMod.fns evenOddHints = .ok (evenOddCode, evenOddBase, evenOddStep) := by
+  t_kernel_rfl
+
+theorem evenOdd_lit :
+    checkCompileRecLit x64Target.frame.label x64Layout.progSmall evenOddCode evenOddBase
+      evenOddStep (evenOddRecMod.fns.map Fn.name) [] = true := by
+  t_kernel_rfl
+
+theorem recSum_cm :
+    compileModuleRec x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] ["out_of_fuel"]
+      16 16 2048 recSumMod.fns recSumHints = .ok (recSumCode, recSumBase, recSumStep) := by
+  t_kernel_rfl
+
+theorem recSum_lit :
+    checkCompileRecLit x64Target.frame.label x64Layout.progSmall recSumCode recSumBase
+      recSumStep (recSumMod.fns.map Fn.name) ["out_of_fuel"] = true := by
+  t_kernel_rfl
 
 theorem evenOdd_compiled_check :
     checkCompileRec x64Target x64Layout x64LegalTarget [] [] 0 32
-      evenOddRecMod.fns evenOddHints 2048 = true := by t_kernel_rfl
+      evenOddRecMod.fns evenOddHints 2048 = true :=
+  checkCompileRec_of_staged x64Target x64Layout x64LegalTarget evenOdd_cm evenOdd_lit
 
 theorem evenOdd_compiled_check_withLabels :
     checkCompileRecWithLabels x64Target x64Layout x64LegalTarget [] [] 0 32
-      evenOddRecMod.fns evenOddHints 2048 = true := by t_kernel_rfl
+      evenOddRecMod.fns evenOddHints 2048 = true :=
+  checkCompileRecWithLabels_of_staged x64Target x64Layout x64LegalTarget evenOdd_cm
+    (by t_kernel_rfl)
 
 theorem recSum_compiled_check :
     checkCompileRec x64Target x64Layout x64LegalTarget [] ["out_of_fuel"] 16 16
-      recSumMod.fns recSumHints 2048 = true := by t_kernel_rfl
+      recSumMod.fns recSumHints 2048 = true :=
+  checkCompileRec_of_staged x64Target x64Layout x64LegalTarget recSum_cm recSum_lit
 
 /-- Undeclared exit `"out_of_fuel"` is rejected on x64. -/
 theorem recSum_missing_exit_rejected :
@@ -51,19 +101,22 @@ theorem recSum_missing_exit_rejected :
 /-- Excess fuel budget exceeding `maxBound = 2048` is rejected on x64. -/
 theorem evenOdd_stack_overflow_rejected :
     checkCompileRec x64Target x64Layout x64LegalTarget [] [] 0 1000
-      evenOddRecMod.fns evenOddHints 2048 = false := by t_kernel_rfl
+      evenOddRecMod.fns evenOddHints 2048 = false :=
+  checkCompileRec_overflow_of_staged x64Target x64Layout x64LegalTarget evenOdd_cm rfl
 
 /-- Closed x64 `CompiledRec` certificate for mutually recursive `isEven`/`isOdd`. -/
 @[expose] def evenOddCompiled :
     CompiledRec x64Target x64LegalTarget [] [] 0 32 evenOddRecMod.fns evenOddHints 2048 :=
-  compileRecChecked x64Target x64Layout x64LegalTarget x64LabelClean
-    [] [] 0 32 evenOddRecMod.fns evenOddHints 2048 evenOdd_compiled_check
+  compileRecStaged x64Target x64Layout x64LegalTarget x64LabelClean
+    [] [] 0 32 evenOddRecMod.fns evenOddHints 2048
+    evenOddCode evenOddBase evenOddStep evenOdd_cm evenOdd_lit
 
 /-- Closed x64 `CompiledRec` certificate for fuel-guarded `recSum` with `"out_of_fuel"` exit. -/
 @[expose] def recSumCompiled :
     CompiledRec x64Target x64LegalTarget [] ["out_of_fuel"] 16 16 recSumMod.fns recSumHints 2048 :=
-  compileRecChecked x64Target x64Layout x64LegalTarget x64LabelClean
-    [] ["out_of_fuel"] 16 16 recSumMod.fns recSumHints 2048 recSum_compiled_check
+  compileRecStaged x64Target x64Layout x64LegalTarget x64LabelClean
+    [] ["out_of_fuel"] 16 16 recSumMod.fns recSumHints 2048
+    recSumCode recSumBase recSumStep recSum_cm recSum_lit
 
 /-! ## 2. Linking & Generic Arbitrary-`Host` x64 `Eventually` Theorems -/
 

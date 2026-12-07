@@ -7,6 +7,7 @@ import Kraken.X64.Parser
 import Kraken.X64.Semantics
 meta import Kraken.X64.Semantics
 import Kraken.X64.Sep
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # framecalc v2 on Kraken X64 programs (step C)
@@ -121,9 +122,9 @@ theorem symreg_store_region_correct (r : Reg64) (a : BitVec 64) {R : DataMem →
   sym => kstep; kframe; kstep; tactic =>
   exact hk _ (by framecalc)
 
-#eval Lean.collectAxioms ``sib_prog_correct
-#eval Lean.collectAxioms ``stack_sib_rmw_prog_correct
-#eval Lean.collectAxioms ``sib_region_prog_correct
-#eval Lean.collectAxioms ``symreg_store_region_correct
+#assert_std3 sib_prog_correct
+#assert_std3 stack_sib_rmw_prog_correct
+#assert_std3 sib_region_prog_correct
+#assert_std3 symreg_store_region_correct
 
 end FCX64ProgTest

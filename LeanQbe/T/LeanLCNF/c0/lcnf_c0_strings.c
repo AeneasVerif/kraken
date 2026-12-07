@@ -121,7 +121,7 @@ u64 r2b_utf8_decode_step(u64 data, u64 sz, u64 idx) {
 
 u64 r2b_utf8_decode_cp(u64 data, u64 sz, u64 idx) {
   if (idx >= sz) {
-    return 0ULL;
+    return 65ULL;
   }
   u64 b0 = (u64)(*(u8 *)(data + idx));
   if ((b0 & 0x80ULL) == 0ULL) {
@@ -132,7 +132,7 @@ u64 r2b_utf8_decode_cp(u64 data, u64 sz, u64 idx) {
       u64 b1 = (u64)(*(u8 *)(data + idx + 1ULL));
       return ((b0 & 0x1fULL) << 6) | (b1 & 0x3fULL);
     }
-    return 0ULL;
+    return 65ULL;
   }
   if ((b0 & 0xf0ULL) == 0xe0ULL) {
     if (sz - idx > 2ULL) {
@@ -140,7 +140,7 @@ u64 r2b_utf8_decode_cp(u64 data, u64 sz, u64 idx) {
       u64 b2 = (u64)(*(u8 *)(data + idx + 2ULL));
       return ((b0 & 0x0fULL) << 12) | ((b1 & 0x3fULL) << 6) | (b2 & 0x3fULL);
     }
-    return 0ULL;
+    return 65ULL;
   }
   if ((b0 & 0xf8ULL) == 0xf0ULL) {
     if (sz - idx > 3ULL) {
@@ -151,9 +151,9 @@ u64 r2b_utf8_decode_cp(u64 data, u64 sz, u64 idx) {
       u64 lo = ((b2 & 0x3fULL) << 6) | (b3 & 0x3fULL);
       return hi | lo;
     }
-    return 0ULL;
+    return 65ULL;
   }
-  return 0ULL;
+  return 65ULL;
 }
 
 u64 lcnf_str_alloc(u64 rt, u64 size, u64 length) {
@@ -324,22 +324,52 @@ u64 lcnf_string_pos_op(u64 rt, u64 op, u64 s, u64 idx_v, u64 end_v) {
   u64 sz = *(u64 *)(s + 8ULL) - 1ULL;
   if (op == 0ULL) {
     if ((idx_v & 1ULL) == 0ULL) {
-      return 0ULL;
+      return 65ULL;
     }
     u64 idx0 = idx_v >> 1;
     if (idx0 >= sz) {
-      return 0ULL;
+      return 65ULL;
     }
     return r2b_utf8_decode_cp(s + 32ULL, sz, idx0);
   }
   if (op == 1ULL) {
     if ((idx_v & 1ULL) == 0ULL) {
-      r2_inc_obj(idx_v);
-      return idx_v;
+      u64 nl = (*(u64 *)(idx_v + 8ULL)) >> 32;
+      u64 max64 = 0ULL - 1ULL;
+      u64 all_ones = 1ULL;
+      u64 i = 0ULL;
+      while (i < nl) {
+        if (*(u64 *)(idx_v + 16ULL + 8ULL * i) != max64) {
+          all_ones = 0ULL;
+        }
+        i = i + 1ULL;
+      }
+      u64 new_nl = nl + all_ones;
+      u64 out = r2b_alloc_mpz(rt, new_nl, new_nl);
+      u64 c = 1ULL;
+      u64 j = 0ULL;
+      while (j < nl) {
+        u64 limb = *(u64 *)(idx_v + 16ULL + 8ULL * j);
+        u64 sum = limb + c;
+        *(u64 *)(out + 16ULL + 8ULL * j) = sum;
+        if (sum != 0ULL) {
+          c = 0ULL;
+        }
+        j = j + 1ULL;
+      }
+      if (all_ones != 0ULL) {
+        *(u64 *)(out + 16ULL + 8ULL * nl) = 1ULL;
+      }
+      return out;
     }
     u64 idx1 = idx_v >> 1;
     if (idx1 >= sz) {
-      return idx_v;
+      if (idx1 == 0x7fffffffffffffffULL) {
+        u64 out = r2b_alloc_mpz(rt, 1ULL, 1ULL);
+        *(u64 *)(out + 16ULL) = 0x8000000000000000ULL;
+        return out;
+      }
+      return ((idx1 + 1ULL) << 1) | 1ULL;
     }
     u64 step = r2b_utf8_decode_step(s + 32ULL, sz, idx1);
     return ((idx1 + step) << 1) | 1ULL;
@@ -367,6 +397,17 @@ u64 lcnf_string_pos_op(u64 rt, u64 op, u64 s, u64 idx_v, u64 end_v) {
       e = end_v >> 1;
       if (e > sz) {
         e = sz;
+      }
+    }
+    if (b < e) {
+      if (((u64)(*(u8 *)(s + 32ULL + b)) & 0xc0ULL) == 0x80ULL) {
+        b = sz;
+      } else {
+        if (e < sz) {
+          if (((u64)(*(u8 *)(s + 32ULL + e)) & 0xc0ULL) == 0x80ULL) {
+            e = sz;
+          }
+        }
       }
     }
     if (b >= e) {

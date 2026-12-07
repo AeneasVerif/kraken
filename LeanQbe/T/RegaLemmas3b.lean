@@ -65,9 +65,7 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
   dsimp only at hsf
   obtain ⟨hgd, rx, htg, hgd2, hmc⟩ :
       (((mw.beq 8 || mw.beq 16) && ci.toNat.blt 4096 &&
-        !(match T.gpr.preferRegImm? with
-          | some fn => fn (.sub (.bits mw)) mw (BitVec.setWidth 64 ci)
-          | none => false)) = true) ∧
+        !T.gpr.prefersRegImm (.sub (.bits mw)) 1 mw (BitVec.setWidth 64 ci)) = true) ∧
       ∃ rx, tryGpr T.toIsa st.regs (.var x) some = some rx ∧
         ((holdsVarGprZ T.toIsa st.regs x rx &&
           (T.gpr.aluZeroOut? mw (.sub (.bits mw)) (.gpr rd)).isNone &&
@@ -76,19 +74,18 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
           !(zeroExtOpEff T.toIsa (.sub (.bits mw)) (.gpr rx, .imm ci, ())
             (.gpr rd, ()))) = true) ∧
         (mw, BitVec.setWidth 64 ci) = mc := by
-    rcases hpr : T.gpr.preferRegImm? with _ | fn <;> simp only [hpr] at hsf <;>
-    · split at hsf
-      · rename_i hc1
-        cases htr : tryGpr T.toIsa st.regs (.var x) some with
-        | none => simp [htr] at hsf
-        | some rx =>
-          rw [htr] at hsf; dsimp only at hsf
-          split at hsf
-          · rename_i hc2
-            simp only [Option.some.injEq] at hsf
-            exact ⟨by dsimp only; exact hc1, rx, rfl, hc2, hsf⟩
-          · cases hsf
-      · cases hsf
+    split at hsf
+    · rename_i hc1
+      cases htr : tryGpr T.toIsa st.regs (.var x) some with
+      | none => simp [htr] at hsf
+      | some rx =>
+        rw [htr] at hsf; dsimp only at hsf
+        split at hsf
+        · rename_i hc2
+          simp only [Option.some.injEq] at hsf
+          exact ⟨hc1, rx, rfl, hc2, hsf⟩
+        · cases hsf
+    · cases hsf
   simp only [Bool.and_eq_true, Bool.or_eq_true, Nat.beq_eq, Nat.blt_eq,
     Bool.not_eq_true'] at hgd
   obtain ⟨⟨hm816, hci4⟩, hpref⟩ := hgd
@@ -136,7 +133,7 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
       rw [Option.isNone_iff_eq_none.mp halo]
       split <;> rfl
     let pd : Tup (PDst T.Reg T.VReg T.Cond) [Ty.bits mw] := (.gpr rd, ())
-    have hpickEq : pickPArgsCode T.toIsa st (tupDstFlags pd) (.sub (.bits mw))
+    have hpickEq : pickPArgsCode T.toIsa st (tupDstFlags pd) (.sub (.bits mw)) 0
         (.var x, .imm ci, ()) (fun pas =>
           if (tupDstVecs pd).isEmpty && (tupArgVecs pas).isEmpty then
             ((lowerOpAddrScr T.toIsa st (hints.variant.getD ip .default)
@@ -154,9 +151,8 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
             (c, cl, true, false, false, killFlags T.toIsa cl st.flags, none, [], none)) =
         some (c0, cl0, false, false, false, killFlags T.toIsa cl0 st.flags,
           none, scr0, sa0) := by
-      have hprF : (match T.gpr.preferRegImm? with
-          | some fn => fn (.sub (.bits mw)) mw (BitVec.setWidth 64 ci)
-          | none => false) = false := hpref
+      have hprF : T.gpr.prefersRegImm (.sub (.bits mw)) (0 + 1) mw (BitVec.setWidth 64 ci) =
+          false := hpref
       have hopzF : opProducesZ32 T.toIsa (.sub (.bits mw)) (.gpr rx, .imm ci, ())
           (.gpr rd, ()) = false := by
         simp [opProducesZ32, hmw_ne32]
@@ -186,12 +182,8 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
         rw [show ((tupDstVecs pd).isEmpty && (tupArgVecs pa0).isEmpty) = true from rfl,
           hite_t, hlo]
         dsimp only [Option.map]; rw [hsome_or, hcmpF, hnotz, hopzF]
-      rcases hpr : T.gpr.preferRegImm? with _ | fn
-      · dsimp only [pickPArgsCode, tryArgPref]; rw [hpr]; dsimp only
-        rw [tryGpr_some_eq htg (by rw [hbf, hFeq, hsome_or]; rfl), hbf, hFeq, hsome_or]
-      · rw [hpr] at hprF; dsimp only at hprF
-        dsimp only [pickPArgsCode, tryArgPref]; rw [hpr]; dsimp only; simp only [hprF]
-        rw [tryGpr_some_eq htg (by rw [hbf, hFeq, hsome_or]; rfl), hbf, hFeq, hsome_or]
+      dsimp only [pickPArgsCode, tryArgPref]; simp only [hprF]
+      rw [tryGpr_some_eq htg (by rw [hbf, hFeq, hsome_or]; rfl), hbf, hFeq, hsome_or]
     unfold lowerOpBody at hl
     dsimp only [normCmpOp] at hl
     rw [hsf0] at hl
@@ -757,7 +749,7 @@ private theorem lowerOpBody_branches_eq_some {I : Isa} {h : I.Hints} {nv ip : Na
        (isVec = false ∧ isZ = z32 ∧ flagsPost = killFlags I clob st.flags ∧
           extraBool? = none ∧ scrOut = [] ∧ saOut = none ∧
           tryAluMemVar I st opN.code opN.args dsts = some (c, clob, z32)) ∨
-       (pickPArgsCode I st (tupDstFlags dsts) opN.code opN.args (fun pas =>
+       (pickPArgsCode I st (tupDstFlags dsts) opN.code 0 opN.args (fun pas =>
           if (tupDstVecs dsts).isEmpty && (tupArgVecs pas).isEmpty then
             ((lowerOpAddrScr I st (h.variant.getD ip .default) opN.code pas dsts).map
               fun (c, cl, scr, sa) =>

@@ -470,6 +470,62 @@ def cmpOpOf (op : BinOp) (signed : Bool) : Except String CmpOp :=
   | .ge => pure (if signed then .sge else .uge)
   | _ => throw s!"not a comparison op: {repr op}"
 
+/-- True if statement `s` contains any `goto` statement. -/
+partial def stmtHasAnyGoto : Stmt → Bool
+  | .gotoStmt _ => true
+  | .block ss => ss.any stmtHasAnyGoto
+  | .ifStmt _ t e => stmtHasAnyGoto t || (e.map stmtHasAnyGoto |>.getD false)
+  | .whileStmt _ b | .doWhileStmt b _ => stmtHasAnyGoto b
+  | .forStmt init _ step b =>
+    (init.map stmtHasAnyGoto |>.getD false) ||
+      (step.map stmtHasAnyGoto |>.getD false) || stmtHasAnyGoto b
+  | .switchStmt _ arms => arms.any fun a => a.body.any stmtHasAnyGoto
+  | .labelStmt _ inner => stmtHasAnyGoto inner
+  | _ => false
+
+private partial def stmtHasAnyLabelRec : Stmt → Bool
+  | .labelStmt _ _ => true
+  | .block ss => ss.any stmtHasAnyLabelRec
+  | .ifStmt _ t e => stmtHasAnyLabelRec t || (e.map stmtHasAnyLabelRec |>.getD false)
+  | .whileStmt _ b | .doWhileStmt b _ => stmtHasAnyLabelRec b
+  | .forStmt init _ step b =>
+    (init.map stmtHasAnyLabelRec |>.getD false) ||
+      (step.map stmtHasAnyLabelRec |>.getD false) || stmtHasAnyLabelRec b
+  | .switchStmt _ arms => arms.any fun a => a.body.any stmtHasAnyLabelRec
+  | _ => false
+
+/-- Loop-back-edge version of `stmtMutatedLocals true` that refuses to suppress mutations via
+`stmtAlwaysExitsLoop` whenever `s` contains a `goto` (preventing loop-carried SSA var drops). -/
+partial def stmtMutatedLocalsBackEdge (inNestedBreakScope : Bool) (s : Stmt) :
+    Std.HashSet String :=
+  if !stmtHasContinue s && !stmtHasAnyGoto s && stmtAlwaysExitsLoop inNestedBreakScope s then
+    {}
+  else match s with
+  | .ifStmt _ t e =>
+    setUnion (stmtMutatedLocalsBackEdge inNestedBreakScope t)
+      (e.map (stmtMutatedLocalsBackEdge inNestedBreakScope) |>.getD {})
+  | .whileStmt _ b | .doWhileStmt b _ => stmtMutatedLocalsBackEdge true b
+  | .forStmt init _ step b =>
+    let mi := init.map (stmtMutatedLocalsBackEdge true) |>.getD {}
+    let ms := step.map (stmtMutatedLocalsBackEdge true) |>.getD {}
+    setUnion mi (setUnion ms (stmtMutatedLocalsBackEdge true b))
+  | .switchStmt _ arms =>
+    arms.foldl (fun acc a =>
+      a.body.foldl (fun acc' st =>
+        setUnion acc' (stmtMutatedLocalsBackEdge true st)) acc) {}
+  | .block ss =>
+    let rec go : List Stmt → Std.HashSet String → Std.HashSet String
+      | [], acc => acc
+      | st :: rest, acc =>
+        let acc' := setUnion acc (stmtMutatedLocalsBackEdge inNestedBreakScope st)
+        if !stmtHasContinue st && !stmtHasAnyGoto st &&
+            stmtAlwaysExitsLoop inNestedBreakScope st &&
+            !(rest.any stmtHasAnyLabelRec) then acc'
+        else go rest acc'
+    go ss {}
+  | .labelStmt _ st => stmtMutatedLocalsBackEdge inNestedBreakScope st
+  | _ => stmtMutatedLocals false inNestedBreakScope s
+
 /-! ## Exit-Call Promotion -/
 
 mutual

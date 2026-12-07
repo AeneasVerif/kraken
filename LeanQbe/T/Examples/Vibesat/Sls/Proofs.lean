@@ -22,8 +22,11 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # End-to-End FrameCalc WP & Wasm-SFI Soundness Proofs for `Vibesat.Sls` (`Vibesat.Sls.Proofs`)
@@ -53,7 +56,9 @@ open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Wasm
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+open LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+  LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -95,27 +100,34 @@ private theorem bytes_merge_region {base : BitVec 64} {wmem : List UInt8} {len c
   rw [hcap_eq, region_split (by omega)]
   exact sep_cast hreg1 (by ac_rfl)
 
-/-! ## 2. `vibesat_sls_apply_vso1` WP Proof -/
+/-! ## 2. `StateLens` Workspace & `vibesat_sls_apply_vso1` WP Proof -/
+
+private c0_state_lens! SlsAppWs (h : FullHdr) where
+  [wv : u8 at h.walk_vals, ph : u8 at h.phases,
+   pt : u8 at h.phases_target, pb : u8 at h.phases_best]
+
+private abbrev slsAppWsOf (wv ph pt pb : List (BitVec 8)) : SlsAppWs :=
+  ⟨fun | .wv => wv | .ph => ph | .pt => pt | .pb => pb⟩
 
 private abbrev SlsAppMem (hp : BitVec 64) (h : FullHdr)
     (wv ph pt pb : List (BitVec 8)) (memBase : BitVec 64) (wmem : List UInt8)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
-  Eq (h.At hp) ⋆
-    array (t := i8) h.walk_vals wv ⋆
-    array (t := i8) h.phases ph ⋆
-    array (t := i8) h.phases_target pt ⋆
-    array (t := i8) h.phases_best pb ⋆
-    bytes memBase wmem ⋆ R
+  SlsAppWs.At h (slsAppWsOf wv ph pt pb) ⋆ (Eq (h.At hp) ⋆ (bytes memBase wmem ⋆ R))
 
 fc_unfold SlsAppMem
+
+private theorem slsAppWs_at_eq (h : FullHdr) (vs : ArrVals) :
+    SlsAppWs.At h (slsAppWsOf vs.walk_vals vs.phases vs.phases_target vs.phases_best) =
+      ArrSet h slsApplyArrs vs := by
+  simp [SlsAppWs.At, Ws.At, SlsAppWs.lens, SetLens.toStateLens, SlsAppWs.Tag.all,
+    Ws.sepL, SlsAppWs.pred, SlsAppWs.get,
+    slsApplyArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
 
 private theorem slsAppMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {memBase : BitVec 64} {wmem : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h slsApplyArrs vs ⋆ bytes memBase wmem ⋆ R) m) :
     SlsAppMem hp h vs.walk_vals vs.phases vs.phases_target vs.phases_best memBase wmem R m := by
-  unfold SlsAppMem
-  simp only [slsApplyArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
-  framecalc using hm
+  unfold SlsAppMem; rw [slsAppWs_at_eq]; exact sep_cast hm (by ac_rfl)
 
 private theorem slsAppMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {wv' ph' pt' pb' : List (BitVec 8)}
@@ -124,9 +136,11 @@ private theorem slsAppMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
     (Eq (h.At hp) ⋆ ArrSet h slsApplyArrs
       ((((vs.set .walk_vals wv').set .phases ph').set .phases_target pt').set .phases_best pb') ⋆
       bytes memBase wmem ⋆ R) m := by
-  unfold SlsAppMem at hm
-  simp only [slsApplyArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
-  framecalc using hm
+  let vs' := ((((vs.set .walk_vals wv').set .phases ph').set .phases_target pt').set
+    .phases_best pb')
+  have heq : SlsAppWs.At h (slsAppWsOf wv' ph' pt' pb') = ArrSet h slsApplyArrs vs' := by
+    simpa [vs', ArrVals.set] using slsAppWs_at_eq h vs'
+  unfold SlsAppMem at hm; rw [heq] at hm; exact sep_cast hm (by ac_rfl)
 
 private theorem slsApp_arrLens {h : FullHdr} {vs : ArrVals}
     (hlen : ArrLensOk h slsApplyArrs vs) :
@@ -148,9 +162,8 @@ private theorem sls_call_rd32 {Γ : Env} (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
     (hk : wp Γ Q X (k (rdU32At w off.toNat, ())) m) :
     wp Γ Q X (Expr.call "vg_rd32" args k) m := by
   refine wp_call_of_spec _ _ (hargs ▸ hRd32 (memBase, off, ()) m _ X
-    ⟨w, Eq (h.At hp) ⋆ array (t := i8) h.walk_vals wv ⋆ array (t := i8) h.phases ph ⋆
-        array (t := i8) h.phases_target pt ⋆ array (t := i8) h.phases_best pb ⋆ R,
-     hoff, hlen, by unfold SlsAppMem at hm; unfold wasmMemBytes; framecalc using hm, hk⟩)
+    ⟨w, SlsAppWs.At h (slsAppWsOf wv ph pt pb) ⋆ Eq (h.At hp) ⋆ R,
+     hoff, hlen, by unfold SlsAppMem at hm; unfold wasmMemBytes; exact sep_cast hm (by ac_rfl), hk⟩)
 
 private theorem sls_call_rd8 {Γ : Env} (hRd8 : Γ.Has "vg_rd8" vgRd8Spec)
     {hp memBase off : BitVec 64} {h : FullHdr} {wv ph pt pb : List (BitVec 8)}
@@ -163,11 +176,25 @@ private theorem sls_call_rd8 {Γ : Env} (hRd8 : Γ.Has "vg_rd8" vgRd8Spec)
     (hk : wp Γ Q X (k (BitVec.ofNat 32 (rdU8 w off.toNat).toNat, ())) m) :
     wp Γ Q X (Expr.call "vg_rd8" args k) m := by
   refine wp_call_of_spec _ _ (hargs ▸ hRd8 (memBase, off, ()) m _ X
-    ⟨w, Eq (h.At hp) ⋆ array (t := i8) h.walk_vals wv ⋆ array (t := i8) h.phases ph ⋆
-        array (t := i8) h.phases_target pt ⋆ array (t := i8) h.phases_best pb ⋆ R,
-     hoff, hlen, by unfold SlsAppMem at hm; unfold wasmMemBytes; framecalc using hm, hk⟩)
+    ⟨w, SlsAppWs.At h (slsAppWsOf wv ph pt pb) ⋆ Eq (h.At hp) ⋆ R,
+     hoff, hlen, by unfold SlsAppMem at hm; unfold wasmMemBytes; exact sep_cast hm (by ac_rfl), hk⟩)
 
-set_option maxHeartbeats 600000 in
+private theorem slsAppMem_unfold_arrays {hp : BitVec 64} {h : FullHdr}
+    {wv ph pt pb : List (BitVec 8)} {memBase : BitVec 64} {w : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} :
+    SlsAppMem hp h wv ph pt pb memBase w R m ↔
+    (array (t := i8) h.walk_vals wv ⋆ array (t := i8) h.phases ph ⋆
+      array (t := i8) h.phases_target pt ⋆ array (t := i8) h.phases_best pb ⋆
+      Eq (h.At hp) ⋆ bytes memBase w ⋆ R) m := by
+  have heq : SlsAppWs.At h (slsAppWsOf wv ph pt pb) =
+      (array (t := i8) h.walk_vals wv ⋆ array (t := i8) h.phases ph ⋆
+        array (t := i8) h.phases_target pt ⋆ array (t := i8) h.phases_best pb) := by
+    simp [SlsAppWs.At, Ws.At, SlsAppWs.lens, SetLens.toStateLens, SlsAppWs.Tag.all,
+      Ws.sepL, SlsAppWs.pred, SlsAppWs.get, sep_emp]
+    ac_rfl
+  unfold SlsAppMem; rw [heq]
+  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+
 public theorem vibesat_sls_apply_vso1_wp (Γ : Env)
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
     (hRd8 : Γ.Has "vg_rd8" vgRd8Spec) :
@@ -258,11 +285,15 @@ public theorem vibesat_sls_apply_vso1_wp (Γ : Env)
                   refine wp_join_state (ts := [i32]) (fun np : BitVec 32 => (np, ()))
                     (fun _ mnp => m1 = mnp) ?_ ?_
                   · rintro _ np mnp rfl
-                    rw [Blocks.get]; sym =>
+                    rw [Blocks.get]
+                    have hm1_arr := slsAppMem_unfold_arrays.mp hm1
+                    clear hm1
+                    sym =>
                       fsteps_nogrp
                       · ftactic => bv_omega
                       · ftactic =>
-                        refine ⟨_, _, _, _, ?_, ?_, ?_, ?_, by bv_omega, by framecalc⟩ <;> omega
+                        refine ⟨_, _, _, _, ?_, ?_, ?_, ?_, by bv_omega,
+                          slsAppMem_unfold_arrays.mpr (by framecalc)⟩ <;> omega
                   · intro Jnp hJnp; sym =>
                       fsteps_nogrp
                       · ftactic => rfl
@@ -381,7 +412,119 @@ private theorem slsApply_preserves_other (vs : ArrVals) (wv' ph' pt' pb' : List 
   intro a ha
   cases a <;> simp [slsApplyArrs, ArrVals.get, ArrVals.set] at ha ⊢ <;> rfl
 
-set_option maxHeartbeats 1200000 in
+private theorem sls_call_export_phase {Γ : Env}
+    (hExp : Γ.Has "vibesat_sls_export_vsl1" slsExportVsl1Spec)
+    {hp vmCtx memBase memLen memCap : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
+    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64} {rt : List Ty}
+    {Q : Post rt} {X : XPost} {args : Tup (Arg Val) [i64, i64, i64]}
+    {k : Tup Val [.bool, i32, i32] → Expr Val Cont rt}
+    (hb : SearchHdrBounds h) (hlen : ArrLensOk h searchArrs vs)
+    (hLenLeCap : memLen.toNat ≤ memCap.toNat) (hCapLt32 : memCap.toNat < 2 ^ 32)
+    (hargs : vals args = (hp, memBase, memLen, ()) := by rfl)
+    (hm : (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
+      cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
+      (SearchMem hp h ext vs ⋆ R)) m)
+    (hk : ∀ (okVsl : Bool) (outOff maxFlips : BitVec 32) (m1 : Mem 64),
+      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
+        (SearchMem hp h ext vs ⋆ R)) m1 →
+      wp Γ Q X (k (okVsl, outOff, maxFlips, ())) m1) :
+    wp Γ Q X (Expr.call "vibesat_sls_export_vsl1" args k) m := by
+  have hm_reg : (region memBase memCap.toNat ⋆
+      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ SearchMem hp h ext vs ⋆ R)) m :=
+    sep_cast hm (by ac_rfl)
+  obtain ⟨wmem1, hwmem1, hm_b1⟩ := region_split_bytes hLenLeCap (by omega) hm_reg
+  have hm_sm1 : (SearchMem hp h ext vs ⋆
+      (bytes memBase wmem1 ⋆
+        region (memBase + BitVec.ofNat 64 memLen.toNat) (memCap.toNat - memLen.toNat) ⋆
+        cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ R)) m := sep_cast hm_b1 (by ac_rfl)
+  have hcarve1 := searchMem_carve_sub slsExportArrs slsExportArrs_subset_searchArrs
+    slsExportArrs_nodup hm_sm1
+  refine wp_call_of_spec _ _ (hargs ▸ hExp (hp, memBase, memLen, ()) m _ X
+    ⟨h, vs, wmem1,
+     region (memBase + BitVec.ofNat 64 memLen.toNat) (memCap.toNat - memLen.toNat) ⋆
+       cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
+       cell64 (vmCtx + 16#64) memCap ⋆ array64 (hp - 2304#64) ext ⋆
+       ArrSet h (searchArrs.filter (· ∉ slsExportArrs)) vs ⋆ swpSchedRegion h ⋆ R,
+     hb, Kissat.Proofs.Lib.arrLensOk_subset slsExportArrs_subset_searchArrs hlen,
+     hwmem1, by omega, sep_cast hcarve1 (by ac_rfl), ?_⟩)
+  intro okVsl outOff maxFlips wmem1' m1 hwmem1' hm1
+  have hm1_sm : (SearchMem hp h ext vs ⋆
+      (bytes memBase wmem1' ⋆
+        region (memBase + BitVec.ofNat 64 memLen.toNat) (memCap.toNat - memLen.toNat) ⋆
+        cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ R)) m1 :=
+    searchMem_merge_sub slsExportArrs slsExportArrs_subset_searchArrs slsExportArrs_nodup
+      (fun _ _ => rfl) (sep_cast hm1 (by ac_rfl))
+  have hm1_reg := bytes_merge_region hwmem1' hLenLeCap (by omega)
+    (sep_cast hm1_sm (by ac_rfl) : (bytes memBase wmem1' ⋆
+      region (memBase + BitVec.ofNat 64 memLen.toNat) (memCap.toNat - memLen.toNat) ⋆
+      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ (SearchMem hp h ext vs ⋆ R))) m1)
+  exact hk okVsl outOff maxFlips m1 (sep_cast hm1_reg (by ac_rfl))
+
+private theorem sls_call_apply_phase {Γ : Env}
+    (hApp : Γ.Has "vibesat_sls_apply_vso1" slsApplyVso1Spec)
+    {hp vmCtx memBase memLen' memCap : BitVec 64} {outOff : BitVec 32} {h : FullHdr}
+    {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m2 : Mem 64} {rt : List Ty}
+    {Q : Post rt} {X : XPost} {args : Tup (Arg Val) [i64, i64, i64, i64]}
+    {k : Tup Val [i64] → Expr Val Cont rt}
+    (hb : SearchHdrBounds h) (hlen : ArrLensOk h searchArrs vs)
+    (hLenLeCap' : memLen'.toNat ≤ memCap.toNat) (hCapLt32 : memCap.toNat < 2 ^ 32)
+    (hargs : vals args = (hp, memBase, memLen', BitVec.setWidth 64 outOff, ()) := by rfl)
+    (hm2 : (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
+      cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
+      (SearchMem hp h ext vs ⋆ R)) m2)
+    (hk : ∀ (r : BitVec 64) (wv' ph' pt' pb' : List (BitVec 8)) (m3 : Mem 64),
+      (r = 1#64 ∨ r = 10#64) →
+      wv'.length = vs.walk_vals.length → ph'.length = vs.phases.length →
+      pt'.length = vs.phases_target.length → pb'.length = vs.phases_best.length →
+      let vs' := ((((vs.set .walk_vals wv').set .phases ph').set .phases_target pt').set
+        .phases_best pb')
+      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
+        (SearchMem hp h ext vs' ⋆ R)) m3 →
+      wp Γ Q X (k (r, ())) m3) :
+    wp Γ Q X (Expr.call "vibesat_sls_apply_vso1" args k) m2 := by
+  have hm2_reg : (region memBase memCap.toNat ⋆
+      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ SearchMem hp h ext vs ⋆ R)) m2 :=
+    sep_cast hm2 (by ac_rfl)
+  obtain ⟨wmem2, hwmem2, hm_b2⟩ := region_split_bytes hLenLeCap' (by omega) hm2_reg
+  have hm_sm2 : (SearchMem hp h ext vs ⋆
+      (bytes memBase wmem2 ⋆
+        region (memBase + BitVec.ofNat 64 memLen'.toNat) (memCap.toNat - memLen'.toNat) ⋆
+        cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ R)) m2 := sep_cast hm_b2 (by ac_rfl)
+  have hcarve2 := searchMem_carve_sub slsApplyArrs slsApplyArrs_subset_searchArrs
+    slsApplyArrs_nodup hm_sm2
+  refine wp_call_of_spec _ _
+    (hargs ▸ hApp (hp, memBase, memLen', BitVec.setWidth 64 outOff, ()) m2 _ X
+      ⟨h, vs, wmem2,
+       region (memBase + BitVec.ofNat 64 memLen'.toNat) (memCap.toNat - memLen'.toNat) ⋆
+         cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
+         cell64 (vmCtx + 16#64) memCap ⋆ array64 (hp - 2304#64) ext ⋆
+         ArrSet h (searchArrs.filter (· ∉ slsApplyArrs)) vs ⋆ swpSchedRegion h ⋆ R,
+       hb, Kissat.Proofs.Lib.arrLensOk_subset slsApplyArrs_subset_searchArrs hlen,
+       hwmem2, by omega, sep_cast hcarve2 (by ac_rfl), ?_⟩)
+  intro r wv' ph' pt' pb' m3 hr hwv' hph' hpt' hpb' vs' hm3
+  have hpres := slsApply_preserves_other vs wv' ph' pt' pb'
+  have hm3_sm : (SearchMem hp h ext vs' ⋆
+      (bytes memBase wmem2 ⋆
+        region (memBase + BitVec.ofNat 64 memLen'.toNat) (memCap.toNat - memLen'.toNat) ⋆
+        cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ R)) m3 :=
+    searchMem_merge_sub slsApplyArrs slsApplyArrs_subset_searchArrs
+      slsApplyArrs_nodup hpres (sep_cast hm3 (by ac_rfl))
+  have hm3_reg := bytes_merge_region hwmem2 hLenLeCap' (by omega)
+    (sep_cast hm3_sm (by ac_rfl) : (bytes memBase wmem2 ⋆
+      region (memBase + BitVec.ofNat 64 memLen'.toNat) (memCap.toNat - memLen'.toNat) ⋆
+      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ (SearchMem hp h ext vs' ⋆ R))) m3)
+  exact hk r wv' ph' pt' pb' m3 hr hwv' hph' hpt' hpb' (sep_cast hm3_reg (by ac_rfl))
+
 public theorem vibesat_sls_wasm_fuel_wp (Γ : Env)
     (hExp : Γ.Has "vibesat_sls_export_vsl1" slsExportVsl1Spec)
     (hWasm : Γ.Has "vibesat_wasm_sls" vibesatSlsExternSpec)
@@ -396,9 +539,9 @@ public theorem vibesat_sls_wasm_fuel_wp (Γ : Env)
   · subst hvm_eq; unfold Func.wp vibesat_sls_wasm_fuel_body
     sym => fsteps_nogrp; ftactic => exact hret1_init
   · obtain ⟨hLenLeCap, hCapLt32⟩ := hvmBnd hvm_eq
-    have hm_vm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h searchArrs vs ⋆
-        swpSchedRegion h ⋆ cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-        cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆ R) m := by
+    have hm_hdr : (Eq (h.At hp) ⋆ (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
+        (array64 (hp - 2304#64) ext ⋆ ArrSet h searchArrs vs ⋆ swpSchedRegion h ⋆ R))) m := by
       unfold SearchMem wasmOptFrame WasmVmCellMem at hm
       simp only [hvm_eq, ↓reduceIte] at hm; exact sep_cast hm (by ac_rfl)
     clear hm
@@ -424,43 +567,14 @@ public theorem vibesat_sls_wasm_fuel_wp (Γ : Env)
       · ftactic => exact hret1_init
       · ftactic => exact hret1_init
       · ftactic =>
-        have hm_reg : (region memBase memCap.toNat ⋆
-            (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-              cell64 (vmCtx + 16#64) memCap ⋆ SearchMem hp h ext vs ⋆ R)) m := by
-          unfold SearchMem; exact sep_cast hm_vm (by ac_rfl)
-        obtain ⟨wmem1, hwmem1, hm_b1⟩ := region_split_bytes hLenLeCap (by omega) hm_reg
-        have hm_sm1 : (SearchMem hp h ext vs ⋆
-            (bytes memBase wmem1 ⋆
-              region (memBase + BitVec.ofNat 64 memLen.toNat) (memCap.toNat - memLen.toNat) ⋆
-              cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-              cell64 (vmCtx + 16#64) memCap ⋆ R)) m := sep_cast hm_b1 (by ac_rfl)
-        have hcarve1 := searchMem_carve_sub slsExportArrs slsExportArrs_subset_searchArrs
-          slsExportArrs_nodup hm_sm1
-        refine wp_call_of_spec _ _ (hExp (hp, memBase, memLen, ()) m _ X
-          ⟨h, vs, wmem1,
-           region (memBase + BitVec.ofNat 64 memLen.toNat) (memCap.toNat - memLen.toNat) ⋆
-             cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-             cell64 (vmCtx + 16#64) memCap ⋆ array64 (hp - 2304#64) ext ⋆
-             ArrSet h (searchArrs.filter (· ∉ slsExportArrs)) vs ⋆ swpSchedRegion h ⋆ R,
-           hb, Kissat.Proofs.Lib.arrLensOk_subset slsExportArrs_subset_searchArrs hlen,
-           hwmem1, by omega, sep_cast hcarve1 (by ac_rfl), ?_⟩)
-        intro okVsl outOff maxFlips wmem1' m1 hwmem1' hm1
-        have hm1_sm : (SearchMem hp h ext vs ⋆
-            (bytes memBase wmem1' ⋆
-              region (memBase + BitVec.ofNat 64 memLen.toNat) (memCap.toNat - memLen.toNat) ⋆
-              cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-              cell64 (vmCtx + 16#64) memCap ⋆ R)) m1 :=
-          searchMem_merge_sub slsExportArrs slsExportArrs_subset_searchArrs slsExportArrs_nodup
-            (fun _ _ => rfl) (sep_cast hm1 (by ac_rfl))
-        have hm1_reg := bytes_merge_region hwmem1' hLenLeCap (by omega)
-          (sep_cast hm1_sm (by ac_rfl) : (bytes memBase wmem1' ⋆
-            region (memBase + BitVec.ofNat 64 memLen.toNat) (memCap.toNat - memLen.toNat) ⋆
-            (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-              cell64 (vmCtx + 16#64) memCap ⋆ (SearchMem hp h ext vs ⋆ R))) m1)
-        have hm1_vm : (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
+        have hm_vm : (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
             cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
-            (SearchMem hp h ext vs ⋆ R)) m1 := sep_cast hm1_reg (by ac_rfl)
-        clear hm_vm hm_reg hm_sm1 hcarve1 hm1 hm1_sm hm1_reg
+            (SearchMem hp h ext vs ⋆ R)) m := by
+          unfold SearchMem; exact sep_cast hm_hdr (by ac_rfl)
+        clear hm_hdr
+        refine sls_call_export_phase hExp hb hlen hLenLeCap hCapLt32 rfl hm_vm
+          fun okVsl outOff maxFlips m1 hm1_vm => ?_
+        clear hm_vm
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -480,55 +594,14 @@ public theorem vibesat_sls_wasm_fuel_wp (Γ : Env)
               · ftactic => exact hret1_vm memLen' m2 hLenLe' hLenLeCap' hm2_vm
               · ftactic => exact hret1_vm memLen' m2 hLenLe' hLenLeCap' hm2_vm
               · ftactic =>
-                have hm2_reg : (region memBase memCap.toNat ⋆
-                    (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
-                      cell64 (vmCtx + 16#64) memCap ⋆ SearchMem hp h ext vs ⋆ R)) m2 := by
-                  unfold SearchMem; exact sep_cast hm2_vm (by ac_rfl)
-                obtain ⟨wmem2, hwmem2, hm_b2⟩ := region_split_bytes hLenLeCap' (by omega) hm2_reg
-                have hm_sm2 : (SearchMem hp h ext vs ⋆
-                    (bytes memBase wmem2 ⋆
-                      region (memBase + BitVec.ofNat 64 memLen'.toNat)
-                        (memCap.toNat - memLen'.toNat) ⋆
-                      cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
-                      cell64 (vmCtx + 16#64) memCap ⋆ R)) m2 := sep_cast hm_b2 (by ac_rfl)
-                have hcarve2 := searchMem_carve_sub slsApplyArrs slsApplyArrs_subset_searchArrs
-                  slsApplyArrs_nodup hm_sm2
-                clear hm2_vm hm2_reg hm_b2 hm_sm2
-                refine wp_call_of_spec _ _
-                  (hApp (hp, memBase, memLen', BitVec.setWidth 64 outOff, ()) m2 _ X
-                    ⟨h, vs, wmem2,
-                     region (memBase + BitVec.ofNat 64 memLen'.toNat)
-                         (memCap.toNat - memLen'.toNat) ⋆
-                       cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
-                       cell64 (vmCtx + 16#64) memCap ⋆ array64 (hp - 2304#64) ext ⋆
-                       ArrSet h (searchArrs.filter (· ∉ slsApplyArrs)) vs ⋆
-                       swpSchedRegion h ⋆ R,
-                     hb, Kissat.Proofs.Lib.arrLensOk_subset slsApplyArrs_subset_searchArrs hlen,
-                     hwmem2, by omega, sep_cast hcarve2 (by ac_rfl), ?_⟩)
-                intro r wv' ph' pt' pb' m3 hr hwv' hph' hpt' hpb' vs' hm3
-                clear hcarve2
-                have hpres := slsApply_preserves_other vs wv' ph' pt' pb'
-                have hm3_sm : (SearchMem hp h ext vs' ⋆
-                    (bytes memBase wmem2 ⋆
-                      region (memBase + BitVec.ofNat 64 memLen'.toNat)
-                        (memCap.toNat - memLen'.toNat) ⋆
-                      cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
-                      cell64 (vmCtx + 16#64) memCap ⋆ R)) m3 :=
-                  searchMem_merge_sub slsApplyArrs slsApplyArrs_subset_searchArrs
-                    slsApplyArrs_nodup hpres (sep_cast hm3 (by ac_rfl))
-                have hm3_reg := bytes_merge_region hwmem2 hLenLeCap' (by omega)
-                  (sep_cast hm3_sm (by ac_rfl) : (bytes memBase wmem2 ⋆
-                    region (memBase + BitVec.ofNat 64 memLen'.toNat)
-                      (memCap.toNat - memLen'.toNat) ⋆
-                    (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
-                      cell64 (vmCtx + 16#64) memCap ⋆ (SearchMem hp h ext vs' ⋆ R))) m3)
-                clear hm3 hm3_sm
+                refine sls_call_apply_phase hApp hb hlen hLenLeCap' hCapLt32 rfl hm2_vm
+                  fun r wv' ph' pt' pb' m3 hr hwv' hph' hpt' hpb' hm3_vm => ?_
                 sym => fsteps_nogrp; ftactic =>
-                exact hQ r vs' memLen' m3 hr
+                exact hQ r _ memLen' m3 hr
                   (arrLensOk_set_slsApply hlen hwv' hph' hpt' hpb')
                   (searchSparseInv_set_slsApply hsp) hLenLe' (fun _ => hLenLeCap')
                   (by unfold wasmOptFrame WasmVmCellMem; simp only [hvm_eq, ↓reduceIte]
-                      exact sep_cast hm3_reg (by ac_rfl))
+                      exact sep_cast hm3_vm (by ac_rfl))
           · ftactic => exact hret1_vm memLen m1 (Nat.le_refl _) hLenLeCap hm1_vm
 
 public theorem vibesat_sls_wasm_wp (Γ : Env)

@@ -92,57 +92,6 @@ theorem nodup_of_getD7 {α : Type} :
         listGetD_eq_getElem7 rest d j hj] at hne ⊢
       exact hne
 
-private theorem jnzNat_pos (seen : Bool) (n : TFlat0) (rest : List TFlat0) :
-    jnzGroupSafeWork0 seen (n :: rest) =
-      jnzGroupSafeWorkNat0 seen ((workNodeCount0 (n :: rest) - 1) + 1) (n :: rest) := by
-  have hpos : 0 < workNodeCount0 (n :: rest) := by
-    dsimp only [workNodeCount0]; have := nodeCount0_pos n; omega
-  dsimp only [jnzGroupSafeWork0]
-  exact jnzGroupSafeWorkNat0_fuel_indep _ _ seen (n :: rest) (by omega) (by omega)
-
-theorem jnzGroupSafeWork0_term (seen : Bool) {n : TFlat0} (ht : isTerm0 n = true)
-    (rest : List TFlat0) :
-    jnzGroupSafeWork0 seen (n :: rest) = jnzGroupSafeWork0 seen rest := by
-  rw [jnzNat_pos]
-  cases n <;> simp [isTerm0] at ht
-  all_goals
-    dsimp only [jnzGroupSafeWorkNat0, jnzGroupSafeWork0]
-    exact jnzGroupSafeWorkNat0_fuel_indep _ _ seen rest
-      (by dsimp only [workNodeCount0, nodeCount0]; omega) (Nat.le_refl _)
-
-theorem jnzGroupSafeWork0_lin (seen : Bool) {n : TFlat0} (hlin : isTerm0 n = false)
-    (hnj : ∀ c t e, n ≠ .jnz c t e) (hng : ∀ bs k, n ≠ .group bs k) (rest : List TFlat0) :
-    jnzGroupSafeWork0 seen (n :: rest) = jnzGroupSafeWork0 seen (linK0 n :: rest) := by
-  rw [jnzNat_pos]
-  cases n with
-  | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ | store _ _ _ _ | call _ _ _ _ _ =>
-    dsimp only [jnzGroupSafeWorkNat0, jnzGroupSafeWork0, linK0]
-    exact jnzGroupSafeWorkNat0_fuel_indep _ _ seen _
-      (by dsimp only [workNodeCount0, nodeCount0]; omega) (Nat.le_refl _)
-  | jnz c t e => exact absurd rfl (hnj c t e)
-  | group bs k => exact absurd rfl (hng bs k)
-  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => simp [isTerm0] at hlin
-
-theorem jnzGroupSafeWork0_jnz (seen : Bool) (c : Arg0) (t e : TFlat0)
-    (rest : List TFlat0) :
-    jnzGroupSafeWork0 seen (.jnz c t e :: rest) = jnzGroupSafeWork0 true (e :: t :: rest) := by
-  rw [jnzNat_pos]
-  dsimp only [jnzGroupSafeWorkNat0, jnzGroupSafeWork0]
-  exact jnzGroupSafeWorkNat0_fuel_indep _ _ true _
-    (by dsimp only [workNodeCount0, nodeCount0]; omega) (Nat.le_refl _)
-
-theorem jnzGroupSafeWork0_group (seen : Bool) (bs : List (List Ty0 × TFlat0))
-    (k : TFlat0) (rest : List TFlat0) :
-    jnzGroupSafeWork0 seen (.group bs k :: rest) =
-      (!seen && jnzGroupSafeWork0 seen (k :: (bs.map Prod.snd ++ rest))) := by
-  rw [jnzNat_pos]
-  dsimp only [jnzGroupSafeWorkNat0, jnzGroupSafeWork0]
-  congr 1
-  exact jnzGroupSafeWorkNat0_fuel_indep _ _ seen _
-    (by dsimp only [workNodeCount0, nodeCount0]
-        rw [workNodeCount0_append, workNodeCount0_map_snd]; omega)
-    (Nat.le_refl _)
-
 /-! ## 2. Metadata, Liveness, Waiting Labels, & Lockstep Invariant -/
 
 /-- Compiled block-label slot metadata tracked across `Rega0` (`Sound0Part7` & `Part8`). -/
@@ -198,7 +147,7 @@ structure TaskMeta0 where
   (∀ (i : Nat) (h1 : i < m.gl.length) (h2 : i < t.lenv.length) (h3 : i < m.lT.length),
     m.gl[i].lbl = t.lenv[i] ∧ m.gl[i].pts = m.lT[i]) ∧
   WfNode0 ctx m.vT m.lT t.node ∧ t.node.sigLensFitU32 = true ∧
-  t.node.singleBlockGroups = true ∧ t.node.noNegBool = true ∧
+  t.node.noNegBool = true ∧
   SlotPoolInv0 t.freeSlots t.nextSlot st.maxSlots maxBd ∧
   t.nextSlot.toNat ≤ st.nextVid.toNat ∧
   (∀ info ∈ m.gl, LblInfoOk0 esc st ctrl info) ∧
@@ -211,7 +160,7 @@ structure TaskMeta0 where
    | some info =>
      t.lblId = info.lbl ∧ info ∈ m.gl ∧ info.waiting = false ∧
      t.venv = pushFreshVids0 info.pts.length info.outerNextVid info.outerVenv ∧
-     m.vT = pushTys0 info.pts info.outerVT ∧ info.nxt = t.nextSlot) ∧
+     m.vT = pushTys0 info.pts info.outerVT ∧ info.nxt.toNat ≤ t.nextSlot.toNat) ∧
   (∀ v < st.nextVid.toNat, LiveInTask0 esc preSt st p t v →
     (arrGetU0 st.vslot (UInt32.ofNat v)).toNat < t.nextSlot.toNat ∧
     arrGetU0 st.vslot (UInt32.ofNat v) ∉ t.freeSlots ∧
@@ -236,12 +185,12 @@ structure RegaStepInv0 (ctx : LegalCtx0) (fnIdx : UInt32) (fnMaxJump : Nat) (pre
     nextSc preSt preWork).2 = preRes
   len_pw : preWork.length = work.length
   len_mw : metas.length = work.length
-  seenJnz_safe : jnzGroupSafeWork0 seenJnz (work.map RegaTask0.node) = true
   seenJnz_ctrl : ctrl.lblSlots.size = ctrl.nextLbl.toNat
   maxJump_bd : workMaxJumpArity0 (work.map RegaTask0.node) ≤ fnMaxJump
   ctrl_fn : ctrl.fnIdx = fnIdx
   ctrl_nl : 1 ≤ ctrl.nextLbl.toNat ∧
-    ctrl.nextLbl.toNat + workNodeCount0 (work.map RegaTask0.node) < 2 ^ 31
+    ctrl.nextLbl.toNat + workNodeCount0 (work.map RegaTask0.node) < 2 ^ 31 + work.length ∧
+    workNodeCount0 (work.map RegaTask0.node) < 2 ^ 30
   st_nv : st.nextVid = preSt.nextVid
   st_vslot_sz : st.vslot.size = st.nextVid.toNat
   st_rem_sz : st.remUses.size = preRes.nextVid.toNat
@@ -284,7 +233,7 @@ theorem RegaStepInv0.preRes_uses_lt_bd {ctx : LegalCtx0} {fnIdx : UInt32} {fnMax
   have hpre := preRunAux0_inv ctx (workNodeCount0 (preWork.map PreItem0.node))
     (UInt32.ofNat (workNodeCount0 (preWork.map PreItem0.node))) nextSc preSt preWork rfl
     (by
-      have := h.pre_inv.nextSc_bound
+      have := h.pre_inv.nextSc_bound.2
       rw [u32_toNat_ofNat7, Nat.mod_eq_of_lt (by omega)]
       exact Nat.le_refl _)
     h.pre_inv
@@ -299,7 +248,7 @@ theorem taskMetaOk0_jump_lblInfo {ctx : LegalCtx0} {maxBd : Nat} {esc : Array Na
     (hlg : listGetSig0 m.lT j = some pts) :
     ∃ info ∈ m.gl,
       info.lbl = listGetU32 t.lenv j ∧ info.pts = pts ∧ LblInfoOk0 esc st ctrl info := by
-  obtain ⟨_, _, _, _, hllen, hgl_len, hgi, _, _, _, _, _, _, hinfo_ok, _, _, _⟩ := hm
+  obtain ⟨_, _, _, _, hllen, hgl_len, hgi, _, _, _, _, _, hinfo_ok, _, _, _⟩ := hm
   rw [listGetSig0_eq_listGet?] at hlg
   have hjn : j.toNat < m.lT.length := Nat.lt_of_not_le fun hge' => False.elim <| by
     have hnone_of : ∀ (xs : List (List Ty0)) (k : Nat), xs.length ≤ k → listGet? xs k = none := by
@@ -386,7 +335,7 @@ theorem preRunAux0_sub_active {ctx : LegalCtx0} {preRes : PreSt0} {nextSc : UInt
           astUses0 (UInt32.ofNat v) p.venv preSt.nextVid p.node = 0) := by
   have hle : workNodeCount0 (preWork.map PreItem0.node) ≤
       (UInt32.ofNat (workNodeCount0 (preWork.map PreItem0.node))).toNat := by
-    have := hpre_inv.nextSc_bound
+    have := hpre_inv.nextSc_bound.2
     rw [u32_toNat_ofNat7, Nat.mod_eq_of_lt (by omega)]
     exact Nat.le_refl _
   have h1 := preRunAux0_inv ctx (workNodeCount0 (preWork.map PreItem0.node))
@@ -402,7 +351,7 @@ theorem preRunAux0_sub_active {ctx : LegalCtx0} {preRes : PreSt0} {nextSc : UInt
 
 theorem preRun_step_eq7 {preRes : PreSt0} {nextSc : UInt32} {preSt : PreSt0}
     {curPre : PreItem0} {restPre : List PreItem0}
-    (hbd : nextSc.toNat + 2 * workNodeCount0 ((curPre :: restPre).map PreItem0.node) < 2 ^ 31)
+    (hbd : workNodeCount0 ((curPre :: restPre).map PreItem0.node) < 2 ^ 31)
     (hrun : (preRunAux0
       (UInt32.ofNat (workNodeCount0 ((curPre :: restPre).map PreItem0.node)))
       nextSc preSt (curPre :: restPre)).2 = preRes) :
@@ -463,7 +412,7 @@ private theorem head_protects_later_live {ctx : LegalCtx0} {fnIdx : UInt32} {fnM
   have h02 : 0 < (cur :: rest).length := Nat.zero_lt_succ _
   have h03 : 0 < metas.length := by rw [h.len_mw]; exact Nat.zero_lt_succ _
   have htm0 := h.items_ok 0 h01 h02 h03
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hwait0, _, hlive0⟩ := htm0
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hwait0, _, hlive0⟩ := htm0
   cases i with
   | zero => exact ⟨(hlive0 w hw hlive).1, (hlive0 w hw hlive).2.1⟩
   | succ i' =>
@@ -494,11 +443,11 @@ theorem activeDefScope0_live_slots_ok {ctx : LegalCtx0} {fnIdx : UInt32}
   obtain ⟨iw, hiw1, hiw2, hiw3, hlw⟩ := activeDefScope0_live_of_witness h hw_lt hew hDw hrw
   by_cases heq : iw = iv
   · subst heq
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hlive_iw⟩ :=
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hlive_iw⟩ :=
       h.items_ok iw hiw1 hiw2 hiw3
     exact ((hlive_iw w hw_lt hlw).2.2 v hv_lt hne.symm hlv).symm
   · rcases Nat.lt_or_gt_of_ne heq with hlt | hgt
-    · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hwait_iw, _, hlive_iw⟩ :=
+    · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hwait_iw, _, hlive_iw⟩ :=
         h.items_ok iw hiw1 hiw2 hiw3
       have hcov := h.later_live iw iv hiw1 hiw2 hiw3 hiv1 hiv2 hlt v hv_lt hlv
       rcases hcov with hlv_iw | ⟨info, hinfo, hwait, hmem⟩
@@ -507,7 +456,7 @@ theorem activeDefScope0_live_slots_ok {ctx : LegalCtx0} {fnIdx : UInt32}
         have hnin := (hwait_iw info hinfo hwait).2 w hw_lt hlw
         rw [← hcol] at hmem
         exact hnin hmem
-    · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hwait_iv, _, hlive_iv⟩ :=
+    · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hwait_iv, _, hlive_iv⟩ :=
         h.items_ok iv hiv1 hiv2 hiv3
       have hcov := h.later_live iv iw hiv1 hiv2 hiv3 hiw1 hiw2 hgt w hw_lt hlw
       rcases hcov with hlw_iv | ⟨info, hinfo, hwait, hmem⟩
@@ -537,7 +486,7 @@ theorem taskMetaOk0_mono_rest {ctx : LegalCtx0} {maxBd : Nat} {esc : Array Nat}
       p.scope.toNat = preSt.defScope.getD v 0 →
       (0 < st'.remUses.getD v 0 ↔ 0 < st.remUses.getD v 0)) :
     TaskMetaOk0 ctx maxBd esc preSt' st' ctrl' p t m := by
-  obtain ⟨hpn, hpv, hvl, hvlt, hll, hgl, hgi, hwf, hfit, hsbg, hnb, hpool, hnxt_nv,
+  obtain ⟨hpn, hpv, hvl, hvlt, hll, hgl, hgi, hwf, hfit, hnb, hpool, hnxt_nv,
     hinfo_ok, hwait, hentry, hlive⟩ := hm
   have hnv_le : st.nextVid.toNat ≤ st'.nextVid.toNat := by
     rw [hst_eq, hst'_eq]; exact hpre_nv
@@ -562,7 +511,7 @@ theorem taskMetaOk0_mono_rest {ctx : LegalCtx0} {maxBd : Nat} {esc : Array Nat}
       · refine Or.inr ⟨hes, ?_, (hrem w hw_lt hes hsc).mpr hpos⟩
         rw [hpre_ds w (hst_eq ▸ hw_lt)]; exact hsc
   refine ⟨hpn, hpv, hvl, fun v hv => Nat.lt_of_lt_of_le (hvlt v hv) hnv_le, hll, hgl, hgi, hwf,
-    hfit, hsbg, hnb, ⟨hpool.1, hpool.2.1, Nat.le_trans hpool.2.2.1 hms, hmxs, hpool.2.2.2.2⟩,
+    hfit, hnb, ⟨hpool.1, hpool.2.1, Nat.le_trans hpool.2.2.1 hms, hmxs, hpool.2.2.2.2⟩,
     Nat.le_trans hnxt_nv hnv_le,
     fun info hi => lblInfoOk0_mono (hinfo_ok info hi) hnl hls hnv_le hms hvsl,
     fun info hi hw => by
@@ -599,10 +548,8 @@ theorem regaStepInv0_init {ctx : LegalCtx0} (fnIdx : UInt32) (fn : TFlatFn0)
     RegaStepInv0 ctx fnIdx (maxJumpArity0 fn.body) preRes 1 (preInit0 fn.as).2 [initPre]
       false bl.st ctrl0 [initTask] [initMeta] := by
   intro preRes cap lblArr0 rega0 ctrl0 bl initTask initMeta initPre
-  have hsbg := TFlatFn0.okGuardsFull_singleBlock hg
   have hnb := TFlatFn0.okGuardsFull_noNegBool hg
   have hfit := TFlatFn0.okGuardsFull_sigLensFitU32 hg
-  have hngj := TFlatFn0.okGuardsFull_noGroupAfterJnz hg
   have hbd := TFlatFn0.okGuardsFull_boundsFitU32 hg
   simp only [TFlatFn0.sigLensFitU32, listLenFitsU32, Bool.and_eq_true, decide_eq_true_eq] at hfit
   simp only [TFlatFn0.boundsFitU32, Bool.and_eq_true, decide_eq_true_eq] at hbd
@@ -655,14 +602,16 @@ theorem regaStepInv0_init {ctx : LegalCtx0} (fnIdx : UInt32) (fn : TFlatFn0)
         simp only [initPre, UInt32.toNat_zero, UInt32.toNat_one]; exact Nat.zero_lt_one,
       fun p hp => by
         simp only [List.mem_singleton] at hp; subst hp
-        refine ⟨pushTys0 fn.as [], [], ?_, ?_, hwf, hfit.2, hsbg, hnb⟩
+        refine ⟨pushTys0 fn.as [], [], ?_, ?_, hwf, hfit.2, hnb⟩
         · simpa only [initPre, ← hinit.1, hb_venv] using hvlen_0
         · intro v hm; rw [← hnv_eq]; apply hvlt_0
           simpa only [initPre, ← hinit.1, hb_venv] using hm,
       by rw [hinit.2.1]; dsimp only [initPre]; rw [List.map_singleton]
          dsimp only [workBinderCount0]; omega,
-      by dsimp only [initPre]; rw [List.map_singleton]; dsimp only [workNodeCount0]
-         rw [UInt32.toNat_one]; omega,
+      ⟨by dsimp only [initPre]; rw [List.map_singleton, List.length_singleton]
+          dsimp only [workNodeCount0]; rw [UInt32.toNat_one]; omega,
+       by dsimp only [initPre]; rw [List.map_singleton]
+          dsimp only [workNodeCount0]; exact hbd.1.2⟩,
       by dsimp only [initPre]; rw [List.map_singleton]; dsimp only [workArgCount0]; exact hbd.2,
       fun v _ => by
         rw [hinit.2.2.2.2.2.2.1 v]
@@ -695,14 +644,14 @@ theorem regaStepInv0_init {ctx : LegalCtx0} (fnIdx : UInt32) (fn : TFlatFn0)
       pre_run := hpre_run0
       len_pw := rfl
       len_mw := rfl
-      seenJnz_safe := hngj
       seenJnz_ctrl := by simp [ctrl0, lblArr0]
       maxJump_bd := by
         dsimp only [initTask]; rw [List.map_singleton]; dsimp only [workMaxJumpArity0]; omega
       ctrl_fn := rfl
       ctrl_nl := by
-        dsimp only [ctrl0, initTask]; rw [List.map_singleton]
-        dsimp only [workNodeCount0]; rw [UInt32.toNat_one]; omega
+        dsimp only [ctrl0, initTask]; rw [List.map_singleton, List.length_singleton]
+        dsimp only [workNodeCount0]; rw [UInt32.toNat_one]
+        exact ⟨Nat.le_refl _, by omega, hbd.1.2⟩
       st_nv := hnv_eq
       st_vslot_sz := hb_vsz.trans hb_nv.symm
       st_rem_sz := by rw [hb_rem]; exact hp_us_sz
@@ -725,7 +674,7 @@ theorem regaStepInv0_init {ctx : LegalCtx0} (fnIdx : UInt32) (fn : TFlatFn0)
         simp only [List.getElem_cons_zero]
         dsimp only [initPre, initTask, initMeta, TaskMetaOk0]
         refine ⟨rfl, ?_, hvlen_0, hvlt_0, rfl, rfl, fun k hk _ _ => absurd hk (Nat.not_lt_zero _),
-          hwf, hfit.2, hsbg, hnb, hb_pool, by rw [hb_nxt, hb_nv]; exact Nat.le_refl _,
+          hwf, hfit.2, hnb, hb_pool, by rw [hb_nxt, hb_nv]; exact Nat.le_refl _,
           fun _ hm => absurd hm List.not_mem_nil,
           fun _ hm => absurd hm List.not_mem_nil, trivial, fun v hv hlv => ?_⟩
         · rw [hb_venv]; exact hinit.1
@@ -764,12 +713,12 @@ theorem regaStep0_term {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
   intro st0 ls preSt1 out
   have hcur_ok := h.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨hpn, _, _, _, _, _, _, _, _, _, _, _, hnxt_nv, _, _, _, _⟩ := hcur_ok
+  obtain ⟨hpn, _, _, _, _, _, _, _, _, _, _, hnxt_nv, _, _, _, _⟩ := hcur_ok
   have hterm_p : isTerm0 curPre.node = true := by rw [hpn]; exact hterm
   have hout : out = PreOut0.mk preSt1 nextSc restPre := by
     dsimp only [out, preStepPush0]; simp [hterm_p]
   have hp_inv := h.pre_inv.items_ok curPre List.mem_cons_self
-  obtain ⟨vT, lT, hvlen, hvlt, hwf, _, _, _⟩ := hp_inv
+  obtain ⟨vT, lT, hvlen, hvlt, hwf, _, _⟩ := hp_inv
   have hst1 := preNoteNode0_spec curPre.scope curPre.venv curPre.node preSt
     h.pre_inv.defScope_sz h.pre_inv.uses_sz h.pre_inv.escaped_sz hvlt
     (hvlen ▸ wfNode0_nodeArgsInVenv0 hwf)
@@ -806,8 +755,10 @@ theorem regaStep0_term {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
       by rw [hst1.1]; have := h.pre_inv.nextVid_bound
          rw [List.map_cons] at this; dsimp only [workBinderCount0] at this
          rw [hbc0] at this; omega,
-      by have hns := h.pre_inv.nextSc_bound; have hnp := nodeCount0_pos curPre.node
-         rw [List.map_cons] at hns; dsimp only [workNodeCount0] at hns; omega,
+      ⟨by have hns := h.pre_inv.nextSc_bound.1; have hnp := nodeCount0_pos curPre.node
+          rw [List.map_cons, List.length_cons] at hns; dsimp only [workNodeCount0] at hns; omega,
+       by have hns := h.pre_inv.nextSc_bound.2; have hnp := nodeCount0_pos curPre.node
+          rw [List.map_cons] at hns; dsimp only [workNodeCount0] at hns; omega⟩,
       by have := h.pre_inv.argCount_bound
          rw [List.map_cons] at this; dsimp only [workArgCount0] at this; omega,
       fun v hv => by
@@ -819,7 +770,7 @@ theorem regaStep0_term {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
         split at hv1 <;> { rw [hv1.1]; omega }⟩
   have hpre_run' : (preRunAux0 (UInt32.ofNat (workNodeCount0 (out.work.map PreItem0.node)))
       out.nextScope out.st out.work).2 = preRes :=
-    preRun_step_eq7 h.pre_inv.nextSc_bound h.pre_run
+    preRun_step_eq7 (by have := h.pre_inv.nextSc_bound.2; omega) h.pre_run
   have hst0_nv : st0.nextVid = st.nextVid := by
     dsimp only [st0, regaPrependLbl0]; split <;> rfl
   have hst0_vslot : st0.vslot = st.vslot := by
@@ -895,9 +846,6 @@ theorem regaStep0_term {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
       pre_run := hpre_run'
       len_pw := by rw [hout, hlw]; simpa using h.len_pw
       len_mw := by rw [hlw]; simpa using h.len_mw
-      seenJnz_safe := by
-        rw [hlw]; have hs := h.seenJnz_safe
-        simp only [List.map_cons] at hs; rwa [← jnzGroupSafeWork0_term seenJnz hterm]
       seenJnz_ctrl := by rw [hlc]; exact h.seenJnz_ctrl
       maxJump_bd := by
         rw [hlw]; have hm := h.maxJump_bd
@@ -905,8 +853,9 @@ theorem regaStep0_term {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
       ctrl_fn := hlc ▸ h.ctrl_fn
       ctrl_nl := by
         rw [hlc, hlw]; have hnl := h.ctrl_nl
-        rw [List.map_cons] at hnl; dsimp only [workNodeCount0] at hnl
-        exact ⟨hnl.1, by have := nodeCount0_pos cur.node; omega⟩
+        rw [List.map_cons, List.length_cons] at hnl; dsimp only [workNodeCount0] at hnl
+        exact ⟨hnl.1, by have := nodeCount0_pos cur.node; omega,
+          by have := nodeCount0_pos cur.node; omega⟩
       st_nv := by rw [hout, hlnv, hst1.1, h.st_nv]
       st_vslot_sz := by rw [hlnv, hlvsl]; exact h.st_vslot_sz
       st_rem_sz := by rw [hlrem]; exact h.st_rem_sz
@@ -1014,17 +963,17 @@ theorem regaStep0_lin {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
   intro st0 ls preSt1 out m0
   have hcur_ok := h.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨hpn, hpv, hvlen, hvlt, hllen, hgl, hgi, hwf, hfit, hsbg, hnb, hpool, hnxt_nv,
+  obtain ⟨hpn, hpv, hvlen, hvlt, hllen, hgl, hgi, hwf, hfit, hnb, hpool, hnxt_nv,
     hinfo_ok, hwait, hentry, hlive⟩ := hcur_ok
   have hlin_p : isTerm0 curPre.node = false := by rw [hpn]; exact hlin
   have hnj_p : ∀ c t e, curPre.node ≠ .jnz c t e := fun c t e he => hnj c t e (hpn ▸ he)
   have hng_p : ∀ bs k, curPre.node ≠ .group bs k := fun bs k he => hng bs k (hpn ▸ he)
-  obtain ⟨hcnt_lt, hvlen_l, hwfl, hfitl, hsbgl, hnbl, hbc_l, hac_l, hnc_l, hmja_l⟩ :=
-    wfNode0_lin_inv hwf hfit hsbg hnb hlin hnj hng
+  obtain ⟨hcnt_lt, hvlen_l, hwfl, hfitl, hnbl, hbc_l, hac_l, hnc_l, hmja_l⟩ :=
+    wfNode0_lin_inv hwf hfit hnb hlin hnj hng
   have hsub := preRunAux0_sub_active h.pre_inv h.pre_run
   obtain ⟨⟨hpr_nv, hpr_ds_sz, hpr_us_sz, hpr_es_sz, hpr_ds_eq, hpr_us_eq⟩, hpr_noesc⟩ := hsub
   have hp_inv := h.pre_inv.items_ok curPre List.mem_cons_self
-  obtain ⟨vT', lT', hvlen', hvlt', hwf', hfit', hsbg', hnb'⟩ := hp_inv
+  obtain ⟨vT', lT', hvlen', hvlt', hwf', hfit', hnb'⟩ := hp_inv
   have hst1 := preNoteNode0_spec curPre.scope curPre.venv curPre.node preSt
     h.pre_inv.defScope_sz h.pre_inv.uses_sz h.pre_inv.escaped_sz hvlt'
     (hvlen' ▸ wfNode0_nodeArgsInVenv0 hwf')
@@ -1043,8 +992,8 @@ theorem regaStep0_lin {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
     preStepPush0_lin_eq curPre preSt1 nextSc restPre hlin_p hnj_p hng_p
   let cnt := linCnt0 cur.node
   have hcnt_eq : linCnt0 curPre.node = cnt := by rw [hpn]
-  obtain ⟨_, hvlen_l', hwfl', hfitl', hsbgl', hnbl', hbc_l', hac_l', hnc_l', _⟩ :=
-    wfNode0_lin_inv hwf' hfit' hsbg' hnb' hlin_p hnj_p hng_p
+  obtain ⟨_, hvlen_l', hwfl', hfitl', hnbl', hbc_l', hac_l', hnc_l', _⟩ :=
+    wfNode0_lin_inv hwf' hfit' hnb' hlin_p hnj_p hng_p
   have hnv_b : preSt1.nextVid.toNat + cnt.toNat < 2 ^ 32 := by
     rw [hst1.1]
     have hb := h.pre_inv.nextVid_bound
@@ -1116,20 +1065,23 @@ theorem regaStep0_lin {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
               (legalNextVenv0 curPre.node vT').length := by
             rw [pushFreshVids0_length, hvlen', ← hcnt_eq]
             exact hvlen_l'.symm
-          refine ⟨legalNextVenv0 curPre.node vT', lT', hvl_eq, ?_, hwfl', hfitl', hsbgl', hnbl'⟩
+          refine ⟨legalNextVenv0 curPre.node vT', lT', hvl_eq, ?_, hwfl', hfitl', hnbl'⟩
           dsimp only
           intro v hm
           rw [hst1.1] at hm
           exact hvlt_pre' v (by rw [hbind_pre.1, hst1.1]; exact hm)
-        · obtain ⟨vT2, lT2, hvl2, hvlt2, hwf2, hfit2, hsbg2, hnb2⟩ :=
+        · obtain ⟨vT2, lT2, hvl2, hvlt2, hwf2, hfit2, hnb2⟩ :=
             h.pre_inv.items_ok p (List.mem_cons_of_mem _ hp')
           exact ⟨vT2, lT2, hvl2, fun v hm => Nat.lt_of_lt_of_le (hvlt2 v hm) (Nat.le_add_right _ _),
-            hwf2, hfit2, hsbg2, hnb2⟩,
+            hwf2, hfit2, hnb2⟩,
       by rw [hbind_pre.2.1, hst1.1]; have := h.pre_inv.nextVid_bound
          rw [List.map_cons] at this ⊢; dsimp only [workBinderCount0] at this ⊢
          rw [← hcnt_eq]; omega,
-      by have hns := h.pre_inv.nextSc_bound
-         rw [List.map_cons] at hns ⊢; dsimp only [workNodeCount0] at hns ⊢; omega,
+      ⟨by have hns := h.pre_inv.nextSc_bound.1
+          rw [List.map_cons, List.length_cons] at hns ⊢; dsimp only [workNodeCount0] at hns ⊢
+          omega,
+       by have hns := h.pre_inv.nextSc_bound.2
+          rw [List.map_cons] at hns ⊢; dsimp only [workNodeCount0] at hns ⊢; omega⟩,
       by have hac := h.pre_inv.argCount_bound
          rw [List.map_cons] at hac ⊢; dsimp only [workArgCount0] at hac ⊢; omega,
       fun v hv => by
@@ -1146,7 +1098,7 @@ theorem regaStep0_lin {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
           rw [List.map_cons] at hb ⊢; dsimp only [workArgCount0] at hb ⊢; omega⟩
   have hpre_run' : (preRunAux0 (UInt32.ofNat (workNodeCount0 (out.work.map PreItem0.node)))
       out.nextScope out.st out.work).2 = preRes :=
-    preRun_step_eq7 h.pre_inv.nextSc_bound h.pre_run
+    preRun_step_eq7 (by have := h.pre_inv.nextSc_bound.2; omega) h.pre_run
   have hsub' := preRunAux0_sub_active hpre_inv' hpre_run'
   have hrel := relNodeArgs0_spec preRes.escaped st0.vslot cur.venv cur.node
     ⟨st0.remUses, cur.freeSlots⟩ preRes.nextVid.toNat cur.nextSlot (by have := h.preRes_nv; omega)
@@ -1565,10 +1517,6 @@ theorem regaStep0_lin {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
       pre_run := hpre_run'
       len_pw := by rw [hout, hls_eq.2.2]; simpa using h.len_pw
       len_mw := by rw [hls_eq.2.2]; simpa using h.len_mw
-      seenJnz_safe := by
-        rw [hls_eq.2.2]; have hs := h.seenJnz_safe
-        simp only [List.map_cons] at hs
-        rwa [jnzGroupSafeWork0_lin seenJnz hlin hnj hng] at hs
       seenJnz_ctrl := by rw [hls_eq.2.1]; exact h.seenJnz_ctrl
       maxJump_bd := by
         rw [hls_eq.2.2]; have hm := h.maxJump_bd
@@ -1577,8 +1525,8 @@ theorem regaStep0_lin {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
       ctrl_fn := hls_eq.2.1 ▸ h.ctrl_fn
       ctrl_nl := by
         rw [hls_eq.2.1, hls_eq.2.2]; have hnl := h.ctrl_nl
-        rw [List.map_cons] at hnl ⊢; dsimp only [workNodeCount0] at hnl ⊢
-        exact ⟨hnl.1, by omega⟩
+        rw [List.map_cons, List.length_cons] at hnl ⊢; dsimp only [workNodeCount0] at hnl ⊢
+        exact ⟨hnl.1, by omega, by omega⟩
       st_nv := by rw [hls_eq.1, hbl_nv_eq]
       st_vslot_sz := by rw [hls_eq.1, hbr_vsz, hbr_nv]
       st_rem_sz := by rw [hls_eq.1, hrem_eq_rr]; exact hrel.1
@@ -1617,7 +1565,7 @@ theorem regaStep0_lin {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
             intro idx h1 h2 h3; exact hgi idx h1 h2 h3
           refine ⟨hpn ▸ rfl, hbl_venv_eq.symm,
             by rw [hbr_venv, pushFreshVids0_length, hvlen, hvlen_l], hvlt_bl, hllen, hgl,
-            hgi', hwfl, hfitl, hsbgl, hnbl, hbr_pool,
+            hgi', hwfl, hfitl, hnbl, hbr_pool,
             by dsimp only [bl, bl0] at hbr_nv hbr_nhi ⊢; rw [hbr_nv, hst1_nv]; omega,
             fun info hi => lblInfoOk0_mono (hinfo_ok info hi) (Nat.le_refl _) (fun _ _ _ => rfl)
               (by rw [hbr_nv, hst1_nv]; exact Nat.le_add_right _ _)

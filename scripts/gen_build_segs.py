@@ -1152,7 +1152,7 @@ def render_arch_seg(mf: BuildManifest, arch: ArchInfo, seg: SegSpec) -> str:
     lines = [
         "module",
         "",
-        "public import LeanQbe.T.MainCertSeg",
+        "public import LeanQbe.T.MainCertSegApi",
         f"public import {arch.lemmas_mod}",
         f"public import {inl_mod}",
         "import LeanQbe.T.MainCertFlat",
@@ -1220,7 +1220,7 @@ def render_arch_heavy_fn(
     lines = [
         "module",
         "",
-        "public import LeanQbe.T.MainCertSeg",
+        "public import LeanQbe.T.MainCertSegApi",
         f"public import {arch.lemmas_mod}",
         f"public import {inl_mod}",
         "import LeanQbe.T.MainCertFlat",
@@ -1271,7 +1271,7 @@ def render_arch_full(mf: BuildManifest, arch: ArchInfo) -> str:
     inl_full = f"{mf.base_ns}.Inl.Full"
 
     pub_imports = [
-        "public import LeanQbe.T.MainCertSeg",
+        "public import LeanQbe.T.MainCertSegApi",
         f"public import {arch.lemmas_mod}",
         f"public import {mf.src_full_mod}",
         f"public import {inl_full}",

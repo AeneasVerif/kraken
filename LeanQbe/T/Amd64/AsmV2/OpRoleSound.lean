@@ -1261,6 +1261,15 @@ theorem prefix_fields_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : 
     rw [hsp] at h
     exact ⟨h.2.2.2.1, h.2.2.2.2.1⟩
 
+theorem prefix66_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+    {env : FieldEnv} (hfin : FinalEnvAt p d isOne isRel env)
+    {hF3 : Bool} {rex? : Option (Bool × Bool × Bool × Bool)}
+    (hsp : p.spine = .legacy false hF3 rex?) :
+    env.get "PREFIX66" = 0 := by
+  have h := hfin.1.2.2.2.2.2.2
+  rw [hsp] at h
+  exact h.2.2.2.1.2
+
 theorem prefix_fields_of_final_adx {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} (hfin : FinalEnvAt p d isOne isRel env)
     (hadx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = true) :

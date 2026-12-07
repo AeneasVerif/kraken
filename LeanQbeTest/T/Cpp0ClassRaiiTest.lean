@@ -21,6 +21,7 @@ import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 import LeanQbe.T.Frontend.C0.Cpp.CoreElab
 import LeanQbe.T.PrintC
+import LeanQbeTest.T.Common.StrUtil
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
@@ -28,6 +29,7 @@ meta import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 meta import LeanQbe.T.Frontend.C0.Cpp.CoreElab
 meta import LeanQbe.T.PrintC
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # C++0 PR-CPP-2 Classes, Static Dispatch, SROA & Lexical RAII Test Suite (`Cpp0ClassRaiiTest`)
@@ -48,7 +50,7 @@ End-to-end verification of PR-CPP-2 (`ClassRaii` + `ClassRaiiLower`):
      (4) nested `continue` + `for`-init vs `for`-body, (5) braced `switch` arms, (6) forward `goto`
      leaving nested scopes, (7) recursive member-subobject destruction in reverse order (`321`),
      (8) shadowed RAII variable names + `check()`/`c0_assume()` abort parity.
-2. Fail-closed negative diagnostic tests (`errHas`):
+2. Fail-closed negative diagnostic tests (`errContains`):
    - `private:` field / method / static method / ctor / dtor violations.
    - Calling non-`const` method on `const` local / `const T &` / `const T *` / inside `const`
      method, mutating field inside `const` method.
@@ -78,13 +80,7 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open scoped LeanQbe.T.FC
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
+open LeanQbeTest.T.Common.StrUtil (strContains errContains)
 
 /-! ## Local Test Elaboration Command Using `CoreElab` + `compileCpp0ClassRaii` -/
 
@@ -627,13 +623,14 @@ private def raiiHdrRes : Except String String :=
 #guard raiiC99Res.isOk
 #guard raiiHdrRes.isOk
 #guard match raiiC99Res with
-  | .ok s => strHas s "lean__diag_scoped_normal" && strHas s "lean__diag_scoped_early_ret" &&
-             strHas s "lean__raii_forward_goto" && strHas s "lean__raii_nested_subobjs" &&
-             strHas s "lean__ExprHandle__shifted" && strHas s "lean__accum_sroa_run"
+  | .ok s => strContains s "lean__diag_scoped_normal" &&
+             strContains s "lean__diag_scoped_early_ret" &&
+             strContains s "lean__raii_forward_goto" && strContains s "lean__raii_nested_subobjs" &&
+             strContains s "lean__ExprHandle__shifted" && strContains s "lean__accum_sroa_run"
   | .error _ => false
 #guard match raiiHdrRes with
-  | .ok s => strHas s "extern \"C\"" && strHas s "lean__diag_scoped_early_ret" &&
-             strHas s "lean__handle_dispatch"
+  | .ok s => strContains s "extern \"C\"" && strContains s "lean__diag_scoped_early_ret" &&
+             strContains s "lean__handle_dispatch"
   | .error _ => false
 
 /-! ## 4. Additional Positive Pipeline, Round-Trip & Control-Flow Tests -/
@@ -802,12 +799,12 @@ u32 early_from_for(S & s, u32 n) {
 
 end PositiveClassRaiiTests
 
-/-! ## 5. Fail-Closed Negative Diagnostic Tests (`errHas`) -/
+/-! ## 5. Fail-Closed Negative Diagnostic Tests (`errContains`) -/
 
 section NegativeClassRaiiTests
 
 -- 5.1 Visibility (`private:` field, method, static method, ctor, dtor)
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class Secret {
   u32 hidden;
 public:
@@ -816,7 +813,7 @@ public:
 u32 bad(const Secret & s) { return s.hidden; }
 ") "cannot access private field 'Secret::hidden'"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 struct Mixed {
 private:
   u32 hidden;
@@ -826,7 +823,7 @@ public:
 void bad(Mixed & m) { m.hidden = 1u; }
 ") "cannot access private field 'Mixed::hidden'"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class PrivMeth {
   u32 x;
   u32 helper() const { return x; }
@@ -836,7 +833,7 @@ public:
 u32 bad(const PrivMeth & p) { return p.helper(); }
 ") "cannot access private method 'PrivMeth::helper'"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class PrivStatic {
   static u32 secret() { return 1u; }
 public:
@@ -845,7 +842,7 @@ public:
 u32 bad(void) { return PrivStatic::secret(); }
 ") "cannot access private method 'PrivStatic::secret'"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class PrivCtor {
   u32 x;
   PrivCtor(u32 v) : x(v) {}
@@ -855,7 +852,7 @@ public:
 u32 bad(void) { PrivCtor p(1u); return p.get(); }
 ") "cannot access private constructor of class 'PrivCtor'"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class PrivDtor {
   u32 * p;
   ~PrivDtor() { *p = 0u; }
@@ -866,7 +863,7 @@ void bad(u32 * q) { PrivDtor d(q); }
 ") "cannot access private destructor '~PrivDtor'"
 
 -- 5.2 Non-`const` method on `const` object / `const &` / `const *` / inside `const` method
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class C {
   u32 x;
 public:
@@ -876,7 +873,7 @@ public:
 void bad(void) { const C c(1u); c.bump(); }
 ") "cannot call non-const method 'C::bump' on const object"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class C {
   u32 x; u32 y; u64 z;
 public:
@@ -885,7 +882,7 @@ public:
 void bad(C const & c) { c.bump(); }
 ") "cannot call non-const method 'C::bump' on const object"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class C {
   u32 x;
 public:
@@ -894,7 +891,7 @@ public:
 void bad(const C * p) { p->bump(); }
 ") "cannot call non-const method 'C::bump' on const object"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class C {
   u32 x;
 public:
@@ -903,7 +900,7 @@ public:
 };
 ") "cannot call non-const method 'C::bump' on const object"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class C {
   u32 x;
 public:
@@ -911,7 +908,7 @@ public:
 };
 ") "cannot modify const member 'x'"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class C {
   u32 x;
 public:
@@ -920,7 +917,7 @@ public:
 ") "cannot modify field 'x' through pointer to const"
 
 -- 5.3 Non-copyable RAII classes (user dtor & subobject dtor) & deleted copy ctor
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class G {
   u32 * p;
 public:
@@ -930,7 +927,7 @@ public:
 void bad(u32 * q) { G g1(q); G g2 = g1; }
 ") "has a destructor and is non-copyable"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class G {
   u32 * p;
 public:
@@ -940,7 +937,7 @@ public:
 void bad(u32 * q) { G g1(q); auto g2 = g1; }
 ") "has a destructor and is non-copyable"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class G {
   u32 * p;
 public:
@@ -950,7 +947,7 @@ public:
 void bad(u32 * q) { G g1(q); G g2(q); g2 = g1; }
 ") "has a destructor and is non-copyable"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class G {
   u32 * p;
 public:
@@ -960,7 +957,7 @@ public:
 void take(G g) {}
 ") "has a destructor and is non-copyable"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class Inner {
   u32 * p;
 public:
@@ -975,7 +972,7 @@ public:
 void bad(u32 * q) { Wrap w1(q); Wrap w2 = w1; }
 ") "has a destructor and is non-copyable"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class NoCopy {
   u64 x;
 public:
@@ -985,7 +982,7 @@ public:
 void bad(void) { NoCopy a(1ULL); NoCopy b = a; }
 ") "deleted copy constructor"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class G {
   u32 * p;
 public:
@@ -996,7 +993,7 @@ void bad(void) { G g; }
 ") "cannot be uninitialized"
 
 -- 5.4 `goto` bypassing RAII initialization (same block, from nested `if`, or into nested scope)
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class G {
   u32 * p;
 public:
@@ -1011,7 +1008,7 @@ skip:
 }
 ") "bypasses initialization of RAII variable"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class G {
   u32 * p;
 public:
@@ -1028,7 +1025,7 @@ skip:
 }
 ") "bypasses initialization of RAII variable"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class G {
   u32 * p;
 public:
@@ -1046,7 +1043,7 @@ void bad(u32 * q) {
 ") "cannot jump into a nested or sibling scope"
 
 -- 5.5 Unbraced RAII variable directly inside `switch case:` arm
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class G {
   u32 * p;
 public:
@@ -1065,7 +1062,7 @@ void bad(u32 * q, u32 k) {
 ") "must be enclosed in a '{ ... }' block"
 
 -- 5.6 Local non-SROA `>7`-field class & local fixed-array class (fail-closed!)
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 struct Big8 {
   u64 f0; u64 f1; u64 f2; u64 f3;
   u64 f4; u64 f5; u64 f6; u64 f7;
@@ -1076,7 +1073,7 @@ u64 bad(void) {
 }
 ") "non-SROA class 'Big8'"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class Big8C {
   u64 f0; u64 f1; u64 f2; u64 f3;
   u64 f4; u64 f5; u64 f6; u64 f7;
@@ -1086,7 +1083,7 @@ public:
 void bad(void) { Big8C b(1ULL); }
 ") "non-SROA class 'Big8C'"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class HasArr {
   u32 buf[4];
 public:
@@ -1096,7 +1093,7 @@ void bad(void) { HasArr h; }
 ") "non-SROA class 'HasArr'"
 
 -- 5.7 Static method discipline, out-of-line mismatch, and bad member initializers
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class C {
   u32 x;
 public:
@@ -1105,7 +1102,7 @@ public:
 u32 bad(void) { return C::get(); }
 ") "cannot call non-static member function 'C::get' without an object"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class C {
   u32 x;
 public:
@@ -1113,7 +1110,7 @@ public:
 };
 ") "cannot access non-static member field 'C::x' inside static method"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class C {
   u32 x;
 public:
@@ -1121,7 +1118,7 @@ public:
 };
 ") "'this' cannot be used inside static method"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class C {
   u32 x;
 public:
@@ -1130,7 +1127,7 @@ public:
 u32 C::get() { return x; }
 ") "does not match any declaration in class 'C'"
 
-#guard errHas (compileCpp0ClassRaii "
+#guard errContains (compileCpp0ClassRaii "
 class C {
   u32 x;
 public:

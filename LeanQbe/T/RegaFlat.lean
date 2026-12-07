@@ -214,10 +214,15 @@ def jnzSetupFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nl ipT ipE :
     fuseJnzChoiceFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft (fun inv l =>
       I.gpr.cmpZeroJcc (if inv then co.neg else co) w r l) fwd
   | .cmpZeroMem co w x aa cc =>
+    fuseJnzChoiceFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft (fun inv l =>
+      I.gpr.cmpZeroMemJcc?.bind fun f => f (if inv then co.neg else co) w aa l) fwd <|>
     (I.gpr.cmpMem co w aa (.imm 0#w) (.flag cc)).map fun (cmpCode, cl) =>
       let fl := (cmpMemRes I st1 co w (.var x) (.immBits w 0#64) (.flag cc) cmpCode cl).2.2.1
       finishCmpJnzFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft fwd cc cmpCode cl fl
   | .cmpZeroMemZext co w x rb ri sc d cc =>
+    fuseJnzChoiceFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft (fun inv l =>
+      I.gpr.cmpZeroMemZextIdxJcc?.bind fun f => f (if inv then co.neg else co) w rb ri sc d l)
+      fwd <|>
     (I.gpr.cmpMemZextIdx co w rb ri sc d (.imm 0#w) (.flag cc)).map fun (cmpCode, cl) =>
       let fl := (cmpMemRes I st1 co w (.var x) (.immBits w 0#64) (.flag cc) cmpCode cl).2.2.1
       finishCmpJnzFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft fwd cc cmpCode cl fl
@@ -340,8 +345,12 @@ def deferJnzNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
           match findJnzCond I h.nslots stAfter nv with
           | some (.flag _) => true
           | some (.cmpZero co w r) => (I.gpr.cmpZeroJcc co w r (lname fn nl)).isSome
-          | some (.cmpZeroMem _ _ _ _ cc)
-          | some (.cmpZeroMemZext _ _ _ _ _ _ _ cc)
+          | some (.cmpZeroMem co w _ aa cc) =>
+            h.dest.find? nv != some (.flag cc) ||
+              (I.gpr.cmpZeroMemJcc?.bind fun f => f co w aa (lname fn nl)).isSome
+          | some (.cmpZeroMemZext co w _ rb ri sc d cc) =>
+            h.dest.find? nv != some (.flag cc) ||
+              (I.gpr.cmpZeroMemZextIdxJcc?.bind fun f => f co w rb ri sc d (lname fn nl)).isSome
           | some (.cmpZeroFlag _ _ _ _ cc) => h.dest.find? nv != some (.flag cc)
           | some (.testImm neg w r mask) => (I.gpr.testJcc neg w r mask (lname fn nl)).isSome
           | _ => false

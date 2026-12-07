@@ -11,9 +11,9 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import Lean
 meta import LeanQbe.T.MainHints
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeTest.T.XcapBridgeTest
 
 /-!
@@ -112,10 +112,10 @@ theorem x64OpaqueIncBody_op :
 def x64OpaqueIncCode : List Directive :=
   opaqueIncCode x64Target x64OpaqueIncBody
 
-splice_module_hints x64CallerHints x64Target.toIsa x64LegalTarget callerFns
+splice_module_hints x64CallerHints x64Isa x64LegalTarget callerFns
 
 splice_chunk_literals x64CallerCode x64CallerBounds x64CallerSigs
-  x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
+  x64Isa x64LegalTarget x64Frame.raBytes
   opaqueExtCallees [] 0 callerFns x64CallerHints
 
 theorem x64Caller_cm :

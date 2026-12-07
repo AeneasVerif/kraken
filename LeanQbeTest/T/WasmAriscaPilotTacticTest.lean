@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbeTest.T.WasmAriscaPilotTacticCore
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.WasmAriscaPilotTactic
 
 /-!
@@ -37,11 +38,11 @@ theorem bv2_mul_add_distrib (a b c : BitVec 2) : a * (b + c) = a * b + a * c := 
 theorem bv4_xor_add_identity (a : BitVec 4) : (a + 1#4) ^^^ 0#4 = 1#4 + a := by
   arisca_wasm_decide
 
-#print axioms bv2_add_comm
-#print axioms bv2_mul_comm
-#print axioms bv4_add_comm
-#print axioms bv4_mul_comm
-#print axioms bv2_mul_add_distrib
-#print axioms bv4_xor_add_identity
+#assert_std3 bv2_add_comm
+#assert_std3 bv2_mul_comm
+#assert_std3 bv4_add_comm
+#assert_std3 bv4_mul_comm
+#assert_std3 bv2_mul_add_distrib
+#assert_std3 bv4_xor_add_identity
 
 end LeanQbeTest.T.WasmAriscaPilotTacticTest

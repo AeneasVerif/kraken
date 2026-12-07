@@ -5,6 +5,8 @@ import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # Kissat-Scale `c0_record_bytes!` Stress Tests (144-field `FullHdr`, 1152B)
@@ -401,18 +403,18 @@ theorem kissat_call_dimacs_bump_safe (Γ : Env) (X : XPost) (h dv : BitVec 64) (
 
 /-! ## 5. Axiom audit (standard axioms only, zero `sorryAx`) -/
 
-#eval Lean.collectAxioms ``kissat_upd_4_safe
-#eval Lean.collectAxioms ``kissat_upd_4_alg_safe
-#eval Lean.collectAxioms ``kissat_upd_8_safe
-#eval Lean.collectAxioms ``kissat_upd_12_safe
-#eval Lean.collectAxioms ``kissat_upd_16_safe
-#eval Lean.collectAxioms ``kissat_export_min_step_safe
-#eval Lean.collectAxioms ``fullhdr_plus_slack_to_region
-#eval Lean.collectAxioms ``fullhdr_plus_zero_slack_to_region
-#eval Lean.collectAxioms ``kissat_init_hdr_of_region
-#eval Lean.collectAxioms ``kissat_dimacs_inj
-#eval Lean.collectAxioms ``fullhdr_inj
-#eval Lean.collectAxioms ``dimacs_bump_safe
-#eval Lean.collectAxioms ``kissat_call_dimacs_bump_safe
+#assert_std3 kissat_upd_4_safe
+#assert_std3 kissat_upd_4_alg_safe
+#assert_std3 kissat_upd_8_safe
+#assert_std3 kissat_upd_12_safe
+#assert_std3 kissat_upd_16_safe
+#assert_std3 kissat_export_min_step_safe
+#assert_std3 fullhdr_plus_slack_to_region
+#assert_std3 fullhdr_plus_zero_slack_to_region
+#assert_std3 kissat_init_hdr_of_region
+#assert_std3 kissat_dimacs_inj
+#assert_std3 fullhdr_inj
+#assert_std3 dimacs_bump_safe
+#assert_std3 kissat_call_dimacs_bump_safe
 
 end FCRecordKissatScaleTest

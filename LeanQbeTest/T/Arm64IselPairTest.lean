@@ -12,9 +12,11 @@ import LeanQbe.T.MainFlat
 import LeanQbe.T.Driver
 import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbeTest.T.Arm64DirPreds
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.IselPair
 meta import LeanQbe.T.Arm64.AsmV2.ElfLower
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
+meta import LeanQbe.T.Arm64.IselPairLemmas6
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Kissat.Plain1
@@ -739,13 +741,13 @@ theorem arm64_lowerFn_pair_correct (host : armMach.Host) (hints : armIsa.Hints) 
     armTarget.FnSpec host f.name (Func.spec Γ f.body) n nX :=
   lowerFn_pair_correct host hints E f Γ n nX bound hwf hl hc hu hfr hn hcal hex
 
-#print axioms LeanQbe.T.Arm64.pairDirs_filterMap_label
-#print axioms LeanQbe.T.Arm64.label_mem_pairDirs_iff
-#print axioms LeanQbe.T.Arm64.pairStep3_effects_iff
-#print axioms LeanQbe.T.Arm64.lowerFn_pair_correct
-#print axioms LeanQbeTest.T.Arm64IselPairTest.stp64Neg_roundtrip
-#print axioms LeanQbeTest.T.Arm64IselPairTest.ldp32Gpr_roundtrip
-#print axioms LeanQbeTest.T.Arm64IselPairTest.armTarget_postPairOk
-#print axioms LeanQbeTest.T.Arm64IselPairTest.arm64_lowerFn_pair_correct
+#assert_std3 LeanQbe.T.Arm64.pairDirs_filterMap_label
+#assert_std3 LeanQbe.T.Arm64.label_mem_pairDirs_iff
+#assert_std3 LeanQbe.T.Arm64.pairStep3_effects_iff
+#assert_std3 LeanQbe.T.Arm64.lowerFn_pair_correct
+#assert_std3 LeanQbeTest.T.Arm64IselPairTest.stp64Neg_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64IselPairTest.ldp32Gpr_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64IselPairTest.armTarget_postPairOk
+#assert_std3 LeanQbeTest.T.Arm64IselPairTest.arm64_lowerFn_pair_correct
 
 end LeanQbeTest.T.Arm64IselPairTest

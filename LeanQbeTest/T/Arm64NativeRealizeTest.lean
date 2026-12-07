@@ -3,7 +3,7 @@ module
 import LeanQbe.T.Arm64.Native.Realize
 import LeanQbe.T.Arm64.Native.RealizeElab
 import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Logic.MemLemmas
@@ -12,7 +12,7 @@ import LeanQbe.T.WPLemmas
 import LeanQbeTest.T.Common.Fixtures
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.Native.RealizeElab
 meta import LeanQbe.T.Arm64.AsmV2.CodeImageBridge
 meta import LeanQbeTest.T.Common.Fixtures

@@ -29,6 +29,17 @@ from typing import Any
 sys.dont_write_bytecode = True
 
 HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+if str(ROOT / "scripts/perf") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts/perf"))
+
+from bench_util import (  # noqa: E402
+    normalize_arch,
+    read_proc_stat as read_cpu_stat,
+    select_idle_cpus as _bu_select_idle_cpus,
+    sibling_util_delta,
+)
+
 VENDOR = HERE / "vendor"
 BUILD = HERE / "build"
 FIAT_DIR = VENDOR / "fiat-crypto"
@@ -275,12 +286,7 @@ FIAT_C_UNITS = [
 
 
 def detect_arch() -> str:
-    m = platform.machine().lower()
-    if m in ("x86_64", "amd64"):
-        return "x86_64"
-    if m in ("aarch64", "arm64"):
-        return "aarch64"
-    return m
+    return normalize_arch(platform.machine())
 
 
 def detect_cpu_info() -> dict[str, Any]:
@@ -305,99 +311,8 @@ def detect_cpu_info() -> dict[str, Any]:
     return info
 
 
-_SIBLINGS_CACHE: dict[int, list[int]] = {}
-_PROC_STAT_FH: Any = None
-
-
-def read_cpu_stat() -> dict[int, tuple[int, int]]:
-    global _PROC_STAT_FH
-    for att in range(8):
-        try:
-            if _PROC_STAT_FH is None:
-                _PROC_STAT_FH = open("/proc/stat", "r")
-            else:
-                _PROC_STAT_FH.seek(0)
-            txt = _PROC_STAT_FH.read()
-            res: dict[int, tuple[int, int]] = {}
-            for line in txt.splitlines():
-                if line.startswith("cpu") and len(line) > 3 and line[3].isdigit():
-                    parts = line.split()
-                    vals = [int(x) for x in parts[1:]]
-                    res[int(parts[0][3:])] = (vals[3] + vals[4], sum(vals))
-            return res
-        except OSError:
-            if _PROC_STAT_FH is not None:
-                try:
-                    _PROC_STAT_FH.close()
-                except OSError:
-                    pass
-                _PROC_STAT_FH = None
-            if att == 7:
-                raise
-            time.sleep(0.5)
-    raise RuntimeError("unreachable")
-
-
-def cpu_siblings(c: int) -> list[int]:
-    if c not in _SIBLINGS_CACHE:
-        topo = pathlib.Path(f"/sys/devices/system/cpu/cpu{c}/topology/thread_siblings_list")
-        out: list[int] = []
-        if topo.exists():
-            for tok in topo.read_text().strip().split(","):
-                if "-" in tok:
-                    a, b = tok.split("-", 1)
-                    out.extend(range(int(a), int(b) + 1))
-                elif tok:
-                    out.append(int(tok))
-        _SIBLINGS_CACHE[c] = [x for x in out if x != c]
-    return _SIBLINGS_CACHE[c]
-
-
-def sibling_util_delta(
-    s1: dict[int, tuple[int, int]],
-    s2: dict[int, tuple[int, int]],
-    c: int,
-) -> float:
-    u_sib = 0.0
-    for sib in cpu_siblings(c):
-        if sib in s1 and sib in s2:
-            di = s2[sib][0] - s1[sib][0]
-            dt = s2[sib][1] - s1[sib][1]
-            if dt > 0:
-                u_sib = max(u_sib, 1.0 - di / dt)
-    return u_sib
-
-
 def select_idle_cpus(k: int = 6, sleep_s: float = 0.06) -> list[int]:
-    s1 = read_cpu_stat()
-    time.sleep(sleep_s)
-    s2 = read_cpu_stat()
-    seen_cores: set[tuple[int, ...]] = set()
-    ranked: list[tuple[float, float, int]] = []
-    for c in sorted(s1):
-        sibs = cpu_siblings(c)
-        core_key = tuple(sorted([c] + sibs))
-        if core_key in seen_cores:
-            continue
-        seen_cores.add(core_key)
-        di = s2[c][0] - s1[c][0]
-        dt = s2[c][1] - s1[c][1]
-        u_self = 1.0 - di / dt if dt else 0.0
-        best_cpu = c
-        best_u = u_self
-        u_sib = 0.0
-        for sib in sibs:
-            if sib in s1 and sib in s2:
-                di2 = s2[sib][0] - s1[sib][0]
-                dt2 = s2[sib][1] - s1[sib][1]
-                u2 = 1.0 - di2 / dt2 if dt2 else 0.0
-                u_sib = max(u_sib, u2)
-                if u2 < best_u:
-                    best_u = u2
-                    best_cpu = sib
-        ranked.append((max(u_self, u_sib), u_self + u_sib, best_cpu))
-    ranked.sort()
-    return [x[2] for x in ranked[:k]]
+    return _bu_select_idle_cpus(k=k, sleep_s=sleep_s, respect_affinity=False)
 
 
 def select_idle_cpu() -> int:

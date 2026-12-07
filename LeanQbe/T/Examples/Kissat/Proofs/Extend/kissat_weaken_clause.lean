@@ -80,7 +80,7 @@ private theorem weaken_clause_lit_check
     · ftactic =>
         refine ⟨rfl, extLitKeep_eq_true hlit_ar hne_bl fun ⟨_, _, hv⟩ => ?_⟩
         rw [List.getElem?_eq_getElem (by grind), Option.getD_some] at hv; grind
-    · ftactic => exact ⟨rfl, by grind [extLitKeep_eq_true, List.getElem?_eq_getElem]⟩
+    · ftactic => exact ⟨rfl, by grind [extLitKeep_eq_true]⟩
     · ftactic => exact ⟨rfl, by grind [extLitKeep_eq_true]⟩
 
 public theorem kissat_weaken_clause_wp (Γ : Env) :

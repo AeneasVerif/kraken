@@ -20,7 +20,8 @@ Provides:
   and Verilog-style hex formatting (`ppBitsHex`).
 - `EmitSv`: exact `sv.v` SystemVerilog pretty-printer (`ppUpstreamRaw`,
   `ppUpstream`, `ppUpstreamTestDriver`) preserving IEEE 1800-2017 context-width
-  barriers (`$unsigned`, `$signed`, `z'(e1 * e2)`, `{e2, e1}`), SV reserved-word
+  barriers (`$unsigned`, `$signed`, `z'($unsigned(e1) * $unsigned(e2))`,
+  `l'($unsigned(e1) >> s)`, `{e2, e1}`), SV reserved-word
   and `$`-identifier rules, and zero-size type rejection (`Array`/`Struct`/
   `Pair`/`Either`/top-level `Unit`).
 -/
@@ -455,7 +456,7 @@ def ppUnop {t1 t2 : QType} (op : QUnop t1 t2) (e1Str : String) : String :=
   | .resize true (m := m) => s!"$unsigned({m}'($signed({e1Str})))"
   | .left (l := l) (r := r) => s!"Either#({ppType l}, {ppType r})::left({e1Str})"
   | .right (l := l) (r := r) => s!"Either#({ppType l}, {ppType r})::right({e1Str})"
-  | .slice s l => s!"{l}'(({e1Str}) >> {s})"
+  | .slice s l => s!"{l}'($unsigned({e1Str}) >> {s})"
 
 /-- Render a binary operator in SystemVerilog with IEEE 1800-2017 width rules. -/
 def ppBinop {t1 t2 t3 : QType} (op : QBinop t1 t2 t3) (e1Str e2Str : String) : String :=
@@ -468,7 +469,7 @@ def ppBinop {t1 t2 t3 : QType} (op : QBinop t1 t2 t3) (e1Str e2Str : String) : S
   | .slu => s!"({e1Str} << {e2Str})"
   | .sru => s!"({e1Str} >> {e2Str})"
   | .srs => s!"$unsigned(($signed({e1Str}) >>> {e2Str}))"
-  | .mul (z := z) => s!"{z}'({e1Str} * {e2Str})"
+  | .mul (z := z) => s!"{z}'($unsigned({e1Str}) * $unsigned({e2Str}))"
   | .eqBits => s!"({e1Str} == {e2Str})"
   | .compare signed c =>
       let opStr := match c with

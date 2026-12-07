@@ -295,7 +295,7 @@ launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_white
 launch_step "1b" "== preflight: 1b. commit-message #[0-9]+ guard (<1s) ==" step_1b_commit_msgs
 launch_step "1c" "== preflight: 1c. large-file git-history guard (<1s) ==" step_1c_large_files
 launch_step "2a" "== preflight: 2. firewall & strict hub sync (<1s) ==" \
-  timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref
+  timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref --modsys
 launch_step "2b" "" \
   timeout 30 python3 -B scripts/sync_hubs.py --root "$ROOT" --check --strict
 launch_step "3" "== preflight: 3. changed .lean hygiene (tokens, <2500 LOC, <=450L/decl, <=100c all, tracked imports, @[expose], P0-5) ==" \
@@ -325,6 +325,11 @@ fi
 if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
   launch_step "3e" "== preflight: 3e. Pack64VM primary switch-cliff & disasm guard (<1s) ==" \
     timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
+fi
+
+if [ -f "$ROOT/scripts/check_wasm_bytes_sha256.py" ]; then
+  launch_step "3f" "== preflight: 3f. guestWmWasmBytes canonical SHA-256 guard (<1s) ==" \
+    timeout 15 python3 -B "$ROOT/scripts/check_wasm_bytes_sha256.py" --root "$ROOT"
 fi
 
 launch_step "4" "" step_4_kissat_c0

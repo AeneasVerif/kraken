@@ -108,14 +108,12 @@ through `AriscaFFI` (`libarisca_qbe.so`) and mints `_leanqbe.bv_solve.ax` (and l
 `LeanQbeTest.T.WasmAriscaPilotTactic` mints `_leanqbe.arisca_wasm.ax_*`). Importing
 [`BvDecideQbe.AriscaRunExec`](../../../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) activates
 `runExec`-backed `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` over the closed `425`-fn
-QBE-IR `shippedAriscaWasmUnit` (`310` guest + `115` host): `.interpOnly` runs pure verified
-`interpFlatCallBA` (`_interp_obs`), `.kernelOnly` certifies miters `≤ 256` AIG gates via
-`Cec.verifyBvpFraig` (`≤ std3`, `0` extra axioms, without kernel-reducing `shippedAriscaWasmUnit`),
-while default `.auto` accelerates via `libarisca_qbe.so` (`AriscaFFI`) and records `_interp_obs`
-through `LeanQbe.Attest.setInterpHook` (`shippedAriscaInterpHook`) — making `libarisca_qbe.so`,
-`AriscaFFI`, and the hook trust-bearing for `_interp_obs` because `shippedAriscaWasmUnit` has no
-`@[native_realization]` yet (`LeanQbeAttest` trusts hook outputs verbatim without re-running
-`interpFlatCallBA`). Fuel-free `FastInterp` `Pack64VM` (`Verified6`) covers closed `12`-fn
+QBE-IR `shippedAriscaWasmUnit` (`310` guest + `115` host): `.auto` on x86-64 runs the closed
+`byteSem` `@[native_realization]` `shippedAriscaRealX64` natively (`≤ std3` + `_native_obs`, zero
+`AriscaFFI`/hook TCB) and falls back to pure verified `interpFlatCallBA` on hosts without a
+`@[native_realization]`, `.interpOnly` runs pure verified `interpFlatCallBA` (`_interp_obs`),
+and `.kernelOnly` certifies miters `≤ 256` AIG gates via `Cec.verifyBvpFraig` (`≤ std3`, `0`
+extra axioms, without kernel-reducing `shippedAriscaWasmUnit`). Fuel-free `FastInterp` `Pack64VM` (`Verified6`) covers closed `12`-fn
 `lz4FiMod` ([`WasmShowcase/Proofs.lean`](../Examples/WasmShowcase/Proofs.lean)) and guest-parametric
 `bvAriscaFi`, `cecHybFi`, and `vibesatFi` ([`SolverInstances.lean`](../Examples/FastInterp/SolverInstances.lean),
 [`VibesatFiLemmas.lean`](../Examples/FastInterp/VibesatFiLemmas.lean)).
@@ -190,8 +188,7 @@ Every Lean theorem listed below is kernel-checked using only Lean's three standa
   source compilation is untrusted and never affects checker soundness. Trusted definitions include
   `WModule`, `validateModule`, `lowerModule`, `decode*`, `WasmMemInv`/`WasmStateMemInv`, Lean's
   kernel, `Kraken.{X64,AArch64}`, `LeanQbeAttest` (1 obs axiom in `runExec` unless `.kernelOnly`;
-  note `LeanQbe.Attest.setInterpHook` is **trust-bearing** because `LeanQbeAttest` trusts hook
-  outputs verbatim when minting `_interp_obs`), and host linkers/runtimes for `.so` and `FastInterp`
+  arbitrary `.interp` hooks are permanently sealed out of `LeanQbeAttest`), and host linkers/runtimes for `.so` and `FastInterp`
   CLI runs.
 
 ---

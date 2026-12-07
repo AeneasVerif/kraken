@@ -8,6 +8,7 @@ import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
 import LeanQbe.T.Examples.Vibesat.DetReloc.Target
 import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
 import LeanQbe.T.Det.RelocCheck
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
 meta import LeanQbe.T.Examples.Vibesat.DetReloc.Cfg
 meta import LeanQbe.T.Examples.Vibesat.Src.Full
@@ -149,8 +150,8 @@ private def checkShippedGuestDet : Bool :=
 
 #guard checkShippedGuestDet
 
-#print axioms LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_calleeRelocChecked
-#print axioms LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_solve_bytes_ir_det
-#print axioms LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_solve_bytes_det_of_cert
+#assert_std3 LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_calleeRelocChecked
+#assert_std3 LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_solve_bytes_ir_det
+#assert_std3 LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_solve_bytes_det_of_cert
 
 end LeanQbeTest.T.VibesatDetRelocTest

@@ -1,7 +1,9 @@
 module
 
 import LeanQbe.T.Arm64.KissatPlain
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Kissat.PlainLemmas
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Kissat `D-Plain` AAPCS64 AArch64 Machine-Code Audit (`KissatPlainAuditArm64`)
@@ -113,6 +115,6 @@ theorem audit_plain_arm64_sat_nonvacuous :
 
 #guard Plain.plainFns.length == 59
 
-#print axioms audit_plain_arm64_correct
-#print axioms audit_plain_arm64_unsat_nonvacuous
-#print axioms audit_plain_arm64_sat_nonvacuous
+#assert_std3 audit_plain_arm64_correct
+#assert_std3 audit_plain_arm64_unsat_nonvacuous
+#assert_std3 audit_plain_arm64_sat_nonvacuous

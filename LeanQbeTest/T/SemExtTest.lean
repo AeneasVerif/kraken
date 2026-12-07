@@ -7,6 +7,9 @@ import LeanQbe.T.SemExt.Mmio
 import LeanQbe.T.SemExt.CT
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.IfOpt
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Core Unit & Soundness Tests for `sem-ext` (`WPGen`, `PassCfg`, S1 `MmioLib`, & S2 DOIT `CT`)
@@ -148,40 +151,46 @@ def mmioPumpStep : Func [i64, i64, i64] [i64] :=
 def pumpDev (srcAddr dstAddr : BitVec 64) : IoDeviceSpec where
   validRead _ a w := a = srcAddr ∧ w = .w32
   readValOk _ _ _ _ := True
+  readValOk_nonempty _ _ w _ := ⟨0#64, Nat.two_pow_pos w.bits, trivial⟩
   validWrite _ a w _ := a = dstAddr ∧ w = .w32
   validDmaGive _ _ _ := False
+  validDmaRecv _ _ _ := False
   dmaRecvRel _ _ _ _ := False
+  dmaRecvRel_nonempty _ _ _ h := False.elim h
 
 def emptyIoEnv : WpEnvG IoTrace where
   call _ _ _ _ _ _ _ _ := False
 
 /-- Verified S1 protocol invariant: `mmioPumpStep` preserves RAM `m₀` and emits an adjacent
-`(mmioRead srcAddr .w32 v, mmioWrite dstAddr .w32 (v ^^^ mask))` pair satisfying
-`TraceSuccessively`. -/
+`(mmioRead srcAddr .w32 v, mmioWrite dstAddr .w32 (IoWidth.w32.maskVal (v ^^^ mask)))` pair
+satisfying `TraceSuccessively`. -/
 theorem mmioPumpStep_protocol (srcAddr dstAddr mask : BitVec 64) (m₀ : Mem 64) :
     mmioPumpStep.wpGen ObsSem.io (WpEnvG.withMmio (pumpDev srcAddr dstAddr) emptyIoEnv)
       (srcAddr, dstAddr, mask, ()) m₀ []
       (fun (res, ()) m' tr =>
         m' = m₀ ∧
         ∃ v : BitVec 64, v.toNat < 2 ^ 32 ∧ res = v ^^^ mask ∧
-          tr = [.mmioRead srcAddr .w32 v, .mmioWrite dstAddr .w32 (v ^^^ mask)] ∧
+          tr = [.mmioRead srcAddr .w32 v,
+                .mmioWrite dstAddr .w32 (IoWidth.w32.maskVal (v ^^^ mask))] ∧
           TraceSuccessively
             (fun e₁ e₂ => ∃ v, e₁ = .mmioRead srcAddr .w32 v ∧
-              e₂ = .mmioWrite dstAddr .w32 (v ^^^ mask)) tr)
+              e₂ = .mmioWrite dstAddr .w32 (IoWidth.w32.maskVal (v ^^^ mask))) tr)
       (fun _ _ _ _ _ => False) := by
   dsimp only [Func.wpGen, mmioPumpStep, wpGen, ObsSem.io]
   refine ⟨fun (v, ()) m₁ tr₁ => m₁ = m₀ ∧ v.toNat < 2 ^ 32 ∧ tr₁ = [.mmioRead srcAddr .w32 v],
     fun _ _ _ _ _ => False, ?_, ?_, fun _ _ _ _ _ hf => hf⟩
-  · dsimp only [WpEnvG.withMmio, symMmioRead8, symMmioRead32, mmioReadSpec, pumpDev,
+  · dsimp only [WpEnvG.withMmio, symMmioRead8, symMmioRead16, symMmioRead32, mmioReadSpec, pumpDev,
       IoWidth.bits, IoWidth.bytes]
     exact ⟨⟨rfl, rfl⟩, fun v hlt _ => ⟨rfl, hlt, rfl⟩⟩
   · rintro ⟨v, ⟨⟩⟩ m₁ tr₁ ⟨rfl, hlt, rfl⟩
     dsimp only [wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2, ObsSem.io]
     refine ⟨fun () m₂ tr₂ =>
-        m₂ = m₁ ∧ tr₂ = [.mmioRead srcAddr .w32 v, .mmioWrite dstAddr .w32 (v ^^^ mask)],
+        m₂ = m₁ ∧
+          tr₂ = [.mmioRead srcAddr .w32 v,
+                 .mmioWrite dstAddr .w32 (IoWidth.w32.maskVal (v ^^^ mask))],
       fun _ _ _ _ _ => False, ?_, ?_, fun _ _ _ _ _ hf => hf⟩
-    · dsimp only [WpEnvG.withMmio, symMmioRead8, symMmioRead32, symMmioRead64, symMmioWrite8,
-        symMmioWrite32, mmioWriteSpec, pumpDev]
+    · dsimp only [WpEnvG.withMmio, symMmioRead8, symMmioRead16, symMmioRead32, symMmioRead64,
+        symMmioWrite8, symMmioWrite16, symMmioWrite32, mmioWriteSpec, pumpDev]
       exact ⟨⟨rfl, rfl⟩, rfl, rfl⟩
     · rintro ⟨⟩ m₂ tr₂ ⟨rfl, rfl⟩
       exact ⟨rfl, v, hlt, rfl, rfl, ⟨⟨v, rfl, rfl⟩, trivial⟩⟩
@@ -198,11 +207,16 @@ def dmaRoundTrip : Func [i64, i64] [] :=
 def echoDmaDev (base : BitVec 64) : IoDeviceSpec where
   validRead _ _ _ := False
   readValOk _ _ _ _ := False
+  readValOk_nonempty _ _ _ h := False.elim h
   validWrite _ _ _ _ := False
   validDmaGive _ b _ := b = base
+  validDmaRecv tr b n := b = base ∧ ∃ tx, tx.length = n ∧ tr = [.dmaGive base tx]
   dmaRecvRel tr b n rx := b = base ∧ rx.length = n ∧ ∃ tx, tr = [.dmaGive base tx]
+  dmaRecvRel_nonempty _ _ n := fun ⟨hb, tx, _, htr⟩ =>
+    ⟨List.replicate n 0, List.length_replicate, hb, List.length_replicate, tx, htr⟩
 
 theorem dmaRoundTrip_spec (base len : BitVec 64) (txBuf : List UInt8) (m₀ m_rem : Mem 64)
+    (hfit : base.toNat + len.toNat ≤ 2 ^ 64)
     (hlen : txBuf.length = len.toNat)
     (hmem : (m₀ =⋆ bytes base txBuf ⋆ Eq m_rem)) :
     dmaRoundTrip.wpGen ObsSem.io (WpEnvG.withMmio (echoDmaDev base) emptyIoEnv)
@@ -215,17 +229,21 @@ theorem dmaRoundTrip_spec (base len : BitVec 64) (txBuf : List UInt8) (m₀ m_re
   dsimp only [Func.wpGen, dmaRoundTrip, wpGen, ObsSem.io]
   refine ⟨fun () m₁ tr₁ => m₁ = m_rem ∧ tr₁ = [.dmaGive base txBuf],
     fun _ _ _ _ _ => False, ?_, ?_, fun _ _ _ _ _ hf => hf⟩
-  · dsimp only [WpEnvG.withMmio, symMmioRead8, symMmioRead32, symMmioRead64, symMmioWrite8,
-      symMmioWrite32, symMmioWrite64, symDmaSubmit, dmaSubmitSpec, echoDmaDev]
-    exact ⟨txBuf, m_rem, hlen, hmem, rfl, rfl, rfl⟩
+  · dsimp only [WpEnvG.withMmio, symMmioRead8, symMmioRead16, symMmioRead32, symMmioRead64,
+      symMmioWrite8, symMmioWrite16, symMmioWrite32, symMmioWrite64, symDmaSubmit,
+      dmaSubmitSpec, echoDmaDev]
+    exact ⟨hfit, txBuf, m_rem, hlen, hmem, rfl, rfl, rfl⟩
   · rintro ⟨⟩ m₁ tr₁ ⟨rfl, rfl⟩
     refine ⟨fun () m₂ tr₂ =>
         ∃ rxBuf : List UInt8, rxBuf.length = len.toNat ∧
           (m₂ =⋆ bytes base rxBuf ⋆ Eq m₁) ∧
           tr₂ = [.dmaGive base txBuf, .dmaRecv base rxBuf],
       fun _ _ _ _ _ => False, ?_, ?_, fun _ _ _ _ _ hf => hf⟩
-    · dsimp only [WpEnvG.withMmio, symMmioRead8, symMmioRead32, symMmioRead64, symMmioWrite8,
-        symMmioWrite32, symMmioWrite64, symDmaSubmit, symDmaComplete, dmaCompleteSpec]
+    · dsimp only [WpEnvG.withMmio, symMmioRead8, symMmioRead16, symMmioRead32, symMmioRead64,
+        symMmioWrite8, symMmioWrite16, symMmioWrite32, symMmioWrite64, symDmaSubmit,
+        symDmaComplete, dmaCompleteSpec, echoDmaDev]
+      refine ⟨⟨rfl, txBuf, hlen, rfl⟩, hfit,
+        fun i hi => unmapped_of_bytes_sep hmem i (hlen.symm ▸ hi), ?_⟩
       intro rxBuf hrx _ m' hm'
       exact ⟨rxBuf, hrx, hm', rfl⟩
     · rintro ⟨⟩ m₂ tr₂ h
@@ -251,9 +269,9 @@ info: 'LeanQbe.T.SemExt.emitCountMod_isDoitSafe' depends on axioms: [propext, Cl
 #guard_msgs in
 #print axioms LeanQbe.T.SemExt.emitCountMod_isDoitSafe
 
-#print axioms LeanQbeTest.T.SemExtTest.ctMuxXor_functional_and_ct
-#print axioms LeanQbeTest.T.SemExtTest.mmioPumpStep_protocol
-#print axioms LeanQbeTest.T.SemExtTest.dmaRoundTrip_spec
+#assert_std3 LeanQbeTest.T.SemExtTest.ctMuxXor_functional_and_ct
+#assert_std3 LeanQbeTest.T.SemExtTest.mmioPumpStep_protocol
+#assert_std3 LeanQbeTest.T.SemExtTest.dmaRoundTrip_spec
 
 end LeanQbeTest.T.SemExtTest
 end

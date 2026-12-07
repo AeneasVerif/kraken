@@ -333,32 +333,32 @@ open Kraken
         xedFixedRmMatches s o2 x.env pc sz labels
     | .jcc cc l =>
       w = .W64 ∧ x.iclass = "J" ++ condIclass cc ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0, ops = [o0] ∧ xedRelMatches (.label l) o0 dw pc sz labels
     | .jmp (.rel c) =>
       w = .W64 ∧ x.iclass = "JMP" ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0, ops = [o0] ∧ xedRelMatches c o0 dw pc sz labels
     | .jmp (.reg r) =>
       w = .W64 ∧ x.iclass = "JMP" ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0 nm, ops = [o0] ∧ o0.reg? = some nm ∧ xedRegMatches r nm
     | .jmp (.mem a) =>
       w = .W64 ∧ x.iclass = "JMP" ∧
-      x.env.get "OSZ" = 0 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧
       ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ xedMemMatches a m pc sz labels ∧
         xedMemWidthMatches .W64 o0 x.env
     | .call (.rel c) =>
       w = .W64 ∧ x.iclass = "CALL_NEAR" ∧ dw = 32 ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0, ops = [o0] ∧ xedRelMatches c o0 dw pc sz labels
     | .call (.reg r) =>
       w = .W64 ∧ x.iclass = "CALL_NEAR" ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0 nm, ops = [o0] ∧ o0.reg? = some nm ∧ xedRegMatches r nm
     | .call (.mem a) =>
       w = .W64 ∧ x.iclass = "CALL_NEAR" ∧
-      x.env.get "OSZ" = 0 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧
       ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ xedMemMatches a m pc sz labels ∧
         xedMemWidthMatches .W64 o0 x.env
     | .push (.regOrMem (.reg r)) =>
@@ -371,7 +371,7 @@ open Kraken
       ∃ o0 nm, ops = [o0] ∧ o0.reg? = some nm ∧ xedRegMatches r nm
     | .ret =>
       w = .W64 ∧ x.iclass = "RET_NEAR" ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧ ops = []
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧ ops = []
     | .prefetch hint a =>
       w = .W64 ∧ x.iclass = (match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1") ∧
       x.env.get "OSZ" = 0 ∧

@@ -5,6 +5,7 @@ public import LeanQbe.T.Examples.LinkRec
 public import LeanQbeTest.T.MainTest
 import LeanQbe.T.MainSplice
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Examples.LinkRec
@@ -403,21 +404,21 @@ theorem recInc_linked_fnSpec {k : Nat} (hk : k ≤ 8) :
 
 /-! ## 5. Single-Line Axiom Audit -/
 
-#print axioms LeanQbe.T.LinkRec.Env.sound_rec
-#print axioms LeanQbe.T.LinkRec.Env.sound_rec_unfold
-#print axioms LeanQbe.T.LinkRec.compileRec_sound
-#print axioms LeanQbe.T.LinkRec.link_rec_compiled
-#print axioms LeanQbe.T.LinkRec.link_rec_compiled_host
-#print axioms isEven_wf_reify
-#print axioms evenOdd_sound_rec
-#print axioms recSum_sound_rec
-#print axioms evenOdd_litmus_check
-#print axioms recSum_litmus_check
-#print axioms isEven_litmus_4
-#print axioms isEven_litmus_5
-#print axioms isOdd_litmus_5
-#print axioms recSum_litmus_normal
-#print axioms recSum_litmus_exit
-#print axioms recInc_linked_fnSpec
+#assert_std3 LeanQbe.T.LinkRec.Env.sound_rec
+#assert_std3 LeanQbe.T.LinkRec.Env.sound_rec_unfold
+#assert_std3 LeanQbe.T.LinkRec.compileRec_sound
+#assert_std3 LeanQbe.T.LinkRec.link_rec_compiled
+#assert_std3 LeanQbe.T.LinkRec.link_rec_compiled_host
+#assert_std3 isEven_wf_reify
+#assert_std3 evenOdd_sound_rec
+#assert_std3 recSum_sound_rec
+#assert_std3 evenOdd_litmus_check
+#assert_std3 recSum_litmus_check
+#assert_std3 isEven_litmus_4
+#assert_std3 isEven_litmus_5
+#assert_std3 isOdd_litmus_5
+#assert_std3 recSum_litmus_normal
+#assert_std3 recSum_litmus_exit
+#assert_std3 recInc_linked_fnSpec
 
 end LeanQbeTest.T.LinkRecTest

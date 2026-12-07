@@ -13,6 +13,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
 /-!
@@ -469,6 +470,107 @@ public theorem nv_lcnf_clo_under :
       rw [h]; simp [rtR0Mod, rtR0_fns])
     lcnfCloUnderSpec (Runtime.Spec.Rt.has_lcnf_clo_under rtC0CoreEnv_sat_rt)
 
+/-- Concrete address immediately after `nvBnObjs` for a 24-byte single-limb MPZ witness. -/
+@[expose] public def nvMpz24Addr : BitVec 64 := nvBnHeapBase + 128#64
+
+/-- Canonical single-limb (`2^63`) boxed MPZ object with `csSz = 24` (`S3-24` witness). -/
+@[expose] public def nvMpz24Obj : LcnfObj :=
+  { addr := nvMpz24Addr, rc := 2#32, csSz := 24, other := 0, tag := mpzTag,
+    cap := 1, arrSize := 1, limbs := [0x8000000000000000#64] }
+
+/-- Concrete `Mem 64` image extending `nvBnMem` with `nvMpz24Obj` (`24B` at `nvMpz24Addr`). -/
+@[expose] public def nvMpz24Mem : Mem 64 :=
+  ((nvBnRtBytes ++ nvBnHeapBytes) ++
+    bytes64 (nvMpz24Obj.header :: nvMpz24Obj.mpzMeta :: nvMpz24Obj.limbs)).At nvBnRtBase
+
+/-- `MpzCanon` accepts single-limb MPZ objects with object byte-size `csSz = 24`. -/
+public theorem nvMpz24Obj_canon : MpzCanon nvMpz24Obj :=
+  ⟨by decide, by decide, by decide, by decide, rfl, rfl, by decide, by decide, by decide⟩
+
+/-- Cross-module NV 6 (`XPost := False`, `S3-24`): `lcnf_nat_to_str` on a boxed `csSz = 24`
+(`1`-limb, `2^63`) MPZ inside `rtC0CoreEnv`, preserving `LcnfC0FullInv`. -/
+public theorem nv_full_nat_to_str_mpz24 :
+    Func.wp rtC0CoreEnv lcnf_nat_to_str.body (nvBnRtBase, nvMpz24Addr, ()) nvMpz24Mem
+      (fun (s, _) m' =>
+        s ≠ 0#64 ∧ s.toNat % 8 = 0 ∧
+        let dec := natToDecimalBytes (2 ^ 63)
+        ∃ st' objs', DecObjRel nvMpz24Addr (nvMpz24Obj :: nvBnObjs) objs' ∧
+          (LcnfC0FullInv nvBnRtBase st' nvBnScr nvBnScrLimbs ⋆
+            lcnfObjMem (mkStrObj s 1#32 (dec.length + 1) dec dec.length) ⋆
+            lcnfHeap objs') m')
+      (fun _ _ _ _ => False) := by
+  have hmemFn : lcnf_nat_to_str ∈ rtC0CoreMod.fns := by
+    have h : rtC0CoreMod.fns = rtR0Mod.fns ++ rtR1Mod.fns ++ rtR2Mod.fns ++ rtR2bMod.fns := rfl
+    have h2 : rtR2bMod.fns =
+        [r2b_alloc_mpz, r2b_str_alloc_cap, r2b_utf8_len, r2b_utf8_write, r2b_utf8_decode_step,
+         r2b_utf8_decode_cp, lcnf_str_alloc, lcnf_char_op, lcnf_string_push, lcnf_string_append,
+         lcnf_string_cmp_op, lcnf_string_pos_op, lcnf_string_to_list, lcnf_string_mk,
+         lcnf_ba_data, lcnf_array_mk, lcnf_array_to_list, lcnf_array_replicate,
+         lcnf_nat_to_str] := rfl
+    rw [h, h2]; simp
+  have hwp := @fn_sound_core lcnf_nat_to_str hmemFn lcnfNatToStrSpec
+    (has_lcnf_nat_to_str rtC0CoreEnv_sat_strings)
+  apply hwp
+  have hrtLen : nvBnRtBytes.length = 34264 := by
+    dsimp only [nvBnRtBytes]
+    rw [List.length_append, List.length_append, List.length_append, List.length_append,
+      List.length_append, List.length_append, List.length_append, bytes64_length, bytes64_length,
+      bytes64_length, bytes64_length, bytes64_length, bytes64_length, bytes64_length,
+      List.length_replicate, nvBnRtState.extraLen, nvBnRtState.globalsLen,
+      nvBnRtState.freeListLen, nvBnRtState.workLen]
+    decide
+  have hheapLen : nvBnHeapBytes.length = 128 := by
+    simp [nvBnHeapBytes, nvBnObjBytes, nvBnNatA, nvBnNatB, nvBnIntNegA, nvBnIntPosB,
+      bytes64_length]
+  have hpreLen : (nvBnRtBytes ++ nvBnHeapBytes).length = 34392 := by
+    rw [List.length_append, hrtLen, hheapLen]
+  let mpzBytes := bytes64 (nvMpz24Obj.header :: nvMpz24Obj.mpzMeta :: nvMpz24Obj.limbs)
+  have hmpzLen : mpzBytes.length = 24 := by simp [mpzBytes, nvMpz24Obj, bytes64_length]
+  have hadr : nvBnRtBase + BitVec.ofNat 64 34392 = nvMpz24Addr := by decide
+  have hs := (congrFun (Mem.At_append_sep (nvBnRtBytes ++ nvBnHeapBytes) mpzBytes nvBnRtBase
+    (by rw [hpreLen, hmpzLen]; decide)) nvMpz24Mem).mp rfl
+  have hobjMem : lcnfObjMem nvMpz24Obj (mpzBytes.At nvMpz24Addr) := by
+    have ha := array64_bytes nvMpz24Addr
+      (nvMpz24Obj.header :: nvMpz24Obj.mpzMeta :: nvMpz24Obj.limbs) (by decide)
+    unfold lcnfObjMem
+    simp only [nvMpz24Obj, show mpzTag ≠ closureTag by decide, show mpzTag ≠ arrayTag by decide,
+      show mpzTag ≠ sarrayTag by decide, show mpzTag ≠ stringTag by decide, ite_false, ite_true]
+    simp only [array64, BitVec.add_assoc] at ha
+    exact sep_cast ha (by ac_rfl)
+  have hbnMem :
+      (bigNumRtInv nvBnRtBase nvBnRtState nvBnScr nvBnScrLimbs ⋆ lcnfHeap nvBnObjs)
+        ((nvBnRtBytes ++ nvBnHeapBytes).At nvBnRtBase) := nvBnMem_ok
+  have hfull := sep_mono (fun _ h => h ▸ hbnMem)
+    (sep_mono_r (fun _ h => h ▸ (hpreLen ▸ (hadr ▸ hobjMem))) hs)
+  have hm0 : (rtC0Inv nvBnRtBase nvBnRtState ⋆ lcnfHeap (nvMpz24Obj :: nvBnObjs) ⋆
+      (cell64 (nvBnRtBase + 33672#64) nvBnScr ⋆
+        cell64 (nvBnRtBase + 33680#64) (BitVec.ofNat 64 nvBnScrLimbs.length) ⋆
+        array64 nvBnScr nvBnScrLimbs)) nvMpz24Mem := by
+    unfold bigNumRtInv at hfull
+    simp only [lcnfHeap]
+    framecalc using hfull
+  refine ⟨nvBnRtState, 2 ^ 63, nvMpz24Obj :: nvBnObjs, _, ?_, ?_, hm0, ?_⟩
+  · rw [NatInHeap, ite_eq_right (by decide)]
+    exact ⟨nvMpz24Obj, List.mem_cons_self, rfl, nvMpz24Obj_canon, by decide⟩
+  · intro o ho
+    simp only [nvBnObjs, List.mem_cons, List.not_mem_nil, or_false] at ho
+    rcases ho with rfl | rfl | rfl | rfl | rfl <;> (unfold LcnfObj.Wf LcnfObj.totalBytes; decide)
+  · rw [ite_eq_right (by decide)]
+    refine ⟨nvMpz24Obj, List.mem_cons_self, rfl, nvMpz24Obj_canon, ?_⟩
+    have hcn : trimZeroLimbsLen nvMpz24Obj.limbs nvMpz24Obj.arrSize = 1 := by decide
+    rw [hcn]
+    refine ⟨fun h => absurd h (by decide), ?_⟩
+    rw [ite_eq_right (by decide), ite_eq_right (by decide)]
+    refine ⟨by
+        have hrem : nvBnRtState.rem = 256 := rfl
+        have hn : mpzAllocBytes 1 + sarrayAllocBytes (20 * 1) + strAllocBytes (20 * 1 + 1) =
+            128 := by decide
+        omega,
+      fun s st' objs' m' hs0 hs8 _ _ _ hrel hm' => ?_⟩
+    refine ⟨hs0, hs8, st', objs', hrel, ?_⟩
+    unfold LcnfC0FullInv
+    framecalc using hm'
+
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 
 namespace LeanQbe.T.LeanLCNF
@@ -482,6 +584,6 @@ export LeanQbe.T.LeanLCNF.Runtime.Proofs.Full (
   rtC0Core_cert rtC0CoreMod_tableImpl rtC0CoreMod_moduleOk rtC0CoreMod_fn_sound
   nvFullMem_ok nv_full_nat_add_carry nv_full_nat_to_str_boxed
   nv_full_str_alloc_then_array_replicate nv_full_ba_empty nv_full_dec_ref_cold
-  nv_lcnf_clo_under)
+  nv_lcnf_clo_under nvMpz24Addr nvMpz24Obj nvMpz24Mem nvMpz24Obj_canon nv_full_nat_to_str_mpz24)
 
 end LeanQbe.T.LeanLCNF

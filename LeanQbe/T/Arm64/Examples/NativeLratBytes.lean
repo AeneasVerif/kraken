@@ -235,11 +235,16 @@ private theorem lratArm64_nv_run_core
     (cnfBytes prfBytes : List UInt8) (workLen : Nat)
     (hcb : cnfBytes.length ≤ 1500) (hpb : prfBytes.length ≤ 1500) (hw : workLen ≤ 2048)
     (b : Bool) (hrun : runLratCheckBytes cnfBytes prfBytes workLen = b)
+    (hspecPin : img.Spec (pinnedSem hostOf) (lratDom workLen) "lrat_check_bytes"
+      (lratAbi workLen) lratPost)
+    (hdom : lratDom workLen #[cnfBytes, prfBytes] = true)
+    (hnoAddr : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      noLitAddrProg (hostOf baseAddr).prog = true)
     (hconfEx : ∃ R, Arm64ConformingCall img 0x400000 (lratAbi workLen) #[cnfBytes, prfBytes]
       (lratInBufs cnfBytes prfBytes) (lratScrBufs cnfBytes prfBytes workLen)
       (armInitStateAt sp0Ptr maxNativeStack (lratPayloadW cnfBytes prfBytes workLen)
         (lratArgsW cnfBytes prfBytes workLen)) 0x1234 maxNativeStack R) :
-    img.Returns (pinnedSem hostOf) "lrat_check_bytes" (lratAbi workLen)
+    img.Returns byteSem "lrat_check_bytes" (lratAbi workLen)
       #[cnfBytes, prfBytes] { rc := if b then 1#64 else 0#64 } := by
   obtain ⟨off, hent, hoff⟩ := himgOk.entry_ok "lrat_check_bytes" List.mem_cons_self
   have hfit0 : (0x400000 : Int64).toUInt64.toNat + img.text.size < 2 ^ 64 := by
@@ -292,26 +297,10 @@ private theorem lratArm64_nv_run_core
         armInit.retsIn_singleton (if b then 1#64 else 0#64) st.data hrets
     exact ⟨hpc, hx0, ArenaReadsOuts.empty⟩
   obtain ⟨R, hconf⟩ := hconfEx
-  exact arm64V2_returns_of_eventually (hostOf := hostOf) 0x400000 hfit0 off
-    hent hoff (lratInBufs cnfBytes prfBytes) (lratScrBufs cnfBytes prfBytes workLen) s 0x1234 R
+  exact returns_byteSem_of_eventually hspecPin himgOk.size_lt hdom hnoAddr
+    0x400000 (by decide) hfit0 off hent hoff
+    (lratInBufs cnfBytes prfBytes) (lratScrBufs cnfBytes prfBytes workLen) s 0x1234 R
     hload hconf hev
-
-private theorem lratArm64_nv_run_pinned (cnfBytes prfBytes : List UInt8) (workLen : Nat)
-    (hcb : cnfBytes.length ≤ 1500) (hpb : prfBytes.length ≤ 1500) (hw : workLen ≤ 2048)
-    (b : Bool) (hrun : runLratCheckBytes cnfBytes prfBytes workLen = b) :
-    lratImg.image.Returns (pinnedSem (imageHostOf lratImg.core)) "lrat_check_bytes"
-      (lratAbi workLen) #[cnfBytes, prfBytes] { rc := if b then 1#64 else 0#64 } :=
-  lratArm64_nv_run_core (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core))
-    lratImg.hosts
-    (fun h hc huniq => by
-      simpa [mkLratBytesEnv] using
-        (lrat_mk_module_fnspec_abi arm64BenchAbi h LeanQbe.T.Arm64.LratBytes.compiled
-          LeanQbe.T.Arm64.LratBytes.lratBytesFns_supportsSource lratCheckBytesExactSpec
-          lratBytesExactEnv_sound (fun _ _ _ _ _ h => h) 0 hc huniq
-          (f := ⟨"lrat_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], lratCheckBytes⟩)
-          (by simp [lratBytesModule, lratBytesFns])).2)
-    cnfBytes prfBytes workLen hcb hpb hw b hrun
-    (lrat_conforming cnfBytes prfBytes workLen hcb hpb hw)
 
 private theorem lratArm64_nv_run (cnfBytes prfBytes : List UInt8) (workLen : Nat)
     (hcb : cnfBytes.length ≤ 1500) (hpb : prfBytes.length ≤ 1500) (hw : workLen ≤ 2048)
@@ -322,9 +311,18 @@ private theorem lratArm64_nv_run (cnfBytes prfBytes : List UInt8) (workLen : Nat
     simp [lratDom, nativeArenaDom, NativeAbi.guardDom, NativeAbi.wellFormed,
       NativeAbi.outsWellFormed, lratAbi, NativeAbi.ofArgs, maxNativeArenaBytes]
     omega
-  exact returns_byteSem_of_pinned (lratArm64_pinned_spec workLen)
-    (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core)).size_lt
-    hdom lrat_noLitAddr (lratArm64_nv_run_pinned cnfBytes prfBytes workLen hcb hpb hw b hrun)
+  exact lratArm64_nv_run_core (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core))
+    lratImg.hosts
+    (fun h hc huniq => by
+      simpa [mkLratBytesEnv] using
+        (lrat_mk_module_fnspec_abi arm64BenchAbi h LeanQbe.T.Arm64.LratBytes.compiled
+          LeanQbe.T.Arm64.LratBytes.lratBytesFns_supportsSource lratCheckBytesExactSpec
+          lratBytesExactEnv_sound (fun _ _ _ _ _ h => h) 0 hc huniq
+          (f := ⟨"lrat_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], lratCheckBytes⟩)
+          (by simp [lratBytesModule, lratBytesFns])).2)
+    cnfBytes prfBytes workLen hcb hpb hw b hrun
+    (lratArm64_pinned_spec workLen) hdom lrat_noLitAddr
+    (lrat_conforming cnfBytes prfBytes workLen hcb hpb hw)
 
 /-- Closed host-free AArch64 operational `ByteSteps` `Returns` witness for accepting RUP+del
 (`X0 = 1#64`). -/

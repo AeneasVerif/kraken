@@ -8,6 +8,7 @@ import LeanQbe.T.Main
 import LeanQbe.T.Examples.Bignum
 import Kraken.AArch64.Parser
 import LeanQbe.T.MainHints
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.Isel
 meta import LeanQbe.T.Arm64.Frame
 meta import LeanQbe.T.Main
@@ -1028,24 +1029,24 @@ theorem c6_c1c_opt_witness {s : MachineData} {v : BitVec 32}
 
 /-! ## 9. Standard-axiom audit -/
 
-#print axioms LeanQbe.T.Arm64.armGprSpec
-#print axioms LeanQbe.T.Arm64.armClearFlags_noLab
-#print axioms LeanQbe.T.Arm64.armMov_noLab
-#print axioms LeanQbe.T.Arm64.armMovi_noLab
-#print axioms LeanQbe.T.Arm64.armSetcc_noLab
-#print axioms LeanQbe.T.Arm64.armJmp_noLab
-#print axioms LeanQbe.T.Arm64.armJcc_noLab
-#print axioms LeanQbe.T.Arm64.armJnzGpr_noLab
-#print axioms LeanQbe.T.Arm64.armLoad_noLab
-#print axioms LeanQbe.T.Arm64.armStore_noLab
-#print axioms LeanQbe.T.Arm64.armOp_noLab
-#print axioms div0_witness
-#print axioms bitCount_witness
-#print axioms carry_borrow_chain_witness
-#print axioms mul_funnel_select_witness
-#print axioms subword_garbage_witness
-#print axioms sp_corner_witness
-#print axioms jnzGpr_false_witness
-#print axioms c6_c1c_opt_witness
+#assert_std3 LeanQbe.T.Arm64.armGprSpec
+#assert_std3 LeanQbe.T.Arm64.armClearFlags_noLab
+#assert_std3 LeanQbe.T.Arm64.armMov_noLab
+#assert_std3 LeanQbe.T.Arm64.armMovi_noLab
+#assert_std3 LeanQbe.T.Arm64.armSetcc_noLab
+#assert_std3 LeanQbe.T.Arm64.armJmp_noLab
+#assert_std3 LeanQbe.T.Arm64.armJcc_noLab
+#assert_std3 LeanQbe.T.Arm64.armJnzGpr_noLab
+#assert_std3 LeanQbe.T.Arm64.armLoad_noLab
+#assert_std3 LeanQbe.T.Arm64.armStore_noLab
+#assert_std3 LeanQbe.T.Arm64.armOp_noLab
+#assert_std3 div0_witness
+#assert_std3 bitCount_witness
+#assert_std3 carry_borrow_chain_witness
+#assert_std3 mul_funnel_select_witness
+#assert_std3 subword_garbage_witness
+#assert_std3 sp_corner_witness
+#assert_std3 jnzGpr_false_witness
+#assert_std3 c6_c1c_opt_witness
 
 end LeanQbeTest.T.Arm64IselTest

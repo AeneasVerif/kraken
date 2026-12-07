@@ -9,6 +9,7 @@ import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.Amd64.PrintAsm0
 import Kraken.X64.PrintATT
 import LeanQbeBootstrap0Test.Bootstrap0CleanTest
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Bootstrap0.PrintDir0
 meta import LeanQbe.T.Bootstrap0.PrintDir0Lemmas
@@ -16,7 +17,7 @@ meta import LeanQbe.T.Bootstrap0.Bridge0
 meta import LeanQbe.T.Bootstrap0.Compiler0
 meta import LeanQbeBootstrap0Test.Dummies0
 meta import LeanQbe.T.LeanLCNF.Lower1
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import Kraken.X64.PrintATT
 meta import LeanQbeBootstrap0Test.Bootstrap0CleanTest
 
@@ -151,13 +152,13 @@ private def compiledModMatchesATT (m : TFlatModule0) : Bool :=
 
 /-! ## 3. Single-Line `#print axioms` Audit (`[propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.Bootstrap0.dir0ToAmd64_dirSubset0
-#print axioms LeanQbe.T.Bootstrap0.printDir0Bytes_eq_toATT
-#print axioms LeanQbe.T.Bootstrap0.printDir0Bytes_eq_printAsm0
-#print axioms LeanQbe.T.Bootstrap0.printDirs0Bytes_eq_toATT
-#print axioms LeanQbe.T.Bootstrap0.printDirs0LinesBytes_eq_toATT
-#print axioms LeanQbe.T.Bootstrap0.printGlobl0Bytes_eq
-#print axioms LeanQbe.T.Bootstrap0.printModule0Bytes_eq_toATT
+#assert_std3 LeanQbe.T.Bootstrap0.dir0ToAmd64_dirSubset0
+#assert_std3 LeanQbe.T.Bootstrap0.printDir0Bytes_eq_toATT
+#assert_std3 LeanQbe.T.Bootstrap0.printDir0Bytes_eq_printAsm0
+#assert_std3 LeanQbe.T.Bootstrap0.printDirs0Bytes_eq_toATT
+#assert_std3 LeanQbe.T.Bootstrap0.printDirs0LinesBytes_eq_toATT
+#assert_std3 LeanQbe.T.Bootstrap0.printGlobl0Bytes_eq
+#assert_std3 LeanQbe.T.Bootstrap0.printModule0Bytes_eq_toATT
 
 /-! ## 4. MetaM Isolation, `collectAxioms`, Opaque/Unsafe, & LCNF Gate Diagnostics -/
 

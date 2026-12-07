@@ -164,17 +164,25 @@ private structure FastAig where
   gates : Array (UInt32 × UInt32) := #[]
 
 @[inline] private def FastAig.mkAnd (g : FastAig) (a b : UInt32) : Option (FastAig × UInt32) :=
-  if a == 0 || b == 0 then some (g, 0)
-  else if a == 1 then some (g, b)
-  else if b == 1 then some (g, a)
-  else if a == b then some (g, a)
-  else if a == (b ^^^ 1) then some (g, 0)
-  else if g.nPi + 1 + g.gates.size < aigerMaxM then
-    let (l, r) := if a > b then (b, a) else (a, b)
-    let nid := g.nPi + 1 + g.gates.size
-    some ({ g with gates := g.gates.push (l, r) }, UInt32.ofNat (2 * nid))
+  if g.nPi + 1 + g.gates.size < aigerMaxM then
+    if a == 0 || b == 0 then some (g, 0)
+    else if a == 1 then some (g, b)
+    else if b == 1 then some (g, a)
+    else if a == b then some (g, a)
+    else if a == (b ^^^ 1) then some (g, 0)
+    else
+      let (l, r) := if a > b then (b, a) else (a, b)
+      let nid := g.nPi + 1 + g.gates.size
+      some ({ g with gates := g.gates.push (l, r) }, UInt32.ofNat (2 * nid))
   else
     none
+
+private theorem FastAig.mkAnd_none_of_ge_aigerMaxM (g : FastAig) (a b : UInt32)
+    (h : aigerMaxM ≤ g.nPi + 1 + g.gates.size) :
+    g.mkAnd a b = none := by
+  unfold FastAig.mkAnd
+  have hnot : ¬ (g.nPi + 1 + g.gates.size < aigerMaxM) := Nat.not_lt.mpr h
+  simp [hnot]
 
 @[inline] private def FastAig.mkOr (g : FastAig) (a b : UInt32) : Option (FastAig × UInt32) :=
   match g.mkAnd (a ^^^ 1) (b ^^^ 1) with
@@ -699,5 +707,22 @@ def encodeBvpWordsToAigerMiter (words : Array Nat) : Option ByteArray := do
     return some ba
   else
     none
+
+-- S5-06 regression: at exact `aigerMaxM` nodes followed by a trivial folded AND (`false && false`),
+-- `encodeBvpWordsToCec2` and `encodeBvpWordsToAigerMiter` must both return `none` in exact
+-- lockstep with `Cec.BvAigOps.mkAndChecked` / `Cec.blastWordsTo{CecProb,AigerMiter}`.
+private def aigerMaxMBoundaryWords : Array Nat :=
+  #[bvp1MagicVal, bvp1VersionVal, 2, 6, 0, 5, 0, 0,
+    0, aigerMaxM - 4,
+    1, 2,
+    0, 2, 1, 0, 0,
+    24, 1, 0, 0, 0,
+    24, 1, 0, 1, 0,
+    27, 1, 1, 2, 0,
+    25, 1, 0, 0, 0,
+    27, 1, 4, 4, 0]
+
+#guard (encodeBvpWordsToCec2 aigerMaxMBoundaryWords).isNone
+#guard (encodeBvpWordsToAigerMiter aigerMaxMBoundaryWords).isNone
 
 end BvDecideQbe

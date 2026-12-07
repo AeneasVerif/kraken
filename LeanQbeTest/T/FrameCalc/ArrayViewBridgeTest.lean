@@ -6,6 +6,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # `ArrayView` (`array (t := i32)` <-> `array64`) Bridge Tests
@@ -340,10 +341,7 @@ theorem unfocus_3_scratch_arrays_fc {a1 a2 a3 : BitVec 64}
 
 /-! ## 5. Axiom audit (`≤ {propext, Classical.choice, Quot.sound}`) -/
 
-open Lean in
-run_meta do
-  let allowed : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
-  let targets : Array Name := #[
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
     ``LeanQbe.T.FC.u64ToU32Lo_u32PairToU64,
     ``LeanQbe.T.FC.u64ToU32Hi_u32PairToU64,
     ``LeanQbe.T.FC.u32PairToU64_lo_hi,
@@ -379,10 +377,3 @@ run_meta do
     ``focus_3_scratch_arrays_fc,
     ``unfocus_3_scratch_arrays_fc
   ]
-  for nm in targets do
-    let axs ← Lean.collectAxioms nm
-    for ax in axs do
-      if !allowed.contains ax then
-        throwError "unexpected axiom `{ax}` in `{nm}`"
-
-end FCArrayViewBridgeTest

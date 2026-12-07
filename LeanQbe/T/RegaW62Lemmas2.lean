@@ -1475,11 +1475,11 @@ theorem tryArg_some {st : SymState I} {pref : List I.Cond} {α : Type} {t : Ty} 
 
 theorem pickPArgsCode_some {st : SymState I} {pref : List I.Cond} {sig₀ rs₀ : List Ty}
     {code : OpCode sig₀ rs₀} {α : Type} :
-    ∀ {sig : List Ty} {args : Tup (Arg VNat) sig}
+    ∀ {idx : Nat} {sig : List Ty} {args : Tup (Arg VNat) sig}
       {k : Tup (PArg I.Reg I.VReg I.Cond) sig → Option α} {res : α},
-    pickPArgsCode I st pref code args k = some res → ∃ pas, k pas = some res
-  | [], (), _, _, h => ⟨(), h⟩
-  | _ :: _, (_, _), _, _, h => by
+    pickPArgsCode I st pref code idx args k = some res → ∃ pas, k pas = some res
+  | _, [], (), _, _, h => ⟨(), h⟩
+  | _, _ :: _, (_, _), _, _, h => by
     obtain ⟨pa, h⟩ := tryArgPref_some h
     obtain ⟨pas, h⟩ := pickPArgsCode_some h
     exact ⟨_, h⟩

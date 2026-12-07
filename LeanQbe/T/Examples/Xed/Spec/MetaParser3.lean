@@ -35,28 +35,7 @@ private theorem safeTok_decide {s : String} (h : isSafeTok s = true) : SafeTok s
   safeTok_of_isSafeTok h
 
 private theorem safeTok_append2 {a b : String} (ha : SafeTok a) (hb : SafeTok b) :
-    SafeTok (a ++ b) := by
-  refine ⟨⟨?_, ?_⟩, ?_, ?_⟩
-  · intro h; apply ha.1.1
-    have hlen := congrArg (fun x : String => x.toList.length) h
-    rw [String.toList_append, List.length_append] at hlen
-    have hlen' : a.toList.length + b.toList.length = 0 := by simpa using hlen
-    have h0 : a.toList.length = 0 := by omega
-    cases hal : a.toList with
-    | nil => rw [← String.ofList_toList (s := a), hal]
-    | cons _ _ => rw [hal] at h0; cases h0
-  · intro x hx; rw [String.toList_append, List.mem_append] at hx
-    rcases hx with hx1 | hx2
-    · exact ha.1.2 x hx1
-    · exact hb.1.2 x hx2
-  · intro hm; rw [String.toList_append, List.mem_append] at hm
-    rcases hm with hm1 | hm2
-    · exact ha.2.1 hm1
-    · exact hb.2.1 hm2
-  · intro hm; rw [String.toList_append, List.mem_append] at hm
-    rcases hm with hm1 | hm2
-    · exact ha.2.2 hm1
-    · exact hb.2.2 hm2
+    SafeTok (a ++ b) := safeTok_append ha hb
 
 private theorem getLast_append_some {α : Type} (xs : List α) {y : α} (ys : List α)
     (hy : ys.getLast? = some y) : (xs ++ ys).getLast? = some y := by
@@ -967,35 +946,24 @@ private theorem shlexPlain_of_decide {s : String}
     ShlexPlainTok s :=
   ⟨safeTok_of_isSafeTok h1, h2, h3⟩
 
-private theorem shlexPlain_nat (n : Nat) : ShlexPlainTok (prettyNat n) := by
-  refine ⟨(prettyNat_safe n).1, fun hm => ?_, fun hm => ?_⟩
-  · obtain ⟨d, hd⟩ := prettyNat_chars n '\'' hm
+private theorem prettyNat_not_mem (n : Nat) (c : Char) (h : ¬('0' ≤ c ∧ c ≤ '9')) :
+    c ∉ (prettyNat n).toList := by
+  intro hm; obtain ⟨d, hd⟩ := prettyNat_chars n c hm
+  have hdig : '0' ≤ digitChar d ∧ digitChar d ≤ '9' := by
     match d with
-    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => cases hd
-    | _ + 10 => cases hd
-  · obtain ⟨d, hd⟩ := prettyNat_chars n '"' hm
-    match d with
-    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => cases hd
-    | _ + 10 => cases hd
+    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => decide
+    | _ + 10 => simp only [digitChar]; decide
+  exact h (hd ▸ hdig)
+
+private theorem shlexPlain_nat (n : Nat) : ShlexPlainTok (prettyNat n) :=
+  ⟨(prettyNat_safe n).1, prettyNat_not_mem n '\'' (by decide),
+    prettyNat_not_mem n '"' (by decide)⟩
 
 private theorem shlexPlain_int (i : Int) : ShlexPlainTok (prettyInt i) := by
-  refine ⟨(prettyInt_safe i).1, fun hm => ?_, fun hm => ?_⟩
-  · unfold prettyInt at hm; split at hm
-    · rw [String.toList_append] at hm
-      simp only [List.mem_append, show ("-" : String).toList = ['-'] by decide,
-        List.mem_singleton] at hm
-      rcases hm with h | h
-      · cases h
-      · exact (shlexPlain_nat i.natAbs).2.1 h
-    · exact (shlexPlain_nat i.toNat).2.1 hm
-  · unfold prettyInt at hm; split at hm
-    · rw [String.toList_append] at hm
-      simp only [List.mem_append, show ("-" : String).toList = ['-'] by decide,
-        List.mem_singleton] at hm
-      rcases hm with h | h
-      · cases h
-      · exact (shlexPlain_nat i.natAbs).2.2 h
-    · exact (shlexPlain_nat i.toNat).2.2 hm
+  refine ⟨(prettyInt_safe i).1, ?_, ?_⟩ <;>
+  · unfold prettyInt; split
+    · simp [String.toList_append, (shlexPlain_nat i.natAbs).2.1, (shlexPlain_nat i.natAbs).2.2]
+    · first | exact (shlexPlain_nat i.toNat).2.1 | exact (shlexPlain_nat i.toNat).2.2
 
 private theorem parseMapNo_pretty (mn : MapNo) :
     parseMapNo (prettyMapNo mn) = .ok mn ∧ ShlexPlainTok (prettyMapNo mn) := by
@@ -1020,32 +988,16 @@ private theorem parseMapNo_pretty (mn : MapNo) :
       have hn := shlexPlain_nat n
       refine ⟨?_, hn⟩
       unfold prettyMapNo parseMapNo; dsimp only
-      have hc := prettyNat_chars n
-      have hnot_amd : (prettyNat n == "AMD3DNOW") = false := by
-        apply beq_false_of_ne; intro h
-        have hm : 'A' ∈ (prettyNat n).toList := by rw [h]; decide
-        obtain ⟨d, hd⟩ := hc 'A' hm
-        match d with
-        | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => cases hd
-        | _ + 10 => cases hd
+      have hnot_amd : (prettyNat n == "AMD3DNOW") = false :=
+        beq_false_of_ne fun h => prettyNat_not_mem n 'A' (by decide) (by rw [h]; decide)
       have hnot_0x : startsWithStr (prettyNat n) "0x" = false := by
-        unfold startsWithStr; apply beq_false_of_ne; intro h
-        have hm : 'x' ∈ (prettyNat n).toList := by
-          have := List.mem_of_mem_take (h ▸ (by decide : 'x' ∈ ("0x" : String).toList))
-          exact this
-        obtain ⟨d, hd⟩ := hc 'x' hm
-        match d with
-        | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => cases hd
-        | _ + 10 => cases hd
+        unfold startsWithStr; exact beq_false_of_ne fun h =>
+          prettyNat_not_mem n 'x' (by decide)
+            (List.mem_of_mem_take (h ▸ (by decide : 'x' ∈ ("0x" : String).toList)))
       have hnot_0X : startsWithStr (prettyNat n) "0X" = false := by
-        unfold startsWithStr; apply beq_false_of_ne; intro h
-        have hm : 'X' ∈ (prettyNat n).toList := by
-          have := List.mem_of_mem_take (h ▸ (by decide : 'X' ∈ ("0X" : String).toList))
-          exact this
-        obtain ⟨d, hd⟩ := hc 'X' hm
-        match d with
-        | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => cases hd
-        | _ + 10 => cases hd
+        unfold startsWithStr; exact beq_false_of_ne fun h =>
+          prettyNat_not_mem n 'X' (by decide)
+            (List.mem_of_mem_take (h ▸ (by decide : 'X' ∈ ("0X" : String).toList)))
       rw [hnot_amd, hnot_0x, hnot_0X]
       simp only [Bool.false_eq_true, Bool.or_self, ↓reduceIte, parseNat_prettyNat n]
 

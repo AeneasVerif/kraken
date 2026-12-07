@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Spec
 /-!
 # Verified Constant-Time RFC 8439 ChaCha20-Poly1305 IR (`Program.lean`)
 
-Constant-time, branch-free (on all secret data) PHOAS `tqbe` IR module `chaChaPolyMod` (`15`
+Constant-time, branch-free (on all secret data) PHOAS `tqbe` IR module `chaChaPolyMod` (`16`
 compact functions in strict callee-first topological order, every function `≤ 6` register
 parameters, `≤ 50` IR instructions, and `100%` scalar `i64`/`i32`/`i8`/`.bool` for rapid host-free
 `byteSem` certification on **both** x86-64 and AArch64):
@@ -568,20 +568,25 @@ def chacha20XorFn : Fn :=
 
 /-- `aead_chacha20_poly1305_seal(out_ws, key_nonce44, aad, aad_len, pt, pt_len) -> l`:
 RFC 8439 §2.8 authenticated encryption (`out_ws` size = `pt_len + 88`):
+- Rejects `pt_len > 274877906880` (`(2^32 - 1) * 64`, `ret 0`, public length guard against 32-bit
+  block counter wraparound onto Poly1305 OTK block `0`).
 - `out_ws[0 .. pt_len)` receives `ciphertext` (`counter = 1`)
 - `out_ws[pt_len .. pt_len + 16)` receives 16-byte Poly1305 `tag`
 - `out_ws[pt_len + 16 .. pt_len + 88)` is 72-byte keystream / OTK / Poly1305 workspace, wiped
   to zero before returning `1`. -/
 def aeadSealBody : Func [i64, i64, i64, i64, i64, i64] [i64] :=
   tqbe(%out_ws:l, %kn44:l, %aad:l, %aad_len:l, %pt:l, %pt_len:l) -> l {
-    %tag_p:l = add %out_ws, %pt_len
-    %ws72:l = add %tag_p, 16
-    %nonce12:l = add %kn44, 32
-    call $chacha20_xor_core(%out_ws, %ws72, %pt, %pt_len, %kn44, (1:w))
-    call $chacha20_block(%ws72, %kn44, (0:w), %nonce12)
-    call $poly1305_aead_mac(%tag_p, %ws72, %aad, %aad_len, %out_ws, %pt_len)
-    call $memzero_bytes(%ws72, (72:l))
-    ret 1
+    %too_long:b = cugtl %pt_len, 274877906880
+    jnz %too_long, { ret 0 }, {
+      %tag_p:l = add %out_ws, %pt_len
+      %ws72:l = add %tag_p, 16
+      %nonce12:l = add %kn44, 32
+      call $chacha20_xor_core(%out_ws, %ws72, %pt, %pt_len, %kn44, (1:w))
+      call $chacha20_block(%ws72, %kn44, (0:w), %nonce12)
+      call $poly1305_aead_mac(%tag_p, %ws72, %aad, %aad_len, %out_ws, %pt_len)
+      call $memzero_bytes(%ws72, (72:l))
+      ret 1
+    }
   }
 
 def aeadSealFn : Fn :=
@@ -589,7 +594,8 @@ def aeadSealFn : Fn :=
 
 /-- `aead_chacha20_poly1305_open(out_ws, key_nonce44, aad, aad_len, ct_tag, ct_tag_len) -> l`:
 RFC 8439 §2.8 constant-time authenticated decryption (`out_ws` size = `ct_len + 88`):
-- Rejects `ct_tag_len < 16` (`ret 0`, public length check).
+- Rejects `ct_tag_len < 16` or `ct_len = ct_tag_len - 16 > 274877906880` (`ret 0`, public length
+  check preventing 32-bit block counter wraparound onto Poly1305 OTK block `0`).
 - For `ct_len = ct_tag_len - 16`, uses `ws72 = out_ws + ct_len` (`72` B) and
   `calc_tag16 = out_ws + ct_len + 72` (`16` B).
 - Computes `otk` (`counter = 0`) and expected Poly1305 tag into `calc_tag16`.
@@ -602,18 +608,21 @@ def aeadOpenBody : Func [i64, i64, i64, i64, i64, i64] [i64] :=
     %too_short:b = cultl %ct_tag_len, 16
     jnz %too_short, { ret 0 }, {
       %ct_len:l = sub %ct_tag_len, 16
-      %tag_in:l = add %ct_tag, %ct_len
-      %ws72:l = add %out_ws, %ct_len
-      %calc_tag:l = add %ws72, 72
-      %nonce12:l = add %kn44, 32
-      call $chacha20_block(%ws72, %kn44, (0:w), %nonce12)
-      call $poly1305_aead_mac(%calc_tag, %ws72, %aad, %aad_len, %ct_tag, %ct_len)
-      %ok:l = call $ct_eq16(%tag_in, %calc_tag)
-      call $chacha20_xor_core(%out_ws, %ws72, %ct_tag, %ct_len, %kn44, (1:w))
-      %keep:b = ceql %ok, 1
-      call $ct_mask_bytes(%out_ws, %ct_len, %keep)
-      call $memzero_bytes(%ws72, (88:l))
-      ret %ok
+      %too_long:b = cugtl %ct_len, 274877906880
+      jnz %too_long, { ret 0 }, {
+        %tag_in:l = add %ct_tag, %ct_len
+        %ws72:l = add %out_ws, %ct_len
+        %calc_tag:l = add %ws72, 72
+        %nonce12:l = add %kn44, 32
+        call $chacha20_block(%ws72, %kn44, (0:w), %nonce12)
+        call $poly1305_aead_mac(%calc_tag, %ws72, %aad, %aad_len, %ct_tag, %ct_len)
+        %ok:l = call $ct_eq16(%tag_in, %calc_tag)
+        call $chacha20_xor_core(%out_ws, %ws72, %ct_tag, %ct_len, %kn44, (1:w))
+        %keep:b = ceql %ok, 1
+        call $ct_mask_bytes(%out_ws, %ct_len, %keep)
+        call $memzero_bytes(%ws72, (88:l))
+        ret %ok
+      }
     }
   }
 
@@ -622,7 +631,7 @@ def aeadOpenFn : Fn :=
 
 /-! ## 5. Complete Topological `Module` Bundle (`chaChaPolyMod`) -/
 
-/-- Complete 15-function verified ChaCha20-Poly1305 QBE module in callee-first order. -/
+/-- Complete 16-function verified ChaCha20-Poly1305 QBE module in callee-first order. -/
 def chaChaPolyFns : List Fn :=
   [ ctEq16Fn
   , memzeroBytesFn

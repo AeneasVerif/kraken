@@ -546,7 +546,7 @@ theorem encodeCtrlRegInd_sound (isCall : Bool) {r : Reg .W64} {p : EncPacket}
       x.len = (encodePacket p).length ∧ x.iclass = (if isCall then "CALL_NEAR" else "JMP") ∧
       x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
       x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       ∃ o0 nm, x.ops.filter (fun o => o.vis != "SUPP") = [o0] ∧
         o0.reg? = some nm ∧ xedRegMatches r nm := by
   dsimp only [bind, Except.bind] at h
@@ -578,11 +578,12 @@ theorem encodeCtrlRegInd_sound (isCall : Bool) {r : Reg .W64} {p : EncPacket}
     have hmf := hfin.2.2.2.1
     rw [show pkt.modrm? = some (if isCall then 2#3 else 4#3, .reg rr) from rfl] at hmf
     have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+    have hp66 : env₂.get "PREFIX66" = 0 := prefix66_of_final hfin (by rfl : pkt.spine = _)
     have he3 : env₂.get "EOSZ" = 3 := hfin.2.1 (by simp [ctrlIndDesc]) hoszRep.1
     have heosz : Width.W64 ≠ .W8 → env₂.get "EOSZ" = widthEosz .W64 := fun _ => he3
     obtain ⟨nm, hnm, hxm⟩ := roleOp_regB_matches (resolveReg64_spec hr) hrex.2.2 hmf.2.2 ho0 heosz
       (fun hbad => by cases hbad)
-    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, he3,
+    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, hp66, he3,
       o0, nm, hopsEq, hnm, hxm⟩
 
 theorem ctrlMemInd_body_len_eq (isCall : Bool) (a : AddrExpr)
@@ -635,7 +636,7 @@ theorem encodeCtrlMemInd_sound (isCall : Bool) {a : AddrExpr}
     ∃ x, XedDecodes (ByteArray.mk (encodePacket p ++ tail).toArray) x ∧
       x.len = (encodePacket p).length ∧ x.iclass = (if isCall then "CALL_NEAR" else "JMP") ∧
       x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
-      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧ x.env.get "OSZ" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧ x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧
       ∃ o0 m, x.ops.filter (fun o => o.vis != "SUPP") = [o0] ∧
         o0.mem? = some m ∧ xedMemMatches a m pc (encodePacket p).length labels ∧
         xedMemWidthMatches .W64 o0 x.env := by
@@ -670,10 +671,11 @@ theorem encodeCtrlMemInd_sound (isCall : Bool) {a : AddrExpr}
     obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin rfl ha ⟨hrex.2.1, hrex.2.2⟩
       (fun c d32 _ _ hr => hrip c d32 hr) ho0
     have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+    have hp66 : env₂.get "PREFIX66" = 0 := prefix66_of_final hfin (by rfl : pkt.spine = _)
     have he3 : env₂.get "EOSZ" = 3 := hfin.2.1 (by simp [ctrlIndDesc]) hoszRep.1
     have hmw : o0.width = "v" :=
       (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans (ctrlIndDesc_memWidth ..)
-    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
+    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, hp66,
       o0, m, hopsEq, hm, hxm, hmw, he3⟩
 
 theorem prefetch_body_len_eq (hint : PrefetchLevel) (a : AddrExpr)
@@ -892,7 +894,7 @@ theorem encodeRet_sound (tail : List UInt8) :
       x.len = (encodePacket pkt).length ∧ x.iclass = "RET_NEAR" ∧
       x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
       x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧
-      x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 0 ∧ x.env.get "EOSZ" = 3 ∧
       x.ops.filter (fun o => o.vis != "SUPP") = [] := by
   intro pkt
   have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 := by
@@ -911,8 +913,9 @@ theorem encodeRet_sound (tail : List UInt8) :
     encodePacket_decodes_of_desc tail hasFormSpec_ret hval hmat (fun hc => by cases hc)
   have hroles0 : collectOpRoles form.operands = some [] := by simpa [retDesc] using hroles
   have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+  have hp66 : env₂.get "PREFIX66" = 0 := prefix66_of_final hfin rfl
   have he3 : env₂.get "EOSZ" = 3 := hfin.2.1 rfl hoszRep.1
-  exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, he3,
+  exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, hp66, he3,
     nonSuppOps_0 (env := env₂) hroles0⟩
 
 private theorem encodeNop12_sound (is2 : Bool) (tail : List UInt8) :

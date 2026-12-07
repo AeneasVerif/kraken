@@ -6,6 +6,7 @@ meta import Lean
 meta import LeanQbe.T.Main
 import LeanQbe.T.MainSplice
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.LinkRec
 meta import LeanQbeTest.T.RegaLitmusTarget
 
@@ -156,27 +157,27 @@ theorem ack_static_2_2 :
 
 /-! ## 3. Single-Line Axiom Audit -/
 
-#print axioms LeanQbe.T.Env.le_refl
-#print axioms LeanQbe.T.Env.le_trans
-#print axioms LeanQbe.T.Env.lfp_le
-#print axioms LeanQbe.T.Env.lfp_pre
-#print axioms LeanQbe.T.Env.lfp_post
-#print axioms LeanQbe.T.Env.lfp_fix
-#print axioms LeanQbe.T.Env.lfp_wf
-#print axioms LeanQbe.T.sccOp_mono
-#print axioms LeanQbe.T.moduleSccOk_le_semScc
-#print axioms LeanQbe.T.moduleSccOk_le_unfoldRecAt
-#print axioms LeanQbe.T.link_scc_static
-#print axioms LeanQbe.T.link_scc_static_host
-#print axioms LeanQbe.T.link_scc_static_of_scc
-#print axioms ack_moduleSccOk_strict
-#print axioms ack_moduleSccOk_loose
-#print axioms ack_le_semScc
-#print axioms ack_in_semScc
-#print axioms ack_semScc_fix
-#print axioms ack_le_unfoldRecAt
-#print axioms isEven_static_fnSpec
-#print axioms ack_static_fnSpec
-#print axioms ack_static_2_2
+#assert_std3 LeanQbe.T.Env.le_refl
+#assert_std3 LeanQbe.T.Env.le_trans
+#assert_std3 LeanQbe.T.Env.lfp_le
+#assert_std3 LeanQbe.T.Env.lfp_pre
+#assert_std3 LeanQbe.T.Env.lfp_post
+#assert_std3 LeanQbe.T.Env.lfp_fix
+#assert_std3 LeanQbe.T.Env.lfp_wf
+#assert_std3 LeanQbe.T.sccOp_mono
+#assert_std3 LeanQbe.T.moduleSccOk_le_semScc
+#assert_std3 LeanQbe.T.moduleSccOk_le_unfoldRecAt
+#assert_std3 LeanQbe.T.link_scc_static
+#assert_std3 LeanQbe.T.link_scc_static_host
+#assert_std3 LeanQbe.T.link_scc_static_of_scc
+#assert_std3 ack_moduleSccOk_strict
+#assert_std3 ack_moduleSccOk_loose
+#assert_std3 ack_le_semScc
+#assert_std3 ack_in_semScc
+#assert_std3 ack_semScc_fix
+#assert_std3 ack_le_unfoldRecAt
+#assert_std3 isEven_static_fnSpec
+#assert_std3 ack_static_fnSpec
+#assert_std3 ack_static_2_2
 
 end LeanQbeTest.T.LinkLfpTest

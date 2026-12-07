@@ -5,8 +5,9 @@ import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.Spill
 import LeanQbeTest.T.Arm64DirPreds
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.Isel
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.Arm64DirPreds
 
@@ -183,8 +184,8 @@ meta def arm64ZextSignedRangeBranchFn : Fn :=
 
 /-! ## 3. Axiom Audit -/
 
-#print axioms LeanQbe.T.Arm64.armGprSpec
-#print axioms LeanQbe.T.Arm64.armLabelClean
-#print axioms LeanQbe.T.compile_sound
+#assert_std3 LeanQbe.T.Arm64.armGprSpec
+#assert_std3 LeanQbe.T.Arm64.armLabelClean
+#assert_std3 LeanQbe.T.compile_sound
 
 end LeanQbeTest.T.AddrRangeOptArm64Test
