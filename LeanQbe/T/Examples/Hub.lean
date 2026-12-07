@@ -920,11 +920,14 @@ public import LeanQbe.T.Examples.FiatCrypto.CryptOpt.SchedulePerm
 public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe51
 public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe51Native
 public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe51Spec
+public import LeanQbe.T.Examples.FiatCrypto.Dettman.Dettman
 public import LeanQbe.T.Examples.FiatCrypto.Kit.LimbMem
 public import LeanQbe.T.Examples.FiatCrypto.Kit.LimbNative
 public import LeanQbe.T.Examples.FiatCrypto.P256ADX
 public import LeanQbe.T.Examples.FiatCrypto.P256Cert
 public import LeanQbe.T.Examples.FiatCrypto.P256Flat
+public import LeanQbe.T.Examples.FiatCrypto.Poly1305.Fe44Math
+public import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52Math
 public import LeanQbe.T.Examples.FiatCrypto.WeightStream
 public import LeanQbe.T.Examples.FlatMatElab
 public import LeanQbe.T.Examples.GrindCheckers.AC.Bytes
