@@ -325,6 +325,7 @@ private theorem set4_take (xs : List (BitVec 64)) (i : Nat) (o0 o1 o2 o3 : BitVe
 
 /-! ## 2. Tail: Un-Normalization, Quotient Shift-Down & Zero Upper Limbs (`divmodNb2Tail_wp`) -/
 
+set_option linter.unusedVariables false in
 public theorem divmodNb2Tail_wp {Γ : Env} {Q : Post []} {X : XPost}
     {a na b nb q r s u_top q_lo j : BitVec 64}
     {aXs bXs qXs rXs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -343,7 +344,7 @@ public theorem divmodNb2Tail_wp {Γ : Env} {Q : Post []} {X : XPost}
       limbsVal (rXs'.take nb.toNat) =
         limbsVal (aXs.take na.toNat) % limbsVal (bXs.take nb.toNat) →
       (array64 a aXs ⋆ array64 b bXs ⋆ array64 q qXs' ⋆ array64 r rXs' ⋆ R) m' → Q () m') :
-    wp Γ Q X (divmodNb2TailExpr a na b nb q r s u_top q_lo j) m := by
+    wp Γ Q X (divmodNb2TailExpr na nb q r s q_lo) m := by
   let aVal := limbsVal (aXs.take na.toNat)
   let bVal := limbsVal (bXs.take nb.toNat)
   let qHiVal := limbsVal ((qXs.drop nb.toNat).take (na.toNat - nb.toNat))
@@ -747,6 +748,7 @@ private theorem submul_no_addback {u_top qh bw1 : BitVec 64} {U_lo U_new D nb : 
     (divmod_qstep_exact hDpos hDlt hUnewLt hUaddLt hqBounds hSubEq hAddTriv).2 hbwLe
   exact ⟨h1, h2⟩
 
+set_option linter.unusedVariables false in
 public theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
     {a na b nb q r u_top q_lo j_old j qh : BitVec 64}
     {Js : Tup Cont [[i64, i64, i64]]}
@@ -780,7 +782,7 @@ public theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
         U % D < D) →
       (array64 a aXs ⋆ array64 b bXs ⋆ array64 q qXs' ⋆ array64 r rXs ⋆ R) m' →
       Js.1 (u_top', q_lo', j, ()) m') :
-    wp Γ Q X (divmodNb2SubmulExpr a na b nb q r Js u_top q_lo j_old j qh) m := by
+    wp Γ Q X (divmodNb2SubmulExpr nb q r Js u_top q_lo j qh) m := by
   let D := limbsVal (rXs.take nb.toNat)
   let qLo := qXs.take j.toNat
   let qWin0 := (qXs.drop j.toNat).take nb.toNat
@@ -1372,7 +1374,7 @@ public theorem divmodNb2JLoop_wp {Γ : Env} {Q : Post []} {X : XPost}
       limbsVal (rXs'.take nb.toNat) =
         limbsVal (aXs.take na.toNat) % limbsVal (bXs.take nb.toNat) →
       (array64 a aXs ⋆ array64 b bXs ⋆ array64 q qXs' ⋆ array64 r rXs' ⋆ R) m' → Q () m') :
-    wp Γ Q X (divmodNb2JLoopExpr a na b nb q r s d1 inv u_top0 d0 j0) m := by
+    wp Γ Q X (divmodNb2JLoopExpr na nb q r s d1 inv u_top0 d0 j0) m := by
   let aVal := limbsVal (aXs.take na.toNat)
   let bVal := limbsVal (bXs.take nb.toNat)
   let D := limbsVal (rXs.take nb.toNat)

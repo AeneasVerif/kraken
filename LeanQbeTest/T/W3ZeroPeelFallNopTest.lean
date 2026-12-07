@@ -282,10 +282,19 @@ private def x64Jmp (l : Label) : Directive :=
 private def x64Call (l : Label) : Directive :=
   .instr (.regular .W64 .W64 (.call (.rel (.label l))))
 
--- Fallthrough loop headers (after entry, after ALU, after conditional branch, adjacent label):
--- 0 loop `.p2align` emitted (`FallNOP=0`), entry `.p2align 4` preserved.
+-- Fallthrough loop headers: >8-insn fallthrough loops emit zero loop `.p2align` (`FallNOP=0`),
+-- while tiny (<= 8 insn) top-level conditional scan loops emit `.p2align 5` (32B) on x86-64.
 #guard
-  let p : List Directive :=
+  let pLong : List Directive :=
+    [ .label "x64_fall_long"
+    , x64Jcc .z ".Lx64_fall_long.exit"
+    , .label ".Lx64_fall_long.lp" ] ++
+    List.replicate 9 x64Nop ++
+    [ x64Jcc .nz ".Lx64_fall_long.lp"
+    , .label ".Lx64_fall_long.exit"
+    , x64Ret ]
+  let asmLong := LeanQbe.T.Amd64.toATTAligned pLong
+  let pTiny : List Directive :=
     [ .label "x64_fall"
     , x64Jcc .z ".Lx64_fall.exit"
     , .label ".Lx64_fall.lp"
@@ -293,12 +302,16 @@ private def x64Call (l : Label) : Directive :=
     , x64Jcc .nz ".Lx64_fall.lp"
     , .label ".Lx64_fall.exit"
     , x64Ret ]
-  let asm := LeanQbe.T.Amd64.toATTAligned p
-  LeanQbe.T.Amd64.detectLoopHeaders p == [".Lx64_fall.lp"] &&
-    LeanQbe.T.Amd64.detectNoFallLoopHeaders p == [] &&
-    countLinesEq asm LeanQbe.T.Amd64.entryAlignDirective == 1 &&
-    countLinesEq asm LeanQbe.T.Amd64.loopAlignDirective == 0 &&
-    countLinesEq asm LeanQbe.T.Amd64.innerLoopAlignDirective == 0
+  let asmTiny := LeanQbe.T.Amd64.toATTAligned pTiny
+  LeanQbe.T.Amd64.detectLoopHeaders pLong == [".Lx64_fall_long.lp"] &&
+    LeanQbe.T.Amd64.detectNoFallLoopHeaders pLong == [] &&
+    countLinesEq asmLong LeanQbe.T.Amd64.entryAlignDirective == 1 &&
+    countLinesEq asmLong LeanQbe.T.Amd64.loopAlignDirective == 0 &&
+    countLinesEq asmLong LeanQbe.T.Amd64.innerLoopAlignDirective == 0 &&
+    LeanQbe.T.Amd64.detectTinyFallLoopHeaders pTiny == [".Lx64_fall.lp"] &&
+    countLinesEq asmTiny LeanQbe.T.Amd64.entryAlignDirective == 1 &&
+    countLinesEq asmTiny LeanQbe.T.Amd64.loopAlignDirective == 0 &&
+    countLinesEq asmTiny LeanQbe.T.Amd64.innerLoopAlignDirective == 1
 
 -- Jump-entered loops still align cleanly (`.p2align 5` for small innermost, `.p2align 5,,12`
 -- for call-bearing/outer, and `ret` terminator also permits zero-fallthrough alignment), while

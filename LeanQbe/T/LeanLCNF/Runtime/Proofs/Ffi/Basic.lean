@@ -5,25 +5,18 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.Base
-public import LeanQbe.T.Logic.C0StepRules
-public import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc.HeadCore
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+public import LeanQbe.T.Logic.Rules
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # Shared Memory & Arithmetic Helpers for `Runtime.Proofs.Ffi` (`Runtime.Proofs.Ffi.Basic`)
 
-Scoped `@[c0_load]`/`@[c0_store]` rules and shared framing/alignment lemmas used across the
-15 per-function `Runtime.Proofs.Ffi.<c_fn>` leaves. Zero legacy `LcnfC0*Proof/Spec` imports,
-zero `public section`, `framecalc.check = true`.
+Shared bump-arena, `ByteArray`, and sentineled-`Nat` framing/alignment lemmas used across the
+15 per-function `Runtime.Proofs.Ffi.<c_fn>` leaves. Zero legacy imports, zero `public section`,
+`framecalc.check = true`.
 -/
 
 set_option autoImplicit false
@@ -33,7 +26,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -42,62 +34,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-/-! ## 1. Scoped `@[c0_load]` / `@[c0_store]` Accessors -/
-
-@[scoped c0_load] public theorem ffi_load_rt_cur {rt : BitVec 64} {st : RtC0State}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (rtC0Inv rt st ⋆ R) m) :
-    loadVal m i64 (rt + 33552) = some st.hdr.s_cur :=
-  LcnfC0Rt.load_s_cur (rtC0Inv_hdr_focus1 hm)
-
-@[scoped c0_load] public theorem ffi_load_rt_end {rt : BitVec 64} {st : RtC0State}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (rtC0Inv rt st ⋆ R) m) :
-    loadVal m i64 (rt + 33560) = some st.hdr.s_end :=
-  LcnfC0Rt.load_s_end (rtC0Inv_hdr_focus1 hm)
-
-@[scoped c0_load] public theorem ffi_load_ba_len {baObj : LcnfObj} (hc : BaCanon baObj)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfObjMem baObj ⋆ R) m) :
-    loadVal m i64 (baObj.addr + 8) = some (BitVec.ofNat 64 baObj.scalarData.length) := by
-  rw [lcnfObjMem_sarray_eq hc.2.2.2.2.2.1, hc.2.2.2.2.2.2.1] at hm
-  have hm1 : m =*> cell64 (baObj.addr + 8#64) (BitVec.ofNat 64 baObj.scalarData.length) := by
-    framecalc [-FC.cell64_eq_bytes, -FC.region_open]
-  exact loadVal_cell64 hm1.choose_spec
-
-@[scoped c0_load] public theorem ffi_load_scratch {rt scr : BitVec 64}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (cell64 (rt + 33672#64) scr ⋆ R) m) :
-    loadVal m i64 (rt + 33672) = some scr :=
-  loadVal_cell64 hm
-
-@[scoped c0_load] public theorem ffi_load_scratch_cap {rt cap : BitVec 64}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (cell64 (rt + 33680#64) cap ⋆ R) m) :
-    loadVal m i64 (rt + 33680) = some cap :=
-  loadVal_cell64 hm
-
-@[scoped c0_store] public theorem ffi_store_array64_zero {a : BitVec 64} {xs : List (BitVec 64)}
-    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64} (hm : (array64 a xs ⋆ R) m)
-    (h0 : 0 < xs.length) :
-    storeOk m i64 a ∧ (array64 a (xs.set 0 v) ⋆ R) (storeMem m i64 a v) := by
-  simpa using store_array64 (i := 0) v h0 hm
-
-@[scoped c0_load] public theorem ffi_load_array64_sub1_mul8 {a n : BitVec 64}
-    {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64} (hm : (array64 a xs ⋆ R) m)
-    (hpos : 0 < n.toNat) (hle : n.toNat ≤ xs.length) :
-    loadVal m i64 (a + (n - 1) * 8) = some (xs[n.toNat - 1]'(by omega)) := by
-  have hsub : (n - 1 : BitVec 64).toNat = n.toNat - 1 := by
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hpos)]
-    rfl
-  have hmul : ((n - 1 : BitVec 64) * 8) = BitVec.ofNat 64 (8 * (n.toNat - 1)) := by
-    bv_omega
-  rw [hmul]
-  exact loadVal_array64 (by omega) hm
-
-@[scoped c0_load] public theorem ffi_load_mpz_meta {o : LcnfObj} (htag : o.tag = mpzTag)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfObjMem o ⋆ R) m) :
-    loadVal m i64 (o.addr + 8) = some o.mpzMeta := by
-  rw [lcnfObjMem_mpz_eq htag] at hm
-  have hm1 : m =*> cell64 (o.addr + 8#64) o.mpzMeta := by framecalc [-FC.cell64_eq_bytes]
-  exact loadVal_cell64 hm1.choose_spec
-
-/-! ## 2. Shared Bump-Arena, `ByteArray`, and Sentineled-`Nat` Helpers -/
+/-! ## Shared Bump-Arena, `ByteArray`, and Sentineled-`Nat` Helpers -/
 
 public theorem ffi_sub_rem (st : RtC0State) :
     (2 ^ 64 - st.hdr.s_cur.toNat + st.hdr.s_end.toNat) % 2 ^ 64 = st.rem := by
@@ -210,50 +147,5 @@ public theorem ffi_nat_wrap_sz_rhs_eq (len : BitVec 64)
   change (16 + 8 * ((len.toNat / 8 + 1) % 2 ^ 64) + 16) % 2 ^ 64 = natSAllocBytes len.toNat + 16
   unfold natSAllocBytes natSLimbCount
   rw [ite_eq_right (by omega : ¬ len.toNat ≤ 7), Nat.mod_eq_of_lt hnl, Nat.mod_eq_of_lt hsz]
-
-public theorem ffi_wp_load_rt_cur {rs Γ Q X m} {a : Arg Val i64} {rt : BitVec 64}
-    {st : RtC0State} {R : Mem 64 → Prop} {k : BitVec 64 → Expr Val Cont rs}
-    (ha : a.val = rt + 33552) (hm : (rtC0Inv rt st ⋆ R) m)
-    (hk : wp Γ Q X (k st.hdr.s_cur) m) : wp Γ Q X (.load i64 a k) m :=
-  ⟨st.hdr.s_cur, ha ▸ ffi_load_rt_cur hm, hk⟩
-
-public theorem ffi_wp_load_rt_end {rs Γ Q X m} {a : Arg Val i64} {rt : BitVec 64}
-    {st : RtC0State} {R : Mem 64 → Prop} {k : BitVec 64 → Expr Val Cont rs}
-    (ha : a.val = rt + 33560) (hm : (rtC0Inv rt st ⋆ R) m)
-    (hk : wp Γ Q X (k st.hdr.s_end) m) : wp Γ Q X (.load i64 a k) m :=
-  ⟨st.hdr.s_end, ha ▸ ffi_load_rt_end hm, hk⟩
-
-public theorem ffi_wp_load_scratch {rs Γ Q X m} {a : Arg Val i64} {rt scr : BitVec 64}
-    {R : Mem 64 → Prop} {k : BitVec 64 → Expr Val Cont rs}
-    (ha : a.val = rt + 33672) (hm : (cell64 (rt + 33672#64) scr ⋆ R) m)
-    (hk : wp Γ Q X (k scr) m) : wp Γ Q X (.load i64 a k) m :=
-  ⟨scr, ha ▸ ffi_load_scratch hm, hk⟩
-
-public theorem ffi_wp_load_scratch_cap {rs Γ Q X m} {a : Arg Val i64} {rt cap : BitVec 64}
-    {R : Mem 64 → Prop} {k : BitVec 64 → Expr Val Cont rs}
-    (ha : a.val = rt + 33680) (hm : (cell64 (rt + 33680#64) cap ⋆ R) m)
-    (hk : wp Γ Q X (k cap) m) : wp Γ Q X (.load i64 a k) m :=
-  ⟨cap, ha ▸ ffi_load_scratch_cap hm, hk⟩
-
-public theorem ffi_wp_load_ba_len {rs Γ Q X m} {a : Arg Val i64} {baObj : LcnfObj}
-    {R : Mem 64 → Prop} {k : BitVec 64 → Expr Val Cont rs}
-    (hm : (lcnfObjMem baObj ⋆ R) m) (hc : BaCanon baObj) (ha : a.val = baObj.addr + 8)
-    (hk : wp Γ Q X (k (BitVec.ofNat 64 baObj.scalarData.length)) m) :
-    wp Γ Q X (.load i64 a k) m :=
-  ⟨BitVec.ofNat 64 baObj.scalarData.length, ha ▸ ffi_load_ba_len hc hm, hk⟩
-
-public theorem ffi_wp_load_mpz_meta {rs Γ Q X m} {a : Arg Val i64} {o : LcnfObj}
-    {R : Mem 64 → Prop} {k : BitVec 64 → Expr Val Cont rs}
-    (hm : (lcnfObjMem o ⋆ R) m) (htag : o.tag = mpzTag) (ha : a.val = o.addr + 8)
-    (hk : wp Γ Q X (k o.mpzMeta) m) : wp Γ Q X (.load i64 a k) m :=
-  ⟨o.mpzMeta, ha ▸ ffi_load_mpz_meta htag hm, hk⟩
-
-public theorem ffi_wp_store_array64_zero {rs Γ Q X m} {v : Arg Val i64} {a : Arg Val i64}
-    {val addr : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop} {k : Expr Val Cont rs}
-    (hv : v.val = val) (ha : a.val = addr)
-    (hm : (array64 addr xs ⋆ R) m) (h0 : 0 < xs.length)
-    (hk : ∀ m', (array64 addr (xs.set 0 val) ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (.store v a k) m :=
-  FC.Head.head_wp_store hv ha (ffi_store_array64_zero val hm h0) hk
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi

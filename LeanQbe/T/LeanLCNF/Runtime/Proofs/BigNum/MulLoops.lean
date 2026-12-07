@@ -193,6 +193,7 @@ private theorem mul_row_finish {outP aPrev ai bAll carry : Nat} {i nb : Nat}
 
 /-! ## 2. Small `nb < 4` Schoolbook Branch (`mulSmall_wp`) -/
 
+set_option linter.unusedVariables false in
 /-- WP proof for `mulSmallExpr` (`1 ≤ na ≤ nb < 4`). -/
 public theorem mulSmall_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     {a0 na0 b0 nb0 out a na b nb : BitVec 64}
@@ -209,10 +210,8 @@ public theorem mulSmall_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
       limbsVal (outXs'.take tn) = prod →
       (array64 out outXs' ⋆ (array64 a aXs ⋆ array64 b bXs ⋆ R)) m' →
       Q (BitVec.ofNat 64 tn, ()) m') :
-    wp Γ Q X (mulSmallExpr a0 na0 b0 nb0 out a na b nb) m := by
+    wp Γ Q X (mulSmallExpr out a na b nb) m := by
   unfold mulSmallExpr
-  dsimp only [LeanQbe.T.FC.Ext.exprJnzT, LeanQbe.T.FC.Ext.exprJnzF, LeanQbe.T.FC.Ext.exprLetK,
-    LeanQbe.T.FC.Ext.exprGroupBody, LeanQbe.T.FC.Ext.blocks_get_here, cast_eq, ↓reduceDIte]
   -- Row 0: a0 = a[0], 1x mul_1 loop
   step_addr
   refine wp_load_a_ml (i := 0) rfl (by omega) hm ?_
@@ -368,6 +367,7 @@ public theorem mulSmall_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
 
 /-! ## 3. Fast `nb ≥ 4` 4×-Unrolled Schoolbook Branch (`mulFast_wp`) -/
 
+set_option linter.unusedVariables false in
 /-- WP proof for `mulFastExpr` (`1 ≤ na ≤ nb`, `4 ≤ nb`): 4× `mul_1_u4` + 4× dual-carry
 `addmul_1_u4`. -/
 public theorem mulFast_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
@@ -385,10 +385,8 @@ public theorem mulFast_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
       limbsVal (outXs'.take tn) = prod →
       (array64 out outXs' ⋆ (array64 a aXs ⋆ array64 b bXs ⋆ R)) m' →
       Q (BitVec.ofNat 64 tn, ()) m') :
-    wp Γ Q X (mulFastExpr a0 na0 b0 nb0 out a na b nb) m := by
+    wp Γ Q X (mulFastExpr out a na b nb) m := by
   unfold mulFastExpr
-  dsimp only [LeanQbe.T.FC.Ext.exprJnzT, LeanQbe.T.FC.Ext.exprJnzF, LeanQbe.T.FC.Ext.exprLetK,
-    LeanQbe.T.FC.Ext.exprGroupBody, LeanQbe.T.FC.Ext.blocks_get_here, cast_eq, ↓reduceDIte]
   step_addr
   let nb4Bv := nb &&& 0xfffffffffffffffc#64
   let nb4 := nb4Bv.toNat
