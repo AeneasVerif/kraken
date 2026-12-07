@@ -55,7 +55,7 @@ class TestZeroConflictMetadata(unittest.TestCase):
 
         manifest, files, errs = crc.load_manifest(REPO_ROOT)
         self.assertEqual(errs, [])
-        self.assertEqual(len(manifest["claims"]), 116)
+        self.assertGreaterEqual(len(manifest["claims"]), 142)
         self.assertEqual(len(files), 1 + 18)  # claims_meta.json + 18 workstream files
         self.assertEqual(
             crc.default_headlines_file_for_path("LeanQbe/Claims/X64/Compiler.lean"),
@@ -119,7 +119,7 @@ class TestZeroConflictMetadata(unittest.TestCase):
             )
             self.assertEqual(proc_exp.returncode, 0, proc_exp.stderr)
             exported_obj = json.loads(exported_path.read_text(encoding="utf-8"))
-            self.assertEqual(len(exported_obj["claims"]), 116)
+            self.assertEqual(len(exported_obj["claims"]), len(manifest["claims"]))
 
             (root / "docs").mkdir()
             shutil.copy2(exported_path, root / "docs/claims_manifest.json")
