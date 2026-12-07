@@ -172,7 +172,10 @@ u64 kissat_analyze_failed_literal(FullHdr *h) {
   u64 k = 0ULL;
   while (k < ucnt) {
     u32 u = tmp[k];
-    if (vals[u] < (i8)0) { return 20ULL; }
+    if (vals[u] < (i8)0) {
+      if (h->probing == 0ULL) { h->conflicts = h->conflicts + 1ULL; }
+      return 20ULL;
+    }
     if (vals[u] == (i8)0) { kissat_assign_at_level(h, u, 0xFFFFFFFFu, 0u); }
     k = k + 1ULL;
   }
@@ -208,15 +211,15 @@ void kissat_restore_bump_analyzed_mode(FullHdr *h, bool allow_reasons) {
   }
   u64 tlen = h->tmp_len;
   if (tlen <= cv) {
-    u64 ti = 0ULL;
-    while (ti < tlen) {
+    u64 ti = tlen;
+    while (ti > 0ULL) {
+      ti = ti - 1ULL;
       u32 tv = tmp[ti] >> 1;
       if ((u64)tv < cv && lvl[tv] > 0u && mrk[tv] == (u8)0 && w < cv) {
         mrk[tv] = (u8)1;
         ana[w] = tv;
         w = w + 1ULL;
       }
-      ti = ti + 1ULL;
     }
   }
   h->min_clr_len = w;
@@ -250,15 +253,15 @@ void kissat_analyze_reason_side_literals(FullHdr *h) {
   }
   u64 tlen = h->tmp_len;
   if (tlen <= cv) {
-    u64 ti = 0ULL;
-    while (ti < tlen) {
+    u64 ti = tlen;
+    while (ti > 0ULL) {
+      ti = ti - 1ULL;
       u32 tv = tmp[ti] >> 1;
       if ((u64)tv < cv && lvl[tv] > 0u && mrk[tv] == (u8)0 && w < cv) {
         mrk[tv] = (u8)1;
         ana[w] = tv;
         w = w + 1ULL;
       }
-      ti = ti + 1ULL;
     }
   }
   h->min_clr_len = w;
@@ -320,7 +323,10 @@ u64 kissat_analyze_core(FullHdr *h) {
   while (iter < iter_lim) {
     iter = iter + 1ULL;
     u64 ol = kissat_one_literal_on_conflict_level(h);
-    if (ol == 20ULL) { return 20ULL; }
+    if (ol == 20ULL) {
+      if (h->probing == 0ULL) { h->conflicts = h->conflicts + 1ULL; }
+      return 20ULL;
+    }
     if (ol == 1ULL) {
       if (h->probing == 0ULL) { h->conflicts = h->conflicts + 1ULL; }
       return 1ULL;
@@ -328,7 +334,10 @@ u64 kissat_analyze_core(FullHdr *h) {
     if (ol == 2ULL) { return 0ULL; }
     if (h->cur_level == 1ULL) { return kissat_analyze_failed_literal(h); }
     u64 dst = kissat_deduce_first_uip_clause(h);
-    if (dst == 20ULL) { return 20ULL; }
+    if (dst == 20ULL) {
+      if (h->probing == 0ULL) { h->conflicts = h->conflicts + 1ULL; }
+      return 20ULL;
+    }
     if (dst == 0ULL) { return 0ULL; }
     if (dst == 2ULL) {
       if (h->probing == 0ULL) {
