@@ -88,8 +88,6 @@ public inductive StepOpc where
   | cnfEquivNeg1
   | cnfEquivNeg2
   | boolImplFalse1
-  | boolImplFalse2
-  | boolImplTrue1
   | boolImplTrue2
   | boolDoubleNotElim
   | iteElseFalse
@@ -100,18 +98,17 @@ public inductive StepOpc where
   | factoring
   | reordering
   -- Eval1 (`PR 1.6`, 0x70..0x73)
-  | evaluate
+  | eval1
   | distinctValues
   | distinctCardConflict
   | absorb
-  -- SUB_* engine bridges (`PR 1.7..1.9, 2.11..2.12`, 0x80..0x84)
-  | aciNorm
+  -- RARE VM & `SUB_*` engine bridges (`PR 1.7..1.9, 2.4, 2.11..2.12`, 0x80..0x85)
+  | rare
+  | subAc
   | subCc
   | subLrat
-  | subBvp
   | subLfk
-  -- RARE VM (`PR 2.4`, 0x90)
-  | rare
+  | subBvp
   -- Phase 2 Arith & BV structural (`PR 2.8..2.10`, 0xA0..0xBB)
   | arithSumUb
   | arithMultPos
@@ -165,46 +162,47 @@ private def allStepOpcs : Array (StepOpc × UInt32) :=
    , (.eqResolve, 0x15), (.trueIntro, 0x16), (.trueElim, 0x17)
    , (.falseIntro, 0x18), (.falseElim, 0x19), (.eqRefl, 0x1A)
    , (.andIntro, 0x20), (.andElim, 0x21), (.impliesElim, 0x22), (.modusPonens, 0x23)
-   , (.contra, 0x24), (.split, 0x25), (.processScope, 0x26), (.iteEq, 0x27)
-   , (.notNotElim, 0x28), (.notImpliesElim1, 0x29), (.notImpliesElim2, 0x2A)
-   , (.notOrElim, 0x2B), (.notAnd, 0x2C)
+   , (.contra, 0x24), (.split, 0x25)
+   , (.notNotElim, 0x26), (.notAnd, 0x27), (.notOrElim, 0x28)
+   , (.notImpliesElim1, 0x29), (.notImpliesElim2, 0x2A)
+   , (.equivElim1, 0x2B), (.equivElim2, 0x2C)
    , (.notEquivElim1, 0x2D), (.notEquivElim2, 0x2E)
-   , (.notXorElim1, 0x2F), (.notXorElim2, 0x30)
-   , (.notIteElim1, 0x31), (.notIteElim2, 0x32)
-   , (.xorElim1, 0x33), (.xorElim2, 0x34), (.iteElim1, 0x35), (.iteElim2, 0x36)
-   , (.equivElim1, 0x37), (.equivElim2, 0x38)
-   , (.cnfAndPos, 0x39), (.cnfAndNeg, 0x3A), (.cnfOrPos, 0x3B), (.cnfOrNeg, 0x3C)
-   , (.cnfImpliesPos, 0x3D), (.cnfImpliesNeg1, 0x3E), (.cnfImpliesNeg2, 0x3F)
-   , (.cnfXorPos1, 0x40), (.cnfXorPos2, 0x41), (.cnfXorNeg1, 0x42), (.cnfXorNeg2, 0x43)
-   , (.cnfItePos1, 0x44), (.cnfItePos2, 0x45), (.cnfItePos3, 0x46)
-   , (.cnfIteNeg1, 0x47), (.cnfIteNeg2, 0x48), (.cnfIteNeg3, 0x49)
-   , (.cnfEquivPos1, 0x4A), (.cnfEquivPos2, 0x4B), (.cnfEquivNeg1, 0x4C), (.cnfEquivNeg2, 0x4D)
-   , (.boolImplFalse1, 0x4E), (.boolImplFalse2, 0x4F)
-   , (.boolImplTrue1, 0x50), (.boolImplTrue2, 0x51)
-   , (.boolDoubleNotElim, 0x52), (.iteElseFalse, 0x53)
+   , (.xorElim1, 0x2F), (.xorElim2, 0x30)
+   , (.notXorElim1, 0x31), (.notXorElim2, 0x32)
+   , (.iteElim1, 0x33), (.iteElim2, 0x34)
+   , (.notIteElim1, 0x35), (.notIteElim2, 0x36)
+   , (.processScope, 0x37), (.iteEq, 0x38)
+   , (.boolDoubleNotElim, 0x39), (.boolImplFalse1, 0x3A)
+   , (.boolImplTrue2, 0x3B), (.iteElseFalse, 0x3C)
+   , (.cnfAndPos, 0x40), (.cnfAndNeg, 0x41), (.cnfOrPos, 0x42), (.cnfOrNeg, 0x43)
+   , (.cnfImpliesPos, 0x44), (.cnfImpliesNeg1, 0x45), (.cnfImpliesNeg2, 0x46)
+   , (.cnfEquivPos1, 0x47), (.cnfEquivPos2, 0x48), (.cnfEquivNeg1, 0x49), (.cnfEquivNeg2, 0x4A)
+   , (.cnfXorPos1, 0x4B), (.cnfXorPos2, 0x4C), (.cnfXorNeg1, 0x4D), (.cnfXorNeg2, 0x4E)
+   , (.cnfItePos1, 0x4F), (.cnfItePos2, 0x50), (.cnfItePos3, 0x51)
+   , (.cnfIteNeg1, 0x52), (.cnfIteNeg2, 0x53), (.cnfIteNeg3, 0x54)
    , (.resolution, 0x60), (.chainResolution, 0x61), (.chainMResolution, 0x62)
    , (.factoring, 0x63), (.reordering, 0x64)
-   , (.evaluate, 0x70), (.distinctValues, 0x71)
+   , (.eval1, 0x70), (.distinctValues, 0x71)
    , (.distinctCardConflict, 0x72), (.absorb, 0x73)
-   , (.aciNorm, 0x80), (.subCc, 0x81), (.subLrat, 0x82), (.subBvp, 0x83), (.subLfk, 0x84)
-   , (.rare, 0x90)
-   , (.arithSumUb, 0xA0), (.arithMultPos, 0xA1), (.arithMultNeg, 0xA2)
-   , (.intTightUb, 0xA3), (.intTightLb, 0xA4), (.arithTrichotomy, 0xA5)
-   , (.arithMultSign, 0xA6), (.arithMultTangent, 0xA7), (.arithMultAbsComparison, 0xA8)
-   , (.arithReduction, 0xA9), (.arithElimLt, 0xAA), (.arithElimLeq, 0xAB)
-   , (.arithLeqNorm, 0xAC), (.arithGeqNorm2, 0xAD)
-   , (.arithPolyNorm, 0xAE), (.arithPolyNormRel, 0xAF)
-   , (.bvPolyNorm, 0xB0), (.bvPolyNormEq, 0xB1)
-   , (.bvRepeatElim, 0xB2), (.bvBitwiseSlicing, 0xB3)
-   , (.bvUmuloElim, 0xB4), (.bvSmuloElim, 0xB5), (.bvConcatMergeConst, 0xB6)
-   , (.ubvToIntElim, 0xB7), (.intToBvElim, 0xB8)
-   , (.ufInt2BvBv2Nat, 0xB9), (.ufBv2NatGeqElim, 0xBA), (.ufSbvToIntElim, 0xBB)
-   , (.arraysReadOverWrite, 0xC0), (.arraysReadOverWriteContra, 0xC1)
-   , (.arraysReadOverWrite1, 0xC2), (.arraysExt, 0xC3)
-   , (.instantiate, 0xC4), (.skolemize, 0xC5), (.skolemIntro, 0xC6)
-   , (.alphaEquiv, 0xC7), (.betaReduce, 0xC8), (.existsElim, 0xC9), (.gen, 0xCA)
-   , (.stringLengthPos, 0xCB), (.stringLengthNonEmpty, 0xCC)
-   , (.stringCodeInj, 0xCD), (.stringSeqUnitInj, 0xCE) ]
+   , (.rare, 0x80), (.subAc, 0x81), (.subCc, 0x82), (.subLrat, 0x83)
+   , (.subLfk, 0x84), (.subBvp, 0x85)
+   , (.arithSumUb, 0x90), (.arithMultPos, 0x91), (.arithMultNeg, 0x92)
+   , (.intTightUb, 0x93), (.intTightLb, 0x94), (.arithTrichotomy, 0x95)
+   , (.arithMultSign, 0x96), (.arithMultTangent, 0x97), (.arithMultAbsComparison, 0x98)
+   , (.bvRepeatElim, 0xA0), (.bvBitwiseSlicing, 0xA1)
+   , (.bvUmuloElim, 0xA2), (.bvSmuloElim, 0xA3), (.bvConcatMergeConst, 0xA4)
+   , (.ubvToIntElim, 0xA5), (.intToBvElim, 0xA6)
+   , (.ufInt2BvBv2Nat, 0xA7), (.ufBv2NatGeqElim, 0xA8), (.ufSbvToIntElim, 0xA9)
+   , (.arraysReadOverWrite, 0xB0), (.arraysReadOverWriteContra, 0xB1)
+   , (.arraysReadOverWrite1, 0xB2), (.arraysExt, 0xB3)
+   , (.instantiate, 0xC0), (.skolemize, 0xC1), (.skolemIntro, 0xC2)
+   , (.alphaEquiv, 0xC3), (.betaReduce, 0xC4), (.existsElim, 0xC5), (.gen, 0xC6)
+   , (.stringLengthPos, 0xE0), (.stringLengthNonEmpty, 0xE1)
+   , (.stringCodeInj, 0xE2), (.stringSeqUnitInj, 0xE3)
+   , (.arithReduction, 0xF0), (.arithElimLt, 0xF1), (.arithElimLeq, 0xF2)
+   , (.arithLeqNorm, 0xF3), (.arithGeqNorm2, 0xF4)
+   , (.arithPolyNorm, 0xF5), (.arithPolyNormRel, 0xF6)
+   , (.bvPolyNorm, 0xF7), (.bvPolyNormEq, 0xF8) ]
 
 private def stepOpcToCodeMap : Std.HashMap StepOpc UInt32 :=
   allStepOpcs.foldl (init := {}) fun m (opc, code) => m.insert opc code
@@ -223,6 +221,26 @@ public def ofCode? (code : UInt32) : Option StepOpc :=
   codeToStepOpcMap[code]?
 
 end StepOpc
+
+/-- Sentinel `u32` value (`NONE = 0xFFFFFFFF`) in `CPC1` wire records. -/
+public def wireNoneU32 : UInt32 := 0xFFFFFFFF
+
+/-- Typed `u32` argument word of a lowered `CPC1` step, distinguishing raw words (indices,
+polarity flags, assert/lemma slots, RARE rule IDs, `NONE`) from `RawTermId`s that `Emit`
+permutes into final topological `(PROB, CERT)` `TermId`s. -/
+public inductive StepArg where
+  | rawWord (w : UInt32)
+  | termId (tid : UInt32)
+  deriving BEq, Repr, Inhabited
+
+/-- Lowered `CPC1` step record prior to final `TermId` topological remapping. -/
+public structure LoweredStep where
+  opc : StepOpc
+  flags : UInt16 := 0
+  concl : UInt32
+  premises : Array UInt32 := #[]
+  args : Array StepArg := #[]
+  deriving BEq, Repr, Inhabited
 
 /-- Canonicalize a CPC rule name by replacing `-` with `_` in one byte pass. -/
 public def canonRuleName (raw : String) : String := Id.run do
@@ -277,15 +295,15 @@ private def phase1RuleMap : Std.HashMap String StepOpc :=
     , ("cnf_ite_neg1", .cnfIteNeg1), ("cnf_ite_neg2", .cnfIteNeg2), ("cnf_ite_neg3", .cnfIteNeg3)
     , ("cnf_equiv_pos1", .cnfEquivPos1), ("cnf_equiv_pos2", .cnfEquivPos2)
     , ("cnf_equiv_neg1", .cnfEquivNeg1), ("cnf_equiv_neg2", .cnfEquivNeg2)
-    , ("bool_impl_false1", .boolImplFalse1), ("bool_impl_false2", .boolImplFalse2)
-    , ("bool_impl_true1", .boolImplTrue1), ("bool_impl_true2", .boolImplTrue2)
+    , ("bool_impl_false1", .boolImplFalse1)
+    , ("bool_impl_true2", .boolImplTrue2)
     , ("bool_double_not_elim", .boolDoubleNotElim), ("ite_else_false", .iteElseFalse)
     , ("resolution", .resolution), ("chain_resolution", .chainResolution)
     , ("chain_m_resolution", .chainMResolution)
     , ("factoring", .factoring), ("reordering", .reordering)
-    , ("evaluate", .evaluate), ("distinct_values", .distinctValues)
+    , ("evaluate", .eval1), ("distinct_values", .distinctValues)
     , ("distinct_card_conflict", .distinctCardConflict), ("absorb", .absorb)
-    , ("aci_norm", .aciNorm) ]
+    , ("aci_norm", .subAc) ]
 
 private def phase2RuleMap : Std.HashMap String StepOpc :=
   Std.HashMap.ofList
@@ -330,6 +348,12 @@ public def classifyRule (rawName : String) : RuleClass :=
   else if let some opc := phase2RuleMap[c]? then .phase2 opc
   else if let some opc := phase3RuleMap[c]? then .phase3 opc
   else .rare c
+
+/-- True iff `rawName` (after `-` → `_` canonicalization) belongs to the Family A/B
+Phase-1 constructor rule set (`scope` + `phase1RuleMap`). -/
+public def isFamilyABRule (rawName : String) : Bool :=
+  let c := canonRuleName rawName
+  c == "scope" || phase1RuleMap.contains c
 
 /-- Policy controlling which proof rules are emitted natively vs lowered to `PROB.LEMMA`
 (`StepOpc.lemma`) holes in `Stage1.Lower`. -/
