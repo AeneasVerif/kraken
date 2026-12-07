@@ -491,42 +491,36 @@ private theorem oset_hvars_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       exact ⟨o_u, hq_mem' o_u ho_u (ho_ua.symm ▸ hne_bv), ho_ua, ho_urc⟩
     · intro hno' hpers' hbor' hevu
       obtain ⟨hbk1, hbk2⟩ := hbor_u hno' hpers' hbor' hevu
-      refine ⟨oset_backed_mono (o' := o') (newF := newF) hidx rfl rfl hotle hi rfl ho'ch
-        ((list_mem_set_iff hidx).mpr (Or.inl rfl))
-        (fun q hq hne => hq_mem' q hq (haddr ▸ hne)) hnodup_objs hnodup_objs'
-        (fun r hr => by
+      have hbk_oset : ∀ {r1 r2 : List (BitVec 64)}, (∀ r ∈ r1, r ∈ r2) →
+          (oldF &&& 1#64 = 0#64 → oldF ∈ r2) → ∀ a, Backed σ.objs r1 a → Backed σ'.objs r2 a :=
+        fun hrsub hold a hb => oset_backed_mono (o' := o') (newF := newF) hidx rfl rfl hotle hi rfl
+          ho'ch ((list_mem_set_iff hidx).mpr (Or.inl rfl))
+          (fun q hq hne => hq_mem' q hq (haddr ▸ hne)) hnodup_objs hnodup_objs' hrsub hold hb
+      have hsub_eg : ∀ r ∈ rf.extH ++ rf.ghostH, r ∈ rf'.extH ++ rf'.ghostH := fun r hr => by
+        simp only [List.mem_append] at hr ⊢
+        rcases hr with h1 | h2
+        · exact Or.inl h1
+        · exact Or.inr (hgh_sub r h2)
+      refine ⟨hbk_oset (fun r hr => by
           simp only [frameHandles, List.mem_append] at hr ⊢
           rcases hr with (hr1 | hr2) | hr3
           · exact Or.inl (Or.inl hr1)
           · exact Or.inl (Or.inr hr2)
-          · exact Or.inr (hgh_sub r hr3))
-        hold_sub_fh hbk1, ?_⟩
+          · exact Or.inr (hgh_sub r hr3)) hold_sub_fh bvu hbk1, ?_⟩
       cases hpar : u.parent? with
       | none =>
         rw [hpar] at hbk2; dsimp only at hbk2
-        exact oset_backed_mono (o' := o') (newF := newF) hidx rfl rfl hotle hi rfl ho'ch
-          ((list_mem_set_iff hidx).mpr (Or.inl rfl))
-          (fun q hq hne => hq_mem' q hq (haddr ▸ hne)) hnodup_objs hnodup_objs'
-          (fun r hr => by
-            simp only [List.mem_append] at hr ⊢
-            rcases hr with h1 | h2
-            · exact Or.inl h1
-            · exact Or.inr (hgh_sub r h2))
-          hold_sub_gh hbk2
+        exact hbk_oset hsub_eg hold_sub_gh bvu hbk2
       | some p =>
         rw [hpar] at hbk2; dsimp only at hbk2
         obtain ⟨pv, hpv_m, hpv_id, hpv_no, hpv_ps, hpv_pos, hpv_bk⟩ := hbk2
-        refine ⟨pv, hpv_m, hpv_id, hpv_no, hpv_ps, hpv_pos, ?_⟩
-        exact oset_backed_mono (o' := o') (newF := newF) hidx rfl rfl hotle hi rfl ho'ch
-          ((list_mem_set_iff hidx).mpr (Or.inl rfl))
-          (fun q hq hne => hq_mem' q hq (haddr ▸ hne)) hnodup_objs hnodup_objs'
-          (fun r hr => by
-            simp only [List.mem_append] at hr ⊢
-            rcases hr with h1 | h2 | h3
-            · exact Or.inl h1
-            · exact Or.inr (Or.inl h2)
-            · exact Or.inr (Or.inr (hgh_sub r h3)))
-          (fun hev_o => List.mem_append.mpr (Or.inr (hold_sub_gh hev_o))) hpv_bk
+        exact ⟨pv, hpv_m, hpv_id, hpv_no, hpv_ps, hpv_pos, hbk_oset (fun r hr => by
+          simp only [List.mem_append] at hr ⊢
+          rcases hr with h1 | h2 | h3
+          · exact Or.inl h1
+          · exact Or.inr (Or.inl h2)
+          · exact Or.inr (Or.inr (hgh_sub r h3)))
+          (fun hev_o => List.mem_append.mpr (Or.inr (hold_sub_gh hev_o))) _ hpv_bk⟩
 
 private theorem oset_hsp_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx)
@@ -677,25 +671,24 @@ private theorem oset_hsp_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       · simp [List.count_cons, beq_false_of_ne (Ne.symm hne_old)]
       · rfl
     simp only [List.count_append] at hc0 ⊢; rw [hgh']; omega
+  have h_lift_obj : ∀ {bvs} (P : BitVec 32 → Prop) {o_s},
+      o_s ∈ σ.objs → o_s.addr = bvs → P o_s.rc →
+      ∃ o'' ∈ σ'.objs, o''.addr = bvs ∧ P o''.rc := by
+    intro bvs P o_s ho_s ho_sa hP
+    by_cases hsbv_addr : bvs = addr
+    · have heqo := obj_eq_of_addr_nodup hnodup_objs ho_s (List.getElem_mem hidx)
+        (ho_sa.trans (hsbv_addr.trans haddr.symm))
+      exact ⟨o', (list_mem_set_iff hidx).mpr (Or.inl rfl), haddr.trans hsbv_addr.symm,
+        by dsimp only [o', o]; rw [← heqo]; exact hP⟩
+    · exact ⟨o_s, hq_mem' o_s ho_s (ho_sa.symm ▸ hsbv_addr), ho_sa, hP⟩
   refine ⟨fun htag => ?_, fun htag hspos => ?_⟩
   · obtain ⟨bvs, henvs, hevs, hrest⟩ := hsp_old.1 htag
     refine ⟨bvs, henvs, hevs, fun hspos => ?_⟩
     obtain ⟨hc0, o_s, ho_s, ho_sa, ho_src⟩ := hrest hspos
-    refine ⟨h_diff_refs bvs henvs hevs hc0 ⟨o_s, ho_s, ho_sa, ho_src⟩ hspos, ?_⟩
-    by_cases hsbv_addr : bvs = addr
-    · refine ⟨o', (list_mem_set_iff hidx).mpr (Or.inl rfl), haddr.trans hsbv_addr.symm, ?_⟩
-      have heqo := obj_eq_of_addr_nodup hnodup_objs ho_s (List.getElem_mem hidx)
-        (ho_sa.trans (hsbv_addr.trans haddr.symm))
-      rw [heqo] at ho_src; exact ho_src
-    · exact ⟨o_s, hq_mem' o_s ho_s (ho_sa.symm ▸ hsbv_addr), ho_sa, ho_src⟩
+    exact ⟨h_diff_refs bvs henvs hevs hc0 ⟨o_s, ho_s, ho_sa, ho_src⟩ hspos,
+      h_lift_obj (fun r => r.toNat = vs.owned) ho_s ho_sa ho_src⟩
   · obtain ⟨bvs, henvs, hevs, o_s, ho_s, ho_sa, horc⟩ := hsp_old.2 htag hspos
-    refine ⟨bvs, henvs, hevs, ?_⟩
-    by_cases hsbv_addr : bvs = addr
-    · refine ⟨o', (list_mem_set_iff hidx).mpr (Or.inl rfl), haddr.trans hsbv_addr.symm, ?_⟩
-      have heqo := obj_eq_of_addr_nodup hnodup_objs ho_s (List.getElem_mem hidx)
-        (ho_sa.trans (hsbv_addr.trans haddr.symm))
-      rw [heqo] at horc; exact horc
-    · exact ⟨o_s, hq_mem' o_s ho_s (ho_sa.symm ▸ hsbv_addr), ho_sa, horc⟩
+    exact ⟨bvs, henvs, hevs, h_lift_obj (fun r => r = 0#32 ∨ vs.owned < r.toNat) ho_s ho_sa horc⟩
 
 private theorem oset_lift_nz {objs objs' : List LcnfObj} {idx : Nat}
     (hidx : idx < objs.length) {o' : LcnfObj} (ho'a : o'.addr = objs[idx].addr)
@@ -750,6 +743,46 @@ private theorem oset_reach_extend {objs objs' : List LcnfObj} {idx i : Nat}
     · exact Or.inr ⟨r, hr, NonPersistReach.step hrr
         ⟨o_cur, hq_mem' o_cur hcur hcd, rfl, hbcf⟩ hbev htnz'⟩
 
+private theorem oset_reach_child_node {objs objs' : List LcnfObj} {idx i : Nat}
+    {newF : BitVec 64}
+    (hidx : idx < objs.length) {o' : LcnfObj} (ho'a : o'.addr = objs[idx].addr)
+    (ho'rc : o'.rc = objs[idx].rc) (hotle : objs[idx].tag ≤ 244)
+    (hi : i < objs[idx].fields.length)
+    (ho'ch : o'.childFields = objs[idx].childFields.set i newF)
+    (ho'_mem : o' ∈ objs') (hq_mem' : ∀ q ∈ objs, q.addr ≠ objs[idx].addr → q ∈ objs')
+    (hnodup : (objs.map LcnfObj.addr).Nodup) (hclosed : lcnfHeapClosed objs)
+    {r_gh : List (BitVec 64)}
+    (hold_sub : objs[idx].fields[i] &&& 1#64 = 0#64 → objs[idx].fields[i] ∈ r_gh)
+    {s u : BitVec 64} (hreach' : NonPersistReach objs' s u)
+    {o_mid : LcnfObj} (hom_m : o_mid ∈ objs) (hom_a : o_mid.addr = u)
+    {bvu : BitVec 64} (hbcf : bvu ∈ o_mid.childFields) (hbev : bvu &&& 1#64 = 0#64) :
+    Backed objs' r_gh bvu ∨
+      ∃ o_mid' ∈ objs', o_mid'.addr = u ∧ NonPersistReach objs' s u ∧
+        bvu ∈ o_mid'.childFields := by
+  have hcf_o : objs[idx].childFields = objs[idx].fields := by simp [LcnfObj.childFields, hotle]
+  by_cases hmd : o_mid.addr = objs[idx].addr
+  · have heq := obj_eq_of_addr_nodup hnodup hom_m (List.getElem_mem hidx) hmd
+    have hbf : bvu ∈ objs[idx].fields := by rw [← hcf_o, ← heq]; exact hbcf
+    obtain ⟨k, hk, hgetk⟩ := List.mem_iff_getElem.mp hbf
+    by_cases hki : k = i
+    · subst hki
+      obtain ⟨tb, htb, htba⟩ := hclosed o_mid hom_m bvu hbcf hbev
+      by_cases htb0 : tb.rc = 0#32
+      · by_cases hbd : tb.addr = objs[idx].addr
+        · have heqb := obj_eq_of_addr_nodup hnodup htb (List.getElem_mem hidx) hbd
+          exact Or.inl (Or.inl ⟨o', ho'_mem, ho'a.trans (heqb ▸ htba),
+            by rw [ho'rc, ← heqb]; exact htb0⟩)
+        · exact Or.inl (Or.inl ⟨tb, hq_mem' tb htb hbd, htba, htb0⟩)
+      · have htbnz' := oset_lift_nz hidx ho'a ho'rc ho'_mem hq_mem' hnodup ⟨tb, htb, htba, htb0⟩
+        exact Or.inl (Or.inr ⟨objs[idx].fields[k], hold_sub (hgetk ▸ hbev),
+          by rw [hgetk]; exact NonPersistReach.refl htbnz'⟩)
+    · have hsetk : (objs[idx].fields.set i newF)[k]'(by simp [hk]) = objs[idx].fields[k] := by
+        rw [List.getElem_set_ne (Ne.symm hki)]
+      have hbcf' : bvu ∈ o'.childFields := by
+        rw [ho'ch, hcf_o, ← hgetk, ← hsetk]; exact List.getElem_mem (by simp [hk])
+      exact Or.inr ⟨o', ho'_mem, ho'a.trans (hmd.symm.trans hom_a), hreach', hbcf'⟩
+  · exact Or.inr ⟨o_mid, hq_mem' o_mid hom_m hmd, hom_a, hreach', hbcf⟩
+
 private theorem oset_reach_child_step {objs objs' : List LcnfObj} {idx i : Nat}
     {newF : BitVec 64}
     (hidx : idx < objs.length) {o' : LcnfObj} (ho'a : o'.addr = objs[idx].addr)
@@ -767,35 +800,13 @@ private theorem oset_reach_child_step {objs objs' : List LcnfObj} {idx i : Nat}
       Backed objs' r_gh bvu ∨
         ∃ o_mid' ∈ objs', o_mid'.addr = u ∧ NonPersistReach objs' s u ∧
           bvu ∈ o_mid'.childFields := by
-  have hcf_o : objs[idx].childFields = objs[idx].fields := by simp [LcnfObj.childFields, hotle]
   induction hreach with
   | refl h1 =>
     intro o_mid hom_m hom_a bvu hbcf hbev
     obtain ⟨t, ht, hta, htnz⟩ := h1
     have htnz' := oset_lift_nz hidx ho'a ho'rc ho'_mem hq_mem' hnodup ⟨t, ht, hta, htnz⟩
-    by_cases hmd : o_mid.addr = objs[idx].addr
-    · have heq := obj_eq_of_addr_nodup hnodup hom_m (List.getElem_mem hidx) hmd
-      have hbf : bvu ∈ objs[idx].fields := by rw [← hcf_o, ← heq]; exact hbcf
-      obtain ⟨k, hk, hgetk⟩ := List.mem_iff_getElem.mp hbf
-      by_cases hki : k = i
-      · subst hki
-        obtain ⟨tb, htb, htba⟩ := hclosed o_mid hom_m bvu hbcf hbev
-        by_cases htb0 : tb.rc = 0#32
-        · by_cases hbd : tb.addr = objs[idx].addr
-          · have heqb := obj_eq_of_addr_nodup hnodup htb (List.getElem_mem hidx) hbd
-            exact Or.inl (Or.inl ⟨o', ho'_mem, ho'a.trans (heqb ▸ htba),
-              by rw [ho'rc, ← heqb]; exact htb0⟩)
-          · exact Or.inl (Or.inl ⟨tb, hq_mem' tb htb hbd, htba, htb0⟩)
-        · have htbnz' := oset_lift_nz hidx ho'a ho'rc ho'_mem hq_mem' hnodup ⟨tb, htb, htba, htb0⟩
-          exact Or.inl (Or.inr ⟨objs[idx].fields[k], hold_sub (hgetk ▸ hbev),
-            by rw [hgetk]; exact NonPersistReach.refl htbnz'⟩)
-      · have hsetk : (objs[idx].fields.set i newF)[k]'(by simp [hk]) = objs[idx].fields[k] := by
-          rw [List.getElem_set_ne (Ne.symm hki)]
-        have hbcf' : bvu ∈ o'.childFields := by
-          rw [ho'ch, hcf_o, ← hgetk, ← hsetk]; exact List.getElem_mem (by simp [hk])
-        exact Or.inr ⟨o', ho'_mem, ho'a.trans (hmd.symm.trans hom_a),
-          NonPersistReach.refl htnz', hbcf'⟩
-    · exact Or.inr ⟨o_mid, hq_mem' o_mid hom_m hmd, hom_a, NonPersistReach.refl htnz', hbcf⟩
+    exact oset_reach_child_node hidx ho'a ho'rc hotle hi ho'ch ho'_mem hq_mem' hnodup hclosed
+      hold_sub (NonPersistReach.refl htnz') hom_m hom_a hbcf hbev
   | @step u_r v_r hprev hch hev hnz ih =>
     intro o_mid hom_m hom_a bvu hbcf hbev
     obtain ⟨oq, hoq, hoqa, hqcf⟩ := hch
@@ -810,29 +821,8 @@ private theorem oset_reach_child_step {objs objs' : List LcnfObj} {idx i : Nat}
     · have hvnz' := oset_lift_nz hidx ho'a ho'rc ho'_mem hq_mem' hnodup hnz
       have hreach_v : NonPersistReach objs' s v_r :=
         NonPersistReach.step hreach' ⟨oq', hoq', hoq'a, hqcf'⟩ hev hvnz'
-      by_cases hmd : o_mid.addr = objs[idx].addr
-      · have heq := obj_eq_of_addr_nodup hnodup hom_m (List.getElem_mem hidx) hmd
-        have hbf : bvu ∈ objs[idx].fields := by rw [← hcf_o, ← heq]; exact hbcf
-        obtain ⟨k, hk, hgetk⟩ := List.mem_iff_getElem.mp hbf
-        by_cases hki : k = i
-        · subst hki
-          obtain ⟨tb, htb, htba⟩ := hclosed o_mid hom_m bvu hbcf hbev
-          by_cases htb0 : tb.rc = 0#32
-          · by_cases hbd : tb.addr = objs[idx].addr
-            · have heqb := obj_eq_of_addr_nodup hnodup htb (List.getElem_mem hidx) hbd
-              exact Or.inl (Or.inl ⟨o', ho'_mem, ho'a.trans (heqb ▸ htba),
-                by rw [ho'rc, ← heqb]; exact htb0⟩)
-            · exact Or.inl (Or.inl ⟨tb, hq_mem' tb htb hbd, htba, htb0⟩)
-          · have htbnz' := oset_lift_nz hidx ho'a ho'rc ho'_mem hq_mem' hnodup
-              ⟨tb, htb, htba, htb0⟩
-            exact Or.inl (Or.inr ⟨objs[idx].fields[k], hold_sub (hgetk ▸ hbev),
-              by rw [hgetk]; exact NonPersistReach.refl htbnz'⟩)
-        · have hsetk : (objs[idx].fields.set i newF)[k]'(by simp [hk]) = objs[idx].fields[k] := by
-            rw [List.getElem_set_ne (Ne.symm hki)]
-          have hbcf' : bvu ∈ o'.childFields := by
-            rw [ho'ch, hcf_o, ← hgetk, ← hsetk]; exact List.getElem_mem (by simp [hk])
-          exact Or.inr ⟨o', ho'_mem, ho'a.trans (hmd.symm.trans hom_a), hreach_v, hbcf'⟩
-      · exact Or.inr ⟨o_mid, hq_mem' o_mid hom_m hmd, hom_a, hreach_v, hbcf⟩
+      exact oset_reach_child_node hidx ho'a ho'rc hotle hi ho'ch ho'_mem hq_mem' hnodup hclosed
+        hold_sub hreach_v hom_m hom_a hbcf hbev
 
 private theorem oset_hpcb_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hinv : RcInv rt rf σ)

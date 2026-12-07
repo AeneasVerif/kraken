@@ -233,125 +233,6 @@ private theorem int_conv_post_lift {rt scr : BitVec 64} {resW : Nat}
   have hm'' : (σ'.mem rt ⋆ R) m' := by rw [hstate_mem_unfold]; exact hm'
   exact ⟨σ', hwf', hm'', hk res st' scr' objs' hpm hrem hwf' hrep hmem⟩
 
-private theorem lcnf_int_conv_1_spec {rt a : BitVec 64} {resW : Nat}
-    {σ : HState} {R : Mem 64 → Prop} {mem : Mem 64} {K : HPost}
-    (hinv : HInv rt σ)
-    (hm : (rtC0Inv rt σ.st ⋆ cell64 (rt + 33672#64) σ.scr ⋆
-      cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-      array64 σ.scr σ.scrLimbs ⋆ lcnfHeap σ.objs ⋆ R) mem)
-    (hpre : HIntConvWp rt 1 a resW K σ) :
-    lcnfIntConvSpec (rt, 1#64, a, ()) mem
-      (fun (res, ()) m' => ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧
-        K ⟨.bits resW, res.setWidth resW⟩ σ') (fun _ _ _ _ => False) := by
-  refine ⟨σ.st, σ.scr, σ.scrLimbs, σ.objs, R, hinv, hm, ?_⟩
-  rw [show (1#64 : BitVec 64).toNat = 1 by decide]
-  unfold HIntConvWp at hpre
-  simp only [ite_true] at hpre ⊢
-  rcases hpre with ⟨aVal, ha, hc, hk⟩
-  exact ⟨aVal, ha, hc, by with_reducible exact int_conv_post_lift hk⟩
-
-private theorem lcnf_int_conv_2_spec {rt a : BitVec 64} {resW : Nat}
-    {σ : HState} {R : Mem 64 → Prop} {mem : Mem 64} {K : HPost}
-    (hinv : HInv rt σ)
-    (hm : (rtC0Inv rt σ.st ⋆ cell64 (rt + 33672#64) σ.scr ⋆
-      cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-      array64 σ.scr σ.scrLimbs ⋆ lcnfHeap σ.objs ⋆ R) mem)
-    (hpre : HIntConvWp rt 2 a resW K σ) :
-    lcnfIntConvSpec (rt, 2#64, a, ()) mem
-      (fun (res, ()) m' => ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧
-        K ⟨.bits resW, res.setWidth resW⟩ σ') (fun _ _ _ _ => False) := by
-  refine ⟨σ.st, σ.scr, σ.scrLimbs, σ.objs, R, hinv, hm, ?_⟩
-  rw [show (2#64 : BitVec 64).toNat = 2 by decide]
-  unfold HIntConvWp at hpre
-  simp only [show (2 = 1) = False by decide, show (2 = 13) = False by decide,
-    show (2 = 16) = False by decide, ite_false, ite_true] at hpre ⊢
-  rcases hpre with ⟨aVal, ha, htn, hbig, hsm, hk⟩
-  exact ⟨aVal, ha, htn, hbig, hsm, by with_reducible exact int_conv_post_lift hk⟩
-
-private theorem lcnf_int_conv_3_spec {rt a : BitVec 64} {resW : Nat}
-    {σ : HState} {R : Mem 64 → Prop} {mem : Mem 64} {K : HPost}
-    (hinv : HInv rt σ)
-    (hm : (rtC0Inv rt σ.st ⋆ cell64 (rt + 33672#64) σ.scr ⋆
-      cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-      array64 σ.scr σ.scrLimbs ⋆ lcnfHeap σ.objs ⋆ R) mem)
-    (hpre : HIntConvWp rt 3 a resW K σ) :
-    lcnfIntConvSpec (rt, 3#64, a, ()) mem
-      (fun (res, ()) m' => ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧
-        K ⟨.bits resW, res.setWidth resW⟩ σ') (fun _ _ _ _ => False) := by
-  refine ⟨σ.st, σ.scr, σ.scrLimbs, σ.objs, R, hinv, hm, ?_⟩
-  rw [show (3#64 : BitVec 64).toNat = 3 by decide]
-  unfold HIntConvWp at hpre
-  simp only [show (3 = 1) = False by decide, show (3 = 13) = False by decide,
-    show (3 = 16) = False by decide, show (3 = 2) = False by decide, ite_false, ite_true]
-    at hpre ⊢
-  rcases hpre with ⟨z, hz, hnz, hk⟩
-  refine ⟨z, hz, hnz, fun res st' scr' objs' m' hpm hrem hwf' hrep hmem hm' => ?_⟩
-  let σ' : HState := { st := st', objs := objs', scr := σ.scr, scrLimbs := scr' }
-  have hm'' : (σ'.mem rt ⋆ R) m' := by rw [hstate_mem_unfold]; exact hm'
-  exact ⟨σ', hwf', hm'', by with_reducible exact hk res st' scr' objs' hpm hrem hwf' hrep hmem⟩
-
-private theorem lcnf_int_conv_9_spec {rt a : BitVec 64} {resW : Nat}
-    {σ : HState} {R : Mem 64 → Prop} {mem : Mem 64} {K : HPost}
-    (hinv : HInv rt σ)
-    (hm : (rtC0Inv rt σ.st ⋆ cell64 (rt + 33672#64) σ.scr ⋆
-      cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-      array64 σ.scr σ.scrLimbs ⋆ lcnfHeap σ.objs ⋆ R) mem)
-    (hpre : HIntConvWp rt 9 a resW K σ) :
-    lcnfIntConvSpec (rt, 9#64, a, ()) mem
-      (fun (res, ()) m' => ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧
-        K ⟨.bits resW, res.setWidth resW⟩ σ') (fun _ _ _ _ => False) := by
-  refine ⟨σ.st, σ.scr, σ.scrLimbs, σ.objs, R, hinv, hm, ?_⟩
-  rw [show (9#64 : BitVec 64).toNat = 9 by decide]
-  unfold HIntConvWp at hpre
-  simp only [show (9 = 1) = False by decide, show (9 = 13) = False by decide,
-    show (9 = 16) = False by decide, show (9 = 2) = False by decide,
-    show (9 = 3) = False by decide, ite_false, ite_true] at hpre ⊢
-  rcases hpre with ⟨z, hz, hnz, hk⟩
-  refine ⟨z, hz, hnz, fun res st' scr' objs' m' hpm hrem hwf' hrep hmem hm' => ?_⟩
-  let σ' : HState := { st := st', objs := objs', scr := σ.scr, scrLimbs := scr' }
-  have hm'' : (σ'.mem rt ⋆ R) m' := by rw [hstate_mem_unfold]; exact hm'
-  exact ⟨σ', hwf', hm'', by with_reducible exact hk res st' scr' objs' hpm hrem hwf' hrep hmem⟩
-
-private theorem lcnf_int_conv_13_spec {rt a : BitVec 64} {resW : Nat}
-    {σ : HState} {R : Mem 64 → Prop} {mem : Mem 64} {K : HPost}
-    (hinv : HInv rt σ)
-    (hm : (rtC0Inv rt σ.st ⋆ cell64 (rt + 33672#64) σ.scr ⋆
-      cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-      array64 σ.scr σ.scrLimbs ⋆ lcnfHeap σ.objs ⋆ R) mem)
-    (hpre : HIntConvWp rt 13 a resW K σ) :
-    lcnfIntConvSpec (rt, 13#64, a, ()) mem
-      (fun (res, ()) m' => ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧
-        K ⟨.bits resW, res.setWidth resW⟩ σ') (fun _ _ _ _ => False) := by
-  refine ⟨σ.st, σ.scr, σ.scrLimbs, σ.objs, R, hinv, hm, ?_⟩
-  rw [show (13#64 : BitVec 64).toNat = 13 by decide]
-  unfold HIntConvWp at hpre
-  simp only [show (13 = 1) = False by decide, ite_false, ite_true] at hpre ⊢
-  rcases hpre with ⟨hc, hk⟩
-  refine ⟨hc, fun res st' scr' objs' m' hpm hrem hwf' hrep hmem hm' => ?_⟩
-  let σ' : HState := { st := st', objs := objs', scr := σ.scr, scrLimbs := scr' }
-  have hm'' : (σ'.mem rt ⋆ R) m' := by rw [hstate_mem_unfold]; exact hm'
-  exact ⟨σ', hwf', hm'', by with_reducible exact hk res st' scr' objs' hpm hrem hwf' hrep hmem⟩
-
-private theorem lcnf_int_conv_16_spec {rt a : BitVec 64} {resW : Nat}
-    {σ : HState} {R : Mem 64 → Prop} {mem : Mem 64} {K : HPost}
-    (hinv : HInv rt σ)
-    (hm : (rtC0Inv rt σ.st ⋆ cell64 (rt + 33672#64) σ.scr ⋆
-      cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-      array64 σ.scr σ.scrLimbs ⋆ lcnfHeap σ.objs ⋆ R) mem)
-    (hpre : HIntConvWp rt 16 a resW K σ) :
-    lcnfIntConvSpec (rt, 16#64, a, ()) mem
-      (fun (res, ()) m' => ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧
-        K ⟨.bits resW, res.setWidth resW⟩ σ') (fun _ _ _ _ => False) := by
-  refine ⟨σ.st, σ.scr, σ.scrLimbs, σ.objs, R, hinv, hm, ?_⟩
-  rw [show (16#64 : BitVec 64).toNat = 16 by decide]
-  unfold HIntConvWp at hpre
-  simp only [show (16 = 1) = False by decide, show (16 = 13) = False by decide,
-    ite_false, ite_true] at hpre ⊢
-  rcases hpre with ⟨z, hz, hk⟩
-  refine ⟨z, hz, fun m' hm' => ?_⟩
-  have hm'' : (σ.mem rt ⋆ R) m' := by rw [hstate_mem_unfold]; exact hm'
-  exact ⟨σ, hinv, hm'', hk⟩
-
 private theorem lcnf_int_conv_op_spec {rt a : BitVec 64} {code resW : Nat}
     {σ : HState} {R : Mem 64 → Prop} {mem : Mem 64} {K : HPost}
     (hcode : code ∈ [1, 2, 3, 9, 13, 16])
@@ -368,14 +249,35 @@ private theorem lcnf_int_conv_op_spec {rt a : BitVec 64} {code resW : Nat}
   rw [hstate_mem_unfold] at hm
   refine ⟨σ.st, σ.scr, σ.scrLimbs, σ.objs, R, hinv, hm, ?_⟩
   rw [htoNat, ite_eq_left hcode]
+  refine ⟨σ.st, σ.scr, σ.scrLimbs, σ.objs, R, hinv, hm, ?_⟩
+  rw [htoNat]
+  unfold HIntConvWp at hpre
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hcode
   rcases hcode with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact lcnf_int_conv_1_spec hinv hm hpre
-  · exact lcnf_int_conv_2_spec hinv hm hpre
-  · exact lcnf_int_conv_3_spec hinv hm hpre
-  · exact lcnf_int_conv_9_spec hinv hm hpre
-  · exact lcnf_int_conv_13_spec hinv hm hpre
-  · exact lcnf_int_conv_16_spec hinv hm hpre
+  · simp only [ite_true] at hpre ⊢
+    rcases hpre with ⟨aVal, ha, hc, hk⟩
+    exact ⟨aVal, ha, hc, by with_reducible exact int_conv_post_lift hk⟩
+  · simp only [show (2 = 1) = False by decide, show (2 = 13) = False by decide,
+      show (2 = 16) = False by decide, ite_false, ite_true] at hpre ⊢
+    rcases hpre with ⟨aVal, ha, htn, hbig, hsm, hk⟩
+    exact ⟨aVal, ha, htn, hbig, hsm, by with_reducible exact int_conv_post_lift hk⟩
+  · simp only [show (3 = 1) = False by decide, show (3 = 13) = False by decide,
+      show (3 = 16) = False by decide, show (3 = 2) = False by decide, ite_false, ite_true]
+      at hpre ⊢
+    rcases hpre with ⟨z, hz, hnz, hk⟩
+    exact ⟨z, hz, hnz, by with_reducible exact int_conv_post_lift hk⟩
+  · simp only [show (9 = 1) = False by decide, show (9 = 13) = False by decide,
+      show (9 = 16) = False by decide, show (9 = 2) = False by decide,
+      show (9 = 3) = False by decide, ite_false, ite_true] at hpre ⊢
+    rcases hpre with ⟨z, hz, hnz, hk⟩
+    exact ⟨z, hz, hnz, by with_reducible exact int_conv_post_lift hk⟩
+  · simp only [show (13 = 1) = False by decide, ite_false, ite_true] at hpre ⊢
+    rcases hpre with ⟨hc, hk⟩
+    exact ⟨hc, by with_reducible exact int_conv_post_lift hk⟩
+  · simp only [show (16 = 1) = False by decide, show (16 = 13) = False by decide,
+      ite_false, ite_true] at hpre ⊢
+    rcases hpre with ⟨z, hz, hk⟩
+    refine ⟨z, hz, fun m' hm' => ⟨σ, hinv, by rw [hstate_mem_unfold]; exact hm', hk⟩⟩
 
 private theorem lcnf_int_addsubcmp_spec {rt a b : BitVec 64} {code resW : Nat}
     {σ : HState} {R : Mem 64 → Prop} {mem : Mem 64} {K : HPost}
@@ -945,99 +847,61 @@ private theorem intPrim_addSub_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
           LExpr.wp Γ QT XT ek3 (ρ4.set (n2 + 2) i64 sVal) J' mem := by
         intro res h _; subst h; exact ‹_›
       clear hp'
+      have hsWpBody : LExpr.wp Γ QT XT ek3 (ρ4.set (n2 + 2) i64 sVal) J' mem := by
+        unfold intFitsSmall at hek3
+        refine add64_wp hek3 hs5 (LArg.eval_imm_self _ i64 (BitVec.ofNat 64 (2 ^ 62))) ?_
+        intro tArg ek4 ρ6 hek4 _ hagr6 htEv
+        refine cmpOp_wp hek4 htEv (LArg.eval_imm_self _ i64 (BitVec.ofNat 64 (2 ^ 63))) ?_
+        intro okArg ek5 ρ7 hek5 _ hagr7 hokEv
+        lm_bind hek5 => ebox n5 hebox
+        have hn45 : _ ≤ n5 := (boxSmall_mono fun _ => pure_mono _) _ ebox n5 hebox
+        lm_bind_pure hek5 => eslow hesl
+        have hokEq : CmpOp.evalBits .ult (sVal + BitVec.ofNat 64 (2 ^ 62))
+            (BitVec.ofNat 64 (2 ^ 63)) =
+            decide ((sVal + BitVec.ofNat 64 (2 ^ 62)) < BitVec.ofNat 64 (2 ^ 63)) := rfl
+        rw [hokEq] at hokEv
+        have hagr75 : VEnvAgreeBelow (n2 + 3) ρ7 ρ5 :=
+          (hagr7.mono (by omega : n2 + 3 ≤ n2 + 4)).trans hagr6
+        have hagr70 : VEnvAgreeBelow n ρ7 ρ :=
+          (hagr75.mono (by omega : n ≤ n2 + 3)).trans hagr50
+        refine wp_jnz hokEv ?_ ?_
+        · intro hokT
+          have hsm := of_decide_eq_true hokT
+          have hs7 : LArg.eval ρ7 i64 (vArg { id := n2 + 2, name := "", ty := i64 }) = some sVal :=
+            (hagr75.eval hsId).trans hs5
+          refine boxSmall_wp hebox hs7 ?_
+          intro rArg ek6 ρ8 hek6 _ _ hrEv
+          lm_pure hek6
+          have hwp' := hwp
+          dsimp only at hwp'
+          rw [ite_eq_left ⟨hsc, by simpa [sVal] using hsm⟩] at hwp'
+          exact hjok J' rArg ρ8 mem ((sVal <<< 1) ||| 1#64) σ (JEnvAgreeBelow.refl _ J')
+            hrEv hinv hm (by simpa [Word.i64, sVal] using hwp')
+        · intro hokF
+          have hnsm := of_decide_eq_false hokF
+          have hnot : ¬ (((va &&& vb) &&& 1#64) ≠ 0#64 ∧
+              ((if op = "add" then va.sshiftRight 1 + vb.sshiftRight 1
+                else va.sshiftRight 1 - vb.sshiftRight 1) + BitVec.ofNat 64 (2 ^ 62)) <
+                BitVec.ofNat 64 (2 ^ 63)) :=
+            fun h => hnsm (by simpa [sVal] using h.2)
+          have hwp' := hwp
+          dsimp only at hwp'
+          rw [ite_eq_right hnot] at hwp'
+          exact hslowRun n5 _ eslow ρ7 J' (by omega) hesl hagr70 (JEnvAgreeBelow.refl _ J')
+            (lcnf_int_addsubcmp_spec hinv hm hwp')
       rcases hop with rfl | rfl
       · simp only [OpCode.wp_add, lift2, Bool.false_eq_true, ↓reduceIte]
         have heq := hcodeWp (va.sshiftRight 1) (vb.sshiftRight 1)
         simp only [lift2] at heq
         have hs' : sVal = va.sshiftRight 1 + vb.sshiftRight 1 := heq
         rw [← hs']
-        unfold intFitsSmall at hek3
-        refine add64_wp hek3 hs5 (LArg.eval_imm_self _ i64 (BitVec.ofNat 64 (2 ^ 62))) ?_
-        intro tArg ek4 ρ6 hek4 _ hagr6 htEv
-        refine cmpOp_wp hek4 htEv (LArg.eval_imm_self _ i64 (BitVec.ofNat 64 (2 ^ 63))) ?_
-        intro okArg ek5 ρ7 hek5 _ hagr7 hokEv
-        lm_bind hek5 => ebox n5 hebox
-        have hn45 : _ ≤ n5 := (boxSmall_mono fun _ => pure_mono _) _ ebox n5 hebox
-        lm_bind_pure hek5 => eslow hesl
-        have hokEq : CmpOp.evalBits .ult (sVal + BitVec.ofNat 64 (2 ^ 62))
-            (BitVec.ofNat 64 (2 ^ 63)) =
-            decide ((sVal + BitVec.ofNat 64 (2 ^ 62)) < BitVec.ofNat 64 (2 ^ 63)) := rfl
-        rw [hokEq] at hokEv
-        have hagr75 : VEnvAgreeBelow (n2 + 3) ρ7 ρ5 :=
-          (hagr7.mono (by omega : n2 + 3 ≤ n2 + 4)).trans hagr6
-        have hagr70 : VEnvAgreeBelow n ρ7 ρ :=
-          (hagr75.mono (by omega : n ≤ n2 + 3)).trans hagr50
-        refine wp_jnz hokEv ?_ ?_
-        · intro hokT
-          have hsm := of_decide_eq_true hokT
-          have hs7 : LArg.eval ρ7 i64 (vArg { id := n2 + 2, name := "", ty := i64 }) = some sVal :=
-            (hagr75.eval hsId).trans hs5
-          refine boxSmall_wp hebox hs7 ?_
-          intro rArg ek6 ρ8 hek6 _ _ hrEv
-          lm_pure hek6
-          have hwp' := hwp
-          dsimp only at hwp'
-          rw [ite_eq_left ⟨hsc, by simpa [sVal] using hsm⟩] at hwp'
-          exact hjok J' rArg ρ8 mem ((sVal <<< 1) ||| 1#64) σ (JEnvAgreeBelow.refl _ J')
-            hrEv hinv hm (by simpa [Word.i64, sVal] using hwp')
-        · intro hokF
-          have hnsm := of_decide_eq_false hokF
-          have hnot : ¬ (((va &&& vb) &&& 1#64) ≠ 0#64 ∧
-              ((if op = "add" then va.sshiftRight 1 + vb.sshiftRight 1
-                else va.sshiftRight 1 - vb.sshiftRight 1) + BitVec.ofNat 64 (2 ^ 62)) <
-                BitVec.ofNat 64 (2 ^ 63)) :=
-            fun h => hnsm (by simpa [sVal] using h.2)
-          have hwp' := hwp
-          dsimp only at hwp'
-          rw [ite_eq_right hnot] at hwp'
-          exact hslowRun n5 _ eslow ρ7 J' (by omega) hesl hagr70 (JEnvAgreeBelow.refl _ J')
-            (lcnf_int_addsubcmp_spec hinv hm hwp')
+        exact hsWpBody
       · simp only [OpCode.wp_sub, lift2, Bool.false_eq_true, ↓reduceIte]
         have heq := hcodeWp (va.sshiftRight 1) (vb.sshiftRight 1)
         simp only [lift2] at heq
         have hs' : sVal = va.sshiftRight 1 - vb.sshiftRight 1 := heq
         rw [← hs']
-        unfold intFitsSmall at hek3
-        refine add64_wp hek3 hs5 (LArg.eval_imm_self _ i64 (BitVec.ofNat 64 (2 ^ 62))) ?_
-        intro tArg ek4 ρ6 hek4 _ hagr6 htEv
-        refine cmpOp_wp hek4 htEv (LArg.eval_imm_self _ i64 (BitVec.ofNat 64 (2 ^ 63))) ?_
-        intro okArg ek5 ρ7 hek5 _ hagr7 hokEv
-        lm_bind hek5 => ebox n5 hebox
-        have hn45 : _ ≤ n5 := (boxSmall_mono fun _ => pure_mono _) _ ebox n5 hebox
-        lm_bind_pure hek5 => eslow hesl
-        have hokEq : CmpOp.evalBits .ult (sVal + BitVec.ofNat 64 (2 ^ 62))
-            (BitVec.ofNat 64 (2 ^ 63)) =
-            decide ((sVal + BitVec.ofNat 64 (2 ^ 62)) < BitVec.ofNat 64 (2 ^ 63)) := rfl
-        rw [hokEq] at hokEv
-        have hagr75 : VEnvAgreeBelow (n2 + 3) ρ7 ρ5 :=
-          (hagr7.mono (by omega : n2 + 3 ≤ n2 + 4)).trans hagr6
-        have hagr70 : VEnvAgreeBelow n ρ7 ρ :=
-          (hagr75.mono (by omega : n ≤ n2 + 3)).trans hagr50
-        refine wp_jnz hokEv ?_ ?_
-        · intro hokT
-          have hsm := of_decide_eq_true hokT
-          have hs7 : LArg.eval ρ7 i64 (vArg { id := n2 + 2, name := "", ty := i64 }) = some sVal :=
-            (hagr75.eval hsId).trans hs5
-          refine boxSmall_wp hebox hs7 ?_
-          intro rArg ek6 ρ8 hek6 _ _ hrEv
-          lm_pure hek6
-          have hwp' := hwp
-          dsimp only at hwp'
-          rw [ite_eq_left ⟨hsc, by simpa [sVal] using hsm⟩] at hwp'
-          exact hjok J' rArg ρ8 mem ((sVal <<< 1) ||| 1#64) σ (JEnvAgreeBelow.refl _ J')
-            hrEv hinv hm (by simpa [Word.i64, sVal] using hwp')
-        · intro hokF
-          have hnsm := of_decide_eq_false hokF
-          have hnot : ¬ (((va &&& vb) &&& 1#64) ≠ 0#64 ∧
-              ((if op = "add" then va.sshiftRight 1 + vb.sshiftRight 1
-                else va.sshiftRight 1 - vb.sshiftRight 1) + BitVec.ofNat 64 (2 ^ 62)) <
-                BitVec.ofNat 64 (2 ^ 63)) :=
-            fun h => hnsm (by simpa [sVal] using h.2)
-          have hwp' := hwp
-          dsimp only at hwp'
-          rw [ite_eq_right hnot] at hwp'
-          exact hslowRun n5 _ eslow ρ7 J' (by omega) hesl hagr70 (JEnvAgreeBelow.refl _ J')
-            (lcnf_int_addsubcmp_spec hinv hm hwp')
+        exact hsWpBody
     simpa [OpCode.wp_ashr, lift2, ρ5] using hsWp2
   · intro r ek ρ' J' nr nk vr σ' m' hnr hek hr hagr hJ hrEv hinv' hm' hK
     exact hk r ek ρ' J' nr nk 64 vr σ' m' (by omega) hek hr hagr hJ hrEv hinv' hm' hK
