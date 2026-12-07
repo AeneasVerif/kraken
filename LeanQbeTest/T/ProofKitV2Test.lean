@@ -1,24 +1,25 @@
 module
 
 import LeanQbe.T.Frontend.C0
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Logic.ProofKit
 meta import LeanQbe.T.Frontend.C0
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.ProofKit
 
 /-!
-# Verification Suite for `ProofKit` v2 + `C0HeadStep` Extensions
+# Verification Suite for `ProofKit` v2 + `FrameCalc.Std.{Join,Loop}` Combinators
 
 Exercises:
 1. `U32Kit`, `c0_bv32_omega`, narrowing `setWidth`/`truncate`, nonneg/concrete `signExtend`,
    and goal-driven `c0_bv_omega` on 6-deep chained subtractions with heavy WP distractors.
 2. `KissatHdrBitMaskKit`, `PWordKit`, and `pword_mask` pure-kernel bitmask orthogonality
    and 64-bit / 32-bit Kissat-style flag packing (`std3` axioms only; pure-kernel).
-3. `c0_guard_exit`, `c0_hguard_exit`, and `c0_hstraight` (bare and `(exit := tac)`) on
-   cascading early-return C0 functions and a 50-level nested early-return guard cascade.
-4. `wp_while_record`, `wp_while_record_init`, `wp_jump_record`, and multi-arm join combinators
+3. `wp_while_record`, `wp_while_record_init`, `wp_jump_record`, and multi-arm join combinators
    (`wp_join_dag`, `wp_join3`, `wp_join_ite`, `wp_join_seq`, `C0JoinTree`, `wp_join_tree`).
-5. `check_std_axioms!` verifying every test theorem uses only `std3`.
+4. `check_std_axioms!` verifying every test theorem uses only `std3`.
 -/
 
 set_option autoImplicit false
@@ -32,7 +33,6 @@ open LeanQbe.T.ProofKit.U32Kit
 open LeanQbe.T.ProofKit.KissatHdrBitMaskKit
 open LeanQbe.T.ProofKit.PWordKit
 open LeanQbe.T.Frontend.C0
-open LeanQbe.T.C0HeadStep
 
 /-! ## 1. `U32Kit`, `c0_bv32_omega`, `signExtend`, & Chained Subtraction `c0_bv_omega` -/
 
@@ -176,105 +176,7 @@ theorem packed_field_extract_update_props (x v : BitVec 64) (hv : v.toNat < 2 ^ 
 
 end
 
-/-! ## 3. `c0_guard_exit`, `c0_hguard_exit`, `c0_hstraight`, & 50-Level Cascade -/
-
-section GuardExitTests
-
-c0_decl! "
-u64 c0_guard_demo(u64 a, u64 b) {
-  if (a == 0) return 10;
-  if (b < 3) return 20;
-  if (a < b) return 30;
-  return a - b;
-}
-u64 c0_guard_mem_demo(u64 *out, u64 x, u64 y) {
-  if (x < 10) return 1;
-  if (y == 0) return 2;
-  *out = x / y;
-  return 0;
-}
-"
-
-section
-
-theorem c0_guard_demo_bare (Γ : Env) (Q : Post [i64]) (X : XPost) (m : Mem 64)
-    (a b : BitVec 64)
-    (h10 : a = 0#64 → Q (10#64, ()) m)
-    (h20 : a ≠ 0#64 → b.toNat < 3 → Q (20#64, ()) m)
-    (h30 : a ≠ 0#64 → ¬b.toNat < 3 → a.toNat < b.toNat → Q (30#64, ()) m)
-    (hok : a ≠ 0#64 → ¬b.toNat < 3 → ¬a.toNat < b.toNat → Q (a - b, ()) m) :
-    Func.wp Γ c0_guard_demo_body (a, b, ()) m Q X := by
-  c0_guard_exit
-  · exact h10 (by simpa using hc)
-  · exact h20 (by intro ha; simp_all) hc
-  · exact h30 (by intro ha; simp_all) (by simp_all) hc
-  · exact hok (by intro ha; simp_all) (by simp_all) hc
-
-theorem c0_guard_demo_auto_exit (Γ : Env) (X : XPost) (m : Mem 64) (a b : BitVec 64)
-    (ha : a ≠ 0#64) (hb : 3 ≤ b.toNat) (hle : b.toNat ≤ a.toNat) :
-    Func.wp Γ c0_guard_demo_body (a, b, ()) m
-      (fun (r : Tup Val [i64]) m' => m' = m ∧ r.fst.toNat = a.toNat - b.toNat) X := by
-  c0_hguard_exit (exit := by exfalso; first | exact ha (by simpa using hc) | c0_bv_omega)
-  refine ⟨rfl, ?_⟩
-  dsimp only
-  c0_bv_omega
-
-theorem c0_guard_mem_hstraight (Γ : Env) (X : XPost) (out v0 x y : BitVec 64)
-    (R : Mem 64 → Prop) (m : Mem 64) (hm : (cell (t := i64) out v0 ⋆ R) m)
-    (hx : 10 ≤ x.toNat) (hy : y ≠ 0#64) :
-    Func.wp Γ c0_guard_mem_demo_body (out, x, y, ()) m
-      (fun (r : Tup Val [i64]) m' =>
-        r.fst = 0#64 ∧ (cell (t := i64) out (x / y) ⋆ R) m') X := by
-  c0_hstraight (exit := by
-    exfalso
-    first
-    | exact hy (by simpa using hc)
-    | (c0_bv_omega [hx]))
-  exact ⟨rfl, by assumption⟩
-
-end
-
-section
-
-/-- Build an `n`-level early-return guard cascade (`jnz` -> `.ret err`) followed by `.ret ok`. -/
-def mkGuardCascade : Nat → Val i64 → Val i64 → Expr Val Cont [i64]
-  | 0, x, y =>
-      .let_ (op2 (.add i64) (.var x) (.var y)) fun (r, ()) => .ret (.var r, ())
-  | k + 1, x, y =>
-      let thresh := BitVec.ofNat 64 k
-      .let_ (op2 (.ult i64) (.var x) (.imm thresh)) fun (c, ()) =>
-      .jnz (.var c)
-        (.ret (.imm thresh, ()))
-        (mkGuardCascade k x y)
-
-end
-
-section
-
-theorem guard_cascade50_exit_close (Γ : Env) (Q : Post [i64]) (X : XPost) (m : Mem 64)
-    (x y : BitVec 64) (hx : 50 ≤ x.toNat)
-    (hQ : Q (x + y, ()) m) :
-    wp Γ Q X (mkGuardCascade 50 x y) m := by
-  dsimp only [mkGuardCascade]
-  c0_guard_exit (exit := by exfalso; c0_bv_omega [hx])
-  exact hQ
-
-theorem guard_cascade12_bare (Γ : Env) (X : XPost) (m : Mem 64) (x y : BitVec 64)
-    (hx : 12 ≤ x.toNat) :
-    wp Γ (fun (r : Tup Val [i64]) m' => m' = m ∧ r.fst = x + y) X
-      (mkGuardCascade 12 x y) m := by
-  dsimp only [mkGuardCascade]
-  c0_hguard_exit
-  all_goals
-    first
-    | (exfalso; c0_bv_omega [hx])
-    | exact ⟨rfl, rfl⟩
-
-end
-
-end GuardExitTests
-
-/-! ## 4. `wp_while_record` (Non-Slot-0 Cursor) & Multi-Arm `C0JoinTree` Combinators -/
+/-! ## 3. `wp_while_record` (Non-Slot-0 Cursor) & Multi-Arm `C0JoinTree` Combinators -/
 
 section RecordLoopAndJoinTests
 
@@ -395,7 +297,7 @@ theorem sum_non_slot0_wp (Γ : Env) (X : XPost) (arr tag : BitVec 64) (idx lim :
       have hld : loadVal ml i64 (arr + BitVec.ofNat 64 st.idx * 8#64) =
           some st.xs[st.idx] :=
         haddr ▸ loadVal_array64 hi_lt hm_st
-      refine head_wp_load rfl hld ?_
+      refine FC.Head.head_wp_load rfl hld ?_
       c0_hsteps_nogrp
       let st' : SumLoopSt :=
         { idx := st.idx + 1, lim := st.lim, acc := st.acc + st.xs[st.idx], xs := st.xs }
@@ -629,7 +531,8 @@ theorem join_ite_tactic_wp (Γ : Env) (X : XPost) (m : Mem 64) (b : Bool) (x y :
     wp Γ (fun (r : Tup Val [i64]) m' => m' = m ∧ r.fst = if b then x else y) X
       (joinIteExpr b x y) m := by
   dsimp only [joinIteExpr]
-  c0_join_ite fun (xs : Tup Val [i64]) m' => m' = m ∧ xs.1 = (if b then x else y)
+  refine LeanQbe.T.wp_join_ite (fun (xs : Tup Val [i64]) m' => m' = m ∧ xs.1 = (if b then x else y))
+    ?_ ?_ ?_
   · rintro J ⟨r, ⟨⟩⟩ m' ⟨hm', hr⟩; c0_hsteps_nogrp; exact ⟨hm', hr⟩
   · intro J hJ hb; c0_hsteps_nogrp; apply hJ; exact ⟨rfl, by simp_all⟩
   · intro J hJ hb; c0_hsteps_nogrp; apply hJ; exact ⟨rfl, by simp_all⟩
@@ -651,11 +554,6 @@ check_std_axioms!
   LeanQbeTest.T.ProofKitV2Test.kissat64_hdr_pack_clear_set
   LeanQbeTest.T.ProofKitV2Test.kissat32_pword_flags_pure
   LeanQbeTest.T.ProofKitV2Test.packed_field_extract_update_props
-  LeanQbeTest.T.ProofKitV2Test.c0_guard_demo_bare
-  LeanQbeTest.T.ProofKitV2Test.c0_guard_demo_auto_exit
-  LeanQbeTest.T.ProofKitV2Test.c0_guard_mem_hstraight
-  LeanQbeTest.T.ProofKitV2Test.guard_cascade50_exit_close
-  LeanQbeTest.T.ProofKitV2Test.guard_cascade12_bare
   LeanQbeTest.T.ProofKitV2Test.sum_non_slot0_wp
   LeanQbeTest.T.ProofKitV2Test.jump_record_wp
   LeanQbeTest.T.ProofKitV2Test.seq_joins_wp

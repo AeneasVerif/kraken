@@ -8,8 +8,8 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_count_atoms
 public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -27,7 +27,6 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Validate
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Validate
@@ -116,10 +115,12 @@ public theorem bv_count_atoms_wp (Γ : Env)
     subst hml
     c0_hstraight
     c0_hsplit
-    · have hk_lt : k < nVars.toNat := by c0_bound
+    · have hk_lt : k < nVars.toNat := by
+        have hk32' : k < 2 ^ 32 := Nat.lt_of_le_of_lt hk_le nVars.isLt
+        c0_bv_omega [hc, hk32']
       have hk32 : k < 2 ^ 32 := by omega
       c0_hstraight
-      c0_call hRead
+      c0_hcall hRead
       refine ⟨progBytes, R, hfit, ?_, hm, ?_⟩
       · rw [c0_read_u32_idx_norm hk32]; omega
       · rw [c0_read_u32_idx_norm hk32]
@@ -147,7 +148,7 @@ public theorem bv_count_atoms_wp (Γ : Env)
           have hsub_lt : bvDimacsBound - 1 - u32At progBytes (8 + 2 * k + 1) < 2 ^ 64 := by
             unfold bvDimacsBound at hw_lt ⊢; omega
           c0_hstraight
-          refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+          refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
           · rw [hsub] at hc
             simp only [Arg.val, BitVec.ult, BitVec.toNat_ofNat,
               Nat.mod_eq_of_lt hsub_lt, Nat.mod_eq_of_lt hlt1_64, decide_eq_true_eq] at hc

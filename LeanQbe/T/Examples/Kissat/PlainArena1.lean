@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Plain
 public import LeanQbe.T.Examples.Kissat.SolverArena
 public import LeanQbe.T.Logic.C0StepAttr
-public import Kraken.SeparationTactics
+public import LeanQbe.T.Examples.Kissat.PlainStepTactics
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc

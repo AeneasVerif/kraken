@@ -1,0 +1,5 @@
+(set-logic ALL)
+(declare-const x (_ BitVec 8))
+(assert (not (= ((_ extract 0 0) x) (ite (= ((_ extract 0 0) x) (_ bv1 1)) (_ bv1 1) (_ bv0 1)))))
+(check-sat)
+(get-proof)

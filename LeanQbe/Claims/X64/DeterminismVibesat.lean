@@ -4,8 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Amd64.Determinism
 public import LeanQbe.T.Det.ClaimTypes
+public import LeanQbe.T.Examples.Vibesat.DetReloc.SolverSpec
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64
+public import LeanQbe.T.Examples.Vibesat.DetReloc.Target
+import LeanQbe.T.Amd64.Determinism
 
 /-!
 # SysV x86-64 Vibesat Buffer-Address-Independent Determinism (`Claims/X64/DeterminismVibesat.lean`)
@@ -26,7 +29,7 @@ namespace LeanQbe.Claims.X64.DeterminismVibesat
 
 public section
 
-open Kraken LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.Determinism LeanQbe.T.Wasm
+open Kraken LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Vibesat.Src.Full
 open LeanQbe.T.Examples.Vibesat.Link.Common
 open LeanQbe.T.Examples.Vibesat.DetReloc
@@ -90,9 +93,20 @@ public theorem vibesat_solve_bytes_det_x64 {maxBG : Nat} {cfg : WNormConfig} {bs
                   region (s.regs.get64 .rsp -
                     BitVec.ofNat 64 (vibesatX64HostCert.bound "vibesat_solve_bytes"))
                     (vibesatX64HostCert.bound "vibesat_solve_bytes" + 8) ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "vibesat_solve_bytes"⟩ :=
-  LeanQbe.T.Amd64.Determinism.vibesat_solve_bytes_det_x64 hdec haux hsub hwf hnm hmem hty
-    hfEntry hdisj hGuestEntrySig hGuestReloc guestCert hacyc hble
+            ⟨s, Labels.label "vibesat_solve_bytes"⟩ := by
+  have hmax : vibesatX64GuestBound + x64Target.frame.raBytes ≤ 2 ^ 64 := by decide
+  obtain ⟨F, hdet⟩ := vibesat_solve_bytes_det_of_cert hdec haux hsub hwf hnm hmem hty hfEntry hdisj
+    hGuestEntrySig hGuestReloc guestCert hacyc hble hmax vibesatX64HostCert rfl rfl
+  refine ⟨F, fun [hh : Host] k_g k_h hc_g hc_h hu cnfPtr workPtr fuel cnfBytes workInit s ra R
+      hbuf hrdi hrsi hrdx hrcx hr8 hsp hmemPre => ?_⟩
+  have ⟨ha, hra, hsp', hmem'⟩ := Determinism.abi_det_pre x64KissatAbi (ra := ra)
+    ⟨hrdi, hrsi, hrdx, hrcx, hr8⟩ hsp hmemPre
+  have hev := hdet hh k_g k_h hc_g hc_h hu cnfBytes workInit fuel cnfPtr workPtr hbuf s ra R ha
+    hra hsp' hmem'
+  refine eventually_weaken _ _ _ _ (fun st hpost => ?_) hev
+  rcases hpost with ⟨hpc, hrets, hrest, workOut, hwl, h10, hsc, hmemOut⟩
+  have ⟨hrax, hcal, hmemOut'⟩ := Determinism.abi_det_post x64KissatAbi hrets hrest hmemOut
+  exact ⟨hpc, hrax, hcal.1, hcal.2, workOut, hwl, fun hr => h10 (hrax.symm.trans hr), hsc, hmemOut'⟩
 
 /-- Zero-initialized work buffer specialization for SysV x86-64 Vibesat. -/
 public theorem vibesat_solve_bytes_zero_work_det_x64 {maxBG : Nat} {cfg : WNormConfig}
@@ -141,9 +155,19 @@ public theorem vibesat_solve_bytes_zero_work_det_x64 {maxBG : Nat} {cfg : WNormC
                   region (s.regs.get64 .rsp -
                     BitVec.ofNat 64 (vibesatX64HostCert.bound "vibesat_solve_bytes"))
                     (vibesatX64HostCert.bound "vibesat_solve_bytes" + 8) ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "vibesat_solve_bytes"⟩ :=
-  LeanQbe.T.Amd64.Determinism.vibesat_solve_bytes_zero_work_det_x64 hdec haux hsub hwf hnm hmem
-    hty hfEntry hdisj hGuestEntrySig hGuestReloc guestCert hacyc hble
+            ⟨s, Labels.label "vibesat_solve_bytes"⟩ := by
+  obtain ⟨F0, hdet⟩ := vibesat_solve_bytes_det_x64 hdec haux hsub hwf hnm hmem hty hfEntry hdisj
+    hGuestEntrySig hGuestReloc guestCert hacyc hble
+  refine ⟨fun cb wl fl =>
+      ((F0 cb (List.replicate wl 0) fl).1, (F0 cb (List.replicate wl 0) fl).2.1),
+    fun [hh : Host] k_g k_h hc_g hc_h hu cnfPtr workPtr fuel cnfBytes wlen s ra R hbuf hrdi hrsi
+      hrdx hrcx hr8 hsp hmemPre => ?_⟩
+  have hw_len : (List.replicate wlen (0 : UInt8)).length = wlen := List.length_replicate
+  have hev := hdet k_g k_h hc_g hc_h hu cnfPtr workPtr fuel cnfBytes (List.replicate wlen 0) s ra R
+    (by rw [hw_len]; exact hbuf) hrdi hrsi hrdx (by rw [hw_len]; exact hrcx) hr8 hsp hmemPre
+  refine eventually_weaken _ _ _ _ (fun st hpost => ?_) hev
+  rcases hpost with ⟨hpc, hrax, hcal, hrsp, wOut, hwl, h10, _, hmemOut⟩
+  exact ⟨hpc, hrax, hcal, hrsp, wOut, hwl.trans hw_len, h10, hmemOut⟩
 
 end
 

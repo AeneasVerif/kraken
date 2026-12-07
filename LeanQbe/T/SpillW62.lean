@@ -547,8 +547,21 @@ private def scanLoopTree (I : Isa) (elide : Trie Bool) (dest : Trie I.Loc)
       | some (.gpr r) => r :: (regsOfPreStep (pre.getD ip {}) ++ blkUsed)
       | _ => regsOfPreStep (pre.getD ip {}) ++ blkUsed
     scanLoopTree I elide dest pre blkUsed1 calls cands k
-  | .store _ ip _ _ _ k =>
-    scanLoopTree I elide dest pre (regsOfPreStep (pre.getD ip {}) ++ blkUsed) calls cands k
+  | .store _ ip t v _ k =>
+    let blkUsed1 := regsOfPreStep (pre.getD ip {}) ++ blkUsed
+    let cands1 :=
+      if elide.getD ip false then cands
+      else match t, v with
+        | .bits w, .imm c =>
+          let c64 := c.setWidth 64
+          if Nat.ble w 64 && c64 != 0#64 && I.gpr.preferStoreRegImm w c64 then
+            let cost := match I.frame.allocatable.head? with
+              | some r0 => (I.gpr.movi r0 c64).length
+              | none => 1
+            (c64, cost) :: cands
+          else cands
+        | _, _ => cands
+    scanLoopTree I elide dest pre blkUsed1 calls cands1 k
   | .call _ ip nv0 _ _ bs _ k =>
     let blkUsed1 := (List.range bs.length).foldl (fun rs i =>
       match dest.find? (nv0 + i) with
@@ -567,12 +580,13 @@ private def scanLoopTree (I : Isa) (elide : Trie Bool) (dest : Trie I.Loc)
     scanLoopTree I elide dest pre blkUsed calls cands k
 end
 
-private def insertConstCount (m : List (BitVec 64 × Nat)) (c : BitVec 64) (w : Nat) :
-    List (BitVec 64 × Nat) :=
+private def insertConstCount (m : List (BitVec 64 × Nat × Nat)) (c : BitVec 64) (w : Nat) :
+    List (BitVec 64 × Nat × Nat) :=
   match m with
-  | [] => [(c, w)]
-  | (c', w') :: rest =>
-    if c == c' then (c', w' + w) :: rest else (c', w') :: insertConstCount rest c w
+  | [] => [(c, 1, w)]
+  | (c', u', w') :: rest =>
+    if c == c' then (c', u' + 1, w' + w) :: rest
+    else (c', u', w') :: insertConstCount rest c w
 
 /-! ## Post-Coloring Optimistic `.gprZ` Entry Refinement (`OPT-10a` Back-Edge & Diff-GPR) -/
 
@@ -1034,7 +1048,69 @@ private def refinePostColorZextEntries (I : Isa) (gReg : Trie I.Reg) (usedCs : L
 
 end PostColorZext
 
-/-- Hoist multi-use or multi-instruction loop constants into unused GPRs via `Entry.live`. -/
+private def countJumpsSplit (hdr : Nat) (loopBlks : List Nat) : Tree → Nat × Nat
+  | .jump _ _ j _ _ =>
+    if j == hdr then (1, 0)
+    else if loopBlks.contains j then (0, 1)
+    else (0, 0)
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
+  | .call _ _ _ _ _ _ _ k | .skip _ _ k | .group _ _ k => countJumpsSplit hdr loopBlks k
+  | .jnz _ _ _ _ t e =>
+    let (h1, s1) := countJumpsSplit hdr loopBlks t
+    let (h2, s2) := countJumpsSplit hdr loopBlks e
+    (h1 + h2, s1 + s2)
+  | .ret .. | .exit .. | .stop _ => (0, 0)
+
+private def ownJumps : Tree → List Nat
+  | .jump _ _ j _ _ => [j]
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
+  | .call _ _ _ _ _ _ _ k | .skip _ _ k | .group _ _ k => ownJumps k
+  | .jnz _ _ _ _ t e => union (ownJumps t) (ownJumps e)
+  | .ret .. | .exit .. | .stop _ => []
+
+/-- Compute the true natural-loop body of header `hdr` within `cand`: the SCC of `hdr` under
+`ownJumps` (blocks both forward-reachable from `hdr` and backward-reaching `hdr` without
+crossing an enclosing outer loop header). Excludes both predecessors (like unrolled loops
+falling into a scalar tail loop) and post-loop exit blocks. -/
+private def naturalLoopBody (hdr hdrPos : Nat) (blkPos : Std.HashMap Nat Nat)
+    (loops : Trie Bool) (cand : List Nat) (blkMap : Std.HashMap Nat Tree) : List Nat := Id.run do
+  let mut candSet : Std.HashSet Nat := {}
+  for b in cand do
+    candSet := candSet.insert b
+  -- Step 1: Forward reachability from `hdr` within `cand` (not crossing enclosing outer headers).
+  let mut fwd : Std.HashSet Nat := ({} : Std.HashSet Nat).insert hdr
+  let mut work : List Nat := [hdr]
+  let mut fuel := cand.length + 1
+  while !work.isEmpty && fuel > 0 do
+    fuel := fuel - 1
+    match work with
+    | [] => pure ()
+    | b :: rest =>
+      work := rest
+      if let some body := blkMap.get? b then
+        for t in ownJumps body do
+          let blocked := t != hdr && loops.getD t false && blkPos.getD t hdrPos < hdrPos
+          if candSet.contains t && !blocked && !fwd.contains t then
+            fwd := fwd.insert t
+            work := t :: work
+  -- Step 2: Backward reachability to `hdr` restricted to `fwd`.
+  let fwdList := cand.filter fun b => fwd.contains b
+  let mut inBody : Std.HashSet Nat := ({} : Std.HashSet Nat).insert hdr
+  let mut changed := true
+  let mut fuel2 := fwdList.length + 1
+  while changed && fuel2 > 0 do
+    fuel2 := fuel2 - 1
+    changed := false
+    for b in fwdList do
+      if !inBody.contains b then
+        if let some body := blkMap.get? b then
+          if (ownJumps body).any fun t => inBody.contains t then
+            inBody := inBody.insert b
+            changed := true
+  fwdList.filter fun b => inBody.contains b
+
+/-- Hoist multi-use, multi-instruction, or single-entry loop constants (including store imms)
+into unused GPRs / already-saved CSRs via `Entry.live`. -/
 def hoistLoopConsts (I : Isa) (gReg : Trie I.Reg) (gAlloc usedCs : List Nat)
     (loops : Trie Bool) (loopReach : Trie (List Nat)) (elide : Trie Bool)
     (dest : Trie I.Loc) (pre : Trie (PreStep I.Reg I.VReg I.Cond))
@@ -1043,53 +1119,76 @@ def hoistLoopConsts (I : Isa) (gReg : Trie I.Reg) (gAlloc usedCs : List Nat)
   let entry := refinePostColorZextEntries I gReg usedCs elide dest pre entry tBlocks
   if tBlocks.isEmpty || usedCs.isEmpty && gAlloc.isEmpty then entry
   else
-    let blkMap : Std.HashMap Nat Tree :=
-      tBlocks.foldl (fun m (l, _, body) => m.insert l body) {}
+    let (blkMap, blkPos, _) := tBlocks.foldl
+      (fun (m, pos, idx) (l, _, body) => (m.insert l body, pos.insert l idx, idx + 1))
+      (({} : Std.HashMap Nat Tree), ({} : Std.HashMap Nat Nat), 0)
     let loopHdrs0 := tBlocks.filterMap fun (l, _, _) =>
       if loops.getD l false then
-        let lbs := union [l] (loopReach.getD l [])
+        let cand := union [l] (loopReach.getD l [])
+        let lbs := naturalLoopBody l (blkPos.getD l 0) blkPos loops cand blkMap
         some (lbs.length, l, lbs)
       else none
     -- Outermost first so outer loops claim shared constants over larger regions cleanly.
     let loopHdrs := loopHdrs0.mergeSort fun a b => Nat.ble b.1 a.1
-    let gprPool := (gAlloc ++ usedCs).filterMap fun rid => gReg.find? rid
+    let gprPool := (gAlloc.reverse ++ usedCs).filterMap fun rid => gReg.find? rid
     let csPool := usedCs.filterMap fun rid => gReg.find? rid
-    loopHdrs.foldl (fun curEntry (_, _, loopBlks) =>
+    loopHdrs.foldl (fun curEntry (_, hdr, loopBlks) =>
       if !(loopBlks.all fun b => (curEntry.find? b).isSome) then curEntry
       else
-        let (usedRegs, hasCall, rawCands) := loopBlks.foldl (fun (us, hc, cs) b =>
-          let usEn := match curEntry.find? b with
-            | some en => (en.live.filterMap fun (_, loc) => regOfLoc? loc) ++
-                (en.ploc.filterMap regOfLoc?) ++ us
-            | none => us
-          match blkMap.get? b with
-          | some body => scanLoopTree I elide dest pre usEn hc cs body
-          | none => (usEn, hc, cs)) ([], false, [])
-        let pool := (if hasCall then csPool else gprPool).filter fun r =>
-          !(usedRegs.contains r) && !(I.frame.scratch.contains r)
-        if pool.isEmpty || rawCands.isEmpty then curEntry
-        else
-          let agg := rawCands.foldl (fun acc (c, cost) => insertConstCount acc c cost) []
-          let worthy := (agg.filter fun (_, totCost) => Nat.ble 2 totCost).mergeSort
-            fun a b => Nat.ble b.2 a.2
-          let rec assign : List (BitVec 64 × Nat) → List I.Reg → List (BitVec 64 × I.Reg)
-            | [], _ | _, [] => []
-            | (c, _) :: cs, r :: rs => (c, r) :: assign cs rs
-          -- Keep at most 2 hoisted constants per loop and leave headroom if pool is tight.
-          let budget := if Nat.ble 3 pool.length then min 2 (pool.length - 1) else 0
-          let chosen := assign (worthy.take budget) pool
-          if chosen.isEmpty then curEntry
+        let (extHdrEntries, extSideEntries) := tBlocks.foldl (fun (eh, es) (b, _, body) =>
+          if loopBlks.contains b then (eh, es)
           else
-            loopBlks.foldl (fun m b =>
-              match m.find? b with
-              | none => m
-              | some en =>
-                let addLive := chosen.map fun (c, r) => (.immBits 64 c, .gpr r)
-                let addLiveZ := if en.liveZ.isEmpty then [] else chosen.map fun _ => false
-                m.insert b { en with
-                  live := en.live ++ addLive
-                  liveZ := en.liveZ ++ addLiveZ })
-              (curEntry : Trie (Entry I.Reg I.VReg I.Cond))) entry
+            let (h1, s1) := countJumpsSplit hdr loopBlks body
+            (eh + h1, es + s1)) (0, 0)
+        if extSideEntries > 0 then curEntry
+        else
+          let alreadyHoisted : List (BitVec 64) :=
+            match curEntry.find? hdr with
+            | some en => en.live.filterMap fun (sa, loc) =>
+                match sa, loc with
+                | .immBits _ c, .gpr _ => some c
+                | _, _ => none
+            | none => []
+          let (usedRegs, hasCall, rawCands) := loopBlks.foldl (fun (us, hc, cs) b =>
+            let usEn := match curEntry.find? b with
+              | some en => (en.live.filterMap fun (_, loc) => regOfLoc? loc) ++
+                  (en.ploc.filterMap regOfLoc?) ++ us
+              | none => us
+            match blkMap.get? b with
+            | some body => scanLoopTree I elide dest pre usEn hc cs body
+            | none => (usEn, hc, cs)) ([], false, [])
+          let freeAll := gprPool.filter fun r =>
+            !(usedRegs.contains r) && !(I.frame.scratch.contains r)
+          let pool := (if hasCall then csPool else gprPool).filter fun r =>
+            !(usedRegs.contains r) && !(I.frame.scratch.contains r)
+          if pool.isEmpty || rawCands.isEmpty then curEntry
+          else
+            let effEntries := max 1 extHdrEntries
+            let agg := rawCands.foldl (fun acc (c, cost) => insertConstCount acc c cost) []
+            let worthy := (agg.filter fun (c, uses, totCost) =>
+              !(alreadyHoisted.contains c) &&
+                ((Nat.ble 2 totCost && (Nat.ble 2 uses || Nat.ble effEntries 2)) ||
+                 (Nat.ble 1 totCost && Nat.ble effEntries 1))).mergeSort
+              fun a b => Nat.ble b.2.2 a.2.2
+            let rec assign : List (BitVec 64 × Nat × Nat) → List I.Reg → List (BitVec 64 × I.Reg)
+              | [], _ | _, [] => []
+              | (c, _, _) :: cs, r :: rs => (c, r) :: assign cs rs
+            let headroom := if freeAll.length > pool.length then pool.length else pool.length - 1
+            let maxHoist := if hasCall then 3 else if Nat.ble 6 pool.length then 3 else 2
+            let budget := min maxHoist headroom
+            let chosen := assign (worthy.take budget) pool
+            if chosen.isEmpty then curEntry
+            else
+              loopBlks.foldl (fun m b =>
+                match m.find? b with
+                | none => m
+                | some en =>
+                  let addLive := chosen.map fun (c, r) => (.immBits 64 c, .gpr r)
+                  let addLiveZ := if en.liveZ.isEmpty then [] else chosen.map fun _ => false
+                  m.insert b { en with
+                    live := en.live ++ addLive
+                    liveZ := en.liveZ ++ addLiveZ })
+                (curEntry : Trie (Entry I.Reg I.VReg I.Cond))) entry
 
 private def argIncUse (arr : Array Nat) {t : Ty} : Arg VNat t → Array Nat
   | .var x => if x < arr.size then arr.modify x (· + 1) else arr

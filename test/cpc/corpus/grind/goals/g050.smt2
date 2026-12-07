@@ -1,0 +1,7 @@
+(set-logic ALL)
+(declare-const x Int)
+(assert (<= 0 (+ (- 7) x)))
+(assert (<= 0 (- 3 x)))
+(assert (not false))
+(check-sat)
+(get-proof)

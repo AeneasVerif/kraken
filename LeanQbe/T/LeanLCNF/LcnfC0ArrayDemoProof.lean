@@ -4,7 +4,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.Rules
 
 /-!
@@ -170,7 +170,7 @@ private theorem wp_arrDecScalarExpr {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
     wp Γ Q X (arrDecScalarExpr rt obj cont) m := by
   have hbit : ((obj &&& 1#64) != 0#64) = true := by rw [hsc]; decide
   dsimp only [arrDecScalarExpr]
-  c0_let_simp
+  c0_hstraight
   fjoin0 (fun (m' : Mem 64) => m' = m)
   · next m' hm' => subst m'; exact hcont
   · next J hJ =>
@@ -212,7 +212,7 @@ private theorem wp_arrDecObjExpr_free_singleton {Γ : Env} {rs : List Ty} {Q : P
     exact hcont st' m' hpr hrem hm'
   · next J hJ =>
     refine wp_load_of (v := 1#32) (by simpa [Arg.val_var] using hld) ?_
-    c0_let_simp
+    c0_hstraight
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
     have hp0 : (obj.addr &&& 1#64) = 0#64 := arr_and1_zero_of_mod8 hp8
@@ -276,14 +276,14 @@ private theorem wp_arrNatAddExpr_fast {Γ : Env} {Q : Post [i64]} {X : XPost} {m
     wp Γ Q X (arrNatAddExpr rt (boxNat aVal) (boxNat bVal) cont) m := by
   obtain ⟨hbit, hult, heq⟩ := arr_boxNat_add_fast hlt
   dsimp only [arrNatAddExpr]
-  c0_let_simp
+  c0_hstraight
   fjoin_state (proj := fun s : BitVec 64 => (s, ()))
     (inv := fun s m' => s = boxNat (aVal + bVal) ∧ m' = m)
   · next s m' h => obtain ⟨rfl, hm'⟩ := h; subst m'; exact hcont
   · next Jsum hJsum =>
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var, hbit])⟩
-    c0_let_simp
+    c0_hstraight
     rw [wp_jnz]
     refine ⟨fun h => absurd h (by simp [Arg.val_var, hult]), fun _ => ?_⟩
     rw [wp_jump]; exact hJsum _ m ⟨heq, rfl⟩
@@ -638,7 +638,7 @@ theorem arrayDemo_baPushSetGet_wp :
     rw [hcapUnbox, ite_eq_left hcapMax]
     exact ⟨st, R, halloc, hm, fun p st1 m1 hp0 hp8 hpr hrem hcan hm1 =>
       ⟨st1, hp0, hp8, hpr, hrem, hcan, hm1⟩⟩
-  rintro ⟨p, ⟨⟩⟩ m1 ⟨st1, hp0, hp8, hpr1, hrem1, hcan0, hm1⟩; c0_let_simp
+  rintro ⟨p, ⟨⟩⟩ m1 ⟨st1, hp0, hp8, hpr1, hrem1, hcan0, hm1⟩; c0_hstraight
   -- Step 2: `lcnf_ba_push(rt, p, zext a)` (in-place, `0 < capVal`)
   let P1 : Post [i64] := fun (r, ()) m2 =>
     r = p ∧ BaCanon (mkBaObj p 1#32 capVal [⟨a⟩]) ∧
@@ -656,7 +656,7 @@ theorem arrayDemo_baPushSetGet_wp :
     simp only [mkBaObj, List.length_nil, List.nil_append, ↓reduceIte, hcap0,
       uint8_ofNat_setWidth64] at hcan1 hm2
     exact ⟨rfl, hcan1, sep_cast hm2 (by ac_rfl)⟩
-  rintro ⟨r1, ⟨⟩⟩ m2 ⟨hr1, hcan1, hm2⟩; subst r1; c0_let_simp
+  rintro ⟨r1, ⟨⟩⟩ m2 ⟨hr1, hcan1, hm2⟩; subst r1; c0_hstraight
   -- Step 3: `lcnf_ba_push(rt, p, zext b)` (in-place, `1 < capVal`)
   let P2 : Post [i64] := fun (r, ()) m3 =>
     r = p ∧ BaCanon (mkBaObj p 1#32 capVal [⟨a⟩, ⟨b⟩]) ∧
@@ -674,7 +674,7 @@ theorem arrayDemo_baPushSetGet_wp :
     simp only [mkBaObj, List.length_cons, List.length_nil, List.cons_append, List.nil_append,
       ↓reduceIte, hcap1, uint8_ofNat_setWidth64] at hcan2 hm3
     exact ⟨rfl, hcan2, sep_cast hm3 (by ac_rfl)⟩
-  rintro ⟨r2, ⟨⟩⟩ m3 ⟨hr2, hcan2, hm3⟩; subst r2; c0_let_simp
+  rintro ⟨r2, ⟨⟩⟩ m3 ⟨hr2, hcan2, hm3⟩; subst r2; c0_hstraight
   -- Step 4: `lcnf_ba_set(rt, p, 1#64, zext c, 0#64)` (in-place overwrite byte 0)
   let ba3 := mkBaObj p 1#32 capVal [⟨c⟩, ⟨b⟩]
   let P3 : Post [i64] := fun (r, ()) m4 =>
@@ -698,14 +698,14 @@ theorem arrayDemo_baPushSetGet_wp :
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     refine ⟨ba3, rtC0Inv rt st1 ⋆ R, rfl, hcan3, sep_cast hm4 (by ac_rfl), ?_⟩
     exact ⟨by unfold baGetVal; rfl, rfl⟩
-  rintro ⟨g0, ⟨⟩⟩ m5 ⟨rfl, hm5⟩; subst m5; c0_let_simp
+  rintro ⟨g0, ⟨⟩⟩ m5 ⟨rfl, hm5⟩; subst m5; c0_hstraight
   -- Step 6: `lcnf_ba_get(rt, p, 3#64, 0#64)` → `b`
   let P5 : Post [i64] := fun (v, ()) m6 => v = BitVec.ofNat 64 (⟨b⟩ : UInt8).toNat ∧ m6 = m4
   refine arr_wp_call P5 (ofR2 (has_lcnf_ba_get rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     refine ⟨ba3, rtC0Inv rt st1 ⋆ R, rfl, hcan3, sep_cast hm4 (by ac_rfl), ?_⟩
     exact ⟨by unfold baGetVal; rfl, rfl⟩
-  rintro ⟨g1, ⟨⟩⟩ m6 ⟨rfl, hm6⟩; subst m6; c0_let_simp
+  rintro ⟨g1, ⟨⟩⟩ m6 ⟨rfl, hm6⟩; subst m6; c0_hstraight
   -- Step 7: `dec_ref(ba3)` → `lcnf_dec_ref_cold(rt, p)` frees `ba3`
   have hwc1 : 1 ≤ st1.workCap := by rwa [RtC0State.workCap_eq_of_preservesMeta hpr1]
   have hldRc : loadVal m4 i32 ba3.addr = some 1#32 :=
@@ -716,7 +716,7 @@ theorem arrayDemo_baPushSetGet_wp :
     (fun f hf => by simp [ba3, mkBaObj, LcnfObj.childFields, sarrayTag, closureTag, arrayTag] at hf)
     hwc1 hldRc hm4 ?_
   intro st2 m7 hpr2 hrem2 hm7
-  c0_let_simp
+  c0_hstraight
   have hsum : (ArrayDemo.baPushSetGet capVal ⟨a⟩ ⟨b⟩ ⟨c⟩).toBitVec = c + b := by
     rw [baPushSetGet_eq]; rfl
   rw [setWidth8_ofNat64 ⟨c⟩, setWidth8_ofNat64 ⟨b⟩]
@@ -741,7 +741,7 @@ theorem arrayDemo_baCowSetGet_wp :
                 arrDecObjExpr rt ba1.1
                   (.let_ (_root_.LeanQbe.T.op2 (OpCode.add i8) (.var r0.1) (.var r1.1)) fun sum =>
                     .ret (.var sum.1, ()))) m
-  c0_let_simp
+  c0_hstraight
   let oldKeep : Mem 64 → Prop :=
     if baObj.rc = 1#32 then emp
     else lcnfObjMem (baObj.withRc (decNonExclRc baObj.rc))
@@ -772,14 +772,14 @@ theorem arrayDemo_baCowSetGet_wp :
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     refine ⟨rObj, rtC0Inv rt st1 ⋆ oldKeep ⋆ R, rfl, hrCan, sep_cast hm1 (by ac_rfl), ?_⟩
     exact ⟨by unfold baGetVal; rfl, rfl⟩
-  rintro ⟨g0, ⟨⟩⟩ m2 ⟨rfl, hm2⟩; subst m2; c0_let_simp
+  rintro ⟨g0, ⟨⟩⟩ m2 ⟨rfl, hm2⟩; subst m2; c0_hstraight
   -- Step 3: `lcnf_ba_get(rt, r, 3#64, 0#64)` → `b1`
   let P3 : Post [i64] := fun (w, ()) m3 => w = BitVec.ofNat 64 b1.toNat ∧ m3 = m1
   refine arr_wp_call P3 (ofR2 (has_lcnf_ba_get rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     refine ⟨rObj, rtC0Inv rt st1 ⋆ oldKeep ⋆ R, rfl, hrCan, sep_cast hm1 (by ac_rfl), ?_⟩
     exact ⟨by unfold baGetVal; rfl, rfl⟩
-  rintro ⟨g1, ⟨⟩⟩ m3 ⟨rfl, hm3⟩; subst m3; c0_let_simp
+  rintro ⟨g1, ⟨⟩⟩ m3 ⟨rfl, hm3⟩; subst m3; c0_hstraight
   -- Step 4: `dec_ref(rObj)` frees `rObj` while keeping `oldKeep ⋆ R` intact
   have hwc1 : 1 ≤ st1.workCap := by rwa [RtC0State.workCap_eq_of_preservesMeta hpr1]
   have hldRc : loadVal m1 i32 rObj.addr = some 1#32 :=
@@ -791,7 +791,7 @@ theorem arrayDemo_baCowSetGet_wp :
       simp [rObj, mkBaObj, LcnfObj.childFields, sarrayTag, closureTag, arrayTag] at hf)
     hwc1 hldRc (sep_cast hm1 (by ac_rfl)) ?_
   intro st2 m4 hpr2 hrem2 hm4
-  c0_let_simp
+  c0_hstraight
   rw [setWidth8_ofNat64 ⟨v⟩, setWidth8_ofNat64 b1]
   dsimp only [oldKeep] at hm4
   exact hk st2 m4 (hpr1.trans hpr2) (by omega) (sep_cast hm4 (by ac_rfl))

@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Frontend.C0
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.FlatLemmas
@@ -16,7 +16,7 @@ import LeanQbe.T.Amd64.PrintATTAlign
 import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0HeadStep
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Driver
@@ -53,7 +53,6 @@ namespace LeanQbeTest.T.C0ProtoConstTablesTest
 
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
-open LeanQbe.T.C0HeadStep
 open LeanQbeTest.T.Common.C0TestKit
 
 private def checkX64Fns (fns : List Fn) : Except String (Nat × Nat) := do

@@ -16,7 +16,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -38,7 +37,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
 open Std Std.Sat Std.ExtHashMap Kraken.Bedrock2.Test
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.C0HeadStep LeanQbe.T.C0Step
+open LeanQbe.T LeanQbe.T.Wasm
 open LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC ProofUtil
 open LeanQbe.T.Examples.Kissat
@@ -900,7 +899,7 @@ private theorem k40_not_overridden12_other :
   t_kernel_rfl
 
 private theorem tail_not_vibesatDet_other :
-    ((XorGaussWasm.fns ++ Vibesat.Src.Search.fns).all fun fn =>
+    (((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns).all fun fn =>
       !(vibesatDetNames.any (· == fn.name)) ||
         fn.name == "vibesat_preprocess_m6" ||
         fn.name == "vibesat_search_m6" ||
@@ -909,7 +908,7 @@ private theorem tail_not_vibesatDet_other :
   t_kernel_rfl
 
 private theorem tail_sig_check :
-    ((XorGaussWasm.fns ++ Vibesat.Src.Search.fns).all fun fn =>
+    (((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns).all fun fn =>
       (fn.name != "vibesat_solve_bytes" ||
         (fn.as == [i64, i64, i64, i64, i64] && fn.rs == [i64])) &&
       (fn.name != "vibesat_preprocess_m6" ||
@@ -929,7 +928,7 @@ private theorem kissat40_callsOk_none_check :
   t_kernel_rfl
 
 private theorem tail_det_calls_none :
-    ((XorGaussWasm.fns ++ Vibesat.Src.Search.fns).all fun fn =>
+    (((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns).all fun fn =>
       fn.name == "vibesat_solve_bytes_wasm" ||
       fn.name == "vibesat_solve_bytes" ||
       exprCallsNone vibesatDetNames
@@ -1156,7 +1155,8 @@ public theorem vibesatDetModuleOk {wm : WModule} (hv : validateModule wm = true)
           have hf_eq := (detEnv_eq_fullEnv_of_not_mem hnot12).mp hdk
           have hhost := (env_full_agree_vibesat_leaf_ex hg_k xs' m' Q' X').mp hf_eq
           exact vibesatHostEnv_le_full topoMod g as bs xs' m' Q' X' hhost
-    · have hfn_tail : fn ∈ XorGaussWasm.fns ++ Vibesat.Src.Search.fns := htail_eq ▸ by simp
+    · have hfn_tail : fn ∈ (XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns :=
+        htail_eq ▸ by simp
       by_cases hwasm : fn.name = "vibesat_solve_bytes_wasm"
       · obtain rfl : fn = fnVibesatSolveBytesWasm := by
           have hfnd_v := (List.nodup_append.mp hnd_full).1

@@ -44,7 +44,7 @@ open LeanQbe.T.Examples.Cec.Bmc.Src.Module
 open LeanQbe.T.Examples.Cec.Bmc.Spec
 open LeanQbe.T.Examples.Cec.Bmc.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 
 /-! ## 1. Closed `580`-Fn Linked Module & Environment -/
 

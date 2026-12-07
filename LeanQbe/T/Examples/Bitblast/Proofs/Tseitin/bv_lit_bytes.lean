@@ -8,8 +8,8 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_lit_bytes
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_dec_len
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ProofKit
 
 /-!
@@ -24,7 +24,6 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
@@ -39,7 +38,7 @@ public theorem bv_lit_bytes_wp (Γ : Env)
   unfold bvLitBytesSpec at hQ
   dsimp only at hQ
   c0_hstraight
-  c0_call hDecLen
+  c0_hcall hDecLen
   unfold bvDecLenSpec
   dsimp only
   c0_hsteps

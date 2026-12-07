@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Asm.CodeBlob
-import Std.Data.HashMap
+public import Std.Data.HashMap
 
 /-!
 # Shared ELF64 Relocatable Object (`ET_REL`) Serializer
@@ -17,7 +17,7 @@ Supports AArch64 mapping symbols (`$x`, `$d`), `R_AARCH64_CALL26`, `R_AARCH64_JU
 
 set_option autoImplicit false
 
-public section
+@[expose] public section
 
 namespace LeanQbe.T.Asm
 
@@ -77,29 +77,29 @@ structure Elf64Input where
   emitTextSectionSym : Bool := true
   deriving Inhabited
 
-private def pushU8 (buf : ByteArray) (v : UInt8) : ByteArray :=
+def pushU8 (buf : ByteArray) (v : UInt8) : ByteArray :=
   buf.push v
 
-private def pushU16LE (buf : ByteArray) (v : Nat) : ByteArray :=
+def pushU16LE (buf : ByteArray) (v : Nat) : ByteArray :=
   buf
     |>.push (UInt8.ofNat (v &&& 0xff))
     |>.push (UInt8.ofNat ((v >>> 8) &&& 0xff))
 
-private def pushU32LE (buf : ByteArray) (v : Nat) : ByteArray :=
+def pushU32LE (buf : ByteArray) (v : Nat) : ByteArray :=
   buf
     |>.push (UInt8.ofNat (v &&& 0xff))
     |>.push (UInt8.ofNat ((v >>> 8) &&& 0xff))
     |>.push (UInt8.ofNat ((v >>> 16) &&& 0xff))
     |>.push (UInt8.ofNat ((v >>> 24) &&& 0xff))
 
-private def pushU64LE (buf : ByteArray) (v : UInt64) : ByteArray :=
+def pushU64LE (buf : ByteArray) (v : UInt64) : ByteArray :=
   let n := v.toNat
   (pushU32LE buf (n &&& 0xffffffff)) |> fun b => pushU32LE b (n >>> 32)
 
-private def pushI64LE (buf : ByteArray) (v : Int64) : ByteArray :=
+def pushI64LE (buf : ByteArray) (v : Int64) : ByteArray :=
   pushU64LE buf v.toUInt64
 
-private def padTo8 (buf : ByteArray) : ByteArray :=
+def padTo8 (buf : ByteArray) : ByteArray :=
   let rem := buf.size % 8
   if rem == 0 then buf
   else
@@ -110,14 +110,14 @@ private def padTo8 (buf : ByteArray) : ByteArray :=
         out := out.push 0
       return out
 
-private structure StrTab where
+structure StrTab where
   bytes : ByteArray
   offsets : Std.HashMap String Nat
 
-private def StrTab.empty : StrTab :=
+def StrTab.empty : StrTab :=
   { bytes := ByteArray.empty.push 0, offsets := ({} : Std.HashMap String Nat).insert "" 0 }
 
-private def StrTab.intern (st : StrTab) (s : String) : Nat × StrTab :=
+def StrTab.intern (st : StrTab) (s : String) : Nat × StrTab :=
   match st.offsets.get? s with
   | some off => (off, st)
   | none =>
@@ -126,11 +126,11 @@ private def StrTab.intern (st : StrTab) (s : String) : Nat × StrTab :=
     let bytes := (st.bytes ++ utf8).push 0
     (off, { bytes, offsets := st.offsets.insert s off })
 
-private def elfMachineCode : ElfMach → Nat
+def elfMachineCode : ElfMach → Nat
   | .aarch64 => 183
   | .x86_64 => 62
 
-private def relocTypeCode : RelocKind → Nat
+def relocTypeCode : RelocKind → Nat
   | .aarch64Call26 => 283
   | .aarch64Jump26 => 282
   | .aarch64AdrPrelLo21 => 274
@@ -139,7 +139,7 @@ private def relocTypeCode : RelocKind → Nat
   | .x86_64Plt32 => 4
   | .x86_64Pc32 => 2
 
-private structure SymEntry where
+structure SymEntry where
   stName : Nat
   stInfo : UInt8
   stOther : UInt8
@@ -147,7 +147,7 @@ private structure SymEntry where
   stValue : UInt64
   stSize : UInt64
 
-private def pushSymEntry (buf : ByteArray) (e : SymEntry) : ByteArray :=
+def pushSymEntry (buf : ByteArray) (e : SymEntry) : ByteArray :=
   buf
     |> (pushU32LE · e.stName)
     |> (pushU8 · e.stInfo)
@@ -156,7 +156,7 @@ private def pushSymEntry (buf : ByteArray) (e : SymEntry) : ByteArray :=
     |> (pushU64LE · e.stValue)
     |> (pushU64LE · e.stSize)
 
-private structure Shdr where
+structure Shdr where
   shName : Nat
   shType : Nat
   shFlags : UInt64
@@ -168,7 +168,7 @@ private structure Shdr where
   shAddrAlign : UInt64
   shEntSize : UInt64
 
-private def pushShdr (buf : ByteArray) (h : Shdr) : ByteArray :=
+def pushShdr (buf : ByteArray) (h : Shdr) : ByteArray :=
   buf
     |> (pushU32LE · h.shName)
     |> (pushU32LE · h.shType)
@@ -181,7 +181,7 @@ private def pushShdr (buf : ByteArray) (h : Shdr) : ByteArray :=
     |> (pushU64LE · h.shAddrAlign)
     |> (pushU64LE · h.shEntSize)
 
-private def pushEhdr (buf : ByteArray) (mach : ElfMach) (shoff : UInt64)
+def pushEhdr (buf : ByteArray) (mach : ElfMach) (shoff : UInt64)
     (shnum shstrndx : Nat) : ByteArray :=
   let ident : Array UInt8 :=
     #[0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -201,7 +201,7 @@ private def pushEhdr (buf : ByteArray) (mach : ElfMach) (shoff : UInt64)
     |> (pushU16LE · shnum)               -- e_shnum
     |> (pushU16LE · shstrndx)            -- e_shstrndx
 
-private def validateRelocMach (mach : ElfMach) (k : RelocKind) : Except String Unit :=
+def validateRelocMach (mach : ElfMach) (k : RelocKind) : Except String Unit :=
   match mach, k with
   | .aarch64, .aarch64Call26 => .ok ()
   | .aarch64, .aarch64Jump26 => .ok ()
@@ -213,7 +213,7 @@ private def validateRelocMach (mach : ElfMach) (k : RelocKind) : Except String U
   | _, _ => .error "Elf64: relocation kind does not match target machine"
 
 /-- Build `.symtab` (local entries first, then global entries), `.strtab`, and `symIdxMap`. -/
-private def buildSymTab (inp : Elf64Input) :
+def buildSymTab (inp : Elf64Input) :
     Except String (Array SymEntry × Nat × StrTab × Std.HashMap String Nat) := do
   let mut seenNames : Std.HashMap String Bool := {}
   let mut localSyms : List ElfSymDef := []
@@ -406,7 +406,7 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
   pure finalBytes
 
 /-- Map a `CodeBlob` target tag to `ElfMach`. -/
-@[expose] def Arch.toElfMach : Arch → ElfMach
+def Arch.toElfMach : Arch → ElfMach
   | .x86_64 => .x86_64
   | .aarch64 => .aarch64
 

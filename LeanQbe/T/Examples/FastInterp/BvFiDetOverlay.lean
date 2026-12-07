@@ -12,10 +12,10 @@ import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.Det.Frame
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Bitblast `opsDet` & Kissat Overlay Discharge (`FastInterp.BvFiDetOverlay`)
@@ -37,7 +37,6 @@ namespace LeanQbe.T.Examples.FastInterp
 open Std Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Spec

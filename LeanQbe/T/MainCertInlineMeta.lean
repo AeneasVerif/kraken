@@ -294,19 +294,27 @@ def evalBoolInlineOpt (v : Syntax) : CommandElabM Bool :=
     Term.synthesizeSyntheticMVarsNoPostponing
     unsafe evalExpr Bool (Lean.mkConst ``Bool) (← instantiateMVars e)
 
-def emitMatFnDefs (pfx : Name) (fns : List TFlatFn) (compile : Bool := false) :
-    CoreM (List Lean.Expr × List Lean.Expr) := do
+def emitMatFnDefs (pfx : Name) (fns : List TFlatFn) (compile : Bool := false)
+    (priv : Bool := false) : CoreM (List Lean.Expr × List Lean.Expr) := do
+  let env ← getEnv
   let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
   let fnTy := Lean.mkConst ``LeanQbe.T.Fn
   let mut flatConsts : Array Lean.Expr := #[]
   let mut fnConsts : Array Lean.Expr := #[]
   let mut idx : Nat := 0
   for f in fns do
-    let flatNm := pfx ++ `flat ++ Name.mkSimple s!"f{idx}"
-    let fnNm := pfx ++ `fn ++ Name.mkSimple s!"f{idx}"
-    addCertDef flatNm flatTy (tflatFnToExpr f) compile
-    addCertDef fnNm fnTy
-      (mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) (Lean.mkConst flatNm)) compile
+    let flatNm0 := pfx ++ `flat ++ Name.mkSimple s!"f{idx}"
+    let fnNm0 := pfx ++ `fn ++ Name.mkSimple s!"f{idx}"
+    let flatNm := if priv then Lean.mkPrivateName env flatNm0 else flatNm0
+    let fnNm := if priv then Lean.mkPrivateName env fnNm0 else fnNm0
+    if priv then
+      addPrivCertDef flatNm flatTy (tflatFnToExpr f)
+      addPrivCertDef fnNm fnTy
+        (mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) (Lean.mkConst flatNm))
+    else
+      addCertDef flatNm flatTy (tflatFnToExpr f) compile
+      addCertDef fnNm fnTy
+        (mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) (Lean.mkConst flatNm)) compile
     flatConsts := flatConsts.push (Lean.mkConst flatNm)
     fnConsts := fnConsts.push (Lean.mkConst fnNm)
     idx := idx + 1

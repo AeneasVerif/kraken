@@ -1,0 +1,8 @@
+(set-logic QF_NIA)
+(declare-const x Int)
+(declare-const y Int)
+(assert (= (+ (div x 2) y) 3))
+(assert (= x 5))
+(assert (not (= y 1)))
+(check-sat)
+(get-proof)

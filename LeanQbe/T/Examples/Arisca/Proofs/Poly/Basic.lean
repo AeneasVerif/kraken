@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
@@ -25,7 +25,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 open Std
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Poly
@@ -66,7 +65,7 @@ public theorem wp_load_arr32 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPos
     (ha : a.val = base + BitVec.ofNat 64 (4 * off) + BitVec.ofNat 64 (4 * i))
     (hi : off + i < xs.length) (hm : (array (t := i32) base xs ⋆ R) m)
     (hk : wp Γ Q X (k (xs[off + i])) m) : wp Γ Q X (.load i32 a k) m :=
-  head_wp_load ha (loadVal_arr32_at hi hm) hk
+  FC.Head.head_wp_load ha (loadVal_arr32_at hi hm) hk
 
 public theorem wp_load_arr32_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
@@ -75,7 +74,7 @@ public theorem wp_load_arr32_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : 
     (hi : off + i.toNat < xs.length) (hm : (array (t := i32) base xs ⋆ R) m)
     (hk : wp Γ Q X (k (xs[off + i.toNat])) m) : wp Γ Q X (.load i32 a k) m := by
   rw [arr32_idx_addr] at ha
-  exact head_wp_load ha (loadVal_array (t := i32) (by decide) hi hm) hk
+  exact FC.Head.head_wp_load ha (loadVal_array (t := i32) (by decide) hi hm) hk
 
 public theorem wp_load_arr32_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
@@ -86,7 +85,7 @@ public theorem wp_load_arr32_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : 
   have ha' : a.val = base + BitVec.ofNat 64 (4 * i.toNat) := by
     rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm i.toNat 4]
-  exact head_wp_load ha' (loadVal_array (t := i32) (by decide) hi hm) hk
+  exact FC.Head.head_wp_load ha' (loadVal_array (t := i32) (by decide) hi hm) hk
 
 public theorem wp_store_arr32_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {v : Arg Val i32} {a : Arg Val i64} {val : BitVec 32}
@@ -99,7 +98,7 @@ public theorem wp_store_arr32_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X :
   have ha' : a.val = base + BitVec.ofNat 64 (4 * idx.toNat) := by
     rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mul_comm idx.toNat 4]
-  exact head_wp_store hv ha' (store_array (t := i32) val (by decide) hi hm) hk
+  exact FC.Head.head_wp_store hv ha' (store_array (t := i32) val (by decide) hi hm) hk
 
 public theorem wp_store_arr32_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {v : Arg Val i32} {a : Arg Val i64} {val : BitVec 32}
@@ -112,7 +111,7 @@ public theorem wp_store_arr32_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X :
   have ha' : a.val = base + BitVec.ofNat 64 (4 * idx.toNat) := by
     rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm idx.toNat 4]
-  exact head_wp_store hv ha' (store_array (t := i32) val (by decide) hi hm) hk
+  exact FC.Head.head_wp_store hv ha' (store_array (t := i32) val (by decide) hi hm) hk
 
 public theorem wp_load_arr32_0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
@@ -122,7 +121,7 @@ public theorem wp_load_arr32_0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XP
     (hk : wp Γ Q X (k (xs[off])) m) : wp Γ Q X (.load i32 a k) m := by
   have ha' : a.val = base + BitVec.ofNat 64 (4 * off) := by
     rw [ha]; simp [BitVec.add_zero]
-  exact head_wp_load ha' (loadVal_array (t := i32) (by decide) hi hm) hk
+  exact FC.Head.head_wp_load ha' (loadVal_array (t := i32) (by decide) hi hm) hk
 
 /-! ## 2. `List.getD`, Monomial Words, Signatures & `tMem` Focusing -/
 

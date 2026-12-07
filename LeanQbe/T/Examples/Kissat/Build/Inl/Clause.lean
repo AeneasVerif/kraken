@@ -5,7 +5,6 @@ public import LeanQbe.T.Examples.Kissat.Src.Clause
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Clause
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
@@ -13,7 +12,6 @@ meta import LeanQbe.T.Examples.Kissat.Src.Clause
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Clause
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
-meta import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
 
 /-!
 # Plan-Inlined Subsystem `Clause`
@@ -35,8 +33,7 @@ inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Clause.fns
   (plan := LeanQbe.T.Examples.Kissat.Build.Oracle.Clause.plan)
   (deps :=
     LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports.fns)
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports.fns)
   (exports := LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports.fns)
 
 end LeanQbe.T.Examples.Kissat.Build.Inl.Clause

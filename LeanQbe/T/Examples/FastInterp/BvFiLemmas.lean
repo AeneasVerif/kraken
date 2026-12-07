@@ -8,12 +8,13 @@ public import LeanQbe.T.Examples.FastInterp.BvFi
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
-public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
+public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKbMod
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # Bitblast FastInterp Base-0 Wrapper Proofs (`FastInterp.BvFiLemmas`)
@@ -41,12 +42,11 @@ namespace LeanQbe.T.Examples.FastInterp
 open Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Bitblast.Src.Full
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg

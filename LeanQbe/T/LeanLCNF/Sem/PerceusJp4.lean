@@ -19,12 +19,6 @@ open LeanQbe.T
 
 section JpsOkDefs
 
-private theorem except_bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}
-    (h : (x >>= f) = Except.ok b) : ∃ a, x = Except.ok a ∧ f a = Except.ok b := by
-  cases x with
-  | error e => simp [bind, Except.bind] at h
-  | ok a => exact ⟨a, rfl, h⟩
-
 /-- Dynamic tracking entry for an enclosing join point along a checked path. -/
 public structure JpEntry where
   info : RcJpInfo

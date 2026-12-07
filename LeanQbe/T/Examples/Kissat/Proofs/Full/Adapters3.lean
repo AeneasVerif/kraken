@@ -41,6 +41,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Ref.Dimacs
@@ -66,6 +67,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Full
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Lib
 open scoped LeanQbe.T.FC
 
 /-! ## 12. `Search` Adapters (`Proofs.Search.deps`) -/
@@ -490,26 +492,24 @@ public theorem search_reorder_le :
   let vs'' := patchArr Spec.Reorder.reorderArrs vs' vs
   unfold Spec.Reorder.ReorderMem at hm'
   have hmv : h'.max_vars = h.max_vars := congrArg Spec.FullHdrCfg.max_vars hcf
-  have hac : h'.arena_cap = h.arena_cap := congrArg Spec.FullHdrCfg.arena_cap hcf
-  have hwc : h'.wcap = h.wcap := congrArg Spec.FullHdrCfg.wcap hcf
-  have hlen_sub : Spec.Dense.ArrLensOk h' Spec.Reorder.reorderArrs vs' := fun a hr => by
-    dsimp only [Spec.Dense.expectedArrLen, Spec.ArrVals.get]
-    cases a with
-    | values => rw [hap.values_eq, hmv]; exact hlen .values (by decide)
-    | flags => rw [hap.flags_eq, hmv]; exact hlen .flags (by decide)
-    | arena => rw [hap.arena_eq, hac]; exact hlen .arena (by decide)
-    | watch_vec => rw [hap.watch_vec_eq, hmv]; exact hlen .watch_vec (by decide)
-    | watch_stk => rw [hap.watch_stk_eq, hwc]; exact hlen .watch_stk (by decide)
-    | wsort => rw [hmv]; exact hap.wsort_len.trans (hlen .wsort (by decide))
-    | q_prev => rw [hmv]; exact hap.q_prev_len.trans (hlen .q_prev (by decide))
-    | q_next => rw [hmv]; exact hap.q_next_len.trans (hlen .q_next (by decide))
-    | q_stamp => rw [hmv]; exact hap.q_stamp_len.trans (hlen .q_stamp (by decide))
-    | tarjan_mark => rw [hmv]; exact hap.tmk_len.trans (hlen .tarjan_mark (by decide))
-    | tarjan_reach => rw [hmv]; exact hap.trc_len.trans (hlen .tarjan_reach (by decide))
-    | score => rw [hmv]; exact hap.score_len.trans (hlen .score (by decide))
-    | heap => rw [hmv]; exact hap.heap_len.trans (hlen .heap (by decide))
-    | pos => rw [hmv]; exact hap.pos_len.trans (hlen .pos (by decide))
-    | _ => exact absurd hr (by decide)
+  have hlen_sub : Spec.Dense.ArrLensOk h' Spec.Reorder.reorderArrs vs' :=
+    ArrLensOk.congr_hdr hcf <|
+      ArrLensOk.cons ((congrArg List.length hap.values_eq).trans (hlen .values (by decide))) <|
+      ArrLensOk.cons ((congrArg List.length hap.flags_eq).trans (hlen .flags (by decide))) <|
+      ArrLensOk.cons ((congrArg List.length hap.arena_eq).trans (hlen .arena (by decide))) <|
+      ArrLensOk.cons
+        ((congrArg List.length hap.watch_vec_eq).trans (hlen .watch_vec (by decide))) <|
+      ArrLensOk.cons
+        ((congrArg List.length hap.watch_stk_eq).trans (hlen .watch_stk (by decide))) <|
+      ArrLensOk.cons (hap.wsort_len.trans (hlen .wsort (by decide))) <|
+      ArrLensOk.cons (hap.q_prev_len.trans (hlen .q_prev (by decide))) <|
+      ArrLensOk.cons (hap.q_next_len.trans (hlen .q_next (by decide))) <|
+      ArrLensOk.cons (hap.q_stamp_len.trans (hlen .q_stamp (by decide))) <|
+      ArrLensOk.cons (hap.tmk_len.trans (hlen .tarjan_mark (by decide))) <|
+      ArrLensOk.cons (hap.trc_len.trans (hlen .tarjan_reach (by decide))) <|
+      ArrLensOk.cons (hap.score_len.trans (hlen .score (by decide))) <|
+      ArrLensOk.cons (hap.heap_len.trans (hlen .heap (by decide))) <|
+      ArrLensOk.cons (hap.pos_len.trans (hlen .pos (by decide))) ArrLensOk.nil
   have e_ar : vs''.arena = vs.arena := (patchArr_mem (a := .arena) (by decide)).trans hap.arena_eq
   have e_wv : vs''.watch_vec = vs.watch_vec :=
     (patchArr_mem (a := .watch_vec) (by decide)).trans hap.watch_vec_eq
@@ -588,26 +588,18 @@ public theorem search_switchMode_le :
   have hcf : h.CfgEq h' := by rw [hpst.hdr_eq]; rfl
   have hmv : h'.max_vars = h.max_vars := congrArg Spec.FullHdrCfg.max_vars hcf
   let vs'' := patchArr Spec.Restart.switchModeArrs vs' vs
-  have hlen_sub : Spec.Dense.ArrLensOk h' Spec.Restart.switchModeArrs vs' := fun a ha => by
-    dsimp only [Spec.Dense.expectedArrLen]
-    cases a with
-    | flags =>
-        change vs'.flags.length = h'.max_vars.toNat
-        rw [hpst.ro_eq.1, hmv]; exact hlen .flags (by decide)
-    | heap =>
-        change vs'.heap.length = h'.max_vars.toNat
-        rw [hpst.heap_len_eq, hmv]; exact hlen .heap (by decide)
-    | pos =>
-        change vs'.pos.length = h'.max_vars.toNat
-        rw [hpst.pos_len_eq, hmv]; exact hlen .pos (by decide)
-    | score =>
-        change vs'.score.length = h'.max_vars.toNat
-        rw [hpst.ro_eq.2.1, hmv]; exact hlen .score (by decide)
-    | q_stamp =>
-        change vs'.q_stamp.length = h'.max_vars.toNat
-        rw [hpst.ro_eq.2.2, hmv]; exact hlen .q_stamp (by decide)
-    | glue_used => change vs'.glue_used.length = 64; exact hpst.gu_len
-    | _ => exact absurd ha (by decide)
+  have hlen_sub : Spec.Dense.ArrLensOk h' Spec.Restart.switchModeArrs vs' :=
+    ArrLensOk.cons (by change vs'.flags.length = h'.max_vars.toNat
+                       rw [hpst.ro_eq.1, hmv]; exact hlen .flags (by decide)) <|
+    ArrLensOk.cons (by change vs'.heap.length = h'.max_vars.toNat
+                       rw [hpst.heap_len_eq, hmv]; exact hlen .heap (by decide)) <|
+    ArrLensOk.cons (by change vs'.pos.length = h'.max_vars.toNat
+                       rw [hpst.pos_len_eq, hmv]; exact hlen .pos (by decide)) <|
+    ArrLensOk.cons (by change vs'.score.length = h'.max_vars.toNat
+                       rw [hpst.ro_eq.2.1, hmv]; exact hlen .score (by decide)) <|
+    ArrLensOk.cons (by change vs'.q_stamp.length = h'.max_vars.toNat
+                       rw [hpst.ro_eq.2.2, hmv]; exact hlen .q_stamp (by decide)) <|
+    ArrLensOk.cons (by change vs'.glue_used.length = 64; exact hpst.gu_len) ArrLensOk.nil
   have e_ar : vs''.arena = vs.arena := patchArr_not_mem (a := .arena) (by decide)
   have e_wv : vs''.watch_vec = vs.watch_vec := patchArr_not_mem (a := .watch_vec) (by decide)
   have e_ws : vs''.watch_stk = vs.watch_stk := patchArr_not_mem (a := .watch_stk) (by decide)

@@ -56,7 +56,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_sort_binary_watches
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # `Spec.Congruence` `XFree` Witnesses & Callee Transport Helpers (`Proofs.Congruence.Deps`)
@@ -65,13 +64,11 @@ Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public secti
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -122,7 +119,6 @@ public theorem congMergeCondeqSpec_xfree : Spec.XFree congMergeCondeqSpec := by 
 public theorem congExtractItesSpec_xfree : Spec.XFree congExtractItesSpec := by xfree
 public theorem congSaveClearBinsSpec_xfree : Spec.XFree congSaveClearBinsSpec := by xfree
 public theorem congRestoreBinsSpec_xfree : Spec.XFree congRestoreBinsSpec := by xfree
-public theorem congDenseSpec_xfree : Spec.XFree congDenseSpec := by xfree
 
 /-! ## 2. Callee Invariant & Postcondition Bridges (`AddBin`, `AssignUnit`, `DenseProp`, `Watch`) -/
 

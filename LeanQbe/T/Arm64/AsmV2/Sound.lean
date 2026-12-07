@@ -852,7 +852,7 @@ public theorem encodeInstr_sound
         by simp [FieldEnv.fget]⟩
     | LDPSW _ _ _ | ADC _ _ _ | SBC _ _ _ | SMSUBL _ _ _ _
     | UMSUBL _ _ _ _ | BIC_s _ _ _ | EON_s _ _ _ | BICS_s _ _ _ | BFM _ _ _ _ | REV32 _ _
-    | CCMN_reg _ _ _ _ =>
+    | CCMN_reg _ _ _ _ | NEON _ =>
       dsimp only [selectEncoding] at hsel
       cases hsel
 

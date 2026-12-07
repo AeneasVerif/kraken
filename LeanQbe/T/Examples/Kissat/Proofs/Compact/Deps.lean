@@ -6,8 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # Dependencies & Shared `ArrSet` / `FullHdr` Helpers for `Proofs.Compact` (`Proofs.Compact.Deps`)
@@ -15,12 +13,10 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 `Compact-A` (`kissat_compact_variables`, `kissat_compact_queue_sift`, `kissat_compact_queue`,
 `kissat_compact_heap_sift`, `kissat_compact_heap`) has `0` external callees (`deps := []`).
 Provides shared `CompactVars` / `CompactQueue` / `CompactHeap` header-updater and `ArrSet` helpers
-(`0` `Src.*` imports, `0` `Proof.*` imports, `0` `FullMem`, `0` `public section`,
-`set_option framecalc.check true`).
+(`0` `FrameCalc`, `0` `Src.*` imports, `0` `Proof.*` imports, `0` `FullMem`, `0` `public section`).
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 
@@ -36,17 +32,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Compact
 @[expose] public def deps : List SpecEntry := []
 
 /-! ## 2. `CompactVars` `ArrSet` Splitting & `FullHdr` Framing Helpers -/
-
-public theorem arrLensOk_of_compactVarsUpdHdr {h : FullHdr}
-    {ncv tgt_asg bst_asg n_unass qsi' : BitVec 64}
-    {vs' : ArrVals} (hncv : ncv.toNat ≤ h.max_vars.toNat)
-    (hl : ArrLensOk h compactVarsArrs vs') :
-    ArrLensOk (compactVarsUpdHdr h ncv tgt_asg bst_asg n_unass qsi') compactVarsArrs vs' := by
-  intro a ha
-  have hcmp := compactVarsUpdHdr_compat (tgt_asg := tgt_asg) (bst_asg := bst_asg)
-    (n_unass := n_unass) (qsi' := qsi') hncv
-  rw [hcmp.expectedArrLen_eq a]
-  exact hl a ha
 
 public theorem compactVars_arrSet_eq {h : FullHdr} {vs : ArrVals} :
     ArrSet h compactVarsArrs vs =
@@ -104,11 +89,5 @@ public theorem compactVarsUpdHdr_eq_keep {h : FullHdr}
   unfold compactVarsUpdHdr
   dsimp only
   rw [ite_eq_right hge]
-
-public theorem compactQueueUpdHdr_zero (h : FullHdr) :
-    compactQueueUpdHdr h 0xFFFFFFFF#64 0xFFFFFFFF#64 0xFFFFFFFF#64 0#64 0#64 =
-      ((((h.set_q_first 0xFFFFFFFF#64).set_q_last 0xFFFFFFFF#64).set_q_search_idx
-        0xFFFFFFFF#64).set_q_search_stamp 0#64).set_q_cur_stamp 0#64 := by
-  cases h; rfl
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

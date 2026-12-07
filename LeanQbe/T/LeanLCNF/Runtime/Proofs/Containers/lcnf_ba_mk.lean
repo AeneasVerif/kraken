@@ -12,7 +12,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import Kraken.Separation
 
 /-!
@@ -30,8 +31,8 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "r2_step" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_step))
-local macro "r2_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
+local macro "r2_step" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hcstep))
+local macro "r2_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_ba_mk` against `lcnfBaMkSpec`. -/
 public theorem lcnf_ba_mk_wp (Γ : Env)
@@ -50,7 +51,7 @@ public theorem lcnf_ba_mk_wp (Γ : Env)
     exact sep_cast hm (by ac_rfl)
   dsimp only [Func.wp, lcnf_ba_mk_body]
   change LeanQbe.T.wp _ _ _ _ _
-  c0_step
+  lc_hcstep
   have hloadSz := arr_load_sz_mid hcanon (R := rtC0Inv rt st ⋆ (rest ⋆ R))
     (sep_cast hmSplit (by ac_rfl))
   rw [haddr] at hloadSz

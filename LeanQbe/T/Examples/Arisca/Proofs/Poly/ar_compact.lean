@@ -9,7 +9,8 @@ public import LeanQbe.T.Examples.Arisca.Src.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -25,7 +26,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 open Std
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -77,7 +77,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
     rw [← getD_eq_getElem s.pool 0#64 (by rw [hl_s.pool]; exact hlt_xor), hpc_xor]
   have htm_tc : s.tm[s.tc.toNat]'(by rw [hl_s.tm]; exact htc) =
       s.tm.getD s.tc.toNat 0#64 := (getD_eq_getElem s.tm 0#64 (by rw [hl_s.tm]; exact htc)).symm
-  c0_hsteps
+  ar_hsteps
   refine wp_loop_group (fun rem ⟨k, i, ⟨⟩⟩ m' => ∃ (tmCur dstCur : List (BitVec 32)),
       tmCur.length = srcTm.length ∧ dstCur.length = dstPool0.length ∧
       i.toNat ≤ s.tn.toNat ∧
@@ -99,7 +99,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
       hPref, hTail, hm'⟩
     let Rtm := arCtxMem cx s ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
       array (t := i32) (s.pool.getD (1 - s.pc.toNat) 0#64) dstCur ⋆ restT ⋆ R
-    c0_hsteps
+    ar_hsteps
     · -- Loop body: `i < s.tn`
       have hi_lt : i.toNat < s.tn.toNat := hc
       have hi_tm : i.toNat < tmCur.length := by omega
@@ -124,7 +124,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
         rw [hk_eq, ← monoTotalWords_succ]; exact hmSlice_tot
       let Rsrc := arCtxMem cx s ⋆ array (t := i32) (s.pool.getD (1 - s.pc.toNat) 0#64) dstCur ⋆
         array (t := i32) (s.tm.getD s.tc.toNat 0#64) tmCur ⋆ restT ⋆ R
-      try c0_hsteps
+      try ar_hsteps
       · exact wp_load_arr32_idx (base := s.tm.getD s.tc.toNat 0#64) (off := 0) (i := i)
           (R := Rtm) (by rw [htm_tc]; simp) (by simpa using hi_tm)
           (sep_cast hm' (by dsimp only [Rtm]; ac_rfl)) (by
@@ -134,7 +134,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
             have hlt64 : (srcTm.getD i.toNat 0#32).toNat < 2 ^ 64 := by
               have := (srcTm.getD i.toNat 0#32).isLt; omega
             rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt64]
-          try c0_hsteps
+          try ar_hsteps
           · exact wp_load_arr32_abs (base := s.pool.getD s.pc.toNat 0#64) (xs := srcPool)
               (i := BitVec.setWidth 64 (srcTm.getD i.toNat 0#32)) (R := Rsrc)
               (by rw [hpool_pc]; simp) (by rw [hm0_nat]; exact hm0_lt)
@@ -145,7 +145,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
                 dsimp only [len]
                 simp only [hm0_nat]
                 exact congrArg BitVec.toNat (getD_eq_getElem srcPool 0#32 hm0_lt).symm
-              c0_hsteps
+              ar_hsteps
               refine wp_loop_group (fun jrem ⟨j, ⟨⟩⟩ m'' => ∃ dstIn : List (BitVec 32),
                   dstIn.length = dstCur.length ∧
                   j.toNat ≤ len.toNat + 1 ∧
@@ -168,7 +168,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
                 let Rtm2 := arCtxMem cx s ⋆
                   array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
                   array (t := i32) (s.pool.getD (1 - s.pc.toNat) 0#64) dstIn ⋆ restT ⋆ R
-                c0_hsteps
+                ar_hsteps
                 · -- Inner loop step: `j <= len`
                   have hj_le_len : j.toNat ≤ len.toNat := hc
                   have hm_j : mOff + j.toNat < srcPool.length := by
@@ -185,7 +185,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
                     have := len.isLt
                     rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
                       Nat.mod_eq_of_lt (by omega : j.toNat + 1 < 2 ^ 32)]
-                  try c0_hsteps
+                  try ar_hsteps
                   · exact wp_load_arr32_idx (base := s.pool.getD s.pc.toNat 0#64) (off := mOff)
                       (i := j) (R := Rsrc2)
                       (by
@@ -194,7 +194,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
                         simp [mOff, BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_setWidth,
                           BitVec.toNat_ofNat, Nat.mul_comm _ 4])
                       hm_j (sep_cast hm'' (by dsimp only [Rsrc2]; ac_rfl)) (by
-                      try c0_hsteps
+                      try ar_hsteps
                       refine wp_store_arr32_abs (base := s.pool.getD (1 - s.pc.toNat) 0#64)
                         (idx := k + BitVec.setWidth 64 j) (R := Rdst2)
                         (val := srcPool[mOff + j.toNat]'hm_j)
@@ -203,7 +203,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
                             s.pool.getD (1 - s.pc.toNat) 0#64 from hpool_xor]; rfl)
                         (by rw [hkj_nat]; exact hd_kj)
                         (sep_cast hm'' (by dsimp only [Rdst2]; ac_rfl)) (fun m3 hm3 => ?_)
-                      c0_hsteps
+                      ar_hsteps
                       refine hrec2 (len.toNat + 1 - (j + 1#32).toNat)
                         (j + 1#32, ⟨⟩) m3 (by omega)
                         ⟨dstIn.set (k + BitVec.setWidth 64 j).toNat (srcPool[mOff + j.toNat]'hm_j),
@@ -239,12 +239,12 @@ public theorem ar_compact_wp (Γ : T.Env) :
                     have := s.tn.isLt
                     rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
                       Nat.mod_eq_of_lt (by omega : i.toNat + 1 < 2 ^ 32)]
-                  try c0_hsteps
+                  try ar_hsteps
                   refine wp_store_arr32_idx (base := s.tm.getD s.tc.toNat 0#64) (idx := i)
                     (R := Rtm2) (val := k.setWidth 32) rfl
                     (by rw [htm_tc]; simp) hi_tm
                     (sep_cast hm'' (by dsimp only [Rtm2]; ac_rfl)) (fun m3 hm3 => ?_)
-                  c0_hsteps
+                  ar_hsteps
                   refine hrec (s.tn.toNat - (i + 1#32).toNat)
                     (k + BitVec.setWidth 64 len + 1#64, i + 1#32, ⟨⟩) m3 (by omega)
                     ⟨tmCur.set i.toNat (k.setWidth 32), dstIn, by simp [htmL],
@@ -284,7 +284,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
                     simp only [show p ≠ i.toNat by omega, ↓reduceIte]
                     exact hTail p (by omega)
               · intro J2 hJ2
-                c0_hsteps
+                ar_hsteps
                 exact hJ2 (len.toNat + 1 - 0) (0#32, ⟨⟩) m'
                   ⟨dstCur, rfl, Nat.zero_le _, by simp, fun q hq => rfl,
                     fun t ht => by rw [show (0#32 : BitVec 32).toNat = 0 from rfl] at ht; omega,
@@ -292,7 +292,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
     · -- Exit loop: `i == tn`
       have hi_eq : i.toNat = s.tn.toNat := by
         have := BitVec.not_lt.mp hc; omega
-      c0_hsteps
+      ar_hsteps
       let s' : ArCtxState := { s with pc := s.pc ^^^ 1#32, ptop := k }
       have hfoc2 := hfoc_all s' rfl rfl rfl rfl rfl tmCur dstCur htmL hdstL
       let tm0' := if s.tc.toNat = 0 then tmCur else tm0
@@ -325,7 +325,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
       · dsimp only [tm0', tm1', pool0', pool1']
         rw [hfoc2]; exact sep_cast ‹_› (by ac_rfl)
   · intro J hJ
-    c0_hsteps
+    ar_hsteps
     exact hJ s.tn.toNat (0#64, 0#32, ⟨⟩) m
       ⟨srcTm, dstPool0, rfl, rfl, Nat.zero_le _, rfl, Nat.zero_le _, by simp,
         fun p hp => by rw [show (0#32 : BitVec 32).toNat = 0 from rfl] at hp; omega,

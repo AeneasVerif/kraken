@@ -321,9 +321,35 @@ structure Pend where
   gRg : List (Nat × Nat × Nat) := []
   vRg : List (Nat × Nat × Nat) := []
 
+/-- Sort maximal contiguous runs of pairwise non-overlapping scalar stack stores (`.st s r`)
+and pairwise distinct-destination scalar stack loads (`.ld d s`) by ascending slot index `s`.
+Unlocks adjacent `[sp, #8*k]` `STP`/`LDP` pairing on AArch64 with zero instruction-count or
+byte-size impact on x86-64. -/
+def sortParSlotMoves {I : Isa} (mvs : List I.Move) : List I.Move :=
+  let flushSt (sts : List (Nat × I.Reg)) : List I.Move :=
+    (sts.reverse.mergeSort fun a b => Nat.ble a.1 b.1).map fun (s, r) => .st s r
+  let flushLd (lds : List (I.Reg × Nat)) : List I.Move :=
+    (lds.reverse.mergeSort fun a b => Nat.ble a.2 b.2).map fun (d, s) => .ld d s
+  let rec go : List I.Move → List (Nat × I.Reg) → List (I.Reg × Nat) → List I.Move → List I.Move
+    | [], sts, lds, acc =>
+      acc.reverse ++ flushSt sts ++ flushLd lds
+    | .st s r :: rest, sts, lds, acc =>
+      if lds.isEmpty && !(sts.any fun (s', _) => Nat.beq s' s) then
+        go rest ((s, r) :: sts) [] acc
+      else
+        go rest [(s, r)] [] ((flushLd lds).reverse ++ (flushSt sts).reverse ++ acc)
+    | .ld d s :: rest, sts, lds, acc =>
+      if sts.isEmpty && !(lds.any fun (d', _) => d' == d) then
+        go rest [] ((d, s) :: lds) acc
+      else
+        go rest [] [(d, s)] ((flushLd lds).reverse ++ (flushSt sts).reverse ++ acc)
+    | mv :: rest, sts, lds, acc =>
+      go rest [] [] (mv :: ((flushLd lds).reverse ++ (flushSt sts).reverse ++ acc))
+  go mvs [] [] []
+
 def recordPre {I : Isa} (ip : Nat) (clr : Bool) (mvs : List I.Move)
     (pre : Trie (PreStep I.Reg I.VReg I.Cond)) : Trie (PreStep I.Reg I.VReg I.Cond) :=
-  if !clr && mvs.isEmpty then pre else pre.insert ip ⟨clr, mvs⟩
+  if !clr && mvs.isEmpty then pre else pre.insert ip ⟨clr, sortParSlotMoves mvs⟩
 
 /-- Split-variable moves: backup stores (`save`) or reloads of `xs` between home and backup. -/
 def splitMoves {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
@@ -677,35 +703,40 @@ def jumpSlotMoves {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (slotOk : Tr
       match tmp? with
       | some tmp => (mvs ++ [.movi (gOf tmp) k64, .st s (gOf tmp)], immRegs)
       | none => (mvs, immRegs)
-  ((sas.zip ps).foldl (fun (mvs, immRegs) (sao, p) =>
-    if !slotOk.getD p false then (mvs, immRegs)
+  let (directSts, otherMvs, _) := (sas.zip ps).foldl (fun (dsts, mvs, immRegs) (sao, p) =>
+    if !slotOk.getD p false then (dsts, mvs, immRegs)
     else match home.getD p .none with
       | .slot s .w64 =>
-        if slotBlocked s then (mvs, immRegs)
+        if slotBlocked s then (dsts, mvs, immRegs)
         else match sao with
         | some (.var x) =>
           match home.getD x .none with
           | .slot s' .w64 =>
-            if Nat.beq s s' then (mvs, immRegs)
+            if Nat.beq s s' then (dsts, mvs, immRegs)
             else match gCache.find? (fun (y, _) => Nat.beq y x) with
-              | some (_, r) => (mvs ++ [.st s (gOf r)], immRegs)
+              | some (_, r) => (dsts ++ [.st s (gOf r)], mvs, immRegs)
               | none => match tmp? with
                 | some tmp =>
-                  (mvs ++ [.ld (gOf tmp) s', .st s (gOf tmp)],
+                  (dsts, mvs ++ [.ld (gOf tmp) s', .st s (gOf tmp)],
                     immRegs.filter fun (_, r) => !Nat.beq r tmp)
-                | none => (mvs, immRegs)
-          | .gpr r => (mvs ++ [.st s (gOf r)], immRegs)
+                | none => (dsts, mvs, immRegs)
+          | .gpr r => (dsts ++ [.st s (gOf r)], mvs, immRegs)
           | .flag cc =>
             match tmp? with
             | some tmp =>
-              (mvs ++ [.setcc (gOf tmp) cc, .st s (gOf tmp)],
+              (dsts, mvs ++ [.setcc (gOf tmp) cc, .st s (gOf tmp)],
                 immRegs.filter fun (_, r) => !Nat.beq r tmp)
-            | none => (mvs, immRegs)
-          | _ => (mvs, immRegs)
-        | some (.immBits _ k) => emitImm mvs immRegs s (k.setWidth 64)
-        | some (.immBool b) => emitImm mvs immRegs s (if b then 1#64 else 0#64)
-        | _ => (mvs, immRegs)
-      | _ => (mvs, immRegs)) ([], [])).1
+            | none => (dsts, mvs, immRegs)
+          | _ => (dsts, mvs, immRegs)
+        | some (.immBits _ k) =>
+          let (mvs', ir') := emitImm mvs immRegs s (k.setWidth 64)
+          (dsts, mvs', ir')
+        | some (.immBool b) =>
+          let (mvs', ir') := emitImm mvs immRegs s (if b then 1#64 else 0#64)
+          (dsts, mvs', ir')
+        | _ => (dsts, mvs, immRegs)
+      | _ => (dsts, mvs, immRegs)) ([], [], [])
+  directSts ++ otherMvs
 
 /-- Slot-homed uncached operands that `Rega.trySlotOp` can keep in `[%rsp+off]` directly. -/
 private def slotOpNoLoad {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (r0? : Option I.Reg)

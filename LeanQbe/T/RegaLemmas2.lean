@@ -1382,7 +1382,7 @@ private theorem extractLea64_addImm {G : VCtx} {defs : Trie DefFact}
       | imm64 _ | addImm64 _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
       | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _
       | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
-      | mulVarVar _ _ _ | mulVarImm _ _ _ =>
+      | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ =>
         simp [recordAddVarImm, hdx] at hf
       | scaleOff idx0 sh0 d0 =>
         simp only [recordAddVarImm, hdx] at hf
@@ -1616,7 +1616,7 @@ private theorem extractLea64_recAddVarImm {G : VCtx} {defs : Trie DefFact}
     | imm64 _ | addImm64 _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
     | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _
     | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
-    | mulVarVar _ _ _ | mulVarImm _ _ _ =>
+    | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ =>
       simp [recordAddVarImm, hdx] at h
     | scaleOff idx0 sh0 d0 =>
       simp only [recordAddVarImm, hdx] at h

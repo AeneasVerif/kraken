@@ -6,7 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Header.u64_mul128
 public import LeanQbe.T.Examples.Arisca.Src.Header
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 
 /-!
 # WP Soundness Proof for `u64_mul128` (`Arisca.Proofs.Header.u64_mul128`)
@@ -17,7 +18,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Arisca.Proofs.Header
 
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Src.Header
 
@@ -75,7 +75,7 @@ private theorem or_shl32_eq (x y : BitVec 64) :
 public theorem u64_mul128_wp (Γ : Env) :
     ∀ xs m Q X, u64Mul128Spec xs m Q X → Func.wp Γ u64_mul128_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ m Q X hQ
-  c0_hstraight
+  ar_hstraight
   refine hQ _ _ ?_
   let a0 := a &&& 0xFFFFFFFF#64
   let a1 := a >>> (32 : Nat)

@@ -13,7 +13,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -55,7 +56,7 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
     ⟨st, arrObj, objs, R, harrMem, harrAddr, harrCan, hwf, helemv,
       hclosedSpec, hremArr, hm0, hpostSpec⟩
   unfold lcnf_array_to_list_body Func.wp
-  c0_steps
+  lc_hsteps
   let n := arrObj.fields.length
   have hnCap : n ≤ arrMaxCap := Nat.le_trans harrCan.2.2.2.2.2.2.1 harrCan.2.2.2.2.2.2.2
   have hnLt64 : n < 2 ^ 64 := by simp only [arrMaxCap] at hnCap; omega
@@ -76,7 +77,7 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
   rw [harrAddr] at hmemSz
   have hldN := r2b_c0_load_cell64_raw8 hmemSz
   apply wp_load_of (v := BitVec.ofNat 64 n) (by simpa [Arg.val_var, lift2] using hldN)
-  c0_steps
+  lc_hsteps
   refine wp_loop_group
     (Inv := fun k xs1 m1 =>
       ∃ res i1 resObjs st1 objs1,
@@ -94,7 +95,7 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
   · intro J k xs1 m1 hJ hInv
     rcases hInv with ⟨res, i1, resObjs, st1, objs1, rfl, hkLe, rfl, hpr1, hremLe1, hremLo1,
       hresMem, rfl, hwf1, hev1, hm1⟩
-    c0_steps
+    lc_hsteps
     · have hpos : (0#64).toNat < (BitVec.ofNat 64 k).toNat := by assumption
       have hkLt64 : k < 2 ^ 64 := Nat.lt_of_le_of_lt hkLe hnLt64
       have hkVal : (BitVec.ofNat 64 k).toNat = k := bv64_toNat_ofNat_lt hkLt64
@@ -145,14 +146,14 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
       have hptrElem : arr + 24 + 8 * (BitVec.ofNat 64 k - 1) =
           arr + 24#64 + 8#64 * (BitVec.ofNat 64 k - 1#64) := by rfl
       apply wp_load_of (v := v) (by simpa [Arg.val_var, lift2, hptrElem] using hldElem)
-      c0_steps
+      lc_hsteps
       clear hmArrA hmArrFields
       have hvMem : v ∈ arrObj.fields := List.getElem_mem hk'In
       have hmIncPre : (lcnfHeap (incElemsList (arrObj.fields.drop k).reverse objs) ⋆
           (rtC0Inv rt st1 ⋆ lcnfHeap resObjs ⋆ R)) m1 := by
         framecalc [-FC.cell64_eq_bytes, -FC.region_open]
       refine l4c_wp_call_r2_inc_obj hr2_inc_obj v hwf1 (hev1 v hvMem) hmIncPre fun m2 hm2 => ?_
-      c0_steps
+      lc_hsteps
       let objs2 := incObjList v (incElemsList (arrObj.fields.drop k).reverse objs)
       apply wp_call_of_spec
       apply hlcnf_alloc
@@ -191,7 +192,7 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
       rw [wp_store]
       simp only [Arg.val_var, Arg.val_imm] at hstOk0 hm4 ⊢
       refine ⟨hstOk0, ?_⟩
-      c0_steps
+      lc_hsteps
       have hmPre1 : (cell64 (node + 8#64) w1 ⋆ (cell64 node (72620647070564353 : BitVec 64) ⋆
           cell64 (node + 16#64) w2 ⋆ rtC0Inv rt st2 ⋆ lcnfHeap resObjs ⋆ lcnfHeap objs2 ⋆ R))
           (storeMem m3 i64 node 72620647070564353) := by
@@ -200,7 +201,7 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
       rw [wp_store]
       simp only [Arg.val_var] at hstOk1 hm5 ⊢
       refine ⟨hstOk1, ?_⟩
-      c0_steps
+      lc_hsteps
       have hmPre2 : (cell64 (node + 16#64) w2 ⋆ (cell64 node (72620647070564353 : BitVec 64) ⋆
           cell64 (node + 8#64) v ⋆ rtC0Inv rt st2 ⋆ lcnfHeap resObjs ⋆ lcnfHeap objs2 ⋆ R))
           (storeMem (storeMem m3 i64 node 72620647070564353) i64 (node + 8) v) := by
@@ -209,7 +210,7 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
       rw [wp_store]
       simp only [Arg.val_var] at hstOk2 hm6 ⊢
       refine ⟨hstOk2, ?_⟩
-      c0_steps
+      lc_hsteps
       have hmNodeCells : (cell64 node listConsHeaderWord ⋆ cell64 (node + 8#64) v ⋆
           cell64 (node + 16#64) res ⋆
           (rtC0Inv rt st2 ⋆ lcnfHeap resObjs ⋆ lcnfHeap objs2 ⋆ R))
@@ -258,12 +259,12 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
           rw [hst1wc]
           exact ⟨hwc, hlc, hrs⟩)
         hmDecPre fun st' objs' m' hpr' hrem' hdec' hm' => ?_
-      c0_steps
+      lc_hsteps
       exact hpostSpec res st' resObjs objs' m' (RtC0State.PreservesMeta.trans hpr1 hpr')
         (Nat.le_trans (Nat.le_of_eq hrem') hremLe1) hresMem hdec'
         (by framecalc [-FC.cell64_eq_bytes, -FC.region_open])
   · intro J hJ
-    c0_steps
+    lc_hsteps
     refine hJ n (1#64, BitVec.ofNat 64 n, ()) m ⟨1#64, BitVec.ofNat 64 n, [], st, objs, rfl,
       Nat.le_refl _, rfl, RtC0State.PreservesMeta.refl st, Nat.le_refl _, by simp, ?_, ?_,
       hwf, helemv, ?_⟩
