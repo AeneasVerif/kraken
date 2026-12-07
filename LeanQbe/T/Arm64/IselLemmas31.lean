@@ -1842,4 +1842,101 @@ theorem armSubbOp_wp [Host] {n : Nat}
         [] clob) (fun _ _ => False) s :=
   armCarryOp_wp true pa pb bin d bout vh hc hga hgb hgc hpa hpb hpb'
 
+/-! ## `PureIns` / `PureB` Bounds for `testOp`, `select`, `addc`, and `subb` -/
+
+theorem armTestDirectIns_pure {w : Nat} {pa pb : PArg Reg Empty ArmCond (.bits w)}
+    {ci : List Instr} (h : armTestDirectIns w pa pb = some ci) : PureIns 7 ci := by
+  dsimp only [armTestDirectIns] at h
+  split at h <;> cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
+  all_goals try cases ‹Reg›
+  all_goals try cases ‹Reg›
+  all_goals pure_ins h
+
+macro_rules
+  | `(tactic| pure_ins_raw) => `(tactic| (apply armTestDirectIns_pure; assumption))
+
+theorem armTestOp_pureB {w neg pa pb pd c cl}
+    (h : armTestOp w neg pa pb pd = some (c, cl)) : PureB c :=
+  PureB.of_emitCleanPair h (n := 9) fun _ _ ht => by
+    dsimp only [armTestOpIns] at ht; split at ht; · cases ht
+    cases pd <;> try cases ‹Reg›
+    all_goals try (apply empty_elim_pure; assumption)
+    all_goals cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
+    all_goals pure_ins ht
+
+private theorem armSelectCondScrIns_pure {scr n cond pa pb d ci scr'}
+    (h : armSelectCondScrIns scr n cond pa pb d = some (ci, scr')) : PureIns 5 ci := by
+  have ite_peel : ∀ {α : Type} {c : Prop} [Decidable c] {a b r : α} {Q : Prop},
+      (if c then a else b) = r → (a = r → Q) → (b = r → Q) → Q := by
+    intro _ c _ _ _ _ _ hi ha hb; by_cases hc : c <;> simp only [hc, ↓reduceIte] at hi
+    · exact ha hi
+    · exact hb hi
+  cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
+  all_goals try cases ‹Reg›
+  all_goals try cases ‹Reg›
+  all_goals
+    unfold armSelectCondScrIns at h
+    dsimp only at h
+    (repeat' (apply ite_peel h <;> (clear h; intro h)))
+    pure_ins h
+
+private theorem armSelectCondScrIns_pure_fst {scr n cond pa pb d p}
+    (h : armSelectCondScrIns scr n cond pa pb d = some p) : PureIns 5 p.1 := by
+  rcases p with ⟨_, _⟩; exact armSelectCondScrIns_pure h
+
+macro_rules
+  | `(tactic| pure_ins_raw) => `(tactic| (
+      first
+      | (apply armSelectCondScrIns_pure; assumption)
+      | (apply armSelectCondScrIns_pure_fst; assumption)))
+
+theorem armSelectOpScrIns_pure {scr n pc pa pb d ci cl scr'}
+    (h : armSelectOpScrIns scr n pc pa pb d = some (ci, cl, scr')) : PureIns 6 ci := by
+  dsimp only [armSelectOpScrIns] at h; split at h; · cases h
+  cases pc <;> try (apply empty_elim_pure; assumption)
+  all_goals try cases ‹Bool›
+  all_goals try cases ‹Reg›
+  all_goals pure_ins h
+
+theorem armSelectOpIns_pure {n pc pa pb d ci cl}
+    (h : armSelectOpIns n pc pa pb d = some (ci, cl)) : PureIns 6 ci := by
+  rcases Option.map_eq_some_iff.mp h with ⟨⟨_, _, _⟩, h1, h2⟩
+  cases h2; exact armSelectOpScrIns_pure h1
+
+theorem armAddcOpIns_pure {n pa pb cin d cout vh ci cl}
+    (h : armAddcOpIns n pa pb cin d cout vh = some (ci, cl)) : PureIns 8 ci := by
+  dsimp only [armAddcOpIns] at h; split at h; · cases h
+  simp only [Bind.bind, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
+  rcases h with ⟨p, hp, ⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, m, hm, rfl, _⟩
+  have hp' : PureIns 1 p := by
+    cases cout <;> try (apply empty_elim_pure; assumption)
+    all_goals try cases ‹Reg›
+    all_goals try cases ‹ArmCond›
+    all_goals pure_ins hp
+  have hm' : PureIns 7 m := by
+    cases cin <;> try (apply empty_elim_pure; assumption)
+    all_goals try cases ‹Reg›
+    all_goals try cases ‹Bool›
+    all_goals try cases ‹ArmCond›
+    all_goals pure_ins hm
+  exact hm'.append hp'
+
+theorem armSubbOpIns_pure {n pa pb bin d bout vh ci cl}
+    (h : armSubbOpIns n pa pb bin d bout vh = some (ci, cl)) : PureIns 8 ci := by
+  dsimp only [armSubbOpIns] at h; split at h; · cases h
+  simp only [Bind.bind, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
+  rcases h with ⟨p, hp, ⟨ca, ra⟩, ha, ⟨cb, rb⟩, hb, m, hm, rfl, _⟩
+  have hp' : PureIns 1 p := by
+    cases bout <;> try (apply empty_elim_pure; assumption)
+    all_goals try cases ‹Reg›
+    all_goals try cases ‹ArmCond›
+    all_goals pure_ins hp
+  have hm' : PureIns 7 m := by
+    cases bin <;> try (apply empty_elim_pure; assumption)
+    all_goals try cases ‹Reg›
+    all_goals try cases ‹Bool›
+    all_goals try cases ‹ArmCond›
+    all_goals pure_ins hm
+  exact hm'.append hp'
+
 end LeanQbe.T.Arm64
