@@ -1523,7 +1523,7 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
       rcases hsn : T.gpr.selectNeg? with _ | fn <;> simp [trySelectNeg, hsn]
     have htmaF : tryMulAdd T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
         (.gpr rd, ()) = none := by
-      rcases hma : T.gpr.mulAdd? with _ | fn <;> simp [tryMulAdd, hma]
+      rcases hm816 with rfl | rfl <;> rfl
     have htmzOpF : tryMoveZextOp? T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
         (.gpr rd, ()) = none := rfl
     have htamF : tryAluMemVar T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())

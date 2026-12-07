@@ -923,7 +923,8 @@ private theorem tryTestMemVar_ok {zl : Bool} {G : VCtx} {nv w x k : Nat} {neg : 
       | addImm64 _ _ | scaleOff _ _ _ | addrSum _ _ _ _ | imm64 _
       | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
       | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
-      | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ | mulVarVar _ _ _ => simp [hdef] at h
+      | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
+      | mulVarVar _ _ _ | mulVarImm _ _ _ => simp [hdef] at h
 
 private theorem tryTestGprZext_ok {G : VCtx} {nv w x k : Nat} {neg : Bool}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
@@ -994,7 +995,8 @@ private theorem tryTestGprZext_ok {G : VCtx} {nv w x k : Nat} {neg : Bool}
     | addImm64 _ _ | scaleOff _ _ _ | addrSum _ _ _ _ | imm64 _
     | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
     | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
-    | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ | mulVarVar _ _ _ => simp [hdef] at h
+    | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
+    | mulVarVar _ _ _ | mulVarImm _ _ _ => simp [hdef] at h
 
 private theorem tryTestFuse_ok {zl : Bool} {G : VCtx} {nv w t k : Nat} {neg : Bool}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}

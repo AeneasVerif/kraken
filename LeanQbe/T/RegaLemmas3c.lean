@@ -126,7 +126,8 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
           | addImm64 _ _ | scaleOff _ _ _ | addrSum _ _ _ _ | imm64 _
           | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
           | sextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
-          | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ | mulVarVar _ _ _ => exact hbaseBit
+          | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
+          | mulVarVar _ _ _ | mulVarImm _ _ _ => exact hbaseBit
       · exact hCmpT
     | sextVar m n' x =>
       dsimp only; split
