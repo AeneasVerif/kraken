@@ -43,6 +43,17 @@ C
 timeout 30 gcc -std=c99 -O2 -Wall -Wextra -Werror \
   "$ROOT/tools/cec/cec_hyb_cli.c" "$TMP/hyb_stub.c" -o "$TMP/cec_hyb_cli_stub"
 timeout 30 "$TMP/cec_hyb_cli_stub" -h >/dev/null
+bash -n "$ROOT/tools/cec/build_cec_cli.sh" "$ROOT/tools/cec/build_cec_hyb_cli.sh"
+timeout 15 bash "$ROOT/tools/cec/build_cec_hyb_cli.sh" -h >/dev/null
+timeout 15 bash "$ROOT/tools/cec/build_cec_hyb_cli.sh" --arch x64 --dry-run >"$TMP/hyb_dry_x64.txt"
+grep -q 'HybEmitData' "$TMP/hyb_dry_x64.txt"
+timeout 15 bash "$ROOT/tools/cec/build_cec_hyb_cli.sh" --arch arm64 --debug --wasm "$TMP/mock.wasm" --dry-run \
+  >"$TMP/hyb_dry_arm64.txt" 2>/dev/null
+grep -q 'emitArm64DebugAsm' "$TMP/hyb_dry_arm64.txt"
+if [ "${TEST_BUILD_HYB_CLI:-0}" = "1" ] && [ -z "${CEC_HYB_CLI:-}" ]; then
+  timeout 900 bash "$ROOT/tools/cec/build_cec_hyb_cli.sh" -o "$TMP/cec_hyb_cli"
+  export CEC_HYB_CLI="$TMP/cec_hyb_cli"
+fi
 
 echo "== [2/5] Generate general-purpose multiplier/MAC/mid-circuit miters & mutants =="
 mkdir -p "$TMP/cases"
