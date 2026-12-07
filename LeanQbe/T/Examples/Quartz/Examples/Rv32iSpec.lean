@@ -347,6 +347,9 @@ public section
 
 namespace LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
 
+theorem ofBool_bne_zero (c : Bool) : (BitVec.ofBool c != 0#1) = c := by
+  cases c <;> rfl
+
 theorem aluOp_ofBv_toBv (op : AluOp) : AluOp.ofBv op.toBv = op := by
   cases op <;> rfl
 
