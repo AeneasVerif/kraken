@@ -1495,20 +1495,6 @@ private theorem evalSymOpExt_push_other {vsOuter : List ((t : Ty) × Val t)} {is
   refine ⟨res, hRes, hOth ▸ symExtEnvMatch_push_other hm res _ (List.length_map ..) ?_⟩
   intro s hs; obtain ⟨_, _, rfl⟩ := List.mem_map.mp hs; rfl
 
-private theorem denoteArgs_singleton_some {V : Ty → Type}
-    {vs : List ((t : Ty) × V t)} {t : Ty} {a : Arg K t} {va : Arg V t}
-    (h : denoteArgs vs (ts := [t]) (a, ()) = some (va, ())) : denoteArg vs a = some va := by
-  rw [denoteArgs_singleton_eq] at h
-  cases hd : denoteArg vs a <;> simp_all
-
-private theorem denoteArgs_pair_some {V : Ty → Type}
-    {vs : List ((t : Ty) × V t)} {t₁ t₂ : Ty} {a : Arg K t₁} {b : Arg K t₂}
-    {va : Arg V t₁} {vb : Arg V t₂}
-    (h : denoteArgs vs (ts := [t₁, t₂]) (a, b, ()) = some (va, vb, ())) :
-    denoteArg vs a = some va ∧ denoteArg vs b = some vb := by
-  rw [denoteArgs_pair_eq] at h
-  cases hda : denoteArg vs a <;> cases hdb : denoteArg vs b <;> simp_all
-
 public theorem evalSymOpExt_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
     {iVal : Val (if is32 then i32 else i64)} {vsLocal : List ((t : Ty) × Val t)}
     {env : Array SymExt} (hm : SymExtEnvMatch vsOuter is32 iVal vsLocal env)
