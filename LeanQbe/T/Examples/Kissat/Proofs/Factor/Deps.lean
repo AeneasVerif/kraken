@@ -19,7 +19,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_try_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_update_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_has_factor_candidates
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
@@ -87,7 +86,6 @@ public theorem factorCommitSpec_xfree : Spec.XFree factorCommitSpec := by xfree
 public theorem factorTryLiteralSpec_xfree : Spec.XFree factorTryLiteralSpec := by xfree
 public theorem factorUpdateLiteralSpec_xfree : Spec.XFree factorUpdateLiteralSpec := by xfree
 public theorem factorSpec_xfree : Spec.XFree factorSpec := by xfree
-public theorem hasFactorCandidatesSpec_xfree : Spec.XFree hasFactorCandidatesSpec := by xfree
 
 /-! ## 2. Generic `ArrSet` Carve/Uncarve & Frame Helpers -/
 

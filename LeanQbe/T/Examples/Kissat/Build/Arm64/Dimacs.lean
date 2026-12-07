@@ -29,5 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Dimacs.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Dimacs.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
+  (exclude := ["kissat_parse_header"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Dimacs

@@ -54,14 +54,14 @@ open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 @[expose] public def aigBmcLinkedEnv : Env :=
   Env.linkUnion cecPlanLinkedMod cecPlanLinkedEnv aigBmcModule aigBmcEnv
 
-/-- `aigBmcLinkedMod` contains exactly `580` functions (`556` base + `24` BMC). -/
-public theorem aigBmcLinkedMod_fns_length : aigBmcLinkedMod.fns.length = 580 := by
+/-- `aigBmcLinkedMod` contains exactly `544` functions (`520` base + `24` BMC). -/
+public theorem aigBmcLinkedMod_fns_length : aigBmcLinkedMod.fns.length = 544 := by
   have hInlLen : (kissatModule.inlinePlan fullPlan).fns.length = kissatModule.fns.length := by
     have hs := congrArg List.length (Module.inlinePlan_sigs kissatModule fullPlan)
     simp only [Module.sigs, Module.inlinePlan, kissatModule, List.map_nil, List.append_nil,
       List.length_map] at hs
     exact hs
-  have hK : kissatModule.fns.length = 454 := by t_kernel_rfl
+  have hK : kissatModule.fns.length = 418 := by t_kernel_rfl
   have hB : LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule.fns.length = 63 := rfl
   have hC : LeanQbe.T.Examples.Cec.Src.Module.cecCoreModule.fns.length = 39 := rfl
   have hF : aigBmcModule.fns.length = 24 := rfl

@@ -32,7 +32,7 @@ def pc8Fns : List Fn :=
 end
 
 public theorem pc8_count :
-    (pc8Fns.filter fun fn => (kissatPhaseTbl.lookup fn.name).isSome).length = 52 := by
+    (pc8Fns.filter fun fn => (kissatPhaseTbl.lookup fn.name).isSome).length = 49 := by
   t_kernel_rfl
 
 end LeanQbe.T.Examples.Kissat.DetReloc

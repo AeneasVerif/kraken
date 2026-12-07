@@ -15,7 +15,6 @@ meta import LeanQbe.T.Examples.Kissat.Src.Header
 Mirrors upstream `kissat/src/compact.c` (`13` live functions, DAG level `L3`):
 - `kissat_compacting` (R4: `kissat_compacting`)
 - `kissat_compact_flush_trail` (R4: `kissat_compact_flush_trail`)
-- `kissat_compact_mark_live` (R4: `kissat_compact_mark_live`)
 - `kissat_compact_assign_map` (R4: `kissat_compact_assign_map`)
 - `kissat_compact_record_extend` (R4: `kissat_compact_record_extend`)
 - `kissat_compact_binaries` (R4: `kissat_compact_binaries`)
@@ -23,7 +22,6 @@ Mirrors upstream `kissat/src/compact.c` (`13` live functions, DAG level `L3`):
 - `kissat_compact_variables` (R4: `kissat_compact_variables`)
 - `kissat_compact_queue_sift` (R4: `kissat_compact_queue_sift`)
 - `kissat_compact_queue` (R4: `kissat_compact_queue`)
-- `kissat_compact_heap_sift` (R4: `kissat_compact_heap_sift`)
 - `kissat_compact_heap` (R4: `kissat_compact_heap`)
 - `kissat_compact` (R4: `kissat_compact`)-/
 
@@ -73,87 +71,6 @@ u64 kissat_compact_flush_trail(FullHdr *h) {
     return kissat_flush_trail(h);
   }
   return 1ULL;
-}
-
-void kissat_compact_mark_live(FullHdr *h) {
-  u64 cv = h->cur_vars;
-  u64 nlits = cv << 1;
-  i8 *vals = (i8 *)h->values;
-  u32 *fl = (u32 *)h->flags;
-  u32 *map = (u32 *)h->work_stk1;
-  u32 *wvec = (u32 *)h->watch_vec;
-  u32 *wstk = (u32 *)h->watch_stk;
-  u32 *ar = (u32 *)h->arena;
-  u64 v = 0ULL;
-  while (v < cv) {
-    map[v] = ((fl[v] & FL_ACTIVE) != 0u && vals[v << 1] == (i8)0) ? 1u : 0u;
-    v = v + 1ULL;
-  }
-  u64 l = 0ULL;
-  while (l < nlits) {
-    u64 off = (u64)wvec[l << 1];
-    u64 end = off + (u64)wvec[(l << 1) + 1ULL];
-    u32 lneg = ((u32)l) ^ 1u;
-    u64 p = off;
-    while (p < end) {
-      u32 w0 = wstk[p];
-      if ((w0 & PW_BIN_FLAG) != 0u) {
-        u32 ot = w0 & PW_LIT_MASK;
-        if ((u64)ot < nlits && ot != lneg &&
-            vals[l] == (i8)0 && vals[ot] == (i8)0 &&
-            (fl[l >> 1] & FL_ACTIVE) != 0u &&
-            (fl[ot >> 1] & FL_ACTIVE) != 0u) {
-          map[l >> 1] = 1u;
-          map[ot >> 1] = 1u;
-        }
-        p = p + 1ULL;
-      } else {
-        p = p + 2ULL;
-      }
-    }
-    l = l + 1ULL;
-  }
-  u64 alen = h->arena_len;
-  u64 pos = 0ULL;
-  while (pos < alen) {
-    if (pos + 3ULL > alen) { break; }
-    u32 hdr = ar[pos];
-    u32 csz = ar[pos + 2ULL];
-    u64 npos = (u64)kissat_arena_next(h, (u32)pos);
-    if ((hdr & PH_GARB) == 0u && csz >= 3u && pos + 3ULL + (u64)csz <= alen) {
-      bool sat = false;
-      bool has_dead = false;
-      u32 ucnt = 0u;
-      u32 i = 0u;
-      while (i < csz) {
-        u32 lit = ar[pos + 3ULL + (u64)i];
-        if ((u64)lit < nlits) {
-          i8 lv = vals[lit];
-          if (lv > (i8)0) { sat = true; break; }
-          if (lv == (i8)0) {
-            if ((fl[lit >> 1] & FL_ACTIVE) == 0u) {
-              has_dead = true;
-            } else {
-              ucnt = ucnt + 1u;
-            }
-          }
-        }
-        i = i + 1u;
-      }
-      if (!sat && !((hdr & PH_RED) != 0u && has_dead) && ucnt >= 1u) {
-        i = 0u;
-        while (i < csz) {
-          u32 lit = ar[pos + 3ULL + (u64)i];
-          if ((u64)lit < nlits && vals[lit] == (i8)0 &&
-              (fl[lit >> 1] & FL_ACTIVE) != 0u) {
-            map[lit >> 1] = 1u;
-          }
-          i = i + 1u;
-        }
-      }
-    }
-    pos = npos;
-  }
 }
 
 u64 kissat_compact_assign_map(FullHdr *h) {
@@ -637,29 +554,6 @@ void kissat_compact_queue(FullHdr *h, u64 ncv) {
     h->q_search_stamp = qlen;
   }
   h->q_cur_stamp = qlen;
-}
-
-void kissat_compact_heap_sift(u64 *sc, u32 *hp, u32 *ps, u64 start, u64 n) {
-  u64 root = start;
-  u32 rv = hp[start];
-  u64 rsc = sc[rv];
-  while (true) {
-    u64 ch = (root << 1) + 1ULL;
-    if (ch >= n) { break; }
-    u32 cv = hp[ch];
-    u64 cs = sc[cv];
-    if (ch + 1ULL < n) {
-      u32 sv = hp[ch + 1ULL];
-      u64 ss = sc[sv];
-      if (ss > cs) { ch = ch + 1ULL; cv = sv; cs = ss; }
-    }
-    if (rsc >= cs) { break; }
-    hp[root] = cv;
-    ps[cv] = (u32)root;
-    root = ch;
-  }
-  hp[root] = rv;
-  ps[rv] = (u32)root;
 }
 
 void kissat_compact_heap(FullHdr *h, u64 ncv) {

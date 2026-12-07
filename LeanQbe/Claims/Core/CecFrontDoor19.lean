@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.FullNv
 # Arch-Free AIGER 1.9 Front-Door CEC Claims (`Claims.Core.CecFrontDoor19`)
 
 Self-contained audit entrypoint for LeanQBE's AIGER 1.9 combinational & sequential equivalence
-front-door (`cecFd19PairModule`, `28` fns, linked onto `cecPlanLinkedMod` -> `584`-fn
+front-door (`cecFd19PairModule`, `28` fns, linked onto `cecPlanLinkedMod` -> `548`-fn
 `cecFd19LinkedMod`), verifying `ResetCompat`, `TraceEquiv`, `MiterNonEquiv`, and `NV-1` runs.
 -/
 
@@ -52,7 +52,7 @@ theorem cecFd19PairModule_def :
         externs := cecFd19PairExterns
         exits := [] } := rfl
 
-/-- Closed `584`-fn linked AIGER 1.9 front-door + CEC + Bitblast + Kissat module. -/
+/-- Closed `548`-fn linked AIGER 1.9 front-door + CEC + Bitblast + Kissat module. -/
 theorem cecFd19LinkedMod_def :
     cecFd19LinkedMod = cecPlanLinkedMod.link cecFd19PairModule := rfl
 
@@ -62,12 +62,12 @@ end KeyDefinitions
 theorem cecFd19Pair_moduleOk : ModuleOk fd19PairEnv cecFd19PairModule :=
   Examples.Cec.FrontDoor19.Proofs.Full.cecFd19Pair_moduleOk
 
-/-- Closed `ModuleOk` for `584`-fn `cecFd19LinkedMod` (`0` externs, `0` exits). -/
+/-- Closed `ModuleOk` for `548`-fn `cecFd19LinkedMod` (`0` externs, `0` exits). -/
 theorem cecFd19Linked_moduleOk : ModuleOk cecFd19LinkedEnv cecFd19LinkedMod :=
   Examples.Cec.FrontDoor19.Link.cecFd19Linked_moduleOk
 
-/-- Exact function count of closed `cecFd19LinkedMod` (`556` base + `28` front-door 1.9). -/
-theorem cecFd19LinkedMod_fns_length : cecFd19LinkedMod.fns.length = 584 :=
+/-- Exact function count of closed `cecFd19LinkedMod` (`520` base + `28` front-door 1.9). -/
+theorem cecFd19LinkedMod_fns_length : cecFd19LinkedMod.fns.length = 548 :=
   Examples.Cec.FrontDoor19.Link.cecFd19LinkedMod_fns_length
 
 /-- End-to-end closed IR WP soundness for `cec_check_aiger19_pair`. -/

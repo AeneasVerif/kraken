@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Arm64.Definition.KissatDefKittenSolve
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Definition.inl.flat.f21
+fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Definition.inl.flat.f10
   (hints := Oracle.Arm64.Definition.hint_kissat_def_kitten_solve)
   (ext := Oracle.Arm64.Definition.ext_kissat_def_kitten_solve) (maxBound := 2048) (pruneExt := true)
 

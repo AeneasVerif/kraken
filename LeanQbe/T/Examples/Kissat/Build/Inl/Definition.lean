@@ -5,14 +5,12 @@ public import LeanQbe.T.Examples.Kissat.Src.Definition
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Definition
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Kitten.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Gates.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Definition
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Definition
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Kitten.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
-meta import LeanQbe.T.Examples.Kissat.Build.Inl.Gates.Exports
 
 /-!
 # Plan-Inlined Subsystem `Definition`
@@ -34,7 +32,6 @@ inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Definition.fns
   (plan := LeanQbe.T.Examples.Kissat.Build.Oracle.Definition.plan)
   (deps :=
     LeanQbe.T.Examples.Kissat.Build.Inl.Kitten.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Gates.Exports.fns)
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports.fns)
 
 end LeanQbe.T.Examples.Kissat.Build.Inl.Definition

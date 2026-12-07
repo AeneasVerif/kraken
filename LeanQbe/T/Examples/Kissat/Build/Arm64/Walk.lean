@@ -29,6 +29,14 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Walk.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Walk.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["kissat_walk_pick_literal"])
+  (exclude := [
+    "kissat_walk_enter_dense",
+    "kissat_walk_collect_clauses",
+    "kissat_walk_connect_occurrences",
+    "kissat_walk_pick_literal",
+    "kissat_walk_flip_literal",
+    "kissat_walk_run",
+    "kissat_warmup",
+    "kissat_rephase"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Walk

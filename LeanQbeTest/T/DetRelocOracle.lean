@@ -337,25 +337,48 @@ private def fmtRKindKissat : RKind → String
   | .optPtrOff r => s!".optPtrOff {r}"
   | .wrapLimit r => s!".wrapLimit {r}"
 
+private def fmtRKindList (indent : String) (items : List String) (suffix : String) :
+    List String := Id.run do
+  let single := indent ++ "[" ++ String.intercalate ", " items ++ "]" ++ suffix
+  if single.length ≤ 94 then
+    return [single]
+  let mut out : Array String := #[]
+  let mut cur := indent ++ "["
+  let contIndent := indent ++ "  "
+  for (it, idx) in items.zipIdx do
+    let sep := if idx == 0 then "" else ", "
+    let endTok := if idx + 1 == items.length then "]" ++ suffix else ""
+    let cand := cur ++ sep ++ it ++ endTok
+    if idx > 0 && cand.length > 94 then
+      out := out.push (cur ++ ",")
+      cur := contIndent ++ it ++ endTok
+    else
+      cur := cand
+  if items.isEmpty then
+    cur := cur ++ "]" ++ suffix
+  out := out.push cur
+  return out.toList
+
 private def fmtBlockHintsMatchArm (fnName : Sym) (h : BlockHints) : List String :=
   let es := sortedTrieEntries h
   let head := s!"  | {reprStr fnName} =>"
   match es with
   | [] => [head ++ " .empty"]
   | [(hid, ks)] =>
-    let ksS := "[" ++ String.intercalate ", " (ks.map fmtRKindKissat) ++ "]"
+    let ksParts := ks.map fmtRKindKissat
+    let ksS := "[" ++ String.intercalate ", " ksParts ++ "]"
     let one := s!"      Trie.empty.insert {hid} {ksS}"
-    if one.length ≤ 96 then [head, one]
-    else [head, s!"      Trie.empty.insert {hid}", s!"        {ksS}"]
+    if one.length ≤ 94 then [head, one]
+    else [head, s!"      Trie.empty.insert {hid}"] ++ fmtRKindList "        " ksParts ""
   | _ =>
     let parens := String.ofList (List.replicate es.length '(')
     let init := s!"      {parens}Trie.empty"
-    let steps := es.zipIdx.flatMap fun ((hid, ks), idx) =>
-      let close := if idx + 1 == es.length then ")" else ")"
-      let ksS := "[" ++ String.intercalate ", " (ks.map fmtRKindKissat) ++ "]"
-      let ln := s!"        |>.insert {hid} {ksS}{close}"
-      if ln.length ≤ 96 then [ln]
-      else [s!"        |>.insert {hid}", s!"          {ksS}{close}"]
+    let steps := es.zipIdx.flatMap fun ((hid, ks), _) =>
+      let ksParts := ks.map fmtRKindKissat
+      let ksS := "[" ++ String.intercalate ", " ksParts ++ "]"
+      let ln := s!"        |>.insert {hid} {ksS})"
+      if ln.length ≤ 94 then [ln]
+      else [s!"        |>.insert {hid}"] ++ fmtRKindList "          " ksParts ")"
     head :: init :: steps
 
 /-- Shard specification grouping one or more subsystem slices into a `CheckNN.lean` module. -/
@@ -428,19 +451,32 @@ private def renderItemProofs (shardIdx : Nat) (hintsId : String) (itemIdx : Nat)
       thms := thms.push "  t_kernel_rfl"
       thms := thms.push ""
       offset := offset + cnt
-    -- Assemble `fnsRelocChecked_take_drop` + `fnsRelocChecked_drop_split`
+    -- Assemble `fnsRelocChecked_take_drop` + `fnsRelocChecked_drop_split` into `{tag}`
+    let l0 := s!"    fnsRelocChecked kissatRelocCfg kissatPhaseTbl {hintsId} {it.fnsExpr} = true :="
+    let hdrLines :=
+      if l0.length ≤ 96 then [s!"private theorem {tag} :", l0]
+      else [
+        s!"private theorem {tag} :",
+        s!"    fnsRelocChecked kissatRelocCfg kissatPhaseTbl {hintsId}",
+        s!"      {it.fnsExpr} = true :="
+      ]
     let firstCnt := sizes.headD 0
-    let mut comb := s!"(fnsRelocChecked_take_drop {firstCnt} {tag}_0 "
-    let mut off2 := firstCnt
-    for (cnt, k) in sizes.drop 1 |>.zipIdx do
-      let idx := k + 1
-      if idx + 1 == nSlices then
-        comb := comb ++ s!"{tag}_{idx}" ++
-          String.ofList (List.replicate nSlices ')')
-      else
-        comb := comb ++ s!"(fnsRelocChecked_drop_split {off2} {cnt} {tag}_{idx} "
-        off2 := off2 + cnt
-    return (thms.toList, comb)
+    let mut proofLines : Array String := #[]
+    if nSlices == 2 then
+      proofLines := proofLines.push s!"  fnsRelocChecked_take_drop {firstCnt} {tag}_0 {tag}_1"
+    else
+      proofLines := proofLines.push s!"  fnsRelocChecked_take_drop {firstCnt} {tag}_0 <|"
+      let mut off2 := firstCnt
+      for (cnt, k) in sizes.drop 1 |>.dropLast |>.zipIdx do
+        let idx := k + 1
+        if idx + 2 == nSlices then
+          proofLines := proofLines.push
+            s!"  fnsRelocChecked_drop_split {off2} {cnt} {tag}_{idx} {tag}_{idx + 1}"
+        else
+          proofLines := proofLines.push
+            s!"  fnsRelocChecked_drop_split {off2} {cnt} {tag}_{idx} <|"
+          off2 := off2 + cnt
+    return (thms.toList ++ hdrLines ++ proofLines.toList ++ [""], tag)
 
 /-- Render one `CheckNN.lean` shard file (`M4`-clean `public section` + selective `@[expose]`). -/
 def renderDetShardLean (shardIdx : Nat) (items : List DetShardItem)
@@ -491,31 +527,25 @@ def renderDetShardLean (shardIdx : Nat) (items : List DetShardItem)
     ]) ++ [""]
   let itemPairs := items.zipIdx.map fun (it, idx) => renderItemProofs shardIdx hintsId idx it
   let subThms := itemPairs.flatMap Prod.fst
-  let combExpr := match itemPairs.map Prod.snd with
-    | [] => "rfl"
-    | first :: rest =>
-      rest.foldl (fun acc x => s!"(fnsRelocChecked_append {acc} {x})") first
-  let mainThm := [
+  let exprs := itemPairs.map Prod.snd
+  -- Left-associative `fnsRelocChecked_append` matches `a ++ b ++ c` syntactically in O(1) WHNF
+  let rec fmtLeftAssocRev (indent : String) (wrap : Bool) : List String → List String
+    | [] => [s!"{indent}rfl"]
+    | [x] => [s!"{indent}{x}"]
+    | [x1, x0] =>
+      let openP := if wrap then "(" else ""
+      let closeP := if wrap then ")" else ""
+      [s!"{indent}{openP}fnsRelocChecked_append {x0} {x1}{closeP}"]
+    | last :: revInit =>
+      let openP := if wrap then "(" else ""
+      let closeP := if wrap then ")" else ""
+      [s!"{indent}{openP}fnsRelocChecked_append"] ++
+        fmtLeftAssocRev (indent ++ "  ") true revInit ++
+        [s!"{indent}  {last}{closeP}"]
+  let mainThmWrapped := [
     s!"theorem shard{pad}_relocChecked :",
-    s!"    fnsRelocChecked kissatRelocCfg kissatPhaseTbl {hintsId} {fnsId} = true :=",
-    s!"  {combExpr}",
-    ""
-  ]
-  -- Wrap `combExpr` cleanly if > 96 cols
-  let mainThmWrapped :=
-    if mainThm.all (·.length ≤ 96) then mainThm
-    else
-      let exprs := itemPairs.map Prod.snd
-      let rec go : List String → List String
-        | [] => ["  rfl"]
-        | [x] => [s!"  {x}"]
-        | x :: xs =>
-          let tail := go xs
-          [s!"  fnsRelocChecked_append ({x}) <|"] ++ tail
-      [
-        s!"theorem shard{pad}_relocChecked :",
-        s!"    fnsRelocChecked kissatRelocCfg kissatPhaseTbl {hintsId} {fnsId} = true :="
-      ] ++ go exprs ++ [""]
+    s!"    fnsRelocChecked kissatRelocCfg kissatPhaseTbl {hintsId} {fnsId} = true :="
+  ] ++ fmtLeftAssocRev "  " false exprs.reverse ++ [""]
   let entryThms := shardEntries.flatMap fun e =>
     let sigLine := s!"      ({e.sigExpr}) = true := by"
     let sigLines :=
@@ -526,10 +556,14 @@ def renderDetShardLean (shardIdx : Nat) (items : List DetShardItem)
       s!"    {e.abbrevName}.relocCheckEntry kissatRelocCfg kissatEntryTbl.lookup .empty"
     ] ++ sigLines ++ ["  t_kernel_rfl", ""]
   let titleSegs := String.intercalate ", " (segNames.map fun s => s!"`{s}`")
+  let titleHdr := s!"# Kissat Relocation Check Shard {pad} ({titleSegs})"
+  let titleLines :=
+    if titleHdr.length ≤ 96 then [titleHdr]
+    else [s!"# Kissat Relocation Check Shard {pad}", s!"Subsystems: {titleSegs}"]
   String.intercalate "\n" <|
     licenseHdr ++ imports ++ [
-      "/-!",
-      s!"# Kissat Relocation Check Shard {pad} ({titleSegs})",
+      "/-!"
+    ] ++ titleLines ++ [
       "-/",
       "",
       "set_option autoImplicit false",

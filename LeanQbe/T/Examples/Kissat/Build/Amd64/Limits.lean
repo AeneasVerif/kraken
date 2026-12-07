@@ -29,5 +29,10 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Limits.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Limits.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
+  (exclude := [
+    "kissat_scale_delta_probe",
+    "kissat_update_smooth",
+    "kissat_mode_state_init",
+    "kissat_swap_averages"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Limits

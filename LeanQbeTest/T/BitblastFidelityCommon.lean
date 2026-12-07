@@ -106,7 +106,7 @@ end LeanQbeTest.T.BitblastFidelityCommon
 
 end
 
-#guard LeanQbeTest.T.BitblastFidelityCommon.bitblastFidFullLinkedMod.fns.length == 518
-#guard LeanQbeTest.T.BitblastFidelityCommon.bitblastFidFullInlLinkedMod.fns.length == 518
+#guard LeanQbeTest.T.BitblastFidelityCommon.bitblastFidFullLinkedMod.fns.length == 482
+#guard LeanQbeTest.T.BitblastFidelityCommon.bitblastFidFullInlLinkedMod.fns.length == 482
 #guard LeanQbeTest.T.BitblastFidelityCommon.bitblastFidFullLinkedMod.externs.isEmpty
 #guard LeanQbeTest.T.BitblastFidelityCommon.bitblastFidFullLinkedMod.exits.isEmpty

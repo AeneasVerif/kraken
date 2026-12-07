@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Decide
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Decide
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
@@ -12,7 +11,6 @@ import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Decide
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Decide
-meta import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
@@ -37,8 +35,7 @@ open scoped LeanQbe.T
 inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Decide.fns
   (plan := LeanQbe.T.Examples.Kissat.Build.Oracle.Decide.plan)
   (deps :=
-    LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports.fns
+    LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports.fns)

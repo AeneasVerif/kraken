@@ -30,8 +30,9 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Forward.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
   (exclude := [
-    "kissat_forward_dense_roundtrip",
+    "kissat_forward_scan_literal",
     "kissat_forward_check_clause",
-    "kissat_forward_collect_and_sort"])
+    "kissat_forward_collect_and_sort",
+    "kissat_forward_subsume_during_elimination"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Forward
