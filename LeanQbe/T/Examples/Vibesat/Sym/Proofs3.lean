@@ -11,7 +11,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `Vibesat.Sym.Proofs3`: FrameCalc WP Proofs for `vsb1_verify_and_emit`, `vsb1_symbreak_bytes`

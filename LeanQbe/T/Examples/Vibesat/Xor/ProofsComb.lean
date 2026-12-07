@@ -9,7 +9,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `Vibesat.Xor.ProofsComb`: FrameCalc WP Proof for `vxg2_step_xor_comb`
@@ -24,7 +23,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Vibesat.Xor
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
-open LeanQbe.T.C0Step LeanQbe.T.C0HeadStep
+open LeanQbe.T.C0Step
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Vibesat.Ref

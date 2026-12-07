@@ -10,7 +10,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `Vibesat.Xor.ProofsBase`: Shared Pure, BitVec, Gauss-Entailment & Workspace Carving Helpers
