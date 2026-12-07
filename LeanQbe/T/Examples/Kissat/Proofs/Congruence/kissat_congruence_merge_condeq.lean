@@ -207,14 +207,7 @@ private theorem merge_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {Jc : Con
       · ftactic =>
           have hj_lt : j.toNat < neg_n.toNat := by assumption
           have hj1 : (j + 1#64).toNat = j.toNat + 1 := by bv_omega
-          have hcmp :
-              (g'.toNat + BitVec.toNat (5 : BitVec 64)) % 2 ^ 64 ≤ g_cap.toNat % 2 ^ 64 := by
-            assumption
-          have hg_lt := g'.isLt
-          have hcap_lt := g_cap.isLt
-          have h5 : BitVec.toNat (5 : BitVec 64) = 5 := rfl
-          rw [h5] at hcmp
-          have hg_le5 : g'.toNat + 5 ≤ g_cap.toNat := by omega
+          have hg_le5 : g'.toNat + 5 ≤ g_cap.toNat := by assumption
           have ha2_eq : BitVec.setWidth 32 (wk2[j.toNat]'(by omega) >>> 32#64) = a1 := by
             first | exact (by assumption) | exact not_not.mp (by assumption)
           have ha2_w2 : (wk2[j.toNat]?.getD 0#64 >>> 32).toNat = a1.toNat := by

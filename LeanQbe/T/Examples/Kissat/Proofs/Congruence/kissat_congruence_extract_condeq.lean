@@ -460,7 +460,7 @@ private theorem ceq_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {Jk : Cont 
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hu2_le : (u' + 2#64).toNat ≤ cap.toNat := by assumption
+                                  have hu2_le : (u' + 2#64).toNat ≤ cap.toNat := by bv_omega
                                   have hu2_nat : (u' + 2#64).toNat = u'.toNat + 2 := by bv_omega
                                   have hu1_nat : (u' + 1#64).toNat = u'.toNat + 1 := by bv_omega
                                   refine wp_join_state_pure (ts := [i32]) (α := BitVec 32)
@@ -698,7 +698,7 @@ private theorem ceq_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {Jk : Cont 
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hu2_le : (u' + 2#64).toNat ≤ cap.toNat := by assumption
+                                  have hu2_le : (u' + 2#64).toNat ≤ cap.toNat := by bv_omega
                                   have hu2_nat : (u' + 2#64).toNat = u'.toNat + 2 := by bv_omega
                                   have hu1_nat : (u' + 1#64).toNat = u'.toNat + 1 := by bv_omega
                                   refine wp_join_state_pure (ts := [i32]) (α := BitVec 32)

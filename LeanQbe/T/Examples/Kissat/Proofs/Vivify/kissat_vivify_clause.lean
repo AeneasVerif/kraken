@@ -1146,9 +1146,7 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
             fsteps_nogrp
             · ftactic => exact hJ_clr () m hm
             · ftactic =>
-                have hsz_le_cv : sz.toNat ≤ h0.cur_vars.toNat := by
-                  have hngt : ¬ h0.cur_vars.toNat < sz.toNat % 2 ^ 64 := by assumption
-                  omega
+                have hsz_le_cv : sz.toNat ≤ h0.cur_vars.toNat := by omega
                 have hsz_le_mv : sz.toNat ≤ h0.max_vars.toNat :=
                   Nat.le_trans hsz_le_cv hdb.cur_vars_le
                 have htmp_len0 : vs0.tmp_lits.length = h0.max_vars.toNat :=
