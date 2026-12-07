@@ -325,11 +325,11 @@ def step [Labels] [AddressSize] {w : Width} (op : Operation w) (p : Std.Rco Int6
 Whatever Kraken guarantees of `e` holds of a machine state related, by `Rel c`, to the state in
 which the model's `m` ends. In particular, `m` succeeds whenever `e` cannot fail.
 -/
-def Refines [Labels] (c : Bool) (e : Effects) (m : SailX86.SailM Unit) (σ : State) : Prop :=
+def Refines (c : Bool) (e : Effects) (m : SailX86.SailM Unit) (σ : State) : Prop :=
   ∀ post, e.All post → ∃ σ' m', run m σ = .ok () σ' ∧ Rel c m' σ' ∧ post m'
 
 /-- Kraken's `e` cannot fail when the model's `m` succeeds. -/
-def Safe [Labels] (e : Effects) (m : SailX86.SailM Unit) (σ : State) : Prop :=
+def Safe (e : Effects) (m : SailX86.SailM Unit) (σ : State) : Prop :=
   ∀ σ', run m σ = .ok () σ' → e.All fun _ => True
 
 end Kraken.X64.Sail

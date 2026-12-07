@@ -102,27 +102,19 @@ section Kraken
 
 variable [Labels] [AddressSize]
 
-/-- Running `m` amounts to running its continuation on `a`. -/
-def Yields {α : Type} (m : (α → Effects) → Effects) (a : α) : Prop :=
-  ∀ ret post, (m ret).All post ↔ (ret a).All post
-
-/-- Kraken's address expression `a` evaluates to `addr`. -/
-def AddrDenotes (regs : Reg64s) (p : Std.Rco Int64) (a : AddrExpr) (addr : BitVec 64) : Prop :=
-  ∃ x, Yields (a.interp regs p) x ∧ addr = x.zeroExtend 64
-
 /-- Kraken's operand `d` denotes the location `l`, and an access to it does not wrap. -/
 inductive DstDenotes (regs : Reg64s) (p : Std.Rco Int64) {w : Width} : Dst w → Loc w → Prop
   | reg (r : Reg w) : DstDenotes regs p (.reg r) (.reg r)
   | mem {a : AddrExpr} {addr : BitVec 64} :
-    AddrDenotes regs p a addr → addr.toNat + w.bytes ≤ 2 ^ 64 →
+    addr = (a.interp regs p).zeroExtend 64 → addr.toNat + w.bytes ≤ 2 ^ 64 →
     DstDenotes regs p (.mem a) (.mem addr)
 
 /-- Kraken's operand `o` denotes `x`, and an access to it does not wrap. -/
 inductive SrcDenotes (regs : Reg64s) (p : Std.Rco Int64) {w : Width} : Operand w → Src w → Prop
   | loc {d : RegOrMem w} {l : Loc w} : DstDenotes regs p d l →
     SrcDenotes regs p (.regOrMem d) (.loc l)
-  | imm {c : ConstExpr} {v : Int64} : Yields (c.interp p) v →
-    SrcDenotes regs p (.imm c) (.imm (v.toBitVec.truncate _))
+  | imm (c : ConstExpr) :
+    SrcDenotes regs p (.imm c) (.imm ((c.interp! p).toBitVec.truncate _))
 
 variable {regs : Reg64s} {s : MachineData} {p : Std.Rco Int64} {w : Width}
 
@@ -134,7 +126,7 @@ theorem DstDenotes.noWrap {d : Dst w} {l : Loc w} (h : DstDenotes regs p d l) : 
 theorem SrcDenotes.noWrap {o : Operand w} {x : Src w} (h : SrcDenotes regs p o x) : x.NoWrap := by
   cases h with
   | loc hd => exact hd.noWrap
-  | imm _ => trivial
+  | imm c => trivial
 
 /-- Kraken reads a destination operand as `Loc.read` does. -/
 theorem All_interp_dst {d : RegOrMem w} {l : Loc w} (h : DstDenotes s.regs p d l)
@@ -143,9 +135,10 @@ theorem All_interp_dst {d : RegOrMem w} {l : Loc w} (h : DstDenotes s.regs p d l
   cases h with
   | reg r => simp [RegOrMem.interp, Loc.read]
   | mem ha _ =>
-    obtain ⟨x, hx, rfl⟩ := ha
-    rw [RegOrMem.interp, hx, MachineData.load, Effects.All_require_read_access]
-    cases hi : Mem.loadInt s.dmem (x.zeroExtend 64) w.bytes <;> simp [Loc.read, hi, Effects.All]
+    subst ha
+    rw [RegOrMem.interp, MachineData.load, Effects.All_require_read_access]
+    cases hi : Mem.loadInt s.dmem ((AddrExpr.interp _ s.regs p).zeroExtend 64) w.bytes <;>
+      simp [Loc.read, hi, Effects.All]
 
 /-- Kraken reads a source operand as `Src.read` does. -/
 theorem All_interp_src {o : Operand w} {x : Src w} (h : SrcDenotes s.regs p o x)
@@ -153,7 +146,7 @@ theorem All_interp_src {o : Operand w} {x : Src w} (h : SrcDenotes s.regs p o x)
     (o.interp s p ret).All post ↔ ∃ v, x.read s = some v ∧ (ret v s).All post := by
   cases h with
   | loc hd => exact All_interp_dst hd ret post
-  | imm hc => simp [Operand.interp, hc _ _, Src.read]
+  | imm c => simp [Operand.interp, Src.read]
 
 /-- Kraken writes a destination operand as `Loc.write` does, provided its memory is mapped. -/
 theorem All_set_dst {d : Dst w} {l : Loc w} (h : DstDenotes s.regs p d l) (v : w.type)
@@ -162,9 +155,9 @@ theorem All_set_dst {d : Dst w} {l : Loc w} (h : DstDenotes s.regs p d l) (v : w
   cases h with
   | reg r => simp [MachineData.set, Loc.read, Loc.write]
   | mem ha _ =>
-    obtain ⟨x, hx, rfl⟩ := ha
-    rw [MachineData.set, hx, MachineData.store, Effects.All_require_write_access]
-    cases hi : Mem.loadInt s.dmem (x.zeroExtend 64) w.bytes <;>
+    subst ha
+    rw [MachineData.set, MachineData.store, Effects.All_require_write_access]
+    cases hi : Mem.loadInt s.dmem ((AddrExpr.interp _ s.regs p).zeroExtend 64) w.bytes <;>
       simp [Loc.read, Loc.write, hi, Effects.All]
 
 end Kraken

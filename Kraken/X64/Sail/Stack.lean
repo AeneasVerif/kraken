@@ -168,14 +168,12 @@ theorem pop_safe {dst : Dst .W64} {l : Loc .W64} (h : Rel c ⟨s, p.upper⟩ σ)
     simp [execute_POP, sail_run, run_readReg_rsp (h.regs .rsp), he] at hrun
 
 /-- The model's `CALL` simulates Kraken's `call` to a relative target. -/
-theorem call_refines {w : Width} {t : ConstExpr} {d : Int64} {rel32 : BitVec 32}
-    (h : Rel c ⟨s, p.upper⟩ σ) (ht : Yields (t.interp p) d)
-    (hd : d.toBitVec = rel32.signExtend 64)
+theorem call_refines {w : Width} {t : ConstExpr} {rel32 : BitVec 32}
+    (h : Rel c ⟨s, p.upper⟩ σ) (hd : (t.interp! p).toBitVec = rel32.signExtend 64)
     (hwrap : (s.regs.get64 .rsp - 8).toNat + 8 ≤ 2 ^ 64) :
     Refines c (step (w := w) (.call (.rel t)) p s) (execute_CALL rel32) σ := by
   intro post hall
   simp only [step, Operation.interp, RelRegOrMem.interp] at hall
-  rw [ht] at hall
   simp only [MachineData.store, Effects.All_require_write_access] at hall
   split at hall
   · obtain ⟨_, rfl, hrsp, hrip, σ₂, hw, h₂⟩ := run_write_stack h hwrap p.upper.toBitVec
@@ -189,13 +187,11 @@ theorem call_refines {w : Width} {t : ConstExpr} {d : Int64} {rel32 : BitVec 32}
 Kraken's `call` to a relative target cannot fail, whatever the model does, provided the stack slot
 is mapped: the model writes to unmapped memory, and Kraken does not.
 -/
-theorem call_safe {w : Width} {t : ConstExpr} {d : Int64} {m : SailX86.SailM Unit}
-    (ht : Yields (t.interp p) d)
+theorem call_safe {w : Width} {t : ConstExpr} {m : SailX86.SailM Unit}
     (hmapped : (Mem.loadInt s.dmem (s.regs.get64 .rsp - 8) 8).isSome) :
     Safe (step (w := w) (.call (.rel t)) p s) m σ := by
   intro σ' _
   simp only [step, Operation.interp, RelRegOrMem.interp]
-  rw [ht]
   simp only [MachineData.store, Effects.All_require_write_access]
   split
   · simp [Effects.All]
