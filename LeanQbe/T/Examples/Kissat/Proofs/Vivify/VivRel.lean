@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.VivDecide
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DeduceBfs
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
+import LeanQbe.T.Logic.FrameCalc
 
 /-!
 # Shared State Relation for `instantiate` / `finish` (`Proofs.Vivify.VivRel`)

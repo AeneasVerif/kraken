@@ -181,6 +181,8 @@ public import LeanQbe.T.Logic.FrameCalc.Std.AddrCanon
 public import LeanQbe.T.Logic.FrameCalc.Std.Array
 public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesAttr
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Logic.FrameCalc.Std.Cell
 public import LeanQbe.T.Logic.FrameCalc.Std.Join

@@ -9,14 +9,15 @@ public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.Elab
 public import LeanQbe.T.Frontend.C0.LayoutElab
 public import LeanQbe.T.Frontend.C0.RecordBytesSpecElab
-public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 public meta import LeanQbe.T.Frontend.C0.Parser
 public meta import LeanQbe.T.Frontend.C0.Layout
 public meta import LeanQbe.T.Frontend.C0.Elab
 public meta import LeanQbe.T.Frontend.C0.LayoutElab
 public meta import LeanQbe.T.Frontend.C0.RecordBytesSpecElab
-public meta import LeanQbe.T.Logic.FrameCalc.Std.Bytes
+public meta import LeanQbe.T.Logic.FrameCalc.Std.BytesAttr
 public meta import Lean.Elab.Command
+public meta import Lean.Meta.Sym.ProofInstInfo
 
 /-!
 # `c0_record_bytes!`: C0 Struct/Union/Array/Bitfield/`f64` Byte Views & `@[fc_bytes]` Rules

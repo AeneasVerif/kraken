@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.Base
 public import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-meta import Lean.Elab.Tactic
 
 /-!
 # Shared Pure Helper Lemmas for `Proofs.Internal` (`Proofs.Internal.Basic`)
@@ -95,22 +94,7 @@ public theorem wvec_eq_replicate_of_pairs {xs : List (BitVec 32)} {n : Nat}
   refine list_eq_replicate_of_forall hlen fun i hi => ?_
   have := h (i / 2); grind
 
-/-! ## 4. `FullHdr` 140-Word Tail Helpers & `rw_pk_sets` -/
-
-/-- Rewrite every `pk = xs.set ...` hypothesis (newest first) into the goal. -/
-scoped elab "rw_pk_sets" : tactic => Lean.Elab.Tactic.withMainContext do
-  let mut g ← Lean.Elab.Tactic.getMainGoal
-  let lctx ← g.withContext Lean.getLCtx
-  for decl? in lctx.decls.toList.reverse do
-    if let some ldecl := decl? then
-      if !ldecl.isImplementationDetail && ldecl.type.isAppOfArity ``Eq 3 then
-        if (ldecl.type.getArg! 2).isAppOf ``List.set then
-          let target ← g.getType
-          try
-            let rr ← g.rewrite target ldecl.toExpr
-            g ← g.replaceTargetEq rr.eNew rr.eqProof
-          catch _ => pure ()
-  Lean.Elab.Tactic.replaceMainGoal [g]
+/-! ## 4. `FullHdr` 140-Word Tail Helpers -/
 
 private theorem bytesOf_i64_inj :
     ∀ (xs ys : List (BitVec 64)), xs.length = ys.length →

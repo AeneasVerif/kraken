@@ -779,6 +779,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Internal.Tactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_calc_extend_cap
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_calc_max_vars
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_calc_scratch_cap
