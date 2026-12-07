@@ -80,14 +80,31 @@ private def clsScopeUsingsFull (sym : SymbolTable) (ci : ClassInfo) : ScopeUsing
   (sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
 
 /-- Std-aware candidate scoring for class methods with `optional`/`expected`/`span` parameters. -/
-private def scoreStdMethodParams (sym : SymbolTable) (params : List ParamDecl)
+private def scoreStdMethodParams (sym : SymbolTable) (ci : ClassInfo) (m : MethodInfo)
     (targs : List TypedExpr) : Option Nat := Id.run do
+  let params := m.params
   if targs.length > params.length then return none
   for p in params.drop targs.length do
     if p.defaultVal.isNone then return none
+  let fullParams :=
+    if m.isStatic then params
+    else
+      let useMem := methodUsesMemThis sym ci m
+      let inner : QualType := { ty := .structTag [ci.canonName] false, isConst := m.isConst }
+      let thisP : ParamDecl :=
+        if useMem then { ty := QualType.plain (.ptr inner), name := some "c0_this" }
+        else { ty := inner, name := some "c0_this" }
+      thisP :: params
   let mut maxRank : Nat := 0
-  for (p, a) in params.zip targs do
-    match checkStdOrBaseCompat sym p.ty a "overload check" with
+  for idx in [:targs.length] do
+    let p := params[idx]!
+    let a := targs[idx]!
+    let fullIdx := if m.isStatic then idx else idx + 1
+    let abi? := match p.ty.ty with
+      | .ref inner =>
+        some (fnParamRefAbiForSig sym m.hasMutableReinterpret m.retTy fullParams fullIdx inner)
+      | _ => none
+    match checkStdOrBaseCompat sym p.ty a "overload check" abi? with
     | .error _ => return none
     | .ok _ =>
       let sVal := a.ty.stripRef
@@ -134,7 +151,7 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
     throw s!"cannot call non-const method '{clsCanon}::{meth}' on const object"
   let mut ranked : List (Nat × MethodInfo) := []
   for m in filtered do
-    if let some r := scoreStdMethodParams ctx.sym m.params targs then
+    if let some r := scoreStdMethodParams ctx.sym ci m targs then
       ranked := ranked ++ [(r, m)]
   if ranked.isEmpty then
     return none
@@ -150,8 +167,10 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
     | _ => throw s!"ambiguous call to overloaded method '{clsCanon}::{meth}'"
   if winner.access == .private_ && ctx.enclosingClass != some ci.canonName then
     throw s!"cannot access private method '{clsCanon}::{meth}' outside class '{clsCanon}'"
-  if !isArrow && !winner.isConst && !winner.isStatic && !recv.isLVal then
-    throw s!"cannot call mutating method '{clsCanon}::{meth}' on rvalue"
+  if !isArrow && !winner.isConst && !winner.isStatic then
+    if !recv.isLVal then
+      throw s!"cannot call mutating method '{clsCanon}::{meth}' on rvalue"
+    ctx.checkNotFrozenExpr recv.expr
   let mut paddedArgs : List TypedExpr := targs
   for p in winner.params.drop targs.length do
     let some defE := p.defaultVal | throw "internal error: missing default method argument"
@@ -159,8 +178,14 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
     let td ← chk defCtx defE
     paddedArgs := paddedArgs ++ [td]
   let mut finalExprs : List CppExpr := []
-  for (p, a) in winner.params.zip paddedArgs do
-    let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{clsCanon}::{meth}'"
+  for idx in [:winner.params.length] do
+    let p := winner.params[idx]!
+    let a := paddedArgs[idx]!
+    let fullIdx := if winner.isStatic then idx else idx + 1
+    let abi? := match p.ty.ty with
+      | .ref inner => some (fnParamRefAbiAt ctx.sym winner.mangledName fullIdx inner)
+      | _ => none
+    let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{clsCanon}::{meth}'" abi?
     if !p.ty.isRef then classHooks.checkCopyable ctx p.ty
     finalExprs := finalExprs ++ [ce]
   if winner.isStatic then
@@ -664,6 +689,7 @@ private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
   let (unit1c, sym3) ← collectOperators unit1mv sym2b
   -- Pass 2: Sugar expansion (`TRY`, `TRY_VOID`, range-`for`, `std::swap`) BEFORE Pass 3 & 4 RAII
   let unit2 ← expandSugar sym3 unit1c
+  let sym3 := populateAliasReinterpretInfo sym3 unit2
   -- Pass 3: Unified bottom-up checking, linear use-after-move verification & move lowering
   let bHooks := buildBoringHooks boringReg
   let hooks := (bHooks.compose moveHooks).compose (buildFullHooks extraHooks)
