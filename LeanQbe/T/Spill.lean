@@ -175,6 +175,31 @@ def defVarsRange (nv0 n : Nat) : List Nat :=
   | 1 => [nv0]
   | _ => (List.range n).map (nv0 + ·)
 
+def isMulLea2Const {n : Nat} (c : BitVec n) : Bool :=
+  let c64 := c.setWidth 64
+  (Nat.beq n 32 || Nat.beq n 64) && (c64 == 6#64 || c64 == 10#64 || c64 == 12#64)
+
+def mulLea2NextAddVar? {ts : List Ty} (nv0 : Nat) (op : Op VNat ts) (k : Tree) :
+    Option (Nat × Nat) :=
+  let { sig := _, code, args } := op
+  let isM2 := match code, args with
+    | .mul (.bits _), (.var _, .imm c, ()) | .mul (.bits _), (.imm c, .var _, ()) =>
+      isMulLea2Const c
+    | _, _ => false
+  if !isM2 then none
+  else match k with
+    | .let_ _ _ nv2 [_] op2 k2 =>
+      if natMem nv0 k2.lv then none
+      else
+        let { sig := _, code := c2, args := a2 } := op2
+        match c2, a2 with
+        | .add (.bits _), (.var a, .var b, ()) =>
+          if Nat.beq a nv0 then some (nv2, b)
+          else if Nat.beq b nv0 then some (nv2, a)
+          else none
+        | _, _ => none
+    | _ => none
+
 mutual
 def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array Bool)
     (jnzMap : Std.HashMap Nat JnzInfo) (blk? : Option Nat)
@@ -198,14 +223,17 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
       | some zx => (nv0, zx, 16 * mult) :: aff0
       | none => aff0
     let isRemOp := rematOpIps.getD ip false
+    let baseDi := match mulLea2NextAddVar? nv0 op k with
+      | some (nv2, y) => (nv2, [y]) :: (y, [nv2]) :: acc.defInterf
+      | none => acc.defInterf
     let di :=
       if isDistOp then
-        (nv0, union uses la) :: uses.foldl (fun d s => (s, [nv0]) :: d) acc.defInterf
+        (nv0, union uses la) :: uses.foldl (fun d s => (s, [nv0]) :: d) baseDi
       else if !isRemOp && ts.length == 1 then
         if natMem nv0 la then
           let la' := match zextSrc? with | some zx => erase zx la | none => la
-          (nv0, la') :: acc.defInterf
-        else acc.defInterf
+          (nv0, la') :: baseDi
+        else baseDi
       else
         let laFor (x : Nat) := match zextSrc? with
           | some zx => if Nat.beq x nv0 then erase zx la else la
@@ -213,7 +241,7 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
         defs.foldl (fun d x =>
           if isRemOp then (x, union defs (union (laFor x) uses)) :: d
           else if natMem x la || Nat.ble 2 defs.length then (x, union defs (laFor x)) :: d
-          else d) acc.defInterf
+          else d) baseDi
     let (gUse, vUse) := splitBankArr c.banks c.flagHome banksArr flagArr uses
     let (gDef, vDef) := splitBankArr c.banks c.flagHome banksArr flagArr defs
     let (gLv, vLv) :=
