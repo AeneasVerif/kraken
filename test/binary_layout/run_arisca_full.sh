@@ -47,7 +47,9 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
     LeanQbe.T.Arm64.Isa \
     LeanQbe.T.Arm64.Targ \
     LeanQbe.T.Amd64.AriscaCertWasmFull \
+    LeanQbe.T.Amd64.AriscaCertWasmGuest \
     LeanQbe.T.Arm64.AriscaCertWasmFull \
+    LeanQbe.T.Arm64.AriscaCertWasmGuest \
     LeanQbe.T.Examples.Arisca.WasmFull.Module \
     "${GUEST_BUILD_MODS[@]}" \
     Kraken.X64.PrintATT \
@@ -194,10 +196,12 @@ import LeanQbe.T.BinaryLayoutElab
 import LeanQbe.T.Amd64.BinaryLayout
 import LeanQbe.T.MainCertBinaryHost
 import LeanQbe.T.Amd64.AriscaCertWasmFull
+import LeanQbe.T.Amd64.AriscaCertWasmGuest
 
 set_option autoImplicit false
 
 open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AriscaCertWasmFull
+open LeanQbe.T.Amd64.AriscaCertWasmGuest
 open LeanQbe.T.Examples.Arisca.WasmFull
 open Kraken
 
@@ -223,6 +227,7 @@ attribute [local instance] ariscaFullX64SoLayout ariscaFullX64SoHost
 theorem ariscaFullX64So_linked_fnSpec
     {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
     (hmem : wm.memory.isSome = true)
@@ -241,8 +246,20 @@ theorem ariscaFullX64So_linked_fnSpec
       x64Target.FnSpec ariscaFullX64SoHost "arisca_full_solve_and_check_bytes"
         ariscaFullSolveAndCheckBytesSpec
         (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes") 0) :=
-  ariscaX64WasmFull_linked_certScc_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert hacyc
+  ariscaX64WasmFull_linked_certScc_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo guestCert hacyc
     hbound k_g 0 hc_g ariscaFullX64So_infix ariscaFullX64So_labelsUnique
+
+theorem ariscaFullX64So_guest_linked_fnSpec (k_g : Nat)
+    (hc_g : guestX64CertScc.code.IsInfixAt Host.prog k_g) :
+    (x64Target.Defined ariscaFullX64SoHost "arisca_full_solve_and_check_aig" ∧
+      x64Target.FnSpec ariscaFullX64SoHost "arisca_full_solve_and_check_aig"
+        ariscaFullSolveAndCheckAigSpec
+        (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_aig") 0) ∧
+    (x64Target.Defined ariscaFullX64SoHost "arisca_full_solve_and_check_bytes" ∧
+      x64Target.FnSpec ariscaFullX64SoHost "arisca_full_solve_and_check_bytes"
+        ariscaFullSolveAndCheckBytesSpec
+        (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes") 0) :=
+  ariscaX64WasmGuest_linked_fnSpec k_g 0 hc_g ariscaFullX64So_infix ariscaFullX64So_labelsUnique
 
 end
 
@@ -257,6 +274,12 @@ info: 'ariscaFullX64So_linked_fnSpec' depends on axioms: [propext, Classical.cho
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms ariscaFullX64So_linked_fnSpec
+
+/--
+info: 'ariscaFullX64So_guest_linked_fnSpec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms ariscaFullX64So_guest_linked_fnSpec
 EOF
 timeout 180 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/verify_x64.lean"
 
@@ -353,10 +376,12 @@ import LeanQbe.T.BinaryLayoutElab
 import LeanQbe.T.Arm64.BinaryLayout
 import LeanQbe.T.MainCertBinaryHost
 import LeanQbe.T.Arm64.AriscaCertWasmFull
+import LeanQbe.T.Arm64.AriscaCertWasmGuest
 
 set_option autoImplicit false
 
 open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AriscaCertWasmFull
+open LeanQbe.T.Arm64.AriscaCertWasmGuest
 open LeanQbe.T.Examples.Arisca.WasmFull
 open Kraken
 
@@ -382,6 +407,7 @@ attribute [local instance] ariscaFullArm64SoLayout ariscaFullArm64SoHost
 theorem ariscaFullArm64So_linked_fnSpec
     {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
     (hmem : wm.memory.isSome = true)
@@ -400,8 +426,20 @@ theorem ariscaFullArm64So_linked_fnSpec
       armTarget.FnSpec ariscaFullArm64SoHost "arisca_full_solve_and_check_bytes"
         ariscaFullSolveAndCheckBytesSpec
         (ariscaArm64WasmFullCert.bound "arisca_full_solve_and_check_bytes") 0) :=
-  ariscaArm64WasmFull_linked_certScc_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert hacyc
-    hbound k_g 0 hc_g ariscaFullArm64So_infix ariscaFullArm64So_labelsUnique
+  ariscaArm64WasmFull_linked_certScc_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo guestCert
+    hacyc hbound k_g 0 hc_g ariscaFullArm64So_infix ariscaFullArm64So_labelsUnique
+
+theorem ariscaFullArm64So_guest_linked_fnSpec (k_g : Nat)
+    (hc_g : guestArm64CertScc.code.IsInfixAt Host.prog k_g) :
+    (armTarget.Defined ariscaFullArm64SoHost "arisca_full_solve_and_check_aig" ∧
+      armTarget.FnSpec ariscaFullArm64SoHost "arisca_full_solve_and_check_aig"
+        ariscaFullSolveAndCheckAigSpec
+        (ariscaArm64WasmFullCert.bound "arisca_full_solve_and_check_aig") 0) ∧
+    (armTarget.Defined ariscaFullArm64SoHost "arisca_full_solve_and_check_bytes" ∧
+      armTarget.FnSpec ariscaFullArm64SoHost "arisca_full_solve_and_check_bytes"
+        ariscaFullSolveAndCheckBytesSpec
+        (ariscaArm64WasmFullCert.bound "arisca_full_solve_and_check_bytes") 0) :=
+  ariscaArm64WasmGuest_linked_fnSpec k_g 0 hc_g ariscaFullArm64So_infix ariscaFullArm64So_labelsUnique
 
 end
 
@@ -416,6 +454,12 @@ info: 'ariscaFullArm64So_linked_fnSpec' depends on axioms: [propext, Classical.c
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms ariscaFullArm64So_linked_fnSpec
+
+/--
+info: 'ariscaFullArm64So_guest_linked_fnSpec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms ariscaFullArm64So_guest_linked_fnSpec
 EOF
   timeout 180 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/verify_arm64.lean"
 else

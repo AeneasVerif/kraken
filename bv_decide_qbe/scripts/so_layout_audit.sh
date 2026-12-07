@@ -455,6 +455,7 @@ attribute [local instance] baSoLayout baSoHost
 theorem baSo_linked_certScc_fnSpec {maxBG : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
@@ -471,7 +472,7 @@ theorem baSo_linked_certScc_fnSpec {maxBG : Nat}
       x64Target.FnSpec baSoHost "bv_solve_bytes_arisca"
         LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bvSolveBytesAriscaSpec
         (baCert.bound "bv_solve_bytes_arisca") 0 :=
-  ba_x64_linked_certScc_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert hacyc
+  ba_x64_linked_certScc_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo guestCert hacyc
     hbound k_g 0 hc_g baSo_infix baSo_labelsUnique
 
 end
@@ -554,6 +555,7 @@ attribute [local instance] baArmSoLayout baArmSoHost
 theorem baArmSo_linked_certScc_fnSpec {maxBG : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
@@ -570,7 +572,7 @@ theorem baArmSo_linked_certScc_fnSpec {maxBG : Nat}
       armTarget.FnSpec baArmSoHost "bv_solve_bytes_arisca"
         LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bvSolveBytesAriscaSpec
         (baCert.bound "bv_solve_bytes_arisca") 0 :=
-  ba_arm64_linked_certScc_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert hacyc
+  ba_arm64_linked_certScc_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo guestCert hacyc
     hbound k_g 0 hc_g baArmSo_infix baArmSo_labelsUnique
 
 end
