@@ -837,6 +837,7 @@ public import LeanQbe.T.Examples.FastInterp.VibesatFi
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDet
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDetOrRun
 public import LeanQbe.T.Examples.FastInterp.VibesatFiLemmas
+public import LeanQbe.T.Examples.GrindCheckers.BenchHarness
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Bytes
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofs
