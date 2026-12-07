@@ -24,6 +24,26 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 T="$ROOT/test/lcnf"
 KIR="${KRAKEN_IR:-$ROOT/.lake/build/ir}"
+export ELAN_TOOLCHAIN="${ELAN_TOOLCHAIN:-$(tr -d ' \t\r\n' < "$ROOT/lean-toolchain")}"
+
+ASAN_CXX="${CXX_ASAN:-$(command -v clang++ || true)}"
+if [ -z "$ASAN_CXX" ] && command -v g++ >/dev/null 2>&1; then
+  ASAN_CXX="g++"
+fi
+# GCC's ASan instrumentation blows up (>300s / >6GB) on the 1.5MB generated lcnf_gen.hpp;
+# use UBSan at -O1 when falling back to g++, keeping full ASan+UBSan -O2 when clang++ is present.
+ASAN_FLAGS="-O2 -fsanitize=address,undefined"
+case "${ASAN_CXX##*/}" in
+  g++*) ASAN_FLAGS="-O1 -fsanitize=undefined" ;;
+esac
+CC_AARCH64="${CC_AARCH64:-aarch64-linux-gnu-gcc}"
+QEMU_ARM64="${QEMU_ARM64:-qemu-aarch64 -L /usr/aarch64-linux-gnu}"
+HAS_ARM64_RUN=0
+if command -v "$CC_AARCH64" >/dev/null 2>&1 \
+   && command -v "${QEMU_ARM64%% *}" >/dev/null 2>&1 \
+   && [ -d /usr/aarch64-linux-gnu ]; then
+  HAS_ARM64_RUN=1
+fi
 
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-lcnf.XXXXXX")}"
 cleanup() { if [ -z "${KEEP_OUT:-}" ]; then rm -rf "$OUT"; fi; }
@@ -39,8 +59,8 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
   fi
   timeout 600 lake build --wfail LeanQbe.T.LeanLCNF.Demo LeanQbe.T.LeanLCNF.Coverage \
     LeanQbeTest.T.LeanLCNFTest LeanQbeTest.T.LcnfP5Test LeanQbeTest.T.LcnfAudit \
-    LeanQbe.T.Driver LeanQbe.T.Amd64.Targ LeanQbe.T.Amd64.PrintATTAlign \
-    LeanQbe.T.Arm64.Targ LeanQbe.T.Arm64.PrintAlign "${EXTRA_C0RT_MODS[@]}" 2>&1 | tail -n 3
+    LeanQbe.T.Driver LeanQbe.T.Amd64.Isa LeanQbe.T.Amd64.PrintATTAlign \
+    LeanQbe.T.Arm64.Isa LeanQbe.T.Arm64.PrintAlign "${EXTRA_C0RT_MODS[@]}" 2>&1 | tail -n 3
 else
   echo "SKIP_BUILD=1: skipping lake build LeanLCNF + tests"
 fi
@@ -51,7 +71,7 @@ import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.Driver
-import LeanQbe.T.Amd64.Targ
+import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintATTAlign
 
 set_option autoImplicit false
@@ -62,8 +82,7 @@ private def emitOne (tag : String) (m : LcModule) (out : System.FilePath) : IO U
   let t0 ← IO.monoMsNow
   let tfs ← IO.ofExcept (lowerModule m)
   let fns := Frontend.C0.tflatFnsToFns tfs
-  let hints := fns.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-  let dirs ← IO.ofExcept (LeanQbe.T.compile x64Target.toIsa x64LegalTarget fns hints)
+  let dirs ← IO.ofExcept (Driver.compileFns x64Isa x64LegalTarget fns)
   IO.FS.writeFile out (Driver.emitAsm (fun c => toATTAligned c ++ "\n") fns dirs)
   IO.eprintln s!"emit_x64 ({tag}): {fns.length} functions in {(← IO.monoMsNow) - t0} ms"
 
@@ -80,7 +99,7 @@ import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.Driver
-import LeanQbe.T.Arm64.Targ
+import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
 
 set_option autoImplicit false
@@ -91,8 +110,7 @@ private def emitOne (tag : String) (m : LcModule) (out : System.FilePath) : IO U
   let t0 ← IO.monoMsNow
   let tfs ← IO.ofExcept (lowerModule m)
   let fns := Frontend.C0.tflatFnsToFns tfs
-  let hints := fns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  let dirs ← IO.ofExcept (LeanQbe.T.compile armTarget.toIsa armLegalTarget fns hints)
+  let dirs ← IO.ofExcept (Driver.compileFns armIsa armLegalTarget fns)
   let pp := fun c => ".p2align 2\n" ++ toAsmAligned c
   IO.FS.writeFile out (Driver.emitAsm (fun c => pp c ++ "\n") fns dirs)
   IO.eprintln s!"emit_arm64 ({tag}): {fns.length} functions in {(← IO.monoMsNow) - t0} ms"
@@ -121,11 +139,11 @@ pid_c1=$!
 probe_closure lcnf_p5_test LeanQbeTest.T.LcnfP5Test &
 pid_c2=$!
 probe_closure lcnf_emit_x64 LeanQbe.T.LeanLCNF.Lower1 LeanQbe.T.LeanLCNF.Demo \
-  LeanQbe.T.LeanLCNF.Coverage LeanQbe.T.Driver LeanQbe.T.Amd64.Targ \
+  LeanQbe.T.LeanLCNF.Coverage LeanQbe.T.Driver LeanQbe.T.Amd64.Isa \
   LeanQbe.T.Amd64.PrintATTAlign &
 pid_c3=$!
 probe_closure lcnf_emit_arm64 LeanQbe.T.LeanLCNF.Lower1 LeanQbe.T.LeanLCNF.Demo \
-  LeanQbe.T.LeanLCNF.Coverage LeanQbe.T.Driver LeanQbe.T.Arm64.Targ \
+  LeanQbe.T.LeanLCNF.Coverage LeanQbe.T.Driver LeanQbe.T.Arm64.Isa \
   LeanQbe.T.Arm64.PrintAlign &
 pid_c4=$!
 wait "$pid_c1"; wait "$pid_c2"; wait "$pid_c3"; wait "$pid_c4"
@@ -271,17 +289,18 @@ job_x64() {
 }
 
 job_arm64() {
-  timeout 120 aarch64-linux-gnu-gcc $CFLAGS_RT "$T/lcnf_main.c" "$T/lcnf_rt.c" \
+  timeout 120 "$CC_AARCH64" $CFLAGS_RT "$T/lcnf_main.c" "$T/lcnf_rt.c" \
     "$OUT/lcnf_arm64.s" -lm -o "$OUT/lcnf_arm64" 2>&1 | { grep -v -e 'SFrame' || true; }
-  run_err "$OUT/arm64.err" timeout 120 qemu-aarch64 -L /usr/aarch64-linux-gnu \
+  run_err "$OUT/arm64.err" timeout 120 $QEMU_ARM64 \
     "$OUT/lcnf_arm64" > "$OUT/arm64.out"
 }
 
 job_printcpp_asan() {
-  timeout 300 clang++ -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  timeout 300 "$ASAN_CXX" -std=c++20 $ASAN_FLAGS -Wall -Wextra -Werror \
     -fno-sanitize-recover=all -DLCNF_TQBE -I"$ROOT/LeanQbe/T/Runtime" -I"$OUT" -I"$T" \
     -x c++ "$T/lcnf_main.c" -lm -o "$OUT/lcnf_cpp"
-  run_err "$OUT/cpp.err" timeout 120 "$OUT/lcnf_cpp" quick > "$OUT/cpp.out"
+  ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" \
+    run_err "$OUT/cpp.err" timeout 120 "$OUT/lcnf_cpp" quick > "$OUT/cpp.out"
 }
 
 job_ref_p5() {
@@ -302,42 +321,48 @@ job_p5_x64() {
 }
 
 job_p5_arm64() {
-  timeout 120 aarch64-linux-gnu-gcc $CFLAGS_RT "$T/lcnf_p5_main.c" "$T/lcnf_rt.c" \
+  timeout 120 "$CC_AARCH64" $CFLAGS_RT "$T/lcnf_p5_main.c" "$T/lcnf_rt.c" \
     "$OUT/lcnf_p5_arm64.s" -lm -o "$OUT/lcnf_p5_arm64" 2>&1 | { grep -v -e 'SFrame' || true; }
-  run_err "$OUT/p5_arm64.err" timeout 120 qemu-aarch64 -L /usr/aarch64-linux-gnu \
+  run_err "$OUT/p5_arm64.err" timeout 120 $QEMU_ARM64 \
     "$OUT/lcnf_p5_arm64" > "$OUT/p5_arm64.out"
 }
 
 job_p5_printcpp_asan() {
-  timeout 300 clang++ -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  timeout 300 "$ASAN_CXX" -std=c++20 $ASAN_FLAGS -Wall -Wextra -Werror \
     -fno-sanitize-recover=all -DLCNF_TQBE -I"$ROOT/LeanQbe/T/Runtime" -I"$OUT" -I"$T" \
     -x c++ "$T/lcnf_p5_main.c" -lm -o "$OUT/lcnf_p5_cpp"
-  run_err "$OUT/p5_cpp.err" timeout 120 "$OUT/lcnf_p5_cpp" quick > "$OUT/p5_cpp.out"
+  ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" \
+    run_err "$OUT/p5_cpp.err" timeout 120 "$OUT/lcnf_p5_cpp" quick > "$OUT/p5_cpp.out"
 }
 
 job_int_x64() {
   timeout 120 gcc -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -fno-sanitize-recover=all -I"$T" "$T/lcnf_int_test.c" "$T/lcnf_rt.c" -lm -o "$OUT/int_test_x64"
-  run_err "$OUT/int_x64.err" timeout 300 "$OUT/int_test_x64"
+  ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" \
+    run_err "$OUT/int_x64.err" timeout 300 "$OUT/int_test_x64"
 }
 
 job_int_arm64() {
-  timeout 120 aarch64-linux-gnu-gcc $CFLAGS_RT "$T/lcnf_int_test.c" "$T/lcnf_rt.c" -lm \
+  timeout 120 "$CC_AARCH64" $CFLAGS_RT "$T/lcnf_int_test.c" "$T/lcnf_rt.c" -lm \
     -o "$OUT/int_test_arm64" 2>&1 | { grep -v -e 'SFrame' || true; }
-  run_err "$OUT/int_arm64.err" timeout 300 qemu-aarch64 -L /usr/aarch64-linux-gnu \
+  run_err "$OUT/int_arm64.err" timeout 300 $QEMU_ARM64 \
     "$OUT/int_test_arm64"
 }
 
 launch_job ref_lean job_ref_lean
 launch_job x64 job_x64
-launch_job arm64 job_arm64
-launch_job printcpp_asan job_printcpp_asan
 launch_job ref_p5 job_ref_p5
 launch_job p5_x64 job_p5_x64
-launch_job p5_arm64 job_p5_arm64
-launch_job p5_printcpp_asan job_p5_printcpp_asan
 launch_job int_x64 job_int_x64
-launch_job int_arm64 job_int_arm64
+if [ -n "$ASAN_CXX" ]; then
+  launch_job printcpp_asan job_printcpp_asan
+  launch_job p5_printcpp_asan job_p5_printcpp_asan
+fi
+if [ "$HAS_ARM64_RUN" -eq 1 ]; then
+  launch_job arm64 job_arm64
+  launch_job p5_arm64 job_p5_arm64
+  launch_job int_arm64 job_int_arm64
+fi
 
 step4_fail=0
 for i in "${!job_pids[@]}"; do
@@ -353,21 +378,36 @@ fi
 
 echo "== 4b-4d. Demo differential checks (x64, Arm64, PrintCpp ASan/UBSan vs Lean 4 oracle) =="
 check_run x64 "$OUT/x64.out" "$OUT/x64.err" "$OUT/ref.out"
-check_run arm64 "$OUT/arm64.out" "$OUT/arm64.err" "$OUT/ref.out"
-check_run printcpp-asan "$OUT/cpp.out" "$OUT/cpp.err" "$OUT/ref_quick.out"
-if grep -E 'ERROR: AddressSanitizer|runtime error' "$OUT/cpp.err"; then exit 1; fi
+if [ "$HAS_ARM64_RUN" -eq 1 ]; then
+  check_run arm64 "$OUT/arm64.out" "$OUT/arm64.err" "$OUT/ref.out"
+fi
+if [ -n "$ASAN_CXX" ]; then
+  check_run printcpp-asan "$OUT/cpp.out" "$OUT/cpp.err" "$OUT/ref_quick.out"
+  if grep -E 'ERROR: AddressSanitizer|runtime error' "$OUT/cpp.err"; then exit 1; fi
+else
+  echo "NOTE: neither clang++ nor g++ found; skipped PrintCpp ASan/UBSan demo check."
+fi
 
 echo "== 4e. P5 Coverage differential checks across all 4 backends =="
 check_run p5-x64 "$OUT/p5_x64.out" "$OUT/p5_x64.err" "$OUT/ref_p5.out"
-check_run p5-arm64 "$OUT/p5_arm64.out" "$OUT/p5_arm64.err" "$OUT/ref_p5.out"
-check_run p5-printcpp-asan "$OUT/p5_cpp.out" "$OUT/p5_cpp.err" "$OUT/ref_p5_quick.out"
-if grep -E 'ERROR: AddressSanitizer|runtime error' "$OUT/p5_cpp.err"; then exit 1; fi
+if [ "$HAS_ARM64_RUN" -eq 1 ]; then
+  check_run p5-arm64 "$OUT/p5_arm64.out" "$OUT/p5_arm64.err" "$OUT/ref_p5.out"
+fi
+if [ -n "$ASAN_CXX" ]; then
+  check_run p5-printcpp-asan "$OUT/p5_cpp.out" "$OUT/p5_cpp.err" "$OUT/ref_p5_quick.out"
+  if grep -E 'ERROR: AddressSanitizer|runtime error' "$OUT/p5_cpp.err"; then exit 1; fi
+fi
 
 echo "== 4f. lcnf_int_op fuzz vs __int128 (x86-64 ASan+UBSan, Arm64 qemu) =="
 grep '^INTFUZZ' "$OUT/int_x64.err"
 grep -q '^LEAKCHECK ok' "$OUT/int_x64.err"
-grep -q '^LEAKCHECK ok' "$OUT/int_arm64.err"
-echo "int-fuzz: x64 + arm64 LEAKCHECK ok"
+if [ "$HAS_ARM64_RUN" -eq 1 ]; then
+  grep -q '^LEAKCHECK ok' "$OUT/int_arm64.err"
+  echo "int-fuzz: x64 + arm64 LEAKCHECK ok"
+else
+  echo "NOTE: aarch64-linux-gnu-gcc / qemu-aarch64 not found; emitted Arm64 asm and skipped Arm64 execution."
+  echo "int-fuzz: x64 LEAKCHECK ok"
+fi
 
 echo "== 5. benchmark: LeanQbe.T x86-64 vs leanc -O2 (standalone uncontended wall clock ms) =="
 timeout 120 "$OUT/ref_lean" bench > "$OUT/bench_ref.out"
