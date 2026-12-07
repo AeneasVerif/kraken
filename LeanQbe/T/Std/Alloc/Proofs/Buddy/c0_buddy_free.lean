@@ -12,7 +12,6 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
-meta import LeanQbe.T.Logic.C0Step
 import Kraken.Separation
 
 /-!
@@ -35,13 +34,6 @@ open LeanQbe.T.Std.Alloc.Spec
 open LeanQbe.T.Std.Alloc.Spec.Buddy
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
-
-private theorem bv32_sw64_mul48_f (x : BitVec 32) :
-    BitVec.setWidth 64 x * 48#64 = BitVec.ofNat 64 (48 * x.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, bv32_setWidth64_toNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-  have hx := x.isLt
-  rw [show (48 : Nat) % 2 ^ 64 = 48 from rfl, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
 
 /-- Structured loop invariant for `c0_buddy_free`'s XOR coalescing loop. -/
 private structure FreeLoopInv (h poolBase : BitVec 64) (poolCap : Nat)
@@ -107,8 +99,9 @@ private theorem free_entry_state {h poolBase : BitVec 64} {poolCap : Nat}
       dataPagesMem st.dataBase st.pages st.pages.length := by
   dsimp only
   have hpos : 0 < 1 <<< ord.toNat := by rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
-  have hplen : st.pages.length = st.numPages := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hnp_max : st.numPages ≤ maxPages := hlay.2.2.2.2.2.2.2.2.2.1
+  have hplen := layoutWf_pages_len hlay
+  have hnp_max := layoutWf_numPages_le_max hlay
+  have hbh := layoutWf_buddyHeads_len hlay
   have hp_lt : pidx.toNat < st.pages.length := by omega
   let pm0 := { st.pages.getD pidx.toNat default with
     state := pageInterior, sc_or_ord := 0#8, run_pages := 0#32 }
@@ -131,37 +124,22 @@ private theorem free_entry_state {h poolBase : BitVec 64} {poolCap : Nat}
   have hsame0 : st0.SameLayout st :=
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlay0 : st0.LayoutWf h poolBase poolCap :=
-    layoutWf_of_sameLayout hlay hsame0 (by rw [List.length_set])
-      hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    layoutWf_of_sameLayout hlay hsame0 (by rw [List.length_set]) hbh
   have hbw0 : PagesBlockWf pages0 := (PagesBlockWf.clear_block hbm.1 hp_lt pm0 rfl).1
-  have hbm0 : st0.BuddyMetaWf := by
-    refine ⟨hbw0, ?_, hbm.2.2.1, ?_⟩
-    · intro k
-      refine ⟨PageDll.set_of_not_mem (hbm.2.1 k).1 (hp_not_bl k) pm0,
-        (hbm.2.1 k).2.1, (hbm.2.1 k).2.2.1, fun i => ?_⟩
-      simp only [st0, pages0, List.length_set]
-      constructor
-      · intro hi
-        have hne : i ≠ pidx.toNat := fun heq => hp_not_bl k (heq ▸ hi)
-        rw [getD_set_ne_pm st.pages hne pm0]; exact ((hbm.2.1 k).2.2.2 i).mp hi
-      · rintro ⟨hilt, hfr, hko⟩
-        have hne : i ≠ pidx.toNat := by
-          intro heq; subst heq; rw [getD_set_self_pm st.pages hp_lt pm0] at hfr; nomatch hfr
-        rw [getD_set_ne_pm st.pages hne pm0] at hfr hko
-        exact ((hbm.2.1 k).2.2.2 i).mpr ⟨hilt, hfr, hko⟩
-    · refine ⟨fun sc => ?_, hbm.2.2.2.2⟩
-      refine ⟨PageDll.set_of_not_mem (hbm.2.2.2.1 sc).1 (hp_not_sl sc) pm0,
-        (hbm.2.2.2.1 sc).2.1, (hbm.2.2.2.1 sc).2.2.1, fun i => ?_⟩
-      simp only [st0, pages0, List.length_set]
-      constructor
-      · intro hi
-        have hne : i ≠ pidx.toNat := fun heq => hp_not_sl sc (heq ▸ hi)
-        rw [getD_set_ne_pm st.pages hne pm0]; exact ((hbm.2.2.2.1 sc).2.2.2 i).mp hi
-      · rintro ⟨hilt, hsl, hsc, hfc⟩
-        have hne : i ≠ pidx.toNat := by
-          intro heq; subst heq; rw [getD_set_self_pm st.pages hp_lt pm0] at hsl; nomatch hsl
-        rw [getD_set_ne_pm st.pages hne pm0] at hsl hsc hfc
-        exact ((hbm.2.2.2.1 sc).2.2.2 i).mpr ⟨hilt, hsl, hsc, hfc⟩
+  have hbm0 : st0.BuddyMetaWf :=
+    ⟨hbw0, fun k => ⟨PageDll.set_of_not_mem (hbm.2.1 k).1 (hp_not_bl k) pm0,
+        (hbm.2.1 k).2.1, (hbm.2.1 k).2.2.1,
+        buddyMem_preserved_of_meta List.length_set (hp_not_bl k)
+          (fun j _ hne => by rw [getD_set_ne_pm st.pages hne pm0]; exact ⟨rfl, rfl⟩)
+          (fun hfr => by rw [getD_set_self_pm st.pages hp_lt pm0] at hfr; nomatch hfr)
+          (hbm.2.1 k).2.2.2⟩,
+      hbm.2.2.1, fun sc => ⟨PageDll.set_of_not_mem (hbm.2.2.2.1 sc).1 (hp_not_sl sc) pm0,
+        (hbm.2.2.2.1 sc).2.1, (hbm.2.2.2.1 sc).2.2.1,
+        slabMem_preserved_of_meta List.length_set (hp_not_sl sc)
+          (fun j _ hne => by rw [getD_set_ne_pm st.pages hne pm0]; exact ⟨rfl, rfl, rfl⟩)
+          (fun hsl _ _ => by rw [getD_set_self_pm st.pages hp_lt pm0] at hsl; nomatch hsl)
+          (hbm.2.2.2.1 sc).2.2.2⟩,
+      hbm.2.2.2.2⟩
   have hnob0 : NoFreeBuddies pages0 := by
     dsimp only [NoFreeBuddies]
     intro i hi hfr ho hb hboth
@@ -487,8 +465,9 @@ public theorem c0_buddy_free_wp (Γ : Env)
     ⟨poolBase, poolCap, st, ex, R, hlay, hbm, hnob, hfp, hord, halign, hbound, hfp_le,
       hpm_kind, hunc0, hcov0, hm, hQ⟩
   have hpos : 0 < 1 <<< ord.toNat := by rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
-  have hplen : st.pages.length = st.numPages := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hnp_max : st.numPages ≤ maxPages := hlay.2.2.2.2.2.2.2.2.2.1
+  have hplen := layoutWf_pages_len hlay
+  have hnp_max := layoutWf_numPages_le_max hlay
+  have hbh := layoutWf_buddyHeads_len hlay
   have hp_lt : pidx.toNat < st.pages.length := by omega
   have hha : h = st.hdrAddr := hlay.2.2.2.2.1
   let pages0 := st.pages.set pidx.toNat
@@ -498,7 +477,7 @@ public theorem c0_buddy_free_wp (Γ : Env)
     (st.hdr.free_pages + BitVec.ofNat 32 (1 <<< ord.toNat))
   let st0 : HeapState := { st with hdr := hdr0, pages := pages0 }
   have hmul_pidx : BitVec.setWidth 64 pidx * 48#64 = BitVec.ofNat 64 (48 * pidx.toNat) :=
-    bv32_sw64_mul48_f pidx
+    bv32_sw64_mul48 pidx
   unfold heapMem at hm
   rw [← hha, pageMetaArray_split_mul st.metaAddr st.pages pidx.toNat hp_lt] at hm
   unfold pageMetaCell at hm
@@ -632,7 +611,7 @@ public theorem c0_buddy_free_wp (Γ : Env)
               have hmul_bud : BitVec.setWidth 64
                   (BitVec.ofNat 32 cur ^^^ (1#32 <<< curOrd)) * 48#64 =
                   BitVec.ofNat 64 (48 * (cur ^^^ (1 <<< curOrd))) := by
-                rw [bv32_sw64_mul48_f, hbud_bv_eq]
+                rw [bv32_sw64_mul48, hbud_bv_eq]
               have hmetaC : stC.hdr.meta_ptr = st.hdr.meta_ptr :=
                 (sameLayout_symm hinv.same).2.2.2.2.1
               have hml_bud :

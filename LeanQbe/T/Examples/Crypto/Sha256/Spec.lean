@@ -488,26 +488,207 @@ def vec448Block0 : List UInt8 := (padMessage vec448Msg).take 64
 /-- Second 64-byte block of NIST vector 3 (448-bit 2-block message). -/
 def vec448Block1 : List UInt8 := (padMessage vec448Msg).drop 64
 
-set_option maxRecDepth 8192 in
-theorem nist_vector_empty : sha256Digest vecEmptyMsg = vecEmptyExpected := by decide
+private theorem roundsList_append (t : Nat) (ws1 ws2 : List Word) (st : State) :
+    roundsList t (ws1 ++ ws2) st =
+      roundsList (t + ws1.length) ws2 (roundsList t ws1 st) := by
+  induction ws1 generalizing t st with
+  | nil => simp [roundsList]
+  | cons w rest ih =>
+    simp only [List.cons_append, roundsList, List.length_cons, ih]
+    rw [show t + 1 + rest.length = t + (rest.length + 1) by omega]
 
-set_option maxRecDepth 8192 in
-theorem nist_vector_abc : sha256Digest vecAbcMsg = vecAbcExpected := by decide
+private theorem roundsList_chunk16 {t : Nat} {ws : List Word} {st s1 s2 s3 s4 : State}
+    (hlen : ws.length = 64)
+    (h1 : roundsList t (ws.take 16) st = s1)
+    (h2 : roundsList (t + 16) ((ws.drop 16).take 16) s1 = s2)
+    (h3 : roundsList (t + 32) ((ws.drop 32).take 16) s2 = s3)
+    (h4 : roundsList (t + 48) (ws.drop 48) s3 = s4) :
+    roundsList t ws st = s4 := by
+  have hlen1 : (ws.take 16).length = 16 := List.length_take_of_le (by omega)
+  have hlen2 : ((ws.drop 16).take 16).length = 16 := by simp [hlen]
+  have hlen3 : ((ws.drop 32).take 16).length = 16 := by simp [hlen]
+  rw [← List.take_append_drop 16 ws, roundsList_append, hlen1, h1]
+  rw [← List.take_append_drop 16 (ws.drop 16), roundsList_append, hlen2,
+    show t + 16 + 16 = t + 32 by omega, List.drop_drop, show 16 + 16 = 32 by rfl, h2]
+  rw [← List.take_append_drop 16 (ws.drop 32), roundsList_append, hlen3,
+    show t + 32 + 16 = t + 48 by omega, List.drop_drop, show 32 + 16 = 48 by rfl, h3, h4]
 
-set_option maxRecDepth 8192 in
-theorem nist_vector_448 : sha256Digest vec448Msg = vec448Expected := by decide
+private theorem compressBytes_eq_of_chunks {st out s1 s2 s3 s4 : State} {blk : List UInt8}
+    {ws : List Word}
+    (hws : msgSchedule (beBytesToWords blk) = ws) (hlen : ws.length = 64)
+    (h1 : roundsList 0 (ws.take 16) st = s1)
+    (h2 : roundsList 16 ((ws.drop 16).take 16) s1 = s2)
+    (h3 : roundsList 32 ((ws.drop 32).take 16) s2 = s3)
+    (h4 : roundsList 48 (ws.drop 48) s3 = s4)
+    (hadd : s4.add st = out) :
+    compressBytes st blk = out := by
+  unfold compressBytes compress
+  rw [hws, roundsList_chunk16 hlen h1 h2 h3 h4, hadd]
 
-set_option maxRecDepth 8192 in
+private theorem vecEmpty_compress_state :
+    compressBytes H0 vecEmptyBlock0 =
+      ⟨0xe3b0c442#32, 0x98fc1c14#32, 0x9afbf4c8#32, 0x996fb924#32,
+       0x27ae41e4#32, 0x649b934c#32, 0xa495991b#32, 0x7852b855#32⟩ := by
+  have hws : msgSchedule (beBytesToWords vecEmptyBlock0) =
+      [0x80000000#32, 0x00000000#32, 0x00000000#32, 0x00000000#32,
+       0x00000000#32, 0x00000000#32, 0x00000000#32, 0x00000000#32,
+       0x00000000#32, 0x00000000#32, 0x00000000#32, 0x00000000#32,
+       0x00000000#32, 0x00000000#32, 0x00000000#32, 0x00000000#32,
+       0x80000000#32, 0x00000000#32, 0x00205000#32, 0x00000000#32,
+       0x22000800#32, 0x00000000#32, 0x05089542#32, 0x80000000#32,
+       0x58080000#32, 0x0040a000#32, 0x00162505#32, 0x66001800#32,
+       0xd6222580#32, 0x14225508#32, 0xd645f95c#32, 0xc9282000#32,
+       0xc3f10094#32, 0x284ca766#32, 0x06886dc6#32, 0xa37bf116#32,
+       0x717cbe96#32, 0xfec2d74a#32, 0xa7b67f00#32, 0x811596a2#32,
+       0x98a6e768#32, 0x03b20c82#32, 0x5d1da7c9#32, 0xb156b935#32,
+       0xc3ddca11#32, 0x249c107f#32, 0xc48d24ef#32, 0x5de54c30#32,
+       0xdefece65#32, 0x2ca1480d#32, 0x3c15332c#32, 0x01cec9ad#32,
+       0x160cccd0#32, 0x0bacda98#32, 0x361b8fe0#32, 0xd2320ba6#32,
+       0x029b7007#32, 0x7546587c#32, 0x07f54f39#32, 0xf808ddc3#32,
+       0xdcca7608#32, 0x5e427188#32, 0x44bcec5d#32, 0x3b5ec49b#32] := by decide
+  exact compressBytes_eq_of_chunks hws rfl
+    (s1 := ⟨0xb40085b5#32, 0xb88afddb#32, 0x45c013a7#32, 0x2102d2cd#32,
+            0x5cb8e863#32, 0x1ccfac39#32, 0x2b427296#32, 0xcdfdfe52#32⟩)
+    (s2 := ⟨0x11e7025f#32, 0xa0bb0cdf#32, 0x72d3a00d#32, 0x64bc9e1c#32,
+            0xbbd7846c#32, 0x564a6626#32, 0xb04ab22d#32, 0x95696b75#32⟩)
+    (s3 := ⟨0x365a34cd#32, 0x54982d6c#32, 0x32fa442b#32, 0xa40972d4#32,
+            0xcbb3f8eb#32, 0x8a6a82b2#32, 0xd285c679#32, 0xaa2c1810#32⟩)
+    (s4 := ⟨0x79a6dddb#32, 0xdd946d8f#32, 0x5e8d0156#32, 0xf41fc3ea#32,
+            0xd69fef65#32, 0xc9962ac0#32, 0x8511bf70#32, 0x1c71eb3c#32⟩)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+
 theorem nist_vector_empty_compress :
-    (compressBytes H0 vecEmptyBlock0).toBEBytes = vecEmptyExpected := by decide
+    (compressBytes H0 vecEmptyBlock0).toBEBytes = vecEmptyExpected := by
+  rw [vecEmpty_compress_state]; decide
 
-set_option maxRecDepth 8192 in
+theorem nist_vector_empty : sha256Digest vecEmptyMsg = vecEmptyExpected := by
+  have hblk : chunkBlocks ((padMessage vecEmptyMsg).length / 64) (padMessage vecEmptyMsg) =
+      [vecEmptyBlock0] := by decide
+  simp only [sha256Digest, sha256, hblk, List.foldl_cons, List.foldl_nil]
+  exact nist_vector_empty_compress
+
+private theorem vecAbc_compress_state :
+    compressBytes H0 vecAbcBlock0 =
+      ⟨0xba7816bf#32, 0x8f01cfea#32, 0x414140de#32, 0x5dae2223#32,
+       0xb00361a3#32, 0x96177a9c#32, 0xb410ff61#32, 0xf20015ad#32⟩ := by
+  have hws : msgSchedule (beBytesToWords vecAbcBlock0) =
+      [0x61626380#32, 0x00000000#32, 0x00000000#32, 0x00000000#32,
+       0x00000000#32, 0x00000000#32, 0x00000000#32, 0x00000000#32,
+       0x00000000#32, 0x00000000#32, 0x00000000#32, 0x00000000#32,
+       0x00000000#32, 0x00000000#32, 0x00000000#32, 0x00000018#32,
+       0x61626380#32, 0x000f0000#32, 0x7da86405#32, 0x600003c6#32,
+       0x3e9d7b78#32, 0x0183fc00#32, 0x12dcbfdb#32, 0xe2e2c38e#32,
+       0xc8215c1a#32, 0xb73679a2#32, 0xe5bc3909#32, 0x32663c5b#32,
+       0x9d209d67#32, 0xec8726cb#32, 0x702138a4#32, 0xd3b7973b#32,
+       0x93f5997f#32, 0x3b68ba73#32, 0xaff4ffc1#32, 0xf10a5c62#32,
+       0x0a8b3996#32, 0x72af830a#32, 0x9409e33e#32, 0x24641522#32,
+       0x9f47bf94#32, 0xf0a64f5a#32, 0x3e246a79#32, 0x27333ba3#32,
+       0x0c4763f2#32, 0x840abf27#32, 0x7a290d5d#32, 0x065c43da#32,
+       0xfb3e89cb#32, 0xcc7617db#32, 0xb9e66c34#32, 0xa9993667#32,
+       0x84badedd#32, 0xc21462bc#32, 0x1487472c#32, 0xb20f7a99#32,
+       0xef57b9cd#32, 0xebe6b238#32, 0x9fe3095e#32, 0x78bc8d4b#32,
+       0xa43fcf15#32, 0x668b2ff8#32, 0xeeaba2cc#32, 0x12b1edeb#32] := by decide
+  exact compressBytes_eq_of_chunks hws rfl
+    (s1 := ⟨0xb0fa238e#32, 0xc0645fde#32, 0xd932eb16#32, 0x87912990#32,
+            0x07590dcd#32, 0x0b92f20c#32, 0x745a48de#32, 0x1e578218#32⟩)
+    (s2 := ⟨0x73b33bf5#32, 0xea992a22#32, 0xa0060b30#32, 0x363482c9#32,
+            0xba591112#32, 0x0109ab3a#32, 0xade79437#32, 0x6112a3b7#32⟩)
+    (s3 := ⟨0x4172328d#32, 0xa14c14b0#32, 0x72ab4b91#32, 0x26628815#32,
+            0xfecf0bc6#32, 0xd57b94a9#32, 0xb7755da1#32, 0xa80f11f0#32⟩)
+    (s4 := ⟨0x506e3058#32, 0xd39a2165#32, 0x04d24d6c#32, 0xb85e2ce9#32,
+            0x5ef50f24#32, 0xfb121210#32, 0x948d25b6#32, 0x961f4894#32⟩)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+
 theorem nist_vector_abc_compress :
-    (compressBytes H0 vecAbcBlock0).toBEBytes = vecAbcExpected := by decide
+    (compressBytes H0 vecAbcBlock0).toBEBytes = vecAbcExpected := by
+  rw [vecAbc_compress_state]; decide
 
-set_option maxRecDepth 8192 in
+theorem nist_vector_abc : sha256Digest vecAbcMsg = vecAbcExpected := by
+  have hblk : chunkBlocks ((padMessage vecAbcMsg).length / 64) (padMessage vecAbcMsg) =
+      [vecAbcBlock0] := by decide
+  simp only [sha256Digest, sha256, hblk, List.foldl_cons, List.foldl_nil]
+  exact nist_vector_abc_compress
+
+private theorem vec448_block0_state :
+    compressBytes H0 vec448Block0 =
+      ⟨0x85e655d6#32, 0x417a1795#32, 0x3363376a#32, 0x624cde5c#32,
+       0x76e09589#32, 0xcac5f811#32, 0xcc4b32c1#32, 0xf20e533a#32⟩ := by
+  have hws : msgSchedule (beBytesToWords vec448Block0) =
+      [0x61626364#32, 0x62636465#32, 0x63646566#32, 0x64656667#32,
+       0x65666768#32, 0x66676869#32, 0x6768696a#32, 0x68696a6b#32,
+       0x696a6b6c#32, 0x6a6b6c6d#32, 0x6b6c6d6e#32, 0x6c6d6e6f#32,
+       0x6d6e6f70#32, 0x6e6f7071#32, 0x80000000#32, 0x00000000#32,
+       0xeb8012ad#32, 0xa7c3ae92#32, 0x76e93ba2#32, 0xba42e743#32,
+       0x92a92204#32, 0xd847e75e#32, 0x9e160036#32, 0xb280a7cb#32,
+       0xddeb1516#32, 0xf36586f4#32, 0x969cd048#32, 0xe959d99d#32,
+       0x6accc0ec#32, 0xf54cb098#32, 0x2af1b2da#32, 0xee59c4c9#32,
+       0xa835e16a#32, 0x1dff4429#32, 0xd6e15959#32, 0xc397cd6e#32,
+       0x6f1801ca#32, 0x21574205#32, 0x35ff7a84#32, 0x9743ee78#32,
+       0xe44183e7#32, 0x0d09f00d#32, 0x9c89af54#32, 0x042d5bef#32,
+       0x71f134d0#32, 0x0f94f463#32, 0x7e49dc63#32, 0x6f65c997#32,
+       0x0b706583#32, 0x179312ca#32, 0x503054e9#32, 0xba125c39#32,
+       0x7e9392c9#32, 0xd5cbaa1e#32, 0x78e0585d#32, 0xf6e7611c#32,
+       0x8ac830ce#32, 0x8b47a303#32, 0xfd6e627f#32, 0x8c6e2c6a#32,
+       0x4001adf1#32, 0x1a3dd097#32, 0xa9df6f62#32, 0x6aa60a39#32] := by decide
+  exact compressBytes_eq_of_chunks hws rfl
+    (s1 := ⟨0xc3486194#32, 0xdd16cbb3#32, 0xd68e6457#32, 0x101a4861#32,
+            0x1496a54f#32, 0x9162aded#32, 0x9243f8af#32, 0x839a0fc9#32⟩)
+    (s2 := ⟨0x5581ab07#32, 0xeb43f3ed#32, 0xdf7151a0#32, 0x74bcf468#32,
+            0xdf980085#32, 0x0635d880#32, 0x7629c961#32, 0x72abaecd#32⟩)
+    (s3 := ⟨0x13d82741#32, 0x165be9cd#32, 0x18f0d19d#32, 0xde71e2f2#32,
+            0xa7802a4d#32, 0xa483f080#32, 0x6b88472c#32, 0xff61c636#32⟩)
+    (s4 := ⟨0x1bdc6f6f#32, 0x86126910#32, 0xf6f443f8#32, 0xbcfce922#32,
+            0x25d2430a#32, 0x2fc08f85#32, 0xacc75916#32, 0x962d8621#32⟩)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+
+private theorem vec448_block1_state :
+    compressBytes (compressBytes H0 vec448Block0) vec448Block1 =
+      ⟨0x248d6a61#32, 0xd20638b8#32, 0xe5c02693#32, 0x0c3e6039#32,
+       0xa33ce459#32, 0x64ff2167#32, 0xf6ecedd4#32, 0x19db06c1#32⟩ := by
+  rw [vec448_block0_state]
+  have hws : msgSchedule (beBytesToWords vec448Block1) =
+      [0x00000000#32, 0x00000000#32, 0x00000000#32, 0x00000000#32,
+       0x00000000#32, 0x00000000#32, 0x00000000#32, 0x00000000#32,
+       0x00000000#32, 0x00000000#32, 0x00000000#32, 0x00000000#32,
+       0x00000000#32, 0x00000000#32, 0x00000000#32, 0x000001c0#32,
+       0x00000000#32, 0x00d80000#32, 0x00000000#32, 0x00003677#32,
+       0x00000000#32, 0x1df5600d#32, 0x000001c0#32, 0x1c00501c#32,
+       0x01b00000#32, 0x220a8d94#32, 0x0000a365#32, 0x177017e7#32,
+       0x63d38035#32, 0x090ab713#32, 0x4c7539ca#32, 0x0f19a8c9#32,
+       0x5df4b0c4#32, 0xe257036a#32, 0xc97bb6f1#32, 0xc5b46f4d#32,
+       0xf8253c4e#32, 0xa558d189#32, 0x78696285#32, 0xed07117f#32,
+       0x107358f6#32, 0x390ae496#32, 0x565010a2#32, 0xc51d7d44#32,
+       0x9e74c972#32, 0x6614b561#32, 0x30fc129d#32, 0x9ac684a8#32,
+       0x2b658dbd#32, 0xe290f793#32, 0x9eebb24c#32, 0x9713b5de#32,
+       0x41061ab7#32, 0xe022e23b#32, 0x0772079e#32, 0x7de22d9c#32,
+       0xc8b83778#32, 0x75a79849#32, 0xd93dbddb#32, 0x0a036c9d#32,
+       0xcb4f6ac6#32, 0x823f97e2#32, 0xea2f2a7a#32, 0xb9018b52#32] := by decide
+  exact compressBytes_eq_of_chunks hws rfl
+    (s1 := ⟨0x16a8cc79#32, 0x0cea5cbc#32, 0xd74080fa#32, 0x35ee996d#32,
+            0x0fcb1f6f#32, 0x60356548#32, 0x68aa893f#32, 0x5c24e2a2#32⟩)
+    (s2 := ⟨0xb0eab1c5#32, 0x02ef3a5f#32, 0x1cfa5eb0#32, 0xd958b529#32,
+            0xf6d93952#32, 0x5da10665#32, 0x6c49db9f#32, 0xc2fa99b1#32⟩)
+    (s3 := ⟨0xd7354d5b#32, 0x0b3303a7#32, 0x104a7db4#32, 0x0f154e11#32,
+            0xaad55b6b#32, 0xbbe1c39a#32, 0x5348e8f6#32, 0x6f9517cb#32⟩)
+    (s4 := ⟨0x9ea7148b#32, 0x908c2123#32, 0xb25cef29#32, 0xa9f181dd#32,
+            0x2c5c4ed0#32, 0x9a392956#32, 0x2aa1bb13#32, 0x27ccb387#32⟩)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+
 theorem nist_vector_448_compress :
     (compressBytes (compressBytes H0 vec448Block0) vec448Block1).toBEBytes =
-      vec448Expected := by decide
+      vec448Expected := by
+  rw [vec448_block1_state]; decide
+
+theorem nist_vector_448 : sha256Digest vec448Msg = vec448Expected := by
+  have hlen : (padMessage vec448Msg).length = 128 := by simp [padMessage, u64ToBEBytes, vec448Msg]
+  have hlen1 : ((padMessage vec448Msg).drop 64).length = 64 := by simp [hlen]
+  have hblk : chunkBlocks ((padMessage vec448Msg).length / 64) (padMessage vec448Msg) =
+      [vec448Block0, vec448Block1] := by
+    rw [hlen]
+    simp only [show 128 / 64 = 2 from rfl, chunkBlocks, hlen, show ¬ (128 < 64) by decide,
+      ↓reduceIte, hlen1, show ¬ (64 < 64) by decide]
+    exact congrArg (vec448Block0 :: ·) (congrArg (· :: []) (List.take_of_length_le (by omega)))
+  simp only [sha256Digest, sha256, hblk, List.foldl_cons, List.foldl_nil]
+  exact nist_vector_448_compress
 
 end LeanQbe.T.Examples.Crypto.Sha256
