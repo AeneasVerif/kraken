@@ -1163,6 +1163,7 @@ public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
 public import LeanQbe.T.Examples.NvBridgeKit
 public import LeanQbe.T.Examples.Programs
+public import LeanQbe.T.Examples.Quartz.Backend.AriscaBridge
 public import LeanQbe.T.Examples.Quartz.Backend.Bitblast
 public import LeanQbe.T.Examples.Quartz.Backend.BitblastLemmas
 public import LeanQbe.T.Examples.Quartz.Backend.BitsPack
@@ -1173,6 +1174,7 @@ public import LeanQbe.T.Examples.Quartz.Backend.Flatten
 public import LeanQbe.T.Examples.Quartz.Backend.FlattenLemmas
 public import LeanQbe.T.Examples.Quartz.Backend.PdrBridge
 public import LeanQbe.T.Examples.Quartz.Backend.QuartzCec
+public import LeanQbe.T.Examples.Quartz.Backend.SelfCompBridge
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 public import LeanQbe.T.Examples.Quartz.Elab.Notation
