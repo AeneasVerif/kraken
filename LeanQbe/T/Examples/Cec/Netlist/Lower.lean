@@ -181,14 +181,47 @@ def collectModulePorts (m : NetlistModule) (decls : NetDeclTable)
           poSigs := poSigs.push (.net id)
   .ok (piIds, poSigs, st)
 
-/-- Elaborate raw netlist data before the final structural well-formedness check. -/
-def buildRawElab (m : NetlistModule) (lib : CellLib) :
+/-- Verify that all traced flops in `report` share a single root clock signal. -/
+def checkSingleRootClock (report : ClockTraceReport) : Except String Unit :=
+  match report.flops with
+  | [] => .ok ()
+  | f0 :: rest =>
+    match rest.find? (fun f => f.rootClock != f0.rootClock) with
+    | none => .ok ()
+    | some fBad =>
+      .error s!"multi-clock netlist `{report.moduleName}` has multiple root clocks \
+({repr f0.rootClock} on `{f0.instName}` vs {repr fBad.rootClock} on `{fBad.instName}`); \
+use multi-clock domain lowering (`lowerNetlistDomains`)"
+
+/-- Strictly verify that all traced flops in `report` share a single `(rootClock, polarity)`
+clock domain (rejecting both multiple root clocks and mixed posedge/negedge domains). -/
+def checkSingleClockDomain (report : ClockTraceReport) : Except String Unit :=
+  match report.flops with
+  | [] => .ok ()
+  | f0 :: rest =>
+    match rest.find? (fun f => f.rootClock != f0.rootClock || f.polarity != f0.polarity) with
+    | none => .ok ()
+    | some fBad =>
+      .error s!"multi-clock-domain netlist `{report.moduleName}` has mismatched (rootClock, pol) \
+({repr f0.rootClock}/{repr f0.polarity} on `{f0.instName}` vs \
+{repr fBad.rootClock}/{repr fBad.polarity} on `{fBad.instName}`); \
+use `lowerNetlistDomains`"
+
+/-- Core raw elaboration parameterized by blackbox-oracle lifting and multi-clock mode.
+When `allowBlackboxOracle = false`, any `.blackbox` instance with a connected output net is
+rejected (eliminating silent-`false` default outputs). When `allowMultiClock = false`, flops
+with distinct `rootClock`s are rejected. -/
+def buildRawElabCore (m : NetlistModule) (lib : CellLib)
+    (allowBlackboxOracle : Bool := false) (allowMultiClock : Bool := false) :
     Except String (ElabNetlist × ClockTraceReport) := do
   if m.isBlackbox then
     .error s!"cannot lower blackbox module `{m.name}` directly as a top-level circuit"
   let report ← traceModuleClocks m lib
+  if !allowMultiClock then
+    checkSingleRootClock report
   let decls := buildDeclTable m
-  let (piIds, poSigs, st0) ← collectModulePorts m decls {}
+  let (piIds0, poSigs, st0) ← collectModulePorts m decls {}
+  let mut piIds := piIds0
   let mut st := st0
   let mut drivers : Array CombNetDriver := #[]
   let mut flops : Array ElabFlop := #[]
@@ -256,6 +289,23 @@ def buildRawElab (m : NetlistModule) (lib : CellLib) :
     | some (.icg _) => pure ()
     | some (.dff _) => pure ()
     | some (.blackbox spec) =>
+      for p in spec.ports do
+        if p.dir == .output then
+          for b in List.range p.width do
+            match ← findPortSignal? decls inst.conns p.name b with
+            | none => pure ()
+            | some (.const _) =>
+              .error s!"blackbox `{inst.instName}` `.{p.name}[{b}]` cannot drive constant"
+            | some (.net outNb) =>
+              if allowBlackboxOracle then
+                let (oid, st') := st.internBit outNb
+                st := st'
+                if !piIds.contains oid then
+                  piIds := piIds.push oid
+              else
+                .error s!"blackbox `{inst.instName}` (`{inst.cellType}`) drives connected \
+output `.{p.name}[{b}]` on `{outNb.name}[{outNb.bit}]`; flat lowering rejects silent-false \
+blackbox outputs (use RModule blackbox composition or oracle-PI lifting)"
       let nIn := spec.ports.foldl (fun acc p =>
         if p.dir == .input then acc + p.width else acc) 0
       let nOut := spec.ports.foldl (fun acc p =>
@@ -345,6 +395,32 @@ def buildRawElab (m : NetlistModule) (lib : CellLib) :
      , flops := flops
      , drivers := sortedDrivers
      , blackboxes := blackboxes.toList }, report)
+
+/-- Elaborate raw netlist data before the final structural well-formedness check
+(rejecting connected `.blackbox` outputs and distinct multi-clock root clocks). -/
+def buildRawElab (m : NetlistModule) (lib : CellLib) :
+    Except String (ElabNetlist × ClockTraceReport) :=
+  buildRawElabCore m lib false false
+
+/-- Elaborate a module lifting connected `.blackbox` outputs to explicit oracle PIs in `piIds`. -/
+def elaborateModuleWithBlackboxOracle (m : NetlistModule) (lib : CellLib) :
+    Except String (ElabNetlist × ClockTraceReport) :=
+  match buildRawElabCore m lib true false with
+  | .error e => .error e
+  | .ok (nl, report) =>
+    if checkElabWfFast nl then .ok (nl, report)
+    else .error s!"netlist `{m.name}` failed structural well-formedness check"
+
+/-- Elaborate a multi-clock module (allowing distinct `(rootClock, clkPol)` domains for
+`lowerNetlistDomains`). -/
+def elaborateModuleMultiClock (m : NetlistModule) (lib : CellLib)
+    (allowBlackboxOracle : Bool := false) :
+    Except String (ElabNetlist × ClockTraceReport) :=
+  match buildRawElabCore m lib allowBlackboxOracle true with
+  | .error e => .error e
+  | .ok (nl, report) =>
+    if checkElabWfFast nl then .ok (nl, report)
+    else .error s!"netlist `{m.name}` failed structural well-formedness check"
 
 /-- Elaborate a structural Verilog `NetlistModule` against `lib` into a verified,
 topologically sorted `ElabNetlist` plus `ClockTraceReport` in linear `O(N)` time. -/
@@ -769,6 +845,155 @@ theorem dff_arst_vs_srst_when_clock_gated (env : NetId → Bool)
     evalFlopNext true env fArst curQ = rstVal ∧
       evalFlopNext true env fSrst curQ = curQ := by
   simp [evalFlopNext, ElabEnable.eval, hGated, hRst]
+
+/-- Strict single-clock-domain lowering: validates that all flops share one exact
+`(rootClock, polarity)` pair (rejecting both multi-clock and mixed posedge/negedge modules). -/
+def lowerNetlistSingleDomain (m : NetlistModule) (lib : CellLib) :
+    Except String LoweredCircuit := do
+  let (nl, report) ← elaborateModule m lib
+  checkSingleClockDomain report
+  let (aig, nextLits, outLits) ← lowerElabToAigFast nl
+  .ok
+    { elabNet := nl
+    , trace := report
+    , aig := aig
+    , nextLits := nextLits
+    , outLits := outLits }
+
+/-- Complete lowered multi-clock-domain representation parameterized by `domains`
+(distinct `(rootClock, clkPol)` pairs extracted from `elabNet`). -/
+structure LoweredDomainCircuit where
+  elabNet : ElabNetlist
+  trace : ClockTraceReport
+  domains : Array ClockDomain
+  aig : Aig
+  nextLits : Array UInt32
+  outLits : Array UInt32
+
+namespace LoweredDomainCircuit
+
+/-- Split an input vector of width `domains.size + piIds.size` into `(clkTicks, inp)`. -/
+def splitTicksIn (ldc : LoweredDomainCircuit)
+    (v : Bits (ldc.domains.size + ldc.elabNet.piIds.size)) :
+    Bits ldc.domains.size × Bits ldc.elabNet.piIds.size :=
+  (fun d => v ⟨d.val, by omega⟩, fun i => v ⟨ldc.domains.size + i.val, by omega⟩)
+
+/-- Convert a `LoweredDomainCircuit` into a `Cec.Seq.SeqCircuit` whose first `domains.size`
+primary inputs are the per-domain clock-tick signals `clkTicks`. -/
+def toSeqCircuit (ldc : LoweredDomainCircuit) : SeqCircuit where
+  nIn := ldc.domains.size + ldc.elabNet.piIds.size
+  nOut := ldc.elabNet.poSigs.size
+  nReg := ldc.elabNet.flops.size
+  nextState := fun allIn st i =>
+    let (clkTicks, inp) := ldc.splitTicksIn allIn
+    let ρ := encodeEnvDomains ldc.elabNet ldc.domains.size clkTicks inp st
+    ldc.aig.evalLit ρ (ldc.nextLits.getD i.val 0)
+  outFn := fun allIn st j =>
+    let (clkTicks, inp) := ldc.splitTicksIn allIn
+    let ρ := encodeEnvDomains ldc.elabNet ldc.domains.size clkTicks inp st
+    ldc.aig.evalLit ρ (ldc.outLits.getD j.val 0)
+  blackboxes := ldc.elabNet.blackboxes
+
+end LoweredDomainCircuit
+
+/-- Elaborate and lower a multi-clock structural `NetlistModule` into a `LoweredDomainCircuit`
+parameterized by explicit per-domain clock-tick inputs derived from distinct `(rootClock, clkPol)`
+pairs. -/
+def lowerNetlistDomains (m : NetlistModule) (lib : CellLib)
+    (allowBlackboxOracle : Bool := false) : Except String LoweredDomainCircuit := do
+  let (nl, report) ← elaborateModuleMultiClock m lib allowBlackboxOracle
+  let domains := nl.clockDomains
+  let (aig, nextLits, outLits) ← lowerElabToAigDomains nl domains
+  .ok
+    { elabNet := nl
+    , trace := report
+    , domains := domains
+    , aig := aig
+    , nextLits := nextLits
+    , outLits := outLits }
+
+end
+
+public section
+
+private theorem elaborateModuleMultiClock_wf {m : NetlistModule} {lib : CellLib}
+    {allowBB : Bool} {nl : ElabNetlist} {report : ClockTraceReport}
+    (h : elaborateModuleMultiClock m lib allowBB = .ok (nl, report)) :
+    checkElabWf nl = true := by
+  unfold elaborateModuleMultiClock at h
+  cases hraw : buildRawElabCore m lib allowBB true with
+  | error e => simp [hraw] at h
+  | ok p =>
+    simp only [hraw] at h
+    split at h
+    · next hwf =>
+      simp only [Except.ok.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, _⟩
+      exact checkElabWfFast_implies_checkElabWf p.1 hwf
+    · simp at h
+
+/-- Soundness of strict single-clock-domain lowering `lowerNetlistSingleDomain` (`<= std3`). -/
+theorem lowerNetlistSingleDomain_sound (m : NetlistModule) (lib : CellLib) (lc : LoweredCircuit)
+    (h : lowerNetlistSingleDomain m lib = .ok lc) :
+    checkSingleClockDomain lc.trace = .ok () ∧
+    lc.aig.Wf ∧
+    (∀ inp st, lc.toSeqCircuit.nextState inp st = evalNetlistNext true lc.elabNet inp st) ∧
+    (∀ inp st, lc.toSeqCircuit.outFn inp st = evalNetlistOut lc.elabNet inp st) := by
+  unfold lowerNetlistSingleDomain at h
+  cases helab : elaborateModule m lib with
+  | error e => simp [helab, bind, Except.bind] at h
+  | ok er =>
+    simp only [helab, bind, Except.bind] at h
+    cases hdom : checkSingleClockDomain er.2 with
+    | error e => simp [hdom] at h
+    | ok u =>
+      simp only [hdom, lowerElabToAigFast_eq] at h
+      have hwfCheck : checkElabWf er.1 = true := elaborateModule_wf helab
+      cases hlow : lowerElabToAig er.1 with
+      | error e => simp [hlow] at h
+      | ok res =>
+        simp only [hlow, Except.ok.injEq] at h
+        rcases res with ⟨aig, nextLits, outLits⟩
+        subst h
+        have hs := lowerElabToAig_sound hwfCheck hlow
+        refine ⟨hdom, hs.1, ?_, ?_⟩
+        · intro inp st; funext i; exact hs.2.1 inp st i
+        · intro inp st; funext j; exact hs.2.2 inp st j
+
+/-- **Soundness of multi-clock domain lowering `lowerNetlistDomains` (`<= std3`):**
+whenever `lowerNetlistDomains m lib allowBB = .ok ldc`, `ldc.aig.Wf` holds and `ldc.toSeqCircuit`
+agrees bit-for-bit with `evalNetlistNextDomains` and `evalNetlistOut` across all domain tick
+vectors `clkTicks`, primary inputs `inp`, and flop states `st`. -/
+theorem lowerNetlistDomains_sound (m : NetlistModule) (lib : CellLib) (allowBB : Bool)
+    (ldc : LoweredDomainCircuit) (h : lowerNetlistDomains m lib allowBB = .ok ldc) :
+    ldc.aig.Wf ∧
+    (∀ allIn st,
+      let (clkTicks, inp) := ldc.splitTicksIn allIn
+      ldc.toSeqCircuit.nextState allIn st =
+        evalNetlistNextDomains ldc.elabNet ldc.domains clkTicks inp st) ∧
+    (∀ allIn st,
+      let (_, inp) := ldc.splitTicksIn allIn
+      ldc.toSeqCircuit.outFn allIn st = evalNetlistOut ldc.elabNet inp st) := by
+  unfold lowerNetlistDomains at h
+  cases helab : elaborateModuleMultiClock m lib allowBB with
+  | error e => simp [helab, bind, Except.bind] at h
+  | ok er =>
+    simp only [helab, bind, Except.bind] at h
+    have hwfCheck : checkElabWf er.1 = true := elaborateModuleMultiClock_wf helab
+    cases hlow : lowerElabToAigDomains er.1 er.1.clockDomains with
+    | error e => simp [hlow] at h
+    | ok res =>
+      simp only [hlow, Except.ok.injEq] at h
+      rcases res with ⟨aig, nextLits, outLits⟩
+      subst h
+      have hs := lowerElabToAigDomains_sound hwfCheck hlow
+      refine ⟨hs.1, fun allIn st => ?_, fun allIn st => ?_⟩
+      · funext i
+        exact hs.2.1 (LoweredDomainCircuit.splitTicksIn _ allIn).1
+          (LoweredDomainCircuit.splitTicksIn _ allIn).2 st i
+      · funext j
+        exact hs.2.2 (LoweredDomainCircuit.splitTicksIn _ allIn).1
+          (LoweredDomainCircuit.splitTicksIn _ allIn).2 st j
 
 end
 

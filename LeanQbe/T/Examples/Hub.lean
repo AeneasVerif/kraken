@@ -631,6 +631,7 @@ public import LeanQbe.T.Examples.Cec.Model.WireFast
 public import LeanQbe.T.Examples.Cec.Netlist.AigLower
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
 public import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
+public import LeanQbe.T.Examples.Cec.Netlist.ClockTraceProofs
 public import LeanQbe.T.Examples.Cec.Netlist.Hier
 public import LeanQbe.T.Examples.Cec.Netlist.Lower
 public import LeanQbe.T.Examples.Cec.Netlist.Parser
@@ -744,6 +745,8 @@ public import LeanQbe.T.Examples.Cec.Seq.FieldCompose
 public import LeanQbe.T.Examples.Cec.Seq.KInduction
 public import LeanQbe.T.Examples.Cec.Seq.KInductionCore
 public import LeanQbe.T.Examples.Cec.Seq.Model
+public import LeanQbe.T.Examples.Cec.Seq.RModule
+public import LeanQbe.T.Examples.Cec.Seq.RModuleAg
 public import LeanQbe.T.Examples.Cec.Seq.SelfComp
 public import LeanQbe.T.Examples.Cec.Seq.SelfCompAig
 public import LeanQbe.T.Examples.Cec.Seq.SelfCompCore
@@ -1182,6 +1185,7 @@ public import LeanQbe.T.Examples.Quartz.Backend.Flatten
 public import LeanQbe.T.Examples.Quartz.Backend.FlattenLemmas
 public import LeanQbe.T.Examples.Quartz.Backend.PdrBridge
 public import LeanQbe.T.Examples.Quartz.Backend.QuartzCec
+public import LeanQbe.T.Examples.Quartz.Backend.QuartzRModule
 public import LeanQbe.T.Examples.Quartz.Backend.SelfCompBridge
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Elab.EnumElab
