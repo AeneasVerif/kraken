@@ -310,6 +310,38 @@ theorem lowerDecl_sound_loop {m : LcModule} {d : LcDecl} {fn : Frontend.C0.TFlat
   lowerDecl_loop_of_body_sim (lowerCode_sound hfrag) hrt hΓ hret
     (decl_body_fo_of_decl_fo hd) hfind hloop hlow hbody hs ha hr
 
+private theorem lowerDecl_sound_idx {m : LcModule} {d : LcDecl} {fn : Frontend.C0.TFlatFn}
+    {Δ : Nat → HEnv} {Γ : Env} {k : Nat}
+    (hfrag : m.inFirstOrderFragment = true)
+    (hrt : Env.le rtCoreCallEnv Γ)
+    (hΓ : ∀ j, j < k → HCallEnvOk m (Δ j) Γ)
+    (hret : ∀ j, HEnv.RetTyped m (Δ j))
+    (hdMem : d ∈ m.decls)
+    (hfind : m.decls.find? (·.name == d.name) = some d)
+    (hmOk : HModuleOkIdx Δ m)
+    (hlow : lowerDecl (firstOrderLEnv m) d = .ok fn)
+    {xs : Tup Val (i64 :: (d.params.map (·.ty.toTTy) |>.take regArgs))}
+    {mem : Mem 64} {Q : Post [d.retTy.toTTy]} {X : XPost}
+    (hdl : liftDeclSpec (Δ k d.name) d.params d.retTy xs mem Q X)
+    (ha : fn.toFn.as = i64 :: (d.params.map (·.ty.toTTy) |>.take regArgs) :=
+      (lowerDecl_sig hlow).2.1)
+    (hr : fn.toFn.rs = [d.retTy.toTTy] := (lowerDecl_sig hlow).2.2) :
+    Func.wp Γ fn.toFn.body (ha ▸ xs) mem (hr ▸ Q) X := by
+  have hdFo := inFirstOrderFragment_decl_mem hfrag hdMem
+  cases hself : hasSelfTail d.name d.params.length d.body with
+  | false =>
+    cases k with
+    | zero =>
+      exact lowerDecl_sound_spec hfrag (HCallEnvOk_bot hrt) (HEnv.RetTyped_bot m) hdFo hself hlow
+        (fun rt as σ Q' X' hinv hpm hs => hmOk.2 0 d hdMem rt as σ Q' X' hinv hpm hs) hdl ha hr
+    | succ k' =>
+      exact lowerDecl_sound_spec hfrag (hΓ k' (Nat.lt_succ_self k')) (hret k') hdFo hself hlow
+        (fun rt as σ Q' X' hinv hpm hs => hmOk.2 (k' + 1) d hdMem rt as σ Q' X' hinv hpm hs)
+        hdl ha hr
+  | true =>
+    exact lowerDecl_sound_loop hfrag hrt hΓ (fun j _ => hret j) hdFo hfind hself hlow
+      (fun j _ rt as σ Q' X' hinv hpm hs => hmOk.2 j d hdMem rt as σ Q' X' hinv hpm hs) hdl ha hr
+
 private theorem progFn_wp_from_decl {m : LcModule}
     {progTfs : List Frontend.C0.TFlatFn} {fn : Fn}
     (hfrag : m.inFirstOrderFragment = true)
@@ -393,28 +425,8 @@ theorem lowerModule_moduleOk_idx {m : LcModule} {progTfs : List Frontend.C0.TFla
   obtain ⟨d, tf, hdMem, _, rfl, hlowD, hdFo, hfind, ha, hr, hdl⟩ :=
     progFn_wp_from_decl hfrag hlow hfnMem hspec
   have hsig := lowerDecl_sig hlowD
-  cases hself : hasSelfTail d.name d.params.length d.body with
-  | false =>
-    cases k with
-    | zero =>
-      have hΓ0 : HCallEnvOk m HEnv.bot (linkRtC0Env (liftEnv m (Δ 0))) :=
-        HCallEnvOk_bot hΓk.2
-      have hwp := lowerDecl_sound_spec hfrag hΓ0 (HEnv.RetTyped_bot m) hdFo hself hlowD
-        (fun rt as σ Q' X' hinv hpm hs => hmOk.2 0 d hdMem rt as σ Q' X' hinv hpm hs)
-        hdl hsig.2.1 hsig.2.2
-      exact func_wp_cast_roundtrip ha hr hwp
-    | succ k' =>
-      have hΓ' := hΓlt k' (Nat.lt_succ_self k')
-      have hwp := lowerDecl_sound_spec hfrag hΓ' (hret k') hdFo hself hlowD
-        (fun rt as σ Q' X' hinv hpm hs => hmOk.2 (k' + 1) d hdMem rt as σ Q' X' hinv hpm hs)
-        hdl hsig.2.1 hsig.2.2
-      exact func_wp_cast_roundtrip ha hr hwp
-  | true =>
-    have hwp := lowerDecl_sound_loop hfrag hΓk.2 hΓlt (fun j _ => hret j)
-      hdFo hfind hself hlowD
-      (fun j _ rt as σ Q' X' hinv hpm hs => hmOk.2 j d hdMem rt as σ Q' X' hinv hpm hs)
-      hdl hsig.2.1 hsig.2.2
-    exact func_wp_cast_roundtrip ha hr hwp
+  exact func_wp_cast_roundtrip ha hr
+    (lowerDecl_sound_idx hfrag hΓk.2 hΓlt hret hdMem hfind hmOk hlowD hdl hsig.2.1 hsig.2.2)
 
 /-- Indexed environment family used by `lowerModule_moduleSccOk`: indices `0 .. rtLen - 1`
 expose the acyclic `rtC0CoreMod` prefix and indices `rtLen + k` expose `Δ k` alongside
@@ -582,33 +594,8 @@ theorem lowerModule_moduleSccOk {m : LcModule}
       obtain ⟨d, tf, hdMem, _, rfl, hlowD, hdFo, hfind, ha, hr, hdl⟩ :=
         progFn_wp_from_decl hfrag hlow hprogMem hspecLift
       have hsig := lowerDecl_sig hlowD
-      cases hself : hasSelfTail d.name d.params.length d.body with
-      | false =>
-        cases hk : k with
-        | zero =>
-          have hdl0 : liftDeclSpec (Δ 0 d.name) d.params d.retTy (ha ▸ xs) mem (hr ▸ Q) X := by
-            rw [← hk]; exact hdl
-          have hΓ0 : HCallEnvOk m HEnv.bot Γ := HCallEnvOk_bot hrtΓ
-          have hwp := lowerDecl_sound_spec hfrag hΓ0 (HEnv.RetTyped_bot m) hdFo hself hlowD
-            (fun rt as σ Q' X' hinv hpm hs => hmOk.2 0 d hdMem rt as σ Q' X' hinv hpm hs)
-            hdl0 hsig.2.1 hsig.2.2
-          exact func_wp_cast_roundtrip ha hr hwp
-        | succ k' =>
-          have hΓ' := hΓlt k' (by omega)
-          have hdlSucc : liftDeclSpec (Δ (k' + 1) d.name) d.params d.retTy
-              (ha ▸ xs) mem (hr ▸ Q) X := by
-            rw [← hk]; exact hdl
-          have hwp := lowerDecl_sound_spec hfrag hΓ' (hret k') hdFo hself hlowD
-            (fun rt as σ Q' X' hinv hpm hs =>
-              hmOk.2 (k' + 1) d hdMem rt as σ Q' X' hinv hpm hs)
-            hdlSucc hsig.2.1 hsig.2.2
-          exact func_wp_cast_roundtrip ha hr hwp
-      | true =>
-        have hwp := lowerDecl_sound_loop hfrag hrtΓ hΓlt (fun j _ => hret j)
-          hdFo hfind hself hlowD
-          (fun j _ rt as σ Q' X' hinv hpm hs => hmOk.2 j d hdMem rt as σ Q' X' hinv hpm hs)
-          hdl hsig.2.1 hsig.2.2
-        exact func_wp_cast_roundtrip ha hr hwp
+      exact func_wp_cast_roundtrip ha hr
+        (lowerDecl_sound_idx hfrag hrtΓ hΓlt hret hdMem hfind hmOk hlowD hdl hsig.2.1 hsig.2.2)
 
 /-- Fixed-point `Env.semScc` soundness for arbitrary cyclic/mutually-recursive Phase-1
 first-order modules linked against `rtC0CoreMod`. -/
@@ -676,26 +663,9 @@ theorem lowerModule_semScc {m : LcModule}
       rw [← hgSig]
       exact ⟨List.mem_map_of_mem hgInTake, by cases hgSig; exact hcore⟩
   refine ⟨hΓ, fun d hdMem tf _ hlowD k xs mem Q X hspec ha hr => ?_⟩
-  have hdFo := inFirstOrderFragment_decl_mem hfrag hdMem
   have hfind := find_name_eq_some_of_mem_nodup (inFirstOrderFragment_nodup_name hfrag) hdMem
-  cases hself : hasSelfTail d.name d.params.length d.body with
-  | false =>
-    cases k with
-    | zero =>
-      have hΓ0 : HCallEnvOk m HEnv.bot (Env.semScc (linkLcnfWithRtC0 progTfs) Γext) :=
-        HCallEnvOk_bot (hΓ 0).2
-      exact lowerDecl_sound_spec hfrag hΓ0 (HEnv.RetTyped_bot m) hdFo hself hlowD
-        (fun rt as σ Q' X' hinv hpm hs => hmOk.2 0 d hdMem rt as σ Q' X' hinv hpm hs)
-        hspec ha hr
-    | succ k' =>
-      exact lowerDecl_sound_spec hfrag (hΓ k') (hret k') hdFo hself hlowD
-        (fun rt as σ Q' X' hinv hpm hs => hmOk.2 (k' + 1) d hdMem rt as σ Q' X' hinv hpm hs)
-        hspec ha hr
-  | true =>
-    exact lowerDecl_sound_loop hfrag (hΓ k).2 (fun j _ => hΓ j) (fun j _ => hret j)
-      hdFo hfind hself hlowD
-      (fun j _ rt as σ Q' X' hinv hpm hs => hmOk.2 j d hdMem rt as σ Q' X' hinv hpm hs)
-      hspec ha hr
+  exact lowerDecl_sound_idx hfrag (hΓ k).2 (fun j _ => hΓ j) hret hdMem hfind hmOk
+    hlowD hspec ha hr
 
 /-! ## 2. `C0Extern` + Big-`Nat` Module & SCC Soundness (`WithExts`) -/
 
@@ -841,6 +811,48 @@ theorem lowerDeclWithExts_sound_loop {m : LcModule} {exts : List C0Extern} {allo
     firstOrderLEnvExts_bigNatLits_false
     (declBodyFoExts_of_decl (inFirstOrderFragmentExts_decl_mem hfrag hd))
     (bigNatLitsOk_firstOrderLEnvExts hfrag hd) hfind hloop hlow hbody hs ha hr
+
+private theorem lowerDeclWithExts_sound_idx {m : LcModule} {exts : List C0Extern}
+    {allowBigNat : Bool} {d : LcDecl} {fn : Frontend.C0.TFlatFn}
+    {Δ : Nat → HEnv} {Γ : Env} {k : Nat}
+    (hfrag : m.inFirstOrderFragmentExts exts allowBigNat = true)
+    (hrt : Env.le rtCoreCallEnv Γ)
+    (hΓ : ∀ j, j < k →
+      HCallEnvOkExts exts (firstOrderLEnvExts m exts allowBigNat).bigNatLits
+        (m.stripExts exts) (Δ j) Γ)
+    (hret : ∀ j, HEnv.RetTyped (m.stripExts exts) (Δ j))
+    (hexts : ∀ j, HEnv.ExtsOk exts (Δ j))
+    (hdMem : d ∈ (m.stripExts exts).decls)
+    (hfind : (m.stripExts exts).decls.find? (·.name == d.name) = some d)
+    (hmOk : HModuleOkIdx Δ (m.stripExts exts))
+    (hlow : lowerDeclWithExts exts (firstOrderLEnvExts m exts allowBigNat) d = .ok fn)
+    {xs : Tup Val (i64 :: (d.params.map (·.ty.toTTy) |>.take regArgs))}
+    {mem : Mem 64} {Q : Post [d.retTy.toTTy]} {X : XPost}
+    (hdl : liftDeclSpecWithLits (firstOrderLEnvExts m exts allowBigNat).bigNatLits
+      (Δ k d.name) d.params d.retTy xs mem Q X)
+    (ha : fn.toFn.as = i64 :: (d.params.map (·.ty.toTTy) |>.take regArgs) :=
+      (lowerDeclWithExts_sig hlow).2.1)
+    (hr : fn.toFn.rs = [d.retTy.toTTy] := (lowerDeclWithExts_sig hlow).2.2) :
+    Func.wp Γ fn.toFn.body (ha.symm ▸ xs) mem (hr.symm ▸ Q) X := by
+  cases hself : hasSelfTail d.name d.params.length d.body with
+  | false =>
+    cases k with
+    | zero =>
+      have hΓ0 : HCallEnvOkExts exts (firstOrderLEnvExts m exts allowBigNat).bigNatLits
+          (m.stripExts exts) HEnv.bot Γ := HCallEnvOkExts_bot hrt
+      exact lowerDeclWithExts_sound_spec hfrag hΓ0
+        (HEnv.RetTyped_bot _) (HEnv.ExtsOk_bot exts) hdMem hself hlow
+        (fun rt as σ Q' X' hinv hpm hs => hmOk.2 0 d hdMem rt as σ Q' X' hinv hpm hs) hdl ha hr
+    | succ k' =>
+      exact lowerDeclWithExts_sound_spec hfrag (hΓ k' (Nat.lt_succ_self k')) (hret k') (hexts k')
+        hdMem hself hlow
+        (fun rt as σ Q' X' hinv hpm hs => hmOk.2 (k' + 1) d hdMem rt as σ Q' X' hinv hpm hs)
+        hdl ha hr
+  | true =>
+    exact lowerDeclWithExts_sound_loop hfrag hrt hΓ (fun j _ => hret j) (fun j _ => hexts j)
+      hdMem hfind hself hlow
+      (fun j _ rt as σ Q' X' hinv hpm hs => hmOk.2 j d hdMem rt as σ Q' X' hinv hpm hs)
+      hdl ha hr
 
 theorem rtCoreFnNames_subset_rtWithFfi {nm : Sym} (h : nm ∈ rtCoreFnNames) :
     nm ∈ rtWithFfiFnNames := by
@@ -1016,29 +1028,9 @@ theorem lowerModuleWithExts_rtFfi_moduleOk_idx {m : LcModule} {exts : List C0Ext
   obtain ⟨d, tf, hdMem, _, rfl, hlowD, hfind, ha, hr, hdl⟩ :=
     progFnWithExts_wp_from_decl hfrag hlow hfnMem hspec
   have hsig := lowerDeclWithExts_sig hlowD
-  cases hself : hasSelfTail d.name d.params.length d.body with
-  | false =>
-    cases k with
-    | zero =>
-      have hΓ0 : HCallEnvOkExts exts (firstOrderLEnvExts m exts allowBigNat).bigNatLits
-          (m.stripExts exts) HEnv.bot _ := HCallEnvOkExts_bot hΓk.2.2
-      have hwp := lowerDeclWithExts_sound_spec hfrag hΓ0
-        (HEnv.RetTyped_bot _) (HEnv.ExtsOk_bot exts) hdMem hself hlowD
-        (fun rt as σ Q' X' hinv hpm hs => hmOk.2 0 d hdMem rt as σ Q' X' hinv hpm hs)
-        hdl hsig.2.1 hsig.2.2
-      exact func_wp_cast_roundtrip ha hr hwp
-    | succ k' =>
-      have hΓ' := hΓlt k' (Nat.lt_succ_self k')
-      have hwp := lowerDeclWithExts_sound_spec hfrag hΓ' (hret k') (hexts k') hdMem hself hlowD
-        (fun rt as σ Q' X' hinv hpm hs => hmOk.2 (k' + 1) d hdMem rt as σ Q' X' hinv hpm hs)
-        hdl hsig.2.1 hsig.2.2
-      exact func_wp_cast_roundtrip ha hr hwp
-  | true =>
-    have hwp := lowerDeclWithExts_sound_loop hfrag hΓk.2.2 hΓlt
-      (fun j _ => hret j) (fun j _ => hexts j) hdMem hfind hself hlowD
-      (fun j _ rt as σ Q' X' hinv hpm hs => hmOk.2 j d hdMem rt as σ Q' X' hinv hpm hs)
-      hdl hsig.2.1 hsig.2.2
-    exact func_wp_cast_roundtrip ha hr hwp
+  exact func_wp_cast_roundtrip ha hr
+    (lowerDeclWithExts_sound_idx hfrag hΓk.2.2 hΓlt hret hexts hdMem hfind hmOk
+      hlowD hdl hsig.2.1 hsig.2.2)
 
 private theorem HCallEnvOkExts_linkC0RtWithFfi {c0Mod : Module} {c0Env : Env}
     {m : LcModule} {exts : List C0Extern} {allowBigNat : Bool}
@@ -1156,28 +1148,8 @@ theorem lowerModuleWithExts_c0RtFfi_moduleOk_idx {c0Mod : Module} {c0Env : Env}
   obtain ⟨d, tf, hdMem, _, rfl, hlowD, hfind, ha, hr, hdl⟩ :=
     progFnWithExts_wp_from_decl hfrag hlow hfnMem hspec
   have hsig := lowerDeclWithExts_sig hlowD
-  cases hself : hasSelfTail d.name d.params.length d.body with
-  | false =>
-    cases k with
-    | zero =>
-      have hΓ0 : HCallEnvOkExts exts (firstOrderLEnvExts m exts allowBigNat).bigNatLits
-          (m.stripExts exts) HEnv.bot _ := HCallEnvOkExts_bot hΓk.2.2
-      have hwp := lowerDeclWithExts_sound_spec hfrag hΓ0
-        (HEnv.RetTyped_bot _) (HEnv.ExtsOk_bot exts) hdMem hself hlowD
-        (fun rt as σ Q' X' hinv hpm hs => hmOk.2 0 d hdMem rt as σ Q' X' hinv hpm hs)
-        hdl hsig.2.1 hsig.2.2
-      exact func_wp_cast_roundtrip ha hr hwp
-    | succ k' =>
-      have hΓ' := hΓlt k' (Nat.lt_succ_self k')
-      have hwp := lowerDeclWithExts_sound_spec hfrag hΓ' (hret k') (hexts k') hdMem hself hlowD
-        (fun rt as σ Q' X' hinv hpm hs => hmOk.2 (k' + 1) d hdMem rt as σ Q' X' hinv hpm hs)
-        hdl hsig.2.1 hsig.2.2
-      exact func_wp_cast_roundtrip ha hr hwp
-  | true =>
-    have hwp := lowerDeclWithExts_sound_loop hfrag hΓk.2.2 hΓlt
-      (fun j _ => hret j) (fun j _ => hexts j) hdMem hfind hself hlowD
-      (fun j _ rt as σ Q' X' hinv hpm hs => hmOk.2 j d hdMem rt as σ Q' X' hinv hpm hs)
-      hdl hsig.2.1 hsig.2.2
-    exact func_wp_cast_roundtrip ha hr hwp
+  exact func_wp_cast_roundtrip ha hr
+    (lowerDeclWithExts_sound_idx hfrag hΓk.2.2 hΓlt hret hexts hdMem hfind hmOk
+      hlowD hdl hsig.2.1 hsig.2.2)
 
 end LeanQbe.T.LeanLCNF.Sem

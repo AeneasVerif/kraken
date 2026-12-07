@@ -339,357 +339,6 @@ theorem lowerFap_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
 
 /-! ## 2. Value-Level Simulation (`lowerVal_sound`) -/
 
-theorem lowerVal_sound_core {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
-    {rt : BitVec 64} {R : Mem 64 → Prop}
-    {c : LCtx} {ty : LcTy} {v : LcVal}
-    {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
-    {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
-    {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
-    {σ : HState} {mem : Mem 64} {K : HPost} {X : HXPost}
-    (hndNames : symsNodup (m.decls.map (·.name)) = true)
-    (hnoConst : ∀ d ∈ m.decls, !(d.params.isEmpty && !d.retTy.isScalar) = true)
-    (henv : LEnvOk m env)
-    (hΓ : HCallEnvOk m Δ Γ) (hret : HEnv.RetTyped m Δ)
-    (hval : LcVal.inFirstOrder m.decls ty v = true)
-    (hrun : (lowerVal env c ty v k).run n = .ok (e, n'))
-    (hkMono : ∀ r, LMMono (k r))
-    (hsim : HSimInv Δ rt R c n QH XH QT XT JH ρH ρL JL)
-    (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem)
-    (hX : HXPostRel rt R X XT)
-    (hwp : HVal.wp Δ rt ρH ty v K X σ)
-    (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (J' : JEnv)
-        (nr nk : Nat) (w : Word) (σ' : HState) (m' : Mem 64),
-      n ≤ nr → (k r).run nr = .ok (ek, nk) → argIdsBelow r nr →
-      VEnvAgreeBelow n ρ' ρL → JEnvAgreeBelow n J' JL →
-      (hw : w.1 = ty.toTTy) → LArg.eval ρ' ty.toTTy r = some (hw ▸ w.2) →
-      HInv rt σ' → (σ'.mem rt ⋆ R) m' → K w σ' →
-      LExpr.wp Γ QT XT ek ρ' J' m') :
-    LExpr.wp Γ QT XT e ρL JL mem := by
-  cases v with
-  | lit l =>
-    cases l with
-    | nat natV =>
-      simp only [LcVal.inFirstOrder, Bool.and_eq_true] at hval
-      rcases hval with ⟨hltDec, hwDec⟩
-      have hlt : natV < 2 ^ 63 := decide_eq_true_eq.mp hltDec
-      have hw64 : ty.width = 64 := beq_iff_eq.mp hwDec
-      have htt : i64 = ty.toTTy := by simp [LcTy.toTTy, hw64, i64]
-      simp only [lowerVal, hlt, ↓reduceIte] at hrun
-      simp only [HVal.wp, hlt, ↓reduceIte] at hwp
-      have hev := eval_cast_ty htt (LArg.eval_imm_self ρL i64 (BitVec.ofNat 64 (2 * natV + 1)))
-      exact hk (imm64 (2 * natV + 1)) e ρL JL n n' (Word.i64 (BitVec.ofNat 64 (2 * natV + 1)))
-        σ mem (Nat.le_refl n) hrun (argIdsBelow_imm _ _ _)
-        (VEnvAgreeBelow.refl n ρL) (JEnvAgreeBelow.refl n JL) htt hev hinv hm hwp
-    | scalar bvV =>
-      dsimp only [lowerVal] at hrun
-      dsimp only [HVal.wp] at hwp
-      exact hk (imm ty.width bvV) e ρL JL n n' ⟨ty.toTTy, BitVec.ofNat ty.width bvV⟩
-        σ mem (Nat.le_refl n) hrun (argIdsBelow_imm _ _ _)
-        (VEnvAgreeBelow.refl n ρL) (JEnvAgreeBelow.refl n JL) rfl
-        (LArg.eval_imm_self ρL ty.toTTy _) hinv hm hwp
-    | str _ => cases hval
-  | erased =>
-    dsimp only [lowerVal] at hrun
-    dsimp only [HVal.wp] at hwp
-    exact hk (imm ty.width (if ty.isScalar then 0 else 1)) e ρL JL n n'
-      ⟨ty.toTTy, BitVec.ofNat ty.width (if ty.isScalar then 0 else 1)⟩
-      σ mem (Nat.le_refl n) hrun (argIdsBelow_imm _ _ _)
-      (VEnvAgreeBelow.refl n ρL) (JEnvAgreeBelow.refl n JL) rfl
-      (LArg.eval_imm_self ρL ty.toTTy _) hinv hm hwp
-  | ap _ _ => cases hval
-  | pap _ _ => cases hval
-  | reset _ _ => cases hval
-  | reuse _ _ _ _ => cases hval
-  | isShared _ => cases hval
-  | ctor ci as =>
-    by_cases hsc : ci.isScalar = true
-    · simp only [lowerVal, hsc, ↓reduceIte] at hrun
-      simp only [HVal.wp, hsc, ↓reduceIte] at hwp
-      let bv := BitVec.ofNat ty.width (if ty.isScalar then ci.cidx else 2 * ci.cidx + 1)
-      exact hk (imm ty.width (if ty.isScalar then ci.cidx else 2 * ci.cidx + 1))
-        e ρL JL n n' ⟨ty.toTTy, bv⟩ σ mem (Nat.le_refl n) hrun (argIdsBelow_imm _ _ _)
-        (VEnvAgreeBelow.refl n ρL) (JEnvAgreeBelow.refl n JL) rfl
-        (LArg.eval_imm_self ρL ty.toTTy bv) hinv hm hwp
-    · simp only [LcVal.inFirstOrder, hsc, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hval
-      have hw64 : ty.width = 64 := beq_iff_eq.mp hval.1
-      have htt : i64 = ty.toTTy := by simp [LcTy.toTTy, hw64, i64]
-      simp only [HVal.wp, hsc, Bool.false_eq_true, ↓reduceIte] at hwp
-      cases hobj : ρH.evalObjArgs as with
-      | none => simp [hobj] at hwp
-      | some vs =>
-        simp only [hobj] at hwp
-        rcases hwp with ⟨hvslen, hci244, hci256, hmin, hmax, hcan, hK⟩
-        simp only [lowerVal, hsc, Bool.false_eq_true, ↓reduceIte, lm_bind_run] at hrun
-        rcases hrun with ⟨vsArgs, n1, hvs, hrunCtor⟩
-        obtain ⟨hn1, hlenEq, hvsIds, hvsEv⟩ :=
-          mapM_argAt_tobject_spec hsim.idsOk hsim.varRel hobj hvs
-        subst n1
-        refine ctor_alloc_store_wp hΓ hrunCtor hsim.rtOk hlenEq hvslen hci244 hci256
-          hmin hmax hcan hvsIds hvsEv hinv hm ?_
-        dsimp only
-        intro p st' scal rp ek ρ' nr m' hp0 hp8 hfresh hpm hrem hremLo hscal hnr
-          hinv' hm' hek hrpId hagr hrpEv
-        have hrpEv' := eval_cast_ty htt hrpEv
-        exact hk rp ek ρ' JL nr n' (Word.i64 p) _ m' (Nat.le_trans (Nat.le_succ n) hnr)
-          hek hrpId hagr (JEnvAgreeBelow.refl n JL) htt hrpEv' hinv' hm'
-          (hK p st' scal hp0 hp8 hfresh hpm hrem hremLo hscal)
-  | oproj i x =>
-    have hw64 : ty.width = 64 := beq_iff_eq.mp hval
-    have htt : i64 = ty.toTTy := by simp [LcTy.toTTy, hw64, i64]
-    dsimp only [HVal.wp] at hwp
-    cases hx : ρH.getBV64? x with
-    | none => simp [hx] at hwp
-    | some addr =>
-      simp only [hx] at hwp
-      rcases hwp with ⟨o, hmObj, haddr, htag, hi, hK⟩
-      obtain ⟨la, ty', hlu, htyw, hEvLa⟩ := hsim.varRel.getBV64? hx
-      have hlaId := ctxIdsBelow_lookup_var hsim.idsOk hlu
-      simp only [lowerVal, lm_bind_run] at hrun
-      rw [ctxVar_run_of_lookup hlu] at hrun
-      rcases hrun with ⟨p, n1, hp, hrunLoad⟩
-      injection hp with hpe
-      have hp1 : (la, ty') = p := congrArg Prod.fst hpe
-      have hn1 : n = n1 := congrArg Prod.snd hpe
-      subst hp1; subst hn1
-      have hload := mem_load_lcnfObj_field hmObj htag hi haddr hm
-      refine lm_loadAt_wp hrunLoad hEvLa hlaId hload ?_
-      intro r ek ρ' nr hnr hek hrId hagr hrEv
-      have hrEv' := eval_cast_ty htt hrEv
-      exact hk r ek ρ' JL nr n' (Word.i64 (o.fields[i]'hi)) σ mem
-        (Nat.le_trans (Nat.le_succ n) hnr) hek hrId hagr (JEnvAgreeBelow.refl n JL)
-        htt hrEv' hinv hm hK
-  | uproj i x =>
-    have hw64 : ty.width = 64 := beq_iff_eq.mp hval
-    have htt : i64 = ty.toTTy := by simp [LcTy.toTTy, hw64, i64]
-    dsimp only [HVal.wp] at hwp
-    cases hx : ρH.getBV64? x with
-    | none => simp [hx] at hwp
-    | some addr =>
-      simp only [hx] at hwp
-      rcases hwp with ⟨o, hmObj, haddr, hwf, htag, hfl, hboff, hK⟩
-      obtain ⟨la, ty', hlu, _, hEvLa⟩ := hsim.varRel.getBV64? hx
-      have hlaId := ctxIdsBelow_lookup_var hsim.idsOk hlu
-      simp only [lowerVal, lm_bind_run] at hrun
-      rw [ctxVar_run_of_lookup hlu] at hrun
-      rcases hrun with ⟨p, n1, hp, hrunLoad⟩
-      injection hp with hpe
-      have hp1 : (la, ty') = p := congrArg Prod.fst hpe
-      have hn1 : n = n1 := congrArg Prod.snd hpe
-      subst hp1; subst hn1
-      have hoff : 8 * (i - o.fields.length) + (64 + 7) / 8 ≤ o.scalarData.length := hboff
-      have hload := mem_load_lcnfObj_scalar hmObj hwf htag hoff haddr hm
-      have hptr : addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + 8 * (i - o.fields.length)) =
-          addr + BitVec.ofNat 64 (8 + 8 * i) := by
-        congr 2; omega
-      rw [hptr] at hload
-      refine lm_loadAt_wp hrunLoad hEvLa hlaId hload ?_
-      intro r ek ρ' nr hnr hek hrId hagr hrEv
-      have hrEv' := eval_cast_ty htt hrEv
-      exact hk r ek ρ' JL nr n' (Word.i64 (readBitsLE 64 o.scalarData (8 * (i - o.fields.length))))
-        σ mem (Nat.le_trans (Nat.le_succ n) hnr) hek hrId hagr (JEnvAgreeBelow.refl n JL)
-        htt hrEv' hinv hm hK
-  | sproj nFld off x =>
-    dsimp only [HVal.wp] at hwp
-    cases hx : ρH.getBV64? x with
-    | none => simp [hx] at hwp
-    | some addr =>
-      simp only [hx] at hwp
-      rcases hwp with ⟨o, hmObj, haddr, hwf, htag, hfl, hboff, hK⟩
-      obtain ⟨la, ty', hlu, _, hEvLa⟩ := hsim.varRel.getBV64? hx
-      have hlaId := ctxIdsBelow_lookup_var hsim.idsOk hlu
-      simp only [lowerVal, lm_bind_run] at hrun
-      rw [ctxVar_run_of_lookup hlu] at hrun
-      rcases hrun with ⟨p, n1, hp, hrunLoad⟩
-      injection hp with hpe
-      have hp1 : (la, ty') = p := congrArg Prod.fst hpe
-      have hn1 : n = n1 := congrArg Prod.snd hpe
-      subst hp1; subst hn1
-      have hoff :
-          8 * (nFld - o.fields.length) + off + (ty.width + 7) / 8 ≤ o.scalarData.length := by
-        rw [toTTy_bytes_eq ty]; exact hboff
-      have hload := mem_load_lcnfObj_scalar hmObj hwf htag hoff haddr hm
-      have hptr : addr + BitVec.ofNat 64
-          (8 + 8 * o.fields.length + (8 * (nFld - o.fields.length) + off)) =
-          addr + BitVec.ofNat 64 (8 + 8 * nFld + off) := by
-        congr 2; omega
-      rw [hptr] at hload
-      refine lm_loadAt_wp hrunLoad hEvLa hlaId hload ?_
-      intro r ek ρ' nr hnr hek hrId hagr hrEv
-      exact hk r ek ρ' JL nr n'
-        ⟨ty.toTTy, readBitsLE ty.width o.scalarData (8 * (nFld - o.fields.length) + off)⟩
-        σ mem (Nat.le_trans (Nat.le_succ n) hnr) hek hrId hagr (JEnvAgreeBelow.refl n JL)
-        (Eq.refl ty.toTTy) hrEv hinv hm hK
-  | fap f as =>
-    exact lowerFap_sound_core hndNames hnoConst henv hΓ hret hval hrun hkMono hsim hinv hm hX hwp hk
-  | box t x =>
-    dsimp only [HVal.wp] at hwp
-    cases hevAt : ρH.evalArgAt (.var x) t with
-    | none => simp [hevAt] at hwp
-    | some w =>
-      simp only [hevAt] at hwp
-      simp only [HValEnv.evalArgAt] at hevAt
-      cases hx : ρH x with
-      | none => simp [hx] at hevAt
-      | some px =>
-        rcases px with ⟨tx, wx⟩
-        simp only [hx] at hevAt
-        by_cases hwt : wx.1 = t.toTTy
-        · simp only [hwt, ↓reduceIte, Option.some.injEq] at hevAt
-          subst hevAt
-          obtain ⟨la, hwx, hlu, hEvLa⟩ := hsim.varRel x tx wx hx
-          have hlaId := ctxIdsBelow_lookup_var hsim.idsOk hlu
-          have htxEq : tx.toTTy = t.toTTy := hwx.symm.trans hwt
-          have hEvT : LArg.eval ρL t.toTTy la = some (hwt ▸ wx.2) := by
-            rw [← eqRec_trans hwx htxEq wx.2]
-            exact eval_cast_ty htxEq hEvLa
-          simp only [lowerVal, lm_bind_run] at hrun
-          rw [ctxVar_run_of_lookup hlu] at hrun
-          rcases hrun with ⟨p, n1, hp, hrunBox⟩
-          injection hp with hpe
-          have hp1 : (la, tx) = p := congrArg Prod.fst hpe
-          have hn1 : n = n1 := congrArg Prod.snd hpe
-          subst hp1; subst hn1
-          cases t
-          all_goals
-            dsimp only [LcVal.inFirstOrder] at hval
-            dsimp only at hwp hrunBox
-          case uint64 | usize | float =>
-            have hw64 : ty.width = 64 := beq_iff_eq.mp hval
-            have htt : i64 = ty.toTTy := by simp [LcTy.toTTy, hw64, i64]
-            rcases wx with ⟨wt, wv⟩
-            dsimp only at hwt hEvT hwp
-            cases hwt
-            cases hbv : Word.toBV64? ⟨_, wv⟩ with
-            | none => simp [hbv] at hwp
-            | some v64 =>
-              simp only [hbv] at hwp
-              have hvEq : wv = v64 := by
-                dsimp only [Word.toBV64?] at hbv
-                cases hbv
-                rfl
-              subst hvEq
-              rcases hwp with ⟨hcan, hK⟩
-              refine boxU64_wp hΓ hrunBox hsim.rtOk hEvT hlaId hcan hinv hm ?_
-              dsimp only
-              intro p st' rp ek ρ' nr m' hp0 hp8 hfresh hpm hrem hremLo hnr
-                hinv' hm' hek hrpId hagr hrpEv
-              have hrpEv' := eval_cast_ty htt hrpEv
-              exact hk rp ek ρ' JL nr n' (Word.i64 p) _ m' (Nat.le_trans (Nat.le_succ n) hnr)
-                hek hrpId hagr (JEnvAgreeBelow.refl n JL) htt hrpEv' hinv' hm'
-                (hK p st' hp0 hp8 hfresh hpm hrem hremLo)
-          case uint8 | uint16 | uint32 =>
-            have hw64 : ty.width = 64 := beq_iff_eq.mp hval
-            have htt : i64 = ty.toTTy := by simp [LcTy.toTTy, hw64, i64]
-            rcases wx with ⟨wt, wv⟩
-            dsimp only at hwt hEvT hwp
-            cases hwt
-            cases hw64b : (Word.toWidth 64 ⟨_, wv⟩).bind Word.toBV64? with
-            | none => simp [hw64b] at hwp
-            | some x64 =>
-              simp only [hw64b] at hwp
-              have hx64 : wv.setWidth 64 = x64 := by
-                dsimp only [Word.toWidth, Word.toBV64?, Option.bind] at hw64b
-                cases hw64b
-                rfl
-              refine convW_wp hrunBox hEvT hlaId ?_
-              intro r1 ek1 ρ1 nr1 hnr1 hek1 hr1Id hagr1 hr1Ev
-              rw [hx64] at hr1Ev
-              refine boxSmall_wp hek1 hr1Ev ?_
-              intro r2 ek2 ρ2 hek2 hr2Id hagr2 hr2Ev
-              have hagrAll : VEnvAgreeBelow n ρ2 ρL :=
-                (hagr2.mono hnr1).trans hagr1
-              have hr2Ev' := eval_cast_ty htt hr2Ev
-              exact hk r2 ek2 ρ2 JL (nr1 + 2) n' (Word.i64 (x64 <<< 1 ||| 1#64)) σ mem
-                (by omega) hek2 hr2Id hagrAll (JEnvAgreeBelow.refl n JL) htt hr2Ev' hinv hm hwp
-          all_goals
-            have hweq : ty.width = _ := beq_iff_eq.mp hval
-            have htyEq : _ = ty.toTTy := (congrArg Ty.bits hweq).symm
-            have hEvTy : LArg.eval ρL ty.toTTy la = some ((hwt.trans htyEq) ▸ wx.2) := by
-              rw [← eqRec_trans hwt htyEq wx.2]
-              exact eval_cast_ty htyEq hEvT
-            exact hk la e ρL JL n n' wx σ mem (Nat.le_refl n) hrunBox hlaId
-              (VEnvAgreeBelow.refl n ρL) (JEnvAgreeBelow.refl n JL)
-              (hwt.trans htyEq) hEvTy hinv hm hwp
-        · simp [hwt] at hevAt
-  | unbox x =>
-    dsimp only [HVal.wp] at hwp
-    cases hx : ρH.getBV64? x with
-    | none => simp [hx] at hwp
-    | some addr =>
-      simp only [hx] at hwp
-      obtain ⟨la, ty', hlu, _, hEvLa⟩ := hsim.varRel.getBV64? hx
-      have hlaId := ctxIdsBelow_lookup_var hsim.idsOk hlu
-      simp only [lowerVal, lm_bind_run] at hrun
-      rw [ctxVar_run_of_lookup hlu] at hrun
-      rcases hrun with ⟨p, n1, hp, hrunUnbox⟩
-      injection hp with hpe
-      have hp1 : (la, ty') = p := congrArg Prod.fst hpe
-      have hn1 : n = n1 := congrArg Prod.snd hpe
-      subst hp1; subst hn1
-      cases ty
-      case uint64 | usize | float =>
-        rcases hwp with ⟨o, hmObj, haddr, hwf, htag0, hf0, hoff, hK⟩
-        have htag : o.tag ≤ 244 := by rw [htag0]; decide
-        have hoff' : 0 + (64 + 7) / 8 ≤ o.scalarData.length := by simpa using hoff
-        have hload := mem_load_lcnfObj_scalar hmObj hwf htag hoff' haddr hm
-        have hptr : addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + 0) =
-            addr + BitVec.ofNat 64 8 := by
-          rw [hf0]; rfl
-        rw [hptr] at hload
-        refine lm_loadAt_wp hrunUnbox hEvLa hlaId hload ?_
-        intro r ek ρ' nr hnr hek hrId hagr hrEv
-        exact hk r ek ρ' JL nr n' (Word.i64 (readBitsLE 64 o.scalarData 0)) σ mem
-          (Nat.le_trans (Nat.le_succ n) hnr) hek hrId hagr (JEnvAgreeBelow.refl n JL)
-          rfl hrEv hinv hm hK
-      all_goals
-        refine lshr64_wp hrunUnbox hEvLa (LArg.eval_imm_self ρL i64 1#64) ?_
-        intro r1 ek1 ρ1 hek1 hr1Id hagr1 hr1Ev
-        have h1Mod : (1#64 : BitVec 64).toNat % 64 = 1 := rfl
-        rw [h1Mod] at hr1Ev
-        refine convW_wp hek1 hr1Ev hr1Id ?_
-        intro r2 ek2 ρ2 nr2 hnr2 hek2 hr2Id hagr2 hr2Ev
-        have hagrAll : VEnvAgreeBelow n ρ2 ρL :=
-          (hagr2.mono (Nat.le_succ n)).trans hagr1
-        dsimp only at hwp
-        refine hk r2 ek2 ρ2 JL nr2 n' _ σ mem
-          (Nat.le_trans (Nat.le_succ n) hnr2) hek2 hr2Id
-          hagrAll (JEnvAgreeBelow.refl n JL) ?_ ?_ hinv hm hwp
-        · rfl
-        · exact hr2Ev
-
-theorem lowerVal_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
-    {rt : BitVec 64} {R : Mem 64 → Prop}
-    {c : LCtx} {ty : LcTy} {v : LcVal}
-    {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
-    {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
-    {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
-    {σ : HState} {mem : Mem 64} {K : HPost} {X : HXPost}
-    (hfrag : m.inFirstOrderFragment = true)
-    (henv : LEnvOk m env)
-    (hΓ : HCallEnvOk m Δ Γ) (hret : HEnv.RetTyped m Δ)
-    (hval : LcVal.inFirstOrder m.decls ty v = true)
-    (hrun : (lowerVal env c ty v k).run n = .ok (e, n'))
-    (hkMono : ∀ r, LMMono (k r))
-    (hsim : HSimInv Δ rt R c n QH XH QT XT JH ρH ρL JL)
-    (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem)
-    (hX : HXPostRel rt R X XT)
-    (hwp : HVal.wp Δ rt ρH ty v K X σ)
-    (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (J' : JEnv)
-        (nr nk : Nat) (w : Word) (σ' : HState) (m' : Mem 64),
-      n ≤ nr → (k r).run nr = .ok (ek, nk) → argIdsBelow r nr →
-      VEnvAgreeBelow n ρ' ρL → JEnvAgreeBelow n J' JL →
-      (hw : w.1 = ty.toTTy) → LArg.eval ρ' ty.toTTy r = some (hw ▸ w.2) →
-      HInv rt σ' → (σ'.mem rt ⋆ R) m' → K w σ' →
-      LExpr.wp Γ QT XT ek ρ' J' m') :
-    LExpr.wp Γ QT XT e ρL JL mem := by
-  have hfrag' := hfrag
-  simp only [LcModule.inFirstOrderFragment, Bool.and_eq_true, List.all_eq_true] at hfrag'
-  refine lowerVal_sound_core hfrag'.1.1 (fun d hd => ?_) henv hΓ hret hval hrun hkMono
-    hsim hinv hm hX hwp hk
-  have hdi := hfrag'.2 d hd
-  simp only [LcDecl.inFirstOrder, Bool.and_eq_true] at hdi
-  exact hdi.1.1.2
-
 /-! ## 3. `C0Extern` Dispatch and Big-Nat (`≥ 2^63`) Once-Cell Simulation -/
 
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum in
@@ -1735,5 +1384,87 @@ theorem lowerValWithExts_sound_core {m : LcModule} {exts : List C0Extern}
           hagrAll (JEnvAgreeBelow.refl n JL) ?_ ?_ hinv honce hm hwp
         · rfl
         · exact hr2Ev
+
+theorem lowerVal_sound_core {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
+    {rt : BitVec 64} {R : Mem 64 → Prop}
+    {c : LCtx} {ty : LcTy} {v : LcVal}
+    {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
+    {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
+    {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
+    {σ : HState} {mem : Mem 64} {K : HPost} {X : HXPost}
+    (hndNames : symsNodup (m.decls.map (·.name)) = true)
+    (hnoConst : ∀ d ∈ m.decls, !(d.params.isEmpty && !d.retTy.isScalar) = true)
+    (henv : LEnvOk m env)
+    (hΓ : HCallEnvOk m Δ Γ) (hret : HEnv.RetTyped m Δ)
+    (hval : LcVal.inFirstOrder m.decls ty v = true)
+    (hrun : (lowerVal env c ty v k).run n = .ok (e, n'))
+    (hkMono : ∀ r, LMMono (k r))
+    (hsim : HSimInv Δ rt R c n QH XH QT XT JH ρH ρL JL)
+    (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem)
+    (hX : HXPostRel rt R X XT)
+    (hwp : HVal.wp Δ rt ρH ty v K X σ)
+    (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (J' : JEnv)
+        (nr nk : Nat) (w : Word) (σ' : HState) (m' : Mem 64),
+      n ≤ nr → (k r).run nr = .ok (ek, nk) → argIdsBelow r nr →
+      VEnvAgreeBelow n ρ' ρL → JEnvAgreeBelow n J' JL →
+      (hw : w.1 = ty.toTTy) → LArg.eval ρ' ty.toTTy r = some (hw ▸ w.2) →
+      HInv rt σ' → (σ'.mem rt ⋆ R) m' → K w σ' →
+      LExpr.wp Γ QT XT ek ρ' J' m') :
+    LExpr.wp Γ QT XT e ρL JL mem := by
+  let env' : LEnv := { env with bigNatLits := [] }
+  have henv' : LEnvOk (m.stripExts []) env' := by
+    simpa [LEnvOk, LcModule.stripExts_nil, env'] using henv
+  have hvExts : v.inFirstOrderExts [] false (m.stripExts []).decls ty = true := by
+    simpa [LcModule.stripExts_nil, LcVal.inFirstOrderExts_nil_false] using hval
+  refine lowerValWithExts_sound_core (exts := []) (allowBigNat := false) (env := env')
+    (by simpa [LcModule.stripExts_nil] using hndNames)
+    (by simpa [LcModule.stripExts_nil] using hnoConst)
+    henv'
+    (by simpa [LcModule.stripExts_nil, env'] using (HCallEnvOkExts_iff_nil m Δ Γ).mpr hΓ)
+    (by simpa [LcModule.stripExts_nil] using hret)
+    (HEnv.ExtsOk_nil Δ) (fun _ => rfl)
+    ⟨fun _ _ h => False.elim (List.not_mem_nil h), List.nodup_nil,
+     fun _ _ h => by simp [env'] at h⟩
+    (fun natV hv hbig => by
+      subst hv; simp only [LcVal.inFirstOrder, Bool.and_eq_true, decide_eq_true_eq] at hval
+      exact absurd hval.1 hbig)
+    hvExts
+    (by rw [lowerValWithExts_nil, lowerVal_congr_bigNat env c ty v k _ hvExts]; exact hrun)
+    hkMono hsim.toExts hinv (OnceCellGlobalsOk_nil σ) hm hX hwp
+    (fun r ek ρ' J' nr nk w σ' m' hnr hek hrId hagr hJ hw hrEv hinv' _ hm' hK =>
+      hk r ek ρ' J' nr nk w σ' m' hnr hek hrId hagr hJ hw hrEv hinv' hm' hK)
+
+theorem lowerVal_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
+    {rt : BitVec 64} {R : Mem 64 → Prop}
+    {c : LCtx} {ty : LcTy} {v : LcVal}
+    {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
+    {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
+    {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
+    {σ : HState} {mem : Mem 64} {K : HPost} {X : HXPost}
+    (hfrag : m.inFirstOrderFragment = true)
+    (henv : LEnvOk m env)
+    (hΓ : HCallEnvOk m Δ Γ) (hret : HEnv.RetTyped m Δ)
+    (hval : LcVal.inFirstOrder m.decls ty v = true)
+    (hrun : (lowerVal env c ty v k).run n = .ok (e, n'))
+    (hkMono : ∀ r, LMMono (k r))
+    (hsim : HSimInv Δ rt R c n QH XH QT XT JH ρH ρL JL)
+    (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem)
+    (hX : HXPostRel rt R X XT)
+    (hwp : HVal.wp Δ rt ρH ty v K X σ)
+    (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (J' : JEnv)
+        (nr nk : Nat) (w : Word) (σ' : HState) (m' : Mem 64),
+      n ≤ nr → (k r).run nr = .ok (ek, nk) → argIdsBelow r nr →
+      VEnvAgreeBelow n ρ' ρL → JEnvAgreeBelow n J' JL →
+      (hw : w.1 = ty.toTTy) → LArg.eval ρ' ty.toTTy r = some (hw ▸ w.2) →
+      HInv rt σ' → (σ'.mem rt ⋆ R) m' → K w σ' →
+      LExpr.wp Γ QT XT ek ρ' J' m') :
+    LExpr.wp Γ QT XT e ρL JL mem := by
+  have hfrag' := hfrag
+  simp only [LcModule.inFirstOrderFragment, Bool.and_eq_true, List.all_eq_true] at hfrag'
+  refine lowerVal_sound_core hfrag'.1.1 (fun d hd => ?_) henv hΓ hret hval hrun hkMono
+    hsim hinv hm hX hwp hk
+  have hdi := hfrag'.2 d hd
+  simp only [LcDecl.inFirstOrder, Bool.and_eq_true] at hdi
+  exact hdi.1.1.2
 
 end LeanQbe.T.LeanLCNF.Sem
