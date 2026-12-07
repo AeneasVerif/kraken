@@ -946,6 +946,7 @@ public import LeanQbe.T.Examples.GrindCheckers.Linarith.Norm
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProofs
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Proc
+public import LeanQbe.T.Examples.GrindCheckers.Linarith.ProcFi
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Wire
 public import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectFlat
 public import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectProc
