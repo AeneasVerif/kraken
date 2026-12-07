@@ -476,6 +476,53 @@ class TestZeroConflictMetadata(unittest.TestCase):
                 ),
             )
 
+    def test_lakefile_dir_globs_sync_hubs_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            root_libs = "\n".join(
+                f'[[lean_lib]]\nname = "{lib}"\n'
+                for lib in sync_hubs.ROOT_LIBS
+            )
+            (repo / "lakefile.toml").write_text(
+                root_libs
+                + '[[lean_lib]]\nname = "LeanQbeAmd64Core"\nroots = []\n'
+                + 'globs = ["LeanQbe.T.Amd64.AsmV2.+", "LeanQbe.T.Amd64.Base"]\n',
+                encoding="utf-8",
+            )
+            tracked = {
+                "LeanQbe.T.Amd64.AsmV2.Codec": repo / "LeanQbe/T/Amd64/AsmV2/Codec.lean",
+                "LeanQbe.T.Amd64.AsmV2.NewMod": repo / "LeanQbe/T/Amd64/AsmV2/NewMod.lean",
+                "LeanQbe.T.Amd64.Base": repo / "LeanQbe/T/Amd64/Base.lean",
+                "LeanQbe.T.Amd64.KissatMain": repo / "LeanQbe/T/Amd64/KissatMain.lean",
+            }
+            self.assertEqual(sync_hubs.verify_lakefile(repo, tracked), [])
+
+            # Wildcard matching an excluded Kissat/cert file fails closed.
+            (repo / "lakefile.toml").write_text(
+                root_libs
+                + '[[lean_lib]]\nname = "LeanQbeAmd64Core"\nroots = []\n'
+                + 'globs = ["LeanQbe.T.Amd64.AsmV2.+", "LeanQbe.T.Amd64.Examples.+", "LeanQbe.T.Amd64.Base"]\n',
+                encoding="utf-8",
+            )
+            bad_tracked = {
+                **tracked,
+                "LeanQbe.T.Amd64.Examples.NativeAriscaCheck": (
+                    repo / "LeanQbe/T/Amd64/Examples/NativeAriscaCheck.lean"
+                ),
+            }
+            errs = sync_hubs.verify_lakefile(repo, bad_tracked)
+            self.assertTrue(any("matched excluded" in e for e in errs), errs)
+
+            (repo / "lakefile.toml").write_text(
+                root_libs
+                + '[[lean_lib]]\nname = "LeanQbeAmd64Core"\nroots = []\n'
+                + 'globs = ["LeanQbe.T.Amd64.Missing.+", "LeanQbe.T.Amd64.Base"]\n',
+                encoding="utf-8",
+            )
+            errs2 = sync_hubs.verify_lakefile(repo, tracked)
+            self.assertTrue(any("missing module(s)" in e for e in errs2), errs2)
+            self.assertTrue(any("match no modules" in e for e in errs2), errs2)
+
 
 if __name__ == "__main__":
     unittest.main()

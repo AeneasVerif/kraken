@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+"""Unit tests for `scripts/firewall/` covering every firewall rule group and CLI wrapper."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import check_firewall as cf  # noqa: E402
+import firewall as fw  # noqa: E402
+
+
+def _write_files(root: Path, files: dict[str, str]) -> Path:
+    for rel, content in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return root
+
+
+def _by_id(reports: list[fw.LeakGroupReport]) -> dict[str, fw.LeakGroupReport]:
+    return {r.leak_id: r for r in reports}
+
+
+class TestFirewallRuleGroups(unittest.TestCase):
+    """Verify every rule group (`L1`-`L5`, `D1`-`D2`, `P-Ref`, `P-Spec`, `H1`, `M1`-`M6`)."""
+
+    def test_l1_l2_l3_boundary_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/MainLemmas.lean": (
+                        "module\npublic import LeanQbe.T.AuxLemmas\nimport LeanQbe.T.PrivateLemmas\n"
+                    ),
+                    "LeanQbe/T/Amd64/Targ.lean": (
+                        "module\npublic import LeanQbe.T.Amd64Spec\nimport LeanQbe.T.Amd64.TargLemmas\n"
+                    ),
+                    "LeanQbe/T/Arm64/Targ.lean": "module\npublic import LeanQbe.T.Arm64.Isa\n",
+                    "LeanQbe/T/Amd64/TargLemmas.lean": (
+                        "module\n"
+                        "public import LeanQbe.T.MainLemmas\n"
+                        "public import LeanQbe.T.Amd64.BadLemmas\n"
+                    ),
+                    "LeanQbe/T/Arm64/TargLemmas.lean": (
+                        "module\npublic import LeanQbe.T.MainLemmas\n"
+                    ),
+                },
+            )
+            by_id = _by_id(fw.run_audit(root))
+            self.assertEqual([v.module for v in by_id["L1"].violations], ["LeanQbe.T.AuxLemmas"])
+            self.assertEqual([v.module for v in by_id["L2"].violations], ["LeanQbe.T.Amd64Spec"])
+            # `LeanQbe.T.MainLemmas` is allowlisted in `L3`, `BadLemmas` is flagged.
+            self.assertEqual([v.module for v in by_id["L3"].violations], ["LeanQbe.T.Amd64.BadLemmas"])
+
+    def test_l4_main_isa_and_require_isa(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "Main.lean": (
+                        "module\n"
+                        "public import LeanQbe.T.Driver\n"
+                        "public import LeanQbe.T.Amd64.Targ\n"
+                    ),
+                    "MainArm64.lean": (
+                        "module\n"
+                        "public import LeanQbe.T.Driver\n"
+                        "public import LeanQbe.T.Arm64.Helper\n"
+                    ),
+                    "LeanQbe/T/Driver.lean": "module\npublic import LeanQbe.T.DriverLemmas\n",
+                    "LeanQbe/T/DriverLemmas.lean": "module\n",
+                    "LeanQbe/T/Arm64/Helper.lean": "module\npublic import LeanQbe.T.Arm64.HiddenLemmas\n",
+                    "LeanQbe/T/Arm64/HiddenLemmas.lean": "module\n",
+                    "LeanQbe/T/Amd64/Isa.lean": "module\npublic import LeanQbe.T.Driver\n",
+                },
+            )
+            by_id = _by_id(fw.run_audit(root, require_isa=True))
+            l4 = by_id["L4"]
+            kinds = sorted((v.file, v.kind, v.module) for v in l4.violations)
+            self.assertEqual(
+                kinds,
+                [
+                    # `Main.lean` flags `targ-boundary` (and skips `Driver` prefix).
+                    ("LeanQbe/T/Amd64/Isa.lean", "transitive-lemmas", "LeanQbe.T.DriverLemmas"),
+                    ("LeanQbe/T/Arm64/Isa.lean", "missing-isa", ""),
+                    ("Main.lean", "targ-boundary", "LeanQbe.T.Amd64.Targ"),
+                    ("MainArm64.lean", "transitive-lemmas", "LeanQbe.T.Arm64.HiddenLemmas"),
+                ],
+            )
+
+    def test_l5_param_and_compile_guard_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/Amd64/FooParam.lean": (
+                        "module\n"
+                        "import LeanQbe.T.Amd64.SomeCertMod\n"
+                        "import LeanQbe.T.Examples.Kissat.FullInl0\n"
+                        "import LeanQbe.T.Arm64.Base\n"
+                        "meta import Lean\n"
+                        "import LeanQbe.T.Logic.C0Grind\n"
+                    ),
+                    "LeanQbe/T/Amd64/SomeCertMod.lean": "module\n",
+                    "LeanQbe/T/Examples/Kissat/FullInl0.lean": "module\n",
+                    "LeanQbe/T/Arm64/Base.lean": "module\n",
+                    "LeanQbe/T/Logic/C0Grind.lean": "module\nmeta import Lean\n",
+                    "LeanQbe/T/CompileGuard.lean": "module\nimport LeanQbe.T.MainInline\n",
+                    "LeanQbeTest/T/CompileGuardX64.lean": (
+                        "module\n"
+                        "public import LeanQbe.T.Amd64.Base\n"
+                        "meta import LeanQbe.T.MainCert\n"
+                        "meta import LeanQbe.T.Arm64.Extra\n"
+                    ),
+                },
+            )
+            by_id = _by_id(fw.run_audit(root))
+            l5 = by_id["L5"]
+            kinds = {v.kind for v in l5.violations}
+            self.assertEqual(
+                kinds,
+                {
+                    "param-cert-leak",
+                    "param-inl-leak",
+                    "param-cross-arch",
+                    "param-lean-meta",
+                    "compile-guard-core-leak",
+                    "guard-public-import",
+                    "guard-direct-forbidden",
+                    "guard-transitive-leak",
+                    "guard-cross-arch",
+                },
+            )
+
+    def test_d1_d2_data_proof_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/Examples/Kissat/Src/Ast.lean": (
+                        "module\n"
+                        "public import LeanQbe.T.MainLemmas\n"
+                        "public import LeanQbe.T.Examples.Kissat.Src.Mid\n"
+                        "meta import LeanQbe.T.PrintQbe\n"
+                        "meta import LeanQbe.T.Examples.Kissat.Src.AstAudit\n"
+                    ),
+                    "LeanQbe/T/Examples/Kissat/Src/Mid.lean": (
+                        "module\n"
+                        "public import LeanQbe.T.Examples.Kissat.Src.MidProof\n"
+                    ),
+                    "LeanQbe/T/Examples/Kissat/Src/MidProof.lean": "module\n",
+                    "LeanQbe/T/Examples/Kissat/Src/AstAudit.lean": "module\n",
+                    "LeanQbe/T/Examples/Kissat/Src/HelperLemmas.lean": (
+                        "module\npublic import LeanQbe.T.BadProof\n"
+                    ),
+                },
+            )
+            by_id = _by_id(fw.run_audit(root, data_proof=True))
+            self.assertEqual(
+                {(v.file, v.kind, v.module) for v in by_id["D1"].violations},
+                {
+                    (
+                        "LeanQbe/T/Examples/Kissat/Src/Ast.lean",
+                        "data-to-proof",
+                        "LeanQbe.T.Examples.Kissat.Src.AstAudit",
+                    ),
+                    (
+                        "LeanQbe/T/Examples/Kissat/Src/Ast.lean",
+                        "transitive-data-to-proof",
+                        "LeanQbe.T.Examples.Kissat.Src.MidProof",
+                    ),
+                    (
+                        "LeanQbe/T/Examples/Kissat/Src/Mid.lean",
+                        "data-to-proof",
+                        "LeanQbe.T.Examples.Kissat.Src.MidProof",
+                    ),
+                },
+            )
+            self.assertEqual(
+                {(v.kind, v.module) for v in by_id["D2"].violations},
+                {("spurious-meta-import", "LeanQbe.T.PrintQbe")},
+            )
+
+    def test_purity_ref_and_spec_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            conjuncts = " ∧ ".join(f"h{i}" for i in range(13))
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/Examples/Bitblast/Ref/Clean.lean": (
+                        "module\n"
+                        "public import LeanQbe.T.Examples.Bitblast.Ref.Helper\n"
+                        "def ok : Nat := 1\n"
+                        "theorem allowed_gf : True := trivial\n"
+                    ),
+                    "LeanQbe/T/Examples/Bitblast/Ref/Dirty.lean": (
+                        "module\n"
+                        "meta import Lean\n"
+                        "public import Kraken.Core\n"
+                        "theorem forbidden_thm : True := trivial\n"
+                    ),
+                    "LeanQbe/T/Examples/Bitblast/Spec/BadSpec.lean": (
+                        "module\n"
+                        "meta import Lean\n"
+                        "import all Init.Data.Nat.Basic\n"
+                        "public import LeanQbe.T.Logic.C0Step\n"
+                        "public import LeanQbe.T.Examples.Bitblast.Spec.Layout\n"
+                        "public import LeanQbe.T.Examples.Bitblast.Spec.PrivateLeaf\n"
+                        "public import LeanQbe.T.Examples.Bitblast.Proof.Foo\n"
+                        "theorem bad_spec_thm : True := trivial\n"
+                        "def deps : Nat := 0\n"
+                        "def legacyStep13 : Nat := ws[0]?\n"
+                        f"def bigFn : Prop := {{ pre := {conjuncts} }}\n"
+                    ),
+                },
+            )
+            gf = {
+                "LeanQbe/T/Examples/Bitblast/Ref/Clean.lean": frozenset({"allowed_gf"}),
+            }
+            by_id = _by_id(
+                fw.run_audit(root, purity_ref=True, purity_spec=True, ref_gf_theorems=gf)
+            )
+            self.assertEqual(
+                {v.kind for v in by_id["P-Ref"].violations},
+                {"ref-meta-import", "ref-forbidden-import", "ref-forbidden-decl"},
+            )
+            self.assertEqual(
+                {v.kind for v in by_id["P-Spec"].violations},
+                {
+                    "spec-meta-import",
+                    "spec-import-all",
+                    "spec-forbidden-import",
+                    "spec-cross-spec-import",
+                    "spec-proof-import",
+                    "spec-forbidden-decl",
+                    "spec-deps-decl",
+                    "spec-legacy-ident",
+                    "spec-raw-index",
+                    "spec-conjunct-cap",
+                },
+            )
+
+    def test_h1_and_modsys_m1_through_m6_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    # H1
+                    "LeanQbe/T/Spill.lean": "module\n",
+                    "LeanQbe/T/MainHints.lean": "module\npublic import LeanQbe.T.Spill\n",
+                    "LeanQbe/Claims/X64/Bad.lean": "module\nimport LeanQbe.T.MainHints\n",
+                    "LeanQbe/Claims/X64/Grandfathered.lean": "module\nimport LeanQbe.T.MainHints\n",
+                    # M1
+                    "LeanQbe/T/Main.lean": "module\nimport LeanQbe.T.PrivateHelper\n",
+                    "LeanQbe/T/PrivateHelper.lean": "module\nimport LeanQbe.T.FooCheck\n",
+                    "LeanQbe/T/FooCheck.lean": "module\n",
+                    "LeanQbe/T/MainCertSegStaged.lean": (
+                        "module\n"
+                        "meta import LeanQbe.T.Logic.C0Step\n"
+                        "import LeanQbe.T.OkProof\n"
+                    ),
+                    # M2
+                    "LeanQbe/T/Examples/Kissat/Build/Amd64/Bad.lean": (
+                        "module\n"
+                        "meta import LeanQbe.T.FooElab\n"
+                        "meta import LeanQbe.T.Amd64.Targ\n"
+                        "import LeanQbe.T.OkElab\n"
+                    ),
+                    # M3
+                    "LeanQbe/T/Normal.lean": "module\npublic meta import Lean\n",
+                    "LeanQbe/T/FlatLemmas.lean": (
+                        "module\n"
+                        "public meta import Lean.Elab.Tactic.Basic\n"
+                        "public meta import Lean\n"
+                    ),
+                    # M4
+                    "LeanQbe/T/Examples/Kissat/Proof/Stage.lean": (
+                        "module\n"
+                        "public import LeanQbe.T.Logic.ProofKit\n"
+                        "import LeanQbe.T.Logic.ControlComb\n"
+                    ),
+                    # M5
+                    "LeanQbe/T/OpsLemmas.lean": (
+                        "module\n"
+                        "import all Kraken.Mem\n"
+                        "import all Kraken.Core\n"
+                        "public import all Kraken.X64\n"
+                    ),
+                    # M6
+                    "LeanQbe/T/UsesHub.lean": "module\nimport LeanQbe.T.CoreHub\n",
+                    "LeanQbeTest/T/LeafBad.lean": (
+                        "module\n"
+                        "public import LeanQbe.T.Normal\n"
+                        "public meta import Lean\n"
+                    ),
+                    "LeanQbeTest/T/NonLeafHelper.lean": "module\npublic import LeanQbe.T.Normal\n",
+                    "LeanQbeTest/T/LeafCaller.lean": "module\nimport LeanQbeTest.T.NonLeafHelper\n",
+                },
+            )
+            by_id = _by_id(
+                fw.run_audit(
+                    root,
+                    modsys=True,
+                    hints_gf_claims=frozenset({"LeanQbe/Claims/X64/Grandfathered.lean"}),
+                )
+            )
+            self.assertEqual([v.file for v in by_id["H1"].violations], ["LeanQbe/Claims/X64/Bad.lean"])
+            self.assertEqual(
+                {(v.file, v.kind) for v in by_id["M1"].violations},
+                {
+                    ("LeanQbe/T/Main.lean", "m1-exec-proof-leak"),
+                    ("LeanQbe/T/MainCertSegStaged.lean", "m1-cert-elab-meta-proof-leak"),
+                },
+            )
+            self.assertEqual(
+                {(v.module, v.kind) for v in by_id["M2"].violations},
+                {
+                    ("LeanQbe.T.FooElab", "m2-meta-elab-import"),
+                    ("LeanQbe.T.Amd64.Targ", "m2-meta-targ-import"),
+                },
+            )
+            self.assertEqual(
+                {(v.file, v.module) for v in by_id["M3"].violations},
+                {
+                    ("LeanQbe/T/Normal.lean", "Lean"),
+                    ("LeanQbe/T/FlatLemmas.lean", "Lean"),
+                    ("LeanQbeTest/T/LeafBad.lean", "Lean"),
+                },
+            )
+            self.assertEqual(
+                [(v.file, v.module) for v in by_id["M4"].violations],
+                [("LeanQbe/T/Examples/Kissat/Proof/Stage.lean", "LeanQbe.T.Logic.ProofKit")],
+            )
+            self.assertEqual(
+                {(v.module, v.kind) for v in by_id["M5"].violations},
+                {
+                    ("Kraken.Core", "import-all"),
+                    ("Kraken.X64", "bad-import-all"),
+                },
+            )
+            self.assertEqual(
+                {(v.file, v.kind) for v in by_id["M6"].violations},
+                {
+                    ("LeanQbe/T/UsesHub.lean", "m6-hub-import"),
+                    ("LeanQbeTest/T/LeafBad.lean", "m6-leaf-test-public-import"),
+                    ("LeanQbeTest/T/LeafBad.lean", "m6-leaf-test-public-meta-import"),
+                },
+            )
+
+    def test_cli_wrapper_parity_flags_and_json(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/MainLemmas.lean": "module\npublic import LeanQbe.T.FooLemmas\n",
+                    "LeanQbe/T/Amd64/Targ.lean": "module\n",
+                    "LeanQbe/T/Arm64/Targ.lean": "module\n",
+                    "LeanQbe/T/Amd64/TargLemmas.lean": "module\n",
+                    "LeanQbe/T/Arm64/TargLemmas.lean": "module\n",
+                    "Main.lean": "module\n",
+                    "MainArm64.lean": "module\n",
+                    "LeanQbe/T/Amd64/Isa.lean": "module\n",
+                    "LeanQbe/T/Arm64/Isa.lean": "module\n",
+                    "LeanQbe/T/Normal.lean": "module\npublic meta import Lean\n",
+                },
+            )
+            wrapper = str(SCRIPTS_DIR / "check_firewall.py")
+            base_args = [
+                "--root",
+                str(root),
+                "--require-isa",
+                "--data-proof",
+                "--purity-ref",
+                "--purity-spec",
+                "--modsys",
+            ]
+            res_strict = subprocess.run(
+                [sys.executable, "-B", wrapper, *base_args, "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_strict.returncode, 1, res_strict.stderr)
+            payload = json.loads(res_strict.stdout)
+            self.assertEqual(payload["mode"], "strict")
+            self.assertEqual(payload["leak_groups"], 2)
+            self.assertEqual(payload["total_violations"], 2)
+            self.assertEqual(payload["strict_violations"], 2)
+            ids = [g["leak_id"] for g in payload["groups"]]
+            self.assertEqual(
+                ids,
+                ["L1", "L2", "L3", "L4", "L5", "D1", "D2", "P-Ref", "P-Spec", "H1", "M1", "M2", "M3", "M4", "M5", "M6"],
+            )
+
+            res_ro = subprocess.run(
+                [sys.executable, "-B", wrapper, *base_args, "--report-only", "--max-per-group", "1"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_ro.returncode, 0, res_ro.stderr)
+            self.assertIn("firewall lint (report-only,", res_ro.stdout)
+            self.assertIn("[L1] REPORT (1):", res_ro.stdout)
+            self.assertIn("[M3] REPORT (1):", res_ro.stdout)
+
+        # Public symbol compatibility re-exported on `check_firewall.py`.
+        for sym in (
+            "Violation",
+            "LeakGroupReport",
+            "run_audit",
+            "format_human_report",
+            "main",
+            "PURITY_REF_GF_THEOREMS",
+            "H1_CLAIMS_GF",
+        ):
+            self.assertIs(getattr(cf, sym), getattr(fw, sym))
+
+
+if __name__ == "__main__":
+    unittest.main()

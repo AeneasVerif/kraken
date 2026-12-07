@@ -138,6 +138,194 @@ def git_blob_id(path: Path, cache: dict[Path, str] | None = None) -> str:
     return digest
 
 
+_LAKE_PKG_BUILD_KEYS = frozenset({
+    "name",
+    "srcDir",
+    "buildDir",
+    "libDir",
+    "binDir",
+    "irDir",
+    "buildType",
+    "backend",
+    "platformIndependent",
+    "requiresModuleSystem",
+    "enableArtifactCache",
+    "restoreAllArtifacts",
+    "allowImportAll",
+    "allowNonModules",
+    "precompileModules",
+    "precompileImports",
+    "precompileArgs",
+    "leanOptions",
+    "moreLeanArgs",
+    "weakLeanArgs",
+    "moreLeancArgs",
+    "weakLeancArgs",
+    "moreLinkArgs",
+    "weakLinkArgs",
+    "moreLinkObjs",
+    "weakLinkObjs",
+    "moreLinkLibs",
+    "weakLinkLibs",
+    "dynlibs",
+    "plugins",
+    "nativeFacets",
+    "bootstrap",
+    "extraDepTargets",
+    "require",
+    "meta_if",
+})
+
+
+def _glob_matches_mod(pat: str, mod: str) -> bool:
+    if pat.endswith(".*"):
+        base = pat[:-2]
+        return mod == base or mod.startswith(base + ".")
+    if pat.endswith(".+"):
+        base = pat[:-2]
+        return mod.startswith(base + ".")
+    return mod == pat
+
+
+def _lean_lib_matches_mod(entry: dict[str, object], mod: str) -> bool:
+    name = entry.get("name")
+    roots_val = entry.get("roots")
+    if isinstance(roots_val, list):
+        roots = [r for r in roots_val if isinstance(r, str)]
+    elif isinstance(name, str) and name:
+        roots = [name]
+    else:
+        roots = []
+    globs_val = entry.get("globs")
+    if isinstance(globs_val, list):
+        globs = [g for g in globs_val if isinstance(g, str)]
+    else:
+        globs = list(roots)
+    return mod in roots or any(_glob_matches_mod(pat, mod) for pat in globs)
+
+
+def _normalize_lib_for_closure(
+    entry: dict[str, object],
+    closure_set: set[str],
+    pkg_precompile: bool,
+) -> dict[str, object]:
+    if entry.get("precompileLibrary") or pkg_precompile:
+        return dict(entry)
+    norm = dict(entry)
+    for field in ("roots", "globs"):
+        vals = norm.get(field)
+        if isinstance(vals, list):
+            norm[field] = [
+                pat
+                for pat in vals
+                if isinstance(pat, str)
+                and (pat.endswith((".*", ".+")) or any(_glob_matches_mod(pat, m) for m in closure_set))
+            ]
+    return norm
+
+
+def _scoped_lakefile_digest(
+    root: Path,
+    root_mod: str,
+    closure: list[str],
+    blob_cache: dict[Path, str],
+) -> str:
+    """Hash only `lakefile.toml` inputs relevant to `root_mod`'s import closure."""
+    import json
+    import tomllib
+
+    lakefile = root / "lakefile.toml"
+    try:
+        raw = lakefile.read_text(encoding="utf-8")
+    except OSError:
+        return f"raw:{git_blob_id(lakefile, blob_cache)}"
+    try:
+        doc = tomllib.loads(raw)
+    except tomllib.TOMLDecodeError:
+        return f"raw:{git_blob_id(lakefile, blob_cache)}"
+
+    libs = [x for x in doc.get("lean_lib", []) if isinstance(x, dict)]
+    exes = [x for x in doc.get("lean_exe", []) if isinstance(x, dict)]
+    extern_libs = [x for x in doc.get("extern_lib", []) if isinstance(x, dict)]
+    targets = [x for x in doc.get("target", []) if isinstance(x, dict)]
+
+    # Lake's `Package.findModule?` searches `leanLibs` in reverse order (`findSomeRev?`).
+    rev_libs = list(reversed(libs))
+    needed_names: set[str] = set()
+    extra_deps = doc.get("extraDepTargets")
+    if isinstance(extra_deps, list):
+        needed_names.update(x for x in extra_deps if isinstance(x, str))
+
+    closure_set = set(closure)
+    for mod in closure:
+        for entry in rev_libs:
+            if _lean_lib_matches_mod(entry, mod):
+                lib_name = entry.get("name")
+                if isinstance(lib_name, str) and lib_name:
+                    needed_names.add(lib_name)
+                break
+
+    relevant_exes: list[dict[str, object]] = []
+    for exe in exes:
+        exe_name = exe.get("name")
+        if exe.get("root") == root_mod or (isinstance(exe_name, str) and exe_name in needed_names):
+            relevant_exes.append(exe)
+            exe_needs = exe.get("needs")
+            if isinstance(exe_needs, list):
+                needed_names.update(x for x in exe_needs if isinstance(x, str))
+
+    libs_by_name = {
+        entry["name"]: entry
+        for entry in libs
+        if isinstance(entry.get("name"), str)
+    }
+    queue = sorted(needed_names)
+    seen_names: set[str] = set()
+    while queue:
+        cur = queue.pop()
+        if cur in seen_names:
+            continue
+        seen_names.add(cur)
+        entry = libs_by_name.get(cur)
+        if entry is None:
+            continue
+        for key in ("needs", "extraDepTargets"):
+            vals = entry.get(key)
+            if isinstance(vals, list):
+                for dep in vals:
+                    if isinstance(dep, str) and dep not in seen_names:
+                        queue.append(dep)
+
+    pkg_precompile = bool(doc.get("precompileModules"))
+    scoped_libs = [
+        _normalize_lib_for_closure(entry, closure_set, pkg_precompile)
+        for entry in libs
+        if isinstance(entry.get("name"), str) and entry["name"] in seen_names
+    ]
+    scoped_externs = [
+        entry
+        for entry in extern_libs
+        if isinstance(entry.get("name"), str) and entry["name"] in seen_names
+    ]
+    scoped_targets = [
+        entry
+        for entry in targets
+        if isinstance(entry.get("name"), str) and entry["name"] in seen_names
+    ]
+    pkg_cfg = {k: doc[k] for k in sorted(doc) if k in _LAKE_PKG_BUILD_KEYS}
+    payload = {
+        "pkg": pkg_cfg,
+        "lean_lib": scoped_libs,
+        "lean_exe": relevant_exes,
+        "extern_lib": scoped_externs,
+        "target": scoped_targets,
+    }
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return f"scoped:{digest}"
+
+
 def compute_singleflight_key(
     root: Path,
     root_mod: str,
@@ -145,16 +333,17 @@ def compute_singleflight_key(
     import_cache: dict[str, list] | None = None,
     blob_cache: dict[Path, str] | None = None,
 ) -> str:
-    """Compute deterministic 24-hex-char key over import closure blobs + config files."""
+    """Compute deterministic 24-hex-char key over import closure blobs + scoped config."""
     imp_cache = {} if import_cache is None else import_cache
     b_cache = {} if blob_cache is None else blob_cache
 
     closure = sorted(compute_import_closure([root_mod], root, import_cache=imp_cache))
     h = hashlib.sha256()
     h.update(f"root:{root_mod}\n".encode("utf-8"))
-    for cfg in ("lean-toolchain", "lakefile.toml"):
-        cfg_blob = git_blob_id(root / cfg, b_cache)
-        h.update(f"cfg:{cfg}:{cfg_blob}\n".encode("utf-8"))
+    toolchain_blob = git_blob_id(root / "lean-toolchain", b_cache)
+    h.update(f"cfg:lean-toolchain:{toolchain_blob}\n".encode("utf-8"))
+    lakefile_digest = _scoped_lakefile_digest(root, root_mod, closure, b_cache)
+    h.update(f"cfg:lakefile.toml:{lakefile_digest}\n".encode("utf-8"))
 
     for mod in closure:
         p = root / mod_to_rel_path(mod)
