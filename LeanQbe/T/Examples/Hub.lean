@@ -733,6 +733,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.HybFull
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.NvPayloads
 public import LeanQbe.T.Examples.Cec.Ref.Wire
+public import LeanQbe.T.Examples.Cec.Seq.AigGrind
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19Arisca
@@ -1198,6 +1199,7 @@ public import LeanQbe.T.Examples.Quartz.Elab.PackageElab
 public import LeanQbe.T.Examples.Quartz.Elab.StructElab
 public import LeanQbe.T.Examples.Quartz.Emit.Cpp
 public import LeanQbe.T.Examples.Quartz.Emit.Sv
+public import LeanQbe.T.Examples.Quartz.Grind
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
