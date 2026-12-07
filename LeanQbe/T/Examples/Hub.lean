@@ -1117,7 +1117,10 @@ public import LeanQbe.T.Examples.Quartz.Backend.BitsPack
 public import LeanQbe.T.Examples.Quartz.Backend.CecBridge
 public import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 public import LeanQbe.T.Examples.Quartz.Backend.FastLower
+public import LeanQbe.T.Examples.Quartz.Backend.Flatten
+public import LeanQbe.T.Examples.Quartz.Backend.FlattenLemmas
 public import LeanQbe.T.Examples.Quartz.Backend.PdrBridge
+public import LeanQbe.T.Examples.Quartz.Backend.QuartzCec
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 public import LeanQbe.T.Examples.Quartz.Elab.Notation
