@@ -49,11 +49,26 @@ private theorem u64_mod64_eq_and63 (x : UInt64) : x % (64 : UInt8).toUInt64 = x 
   change x.toNat % 64 = x.toNat &&& (2 ^ 6 - 1)
   rw [Nat.and_two_pow_sub_one_eq_mod]
 
+private theorem u64_mod32_eq_and31 (x : UInt64) : x % (32 : UInt8).toUInt64 = x &&& 31 := by
+  apply UInt64.toNat.inj
+  rw [UInt64.toNat_mod, UInt64.toNat_and]
+  change x.toNat % 32 = x.toNat &&& (2 ^ 5 - 1)
+  rw [Nat.and_two_pow_sub_one_eq_mod]
+
 private theorem sext64_0_eq (x : UInt64) : sext64 0 x = x.toInt64 := by
   unfold sext64
   apply Int64.toBitVec.inj
   change (x.toBitVec <<< 0).sshiftRight 0 = x.toBitVec
   simp
+
+private theorem packSext64_eq (sh : UInt8) (x : UInt64) :
+    packSext64 sh x = sext64 sh x := rfl
+
+private theorem packSext64_0_eq (x : UInt64) :
+    packSext64 0 x = x.toInt64 := sext64_0_eq x
+
+private theorem vmSext64_eq_packSext64 (sh : UInt8) (x : UInt64) :
+    VM.vmSext64 sh x = packSext64 sh x := rfl
 
 private theorem packSext8Cmp_eq (a b : UInt64) :
     packSext8Cmp a b = decide (sext64 56 b ≤ sext64 56 a) := rfl
@@ -82,6 +97,22 @@ private theorem vmEvalCmp_eq_5 (sh : UInt8) (a b : UInt64) :
     VM.vmEvalCmp 5 sh a b = if b ≤ a then 1 else 0 := by
   rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]; simp
 
+private theorem vmEvalCmp_eq_6 (sh : UInt8) (a b : UInt64) :
+    VM.vmEvalCmp 6 sh a b = if packSext64 sh a < packSext64 sh b then 1 else 0 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext64_eq, packSext64_eq]; simp
+
+private theorem vmEvalCmp_eq_7 (sh : UInt8) (a b : UInt64) :
+    VM.vmEvalCmp 7 sh a b = if packSext64 sh a ≤ packSext64 sh b then 1 else 0 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext64_eq, packSext64_eq]; simp
+
+private theorem vmEvalCmp_eq_8 (sh : UInt8) (a b : UInt64) :
+    VM.vmEvalCmp 8 sh a b = if packSext64 sh b < packSext64 sh a then 1 else 0 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext64_eq, packSext64_eq]; simp
+
+private theorem vmEvalCmp_eq_9 (sh : UInt8) (a b : UInt64) :
+    VM.vmEvalCmp 9 sh a b = if packSext64 sh b ≤ packSext64 sh a then 1 else 0 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext64_eq, packSext64_eq]; simp
+
 private theorem vmEvalCmp_eq_sge8 (a b : UInt64) :
     VM.vmEvalCmp 9 56 a b = if packSext8Cmp a b then 1 else 0 := by
   rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]
@@ -98,6 +129,19 @@ private theorem vmEvalCmp_eq_slt64 (a b : UInt64) :
   rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]
   rw [sext64_0_eq, sext64_0_eq]
   simp
+
+private theorem packBr_eq (w : ByteArray) (o : USize)
+    (hf : o.toNat + 8 ≤ w.size) (hz : w.size < packWordsLimit)
+    (pc : USize) (hi mem : ByteArray) (bank : CallBank) (cond : Bool) :
+    packBr w o hf hz pc hi mem bank cond =
+    .next (if cond then (pimm w o hf hz).toUSize else pc + 1) hi mem bank := by
+  cases cond <;> rfl
+
+private theorem if_next_eq_next_if {p : Prop} [Decidable p]
+    (pc1 pc2 : USize) (hi mem : ByteArray) (bank : CallBank) :
+    (if p then BankOut.next pc1 hi mem bank else .next pc2 hi mem bank) =
+    .next (if p then pc1 else pc2) hi mem bank := by
+  by_cases h : p <;> simp [h]
 
 private theorem stepPackCold_eq_stepBank {P : Prog} {env : PackEnv} (hfns : env.fns = P.fns)
     {c : BankCfg} (hc : BankSafe P c)
@@ -138,11 +182,15 @@ local macro "pack_close" : tactic =>
   `(tactic|
     first
     | done
-    | (dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux]
+    | (dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux, VM.vmEvalSext, VM.vmEvalAshrI,
+         packSet1, packSet2, packLdPool, packLdPool16]
        simp only [pg1, pg2, pg3, pg4, pg5, ld1_and_ff, ld4_and_ffffffff,
-         u64_and_allOnes_eq, u64_mod64_eq_and63, vmEvalCmp_eq_0, vmEvalCmp_eq_1, vmEvalCmp_eq_2,
-         vmEvalCmp_eq_3, vmEvalCmp_eq_4, vmEvalCmp_eq_5, vmEvalCmp_eq_sge8,
-         vmEvalCmp_eq_sge64, vmEvalCmp_eq_slt64, br_decide_eq,
+         u64_and_allOnes_eq, u64_mod64_eq_and63, u64_mod32_eq_and31,
+         vmSext64_eq_packSext64, packSext64_0_eq,
+         vmEvalCmp_eq_0, vmEvalCmp_eq_1, vmEvalCmp_eq_2, vmEvalCmp_eq_3, vmEvalCmp_eq_4,
+         vmEvalCmp_eq_5, vmEvalCmp_eq_sge8, vmEvalCmp_eq_sge64, vmEvalCmp_eq_slt64,
+         vmEvalCmp_eq_6, vmEvalCmp_eq_7, vmEvalCmp_eq_8, vmEvalCmp_eq_9,
+         packBr_eq, if_next_eq_next_if, br_decide_eq,
          Bool.false_eq_true, ↓reduceIte, ↓reduceDIte]
        try rfl))
 
@@ -259,7 +307,7 @@ private theorem stepPackSecondary_sound (P : Prog) (pp : PackedProg)
     refine PackedStepRel.one hs _ (by
       have h := dec_op88 hOp (hdecBase 88 hOp rfl)
       rw [stepBank_of_instr_eq hs h (cast_hins h hs.hins)]
-      dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux]
+      dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux, packSet1]
       simp only [pg2, vmEvalCmp_eq_sge8]
       rfl
     )
@@ -290,14 +338,29 @@ private theorem stepPackSecondary_sound (P : Prog) (pp : PackedProg)
     refine PackedStepRel.one hs _ (by
       have h := dec_op112 hOp (hdecBase 112 hOp rfl)
       rw [stepBank_of_instr_eq hs h (cast_hins h hs.hins)]
-      rw [br_decide_eq]; dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux]; unfold pg1 pg2; rfl
+      rw [packBr_eq, br_decide_eq]; dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux]
+      unfold pg1 pg2; rfl
     )
   · next hOp =>
     refine PackedStepRel.one hs _ (by
       have h := dec_op113 hOp (hdecBase 113 hOp rfl)
       rw [stepBank_of_instr_eq hs h (cast_hins h hs.hins)]
-      rw [br_decide_eq]; dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux]; unfold pg1; rfl
+      rw [packBr_eq, br_decide_eq]; dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux]
+      unfold pg1; rfl
     )
+  · next hOp => pack_op hs (dec_op114 hOp (hdecBase 114 hOp rfl))
+  · next hOp => pack_op hs (dec_op115 hOp (hdecBase 115 hOp rfl))
+  · next hOp => pack_op hs (dec_op116 hOp (hdecBase 116 hOp rfl))
+  · next hOp => pack_op hs (dec_op117 hOp (hdecBase 117 hOp rfl))
+  · next hOp => pack_op hs (dec_op118 hOp (hdecBase 118 hOp rfl))
+  · next hOp => pack_op hs (dec_op119 hOp (hdecBase 119 hOp rfl))
+  · next hOp => pack_op hs (dec_op120 hOp (hdecBase 120 hOp rfl))
+  · next hOp => pack_op hs (dec_op121 hOp (hdecBase 121 hOp rfl))
+  · next hOp => pack_op hs (dec_op122 hOp (hdecBase 122 hOp rfl))
+  · next hOp => pack_op hs (dec_op123 hOp (hdecBase 123 hOp rfl))
+  · next hOp => pack_op hs (dec_op124 hOp (hdecBase 124 hOp rfl))
+  · next hOp => pack_op hs (dec_op125 hOp (hdecBase 125 hOp rfl))
+  · next hOp => pack_op hs (dec_op126 hOp (hdecBase 126 hOp rfl))
   · exfalso
     rcases hsec with ⟨hgt, hne⟩
     have hns : superDescOfOp? (pb0 pp.words hf) = none := by
@@ -353,7 +416,8 @@ public theorem stepPacked_sound (P : Prog) (pp : PackedProg)
     refine PackedStepRel.one hs _ (by
       have h := dec_op0 hOp (hdecBase 0 hOp rfl)
       rw [stepBank_of_instr_eq hs h (cast_hins h hs.hins)]
-      rw [br_decide_eq]; dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux]; unfold pg1 pg2; rfl
+      rw [packBr_eq, br_decide_eq]; dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux]
+      unfold pg1 pg2; rfl
     )
   · next hOp => pack_op hs (dec_op1 hOp (hdecBase 1 hOp rfl))
   · next hOp => exact stepT 2 .shlI64 .addM64 .ld8 hOp rfl
@@ -361,7 +425,8 @@ public theorem stepPacked_sound (P : Prog) (pp : PackedProg)
     refine PackedStepRel.one hs _ (by
       have h := dec_op3 hOp (hdecBase 3 hOp rfl)
       rw [stepBank_of_instr_eq hs h (cast_hins h hs.hins)]
-      rw [br_decide_eq]; dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux]; unfold pg1 pg2; rfl
+      rw [packBr_eq, br_decide_eq]; dsimp only [stepBankAux, isCallOrRet, VM.stepSafeAux]
+      unfold pg1 pg2; rfl
     )
   · next hOp => pack_op hs (dec_op4 hOp (hdecBase 4 hOp rfl))
   · next hOp => exact stepP 5 .shlI64 .addM64 hOp rfl

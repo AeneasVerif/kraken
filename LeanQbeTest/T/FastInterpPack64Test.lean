@@ -877,6 +877,34 @@ private theorem fusedJump_safeHalts (v1 : UInt64) (b0 : UInt8) :
     checkPacked pClean ppC && ppC.dirtyOk && ppC.limbs.isEmpty &&
     !checkPacked pClean ppCForgeLimb
 
+/-! ## 3e. Promoted Opcodes (`114..126`) Zero-Cold Encoding & Decode Round-Trip -/
+
+#guard
+  let m64 : UInt64 := 0xffffffffffffffff
+  let m32 : UInt64 := 0xffffffff
+  let pPromo : Prog := {
+    code := #[
+      .addI 0 0 0x9e3779b97f4a7c15 m64,
+      .mulI 0 0 0xbf58476d1ce4e5b9 m64,
+      .subI 0 0 0x94d049bb133111eb m64,
+      .sext 1 0 32 m64,
+      .ashrI 2 1 63 0 m64,
+      .negM 2 2 m64,
+      .shlM 3 0 1 32 m32,
+      .lshr 3 3 1 32,
+      .notM 3 3 m32,
+      .cmpI 6 4 0 5 32,
+      .cmpI 7 4 0 5 32,
+      .cmpI 8 4 0 0 0,
+      .cmpI 9 4 0 0 0,
+      .ret 0]
+    fns := #[⟨0, 14, 1, 1, 5⟩]
+    fnNames := #["promo114_126"] }
+  let pp := packProg pPromo
+  let pBad127 := { pp with words := pp.words.set! 0 127 }
+  let opsOk := (List.range 13).all fun i => pp.words[i * 8]! == UInt8.ofNat (114 + i)
+  checkPacked pPromo pp && pp.cold.isEmpty && opsOk && !checkPacked pPromo pBad127
+
 /-! ## 4. Single-Line Axiom Audit (`<= std3`) Across `Pack64*` & `Entry` Exports -/
 
 /-- info:

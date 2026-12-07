@@ -340,6 +340,21 @@ name = "LeanQbeByteArrayLE"
 roots = ["LeanQbe.T.FastInterp.ByteArrayLE"]
 precompileLibrary = true
 
+# Dedicated C-codegen tuning library for Pack64VM threaded dispatch (listed after `LeanQbe`
+# so Lake's reverse `Package.findModule?` lookup gives canonical ownership to `LeanQbePack64VM`).
+[[lean_lib]]
+name = "LeanQbePack64VM"
+roots = ["LeanQbe.T.FastInterp.Pack64VM"]
+moreLeancArgs = [
+  "-O3",
+  "-DNDEBUG",
+  "-mllvm", "-tail-dup-pred-size=500",
+  "-mllvm", "-tail-dup-indirect-size=100",
+  "-mllvm", "-tail-dup-placement-threshold=100",
+  "-mllvm", "-tail-dup-size=100",
+  "-mllvm", "-enable-tail-merge=false",
+]
+
 # Fine-grained FrameCalc and FrameCalcExt libraries (replacing monolithic `.+`
 # wildcard globs so edits to downstream tactics/adapters/subsystems isolate
 # `.shared` rebuild blast radius). Uses `roots = []` so `isBuildableModule` only
