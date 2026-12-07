@@ -9,7 +9,9 @@ public import LeanQbe.T.Frontend.C0.Cpp.ElabCore
 public import LeanQbe.T.Frontend.C0.Cpp.EmitC0
 public import LeanQbe.T.Frontend.C0.Cpp.Lexer
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
+public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.Parser
+public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Elab
 public import LeanQbe.T.Frontend.C0.Layout
