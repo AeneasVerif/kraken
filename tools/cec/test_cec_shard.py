@@ -531,5 +531,315 @@ class TestCliCompatibility(unittest.TestCase):
         self.assertIn("s EQUIVALENT", res_run.stdout)
 
 
+class TestAutoShardClustering(unittest.TestCase):
+    """Test --auto-shards COI clustering and balanced parallel shard dispatch."""
+
+    def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self.tmp_dir.name)
+
+    def tearDown(self):
+        self.tmp_dir.cleanup()
+
+    def _build_interleaved_lanes_cec2(
+        self, path: pathlib.Path, bug_lane: int | None = None
+    ) -> list[list[int]]:
+        # 4 lanes sharing 2 global control PIs (c0, c1), each with two 4-bit inputs (8 PIs/lane).
+        # Output index layout is interleaved across lanes: out[4*k + lane] = lane's bit k.
+        n_lanes = 4
+        lane_w = 4
+        n_ctrl = 2
+        n_pi = n_ctrl + n_lanes * 2 * lane_w
+        gates: list[tuple[int, int]] = []
+
+        def mk_and(a: int, b: int) -> int:
+            if a == 0 or b == 0 or a == (b ^ 1):
+                return 0
+            if a == 1 or a == b:
+                return b
+            if b == 1:
+                return a
+            nid = n_pi + 1 + len(gates)
+            gates.append((a, b))
+            return nid * 2
+
+        def mk_or(a: int, b: int) -> int:
+            return mk_and(a ^ 1, b ^ 1) ^ 1
+
+        def mk_xor(a: int, b: int) -> int:
+            return mk_and(mk_or(a, b), mk_and(a, b) ^ 1)
+
+        c0, c1 = 2 * 1, 2 * 2
+        ctrl_l = mk_and(c0 ^ 1, c1)
+        ctrl_r = mk_or(c0, c1 ^ 1) ^ 1
+
+        lane_outs: list[list[tuple[int, int]]] = []
+        for l_idx in range(n_lanes):
+            base = n_ctrl + l_idx * (2 * lane_w)
+            xs = [2 * (1 + base + i) for i in range(lane_w)]
+            ys = [2 * (1 + base + lane_w + i) for i in range(lane_w)]
+            outs_l: list[tuple[int, int]] = []
+            acc_l, acc_r = ctrl_l, ctrl_r
+            for k in range(lane_w):
+                # Cumulative cone: bit k depends on xs[0..k], ys[0..k], and shared ctrl
+                acc_l = mk_xor(acc_l, mk_and(xs[k], ys[k]))
+                acc_r = mk_xor(acc_r, mk_and(ys[k], xs[k]))
+                ol = acc_l
+                or_ = acc_r ^ (1 if (bug_lane == l_idx and k == lane_w - 1) else 0)
+                outs_l.append((ol, or_))
+            lane_outs.append(outs_l)
+
+        outs: list[tuple[int, int]] = []
+        expected_groups: list[list[int]] = [[] for _ in range(n_lanes)]
+        for k in range(lane_w):
+            for l_idx in range(n_lanes):
+                expected_groups[l_idx].append(len(outs))
+                outs.append(lane_outs[l_idx][k])
+
+        cec_shard.write_cec2(path, n_pi, gates, outs)
+        return expected_groups
+
+    def test_auto_cluster_interleaved_lanes_with_shared_ctrl(self):
+        prob = self.tmp / "lanes_eq.cec2"
+        expected_groups = self._build_interleaved_lanes_cec2(prob)
+        n_pi, gates, outs = cec_shard.read_cec2(prob)
+        clusters = cec_shard.auto_cluster_outputs(n_pi, gates, outs)
+        self.assertEqual([sorted(c) for c in clusters], expected_groups)
+
+    def test_auto_shards_split_and_run_eq_and_mutated(self):
+        eq_prob = self.tmp / "lanes_eq.cec2"
+        bug_prob = self.tmp / "lanes_bug.cec2"
+        expected_groups = self._build_interleaved_lanes_cec2(eq_prob, bug_lane=None)
+        self._build_interleaved_lanes_cec2(bug_prob, bug_lane=2)
+
+        out_dir = self.tmp / "auto_split"
+        manifest = cec_shard.create_shards(
+            eq_prob, out_dir, shards=2, shard_size=None, prefix="auto",
+            trim_coi=True, auto_shards=True,
+        )
+        self.assertEqual(len(manifest), 2)
+        self.assertEqual(
+            set(manifest[0]["out_indices"]),
+            set(expected_groups[0] + expected_groups[2]),
+        )
+        self.assertEqual(
+            set(manifest[1]["out_indices"]),
+            set(expected_groups[1] + expected_groups[3]),
+        )
+
+        # Verify against real cec_sweep_gen C++ sweeper + lightweight SAT/CEH2 checker
+        sweeper_bin = self.tmp / "cec_sweep_gen"
+        subprocess.run(
+            ["g++", "-std=c++20", "-O2", "-pthread",
+             str(TOOLS_DIR / "cec_sweep_gen.cpp"), "-o", str(sweeper_bin)],
+            check=True,
+        )
+        mock_cli = self.tmp / "ceh2_verdict.py"
+        mock_cli.write_text(
+            "import struct, sys, pathlib\n"
+            "b = pathlib.Path(sys.argv[2]).read_bytes()\n"
+            "magic, n_ops = struct.unpack_from('<2I', b, 0)\n"
+            "assert magic == 0x32484543\n"
+            "pos = 8\n"
+            "has_cex = False\n"
+            "for _ in range(n_ops):\n"
+            "    tag, op_len = struct.unpack_from('<2I', b, pos)\n"
+            "    pos += 8 + op_len\n"
+            "    if tag == 5: has_cex = True\n"
+            "sys.exit(10 if has_cex else 20)\n",
+            encoding="utf-8",
+        )
+
+        res_eq = subprocess.run([
+            sys.executable, str(TOOLS_DIR / "cec_shard.py"),
+            "run", str(eq_prob),
+            "--sweeper", str(sweeper_bin),
+            "--cec-cli", f"{sys.executable} {mock_cli}",
+            "--auto-shards", "-j", "2", "--trim-coi",
+        ], capture_output=True, text=True, check=False)
+        self.assertEqual(res_eq.returncode, 20, res_eq.stderr)
+        self.assertIn("s EQUIVALENT (2 shards verified)", res_eq.stdout)
+
+        res_bug = subprocess.run([
+            sys.executable, str(TOOLS_DIR / "cec_shard.py"),
+            "run", str(bug_prob),
+            "--sweeper", str(sweeper_bin),
+            "--cec-cli", f"{sys.executable} {mock_cli}",
+            "--auto-shards", "-j", "2", "--trim-coi",
+        ], capture_output=True, text=True, check=False)
+        self.assertEqual(res_bug.returncode, 10, res_bug.stderr)
+        self.assertIn("s COUNTEREXAMPLE", res_bug.stdout)
+
+
+class TestAiger19SeqPairSharding(unittest.TestCase):
+    """Test AIGER 1.9 sequential pair step-miter building and auto-sharded dispatch."""
+
+    def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self.tmp_dir.name)
+
+    def tearDown(self):
+        self.tmp_dir.cleanup()
+
+    @staticmethod
+    def _enc_uleb(v: int) -> bytes:
+        out = bytearray()
+        while True:
+            b = v & 0x7F
+            v >>= 7
+            if v:
+                out.append(b | 0x80)
+            else:
+                out.append(b)
+                return bytes(out)
+
+    def _write_aig19(
+        self, path: pathlib.Path, I: int, latches: list[tuple[int, int]],
+        outs: list[int], ands: list[tuple[int, int]],
+        syms: list[str] | None = None,
+        bad: list[int] | None = None,
+        constr: list[int] | None = None,
+        just: list[list[int]] | None = None,
+    ) -> None:
+        L, O, A = len(latches), len(outs), len(ands)
+        M = I + L + A
+        B = len(bad or [])
+        C = len(constr or [])
+        J = len(just or [])
+        hdr = f"aig {M} {I} {L} {O} {A}"
+        if B or C or J:
+            hdr += f" {B} {C} {J} 0"
+        lines = [hdr + "\n"]
+        for nx, rst in latches:
+            lines.append(f"{nx} {rst}\n")
+        for o in outs:
+            lines.append(f"{o}\n")
+        for b in bad or []:
+            lines.append(f"{b}\n")
+        for c in constr or []:
+            lines.append(f"{c}\n")
+        for j in just or []:
+            lines.append(f"{len(j)}\n")
+        for j in just or []:
+            for jl in j:
+                lines.append(f"{jl}\n")
+        blob = bytearray("".join(lines).encode("ascii"))
+        for k, (r0, r1) in enumerate(ands):
+            lhs = 2 * (I + L + 1 + k)
+            if r0 < r1:
+                r0, r1 = r1, r0
+            blob.extend(self._enc_uleb(lhs - r0))
+            blob.extend(self._enc_uleb(r0 - r1))
+        if syms:
+            blob.extend(("".join(f"{s}\n" for s in syms)).encode("ascii"))
+        path.write_bytes(bytes(blob))
+
+    def test_seq_aiger19_auto_shards_eq_and_mutated_and_rejects_bad(self):
+        # Gold has l0 s0 (rst=0), l1 s1 (rst=1). Impl maps l0->s1 (rst=1), l1->s0 (rst=0), l2->aux (free)
+        gold = self.tmp / "seq_gold.aig"
+        impl_eq = self.tmp / "seq_impl_eq.aig"
+        impl_bug = self.tmp / "seq_impl_bug.aig"
+        impl_c1 = self.tmp / "seq_c1.aig"
+        impl_bad_rst = self.tmp / "seq_bad_rst.aig"
+
+        # Rewrite cleanly with l1 matching r0=0 (non-inverted)
+        self._write_aig19(
+            gold, I=2, latches=[(10, 0), (12, 1)], outs=[6, 8],
+            ands=[(2, 6), (4, 8)], syms=["i0 x0", "i1 x1", "l0 s0", "l1 s1"],
+            bad=[0], just=[[6]],
+        )
+        # Impl: l0=s1 (rst=1), l1=s0 (rst=0), l2=aux (rst=0); vars x0=2,x1=4,s1=6,s0=8,aux=10
+        # s1_nx = (4,6)->12, (12,12)->14; s0_nx = (2,8)->16; outs=[8, 6]
+        self._write_aig19(
+            impl_eq, I=2, latches=[(14, 1), (16, 0), (2, 0)], outs=[8, 6],
+            ands=[(4, 6), (12, 12), (2, 8)], syms=["i0 x0", "i1 x1", "l0 s1", "l1 s0", "l2 aux"],
+            bad=[0], just=[[6]],
+        )
+        self._write_aig19(
+            impl_bug, I=2, latches=[(14, 1), (17, 0), (2, 0)], outs=[8, 6],
+            ands=[(4, 6), (12, 12), (2, 8)], syms=["i0 x0", "i1 x1", "l0 s1", "l1 s0", "l2 aux"],
+        )
+        self._write_aig19(
+            impl_c1, I=1, latches=[], outs=[2], ands=[], constr=[2],
+        )
+        self._write_aig19(
+            impl_bad_rst, I=2, latches=[(14, 1), (16, 1), (2, 0)], outs=[8, 6],
+            ands=[(4, 6), (12, 12), (2, 8)], syms=["i0 x0", "i1 x1", "l0 s1", "l1 s0", "l2 aux"],
+        )
+
+        # Reject C > 0 and reset mismatch
+        with self.assertRaisesRegex(ValueError, "constraints"):
+            cec_shard.build_aiger_pair_cec2(gold, impl_c1)
+        with self.assertRaisesRegex(ValueError, "reset mismatch"):
+            cec_shard.build_aiger_pair_cec2(gold, impl_bad_rst, match_mode="name", allow_free_impl=True)
+
+        sweeper_bin = self.tmp / "cec_sweep_gen"
+        subprocess.run(
+            ["g++", "-std=c++20", "-O2", "-pthread",
+             str(TOOLS_DIR / "cec_sweep_gen.cpp"), "-o", str(sweeper_bin)],
+            check=True,
+        )
+        mock_cli = self.tmp / "ceh2_verdict.py"
+        mock_cli.write_text(
+            "import struct, sys, pathlib\n"
+            "b = pathlib.Path(sys.argv[2]).read_bytes()\n"
+            "magic, n_ops = struct.unpack_from('<2I', b, 0)\n"
+            "assert magic == 0x32484543\n"
+            "pos, has_cex = 8, False\n"
+            "for _ in range(n_ops):\n"
+            "    tag, op_len = struct.unpack_from('<2I', b, pos)\n"
+            "    pos += 8 + op_len\n"
+            "    if tag == 5: has_cex = True\n"
+            "sys.exit(10 if has_cex else 20)\n",
+            encoding="utf-8",
+        )
+
+        # 2 lanes (x0/s0 vs x1/s1) auto-sharded into 2 balanced COI shards -> rc=20
+        split_dir = self.tmp / "seq_shards"
+        res_eq = subprocess.run([
+            sys.executable, str(TOOLS_DIR / "cec_shard.py"),
+            "run", "--aig0", str(gold), "--aig1", str(impl_eq),
+            "--match-mode", "name", "--allow-free-impl",
+            "--sweeper", str(sweeper_bin),
+            "--cec-cli", f"{sys.executable} {mock_cli}",
+            "--auto-shards", "-j", "2", "--trim-coi",
+            "--work-dir", str(split_dir), "--keep-shards",
+        ], capture_output=True, text=True, check=False)
+        self.assertEqual(res_eq.returncode, 20, res_eq.stderr)
+        manifest = json.loads((split_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(manifest["shards"]), 2)
+
+        # Mutated sequential pair -> rc=10
+        res_bug = subprocess.run([
+            sys.executable, str(TOOLS_DIR / "cec_shard.py"),
+            "run", "--aig0", str(gold), "--aig1", str(impl_bug),
+            "--match-mode", "name", "--allow-free-impl",
+            "--sweeper", str(sweeper_bin),
+            "--cec-cli", f"{sys.executable} {mock_cli}",
+            "--auto-shards", "-j", "2", "--trim-coi",
+        ], capture_output=True, text=True, check=False)
+        self.assertEqual(res_bug.returncode, 10, res_bug.stderr)
+        self.assertIn("s COUNTEREXAMPLE", res_bug.stdout)
+
+        # Direct unsharded pair verifier path (--cec-pair-cli --shards 1)
+        mock_pair_cli = self.tmp / "mock_pair_cli.py"
+        mock_pair_cli.write_text(
+            "import sys\n"
+            "assert len(sys.argv) >= 5\n"
+            "sys.exit(20)\n",
+            encoding="utf-8",
+        )
+        res_pair = subprocess.run([
+            sys.executable, str(TOOLS_DIR / "cec_shard.py"),
+            "run", "--aig0", str(gold), "--aig1", str(impl_eq),
+            "--match-mode", "name", "--allow-free-impl",
+            "--sweeper", str(sweeper_bin),
+            "--cec-pair-cli", f"{sys.executable} {mock_pair_cli}",
+            "--shards", "1",
+        ], capture_output=True, text=True, check=False)
+        self.assertEqual(res_pair.returncode, 20, res_pair.stderr)
+        self.assertIn("EQUIVALENT", res_pair.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

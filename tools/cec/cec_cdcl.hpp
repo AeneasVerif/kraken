@@ -17,13 +17,20 @@ class CdclSolver {
 
   void init(uint32_t n_vars) {
     nv_ = n_vars;
+    n_orig_clauses_ = 0;
     ok_ = true;
     level0_confl_ = kNoClause;
     qhead_ = 0;
     var_inc_ = 1.0;
     clauses_.clear();
-    deps_.clear();
-    watches_.assign(2u * n_vars, {});
+    lit_pool_.clear();
+    dep_pool_.clear();
+    if (watches_.size() < 2u * n_vars) {
+      watches_.resize(2u * n_vars);
+    }
+    for (uint32_t i = 0; i < 2u * n_vars; ++i) {
+      watches_[i].clear();
+    }
     val_.assign(n_vars, -1);
     saved_phase_.assign(n_vars, 0);
     level_.assign(n_vars, 0);
@@ -37,6 +44,11 @@ class CdclSolver {
     for (uint32_t v = 0; v < n_vars; ++v) {
       heap_push(v);
     }
+  }
+
+  void reserve_clauses(uint32_t n_clauses, uint32_t n_lits) {
+    clauses_.reserve(n_clauses);
+    lit_pool_.reserve(n_lits);
   }
 
   void set_orig_clause_boundary() { n_orig_clauses_ = static_cast<uint32_t>(clauses_.size()); }
@@ -61,7 +73,7 @@ class CdclSolver {
     }
     if (lits.size() == 1u) {
       const uint32_t l = lits[0];
-      const uint32_t cid = add_clause_raw(std::move(lits), false, {});
+      const uint32_t cid = add_clause_raw(lits.data(), 1u, false, nullptr, 0u);
       const int lv = lit_val(l);
       if (lv == 0) {
         ok_ = false;
@@ -75,7 +87,27 @@ class CdclSolver {
     }
     const uint32_t l0 = lits[0];
     const uint32_t l1 = lits[1];
-    const uint32_t cid = add_clause_raw(std::move(lits), false, {});
+    const uint32_t cid =
+        add_clause_raw(lits.data(), static_cast<uint32_t>(lits.size()), false, nullptr, 0u);
+    watches_[l0].push_back({cid, l1});
+    watches_[l1].push_back({cid, l0});
+    return true;
+  }
+
+  // Fast-path 2-literal and 3-literal clause insertion (caller guarantees distinct vars).
+  bool add_clause_2(uint32_t l0, uint32_t l1) {
+    if (!ok_) return false;
+    const uint32_t arr[2] = {l0, l1};
+    const uint32_t cid = add_clause_raw(arr, 2u, false, nullptr, 0u);
+    watches_[l0].push_back({cid, l1});
+    watches_[l1].push_back({cid, l0});
+    return true;
+  }
+
+  bool add_clause_3(uint32_t l0, uint32_t l1, uint32_t l2) {
+    if (!ok_) return false;
+    const uint32_t arr[3] = {l0, l1, l2};
+    const uint32_t cid = add_clause_raw(arr, 3u, false, nullptr, 0u);
     watches_[l0].push_back({cid, l1});
     watches_[l1].push_back({cid, l0});
     return true;
@@ -95,8 +127,6 @@ class CdclSolver {
     uint64_t conflicts = 0;
     uint32_t restart_idx = 0;
     uint64_t next_restart = 100ULL * luby(restart_idx);
-    std::vector<uint32_t> learnt;
-    std::vector<uint32_t> cdeps;
 
     while (true) {
       const uint32_t confl = propagate();
@@ -112,15 +142,19 @@ class CdclSolver {
           return SatStatus::Unknown;
         }
         uint32_t bt = 0;
-        analyze(confl, learnt, bt, cdeps);
+        analyze(confl, learnt_, bt, cdeps_);
         cancel_until(bt);
-        if (learnt.size() == 1u) {
-          const uint32_t cid = add_clause_raw(std::move(learnt), true, std::move(cdeps));
-          enqueue(clauses_[cid].lits[0], cid);
+        if (learnt_.size() == 1u) {
+          const uint32_t l0 = learnt_[0];
+          const uint32_t cid = add_clause_raw(
+              learnt_.data(), 1u, true, cdeps_.data(), static_cast<uint32_t>(cdeps_.size()));
+          enqueue(l0, cid);
         } else {
-          const uint32_t l0 = learnt[0];
-          const uint32_t l1 = learnt[1];
-          const uint32_t cid = add_clause_raw(std::move(learnt), true, std::move(cdeps));
+          const uint32_t l0 = learnt_[0];
+          const uint32_t l1 = learnt_[1];
+          const uint32_t cid = add_clause_raw(
+              learnt_.data(), static_cast<uint32_t>(learnt_.size()), true,
+              cdeps_.data(), static_cast<uint32_t>(cdeps_.size()));
           watches_[l0].push_back({cid, l1});
           watches_[l1].push_back({cid, l0});
           enqueue(l0, cid);
@@ -164,17 +198,18 @@ class CdclSolver {
     while (!stk.empty()) {
       const uint32_t cid = stk.back();
       stk.pop_back();
+      const Clause& cl = clauses_[cid];
       if (cid < n_orig_clauses_) {
         orig_used[cid] = 1;
-        for (uint32_t l : clauses_[cid].lits) {
-          const uint32_t v = l >> 1;
+        for (uint32_t i = 0; i < cl.lit_len; ++i) {
+          const uint32_t v = lit_pool_[cl.lit_off + i] >> 1;
           if (level_[v] == 0 && reason_[v] != kNoClause) {
             push_cid(reason_[v]);
           }
         }
       } else {
-        for (uint32_t d : deps_[cid]) {
-          push_cid(d);
+        for (uint32_t i = 0; i < cl.dep_len; ++i) {
+          push_cid(dep_pool_[cl.dep_off + i]);
         }
       }
     }
@@ -186,7 +221,10 @@ class CdclSolver {
   static constexpr uint32_t kNoVar = 0xFFFFFFFFu;
 
   struct Clause {
-    std::vector<uint32_t> lits;
+    uint32_t lit_off = 0;
+    uint32_t lit_len = 0;
+    uint32_t dep_off = 0;
+    uint32_t dep_len = 0;
     bool learnt = false;
   };
   struct Watch {
@@ -202,7 +240,8 @@ class CdclSolver {
   double var_inc_ = 1.0;
 
   std::vector<Clause> clauses_;
-  std::vector<std::vector<uint32_t>> deps_;
+  std::vector<uint32_t> lit_pool_;
+  std::vector<uint32_t> dep_pool_;
   std::vector<std::vector<Watch>> watches_;
   std::vector<int8_t> val_;
   std::vector<int8_t> saved_phase_;
@@ -214,6 +253,9 @@ class CdclSolver {
   std::vector<uint32_t> heap_;
   std::vector<uint32_t> trail_;
   std::vector<uint32_t> trail_lim_;
+  std::vector<uint32_t> learnt_;
+  std::vector<uint32_t> cdeps_;
+  std::vector<uint32_t> to_clear_;
 
   uint32_t decision_level() const { return static_cast<uint32_t>(trail_lim_.size()); }
 
@@ -222,10 +264,16 @@ class CdclSolver {
     return v < 0 ? -1 : (static_cast<int>(v) ^ static_cast<int>(l & 1u));
   }
 
-  uint32_t add_clause_raw(std::vector<uint32_t> lits, bool learnt, std::vector<uint32_t> deps) {
+  uint32_t add_clause_raw(const uint32_t* lits, uint32_t lit_len, bool learnt,
+                          const uint32_t* deps, uint32_t dep_len) {
     const uint32_t cid = static_cast<uint32_t>(clauses_.size());
-    clauses_.push_back({std::move(lits), learnt});
-    deps_.push_back(std::move(deps));
+    const uint32_t loff = static_cast<uint32_t>(lit_pool_.size());
+    lit_pool_.insert(lit_pool_.end(), lits, lits + lit_len);
+    const uint32_t doff = static_cast<uint32_t>(dep_pool_.size());
+    if (dep_len > 0) {
+      dep_pool_.insert(dep_pool_.end(), deps, deps + dep_len);
+    }
+    clauses_.push_back({loff, lit_len, doff, dep_len, learnt});
     return cid;
   }
 
@@ -348,7 +396,9 @@ class CdclSolver {
           ws[j++] = w;
           continue;
         }
-        auto& lits = clauses_[w.cref].lits;
+        const Clause& cl = clauses_[w.cref];
+        uint32_t* lits = &lit_pool_[cl.lit_off];
+        const uint32_t lit_len = cl.lit_len;
         if (lits[0] == fp) {
           std::swap(lits[0], lits[1]);
         }
@@ -358,7 +408,7 @@ class CdclSolver {
           continue;
         }
         bool found = false;
-        for (size_t k = 2; k < lits.size(); ++k) {
+        for (uint32_t k = 2; k < lit_len; ++k) {
           if (lit_val(lits[k]) != 0) {
             lits[1] = lits[k];
             lits[k] = fp;
@@ -387,7 +437,7 @@ class CdclSolver {
     out_learnt.clear();
     out_learnt.push_back(0u);
     out_deps.clear();
-    std::vector<uint32_t> to_clear;
+    to_clear_.clear();
     int path_c = 0;
     uint32_t p = kNoVar;
     int index = static_cast<int>(trail_.size()) - 1;
@@ -395,14 +445,16 @@ class CdclSolver {
 
     do {
       out_deps.push_back(confl_cid);
-      const auto& lits = clauses_[confl_cid].lits;
-      const size_t start = (p == kNoVar) ? 0u : 1u;
-      for (size_t i = start; i < lits.size(); ++i) {
+      const Clause& cl = clauses_[confl_cid];
+      const uint32_t* lits = &lit_pool_[cl.lit_off];
+      const uint32_t lit_len = cl.lit_len;
+      const uint32_t start = (p == kNoVar) ? 0u : 1u;
+      for (uint32_t i = start; i < lit_len; ++i) {
         const uint32_t q = lits[i];
         const uint32_t v = q >> 1;
         if (!seen_[v]) {
           seen_[v] = 1;
-          to_clear.push_back(v);
+          to_clear_.push_back(v);
           if (level_[v] > 0) {
             var_bump(v);
             if (level_[v] >= dl) {
@@ -424,7 +476,7 @@ class CdclSolver {
     } while (path_c > 0);
 
     out_learnt[0] = p ^ 1u;
-    for (uint32_t v : to_clear) seen_[v] = 0;
+    for (uint32_t v : to_clear_) seen_[v] = 0;
 
     if (out_learnt.size() == 1u) {
       out_bt = 0;

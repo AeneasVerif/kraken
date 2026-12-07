@@ -214,6 +214,7 @@ inline bool try_orient_and_verify(
   size_t orig_pi_coi_cnt = 0u;
   bool has_coi_merge = false;
   size_t pi_coi_merge_cnt = 0u;
+  std::vector<uint8_t> in_b_coi;
   if (!swept.pre_merges.empty()) {
     std::vector<uint32_t> b_roots;
     b_roots.reserve(2u * w);
@@ -221,7 +222,6 @@ inline bool try_orient_and_verify(
       b_roots.push_back(pairs_in[lsb_trim + j].first);
       b_roots.push_back(pairs_in[lsb_trim + j].second);
     }
-    std::vector<uint8_t> in_b_coi;
     mark_reachable(AigView::from_prob(prob), b_roots, in_b_coi);
     for (uint32_t pi = 1u; pi <= prob.n_pi && pi < in_b_coi.size(); ++pi) {
       if (in_b_coi[pi]) ++orig_pi_coi_cnt;
@@ -367,55 +367,84 @@ inline bool try_orient_and_verify(
     }
     const PreArtSwept* active_swept = &swept;
     bool ok = false;
-    const bool no_shrink = (has_coi_merge && pk.cut_w.size() >= orig_pi_coi_cnt);
-    if (no_shrink) {
-      const PreArtSwept& cswept = get_clean_swept();
-      OrientPack cpk;
-      bool c_triv = false;
-      if (pack_only(cswept, pairs_in, orient, cpk, c_triv)) {
-        if (!po_cut_skip(cpk) &&
-            !(oi == 1 && prev_clean_ran && !prev_clean_ok && is_sym_swapped(cpk, prev_clean_pk))) {
-          uint64_t clean_ms = verify_ms;
-          if (!cfg.deadline_explicit && w >= 64u && cpk.cut_w.size() <= 64u) {
-            clean_ms = std::max<uint64_t>(clean_ms, 6500ULL);
-          }
-          ok = verify_packed(cswept, orient, clean_ms,
-                             cfg.arisca_max_terms, "verify_clean", cpk);
-          if (oi == 0) {
-            prev_clean_pk = cpk;
-            prev_clean_ran = true;
-            prev_clean_ok = ok;
-          }
-          if (ok) {
-            pk = std::move(cpk);
-            active_swept = &cswept;
-          }
-        }
-      } else if (c_triv) {
+    auto try_verify_swept = [&]() -> bool {
+      if (po_cut_skip(pk) ||
+          (oi == 1 && prev_swept_ran && !prev_swept_ok && is_sym_swapped(pk, prev_swept_pk))) {
         return false;
       }
-      if (!ok && has_pi_coi_merge && !po_cut_skip(pk) &&
-          !(oi == 1 && prev_swept_ran && !prev_swept_ok && is_sym_swapped(pk, prev_swept_pk))) {
-        ok = verify_packed(swept, orient, verify_ms,
-                           cfg.arisca_max_terms, "verify", pk);
-        if (oi == 0) {
-          prev_swept_pk = pk;
-          prev_swept_ran = true;
-          prev_swept_ok = ok;
+      const bool res = verify_packed(swept, orient, verify_ms,
+                                     cfg.arisca_max_terms, "verify", pk);
+      if (oi == 0) {
+        prev_swept_pk = pk;
+        prev_swept_ran = true;
+        prev_swept_ok = res;
+      }
+      return res;
+    };
+    auto try_verify_clean = [&](bool& out_c_triv) -> bool {
+      out_c_triv = false;
+      const PreArtSwept& cswept = get_clean_swept();
+      OrientPack cpk;
+      if (!pack_only(cswept, pairs_in, orient, cpk, out_c_triv)) {
+        return false;
+      }
+      if (po_cut_skip(cpk) ||
+          (oi == 1 && prev_clean_ran && !prev_clean_ok && is_sym_swapped(cpk, prev_clean_pk))) {
+        return false;
+      }
+      uint64_t clean_ms = verify_ms;
+      if (!cfg.deadline_explicit && w >= 64u && cpk.cut_w.size() <= 64u) {
+        clean_ms = std::max<uint64_t>(clean_ms, 6500ULL);
+      }
+      const bool res = verify_packed(cswept, orient, clean_ms,
+                                     cfg.arisca_max_terms, "verify_clean", cpk);
+      if (oi == 0) {
+        prev_clean_pk = cpk;
+        prev_clean_ran = true;
+        prev_clean_ok = res;
+      }
+      if (res) {
+        pk = std::move(cpk);
+        active_swept = &cswept;
+      }
+      return res;
+    };
+
+    const bool strict_no_shrink = (has_coi_merge && pk.cut_w.size() >= orig_pi_coi_cnt);
+    bool has_cone_merge = false;
+    if (has_coi_merge && !strict_no_shrink &&
+        pk.cut_w.size() + 4u >= orig_pi_coi_cnt &&
+        orig_pi_coi_cnt <= std::max<size_t>(2u * w + 8u, max_po_cut)) {
+      std::unordered_set<uint32_t> cone_set(pk.cone_w.begin(), pk.cone_w.end());
+      for (const auto& pm : swept.pre_merges) {
+        if (pm.orig_gate < in_b_coi.size() && in_b_coi[pm.orig_gate]) {
+          const uint32_t mapped_nd = swept.pre_subst[pm.orig_gate] >> 1;
+          if (cone_set.count(mapped_nd)) {
+            has_cone_merge = true;
+            break;
+          }
         }
       }
+    }
+    const bool prefer_clean_slight_shrink =
+        (has_coi_merge && !strict_no_shrink && !has_pi_coi_merge && has_cone_merge &&
+         pk.cut_w.size() + 4u >= orig_pi_coi_cnt &&
+         orig_pi_coi_cnt <= 2u * w + 8u);
+    if (strict_no_shrink || prefer_clean_slight_shrink) {
+      bool c_triv = false;
+      ok = try_verify_clean(c_triv);
+      if (c_triv) return false;
+      if (!ok && (has_pi_coi_merge || !strict_no_shrink)) {
+        ok = try_verify_swept();
+      }
     } else {
-      const bool skip_swept =
-          po_cut_skip(pk) ||
-          (oi == 1 && prev_swept_ran && !prev_swept_ok && is_sym_swapped(pk, prev_swept_pk));
-      if (!skip_swept) {
-        ok = verify_packed(swept, orient, verify_ms,
-                           cfg.arisca_max_terms, "verify", pk);
-        if (oi == 0) {
-          prev_swept_pk = pk;
-          prev_swept_ran = true;
-          prev_swept_ok = ok;
-        }
+      ok = try_verify_swept();
+      if (!ok && has_coi_merge &&
+          orig_pi_coi_cnt <= std::max<size_t>(2u * w + 8u, pk.cut_w.size() + 8u) &&
+          orig_pi_coi_cnt <= ((tag.rfind("internal", 0) == 0) ? (4u * w) : max_po_cut)) {
+        bool c_triv = false;
+        ok = try_verify_clean(c_triv);
+        if (c_triv) return false;
       }
     }
     if (!ok) continue;
