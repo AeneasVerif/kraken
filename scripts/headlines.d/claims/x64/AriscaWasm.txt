@@ -8,3 +8,5 @@ LeanQbe.Claims.X64.AriscaWasm LeanQbe.Claims.X64.AriscaWasm.ariscaX64WasmFull_by
 LeanQbe.Claims.X64.AriscaWasm LeanQbe.Claims.X64.AriscaWasm.ariscaX64WasmGuest_stack_bound
 LeanQbe.Claims.X64.AriscaWasm LeanQbe.Claims.X64.AriscaWasm.ariscaX64WasmGuest_linked_fnSpec
 LeanQbe.Claims.X64.AriscaWasm LeanQbe.Claims.X64.AriscaWasm.ariscaX64WasmGuest_bytes_eventually
+LeanQbe.Claims.X64.AriscaWasm LeanQbe.Claims.X64.AriscaWasm.ariscaX64WasmGuest_wasmBytes_decode
+LeanQbe.Claims.X64.AriscaWasm LeanQbe.Claims.X64.AriscaWasm.ariscaX64WasmGuest_wasmBytes_size
