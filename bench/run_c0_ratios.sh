@@ -17,14 +17,16 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-FI_BIN="$ROOT/.lake/build/bin/fastinterp_bench"
-LQBE_BIN="$ROOT/.lake/build/bin/leanqbe"
+FI_BIN="${FI_BIN:-$ROOT/.lake/build/bin/fastinterp_bench}"
+LQBE_BIN="${LQBE_BIN:-$ROOT/.lake/build/bin/leanqbe}"
 MEM_MAX="${FI_BENCH_MEM:-16G}"
 WORK_MIB="${FI_BENCH_WORK_MIB:-4}"
 WORK_BYTES="$((WORK_MIB * 1024 * 1024))"
 FUEL="${FI_BENCH_FUEL:-1000000000}"
 REPS="${FI_BENCH_REPS:-3}"
 CPU_SPEC="${FI_BENCH_CPU:-auto}"
+INL_POLICY="${LQBE_INLINE_POLICY:-generic}"
+KISSAT_INL="${LQBE_KISSAT_INLINE:-pgo}"
 PIN_ENABLE=1
 SAVE_OUT=""
 
@@ -61,8 +63,18 @@ while [ "$#" -gt 0 ]; do
       SAVE_OUT="$2"
       shift 2
       ;;
+    --inline-policy)
+      [ "$#" -ge 2 ] || { echo "ERROR: --inline-policy requires <generic|const40>" >&2; exit 2; }
+      INL_POLICY="$2"
+      shift 2
+      ;;
+    --kissat-inline)
+      [ "$#" -ge 2 ] || { echo "ERROR: --kissat-inline requires <pgo|generic>" >&2; exit 2; }
+      KISSAT_INL="$2"
+      shift 2
+      ;;
     -h|--help)
-      echo "usage: $0 [--reps <R>] [--cpu <id|auto> | --no-pin] [--save <path>]"
+      echo "usage: $0 [--reps <R>] [--cpu <id|auto> | --no-pin] [--inline-policy <generic|const40>] [--kissat-inline <pgo|generic>] [--save <path>]"
       exit 0
       ;;
     *)
@@ -79,7 +91,7 @@ if [ "${SKIP_BUILD:-0}" != "1" ] || [ ! -x "$FI_BIN" ] || [ ! -x "$LQBE_BIN" ] |
   env -u C_INCLUDE_PATH -u CPATH bash "$ROOT/scripts/build_bounded.sh" \
     -j "${FI_BUILD_JOBS:-2}" -m "${FI_BUILD_MEM:-18G}" -t 1200 --wfail \
     fastinterp_bench leanqbe \
-    LeanQbe.T.MainInline LeanQbe.T.Examples.Kissat.Src.InlPolicy \
+    LeanQbe.T.MainInline LeanQbe.T.InlinePlan LeanQbe.T.Examples.Kissat.Src.InlPolicy \
     LeanQbe.T.Amd64.Targ LeanQbe.T.Amd64.PrintATTAlign
 fi
 
@@ -207,15 +219,19 @@ timeout 60 "$CC" "${DRV_CFLAGS[@]}" -DBENCH_CEC "$DRV" \
   -o "$TMP/bin/cec_c"
 
 echo ""
-echo "== 2. Emitting & linking LeanQbe x86-64 native binaries across all 8 C0 programs =="
-timeout 60 "$LQBE_BIN" lrat_bytes >"$TMP/qbe_asm/lrat_qbe.s"
+echo "== 2. Emitting & linking LeanQbe x86-64 native binaries (policy=$INL_POLICY, kissat=$KISSAT_INL) =="
+if [ "$INL_POLICY" = "const40" ]; then
+  timeout 60 "$LQBE_BIN" lrat_bytes >"$TMP/qbe_asm/lrat_qbe.s"
+fi
 
 cat >"$TMP/EmitAllX64.lean" <<'LEAN'
 import LeanQbe.T.Notation
 import LeanQbe.T.MainInline
+import LeanQbe.T.InlinePlan
 import LeanQbe.T.Driver
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Amd64.PrintATTAlign
+import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Examples.UnionFindProg
 import LeanQbe.T.LeanLCNF.LcnfC0Full
@@ -232,6 +248,7 @@ import LeanQbe.T.Examples.Kissat.Src.InlPolicy
 set_option autoImplicit false
 
 open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Native.Collatz
 open LeanQbe.T.Examples.UnionFind
 open LeanQbe.T.LeanLCNF
@@ -342,17 +359,32 @@ private def emitOne (tag : String) (fns : List Fn) (outPath : String) : IO Unit 
   IO.FS.writeFile outPath (Driver.emitAsm (fun c => toATTAligned c ++ "\n") fns dirs)
   IO.println s!"  emitted {tag} ({fns.length} fns) in {(← IO.monoMsNow) - t0} ms"
 
+private def applyC0Inl (pol : String) (M : Module) : Module :=
+  if pol == "const40" then M.optInline else M.optInlineGeneric
+
 def main (args : List String) : IO Unit := do
-  let [outDir] := args | throw (IO.userError "usage: EmitAllX64 <out_dir>")
-  emitOne "collatz" (({ fns := [collatzCheckFn, collatzSweepFn] } : Module).optInline).fns
+  let [outDir, pol, kPol] := args
+    | throw (IO.userError "usage: EmitAllX64 <out_dir> <generic|const40> <pgo|generic>")
+  if pol != "const40" then
+    emitOne "lrat" (applyC0Inl pol { fns := lratBytesFns }).fns s!"{outDir}/lrat_qbe.s"
+  emitOne "collatz" (applyC0Inl pol { fns := [collatzCheckFn, collatzSweepFn] }).fns
     s!"{outDir}/collatz_qbe.s"
   emitOne "uf" (ufFns ++ [ufBenchRunFn]) s!"{outDir}/uf_qbe.s"
-  emitOne "bignum" (bignumFiMod.optInline).fns s!"{outDir}/bignum_qbe.s"
-  emitOne "arisca" (ariscaFiMod.optInline).fns s!"{outDir}/arisca_qbe.s"
-  emitOne "bitblast" ((bitblastModule.optInline).fns ++ [bv_solve_fi])
-    s!"{outDir}/bitblast_qbe.s"
-  emitOne "cec" ((cecCoreModule.optInline).fns ++ [cec_check_fi]) s!"{outDir}/cec_qbe.s"
-  emitOne "kissat" (kissatModule.optInlinePolicy kissatInlPolicy).fns s!"{outDir}/kissat_qbe.s"
+  emitOne "bignum" (applyC0Inl pol bignumFiMod).fns s!"{outDir}/bignum_qbe.s"
+  emitOne "arisca" (applyC0Inl pol ariscaFiMod).fns s!"{outDir}/arisca_qbe.s"
+  let bvMod : Module := { bitblastModule with fns := bitblastModule.fns ++ [bv_solve_fi] }
+  let cecMod : Module := { cecCoreModule with fns := cecCoreModule.fns ++ [cec_check_fi] }
+  if pol == "const40" then
+    emitOne "bitblast" ((bitblastModule.optInline).fns ++ [bv_solve_fi])
+      s!"{outDir}/bitblast_qbe.s"
+    emitOne "cec" ((cecCoreModule.optInline).fns ++ [cec_check_fi]) s!"{outDir}/cec_qbe.s"
+  else
+    emitOne "bitblast" (applyC0Inl pol bvMod).fns s!"{outDir}/bitblast_qbe.s"
+    emitOne "cec" (applyC0Inl pol cecMod).fns s!"{outDir}/cec_qbe.s"
+  let kMod :=
+    if kPol == "generic" then kissatModule.optInlineGeneric
+    else kissatModule.optInlinePolicy kissatInlPolicy
+  emitOne "kissat" kMod.fns s!"{outDir}/kissat_qbe.s"
 LEAN
 
 # Compile EmitAllX64 to a native binary in $TMP linking existing `.lake/build/ir` objects so
@@ -360,9 +392,11 @@ LEAN
 cat >"$TMP/ClosureProbe.lean" <<'LEAN'
 import Lean
 import LeanQbe.T.MainInline
+import LeanQbe.T.InlinePlan
 import LeanQbe.T.Driver
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Amd64.PrintATTAlign
+import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Examples.UnionFindProg
 import LeanQbe.T.LeanLCNF.LcnfC0Full
@@ -410,7 +444,7 @@ while IFS= read -r m; do
         emit_objs+=("$KIR/$p.c.o.export")
       else
         ko="$TMP/emit_obj/$(echo "$m" | tr . _).o"
-        timeout 120 leanc -c -O2 -DLEAN_EXPORTING "$KIR/$p.c" -o "$ko"
+        timeout 120 leanc -c -O0 -DLEAN_EXPORTING "$KIR/$p.c" -o "$ko"
         emit_objs+=("$ko")
       fi
       ;;
@@ -420,7 +454,7 @@ done <"$TMP/closure.txt"
 timeout 120 lake env lean -R "$TMP" -c "$TMP/emit_obj/EmitAllX64.c" "$TMP/EmitAllX64.lean"
 timeout 120 leanc -c -O2 "$TMP/emit_obj/EmitAllX64.c" -o "$TMP/emit_obj/EmitAllX64.o"
 timeout 120 leanc -o "$TMP/bin/EmitAllX64" "${emit_objs[@]}" "$TMP/emit_obj/EmitAllX64.o"
-timeout 180 "$TMP/bin/EmitAllX64" "$TMP/qbe_asm"
+timeout 180 "$TMP/bin/EmitAllX64" "$TMP/qbe_asm" "$INL_POLICY" "$KISSAT_INL"
 
 cat >"$TMP/qbe_asm/lcnf_panic_stub.c" <<'EOF'
 #include <stdint.h>
