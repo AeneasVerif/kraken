@@ -8,9 +8,10 @@ public import Kraken.X64.PrintATT
 
 Thin x86-64 instantiation of `LeanQbe.T.PrintAlignCommon`, emitting `.p2align 4` before non-local
 function-entry `.label` directives, unconditional `.p2align 5` (32B) before zero-fallthrough
-small-innermost call-free backward-branch loop headers, and `.p2align 5,,12` before all other
-zero-fallthrough backward-branch loop-header `.label` directives (suppressing fallthrough
-`.p2align` NOPs).
+small-innermost call-free backward-branch loop headers and top-level tiny (`<= 8` insns)
+call-free scan loops (even on fallthrough, preventing Zen 3 64B cache-line split cliffs), and
+`.p2align 5,,12` before all other zero-fallthrough backward-branch loop-header `.label`
+directives (keeping `FallNOP = 0` on all `> 8`-insn and nested fallthrough loops).
 -/
 
 set_option autoImplicit false
@@ -83,21 +84,37 @@ def detectSmallInnerLoopHeaders (p : List Directive)
   PrintAlignCommon.detectSmallInnerLoopHeaders
     labelOf? jmpTarget? isInsn isCall isUncondTerm p maxInsns
 
+/-- Return whether `l` is a top-level tiny call-free scan loop header in `p`. -/
+def isTinyFallLoopHeader (p : List Directive) (l : Label)
+    (maxInsns : Nat := PrintAlignCommon.defaultTinyFallLoopMaxInsns) : Bool :=
+  (PrintAlignCommon.tinyFallLoopHeaderSet
+    labelOf? jmpTarget? isInsn isCall isUncondTerm p maxInsns).contains l
+
+/-- Return all top-level tiny call-free scan loop-header labels in `p` in order. -/
+def detectTinyFallLoopHeaders (p : List Directive)
+    (maxInsns : Nat := PrintAlignCommon.defaultTinyFallLoopMaxInsns) : List Label :=
+  PrintAlignCommon.detectTinyFallLoopHeaders
+    labelOf? jmpTarget? isInsn isCall isUncondTerm p maxInsns
+
 /-- Print `p` in AT&T syntax, optionally inserting `innerAlignDir?` before zero-fallthrough
-small-innermost loop-header labels, `alignDir?` before other zero-fallthrough backward-branch
-loop-header labels (suppressing fallthrough `.p2align` NOPs), and `entryAlign?` before non-local
-function-entry labels. -/
+small-innermost loop-header labels (and top-level tiny call-free scan loops `<= tinyFallMaxInsns`
+even on fallthrough), `alignDir?` before other zero-fallthrough backward-branch loop-header
+labels, and `entryAlign?` before non-local function-entry labels. -/
 def toATTWithAlign (alignDir? : Option String) (p : List Directive)
     (entryAlign? : Option String := none)
-    (innerAlignDir? : Option String := none) : String :=
+    (innerAlignDir? : Option String := none)
+    (tinyFallMaxInsns : Nat := 0) : String :=
   PrintAlignCommon.printWithInnerAlign labelOf? jmpTarget? isInsn isCall isUncondTerm
     Kraken.X64.toATT ATT.directive alignDir? p entryAlign? innerAlignDir?
+    PrintAlignCommon.defaultSmallLoopMaxInsns true tinyFallMaxInsns
 
 /-- Print `p` in AT&T syntax with `.p2align 4` before non-local function entries, `.p2align 5`
-before zero-fallthrough small-innermost call-free loop headers, and `.p2align 5,,12` before all
-other zero-fallthrough backward-branch loop headers. -/
+before zero-fallthrough small-innermost call-free loop headers and top-level tiny (`<= 8` insns)
+call-free scan loops, and `.p2align 5,,12` before all other zero-fallthrough backward-branch loop
+headers. -/
 def toATTAligned (p : List Directive) : String :=
   toATTWithAlign (some loopAlignDirective) p
     (some entryAlignDirective) (some innerLoopAlignDirective)
+    PrintAlignCommon.defaultTinyFallLoopMaxInsns
 
 end LeanQbe.T.Amd64
