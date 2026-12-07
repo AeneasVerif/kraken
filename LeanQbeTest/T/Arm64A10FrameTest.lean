@@ -322,6 +322,12 @@ meta def inPlaceBinRematFn : Fn :=
     .let_ (op2 (.xor i64) (.var diff) (.var base)) fun (res, ()) =>
     .ret (.var res, ())⟩
 
+/-- 1-CSR view of `armTarget.toIsa` (`Hints` type identical to `armTarget.toIsa.Hints`) so `base`
+saturates `.X19` and deterministically exercises `SpillRemat` elision on `pLarge`/`pNeg`/`pOff`. -/
+meta def arm1CsIsa : Isa :=
+  { armTarget.toIsa with
+    frame := { armFrame with calleeSaved := [.reg .X19] } }
+
 meta def chkMod (fs : List Fn) : Bool :=
   let hs := fs.map (Fn.computeHints armTarget.toIsa armLegalTarget)
   checkCompile armTarget armLayout armLegalTarget [] [] 0 fs hs 4096
@@ -335,10 +341,18 @@ meta def asmModOk (fs : List Fn) : Bool :=
 #guard asmModOk [extCallee, structOffRematFn, inPlaceBinRematFn]
 
 #guard
-  let hS := Fn.computeHints armTarget.toIsa armLegalTarget structOffRematFn
-  let hB := Fn.computeHints armTarget.toIsa armLegalTarget inPlaceBinRematFn
+  let hE := Fn.computeHints armTarget.toIsa armLegalTarget extCallee
+  let hS := Fn.computeHints arm1CsIsa armLegalTarget structOffRematFn
+  let hB := Fn.computeHints arm1CsIsa armLegalTarget inPlaceBinRematFn
+  let fs := [extCallee, structOffRematFn, inPlaceBinRematFn]
+  let hs : List armTarget.toIsa.Hints := [hE, hS, hB]
+  let ds := extractCode (compileModule armTarget.toIsa armLegalTarget 0 [] [] 0 fs hs)
   hS.nslots == 0 && hS.elide.getD 0 false && hS.elide.getD 1 false &&
-  hB.nslots == 0 && hB.elide.getD 0 false
+  hB.nslots == 0 && hB.elide.getD 0 false &&
+  checkCompile armTarget armLayout armLegalTarget [] [] 0 fs hs 4096 &&
+  (assembleArm64 ds).isOk &&
+  countDirs isSubSp ds == 0 && countDirs isAddSp ds == 0 &&
+  countDirs isStpPre ds == 2 && countDirs isLdpPost ds == 2
 
 #guard
   let fs := [extCallee, structOffRematFn, inPlaceBinRematFn]
