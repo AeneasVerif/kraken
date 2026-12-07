@@ -87,7 +87,8 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
          .let_ ⟨.zext 32 64, (.var p_9.1, ())⟩ fun p_10 =>
          .group (sig := [[.bool]]) (fun _ => .cons (fun q =>
             .jump Js.1 (.var p_10.1, (.var q.1, ()))) .nil) fun Jatt2 =>
-         .let_ ⟨.and i32, (.var ld_hdr, (.imm 524288, ()))⟩ fun p_11 =>
+         .let_ ⟨.or i32, (.imm 524288, (.imm 4194304, ()))⟩ fun p_11m =>
+         .let_ ⟨.and i32, (.var ld_hdr, (.var p_11m.1, ()))⟩ fun p_11 =>
          .let_ ⟨.cmp .eq i32 .bool rfl, (.var p_11.1, (.imm 0, ()))⟩ fun p_12 =>
          .jnz (.var p_12.1)
            (.let_ ⟨.cmp .uge i32 .bool rfl, (.var ld_sz, (.imm 3, ()))⟩ fun p_13 =>
@@ -107,13 +108,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
                        .let_ ⟨.add i64, (.var g2.1, (.var g3.1, ()))⟩ fun g4 =>
                        .let_ ⟨.add i64, (.var h, (.imm 472, ()))⟩ fun g5 =>
                        .store (t := i64) (.var g4.1) (.var g5.1)
-                         (.group (sig := [[]]) (fun _ => .cons (fun _ =>
-                            .jump Jatt3.1 (.var p.2.1, (.var q.2.1, ()))) .nil) fun Jcnt =>
-                          .let_ ⟨.and i32, (.var ld_hdr, (.imm 4194304, ()))⟩ fun pr1 =>
-                          .let_ ⟨.cmp .ne i32 .bool rfl, (.var pr1.1, (.imm 0, ()))⟩ fun pr2 =>
-                          .jnz (.var pr2.1)
-                            (dec_cnt 496 (.jump Jcnt.1 ()))
-                            (dec_cnt 488 (.jump Jcnt.1 ())))))
+                         (dec_cnt 488 (.jump Jatt3.1 (.var p.2.1, (.var q.2.1, ()))))))
                    (.let_ ⟨.and i32, (.var ld_sz, (.imm 2147483647, ()))⟩ fun w0p =>
                     .group (sig := [[.bool, i32]]) (fun _ => .cons (fun r =>
                        .jump Jatt3.1 (.var r.1, (.var r.2.1, ()))) .nil) fun Jps =>
@@ -225,7 +220,8 @@ private def cg_attach_step_expr (hp pArena pVals ap nlits : Val i64) (att_ok : B
   .let_ ⟨.zext 32 64, (.var p_9.1, ())⟩ fun p_10 =>
   .group (sig := [[.bool]]) (fun _ => .cons (fun q =>
      .jump (hAtt q.1 p_10.1) (.var p_10.1, (.var q.1, ()))) .nil) fun Jatt2 =>
-  .let_ ⟨.and i32, (.var ld_hdr, (.imm 524288, ()))⟩ fun p_11 =>
+  .let_ ⟨.or i32, (.imm 524288, (.imm 4194304, ()))⟩ fun p_11m =>
+  .let_ ⟨.and i32, (.var ld_hdr, (.var p_11m.1, ()))⟩ fun p_11 =>
   .let_ ⟨.cmp .eq i32 .bool rfl, (.var p_11.1, (.imm 0, ()))⟩ fun p_12 =>
   .jnz (.var p_12.1)
     (.let_ ⟨.cmp .uge i32 .bool rfl, (.var ld_sz, (.imm 3, ()))⟩ fun p_13 =>
@@ -245,13 +241,7 @@ private def cg_attach_step_expr (hp pArena pVals ap nlits : Val i64) (att_ok : B
                 .let_ ⟨.add i64, (.var g2.1, (.var g3.1, ()))⟩ fun g4 =>
                 .let_ ⟨.add i64, (.var hp, (.imm 472, ()))⟩ fun g5 =>
                 .store (t := i64) (.var g4.1) (.var g5.1)
-                  (.group (sig := [[]]) (fun _ => .cons (fun _ =>
-                     .jump Jatt3.1 (.var att_ok, (.var q.2.1, ()))) .nil) fun Jcnt =>
-                   .let_ ⟨.and i32, (.var ld_hdr, (.imm 4194304, ()))⟩ fun pr1 =>
-                   .let_ ⟨.cmp .ne i32 .bool rfl, (.var pr1.1, (.imm 0, ()))⟩ fun pr2 =>
-                   .jnz (.var pr2.1)
-                     (dec_cnt 496 (.jump Jcnt.1 ()))
-                     (dec_cnt 488 (.jump Jcnt.1 ())))))
+                  (dec_cnt 488 (.jump Jatt3.1 (.var att_ok, (.var q.2.1, ()))))))
             (.let_ ⟨.and i32, (.var ld_sz, (.imm 2147483647, ()))⟩ fun w0p =>
              .group (sig := [[.bool, i32]]) (fun _ => .cons (fun r =>
                 .jump Jatt3.1 (.var r.1, (.var r.2.1, ()))) .nil) fun Jps =>
@@ -405,8 +395,13 @@ private theorem cg_attach_step_wp (Γ : Env)
                       have hng : arenaClauseGarb vsa.arena ap.toNat = false := by
                         unfold arenaClauseGarb arenaHdr
                         rw [List.getElem?_eq_getElem hap0, Option.getD_some]
+                        have h0 : (vsa.arena[ap.toNat]'hap0 &&& (524288#32 ||| 4194304#32)) =
+                            0#32 := by
+                          dsimp only [hdr] at *; assumption
+                        have hmk : (524288#32 : BitVec 32) =
+                            (524288#32 ||| 4194304#32) &&& 524288#32 := by decide
                         have hz : (vsa.arena[ap.toNat]'hap0 &&& 524288#32) = 0#32 := by
-                          dsimp only [hdr] at *; bv_omega
+                          rw [hmk, ← BitVec.and_assoc, h0]; decide
                         simp [hz]
                       have hsz_eq : arenaClauseSize vsa.arena ap.toNat = sz.toNat := by
                         unfold arenaClauseSize
@@ -614,58 +609,26 @@ private theorem cg_attach_step_wp (Γ : Env)
                                 refine wp_join_group (ts := [])
                                   (fun () mj => ∃ hb, hb.CfgEq h0 ∧ hb.arena_len = h0.arena_len ∧
                                     CongCoreState F0 F_cur congAllArrs h0 hb vs0 vs_mg ∧
-                                    (Eq (hb.At hp) ⋆ ArrSet hb congAllArrs vs_mg ⋆ R) mj) ?_ ?_
-                                · intro _ () mj ⟨hb, hcb, halb, hstb, hmj⟩
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic => exact ⟨hb, vs_mg, hcb, halb, ⟨rfl, rfl⟩, hstb, hmj⟩
-                                · intro Jcnt hJcnt
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        refine wp_join_group (ts := [])
-                                          (fun () mj => ∃ hb, hb.CfgEq h0 ∧
-                                            hb.arena_len = h0.arena_len ∧
-                                            CongCoreState F0 F_cur congAllArrs h0 hb vs0 vs_mg ∧
-                                            (Eq (hb.At hp) ⋆ ArrSet hb congAllArrs vs_mg ⋆ R) mj)
-                                          (fun _ () mj h => by
-                                            sym => fsteps_nogrp; ftactic => exact h)
-                                          fun Jc _ => by
-                                            sym =>
-                                              fsteps_nogrp
-                                              · ftactic =>
-                                                  have hst_r := cg_coreState_with_num_red hst_mg
-                                                    (h_mg.num_redundant - 1#64)
-                                                  refine ⟨h_mg.set_num_redundant
-                                                      (h_mg.num_redundant - 1#64),
-                                                    show (h_mg.set_num_redundant _).CfgEq h0
-                                                      from hcfg, hal, hst_r, ?_⟩
-                                                  rw [ArrSet.congr_hdr (h := h_mg.set_num_redundant
-                                                    (h_mg.num_redundant - 1#64)) (h' := h_mg) rfl]
-                                                  fold_pk; framecalc
-                                              · ftactic => exact ⟨h_mg, hcfg, hal, hst_mg, hm_mg⟩
-                                    · ftactic =>
-                                        refine wp_join_group (ts := [])
-                                          (fun () mj => ∃ hb, hb.CfgEq h0 ∧
-                                            hb.arena_len = h0.arena_len ∧
-                                            CongCoreState F0 F_cur congAllArrs h0 hb vs0 vs_mg ∧
-                                            (Eq (hb.At hp) ⋆ ArrSet hb congAllArrs vs_mg ⋆ R) mj)
-                                          (fun _ () mj h => by
-                                            sym => fsteps_nogrp; ftactic => exact h)
-                                          fun Jc _ => by
-                                            sym =>
-                                              fsteps_nogrp
-                                              · ftactic =>
-                                                  have hst_i := cg_coreState_with_num_irred hst_mg
-                                                    (h_mg.num_irred - 1#64)
-                                                  refine ⟨h_mg.set_num_irred
-                                                      (h_mg.num_irred - 1#64),
-                                                    show (h_mg.set_num_irred _).CfgEq h0
-                                                      from hcfg, hal, hst_i, ?_⟩
-                                                  rw [ArrSet.congr_hdr (h := h_mg.set_num_irred
-                                                    (h_mg.num_irred - 1#64)) (h' := h_mg) rfl]
-                                                  fold_pk; framecalc
-                                              · ftactic => exact ⟨h_mg, hcfg, hal, hst_mg, hm_mg⟩
+                                    (Eq (hb.At hp) ⋆ ArrSet hb congAllArrs vs_mg ⋆ R) mj)
+                                  (fun _ () mj ⟨hb, hcb, halb, hstb, hmj⟩ => by
+                                    sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        exact ⟨hb, vs_mg, hcb, halb, ⟨rfl, rfl⟩, hstb, hmj⟩)
+                                  fun Jc _ => by
+                                    sym =>
+                                      fsteps_nogrp
+                                      · ftactic =>
+                                          have hst_i := cg_coreState_with_num_irred hst_mg
+                                            (h_mg.num_irred - 1#64)
+                                          refine ⟨h_mg.set_num_irred
+                                              (h_mg.num_irred - 1#64),
+                                            show (h_mg.set_num_irred _).CfgEq h0 from hcfg,
+                                            hal, hst_i, ?_⟩
+                                          rw [ArrSet.congr_hdr (h := h_mg.set_num_irred
+                                            (h_mg.num_irred - 1#64)) (h' := h_mg) rfl]
+                                          fold_pk; framecalc
+                                      · ftactic => exact ⟨h_mg, hcfg, hal, hst_mg, hm_mg⟩
                       · intro Jsat hJsat
                         refine wp_loop_inv (ts := [i32])
                           (fun (pk, ()) mk =>
