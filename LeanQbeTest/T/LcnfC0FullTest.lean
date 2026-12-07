@@ -9,6 +9,7 @@ import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.PrintCpp
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 meta import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
@@ -216,26 +217,26 @@ def checkChainReplicateDec : Bool :=
 
 /-! ## 3. Standard-Axiom Audit -/
 
-#print axioms LcnfC0FullRt_sizeof_eq
-#print axioms LcnfC0FullRt_offsets_ok
-#print axioms rtC0CoreMod_checkAcyclic
-#print axioms rtC0CoreMod_symsNodup
-#print axioms rtC0CoreMod_allFns_wf
-#print axioms rtC0CoreMod_rtCalls_counts
-#print axioms rtC0CoreMod_rtCalls_sigs_match
-#print axioms LcnfC0FullInv_eq_bigNumRtInv
-#print axioms rtR1Env_le_rtC0CoreEnv
-#print axioms rtR2Env_le_rtC0CoreEnv
-#print axioms rtR2bEnv_le_rtC0CoreEnv
-#print axioms rtC0CoreMod_tableImpl
-#print axioms rtC0CoreMod_moduleOk
-#print axioms rtC0CoreMod_fn_sound
-#print axioms nvFullMem_ok
-#print axioms nv_full_nat_add_carry
-#print axioms nv_full_nat_to_str_boxed
-#print axioms nv_full_str_alloc_then_array_replicate
-#print axioms nv_full_ba_empty
-#print axioms nv_full_dec_ref_cold
+#assert_std3 LcnfC0FullRt_sizeof_eq
+#assert_std3 LcnfC0FullRt_offsets_ok
+#assert_std3 rtC0CoreMod_checkAcyclic
+#assert_std3 rtC0CoreMod_symsNodup
+#assert_std3 rtC0CoreMod_allFns_wf
+#assert_std3 rtC0CoreMod_rtCalls_counts
+#assert_std3 rtC0CoreMod_rtCalls_sigs_match
+#assert_std3 LcnfC0FullInv_eq_bigNumRtInv
+#assert_std3 rtR1Env_le_rtC0CoreEnv
+#assert_std3 rtR2Env_le_rtC0CoreEnv
+#assert_std3 rtR2bEnv_le_rtC0CoreEnv
+#assert_std3 rtC0CoreMod_tableImpl
+#assert_std3 rtC0CoreMod_moduleOk
+#assert_std3 rtC0CoreMod_fn_sound
+#assert_std3 nvFullMem_ok
+#assert_std3 nv_full_nat_add_carry
+#assert_std3 nv_full_nat_to_str_boxed
+#assert_std3 nv_full_str_alloc_then_array_replicate
+#assert_std3 nv_full_ba_empty
+#assert_std3 nv_full_dec_ref_cold
 
 /-! ## 4. Artifact Generator for End-to-End Differential Execution -/
 

@@ -20,12 +20,14 @@ import LeanQbe.T.Logic.FrameCalc.WnfTactics
 meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbeTest.T.FrameCalc.LetStepper
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Canonical Address Focusing (`framecalc.canonAddr true`) & C0 Mutation Suite
@@ -146,6 +148,14 @@ example (a : BitVec 64) (i : BitVec 32) (xs : List (BitVec 32)) (R : Mem 64 → 
     (hm : (array (t := i32) a xs ⋆ R) m) :
     ∃ v F, (cell (t := i32) ((a + (i.zeroExtend 64 <<< 2)) - 4#64) v ⋆ F) m := by
   framecalc
+
+
+#assert_std3 canon_m5_i32_shift
+#assert_std3 canon_wnf_idx_spelling
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``canon_store_clean_list_set, ``canon_sub_offset_focus, ``canon_ring_eq_match,
+  ``canon_slice_i32, ``canon_bytes_slice_shift, ``canon_bytes_merge_shift,
+  ``canon_alias_base_via_fact]
 
 end FCCanonAddrTest
 
@@ -878,5 +888,13 @@ theorem an_m5_wp (Γ : Env) :
 theorem an_all_wp (Γ : Env) :
     ∀ a m Q X, arenaNextSpec a m Q X → Func.wp Γ an_all_body a m Q X := by
   prove_an_canon
+
+
+#assert_std3 bv64_setWidth32_shl1_toNat
+#assert_std3 bv64_setWidth32_shl1_nat_toNat
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``bv64_setWidth32_mul2_toNat, ``two_pow_one_ofNat, ``bd_m1_wp, ``bd_m2_wp, ``bd_m3_wp,
+  ``bd_m4_wp, ``bd_m5_wp, ``bd_all_wp, ``an_m1_wp, ``an_m2_wp, ``an_m3_wp, ``an_m4_wp,
+  ``an_m5_wp, ``an_all_wp]
 
 end FCCanonAddrMutations

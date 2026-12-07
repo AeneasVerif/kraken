@@ -1,7 +1,9 @@
 module
 
 import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Sound
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Sound
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # LCNF `ResetReuse` / `FBIP` Verified Pass Test Suite (`LcnfResetReuseTest`)
@@ -551,32 +553,18 @@ theorem pairSwapReset_expand_lowerCode_sound {Γ : Env} {rt : BitVec 64} {R : Me
 
 /-! ## 6. Axiom Audit (`<= std3`) -/
 
-#print axioms insertResetReuse_sound
-#print axioms insertResetReuse_pwp_sound
-#print axioms insertResetReuse_pModuleOk
-#print axioms insertResetReuse_pModuleOkIdx
-#print axioms insertResetReuse_peval_sound
-#print axioms insertResetReuse_peval_eq
-#print axioms insertResetReuse_noOrphanReuse
-#print axioms fbipCode_noResetReuse
-#print axioms fbipMod_noResetReuse
-#print axioms expandResetReuse_pwp_sound
-#print axioms expandResetReuse_pModuleOk
-#print axioms expandResetReuse_pModuleOkIdx
-#print axioms expandResetReuse_sound
-#print axioms expandResetReuse_hwpFbip_sound
-#print axioms expandResetReuse_hwp_sound
-#print axioms expandResetReuse_hModuleOk
-#print axioms expandResetReuse_hModuleOkIdx
-#print axioms lowerCode_fbip_sound
-#print axioms expandResetReuse_lowerCode_sound
-#print axioms expandResetReuse_decl_lowerCode_sound
-#print axioms expandResetReuse_decl_lowerCode_sound_idx
-#print axioms listMapInc_insert_peval_eq
-#print axioms treeInsert_insert_peval_eq
-#print axioms listRev_insert_peval_eq
-#print axioms pairSwapReset_expand_pwp_sound
-#print axioms pairSwapReset_expand_hModuleOk
-#print axioms pairSwapReset_expand_lowerCode_sound
+#assert_std3 insertResetReuse_sound
+#assert_std3 insertResetReuse_pwp_sound
+#assert_std3 insertResetReuse_pModuleOk
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``insertResetReuse_pModuleOkIdx, ``insertResetReuse_peval_sound, ``insertResetReuse_peval_eq,
+  ``insertResetReuse_noOrphanReuse, ``fbipCode_noResetReuse, ``fbipMod_noResetReuse,
+  ``expandResetReuse_pwp_sound, ``expandResetReuse_pModuleOk, ``expandResetReuse_pModuleOkIdx,
+  ``expandResetReuse_sound, ``expandResetReuse_hwpFbip_sound, ``expandResetReuse_hwp_sound,
+  ``expandResetReuse_hModuleOk, ``expandResetReuse_hModuleOkIdx, ``lowerCode_fbip_sound,
+  ``expandResetReuse_lowerCode_sound, ``expandResetReuse_decl_lowerCode_sound,
+  ``expandResetReuse_decl_lowerCode_sound_idx, ``listMapInc_insert_peval_eq,
+  ``treeInsert_insert_peval_eq, ``listRev_insert_peval_eq, ``pairSwapReset_expand_pwp_sound,
+  ``pairSwapReset_expand_hModuleOk, ``pairSwapReset_expand_lowerCode_sound]
 
 end LeanQbeTest.T.LcnfResetReuseTest

@@ -8,8 +8,9 @@ import LeanQbeTest.T.RegaSlotShuffleFixtures
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.RegaFlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.RegaSlotShuffleFixtures
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 
 /-!
 # x86-64 Slot-Shuffle Unit, Loop, & Parity Tests (`RegaSlotShuffleTest`)
@@ -122,8 +123,8 @@ theorem spilledLoop30X64_flat_eq (h : x64Target.toIsa.Hints) :
       compileFn x64Target.toIsa x64LegalTarget h spilledLoop30X64Flat.toFn :=
   compileFlatFn_eq_compileFn _ _ _ _ spilledLoop30X64_wf
 
-#print axioms spilledLoop18X64_flat_eq
-#print axioms spilledLoop30X64_flat_eq
+#assert_std3 spilledLoop18X64_flat_eq
+#assert_std3 spilledLoop30X64_flat_eq
 
 private def maxEntryGprs (h : x64Isa.Hints) (maxLbl : Nat := 32) : Nat :=
   (List.range maxLbl).foldl (fun mx l =>
@@ -240,6 +241,6 @@ theorem tightJumpWarSlotX64_flat_eq (h : x64Target.toIsa.Hints) :
       compileFn x64Target.toIsa x64LegalTarget h tightJumpWarSlotX64Flat.toFn :=
   compileFlatFn_eq_compileFn _ _ _ _ tightJumpWarSlotX64_wf
 
-#print axioms tightJumpWarSlotX64_flat_eq
+#assert_std3 tightJumpWarSlotX64_flat_eq
 
 end LeanQbeTest.T.RegaSlotShuffleTest

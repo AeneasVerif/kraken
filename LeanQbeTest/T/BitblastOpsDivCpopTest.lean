@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 import LeanQbe.T.Examples.Bitblast.Ref.Aig
 import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
+import LeanQbe.T.Native.Std3Guard
 
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Examples.Bitblast.Src.Aig
@@ -471,7 +472,7 @@ theorem audit_ops_div_cpop_wf : ∀ f ∈ OpsDivCpop.opsDivCpopFns, f.Wf :=
 theorem audit_ops_div_cpop_acyclic : OpsDivCpop.opsDivCpopModule.checkAcyclic = true :=
   OpsDivCpop.opsDivCpop_checkAcyclic
 
-#print axioms audit_ops_div_cpop_wf
-#print axioms audit_ops_div_cpop_acyclic
+#assert_std3 audit_ops_div_cpop_wf
+#assert_std3 audit_ops_div_cpop_acyclic
 
 end LeanQbeTest.T.BitblastOpsDivCpopTest

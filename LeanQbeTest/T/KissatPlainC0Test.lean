@@ -8,12 +8,14 @@ import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 import LeanQbe.T.Legal
 import LeanQbeTest.T.KissatC0Harness
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.Legal
 meta import LeanQbeTest.T.KissatC0Harness
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification, Axiom Audit, and Differential Suite for `Kissat` `D-Plain`
@@ -72,31 +74,32 @@ example {c F0 s} (h : PlainCoreInv c F0 s) (hall : ∀ v < c.mv, s.vals[2 * v]?.
     c.mv ≤ s.trail_end :=
   h.mv_le_te hall
 
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain1_fns_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain2_fns_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainFns_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain1_acyclic
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_acyclic
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_prop_lit_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_sweep_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_reduce_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_min_lit_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_shrink_blk_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_min_shrk_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_analyze_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_decide_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_lucky_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.kissat_solve_bytes_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.PlainCfg.regions_to_avail
-#print axioms LeanQbe.T.Examples.Kissat.Plain.load_arena_mv
-#print axioms LeanQbe.T.Examples.Kissat.Plain.store_arena_arena
-#print axioms LeanQbe.T.Examples.Kissat.Plain.assign_preserves_core
-#print axioms LeanQbe.T.Examples.Kissat.Plain.addClause_preserves_core
-#print axioms LeanQbe.T.Examples.Kissat.Plain.swapCl_preserves_core
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainInv_init
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainMinMark_entails
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainSpecTable_noExit
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainSpecTable_sigs
+#assert_std3 LeanQbe.T.Examples.Kissat.Plain.plain1_fns_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.Plain.plain2_fns_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.Plain.plainFns_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Examples.Kissat.Plain.plain1_acyclic,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_acyclic,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_prop_lit_wf,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_sweep_wf,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_reduce_wf,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_min_lit_wf,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_shrink_blk_wf,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_min_shrk_wf,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_analyze_wf,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_decide_wf,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_lucky_wf,
+  ``LeanQbe.T.Examples.Kissat.Plain.kissat_solve_bytes_wf,
+  ``LeanQbe.T.Examples.Kissat.Plain.PlainCfg.regions_to_avail,
+  ``LeanQbe.T.Examples.Kissat.Plain.load_arena_mv,
+  ``LeanQbe.T.Examples.Kissat.Plain.store_arena_arena,
+  ``LeanQbe.T.Examples.Kissat.Plain.assign_preserves_core,
+  ``LeanQbe.T.Examples.Kissat.Plain.addClause_preserves_core,
+  ``LeanQbe.T.Examples.Kissat.Plain.swapCl_preserves_core,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainInv_init,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainMinMark_entails,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainSpecTable_noExit,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainSpecTable_sigs]
 
 /-! ## 2. Test Corpus (59 Cases) -/
 

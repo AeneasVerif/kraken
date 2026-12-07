@@ -17,9 +17,11 @@ import LeanQbe.T.LinkSccLemmas2
 import LeanQbe.T.LinkLfp
 import LeanQbe.T.IselStepAttr
 import LeanQbe.T.Examples.LinkRec
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.LinkRec
 meta import LeanQbe.T.Examples.LinkRec
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Target-Independent Compiler, Multi-Chunk Linker, & Cyclic Recursion Audit
@@ -594,54 +596,21 @@ end IselStepAttrAudit
 
 /-! ## 10. Logical Foundations Audit (`#print axioms`) -/
 
-#print axioms audit_early_opt
-#print axioms audit_late_cfg_wf
-#print axioms audit_late_cfg
-#print axioms audit_late_opt
-#print axioms audit_opt_inline
-#print axioms audit_licm_wf
-#print axioms audit_licm_spec
-#print axioms audit_licm_src
-#print axioms audit_dceP_wf
-#print axioms audit_dceP_spec
-#print axioms audit_dcePWith_spec
-#print axioms audit_sgp_wf
-#print axioms audit_sgp_spec
-#print axioms audit_sgp_plan_spec
-#print axioms audit_loopRotate_wf
-#print axioms audit_loopRotate_spec
-#print axioms audit_loopRotate_callsOk
-#print axioms audit_legal_spec
-#print axioms audit_legal_ok
-#print axioms audit_rec_elide
-#print axioms audit_lower_fn
-#print axioms audit_mono_stack
-#print axioms audit_abi_link
-#print axioms audit_compile_fn
-#print axioms audit_compile_mod
-#print axioms audit_mod_append
-#print axioms audit_link_two
-#print axioms audit_link_list
-#print axioms audit_rec_sound
-#print axioms audit_rec_unfold
-#print axioms audit_compile_rec
-#print axioms audit_link_rec
-#print axioms audit_even_odd_ok
-#print axioms audit_rec_sum_ok
-#print axioms audit_scc_order_sound
-#print axioms audit_scc_acyclic
-#print axioms audit_link_scc
-#print axioms audit_scc_export_host
-#print axioms audit_link_rec_of_scc
-#print axioms audit_scc_le_sem
-#print axioms audit_scc_le_unfold
-#print axioms audit_link_scc_static
-#print axioms audit_trel1_inv
-#print axioms audit_trel2_inv
-#print axioms audit_emit_clean_nil
-#print axioms audit_emit_clean_app
-#print axioms audit_emit_clean_nl
-#print axioms audit_clean_opt_nl
-#print axioms audit_clean_pair_nl
+#assert_std3 audit_early_opt
+#assert_std3 audit_late_cfg_wf
+#assert_std3 audit_late_cfg
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``audit_late_opt, ``audit_opt_inline, ``audit_licm_wf, ``audit_licm_spec, ``audit_licm_src,
+  ``audit_dceP_wf, ``audit_dceP_spec, ``audit_dcePWith_spec, ``audit_sgp_wf, ``audit_sgp_spec,
+  ``audit_sgp_plan_spec, ``audit_loopRotate_wf, ``audit_loopRotate_spec,
+  ``audit_loopRotate_callsOk, ``audit_legal_spec, ``audit_legal_ok, ``audit_rec_elide,
+  ``audit_lower_fn, ``audit_mono_stack, ``audit_abi_link, ``audit_compile_fn,
+  ``audit_compile_mod, ``audit_mod_append, ``audit_link_two, ``audit_link_list,
+  ``audit_rec_sound, ``audit_rec_unfold, ``audit_compile_rec, ``audit_link_rec,
+  ``audit_even_odd_ok, ``audit_rec_sum_ok, ``audit_scc_order_sound, ``audit_scc_acyclic,
+  ``audit_link_scc, ``audit_scc_export_host, ``audit_link_rec_of_scc, ``audit_scc_le_sem,
+  ``audit_scc_le_unfold, ``audit_link_scc_static, ``audit_trel1_inv, ``audit_trel2_inv,
+  ``audit_emit_clean_nil, ``audit_emit_clean_app, ``audit_emit_clean_nl, ``audit_clean_opt_nl,
+  ``audit_clean_pair_nl]
 
 end CompilerAuditSpec

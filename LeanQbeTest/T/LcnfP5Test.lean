@@ -5,6 +5,7 @@ import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.Lower1
 meta import LeanQbe.T.LeanLCNF.Coverage
 meta import LeanQbe.T.PrintCpp
@@ -78,7 +79,7 @@ def bootExterns : List String :=
 #guard covTfs.any (·.name == mangleLc "LeanQbe.T.LeanLCNF.Coverage.Sha.«Σ₁»")
 #guard rtGlobalSlots == 4096
 
-#print axioms lcnf_cov_wf
+#assert_std3 lcnf_cov_wf
 
 def generateArtifacts (outDir : System.FilePath) : IO Unit := do
   IO.FS.createDirAll outDir

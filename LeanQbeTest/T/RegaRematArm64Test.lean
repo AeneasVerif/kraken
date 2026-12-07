@@ -1,16 +1,17 @@
 module
 
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Spill
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainCertInline
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Spill
@@ -63,7 +64,7 @@ private def mix3 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     .let_ (op2 (.xor i64) (.var z) (.var x)) fun (w, ()) => mix3 xs w k
 
 private meta def rematElidedIps (f : Fn) : List Nat :=
-  let I := armTarget.toIsa
+  let I := armIsa
   let (t0, _, _, _, nip, _) := Live.Tree.ofFn f
   let (t1a, e0, ad0) := Live.elideAddrTreeDeps I t0
   let (t1b, e1, ad1) := Live.elideCmpTreeDeps I t1a e0 ad0
@@ -164,21 +165,21 @@ theorem remat_arm64_bounds_eq : rematArmLeg.bounds = rematArmFlat.bounds := rfl
 
 -- BCP-shaped `cl + 3` loop: remat fires on `cl + 3` (`ip = 0`) and lowers cleanly on AArch64.
 #guard rematElidedIps fnBcpRematArm64 == [0]
-#guard (Rega.lowerFn armTarget.toIsa (Spill.hints armTarget.toIsa fnBcpRematArm64)
+#guard (Rega.lowerFn armIsa (Spill.hints armIsa fnBcpRematArm64)
   fnBcpRematArm64.ext fnBcpRematArm64).isOk
 
 -- `cmp eq (base + 5), 42` + `add64`: remat fires on `base + 5` (`ip = 0`) and lowers cleanly.
 #guard rematElidedIps fnRematCmpAddArm64 == [0]
-#guard (Rega.lowerFn armTarget.toIsa (Spill.hints armTarget.toIsa fnRematCmpAddArm64)
+#guard (Rega.lowerFn armIsa (Spill.hints armIsa fnRematCmpAddArm64)
   fnRematCmpAddArm64.ext fnRematCmpAddArm64).isOk
 
 -- Negative guard 1: redefined loop base lowers cleanly.
-#guard (Rega.lowerFn armTarget.toIsa (Spill.hints armTarget.toIsa fnNegRedefBaseArm64)
+#guard (Rega.lowerFn armIsa (Spill.hints armIsa fnNegRedefBaseArm64)
   fnNegRedefBaseArm64.ext fnNegRedefBaseArm64).isOk
 
 -- Negative guard 2: out-of-range imm12 (`0x12345`) is NEVER rematerialized on AArch64.
 #guard rematElidedIps fnNegBigDispArm64 == []
-#guard (Rega.lowerFn armTarget.toIsa (Spill.hints armTarget.toIsa fnNegBigDispArm64)
+#guard (Rega.lowerFn armIsa (Spill.hints armIsa fnNegBigDispArm64)
   fnNegBigDispArm64.ext fnNegBigDispArm64).isOk
 
 -- Real Kissat `Plain` AArch64 hot functions: remat fires structurally (`plain_analyze`,
@@ -191,13 +192,13 @@ theorem remat_arm64_bounds_eq : rematArmLeg.bounds = rematArmFlat.bounds := rfl
     | none => false
     | some f =>
       let fm := f.mid armLegalTarget
-      let h := Spill.hints armTarget.toIsa fm
+      let h := Spill.hints armIsa fm
       let fired := if nm == "plain_prop_lit" then true else !(rematElidedIps fm).isEmpty
-      fired && (Rega.lowerFn armTarget.toIsa h fm.ext fm).isOk
+      fired && (Rega.lowerFn armIsa h fm.ext fm).isOk
 
-#print axioms remat_arm64_code_eq
-#print axioms remat_arm64_bounds_eq
-#print axioms rematArmLeg
-#print axioms rematArmFlat
+#assert_std3 remat_arm64_code_eq
+#assert_std3 remat_arm64_bounds_eq
+#assert_std3 rematArmLeg
+#assert_std3 rematArmFlat
 
 end LeanQbeTest.T.RegaRematArm64Test

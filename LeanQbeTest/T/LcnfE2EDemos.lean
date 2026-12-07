@@ -3,6 +3,9 @@ module
 import LeanQbe.T.LeanLCNF.Sem.E2E
 import LeanQbe.T.LeanLCNF.Sem.Tactic
 import LeanQbeTest.T.LcnfPerceusTest
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # FBIP `goodOset` Tier-P Symbolic Simulation Test (`LcnfE2EDemos`)
@@ -50,5 +53,10 @@ theorem goodOset_perceus_sound :
         LeanQbeTest.T.LcnfPerceusTest.goodOsetPEnv)
       LeanQbeTest.T.LcnfPerceusTest.goodOsetMod :=
   perceus_sound (by decide) (by decide) goodOset_pModuleOk_sim
+
+
+#assert_std3 goodOset_wf
+#assert_std3 goodOset_pModuleOk_sim
+#assert_std3 goodOset_perceus_sound
 
 end LeanQbeTest.T.LcnfE2EDemos

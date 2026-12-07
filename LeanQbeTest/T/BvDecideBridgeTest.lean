@@ -1,6 +1,7 @@
 module
 
 import LeanQbe.T.Examples.BvDecideBridge
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.BvDecideBridge
 
 /-!
@@ -77,8 +78,8 @@ private def bv8AddSat : BVLogicalExpr :=
 
 /-! ## 3. Single-line `#print axioms` audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Examples.BvDecideBridge.unsat_of_verifyBVExprWith
-#print axioms LeanQbe.T.Examples.BvDecideBridge.solvePlainInterp_sound
-#print axioms LeanQbe.T.Examples.BvDecideBridge.unsat_of_verifyBVExprPlainInterp
+#assert_std3 LeanQbe.T.Examples.BvDecideBridge.unsat_of_verifyBVExprWith
+#assert_std3 LeanQbe.T.Examples.BvDecideBridge.solvePlainInterp_sound
+#assert_std3 LeanQbe.T.Examples.BvDecideBridge.unsat_of_verifyBVExprPlainInterp
 
 end LeanQbeTest.T.BvDecideBridgeTest

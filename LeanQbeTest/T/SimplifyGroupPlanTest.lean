@@ -7,6 +7,7 @@ import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.SimplifyGroupPlan
 meta import LeanQbe.T.IfOpt
 meta import LeanQbe.T.Opt
@@ -312,11 +313,11 @@ def cliffCheckFn (suffix : String) : Bool :=
 
 /-! ## 5. Axiom audits -/
 
-#print axioms LeanQbe.T.Func.simplifyGroupWithPlan_wf
-#print axioms LeanQbe.T.Func.simplifyGroupWithPlan_spec
-#print axioms LeanQbe.T.Func.simplifyGroupPlan_wf
-#print axioms LeanQbe.T.Func.simplifyGroupPlan_spec
-#print axioms mb3Diamond_spec
+#assert_std3 LeanQbe.T.Func.simplifyGroupWithPlan_wf
+#assert_std3 LeanQbe.T.Func.simplifyGroupWithPlan_spec
+#assert_std3 LeanQbe.T.Func.simplifyGroupPlan_wf
+#assert_std3 LeanQbe.T.Func.simplifyGroupPlan_spec
+#assert_std3 mb3Diamond_spec
 
 /-! ## 6. Wall-clock benchmark (`main`) -/
 

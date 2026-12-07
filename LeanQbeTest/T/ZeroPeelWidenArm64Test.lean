@@ -4,7 +4,7 @@ import LeanQbe.T.ZeroPeel
 import LeanQbe.T.ZeroPeelLemmas
 import LeanQbe.T.MainFlat
 import LeanQbe.T.MainFlatLemmas
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertProof
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
@@ -20,13 +20,16 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 import LeanQbe.T.MainHints
+import LeanQbeTest.T.Common.StrUtil
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.MainCertInline
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import Kraken.AArch64.Print
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Examples.Kissat.Plain1
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # AAPCS64 Arm64 `ZeroPeel` Widening / Unrolling Parity & Execution (`ZeroPeelWidenArm64Test`)
@@ -56,23 +59,20 @@ open Lean in
     if (`Kraken.X64).isPrefixOf m || (`LeanQbe.T.Amd64).isPrefixOf m then
       throwError s!"unexpected X64 import `{m}` in ZeroPeelWidenArm64Test"
 
-def countAsmLines (asm : String) (sub : String) : Nat :=
-  ((asm.splitOn "\n").filter fun s => (s.splitOn sub).length > 1).length
+open LeanQbeTest.T.Common.StrUtil (strContains countLinesContaining)
 
 def countWideStores (asm : String) : Nat :=
-  countAsmLines asm "str x" + 2 * countAsmLines asm "stp x"
+  countLinesContaining asm "str x" + 2 * countLinesContaining asm "stp x"
 
 def countZeroWideStores (asm : String) : Nat :=
-  countAsmLines asm "str xzr," + 2 * countAsmLines asm "stp xzr, xzr,"
+  countLinesContaining asm "str xzr," + 2 * countLinesContaining asm "stp xzr, xzr,"
 
-def hasSubstring (asm sub : String) : Bool :=
-  (asm.splitOn sub).length > 1
 
 def compileArm64Asm (name : String) (as rs : List Ty) (body : Func as rs) :
     Except String String := do
   let tf := reifyFunc body
-  let h := Fn.computeHints armTarget.toIsa armLegalTarget ⟨name, as, rs, body⟩
-  let ds ← compileFlatFn armTarget.toIsa armLegalTarget h ⟨name, as, rs, tf⟩
+  let h := Fn.computeHints armIsa armLegalTarget ⟨name, as, rs, body⟩
+  let ds ← compileFlatFn armIsa armLegalTarget h ⟨name, as, rs, tf⟩
   pure (Kraken.AArch64.print ds)
 
 def u32Zero8 : Func [i64, i32] [i64] := fun _ _ (ptr, n, ()) =>
@@ -133,29 +133,30 @@ def k6Loop1Shape : Func [i64, i64, i64, i64, i64, i64, i32] [i32] :=
 #guard match compileArm64Asm "plain_zero_tables" [i64] []
     Examples.Kissat.Plain.plain_zero_tables_body with
   | .ok optAsm =>
-    countAsmLines optAsm "stp xzr, xzr," >= 8 &&
+    countLinesContaining optAsm "stp xzr, xzr," >= 8 &&
     countZeroWideStores optAsm >= 19 &&
     countWideStores optAsm >= 21
   | .error _ => false
 
 #guard match compileArm64Asm "u32_multi_fill2" [i64, i64, i32] [i64] u32MultiFill2 with
   | .ok optAsm =>
-    countAsmLines optAsm "stp xzr, xzr," == 2 &&
-    countAsmLines optAsm "stp x" == 4 &&
+    countLinesContaining optAsm "stp xzr, xzr," == 2 &&
+    countLinesContaining optAsm "stp x" == 4 &&
     countWideStores optAsm >= 8
   | .error _ => false
 
 #guard match compileArm64Asm "plain_rephase" [i64] []
     Examples.Kissat.Plain.plain_rephase_body with
   | .ok optAsm =>
-    countAsmLines optAsm "str xzr," >= 4 &&
-    (countAsmLines optAsm "stp x15, x15," + countAsmLines optAsm "stp x17, x17,") >= 8 &&
+    countLinesContaining optAsm "str xzr," >= 4 &&
+    (countLinesContaining optAsm "stp x15, x15," +
+     countLinesContaining optAsm "stp x17, x17,") >= 8 &&
     countWideStores optAsm >= 24
   | .error _ => false
 
 #guard match compileArm64Asm "plain_sweep" [i64] [i64]
     Examples.Kissat.Plain.plain_sweep_body with
-  | .ok optAsm => hasSubstring optAsm "#4\n" || hasSubstring optAsm "#2\n"
+  | .ok optAsm => strContains optAsm "#4\n" || strContains optAsm "#2\n"
   | .error _ => false
 
 def fnU32Zero8 : Fn := ⟨"u32_zero8", [i64, i32], [i64], u32Zero8⟩
@@ -195,11 +196,11 @@ theorem arm64_fill2_eq (h : armTarget.toIsa.Hints) :
       compileFn armTarget.toIsa armLegalTarget h fnU32MultiFill2 :=
   compileFlatFn_eq_compileFn _ _ _ _ (PassFlatKit.reifyFunc_wfCheck (by t_wf_reify))
 
-#print axioms arm64_widen_code_eq
-#print axioms arm64_widen_bounds_eq
-#print axioms arm64_fill2_eq
-#print axioms widenArm64Leg
-#print axioms widenArm64Flat
-#print axioms widenArm64FlatCast
+#assert_std3 arm64_widen_code_eq
+#assert_std3 arm64_widen_bounds_eq
+#assert_std3 arm64_fill2_eq
+#assert_std3 widenArm64Leg
+#assert_std3 widenArm64Flat
+#assert_std3 widenArm64FlatCast
 
 end LeanQbeTest.T.ZeroPeelWidenArm64Test

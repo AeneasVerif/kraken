@@ -4,6 +4,9 @@ import LeanQbe.T.OptLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Mid-End Pass-Order Wiring (`ZeroPeel`, `AssumeBits`, `assumeElim` Cleanup) & `Fn.renorm` Tests
@@ -166,15 +169,15 @@ theorem fnRenorm_spec (Γ : Env) (w0 : BitVec 32) (m : Mem 64) :
       (fun _ _ _ _ => False) :=
   Fn.renorm_spec (fn := abMaskFn) abMask_wf (abMask_src_spec Γ w0 m)
 
-#print axioms fill_early_wf
-#print axioms fill_early_check
-#print axioms fill_early_loops
-#print axioms peel_early_check
-#print axioms peel_early_loops
-#print axioms peel_early_size
-#print axioms abMask_late_spec
-#print axioms cf_lateCfg_spec
-#print axioms fnRenorm_wf
-#print axioms fnRenorm_spec
+#assert_std3 fill_early_wf
+#assert_std3 fill_early_check
+#assert_std3 fill_early_loops
+#assert_std3 peel_early_check
+#assert_std3 peel_early_loops
+#assert_std3 peel_early_size
+#assert_std3 abMask_late_spec
+#assert_std3 cf_lateCfg_spec
+#assert_std3 fnRenorm_wf
+#assert_std3 fnRenorm_spec
 
 end Stage1Test

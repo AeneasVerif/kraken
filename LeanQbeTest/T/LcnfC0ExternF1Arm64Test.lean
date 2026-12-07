@@ -5,9 +5,9 @@ import LeanQbe.T.MainCertScc
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.LeanLCNF.Lower1
 meta import Lean
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.LeanLCNF.Lower
 meta import LeanQbe.T.MainHints
 

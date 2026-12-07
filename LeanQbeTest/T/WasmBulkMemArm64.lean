@@ -3,10 +3,11 @@ module
 import LeanQbeTest.T.WasmBulkMemTest
 import LeanQbeTest.T.WasmCertKit
 import LeanQbe.T.Arm64.TargLemmas
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.WasmBulkMemTest
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import Kraken.AArch64.Syntax
 meta import LeanQbe.T.MainHints
 
@@ -254,13 +255,13 @@ theorem arm_bm_oob [hh : Host] (k₀ : Nat)
 
 /-! ## 3. Logical Foundations Audit (Standard Axioms) -/
 
-#print axioms arm_bm_legalSig
-#print axioms arm_bm_fnspec
-#print axioms arm_bm_host
-#print axioms arm_bm_size
-#print axioms arm_bm_grow
-#print axioms arm_bm_fill
-#print axioms arm_bm_copy
-#print axioms arm_bm_oob
+#assert_std3 arm_bm_legalSig
+#assert_std3 arm_bm_fnspec
+#assert_std3 arm_bm_host
+#assert_std3 arm_bm_size
+#assert_std3 arm_bm_grow
+#assert_std3 arm_bm_fill
+#assert_std3 arm_bm_copy
+#assert_std3 arm_bm_oob
 
 end LeanQbeTest.T.WasmBulkMemArm64

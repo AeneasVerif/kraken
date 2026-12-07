@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 public import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # Shared Arch-Neutral `LeanLCNF` Runtime/Bignum Proof Helpers (`LcnfC0CertCommon`)
@@ -48,5 +50,10 @@ theorem nvBnNatB_rep_ok : natRep nvBnAddrNatB nvValNatB nvBnObjs := by
   · unfold LcnfObj.Wf LcnfObj.totalBytes
     decide
   · simp [nvBnNatB, limbsVal, nvValNatB]
+
+
+#assert_std3 nvBnRtWf_ok
+#assert_std3 nvBnNatA_rep_ok
+#assert_std3 nvBnNatB_rep_ok
 
 end LeanQbeTest.T.LcnfC0CertCommon

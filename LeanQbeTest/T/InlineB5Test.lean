@@ -5,8 +5,10 @@ import LeanQbe.T.Inline
 import LeanQbe.T.InlineLemmas
 import LeanQbe.T.Main
 import LeanQbe.T.MainInline
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.IL
 meta import LeanQbe.T.Inline
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Tests for tuned `InlinePolicy.b5` heuristics (`LeanQbe.T.Inline`)
@@ -293,12 +295,12 @@ theorem b5_opt_calls {M : Module} (hchk : M.checkAcyclic = true)
 #guard exemptMod.checkAcyclic == true
 #guard dupMod.checkAcyclic == true
 
-#print axioms b5_defaults
-#print axioms b5_inlines_ok
-#print axioms b5_opt_wf
-#print axioms b5_opt_supp
-#print axioms b5_opt_acyc
-#print axioms b5_opt_calls
+#assert_std3 b5_defaults
+#assert_std3 b5_inlines_ok
+#assert_std3 b5_opt_wf
+#assert_std3 b5_opt_supp
+#assert_std3 b5_opt_acyc
+#assert_std3 b5_opt_calls
 
 end
 

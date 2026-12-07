@@ -9,6 +9,7 @@ public import LeanQbe.T.Main
 public import LeanQbe.T.MainLinkScc
 public import LeanQbe.T.MainCertProof
 public import LeanQbeTest.T.WasmCertKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Wasm.Decode
 meta import LeanQbe.T.Wasm.Pipeline
 meta import LeanQbe.T.Main
@@ -1732,22 +1733,22 @@ theorem bm_copy_wrap (Γ : Env) (vmCtx memBase memCap fuel : BitVec 64)
 
 /-! ## 5. Axiom Audit (Standard Axioms) -/
 
-#print axioms bm_valid
-#print axioms bm_acyclic
-#print axioms bm_modOk
-#print axioms bm_semScc
-#print axioms bm_probe_scc
-#print axioms bm_size_ok
-#print axioms bm_grow_ok
-#print axioms bm_grow_fail
-#print axioms bm_grow_oof_atomic
-#print axioms bm_fill_ok
-#print axioms bm_copy_fwd
-#print axioms bm_copy_bwd
-#print axioms bm_fill_oob
-#print axioms bm_copy_wrap
-#print axioms bm_fill_chunk19
-#print axioms bm_copy_fwd_overlap19
-#print axioms bm_copy_bwd_overlap19
+#assert_std3 bm_valid
+#assert_std3 bm_acyclic
+#assert_std3 bm_modOk
+#assert_std3 bm_semScc
+#assert_std3 bm_probe_scc
+#assert_std3 bm_size_ok
+#assert_std3 bm_grow_ok
+#assert_std3 bm_grow_fail
+#assert_std3 bm_grow_oof_atomic
+#assert_std3 bm_fill_ok
+#assert_std3 bm_copy_fwd
+#assert_std3 bm_copy_bwd
+#assert_std3 bm_fill_oob
+#assert_std3 bm_copy_wrap
+#assert_std3 bm_fill_chunk19
+#assert_std3 bm_copy_fwd_overlap19
+#assert_std3 bm_copy_bwd_overlap19
 
 end LeanQbeTest.T.WasmBulkMemTest

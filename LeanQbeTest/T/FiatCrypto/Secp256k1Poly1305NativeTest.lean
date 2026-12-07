@@ -15,12 +15,15 @@ import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe44
 import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe44
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.StrUtil
 meta import Lean
 meta import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe52
 meta import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe52
 meta import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe44
 meta import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe44
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.StrUtil
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Dual-Arch `byteSem`, DOIT, `2^16+` Parity & Cycles/Op Benchmark for Secp256k1 5×52 & Poly1305 3×44
@@ -238,67 +241,27 @@ private theorem fe52_fe44_ir_counts :
 #assert_std3 fe52MulExprs_fit64
 #assert_std3 fe52SqrExprs_fit64
 #assert_std3 fe52AddExprs_fit64
-#assert_std3 fe52SubExprs_fit64
-#assert_std3 fe52CarryExprs_fit64
-#assert_std3 fe52_mul_correct
-#assert_std3 fe52_mulSched_correct
-#assert_std3 fe52_sqr_correct
-#assert_std3 fe52_add_correct
-#assert_std3 fe52_sub_correct
-#assert_std3 fe52_carry_correct
-#assert_std3 fe52_moduleOk
-#assert_std3 fe52_mul_isCT
-#assert_std3 fe52_sqr_isCT
-#assert_std3 fe52_add_isCT
-#assert_std3 fe52_sub_isCT
-#assert_std3 fe52_carry_isCT
-#assert_std3 fe52_mul_ct_noninterference
-#assert_std3 fe52_sqr_ct_noninterference
-#assert_std3 fe52Mul_fnIsDoitSafe
-#assert_std3 fe52Sqr_fnIsDoitSafe
-#assert_std3 fe52Add_fnIsDoitSafe
-#assert_std3 fe52Sub_fnIsDoitSafe
-#assert_std3 fe52Carry_fnIsDoitSafe
-#assert_std3 fe52NativeMod_ok
-#assert_std3 fe52Unit
-#assert_std3 fe52MulProc
-#assert_std3 fe52SqrProc
-#assert_std3 fe52AddProc
-#assert_std3 fe52SubProc
-#assert_std3 fe52CarryProc
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``fe52SubExprs_fit64, ``fe52CarryExprs_fit64, ``fe52_mul_correct, ``fe52_mulSched_correct,
+  ``fe52_sqr_correct, ``fe52_add_correct, ``fe52_sub_correct, ``fe52_carry_correct,
+  ``fe52_moduleOk, ``fe52_mul_isCT, ``fe52_sqr_isCT, ``fe52_add_isCT, ``fe52_sub_isCT,
+  ``fe52_carry_isCT, ``fe52_mul_ct_noninterference, ``fe52_sqr_ct_noninterference,
+  ``fe52Mul_fnIsDoitSafe, ``fe52Sqr_fnIsDoitSafe, ``fe52Add_fnIsDoitSafe,
+  ``fe52Sub_fnIsDoitSafe, ``fe52Carry_fnIsDoitSafe, ``fe52NativeMod_ok, ``fe52Unit,
+  ``fe52MulProc, ``fe52SqrProc, ``fe52AddProc, ``fe52SubProc, ``fe52CarryProc]
 
 -- Poly1305 3×44 arch-free WP, ModuleOk, CT, & NativeProc
 #assert_std3 fe44MulExprs_fit64
 #assert_std3 fe44SqrExprs_fit64
 #assert_std3 fe44AddExprs_fit64
-#assert_std3 fe44SubExprs_fit64
-#assert_std3 fe44CarryExprs_fit64
-#assert_std3 fe44_mul_correct
-#assert_std3 fe44_mulSched_correct
-#assert_std3 fe44_sqr_correct
-#assert_std3 fe44_add_correct
-#assert_std3 fe44_sub_correct
-#assert_std3 fe44_carry_correct
-#assert_std3 fe44_moduleOk
-#assert_std3 fe44_mul_isCT
-#assert_std3 fe44_sqr_isCT
-#assert_std3 fe44_add_isCT
-#assert_std3 fe44_sub_isCT
-#assert_std3 fe44_carry_isCT
-#assert_std3 fe44_mul_ct_noninterference
-#assert_std3 fe44_sqr_ct_noninterference
-#assert_std3 fe44Mul_fnIsDoitSafe
-#assert_std3 fe44Sqr_fnIsDoitSafe
-#assert_std3 fe44Add_fnIsDoitSafe
-#assert_std3 fe44Sub_fnIsDoitSafe
-#assert_std3 fe44Carry_fnIsDoitSafe
-#assert_std3 fe44NativeMod_ok
-#assert_std3 fe44Unit
-#assert_std3 fe44MulProc
-#assert_std3 fe44SqrProc
-#assert_std3 fe44AddProc
-#assert_std3 fe44SubProc
-#assert_std3 fe44CarryProc
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``fe44SubExprs_fit64, ``fe44CarryExprs_fit64, ``fe44_mul_correct, ``fe44_mulSched_correct,
+  ``fe44_sqr_correct, ``fe44_add_correct, ``fe44_sub_correct, ``fe44_carry_correct,
+  ``fe44_moduleOk, ``fe44_mul_isCT, ``fe44_sqr_isCT, ``fe44_add_isCT, ``fe44_sub_isCT,
+  ``fe44_carry_isCT, ``fe44_mul_ct_noninterference, ``fe44_sqr_ct_noninterference,
+  ``fe44Mul_fnIsDoitSafe, ``fe44Sqr_fnIsDoitSafe, ``fe44Add_fnIsDoitSafe,
+  ``fe44Sub_fnIsDoitSafe, ``fe44Carry_fnIsDoitSafe, ``fe44NativeMod_ok, ``fe44Unit,
+  ``fe44MulProc, ``fe44SqrProc, ``fe44AddProc, ``fe44SubProc, ``fe44CarryProc]
 
 -- Dual-arch x86-64 & AArch64 byteSem, DOIT, cross-arch agreement, & IR counts
 #assert_std3 fe52DualCert
@@ -604,11 +567,7 @@ private def mkHarnessC (fe52Text fe44Text : ByteArray)
   "  fiat_timer_close(&timer);\n" ++
   "  return 0;\n}\n"
 
-private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := cmd, args := args }
-  if out.exitCode != 0 then
-    throw <| IO.userError s!"{cmd} failed ({out.exitCode}):\n{out.stderr}\n{out.stdout}"
-  pure out.stdout
+open LeanQbeTest.T.Common.StrUtil (runCmdIO)
 
 private def pickCC : IO String := do
   let envCc ← IO.getEnv "CC"
@@ -663,11 +622,11 @@ end
     let cFile := dir / "harness.c"
     let exe := dir / "harness"
     IO.FS.writeFile cFile src
-    let _ ← runCmdChecked cc #[
+    let _ ← runCmdIO cc #[
       "-std=c11", "-O3", "-march=native", "-I", "bench/fiat",
       cFile.toString, "-lm", "-o", exe.toString
     ]
-    let out ← runCmdChecked exe.toString #[]
+    let out ← runCmdIO exe.toString #[]
     unless (out.splitOn "PARITY_65536_OK").length > 1 do
       throw <| IO.userError s!"parity failed:\n{out}"
     IO.println out.trimAscii.toString

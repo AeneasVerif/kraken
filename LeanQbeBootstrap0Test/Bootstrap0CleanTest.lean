@@ -6,13 +6,14 @@ public import LeanQbe.T.Bootstrap0.Bridge0
 public import LeanQbe.T.Bootstrap0.Mod0
 import LeanQbe.T.Bootstrap0.Splice0
 public import Kraken.X64.PrintATT
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Bootstrap0.Compiler0
 meta import LeanQbeBootstrap0Test.Dummies0
 meta import LeanQbe.T.Bootstrap0.Bridge0
 meta import LeanQbe.T.Bootstrap0.Mod0
 meta import LeanQbe.T.Bootstrap0.Splice0
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import Kraken.X64.PrintATT
 
 /-!
@@ -283,7 +284,7 @@ def okUnOps0 : List (UnOp0 × Ty0) :=
   isCompileOk (singleFnMod0 { name := 0, as := [p.2], rs := [p.2]
                               body := .let1 (.un p.1 p.2) [.var 0] (.ret [.var 0]) })
 
-#print axioms leanqbe0Mod0_wf
-#print axioms leanqbe0Mod0_acyclic
+#assert_std3 leanqbe0Mod0_wf
+#assert_std3 leanqbe0Mod0_acyclic
 
 end LeanQbeBootstrap0Test.Bootstrap0CleanTest

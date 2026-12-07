@@ -7,6 +7,9 @@ import LeanQbe.T.SemExt.Mmio
 import LeanQbe.T.SemExt.CT
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.IfOpt
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Core Unit & Soundness Tests for `sem-ext` (`WPGen`, `PassCfg`, S1 `MmioLib`, & S2 DOIT `CT`)
@@ -251,9 +254,9 @@ info: 'LeanQbe.T.SemExt.emitCountMod_isDoitSafe' depends on axioms: [propext, Cl
 #guard_msgs in
 #print axioms LeanQbe.T.SemExt.emitCountMod_isDoitSafe
 
-#print axioms LeanQbeTest.T.SemExtTest.ctMuxXor_functional_and_ct
-#print axioms LeanQbeTest.T.SemExtTest.mmioPumpStep_protocol
-#print axioms LeanQbeTest.T.SemExtTest.dmaRoundTrip_spec
+#assert_std3 LeanQbeTest.T.SemExtTest.ctMuxXor_functional_and_ct
+#assert_std3 LeanQbeTest.T.SemExtTest.mmioPumpStep_protocol
+#assert_std3 LeanQbeTest.T.SemExtTest.dmaRoundTrip_spec
 
 end LeanQbeTest.T.SemExtTest
 end

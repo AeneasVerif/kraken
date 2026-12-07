@@ -5,6 +5,7 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.ProofKit
@@ -256,12 +257,12 @@ private theorem inc_arr32_spec (Γ : Env) (p : BitVec 64) (xs₀ : List (Val i32
       obtain ⟨rfl, hlen_done, hout_done, hinv_done⟩ := hcur.done (by c0_bv_omega)
       exact hQ xs ml hlen_done hinv_done hout_done hmem
 
-#print axioms bv_c0_preserves_eq
-#print axioms bv_c0_widths_and_ofNat
-#print axioms bv_c0_shifts_and_packing
-#print axioms bv_c0_trunc_and_shift_bv
-#print axioms state_frame_nested_preserves
-#print axioms state_frame_bang_closes_bounds
+#assert_std3 bv_c0_preserves_eq
+#assert_std3 bv_c0_widths_and_ofNat
+#assert_std3 bv_c0_shifts_and_packing
+#assert_std3 bv_c0_trunc_and_shift_bv
+#assert_std3 state_frame_nested_preserves
+#assert_std3 state_frame_bang_closes_bounds
 check_std_axioms! bv_c0_preserves_eq bv_c0_widths_and_ofNat bv_c0_shifts_and_packing
   bv_c0_trunc_and_shift_bv state_frame_nested_preserves state_frame_bang_closes_bounds
   sum_arr64_spec inc_arr32_spec

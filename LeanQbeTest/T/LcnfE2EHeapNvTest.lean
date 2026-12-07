@@ -9,7 +9,7 @@ import LeanQbe.T.Bootstrap0.Splice0
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.MainCertScc
 import LeanQbeTest.T.Common.AxiomAudit

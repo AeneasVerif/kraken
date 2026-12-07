@@ -3,6 +3,7 @@ module
 import LeanQbe.T.SccLemmas
 import LeanQbe.T.Notation
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Scc
 meta import LeanQbe.T.SccLemmas
 meta import LeanQbe.T.Module
@@ -142,15 +143,15 @@ theorem acycMod_sccOrder_ok :
 
 /-! ## 4. Single-Line Axiom Audit -/
 
-#print axioms LeanQbe.T.checkSccCalls_ok
-#print axioms LeanQbe.T.checkSccOrder_sound
-#print axioms LeanQbe.T.checkSccOrder_nodup
-#print axioms LeanQbe.T.checkSccOrder_scc_callsOk
-#print axioms LeanQbe.T.checkSccOrder_scc_namesNodup
-#print axioms LeanQbe.T.checkSccOrder_of_acyclic
-#print axioms multiScc_order_ok
-#print axioms multiScc_order_shape
-#print axioms multiScc_ping_callsOk
-#print axioms acycMod_sccOrder_ok
+#assert_std3 LeanQbe.T.checkSccCalls_ok
+#assert_std3 LeanQbe.T.checkSccOrder_sound
+#assert_std3 LeanQbe.T.checkSccOrder_nodup
+#assert_std3 LeanQbe.T.checkSccOrder_scc_callsOk
+#assert_std3 LeanQbe.T.checkSccOrder_scc_namesNodup
+#assert_std3 LeanQbe.T.checkSccOrder_of_acyclic
+#assert_std3 multiScc_order_ok
+#assert_std3 multiScc_order_shape
+#assert_std3 multiScc_ping_callsOk
+#assert_std3 acycMod_sccOrder_ok
 
 end LeanQbeTest.T.SccTest

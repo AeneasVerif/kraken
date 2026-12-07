@@ -2,6 +2,8 @@ module
 
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -310,37 +312,17 @@ theorem sym_sub_no_truncation_loop (p : BitVec 64) (m n : Nat) (xs ys zs : List 
     ∃ F : Mem 64 → Prop, (region (p + BitVec.ofNat 64 (4 * m)) 16 ⋆ F) mem := by
   framecalc
 
-#eval Lean.collectAxioms ``merge_1
-#eval Lean.collectAxioms ``merge_2
-#eval Lean.collectAxioms ``merge_3
-#eval Lean.collectAxioms ``merge_4
-#eval Lean.collectAxioms ``merge_5
-#eval Lean.collectAxioms ``cell_decode_from_buffer
-#eval Lean.collectAxioms ``cell_known_value
-#eval Lean.collectAxioms ``three_cells_from_region
-#eval Lean.collectAxioms ``bundle_from_region
-#eval Lean.collectAxioms ``region_not_opened_before_bwd
-#eval Lean.collectAxioms ``merge_straddle_2
-#eval Lean.collectAxioms ``merge_straddle_3
-#eval Lean.collectAxioms ``merge_straddle_symbolic
-#eval Lean.collectAxioms ``frameless_len0_leftover
-#eval Lean.collectAxioms ``bwd_selects_producible_from_B
-#eval Lean.collectAxioms ``bwd_selects_producible_from_A
-#eval Lean.collectAxioms ``bwd_before_eqn_order_independent
-#eval Lean.collectAxioms ``bytes_slice_fit_residual
-#eval Lean.collectAxioms ``pad_region_merge
-#eval Lean.collectAxioms ``init_hdr_remerge
-#eval Lean.collectAxioms ``arm_epilogue_merge
-#eval Lean.collectAxioms ``merge_five_symbolic_regions
-#eval Lean.collectAxioms ``region_len0_concrete
-#eval Lean.collectAxioms ``region_len0_symbolic
-#eval Lean.collectAxioms ``region_zero_target_concrete
-#eval Lean.collectAxioms ``region_zero_target_symbolic
-#eval Lean.collectAxioms ``bytes_nil_target_with_buf
-#eval Lean.collectAxioms ``bytes_len0_target_symbolic
-#eval Lean.collectAxioms ``bytes_map_to_region
-#eval Lean.collectAxioms ``merge_straddle_symbolic_le
-#eval Lean.collectAxioms ``merge_skips_empty_prefix
-#eval Lean.collectAxioms ``sym_sub_no_truncation_loop
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [``merge_1, ``merge_2, ``merge_3]
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``merge_4, ``merge_5, ``cell_decode_from_buffer, ``cell_known_value,
+  ``three_cells_from_region, ``bundle_from_region, ``region_not_opened_before_bwd,
+  ``merge_straddle_2, ``merge_straddle_3, ``merge_straddle_symbolic, ``frameless_len0_leftover,
+  ``bwd_selects_producible_from_B, ``bwd_selects_producible_from_A,
+  ``bwd_before_eqn_order_independent, ``bytes_slice_fit_residual, ``pad_region_merge,
+  ``init_hdr_remerge, ``arm_epilogue_merge, ``merge_five_symbolic_regions,
+  ``region_len0_concrete, ``region_len0_symbolic, ``region_zero_target_concrete,
+  ``region_zero_target_symbolic, ``bytes_nil_target_with_buf, ``bytes_len0_target_symbolic,
+  ``bytes_map_to_region, ``merge_straddle_symbolic_le, ``merge_skips_empty_prefix,
+  ``sym_sub_no_truncation_loop]
 
 end FCMergeTest

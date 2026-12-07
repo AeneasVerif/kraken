@@ -4,6 +4,7 @@ import LeanQbe.T.Examples.Kissat.Ref.Sat
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Examples.LratBytesLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Kissat.Ref.Sat
 meta import LeanQbe.T.Examples.LratBytes
 
@@ -214,7 +215,7 @@ theorem parse_model_ok
     ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α :=
   checkModel_sound_of_parse (parse := parseDimacs) hp h
 
-#print axioms LeanQbe.T.Examples.Kissat.Ref.checkModel_sound
-#print axioms LeanQbeTest.T.KissatCoreTest.parse_model_ok
+#assert_std3 LeanQbe.T.Examples.Kissat.Ref.checkModel_sound
+#assert_std3 LeanQbeTest.T.KissatCoreTest.parse_model_ok
 
 end LeanQbeTest.T.KissatCoreTest

@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
 import LeanQbe.T.Examples.Cec.Netlist.AigLower
 import LeanQbe.T.Examples.Cec.Netlist.Lower
 import LeanQbe.T.Examples.Cec.Netlist.Hier
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Cec.Netlist.Syntax
 meta import LeanQbe.T.Examples.Cec.Netlist.Parser
 meta import LeanQbe.T.Examples.Cec.Netlist.Cells
@@ -1482,15 +1483,15 @@ private def stepAigHier (h : LoweredHier) (inps : List (Bits 35)) : List (List B
 
 end
 
-#print axioms gold_fieldAcyclic_rfl
-#print axioms impl_fieldAcyclic_rfl
-#print axioms goldSpec_fieldAcyclic_rfl
-#print axioms goldSpec_portAcyclic
-#print axioms gold_portAcyclic
-#print axioms hier_reuse_traceEquiv
-#print axioms hier_compose_traceEquiv
-#print axioms lowerHier_fieldAcyclic_sound
-#print axioms lowerHier_traceEquiv
-#print axioms lowerHier_reuse_traceEquiv
+#assert_std3 gold_fieldAcyclic_rfl
+#assert_std3 impl_fieldAcyclic_rfl
+#assert_std3 goldSpec_fieldAcyclic_rfl
+#assert_std3 goldSpec_portAcyclic
+#assert_std3 gold_portAcyclic
+#assert_std3 hier_reuse_traceEquiv
+#assert_std3 hier_compose_traceEquiv
+#assert_std3 lowerHier_fieldAcyclic_sound
+#assert_std3 lowerHier_traceEquiv
+#assert_std3 lowerHier_reuse_traceEquiv
 
 end LeanQbeTest.T.CecNetlistHierTest

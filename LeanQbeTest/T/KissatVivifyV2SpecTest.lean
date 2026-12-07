@@ -82,23 +82,23 @@ theorem vivify_proofs_cert :
 
 /-! ## 3. Single-Line `#print axioms` (`<= std3`) -/
 
-#print axioms vivify_specs_length_22
-#print axioms vivify_specs_length
-#print axioms vivify_specs_sigs
-#print axioms vivify_specs_nodup
-#print axioms vivify_specs_noExit
-#print axioms vivifyV2_specs_length_8
-#print axioms vivifyV2_specs_sigs
-#print axioms Proofs.Vivify.kissat_vivify_simplify_wp
-#print axioms Proofs.Vivify.kissat_vivify_commit_wp
-#print axioms Proofs.Vivify.kissat_vivify_deduce_wp
-#print axioms Proofs.Vivify.kissat_vivify_instantiate_wp
-#print axioms Proofs.Vivify.kissat_vivify_finish_wp
-#print axioms Proofs.Vivify.kissat_vivify_clause_wp
-#print axioms Proofs.Vivify.kissat_vivify_tier_wp
-#print axioms Proofs.Vivify.kissat_vivify_wp
-#print axioms Proofs.Vivify.cert
-#print axioms vivify_proofs_cert
+#assert_std3 vivify_specs_length_22
+#assert_std3 vivify_specs_length
+#assert_std3 vivify_specs_sigs
+#assert_std3 vivify_specs_nodup
+#assert_std3 vivify_specs_noExit
+#assert_std3 vivifyV2_specs_length_8
+#assert_std3 vivifyV2_specs_sigs
+#assert_std3 Proofs.Vivify.kissat_vivify_simplify_wp
+#assert_std3 Proofs.Vivify.kissat_vivify_commit_wp
+#assert_std3 Proofs.Vivify.kissat_vivify_deduce_wp
+#assert_std3 Proofs.Vivify.kissat_vivify_instantiate_wp
+#assert_std3 Proofs.Vivify.kissat_vivify_finish_wp
+#assert_std3 Proofs.Vivify.kissat_vivify_clause_wp
+#assert_std3 Proofs.Vivify.kissat_vivify_tier_wp
+#assert_std3 Proofs.Vivify.kissat_vivify_wp
+#assert_std3 Proofs.Vivify.cert
+#assert_std3 vivify_proofs_cert
 
 /-! ## 4. `#assert_std3` on V2 Leaves & Hub Theorems -/
 

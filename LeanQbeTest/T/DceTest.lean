@@ -4,6 +4,8 @@ import LeanQbe.T.DceLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+meta import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Tests of `LeanQbe.T.Dce`
@@ -223,5 +225,16 @@ theorem scaleChain250_dce_out : Func.dce scaleChain250 = fun _ _ p =>
 theorem scaleChain250_wf : scaleChain250.Wf := by t_wf_reify
 
 theorem dce_scaleChain250_wf : (Func.dce scaleChain250).Wf := Func.dce_wf scaleChain250_wf
+
+
+#assert_std3 deadChainProg_dce_out
+#assert_std3 deadChainProg_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``dce_deadChainProg_wf, ``deadChainProg_dce_spec, ``multiResPartialProg_dce_out,
+  ``multiResPartialProg_wf, ``dce_multiResPartialProg_wf, ``multiResPartialProg_dce_spec,
+  ``effectsProg_dce_out, ``effectsProg_wf, ``dce_effectsProg_wf, ``floatUbProg_dce_out,
+  ``floatUbProg_wf, ``floatUbProg_dce_spec, ``groupLiveProg_dce_out, ``groupLiveProg_wf,
+  ``dce_groupLiveProg_wf, ``scaleChain25_dce_out, ``scaleChain25_wf, ``dce_scaleChain25_wf,
+  ``jnzDepthProg_dce_out, ``scaleChain250_dce_out, ``scaleChain250_wf, ``dce_scaleChain250_wf]
 
 end LeanQbe.T.DceTest

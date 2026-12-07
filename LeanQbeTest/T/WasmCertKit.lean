@@ -5,9 +5,11 @@ public import LeanQbe.T.Main
 public import LeanQbe.T.MainHints
 public import LeanQbe.T.MainLinkScc
 public import LeanQbe.T.MainCertProof
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainLinkScc
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Target-Abstract WebAssembly Certification Helpers (`WasmCertKit`)
@@ -279,5 +281,13 @@ open LeanQbe.T.LinkScc in
   let hints : List wasmTestIsa.Hints := qm.fns.map (Fn.computeHints wasmTestIsa lt)
   (compileModuleBudgetRec wasmTestIsa lt wasmTestIsa.frame.raBytes [] [] 0
     maxBound bfs hints).isOk
+
+
+#assert_std3 wasm_legalSigAll
+#assert_std3 wasm_wp_all
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``wasm_fnSpec_noExit, ``wasm_fnSpec_host, ``wasm_fnSpec_wf, ``wasm_argsIn_2, ``wasm_argsIn_3,
+  ``wasm_argsIn_4, ``wasm_argsIn_5, ``wasm_sandbox_spec, ``wasm_post_mem,
+  ``wasm_of_returns_ret1_i32, ``wasm_of_returns_void]
 
 end LeanQbeTest.T.WasmCertKit

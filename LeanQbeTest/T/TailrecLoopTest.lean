@@ -5,6 +5,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -700,12 +701,12 @@ example (Γ : Env) (X : XPost) (n : BitVec 64) (m : Mem 64) :
 
 /-! ## 7. Axiom Hygiene Verification (`<= std3`) -/
 
-#print axioms memcpy_correct
-#print axioms scan_break_correct
-#print axioms scan_break_ret_correct
-#print axioms weighted_acc_correct
-#print axioms grid_count_lex_correct
-#print axioms memcpy_safe_floop
-#print axioms abnormal_exit_tailrec_x
+#assert_std3 memcpy_correct
+#assert_std3 scan_break_correct
+#assert_std3 scan_break_ret_correct
+#assert_std3 weighted_acc_correct
+#assert_std3 grid_count_lex_correct
+#assert_std3 memcpy_safe_floop
+#assert_std3 abnormal_exit_tailrec_x
 
 end TailrecLoopTest

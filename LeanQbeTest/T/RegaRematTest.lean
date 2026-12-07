@@ -1,16 +1,17 @@
 module
 
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Spill
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainCertInline
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Spill
@@ -64,7 +65,7 @@ private def mix3 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     .let_ (op2 (.xor i64) (.var z) (.var x)) fun (w, ()) => mix3 xs w k
 
 private meta def rematElidedIps (f : Fn) : List Nat :=
-  let I := x64Target.toIsa
+  let I := x64Isa
   let (t0, _, _, _, nip, _) := Live.Tree.ofFn f
   let (t1a, e0, ad0) := Live.elideAddrTreeDeps I t0
   let (t1b, e1, ad1) := Live.elideCmpTreeDeps I t1a e0 ad0
@@ -72,8 +73,8 @@ private meta def rematElidedIps (f : Fn) : List Nat :=
   let h := Spill.hints I f
   (List.range nip).filter fun ip => h.elide.getD ip false && !eBase.getD ip false
 
-private meta def weightedSpillCost (f : Fn) (h : x64Target.toIsa.Hints) : Nat :=
-  let I := x64Target.toIsa
+private meta def weightedSpillCost (f : Fn) (h : x64Isa.Hints) : Nat :=
+  let I := x64Isa
   let (t0, fnPs, _, _, nip, _) := Live.Tree.ofFn f
   let initZ32 := fnPs.foldl (fun z (p, ty) => if !ty.hasFloat then z.insert p true else z) .empty
   let (t1a, e0, ad0) := Live.elideAddrTreeDeps I t0 initZ32
@@ -202,21 +203,21 @@ theorem remat_x64_bounds_eq : rematX64Leg.bounds = rematX64Flat.bounds := rfl
 
 -- BCP-shaped `cl + 3` loop: remat fires on `cl + 3` (`ip = 0`) and lowers cleanly.
 #guard rematElidedIps fnBcpRematX64 == [0]
-#guard (Rega.lowerFn x64Target.toIsa (Spill.hints x64Target.toIsa fnBcpRematX64)
+#guard (Rega.lowerFn x64Isa (Spill.hints x64Isa fnBcpRematX64)
   fnBcpRematX64.ext fnBcpRematX64).isOk
 
 -- `cmp eq (base + 5), 42` + `add64`: remat fires on `base + 5` (`ip = 0`) and lowers cleanly.
 #guard rematElidedIps fnRematCmpAddX64 == [0]
-#guard (Rega.lowerFn x64Target.toIsa (Spill.hints x64Target.toIsa fnRematCmpAddX64)
+#guard (Rega.lowerFn x64Isa (Spill.hints x64Isa fnRematCmpAddX64)
   fnRematCmpAddX64.ext fnRematCmpAddX64).isOk
 
 -- Negative guard 1: redefined loop base lowers cleanly.
-#guard (Rega.lowerFn x64Target.toIsa (Spill.hints x64Target.toIsa fnNegRedefBaseX64)
+#guard (Rega.lowerFn x64Isa (Spill.hints x64Isa fnNegRedefBaseX64)
   fnNegRedefBaseX64.ext fnNegRedefBaseX64).isOk
 
 -- Negative guard 2: out-of-range 64-bit disp (`0x1_0000_0000`) is NEVER rematerialized.
 #guard rematElidedIps fnNegBigDispX64 == []
-#guard (Rega.lowerFn x64Target.toIsa (Spill.hints x64Target.toIsa fnNegBigDispX64)
+#guard (Rega.lowerFn x64Isa (Spill.hints x64Isa fnNegBigDispX64)
   fnNegBigDispX64.ext fnNegBigDispX64).isOk
 
 -- Real Kissat `Plain` x64 hot functions: remat structurally fires on `plain_analyze`,
@@ -229,18 +230,18 @@ theorem remat_x64_bounds_eq : rematX64Leg.bounds = rematX64Flat.bounds := rfl
     | none => false
     | some f =>
       let fm := f.mid x64LegalTarget
-      let h := Spill.hints x64Target.toIsa fm
+      let h := Spill.hints x64Isa fm
       let okSpec :=
         if nm == "plain_prop_lit" then
-          let hLeg := Spill.hints x64Target.toIsa fm (cfg := .legacy)
+          let hLeg := Spill.hints x64Isa fm (cfg := .legacy)
           weightedSpillCost fm h < weightedSpillCost fm hLeg
         else
           !(rematElidedIps fm).isEmpty
-      okSpec && (Rega.lowerFn x64Target.toIsa h fm.ext fm).isOk
+      okSpec && (Rega.lowerFn x64Isa h fm.ext fm).isOk
 
-#print axioms remat_x64_code_eq
-#print axioms remat_x64_bounds_eq
-#print axioms rematX64Leg
-#print axioms rematX64Flat
+#assert_std3 remat_x64_code_eq
+#assert_std3 remat_x64_bounds_eq
+#assert_std3 rematX64Leg
+#assert_std3 rematX64Flat
 
 end LeanQbeTest.T.RegaRematTest

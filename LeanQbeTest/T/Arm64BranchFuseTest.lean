@@ -8,8 +8,9 @@ import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.Arm64DirPreds
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.Isel
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LratBytes
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.Examples.Kissat.Plain1
@@ -251,10 +252,10 @@ theorem lratBytes_compiled_check :
 
 /-! ## 4. Axiom audit -/
 
-#print axioms LeanQbe.T.Arm64.armCmpZeroJcc_spec
-#print axioms LeanQbe.T.Arm64.armTestJcc_spec
-#print axioms LeanQbe.T.Arm64.armGprSpec
-#print axioms LeanQbe.T.Arm64.armLabelClean
-#print axioms LeanQbe.T.Arm64.LratBytes.lrat_check_bytes_arm64_correct
+#assert_std3 LeanQbe.T.Arm64.armCmpZeroJcc_spec
+#assert_std3 LeanQbe.T.Arm64.armTestJcc_spec
+#assert_std3 LeanQbe.T.Arm64.armGprSpec
+#assert_std3 LeanQbe.T.Arm64.armLabelClean
+#assert_std3 LeanQbe.T.Arm64.LratBytes.lrat_check_bytes_arm64_correct
 
 end LeanQbeTest.T.Arm64BranchFuseTest

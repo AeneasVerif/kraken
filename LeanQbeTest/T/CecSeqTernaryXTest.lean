@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Cec.Seq.StepMiter
 import LeanQbe.T.Examples.Cec.Seq.Compose
 import LeanQbe.T.Examples.Cec.Seq.TernaryLogic
 import LeanQbe.T.Examples.Cec.Seq.TernaryX
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Unit Tests & Axiom Audits for Dual-Rail Ternary-X Sequential CEC (`Cec.Seq.TernaryX`)
@@ -1031,18 +1032,18 @@ theorem hier2_ternaryRefines :
 
 /-! ## 5. `#print axioms` Audit (`<= std3`, `0` sorry / unsafe) -/
 
-#print axioms LeanQbe.T.Examples.Cec.Seq.aigCompileDualRail_ok
-#print axioms LeanQbe.T.Examples.Cec.Seq.TernaryCircuit.mono_trace
-#print axioms LeanQbe.T.Examples.Cec.Seq.dualRail_stepMiter_implies_ternaryRefines
-#print axioms LeanQbe.T.Examples.Cec.Seq.dualRail_cex_implies_notRefines
-#print axioms LeanQbe.T.Examples.Cec.Seq.dualRail_outCex_implies_notTraceRefines
-#print axioms LeanQbe.T.Examples.Cec.Seq.ternaryRefines_compose
-#print axioms LeanQbe.T.Examples.Cec.Seq.compose_equiv_lifts_to_ternaryRefines
-#print axioms caseSpec_refined_by_implZero
-#print axioms caseSpec_refined_by_implOne
-#print axioms caseSpec_not_refined_by_implBuggy_step
-#print axioms caseSpec_not_refined_by_implBuggy_trace
-#print axioms hier2_ternaryRefines
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.aigCompileDualRail_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.TernaryCircuit.mono_trace
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.dualRail_stepMiter_implies_ternaryRefines
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.dualRail_cex_implies_notRefines
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.dualRail_outCex_implies_notTraceRefines
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.ternaryRefines_compose
+#assert_std3 LeanQbe.T.Examples.Cec.Seq.compose_equiv_lifts_to_ternaryRefines
+#assert_std3 caseSpec_refined_by_implZero
+#assert_std3 caseSpec_refined_by_implOne
+#assert_std3 caseSpec_not_refined_by_implBuggy_step
+#assert_std3 caseSpec_not_refined_by_implBuggy_trace
+#assert_std3 hier2_ternaryRefines
 
 end
 

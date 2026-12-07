@@ -6,6 +6,7 @@ import LeanQbe.T.DceLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Canon
 
 /-!
@@ -299,24 +300,24 @@ theorem shiftAndGroup_renorm_spec (Γ : Env) (x : BitVec 64) (c : Bool) (m : Mem
 
 /-! ## 7. Axiom audit -/
 
-#print axioms LeanQbe.T.denote_wp
-#print axioms LeanQbe.T.renorm_wp
-#print axioms LeanQbe.T.Func.renorm_wf
-#print axioms LeanQbe.T.Func.renorm_spec
-#print axioms LeanQbe.T.canon_wp
-#print axioms LeanQbe.T.canon_wf
-#print axioms LeanQbe.T.Func.canon_wf
-#print axioms LeanQbe.T.Func.canon_spec
-#print axioms LeanQbe.T.CanonTest.commCse_canon_out
-#print axioms LeanQbe.T.CanonTest.commCse_canonGvn_out
-#print axioms LeanQbe.T.CanonTest.commCse_canonGvn_spec
-#print axioms LeanQbe.T.CanonTest.cmpSwap_canon_out
-#print axioms LeanQbe.T.CanonTest.cmpSwap_canon_spec
-#print axioms LeanQbe.T.CanonTest.reassoc_canon_out
-#print axioms LeanQbe.T.CanonTest.reassoc_canon_spec
-#print axioms LeanQbe.T.CanonTest.shiftAndGroup_canon_out
-#print axioms LeanQbe.T.CanonTest.commCse_renorm_spec
-#print axioms LeanQbe.T.CanonTest.shiftAndGroup_renorm_spec
+#assert_std3 LeanQbe.T.denote_wp
+#assert_std3 LeanQbe.T.renorm_wp
+#assert_std3 LeanQbe.T.Func.renorm_wf
+#assert_std3 LeanQbe.T.Func.renorm_spec
+#assert_std3 LeanQbe.T.canon_wp
+#assert_std3 LeanQbe.T.canon_wf
+#assert_std3 LeanQbe.T.Func.canon_wf
+#assert_std3 LeanQbe.T.Func.canon_spec
+#assert_std3 LeanQbe.T.CanonTest.commCse_canon_out
+#assert_std3 LeanQbe.T.CanonTest.commCse_canonGvn_out
+#assert_std3 LeanQbe.T.CanonTest.commCse_canonGvn_spec
+#assert_std3 LeanQbe.T.CanonTest.cmpSwap_canon_out
+#assert_std3 LeanQbe.T.CanonTest.cmpSwap_canon_spec
+#assert_std3 LeanQbe.T.CanonTest.reassoc_canon_out
+#assert_std3 LeanQbe.T.CanonTest.reassoc_canon_spec
+#assert_std3 LeanQbe.T.CanonTest.shiftAndGroup_canon_out
+#assert_std3 LeanQbe.T.CanonTest.commCse_renorm_spec
+#assert_std3 LeanQbe.T.CanonTest.shiftAndGroup_renorm_spec
 
 /-! ## 8. Subtraction constant-chain canonicalization -/
 
@@ -411,7 +412,7 @@ theorem subAddBool_canon_spec (Γ : Env) (x : BitVec 64) (b : Bool) (m : Mem 64)
   wp_unfold_all
   simp
 
-#print axioms LeanQbe.T.CanonTest.subChain_canon_spec
-#print axioms LeanQbe.T.CanonTest.subAddBool_canon_spec
+#assert_std3 LeanQbe.T.CanonTest.subChain_canon_spec
+#assert_std3 LeanQbe.T.CanonTest.subAddBool_canon_spec
 
 end LeanQbe.T.CanonTest

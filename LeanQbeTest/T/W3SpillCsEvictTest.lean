@@ -4,7 +4,7 @@ import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Main
 import LeanQbe.T.MainHints
 import LeanQbe.T.Spill
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Spill
@@ -42,24 +42,24 @@ namespace LeanQbeTest.T.W3SpillCsEvictTest
 
 open LeanQbe.T LeanQbe.T.Amd64
 
-meta def x64Hints (f : Fn) (cfg : Spill.Cfg := {}) : x64Target.toIsa.Hints :=
-  Spill.hints x64Target.toIsa f (cfg := cfg)
+meta def x64Hints (f : Fn) (cfg : Spill.Cfg := {}) : x64Isa.Hints :=
+  Spill.hints x64Isa f (cfg := cfg)
 
 meta def x64Check (f : Fn) (exs : List (SigEntry × Nat) := []) : Bool :=
   let mf := f.mid x64LegalTarget
-  let h := Spill.hints x64Target.toIsa mf
-  (Rega.lowerFn x64Target.toIsa h mf.ext mf).isOk &&
-  (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes exs [] 0 [f]
-    [Fn.computeHints x64Target.toIsa x64LegalTarget f]).isOk
+  let h := Spill.hints x64Isa mf
+  (Rega.lowerFn x64Isa h mf.ext mf).isOk &&
+  (compileModule x64Isa x64LegalTarget x64Frame.raBytes exs [] 0 [f]
+    [Fn.computeHints x64Isa x64LegalTarget f]).isOk
 
 meta def x64CheckRaw (f : Fn) (cfg : Spill.Cfg := {}) : Bool :=
-  let h := Spill.hints x64Target.toIsa f (cfg := cfg)
-  (Rega.lowerFn x64Target.toIsa h f.ext f).isOk
+  let h := Spill.hints x64Isa f (cfg := cfg)
+  (Rega.lowerFn x64Isa h f.ext f).isOk
 
-/-- Wide-GPR (`nGpr = 12, nCs = 3`) `Isa` built from `x64Target.toIsa` to exercise ARM64's
+/-- Wide-GPR (`nGpr = 12, nCs = 3`) `Isa` built from `x64Isa` to exercise ARM64's
 `!(Nat.ble c.nGpr 8)` and `!Nat.blt c.nGpr 12` branches in `Spill.hints`. -/
 meta def wideGprIsa : Isa :=
-  let base := x64Target.toIsa
+  let base := x64Isa
   { base with
     frame := { base.frame with
       allocatable := [.rax, .rcx, .rdx, .rsi, .rdi, .r8, .r9, .r10, .r11, .rbx, .rbp, .r12]
@@ -68,11 +68,11 @@ meta def wideGprIsa : Isa :=
 meta def wideHints (f : Fn) (cfg : Spill.Cfg := {}) : wideGprIsa.Hints :=
   Spill.hints wideGprIsa f (cfg := cfg)
 
-meta def isSlotMove : x64Target.toIsa.Move → Bool
+meta def isSlotMove : x64Isa.Move → Bool
   | .st .. | .ld .. => true
   | _ => false
 
-meta def totalSlotMoves (f : Fn) (h : x64Target.toIsa.Hints) : Nat :=
+meta def totalSlotMoves (f : Fn) (h : x64Isa.Hints) : Nat :=
   let nip := (Live.Tree.ofFn f).2.2.2.2.1
   (List.range nip).foldl (fun n ip => match h.pre.find? ip with
     | some ps => n + (ps.moves.filter isSlotMove).length

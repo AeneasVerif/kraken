@@ -7,11 +7,13 @@ import LeanQbe.T.FastInterp.CompileSoundCall
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Examples.LitmusProgs
 import LeanQbe.T.Examples.Native.Collatz
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Examples.LitmusProgs
 meta import LeanQbe.T.Examples.Native.Collatz
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Instantiation and Axiom Tests for `compile_sound` and `compile_wf`
@@ -182,9 +184,9 @@ theorem prefetch_compile_sound_example :
     exact ⟨P, n, m', rfl, compile_wf hc, hnotrap, hrun⟩
 
 -- Axiom footprint checks (<= std3)
-#print axioms LeanQbe.T.FastInterp.compile_wf
-#print axioms LeanQbe.T.FastInterp.compile_fn_info
-#print axioms LeanQbe.T.FastInterp.interpFlat_simCont
-#print axioms LeanQbe.T.FastInterp.compile_sound
+#assert_std3 LeanQbe.T.FastInterp.compile_wf
+#assert_std3 LeanQbe.T.FastInterp.compile_fn_info
+#assert_std3 LeanQbe.T.FastInterp.interpFlat_simCont
+#assert_std3 LeanQbe.T.FastInterp.compile_sound
 
 end LeanQbeTest.T.FastInterpCompileSoundTest

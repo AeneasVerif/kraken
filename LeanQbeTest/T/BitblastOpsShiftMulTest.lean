@@ -15,6 +15,7 @@ meta import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 import LeanQbe.T.Examples.Bitblast.Ref.Aig
 meta import LeanQbe.T.Examples.Bitblast.Ref.Aig
 import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
+import LeanQbe.T.Native.Std3Guard
 meta import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 
 /-!
@@ -680,7 +681,7 @@ theorem audit_ops_shift_mul_wf : ∀ f ∈ OpsShiftMul.fns, f.Wf := OpsShiftMul.
 theorem audit_ops_shift_mul_acyclic : OpsShiftMul.opsShiftMulModule.checkAcyclic = true :=
   OpsShiftMul.opsShiftMul_checkAcyclic
 
-#print axioms audit_ops_shift_mul_wf
-#print axioms audit_ops_shift_mul_acyclic
+#assert_std3 audit_ops_shift_mul_wf
+#assert_std3 audit_ops_shift_mul_acyclic
 
 end LeanQbeTest.T.BitblastOpsShiftMulTest

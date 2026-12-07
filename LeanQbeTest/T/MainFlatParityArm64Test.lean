@@ -4,9 +4,10 @@ public import LeanQbeTest.T.MainFlatParityFixtures
 public import LeanQbe.T.Arm64.Targ
 public import Kraken.AArch64.Print
 import LeanQbe.T.FlatDirectLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbeTest.T.MainFlatParityFixtures
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import Kraken.AArch64.Print
 
 /-!
@@ -98,16 +99,16 @@ theorem plainPropagateFlat_compileFlatFn_eq_arm (h : Arm64.armTarget.toIsa.Hints
     (PassFlatKit.reifyFunc_wfCheck Examples.Kissat.Plain.plain_propagate_wf)
 
 #eval show IO Unit from
-  checkTargetParity "arm64" Arm64.armTarget.toIsa Arm64.armLegalTarget
-    Arm64.armTarget.frame.raBytes Kraken.AArch64.print
+  checkTargetParity "arm64" Arm64.armIsa Arm64.armLegalTarget
+    Arm64.armFrame.raBytes Kraken.AArch64.print
 
-#print axioms compileModuleFlat_ok_implies_compileModule_arm
-#print axioms divModFlat_compileFlatFn_eq_arm
-#print axioms assumeLoopFlat_compileFlatFn_eq_arm
-#print axioms compileModuleFlat_ok_implies_compileModule_litmusAll_arm
-#print axioms compileModuleFlat_ok_implies_compileModule_lrat_arm
-#print axioms compileModuleFlat_ok_implies_compileModule_plain1_arm
-#print axioms plainFindReplFlat_compileFlatFn_eq_arm
-#print axioms plainPropagateFlat_compileFlatFn_eq_arm
+#assert_std3 compileModuleFlat_ok_implies_compileModule_arm
+#assert_std3 divModFlat_compileFlatFn_eq_arm
+#assert_std3 assumeLoopFlat_compileFlatFn_eq_arm
+#assert_std3 compileModuleFlat_ok_implies_compileModule_litmusAll_arm
+#assert_std3 compileModuleFlat_ok_implies_compileModule_lrat_arm
+#assert_std3 compileModuleFlat_ok_implies_compileModule_plain1_arm
+#assert_std3 plainFindReplFlat_compileFlatFn_eq_arm
+#assert_std3 plainPropagateFlat_compileFlatFn_eq_arm
 
 end LeanQbeTest.T.MainFlatParityArm64Test

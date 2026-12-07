@@ -6,12 +6,14 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.PrintCpp
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.LcnfC0Rt
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.PrintCpp
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification, Runtime Non-Vacuity & Axiom Audit Tests for `LcnfC0BigNum` (`Milestone R1`)
@@ -167,49 +169,29 @@ def checkIntOpExec : Bool :=
 
 /-! ## Standard Axiom Audit (`[propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms rtR1_fns_wf
-#print axioms rtR1_checkAcyclic
-#print axioms Runtime.Proofs.BigNum.rt_scratch_sound
-#print axioms Runtime.Proofs.BigNum.rt_scratch_cap_sound
-#print axioms Runtime.Proofs.BigNum.bn_dec_nat_sound
-#print axioms Runtime.Proofs.BigNum.bn_require_scratch_sound
-#print axioms Runtime.Proofs.BigNum.bn_trim_sound
-#print axioms Runtime.Proofs.BigNum.bn_copy_sound
-#print axioms Runtime.Proofs.BigNum.bn_zero_sound
-#print axioms Runtime.Proofs.BigNum.bn_nat_from_limbs_sound
-#print axioms Runtime.Proofs.BigNum.bn_int_from_limbs_sound
-#print axioms Runtime.Proofs.BigNum.bn_nat_len_sound
-#print axioms Runtime.Proofs.BigNum.bn_int_len_sound
-#print axioms Runtime.Proofs.BigNum.bn_load_nat_sound
-#print axioms Runtime.Proofs.BigNum.bn_load_int_sound
-#print axioms Runtime.Proofs.BigNum.bn_cmp_fixed_sound
-#print axioms Runtime.Proofs.BigNum.bn_cmp_sound
-#print axioms Runtime.Proofs.BigNum.bn_add_sound
-#print axioms Runtime.Proofs.BigNum.bn_add_one_sound
-#print axioms Runtime.Proofs.BigNum.bn_sub_sound
-#print axioms Runtime.Proofs.BigNum.bn_sub_one_sound
-#print axioms Runtime.Proofs.BigNum.bn_mul_sound
-#print axioms Runtime.Proofs.BigNum.bn_bitwise_sound
-#print axioms Runtime.Proofs.BigNum.bn_shl_sound
-#print axioms Runtime.Proofs.BigNum.bn_shr_sound
-#print axioms Runtime.Proofs.BigNum.bn_divmod_sound
-#print axioms Runtime.Proofs.BigNum.bn_nat_pow_sound
-#print axioms Runtime.Proofs.BigNum.bn_nat_gcd_sound
-#print axioms Runtime.Proofs.BigNum.lcnf_nat_arith_sound
-#print axioms Runtime.Proofs.BigNum.lcnf_nat_bits_sound
-#print axioms Runtime.Proofs.BigNum.lcnf_int_conv_sound
-#print axioms Runtime.Proofs.BigNum.lcnf_int_addsub_cmp_sound
-#print axioms Runtime.Proofs.BigNum.lcnf_int_muldiv_sound
-#print axioms rtR1Mod_tableImpl
-#print axioms rtR1Mod_moduleOk
-#print axioms lcnf_nat_alloc_sound
-#print axioms lcnf_nat_slow_sound
-#print axioms lcnf_int_op_sound
-#print axioms nvBnMem_ok
-#print axioms nv_bn_nat_add_carry
-#print axioms nv_bn_nat_mul_2x2
-#print axioms nv_bn_int_add_opp_sign
-#print axioms nv_bn_int_ediv_neg
-#print axioms nv_bn_int_emod_neg
+#assert_std3 rtR1_fns_wf
+#assert_std3 rtR1_checkAcyclic
+#assert_std3 Runtime.Proofs.BigNum.rt_scratch_sound
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``Runtime.Proofs.BigNum.rt_scratch_cap_sound, ``Runtime.Proofs.BigNum.bn_dec_nat_sound,
+  ``Runtime.Proofs.BigNum.bn_require_scratch_sound, ``Runtime.Proofs.BigNum.bn_trim_sound,
+  ``Runtime.Proofs.BigNum.bn_copy_sound, ``Runtime.Proofs.BigNum.bn_zero_sound,
+  ``Runtime.Proofs.BigNum.bn_nat_from_limbs_sound,
+  ``Runtime.Proofs.BigNum.bn_int_from_limbs_sound, ``Runtime.Proofs.BigNum.bn_nat_len_sound,
+  ``Runtime.Proofs.BigNum.bn_int_len_sound, ``Runtime.Proofs.BigNum.bn_load_nat_sound,
+  ``Runtime.Proofs.BigNum.bn_load_int_sound, ``Runtime.Proofs.BigNum.bn_cmp_fixed_sound,
+  ``Runtime.Proofs.BigNum.bn_cmp_sound, ``Runtime.Proofs.BigNum.bn_add_sound,
+  ``Runtime.Proofs.BigNum.bn_add_one_sound, ``Runtime.Proofs.BigNum.bn_sub_sound,
+  ``Runtime.Proofs.BigNum.bn_sub_one_sound, ``Runtime.Proofs.BigNum.bn_mul_sound,
+  ``Runtime.Proofs.BigNum.bn_bitwise_sound, ``Runtime.Proofs.BigNum.bn_shl_sound,
+  ``Runtime.Proofs.BigNum.bn_shr_sound, ``Runtime.Proofs.BigNum.bn_divmod_sound,
+  ``Runtime.Proofs.BigNum.bn_nat_pow_sound, ``Runtime.Proofs.BigNum.bn_nat_gcd_sound,
+  ``Runtime.Proofs.BigNum.lcnf_nat_arith_sound, ``Runtime.Proofs.BigNum.lcnf_nat_bits_sound,
+  ``Runtime.Proofs.BigNum.lcnf_int_conv_sound,
+  ``Runtime.Proofs.BigNum.lcnf_int_addsub_cmp_sound,
+  ``Runtime.Proofs.BigNum.lcnf_int_muldiv_sound, ``rtR1Mod_tableImpl, ``rtR1Mod_moduleOk,
+  ``lcnf_nat_alloc_sound, ``lcnf_nat_slow_sound, ``lcnf_int_op_sound, ``nvBnMem_ok,
+  ``nv_bn_nat_add_carry, ``nv_bn_nat_mul_2x2, ``nv_bn_int_add_opp_sign, ``nv_bn_int_ediv_neg,
+  ``nv_bn_int_emod_neg]
 
 end LeanQbeTest.T.LcnfC0BigNumTest

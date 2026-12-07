@@ -21,6 +21,9 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Driver
 import LeanQbe.T.Logic.C0StepRules
 import Kraken.Mem
 import Kraken.Separation
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Shared Arch-Free Linked Proof Bridge for `Bitblast` + `KissatPlain` (`BitblastCertCommon`)
@@ -265,5 +268,16 @@ theorem nvSlab_bvSolveBytesSpec (Q : Post [i64]) (X : XPost)
     have hr : r = 20#64 := htriv nvSlab_trivialUnsat
     subst hr
     exact hQ m' hm' (hunsat rfl)⟩
+
+
+#assert_std3 bitblastLinkedMod_fns_eq
+#assert_std3 bitblastLinkedMod_checkAcyclic
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``bitblastLinkedMod_wf, ``plain_bitblast_names_disj, ``plain_bitblast_sig_disj,
+  ``ofTable_mem_of_nodup, ``kissatSolveBytesUnsatSpec_refines_plain,
+  ``bitblastLinkedMod_fns_flat_eq, ``bitblastLinkedEnv_noExit, ``kissat_sig_mem_plain,
+  ``bitblastLinkedEnv_sound, ``bitblastLinkedEnv_moduleOk, ``bitblastLinked_bvSolveBytesSpec,
+  ``nvSlabBytes_length, ``nvSlabBytes_le_8192, ``nvSlab_trivialUnsat, ``nvSlab_sep,
+  ``nvSlab_bvSolveBytesSpec]
 
 end LeanQbeTest.T.BitblastCertCommon

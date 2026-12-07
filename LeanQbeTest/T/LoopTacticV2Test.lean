@@ -7,6 +7,7 @@ module
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Unit Tests for `LoopTactic` v2 (`LeanQbeTest.T.LoopTacticV2Test`)
@@ -241,12 +242,7 @@ theorem fjump_nondefeq_arg_test (Γ : Env) (Q : Post []) (X : XPost) (q : BitVec
     tactic => rfl
 
 -- Verify strictly `<= std3` axioms on every test theorem:
-/--
-info: #[`propext, `Classical.choice, `Quot.sound]
--/
-#guard_msgs in
-#eval do
-  let nms := #[
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
     ``fill_bytes_floop_inv,
     ``count_nonzero_floop_inv_subst,
     ``count_nonzero_floop_inv_pure_tac,
@@ -255,15 +251,3 @@ info: #[`propext, `Classical.choice, `Quot.sound]
     ``auto_fjump_wrapper_join0_test,
     ``fjump_nondefeq_arg_test
   ]
-  let mut bad : Array (Lean.Name × Lean.Name) := #[]
-  let allowed : Array Lean.Name := #[`propext, `Classical.choice, `Quot.sound]
-  for nm in nms do
-    let axs ← Lean.collectAxioms nm
-    for ax in axs do
-      unless allowed.contains ax do
-        bad := bad.push (nm, ax)
-  if !bad.isEmpty then
-    throwError "disallowed axioms: {bad}"
-  return allowed
-
-end LeanQbeTest.T.LoopTacticV2Test

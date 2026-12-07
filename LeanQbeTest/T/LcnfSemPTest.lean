@@ -21,6 +21,7 @@ meta import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
 meta import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
 import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemo
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemo
 
 /-!
@@ -524,24 +525,24 @@ open LeanQbe.T.LeanLCNF.Sem LeanQbeTest.T.LcnfSemPTest
 
 end RcCheckNegGuards
 
-#print axioms LeanQbe.T.LeanLCNF.Sem.PWp_conseq
-#print axioms LeanQbe.T.LeanLCNF.Sem.PWp_mono
-#print axioms LeanQbe.T.LeanLCNF.Sem.PWp_env_mono
-#print axioms LeanQbe.T.LeanLCNF.Sem.PWp_jp_mono
-#print axioms LeanQbe.T.LeanLCNF.Sem.PWp_frame_pure
-#print axioms LeanQbe.T.LeanLCNF.Sem.PWp_jp_loop
-#print axioms LeanQbe.T.LeanLCNF.Sem.PWp_jp_rule
-#print axioms LeanQbe.T.LeanLCNF.Sem.PEvalCode_fuel_mono
-#print axioms LeanQbe.T.LeanLCNF.Sem.PEval_fuel_mono
-#print axioms LeanQbe.T.LeanLCNF.Sem.PEvalCode_det
-#print axioms LeanQbe.T.LeanLCNF.Sem.PEval_det
-#print axioms LeanQbe.T.LeanLCNF.Sem.PWp_sound_PEval
-#print axioms LeanQbe.T.LeanLCNF.Sem.PWp_sound_PEval_idx
-#print axioms LeanQbe.T.LeanLCNF.Sem.PWp_terminates_PEval
-#print axioms LeanQbe.T.LeanLCNF.Sem.PEval_complete_PWp
-#print axioms LeanQbe.T.LeanLCNF.Sem.PModuleOk_PEvalInf
-#print axioms LeanQbe.T.LeanLCNF.Sem.PWp_iff_PEval
-#print axioms LeanQbeTest.T.LcnfSemPTest.nonvac_jp_loop_countdown
-#print axioms LeanQbeTest.T.LcnfSemPTest.nonvac_demo_addNat_iff
-#print axioms LeanQbeTest.T.LcnfSemPTest.nonvac_demo_addNat_sound
-#print axioms LeanQbeTest.T.LcnfSemPTest.nonvac_factLoop_factAcc_iff
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PWp_conseq
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PWp_mono
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PWp_env_mono
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PWp_jp_mono
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PWp_frame_pure
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PWp_jp_loop
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PWp_jp_rule
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PEvalCode_fuel_mono
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PEval_fuel_mono
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PEvalCode_det
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PEval_det
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PWp_sound_PEval
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PWp_sound_PEval_idx
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PWp_terminates_PEval
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PEval_complete_PWp
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PModuleOk_PEvalInf
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.PWp_iff_PEval
+#assert_std3 LeanQbeTest.T.LcnfSemPTest.nonvac_jp_loop_countdown
+#assert_std3 LeanQbeTest.T.LcnfSemPTest.nonvac_demo_addNat_iff
+#assert_std3 LeanQbeTest.T.LcnfSemPTest.nonvac_demo_addNat_sound
+#assert_std3 LeanQbeTest.T.LcnfSemPTest.nonvac_factLoop_factAcc_iff

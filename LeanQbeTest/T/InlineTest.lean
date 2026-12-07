@@ -4,6 +4,9 @@ import LeanQbe.T.InlineLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.MainInline
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Tests of `LeanQbe.T.Inline`
@@ -646,34 +649,21 @@ theorem policy_symBudget_optInline_modOk :
 
 /-! ## 7. Axiom Audit -/
 
-#print axioms LeanQbe.T.spliceRet_wp
-#print axioms LeanQbe.T.inline_wp
-#print axioms LeanQbe.T.inline_wf
-#print axioms LeanQbe.T.inline_callsOk
-#print axioms LeanQbe.T.Module.inline_ok
-#print axioms LeanQbe.T.Module.inlinePolicy_ok
-#print axioms LeanQbe.T.Module.inline_checkAcyclic
-#print axioms LeanQbe.T.Module.inlinePolicy_checkAcyclic
-#print axioms LeanQbe.T.Func.renorm_callsOk
-#print axioms LeanQbe.T.Module.optInline_ok
-#print axioms LeanQbe.T.Module.optInlinePolicy_ok
-#print axioms LeanQbe.T.Module.optInlinePolicy_checkAcyclic
-#print axioms LeanQbe.T.Module.optInlinePolicy_wf
-#print axioms LeanQbe.T.compile_sound_optInlinePolicy
-#print axioms LeanQbe.T.optInlinePolicy_sound
-#print axioms LeanQbe.T.Compiled.fnSpec_optInlinePolicy
-#print axioms LeanQbe.T.Compiled.fnSpec_host_optInlinePolicy
-#print axioms LeanQbe.T.Compiled.fnSpec_noExit_id_optInlinePolicy
-#print axioms singleRet_inline_modOk
-#print axioms singleRet_optInline_modOk
-#print axioms multiBlock_inline_modOk
-#print axioms nested_inline_modOk
-#print axioms nested_optInline_modOk
-#print axioms threshold_inline_modOk
-#print axioms singleRet_earlyOpt_inlined_spec
-#print axioms policy_singleSite_modOk
-#print axioms policy_singleSite_optInline_modOk
-#print axioms policy_singleSite_checkAcyclic
-#print axioms policy_symBudget_optInline_modOk
+#assert_std3 LeanQbe.T.spliceRet_wp
+#assert_std3 LeanQbe.T.inline_wp
+#assert_std3 LeanQbe.T.inline_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.inline_callsOk, ``LeanQbe.T.Module.inline_ok, ``LeanQbe.T.Module.inlinePolicy_ok,
+  ``LeanQbe.T.Module.inline_checkAcyclic, ``LeanQbe.T.Module.inlinePolicy_checkAcyclic,
+  ``LeanQbe.T.Func.renorm_callsOk, ``LeanQbe.T.Module.optInline_ok,
+  ``LeanQbe.T.Module.optInlinePolicy_ok, ``LeanQbe.T.Module.optInlinePolicy_checkAcyclic,
+  ``LeanQbe.T.Module.optInlinePolicy_wf, ``LeanQbe.T.compile_sound_optInlinePolicy,
+  ``LeanQbe.T.optInlinePolicy_sound, ``LeanQbe.T.Compiled.fnSpec_optInlinePolicy,
+  ``LeanQbe.T.Compiled.fnSpec_host_optInlinePolicy,
+  ``LeanQbe.T.Compiled.fnSpec_noExit_id_optInlinePolicy, ``singleRet_inline_modOk,
+  ``singleRet_optInline_modOk, ``multiBlock_inline_modOk, ``nested_inline_modOk,
+  ``nested_optInline_modOk, ``threshold_inline_modOk, ``singleRet_earlyOpt_inlined_spec,
+  ``policy_singleSite_modOk, ``policy_singleSite_optInline_modOk,
+  ``policy_singleSite_checkAcyclic, ``policy_symBudget_optInline_modOk]
 
 end LeanQbeTest.T.InlineTest
