@@ -10,6 +10,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
@@ -957,68 +958,15 @@ private abbrev elC32 (op : CmpOp) (a b : Arg Val i32)
     (k : Tup Val [.bool] → Expr Val Cont [i64]) :=
   Expr.let_ { sig := [i32, i32], code := OpCode.cmp op i32 .bool (by decide), args := (a, b, ()) } k
 
-private abbrev elsArRewriteAst (hp arPtr tmpPtr : BitVec 64) (cr hdr sz32 nsz1 : BitVec 32)
-    (repr1 : Bool) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (fun p =>
-    elC32 .ult (Arg.var p.1) (Arg.var nsz1) fun p1 =>
-    Expr.jnz (Arg.var p1.1)
-      (elZ32 (Arg.var cr) fun p2 => elA64 (Arg.var p2.1) (Arg.imm 3) fun p3 =>
-      elZ32 (Arg.var p.1) fun p4 => elA64 (Arg.var p3.1) (Arg.var p4.1) fun p5 =>
-      elM64 (Arg.var p5.1) (Arg.imm 4) fun p6 => elA64 (Arg.var arPtr) (Arg.var p6.1) fun p7 =>
-      elZ32 (Arg.var p.1) fun p8 => elM64 (Arg.var p8.1) (Arg.imm 4) fun p9 =>
-      elA64 (Arg.var tmpPtr) (Arg.var p9.1) fun p10 => Expr.load i32 (Arg.var p10.1) fun ld =>
-      Expr.store (Arg.var ld) (Arg.var p7.1)
-        (elA32 (Arg.var p.1) (Arg.imm 1) fun p => Expr.jump Js.1 (Arg.var p.1, ())))
-      (Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun _ =>
-        Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-          Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p =>
-            elSx (Arg.imm 32) fun p2 => elShl64 (Arg.var p.1) (Arg.var p2.1) fun p =>
-            elN32 (Arg.var nsz1) (Arg.imm 2147483647) fun p3 =>
-            elZ32 (Arg.var p3.1) fun p4 => elOr64 (Arg.var p.1) (Arg.var p4.1) fun p =>
-            Expr.ret (Arg.var p.1, ())) Blocks.nil) fun Js =>
-          Expr.jnz (Arg.var repr1) (Expr.jump Js.1 (Arg.imm 4, ()))
-            (Expr.jump Js.1 (Arg.imm 3, ()))) Blocks.nil) fun Js =>
-        elC32 .ult (Arg.var nsz1) (Arg.var sz32) fun p =>
-        Expr.jnz (Arg.var p.1)
-          (elZ32 (Arg.var cr) fun p => elA64 (Arg.var p.1) (Arg.imm 2) fun p =>
-          elM64 (Arg.var p.1) (Arg.imm 4) fun p => elA64 (Arg.var arPtr) (Arg.var p.1) fun p =>
-          Expr.store (t := i32) (Arg.var nsz1) (Arg.var p.1)
-            (elZ32 (Arg.var cr) fun p => elA64 (Arg.var p.1) (Arg.imm 1) fun p =>
-            elM64 (Arg.var p.1) (Arg.imm 4) fun p => elA64 (Arg.var arPtr) (Arg.var p.1) fun p =>
-            Expr.store (t := i32) (Arg.imm 2) (Arg.var p.1)
-              (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-                Expr.jump Js.1 ()) Blocks.nil) fun Js =>
-              elN32 (Arg.var hdr) (Arg.imm 8388608) fun p =>
-              elC32 .eq (Arg.var p.1) (Arg.imm 0) fun p =>
-              Expr.jnz (Arg.var p.1)
-                (elZ32 (Arg.var cr) fun p => elM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-                elA64 (Arg.var arPtr) (Arg.var p.1) fun p =>
-                elO32 (Arg.var hdr) (Arg.imm 8388608) fun p2 =>
-                Expr.store (Arg.var p2.1) (Arg.var p.1)
-                  (elZ32 (Arg.var cr) fun p => elA64 (Arg.var p.1) (Arg.imm 3) fun p =>
-                  elZ32 (Arg.var sz32) fun p2 => elA64 (Arg.var p.1) (Arg.var p2.1) fun p =>
-                  elS64 (Arg.var p.1) (Arg.imm 1) fun p =>
-                  elM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-                  elA64 (Arg.var arPtr) (Arg.var p.1) fun p =>
-                  Expr.store (t := i32) (Arg.imm 4294967295) (Arg.var p.1) (Expr.jump Js.1 ())))
-                (Expr.jump Js.1 ()))))
-          (Expr.jump Js.1 ())) Blocks.nil) fun Js =>
-      elN32 (Arg.var hdr) (Arg.imm 4194304) fun p2 =>
-      elC32 .eq (Arg.var p2.1) (Arg.imm 0) fun p3 =>
-      Expr.jnz (Arg.var p3.1)
-        (Expr.group (sig := [[i32]]) (fun Js1 => Blocks.cons (fun p =>
-          elC32 .ult (Arg.var p.1) (Arg.var nsz1) fun p4 =>
-          Expr.jnz (Arg.var p4.1)
-            (elZ32 (Arg.var p.1) fun p5 => elM64 (Arg.var p5.1) (Arg.imm 4) fun p6 =>
-            elA64 (Arg.var tmpPtr) (Arg.var p6.1) fun p7 =>
-            Expr.load i32 (Arg.var p7.1) fun ld =>
-            Expr.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
-              (Arg.var hp, Arg.var ld, ()) fun _ =>
-            elA32 (Arg.var p.1) (Arg.imm 1) fun p => Expr.jump Js1.1 (Arg.var p.1, ()))
-            (Expr.jump Js.1 (Arg.var p.1, ()))) Blocks.nil) fun Js =>
-        Expr.jump Js.1 (Arg.imm 0, ()))
-        (Expr.jump Js.1 (Arg.var p.1, ())))) Blocks.nil) fun Js =>
-  Expr.jump Js.1 (Arg.imm 0, ())
+private c0_subexpr! elsArRoot from kissat_sweep_substitute_arena_body at
+  [to_jnz, jnzF, to_group, entry, to_jnz 3, jnzF, to_group, body 0,
+   to_jnz, jnzF, to_jnz, jnzT, to_jnz 2, jnzF]
+private c0_subexpr! elsArRewriteSub from elsArRoot at [to_jnz, jnzF]
+private c0_subexpr! elsArBinSub from elsArRoot at [to_jnz, jnzT, to_group]
+
+private noncomputable abbrev elsArRewriteAst (hp arPtr tmpPtr : BitVec 64)
+    (cr hdr sz32 nsz1 : BitVec 32) (repr1 : Bool) : Expr Val Cont [i64] :=
+  elsArRewriteSub hp cr arPtr hdr sz32 tmpPtr repr1 nsz1
 
 private theorem elsAr_rewrite_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hMarkAdd : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
@@ -1274,121 +1222,9 @@ private abbrev elC64 (op : CmpOp) (a b : Arg Val i64)
 private abbrev elTr64 (a : Arg Val i64) (k : Tup Val [i32] → Expr Val Cont [i64]) :=
   Expr.let_ (Op.mk (OpCode.trunc 64 32) (a, ())) k
 
-private abbrev elsArBinAst (hp arPtr wvecPtr wstkPtr ooff osz : BitVec 64)
+private noncomputable abbrev elsArBinAst (hp arPtr wvecPtr wstkPtr ooff osz : BitVec 64)
     (cr rl ot hdr sz32 : BitVec 32) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i64, .bool]]) (fun _ => Blocks.cons (fun p =>
-    Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-      Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-        elA64 (Arg.var hp) (Arg.imm 504) fun p => Expr.load i64 (Arg.var p.1) fun ld =>
-        elA64 (Arg.var ld) (Arg.imm 1) fun p => elA64 (Arg.var hp) (Arg.imm 504) fun p1 =>
-        Expr.store (Arg.var p.1) (Arg.var p1.1)
-          (elZ32 (Arg.var cr) fun p => elM64 (Arg.var p.1) (Arg.imm 4) fun p =>
-          elA64 (Arg.var arPtr) (Arg.var p.1) fun p =>
-          elO32 (Arg.var hdr) (Arg.imm 524288) fun p2 =>
-          Expr.store (Arg.var p2.1) (Arg.var p.1)
-            (elA64 (Arg.var hp) (Arg.imm 472) fun p => Expr.load i64 (Arg.var p.1) fun ld =>
-            elA64 (Arg.var ld) (Arg.imm 3) fun p => elZ32 (Arg.var sz32) fun p3 =>
-            elA64 (Arg.var p.1) (Arg.var p3.1) fun p => elA64 (Arg.var hp) (Arg.imm 472) fun p4 =>
-            Expr.store (Arg.var p.1) (Arg.var p4.1)
-              (elSx (Arg.imm 32) fun p => elShl64 (Arg.imm 2) (Arg.var p.1) fun p =>
-              elZ32 (Arg.var ot) fun p5 => elOr64 (Arg.var p.1) (Arg.var p5.1) fun p =>
-              Expr.ret (Arg.var p.1, ()))))) Blocks.nil) fun Js =>
-      elN32 (Arg.var hdr) (Arg.imm 4194304) fun p => elC32 .ne (Arg.var p.1) (Arg.imm 0) fun p =>
-      Expr.jnz (Arg.var p.1)
-        (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.jump Js.1 ()) Blocks.nil)
-          fun Js =>
-        elA64 (Arg.var hp) (Arg.imm 496) fun p => Expr.load i64 (Arg.var p.1) fun ld =>
-        elC64 .ugt (Arg.var ld) (Arg.imm 0) fun p =>
-        Expr.jnz (Arg.var p.1)
-          (elA64 (Arg.var hp) (Arg.imm 496) fun p => Expr.load i64 (Arg.var p.1) fun ld =>
-          elS64 (Arg.var ld) (Arg.imm 1) fun p => elA64 (Arg.var hp) (Arg.imm 496) fun p1 =>
-          Expr.store (Arg.var p.1) (Arg.var p1.1) (Expr.jump Js.1 ()))
-          (Expr.jump Js.1 ()))
-        (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-          Expr.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
-            (Arg.var hp, Arg.var rl, ()) fun _ =>
-          Expr.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
-            (Arg.var hp, Arg.var ot, ()) fun _ => Expr.jump Js.1 ()) Blocks.nil) fun Js =>
-        elA64 (Arg.var hp) (Arg.imm 488) fun p => Expr.load i64 (Arg.var p.1) fun ld =>
-        elC64 .ugt (Arg.var ld) (Arg.imm 0) fun p =>
-        Expr.jnz (Arg.var p.1)
-          (elA64 (Arg.var hp) (Arg.imm 488) fun p => Expr.load i64 (Arg.var p.1) fun ld =>
-          elS64 (Arg.var ld) (Arg.imm 1) fun p => elA64 (Arg.var hp) (Arg.imm 488) fun p1 =>
-          Expr.store (Arg.var p.1) (Arg.var p1.1) (Expr.jump Js.1 ()))
-          (Expr.jump Js.1 ()))) Blocks.nil) fun Js =>
-    Expr.jnz (Arg.var p.2.1) (Expr.jump Js.1 ())
-      (elN32 (Arg.var rl) (Arg.imm 2147483647) fun p =>
-      elO32 (Arg.var p.1) (Arg.imm 2147483648) fun p =>
-      Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) "kissat_push_watch"
-        (Arg.var hp, Arg.var ot, Arg.var p.1, Arg.imm 0, Arg.imm 1, ()) fun p =>
-      Expr.jnz (Arg.var p.1) (Expr.jump Js.1 ())
-        (elA64 (Arg.var hp) (Arg.imm 760) fun p =>
-        Expr.store (t := i64) (Arg.imm 1) (Arg.var p.1) (Expr.jump Js.1 ())))) Blocks.nil)
-  fun Js =>
-  Expr.group (sig := [[i64]]) (fun Js1 => Blocks.cons (fun p =>
-    elC64 .ult (Arg.var p.1) (Arg.var osz) fun p1 =>
-    Expr.jnz (Arg.var p1.1)
-      (elA64 (Arg.var ooff) (Arg.var p.1) fun p2 => elM64 (Arg.var p2.1) (Arg.imm 4) fun p3 =>
-      elA64 (Arg.var wstkPtr) (Arg.var p3.1) fun p4 => Expr.load i32 (Arg.var p4.1) fun ld =>
-      Expr.group (sig := [[i64, .bool]]) (fun _ => Blocks.cons (fun p =>
-        Expr.jump Js1.1 (Arg.var p.1, ())) Blocks.nil) fun Js2 =>
-      elN32 (Arg.var ld) (Arg.imm 2147483648) fun p5 =>
-      elC32 .ne (Arg.var p5.1) (Arg.imm 0) fun p6 =>
-      Expr.jnz (Arg.var p6.1)
-        (elA64 (Arg.var p.1) (Arg.imm 1) fun p => Expr.jump Js2.1 (Arg.var p.1, Arg.imm false, ()))
-        (elA64 (Arg.var p.1) (Arg.imm 1) fun p7 => elC64 .ult (Arg.var p7.1) (Arg.var osz) fun p8 =>
-        Expr.jnz (Arg.var p8.1)
-          (elA64 (Arg.var ooff) (Arg.var p.1) fun p9 => elA64 (Arg.var p9.1) (Arg.imm 1) fun p10 =>
-          elM64 (Arg.var p10.1) (Arg.imm 4) fun p11 =>
-          elA64 (Arg.var wstkPtr) (Arg.var p11.1) fun p12 =>
-          Expr.load i32 (Arg.var p12.1) fun ld => elC32 .eq (Arg.var ld) (Arg.var cr) fun p13 =>
-          Expr.jnz (Arg.var p13.1)
-            (elA64 (Arg.var ooff) (Arg.var p.1) fun p14 =>
-            elM64 (Arg.var p14.1) (Arg.imm 4) fun p15 =>
-            elA64 (Arg.var wstkPtr) (Arg.var p15.1) fun p16 =>
-            elN32 (Arg.var rl) (Arg.imm 2147483647) fun p17 =>
-            elO32 (Arg.var p17.1) (Arg.imm 2147483648) fun p18 =>
-            Expr.store (Arg.var p18.1) (Arg.var p16.1)
-              (elA64 (Arg.var p.1) (Arg.imm 1) fun pm =>
-              Expr.group (sig := [[i64]]) (fun Jmv => Blocks.cons (fun q =>
-                elA64 (Arg.var q.1) (Arg.imm 1) fun q1 =>
-                elC64 .ult (Arg.var q1.1) (Arg.var osz) fun q2 =>
-                Expr.jnz (Arg.var q2.1)
-                  (elA64 (Arg.var ooff) (Arg.var q.1) fun q3 =>
-                  elM64 (Arg.var q3.1) (Arg.imm 4) fun q4 =>
-                  elA64 (Arg.var wstkPtr) (Arg.var q4.1) fun q5 =>
-                  elA64 (Arg.var ooff) (Arg.var q.1) fun q6 =>
-                  elA64 (Arg.var q6.1) (Arg.imm 1) fun q7 =>
-                  elM64 (Arg.var q7.1) (Arg.imm 4) fun q8 =>
-                  elA64 (Arg.var wstkPtr) (Arg.var q8.1) fun q9 =>
-                  Expr.load i32 (Arg.var q9.1) fun ld =>
-                  Expr.store (Arg.var ld) (Arg.var q5.1)
-                    (elA64 (Arg.var q.1) (Arg.imm 1) fun q => Expr.jump Jmv.1 (Arg.var q.1, ())))
-                  (elA64 (Arg.var ooff) (Arg.var osz) fun r1 =>
-                  elS64 (Arg.var r1.1) (Arg.imm 1) fun r2 =>
-                  elM64 (Arg.var r2.1) (Arg.imm 4) fun r3 =>
-                  elA64 (Arg.var wstkPtr) (Arg.var r3.1) fun r4 =>
-                  Expr.store (t := i32) (Arg.imm 4294967295) (Arg.var r4.1)
-                    (elZ32 (Arg.var ot) fun r5 => elSx (Arg.imm 1) fun r6 =>
-                    elShl64 (Arg.var r5.1) (Arg.var r6.1) fun r7 =>
-                    elA64 (Arg.var r7.1) (Arg.imm 1) fun r8 =>
-                    elM64 (Arg.var r8.1) (Arg.imm 4) fun r9 =>
-                    elA64 (Arg.var wvecPtr) (Arg.var r9.1) fun r10 =>
-                    elS64 (Arg.var osz) (Arg.imm 1) fun r11 =>
-                    elTr64 (Arg.var r11.1) fun r12 =>
-                    Expr.store (Arg.var r12.1) (Arg.var r10.1)
-                      (elA64 (Arg.var hp) (Arg.imm 464) fun r13 =>
-                      Expr.load i64 (Arg.var r13.1) fun ld =>
-                      elA64 (Arg.var ld) (Arg.imm 1) fun r14 =>
-                      elA64 (Arg.var hp) (Arg.imm 464) fun r15 =>
-                      Expr.store (Arg.var r14.1) (Arg.var r15.1)
-                        (Expr.jump Js.1 (Arg.var p.1, Arg.imm true, ())))))) Blocks.nil) fun Jmv =>
-              Expr.jump Jmv.1 (Arg.var pm.1, ())))
-            (elA64 (Arg.var p.1) (Arg.imm 2) fun p =>
-              Expr.jump Js2.1 (Arg.var p.1, Arg.imm false, ())))
-          (Expr.jump Js.1 (Arg.var p.1, Arg.imm false, ()))))
-      (Expr.jump Js.1 (Arg.var p.1, Arg.imm false, ()))) Blocks.nil) fun Js =>
-  Expr.jump Js.1 (Arg.imm 0, ())
+  elsArBinSub hp cr rl arPtr hdr sz32 ot wvecPtr wstkPtr ooff osz
 
 private theorem denseWatchSliceOk_cast {F_cur : List (List Nat)} {cv al : Nat}
     {ar wstk : List (BitVec 32)} {l off1 off2 sz1 sz2 : Nat}
