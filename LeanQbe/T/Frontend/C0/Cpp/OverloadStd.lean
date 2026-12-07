@@ -60,6 +60,7 @@ partial def ppQualType (qt : QualType) : String :=
     | .f64 => "f64"
     | .ptr e => s!"{ppQualType e} *"
     | .ref e => s!"{ppQualType e} &"
+    | .rvalRef e => s!"{ppQualType e} &&"
     | .array e (some n) => s!"{ppQualType e}[{n}]"
     | .array e none => s!"{ppQualType e}[]"
     | .named p _ | .structTag p _ | .unionTag p _ | .enumTag p _ =>
@@ -69,9 +70,12 @@ partial def ppQualType (qt : QualType) : String :=
     | .optional e => s!"optional<{ppQualType e}>"
     | .expected ok err => s!"expected<{ppQualType ok}, {ppQualType err}>"
     | .span e => s!"span<{ppQualType e}>"
+    | .uniquePtr e => s!"UniquePtr<{ppQualType e}>"
+    | .boringArray e => s!"Array<{ppQualType e}>"
+    | .inplaceVector e cap => s!"InplaceVector<{ppQualType e}, {cap}>"
     | .auto => "auto"
     | .nullptrTy => "nullptr_t"
-  if qt.isConst && !qt.isRef then s!"const {base}" else base
+  if qt.isConst && !qt.isAnyRef then s!"const {base}" else base
 
 private def ppFnCandidate (fi : FnInfo) : String :=
   let ps := String.intercalate ", " (fi.params.map fun p =>
@@ -122,6 +126,7 @@ mutual
     | .arrowMethodCall p m args =>
       .arrowMethodCall (rewriteSelfExpr p) m (args.map rewriteSelfExpr)
     | .ctorCall t args => .ctorCall t (args.map rewriteSelfExpr)
+    | .stdMove e => .stdMove (rewriteSelfExpr e)
     | .stdCall fn ts args => .stdCall fn ts (args.map rewriteSelfExpr)
     | .optSome t? v => .optSome t? (rewriteSelfExpr v)
     | .expOk o? e? v? => .expOk o? e? (v?.map rewriteSelfExpr)
@@ -157,6 +162,8 @@ mutual
       .callStmt tgts' fn isG (args.map rewriteSelfExpr)
     | .ifStmt c t e? =>
       .ifStmt (rewriteSelfExpr c) (rewriteSelfStmt t) (e?.map rewriteSelfStmt)
+    | .ifConstexprStmt c t e? =>
+      .ifConstexprStmt (rewriteSelfExpr c) (rewriteSelfStmt t) (e?.map rewriteSelfStmt)
     | .whileStmt c b => .whileStmt (rewriteSelfExpr c) (rewriteSelfStmt b)
     | .doWhileStmt b c => .doWhileStmt (rewriteSelfStmt b) (rewriteSelfExpr c)
     | .forStmt i? c? st? b =>
@@ -478,6 +485,16 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
         if !arg.isMemBacked || !canonTypeEq sym inner.ty srcVal.ty then none
         else if srcVal.isConst then some 0
         else some 1
+  | .rvalRef inner =>
+    if arg.isLVal then none
+    else if !inner.isConst && srcVal.isConst then none
+    else if canonTypeEq sym inner.ty srcVal.ty then some 0
+    else if isScopedEnumTy sym inner.ty || isScopedEnumTy sym srcVal.ty then none
+    else
+      let pU := unwrapUnscopedEnumTy sym inner.ty
+      let sU := unwrapUnscopedEnumTy sym srcVal.ty
+      if isArithTy pU && isArithTy sU then some 1
+      else none
   | .ptr tgtInner =>
     match srcVal.ty with
     | .nullptrTy => some 1
@@ -532,6 +549,16 @@ private def rankCandidate (sym : SymbolTable) (fi : FnInfo) (targs : List TypedE
       if r > maxRank then maxRank := r
     some maxRank
 
+private def dominatesRValOverConstRef (psA psB : List ParamDecl) (targs : List TypedExpr) : Bool :=
+  let pairs := (psA.take targs.length).zip ((psB.take targs.length).zip targs)
+  let noWorse := pairs.all fun (pa, (pb, a)) =>
+    if !a.isLVal then
+      !(pb.ty.isRValRef && pa.ty.isRef)
+    else true
+  let strictlyBetter := pairs.any fun (pa, (pb, a)) =>
+    !a.isLVal && pa.ty.isRValRef && pb.ty.isRef && pb.ty.stripRef.isConst
+  noWorse && strictlyBetter
+
 /-- Deterministic 2-rank static overload selector (fail-closed on 0 matches or ties). -/
 def pickOverloadWinner (sym : SymbolTable) (callLabel : String) (cands : List FnInfo)
     (targs : List TypedExpr) : Except String FnInfo := do
@@ -542,16 +569,26 @@ def pickOverloadWinner (sym : SymbolTable) (callLabel : String) (cands : List Fn
     | some 0 => rank0 := rank0 ++ [fi]
     | some _ => rank1 := rank1 ++ [fi]
     | none => pure ()
-  match rank0 with
-  | [winner] => pure winner
+  let rank0' := rank0.filter fun cand =>
+    !rank0.any fun other => dominatesRValOverConstRef other.params cand.params targs
+  match rank0' with
+  | [winner] =>
+    if winner.isDeleted then
+      throw s!"cannot call deleted function '{winner.mangledName}'"
+    pure winner
   | _ :: _ :: _ =>
-    let cs := String.intercalate "; " (rank0.map ppFnCandidate)
+    let cs := String.intercalate "; " (rank0'.map ppFnCandidate)
     throw s!"ambiguous overload for '{callLabel}' (multiple Rank-0 exact matches): [{cs}]"
   | [] =>
-    match rank1 with
-    | [winner] => pure winner
+    let rank1' := rank1.filter fun cand =>
+      !rank1.any fun other => dominatesRValOverConstRef other.params cand.params targs
+    match rank1' with
+    | [winner] =>
+      if winner.isDeleted then
+        throw s!"cannot call deleted function '{winner.mangledName}'"
+      pure winner
     | _ :: _ :: _ =>
-      let cs := String.intercalate "; " (rank1.map ppFnCandidate)
+      let cs := String.intercalate "; " (rank1'.map ppFnCandidate)
       throw s!"ambiguous overload for '{callLabel}' (multiple Rank-1 conversion matches): [{cs}]"
     | [] =>
       let argStr := String.intercalate ", " (targs.map fun a => ppQualType a.ty)

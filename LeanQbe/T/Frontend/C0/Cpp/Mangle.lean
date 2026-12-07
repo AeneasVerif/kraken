@@ -51,6 +51,7 @@ partial def mangleType (qt : QualType) : String :=
   | .f64 => "f64"
   | .ptr e => if e.isConst then s!"cp_{mangleType e}" else s!"p_{mangleType e}"
   | .ref e => if e.isConst then s!"cr_{mangleType e}" else s!"r_{mangleType e}"
+  | .rvalRef e => if e.isConst then s!"crr_{mangleType e}" else s!"rr_{mangleType e}"
   | .array e len? => s!"arr_{len?.getD 0}_{mangleType e}"
   | .named p _ | .structTag p _ | .unionTag p _ | .enumTag p _ => s!"s_{manglePath p}"
   | .anonAggregate _ _ => "anon"
@@ -58,6 +59,9 @@ partial def mangleType (qt : QualType) : String :=
   | .optional e => s!"opt_{mangleType e}"
   | .expected ok err => s!"exp_{mangleType ok}_{mangleType err}"
   | .span e => s!"sp_{mangleType e}"
+  | .uniquePtr e => s!"uptr_{mangleType e}"
+  | .boringArray e => s!"barr_{mangleType e}"
+  | .inplaceVector e cap => s!"ivec_{cap}_{mangleType e}"
   | .auto => "auto"
   | .nullptrTy => "np"
 
@@ -149,6 +153,10 @@ structure ClassInfo : Type where
   ctors : List CtorInfo := []
   hasUserDtor : Bool := false
   hasSubobjDtor : Bool := false
+  hasMoveCtor : Bool := false
+  hasMoveAssign : Bool := false
+  isMoveOnly : Bool := false
+  hasDeletedCopyAssign : Bool := false
   dtorMangledName : Option String := none
   methods : Std.HashMap String (List MethodInfo) := {}
   operators : List (OverloadOp × MethodInfo) := []
@@ -175,6 +183,8 @@ structure FnInfo : Type where
   isExternC : Bool := false
   isStatic : Bool := false
   isInline : Bool := false
+  isConstexpr : Bool := false
+  isDeleted : Bool := false
   hasDef : Bool := false
   deriving Repr, BEq, Inhabited
 
@@ -308,6 +318,9 @@ partial def resolveTypeInScope (sym : SymbolTable) (curNs : List String) (usings
   | .ref e =>
     let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
     pure { ty := .ref e', isConst := false }
+  | .rvalRef e =>
+    let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
+    pure { ty := .rvalRef e', isConst := false }
   | .array e len? =>
     let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
     pure { ty := .array e' len?, isConst := qt.isConst }
@@ -324,6 +337,15 @@ partial def resolveTypeInScope (sym : SymbolTable) (curNs : List String) (usings
   | .span e =>
     let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
     pure { ty := .span e', isConst := qt.isConst }
+  | .uniquePtr e =>
+    let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
+    pure { ty := .uniquePtr e', isConst := qt.isConst }
+  | .boringArray e =>
+    let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
+    pure { ty := .boringArray e', isConst := qt.isConst }
+  | .inplaceVector e cap =>
+    let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
+    pure { ty := .inplaceVector e' cap, isConst := qt.isConst }
   | .anonAggregate isU flds =>
     let flds' ← flds.mapM fun f => do
       pure { f with ty := ← resolveTypeInScope sym curNs usings f.ty (fuel - 1) }
@@ -463,6 +485,7 @@ partial def qualTypeToLayoutC0Type (sym : SymbolTable) (qt : QualType) : Except 
   | .f64 => pure .f64
   | .ptr e => pure (.ptr (← qualTypeToLayoutC0Type sym e))
   | .ref e => pure (.ptr (← qualTypeToLayoutC0Type sym e))
+  | .rvalRef e => pure (.ptr (← qualTypeToLayoutC0Type sym e))
   | .array e len? => pure (.array (← qualTypeToLayoutC0Type sym e) len?)
   | .structTag [nm] _ | .named [nm] _ =>
     if let some ci := sym.classes.get? nm then
@@ -497,6 +520,20 @@ partial def qualTypeToLayoutC0Type (sym : SymbolTable) (qt : QualType) : Except 
     let et ← qualTypeToLayoutC0Type sym e
     pure (.anonAggregate false [{ name := some "data", ty := .ptr et },
       { name := some "len", ty := .u64 }])
+  | .uniquePtr e =>
+    let et ← qualTypeToLayoutC0Type sym e
+    pure (.anonAggregate false [{ name := some "m_ptr", ty := .ptr et },
+      { name := some "m_heap", ty := .ptr .void }])
+  | .boringArray e =>
+    let et ← qualTypeToLayoutC0Type sym e
+    pure (.anonAggregate false [{ name := some "m_data", ty := .ptr et },
+      { name := some "m_size", ty := .u64 },
+      { name := some "m_heap", ty := .ptr .void }])
+  | .inplaceVector e cap =>
+    let et ← qualTypeToLayoutC0Type sym e
+    let n := if cap == 0 then 1 else cap
+    pure (.anonAggregate false [{ name := some "m_data", ty := .array et (some n) },
+      { name := some "m_size", ty := .u64 }])
   | other => throw s!"cannot compute C0 layout for type {repr other}"
 
 /-- Build a `C0.LayoutEnv` from all structs/classes/unions registered so far in `sym`. -/
@@ -574,9 +611,10 @@ partial def evalCppConstInt (sym : SymbolTable) (curNs : List String) (usings : 
 
 private partial def checkExternCType (fnName : String) (qt : QualType) : Except String Unit :=
   match qt.ty with
-  | .ref _ =>
+  | .ref _ | .rvalRef _ =>
     throw s!"extern \"C\" function '{fnName}' cannot use C++ reference type 'T&' in its signature"
-  | .optional _ | .expected _ _ | .span _ =>
+  | .optional _ | .expected _ _ | .span _
+  | .uniquePtr _ | .boringArray _ | .inplaceVector _ _ =>
     throw s!"extern \"C\" function '{fnName}' cannot use C++ template type in its signature"
   | .auto =>
     throw s!"extern \"C\" function '{fnName}' cannot use 'auto' in its signature"
@@ -865,12 +903,24 @@ where
         hasUserDtor := cd.dtor.isSome
         consts := clsConsts, typeAliases := clsAliases
       }
-      let flatCd : ClassDecl := { cd with name := canonName, fields := resFields }
-      modify fun st => {
-        st with
-        sym := { st.sym with classes := st.sym.classes.insert canonName ci }
-        flatDecls := st.flatDecls ++ [.classDecl flatCd]
+      let resAliases := cd.typeAliases.map fun (anm, aty) =>
+        (anm, clsAliases.getD anm aty)
+      let resConsts := cd.consts.map fun c =>
+        match clsConsts.get? c.name with
+        | some (cty, cv) => { c with ty := cty, init := .intLit cv .none true }
+        | none => c
+      let flatCd : ClassDecl := {
+        cd with
+        name := canonName, fields := resFields, typeAliases := resAliases, consts := resConsts
       }
+      modify fun st => Id.run do
+        let mut s := st.sym
+        s := { s with classes := s.classes.insert canonName ci }
+        for (anm, rty) in clsAliases.toList do
+          s := { s with nsTypes := addNsEntry s.nsTypes canonName anm rty }
+        for (cnm, cv) in clsConsts.toList do
+          s := { s with nsConsts := addNsEntry s.nsConsts canonName cnm cv }
+        return { st with sym := s, flatDecls := st.flatDecls ++ [.classDecl flatCd] }
     | .fnDecl fd => do
       let isExtC := inExternC || fd.isExternC
       let nsKey := manglePath curNs
@@ -919,7 +969,8 @@ where
       let newInfo : FnInfo := {
         mangledName := stem, stem, nsPath := curNs, rawName := fd.name
         retTy, params, isExternC := isExtC, isStatic := fd.isStatic
-        isInline := fd.isInline, hasDef := fd.body.isSome
+        isInline := fd.isInline, isConstexpr := fd.isConstexpr
+        isDeleted := fd.isDeleted, hasDef := fd.body.isSome
       }
       let updatedList := match sameIdx? with
         | some idx =>
@@ -964,6 +1015,18 @@ where
         | some c => pure c
         | none => throw s!"unknown class '{String.intercalate "::" qc}' in out-of-line destructor"
       modify fun st => { st with flatDecls := st.flatDecls ++ [.outOfLineDtor [clsCanon] dtor] }
+    | .outOfLineAssignOp qc aop => do
+      let st ← get
+      let activeU := st.sym.activeUsings curNs
+      let clsOpt ← MonadExcept.ofExcept (resolveClassInScope st.sym curNs activeU qc false)
+      let clsCanon ← match clsOpt with
+        | some c => pure c
+        | none => throw s!"unknown class '{String.intercalate "::" qc}' in out-of-line operator="
+      let rRet ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU aop.retTy)
+      let rParamTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU aop.param.ty)
+      let aop' := { aop with retTy := rRet, param := { aop.param with ty := rParamTy } }
+      modify fun st =>
+        { st with flatDecls := st.flatDecls ++ [.outOfLineAssignOp [clsCanon] aop'] }
     | .constTable td => do
       let nsKey := manglePath curNs
       let st ← get

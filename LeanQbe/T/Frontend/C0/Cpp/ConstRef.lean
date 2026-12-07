@@ -276,6 +276,18 @@ partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (src : Typ
         if srcTy != innerTy then
           throw (s!"{ctxDesc}: incompatible types binding 'const T &': " ++
             s!"expected {repr innerTy}, got {repr srcTy}")
+  | .rvalRef inner =>
+    if src.isLVal then
+      throw s!"{ctxDesc}: cannot bind rvalue reference 'T &&' to lvalue (use std::move)"
+    if !inner.isConst && srcVal.isConst then
+      throw s!"{ctxDesc}: cannot bind non-const rvalue reference 'T &&' to const object"
+    let innerTy := unwrapUnscopedEnum sym inner.ty
+    if srcTy != innerTy then
+      if isArithCppTy innerTy && isArithCppTy srcTy then
+        pure ()
+      else
+        throw (s!"{ctxDesc}: incompatible types binding 'T &&': " ++
+          s!"expected {repr innerTy}, got {repr srcTy}")
   | .ptr tgtInner =>
     match srcTy with
     | .nullptrTy => pure ()
@@ -624,7 +636,7 @@ mutual
     | .tupleLit es =>
       let tes ← es.mapM (checkExpr hooks ctx)
       pure { expr := .tupleLit (tes.map (·.expr)), ty := QualType.plain (.tuple (tes.map (·.ty))) }
-    | .ctorCall _ _ | .stdCall _ _ _ | .optSome _ _ | .optNone _
+    | .ctorCall _ _ | .stdMove _ | .stdCall _ _ _ | .optSome _ _ | .optNone _
     | .expOk _ _ _ | .expErr _ _ _ | .spanMake _ _ _ =>
       match ← hooks.resolveSpecialExpr ctx (checkExpr hooks) e with
       | some r => pure r
@@ -666,7 +678,7 @@ mutual
         if loc.ty.isConst then
           throw s!"cannot modify const variable '{nm}'"
         match loc.ty.ty with
-        | .ref inner =>
+        | .ref inner | .rvalRef inner =>
           if inner.isConst then
             throw s!"cannot modify object through const reference '{nm}'"
           pure (.var nm, inner)
@@ -1032,6 +1044,8 @@ mutual
       throw "range-based 'for' requires OverloadStd.expandSugar (Pass 2)"
     | .tryStmt _ _ _ | .tryVoidStmt _ =>
       throw "'TRY'/'TRY_VOID' requires OverloadStd.expandSugar (Pass 2)"
+    | .ifConstexprStmt _ _ _ =>
+      throw "'if constexpr' requires Cxx17Sugar pruning before Pass 3"
 end
 
 /-- Pass 3 entry point: type-check and resolve all function bodies in `unit` bottom-up. -/
@@ -1086,6 +1100,8 @@ partial def lowerQualTypeToC0 (sym : SymbolTable) (isReturn : Bool) (qt : QualTy
     match refAbiOf sym inner.isConst isReturn inner.ty with
     | .valueReg => pure base
     | .memPtr => pure (.ptr base)
+  | .rvalRef _ =>
+    throw "rvalue reference 'T &&' requires MoveSem lowering"
   | .array e len? => pure (.array (← lowerQualTypeToC0 sym false e) len?)
   | .structTag [nm] _ | .named [nm] _ =>
     if let some ci := sym.classes.get? nm then
