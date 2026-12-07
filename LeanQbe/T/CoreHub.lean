@@ -256,7 +256,9 @@ public import LeanQbe.T.MemLoadLemmas4
 public import LeanQbe.T.MemLoadLemmas5
 public import LeanQbe.T.Module
 public import LeanQbe.T.ModuleLink
+public import LeanQbe.T.Native.AbiCleanCommon
 public import LeanQbe.T.Native.Arena
+public import LeanQbe.T.Native.ByteSemCommon
 public import LeanQbe.T.Native.CertBridge
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Native.ExecConfigElab
@@ -270,6 +272,7 @@ public import LeanQbe.T.Native.InterpVM
 public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Native.NatBytes
 public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Native.RealizeCommonElab
 public import LeanQbe.T.Native.Spec
 public import LeanQbe.T.Native.Std3Guard
 public import LeanQbe.T.Native.Std3GuardElab

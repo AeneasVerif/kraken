@@ -15,11 +15,7 @@ public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnIntAddSubCmp
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnIntMulDiv
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnNatToStr
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
-public import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
-public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
-public import LeanQbe.T.MainCertSeg
-public import LeanQbe.T.MainCertProof
-public import LeanQbe.T.AbiLemmas
+public import LeanQbe.T.LeanLCNF.LcnfC0CertCommon
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -38,9 +34,10 @@ public section
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Runtime.Spec
-open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
-open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
+open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.CertCommon
+open LeanQbe.T.LeanLCNF.Runtime.Spec LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 
 /-! ## 1. `LinkedCert.ofSegs` Assembly (`rtC0CoreArm64Cert`) -/
 
@@ -70,7 +67,13 @@ theorem rtC0CoreArm64_link :
       rtC0CoreMod [] rtExitSyms 64 2048 :=
   LinkedCert.ofSegs rtC0CoreArm64AllSegs rtC0CoreArm64_allSegs_fns_eq rtC0CoreArm64_link
 
-/-! ## 2. Legalization, Stack-Bound, and Metadata Checks -/
+/-- `LinkedCertScc` lift of the `80`-fn runtime certificate `rtC0CoreArm64Cert`. -/
+@[expose] noncomputable def rtC0CoreSccCertArm64 :
+    LinkedCertScc armTarget armLayout armLegalTarget armLabelClean
+      rtC0CoreMod [] rtExitSyms 64 2048 [] :=
+  rtC0CoreScc_of rtC0CoreArm64Cert (by t_kernel_rfl)
+
+/-! ## 2. Legalization, Stack-Bound, and Whole-Module `armTarget.FnSpec` Bridges -/
 
 private theorem rtC0CoreMod_arm64_legalSig_check :
     checkLegalSigAll armLegalTarget rtC0CoreMod.fns = true := by
@@ -83,48 +86,31 @@ theorem rtC0CoreMod_arm64_legalSig : LegalSigAll armLegalTarget rtC0CoreMod.fns 
 
 /-- Kernel check that `rtC0CoreArm64Cert.bounds` covers all `80` runtime functions. -/
 theorem rtC0CoreArm64Cert_bounds_len : rtC0CoreArm64Cert.bounds.length = 80 :=
-  rtC0CoreArm64Cert.bounds_length.trans rtC0CoreFns_length
+  rtC0CoreCert_bounds_len_of rtC0CoreArm64Cert
 
 /-- Kernel check that every runtime stack bound in `rtC0CoreArm64Cert` is at most `272` bytes. -/
 theorem rtC0CoreArm64Cert_bounds_le :
     rtC0CoreArm64Cert.bounds.all (fun p => Nat.ble p.2 272) = true := by
   t_kernel_rfl
 
-/-! ## 3. Whole-Module `armTarget.Defined` & `armTarget.FnSpec` Bridge -/
-
-private theorem rtC0CoreMod_arm64_hwp :
-    ∀ fn ∈ rtC0CoreMod.fns, ∀ xs m Q X,
-      rtC0CoreEnv fn.name fn.as fn.rs xs m Q X → Func.wp rtC0CoreEnv fn.body xs m Q X := by
-  intro fn hfn xs m Q X hc
-  obtain ⟨pre, post, hsp⟩ := List.mem_iff_append.mp hfn
-  exact (rtC0CoreMod_moduleOk.fnsOk pre fn post hsp).2.2 xs m Q X hc
-
-/-- Whole-module legalized `armTarget.Defined` + `armTarget.FnSpec` across all `80` runtime
-functions on `rtC0CoreArm64Cert.host` (`nX = 64`), derived from `rtC0CoreMod_moduleOk`. -/
+/-- Whole-module legalized `armTarget.Defined` + `armTarget.FnSpec` across all `80` runtime fns. -/
 theorem rtC0CoreArm64_all_fnSpec {fn : Fn} (hfn : fn ∈ rtC0CoreMod.fns) :
     armTarget.Defined rtC0CoreArm64Cert.host fn.name ∧
     armTarget.FnSpec rtC0CoreArm64Cert.host fn.name
       (legalEnv armLegalTarget (Env.ofModule rtC0CoreMod rtC0CoreEnv)
         fn.name (armLegalTarget.legalSig fn.as) (armLegalTarget.legalSig fn.rs))
       (rtC0CoreArm64Cert.bound fn.name) 64 :=
-  rtC0CoreArm64Cert.fnSpec_host rtC0CoreEnv rtC0CoreMod_checkAcyclic rtC0CoreMod_fns_wf
-    rtC0CoreMod_arm64_hwp hfn
+  rtC0Core_all_fnSpec_of rtC0CoreArm64Cert hfn
 
-/-- Whole-module source-signature `armTarget.Defined` + `armTarget.FnSpec` across all `80`
-runtime functions on `rtC0CoreArm64Cert.host` (`nX = 64`), bridging `rtC0CoreMod_moduleOk` and
-`rtC0CoreMod_arm64_legalSig`. -/
+/-- Whole-module source-signature `armTarget.Defined` + `armTarget.FnSpec` across all `80` fns. -/
 theorem rtC0CoreArm64_all_fnSpec_src {fn : Fn} (hfn : fn ∈ rtC0CoreMod.fns) :
     armTarget.Defined rtC0CoreArm64Cert.host fn.name ∧
     armTarget.FnSpec rtC0CoreArm64Cert.host fn.name
       (fun args m Q X => rtC0CoreEnv fn.name fn.as fn.rs args m Q
         (fun g cs xs m' =>
           X g (armLegalTarget.legalSig cs) (encodeTup armLegalTarget cs xs) m'))
-      (rtC0CoreArm64Cert.bound fn.name) 64 := by
-  obtain ⟨hdef, hsp⟩ := rtC0CoreArm64_all_fnSpec hfn
-  obtain ⟨has, hrs⟩ := rtC0CoreMod_arm64_legalSig fn hfn
-  have hmem : (fn.name, fn.as, fn.rs) ∈ rtC0CoreMod.sigs :=
-    List.mem_append_left _ (List.mem_map.mpr ⟨fn, hfn, rfl⟩)
-  exact ⟨hdef, fnSpec_of_legalEnv_legalSig_eq has hrs hmem hsp⟩
+      (rtC0CoreArm64Cert.bound fn.name) 64 :=
+  rtC0Core_all_fnSpec_src_of rtC0CoreArm64Cert rtC0CoreMod_arm64_legalSig hfn
 
 /-- Index-accessed whole-module source-signature `Defined` + `FnSpec` for all `i < 80`. -/
 theorem rtC0CoreArm64_fnSpec_src_at_idx {i : Nat} (hi : i < rtC0CoreMod.fns.length) :
@@ -136,13 +122,9 @@ theorem rtC0CoreArm64_fnSpec_src_at_idx {i : Nat} (hi : i < rtC0CoreMod.fns.leng
           (fun g cs xs m' =>
             X g (armLegalTarget.legalSig cs) (encodeTup armLegalTarget cs xs) m'))
       (rtC0CoreArm64Cert.bound (rtC0CoreMod.fns[i]).name) 64 :=
-  rtC0CoreArm64_all_fnSpec_src (List.getElem_mem hi)
+  rtC0Core_fnSpec_src_at_idx_of rtC0CoreArm64Cert rtC0CoreMod_arm64_legalSig hi
 
-/-! ## 4. Concrete Machine-Level Runtime `FnSpec` Theorems -/
-
-private theorem arm64_legal_i64_i64 :
-    armLegalTarget.legalSig [i64, i64] = [i64, i64] := by
-  decide
+/-! ## 3. Concrete Machine-Level Runtime `FnSpec` Theorems -/
 
 /-- Unwrapped machine-level `FnSpec` for `lcnf_alloc` (`[i64, i64] → [i64]`) against
 `lcnfAllocRemSpec`. -/
@@ -150,8 +132,7 @@ theorem rtC0CoreArm64_alloc_fnSpec :
     armTarget.Defined rtC0CoreArm64Cert.host "lcnf_alloc" ∧
     armTarget.FnSpec rtC0CoreArm64Cert.host "lcnf_alloc" lcnfAllocRemSpec
       (rtC0CoreArm64Cert.bound "lcnf_alloc") 64 :=
-  let h := rtC0CoreArm64_fnSpec_src_at_idx (i := 0) (by decide)
-  ⟨h.1, Target.FnSpec.of_spec armTarget h.2 fun _ _ _ _ hs => rtC0CoreEnv_lcnf_alloc hs⟩
+  rtC0Core_alloc_fnSpec_of rtC0CoreArm64Cert rtC0CoreMod_arm64_legalSig
 
 /-- Combined machine-level `FnSpec` bundle for `lcnf_dec_ref_cold`, `lcnf_clo_under`, and
 `lcnf_ba_empty` on `rtC0CoreArm64Cert.host`. -/
@@ -167,15 +148,8 @@ theorem rtC0CoreArm64_extra_fnSpecs :
         (fun args m Q X => rtC0CoreEnv "lcnf_ba_empty" [i64] [i64] args m Q
           (fun g cs xs m' =>
             X g (armLegalTarget.legalSig cs) (encodeTup armLegalTarget cs xs) m'))
-        (rtC0CoreArm64Cert.bound "lcnf_ba_empty") 64) := by
-  have hdec := rtC0CoreArm64_fnSpec_src_at_idx (i := 2) (by decide)
-  have hclo := rtC0CoreArm64_fnSpec_src_at_idx (i := 4) (by decide)
-  have hba := rtC0CoreArm64_fnSpec_src_at_idx (i := 46) (by decide)
-  refine ⟨⟨hdec.1, Target.FnSpec.of_spec armTarget hdec.2
-      fun _ _ _ _ h => rtC0CoreEnv_lcnf_dec_ref_cold h⟩,
-    ⟨hclo.1, Target.FnSpec.of_spec armTarget hclo.2
-      fun _ _ _ _ h => rtC0CoreEnv_lcnf_clo_under h⟩,
-    hba⟩
+        (rtC0CoreArm64Cert.bound "lcnf_ba_empty") 64) :=
+  rtC0Core_extra_fnSpecs_of rtC0CoreArm64Cert rtC0CoreMod_arm64_legalSig
 
 /-- Unwrapped machine-level `FnSpec` for `lcnf_nat_slow` (`[i64, i64, i64, i64] → [i64]`)
 against `lcnfNatSlowSpec`. -/
@@ -183,36 +157,14 @@ theorem rtC0CoreArm64_nat_slow_fnSpec :
     armTarget.Defined rtC0CoreArm64Cert.host "lcnf_nat_slow" ∧
     armTarget.FnSpec rtC0CoreArm64Cert.host "lcnf_nat_slow" lcnfNatSlowSpec
       (rtC0CoreArm64Cert.bound "lcnf_nat_slow") 64 :=
-  let h := rtC0CoreArm64_fnSpec_src_at_idx (i := 34) (by decide)
-  ⟨h.1, Target.FnSpec.of_spec armTarget h.2 fun _ _ _ _ hs =>
-     Runtime.Spec.BigNum.has_lcnf_nat_slow rtC0CoreEnv_sat_bignum _ _ _ _ hs⟩
+  rtC0Core_nat_slow_fnSpec_of rtC0CoreArm64Cert rtC0CoreMod_arm64_legalSig
 
 /-- Unwrapped machine-level `FnSpec` for `lcnf_nat_to_str` (`[i64, i64] → [i64]`) against
-`lcnfNatToStrSpec` (translating `lcnf_panic` exit continuations via `legal_xpost_of_legalSig_eq`).
--/
+`lcnfNatToStrSpec`. -/
 theorem rtC0CoreArm64_nat_to_str_fnSpec :
     armTarget.Defined rtC0CoreArm64Cert.host "lcnf_nat_to_str" ∧
     armTarget.FnSpec rtC0CoreArm64Cert.host "lcnf_nat_to_str" lcnfNatToStrSpec
-      (rtC0CoreArm64Cert.bound "lcnf_nat_to_str") 64 := by
-  have hsrc := rtC0CoreArm64_fnSpec_src_at_idx (i := 79) (by decide)
-  refine ⟨hsrc.1, Target.FnSpec.of_spec armTarget hsrc.2 ?_⟩
-  rintro ⟨rt, n, ⟨⟩⟩ m Q X ⟨st, val, objs, R, hIn, hwf, hm, hrest⟩
-  refine Runtime.Spec.Strings.has_lcnf_nat_to_str rtC0CoreEnv_sat_strings _ _ _ _ ?_
-  refine ⟨st, val, objs, R, hIn, hwf, hm, ?_⟩
-  by_cases hsc : (n &&& 1#64) ≠ 0#64
-  · simp only [eq_true hsc, ↓reduceIte] at hrest ⊢
-    exact hrest
-  · simp only [eq_false hsc, ↓reduceIte] at hrest ⊢
-    rcases hrest with ⟨nObj, hmem, haddr, hcanon, hrc, hcn⟩
-    refine ⟨nObj, hmem, haddr, hcanon, hrc, ?_⟩
-    by_cases hzero : trimZeroLimbsLen nObj.limbs nObj.arrSize = 0
-    · simp only [eq_true hzero, ↓reduceIte] at hcn ⊢
-      exact hcn
-    · simp only [eq_false hzero, ↓reduceIte] at hcn ⊢
-      by_cases hoob : mpzMaxLimbsNat < trimZeroLimbsLen nObj.limbs nObj.arrSize
-      · simp only [eq_true hoob, ↓reduceIte] at hcn ⊢
-        exact legal_xpost_of_legalSig_eq arm64_legal_i64_i64 hcn
-      · simp only [eq_false hoob, ↓reduceIte] at hcn ⊢
-        exact hcn
+      (rtC0CoreArm64Cert.bound "lcnf_nat_to_str") 64 :=
+  rtC0Core_nat_to_str_fnSpec_of rtC0CoreArm64Cert rtC0CoreMod_arm64_legalSig
 
 end LeanQbe.T.Arm64

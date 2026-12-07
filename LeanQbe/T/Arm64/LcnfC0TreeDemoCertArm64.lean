@@ -50,18 +50,12 @@ compile_linked_budget_scc! treeDemoArm64ProgCert armTarget armLayout armLegalTar
   (ext := rtC0CoreArm64AllExt) (extSigs := rtC0CoreMod.fns.map Fn.sig)
   (exits := rtExitSyms) (nX := 64) (flat := true)
 
-/-- Lift of the `80`-function acyclic runtime `rtC0CoreArm64Cert` into `LinkedCertScc`. -/
-@[expose] noncomputable def treeDemoRtSccCertArm64 :
-    LinkedCertScc armTarget armLayout armLegalTarget armLabelClean
-      rtC0CoreMod [] rtExitSyms 64 2048 [] :=
-  LinkedCertScc.ofLinkedCert rtC0CoreArm64Cert rfl (by t_kernel_rfl)
-
 /-- Full `82`-function AAPCS64 AArch64 `LinkedCertScc` combining `rtC0CoreArm64Cert` (`80` fns)
 and `treeDemoArm64ProgCert` (`2` `.recBudgetSCC` fns, `bound = 1040`, `maxBound = 2048`). -/
 @[expose] noncomputable def treeDemoArm64Cert :
     LinkedCertScc armTarget armLayout armLegalTarget armLabelClean
       treeDemoLinkedMod [] rtExitSyms 64 (Nat.max 2048 treeDemoExportBound) [] :=
-  treeDemoRtSccCertArm64.append treeDemoArm64ProgCert rfl (by t_kernel_rfl) (by t_kernel_rfl)
+  rtC0CoreSccCertArm64.append treeDemoArm64ProgCert rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 theorem treeDemoArm64ProgCert_numChunks : treeDemoArm64ProgCert.numChunks = 2 := rfl
 
@@ -74,7 +68,7 @@ theorem treeDemoArm64Cert_treeSize_bound :
 /-! ## 2. Semantic Bridges & `armTarget.FnSpec` (`fnSpec_host_src_of_le`) -/
 
 private theorem treeDemoArm64Cert_chunksShape : TreeDemoChunksShape treeDemoArm64Cert :=
-  ⟨treeDemoRtSccCertArm64.chunks, _, _, _, _, _, _, rfl⟩
+  ⟨rtC0CoreSccCertArm64.chunks, _, _, _, _, _, _, rfl⟩
 
 theorem treeDemoArm64_treeSum_sem :
     ∀ xs m Q X, treeSumSpec treeDemoDepthBudget xs m Q X →
