@@ -14,13 +14,8 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 import Kraken.Separation
 import Kraken.Mem
 
@@ -41,7 +36,8 @@ namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
 open Std Std.ExtHashMap Std.Sat Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.ProofKit
+open LeanQbe.T.Det.BoundaryKit
+open FC.Head
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
@@ -469,23 +465,6 @@ public theorem bv_marksPtr_bounds {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
 
 /-! ### Unary Stepping Helpers for `bv_solve_bytes_body` -/
 
-private theorem pre_load_array32_mul4 {base : BitVec 64} {idx : BitVec 32}
-    {xs : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : idx.toNat < xs.length) (hm : (array (t := i32) base xs ⋆ R) m) :
-    loadVal m i32 (base + idx.setWidth 64 * 4) = some (xs.getD idx.toNat 0#32) := by
-  have heq : base + idx.setWidth 64 * 4 = base + BitVec.ofNat 64 (4 * idx.toNat) := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    have := idx.isLt
-    simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-      show (4 : BitVec 64).toNat = 4 from rfl,
-      Nat.mod_eq_of_lt (by omega : idx.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : idx.toNat * 4 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 4 * idx.toNat < 2 ^ 64)]
-    omega
-  rw [heq]
-  have hr := loadVal_array (t := i32) (by decide) hi hm
-  simpa [Ty.bytes, Ty.size, list_getD_eq_getElem xs 0#32 hi] using hr
-
 public theorem bv_solve_bytes_exec_early {M : Module} (hnd : M.namesNodup)
     (hCore : ∀ fn ∈ bbCoreModule.fns, fn ∈ M.fns) (_hSolveMem : bvSolveBytesFn ∈ M.fns)
     {progPtr workPtr fuel : BitVec 64} {progBytes workInit : List UInt8}
@@ -793,6 +772,32 @@ private theorem env_ofModule_evalProgram_frame {M : Module} (hnd : M.namesNodup)
   have hfn : ⟨"bv_eval_program", [i64], [.bool], Driver.bv_eval_program_body⟩ ∈ M.fns := hfn0
   exact env_ofModule_runEnv_frame hnd hfn hF1 h1 (fun _ hm' => ⟨rfl, hm'⟩)
 
+private theorem load_slice_off_root {h : BitVec 64} {s : BVHdrState}
+    {so : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hlt : s.root_node.toNat < so.length)
+    (hm : (bvHdrMem h s ⋆ (array (t := i32) s.slice_off_ptr so ⋆ R)) m) :
+    loadVal m i32 (s.slice_off_ptr + s.root_node.setWidth 64 * 4#64) =
+      some (so.getD s.root_node.toNat 0#32) := by
+  have heq : s.root_node.setWidth 64 * 4#64 = BitVec.ofNat 64 (i32.bytes * s.root_node.toNat) := by
+    apply BitVec.eq_of_toNat_eq
+    have hi := s.root_node.isLt
+    change ((s.root_node.setWidth 64).toNat * 4) % 2 ^ 64 = (4 * s.root_node.toNat) % 2 ^ 64
+    rw [BitVec.toNat_setWidth]; omega
+  rw [heq, ← list_getD_eq_getElem so 0#32 hlt]
+  exact loadVal_array (t := i32) (by decide) hlt (by framecalc using hm)
+
+local macro "step_hdr_load" lem:term : tactic =>
+  `(tactic| (
+    (try c0_hstraight)
+    refine head_wp_load rfl $lem ?_
+    (try c0_hstraight)))
+
+local macro "step_root_lit" hm:ident hlt:ident : tactic =>
+  `(tactic| (
+    step_hdr_load (load_hdr_slice_off_ptr $hm)
+    step_hdr_load (load_hdr_root_node $hm)
+    step_hdr_load (load_slice_off_root $hlt $hm)))
+
 public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
     (hCore : ∀ fn ∈ bbCoreModule.fns, fn ∈ M.fns) (_hSolveMem : bvSolveBytesFn ∈ M.fns)
     {progPtr workPtr fuel : BitVec 64} {progBytes workInit : List UInt8}
@@ -890,7 +895,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                 (bytes progPtr progBytes ⋆
                   bvBlastMemAt workPtr cfg hdr_ev ab so' aw' ht' lp') m_ev_sub →
                 (Eq m_ev_sub ⋆ Eq m_rest) m2 →
-                (bvHdrMem workPtr hdr_ev ⋆ array (t := i32) hdr_ev.slice_off_ptr so' ⋆
+                (bvHdrMem workPtr hdr_ev ⋆ (array (t := i32) hdr_ev.slice_off_ptr so' ⋆
                   (bytes progPtr progBytes ⋆
                    array (t := i32) (workPtr + 128) ab ⋆
                    region (workPtr + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
@@ -902,7 +907,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                    array (t := i32) cfg.lits_ptr lp' ⋆
                    region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
                      (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆
-                   Eq m_rest)) m2 := fun hc_wb hok hlt hm_ev hF2 => by
+                   Eq m_rest))) m2 := fun hc_wb hok hlt hm_ev hF2 => by
               have hm_f := eq_frame_extract hm_ev hF2
               unfold bvBlastMemAt at hm_f
               rw [hc_wb] at hm_f
@@ -942,16 +947,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                 subst hr_e; c0_hsplit
                 · clear hc
                   have hm2_load := hload_root hc_wb hok_ev hso_lt hm_ev hF2
-                  have hm2_hdr := hm2_load; rw [sep_assoc] at hm2_hdr
-                  have hm2_arr := hm2_hdr
-                  rw [← sep_assoc, sep_comm (bvHdrMem workPtr hdr_ev), sep_assoc] at hm2_arr
-                  c0_hstraight
-                  refine FC.Head.head_wp_load rfl (load_hdr_slice_off_ptr_ofNat hm2_hdr) ?_
-                  c0_hstraight
-                  refine FC.Head.head_wp_load rfl (load_hdr_root_node_ofNat hm2_hdr) ?_
-                  c0_hstraight
-                  refine FC.Head.head_wp_load rfl (pre_load_array32_mul4 hso_lt hm2_arr) ?_
-                  c0_hstraight
+                  step_root_lit hm2_load hso_lt
                   c0_hsplit
                   · clear hc; c0_hstraight
                     have hm_f : (bytes progPtr progBytes ⋆
@@ -971,16 +967,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                 subst hr_e; c0_hsplit
                 · clear hc
                   have hm2_load := hload_root hc_wb hok_ev hso_lt hm_ev hF2
-                  have hm2_hdr := hm2_load; rw [sep_assoc] at hm2_hdr
-                  have hm2_arr := hm2_hdr
-                  rw [← sep_assoc, sep_comm (bvHdrMem workPtr hdr_ev), sep_assoc] at hm2_arr
-                  c0_hstraight
-                  refine FC.Head.head_wp_load rfl (load_hdr_slice_off_ptr_ofNat hm2_hdr) ?_
-                  c0_hstraight
-                  refine FC.Head.head_wp_load rfl (load_hdr_root_node_ofNat hm2_hdr) ?_
-                  c0_hstraight
-                  refine FC.Head.head_wp_load rfl (pre_load_array32_mul4 hso_lt hm2_arr) ?_
-                  c0_hstraight
+                  step_root_lit hm2_load hso_lt
                   c0_hsplit
                   · rw [hroot1] at hc
                     exact absurd hc (by decide)
@@ -1006,16 +993,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                 subst hr_e; c0_hsplit
                 · clear hc
                   have hm2_load := hload_root hc_wb hok_ev hso_lt hm_ev hF2
-                  have hm2_hdr := hm2_load; rw [sep_assoc] at hm2_hdr
-                  have hm2_arr := hm2_hdr
-                  rw [← sep_assoc, sep_comm (bvHdrMem workPtr hdr_ev), sep_assoc] at hm2_arr
-                  c0_hstraight
-                  refine FC.Head.head_wp_load rfl (load_hdr_slice_off_ptr_ofNat hm2_hdr) ?_
-                  c0_hstraight
-                  refine FC.Head.head_wp_load rfl (load_hdr_root_node_ofNat hm2_hdr) ?_
-                  c0_hstraight
-                  refine FC.Head.head_wp_load rfl (pre_load_array32_mul4 hso_lt hm2_arr) ?_
-                  c0_hstraight
+                  step_root_lit hm2_load hso_lt
                   c0_hsplit
                   · exact absurd hc hne0
                   · clear hc; c0_hstraight
@@ -1043,29 +1021,27 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                              (cfg.lits_bytes - 4 * cfg.lits_cap))) m_ev_sub := by
                         unfold bvBlastMemAt at hm_ev; framecalc using hm_ev
                       obtain ⟨hok_mp_sub, hm_mp_sub⟩ := store_hdr_marks_ptr marksPtr hm_ev_hdr
-                      c0_hstraight
-                      refine FC.Head.head_wp_load rfl (load_hdr_aig_ptr_ofNat hm2_hdr) ?_
-                      c0_hstraight
-                      refine FC.Head.head_wp_load rfl (load_hdr_aig_len_ofNat hm2_hdr) ?_
-                      c0_hstraight
+                      step_hdr_load (load_hdr_aig_ptr hm2_load)
+                      step_hdr_load (load_hdr_aig_len hm2_load)
                       rw [hmptr_bv]
                       refine FC.Head.head_wp_store (P := Eq (storeMem m_ev_sub i64 (workPtr + 64#64)
                           marksPtr)) (R := Eq m_rest) rfl rfl
                         ⟨storeOk_frame hF2 hok_mp_sub, storeMem_frame hF2 hok_mp_sub marksPtr⟩
                         fun m_mp hF_mp => ?_
-                      clear hm2_load hm2_hdr hm2_arr
+                      clear hm2_load
                       have hm_mp_blast : (bytes progPtr progBytes ⋆
                           bvBlastMemAt workPtr cfg hdr_mp ab so' aw' ht' lp')
                           (storeMem m_ev_sub i64 (workPtr + 64#64) marksPtr) := by
                         unfold bvBlastMemAt; framecalc using hm_mp_sub
                       have hok_mp : BVWorkspaceOkGen false cfg hdr_mp ab so' aw' ht' lp' :=
                         { hok_ev with }
-                      refine wp_join0 (fun ml =>
+                      refine wp_join_group (ts := []) (fun _ ml =>
                           (hdr_ev.work_end.toNat < marksPtr.toNat ∨
                             hdr_ev.work_end.toNat - marksPtr.toNat < hdr_ev.aig_len.toNat) ∧
                           (Eq (storeMem m_ev_sub i64 (workPtr + 64#64) marksPtr) ⋆
                             Eq m_rest) ml) ?_ ?_
-                      · intro Js ml ⟨hoom_m, hF_ml⟩
+                      · intro Js _ ml ⟨hoom_m, hF_ml⟩
+                        rw [Blocks.get_here]; dsimp only
                         rcases cbr with ⟨_, hQ_oom⟩ | ⟨_, _, _, _, _, hbd, _⟩ |
                             ⟨_, _, _, _, _, _, _, _, _, _, _, hbd, _⟩
                         · obtain ⟨bs, hbs_len, hst0, hm_fin⟩ := bv_solve_bytes_store_val_blast
@@ -1089,22 +1065,15 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                       · intro Js hJs
                         have hm_hdr_mp := eq_frame_extract hm_mp_sub hF_mp
                         rw [sep_assoc] at hm_hdr_mp
-                        c0_hstraight
-                        refine FC.Head.head_wp_load rfl (load_hdr_marks_ptr_ofNat hm_hdr_mp) ?_
-                        c0_hstraight
-                        refine FC.Head.head_wp_load rfl (load_hdr_work_end_ofNat hm_hdr_mp) ?_
-                        c0_hstraight
+                        step_hdr_load (load_hdr_marks_ptr hm_hdr_mp)
+                        step_hdr_load (load_hdr_work_end hm_hdr_mp)
                         c0_hsplit
-                        · exact hJs _ ⟨Or.inl hc, hF_mp⟩
+                        · exact hJs () _ ⟨Or.inl hc, hF_mp⟩
                         · have hle1 : marksPtr.toNat ≤ hdr_ev.work_end.toNat := by omega
                           clear hc
-                          c0_hstraight
-                          refine FC.Head.head_wp_load rfl (load_hdr_aig_len_ofNat hm_hdr_mp) ?_
-                          c0_hstraight
-                          refine FC.Head.head_wp_load rfl (load_hdr_work_end_ofNat hm_hdr_mp) ?_
-                          c0_hstraight
-                          refine FC.Head.head_wp_load rfl (load_hdr_marks_ptr_ofNat hm_hdr_mp) ?_
-                          c0_hstraight
+                          step_hdr_load (load_hdr_aig_len hm_hdr_mp)
+                          step_hdr_load (load_hdr_work_end hm_hdr_mp)
+                          step_hdr_load (load_hdr_marks_ptr hm_hdr_mp)
                           c0_hsplit
                           · have hc' : hdr_ev.work_end.toNat - marksPtr.toNat <
                                 hdr_ev.aig_len.toNat := by
@@ -1112,8 +1081,8 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                               have h_eq :
                                   (2 ^ 64 - marksPtr.toNat + hdr_ev.work_end.toNat) % 2 ^ 64 =
                                     hdr_ev.work_end.toNat - marksPtr.toNat := by omega
-                              rw [h_eq] at hc; exact hc
-                            exact hJs _ ⟨Or.inr hc', hF_mp⟩
+                              rw [h_eq] at hc; have := hdr_ev.aig_len.isLt; omega
+                            exact hJs () _ ⟨Or.inr hc', hF_mp⟩
                           · have hle2 : hdr_ev.aig_len.toNat ≤
                                 hdr_ev.work_end.toNat - marksPtr.toNat := by
                               have hm := marksPtr.isLt; have hw := hdr_ev.work_end.isLt
@@ -1202,13 +1171,8 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                                      bytes dstart dbs)) m_dim_sub := by
                                   framecalc using hm_dim
                                 obtain ⟨hok_sub_w, _⟩ := store_hdr_work_base 0#64 hm_dim_sub_hdr
-                                c0_hstraight
-                                refine FC.Head.head_wp_load rfl
-                                  (load_hdr_dimacs_start_ofNat hm_dim_f) ?_
-                                c0_hstraight
-                                refine FC.Head.head_wp_load rfl
-                                  (load_hdr_dimacs_len_ofNat hm_dim_f) ?_
-                                c0_hstraight
+                                step_hdr_load (load_hdr_dimacs_start hm_dim_f)
+                                step_hdr_load (load_hdr_dimacs_len hm_dim_f)
                                 refine FC.Head.head_wp_store
                                     (P := Eq (storeMem m_dim_sub i64 workPtr 0#64))
                                     (R := Eq m_rest) rfl rfl

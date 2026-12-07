@@ -10,11 +10,6 @@ import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Kissat End-to-End Boundary Core (`Kissat.DetReloc.BoundaryCore`)
@@ -31,7 +26,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Det.BoundaryKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref
@@ -78,29 +73,22 @@ private theorem ltSeeded_moduleOk : ModuleOk ltSeededEnv kissatModule := by
     rcases hlt with ⟨hmod8, hwlt, hQ⟩
     rw [show fnSolveBytesSeeded.body = Src.Search.kissat_solve_bytes_seeded_body from rfl]
     unfold Func.wp Src.Search.kissat_solve_bytes_seeded_body
-    c0_hstraight
-    refine wp_jnz_iff (fl = 0#64) (by simp [Arg.val, beq_iff_eq])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (c = 0#64) (by simp [Arg.val, beq_iff_eq])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (w = 0#64) (by simp [Arg.val, beq_iff_eq])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (~~~(0 : BitVec 64) - c < cl)
-      (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, BitVec.lt_def])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (~~~(0 : BitVec 64) - w < wl)
-      (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, BitVec.lt_def])
-      (fun _ => by c0_hstraight; exact hQ) fun _ => ?_
-    c0_hstraight
-    rw [bv64_mod8_0 hmod8, show (0 : BitVec 64) + 3456 = fullM6HdrBytes64 from rfl]
-    have hlt' : wl < fullM6HdrBytes64 := by
-      rw [BitVec.lt_def]; change wl.toNat < fullM6HdrBytes; exact hwlt
-    refine wp_jnz_true (by dsimp only [Arg.val, BitVec.ult]; exact decide_eq_true hlt')
-      (by c0_hstraight; exact hQ)
+    have hlt' : wl.ult ((0 : BitVec 64) + 3456#64) = true := by
+      simp only [BitVec.ult, decide_eq_true_eq]
+      exact hwlt
+    have hmod := bv64_mod8_0 hmod8
+    sym =>
+      fsteps_nogrp
+      all_goals tactic =>
+        first
+        | exact hQ
+        | (exfalso
+           have h0 : ((8#64 - (w &&& 7#64)) &&& 7#64) = 0#64 := hmod
+           have h1 : (wl.ult (((8#64 - (w &&& 7#64)) &&& 7#64) + 3456#64)) = true := by
+             rw [h0]; exact hlt'
+           have h2 : ¬ wl.ult (((8#64 - (w &&& 7#64)) &&& 7#64) + 3456#64) = true := by
+             simp only [BitVec.ult, decide_eq_true_eq, Nat.not_lt]; omega
+           exact h2 h1)
   · exact nomatch hfalse.2
 
 /-- When `wlen < 3456` and `workPtr` is `8`-aligned, `kissat_solve_bytes` returns `0#64`
@@ -125,13 +113,9 @@ public theorem kissat_solve_bytes_lt3456_eq
       (fun r m' => r = (0#64, ()) ∧ m' = m) (fun _ _ _ _ => False) := by
     rw [show fnSolveBytes.body = Src.Search.kissat_solve_bytes_body from rfl]
     unfold Func.wp Src.Search.kissat_solve_bytes_body
-    c0_hcall hCall
-    refine ⟨hal, hw_bv, ?_⟩
-    c0_hfast_nogrp
-    exact ⟨rfl, rfl⟩
-  obtain ⟨fuel', res, m', hrun, hok⟩ :=
-    interpFn_terminates_of_wp ltSeeded_moduleOk rfl fnSolveBytes_mem hwp
-  rw [detOutcome_eq_of_interpFn hrun, hok.1, hok.2]; rfl
+    refine wp_call_of_spec _ _ (hCall _ _ _ _ ⟨hal, hw_bv, ?_⟩)
+    det_early_ret_wp
+  exact detOutcome_eq_of_wp ltSeeded_moduleOk rfl fnSolveBytes_mem hwp
 
 /-! ## 2. Canonical Relocation Theorem (`3456 ≤ wlen`, `canonWorkInit`) -/
 
