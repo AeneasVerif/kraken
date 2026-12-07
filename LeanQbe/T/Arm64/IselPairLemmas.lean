@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Arm64.IselPair
+public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.Base
 public import LeanQbe.T.Arm64.Targ
 public import LeanQbe.T.RegaLemmas4
@@ -1012,55 +1013,6 @@ theorem pairStep3_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
       exact pairStep3Mem_effects_iff h p1 p2 p3 q1 q2 s next jmp1 jmp2 jmp3 j1 j2 post
 
 /-! ## 2. PC-Independent Pure Instructions (`isPureDir` / `isPureDir_all_iff`) -/
-
-def isPureCE : ConstExpr → Bool
-  | .int64 _ => true
-  | .add a b | .sub a b => isPureCE a && isPureCE b
-  | .pg_hi21 a | .lo12 a => isPureCE a
-  | .label _ | .before_current_instruction | .after_current_instruction => false
-
-def isPureExtOrImm : ExtOrImmReg → Bool
-  | .ext _ => true
-  | .imm i => isPureCE i.imm
-
-def isPureAddrExpr (a : AddrExpr) : Bool :=
-  match a.off with
-  | .reg _ => true
-  | .imm i => isPureCE i.imm
-
-def isPureUnscaledAddr (a : UnscaledAddrExpr) : Bool :=
-  isPureCE a.imm
-
-def isPureLit : Literal → Bool
-  | .addr _ => false
-  | .pool lp => isPureCE lp.expr
-
-def isPureAddrOrLit : AddrOrLit → Bool
-  | .addr a => isPureAddrExpr a
-  | .lit l => isPureLit l
-
-def isPureOp {w : RegWidth} : Operation w → Bool
-  | .LDR _ src | .LDRSW _ src => isPureAddrOrLit src
-  | .STR _ dst | .LDP _ _ dst | .STP _ _ dst | .LDRB _ dst | .STRB _ dst
-  | .LDRSB _ dst | .LDRH _ dst | .STRH _ dst | .LDRSH _ dst | .LDPSW _ _ dst =>
-    isPureAddrExpr dst
-  | .LDUR _ dst | .STUR _ dst | .LDURB _ dst | .STURB _ dst | .LDURSB _ dst
-  | .LDURH _ dst | .STURH _ dst | .LDURSH _ dst | .LDURSW _ dst =>
-    isPureUnscaledAddr dst
-  | .ADD_e _ _ src2 | .ADDS_e _ _ src2 | .SUB_e _ _ src2 | .SUBS_e _ _ src2 =>
-    isPureExtOrImm src2
-  | .AND_i _ _ imm | .ANDS_i _ _ imm | .ORR_i _ _ imm | .EOR_i _ _ imm
-  | .MOVZ _ imm _ | .MOVK _ imm _ | .MOVN _ imm _ => isPureCE imm
-  | .ADR _ _ | .ADRP _ _ | .B _ | .B_cond _ _ | .BL _ | .BLR _ | .BR _ | .RET _
-  | .CBZ _ _ | .CBNZ _ _ | .TBZ _ _ _ | .TBNZ _ _ _ => false
-  | _ => true
-
-def isPureInstr (i : Instr) : Bool :=
-  isPureOp i.operation
-
-def isPureDir : Directive → Bool
-  | .instr i => isPureInstr i
-  | _ => false
 
 theorem isPureCE_interp_labels (L1 L2 : Labels) {e : ConstExpr} (h : isPureCE e = true)
     (p1 p2 : Std.Rco Int64) :

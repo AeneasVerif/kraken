@@ -699,4 +699,28 @@ theorem parser_a2_core_rfl :
 
 end ParserChecks
 
+/-! ## `PureB` Bounds for `armCcmp` & `armSelectNeg` -/
+
+theorem armCcmp_pureB {prevCond isOr co n pa pb dstCond c cl}
+    (h : armCcmp prevCond isOr co n pa pb = some (dstCond, c, cl)) : PureB c := by
+  rcases Option.map_eq_some_iff.mp h with ⟨⟨_, ci, _⟩, h1, h2⟩
+  cases h2; refine PureIns.emitClean (n := 3) ?_
+  dsimp only [armCcmpIns] at h1; split at h1; · cases h1
+  cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
+  all_goals try cases ‹Reg›
+  all_goals try cases ‹Reg›
+  all_goals try (
+    rcases Option.map_eq_some_iff.mp h1 with ⟨_, hm, heq⟩
+    cases heq; exact armCcmpImmIns?_isPure hm)
+  all_goals pure_ins h1
+
+theorem armSelectNeg_pureB {n pc rx negFirst rd c cl}
+    (h : armSelectNeg n pc rx negFirst rd = some (c, cl)) : PureB c :=
+  PureB.of_emitCleanPair h (n := 2) fun _ _ h1 => by
+    dsimp only [armSelectNegIns] at h1; split at h1; · cases h1
+    cases rx <;> cases rd <;> cases pc <;> try (apply empty_elim_pure; assumption)
+    all_goals try cases ‹Reg›
+    all_goals try cases ‹Bool› <;> cases negFirst
+    all_goals pure_ins h1
+
 end LeanQbe.T.Arm64

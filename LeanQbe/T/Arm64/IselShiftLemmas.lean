@@ -1068,4 +1068,56 @@ private example :
 
 end ParserChecks
 
+/-! ## `PureB` Bounds for `armShiftAlu` and `armShiftCmp` -/
+
+theorem armShiftAlu_pureB {w o rd ra sh amt rb c cl}
+    (h : armShiftAlu w o rd ra sh amt rb = some (c, cl)) : PureB c := by
+  dsimp only [armShiftAlu, armShiftedAlu?] at h
+  rcases Option.map_eq_some_iff.mp h with ⟨ci, h1, h2⟩
+  cases h2
+  dsimp only [armShiftedAluIns] at h1
+  by_cases ha : (!amt.blt w) = true
+  · simp only [ha, ↓reduceIte] at h1; cases h1
+  · simp only [ha, Bool.false_eq_true, ↓reduceIte] at h1
+    cases hw : armShiftWidth? w with
+    | none => simp [hw] at h1
+    | some rw =>
+      cases ho : armShiftAluOfOpCode? o with
+      | none => simp [hw, ho] at h1
+      | some op =>
+        cases hd : armRegX? rb with
+        | none => simp [hw, ho, hd] at h1
+        | some d =>
+          cases ha' : armRegX? rd with
+          | none => simp [hw, ho, hd, ha'] at h1
+          | some a =>
+            cases hb : armRegX? ra with
+            | none => simp [hw, ho, hd, ha', hb] at h1
+            | some b =>
+              simp only [hw, ho, hd, ha', hb, Option.map_some] at h1
+              cases h1
+              refine (PureIns.single ?_).emitClean (by decide)
+              cases op <;> rfl
+
+theorem armCmpFinish_pure {cmpIns : Instr} {c : ArmCond}
+    {pd : PDst Reg Empty ArmCond .bool} {ci : List Instr} {cl : FlagMask}
+    (hc : isPureInstr cmpIns = true) (h : armCmpFinish cmpIns c pd = some (ci, cl)) :
+    PureIns 3 ci := by
+  dsimp only [armCmpFinish] at h; cases pd <;> try cases ‹Reg›
+  all_goals pure_ins h
+
+private theorem armShiftedCmp?_pureB {o w ra rb sh n lhsShift pd c cl}
+    (h : armShiftedCmp? o w ra rb sh n lhsShift pd = some (c, cl)) : PureB c :=
+  PureB.of_emitCleanPair h fun _ _ h1 => by
+    dsimp only [armShiftedCmpIns] at h1
+    split at h1; · cases h1
+    cases hw : armShiftWidth? w <;> rw [hw] at h1; · cases h1
+    cases ha : armRegX? ra <;> rw [ha] at h1; · cases h1
+    cases hb : armRegX? rb <;> rw [hb] at h1; · cases h1
+    cases lhsShift <;> exact armCmpFinish_pure (by cases sh <;> rfl) h1
+
+theorem armShiftCmp_pureB {o w ra rb sh n lhsShift pd c cl}
+    (h : armShiftCmp o w ra rb sh n lhsShift pd = some (c, cl)) : PureB c :=
+  armShiftedCmp?_pureB h
+
 end LeanQbe.T.Arm64
