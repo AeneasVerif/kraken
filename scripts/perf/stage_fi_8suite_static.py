@@ -923,28 +923,15 @@ def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str]
                       "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
                       "LeanQbe.T.Examples.FastInterp.KissatFiPrepass"]
 
-    lib_dir = root / ".lake/build/lib/lean"
-    ir_dir = root / ".lake/build/ir"
-    missing: list[str] = []
-    for m in dict.fromkeys(need_mods):
-        rel = m.replace(".", "/")
-        if not (lib_dir / f"{rel}.olean").is_file():
-            missing.append(m)
-    for m in PACK64_VM_CLOSURE_MODULES:
-        rel = m.replace(".", "/")
-        if not (ir_dir / f"{rel}.c").is_file() and m not in missing:
-            missing.append(m)
-
-    if not missing:
-        return
+    unique_mods = list(dict.fromkeys(need_mods))
     subprocess.run(["bash", str(root / "scripts/beam_bounded.sh"), "stop"],
-                   cwd=str(root), capture_output=True, check=False)
+                   cwd=str(root), stdin=subprocess.DEVNULL, capture_output=True, check=False)
     prof._run(
         [
             "env", "-u", "C_INCLUDE_PATH", "-u", "CPATH",
             "bash", str(root / "scripts/build_bounded.sh"),
             "-j", str(min(8, max(1, jobs))), "-m", "24G", "-t", "1200", "--wfail",
-            *missing,
+            *unique_mods,
         ],
         cwd=root, timeout=1200.0,
     )
@@ -1031,21 +1018,19 @@ def stage_p64_bytecode_and_loader_c(
         mods = [ln[4:].strip() for ln in pr.stdout.splitlines() if ln.startswith("MOD ")]
         ir_dir = root / ".lake/build/ir"
         obj_list = [str(emit_o)]
-        cc_jobs: list[tuple[pathlib.Path, pathlib.Path]] = []
+        cc_jobs: list[tuple[pathlib.Path, pathlib.Path, str]] = []
         missing_c: list[str] = []
         for m in mods:
             if not m.startswith(("LeanQbe", "Kraken")):
                 continue
             rel = m.replace(".", "/")
-            oexp = ir_dir / f"{rel}.c.o.export"
             csrc = ir_dir / f"{rel}.c"
-            if oexp.is_file():
-                obj_list.append(str(oexp))
-            elif csrc.is_file():
+            if csrc.is_file():
                 ko = emit_obj_dir / f"{m.replace('.', '_')}.o"
                 obj_list.append(str(ko))
-                if not ko.is_file():
-                    cc_jobs.append((csrc, ko))
+                needs, digest = prof._csrc_needs_cc(csrc, ko)
+                if needs:
+                    cc_jobs.append((csrc, ko, digest))
             else:
                 missing_c.append(f"+{m}:c")
 
@@ -1062,19 +1047,25 @@ def stage_p64_bytecode_and_loader_c(
                 csrc = ir_dir / f"{rel}.c"
                 ko = emit_obj_dir / f"{m.replace('.', '_')}.o"
                 obj_list.append(str(ko))
-                if not ko.is_file():
-                    cc_jobs.append((csrc, ko))
+                needs, digest = prof._csrc_needs_cc(csrc, ko)
+                if needs:
+                    cc_jobs.append((csrc, ko, digest))
 
         if cc_jobs:
             leanc_bin = str(find_lean_toolchain_dir(root) / "bin/leanc")
             with ThreadPoolExecutor(max_workers=jobs) as ex:
                 futs = [
                     ex.submit(
-                        prof._run,
-                        [leanc_bin, "-c", "-O1", "-DLEAN_EXPORTING", str(csrc), "-o", str(ko)],
-                        cwd=root, env=clean_env, timeout=300.0,
+                        prof._compile_csrc_o1,
+                        leanc_bin,
+                        csrc,
+                        ko,
+                        digest,
+                        root,
+                        clean_env,
+                        300.0,
                     )
-                    for csrc, ko in cc_jobs
+                    for csrc, ko, digest in cc_jobs
                 ]
                 for fut in futs:
                     fut.result()
