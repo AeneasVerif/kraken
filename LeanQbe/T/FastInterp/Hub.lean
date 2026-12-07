@@ -31,6 +31,8 @@ public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
 public import LeanQbe.T.FastInterp.LayoutLemmas
+public import LeanQbe.T.FastInterp.Leb128Kernel
+public import LeanQbe.T.FastInterp.Leb128KernelLemmas
 public import LeanQbe.T.FastInterp.LimbAddKernel
 public import LeanQbe.T.FastInterp.LimbAddKernelLemmas
 public import LeanQbe.T.FastInterp.LimbKernel
