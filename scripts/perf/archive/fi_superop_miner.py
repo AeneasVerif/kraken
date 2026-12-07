@@ -1037,7 +1037,7 @@ def run_self_test(root: pathlib.Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--root", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parents[2])
+    ap.add_argument("--root", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parents[3])
     ap.add_argument("--trace-dir", type=pathlib.Path)
     ap.add_argument("--top-k", type=int, default=20, help="Number of incremental generic superops to select (15-25)")
     ap.add_argument("--min-suites", type=int, default=2, help="Minimum active suites for cross-suite selection")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analyze JSONL benchmark outputs from `c0_suite_runner` (x86_64 and/or aarch64).
+"""Analyze JSONL benchmark outputs from `fi_suite_runner --lanes clang,leanqbe` (x86_64 and/or aarch64).
 
 Computes per-workload and per-suite median, min, and symmetric trimmed-mean
 runtimes (`wall_ms`, plus `internal_ms` when reported), `LeanQbe / clang -O3`
@@ -21,23 +21,17 @@ from typing import Any
 
 sys.dont_write_bytecode = True
 
-SUITE_ORDER: list[str] = [
-    "Collatz",
-    "LRAT",
-    "UnionFind",
-    "BigNum",
-    "Arisca",
-    "Bitblast",
-    "Cec",
-    "Kissat",
-]
+PERF_DIR = pathlib.Path(__file__).resolve().parent
+if str(PERF_DIR) not in sys.path:
+    sys.path.insert(0, str(PERF_DIR))
+
+from bench_util import geomean as _bu_geomean, normalize_arch  # noqa: E402
+from c0_8suite_profile import SUITES_ALL as SUITE_ORDER  # noqa: E402
 
 
 def geomean(xs: list[float]) -> float | None:
-    valid = [x for x in xs if x is not None and x > 0.0 and not math.isnan(x) and not math.isinf(x)]
-    if not valid:
-        return None
-    return math.exp(sum(math.log(x) for x in valid) / len(valid))
+    val = _bu_geomean(xs)
+    return None if math.isnan(val) else val
 
 
 def trimmed_mean(xs: list[float], trim_frac: float = 0.2) -> float:
@@ -64,15 +58,6 @@ def summarize_samples(xs: list[float], trim_frac: float = 0.2) -> dict[str, floa
         "mean_ms": sum(xs) / len(xs),
         "max_ms": max(xs),
     }
-
-
-def normalize_arch(raw: str) -> str:
-    low = raw.strip().lower()
-    if low in ("x86_64", "x64", "amd64"):
-        return "x86_64"
-    if low in ("aarch64", "arm64"):
-        return "aarch64"
-    return raw.strip() or "unknown"
 
 
 def load_jsonl_rows(path: pathlib.Path) -> list[dict[str, Any]]:
@@ -441,7 +426,7 @@ def format_markdown(arch_reports: dict[str, dict[str, Any]]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
-        description="Analyze JSONL results from `c0_suite_runner` into Markdown and JSON."
+        description="Analyze 2-lane JSONL results from `fi_suite_runner` into Markdown and JSON."
     )
     ap.add_argument("inputs", nargs="*", type=pathlib.Path, help="Input JSONL file(s)")
     ap.add_argument("--x86-64", "--x64", dest="x64_jsonl", type=pathlib.Path, default=None, help="x86_64 JSONL path")

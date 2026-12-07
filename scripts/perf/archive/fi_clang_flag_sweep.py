@@ -97,7 +97,7 @@ class CompileResult:
 def resolve_repo_root(explicit_root: str | None) -> pathlib.Path:
     if explicit_root:
         return pathlib.Path(explicit_root).resolve()
-    return pathlib.Path(__file__).resolve().parents[2]
+    return pathlib.Path(__file__).resolve().parents[3]
 
 
 def resolve_build_dir(root: pathlib.Path, explicit: str | None) -> pathlib.Path:

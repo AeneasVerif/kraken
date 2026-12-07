@@ -5,7 +5,7 @@ set -euo pipefail
 # Wraps scripts/perf/fi_clang_flag_sweep.py with convenient CLI defaults.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 PY_SWEEP="${SCRIPT_DIR}/fi_clang_flag_sweep.py"
 
 MODE="full"

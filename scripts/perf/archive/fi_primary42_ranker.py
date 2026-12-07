@@ -428,7 +428,7 @@ def main() -> int:
     ap.add_argument(
         "--root",
         type=pathlib.Path,
-        default=pathlib.Path(__file__).resolve().parents[2],
+        default=pathlib.Path(__file__).resolve().parents[3],
         help="LeanQbe repository root",
     )
     ap.add_argument("--trace-dir", type=pathlib.Path, help="Directory with prog_*.jsonl and dyn_*.tsv traces")
