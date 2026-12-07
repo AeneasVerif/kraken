@@ -170,42 +170,17 @@ public theorem bv64_mask_bounds (x msk : BitVec 64)
 
 public theorem vin1_align4_bounds (n : Nat) (hn : 2 * n + 6 < 2 ^ 64) :
     2 * n ≤ (BitVec.ofNat 64 n * 2#64 + 3#64 &&& ~~~3#64).toNat ∧
-    (BitVec.ofNat 64 n * 2#64 + 3#64 &&& ~~~3#64).toNat ≤ 2 * n + 3 := by
-  have hs : (BitVec.ofNat 64 n * 2#64 + 3#64).toNat = 2 * n + 3 := by
-    rw [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
-      show (2#64 : BitVec 64).toNat = 2 from rfl,
-      show (3#64 : BitVec 64).toNat = 3 from rfl]
-    omega
-  have hb := bv64_mask_bounds (BitVec.ofNat 64 n * 2#64 + 3#64) 3#64 (by
-    rw [hs, show (3#64 : BitVec 64).toNat = 3 from rfl]; omega)
-  rw [hs, show (3#64 : BitVec 64).toNat = 3 from rfl] at hb
-  omega
+    (BitVec.ofNat 64 n * 2#64 + 3#64 &&& ~~~3#64).toNat ≤ 2 * n + 3 := by wnf_omega
 
 public theorem vin1_v19_bounds (v12 memBytes : BitVec 64)
     (hle : v12.toNat + 21 ≤ memBytes.toNat) (hlt : memBytes.toNat + 7 < 2 ^ 64) :
     v12.toNat ≤ (v12 + (memBytes - v12) / 3#64 &&& ~~~7#64).toNat ∧
-    (v12 + (memBytes - v12) / 3#64 &&& ~~~7#64).toNat ≤ memBytes.toNat := by
-  have hp : (v12 + (memBytes - v12) / 3#64).toNat =
-      v12.toNat + (memBytes.toNat - v12.toNat) / 3 := by
-    rw [BitVec.toNat_add, BitVec.toNat_udiv,
-      BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)),
-      show (3#64 : BitVec 64).toNat = 3 from rfl, Nat.mod_eq_of_lt (by omega)]
-  have hb := bv64_mask_bounds (v12 + (memBytes - v12) / 3#64) 7#64 (by
-    rw [hp, show (7#64 : BitVec 64).toNat = 7 from rfl]; omega)
-  rw [hp, show (7#64 : BitVec 64).toNat = 7 from rfl] at hb
-  omega
+    (v12 + (memBytes - v12) / 3#64 &&& ~~~7#64).toNat ≤ memBytes.toNat := by wnf_omega
 
 public theorem vin1_v559_bounds (out_w : Nat) (hlo : 16416 ≤ out_w)
     (hhi : out_w + 30 < 2 ^ 64) :
     16384 ≤ (BitVec.ofNat 64 out_w + 15#64 &&& ~~~15#64).toNat ∧
-    (BitVec.ofNat 64 out_w + 15#64 &&& ~~~15#64).toNat ≤ out_w + 15 := by
-  have hp : (BitVec.ofNat 64 out_w + 15#64).toNat = out_w + 15 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, show (15#64 : BitVec 64).toNat = 15 from rfl,
-      Nat.mod_eq_of_lt (by omega : out_w < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
-  have hb := bv64_mask_bounds (BitVec.ofNat 64 out_w + 15#64) 15#64 (by
-    rw [hp, show (15#64 : BitVec 64).toNat = 15 from rfl]; omega)
-  rw [hp, show (15#64 : BitVec 64).toNat = 15 from rfl] at hb
-  omega
+    (BitVec.ofNat 64 out_w + 15#64 &&& ~~~15#64).toNat ≤ out_w + 15 := by wnf_omega
 
 public theorem vin1_watch_bounds {F0 : CNF Nat} {h : FullHdr} {vs : ArrVals}
     (_hLen : ArrLensOk h preprocessArrs vs) (hSp : SearchSparseInv F0 h vs)
@@ -230,6 +205,6 @@ public theorem vin1_next_off_cast (ar : List (BitVec 32)) (alen cref : Nat)
       BitVec.ofNat 64 (arenaNextOff ar alen cref) := by
   have hB := arenaNextOff_bounds (ar := ar) (alen := alen) (cref := cref) (by omega)
   have hNext_lt : arenaNextOff ar alen cref < 2 ^ 32 := Nat.lt_of_le_of_lt hB.2 h2
-  exact ⟨by bv_omega, by omega, hB.2, by bv_omega⟩
+  exact ⟨by wnf_omega, by omega, hB.2, by wnf_omega⟩
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

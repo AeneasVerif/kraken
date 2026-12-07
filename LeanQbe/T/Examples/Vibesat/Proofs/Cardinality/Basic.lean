@@ -77,12 +77,10 @@ fc_unfold CardMem
 fc_unfold CardFrame
 
 private theorem bv64_mul4_eq (x : BitVec 64) :
-    BitVec.ofNat 64 (4 * x.toNat) = x * 4#64 := by
-  apply BitVec.eq_of_toNat_eq; bv_omega
+    BitVec.ofNat 64 (4 * x.toNat) = x * 4#64 := by wnf_omega
 
 private theorem bv64_add_mul4_mul4 (base x : BitVec 64) :
-    base + x * 4#64 + x * 4#64 = base + x * 8#64 := by
-  apply BitVec.eq_of_toNat_eq; bv_omega
+    base + x * 4#64 + x * 4#64 = base + x * 8#64 := by wnf_omega
 
 private theorem tarjan_split_eq {base cv : BitVec 64} {tr : List (BitVec 32)}
     (h2cv : 2 * cv.toNat ≤ tr.length) :
@@ -545,17 +543,9 @@ public theorem card_arena_next {Γ : Env}
   have har_ok : ArenaOk h vs.arena :=
     ⟨hb.dense.arena_len_le, hl .arena (by decide),
       by have := hb.dense.arena_cap_lt; unfold dimacsBound at this; omega⟩
-  refine wp_call_of_spec _ _ (hNext (hp, cref, ()) m _ X
-    ⟨h, vs.arena,
-      array (t := i8) h.values vs.values ⋆
-      array (t := i32) h.watch_vec vs.watch_vec ⋆
-      array (t := i32) h.watch_stk vs.watch_stk ⋆
-      array (t := i32) h.work_stk1 par ⋆
-      array (t := i32) h.work_stk2 csz ⋆
-      array (t := i32) h.wsort deg ⋆
-      array (t := i32) h.tarjan_reach seen ⋆
-      array (t := i32) (h.tarjan_reach + h.cur_vars * 4#64) pused ⋆ F,
-      har_ok, (by framecalc using hm), hk⟩)
+  sym =>
+    fcall hNext
+    ftactic => exact hk
 
 /-- Framing helper for `vibesat_card_uf_find(par, x)` over `CardMem`. -/
 public theorem card_uf_find {Γ : Env}
@@ -583,18 +573,8 @@ public theorem card_uf_find {Γ : Env}
     wp Γ Q X (.call (as := [i64, i32]) (bs := [i32]) "vibesat_card_uf_find"
       (Arg.var h.work_stk1, Arg.var x, ()) k) m := by
   refine wp_call_of_spec _ _ (hFind (h.work_stk1, x, ()) m _ X
-    ⟨cv, r, par,
-      Eq (h.At hp) ⋆
-      array (t := i8) h.values vs.values ⋆
-      array (t := i32) h.watch_vec vs.watch_vec ⋆
-      array (t := i32) h.watch_stk vs.watch_stk ⋆
-      array (t := i32) h.arena vs.arena ⋆
-      array (t := i32) h.work_stk2 csz ⋆
-      array (t := i32) h.wsort deg ⋆
-      array (t := i32) h.tarjan_reach seen ⋆
-      array (t := i32) (h.tarjan_reach + h.cur_vars * 4#64) pused ⋆ F,
-      hFor, hParLt, hRoot, (by framecalc using hm),
-      fun par' m' hlen htail hfor' hsent hroot' hflat' hx' hm' =>
-        hk par' m' hlen htail hfor' hsent hroot' hflat' hx' (by framecalc using hm')⟩)
+    ⟨cv, r, par, _, hFor, hParLt, hRoot, by unfold CardMem at hm; framecalc,
+      fun par' m' h1 h2 h3 h4 h5 h6 h7 hm' =>
+        hk par' m' h1 h2 h3 h4 h5 h6 h7 (by unfold CardMem; framecalc using hm')⟩)
 
 end LeanQbe.T.Examples.Vibesat.Proofs.Cardinality

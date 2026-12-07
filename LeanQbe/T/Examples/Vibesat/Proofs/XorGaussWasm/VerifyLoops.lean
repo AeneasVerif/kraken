@@ -40,7 +40,7 @@ namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Search
@@ -52,18 +52,6 @@ open Kraken.Bedrock2.Test
 
 local macro "mkOp" code:term "," args:term : term =>
   `({ sig := _, code := $code, args := $args })
-
-private theorem ver_vg_rd8 {Γ : Env} {bs : List Ty} {Q : Post bs} {X : XPost}
-    (hRd8 : Γ.Has "vg_rd8" vgRd8Spec)
-    {memBase addr : BitVec 64} {wmem : List UInt8}
-    {P R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [i32] → Expr Val Cont bs}
-    (hoff : addr.toNat + 1 ≤ wmem.length) (hw64 : wmem.length < 2 ^ 64)
-    (hm : (P ⋆ wasmMemBytes memBase wmem ⋆ R) m)
-    (hk : wp Γ Q X (k (BitVec.ofNat 32 (rdU8 wmem addr.toNat).toNat, ())) m) :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := [i32]) "vg_rd8"
-      (.var memBase, .var addr, ()) k) m :=
-  wp_call_of_spec _ _ (hRd8 (memBase, addr, ()) m _ X
-    ⟨wmem, P ⋆ R, hoff, hw64, by framecalc, hk⟩)
 
 /-! ## 1. Pure Congruence & Commit-Table Helpers -/
 
@@ -171,20 +159,6 @@ public theorem bytes_append_elim {a : BitVec 64} {bs1 bs2 : List UInt8} {m : Mem
   dsimp only [bytes] at hm1 hm2 ⊢
   rw [← hmeq, ← hm1, ← hm2]
   exact List.At_append bs1 bs2 a hle
-
-private theorem rdU8_append_left {w1 w2 : List UInt8} {off : Nat} (h : off < w1.length) :
-    rdU8 (w1 ++ w2) off = rdU8 w1 off :=
-  rdU8_congr (List.getElem?_append_left h)
-
-private theorem rdU16At_append_left {w1 w2 : List UInt8} {off : Nat}
-    (h : off + 2 ≤ w1.length) :
-    rdU16At (w1 ++ w2) off = rdU16At w1 off :=
-  rdU16At_congr fun k hk => List.getElem?_append_left (by omega)
-
-private theorem rdU32At_append_left {w1 w2 : List UInt8} {off : Nat}
-    (h : off + 4 ≤ w1.length) :
-    rdU32At (w1 ++ w2) off = rdU32At w1 off :=
-  rdU32At_congr fun k hk => List.getElem?_append_left (by omega)
 
 public theorem commitStepTableOk_append {w1 w2 : List UInt8}
     {memCap off nSteps : Nat} {F_cur : List (List Nat)} {curVars : Nat}
@@ -311,8 +285,7 @@ private theorem vg_verify_zero_gm_loop_wp {Γ : Env}
           rw [Nat.mod_eq_of_lt hj64, Nat.mod_eq_of_lt hnb64] at hc
           have hfit : gmOff + 4 * j + 4 ≤ wmemCur.length := by rw [hwCurLen]; omega
           have haddr : memBase + BitVec.ofNat 64 gmOff + BitVec.ofNat 64 j * 4#64 =
-              memBase + BitVec.ofNat 64 (gmOff + 4 * j) := by
-            apply BitVec.eq_of_toNat_eq; bv_omega
+              memBase + BitVec.ofNat 64 (gmOff + 4 * j) := by wnf_omega
           have hmCurF : (wasmMemBytes memBase wmemCur ⋆
               (SearchPrepMem hp h ext vs ⋆ R)) m' := by framecalc using hm'_fold
           obtain ⟨hsok, hmSt, hwNextLen, hwNextPre, hwNextPost, hrd0⟩ :=
@@ -459,11 +432,10 @@ private theorem vg_verify_base_ok_loop_wp {Γ : Env}
           rw [Nat.mod_eq_of_lt hb64, Nat.mod_eq_of_lt hnb64] at hc
           have hbLt : b < nb := hc
           have haddr0 : BitVec.ofNat 64 baseOff + BitVec.ofNat 64 b * 32#64 =
-              BitVec.ofNat 64 (baseOff + 32 * b) := by
-            apply BitVec.eq_of_toNat_eq; bv_omega
+              BitVec.ofNat 64 (baseOff + 32 * b) := by wnf_omega
           have hrecLt : baseOff + 32 * b + 32 ≤ wmemCur.length := by rw [hwCurLen]; omega
           rw [haddr0]
-          refine ver_vg_rd8 hRd8
+          refine prep_vg_rd8 hRd8
             (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
             hwCur64 hm'_fold ?_
           refine FC.Ext.wp_join0 (fun m_ => ∃ wmemNext, wmemNext.length = memCap ∧
@@ -487,20 +459,19 @@ private theorem vg_verify_base_ok_loop_wp {Γ : Env}
                 fsteps_nogrp
                 ftactic =>
                   rw [bv64_add_nat_eq, show (1#64 : BitVec 64).toNat = 1 from rfl]
-                  refine ver_vg_rd8 hRd8
+                  refine prep_vg_rd8 hRd8
                     (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
                     hwCur64 hm'_fold ?_
                   sym =>
                     fsteps_nogrp
                     ftactic =>
                       rw [bv64_add_nat_eq, show (2#64 : BitVec 64).toNat = 2 from rfl]
-                      refine ver_vg_rd8 hRd8
+                      refine prep_vg_rd8 hRd8
                         (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
                         hwCur64 hm'_fold ?_
                       have hgmAddr : memBase + BitVec.ofNat 64 gmOff +
                           BitVec.ofNat 64 b * 4#64 =
-                          memBase + BitVec.ofNat 64 (gmOff + 4 * b) := by
-                        apply BitVec.eq_of_toNat_eq; bv_omega
+                          memBase + BitVec.ofNat 64 (gmOff + 4 * b) := by wnf_omega
                       have hgmFit : gmOff + 4 * b + 4 ≤ wmemCur.length := by rw [hwCurLen]; omega
                       have hld := load_wmem_u32_at hgmFit hwCur64 rfl (m := m')
                         (by framecalc using hm'_fold :
@@ -1228,7 +1199,7 @@ private theorem vg_verify_main_hdr_checks_wp {Γ : Env}
   have hroAddr_bv : memBase + BitVec.ofNat 64 gmOff + BitVec.ofNat 64 nb * 4#64 =
       memBase + BitVec.ofNat 64 roOff := by
     rw [BitVec.add_assoc, show BitVec.ofNat 64 nb * 4#64 = BitVec.ofNat 64 (4 * nb) from by
-      apply BitVec.eq_of_toNat_eq; bv_omega,
+      wnf_omega,
       bv64_add_nat_eq, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : 4 * nb < 2 ^ 64)]
     rfl

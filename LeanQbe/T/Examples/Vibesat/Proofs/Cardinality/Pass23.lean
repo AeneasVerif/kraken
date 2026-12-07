@@ -47,7 +47,7 @@ public theorem card_pass2_wp {Γ : Env}
     (hFind : Γ.Has "vibesat_card_uf_find" vibesatCardUfFindSpec)
     {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {par0 csz0 deg seen pused : List (BitVec 32)} {Frm : Mem 64 → Prop} {m0 : Mem 64}
-    {afterPass2 : Expr Val Cont [i64]} {Q : Post [i64]} {X : XPost}
+    {Q : Post [i64]} {X : XPost}
     (hb : SearchHdrBounds h)
     (hparL0 : par0.length = 2 * h.max_vars.toNat)
     (hcszL0 : csz0.length = 2 * h.max_vars.toNat)
@@ -61,13 +61,17 @@ public theorem card_pass2_wp {Γ : Env}
       csz'.length = 2 * h.max_vars.toNat →
       CardFlatInv F_cur h.cur_vars.toNat par' csz' →
       (CardMem hp h vs par' csz' deg seen pused ⋆ Frm) m' →
-      wp Γ Q X afterPass2 m') :
-    wp Γ Q X (cardPass2Expr h.cur_vars h.work_stk1 h.work_stk2 h.wsort afterPass2) m0 := by
+      wp Γ Q X
+        (cardPass3Sub hp h.cur_vars (h.cur_vars <<< (1 : Nat)) h.values
+          h.work_stk1 h.work_stk2 (h.tarjan_reach + h.cur_vars * 4#64)) m') :
+    wp Γ Q X
+      (cardPass2Sub hp h.cur_vars (h.cur_vars <<< (1 : Nat)) h.values
+        h.work_stk1 h.work_stk2 h.wsort (h.tarjan_reach + h.cur_vars * 4#64)) m0 := by
   have hMvLt : h.max_vars.toNat < 2 * dimacsBound := hb.dense.max_vars_lt
   have hCvLe : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.dense.cur_vars_le
   have hCvLt31 : h.cur_vars.toNat < 2 ^ 31 := by unfold dimacsBound at hMvLt; omega
   have hMvLt60 : 2 * h.max_vars.toNat < 2 ^ 60 := by unfold dimacsBound at hMvLt; omega
-  dsimp only [cardPass2Expr]
+  dsimp only [cardPass2Sub]
   refine wp_while_state (fun st : Pass2St => (st.u, ()))
     (fun st => h.cur_vars.toNat - st.u.toNat)
     (fun st ml =>
@@ -96,8 +100,9 @@ public theorem card_pass2_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hu_lt : u.toNat < h.cur_vars.toNat := by bv_omega
-        have hu1 : (u + 1#64).toNat = u.toNat + 1 := by bv_omega
+        clear hafter
+        have hu_lt : u.toNat < h.cur_vars.toNat := by wnf_omega
+        have hu1 : (u + 1#64).toNat = u.toNat + 1 := by wnf_omega
         have hu4 : u.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = u.toNat := by omega
         refine wp_join0 (fun m' => ∃ parN cszN,
             parN.length = 2 * h.max_vars.toNat ∧
@@ -117,7 +122,7 @@ public theorem card_pass2_wp {Γ : Env}
           sym =>
             fsteps_nogrp
             ftactic =>
-              exact ih ⟨u + 1#64, parN, cszN⟩ m' (by dsimp only; bv_omega)
+              exact ih ⟨u + 1#64, parN, cszN⟩ m' (by dsimp only; wnf_omega)
                 ⟨by dsimp only; omega, hpNL, hcNL, hFN, hRN,
                   by dsimp only; rw [hu1]; exact hFlN,
                   by dsimp only; rw [hu1]; exact hCN, hmN⟩
@@ -138,7 +143,7 @@ public theorem card_pass2_wp {Γ : Env}
                   · exact hex
                 rcases hu_act with ⟨ru, hru⟩
                 have hru_lt : ru < h.cur_vars.toNat := cardHasRoot_lt_right hru
-                have hu32_toNat : (BitVec.setWidth 32 u).toNat = u.toNat := by bv_omega
+                have hu32_toNat : (BitVec.setWidth 32 u).toNat = u.toNat := by wnf_omega
                 refine card_uf_find hFind hForC (by omega) (by rw [hu32_toNat]; exact hru) hmC
                   fun par1 m1 hpar1L _ hFor1 _ hRoot1 hFlatPres1 hpar1_u hm1 => ?_
                 rw [hu32_toNat] at hpar1_u
@@ -188,7 +193,7 @@ public theorem card_pass2_wp {Γ : Env}
                   ftactic =>
                     rename_i m1s pk1 hpk1 _ hm1s
                     have hpk1_eq : pk1 = par1 := by
-                      rw [hpk1, show (u * 4#64).toNat / 4 = u.toNat by bv_omega, hpar1_set]
+                      rw [hpk1, show (u * 4#64).toNat / 4 = u.toNat by wnf_omega, hpar1_set]
                     rw [hpk1_eq] at hm1s
                     have hm1' : (CardMem hp h vs par1 cszC deg seen pused ⋆ Frm) m1s := by
                       framecalc using hm1s
@@ -259,7 +264,7 @@ public theorem card_pass2_wp {Γ : Env}
                                   cardHasRoot_det hCvLt31 ((hRoot1 u.toNat r hu_lt).mp hwr) hru
                                 subst heq
                                 rw [hdeg_u_get, hcsz_ru_get, hdeg_eq]
-                                bv_omega
+                                wnf_omega
                               · exact hdg w (by omega) hwr
                         · ftactic =>
                             -- cszC[ru] == 0#32
@@ -268,7 +273,7 @@ public theorem card_pass2_wp {Γ : Env}
                                 assumption
                               simpa [hru_mod] using h'
                             have hcsz_ru0 : cszC[ru]?.getD 0#32 = 0#32 := by
-                              rw [hcsz_ru_get]; apply BitVec.eq_of_toNat_eq; bv_omega
+                              rw [hcsz_ru_get]; wnf_omega
                             refine ⟨cszC, hcszL, ?_, by framecalc⟩
                             intro r hr hself1
                             by_cases hrru : r = ru
@@ -303,7 +308,7 @@ public theorem card_pass2_wp {Γ : Env}
                     · subst hwu; exact absurd hsent_u (cardHasRoot_ne_sentinel hCvLt31 hwr)
                     · exact hdg w (by omega) hwr
     · ftactic =>
-        have hu_eq : u.toNat = h.cur_vars.toNat := by bv_omega
+        have hu_eq : u.toNat = h.cur_vars.toNat := by wnf_omega
         rw [hu_eq] at hFlatC hCszC
         have hDegC : ∀ w < h.cur_vars.toNat, CardDegSound F_cur h.cur_vars.toNat parC deg w := by
           intro w hw
@@ -313,12 +318,12 @@ public theorem card_pass2_wp {Γ : Env}
         exact hafter parC cszC ml hparL hcszL
           (cardFlatInv_of_pass2 hForC hFlatC hCszC hDegC) hmC
 
-/-- FrameCalc WP proof for Pass 3 (`cardPass3Expr`): counts valid AMO holes `holes = |ValidHoles|`
-and returns `1ULL` if `holes == 0`, else invokes `afterPass3 holes`. -/
+/-- FrameCalc WP proof for Pass 3 (`cardPass3Sub`): counts valid AMO holes `holes = |ValidHoles|`
+and returns `1ULL` if `holes == 0`, else invokes `cardPass4Expr`. -/
 public theorem card_pass3_wp {Γ : Env}
     {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {par csz deg seen pused : List (BitVec 32)} {Frm : Mem 64 → Prop} {m0 : Mem 64}
-    {afterPass3 : Val i64 → Expr Val Cont [i64]} {Q : Post [i64]} {X : XPost}
+    {Q : Post [i64]} {X : XPost}
     (hb : SearchHdrBounds h)
     (hparL : par.length = 2 * h.max_vars.toNat)
     (hcszL : csz.length = 2 * h.max_vars.toNat)
@@ -327,14 +332,18 @@ public theorem card_pass3_wp {Γ : Env}
     (hafter : ∀ holes : BitVec 64,
       holes.toNat = (ValidHoles h.cur_vars.toNat par csz).length →
       0 < holes.toNat →
-      wp Γ Q X (afterPass3 holes) m0) :
-    wp Γ Q X (cardPass3Expr h.cur_vars h.work_stk1 h.work_stk2 afterPass3) m0 := by
+      wp Γ Q X
+        (cardPass4Expr hp (h.cur_vars <<< (1 : Nat)) h.values h.work_stk1 h.work_stk2
+          (h.tarjan_reach + h.cur_vars * 4#64) holes h.arena h.arena_len) m0) :
+    wp Γ Q X
+      (cardPass3Sub hp h.cur_vars (h.cur_vars <<< (1 : Nat)) h.values h.work_stk1 h.work_stk2
+        (h.tarjan_reach + h.cur_vars * 4#64)) m0 := by
   have hMvLt : h.max_vars.toNat < 2 * dimacsBound := hb.dense.max_vars_lt
   have hCvLe : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.dense.cur_vars_le
   have hCvLt31 : h.cur_vars.toNat < 2 ^ 31 := by unfold dimacsBound at hMvLt; omega
   let isHole : Nat → Bool := fun r =>
     decide (par[r]? = some (BitVec.ofNat 32 r) ∧ 2 ≤ (csz[r]?.getD 0#32).toNat)
-  dsimp only [cardPass3Expr]
+  dsimp only [cardPass3Sub]
   refine wp_while_state (fun st : Pass3St => (st.u, st.holes, ()))
     (fun st => h.cur_vars.toNat - st.u.toNat)
     (fun st ml => ml = m0 ∧ st.u.toNat ≤ h.cur_vars.toNat ∧
@@ -351,11 +360,11 @@ public theorem card_pass3_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hu_lt : u.toNat < h.cur_vars.toNat := by bv_omega
-        have hu1 : (u + 1#64).toNat = u.toNat + 1 := by bv_omega
+        clear hafter
+        have hu_lt : u.toNat < h.cur_vars.toNat := by wnf_omega
+        have hu1 : (u + 1#64).toNat = u.toNat + 1 := by wnf_omega
         have hu4 : u.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = u.toNat := by omega
-        have hu32 : BitVec.setWidth 32 u = BitVec.ofNat 32 u.toNat := by
-          apply BitVec.eq_of_toNat_eq; bv_omega
+        have hu32 : BitVec.setWidth 32 u = BitVec.ofNat 32 u.toNat := by wnf_omega
         refine wp_join_state (fun h' : BitVec 64 => (h', ()))
           (fun h' m' => m' = ml ∧
             h'.toNat = ((List.range (u.toNat + 1)).filter isHole).length) ?_ ?_
@@ -364,7 +373,7 @@ public theorem card_pass3_wp {Γ : Env}
           sym =>
             fsteps_nogrp
             ftactic =>
-              exact ih ⟨u + 1#64, holes'⟩ ml (by dsimp only; bv_omega)
+              exact ih ⟨u + 1#64, holes'⟩ ml (by dsimp only; wnf_omega)
                 ⟨rfl, by dsimp only; omega, by dsimp only; rw [hu1]; exact hh'⟩
         · intro J1 hJ1
           have hStep := filter_range_succ_length isHole u.toNat
@@ -386,9 +395,9 @@ public theorem card_pass3_wp {Γ : Env}
                   simpa only [hu4] using h'
                 have htrue : isHole u.toNat = true := by
                   dsimp only [isHole]; rw [decide_eq_true_eq, hpar_get, hcsz_get, hpu, hu32]
-                  exact ⟨rfl, by bv_omega⟩
+                  exact ⟨rfl, by wnf_omega⟩
                 refine ⟨rfl, ?_⟩
-                rw [hStep, htrue]; simp only [↓reduceIte, ← hholes]; bv_omega
+                rw [hStep, htrue]; simp only [↓reduceIte, ← hholes]; wnf_omega
             · ftactic =>
                 -- par[u] == (u32)u && !(csz[u] >= 2)
                 have hcu : ¬ ((2#32 : BitVec 32) ≤ csz[u.toNat]'(by omega)) := by
@@ -412,13 +421,13 @@ public theorem card_pass3_wp {Γ : Env}
                 refine ⟨rfl, ?_⟩
                 rw [hStep, hfalse]; simp [hholes]
     · ftactic =>
-        have hu_eq : u.toNat = h.cur_vars.toNat := by bv_omega
+        have hu_eq : u.toNat = h.cur_vars.toNat := by wnf_omega
         rw [hu_eq] at hholes
         sym =>
           fsteps_nogrp
           ftactic =>
             have hne0 : holes ≠ 0#64 := by assumption
-            have hpos : 0 < holes.toNat := by bv_omega
+            have hpos : 0 < holes.toNat := by wnf_omega
             exact hafter holes hholes hpos
 
 end LeanQbe.T.Examples.Vibesat.Proofs.Cardinality

@@ -19,6 +19,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchCalls
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
 # FrameCalc WP Soundness Proof for `vibesat_preprocess_m6`
@@ -41,7 +43,8 @@ open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Wasm
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Lucky
@@ -54,6 +57,33 @@ open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 open LeanQbe.T.Examples.Vibesat.Spec.Cardinality
 open LeanQbe.T.Examples.Vibesat.Src.Search
 
+c0_subexpr! prepPostPropSub from vibesat_preprocess_m6_body at [
+  letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+  letSkip 1, loadSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+  letSkip 1, jnzF, letSkip 1, jnzF,
+  letSkip 1, loadSkip 1, letSkip 1, jnzF,
+  callSkip 1, letSkip 1, jnzF,
+  letSkip 1, loadSkip 1, letSkip 1, jnzF,
+  letSkip 1, loadSkip 1, letSkip 1, jnzF,
+  callSkip 1, letSkip 1, jnzF,
+  letSkip 1, loadSkip 1, letSkip 1, loadSkip 1]
+
+c0_subexpr! prepXgSub from vibesat_preprocess_m6_body at [
+  letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+  letSkip 1, loadSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+  letSkip 1, jnzF, letSkip 1, jnzF,
+  letSkip 1, loadSkip 1, letSkip 1, jnzF,
+  callSkip 1, letSkip 1, jnzF,
+  letSkip 1, loadSkip 1, letSkip 1, jnzF,
+  letSkip 1, loadSkip 1, letSkip 1, jnzF,
+  callSkip 1, letSkip 1, jnzF,
+  letSkip 1, loadSkip 1, letSkip 1, loadSkip 1,
+  body 0, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+  body 0, body 0,
+  letSkip 1, loadSkip 1, letSkip 1, jnzF,
+  letSkip 1, loadSkip 1, letSkip 1, jnzF,
+  letSkip 1, loadSkip 1, letSkip 1, jnzF]
+
 private theorem vibesat_prep_xg_wp {Γ : Env}
     (hXg : Γ.Has "vibesat_xorgauss_wasm" vibesatXorgaussWasmSpec)
     (hScale : Γ.Has "kissat_scale_delta_probe" scaleDeltaProbeSpec)
@@ -64,116 +94,9 @@ private theorem vibesat_prep_xg_wp {Γ : Env}
     (hcap4 : vmCtx ≠ 0#64 → memLen.toNat ≤ memCap.toNat)
     (hQ : VibesatPrepPost F0 hp h0 vmCtx memBase memLen memCap R Q)
     (hinv4 : PrepInv F0 hp h0 h4 ext4 vs4)
-    (hm4 : (SearchPrepMem hp h4 ext4 vs4 ⋆ wasmOptFrame vmCtx memBase memLen memCap R) m4)
-    {k_xg : Expr Val Cont [i64]}
-    (hk_eq : k_xg = .group (sig := [[]])
-      (fun _ => Blocks.cons (fun _ => vibesatPrepTailExpr hp) .nil)
-      (fun Js =>
-        .let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var vmCtx, Arg.imm 0, ())) fun p7 =>
-          .jnz (Arg.var p7.fst)
-            (.let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 1024)) fun p8 =>
-              .load i64 (Arg.var p8.fst) fun ld =>
-                .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p9 =>
-                  .jnz (Arg.var p9.fst)
-                    (.let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 160)) fun p10 =>
-                      .load i64 (Arg.var p10.fst) fun ld =>
-                        .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var ld, Arg.imm 0, ()))
-                          fun p11 =>
-                          .jnz (Arg.var p11.fst)
-                            (.let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 1016)) fun p12 =>
-                              .load i64 (Arg.var p12.fst) fun ld =>
-                                .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var ld, Arg.imm 0, ()))
-                                  fun p13 =>
-                                  .jnz (Arg.var p13.fst)
-                                    (.let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 792)) fun p14 =>
-                                      .load i64 (Arg.var p14.fst) fun ld =>
-                                        .let_ (Op.mk (.cmp .ugt i64 .bool rfl)
-                                          (Arg.var ld, Arg.imm 0, ())) fun p15 =>
-                                          .jnz (Arg.var p15.fst)
-                                            (.call (as := [i64, i64]) (bs := [i64])
-                                              "vibesat_xorgauss_wasm"
-                                              (Arg.var hp, Arg.var vmCtx, ()) fun p =>
-                                              .let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                                                (Arg.var p.fst, Arg.imm 20, ())) fun p16 =>
-                                                .jnz (Arg.var p16.fst) (.ret (Arg.var p.fst, ()))
-                                                  (.let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                                                    (Arg.var p.fst, Arg.imm 10, ())) fun p17 =>
-                                                    .jnz (Arg.var p17.fst)
-                                                      (.ret (Arg.var p.fst, ()))
-                                                      (.let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                                                        (Arg.var p.fst, Arg.imm 0, ())) fun p18 =>
-                                                        .jnz (Arg.var p18.fst)
-                                                          (.ret (Arg.imm 0, ()))
-                                                          (.let_ (op2 (.add i64) (Arg.var hp)
-                                                            (Arg.imm 1024)) fun p19 =>
-                                                            .load i64 (Arg.var p19.fst) fun ld =>
-                                                              .let_ (Op.mk (.cmp .ne i64 .bool rfl)
-                                                                (Arg.var ld, Arg.imm 0, ()))
-                                                                fun p20 =>
-                                                                .jnz (Arg.var p20.fst)
-                                                                  (.ret (Arg.imm 20, ()))
-                                                                  (.let_ (op2 (.add i64)
-                                                                    (Arg.var hp) (Arg.imm 760))
-                                                                    fun p21 =>
-                                                                    .load i64 (Arg.var p21.fst)
-                                                                      fun ld =>
-                                                                      .let_ (Op.mk (.cmp .ne i64
-                                                                        .bool rfl) (Arg.var ld,
-                                                                        Arg.imm 0, ())) fun p22 =>
-                                                                        .jnz (Arg.var p22.fst)
-                                                                          (.ret (Arg.imm 0, ()))
-                                                                          (.let_ (op2 (.add i64)
-                                                                            (Arg.var hp)
-                                                                            (Arg.imm 168))
-                                                                            fun p23 =>
-                                                                            .load i64
-                                                                              (Arg.var p23.fst)
-                                                                              fun ld =>
-                                                                              .let_ (Op.mk
-                                                                                (.cmp .eq i64 .bool
-                                                                                  rfl)
-                                                                                (Arg.var ld,
-                                                                                  Arg.imm 0, ()))
-                                                                                fun p24 =>
-                                                                                .jnz
-                                                                                  (Arg.var p24.fst)
-                                                                                  (.ret
-                                                                                    (Arg.imm 0, ()))
-                                                                                  (.let_ (op2
-                                                                                    (.add i64)
-                                                                                    (Arg.var hp)
-                                                                                    (Arg.imm 792))
-                                                                                    fun p25 =>
-                                                                                    .load i64
-                                                                                      (Arg.var
-                                                                                        p25.fst)
-                                                                                      fun ld =>
-                                                                                      .let_ (Op.mk
-                                                                                        (.cmp .eq
-                                                                                          i64 .bool
-                                                                                          rfl)
-                                                                                        (Arg.var ld,
-                                                                                          Arg.imm 0,
-                                                                                          ()))
-                                                                                        fun p26 =>
-                                                                                        .jnz
-                                                                                          (Arg.var
-                                                                                            p26.fst)
-                                                                                          (.ret
-                                                                                            (Arg.imm
-                                                                                              10,
-                                                                                              ()))
-                                                                                          (.jump
-                                                                                            Js.fst
-                                                                                            ()))))
-                                                                ))))
-                                            (.jump Js.fst ()))
-                                    (.jump Js.fst ()))
-                            (.jump Js.fst ()))
-                    (.jump Js.fst ()))
-            (.jump Js.fst ()))) :
-    wp Γ Q X k_xg m4 := by
-  subst hk_eq
+    (hm4 : (SearchPrepMem hp h4 ext4 vs4 ⋆ wasmOptFrame vmCtx memBase memLen memCap R) m4) :
+    wp Γ Q X (prepXgSub hp vmCtx) m4 := by
+  dsimp only [prepXgSub]
   refine FC.Ext.wp_join0 (fun m5 => ∃ h5 ext5 vs5 memLen5,
       PrepInv F0 hp h0 h5 ext5 vs5 ∧ memLen.toNat ≤ memLen5.toNat ∧
         (vmCtx ≠ 0#64 → memLen5.toNat ≤ memCap.toNat) ∧
@@ -277,86 +200,9 @@ private theorem vibesat_prep_post_prop_wp {Γ : Env}
     (hcap0 : vmCtx ≠ 0#64 → memLen.toNat ≤ memCap.toNat)
     (hQ : VibesatPrepPost F0 hp h0 vmCtx memBase memLen memCap R Q)
     (hinv2 : PrepInv F0 hp h0 h2 ext2 vs2)
-    (hm2 : (SearchPrepMem hp h2 ext2 vs2 ⋆ wasmOptFrame vmCtx memBase memLen memCap R) m2)
-    {k_m4 : Expr Val Cont [i64]}
-    (hk_m4 : ∀ h4 ext4 vs4 m4,
-      PrepInv F0 hp h0 h4 ext4 vs4 →
-      (SearchPrepMem hp h4 ext4 vs4 ⋆ wasmOptFrame vmCtx memBase memLen memCap R) m4 →
-      wp Γ Q X k_m4 m4) :
-    wp Γ Q X
-      (.group (sig := [[i64, i64]])
-        (fun Js => Blocks.cons (fun p =>
-          .let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 776)) fun p1 =>
-            .load i64 (Arg.var p1.fst) fun ld =>
-              .let_ (Op.mk (.cmp .ult i64 .bool rfl) (Arg.var p.snd.fst, Arg.var ld, ()))
-                fun p2 =>
-                .jnz (Arg.var p2.fst)
-                  (.group (sig := [[i64]])
-                    (fun _ => Blocks.cons (fun p3 =>
-                      .let_ (op2 (.add i64) (Arg.var p.snd.fst) (Arg.imm 1)) fun p4 =>
-                        .jump Js.fst (Arg.var p3.fst, Arg.var p4.fst, ())) .nil)
-                    (fun Js1 =>
-                      .let_ (op2 (.mul i64) (Arg.var p.snd.fst) (Arg.imm 4)) fun p3 =>
-                        .let_ (op2 (.add i64) (Arg.var h2.level) (Arg.var p3.fst)) fun p4 =>
-                          .load i32 (Arg.var p4.fst) fun ld =>
-                            .let_ (Op.mk (.cmp .eq i32 .bool rfl)
-                              (Arg.var ld, Arg.imm 0, ())) fun p5 =>
-                              .jnz (Arg.var p5.fst)
-                                (.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) fun p6 =>
-                                  .let_ (op2 (.shl i64) (Arg.var p.snd.fst) (Arg.var p6.fst))
-                                    fun p7 =>
-                                    .let_ (op2 (.add i64) (Arg.var h2.values) (Arg.var p7.fst))
-                                      fun p8 =>
-                                      .load i8 (Arg.var p8.fst) fun ld =>
-                                        .let_ (Op.mk (.trunc 32 8) (Arg.imm 0, ())) fun p9 =>
-                                          .let_ (Op.mk (.sext 8 32) (Arg.var ld, ())) fun p10 =>
-                                            .let_ (Op.mk (.sext 8 32) (Arg.var p9.fst, ()))
-                                              fun p11 =>
-                                              .let_ (Op.mk (.cmp .ne i32 .bool rfl)
-                                                (Arg.var p10.fst, Arg.var p11.fst, ())) fun p12 =>
-                                                .jnz (Arg.var p12.fst)
-                                                  (.let_ (op2 (.add i64) (Arg.var p.fst)
-                                                    (Arg.imm 1)) fun p13 =>
-                                                    .jump Js1.fst (Arg.var p13.fst, ()))
-                                                  (.jump Js1.fst (Arg.var p.fst, ())))
-                                (.jump Js1.fst (Arg.var p.fst, ()))))
-                  (.group (sig := [[]])
-                    (fun _ => Blocks.cons (fun _ =>
-                      .group (sig := [[]])
-                        (fun _ => Blocks.cons (fun _ => k_m4) .nil)
-                        (fun Js4 =>
-                          .group (sig := [[]])
-                            (fun _ => Blocks.cons (fun _ =>
-                              .let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 792)) fun p1 =>
-                                .load i64 (Arg.var p1.fst) fun ld =>
-                                  .let_ (Op.mk (.cmp .ugt i64 .bool rfl)
-                                    (Arg.var ld, Arg.imm 0, ())) fun p2 =>
-                                    .jnz (Arg.var p2.fst)
-                                      (.call (as := [i64]) (bs := [i64]) "kissat_compact"
-                                        (Arg.var hp, ()) fun p3 =>
-                                        .let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                                          (Arg.var p3.fst, Arg.imm 20, ())) fun p4 =>
-                                          .jnz (Arg.var p4.fst) (.ret (Arg.imm 20, ()))
-                                            (.let_ (Op.mk (.cmp .ne i64 .bool rfl)
-                                              (Arg.var p3.fst, Arg.imm 1, ())) fun p5 =>
-                                              .jnz (Arg.var p5.fst) (.ret (Arg.imm 0, ()))
-                                                (.jump Js4.fst ())))
-                                      (.jump Js4.fst ())) .nil)
-                            (fun Js4a =>
-                              .let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 144)) fun p1 =>
-                                .load i64 (Arg.var p1.fst) fun ld =>
-                                  .let_ (Op.mk (.cmp .ugt i64 .bool rfl)
-                                    (Arg.var ld, Arg.imm 0, ())) fun p2 =>
-                                    .jnz (Arg.var p2.fst) (.jump Js4a.fst ())
-                                      (.let_ (Op.mk (.cmp .ugt i64 .bool rfl)
-                                        (Arg.var p.fst, Arg.imm 0, ())) fun p3 =>
-                                        .jnz (Arg.var p3.fst) (.jump Js4a.fst ())
-                                          (.jump Js4.fst ()))))) .nil)
-                    (fun J3 => vibesatPrepSweepExpr hp p.fst J3.fst))) .nil)
-        (fun Js => .jump Js.fst (Arg.imm 0, Arg.imm 0, ()))) m2 := by
-  have _ := hXg
-  have _ := hScale
-  have _ := hProbe
+    (hm2 : (SearchPrepMem hp h2 ext2 vs2 ⋆ wasmOptFrame vmCtx memBase memLen memCap R) m2) :
+    wp Γ Q X (prepPostPropSub hp vmCtx h2.values h2.level) m2 := by
+  dsimp only [prepPostPropSub]
   obtain ⟨hm62, hc2, hb2, hl2, hsp2, hcl2s, hfl2_le⟩ := hinv2
   have hcv2_lt := searchHdrBounds_cur_vars_lt_2p60 hb2
   have hlv2_len : vs2.level.length = h2.max_vars.toNat := hl2 .level (by decide)
@@ -374,7 +220,7 @@ private theorem vibesat_prep_post_prop_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hfi_lt : fi.toNat < h2.cur_vars.toNat := by bv_omega
+        have hfi_lt : fi.toNat < h2.cur_vars.toNat := by wnf_omega
         refine wp_join_state (fun iu' : BitVec 64 => (iu', ()))
           (fun _ m' => m' = m2) ?_ ?_
         · intro _ iu' m' hm'
@@ -382,7 +228,7 @@ private theorem vibesat_prep_post_prop_wp {Γ : Env}
           sym =>
             fsteps_nogrp
             ftactic =>
-              have hfi1 : (fi + 1#64).toNat = fi.toNat + 1 := by bv_omega
+              have hfi1 : (fi + 1#64).toNat = fi.toNat + 1 := by wnf_omega
               exact ih (iu', fi + 1#64) m2 (by dsimp only; omega) ⟨rfl, by dsimp only; omega⟩
         · intro _ _
           have hm2_lv :
@@ -413,8 +259,25 @@ private theorem vibesat_prep_post_prop_wp {Γ : Env}
               PrepInv F0 hp h0 h4 ext4 vs4 ∧
                 (SearchPrepMem hp h4 ext4 vs4 ⋆
                   wasmOptFrame vmCtx memBase memLen memCap R) m4) ?_ ?_
-          · intro _ m4 ⟨h4, ext4, vs4, hinv4, hm4⟩
-            exact hk_m4 h4 ext4 vs4 m4 hinv4 hm4
+          · intro _ m4 ⟨h4, ext4, vs4, ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩, hm4⟩
+            unfold SearchPrepMem at hm4
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  exact prepRet20 hQ h4 ext4 vs4 memLen m4 hm64 hc4 hb4 hl4
+                    (Nat.le_refl _) hcap0 hfl4
+                    (searchSparseInv_inconsistent_unsat hsp4 (by assumption)) hm4
+              · ftactic =>
+                  exact prepRet0 hQ h4 ext4 vs4 memLen m4 hm64 hc4 hb4 hl4
+                    (Nat.le_refl _) hcap0 hfl4 hm4
+              · ftactic =>
+                  obtain ⟨_, hw4⟩ := hsp4
+                  exact prepRet10 hQ h4 ext4 vs4 memLen m4 hm64 hc4 hb4 hl4
+                    (Nat.le_refl _) hcap0 hfl4 hw4.extend_len_le hm4
+              · ftactic =>
+                  exact vibesat_prep_xg_wp hXg hScale hProbe hcap0 hQ
+                    ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩
+                    (prepWasm_set_hdr h4 h4 rfl (by framecalc))
           · intro J4 hJ4
             refine FC.Ext.wp_join0 (fun m' => m' = m3) ?_ ?_
             · intro _ m' hm'
@@ -592,28 +455,7 @@ public theorem vibesat_preprocess_m6_wp (Γ : Env)
                           · ftactic =>
                               have hr1 : rC = 1#64 := hrC.resolve_right (by assumption)
                               obtain ⟨rfl, hspC⟩ := hr1C hr1
-                              refine vibesat_prep_post_prop_wp hProp hSparse hCompact hXg hScale
+                              exact vibesat_prep_post_prop_wp hProp hSparse hCompact hXg hScale
                                 hProbe hcap0 hQ ⟨hm62, hc2, hbC, hlC, hspC, hclC, hfl2_le⟩ hmC
-                                fun h4 ext4 vs4 m4 hinv4 hm4 => ?_
-                              obtain ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩ := hinv4
-                              unfold SearchPrepMem at hm4
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    exact prepRet20 hQ h4 ext4 vs4 memLen m4 hm64 hc4 hb4 hl4
-                                      (Nat.le_refl _) hcap0 hfl4
-                                      (searchSparseInv_inconsistent_unsat hsp4 (by assumption)) hm4
-                                · ftactic =>
-                                    exact prepRet0 hQ h4 ext4 vs4 memLen m4 hm64 hc4 hb4 hl4
-                                      (Nat.le_refl _) hcap0 hfl4 hm4
-                                · ftactic =>
-                                    obtain ⟨_, hw4⟩ := hsp4
-                                    exact prepRet10 hQ h4 ext4 vs4 memLen m4 hm64 hc4 hb4 hl4
-                                      (Nat.le_refl _) hcap0 hfl4 hw4.extend_len_le hm4
-                                · ftactic =>
-                                    exact vibesat_prep_xg_wp hXg hScale hProbe hcap0 hQ
-                                      (by unfold PrepInv
-                                          exact ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩)
-                                      (prepWasm_set_hdr h4 h4 rfl (by framecalc)) rfl
 
 end LeanQbe.T.Examples.Vibesat.Proofs.Search
