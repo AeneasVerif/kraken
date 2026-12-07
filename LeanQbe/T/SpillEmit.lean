@@ -1311,6 +1311,440 @@ def usedSlotCount {I : Isa} (nip nl : Nat) (st : EmitSt I) : Nat :=
     | some en => maxSlotInLocs (en.live.map Prod.snd) (maxSlotInLocs en.ploc m)
     | none => m) m1
 
+/-! ## Same-Block Redundant Stack-Slot Reload CSE & Lookahead Retargeting -/
+
+private structure CseSt (I : Isa) where
+  regs : List (SymArg × I.Reg) := []
+  slotSas : Std.HashMap Nat (List SymArg) := {}
+  /-- Non-scratch GPRs currently holding a superset of every `(SymArg, isZ)` in slot `i`. -/
+  slotRegs : Std.HashMap Nat (List I.Reg) := {}
+
+private def cseKillRegs {I : Isa} (clob : List I.Reg) (st : CseSt I) : CseSt I :=
+  if clob.isEmpty then st
+  else
+    let regs' := st.regs.filter fun (_, r) => !(clob.contains r)
+    let sr' := st.slotRegs.fold (fun m s rs =>
+      let rs1 := rs.filter fun r => !(clob.contains r)
+      if rs1.isEmpty then m else m.insert s rs1) {}
+    { st with regs := regs', slotRegs := sr' }
+
+private def cseClearSlots {I : Isa} (s k : Nat) (st : CseSt I) : CseSt I :=
+  let (ss', sr') := (List.range k).foldl (fun (ss, sr) off =>
+    (ss.erase (s + off), sr.erase (s + off))) (st.slotSas, st.slotRegs)
+  { st with slotSas := ss', slotRegs := sr' }
+
+private def cseStepMove {I : Isa} (mv : I.Move) (st : CseSt I) : CseSt I :=
+  match mv with
+  | .mov d s =>
+    if d == s then st
+    else
+      let copied := st.regs.filterMap fun (sa, r) => if r == s then some (sa, d) else none
+      let st1 := cseKillRegs [d] st
+      let sr' :=
+        if I.frame.scratch.contains d then st1.slotRegs
+        else st1.slotRegs.fold (fun m sl rs =>
+          if rs.contains s then m.insert sl (d :: rs) else m.insert sl rs) {}
+      { st1 with regs := copied ++ st1.regs, slotRegs := sr' }
+  | .movi d c =>
+    let st1 := cseKillRegs (d :: I.frame.scratch) st
+    { st1 with regs := (.immBits 64 c, d) :: st1.regs }
+  | .ld d s =>
+    let copied := (st.slotSas.getD s []).map (·, d)
+    let st1 := cseKillRegs (d :: I.frame.scratch) st
+    let sr' :=
+      if I.frame.scratch.contains d then st1.slotRegs
+      else st1.slotRegs.insert s (d :: st1.slotRegs.getD s [])
+    { st1 with regs := copied ++ st1.regs, slotRegs := sr' }
+  | .st s r =>
+    let sas := st.regs.filterMap fun (sa, r') => if r' == r then some sa else none
+    let st1 := cseClearSlots s 1 (cseKillRegs I.frame.scratch st)
+    let sr' :=
+      if I.frame.scratch.contains r then st1.slotRegs else st1.slotRegs.insert s [r]
+    { st1 with slotSas := st1.slotSas.insert s sas, slotRegs := sr' }
+  | .setcc d _ => cseKillRegs (d :: I.frame.scratch) st
+  | .vmov _ _ _ => st
+  | .vmovi _ _ _ | .vld _ _ _ => cseKillRegs I.frame.scratch st
+  | .vst w s _ => cseClearSlots s w.slots (cseKillRegs I.frame.scratch st)
+
+private def moveReadsReg {I : Isa} (r : I.Reg) : I.Move → Bool
+  | .mov _ s => s == r
+  | .st _ s => s == r
+  | _ => false
+
+private def moveWritesReg {I : Isa} (r : I.Reg) : I.Move → Bool
+  | .mov d _ | .movi d _ | .ld d _ | .setcc d _ => d == r
+  | _ => false
+
+private def moveWritesSlot {I : Isa} (s : Nat) : I.Move → Bool
+  | .st i _ => Nat.beq i s
+  | .vst w i _ => rangesOverlap s 1 i w.slots
+  | _ => false
+
+private def dstGprsOf {I : Isa} (dest : Trie I.Loc) (nv0 len : Nat) : List I.Reg :=
+  (List.range len).filterMap fun k =>
+    match dest.find? (nv0 + k) with | some (.gpr r) => some r | _ => none
+
+private def checkPreReg {I : Isa} (pre : Trie (PreStep I.Reg I.VReg I.Cond))
+    (r : I.Reg) (ip : Nat) : Option Bool :=
+  match pre.find? ip with
+  | none => none
+  | some ps =>
+    ps.moves.foldl (fun (acc : Option Bool) mv =>
+      match acc with
+      | some b => some b
+      | none =>
+        if moveReadsReg r mv then some true
+        else if moveWritesReg r mv then some false
+        else none) none
+
+/-- Conservative check: true if `r` might be read by any `PreStep` move in `t` before being
+overwritten. -/
+private def treeReadsPreReg {I : Isa} (dest : Trie I.Loc)
+    (pre : Trie (PreStep I.Reg I.VReg I.Cond)) (r : I.Reg) : Tree → Bool
+  | .let_ _ ip nv0 ts _ k =>
+    match checkPreReg pre r ip with
+    | some b => b
+    | none =>
+      if (dstGprsOf dest nv0 ts.length).contains r then false
+      else treeReadsPreReg dest pre r k
+  | .load _ ip x _ _ k =>
+    match checkPreReg pre r ip with
+    | some b => b
+    | none =>
+      if (dstGprsOf dest x 1).contains r then false
+      else treeReadsPreReg dest pre r k
+  | .store _ ip _ _ _ k | .skip _ ip k =>
+    match checkPreReg pre r ip with | some b => b | none => treeReadsPreReg dest pre r k
+  | .jnz _ ip _ _ t1 t2 =>
+    match checkPreReg pre r ip with
+    | some b => b
+    | none => treeReadsPreReg dest pre r t1 || treeReadsPreReg dest pre r t2
+  | .call _ ip _ _ _ _ _ _ | .jump _ ip _ _ _ | .ret _ ip _ _ | .exit _ ip _ _ _ =>
+    match checkPreReg pre r ip with | some b => b | none => false
+  | .group _ _ k => treeReadsPreReg dest pre r k
+  | .stop _ => false
+
+/-- Check if `r` is completely dead (holds no live-in var in `lv` and no hoisted imm) in `st`. -/
+private def cseRegDeadAt {I : Isa} (st : CseSt I) (lv : List Nat) (r : I.Reg) : Bool :=
+  !(I.frame.scratch.contains r) &&
+  st.regs.all fun (sa, r') =>
+    r' != r || match sa with | .var x => !natMem x lv | _ => false
+
+private def preMoveRegs {I : Isa} (ps : PreStep I.Reg I.VReg I.Cond) : List I.Reg :=
+  ps.moves.flatMap fun
+    | .mov d s => [d, s]
+    | .movi d _ | .ld d _ | .setcc d _ => [d]
+    | .st _ s => [s]
+    | _ => []
+
+/-- Look ahead up to `fuel` straight-line nodes past `ip1` (where `pre[ip1]` loads slot `s` into
+`r1`) to find a later reload `.ld r2 s` after `r1` is clobbered, when `r2` is free across
+`[ip1 .. ip2)` so we can retarget `.ld r1 s` -> `.ld r2 s` and delete `.ld r2 s`. Returns
+`(ip2, r2, optDispUpdate)` on success. -/
+private def findReloadRetarget {I : Isa} (r0? r1? : Option I.Reg)
+    (elide : Trie Bool) (dest : Trie I.Loc) (variant : Trie VariantHint)
+    (distinctOps : Trie (Nat × List Nat)) (pre : Trie (PreStep I.Reg I.VReg I.Cond))
+    (stAt1 : CseSt I) (lv1 : List Nat) (r1 : I.Reg) (s : Nat) (usedAt1 : List I.Reg) :
+    Nat → Bool → List I.Reg → List (Nat × VariantHint) → Tree →
+    Option (Nat × I.Reg × List (Nat × VariantHint))
+  | 0, _, _, _, _ => none
+  | fuel + 1, clobR1, touched, dispAcc, t =>
+    let stepNode (ip : Nat) (dsts : List I.Reg) (isElided : Bool) (k : Tree)
+        (dispUpd? : Option (Nat × VariantHint)) (okMid : Bool) :=
+      let ps := pre.getD ip {}
+      let preReadsR1 := ps.moves.any (moveReadsReg r1)
+      let preWritesS := ps.moves.any (moveWritesSlot s)
+      if preReadsR1 || preWritesS || (distinctOps.find? ip).isSome then none
+      else
+        -- Check if `ps.moves` contains `.ld r2 s` with `r2` clean across `[ip1 .. ip)`.
+        let hit? : Option I.Reg :=
+          if !clobR1 then none
+          else
+            let rec scan (prevMvs : List I.Move) : List I.Move → Option I.Reg
+              | [] => none
+              | .ld r2 s' :: rest =>
+                if Nat.beq s' s && r2 != r1 && !(I.frame.scratch.contains r2) &&
+                    !(touched.contains r2) && !(usedAt1.contains r2) &&
+                    cseRegDeadAt stAt1 lv1 r2 &&
+                    !(prevMvs.any (moveWritesReg r2)) &&
+                    !(prevMvs.any (moveReadsReg r2)) &&
+                    !(rest.any (moveWritesReg r2)) &&
+                    !treeReadsPreReg dest pre r2 k then
+                  some r2
+                else scan (.ld r2 s' :: prevMvs) rest
+              | mv :: rest => scan (mv :: prevMvs) rest
+            scan [] ps.moves
+        match hit? with
+        | some r2 =>
+          let vOk := match variant.find? ip with
+            | none | some .noFlags | some (.disp _) => true
+            | _ => false
+          if vOk then some (ip, r2, dispAcc) else none
+        | none =>
+          if !okMid then none
+          else
+            let preClobR1 := ps.moves.any (moveWritesReg r1)
+            let dstClobR1 := !isElided && dsts.contains r1
+            let clob' := clobR1 || preClobR1 || dstClobR1
+            let touched' := (if isElided then [] else dsts) ++ preMoveRegs ps ++ touched
+            let dispAcc' := match dispUpd? with | some p => p :: dispAcc | none => dispAcc
+            findReloadRetarget r0? r1? elide dest variant distinctOps pre stAt1 lv1 r1 s usedAt1
+              fuel clob' touched' dispAcc' k
+    match t with
+    | .let_ _ ip nv0 ts op k =>
+      let isEl := elide.getD ip false
+      let dsts := dstGprsOf dest nv0 ts.length
+      let { sig := _, code, args := _ } := op
+      let isZextOrTrunc : Bool := match code with
+        | .zext _ _ | .trunc _ _ | .copy _ => true | _ => false
+      let vCur := variant.find? ip
+      let vAllowed : Bool := match vCur with
+        | none | some .noFlags | some (.disp _) => true
+        | _ => false
+      let okMid := isEl ||
+        (vAllowed && !(isZextOrTrunc && dsts.contains r1))
+      -- If `op` is `add`/`sub` imm writing `r1`, we may need `.disp` once `r1` becomes `r2`.
+      let dispUpd? : Option (Nat × VariantHint) :=
+        if isEl || vCur.isSome || !(dsts.contains r1) then none
+        else match r0?, r1?, dest.find? nv0 with
+          | some a0, some a1, some (.gpr rd) =>
+            if rd == r1 then
+              (tryDispHint I a0 a1 op rd (some a0)).map (ip, ·)
+            else none
+          | _, _, _ => none
+      stepNode ip dsts isEl k dispUpd? okMid
+    | .load _ ip x _ _ k =>
+      let isEl := elide.getD ip false
+      stepNode ip (dstGprsOf dest x 1) isEl k none true
+    | .store _ ip _ _ _ k =>
+      stepNode ip [] false k none true
+    | .skip _ ip k =>
+      stepNode ip [] false k none true
+    | .group _ _ k =>
+      findReloadRetarget r0? r1? elide dest variant distinctOps pre stAt1 lv1 r1 s usedAt1
+        fuel clobR1 touched dispAcc k
+    | _ => none
+
+/-- Rewrite one `PreStep` at `ip` using current `CseSt`, eliminating or converting redundant
+same-slot reloads `.ld d s` when slot `s` is already held in a non-scratch GPR `r`. -/
+private def cseRewritePre {I : Isa} (dest : Trie I.Loc) (variant : Trie VariantHint)
+    (distinctOps : Trie (Nat × List Nat)) (pre : Trie (PreStep I.Reg I.VReg I.Cond))
+    (ip : Nat) (isJump : Bool) (dsts : List I.Reg) (k : Tree) (st0 : CseSt I) :
+    List I.Move → CseSt I × List I.Move × Bool
+  | mvs =>
+    let rec go (st : CseSt I) (acc : List I.Move) (changed : Bool) :
+        List I.Move → CseSt I × List I.Move × Bool
+      | [] => (st, acc.reverse, changed)
+      | mv :: rest =>
+        match mv with
+        | .ld d s =>
+          let hit? := (st.slotRegs.getD s []).find? fun r => !(I.frame.scratch.contains r)
+          match hit? with
+          | some r =>
+            if r == d then
+              go st acc true rest
+            else
+              let canDel := !isJump &&
+                !(rest.any (moveReadsReg d)) &&
+                !(rest.any (moveWritesReg r)) &&
+                (variant.find? ip).isNone &&
+                (distinctOps.find? ip).isNone &&
+                !(dsts.contains d) &&
+                !treeReadsPreReg dest pre d k
+              if canDel then
+                go st acc true rest
+              else
+                let mv' : I.Move := .mov d r
+                go (cseStepMove mv' st) (mv' :: acc) true rest
+          | none =>
+            go (cseStepMove mv st) (mv :: acc) changed rest
+        | _ =>
+          go (cseStepMove mv st) (mv :: acc) changed rest
+    go st0 [] false mvs
+
+/-- Build initial `CseSt` at block entry from `en : Entry` and `ps : List (Nat × Ty)`. -/
+private def initCseEntry {I : Isa} (ps : List (Nat × Ty))
+    (en : Entry I.Reg I.VReg I.Cond) : CseSt I :=
+  let regs0 : List (SymArg × I.Reg) :=
+    en.live.filterMap (fun (sa, loc) => match loc with | .gpr r => some (sa, r) | _ => none) ++
+    (ps.zip en.ploc).filterMap fun ((p, _), loc) =>
+      match loc with | .gpr r => some (.var p, r) | _ => none
+  let lz := if en.liveZ.length == en.live.length then en.liveZ
+            else List.replicate en.live.length false
+  let pz := if en.plocZ.length == en.ploc.length then en.plocZ
+            else List.replicate en.ploc.length false
+  let gprTagged : List (SymArg × I.Reg × Bool) :=
+    (en.live.zip lz).filterMap (fun ((sa, loc), z) =>
+      match loc with
+      | .gpr r => if I.frame.scratch.contains r then none else some (sa, r, z)
+      | _ => none) ++
+    ((ps.zip en.ploc).zip pz).filterMap fun (((p, _), loc), z) =>
+      match loc with
+      | .gpr r => if I.frame.scratch.contains r then none else some (.var p, r, z)
+      | _ => none
+  let slotTagged : Std.HashMap Nat (List (SymArg × Bool)) :=
+    let m1 := (en.live.zip lz).foldl (fun m ((sa, loc), z) =>
+      match loc with
+      | .slot i w =>
+        if slotWidthEq w .w64 then m.insert i ((sa, z) :: m.getD i []) else m
+      | _ => m) ({} : Std.HashMap Nat (List (SymArg × Bool)))
+    ((ps.zip en.ploc).zip pz).foldl (fun m (((p, _), loc), z) =>
+      match loc with
+      | .slot i w =>
+        if slotWidthEq w .w64 then m.insert i ((.var p, z) :: m.getD i []) else m
+      | _ => m) m1
+  let slotSas : Std.HashMap Nat (List SymArg) :=
+    slotTagged.fold (fun m i xs => m.insert i (xs.map Prod.fst)) {}
+  let slotRegs : Std.HashMap Nat (List I.Reg) :=
+    slotTagged.fold (fun m i xs =>
+      if xs.isEmpty then m
+      else
+        let candRegs : List I.Reg := gprTagged.foldl (fun acc (_, r, _) =>
+          if acc.contains r then acc else r :: acc) []
+        let good := candRegs.filter fun r =>
+          xs.all fun (sa, z) =>
+            gprTagged.any fun (sa', r', z') =>
+              r' == r && symArgEq sa' sa && (!z || z')
+        if good.isEmpty then m else m.insert i good) {}
+  { regs := regs0, slotSas := slotSas, slotRegs := slotRegs }
+
+/-- Process one node's `PreStep` for `cseTree` (direct redundant-reload CSE + retargeting). -/
+private def cseDoNode {I : Isa} (r0? r1? : Option I.Reg) (elide : Trie Bool) (dest : Trie I.Loc)
+    (distinctOps : Trie (Nat × List Nat)) (st : CseSt I) (pre : Trie (PreStep I.Reg I.VReg I.Cond))
+    (varT : Trie VariantHint) (lv : List Nat) (ip : Nat) (isJump isEl : Bool) (dsts : List I.Reg)
+    (k : Tree) (canRetarget : Bool) :
+    CseSt I × Trie (PreStep I.Reg I.VReg I.Cond) × Trie VariantHint :=
+  match pre.find? ip with
+  | none => (st, pre, varT)
+  | some ps =>
+    let (st1, mvs1, ch1) :=
+      cseRewritePre dest varT distinctOps pre ip isJump dsts k st ps.moves
+    let pre1 := if ch1 then
+        if !ps.clearFlags && mvs1.isEmpty then pre.erase ip
+        else pre.insert ip { ps with moves := sortParSlotMoves mvs1 }
+      else pre
+    -- Lookahead retargeting when `mvs1` has `.ld r1 s` clobbered before a 2nd `.ld r2 s`.
+    if !canRetarget || (distinctOps.find? ip).isSome || (varT.find? ip).isSome then
+      (st1, pre1, varT)
+    else
+      let ldHit? : Option (I.Reg × Nat) := mvs1.findSome? fun
+        | .ld r1 s =>
+          if !(I.frame.scratch.contains r1) &&
+              !(mvs1.any (moveReadsReg r1)) &&
+              (mvs1.filter (moveWritesReg r1)).length == 1 &&
+              !(dsts.contains r1) then
+            some (r1, s)
+          else none
+        | _ => none
+      match ldHit? with
+      | none => (st1, pre1, varT)
+      | some (r1, s) =>
+        let usedAt1 := preMoveRegs { ps with moves := mvs1 } ++
+          (if isEl then [] else dsts)
+        match findReloadRetarget r0? r1? elide dest varT distinctOps pre1 st lv r1 s
+            usedAt1 6 false [] [] k with
+        | none => (st1, pre1, varT)
+        | some (ip2, r2, dispUpds) =>
+          let mvs1' := mvs1.map fun
+            | .ld d s' => if d == r1 && Nat.beq s' s then .ld r2 s' else .ld d s'
+            | mv => mv
+          let pre2 := pre1.insert ip { ps with moves := sortParSlotMoves mvs1' }
+          let pre3 := match pre2.find? ip2 with
+            | none => pre2
+            | some ps2 =>
+              let mvs2' := ps2.moves.filter fun
+                | .ld d s' => !(d == r2 && Nat.beq s' s)
+                | _ => true
+              if !ps2.clearFlags && mvs2'.isEmpty then pre2.erase ip2
+              else pre2.insert ip2 { ps2 with moves := mvs2' }
+          let varT' := dispUpds.foldl (fun vt (ipM, vh) => vt.insert ipM vh) varT
+          let st1' := mvs1'.foldl (fun sA mv => cseStepMove mv sA) st
+          (st1', pre3, varT')
+
+/-- Walk one block tree, applying direct redundant-reload CSE and lookahead reload retargeting. -/
+private def cseTree {I : Isa} (saved : List I.Reg) (r0? r1? : Option I.Reg)
+    (elide : Trie Bool) (dest : Trie I.Loc) (distinctOps : Trie (Nat × List Nat)) :
+    Tree → CseSt I → Trie (PreStep I.Reg I.VReg I.Cond) × Trie VariantHint →
+    Trie (PreStep I.Reg I.VReg I.Cond) × Trie VariantHint
+  | .let_ lv ip nv0 ts _ k, st, (pre, varT) =>
+    let isEl := elide.getD ip false
+    let dsts := dstGprsOf dest nv0 ts.length
+    let (st1, pre1, var1) :=
+      cseDoNode r0? r1? elide dest distinctOps st pre varT lv ip false isEl dsts k (!isEl)
+    let st2 :=
+      if isEl then st1
+      else
+        let stK := cseKillRegs (dsts ++ I.frame.scratch) st1
+        let addR := (List.range ts.length).filterMap fun j =>
+          match dest.find? (nv0 + j) with
+          | some (.gpr rd) => some (.var (nv0 + j), rd)
+          | _ => none
+        { stK with regs := addR ++ stK.regs }
+    cseTree saved r0? r1? elide dest distinctOps k st2 (pre1, var1)
+  | .load lv ip x _ _ k, st, (pre, varT) =>
+    let isEl := elide.getD ip false
+    let dsts := dstGprsOf dest x 1
+    let (st1, pre1, var1) :=
+      cseDoNode r0? r1? elide dest distinctOps st pre varT lv ip false isEl dsts k (!isEl)
+    let st2 :=
+      if isEl then st1
+      else
+        let stK := cseKillRegs (dsts ++ I.frame.scratch) st1
+        let addR := match dest.find? x with | some (.gpr rd) => [(.var x, rd)] | _ => []
+        { stK with regs := addR ++ stK.regs }
+    cseTree saved r0? r1? elide dest distinctOps k st2 (pre1, var1)
+  | .store lv ip _ _ _ k, st, (pre, varT) =>
+    let (st1, pre1, var1) :=
+      cseDoNode r0? r1? elide dest distinctOps st pre varT lv ip false false [] k true
+    let st2 := cseKillRegs I.frame.scratch st1
+    cseTree saved r0? r1? elide dest distinctOps k st2 (pre1, var1)
+  | .call lv ip nv0 _ _ bs _ k, st, (pre, varT) =>
+    let (st1, pre1, var1) :=
+      cseDoNode r0? r1? elide dest distinctOps st pre varT lv ip false false [] k false
+    let dsts := dstGprsOf dest nv0 bs.length
+    let regsKeep := st1.regs.filter fun (_, r) => saved.contains r && !(dsts.contains r)
+    let srKeep := st1.slotRegs.fold (fun m s rs =>
+      let rs1 := rs.filter fun r => saved.contains r && !(dsts.contains r)
+      if rs1.isEmpty then m else m.insert s rs1) {}
+    let st2 : CseSt I := { st1 with regs := regsKeep, slotRegs := srKeep }
+    cseTree saved r0? r1? elide dest distinctOps k st2 (pre1, var1)
+  | .jnz lv ip _ _ t1 t2, st, (pre, varT) =>
+    let (st1, pre1, var1) :=
+      cseDoNode r0? r1? elide dest distinctOps st pre varT lv ip false false [] (.stop 0) false
+    let stBr := cseKillRegs I.frame.scratch st1
+    let acc1 := cseTree saved r0? r1? elide dest distinctOps t1 stBr (pre1, var1)
+    cseTree saved r0? r1? elide dest distinctOps t2 stBr acc1
+  | .skip lv ip k, st, (pre, varT) =>
+    let (st1, pre1, var1) :=
+      cseDoNode r0? r1? elide dest distinctOps st pre varT lv ip false false [] k false
+    cseTree saved r0? r1? elide dest distinctOps k st1 (pre1, var1)
+  | .group _ _ k, st, (pre, varT) =>
+    cseTree saved r0? r1? elide dest distinctOps k st (pre, varT)
+  | .jump lv ip _ _ _, st, (pre, varT) =>
+    let (_, pre1, var1) :=
+      cseDoNode r0? r1? elide dest distinctOps st pre varT lv ip true false [] (.stop 0) false
+    (pre1, var1)
+  | .ret lv ip _ _, st, (pre, varT) | .exit lv ip _ _ _, st, (pre, varT) =>
+    let (_, pre1, var1) :=
+      cseDoNode r0? r1? elide dest distinctOps st pre varT lv ip false false [] (.stop 0) false
+    (pre1, var1)
+  | .stop _, _, acc => acc
+
+/-- Eliminate same-block redundant stack-slot reloads (`.ld d s` when slot `s` is already held in
+an unmodified non-scratch GPR) and retarget short-distance clobbered reloads to a free GPR. -/
+def csePreReloads (I : Isa) (saved : List I.Reg) (elide : Trie Bool) (dest : Trie I.Loc)
+    (distinctOps : Trie (Nat × List Nat)) (entry : Trie (Entry I.Reg I.VReg I.Cond))
+    (pre0 : Trie (PreStep I.Reg I.VReg I.Cond)) (var0 : Trie VariantHint)
+    (tRoot : Tree) (tBlocks : List (Nat × List (Nat × Ty) × Tree)) :
+    Trie (PreStep I.Reg I.VReg I.Cond) × Trie VariantHint :=
+  let r0? := I.frame.allocatable.head?
+  let r1? := I.frame.allocatable[1]? <|> r0?
+  let acc0 := cseTree saved r0? r1? elide dest distinctOps tRoot {} (pre0, var0)
+  tBlocks.foldl (fun acc (l, ps, body) =>
+    match entry.find? l with
+    | none => acc
+    | some en => cseTree saved r0? r1? elide dest distinctOps body (initCseEntry ps en) acc) acc0
+
 end Spill
 end LeanQbe.T
 end
