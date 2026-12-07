@@ -403,6 +403,7 @@ public import LeanQbe.T.Arm64.Native.RealizeElab
 public import LeanQbe.T.Arm64.PrintAlign
 public import LeanQbe.T.Arm64.SemExt
 public import LeanQbe.T.Arm64.Targ
+public import LeanQbe.T.Arm64.TargLegal
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.UnionFind
 public import LeanQbe.T.Examples.Arisca.Build.Arm64.WasmFullWrappers

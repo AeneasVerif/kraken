@@ -102,6 +102,7 @@ globs = [
   "LeanQbe.T.Amd64.ScalarTarg",
   "LeanQbe.T.Amd64.SemExt",
   "LeanQbe.T.Amd64.Targ",
+  "LeanQbe.T.Amd64.TargLegal",
   "LeanQbe.T.Amd64.TargLemmas",
   "LeanQbe.T.Amd64.UnionFind",
 ]
@@ -174,6 +175,7 @@ globs = [
   "LeanQbe.T.Arm64.PrintAlign",
   "LeanQbe.T.Arm64.SemExt",
   "LeanQbe.T.Arm64.Targ",
+  "LeanQbe.T.Arm64.TargLegal",
   "LeanQbe.T.Arm64.TargLemmas",
   "LeanQbe.T.Arm64.UnionFind",
 ]

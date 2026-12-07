@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.Arm64.Isa
+public import LeanQbe.T.Arm64.TargLegal
 import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.Arm64.IselNarrowLemmas
 import LeanQbe.T.Arm64.IselShiftLemmas
