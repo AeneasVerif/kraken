@@ -58,6 +58,47 @@ def detectLoopHeaders {α : Type} (labelOf? jmpTarget? : α → Option String)
       else (acc, emitted)
     | none => (acc, emitted)).1.toList
 
+/-- Collect intra-function backward-branch loop-header labels in `p` that are immediately
+preceded by an unconditional terminator (`isUncondTerm`), so alignment padding before the label
+never executes fallthrough NOPs. -/
+def noFallLoopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
+    (isUncondTerm : α → Bool) (p : List α) : HashSet String :=
+  let (_, _, hdrs, _) :=
+    p.foldl
+      (init := (({} : HashSet String), ({} : HashSet String), ({} : HashSet String), false))
+      fun (seen, noFall, hdrs, prevUncond) d =>
+        match labelOf? d with
+        | some l =>
+          if isLocalLabel l then
+            let noFall' := if prevUncond && !seen.contains l then noFall.insert l else noFall
+            (seen.insert l, noFall', hdrs, false)
+          else
+            ({}, {}, hdrs, false)
+        | none =>
+          let hdrs' := match jmpTarget? d with
+            | some tgt =>
+              if seen.contains tgt && noFall.contains tgt then hdrs.insert tgt else hdrs
+            | none => hdrs
+          (seen, noFall, hdrs', isUncondTerm d)
+  hdrs
+
+/-- Return whether `l` is a zero-fallthrough backward-branch loop header in `p`. -/
+def isNoFallLoopHeader {α : Type} (labelOf? jmpTarget? : α → Option String)
+    (isUncondTerm : α → Bool) (p : List α) (l : String) : Bool :=
+  (noFallLoopHeaderSet labelOf? jmpTarget? isUncondTerm p).contains l
+
+/-- Return all zero-fallthrough backward-branch loop-header labels in `p` in order of
+appearance. -/
+def detectNoFallLoopHeaders {α : Type} (labelOf? jmpTarget? : α → Option String)
+    (isUncondTerm : α → Bool) (p : List α) : List String :=
+  let hdrs := noFallLoopHeaderSet labelOf? jmpTarget? isUncondTerm p
+  (p.foldl (init := (#[], ({} : HashSet String))) fun (acc, emitted) d =>
+    match labelOf? d with
+    | some l =>
+      if hdrs.contains l && !emitted.contains l then (acc.push l, emitted.insert l)
+      else (acc, emitted)
+    | none => (acc, emitted)).1.toList
+
 private def addSmallInnerForFn {α : Type} (labelOf? jmpTarget? : α → Option String)
     (isInsn isCall isUncondTerm : α → Bool) (maxInsns : Nat) (fnDirs : Array α)
     (acc : HashSet String) : HashSet String := Id.run do
@@ -143,15 +184,18 @@ def detectSmallInnerLoopHeaders {α : Type} (labelOf? jmpTarget? : α → Option
     | none => (acc, emitted)).1.toList
 
 /-- Print `p`, inserting `innerAlignDir?` before zero-fallthrough small-innermost loop-header
-labels, `alignDir?` before all other backward-branch loop-header labels, and `entryAlign?` before
-non-local function-entry labels. When all alignment options are `none`, calls `printPlain p`. -/
+labels, `alignDir?` before all other backward-branch loop-header labels (suppressing fallthrough
+headers when `requireNoFall = true`, the default, so alignment padding executes zero dynamic
+NOPs), and `entryAlign?` before non-local function-entry labels. When all alignment options are
+`none`, calls `printPlain p`. -/
 def printWithInnerAlign {α : Type} (labelOf? jmpTarget? : α → Option String)
     (isInsn isCall isUncondTerm : α → Bool)
     (printPlain : List α → String) (printDir : α → String)
     (alignDir? : Option String) (p : List α)
     (entryAlign? : Option String := none)
     (innerAlignDir? : Option String := none)
-    (maxInnerInsns : Nat := defaultSmallLoopMaxInsns) : String :=
+    (maxInnerInsns : Nat := defaultSmallLoopMaxInsns)
+    (requireNoFall : Bool := true) : String :=
   if alignDir?.isNone && entryAlign?.isNone && innerAlignDir?.isNone then
     printPlain p
   else
@@ -163,28 +207,30 @@ def printWithInnerAlign {α : Type} (labelOf? jmpTarget? : α → Option String)
       if innerAlignDir?.isSome then
         smallInnerLoopHeaderSet labelOf? jmpTarget? isInsn isCall isUncondTerm p maxInnerInsns
       else {}
-    let lines := p.foldl (init := #[]) fun out d =>
-      let out := match labelOf? d with
+    let (lines, _) := p.foldl (init := (#[], false)) fun (out, prevUncond) d =>
+      let (out, nextUncond) := match labelOf? d with
         | some l =>
-          if isLocalLabel l then
-            if hdrs.contains l then
-              match innerAlignDir? with
-              | some innerDir =>
-                if smallHdrs.contains l then out.push innerDir
-                else match alignDir? with
+          let out :=
+            if isLocalLabel l then
+              if (!requireNoFall || prevUncond) && hdrs.contains l then
+                match innerAlignDir? with
+                | some innerDir =>
+                  if smallHdrs.contains l then out.push innerDir
+                  else match alignDir? with
+                    | some alignDir => out.push alignDir
+                    | none => out
+                | none =>
+                  match alignDir? with
                   | some alignDir => out.push alignDir
                   | none => out
-              | none =>
-                match alignDir? with
-                | some alignDir => out.push alignDir
-                | none => out
-            else out
-          else
-            match entryAlign? with
-            | some entryDir => out.push entryDir
-            | none => out
-        | none => out
-      out.push (printDir d)
+              else out
+            else
+              match entryAlign? with
+              | some entryDir => out.push entryDir
+              | none => out
+          (out, false)
+        | none => (out, isUncondTerm d)
+      (out.push (printDir d), nextUncond)
     String.intercalate "\n" lines.toList
 
 /-- Print `p`, optionally inserting `alignDir?` before backward-branch loop-header labels and
@@ -195,6 +241,6 @@ def printWithAlign {α : Type} (labelOf? jmpTarget? : α → Option String)
     (alignDir? : Option String) (p : List α)
     (entryAlign? : Option String := none) : String :=
   printWithInnerAlign labelOf? jmpTarget? (fun _ => false) (fun _ => false) (fun _ => false)
-    printPlain printDir alignDir? p entryAlign? none
+    printPlain printDir alignDir? p entryAlign? none defaultSmallLoopMaxInsns false
 
 end LeanQbe.T.PrintAlignCommon

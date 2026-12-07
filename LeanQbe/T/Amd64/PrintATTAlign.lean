@@ -9,7 +9,8 @@ public import Kraken.X64.PrintATT
 Thin x86-64 instantiation of `LeanQbe.T.PrintAlignCommon`, emitting `.p2align 4` before non-local
 function-entry `.label` directives, unconditional `.p2align 5` (32B) before zero-fallthrough
 small-innermost call-free backward-branch loop headers, and `.p2align 5,,12` before all other
-backward-branch loop-header `.label` directives.
+zero-fallthrough backward-branch loop-header `.label` directives (suppressing fallthrough
+`.p2align` NOPs).
 -/
 
 set_option autoImplicit false
@@ -61,6 +62,15 @@ def isLoopHeader (p : List Directive) (l : Label) : Bool :=
 def detectLoopHeaders (p : List Directive) : List Label :=
   PrintAlignCommon.detectLoopHeaders labelOf? jmpTarget? p
 
+/-- Return whether `l` is a zero-fallthrough backward-branch loop header in `p`. -/
+def isNoFallLoopHeader (p : List Directive) (l : Label) : Bool :=
+  PrintAlignCommon.isNoFallLoopHeader labelOf? jmpTarget? isUncondTerm p l
+
+/-- Return all zero-fallthrough backward-branch loop-header labels in `p` in order of
+appearance. -/
+def detectNoFallLoopHeaders (p : List Directive) : List Label :=
+  PrintAlignCommon.detectNoFallLoopHeaders labelOf? jmpTarget? isUncondTerm p
+
 /-- Return whether `l` is a zero-fallthrough small-innermost call-free loop header in `p`. -/
 def isSmallInnerLoopHeader (p : List Directive) (l : Label)
     (maxInsns : Nat := PrintAlignCommon.defaultSmallLoopMaxInsns) : Bool :=
@@ -74,8 +84,9 @@ def detectSmallInnerLoopHeaders (p : List Directive)
     labelOf? jmpTarget? isInsn isCall isUncondTerm p maxInsns
 
 /-- Print `p` in AT&T syntax, optionally inserting `innerAlignDir?` before zero-fallthrough
-small-innermost loop-header labels, `alignDir?` before other backward-branch loop-header labels,
-and `entryAlign?` before non-local function-entry labels. -/
+small-innermost loop-header labels, `alignDir?` before other zero-fallthrough backward-branch
+loop-header labels (suppressing fallthrough `.p2align` NOPs), and `entryAlign?` before non-local
+function-entry labels. -/
 def toATTWithAlign (alignDir? : Option String) (p : List Directive)
     (entryAlign? : Option String := none)
     (innerAlignDir? : Option String := none) : String :=
@@ -84,7 +95,7 @@ def toATTWithAlign (alignDir? : Option String) (p : List Directive)
 
 /-- Print `p` in AT&T syntax with `.p2align 4` before non-local function entries, `.p2align 5`
 before zero-fallthrough small-innermost call-free loop headers, and `.p2align 5,,12` before all
-other backward-branch loop headers. -/
+other zero-fallthrough backward-branch loop headers. -/
 def toATTAligned (p : List Directive) : String :=
   toATTWithAlign (some loopAlignDirective) p
     (some entryAlignDirective) (some innerLoopAlignDirective)

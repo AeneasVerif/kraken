@@ -90,16 +90,20 @@ private def alignTargets (asm : String) : List String :=
 #guard
   let multiFn : List Directive :=
     [ .label "fn0", mkMov01, .label ".Lfn0.0", mkMov01, mkCbnz ".Lfn0.0", mkRet
-    , .label "fn1", mkBne ".Lfn1.0", mkMov01, .label ".Lfn1.0", mkRet ]
+    , .label "fn1", mkBne ".Lfn1.0", mkMov01, .label ".Lfn1.0", mkRet
+    , .label "fn2", mkB ".Lfn2.0", .label ".Lfn2.0", mkMov01, mkCbnz ".Lfn2.0", mkRet ]
   let asm := toAsmAligned multiFn
-  detectLoopHeaders multiFn == [".Lfn0.0"] &&
-    countEntryExact asm == 2 &&
-    countTrimmedAlign asm == 3 &&
-    alignTargets asm == ["fn0", ".Lfn0.0", "fn1"] &&
-    match lowerDirectives ["fn0", "fn1"] multiFn true true with
+  detectLoopHeaders multiFn == [".Lfn0.0", ".Lfn2.0"] &&
+    detectNoFallLoopHeaders multiFn == [".Lfn2.0"] &&
+    countEntryExact asm == 3 &&
+    countTrimmedAlign asm == 4 &&
+    alignTargets asm == ["fn0", "fn1", "fn2", ".Lfn2.0"] &&
+    match lowerDirectives ["fn0", "fn1", "fn2"] multiFn true true with
     | .ok lm =>
       lm.relocs.isEmpty &&
-      (lm.labels.filter fun l => l.name == "fn0" || l.name == ".Lfn0.0" || l.name == "fn1").all
+      (lm.labels.filter fun l =>
+          l.name == "fn0" || l.name == ".Lfn0.0" || l.name == "fn1" ||
+          l.name == "fn2" || l.name == ".Lfn2.0").all
         (fun l => l.offset % 16 == 0)
     | .error _ => false
 
@@ -114,8 +118,9 @@ private def compileArmFns (fns : List Fn) : List Directive :=
   let asm := toAsmAligned lratDs
   let globals := Examples.LratBytes.lratBytesFns.map (·.name)
   let hdrs := detectLoopHeaders lratDs
+  let noFallHdrs := detectNoFallLoopHeaders lratDs
   countEntryExact asm == globals.length &&
-    countTrimmedAlign asm == globals.length + hdrs.length &&
+    countTrimmedAlign asm == globals.length + noFallHdrs.length &&
     match lowerDirectives globals lratDs true true with
     | .ok lm =>
       lm.relocs.isEmpty &&
