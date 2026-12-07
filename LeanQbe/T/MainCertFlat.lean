@@ -783,22 +783,22 @@ theorem lowerFlatFnPost_eq {I : Isa} {h : I.Hints} {ext : Rega.Ext} {mf : TFlatF
   rw [h0]
   exact congrArg Except.ok hp
 
-/-! ## 3. Sub-Staged `BlockLayout.layoutDirs` & `planOrder` Bridges -/
+/-! ## 3. Sub-Staged `BlockLayout.layoutDirs` & `planOrderAndFlips` Bridges -/
 
 section BlockLayoutStaged
 
 open BlockLayout
 
-/-- Reconstruct `planOrder` from isolated per-stage kernel equalities so dominator, loop,
-cold-mask, edge, chain-merge, predecessor, and linearization reductions each run in their own
-kernel WHNF arena. -/
-theorem planOrder_staged {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+/-- Reconstruct `planOrderAndFlips` from isolated per-stage kernel equalities so dominator, loop,
+cold-mask, edge, chain-merge, predecessor, linearization, and flip-mask reductions each run in
+their own kernel WHNF arena. -/
+theorem planOrderAndFlips_staged {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
     {lmap : List (Sym × Nat)} {cfg : Array (List Nat) × Array (List Nat)} {reach : BlockMask}
     {dom : Array BlockMask} {loops : Array BlockMask × Array Nat × Array Int}
     {cold : BlockMask} {sortedEdges : List WeightedEdge}
     {cm : Array Nat × Array Nat × Array Nat × BlockMask}
     {cp : List Nat × BlockMask × BlockMask × Array BlockMask × Array BlockMask}
-    {out : List Nat}
+    {order : List Nat} {flipMask : BlockMask}
     (h_n : decide (bs.size ≤ 2) = false)
     (h_lmap : buildLabelMap bs = lmap)
     (h_cfg : buildCfg bs lmap = cfg)
@@ -812,21 +812,23 @@ theorem planOrder_staged {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBloc
       planOrderChainMerge bs cfg.2 dom loops.1 loops.2.1 loops.2.2 cold sortedEdges = cm)
     (h_preds : planOrderChainPreds bs cfg.1 dom cold cm.1 cm.2.2.1 cm.2.2.2 = cp)
     (h_pick : planOrderPick bs cfg.1 loops.1 loops.2.2 cm.1 cm.2.1 cm.2.2.1 cp.1 cp.2.1 cp.2.2.1
-      cp.2.2.2.1 cp.2.2.2.2 = out) :
-    planOrder ops bs = out := by
-  subst h_pick h_preds h_merge h_edges h_cold h_loops h_dom h_reach h_cfg h_lmap
-  dsimp only [planOrder, planOrderCold, planOrderEdges, planOrderChainMerge, planOrderChainPreds,
-    planOrderPick]
+      cp.2.2.2.1 cp.2.2.2.2 = order)
+    (h_flip :
+      computeFlipMask bs lmap dom loops.1 loops.2.1 loops.2.2 cold order 0 = flipMask) :
+    planOrderAndFlips ops bs = (order, flipMask) := by
+  subst h_flip h_pick h_preds h_merge h_edges h_cold h_loops h_dom h_reach h_cfg h_lmap
+  dsimp only [planOrderAndFlips, planOrderCold, planOrderEdges, planOrderChainMerge,
+    planOrderChainPreds, planOrderPick]
   have hgt : ¬ bs.size ≤ 2 := of_decide_eq_false h_n
   simp only [hgt, ↓reduceIte]; rfl
 
 /-- Reconstruct `BlockLayout.layoutDirs` from isolated per-pass kernel equalities covering
-relocatability, label collection, block parsing, validation, staged `planOrder`, permutation check,
-and final block emission. -/
+relocatability, label collection, block parsing, validation, staged `planOrderAndFlips`,
+permutation check, and final block emission. -/
 theorem layoutDirs_staged {D C : Type} (ops : LayoutOps D C) (dirs : List D)
     {d0 : D} {rest : List D} {fn : Sym} {defined : List Sym}
     {rawBlocks blocksList : List (RawBlock D C)} {bs : Array (RawBlock D C)}
-    {order : List Nat} {out : List D}
+    {order : List Nat} {flipMask : BlockMask} {out : List D}
     (h_len : decide (dirs.length ≥ 2 ^ 30) = false)
     (h_head : dirs = d0 :: rest)
     (h_lbl : ops.labelOf? d0 = some fn)
@@ -839,16 +841,16 @@ theorem layoutDirs_staged {D C : Type} (ops : LayoutOps D C) (dirs : List D)
     (h_sf : synLabelsFresh defined blocksList = true)
     (h_bs : blocksList.toArray = bs)
     (h_tv : blocksTermsValid bs = true)
-    (h_ord : planOrder ops bs = order)
+    (h_ord : planOrderAndFlips ops bs = (order, flipMask))
     (h_chk : checkPerm ops bs order = true)
-    (h_emit : emitPerm ops bs order = out) :
+    (h_emit : emitPerm ops bs order flipMask = out) :
     layoutDirs ops dirs = out := by
   have hlt : ¬ dirs.length ≥ 2 ^ 30 := of_decide_eq_false h_len
   have hrbt : ¬ rawBlocks.length ≤ 2 := of_decide_eq_false h_rblen
-  subst h_emit h_ord h_bs h_bl h_rb h_def h_head
+  subst h_emit h_bs h_bl h_rb h_def h_head
   dsimp only [layoutDirs]
   simp only [hlt, ↓reduceIte, h_lbl, h_rel, Bool.not_true, Bool.false_eq_true, h_nd, hrbt, h_sf,
-    h_tv, h_chk]
+    h_tv, h_ord, h_chk]
 
 private theorem parseBlocksAux_step_cons {D C : Type} (ops : LayoutOps D C) (defined : List Sym)
     (curLbls : List Sym) (curBody : List D) (acc : List (RawBlock D C))

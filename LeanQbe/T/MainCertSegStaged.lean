@@ -200,6 +200,7 @@ structure EvalLayoutStageData where
   mergeLit : Lean.Expr
   predsLit : Lean.Expr
   orderLit : Lean.Expr
+  flipMaskLit : Lean.Expr
   laidOutLit : Lean.Expr
   deriving Inhabited
 
@@ -497,8 +498,10 @@ def evalLayoutStage {D C : Type} (ops : BlockLayout.LayoutOps D C)
   let preds := planOrderChainPreds bs cfg.1 dom cold merge.1 merge.2.2.1 merge.2.2.2
   let order := planOrderPick bs cfg.1 loops.1 loops.2.2 merge.1 merge.2.1 merge.2.2.1
     preds.1 preds.2.1 preds.2.2.1 preds.2.2.2.1 preds.2.2.2.2
+  let flipMask :=
+    BlockLayout.computeFlipMask bs lmap dom loops.1 loops.2.1 loops.2.2 cold order 0
   if !BlockLayout.checkPerm ops bs order then none
-  let laidOut := BlockLayout.emitPerm ops bs order
+  let laidOut := BlockLayout.emitPerm ops bs order flipMask
   return {
     fnSym, definedLit := Lean.toExpr defined, rawBlocksLen := rawBlocks.length,
     lmapLit := Lean.toExpr lmap, cfgLit := Lean.toExpr cfg,
@@ -507,7 +510,8 @@ def evalLayoutStage {D C : Type} (ops : BlockLayout.LayoutOps D C)
     edgesLit := mkExprList .zero (Lean.mkConst ``LeanQbe.T.BlockLayout.WeightedEdge)
       (edges.map weightedEdgeToExpr),
     mergeLit := Lean.toExpr merge, predsLit := Lean.toExpr preds,
-    orderLit := Lean.toExpr order, laidOutLit := Lean.toExpr laidOut
+    orderLit := Lean.toExpr order, flipMaskLit := Lean.toExpr flipMask,
+    laidOutLit := Lean.toExpr laidOut
   }
 
 /-- Detected `BlockLayout.layoutDirs` pattern inside `Isa.postPair isaE`. -/
@@ -1440,7 +1444,7 @@ private structure StagedFnStepOut where
   deriving Inhabited
 
 private def emitStagedPlanOrder (ns : Name) (b : CertBaseEnv) (cTy opsE bsC : Lean.Expr)
-    (st : EvalLayoutStageData) : CoreM (Lean.Expr × Name) := do
+    (st : EvalLayoutStageData) : CoreM (Lean.Expr × Lean.Expr × Name) := do
   let boolTy := Lean.mkConst ``Bool
   let symTy := Lean.mkConst ``LeanQbe.T.Sym
   let natTy := Lean.mkConst ``Nat
@@ -1547,14 +1551,22 @@ private def emitStagedPlanOrder (ns : Name) (b : CertBaseEnv) (cTy opsE bsC : Le
     (mkAppN (Lean.mkConst ``LeanQbe.T.planOrderPick)
       #[b.dirTy, cTy, bsC, succsE, hmE, ihE, chE, ctE, cnE, chsE, cicE, cirE, cprE, cwfpE])
     ordC
-  let ordFullPf := mkAppN (Lean.mkConst `LeanQbe.T.planOrder_staged)
-    #[b.dirTy, cTy, opsE, bsC, lmapC, cfgC, reachC, domC, loopsC, coldC, edgesC, cmC, cpC, ordC,
-      Lean.mkConst hN, Lean.mkConst hLmap, Lean.mkConst hCfg, Lean.mkConst hReach,
+  let flipC := Lean.mkConst (← addPrivDef (ns ++ `s_flip) natTy st.flipMaskLit)
+  let hFlip ← addPrivEq (ns ++ `h_flip) natTy
+    (mkAppN (Lean.mkConst ``LeanQbe.T.BlockLayout.computeFlipMask)
+      #[b.dirTy, cTy, bsC, lmapC, domC, hmE, ldE, ihE, coldC, ordC, mkNatLit 0])
+    flipC
+  let ordFullPf := mkAppN (Lean.mkConst `LeanQbe.T.planOrderAndFlips_staged)
+    #[b.dirTy, cTy, opsE, bsC, lmapC, cfgC, reachC, domC, loopsC, coldC, edgesC, cmC, cpC,
+      ordC, flipC, Lean.mkConst hN, Lean.mkConst hLmap, Lean.mkConst hCfg, Lean.mkConst hReach,
       Lean.mkConst hDom, Lean.mkConst hLoops, Lean.mkConst hCold, Lean.mkConst hEdges,
-      Lean.mkConst hMerge, Lean.mkConst hPreds, Lean.mkConst hPick]
-  let ordTy := mkApp3 (Lean.mkConst ``Eq [.one]) listNatTy
-    (mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.planOrder) b.dirTy cTy opsE bsC) ordC
-  return (ordC, ← addPrivThm (ns ++ `h_plan) ordTy ordFullPf)
+      Lean.mkConst hMerge, Lean.mkConst hPreds, Lean.mkConst hPick, Lean.mkConst hFlip]
+  let planPairTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) listNatTy natTy
+  let planPairVal := mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) listNatTy natTy ordC flipC
+  let ordTy := mkApp3 (Lean.mkConst ``Eq [.one]) planPairTy
+    (mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.planOrderAndFlips) b.dirTy cTy opsE bsC)
+    planPairVal
+  return (ordC, flipC, ← addPrivThm (ns ++ `h_plan) ordTy ordFullPf)
 
 private def normExprList (elemTy : Lean.Expr) (e : Lean.Expr)
     (normElem : Lean.Expr → MetaM Lean.Expr) : MetaM Lean.Expr := do
@@ -1755,7 +1767,7 @@ private def emitStagedPostPair (fnNs : Name) (b : CertBaseEnv)
   let hTv ← addPrivEq (ns ++ `h_tv) boolTy
     (mkApp3 (Lean.mkConst ``LeanQbe.T.BlockLayout.blocksTermsValid) b.dirTy cTy bsC)
     (Lean.mkConst ``Bool.true)
-  let (ordC, hOrd) ← emitStagedPlanOrder ns b cTy opsE bsC st
+  let (ordC, flipC, hOrd) ← emitStagedPlanOrder ns b cTy opsE bsC st
   let hChk ← addPrivEq (ns ++ `h_chk) boolTy
     (mkApp5 (Lean.mkConst ``LeanQbe.T.BlockLayout.checkPerm) b.dirTy cTy opsE bsC ordC)
     (Lean.mkConst ``Bool.true)
@@ -1766,12 +1778,13 @@ private def emitStagedPostPair (fnNs : Name) (b : CertBaseEnv)
       let hWrap ← addPrivEq (ns ++ `h_wrap) b.listDirTy (mkApp wrapE laidC) codeE
       pure (laidC, some (wrapE, hWrap))
   let hEmit ← addPrivEq (ns ++ `h_emit) b.listDirTy
-    (mkApp5 (Lean.mkConst ``LeanQbe.T.BlockLayout.emitPerm) b.dirTy cTy opsE bsC ordC) laidC
+    (mkApp6 (Lean.mkConst ``LeanQbe.T.BlockLayout.emitPerm) b.dirTy cTy opsE bsC ordC flipC)
+    laidC
   let hLayoutTy := mkApp3 (Lean.mkConst ``Eq [.one]) b.listDirTy
     (mkApp4 (Lean.mkConst ``LeanQbe.T.BlockLayout.layoutDirs) b.dirTy cTy opsE rawCodeC) laidC
   let hLayoutPf := mkAppN (Lean.mkConst `LeanQbe.T.layoutDirs_staged)
-    #[b.dirTy, cTy, opsE, rawCodeC, d0Lit, restLit, fnLit, defC, rbC, blC, bsC, ordC, laidC,
-      Lean.mkConst hLen, hHead, Lean.mkConst hLbl, Lean.mkConst hRel, Lean.mkConst hDef,
+    #[b.dirTy, cTy, opsE, rawCodeC, d0Lit, restLit, fnLit, defC, rbC, blC, bsC, ordC, flipC,
+      laidC, Lean.mkConst hLen, hHead, Lean.mkConst hLbl, Lean.mkConst hRel, Lean.mkConst hDef,
       Lean.mkConst hNd, Lean.mkConst hRb, Lean.mkConst hRbLen, Lean.mkConst hBl,
       Lean.mkConst hSf, mkApp2 (Lean.mkConst ``Eq.refl [.one]) arrBlkTy bsC,
       Lean.mkConst hTv, Lean.mkConst hOrd, Lean.mkConst hChk, Lean.mkConst hEmit]
