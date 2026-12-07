@@ -47,7 +47,7 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
       (fun t => Win64.Call 24 R ra t)
       (fun t s => Win64.Ret 24 R ra t s ∧ s.zmms.get (.xmm .mm1) = t.zmms.get (.xmm .mm0)) := by
   rw [Labels.label!_of_label? (label?_eq_some_addrOf (p := prog) (k := 0) rfl)]
-  rintro t ⟨hal, hdf, hmem⟩
+  rintro t ⟨hal, hdf, hmem, hra⟩
   rw [reserve24_eq, sep_assoc, sep_comm_l (Shadow _) (Owned 16 _),
     sep_comm_l (RetCell _ _) (Owned 16 _)] at hmem
   obtain ⟨bs, hbs, hmem⟩ := Owned.elim hmem
@@ -112,9 +112,10 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
     simp only [BitVec.getElem_extractLsb', BitVec.getLsbD_setWidth, BitVec.getLsbD_append,
       Nat.zero_add, hi, ite_true, BitVec.getLsbD_eq_getElem hi]
     rw [decide_eq_true (Nat.lt_trans hi (by decide : 128 < 512)), Bool.true_and]
+  rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, ite_eq_left hra]
   refine Eventually.done _ ⟨?_, ⟨?_, hdf, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
     ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩, ?_⟩
-  · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
+  · rw [Int64.ofBitVec_toBitVec]
   · show r + 8 = _
     rw [hr]
   iterate 10

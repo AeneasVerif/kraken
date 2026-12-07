@@ -30,6 +30,7 @@ abbrev SavedRegs (t s : MachineData) : Prop :=
 abbrev Call (d : Nat) (R : Mem 64 → Prop) (ra : Int64) (t : MachineData) : Prop :=
   EntryAligned t ∧ t.df = false
   ∧ (t.dmem =⋆ RetCell ra t.regs.rsp.toBitVec ⋆ (Reserve d t.regs.rsp.toBitVec ⋆ R))
+  ∧ isCanonical ra.toBitVec
 
 /-- Conditions that hold immediately after the `ret` (where `t` was the state in `Call`). -/
 abbrev Ret (d : Nat) (R : Mem 64 → Prop) (_ra : Int64) (t s : MachineData) : Prop :=
