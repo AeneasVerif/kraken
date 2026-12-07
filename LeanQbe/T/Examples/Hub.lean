@@ -622,6 +622,7 @@ public import LeanQbe.T.Examples.Cec.NvTier2.UTbl
 public import LeanQbe.T.Examples.Cec.NvTier2.UTblLeafC1
 public import LeanQbe.T.Examples.Cec.NvTier2.UTblLeafC2
 public import LeanQbe.T.Examples.Cec.NvTier2.UTblLeafKB
+public import LeanQbe.T.Examples.Cec.PlanLinkHelpers
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.HtLemmas
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.StrashLemmas
@@ -847,6 +848,7 @@ public import LeanQbe.T.Examples.FastInterp.VibesatFi
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDet
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDetOrRun
 public import LeanQbe.T.Examples.FastInterp.VibesatFiLemmas
+public import LeanQbe.T.Examples.FlatMatElab
 public import LeanQbe.T.Examples.GrindCheckers.AC.Bytes
 public import LeanQbe.T.Examples.GrindCheckers.AC.Elab
 public import LeanQbe.T.Examples.GrindCheckers.AC.Proc
@@ -924,6 +926,7 @@ public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
+public import LeanQbe.T.Examples.NvBridgeKit
 public import LeanQbe.T.Examples.Programs
 public import LeanQbe.T.Examples.UnionFind
 public import LeanQbe.T.Examples.UnionFindLemmas
