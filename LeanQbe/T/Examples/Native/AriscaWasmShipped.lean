@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Build.GuestWm
 public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasm
 public import LeanQbe.T.Examples.Native.AriscaWasm
 public import LeanQbe.T.Examples.Native.AriscaInterp
+public import LeanQbe.T.Examples.Native.AriscaWasmInterp
 import LeanQbe.T.Wasm.OrderAcyclic
 import LeanQbe.T.FlatLemmas
 
@@ -194,10 +195,49 @@ public theorem shippedAriscaWasm_callSpec
 @[expose] public def shippedAriscaWasmProcTier3 : NativeProc :=
   ariscaWasmProcTier3 shippedAriscaWasmGuestPkg
 
-/-- Certified `@[interp_realization]` for the closed `425`-fn `shippedAriscaWasmUnit`. -/
-@[expose, interp_realization] public def shippedAriscaInterpReal :
+private theorem list_flatten_append {α : Type 1} :
+    ∀ xs ys : List (List α), (xs ++ ys).flatten = xs.flatten ++ ys.flatten
+  | [], ys => rfl
+  | x :: xs, ys => by
+      change x ++ (xs ++ ys).flatten = (x ++ xs.flatten) ++ ys.flatten
+      rw [list_flatten_append xs ys, List.append_assoc]
+
+/-- Sharded partition equality linking `AriscaWasmInterp.allChunks` to `shippedAriscaWasmUnit`. -/
+public theorem shippedAriscaInterp_hpart :
+    (AriscaWasmInterp.allChunks.map Prod.fst).flatten =
+      (ariscaWasmUnit shippedAriscaWasmGuestPkg).mod.fns := by
+  dsimp only [AriscaWasmInterp.allChunks]
+  rw [List.map_append, list_flatten_append]
+  have hperm : AriscaWasmInterp.guestSliceIdxs.flatten = guestTopoPermIdxs := by
+    t_kernel_rfl
+  have hg : (AriscaWasmInterp.guestChunks.map Prod.fst).flatten = guestTopoOrigMod.fns := by
+    rw [AriscaWasmInterp.guestChunks_flatten, hperm]
+    rfl
+  have hh := AriscaWasmInterp.hostChunks_flatten
+  change (AriscaWasmInterp.guestChunks.map Prod.fst).flatten ++
+      (AriscaWasmInterp.hostChunks.map Prod.fst).flatten =
+    guestTopoOrigMod.fns ++ baNativeHostMod.fns
+  rw [hg, hh]
+
+public theorem shippedAriscaInterp_hflat :
+    AriscaWasmInterp.shippedAriscaFlatNat =
+      combineFnSliceChunks (ariscaWasmUnit shippedAriscaWasmGuestPkg).mod.fns.length
+        (AriscaWasmInterp.allChunks.map Prod.snd) := by
+  have hlen : (ariscaWasmUnit shippedAriscaWasmGuestPkg).mod.fns.length = 425 :=
+    shippedAriscaWasmUnit_fns_length
+  rw [hlen]
+  exact AriscaWasmInterp.shippedAriscaFlatNat_eq
+
+/-- Certified `@[interp_realization]` for the closed `425`-fn `shippedAriscaWasmUnit`,
+backed by sharded `AriscaWasmInterp.ofFnChunks` (`46` guest + `4` host shards). -/
+@[expose, interp_realization] public noncomputable def shippedAriscaInterpReal :
     InterpRealization shippedAriscaWasmUnit :=
-  ariscaInterpRealOf shippedAriscaWasmGuestPkg
+  ariscaInterpRealOfChunks shippedAriscaWasmGuestPkg
+    AriscaWasmInterp.shippedAriscaFlatNat
+    AriscaWasmInterp.allChunks
+    shippedAriscaInterp_hpart
+    AriscaWasmInterp.allChunks_slices
+    shippedAriscaInterp_hflat
 
 /-- Closed Tier-0 `interpFlatCallKernel` -> `BVProgInit.BVLogicalExpr.Unsat` bridge for
 `shippedAriscaWasmUnit` (`0` guest hypotheses). -/

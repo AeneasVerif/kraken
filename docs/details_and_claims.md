@@ -50,7 +50,7 @@ All core theorems depend only on Lean's three standard axioms (`propext`, `Class
 | **AIGER+RMAP1 CEC Front Doors (`CecFrontDoor` & `CecFrontDoor19`)** | **Assembly** — closed (`∀ Host`) | Core, x86-64, Arm64 | `540`-fn (`541` `cecFdUnit`) `CecFrontDoor` & `548`-fn AIGER 1.9 `CecFrontDoor19` (`2,168 B` / `1,952 B` stack; `CecFrontDoor19` enforces `ResetCompat` via `fd19_check_resets`, `20 → TraceEquiv`, `10 → MiterNonEquiv`, `emit_eq`, conditional `.o` `.text` `obj_sound` with `lm.relocs = []`) | [Core/CecFrontDoor](../LeanQbe/Claims/Core/CecFrontDoor.lean), [Core/CecFrontDoor19](../LeanQbe/Claims/Core/CecFrontDoor19.lean), [X64/CecFrontDoor19](../LeanQbe/Claims/X64/CecFrontDoor19.lean), [Arm64/CecFrontDoor19](../LeanQbe/Claims/Arm64/CecFrontDoor19.lean) |
 | **HWMCC Witness & `k`-Step BMC (`AigerWitness` & `AigerBmc`)** | **Assembly** — closed (`∀ Host`) | Core, x86-64, Arm64 | `23`-fn standalone safety-witness checker (`192 B` / `192 B` stack; `10 → BadReachableAt`) and `544`-fn AIGER 1.9 `k`-step bounded model checker (`2,152 B` / `1,936 B` stack; `20 → SafeUpTo`, `10 → ∃ t ≤ k, BadReachableAt`), both with `emit_eq` & conditional `.text` `obj_sound` (`lm.relocs = []`) | [Core/AigerWitness](../LeanQbe/Claims/Core/AigerWitness.lean), [X64/AigerWitness](../LeanQbe/Claims/X64/AigerWitness.lean), [Arm64/AigerWitness](../LeanQbe/Claims/Arm64/AigerWitness.lean), [Core/AigerBmc](../LeanQbe/Claims/Core/AigerBmc.lean), [X64/AigerBmc](../LeanQbe/Claims/X64/AigerBmc.lean), [Arm64/AigerBmc](../LeanQbe/Claims/Arm64/AigerBmc.lean) |
 | **Vendor-ISA Assemblers (`AsmV2`)** | **Assembly** — vendor-ISA encoder/decoder + closed `byteSem` `Realization` | x86-64, Arm64 | `Amd64/AsmV2` (`296` verbatim Intel XED blocks, `XedKrakenDecodeRel`) & `Arm64/AsmV2` (`173` Arm `ISA_A64_xml` rows across `19` groups), host-free `byteSem` (`stepB`/`ByteSteps`) + `abiClean`-checked `Collatz` / `LratBytes` / `Curve25519Limbs` / `Arisca` realizations | [X64/AsmV2](../LeanQbe/Claims/X64/AsmV2.lean), [Arm64/AsmV2](../LeanQbe/Claims/Arm64/AsmV2.lean), [X64/ByteSem](../LeanQbe/Claims/X64/ByteSem.lean), [Arm64/ByteSem](../LeanQbe/Claims/Arm64/ByteSem.lean) |
-| **WP-Guarded Native Execution & `FastInterp`** | **Assembly** (`byteSem`) + **QBE** (`FastInterp` `Pack64VM`) + `Std3Guard` | Core, x86-64, Arm64 | `23`-line W^X loader (`LeanQbeNative`), `runExec` + `0`-axiom `probeExec` dispatching `.auto` JIT (`byteSem`), verified flat-IR / packed-bytecode `FastInterp` (`Pack64VM` + trust-bearing `setInterpHook` / `AttestBridge`), and `.kernelOnly` (`≤ std3`), plus `NatBytes` & `Std3Guard` | [ExecConfig](../LeanQbe/T/Native/ExecConfig.lean), [Portable](../LeanQbe/T/Native/Portable.lean), [Std3Guard](../LeanQbe/T/Native/Std3Guard.lean), [FastInterp/Entry](../LeanQbe/T/FastInterp/Entry.lean) |
+| **WP-Guarded Native Execution & `FastInterp`** | **Assembly** (`byteSem`) + **QBE** (`FastInterp` `Pack64VM`) + `Std3Guard` | Core, x86-64, Arm64 | `23`-line W^X loader (`LeanQbeNative`), `runExec` + `0`-axiom `probeExec` dispatching `.auto` JIT (`byteSem`), verified flat-IR `interpFlatCallBA` (arbitrary `.interp` hooks sealed out), and `.kernelOnly` (`≤ std3`), plus `FastInterp` `Pack64VM` (`AttestBridge`), `NatBytes`, & `Std3Guard` | [ExecConfig](../LeanQbe/T/Native/ExecConfig.lean), [Portable](../LeanQbe/T/Native/Portable.lean), [Std3Guard](../LeanQbe/T/Native/Std3Guard.lean), [FastInterp/Entry](../LeanQbe/T/FastInterp/Entry.lean) |
 | **Verified `grind` C0 Checkers (`Linarith`, `Order`, `AC`, `CC`, `WasmHost`, `LinarithDirect`)** | **QBE** (`ModuleOk` + `NativeProc` + `FastInterp`) + x86-64 `byteSem` (`Linarith`/`Order` + test-scoped `AC`/`CC`/`LinarithDirect`) | Core, x86-64 | Verified C0 Farkas checker (`LFK1`, `17` fns), Bellman-Ford solver (`ORD1`, `4` fns), AC normalizer/checker (`AC01`, `15` fns), congruence closure (`CC01`, `14` fns), reusable `1`-fn TOCTOU `WasmHost`, and `114`-fn Wasm-SFI `LinarithDirect` (`LFK1-Direct`), bridging to `Init.Grind` | [Linarith/Proc](../LeanQbe/T/Examples/GrindCheckers/Linarith/Proc.lean), [NativeGrindLinarith](../LeanQbe/T/Amd64/Examples/NativeGrindLinarith.lean), [AC/Proc](../LeanQbe/T/Examples/GrindCheckers/AC/Proc.lean), [CC/Proc](../LeanQbe/T/Examples/GrindCheckers/CC/Proc.lean), [DirectProc](../LeanQbe/T/Examples/GrindCheckers/LinarithDirect/DirectProc.lean) |
 | **Vibesat GF(2) + Cardinality Refuter** | **QBE** host `ModuleOk` + **Assembly** guest-parametric | Core, x86-64, Arm64 | `438`-fn host `ModuleOk` (`413` Kissat leaves + `18` `XorGaussWasm` + `2` P4 AMO-clique pigeonhole cardinality refuter + `5` search), dual **SAT + UNSAT**, `VXG1` verifier WP + accepting `3v8c` witness, dual-arch parametric host certs (`1,864 B` / `1,648 B` host stack, `wm.auxBytes = 0`) | [Core/VibesatGf2](../LeanQbe/Claims/Core/VibesatGf2.lean), [X64/Vibesat](../LeanQbe/Claims/X64/Vibesat.lean), [Arm64/Vibesat](../LeanQbe/Claims/Arm64/Vibesat.lean), [Vibesat/Proofs/Cardinality](../LeanQbe/T/Examples/Vibesat/Proofs/Cardinality.lean) |
 | **Lean `LCNF` Runtime & First-Order Pipeline** | **QBE** pipeline + **Assembly** — closed (`∀ Host`) | Core, x86-64, Arm64 | `80`-fn pure-C0 runtime (`≤ 272 B` stack, `∀ Host`), Perceus RC checker (`≤` monotonicity), first-order lowering, composed `lean_fn_compiled_{x64,arm64}` (`∀ Host`), `5` E2E specs, `cert.host` non-allocating runs, plus heap-allocating zero-leak NV runs in `LcnfE2EHeapNvTest` | [Core/Lcnf](../LeanQbe/Claims/Core/Lcnf.lean), [X64/LcnfRuntimeCore](../LeanQbe/Claims/X64/LcnfRuntimeCore.lean), [X64/LcnfRuntime](../LeanQbe/Claims/X64/LcnfRuntime.lean), [Arm64/LcnfRuntimeCore](../LeanQbe/Claims/Arm64/LcnfRuntimeCore.lean), [Arm64/LcnfRuntime](../LeanQbe/Claims/Arm64/LcnfRuntime.lean) |
@@ -241,12 +241,12 @@ A verified `64`-function C0 bitblaster (`bv_solve_bytes`,
   per-goal conclusion axiom (`_leanqbe.bv_solve.ax`) outside `kbCert`/`baCert`'s kernel cone.
   Importing [BvDecideQbe.AriscaRunExec](../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) activates
   `runExec`-backed `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` over `425`-fn
-  `shippedAriscaWasmUnit`: `.interpOnly` runs pure verified `interpFlatCallBA` (`_interp_obs`),
-  `.kernelOnly` certifies miters `≤ 256` AIG gates via `Cec.verifyBvpFraig` (`≤ std3`, `0` extra
-  axioms), while default `.auto` accelerates via `libarisca_qbe.so` (`AriscaFFI`) and records
-  `_interp_obs` through `LeanQbe.Attest.setInterpHook` (`shippedAriscaInterpHook`, trusting
-  `libarisca_qbe.so` + `AriscaFFI` because `shippedAriscaWasmUnit` has no `@[native_realization]`
-  yet). `.aot` omits binary digest checks; ELF64 serialization, linking, and relocatable
+  `shippedAriscaWasmUnit`: default `.auto` on x86-64 runs the closed `byteSem`
+  `@[native_realization]` `shippedAriscaRealX64` natively (`≤ std3` + `_native_obs`, zero
+  `AriscaFFI`/hook TCB) and falls back to pure verified `interpFlatCallBA` on hosts without a
+  `@[native_realization]`, `.interpOnly` runs pure verified `interpFlatCallBA` (`_interp_obs`),
+  and `.kernelOnly` certifies miters `≤ 256` AIG gates via `Cec.verifyBvpFraig` (`≤ std3`, `0`
+  extra axioms). `.aot` omits binary digest checks; ELF64 serialization, linking, and relocatable
   (`relocs ≠ []`) objects sit outside closed `AsmV2` hypotheses.
 
 ### ARiSCA Algebraic Verifier & WebAssembly SFI
@@ -348,21 +348,21 @@ variant described above).*
   - [LeanQbeNative.lean](../native/LeanQbeNative.lean) imports `Init` only and exposes `7` `private`
     `@[extern c inline]` primitives totaling `23` lines of C (`≤ 40` CI cap enforced by
     [native/check.sh](../native/check.sh), zero `import all LeanQbeNative` repo-wide).
-  - [LeanQbeAttest.lean](../attest/LeanQbeAttest.lean) (`150` code lines `≤ 150`, `1` `.axiomDecl`
+  - [LeanQbeAttest.lean](../attest/LeanQbeAttest.lean) (`137` code lines `≤ 150`, `1` `.axiomDecl`
     site, `0` `evalExpr`/`evalConst`) and [ExecConfig.lean](../LeanQbe/T/Native/ExecConfig.lean)
     expose `LeanQbe.Attest.runExec` (`.auto` / `.nativeOnly` / `.interpOnly` / `.kernelOnly`) and
-    `0`-axiom `probeExec`.
+    `0`-axiom `probeExec` (arbitrary `.interp` hooks are permanently sealed out of `LeanQbeAttest`).
   - [NatBytes.lean](../LeanQbe/T/Native/NatBytes.lean) encodes byte blobs as length-sentineled `Nat`
     literals (`littleEndian bs + 2^(8*L)`). [Std3Guard.lean](../LeanQbe/T/Native/Std3Guard.lean)
     provides `assert_std3` / `Std3Session` (adversarially tested in
     [Std3GuardTest.lean](../LeanQbeTest/T/Std3GuardTest.lean)).
   - Verified bytecode interpreter [FastInterp/Entry.lean](../LeanQbe/T/FastInterp/Entry.lean) +
-    packed 8-byte VM [Pack64VM.lean](../LeanQbe/T/FastInterp/Pack64VM.lean) + pluggable
-    trusted-on-registration `.interp` accelerator hook `LeanQbe.Attest.setInterpHook`
+    packed 8-byte VM [Pack64VM.lean](../LeanQbe/T/FastInterp/Pack64VM.lean) + direct single-call
+    bridge `pack64InterpHook`
     ([AttestBridge.lean](../LeanQbe/T/FastInterp/AttestBridge.lean) proves `Pack64` equal to
-    `interpFlatCallBA` in Lean, though `LeanQbeAttest` trusts any installed hook's `(rc, outs)`
-    verbatim when minting `_interp_obs`; compiled `Pack64VM` runs also rely on `ByteArrayLE` and
-    out-of-kernel `scripts/opt_pack64_c.py` 256-way computed-goto C rewrites; Clang dispatch sweep
+    `interpFlatCallBA` in Lean with `0` extra axioms; compiled `Pack64VM` runs rely on
+    `ByteArrayLE` and out-of-kernel `scripts/opt_pack64_c.py` 256-way computed-goto C rewrites;
+    Clang dispatch sweep
     in [fi_clang_dispatch_sweep.md](reports/fi_clang_dispatch_sweep.md)).
 - **Verified `grind` C0 checkers (`LeanQbe/T/Examples/GrindCheckers/`):**
   - `Linarith` ([Linarith/Proc.lean](../LeanQbe/T/Examples/GrindCheckers/Linarith/Proc.lean),

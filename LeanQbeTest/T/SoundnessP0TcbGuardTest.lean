@@ -25,8 +25,7 @@ Verifies every live-reproduced P0 TCB exploit fails closed (`S1-01..04`, `S1-09.
    helpers (`dbgTrace`/`dbgSleep`/`dbgStackTrace`/`panicCore`/`ShareCommon`/`withIsExclusive`),
    `Init.*` name-prefix spoofing, and stale `Std3Session` reuse after env mutation.
 2. `ExecConfigElab` rejects parameterized `QbeUnit` `getAppFn` spoofing in `unitConst?`,
-   verifies `unit ≡ mkConst uc` and ABI output shapes in `tryInterpHook`, and tags hook hits with
-   distinct `ExecMechanism.interpHook` provenance.
+   sealed `ExecMechanism` has only `{native, interp, kernel}`, and no `.interp` hook API exists.
 3. Pinned `LeanQbe.T.Native.exported` is immune to hostile `[BEq String]` typeclass hijacking.
 -/
 
@@ -240,54 +239,24 @@ private def runAllP0GuardTests : MetaM Unit := do
       some ``LeanQbe.T.Examples.Native.Collatz.collatzUnit do
     throwError "SoundnessP0TcbGuardTest FAIL [s1_09_positive]: bare collatzUnit lost!"
 
-  -- S1-09 & S4-05 & S6-05: `tryInterpHook` verifies `unit ≡ mkConst uc`, validates output shapes,
-  -- and returns distinct `ExecMechanism.interpHook` provenance
-  let envPriv := env.setExporting false
-  let colU := mkConst ``LeanQbe.T.Examples.Native.Collatz.collatzUnit
-  let dummyAbi : NativeAbi := ⟨#[], #[8], #[(0, 8)]⟩
-  let emptyAbi : NativeAbi := ⟨#[], #[], #[]⟩
-  -- Spoofed `uc` with non-defeq `unit` (`uFalse` vs `collatzUnit`) must NOT match fast path
-  let seenUcRef ← IO.mkRef (none : Option (Name × Nat))
-  let probeHook : InterpHookFn := fun uc n _ _ _ => do
-    seenUcRef.set (some (uc, n))
-    return none
-  let _ ← tryInterpHook (some probeHook) envPriv uFalse ``paramUnit (mkNatLit 12345)
-    "collatz_check" emptyAbi #[]
-  match ← seenUcRef.get with
-  | some (ucGot, nGot) =>
-    unless ucGot == .anonymous && nGot == 12345 do
-      throwError "SoundnessP0TcbGuardTest FAIL [s4_05_spoofed_uc]: got ({ucGot}, {nGot})"
-  | none => throwError "SoundnessP0TcbGuardTest FAIL [s4_05_spoofed_uc]: hook not called"
-
-  -- Bad output count (`#[]` vs `abi.outs.size = 1`) must fail closed
-  let badCountHook : InterpHookFn := fun _ _ _ _ _ => pure (some (1, #[]))
-  let badCountRejected ← try
-      let _ ← tryInterpHook (some badCountHook) envPriv colU
-        ``LeanQbe.T.Examples.Native.Collatz.collatzUnit (mkNatLit 0) "collatz_check" dummyAbi #[]
-      pure false
-    catch _ => pure true
-  unless badCountRejected do
-    throwError "SoundnessP0TcbGuardTest FAIL [s1_04_bad_out_count]: wrong output count accepted!"
-
-  -- Bad output byte length (`3` bytes vs `8` bytes) must fail closed
-  let badLenHook : InterpHookFn := fun _ _ _ _ _ => pure (some (1, #[⟨#[1, 2, 3]⟩]))
-  let badLenRejected ← try
-      let _ ← tryInterpHook (some badLenHook) envPriv colU
-        ``LeanQbe.T.Examples.Native.Collatz.collatzUnit (mkNatLit 0) "collatz_check" dummyAbi #[]
-      pure false
-    catch _ => pure true
-  unless badLenRejected do
-    throwError "SoundnessP0TcbGuardTest FAIL [s1_04_bad_out_len]: wrong output length accepted!"
-
-  -- Valid hook hit must report `ExecMechanism.interpHook` (distinct from `.interp`)
-  let okHook : InterpHookFn := fun _ _ _ _ _ => pure (some (1, #[]))
-  match ← tryInterpHook (some okHook) envPriv colU
-      ``LeanQbe.T.Examples.Native.Collatz.collatzUnit (mkNatLit 0) "collatz_check" emptyAbi #[] with
-  | .inl res =>
-    unless res.mechanism == .interpHook && res.rc == 1 do
-      throwError "SoundnessP0TcbGuardTest FAIL [s6_05_mech]: got {repr res.mechanism}"
-  | .inr _ =>
-    throwError "SoundnessP0TcbGuardTest FAIL [s6_05_mech]: expected hook hit"
+  -- B-10 sealed `.interp` hook regression: `ExecMechanism` exposes only `{native, interp, kernel}`
+  -- and no hook registration / bypass declarations exist in `ExecConfig`.
+  match env.find? ``ExecMechanism with
+  | some (.inductInfo ii) =>
+    let expected := [``ExecMechanism.native, ``ExecMechanism.interp, ``ExecMechanism.kernel]
+    unless ii.ctors == expected do
+      throwError "SoundnessP0TcbGuardTest FAIL [b10_ctors]: got {ii.ctors}"
+  | _ => throwError "SoundnessP0TcbGuardTest FAIL [b10_ctors]: missing ExecMechanism"
+  let forbiddenHookNames : List Name := [
+    Name.mkSimple "LeanQbe" |>.str "Attest" |>.str ("set" ++ "Interp" ++ "Hook"),
+    Name.mkSimple "LeanQbe" |>.str "Attest" |>.str ("interp" ++ "Hook" ++ "Ref"),
+    Name.mkSimple "LeanQbe" |>.str "Attest" |>.str ("Interp" ++ "Hook"),
+    Name.mkSimple "LeanQbe" |>.str "T" |>.str "Native" |>.str ("try" ++ "Interp" ++ "Hook"),
+    Name.mkSimple "LeanQbe" |>.str "T" |>.str "Native" |>.str ("Interp" ++ "HookFn")
+  ]
+  for fnNm in forbiddenHookNames do
+    if env.contains fnNm then
+      throwError "SoundnessP0TcbGuardTest FAIL [b10_sealed]: unexpected declaration {fnNm}"
 
   logInfo "SoundnessP0TcbGuardTest: ALL P0 TCB guard negative & positive regressions PASS"
 

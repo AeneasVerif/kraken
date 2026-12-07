@@ -28,7 +28,7 @@ Non-TCB bridge (`0` custom axioms, `<= std3`, zero `Lean` meta imports, zero `ev
    - `Spec6At.ofQbeCallSpecAtFn` & `Spec6At.ofQbeCallSpecNoOutAtFn` + poly variants: computably
      looks up `fn` from `U.mod.fns` without `Classical.choose` so `Pack64Handle.ofNativeProc`
      is 100% computable.
-2. **Pre-compiled runtime cache & `LeanQbe.Attest.InterpHook` (`pack64InterpHook`):**
+2. **Pre-compiled runtime cache & `pack64InterpHook` dispatch:**
    - `Pack64Handle` / `Pack64PolyHandle` compile `Verified6.ofSpec` + `slotAllocFusePar` +
      `pack64` + `checkPacked` once at registration time (automatically dispatching to
      `Task.spawn`-parallel `compilePar`, `slotAllocPar`, and `fusePar` via `ParallelCompile`
@@ -37,7 +37,7 @@ Non-TCB bridge (`0` custom axioms, `<= std3`, zero `Lean` meta imports, zero `ev
    - `Pack64PolyHandle.ofVerified6`, `Pack64PolyHandle.ofSpec6`, `Pack64PolyHandle.ofNativeProc`,
      `registerPack64PolyVerified6`, and `registerPack64PolyProc` share ONE compiled `(V, pp, hchk)`
      across all scratch capacities `n` without recompiling when `workCap` changes.
-   - `pack64InterpHook` matches `LeanQbe.Attest.InterpHook`'s exact signature
+   - `pack64InterpHook` has direct callback signature
      (`Name → Nat → String → NativeAbi → Array ByteArray → IO (Option (UInt64 × Array ByteArray))`).
 -/
 
@@ -555,7 +555,7 @@ public theorem pack64_noOut_eq_interpFlatNatResult_of_func (np : NativeProc) (n 
   rw [decodeFlatModule_encodeModuleToNat]
   exact hcall
 
-/-! ## 3. Computable `Pack64Handle` Cache & `LeanQbe.Attest.InterpHook` -/
+/-! ## 3. Computable `Pack64Handle` Cache & `pack64InterpHook` Dispatch -/
 
 /-- Compiled, translation-validated `Pack64` handle for a verified `NativeProc` (or `Verified6`
 bundle). Runs `runFastInterpPackedCheckedWith` (`runPackedSafe`) using `slotAlloc` + `fuse` +
@@ -965,7 +965,7 @@ private def matchesKey (uc : Lean.Name) (flatNat : Nat) (fn : String)
   hFn == fn &&
     ((uc != .anonymous && uName == uc) || fNat? == some flatNat)
 
-/-- `.interp` backend hook implementing `LeanQbe.Attest.InterpHook`: dispatches matching
+/-- Direct `Pack64` backend dispatch helper: matches registered procedures by unit/flatNat and
 registered procedures to verified `Pack64` execution (`runFastInterpPackedCheckedWith`),
 falling back cleanly (`none`) for unregistered or non-canon3 ABIs. -/
 public def pack64InterpHook (uc : Lean.Name) (flatNat : Nat) (fn : String) (abi : NativeAbi)
