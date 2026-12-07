@@ -448,11 +448,11 @@ def main (args : List String) : IO Unit := do
     else if s == "BigNum" then
       emitOne cfg alignFlag s s!"{{outDir}}/bignum_qbe.s" (bignumFiMod.optInline).fns
     else if s == "Arisca" then
-      emitOne cfg alignFlag s s!"{{outDir}}/arisca_qbe.s" (ariscaFiMod.optInline).fns
+      emitOne cfg alignFlag s s!"{{outDir}}/arisca_qbe.s" (ariscaFiMod.optInlinePolicy InlinePolicy.generic).fns
     else if s == "Bitblast" then
-      emitOne cfg alignFlag s s!"{{outDir}}/bitblast_qbe.s" ((bitblastModule.optInline).fns ++ [bv_solve_fi])
+      emitOne cfg alignFlag s s!"{{outDir}}/bitblast_qbe.s" ((bitblastModule.optInlinePolicy InlinePolicy.generic).fns ++ [bv_solve_fi])
     else if s == "Cec" then
-      emitOne cfg alignFlag s s!"{{outDir}}/cec_qbe.s" ((cecCoreModule.optInline).fns ++ [cec_check_fi])
+      emitOne cfg alignFlag s s!"{{outDir}}/cec_qbe.s" ((cecCoreModule.optInlinePolicy InlinePolicy.generic).fns ++ [cec_check_fi])
     else if s == "Kissat" then
       emitOne cfg alignFlag s s!"{{outDir}}/kissat_qbe.s" (kissatModule.optInlinePolicy kissatInlPolicy).fns
     else
