@@ -149,7 +149,7 @@ def isSafeHdrOp : {as rs : List Ty} → OpCode as rs → Bool
 structure RotConfig where
   maxHdrOps : Nat := 6
   maxBackJumps : Nat := 16
-  maxEntryJumps : Nat := 4
+  maxEntryJumps : Nat := 10
   inlineExitMax : Nat := 3
   dupBudget : Nat := 40
   maxContLiveVars : Nat := 16
@@ -158,6 +158,8 @@ structure RotConfig where
   maxJoinHdrOps : Nat := 12
   maxJoinHdrTests : Nat := 6
   joinDupBudget : Nat := 48
+  maxHdrTests : Nat := 6
+  maxTestExitSize : Nat := 6
   deriving Repr, DecidableEq
 
 /-- Default loop-rotation configuration. -/
@@ -381,6 +383,24 @@ def validateHdr {rs : List Ty} :
     pure (addArgKey c (trieUnion sx s), armT, armE, nv')
   | _, _, _ => none
 
+/-- Step down `hdr` along `Expr K BoolL rs` in `O(|hdr|)` to extract `(armT, armE)` without
+re-walking intermediate `.test` exit subtrees (`validateHdr` on the `false`-bound loop body
+already checks `isSafeHdrOp`, `validateLeaf` on `.test` exit arms, and collects `hdrVars`). -/
+def peelHdrK {rs : List Ty} :
+    HdrPlan → Expr K BoolL rs → Nat → Option (Expr K BoolL rs × Expr K BoolL rs)
+  | [], .jnz _ t e, _ => pure (t, e)
+  | .let_ dts :: ss, .let_ (ts := dts') _ k, nv =>
+    match tysDecEq dts dts' with
+    | isTrue h => peelHdrK ss (k (h ▸ Tup.levels dts nv)) (nv + dts.length)
+    | isFalse _ => none
+  | .load t :: ss, .load t' _ k, nv =>
+    match tyDecEq t t' with
+    | isTrue h => peelHdrK ss (k (h ▸ nv)) (nv + 1)
+    | isFalse _ => none
+  | .test dir :: ss, .jnz _ t e, nv =>
+    peelHdrK ss (if dir then t else e) nv
+  | _, _, _ => none
+
 /-- Total parameter count bound by a header plan. -/
 def hdrStepCount : HdrPlan → Nat
   | [] => 0
@@ -427,9 +447,8 @@ def validateRotPlanWith {rs : List Ty} (allowHdr : Bool) :
     .group (sig := [ts]) bs k, nv => do
     let xsLvls := Tup.levels ts nv
     let nv0 := nv + ts.length
-    let (sh, armT, armE, _) ← validateHdr hdr ((bs (true, ())).get .here xsLvls) nv0
-    let (shF, armTF, armEF, _) ← validateHdr hdr ((bs (false, ())).get .here xsLvls) nv0
-    let _ := shF
+    let (sh, armTF, armEF, _) ← validateHdr hdr ((bs (false, ())).get .here xsLvls) nv0
+    let (armT, armE) ← peelHdrK hdr ((bs (true, ())).get .here xsLvls) nv0
     let armCont := if dir then armT else armE
     let armExit := if dir then armEF else armTF
     let isPart := isPartialMasks hdr contMasks
@@ -458,9 +477,8 @@ def validateRotPlanWith {rs : List Ty} (allowHdr : Bool) :
           ((joinBsF (false, ())).get .here (Tup.levels tsJoin' nv0)) (nv0 + tsJoin'.length)
         if !checkDeadMask nv sj ts joinMask then none
         else do
-          let (sh, armT, armE, _) ← validateHdr hdr (hdrBodyT (true, ())) nv0
-          let (shF, armTF, armEF, _) ← validateHdr hdr (hdrBodyF (true, ())) nv0
-          let _ := shF
+          let (sh, armTF, armEF, _) ← validateHdr hdr (hdrBodyF (true, ())) nv0
+          let (armT, armE) ← peelHdrK hdr (hdrBodyT (true, ())) nv0
           let armCont := if dir then armT else armE
           let armExit := if dir then armEF else armTF
           let isPart := isPartialMasks hdr contMasks
@@ -814,15 +832,18 @@ structure ArmSnap where
   plan : RotPlan
   size : Nat
   noGroup : Bool
+  hasMemOrCall : Bool
   live : Trie Unit
   jumps : JumpCounts
   condJumps : JumpCounts
 
-/-- Straight-line header candidate captured bottom-up before reaching `.group`. -/
+/-- Chained / straight-line header candidate captured bottom-up before reaching `.group`. -/
 structure HdrCand where
   hdr : HdrPlan
   hdrOps : Nat
   hdrTests : Nat
+  testExitJumps : JumpCounts
+  testExitSize : Nat
   armT : ArmSnap
   armE : ArmSnap
 
@@ -841,11 +862,11 @@ structure PlanInfo where
   hasRot : Bool
   size : Nat
   noGroup : Bool
+  hasMemOrCall : Bool
   live : Trie Unit
   jumps : JumpCounts
   condJumps : JumpCounts
-  cand? : Option HdrCand
-  joinCands : List HdrCand
+  cands : List HdrCand
   joinGroup? : Option JoinGroupInfo
 
 /-- Record `TFlat` index operands (converted via `nv` into de Bruijn levels) into `s`. -/
@@ -855,14 +876,6 @@ def addIdxArgs (nv : Nat) : {ts : List Ty} → Tup (Arg K) ts → Trie Unit → 
     let s' := addIdxArgs nv rest s
     if idx < nv then s'.insert (nv - 1 - idx) () else s'
   | _ :: _, (.imm _, rest), s => addIdxArgs nv rest s
-
-/-- Compress a `PlanInfo`'s plan to `.leaf` when zero rotations appear below it. -/
-def compressInfo (i : PlanInfo) : PlanInfo :=
-  if i.hasRot then i else { i with plan := .leaf }
-
-/-- Snapshot a `PlanInfo` for inclusion inside `HdrCand` with conditional jump counts. -/
-def toArmSnap (i : PlanInfo) (cj : JumpCounts) : ArmSnap :=
-  ⟨i.plan, i.size, i.noGroup, i.live, i.jumps, cj⟩
 
 /-- Compute per-parameter liveness mask for `[lvl .. lvl + len)` against `s`. -/
 def liveMaskOf (lvl len : Nat) (s : Trie Unit) : List Bool :=
@@ -1001,6 +1014,7 @@ def decideRotCore {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv loopLbl ou
     Option RotPlan :=
   let hasLd := cand.hdr.any fun | .load _ => true | _ => false
   if !cfg.allowLoadHdr && hasLd then none
+  else if getJumpCount loopLbl cand.testExitJumps != 0 then none
   else
   let ti := cand.armT
   let ei := cand.armE
@@ -1018,8 +1032,15 @@ def decideRotCore {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv loopLbl ou
     let exitInfo := if dir then ei else ti
     let entryJumps := getJumpCount 0 infoK.jumps
     let condBack := getJumpCount loopLbl contInfo.condJumps
-    if entryJumps == 0 || entryJumps > cfg.maxEntryJumps then none
-    else if backJumps == 0 || contInfo.size ≤ 1 then none
+    let minContSz := if hasLd && cand.hdrTests == 0 then 1 else 2
+    let sameExitTarget :=
+      cand.hdrTests == 0 ||
+        (cand.testExitJumps.isEmpty && exitInfo.jumps.isEmpty) ||
+        match cand.testExitJumps, exitInfo.jumps with
+        | [(l1, _)], [(l2, _)] => l1 == l2
+        | _, _ => false
+    if !sameExitTarget || entryJumps == 0 || entryJumps > cfg.maxEntryJumps then none
+    else if backJumps == 0 || contInfo.size < minContSz then none
     else
       let nv0 := nv + ts.length
       let contMasks := hdrMasksOf nv0 contInfo.live cand.hdr
@@ -1032,11 +1053,17 @@ def decideRotCore {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv loopLbl ou
             .wrap (adjustXsMask (liveMaskOf nv ts.length exitInfo.live))
               (hdrMasksOf nv0 exitInfo.live cand.hdr)
           else .inline
-        let dupPerEdge := cand.hdr.length + 1 + (if useWrap then 1 else exitInfo.size)
+        let dupPerEdge :=
+          cand.hdr.length + 1 + cand.testExitSize + (if useWrap then 1 else exitInfo.size)
         let extraFull := entryJumps + backJumps - 1
         let growthFull := extraFull * dupPerEdge + (if useWrap then 2 else 0)
+        -- Single-latch multi-block or memory/call loop bodies (`backJumps == 1`) with an exit
+        -- guard at the bottom latch (`jnz ok (jmp loop) exit`) are bottom-tested latches rather
+        -- than early-`continue` diamonds.
+        let singleLatchBody :=
+          backJumps == 1 && (!contInfo.noGroup || contInfo.hasMemOrCall)
         let fullOk := backJumps ≤ cfg.maxBackJumps &&
-          !(cfg.requireTailMajority && 2 * condBack ≥ backJumps) &&
+          !(cfg.requireTailMajority && !singleLatchBody && 2 * condBack ≥ backJumps) &&
           growthFull ≤ budget
         if fullOk then
           some (mkPlan dir contMasks exitMode contInfo exitInfo contInfo.plan)
@@ -1053,142 +1080,162 @@ def decideRotCore {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv loopLbl ou
             else none
         else none
 
+/-- Count `.load` steps inside `hdr`. -/
+def countHdrLoads : HdrPlan → Nat
+  | [] => 0
+  | .load _ :: ss => 1 + countHdrLoads ss
+  | _ :: ss => countHdrLoads ss
+
 /-- Choose full or partial tail-edge rotation for a single-block `.group (sig := [ts])` given
 body `b`, `cand : HdrCand`, and continuation `infoK`. -/
 def decideRot {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv : Nat) (b : TFlat rs)
     (cand : HdrCand) (infoK : PlanInfo) : Option RotPlan :=
-  decideRotCore cfg ts nv 0 1 cfg.dupBudget id b cand infoK
-    fun dir cMs xm _ ei cP => .groupRot dir cand.hdr cMs xm cP ei.plan infoK.plan
+  let opCap := if cand.hdrTests == 0 then cfg.maxHdrOps else cfg.maxJoinHdrOps
+  let backs := getJumpCount 0 cand.armT.jumps + getJumpCount 0 cand.armE.jumps
+  if cand.hdrTests > cfg.maxHdrTests || cand.hdrOps > opCap then none
+  else if cand.hdrTests > 0 && (backs > 1 || countHdrLoads cand.hdr > 1) then none
+  else
+    match decideRotCore cfg ts nv 0 1 cfg.dupBudget id b cand infoK
+        fun dir cMs xm _ ei cP => .groupRot dir cand.hdr cMs xm cP ei.plan infoK.plan with
+    | some rp@(.groupRot _ _ cMs _ _ _ _) =>
+      if cand.hdrTests > 0 && countTrues cMs > 2 then none else some rp
+    | other => other
 
 /-- Choose full or partial join-block rotation for `.group [ts] (.group [tsJoin] joinBlk hdrBody)`
 where loop back-edges jump to label `1` and `joinBlk` exits cleanly via `joinMask`. -/
 def decideRotJoin {rs : List Ty} (cfg : RotConfig) (ts : List Ty) (nv : Nat)
     (joinMask : List Bool) (joinPlan : RotPlan) (hdrBody : TFlat rs)
     (cand : HdrCand) (infoK : PlanInfo) : Option RotPlan :=
-  decideRotCore cfg ts nv 1 2 cfg.joinDupBudget (fun base => maskOrFor ts base joinMask)
-    hdrBody cand infoK fun dir cMs xm _ ei cP =>
-      .groupRotJoin dir cand.hdr cMs xm joinMask joinPlan cP ei.plan infoK.plan
+  if cand.hdrTests > cfg.maxJoinHdrTests || cand.hdrOps > cfg.maxJoinHdrOps then none
+  else
+    decideRotCore cfg ts nv 1 2 cfg.joinDupBudget (fun base => maskOrFor ts base joinMask)
+      hdrBody cand infoK fun dir cMs xm _ ei cP =>
+        .groupRotJoin dir cand.hdr cMs xm joinMask joinPlan cP ei.plan infoK.plan
 
 /-- True iff `tf` is an immediate jump to the enclosing join block (label `0`). -/
 def isJumpZero {rs : List Ty} : TFlat rs → Bool
   | .jump 0 _ => true
   | _ => false
 
+/-- Prepend a header step to each candidate below `opCap` by direct structural recursion. -/
+def prependStepCands (st : HdrStep) (opCap : Nat) : List HdrCand → List HdrCand
+  | [] => []
+  | c :: cs =>
+    let rest := prependStepCands st opCap cs
+    if c.hdrOps < opCap then { c with hdr := st :: c.hdr, hdrOps := c.hdrOps + 1 } :: rest
+    else rest
+
+/-- Chain `.test tdir` onto at most `fuel` candidates below `maxT`, ending with `tail`. -/
+def chainTestCands (maxT : Nat) (tdir : Bool) (exJumps : JumpCounts) (exSz : Nat) :
+    List HdrCand → Nat → List HdrCand → List HdrCand
+  | [], _, tail => tail
+  | _, 0, tail => tail
+  | c' :: cs, fuel + 1, tail =>
+    if c'.hdrTests < maxT then
+      { c' with
+        hdr := .test tdir :: c'.hdr
+        hdrTests := c'.hdrTests + 1
+        testExitJumps := mergeJumps exJumps c'.testExitJumps
+        testExitSize := exSz + c'.testExitSize } ::
+        chainTestCands maxT tdir exJumps exSz cs fuel tail
+    else chainTestCands maxT tdir exJumps exSz cs (fuel + 1) tail
+
 mutual
 /-- Strictly linear single-pass bottom-up analyzer on `TFlat rs`: computes rotation plans,
-liveness, jump counts, straight-line header candidates, chained join-exit header candidates
-(deepest-header first, bounded by `maxJoinHdrOps` / `maxJoinHdrTests`), and inner single-block
-`.group` summaries without ever re-traversing any subtree. -/
+liveness, jump counts, straight-line and chained `&&`-header candidates (deepest-header first,
+bounded by `maxJoinHdrOps` / `maxHdrTests`), and inner single-block `.group` summaries without
+re-traversing subtrees (`match` destructuring keeps call-by-name `whnf` `O(n)` too). -/
 def analyzeTFlat (cfg : RotConfig) {rs : List Ty} (nv : Nat) : TFlat rs → PlanInfo
   | .let_ (ts := ts) op k =>
-    let ki := analyzeTFlat cfg (nv + ts.length) k
-    let safe := isSafeHdrOp op.code
-    let cand? := match ki.cand? with
-      | some c =>
-        if safe && c.hdrOps < cfg.maxHdrOps then
-          some { c with hdr := .let_ ts :: c.hdr, hdrOps := c.hdrOps + 1 }
-        else none
-      | none => none
-    let joinCands :=
-      if safe then
-        ki.joinCands.filterMap fun c =>
-          if c.hdrOps < cfg.maxJoinHdrOps then
-            some { c with hdr := .let_ ts :: c.hdr, hdrOps := c.hdrOps + 1 }
-          else none
-      else []
-    compressInfo ⟨.letP ki.plan, ki.hasRot, 1 + ki.size, ki.noGroup,
-      addIdxArgs nv op.args ki.live, ki.jumps, ki.condJumps, cand?, joinCands, none⟩
+    match analyzeTFlat cfg (nv + ts.length) k with
+    | ⟨kp, kr, ksz, kng, kmc, kl, kj, kcj, kcands, _⟩ =>
+      let opCap := Nat.max cfg.maxHdrOps cfg.maxJoinHdrOps
+      let cands := if isSafeHdrOp op.code then prependStepCands (.let_ ts) opCap kcands else []
+      let p := if kr then .letP kp else .leaf
+      ⟨p, kr, 1 + ksz, kng, kmc, addIdxArgs nv op.args kl, kj, kcj, cands, none⟩
   | .load t a k =>
-    let ki := analyzeTFlat cfg (nv + 1) k
-    let cand? := match ki.cand? with
-      | some c =>
-        if c.hdrOps < cfg.maxHdrOps then
-          some { c with hdr := .load t :: c.hdr, hdrOps := c.hdrOps + 1 }
-        else none
-      | none => none
-    let joinCands :=
-      ki.joinCands.filterMap fun c =>
-        if c.hdrOps < cfg.maxJoinHdrOps then
-          some { c with hdr := .load t :: c.hdr, hdrOps := c.hdrOps + 1 }
-        else none
-    compressInfo ⟨.loadP ki.plan, ki.hasRot, 1 + ki.size, ki.noGroup,
-      addIdxArgs nv (ts := [i64]) (a, ()) ki.live, ki.jumps, ki.condJumps,
-      cand?, joinCands, none⟩
+    match analyzeTFlat cfg (nv + 1) k with
+    | ⟨kp, kr, ksz, kng, _, kl, kj, kcj, kcands, _⟩ =>
+      let opCap := Nat.max cfg.maxHdrOps cfg.maxJoinHdrOps
+      let cands := prependStepCands (.load t) opCap kcands
+      let p := if kr then .loadP kp else .leaf
+      ⟨p, kr, 1 + ksz, kng, true, addIdxArgs nv (ts := [i64]) (a, ()) kl, kj, kcj, cands, none⟩
   | .store v a k =>
-    let ki := analyzeTFlat cfg nv k
-    let l := addIdxArgs nv (ts := [_, i64]) (v, a, ()) ki.live
-    compressInfo ⟨.storeP ki.plan, ki.hasRot, 1 + ki.size, ki.noGroup,
-      l, ki.jumps, ki.condJumps, none, [], none⟩
+    match analyzeTFlat cfg nv k with
+    | ⟨kp, kr, ksz, kng, _, kl, kj, kcj, _, _⟩ =>
+      let l := addIdxArgs nv (ts := [_, i64]) (v, a, ()) kl
+      let p := if kr then .storeP kp else .leaf
+      ⟨p, kr, 1 + ksz, kng, true, l, kj, kcj, [], none⟩
   | .call _ (bs := bs) args k =>
-    let ki := analyzeTFlat cfg (nv + bs.length) k
-    compressInfo ⟨.callP ki.plan, ki.hasRot, 1 + ki.size, ki.noGroup,
-      addIdxArgs nv args ki.live, ki.jumps, ki.condJumps, none, [], none⟩
+    match analyzeTFlat cfg (nv + bs.length) k with
+    | ⟨kp, kr, ksz, kng, _, kl, kj, kcj, _, _⟩ =>
+      let p := if kr then .callP kp else .leaf
+      ⟨p, kr, 1 + ksz, kng, true, addIdxArgs nv args kl, kj, kcj, [], none⟩
   | .jnz c t e =>
-    let ti := analyzeTFlat cfg nv t
-    let ei := analyzeTFlat cfg nv e
-    let ct := match t with | .jump j _ => [(j, 1)] | _ => ti.condJumps
-    let ce := match e with | .jump j _ => [(j, 1)] | _ => ei.condJumps
-    let sC := addIdxArgs nv (ts := [.bool]) (c, ()) .empty
-    let l := trieUnion sC (trieUnion ti.live ei.live)
-    let cand : HdrCand := ⟨[], 0, 0, toArmSnap ti ct, toArmSnap ei ce⟩
-    let chainT : List HdrCand :=
-      if isJumpZero e then
-        ti.joinCands.filterMap fun c' =>
-          if c'.hdrTests < cfg.maxJoinHdrTests then
-            some { c' with hdr := .test true :: c'.hdr, hdrTests := c'.hdrTests + 1 }
-          else none
-      else []
-    let chainE : List HdrCand :=
-      if isJumpZero t then
-        ei.joinCands.filterMap fun c' =>
-          if c'.hdrTests < cfg.maxJoinHdrTests then
-            some { c' with hdr := .test false :: c'.hdr, hdrTests := c'.hdrTests + 1 }
-          else none
-      else []
-    compressInfo ⟨.jnzP ti.plan ei.plan, ti.hasRot || ei.hasRot, 1 + ti.size + ei.size,
-      ti.noGroup && ei.noGroup, l, mergeJumps ti.jumps ei.jumps, mergeJumps ct ce,
-      some cand, chainT ++ chainE ++ [cand], none⟩
+    match analyzeTFlat cfg nv t, analyzeTFlat cfg nv e with
+    | ⟨tp, tr, tsz, tng, tmc, tl, tj, tcj, tcands, _⟩,
+      ⟨ep, er, esz, eng, emc, el, ej, ecj, ecands, _⟩ =>
+      let ct := match t with | .jump j _ => [(j, 1)] | _ => tcj
+      let ce := match e with | .jump j _ => [(j, 1)] | _ => ecj
+      let sC := addIdxArgs nv (ts := [.bool]) (c, ()) .empty
+      let l := trieUnion sC (trieUnion tl el)
+      let cand : HdrCand := ⟨[], 0, 0, [], 0,
+        ⟨tp, tsz, tng, tmc, tl, tj, ct⟩, ⟨ep, esz, eng, emc, el, ej, ce⟩⟩
+      let maxT := Nat.max cfg.maxHdrTests cfg.maxJoinHdrTests
+      let tailE :=
+        if isJumpZero t || (tng && tsz ≤ cfg.maxTestExitSize) then
+          chainTestCands maxT false tj tsz ecands 7 [cand]
+        else [cand]
+      let outCands :=
+        if isJumpZero e || (eng && esz ≤ cfg.maxTestExitSize) then
+          chainTestCands maxT true ej esz tcands 7 tailE
+        else tailE
+      let hr := tr || er
+      let p := if hr then .jnzP tp ep else .leaf
+      ⟨p, hr, 1 + tsz + esz, tng && eng, tmc || emc, l, mergeJumps tj ej, mergeJumps ct ce,
+        outCands, none⟩
   | .jump j args =>
-    ⟨.leaf, false, 1, true, addIdxArgs nv args .empty, [(j, 1)], [], none, [], none⟩
+    ⟨.leaf, false, 1, true, false, addIdxArgs nv args .empty, [(j, 1)], [], [], none⟩
   | .ret vs =>
-    ⟨.leaf, false, 1, true, addIdxArgs nv vs .empty, [], [], none, [], none⟩
+    ⟨.leaf, false, 1, true, false, addIdxArgs nv vs .empty, [], [], [], none⟩
   | .exit _ args =>
-    ⟨.leaf, false, 1, true, addIdxArgs nv args .empty, [], [], none, [], none⟩
-  | .hlt => ⟨.leaf, false, 1, true, .empty, [], [], none, [], none⟩
+    ⟨.leaf, false, 1, true, false, addIdxArgs nv args .empty, [], [], [], none⟩
+  | .hlt => ⟨.leaf, false, 1, true, false, .empty, [], [], [], none⟩
   | .group (sig := [ts]) (.cons b .nil) k =>
-    let bi := analyzeTFlat cfg (nv + ts.length) b
-    let ki := analyzeTFlat cfg nv k
-    let totLive := trieUnion bi.live ki.live
-    let outJumps := shiftJumps 1 (mergeJumps bi.jumps ki.jumps)
-    let outCond := shiftJumps 1 (mergeJumps bi.condJumps ki.condJumps)
-    let totSize := 1 + bi.size + ki.size
-    let baseRp? :=
-      match bi.cand? with
-      | some cand => decideRot cfg ts nv b cand ki
-      | none => none
-    let rp? := match baseRp? with
-      | some rp => some rp
+    match analyzeTFlat cfg (nv + ts.length) b, analyzeTFlat cfg nv k with
+    | ⟨bp, br, bsz, _, _, bl, bj, bcj, bcands, bjg⟩,
+      ki@⟨kp, kr, ksz, _, _, kl, kj, kcj, kcands, _⟩ =>
+      let totLive := trieUnion bl kl
+      let outJumps := shiftJumps 1 (mergeJumps bj kj)
+      let outCond := shiftJumps 1 (mergeJumps bcj kcj)
+      let totSize := 1 + bsz + ksz
+      let baseRp? := bcands.findSome? fun cand => decideRot cfg ts nv b cand ki
+      let rp? := match baseRp? with
+        | some rp => some rp
+        | none =>
+          match b, bjg with
+          | .group (sig := [_]) (.cons _ .nil) hdrBody, some jg =>
+            if getJumpCount 0 jg.joinJumps == 0 && getJumpCount 1 jg.joinJumps == 0 then
+              let joinMask := liveMaskOf nv ts.length jg.joinLive
+              jg.hdrCands.findSome? fun cand =>
+                decideRotJoin cfg ts nv joinMask jg.joinPlan hdrBody cand ki
+            else none
+          | _, _ => none
+      let jg : JoinGroupInfo := ⟨bp, bl, bj, kcands⟩
+      match rp? with
+      | some rp => ⟨rp, true, totSize, false, true, totLive, outJumps, outCond, [], some jg⟩
       | none =>
-        match b, bi.joinGroup? with
-        | .group (sig := [_]) (.cons _ .nil) hdrBody, some jg =>
-          if getJumpCount 0 jg.joinJumps == 0 && getJumpCount 1 jg.joinJumps == 0 then
-            let joinMask := liveMaskOf nv ts.length jg.joinLive
-            jg.hdrCands.findSome? fun cand =>
-              decideRotJoin cfg ts nv joinMask jg.joinPlan hdrBody cand ki
-          else none
-        | _, _ => none
-    let jg : JoinGroupInfo := ⟨bi.plan, bi.live, bi.jumps, ki.joinCands⟩
-    match rp? with
-    | some rp => ⟨rp, true, totSize, false, totLive, outJumps, outCond, none, [], some jg⟩
-    | none =>
-      compressInfo ⟨.groupKeep [bi.plan] ki.plan, bi.hasRot || ki.hasRot, totSize, false,
-        totLive, outJumps, outCond, none, [], some jg⟩
+        let hr := br || kr
+        let p := if hr then .groupKeep [bp] kp else .leaf
+        ⟨p, hr, totSize, false, true, totLive, outJumps, outCond, [], some jg⟩
   | .group (sig := sig) bs k =>
-    let (bsP, bHasRot, bSz, bLive, bJumps, bCond) := analyzeTBlocks cfg nv bs
-    let ki := analyzeTFlat cfg nv k
-    compressInfo ⟨.groupKeep bsP ki.plan, bHasRot || ki.hasRot, 1 + bSz + ki.size, false,
-      trieUnion bLive ki.live, shiftJumps sig.length (mergeJumps bJumps ki.jumps),
-      shiftJumps sig.length (mergeJumps bCond ki.condJumps), none, [], none⟩
+    match analyzeTBlocks cfg nv bs, analyzeTFlat cfg nv k with
+    | (bsP, bHasRot, bSz, bLive, bJumps, bCond), ⟨kp, kr, ksz, _, _, kl, kj, kcj, _, _⟩ =>
+      let hr := bHasRot || kr
+      let p := if hr then .groupKeep bsP kp else .leaf
+      ⟨p, hr, 1 + bSz + ksz, false, true, trieUnion bLive kl,
+        shiftJumps sig.length (mergeJumps bJumps kj),
+        shiftJumps sig.length (mergeJumps bCond kcj), [], none⟩
 
 /-- Block-list companion for `analyzeTFlat`. -/
 def analyzeTBlocks (cfg : RotConfig) {rs : List Ty} (nv : Nat) :
@@ -1196,10 +1243,9 @@ def analyzeTBlocks (cfg : RotConfig) {rs : List Ty} (nv : Nat) :
     List RotPlan × Bool × Nat × Trie Unit × JumpCounts × JumpCounts
   | _, .nil => ([], false, 0, .empty, [], [])
   | _, .cons (ts := ts) b bs =>
-    let bi := analyzeTFlat cfg (nv + ts.length) b
-    let (ps, hr, sz, l, jc, cj) := analyzeTBlocks cfg nv bs
-    (bi.plan :: ps, bi.hasRot || hr, bi.size + sz, trieUnion bi.live l,
-      mergeJumps bi.jumps jc, mergeJumps bi.condJumps cj)
+    match analyzeTFlat cfg (nv + ts.length) b, analyzeTBlocks cfg nv bs with
+    | ⟨bp, br, bsz, _, _, bl, bj, bcj, _, _⟩, (ps, hr, sz, l, jc, cj) =>
+      (bp :: ps, br || hr, bsz + sz, trieUnion bl l, mergeJumps bj jc, mergeJumps bcj cj)
 end
 
 /-- Construct a `RotPlan` directly from a reified `TFlat` body in a single linear pass. -/

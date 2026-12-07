@@ -631,9 +631,9 @@ private theorem groupRotJoin_wp_case (allowHdr dir : Bool) (hdr : HdrPlan)
                       | false => simp [hchkJ] at hval
                       | true =>
                         simp only [hchkJ, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hval
-                        rcases Option.bind_eq_some_iff.1 hval with ⟨⟨sh, armT, armE, _⟩, hvT, hval⟩
                         rcases Option.bind_eq_some_iff.1 hval with
                           ⟨⟨shF, armTF, armEF, _⟩, hvF, hval⟩
+                        rcases Option.bind_eq_some_iff.1 hval with ⟨⟨armT, armE⟩, hpT, hval⟩
                         rcases Option.bind_eq_some_iff.1 hval with ⟨sc, hvC, hval⟩
                         rcases Option.bind_eq_some_iff.1 hval with ⟨sx, hvX, hval⟩
                         rcases Option.bind_eq_some_iff.1 hval with ⟨se, hvE, hval⟩
@@ -641,18 +641,12 @@ private theorem groupRotJoin_wp_case (allowHdr dir : Bool) (hdr : HdrPlan)
                         | false => simp [hchkC] at hval
                         | true =>
                           simp only [hchkC, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hval
-                          have hbt_d := (hbkd (true, ()) (false, ())).get .here xsLvls xsLvls
-                          rw [hbt, hbf] at hbt_d
                           have hdt := (hbkd (true, ()) (true, ())).get .here xsLvls xsLvls
                           rw [hbt] at hdt
                           have hdf := (hbkd (false, ()) (false, ())).get .here xsLvls xsLvls
                           rw [hbf] at hdf
-                          cases hbt_d with | @group _ _ _ _ _ _ _ _ hkdTF =>
                           cases hdt with | @group _ _ _ _ _ _ _ _ hkdT =>
                           cases hdf with | @group _ _ _ _ _ _ _ hjdF hkdF =>
-                          have hsh_eq := (validateHdr_diag_eq hdr
-                            (DiagCtx.append (DiagCtx.zip_self xsLvls) hdiag)
-                            (hkdTF (true, ()) (true, ())) hvT hvF).1
                           have hDiagT := hkdT (true, ()) (true, ())
                           have hDiagF := hkdF (true, ()) (true, ())
                           have hDiagJ := hjdF (false, ()) (false, ())
@@ -660,12 +654,12 @@ private theorem groupRotJoin_wp_case (allowHdr dir : Bool) (hdr : HdrPlan)
                             (hbk (false, ()) (.dead, ())).get .here xsLvls (tupAllNone ts)
                           rw [hbf] at hwk0
                           obtain ⟨_, _, he10, _, _⟩ := wf_group_lhs hwk0
-                          have mkNds (heq : trieUnion sh
+                          have mkNds (heq : trieUnion shF
                               (trieUnion sj (trieUnion sc (trieUnion sx se))) = s) :
                               NoneDeadOpt shF Gk ∧ NoneDeadOpt sj Gk ∧ NoneDeadOpt sc Gk ∧
                                 NoneDeadOpt sx Gk ∧ NoneDeadOpt se Gk := by
                             subst heq; let ul := TrieSub.union_left; let ur := TrieSub.union_right
-                            exact ⟨hsh_eq ▸ NoneDeadOpt.sub (ul _ _) hnd,
+                            exact ⟨NoneDeadOpt.sub (ul _ _) hnd,
                               NoneDeadOpt.sub ((ul _ _).trans (ur _ _)) hnd,
                               NoneDeadOpt.sub (((ul _ _).trans (ur _ _)).trans (ur _ _)) hnd,
                               NoneDeadOpt.sub ((((ul _ _).trans (ur _ _)).trans (ur _ _)).trans
@@ -841,7 +835,7 @@ private theorem groupRotJoin_wp_case (allowHdr dir : Bool) (hdr : HdrPlan)
                               have hDT_c := mkJoinWpD xs (toArgTup xs)
                                 (by rw [vals_tupSelectArgs, toArgTup_vals]) jLbl J_src hDT
                               obtain ⟨_, _, _, hnd_o, hG_o, hdiag_o, hwk_o, hwkd_o, hwf_o⟩ :=
-                                hdrPeel_wf_src dir true hdr contMasks hvT hchkC
+                                hdrPeel_wf_src dir true hdr contMasks hpT hchkC
                                   (hb₁_k (true, ()) (mkJoinLbl (toArgTup xs), ())) hDiagT
                                   (hb₁_2 (mkJoinLbl (toArgTup xs), ()) (J_join_src xs, ()))
                                   (NoneDeadOpt.append_someVars hnd_sc xsLvls xs)
@@ -989,7 +983,8 @@ private theorem groupRotJoin_wp_case (allowHdr dir : Bool) (hdr : HdrPlan)
                                       joinMask xsMask hsub_mask xs)
                                     .dead (mkJSrc mkFn J_rot) (CtxPred.cons trivial hD)
                                   obtain ⟨_, _, _, hnd_o, hG_o, hdiag_o, hwk_o, hwkd_o, hwf_o⟩ :=
-                                    hdrPeel_wf_src dir false hdr hMasks hvF hchkX_hdr
+                                    hdrPeel_wf_src dir false hdr hMasks
+                                      (peelHdrK_of_validateHdr hdr hvF) hchkX_hdr
                                       (hb₁_xk (true, ()) (mkJoinLbl xsDummy, ())) hDiagF
                                       (hb₁_x2 (mkJoinLbl xsDummy, ()) (J_join_src xs, ()))
                                       (checkDeadMask_noneDeadOpt ts xsMask hchkX_ts _ hnd_sx)
@@ -1136,8 +1131,8 @@ private theorem rewriteRotWith_wp : (allowHdr : Bool) → (plan : RotPlan) →
         | nil =>
           rcases hwk.rhs_group with ⟨bk, kk, rfl, hbk, hkk⟩; rcases hwk_diag.group_inv with
             ⟨hbkd, hkkd⟩; dsimp only [validateRotPlanWith] at hval
-          rcases Option.bind_eq_some_iff.1 hval with ⟨⟨sh, armT, armE, _⟩, hvT, hval⟩
           rcases Option.bind_eq_some_iff.1 hval with ⟨⟨shF, armTF, armEF, _⟩, hvF, hval⟩
+          rcases Option.bind_eq_some_iff.1 hval with ⟨⟨armT, armE⟩, hpT, hval⟩
           rcases Option.bind_eq_some_iff.1 hval with ⟨sc, hvC, hval⟩
           rcases Option.bind_eq_some_iff.1 hval with ⟨sx, hvX, hval⟩
           rcases Option.bind_eq_some_iff.1 hval with ⟨se, hvE, hval⟩
@@ -1146,14 +1141,12 @@ private theorem rewriteRotWith_wp : (allowHdr : Bool) → (plan : RotPlan) →
           | true =>
             simp only [hchkC, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hval
             let xsLvls := Tup.levels ts nv
-            have hsh_eq := (validateHdr_diag_eq hdr (DiagCtx.append (DiagCtx.zip_self xsLvls)
-              hdiag) ((hbkd (true, ()) (false, ())).get .here xsLvls xsLvls) hvT hvF).1
             have hDiagT := (hbkd (true, ()) (true, ())).get .here xsLvls xsLvls
             have hDiagF := (hbkd (false, ()) (false, ())).get .here xsLvls xsLvls
-            have mkNds (heq : trieUnion sh (trieUnion sc (trieUnion sx se)) = s) :
+            have mkNds (heq : trieUnion shF (trieUnion sc (trieUnion sx se)) = s) :
                 NoneDeadOpt shF Gk ∧ NoneDeadOpt sc Gk ∧ NoneDeadOpt sx Gk ∧ NoneDeadOpt se Gk := by
               subst heq; let ul := TrieSub.union_left; let ur := TrieSub.union_right
-              exact ⟨hsh_eq ▸ NoneDeadOpt.sub (ul _ _) hnd, NoneDeadOpt.sub ((ul _ _).trans
+              exact ⟨NoneDeadOpt.sub (ul _ _) hnd, NoneDeadOpt.sub ((ul _ _).trans
                 (ur _ _)) hnd, NoneDeadOpt.sub (((ul _ _).trans (ur _ _)).trans (ur _ _)) hnd,
                 NoneDeadOpt.sub (((ur _ _).trans (ur _ _)).trans (ur _ _)) hnd⟩
             let rotPost (J_rot : Cont (rotSig hdr contMasks ts)) jLbl : Prop :=
@@ -1220,7 +1213,7 @@ private theorem rewriteRotWith_wp : (allowHdr : Bool) → (plan : RotPlan) →
                 J_rot (vals rotArgs) m' := by
               apply hcl_rot (vals rotArgs) m'
               obtain ⟨_, _, _, hnd_o, hG_o, hdiag_o, hwk_o, hwkd_o, hwf_o⟩ := hdrPeel_wf_src dir
-                true hdr contMasks hvT hchkC ((hbk (true, ()) (jLbl, ())).get .here xsLvls _)
+                true hdr contMasks hpT hchkC ((hbk (true, ()) (jLbl, ())).get .here xsLvls _)
                 hDiagT ((hb (jLbl, ()) (J_src, ())).get .here _ xs) (NoneDeadOpt.append_someVars
                   hnd_sc xsLvls xs) (SomeValEq.append_someVars hG xs)
                 (DiagCtx.append (DiagCtx.zip_self xsLvls) hdiag) hv xs hbr
@@ -1297,7 +1290,8 @@ private theorem rewriteRotWith_wp : (allowHdr : Bool) → (plan : RotPlan) →
                     rw [hexit_eq', splitTail_hdrSelect], hexit_eq']
                   let xsOpt := tupWiden ts xsMask (tupSelectVals ts xsMask xs)
                   obtain ⟨_, _, _, hnd_o, hG_o, hdiag_o, hwk_o, hwkd_o, hwf_o⟩ := hdrPeel_wf_src dir
-                    false hdr hMasks hvF hchkX.2 ((hbk (false, ()) _).get .here xsLvls xsOpt) hDiagF
+                    false hdr hMasks (peelHdrK_of_validateHdr hdr hvF) hchkX.2
+                    ((hbk (false, ()) _).get .here xsLvls xsOpt) hDiagF
                     ((hb _ (mkJSrc mkFn J_rot, ())).get .here xsOpt xs)
                     (checkDeadMask_noneDeadOpt ts xsMask hchkX.1 _ hnd_sx)
                     (SomeValEq.append_tupWiden_tupSelectVals hG ts xsMask rfl)

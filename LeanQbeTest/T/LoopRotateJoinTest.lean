@@ -556,7 +556,211 @@ theorem advBadJoinSubset_noop :
     Func.loopRotateWithPlan badJoinSubsetPlan wrapJoinAndLoop = wrapJoinAndLoop := by
   t_kernel_rfl
 
-/-! ## 5. Real-Corpus Check & `#assert_std3` -/
+/-! ## 5. Direct `.groupRot` Multi-Test `&&`-Chain & Single-Latch Multi-Block Body -/
+
+mutual
+private def firstRotInfo? :
+    RotPlan → Option (Bool × HdrPlan × List (List Bool) × ExitMode)
+  | .leaf => none
+  | .groupRot dir hdr c exitMode _ _ _ => some (dir, hdr, c, exitMode)
+  | .letP p | .loadP p | .storeP p | .callP p => firstRotInfo? p
+  | .jnzP t e => firstRotInfo? t <|> firstRotInfo? e
+  | .groupKeep bs k => firstRotInfoList? bs <|> firstRotInfo? k
+  | .groupRotJoin _ _ _ _ _ j c e k =>
+    firstRotInfo? j <|> firstRotInfo? c <|> firstRotInfo? e <|> firstRotInfo? k
+
+private def firstRotInfoList? :
+    List RotPlan → Option (Bool × HdrPlan × List (List Bool) × ExitMode)
+  | [] => none
+  | p :: ps => firstRotInfo? p <|> firstRotInfoList? ps
+end
+
+/-- `while (j > 0 && a[j - 1] > x) { acc += a[j - 1]; j--; } return acc;` without an exit join
+group: each header test exits directly via `.ret`, exercising `.groupRot` with `HdrStep.test`. -/
+def andChainDirectLoop : Func [i64, i64, i64] [i64] := fun _ _ (base, x, j0, ()) =>
+  loop1 (ts := [i64, i64])
+    (fun loop (j, acc, ()) =>
+      .let_ (op2 (.sgt i64) (.var j) (.imm 0)) fun (c0, ()) =>
+      .jnz (.var c0)
+        (.let_ (op2 (.sub i64) (.var j) (.imm 1)) fun (jm1, ()) =>
+         .let_ (op2 (.shl i64) (.var jm1) (.imm 3)) fun (off, ()) =>
+         .let_ (op2 (.add i64) (.var base) (.var off)) fun (ptr, ()) =>
+         .load i64 (.var ptr) fun v =>
+         .let_ (op2 (.sgt i64) (.var v) (.var x)) fun (c1, ()) =>
+         .jnz (.var c1)
+           (.let_ (op2 (.add i64) (.var acc) (.var v)) fun (acc', ()) =>
+            .jump loop (.var jm1, .var acc', ()))
+           (.ret (.var acc, ())))
+        (.ret (.var acc, ())))
+    (fun loop => .jump loop (.var j0, .imm 0, ()))
+
+theorem andChainDirectLoop_plan_check :
+    firstRotInfo? (buildRotPlan (as := [i64, i64, i64]) defaultRotConfig
+      (reifyFunc andChainDirectLoop)) =
+      some (true,
+        [.let_ [.bool], .test true, .let_ [i64], .let_ [i64], .let_ [i64],
+         .load i64, .let_ [.bool]],
+        [[false], [], [true], [false], [false], [true], [false]],
+        .inline) := by
+  t_kernel_rfl
+
+theorem andChainDirectLoop_wf : andChainDirectLoop.Wf := by t_wf_reify
+
+theorem andChainDirectLoop_rot_wf : (Func.loopRotate andChainDirectLoop).Wf :=
+  Func.loopRotate_wf andChainDirectLoop_wf
+
+theorem andChainDirectLoop_rot_checkTFlat :
+    Func.checkTFlat (Func.loopRotate andChainDirectLoop) = true := by
+  t_kernel_rfl
+
+theorem andChainDirectLoop_flat_parity :
+    OptFlatLoop.loopRotateFlat [i64, i64, i64] (reifyFunc andChainDirectLoop) =
+      reifyFunc (Func.loopRotate andChainDirectLoop) := by
+  t_kernel_rfl
+
+theorem andChainDirectLoop_flat_denote_eq :
+    denoteFunc (as := [i64, i64, i64])
+      (OptFlatLoop.loopRotateFlat [i64, i64, i64] (reifyFunc andChainDirectLoop)) =
+      Func.loopRotate andChainDirectLoop := by
+  rw [OptFlatLoop.denoteFunc_loopRotateFlat _ defaultRotConfig
+      (PassFlatKit.reifyFunc_wfCheck andChainDirectLoop_wf)]
+  change Func.loopRotate (Func.renorm andChainDirectLoop) = Func.loopRotate andChainDirectLoop
+  rw [Func.renorm_eq_self andChainDirectLoop_wf]
+
+/-- Reference specification for `andChainDirectLoop`. -/
+def andChainDirectModel (xs : List (BitVec 64)) (x : BitVec 64) : Nat → BitVec 64 → BitVec 64
+  | 0, acc => acc
+  | n + 1, acc =>
+    let v := xs.getD n 0#64
+    if BitVec.slt x v then andChainDirectModel xs x n (acc + v) else acc
+
+theorem andChainDirectLoop_src_spec (Γ : Env) (base x : BitVec 64)
+    (xs : List (BitVec 64)) (n0 : Nat) (hn0 : n0 ≤ xs.length) (hbig : n0 < 2 ^ 63)
+    (R : Mem 64 → Prop) (m : Mem 64) (hm : (array (t := i64) base xs ⋆ R) m) (X : XPost) :
+    Func.spec Γ andChainDirectLoop (base, x, BitVec.ofNat 64 n0, ()) m
+      (fun (r, ()) m' => r = andChainDirectModel xs x n0 0#64 ∧ m' = m) X := by
+  dsimp only [Func.spec, Func.wp, andChainDirectLoop]
+  refine wp_loop1 _ _
+    (fun k (p : Tup Val [i64, i64]) m' =>
+      ∃ j, j ≤ xs.length ∧ j < 2 ^ 63 ∧ k = j ∧ p.1 = BitVec.ofNat 64 j ∧ m' = m ∧
+        andChainDirectModel xs x j p.2.1 = andChainDirectModel xs x n0 0#64) ?_ ?_
+  · rintro J k ⟨jv, acc, ⟨⟩⟩ m' hJ ⟨j, hjlen, hjbig, hk, hjv, rfl, hinv⟩
+    dsimp only at hjv hinv
+    subst hjv
+    dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, liftCmp,
+      CmpOp.evalBits, CmpOp.evalBool, Ty.hasFloat, i64, Closed]
+    cases j with
+    | zero =>
+      have hirr : BitVec.slt 0#64 0#64 = false := by decide
+      simp only [show (0 : BitVec 64) = 0#64 from rfl, hirr, Bool.false_eq_true, ↓reduceIte]
+      constructor
+      · intro h; cases h
+      · intro _
+        refine ⟨?_, trivial⟩
+        simpa [andChainDirectModel] using hinv
+    | succ n =>
+      have hpos : BitVec.slt 0#64 (BitVec.ofNat 64 (n + 1)) = true := by
+        rw [slt_zero_ofNat64 (n + 1) hjbig]; exact decide_eq_true (Nat.succ_pos n)
+      refine ⟨fun _ => ?_, fun hf => by
+        change BitVec.slt 0#64 (BitVec.ofNat 64 (n + 1)) = false at hf; rw [hpos] at hf; cases hf⟩
+      have hn_len : n < xs.length := by omega
+      have hsub : BitVec.ofNat 64 (n + 1) - 1#64 = BitVec.ofNat 64 n := by
+        apply BitVec.eq_of_toNat_eq
+        have h1 : (BitVec.ofNat 64 (n + 1)).toNat = n + 1 := by simp [BitVec.toNat_ofNat]; omega
+        have hle : 1#64 ≤ BitVec.ofNat 64 (n + 1) := by rw [BitVec.le_def]; simp [h1]
+        rw [BitVec.toNat_sub_of_le hle, h1]; simp [BitVec.toNat_ofNat]; omega
+      have h3 : (3 : BitVec 64).toNat % 64 = 3 := by decide
+      have hshift : BitVec.ofNat 64 n <<< ((3 : BitVec 64).toNat % 64) =
+          BitVec.ofNat 64 (8 * n) := by
+        rw [h3]; apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_shiftLeft]; simp only [BitVec.toNat_ofNat]
+        rw [Nat.shiftLeft_eq, show (2 ^ 3 : Nat) = 8 from rfl, Nat.mul_comm,
+          Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod]
+      have hld : loadVal m' i64
+          (base + (BitVec.ofNat 64 (n + 1) - 1#64) <<< ((3 : BitVec 64).toNat % 64)) =
+          some xs[n] := by
+        rw [hsub, hshift]; exact loadVal_array (t := i64) (by decide) hn_len hm
+      refine ⟨xs[n], hld, ?_⟩
+      have hgetD : xs[n]?.getD 0#64 = xs[n] := by simp [List.getElem?_eq_getElem hn_len]
+      by_cases hgt : BitVec.slt x xs[n]
+      · refine ⟨fun _ => ?_, fun hf => by rw [hgt] at hf; cases hf⟩
+        rw [show (1 : BitVec 64) = 1#64 from rfl, hsub]
+        refine hJ n (BitVec.ofNat 64 n, acc + xs[n], ()) m' (by omega)
+          ⟨n, by omega, by omega, rfl, rfl, rfl, ?_⟩
+        simpa [andChainDirectModel, hgetD, hgt] using hinv
+      · have hgtF : BitVec.slt x xs[n] = false := Bool.eq_false_iff.mpr hgt
+        constructor
+        · intro ht; rw [hgtF] at ht; cases ht
+        · intro _
+          refine ⟨?_, rfl⟩
+          simpa [andChainDirectModel, hgetD, hgtF] using hinv
+  · intro J hJ
+    dsimp only [wp, vals, Arg.val, Closed]
+    exact hJ n0 (BitVec.ofNat 64 n0, 0#64, ()) m ⟨n0, hn0, hbig, rfl, rfl, rfl, rfl⟩
+
+theorem andChainDirectLoop_rot_spec (Γ : Env) (base x : BitVec 64)
+    (xs : List (BitVec 64)) (n0 : Nat) (hn0 : n0 ≤ xs.length) (hbig : n0 < 2 ^ 63)
+    (R : Mem 64 → Prop) (m : Mem 64) (hm : (array (t := i64) base xs ⋆ R) m) (X : XPost) :
+    Func.spec Γ (Func.loopRotate andChainDirectLoop) (base, x, BitVec.ofNat 64 n0, ()) m
+      (fun (r, ()) m' => r = andChainDirectModel xs x n0 0#64 ∧ m' = m) X :=
+  Func.loopRotate_spec andChainDirectLoop_wf defaultRotConfig
+    (andChainDirectLoop_src_spec Γ base x xs n0 hn0 hbig R m hm X)
+
+/-- Multi-block loop body (`!contInfo.noGroup`) with a single conditional exit latch
+(`backJumps = 1`), rotated cleanly via `singleLatchBody`. -/
+def multiBlockSingleLatchLoop : Func [i64, i64] [i64] := fun _ _ (n0, cap, ()) =>
+  loop1 (ts := [i64, i64])
+    (fun loop (i, acc, ()) =>
+      .let_ (op2 (.sgt i64) (.var i) (.imm 0)) fun (c0, ()) =>
+      .jnz (.var c0)
+        (.group (sig := [[i64]])
+          (fun (_, ()) => .cons (fun (step, ()) =>
+            .let_ (op2 (.add i64) (.var acc) (.var step)) fun (acc', ()) =>
+            .let_ (op2 (.sub i64) (.var i) (.imm 1)) fun (i', ()) =>
+            .let_ (op2 (.slt i64) (.var acc') (.var cap)) fun (ok, ()) =>
+            .jnz (.var ok)
+              (.jump loop (.var i', .var acc', ()))
+              (.ret (.var acc', ()))) .nil)
+          (fun (joinStep, ()) =>
+            .let_ (op2 (.and i64) (.var i) (.imm 1)) fun (odd, ()) =>
+            .let_ (op2 (.ne i64) (.var odd) (.imm 0)) fun (isOdd, ()) =>
+            .jnz (.var isOdd)
+              (.jump joinStep (.var i, ()))
+              (.jump joinStep (.imm 1, ()))))
+        (.ret (.var acc, ())))
+    (fun loop => .jump loop (.var n0, .imm 0, ()))
+
+theorem multiBlockSingleLatch_plan_check :
+    firstRotInfo? (buildRotPlan (as := [i64, i64]) defaultRotConfig
+      (reifyFunc multiBlockSingleLatchLoop)) =
+      some (true, [.let_ [.bool]], [[false]], .inline) := by
+  t_kernel_rfl
+
+theorem multiBlockSingleLatch_wf : multiBlockSingleLatchLoop.Wf := by t_wf_reify
+
+theorem multiBlockSingleLatch_rot_wf : (Func.loopRotate multiBlockSingleLatchLoop).Wf :=
+  Func.loopRotate_wf multiBlockSingleLatch_wf
+
+theorem multiBlockSingleLatch_rot_checkTFlat :
+    Func.checkTFlat (Func.loopRotate multiBlockSingleLatchLoop) = true := by
+  t_kernel_rfl
+
+theorem multiBlockSingleLatch_flat_parity :
+    OptFlatLoop.loopRotateFlat [i64, i64] (reifyFunc multiBlockSingleLatchLoop) =
+      reifyFunc (Func.loopRotate multiBlockSingleLatchLoop) := by
+  t_kernel_rfl
+
+theorem multiBlockSingleLatch_flat_denote_eq :
+    denoteFunc (as := [i64, i64])
+      (OptFlatLoop.loopRotateFlat [i64, i64] (reifyFunc multiBlockSingleLatchLoop)) =
+      Func.loopRotate multiBlockSingleLatchLoop := by
+  rw [OptFlatLoop.denoteFunc_loopRotateFlat _ defaultRotConfig
+      (PassFlatKit.reifyFunc_wfCheck multiBlockSingleLatch_wf)]
+  change Func.loopRotate (Func.renorm multiBlockSingleLatchLoop) =
+    Func.loopRotate multiBlockSingleLatchLoop
+  rw [Func.renorm_eq_self multiBlockSingleLatch_wf]
+
+/-! ## 6. Real-Corpus Check & `#assert_std3` -/
 
 #guard lratBytesFns.all fun fn =>
   (OptFlatLoop.loopRotateFlat fn.as
@@ -580,6 +784,11 @@ theorem advBadJoinSubset_noop :
 #assert_std3 LeanQbeTest.T.LoopRotateJoinTest.partialJoinAndLoop_rot_wf
 #assert_std3 LeanQbeTest.T.LoopRotateJoinTest.partialJoinAndLoop_rot_spec
 #assert_std3 LeanQbeTest.T.LoopRotateJoinTest.partialJoinAndLoop_flat_denote_eq
+#assert_std3 LeanQbeTest.T.LoopRotateJoinTest.andChainDirectLoop_rot_wf
+#assert_std3 LeanQbeTest.T.LoopRotateJoinTest.andChainDirectLoop_rot_spec
+#assert_std3 LeanQbeTest.T.LoopRotateJoinTest.andChainDirectLoop_flat_denote_eq
+#assert_std3 LeanQbeTest.T.LoopRotateJoinTest.multiBlockSingleLatch_rot_wf
+#assert_std3 LeanQbeTest.T.LoopRotateJoinTest.multiBlockSingleLatch_flat_denote_eq
 
 end LeanQbeTest.T.LoopRotateJoinTest
 
