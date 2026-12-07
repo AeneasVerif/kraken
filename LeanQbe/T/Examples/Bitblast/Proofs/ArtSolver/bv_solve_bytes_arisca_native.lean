@@ -244,7 +244,7 @@ public theorem bv_solve_bytes_arisca_native_wp (Γ : Env)
                                           sym =>
                                             fsteps
                                             · ftactic =>
-                                                rw [show (1114112 : BitVec 64).toNat = 0x110000
+                                                rw [show (1179648 : BitVec 64).toNat = 0x120000
                                                   from rfl]
                                                 exact ⟨by omega, rfl⟩
                                             · ftactic =>

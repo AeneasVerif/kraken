@@ -1189,6 +1189,127 @@ class TestVibeBvDifferentialSuite(unittest.TestCase):
                 with self.assertRaises(exc_cls):
                     compile_smt2_to_bvp1(smt)
 
+    def test_define_fun_lexical_scoping_no_capture(self) -> None:
+        """Regression for S5-02: end-to-end solver parity on capture-avoiding `define-fun`."""
+        for name, expected, witness, smt in DEFINE_FUN_LEXICAL_CASES:
+            with self.subTest(case=name):
+                enc = compile_smt2_to_bvp1(smt)
+                self.assertEqual(exhaustive_reference_verdict(enc, max_bits=12), expected)
+                res = self.solver.solve_encoded(enc)
+                self.assertEqual(res.status, expected)
+                if expected == "sat":
+                    self.assertTrue(res.model_verified)
+                    self.assertEqual(res.model, witness)
+
+
+DEFINE_FUN_LEXICAL_CASES: list[tuple[str, str, dict[str, int] | None, str]] = [
+    # CE1: caller `let` binding `a` must not capture global `a` inside `f`.
+    (
+        "let_no_capture_sat",
+        "sat",
+        {"a": 0},
+        """
+        (set-logic QF_BV)
+        (declare-const a (_ BitVec 8))
+        (define-fun f ((x (_ BitVec 8))) (_ BitVec 8) (bvadd x a))
+        (assert (= a #x00))
+        (assert (let ((a #x01)) (= (f #x00) #x00)))
+        (check-sat)
+        """,
+    ),
+    # CE2: negation of CE1 is UNSAT (previously reported FALSE SAT with model_verified).
+    (
+        "let_no_capture_unsat",
+        "unsat",
+        None,
+        """
+        (set-logic QF_BV)
+        (declare-const a (_ BitVec 8))
+        (define-fun f ((x (_ BitVec 8))) (_ BitVec 8) (bvadd x a))
+        (assert (= a #x00))
+        (assert (let ((a #x01)) (not (= (f #x00) #x00))))
+        (check-sat)
+        """,
+    ),
+    # CE3: macro-to-macro parameter `a` in `g` must not capture global `a` inside `f`,
+    # while argument `a` passed to `(f a)` still resolves to `g`'s parameter.
+    (
+        "macro_param_no_capture_sat",
+        "sat",
+        {"a": 0},
+        """
+        (set-logic QF_BV)
+        (declare-const a (_ BitVec 8))
+        (define-fun f ((x (_ BitVec 8))) (_ BitVec 8) (bvadd x a))
+        (define-fun g ((a (_ BitVec 8))) (_ BitVec 8) (f a))
+        (assert (= a #x00))
+        (assert (= (g #x01) #x01))
+        (check-sat)
+        """,
+    ),
+    # CE4: caller `let` arg `(f a)` evaluates arg `a` in caller's `let` (#x01) and body
+    # free var `a` in `f`'s lexical global scope (var `a` = #x00) -> #x01.
+    (
+        "let_arg_eval_caller_scope_sat",
+        "sat",
+        {"a": 0},
+        """
+        (set-logic QF_BV)
+        (declare-const a (_ BitVec 8))
+        (define-fun f ((x (_ BitVec 8))) (_ BitVec 8) (bvadd x a))
+        (assert (= a #x00))
+        (assert (let ((a #x01)) (= (f a) #x01)))
+        (check-sat)
+        """,
+    ),
+    # CE5: shadowing `define-const k` after `define-fun f` must not alter `f`'s body.
+    (
+        "globals_snapshot_at_def_time_unsat",
+        "unsat",
+        None,
+        """
+        (set-logic QF_BV)
+        (define-const k (_ BitVec 8) #x05)
+        (define-fun f ((x (_ BitVec 8))) (_ BitVec 8) (bvadd x k))
+        (define-const k (_ BitVec 8) #x09)
+        (declare-const z (_ BitVec 8))
+        (assert (not (= (f z) (bvadd z #x05))))
+        (check-sat)
+        """,
+    ),
+]
+
+
+class TestSmt2ToBvp1LexicalScoping(unittest.TestCase):
+    """Pure-Python regression tests for `smt2_to_bvp1.py` (no native `.so` build needed)."""
+
+    def test_define_fun_no_variable_capture(self) -> None:
+        for name, expected, witness, smt in DEFINE_FUN_LEXICAL_CASES:
+            with self.subTest(case=name):
+                enc = compile_smt2_to_bvp1(smt)
+                parsed = parse_bvp1_bytes(enc.bvp1_bytes)
+                self.assertEqual(parsed.root, enc.root)
+                self.assertEqual(exhaustive_reference_verdict(enc, max_bits=12), expected)
+                for env, bv_map in sample_assignments(enc, count=24):
+                    self.assertEqual(
+                        check_smt2_model(enc.assertions, env),
+                        eval_bvp1_bytes(enc.bvp1_bytes, bv_map),
+                    )
+                if witness is not None:
+                    self.assertTrue(check_smt2_model(enc.assertions, witness))
+                    bv_map = {dv.bv_idx: witness[dv.name] for dv in enc.declared_vars}
+                    self.assertTrue(eval_bvp1_bytes(enc.bvp1_bytes, bv_map))
+
+    def test_let_shadows_macro_name_rejected_on_call(self) -> None:
+        smt = """
+        (set-logic QF_BV)
+        (define-fun f ((x (_ BitVec 8))) (_ BitVec 8) x)
+        (assert (let ((f #x01)) (= (f #x02) #x02)))
+        (check-sat)
+        """
+        with self.assertRaises(Smt2Error):
+            compile_smt2_to_bvp1(smt)
+
 
 def print_benchmark_summary() -> None:
     """Run all problems and print a Markdown mini-benchmark summary table."""
