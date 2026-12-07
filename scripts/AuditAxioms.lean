@@ -116,6 +116,7 @@ private def mkPriv (m d : Name) : Name := ((Name.mkSimple "_private" ++ m).num 0
 private def stdIterIdOpaque : Name := mkPriv `Init.Data.Iterators.Basic `Std.Internal.idOpaque
 private def wfOpaqueFix1 : Name := mkPriv `Init.WFExtrinsicFix `WellFounded.opaqueFix
 private def wfOpaqueFix2 : Name := mkPriv `Init.WFExtrinsicFix `WellFounded.opaqueFix₂
+private def listAttachWithImpl : Name := mkPriv `Init.Data.List.Attach `List.attachWithImpl
 
 private def isTrustedInitOpaqueExtern (initMods : Std.HashSet Name) (env : Environment)
     (c : Name) (ci : ConstantInfo) : Bool :=
@@ -149,15 +150,20 @@ private def isWFExtrinsicFixOpaque (initMods : Std.HashSet Name) (env : Environm
 private def isWFExtrinsicFixImpl (initMods : Std.HashSet Name) (env : Environment)
     (isPriv : Bool) (c imp : Name) (ci : ConstantInfo) : Bool :=
   !ci.isUnsafe && !isOpaqueDecl env c ci && !Lean.isExtern env c &&
-    getModuleName? env c == some `Init.WFExtrinsicFix &&
-    getModuleName? env imp == some `Init.WFExtrinsicFix &&
-    initMods.contains `Init.WFExtrinsicFix &&
-    ((c == ``WellFounded.extrinsicFix && imp == wfOpaqueFix1) ||
-     (c == ``WellFounded.extrinsicFix₂ && imp == wfOpaqueFix2) ||
-     (c == ``WellFounded.extrinsicFix₃ && imp == ``WellFounded.opaqueFix₃)) &&
-    match env.find? imp with
-    | some impCi => isWFExtrinsicFixOpaque initMods env imp impCi
-    | none => !isPriv
+    ((c == ``List.attachWith && imp == listAttachWithImpl &&
+      getModuleName? env c == some `Init.Data.List.Attach &&
+      getModuleName? env imp == some `Init.Data.List.Attach &&
+      initMods.contains `Init.Data.List.Attach &&
+      !Lean.isExtern env imp && (Lean.Compiler.getImplementedBy? env imp).isNone) ||
+     (getModuleName? env c == some `Init.WFExtrinsicFix &&
+      getModuleName? env imp == some `Init.WFExtrinsicFix &&
+      initMods.contains `Init.WFExtrinsicFix &&
+      ((c == ``WellFounded.extrinsicFix && imp == wfOpaqueFix1) ||
+       (c == ``WellFounded.extrinsicFix₂ && imp == wfOpaqueFix2) ||
+       (c == ``WellFounded.extrinsicFix₃ && imp == ``WellFounded.opaqueFix₃)) &&
+      match env.find? imp with
+      | some impCi => isWFExtrinsicFixOpaque initMods env imp impCi
+      | none => !isPriv))
 
 private def isTrustedInitDef (initMods : Std.HashSet Name) (env : Environment) (c : Name)
     (ci : ConstantInfo) : Bool :=
