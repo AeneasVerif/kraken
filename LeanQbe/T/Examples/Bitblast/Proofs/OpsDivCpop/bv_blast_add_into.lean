@@ -271,7 +271,7 @@ private theorem add_carry_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aw' ⋆
         array (t := i32) hdr'.ht_ptr ht' ⋆ array (t := i32) hdr'.lits_ptr lp2 ⋆ R) ml →
       J2 (nc, BitVec.ofNat 32 (j + 1), ()) ml) :
-    wp Γ Q X (addCarrySub h a_off b_off out_off w (J2, ()) carry
+    wp Γ Q X (addCarrySub h w (J2, ()) carry
       (BitVec.ofNat 32 j) li ri s0) m_st := by
   have hw32 : w.toNat < 2 ^ 32 := w.isLt
   have hjn : (BitVec.ofNat 32 j).toNat = j := bv32_ofNat_toNat (by omega)

@@ -16,9 +16,9 @@ Kraken assembly-level `LinkedCert`s live in `LeanQbe/Claims/{X64,Arm64}/Vibesat.
 parametric over an undischarged guest certificate).
 
 ## Plain-English Claim
-1. `vibesatHostModule_ok`: The `472`-function Vibesat C0 host module (`vibesatHostModule`: `449`
-   frozen Kissat leaves, `18` `XorGaussWasm` witness functions, `5` `Vibesat.Src.Search` functions,
-   and `1` Wasm extern `vibesat_wasm_xorgauss`) satisfies
+1. `vibesatHostModule_ok`: The `438`-function Vibesat C0 host module (`vibesatHostModule`: `413`
+   Kissat leaves, `18` `XorGaussWasm` witness functions, `2` `Cardinality` functions, `5`
+   `Vibesat.Src.Search` functions, and `1` Wasm extern `vibesat_wasm_xorgauss`) satisfies
    `ModuleOk vibesatHostEnv vibesatHostModule`.
 2. `vibesat_solve_bytes_unsat` & `vibesat_unsat_nv`: Executing `vibesat_solve_bytes.body` under
    `vibesatHostEnv` returns `r ∈ {0, 10, 20}`, certifies `cnf.Unsat` on `r = 20#64` and
@@ -68,7 +68,7 @@ public section
 
 section KeyDefinitions
 
-/-- Vibesat host module shape: `472` C0 functions (`vibesatHostFns`), single Wasm extern
+/-- Vibesat host module shape: `438` C0 functions (`vibesatHostFns`), single Wasm extern
 `vibesat_wasm_xorgauss`, and empty exit list (`exits = []`). -/
 theorem vibesatHostModule_def :
     vibesatHostModule =
@@ -109,7 +109,7 @@ theorem vibesatSolveBytesSpec_def
 
 end KeyDefinitions
 
-/-- Full `472`-function Vibesat C0 host module satisfies `ModuleOk vibesatHostEnv vibesatHostModule`
+/-- Full `438`-function Vibesat C0 host module satisfies `ModuleOk vibesatHostEnv vibesatHostModule`
 (see `ModuleOk_def`, `vibesatHostModule_def`, and `vibesatWasmExternSpec_def` above). -/
 theorem vibesatHostModule_ok :
     ModuleOk vibesatHostEnv vibesatHostModule :=

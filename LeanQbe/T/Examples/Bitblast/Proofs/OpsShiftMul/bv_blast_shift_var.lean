@@ -115,7 +115,7 @@ private theorem shiftVar_sbit_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mJ : M
             if j < w.toNat - 2 ^ p then (bvShiftCur op va vb p).getLsbD (j + 2 ^ p)
             else (bvShiftCur op va vb p).getLsbD (w.toNat - 1)) →
       J_sb (s, ()) mJ) :
-    wp Γ Q X (shiftVarSbitSub h aOff w bOff nw op hdr0.lits_len hdr0.lits_ptr
+    wp Γ Q X (shiftVarSbitSub w op hdr0.lits_len hdr0.lits_ptr
       dist (BitVec.ofNat 32 j) (J_sb, ())) mJ := by
   let SbitP : BitVec 32 → Prop := fun s =>
     ((s >>> 1).toNat < gJ.A + 1 + gJ.nodes.size) ∧
@@ -284,7 +284,7 @@ private theorem shiftVar_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mP : 
       ShiftPhase2Inv aOff w bOff nw op hdr0 g0 lp0 R (p + 1, hdrN, gN, awN, htN, lpN) mN h) →
       J_ac () mN)
     (hQ : ShiftVarPostQ h aOff w bOff nw op hdr0 g0 lp0 R Q) :
-    wp Γ Q X (shiftVarInnerSub h aOff w bOff nw op hdr0.lits_len hdr0.lits_ptr
+    wp Γ Q X (shiftVarInnerSub h w op hdr0.lits_len hdr0.lits_ptr
       (hdr0.lits_len + w) (hdr0.lits_len + w) dist cond (J_ac, ())) mP := by
   subst hcond_eq
   rcases hinvP with ⟨hp_nw, hp_32, hfrP, hextP, haigP, hoomP, hlenP, hlpP_len, hpreP, hwfP,
@@ -471,7 +471,7 @@ private theorem shiftVar_phase2_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m2 :
     (hJ_fin : ∀ st m', ShiftStageInv aOff w bOff nw op hdr0 g0 lp0 R st m' h →
       J_fin (BitVec.ofNat 32 st.1, ()) m')
     (hQ : ShiftVarPostQ h aOff w bOff nw op hdr0 g0 lp0 R Q) :
-    wp Γ Q X (shiftVarPhase2Sub h aOff w bOff nw op hdr0.lits_len hdr0.lits_ptr
+    wp Γ Q X (shiftVarPhase2Sub h w bOff nw op hdr0.lits_len hdr0.lits_ptr
       (J_fin, ())) m2 := by
   dsimp only [shiftVarPhase2Sub]
   fcall hMark
@@ -679,8 +679,8 @@ private theorem shiftVar_fill_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mK : M
     (hJ_out2 : ∀ (xs : Tup Val []) (m : Mem 64),
       ShiftDoneInv aOff w bOff nw op hdr0 g0 lp0 R h m → J_out2 xs m)
     (hQ : ShiftVarPostQ h aOff w bOff nw op hdr0 g0 lp0 R Q) :
-    wp Γ Q X (shiftVarFillSub h aOff w bOff nw op hdr0.lits_len hdr0.lits_ptr
-      (BitVec.ofNat 32 k) ah (J_out2, ())) mK := by
+    wp Γ Q X (shiftVarFillSub h w op hdr0.lits_len hdr0.lits_ptr
+      ah (J_out2, ())) mK := by
   dsimp only [shiftVarFillSub]
   refine wp_join_state (α := BitVec 32) (fun f => (f, ()))
     (fun f mFl => (f >>> 1).toNat < gK.A + 1 + gK.nodes.size ∧
@@ -825,7 +825,7 @@ private theorem shiftVar_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : M
     (hwfb0 : SliceLitsWf g0 lp0 bOff.toNat nw.toNat)
     (hstS : ShiftStageInv aOff w bOff nw op hdr0 g0 lp0 R (p0, hdrS, gS, awS, htS, lpS) mS h)
     (hQ : ShiftVarPostQ h aOff w bOff nw op hdr0 g0 lp0 R Q) :
-    wp Γ Q X (shiftVarTailSub h aOff w bOff nw op hdr0.lits_len hdr0.lits_ptr
+    wp Γ Q X (shiftVarTailSub h w bOff nw op hdr0.lits_len hdr0.lits_ptr
       (BitVec.ofNat 32 p0)) mS := by
   have hpreS := hstS.2.2.2.2.2.2.2.2.2.1
   have hlpS_len := hstS.2.2.2.2.2.2.2.2.1

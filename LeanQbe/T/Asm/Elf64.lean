@@ -126,6 +126,17 @@ def StrTab.intern (st : StrTab) (s : String) : Nat × StrTab :=
     let bytes := (st.bytes ++ utf8).push 0
     (off, { bytes, offsets := st.offsets.insert s off })
 
+/-- True iff `s` contains an embedded NUL (`0x00`) UTF-8 byte. -/
+def hasNulByte (s : String) : Bool :=
+  s.toUTF8.data.toList.contains 0
+
+/-- Intern `s` into `st` after rejecting embedded NUL (`0x00`) bytes. -/
+def StrTab.internChecked (st : StrTab) (s : String) : Except String (Nat × StrTab) :=
+  if hasNulByte s then
+    .error "Elf64: NUL byte in string table entry"
+  else
+    .ok (st.intern s)
+
 def elfMachineCode : ElfMach → Nat
   | .aarch64 => 183
   | .x86_64 => 62
@@ -215,6 +226,12 @@ def validateRelocMach (mach : ElfMach) (k : RelocKind) : Except String Unit :=
 /-- Build `.symtab` (local entries first, then global entries), `.strtab`, and `symIdxMap`. -/
 def buildSymTab (inp : Elf64Input) :
     Except String (Array SymEntry × Nat × StrTab × Std.HashMap String Nat) := do
+  if inp.syms.any (fun s => hasNulByte s.name) then
+    throw "Elf64: NUL byte in symbol name"
+  if inp.relocs.any (fun r => hasNulByte r.sym) then
+    throw "Elf64: NUL byte in relocation symbol"
+  if inp.mapSyms.any (fun ms => ms.name.isEmpty || hasNulByte ms.name) then
+    throw "Elf64: invalid mapping symbol name"
   let mut seenNames : Std.HashMap String Bool := {}
   let mut localSyms : List ElfSymDef := []
   let mut globalSyms : List ElfSymDef := []
@@ -316,6 +333,10 @@ def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
   let shstrtabIdx := noteIdx + 4
   let shnum := noteIdx + 5
 
+  let secNames : List String :=
+    [".text", ".rodata", ".note.GNU-stack", ".rela.text", ".symtab", ".strtab", ".shstrtab"]
+  if secNames.any hasNulByte then
+    throw "Elf64: NUL byte in section name"
   let mut shstr := StrTab.empty
   let (nmText, shstr1) := shstr.intern ".text"
   let (nmRodata, shstr2) := if hasRodata then shstr1.intern ".rodata" else (0, shstr1)
@@ -416,7 +437,7 @@ def serializeCodeBlobElf64 (blob : CodeBlob) (symName : String)
     (textAlign : Nat := 16) : Except String ByteArray := do
   if symName.isEmpty then
     throw "Elf64: empty symbol name"
-  if symName.toUTF8.toList.contains 0 then
+  if hasNulByte symName then
     throw "Elf64: NUL byte in symbol name"
   let mapSyms := if blob.arch == .aarch64 then [{ name := "$x", textOff := 0 }] else []
   serializeElf64
