@@ -380,18 +380,40 @@ def sfOfU64 (a : BitVec 64) : BitVec 64 :=
       else sfShrSticky a (msb - 55#64)
     sfRoundPack 0#64 exp sig56
 
-def sfMul128Lo (ahi alo bhi blo : BitVec 64) : BitVec 64 :=
-  ahi * bhi + sfUmulHi64 ahi blo + sfUmulHi64 alo bhi
+def sfAddc64 (x y : BitVec 64) (cin : Bool) : BitVec 64 × Bool :=
+  (x + y + BitVec.ofNat 64 cin.toNat, decide (2 ^ 64 ≤ x.toNat + y.toNat + cin.toNat))
 
-def sfMul128Hi (ahi alo bhi blo : BitVec 64) : BitVec 64 :=
-  let p0Lo := ahi * bhi
-  let p0Hi := sfUmulHi64 ahi bhi
-  let p1Hi := sfUmulHi64 ahi blo
-  let p2Hi := sfUmulHi64 alo bhi
-  let s1 := p0Lo + p1Hi
-  let c1 : Bool := decide (2 ^ 64 ≤ p0Lo.toNat + p1Hi.toNat)
-  let c2 : Bool := decide (2 ^ 64 ≤ s1.toNat + p2Hi.toNat)
-  p0Hi + BitVec.ofNat 64 c1.toNat + BitVec.ofNat 64 c2.toNat
+def sfMul192x64 (a2 a1 a0 b : BitVec 64) : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 :=
+  let p0Lo := a0 * b
+  let p0Hi := sfUmulHi64 a0 b
+  let p1Lo := a1 * b
+  let p1Hi := sfUmulHi64 a1 b
+  let p2Lo := a2 * b
+  let p2Hi := sfUmulHi64 a2 b
+  let s1 := sfAddc64 p1Lo p0Hi false
+  let s2 := sfAddc64 p2Lo p1Hi s1.2
+  let s3 := sfAddc64 p2Hi 0#64 s2.2
+  (s3.1, s2.1, s1.1, p0Lo)
+
+def sfMul192Norm (a2 a1 a0 b2 b1 b0 : BitVec 64) :
+    BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 :=
+  let h := sfMul192x64 a2 a1 a0 b0
+  let v := sfMul192x64 a2 a1 a0 b1
+  let t0 := sfAddc64 v.2.2.2 h.2.2.1 false
+  let t1 := sfAddc64 v.2.2.1 h.2.1 t0.2
+  let t2 := sfAddc64 v.2.1 h.1 t1.2
+  let t3 := sfAddc64 v.1 0#64 t2.2
+  let w := sfMul192x64 a2 a1 a0 b2
+  let q2 := sfAddc64 w.2.2.2 t1.1 false
+  let q3 := sfAddc64 w.2.2.1 t2.1 q2.2
+  let q4 := sfAddc64 w.2.1 t3.1 q3.2
+  let q5 := sfAddc64 w.1 0#64 q4.2
+  let p5 := q5.1
+  let p4 := q4.1
+  let p3 := q3.1
+  let p2 := q2.1
+  if (1#64 <<< 63) ≤ p5 then (p5, p4, p3, 1#64)
+  else ((p5 <<< 1) ||| (p4 >>> 63), (p4 <<< 1) ||| (p3 >>> 63), (p3 <<< 1) ||| (p2 >>> 63), 0#64)
 
 def sfPow5Loop : Nat → BitVec 64 → BitVec 64
   | 0, p5 => p5
@@ -419,39 +441,42 @@ def sfOfSciSmall (m neg e : BitVec 64) : BitVec 64 :=
       (hi1 >>> 8) ||| (if (hi1 &&& 0xFF#64) != 0#64 || lo1 != 0#64 then 1#64 else 0#64)
     sfRoundPack 0#64 exp1 sig56
 
-def sfFp128MulNorm (ahi alo ea bhi blo eb : BitVec 64) : BitVec 64 × BitVec 64 × BitVec 64 :=
-  let nhi := sfMul128Hi ahi alo bhi blo
-  let nlo := sfMul128Lo ahi alo bhi blo
-  if (1#64 <<< 63) ≤ nhi then (nhi, nlo, ea + eb + 1#64)
-  else ((nhi <<< 1) ||| (nlo >>> 63), nlo <<< 1, ea + eb)
+def sfFp192MulNorm (a2 a1 a0 ea b2 b1 b0 eb : BitVec 64) :
+    BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 :=
+  let p := sfMul192Norm a2 a1 a0 b2 b1 b0
+  (p.1, p.2.1, p.2.2.1, ea + eb + p.2.2.2)
 
 def sfOfSciLargeLoop :
-    Nat → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
-    BitVec 64 × BitVec 64 × BitVec 64
-  | 0, _, ahi, alo, ea, _, _, _ => (ahi, alo, ea)
-  | k + 1, remE, ahi, alo, ea, bhi, blo, eb =>
-    if remE == 0#64 then (ahi, alo, ea)
+    Nat → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
+    BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
+    BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64
+  | 0, _, a2, a1, a0, ea, _, _, _, _ => (a2, a1, a0, ea)
+  | k + 1, remE, a2, a1, a0, ea, b2, b1, b0, eb =>
+    if remE == 0#64 then (a2, a1, a0, ea)
     else
-      let (ahi1, alo1, ea1) :=
-        if (remE &&& 1#64) != 0#64 then sfFp128MulNorm ahi alo ea bhi blo eb
-        else (ahi, alo, ea)
+      let acc :=
+        if (remE &&& 1#64) != 0#64 then sfFp192MulNorm a2 a1 a0 ea b2 b1 b0 eb
+        else (a2, a1, a0, ea)
       let rem1 := remE >>> 1
-      let (bhi1, blo1, eb1) :=
-        if rem1 != 0#64 then sfFp128MulNorm bhi blo eb bhi blo eb
-        else (bhi, blo, eb)
-      sfOfSciLargeLoop k rem1 ahi1 alo1 ea1 bhi1 blo1 eb1
+      let bas :=
+        if rem1 != 0#64 then sfFp192MulNorm b2 b1 b0 eb b2 b1 b0 eb
+        else (b2, b1, b0, eb)
+      sfOfSciLargeLoop k rem1 acc.1 acc.2.1 acc.2.2.1 acc.2.2.2
+        bas.1 bas.2.1 bas.2.2.1 bas.2.2.2
 
 def sfOfSciLarge (m neg e : BitVec 64) : BitVec 64 :=
   let lz := m.clz
-  let ahi0 := m <<< (lz.toNat % 64)
+  let a2_0 := m <<< (lz.toNat % 64)
   let ea0 := 63#64 - lz
-  let bhi0 := if neg == 0#64 then 0xA000000000000000#64 else 0xCCCCCCCCCCCCCCCC#64
-  let blo0 := if neg == 0#64 then 0#64 else 0xCCCCCCCCCCCCCCCD#64
+  let b2_0 := if neg == 0#64 then 0xA000000000000000#64 else 0xCCCCCCCCCCCCCCCC#64
+  let b1_0 := if neg == 0#64 then 0#64 else 0xCCCCCCCCCCCCCCCC#64
+  let b0_0 := if neg == 0#64 then 0#64 else 0xCCCCCCCCCCCCCCCD#64
   let eb0 := if neg == 0#64 then 2#64 else BitVec.ofInt 64 (-3)
-  let (ahiF, aloF, eaF) := sfOfSciLargeLoop 64 e ahi0 0#64 ea0 bhi0 blo0 eb0
-  let exp := 1023#64 + eaF + (if neg == 0#64 then e else 0#64 - e)
-  let sig56 :=
-    (ahiF >>> 8) ||| (if (ahiF &&& 0xFF#64) != 0#64 || aloF != 0#64 then 1#64 else 0#64)
+  let res := sfOfSciLargeLoop 64 e a2_0 0#64 0#64 ea0 b2_0 b1_0 b0_0 eb0
+  let exp := 1023#64 + res.2.2.2 + (if neg == 0#64 then e else 0#64 - e)
+  let st :=
+    if (res.1 &&& 0xFF#64) != 0#64 || res.2.1 != 0#64 || res.2.2.1 != 0#64 then 1#64 else 0#64
+  let sig56 := (res.1 >>> 8) ||| st
   sfRoundPack 0#64 exp sig56
 
 def sfOfSciU64 (m neg e : BitVec 64) : BitVec 64 :=
@@ -504,6 +529,17 @@ def sfFloatOfSci (m neg e : BitVec 64) : BitVec 64 :=
     let ev := if (e &&& 1#64) != 0#64 then e >>> 1 else 1000000#64
     sfOfSciU64 mv neg ev
 
+def sfPanicCode : BitVec 64 := 8#64
+
+def sfBinOpSupported (op : BitVec 64) : Bool :=
+  op == 0#64 || op == 1#64 || op == 2#64 || op == 3#64 || op == 4#64 ||
+  op == 5#64 || op == 6#64 || op == 9#64 || op == 10#64
+
+def sfUnOpSupported (op : BitVec 64) : Bool :=
+  op == 0#64 || op == 1#64 || op == 2#64 || op == 8#64 || op == 9#64 ||
+  op == 10#64 || op == 11#64 || op == 12#64 || op == 13#64 || op == 14#64 ||
+  op == 15#64 || op == 16#64 || op == 17#64 || op == 18#64 || op == 19#64
+
 /-! ## 3. Pure Memory-Free WP Specification Combinators & `softFloatSpecs` Table -/
 
 def sfPureSpec1 (f : BitVec 64 → BitVec 64) : Spec [i64] [i64] :=
@@ -519,6 +555,22 @@ def sfPureSpec3 (f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64) :
 def sfPureSpec4 (f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64) :
     Spec [i64, i64, i64, i64] [i64] :=
   fun (a, b, c, d, ()) m Q _ => Q (f a b c d, ()) m
+
+def sfPureSpec4_4
+    (f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
+      BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) :
+    Spec [i64, i64, i64, i64] [i64, i64, i64, i64] :=
+  fun (a, b, c, d, ()) m Q _ =>
+    let p := f a b c d
+    Q (p.1, p.2.1, p.2.2.1, p.2.2.2, ()) m
+
+def sfPureSpec6_4
+    (f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
+      BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) :
+    Spec [i64, i64, i64, i64, i64, i64] [i64, i64, i64, i64] :=
+  fun (a2, a1, a0, b2, b1, b0, ()) m Q _ =>
+    let p := f a2 a1 a0 b2 b1 b0
+    Q (p.1, p.2.1, p.2.2.1, p.2.2.2, ()) m
 
 def sfShrStickySpec   : Spec [i64, i64] [i64]           := sfPureSpec2 sfShrSticky
 def sfRoundPackSpec   : Spec [i64, i64, i64] [i64]      := sfPureSpec3 sfRoundPack
@@ -539,44 +591,53 @@ def sfRoundSpec       : Spec [i64] [i64]                := sfPureSpec1 sfRound
 def sfToU64Spec       : Spec [i64] [i64]                := sfPureSpec1 sfToU64
 def sfToI64Spec       : Spec [i64] [i64]                := sfPureSpec1 sfToI64
 def sfOfU64Spec       : Spec [i64] [i64]                := sfPureSpec1 sfOfU64
-def sfMul128LoSpec    : Spec [i64, i64, i64, i64] [i64] := sfPureSpec4 sfMul128Lo
-def sfMul128HiSpec    : Spec [i64, i64, i64, i64] [i64] := sfPureSpec4 sfMul128Hi
+def sfMul192x64Spec   : Spec [i64, i64, i64, i64] [i64, i64, i64, i64] :=
+  sfPureSpec4_4 sfMul192x64
+def sfMul192NormSpec  : Spec [i64, i64, i64, i64, i64, i64] [i64, i64, i64, i64] :=
+  sfPureSpec6_4 sfMul192Norm
 def sfOfSciSmallSpec  : Spec [i64, i64, i64] [i64]      := sfPureSpec3 sfOfSciSmall
 def sfOfSciLargeSpec  : Spec [i64, i64, i64] [i64]      := sfPureSpec3 sfOfSciLarge
 def sfOfSciU64Spec    : Spec [i64, i64, i64] [i64]      := sfPureSpec3 sfOfSciU64
 def lcnfFloatBinSpec  : Spec [i64, i64, i64, i64] [i64] :=
-  sfPureSpec4 fun _ op a b => sfFloatBin op a b
+  fun (rt, op, a, b, ()) m Q X =>
+    if sfBinOpSupported op then Q (sfFloatBin op a b, ()) m
+    else X "lcnf_panic" [i64, i64] (rt, sfPanicCode, ()) m
 def lcnfFloatUnSpec   : Spec [i64, i64, i64] [i64]      :=
-  sfPureSpec3 fun _ op a => sfFloatUn op a
+  fun (rt, op, a, ()) m Q X =>
+    if sfUnOpSupported op then Q (sfFloatUn op a, ()) m
+    else X "lcnf_panic" [i64, i64] (rt, sfPanicCode, ()) m
 def lcnfFloatOfSciSpec : Spec [i64, i64, i64, i64] [i64] :=
-  sfPureSpec4 fun _ m neg e => sfFloatOfSci m neg e
+  fun (rt, m, neg, e, ()) mem Q X =>
+    if (m &&& 1#64) == 0#64 then X "lcnf_panic" [i64, i64] (rt, sfPanicCode, ()) mem
+    else Q (sfFloatOfSci m neg e, ()) mem
 
-/-- Canonical `27`-row specification table aligned 1-to-1 with `softFloatMod.fns`. -/
+/-- Canonical `27`-row specification table aligned 1-to-1 with `softFloatMod.fns`
+(`24` pure exit-free `sf_*` helpers with `noExit := true` + `3` `lcnf_float_*` entry points). -/
 def softFloatSpecs : List SpecEntry :=
-  [ ⟨"sf_shr_sticky", [i64, i64], [i64], sfShrStickySpec, false⟩
-  , ⟨"sf_round_pack", [i64, i64, i64], [i64], sfRoundPackSpec, false⟩
-  , ⟨"sf_add", [i64, i64], [i64], sfAddSpec, false⟩
-  , ⟨"sf_sub", [i64, i64], [i64], sfSubSpec, false⟩
-  , ⟨"sf_mul", [i64, i64], [i64], sfMulSpec, false⟩
-  , ⟨"sf_div_u64_exact", [i64, i64, i64, i64], [i64], sfDivU64ExactSpec, false⟩
-  , ⟨"sf_div", [i64, i64], [i64], sfDivSpec, false⟩
-  , ⟨"sf_sqrt", [i64], [i64], sfSqrtSpec, false⟩
-  , ⟨"sf_beq", [i64, i64], [i64], sfBeqSpec, false⟩
-  , ⟨"sf_lt", [i64, i64], [i64], sfLtSpec, false⟩
-  , ⟨"sf_le", [i64, i64], [i64], sfLeSpec, false⟩
-  , ⟨"sf_fmin", [i64, i64], [i64], sfFminSpec, false⟩
-  , ⟨"sf_fmax", [i64, i64], [i64], sfFmaxSpec, false⟩
-  , ⟨"sf_floor", [i64], [i64], sfFloorSpec, false⟩
-  , ⟨"sf_ceil", [i64], [i64], sfCeilSpec, false⟩
-  , ⟨"sf_round", [i64], [i64], sfRoundSpec, false⟩
-  , ⟨"sf_to_u64", [i64], [i64], sfToU64Spec, false⟩
-  , ⟨"sf_to_i64", [i64], [i64], sfToI64Spec, false⟩
-  , ⟨"sf_of_u64", [i64], [i64], sfOfU64Spec, false⟩
-  , ⟨"sf_mul128_lo", [i64, i64, i64, i64], [i64], sfMul128LoSpec, false⟩
-  , ⟨"sf_mul128_hi", [i64, i64, i64, i64], [i64], sfMul128HiSpec, false⟩
-  , ⟨"sf_of_sci_small", [i64, i64, i64], [i64], sfOfSciSmallSpec, false⟩
-  , ⟨"sf_of_sci_large", [i64, i64, i64], [i64], sfOfSciLargeSpec, false⟩
-  , ⟨"sf_of_sci_u64", [i64, i64, i64], [i64], sfOfSciU64Spec, false⟩
+  [ ⟨"sf_shr_sticky", [i64, i64], [i64], sfShrStickySpec, true⟩
+  , ⟨"sf_round_pack", [i64, i64, i64], [i64], sfRoundPackSpec, true⟩
+  , ⟨"sf_add", [i64, i64], [i64], sfAddSpec, true⟩
+  , ⟨"sf_sub", [i64, i64], [i64], sfSubSpec, true⟩
+  , ⟨"sf_mul", [i64, i64], [i64], sfMulSpec, true⟩
+  , ⟨"sf_div_u64_exact", [i64, i64, i64, i64], [i64], sfDivU64ExactSpec, true⟩
+  , ⟨"sf_div", [i64, i64], [i64], sfDivSpec, true⟩
+  , ⟨"sf_sqrt", [i64], [i64], sfSqrtSpec, true⟩
+  , ⟨"sf_beq", [i64, i64], [i64], sfBeqSpec, true⟩
+  , ⟨"sf_lt", [i64, i64], [i64], sfLtSpec, true⟩
+  , ⟨"sf_le", [i64, i64], [i64], sfLeSpec, true⟩
+  , ⟨"sf_fmin", [i64, i64], [i64], sfFminSpec, true⟩
+  , ⟨"sf_fmax", [i64, i64], [i64], sfFmaxSpec, true⟩
+  , ⟨"sf_floor", [i64], [i64], sfFloorSpec, true⟩
+  , ⟨"sf_ceil", [i64], [i64], sfCeilSpec, true⟩
+  , ⟨"sf_round", [i64], [i64], sfRoundSpec, true⟩
+  , ⟨"sf_to_u64", [i64], [i64], sfToU64Spec, true⟩
+  , ⟨"sf_to_i64", [i64], [i64], sfToI64Spec, true⟩
+  , ⟨"sf_of_u64", [i64], [i64], sfOfU64Spec, true⟩
+  , ⟨"sf_mul192x64", [i64, i64, i64, i64], [i64, i64, i64, i64], sfMul192x64Spec, true⟩
+  , ⟨"sf_mul192_norm", [i64, i64, i64, i64, i64, i64], [i64, i64, i64, i64], sfMul192NormSpec, true⟩
+  , ⟨"sf_of_sci_small", [i64, i64, i64], [i64], sfOfSciSmallSpec, true⟩
+  , ⟨"sf_of_sci_large", [i64, i64, i64], [i64], sfOfSciLargeSpec, true⟩
+  , ⟨"sf_of_sci_u64", [i64, i64, i64], [i64], sfOfSciU64Spec, true⟩
   , ⟨"lcnf_float_bin", [i64, i64, i64, i64], [i64], lcnfFloatBinSpec, false⟩
   , ⟨"lcnf_float_un", [i64, i64, i64], [i64], lcnfFloatUnSpec, false⟩
   , ⟨"lcnf_float_of_sci", [i64, i64, i64, i64], [i64], lcnfFloatOfSciSpec, false⟩ ]
@@ -653,6 +714,18 @@ theorem sfOfU64_zero : sfOfU64 0#64 = sfPosZero := by decide
 
 theorem sfOfSciU64_zero (neg e : BitVec 64) : sfOfSciU64 0#64 neg e = sfPosZero := by
   simp [sfOfSciU64, sfPosZero]
+
+theorem sfOfSciU64_rne_cf1 :
+    sfOfSciU64 3507665085003296281#64 1#64 73#64 = 0x34A1339818257F0F#64 := by decide
+
+theorem sfOfSciU64_rne_cf2 :
+    sfOfSciU64 7120190517612959703#64 0#64 120#64 = 0x5CC3220DCD5899FD#64 := by decide
+
+theorem sfOfSciU64_rne_cf3 :
+    sfOfSciU64 7555784487484408317#64 0#64 227#64 = 0x72FBAA1DBF614551#64 := by decide
+
+theorem sfOfSciU64_rne_cf_worst :
+    sfOfSciU64 16525611975952477901#64 0#64 55#64 = 0x4F5762068A24FD55#64 := by decide
 
 private theorem nat_two_mul_or_one (k : Nat) : (2 * k ||| 1) = 2 * k + 1 := by
   apply Nat.eq_of_testBit_eq; intro i
@@ -841,130 +914,126 @@ theorem softFloatSpecs_nodup : (softFloatSpecs.map SpecEntry.name).Nodup := by
 
 theorem has_sf_shr_sticky {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_shr_sticky" sfShrStickySpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_shr_sticky", [i64, i64], [i64], sfShrStickySpec, false⟩)
-    h (List.mem_of_getElem? (i := 0) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_shr_sticky", [i64, i64], [i64], sfShrStickySpec, true⟩)
+    h (List.mem_of_getElem? (i := 0) rfl) (by xfree)
 
 theorem has_sf_round_pack {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_round_pack" sfRoundPackSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"sf_round_pack", [i64, i64, i64], [i64], sfRoundPackSpec, false⟩)
-    h (List.mem_of_getElem? (i := 1) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_round_pack", [i64, i64, i64], [i64], sfRoundPackSpec, true⟩)
+    h (List.mem_of_getElem? (i := 1) rfl) (by xfree)
 
 theorem has_sf_add {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_add" sfAddSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_add", [i64, i64], [i64], sfAddSpec, false⟩)
-    h (List.mem_of_getElem? (i := 2) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_add", [i64, i64], [i64], sfAddSpec, true⟩)
+    h (List.mem_of_getElem? (i := 2) rfl) (by xfree)
 
 theorem has_sf_sub {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_sub" sfSubSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_sub", [i64, i64], [i64], sfSubSpec, false⟩)
-    h (List.mem_of_getElem? (i := 3) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_sub", [i64, i64], [i64], sfSubSpec, true⟩)
+    h (List.mem_of_getElem? (i := 3) rfl) (by xfree)
 
 theorem has_sf_mul {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_mul" sfMulSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_mul", [i64, i64], [i64], sfMulSpec, false⟩)
-    h (List.mem_of_getElem? (i := 4) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_mul", [i64, i64], [i64], sfMulSpec, true⟩)
+    h (List.mem_of_getElem? (i := 4) rfl) (by xfree)
 
 theorem has_sf_div_u64_exact {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_div_u64_exact" sfDivU64ExactSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"sf_div_u64_exact", [i64, i64, i64, i64], [i64], sfDivU64ExactSpec, false⟩)
-    h (List.mem_of_getElem? (i := 5) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_div_u64_exact", [i64, i64, i64, i64], [i64], sfDivU64ExactSpec, true⟩)
+    h (List.mem_of_getElem? (i := 5) rfl) (by xfree)
 
 theorem has_sf_div {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_div" sfDivSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_div", [i64, i64], [i64], sfDivSpec, false⟩)
-    h (List.mem_of_getElem? (i := 6) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_div", [i64, i64], [i64], sfDivSpec, true⟩)
+    h (List.mem_of_getElem? (i := 6) rfl) (by xfree)
 
 theorem has_sf_sqrt {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_sqrt" sfSqrtSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_sqrt", [i64], [i64], sfSqrtSpec, false⟩)
-    h (List.mem_of_getElem? (i := 7) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_sqrt", [i64], [i64], sfSqrtSpec, true⟩)
+    h (List.mem_of_getElem? (i := 7) rfl) (by xfree)
 
 theorem has_sf_beq {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_beq" sfBeqSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_beq", [i64, i64], [i64], sfBeqSpec, false⟩)
-    h (List.mem_of_getElem? (i := 8) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_beq", [i64, i64], [i64], sfBeqSpec, true⟩)
+    h (List.mem_of_getElem? (i := 8) rfl) (by xfree)
 
 theorem has_sf_lt {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_lt" sfLtSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_lt", [i64, i64], [i64], sfLtSpec, false⟩)
-    h (List.mem_of_getElem? (i := 9) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_lt", [i64, i64], [i64], sfLtSpec, true⟩)
+    h (List.mem_of_getElem? (i := 9) rfl) (by xfree)
 
 theorem has_sf_le {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_le" sfLeSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_le", [i64, i64], [i64], sfLeSpec, false⟩)
-    h (List.mem_of_getElem? (i := 10) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_le", [i64, i64], [i64], sfLeSpec, true⟩)
+    h (List.mem_of_getElem? (i := 10) rfl) (by xfree)
 
 theorem has_sf_fmin {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_fmin" sfFminSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_fmin", [i64, i64], [i64], sfFminSpec, false⟩)
-    h (List.mem_of_getElem? (i := 11) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_fmin", [i64, i64], [i64], sfFminSpec, true⟩)
+    h (List.mem_of_getElem? (i := 11) rfl) (by xfree)
 
 theorem has_sf_fmax {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_fmax" sfFmaxSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_fmax", [i64, i64], [i64], sfFmaxSpec, false⟩)
-    h (List.mem_of_getElem? (i := 12) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_fmax", [i64, i64], [i64], sfFmaxSpec, true⟩)
+    h (List.mem_of_getElem? (i := 12) rfl) (by xfree)
 
 theorem has_sf_floor {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_floor" sfFloorSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_floor", [i64], [i64], sfFloorSpec, false⟩)
-    h (List.mem_of_getElem? (i := 13) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_floor", [i64], [i64], sfFloorSpec, true⟩)
+    h (List.mem_of_getElem? (i := 13) rfl) (by xfree)
 
 theorem has_sf_ceil {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_ceil" sfCeilSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_ceil", [i64], [i64], sfCeilSpec, false⟩)
-    h (List.mem_of_getElem? (i := 14) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_ceil", [i64], [i64], sfCeilSpec, true⟩)
+    h (List.mem_of_getElem? (i := 14) rfl) (by xfree)
 
 theorem has_sf_round {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_round" sfRoundSpec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_round", [i64], [i64], sfRoundSpec, false⟩)
-    h (List.mem_of_getElem? (i := 15) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_round", [i64], [i64], sfRoundSpec, true⟩)
+    h (List.mem_of_getElem? (i := 15) rfl) (by xfree)
 
 theorem has_sf_to_u64 {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_to_u64" sfToU64Spec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_to_u64", [i64], [i64], sfToU64Spec, false⟩)
-    h (List.mem_of_getElem? (i := 16) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_to_u64", [i64], [i64], sfToU64Spec, true⟩)
+    h (List.mem_of_getElem? (i := 16) rfl) (by xfree)
 
 theorem has_sf_to_i64 {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_to_i64" sfToI64Spec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_to_i64", [i64], [i64], sfToI64Spec, false⟩)
-    h (List.mem_of_getElem? (i := 17) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_to_i64", [i64], [i64], sfToI64Spec, true⟩)
+    h (List.mem_of_getElem? (i := 17) rfl) (by xfree)
 
 theorem has_sf_of_u64 {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_of_u64" sfOfU64Spec :=
-  Env.Sat.has_of_noExit_false (e := ⟨"sf_of_u64", [i64], [i64], sfOfU64Spec, false⟩)
-    h (List.mem_of_getElem? (i := 18) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_of_u64", [i64], [i64], sfOfU64Spec, true⟩)
+    h (List.mem_of_getElem? (i := 18) rfl) (by xfree)
 
-theorem has_sf_mul128_lo {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_mul128_lo" sfMul128LoSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"sf_mul128_lo", [i64, i64, i64, i64], [i64], sfMul128LoSpec, false⟩)
-    h (List.mem_of_getElem? (i := 19) rfl) rfl
+theorem has_sf_mul192x64 {Γ : Env} (h : Γ.Sat softFloatSpecs) :
+    Γ.Has "sf_mul192x64" sfMul192x64Spec :=
+  Env.Sat.has
+    (e := ⟨"sf_mul192x64", [i64, i64, i64, i64], [i64, i64, i64, i64], sfMul192x64Spec, true⟩)
+    h (List.mem_of_getElem? (i := 19) rfl) (by xfree)
 
-theorem has_sf_mul128_hi {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_mul128_hi" sfMul128HiSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"sf_mul128_hi", [i64, i64, i64, i64], [i64], sfMul128HiSpec, false⟩)
-    h (List.mem_of_getElem? (i := 20) rfl) rfl
+theorem has_sf_mul192_norm {Γ : Env} (h : Γ.Sat softFloatSpecs) :
+    Γ.Has "sf_mul192_norm" sfMul192NormSpec :=
+  Env.Sat.has
+    (e := ⟨"sf_mul192_norm", [i64, i64, i64, i64, i64, i64], [i64, i64, i64, i64],
+      sfMul192NormSpec, true⟩)
+    h (List.mem_of_getElem? (i := 20) rfl) (by xfree)
 
 theorem has_sf_of_sci_small {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_of_sci_small" sfOfSciSmallSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"sf_of_sci_small", [i64, i64, i64], [i64], sfOfSciSmallSpec, false⟩)
-    h (List.mem_of_getElem? (i := 21) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_of_sci_small", [i64, i64, i64], [i64], sfOfSciSmallSpec, true⟩)
+    h (List.mem_of_getElem? (i := 21) rfl) (by xfree)
 
 theorem has_sf_of_sci_large {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_of_sci_large" sfOfSciLargeSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"sf_of_sci_large", [i64, i64, i64], [i64], sfOfSciLargeSpec, false⟩)
-    h (List.mem_of_getElem? (i := 22) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_of_sci_large", [i64, i64, i64], [i64], sfOfSciLargeSpec, true⟩)
+    h (List.mem_of_getElem? (i := 22) rfl) (by xfree)
 
 theorem has_sf_of_sci_u64 {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "sf_of_sci_u64" sfOfSciU64Spec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"sf_of_sci_u64", [i64, i64, i64], [i64], sfOfSciU64Spec, false⟩)
-    h (List.mem_of_getElem? (i := 23) rfl) rfl
+  Env.Sat.has (e := ⟨"sf_of_sci_u64", [i64, i64, i64], [i64], sfOfSciU64Spec, true⟩)
+    h (List.mem_of_getElem? (i := 23) rfl) (by xfree)
 
 theorem has_lcnf_float_bin {Γ : Env} (h : Γ.Sat softFloatSpecs) :
     Γ.Has "lcnf_float_bin" lcnfFloatBinSpec :=
