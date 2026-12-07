@@ -1329,7 +1329,7 @@ private theorem ltP256EccK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
 theorem limbsVal_decodeLimbs64_32 {bs : List UInt8} (hlen : bs.length = 32) :
     limbsVal (decodeLimbs64 4 bs) = littleEndian bs := by
   have hb := bytes64_decodeLimbs64 4 bs hlen
-  have hl := littleEndian_bytes64 (decodeLimbs64 4 bs)
+  have hl := Kit.littleEndian_bytes64 (decodeLimbs64 4 bs)
   rw [hb] at hl
   exact hl.symm
 
@@ -1337,7 +1337,7 @@ private theorem bytes64_eq_decodeBytesAux_32 {xs : List (BitVec 64)} {v : Nat}
     (hlen : xs.length = 4) (hv : limbsVal xs = v) :
     bytes64 xs = decodeBytesAux v 32 := by
   have hblen : (bytes64 xs).length = 32 := by rw [bytes64_length, hlen]
-  have hle : littleEndian (bytes64 xs) = v := by rw [littleEndian_bytes64, hv]
+  have hle : littleEndian (bytes64 xs) = v := by rw [Kit.littleEndian_bytes64, hv]
   have hlt : v < 2 ^ (8 * 32) := by
     rw [← hle, ← hblen]; exact littleEndian_lt (bytes64 xs)
   have hrt := (decodeBytesAux_eq_iff v (bytes64 xs)).mpr
