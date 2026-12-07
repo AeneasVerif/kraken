@@ -37,8 +37,8 @@ open LeanQbeTest.T.KissatOracleSegs
 example : kissatModule.fns.length = 418 := by t_kernel_rfl
 #guard kissatSegSpecs.length == 41
 #guard (kissatSegSpecs.foldl (fun acc s => acc + s.2.2.length) 0) == 418
-example : kissatPgoOverrides.length = 144 := rfl
-example : kissatInlPolicy.leafMax = 165 := rfl
+example : kissatPgoOverrides.length = 146 := rfl
+example : kissatInlPolicy.leafMax = 75 := rfl
 example : kissatInlPolicy.singleSiteMax = 0 := rfl
 example : kissatInlPolicy.maxCallerSize = 2800 := rfl
 example : kissatInlPolicy.maxCalleeCalls = 2 := rfl
@@ -47,12 +47,12 @@ example : kissatInlPolicy.maxTotalDup = 1500 := rfl
 example : kissatInlPolicy.requireLoopSite = false := rfl
 example : kissatInlPolicy.maxCallerCalls = 24 := rfl
 example : kissatInlPolicy.keepOutOfLine =
-  [ "kissat_assign_unit", "kissat_tiers_init", "kissat_push_watch_slow"
+  [ "kissat_assign_unit", "kissat_assign_at_level", "kissat_tiers_init", "kissat_push_watch_slow"
   , "kissat_push_watch", "kissat_push_heap", "kissat_pop_heap", "kissat_bubble_down"
-  , "kissat_flush_delayed_slow", "kissat_flush_delayed_watches"
-  , "kissat_propagate_ignore_hot", "kitten_init"
-  , "kitten_flip_literal", "kissat_walk_flip_literal"
-  , "kissat_next_lit", "f64u_add_slow"
+  , "kissat_set_watermark", "kissat_flush_delayed_slow", "kissat_flush_delayed_watches"
+  , "kissat_propagate_ignore_hot", "kissat_reset_analyzed", "kitten_init"
+  , "kitten_flip_literal", "kissat_forward_mark_removed_clause", "kissat_walk_break_value"
+  , "kissat_walk_flip_literal", "kissat_next_lit", "f64u_msb64", "f64u_add_slow", "f64u_add"
   , "f64u_round_pack", "kissat_minimize_mark", "kissat_shrink_lower_literal" ] := rfl
 example : kissatInlChunkPolicy.singleSiteMax = 0 := rfl
 example : kissatInlChunkPolicy.maxTotalDup = 0 := rfl
@@ -70,6 +70,13 @@ example : kissatPgoBudget "kissat_assign_unit" = 0 := rfl
 example : kissatPgoBudget "kissat_tiers_init" = 0 := rfl
 example : kissatPgoBudget "kitten_init" = 0 := rfl
 example : kissatPgoBudget "kissat_next_lit" = 0 := rfl
+example : kissatPgoBudget "f64u_add" = 0 := rfl
+example : kissatPgoBudget "f64u_msb64" = 0 := rfl
+example : kissatPgoBudget "kissat_reset_analyzed" = 0 := rfl
+example : kissatPgoBudget "kissat_assign_at_level" = 0 := rfl
+example : kissatPgoBudget "kissat_set_watermark" = 0 := rfl
+example : kissatPgoBudget "kissat_forward_mark_removed_clause" = 0 := rfl
+example : kissatPgoBudget "kissat_walk_break_value" = 0 := rfl
 example : kissatPgoBudget "unlisted_cold_fn" = 15 := rfl
 
 -- `Src.InlPolicy` public guard theorems

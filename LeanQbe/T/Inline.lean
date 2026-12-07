@@ -647,9 +647,12 @@ def InlineCostModel.allowEdge (cm : InlineCostModel) (sites : Nat)
   let fsz := caller.effSize
   let netDup := (sites - 1) * csz
   let singleCaller := sites > 0 && k == sites && k ≤ 3
-  let tinyLeaf := clp == 0 && isLeaf && csz ≤ cm.tinyLeafMax && callee.peakLive ≤ 7
+  let tinyLeaf :=
+    clp == 0 && isLeaf && csz ≤ cm.tinyLeafMax && callee.peakLive ≤ 7 &&
+    (d ≥ 1 || k * csz ≤ 360 || callee.peakLive ≤ 5)
   let tinyFillLoop :=
-    clp == 1 && isLeaf && csz ≤ cm.tinyFillLoopMax && callee.peakLive ≤ 7 && k * csz ≤ 360
+    clp == 1 && isLeaf && csz ≤ cm.tinyFillLoopMax && callee.peakLive ≤ 7 &&
+    k * csz ≤ 360 && k ≤ cm.maxCallerLoopDup
   if tinyLeaf then true
   else if tinyFillLoop then singleCaller || netDup ≤ 450
   else if !isLeaf then
