@@ -95,31 +95,39 @@ def UndoTrailConfig.resolvedIsScalar (cfg : UndoTrailConfig) : Bool :=
 def alignOfBytes (b : Nat) : Nat :=
   if b >= 8 then 8 else if b >= 4 then 4 else if b >= 2 then 2 else 1
 
+def alignUpBytes (off al : Nat) : Nat :=
+  if al <= 1 then off else ((off + al - 1) / al) * al
+
+def isKnownC0ScalarOrPtr (tyStr : String) : Bool :=
+  let t := tyStr.trimAscii.toString
+  t.endsWith "*" ||
+  t ∈ ["bool", "_Bool", "u8", "i8", "uint8_t", "int8_t",
+       "u16", "i16", "uint16_t", "int16_t",
+       "u32", "i32", "uint32_t", "int32_t",
+       "u64", "i64", "uint64_t", "int64_t", "size_t", "uintptr_t", "intptr_t"]
+
 def FxMapConfig.slotLayout (cfg : FxMapConfig) : List String × Nat :=
   let kb := cfg.resolvedKeyBytes
   let vb := cfg.resolvedValBytes
   let ka := alignOfBytes kb
   let va := alignOfBytes vb
   let al := Nat.max 4 (Nat.max ka va)
-  let raw := kb + vb + 4
-  let padded := ((raw + al - 1) / al) * al
-  let needPad := padded > raw
-  let flds :=
+  let (f0, b0, f1, b1, a1) :=
     if ka >= va then
-      [s!"  {cfg.keyTy} key;", s!"  {cfg.valTy} val;", "  u32 psl;"]
+      (s!"  {cfg.keyTy} key;", kb, s!"  {cfg.valTy} val;", vb, va)
     else
-      [s!"  {cfg.valTy} val;", s!"  {cfg.keyTy} key;", "  u32 psl;"]
-  let flds' := if needPad then flds ++ ["  u32 _pad;"] else flds
-  (flds', padded)
+      (s!"  {cfg.valTy} val;", vb, s!"  {cfg.keyTy} key;", kb, ka)
+  let off1 := alignUpBytes b0 a1
+  let offPsl := alignUpBytes (off1 + b1) 4
+  let slotBytes := alignUpBytes (offPsl + 4) al
+  ([f0, f1, "  u32 psl;"], slotBytes)
 
 def FxSetConfig.slotLayout (cfg : FxSetConfig) : List String × Nat :=
   let kb := cfg.resolvedKeyBytes
   let al := Nat.max 4 (alignOfBytes kb)
-  let raw := kb + 4
-  let padded := ((raw + al - 1) / al) * al
-  let flds := [s!"  {cfg.keyTy} key;", "  u32 psl;"]
-  let flds' := if padded > raw then flds ++ ["  u32 _pad;"] else flds
-  (flds', padded)
+  let offPsl := alignUpBytes kb 4
+  let slotBytes := alignUpBytes (offPsl + 4) al
+  ([s!"  {cfg.keyTy} key;", "  u32 psl;"], slotBytes)
 
 def emitFxHashBody (keyTy : String) : List String :=
   let toU64 :=
@@ -168,8 +176,9 @@ def emitFxMapInsertInto (Slot K V : String) : List String :=
   , "    }"
   , "    u32 mask = tbl_cap - 1u;"
   , "    u32 cur_len = *len_ptr;"
-  , "    bool has_room = (cur_len + 1u < tbl_cap) &&"
-  , "      (static_cast<u64>(cur_len + 1u) * 4ULL <= static_cast<u64>(tbl_cap) * 3ULL);"
+  , "    u64 next_len64 = static_cast<u64>(cur_len) + 1ULL;"
+  , "    bool has_room = (next_len64 < static_cast<u64>(tbl_cap)) &&"
+  , "      (next_len64 * 4ULL <= static_cast<u64>(tbl_cap) * 3ULL);"
   , "    u32 idx = static_cast<u32>(hash_key(key)) & mask;"
   , s!"    {K} cur_k = key;"
   , s!"    {V} cur_v = val;"
@@ -221,7 +230,7 @@ def emitFxMapInsertInto (Slot K V : String) : List String :=
   , "    return false;"
   , "  }" ]
 
-def emitFxMapHeapMethods (Slot K V : String) (slotBytes : Nat) : List String :=
+def emitFxMapHeapMethods (Slot K V : String) : List String :=
   [ "  bool rehash_heap(C0Heap * h, u32 min_cap) {"
   , "    if (h == nullptr) {"
   , "      return false;"
@@ -230,10 +239,18 @@ def emitFxMapHeapMethods (Slot K V : String) (slotBytes : Nat) : List String :=
   , "    if (req_cap < 4u) {"
   , "      req_cap = 4u;"
   , "    }"
-  , "    if (static_cast<u64>(req_cap) * 3ULL < static_cast<u64>(len + 1u) * 4ULL) {"
+  , "    u64 next_len64 = static_cast<u64>(len) + 1ULL;"
+  , "    if (static_cast<u64>(req_cap) * 3ULL < next_len64 * 4ULL) {"
   , "      return false;"
   , "    }"
-  , s!"    u64 need_bytes = static_cast<u64>(req_cap) * {slotBytes}ULL;"
+  , s!"    u64 slot_bytes = static_cast<u64>(sizeof({Slot}));"
+  , "    if (slot_bytes == 0ULL) {"
+  , "      return false;"
+  , "    }"
+  , "    if (static_cast<u64>(req_cap) > (0xFFFFFFFFFFFFFFFFULL / slot_bytes)) {"
+  , "      return false;"
+  , "    }"
+  , "    u64 need_bytes = static_cast<u64>(req_cap) * slot_bytes;"
   , "    u32 ord = 0u;"
   , "    while (ord < C0_NUM_ORDERS && (C0_PAGE_SIZE << static_cast<u64>(ord)) < need_bytes) {"
   , "      ord = ord + 1u;"
@@ -247,7 +264,7 @@ def emitFxMapHeapMethods (Slot K V : String) (slotBytes : Nat) : List String :=
   , "    }"
   , "    u64 blk_addr = h->data_base + (static_cast<u64>(pidx) << C0_PAGE_SHIFT);"
   , "    u64 blk_bytes = C0_PAGE_SIZE << static_cast<u64>(ord);"
-  , s!"    u64 raw_cap64 = blk_bytes / {slotBytes}ULL;"
+  , "    u64 raw_cap64 = blk_bytes / slot_bytes;"
   , "    if (raw_cap64 > 0x80000000ULL) {"
   , "      raw_cap64 = 0x80000000ULL;"
   , "    }"
@@ -343,10 +360,17 @@ def genFxMapCpp0 (cfg : FxMapConfig) : String :=
       , s!"    return optional<{V}>::some(slots[idx].val);"
       , "  }" ]
     else []
+  let emitStaticAssert :=
+    cfg.keyBytes.isNone && cfg.valBytes.isNone &&
+    isKnownC0ScalarOrPtr K && isKnownC0ScalarOrPtr V
+  let assertLines : List String :=
+    if emitStaticAssert then
+      [ s!"static_assert(sizeof({sn}) == {slotBytes}ULL, \"{sn} LP64 size mismatch\");" ]
+    else []
   let bodyLines : List String :=
     [ s!"struct {sn} \{" ] ++ slotFlds ++
-    [ "};"
-    , ""
+    [ "};" ] ++ assertLines ++
+    [ ""
     , s!"struct {nm} \{"
     , s!"  {sn} * slots;"
     , "  u32 len;"
@@ -473,7 +497,7 @@ def genFxMapCpp0 (cfg : FxMapConfig) : String :=
     , "    return true;"
     , "  }"
     ] ++
-    (if cfg.withC0Alloc then [""] ++ emitFxMapHeapMethods sn K V slotBytes else []) ++
+    (if cfg.withC0Alloc then [""] ++ emitFxMapHeapMethods sn K V else []) ++
     [ "};" ]
   let guardLines : List String :=
     if cfg.withC0Alloc && cfg.withRaiiGuard then
@@ -505,8 +529,9 @@ def emitFxSetInsertInto (Slot K : String) : List String :=
   , "    }"
   , "    u32 mask = tbl_cap - 1u;"
   , "    u32 cur_len = *len_ptr;"
-  , "    bool has_room = (cur_len + 1u < tbl_cap) &&"
-  , "      (static_cast<u64>(cur_len + 1u) * 4ULL <= static_cast<u64>(tbl_cap) * 3ULL);"
+  , "    u64 next_len64 = static_cast<u64>(cur_len) + 1ULL;"
+  , "    bool has_room = (next_len64 < static_cast<u64>(tbl_cap)) &&"
+  , "      (next_len64 * 4ULL <= static_cast<u64>(tbl_cap) * 3ULL);"
   , "    u32 idx = static_cast<u32>(hash_key(key)) & mask;"
   , s!"    {K} cur_k = key;"
   , "    u32 cur_psl = 1u;"
@@ -551,7 +576,7 @@ def emitFxSetInsertInto (Slot K : String) : List String :=
   , "    return 0u;"
   , "  }" ]
 
-def emitFxSetHeapMethods (Slot K : String) (slotBytes : Nat) : List String :=
+def emitFxSetHeapMethods (Slot K : String) : List String :=
   [ "  bool rehash_heap(C0Heap * h, u32 min_cap) {"
   , "    if (h == nullptr) {"
   , "      return false;"
@@ -560,10 +585,18 @@ def emitFxSetHeapMethods (Slot K : String) (slotBytes : Nat) : List String :=
   , "    if (req_cap < 4u) {"
   , "      req_cap = 4u;"
   , "    }"
-  , "    if (static_cast<u64>(req_cap) * 3ULL < static_cast<u64>(len + 1u) * 4ULL) {"
+  , "    u64 next_len64 = static_cast<u64>(len) + 1ULL;"
+  , "    if (static_cast<u64>(req_cap) * 3ULL < next_len64 * 4ULL) {"
   , "      return false;"
   , "    }"
-  , s!"    u64 need_bytes = static_cast<u64>(req_cap) * {slotBytes}ULL;"
+  , s!"    u64 slot_bytes = static_cast<u64>(sizeof({Slot}));"
+  , "    if (slot_bytes == 0ULL) {"
+  , "      return false;"
+  , "    }"
+  , "    if (static_cast<u64>(req_cap) > (0xFFFFFFFFFFFFFFFFULL / slot_bytes)) {"
+  , "      return false;"
+  , "    }"
+  , "    u64 need_bytes = static_cast<u64>(req_cap) * slot_bytes;"
   , "    u32 ord = 0u;"
   , "    while (ord < C0_NUM_ORDERS && (C0_PAGE_SIZE << static_cast<u64>(ord)) < need_bytes) {"
   , "      ord = ord + 1u;"
@@ -577,7 +610,7 @@ def emitFxSetHeapMethods (Slot K : String) (slotBytes : Nat) : List String :=
   , "    }"
   , "    u64 blk_addr = h->data_base + (static_cast<u64>(pidx) << C0_PAGE_SHIFT);"
   , "    u64 blk_bytes = C0_PAGE_SIZE << static_cast<u64>(ord);"
-  , s!"    u64 raw_cap64 = blk_bytes / {slotBytes}ULL;"
+  , "    u64 raw_cap64 = blk_bytes / slot_bytes;"
   , "    if (raw_cap64 > 0x80000000ULL) {"
   , "      raw_cap64 = 0x80000000ULL;"
   , "    }"
@@ -667,10 +700,15 @@ def genFxSetCpp0 (cfg : FxSetConfig) : String :=
     else ""
   let nsOpen := match cfg.ns? with | some ns => [s!"namespace {ns} \{"] | none => []
   let nsClose := match cfg.ns? with | some ns => [s!"} // namespace {ns}"] | none => []
+  let emitStaticAssert := cfg.keyBytes.isNone && isKnownC0ScalarOrPtr K
+  let assertLines : List String :=
+    if emitStaticAssert then
+      [ s!"static_assert(sizeof({sn}) == {slotBytes}ULL, \"{sn} LP64 size mismatch\");" ]
+    else []
   let bodyLines : List String :=
     [ s!"struct {sn} \{" ] ++ slotFlds ++
-    [ "};"
-    , ""
+    [ "};" ] ++ assertLines ++
+    [ ""
     , s!"struct {nm} \{"
     , s!"  {sn} * slots;"
     , "  u32 len;"
@@ -782,7 +820,7 @@ def genFxSetCpp0 (cfg : FxSetConfig) : String :=
     , "    return true;"
     , "  }"
     ] ++
-    (if cfg.withC0Alloc then [""] ++ emitFxSetHeapMethods sn K slotBytes else []) ++
+    (if cfg.withC0Alloc then [""] ++ emitFxSetHeapMethods sn K else []) ++
     [ "};" ]
   let guardLines : List String :=
     if cfg.withC0Alloc && cfg.withRaiiGuard then
