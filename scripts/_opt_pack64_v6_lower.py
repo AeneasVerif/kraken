@@ -781,7 +781,7 @@ static int try_emit_scan_kernel(const RawProg *rp, const Live256 *live_out, uint
     return 0;
 }
 
-static void emit_fallback_uop(const RawProg *rp, const RawOp *r, uint16_t stride, UOp *u) {
+static void emit_fallback_uop(const RawProg *rp, const RawOp *r, uint16_t stride, uint16_t fn_rc, UOp *u) {
     (void)rp;
     memset(u, 0, sizeof(*u)); u->kind = UK_FALLBACK; u->fb_slots = 1; u->fb_broff = -1; u->out_slot = 255;
     uint8_t *b = u->payload;
@@ -843,7 +843,7 @@ static void emit_fallback_uop(const RawProg *rp, const RawOp *r, uint16_t stride
         case RT_JVGE: u->fb_fn=h_c_jvge; b[0]=r->s0; b[1]=r->s1; u->fb_broff=4; u->br_tgt=r->tgt; break;
         case RT_CALL:
             u->fb_fn=h_call; b[0]=r->s0; b[1]=r->s1; b[2]=(uint8_t)(stride&0xff); b[3]=(uint8_t)(stride>>8); put_u32(b+4,r->tgt); break;
-        case RT_RET: u->fb_fn=h_ret; b[0]=r->s0; break;
+        case RT_RET: u->fb_fn=(fn_rc==0)?h_ret0:((fn_rc==1)?h_ret:((fn_rc==2)?h_ret2:h_ret_slow)); b[0]=r->s0; break;
         case RT_LIMB_KERN:
             u->fb_fn=h_limb_desc_loop; u->fb_slots=2; u->fb_broff=12; u->br_tgt=r->tgt;
             b[0]=(uint8_t)r->s0; b[1]=(uint8_t)r->s1; b[2]=(uint8_t)r->s2; b[3]=(uint8_t)r->s3; b[4]=r->aux1;
@@ -855,12 +855,18 @@ static void emit_fallback_uop(const RawProg *rp, const RawOp *r, uint16_t stride
 
 static inline int fits_i32(uint64_t x) { return (int64_t)x >= -0x80000000LL && (int64_t)x <= 0x7fffffffLL; }
 
-static size_t lower_bb_to_uops(const RawProg *rp, uint16_t stride,
+static size_t lower_bb_to_uops(const RawProg *rp, uint16_t stride, uint16_t fn_rc,
                                const RawOp *seq, const Live256 *lv, size_t n, uint8_t sink, uint8_t zero, UOp *uops) {
-    size_t nu = 0;
+    size_t nu = 0, prev_nu = 0;
     for (size_t i = 0; i < n; ) {
+        if (nu > prev_nu) { for (size_t q = prev_nu; q < nu; q++) uops[q].lv_after = lv[i - 1]; }
+        prev_nu = nu;
         const RawOp *r0 = &seq[i];
-        UOp *u = &uops[nu]; memset(u, 0, sizeof(*u)); u->kind = UK_FALLBACK; u->out_slot = 255;
+        UOp *u = &uops[nu]; memset(u, 0, sizeof(*u)); memset(&u->lv_after, 0xff, sizeof(u->lv_after));
+        u->kind = UK_FALLBACK; u->out_slot = 255;
+
+        size_t wp = v6_try_w5_peep(seq, lv, i, n, sink, u);
+        if (wp) { nu++; i += wp; continue; }
 
         if (i + 3 < n && r0->tag==RT_SEXT && r0->aux1==32 && r0->mask==~0ULL &&
             seq[i+1].tag==RT_ASHRI && seq[i+1].aux1==63 && seq[i+1].aux2==0 && seq[i+1].mask==~0ULL && seq[i+1].s1==r0->s0 &&
@@ -1043,7 +1049,7 @@ static size_t lower_bb_to_uops(const RawProg *rp, uint16_t stride,
         }
         if (r0->tag==RT_JVGT || r0->tag==RT_JVGE) {
             u->kind=UK_LD1; u->out_slot=sink; u->payload[0]=sink; u->payload[1]=(uint8_t)r0->s0; u->payload[2]=(uint8_t)r0->s1; put_i32(u->payload+4,0); nu++;
-            UOp *u2=&uops[nu]; memset(u2,0,sizeof(*u2)); u2->out_slot=255; u2->kind=UK_JS8; u2->payload[0]=sink; u2->payload[1]=(r0->tag==RT_JVGT)?0:3; u2->br_tgt=r0->tgt; nu++; i+=1; continue;
+            UOp *u2=&uops[nu]; memset(u2,0,sizeof(*u2)); memset(&u2->lv_after,0xff,sizeof(u2->lv_after)); u2->out_slot=255; u2->kind=UK_JS8; u2->payload[0]=sink; u2->payload[1]=(r0->tag==RT_JVGT)?0:3; u2->br_tgt=r0->tgt; nu++; i+=1; continue;
         }
         switch (r0->tag) {
             case RT_ADDM: if (r0->mask==~0ULL) { u->kind=UK_LEA64; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; u->payload[3]=0; put_i32(u->payload+4,0); } else if (r0->mask==0xffffffffULL) { u->kind=UK_LEA32; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; u->payload[3]=0; put_u32(u->payload+4,0); } break;
@@ -1092,13 +1098,14 @@ static size_t lower_bb_to_uops(const RawProg *rp, uint16_t stride,
             case RT_JMP: u->kind=UK_JMP; u->br_tgt=r0->tgt; break;
             default: break;
         }
-        if (u->kind == UK_FALLBACK) emit_fallback_uop(rp, r0, stride, u);
+        if (u->kind == UK_FALLBACK) emit_fallback_uop(rp, r0, stride, fn_rc, u);
         nu++; i += 1;
     }
+    if (nu > prev_nu && n > 0) { for (size_t q = prev_nu; q < nu; q++) uops[q].lv_after = lv[n - 1]; }
     return nu;
 }
 
-static size_t opt_and_lower_single_bb(const RawProg *rp, uint16_t stride,
+static size_t opt_and_lower_single_bb(const RawProg *rp, uint16_t stride, uint16_t fn_rc,
                                       RawOp *bb_seq, Live256 *bb_lv, uint8_t *dead_buf, size_t slen,
                                       uint8_t sink, uint8_t zero, UOp *out_uops) {
     uint8_t cmap[256];
@@ -1109,7 +1116,7 @@ static size_t opt_and_lower_single_bb(const RawProg *rp, uint16_t stride,
             r->tag != RT_CALL && r->tag != RT_RET && r->tag != RT_LIMB_KERN) {
             rewrite_reads(r, cmap, cmap_dirty_w);
         }
-        if (r->tag == RT_TRUNC && r->mask == 0xffffffffULL && ((is_u32_w[r->s1 >> 6] >> (r->s1 & 63)) & 1ULL)) r->tag = RT_MOV;
+        if (r->tag == RT_TRUNC && (r->mask == ~0ULL || (r->mask == 0xffffffffULL && ((is_u32_w[r->s1 >> 6] >> (r->s1 & 63)) & 1ULL)))) r->tag = RT_MOV;
         Live256 od, ou; raw_op_defs_uses(rp, r, &od, &ou);
         for (int w = 0; w < 4; w++) {
             uint64_t m = od.w[w];
@@ -1139,6 +1146,7 @@ static size_t opt_and_lower_single_bb(const RawProg *rp, uint16_t stride,
             else is_u32_w[dst >> 6] &= ~(1ULL << (dst & 63));
         } else if (raw_produces_u32(r)) is_u32_w[r->s0 >> 6] |= (1ULL << (r->s0 & 63));
     }
+    v6_sink_local_addr(rp, bb_seq, slen);
     /* Local cmp-sinking: sink RT_CMP/RT_CMPI past 1..3 pure ops right up to RT_SELECT */
     for (size_t k = 0; k + 2 < slen; k++) {
         RawOp *rc = &bb_seq[k];
@@ -1187,6 +1195,6 @@ static size_t opt_and_lower_single_bb(const RawProg *rp, uint16_t stride,
         if ((cur->tag==RT_AND||cur->tag==RT_OR||cur->tag==RT_XOR) && cur->s2==pd && cur->s1!=pd) { uint16_t t=cur->s1; cur->s1=cur->s2; cur->s2=t; }
         else if ((cur->tag==RT_JEQ||cur->tag==RT_JNE) && cur->s1==pd && cur->s0!=pd) { uint16_t t=cur->s0; cur->s0=cur->s1; cur->s1=t; }
     }
-    return lower_bb_to_uops(rp, stride, bb_seq, bb_lv, slen, sink, zero, out_uops);
+    return lower_bb_to_uops(rp, stride, fn_rc, bb_seq, bb_lv, slen, sink, zero, out_uops);
 }
 """

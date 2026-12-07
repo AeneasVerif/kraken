@@ -1,0 +1,465 @@
+#!/usr/bin/env python3
+"""Unit and codegen-audit tests for Wave-5 pure-bytecode V6 (`scripts/opt_pack64_c.py`)."""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+ROOT_DIR = SCRIPTS_DIR.parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+if str(SCRIPTS_DIR / "perf") not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR / "perf"))
+
+import opt_pack64_c as opc  # noqa: E402
+
+
+BANNED_JIT_RE = re.compile(
+    r"PROT_EXEC|\bmmap\b|\bmprotect\b|MAP_JIT|__builtin___clear_cache|emit_x64|emit_arm64"
+)
+
+
+def _make_synthetic_v6_pack64_c() -> str:
+    """Build a synthetic `Pack64VM.c` with both `runPackedLoop___redArg` and `runPackedSafe___redArg`."""
+    opcodes = sorted(opc.KNOWN_V6_OPCODES)
+    lines = [
+        "#include <lean/lean.h>",
+        "LEAN_EXPORT lean_object* lp_LeanQbe_LeanQbe_T_FastInterp_packStdKernelFlat(lean_object* x) {",
+        "  (void)x;",
+        "  return lean_alloc_sarray(1, 0, 0);",
+        "}",
+        "LEAN_EXPORT lean_object* lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg("
+        "lean_object* v_env, lean_object* v_w, size_t v_pcByte, lean_object* v_hi, "
+        "lean_object* v_mem, lean_object* v_bank) {",
+        "_start:",
+        "{",
+        "uint8_t v_op; uint8_t v_k0; uint8_t v_eq0;",
+        "v_op = lean_byte_array_uget(v_w, v_pcByte);",
+    ]
+    inner = "return lean_alloc_ctor(0, 2, 0);"
+    for idx in range(len(opcodes) - 1, -1, -1):
+        op = opcodes[idx]
+        kvar = f"v_k{idx}"
+        eqvar = f"v_eq{idx}"
+        decl = "" if idx == 0 else f"uint8_t {kvar}; uint8_t {eqvar};\n"
+        arm = f"v_pcByte = v_pcByte + {op + 8}ULL; goto _start;"
+        inner = (
+            f"{decl}{kvar} = {op};\n"
+            f"{eqvar} = lean_uint8_dec_eq(v_op, {kvar});\n"
+            f"if ({eqvar} == 0) {{\n{inner}\n}} else {{\n{arm}\n}}"
+        )
+    lines.extend([
+        inner,
+        "}",
+        "}",
+        "LEAN_EXPORT lean_object* lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg("
+        "lean_object* v_pp, size_t v_pc, lean_object* v_hi, lean_object* v_mem, "
+        "lean_object* v_stk, uint16_t v_retCount) {",
+        "_start:",
+        "{",
+        "  (void)v_pp; (void)v_pc; (void)v_stk; (void)v_retCount;",
+        "  lean_dec_ref(v_hi);",
+        "  lean_object* p = lean_alloc_ctor(0, 2, 0);",
+        "  lean_ctor_set(p, 0, lean_box(0));",
+        "  lean_ctor_set(p, 1, v_mem);",
+        "  return p;",
+        "}",
+        "}",
+    ])
+    return "\n".join(lines) + "\n"
+
+
+class OptPack64V6Wave5Tests(unittest.TestCase):
+    def test_zero_jit_tokens_across_fastinterp(self) -> None:
+        targets = [
+            SCRIPTS_DIR / "opt_pack64_c.py",
+            *sorted(SCRIPTS_DIR.glob("_opt_pack64_v6_*.py")),
+            SCRIPTS_DIR / "perf" / "fi_pack64_rt.c",
+            *sorted((ROOT_DIR / "LeanQbe" / "T" / "FastInterp").rglob("*.lean")),
+        ]
+        hits: list[str] = []
+        for path in targets:
+            text = path.read_text(encoding="utf-8")
+            for lineno, line in enumerate(text.splitlines(), 1):
+                m = BANNED_JIT_RE.search(line)
+                if m:
+                    hits.append(f"{path.relative_to(ROOT_DIR)}:{lineno}: {m.group(0)}")
+        self.assertEqual(hits, [], f"Forbidden JIT token(s) found: {hits}")
+
+    def test_v6_profiles_use_acc1_and_inline96(self) -> None:
+        for mode, exp_acc, exp_zen5, exp_k8 in [
+            ("v6", 1, False, False),
+            ("v6-zen5", 1, True, False),
+            ("v6-arm64-v2", 1, False, False),
+            ("v6-arm64", 1, False, False),
+            ("v6-arm64-k8", 0, False, True),
+        ]:
+            rmode, acc, inl, _, zen5, k8 = opc._resolve_v6_profile(mode)
+            self.assertEqual(rmode, mode)
+            self.assertEqual(acc, exp_acc)
+            self.assertEqual(inl, 96)
+            self.assertEqual(zen5, exp_zen5)
+            self.assertEqual(k8, exp_k8)
+
+    def test_aarch64_ldp_payload_pipe_and_restrict_emission(self) -> None:
+        src = _make_synthetic_v6_pack64_c()
+        out_arm, stats_arm = opc.transform_pack64_c(src, mode="v6-arm64-v2")
+        out_x64, stats_x64 = opc.transform_pack64_c(src, mode="v6-zen5")
+        self.assertEqual(stats_arm.mode, "v6-arm64-v2")
+        self.assertEqual(stats_x64.mode, "v6-zen5")
+
+        self.assertIn("typedef struct Ins { Handler fn; union { uint8_t b[8]; uint64_t w; }; } Ins;", out_arm)
+        self.assertIn("#if defined(__aarch64__) && !V6_ARM64_K8 && V6_ACC_MODE == 1", out_arm)
+        self.assertIn("#  define V6_PW_PIPE 1", out_arm)
+        self.assertIn("#  define V6_R __restrict__", out_arm)
+        self.assertIn("uint64_t _nw = _nx->w;", out_arm)
+        self.assertIn("#    define P_INIT8_0(p)  uint64_t _pw = r1", out_arm)
+        self.assertIn("memset(&code[pos], 0, 4 * sizeof(Ins)); code[pos].fn = h_c_trap;", out_arm)
+
+        # Zero-CSET specialized AArch64 branch handlers are emitted on arm64-v2 and omitted on x64-zen5.
+        self.assertIn("h_u_LD1__a_JS8_GE0_ns0(", out_arm)
+        self.assertIn("h_u_LD4__a_JBIT31_T_ns0(", out_arm)
+        self.assertNotIn("h_u_LD1__a_JS8_GE0_ns0(", out_x64)
+
+    def test_run_packed_safe_fast_entry_hook_and_rc_guard(self) -> None:
+        src = _make_synthetic_v6_pack64_c()
+        out_v6, _ = opc.transform_pack64_c(src, mode="v6-zen5")
+        out_256, _ = opc.transform_pack64_c(src, mode="256")
+        self.assertIn(
+            "lean_object *_v6_fr = p64_v6_run_safe_fast(v_pp, v_pc, v_hi, v_mem, v_stk, v_retCount);",
+            out_v6,
+        )
+        self.assertIn("pp->m_rc == 0 && g_v6_cache.fast_pp == pp", out_v6)
+        self.assertNotIn("p64_v6_run_safe_fast", out_256)
+
+    def test_static_ret012_trunc_all_ones_hot_movi64_and_peepholes(self) -> None:
+        out_v6, _ = opc.transform_pack64_c(_make_synthetic_v6_pack64_c(), mode="v6-zen5")
+        self.assertIn("H_HOT static lean_object* h_ret0(H_ARGS)", out_v6)
+        self.assertIn("H_HOT static lean_object* h_ret(H_ARGS)", out_v6)
+        self.assertIn("H_HOT static lean_object* h_ret2(H_ARGS)", out_v6)
+        self.assertIn("u->fb_fn=(fn_rc==0)?h_ret0:((fn_rc==1)?h_ret:((fn_rc==2)?h_ret2:h_ret_slow));", out_v6)
+        self.assertIn("r->tag == RT_TRUNC && (r->mask == ~0ULL ||", out_v6)
+        self.assertIn("H_HOT  static lean_object* h_c_movI64(H_ARGS)", out_v6)
+        self.assertIn("H_HOT static lean_object* h_c_abs32_ld1_cneg(H_ARGS)", out_v6)
+        self.assertIn("UK_J_RANGE8", out_v6)
+        self.assertIn("UK_J_WS8", out_v6)
+        self.assertIn("v6_sink_local_addr(rp, bb_seq, slen);", out_v6)
+
+    def test_zero_store_chaining_rule_swap_and_ld_disp_preserved(self) -> None:
+        pruned = {
+            "XOR_RR|b:AND_RR", "LD4|a:JLT_RR|LD4", "LD4|LD4|a:JLT_RR", "LEA64|JMP",
+            "LD4|b:SHRAND|a:JEQ_RI8", "ST4|ST4|ADD32I", "JEQ_RI8|LD4|a:JEQ_RI8",
+            "ADD64I|ADD32I", "ST4|ST4|ADD64I|a:JLT_RR", "JEQ_RI8|LD1", "ST1|JMP",
+            "ST4|JEQ_RI8", "ST4|ST4|JMP", "LD4S|a:JEQ_RI8|LD4", "JEQ_RI32|SHRAND",
+            "ADD64I|c:LD4", "ADD64I|b:LD8",
+        }
+        added = {
+            "ST4|ST4|ADD64I|JLT_RR", "LD8|b:SHRAND|a:JLT_RR", "ADD64I|ST8", "LEA64|b:ST8",
+            "ST8|JEQ_RI8|ADD64I", "LEA64|c:LD4|LD1|a:JS8", "LEA64|c:LD4|JLT_RR|INCJLT",
+            "LD4|b:CMP_RR|b:BITR", "LD4|c:LEA32|a:JEQ_RR", "ST8|ADD32I|JMP",
+            "ADD64I|JS64", "JEQ_RI8|JTST8", "LD4|ADD32I", "ADD64I|LD8D",
+            "LEA64|ADD64I", "ADD64I|SHRAND", "SHRAND|JTST32",
+        }
+        rule_set = set(opc._V6_RULE_STRS)
+        self.assertTrue(pruned.isdisjoint(rule_set), f"Dead rules still present: {pruned & rule_set}")
+        self.assertTrue(added.issubset(rule_set), f"Missing Wave-5 rules: {added - rule_set}")
+
+        out_v6, _ = opc.transform_pack64_c(_make_synthetic_v6_pack64_c(), mode="v6-zen5")
+        # Section 2.5 anti-pattern guard: displacement loads MUST stay UK_LD4D/LD8D/LD1D.
+        self.assertIn("u->kind=(r1->tag==RT_LD4)?UK_LD4D:((r1->tag==RT_LD8)?UK_LD8D:UK_LD1D);", out_v6)
+
+        # Verify _ns0 handlers omit `slots[P_B(0)] = _r0;`.
+        for r_str, _ in opc._V6_NOSTORE_2OP:
+            hname = opc._rule_hname(opc._parse_rule(r_str)) + "_ns0"
+            m = re.search(rf"H_HOT static lean_object\* {re.escape(hname)}\(H_ARGS\) \{{(.*?)\n\}}", out_v6, re.S)
+            self.assertIsNotNone(m, f"Missing 0-store handler {hname}")
+            first_op_line = [ln for ln in m.group(1).splitlines() if "P_INIT" in ln][0]
+            self.assertNotIn("slots[P_B(0)] = _r0;", first_op_line)
+
+    def test_whole_fn_std_kernel_coordination_hook(self) -> None:
+        out_v6, _ = opc.transform_pack64_c(_make_synthetic_v6_pack64_c(), mode="v6-zen5")
+        self.assertIn(
+            "static inline int v6_std_is_whole_fn(uint8_t subop) { return subop == 5 || subop == 8; }",
+            out_v6,
+        )
+        self.assertIn("if (!v6_std_is_whole_fn(kk.subop) || q == 0)", out_v6)
+        self.assertIn("if (v6_std_is_whole_fn(kk.subop)) ng = 1;", out_v6)
+
+    def test_dual_arch_vm_hot_codegen_audit(self) -> None:
+        import stage_fi_8suite_static as stg
+
+        try:
+            tc = opc.find_lean_toolchain_dir(ROOT_DIR)
+        except RuntimeError:
+            self.skipTest("Lean toolchain directory not available")
+        clang23 = tc / "bin" / "clang"
+        if not clang23.is_file():
+            self.skipTest("Lean toolchain clang23 not available")
+
+        live_c = ROOT_DIR / ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VM.c"
+        raw_c = live_c.read_text(encoding="utf-8") if live_c.is_file() else _make_synthetic_v6_pack64_c()
+
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            # 1. x86_64 v6-zen5 audit
+            x64_c = tdir / "Pack64VM_x64.c"
+            x64_o = tdir / "Pack64VM_x64.o"
+            x64_c.write_text(opc.transform_pack64_c(raw_c, mode="v6-zen5")[0], encoding="utf-8")
+            subprocess.run(
+                [
+                    str(clang23), "--target=x86_64-linux-gnu", "--sysroot", str(tc),
+                    "-nostdinc", "-isystem", str(tc / "include/clang"),
+                    "-Os", "-DNDEBUG", "-DLEAN_EXPORTING",
+                    "-ffunction-sections", "-fdata-sections", "-fPIC",
+                    "-Wno-unused-command-line-argument", "-I", str(tc / "include"),
+                    "-c", str(x64_c), "-o", str(x64_o),
+                ],
+                check=True,
+            )
+            aud_x64 = stg.audit_v6_vm_obj(x64_o, "x86_64")
+            self.assertEqual(aud_x64["vm_hot_spills"], 0)
+            self.assertEqual(aud_x64["vm_hot_calls"], 0)
+            self.assertLessEqual(aud_x64["vm_hot_bytes"], 29184)  # <= 28.5 KiB
+
+            # 2. aarch64 v6-arm64-v2 audit (when GRTE sysroot is present)
+            sys_arm = stg.DEFAULT_GRTE_ARM_SYSROOT
+            if sys_arm.is_dir():
+                arm_c = tdir / "Pack64VM_arm64.c"
+                arm_o = tdir / "Pack64VM_arm64.o"
+                arm_c.write_text(opc.transform_pack64_c(raw_c, mode="v6-arm64-v2")[0], encoding="utf-8")
+                subprocess.run(
+                    [
+                        str(clang23), "--target=aarch64-linux-gnu", "--sysroot", str(sys_arm),
+                        "-nostdinc", "-isystem", str(tc / "include/clang"),
+                        "-isystem", str(sys_arm / "include"),
+                        "-O2", "-DNDEBUG", "-DLEAN_EXPORTING",
+                        "-ffunction-sections", "-fdata-sections", "-fPIC",
+                        "-Wno-unused-command-line-argument", "-I", str(tc / "include"),
+                        "-mcpu=neoverse-v2", "-c", str(arm_c), "-o", str(arm_o),
+                    ],
+                    check=True,
+                )
+                aud_arm = stg.audit_v6_vm_obj(arm_o, "aarch64")
+                self.assertEqual(aud_arm["vm_hot_spills"], 0)
+                self.assertEqual(aud_arm["vm_hot_calls"], 0)
+                self.assertLessEqual(aud_arm["vm_hot_bytes"], 31232)  # <= 30.5 KiB
+
+                crosstool_od = Path(
+                    "/google/src/head/depot/google3/third_party/crosstool/v18/stable/installs/llvm/bin/llvm-objdump"
+                )
+                od_bin = str(crosstool_od) if crosstool_od.is_file() else (shutil.which("llvm-objdump") or "objdump")
+                dis = subprocess.check_output([od_bin, "-d", "-j", ".text.vm_hot", str(arm_o)], text=True)
+                ldp_cnt = sum(1 for ln in dis.splitlines() if re.search(r"\bldp\s+x0,\s*x23\b", ln))
+                self.assertGreaterEqual(ldp_cnt, 380)
+
+    def test_behavioral_execution_fast_entry_ret012_trunc_and_nostore(self) -> None:
+        """Execute a compiled V6 binary testing fast-entry, h_ret0/1/2, RT_TRUNC(~0), and 0-store."""
+        try:
+            tc = opc.find_lean_toolchain_dir(ROOT_DIR)
+        except RuntimeError:
+            self.skipTest("Lean toolchain directory not available")
+        clang23 = tc / "bin" / "clang"
+        gcc_bin = shutil.which("gcc")
+        if not clang23.is_file() or not gcc_bin:
+            self.skipTest("clang23 or gcc not available")
+
+        vm_c_src, _ = opc.transform_pack64_c(_make_synthetic_v6_pack64_c(), mode="v6-zen5")
+        harness_c = r"""
+#include <lean/lean.h>
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+LEAN_EXPORT LEAN_ATTR_MALLOC lean_object *lean_alloc_small_object_core(unsigned sz) {
+  size_t asz = ((size_t)sz + 7u) & ~(size_t)7u;
+  lean_object *o = (lean_object *)calloc(1, asz ? asz : 8u);
+  o->m_cs_sz = (uint16_t)asz;
+  return o;
+}
+LEAN_EXPORT lean_object *lean_alloc_object(size_t sz) { return (lean_object *)calloc(1, sz ? sz : 8u); }
+LEAN_EXPORT void lean_free_object(lean_object *o) { free(o); }
+LEAN_EXPORT void lean_dec_ref_cold(lean_object *o) {
+  if (lean_is_scalar(o) || o->m_rc <= 0) return;
+  if (--o->m_rc > 0) return;
+  if (o->m_tag <= LeanMaxCtorTag) {
+    for (unsigned i = 0; i < o->m_other; i++) lean_dec(lean_ctor_obj_cptr(o)[i]);
+  } else if (o->m_tag == LeanArray) {
+    lean_array_object *a = lean_to_array(o);
+    for (size_t i = 0; i < a->m_size; i++) lean_dec(a->m_data[i]);
+  }
+  free(o);
+}
+LEAN_EXPORT void lean_internal_panic_out_of_memory(void) { abort(); }
+LEAN_EXPORT void lean_internal_panic_unreachable(void) { abort(); }
+LEAN_EXPORT void lean_internal_panic_rc_overflow(void) { abort(); }
+LEAN_EXPORT void lean_internal_panic_overflow(void) { abort(); }
+LEAN_EXPORT lean_obj_res lean_copy_sarray(lean_obj_arg a, size_t cap) {
+  unsigned esz = lean_sarray_elem_size(a);
+  size_t sz = lean_sarray_size(a);
+  if (cap < sz) cap = sz;
+  lean_obj_res r = lean_alloc_sarray(esz, sz, cap);
+  if (sz) memcpy(lean_sarray_cptr(r), lean_sarray_cptr(a), sz * esz);
+  lean_dec_ref(a);
+  return r;
+}
+LEAN_EXPORT lean_obj_res lean_copy_sarray_nonlinear(lean_obj_arg a, size_t cap) {
+  return lean_copy_sarray(a, cap);
+}
+
+extern lean_object* lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg(
+    lean_object*, size_t, lean_object*, lean_object*, lean_object*, uint16_t);
+
+static void put_word(uint8_t *w, size_t idx, uint8_t op, uint8_t b1, uint8_t b2, uint8_t b3, uint32_t imm) {
+  uint8_t *p = w + idx * 8;
+  p[0] = op; p[1] = b1; p[2] = b2; p[3] = b3;
+  memcpy(p + 4, &imm, 4);
+}
+
+static lean_object *mk_fn_info(uint32_t ent, uint32_t clen, uint16_t ar, uint16_t rc, uint16_t ns) {
+  lean_object *fn = lean_alloc_ctor(0, 0, 16);
+  lean_ctor_set_uint32(fn, 0, ent);
+  lean_ctor_set_uint32(fn, 4, clen);
+  lean_ctor_set_uint16(fn, 8, ar);
+  lean_ctor_set_uint16(fn, 10, rc);
+  lean_ctor_set_uint16(fn, 12, ns);
+  return fn;
+}
+
+static lean_object *mk_trunc64_cold(uint16_t dst, uint16_t src) {
+  /* RT_TRUNC = 31: uint64 mask @ 0, uint16 s0 @ 8, uint16 s1 @ 10 */
+  lean_object *ins = lean_alloc_ctor(31, 0, 16);
+  lean_ctor_set_uint64(ins, 0, ~0ULL);
+  lean_ctor_set_uint16(ins, 8, dst);
+  lean_ctor_set_uint16(ins, 10, src);
+  return ins;
+}
+
+int main(void) {
+  /* Program with 3 functions exercising:
+   * fn 0 (entry=0, len=7, ar=1, rc=1, ns=10):
+   *   0: call fn1 (void, writes 0x2a to mem[0])
+   *   1: call fn2 (rc=2, returns (100, 200) into slots 2..3)
+   *   2: cold RT_TRUNC(~0ULL) slot 4 <- slot 2
+   *   3: ADDM64 slot 5 <- slot 4 + slot 3 (= 300)
+   *   4: LD1 slot 6 <- mem[slot 0] (= 0x2a; slot 6 is dead after JS8!)
+   *   5: JSGT8 slot 6 -> pc 6
+   *   6: RET slot 5
+   * fn 1 (entry=7, len=3, ar=1, rc=0, ns=4) -> h_ret0:
+   *   7: MOVI32 slot 1 <- 0x2a
+   *   8: ST1 mem[slot 0] <- slot 1
+   *   9: RET 0
+   * fn 2 (entry=10, len=3, ar=0, rc=2, ns=4) -> h_ret2:
+   *  10: MOVI32 slot 0 <- 100
+   *  11: MOVI32 slot 1 <- 200
+   *  12: RET slot 0
+   */
+  lean_object *words = lean_alloc_sarray(1, 13 * 8, 13 * 8);
+  uint8_t *wb = lean_sarray_cptr(words);
+  memset(wb, 0, 13 * 8);
+  put_word(wb, 0, 70, 0, 1, 0, 1);          /* CALL fn=1, arg=0, ret=1 */
+  put_word(wb, 1, 70, 0, 2, 0, 2);          /* CALL fn=2, arg=0, ret=2 */
+  put_word(wb, 2, 255, 0, 0, 0, 0);         /* COLD[0] = RT_TRUNC(~0ULL, s4, s2) */
+  put_word(wb, 3, 9, 5, 4, 3, 0);           /* ADDM64 s5 = s4 + s3 */
+  put_word(wb, 4, 41, 6, 0, 0, 0);          /* LD1 s6 = mem[s0] */
+  put_word(wb, 5, 113, 6, 0, 0, 6 * 8);     /* JSGT8 s6 -> pc 6 (pcByte=48) */
+  put_word(wb, 6, 68, 5, 0, 0, 0);          /* RET s5 */
+
+  put_word(wb, 7, 10, 1, 0, 0, 0x2a);       /* MOVI32 s1 = 42 */
+  put_word(wb, 8, 77, 1, 0, 0, 0);          /* ST1 mem[s0] = s1 */
+  put_word(wb, 9, 68, 0, 0, 0, 0);          /* RET (void -> h_ret0) */
+
+  put_word(wb, 10, 10, 0, 0, 0, 100);       /* MOVI32 s0 = 100 */
+  put_word(wb, 11, 10, 1, 0, 0, 200);       /* MOVI32 s1 = 200 */
+  put_word(wb, 12, 68, 0, 0, 0, 0);         /* RET s0..s1 (rc=2 -> h_ret2) */
+
+  lean_object *consts = lean_alloc_sarray(1, 8, 8);
+  memset(lean_sarray_cptr(consts), 0, 8);
+  lean_object *cold = lean_alloc_array(1, 1);
+  lean_array_cptr(cold)[0] = mk_trunc64_cold(4, 2);
+  lean_object *fns = lean_alloc_array(3, 3);
+  lean_array_cptr(fns)[0] = mk_fn_info(0, 7, 1, 1, 10);
+  lean_array_cptr(fns)[1] = mk_fn_info(7, 3, 1, 0, 4);
+  lean_array_cptr(fns)[2] = mk_fn_info(10, 3, 0, 2, 4);
+  lean_object *empty_arr = lean_alloc_array(0, 0);
+
+  lean_object *pp = lean_alloc_ctor(0, 7, 1);
+  lean_ctor_set(pp, 0, words);
+  lean_ctor_set(pp, 1, consts);
+  lean_ctor_set(pp, 2, cold);
+  lean_ctor_set(pp, 3, fns);
+  lean_ctor_set(pp, 4, empty_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(pp, 5, empty_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(pp, 6, empty_arr);
+  lean_ctor_set_uint8(pp, sizeof(void*) * 7, 1); /* dirtyOk = true */
+  pp->m_rc = 0; /* persistent */
+
+  for (int iter = 0; iter < 3; iter++) {
+    lean_object *hi = lean_alloc_sarray(1, 80, 80);
+    memset(lean_sarray_cptr(hi), 0, 80);
+    lean_object *mem = lean_alloc_sarray(1, 64, 64);
+    memset(lean_sarray_cptr(mem), 0, 64);
+    lean_object *res = lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg(pp, 0, hi, mem, lean_box(0), 1);
+    lean_object *lst = lean_ctor_get(res, 0);
+    lean_object *mout = lean_ctor_get(res, 1);
+    if (lean_is_scalar(lst)) abort();
+    uint64_t rv = lean_unbox_uint64(lean_ctor_get(lst, 0));
+    if (rv != 300ULL || lean_sarray_cptr(mout)[0] != 0x2a) abort();
+    lean_dec_ref(res);
+  }
+
+  /* Also verify non-persistent pp (m_rc == 1) executes without caching stale pointer */
+  pp->m_rc = 1;
+  {
+    lean_object *hi = lean_alloc_sarray(1, 80, 80);
+    memset(lean_sarray_cptr(hi), 0, 80);
+    lean_object *mem = lean_alloc_sarray(1, 64, 64);
+    memset(lean_sarray_cptr(mem), 0, 64);
+    lean_object *res = lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg(pp, 0, hi, mem, lean_box(0), 1);
+    lean_object *lst = lean_ctor_get(res, 0);
+    if (lean_is_scalar(lst) || lean_unbox_uint64(lean_ctor_get(lst, 0)) != 300ULL) abort();
+    lean_dec_ref(res);
+  }
+  return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            vm_c = tdir / "vm.c"
+            vm_o = tdir / "vm.o"
+            har_c = tdir / "harness.c"
+            har_o = tdir / "harness.o"
+            exe = tdir / "test_v6_exec"
+            vm_c.write_text(vm_c_src, encoding="utf-8")
+            har_c.write_text(harness_c, encoding="utf-8")
+            subprocess.run(
+                [
+                    str(clang23), "--target=x86_64-linux-gnu", "--sysroot", str(tc),
+                    "-nostdinc", "-isystem", str(tc / "include/clang"),
+                    "-Os", "-DNDEBUG", "-DLEAN_EXPORTING", "-fPIC",
+                    "-I", str(tc / "include"), "-c", str(vm_c), "-o", str(vm_o),
+                ],
+                check=True,
+            )
+            subprocess.run(
+                [
+                    str(clang23), "--target=x86_64-linux-gnu",
+                    "-isystem", str(tc / "include/clang"),
+                    "-O2", "-DNDEBUG", "-I", str(tc / "include"), "-c", str(har_c), "-o", str(har_o),
+                ],
+                check=True,
+            )
+            subprocess.run([gcc_bin, str(vm_o), str(har_o), "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
