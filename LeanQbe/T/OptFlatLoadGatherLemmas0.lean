@@ -5,10 +5,11 @@ Authors: LeanQbe Contributors
 -/
 module
 
-public import LeanQbe.T.OptFlatLoadGather
-public import LeanQbe.T.FlatDirectLemmas
+public import LeanQbe.T.OptFlatLoadGatherCore
+public import LeanQbe.T.PassFlatKit
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.OptUtilLemmas
+public import LeanQbe.T.Trie
 import LeanQbe.T.OpsLemmas
 
 /-!
@@ -26,6 +27,29 @@ namespace LeanQbe.T
 namespace OptFlatLoadGather
 
 open OptFlatPlanKit
+
+public theorem ctxTypes_listGet? {α : Type} {f : α → Type} :
+    {Γ : List α} → {vs : List ((a : α) × f a)} → CtxTypes Γ vs →
+    ∀ {i : Nat} {a : α}, listGet? Γ i = some a →
+    ∃ v : f a, listGet? vs i = some ⟨a, v⟩ ∧ i < vs.length
+  | [], [], .nil, _, _, h => nomatch h
+  | a :: _, ⟨_, v⟩ :: vs, .cons _, 0, _, h => by
+    dsimp only [listGet?] at h; cases h
+    exact ⟨v, rfl, Nat.zero_lt_succ _⟩
+  | _ :: _, _ :: _, .cons hrest, i + 1, _, h => by
+    obtain ⟨v, hg, hlt⟩ := ctxTypes_listGet? hrest h
+    exact ⟨v, hg, Nat.succ_lt_succ hlt⟩
+
+public theorem checkArg_eq_true_iff {Γ : List Ty} {t : Ty} {idx : Nat} :
+    checkArg Γ t (.var idx) = true ↔ listGet? Γ idx = some t := by
+  dsimp only [checkArg]
+  cases h : listGet? Γ idx with
+  | none => simp
+  | some t' =>
+    cases hdec : tyDecEq t' t with
+    | isFalse hne => simp [hdec]; exact hne
+    | isTrue heq => subst heq; simp [hdec]
+
 /-! ## 1. BitVec & `loadVal` Little-Endian Byte-Gather Lemmas -/
 
 private theorem nat_div2_and {a b : Nat} (h : a &&& b = 0) : (a / 2) &&& (b / 2) = 0 := by

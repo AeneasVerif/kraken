@@ -14,6 +14,7 @@ import LeanQbe.T.DivConstLemmas
 import LeanQbe.T.DceLemmas
 import LeanQbe.T.DceParamLemmas
 import LeanQbe.T.MemLoadLemmas
+import LeanQbe.T.OptFlatLoadGatherLemmas1
 import LeanQbe.T.PassFlatKit
 import LeanQbe.T.SimplifyGroupPlanLemmas
 import LeanQbe.T.PeelLemmas
@@ -1102,15 +1103,34 @@ theorem Func.lateCorePre_callsOk {allowed : List SigEntry} {exits : List Sym} {a
   exact Func.copy_callsOk (Func.divConst_wf h2)
     (Func.divConst_callsOk h2 (Func.canon_callsOk h1 (Func.fold_callsOk hf hc)))
 
+/-- `Func.loadGather` preserves `Expr.callsOk`. -/
+theorem Func.loadGather_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.loadGather f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  dsimp only [Func.loadGather]
+  have hwf0 := PassFlatKit.reifyFunc_wfCheck hf
+  have hren := Func.renorm_callsOk hf hc
+  cases (OptFlatLoadGather.planLoadGather as.length .empty .empty (reifyFunc f)).2.2 with
+  | false => exact hren
+  | true =>
+    exact Func.dceWith_callsOk true true (Func.wf_of_denote _ rfl)
+      (OptFlatLoadGather.loadGatherCoreFlat_callsOk (reifyFunc f) hwf0 hren)
+
 /-- `Func.lateCorePost` preserves `Expr.callsOk`. -/
 theorem Func.lateCorePost_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.lateCorePost f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  rw [Func.lateCorePost_eq]; have h1 := Func.memLoad_wf hf; have h2 := Func.gvn_wf h1
+  rw [Func.lateCorePost_eq]
+  have h1 := Func.memLoad_wf hf
+  have h1g := Func.loadGather_wf (Func.memLoad f)
+  have h2 := Func.gvn_wf h1g
   exact Func.fold_callsOk (Func.assumeBits_wf h2)
-    (Func.assumeBits_callsOk h2 (Func.gvn_callsOk h1 (Func.memLoad_callsOk hf hc)))
+    (Func.assumeBits_callsOk h2 (Func.gvn_callsOk h1g
+      (Func.loadGather_callsOk h1 (Func.memLoad_callsOk hf hc))))
 
 /-- `Func.addrRangeOptWith` preserves `Expr.callsOk`. -/
 theorem Func.addrRangeOptWith_callsOk (foldDisp : Bool) {allowed : List SigEntry}
