@@ -26,8 +26,9 @@ unmodified scalar tail loop:
     `4 × i64` (`8B` GPR, `2 × ldp`/`2 × stp` on Arm64 and `AsmV2`-safe `movq` on x64) otherwise,
     followed by `4 × i64` splatted poison stores when `poison? = some c`.
 * Multi-stream (`2..4` streams, `stride = 2`):
-  - Raises the wide-loop entry threshold to `rem ≥ 4` when `streams.length ≥ 3` (skipping pairwise
-    alias checks on `2..3`-element runs in `ar_merge_products`).
+  - Raises the wide-loop entry threshold to `rem ≥ 32` when `streams.length ≥ 3` and `rem ≥ 16`
+    when `streams.length == 2` (skipping pairwise alias checks on short runs in
+    `ar_merge_products`).
   - Caches shared `(AddrSpec, shift)` interval bounds and deduplicates symmetric alias check pairs.
   - Emits `1 × i64` (`u32`) and `1 × v4i32` (when `cfg.useVec16 = true`) or `2 × i64` (when
     `cfg.useVec16 = false`) per stream.
@@ -52,9 +53,9 @@ structure CopyWidenConfig where
   for `u64` copy streams when `true`, or paired `i64` (`ldp`/`stp`) when `false`. -/
   useVec16 : Bool := false
   /-- Also emit `v4i32` loads/stores for single-stream `u32` copies when `useVec16 = true`
-  (opt-in for NEON / non-`AsmV2` targets; defaults `false` so `Amd64.AsmV2` stays scalar-clean
-  while still widening single-stream `u32` loops to `32B/iter` via `4 × i64`). -/
-  useVec16U32 : Bool := false
+  (defaults `true` so x64 emits verified `Amd64.AsmV2` SSE2 `movups` while `armTarget` with
+  `useVec16 = false` stays scalar `ldp`/`stp`). -/
+  useVec16U32 : Bool := true
   /-- Skip rewriting functions with `zpSize tf ≥ maxFnSize` to bound compile time (`4000`). -/
   maxFnSize : Nat := 4000
   deriving Repr, DecidableEq, Inhabited
@@ -120,9 +121,12 @@ inductive CopyBound
   | _ => 2
 
 /-- Minimum remaining trip count required to enter the runtime alias guard and wide loop:
-`≥ 4` for `≥ 3` streams (skipping alias checks on `2..3`-element runs), else `copyStride`. -/
+`32` for `≥ 3` streams, `16` for `2` streams (skipping pairwise alias checks on short runs),
+else `copyStride`. -/
 @[expose] def copyMinTrip (streams : List CopyStream) : Nat :=
-  if streams.length ≥ 3 then max (copyStride streams) 4 else copyStride streams
+  if streams.length ≥ 3 then 32
+  else if streams.length == 2 then 16
+  else copyStride streams
 
 /-- Duplicate a 32-bit constant into both 32-bit lanes of a 64-bit little-endian word. -/
 @[expose] def splatU32To64 (c : BitVec 32) : BitVec 64 := c ++ c

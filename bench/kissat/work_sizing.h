@@ -27,11 +27,11 @@ extern int madvise(void *addr, size_t length, int advice);
 #endif
 #endif
 
-#define KISSAT_WORK_MIN_BYTES ((size_t)(4ULL << 20))
+#define KISSAT_WORK_MIN_BYTES ((size_t)(16ULL << 20))
 #define KISSAT_WORK_INIT_MAX_BYTES ((size_t)(64ULL << 20))
 #define KISSAT_WORK_CNF_SCALE ((size_t)512ULL)
 #define KISSAT_WORK_OOM_GROWTH ((size_t)4ULL)
-#define KISSAT_WORK_THP_CROSSOVER_BYTES ((size_t)(16ULL << 20))
+#define KISSAT_WORK_THP_CROSSOVER_BYTES ((size_t)(64ULL << 20))
 
 #define KISSAT_M6_HDR_MAGIC UINT64_C(0x4D36484452455831)
 #define KISSAT_M6_EXT_WORDS ((size_t)288u)
@@ -51,7 +51,7 @@ static inline size_t kissat_pow2ceil_size(size_t x) {
   return p;
 }
 
-/* Computes initial workspace size: `clamp(pow2ceil(K * cnf_len), 4 MiB, 64 MiB)` capped by
+/* Computes initial workspace size: `clamp(pow2ceil(K * cnf_len), 16 MiB, 64 MiB)` capped by
  * `max_work_bytes` (returns 0 if `max_work_bytes == 0`). */
 static inline size_t kissat_initial_work_bytes(size_t cnf_len, size_t max_work_bytes) {
   if (max_work_bytes == 0u) return 0u;
@@ -80,14 +80,14 @@ static inline size_t kissat_next_work_bytes(size_t cur_work_bytes, size_t max_wo
   return (grown > max_work_bytes) ? max_work_bytes : grown;
 }
 
-/* Returns 1 iff `MADV_NOHUGEPAGE` should be applied for `work_bytes` (below the 16 MiB THP
+/* Returns 1 iff `MADV_NOHUGEPAGE` should be applied for `work_bytes` (below the 64 MiB THP
  * crossover threshold, avoiding 2 MiB huge-page zero-fill on small CNFs without regressing
  * large solves). */
 static inline int kissat_should_disable_thp(size_t work_bytes) {
   return (work_bytes > 0u && work_bytes < KISSAT_WORK_THP_CROSSOVER_BYTES) ? 1 : 0;
 }
 
-/* Applies the THP policy (`MADV_NOHUGEPAGE` only when `work_bytes < 16 MiB`) to `[addr, addr+len)`.
+/* Applies the THP policy (`MADV_NOHUGEPAGE` only when `work_bytes < 64 MiB`) to `[addr, addr+len)`.
  * Returns 0 on success or no-op, or -1 if `madvise` fails. */
 static inline int kissat_apply_work_thp_policy(void *addr, size_t len, size_t work_bytes) {
   if (!addr || len == 0u) return 0;

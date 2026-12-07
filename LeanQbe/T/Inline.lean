@@ -651,8 +651,9 @@ def InlineCostModel.allowEdge (cm : InlineCostModel) (sites : Nat)
     clp == 0 && isLeaf && csz ≤ cm.tinyLeafMax && callee.peakLive ≤ 7 &&
     (d ≥ 1 || k * csz ≤ 360 || callee.peakLive ≤ 5)
   let tinyFillLoop :=
-    clp == 1 && isLeaf && csz ≤ cm.tinyFillLoopMax && callee.peakLive ≤ 7 &&
-    k * csz ≤ 360 && k ≤ cm.maxCallerLoopDup
+    clp == 1 && isLeaf && k * csz ≤ 360 &&
+    ((csz ≤ cm.tinyFillLoopMax && callee.peakLive ≤ 7 && k ≤ cm.maxCallerLoopDup) ||
+     (csz ≤ 24 && callee.peakLive ≤ 4 && caller.numLoops > 0 && k ≤ 8))
   if tinyLeaf then true
   else if tinyFillLoop then singleCaller || netDup ≤ 450
   else if !isLeaf then
@@ -735,7 +736,8 @@ def selectCandsGenericNames (cm : InlineCostModel) (keepOutOfLine : List String)
       | some e => e.count | none => 1
     let tiny :=
       (cal.numLoops == 0 && cal.numCalls == 0 && cal.effSize ≤ cm.tinyLeafMax) ||
-      (cal.numLoops == 1 && cal.numCalls == 0 && cal.effSize ≤ cm.tinyFillLoopMax)
+      (cal.numLoops == 1 && cal.numCalls == 0 &&
+        (cal.effSize ≤ cm.tinyFillLoopMax || (cal.effSize ≤ 24 && cal.peakLive ≤ 4)))
     let cap := if tiny then Nat.max baseCap cm.tinyCallerCap else baseCap
     let nextSz := curSz + k * cal.effSize
     if nextSz ≤ cap then (nextSz, acc ++ [cal.name])
