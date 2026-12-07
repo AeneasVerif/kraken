@@ -11,11 +11,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_not
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_blast_ult` (`Proofs.OpsCore.bv_blast_ult`)
@@ -26,17 +22,14 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
-open LeanQbe.T
-open LeanQbe.T.ProofUtil
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
-open scoped LeanQbe.T.FC
-
-attribute [local framecalc] bvHdrMem_eq_bytes
 
 private structure UltSt where
   cin : BitVec 32
@@ -234,12 +227,14 @@ public theorem bv_blast_ult_wp (Γ : Env)
                               ((lits0.getD (b_off.toNat + st.j.toNat) 0#32 ^^^ 1#32) >>> 1).toNat <
                               st.hdr.aig_len.toNat := by
                             rw [bv32_xor1_lsr1]; exact hb_lt
-                          c0_hcall hFac
+                          refine wp_call_of_spec _ _ (hFac _ _ _ _ ?_)
+                          try simp only [vals, Arg.val]
                           refine ⟨st.hdr, st.g, st.aigW, st.htS,
                               array (t := i32) st.hdr.lits_ptr lits0 ⋆ R, hinv.2.2.2.2.2.1,
                               fun _ => ⟨ha_lt, hbn_lt, hinv.2.2.2.2.2.2.1⟩,
                               by framecalc, ?_⟩
                           intro nc hdr1 g1 aig1 ht1 m1 hfr1 hgg1 hsz1 hinv1 _ hok1 hpost1 _ hm1
+                          dsimp only
                           sym =>
                             fsteps
                             · tactic =>

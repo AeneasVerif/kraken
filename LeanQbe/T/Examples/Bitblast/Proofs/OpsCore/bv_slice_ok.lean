@@ -6,14 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore.bv_slice_ok
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_slice_ok` (`Proofs.OpsCore.bv_slice_ok`)
@@ -24,16 +17,12 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
-open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
-
-attribute [local framecalc] bvHdrMem_eq_bytes
 
 /-- WP soundness proof for `bv_slice_ok` against `bvSliceOkSpec`. -/
 public theorem bv_slice_ok_wp (Γ : Env) :

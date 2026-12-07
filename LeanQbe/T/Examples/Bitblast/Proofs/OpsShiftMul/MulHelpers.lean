@@ -5,29 +5,22 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
-public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.Basic
 public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.ClzHelpers
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
-# Shared Invariants, AST Splits, and Step Lemmas for `bv_blast_mul` (`MulHelpers`)
-
-Invariants (`Mul{Init,Outer,Zero,Copy,Ite}Inv`), closing/step lemmas, and definitional AST
-splits (`mul{Ite,Iter,Loop}Expr`, `bv_blast_mul_split_eq`) (`0` `Proof.*` imports,
-`0` `public section`).
+# Shared Invariants and Step Lemmas for `bv_blast_mul` (`MulHelpers`)
 -/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
-open Std.Tactic.BVDecide
 open Std.ExtHashMap
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
@@ -37,6 +30,33 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 /-! ## 1. Closing Helpers for `bv_blast_mul` -/
 
+public abbrev MulPostQ (h : BitVec 64) (aOff bOff w : BitVec 32)
+    (hdr0 : BVHdrState) (g0 : Aig) (lp0 : List (BitVec 32))
+    (R : Mem 64 → Prop) (Q : Post [i32]) : Prop :=
+  ∀ (ret : BitVec 32) (hdr' : BVHdrState) (g' : Aig)
+    (aigWords' : List (BitVec 64)) (htSlots' litsPool' : List (BitVec 32)) (m' : Mem 64),
+    hdr0.OpsFrame hdr' → g0 ≤ g' → AigInv hdr' g' aigWords' htSlots' →
+    litsPool'.length = lp0.length → hdr0.lits_len.toNat ≤ hdr'.lits_len.toNat →
+    (hdr0.lits_len.toNat ≤ hdr0.lits_cap.toNat →
+      hdr'.lits_len.toNat ≤ hdr'.lits_cap.toNat) →
+    (∀ p < hdr0.lits_len.toNat, litsPool'.getD p 0#32 = lp0.getD p 0#32) →
+    (hdr0.oom ≠ 0#32 ∨ true = false ∨
+      sliceOkBool hdr0 aOff w = false ∨ sliceOkBool hdr0 bOff w = false → hdr'.oom ≠ 0#32) →
+    (hdr'.oom ≠ 0#32 → ret = 0xFFFFFFFF#32) →
+    (hdr'.oom = 0#32 →
+      hdr0.oom = 0#32 ∧ true = true ∧
+      sliceOkBool hdr0 aOff w = true ∧ sliceOkBool hdr0 bOff w = true ∧
+      ret = hdr0.lits_len ∧ hdr'.lits_len = hdr0.lits_len + w ∧
+      SliceLitsWf g' litsPool' ret.toNat w.toNat ∧
+      ∀ (ρ : Nat → Bool) (va vb : BitVec w.toNat),
+        SliceDenotes g0 ρ (litsSlice lp0 aOff.toNat w.toNat) va →
+        SliceDenotes g0 ρ (litsSlice lp0 bOff.toNat w.toNat) vb →
+        SliceDenotes g' ρ (litsSlice litsPool' ret.toNat w.toNat) (va * vb)) →
+    (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords' ⋆
+      array (t := i32) hdr'.ht_ptr htSlots' ⋆
+      array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
+    Q (ret, ⟨⟩) m'
+
 public theorem mul_bad_close {h : BitVec 64} {aOff bOff w : BitVec 32}
     {hdr0 : BVHdrState} {g0 : Aig} {aw0 : List (BitVec 64)} {ht0 lp0 : List (BitVec 32)}
     {R : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i32]}
@@ -44,29 +64,7 @@ public theorem mul_bad_close {h : BitVec 64} {aOff bOff w : BitVec 32}
     (hbad : hdr0.oom ≠ 0#32 ∨ sliceOkBool hdr0 aOff w = false ∨ sliceOkBool hdr0 bOff w = false)
     (hm : (bvHdrMem h { hdr0 with oom := 1#32 } ⋆ array64 hdr0.aig_ptr aw0 ⋆
       array (t := i32) hdr0.ht_ptr ht0 ⋆ array (t := i32) hdr0.lits_ptr lp0 ⋆ R) m0)
-    (hQ : ∀ (ret : BitVec 32) (hdr' : BVHdrState) (g' : Aig)
-      (aigWords' : List (BitVec 64)) (htSlots' litsPool' : List (BitVec 32)) (m' : Mem 64),
-      hdr0.OpsFrame hdr' → g0 ≤ g' → AigInv hdr' g' aigWords' htSlots' →
-      litsPool'.length = lp0.length → hdr0.lits_len.toNat ≤ hdr'.lits_len.toNat →
-      (hdr0.lits_len.toNat ≤ hdr0.lits_cap.toNat →
-        hdr'.lits_len.toNat ≤ hdr'.lits_cap.toNat) →
-      (∀ p < hdr0.lits_len.toNat, litsPool'.getD p 0#32 = lp0.getD p 0#32) →
-      (hdr0.oom ≠ 0#32 ∨ true = false ∨
-        sliceOkBool hdr0 aOff w = false ∨ sliceOkBool hdr0 bOff w = false → hdr'.oom ≠ 0#32) →
-      (hdr'.oom ≠ 0#32 → ret = 0xFFFFFFFF#32) →
-      (hdr'.oom = 0#32 →
-        hdr0.oom = 0#32 ∧ true = true ∧
-        sliceOkBool hdr0 aOff w = true ∧ sliceOkBool hdr0 bOff w = true ∧
-        ret = hdr0.lits_len ∧ hdr'.lits_len = hdr0.lits_len + w ∧
-        SliceLitsWf g' litsPool' ret.toNat w.toNat ∧
-        ∀ (ρ : Nat → Bool) (va vb : BitVec w.toNat),
-          SliceDenotes g0 ρ (litsSlice lp0 aOff.toNat w.toNat) va →
-          SliceDenotes g0 ρ (litsSlice lp0 bOff.toNat w.toNat) vb →
-          SliceDenotes g' ρ (litsSlice litsPool' ret.toNat w.toNat) (va * vb)) →
-      (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aigWords' ⋆
-        array (t := i32) hdr'.ht_ptr htSlots' ⋆
-        array (t := i32) hdr'.lits_ptr litsPool' ⋆ R) m' →
-      Q (ret, ⟨⟩) m') :
+    (hQ : MulPostQ h aOff bOff w hdr0 g0 lp0 R Q) :
     Q (0xFFFFFFFF#32, ⟨⟩) m0 :=
   have _ := hbad
   hQ 0xFFFFFFFF#32 { hdr0 with oom := 1#32 } g0 aw0 ht0 lp0 m0
@@ -86,29 +84,7 @@ public theorem mul_oom_close {h : BitVec 64} {aOff bOff w : BitVec 32}
     (hoom : hdr'.oom ≠ 0#32)
     (hm : (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aw' ⋆
       array (t := i32) hdr'.ht_ptr ht' ⋆ array (t := i32) hdr'.lits_ptr lp' ⋆ R) m')
-    (hQ : ∀ (ret : BitVec 32) (hdr'' : BVHdrState) (g'' : Aig)
-      (aigWords'' : List (BitVec 64)) (htSlots'' litsPool'' : List (BitVec 32)) (m'' : Mem 64),
-      hdr0.OpsFrame hdr'' → g0 ≤ g'' → AigInv hdr'' g'' aigWords'' htSlots'' →
-      litsPool''.length = lp0.length → hdr0.lits_len.toNat ≤ hdr''.lits_len.toNat →
-      (hdr0.lits_len.toNat ≤ hdr0.lits_cap.toNat →
-        hdr''.lits_len.toNat ≤ hdr''.lits_cap.toNat) →
-      (∀ p < hdr0.lits_len.toNat, litsPool''.getD p 0#32 = lp0.getD p 0#32) →
-      (hdr0.oom ≠ 0#32 ∨ true = false ∨
-        sliceOkBool hdr0 aOff w = false ∨ sliceOkBool hdr0 bOff w = false → hdr''.oom ≠ 0#32) →
-      (hdr''.oom ≠ 0#32 → ret = 0xFFFFFFFF#32) →
-      (hdr''.oom = 0#32 →
-        hdr0.oom = 0#32 ∧ true = true ∧
-        sliceOkBool hdr0 aOff w = true ∧ sliceOkBool hdr0 bOff w = true ∧
-        ret = hdr0.lits_len ∧ hdr''.lits_len = hdr0.lits_len + w ∧
-        SliceLitsWf g'' litsPool'' ret.toNat w.toNat ∧
-        ∀ (ρ : Nat → Bool) (va vb : BitVec w.toNat),
-          SliceDenotes g0 ρ (litsSlice lp0 aOff.toNat w.toNat) va →
-          SliceDenotes g0 ρ (litsSlice lp0 bOff.toNat w.toNat) vb →
-          SliceDenotes g'' ρ (litsSlice litsPool'' ret.toNat w.toNat) (va * vb)) →
-      (bvHdrMem h hdr'' ⋆ array64 hdr''.aig_ptr aigWords'' ⋆
-        array (t := i32) hdr''.ht_ptr htSlots'' ⋆
-        array (t := i32) hdr''.lits_ptr litsPool'' ⋆ R) m'' →
-      Q (ret, ⟨⟩) m'') :
+    (hQ : MulPostQ h aOff bOff w hdr0 g0 lp0 R Q) :
     Q (0xFFFFFFFF#32, ⟨⟩) m' :=
   hQ 0xFFFFFFFF#32 hdr' g' aw' ht' lp' m' hfr hext haig' hlen hl1 (fun _ => hl2) hpre
     (fun _ => hoom) (fun _ => rfl) (fun h0 => absurd h0 hoom) hm
@@ -134,29 +110,7 @@ public theorem mul_ok_close {h : BitVec 64} {aOff bOff w : BitVec 32}
       evalPoolSlice g' ρ lp' hdr0.lits_len.toNat w.toNat = va * vb)
     (hm : (bvHdrMem h hdr' ⋆ array64 hdr'.aig_ptr aw' ⋆
       array (t := i32) hdr'.ht_ptr ht' ⋆ array (t := i32) hdr'.lits_ptr lp' ⋆ R) m')
-    (hQ : ∀ (ret : BitVec 32) (hdr'' : BVHdrState) (g'' : Aig)
-      (aigWords'' : List (BitVec 64)) (htSlots'' litsPool'' : List (BitVec 32)) (m'' : Mem 64),
-      hdr0.OpsFrame hdr'' → g0 ≤ g'' → AigInv hdr'' g'' aigWords'' htSlots'' →
-      litsPool''.length = lp0.length → hdr0.lits_len.toNat ≤ hdr''.lits_len.toNat →
-      (hdr0.lits_len.toNat ≤ hdr0.lits_cap.toNat →
-        hdr''.lits_len.toNat ≤ hdr''.lits_cap.toNat) →
-      (∀ p < hdr0.lits_len.toNat, litsPool''.getD p 0#32 = lp0.getD p 0#32) →
-      (hdr0.oom ≠ 0#32 ∨ true = false ∨
-        sliceOkBool hdr0 aOff w = false ∨ sliceOkBool hdr0 bOff w = false → hdr''.oom ≠ 0#32) →
-      (hdr''.oom ≠ 0#32 → ret = 0xFFFFFFFF#32) →
-      (hdr''.oom = 0#32 →
-        hdr0.oom = 0#32 ∧ true = true ∧
-        sliceOkBool hdr0 aOff w = true ∧ sliceOkBool hdr0 bOff w = true ∧
-        ret = hdr0.lits_len ∧ hdr''.lits_len = hdr0.lits_len + w ∧
-        SliceLitsWf g'' litsPool'' ret.toNat w.toNat ∧
-        ∀ (ρ : Nat → Bool) (va vb : BitVec w.toNat),
-          SliceDenotes g0 ρ (litsSlice lp0 aOff.toNat w.toNat) va →
-          SliceDenotes g0 ρ (litsSlice lp0 bOff.toNat w.toNat) vb →
-          SliceDenotes g'' ρ (litsSlice litsPool'' ret.toNat w.toNat) (va * vb)) →
-      (bvHdrMem h hdr'' ⋆ array64 hdr''.aig_ptr aigWords'' ⋆
-        array (t := i32) hdr''.ht_ptr htSlots'' ⋆
-        array (t := i32) hdr''.lits_ptr litsPool'' ⋆ R) m'' →
-      Q (ret, ⟨⟩) m'') :
+    (hQ : MulPostQ h aOff bOff w hdr0 g0 lp0 R Q) :
     Q (hdr0.lits_len, ⟨⟩) m' := by
   refine hQ hdr0.lits_len hdr' g' aw' ht' lp' m' hfr hext haig' hlen hl1 (fun _ => hl2) hpre
     (fun hbad => by
@@ -606,184 +560,5 @@ public theorem mulIteInv_done {aOff bOff w : BitVec 32} {s : Nat} {ys added : Bi
     fun ρ va vb hva hvb => BitVec.eq_of_getLsbD_eq fun i hi => ?_, hmR⟩
   rw [evalPoolSlice_getLsbD hi, hbefJ ρ va vb i hi hva hvb, ite_eq_left hi,
     Nat.add_sub_cancel]
-
-/-! ## 4. Exposed Sub-Expressions & Definitional Split for `bv_blast_mul` -/
-
-/-- Inner `bv_aig_ite` + `bv_lits_release(h, iterMark)` tail of a `bv_blast_mul` step. -/
-@[expose] public def mulIteExpr (h : Val i64) (w out mark ys added iterMark : Val i32)
-    (litsPtr : Val i64) (J_rel : Cont [i32]) : Expr Val Cont [i32] :=
-  Expr.group (sig := [[i32]])
-    (fun Js3 =>
-      Blocks.cons
-        (fun p35 =>
-          m2Cmp .ult i32 (Arg.var p35.fst) (Arg.var w) fun p36 =>
-          Expr.jnz (Arg.var p36)
-            (m2Bin (OpCode.add i32) (Arg.var out) (Arg.var p35.fst) fun p37 =>
-             m2AddrLit litsPtr p37 fun addr =>
-             m2Bin (OpCode.add i32) (Arg.var added) (Arg.var p35.fst) fun p41 =>
-             m2LoadLit litsPtr p41 fun ld5 =>
-             m2Bin (OpCode.add i32) (Arg.var out) (Arg.var p35.fst) fun p45 =>
-             m2LoadLit litsPtr p45 fun ld =>
-             Expr.call (as := [i64, i32, i32, i32]) (bs := [i32]) "bv_aig_ite"
-               (Arg.var h, Arg.var ys, Arg.var ld5, Arg.var ld, ()) fun p49 =>
-             Expr.store (Arg.var p49.fst) (Arg.var addr)
-               (m2LoadOom h fun ld =>
-                m2Cmp .ne i32 (Arg.var ld) (Arg.imm 0) fun p51 =>
-                Expr.jnz (Arg.var p51)
-                  (Expr.call (as := [i64, i32]) (bs := []) "bv_lits_release"
-                    (Arg.var h, Arg.var mark, ()) fun _ =>
-                   Expr.ret (Arg.imm 4294967295, ()))
-                  (m2Bin (OpCode.add i32) (Arg.var p35.fst) (Arg.imm 1) fun p =>
-                   Expr.jump Js3.fst (Arg.var p, ()))))
-            (Expr.call (as := [i64, i32]) (bs := []) "bv_lits_release"
-              (Arg.var h, Arg.var iterMark, ()) fun _ =>
-             Expr.jump J_rel (Arg.var p35.fst, ())))
-        Blocks.nil)
-    fun Js => Expr.jump Js.fst (Arg.imm 0, ())
-
-/-- Non-zero `ys` iteration body of `bv_blast_mul` (zero + copy + mark + add + `mulIteExpr`). -/
-@[expose] public def mulIterExpr (h : Val i64) (aOff w out mark shifted s ys : Val i32)
-    (litsPtr : Val i64) (J_next : Cont [i32]) : Expr Val Cont [i32] :=
-  Expr.group (sig := [[i32]])
-    (fun Js1 =>
-      Blocks.cons
-        (fun p27 =>
-          m2Cmp .ult i32 (Arg.var p27.fst) (Arg.var s) fun p28 =>
-          Expr.jnz (Arg.var p28)
-            (m2Bin (OpCode.add i32) (Arg.var shifted) (Arg.var p27.fst) fun p =>
-             m2AddrLit litsPtr p fun addr =>
-             Expr.store (Arg.imm (t := i32) 0) (Arg.var addr)
-               (m2Bin (OpCode.add i32) (Arg.var p27.fst) (Arg.imm 1) fun p =>
-                Expr.jump Js1.fst (Arg.var p, ())))
-            (Expr.group (sig := [[i32]])
-              (fun Js2 =>
-                Blocks.cons
-                  (fun p29 =>
-                    m2Cmp .ult i32 (Arg.var p29.fst) (Arg.var w) fun p30 =>
-                    Expr.jnz (Arg.var p30)
-                      (m2Bin (OpCode.add i32) (Arg.var shifted) (Arg.var p29.fst) fun p31 =>
-                       m2AddrLit litsPtr p31 fun addr =>
-                       m2Bin (OpCode.sub i32) (Arg.var p29.fst) (Arg.var s) fun p35 =>
-                       m2Bin (OpCode.add i32) (Arg.var aOff) (Arg.var p35) fun p =>
-                       m2LoadLit litsPtr p fun ld =>
-                       Expr.store (Arg.var ld) (Arg.var addr)
-                         (m2Bin (OpCode.add i32) (Arg.var p29.fst) (Arg.imm 1) fun p =>
-                          Expr.jump Js2.fst (Arg.var p, ())))
-                      (Expr.call (as := [i64]) (bs := [i32]) "bv_lits_mark" (Arg.var h, ())
-                         fun p31 =>
-                       Expr.call (as := [i64, i32, i32, i32]) (bs := [i32]) "bv_blast_add"
-                         (Arg.var h, Arg.var out, Arg.var shifted, Arg.var w, ()) fun p32 =>
-                       m2LoadOom h fun ld4 =>
-                       m2Cmp .ne i32 (Arg.var ld4) (Arg.imm 0) fun p34 =>
-                       Expr.jnz (Arg.var p34)
-                         (Expr.call (as := [i64, i32]) (bs := []) "bv_lits_release"
-                           (Arg.var h, Arg.var mark, ()) fun _ =>
-                          Expr.ret (Arg.imm 4294967295, ()))
-                         (mulIteExpr h w out mark ys p32.fst p31.fst litsPtr J_next)))
-                  Blocks.nil)
-              fun Js => Expr.jump Js.fst (Arg.var p27.fst, ())))
-        Blocks.nil)
-    fun Js => Expr.jump Js.fst (Arg.imm 0, ())
-
-/-- Outer `1 ≤ s < w` shift-and-add loop and final `bv_lits_release` of `bv_blast_mul`. -/
-@[expose] public def mulLoopExpr (h : Val i64) (aOff bOff w out mark shifted : Val i32)
-    (litsPtr : Val i64) (jInit : Val i32) : Expr Val Cont [i32] :=
-  Expr.group (sig := [[i32, i32]])
-    (fun Js =>
-      Blocks.cons
-        (fun p20 =>
-          m2Cmp .ult i32 (Arg.var p20.snd.fst) (Arg.var w) fun p21 =>
-          Expr.jnz (Arg.var p21)
-            (m2Bin (OpCode.add i32) (Arg.var bOff) (Arg.var p20.snd.fst) fun p22 =>
-             m2LoadLit litsPtr p22 fun ld3 =>
-             Expr.group (sig := [[i32]])
-               (fun _ =>
-                 Blocks.cons
-                   (fun p =>
-                     m2Bin (OpCode.add i32) (Arg.var p20.snd.fst) (Arg.imm 1) fun p26 =>
-                     Expr.jump Js.fst (Arg.var p.fst, Arg.var p26, ()))
-                   Blocks.nil)
-               fun Js =>
-               m2Cmp .ne i32 (Arg.var ld3) (Arg.imm 0) fun p26 =>
-               Expr.jnz (Arg.var p26)
-                 (mulIterExpr h aOff w out mark shifted p20.snd.fst ld3 litsPtr Js.fst)
-                 (Expr.jump Js.fst (Arg.var p20.fst, ())))
-            (Expr.call (as := [i64, i32]) (bs := []) "bv_lits_release"
-              (Arg.var h, Arg.var mark, ()) fun _ =>
-             Expr.ret (Arg.var out, ())))
-        Blocks.nil)
-    fun Js => Expr.jump Js.fst (Arg.var jInit, Arg.imm 1, ())
-
-public theorem bv_blast_mul_split_eq (h : Val i64) (aOff bOff w : Val i32) :
-    bv_blast_mul_body (V := Val) (L := Cont) (h, aOff, bOff, w, ()) =
-      Expr.group (sig := [[]])
-        (fun _Js =>
-          Blocks.cons
-            (fun _ =>
-              m2Add64 (Arg.var h) (Arg.imm 120) fun p =>
-              Expr.store (Arg.imm (t := i32) 1) (Arg.var p) (Expr.ret (Arg.imm 4294967295, ())))
-            Blocks.nil)
-        fun Js =>
-        m2LoadOom h fun ld =>
-        m2Cmp .ne i32 (Arg.var ld) (Arg.imm 0) fun p2 =>
-        Expr.jnz (Arg.var p2) (Expr.jump Js.fst ())
-          (Expr.call (as := [i64, i32, i32]) (bs := [Ty.bool])
-            "bv_slice_ok" (Arg.var h, Arg.var aOff, Arg.var w, ()) fun p3 =>
-           Expr.jnz (Arg.var p3.fst)
-             (Expr.call (as := [i64, i32, i32]) (bs := [Ty.bool])
-               "bv_slice_ok" (Arg.var h, Arg.var bOff, Arg.var w, ()) fun p4 =>
-              Expr.jnz (Arg.var p4.fst)
-                (Expr.call (as := [i64, i32]) (bs := [i32])
-                  "bv_lits_alloc" (Arg.var h, Arg.var w, ()) fun p5 =>
-                 m2LoadOom h fun ld =>
-                 m2Cmp .ne i32 (Arg.var ld) (Arg.imm 0) fun p7 =>
-                 Expr.jnz (Arg.var p7) (Expr.ret (Arg.imm 4294967295, ()))
-                   (m2Cmp .eq i32 (Arg.var w) (Arg.imm 0) fun p8 =>
-                    Expr.jnz (Arg.var p8) (Expr.ret (Arg.var p5.fst, ()))
-                      (m2Add64 (Arg.var h) (Arg.imm 56) fun p9 =>
-                       Expr.load i64 (Arg.var p9) fun ld =>
-                       m2LoadLit ld bOff fun ld1 =>
-                       Expr.group (sig := [[i32]])
-                         (fun Js =>
-                           Blocks.cons
-                             (fun p13 =>
-                               m2Cmp .ult i32 (Arg.var p13.fst) (Arg.var w) fun p14 =>
-                               Expr.jnz (Arg.var p14)
-                                 (m2Bin (OpCode.add i32) (Arg.var p5.fst) (Arg.var p13.fst)
-                                    fun p15 =>
-                                  m2AddrLit ld p15 fun addr =>
-                                  m2Bin (OpCode.add i32) (Arg.var aOff) (Arg.var p13.fst) fun p =>
-                                  m2LoadLit ld p fun ld2 =>
-                                  Expr.call (as := [i64, i32, i32]) (bs := [i32]) "bv_mk_and"
-                                    (Arg.var h, Arg.var ld1, Arg.var ld2, ()) fun p23 =>
-                                  Expr.store (Arg.var p23.fst) (Arg.var addr)
-                                    (m2LoadOom h fun ld =>
-                                     m2Cmp .ne i32 (Arg.var ld) (Arg.imm 0) fun p =>
-                                     Expr.jnz (Arg.var p)
-                                       (Expr.ret (Arg.imm 4294967295, ()))
-                                       (m2Bin (OpCode.add i32) (Arg.var p13.fst) (Arg.imm 1)
-                                          fun p =>
-                                        Expr.jump Js.fst (Arg.var p, ()))))
-                                 (m2Cmp .eq i32 (Arg.var w) (Arg.imm 1) fun p15 =>
-                                  Expr.jnz (Arg.var p15) (Expr.ret (Arg.var p5.fst, ()))
-                                    (Expr.call (as := [i64]) (bs := [i32]) "bv_lits_mark"
-                                       (Arg.var h, ()) fun p16 =>
-                                     Expr.call (as := [i64, i32]) (bs := [i32]) "bv_lits_alloc"
-                                       (Arg.var h, Arg.var w, ()) fun p17 =>
-                                     m2LoadOom h fun ld2 =>
-                                     m2Cmp .ne i32 (Arg.var ld2) (Arg.imm 0) fun p19 =>
-                                     Expr.jnz (Arg.var p19)
-                                       (Expr.call (as := [i64, i32]) (bs := [])
-                                          "bv_lits_release" (Arg.var h, Arg.var p16.fst, ())
-                                          fun _ =>
-                                        Expr.ret (Arg.imm 4294967295, ()))
-                                       (mulLoopExpr h aOff bOff w p5.fst p16.fst p17.fst ld
-                                          p13.fst))))
-                             Blocks.nil)
-                         fun Js => Expr.jump Js.fst (Arg.imm 0, ()))))
-                (Expr.jump Js.fst ()))
-             (Expr.jump Js.fst ())) := by
-  dsimp only [bv_blast_mul_body, mulLoopExpr, mulIterExpr, mulIteExpr, m2Cmp, m2Bin, m2Add64,
-    m2Zext, m2LoadLit, m2AddrLit, m2LoadOom]
 
 end LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul

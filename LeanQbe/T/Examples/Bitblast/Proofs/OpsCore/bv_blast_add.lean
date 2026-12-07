@@ -12,11 +12,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_xor
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_blast_add` (`Proofs.OpsCore.bv_blast_add`)
@@ -27,16 +23,14 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
-open scoped LeanQbe.T.FC
-
-attribute [local framecalc] bvHdrMem_eq_bytes
 
 private structure AddSt where
   cin : BitVec 32
@@ -332,13 +326,14 @@ public theorem bv_blast_add_wp (Γ : Env)
                                     st.hdr.aig_len.toNat := by
                                   rw [hinv.2.2.2.2.2.2.2.2.1 _ (by omega)]
                                   exact Nat.lt_of_lt_of_le (hwfB _ hlt) hlen0
-                                c0_hcall hAigXor
+                                refine wp_call_of_spec _ _ (hAigXor _ _ _ _ ?_)
+                                try simp only [vals, Arg.val]
                                 refine ⟨st.hdr, st.g, st.aigW, st.htS,
                                     array (t := i32) st.hdr.lits_ptr st.xs ⋆ R,
                                     hinv.2.2.2.2.2.2.1, fun _ => ⟨ha_lt, hb_lt⟩,
                                     by framecalc, ?_⟩
                                 intro s1 hdr_x g_x aig_x ht_x m_x hfr_x hgg_x hsz_x hinv_x _
-                                  hok_x hpost_x hm_x
+                                  hok_x hpost_x hm_x; dsimp only
                                 sym =>
                                   fsteps
                                   · tactic =>
@@ -354,14 +349,15 @@ public theorem bv_blast_add_wp (Γ : Env)
                                       obtain ⟨hs1_lt, hs1_ev⟩ := hpost_x ho_x
                                       have hlen_sx := aigInv_aigLen_mono hinv.2.2.2.2.2.2.1 hinv_x
                                         hgg_x
-                                      c0_hcall hAigXor
+                                      refine wp_call_of_spec _ _ (hAigXor _ _ _ _ ?_)
+                                      try simp only [vals, Arg.val]
                                       refine ⟨hdr_x, g_x, aig_x, ht_x,
                                           array (t := i32) hdr_x.lits_ptr st.xs ⋆ R, hinv_x,
                                           fun _ => ⟨hs1_lt, Nat.lt_of_lt_of_le
                                             hinv.2.2.2.2.2.2.2.2.2.1 hlen_sx⟩,
                                           by have _ := hfr_x.lits_ptr; framecalc, ?_⟩
                                       intro s2 hdr2 g2 aig2 ht2 m2 hfr2 hgg2 hsz2 hinv2 _ hok2
-                                        hpost2 hm2
+                                        hpost2 hm2; dsimp only
                                       have hfr02 := (hinv.2.1.trans hfr_x.mono).trans hfr2.mono
                                       have _ := (hinv.2.1.trans hfr_x.mono).lits_ptr
                                       have _ := hfr02.lits_ptr
@@ -453,7 +449,9 @@ public theorem bv_blast_add_wp (Γ : Env)
                                                       clear hc
                                                       have hlen_s2 := aigInv_aigLen_mono
                                                         hinv.2.2.2.2.2.2.1 hinv2 hgg_s2
-                                                      c0_hcall hFac
+                                                      refine wp_call_of_spec _ _
+                                                        (hFac _ _ _ _ ?_)
+                                                      try simp only [vals, Arg.val]
                                                       refine ⟨hdr2, g2, aig2, ht2,
                                                           array (t := i32) hdr2.lits_ptr xs' ⋆ R,
                                                           hinv2,
@@ -464,7 +462,7 @@ public theorem bv_blast_add_wp (Γ : Env)
                                                               hinv.2.2.2.2.2.2.2.2.2.1 hlen_s2⟩,
                                                           (by framecalc), ?_⟩
                                                       intro nc hdr3 g3 aig3 ht3 mlc hfr3 hgg23
-                                                        hsz3 hinv3 _ hok3 hpost3 _ hmlc
+                                                        hsz3 hinv3 _ hok3 hpost3 _ hmlc; dsimp only
                                                       sym =>
                                                         fsteps
                                                         · tactic =>

@@ -11,11 +11,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_beq
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_blast_eq` (`Proofs.OpsCore.bv_blast_eq`)
@@ -26,16 +22,14 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
-open scoped LeanQbe.T.FC
-
-attribute [local framecalc] bvHdrMem_eq_bytes
 
 private theorem decide_forall_lt_succ {j : Nat} {P : Nat → Prop}
     [∀ i, Decidable (P i)] :
@@ -243,12 +237,14 @@ public theorem bv_blast_eq_wp (Γ : Env)
                           have hb_lt :
                               (lits0.getD (b_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
                               st.hdr.aig_len.toNat := Nat.lt_of_lt_of_le (hwfB _ hlt) hlen0
-                          c0_hcall hAigBeq
+                          refine wp_call_of_spec _ _ (hAigBeq _ _ _ _ ?_)
+                          try simp only [vals, Arg.val]
                           refine ⟨st.hdr, st.g, st.aigW, st.htS,
                               array (t := i32) st.hdr.lits_ptr lits0 ⋆ R,
                               hinv.2.2.2.2.2.1, fun _ => ⟨ha_lt, hb_lt⟩,
                               by framecalc, ?_⟩
                           intro eqb hdr1 g1 aig1 ht1 m1 hfr1 hgg1 hsz1 hinv1 _ hok1 hpost1 hm1
+                          dsimp only
                           sym =>
                             fsteps
                             · tactic =>
@@ -259,14 +255,15 @@ public theorem bv_blast_eq_wp (Γ : Env)
                                 have ho1 : hdr1.oom = 0#32 := hc; clear hc
                                 obtain ⟨heqb_lt, heqb_ev⟩ := hpost1 ho1
                                 have hlen1 := aigInv_aigLen_mono hinv.2.2.2.2.2.1 hinv1 hgg1
-                                c0_hcall hMkAnd
+                                refine wp_call_of_spec _ _ (hMkAnd _ _ _ _ ?_)
+                                try simp only [vals, Arg.val]
                                 refine ⟨hdr1, g1, aig1, ht1,
                                     array (t := i32) hdr1.lits_ptr lits0 ⋆ R, hinv1,
                                     fun _ => ⟨Nat.lt_of_lt_of_le hinv.2.2.2.2.2.2.1 hlen1,
                                       heqb_lt⟩,
                                     by have _ := hfr1.lits_ptr; framecalc, ?_⟩
                                 intro acc2 hdr2 g2 aig2 ht2 m2 hfr2 hgg2 hsz2 hinv2 _ hok2
-                                  hpost2 hm2
+                                  hpost2 hm2; dsimp only
                                 sym =>
                                   fsteps
                                   · tactic =>

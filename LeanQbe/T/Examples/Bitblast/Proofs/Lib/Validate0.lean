@@ -7,8 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 
@@ -22,8 +21,7 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Ref
@@ -39,8 +37,7 @@ public theorem bv_node_word0_ok {nodesW : BitVec 64} {nVars nCwords idx : BitVec
     (nodesW + idx.setWidth 64 * 5).toNat =
         nodesOff nVars.toNat nCwords.toNat + 5 * idx.toNat ∧
       4 * ((nodesW + idx.setWidth 64 * 5).toNat + 1) ≤ progBytes.length := by
-  have hi := idx.isLt
-  constructor <;> c0_bv_omega [hfit, hnw, hlen, hi]
+  constructor <;> wnf_omega
 
 public theorem bv_node_word_ok {nodesW : BitVec 64} {nVars nCwords idx : BitVec 32}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -51,8 +48,7 @@ public theorem bv_node_word_ok {nodesW : BitVec 64} {nVars nCwords idx : BitVec 
     (nodesW + idx.setWidth 64 * 5 + kv).toNat =
         nodesOff nVars.toNat nCwords.toNat + 5 * idx.toNat + k ∧
       4 * ((nodesW + idx.setWidth 64 * 5 + kv).toNat + 1) ≤ progBytes.length := by
-  have hi := idx.isLt
-  constructor <;> c0_bv_omega [hfit, hnw, hlen, hi, hkv, hk]
+  constructor <;> wnf_omega
 
 public theorem bv_ite_t {P : Prop} [Decidable P] {α : Type} {a b : α} (h : P) :
     (if P then a else b) = a := by
@@ -75,12 +71,10 @@ public theorem bv_child_word0_ok {nodesW : BitVec 64} {nVars nCwords idx : BitVe
     (nodesW + (BitVec.ofNat 32 a).setWidth 64 * 5).toNat =
         nodesOff nVars.toNat nCwords.toNat + 5 * a ∧
       4 * ((nodesW + (BitVec.ofNat 32 a).setWidth 64 * 5).toNat + 1) ≤ progBytes.length := by
-  have hi := idx.isLt
   have h5a : (BitVec.ofNat 32 a).setWidth 64 * 5 = BitVec.ofNat 64 (5 * a) := by
-    apply BitVec.eq_of_toNat_eq
-    c0_bv_omega [hi, ha]
+    apply BitVec.eq_of_toNat_eq; wnf_omega
   rw [h5a]
-  constructor <;> c0_bv_omega [hfit, hnw, hlen, hi, ha]
+  constructor <;> wnf_omega
 
 public theorem bv_child_word1_ok {nodesW : BitVec 64} {nVars nCwords idx : BitVec 32}
     {progPtr : BitVec 64} {progBytes : List UInt8} {a : Nat}
@@ -109,11 +103,8 @@ public theorem bv_var_width_idx_ok {nVars nCwords idx : BitVec 32}
         (1 : BitVec 64)).toNat = 8 + 2 * a + 1 ∧
       4 * (((8 : BitVec 64) + ((BitVec.ofNat 32 a).setWidth 64 <<< (1 : Nat)) +
           (1 : BitVec 64)).toNat + 1) ≤ progBytes.length := by
-  have hn := nVars.isLt
   have hnoff : nodesOff nVars.toNat nCwords.toNat = 8 + 2 * nVars.toNat + nCwords.toNat := rfl
-  have h8 : (8 : BitVec 64).toNat = 8 := rfl
-  have h1 : (1 : BitVec 64).toNat = 1 := rfl
-  constructor <;> c0_bv_omega [hlen, hn, ha, hnoff, h8, h1]
+  constructor <;> wnf_omega
 
 public theorem bv_node_bool_iff {p q : Bool} (h : p = true ↔ q = true) :
     p = q := Bool.eq_iff_iff.mpr h
@@ -121,20 +112,8 @@ public theorem bv_node_bool_iff {p q : Bool} (h : p = true ↔ q = true) :
 public theorem bv_bool_q {Q : Post [Ty.bool]} {m : Mem 64} {a b : Bool}
     (h : a = b) (hb : Q (b, ()) m) : Q (a, ()) m := h ▸ hb
 
-public theorem bv32_lit_0 : (0 : BitVec 32).toNat = 0 := rfl
-public theorem bv32_lit_1 : (1 : BitVec 32).toNat = 1 := rfl
 public theorem bv32_lit_2 : (2 : BitVec 32).toNat = 2 := rfl
-public theorem bv32_lit_9 : (9 : BitVec 32).toNat = 9 := rfl
-public theorem bv32_lit_16 : (16 : BitVec 32).toNat = 16 := rfl
-public theorem bv32_lit_17 : (17 : BitVec 32).toNat = 17 := rfl
-public theorem bv32_lit_18 : (18 : BitVec 32).toNat = 18 := rfl
-public theorem bv32_lit_21 : (21 : BitVec 32).toNat = 21 := rfl
 public theorem bv32_lit_22 : (22 : BitVec 32).toNat = 22 := rfl
-public theorem bv32_lit_24 : (24 : BitVec 32).toNat = 24 := rfl
-public theorem bv32_lit_25 : (25 : BitVec 32).toNat = 25 := rfl
-public theorem bv32_lit_26 : (26 : BitVec 32).toNat = 26 := rfl
-public theorem bv32_lit_30 : (30 : BitVec 32).toNat = 30 := rfl
-public theorem bv32_lit_32 : (32 : BitVec 32).toNat = 32 := rfl
 
 public theorem bv32_ult_22 (x : Nat) (hx : x < 2 ^ 32) :
     ((BitVec.ofNat 32 x).ult 22) = decide (x < 22) := by
