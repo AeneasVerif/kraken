@@ -13,7 +13,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -30,7 +29,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -334,7 +332,8 @@ public theorem fd_remap_gold_lit_wp (Γ : Env) :
                               unfold fdCecMaxNodesNat at hMaxN
                               refine ⟨rfl, ?_⟩
                               simp only [remapGoldNode, hNdNe, hNdLe, hNone, beq_iff_eq, ↓reduceIte]
-                              exact u32_ofNat_bv_eq _ _ (by omega) (by c0_bv_omega [hNdLe, hMaxN])
+                              exact u32_ofNat_bv_eq _ _ (by omega)
+                                (by wnf; simp only [Nat.pow_one])
                           · ftactic =>
                               have hGet := fdPiValList_get rm s.I0.toNat
                                 ((l >>> 1) - 1#32).toNat (by rw [← hPiLen]; exact hIdxLt)
@@ -369,7 +368,8 @@ public theorem fd_remap_gold_lit_wp (Γ : Env) :
                             rw [← hIL32]; exact BitVec.le_def.mp ‹l >>> 1#32 ≤ s.I0 + s.L0›
                           refine ⟨rfl, ?_⟩
                           simp only [remapGoldNode, hNdNe, hNdGtI, hNdLeIL, beq_iff_eq, ↓reduceIte]
-                          exact u32_ofNat_bv_eq _ _ (by omega) (by c0_bv_omega [hNdLeIL, hMaxN])
+                          exact u32_ofNat_bv_eq _ _ (by omega)
+                            (by wnf; simp only [Nat.pow_one])
                       · ftactic =>
                           have hNdNe : (l >>> 1#32).toNat ≠ 0 := fun h0 =>
                             ‹¬ l >>> 1#32 = 0#32› (BitVec.eq_of_toNat_eq h0)
@@ -392,7 +392,7 @@ public theorem fd_remap_gold_lit_wp (Γ : Env) :
                           refine ⟨rfl, ?_⟩
                           simp only [remapGoldNode, hNdNe, hNdGtI, hNdGtIL, beq_iff_eq, ↓reduceIte]
                           apply u32_ofNat_bv_eq _ _ hOutLt
-                          c0_bv_omega [hNdGtIL, hNdLeM, hMaxN]
+                          wnf; simp only [Nat.pow_one]
 
 /-- WP soundness proof for `fd_remap_impl_lit` against `fdRemapImplLitSpec`. -/
 public theorem fd_remap_impl_lit_wp (Γ : Env) :
@@ -482,7 +482,7 @@ public theorem fd_remap_impl_lit_wp (Γ : Env) :
                               refine ⟨rfl, ?_⟩
                               simp only [remapImplNode, hNdNe, hNdLe, hNone, beq_iff_eq, ↓reduceIte]
                               exact u32_ofNat_bv_eq _ _ (by omega)
-                                (by c0_bv_omega [hNdLe, hPiM, hMaxN])
+                                (by wnf; simp only [Nat.pow_one])
                           · ftactic =>
                               have hGet := fdPiValList_get rm s.I0.toNat
                                 ((l >>> 1) - 1#32).toNat (by rw [← hPiLen]; exact hIdxLt)
@@ -591,7 +591,7 @@ public theorem fd_remap_impl_lit_wp (Γ : Env) :
                           simp only [remapImplNode, hNdNe, hNdGtI, hNdGtIR, beq_iff_eq, ↓reduceIte]
                           apply u32_ofNat_bv_eq _ _ hOutLt
                           rw [hWf.entries_sz]
-                          c0_bv_omega [hNdGtIL, hNdLeM, hMaxN]
+                          wnf; simp only [Nat.pow_one]
 
 public theorem latch_prefix_push {curLnxt : List (BitVec 32)} {accNxt : Array UInt32}
     {idx : Nat} {nxt : BitVec 32} (hIdx : idx < curLnxt.length) (hAcc : accNxt.size = idx)
@@ -718,7 +718,7 @@ private theorem fd_parse_latches_core (Γ : Env)
   have hTakeBuf : bufBytes.take bufLen.toNat = bufBytes := by rw [hBufLen, List.take_length]
   have hMaxM : hdr.M ≤ aigerMaxM := hHdrProps.1
   unfold aigerMaxM at hMaxM
-  have hMaxLit : (2#32 * vM + 1#32).toNat = 2 * hdr.M + 1 := by c0_bv_omega [hVM, hMaxM]
+  have hMaxLit : (2#32 * vM + 1#32).toNat = 2 * hdr.M + 1 := by bv_omega
   sym =>
     tactic =>
       refine wp_join_group (ts := [i64])
@@ -843,7 +843,7 @@ private theorem fd_parse_latches_core (Γ : Env)
                                           omega
                                         have hp1Add : (p1 + 1).toNat = p1.toNat + 1 := by
                                           have := hBufNoWrap
-                                          c0_bv_omega [hp1Lt, hBufLen]
+                                          bv_omega
                                         have hNxt1Le : nxt1.toNat ≤ 2 * hdr.M + 1 := by
                                           have : ¬ 2#32 * vM + 1#32 < nxt1 := hNxtLe
                                           rw [BitVec.lt_def, hMaxLit] at this
@@ -873,7 +873,7 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                 rw [hLen, ← hLnxtLen]; exact hLnxtFit
                                               have hIdxCur : idx.toNat < curLnxt.length := by omega
                                               have hIdxAdd : (idx + 1).toNat = idx.toNat + 1 := by
-                                                have := vL.isLt; c0_bv_omega [hIdxLt, hVL]
+                                                have := vL.isLt; bv_omega
                                               sym =>
                                                 fsteps_nogrp
                                                 ftactic =>
@@ -881,7 +881,7 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                       accNxt.push (UInt32.ofBitVec nxt1),
                                                       accRst.push lr),
                                                     ⟨by rw [hIdxAdd]; omega, by simp [hLen],
-                                                      by simp [hAcc],
+                                                      by simp [hAcc]; omega,
                                                       fun k hk => by
                                                         rw [hIdxAdd] at hk
                                                         exact latch_prefix_push (nxt := nxt1)
@@ -926,13 +926,14 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                               hdr.I + 1 + idx.toNat < 2 ^ 31 := by
                                                             omega
                                                           rw [u32_ofBV_toNat, hEq2']
-                                                          c0_bv_omega [hVI, hSum]
+                                                          bv_omega
                                                         have hDecR :
                                                             parseDec bufBytes (p1.toNat + 1) =
                                                               some
                                                                 (UInt32.ofBitVec rst2,
                                                                 p2.toNat) := by
-                                                          simpa [hTakeBuf, hp1Add] using hN2T hk2
+                                                          have h := hN2T hk2
+                                                          rwa [hTakeBuf, hp1Add] at h
                                                         have hChNl : parseCh bufBytes p2.toNat 10 =
                                                             some p3.toNat := by
                                                           simpa [hTakeBuf] using hC3T hk3
@@ -960,7 +961,8 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                               some
                                                                 (UInt32.ofBitVec rst2,
                                                                 p2.toNat) := by
-                                                          simpa [hTakeBuf, hp1Add] using hN2T hk2
+                                                          have h := hN2T hk2
+                                                          rwa [hTakeBuf, hp1Add] at h
                                                         have hChNl : parseCh bufBytes p2.toNat 10 =
                                                             some p3.toNat := by
                                                           simpa [hTakeBuf] using hC3T hk3
@@ -984,7 +986,8 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                               some
                                                                 (UInt32.ofBitVec rst2,
                                                                 p2.toNat) := by
-                                                          simpa [hTakeBuf, hp1Add] using hN2T hk2
+                                                          have h := hN2T hk2
+                                                          rwa [hTakeBuf, hp1Add] at h
                                                         have hChNl : parseCh bufBytes p2.toNat 10 =
                                                             some p3.toNat := by
                                                           simpa [hTakeBuf] using hC3T hk3

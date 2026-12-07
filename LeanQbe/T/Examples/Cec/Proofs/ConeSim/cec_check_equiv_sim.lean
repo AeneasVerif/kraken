@@ -14,12 +14,10 @@ import LeanQbe.T.Examples.Cec.Proofs.ConeSim.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Join
 
 /-!
 # WP Soundness Proof for `cec_check_equiv_sim` (`Cec.Proofs.ConeSim.cec_check_equiv_sim`)
@@ -34,7 +32,6 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ConeSim
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Model
@@ -217,7 +214,8 @@ private theorem wp_sim_chunks_tail {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       "cec_clear_local" (Arg.var s.work_base, Arg.var nv, ()) fun _ =>
                       Expr.ret (Arg.imm (t := .bool) false, ())) mF := by
                 intro dimBsF mF hbufsF hmF
-                cec_call hClear
+                apply wp_call_of_spec; apply hClear
+                dsimp only [vals, Arg.val]
                 have hclr_pre : (cecCtxMem s1.work_base s1 ⋆
                     array (t := i32) s1.node_to_local n2l1 ⋆
                     array (t := i32) s1.local_to_node l2n1 ⋆
@@ -253,7 +251,7 @@ private theorem wp_sim_chunks_tail {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           array (t := i32) s.subst sub ⋆ bytesMem s.hints_ptr hintsBs ⋆ R)) ml := by
                       unfold coneSatMem at hml; framecalc using hml
                     rw [hs1_wb] at hm_ch
-                    cec_call hChunk
+                    apply wp_call_of_spec; apply hChunk
                     dsimp only [vals, Arg.val]
                     have hdimLenL : dimBsL.length = s1.dimacs_cap.toNat := hbufsL.2.2.2.2.2.1
                     have hdimFitL : dimBsL.length ≤ 2 ^ 64 := by
@@ -311,7 +309,7 @@ private theorem wp_sim_chunks_tail {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         rw [← hsim.1]
                         exact conePartialMap_lookup_v_lt hsim.2.1 s.new_cap.isLt hvrN2l hvrEq hvrNe
                       exact cut_sim_sound hsim.2.2.2.2.2 hvlEq hvlLt hvrEq hvrLt hall ρ
-                    cec_call hClear
+                    apply wp_call_of_spec; apply hClear
                     dsimp only [vals, Arg.val]
                     have hclr_pre : (cecCtxMem s1.work_base s1 ⋆
                         array (t := i32) s1.node_to_local n2l1 ⋆
@@ -446,7 +444,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
               sym =>
                 fsteps
                 tactic =>
-                  cec_call hMap
+                  apply wp_call_of_spec; apply hMap
                   dsimp only [vals, Arg.val]
                   refine ⟨s, newW, n2l, l2n, cone, hintsBs, ng, _,
                     by have := haig.2.1; have := haig.2.2.1; omega,
@@ -516,7 +514,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
                               (fun _ () ml hml_eq => by
                                 symm at hml_eq; subst hml_eq
                                 dsimp only [Blocks.get]
-                                cec_call hClear
+                                apply wp_call_of_spec; apply hClear
                                 dsimp only [vals, Arg.val]
                                 have hpm1 : ConePartialMap s1.new_len.toNat s1.new_cap.toNat
                                     nv.toNat n2l1 l2n1 := by
@@ -605,7 +603,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
                     have hrefSub : (refLit >>> 1).toNat < sub.length := by
                       have := hsubInv.1; have := hsubInv.2.2.1; omega
                     obtain ⟨w, hw, hwBd⟩ := hsubInv.2.2.2.2.2 _ hrefCur
-                    cec_call hSubstLit
+                    apply wp_call_of_spec; apply hSubstLit
                     dsimp only [vals, Arg.val]
                     refine ⟨sub, w, _, hrefSub, hw, (by framecalc using hm_at), ?_⟩
                     have hrwNat : ((w ^^^ (refLit &&& 1#32)) >>> 1).toNat < s.new_len.toNat :=

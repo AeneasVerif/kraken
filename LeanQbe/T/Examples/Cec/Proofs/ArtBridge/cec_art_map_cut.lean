@@ -12,7 +12,6 @@ import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -29,7 +28,6 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.Header
@@ -94,7 +92,8 @@ public theorem cec_art_map_cut_wp (Γ : Env)
                     "cec_clear_local" (Arg.var cxPtr, Arg.var nv, ()) fun _ =>
                     Expr.ret (Arg.imm (t := .bool) false, Arg.imm (t := i32) 0#32, ())) mE := by
               intro sE mE hsE hstrE hmE
-              cec_call hClear
+              apply wp_call_of_spec; apply hClear
+              dsimp only [vals, Arg.val]
               have hnlE : sE.new_len = s.new_len := by rw [hsE]
               have hncE : sE.new_cap = s.new_cap := by rw [hsE]
               have hn2lE : sE.node_to_local = s.node_to_local := by rw [hsE]
@@ -115,7 +114,7 @@ public theorem cec_art_map_cut_wp (Γ : Env)
               fsteps
               · tactic =>
                   have hkLt : k.toNat < nCut.toNat := by bv_omega
-                  cec_call hHint
+                  apply wp_call_of_spec; apply hHint
                   dsimp only [vals, Arg.val]
                   have hptrEq : sL.hints_ptr = s.hints_ptr := by rw [hsEq]
                   refine ⟨sL, hintsBs,

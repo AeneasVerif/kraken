@@ -11,7 +11,6 @@ import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Driver.Basic
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -28,7 +27,6 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Model
@@ -70,7 +68,8 @@ public theorem cec_art_build_cone_wp (Γ : Env)
           "cec_clear_local" (Arg.var cxPtr, Arg.var nvE, ()) fun _ =>
           Expr.ret (Arg.imm (t := .bool) false, Arg.imm (t := i32) 0#32, ())) mE := by
     intro nvE n2lE l2nE aigE mE hpmE haigLenE hmE
-    cec_call hClear
+    apply wp_call_of_spec; apply hClear
+    dsimp only [vals, Arg.val]
     refine ⟨s, n2lE, l2nE,
       array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ array64 aigPtr aigE ⋆ R,
       hpmE, ?_, ?_⟩
@@ -280,19 +279,12 @@ public theorem cec_art_build_cone_wp (Γ : Env)
                                                         4294967295#32 := by assumption
                                                   simpa only [v0, hidx, cecNone32] using h1
                                                 have hv1Ne : v1 ≠ cecNone32 := by
-                                                  have hidx :
-                                                      wCur.toNat / 2 ^ 32 % 2 ^ 32 / 2 ^ 1 =
-                                                        (gate.2 >>> 1).toNat := by
-                                                    rw [← hg2Idx, bv32_lsr1_toNat,
-                                                      BitVec.toNat_setWidth, BitVec.ushiftRight_eq',
-                                                      BitVec.toNat_ushiftRight,
-                                                      Nat.shiftRight_eq_div_pow]
-                                                    rfl
-                                                  have h1 :
-                                                      ¬ n2lL[wCur.toNat / 2 ^ 32 % 2 ^ 32 /
-                                                          2 ^ 1]'(by rw [hidx]; exact hg2N2l') =
-                                                        4294967295#32 := by assumption
-                                                  simpa only [v1, hidx, cecNone32] using h1
+                                                  rw [← hv1Get]
+                                                  have h1 : n2lL[(BitVec.setWidth 32
+                                                      (wCur >>> 32#64) >>> 1#32).toNat]'(by
+                                                        rw [hg2Idx]; exact hg2N2l') ≠
+                                                      4294967295#32 := hc
+                                                  exact h1
                                                 have hv0Some :
                                                     n2lL[(gate.1 >>> 1).toNat]? = some v0 :=
                                                   List.getElem?_eq_getElem _

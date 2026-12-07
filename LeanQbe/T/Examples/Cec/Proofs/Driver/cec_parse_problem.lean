@@ -249,42 +249,44 @@ private theorem wp_parse_hdr_tail {Γ : Env}
   apply wp_next_u32_prob hNext _ 12 (by omega) hm3 hpend h12
   · intro hmF
     dsimp only [Prod.fst]
-    refine head_wp_jnz (vc := false) rfl (fun h => by cases h) ?_
-    intro _; exact head_wp_ret rfl (hfailRaw 12 m3 hmF)
+    rw [wp_jnz]; refine ⟨fun h => (by cases h), fun _ => ?_⟩
+    rw [wp_ret]; exact hfailRaw 12 m3 hmF
   intro m4 h16 hm4
   dsimp only [Prod.fst, Prod.snd]
-  refine head_wp_jnz (vc := true) rfl ?_ (fun h => by cases h)
-  intro _
-  apply head_wp_sub rfl rfl
-  apply head_wp_sub rfl rfl
-  apply head_wp_cmp_bits rfl rfl
-  apply head_wp_jnz rfl
-  · intro _; exact head_wp_ret rfl (hfailRaw 16 m4 hm4)
-  intro hlt
+  rw [wp_jnz]; refine ⟨fun _ => ?_, fun h => (by cases h)⟩
+  rw [wp_let]
+  dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true, ite_false]
+  rw [wp_let]
+  dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true, ite_false]
+  rw [wp_let]
+  dsimp only [Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits,
+    Ty.hasFloat, Bool.false_eq_true, ite_false]
+  rw [wp_jnz]
+  refine ⟨fun _ => (by rw [wp_ret]; exact hfailRaw 16 m4 hm4), fun hlt => ?_⟩
   generalize hnG_eq : (rd32At probBs 12).toBitVec = nGates
   have horigMax : nPi.toNat + 1 + nGates.toNat < cecMaxNodesNat := by
     rw [hnG_eq] at hlt
     have hlt2 := of_decide_eq_false
       (show decide ((67108864#32 - 1#32 - nPi).toNat ≤ nGates.toNat) = false from hlt)
-    unfold cecMaxNodesNat at hnPiLt ⊢
-    bv_omega
+    unfold cecMaxNodesNat at hnPiLt ⊢; bv_omega
   apply wp_next_u32_prob hNext _ 16 (by omega) hm4 hpend h16
   · intro hmF
     dsimp only [Prod.fst]
-    refine head_wp_jnz (vc := false) rfl (fun h => by cases h) ?_
-    intro _; exact head_wp_ret rfl (hfailRaw 16 m4 hmF)
+    rw [wp_jnz]; refine ⟨fun h => (by cases h), fun _ => ?_⟩
+    rw [wp_ret]; exact hfailRaw 16 m4 hmF
   intro m5 h20 hm5
   dsimp only [Prod.fst, Prod.snd]
-  refine head_wp_jnz (vc := true) rfl ?_ (fun h => by cases h)
-  intro _
-  apply head_wp_cmp_bits rfl rfl
-  apply head_wp_jnz rfl
-  · intro _; exact head_wp_ret rfl (hfailRaw 20 m5 hm5)
-  intro hnz
-  apply head_wp_cmp_bits rfl rfl
-  apply head_wp_jnz rfl
-  · intro _; exact head_wp_ret rfl (hfailRaw 20 m5 hm5)
-  intro hle
+  rw [wp_jnz]; refine ⟨fun _ => ?_, fun h => (by cases h)⟩
+  rw [wp_let]
+  dsimp only [Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits,
+    Ty.hasFloat, Bool.false_eq_true, ite_false]
+  rw [wp_jnz]
+  refine ⟨fun _ => (by rw [wp_ret]; exact hfailRaw 20 m5 hm5), fun hnz => ?_⟩
+  rw [wp_let]
+  dsimp only [Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits,
+    Ty.hasFloat, Bool.false_eq_true, ite_false]
+  rw [wp_jnz]
+  refine ⟨fun _ => (by rw [wp_ret]; exact hfailRaw 20 m5 hm5), fun hle => ?_⟩
   generalize hnO_eq : (rd32At probBs 16).toBitVec = nOut
   have houtBd : 1 ≤ nOut.toNat ∧ nOut.toNat ≤ cecMaxOutNat := by
     rw [hnO_eq] at hnz hle
