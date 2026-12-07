@@ -139,6 +139,7 @@ struct LiraTableau {
 
   u32 n_orig_vars;   u32 n_vars;        u32 cap_vars;
   u8 *var_is_int;    u8 *var_is_basic;  u8 *var_is_elim;   u8 *var_is_shared;
+  u8 *var_is_orig;
   u32 *var_dag_tid;  u32 *var_row;
 
   QDelta *val;       BigRat *model_val;
@@ -161,7 +162,7 @@ struct LiraTableau {
   u32 n_hyps;        u32 cap_hyps;      LiraHyp *hyps;
   u32 n_hyp_terms;   u32 cap_hyp_terms; u32 *hyp_vars;     u64 *hyp_coeffs;
 
-  u32 *prov_off;     u32 *prov_len;
+  u32 *prov_off;     u32 *prov_len;     u32 *hyp_assert_idx;
   u32 n_prov;        u32 cap_prov;      ProvEntry *prov_pool;
 
   u32 n_elim;        u32 cap_elim;      EqElimRule *elim_rules;
@@ -270,6 +271,7 @@ LiraTableau *lira_tab_init(u8 *pool_buf, u64 pool_cap, u32 init_vars, u32 init_r
 bool lira_tab_ensure_vars(LiraTableau *tab, u32 need_vars);
 bool lira_tab_ensure_rows(LiraTableau *tab, u32 need_rows);
 bool lira_tab_ensure_merge(LiraTableau *tab, u32 need_len);
+u32 lira_tab_add_var_full(LiraTableau *tab, u8 is_int, u32 dag_tid, u8 is_shared, u8 is_orig);
 u32 lira_tab_add_var(LiraTableau *tab, u8 is_int, u32 dag_tid, u8 is_shared);
 
 bool lira_col_add_row(LiraTableau *tab, u32 col_var, u32 row_idx);
@@ -289,6 +291,7 @@ u32 lira_register_hyp(LiraTableau *tab, u32 kind, u64 const_bi,
                       i32 lit, u32 dag_tid, u32 flags);
 bool lira_eq_elim_step(LiraTableau *tab, u32 eq_hyp_id);
 bool lira_eq_elim_subst_hyp(LiraTableau *tab, u32 rule_idx, u32 target_hyp_id);
+bool lira_apply_active_eq_elims(LiraTableau *tab, u32 hyp_id);
 bool lira_eq_elim_reconstruct_model(LiraTableau *tab);
 bool lira_accum_orig_provenance(LiraTableau *tab, u32 hyp_id, BigRat *weight);
 
@@ -335,6 +338,7 @@ bool lira_tab_ensure_vars(LiraTableau *tab, u32 need_vars) {
   u64 p_bas = grow_arr(h, reinterpret_cast<u64>(tab->var_is_basic), oc, nc, 1ULL);
   u64 p_elm = grow_arr(h, reinterpret_cast<u64>(tab->var_is_elim), oc, nc, 1ULL);
   u64 p_shr = grow_arr(h, reinterpret_cast<u64>(tab->var_is_shared), oc, nc, 1ULL);
+  u64 p_org = grow_arr(h, reinterpret_cast<u64>(tab->var_is_orig), oc, nc, 1ULL);
   u64 p_tid = grow_arr(h, reinterpret_cast<u64>(tab->var_dag_tid), oc, nc, 4ULL);
   u64 p_row = grow_arr(h, reinterpret_cast<u64>(tab->var_row), oc, nc, 4ULL);
   u64 p_val = grow_arr(h, reinterpret_cast<u64>(tab->val), oc, nc, sizeof(QDelta));
@@ -351,7 +355,7 @@ bool lira_tab_ensure_vars(LiraTableau *tab, u32 need_vars) {
   u64 p_cl  = grow_arr(h, reinterpret_cast<u64>(tab->col_len), oc, nc, 4ULL);
   u64 p_cc  = grow_arr(h, reinterpret_cast<u64>(tab->col_cap), oc, nc, 4ULL);
 
-  if (p_int == 0ULL || p_bas == 0ULL || p_elm == 0ULL || p_shr == 0ULL ||
+  if (p_int == 0ULL || p_bas == 0ULL || p_elm == 0ULL || p_shr == 0ULL || p_org == 0ULL ||
       p_tid == 0ULL || p_row == 0ULL || p_val == 0ULL || p_mod == 0ULL ||
       p_hlb == 0ULL || p_hub == 0ULL || p_lb == 0ULL || p_ub == 0ULL ||
       p_lbh == 0ULL || p_ubh == 0ULL || p_lbm == 0ULL || p_ubm == 0ULL ||
@@ -363,6 +367,7 @@ bool lira_tab_ensure_vars(LiraTableau *tab, u32 need_vars) {
   tab->var_is_basic = reinterpret_cast<u8 *>(p_bas);
   tab->var_is_elim = reinterpret_cast<u8 *>(p_elm);
   tab->var_is_shared = reinterpret_cast<u8 *>(p_shr);
+  tab->var_is_orig = reinterpret_cast<u8 *>(p_org);
   tab->var_dag_tid = reinterpret_cast<u32 *>(p_tid);
   tab->var_row = reinterpret_cast<u32 *>(p_row);
   tab->val = reinterpret_cast<QDelta *>(p_val);
@@ -470,6 +475,7 @@ LiraTableau *lira_tab_init(u8 *pool_buf, u64 pool_cap, u32 init_vars, u32 init_r
   tab->hyp_coeffs = reinterpret_cast<u64 *>(c0_calloc(h, tab->cap_hyp_terms, 8ULL));
   tab->prov_off = reinterpret_cast<u32 *>(c0_calloc(h, tab->cap_hyps, 4ULL));
   tab->prov_len = reinterpret_cast<u32 *>(c0_calloc(h, tab->cap_hyps, 4ULL));
+  tab->hyp_assert_idx = reinterpret_cast<u32 *>(c0_calloc(h, tab->cap_hyps, 4ULL));
   tab->prov_pool = reinterpret_cast<ProvEntry *>(c0_calloc(h, tab->cap_prov, sizeof(ProvEntry)));
   tab->slack_var = reinterpret_cast<u32 *>(c0_calloc(h, tab->cap_slacks, 4ULL));
   tab->slack_def_off = reinterpret_cast<u32 *>(c0_calloc(h, tab->cap_slacks, 4ULL));
@@ -487,8 +493,8 @@ LiraTableau *lira_tab_init(u8 *pool_buf, u64 pool_cap, u32 init_vars, u32 init_r
   tab->conf_weights = reinterpret_cast<BigRat *>(c0_calloc(h, tab->cap_conf, sizeof(BigRat)));
 
   if (tab->hyps == nullptr || tab->hyp_vars == nullptr || tab->hyp_coeffs == nullptr ||
-      tab->prov_off == nullptr || tab->prov_len == nullptr || tab->prov_pool == nullptr ||
-      tab->slack_var == nullptr || tab->slack_def_off == nullptr ||
+      tab->prov_off == nullptr || tab->prov_len == nullptr || tab->hyp_assert_idx == nullptr ||
+      tab->prov_pool == nullptr || tab->slack_var == nullptr || tab->slack_def_off == nullptr ||
       tab->slack_def_len == nullptr || tab->slack_def_vars == nullptr ||
       tab->slack_def_rats == nullptr || tab->elim_rules == nullptr ||
       tab->elim_vars == nullptr || tab->elim_rats == nullptr ||
@@ -499,17 +505,18 @@ LiraTableau *lira_tab_init(u8 *pool_buf, u64 pool_cap, u32 init_vars, u32 init_r
   return tab;
 }
 
-u32 lira_tab_add_var(LiraTableau *tab, u8 is_int, u32 dag_tid, u8 is_shared) {
+u32 lira_tab_add_var_full(LiraTableau *tab, u8 is_int, u32 dag_tid, u8 is_shared, u8 is_orig) {
   if (!lira_tab_ensure_vars(tab, tab->n_vars + 1u)) { return LIRA_NONE; }
   u32 v = tab->n_vars;
   tab->n_vars = v + 1u;
-  if (tab->n_rows == 0u && tab->n_slacks == 0u) {
-    tab->n_orig_vars = v + 1u;
+  if (is_orig != static_cast<u8>(0u)) {
+    tab->n_orig_vars = tab->n_orig_vars + 1u;
   }
   tab->var_is_int[v] = is_int;
   tab->var_is_basic[v] = static_cast<u8>(0u);
   tab->var_is_elim[v] = static_cast<u8>(0u);
   tab->var_is_shared[v] = is_shared;
+  tab->var_is_orig[v] = is_orig;
   tab->var_dag_tid[v] = dag_tid;
   tab->var_row[v] = LIRA_NONE;
   qd_set_zero(&tab->val[v]);
@@ -526,6 +533,10 @@ u32 lira_tab_add_var(LiraTableau *tab, u8 is_int, u32 dag_tid, u8 is_shared) {
   tab->col_len[v] = 0u;
   tab->col_cap[v] = 0u;
   return v;
+}
+
+u32 lira_tab_add_var(LiraTableau *tab, u8 is_int, u32 dag_tid, u8 is_shared) {
+  return lira_tab_add_var_full(tab, is_int, dag_tid, is_shared, static_cast<u8>(1u));
 }
 
 } // namespace sundance::lira
@@ -783,7 +794,8 @@ u32 lira_intern_slack(LiraTableau *tab, const u32 *vars, BigRat *rats, u32 n_ter
     tab->cap_slack_defs = nc;
   }
 
-  u32 sv = lira_tab_add_var(tab, static_cast<u8>(0u), LIRA_NONE, static_cast<u8>(0u));
+  u32 sv = lira_tab_add_var_full(tab, static_cast<u8>(0u), LIRA_NONE,
+                                 static_cast<u8>(0u), static_cast<u8>(0u));
   if (sv == LIRA_NONE || !lira_tab_ensure_rows(tab, tab->n_rows + 1u)) { return LIRA_NONE; }
 
   u32 s_idx = tab->n_slacks;
@@ -888,10 +900,15 @@ u32 lira_register_hyp(LiraTableau *tab, u32 kind, u64 const_bi,
     u64 ph = grow_arr(tab->heap, reinterpret_cast<u64>(tab->hyps), oc, nc, sizeof(LiraHyp));
     u64 po = grow_arr(tab->heap, reinterpret_cast<u64>(tab->prov_off), oc, nc, 4ULL);
     u64 pl = grow_arr(tab->heap, reinterpret_cast<u64>(tab->prov_len), oc, nc, 4ULL);
-    if (ph == 0ULL || po == 0ULL || pl == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
+    u64 pa = grow_arr(tab->heap, reinterpret_cast<u64>(tab->hyp_assert_idx), oc, nc, 4ULL);
+    if (ph == 0ULL || po == 0ULL || pl == 0ULL || pa == 0ULL) {
+      tab->oom_flag = 1u;
+      return LIRA_NONE;
+    }
     tab->hyps = reinterpret_cast<LiraHyp *>(ph);
     tab->prov_off = reinterpret_cast<u32 *>(po);
     tab->prov_len = reinterpret_cast<u32 *>(pl);
+    tab->hyp_assert_idx = reinterpret_cast<u32 *>(pa);
     tab->cap_hyps = nc;
   }
   if (!lira_tab_ensure_merge(tab, n_terms + 4u)) { return LIRA_NONE; }
@@ -972,6 +989,7 @@ u32 lira_register_hyp(LiraTableau *tab, u32 kind, u64 const_bi,
   tab->hyps[hid].lit = lit;
   tab->hyps[hid].dag_tid = dag_tid;
   tab->hyps[hid].flags = flags;
+  tab->hyp_assert_idx[hid] = LIRA_NONE;
 
   u32 poff = tab->n_prov;
   br_set_one(&tab->prov_pool[poff].mult);
@@ -1241,6 +1259,19 @@ bool lira_eq_elim_subst_hyp(LiraTableau *tab, u32 rule_idx, u32 target_hyp_id) {
   tab->prov_off[target_hyp_id] = np_off;
   tab->prov_len[target_hyp_id] = np_len;
   tab->n_prov = np_off + np_len;
+  return true;
+}
+
+bool lira_apply_active_eq_elims(LiraTableau *tab, u32 hyp_id) {
+  for (u32 r = 0u; r < tab->n_elim; r = r + 1u) {
+    if (!lira_eq_elim_subst_hyp(tab, r, hyp_id)) { return false; }
+  }
+  LiraHyp *h = &tab->hyps[hyp_id];
+  for (u32 i = 0u; i < h->n_terms; i = i + 1u) {
+    if (tab->var_is_elim[tab->hyp_vars[h->term_off + i]] != static_cast<u8>(0u)) {
+      return false;
+    }
+  }
   return true;
 }
 

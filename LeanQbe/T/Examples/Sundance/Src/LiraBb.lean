@@ -120,6 +120,12 @@ struct LiraBbState {
   u32 cap_emitted_trich;
   NoPair *emitted_trich;
 
+  const u64 *cpcp_prob_lits;
+  u32 cpcp_n_prob_lits;
+  u32 cpcp_concl_tid;
+  u32 cpcp_require_prob_lits;
+  u32 cpcp_pad;
+
   u64 stat_bb_splits;
   u64 stat_bb_pruned;
   u64 stat_no_eqs;
@@ -173,6 +179,7 @@ LiraBbState *lira_bb_init(LiraTableau *tab, u32 max_depth, u32 max_nodes, u32 ma
   bb->cap_compact = 256u;
   bb->cap_model_eqs = 64u;
   bb->cap_emitted_trich = 64u;
+  bb->cpcp_concl_tid = LIRA_NONE;
 
   bb->frames = reinterpret_cast<BranchFrame *>(c0_calloc(h, bb->cap_frames, sizeof(BranchFrame)));
   bb->raw_nodes = reinterpret_cast<BbRawNode *>(c0_calloc(h, bb->cap_raw_nodes, sizeof(BbRawNode)));
@@ -202,7 +209,8 @@ LiraBbState *lira_bb_init(LiraTableau *tab, u32 max_depth, u32 max_nodes, u32 ma
 // writes qd_floor(val[v]) into tab->limb_scr[0].
 u32 lira_find_fractional_var(LiraTableau *tab) {
   BiPool *pool = tab->pool;
-  for (u32 v = 0u; v < tab->n_orig_vars; v = v + 1u) {
+  for (u32 v = 0u; v < tab->n_vars; v = v + 1u) {
+    if (tab->var_is_orig[v] == static_cast<u8>(0u)) { continue; }
     if (tab->var_is_int[v] == static_cast<u8>(0u)) { continue; }
     if (tab->var_is_elim[v] != static_cast<u8>(0u)) { continue; }
     if (qd_is_exact_int(&tab->val[v])) { continue; }
@@ -590,9 +598,11 @@ u32 lira_no_discover_model_equalities(LiraBbState *bb) {
   LiraTableau *tab = bb->tab;
   BiPool *pool = tab->pool;
   bb->n_model_eqs = 0u;
-  for (u32 u = 0u; u < tab->n_orig_vars; u = u + 1u) {
+  for (u32 u = 0u; u < tab->n_vars; u = u + 1u) {
+    if (tab->var_is_orig[u] == static_cast<u8>(0u)) { continue; }
     if (tab->var_is_shared[u] == static_cast<u8>(0u)) { continue; }
-    for (u32 v = u + 1u; v < tab->n_orig_vars; v = v + 1u) {
+    for (u32 v = u + 1u; v < tab->n_vars; v = v + 1u) {
+      if (tab->var_is_orig[v] == static_cast<u8>(0u)) { continue; }
       if (tab->var_is_shared[v] == static_cast<u8>(0u)) { continue; }
       if (tab->var_is_int[u] != tab->var_is_int[v]) { continue; }
       i64 c = br_cmp(pool, &tab->model_val[u], &tab->model_val[v]);
@@ -619,8 +629,14 @@ u32 lira_no_discover_model_equalities(LiraBbState *bb) {
 
 bool lira_no_is_implied_equality(LiraBbState *bb, u32 u_var, u32 v_var) {
   LiraTableau *tab = bb->tab;
+  if (tab->oom_flag != 0u) { return false; }
+  if (u_var >= tab->n_vars || v_var >= tab->n_vars) { return false; }
+  if (tab->var_is_orig[u_var] == static_cast<u8>(0u) ||
+      tab->var_is_orig[v_var] == static_cast<u8>(0u)) {
+    return false;
+  }
   if (u_var == v_var) { return true; }
-  if (u_var >= tab->n_orig_vars || v_var >= tab->n_orig_vars) { return false; }
+  if (tab->has_conflict != 0u) { return true; }
 
   tab->col_snap[0u] = u_var;
   tab->col_snap[1u] = v_var;
@@ -635,15 +651,19 @@ bool lira_no_is_implied_equality(LiraBbState *bb, u32 u_var, u32 v_var) {
   u32 h_gt = lira_register_hyp(tab, HYP_LT, BI_ZERO, tab->col_snap, &tab->limb_scr[2u],
                                2u, 0, LIRA_NONE, HYP_FLAG_ORIG);
   if (h_lt == LIRA_NONE || h_gt == LIRA_NONE) { return false; }
+  if (!lira_apply_active_eq_elims(tab, h_lt) ||
+      !lira_apply_active_eq_elims(tab, h_gt)) {
+    return false;
+  }
 
   {
     SimplexScopeGuard g1(tab);
-    if (!lra_assert_hyp(tab, h_lt)) { return false; }
+    if (tab->oom_flag != 0u || !lra_assert_hyp(tab, h_lt)) { return false; }
     if (lra_simplex_check(tab, bb->max_pivots) != LIRA_UNSAT) { return false; }
   }
   {
     SimplexScopeGuard g2(tab);
-    if (!lra_assert_hyp(tab, h_gt)) { return false; }
+    if (tab->oom_flag != 0u || !lra_assert_hyp(tab, h_gt)) { return false; }
     if (lra_simplex_check(tab, bb->max_pivots) != LIRA_UNSAT) { return false; }
   }
   return true;
@@ -651,7 +671,11 @@ bool lira_no_is_implied_equality(LiraBbState *bb, u32 u_var, u32 v_var) {
 
 bool lira_no_request_trichotomy(LiraBbState *bb, u32 u_var, u32 v_var, u32 *out_hyps3) {
   LiraTableau *tab = bb->tab;
-  if (u_var == v_var || u_var >= tab->n_orig_vars || v_var >= tab->n_orig_vars) { return false; }
+  if (u_var == v_var || u_var >= tab->n_vars || v_var >= tab->n_vars) { return false; }
+  if (tab->var_is_orig[u_var] == static_cast<u8>(0u) ||
+      tab->var_is_orig[v_var] == static_cast<u8>(0u)) {
+    return false;
+  }
   u32 a = (u_var < v_var) ? u_var : v_var;
   u32 b = (u_var < v_var) ? v_var : u_var;
 
@@ -682,6 +706,11 @@ bool lira_no_request_trichotomy(LiraBbState *bb, u32 u_var, u32 v_var, u32 *out_
   u32 h_gt = lira_register_hyp(tab, HYP_LT, BI_ZERO, tab->col_snap, &tab->limb_scr[2u],
                                2u, 0, LIRA_NONE, HYP_FLAG_ORIG);
   if (h_lt == LIRA_NONE || h_eq == LIRA_NONE || h_gt == LIRA_NONE) { return false; }
+  if (!lira_apply_active_eq_elims(tab, h_lt) ||
+      !lira_apply_active_eq_elims(tab, h_eq) ||
+      !lira_apply_active_eq_elims(tab, h_gt)) {
+    return false;
+  }
 
   bb->emitted_trich[bb->n_emitted_trich].u_var = a;
   bb->emitted_trich[bb->n_emitted_trich].v_var = b;
