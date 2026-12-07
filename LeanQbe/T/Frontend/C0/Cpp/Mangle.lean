@@ -67,6 +67,7 @@ partial def mangleTypeInj (qt : QualType) : String :=
   | .uniquePtr e => s!"uptr_{mangleTypeInj e}"
   | .boringArray e => s!"barr_{mangleTypeInj e}"
   | .inplaceVector e cap => s!"ivec_{cap}_{mangleTypeInj e}"
+  | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "tmpl"
   | .auto => "auto"
   | .nullptrTy => "np"
 
@@ -91,6 +92,7 @@ partial def mangleType (qt : QualType) : String :=
   | .uniquePtr e => s!"uptr_{mangleType e}"
   | .boringArray e => s!"barr_{mangleType e}"
   | .inplaceVector e cap => s!"ivec_{cap}_{mangleType e}"
+  | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "tmpl"
   | .auto => "auto"
   | .nullptrTy => "np"
 
@@ -113,6 +115,7 @@ def mangleOpName : OverloadOp → String
   | .shl => "op_shl"
   | .shr => "op_shr"
   | .index => "op_index"
+  | .call => "op_call"
   | .unaryNeg => "op_neg"
   | .unaryBitnot => "op_bitnot"
   | .unaryLognot => "op_lognot"
@@ -377,6 +380,8 @@ partial def resolveTypeInScope (sym : SymbolTable) (curNs : List String) (usings
   | .inplaceVector e cap =>
     let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
     pure { ty := .inplaceVector e' cap, isConst := qt.isConst }
+  | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ =>
+    throw s!"internal error: uninstantiated template type reached Pass 1: {repr qt}"
   | .anonAggregate isU flds =>
     let flds' ← flds.mapM fun f => do
       pure { f with ty := ← resolveTypeInScope sym curNs usings f.ty (fuel - 1) }
@@ -729,6 +734,11 @@ partial def evalCppConstInt (sym : SymbolTable) (curNs : List String) (usings : 
     let c0ty ← qualTypeToLayoutC0Type sym rty
     let (sz, _) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
     pure (Int.ofNat sz)
+  | .alignofTy ty => do
+    let rty ← resolveTypeInScope sym curNs usings ty
+    let c0ty ← qualTypeToLayoutC0Type sym rty
+    let (_, al) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
+    pure (Int.ofNat al)
   | .sizeofExpr sub => do
     let tyOpt : Option QualType := match sub with
       | .boolLit _ => some (QualType.plain .bool)
@@ -1133,9 +1143,23 @@ where
         match clsConsts.get? c.name with
         | some (cty, cv) => { c with ty := cty, init := mkConstLiteralExpr st.sym cty cv }
         | none => c
+      let mut promotedCallMethods : List MethodDecl := []
+      let mut keptOps : List OperatorDecl := []
+      for od in cd.operators do
+        if od.op == .call then
+          if od.isStatic then
+            throw s!"member operator() on '{canonName}' cannot be declared 'static'"
+          promotedCallMethods := promotedCallMethods ++ [{
+            name := "__op_call", retTy := od.retTy, params := od.params, body := od.body
+            access := od.access, isConst := od.isConst, isStatic := false
+            isInline := od.isInline
+          }]
+        else
+          keptOps := keptOps ++ [od]
       let flatCd : ClassDecl := {
         cd with
         name := canonName, fields := resFields, typeAliases := resAliases, consts := resConsts
+        methods := cd.methods ++ promotedCallMethods, operators := keptOps
       }
       modify fun st => Id.run do
         let mut s := st.sym
@@ -1217,6 +1241,27 @@ where
     | .operatorDecl od => do
       let st ← get
       let activeU := st.sym.activeUsings curNs
+      if od.op == .call then
+        if od.isStatic then
+          throw "member operator() cannot be declared 'static'"
+        let some qc := od.qualClass
+          | throw "operator() must be declared as a non-static member function"
+        let clsOpt ← MonadExcept.ofExcept (resolveClassInScope st.sym curNs activeU qc false)
+        let clsCanon ← match clsOpt with
+          | some c => pure c
+          | none =>
+            throw s!"unknown class '{String.intercalate "::" qc}' in out-of-line operator()"
+        let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU od.retTy)
+        let params ← od.params.mapM fun p => do
+          let pty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty)
+          pure { p with ty := pty }
+        let fd' : FnDecl := {
+          name := "__op_call", qualClass := some [clsCanon], isStatic := false
+          isInline := od.isInline, isConstMethod := od.isConst
+          retTy, params, body := od.body
+        }
+        modify fun st => { st with flatDecls := st.flatDecls ++ [.fnDecl fd'] }
+        return
       let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU od.retTy)
       let params ← od.params.mapM fun p => do
         pure { p with ty := ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty) }
@@ -1273,6 +1318,12 @@ where
         }
         flatDecls := st.flatDecls ++ [.constTable td']
       }
+    | .templateClassDecl _ _ _ | .templateFnDecl _ _ _ | .templateAliasDecl _ _ _
+    | .templateOperatorDecl _ _ _ | .templateOutOfLineCtor _ _ _ _
+    | .templateOutOfLineDtor _ _ _ _ | .templateOutOfLineAssignOp _ _ _ _
+    | .templateExplicitInst _ _ _ _ =>
+      throw ("internal error: uninstantiated template declaration reached Pass 1 " ++
+        "(requires Pass 0.6 template monomorphizer)")
 
 /-- Finalize mangled names across all collected free function overload sets. -/
 private def finalizeFunctionMangling (st : CollectState) : Except String CollectState := do

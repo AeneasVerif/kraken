@@ -73,6 +73,9 @@ partial def ppQualType (qt : QualType) : String :=
     | .uniquePtr e => s!"UniquePtr<{ppQualType e}>"
     | .boringArray e => s!"Array<{ppQualType e}>"
     | .inplaceVector e cap => s!"InplaceVector<{ppQualType e}, {cap}>"
+    | .templateApp p _ _ _ => s!"{String.intercalate "::" p}<...>"
+    | .arrayExpr e _ => s!"{ppQualType e}[...]"
+    | .inplaceVectorExpr e _ => s!"InplaceVector<{ppQualType e}, ...>"
     | .auto => "auto"
     | .nullptrTy => "nullptr_t"
   if qt.isConst && !qt.isAnyRef then s!"const {base}" else base
@@ -122,6 +125,7 @@ mutual
     | .arrow p f => .arrow (rewriteSelfExpr p) f
     | .index a i => .index (rewriteSelfExpr a) (rewriteSelfExpr i)
     | .call fn isG args => .call fn isG (args.map rewriteSelfExpr)
+    | .callExpr c args => .callExpr (rewriteSelfExpr c) (args.map rewriteSelfExpr)
     | .methodCall o m args => .methodCall (rewriteSelfExpr o) m (args.map rewriteSelfExpr)
     | .arrowMethodCall p m args =>
       .arrowMethodCall (rewriteSelfExpr p) m (args.map rewriteSelfExpr)
@@ -211,6 +215,8 @@ private def validateFreeOpDecl (sym : SymbolTable) (od : OperatorDecl) :
     Except String Unit := do
   if od.op == .index then
     throw "operator[] must be declared as a non-static member function"
+  if od.op == .call then
+    throw "operator() must be declared as a non-static member function"
   if od.op == .convBool then
     throw "operator bool() must be declared as a non-static member function"
   if od.params.any (·.defaultVal.isSome) then

@@ -194,7 +194,7 @@ private partial def exprHasMutablePtrCast : CppExpr → Bool
   | .index a i => exprHasMutablePtrCast a || exprHasMutablePtrCast i
   | .call _ _ as | .ctorCall _ as | .stdCall _ _ as | .tupleLit as =>
     as.any exprHasMutablePtrCast
-  | .methodCall o _ as | .arrowMethodCall o _ as =>
+  | .methodCall o _ as | .arrowMethodCall o _ as | .callExpr o as =>
     exprHasMutablePtrCast o || as.any exprHasMutablePtrCast
   | .optSome _ v | .expErr _ _ v => exprHasMutablePtrCast v
   | .expOk _ _ v? => v?.any exprHasMutablePtrCast
@@ -234,7 +234,7 @@ private partial def collectDirectCallStemsExpr : CppExpr → List String
   | .ternary c t f =>
     collectDirectCallStemsExpr c ++ collectDirectCallStemsExpr t ++ collectDirectCallStemsExpr f
   | .call fn _ as => [manglePath fn] ++ as.flatMap collectDirectCallStemsExpr
-  | .methodCall o _ as | .arrowMethodCall o _ as =>
+  | .methodCall o _ as | .arrowMethodCall o _ as | .callExpr o as =>
     collectDirectCallStemsExpr o ++ as.flatMap collectDirectCallStemsExpr
   | .ctorCall _ as | .stdCall _ _ as | .tupleLit as => as.flatMap collectDirectCallStemsExpr
   | .optSome _ v | .expErr _ _ v => collectDirectCallStemsExpr v
@@ -791,6 +791,11 @@ mutual
     | .sizeofTy ty =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
       pure { expr := .sizeofTy rty, ty := QualType.plain CppType.u64 }
+    | .alignofTy ty =>
+      let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
+      let c0ty ← qualTypeToLayoutC0Type ctx.sym rty
+      let (_, al) ← typeSizeAlign (buildCppLayoutEnv ctx.sym) c0ty
+      pure { expr := .intLit (Int.ofNat al) .ull true, ty := QualType.plain CppType.u64 }
     | .sizeofExpr sub =>
       let ts ← checkExpr hooks ctx sub
       let innerTy := ts.ty.stripRef
@@ -964,6 +969,13 @@ mutual
       | _ =>
         throw (s!"overloaded function '{stem}' has {cands.length} candidates " ++
           "(requires OverloadStd resolution)")
+    | .callExpr callee args =>
+      let tc ← checkExpr hooks ctx callee
+      let targs ← args.mapM (checkExpr hooks ctx)
+      match ← hooks.resolveMethodCall ctx tc "__op_call" false targs with
+      | some r => pure r
+      | none =>
+        throw "expression is not callable (requires class with 'operator()')"
     | .methodCall obj meth args =>
       let to ← checkExpr hooks ctx obj
       let targs ← args.mapM (checkExpr hooks ctx)
@@ -981,6 +993,8 @@ mutual
     | .tupleLit es =>
       let tes ← es.mapM (checkExpr hooks ctx)
       pure { expr := .tupleLit (tes.map (·.expr)), ty := QualType.plain (.tuple (tes.map (·.ty))) }
+    | .templateCall _ _ _ _ _ | .templateQualVar _ _ _ _ | .methodTemplateCall _ _ _ _ _ =>
+      throw "internal error: uninstantiated template expression reached Pass 3"
     | .ctorCall _ _ | .stdMove _ | .stdCall _ _ _ | .optSome _ _ | .optNone _
     | .expOk _ _ _ | .expErr _ _ _ | .spanMake _ _ _ =>
       if let .stdMove sub := e then
@@ -1620,6 +1634,10 @@ mutual
       let c0ty ← lowerQualTypeToC0 ctx.sym false ty
       pure (.cast c0ty (← lowerExprToC0 ctx sub))
     | .sizeofTy ty => pure (.sizeofTy (← lowerQualTypeToC0 ctx.sym false ty))
+    | .alignofTy ty =>
+      let c0ty ← lowerQualTypeToC0 ctx.sym false ty
+      let (_, al) ← typeSizeAlign (buildCppLayoutEnv ctx.sym) c0ty
+      pure (.intLit (Int.ofNat al) .ull true)
     | .sizeofExpr sub => pure (.sizeofExpr (← lowerExprToC0 ctx sub))
     | .offsetof ty fld => pure (.offsetof (← lowerQualTypeToC0 ctx.sym false ty) fld)
     | .unary .addrOf (.var nm) =>
