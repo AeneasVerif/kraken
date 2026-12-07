@@ -1,0 +1,16 @@
+{
+  "name": "Vibesat",
+  "root": "LeanQbe/T/Examples/Vibesat/",
+  "mod_prefix": "LeanQbe.T.Examples.Vibesat",
+  "src_map": {
+    "Search": [
+      "LeanQbe/T/Examples/Vibesat/Src/Search.lean"
+    ],
+    "XorGaussWasm": [
+      "LeanQbe/T/Examples/Vibesat/Src/XorGaussWasm.lean"
+    ]
+  },
+  "legacy_globs": [],
+  "legacy_import_re": "(?:^|\\.)Vibesat\\.Proof(?:\\.|$)",
+  "legacy_label": "Vibesat.Proof.*"
+}

@@ -1,0 +1,6 @@
+# Headline claims for LeanQbe.Claims.X64.Machine
+LeanQbe.Claims.X64.Machine LeanQbe.Claims.X64.Machine.step1_def
+LeanQbe.Claims.X64.Machine LeanQbe.Claims.X64.Machine.Effects.All_divide_error_def
+LeanQbe.Claims.X64.Machine LeanQbe.Claims.X64.Machine.Effects.All_undefined_def
+LeanQbe.Claims.X64.Machine LeanQbe.Claims.X64.Machine.x64Restored_def
+LeanQbe.Claims.X64.Machine LeanQbe.Claims.X64.Machine.x64_frameSpec

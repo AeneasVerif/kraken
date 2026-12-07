@@ -1,0 +1,6 @@
+# Headline claims for LeanQbe.Claims.Core.WasmSfi
+LeanQbe.Claims.Core.WasmSfi LeanQbe.Claims.Core.WasmSfi.wasm_preserves_host_mem
+LeanQbe.Claims.Core.WasmSfi LeanQbe.Claims.Core.WasmSfi.lowerModule_moduleOk
+LeanQbe.Claims.Core.WasmSfi LeanQbe.Claims.Core.WasmSfi.decodeAndLowerWasm_semScc
+LeanQbe.Claims.Core.WasmSfi LeanQbe.Claims.Core.WasmSfi.wasm_status0_witness
+LeanQbe.Claims.Core.WasmSfi LeanQbe.Claims.Core.WasmSfi.wasm_status1_witness

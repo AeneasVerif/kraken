@@ -1,0 +1,7 @@
+# Headline claims for LeanQbe.Claims.Core.Arisca
+LeanQbe.Claims.Core.Arisca LeanQbe.Claims.Core.Arisca.parseAig_def
+LeanQbe.Claims.Core.Arisca LeanQbe.Claims.Core.Arisca.ariscaCircuitProp_def
+LeanQbe.Claims.Core.Arisca LeanQbe.Claims.Core.Arisca.checkArt_sound
+LeanQbe.Claims.Core.Arisca LeanQbe.Claims.Core.Arisca.u_array_4_mul
+LeanQbe.Claims.Core.Arisca LeanQbe.Claims.Core.Arisca.s_booth_8_flip_mul
+LeanQbe.Claims.Core.Arisca LeanQbe.Claims.Core.Arisca.u_array_4_drop_rejected

@@ -1,0 +1,7 @@
+# Headline claims for LeanQbe.Claims.X64.Determinism
+LeanQbe.Claims.X64.Determinism LeanQbe.Claims.X64.Determinism.kissat_solve_bytes_det_x64
+LeanQbe.Claims.X64.Determinism LeanQbe.Claims.X64.Determinism.kissat_solve_bytes_zero_work_det_x64
+LeanQbe.Claims.X64.Determinism LeanQbe.Claims.X64.Determinism.bv_solve_bytes_det_x64
+LeanQbe.Claims.X64.Determinism LeanQbe.Claims.X64.Determinism.bv_solve_bytes_zero_work_det_x64
+LeanQbe.Claims.X64.Determinism LeanQbe.Claims.X64.Determinism.vibesat_solve_bytes_det_x64
+LeanQbe.Claims.X64.Determinism LeanQbe.Claims.X64.Determinism.vibesat_solve_bytes_zero_work_det_x64

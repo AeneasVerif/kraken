@@ -55,7 +55,7 @@ base (Kraken's ISA model, input parsers, the C0 elaborator, linker and OS loader
 
 ### Verification Levels Used Throughout This Document
 
-Claims in this document and [docs/claims_manifest.json](docs/claims_manifest.json) use two levels:
+Claims in this document and [docs/claims.d/](docs/claims.d/) (with [docs/claims_meta.json](docs/claims_meta.json)) use two levels:
 
 | Level | Meaning | Where LeanQbe Stands |
 | :---: | :--- | :--- |
@@ -527,7 +527,7 @@ bash scripts/preflight.sh
 bash native/check.sh --static-only
 
 # 3. Build audit_axioms, all Claims/ modules (via the three LeanQbeClaims* hubs), and the
-#    remaining LeanQbe/T/ & LeanQbeTest/T/ modules indexed in docs/claims_manifest.json; then run
+#    remaining LeanQbe/T/ & LeanQbeTest/T/ modules indexed in docs/claims.d/*.json; then run
 #    the compiled axiom & binder audit (`lake env` sets `LEAN_PATH` for `initSearchPath`)
 scripts/build_bounded.sh -j 2 -m 18G -t 600 -- \
   audit_axioms LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 \
@@ -535,7 +535,8 @@ scripts/build_bounded.sh -j 2 -m 18G -t 600 -- \
   LeanQbe.T.Examples.Kissat.ExportCnfSummary LeanQbe.T.Examples.Xed.Summary \
   LeanQbeTest.T.KissatPlainAuditX64 LeanQbeTest.T.WasmAuditX64 \
   LeanQbeTest.T.WasmAuditArm64 LeanQbeTest.T.WorkloadsAuditX64 LeanQbeTest.T.WorkloadsAuditArm64
-timeout 300 lake env .lake/build/bin/audit_axioms --check-binders docs/claims_manifest.json
+python3 -B scripts/check_readme_claims.py --root . --export-manifest /tmp/claims_manifest.json
+timeout 300 lake env .lake/build/bin/audit_axioms --check-binders /tmp/claims_manifest.json
 
 # 4. Run the unified runExec showcases (`Collatz`, full-RAT `LratBytes`, `Curve25519Limbs`, `Cec`)
 #    across .auto native JIT, verified interpreter, W^X fallback, host/none, and .kernelOnly
@@ -565,7 +566,7 @@ Every module below is `≤ 400` lines, restates its TCB definitions in `section 
 enforces `≤ std3` inline via `#guard_msgs in #print axioms`. All
 <!-- count:claims_modules -->50<!-- /count --> `LeanQbe/Claims/` modules (`14` Core = `13` +
 `Determinism`, `18` X64, `18` Arm64) are indexed directly in
-[docs/claims_manifest.json](docs/claims_manifest.json) (alongside `MainLink`, `LeanLCNF.Sem.E2E`,
+[docs/claims.d/](docs/claims.d/) (and [docs/claims_meta.json](docs/claims_meta.json); alongside `MainLink`, `LeanLCNF.Sem.E2E`,
 `LcnfC0E2ECertX64`, `2` `T/` dev summaries, and `5` `LeanQbeTest/T/` audit modules across `116`
 claim entries):
 

@@ -1,0 +1,7 @@
+{
+  "claims": [
+    {"id":"compiler_audit_arm64","workstream":"Arm64Backend","status":"landed","file":"LeanQbe/Claims/Arm64/Compiler.lean","theorems":["armTarget_toIsa","armGprSpec","armFrameSpec","armLabelClean"],"layout":"n/a","notes":"AAPCS64 AArch64 backend ISA, GPR, frame, and label-hygiene contract theorems.","level":"Assembly","arch":"arm64","verdicts":["target_contract"],"witness":"none (ISA contract defs)"},
+    {"id":"compiler_arm64_sound","workstream":"Arm64Backend","status":"landed","file":"LeanQbe/Claims/Arm64/Compiler.lean","theorems":["compile_arm64_sound","isEven_arm64_correct","tracer_arm64_correct"],"layout":"arbitrary_host","notes":"Arbitrary-host AAPCS64 compiler, mutual recursion, and litmus soundness.","level":"Assembly","arch":"arm64","verdicts":["return_q_or_exit_x"],"witness":"isEven_4 + tracer (cert_host)","generic_compiler_theorem":true},
+    {"id":"claims_arm64_machine","workstream":"Arm64Backend","status":"landed","file":"LeanQbe/Claims/Arm64/Machine.lean","theorems":["step1_def","Effects.All_unaligned_sp_def","Effects.All_undefined_def","armRestored_def","arm_frameSpec"],"layout":"n/a","notes":"Kraken AAPCS64 Arm64 operational semantics, ABI KeyDefinitions, and arm_frameSpec contract.","level":"Assembly","arch":"arm64","verdicts":["target_contract"],"witness":"none (ISA & ABI contract defs)"}
+  ]
+}

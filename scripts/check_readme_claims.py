@@ -8,7 +8,7 @@ Modes:
                         3. Unlanded premature-claim denylist above WIP section
                         4. Manifest claim files, theorem signatures, arbitrary_host, ModuleOk
                         5. LeanQbe/Claims/**/*.lean hygiene (<=400 lines, 0 sorry/axiom/unsafe, ISA isolation)
-  --verify-headlines  Verify every std3 manifest theorem with headlines_file exists in headlines.d/*.txt.
+  --verify-headlines  Verify every std3 manifest theorem with headlines_file exists in headlines.d/**/*.txt.
 
 If neither --fast nor --verify-headlines is passed, runs both.
 """
@@ -34,6 +34,8 @@ from lean_imports import (  # noqa: E402
 
 
 MANIFEST_REL_PATH = Path("docs/claims_manifest.json")
+CLAIMS_META_REL_PATH = Path("docs/claims_meta.json")
+CLAIMS_DIR_REL_PATH = Path("docs/claims.d")
 CLAIMS_MAX_LINES = 400
 
 _LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\n]+)\)")
@@ -228,10 +230,16 @@ def check_live_counts(
 
 
 _CLAIMS_HEADLINES_DEFAULTS: tuple[tuple[str, str], ...] = (
-    ("LeanQbe/Claims/Core/", "scripts/headlines.d/claims_core.txt"),
-    ("LeanQbe/Claims/X64/", "scripts/headlines.d/claims_x64.txt"),
-    ("LeanQbe/Claims/Arm64/", "scripts/headlines.d/claims_arm64.txt"),
+    ("LeanQbe/Claims/Core/", "scripts/headlines.d/claims/core/"),
+    ("LeanQbe/Claims/X64/", "scripts/headlines.d/claims/x64/"),
+    ("LeanQbe/Claims/Arm64/", "scripts/headlines.d/claims/arm64/"),
 )
+
+_LEGACY_CLAIMS_HEADLINES_FILES: dict[str, str] = {
+    "LeanQbe/Claims/Core/": "scripts/headlines.d/claims_core.txt",
+    "LeanQbe/Claims/X64/": "scripts/headlines.d/claims_x64.txt",
+    "LeanQbe/Claims/Arm64/": "scripts/headlines.d/claims_arm64.txt",
+}
 
 
 def derive_module_from_file(rel_file: str) -> str:
@@ -242,10 +250,11 @@ def derive_module_from_file(rel_file: str) -> str:
 
 
 def default_headlines_file_for_path(rel_file: str) -> str:
-    """Return the default headlines file for a `LeanQbe/Claims/{Core,X64,Arm64}/` path, or ''."""
-    for prefix, hfile in _CLAIMS_HEADLINES_DEFAULTS:
-        if rel_file.startswith(prefix):
-            return hfile
+    """Return the per-module default headlines file for a `LeanQbe/Claims/{Core,X64,Arm64}/` path, or ''."""
+    for prefix, hdir_prefix in _CLAIMS_HEADLINES_DEFAULTS:
+        if rel_file.startswith(prefix) and rel_file.endswith(".lean"):
+            sub = rel_file[len(prefix) : -len(".lean")]
+            return f"{hdir_prefix}{sub}.txt"
     return ""
 
 
@@ -277,7 +286,11 @@ def compact_claim(claim: dict[str, Any]) -> dict[str, Any]:
     if out.get("forbid_hypotheses") == ["ModuleOk"]:
         out.pop("forbid_hypotheses", None)
     default_hl = default_headlines_file_for_path(rel_file)
-    if default_hl and out.get("headlines_file") == default_hl:
+    legacy_hl = next(
+        (hfile for prefix, hfile in _LEGACY_CLAIMS_HEADLINES_FILES.items() if rel_file.startswith(prefix)),
+        "",
+    )
+    if out.get("headlines_file") and out.get("headlines_file") in (default_hl, legacy_hl):
         out.pop("headlines_file", None)
     if mod and isinstance(out.get("theorems"), list):
         prefix = mod + "."
@@ -286,6 +299,174 @@ def compact_claim(claim: dict[str, Any]) -> dict[str, Any]:
             for t in out["theorems"]
         ]
     return out
+
+
+def format_meta_json(meta: dict[str, Any]) -> str:
+    """Serialize top-level claims metadata (`docs/claims_meta.json`) cleanly."""
+    clean = {k: v for k, v in meta.items() if k != "claims"}
+    return json.dumps(clean, ensure_ascii=True, indent=2) + "\n"
+
+
+def format_group_compact(claims: list[dict[str, Any]]) -> str:
+    """Serialize one `docs/claims.d/<group>.json` file with 1-line-per-claim JSON."""
+    lines: list[str] = ['{', '  "claims": [']
+    compacted = [compact_claim(c) for c in claims]
+    for c_idx, claim in enumerate(compacted):
+        c_comma = "," if c_idx + 1 < len(compacted) else ""
+        c_json = json.dumps(claim, ensure_ascii=True, separators=(",", ":"))
+        lines.append(f"    {c_json}{c_comma}")
+    lines.extend(["  ]", "}"])
+    return "\n".join(lines) + "\n"
+
+
+def workstream_group_filename(workstream: str) -> str:
+    """Map a claim `workstream` string to its canonical `docs/claims.d/<group>.json` filename."""
+    s = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", (workstream or "misc").strip())
+    s = re.sub(r"[^A-Za-z0-9_]+", "_", s).strip("_").lower()
+    return f"{s or 'misc'}.json"
+
+
+def _collect_claims_with_dup_check(
+    claims: list[Any],
+    rel_src: Path,
+    seen_ids: dict[str, Path],
+    out_claims: list[dict[str, Any]],
+    errors: list[str],
+) -> None:
+    for idx, item in enumerate(claims):
+        if not isinstance(item, dict):
+            errors.append(f"{rel_src}: claim[{idx}] must be an object")
+            continue
+        cid = item.get("id")
+        if isinstance(cid, str) and cid:
+            if cid in seen_ids:
+                errors.append(
+                    f"{rel_src}: duplicate claim id '{cid}' (already defined in {seen_ids[cid]})"
+                )
+            else:
+                seen_ids[cid] = rel_src
+        out_claims.append(item)
+
+
+def load_manifest(root: Path) -> tuple[dict[str, Any], list[Path], list[str]]:
+    """Load claims manifest from split `docs/claims_meta.json` + `docs/claims.d/*.json` or legacy JSON.
+
+    Returns `(merged_manifest, source_files, errors)`.
+    """
+    meta_path = root / CLAIMS_META_REL_PATH
+    claims_dir = root / CLAIMS_DIR_REL_PATH
+    legacy_path = root / MANIFEST_REL_PATH
+
+    if meta_path.exists() or claims_dir.exists():
+        errors: list[str] = []
+        source_files: list[Path] = []
+        if not meta_path.is_file():
+            return {}, [], [f"missing claims metadata file: {CLAIMS_META_REL_PATH}"]
+        if not claims_dir.is_dir():
+            return {}, [meta_path], [f"missing claims group directory: {CLAIMS_DIR_REL_PATH}"]
+        try:
+            meta_raw = json.loads(meta_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            return {}, [meta_path], [f"invalid JSON in {CLAIMS_META_REL_PATH}: {exc}"]
+        if not isinstance(meta_raw, dict):
+            return {}, [meta_path], [f"{CLAIMS_META_REL_PATH}: expected top-level JSON object"]
+        if "claims" in meta_raw:
+            errors.append(
+                f"{CLAIMS_META_REL_PATH}: unexpected 'claims' key in metadata file "
+                f"(claims belong in {CLAIMS_DIR_REL_PATH}/*.json)"
+            )
+        source_files.append(meta_path)
+
+        group_paths = sorted(
+            p for p in claims_dir.glob("*.json") if not p.name.startswith(".")
+        )
+        if not group_paths:
+            errors.append(f"no *.json group files found in {CLAIMS_DIR_REL_PATH}")
+
+        merged_claims: list[dict[str, Any]] = []
+        seen_ids: dict[str, Path] = {}
+        for gp in group_paths:
+            rel_gp = gp.relative_to(root)
+            source_files.append(gp)
+            try:
+                graw = json.loads(gp.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                errors.append(f"invalid JSON in {rel_gp}: {exc}")
+                continue
+            if isinstance(graw, dict):
+                gclaims = graw.get("claims")
+                if not isinstance(gclaims, list):
+                    errors.append(f"{rel_gp}: expected list under 'claims'")
+                    continue
+            elif isinstance(graw, list):
+                gclaims = graw
+            else:
+                errors.append(f"{rel_gp}: expected JSON object with 'claims' list or JSON list")
+                continue
+            _collect_claims_with_dup_check(gclaims, rel_gp, seen_ids, merged_claims, errors)
+
+        manifest = dict(meta_raw)
+        manifest["claims"] = merged_claims
+        return manifest, source_files, errors
+
+    if legacy_path.is_file():
+        try:
+            manifest = json.loads(legacy_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            return {}, [legacy_path], [f"invalid JSON in {MANIFEST_REL_PATH}: {exc}"]
+        if not isinstance(manifest, dict):
+            return {}, [legacy_path], [f"{MANIFEST_REL_PATH}: expected top-level JSON object"]
+        errors = []
+        raw_claims = manifest.get("claims", [])
+        if not isinstance(raw_claims, list):
+            errors.append(f"{MANIFEST_REL_PATH}: 'claims' must be a list")
+        else:
+            seen_ids = {}
+            validated: list[dict[str, Any]] = []
+            _collect_claims_with_dup_check(
+                raw_claims, MANIFEST_REL_PATH, seen_ids, validated, errors
+            )
+        return manifest, [legacy_path], errors
+
+    return (
+        {},
+        [],
+        [
+            f"missing manifest file(s): expected {CLAIMS_META_REL_PATH} + {CLAIMS_DIR_REL_PATH}/ "
+            f"(or {MANIFEST_REL_PATH})"
+        ],
+    )
+
+
+def write_split_manifest(
+    root: Path, manifest: dict[str, Any]
+) -> tuple[Path, list[Path]]:
+    """Write split `docs/claims_meta.json` + `docs/claims.d/<group>.json` grouped by workstream."""
+    meta_path = root / CLAIMS_META_REL_PATH
+    claims_dir = root / CLAIMS_DIR_REL_PATH
+    meta_path.parent.mkdir(parents=True, exist_ok=True)
+    claims_dir.mkdir(parents=True, exist_ok=True)
+
+    meta_path.write_text(format_meta_json(manifest), encoding="utf-8")
+
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for raw_claim in manifest.get("claims", []):
+        ws = str(raw_claim.get("workstream") or "misc")
+        fname = workstream_group_filename(ws)
+        grouped.setdefault(fname, []).append(raw_claim)
+
+    for existing in claims_dir.glob("*.json"):
+        if existing.name.startswith("."):
+            continue
+        if existing.name not in grouped:
+            existing.unlink()
+
+    written_groups: list[Path] = []
+    for fname in sorted(grouped):
+        gp = claims_dir / fname
+        gp.write_text(format_group_compact(grouped[fname]), encoding="utf-8")
+        written_groups.append(gp)
+    return meta_path, written_groups
 
 
 def format_manifest_compact(manifest: dict[str, Any]) -> str:
@@ -1110,13 +1291,23 @@ def check_readme_stack_bounds(root: Path, readme_path: Path, readme_text: str) -
 
 
 def check_manifest_sync(
-    root: Path, manifest: dict[str, Any], *, max_behind: int = 50
+    root: Path,
+    manifest: dict[str, Any],
+    *,
+    max_behind: int = 50,
+    source_label: str | None = None,
 ) -> list[str]:
     """Check 10 (`--check-sync`): Verify `base_commit` is valid, an ancestor of HEAD, and not stale."""
     errors: list[str] = []
+    if source_label is None:
+        source_label = (
+            str(CLAIMS_META_REL_PATH)
+            if (root / CLAIMS_META_REL_PATH).is_file()
+            else str(MANIFEST_REL_PATH)
+        )
     base = (manifest.get("base_commit") or "").strip()
     if not base:
-        return [f"{MANIFEST_REL_PATH}: missing or empty 'base_commit'"]
+        return [f"{source_label}: missing or empty 'base_commit'"]
 
     def _run_git(*args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -1127,16 +1318,16 @@ def check_manifest_sync(
         )
 
     if _run_git("rev-parse", "--verify", f"{base}^{{commit}}").returncode != 0:
-        return [f"{MANIFEST_REL_PATH}: base_commit '{base}' is not a valid commit in git history"]
+        return [f"{source_label}: base_commit '{base}' is not a valid commit in git history"]
     if _run_git("merge-base", "--is-ancestor", base, "HEAD").returncode != 0:
-        return [f"{MANIFEST_REL_PATH}: base_commit '{base}' is not an ancestor of HEAD"]
+        return [f"{source_label}: base_commit '{base}' is not an ancestor of HEAD"]
     cnt_res = _run_git("rev-list", "--count", f"{base}..HEAD")
     if cnt_res.returncode != 0 or not cnt_res.stdout.strip().isdigit():
-        return [f"{MANIFEST_REL_PATH}: failed to count commits from base_commit '{base}' to HEAD"]
+        return [f"{source_label}: failed to count commits from base_commit '{base}' to HEAD"]
     behind = int(cnt_res.stdout.strip())
     if behind > max_behind:
         errors.append(
-            f"{MANIFEST_REL_PATH}: stale base_commit '{base[:12]}' is {behind} commits behind "
+            f"{source_label}: stale base_commit '{base[:12]}' is {behind} commits behind "
             f"HEAD (limit <= {max_behind}); refresh base_commit"
         )
     return errors
@@ -1151,14 +1342,9 @@ def run_checks(
     max_behind: int = 50,
 ) -> list[str]:
     """Run requested README/claims checks against `root` and return list of error strings."""
-    manifest_path = root / MANIFEST_REL_PATH
-    if not manifest_path.is_file():
-        return [f"missing manifest file: {MANIFEST_REL_PATH}"]
-
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        return [f"invalid JSON in {MANIFEST_REL_PATH}: {exc}"]
+    manifest, manifest_files, load_errors = load_manifest(root)
+    if load_errors:
+        return load_errors
 
     claims = [resolve_claim_defaults(c) for c in manifest.get("claims", [])]
     errors: list[str] = []
@@ -1185,7 +1371,7 @@ def run_checks(
             )
             doc_targets = [
                 readme_path,
-                manifest_path,
+                *manifest_files,
                 root / "docs" / "benchmark_provenance.md",
             ]
             errors.extend(check_doc_lean_paths(root, doc_targets))
@@ -1199,7 +1385,12 @@ def run_checks(
         errors.extend(check_headlines(root, claims))
 
     if check_sync:
-        errors.extend(check_manifest_sync(root, manifest, max_behind=max_behind))
+        source_label = (
+            str(manifest_files[0].relative_to(root)) if manifest_files else str(MANIFEST_REL_PATH)
+        )
+        errors.extend(
+            check_manifest_sync(root, manifest, max_behind=max_behind, source_label=source_label)
+        )
 
     return errors
 
@@ -1215,7 +1406,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--verify-headlines",
         action="store_true",
-        help="Verify std3 manifest theorems appear in scripts/headlines.d/*.txt",
+        help="Verify std3 manifest theorems appear in scripts/headlines.d/**/*.txt",
     )
     parser.add_argument(
         "--check-sync",
@@ -1231,12 +1422,71 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--compact",
         action="store_true",
-        help="Rewrite docs/claims_manifest.json in canonical compact form and exit",
+        help="Rewrite split claims_meta/claims.d (or claims_manifest.json) in canonical compact form and exit",
+    )
+    parser.add_argument(
+        "--write-split",
+        action="store_true",
+        help="Write split docs/claims_meta.json + docs/claims.d/<group>.json from manifest and exit",
+    )
+    parser.add_argument(
+        "--export-manifest",
+        nargs="?",
+        const="-",
+        default=None,
+        metavar="PATH",
+        help="Merge split claims into compact single-file JSON ('-' for stdout) and exit",
     )
     args = parser.parse_args(argv)
 
     root = Path(args.root).resolve()
+    if args.write_split:
+        legacy_path = root / MANIFEST_REL_PATH
+        if legacy_path.is_file() and not (root / CLAIMS_DIR_REL_PATH).is_dir():
+            manifest = json.loads(legacy_path.read_text(encoding="utf-8"))
+        else:
+            manifest, _, load_errs = load_manifest(root)
+            if load_errs:
+                for err in load_errs:
+                    print(f"ERROR: {err}", file=sys.stderr)
+                return 1
+        meta_path, group_files = write_split_manifest(root, manifest)
+        total_claims = len(manifest.get("claims", []))
+        print(
+            f"wrote split claims: {meta_path.relative_to(root)} + "
+            f"{len(group_files)} group files ({total_claims} claims) in {CLAIMS_DIR_REL_PATH}/"
+        )
+        return 0
+
+    if args.export_manifest is not None:
+        manifest, _, load_errs = load_manifest(root)
+        if load_errs:
+            for err in load_errs:
+                print(f"ERROR: {err}", file=sys.stderr)
+            return 1
+        out_text = format_manifest_compact(manifest)
+        if args.export_manifest == "-":
+            sys.stdout.write(out_text)
+        else:
+            out_path = Path(args.export_manifest)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(out_text, encoding="utf-8")
+            print(f"exported {out_path} ({len(manifest.get('claims', []))} claims, {len(out_text.encode('utf-8'))} B)")
+        return 0
+
     if args.compact:
+        if (root / CLAIMS_META_REL_PATH).is_file() or (root / CLAIMS_DIR_REL_PATH).is_dir():
+            manifest, _, load_errs = load_manifest(root)
+            if load_errs:
+                for err in load_errs:
+                    print(f"ERROR: {err}", file=sys.stderr)
+                return 1
+            meta_path, group_files = write_split_manifest(root, manifest)
+            total_bytes = sum(p.stat().st_size for p in [meta_path, *group_files])
+            print(
+                f"compacted {CLAIMS_META_REL_PATH} + {len(group_files)} {CLAIMS_DIR_REL_PATH}/*.json files: {total_bytes} B"
+            )
+            return 0
         manifest_path = root / MANIFEST_REL_PATH
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         out_text = format_manifest_compact(manifest)

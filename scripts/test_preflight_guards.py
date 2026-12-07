@@ -51,9 +51,10 @@ def _run_preflight(
             "preflight.sh",
             "lean_imports.py",
             "c0_layout.py",
-            "c0_legacy_baseline.json",
         ):
             shutil.copy2(SCRIPTS_DIR / name, scripts / name)
+        for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
+            shutil.copytree(SCRIPTS_DIR / dname, scripts / dname)
         (scripts / "check_firewall.py").write_text(
             "import sys\nsys.exit(0)\n", encoding="utf-8"
         )
@@ -760,14 +761,14 @@ class TestPreflightGuards(unittest.TestCase):
     def test_r10_legacy_ratchet_and_new_legacy_wp_ban(self) -> None:
         # (e) Self-contained legacy ratchet fixture: +1 line above baseline -> FAIL; -10 lines -> PASS.
         legacy_path = "LeanQbe/T/Examples/Arisca/Proof/SynthLegacy.lean"
+        baseline_entry = "scripts/c0_legacy_baseline.d/" + c0_layout.sanitize_baseline_path(legacy_path)
         base_loc = 120
         base_lines = ["module"] + [f"-- line {i}" for i in range(base_loc - 1)]
-        synth_baseline = {legacy_path: base_loc}
-        synth_baseline_txt = json.dumps(synth_baseline, indent=2) + "\n"
+        synth_baseline_txt = f"{base_loc}\n"
         res_grow = _run_preflight(
             {
                 legacy_path: "\n".join(base_lines) + "\n",
-                "scripts/c0_legacy_baseline.json": synth_baseline_txt,
+                baseline_entry: synth_baseline_txt,
             },
             {legacy_path: "\n".join(base_lines + ["-- extra"]) + "\n"},
         )
@@ -777,7 +778,7 @@ class TestPreflightGuards(unittest.TestCase):
         res_shrink = _run_preflight(
             {
                 legacy_path: "\n".join(base_lines) + "\n",
-                "scripts/c0_legacy_baseline.json": synth_baseline_txt,
+                baseline_entry: synth_baseline_txt,
             },
             {legacy_path: "\n".join(base_lines[:-10]) + "\n"},
         )
@@ -821,16 +822,16 @@ class TestPreflightGuards(unittest.TestCase):
         )
         self.assertEqual(res_shim.returncode, 0, res_shim.stdout + res_shim.stderr)
 
-        # Bumping baseline JSON without `C0-Legacy-Growth:` commit trailer -> FAIL; with trailer -> PASS.
-        bumped_json = {legacy_path: base_loc + 1}
+        # Bumping baseline entry without `C0-Legacy-Growth:` commit trailer -> FAIL; with trailer -> PASS.
+        bumped_txt = f"{base_loc + 1}\n"
         res_no_trailer = _run_preflight(
             {
                 legacy_path: "\n".join(base_lines) + "\n",
-                "scripts/c0_legacy_baseline.json": synth_baseline_txt,
+                baseline_entry: synth_baseline_txt,
             },
             {
                 legacy_path: "\n".join(base_lines + ["-- extra"]) + "\n",
-                "scripts/c0_legacy_baseline.json": json.dumps(bumped_json, indent=2) + "\n",
+                baseline_entry: bumped_txt,
             },
         )
         self.assertNotEqual(res_no_trailer.returncode, 0)
@@ -839,11 +840,11 @@ class TestPreflightGuards(unittest.TestCase):
         res_with_trailer = _run_preflight(
             {
                 legacy_path: "\n".join(base_lines) + "\n",
-                "scripts/c0_legacy_baseline.json": synth_baseline_txt,
+                baseline_entry: synth_baseline_txt,
             },
             {
                 legacy_path: "\n".join(base_lines + ["-- extra"]) + "\n",
-                "scripts/c0_legacy_baseline.json": json.dumps(bumped_json, indent=2) + "\n",
+                baseline_entry: bumped_txt,
             },
             commit_msg="chore: temporary growth\n\nC0-Legacy-Growth: test approved growth\n",
         )
@@ -1132,10 +1133,11 @@ class TestPreflightGuards(unittest.TestCase):
                 "preflight.sh",
                 "lean_imports.py",
                 "c0_layout.py",
-                "c0_legacy_baseline.json",
                 "check_claims_parity.py",
             ):
                 shutil.copy2(SCRIPTS_DIR / name, scripts / name)
+            for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
+                shutil.copytree(SCRIPTS_DIR / dname, scripts / dname)
             (scripts / "check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
             (scripts / "sync_hubs.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
             (root / "LeanQbe/Claims/X64/Machine.lean").parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,43 @@
+{
+  "name": "Bitblast",
+  "root": "LeanQbe/T/Examples/Bitblast/",
+  "mod_prefix": "LeanQbe.T.Examples.Bitblast",
+  "src_map": {
+    "Aig": [
+      "LeanQbe/T/Examples/Bitblast/Src/Aig.lean"
+    ],
+    "ArtSolver": [
+      "LeanQbe/T/Examples/Bitblast/Src/ArtSolver.lean"
+    ],
+    "Driver": [
+      "LeanQbe/T/Examples/Bitblast/Src/Driver.lean"
+    ],
+    "OpsCore": [
+      "LeanQbe/T/Examples/Bitblast/Src/OpsCore.lean"
+    ],
+    "OpsDivCpop": [
+      "LeanQbe/T/Examples/Bitblast/Src/OpsDivCpop.lean"
+    ],
+    "OpsShiftMul": [
+      "LeanQbe/T/Examples/Bitblast/Src/OpsShiftMul.lean"
+    ],
+    "Tseitin": [
+      "LeanQbe/T/Examples/Bitblast/Src/Tseitin.lean"
+    ],
+    "Validate": [
+      "LeanQbe/T/Examples/Bitblast/Src/Validate.lean"
+    ]
+  },
+  "legacy_globs": [
+    "LeanQbe/T/Examples/Bitblast/Proof/*.lean",
+    "LeanQbe/T/Examples/Bitblast/Fidelity*.lean"
+  ],
+  "legacy_import_re": "(?:^|\\.)Bitblast\\.Proof(?:\\.|$)",
+  "legacy_label": "Bitblast.Proof.*",
+  "exempt_spec_top": [
+    "Hdr",
+    "HdrFrame",
+    "HdrRecord",
+    "Ref"
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "claims": [
+    {"id":"compiler_audit_x64","workstream":"Amd64Backend","status":"landed","file":"LeanQbe/Claims/X64/Compiler.lean","theorems":["x64_gprSpec","x64_vecSpec","x64_frameSpec","x64_labelClean","x64Target_toIsa","x64SupportsOp_parity"],"layout":"n/a","notes":"SysV x86-64 backend ISA contract audit theorems.","level":"Assembly","arch":"x64","verdicts":["target_contract"],"witness":"none (ISA contract defs)"},
+    {"id":"compiler_x64_host","workstream":"Amd64Backend","status":"landed","file":"LeanQbe/Claims/X64/Compiler.lean","theorems":["linkedCert_x64_fnSpec","isEven_x64_correct","tracer_x64_correct"],"layout":"arbitrary_host","notes":"Arbitrary-host SysV x86-64 LinkedCert soundness and kernel witnesses.","level":"Assembly","arch":"x64","verdicts":["return_q_or_exit_x"],"witness":"isEven_4 + recSum_normal + tracer (cert_host)","generic_compiler_theorem":true},
+    {"id":"claims_x64_machine","workstream":"Amd64Backend","status":"landed","file":"LeanQbe/Claims/X64/Machine.lean","theorems":["step1_def","Effects.All_divide_error_def","Effects.All_undefined_def","x64Restored_def","x64_frameSpec"],"layout":"n/a","notes":"Kraken SysV x86-64 operational semantics, ABI KeyDefinitions, and x64_frameSpec contract.","level":"Assembly","arch":"x64","verdicts":["target_contract"],"witness":"none (ISA & ABI contract defs)"}
+  ]
+}
