@@ -237,8 +237,11 @@ public def runD1Checks : IO Unit := do
   assertTrue s!"strict encForms.size == 10994 (got {loweredStrict.encForms.size})"
     (loweredStrict.encForms.size == 10994)
 
-  -- Static WF + 264-NT stratification check on the FULL lowered DB
+  -- Static WF + 264-NT stratification + pairwise disjointness on the FULL 11,018-form DB
   assertTrue "checkDbWfStatic lowered == true" (checkDbWfStatic lowered)
+  assertTrue "checkFormsDisjoint lowered == true"
+    (checkFormsDisjoint lowered.decForms.toList)
+  assertTrue "checkDbWf lowered == true" (checkDbWf lowered)
 
   -- Live decodeOne? checks directly against the FULL 11,018-form DB
   checkLiveDecode lowered "NOP (90)" [0x90] "NOP" 1
@@ -276,6 +279,14 @@ public def runD1Checks : IO Unit := do
     [0xC4, 0xE3, 0xFB, 0xF0, 0xC3, 0x07] "RORX" 6 fun i =>
     opRegs i == [some "RAX", some "RBX", none] && opImms i == [none, none, some 7]
   checkLiveDecode lowered "VZEROUPPER (C5 F8 77)" [0xC5, 0xF8, 0x77] "VZEROUPPER" 3
+  checkLiveDecode lowered "BSWAP EAX (0F C8)" [0x0F, 0xC8] "BSWAP" 2 fun i =>
+    opRegs i == [some "EAX"]
+  checkLiveDecode lowered "BSWAP RAX (48 0F C8)" [0x48, 0x0F, 0xC8] "BSWAP" 3 fun i =>
+    opRegs i == [some "RAX"]
+  checkLiveDecode lowered "BSWAP R8D (41 0F C8)" [0x41, 0x0F, 0xC8] "BSWAP" 3 fun i =>
+    opRegs i == [some "R8D"]
+  checkLiveDecode lowered "BSWAP R15 (49 0F CF)" [0x49, 0x0F, 0xCF] "BSWAP" 3 fun i =>
+    opRegs i == [some "R15"]
 
   IO.println "XED v2026.08.23 D1 OK: 28/28 files parsed & round-tripped;"
   IO.println (s!"  dec: rawBlocks={c.rawDecBlocks} rawForms={c.rawDecForms} " ++
@@ -285,7 +296,7 @@ public def runD1Checks : IO Unit := do
   IO.println (s!"  enc: rawBlocks={c.rawEncBlocks} rawForms={c.rawEncForms} " ++
     s!"encDelDrop={c.encDeleteDropped} rangeExp=+{c.encRangeExpanded} " ++
     s!"compat={c.encFormsCount} strict={loweredStrict.encForms.size} enc2={c.rawEnc2Forms}")
-  IO.println "  checkDbWfStatic=true; 16/16 live full-DB decodes passed!"
+  IO.println "  checkDbWf=true; 20/20 live full-DB decodes passed!"
 
 end LeanQbeTest.T.XedDbD1Test
 
