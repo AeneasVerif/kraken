@@ -80,10 +80,25 @@ python3 -B scripts/perf/devrez_ab_gate.py --base-sha BASE --cand-sha HEAD --arch
 python3 -B scripts/perf/devrez_ab_gate.py --arch x86_64 --base-json base.json --cand-json cand.json
 ```
 
-### 5. Unit Tests
+### 5. Dual-Arch Zero-Dependency 8-Suite Runner Kit (`W2-DEVREZ-8SUITE`)
+- `stage_c0_8suite_static.py`: Emits, links, and verifies standalone static ELF binaries (`clang -O3 -static` vs `LeanQbe`) across all 8 C0 suites (`Collatz`, `LRAT`, `UnionFind`, `BigNum`, `Arisca`, `Bitblast`, `Cec`, `Kissat`) for `x86_64` and `aarch64`, builds the static `c0_suite_runner`, stages fixtures, and writes `workloads.tsv` + `manifest.json`.
+- `c0_suite_runner.c`: Zero-dependency static C runner (runs inside minimal prod `gcontain` containers with no Python) that executes all staged `(suite, workload, clang_bin, leanqbe_bin)` pairs on a pinned Socket-0 physical core in interleaved ABBA order (`clang -> leanqbe -> leanqbe -> clang`), checks 100% exit-code & checksum/verdict parity, and emits JSONL rows.
+- `analyze_c0_8suite.py`: Summarizes `c0_suite_runner` JSONL rows (x86_64 and/or aarch64) into Markdown + JSON tables (median, min, trimmed mean, LeanQbe/clang ratio, 8-suite geomean, parity counts).
+
+**Example:**
+```bash
+PATH="$SCRATCH/bin:$PATH" python3 -B scripts/perf/stage_c0_8suite_static.py \
+  --arch x86_64 --out-dir /tmp/w2_8suite_x64 -j 16
+/tmp/w2_8suite_x64/bin/c0_suite_runner \
+  --manifest /tmp/w2_8suite_x64/workloads.tsv --out /tmp/w2_8suite_x64/results.jsonl --rounds 5
+python3 -B scripts/perf/analyze_c0_8suite.py /tmp/w2_8suite_x64/results.jsonl --format both
+```
+
+### 6. Unit Tests
 - `test_asm_census.py`: unit tests for `asm_census.py`, `dup_edge_blocks.py`, and `c0_8suite_profile.py` helpers.
 - `test_devrez_ab_gate.py`: unit tests for `devrez_ab_gate.py` and `bench/kissat/check_lockstep_table.py` (with mocked DevRez/SSH).
+- `test_c0_8suite_kit.py`: unit and integration tests for `stage_c0_8suite_static.py`, `c0_suite_runner.c`, and `analyze_c0_8suite.py`.
 
 ```bash
-python3 -m unittest scripts/perf/test_asm_census.py scripts/perf/test_devrez_ab_gate.py
+python3 -m unittest scripts/perf/test_asm_census.py scripts/perf/test_devrez_ab_gate.py scripts/perf/test_c0_8suite_kit.py
 ```
