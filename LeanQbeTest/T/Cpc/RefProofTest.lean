@@ -38,6 +38,7 @@ meta import LeanQbe.T.Examples.Cpc.Rules.RefSound
 meta import LeanQbe.T.Examples.Cpc.Stage1.Holes
 meta import LeanQbe.T.Examples.Cpc.Stage1.Emit
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # CPC Phase 0 PR 0.7 — `ProofOk`, LEP `unsat_of_lemmas`, & `Ref` Checker Verification Suite
@@ -609,38 +610,36 @@ private meta def runRealCorpusValidation : IO Unit := do
 #assert_std3 LeanQbe.T.Examples.Cpc.Rules.dagTablesWf_probWf
 #assert_std3 LeanQbe.T.Examples.Cpc.Rules.dagSig_funs_take
 #assert_std3 LeanQbe.T.Examples.Cpc.Rules.dagEvalNode_sort
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.dagEvalNode_prob_eq
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.dagHolds_false_elim
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.dagHolds_implies_of
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.stepOk_preserves_inv
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.stepsOk_preserves_inv
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.ProofOk_probWf
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.ProofOk_unsat
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.ProofOk_control_unsat
-#assert_std3 LeanQbe.T.Examples.Cpc.Outer.unsat_of_lemmas
-#assert_std3 LeanQbe.T.Examples.Cpc.Outer.unsat_of_implied_lemmas
-#assert_std3 LeanQbe.T.Examples.Cpc.Outer.unsat_iff_assertsUnsat_of_lemmas_empty
-#assert_std3 LeanQbe.T.Examples.Cpc.Outer.unsat_of_lemmas_each
-#assert_std3 LeanQbe.T.Examples.Cpc.Outer.unsat_of_lemma_chain
-#assert_std3 LeanQbe.T.Examples.Cpc.Outer.proofOk_assertsUnsat_of_lemmas
-#assert_std3 LeanQbe.T.Examples.Cpc.Outer.proofOk_assertsUnsat_of_lemma_chain
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.validateProb_wf
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.validateDagTables_sound
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.validateBytes_sound
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.unwindLiveFacts_spec
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.replayStep_sound
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.replayStepsLoop_sound
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.replayWith_proofOk
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.refCheckWith_proofOk
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.refCheckWith_unsat
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.refCheck_proofOk
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.refCheck_sound
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.refCheckBytesWith_sound
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.refCheckBytes_sound
-#assert_std3 LeanQbe.T.Examples.Cpc.Rules.refCheckByteArrays_sound
-#assert_std3 baseBoolProb_nested_wf_unsat
-#assert_std3 baseBoolProb_bytes_unsat
-#assert_std3 lepSample_asserts_unsat_via_chain
-#assert_std3 lepValidLemma_asserts_unsat
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Examples.Cpc.Rules.dagEvalNode_prob_eq,
+  ``LeanQbe.T.Examples.Cpc.Rules.dagHolds_false_elim,
+  ``LeanQbe.T.Examples.Cpc.Rules.dagHolds_implies_of,
+  ``LeanQbe.T.Examples.Cpc.Rules.stepOk_preserves_inv,
+  ``LeanQbe.T.Examples.Cpc.Rules.stepsOk_preserves_inv,
+  ``LeanQbe.T.Examples.Cpc.Rules.ProofOk_probWf, ``LeanQbe.T.Examples.Cpc.Rules.ProofOk_unsat,
+  ``LeanQbe.T.Examples.Cpc.Rules.ProofOk_control_unsat,
+  ``LeanQbe.T.Examples.Cpc.Outer.unsat_of_lemmas,
+  ``LeanQbe.T.Examples.Cpc.Outer.unsat_of_implied_lemmas,
+  ``LeanQbe.T.Examples.Cpc.Outer.unsat_iff_assertsUnsat_of_lemmas_empty,
+  ``LeanQbe.T.Examples.Cpc.Outer.unsat_of_lemmas_each,
+  ``LeanQbe.T.Examples.Cpc.Outer.unsat_of_lemma_chain,
+  ``LeanQbe.T.Examples.Cpc.Outer.proofOk_assertsUnsat_of_lemmas,
+  ``LeanQbe.T.Examples.Cpc.Outer.proofOk_assertsUnsat_of_lemma_chain,
+  ``LeanQbe.T.Examples.Cpc.Rules.validateProb_wf,
+  ``LeanQbe.T.Examples.Cpc.Rules.validateDagTables_sound,
+  ``LeanQbe.T.Examples.Cpc.Rules.validateBytes_sound,
+  ``LeanQbe.T.Examples.Cpc.Rules.unwindLiveFacts_spec,
+  ``LeanQbe.T.Examples.Cpc.Rules.replayStep_sound,
+  ``LeanQbe.T.Examples.Cpc.Rules.replayStepsLoop_sound,
+  ``LeanQbe.T.Examples.Cpc.Rules.replayWith_proofOk,
+  ``LeanQbe.T.Examples.Cpc.Rules.refCheckWith_proofOk,
+  ``LeanQbe.T.Examples.Cpc.Rules.refCheckWith_unsat,
+  ``LeanQbe.T.Examples.Cpc.Rules.refCheck_proofOk,
+  ``LeanQbe.T.Examples.Cpc.Rules.refCheck_sound,
+  ``LeanQbe.T.Examples.Cpc.Rules.refCheckBytesWith_sound,
+  ``LeanQbe.T.Examples.Cpc.Rules.refCheckBytes_sound,
+  ``LeanQbe.T.Examples.Cpc.Rules.refCheckByteArrays_sound, ``baseBoolProb_nested_wf_unsat,
+  ``baseBoolProb_bytes_unsat, ``lepSample_asserts_unsat_via_chain,
+  ``lepValidLemma_asserts_unsat]
 
 end LeanQbeTest.T.Cpc.RefProofTest

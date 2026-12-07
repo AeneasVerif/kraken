@@ -10,6 +10,8 @@ import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Smoke Tests for `Spec.ArrSet` and `Proofs.Lib.ArrSetAuto`
@@ -119,13 +121,6 @@ end
 
 /-! ## Single-line `#print axioms` (`<= std3`) -/
 
-#print axioms smoke_arrSet_counts
-#print axioms smoke_arrSet_nil_cons_append
-#print axioms smoke_arrSet_congr_hdr
-#print axioms smoke_arrSet_extract_insert
-#print axioms smoke_arrSet_insert_back
-#print axioms smoke_arrSet_carve_25_roundtrip
-#print axioms smoke_arrSet_carve_merge_roundtrip
 
 section AutomationTests
 
@@ -205,14 +200,6 @@ theorem test_arrSet_scoped_unfold (h : FullHdr) (vs : ArrVals) (m : Mem 64)
   open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto in
   framecalc
 
-#print axioms test_fc_unfold_analyzeReasonsMem
-#print axioms test_fc_unfold_restoreBumpMem
-#print axioms test_lazy_arrSetCarveProc_subset_congr
-#print axioms test_lazy_arrSetCarveProc_cfgEq_vals
-#print axioms test_lazy_arrSetCarveProc_single_arrays
-#print axioms test_fcarve_by_and_sym
-#print axioms test_fcarve_sym_for
-#print axioms test_arrSet_scoped_unfold
 
 opaque ExtraArrF : BitVec 64 → FullHdr → Mem 64 → Prop
 
@@ -309,11 +296,17 @@ theorem test_fcall_v2_repackPostHeap_hides_extracted_let (Γ : Env) (X : XPost)
     fsteps
     framecalc
 
-#print axioms test_fcall_v2_restoreBumpMem_preserve_merge
-#print axioms test_fcall_v2_arrSet_merge_unconstrained_vs
-#print axioms test_arrVals_coe_eq_get_dsimp_simp_grind
-#print axioms test_fcall_v2_repackPostHeap_hides_extracted_let
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``smoke_arrSet_counts, ``smoke_arrSet_nil_cons_append, ``smoke_arrSet_congr_hdr,
+  ``smoke_arrSet_extract_insert, ``smoke_arrSet_insert_back, ``smoke_arrSet_carve_25_roundtrip,
+  ``smoke_arrSet_carve_merge_roundtrip, ``test_fc_unfold_analyzeReasonsMem,
+  ``test_fc_unfold_restoreBumpMem, ``test_lazy_arrSetCarveProc_subset_congr,
+  ``test_lazy_arrSetCarveProc_cfgEq_vals, ``test_lazy_arrSetCarveProc_single_arrays,
+  ``test_fcarve_by_and_sym, ``test_fcarve_sym_for, ``test_arrSet_scoped_unfold,
+  ``test_fcall_v2_restoreBumpMem_preserve_merge, ``test_fcall_v2_arrSet_merge_unconstrained_vs,
+  ``test_arrVals_coe_eq_get_dsimp_simp_grind,
+  ``test_fcall_v2_repackPostHeap_hides_extracted_let]
 end AutomationTests
 
 end LeanQbeTest.T.KissatArrSetTest

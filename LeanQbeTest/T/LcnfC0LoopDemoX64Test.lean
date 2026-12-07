@@ -1,6 +1,7 @@
 module
 
 import LeanQbe.T.Amd64.LcnfC0LoopDemoCertX64
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Amd64.LcnfC0LoopDemoCertX64
 
@@ -40,11 +41,11 @@ theorem test_x64_bounds :
       factLoopX64Cert.bound "l_LeanQbe_T_LeanLCNF_FactLoop_factAcc" ≤ 2048 :=
   ⟨factLoopX64Cert_maxBound, factLoopX64Cert_factAcc_bound⟩
 
-#print axioms factLoopX64Cert_maxBound
-#print axioms factLoopX64Cert_factAcc_bound
-#print axioms factLoopLinkedMod_x64_legalSig
-#print axioms factLoopX64_factStr_fnSpec
-#print axioms factLoopX64_fact25_run
-#print axioms test_x64_bounds
+#assert_std3 factLoopX64Cert_maxBound
+#assert_std3 factLoopX64Cert_factAcc_bound
+#assert_std3 factLoopLinkedMod_x64_legalSig
+#assert_std3 factLoopX64_factStr_fnSpec
+#assert_std3 factLoopX64_fact25_run
+#assert_std3 test_x64_bounds
 
 end LeanQbeTest.T.LcnfC0LoopDemoX64Test

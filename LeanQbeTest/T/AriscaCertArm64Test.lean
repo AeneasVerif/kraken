@@ -7,10 +7,12 @@ module
 import LeanQbe.T.Examples.Arisca.Build.Flat
 import LeanQbe.T.Examples.Arisca.Build.CertCommon
 import LeanQbe.T.Arm64.AriscaCert
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.PrintAlign
 meta import LeanQbe.T.Examples.Arisca.Src.Module
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # ARiSCA AAPCS64 Arm64 `LinkedCert` Smoke, `emitAsm`, & Axiom Audit (`AriscaCertArm64Test`)
@@ -62,22 +64,23 @@ theorem audit_entry_bound : ariscaArm64Cert.bound "arisca_check_bytes" = 720 :=
 theorem audit_maxBound_le : ariscaArm64Cert.bound "arisca_check_bytes" ≤ 2048 :=
   ariscaArm64_bound_le_max "arisca_check_bytes"
 
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64Cert
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_compileModule
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_checkLit
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_checkCompile
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_supportsSource
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_legalSigAll
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_bounds_len
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_bounds_le
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_entry_bound
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_module_fnSpec_of_moduleOk
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_host_module_fnSpec_of_moduleOk
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_entry_fnSpec_of_moduleOk
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_host_entry_fnSpec_of_moduleOk
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_entry_eventually_of_moduleOk
-#print axioms LeanQbe.T.Arm64.AriscaCert.ariscaArm64_entry_run_ret1_of_moduleOk
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64Cert
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_compileModule
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_checkLit
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_checkCompile
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_supportsSource
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_legalSigAll
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_bounds_len
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_bounds_le
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_entry_bound
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_module_fnSpec_of_moduleOk
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_host_module_fnSpec_of_moduleOk
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_entry_fnSpec_of_moduleOk
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_host_entry_fnSpec_of_moduleOk
+#assert_std3 LeanQbe.T.Arm64.AriscaCert.ariscaArm64_entry_eventually_of_moduleOk
 
 end
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.Arm64.AriscaCert.ariscaArm64_entry_run_ret1_of_moduleOk]
 end LeanQbeTest.T.AriscaCertArm64Test

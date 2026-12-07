@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbeTest.T.SegCertToy.Build.Inl.S1
@@ -15,10 +15,12 @@ import LeanQbeTest.T.SegCertToy.Build.Arm64.S2.ToyMix2
 import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1
 import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1
 meta import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Staged `fn_cert!` & Multi-Function `seg_cert!` on AAPCS64 Arm64 (`SegCertStagedTestArm64`)
@@ -118,5 +120,11 @@ theorem staged_excl_code_eq :
     (linkCompiledList armLayout armLabelClean
       LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2.ext
       LeanQbeTest.T.SegCertToy.Build.Arm64.S2.cert.part0.chunks (by rfl)).code := rfl
+
+
+#assert_std3 staged_fn_code_eq
+#assert_std3 staged_seg_code_eq
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``staged_multi1_code_eq, ``staged_multi2_code_eq, ``staged_excl_code_eq]
 
 end LeanQbeTest.T.SegCertStagedTestArm64

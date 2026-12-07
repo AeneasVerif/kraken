@@ -10,6 +10,7 @@ import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 import LeanQbe.T.Examples.FastInterp.KitLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.FastInterp.Entry
@@ -76,5 +77,8 @@ private theorem bn_pack64_sound {prog : Prog}
       else false
     P.fns.size == 81 && checkPacked V.P pp && pp.dirtyOk && pp.limbs.size == 5 &&
       checkCase 0 a4 b4 && checkCase 1 a4 b4 && checkCase 2 a4 b2
+
+
+#assert_std3 bn_pack64_sound
 
 end LeanQbeTest.T.FastInterp.Pack64.BigNum

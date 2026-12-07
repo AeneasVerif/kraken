@@ -23,6 +23,7 @@ import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Header
 import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Inv
 import LeanQbe.T.Examples.Cec.FrontDoor.Spec.StepMiter
 import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Full
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Flat
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.FlatInterp
@@ -684,11 +685,11 @@ theorem comb_aig_evalComb_equiv :
   (aigPair_comb_equiv (parseAigerSeq_wf comb_parse0) (parseAigerSeq_wf comb_parse1)
     (parseRMap_wf comb_parseRm) rfl rfl rfl comb_buildProb comb_miter_equiv).2.2
 
-#print axioms comb_aig_stepMiter_traceEquiv
-#print axioms seq_aig_stepMiter_traceEquiv
-#print axioms cecFrontDoorReducer_moduleOk
-#print axioms cecFrontDoorPair_moduleOk
-#print axioms cec_build_aiger_step_miter_implies_traceEquiv
-#print axioms cec_check_aiger_pair_implies_traceEquiv
+#assert_std3 comb_aig_stepMiter_traceEquiv
+#assert_std3 seq_aig_stepMiter_traceEquiv
+#assert_std3 cecFrontDoorReducer_moduleOk
+#assert_std3 cecFrontDoorPair_moduleOk
+#assert_std3 cec_build_aiger_step_miter_implies_traceEquiv
+#assert_std3 cec_check_aiger_pair_implies_traceEquiv
 
 end LeanQbeTest.T.CecFrontDoorTest

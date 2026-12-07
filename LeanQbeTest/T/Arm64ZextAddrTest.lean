@@ -6,7 +6,8 @@ import LeanQbe.T.Spill
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.Arm64UxtwTest
 import LeanQbeTest.T.RegaTestKit
-meta import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainLemmas
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.Arm64DirPreds
@@ -196,8 +197,8 @@ meta def multiUseZextFn : Fn :=
 
 /-! ## 4. Axiom audit (`std3` only) -/
 
-#print axioms LeanQbe.T.Arm64.armTarget
-#print axioms LeanQbe.T.Arm64.armLabelClean
-#print axioms LeanQbe.T.compile_sound
+#assert_std3 LeanQbe.T.Arm64.armTarget
+#assert_std3 LeanQbe.T.Arm64.armLabelClean
+#assert_std3 LeanQbe.T.compile_sound
 
 end LeanQbeTest.T.Arm64ZextAddrTest

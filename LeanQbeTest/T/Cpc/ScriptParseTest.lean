@@ -7,10 +7,12 @@ module
 import LeanQbe.T.Examples.Cpc.Script.Ast
 import LeanQbe.T.Examples.Cpc.Script.Parse
 import LeanQbe.T.Examples.Cpc.Script.Print
+import LeanQbeTest.T.Common.StrUtil
 meta import LeanQbe.T.Examples.Cpc.Script.Ast
 meta import LeanQbe.T.Examples.Cpc.Script.Parse
 meta import LeanQbe.T.Examples.Cpc.Script.Print
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # CPC Phase 0 PR 0.2 — `Cpc.Script` Lexer, Parser, Printer & Corpus Verification Suite
@@ -22,7 +24,7 @@ End-to-end verification of `LeanQbe.T.Examples.Cpc.Script.{Ast,Parse,Print}`:
    comments, escaped strings, `|...|` quoted symbols, `#b`/`#x` bit-vectors, arbitrary-precision
    signed integers, decimals, rationals, indexed/qualified identifiers, `@t` let-sharing,
    Eunoia `(@list ...)` binders, `declare-rule`, and all command variants.
-3. Fail-closed negative diagnostic tests (`errHas`) rejecting malformed tokens, leading-zero
+3. Fail-closed negative diagnostic tests (`errContains`) rejecting malformed tokens, leading-zero
    numerals, backslashes in quoted symbols, malformed S-expressions/commands, and unknown commands.
 4. Full real cvc5 `smtlib-cpc-0.1.0` corpus parse + `parse ∘ print` round-trip + printer fixpoint
    check across 100% (`352/352`) of `Cpc/corpus` `.cpc` proofs and `174/174` `.smt2` scripts
@@ -36,13 +38,7 @@ namespace LeanQbeTest.T.Cpc.ScriptParseTest
 
 open LeanQbe.T.Examples.Cpc.Script
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except ParseError α) (needle : String) : Bool :=
-  match res with
-  | .error e => strHas (toString e) needle
-  | .ok _ => false
+open LeanQbeTest.T.Common.StrUtil (strContains errContains)
 
 private def okEq {α : Type} [BEq α] (res : Except ParseError α) (expected : α) : Bool :=
   match res with
@@ -256,38 +252,38 @@ def fullCoverageSource : String :=
   okEq (checkRoundTripSource
     "(\n(declare-const p Bool)\n(assume @a p)\n(step @s false :rule trust)\n)") true
 
-/-! ## 3. Fail-Closed Negative Diagnostic Tests (`#guard errHas`) -/
+/-! ## 3. Fail-Closed Negative Diagnostic Tests (`#guard errContains`) -/
 
-#guard errHas (parseScript "(assert \"unterminated)") "unterminated string literal"
-#guard errHas (parseScript "(assert |unterminated)") "unterminated quoted symbol"
-#guard errHas (parseScript "(assert |bad\\slash|)") "backslash"
-#guard errHas (parseScript "(assert (= 1 2)") "unclosed '('"
-#guard errHas (parseScript "(assert (= 1 2)))") "unexpected ')'"
-#guard errHas (parseScript "(assert (= 01 1))") "leading zero in numeral"
-#guard errHas (parseScript "(assert (= -01 -1))") "leading zero in numeral"
-#guard errHas (parseScript "(assert (= 01.5 1.5))") "leading zero in decimal"
-#guard errHas (parseScript "(assert (= 01/2 1/2))") "leading zero in rational numerator"
-#guard errHas (parseScript "(assert (= 1/02 1/2))") "leading zero in rational denominator"
-#guard errHas (parseScript "(assert (= 5/0 0))") "zero denominator"
-#guard errHas (parseScript "(assert (= #b012 #b010))") "invalid binary bit-vector"
-#guard errHas (parseScript "(assert (= #x0g #x0f))") "invalid hex bit-vector"
-#guard errHas (parseScript "(assert (= #oct77 0))") "unsupported '#' literal"
-#guard errHas (parseScript "(assert ())") "empty list is not a valid term"
-#guard errHas (parseScript "(assert (_ extract))") "requires at least one index"
-#guard errHas (parseScript "(assert (as nil))") "malformed qualified identifier"
-#guard errHas (parseScript "(assert (let (x 1) x))") "expected let binding"
-#guard errHas (parseScript "(assert (! true))") "requires at least one attribute"
-#guard errHas (parseScript "(assert (match x ()))") "requires at least one case"
-#guard errHas (parseScript "(declare-const x ())") "empty list is not a valid sort"
-#guard errHas (parseScript "(step @p1 false)") "missing required ':rule'"
-#guard errHas (parseScript "(step @p1 :rule refl :rule symm)") "duplicate ':rule'"
-#guard errHas (parseScript "(step @p1 :rule refl :premises (@a) :premises (@b))")
+#guard errContains (parseScript "(assert \"unterminated)") "unterminated string literal"
+#guard errContains (parseScript "(assert |unterminated)") "unterminated quoted symbol"
+#guard errContains (parseScript "(assert |bad\\slash|)") "backslash"
+#guard errContains (parseScript "(assert (= 1 2)") "unclosed '('"
+#guard errContains (parseScript "(assert (= 1 2)))") "unexpected ')'"
+#guard errContains (parseScript "(assert (= 01 1))") "leading zero in numeral"
+#guard errContains (parseScript "(assert (= -01 -1))") "leading zero in numeral"
+#guard errContains (parseScript "(assert (= 01.5 1.5))") "leading zero in decimal"
+#guard errContains (parseScript "(assert (= 01/2 1/2))") "leading zero in rational numerator"
+#guard errContains (parseScript "(assert (= 1/02 1/2))") "leading zero in rational denominator"
+#guard errContains (parseScript "(assert (= 5/0 0))") "zero denominator"
+#guard errContains (parseScript "(assert (= #b012 #b010))") "invalid binary bit-vector"
+#guard errContains (parseScript "(assert (= #x0g #x0f))") "invalid hex bit-vector"
+#guard errContains (parseScript "(assert (= #oct77 0))") "unsupported '#' literal"
+#guard errContains (parseScript "(assert ())") "empty list is not a valid term"
+#guard errContains (parseScript "(assert (_ extract))") "requires at least one index"
+#guard errContains (parseScript "(assert (as nil))") "malformed qualified identifier"
+#guard errContains (parseScript "(assert (let (x 1) x))") "expected let binding"
+#guard errContains (parseScript "(assert (! true))") "requires at least one attribute"
+#guard errContains (parseScript "(assert (match x ()))") "requires at least one case"
+#guard errContains (parseScript "(declare-const x ())") "empty list is not a valid sort"
+#guard errContains (parseScript "(step @p1 false)") "missing required ':rule'"
+#guard errContains (parseScript "(step @p1 :rule refl :rule symm)") "duplicate ':rule'"
+#guard errContains (parseScript "(step @p1 :rule refl :premises (@a) :premises (@b))")
   "duplicate ':premises'"
-#guard errHas (parseScript "(step @p1 :rule refl :args (1) :args (2))") "duplicate ':args'"
-#guard errHas (parseScript "(step @p1 :rule refl :bogus (1))") "unknown step clause"
-#guard errHas (parseScript "(declare-const x)") "malformed 'declare-const'"
-#guard errHas (parseScript "(completely-unknown-cmd 1 2)") "unknown command"
-#guard errHas (parseScript "bare_top_level_atom") "expected command S-expression"
+#guard errContains (parseScript "(step @p1 :rule refl :args (1) :args (2))") "duplicate ':args'"
+#guard errContains (parseScript "(step @p1 :rule refl :bogus (1))") "unknown step clause"
+#guard errContains (parseScript "(declare-const x)") "malformed 'declare-const'"
+#guard errContains (parseScript "(completely-unknown-cmd 1 2)") "unknown command"
+#guard errContains (parseScript "bare_top_level_atom") "expected command S-expression"
 
 /-! ## 4. Full Real cvc5 `smtlib-cpc-0.1.0` Corpus Parse & Round-Trip Verification -/
 

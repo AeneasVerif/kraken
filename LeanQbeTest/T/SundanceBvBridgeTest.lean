@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert
 import LeanQbe.T.Examples.Sundance.Src.BvLower
 import LeanQbe.T.Examples.Sundance.Src.BvPolyEmit
 import LeanQbe.T.Examples.Sundance.Src.KissatBridge
+import LeanQbeTest.T.Common.StrUtil
 meta import Lean
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Native.Interp
@@ -25,6 +26,7 @@ meta import LeanQbe.T.Examples.Sundance.Src.BvLower
 meta import LeanQbe.T.Examples.Sundance.Src.BvPolyEmit
 meta import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # End-to-End Verification, `PrintC` ASan+UBSan, & `FlatInterp` Parity (`SundanceBvBridgeTest`)
@@ -649,11 +651,7 @@ private def decodeBvmdModel (ba : ByteArray) : Option (Std.HashMap UInt32 Nat) :
     m := m.insert symId (acc % (1 <<< vw))
   some m
 
-private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd, args }
-  if out.exitCode != 0 then
-    throw <| IO.userError s!"{cmd} failed (exit {out.exitCode}):\n{out.stdout}\n{out.stderr}"
-  return out.stdout
+open LeanQbeTest.T.Common.StrUtil (runCmdIO)
 
 private def ubsanBridgeDriverC : String :=
   "#include <stdint.h>\n" ++
@@ -768,7 +766,7 @@ run_meta do
     IO.FS.writeFile cFile cSrc
     IO.FS.writeFile hFile hSrc
     IO.FS.writeFile dFile ubsanBridgeDriverC
-    let _ ← runCmdChecked "/usr/bin/gcc"
+    let _ ← runCmdIO "/usr/bin/gcc"
       #[ "-std=c99", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"
        , "-I", "LeanQbe/T/Runtime", "-I", dir.toString
        , cFile.toString, dFile.toString, "-lm", "-o", bin.toString ]
@@ -779,7 +777,7 @@ run_meta do
       let inF  := dir / s!"{label}_in.bin"
       let outF := dir / s!"{label}_out.bin"
       IO.FS.writeBinFile inF prob
-      let stdout ← runCmdChecked bin.toString
+      let stdout ← runCmdIO bin.toString
         #["solve_prob", inF.toString, outF.toString, "65536", toString workCap]
       let wantLine := if wantRc == 20 then "RC=20 CHK=1" else s!"RC={wantRc} CHK=0"
       unless stdout.trimAscii.toString == wantLine do
@@ -852,11 +850,11 @@ run_meta do
     let f32 := dir / "aux_bvp32.bin"
     IO.FS.writeBinFile f64 auxBvp64
     IO.FS.writeBinFile f32 auxBvp32
-    let ok64 ← runCmdChecked bin.toString #["verify_step", f64.toString, "0x0085", "0", "131072"]
-    let ok32 ← runCmdChecked bin.toString #["verify_step", f32.toString, "0x0088", "0", "524288"]
-    let badCross1 ← runCmdChecked bin.toString
+    let ok64 ← runCmdIO bin.toString #["verify_step", f64.toString, "0x0085", "0", "131072"]
+    let ok32 ← runCmdIO bin.toString #["verify_step", f32.toString, "0x0088", "0", "524288"]
+    let badCross1 ← runCmdIO bin.toString
       #["verify_step", f32.toString, "0x0085", "0", "131072"]
-    let badCross2 ← runCmdChecked bin.toString
+    let badCross2 ← runCmdIO bin.toString
       #["verify_step", f64.toString, "0x0088", "0", "524288"]
     unless ok64.trimAscii.toString == "RC=1 CHK=0" &&
            ok32.trimAscii.toString == "RC=1 CHK=0" &&
@@ -869,7 +867,7 @@ run_meta do
     let phpIn := dir / "php32.cnf"
     let phpOut := dir / "php32_lrat.bin"
     IO.FS.writeBinFile phpIn php32Dimacs
-    let phpRes ← runCmdChecked bin.toString
+    let phpRes ← runCmdIO bin.toString
       #["sat_dimacs", phpIn.toString, phpOut.toString, "16384", "524288"]
     unless phpRes.trimAscii.toString == "RC=20 CHK=1" do
       throwError "PHP(3,2) Kissat + LRAT capture failed: {phpRes}"
@@ -877,7 +875,7 @@ run_meta do
     let satIn := dir / "sat3.cnf"
     let satOut := dir / "sat3_mdl.bin"
     IO.FS.writeBinFile satIn sat3Dimacs
-    let satRes ← runCmdChecked bin.toString
+    let satRes ← runCmdIO bin.toString
       #["sat_dimacs", satIn.toString, satOut.toString, "1024", "262144"]
     unless satRes.trimAscii.toString == "RC=10 CHK=0" do
       throwError "sat3 Kissat model check failed: {satRes}"

@@ -7,6 +7,7 @@ module
 import LeanQbe.T.Examples.Bitblast.Build.CertElab
 import LeanQbe.T.Amd64.CecCert
 import LeanQbe.Claims.X64.Cec
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Smoke & Axiom Checks for SysV x64 SAT-Only CEC v2 Certificate (`CecCertX64Test`)
@@ -36,15 +37,9 @@ example : Linked.cecMod.externs = [] := rfl
 #check @cec_x64_nv_accept_run
 #check @cec_x64_nv_cex_run
 
-#print axioms cec_x64_legalSigAll
-#print axioms cec_x64_bound_le
-#print axioms cec_x64_bound_eq
-#print axioms cec_x64_emit_eq
-#print axioms cec_x64_fnSpec
-#print axioms cec_x64_sound_of_host
-#print axioms cec_x64_accept_sound
-#print axioms cec_x64_cex_sound
-#print axioms cec_x64_nv_accept_run
-#print axioms cec_x64_nv_cex_run
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``cec_x64_legalSigAll, ``cec_x64_bound_le, ``cec_x64_bound_eq, ``cec_x64_emit_eq,
+  ``cec_x64_fnSpec, ``cec_x64_sound_of_host, ``cec_x64_accept_sound, ``cec_x64_cex_sound,
+  ``cec_x64_nv_accept_run, ``cec_x64_nv_cex_run]
 end LeanQbeTest.T.CecCertX64Test

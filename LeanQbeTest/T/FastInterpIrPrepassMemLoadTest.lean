@@ -12,12 +12,14 @@ import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Notation
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.IrPrepassLemmas
 meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Notation
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # FastInterp `IrPrepass` `memLoad` + `assumeBits` Unit Test & Axiom Audit
@@ -307,35 +309,35 @@ private theorem ab_spec6At :
 
 /-! ## 3. Single-Line Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.FastInterp.fiOptFlat_eq
-#print axioms LeanQbe.T.FastInterp.fiPrepassFlat_eq
-#print axioms LeanQbe.T.FastInterp.stripPrefetchFlat_tflatPass
-#print axioms LeanQbe.T.FastInterp.FiPassKind.apply_tflatPass
-#print axioms LeanQbe.T.FastInterp.runFiPasses_tflatPass
-#print axioms LeanQbe.T.FastInterp.fiOptFlat_tflatPass
-#print axioms LeanQbe.T.FastInterp.fiPrepassFlat_tflatPass
-#print axioms LeanQbe.T.FastInterp.fiOptFlat_wfCheck
-#print axioms LeanQbe.T.FastInterp.fiPrepassFlat_wfCheck
-#print axioms LeanQbe.T.FastInterp.fiPrepassFnTFlat_wfCheck
-#print axioms LeanQbe.T.FastInterp.fiPrepassFn_wf
-#print axioms LeanQbe.T.FastInterp.fiPrepassFn_callsOk
-#print axioms LeanQbe.T.FastInterp.fiPrepassFn_spec
-#print axioms LeanQbe.T.FastInterp.fiPrepassNoInlTFlat_wfCheck
-#print axioms LeanQbe.T.FastInterp.fiPrepassTFlat_wfCheck
-#print axioms LeanQbe.T.FastInterp.compileFlat_fiPrepassNoInlTFlat
-#print axioms LeanQbe.T.FastInterp.compileFlat_fiPrepassTFlat
-#print axioms LeanQbe.T.FastInterp.fiPrepassNoInl_ok
-#print axioms LeanQbe.T.FastInterp.fiPrepass_ok
-#print axioms LeanQbe.T.FastInterp.Spec6At.fiPrepassNoInl
-#print axioms LeanQbe.T.FastInterp.Spec6At.fiPrepass
-#print axioms LeanQbe.T.FastInterp.Verified6.ofPrepassNoInlEq
-#print axioms LeanQbe.T.FastInterp.Verified6.ofPrepassNoInl
-#print axioms LeanQbe.T.FastInterp.Verified6.ofPrepassEq
-#print axioms LeanQbe.T.FastInterp.Verified6.ofPrepass
-#print axioms LeanQbe.T.FastInterp.Verified6.ofPrepassNoInlFlatEq
-#print axioms LeanQbe.T.FastInterp.Verified6.ofPrepassNoInlFlat
-#print axioms LeanQbe.T.FastInterp.Verified6.ofPrepassFlatEq
-#print axioms LeanQbe.T.FastInterp.Verified6.ofPrepassFlat
-#print axioms LeanQbe.T.Examples.FastInterp.bignumFiOpt_verified6_of_plan
+#assert_std3 LeanQbe.T.FastInterp.fiOptFlat_eq
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassFlat_eq
+#assert_std3 LeanQbe.T.FastInterp.stripPrefetchFlat_tflatPass
+#assert_std3 LeanQbe.T.FastInterp.FiPassKind.apply_tflatPass
+#assert_std3 LeanQbe.T.FastInterp.runFiPasses_tflatPass
+#assert_std3 LeanQbe.T.FastInterp.fiOptFlat_tflatPass
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassFlat_tflatPass
+#assert_std3 LeanQbe.T.FastInterp.fiOptFlat_wfCheck
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassFlat_wfCheck
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassFnTFlat_wfCheck
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassFn_wf
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassFn_callsOk
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassFn_spec
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassNoInlTFlat_wfCheck
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassTFlat_wfCheck
+#assert_std3 LeanQbe.T.FastInterp.compileFlat_fiPrepassNoInlTFlat
+#assert_std3 LeanQbe.T.FastInterp.compileFlat_fiPrepassTFlat
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassNoInl_ok
+#assert_std3 LeanQbe.T.FastInterp.fiPrepass_ok
+#assert_std3 LeanQbe.T.FastInterp.Spec6At.fiPrepassNoInl
+#assert_std3 LeanQbe.T.FastInterp.Spec6At.fiPrepass
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.FastInterp.Verified6.ofPrepassNoInlEq,
+  ``LeanQbe.T.FastInterp.Verified6.ofPrepassNoInl, ``LeanQbe.T.FastInterp.Verified6.ofPrepassEq,
+  ``LeanQbe.T.FastInterp.Verified6.ofPrepass,
+  ``LeanQbe.T.FastInterp.Verified6.ofPrepassNoInlFlatEq,
+  ``LeanQbe.T.FastInterp.Verified6.ofPrepassNoInlFlat,
+  ``LeanQbe.T.FastInterp.Verified6.ofPrepassFlatEq,
+  ``LeanQbe.T.FastInterp.Verified6.ofPrepassFlat,
+  ``LeanQbe.T.Examples.FastInterp.bignumFiOpt_verified6_of_plan]
 end LeanQbeTest.T.FastInterpIrPrepassMemLoadTest

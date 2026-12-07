@@ -11,7 +11,8 @@ import LeanQbe.T.Spill
 import LeanQbe.T.Examples.Kissat.Src.PropSearch
 import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Search
 import LeanQbeTest.T.RegaTestKit
-meta import LeanQbe.T.Amd64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Examples.Kissat.Src.PropSearch
@@ -39,7 +40,7 @@ namespace LeanQbeTest.T.FlagOnlyBoolTest
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbeTest.T.RegaTestKit
 
-meta def countSetccX64 (ds : List x64Target.Directive) : Nat :=
+meta def countSetccX64 (ds : List x64Isa.Directive) : Nat :=
   ds.foldl (fun acc d => match d with
     | .instr (.regular _ _ (.setcc _ _)) => acc + 1
     | _ => acc) 0
@@ -85,12 +86,12 @@ meta def cmpImmImmFn : Fn :=
 meta def testForceFlagOnlyEliminatesSetcc (f : Fn) : Bool :=
   let mf := f.mid x64LegalTarget
   let ip := firstCmpIpOf f
-  let h0 := Spill.hints x64Target.toIsa mf
+  let h0 := Spill.hints x64Isa mf
   let hGpr := { h0 with dest := h0.dest.insert (mf.as.length) (.gpr .rax),
                         flagOnlyBool := .empty }
   let hFlag := { hGpr with flagOnlyBool := Trie.empty.insert ip true }
-  match Rega.lowerFn x64Target.toIsa hGpr mf.ext mf,
-        Rega.lowerFn x64Target.toIsa hFlag mf.ext mf with
+  match Rega.lowerFn x64Isa hGpr mf.ext mf,
+        Rega.lowerFn x64Isa hFlag mf.ext mf with
   | .ok c0, .ok c1 => countSetccX64 c0 == 1 && countSetccX64 c1 == 0
   | _, _ => false
 
@@ -100,10 +101,10 @@ meta def testForceFlagOnlyEliminatesSetcc (f : Fn) : Bool :=
 #guard
   let mf := cmpImmImmFn.mid x64LegalTarget
   let ip := firstCmpIpOf cmpImmImmFn
-  let h0 := Spill.hints x64Target.toIsa mf
+  let h0 := Spill.hints x64Isa mf
   let hFlag := { h0 with flagOnlyBool := Trie.empty.insert ip true }
-  (Rega.lowerFn x64Target.toIsa hFlag mf.ext mf).isOk &&
-  (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 [cmpImmImmFn]
+  (Rega.lowerFn x64Isa hFlag mf.ext mf).isOk &&
+  (compileModule x64Isa x64LegalTarget x64Frame.raBytes [] [] 0 [cmpImmImmFn]
     [hFlag]).isOk
 
 #guard
@@ -112,10 +113,10 @@ meta def testForceFlagOnlyEliminatesSetcc (f : Fn) : Bool :=
   | none => false
   | some f =>
     let mf := f.mid x64LegalTarget
-    let h := Fn.computeHints x64Target.toIsa x64LegalTarget f
+    let h := Fn.computeHints x64Isa x64LegalTarget f
     let hNo := { h with flagOnlyBool := .empty }
-    match Rega.lowerFn x64Target.toIsa hNo mf.ext mf,
-          Rega.lowerFn x64Target.toIsa h mf.ext mf with
+    match Rega.lowerFn x64Isa hNo mf.ext mf,
+          Rega.lowerFn x64Isa h mf.ext mf with
     | .ok c0, .ok c1 => countSetccX64 c0 == 5 && countSetccX64 c1 == 1
     | _, _ => false
 
@@ -123,7 +124,7 @@ meta def testForceFlagOnlyEliminatesSetcc (f : Fn) : Bool :=
   let h := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Search.hint_kissat_solve_bytes
   Spill.foldTrie h.flagOnlyBool 0 1 true (fun _ _ _ => false)
 
-#print axioms LeanQbe.T.Rega.lowerOp_ok
-#print axioms LeanQbe.T.Amd64.x64Target
+#assert_std3 LeanQbe.T.Rega.lowerOp_ok
+#assert_std3 LeanQbe.T.Amd64.x64Target
 
 end LeanQbeTest.T.FlagOnlyBoolTest

@@ -9,19 +9,21 @@ import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 import LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert
 import LeanQbe.T.Native.ExecConfig
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.PrintC
+import LeanQbeTest.T.Common.StrUtil
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert
 meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.PrintC
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # Closed x86-64 Realization, Soundness, UBSan, & Benchmarks for `GrindCheckers.BvPoly`
@@ -360,11 +362,7 @@ private def assertRc (label : String) (got expected : UInt64) : Lean.MetaM Unit 
   unless got == expected do
     throwError "BvPoly test '{label}' failed: got rc={got}, expected rc={expected}"
 
-private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd, args }
-  if out.exitCode != 0 then
-    throw <| IO.userError s!"{cmd} failed (exit {out.exitCode}):\n{out.stdout}\n{out.stderr}"
-  return out.stdout
+open LeanQbeTest.T.Common.StrUtil (runCmdIO)
 
 private def ubsanDriverC : String :=
   "#define _POSIX_C_SOURCE 200809L\n" ++
@@ -525,25 +523,25 @@ run_meta do
     IO.FS.writeBinFile probNilF (encodeProbBA pNil64)
     IO.FS.writeBinFile certNilF (encodeCertBA qNil64)
     IO.FS.writeBinFile emptyF empty
-    let _ ← runCmdChecked "/usr/bin/gcc" #["-std=c99", "-O2", "-fsanitize=undefined,address",
+    let _ ← runCmdIO "/usr/bin/gcc" #["-std=c99", "-O2", "-fsanitize=undefined,address",
       "-fno-sanitize-recover=all", "-I", "LeanQbe/T/Runtime",
       cFile.toString, drvFile.toString, "-o", binUbsan.toString]
-    let outEulUb ← runCmdChecked binUbsan.toString
+    let outEulUb ← runCmdIO binUbsan.toString
       #[probEulF.toString, emptyF.toString, "8192", "10"]
-    let outDegUb ← runCmdChecked binUbsan.toString
+    let outDegUb ← runCmdIO binUbsan.toString
       #[probDegF.toString, emptyF.toString, "65536", "10"]
-    let outNilUb ← runCmdChecked binUbsan.toString
+    let outNilUb ← runCmdIO binUbsan.toString
       #[probNilF.toString, certNilF.toString, "16384", "10"]
     unless outEulUb.startsWith "RC=1 " && outDegUb.startsWith "RC=1 " &&
         outNilUb.startsWith "RC=1 " do
       throwError "UBSan mismatch: eul={outEulUb} deg={outDegUb} nil={outNilUb}"
-    let _ ← runCmdChecked "/usr/bin/gcc" #["-std=c99", "-O3", "-I", "LeanQbe/T/Runtime",
+    let _ ← runCmdIO "/usr/bin/gcc" #["-std=c99", "-O3", "-I", "LeanQbe/T/Runtime",
       cFile.toString, drvFile.toString, "-o", binO3.toString]
-    let outEulO3 ← runCmdChecked binO3.toString
+    let outEulO3 ← runCmdIO binO3.toString
       #[probEulF.toString, emptyF.toString, "8192", "1000"]
-    let outDegO3 ← runCmdChecked binO3.toString
+    let outDegO3 ← runCmdIO binO3.toString
       #[probDegF.toString, emptyF.toString, "65536", "1000"]
-    let outNilO3 ← runCmdChecked binO3.toString
+    let outNilO3 ← runCmdIO binO3.toString
       #[probNilF.toString, certNilF.toString, "16384", "1000"]
     let (_, fiEulNs) ← runBvPolyFi pEul empty 8192
     let (_, fiDegNs) ← runBvPolyFi pDeg empty 65536

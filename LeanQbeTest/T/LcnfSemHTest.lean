@@ -4,6 +4,9 @@ import LeanQbe.T.LeanLCNF.Sem.H
 import LeanQbe.T.LeanLCNF.Sem.SpecNormEnv
 import LeanQbe.T.LeanLCNF.LcnfC0Demo
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
+import LeanQbe.T.Native.Std3Guard
 
 namespace LeanQbeTest.T.LcnfSemHTest
 
@@ -395,5 +398,15 @@ theorem specNorm_rtC0CoreEnv_check :
   · exact fun _ _ htag h => natInHeap_to_natRep_small htag h
 
 end
+
+
+#assert_std3 demoNatStrLcMod_head_eq
+#assert_std3 addNatDecl_mem_demoNatStrLcMod
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``addNatHSpec_mono, ``hNatPrimWp_add_i64, ``demoNatStr_addNat_hwp, ``scalarInitState_inv,
+  ``demoNatStr_addNat_scalar_hwp, ``demoNatStr_addNat_scalar_liftEnv, ``nvHState_mem,
+  ``nvHState_inv, ``nvBnNatA_rep, ``nvBnNatB_rep, ``nvBnNatAdd_ok,
+  ``demoNatStr_addNat_bignum_hwp, ``demoNatStr_addNat_bignum_liftEnv, ``addNatOnlyMod_hmoduleOk,
+  ``jpLoop_and_frame_smoke, ``liftSpec_frame_scalar_smoke, ``specNorm_rtC0CoreEnv_check]
 
 end LeanQbeTest.T.LcnfSemHTest

@@ -5,10 +5,13 @@ import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.RegaLemmas
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
+import LeanQbeTest.T.Arm64DirPreds
 import Kraken.AArch64.Parser
-meta import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
+meta import LeanQbeTest.T.Arm64DirPreds
 
 /-!
 # AAPCS64 Arm64 `STP`/`LDP` Callee-Saved Pairing Tests
@@ -118,36 +121,36 @@ meta def cs4Fn : Fn :=
     .let_ (op2 (.add i64) (.var t2) (.var c)) fun (t3, ()) =>
     .let_ (op2 (.add i64) (.var t3) (.var d)) fun (t4, ()) => .ret (.var t4, ())⟩
 
-meta def chk (fs : List Fn) (hs : List armTarget.toIsa.Hints) : Bool :=
-  checkCompile armTarget armLayout armLegalTarget [] [] 0 fs hs 4096
+meta abbrev chk (fs : List Fn) (hs : List armIsa.Hints) : Bool :=
+  LeanQbeTest.T.Arm64DirPreds.armChkWithHints fs hs [] 4096
 
-meta def codeOf (fs : List Fn) (hs : List armTarget.toIsa.Hints) : List Directive :=
-  extractCode (compileModule armTarget.toIsa armLegalTarget 0 [] [] 0 fs hs)
+meta abbrev codeOf (fs : List Fn) (hs : List armIsa.Hints) : List Directive :=
+  LeanQbeTest.T.Arm64DirPreds.armCodeWithHints fs hs
 
 meta def leafFn : Fn :=
   ⟨"leaf", [i64, i64], [i64], fun _ _ (a, b, ()) =>
     .let_ (op2 (.add i64) (.var a) (.var b)) fun (c, ()) => .ret (.var c, ())⟩
 
-meta def hintWithSlots (ns : Nat) (sv : List Reg) : armTarget.toIsa.Hints :=
-  { Fn.computeHints armTarget.toIsa armLegalTarget leafFn with nslots := ns, saved := sv }
+meta def hintWithSlots (ns : Nat) (sv : List Reg) : armIsa.Hints :=
+  { Fn.computeHints armIsa armLegalTarget leafFn with nslots := ns, saved := sv }
 
-meta def hCs1 : armTarget.toIsa.Hints :=
+meta def hCs1 : armIsa.Hints :=
   hintWithSlots 0 [.reg .X19]
 
-meta def hCs3 : armTarget.toIsa.Hints :=
+meta def hCs3 : armIsa.Hints :=
   hintWithSlots 0 [.reg .X19, .reg .X20, .reg .X21]
 
-meta def hCs4 : armTarget.toIsa.Hints :=
+meta def hCs4 : armIsa.Hints :=
   hintWithSlots 0 [.reg .X19, .reg .X20, .reg .X21, .reg .X22]
 
-meta def hSlot1Even : armTarget.toIsa.Hints :=
+meta def hSlot1Even : armIsa.Hints :=
   hintWithSlots 1 [.reg .X19, .reg .X20]
 
-meta def hSlot2Odd : armTarget.toIsa.Hints :=
+meta def hSlot2Odd : armIsa.Hints :=
   hintWithSlots 2 [.reg .X19, .reg .X20, .reg .X21]
 
-meta def hAt504 : armTarget.toIsa.Hints := hintWithSlots 63 [.reg .X19, .reg .X20]
-meta def hAt512 : armTarget.toIsa.Hints := hintWithSlots 64 [.reg .X19, .reg .X20]
+meta def hAt504 : armIsa.Hints := hintWithSlots 63 [.reg .X19, .reg .X20]
+meta def hAt512 : armIsa.Hints := hintWithSlots 64 [.reg .X19, .reg .X20]
 
 -- 0-slot odd (`[x19]`) fuses into `stp x19, x30, [sp, #-16]!` / `ldp x19, x30, [sp], #16`.
 #guard chk [leafFn] [hCs1]
@@ -256,11 +259,11 @@ theorem armSaveRestore_roundtrip {h : Host} {k : Nat} {s : MachineData} {ra : In
 
 /-! ## 4. Axiom audit (`[propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.Arm64.armFrameSpec
-#print axioms LeanQbe.T.Arm64.armEnterFn_noLab
-#print axioms LeanQbe.T.Arm64.armLeaveFn_noLab
-#print axioms LeanQbe.T.Arm64.armLabelClean
-#print axioms LeanQbe.T.Rega.lowerFn_correct
-#print axioms LeanQbeTest.T.Arm64FrameStpTest.armSaveRestore_roundtrip
+#assert_std3 LeanQbe.T.Arm64.armFrameSpec
+#assert_std3 LeanQbe.T.Arm64.armEnterFn_noLab
+#assert_std3 LeanQbe.T.Arm64.armLeaveFn_noLab
+#assert_std3 LeanQbe.T.Arm64.armLabelClean
+#assert_std3 LeanQbe.T.Rega.lowerFn_correct
+#assert_std3 LeanQbeTest.T.Arm64FrameStpTest.armSaveRestore_roundtrip
 
 end LeanQbeTest.T.Arm64FrameStpTest

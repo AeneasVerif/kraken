@@ -10,10 +10,12 @@ import LeanQbe.T.FastInterp.Pack64Lemmas
 import LeanQbe.T.FastInterp.VM
 import LeanQbe.T.FastInterp.FrameLemmas
 import LeanQbe.T.FastInterp.MemLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.FastInterp.Pack64Lemmas
 meta import LeanQbe.T.FastInterp.VM
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # FastInterp Pack64 Fused Jumps & Big Constant Pool Tests (`Pack64.PoolAndJumps`)
@@ -545,5 +547,13 @@ private theorem fusedJump_safeHalts (v1 : UInt64) (b0 : UInt8) :
           let x := (v1 &&& 0xff)
           if 0 < x && x < 128 then 2 else 1
         rPack == rSafe && rPack.1 == [exp0 + exp1]
+
+
+#assert_std3 mkBigPoolCode_size
+#assert_std3 mkBigPoolProg_size
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``slot0_ok, ``slice0_ok, ``usize_ofNat_toNat, ``stepSafe_of_instr_eq, ``poolChain_haltsIn,
+  ``isPoolChainAux_all, ``poolChain_safeHalts, ``slot_lt5_ok, ``slice0_5_ok, ``initRegs_get_zero,
+  ``fusedJump_tail_safe, ``fusedJump_safeHalts]
 
 end LeanQbeTest.T.FastInterp.Pack64.PoolAndJumps

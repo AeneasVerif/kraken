@@ -2,6 +2,8 @@ module
 
 import LeanQbeTest.T.FrameCalc.LetStepper
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-! # framecalc v2: repack programs on the let-stepper (§8) -/
 
@@ -114,12 +116,12 @@ theorem region_two_loads_after_heap_eq (m0 : Mem 64) (a b : BitVec 64) (v : Int)
   lstep
   simp_all
 
-#eval Lean.collectAxioms ``store_then_straddling_load
-#eval Lean.collectAxioms ``stores_across_boundary
-#eval Lean.collectAxioms ``store_refolds_cell
-#eval Lean.collectAxioms ``two_stores_named_eq_at
-#eval Lean.collectAxioms ``straddling_store_then_load
-#eval Lean.collectAxioms ``region_store_then_load
-#eval Lean.collectAxioms ``region_two_loads_eq
-#eval Lean.collectAxioms ``region_store_then_refold
-#eval Lean.collectAxioms ``region_two_loads_after_heap_eq
+#assert_std3 store_then_straddling_load
+#assert_std3 stores_across_boundary
+#assert_std3 store_refolds_cell
+#assert_std3 two_stores_named_eq_at
+#assert_std3 straddling_store_then_load
+#assert_std3 region_store_then_load
+#assert_std3 region_two_loads_eq
+#assert_std3 region_store_then_refold
+#assert_std3 region_two_loads_after_heap_eq

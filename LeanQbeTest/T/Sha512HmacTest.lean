@@ -9,7 +9,7 @@ import LeanQbe.T.Amd64.Native.Realize
 import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 import LeanQbe.T.Native.ExecConfig
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
@@ -17,7 +17,7 @@ import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.Examples.FastInterp.Kit
 import LeanQbe.T.PrintC
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.MainHints

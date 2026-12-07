@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
@@ -939,11 +940,8 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
 
 /-! ## 6. Axiom Audit (standard axioms only, zero `sorryAx`) -/
 
-#eval Lean.collectAxioms ``bvhdr_to_region
-#eval Lean.collectAxioms ``bvhdr_region_merge
-#eval Lean.collectAxioms ``bvHdrMem_eq_toBytes
-#eval Lean.collectAxioms ``bitwise_gate_branch
-#eval Lean.collectAxioms ``bv_blast_bin_bitwise_wp
-#eval Lean.collectAxioms ``bv_full_adder_carry_wp
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``bvhdr_to_region, ``bvhdr_region_merge, ``bvHdrMem_eq_toBytes, ``bitwise_gate_branch,
+  ``bv_blast_bin_bitwise_wp, ``bv_full_adder_carry_wp]
 end FCRecordBitblastEvalTest

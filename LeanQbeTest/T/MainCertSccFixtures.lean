@@ -5,9 +5,11 @@ import LeanQbe.T.Notation
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.FlatLemmas
 public import LeanQbeTest.T.MainTest
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertScc
 meta import LeanQbeTest.T.RegaLitmusTarget
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Shared Recursive SCC Test Fixtures & Proof Helpers (`MainCertSccFixtures`)
@@ -126,5 +128,11 @@ theorem litmus_ret1_exec {M : Module} {maxBound : Nat}
   cert.eventually_ret1_i64_of_le litmusInit hwf (f := f) hf hret has hrs spec
     hnoex hsem [] args ret (by simp) hargs
     (Q := fun r _ => r = (ret, ())) hspec (fun _ _ h => h) hbound
+
+
+#assert_std3 bv64_sub1_lt
+#assert_std3 bv64_sub1_toNat
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``wf_of_map_renorm, ``acyc_single_sem, ``budget_wp_mono, ``litmus_fnSpec, ``litmus_ret1_exec]
 
 end LeanQbeTest.T.MainCertSccFixtures

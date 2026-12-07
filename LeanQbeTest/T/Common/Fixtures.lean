@@ -10,6 +10,9 @@ public import Std.Sat.CNF
 public import Kraken.Layout
 public import LeanQbeTest.T.Common.MemFixtures
 import LeanQbe.T.FlatLemmas
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Shared Test Fixtures, Specifications, and Acyclic Modules (`Common.Fixtures`)
@@ -434,5 +437,15 @@ theorem miniUnsatCnf_unsat : miniUnsatCnf.Unsat := by
   simp only [miniUnsatCnf, CNF.eval_add, CNF.eval_empty, CNF.Clause.eval_add,
     CNF.Clause.eval_empty, Bool.or_false, Bool.and_true]
   cases a 1 <;> simp
+
+
+#assert_std3 certMod_acyclic
+#assert_std3 fnInc_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``fnScale_wf, ``fnStep_wf, ``fnPair_wf, ``fnWrap_wf, ``fnMain_wf, ``certMod_wf,
+  ``fnMain_mem_certMod, ``certΓ_noExit, ``inc_wp, ``scale_wp, ``step_wp, ``pair_wp, ``wrap_wp,
+  ``main_wp, ``certMod_wp, ``inlSrcMod_acyclic, ``fnAdd45_wf, ``fnStepInl_wf, ``fnEntryInl_wf,
+  ``inlSrcMod_wf, ``inlΓ_noExit, ``addChain_wp, ``inlInc_wp, ``add45_wp, ``inlStep_wp, ``entry_wp,
+  ``inlSrcMod_modOk, ``miniUnsatCnf_unsat]
 
 end LeanQbeTest.T.Common.Fixtures

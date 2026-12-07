@@ -1,7 +1,9 @@
 module
 
 import LeanQbe.T.Logic.FrameCalc.Std
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Logic.FrameCalc.Std
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # framecalc v2: the `Addr` module (spike S3 cases through framecalc)
@@ -76,11 +78,7 @@ theorem addr_nat_cast_bytes (m : Mem 64) (p : BitVec 64) (bs : List UInt8) (R : 
 example (m : Mem 64) (hdr : BitVec 64) (h : pt (hdr - 2304) 0 m) : pt (hdr - 2296) 0 m := by
   framecalc
 
-#eval Lean.collectAxioms ``addr_const
-#eval Lean.collectAxioms ``addr_ofNat
-#eval Lean.collectAxioms ``addr_sib
-#eval Lean.collectAxioms ``addr_record
-#eval Lean.collectAxioms ``addr_nat_cast
-#eval Lean.collectAxioms ``addr_nat_cast_bytes
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``addr_const, ``addr_ofNat, ``addr_sib, ``addr_record, ``addr_nat_cast, ``addr_nat_cast_bytes]
 end FCAddrTest

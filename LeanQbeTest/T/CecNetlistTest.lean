@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Cec.Netlist.Cells
 import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
 import LeanQbe.T.Examples.Cec.Netlist.AigLower
 import LeanQbe.T.Examples.Cec.Netlist.Lower
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Cec.Netlist.Syntax
 meta import LeanQbe.T.Examples.Cec.Netlist.Parser
 meta import LeanQbe.T.Examples.Cec.Netlist.Cells
@@ -548,14 +549,14 @@ theorem no_clock_edge_arst_vs_srst_differs :
 
 /-! ## 6. Axiom Audit (`<= std3`, `0` sorry / unsafe) -/
 
-#print axioms LeanQbe.T.Examples.Cec.Netlist.evalDrivers_fixpoint
-#print axioms LeanQbe.T.Examples.Cec.Netlist.lowerElabToAig_sound
-#print axioms LeanQbe.T.Examples.Cec.Netlist.lower_step_sound
-#print axioms LeanQbe.T.Examples.Cec.Netlist.dff_arst_vs_srst_without_clock_edge
-#print axioms LeanQbe.T.Examples.Cec.Netlist.dff_arst_vs_srst_when_clock_gated
-#print axioms counter_parsed_trace_equiv
-#print axioms gated_arst_vs_srst_differs
-#print axioms no_clock_edge_arst_vs_srst_differs
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.evalDrivers_fixpoint
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.lowerElabToAig_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.lower_step_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.dff_arst_vs_srst_without_clock_edge
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.dff_arst_vs_srst_when_clock_gated
+#assert_std3 counter_parsed_trace_equiv
+#assert_std3 gated_arst_vs_srst_differs
+#assert_std3 no_clock_edge_arst_vs_srst_differs
 
 end
 

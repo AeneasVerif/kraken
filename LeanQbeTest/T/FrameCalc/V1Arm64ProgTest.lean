@@ -10,6 +10,7 @@ import Kraken.AArch64.Parser
 import Kraken.AArch64.Semantics
 meta import Kraken.AArch64.Semantics
 import Kraken.AArch64.Sep
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `framecalc` v2: port of v1 Kraken AArch64 program proof (`FrameCalcArm64ProgTest`)
@@ -167,8 +168,8 @@ theorem symreg_ldr_correct (rd : XReg) (a v : BitVec 64) {R : DataMem → Prop}
   sym => kstep; kframe; kstep; tactic =>
   simpa only [BitVec.ofInt_ofBytes_toBytes 64 8 rfl v] using hk
 
-#eval Lean.collectAxioms ``stp_stur_ldp_prog_correct
-#eval Lean.collectAxioms ``stp_region_prog_correct
-#eval Lean.collectAxioms ``symreg_ldr_correct
+#assert_std3 stp_stur_ldp_prog_correct
+#assert_std3 stp_region_prog_correct
+#assert_std3 symreg_ldr_correct
 
 end FCV1Arm64ProgTest

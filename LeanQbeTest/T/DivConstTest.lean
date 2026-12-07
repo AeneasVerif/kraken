@@ -4,6 +4,8 @@ import LeanQbe.T.DivConstLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # Tests of `LeanQbe.T.DivConst`
@@ -479,12 +481,12 @@ theorem mb8LoopProg_spec (Γ : Env) (seed ptr v0 : BitVec 64) (R : Mem 64 → Pr
 
 /-! ## 8. Axiom audit -/
 
-#print axioms LeanQbe.T.uNoAddCert_sound
-#print axioms LeanQbe.T.uAddShiftCert_sound
-#print axioms LeanQbe.T.sDivCert_sound
-#print axioms LeanQbe.T.Func.divConst_wf
-#print axioms LeanQbe.T.Func.divConst_spec
-#print axioms LeanQbe.T.DivConstTest.spec32
-#print axioms LeanQbe.T.DivConstTest.spec64
+#assert_std3 LeanQbe.T.uNoAddCert_sound
+#assert_std3 LeanQbe.T.uAddShiftCert_sound
+#assert_std3 LeanQbe.T.sDivCert_sound
+#assert_std3 LeanQbe.T.Func.divConst_wf
+#assert_std3 LeanQbe.T.Func.divConst_spec
+#assert_std3 LeanQbe.T.DivConstTest.spec32
+#assert_std3 LeanQbe.T.DivConstTest.spec64
 
 end LeanQbe.T.DivConstTest

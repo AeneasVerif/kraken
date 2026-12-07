@@ -27,6 +27,7 @@ public import LeanQbeTest.T.BitblastCertX64S4
 public import LeanQbeTest.T.BitblastCertX64S5
 public import Kraken.Mem
 public import Kraken.Separation
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Bitblast + KissatPlain SysV x86-64 Linked Certificate (`BitblastCertX64`)
@@ -269,5 +270,12 @@ theorem bitblastX64_nv_unsat_run :
   · subst hr20
     exact ⟨hpc, x64Init.retsIn_singleton 20#64 (x64Target.mach.data st) hrets, hu⟩
   · exact False.elim hf
+
+
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``bitblastLinkedMod_x64_legal_check, ``bitblastX64_legalSigAll, ``bvSolveBytesFn_mem_linked,
+  ``bitblastX64_bv_solve_bytes_fnSpec, ``bitblastX64_host_bv_solve_bytes_fnSpec,
+  ``bitblastX64_bv_solve_bytes_unsat_sound, ``bitblastX64_host_bv_solve_bytes_unsat_sound,
+  ``bitblastX64_nv_unsat_run]
 
 end LeanQbeTest.T.BitblastCertX64

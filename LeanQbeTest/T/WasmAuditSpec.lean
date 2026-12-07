@@ -3,7 +3,9 @@ module
 public import LeanQbe.T.Wasm.Safety
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.MainCertScc
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Module
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Target-Independent WebAssembly Memory Safety Audit Specification
@@ -179,12 +181,12 @@ theorem wasmSandboxEnvAny_monoX (f : Sym) (as bs : List Ty) (xs : Tup Val as)
     WasmSandboxEnvAny wasmAuditMod f as bs xs mem Q X' :=
   h
 
-#print axioms wasmAuditMod_valid
-#print axioms wasmQbeMod_acyclic
-#print axioms wasmQbeMod_wf
-#print axioms wasmQbeMod_moduleOk
-#print axioms wasmQbeMod_moduleSccOk
-#print axioms wasmQbeMod_acyclic_strict
-#print axioms wasmQbeMod_preserves_host
+#assert_std3 wasmAuditMod_valid
+#assert_std3 wasmQbeMod_acyclic
+#assert_std3 wasmQbeMod_wf
+#assert_std3 wasmQbeMod_moduleOk
+#assert_std3 wasmQbeMod_moduleSccOk
+#assert_std3 wasmQbeMod_acyclic_strict
+#assert_std3 wasmQbeMod_preserves_host
 
 end LeanQbeTest.T.WasmAuditSpec

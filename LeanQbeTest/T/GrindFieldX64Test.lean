@@ -6,11 +6,12 @@ module
 
 import LeanQbe.T.Examples.GrindCheckers.Field.Proc
 import LeanQbe.T.Amd64.Native.Realize
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainHints
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # SysV x86-64 Compilation, `Realization byteSem` & Machine Soundness (`GrindFieldX64Test`)
@@ -155,13 +156,9 @@ theorem fieldX64_polyq_eq_end_to_end (hints : List x64Target.toIsa.Hints)
 
 /-! ## 3. `<= std3` Axiom Audits -/
 
-open Lean Meta LeanQbe.T.Native.Std3Guard in
-run_meta do
-  for thm in [``fieldX64Hints, ``fieldX64Code, ``buildFieldX64Image, ``fieldSegChunks,
+run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+  [``fieldX64Hints, ``fieldX64Code, ``buildFieldX64Image, ``fieldSegChunks,
       ``fieldUnitCert, ``fieldUnitCert_code_eq, ``fieldUnitReal,
-      ``fieldX64_rat_eq_end_to_end, ``fieldX64_polyq_eq_end_to_end] do
-    for ax in ← collectAxioms thm do
-      unless allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom outside std3: {ax}"
+      ``fieldX64_rat_eq_end_to_end, ``fieldX64_polyq_eq_end_to_end]
 
 end LeanQbeTest.T.GrindFieldX64Test

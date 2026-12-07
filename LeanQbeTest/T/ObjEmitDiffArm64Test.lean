@@ -9,6 +9,7 @@ import LeanQbe.T.Driver
 import LeanQbe.T.Examples.Programs
 import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Arm64.AsmV2.ElfLower
@@ -18,6 +19,7 @@ meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Programs
 meta import LeanQbe.T.Examples.LratBytesProg
 meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # AArch64 Gate G-L0 Differential & Archive Tests (`ObjEmitDiffArm64Test`)
@@ -63,8 +65,7 @@ theorem arm64_closed_obj_sound (globals : List String) (dirs : List Directive)
   refine ⟨helf.2.1 ▸ hsz, helf.1, helf.2.2.1, toElf64Input_syms_func lm exportSyms?,
     ⟨choices, helf.2.1 ▸ hdbs⟩, helf.2.2.2.2⟩
 
-private meta def hasSubstr (s sub : String) : Bool :=
-  (s.splitOn sub).length > 1
+open LeanQbeTest.T.Common.StrUtil (strContains)
 
 private meta def runCmd (args : List String) : MetaM String := do
   let res ← IO.Process.output { cmd := "timeout", args := #["60"] ++ args.toArray }
@@ -95,18 +96,18 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
   IO.FS.writeBinFile objPath elf
   let _ ← runCmd ["llvm-ar", "rcs", llvmArPath.toString, objPath.toString]
   let relOut ← runCmd ["readelf", "-rW", objPath.toString]
-  if expectZeroRelocs && !hasSubstr relOut "no relocations" then
+  if expectZeroRelocs && !strContains relOut "no relocations" then
     throwError "{stem}: expected 0 ELF relocs, got:\n{relOut}"
   let secOut ← runCmd ["readelf", "-SW", objPath.toString]
-  if !hasSubstr secOut ".note.GNU-stack" then
+  if !strContains secOut ".note.GNU-stack" then
     throwError "{stem}: missing .note.GNU-stack"
   let symOut ← runCmd ["readelf", "-sW", objPath.toString]
-  if !hasSubstr symOut "$x" then
+  if !strContains symOut "$x" then
     throwError "{stem}: missing $x mapping symbol"
   for ex in exports do
-    if !hasSubstr symOut "FUNC    GLOBAL DEFAULT" || !hasSubstr symOut ex then
+    if !strContains symOut "FUNC    GLOBAL DEFAULT" || !strContains symOut ex then
       throwError "{stem}: missing FUNC GLOBAL DEFAULT for {ex}"
-  if globals.length > exports.length && !hasSubstr symOut "FUNC    GLOBAL HIDDEN" then
+  if globals.length > exports.length && !strContains symOut "FUNC    GLOBAL HIDDEN" then
     throwError "{stem}: expected FUNC GLOBAL HIDDEN for internal globals"
   -- Differential `.text` check against `aarch64-linux-gnu-as`
   let sPath := dir / s!"{stem}.s"
@@ -138,7 +139,7 @@ private meta def linkAndRunQemu (dir : System.FilePath) (cFile : String)
   let _ ← runCmd ["aarch64-linux-gnu-gcc", "-O1", "-Itest",
     cFile, arPath.toString, "-o", exe.toString]
   let out ← runCmd ["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu", exe.toString]
-  if !expected.isEmpty && !hasSubstr out expected then
+  if !expected.isEmpty && !strContains out expected then
     throwError "{stem}: unexpected qemu-aarch64 stdout:\n{out}"
 
 run_meta do
@@ -173,5 +174,8 @@ run_meta do
       s!"{suites.length} progs ({suiteBytes}B), 0 relocs, GAS exact, qemu PASS")
   finally
     try IO.FS.removeDirAll outDir catch _ => pure ()
+
+
+#assert_std3 arm64_closed_obj_sound
 
 end LeanQbeTest.T.ObjEmitDiffArm64Test

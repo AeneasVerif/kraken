@@ -37,6 +37,7 @@ meta import LeanQbe.T.Native.Interp
 meta import LeanQbe.T.Native.Image
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # End-to-End Dual-Arch (`x86-64` & `AArch64`) `byteSem`, DOIT, Structural, & Parity Tests
@@ -340,28 +341,13 @@ private def prngDiffSuite (count : Nat) : Bool := Id.run do
 #assert_std3 p256X64Real
 #assert_std3 p256_mul_x64_spec
 #assert_std3 p256_sqr_x64_spec
-#assert_std3 p256_x64_abiClean
-#assert_std3 p256_x64_doit
-#assert_std3 p256_x64_noBranches
-#assert_std3 p256Arm64Real
-#assert_std3 p256_mul_arm64_spec
-#assert_std3 p256_sqr_arm64_spec
-#assert_std3 p256_arm64_abiClean
-#assert_std3 p256_arm64_doit
-#assert_std3 p256_arm64_noBranches
-#assert_std3 p256DualCert
-#assert_std3 p256_mul_dual_spec
-#assert_std3 p256_sqr_dual_spec
-#assert_std3 p256_mul_cross_arch_eq
-#assert_std3 p256_sqr_cross_arch_eq
-#assert_std3 ws_add_mul_small_unit
-#assert_std3 ws_length_mul_unit
-#assert_std3 ws_coq_admitted2_counterexample
-#assert_std3 p256Mul_ir_counts
-#assert_std3 p256Sqr_ir_counts
-#assert_std3 p256Mul_ct_noninterference
-#assert_std3 p256Sqr_ct_noninterference
-#assert_std3 p256MontMul_one_right
-#assert_std3 p256MontMul_edges
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``p256_x64_abiClean, ``p256_x64_doit, ``p256_x64_noBranches, ``p256Arm64Real,
+  ``p256_mul_arm64_spec, ``p256_sqr_arm64_spec, ``p256_arm64_abiClean, ``p256_arm64_doit,
+  ``p256_arm64_noBranches, ``p256DualCert, ``p256_mul_dual_spec, ``p256_sqr_dual_spec,
+  ``p256_mul_cross_arch_eq, ``p256_sqr_cross_arch_eq, ``ws_add_mul_small_unit,
+  ``ws_length_mul_unit, ``ws_coq_admitted2_counterexample, ``p256Mul_ir_counts,
+  ``p256Sqr_ir_counts, ``p256Mul_ct_noninterference, ``p256Sqr_ct_noninterference,
+  ``p256MontMul_one_right, ``p256MontMul_edges]
 
 end LeanQbeTest.T.FiatCrypto.P256ADXTest

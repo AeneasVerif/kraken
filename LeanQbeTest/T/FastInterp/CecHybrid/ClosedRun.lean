@@ -11,6 +11,7 @@ import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Native.InterpVM
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.CecHybridFi
 meta import LeanQbe.T.Examples.Cec.HybLink
@@ -20,6 +21,7 @@ meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Native.InterpVM
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # FastInterp CEC v2 Hybrid Closed-Module Execution & Smoke Proofs (`CecHybrid.ClosedRun`)
@@ -223,5 +225,12 @@ private theorem check_cecHybFiMod_smoke (bs1 bs2 : List UInt8) (n : Nat)
     CecHybFiBase0Post bs1 bs2 n out.1.1 out.2 :=
   (cec_hyb_check_fi_base0_detOutcome dummyGuestPkg dummy_disj_k dummy_disj_cec
     dummyGuestPkg_fresh bs1 bs2 n hfit).1
+
+
+#assert_std3 dummy_val_ok
+#assert_std3 dummy_acyclic
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``dummy_disj_ba, ``dummy_disj_k, ``dummy_disj_cec, ``dummyGuestPkg_fresh,
+  ``check_cecHybClosedMod_smoke, ``check_cecHybFiMod_smoke]
 
 end LeanQbeTest.T.FastInterp.CecHybrid.ClosedRun

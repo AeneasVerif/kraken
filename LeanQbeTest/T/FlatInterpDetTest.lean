@@ -9,22 +9,24 @@ import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.Det.TargetLift
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Amd64.TargLemmas
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbe.T.Examples.Cec.Src.Module
 import LeanQbe.T.Examples.Bitblast.Src.Full
 import LeanQbe.T.Examples.Kissat.Src.Full
 import LeanQbe.T.Examples.Kissat.Proofs.Full
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Det.OpDet
 meta import LeanQbe.T.FlatLemmas
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.MainHints
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.Examples.Cec.Src.Module
 meta import LeanQbe.T.Examples.Bitblast.Src.Full
 meta import LeanQbe.T.Examples.Kissat.Src.Full
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Theorem A Operational Determinism Tests (`FlatInterpDetTest`)
@@ -322,31 +324,30 @@ theorem x64_compile_sound_det_certMod :
 
 /-! ## 4. Single-Line Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Module.opsDet_of_exprOpsDet
-#print axioms LeanQbe.T.interpFlat_mono
-#print axioms LeanQbe.T.wp_terminates
-#print axioms LeanQbe.T.interpFn_terminates_of_wp
-#print axioms LeanQbe.T.interpFlat_complete
-#print axioms LeanQbe.T.Module.det
-#print axioms LeanQbe.T.Module.det_unique
-#print axioms LeanQbe.T.Module.det_exists
-#print axioms LeanQbe.T.detOutcome_spec
-#print axioms LeanQbe.T.LinkedCert.det_eventually
-#print axioms LeanQbe.T.LinkedCert.det_eventually_inlinePlan
-#print axioms LeanQbe.T.LinkedCertScc.det_eventually
-#print axioms LeanQbe.T.compile_sound_det
-#print axioms certMod_opsDet
-#print axioms cecCoreModule_opsDet
-#print axioms bitblastModule_opsDet
-#print axioms kissatModule_opsDet
-#print axioms kissat_solve_bytes_det_exists
-#print axioms kissat_solve_bytes_det_unique
-#print axioms kissat_solve_bytes_outcome_spec
-#print axioms kissat_solve_bytes_wp_terminates
-#print axioms x64DetCert_det_eventually
-#print axioms x64DetSccCert_det_eventually
-#print axioms x64_compile_sound_det_certMod
+#assert_std3 LeanQbe.T.Module.opsDet_of_exprOpsDet
+#assert_std3 LeanQbe.T.interpFlat_mono
+#assert_std3 LeanQbe.T.wp_terminates
+#assert_std3 LeanQbe.T.interpFn_terminates_of_wp
+#assert_std3 LeanQbe.T.interpFlat_complete
+#assert_std3 LeanQbe.T.Module.det
+#assert_std3 LeanQbe.T.Module.det_unique
+#assert_std3 LeanQbe.T.Module.det_exists
+#assert_std3 LeanQbe.T.detOutcome_spec
+#assert_std3 LeanQbe.T.LinkedCert.det_eventually_inlinePlan
+#assert_std3 LeanQbe.T.compile_sound_det
+#assert_std3 certMod_opsDet
+#assert_std3 cecCoreModule_opsDet
+#assert_std3 bitblastModule_opsDet
+#assert_std3 kissatModule_opsDet
+#assert_std3 kissat_solve_bytes_det_exists
+#assert_std3 kissat_solve_bytes_det_unique
+#assert_std3 kissat_solve_bytes_outcome_spec
+#assert_std3 kissat_solve_bytes_wp_terminates
+#assert_std3 x64_compile_sound_det_certMod
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.LinkedCert.det_eventually, ``LeanQbe.T.LinkedCertScc.det_eventually,
+  ``x64DetCert_det_eventually, ``x64DetSccCert_det_eventually]
 end LeanQbeTest.T.FlatInterpDetTest
 
 end

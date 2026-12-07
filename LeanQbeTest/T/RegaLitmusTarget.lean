@@ -6,6 +6,8 @@ public import LeanQbe.T.Logic.Bytes
 import Kraken.Mem
 import LeanQbe.T.AbiLemmas
 import LeanQbe.T.ZeroPeelLemmas1
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # A Small Executable x64-Flavoured `Target` for the `Rega` Litmus Suite
@@ -1633,10 +1635,10 @@ public section
 
 end
 
-#print axioms frameSpec
-#print axioms vecSpec
-#print axioms gprSpec
-#print axioms litmusTarget
-#print axioms litmusAddrTarget
+#assert_std3 frameSpec
+#assert_std3 vecSpec
+#assert_std3 gprSpec
+#assert_std3 litmusTarget
+#assert_std3 litmusAddrTarget
 
 end LeanQbe.T.RegaLitmus

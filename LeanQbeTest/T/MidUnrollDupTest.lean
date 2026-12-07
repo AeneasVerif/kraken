@@ -20,6 +20,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PassFlatKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Ty
 meta import LeanQbe.T.Flat
 meta import LeanQbe.T.Legal
@@ -281,16 +282,16 @@ theorem countedTwoInsnLatchFn_tailDup_spec (Γ : Env) (c : Bool) (x n : BitVec 6
     Func.spec Γ (Func.tailDup countedTwoInsnLatchFn) (c, x, n, ()) m Q X :=
   Func.tailDup_spec countedTwoInsnLatchFn_wf {} hs
 
-#print axioms LeanQbe.T.ZeroPeel.unrollCountedSingle_wp
-#print axioms LeanQbe.T.OptFlatBranch.tailDupFlat_eq
-#print axioms LeanQbe.T.Func.zeroPeel_wf
-#print axioms LeanQbe.T.Func.zeroPeel_spec
-#print axioms LeanQbe.T.Func.tailDup_wf
-#print axioms LeanQbe.T.Func.tailDup_spec
-#print axioms pureReadOnlyScanFn_zeroPeel_spec
-#print axioms pureReadOnlyScanFn_zeroPeel_callsOk
-#print axioms pureReadOnlyScanFn_mid_eq
-#print axioms countedTwoInsnLatchFn_tailDup_spec
-#print axioms countedTwoInsnLatchFn_tailDup_callsOk
+#assert_std3 LeanQbe.T.ZeroPeel.unrollCountedSingle_wp
+#assert_std3 LeanQbe.T.OptFlatBranch.tailDupFlat_eq
+#assert_std3 LeanQbe.T.Func.zeroPeel_wf
+#assert_std3 LeanQbe.T.Func.zeroPeel_spec
+#assert_std3 LeanQbe.T.Func.tailDup_wf
+#assert_std3 LeanQbe.T.Func.tailDup_spec
+#assert_std3 pureReadOnlyScanFn_zeroPeel_spec
+#assert_std3 pureReadOnlyScanFn_zeroPeel_callsOk
+#assert_std3 pureReadOnlyScanFn_mid_eq
+#assert_std3 countedTwoInsnLatchFn_tailDup_spec
+#assert_std3 countedTwoInsnLatchFn_tailDup_callsOk
 
 end LeanQbeTest.T.MidUnrollDupTest

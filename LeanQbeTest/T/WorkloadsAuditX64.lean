@@ -4,6 +4,9 @@ import LeanQbe.T.Amd64.ChaCha
 import LeanQbe.T.Amd64.Bignum
 import LeanQbe.T.Amd64.UnionFind
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Verified Workloads (`ChaCha20`, `Curve25519 Bignum`, `UnionFind`) — SysV x86-64 Machine Audit
@@ -338,17 +341,17 @@ theorem audit_uf_nv :
 
 /-! ## 4. Logical Foundations Audit (`#print axioms`) -/
 
-#print axioms audit_chacha
-#print axioms audit_chacha_rfc
-#print axioms audit_mul4x4
-#print axioms audit_add25519
-#print axioms audit_sub25519
-#print axioms audit_mul4x4_nv
-#print axioms audit_add_nv
-#print axioms audit_sub_nv
-#print axioms audit_uf_find
-#print axioms audit_uf_union
-#print axioms audit_union_in
-#print axioms audit_uf_nv
+#assert_std3 audit_chacha
+#assert_std3 audit_chacha_rfc
+#assert_std3 audit_mul4x4
+#assert_std3 audit_add25519
+#assert_std3 audit_sub25519
+#assert_std3 audit_mul4x4_nv
+#assert_std3 audit_add_nv
+#assert_std3 audit_sub_nv
+#assert_std3 audit_uf_find
+#assert_std3 audit_uf_union
+#assert_std3 audit_union_in
+#assert_std3 audit_uf_nv
 
 end WorkloadsAuditX64

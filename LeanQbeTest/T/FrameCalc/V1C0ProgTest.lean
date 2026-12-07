@@ -2,6 +2,7 @@ module
 
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Examples.Bitblast.Src.OpsCore
@@ -147,7 +148,7 @@ theorem silly1_wp_correct (Γ : Env) (X : XPost) (a : BitVec 64) (v : BitVec 32)
   · framecalc
   · framecalc
 
-#eval Lean.collectAxioms ``bv_blast_get_lsb_d_wp_with_framecalc
-#eval Lean.collectAxioms ``silly1_wp_correct
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``bv_blast_get_lsb_d_wp_with_framecalc, ``silly1_wp_correct]
 end FCV1C0ProgTest
