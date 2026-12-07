@@ -55,6 +55,7 @@ meta def armIsaNoOpt710 : Isa :=
         zeroExtBoolCmp := false
         zeroExtSetcc := false
         preferRegImm? := none
+        preferRegImmArg? := none
         preferStoreRegImm := fun _ _ => false
         mulHi? := none
         storeScr? := none

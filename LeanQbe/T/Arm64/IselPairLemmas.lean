@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Arm64.IselPair
+public import LeanQbe.T.Arm64.IselPairLemmas6
 public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.Base
 public import LeanQbe.T.Arm64.Targ
@@ -995,6 +996,60 @@ private theorem pairStep3Mem_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
                     jmp1 jmp2 jmp3 j1 j2 post
                 · cases h
 
+theorem mkAddImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineData)
+    (p : Std.Rco Int64) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    ((mkAddImm64 rd rn imm).interp s p next jmp).All post ↔
+      (next (wr s rd ((s.regs.getXReg rn).toBitVec + BitVec.ofInt 64 imm.toInt))).All post := by
+  simp only [mkAddImm64, _root_.Directive.interp, Instr.interp, Operation.interp,
+    ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
+    Reg64s.getRegOrSp_reg64, RegWidth.bits, Effects.All, wr]
+
+theorem mkSubImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineData)
+    (p : Std.Rco Int64) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    ((mkSubImm64 rd rn imm).interp s p next jmp).All post ↔
+      (next (wr s rd ((s.regs.getXReg rn).toBitVec - BitVec.ofInt 64 imm.toInt))).All post := by
+  simp only [mkSubImm64, _root_.Directive.interp, Instr.interp, Operation.interp,
+    ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
+    Reg64s.getRegOrSp_reg64, RegWidth.bits, Effects.All, wr]
+
+private theorem pairStep3Add_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3Add? d1 d2 d3 = some (dp1, dp2))
+    [Labels] (p1 p2 p3 q1 q2 : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp1 jmp2 jmp3 j1 j2 : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (d1.interp s p1 (fun s₁ =>
+      d2.interp s₁ p2 (fun s₂ =>
+        d3.interp s₂ p3 next jmp3) jmp2) jmp1).All post ↔
+    (dp1.interp s q1 (fun s₁ =>
+      dp2.interp s₁ q2 next j2) j1).All post := by
+  dsimp only [pairStep3Add?] at h
+  cases ha : addImm64? d1 with
+  | none => simp [ha] at h
+  | some a =>
+    rcases a with ⟨rd, rb, imm⟩
+    cases hc2 : pairCand? d2 with
+    | none => simp [ha, hc2] at h
+    | some c2 =>
+      have hd1 := addImm64_eq ha
+      have hd2 := pairCand_toDir hc2
+      simp only [ha, hc2] at h
+      cases c2 <;> dsimp only at h <;> split at h <;> try cases h
+      all_goals
+        rename_i hcond
+        obtain ⟨hne, rfl, rfl⟩ := hcond
+        obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp h
+        simp only [Prod.mk.injEq] at heq; obtain ⟨rfl, rfl⟩ := heq
+        subst hd1 hd2
+        rw [mkAddImm64_all_iff, mkAddImm64_all_iff,
+          ← pairStep_effects_iff hq p2 p3 q2 _ next jmp2 jmp3 j2 post]
+        simp only [PairCand.toDir, str_unindexed_all_iff, ldr_unindexed_all_iff, wr,
+          Reg64s.getRegOrSp_reg64, Reg64s.getXReg_setXReg_same,
+          Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne, UInt64.toBitVec_ofBitVec, Int64.toInt_zero,
+          Int.add_zero, BitVec.signed, BitVec.ofInt_toInt, BitVec.ofInt_add,
+          RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
+
 theorem pairStep3_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2))
     [Labels] (p1 p2 p3 q1 q2 : Std.Rco Int64) (s : MachineData)
@@ -1018,238 +1073,15 @@ theorem pairStep3_effects_iff {d1 d2 d3 dp1 dp2 : Directive}
       exact pairStep3Mov_effects_iff h2 p1 p2 p3 q1 q2 s next jmp1 jmp2 jmp3 j1 j2 post
     | none =>
       simp only [h2] at h
-      exact pairStep3Mem_effects_iff h p1 p2 p3 q1 q2 s next jmp1 jmp2 jmp3 j1 j2 post
+      cases h3 : pairStep3Mem? d1 d2 d3 with
+      | some p =>
+        simp only [h3, Option.some.injEq] at h; subst h
+        exact pairStep3Mem_effects_iff h3 p1 p2 p3 q1 q2 s next jmp1 jmp2 jmp3 j1 j2 post
+      | none =>
+        simp only [h3] at h
+        exact pairStep3Add_effects_iff h p1 p2 p3 q1 q2 s next jmp1 jmp2 jmp3 j1 j2 post
 
-/-! ## 2. PC-Independent Pure Instructions (`isPureDir` / `isPureDir_all_iff`) -/
-
-theorem isPureCE_interp_labels (L1 L2 : Labels) {e : ConstExpr} (h : isPureCE e = true)
-    (p1 p2 : Std.Rco Int64) :
-    (letI := L1; e.interp! p1) = (letI := L2; e.interp! p2) := by
-  induction e with
-  | int64 _ => rfl
-  | add a b iha ihb =>
-    simp only [isPureCE, Bool.and_eq_true] at h
-    simp only [ConstExpr.interp!, iha h.1, ihb h.2]
-  | sub a b iha ihb =>
-    simp only [isPureCE, Bool.and_eq_true] at h
-    simp only [ConstExpr.interp!, iha h.1, ihb h.2]
-  | pg_hi21 a iha =>
-    simp only [isPureCE] at h
-    simp only [ConstExpr.interp!, iha h]
-  | lo12 a iha =>
-    simp only [isPureCE] at h
-    simp only [ConstExpr.interp!, iha h]
-  | label _ => simp [isPureCE] at h
-  | before_current_instruction => simp [isPureCE] at h
-  | after_current_instruction => simp [isPureCE] at h
-
-theorem isPureCE_interp [L : Labels] {e : ConstExpr} (h : isPureCE e = true)
-    (p1 p2 : Std.Rco Int64) : e.interp! p1 = e.interp! p2 :=
-  isPureCE_interp_labels L L h p1 p2
-
-private theorem isPureExtOrImm_interp_labels (L1 L2 : Labels) {w : RegWidth} {e : ExtOrImmReg}
-    (h : isPureExtOrImm e = true) (regs : Reg64s) (p1 p2 : Std.Rco Int64) :
-    (letI := L1; e.interp (w := w) regs p1) = (letI := L2; e.interp (w := w) regs p2) := by
-  cases e with
-  | ext _ => rfl
-  | imm i =>
-    simp only [isPureExtOrImm] at h
-    simp only [ExtOrImmReg.interp, isPureCE_interp_labels L1 L2 h p1 p2]
-
-private theorem isPureAddrExpr_eval_labels (L1 L2 : Labels) {a : AddrExpr}
-    (h : isPureAddrExpr a = true) (s : MachineData) (p1 p2 : Std.Rco Int64) :
-    (letI := L1; a.eval s p1) = (letI := L2; a.eval s p2) := by
-  rcases a with ⟨base, off⟩
-  cases off with
-  | reg _ => rfl
-  | imm i =>
-    simp only [isPureAddrExpr] at h
-    simp only [AddrExpr.eval, isPureCE_interp_labels L1 L2 h p1 p2]
-
-private theorem isPureUnscaledAddr_eval_labels (L1 L2 : Labels) {a : UnscaledAddrExpr}
-    (h : isPureUnscaledAddr a = true) (s : MachineData) (p1 p2 : Std.Rco Int64) :
-    (letI := L1; a.eval s p1) = (letI := L2; a.eval s p2) := by
-  simp only [UnscaledAddrExpr.eval, isPureCE_interp_labels L1 L2 h p1 p2]
-
-private theorem checkSP_congr (m : AddrExpr) (s : MachineData) {k1 k2 : Unit → Effects}
-    {P1 P2 : MachineState → Prop} (hk : ∀ u, (k1 u).All P1 ↔ (k2 u).All P2) :
-    (m.checkSPAlignment s k1).All P1 ↔ (m.checkSPAlignment s k2).All P2 := by
-  rcases m with ⟨b, off⟩
-  cases b with | low x =>
-  cases x with
-  | SP =>
-    dsimp only [AddrExpr.checkSPAlignment]
-    split
-    · simp [Effects.All]
-    · exact hk ()
-  | reg _ => exact hk ()
-
-private theorem unscaled_checkSP_congr (m : UnscaledAddrExpr) (s : MachineData)
-    {k1 k2 : Unit → Effects} {P1 P2 : MachineState → Prop}
-    (hk : ∀ u, (k1 u).All P1 ↔ (k2 u).All P2) :
-    (m.checkSPAlignment s k1).All P1 ↔ (m.checkSPAlignment s k2).All P2 := by
-  rcases m with ⟨b, imm⟩
-  cases b with | low x =>
-  cases x with
-  | SP =>
-    dsimp only [UnscaledAddrExpr.checkSPAlignment]
-    split
-    · simp [Effects.All]
-    · exact hk ()
-  | reg _ => exact hk ()
-
-private theorem load_congr (s : MachineData) (addr : BitVec 64) (w : MemWidth)
-    {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
-    (s.load addr w r1).All P1 ↔ (s.load addr w r2).All P2 := by
-  simp only [MachineData.load, Effects.All]
-  cases Mem.loadInt s.dmem addr w.bytes <;> simp [Effects.All, hr]
-
-private theorem store_congr (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w.type)
-    {r1 r2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ s', (r1 s').All P1 ↔ (r2 s').All P2) :
-    (s.store addr v r1).All P1 ↔ (s.store addr v r2).All P2 := by
-  simp only [MachineData.store, Effects.All]
-  cases Mem.loadInt s.dmem addr w.bytes <;> simp [Effects.All, hr]
-
-private theorem addrExpr_interpLoad_congr_labels (L1 L2 : Labels) {m : AddrExpr}
-    (hm : isPureAddrExpr m = true) (s : MachineData) (p1 p2 : Std.Rco Int64) {w : MemWidth}
-    {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
-    (letI := L1; m.interpLoad (w := w) s p1 r1).All P1 ↔
-      (letI := L2; m.interpLoad (w := w) s p2 r2).All P2 := by
-  simp only [AddrExpr.interpLoad]
-  refine checkSP_congr m s fun _ => ?_
-  rw [isPureAddrExpr_eval_labels L1 L2 hm s p1 p2]
-  exact load_congr _ _ w hr
-
-private theorem addrExpr_interpStore_congr_labels (L1 L2 : Labels) {m : AddrExpr}
-    (hm : isPureAddrExpr m = true) (s : MachineData) (p1 p2 : Std.Rco Int64)
-    {w : MemWidth} (val : w.type) {r1 r2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ s', (r1 s').All P1 ↔ (r2 s').All P2) :
-    (letI := L1; m.interpStore s p1 val r1).All P1 ↔
-      (letI := L2; m.interpStore s p2 val r2).All P2 := by
-  simp only [AddrExpr.interpStore]
-  refine checkSP_congr m s fun _ => ?_
-  rw [isPureAddrExpr_eval_labels L1 L2 hm s p1 p2]
-  exact store_congr _ _ val hr
-
-private theorem unscaled_interpLoad_congr_labels (L1 L2 : Labels) {m : UnscaledAddrExpr}
-    (hm : isPureUnscaledAddr m = true) (s : MachineData) (p1 p2 : Std.Rco Int64) {w : MemWidth}
-    {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
-    (letI := L1; m.interpLoad (w := w) s p1 r1).All P1 ↔
-      (letI := L2; m.interpLoad (w := w) s p2 r2).All P2 := by
-  simp only [UnscaledAddrExpr.interpLoad]
-  refine unscaled_checkSP_congr m s fun _ => ?_
-  rw [isPureUnscaledAddr_eval_labels L1 L2 hm s p1 p2]
-  exact load_congr _ _ w hr
-
-private theorem unscaled_interpStore_congr_labels (L1 L2 : Labels) {m : UnscaledAddrExpr}
-    (hm : isPureUnscaledAddr m = true) (s : MachineData) (p1 p2 : Std.Rco Int64)
-    {w : MemWidth} (val : w.type) {r1 r2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ s', (r1 s').All P1 ↔ (r2 s').All P2) :
-    (letI := L1; m.interpStore s p1 val r1).All P1 ↔
-      (letI := L2; m.interpStore s p2 val r2).All P2 := by
-  simp only [UnscaledAddrExpr.interpStore]
-  refine unscaled_checkSP_congr m s fun _ => ?_
-  rw [isPureUnscaledAddr_eval_labels L1 L2 hm s p1 p2]
-  exact store_congr _ _ val hr
-
-private theorem literal_interpLoad_congr_labels (L1 L2 : Labels) {l : Literal}
-    (hl : isPureLit l = true) (s : MachineData) (p1 p2 : Std.Rco Int64) {w : MemWidth}
-    {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
-    (letI := L1; l.interpLoad (w := w) s p1 r1).All P1 ↔
-      (letI := L2; l.interpLoad (w := w) s p2 r2).All P2 := by
-  cases l with
-  | addr _ => simp [isPureLit] at hl
-  | pool lp =>
-    simp only [isPureLit] at hl
-    simp only [Literal.interpLoad, isPureCE_interp_labels L1 L2 hl p1 p2]
-    exact hr _ s
-
-private theorem addrOrLit_interpLoad_congr_labels (L1 L2 : Labels) {e : AddrOrLit}
-    (he : isPureAddrOrLit e = true) (s : MachineData) (p1 p2 : Std.Rco Int64) {w : MemWidth}
-    {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
-    (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
-    (letI := L1; e.interpLoad (w := w) s p1 r1).All P1 ↔
-      (letI := L2; e.interpLoad (w := w) s p2 r2).All P2 := by
-  cases e with
-  | addr a => exact addrExpr_interpLoad_congr_labels L1 L2 he s p1 p2 hr
-  | lit l => exact literal_interpLoad_congr_labels L1 L2 he s p1 p2 hr
-
-theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : isPureDir d = true)
-    (s : MachineData) (p1 p2 : Std.Rco Int64)
-    (next1 next2 : MachineData → Effects)
-    (jmp1 jmp2 : Int64 → MachineData → Effects)
-    (P1 P2 : MachineState → Prop)
-    (hnext : ∀ s', (next1 s').All P1 ↔ (next2 s').All P2) :
-    (letI := L1; d.interp s p1 next1 jmp1).All P1 ↔
-      (letI := L2; d.interp s p2 next2 jmp2).All P2 := by
-  cases d with
-  | label _ | byteArray _ | word _ _ => simp [isPureDir] at hd
-  | instr ins =>
-    rcases ins with ⟨w, op⟩
-    simp only [isPureDir, isPureInstr] at hd
-    simp only [_root_.Directive.interp, Instr.interp, Effects.All]
-    cases op with
-    | LDR dst src =>
-      exact addrOrLit_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | STR src dst =>
-      exact addrExpr_interpStore_congr_labels L1 L2 hd s p1 p2 _ hnext
-    | LDUR dst src =>
-      exact unscaled_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | STUR src dst =>
-      exact unscaled_interpStore_congr_labels L1 L2 hd s p1 p2 _ hnext
-    | LDP dst1 dst2 src =>
-      dsimp only [Operation.interp]
-      refine checkSP_congr src s fun _ => ?_
-      rw [isPureAddrExpr_eval_labels L1 L2 hd s p1 p2]
-      exact load_congr _ _ _ fun _ _ => load_congr _ _ _ fun _ _ => hnext _
-    | STP src1 src2 dst =>
-      dsimp only [Operation.interp]
-      refine checkSP_congr dst s fun _ => ?_
-      rw [isPureAddrExpr_eval_labels L1 L2 hd s p1 p2]
-      exact store_congr _ _ _ fun _ => store_congr _ _ _ hnext
-    | LDRB dst src | LDRSB dst src | LDRH dst src | LDRSH dst src =>
-      exact addrExpr_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | LDURB dst src | LDURSB dst src | LDURH dst src | LDURSH dst src | LDURSW dst src =>
-      exact unscaled_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | STRB src dst | STRH src dst =>
-      exact addrExpr_interpStore_congr_labels L1 L2 hd s p1 p2 _ hnext
-    | STURB src dst | STURH src dst =>
-      exact unscaled_interpStore_congr_labels L1 L2 hd s p1 p2 _ hnext
-    | LDRSW dst src =>
-      exact addrOrLit_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | LDPSW dst1 dst2 src =>
-      dsimp only [Operation.interp]
-      refine checkSP_congr src s fun _ => ?_
-      rw [isPureAddrExpr_eval_labels L1 L2 hd s p1 p2]
-      exact load_congr _ _ _ fun _ _ => load_congr _ _ _ fun _ _ => hnext _
-    | ADD_e dst src1 src2 | ADDS_e dst src1 src2 | SUB_e dst src1 src2 | SUBS_e dst src1 src2 =>
-      dsimp only [Operation.interp]
-      rw [isPureExtOrImm_interp_labels L1 L2 hd s.regs p1 p2]
-      exact hnext _
-    | AND_i dst src1 imm | ANDS_i dst src1 imm | ORR_i dst src1 imm | EOR_i dst src1 imm
-    | MOVZ dst imm shift | MOVK dst imm shift | MOVN dst imm shift =>
-      dsimp only [Operation.interp]
-      rw [isPureCE_interp_labels L1 L2 hd p1 p2]
-      exact hnext _
-    | ADR _ _ | ADRP _ _ | B _ | B_cond _ _ | BL _ | BLR _ | BR _ | RET _
-    | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ | NEON _ =>
-      simp [isPureOp] at hd
-    | _ =>
-      exact hnext _
-
-theorem isPureDir_all_iff [L : Labels] {d : Directive} (hd : isPureDir d = true)
-    (s : MachineData) (p1 p2 : Std.Rco Int64)
-    (next1 next2 : MachineData → Effects)
-    (jmp1 jmp2 : Int64 → MachineData → Effects)
-    (P1 P2 : MachineState → Prop)
-    (hnext : ∀ s', (next1 s').All P1 ↔ (next2 s').All P2) :
-    (d.interp s p1 next1 jmp1).All P1 ↔ (d.interp s p2 next2 jmp2).All P2 :=
-  isPureDir_all_iff_labels L L hd s p1 p2 next1 next2 jmp1 jmp2 P1 P2 hnext
+/-! ## 2. Purity of Paired Directives (`pairStep_isPureDir`, `pairStep3_isPureDir`) -/
 
 theorem pairStep_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
     isPureDir d1 = true ∧ isPureDir d2 = true := by
@@ -1282,6 +1114,20 @@ theorem pairLoadAux_isPureDir {w : RegWidth} {r1 r2 : RegOrZr w}
     · cases h
     · subst h; rfl
   · cases h
+
+theorem pairCand_isPureDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
+    isPureDir d = true := by
+  rw [pairCand_toDir h]; cases c <;> rfl
+
+theorem pairStep_dp_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
+    isPureDir dp = true := by
+  dsimp only [pairStep?] at h
+  cases hc1 : pairCand? d1 <;> cases hc2 : pairCand? d2 <;> simp [hc1, hc2] at h
+  rename_i c1 c2
+  cases c1 <;> cases c2
+  all_goals try (rename_i w1 _ _ _ w2 _ _ _; cases w1 <;> cases w2)
+  all_goals try (cases h; done)
+  all_goals first | exact pairStoreAux_isPureDir h | exact pairLoadAux_isPureDir h
 
 private theorem pairStep3IdxAux_isPureDir {isStore : Bool} {w : RegWidth} {t1 : RegOrZr w}
     {a1 : AddrExpr} {d2 d3 dp1 dp2 : Directive}
@@ -1317,6 +1163,27 @@ private theorem pairStep3IdxAux_isPureDir {isStore : Bool} {w : RegWidth} {t1 : 
             first | exact pairStoreAux_isPureDir hq | exact pairLoadAux_isPureDir hq
           · cases h
       · cases h
+
+private theorem pairStep3Add_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3Add? d1 d2 d3 = some (dp1, dp2)) :
+    isPureDir d1 = true ∧ isPureDir d2 = true ∧ isPureDir d3 = true ∧
+    isPureDir dp1 = true ∧ isPureDir dp2 = true := by
+  dsimp only [pairStep3Add?] at h
+  cases ha : addImm64? d1 with
+  | none => simp [ha] at h
+  | some a =>
+    rcases a with ⟨rd, rb, imm⟩
+    cases hc2 : pairCand? d2 with
+    | none => simp [ha, hc2] at h
+    | some c2 =>
+      have hp1 : isPureDir d1 = true := by rw [addImm64_eq ha]; rfl
+      simp only [ha, hc2] at h
+      cases c2 <;> dsimp only at h <;> split at h <;> try cases h
+      all_goals
+        obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp h
+        simp only [Prod.mk.injEq] at heq; obtain ⟨rfl, rfl⟩ := heq
+        exact ⟨hp1, pairCand_isPureDir hc2, (pairStep_isPureDir hq).2, hp1,
+          pairStep_dp_isPureDir hq⟩
 
 theorem pairStep3_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) :
@@ -1370,28 +1237,34 @@ theorem pairStep3_isPureDir {d1 d2 d3 dp1 dp2 : Directive}
               · cases h2
     | none =>
       simp only [h2] at h
-      dsimp only [pairStep3Mem?] at h
-      cases hc1 : pairCand? d1 with
-      | none => simp [hc1] at h
-      | some c1 =>
-        cases hc2 : pairCand? d2 with
-        | none => simp [hc1, hc2] at h
-        | some c2 =>
-          cases hc3 : pairCand? d3 with
-          | none => simp [hc1, hc2, hc3] at h
-          | some c3 =>
-            simp only [hc1, hc2, hc3] at h
-            cases c1 <;> cases c2 <;> cases c3
-            all_goals try (rename_i w1 _ _ _ _ _ _ _ w3 _ _ _; cases w1 <;> cases w3)
-            all_goals try dsimp only at h
-            all_goals try (cases h; done)
-            all_goals
-              split at h
-              · rcases Option.map_eq_some_iff.mp h with ⟨q, hq, heq⟩
-                simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl⟩
-                refine ⟨hpureCand hc1, hpureCand hc2, hpureCand hc3, hpureCand hc2, ?_⟩
-                first | exact pairStoreAux_isPureDir hq | exact pairLoadAux_isPureDir hq
-              · cases h
+      cases h3 : pairStep3Mem? d1 d2 d3 with
+      | some p =>
+        simp only [h3, Option.some.injEq] at h; subst h
+        dsimp only [pairStep3Mem?] at h3
+        cases hc1 : pairCand? d1 with
+        | none => simp [hc1] at h3
+        | some c1 =>
+          cases hc2 : pairCand? d2 with
+          | none => simp [hc1, hc2] at h3
+          | some c2 =>
+            cases hc3 : pairCand? d3 with
+            | none => simp [hc1, hc2, hc3] at h3
+            | some c3 =>
+              simp only [hc1, hc2, hc3] at h3
+              cases c1 <;> cases c2 <;> cases c3
+              all_goals try (rename_i w1 _ _ _ _ _ _ _ w3 _ _ _; cases w1 <;> cases w3)
+              all_goals try dsimp only at h3
+              all_goals try (cases h3; done)
+              all_goals
+                split at h3
+                · rcases Option.map_eq_some_iff.mp h3 with ⟨q, hq, heq⟩
+                  simp only [Prod.mk.injEq] at heq; rcases heq with ⟨rfl, rfl⟩
+                  refine ⟨hpureCand hc1, hpureCand hc2, hpureCand hc3, hpureCand hc2, ?_⟩
+                  first | exact pairStoreAux_isPureDir hq | exact pairLoadAux_isPureDir hq
+                · cases h3
+      | none =>
+        simp only [h3] at h
+        exact pairStep3Add_isPureDir h
 
 /-! ## 3. Multi-Directive Block Primitives (`interpList`, `aluRW_step`, `otherLoadRW_step`) -/
 
@@ -1424,20 +1297,6 @@ theorem interpList_append_all_iff [Labels] {xs ys : List Directive}
   | cons d rest ih =>
     exact isPureDir_all_iff (hp d List.mem_cons_self) s p p _ _ jmp jmp P P
       fun s' => ih (fun x hx => hp x (List.mem_cons_of_mem _ hx)) s'
-
-theorem pairCand_isPureDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
-    isPureDir d = true := by
-  rw [pairCand_toDir h]; cases c <;> rfl
-
-theorem pairStep_dp_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
-    isPureDir dp = true := by
-  dsimp only [pairStep?] at h
-  cases hc1 : pairCand? d1 <;> cases hc2 : pairCand? d2 <;> simp [hc1, hc2] at h
-  rename_i c1 c2
-  cases c1 <;> cases c2
-  all_goals try (rename_i w1 _ _ _ w2 _ _ _; cases w1 <;> cases w2)
-  all_goals try (cases h; done)
-  all_goals first | exact pairStoreAux_isPureDir h | exact pairLoadAux_isPureDir h
 
 theorem unindexedImm_eq {a : AddrExpr} {b : RegOrSp .W64} {o : Int64}
     (h : unindexedImm? a = some (b, o)) : a = mkUnindexedImm b o := by

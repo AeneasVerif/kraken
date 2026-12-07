@@ -161,6 +161,12 @@ structure LabelClean (I : Isa) : Prop where
     I.gpr.leaArithZextScr? = some fn → fn sa base? idx sh disp rd = some (c, cl, saOut) →
     NoLab I c :=
     by intros; contradiction
+  cmpZeroMemJcc : ∀ fn co w a l c cl,
+    I.gpr.cmpZeroMemJcc? = some fn → fn co w a l = some (c, cl) → NoLab I c :=
+    by intros; contradiction
+  cmpZeroMemZextIdxJcc : ∀ fn co w rb ri sc disp l c cl,
+    I.gpr.cmpZeroMemZextIdxJcc? = some fn → fn co w rb ri sc disp l = some (c, cl) → NoLab I c :=
+    by intros; contradiction
   (load : ∀ t r a c cl, I.gpr.load t r a = some (c, cl) → NoLab I c)
   (store : ∀ t pa a c cl, I.gpr.store t pa a = some (c, cl) → NoLab I c)
   (clearFlags : NoLab I I.gpr.clearFlags) (vmov : ∀ w d s, NoLab I (I.vec.vmov w d s))

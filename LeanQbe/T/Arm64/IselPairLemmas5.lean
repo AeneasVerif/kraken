@@ -324,6 +324,15 @@ theorem pairGprSpec : GprTarget pairMach armGpr armScratch where
   selectNeg_spec hfn hs ha hrx hrd hpc hgx := by
     cases hfn; exact pair_fallsTo_of_arm (armSelectNeg_pureB hs)
       (armTarget.gprSpec.selectNeg_spec rfl hs ha hrx hrd hpc hgx)
+  cmpZeroMemJcc_spec hfn hcz hc hlab ha hm hcont := by
+    cases hfn
+    exact lift_branch_run _ hc (armCmpZeroMemJcc_nonpair hcz) hlab hcont
+      fun hc' hlab' hcont' => armTarget.gprSpec.cmpZeroMemJcc_spec rfl hcz hc' hlab' ha hm hcont'
+  cmpZeroMemZextIdxJcc_spec hfn hcz hc hlab hrb hri hvb hvi hm hcont := by
+    cases hfn
+    exact lift_branch_run _ hc (armCmpZeroMemZextIdxJcc_nonpair hcz) hlab hcont
+      fun hc' hlab' hcont' => armTarget.gprSpec.cmpZeroMemZextIdxJcc_spec rfl hcz hc' hlab'
+        hrb hri hvb hvi hm hcont'
 
 theorem pairGprSpecExt : GprTargetExt pairMach armGpr armScratch where
   cmpMemZextIdx_spec hcm hb hi ha hd hgb hgi hm hpb :=

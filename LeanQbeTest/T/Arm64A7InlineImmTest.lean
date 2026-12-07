@@ -192,7 +192,8 @@ def hoistBitmaskLoopFn : Fn :=
 #guard countDirs isOrrImmDir (armCode [hoistBitmaskLoopFn]) == 1
 #guard countBeforeFirstLoopLabel isOrrImmDir (armCode [hoistBitmaskLoopFn]) == 1
 #guard countBeforeFirstLoopLabel isOrrImmDir
-  (armCodeWith { armTarget.toIsa with gpr := { armGpr with preferRegImm? := none } }
+  (armCodeWith
+    { armTarget.toIsa with gpr := { armGpr with preferRegImm? := none, preferRegImmArg? := none } }
     [hoistBitmaskLoopFn]) == 0
 #guard asmRoundTripOk (armCode [hoistBitmaskLoopFn])
 
