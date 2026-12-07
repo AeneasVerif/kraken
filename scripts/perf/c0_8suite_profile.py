@@ -490,7 +490,7 @@ def main (args : List String) : IO Unit := do
                 emit_bin.parent,
                 [(emit_bin.name, str(emit_lean))],
                 obj_dir=emit_obj_dir,
-                skip_build=True,
+                skip_build=False,
                 use_build_bounded=True,
                 jobs=jobs,
             )
