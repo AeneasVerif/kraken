@@ -379,6 +379,11 @@ public import LeanQbe.T.Xcap.Core
 public import LeanQbe.T.Xcap.Lfp
 public import LeanQbe.T.Xcap.Link
 public import LeanQbe.T.ZeroPeel
+public import LeanQbe.T.ZeroPeelAffine
+public import LeanQbe.T.ZeroPeelAffineLemmas
+public import LeanQbe.T.ZeroPeelAffineLemmas1
+public import LeanQbe.T.ZeroPeelAffineLemmas2
+public import LeanQbe.T.ZeroPeelAffineLemmas3
 public import LeanQbe.T.ZeroPeelLemmas
 public import LeanQbe.T.ZeroPeelLemmas1
 public import LeanQbe.T.ZeroPeelLemmas2

@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.OptUtil
 public import LeanQbe.T.TFlatShiftKit
+public import LeanQbe.T.ZeroPeelAffine
 
 /-!
 # Mid-End Constant-Fill Widening & Bounded 1st-Iter Loop Peeling
@@ -1216,12 +1217,15 @@ mutual
           match widenFillExt cfg.unrollN ts0 body k' with
           | some g => g
           | none =>
-            match unrollCountedSingle cfg.unrollN ts0 body k' with
+            match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
             | some g => g
             | none =>
-              match peelSingle cfg ts0 body k' with
+              match unrollCountedSingle cfg.unrollN ts0 body k' with
               | some g => g
-              | none => .group (sig := [ts0]) (.cons body .nil) k'
+              | none =>
+                match peelSingle cfg ts0 body k' with
+                | some g => g
+                | none => .group (sig := [ts0]) (.cons body .nil) k'
     | _, _ => .group bs' k'
 
 /-- Block-list companion of `zpeelTFAux`. -/

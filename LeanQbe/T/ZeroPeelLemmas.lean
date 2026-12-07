@@ -6,6 +6,7 @@ import LeanQbe.T.ZeroPeelLemmas1
 import LeanQbe.T.ZeroPeelLemmas2
 import LeanQbe.T.ZeroPeelLemmas3
 import LeanQbe.T.ZeroPeelLemmas4
+import LeanQbe.T.ZeroPeelAffineLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
@@ -1319,12 +1320,15 @@ private def zpeelGroupWrap (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs : List T
         match widenFillExt cfg.unrollN ts0 body k' with
         | some g => g
         | none =>
-          match unrollCountedSingle cfg.unrollN ts0 body k' with
+          match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
           | some g => g
           | none =>
-            match peelSingle cfg ts0 body k' with
+            match unrollCountedSingle cfg.unrollN ts0 body k' with
             | some g => g
-            | none => .group (sig := [ts0]) (.cons body .nil) k'
+            | none =>
+              match peelSingle cfg ts0 body k' with
+              | some g => g
+              | none => .group (sig := [ts0]) (.cons body .nil) k'
   | _, _ => .group bs' k'
 private theorem zpeelGroupWrap_nil (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs : List Ty}
     (k' : TFlat rs) :
@@ -1340,9 +1344,10 @@ private theorem zpeelGroupWrap_cons_nil (cfg : ZeroPeelConfig) (cenv : ConstEnv)
       (match constUnrollSingle cfg cenv ts0 body k' with
       | some g => g | none => match widenFillSingle cfg.unrollN ts0 body k' with
         | some g => g | none => match widenFillExt cfg.unrollN ts0 body k' with
-          | some g => g | none => match unrollCountedSingle cfg.unrollN ts0 body k' with
-            | some g => g | none => match peelSingle cfg ts0 body k' with
-              | some g => g | none => .group (sig := [ts0]) (.cons body .nil) k') := rfl
+          | some g => g | none => match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
+            | some g => g | none => match unrollCountedSingle cfg.unrollN ts0 body k' with
+              | some g => g | none => match peelSingle cfg ts0 body k' with
+                | some g => g | none => .group (sig := [ts0]) (.cons body .nil) k') := rfl
 
 private theorem zpeelTFAux_group (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs : List Ty}
     {sig : List (List Ty)} (bs : TBlocks rs sig) (k : TFlat rs) :
@@ -1370,15 +1375,18 @@ private theorem zpeelGroupWrap_wf {rs : List Ty} (cfg : ZeroPeelConfig) (cenv : 
           cases he : widenFillExt cfg.unrollN ts0 body k' with
           | some g => exact wfCheck_widenFillExt hwf he
           | none =>
-            cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
-            | some g => exact unrollCountedSingle_wf hwf hu
+            cases haff : ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
+            | some g => exact ZeroPeelAffine.widenAffine_wf hwf haff
             | none =>
-              cases hp : peelSingle cfg ts0 body k' with
-              | some g =>
-                rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true,
-                  Bool.and_eq_true] at hwf
-                exact wfCheck_peelSingle hwf.1 hwf.2 hp
-              | none => exact hwf
+              cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
+              | some g => exact unrollCountedSingle_wf hwf hu
+              | none =>
+                cases hp : peelSingle cfg ts0 body k' with
+                | some g =>
+                  rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true,
+                    Bool.and_eq_true] at hwf
+                  exact wfCheck_peelSingle hwf.1 hwf.2 hp
+                | none => exact hwf
     | cons _ _ => exact hwf
 
 mutual
@@ -1699,14 +1707,17 @@ private theorem zpeelGroupWrap_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
           cases he : widenFillExt cfg.unrollN ts0 body k' with
           | some g => exact widenFillExt_wp hG hD hwf he hwp
           | none =>
-            cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
-            | some g => exact unrollCountedSingle_wp hG hD hwf hu hwp
+            cases haff : ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
+            | some g => exact ZeroPeelAffine.widenAffine_wp hG hD hwf haff hwp
             | none =>
-              cases hp : peelSingle cfg ts0 body k' with
-              | some g =>
-                rw [wfCheck_group_eq, Bool.and_eq_true] at hwf
-                exact peelSingle_wp hG hD hwf.2 hp hwp
-              | none => exact hwp
+              cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
+              | some g => exact unrollCountedSingle_wp hG hD hwf hu hwp
+              | none =>
+                cases hp : peelSingle cfg ts0 body k' with
+                | some g =>
+                  rw [wfCheck_group_eq, Bool.and_eq_true] at hwf
+                  exact peelSingle_wp hG hD hwf.2 hp hwp
+                | none => exact hwp
     | cons _ _ => rw [zpeelGroupWrap_cons2]; exact hwp
 
 mutual
@@ -1958,7 +1969,11 @@ private theorem zpeelGroupWrap_callsOk {allowed : List SigEntry} {exits : List S
             simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
             exact widenFillExt_callsOk hbs.1 he
           | none =>
-            cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
+            cases haff : ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
+            | some g =>
+              simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
+              exact ZeroPeelAffine.widenAffine_callsOk hbs.1 haff
+            | none => cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
             | some g =>
               simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
               exact unrollCountedSingle_callsOk hbs.1 hu
