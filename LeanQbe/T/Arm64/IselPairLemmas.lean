@@ -1857,6 +1857,7 @@ structure AluStepSpec (d : Directive) (rds : List XRegOrSp) (wr? : Option XReg) 
     (d.interp s p next jmp).All post ↔ (next (step s)).All post
   dmem_eq : ∀ s, (step s).dmem = s.dmem
   dmem_upd : ∀ s m, step { s with dmem := m } = { step s with dmem := m }
+  vregs_eq : ∀ s, (step s).vregs = s.vregs
   sp_eq : ∀ s, (step s).regs.SP = s.regs.SP
   other_reg : ∀ s r, wr? ≠ some r → (step s).regs.getXReg r = s.regs.getXReg r
   congr : ∀ s1 s2, s1.status = s2.status →
@@ -1918,6 +1919,7 @@ private theorem mkAlu {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
       (d.interp s p next jmp).All post ↔ (next (aluStep d s)).All post)
     (h2 : ∀ s, (aluStep d s).dmem = s.dmem)
     (h3 : ∀ s m, aluStep d { s with dmem := m } = { aluStep d s with dmem := m })
+    (hv : ∀ s, (aluStep d s).vregs = s.vregs)
     (h4 : ∀ s, (aluStep d s).regs.SP = s.regs.SP)
     (h5 : ∀ s r, wr? ≠ some r → (aluStep d s).regs.getXReg r = s.regs.getXReg r)
     (h6 : ∀ s1 s2, s1.status = s2.status →
@@ -1925,7 +1927,7 @@ private theorem mkAlu {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
       (aluStep d s1).status = (aluStep d s2).status ∧
       (∀ r, wr? = some r → (aluStep d s1).regs.getXReg r = (aluStep d s2).regs.getXReg r)) :
     Nonempty (AluStepSpec d rds wr?) :=
-  ⟨⟨aluStep d, h1, h2, h3, h4, h5, h6⟩⟩
+  ⟨⟨aluStep d, h1, h2, h3, hv, h4, h5, h6⟩⟩
 
 theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (h : aluRW? d = some (rds, wr?)) : Nonempty (AluStepSpec d rds wr?) := by
@@ -1960,7 +1962,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
               simp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
                 Operation.interp, MachineData.setRegOrSp, Effects.All]
               rw [isPureExtOrImm_interp_labels _ { label := fun _ => 0 } hpR s.regs p ⟨0, 0⟩])
-            (fun _ => rfl) (fun _ _ => rfl)
+            (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
             (fun s => sp_setRegOrSp_of_nonSp hd _ s.regs)
             (fun s r hne => other_reg_setRegOrSp_of_nonSp hd _ s.regs r hne)
             (fun s1 s2 hst hreg => ⟨hst, fun r hr => by
@@ -1985,7 +1987,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
             simp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp,
               Operation.interp, MachineData.setRegOrZr, Effects.All]
             rw [isPureExtOrImm_interp_labels _ { label := fun _ => 0 } hpR s.regs p ⟨0, 0⟩])
-          (fun _ => rfl) (fun _ _ => rfl)
+          (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
           (fun s => sp_setRegOrZr s.regs dst _)
           (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
           (fun s1 s2 _ hreg => by
@@ -2004,7 +2006,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     | ADD_s dst rn sr | SUB_s dst rn sr | AND_s dst rn sr | ORR_s dst rn sr | ORN_s dst rn sr
     | EOR_s dst rn sr | BIC_s dst rn sr | EON_s dst rn sr =>
       simp only [aluRW?, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
         (fun s => sp_setRegOrZr s.regs dst _)
         (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
         (fun s1 s2 hst hreg => ⟨hst, fun r hr => by
@@ -2016,7 +2018,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
           simp only [h1, h2]⟩)
     | ADDS_s dst rn sr | SUBS_s dst rn sr | ANDS_s dst rn sr | BICS_s dst rn sr =>
       simp only [aluRW?, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
         (fun s => sp_setRegOrZr s.regs dst _)
         (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
         (fun s1 s2 _ hreg => by
@@ -2038,7 +2040,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
       | none => simp [hd] at h
       | some rd =>
         simp only [hd, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-        exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+        exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
           (fun s => sp_setRegOrSp_of_nonSp hd _ s.regs)
           (fun s r hne => other_reg_setRegOrSp_of_nonSp hd _ s.regs r hne)
           (fun s1 s2 hst hreg => ⟨hst, fun r hr => by
@@ -2049,7 +2051,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     | ANDS_i dst rn ce =>
       cases ce <;> try (cases h; done)
       simp only [aluRW?, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
         (fun s => sp_setRegOrZr s.regs dst _)
         (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
         (fun s1 s2 _ hreg => by
@@ -2066,14 +2068,14 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     | MOVZ dst ce _ | MOVN dst ce _ =>
       cases ce <;> try (cases h; done)
       simp only [aluRW?, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
         (fun s => sp_setRegOrZr s.regs dst _)
         (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
         (fun s1 s2 hst _ => ⟨hst, fun r hr => getXReg_setRegOrZr_eq dst hr s1.regs s2.regs rfl⟩)
     | MOVK dst ce _ =>
       cases ce <;> try (cases h; done)
       simp only [aluRW?, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
         (fun s => sp_setRegOrZr s.regs dst _)
         (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
         (fun s1 s2 hst hreg => ⟨hst, fun r hr => by
@@ -2084,7 +2086,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     | UBFM dst src _ _ | SBFM dst src _ _ | CLZ dst src | CLS dst src | RBIT dst src
     | REV dst src | REV16 dst src | REV32 dst src =>
       simp only [aluRW?, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
         (fun s => sp_setRegOrZr s.regs dst _)
         (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
         (fun s1 s2 hst hreg => ⟨hst, fun r hr => by
@@ -2097,7 +2099,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     | SMULH dst s1 s2 | UMULH dst s1 s2
     | CSEL dst s1 s2 _ | CSINC dst s1 s2 _ | CSINV dst s1 s2 _ | CSNEG dst s1 s2 _ =>
       simp only [aluRW?, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
         (fun s => sp_setRegOrZr s.regs dst _)
         (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
         (fun m1 m2 hst hreg => ⟨hst, fun r hr => by
@@ -2109,7 +2111,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
           simp only [h1, h2, hst]⟩)
     | ADCS dst s1 s2 | SBCS dst s1 s2 =>
       simp only [aluRW?, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
         (fun s => sp_setRegOrZr s.regs dst _)
         (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
         (fun m1 m2 hst hreg => by
@@ -2127,7 +2129,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     | MADD dst s1 s2 s3 | MSUB dst s1 s2 s3
     | SMADDL dst s1 s2 s3 | UMADDL dst s1 s2 s3 | SMSUBL dst s1 s2 s3 | UMSUBL dst s1 s2 s3 =>
       simp only [aluRW?, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
         (fun s => sp_setRegOrZr s.regs dst _)
         (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
         (fun m1 m2 hst hreg => ⟨hst, fun r hr => by
@@ -2140,7 +2142,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
           simp only [h1, h2, h3]⟩)
     | CCMP_reg s1 s2 _ _ | CCMN_reg s1 s2 _ _ =>
       simp only [aluRW?, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
         (fun _ => rfl) (fun _ _ _ => rfl)
         (fun m1 m2 hst hreg => ⟨by
           dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp, Operation.interp]
@@ -2149,7 +2151,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
           simp only [h1, h2, hst], fun _ hr => by cases hr⟩)
     | CCMP_imm s1 _ _ _ | CCMN_imm s1 _ _ _ =>
       simp only [aluRW?, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+      exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
         (fun _ => rfl) (fun _ _ _ => rfl)
         (fun m1 m2 hst hreg => ⟨by
           dsimp only [aluStep, aluEffData, _root_.Directive.interp, Instr.interp, Operation.interp]
@@ -2163,7 +2165,7 @@ theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
         | pool lp =>
           rcases lp with ⟨ce⟩; cases ce <;> try (cases h; done)
           simp only [aluRW?, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-          exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl)
+          exact mkAlu (fun _ _ _ _ _ => Iff.rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
             (fun s => sp_setRegOrZr s.regs dst _)
             (fun s r hne => other_reg_setRegOrZr dst _ s.regs r hne)
             (fun m1 m2 hst _ => ⟨hst, fun r hr =>
@@ -2183,6 +2185,8 @@ theorem aluSpec_comm_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option
     rw [sp.sp_eq, Reg64s.SP_setXReg, Reg64s.SP_setXReg, sp.sp_eq]
   have hdmem : (sp.step (wr s x v)).dmem = (wr (sp.step s) x v).dmem := by
     rw [sp.dmem_eq]; exact (sp.dmem_eq s).symm
+  have hvregs : (sp.step (wr s x v)).vregs = (wr (sp.step s) x v).vregs := by
+    rw [sp.vregs_eq]; exact (sp.vregs_eq s).symm
   have hst' : (sp.step (wr s x v)).status = (wr (sp.step s) x v).status := hst
   have hx : ∀ r : XReg,
       (sp.step (wr s x v)).regs.getXReg r = (wr (sp.step s) x v).regs.getXReg r := by
@@ -2195,10 +2199,10 @@ theorem aluSpec_comm_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option
       · exact hwr r hrw
       · rw [sp.other_reg _ _ hrw, sp.other_reg _ _ hrw,
           Reg64s.getXReg_setXReg_of_ne _ _ _ _ (Ne.symm hrx)]
-  rcases h1 : sp.step (wr s x v) with ⟨regs1, st1, m1⟩
-  rcases h2 : wr (sp.step s) x v with ⟨regs2, st2, m2⟩
-  rw [h1, h2] at hst' hsp_eq hdmem hx; dsimp only at hst' hsp_eq hdmem hx
-  subst hst'; subst hdmem; congr 1; exact reg64s_ext hsp_eq hx
+  rcases h1 : sp.step (wr s x v) with ⟨regs1, vr1, st1, m1⟩
+  rcases h2 : wr (sp.step s) x v with ⟨regs2, vr2, st2, m2⟩
+  rw [h1, h2] at hst' hsp_eq hdmem hvregs hx; dsimp only at hst' hsp_eq hdmem hvregs hx
+  subst hst'; subst hdmem; subst hvregs; congr 1; exact reg64s_ext hsp_eq hx
 
 theorem aluSpec_kill_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (sp : AluStepSpec d rds wr?) (s : MachineData) (x : XReg) (v : BitVec 64)
@@ -2213,6 +2217,8 @@ theorem aluSpec_kill_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option
     rw [sp.sp_eq, sp.sp_eq, Reg64s.SP_setXReg]
   have hdmem : (sp.step (wr s x v)).dmem = (sp.step s).dmem := by
     rw [sp.dmem_eq, sp.dmem_eq]
+  have hvregs : (sp.step (wr s x v)).vregs = (sp.step s).vregs := by
+    rw [sp.vregs_eq, sp.vregs_eq]
   have hx : ∀ r : XReg, (sp.step (wr s x v)).regs.getXReg r = (sp.step s).regs.getXReg r := by
     intro r
     by_cases hrx : r = x
@@ -2220,10 +2226,10 @@ theorem aluSpec_kill_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option
     · have hnw : wr? ≠ some r := by rw [hw]; exact fun e => hrx (Option.some.inj e).symm
       rw [sp.other_reg _ _ hnw, sp.other_reg _ _ hnw,
         Reg64s.getXReg_setXReg_of_ne _ _ _ _ (Ne.symm hrx)]
-  rcases h1 : sp.step (wr s x v) with ⟨regs1, st1, m1⟩
-  rcases h2 : sp.step s with ⟨regs2, st2, m2⟩
-  rw [h1, h2] at hst hsp_eq hdmem hx; dsimp only at hst hsp_eq hdmem hx
-  subst hst; subst hdmem; congr 1; exact reg64s_ext hsp_eq hx
+  rcases h1 : sp.step (wr s x v) with ⟨regs1, vr1, st1, m1⟩
+  rcases h2 : sp.step s with ⟨regs2, vr2, st2, m2⟩
+  rw [h1, h2] at hst hsp_eq hdmem hvregs hx; dsimp only at hst hsp_eq hdmem hvregs hx
+  subst hst; subst hdmem; subst hvregs; congr 1; exact reg64s_ext hsp_eq hx
 
 theorem aluSpec_getRegOrSp {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (sp : AluStepSpec d rds wr?) (s : MachineData) (b : RegOrSp .W64)
