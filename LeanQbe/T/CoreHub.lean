@@ -183,14 +183,17 @@ public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 public import LeanQbe.T.Logic.FrameCalc.Std.BytesAttr
 public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Logic.FrameCalc.Std.Cell
+public import LeanQbe.T.Logic.FrameCalc.Std.Index64
 public import LeanQbe.T.Logic.FrameCalc.Std.Join
 public import LeanQbe.T.Logic.FrameCalc.Std.List
 public import LeanQbe.T.Logic.FrameCalc.Std.Loop
 public import LeanQbe.T.Logic.FrameCalc.Std.RecordSupport
 public import LeanQbe.T.Logic.FrameCalc.Std.Region
 public import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
+public import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
 public import LeanQbe.T.Logic.FrameCalc.Std.Store
 public import LeanQbe.T.Logic.FrameCalc.Steps
 public import LeanQbe.T.Logic.FrameCalc.Tactic
