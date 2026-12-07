@@ -873,6 +873,12 @@ public import LeanQbe.T.Examples.Cpc.Wire.EncodeProb
 public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import LeanQbe.T.Examples.Cpc.Wire.Wf
+public import LeanQbe.T.Examples.Crypto.AesBitsliced.Algebra
+public import LeanQbe.T.Examples.Crypto.AesBitsliced.Cert
+public import LeanQbe.T.Examples.Crypto.AesBitsliced.Functional
+public import LeanQbe.T.Examples.Crypto.AesBitsliced.Program
+public import LeanQbe.T.Examples.Crypto.AesBitsliced.Proofs
+public import LeanQbe.T.Examples.Crypto.AesBitsliced.Spec
 public import LeanQbe.T.Examples.Crypto.Blake3.Cert
 public import LeanQbe.T.Examples.Crypto.Blake3.Program
 public import LeanQbe.T.Examples.Crypto.Blake3.Proofs
