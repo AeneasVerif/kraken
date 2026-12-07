@@ -8,11 +8,8 @@ public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_parse_dimacs_body
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
@@ -29,16 +26,9 @@ open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
-
-@[local framecalc norm] private theorem fc_word8Array_eq_array64
-    (a : BitVec 64) (xs : List (BitVec 64)) :
-    word8Array a xs = array64 a xs :=
-  (array64_eq_word8Array a xs).symm
-
-@[local grind hom] private theorem hdrWords_length (c : WorkCfg) (pcur cur : BitVec 64) :
-    (c.hdrWords pcur cur).length = 10 := rfl
 
 attribute [local framecalc] int4Array_nil
 
@@ -136,7 +126,7 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
     ∀ args m Q X, lbParseDimacsBodySpec args m Q X → Func.wp Γ lbParseDimacsBody args m Q X := by
   rintro _ m Q X ⟨c, cnf_ptr, cnfBytes, idx0, R, rfl, hcnf, hidx0, hm, hpost⟩
   unfold lbParseDimacsBody Func.wp
-  obtain ⟨_, htr0, _, hm_u⟩ := workState_sep.mp (by framecalc using hm :
+  obtain ⟨_, htr0, _, hm_u⟩ := workState_at_sep.mp (by framecalc using hm :
     (WorkState c 0 c.poolInts (cnf_ptr + BitVec.ofNat 64 idx0)
       (List.replicate c.cap 0) (List.replicate c.cap none) emp ⋆
       (Eq (cnfBytes.At cnf_ptr) ⋆ R)) m)
@@ -146,10 +136,11 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
   sym =>
     fsteps_nogrp
     ftactic =>
-      simp only [WorkCfg.hdrWords, List.getElem_cons_succ, List.getElem_cons_zero, Nat.reduceDiv]
+      dsimp only [WorkCfg.toWsState]
       refine wp_join0 (fun m' => parseBodyPure c.mv c.nc c.poolInts [] (cnfBytes.drop idx0) = none ∧
         (Eq (cnfBytes.At cnf_ptr) ⋆ region c.hdr c.activeBytes ⋆ R) m')
-        (fun _ m' ⟨hnone, hm'⟩ => by c0_hstraight; apply hpost; rw [hnone]; exact ⟨rfl, hm'⟩) ?_
+        (fun _ m' ⟨hnone, hm'⟩ => by
+          wp_unfold; dsimp only [vals, Arg.val]; apply hpost; rw [hnone]; exact ⟨rfl, hm'⟩) ?_
       intro Jfail hJfail
       have hmv_lt := c.hmv; have hnc_lt := c.hnc; have hnc_cap := c.hnc_cap
       have hfit_active := c.fit_active; unfold WorkCfg.activeBytes at hfit_active
@@ -168,7 +159,8 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
             (word8Array c.hdr (c.hdrWords c.pbase cur0) ⋆ wsFixed c st.ptrs st.PoolUsed ⋆
               region (c.pbase + BitVec.ofNat 64 (4 * st.poolUsed)) (4 * st.poolRem)) ⋆ R) m_cl)
         (fun Jcl hJcl => by
-          c0_hstraight
+          wp_unfold; dsimp only [vals, Arg.val]
+          rw [← word8Array_hdrWords_eq_At] at hm_u
           have hm_init : (Eq (cnfBytes.At cnf_ptr) ⋆ (word8Array c.hdr (c.hdrWords c.pbase cur0) ⋆
               wsFixed c (List.replicate c.cap 0) emp ⋆ region c.pbase (4 * c.poolInts)) ⋆ R) m := by
             unfold wsFixed; framecalc using hm_u [-FC.region_open]

@@ -7,11 +7,8 @@ module
 public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_parse_dimacs_header
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
@@ -28,13 +25,9 @@ open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
-
-@[local framecalc norm] private theorem fc_word8Array_eq_array64
-    (a : BitVec 64) (xs : List (BitVec 64)) :
-    word8Array a xs = array64 a xs :=
-  (array64_eq_word8Array a xs).symm
 
 private def parseHeaderAfterCnf (bs3 : List UInt8) : Option (Nat × Nat × List UInt8) := do
   let bs4 ← skipWs1 bs3; let (mv, bs5) ← parseNat bs4
@@ -56,7 +49,7 @@ public theorem lb_parse_dimacs_header_wp (Γ : Env) :
     framecalc [-FC.region_open]
   refine wp_join0 (fun m' => m' = m ∧ parseHeader cnfBytes = none)
     (fun _ m' ⟨hm', hnone⟩ => by
-      subst m'; c0_hstraight; apply hpost; rw [hnone]; exact ⟨rfl, hm⟩) ?_
+      subst m'; wp_unfold; apply hpost; rw [hnone]; exact ⟨rfl, hm⟩) ?_
   intro Jfail hJfail
   have hfail_of : parseHeader cnfBytes = none → Jfail () m := fun h => hJfail m ⟨rfl, h⟩
   conv => arg 4; arg 1; rw [show cnf_ptr = cnf_ptr + BitVec.ofNat 64 0 by simp]
@@ -112,26 +105,25 @@ public theorem lb_parse_dimacs_header_wp (Γ : Env) :
     fun nc i6 bs7 hbs7 hnc _ _ hd6 => ?_
   have hph_ok : parseHeader cnfBytes = some (mv, nc, bs7) := by
     rw [hph2]; simp [parseHeaderAfterCnf, hbs4, hbs5, hbs6, hbs7]
-  have hm_ws : ∃ ws : List (BitVec 64), ws.length = 10 ∧
-      (Eq (cnfBytes.At cnf_ptr) ⋆ array64 hdr ws ⋆ R) m := by
-    change (Eq (cnfBytes.At cnf_ptr) ⋆ region hdr (8 * 10) ⋆ R) m at hm
-    framecalc using hm [→ region_to_array64]
-  rcases hm_ws with ⟨ws, hws_len, hm_ws⟩
-  clear hm hm_cnf
+  have hm80 : (region hdr WsState.sizeof ⋆ (Eq (cnfBytes.At cnf_ptr) ⋆ R)) m := by
+    change (region hdr 80 ⋆ (Eq (cnfBytes.At cnf_ptr) ⋆ R)) m
+    framecalc using hm [-FC.region_open]
+  obtain ⟨ws, hm_ws⟩ := WsState.of_region_frame hm80
+  clear hm hm_cnf hm80
   sym =>
     fsteps
     ftactic =>
       rw [hph_ok]
       have hi6_eq : cnfBytes.length - bs7.length = i6 := by rw [← hd6, List.length_drop]; omega
-      rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ |
-        ⟨w5, _ | ⟨w6, _ | ⟨w7, _ | ⟨w8, _ | ⟨w9, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at hws_len
       refine ⟨rfl, hmv, hnc, by rw [hi6_eq, hd6], by rw [← hd6, List.length_drop]; omega,
-        w2, w3, w4, w5, w6, w7, w8, ?_⟩
+        ws.cap, ws.vb, ws.tb, ws.tlim, ws.cb, ws.plim, ws.pcur, ?_⟩
       rw [hi6_eq]
-      have hset : ∀ (a b c : BitVec 64),
-          ([w0, w1, w2, w3, w4, w5, w6, w7, w8, w9].set (0 / 8) a |>.set (8 / 8) b |>.set
-            (72 / 8) c) = [a, b, w2, w3, w4, w5, w6, w7, w8, c] := fun _ _ _ => rfl
-      simp_all only
+      let ws' : WsState :=
+        ((ws.set_mv (BitVec.ofNat 64 mv)).set_nc (BitVec.ofNat 64 nc)).set_cur
+          (cnf_ptr + BitVec.ofNat 64 i6)
+      have hwords : [BitVec.ofNat 64 mv, BitVec.ofNat 64 nc, ws.cap, ws.vb, ws.tb, ws.tlim,
+          ws.cb, ws.plim, ws.pcur, cnf_ptr + BitVec.ofNat 64 i6] = ws'.toWords := rfl
+      rw [hwords, word8Array_wsState_eq_At]
       framecalc
 
 end LeanQbe.T.Examples.LratBytes.Proofs.Prog

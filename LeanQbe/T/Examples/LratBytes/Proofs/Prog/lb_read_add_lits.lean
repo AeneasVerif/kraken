@@ -8,17 +8,10 @@ public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_read_add_lits
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
-import LeanQbe.T.Examples.LratBytes.Proofs.Lib.C0Rules
+import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
 import Kraken.Separation
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
-meta import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # WP Soundness Proof for `lb_read_add_lits` (`LratBytes.Proofs.Prog.lb_read_add_lits`)
@@ -33,18 +26,9 @@ open Std Std.ExtHashMap Std.Sat
 open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
-open LeanQbe.T.ProofKit
-open LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
-
-@[local framecalc norm] private theorem fc_word8Array_eq_array64
-    (a : BitVec 64) (xs : List (BitVec 64)) :
-    word8Array a xs = array64 a xs :=
-  (array64_eq_word8Array a xs).symm
-
-@[local grind hom] private theorem hdrWords_length (c : WorkCfg) (pcur cur : BitVec 64) :
-    (c.hdrWords pcur cur).length = 10 := rfl
 
 private theorem zigzag_eq {u : Nat} (_hu : u < 2 ^ 28) :
     let v : BitVec 64 := BitVec.ofNat 64 (u / 2)
@@ -72,15 +56,22 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
   let c_ptr : BitVec 64 := c.pbase + BitVec.ofNat 64 (4 * poolUsed)
   let cur0 : BitVec 64 := prf_ptr + BitVec.ofNat 64 idx0
   have hcptr_ne0 : c_ptr ≠ 0 := c.pcur_ne_zero (by omega)
+  have hm_hdr :
+      (Eq ((c.toWsState c_ptr cur0).At c.hdr) ⋆
+        (wsFixed c ptrs PoolUsed ⋆ region c_ptr (4 * poolRem) ⋆
+          Eq (prfBytes.At prf_ptr) ⋆ R)) m := by
+    rw [← word8Array_hdrWords_eq_At]
+    unfold wsFixed; dsimp only [c_ptr, cur0]; framecalc using hm_u [-FC.region_open]
+  clear hm hm_u
   sym =>
     fsteps_nogrp
     ftactic =>
-      simp only [WorkCfg.hdrWords, List.getElem_cons_succ, List.getElem_cons_zero,
-        Nat.reduceDiv]
+      dsimp only [WorkCfg.toWsState]
       refine wp_join0 (fun m' => readAddLitsPure c.mv poolRem (prfBytes.drop idx0) = none ∧
         (Eq (prfBytes.At prf_ptr) ⋆ region c.hdr c.activeBytes ⋆ R) m')
         (fun _ m' ⟨hnone, hreg⟩ => by
-          c0_hstraight; exact hQ 0 m' (by rw [hnone]; exact ⟨rfl, hreg⟩)) ?_
+          wp_unfold; dsimp only [vals, Arg.val]
+          exact hQ 0 m' (by rw [hnone]; exact ⟨rfl, hreg⟩)) ?_
       intro Jfail hJfail
       have collapseFail : ∀ (acc : List (BitVec 64)) (rem : Nat) (m' : Mem 64),
           acc.length + rem = poolRem → readAddLitsPure c.mv poolRem (prfBytes.drop idx0) = none →
@@ -100,14 +91,14 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
             wsFixed c ptrs PoolUsed ⋆ int4Array c_ptr st.acc.reverse ⋆
             region (c_ptr + BitVec.ofNat 64 (4 * st.acc.length)) (4 * st.rem)) ⋆ R) m')
         (fun Jloop hJloop => by
-          wp_unfold; dsimp only [vals, Tup.map, Arg.val]
+          wp_unfold; dsimp only [vals, Arg.val]
           have hm_init : (Eq (prfBytes.At prf_ptr) ⋆ (word8Array c.hdr (c.hdrWords c_ptr cur0) ⋆
               wsFixed c ptrs PoolUsed ⋆ int4Array c_ptr ([] : List (BitVec 64)).reverse ⋆
               region (c_ptr + BitVec.ofNat 64 (4 * ([] : List (BitVec 64)).length))
                 (4 * poolRem)) ⋆ R) m := by
             simp only [List.reverse_nil, int4Array_nil, List.length_nil, Nat.mul_zero,
-              BitVec.add_zero, sep_emp]
-            unfold wsFixed; dsimp only [c_ptr, cur0]; framecalc using hm_u [-FC.region_open]
+              BitVec.add_zero, sep_emp, word8Array_hdrWords_eq_At]
+            framecalc using hm_hdr [-FC.region_open]
           simpa only [List.length_nil, Nat.mul_zero, BitVec.add_zero] using
             hJloop ⟨(prfBytes.drop idx0).length + 1, idx0, poolRem, []⟩ m
               ⟨by dsimp; omega, hidx0, by simp, by simp, rfl, hm_init⟩)
@@ -144,8 +135,8 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
               have hwcur2_eq : wcur + 4 = pcur' := by dsimp [wcur, c_ptr, pcur']; grind
               obtain ⟨ok_p64, hm2⟩ := store_word8Array (i := 8) (wcur + 4)
                 (by simp [WorkCfg.hdrWords]) hm1_hdr
-              obtain ⟨ok_p72, hm3⟩ := store_word8Array (i := 9) cur2
-                (by simp [WorkCfg.hdrWords]) hm2
+              obtain ⟨ok_p72, hm3⟩ :=
+                store_word8Array (i := 9) cur2 (by simp [WorkCfg.hdrWords]) hm2
               refine ⟨ok_z, ok_p64, ok_p72, ?_⟩
               rw [show ((c.hdrWords c_ptr cur0).set 8 (wcur + 4)).set 9 cur2 =
                   c.hdrWords pcur' cur2 by rw [hwcur2_eq]; rfl] at hm3
@@ -170,7 +161,7 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
                 fun x hx => hacc_valid x (List.mem_reverse.mp hx)
               have hm_done := hws_done _ hm3
               have hwcur_cptr : wcur = c_ptr ↔ acc.length = 0 := by grind
-              dsimp only [vals, Tup.map, Arg.val, c_ptr, wcur]; grind
+              dsimp only [vals, Arg.val]; grind
             · have hpure_step : readAddLitsAux (fuel' + 1) c.mv rem acc (prfBytes.drop idx) =
                   (let v := u / 2
                    if v == 0 || c.mv < v then none
@@ -192,7 +183,7 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
               obtain ⟨ok_lit, hm1_next⟩ := wsFixed_push_lit (decodeZigZag u) hrem_pos (by omega) hm'
               have hlit_valid := isValidLit_decodeZigZag hu (by omega) (by omega) c.hmv
               refine ⟨ok_lit, ?_⟩
-              dsimp only [vals, Tup.map, Arg.val, c_ptr]
+              dsimp only [vals, Arg.val]
               simpa only [List.length_cons, ptr4] using
                 ih ⟨fuel', idx', rem - 1, decodeZigZag u :: acc⟩ _ (by dsimp; omega)
                   ⟨by dsimp; rw [← hbs']; omega, by dsimp; omega, by simp; omega, by grind,
