@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include "../../test/guarded_buf.h"
 #include "kissat_verify.h"
+#include "work_sizing.h"
 
 extern uint64_t kissat_solve_bytes(
     const uint8_t *cnf_ptr, uint64_t cnf_len,
@@ -315,6 +316,7 @@ int main(int argc, char **argv) {
   int ext_tel = 0;
   int m2_alias = 0;
   int poison_work = 0;
+  int adaptive_work = 0;
   int no_verify = 0;
   int print_model = 0;
   const char *dump_model_path = NULL;
@@ -348,6 +350,9 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[argi], "--poison-work") == 0) {
       poison_work = 1;
       argi++;
+    } else if (strcmp(argv[argi], "--adaptive-work") == 0) {
+      adaptive_work = 1;
+      argi++;
     } else if (strcmp(argv[argi], "--no-verify") == 0) {
       no_verify = 1;
       argi++;
@@ -368,12 +373,12 @@ int main(int argc, char **argv) {
     fprintf(stderr,
             "usage: %s [--telemetry|--plain-telemetry|--full-telemetry|--full-telemetry-m2|"
             "--extended-telemetry|--extended-telemetry-m2]"
-            " [--m2] [--poison-work] [--no-verify] [--print-model]"
+            " [--m2] [--poison-work] [--adaptive-work] [--no-verify] [--print-model]"
             " [--dump-model <path>] [--kissat <bin>] <work_bytes> <fuel> <cnf>...\n",
             argv[0]);
     return 2;
   }
-  size_t work_len = (size_t)strtoull(argv[argi++], NULL, 10);
+  size_t max_work_len = (size_t)strtoull(argv[argi++], NULL, 10);
   uint64_t fuel = (uint64_t)strtoull(argv[argi++], NULL, 10);
   size_t pg = (size_t)sysconf(_SC_PAGESIZE);
 
@@ -381,28 +386,43 @@ int main(int argc, char **argv) {
     const char *path = argv[i];
     size_t cnf_len = 0;
     uint8_t *raw = read_file_bytes(path, &cnf_len);
-    guarded_buf_t gc = alloc_guarded(raw, cnf_len, 0);
-    guarded_buf_t gw = alloc_guarded(NULL, work_len, 1);
-    uint8_t *w_mid = (uint8_t *)gw.base + pg;
-    if (poison_work && work_len > 0) memset(gw.ptr, 0xA5, work_len);
+    guarded_buf_t gc = adaptive_work
+        ? alloc_guarded_thp(raw, cnf_len, 0, kissat_should_disable_thp(cnf_len))
+        : alloc_guarded(raw, cnf_len, 0);
+    size_t work_len = adaptive_work
+        ? kissat_initial_work_bytes(cnf_len, max_work_len)
+        : max_work_len;
+    guarded_buf_t gw;
+    uint64_t got = 0ULL;
 
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    uint64_t got = kissat_solve_bytes(gc.ptr, cnf_len, gw.ptr, work_len, fuel);
+    for (;;) {
+      gw = adaptive_work
+          ? alloc_guarded_thp(NULL, work_len, 1, kissat_should_disable_thp(work_len))
+          : alloc_guarded(NULL, work_len, 1);
+      uint8_t *w_mid = (uint8_t *)gw.base + pg;
+      if (poison_work && work_len > 0) memset(gw.ptr, 0xA5, work_len);
+      got = kissat_solve_bytes(gc.ptr, cnf_len, gw.ptr, work_len, fuel);
+      if (got != 0ULL && got != 10ULL && got != 20ULL) {
+        fprintf(stderr, "FAIL %s: invalid status=%llu\n", path, (unsigned long long)got);
+        return 1;
+      }
+      for (uint8_t *p = w_mid; p < gw.ptr; p++) {
+        if (*p != 0xAA) {
+          fprintf(stderr, "FAIL %s: wrote before work_ptr\n", path);
+          return 1;
+        }
+      }
+      if (!adaptive_work || !kissat_work_failed_oom(gw.ptr, work_len, got)) break;
+      size_t next_len = kissat_next_work_bytes(work_len, max_work_len);
+      if (next_len == 0u) break;
+      free_guarded(gw);
+      work_len = next_len;
+    }
     clock_gettime(CLOCK_MONOTONIC, &t1);
     double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 +
                 (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
-
-    if (got != 0ULL && got != 10ULL && got != 20ULL) {
-      fprintf(stderr, "FAIL %s: invalid status=%llu\n", path, (unsigned long long)got);
-      return 1;
-    }
-    for (uint8_t *p = w_mid; p < gw.ptr; p++) {
-      if (*p != 0xAA) {
-        fprintf(stderr, "FAIL %s: wrote before work_ptr\n", path);
-        return 1;
-      }
-    }
     uintptr_t wp = (uintptr_t)gw.ptr;
     uintptr_t pad = (wp & 7u) ? (8u - (wp & 7u)) : 0u;
     const uint64_t *hdr = (const uint64_t *)(gw.ptr + pad);
