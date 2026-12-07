@@ -1153,6 +1153,12 @@ public import LeanQbe.T.Examples.Quartz.Elab.PackageElab
 public import LeanQbe.T.Examples.Quartz.Elab.StructElab
 public import LeanQbe.T.Examples.Quartz.Emit.Cpp
 public import LeanQbe.T.Examples.Quartz.Emit.Sv
+public import LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
+public import LeanQbe.T.Examples.Quartz.Examples.Rv32iCore
+public import LeanQbe.T.Examples.Quartz.Examples.Rv32iCt
+public import LeanQbe.T.Examples.Quartz.Examples.Rv32iGates
+public import LeanQbe.T.Examples.Quartz.Examples.Rv32iMini
+public import LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
