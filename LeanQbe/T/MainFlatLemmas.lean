@@ -13,6 +13,7 @@ import LeanQbe.T.OptFlatSimKit
 import LeanQbe.T.OptFlatPlanKitLemmas
 import LeanQbe.T.OptFlatValueLemmas
 import LeanQbe.T.OptFlatMemLemmas
+import LeanQbe.T.OptFlatLoadGatherFlatLemmas
 import LeanQbe.T.OptFlatCfgLemmas
 import LeanQbe.T.OptFlatAddrRangeLemmas
 import LeanQbe.T.OptFlatPathCondLemmas
@@ -903,6 +904,7 @@ theorem denoteFunc_lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat r
 attribute [local irreducible]
   OptFlatValue.foldFlat OptFlatValue.copyFlat OptFlatValue.canonFlat OptFlatValue.gvnFlat
   OptFlatMem.memLoadFlat OptFlatMem.assumeBitsFlat OptFlatMem.divConstFlat
+  OptFlatLoadGather.loadGatherFlat
   OptFlatCfg.dcePFlat OptFlatCfg.deadLoadElimFlat OptFlatCfg.ifOptFlat
   simplifyGroupFastFlat peelFastWithFlat peelFastFlat dcePFlatCfg licmFlat loopRotateFlat
   TFlat.zeroPeelWith TFlat.copyWidenWith legalFlat addrRangeOptFlatWith addrRangeOptFlat
@@ -943,6 +945,9 @@ private abbrev midStagesWithCfg (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
     OptFlatSimKit.FlatStage.when cfg.memLoad
       (mkFS (OptFlatMem.memLoadFlat as) Func.memLoad
         OptFlatMem.memLoadFlat_wfCheck OptFlatMem.denoteFunc_memLoadFlat),
+    OptFlatSimKit.FlatStage.when cfg.loadGather
+      (mkFS (OptFlatLoadGather.loadGatherFlat as) Func.loadGather
+        OptFlatLoadGather.loadGatherFlat_wfCheck OptFlatLoadGather.denoteFunc_loadGatherFlat),
     OptFlatSimKit.FlatStage.when cfg.gvn (fsGvn as rs),
     OptFlatSimKit.FlatStage.when cfg.assumeBits
       (mkFS (OptFlatMem.assumeBitsFlat as) Func.assumeBits

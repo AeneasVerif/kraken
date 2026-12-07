@@ -16,6 +16,7 @@ import LeanQbe.T.DceLemmas
 import LeanQbe.T.DceParamLemmas
 import LeanQbe.T.DivConstLemmas
 import LeanQbe.T.MemLoadLemmas
+import LeanQbe.T.OptFlatLoadGatherLemmas1
 import LeanQbe.T.PeelLemmas
 import LeanQbe.T.IfOptLemmas
 import LeanQbe.T.SimplifyGroupPlanLemmas
@@ -565,6 +566,8 @@ theorem Func.lateCorePre_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ
 
 private def lateCorePostPasses (cfg : OptConfig) (as rs : List Ty) : List (FuncPass as rs) :=
   [ FuncPass.when cfg.memLoad (fpOf Func.memLoad Func.memLoad_wf Func.memLoad_spec)
+  , FuncPass.when cfg.loadGather
+      (fpOf Func.loadGather (fun {_} _ => Func.loadGather_wf _) Func.loadGather_spec)
   , FuncPass.when cfg.gvn (fpOf Func.gvn Func.gvn_wf Func.gvn_spec)
   , FuncPass.when cfg.assumeBits (fpOf Func.assumeBits Func.assumeBits_wf Func.assumeBits_spec)
   , fpOf Func.fold Func.fold_wf Func.fold_spec ]
@@ -598,8 +601,8 @@ theorem Func.lateCorePost_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {�
 /-- `Func.lateCore` preserves well-formedness. -/
 theorem Func.lateCore_wf {as rs : List Ty} {f : Func as rs} (_hf : f.Wf) :
     (Func.lateCore f).Wf := by
-  rw [Func.lateCore_eq]
-  exact FuncPass.runList_wf (lateCorePostPasses {} as rs) (Func.renorm_wf _)
+  rw [Func.lateCore_eq, ← Func.lateCorePre_eq, ← Func.lateCorePost_eq]
+  exact Func.lateCorePost_wf (Func.renorm_wf _)
 
 /-- `Func.lateCore` refines function contracts. -/
 theorem Func.lateCore_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}

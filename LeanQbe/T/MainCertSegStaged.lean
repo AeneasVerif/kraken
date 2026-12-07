@@ -75,7 +75,7 @@ def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   let m0 := legalFlat lt (as := ef.as) ef.body
   let m1 := OptFlatValue.copyFlat as' (OptFlatMem.divConstFlat as'
     (OptFlatValue.canonFlat as' (OptFlatValue.foldFlat as' m0)))
-  let m2a := OptFlatMem.memLoadFlat as' m1
+  let m2a := OptFlatLoadGather.loadGatherFlat as' (OptFlatMem.memLoadFlat as' m1)
   let m2b := OptFlatValue.gvnFlat as' m2a
   let m2 := OptFlatValue.foldFlat as' (OptFlatMem.assumeBitsFlat as' m2b)
   let m3a := OptFlatValue.foldFlat as' (OptFlatCfg.deadLoadElimFlat as' (assumeElimFlat
@@ -316,7 +316,7 @@ private def emitMidThms (auxNs : Name) (isaE ltE efC h0C : Lean.Expr) (sd : Eval
       (appF ``LeanQbe.T.OptFlatValue.canonFlat lAsE lRsE
         (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE (Lean.mkConst m0Nm))))) m1Nm
   let hM2a ← mkEq "h_m2a"
-    (appF ``LeanQbe.T.OptFlatMem.memLoadFlat lAsE lRsE (Lean.mkConst m1Nm)) m2aNm
+    (appF `LeanQbe.T.stagedMemLoadGather lAsE lRsE (Lean.mkConst m1Nm)) m2aNm
   let hM2b ← mkEq "h_m2b"
     (appF ``LeanQbe.T.OptFlatValue.gvnFlat lAsE lRsE (Lean.mkConst m2aNm)) m2bNm
   let hM2 ← mkEq "h_m2" (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE
