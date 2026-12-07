@@ -15,16 +15,17 @@ and `LeanQbe.T.Asm.serializeCodeBlobElf64`:
 1. **ELF64 Header (`Ehdr`)**: exact `0x7f "ELF"` magic, `ELFCLASS64`, `ELFDATA2LSB`,
    `ET_REL`, `EM_X86_64` (`62`) / `EM_AARCH64` (`183`), `e_ehsize = 64`, `e_shentsize = 64`,
    `e_shnum`, `e_shstrndx`, and 8-byte-aligned `e_shoff` with `shoff + 64 * shnum = elf.size`.
-2. **Exact `.text` Embedding & W^X**: `elf.extract 64 (64 + inp.text.size) = inp.text`, with
-   `.text` section header `SHT_PROGBITS`, `SHF_ALLOC | SHF_EXECINSTR` (`6`, non-writable), and
-   `.note.GNU-stack` `sh_flags = 0` (non-executable stack).
+2. **Exact `.text` & `.rodata` Embedding & W^X**: `elf.extract 64 (64 + inp.text.size) = inp.text`,
+   with `.text` section header `SHT_PROGBITS`, `SHF_ALLOC | SHF_EXECINSTR` (`6`, non-writable),
+   optional `.rodata` section (`SHT_PROGBITS`, `SHF_ALLOC` = `2`, aligned to
+   `max 8 inp.rodataAlign`), and `.note.GNU-stack` `sh_flags = 0` (non-executable stack).
 3. **Relocation Table (`.rela.text`)**: exact `24 * inp.relocs.length` size (`0` when closed
    `inp.relocs = []`), every `r ∈ inp.relocs` validated for machine compatibility, in-bounds
    `r.offset ≤ inp.text.size`, valid symbol index, and exact 24-byte `Elf64_Rela` encoding.
 4. **Symbol & String Tables (`.symtab`, `.strtab`, `.shstrtab`)**: mandatory `STN_UNDEF`
    entry `0`, strict ELF64 ABI `STB_LOCAL` (`< sh_info`) before `STB_GLOBAL` (`≥ sh_info`)
-   partition, exact 24-byte `Elf64_Sym` encoding for every `s ∈ inp.syms` with NUL-terminated
-   name in `.strtab`, and exact `.shstrtab` section names.
+   partition, exact 24-byte `Elf64_Sym` encoding (`STT_FUNC` in `.text`, `STT_OBJECT` in `.rodata`)
+   for every `s ∈ inp.syms` with NUL-terminated name in `.strtab`, and exact `.shstrtab` names.
 -/
 
 set_option autoImplicit false
@@ -99,23 +100,24 @@ byte inside `[off, off + s.toUTF8.size)` is `0` (ruling out embedded NUL-byte in
 /-- Canonical ELF64 symbol binding nibble (`STB_LOCAL = 0`, `STB_GLOBAL = 1`). -/
 @[expose] def symBind (stInfo : UInt8) : UInt8 := stInfo >>> 4
 
-/-- Canonical ELF64 symbol type nibble (`STT_NOTYPE = 0`, `STT_FUNC = 2`, `STT_SECTION = 3`). -/
+/-- Canonical ELF64 symbol type nibble
+(`STT_NOTYPE = 0`, `STT_OBJECT = 1`, `STT_FUNC = 2`, `STT_SECTION = 3`). -/
 @[expose] def symType (stInfo : UInt8) : UInt8 := stInfo &&& 0x0f
 
 /-- Expected `SymEntry` fields (modulo `stName`) for a declared `ElfSymDef`. -/
 @[expose] def SymMatchesDef (s : ElfSymDef) (e : SymEntry) : Prop :=
   if s.isDefined && !s.isGlobal then
     symBind e.stInfo = 0 ∧
-    symType e.stInfo = (if s.isFunc then 2 else 0) ∧
+    symType e.stInfo = symDefType s ∧
     e.stOther = (if s.isHidden then 2 else 0) ∧
-    e.stShndx = 1 ∧
+    e.stShndx = symDefShndx s ∧
     e.stValue = UInt64.ofNat s.textOff ∧
     e.stSize = UInt64.ofNat s.size
   else
     symBind e.stInfo = 1 ∧
-    symType e.stInfo = (if s.isFunc && s.isDefined then 2 else 0) ∧
+    symType e.stInfo = symDefType s ∧
     e.stOther = (if s.isHidden && s.isDefined then 2 else 0) ∧
-    e.stShndx = (if s.isDefined then 1 else 0) ∧
+    e.stShndx = symDefShndx s ∧
     e.stValue = (if s.isDefined then UInt64.ofNat s.textOff else 0) ∧
     e.stSize = (if s.isDefined then UInt64.ofNat s.size else 0)
 
@@ -383,32 +385,45 @@ private theorem forIn_id_push_zero (xs : List Nat) (buf : ByteArray) :
     rw [List.forIn_cons]
     exact ih (buf.push 0)
 
-private theorem padTo8_spec (buf : ByteArray) :
-    ∃ pad : ByteArray, pad.size < 8 ∧ padTo8 buf = buf ++ pad ∧ (padTo8 buf).size % 8 = 0 := by
-  unfold padTo8
-  have hlt : buf.size % 8 < 8 := Nat.mod_lt _ (by decide)
-  by_cases h0 : buf.size % 8 = 0
-  · refine ⟨ByteArray.empty, by decide, by simp [h0], by simp [h0]⟩
-  · have hne : (buf.size % 8 == 0) = false := beq_false_of_ne h0
+private theorem padToAlign_spec (align : Nat) (buf : ByteArray) :
+    let a := max 1 align
+    ∃ pad : ByteArray, pad.size < a ∧ padToAlign align buf = buf ++ pad ∧
+      (padToAlign align buf).size % a = 0 := by
+  dsimp only
+  unfold padToAlign
+  have hpos : 0 < max 1 align := Nat.lt_of_lt_of_le (by decide) (Nat.le_max_left 1 align)
+  have hlt : buf.size % max 1 align < max 1 align := Nat.mod_lt _ hpos
+  by_cases h0 : buf.size % max 1 align = 0
+  · refine ⟨ByteArray.empty, hpos, by simp [h0], by simp [h0]⟩
+  · have hne : (buf.size % max 1 align == 0) = false := beq_false_of_ne h0
     simp only [hne, Bool.false_eq_true, ↓reduceIte]
     have h1 : (Id.run do
         let mut out := buf
-        for _ in [0:8 - buf.size % 8] do out := out.push 0
+        for _ in [0:max 1 align - buf.size % max 1 align] do out := out.push 0
         return out) =
-        forIn (m := Id) (List.range' 0 (8 - buf.size % 8)) buf fun _ b =>
-          pure (ForInStep.yield (b.push 0)) := by
+        forIn (m := Id) (List.range' 0 (max 1 align - buf.size % max 1 align)) buf
+          fun _ b => pure (ForInStep.yield (b.push 0)) := by
       simp only [Id.run, pure, Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
         Nat.sub_zero, Nat.add_one_sub_one, Nat.div_one]
       rfl
     rw [h1, forIn_id_push_zero]
-    refine ⟨ByteArray.mk (Array.replicate (8 - buf.size % 8) 0), ?_, ?_, ?_⟩
-    · show (Array.replicate (8 - buf.size % 8) 0).size < 8
+    refine ⟨ByteArray.mk (Array.replicate (max 1 align - buf.size % max 1 align) 0),
+      ?_, ?_, ?_⟩
+    · show (Array.replicate (max 1 align - buf.size % max 1 align) 0).size < max 1 align
       rw [Array.size_replicate]; omega
     · rw [ba_eq_iff_toList, foldl_push_zero, ba_append_toList, List.length_range']
       simp [Array.toList_replicate]
     · rw [foldl_push_zero_size, List.length_range']
-      have : buf.size = buf.data.size := rfl
-      omega
+      have hm := Nat.mod_lt buf.size hpos
+      have hd := Nat.div_add_mod buf.size (max 1 align)
+      have heq : buf.size + (max 1 align - buf.size % max 1 align) =
+          max 1 align * (buf.size / max 1 align + 1) := by
+        rw [Nat.mul_add, Nat.mul_one]; omega
+      rw [heq, Nat.mul_mod_right]
+
+private theorem padTo8_spec (buf : ByteArray) :
+    ∃ pad : ByteArray, pad.size < 8 ∧ padTo8 buf = buf ++ pad ∧ (padTo8 buf).size % 8 = 0 :=
+  padToAlign_spec 8 buf
 
 /-! ## 4. Little-Endian Decoder Round-Trip Lemmas -/
 
@@ -673,23 +688,42 @@ private theorem strTab_intern_sound (st : StrTab) (s : String) (hwf : StrTabWf s
         exact hasCStrAt_append (hwf.2.2 s' off' hget')
     · rw [Std.HashMap.get?_insert]; simp
 
+private theorem validateSymDef_ok {hasRodata : Bool} {rodataSize : Nat} {s : ElfSymDef}
+    (h : validateSymDef hasRodata rodataSize s = .ok ()) :
+    !s.name.isEmpty = true ∧
+    (s.inRodata = true →
+      hasRodata = true ∧ s.isDefined = true ∧ s.isFunc = false ∧
+      s.textOff + s.size ≤ rodataSize) := by
+  unfold validateSymDef at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · split at h
+          · cases h
+          · refine ⟨by simp_all, fun hr => ?_⟩
+            simp_all [Nat.not_lt]
+
 /-- Helper: unfolding `for s in xs` inside `Except String` for `localSyms`/`globalSyms`. -/
-private def buildSymLoop1 (syms : List ElfSymDef)
+private def buildSymLoop1 (hasRodata : Bool) (rodataSize : Nat) (syms : List ElfSymDef)
     (seen : Std.HashMap String Bool) (loc glob : List ElfSymDef) :
     Except String (Std.HashMap String Bool × List ElfSymDef × List ElfSymDef) :=
   match syms with
   | [] => .ok (seen, loc, glob)
-  | s :: rest =>
-    if s.name.isEmpty then
-      .error "Elf64: empty symbol name"
-    else if seen.contains s.name then
+  | s :: rest => do
+    validateSymDef hasRodata rodataSize s
+    if seen.contains s.name then
       .error s!"Elf64: duplicate symbol '{s.name}'"
     else
       let seen' := seen.insert s.name true
       if s.isDefined && !s.isGlobal then
-        buildSymLoop1 rest seen' (loc ++ [s]) glob
+        buildSymLoop1 hasRodata rodataSize rest seen' (loc ++ [s]) glob
       else
-        buildSymLoop1 rest seen' loc (glob ++ [s])
+        buildSymLoop1 hasRodata rodataSize rest seen' loc (glob ++ [s])
 
 private def buildSymLoop2 (mach : ElfMach) (relocs : List ElfReloc)
     (seen : Std.HashMap String Bool) (glob : List ElfSymDef) :
@@ -721,17 +755,17 @@ private def buildMapSymsLoop (ms : List ElfMapSym) (st : StrTab) (ents : Array S
 
 private def mkLocalSymEntry (s : ElfSymDef) (off : Nat) : SymEntry :=
   { stName := off,
-    stInfo := if s.isFunc = true then 2 else 0,
+    stInfo := symDefType s,
     stOther := if s.isHidden = true then 2 else 0,
-    stShndx := 1,
+    stShndx := symDefShndx s,
     stValue := UInt64.ofNat s.textOff,
     stSize := UInt64.ofNat s.size }
 
 private def mkGlobalSymEntry (s : ElfSymDef) (off : Nat) : SymEntry :=
   { stName := off,
-    stInfo := ((1 : UInt8) <<< 4) ||| if (s.isFunc && s.isDefined) = true then 2 else 0,
+    stInfo := ((1 : UInt8) <<< 4) ||| symDefType s,
     stOther := if (s.isHidden && s.isDefined) = true then 2 else 0,
-    stShndx := if s.isDefined = true then 1 else 0,
+    stShndx := symDefShndx s,
     stValue := if s.isDefined = true then UInt64.ofNat s.textOff else 0,
     stSize := if s.isDefined = true then UInt64.ofNat s.size else 0 }
 
@@ -744,46 +778,34 @@ private def buildIndexedSymsLoop (mkEnt : ElfSymDef → Nat → SymEntry) (xs : 
     let (off, st') := st.intern s.name
     buildIndexedSymsLoop mkEnt rest st' (ents.push (mkEnt s off)) (idxMap.insert s.name ents.size)
 
-private theorem forIn_loop1_eq (syms : List ElfSymDef)
+private theorem forIn_loop1_eq (hasRodata : Bool) (rodataSize : Nat) (syms : List ElfSymDef)
     (seen : Std.HashMap String Bool) (loc glob : List ElfSymDef) :
-    (forIn (m := Except String) syms (seen, loc, glob) fun s __s =>
-      have seenNames := __s.fst
-      have __s := __s.snd
-      have localSyms := __s.fst
-      have globalSyms := __s.snd
-      have __do_jp := fun (__r : Unit) =>
-        have __do_jp := fun (__r : Unit) =>
-          have seenNames := seenNames.insert s.name true
-          if (s.isDefined && !s.isGlobal) = true then
-            have localSyms := localSyms ++ [s]
-            pure (ForInStep.yield (seenNames, localSyms, globalSyms))
-          else
-            have globalSyms := globalSyms ++ [s]
-            pure (ForInStep.yield (seenNames, localSyms, globalSyms))
-        if seenNames.contains s.name = true then do
-          let __r ← throw s!"Elf64: duplicate symbol '{s.name}'"
-          __do_jp __r
-        else __do_jp ()
-      if s.name.isEmpty = true then do
-        let __r ← throw "Elf64: empty symbol name"
-        __do_jp __r
-      else __do_jp ()) =
-      buildSymLoop1 syms seen loc glob := by
+    (forIn (m := Except String) syms (seen, loc, glob) fun s __s => do
+      validateSymDef hasRodata rodataSize s
+      if __s.fst.contains s.name = true then do
+        throw s!"Elf64: duplicate symbol '{s.name}'"
+        pure (ForInStep.yield (__s.fst, __s.snd.fst, __s.snd.snd))
+      else if (s.isDefined && !s.isGlobal) = true then
+        pure (ForInStep.yield (__s.fst.insert s.name true, __s.snd.fst ++ [s], __s.snd.snd))
+      else
+        pure (ForInStep.yield (__s.fst.insert s.name true, __s.snd.fst, __s.snd.snd ++ [s]))) =
+      buildSymLoop1 hasRodata rodataSize syms seen loc glob := by
   induction syms generalizing seen loc glob with
   | nil => rfl
   | cons s rest ih =>
     rw [List.forIn_cons]
     simp only [buildSymLoop1]
-    by_cases he : s.name.isEmpty = true
-    · simp [he, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
-    · simp only [he]
+    cases hv : validateSymDef hasRodata rodataSize s with
+    | error e => simp [bind, Except.bind]
+    | ok u =>
+      simp only [bind, Except.bind]
       by_cases hc : seen.contains s.name = true
-      · simp [hc, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
+      · simp [hc, throw, throwThe, MonadExceptOf.throw]
       · simp only [hc]
         by_cases hlg : (s.isDefined && !s.isGlobal) = true
-        · simp only [hlg, pure, Except.pure, bind, Except.bind]
+        · simp only [hlg, pure, Except.pure, ↓reduceIte]
           exact ih _ _ _
-        · simp only [hlg, pure, Except.pure, bind, Except.bind]
+        · simp only [hlg, Bool.false_eq_true, ↓reduceIte, pure, Except.pure]
           exact ih _ _ _
 
 private theorem forIn_loop2_eq (mach : ElfMach) (relocs : List ElfReloc)
@@ -854,9 +876,9 @@ private theorem forIn_localSyms_eq (ls : List ElfSymDef) (st : StrTab) (ents : A
       pure (ForInStep.yield ((__s.fst.intern s.name).snd,
         __s.snd.fst.push {
           stName := (__s.fst.intern s.name).fst,
-          stInfo := if s.isFunc = true then 2 else 0,
+          stInfo := symDefType s,
           stOther := if s.isHidden = true then 2 else 0,
-          stShndx := 1,
+          stShndx := symDefShndx s,
           stValue := UInt64.ofNat s.textOff,
           stSize := UInt64.ofNat s.size
         },
@@ -870,9 +892,9 @@ private theorem forIn_globalSyms_eq (gs : List ElfSymDef) (st : StrTab) (ents : 
       pure (ForInStep.yield ((__s.fst.intern s.name).snd,
         __s.snd.fst.push {
           stName := (__s.fst.intern s.name).fst,
-          stInfo := ((1 : UInt8) <<< 4) ||| if (s.isFunc && s.isDefined) = true then 2 else 0,
+          stInfo := ((1 : UInt8) <<< 4) ||| symDefType s,
           stOther := if (s.isHidden && s.isDefined) = true then 2 else 0,
-          stShndx := if s.isDefined = true then 1 else 0,
+          stShndx := symDefShndx s,
           stValue := if s.isDefined = true then UInt64.ofNat s.textOff else 0,
           stSize := if s.isDefined = true then UInt64.ofNat s.size else 0
         },
@@ -896,7 +918,8 @@ private theorem nodup_snoc_right {loc glob : List ElfSymDef} {s : ElfSymDef}
   refine ⟨hNodup, by simp, fun a ha b hb heq => ?_⟩
   subst heq; simp only [List.mem_singleton] at hb; subst hb; exact hnotmem ha
 
-private theorem buildSymLoop1_inv (syms : List ElfSymDef)
+private theorem buildSymLoop1_inv (hasRodata : Bool) (rodataSize : Nat)
+    (syms : List ElfSymDef)
     (seen seen' : Std.HashMap String Bool) (loc glob loc' glob' : List ElfSymDef)
     (hSeen : ∀ x, seen.contains x = true ↔ x ∈ loc.map (·.name) ++ glob.map (·.name))
     (hNodup : (loc.map (·.name) ++ glob.map (·.name)).Nodup)
@@ -905,12 +928,15 @@ private theorem buildSymLoop1_inv (syms : List ElfSymDef)
     (hSymNul : ∀ s ∈ syms, hasNulByte s.name = false)
     (hLocNul : ∀ s ∈ loc, hasNulByte s.name = false)
     (hGlobNul : ∀ s ∈ glob, hasNulByte s.name = false)
-    (h : buildSymLoop1 syms seen loc glob = .ok (seen', loc', glob')) :
+    (h : buildSymLoop1 hasRodata rodataSize syms seen loc glob = .ok (seen', loc', glob')) :
     (∀ x, seen'.contains x = true ↔ x ∈ loc'.map (·.name) ++ glob'.map (·.name)) ∧
     (loc'.map (·.name) ++ glob'.map (·.name)).Nodup ∧
     (∀ s ∈ loc', s.isDefined = true ∧ s.isGlobal = false) ∧
     (∀ s ∈ glob', !(s.isDefined && !s.isGlobal) = true) ∧
     (∀ s ∈ syms, !s.name.isEmpty = true ∧
+      (s.inRodata = true →
+        hasRodata = true ∧ s.isDefined = true ∧ s.isFunc = false ∧
+        s.textOff + s.size ≤ rodataSize) ∧
       ((s.isDefined && !s.isGlobal) = true → s ∈ loc') ∧
       ((s.isDefined && !s.isGlobal) = false → s ∈ glob')) ∧
     (∀ s ∈ loc, s ∈ loc') ∧ (∀ s ∈ glob, s ∈ glob') ∧
@@ -926,9 +952,11 @@ private theorem buildSymLoop1_inv (syms : List ElfSymDef)
     have hsNul := hSymNul s List.mem_cons_self
     have hrNul : ∀ t ∈ rest, hasNulByte t.name = false :=
       fun t ht => hSymNul t (List.mem_cons_of_mem _ ht)
-    by_cases he : s.name.isEmpty = true
-    · simp [he] at h
-    · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
+    cases hv : validateSymDef hasRodata rodataSize s with
+    | error e => simp [hv, bind, Except.bind] at h
+    | ok u =>
+      simp only [hv, bind, Except.bind] at h
+      have ⟨hne, hro⟩ := validateSymDef_ok hv
       by_cases hc : seen.contains s.name = true
       · simp [hc] at h
       · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
@@ -964,7 +992,7 @@ private theorem buildSymLoop1_inv (syms : List ElfSymDef)
           refine ⟨r1, r2, r3, r4, ?_, fun x hx => r6 x (List.mem_append_left _ hx), r7, r8, r9⟩
           intro t ht
           rcases List.mem_cons.mp ht with rfl | htl
-          · exact ⟨by simp [Bool.eq_false_iff.mpr he],
+          · exact ⟨hne, hro,
               fun _ => r6 t (List.mem_append_right _ List.mem_cons_self),
               fun hf => absurd hlg (by simp [hf])⟩
           · exact r5 t htl
@@ -985,7 +1013,7 @@ private theorem buildSymLoop1_inv (syms : List ElfSymDef)
           refine ⟨r1, r2, r3, r4, ?_, r6, fun x hx => r7 x (List.mem_append_left _ hx), r8, r9⟩
           intro t ht
           rcases List.mem_cons.mp ht with rfl | htl
-          · exact ⟨by simp [Bool.eq_false_iff.mpr he], fun ht' => absurd ht' hlg,
+          · exact ⟨hne, hro, fun ht' => absurd ht' hlg,
               fun _ => r7 t (List.mem_append_right _ List.mem_cons_self)⟩
           · exact r5 t htl
 
@@ -1211,14 +1239,16 @@ private theorem symMatchesDef_mkLocal {s : ElfSymDef} (off : Nat)
     SymMatchesDef s (mkLocalSymEntry s off) := by
   unfold SymMatchesDef mkLocalSymEntry symBind symType
   simp only [hDef, hGlob, Bool.not_false, Bool.and_self, ↓reduceIte]
-  cases s.isFunc <;> cases s.isHidden <;> decide
+  cases hf : s.isFunc <;> cases hr : s.inRodata <;> cases hh : s.isHidden <;>
+    simp [symDefType, hDef, hf, hr] <;> decide
 
 private theorem symMatchesDef_mkGlobal {s : ElfSymDef} (off : Nat)
     (hlgf : (s.isDefined && !s.isGlobal) = false) :
     SymMatchesDef s (mkGlobalSymEntry s off) := by
   unfold SymMatchesDef mkGlobalSymEntry symBind symType
   simp only [hlgf, Bool.false_eq_true, ↓reduceIte]
-  cases s.isFunc <;> cases s.isDefined <;> cases s.isHidden <;> simp <;> decide
+  cases hf : s.isFunc <;> cases hr : s.inRodata <;> cases hd : s.isDefined <;>
+    cases hh : s.isHidden <;> simp [symDefType, hf, hr, hd] <;> decide
 
 /-- Complete structural soundness of `buildSymTab`. -/
 theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo : Nat)
@@ -1242,7 +1272,10 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
       !r.sym.isEmpty = true ∧ hasNulByte r.sym = false ∧
       ∃ idx, 0 < idx ∧ idx < entries.size ∧ idxMap.get? r.sym = some idx ∧
         HasCStrAt strtab.bytes entries[idx]!.stName r.sym) ∧
-    (∀ ms ∈ inp.mapSyms, ms.name.isEmpty = false ∧ hasNulByte ms.name = false) := by
+    (∀ ms ∈ inp.mapSyms, ms.name.isEmpty = false ∧ hasNulByte ms.name = false) ∧
+    (∀ s ∈ inp.syms, s.inRodata = true →
+      inp.rodata.isEmpty = false ∧ s.isDefined = true ∧ s.isFunc = false ∧
+      s.textOff + s.size ≤ inp.rodata.size) := by
   unfold buildSymTab at h
   by_cases hsn : (inp.syms.any (fun s => hasNulByte s.name)) = true
   · simp [hsn, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
@@ -1265,7 +1298,7 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
         hmn (List.any_eq_true.mpr ⟨ms, hms, by simp [ht]⟩)⟩
   simp only [forIn_loop1_eq, forIn_loop2_eq, forIn_mapSyms_eq, forIn_localSyms_eq,
     forIn_globalSyms_eq] at h
-  cases hl1 : buildSymLoop1 inp.syms {} [] [] with
+  cases hl1 : buildSymLoop1 (!inp.rodata.isEmpty) inp.rodata.size inp.syms {} [] [] with
   | error e => simp [hl1, bind, Except.bind] at h
   | ok p1 =>
     rcases p1 with ⟨seen1, loc, glob1⟩
@@ -1291,7 +1324,7 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
       simp only [Prod.mk.injEq] at hEqFinal
       rcases hEqFinal with ⟨rfl, rfl, rfl, rfl⟩
       have ⟨hSeen1, hNodup1, hLoc1, _, hSyms1, _, _, hLocNul1, hGlobNul1⟩ :=
-        buildSymLoop1_inv inp.syms {} seen1 [] [] loc glob1
+        buildSymLoop1_inv (!inp.rodata.isEmpty) inp.rodata.size inp.syms {} seen1 [] [] loc glob1
           (fun x => by simp) List.nodup_nil (fun _ hm => by cases hm) (fun _ hm => by cases hm)
           hSymNul (fun _ hm => by cases hm) (fun _ hm => by cases hm) hl1
       have ⟨_, hNodup2, hGlobSub, hGlobNul2, hRels2⟩ :=
@@ -1319,7 +1352,9 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
       have hPosM : 0 < r1.2.size := by dsimp only [r1]; omega
       have ⟨hwfL, hSzL, hPresL, hLocL, hMapL, hSymsL, _⟩ :=
         buildIndexedSymsLoop_inv mkLocalSymEntry 0 (fun _ _ => rfl)
-          (fun s _ => by unfold symBind mkLocalSymEntry; dsimp only; cases s.isFunc <;> decide)
+          (fun s _ => by
+            unfold symBind mkLocalSymEntry symDefType; dsimp only
+            cases s.isDefined <;> cases s.isFunc <;> cases s.inRodata <;> decide)
           loc r1.1 r1.2 {} 0 hPosM (Nat.zero_le _) hwfM
           (fun i hi => ⟨(hLocM i hi).2, fun _ => (hLocM i hi).1⟩)
           (fun _ _ hg => by simp at hg) hLocNul1 hLocNodup
@@ -1328,8 +1363,8 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
       have ⟨hwfG, hSzG, hPresG, hEntsG, hMapG, hSymsG, hPresIdxG⟩ :=
         buildIndexedSymsLoop_inv mkGlobalSymEntry 1 (fun _ _ => rfl)
           (fun s _ => by
-            unfold symBind mkGlobalSymEntry; dsimp only
-            cases s.isFunc <;> cases s.isDefined <;> decide)
+            unfold symBind mkGlobalSymEntry symDefType; dsimp only
+            cases s.isDefined <;> cases s.isFunc <;> cases s.inRodata <;> decide)
           glob2 r2.1 r2.2.1 r2.2.2 r2.2.1.size hPosL (Nat.le_refl _) hwfL
           (fun i hi => ⟨(hLocL i hi).1, fun hge => by omega⟩) hMapL hGlobNul2 hGlobNodup
       have ⟨tlG, htlG⟩ :=
@@ -1339,10 +1374,13 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
       refine ⟨hwfG, by omega, hSzG, ?_,
         fun i hi => by rw [hPresG i hi]; exact (hLocL i hi).2 (Nat.zero_le _),
         fun i hge hlt => (hEntsG i hlt).2 hge,
-        fun i hlt => (hEntsG i hlt).1, hMapG, ?_, ?_, hMapOk⟩
+        fun i hlt => (hEntsG i hlt).1, hMapG, ?_, ?_, hMapOk,
+        fun s hs hro => by
+          have ht := (hSyms1 s hs).2.1 hro
+          exact ⟨by simpa using ht.1, ht.2⟩⟩
       · rw [hPresG 0 (by omega), hPresL 0 (by omega), hPresM 0 hInitSz, hInit0]
       · intro s hs
-        have ⟨hne, hInLoc, hInGlob⟩ := hSyms1 s hs
+        have ⟨hne, _, hInLoc, hInGlob⟩ := hSyms1 s hs
         refine ⟨hne, hSymNul s hs, ?_⟩
         by_cases hlg : (s.isDefined && !s.isGlobal) = true
         · have hsl := hInLoc hlg
@@ -1557,6 +1595,7 @@ structure Elf64SoundWitness (inp : Elf64Input) (elf : ByteArray) where
   shnum : Nat
   shstrtabIdx : Nat
   shoff : Nat
+  rodataOff : Nat
   relaOff : Nat
   symOff : Nat
   strOff : Nat
@@ -1590,6 +1629,21 @@ structure Elf64SoundWitness (inp : Elf64Input) (elf : ByteArray) where
   /-- Exact `.text` byte embedding at `[64, 64 + inp.text.size)`. -/
   text_bounds : 64 + inp.text.size ≤ shoff
   text_exact : elf.extract 64 (64 + inp.text.size) = inp.text
+  /-- Optional `.rodata` (`shdrs[2]`): power-of-2 alignment, read-only `SHF_ALLOC`, verbatim. -/
+  rodata_align_pow2 : inp.rodata.isEmpty = false → isPow2Nat inp.rodataAlign = true
+  rodata_bounds :
+    inp.rodata.isEmpty = false →
+    64 + inp.text.size ≤ rodataOff ∧ rodataOff + inp.rodata.size ≤ relaOff
+  rodata_off_align : inp.rodata.isEmpty = false → rodataOff % max 8 inp.rodataAlign = 0
+  rodata_exact :
+    inp.rodata.isEmpty = false → elf.extract rodataOff (rodataOff + inp.rodata.size) = inp.rodata
+  rodata_shdr :
+    inp.rodata.isEmpty = false →
+    shdrs[2]! =
+      { shName := shdrs[2]!.shName, shType := 1, shFlags := 2, shAddr := 0,
+        shOffset := UInt64.ofNat rodataOff, shSize := UInt64.ofNat inp.rodata.size,
+        shLink := 0, shInfo := 0, shAddrAlign := UInt64.ofNat (max 8 inp.rodataAlign),
+        shEntSize := 0 }
   /-- Every section header `i < shnum` is serialized verbatim at `shoff + 64 * i`. -/
   shdr_at : ∀ i (hi : i < shdrs.size), ShdrAt elf (shoff + 64 * i) shdrs[i]
   /-- `.text` section header (`shdrs[1]`): `SHT_PROGBITS`, `SHF_ALLOC | SHF_EXECINSTR` (W^X). -/
@@ -1657,11 +1711,30 @@ structure Elf64SoundWitness (inp : Elf64Input) (elf : ByteArray) where
         SymMatchesDef s symEntries[idx]! ∧
         SymEntryAt elf (symOff + 24 * idx) symEntries[idx]! ∧
         HasCStrAt strtabBytes symEntries[idx]!.stName s.name
-  /-- `.shstrtab` embedded verbatim and resolves `.text`, `.note.GNU-stack`, `.rela.text`,
-  `.symtab`, `.strtab`, and `.shstrtab` names. -/
+  /-- Every `.rodata` symbol (`s.inRodata = true`) is defined, non-func, and within `.rodata`. -/
+  sym_rodata_wf :
+    ∀ s ∈ inp.syms, s.inRodata = true →
+      inp.rodata.isEmpty = false ∧ s.isDefined = true ∧ s.isFunc = false ∧
+      s.textOff + s.size ≤ inp.rodata.size
+  /-- Every relocation targeting a declared `s ∈ inp.syms` resolves to `s`'s `.symtab` entry. -/
+  rela_sym_matches :
+    ∀ (j : Nat) (hj : j < inp.relocs.length),
+      ∀ s ∈ inp.syms, inp.relocs[j].sym = s.name →
+      ∃ symIdx < symEntries.size,
+        0 < symIdx ∧
+        SymEntryAt elf (symOff + 24 * symIdx) symEntries[symIdx]! ∧
+        SymMatchesDef s symEntries[symIdx]! ∧
+        HasCStrAt strtabBytes symEntries[symIdx]!.stName s.name ∧
+        let r := inp.relocs[j]
+        let rInfo : UInt64 :=
+          (UInt64.ofNat symIdx <<< 32) ||| UInt64.ofNat (relocTypeCode r.kind)
+        RelaEntryAt elf (relaOff + 24 * j) (UInt64.ofNat r.offset) rInfo r.addend
+  /-- `.shstrtab` embedded verbatim and resolves `.text`, optional `.rodata`, `.note.GNU-stack`,
+  `.rela.text`, `.symtab`, `.strtab`, and `.shstrtab` names. -/
   shstr_bounds : shstrOff + shstrBytes.size ≤ shoff
   shstr_exact : elf.extract shstrOff (shstrOff + shstrBytes.size) = shstrBytes
   shstr_text_name : HasCStrAt shstrBytes shdrs[1]!.shName ".text"
+  shstr_rodata_name : inp.rodata.isEmpty = false → HasCStrAt shstrBytes shdrs[2]!.shName ".rodata"
   shstr_note_name :
     let noteIdx := if inp.rodata.isEmpty then 2 else 3
     HasCStrAt shstrBytes shdrs[noteIdx]!.shName ".note.GNU-stack"
@@ -1756,281 +1829,340 @@ theorem serializeElf64_sound (inp : Elf64Input) (elf : ByteArray)
     (h : serializeElf64 inp = .ok elf) :
     Nonempty (Elf64SoundWitness inp elf) := by
   unfold serializeElf64 at h
-  cases hsym : buildSymTab inp with
-  | error e => simp [hsym, bind, Except.bind] at h
-  | ok symRes =>
-    rcases symRes with ⟨symEntries, symShInfo, strtab, idxMap⟩
-    rw [hsym, except_bind_ok] at h
-    dsimp only at h
-    erw [forIn_relas_eq] at h
-    simp only [forIn_syms_eq, forIn_zeros64_except, forIn_shdrs_eq, bind, Except.bind] at h
-    cases hrel : serializeRelasLoop inp.text.size idxMap inp.relocs ByteArray.empty with
-    | error e => simp [hrel] at h
-    | ok relaTail =>
-      have hsecNul :
-          ([".text", ".rodata", ".note.GNU-stack", ".rela.text", ".symtab", ".strtab",
-            ".shstrtab"].any hasNulByte) = false := by decide
-      simp only [hrel, hsecNul, Bool.false_eq_true, ↓reduceIte, pure, Except.pure] at h
-      have hSymSnd := buildSymTab_sound inp symEntries symShInfo strtab idxMap hsym
-      rcases hSymSnd with ⟨hStrWf, hShPos, hShLe, hUndef0, hLocLt, hGlobGe, _, hIdxBnd,
-        hSymDefs, hRelSyms, _⟩
-      have hRelSnd := serializeRelasLoop_sound inp.text.size idxMap inp.relocs
-        ByteArray.empty relaTail hrel
-      rcases hRelSnd with ⟨relaTail', hRelaEq, hRelaSz, hRelaAt⟩
-      rw [ba_empty_append] at hRelaEq; subst hRelaEq
-      have ⟨symTail, hSymBytesEq, hSymBytesSz, hSymAt⟩ :=
-        serializeRecordsLoop_sound pushSymEntry 24 pushSymEntry_eq_append
-          (fun e => by simp only [pushSymEntry_size, ba_empty_size])
-          symEntries.toList ByteArray.empty
-      rw [ba_empty_append] at hSymBytesEq
-      let z64 : ByteArray := (List.range' 0 64).foldl (fun b _ => b.push 0) ByteArray.empty
-      have hz64 : z64.size = 64 := by
-        rw [foldl_push_zero_size, ba_empty_size, List.length_range']
-      let hasRodata := !inp.rodata.isEmpty
-      let noteIdx := if hasRodata then 3 else 2
-      let symtabIdx := noteIdx + 2
-      let strtabIdx := noteIdx + 3
-      let shstrtabIdx := noteIdx + 4
-      let shnum := noteIdx + 5
-      let p1 := StrTab.empty.intern ".text"
-      let p2 := if hasRodata then p1.2.intern ".rodata" else (0, p1.2)
-      let p3 := p2.2.intern ".note.GNU-stack"
-      let p4 := p3.2.intern ".rela.text"
-      let p5 := p4.2.intern ".symtab"
-      let p6 := p5.2.intern ".strtab"
-      let p7 := p6.2.intern ".shstrtab"
-      let shstr := p7.2
-      let bText := z64 ++ inp.text
-      have hbTextSz : bText.size = 64 + inp.text.size := by rw [ba_size_append, hz64]
-      let bRod : ByteArray :=
-        if hasRodata then padTo8 bText ++ inp.rodata else bText
-      have hRodPad : ∃ rodSeg : ByteArray, bRod = bText ++ rodSeg := by
-        cases hhr : hasRodata with
-        | false => exact ⟨ByteArray.empty, by simp [bRod, hhr]⟩
-        | true =>
-          rcases padTo8_spec bText with ⟨padR, _, hpadR, _⟩
-          exact ⟨padR ++ inp.rodata, by simp [bRod, hhr, hpadR, ba_append_assoc]⟩
-      rcases hRodPad with ⟨rodSeg, hbRodEq⟩
-      rcases padTo8_spec bRod with ⟨padRela, _, hpadRela, _⟩
-      let bRelaPre := padTo8 bRod
-      let relaOff := bRelaPre.size
-      let bRela := bRelaPre ++ relaTail
-      rcases padTo8_spec bRela with ⟨padSym, _, hpadSym, _⟩
-      let bSymPre := padTo8 bRela
-      let symOff := bSymPre.size
-      let bSym := bSymPre ++ symTail
-      let strOff := bSym.size
-      let bStr := bSym ++ strtab.bytes
-      let shstrOff := bStr.size
-      let bShstr := bStr ++ shstr.bytes
-      rcases padTo8_spec bShstr with ⟨padSh, _, hpadSh, hshAlign⟩
-      let bShPre := padTo8 bShstr
-      let shoff := bShPre.size
-      let shdrs : Array Shdr :=
-        let s0 : Array Shdr := #[
-          { shName := 0, shType := 0, shFlags := 0, shAddr := 0, shOffset := 0, shSize := 0,
-            shLink := 0, shInfo := 0, shAddrAlign := 0, shEntSize := 0 },
-          { shName := p1.1, shType := 1, shFlags := 6, shAddr := 0,
-            shOffset := UInt64.ofNat z64.size, shSize := UInt64.ofNat inp.text.size,
-            shLink := 0, shInfo := 0, shAddrAlign := UInt64.ofNat (max 1 inp.textAlign),
-            shEntSize := 0 }
-        ]
-        let s1 := if hasRodata then
-          s0.push {
-            shName := p2.1, shType := 1, shFlags := 2, shAddr := 0,
-            shOffset := UInt64.ofNat (padTo8 bText).size, shSize := UInt64.ofNat inp.rodata.size,
-            shLink := 0, shInfo := 0, shAddrAlign := 8, shEntSize := 0
-          }
-        else s0
-        s1
-          |>.push { shName := p3.1, shType := 1, shFlags := 0, shAddr := 0,
-                    shOffset := UInt64.ofNat bRod.size, shSize := 0,
-                    shLink := 0, shInfo := 0, shAddrAlign := 1, shEntSize := 0 }
-          |>.push { shName := p4.1, shType := 4, shFlags := 0x40, shAddr := 0,
-                    shOffset := UInt64.ofNat relaOff, shSize := UInt64.ofNat relaTail.size,
-                    shLink := symtabIdx, shInfo := 1, shAddrAlign := 8, shEntSize := 24 }
-          |>.push { shName := p5.1, shType := 2, shFlags := 0, shAddr := 0,
-                    shOffset := UInt64.ofNat symOff, shSize := UInt64.ofNat symTail.size,
-                    shLink := strtabIdx, shInfo := symShInfo, shAddrAlign := 8, shEntSize := 24 }
-          |>.push { shName := p6.1, shType := 3, shFlags := 0, shAddr := 0,
-                    shOffset := UInt64.ofNat strOff, shSize := UInt64.ofNat strtab.bytes.size,
-                    shLink := 0, shInfo := 0, shAddrAlign := 1, shEntSize := 0 }
-          |>.push { shName := p7.1, shType := 3, shFlags := 0, shAddr := 0,
-                    shOffset := UInt64.ofNat shstrOff, shSize := UInt64.ofNat shstr.bytes.size,
-                    shLink := 0, shInfo := 0, shAddrAlign := 1, shEntSize := 0 }
-      have ⟨shTail, hShTailEq, hShTailSz, hShAt⟩ :=
-        serializeRecordsLoop_sound pushShdr 64 pushShdr_eq_append
-          (fun sh => by simp only [pushShdr_size, ba_empty_size]) shdrs.toList bShPre
-      let hdr := pushEhdr ByteArray.empty inp.mach (UInt64.ofNat shoff) shnum shstrtabIdx
-      have hBodyFull : serializeRecordsLoop pushShdr shdrs.toList bShPre =
-          z64 ++ (inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++ symTail ++
-            strtab.bytes ++ shstr.bytes ++ padSh ++ shTail) := by
-        rw [hShTailEq]
-        simp only [bShPre, hpadSh, bShstr, bStr, bSym, bSymPre, hpadSym, bRela, bRelaPre,
-          hpadRela, hbRodEq, bText, ba_append_assoc]
-      have hElfEq : elf = hdr ++ (inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
-          symTail ++ strtab.bytes ++ shstr.bytes ++ padSh ++ shTail) := by
-        have h' : hdr ++ (serializeRecordsLoop pushShdr shdrs.toList bShPre).extract 64
-            (serializeRecordsLoop pushShdr shdrs.toList bShPre).size = elf := by
-          cases hro : inp.rodata.isEmpty <;>
-            simp only [hdr, shoff, shstrOff, strOff, symOff, relaOff, bShPre, bShstr, bStr, bSym,
-              bSymPre, bRela, bRelaPre, bRod, bText, z64, hasRodata, noteIdx, symtabIdx, strtabIdx,
-              shstrtabIdx, shnum, shdrs, shstr, p1, p2, p3, p4, p5, p6, p7, hSymBytesEq, hro,
-              Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h ⊢ <;>
-            exact Except.ok.inj h
-        rw [← h', hBodyFull, ba_size_append, ← hz64, ba_extract_append_right (Nat.le_refl _)]
-        simp only [Nat.sub_self, Nat.add_sub_cancel_left]
-        rw [ba_extract_self]
-      have hHdrF := pushEhdr_fields inp.mach (UInt64.ofNat shoff) shnum shstrtabIdx
-      have hHdrSz : hdr.size = 64 := hHdrF.1
-      have hShnumEq : shnum = if inp.rodata.isEmpty then 7 else 8 := by
-        cases hro : inp.rodata.isEmpty <;> simp [shnum, noteIdx, hasRodata, hro]
-      have hShdrsSz : shdrs.size = shnum := by
-        cases hro : inp.rodata.isEmpty <;> simp [shdrs, shnum, noteIdx, hasRodata, hro]
-      have hShoffSz : shoff = 64 + inp.text.size + rodSeg.size + padRela.size + relaTail.size +
-          padSym.size + symTail.size + strtab.bytes.size + shstr.bytes.size + padSh.size := by
-        simp only [shoff, bShPre, hpadSh, bShstr, bStr, bSym, bSymPre, hpadSym, bRela, bRelaPre,
-          hpadRela, hbRodEq, bText, ba_size_append, hz64]
-      have hRelaOffEq : relaOff = 64 + inp.text.size + rodSeg.size + padRela.size := by
-        simp only [relaOff, bRelaPre, hpadRela, hbRodEq, bText, ba_size_append, hz64]
-      have hSymOffEq : symOff = relaOff + relaTail.size + padSym.size := by
-        simp only [symOff, bSymPre, hpadSym, bRela, relaOff, ba_size_append]
-      have hStrOffEq : strOff = symOff + symTail.size := by
-        simp only [strOff, bSym, symOff, ba_size_append]
-      have hShstrOffEq : shstrOff = strOff + strtab.bytes.size := by
-        simp only [shstrOff, bStr, strOff, ba_size_append]
-      have hShTailSz' : shTail.size = 64 * shnum := by
-        rw [hShTailSz, Array.length_toList, hShdrsSz]
-      have hElfSz : elf.size = shoff + 64 * shnum := by
-        rw [hElfEq, ba_size_append, hHdrSz]
-        simp only [ba_size_append, hShTailSz']; omega
-      have hShstrNames := shstr_names_sound hasRodata
-      have hRead16Elf (off : Nat) (ho : off + 2 ≤ 64) : readU16LE elf off = readU16LE hdr off := by
-        rw [hElfEq, readU16LE_append_left (by omega)]
-      have hRead32Elf (off : Nat) (ho : off + 4 ≤ 64) : readU32LE elf off = readU32LE hdr off := by
-        rw [hElfEq, readU32LE_append_left (by omega)]
-      have hRead64Elf (off : Nat) (ho : off + 8 ≤ 64) : readU64LE elf off = readU64LE hdr off := by
-        rw [hElfEq, readU64LE_append_left (by omega)]
-      have hElfRelaSlice : elf.extract relaOff (relaOff + relaTail.size) = relaTail :=
-        ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ rodSeg ++ padRela)
-          (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
-          (by simp only [ba_size_append, hHdrSz]; omega)
-      have hElfSymSlice : elf.extract symOff (symOff + symTail.size) = symTail :=
-        ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym)
-          (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
-          (by simp only [ba_size_append, hHdrSz]; omega)
-      have hElfStrSlice : elf.extract strOff (strOff + strtab.bytes.size) = strtab.bytes :=
-        ba_extract_of_eq_mid
-          (pre := hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++ symTail)
-          (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
-          (by simp only [ba_size_append, hHdrSz]; omega)
-      have hElfShstrSlice : elf.extract shstrOff (shstrOff + shstr.bytes.size) = shstr.bytes :=
-        ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
-            symTail ++ strtab.bytes)
-          (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
-          (by simp only [ba_size_append, hHdrSz]; omega)
-      have hElfShSlice : elf.extract shoff (shoff + shTail.size) = shTail :=
-        ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
-            symTail ++ strtab.bytes ++ shstr.bytes ++ padSh) (post := ByteArray.empty)
-          (by rw [hElfEq]; simp only [ba_append_assoc, ba_append_empty])
-          (by simp only [ba_size_append, hHdrSz]; omega)
-      have hSymEntryAt : ∀ i (hi : i < symEntries.size),
-          SymEntryAt elf (symOff + 24 * i) symEntries[i] := by
-        intro i hi
-        rcases hSymAt i (by simpa using hi) with ⟨hsz', hext'⟩
-        exact ba_extract_entry_of_slice hElfSymSlice (by omega) hsz' hext'
-      have hShnumLt : shnum < 65536 := by rw [hShnumEq]; cases inp.rodata.isEmpty <;> decide
-      refine ⟨{
-        shnum, shstrtabIdx, shoff, relaOff, symOff, strOff, shstrOff,
-        symEntries, symShInfo, strtabBytes := strtab.bytes, shstrBytes := shstr.bytes, shdrs,
-        shnum_eq := hShnumEq,
-        shstrtabIdx_eq := by omega,
-        shdrs_size := hShdrsSz,
-        shoff_align := hshAlign,
-        elf_size := hElfSz,
-        ehdr_ident := by rw [hElfEq, ba_extract_append_left (by omega)]; exact hHdrF.2.1,
-        ehdr_type := by rw [hRead16Elf 16 (by decide)]; exact hHdrF.2.2.1,
-        ehdr_mach := by rw [hRead16Elf 18 (by decide)]; exact hHdrF.2.2.2.1,
-        ehdr_version := by rw [hRead32Elf 20 (by decide)]; exact hHdrF.2.2.2.2.1,
-        ehdr_entry := by rw [hRead64Elf 24 (by decide)]; exact hHdrF.2.2.2.2.2.1,
-        ehdr_phoff := by rw [hRead64Elf 32 (by decide)]; exact hHdrF.2.2.2.2.2.2.1,
-        ehdr_shoff := by rw [hRead64Elf 40 (by decide)]; exact hHdrF.2.2.2.2.2.2.2.1,
-        ehdr_ehsize := by rw [hRead16Elf 52 (by decide)]; exact hHdrF.2.2.2.2.2.2.2.2.2.1,
-        ehdr_phentsize := by rw [hRead16Elf 54 (by decide)]; exact hHdrF.2.2.2.2.2.2.2.2.2.2.1,
-        ehdr_phnum := by rw [hRead16Elf 56 (by decide)]; exact hHdrF.2.2.2.2.2.2.2.2.2.2.2.1,
-        ehdr_shentsize := by rw [hRead16Elf 58 (by decide)]; exact hHdrF.2.2.2.2.2.2.2.2.2.2.2.2.1,
-        ehdr_shnum := by
-          rw [hRead16Elf 60 (by decide), hHdrF.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
-          exact Nat.mod_eq_of_lt hShnumLt,
-        ehdr_shstrndx := by
-          rw [hRead16Elf 62 (by decide), hHdrF.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
-          exact Nat.mod_eq_of_lt (by omega),
-        text_bounds := by omega,
-        text_exact :=
-          ba_extract_of_eq_mid (pre := hdr) (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
-            hHdrSz,
-        shdr_at := fun i hi => by
-          rcases hShAt i (by simpa using hi) with ⟨hsz', hext'⟩
-          exact ba_extract_entry_of_slice hElfShSlice (by omega) hsz' hext',
-        text_shdr := by cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro, hz64],
-        note_nx_stack := by cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro],
-        rela_shdr := by
-          cases hro : inp.rodata.isEmpty <;>
-            simp [shdrs, hasRodata, hro, noteIdx, symtabIdx, hRelaSz],
-        rela_bounds := by omega,
-        rela_entries := fun j hj => by
-          have ⟨ho, symIdx, hg, hsz', hext'⟩ := hRelaAt j hj
-          have ⟨hvm, _, _, idx', hpos', hlt', hg', hcstr'⟩ :=
-            hRelSyms inp.relocs[j] (List.getElem_mem hj)
-          cases Option.some.inj (hg.symm.trans hg')
-          have heqEnt : symEntries[symIdx]! = symEntries[symIdx] := by simp [hlt']
-          exact ⟨ho, hvm, symIdx, hlt', hpos', heqEnt ▸ hSymEntryAt symIdx hlt', hcstr',
-            ba_extract_entry_of_slice hElfRelaSlice (by omega) hsz' hext'⟩,
-        sym_shdr := by
-          cases hro : inp.rodata.isEmpty <;>
-            simp [shdrs, hasRodata, hro, noteIdx, symtabIdx, strtabIdx, hSymBytesSz],
-        sym_bounds := by simp [hStrOffEq, hSymBytesSz],
-        sym_shinfo_bounds := ⟨hShPos, hShLe⟩,
-        sym_undef0 := hUndef0,
-        sym_local_lt := hLocLt,
-        sym_global_ge := hGlobGe,
-        sym_entry_at := hSymEntryAt,
-        str_bounds := hShstrOffEq.symm,
-        str_exact := hElfStrSlice,
-        sym_def_present := fun s hs => by
-          rcases hSymDefs s hs with ⟨_, _, idx, hlt, _, hLocIdx, hGlobIdx, hMatch, hCStr⟩
-          have heq : symEntries[idx]! = symEntries[idx] := by simp [hlt]
-          exact ⟨idx, hlt, hLocIdx, hGlobIdx, hMatch, heq ▸ hSymEntryAt idx hlt, hCStr⟩,
-        shstr_bounds := by omega,
-        shstr_exact := hElfShstrSlice,
-        shstr_text_name := by
-          rw [show shdrs[1]!.shName = p1.1 by cases hhr : hasRodata <;> simp [shdrs, hhr]]
-          exact hShstrNames.1,
-        shstr_note_name := by
-          dsimp only
-          rw [show shdrs[if inp.rodata.isEmpty then 2 else 3]!.shName = p3.1 by
-            cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]]
-          exact hShstrNames.2.2.1,
-        shstr_rela_name := by
-          dsimp only
-          rw [show shdrs[(if inp.rodata.isEmpty then 2 else 3) + 1]!.shName = p4.1 by
-            cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]]
-          exact hShstrNames.2.2.2.1,
-        shstr_sym_name := by
-          dsimp only
-          rw [show shdrs[(if inp.rodata.isEmpty then 2 else 3) + 2]!.shName = p5.1 by
-            cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]]
-          exact hShstrNames.2.2.2.2.1,
-        shstr_str_name := by
-          dsimp only
-          rw [show shdrs[(if inp.rodata.isEmpty then 2 else 3) + 3]!.shName = p6.1 by
-            cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]]
-          exact hShstrNames.2.2.2.2.2.1,
-        shstr_shstr_name := by
-          rw [show shdrs[shstrtabIdx]!.shName = p7.1 by
-            cases hhr : hasRodata <;> simp [shdrs, shstrtabIdx, noteIdx, hhr]]
-          exact hShstrNames.2.2.2.2.2.2
-      }⟩
+  dsimp only at h
+  cases hral : validateRodataAlign (!inp.rodata.isEmpty) inp.rodataAlign with
+  | error e => rw [hral] at h; cases h
+  | ok u =>
+    rw [hral, except_bind_ok] at h
+    have hRodPow2 : inp.rodata.isEmpty = false → isPow2Nat inp.rodataAlign = true := by
+      intro hhr
+      unfold validateRodataAlign at hral
+      simp only [hhr, Bool.not_false, Bool.true_and] at hral
+      by_cases hp : isPow2Nat inp.rodataAlign = true
+      · exact hp
+      · simp [hp] at hral
+    let hasRodata := !inp.rodata.isEmpty
+    cases hsym : buildSymTab inp with
+    | error e => rw [hsym] at h; cases h
+    | ok symRes =>
+      rcases symRes with ⟨symEntries, symShInfo, strtab, idxMap⟩
+      rw [hsym, except_bind_ok] at h
+      dsimp only at h
+      erw [forIn_relas_eq] at h
+      simp only [forIn_syms_eq, forIn_zeros64_except, forIn_shdrs_eq, bind, Except.bind] at h
+      cases hrel : serializeRelasLoop inp.text.size idxMap inp.relocs ByteArray.empty with
+      | error e => simp [hrel] at h
+      | ok relaTail =>
+        have hsecNul :
+            ([".text", ".rodata", ".note.GNU-stack", ".rela.text", ".symtab", ".strtab",
+              ".shstrtab"].any hasNulByte) = false := by decide
+        simp only [hrel, hsecNul, Bool.false_eq_true, ↓reduceIte, pure, Except.pure] at h
+        have hSymSnd := buildSymTab_sound inp symEntries symShInfo strtab idxMap hsym
+        rcases hSymSnd with ⟨hStrWf, hShPos, hShLe, hUndef0, hLocLt, hGlobGe, _, hIdxBnd,
+          hSymDefs, hRelSyms, _, hSymRo⟩
+        have hRelSnd := serializeRelasLoop_sound inp.text.size idxMap inp.relocs
+          ByteArray.empty relaTail hrel
+        rcases hRelSnd with ⟨relaTail', hRelaEq, hRelaSz, hRelaAt⟩
+        rw [ba_empty_append] at hRelaEq; subst hRelaEq
+        have ⟨symTail, hSymBytesEq, hSymBytesSz, hSymAt⟩ :=
+          serializeRecordsLoop_sound pushSymEntry 24 pushSymEntry_eq_append
+            (fun e => by simp only [pushSymEntry_size, ba_empty_size])
+            symEntries.toList ByteArray.empty
+        rw [ba_empty_append] at hSymBytesEq
+        let z64 : ByteArray := (List.range' 0 64).foldl (fun b _ => b.push 0) ByteArray.empty
+        have hz64 : z64.size = 64 := by
+          rw [foldl_push_zero_size, ba_empty_size, List.length_range']
+        let effRodataAlign := max 8 inp.rodataAlign
+        let noteIdx := if hasRodata then 3 else 2
+        let symtabIdx := noteIdx + 2
+        let strtabIdx := noteIdx + 3
+        let shstrtabIdx := noteIdx + 4
+        let shnum := noteIdx + 5
+        let p1 := StrTab.empty.intern ".text"
+        let p2 := if hasRodata then p1.2.intern ".rodata" else (0, p1.2)
+        let p3 := p2.2.intern ".note.GNU-stack"
+        let p4 := p3.2.intern ".rela.text"
+        let p5 := p4.2.intern ".symtab"
+        let p6 := p5.2.intern ".strtab"
+        let p7 := p6.2.intern ".shstrtab"
+        let shstr := p7.2
+        let bText := z64 ++ inp.text
+        have hbTextSz : bText.size = 64 + inp.text.size := by rw [ba_size_append, hz64]
+        let rodataOff := if hasRodata then (padToAlign effRodataAlign bText).size else 0
+        rcases padToAlign_spec effRodataAlign bText with ⟨padR, _, hpadR, hRodMod⟩
+        let bRod : ByteArray :=
+          if hasRodata then padToAlign effRodataAlign bText ++ inp.rodata else bText
+        let rodSeg : ByteArray := if hasRodata then padR ++ inp.rodata else ByteArray.empty
+        have hbRodEq : bRod = bText ++ rodSeg := by
+          cases hhr : hasRodata with
+          | false => simp [bRod, rodSeg, hhr]
+          | true => simp [bRod, rodSeg, hhr, hpadR, ba_append_assoc]
+        rcases padTo8_spec bRod with ⟨padRela, _, hpadRela, _⟩
+        let bRelaPre := padTo8 bRod
+        let relaOff := bRelaPre.size
+        let bRela := bRelaPre ++ relaTail
+        rcases padTo8_spec bRela with ⟨padSym, _, hpadSym, _⟩
+        let bSymPre := padTo8 bRela
+        let symOff := bSymPre.size
+        let bSym := bSymPre ++ symTail
+        let strOff := bSym.size
+        let bStr := bSym ++ strtab.bytes
+        let shstrOff := bStr.size
+        let bShstr := bStr ++ shstr.bytes
+        rcases padTo8_spec bShstr with ⟨padSh, _, hpadSh, hshAlign⟩
+        let bShPre := padTo8 bShstr
+        let shoff := bShPre.size
+        let shdrs : Array Shdr :=
+          let s0 : Array Shdr := #[
+            { shName := 0, shType := 0, shFlags := 0, shAddr := 0, shOffset := 0, shSize := 0,
+              shLink := 0, shInfo := 0, shAddrAlign := 0, shEntSize := 0 },
+            { shName := p1.1, shType := 1, shFlags := 6, shAddr := 0,
+              shOffset := UInt64.ofNat z64.size, shSize := UInt64.ofNat inp.text.size,
+              shLink := 0, shInfo := 0, shAddrAlign := UInt64.ofNat (max 1 inp.textAlign),
+              shEntSize := 0 }
+          ]
+          let s1 := if hasRodata then
+            s0.push {
+              shName := p2.1, shType := 1, shFlags := 2, shAddr := 0,
+              shOffset := UInt64.ofNat (padToAlign effRodataAlign bText).size,
+              shSize := UInt64.ofNat inp.rodata.size,
+              shLink := 0, shInfo := 0, shAddrAlign := UInt64.ofNat effRodataAlign, shEntSize := 0
+            }
+          else s0
+          s1
+            |>.push { shName := p3.1, shType := 1, shFlags := 0, shAddr := 0,
+                      shOffset := UInt64.ofNat bRod.size, shSize := 0,
+                      shLink := 0, shInfo := 0, shAddrAlign := 1, shEntSize := 0 }
+            |>.push { shName := p4.1, shType := 4, shFlags := 0x40, shAddr := 0,
+                      shOffset := UInt64.ofNat relaOff, shSize := UInt64.ofNat relaTail.size,
+                      shLink := symtabIdx, shInfo := 1, shAddrAlign := 8, shEntSize := 24 }
+            |>.push { shName := p5.1, shType := 2, shFlags := 0, shAddr := 0,
+                      shOffset := UInt64.ofNat symOff, shSize := UInt64.ofNat symTail.size,
+                      shLink := strtabIdx, shInfo := symShInfo, shAddrAlign := 8, shEntSize := 24 }
+            |>.push { shName := p6.1, shType := 3, shFlags := 0, shAddr := 0,
+                      shOffset := UInt64.ofNat strOff, shSize := UInt64.ofNat strtab.bytes.size,
+                      shLink := 0, shInfo := 0, shAddrAlign := 1, shEntSize := 0 }
+            |>.push { shName := p7.1, shType := 3, shFlags := 0, shAddr := 0,
+                      shOffset := UInt64.ofNat shstrOff, shSize := UInt64.ofNat shstr.bytes.size,
+                      shLink := 0, shInfo := 0, shAddrAlign := 1, shEntSize := 0 }
+        have ⟨shTail, hShTailEq, hShTailSz, hShAt⟩ :=
+          serializeRecordsLoop_sound pushShdr 64 pushShdr_eq_append
+            (fun sh => by simp only [pushShdr_size, ba_empty_size]) shdrs.toList bShPre
+        let hdr := pushEhdr ByteArray.empty inp.mach (UInt64.ofNat shoff) shnum shstrtabIdx
+        have hBodyFull : serializeRecordsLoop pushShdr shdrs.toList bShPre =
+            z64 ++ (inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++ symTail ++
+              strtab.bytes ++ shstr.bytes ++ padSh ++ shTail) := by
+          rw [hShTailEq]
+          simp only [bShPre, hpadSh, bShstr, bStr, bSym, bSymPre, hpadSym, bRela, bRelaPre,
+            hpadRela, hbRodEq, bText, ba_append_assoc]
+        have hElfEq : elf = hdr ++ (inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
+            symTail ++ strtab.bytes ++ shstr.bytes ++ padSh ++ shTail) := by
+          have h' : hdr ++ (serializeRecordsLoop pushShdr shdrs.toList bShPre).extract 64
+              (serializeRecordsLoop pushShdr shdrs.toList bShPre).size = elf := by
+            cases hro : inp.rodata.isEmpty <;>
+              simp only [hdr, shoff, shstrOff, strOff, symOff, relaOff, bShPre, bShstr, bStr, bSym,
+                bSymPre, bRela, bRelaPre, bRod, bText, z64, hasRodata, noteIdx, symtabIdx,
+                strtabIdx, shstrtabIdx, shnum, shdrs, shstr, p1, p2, p3, p4, p5, p6, p7,
+                hSymBytesEq, hro, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                at h ⊢ <;>
+              exact Except.ok.inj h
+          rw [← h', hBodyFull, ba_size_append, ← hz64, ba_extract_append_right (Nat.le_refl _)]
+          simp only [Nat.sub_self, Nat.add_sub_cancel_left]
+          rw [ba_extract_self]
+        have hHdrF := pushEhdr_fields inp.mach (UInt64.ofNat shoff) shnum shstrtabIdx
+        have hHdrSz : hdr.size = 64 := hHdrF.1
+        have hShnumEq : shnum = if inp.rodata.isEmpty then 7 else 8 := by
+          cases hro : inp.rodata.isEmpty <;> simp [shnum, noteIdx, hasRodata, hro]
+        have hShdrsSz : shdrs.size = shnum := by
+          cases hro : inp.rodata.isEmpty <;> simp [shdrs, shnum, noteIdx, hasRodata, hro]
+        have hShoffSz : shoff = 64 + inp.text.size + rodSeg.size + padRela.size + relaTail.size +
+            padSym.size + symTail.size + strtab.bytes.size + shstr.bytes.size + padSh.size := by
+          simp only [shoff, bShPre, hpadSh, bShstr, bStr, bSym, bSymPre, hpadSym, bRela, bRelaPre,
+            hpadRela, hbRodEq, bText, ba_size_append, hz64]
+        have hRelaOffEq : relaOff = 64 + inp.text.size + rodSeg.size + padRela.size := by
+          simp only [relaOff, bRelaPre, hpadRela, hbRodEq, bText, ba_size_append, hz64]
+        have hSymOffEq : symOff = relaOff + relaTail.size + padSym.size := by
+          simp only [symOff, bSymPre, hpadSym, bRela, relaOff, ba_size_append]
+        have hStrOffEq : strOff = symOff + symTail.size := by
+          simp only [strOff, bSym, symOff, ba_size_append]
+        have hShstrOffEq : shstrOff = strOff + strtab.bytes.size := by
+          simp only [shstrOff, bStr, strOff, ba_size_append]
+        have hShTailSz' : shTail.size = 64 * shnum := by
+          rw [hShTailSz, Array.length_toList, hShdrsSz]
+        have hElfSz : elf.size = shoff + 64 * shnum := by
+          rw [hElfEq, ba_size_append, hHdrSz]
+          simp only [ba_size_append, hShTailSz']; omega
+        have hShstrNames := shstr_names_sound hasRodata
+        have hRead16Elf (off : Nat) (ho : off + 2 ≤ 64) :
+            readU16LE elf off = readU16LE hdr off := by
+          rw [hElfEq, readU16LE_append_left (by omega)]
+        have hRead32Elf (off : Nat) (ho : off + 4 ≤ 64) :
+            readU32LE elf off = readU32LE hdr off := by
+          rw [hElfEq, readU32LE_append_left (by omega)]
+        have hRead64Elf (off : Nat) (ho : off + 8 ≤ 64) :
+            readU64LE elf off = readU64LE hdr off := by
+          rw [hElfEq, readU64LE_append_left (by omega)]
+        have hElfRelaSlice : elf.extract relaOff (relaOff + relaTail.size) = relaTail :=
+          ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ rodSeg ++ padRela)
+            (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
+            (by simp only [ba_size_append, hHdrSz]; omega)
+        have hElfSymSlice : elf.extract symOff (symOff + symTail.size) = symTail :=
+          ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym)
+            (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
+            (by simp only [ba_size_append, hHdrSz]; omega)
+        have hElfStrSlice : elf.extract strOff (strOff + strtab.bytes.size) = strtab.bytes :=
+          ba_extract_of_eq_mid
+            (pre := hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++ symTail)
+            (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
+            (by simp only [ba_size_append, hHdrSz]; omega)
+        have hElfShstrSlice : elf.extract shstrOff (shstrOff + shstr.bytes.size) = shstr.bytes :=
+          ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
+              symTail ++ strtab.bytes)
+            (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
+            (by simp only [ba_size_append, hHdrSz]; omega)
+        have hElfShSlice : elf.extract shoff (shoff + shTail.size) = shTail :=
+          ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
+              symTail ++ strtab.bytes ++ shstr.bytes ++ padSh) (post := ByteArray.empty)
+            (by rw [hElfEq]; simp only [ba_append_assoc, ba_append_empty])
+            (by simp only [ba_size_append, hHdrSz]; omega)
+        have hSymEntryAt : ∀ i (hi : i < symEntries.size),
+            SymEntryAt elf (symOff + 24 * i) symEntries[i] := by
+          intro i hi
+          rcases hSymAt i (by simpa using hi) with ⟨hsz', hext'⟩
+          exact ba_extract_entry_of_slice hElfSymSlice (by omega) hsz' hext'
+        have hShnumLt : shnum < 65536 := by rw [hShnumEq]; cases inp.rodata.isEmpty <;> decide
+        refine ⟨{
+          shnum, shstrtabIdx, shoff, rodataOff, relaOff, symOff, strOff, shstrOff,
+          symEntries, symShInfo, strtabBytes := strtab.bytes, shstrBytes := shstr.bytes, shdrs,
+          shnum_eq := hShnumEq,
+          shstrtabIdx_eq := by omega,
+          shdrs_size := hShdrsSz,
+          shoff_align := hshAlign,
+          elf_size := hElfSz,
+          ehdr_ident := by rw [hElfEq, ba_extract_append_left (by omega)]; exact hHdrF.2.1,
+          ehdr_type := by rw [hRead16Elf 16 (by decide)]; exact hHdrF.2.2.1,
+          ehdr_mach := by rw [hRead16Elf 18 (by decide)]; exact hHdrF.2.2.2.1,
+          ehdr_version := by rw [hRead32Elf 20 (by decide)]; exact hHdrF.2.2.2.2.1,
+          ehdr_entry := by rw [hRead64Elf 24 (by decide)]; exact hHdrF.2.2.2.2.2.1,
+          ehdr_phoff := by rw [hRead64Elf 32 (by decide)]; exact hHdrF.2.2.2.2.2.2.1,
+          ehdr_shoff := by rw [hRead64Elf 40 (by decide)]; exact hHdrF.2.2.2.2.2.2.2.1,
+          ehdr_ehsize := by rw [hRead16Elf 52 (by decide)]; exact hHdrF.2.2.2.2.2.2.2.2.2.1,
+          ehdr_phentsize := by rw [hRead16Elf 54 (by decide)]; exact hHdrF.2.2.2.2.2.2.2.2.2.2.1,
+          ehdr_phnum := by rw [hRead16Elf 56 (by decide)]; exact hHdrF.2.2.2.2.2.2.2.2.2.2.2.1,
+          ehdr_shentsize := by
+            rw [hRead16Elf 58 (by decide)]; exact hHdrF.2.2.2.2.2.2.2.2.2.2.2.2.1,
+          ehdr_shnum := by
+            rw [hRead16Elf 60 (by decide), hHdrF.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+            exact Nat.mod_eq_of_lt hShnumLt,
+          ehdr_shstrndx := by
+            rw [hRead16Elf 62 (by decide), hHdrF.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
+            exact Nat.mod_eq_of_lt (by omega),
+          text_bounds := by omega,
+          text_exact :=
+            ba_extract_of_eq_mid (pre := hdr) (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
+              hHdrSz,
+          rodata_align_pow2 := hRodPow2,
+          rodata_bounds := fun hne => by
+            have hro : hasRodata = true := by simp [hasRodata, hne]
+            have h1 : rodataOff = (bText ++ padR).size := by
+              simp only [rodataOff, hro, ↓reduceIte, hpadR]
+            have h2 : relaOff = (bText ++ padR ++ inp.rodata ++ padRela).size := by
+              simp only [relaOff, bRelaPre, hpadRela, hbRodEq, rodSeg, hro, ↓reduceIte,
+                ba_append_assoc]
+            rw [ba_size_append, hbTextSz] at h1
+            simp only [ba_size_append, hbTextSz] at h2
+            omega,
+          rodata_off_align := fun hne => by
+            have hro : hasRodata = true := by simp [hasRodata, hne]
+            have hm : max 1 effRodataAlign = effRodataAlign := by dsimp [effRodataAlign]; omega
+            simpa only [rodataOff, hro, ↓reduceIte, hm] using hRodMod,
+          rodata_exact := fun hne => by
+            have hro : hasRodata = true := by simp [hasRodata, hne]
+            have hpre : (hdr ++ inp.text ++ padR).size = rodataOff := by
+              simp only [rodataOff, hro, ↓reduceIte, hpadR, ba_size_append, hHdrSz, hbTextSz]
+            exact ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ padR)
+              (post := padRela ++ relaTail ++ padSym ++ symTail ++ strtab.bytes ++ shstr.bytes ++
+                padSh ++ shTail)
+              (by rw [hElfEq]; simp only [rodSeg, hro, ↓reduceIte, ba_append_assoc])
+              hpre,
+          rodata_shdr := fun hne => by
+            have hro : hasRodata = true := by simp [hasRodata, hne]
+            simp [shdrs, hasRodata, hro, rodataOff, effRodataAlign],
+          shdr_at := fun i hi => by
+            rcases hShAt i (by simpa using hi) with ⟨hsz', hext'⟩
+            exact ba_extract_entry_of_slice hElfShSlice (by omega) hsz' hext',
+          text_shdr := by cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro, hz64],
+          note_nx_stack := by cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro],
+          rela_shdr := by
+            cases hro : inp.rodata.isEmpty <;>
+              simp [shdrs, hasRodata, hro, noteIdx, symtabIdx, hRelaSz],
+          rela_bounds := by omega,
+          rela_entries := fun j hj => by
+            have ⟨ho, symIdx, hg, hsz', hext'⟩ := hRelaAt j hj
+            have ⟨hvm, _, _, idx', hpos', hlt', hg', hcstr'⟩ :=
+              hRelSyms inp.relocs[j] (List.getElem_mem hj)
+            cases Option.some.inj (hg.symm.trans hg')
+            have heqEnt : symEntries[symIdx]! = symEntries[symIdx] := by simp [hlt']
+            exact ⟨ho, hvm, symIdx, hlt', hpos', heqEnt ▸ hSymEntryAt symIdx hlt', hcstr',
+              ba_extract_entry_of_slice hElfRelaSlice (by omega) hsz' hext'⟩,
+          sym_shdr := by
+            cases hro : inp.rodata.isEmpty <;>
+              simp [shdrs, hasRodata, hro, noteIdx, symtabIdx, strtabIdx, hSymBytesSz],
+          sym_bounds := by simp [hStrOffEq, hSymBytesSz],
+          sym_shinfo_bounds := ⟨hShPos, hShLe⟩,
+          sym_undef0 := hUndef0,
+          sym_local_lt := hLocLt,
+          sym_global_ge := hGlobGe,
+          sym_entry_at := hSymEntryAt,
+          str_bounds := hShstrOffEq.symm,
+          str_exact := hElfStrSlice,
+          sym_def_present := fun s hs => by
+            rcases hSymDefs s hs with ⟨_, _, idx, hlt, _, hLocIdx, hGlobIdx, hMatch, hCStr⟩
+            have heq : symEntries[idx]! = symEntries[idx] := by simp [hlt]
+            exact ⟨idx, hlt, hLocIdx, hGlobIdx, hMatch, heq ▸ hSymEntryAt idx hlt, hCStr⟩,
+          sym_rodata_wf := hSymRo,
+          rela_sym_matches := fun j hj s hs heq => by
+            have ⟨_, symIdx, hg, hsz', hext'⟩ := hRelaAt j hj
+            have ⟨_, _, idxS, hltS, hgS, _, _, hMatch, hCStrS⟩ := hSymDefs s hs
+            have hpos := (hIdxBnd s.name idxS hgS).1
+            rw [heq] at hg
+            cases Option.some.inj (hg.symm.trans hgS)
+            have heqEnt : symEntries[symIdx]! = symEntries[symIdx] := by simp [hltS]
+            exact ⟨symIdx, hltS, hpos, heqEnt ▸ hSymEntryAt symIdx hltS, hMatch, hCStrS,
+              ba_extract_entry_of_slice hElfRelaSlice (by omega) hsz' hext'⟩,
+          shstr_bounds := by omega,
+          shstr_exact := hElfShstrSlice,
+          shstr_text_name := by
+            rw [show shdrs[1]!.shName = p1.1 by cases hhr : hasRodata <;> simp [shdrs, hhr]]
+            exact hShstrNames.1,
+          shstr_rodata_name := fun hne => by
+            rw [show shdrs[2]!.shName = p2.1 by simp [shdrs, hasRodata, hne]]
+            exact hShstrNames.2.1 (by simp [hasRodata, hne]),
+          shstr_note_name := by
+            dsimp only
+            rw [show shdrs[if inp.rodata.isEmpty then 2 else 3]!.shName = p3.1 by
+              cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]]
+            exact hShstrNames.2.2.1,
+          shstr_rela_name := by
+            dsimp only
+            rw [show shdrs[(if inp.rodata.isEmpty then 2 else 3) + 1]!.shName = p4.1 by
+              cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]]
+            exact hShstrNames.2.2.2.1,
+          shstr_sym_name := by
+            dsimp only
+            rw [show shdrs[(if inp.rodata.isEmpty then 2 else 3) + 2]!.shName = p5.1 by
+              cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]]
+            exact hShstrNames.2.2.2.2.1,
+          shstr_str_name := by
+            dsimp only
+            rw [show shdrs[(if inp.rodata.isEmpty then 2 else 3) + 3]!.shName = p6.1 by
+              cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]]
+            exact hShstrNames.2.2.2.2.2.1,
+          shstr_shstr_name := by
+            rw [show shdrs[shstrtabIdx]!.shName = p7.1 by
+              cases hhr : hasRodata <;> simp [shdrs, shstrtabIdx, noteIdx, hhr]]
+            exact hShstrNames.2.2.2.2.2.2
+        }⟩
 
 /-- Direct `.text` byte embedding corollary: `elf.extract 64 (64 + inp.text.size) = inp.text`. -/
 theorem serializeElf64_text_exact (inp : Elf64Input) (elf : ByteArray)
@@ -2071,11 +2203,109 @@ theorem serializeElf64_global_func_sym (inp : Elf64Input) (elf : ByteArray)
   obtain ⟨w⟩ := serializeElf64_sound inp elf h
   rcases w.sym_def_present s hmem with ⟨idx, hlt, _, hge, hmatch, hat, hcstr⟩
   have hng : (s.isDefined && !s.isGlobal) = false := by simp [hdef, hglob]
+  have hnotro : s.inRodata = false :=
+    Bool.eq_false_iff.mpr fun hr =>
+      Bool.false_ne_true ((w.sym_rodata_wf s hmem hr).2.2.1.symm.trans hfunc)
   unfold SymMatchesDef at hmatch
   simp only [hdef, hglob, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-    hfunc, Bool.and_self] at hmatch
+    symDefType, symDefShndx, hfunc, hnotro] at hmatch
   exact ⟨w, idx, hge hng, hlt, hmatch.1, hmatch.2.1, hmatch.2.2.2.1,
     hmatch.2.2.2.2.1, hmatch.2.2.2.2.2, hat, hcstr⟩
+
+/-- Direct `.rodata` section soundness corollary (`inp.rodata.isEmpty = false`): aligned at
+`max 8 inp.rodataAlign` (power-of-2), `SHF_ALLOC` only (non-writable, non-executable), and
+byte-exact inside `elf`. -/
+theorem serializeElf64_rodata_section (inp : Elf64Input) (elf : ByteArray)
+    (h : serializeElf64 inp = .ok elf) (hne : inp.rodata.isEmpty = false) :
+    ∃ w : Elf64SoundWitness inp elf,
+      isPow2Nat inp.rodataAlign = true ∧
+      64 + inp.text.size ≤ w.rodataOff ∧
+      w.rodataOff + inp.rodata.size ≤ elf.size ∧
+      w.rodataOff % max 8 inp.rodataAlign = 0 ∧
+      elf.extract w.rodataOff (w.rodataOff + inp.rodata.size) = inp.rodata ∧
+      w.shdrs[2]!.shType = 1 ∧
+      w.shdrs[2]!.shFlags = 2 ∧
+      w.shdrs[2]!.shOffset = UInt64.ofNat w.rodataOff ∧
+      w.shdrs[2]!.shSize = UInt64.ofNat inp.rodata.size ∧
+      w.shdrs[2]!.shAddrAlign = UInt64.ofNat (max 8 inp.rodataAlign) ∧
+      HasCStrAt w.shstrBytes w.shdrs[2]!.shName ".rodata" := by
+  obtain ⟨w⟩ := serializeElf64_sound inp elf h
+  have hb := w.rodata_bounds hne
+  have hr := w.rela_bounds
+  have hs := w.sym_bounds
+  have hst := w.str_bounds
+  have hsh := w.shstr_bounds
+  have he := w.elf_size
+  have hshdr := w.rodata_shdr hne
+  refine ⟨w, w.rodata_align_pow2 hne, hb.1, by omega, w.rodata_off_align hne, w.rodata_exact hne,
+    by rw [hshdr], by rw [hshdr], by rw [hshdr], by rw [hshdr], by rw [hshdr],
+    w.shstr_rodata_name hne⟩
+
+/-- Direct `.rodata` symbol export corollary: every `.rodata` symbol `s ∈ inp.syms`
+(`s.inRodata = true`) appears in `.symtab` (`STT_OBJECT`, `st_shndx = 2`,
+`st_value = s.textOff`, `st_size = s.size`, `STB_LOCAL` or `STB_GLOBAL` per `s.isGlobal`),
+its NUL-terminated name appears in `.strtab`, and its byte slice inside `elf` matches
+`inp.rodata.extract s.textOff (s.textOff + s.size)` verbatim. -/
+theorem serializeElf64_rodata_sym (inp : Elf64Input) (elf : ByteArray)
+    (h : serializeElf64 inp = .ok elf) (s : ElfSymDef)
+    (hmem : s ∈ inp.syms) (hro : s.inRodata = true) :
+    ∃ (w : Elf64SoundWitness inp elf) (idx : Nat),
+      inp.rodata.isEmpty = false ∧
+      s.isDefined = true ∧ s.isFunc = false ∧ s.textOff + s.size ≤ inp.rodata.size ∧
+      (s.isGlobal = false → idx < w.symShInfo) ∧
+      (s.isGlobal = true → w.symShInfo ≤ idx) ∧
+      idx < w.symEntries.size ∧
+      symBind w.symEntries[idx]!.stInfo = (if s.isGlobal then 1 else 0) ∧
+      symType w.symEntries[idx]!.stInfo = 1 ∧
+      w.symEntries[idx]!.stOther = (if s.isHidden then 2 else 0) ∧
+      w.symEntries[idx]!.stShndx = 2 ∧
+      w.symEntries[idx]!.stValue = UInt64.ofNat s.textOff ∧
+      w.symEntries[idx]!.stSize = UInt64.ofNat s.size ∧
+      SymEntryAt elf (w.symOff + 24 * idx) w.symEntries[idx]! ∧
+      HasCStrAt w.strtabBytes w.symEntries[idx]!.stName s.name ∧
+      elf.extract (w.rodataOff + s.textOff) (w.rodataOff + s.textOff + s.size) =
+        inp.rodata.extract s.textOff (s.textOff + s.size) := by
+  obtain ⟨w⟩ := serializeElf64_sound inp elf h
+  have ⟨hne, hdef, hnfunc, hsz⟩ := w.sym_rodata_wf s hmem hro
+  rcases w.sym_def_present s hmem with ⟨idx, hlt, hloc, hglob, hmatch, hat, hcstr⟩
+  have hsub := ba_extract_sub (a := elf) (s1 := w.rodataOff) (e1 := w.rodataOff + inp.rodata.size)
+    (s2 := s.textOff) (e2 := s.textOff + s.size) (by omega)
+  rw [w.rodata_exact hne] at hsub
+  have hslice : elf.extract (w.rodataOff + s.textOff) (w.rodataOff + s.textOff + s.size) =
+      inp.rodata.extract s.textOff (s.textOff + s.size) := by
+    rw [Nat.add_assoc, ← hsub]
+  unfold SymMatchesDef at hmatch
+  cases hg : s.isGlobal <;>
+    simp only [hdef, hg, Bool.not_false, Bool.not_true, Bool.and_self, Bool.and_false,
+      Bool.and_true, Bool.false_eq_true, ↓reduceIte, symDefType, symDefShndx, hnfunc, hro]
+      at hmatch
+  · exact ⟨w, idx, hne, hdef, hnfunc, hsz, fun _ => hloc (by simp [hdef, hg]),
+      fun ht => absurd ht Bool.false_ne_true,
+      hlt, by simp [hmatch.1], hmatch.2.1, hmatch.2.2.1, hmatch.2.2.2.1,
+      hmatch.2.2.2.2.1, hmatch.2.2.2.2.2, hat, hcstr, hslice⟩
+  · exact ⟨w, idx, hne, hdef, hnfunc, hsz,
+      fun hf => absurd hf.symm Bool.false_ne_true, fun _ => hglob (by simp [hdef, hg]),
+      hlt, by simp [hmatch.1], hmatch.2.1, hmatch.2.2.1, hmatch.2.2.2.1,
+      hmatch.2.2.2.2.1, hmatch.2.2.2.2.2, hat, hcstr, hslice⟩
+
+/-- Direct relocation-to-symbol binding corollary: when `.rela.text` relocation `inp.relocs[j]`
+targets a declared symbol `s ∈ inp.syms` (e.g., a `.rodata` `STT_OBJECT` symbol), its
+relocation entry binds `symIdx` directly to `s`'s `.symtab` record and `.strtab` name. -/
+theorem serializeElf64_reloc_to_sym (inp : Elf64Input) (elf : ByteArray)
+    (h : serializeElf64 inp = .ok elf) (j : Nat) (hj : j < inp.relocs.length)
+    (s : ElfSymDef) (hs : s ∈ inp.syms) (heq : inp.relocs[j].sym = s.name) :
+    ∃ (w : Elf64SoundWitness inp elf) (symIdx : Nat),
+      0 < symIdx ∧ symIdx < w.symEntries.size ∧
+      SymEntryAt elf (w.symOff + 24 * symIdx) w.symEntries[symIdx]! ∧
+      SymMatchesDef s w.symEntries[symIdx]! ∧
+      HasCStrAt w.strtabBytes w.symEntries[symIdx]!.stName s.name ∧
+      RelaEntryAt elf (w.relaOff + 24 * j) (UInt64.ofNat inp.relocs[j].offset)
+        ((UInt64.ofNat symIdx <<< 32) ||| UInt64.ofNat (relocTypeCode inp.relocs[j].kind))
+        inp.relocs[j].addend := by
+  obtain ⟨w⟩ := serializeElf64_sound inp elf h
+  rcases w.rela_sym_matches j hj s hs heq with
+    ⟨symIdx, hlt, hpos, hsymAt, hmatch, hcstr, hrela⟩
+  exact ⟨w, symIdx, hpos, hlt, hsymAt, hmatch, hcstr, hrela⟩
 
 /-- Soundness corollary for `serializeCodeBlobElf64`: exact `.text = blob.bytes`, `0` relocs,
 and exported global `STT_FUNC` symbol `symName` at offset `0` with `st_size = blob.bytes.size`. -/
