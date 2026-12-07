@@ -187,6 +187,26 @@ static int v6_check_loop_wr(const RawProg *rp, const Live256 *lv_exit, uint32_t 
     return 1;
 }
 
+static int v6_unique_defs(const RawProg *rp, const RawOp *o, uint32_t n) {
+    Live256 seen = {{0}};
+    for (uint32_t p = 0; p < n; p++) {
+        Live256 od, ou; raw_op_defs_uses(rp, &o[p], &od, &ou);
+        for (int w = 0; w < 4; w++) {
+            if (seen.w[w] & od.w[w]) return 0;
+            seen.w[w] |= od.w[w];
+        }
+    }
+    return 1;
+}
+
+static int v6_no_write(const RawProg *rp, const RawOp *o, uint32_t n, uint16_t slot) {
+    for (uint32_t p = 0; p < n; p++) {
+        Live256 od, ou; raw_op_defs_uses(rp, &o[p], &od, &ou);
+        if (lv_get(&od, slot)) return 0;
+    }
+    return 1;
+}
+
 static int try_emit_std_kernel(const RawProg *rp, const Live256 *live_out, uint32_t st, uint32_t en, uint8_t sink, UOp *u) {
     uint32_t L = en - st;
     if (L < 4 || L > 22) return 0;
@@ -198,7 +218,10 @@ static int try_emit_std_kernel(const RawProg *rp, const Live256 *live_out, uint3
         ((ops[0].aux1 == 2 && ops[2].tag == RT_ST4) || (ops[0].aux1 == 3 && ops[2].tag == RT_ST8)) &&
         ops[2].s1 == ops[1].s0 && ops[3].tag == RT_INCJLT && ops[3].s0 == ops[0].s1) {
         uint16_t idx=ops[3].s0, lim=ops[3].s1, base=(ops[1].s1==ops[0].s0)?ops[1].s2:ops[1].s1, val=ops[2].s0, t0=ops[0].s0, ad=ops[1].s0;
-        if (idx!=base && idx!=val && idx!=lim && t0!=base && t0!=val && t0!=lim && t0!=idx && ad!=base && ad!=val && ad!=lim && ad!=idx) {
+        uint16_t invs[3]={lim,base,val}, outs[3]={idx,ad,t0};
+        if (idx!=base && idx!=val && idx!=lim && t0!=base && t0!=val && t0!=lim && t0!=idx &&
+            ad!=base && ad!=val && ad!=lim && ad!=idx && v6_region_isolated(rp,st,4) &&
+            v6_check_loop_wr(rp,&live_out[en-1],st,4,invs,3,outs,3)) {
             memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_memfill_loop; u->fb_slots=2; u->fb_broff=-1; u->out_slot=255;
             u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)base; u->payload[3]=(uint8_t)val;
             u->payload[4]=(ops[0].aux1==3)?8:4; u->payload[5]=0;
@@ -212,7 +235,10 @@ static int try_emit_std_kernel(const RawProg *rp, const Live256 *live_out, uint3
         ((ops[0].aux1 == 2 && ops[3].tag == RT_ST4) || (ops[0].aux1 == 3 && ops[3].tag == RT_ST8)) &&
         ops[3].s0 == ops[2].s0 && ops[3].s1 == ops[1].s0 && ops[4].tag == RT_INCJLT && ops[4].s0 == ops[0].s1) {
         uint16_t idx=ops[4].s0, lim=ops[4].s1, base=(ops[1].s1==ops[0].s0)?ops[1].s2:ops[1].s1, t0=ops[0].s0, ad=ops[1].s0, vm=ops[2].s0;
-        if (idx!=base && idx!=lim && t0!=base && t0!=lim && t0!=idx && ad!=base && ad!=lim && ad!=idx && vm!=base && vm!=lim && vm!=idx && vm!=ad) {
+        uint16_t invs[2]={lim,base}, outs[4]={idx,ad,t0,vm};
+        if (idx!=base && idx!=lim && t0!=base && t0!=lim && t0!=idx && ad!=base && ad!=lim && ad!=idx &&
+            vm!=base && vm!=lim && vm!=idx && vm!=ad && vm!=t0 && v6_region_isolated(rp,st,5) &&
+            v6_check_loop_wr(rp,&live_out[en-1],st,5,invs,2,outs,4)) {
             memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_memfill_loop; u->fb_slots=2; u->fb_broff=-1; u->out_slot=255;
             u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)base; u->payload[4]=(ops[0].aux1==3)?8:4; u->payload[5]=1;
             u->payload[6]=lv_get(&live_out[en-1],ad)?(uint8_t)ad:sink; u->payload[7]=lv_get(&live_out[en-1],t0)?(uint8_t)t0:sink;
@@ -220,87 +246,20 @@ static int try_emit_std_kernel(const RawProg *rp, const Live256 *live_out, uint3
             return 1;
         }
     }
-    /* 2. memcpy u32 direct */
-    if (L == 7 && ops[0].tag == RT_SHLI && ops[0].mask == ~0ULL && ops[0].aux1 == 2 &&
-        ops[1].tag == RT_ADDM && ops[1].mask == ~0ULL && ((ops[1].s1 == ops[0].s0) ^ (ops[1].s2 == ops[0].s0)) &&
-        ops[2].tag == RT_ADDM && ops[2].mask == ~0ULL && ((ops[2].s1 == ops[0].s0) ^ (ops[2].s2 == ops[0].s0)) &&
-        ops[3].tag == RT_LD4 && ops[4].tag == RT_ST4 && ops[4].s0 == ops[3].s0 &&
-        ops[5].tag == RT_ADDI && ops[5].imm == 1 && ops[5].s0 == ops[0].s1 && ops[5].s1 == ops[0].s1 &&
-        (ops[5].mask == ~0ULL || ops[5].mask == 0xffffffffULL) && ops[6].tag == RT_JULT && ops[6].s0 == ops[0].s1) {
-        uint16_t a1=ops[1].s0, a2=ops[2].s0, b1=(ops[1].s1==ops[0].s0)?ops[1].s2:ops[1].s1, b2=(ops[2].s1==ops[0].s0)?ops[2].s2:ops[2].s1;
-        uint16_t sad=ops[3].s1, dad=ops[4].s1, sbase=0xffff, dbase=0xffff;
-        if (sad==a1 && dad==a2) { sbase=b1; dbase=b2; } else if (sad==a2 && dad==a1) { sbase=b2; dbase=b1; }
-        uint16_t idx=ops[0].s1, lim=ops[6].s1, t0=ops[0].s0, v=ops[3].s0;
-        if (sbase!=0xffff && idx!=lim && idx!=sbase && idx!=dbase && t0!=idx && t0!=lim && t0!=sbase && t0!=dbase &&
-            a1!=idx && a1!=lim && a1!=sbase && a1!=dbase && a1!=t0 && a2!=idx && a2!=lim && a2!=sbase && a2!=dbase && a2!=a1 &&
-            v!=idx && v!=lim && v!=sbase && v!=dbase && v!=dad) {
-            memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_memcpy_loop; u->fb_slots=2; u->fb_broff=-1; u->out_slot=255;
-            u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)dbase; u->payload[3]=(uint8_t)sbase; u->payload[4]=4; u->payload[5]=0;
-            u->payload[6]=lv_get(&live_out[en-1],dad)?(uint8_t)dad:sink; u->payload[7]=lv_get(&live_out[en-1],sad)?(uint8_t)sad:sink;
-            u->payload[12]=lv_get(&live_out[en-1],t0)?(uint8_t)t0:sink; u->payload[13]=lv_get(&live_out[en-1],v)?(uint8_t)v:sink;
-            u->payload[14]=(ops[5].mask==0xffffffffULL)?1:0;
-            return 1;
-        }
-    }
-    /* 3. memcpy u32 with u32 dst offset */
-    if (L == 7 && ops[0].tag == RT_ADDM && ops[0].mask == 0xffffffffULL &&
-        ops[1].tag == RT_SHLI && ops[1].mask == ~0ULL && ops[1].aux1 == 2 && ops[1].s1 == ops[0].s0 &&
-        ops[2].tag == RT_ADDM && ops[2].mask == ~0ULL && ((ops[2].s1 == ops[1].s0) ^ (ops[2].s2 == ops[1].s0)) &&
-        ops[3].tag == RT_LD4X && ops[3].imm == 0 && ops[4].tag == RT_ST4 && ops[4].s0 == ops[3].s0 && ops[4].s1 == ops[2].s0 &&
-        ops[5].tag == RT_ADDI && ops[5].imm == 1 && ops[5].mask == 0xffffffffULL && ops[5].s0 == ops[5].s1 &&
-        ops[6].tag == RT_JULT && ops[6].s0 == ops[5].s0 && ops[3].s2 == ops[5].s0 && ((ops[0].s1 == ops[5].s0) ^ (ops[0].s2 == ops[5].s0))) {
-        uint16_t idx=ops[5].s0, lim=ops[6].s1, doff=(ops[0].s1==idx)?ops[0].s2:ops[0].s1, dbase=(ops[2].s1==ops[1].s0)?ops[2].s2:ops[2].s1, sbase=ops[3].s1;
-        uint16_t t0=ops[0].s0, t1=ops[1].s0, dad=ops[2].s0, v=ops[3].s0;
-        if (idx!=lim && idx!=doff && idx!=dbase && idx!=sbase && t0!=idx && t0!=lim && t0!=doff && t0!=dbase && t0!=sbase &&
-            t1!=idx && t1!=lim && t1!=doff && t1!=dbase && t1!=sbase && dad!=idx && dad!=lim && dad!=doff && dad!=dbase && dad!=sbase &&
-            v!=idx && v!=lim && v!=doff && v!=dbase && v!=sbase && v!=dad && !lv_get(&live_out[en-1],t0) && !lv_get(&live_out[en-1],t1)) {
-            memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_memcpy_loop; u->fb_slots=2; u->fb_broff=-1; u->out_slot=255;
-            u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)dbase; u->payload[3]=(uint8_t)sbase;
-            u->payload[4]=4; u->payload[5]=1; u->payload[8]=(uint8_t)doff;
-            u->payload[6]=lv_get(&live_out[en-1],dad)?(uint8_t)dad:sink; u->payload[7]=sink;
-            u->payload[12]=sink; u->payload[13]=lv_get(&live_out[en-1],v)?(uint8_t)v:sink; u->payload[14]=1;
-            return 1;
-        }
-    }
-    /* 4. 4-stream memcpy */
-    if (L == 21 && ops[0].tag == RT_SHLI && ops[0].aux1 == 2 && ops[1].tag == RT_ADDM &&
-        ops[2].tag == RT_LD4X && ops[2].imm == 0 && ops[3].tag == RT_ST4 && ops[3].s0 == ops[2].s0 && ops[3].s1 == ops[1].s0 &&
-        ops[4].tag == RT_SHLI && ops[4].aux1 == 3 && ops[4].s1 == ops[0].s1 &&
-        ops[5].tag == RT_ADDM && ops[6].tag == RT_SHLI && ops[6].aux1 == 3 && ops[6].s1 == ops[2].s2 &&
-        ops[7].tag == RT_ADDM && ops[8].tag == RT_LD8 && ops[9].tag == RT_ST8 && ops[9].s0 == ops[8].s0 && ops[9].s1 == ops[5].s0 &&
-        ops[10].tag == RT_ADDM && ops[11].tag == RT_ADDM && ops[12].tag == RT_LD8 && ops[13].tag == RT_ST8 && ops[13].s0 == ops[12].s0 && ops[13].s1 == ops[10].s0 &&
-        ops[14].tag == RT_ADDM && ops[15].tag == RT_ADDM && ops[16].tag == RT_LD8 && ops[17].tag == RT_ST8 && ops[17].s0 == ops[16].s0 && ops[17].s1 == ops[14].s0 &&
-        ops[18].tag == RT_ADDI && ops[18].imm == 1 && ops[18].mask == 0xffffffffULL && ops[18].s0 == ops[0].s1 && ops[18].s1 == ops[0].s1 &&
-        ops[19].tag == RT_ADDI && ops[19].imm == 1 && ops[19].mask == 0xffffffffULL && ops[19].s0 == ops[2].s2 && ops[19].s1 == ops[2].s2 &&
-        ops[20].tag == RT_JULT && ops[20].s0 == ops[2].s2) {
-        uint16_t di=ops[0].s1, si=ops[2].s2, lim=ops[20].s1, dt=ops[4].s0, st_s=ops[6].s0;
-        uint16_t d0=(ops[1].s1==ops[0].s0)?ops[1].s2:ops[1].s1, s0=ops[2].s1;
-        uint16_t d1=(ops[5].s1==dt)?ops[5].s2:ops[5].s1, s1=(ops[7].s1==st_s)?ops[7].s2:ops[7].s1;
-        uint16_t d2=(ops[10].s1==dt)?ops[10].s2:ops[10].s1, s2=(ops[11].s1==st_s)?ops[11].s2:ops[11].s1;
-        uint16_t d3=(ops[14].s1==dt)?ops[14].s2:ops[14].s1, s3=(ops[15].s1==st_s)?ops[15].s2:ops[15].s1;
-        uint16_t temps[9]={ops[0].s0,ops[1].s0,ops[2].s0,ops[4].s0,ops[5].s0,ops[6].s0,ops[7].s0,ops[14].s0,ops[15].s0};
-        int ok = (di!=si && di!=lim && si!=lim && ops[8].s1==ops[7].s0 && ops[12].s1==ops[11].s0 && ops[16].s1==ops[15].s0);
-        for (int k=0; k<9 && ok; k++) if (lv_get(&live_out[en-1], temps[k])) ok=0;
-        if (ok) {
-            memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_memcpy4_loop; u->fb_slots=2; u->fb_broff=-1; u->out_slot=255;
-            u->payload[0]=(uint8_t)di; u->payload[1]=(uint8_t)si; u->payload[2]=(uint8_t)lim;
-            u->payload[3]=(uint8_t)d0; u->payload[4]=(uint8_t)s0; u->payload[5]=(uint8_t)d1; u->payload[6]=(uint8_t)s1;
-            u->payload[7]=(uint8_t)d2; u->payload[8]=(uint8_t)s2; u->payload[9]=(uint8_t)d3; u->payload[10]=(uint8_t)s3;
-            return 1;
-        }
-    }
     /* 5. LimbKernel: shl1 */
     if (L == 8 && ops[0].tag == RT_SHLI && ops[0].aux1 == 3 && ops[0].mask == ~0ULL &&
         ops[1].tag == RT_ADDM && ops[1].mask == ~0ULL && ((ops[1].s1 == ops[0].s0) ^ (ops[1].s2 == ops[0].s0)) &&
-        ops[2].tag == RT_LD8 && ops[2].s1 == ops[1].s0 &&
+        ops[2].tag == RT_LD8 && ops[2].mask == ~0ULL && ops[2].s1 == ops[1].s0 &&
         ops[3].tag == RT_SHLI && ops[3].aux1 == 1 && ops[3].mask == ~0ULL && ops[3].s1 == ops[2].s0 &&
         ops[4].tag == RT_OR && ((ops[4].s1 == ops[3].s0) ^ (ops[4].s2 == ops[3].s0)) &&
         ops[5].tag == RT_ST8 && ops[5].s0 == ops[4].s0 && ops[5].s1 == ops[1].s0 &&
         ops[6].tag == RT_LSHRI && ops[6].aux1 == 63 && ops[6].s1 == ops[2].s0 &&
         ops[7].tag == RT_INCJLT && ops[7].s0 == ops[0].s1) {
         uint16_t idx=ops[7].s0, lim=ops[7].s1, base=(ops[1].s1==ops[0].s0)?ops[1].s2:ops[1].s1, carry=(ops[4].s1==ops[3].s0)?ops[4].s2:ops[4].s1;
-        if (ops[6].s0==carry && ops[4].s0==carry && !lv_get(&live_out[en-1],ops[0].s0) && !lv_get(&live_out[en-1],ops[1].s0) &&
-            !lv_get(&live_out[en-1],ops[2].s0) && !lv_get(&live_out[en-1],ops[3].s0) && idx!=lim && idx!=base && idx!=carry && base!=carry) {
+        uint16_t invs[2]={lim,base}, outs[2]={idx,carry};
+        if (ops[6].s0==carry && ops[4].s0==carry && idx!=lim && idx!=base && idx!=carry && base!=carry &&
+            v6_unique_defs(rp,ops,4) && v6_no_write(rp,ops,4,idx) && v6_no_write(rp,ops,4,carry) &&
+            v6_region_isolated(rp,st,8) && v6_check_loop_wr(rp,&live_out[en-1],st,8,invs,2,outs,2)) {
             memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_shl1_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
             u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)base; u->payload[3]=(uint8_t)carry;
             return 1;
@@ -309,16 +268,18 @@ static int try_emit_std_kernel(const RawProg *rp, const Live256 *live_out, uint3
     /* 6. LimbKernel: subb */
     if (L == 8 && ops[0].tag == RT_SHLI && ops[0].aux1 == 3 && ops[0].mask == ~0ULL &&
         ops[1].tag == RT_ADDM && ops[1].mask == ~0ULL && ((ops[1].s1 == ops[0].s0) ^ (ops[1].s2 == ops[0].s0)) &&
-        ops[2].tag == RT_LD8 && ops[2].s1 == ops[1].s0 &&
+        ops[2].tag == RT_LD8 && ops[2].mask == ~0ULL && ops[2].s1 == ops[1].s0 &&
         ops[3].tag == RT_ADDM && ops[3].mask == ~0ULL && ((ops[3].s1 == ops[0].s0) ^ (ops[3].s2 == ops[0].s0)) &&
-        ops[4].tag == RT_LD8 && ops[4].s1 == ops[3].s0 &&
+        ops[4].tag == RT_LD8 && ops[4].mask == ~0ULL && ops[4].s1 == ops[3].s0 &&
         ops[5].tag == RT_SUBB && ops[5].mask == ~0ULL && ops[5].s2 == ops[2].s0 && ops[5].s3 == ops[4].s0 &&
         ops[5].s1 == ops[5].s4 && ops[6].tag == RT_ST8 && ops[6].s0 == ops[5].s0 && ops[6].s1 == ops[1].s0 &&
         ops[7].tag == RT_INCJLT && ops[7].s0 == ops[0].s1) {
         uint16_t idx=ops[7].s0, lim=ops[7].s1, abase=(ops[1].s1==ops[0].s0)?ops[1].s2:ops[1].s1, bbase=(ops[3].s1==ops[0].s0)?ops[3].s2:ops[3].s1, borrow=ops[5].s1;
-        if (!lv_get(&live_out[en-1],ops[0].s0) && !lv_get(&live_out[en-1],ops[1].s0) && !lv_get(&live_out[en-1],ops[2].s0) &&
-            !lv_get(&live_out[en-1],ops[3].s0) && !lv_get(&live_out[en-1],ops[4].s0) && !lv_get(&live_out[en-1],ops[5].s0) &&
-            idx!=lim && idx!=abase && idx!=bbase && idx!=borrow && abase!=borrow && bbase!=borrow) {
+        uint16_t invs[3]={lim,abase,bbase}, outs[2]={idx,borrow};
+        if (idx!=lim && idx!=abase && idx!=bbase && idx!=borrow && abase!=borrow && bbase!=borrow &&
+            v6_unique_defs(rp,ops,6) && v6_no_write(rp,ops,6,idx) && v6_no_write(rp,ops,5,borrow) &&
+            ops[5].s0!=ops[1].s0 && borrow!=ops[1].s0 &&
+            v6_region_isolated(rp,st,8) && v6_check_loop_wr(rp,&live_out[en-1],st,8,invs,3,outs,2)) {
             memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_subb_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
             u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)abase; u->payload[3]=(uint8_t)bbase; u->payload[4]=(uint8_t)borrow;
             return 1;
@@ -337,27 +298,29 @@ static int try_emit_limb_addsub4_v6(const RawProg *rp, const Live256 *live_out, 
     uint16_t idx = o[35].s0, lim = o[36].s1;
     if (o[0].tag!=RT_SHLI || o[0].aux1!=3 || o[0].mask!=~0ULL || o[0].s1!=idx ||
         o[1].tag!=RT_ADDM || o[1].mask!=~0ULL || !((o[1].s1==o[0].s0)^(o[1].s2==o[0].s0)) ||
-        o[2].tag!=RT_LD8 || o[2].s1!=o[1].s0 ||
+        o[2].tag!=RT_LD8 || o[2].mask!=~0ULL || o[2].s1!=o[1].s0 ||
         o[3].tag!=RT_ADDM || o[3].mask!=~0ULL || !((o[3].s1==o[0].s0)^(o[3].s2==o[0].s0)) ||
-        o[4].tag!=RT_LD8 || o[4].s1!=o[3].s0 ||
+        o[4].tag!=RT_LD8 || o[4].mask!=~0ULL || o[4].s1!=o[3].s0 ||
         o[6].tag!=RT_ADDM || o[6].mask!=~0ULL || !((o[6].s1==o[0].s0)^(o[6].s2==o[0].s0)) ||
         o[7].tag!=RT_ST8 || o[7].s0!=o[5].s0 || o[7].s1!=o[6].s0) return 0;
     uint16_t abase = (o[1].s1==o[0].s0)?o[1].s2:o[1].s1, bbase = (o[3].s1==o[0].s0)?o[3].s2:o[3].s1, obase = (o[6].s1==o[0].s0)?o[6].s2:o[6].s1;
     uint16_t va0 = o[2].s0, vb0 = o[4].s0, c0 = o[5].s4, ccur = o[5].s1;
     if (op_tag==RT_ADDC ? !((o[5].s2==va0&&o[5].s3==vb0)||(o[5].s2==vb0&&o[5].s3==va0)) : !(o[5].s2==va0&&o[5].s3==vb0)) return 0;
+    if (!v6_unique_defs(rp, o, 7) || !v6_no_write(rp, o, 5, c0) || !v6_no_write(rp, o, 35, idx)) return 0;
     for (uint32_t k = 1; k < 4; k++) {
         const RawOp *l = &o[8 + (k - 1) * 9];
         if (l[0].tag!=RT_ADDI || l[0].imm!=k || l[0].mask!=~0ULL || l[0].s1!=idx ||
             l[1].tag!=RT_SHLI || l[1].aux1!=3 || l[1].mask!=~0ULL || l[1].s1!=l[0].s0 ||
             l[2].tag!=RT_ADDM || l[2].mask!=~0ULL || !((l[2].s1==l[1].s0&&l[2].s2==abase)||(l[2].s2==l[1].s0&&l[2].s1==abase)) ||
-            l[3].tag!=RT_LD8 || l[3].s1!=l[2].s0 ||
+            l[3].tag!=RT_LD8 || l[3].mask!=~0ULL || l[3].s1!=l[2].s0 ||
             l[4].tag!=RT_ADDM || l[4].mask!=~0ULL || !((l[4].s1==l[1].s0&&l[4].s2==bbase)||(l[4].s2==l[1].s0&&l[4].s1==bbase)) ||
-            l[5].tag!=RT_LD8 || l[5].s1!=l[4].s0 ||
+            l[5].tag!=RT_LD8 || l[5].mask!=~0ULL || l[5].s1!=l[4].s0 ||
             l[6].tag!=op_tag || l[6].mask!=~0ULL || (op_tag==RT_ADDC && l[6].aux1!=64) || l[6].s4!=ccur ||
             l[7].tag!=RT_ADDM || l[7].mask!=~0ULL || !((l[7].s1==l[1].s0&&l[7].s2==obase)||(l[7].s2==l[1].s0&&l[7].s1==obase)) ||
             l[8].tag!=RT_ST8 || l[8].s0!=l[6].s0 || l[8].s1!=l[7].s0) return 0;
         uint16_t vak = l[3].s0, vbk = l[5].s0;
         if (op_tag==RT_ADDC ? !((l[6].s2==vak&&l[6].s3==vbk)||(l[6].s2==vbk&&l[6].s3==vak)) : !(l[6].s2==vak&&l[6].s3==vbk)) return 0;
+        if (!v6_unique_defs(rp, l, 8) || !v6_no_write(rp, l, 6, ccur)) return 0;
         ccur = l[6].s1;
     }
     if (ccur != c0 || idx == c0 || !v6_region_isolated(rp, st, 37)) return 0;
@@ -373,7 +336,7 @@ static int try_emit_limb_mul_v6(const RawProg *rp, const Live256 *live_out, uint
     const RawOp *o = &rp->ops[st];
     if (st + 9 > fn_end || o[0].tag!=RT_SHLI || o[0].aux1!=3 || o[0].mask!=~0ULL ||
         o[1].tag!=RT_ADDM || o[1].mask!=~0ULL || !((o[1].s1==o[0].s0)^(o[1].s2==o[0].s0)) ||
-        o[2].tag!=RT_LD8 || o[2].s1!=o[1].s0 || o[3].tag!=RT_UMULW || o[3].aux1!=64 || o[3].mask!=~0ULL ||
+        o[2].tag!=RT_LD8 || o[2].mask!=~0ULL || o[2].s1!=o[1].s0 || o[3].tag!=RT_UMULW || o[3].aux1!=64 || o[3].mask!=~0ULL ||
         !((o[3].s2==o[2].s0)^(o[3].s3==o[2].s0))) return 0;
     uint32_t d = (o[4].tag==RT_MOVI && o[4].imm==0) ? 1 : 0;
     uint16_t idx = o[0].s1, bbase = (o[1].s1==o[0].s0)?o[1].s2:o[1].s1, ai = (o[3].s2==o[2].s0)?o[3].s3:o[3].s2;
@@ -383,37 +346,39 @@ static int try_emit_limb_mul_v6(const RawProg *rp, const Live256 *live_out, uint
         !((o[5+d].s1==o[0].s0)^(o[5+d].s2==o[0].s0)) || o[6+d].tag!=RT_ST8 || o[6+d].s0!=o[4+d].s0 || o[6+d].s1!=o[5+d].s0) return 0;
     uint16_t carry = (o[4+d].s2==lo0)?o[4+d].s3:o[4+d].s2, c0 = o[4+d].s1, z = o[4+d].s4;
     uint16_t obase = (o[5+d].s1==o[0].s0)?o[5+d].s2:o[5+d].s1;
-    if (d && (z != o[4].s0 || z == idx || z == carry)) return 0;
+    if (d && z != o[4].s0) return 0;
+    if (!v6_unique_defs(rp, o, 7 + d) || !v6_no_write(rp, o, 4 + d, carry)) return 0;
+    if (d && (z == idx || z == carry)) return 0;
     /* 1x mul1 (9 or 10 ops) */
     if (o[7+d].tag==RT_ADDC && o[7+d].aux1==64 && o[7+d].mask==~0ULL && o[7+d].s0==carry && o[7+d].s4==c0 &&
         ((o[7+d].s2==hi0&&o[7+d].s3==z)||(o[7+d].s2==z&&o[7+d].s3==hi0)) &&
-        o[8+d].tag==RT_INCJLT && o[8+d].tgt==st && o[8+d].s0==idx) {
+        o[8+d].tag==RT_INCJLT && o[8+d].tgt==st && o[8+d].s0==idx &&
+        v6_no_write(rp, o, 8 + d, idx) && idx!=carry && v6_region_isolated(rp, st, 9 + d)) {
         uint16_t lim = o[8+d].s1; uint32_t L = 9 + d;
-        if (idx!=carry && v6_region_isolated(rp, st, L)) {
-            uint16_t invs[5] = {lim, bbase, obase, ai, z}, outs[3] = {idx, carry, z};
-            if (v6_check_loop_wr(rp, &live_out[st+L-1], st, L, invs, d ? 4 : 5, outs, d ? 3 : 2)) {
-                memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_mul1_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
-                u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)bbase; u->payload[3]=(uint8_t)obase;
-                u->payload[4]=(uint8_t)ai; u->payload[5]=(uint8_t)carry; u->payload[6]=(uint8_t)z; u->payload[7]=(uint8_t)d;
-                return (int)L;
-            }
+        uint16_t invs[5] = {lim, bbase, obase, ai, z}, outs[3] = {idx, carry, z};
+        if (v6_check_loop_wr(rp, &live_out[st+L-1], st, L, invs, d ? 4 : 5, outs, d ? 3 : 2)) {
+            memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_mul1_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
+            u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)bbase; u->payload[3]=(uint8_t)obase;
+            u->payload[4]=(uint8_t)ai; u->payload[5]=(uint8_t)carry; u->payload[6]=(uint8_t)z; u->payload[7]=(uint8_t)d;
+            return (int)L;
         }
     }
     /* 4x mul1 (34 or 35 ops) */
     uint32_t L4 = 34 + d;
-    if (st + L4 <= fn_end) {
+    if (st + L4 <= fn_end && v6_no_write(rp, o, 32 + d, idx)) {
         uint16_t hprev = hi0, cprev = c0;
         for (uint32_t k = 1; k < 4; k++) {
             const RawOp *l = &o[7 + d + (k - 1) * 8];
             if (l[0].tag!=RT_ADDI || l[0].imm!=k || l[0].mask!=~0ULL || l[0].s1!=idx ||
                 l[1].tag!=RT_SHLI || l[1].aux1!=3 || l[1].mask!=~0ULL || l[1].s1!=l[0].s0 ||
                 l[2].tag!=RT_ADDM || l[2].mask!=~0ULL || !((l[2].s1==l[1].s0&&l[2].s2==bbase)||(l[2].s2==l[1].s0&&l[2].s1==bbase)) ||
-                l[3].tag!=RT_LD8 || l[3].s1!=l[2].s0 ||
+                l[3].tag!=RT_LD8 || l[3].mask!=~0ULL || l[3].s1!=l[2].s0 ||
                 l[4].tag!=RT_UMULW || l[4].aux1!=64 || l[4].mask!=~0ULL || !((l[4].s2==l[3].s0&&l[4].s3==ai)||(l[4].s3==l[3].s0&&l[4].s2==ai)) ||
                 l[5].tag!=RT_ADDC || l[5].aux1!=64 || l[5].mask!=~0ULL || l[5].s4!=cprev ||
                 !((l[5].s2==l[4].s0&&l[5].s3==hprev)||(l[5].s3==l[4].s0&&l[5].s2==hprev)) ||
                 l[6].tag!=RT_ADDM || l[6].mask!=~0ULL || !((l[6].s1==l[1].s0&&l[6].s2==obase)||(l[6].s2==l[1].s0&&l[6].s1==obase)) ||
                 l[7].tag!=RT_ST8 || l[7].s0!=l[5].s0 || l[7].s1!=l[6].s0) return 0;
+            if (!v6_unique_defs(rp, l, 7) || !v6_no_write(rp, l, 6, hprev) || !v6_no_write(rp, l, 5, cprev) || !v6_no_write(rp, l, 7, z)) return 0;
             hprev = l[4].s1; cprev = l[5].s1;
         }
         const RawOp *t = &o[31 + d];
@@ -438,14 +403,15 @@ static int try_emit_mulsub_v6(const RawProg *rp, const Live256 *live_out, uint32
     const RawOp *o = &rp->ops[st];
     if (st + 12 > fn_end || o[0].tag!=RT_SHLI || o[0].aux1!=3 || o[0].mask!=~0ULL ||
         o[1].tag!=RT_ADDM || o[1].mask!=~0ULL || !((o[1].s1==o[0].s0)^(o[1].s2==o[0].s0)) ||
-        o[2].tag!=RT_LD8 || o[2].s1!=o[1].s0 || o[3].tag!=RT_UMULW || o[3].aux1!=64 || o[3].mask!=~0ULL ||
+        o[2].tag!=RT_LD8 || o[2].mask!=~0ULL || o[2].s1!=o[1].s0 || o[3].tag!=RT_UMULW || o[3].aux1!=64 || o[3].mask!=~0ULL ||
         !((o[3].s2==o[2].s0)^(o[3].s3==o[2].s0)) ||
         o[4].tag!=RT_ADDC || o[4].aux1!=64 || o[4].mask!=~0ULL || !((o[4].s2==o[3].s0)^(o[4].s3==o[3].s0))) return 0;
     uint16_t idx = o[0].s1, bbase = (o[1].s1==o[0].s0)?o[1].s2:o[1].s1, qh = (o[3].s2==o[2].s0)?o[3].s3:o[3].s2;
     uint16_t bo = (o[4].s2==o[3].s0)?o[4].s3:o[4].s2, z = o[4].s4;
+    if (!v6_unique_defs(rp, o, 5) || !v6_no_write(rp, o, 4, bo)) return 0;
     /* 1x mulsub (12 ops) */
     if (o[5].tag==RT_ADDM && o[5].mask==~0ULL && ((o[5].s1==o[0].s0)^(o[5].s2==o[0].s0)) &&
-        o[6].tag==RT_LD8 && o[6].s1==o[5].s0 &&
+        o[6].tag==RT_LD8 && o[6].mask==~0ULL && o[6].s1==o[5].s0 &&
         o[7].tag==RT_SUBB && o[7].mask==~0ULL && o[7].s2==o[6].s0 && o[7].s3==o[4].s0 && o[7].s4==z &&
         o[8].tag==RT_ST8 && o[8].s0==o[7].s0 && o[8].s1==o[5].s0 &&
         o[9].tag==RT_ADDC && o[9].aux1==64 && o[9].mask==~0ULL && o[9].s4==o[4].s1 &&
@@ -455,7 +421,8 @@ static int try_emit_mulsub_v6(const RawProg *rp, const Live256 *live_out, uint32
         o[11].tag==RT_INCJLT && o[11].tgt==st && o[11].s0==idx && idx!=bo && v6_region_isolated(rp, st, 12)) {
         uint16_t nb = o[11].s1, ubase = (o[5].s1==o[0].s0)?o[5].s2:o[5].s1;
         uint16_t invs[5] = {nb, bbase, ubase, qh, z}, outs[2] = {idx, bo};
-        if (v6_check_loop_wr(rp, &live_out[st+11], st, 12, invs, 5, outs, 2)) {
+        if (v6_unique_defs(rp, o, 10) && v6_no_write(rp, o, 11, idx) && v6_no_write(rp, o, 10, bo) &&
+            v6_check_loop_wr(rp, &live_out[st+11], st, 12, invs, 5, outs, 2)) {
             memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_mulsub1_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
             u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)nb; u->payload[2]=(uint8_t)bbase; u->payload[3]=(uint8_t)ubase;
             u->payload[4]=(uint8_t)qh; u->payload[5]=(uint8_t)bo; u->payload[6]=(uint8_t)z;
@@ -463,7 +430,7 @@ static int try_emit_mulsub_v6(const RawProg *rp, const Live256 *live_out, uint32
         }
     }
     /* 4x mulsub (44 ops) */
-    if (st + 44 <= fn_end) {
+    if (st + 44 <= fn_end && v6_no_write(rp, o, 41, idx)) {
         uint16_t shs[4], ps[4], hprev = o[3].s1, cprev = o[4].s1;
         shs[0] = o[0].s0; ps[0] = o[4].s0;
         for (uint32_t k = 1; k < 4; k++) {
@@ -471,21 +438,26 @@ static int try_emit_mulsub_v6(const RawProg *rp, const Live256 *live_out, uint32
             if (l[0].tag!=RT_ADDI || l[0].imm!=k || l[0].mask!=~0ULL || l[0].s1!=idx ||
                 l[1].tag!=RT_SHLI || l[1].aux1!=3 || l[1].mask!=~0ULL || l[1].s1!=l[0].s0 ||
                 l[2].tag!=RT_ADDM || l[2].mask!=~0ULL || !((l[2].s1==l[1].s0&&l[2].s2==bbase)||(l[2].s2==l[1].s0&&l[2].s1==bbase)) ||
-                l[3].tag!=RT_LD8 || l[3].s1!=l[2].s0 ||
+                l[3].tag!=RT_LD8 || l[3].mask!=~0ULL || l[3].s1!=l[2].s0 ||
                 l[4].tag!=RT_UMULW || l[4].aux1!=64 || l[4].mask!=~0ULL || !((l[4].s2==l[3].s0&&l[4].s3==qh)||(l[4].s3==l[3].s0&&l[4].s2==qh)) ||
                 l[5].tag!=RT_ADDC || l[5].aux1!=64 || l[5].mask!=~0ULL || l[5].s4!=cprev ||
                 !((l[5].s2==l[4].s0&&l[5].s3==hprev)||(l[5].s3==l[4].s0&&l[5].s2==hprev))) return 0;
+            if (!v6_unique_defs(rp, l, 6) || !v6_no_write(rp, l, 6, hprev) || !v6_no_write(rp, l, 5, cprev)) return 0;
+            for (uint32_t m = 0; m < k; m++) if (!v6_no_write(rp, l, 6, shs[m]) || !v6_no_write(rp, l, 6, ps[m])) return 0;
             shs[k] = l[1].s0; ps[k] = l[5].s0; hprev = l[4].s1; cprev = l[5].s1;
         }
         if (o[23].tag!=RT_ADDC || o[23].aux1!=64 || o[23].mask!=~0ULL || o[23].s4!=cprev ||
             !((o[23].s2==hprev&&o[23].s3==z)||(o[23].s2==z&&o[23].s3==hprev))) return 0;
         uint16_t chi = o[23].s0, ubase = 0xffff, brp = z;
+        for (int m = 0; m < 4; m++) if (chi == shs[m] || chi == ps[m]) return 0;
         for (uint32_t k = 0; k < 4; k++) {
             const RawOp *l = &o[24 + k * 4];
             if (l[0].tag!=RT_ADDM || l[0].mask!=~0ULL || !((l[0].s1==shs[k])^(l[0].s2==shs[k])) ||
-                l[1].tag!=RT_LD8 || l[1].s1!=l[0].s0 ||
+                l[1].tag!=RT_LD8 || l[1].mask!=~0ULL || l[1].s1!=l[0].s0 ||
                 l[2].tag!=RT_SUBB || l[2].mask!=~0ULL || l[2].s2!=l[1].s0 || l[2].s3!=ps[k] || l[2].s4!=brp ||
                 l[3].tag!=RT_ST8 || l[3].s0!=l[2].s0 || l[3].s1!=l[0].s0) return 0;
+            if (!v6_unique_defs(rp, l, 3) || !v6_no_write(rp, l, 3, chi) || !v6_no_write(rp, l, 2, brp)) return 0;
+            for (uint32_t m = k; m < 4; m++) if (!v6_no_write(rp, l, 3, ps[m]) || (m > k && !v6_no_write(rp, l, 3, shs[m]))) return 0;
             uint16_t ub = (l[0].s1==shs[k])?l[0].s2:l[0].s1;
             if (k == 0) ubase = ub; else if (ub != ubase) return 0;
             brp = l[2].s1;
@@ -512,9 +484,9 @@ static int try_emit_limb_addc_cond_kernel(const RawProg *rp, const Live256 *live
     if (st + 17 > fn_end) return 0;
     const RawOp *o = &rp->ops[st];
     if (!(o[0].tag==RT_JULT && o[0].tgt==st+3 && o[1].tag==RT_MOVI && o[1].imm==0 && o[2].tag==RT_JMP && o[2].tgt==st+6 &&
-          o[3].tag==RT_SHLI && o[3].aux1==3 && o[3].mask==~0ULL && o[4].tag==RT_ADDM && o[4].mask==~0ULL && o[5].tag==RT_LD8 && o[5].s1==o[4].s0 &&
+          o[3].tag==RT_SHLI && o[3].aux1==3 && o[3].mask==~0ULL && o[4].tag==RT_ADDM && o[4].mask==~0ULL && o[5].tag==RT_LD8 && o[5].mask==~0ULL && o[5].s1==o[4].s0 &&
           o[6].tag==RT_JULT && o[6].tgt==st+9 && o[7].tag==RT_MOVI && o[7].imm==0 && o[8].tag==RT_JMP && o[8].tgt==st+12 &&
-          o[9].tag==RT_SHLI && o[9].aux1==3 && o[9].mask==~0ULL && o[10].tag==RT_ADDM && o[10].mask==~0ULL && o[11].tag==RT_LD8 && o[11].s1==o[10].s0 &&
+          o[9].tag==RT_SHLI && o[9].aux1==3 && o[9].mask==~0ULL && o[10].tag==RT_ADDM && o[10].mask==~0ULL && o[11].tag==RT_LD8 && o[11].mask==~0ULL && o[11].s1==o[10].s0 &&
           o[12].tag==RT_ADDC && o[12].aux1==64 && o[12].mask==~0ULL &&
           o[13].tag==RT_SHLI && o[13].aux1==3 && o[13].mask==~0ULL && o[14].tag==RT_ADDM && o[14].mask==~0ULL &&
           o[15].tag==RT_ST8 && o[15].s0==o[12].s0 && o[15].s1==o[14].s0 && o[16].tag==RT_INCJLT && o[16].tgt==st)) return 0;
@@ -523,13 +495,13 @@ static int try_emit_limb_addc_cond_kernel(const RawProg *rp, const Live256 *live
     if (!((o[4].s1==o[3].s0)^(o[4].s2==o[3].s0)) || !((o[10].s1==o[9].s0)^(o[10].s2==o[9].s0)) || !((o[14].s1==o[13].s0)^(o[14].s2==o[13].s0))) return 0;
     uint16_t abase=(o[4].s1==o[3].s0)?o[4].s2:o[4].s1, bbase=(o[10].s1==o[9].s0)?o[10].s2:o[10].s1, obase=(o[14].s1==o[13].s0)?o[14].s2:o[14].s1;
     uint16_t va=o[5].s0, vb=o[11].s0, carry=o[12].s1;
-    if (o[1].s0!=va || o[7].s0!=vb || va==vb || o[12].s4!=carry) return 0;
+    if (o[1].s0!=va || o[7].s0!=vb || va==vb || o[12].s4!=carry || !v6_region_isolated(rp, st, 17)) return 0;
     if (!((o[12].s2==va && o[12].s3==vb) || (o[12].s2==vb && o[12].s3==va))) return 0;
-    if (!v6_region_isolated(rp, st, 17)) return 0;
-    const Live256 *lv = &live_out[st+16];
-    uint16_t temps[9]={o[3].s0,o[4].s0,va,o[9].s0,o[10].s0,vb,o[14].s0,o[12].s0,o[13].s0};
-    for (int k=0;k<9;k++) if (temps[k]!=idx && temps[k]!=carry && lv_get(lv,temps[k])) return 0;
-    if (idx==lim||idx==abase||idx==alen||idx==bbase||idx==blen||idx==obase||idx==carry||carry==lim||carry==abase||carry==alen||carry==bbase||carry==blen||carry==obase) return 0;
+    uint16_t invs[6]={lim,abase,alen,bbase,blen,obase}, outs[2]={idx,carry};
+    if (!v6_check_loop_wr(rp, &live_out[st+16], st, 17, invs, 6, outs, 2)) return 0;
+    if (!v6_no_write(rp, o, 16, idx) || !v6_no_write(rp, o, 12, carry) || o[12].s0==carry ||
+        !v6_unique_defs(rp, &o[3], 3) || !v6_no_write(rp, &o[6], 6, va) || !v6_unique_defs(rp, &o[9], 3) ||
+        o[12].s0==o[13].s0 || o[12].s0==o[14].s0) return 0;
     memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_addc_cond_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
     u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)abase; u->payload[3]=(uint8_t)alen;
     u->payload[4]=(uint8_t)bbase; u->payload[5]=(uint8_t)blen; u->payload[6]=(uint8_t)obase; u->payload[7]=(uint8_t)carry;
@@ -542,7 +514,7 @@ static int try_emit_addmul1_v6(const RawProg *rp, const Live256 *live_out, uint3
         const RawOp *o = &rp->ops[st];
         if (o[0].tag==RT_SHLI && o[0].aux1==3 && o[0].mask==~0ULL &&
             o[1].tag==RT_ADDM && o[1].mask==~0ULL && ((o[1].s1==o[0].s0)^(o[1].s2==o[0].s0)) &&
-            o[2].tag==RT_LD8 && o[2].s1==o[1].s0 && o[3].tag==RT_UMULW && o[3].aux1==64 && o[3].mask==~0ULL &&
+            o[2].tag==RT_LD8 && o[2].mask==~0ULL && o[2].s1==o[1].s0 && o[3].tag==RT_UMULW && o[3].aux1==64 && o[3].mask==~0ULL &&
             ((o[3].s2==o[2].s0)^(o[3].s3==o[2].s0))) {
             uint32_t d = (o[4].tag==RT_MOVI && o[4].imm==0) ? 1 : 0;
             uint16_t idx = o[0].s1, bbase = (o[1].s1==o[0].s0)?o[1].s2:o[1].s1, ai = (o[3].s2==o[2].s0)?o[3].s3:o[3].s2;
@@ -550,20 +522,23 @@ static int try_emit_addmul1_v6(const RawProg *rp, const Live256 *live_out, uint3
             if (st + 12 + d <= fn_end && o[4+d].tag==RT_ADDC && o[4+d].aux1==64 && o[4+d].mask==~0ULL &&
                 ((o[4+d].s2==lo0)^(o[4+d].s3==lo0)) &&
                 o[5+d].tag==RT_ADDM && o[5+d].mask==~0ULL && ((o[5+d].s1==o[0].s0)^(o[5+d].s2==o[0].s0)) &&
-                o[6+d].tag==RT_LD8 && o[6+d].s1==o[5+d].s0 &&
+                o[6+d].tag==RT_LD8 && o[6+d].mask==~0ULL && o[6+d].s1==o[5+d].s0 &&
                 o[7+d].tag==RT_ADDC && o[7+d].aux1==64 && o[7+d].mask==~0ULL && o[7+d].s4==o[4+d].s4 &&
                 ((o[7+d].s2==o[6+d].s0&&o[7+d].s3==o[4+d].s0)||(o[7+d].s2==o[4+d].s0&&o[7+d].s3==o[6+d].s0)) &&
                 o[8+d].tag==RT_ST8 && o[8+d].s0==o[7+d].s0 && o[8+d].s1==o[5+d].s0) {
                 uint16_t carry = (o[4+d].s2==lo0)?o[4+d].s3:o[4+d].s2, ca0 = o[4+d].s1, cb0 = o[7+d].s1, z = o[4+d].s4;
                 uint16_t obase = (o[5+d].s1==o[0].s0)?o[5+d].s2:o[5+d].s1;
-                if (!d || (z == o[4].s0 && z != idx && z != carry)) {
+                if ((!d || (z == o[4].s0 && z != idx && z != carry)) &&
+                    v6_unique_defs(rp, o, 9 + d) && v6_no_write(rp, o, 4 + d, carry)) {
                     /* 12-op or 13-op 1x addmul1 */
                     uint32_t L1 = 12 + d;
                     if (o[9+d].tag==RT_ADDC && o[9+d].aux1==64 && o[9+d].mask==~0ULL && o[9+d].s4==ca0 &&
                         ((o[9+d].s2==hi0&&o[9+d].s3==z)||(o[9+d].s2==z&&o[9+d].s3==hi0)) &&
+                        o[9+d].s0!=cb0 && o[9+d].s0!=z &&
                         o[10+d].tag==RT_ADDC && o[10+d].aux1==64 && o[10+d].mask==~0ULL && o[10+d].s0==carry && o[10+d].s4==cb0 &&
                         ((o[10+d].s2==o[9+d].s0&&o[10+d].s3==z)||(o[10+d].s2==z&&o[10+d].s3==o[9+d].s0)) &&
-                        o[11+d].tag==RT_INCJLT && o[11+d].tgt==st && o[11+d].s0==idx && idx!=carry && v6_region_isolated(rp, st, L1)) {
+                        o[11+d].tag==RT_INCJLT && o[11+d].tgt==st && o[11+d].s0==idx &&
+                        v6_no_write(rp, o, 11 + d, idx) && idx!=carry && v6_region_isolated(rp, st, L1)) {
                         uint16_t lim = o[11+d].s1;
                         uint16_t invs[5] = {lim, bbase, obase, ai, z}, outs[3] = {idx, carry, z};
                         if (v6_check_loop_wr(rp, &live_out[st+L1-1], st, L1, invs, d ? 4 : 5, outs, d ? 3 : 2)) {
@@ -574,7 +549,7 @@ static int try_emit_addmul1_v6(const RawProg *rp, const Live256 *live_out, uint3
                         }
                     }
                     /* 43-op 4x addmul1 */
-                    if (!d && st + 43 <= fn_end) {
+                    if (!d && st + 43 <= fn_end && v6_no_write(rp, o, 41, idx)) {
                         uint16_t hprev = hi0, cap = ca0, cbp = cb0;
                         int ok4 = 1;
                         for (uint32_t k = 1; k < 4 && ok4; k++) {
@@ -582,19 +557,20 @@ static int try_emit_addmul1_v6(const RawProg *rp, const Live256 *live_out, uint3
                             if (l[0].tag!=RT_ADDI || l[0].imm!=k || l[0].mask!=~0ULL || l[0].s1!=idx ||
                                 l[1].tag!=RT_SHLI || l[1].aux1!=3 || l[1].mask!=~0ULL || l[1].s1!=l[0].s0 ||
                                 l[2].tag!=RT_ADDM || l[2].mask!=~0ULL || !((l[2].s1==l[1].s0&&l[2].s2==bbase)||(l[2].s2==l[1].s0&&l[2].s1==bbase)) ||
-                                l[3].tag!=RT_LD8 || l[3].s1!=l[2].s0 ||
+                                l[3].tag!=RT_LD8 || l[3].mask!=~0ULL || l[3].s1!=l[2].s0 ||
                                 l[4].tag!=RT_UMULW || l[4].aux1!=64 || l[4].mask!=~0ULL || !((l[4].s2==l[3].s0&&l[4].s3==ai)||(l[4].s3==l[3].s0&&l[4].s2==ai)) ||
                                 l[5].tag!=RT_ADDC || l[5].aux1!=64 || l[5].mask!=~0ULL || l[5].s4!=cap ||
                                 !((l[5].s2==l[4].s0&&l[5].s3==hprev)||(l[5].s3==l[4].s0&&l[5].s2==hprev)) ||
                                 l[6].tag!=RT_ADDM || l[6].mask!=~0ULL || !((l[6].s1==l[1].s0&&l[6].s2==obase)||(l[6].s2==l[1].s0&&l[6].s1==obase)) ||
-                                l[7].tag!=RT_LD8 || l[7].s1!=l[6].s0 ||
+                                l[7].tag!=RT_LD8 || l[7].mask!=~0ULL || l[7].s1!=l[6].s0 ||
                                 l[8].tag!=RT_ADDC || l[8].aux1!=64 || l[8].mask!=~0ULL || l[8].s4!=cbp ||
                                 !((l[8].s2==l[7].s0&&l[8].s3==l[5].s0)||(l[8].s3==l[7].s0&&l[8].s2==l[5].s0)) ||
-                                l[9].tag!=RT_ST8 || l[9].s0!=l[8].s0 || l[9].s1!=l[6].s0) { ok4 = 0; break; }
+                                l[9].tag!=RT_ST8 || l[9].s0!=l[8].s0 || l[9].s1!=l[6].s0 ||
+                                !v6_unique_defs(rp, l, 9) || !v6_no_write(rp, l, 8, cbp) || !v6_no_write(rp, l, 6, cap) || !v6_no_write(rp, l, 6, hprev)) { ok4 = 0; break; }
                             hprev = l[4].s1; cap = l[5].s1; cbp = l[8].s1;
                         }
                         if (ok4 && o[39].tag==RT_ADDC && o[39].aux1==64 && o[39].mask==~0ULL && o[39].s4==cap &&
-                            ((o[39].s2==hprev&&o[39].s3==z)||(o[39].s2==z&&o[39].s3==hprev)) &&
+                            ((o[39].s2==hprev&&o[39].s3==z)||(o[39].s2==z&&o[39].s3==hprev)) && o[39].s0!=cbp &&
                             o[40].tag==RT_ADDC && o[40].aux1==64 && o[40].mask==~0ULL && o[40].s0==carry && o[40].s4==cbp &&
                             ((o[40].s2==o[39].s0&&o[40].s3==z)||(o[40].s2==z&&o[40].s3==o[39].s0)) &&
                             o[41].tag==RT_ADDI && o[41].imm==4 && o[41].mask==~0ULL && o[41].s0==idx && o[41].s1==idx &&
@@ -617,12 +593,12 @@ static int try_emit_addmul1_v6(const RawProg *rp, const Live256 *live_out, uint3
     if (st + 17 <= fn_end) {
         const RawOp *o = &rp->ops[st];
         if (o[16].tag==RT_INCJLT && o[16].tgt==st && o[0].tag==RT_SHLI && o[0].aux1==3 && o[0].mask==~0ULL &&
-            o[1].tag==RT_ADDM && o[1].mask==~0ULL && o[2].tag==RT_LD8 && o[2].s1==o[1].s0 &&
-            o[3].tag==RT_UMULW && o[3].aux1==64 && o[4].tag==RT_ADDM && o[4].mask==~0ULL &&
+            o[1].tag==RT_ADDM && o[1].mask==~0ULL && o[2].tag==RT_LD8 && o[2].mask==~0ULL && o[2].s1==o[1].s0 &&
+            o[3].tag==RT_UMULW && o[3].aux1==64 && o[3].mask==~0ULL && o[4].tag==RT_ADDM && o[4].mask==~0ULL &&
             o[5].tag==RT_SHLI && o[5].aux1==3 && o[5].mask==~0ULL && o[5].s1==o[4].s0 &&
-            o[6].tag==RT_ADDM && o[6].mask==~0ULL && o[7].tag==RT_LD8 && o[7].s1==o[6].s0 &&
-            o[8].tag==RT_MOVI && o[8].imm==0 && o[9].tag==RT_ADDC && o[9].aux1==64 && o[9].s4==o[8].s0 &&
-            o[10].tag==RT_ADDC && o[10].aux1==64 && o[10].s4==o[8].s0 &&
+            o[6].tag==RT_ADDM && o[6].mask==~0ULL && o[7].tag==RT_LD8 && o[7].mask==~0ULL && o[7].s1==o[6].s0 &&
+            o[8].tag==RT_MOVI && o[8].imm==0 && o[9].tag==RT_ADDC && o[9].aux1==64 && o[9].mask==~0ULL && o[9].s4==o[8].s0 &&
+            o[10].tag==RT_ADDC && o[10].aux1==64 && o[10].mask==~0ULL && o[10].s4==o[8].s0 &&
             o[11].tag==RT_ST8 && o[11].s0==o[10].s0 && o[11].s1==o[6].s0 &&
             o[12].tag==RT_TRUNC && (o[12].mask==1ULL||o[12].mask==~0ULL) && o[13].tag==RT_ADDM && o[13].mask==~0ULL &&
             o[14].tag==RT_TRUNC && (o[14].mask==1ULL||o[14].mask==~0ULL) && o[15].tag==RT_ADDM && o[15].mask==~0ULL) {
@@ -637,11 +613,9 @@ static int try_emit_addmul1_v6(const RawProg *rp, const Live256 *live_out, uint3
                         ((o[13].s1==hi && o[13].s2==o[12].s0)||(o[13].s1==o[12].s0 && o[13].s2==hi)) &&
                         ((o[15].s1==o[13].s0 && o[15].s2==o[14].s0)||(o[15].s1==o[14].s0 && o[15].s2==o[13].s0)) &&
                         o[15].s0==carry && v6_region_isolated(rp, st, 17)) {
-                        const Live256 *lv=&live_out[st+16];
-                        uint16_t mods[13]={o[0].s0,o[1].s0,o[2].s0,lo,hi,o[4].s0,o[5].s0,o[6].s0,ov,o[8].s0,o[9].s0,c1,o[13].s0};
-                        int ok=(j!=lim&&j!=bbase&&j!=obase&&j!=ioff&&j!=ai&&j!=carry&&carry!=lim&&carry!=bbase&&carry!=obase&&carry!=ioff&&carry!=ai);
-                        for (int m=0;m<13&&ok;m++) if (mods[m]!=j && mods[m]!=carry && lv_get(lv,mods[m])) ok=0;
-                        if (ok) {
+                        uint16_t invs[5]={lim,bbase,obase,ioff,ai}, outs[2]={j,carry};
+                        if (j!=carry && v6_unique_defs(rp, o, 15) && v6_no_write(rp, o, 15, carry) &&
+                            v6_no_write(rp, o, 16, j) && v6_check_loop_wr(rp, &live_out[st+16], st, 17, invs, 5, outs, 2)) {
                             memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_addmul1_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
                             u->payload[0]=(uint8_t)j; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)bbase;
                             u->payload[3]=(uint8_t)obase; u->payload[4]=(uint8_t)ioff; u->payload[5]=(uint8_t)ai; u->payload[6]=(uint8_t)carry;
@@ -656,12 +630,12 @@ static int try_emit_addmul1_v6(const RawProg *rp, const Live256 *live_out, uint3
     if (st + 23 <= fn_end) {
         const RawOp *o = &rp->ops[st];
         if (o[22].tag==RT_INCJLT && o[22].tgt==st && o[0].tag==RT_SHLI && o[0].aux1==3 && o[0].mask==~0ULL &&
-            o[1].tag==RT_ADDM && o[1].mask==~0ULL && o[2].tag==RT_LD8 && o[2].s1==o[1].s0 &&
-            o[3].tag==RT_UMULW && o[3].aux1==64 && o[4].tag==RT_ADDM && o[4].mask==~0ULL &&
+            o[1].tag==RT_ADDM && o[1].mask==~0ULL && o[2].tag==RT_LD8 && o[2].mask==~0ULL && o[2].s1==o[1].s0 &&
+            o[3].tag==RT_UMULW && o[3].aux1==64 && o[3].mask==~0ULL && o[4].tag==RT_ADDM && o[4].mask==~0ULL &&
             o[5].tag==RT_SHLI && o[5].aux1==3 && o[5].mask==~0ULL && o[5].s1==o[4].s0 &&
-            o[6].tag==RT_ADDM && o[6].mask==~0ULL && o[7].tag==RT_LD8 && o[7].s1==o[6].s0 &&
-            o[8].tag==RT_MOVI && o[8].imm==0 && o[9].tag==RT_ADDC && o[9].aux1==64 && o[9].s4==o[8].s0 &&
-            o[10].tag==RT_ADDC && o[10].aux1==64 && o[10].s4==o[8].s0 &&
+            o[6].tag==RT_ADDM && o[6].mask==~0ULL && o[7].tag==RT_LD8 && o[7].mask==~0ULL && o[7].s1==o[6].s0 &&
+            o[8].tag==RT_MOVI && o[8].imm==0 && o[9].tag==RT_ADDC && o[9].aux1==64 && o[9].mask==~0ULL && o[9].s4==o[8].s0 &&
+            o[10].tag==RT_ADDC && o[10].aux1==64 && o[10].mask==~0ULL && o[10].s4==o[8].s0 &&
             o[11].tag==RT_ST8 && o[11].s0==o[10].s0 && o[11].s1==o[6].s0 &&
             o[12].tag==RT_JNZ && o[12].tgt==st+15 && o[13].tag==RT_MOVI && o[13].imm==0 &&
             o[14].tag==RT_JMP && o[14].tgt==st+16 && o[15].tag==RT_MOVI && o[15].imm==1 && o[16].tag==RT_ADDM && o[16].mask==~0ULL &&
@@ -678,11 +652,10 @@ static int try_emit_addmul1_v6(const RawProg *rp, const Live256 *live_out, uint3
                     if (o[12].s0==c1 && o[15].s0==t1 && ((o[16].s1==hi&&o[16].s2==t1)||(o[16].s1==t1&&o[16].s2==hi)) &&
                         o[17].s0==c2 && o[20].s0==t3 && ((o[21].s1==t2&&o[21].s2==t3)||(o[21].s1==t3&&o[21].s2==t2)) &&
                         o[21].s0==carry && v6_region_isolated(rp, st, 23)) {
-                        const Live256 *lv=&live_out[st+22];
-                        uint16_t mods[14]={o[0].s0,o[1].s0,o[2].s0,lo,hi,o[4].s0,o[5].s0,o[6].s0,ov,o[8].s0,sum1,c1,c2,t2};
-                        int ok=(j!=lim&&j!=bbase&&j!=obase&&j!=ioff&&j!=ai&&j!=carry&&carry!=lim&&carry!=bbase&&carry!=obase&&carry!=ioff&&carry!=ai);
-                        for (int m=0;m<14&&ok;m++) if (mods[m]!=j && mods[m]!=carry && lv_get(lv,mods[m])) ok=0;
-                        if (ok) {
+                        uint16_t invs[5]={lim,bbase,obase,ioff,ai}, outs[2]={j,carry};
+                        if (j!=carry && v6_unique_defs(rp, o, 11) && v6_no_write(rp, o, 12, carry) && v6_no_write(rp, o, 22, j) &&
+                            t1!=hi && t1!=c2 && t1!=carry && t2!=c2 && t1!=t2 && t3!=t2 &&
+                            v6_check_loop_wr(rp, &live_out[st+22], st, 23, invs, 5, outs, 2)) {
                             memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_addmul1_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
                             u->payload[0]=(uint8_t)j; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)bbase;
                             u->payload[3]=(uint8_t)obase; u->payload[4]=(uint8_t)ioff; u->payload[5]=(uint8_t)ai; u->payload[6]=(uint8_t)carry;
@@ -702,7 +675,7 @@ static int try_emit_scan_kernel(const RawProg *rp, const Live256 *live_out, uint
         const RawOp *o = &rp->ops[st];
         if (o[0].tag==RT_SHLI && o[0].aux1==3 && o[0].mask==~0ULL &&
             o[1].tag==RT_ADDM && o[1].mask==~0ULL && ((o[1].s1==o[0].s0)^(o[1].s2==o[0].s0)) &&
-            o[2].tag==RT_LD8 && o[2].s1==o[1].s0 && o[3].tag==RT_AND && ((o[3].s1==o[2].s0)^(o[3].s2==o[2].s0)) &&
+            o[2].tag==RT_LD8 && o[2].mask==~0ULL && o[2].s1==o[1].s0 && o[3].tag==RT_AND && ((o[3].s1==o[2].s0)^(o[3].s2==o[2].s0)) &&
             (o[4].tag==RT_JNZ || (o[4].tag==RT_JNEI && o[4].imm==0)) && o[4].s0==o[3].s0 &&
             o[5].tag==RT_ADDI && o[5].imm==1 && o[5].mask==0xffffffffULL && o[5].s0==o[0].s1 && o[5].s1==o[0].s1 &&
             o[6].tag==RT_JULT && o[6].s0==o[0].s1 && o[6].tgt==st) {
@@ -725,7 +698,7 @@ static int try_emit_scan_kernel(const RawProg *rp, const Live256 *live_out, uint
     }
     if (st + 8 <= fn_end) {
         const RawOp *o = &rp->ops[st];
-        if (o[0].tag==RT_JEQ && o[1].tag==RT_LD1 && o[2].tag==RT_ADDI && o[2].imm==1 && o[2].mask==~0ULL &&
+        if (o[0].tag==RT_JEQ && o[1].tag==RT_LD1 && (o[1].mask & 0xffULL)==0xffULL && o[2].tag==RT_ADDI && o[2].imm==1 && o[2].mask==~0ULL &&
             o[3].tag==RT_CMPI && o[3].aux1==0 && o[3].imm==0x20 && o[3].s1==o[1].s0 &&
             o[4].tag==RT_SUBI && o[4].imm==9 && o[4].mask==~0ULL && o[4].s1==o[1].s0 &&
             o[5].tag==RT_CMPI && o[5].aux1==2 && o[5].imm==5 && o[5].s1==o[4].s0 &&
@@ -734,17 +707,20 @@ static int try_emit_scan_kernel(const RawProg *rp, const Live256 *live_out, uint
             uint16_t p=o[1].s1;
             if (o[2].s1==p && ((o[0].s0==p)^(o[0].s1==p))) {
                 uint16_t end_s=(o[0].s0==p)?o[0].s1:o[0].s0, c=o[1].s0, p1=o[2].s0; uint32_t ct=o[7].tgt;
-                if (ct+2<=fn_end && rp->ops[ct].tag==RT_MOV && rp->ops[ct].s0==p && rp->ops[ct].s1==p1 &&
-                    rp->ops[ct+1].tag==RT_JMP && rp->ops[ct+1].tgt==st && p!=end_s && p!=c && p!=p1 && end_s!=c && end_s!=p1 &&
+                if (ct+2<=fn_end && (ct+2<=st || ct>=st+8) && (o[0].tgt<st || o[0].tgt>=st+8) &&
+                    rp->ops[ct].tag==RT_MOV && rp->ops[ct].s0==p && rp->ops[ct].s1==p1 &&
+                    rp->ops[ct+1].tag==RT_JMP && rp->ops[ct+1].tgt==st && p!=end_s && p!=c && p!=p1 && end_s!=c && end_s!=p1 && c!=p1 &&
                     o[3].s0!=p && o[3].s0!=end_s && o[3].s0!=c && o[3].s0!=p1 && o[4].s0!=p && o[4].s0!=end_s && o[4].s0!=c && o[4].s0!=p1 &&
                     o[5].s0!=p && o[5].s0!=end_s && o[5].s0!=c && o[5].s0!=p1 && o[6].s0!=p && o[6].s0!=end_s && o[6].s0!=c && o[6].s0!=p1 &&
-                    v6_region_isolated(rp, st, 8)) {
-                    const Live256 *lv_ft=&live_out[st+7];
-                    if (!lv_get(lv_ft,o[3].s0)&&!lv_get(lv_ft,o[4].s0)&&!lv_get(lv_ft,o[5].s0)&&!lv_get(lv_ft,o[6].s0)) {
+                    v6_region_isolated(rp, st, 8) && v6_region_isolated(rp, ct, 2)) {
+                    const Live256 *lv_ft=&live_out[st+7], *lv_eof=&live_out[st];
+                    if (!lv_get(lv_ft,o[3].s0)&&!lv_get(lv_ft,o[4].s0)&&!lv_get(lv_ft,o[5].s0)&&!lv_get(lv_ft,o[6].s0)&&
+                        !lv_get(lv_eof,o[3].s0)&&!lv_get(lv_eof,o[4].s0)&&!lv_get(lv_eof,o[5].s0)&&!lv_get(lv_eof,o[6].s0)) {
                         memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_scan_u8_ws; u->fb_slots=2; u->fb_broff=8;
                         u->br_tgt=o[0].tgt; *br2_tgt=st+8; u->out_slot=255;
                         u->payload[0]=(uint8_t)p; u->payload[1]=(uint8_t)end_s;
-                        u->payload[2]=lv_get(lv_ft,c)?(uint8_t)c:sink; u->payload[3]=lv_get(lv_ft,p1)?(uint8_t)p1:sink;
+                        u->payload[2]=(lv_get(lv_ft,c)||lv_get(lv_eof,c))?(uint8_t)c:sink;
+                        u->payload[3]=(lv_get(lv_ft,p1)||lv_get(lv_eof,p1))?(uint8_t)p1:sink;
                         return 8;
                     }
                 }
@@ -753,10 +729,10 @@ static int try_emit_scan_kernel(const RawProg *rp, const Live256 *live_out, uint
     }
     if (st + 4 <= fn_end) {
         const RawOp *o = &rp->ops[st];
-        if (o[0].tag==RT_LD1 && o[1].tag==RT_SUBI && o[1].imm==0x30ULL && o[1].mask==~0ULL && o[1].s1==o[0].s0 &&
+        if (o[0].tag==RT_LD1 && (o[0].mask & 0xffULL)==0xffULL && o[1].tag==RT_SUBI && o[1].imm==0x30ULL && o[1].mask==~0ULL && o[1].s1==o[0].s0 &&
             o[2].tag==RT_CMPI && o[2].aux1==2 && o[2].imm==10ULL && o[2].s1==o[1].s0 && o[3].tag==RT_JNZ && o[3].s0==o[2].s0) {
             uint32_t bt = o[3].tgt;
-            if (bt + 6 <= fn_end) {
+            if (bt + 6 <= fn_end && (bt + 6 <= st || bt >= st + 4)) {
                 const RawOp *b = &rp->ops[bt];
                 if (b[0].tag==RT_MULI && b[0].imm==10ULL && b[0].mask==~0ULL && b[0].s0==b[0].s1 &&
                     b[1].tag==RT_ADDM && b[1].mask==~0ULL && b[1].s0==b[0].s0 && ((b[1].s1==b[0].s0&&b[1].s2==o[1].s0)||(b[1].s2==b[0].s0&&b[1].s1==o[1].s0)) &&
@@ -766,8 +742,11 @@ static int try_emit_scan_kernel(const RawProg *rp, const Live256 *live_out, uint
                     b[5].tag==RT_JNE && b[5].tgt==st && ((b[5].s0==o[0].s1)^(b[5].s1==o[0].s1))) {
                     uint16_t p=o[0].s1, end_s=(b[5].s0==p)?b[5].s1:b[5].s0, val=b[0].s0, c=o[0].s0, d=o[1].s0;
                     if (p!=end_s && p!=val && p!=c && p!=d && end_s!=val && end_s!=c && end_s!=d && val!=c && val!=d && c!=d &&
-                        o[2].s0!=p && o[2].s0!=end_s && o[2].s0!=val && o[2].s0!=c && o[2].s0!=d && b[2].s0!=p && b[2].s0!=end_s && b[2].s0!=val &&
-                        v6_region_isolated(rp, st, 4) && !lv_get(&live_out[st+3],o[2].s0) && !lv_get(&live_out[bt+5],b[2].s0) && !lv_get(&live_out[bt+3],b[2].s0)) {
+                        o[2].s0!=p && o[2].s0!=end_s && o[2].s0!=val && o[2].s0!=c && o[2].s0!=d &&
+                        b[2].s0!=p && b[2].s0!=end_s && b[2].s0!=val && b[2].s0!=c && b[2].s0!=d &&
+                        v6_region_isolated(rp, st, 4) && v6_region_isolated(rp, bt, 6) &&
+                        !lv_get(&live_out[st+3],o[2].s0) && !lv_get(&live_out[bt+3],o[2].s0) && !lv_get(&live_out[bt+5],o[2].s0) &&
+                        !lv_get(&live_out[st+3],b[2].s0) && !lv_get(&live_out[bt+3],b[2].s0) && !lv_get(&live_out[bt+5],b[2].s0)) {
                         memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_scan_u8_dec; u->fb_slots=2;
                         u->fb_broff=12; u->br_tgt=st+4; *br2_tgt=b[3].tgt; *br3_tgt=bt+6; u->out_slot=255;
                         u->payload[0]=(uint8_t)p; u->payload[1]=(uint8_t)end_s; u->payload[2]=(uint8_t)val; u->payload[3]=(uint8_t)c; u->payload[4]=(uint8_t)d;
@@ -781,8 +760,14 @@ static int try_emit_scan_kernel(const RawProg *rp, const Live256 *live_out, uint
     return 0;
 }
 
+static void emit_ld_gen(const RawOp *r, uint8_t w, uint8_t sh, uint8_t has_idx, UOp *u) {
+    u->fb_fn = h_c_ld_gen; u->fb_slots = 2; u->out_slot = 255;
+    u->payload[0] = (uint8_t)r->s0; u->payload[1] = (uint8_t)r->s1; u->payload[2] = (uint8_t)r->s2;
+    u->payload[3] = w; u->payload[4] = sh; u->payload[5] = has_idx;
+    put_u64(u->payload + 8, r->mask); put_u64(u->payload + 16, r->imm);
+}
+
 static void emit_fallback_uop(const RawProg *rp, const RawOp *r, uint16_t stride, uint16_t fn_rc, UOp *u) {
-    (void)rp;
     memset(u, 0, sizeof(*u)); u->kind = UK_FALLBACK; u->fb_slots = 1; u->fb_broff = -1; u->out_slot = 255;
     uint8_t *b = u->payload;
     switch (r->tag) {
@@ -826,12 +811,15 @@ static void emit_fallback_uop(const RawProg *rp, const RawOp *r, uint16_t stride
         case RT_CTZ: u->fb_fn=h_c_ctz; b[0]=r->s0; b[1]=r->s1; b[2]=r->aux1; break;
         case RT_POPCNT: u->fb_fn=h_c_popcnt; b[0]=r->s0; b[1]=r->s1; break;
         case RT_BSWAP: u->fb_fn=h_c_bswap; b[0]=r->s0; b[1]=r->s1; b[2]=r->aux1; break;
-        case RT_LD2: u->fb_fn=h_c_ld2; b[0]=r->s0; b[1]=r->s1; break;
+        case RT_LD1: emit_ld_gen(r, 1, 0, 0, u); break;
+        case RT_LD2: if ((r->mask & 0xffffULL) == 0xffffULL) { u->fb_fn=h_c_ld2; b[0]=r->s0; b[1]=r->s1; } else emit_ld_gen(r, 2, 0, 0, u); break;
+        case RT_LD4: emit_ld_gen(r, 4, 0, 0, u); break;
+        case RT_LD8: emit_ld_gen(r, 8, 0, 0, u); break;
         case RT_LDBOOL: u->fb_fn=h_c_ldBool; b[0]=r->s0; b[1]=r->s1; break;
         case RT_ST2: u->fb_fn=h_c_st2; b[0]=r->s0; b[1]=r->s1; break;
-        case RT_LD4X: u->fb_fn=h_c_ld4x_u; b[0]=r->s0; b[1]=r->s1; b[2]=r->s2; put_u64(b+8,r->imm); u->fb_slots=2; break;
-        case RT_LD1X: u->fb_fn=h_c_ld1x_u; b[0]=r->s0; b[1]=r->s1; b[2]=r->s2; put_u64(b+8,r->imm); u->fb_slots=2; break;
-        case RT_LD8D: u->fb_fn=h_c_ld8d_u; b[0]=r->s0; b[1]=r->s1; put_u64(b+8,r->imm); u->fb_slots=2; break;
+        case RT_LD4X: if ((r->mask & 0xffffffffULL) == 0xffffffffULL) { u->fb_fn=h_c_ld4x_u; b[0]=r->s0; b[1]=r->s1; b[2]=r->s2; put_u64(b+8,r->imm); u->fb_slots=2; } else emit_ld_gen(r, 4, 2, 1, u); break;
+        case RT_LD1X: if ((r->mask & 0xffULL) == 0xffULL) { u->fb_fn=h_c_ld1x_u; b[0]=r->s0; b[1]=r->s1; b[2]=r->s2; put_u64(b+8,r->imm); u->fb_slots=2; } else emit_ld_gen(r, 1, 0, 1, u); break;
+        case RT_LD8D: if (r->mask == ~0ULL) { u->fb_fn=h_c_ld8d_u; b[0]=r->s0; b[1]=r->s1; put_u64(b+8,r->imm); u->fb_slots=2; } else emit_ld_gen(r, 8, 0, 0, u); break;
         case RT_ST4X: u->fb_fn=h_c_st4x_u; b[0]=r->s0; b[1]=r->s1; b[2]=r->s2; put_u64(b+8,r->imm); u->fb_slots=2; break;
         case RT_ST1X: u->fb_fn=h_c_st1x_u; b[0]=r->s0; b[1]=r->s1; b[2]=r->s2; put_u64(b+8,r->imm); u->fb_slots=2; break;
         case RT_ST8D: u->fb_fn=h_c_st8d_u; b[0]=r->s0; b[1]=r->s1; put_u64(b+8,r->imm); u->fb_slots=2; break;
@@ -842,6 +830,7 @@ static void emit_fallback_uop(const RawProg *rp, const RawOp *r, uint16_t stride
         case RT_JVGT: u->fb_fn=h_c_jvgt; b[0]=r->s0; b[1]=r->s1; u->fb_broff=4; u->br_tgt=r->tgt; break;
         case RT_JVGE: u->fb_fn=h_c_jvge; b[0]=r->s0; b[1]=r->s1; u->fb_broff=4; u->br_tgt=r->tgt; break;
         case RT_CALL:
+            if (r->tgt >= rp->n_fns) { u->fb_fn=h_c_trap; break; }
             u->fb_fn=h_call; b[0]=r->s0; b[1]=r->s1; b[2]=(uint8_t)(stride&0xff); b[3]=(uint8_t)(stride>>8); put_u32(b+4,r->tgt); break;
         case RT_RET: u->fb_fn=(fn_rc==0)?h_ret0:((fn_rc==1)?h_ret:((fn_rc==2)?h_ret2:h_ret_slow)); b[0]=r->s0; break;
         case RT_LIMB_KERN:
@@ -907,7 +896,8 @@ static size_t lower_bb_to_uops(const RawProg *rp, uint16_t stride, uint16_t fn_r
         if (i + 2 < n && r0->tag==RT_SHLI && r0->mask==~0ULL && seq[i+1].tag==RT_ADDM && seq[i+1].mask==~0ULL && ((seq[i+1].s1==r0->s0)^(seq[i+1].s2==r0->s0))) {
             const RawOp *r1=&seq[i+1], *r2=&seq[i+2]; uint16_t base=(r1->s1==r0->s0)?r1->s2:r1->s1;
             if (base != r0->s0) {
-                int mld4=(r2->tag==RT_LD4&&r0->aux1==2&&r2->s1==r1->s0), mld8=(r2->tag==RT_LD8&&r0->aux1==3&&r2->s1==r1->s0);
+                int mld4=(r2->tag==RT_LD4 && (r2->mask&0xffffffffULL)==0xffffffffULL && r0->aux1==2 && r2->s1==r1->s0);
+                int mld8=(r2->tag==RT_LD8 && r2->mask==~0ULL && r0->aux1==3 && r2->s1==r1->s0);
                 if (mld4||mld8) {
                     int t0l=lv_get(&lv[i+2],r0->s0)&&r0->s0!=r1->s0&&r0->s0!=r2->s0, adl=lv_get(&lv[i+2],r1->s0)&&r1->s0!=r2->s0;
                     u->out_slot=(uint8_t)r2->s0;
@@ -936,7 +926,7 @@ static size_t lower_bb_to_uops(const RawProg *rp, uint16_t stride, uint16_t fn_r
         }
         if (i + 1 < n && r0->tag==RT_ADDM && r0->mask==~0ULL) {
             const RawOp *r1=&seq[i+1];
-            if (r1->tag==RT_LD1 && r1->s1==r0->s0) {
+            if (r1->tag==RT_LD1 && (r1->mask&0xffULL)==0xffULL && r1->s1==r0->s0) {
                 int adl=lv_get(&lv[i+1],r0->s0)&&r0->s0!=r1->s0; u->out_slot=(uint8_t)r1->s0;
                 if (!adl) { u->kind=UK_LD1; u->payload[0]=(uint8_t)r1->s0; u->payload[1]=(uint8_t)r0->s1; u->payload[2]=(uint8_t)r0->s2; put_i32(u->payload+4,0); }
                 else { u->kind=UK_LD1S; u->payload[0]=(uint8_t)r1->s0; u->payload[1]=(uint8_t)r0->s1; u->payload[2]=(uint8_t)r0->s2; u->payload[4]=(uint8_t)r0->s0; put_i16(u->payload+6,0); }
@@ -948,7 +938,7 @@ static size_t lower_bb_to_uops(const RawProg *rp, uint16_t stride, uint16_t fn_r
         }
         if (i + 1 < n && r0->tag==RT_ADDI && r0->mask==~0ULL && fits_i32(r0->imm)) {
             const RawOp *r1=&seq[i+1]; int64_t sdisp = (int64_t)r0->imm;
-            if ((r1->tag==RT_LD4||r1->tag==RT_LD8||r1->tag==RT_LD1) && r1->s1==r0->s0) {
+            if (((r1->tag==RT_LD4 && (r1->mask&0xffffffffULL)==0xffffffffULL)||(r1->tag==RT_LD8 && r1->mask==~0ULL)||(r1->tag==RT_LD1 && (r1->mask&0xffULL)==0xffULL)) && r1->s1==r0->s0) {
                 int adl=lv_get(&lv[i+1],r0->s0)&&r0->s0!=r1->s0; u->out_slot=(uint8_t)r1->s0;
                 if (!adl) { u->kind=(r1->tag==RT_LD4)?UK_LD4D:((r1->tag==RT_LD8)?UK_LD8D:UK_LD1D); u->payload[0]=(uint8_t)r1->s0; u->payload[1]=(uint8_t)r0->s1; u->payload[2]=zero; put_i32(u->payload+4,(int32_t)sdisp); nu++; i+=2; continue; }
                 else if (sdisp >= -32768 && sdisp <= 32767) { u->kind=(r1->tag==RT_LD4)?UK_LD4S:((r1->tag==RT_LD8)?UK_LD8S:UK_LD1S); u->payload[0]=(uint8_t)r1->s0; u->payload[1]=(uint8_t)r0->s1; u->payload[2]=zero; u->payload[4]=(uint8_t)r0->s0; u->payload[5]=sink; put_i16(u->payload+6,(int16_t)sdisp); nu++; i+=2; continue; }
@@ -1071,12 +1061,12 @@ static size_t lower_bb_to_uops(const RawProg *rp, uint16_t stride, uint16_t fn_r
             case RT_SELECT: u->kind=UK_SELECT; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; u->payload[3]=r0->s3; break;
             case RT_CMP:  if (r0->aux1<6) { u->kind=UK_CMP_RR; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; u->payload[3]=r0->aux1; } break;
             case RT_CMPI: if (r0->aux1<6 && r0->imm<256) { u->kind=UK_CMP_RI8; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=(uint8_t)r0->imm; u->payload[3]=r0->aux1; } break;
-            case RT_LD4: u->kind=UK_LD4; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,0); break;
-            case RT_LD8: u->kind=UK_LD8; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,0); break;
-            case RT_LD1: u->kind=UK_LD1; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,0); break;
-            case RT_LD4X: if (fits_i32(r0->imm)) { u->kind=UK_LD4; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; put_i32(u->payload+4,(int32_t)r0->imm); } break;
-            case RT_LD1X: if (fits_i32(r0->imm)) { u->kind=UK_LD1; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; put_i32(u->payload+4,(int32_t)r0->imm); } break;
-            case RT_LD8D: if (fits_i32(r0->imm)) { u->kind=UK_LD8; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,(int32_t)r0->imm); } break;
+            case RT_LD4: if ((r0->mask&0xffffffffULL)==0xffffffffULL) { u->kind=UK_LD4; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,0); } break;
+            case RT_LD8: if (r0->mask==~0ULL) { u->kind=UK_LD8; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,0); } break;
+            case RT_LD1: if ((r0->mask&0xffULL)==0xffULL) { u->kind=UK_LD1; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,0); } break;
+            case RT_LD4X: if (fits_i32(r0->imm) && (r0->mask&0xffffffffULL)==0xffffffffULL) { u->kind=UK_LD4; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; put_i32(u->payload+4,(int32_t)r0->imm); } break;
+            case RT_LD1X: if (fits_i32(r0->imm) && (r0->mask&0xffULL)==0xffULL) { u->kind=UK_LD1; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=r0->s2; put_i32(u->payload+4,(int32_t)r0->imm); } break;
+            case RT_LD8D: if (fits_i32(r0->imm) && r0->mask==~0ULL) { u->kind=UK_LD8; u->out_slot=r0->s0; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,(int32_t)r0->imm); } break;
             case RT_ST4: u->kind=UK_ST4; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,0); break;
             case RT_ST8: u->kind=UK_ST8; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,0); break;
             case RT_ST1: u->kind=UK_ST1; u->payload[0]=r0->s0; u->payload[1]=r0->s1; u->payload[2]=zero; put_i32(u->payload+4,0); break;
