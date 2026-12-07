@@ -304,12 +304,27 @@ class GenBuildSegsTest(unittest.TestCase):
             self.assertIn("Amd64.AllBig.B0.cert", x64_full)
             self.assertIn("Amd64.AllBig.cert.part0", x64_full)
 
-    def test_kissat_default_tail_split_touches_only_6_tail_segs_and_wraps_100_cols(
+    def test_kissat_default_universal_sharding_and_legacy_tail_only_mode(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp)
             segs = [
+                {
+                    "name": "Arena",
+                    "src_mod": "LeanQbe.T.Examples.Kissat.Src.Arena",
+                    "fns": ["kissat_arena_next", "kissat_allocate_clause"],
+                },
+                {
+                    "name": "PropSearch",
+                    "src_mod": "LeanQbe.T.Examples.Kissat.Src.PropSearch",
+                    "fns": [
+                        "kissat_flush_delayed_slow",
+                        "kissat_propagate_ignore_hot",
+                        "kissat_search_propagate",
+                        "kissat_propagate_beyond_conflicts",
+                    ],
+                },
                 {
                     "name": "Eliminate",
                     "src_mod": "LeanQbe.T.Examples.Kissat.Src.Eliminate",
@@ -339,26 +354,40 @@ class GenBuildSegsTest(unittest.TestCase):
                     "name": "Definition",
                     "src_mod": "LeanQbe.T.Examples.Kissat.Src.Definition",
                     "fns": [
-                        "kissat_def_kitten_watch_fallback",
+                        "kissat_def_kitten_analyze_clause_fallback",
                         "kissat_def_kitten_extract_and_solve",
                         "kissat_def_kitten_analyze",
+                        "kissat_def_pick_random",
                     ],
+                },
+                {
+                    "name": "SingleSub",
+                    "src_mod": "LeanQbe.T.Examples.Kissat.Src.SingleSub",
+                    "fns": ["kissat_single_sub_fn"],
                 },
             ]
             prof = {
+                "kissat_arena_next": 58,
+                "kissat_allocate_clause": 32,
+                "kissat_flush_delayed_slow": 161,
+                "kissat_propagate_ignore_hot": 941,
+                "kissat_search_propagate": 852,
+                "kissat_propagate_beyond_conflicts": 927,
                 "kissat_eliminate_variable": 900,
                 "kissat_eliminate_variables": 900,
-                "full_bve_helper": 900,  # 2700 total (> 2300) but NOT a tail seg -> untouched!
-                "kissat_factor_commit": 1350,  # >= 1000 heavy_threshold -> isolated in both modes
-                "kissat_factor": 730,
+                "full_bve_helper": 900,  # 2700 total (> 2300) -> untouched only in legacy tail mode
+                "kissat_factor_commit": 1350,  # >= 1000 heavy_threshold -> isolated in all modes
+                "kissat_factor": 730,  # single remaining fn in Factor -> stays in seg_cert!
                 "kissat_congruence_find": 850,
                 "kissat_congruence_extract_and_clause": 880,
                 "kissat_congruence_eval_gate": 1240,
                 "kissat_congruence_extract_binaries": 900,
                 "kissat_congruence_worklist": 600,
-                "kissat_def_kitten_watch_fallback": 900,
+                "kissat_def_kitten_analyze_clause_fallback": 900,
                 "kissat_def_kitten_extract_and_solve": 950,
                 "kissat_def_kitten_analyze": 920,
+                "kissat_def_pick_random": 28,
+                "kissat_single_sub_fn": 800,  # 1-fn seg (< heavy_threshold) -> never isolated
             }
             mpath = tdir / "kissat_manifest.json"
             ppath = tdir / "kissat_profile.json"
@@ -391,7 +420,9 @@ class GenBuildSegsTest(unittest.TestCase):
             )
             base_files = dict(gbs.build_plan(base_mf, ["amd64", "arm64"]))
 
-            tail_mf = gbs.load_manifest(
+            # 1. Default universal sharding applies DEFAULT_KISSAT_MAX_SEG_NODES (650) across ALL
+            #    multi-function Kissat segments while keeping small/single-fn segments intact.
+            univ_mf = gbs.load_manifest(
                 REPO_ROOT,
                 mpath,
                 base_ns="unused",
@@ -404,23 +435,124 @@ class GenBuildSegsTest(unittest.TestCase):
                 chunk_size=1,
                 tree_groups=0,
             )
+            univ_files = dict(gbs.build_plan(univ_mf, ["amd64", "arm64"]))
+            self.assertEqual(univ_mf.max_seg_nodes, gbs.DEFAULT_KISSAT_MAX_SEG_NODES)
+            self.assertEqual(univ_mf.split_segs, ())
+            self.assertEqual(univ_mf.segs[0].heavy_fns, ())  # Arena (90 <= 650)
+            self.assertEqual(
+                univ_mf.segs[1].heavy_fns,
+                (
+                    "kissat_propagate_ignore_hot",
+                    "kissat_search_propagate",
+                    "kissat_propagate_beyond_conflicts",
+                ),
+            )  # PropSearch -> leaves 161 <= 650
+            self.assertEqual(
+                univ_mf.segs[2].heavy_fns,
+                ("kissat_eliminate_variable", "kissat_eliminate_variables"),
+            )  # Eliminate retains 1 fn (900)
+            self.assertEqual(univ_mf.segs[3].heavy_fns, ("kissat_factor_commit",))
+            self.assertEqual(
+                univ_mf.segs[4].heavy_fns,
+                (
+                    "kissat_congruence_find",
+                    "kissat_congruence_extract_and_clause",
+                    "kissat_congruence_eval_gate",
+                    "kissat_congruence_extract_binaries",
+                ),
+            )  # Congruence -> leaves kissat_congruence_worklist (600 <= 650)
+            self.assertEqual(
+                univ_mf.segs[5].heavy_fns,
+                (
+                    "kissat_def_kitten_analyze_clause_fallback",
+                    "kissat_def_kitten_extract_and_solve",
+                    "kissat_def_kitten_analyze",
+                ),
+            )  # Definition -> leaves kissat_def_pick_random (28 <= 650)
+            self.assertEqual(univ_mf.segs[6].heavy_fns, ())  # SingleSub 1-fn stays intact
+
+            for arch_dir in ("Amd64", "Arm64"):
+                for untouched in ("Arena", "Factor", "SingleSub"):
+                    rel = f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/{untouched}.lean"
+                    self.assertEqual(univ_files[rel], base_files[rel])
+                prop_seg = univ_files[
+                    f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/PropSearch.lean"
+                ]
+                self.assertIn("kissat_propagate_ignore_hot", prop_seg)
+                long_leaf = univ_files[
+                    f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/Definition/"
+                    "KissatDefKittenAnalyzeClauseFallback.lean"
+                ]
+                self.assertIn("kissat_def_kitten_analyze_clause_fallback", long_leaf)
+                self.assertTrue(all(len(ln) <= 100 for ln in long_leaf.splitlines()))
+                full = univ_files[f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/Full.lean"]
+                self.assertIn(f"{arch_dir}.PropSearch.cert.part0", full)
+                self.assertIn(f"{arch_dir}.PropSearch.KissatPropagateIgnoreHot.cert", full)
+                self.assertIn(f"{arch_dir}.Eliminate.KissatEliminateVariable.cert", full)
+                self.assertIn(f"{arch_dir}.Eliminate.cert.part0", full)
+
+            # Explicit `--split-segs PropSearch` narrows default Kissat sharding cleanly.
+            narrow_mf = gbs.load_manifest(
+                REPO_ROOT,
+                mpath,
+                base_ns="unused",
+                src_full_mod="unused",
+                src_full_mod_sym="unused",
+                heavy_threshold=1000,
+                profile_path=ppath,
+                max_bound=2048,
+                max_dirs=600,
+                chunk_size=1,
+                tree_groups=0,
+                split_segs=("PropSearch",),
+            )
+            self.assertEqual(narrow_mf.max_seg_nodes, gbs.DEFAULT_KISSAT_MAX_SEG_NODES)
+            self.assertEqual(narrow_mf.split_segs, ("PropSearch",))
+            self.assertEqual(
+                narrow_mf.segs[1].heavy_fns,
+                (
+                    "kissat_propagate_ignore_hot",
+                    "kissat_search_propagate",
+                    "kissat_propagate_beyond_conflicts",
+                ),
+            )
+            self.assertEqual(narrow_mf.segs[2].heavy_fns, ())  # Eliminate outside allowlist
+            self.assertEqual(narrow_mf.segs[4].heavy_fns, ("kissat_congruence_eval_gate",))
+
+            # 2. Legacy `--legacy-tail-only` preserves the 6-tail-seg 2300-node behavior.
+            tail_mf = gbs.load_manifest(
+                REPO_ROOT,
+                mpath,
+                base_ns="unused",
+                src_full_mod="unused",
+                src_full_mod_sym="unused",
+                heavy_threshold=1000,
+                profile_path=ppath,
+                max_bound=2048,
+                max_dirs=600,
+                chunk_size=1,
+                tree_groups=0,
+                legacy_tail_only=True,
+            )
             tail_files = dict(gbs.build_plan(tail_mf, ["amd64", "arm64"]))
 
-            self.assertEqual(tail_mf.max_seg_nodes, gbs.DEFAULT_KISSAT_MAX_SEG_NODES)
-            self.assertEqual(tail_mf.segs[0].heavy_fns, ())
-            self.assertEqual(tail_mf.segs[1].heavy_fns, ("kissat_factor_commit",))
+            self.assertEqual(tail_mf.max_seg_nodes, gbs.LEGACY_KISSAT_MAX_SEG_NODES)
+            self.assertEqual(tail_mf.split_segs, gbs.DEFAULT_KISSAT_TAIL_SEGS)
+            self.assertEqual(tail_mf.segs[1].heavy_fns, ())  # PropSearch untouched in legacy tail
+            self.assertEqual(tail_mf.segs[2].heavy_fns, ())  # Eliminate untouched in legacy tail
+            self.assertEqual(tail_mf.segs[3].heavy_fns, ("kissat_factor_commit",))
             self.assertEqual(
-                tail_mf.segs[2].heavy_fns,
+                tail_mf.segs[4].heavy_fns,
                 (
                     "kissat_congruence_extract_and_clause",
                     "kissat_congruence_eval_gate",
                     "kissat_congruence_extract_binaries",
                 ),
             )
-            self.assertEqual(tail_mf.segs[3].heavy_fns, ("kissat_def_kitten_extract_and_solve",))
+            self.assertEqual(tail_mf.segs[5].heavy_fns, ("kissat_def_kitten_extract_and_solve",))
 
             for arch_dir in ("Amd64", "Arm64"):
-                for fast in ("Eliminate", "Factor"):
+                for fast in ("Arena", "PropSearch", "Eliminate", "Factor", "SingleSub"):
                     rel = f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/{fast}.lean"
                     self.assertEqual(tail_files[rel], base_files[rel])
                 cong_long = tail_files[
@@ -443,6 +575,38 @@ class GenBuildSegsTest(unittest.TestCase):
                     def_long,
                 )
                 self.assertTrue(all(len(ln) <= 100 for ln in def_long.splitlines()))
+
+            # CLI smoke check: `--legacy-tail-only` works and conflicts cleanly with `--split-segs`.
+            self.assertEqual(
+                gbs.main(
+                    [
+                        "--root",
+                        str(REPO_ROOT),
+                        "--manifest",
+                        str(mpath),
+                        "--profile",
+                        str(ppath),
+                        "--legacy-tail-only",
+                        "--dry-run",
+                    ]
+                ),
+                0,
+            )
+            self.assertEqual(
+                gbs.main(
+                    [
+                        "--manifest",
+                        str(mpath),
+                        "--profile",
+                        str(ppath),
+                        "--legacy-tail-only",
+                        "--split-segs",
+                        "all",
+                        "--dry-run",
+                    ]
+                ),
+                1,
+            )
 
     def test_tree_groups_emits_checked_seg_groups_and_preserves_all_seg_chunks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

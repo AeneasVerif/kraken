@@ -261,7 +261,7 @@ private theorem k2_add_clause_hwm_id {L : KittenLayout} {ks : KittenState} {hw0 
   · exact Or.inl ⟨h0, h1⟩
   · exact Or.inr ⟨h0, h1, h2, fun v _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
-private theorem k2_add_clause_sz1_preserves {E : KittenSub} (hE : E.Valid)
+public theorem kittenAddClause_sz1_preserves {E : KittenSub} (hE : E.Valid)
     {P : (Nat → Bool) → Prop} {ks : KittenState} {lit tk' : BitVec 32}
     (hinv : KittenInv E.cap P ks) (hmv : ks.max_v = E.mv32) (hsync : KittenTrailSynced ks)
     (hnc_lt : ks.nc.toNat < E.maxCl) (hfit : ks.alen.toNat + 1 ≤ E.acap)
@@ -562,7 +562,7 @@ private abbrev k2AddStM (ks : KittenState) (ar : List (BitVec 32)) (sz : BitVec 
     clOff := ks.clOff.set ks.nc.toNat ks.alen,
     clSz := ks.clSz.set ks.nc.toNat sz, nc := ks.nc + 1#32 }
 
-private theorem k2_watches_wtail_pre {E : KittenSub} {P : (Nat → Bool) → Prop}
+public theorem kittenWatches_wtail_pre {E : KittenSub} {P : (Nat → Bool) → Prop}
     {ks : KittenState} {l : BitVec 32} (hE : E.Valid) (hinv : KittenInv E.cap P ks)
     (hnc_lt : ks.nc.toNat < E.maxCl) (hl : l.toNat < 2 * ks.nv.toNat) :
     (ks.wtail[l.toNat]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∨
@@ -980,8 +980,8 @@ private theorem k2_add_clause_ge2 {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hxl1_nv : xs[1].toNat < 2 * ks.nv.toNat := by
                     have h1 := hxlits 1 (by omega)
                     rw [List.getElem?_eq_getElem hxs1, Option.getD_some] at h1; exact h1
-                  have hwt0 := (k2_watches_wtail_pre hE hinv hnc_lt hxl0_nv).1
-                  have hwt1 := (k2_watches_wtail_pre hE hinv hnc_lt hxl1_nv).2
+                  have hwt0 := (kittenWatches_wtail_pre hE hinv hnc_lt hxl0_nv).1
+                  have hwt1 := (kittenWatches_wtail_pre hE hinv hnc_lt hxl1_nv).2
                   apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hWatch
                   refine ⟨E, { stM with ticks := tk' }, Rfr, hE, { hstM_sh with }, hmv, hmc,
                     hnc_lt, hxl0, hxl1, hwt0, hwt1,
@@ -1557,7 +1557,7 @@ public theorem kitten_add_clause_full_wp (Γ : Env)
                                         have hsh1t : st1t.ShapesOk E := { hsh1 with }
                                         clear hm1_k hm1_s hmAdd'
                                         obtain ⟨hinv1, hsync1, hbnd1⟩ :=
-                                          k2_add_clause_sz1_preserves hE hinvE hmv_ks hsync hnc_lt
+                                          kittenAddClause_sz1_preserves hE hinvE hmv_ks hsync hnc_lt
                                             hfit hxl0 (ht1 ▸ hpre.entails)
                                         rw [← hRother] at hm2
                                         exact k2_add_clause_sz1_tail hE hEcap hmv_ks

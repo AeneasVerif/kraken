@@ -1,0 +1,5 @@
+{
+  "claims": [
+    {"id":"xed_db_semantics","workstream":"Xed","status":"metatheory_only","file":"LeanQbe/T/Examples/Xed/Summary.lean","theorems":["decodes_deterministic","decodes_prefix_free","decodeOne_sound","decodeOne_complete"],"layout":"n/a","headlines_file":"scripts/headlines.d/examples.txt","notes":"Decoder metatheory conditional on unproved hWf : XedDb.Wf db (0 LoweredXedDb terms in library; XedMatchesKraken unimplemented).","level":"Assembly","arch":"core","verdicts":["none (conditional on XedDb.Wf)"],"witness":"none (XedMode.long64.toNat = 2 only)"}
+  ]
+}

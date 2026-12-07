@@ -5,12 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.FlatInterpDet
-public import LeanQbe.T.Det.ClaimTypes
 public import Kraken.Mem
 public import Kraken.Separation
 import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc.FcFields
 
 /-!
 # Flat-Interpreter Framing & Module-Extension Monotonicity (`LeanQbe.T.Det.Frame`)
@@ -226,7 +224,5 @@ public theorem detOutcome_mono_mod {M₁ M₂ : Module}
     detOutcome M₂ fn args m = detOutcome M₁ fn args m := by
   obtain ⟨fuel, res, m', hrun⟩ := hterm
   rw [detOutcome_eq_of_interpFn hrun, detOutcome_eq_of_interpFn (interpFn_mono_mod hnd hsub hrun)]
-
-fc_fields DetBuffersOk => inNe0, workNe0, workAlign64, inHeadroom, workHeadroom, tot56
 
 end LeanQbe.T

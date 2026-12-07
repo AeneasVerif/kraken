@@ -294,10 +294,69 @@ class TestHeavySingleFlight(unittest.TestCase):
             k4 = hsf.compute_singleflight_key(repo, mod)
             self.assertNotEqual(k4, k3)
 
-            # Editing lakefile.toml changes key.
-            (repo / "lakefile.toml").write_text('name = "LeanQbe"\n# changed\n', encoding="utf-8")
+            # Comment/unrelated lake_exe/unrelated lean_lib edits do NOT bust key.
+            (repo / "lakefile.toml").write_text(
+                'name = "LeanQbe"\n'
+                '# comment that must not bust cache\n'
+                'defaultTargets = ["UnrelatedExe"]\n'
+                '[[lean_lib]]\n'
+                'name = "LeanQbeAmd64Core"\n'
+                'roots = []\n'
+                'globs = ["LeanQbe.T.Amd64.+"]\n'
+                '[[lean_lib]]\n'
+                'name = "UnrelatedLib"\n'
+                'roots = ["Unrelated"]\n'
+                '[[lean_exe]]\n'
+                'name = "UnrelatedExe"\n'
+                'root = "Unrelated"\n',
+                encoding="utf-8",
+            )
+            k_scoped = hsf.compute_singleflight_key(repo, mod)
+            (repo / "lakefile.toml").write_text(
+                'name = "LeanQbe"\n'
+                '# different comment\n'
+                'defaultTargets = ["OtherExe"]\n'
+                '[[lean_lib]]\n'
+                'name = "LeanQbeAmd64Core"\n'
+                'roots = []\n'
+                'globs = ["LeanQbe.T.Amd64.+"]\n'
+                '[[lean_lib]]\n'
+                'name = "UnrelatedLib"\n'
+                'roots = ["Unrelated"]\n'
+                'leanOptions = { linter.all = true }\n'
+                '[[lean_exe]]\n'
+                'name = "OtherExe"\n'
+                'root = "Unrelated"\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(hsf.compute_singleflight_key(repo, mod), k_scoped)
+
+            # Editing owning lib config or package leanOptions DOES change key.
+            (repo / "lakefile.toml").write_text(
+                'name = "LeanQbe"\n'
+                '[leanOptions]\n'
+                'warningAsError = true\n'
+                '[[lean_lib]]\n'
+                'name = "LeanQbeAmd64Core"\n'
+                'roots = []\n'
+                'globs = ["LeanQbe.T.Amd64.+"]\n',
+                encoding="utf-8",
+            )
             k5 = hsf.compute_singleflight_key(repo, mod)
-            self.assertNotEqual(k5, k4)
+            self.assertNotEqual(k5, k_scoped)
+
+            (repo / "lakefile.toml").write_text(
+                'name = "LeanQbe"\n'
+                '[leanOptions]\n'
+                'warningAsError = true\n'
+                '[[lean_lib]]\n'
+                'name = "LeanQbeAmd64Core"\n'
+                'roots = []\n'
+                'globs = ["LeanQbe.T.Amd64.+"]\n'
+                'precompileLibrary = true\n',
+                encoding="utf-8",
+            )
+            self.assertNotEqual(hsf.compute_singleflight_key(repo, mod), k5)
 
             # Target detection.
             self.assertEqual(

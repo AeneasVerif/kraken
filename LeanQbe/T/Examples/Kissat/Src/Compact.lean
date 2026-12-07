@@ -15,7 +15,6 @@ meta import LeanQbe.T.Examples.Kissat.Src.Header
 Mirrors upstream `kissat/src/compact.c` (`13` live functions, DAG level `L3`):
 - `kissat_compacting` (R4: `kissat_compacting`)
 - `kissat_compact_flush_trail` (R4: `kissat_compact_flush_trail`)
-- `kissat_compact_mark_live` (R4: `kissat_compact_mark_live`)
 - `kissat_compact_assign_map` (R4: `kissat_compact_assign_map`)
 - `kissat_compact_record_extend` (R4: `kissat_compact_record_extend`)
 - `kissat_compact_binaries` (R4: `kissat_compact_binaries`)
@@ -23,7 +22,6 @@ Mirrors upstream `kissat/src/compact.c` (`13` live functions, DAG level `L3`):
 - `kissat_compact_variables` (R4: `kissat_compact_variables`)
 - `kissat_compact_queue_sift` (R4: `kissat_compact_queue_sift`)
 - `kissat_compact_queue` (R4: `kissat_compact_queue`)
-- `kissat_compact_heap_sift` (R4: `kissat_compact_heap_sift`)
 - `kissat_compact_heap` (R4: `kissat_compact_heap`)
 - `kissat_compact` (R4: `kissat_compact`)-/
 
@@ -67,93 +65,12 @@ bool kissat_compacting(FullHdr *h) {
 }
 
 u64 kissat_compact_flush_trail(FullHdr *h) {
-  // -- local bugfix: (V2 WP-7) flush whenever cur_level/inconsistent/trail_end non-zero.
-  if (h->cur_level > 0ULL || h->inconsistent != 0ULL || h->unflushed > 0ULL ||
-      h->propagated < h->trail_end || h->trail_end > 0ULL) {
+  if (h->inconsistent != 0ULL || h->unflushed > 0ULL ||
+      h->propagated < h->trail_end ||
+      (h->cur_level == 0ULL && h->trail_end > 0ULL)) {
     return kissat_flush_trail(h);
   }
   return 1ULL;
-}
-
-void kissat_compact_mark_live(FullHdr *h) {
-  u64 cv = h->cur_vars;
-  u64 nlits = cv << 1;
-  i8 *vals = (i8 *)h->values;
-  u32 *fl = (u32 *)h->flags;
-  u32 *map = (u32 *)h->work_stk1;
-  u32 *wvec = (u32 *)h->watch_vec;
-  u32 *wstk = (u32 *)h->watch_stk;
-  u32 *ar = (u32 *)h->arena;
-  u64 v = 0ULL;
-  while (v < cv) {
-    map[v] = ((fl[v] & FL_ACTIVE) != 0u && vals[v << 1] == (i8)0) ? 1u : 0u;
-    v = v + 1ULL;
-  }
-  u64 l = 0ULL;
-  while (l < nlits) {
-    u64 off = (u64)wvec[l << 1];
-    u64 end = off + (u64)wvec[(l << 1) + 1ULL];
-    u32 lneg = ((u32)l) ^ 1u;
-    u64 p = off;
-    while (p < end) {
-      u32 w0 = wstk[p];
-      if ((w0 & PW_BIN_FLAG) != 0u) {
-        u32 ot = w0 & PW_LIT_MASK;
-        if ((u64)ot < nlits && ot != lneg &&
-            vals[l] == (i8)0 && vals[ot] == (i8)0 &&
-            (fl[l >> 1] & FL_ACTIVE) != 0u &&
-            (fl[ot >> 1] & FL_ACTIVE) != 0u) {
-          map[l >> 1] = 1u;
-          map[ot >> 1] = 1u;
-        }
-        p = p + 1ULL;
-      } else {
-        p = p + 2ULL;
-      }
-    }
-    l = l + 1ULL;
-  }
-  u64 alen = h->arena_len;
-  u64 pos = 0ULL;
-  while (pos < alen) {
-    if (pos + 3ULL > alen) { break; }
-    u32 hdr = ar[pos];
-    u32 csz = ar[pos + 2ULL];
-    u64 npos = (u64)kissat_arena_next(h, (u32)pos);
-    if ((hdr & PH_GARB) == 0u && csz >= 3u && pos + 3ULL + (u64)csz <= alen) {
-      bool sat = false;
-      bool has_dead = false;
-      u32 ucnt = 0u;
-      u32 i = 0u;
-      while (i < csz) {
-        u32 lit = ar[pos + 3ULL + (u64)i];
-        if ((u64)lit < nlits) {
-          i8 lv = vals[lit];
-          if (lv > (i8)0) { sat = true; break; }
-          if (lv == (i8)0) {
-            if ((fl[lit >> 1] & FL_ACTIVE) == 0u) {
-              has_dead = true;
-            } else {
-              ucnt = ucnt + 1u;
-            }
-          }
-        }
-        i = i + 1u;
-      }
-      if (!sat && !((hdr & PH_RED) != 0u && has_dead) && ucnt >= 1u) {
-        i = 0u;
-        while (i < csz) {
-          u32 lit = ar[pos + 3ULL + (u64)i];
-          if ((u64)lit < nlits && vals[lit] == (i8)0 &&
-              (fl[lit >> 1] & FL_ACTIVE) != 0u) {
-            map[lit >> 1] = 1u;
-          }
-          i = i + 1u;
-        }
-      }
-    }
-    pos = npos;
-  }
 }
 
 u64 kissat_compact_assign_map(FullHdr *h) {
@@ -414,6 +331,22 @@ void kissat_compact_variables(FullHdr *h, u64 old_cv, u64 ncv) {
   u32 *ps = (u32 *)h->pos;
   u32 *map = (u32 *)h->work_stk1;
   u32 *inv = (u32 *)h->work_stk2;
+  u64 qsi_new = 0xFFFFFFFFULL;
+  if (h->q_search_idx < old_cv) {
+    u64 srch = h->q_search_idx;
+    u64 qcur = h->q_first;
+    u64 qst = 0ULL;
+    while (qcur < old_cv && qst < old_cv) {
+      u32 mv_q = map[qcur];
+      if (mv_q != 0xFFFFFFFFu && qcur == srch) {
+        srch = (u64)mv_q;
+        qsi_new = srch;
+      }
+      qcur = (u64)qn[qcur];
+      qst = qst + 1ULL;
+    }
+    if (qsi_new == 0xFFFFFFFFULL) { qsi_new = (u64)map[h->q_search_idx]; }
+  }
   u64 mf_nv = 0xFFFFFFFFFFFFFFFFULL;
   i8 mf_val = (i8)0;
   u64 nv = 0ULL;
@@ -528,7 +461,7 @@ void kissat_compact_variables(FullHdr *h, u64 old_cv, u64 ncv) {
     h->trail_end = 0ULL;
     h->propagated = 0ULL;
   }
-  h->q_search_idx = (h->q_search_idx < old_cv) ? (u64)map[h->q_search_idx] : 0xFFFFFFFFULL;
+  h->q_search_idx = qsi_new;
   h->unflushed = 0ULL;
   h->confl_ref = 0xFFFFFFFFULL;
   h->confl_type = 0ULL;
@@ -568,10 +501,11 @@ void kissat_compact_queue_sift(u32 *qs, u32 *ws, u64 start, u64 n) {
     if (ch + 1ULL < n) {
       u32 sv = ws[ch + 1ULL];
       u32 ss = qs[sv];
-      if (ss > cs) { ch = ch + 1ULL; cv = sv; cs = ss; }
+      if (ss > cs || (ss == cs && sv < cv)) { ch = ch + 1ULL; cv = sv; cs = ss; }
     }
     u32 rv = ws[root];
-    if (qs[rv] >= cs) { break; }
+    u32 rs = qs[rv];
+    if (rs > cs || (rs == cs && rv <= cv)) { break; }
     ws[root] = cv;
     ws[ch] = rv;
     root = ch;
@@ -639,29 +573,6 @@ void kissat_compact_queue(FullHdr *h, u64 ncv) {
   h->q_cur_stamp = qlen;
 }
 
-void kissat_compact_heap_sift(u64 *sc, u32 *hp, u32 *ps, u64 start, u64 n) {
-  u64 root = start;
-  u32 rv = hp[start];
-  u64 rsc = sc[rv];
-  while (true) {
-    u64 ch = (root << 1) + 1ULL;
-    if (ch >= n) { break; }
-    u32 cv = hp[ch];
-    u64 cs = sc[cv];
-    if (ch + 1ULL < n) {
-      u32 sv = hp[ch + 1ULL];
-      u64 ss = sc[sv];
-      if (ss > cs) { ch = ch + 1ULL; cv = sv; cs = ss; }
-    }
-    if (rsc >= cs) { break; }
-    hp[root] = cv;
-    ps[cv] = (u32)root;
-    root = ch;
-  }
-  hp[root] = rv;
-  ps[rv] = (u32)root;
-}
-
 void kissat_compact_heap(FullHdr *h, u64 ncv) {
   u32 *hp = (u32 *)h->heap;
   u32 *ps = (u32 *)h->pos;
@@ -694,6 +605,64 @@ u64 kissat_compact(FullHdr *h) {
   if (old_cv == 0ULL) { return 1ULL; }
   u64 ncv = kissat_compact_assign_map(h);
   if (ncv == old_cv) { return 1ULL; }
+  if (h->cur_level > 0ULL) {
+    u32 *lvl = (u32 *)h->level;
+    u32 *rsns = (u32 *)h->reason;
+    u32 *trl = (u32 *)h->trail;
+    u32 *fdec = (u32 *)h->frame_dec;
+    u32 *map = (u32 *)h->work_stk1;
+    u32 *ar = (u32 *)h->arena;
+    u64 tend = h->trail_end;
+    u64 alen = h->arena_len;
+    bool ok = true;
+    u64 li = 1ULL;
+    while (li <= h->cur_level) {
+      u32 dv = fdec[li] >> 1;
+      if ((u64)dv >= old_cv || (u64)map[dv] >= ncv) { ok = false; }
+      li = li + 1ULL;
+    }
+    u64 ti = 0ULL;
+    while (ti < tend) {
+      u32 v = trl[ti] >> 1;
+      if ((u64)v >= old_cv || lvl[v] == 0u || (u64)map[v] >= ncv) {
+        ok = false;
+      } else {
+        u32 r0 = rsns[v];
+        if (r0 != 0xFFFFFFFFu) {
+          if ((r0 & PW_BIN_FLAG) != 0u) {
+            u32 ov2 = (r0 & PW_LIT_MASK) >> 1;
+            if ((u64)ov2 >= old_cv || lvl[ov2] == 0u || (u64)map[ov2] >= ncv) { ok = false; }
+          } else {
+            u64 rpos = (u64)r0;
+            if (rpos + 3ULL > alen) {
+              ok = false;
+            } else {
+              u32 sz = ar[rpos + 2ULL];
+              if (rpos + 3ULL + (u64)sz > alen) {
+                ok = false;
+              } else {
+                u64 pos_cnt = 0ULL;
+                u64 j = 0ULL;
+                while (j < (u64)sz) {
+                  u32 qv = ar[rpos + 3ULL + j] >> 1;
+                  if ((u64)qv >= old_cv) {
+                    ok = false;
+                  } else if (lvl[qv] > 0u) {
+                    if ((u64)map[qv] >= ncv) { ok = false; }
+                    pos_cnt = pos_cnt + 1ULL;
+                  }
+                  j = j + 1ULL;
+                }
+                if (pos_cnt < 2ULL) { ok = false; }
+              }
+            }
+          }
+        }
+      }
+      ti = ti + 1ULL;
+    }
+    if (!ok) { return 1ULL; }
+  }
   if (!kissat_compact_record_extend(h, old_cv, ncv)) { return 1ULL; }
   if (h->cur_level > 0ULL) { kissat_mark_reason_clauses_impl(h, true); }
   kissat_compact_binaries(h, old_cv, ncv);
@@ -702,8 +671,29 @@ u64 kissat_compact(FullHdr *h) {
   kissat_compact_variables(h, old_cv, ncv);
   kissat_compact_queue(h, ncv);
   kissat_compact_heap(h, ncv);
-  if (ast == 2ULL) { h->inconsistent = 1ULL; return 20ULL; }
-  if (ast == 3ULL) { h->oom = 1ULL; return 0ULL; }
+  if (ast != 0ULL) {
+    if (h->cur_level > 0ULL) {
+      i8 *vals3 = (i8 *)h->values;
+      u32 *lvl3 = (u32 *)h->level;
+      u32 *rsn3 = (u32 *)h->reason;
+      u64 v3 = 0ULL;
+      while (v3 < ncv) {
+        if (lvl3[v3] > 0u) {
+          vals3[v3 << 1] = (i8)0;
+          vals3[(v3 << 1) | 1ULL] = (i8)0;
+          lvl3[v3] = 0u;
+          rsn3[v3] = 0xFFFFFFFFu;
+        }
+        v3 = v3 + 1ULL;
+      }
+      h->cur_level = 0ULL;
+      h->trail_end = 0ULL;
+      h->propagated = 0ULL;
+    }
+    if (ast == 2ULL) { h->inconsistent = 1ULL; return 20ULL; }
+    h->oom = 1ULL;
+    return 0ULL;
+  }
   if (!kissat_rewatch_arena(h, h->arena_len)) { h->oom = 1ULL; return 0ULL; }
   return 1ULL;
 }

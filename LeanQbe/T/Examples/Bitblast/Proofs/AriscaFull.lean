@@ -27,6 +27,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Wasm.HostGuestLink
 
 /-!
 # Target-Generic Guest Link & Concrete Non-Vacuity (`Bitblast.Proofs.AriscaFull`)
@@ -994,6 +995,55 @@ public theorem linked_certScc_bv_arisca_fnSpec
     baHostMod_wf baHostMod_wpAll hextH hextU (fun _ hx => nomatch hx) bvSolveBytesAriscaFn_mem
   rw [bvSolveBytesAriscaFn_name, bvSolveBytesAriscaFn_as, bvSolveBytesAriscaFn_rs] at hBv
   exact ⟨hBv.1, baFullEnv_entry_bvSolveBytesArisca_fnSpec h8 h32 h64 hBv.2⟩
+
+/-- **Target-generic `validateModule` + `Fn.renorm`-materialized `LinkedCertScc` guest composition
+theorem for `bv_solve_bytes_arisca`:** composes ANY `validateModule`-checked, `Fn.renorm`-lowered
+Wasm32 guest `LinkedCertScc` exporting `"arisca_wasm_solve_aig"` with `baHostMod` on any shared
+machine-code host `h` (`0` `decodeNormalizeAndLowerWasm` and `0` `ModuleOk` hypotheses). -/
+public theorem linked_certScc_bv_arisca_fnSpec_of_validate_renorm
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
+    {maxBG maxBH guestBound : Nat} {wm : WModule} {topoMod : Module}
+    (hval : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, ∃ g ∈ (lowerModule wm).fns, f = Fn.renorm g)
+    {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
+    (hmem : wm.memory.isSome = true)
+    (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩)
+    (hmemTopo : Fn.renorm (lowerFn wm wf) ∈ topoMod.fns)
+    (guestCert : LinkedCertScc T L lt hcl topoMod [] [] 0 maxBG [])
+    (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = .acyc cc)
+    (hbound : guestCert.bound "arisca_wasm_solve_aig" ≤ guestBound)
+    (hbound64 : guestBound + T.frame.raBytes ≤ 2 ^ 64)
+    (hostCert : LinkedCert T L lt hcl baHostMod [(wasmGuestExtern.sig, guestBound)] [] 0 maxBH)
+    (h : T.mach.Host) (k_g k_h : Nat)
+    (hc_g : guestCert.code.IsInfixAt (T.mach.prog h) k_g)
+    (hc_h : hostCert.code.IsInfixAt (T.mach.prog h) k_h)
+    (hu : T.LabelsUnique h)
+    (h8 : lt.legalTys i8 = [i8]) (h32 : lt.legalTys i32 = [i32])
+    (h64 : lt.legalTys i64 = [i64]) :
+    T.Defined h "bv_solve_bytes_arisca" ∧
+    T.FnSpec h "bv_solve_bytes_arisca" bvSolveBytesAriscaSpec
+      (hostCert.bound "bv_solve_bytes_arisca") 0 := by
+  have hasL : lt.legalSig [i64, i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64, i64] :=
+    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
+  have hbsL : lt.legalSig [i64] = [i64] :=
+    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
+  have hrow : ∀ xs m Q X,
+      baFullEnv "arisca_wasm_solve_aig" [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X →
+      Wasm.HostGuestLink.wasmI32x3GuestSpec xs m Q X := by
+    intro xs m Q X hfull
+    have h114 : baFullSpecTable[114]? = some (fullSpecTable[47]'(by decide)) := rfl
+    obtain ⟨ha_eq, hb_eq, hcast⟩ :=
+      env_ofTable_inv (List.mem_of_getElem? h114) baFullSpecTable_nodup hfull
+    cases ha_eq; cases hb_eq
+    rcases hcast with ⟨mb, ml, mc, R, hi, hp⟩
+    exact ⟨mb, ml, mc, R, hi, hp⟩
+  have hres := Wasm.HostGuestLink.linked_certScc_host_fnSpec_of_validate_renorm
+    baHostMod baFullEnv "arisca_wasm_solve_aig" baHostMod_ok rfl baFullEnv_noExit hrow
+    bvSolveBytesAriscaFn_mem bvSolveBytesAriscaSpec (baFullEnv_row_at 113 _)
+    hasL hbsL hval haux hsub hwf hname hmem hft hmemTopo guestCert hacyc hbound hbound64
+    hostCert h k_g k_h hc_g hc_h hu h8 h32 h64
+  exact hres
 
 /-- **Machine-level single-call `Eventually` UNSAT soundness extractor** from any `T.FnSpec` for
 `"bv_solve_bytes_arisca"` (`6` args): invoking `bv_solve_bytes_arisca` on `h` preserves host

@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_header
 public import LeanQbe.T.Examples.Kissat.Src.Internal
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.Tactics
 
 /-!
 # WP Soundness Proof for `kissat_init_header` (`Proofs.Internal.kissat_init_header`)

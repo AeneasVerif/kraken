@@ -30,6 +30,7 @@ def _make_sample_repo(
     manifest: dict | None = None,
     lean_files: dict[str, str] | None = None,
     headline_files: dict[str, str] | None = None,
+    legacy_single_manifest: bool = False,
 ) -> Path:
     default_lean = {
         "LeanQbe/T/Sample.lean": (
@@ -84,10 +85,26 @@ def _make_sample_repo(
             }
         ],
     }
-    _write(
-        tmp / "docs" / "claims_manifest.json",
-        json.dumps(manifest if manifest is not None else default_manifest, indent=2),
-    )
+    m = manifest if manifest is not None else default_manifest
+    if legacy_single_manifest:
+        _write(tmp / "docs" / "claims_manifest.json", json.dumps(m, indent=2))
+    else:
+        meta = {k: v for k, v in m.items() if k != "claims"}
+        _write(tmp / "docs" / "claims_meta.json", json.dumps(meta, indent=2) + "\n")
+        grouped: dict[str, list[object]] = {}
+        raw_claims = m.get("claims", [])
+        if isinstance(raw_claims, list):
+            for c in raw_claims:
+                ws = str(c.get("workstream") or "misc") if isinstance(c, dict) else "misc"
+                fname = crc.workstream_group_filename(ws)
+                grouped.setdefault(fname, []).append(c)
+        if not grouped:
+            grouped["empty.json"] = []
+        for fname, gclaims in sorted(grouped.items()):
+            _write(
+                tmp / "docs" / "claims.d" / fname,
+                json.dumps({"claims": gclaims}, indent=2) + "\n",
+            )
     return tmp
 
 
@@ -97,12 +114,12 @@ class TestRealRepoClaimsGuard(unittest.TestCase):
         self.assertEqual(errors, [])
 
     def test_real_repo_live_count_globs(self) -> None:
-        manifest = json.loads(
-            (REPO_ROOT / "docs" / "claims_manifest.json").read_text(encoding="utf-8")
+        meta = json.loads(
+            (REPO_ROOT / "docs" / "claims_meta.json").read_text(encoding="utf-8")
         )
         counts = {
             k: crc.compute_glob_count(REPO_ROOT, pat)
-            for k, pat in manifest["counts"].items()
+            for k, pat in meta["counts"].items()
         }
         for key in ("kissat_src_files", "kissat_spec_files", "kissat_proofs_files", "xed_datafiles"):
             self.assertIn(key, counts)
@@ -742,7 +759,7 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
             )
         }
         headlines = {
-            "scripts/headlines.d/claims_x64.txt": (
+            "scripts/headlines.d/claims/x64/Demo.txt": (
                 "LeanQbe.Claims.X64.Demo LeanQbe.Claims.X64.Demo.demo_thm\n"
             )
         }
@@ -819,7 +836,7 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
             "theorems": ["LeanQbe.Claims.Arm64.Demo.thm1", "Other.Ns.thm2"],
             "axioms": "std3",
             "forbid_hypotheses": ["ModuleOk"],
-            "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+            "headlines_file": "scripts/headlines.d/claims/arm64/Demo.txt",
         }
         comp = crc.compact_claim(raw)
         self.assertNotIn("module", comp)

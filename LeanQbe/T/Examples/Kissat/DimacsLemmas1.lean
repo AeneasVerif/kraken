@@ -3,7 +3,8 @@ module
 public import LeanQbe.T.Examples.Kissat.Dimacs
 public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-public import LeanQbe.T.Examples.LratBytesDimacsLemmas
+public import LeanQbe.T.Examples.LratBytes.Ref.Format
+public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
 import Kraken.Mem
@@ -219,7 +220,7 @@ def nextLitPure (mv : Nat) (bs : List UInt8) : NextLitRes :=
 theorem nextLitPure_endClause_length_lt {mv : Nat} {bs rest : List UInt8}
     (h : nextLitPure mv bs = .endClause rest) : rest.length < bs.length := by
   unfold nextLitPure at h
-  have hsw_len := skipWsComments_length_le bs
+  have hsw_len : (skipWsComments bs).length ≤ bs.length := Dimacs.skipWsComments_length_le bs
   cases hsw : skipWsComments bs with
   | nil => rw [hsw] at h; cases h
   | cons b tail =>
@@ -239,7 +240,8 @@ theorem nextLitPure_endClause_length_lt {mv : Nat} {bs rest : List UInt8}
         cases v with
         | zero =>
           simp only [NextLitRes.endClause.injEq] at h; subst h
-          have hlt := parseNat_length_lt hpn
+          have hlt := Dimacs.parseNat_length_lt
+            (show Dimacs.parseNat (b :: tail) = some (0, rest') from hpn)
           omega
         | succ k => by_cases hc : k + 1 ≤ mv <;> simp [hc] at h
 
@@ -247,7 +249,7 @@ theorem nextLitPure_lit_bounds {mv l : Nat} {bs rest : List UInt8}
     (h : nextLitPure mv bs = .lit l rest) :
     l < 2 * mv ∧ l < 2 * dimacsBound ∧ rest.length < bs.length := by
   unfold nextLitPure at h
-  have hsw_len := skipWsComments_length_le bs
+  have hsw_len : (skipWsComments bs).length ≤ bs.length := Dimacs.skipWsComments_length_le bs
   cases hsw : skipWsComments bs with
   | nil => rw [hsw] at h; cases h
   | cons b tail =>
@@ -262,8 +264,9 @@ theorem nextLitPure_lit_bounds {mv l : Nat} {bs rest : List UInt8}
         · simp only [hc, ↓reduceIte, NextLitRes.lit.injEq] at h
           rcases h with ⟨rfl, rfl⟩
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-          have hvlt := parseNat_lt_bound hpn
-          have hlen := parseNat_length_lt hpn
+          have hvlt : (v : Nat) < dimacsBound :=
+            Dimacs.parseNat_lt_bound (hpn : Dimacs.parseNat _ = _)
+          have hlen := Dimacs.parseNat_length_lt (hpn : Dimacs.parseNat _ = _)
           simp only [mkLit, Bool.false_eq_true, ↓reduceIte, List.length_cons] at hsw_len ⊢
           omega
         · simp [Bool.eq_false_iff.mpr hc] at h
@@ -278,8 +281,11 @@ theorem nextLitPure_lit_bounds {mv l : Nat} {bs rest : List UInt8}
           by_cases hle : k + 1 ≤ mv
           · simp only [hle, ↓reduceIte, NextLitRes.lit.injEq] at h
             rcases h with ⟨rfl, rfl⟩
-            have hvlt := parseNat_lt_bound hpn
-            have hlen := parseNat_length_lt hpn
+            have hvlt : (k + 1 : Nat) < dimacsBound :=
+              Dimacs.parseNat_lt_bound
+                (show Dimacs.parseNat (b :: tail) = some (k + 1, rest') from hpn)
+            have hlen := Dimacs.parseNat_length_lt
+              (show Dimacs.parseNat (b :: tail) = some (k + 1, rest') from hpn)
             simp only [mkLit, ↓reduceIte] at ⊢
             omega
           · simp [hle] at h

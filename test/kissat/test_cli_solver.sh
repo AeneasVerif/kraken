@@ -156,6 +156,7 @@ w("unsat_php3.cnf",
 w("bad_hdr.cnf", "p sat 1 1\n")
 w("empty.cnf", "")
 w("oversize_work.cnf", "p cnf 1000000 1\n1 0\n")
+w("oom_retry_sat.cnf", "p cnf 80000 1\n1 0\n")
 
 # Multi-clause SAT canary (32 vars, 128 clauses) exercising propagation, decisions,
 # conflict backtracking, and multi-line DIMACS `v ...` wrapping.
@@ -300,6 +301,16 @@ for label, cmd in targets:
     r_w1_unsat = run_bin(cmd, ["--work-mb", "1", p_php])
     assert r_w1_unsat.returncode == 20, f"{label} work1 UNSAT: rc={r_w1_unsat.returncode}"
     assert r_w1_unsat.stdout.decode("ascii") == "s UNSATISFIABLE\n"
+
+    # Adaptive 4 MiB -> 16 MiB OOM retry + strict --work-mb 4 cap on oom_retry_sat.cnf.
+    p_retry = os.path.join(cdir, "oom_retry_sat.cnf")
+    r_cap4 = run_bin(cmd, ["--work-mb", "4", p_retry])
+    assert r_cap4.returncode == 0, f"{label} cap4 OOM: rc={r_cap4.returncode} stderr={r_cap4.stderr!r}"
+    assert r_cap4.stdout.decode("ascii") == "s UNKNOWN\n", f"{label} cap4 OOM: {r_cap4.stdout!r}"
+
+    r_retry = run_bin(cmd, [p_retry])
+    assert r_retry.returncode == 10, f"{label} retry SAT: rc={r_retry.returncode} stderr={r_retry.stderr!r}"
+    check_model_output(r_retry.stdout.decode("ascii"), p_retry)
 
     print(f"PASS: {label}")
 PY

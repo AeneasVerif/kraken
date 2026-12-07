@@ -810,59 +810,199 @@ private theorem trySelectNeg_clean {st : SymState I} {sig ts : List Ty}
     obtain ⟨⟨_, _⟩, hs, he'⟩ := Option.map_eq_some_iff.mp hk; cases he'
     exact hcl.selectNeg _ _ _ _ _ _ _ _ hfns hs
 
+private theorem emitLea2Mul_clean {w : Nat} {rx : I.Reg} {sc1 sc2 : AddrScale}
+    {rb? : Option I.Reg} {disp : Int64} {rd : I.Reg}
+    {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
+    (h : emitLea2Mul I w rx sc1 sc2 rb? disp rd = some (c, cl, z32)) : NoLab I c := by
+  have hite : ∀ {b : Bool} {α : Type} {x : Option α} {y : α},
+      (if b then none else x) = some y → x = some y := by
+    intro b _ _ _ hh; cases b <;> simp_all
+  unfold emitLea2Mul at h
+  dsimp only at h
+  replace h := hite h
+  obtain ⟨⟨c1, cl1⟩, hl1, h⟩ := Option.bind_eq_some_iff.mp h
+  dsimp only at h
+  replace h := hite h
+  obtain ⟨⟨c2, cl2⟩, hl2, h⟩ := Option.bind_eq_some_iff.mp h
+  dsimp only at h
+  replace h := hite h
+  simp only [Option.some.injEq, Prod.mk.injEq] at h
+  rcases h with ⟨rfl, rfl, rfl⟩
+  have hn1 : NoLab I c1 := hcl.leaArith _ _ _ _ _ _ _ _ hl1
+  have hn2 : NoLab I c2 := by
+    cases rb? with
+    | some _ => exact hcl.leaArith _ _ _ _ _ _ _ _ hl2
+    | none =>
+      dsimp only at hl2
+      by_cases hs2 : (sc2 == AddrScale.s2) = true <;>
+        simp only [hs2, ↓reduceIte] at hl2 <;>
+        exact hcl.leaArith _ _ _ _ _ _ _ _ hl2
+  intro l hl
+  exact (List.mem_append.mp hl).elim (hn1 l) (hn2 l)
+
+private theorem tryMulLea_clean {st : SymState I} {w : Nat} {sig : List Ty}
+    {code : OpCode sig [Ty.bits w]} {args : Tup (Arg VNat) sig} {rd : I.Reg}
+    {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
+    (h : tryMulLea I st w code args rd = some (c, cl, z32)) : NoLab I c := by
+  have goVV_clean : ∀ {mVar yVar : Nat},
+      (match st.defs.find? mVar with
+       | some (.mulVarImm w' x c64) =>
+         if !Nat.beq w' w then none
+         else if (findGprFor I true st.regs (.var mVar)).isSome then none
+         else
+           (mulLea2Scales? w c64).bind fun (sc1, sc2) =>
+             (findGprFor I true st.regs (.var x)).bind fun rx =>
+               ((findGprFor I true st.regs (.var yVar)).bind fun ry =>
+                 emitLea2Mul I w rx sc1 sc2 (some ry) 0 rd) <|>
+               ((asAddImmDisp? st.defs w yVar).bind fun (bVar, disp) =>
+                 (findGprFor I true st.regs (.var bVar)).bind fun rb =>
+                   emitLea2Mul I w rx sc1 sc2 (some rb) disp rd)
+       | _ => none) = some (c, cl, z32) → NoLab I c := by
+    intro mVar yVar hgo
+    cases hdef : st.defs.find? mVar with
+    | none => simp [hdef] at hgo
+    | some df =>
+      cases df with
+      | mulVarImm _ _ _ =>
+        simp only [hdef] at hgo
+        split at hgo; · simp at hgo
+        split at hgo; · simp at hgo
+        obtain ⟨⟨_, _⟩, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        rcases orElse_eq_some hgo with h1 | h2
+        · obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1
+          exact emitLea2Mul_clean hcl h1
+        · obtain ⟨⟨_, _⟩, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+          obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+          exact emitLea2Mul_clean hcl h2
+      | _ => simp [hdef] at hgo
+  have goVI_clean : ∀ {mVar : Nat} {disp : Int64},
+      (match st.defs.find? mVar with
+       | some (.mulVarImm w' x c64) =>
+         if !Nat.beq w' w then none
+         else if (findGprFor I true st.regs (.var mVar)).isSome then none
+         else
+           (findGprFor I true st.regs (.var x)).bind fun rx =>
+             (if Nat.beq w 32 then
+               (mulLea1Scale32? (c64.setWidth 32)).bind fun sc =>
+                 (I.gpr.leaArith 32 (some rx) rx sc disp rd).bind fun (c, cl) =>
+                   if Nat.beq c.length 1 then some (c, cl, I.gpr.zeroUpper32LeaArith) else none
+              else none) <|>
+             ((mulLea2Scales? w c64).bind fun (sc1, sc2) =>
+               emitLea2Mul I w rx sc1 sc2 none disp rd)
+       | _ => none) = some (c, cl, z32) → NoLab I c := by
+    intro mVar disp hgo
+    cases hdef : st.defs.find? mVar with
+    | none => simp [hdef] at hgo
+    | some df =>
+      cases df with
+      | mulVarImm _ _ _ =>
+        simp only [hdef] at hgo
+        split at hgo; · simp at hgo
+        split at hgo; · simp at hgo
+        obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        rcases orElse_eq_some hgo with h1 | h2
+        · by_cases hw32 : Nat.beq w 32 = true
+          · simp only [hw32, ↓reduceIte] at h1
+            obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp h1
+            obtain ⟨⟨c0, cl0⟩, hl, h1⟩ := Option.bind_eq_some_iff.mp h1
+            dsimp only at h1
+            by_cases hl1 : Nat.beq c0.length 1 = true
+            · simp only [hl1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h1
+              rcases h1 with ⟨rfl, rfl, rfl⟩
+              exact hcl.leaArith _ _ _ _ _ _ _ _ hl
+            · simp [hl1] at h1
+          · simp [hw32] at h1
+        · obtain ⟨⟨_, _⟩, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+          exact emitLea2Mul_clean hcl h2
+      | _ => simp [hdef] at hgo
+  unfold tryMulLea at h
+  cases code with
+  | add _ =>
+    rcases args with ⟨a, b, ⟨⟩⟩
+    cases a with
+    | var va =>
+      cases b with
+      | var vb => rcases orElse_eq_some h with h1 | h2; exact goVV_clean h1; exact goVV_clean h2
+      | imm _ => exact goVI_clean h
+    | imm _ =>
+      cases b with
+      | var _ => exact goVI_clean h
+      | imm _ => dsimp only at h; cases h
+  | sub _ =>
+    rcases args with ⟨a, b, ⟨⟩⟩
+    cases a with
+    | var _ =>
+      cases b with
+      | imm _ => exact goVI_clean h
+      | var _ => dsimp only at h; cases h
+    | imm _ => dsimp only at h; cases h
+  | _ => dsimp only at h; cases h
+
 private theorem tryMulAdd_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
     (h : tryMulAdd I st code args dsts = some (c, cl, z32)) : NoLab I c := by
+  have go_clean : ∀ {fn} (hfn : I.gpr.mulAdd? = some fn) {w : Nat} {isSub : Bool}
+      {mVar accVar : Nat} {rd : I.Reg},
+      (match st.defs.find? mVar with
+       | some (.mulVarVar w' x y) =>
+         if Nat.beq w' w then
+           (findGprFor I true st.regs (.var x)).bind fun rx =>
+             (findGprFor I true st.regs (.var y)).bind fun ry =>
+               (findGprFor I true st.regs (.var accVar)).bind fun ra =>
+                 (fn w isSub rx ry ra rd).map fun (c, cl) =>
+                   (c, cl, Nat.beq w 32 && I.gpr.zeroUpper32MulAdd)
+         else none
+       | _ => none) = some (c, cl, z32) → NoLab I c := by
+    intro fn hfn w isSub mVar accVar rd hgo
+    cases hdef : st.defs.find? mVar with
+    | none => simp [hdef] at hgo
+    | some df =>
+      cases df with
+      | mulVarVar _ _ _ =>
+        simp only [hdef] at hgo; split at hgo <;> try (simp at hgo; done)
+        obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        obtain ⟨⟨_, _⟩, hm, he'⟩ := Option.map_eq_some_iff.mp hgo; cases he'
+        exact hcl.mulAdd _ _ _ _ _ _ _ _ _ hfn hm
+      | _ => simp [hdef] at hgo
   unfold tryMulAdd at h
-  cases hfn : I.gpr.mulAdd? with
-  | none => simp [hfn] at h
-  | some fn =>
-    rw [hfn] at h
-    have go_clean : ∀ {w : Nat} {isSub : Bool} {mVar accVar : Nat} {rd : I.Reg},
-        (match st.defs.find? mVar with
-         | some (.mulVarVar w' x y) =>
-           if Nat.beq w' w then
-             (findGprFor I true st.regs (.var x)).bind fun rx =>
-               (findGprFor I true st.regs (.var y)).bind fun ry =>
-                 (findGprFor I true st.regs (.var accVar)).bind fun ra =>
-                   (fn w isSub rx ry ra rd).map fun (c, cl) =>
-                     (c, cl, Nat.beq w 32 && I.gpr.zeroUpper32MulAdd)
-           else none
-         | _ => none) = some (c, cl, z32) → NoLab I c := by
-      intro w isSub mVar accVar rd hgo
-      cases hdef : st.defs.find? mVar with
-      | none => simp [hdef] at hgo
-      | some df =>
-        cases df with
-        | mulVarVar _ _ _ =>
-          simp only [hdef] at hgo; split at hgo <;> try (simp at hgo; done)
-          obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
-          obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
-          obtain ⟨_, -, hgo⟩ := Option.bind_eq_some_iff.mp hgo
-          obtain ⟨⟨_, _⟩, hm, he'⟩ := Option.map_eq_some_iff.mp hgo; cases he'
-          exact hcl.mulAdd _ _ _ _ _ _ _ _ _ hfn hm
-        | _ => simp [hdef] at hgo
-    cases code with
-    | add t =>
-      cases t <;> try (dsimp only at h; cases h; done)
-      rcases args with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-      cases a <;> try (dsimp only at h; cases h; done)
-      cases b <;> try (dsimp only at h; cases h; done)
-      cases d0 <;> try (dsimp only at h; cases h; done)
-      dsimp only at h; split at h; · simp at h
-      rcases orElse_eq_some h with h1 | h2
-      · exact go_clean h1
-      · exact go_clean h2
-    | sub t =>
-      cases t <;> try (dsimp only at h; cases h; done)
-      rcases args with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-      cases a <;> try (dsimp only at h; cases h; done)
-      cases b <;> try (dsimp only at h; cases h; done)
-      cases d0 <;> try (dsimp only at h; cases h; done)
-      dsimp only at h; split at h; · simp at h
-      exact go_clean h
-    | _ => dsimp only at h; cases h
+  cases code with
+  | add t =>
+    cases t <;> try (dsimp only at h; cases h; done)
+    rcases dsts with ⟨d0, ⟨⟩⟩
+    cases d0 <;> try (dsimp only at h; cases h; done)
+    dsimp only at h; split at h; · simp at h
+    rcases orElse_eq_some h with hreg | hlea
+    · cases hfn : I.gpr.mulAdd? with
+      | none => simp [hfn] at hreg
+      | some fn =>
+        rw [hfn] at hreg
+        rcases args with ⟨a, b, ⟨⟩⟩
+        cases a <;> try (dsimp only at hreg; cases hreg; done)
+        cases b <;> try (dsimp only at hreg; cases hreg; done)
+        rcases orElse_eq_some hreg with h1 | h2
+        · exact go_clean hfn h1
+        · exact go_clean hfn h2
+    · exact tryMulLea_clean hcl hlea
+  | sub t =>
+    cases t <;> try (dsimp only at h; cases h; done)
+    rcases dsts with ⟨d0, ⟨⟩⟩
+    cases d0 <;> try (dsimp only at h; cases h; done)
+    dsimp only at h; split at h; · simp at h
+    rcases orElse_eq_some h with hreg | hlea
+    · cases hfn : I.gpr.mulAdd? with
+      | none => simp [hfn] at hreg
+      | some fn =>
+        rw [hfn] at hreg
+        rcases args with ⟨a, b, ⟨⟩⟩
+        cases a <;> try (dsimp only at hreg; cases hreg; done)
+        cases b <;> try (dsimp only at hreg; cases hreg; done)
+        exact go_clean hfn hreg
+    · exact tryMulLea_clean hcl hlea
+  | _ => dsimp only at h; cases h
 
 private theorem tryMoveZextOp?_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}

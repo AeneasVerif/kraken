@@ -16,14 +16,10 @@ public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_recompute_and_promote
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_deduce
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_best_implied
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_reestablish
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_instantiate_check
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_instantiate
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_finish
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_sift_counts
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_sort_by_counts
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_has_root_lit
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_root_simplify
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_reuse_prefix
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier_match
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_collect
@@ -36,7 +32,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 /-!
 # Canonical Upward-Only Specification Hub for `Vivify` (`Spec.Vivify`)
 
-Re-exports all `26` per-function `Vivify` contracts and defines `specs`, `specs_nodup`,
+Re-exports all `22` per-function `Vivify` contracts and defines `specs`, `specs_nodup`,
 `specs_noExit`, `specs_xfree`, `mem_*`, and `has_*` (`0` `Src.*` imports, `0` `Proof.*` imports,
 `0` `: Spec` contracts in hub).
 -/
@@ -49,7 +45,7 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Vivify
 
 open LeanQbe.T
 
-/-- Canonical `SpecEntry` table matching `Src.Vivify.fns` 1-to-1 (`26` rows). -/
+/-- Canonical `SpecEntry` table matching `Src.Vivify.fns` 1-to-1 (`22` rows). -/
 @[expose] def specs : List SpecEntry :=
   [ ⟨"kissat_vivify_unreason", [i64, i32], [], vivUnreasonSpec, true⟩
   , ⟨"kissat_vivify_best_watch_slice", [i64, i64, i32, i32], [], vivBestWatchSliceSpec, true⟩
@@ -62,14 +58,10 @@ open LeanQbe.T
   , ⟨"kissat_vivify_deduce", [i64, i32, i32, i32], [i32], vivDeduceSpec, true⟩
   , ⟨"kissat_vivify_best_implied", [i64, i32], [i32], vivBestImpliedSpec, true⟩
   , ⟨"kissat_vivify_reestablish", [i64, i32], [], vivReestablishSpec, true⟩
-  , ⟨"kissat_vivify_instantiate_check", [i64, i32, i32, i32], [.bool], vivInstCheckSpec, true⟩
   , ⟨"kissat_vivify_instantiate", [i64, i32, i32], [i64], vivInstSpec, true⟩
   , ⟨"kissat_vivify_finish", [i64, i32, i32, .bool, i32, .bool], [i64], vivFinishSpec, true⟩
   , ⟨"kissat_vivify_sift_counts", [i64, i64, i64], [], vivSiftCountsSpec, true⟩
   , ⟨"kissat_vivify_sort_by_counts", [i64, i32], [], vivSortCountsSpec, true⟩
-  , ⟨"kissat_vivify_has_root_lit", [i64, i32, i32], [.bool], vivHasL0Spec, true⟩
-  , ⟨"kissat_vivify_root_simplify", [i64, i32, i32], [i64], vivL0SimpSpec, true⟩
-  , ⟨"kissat_vivify_reuse_prefix", [i64, i32, i32], [], vivReusePrefixSpec, true⟩
   , ⟨"kissat_vivify_clause", [i64, i32], [i64], vivClauseSpec, true⟩
   , ⟨"kissat_vivify_tier_match", [i64, i32, i64], [.bool], vivTierMatchSpec, true⟩
   , ⟨"kissat_vivify_collect", [i64, i64], [i64], vivCollectSpec, true⟩
@@ -87,7 +79,7 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
   simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl
   · exact vivUnreasonSpec_xfree
   · exact vivBestWatchSliceSpec_xfree
   · exact vivSimplifySpec_xfree
@@ -99,14 +91,10 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
   · exact vivDeduceSpec_xfree
   · exact vivBestImpliedSpec_xfree
   · exact vivReestablishSpec_xfree
-  · exact vivInstCheckSpec_xfree
   · exact vivInstSpec_xfree
   · exact vivFinishSpec_xfree
   · exact vivSiftCountsSpec_xfree
   · exact vivSortCountsSpec_xfree
-  · exact vivHasL0Spec_xfree
-  · exact vivL0SimpSpec_xfree
-  · exact vivReusePrefixSpec_xfree
   · exact vivClauseSpec_xfree
   · exact vivTierMatchSpec_xfree
   · exact vivCollectSpec_xfree
@@ -164,64 +152,48 @@ theorem has_kissat_vivify_reestablish {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vivify_reestablish" vivReestablishSpec :=
   mem_has h (n := 10) (by decide) vivReestablishSpec_xfree
 
-theorem has_kissat_vivify_instantiate_check {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_vivify_instantiate_check" vivInstCheckSpec :=
-  mem_has h (n := 11) (by decide) vivInstCheckSpec_xfree
-
 theorem has_kissat_vivify_instantiate {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vivify_instantiate" vivInstSpec :=
-  mem_has h (n := 12) (by decide) vivInstSpec_xfree
+  mem_has h (n := 11) (by decide) vivInstSpec_xfree
 
 theorem has_kissat_vivify_finish {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vivify_finish" vivFinishSpec :=
-  mem_has h (n := 13) (by decide) vivFinishSpec_xfree
+  mem_has h (n := 12) (by decide) vivFinishSpec_xfree
 
 theorem has_kissat_vivify_sift_counts {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vivify_sift_counts" vivSiftCountsSpec :=
-  mem_has h (n := 14) (by decide) vivSiftCountsSpec_xfree
+  mem_has h (n := 13) (by decide) vivSiftCountsSpec_xfree
 
 theorem has_kissat_vivify_sort_by_counts {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vivify_sort_by_counts" vivSortCountsSpec :=
-  mem_has h (n := 15) (by decide) vivSortCountsSpec_xfree
-
-theorem has_kissat_vivify_has_root_lit {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_vivify_has_root_lit" vivHasL0Spec :=
-  mem_has h (n := 16) (by decide) vivHasL0Spec_xfree
-
-theorem has_kissat_vivify_root_simplify {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_vivify_root_simplify" vivL0SimpSpec :=
-  mem_has h (n := 17) (by decide) vivL0SimpSpec_xfree
-
-theorem has_kissat_vivify_reuse_prefix {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_vivify_reuse_prefix" vivReusePrefixSpec :=
-  mem_has h (n := 18) (by decide) vivReusePrefixSpec_xfree
+  mem_has h (n := 14) (by decide) vivSortCountsSpec_xfree
 
 theorem has_kissat_vivify_clause {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vivify_clause" vivClauseSpec :=
-  mem_has h (n := 19) (by decide) vivClauseSpec_xfree
+  mem_has h (n := 15) (by decide) vivClauseSpec_xfree
 
 theorem has_kissat_vivify_tier_match {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vivify_tier_match" vivTierMatchSpec :=
-  mem_has h (n := 20) (by decide) vivTierMatchSpec_xfree
+  mem_has h (n := 16) (by decide) vivTierMatchSpec_xfree
 
 theorem has_kissat_vivify_collect {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vivify_collect" vivCollectSpec :=
-  mem_has h (n := 21) (by decide) vivCollectSpec_xfree
+  mem_has h (n := 17) (by decide) vivCollectSpec_xfree
 
 theorem has_kissat_vivify_sort_sift {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vivify_sort_sift" vivSortSiftSpec :=
-  mem_has h (n := 22) (by decide) vivSortSiftSpec_xfree
+  mem_has h (n := 18) (by decide) vivSortSiftSpec_xfree
 
 theorem has_kissat_vivify_sort_schedule {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vivify_sort_schedule" vivSortScheduleSpec :=
-  mem_has h (n := 23) (by decide) vivSortScheduleSpec_xfree
+  mem_has h (n := 19) (by decide) vivSortScheduleSpec_xfree
 
 theorem has_kissat_vivify_tier {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vivify_tier" vivifyTierSpec :=
-  mem_has h (n := 24) (by decide) vivifyTierSpec_xfree
+  mem_has h (n := 20) (by decide) vivifyTierSpec_xfree
 
 theorem has_kissat_vivify {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_vivify" vivifySpec :=
-  mem_has h (n := 25) (by decide) vivifySpec_xfree
+  mem_has h (n := 21) (by decide) vivifySpec_xfree
 
 end LeanQbe.T.Examples.Kissat.Spec.Vivify

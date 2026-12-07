@@ -12,6 +12,14 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
+  name := "kissat_flush_large_connected",
+  as := [i64],
+  rs := [],
+  body :=
+    TFlat.call "kissat_factor_flush_large" (as := [i64]) [] (.var 0, ()) <|
+    TFlat.ret () }
+
+@[expose] def flat1 : TFlatFn := {
   name := "kissat_flush_binary_watches",
   as := [i64],
   rs := [],
@@ -19,7 +27,7 @@ open LeanQbe.T
     TFlat.call "kissat_flush_binary_watches_impl" (as := [i64]) [] (.var 0, ()) <|
     TFlat.ret () }
 
-@[expose] def flat1 : TFlatFn := {
+@[expose] def flat2 : TFlatFn := {
   name := "kissat_rewatch_arena",
   as := [i64, i64],
   rs := [.bool],
@@ -32,7 +40,7 @@ open LeanQbe.T
       (.var 1, .imm (BitVec.ofNat 64 0), .var 0, ()) <|
     TFlat.jump (ts := [.bool]) 0 (.var 0, ()) }
 
-@[expose] def flat2 : TFlatFn := {
+@[expose] def flat3 : TFlatFn := {
   name := "kissat_mark_reason_clauses_impl",
   as := [i64, .bool],
   rs := [],
@@ -136,7 +144,7 @@ open LeanQbe.T
       TBlocks.nil) <|
     TFlat.jump (ts := [i64]) 0 (.var 0, ()) }
 
-@[expose] def flat3 : TFlatFn := {
+@[expose] def flat4 : TFlatFn := {
   name := "kissat_sparse_collect_reduce",
   as := [i64, .bool],
   rs := [i64],
@@ -144,7 +152,7 @@ open LeanQbe.T
     TFlat.call "kissat_sparse_collect_impl" (as := [i64, .bool]) [i64] (.var 1, .var 0, ()) <|
     TFlat.ret (.var 0, ()) }
 
-@[expose] def flat4 : TFlatFn := {
+@[expose] def flat5 : TFlatFn := {
   name := "kissat_sparse_collect",
   as := [i64],
   rs := [i64],
@@ -153,7 +161,7 @@ open LeanQbe.T
       (.var 0, .imm false, ()) <|
     TFlat.ret (.var 0, ()) }
 
-@[expose] def flat5 : TFlatFn := {
+@[expose] def flat6 : TFlatFn := {
   name := "kissat_mark_reason_clauses",
   as := [i64, .bool],
   rs := [],
@@ -262,6 +270,6 @@ open LeanQbe.T
     TFlat.jump (ts := [i64]) 0 (.var 0, ()) }
 
 @[expose] def fns : List Fn := [flat0.toFn, flat1.toFn, flat2.toFn, flat3.toFn, flat4.toFn,
-    flat5.toFn]
+    flat5.toFn, flat6.toFn]
 
 end LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports

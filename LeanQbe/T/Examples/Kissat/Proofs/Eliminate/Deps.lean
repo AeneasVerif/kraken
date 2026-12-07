@@ -13,9 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_dense_collect
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_large_connected
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates_dir
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates_fallback
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_mode
@@ -38,7 +36,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_update
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_generate_resolvent_pair_lit
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_generate_resolvent_pair
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_flush_units_while_connected
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_collect_occurrences
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_weaken_clauses
@@ -47,7 +44,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_extend_need
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_weaken_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate_variable
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_pop
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_collect_neighbors
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate_variables
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate
@@ -363,44 +359,6 @@ public theorem addBinTopSpecWith_emp_of_spec {Γ : Env}
         hQ r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' vs' m' hpost
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
-@[expose] public def findGatesSpecWith (F : ElimExtraFrame) : Spec [i64, i32, i32, i32] [] :=
-  fun (hp, v, np, nn, ()) m Q _ =>
-    ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
-      DefGatesM8Bounds h ∧ DefArrLensOk h defGatesM8Arrs vs ∧
-      DefValsOk F_cur h.cur_vars.toNat h.trail_end.toNat vs.values ∧
-      LitMarkClear vs.lit_mark ∧ TmkZeroArr vs.tarjan_mark h.cur_vars.toNat ∧
-      WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk ∧
-      v.toNat < h.cur_vars.toNat ∧ np.toNat ≤ m8NegOff ∧ nn.toNat ≤ m8NegOff ∧
-      (∀ i < np.toNat,
-        DefEntryOk F_cur vs.arena h.cur_vars.toNat (2 * v.toNat)
-          (vs.scratch_buf[i]?.getD 0#32)) ∧
-      (∀ j < nn.toNat,
-        DefEntryOk F_cur vs.arena h.cur_vars.toNat (2 * v.toNat + 1)
-          (vs.scratch_buf[m8NegOff + j]?.getD 0#32)) ∧
-      (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
-      DefNonBinDisjoint vs.scratch_buf vs.arena np.toNat nn.toNat ∧
-      (Eq (h.At hp) ⋆ ArrSet h defGatesM8Arrs vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        DefGatesM8Ext F_cur np.toNat nn.toNat vs.scratch_buf (h, vs) (h', vs') →
-        TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
-        (∀ i < np.toNat, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
-        (∀ j < nn.toNat, vs'.scratch_buf[m8NegOff + j]? = vs.scratch_buf[m8NegOff + j]?) →
-        (vs'.scratch_buf[bveHeapIdx h']?.getD 0#32).toNat ≤ h'.cur_vars.toNat →
-        (Eq (h'.At hp) ⋆ ArrSet h' defGatesM8Arrs vs' ⋆ F hp h' ⋆ R) m' →
-        Q () m'
-
-public theorem findGatesSpecWith_emp_of_spec {Γ : Env}
-    (h : Γ.Has "kissat_find_gates" findGatesSpec) :
-    Γ.Has "kissat_find_gates" (findGatesSpecWith elimEmpFrame) := by
-  rintro ⟨hp, v, np, nn, ⟨⟩⟩ m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi, hdisj,
-      hm, hQ⟩
-  exact h (hp, v, np, nn, ()) m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi, hdisj,
-      by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun h' vs' m' hext htmk' hp' hn' hhi' hm' =>
-        hQ h' vs' m' hext htmk' hp' hn' hhi' (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
-
 @[expose] public def findGatesDirSpecWith (F : ElimExtraFrame) :
     Spec [i64, i32, i32, i32, .bool] [] :=
   fun (hp, v, np, nn, _swap, ()) m Q _ =>
@@ -439,42 +397,6 @@ public theorem findGatesDirSpecWith_emp_of_spec {Γ : Env}
       by simpa only [elimEmpFrame, sep_emp] using hm,
       fun h' vs' m' hext htmk' hp' hn' hhi' hm' =>
         hQ h' vs' m' hext htmk' hp' hn' hhi' (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
-
-@[expose] public def findGatesFallbackSpecWith (F : ElimExtraFrame) :
-    Spec [i64, i32, i32, i32] [] :=
-  fun (hp, v, np, nn, ()) m Q _ =>
-    ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
-      DefHdrBounds h ∧ DefArrLensOk h defGatesArrs vs ∧
-      DefValsOk F_cur h.cur_vars.toNat h.trail_end.toNat vs.values ∧
-      LitMarkClear vs.lit_mark ∧ TmkZeroArr vs.tarjan_mark h.cur_vars.toNat ∧
-      m7MinCap ≤ h.scratch_cap.toNat ∧
-      v.toNat < h.cur_vars.toNat ∧ np.toNat ≤ m7NegOff ∧ nn.toNat ≤ m7NegOff ∧
-      (∀ i < np.toNat,
-        DefEntryOk F_cur vs.arena h.cur_vars.toNat (2 * v.toNat)
-          (vs.scratch_buf[i]?.getD 0#32)) ∧
-      (∀ j < nn.toNat,
-        DefEntryOk F_cur vs.arena h.cur_vars.toNat (2 * v.toNat + 1)
-          (vs.scratch_buf[m7NegOff + j]?.getD 0#32)) ∧
-      (Eq (h.At hp) ⋆ ArrSet h defGatesArrs vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        DefUnitExt F_cur true (h, vs) (h', vs') →
-        TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
-        (∀ i < np.toNat, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
-        (∀ j < nn.toNat, vs'.scratch_buf[m7NegOff + j]? = vs.scratch_buf[m7NegOff + j]?) →
-        (1059 < h.scratch_cap.toNat → vs'.scratch_buf[1059]? = vs.scratch_buf[1059]?) →
-        (Eq (h'.At hp) ⋆ ArrSet h' defGatesArrs vs' ⋆ F hp h' ⋆ R) m' →
-        Q () m'
-
-public theorem findGatesFallbackSpecWith_emp_of_spec {Γ : Env}
-    (h : Γ.Has "kissat_find_gates_fallback" findGatesFallbackSpec) :
-    Γ.Has "kissat_find_gates_fallback" (findGatesFallbackSpecWith elimEmpFrame) := by
-  rintro ⟨hp, v, np, nn, ⟨⟩⟩ m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hcap, hvlt, hnp, hnn, hpos, hneg, hm, hQ⟩
-  exact h (hp, v, np, nn, ()) m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hcap, hvlt, hnp, hnn, hpos, hneg,
-      by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun h' vs' m' hext htmk' hp' hn' h1059 hm' =>
-        hQ h' vs' m' hext htmk' hp' hn' h1059 (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def densePropagateSpecWith (F : ElimExtraFrame) : Spec [i64] [.bool] :=
   fun (hp, ()) m Q _ =>

@@ -24,7 +24,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_update
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_generate_resolvent_pair_lit
-import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_generate_resolvent_pair
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_flush_units_while_connected
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_collect_occurrences
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_weaken_clauses
@@ -33,7 +32,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_extend_need
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_weaken_unit
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variable
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_pop
-import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_collect_neighbors
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variables
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_has_elim_candidates
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate
@@ -41,7 +39,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate
 /-!
 # Canonical Upward-Only Certificate Hub for `Eliminate` (`Proofs.Eliminate`)
 
-Assembles `SegCert deps Src.Eliminate.fns Spec.Eliminate.specs` from all `15` per-function
+Assembles `SegCert deps Src.Eliminate.fns Spec.Eliminate.specs` from all `13` per-function
 FrameCalc WP proofs under `LeanQbe.T.Examples.Kissat.Proofs.Eliminate.*` (`0` legacy imports,
 `0` `FullMem`).
 -/
@@ -117,11 +115,6 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
     Env.Sat.has hDef
       (e := ⟨"kissat_find_gates_dir", [i64, i32, i32, i32, .bool], [],
         Spec.Definition.findGatesDirSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by xfree)
-  have hFGF : Γ.Has "kissat_find_gates_fallback" Spec.Definition.findGatesFallbackSpec :=
-    Env.Sat.has hDef
-      (e := ⟨"kissat_find_gates_fallback", [i64, i32, i32, i32], [],
-        Spec.Definition.findGatesFallbackSpec, true⟩)
       (by simp [Spec.Definition.specs]) (by xfree)
   have hDProp := Spec.Dense.has_kissat_dense_propagate hDn
   have hEnter := Spec.Dense.has_kissat_enter_dense_mode_extended hDn
@@ -206,10 +199,9 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
   have hVars := Spec.Eliminate.has_kissat_eliminate_variables hOwn
   have hCands := Spec.Eliminate.has_kissat_has_elim_candidates hOwn
   simp only [Src.Eliminate.fns, Spec.Eliminate.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_elim_heap_update_wp Γ hScore hUp hDown⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_generate_resolvent_pair_lit_wp Γ hDec hHPush⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_generate_resolvent_pair_wp Γ hGPLit⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_bve_flush_units_while_connected_wp Γ hDProp hDec hHPush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_bve_collect_occurrences_wp Γ hRemBinW hHPush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_bve_weaken_clauses_wp Γ hWb hWc hDelBin hDec hHPush⟩
@@ -218,10 +210,9 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_bve_extend_need_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_bve_weaken_unit_wp Γ hDelBin hDec hHPush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_eliminate_variable_wp hCol hRemBin hDec hHPush hDeact hNeed hWU hBveWc hFGD hFGF
+      kissat_eliminate_variable_wp hCol hRemBin hDec hHPush hDeact hNeed hWU hBveWc hFGD
         hGPLit hAsn hDefrag hCom⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_elim_heap_pop_wp Γ hDown⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_elim_collect_neighbors_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_eliminate_variables_wp Γ hFwdSub hBveFl hHPush hHPop hVar hFlL hDCol⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_has_elim_candidates_wp Γ⟩

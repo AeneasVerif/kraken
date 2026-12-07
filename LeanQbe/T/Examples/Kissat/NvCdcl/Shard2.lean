@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.NvCdcl.UTbl
 import LeanQbe.T.FlatLemmas
 
 /-!
-# `3v8c` CDCL Checkpointed Shard 2: `kissat_lucky_scan` (`4222` IR steps)
+# `3v8c` CDCL Checkpointed Shard 2: `kissat_lucky_scan` (`4264` IR steps)
 
 Kernel-checked `USlabRun` shard (fuel `82`, deps `[]`, `<= std3`, `0` `Proof.*`).
 -/
@@ -105,20 +105,21 @@ public section
   (747, 103079215105), (749, 4294967326), (750, 180388626435)])
 
 @[expose] def shard2Memo : UCallMemo :=
-  { fnId := 206, args := shard2Args, memIn := shard2In,
+  { fnId := 204, args := shard2Args, memIn := shard2In,
     rets := shard2Rets, memOut := shard2Out }
 
 private theorem shard2_eval :
     interpUMemo 3 cdclUTbl [] 82 []
-      (pushListRev shard2Args []) uf_206 shard2In =
+      (pushListRev shard2Args []) uf_204 shard2In =
       some (shard2Rets, shard2Out) := by
   t_kernel_rfl
 
-/-- Certified `USlabRun` witness for `kissat_lucky_scan` (shard 2, `4222` IR steps). -/
+/-- Certified `USlabRun` witness for `kissat_lucky_scan` (shard 2, `4264` IR steps). -/
 theorem shard2_run :
     USlabRun kissatModule "kissat_lucky_scan" [i64, .bool, .bool] [i64]
       shard2Args shard2In shard2Rets shard2Out :=
-  USlabRun.of_interpUMemo_nil cdclUTbl_compiles (fnId := 206) rfl rfl shard2_eval
+  USlabRun.of_interpUMemo cdclUTbl_compiles (cache := []) (fnId := 204)
+    (fun _ h => by cases h) rfl rfl shard2_eval
 
 end
 

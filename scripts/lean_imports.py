@@ -694,13 +694,13 @@ def expand_braces(pattern: str) -> list[str]:
 
 
 def check_headlines_static(root: Path) -> list[str]:
-    """Verify every `<Module> <Const>` in `scripts/headlines.d/*.txt` exists on disk & is unique."""
+    """Verify every `<Module> <Const>` in `scripts/headlines.d/**/*.txt` exists on disk & is unique."""
     hdir = root / "scripts" / "headlines.d"
     if not hdir.is_dir():
         return []
     errs: list[str] = []
     seen: dict[tuple[str, str], str] = {}
-    for p in sorted(hdir.glob("*.txt")):
+    for p in sorted(p for p in hdir.rglob("*.txt") if not p.name.startswith(".")):
         rel_h = p.relative_to(root).as_posix()
         for lineno, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
             s = raw.strip()
@@ -1610,9 +1610,13 @@ def read_headline_entries(lines: Iterable[str]) -> list[tuple[str, str]]:
 
 
 def collect_active_headlines(root: Path) -> list[tuple[str, str]]:
-    """Collect `<module> <constant>` entries from `scripts/headlines.d/*.txt`."""
+    """Collect `<module> <constant>` entries from `scripts/headlines.d/**/*.txt`."""
     hdir = root / "scripts" / "headlines.d"
-    files = sorted(hdir.glob("*.txt")) if hdir.is_dir() else []
+    files = (
+        sorted(p for p in hdir.rglob("*.txt") if not p.name.startswith("."))
+        if hdir.is_dir()
+        else []
+    )
     out: list[tuple[str, str]] = []
     for fp in files:
         out.extend(read_headline_entries(fp.read_text(encoding="utf-8").splitlines()))

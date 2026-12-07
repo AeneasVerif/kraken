@@ -18,7 +18,6 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Driver
 public import LeanQbe.T.Examples.Bitblast.Proofs.Full
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
 import LeanQbe.T.Examples.Bitblast.Proofs.Driver
-import LeanQbe.T.Examples.LratBytesDimacsLemmas
 import LeanQbe.T.Logic.C0StepRules
 import Kraken.Mem
 import Kraken.Separation
@@ -40,7 +39,6 @@ namespace LeanQbeTest.T.BitblastCertCommon
 
 open Std Std.Sat Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.C0Step
-open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat.Plain
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
@@ -49,7 +47,6 @@ open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Driver
 open LeanQbe.T.Examples.Bitblast.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.Build
-open Kraken.Bedrock2.Test
 
 private def kissatExternEntry : SpecEntry :=
   ⟨"kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64], kissatSolveBytesUnsatSpec, true⟩

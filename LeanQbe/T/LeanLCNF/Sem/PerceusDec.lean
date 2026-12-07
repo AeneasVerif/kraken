@@ -1008,7 +1008,7 @@ private theorem dec_aux_invs {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HStat
   have hepres1 : EntryPres rf0 σ0 rf' σ' := by
     obtain ⟨hhs0, hiso0, hext0, hgh0⟩ := hepres0
     have hhs_step : HeapStepRel (rf0.extH ++ rf0.ghostH) σ σ' := by
-      refine ⟨by simp [σ', RtC0State.PreservesMeta], rfl, rfl, fun q hq hqwf _ => ?_,
+      refine ⟨by simp [σ', RtC0State.PreservesCallMeta], rfl, rfl, fun q hq hqwf _ => ?_,
         fun a hb => backed_mono_rc_pos hmap_rc hwf_all (fun _ hr => hr) hb⟩
       obtain ⟨q', hq', hdeq, h0, hpos, _⟩ := hmap q hq hqwf
       exact ⟨q', hq', hdeq, h0, hpos⟩

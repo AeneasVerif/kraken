@@ -42,7 +42,7 @@ indices (`k_imp`, `k_ext`, `glue_used[35]`) and adds the clause via `kitten_add_
         (fun i => vs.scratch_buf[1280 + i]?.getD 0xFFFFFFFF#32 != 0xFFFFFFFF#32) ∧
       (∀ ki < n_imp, ∃ i < nv_cone,
         vs.scratch_buf[1280 + i]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 ki) ∧
-      ks.nv = L.mv32 ∧
+      nv_cone ≤ ks.nv.toNat ∧
       (∀ i < nv_cone,
         let ki := vs.scratch_buf[1280 + i]?.getD 0xFFFFFFFF#32
         ki = 0xFFFFFFFF#32 ∨
@@ -74,7 +74,7 @@ indices (`k_imp`, `k_ext`, `glue_used[35]`) and adds the clause via `kitten_add_
           (fun i => scr'[1280 + i]?.getD 0xFFFFFFFF#32 != 0xFFFFFFFF#32) →
         (∀ ki < n_imp', ∃ i < nv_cone,
           scr'[1280 + i]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 ki) →
-        ks'.nv = L.mv32 →
+        ks'.nv = ks.nv →
         (∀ i < nv_cone,
           let ki := scr'[1280 + i]?.getD 0xFFFFFFFF#32
           ki = 0xFFFFFFFF#32 ∨

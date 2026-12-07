@@ -121,7 +121,7 @@ theorem kissat_solve_bytes_det_arm64 :
       else (0#64, [], [])
   refine ⟨F, fun [hh : Host] k₀ hc hu cnfPtr workPtr fuel cnfBytes workInit s ra R hbuf
       hx0 hx1 hx2 hx3 hx4 hsp hmem => ?_⟩
-  have hfit : cnfBytes.length + workInit.length < 2 ^ 56 := hbuf.2.2.2.2.2
+  have hfit : cnfBytes.length + workInit.length < 2 ^ 56 := hbuf.total_lt
   have hdj : DisjointBytes cnfPtr cnfBytes.length workPtr workInit.length :=
     disjointBytes_of_bytes_sep hbuf.in_fit hbuf.work_fit (by rw [sep_assoc] at hmem; exact hmem)
   have hmem' := arm64_entry_sep_of_mem (ra := ra) (mem_sep_union_of_bytes hmem)

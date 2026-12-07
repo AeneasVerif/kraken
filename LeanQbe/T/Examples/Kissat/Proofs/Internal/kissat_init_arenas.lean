@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_arenas
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_ptrs
 public import LeanQbe.T.Examples.Kissat.Src.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.Tactics
 
 /-!
 # WP Soundness Proof for `kissat_init_arenas` (`Proofs.Internal.kissat_init_arenas`)

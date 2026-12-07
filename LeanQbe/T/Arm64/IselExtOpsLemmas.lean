@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Arm64.IselExtOps
 public import LeanQbe.T.Arm64.IselShiftLemmas
 public import LeanQbe.T.Arm64.IselLemmas31
-public import LeanQbe.T.Arm64.IselPairLemmas3
+public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.AsmV2.Sound
 import Kraken.AArch64.Parser
 

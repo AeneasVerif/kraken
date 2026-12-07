@@ -69,7 +69,7 @@ public theorem DetBuffersOk_def (inPtr workPtr : BitVec 64) (inLen workLen : Nat
       inPtr ≠ 0#64 ∧ workPtr ≠ 0#64 ∧ workPtr.toNat % 64 = 0 ∧
       inPtr.toNat + inLen + workLen + 2 ^ 40 < 2 ^ 64 ∧
       workPtr.toNat + inLen + workLen + 2 ^ 40 < 2 ^ 64 ∧
-      inLen + workLen < 2 ^ 56 := Iff.rfl
+      inLen + workLen < 2 ^ 56 := DetBuffersOk.iff _ _ _ _
 
 /-- Little-endian 64-bit integer read from byte offset `off` (zero-padded). -/
 public theorem readU64LE_def (bs : List UInt8) (off : Nat) :
@@ -176,7 +176,7 @@ public theorem kissat_solve_bytes_det_ir :
     change cnfBytes.At inPtr = m1 at h1; change workInit.At workPtr = m2 at h2
     subst h1; subst h2; exact hu.symm
   subst hm_eq
-  have hfit : cnfBytes.length + workInit.length < 2 ^ 56 := hbuf.2.2.2.2.2
+  have hfit : cnfBytes.length + workInit.length < 2 ^ 56 := hbuf.total_lt
   have hobs := hF0 cnfBytes workInit fuel inPtr workPtr hfit hbuf hdj
   let args : Tup Val [i64, i64, i64, i64, i64] :=
     (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 workInit.length, fuel, ())

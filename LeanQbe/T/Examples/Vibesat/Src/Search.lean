@@ -61,6 +61,7 @@ extern u64 kissat_parse_dimacs_body(FullHdr *h, u64 cnf_end);
 extern void kissat_extend(FullHdr *h);
 extern u64 kissat_check_model(u64 cnf_ptr, u64 cnf_end, KissatDimacs *d, i8 *vals, u64 mv_max);
 extern u64 vibesat_xorgauss_wasm(FullHdr *h, u64 vm_ctx);
+extern u64 vibesat_card_refute(FullHdr *h);
 
 u64 vibesat_preprocess_m6(FullHdr *h, u64 vm_ctx) {
   if (h->oom != 0ULL || h->fuel == 0ULL) { return 0ULL; }
@@ -71,6 +72,7 @@ u64 vibesat_preprocess_m6(FullHdr *h, u64 vm_ctx) {
   if (h->inconsistent != 0ULL) { return 20ULL; }
   if (kissat_search_propagate(h) == 1ULL) { return 20ULL; }
   if (h->oom != 0ULL || h->fuel == 0ULL) { return 0ULL; }
+  if (vibesat_card_refute(h) == 20ULL) { return 20ULL; }
   u64 init_units_v10 = 0ULL;
   {
     i8 *fv = (i8 *)h->values; u32 *flvl = (u32 *)h->level;

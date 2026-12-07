@@ -9,7 +9,6 @@ import LeanQbe.T.Examples.Kissat.Src.Eliminate
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_update
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_generate_resolvent_pair_lit
-import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_generate_resolvent_pair
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_flush_units_while_connected
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_collect_occurrences
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_weaken_clauses
@@ -18,7 +17,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_extend_need
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_weaken_unit
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variable
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_pop
-import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_collect_neighbors
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variables
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_has_elim_candidates
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate
@@ -42,8 +40,8 @@ namespace LeanQbeTest.T.KissatEliminateSpecTest
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat
 
-theorem eliminate_specs_length_15 :
-    Spec.Eliminate.specs.length = 15 := rfl
+theorem eliminate_specs_length_13 :
+    Spec.Eliminate.specs.length = 13 := rfl
 
 theorem eliminate_specs_length :
     Spec.Eliminate.specs.length = Src.Eliminate.fns.length := rfl
@@ -66,7 +64,6 @@ theorem eliminate_proofs_cert :
 
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_update_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_generate_resolvent_pair_lit_wp
-#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_generate_resolvent_pair_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_flush_units_while_connected_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_collect_occurrences_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_weaken_clauses_wp
@@ -75,7 +72,6 @@ theorem eliminate_proofs_cert :
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_weaken_unit_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variable_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_pop_wp
-#assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_collect_neighbors_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variables_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_has_elim_candidates_wp
 #assert_std3 LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_wp

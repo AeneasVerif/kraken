@@ -523,6 +523,197 @@ elab_rules : command
       (some exactBound) none hintsSeq
     elabCommands (preDefs ++ tailCmds)
 
+private meta def dotName (parts : List String) : Name :=
+  parts.foldl Name.str .anonymous
+
+private meta def kbLinkedKeys : List Name :=
+  [`arch, `isa, `target, `layout, `legalTarget, `labelClean, `dirSize, `kissatHintsEq]
+
+/-- Declares the modular `Kissat + Bitblast` linked certificate (`kbCert`), `kb_fns_eq`,
+`kb_bound_le`, `h_kissat_hints`, `kb_hints_eq`, and `kb_emit_eq` for an ISA. -/
+syntax "def_kb_linked_cert " ("(" ident " := " term ")")* : command
+
+elab_rules : command
+  | `(command| def_kb_linked_cert $[($ks:ident := $vs:term)]*) => do
+    let kvs ← parseKvs "def_kb_linked_cert" kbLinkedKeys ks vs
+    let r := reqTerm "def_kb_linked_cert" kvs
+    let rId := reqIdent "def_kb_linked_cert" kvs
+    let archTag := (← rId `arch).getId.toString
+    let isa ← r `isa; let target ← r `target; let layout ← r `layout
+    let lt ← r `legalTarget; let hcl ← r `labelClean
+    let dirSize ← r `dirSize; let kissatHintsEq ← r `kissatHintsEq
+    let kBuild := fun p => mkIdent (dotName (["LeanQbe", "T", "Examples", "Kissat", "Build",
+      archTag] ++ p))
+    let bBuild := fun p => mkIdent (dotName (["LeanQbe", "T", "Examples", "Bitblast", "Build",
+      archTag] ++ p))
+    let bOr := fun m => mkIdent (dotName ["LeanQbe", "T", "Examples", "Bitblast", "Build",
+      "Oracle", archTag, m, "hints"])
+    let chId := fun s => mkIdent (Name.str `LeanQbe.T.Examples.Bitblast.Build.CertHelpers s)
+    let inlMod := kBuild ["Full", "inlMod"]
+    let fullCert := kBuild ["Full", "fullCert"]
+    let coreLC := bBuild ["Core", "coreLC"]
+    let kEntryLC := bBuild ["KEntry", "kEntryLC"]
+    let emitFns := bBuild ["KEmitData", "fns"]
+    let emitKissatHints := bBuild ["KEmitData", "kissatHints"]
+    let emitHints := bBuild ["KEmitData", "hints"]
+    let coreHintsEq := bBuild ["KHints", "S15", "core_hints_eq"]
+    let kEntryHintsEq := bBuild ["KHints", "S15", "kEntry_hints_eq"]
+    let kissatMod := mkIdent `LeanQbe.T.Examples.Kissat.Src.Full.kissatModule
+    let fullPlan := mkIdent `LeanQbe.T.Examples.Kissat.Build.Inl.Full.fullPlan
+    let bbCoreFns := mkIdent `LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreFns
+    let bbCoreMod := mkIdent `LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule
+    let bbKEntryMod := mkIdent `LeanQbe.T.Examples.Bitblast.Src.Split.bbKEntryModule
+    let bbMod := mkIdent `LeanQbe.T.Examples.Bitblast.Src.Split.bitblastModule
+    let bvSolveFn := mkIdent `LeanQbe.T.Examples.Bitblast.Src.Split.bvSolveBytesFn
+    let kbCoreModId := mkIdent `kbCoreMod; let kbModId := mkIdent `kbMod
+    let clAppendDisjId := mkIdent `checkLinkList_append_disj
+    let psAppendLt63Id := mkIdent `progSmall_append_lt63
+    let disjPredId := mkIdent `disj_of_pred
+    let disjSingId := mkIdent `disj_singleton_of_not_contains
+    let fullCertCodeLtId := mkIdent `fullCert_code_lt
+    let coreLCCodeLtId := mkIdent `coreLC_code_lt
+    let kbCoreCodeLtId := mkIdent `kbCore_code_lt
+    let kEntryLCCodeLtId := mkIdent `kEntryLC_code_lt
+    let hCoreFns := mkIdent `h_kbCore_fns; let hCoreLink := mkIdent `h_kbCore_link
+    let kbCoreCertId := mkIdent `kbCoreCert
+    let hKbFns := mkIdent `h_kb_fns; let hKbLink := mkIdent `h_kb_link
+    let kbCertId := mkIdent `kbCert
+    let kbFnsEq := mkIdent `kb_fns_eq; let kbBoundLe := mkIdent `kb_bound_le
+    let hKissatHints := mkIdent `h_kissat_hints; let kbHintsEq := mkIdent `kb_hints_eq
+    let kbEmitEq := mkIdent `kb_emit_eq
+    let coreCmds : Array (TSyntax `command) := #[
+      ← `(command| @[expose] def $kbCoreModId : LeanQbe.T.Module :=
+        { fns := (($kissatMod).inlinePlan $fullPlan).fns ++ $bbCoreFns,
+          externs := [], exits := [] }),
+      ← `(command| @[expose] def $kbModId : LeanQbe.T.Module :=
+        { fns := (($kissatMod).inlinePlan $fullPlan).fns ++ ($bbMod).fns,
+          externs := [], exits := [] }),
+      ← `(command| theorem $clAppendDisjId
+          {T : LeanQbe.T.Target} {L : LeanQbe.T.TargetLayout T} {lt : LeanQbe.T.LegalTarget}
+          {nX : Nat} {ext₀ ext₂ : List (LeanQbe.T.SigEntry × Nat)}
+          (c₁ c₂ : List (LeanQbe.T.CompiledChunk T lt [] nX))
+          (h₁ : LeanQbe.T.checkLinkList L ext₀ c₁ = true)
+          (h₂ : LeanQbe.T.checkLinkList L ext₂ c₂ = true)
+          (hext : LeanQbe.T.checkChunksExt (LeanQbe.T.chunksNextExt ext₀ c₁) c₂ = true)
+          (hdisj : ∀ s ∈ (LeanQbe.T.chunksFns c₂).map LeanQbe.T.Fn.name,
+            s ∉ (LeanQbe.T.chunksFns c₁).map LeanQbe.T.Fn.name)
+          (hsmall : L.progSmall (LeanQbe.T.chunksCode (c₁ ++ c₂) ++
+            ([] : List LeanQbe.T.Sym).map T.frame.label) = true) :
+          LeanQbe.T.checkLinkList L ext₀ (c₁ ++ c₂) = true :=
+        $(chId "checkLinkList_append_disj") c₁ c₂ h₁ h₂ hext hdisj hsmall),
+      ← `(command| theorem $psAppendLt63Id
+          {T : LeanQbe.T.Target} {L : LeanQbe.T.TargetLayout T} {lt : LeanQbe.T.LegalTarget}
+          {nX : Nat} (dirSize : T.Directive → Nat)
+          (hps : ∀ p, L.progSmall p = decide ((p.map dirSize).sum < 2 ^ 64))
+          (c₁ c₂ : List (LeanQbe.T.CompiledChunk T lt [] nX))
+          (h1 : (LeanQbe.T.chunksCode c₁ |>.map dirSize).sum < 2 ^ 63)
+          (h2 : (LeanQbe.T.chunksCode c₂ |>.map dirSize).sum < 2 ^ 63) :
+          L.progSmall (LeanQbe.T.chunksCode (c₁ ++ c₂) ++
+            ([] : List LeanQbe.T.Sym).map T.frame.label) = true :=
+        $(chId "progSmall_append_lt63") dirSize hps c₁ c₂ h1 h2),
+      ← `(command| theorem $disjPredId (p : String → Bool) {fs₁ fs₂ : List LeanQbe.T.Fn}
+          (h1 : (fs₁.map LeanQbe.T.Fn.name).all (fun s => !p s) = true)
+          (h2 : (fs₂.map LeanQbe.T.Fn.name).all p = true) :
+          ∀ s ∈ fs₂.map LeanQbe.T.Fn.name, s ∉ fs₁.map LeanQbe.T.Fn.name :=
+        $(chId "disj_of_pred") p h1 h2),
+      ← `(command| theorem $disjSingId {fs₁ : List LeanQbe.T.Fn} {f₂ : LeanQbe.T.Fn}
+          (h : !(fs₁.map LeanQbe.T.Fn.name).contains f₂.name = true) :
+          ∀ s ∈ ([f₂] : List LeanQbe.T.Fn).map LeanQbe.T.Fn.name,
+            s ∉ fs₁.map LeanQbe.T.Fn.name :=
+        $(chId "disj_singleton_of_not_contains") h),
+      ← `(command| theorem $hCoreFns :
+          ($kbCoreModId).fns = ($inlMod).fns ++ ($bbCoreMod).fns := rfl),
+      ← `(command| private theorem $fullCertCodeLtId :
+          ((LeanQbe.T.chunksCode ($fullCert).chunks).map $dirSize).sum < 2 ^ 62 :=
+        of_decide_eq_true (by t_kernel_rfl)),
+      ← `(command| private theorem $coreLCCodeLtId :
+          ((LeanQbe.T.chunksCode ($coreLC).chunks).map $dirSize).sum < 2 ^ 62 :=
+        of_decide_eq_true (by t_kernel_rfl)),
+      ← `(command| theorem $hCoreLink :
+          LeanQbe.T.checkLinkList $layout [] (($fullCert).chunks ++ ($coreLC).chunks) = true := by
+        refine $clAppendDisjId ($fullCert).chunks ($coreLC).chunks
+          ($fullCert).linkCheck ($coreLC).linkCheck (by t_kernel_rfl) ?_ ?_
+        · rw [← ($fullCert).fns_eq, ← ($coreLC).fns_eq]
+          exact $disjPredId $(chId "isBvName") (by t_kernel_rfl) (by t_kernel_rfl)
+        · exact $psAppendLt63Id $dirSize (fun _ => rfl) _ _
+            (Nat.lt_trans $fullCertCodeLtId (by decide))
+            (Nat.lt_trans $coreLCCodeLtId (by decide))),
+      ← `(command| @[expose] noncomputable def $kbCoreCertId :
+          LeanQbe.T.LinkedCert $target $layout $lt $hcl $kbCoreModId [] [] 0 2048 :=
+        ($fullCert).append $coreLC $hCoreFns $hCoreLink),
+      ← `(command| theorem $kbCoreCodeLtId :
+          ((LeanQbe.T.chunksCode ($kbCoreCertId).chunks).map $dirSize).sum < 2 ^ 63 := by
+        have hsum :
+            ((LeanQbe.T.chunksCode ($kbCoreCertId).chunks).map $dirSize).sum =
+              ((LeanQbe.T.chunksCode ($fullCert).chunks).map $dirSize).sum +
+                ((LeanQbe.T.chunksCode ($coreLC).chunks).map $dirSize).sum := by
+          change ((LeanQbe.T.chunksCode (($fullCert).chunks ++ ($coreLC).chunks)).map
+            $dirSize).sum = _
+          rw [LeanQbe.T.SegChunks.chunksCode_append, List.map_append, List.sum_append]
+        rw [hsum]
+        exact Nat.lt_trans (Nat.add_lt_add $fullCertCodeLtId $coreLCCodeLtId) (by decide)),
+      ← `(command| theorem $hKbFns :
+          ($kbModId).fns = ($kbCoreModId).fns ++ ($bbKEntryMod).fns := by
+        change (($kissatMod).inlinePlan $fullPlan).fns ++ ($bbCoreFns ++ [$bvSolveFn]) =
+          ((($kissatMod).inlinePlan $fullPlan).fns ++ $bbCoreFns) ++ [$bvSolveFn]
+        exact (List.append_assoc _ _ _).symm),
+      ← `(command| private theorem $kEntryLCCodeLtId :
+          ((LeanQbe.T.chunksCode ($kEntryLC).chunks).map $dirSize).sum < 2 ^ 63 :=
+        of_decide_eq_true (by t_kernel_rfl)),
+      ← `(command| theorem $hKbLink :
+          LeanQbe.T.checkLinkList $layout [] (($kbCoreCertId).chunks ++ ($kEntryLC).chunks) =
+            true := by
+        refine $clAppendDisjId ($kbCoreCertId).chunks ($kEntryLC).chunks
+          ($kbCoreCertId).linkCheck ($kEntryLC).linkCheck (by t_kernel_rfl) ?_ ?_
+        · rw [← ($kbCoreCertId).fns_eq, ← ($kEntryLC).fns_eq]
+          change ∀ s ∈ ([$bvSolveFn] : List LeanQbe.T.Fn).map LeanQbe.T.Fn.name,
+            s ∉ ($kbCoreModId).fns.map LeanQbe.T.Fn.name
+          exact $disjSingId (by t_kernel_rfl)
+        · exact $psAppendLt63Id $dirSize (fun _ => rfl) _ _
+            $kbCoreCodeLtId $kEntryLCCodeLtId),
+      ← `(command| @[expose] noncomputable def $kbCertId :
+          LeanQbe.T.LinkedCert $target $layout $lt $hcl $kbModId [] [] 0 2048 :=
+        ($kbCoreCertId).append $kEntryLC $hKbFns $hKbLink),
+      ← `(command| theorem $kbFnsEq : $emitFns = LeanQbe.T.chunksFns ($kbCertId).chunks := by
+        have h0 : $emitFns = ($kbModId).fns := by
+          change ((($kissatMod).inlinePlan $fullPlan).fns ++ $bbCoreFns) ++ [$bvSolveFn] =
+            (($kissatMod).inlinePlan $fullPlan).fns ++ ($bbCoreFns ++ [$bvSolveFn])
+          exact List.append_assoc _ _ _
+        rw [h0]
+        exact ($kbCertId).fns_eq),
+      ← `(command| theorem $kbBoundLe : ($kbCertId).bound "bv_solve_bytes" ≤ 2048 :=
+        ($kbCertId).bound_le_max "bv_solve_bytes")
+    ]
+    elabCommands coreCmds
+    let hintsCmds : Array (TSyntax `command) := #[
+      ← `(command| theorem $hKissatHints :
+          $emitKissatHints = LeanQbe.T.chunksHints ($fullCert).chunks :=
+        $kissatHintsEq),
+      ← `(command| theorem $kbHintsEq :
+          $emitHints = LeanQbe.T.chunksHints ($kbCertId).chunks := by
+        have h1 : $emitHints = $emitKissatHints ++ ($(bOr "Core") ++ $(bOr "KEntry")) := by
+          change ($emitKissatHints ++ $(bOr "Core")) ++ $(bOr "KEntry") = _
+          exact List.append_assoc _ _ _
+        have h2 : ($kbCertId).chunks = ($kbCoreCertId).chunks ++ ($kEntryLC).chunks := rfl
+        have h3 : ($kbCoreCertId).chunks = ($fullCert).chunks ++ ($coreLC).chunks := rfl
+        rw [h1, h2, h3, LeanQbe.T.Examples.Bitblast.Build.CertHelpers.chunksHints_append,
+          LeanQbe.T.Examples.Bitblast.Build.CertHelpers.chunksHints_append, List.append_assoc,
+          $(← mkRwRule hKissatHints)]
+        have htail : $(bOr "Core") ++ $(bOr "KEntry") =
+            LeanQbe.T.chunksHints ($coreLC).chunks ++
+              LeanQbe.T.chunksHints ($kEntryLC).chunks := by
+          rw [$(← mkRwRule coreHintsEq), $(← mkRwRule kEntryHintsEq)]
+          rfl
+        rw [htail]),
+      ← `(command| theorem $kbEmitEq :
+          LeanQbe.T.compileModule $isa $lt ($target).frame.raBytes [] [] 0
+              $emitFns $emitHints =
+            Except.ok (($kbCertId).code, ($kbCertId).bounds) := by
+        rw [$(← mkRwRule kbFnsEq), $(← mkRwRule kbHintsEq)]
+        exact ($kbCertId).compiled.compileModule_eq)
+    ]
+    elabCommands hintsCmds
+
 end CommandElab
 
 end

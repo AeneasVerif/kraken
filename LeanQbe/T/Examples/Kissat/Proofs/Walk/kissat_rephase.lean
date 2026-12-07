@@ -230,7 +230,7 @@ private theorem walk_rephase_best_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
            h3.unflushed h3.wlen h3.wusable h3.num_binary h3.heap_len h3.q_search_idx
            h3.q_search_stamp h3.q_first h3.q_last h3.target_assigned h3.best_assigned h3.oom
            h3.fuel h3.confl_type h3.confl_ref h3.confl_lit0 h3.confl_lit1 h3.search_ticks
-           h3.arena_garbage h3.num_irred h3.inconsistent h3.walk_cnt_stat h3.rephased
+           h3.arena_garbage h3.num_irred h3.conflicts h3.inconsistent h3.walk_cnt_stat h3.rephased
            h3.rephase_limit := by
          have hu := congrArg (·.set_best_assigned 0#64) invL.hdr_eq
          change h3 = _ at hu; rw [hu]; cases h2; cases h0; rfl
@@ -364,8 +364,8 @@ private theorem walk_rephase_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
              h4.unflushed h4.wlen h4.wusable h4.num_binary h4.heap_len h4.q_search_idx
              h4.q_search_stamp h4.q_first h4.q_last h4.target_assigned h4.best_assigned h4.oom
              h4.fuel h4.confl_type h4.confl_ref h4.confl_lit0 h4.confl_lit1 h4.search_ticks
-             h4.arena_garbage h4.num_irred h4.inconsistent h4.walk_cnt_stat h4.rephased
-             h4.rephase_limit := by
+             h4.arena_garbage h4.num_irred h4.conflicts h4.inconsistent h4.walk_cnt_stat
+             h4.rephased h4.rephase_limit := by
            have hu := congrArg (fun x =>
              (x.set_target_assigned 0#64).set_rephase_limit (h3.conflicts + scaled)) invL.hdr_eq
            change h4 = _ at hu; rw [hu]; cases h3; cases h0; rfl
@@ -385,6 +385,7 @@ private theorem walk_rephase_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
 
 public theorem kissat_rephase_wp {Γ : Env}
     (hBt : Γ.Has "kissat_backtrack" (backtrackArrSetSpec walkArrs))
+    (hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec)
     (hWalk : Γ.Has "kissat_walk" walkSpec)
     (hNlog : Γ.Has "kissat_nlogpown" kissatNlogpownSpec)
     (hMul : Γ.Has "f64u_mul" f64uMulSpec)
@@ -405,9 +406,13 @@ public theorem kissat_rephase_wp {Γ : Env}
      refine wp_join_group (ts := [])
        (fun _ m' => ∃ h1 vs1, h1.cur_level = 0#64 ∧
          RephaseInv F0 F_cur h0 h1 hp ext0 vs0 vs1 ∧ RephaseMem h1 hp ext0 vs1 R m') ?_ ?_
-     · intro _ ⟨⟩ m1 ⟨h1, vs1, h1_cl0, inv1, hm1⟩
+     · intro _ ⟨⟩ m1_b ⟨h1_b, vs1_b, h1_cl0_b, inv1_b, hm1_b⟩
        simp only [Blocks.get]
        clear hm0
+       have hdm1_b : h1_b.dense_mode = 0#64 := (walkRephaseInv_fields inv1_b hdm0).2.2.2.2
+       refine walkRephase_call_flushTrail hFlush (hp := hp) rfl inv1_b hdm1_b h1_cl0_b hm1_b
+         fun _ h1 ext1 vs1 m1 h1_cl0 inv1 hm1 => ?_
+       clear hm1_b
        unfold RephaseMem at hm1
        have hdm1 : h1.dense_mode = 0#64 := (walkRephaseInv_fields inv1 hdm0).2.2.2.2
        sym =>
@@ -419,7 +424,7 @@ public theorem kissat_rephase_wp {Γ : Env}
             h2.unflushed h2.wlen h2.wusable h2.num_binary h2.heap_len h2.q_search_idx
             h2.q_search_stamp h2.q_first h2.q_last h2.target_assigned h2.best_assigned h2.oom
             h2.fuel h2.confl_type h2.confl_ref h2.confl_lit0 h2.confl_lit1 h2.search_ticks
-            h2.arena_garbage h2.num_irred h2.inconsistent h2.walk_cnt_stat h2.rephased
+            h2.arena_garbage h2.num_irred h2.conflicts h2.inconsistent h2.walk_cnt_stat h2.rephased
             h2.rephase_limit := by
           have hu := congrArg (·.set_rephased (h1.rephased + 1#64)) inv1.hdr_eq
           change h2 = _ at hu; rw [hu]; cases h1; cases h0; rfl
@@ -429,7 +434,7 @@ public theorem kissat_rephase_wp {Γ : Env}
           (by cases h1; rfl) (by cases h1; rfl)
         have h2_cl0 : h2.cur_level = 0#64 := by cases h1; exact h1_cl0
         have hdm2 : h2.dense_mode = 0#64 := by cases h1; exact hdm1
-        have hm2 : RephaseMem h2 hp ext0 vs1 R m2 := by
+        have hm2 : RephaseMem h2 hp ext1 vs1 R m2 := by
           unfold RephaseMem; rw [← ArrSet.congr_hdr hcfg12]; exact by framecalc using hm2_pre
         have hph_ptr : h1.phases = h2.phases := by cases h1; rfl
         have hpb_ptr : h1.phases_best = h2.phases_best := by cases h1; rfl
@@ -443,11 +448,11 @@ public theorem kissat_rephase_wp {Γ : Env}
           simp only [Blocks.get]
           exact walk_rephase_tail_wp hNlog hMul hTo hst_ne h3_cl0 hph3.symm hcv3.symm inv3 hm3 hQ
         · intro J_tail hJ_tail
-          refine wp_join_group (ts := []) (fun _ m' => RephaseMem h2 hp ext0 vs1 R m') ?_ ?_
+          refine wp_join_group (ts := []) (fun _ m' => RephaseMem h2 hp ext1 vs1 R m') ?_ ?_
           · intro _ ⟨⟩ m' hm'
             exact walk_rephase_best_wp hph_ptr hpb_ptr hcv_ptr inv2 hm'
               fun h3 vs3 m3 hcl3 hph32 hcv32 inv3 hm3 =>
-                hJ_tail () m3 ⟨h3, ext0, vs3, hph32.trans hph_ptr.symm,
+                hJ_tail () m3 ⟨h3, ext1, vs3, hph32.trans hph_ptr.symm,
                   hcv32.trans hcv_ptr.symm, hcl3.trans h2_cl0, inv3, hm3⟩
           · intro J_best hJ_best
             sym =>
@@ -461,7 +466,7 @@ public theorem kissat_rephase_wp {Γ : Env}
                  sym => fsteps_nogrp
                · intro D1 hD1
                  refine wp_join_group (ts := [])
-                   (fun _ m' => RephaseMem h2 hp ext0 vs1 R m') ?_ ?_
+                   (fun _ m' => RephaseMem h2 hp ext1 vs1 R m') ?_ ?_
                  · intro _ ⟨⟩ m' hm'
                    simp only [Blocks.get]
                    exact walkRephase_call_walk hWalk rfl inv2 hdm2 h2_cl0 hm'
@@ -486,12 +491,12 @@ public theorem kissat_rephase_wp {Γ : Env}
                          · ftactic =>
                            exact walk_rephase_fill_expr_wp (immVal := ⟨255, by decide⟩)
                              hph_ptr hcv_ptr inv2 hm2 fun vs' m' inv' hm' =>
-                               hD2 () m' ⟨h2, ext0, vs', hph_ptr.symm, hcv_ptr.symm,
+                               hD2 () m' ⟨h2, ext1, vs', hph_ptr.symm, hcv_ptr.symm,
                                  h2_cl0, inv', hm'⟩
                          · ftactic =>
                            exact walk_rephase_fill_expr_wp (immVal := ⟨1, by decide⟩)
                              hph_ptr hcv_ptr inv2 hm2 fun vs' m' inv' hm' =>
-                               hD2 () m' ⟨h2, ext0, vs', hph_ptr.symm, hcv_ptr.symm,
+                               hD2 () m' ⟨h2, ext1, vs', hph_ptr.symm, hcv_ptr.symm,
                                  h2_cl0, inv', hm'⟩
      · intro J_main hJ_main
        sym =>

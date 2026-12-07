@@ -572,16 +572,16 @@ public theorem bv_solve_bytes_reloc
       rw [sep_assoc, sep_emp]; exact hm₂_b
     have hSolveMem : Split.bvSolveBytesFn ∈ M.fns := by
       rw [bvSolveBytesFn_eq_driver]; exact driver_bvSolveBytes_mem_kbPlanLinked
-    have halign₁ : 64 ∣ workPtr₁.toNat := Nat.dvd_of_mod_eq_zero hbuf₁.workAlign64
-    have halign₂ : 64 ∣ workPtr₂.toNat := Nat.dvd_of_mod_eq_zero hbuf₂.workAlign64
+    have halign₁ : 64 ∣ workPtr₁.toNat := Nat.dvd_of_mod_eq_zero hbuf₁.work_align
+    have halign₂ : 64 ∣ workPtr₂.toNat := Nat.dvd_of_mod_eq_zero hbuf₂.work_align
     have hOv := kbPlanLinked_kissatOverlay (progPtr₁ := progPtr₁) (progPtr₂ := progPtr₂)
       (workPtr₁ := workPtr₁) (workPtr₂ := workPtr₂) (fuel := fuel)
       (progBytes := progBytes) (workInit := wInit) (R₁ := emp) (R₂ := emp)
-      hbuf₁.workNe0 hbuf₂.workNe0 halign₁ halign₂ hw_fit₁ hw_fit₂ (by omega)
+      hbuf₁.work_ne hbuf₂.work_ne halign₁ halign₂ hw_fit₁ hw_fit₂ (by omega)
     obtain ⟨f₁, f₂, rOut, m₁', m₂', hrun₁, hrun₂, hpost⟩ :=
       bv_solve_bytes_reloc_of_overlay kbPlanLinked_namesNodup kbPlanLinked_bbCore_sub hSolveMem
-        hbuf₁.inNe0 hbuf₂.inNe0 hbuf₁.workNe0 hbuf₂.workNe0 halign₁ halign₂ h128
-        (by have := hbuf₁.inHeadroom; omega) (by have := hbuf₂.inHeadroom; omega)
+        hbuf₁.in_ne hbuf₂.in_ne hbuf₁.work_ne hbuf₂.work_ne halign₁ halign₂ h128
+        (by have := hbuf₁.in_slack; omega) (by have := hbuf₂.in_slack; omega)
         (by omega) (by omega) htot56 hm₁_e hm₂_e hOv
     have hrun₁' := interpFn_split_to_driver hrun₁
     have hrun₂' := interpFn_split_to_driver hrun₂
@@ -609,9 +609,8 @@ public theorem bv_solve_bytes_reloc
       · have hnot_tk : wO₁.take 8 ≠ Int.toBytes 8 bvTrivialSatMagic.toInt := fun h =>
           hnot_mag ((bv_take8_eq_iff_readU64LE (by omega)).mp h)
         have hvals_ge : 3456 ≤ (readU64LE wO₁ 2368 - workPtr₁).toNat :=
-          bv_solve_bytes_sat_vals_ge_3456 hbuf₁.inNe0 hbuf₁.workNe0 halign₁ h128
-            (by have := hbuf₁.inHeadroom; omega) hw_fit₁ (by omega) hm₁_b hrun₁' hwO1_l hmO₁'
-            hnot_tk
+          bv_solve_bytes_sat_vals_ge_3456 hbuf₁.in_ne hbuf₁.work_ne halign₁ h128
+            (by have := hbuf₁.in_slack; omega) hw_fit₁ (by omega) hm₁_b hrun₁' hwO1_l hmO₁' hnot_tk
         have hmv_eq : readU64LE wO₁ 2304 = readU64LE wO₂ 2304 := by
           apply readU64LE_congr; intro k hk
           exact h2304_2312 (2304 + k) (by omega) (by omega)
@@ -643,8 +642,8 @@ public theorem bv_solve_bytes_reloc
           exact heq
         · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
   · have hwlt : wInit.length < 128 := by omega
-    have hal1 : workPtr₁.toNat % 8 = 0 := by have := hbuf₁.workAlign64; omega
-    have hal2 : workPtr₂.toNat % 8 = 0 := by have := hbuf₂.workAlign64; omega
+    have hal1 : workPtr₁.toNat % 8 = 0 := by have := hbuf₁.work_align; omega
+    have hal2 : workPtr₂.toNat % 8 = 0 := by have := hbuf₂.work_align; omega
     have hd1 : res₁ = ((0#64, ()), m₁) := bv_solve_bytes_lt128_eq hal1 hwlt
     have hd2 : res₂ = ((0#64, ()), m₂) := bv_solve_bytes_lt128_eq hal2 hwlt
     refine ⟨by rw [hd1, hd2], wInit, wInit, rfl, rfl,
@@ -704,8 +703,8 @@ public theorem bv_solve_bytes_pure_det :
       have := congrArg BitVec.toNat h
       rw [hw_toNat, BitVec.toNat_zero] at this; omega
     dsimp only [Valid]
-    refine ⟨⟨hp_ne, hw_ne, by rw [hw_toNat]; exact Nat.mul_mod_left _ 64,
-      by rw [hp_toNat]; omega, by rw [hw_toNat]; omega, by omega⟩,
+    refine ⟨DetBuffersOk.ofFields hp_ne hw_ne (by rw [hw_toNat]; exact Nat.mul_mod_left _ 64)
+        (by rw [hp_toNat]; omega) (by rw [hw_toNat]; omega) (by omega),
       Or.inr (Or.inr (Or.inl (by rw [hp_toNat, hw_toNat]; omega))), by rw [hw_toNat]; omega⟩
   have hinv : ∀ x p₁ p₂, Valid x p₁ → Valid x p₂ → Obs x p₁ = Obs x p₂ := by
     rintro ⟨⟨progBytes, wInit, fuel⟩, hfit⟩ ⟨pp1, wp1⟩ ⟨pp2, wp2⟩ ⟨hb1, hd1, hf1⟩ ⟨hb2, hd2, hf2⟩

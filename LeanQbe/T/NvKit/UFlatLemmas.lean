@@ -1366,6 +1366,14 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
     | _ => cases hcomp
   | addc w => exact compileOp3_carry_step hcomp (Or.inl rfl) henv hrun
   | subb w => exact compileOp3_carry_step hcomp (Or.inr rfl) henv hrun
+  | prefetch _ =>
+    rcases args with ⟨a, ⟨⟩⟩; dsimp only [compileOpCode] at hcomp
+    cases ha : compileUArg Γ i64 a with
+    | none => rw [ha] at hcomp; cases hcomp
+    | some ua =>
+      rw [ha] at hcomp; cases hcomp
+      obtain ⟨da, _, hda, _, _⟩ := compileUArg_eval henv ha
+      exact ⟨(da, ()), (), [], by dsimp only [denoteArgs]; rw [hda], rfl, hrun, fun _ => Iff.rfl⟩
   | _ => cases hcomp
 
 end

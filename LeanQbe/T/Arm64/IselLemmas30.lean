@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Arm64.IselLemmas2
+public import LeanQbe.T.Arm64.IselCorePure
 
 /-!
 # AArch64 Scalar Instruction Selection Proofs — Part 3.0
@@ -2347,5 +2348,45 @@ theorem armCmpOp_wp [Host] (o : CmpOp) {n : Nat}
   cases hpair
   exact armWp_mono (armCmpOpScr_wp o pa pb dst hc' hga hgb hd (scrOk_nil s) hpa hpb)
     fun _ ⟨hp, _, hfl, hm, hfr, _⟩ => ⟨hp, hfl, hm, hfr⟩
+
+/-! ## `PureIns` Bounds for Division/Remainder & Compare Ops -/
+
+theorem armDivRemOpIns_pure {k n pa pb d ci cl}
+    (h : armDivRemOpIns k n pa pb d = some (ci, cl)) : PureIns 8 ci := by
+  dsimp only [armDivRemOpIns] at h; split at h; · cases h
+  cases k <;> dsimp only at h <;>
+    simp only [ite_true, ite_false, Bool.false_eq_true] at h <;> split at h
+  all_goals cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
+  all_goals pure_ins h
+
+private theorem armCmpDstScr_pure {m : Nat} {cmpCode : List Instr} {cond : ArmCond}
+    {dst : PDst Reg Empty ArmCond Ty.bool} {scrOut : List (Reg × BitVec 64)}
+    {ci : List Instr} {cl : FlagMask} {scr' : List (Reg × BitVec 64)}
+    (hm : (match dst with
+      | PDst.flag c => if (c == cond) = true then
+          some (cmpCode, maskNZCV, scrOut) else none
+      | PDst.gpr (XRegOrSp.reg d) =>
+          some (cmpCode ++ [armCset64I d cond], maskNZCV, scrOut)
+      | PDst.gpr XRegOrSp.SP => none
+      | PDst.vec _ => none) = some (ci, cl, scr'))
+    (hc : PureIns m cmpCode) : PureIns (m + 1) ci := by
+  cases dst <;> try cases ‹Reg›
+  all_goals pure_ins hm
+
+macro_rules
+  | `(tactic| pure_ins_raw) => `(tactic| (apply armCmpDstScr_pure; assumption; pure_ins_raw))
+
+theorem armCmpOpScrIns_pure {scr o n pa pb dst ci cl scr'}
+    (h : armCmpOpScrIns scr o n pa pb dst = some (ci, cl, scr')) : PureIns 8 ci := by
+  dsimp only [armCmpOpScrIns] at h; split at h; · cases h
+  cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
+  all_goals try cases ‹Reg›
+  all_goals try cases ‹Reg›
+  all_goals pure_ins h
+
+theorem armCmpOpIns_pure {o n pa pb dst ci cl}
+    (h : armCmpOpIns o n pa pb dst = some (ci, cl)) : PureIns 8 ci := by
+  rcases Option.map_eq_some_iff.mp h with ⟨⟨_, _, _⟩, h1, h2⟩
+  cases h2; exact armCmpOpScrIns_pure h1
 
 end LeanQbe.T.Arm64

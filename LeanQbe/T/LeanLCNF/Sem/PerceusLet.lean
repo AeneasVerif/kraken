@@ -1155,26 +1155,65 @@ theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
     cases l with
     | nat n =>
       unfold perceusValWf at hpvwf
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hpvwf
-      rcases hpvwf with ⟨hfr, ⟨⟨hn, hns⟩, hnoobj⟩⟩
+      obtain ⟨hfr, hnat_ok⟩ := Bool.and_eq_true _ _ |>.mp hpvwf
+      simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hnat_ok
+      rcases hnat_ok with ⟨⟨hn_or, hns⟩, hnoobj⟩
       have hns_f : ty.isScalar = false := by simpa using hns
-      have hctx'_eq : ctx' = rf.ctx.bindOwned x ty := by
-        unfold checkVal at hcv
-        by_cases hnrc : (!ty.needsRc) = true
-        · simp only [hnrc, ↓reduceIte] at hcv; cases hcv; rfl
-        · have hnrc_f : (!ty.needsRc) = false := Bool.eq_false_iff.mpr hnrc
-          simp only [hnrc_f, Bool.false_eq_true, ↓reduceIte, hn] at hcv; cases hcv; rfl
-      subst hctx'_eq
-      unfold PRValWp at hpr
-      have hvr : ValRep ty (PVal.nat n) (Word.i64 (BitVec.ofNat 64 (2 * n + 1))) σ.objs := by
-        simp only [ValRep, hns_f, Bool.false_eq_true, ↓reduceIte]
-        refine ⟨BitVec.ofNat 64 (2 * n + 1), rfl, ?_,
-          (fun h => by rw [h] at hnoobj; cases hnoobj),
-          (fun _ => bv_odd_of_mul2_add1 n)⟩
-        simp [ObjRep, natRep, hn]
-      simp only [HVal.wp, hn, ↓reduceIte]
-      exact let_nonPtr_wrap hjok hrc hcl hpo hno hpcb hsth hhih hep hsbp hex hsh hsmwf hres
-        hjsc hfr hvr (fun _ => ⟨_, rfl, bv_odd_of_mul2_add1 n⟩) hpr.2 hcont
+      by_cases hn : n < 2 ^ 63
+      · have hctx'_eq : ctx' = rf.ctx.bindOwned x ty := by
+          unfold checkVal at hcv
+          by_cases hnrc : (!ty.needsRc) = true
+          · simp only [hnrc, ↓reduceIte] at hcv; cases hcv; rfl
+          · have hnrc_f : (!ty.needsRc) = false := Bool.eq_false_iff.mpr hnrc
+            simp only [hnrc_f, Bool.false_eq_true, ↓reduceIte, hn] at hcv; cases hcv; rfl
+        subst hctx'_eq
+        simp only [PRValWp, hn, ↓reduceIte] at hpr
+        have hvr : ValRep ty (PVal.nat n) (Word.i64 (BitVec.ofNat 64 (2 * n + 1))) σ.objs := by
+          simp only [ValRep, hns_f, Bool.false_eq_true, ↓reduceIte]
+          refine ⟨BitVec.ofNat 64 (2 * n + 1), rfl, ?_,
+            (fun h => by rw [h] at hnoobj; cases hnoobj),
+            (fun _ => bv_odd_of_mul2_add1 n)⟩
+          simp [ObjRep, natRep, hn]
+        simp only [HVal.wp, hn, ↓reduceIte]
+        exact let_nonPtr_wrap hjok hrc hcl hpo hno hpcb hsth hhih hep hsbp hex hsh hsmwf hres
+          hjsc hfr hvr (fun _ => ⟨_, rfl, bv_odd_of_mul2_add1 n⟩) hpr hcont
+      · have ⟨hlimbs, hty_tobj⟩ : (natToLimbs n).length ≤ mpzMaxLimbs ∧ ty = .tobject := by
+          rcases hn_or with hlt | ⟨hl, hty⟩
+          · exact absurd hlt hn
+          · exact ⟨hl, by simpa [lcTy_beq_iff] using hty⟩
+        have hctx'_eq : ctx' = rf.ctx.bindOwned x ty false true false := by
+          unfold checkVal at hcv
+          have hnr_f : (!ty.needsRc) = false := by rw [hty_tobj]; rfl
+          simp only [hnr_f, Bool.false_eq_true, ↓reduceIte, hn] at hcv
+          cases hcv; rfl
+        subst hctx'_eq
+        simp only [PRValWp, hn, ↓reduceIte] at hpr
+        rcases hpr with ⟨_, hbytes_le, hwr_le, hprK⟩
+        simp only [HVal.wp, hn, ↓reduceIte]
+        refine ⟨hlimbs, Or.inr (Nat.le_trans hbytes_le hres.1),
+          Nat.le_trans (by omega) hres.2.1, hrc.1.1.2.1, hrc.1.1.2.2.1,
+          fun p st' objs' hmeta hwc hle_rem hlb_rem hnatRep hp_obj hor => ?_⟩
+        have hsteps := bind_onceCell_step_invs (ty := ty) (pv := .nat n)
+          (bytes := 16 + 8 * max 1 (natToLimbs n).length)
+          hrc hcl hpo hno hpcb hsth hhih hep hsbp hex hsh
+          hres hbytes_le hwr_le hfr hns_f (by rw [hty_tobj]; decide)
+          (by rw [hty_tobj]; rfl) hmeta hwc hle_rem hlb_rem
+          hnatRep hp_obj hor
+        rcases hsteps with ⟨rem', wr', h1, h2, h3, h4,
+          hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9, hc10, hc11, hc12, hc13⟩
+        let rf' : RcFrame :=
+          ⟨rf.ctx.bindOwned x ty false true false, rf.envP.set x (.nat n),
+            rf.envH.set x ty (Word.i64 p), rf.extH, rf.ghostH⟩
+        have hjsc' : JpsScopeIn ((jpsOk.map fun e => { e with mutVars := x :: e.mutVars }).map
+            JpEntry.info) rf'.ctx := by
+          simp only [List.map_map, Function.comp_def, rf']; exact jpsScopeIn_put hrc.2.1 hjsc
+        have hjok' := jpsOk_let_step (rf' := rf') (ρP' := ρP.set x (.nat n)) hjok
+          (ctx_step_props_bindOwned hrc.2.1 hfr ty false true false)
+          (fun z hz => by simp [rf', PValEnv.set, HValEnv.set, hz]) rfl
+        exact hcont (rf' := rf') (ρP' := ρP.set x (.nat n)) (pv := .nat n)
+          (rw := Word.i64 p) (hprK rem' wr' h1 h2 h3 h4) rfl rfl rfl rfl
+          hc1 hc2 hc3 hc4 hc5 hc6 hc7 hc8 hc9 hc10 hc11
+          (shadowSmWf_filter_ne hsmwf) hc12 hc13 hjsc' hjok' rfl
     | scalar n =>
       unfold perceusValWf at hpvwf
       simp only [Bool.and_eq_true] at hpvwf
@@ -1190,7 +1229,44 @@ theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
       simp only [HVal.wp]
       exact let_nonPtr_wrap hjok hrc hcl hpo hno hpcb hsth hhih hep hsbp hex hsh hsmwf hres
         hjsc hfr hvr (fun h => absurd hsc (by simp [h])) hpr hcont
-    | str _ => simp [perceusValWf] at hpvwf
+    | str s =>
+      unfold perceusValWf at hpvwf
+      obtain ⟨hfr, hstr_ok⟩ := Bool.and_eq_true _ _ |>.mp hpvwf
+      simp only [Bool.and_eq_true, decide_eq_true_eq, lcTy_beq_iff] at hstr_ok
+      rcases hstr_ok with ⟨⟨_, _⟩, hty_tobj⟩
+      have hctx'_eq : ctx' = rf.ctx.bindOwned x ty false true false := by
+        unfold checkVal at hcv; cases hcv; rfl
+      subst hctx'_eq
+      unfold PRValWp at hpr
+      rcases hpr with ⟨hbs, hslen, hbytes_le, hwr_le, hprK⟩
+      simp only [HVal.wp]
+      refine ⟨hbs, hslen, Or.inr (Nat.le_trans hbytes_le hres.1),
+        Nat.le_trans (by omega) hres.2.1, hrc.1.1.2.1, hrc.1.1.2.2.1,
+        fun p st' objs' hmeta hwc hle_rem hlb_rem hstr_ex hor => ?_⟩
+      obtain ⟨op, hop_m, hop_a, hop_wf, hop_can, hop_rc0, hop_pay, hop_len⟩ := hstr_ex
+      have hstr_rep : ObjRep (.str s) p objs'
+        := ⟨op, hop_m, hop_a, hop_wf, hop_can, hop_pay, hop_len⟩
+      have hsteps := bind_onceCell_step_invs (ty := ty) (pv := .str s)
+        (bytes := strAllocBytes (s.toUTF8.toList.length + 1))
+        hrc hcl hpo hno hpcb hsth hhih hep hsbp hex hsh
+        hres hbytes_le hwr_le hfr (by rw [hty_tobj]; rfl) (by rw [hty_tobj]; decide)
+        (by rw [hty_tobj]; rfl) hmeta hwc hle_rem hlb_rem
+        hstr_rep ⟨op, hop_m, hop_a, hop_wf, hop_rc0⟩ hor
+      rcases hsteps with ⟨rem', wr', h1, h2, h3, h4,
+        hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9, hc10, hc11, hc12, hc13⟩
+      let rf' : RcFrame :=
+        ⟨rf.ctx.bindOwned x ty false true false, rf.envP.set x (.str s),
+          rf.envH.set x ty (Word.i64 p), rf.extH, rf.ghostH⟩
+      have hjsc' : JpsScopeIn ((jpsOk.map fun e => { e with mutVars := x :: e.mutVars }).map
+          JpEntry.info) rf'.ctx := by
+        simp only [List.map_map, Function.comp_def, rf']; exact jpsScopeIn_put hrc.2.1 hjsc
+      have hjok' := jpsOk_let_step (rf' := rf') (ρP' := ρP.set x (.str s)) hjok
+        (ctx_step_props_bindOwned hrc.2.1 hfr ty false true false)
+        (fun z hz => by simp [rf', PValEnv.set, HValEnv.set, hz]) rfl
+      exact hcont (rf' := rf') (ρP' := ρP.set x (.str s)) (pv := .str s)
+        (rw := Word.i64 p) (hprK rem' wr' h1 h2 h3 h4) rfl rfl rfl rfl
+        hc1 hc2 hc3 hc4 hc5 hc6 hc7 hc8 hc9 hc10 hc11
+        (shadowSmWf_filter_ne hsmwf) hc12 hc13 hjsc' hjok' rfl
   | erased =>
     unfold perceusValWf at hpvwf
     simp only [Bool.and_eq_true] at hpvwf

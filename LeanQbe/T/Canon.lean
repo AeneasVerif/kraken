@@ -13,10 +13,10 @@ tracks:
   constant-chain reassociation.
 
 Transformations (across `.bool`, `.bits n`, and nested `.pair`/vector trees):
-1. **Commutative canonicalization**: for `.add`, `.mul`, `.and`, `.or`, `.xor`, and `.cmp co`
-   (using `CmpOp.swap`, guarding `.add`/`.mul`/`.cmp` by `!t.hasFloat`), places any immediate on
-   the right (`c + x → x + c`, `5 < x → x > 5`) and orders two variable operands deterministically
-   by lexical key (`k1 ≤ k2`).
+1. **Commutative canonicalization**: for `.add`, `.mul`, `.and`, `.or`, `.xor`, `.addc`,
+   `.umulw`, `.smulw`, and `.cmp co` (using `CmpOp.swap`, guarding `.add`/`.mul`/`.cmp` by
+   `!t.hasFloat`), places any immediate on the right (`c + x → x + c`, `5 < x → x > 5`) and
+   orders two variable operands deterministically by lexical key (`k1 ≤ k2`).
 2. **Constant-chain reassociation**: for associative ops `.add`, `.mul`, `.and`, `.or`,
    `.xor`, rewrites `(x op c₁) op c₂ → x op (AssocOp.eval op t c₁ c₂)`. Shifts
    (`shl`/`lshr`/`ashr`) are intentionally excluded because mod-`n` shift wrapping is not
@@ -213,6 +213,15 @@ def OpCode.canonLet {V : Ty → Type} :
   | _, _, .cmp o t m h, (a, b, ()), next =>
     let (o', a', b') := if !t.hasFloat && shouldSwap a b then (o.swap, b, a) else (o, a, b)
     ⟨op2 (.cmp o' t m h) a'.cnout b'.cnout, fun xs => freshCanonVals [m] xs next⟩
+  | _, _, .addc n, (a, b, c, ()), next =>
+    let (a', b') := if shouldSwap a b then (b, a) else (a, b)
+    ⟨op3 (.addc n) a'.cnout b'.cnout c.cnout, fun xs => freshCanonVals [.bits n, .bool] xs next⟩
+  | _, _, .umulw n, (a, b, ()), next =>
+    let (a', b') := if shouldSwap a b then (b, a) else (a, b)
+    ⟨op2 (.umulw n) a'.cnout b'.cnout, fun xs => freshCanonVals [.bits n, .bits n] xs next⟩
+  | _, _, .smulw n, (a, b, ()), next =>
+    let (a', b') := if shouldSwap a b then (b, a) else (a, b)
+    ⟨op2 (.smulw n) a'.cnout b'.cnout, fun xs => freshCanonVals [.bits n, .bits n] xs next⟩
   | _, ts, code, args, next =>
     ⟨⟨code, tupCnOut args⟩, fun xs => freshCanonVals ts xs next⟩
 

@@ -37,10 +37,11 @@ struct SweepConfig {
   uint64_t seed = 0x5EED2026ULL;
   uint64_t merge_budget = 4000ULL;
   uint64_t out_budget = 200000ULL;
-  uint32_t sim_words = 8u;
+  uint32_t sim_words = 16u;
   uint32_t sim_max_cut = kCecSimMaxCut;
   uint32_t kitten_tick_cap = 0u;
   uint32_t cut_limit = 8192u;
+  uint32_t jobs = 1u;
   bool quiet = false;
 };
 
@@ -65,8 +66,6 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
     return true;
   }
 
-  constexpr uint32_t kBaseWords = 6u;
-  const uint32_t use_words = std::min(cfg.sim_words, kBaseWords);
   const uint32_t orig_len = prob.orig_len();
   WorkingAig waig(prob.n_pi, prob.n_gates + 4u * prob.n_out);
   std::vector<uint32_t> subst(orig_len, 0u);
@@ -74,80 +73,27 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
     subst[i] = 2u * i;
   }
 
-  std::vector<uint64_t> new_sim((prob.n_pi + 1u) * kBaseWords, 0ULL);
-  for (uint32_t i = 1u; i <= prob.n_pi; ++i) {
-    for (uint32_t w = 0; w < use_words; ++w) {
-      new_sim[static_cast<size_t>(i) * kBaseWords + w] =
-          orig_sim[static_cast<size_t>(i) * cfg.sim_words + w];
-    }
-  }
-  std::vector<uint64_t> cex_sim(prob.n_pi + 1u, 0ULL);
-  uint64_t cex_mask = 0ULL;
-  uint32_t cex_slot = 0u;
+  SimTable sim_tbl;
+  sim_tbl.init(prob.n_pi, cfg.sim_words, &orig_sim, cfg.sim_words);
+  CexSimState cex_state;
+  cex_state.init(prob.n_pi);
+  PendingOrigCexBatch orig_cex_batch;
+  orig_cex_batch.init(prob.n_pi);
+  std::vector<uint8_t> hit_pi;
 
   auto append_new_sim = [&](uint32_t nid, uint32_t l, uint32_t r) {
-    if (new_sim.size() < static_cast<size_t>(nid + 1u) * kBaseWords) {
-      new_sim.resize(static_cast<size_t>(nid + 1u) * kBaseWords, 0ULL);
-    }
-    const uint64_t ml = (l & 1u) ? ~0ULL : 0ULL;
-    const uint64_t mr = (r & 1u) ? ~0ULL : 0ULL;
-    const uint64_t* sl = &new_sim[static_cast<size_t>(l >> 1) * kBaseWords];
-    const uint64_t* sr = &new_sim[static_cast<size_t>(r >> 1) * kBaseWords];
-    uint64_t* dst = &new_sim[static_cast<size_t>(nid) * kBaseWords];
-    for (uint32_t w = 0; w < kBaseWords; ++w) {
-      dst[w] = (sl[w] ^ ml) & (sr[w] ^ mr);
-    }
-    if (cex_sim.size() < nid + 1u) cex_sim.resize(nid + 1u, 0ULL);
-    if (cex_mask != 0ULL) {
-      cex_sim[nid] = (cex_sim[l >> 1] ^ ((l & 1u) ? cex_mask : 0ULL)) &
-                     (cex_sim[r >> 1] ^ ((r & 1u) ? cex_mask : 0ULL));
-    }
-  };
-
-  auto record_pi_cex = [&](const std::vector<uint8_t>& pi_bits) {
-    const uint32_t b = cex_slot & 63u;
-    ++cex_slot;
-    const uint64_t bit = 1ULL << b;
-    cex_mask |= bit;
-    cex_sim[0] &= ~bit;
-    for (uint32_t i = 0; i < prob.n_pi; ++i) {
-      if (pi_bits[i]) cex_sim[i + 1u] |= bit;
-      else cex_sim[i + 1u] &= ~bit;
-    }
-    for (uint32_t nid = prob.n_pi + 1u; nid < waig.new_len(); ++nid) {
-      const auto [l0, l1] = waig.gate(nid);
-      const uint64_t v0 = ((cex_sim[l0 >> 1] >> b) & 1ULL) ^ (l0 & 1u);
-      const uint64_t v1 = ((cex_sim[l1 >> 1] >> b) & 1ULL) ^ (l1 & 1u);
-      if (v0 & v1) cex_sim[nid] |= bit;
-      else cex_sim[nid] &= ~bit;
-    }
-  };
-
-  auto norm_key = [&](uint32_t lit, uint32_t& out_pol) -> SigKey {
-    const uint32_t nd = lit >> 1;
-    const uint32_t p0 = static_cast<uint32_t>(
-        new_sim[static_cast<size_t>(nd) * kBaseWords] & 1ULL);
-    out_pol = (lit & 1u) ^ p0;
-    const uint64_t flip = out_pol ? ~0ULL : 0ULL;
-    SigKey k{};
-    for (uint32_t w = 0; w < kBaseWords; ++w) {
-      k.w[w] = new_sim[static_cast<size_t>(nd) * kBaseWords + w] ^ flip;
-    }
-    return k;
-  };
-
-  auto cex_val = [&](uint32_t lit) -> uint64_t {
-    return cex_sim[lit >> 1] ^ ((lit & 1u) ? cex_mask : 0ULL);
+    sim_tbl.append(nid, l, r);
+    cex_state.ensure_gate(nid, l, r);
   };
 
   std::unordered_map<SigKey, std::vector<uint32_t>, SigKeyHash> sig_map;
   sig_map.reserve(prob.n_gates + prob.n_pi + 16u);
   {
     uint32_t p = 0;
-    sig_map[norm_key(0u, p)].push_back(0u);
+    sig_map[sim_tbl.norm_key(0u, p)].push_back(0u);
     for (uint32_t i = 1u; i <= prob.n_pi; ++i) {
       const uint32_t lit = 2u * i;
-      SigKey k = norm_key(lit, p);
+      SigKey k = sim_tbl.norm_key(lit, p);
       sig_map[k].push_back(lit ^ p);
     }
   }
@@ -172,10 +118,9 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
     if (!do_fraig) continue;
 
     uint32_t t_pol = 0;
-    const SigKey key = norm_key(t_w, t_pol);
+    const SigKey key = sim_tbl.norm_key(t_w, t_pol);
     auto& bucket = sig_map[key];
     bool merged = false;
-    const uint64_t t_cex = cex_val(t_w);
 
     for (uint32_t cand_norm : bucket) {
       const uint32_t r_w = cand_norm ^ t_pol;
@@ -183,9 +128,8 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
         merged = true;
         break;
       }
-      if (cex_mask != 0ULL && t_cex != cex_val(r_w)) {
-        continue;
-      }
+      if (!sim_tbl.extra_words_match(t_w, r_w)) continue;
+      if (cex_state.mismatch(t_w, r_w)) continue;
       if (cfg.sim_max_cut > 0u) {
         const auto sim_res =
             verify_equiv_sim(waig, sim_scratch, t_w, r_w, cfg.sim_max_cut);
@@ -201,13 +145,13 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
           break;
         }
         if (sim_res.status == SimCutStatus::CexPi) {
-          if (verify_cex_on_orig(prob, sim_res.pi_bits)) {
+          if (orig_cex_batch.push_and_maybe_verify(prob, sim_res.pi_bits, hit_pi)) {
             writer.clear();
-            writer.add_cex_pi(pack_pi_cex(prob.n_pi, sim_res.pi_bits));
+            writer.add_cex_pi(pack_pi_cex(prob.n_pi, hit_pi));
             status_out = "SAT_SWEEP";
             return true;
           }
-          record_pi_cex(sim_res.pi_bits);
+          cex_state.record(waig, sim_res.pi_bits);
           continue;
         }
       }
@@ -225,18 +169,25 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
         break;
       }
       if (res.status == SatStatus::Sat && res.has_cex) {
-        if (verify_cex_on_orig(prob, res.pi_bits)) {
+        if (orig_cex_batch.push_and_maybe_verify(prob, res.pi_bits, hit_pi)) {
           writer.clear();
-          writer.add_cex_pi(pack_pi_cex(prob.n_pi, res.pi_bits));
+          writer.add_cex_pi(pack_pi_cex(prob.n_pi, hit_pi));
           status_out = "SAT_SWEEP";
           return true;
         }
-        record_pi_cex(res.pi_bits);
+        cex_state.record(waig, res.pi_bits);
       }
     }
     if (!merged && bucket.size() < 16u) {
       bucket.push_back(t_w ^ t_pol);
     }
+  }
+
+  if (orig_cex_batch.flush(prob, hit_pi)) {
+    writer.clear();
+    writer.add_cex_pi(pack_pi_cex(prob.n_pi, hit_pi));
+    status_out = "SAT_SWEEP";
+    return true;
   }
 
   if (cur < orig_len) {
@@ -246,62 +197,16 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
 
   // Per-compare-point discharge before final OUTPUT_SAT.
   if (do_fraig) {
-    for (const auto [ol, or_] : prob.outs) {
-      const uint32_t nl = subst[ol >> 1] ^ (ol & 1u);
-      const uint32_t nr = subst[or_ >> 1] ^ (or_ & 1u);
-      if (nl == nr) continue;
-      if (cfg.sim_max_cut > 0u) {
-        const auto sim_res =
-            verify_equiv_sim(waig, sim_scratch, nl, nr, cfg.sim_max_cut);
-        if (sim_res.status == SimCutStatus::CexPi) {
-          if (verify_cex_on_orig(prob, sim_res.pi_bits)) {
-            writer.clear();
-            writer.add_cex_pi(pack_pi_cex(prob.n_pi, sim_res.pi_bits));
-            status_out = "SAT_OUTPUT";
-            return true;
-          }
-        } else if (sim_res.status == SimCutStatus::Proved) {
-          if ((ol >> 1) > prob.n_pi) {
-            const uint32_t tgt = ol >> 1;
-            const uint32_t rw = nr ^ (ol & 1u);
-            writer.add_equiv_sim(tgt, rw, 0u, sim_res.cut_nodes, sim_res.cone_nodes);
-            subst[tgt] = rw;
-            ++merges_out;
-            continue;
-          } else if ((or_ >> 1) > prob.n_pi) {
-            const uint32_t tgt = or_ >> 1;
-            const uint32_t rw = nl ^ (or_ & 1u);
-            writer.add_equiv_sim(tgt, rw, 0u, sim_res.cut_nodes, sim_res.cone_nodes);
-            subst[tgt] = rw;
-            ++merges_out;
-            continue;
-          }
-        }
-      }
-      auto res = verify_equiv_sat(waig, scratch, nl, nr,
-                                  cfg.cut_limit, cfg.out_budget);
-      if (res.status == SatStatus::Sat && res.has_cex) {
-        if (verify_cex_on_orig(prob, res.pi_bits)) {
-          writer.clear();
-          writer.add_cex_pi(pack_pi_cex(prob.n_pi, res.pi_bits));
-          status_out = "SAT_OUTPUT";
-          return true;
-        }
-      } else if (res.status == SatStatus::Unsat) {
-        if ((ol >> 1) > prob.n_pi) {
-          const uint32_t tgt = ol >> 1;
-          const uint32_t rw = nr ^ (ol & 1u);
-          writer.add_equiv_sat(tgt, rw, sat_flags, res.cone);
-          subst[tgt] = rw;
-          ++merges_out;
-        } else if ((or_ >> 1) > prob.n_pi) {
-          const uint32_t tgt = or_ >> 1;
-          const uint32_t rw = nl ^ (or_ & 1u);
-          writer.add_equiv_sat(tgt, rw, sat_flags, res.cone);
-          subst[tgt] = rw;
-          ++merges_out;
-        }
-      }
+    OutDischargeOpts dopts;
+    dopts.jobs = cfg.jobs;
+    dopts.sim_max_cut = cfg.sim_max_cut;
+    dopts.sat_flags = sat_flags;
+    dopts.cut_limit = cfg.cut_limit;
+    dopts.out_budget = cfg.out_budget;
+    dopts.allow_full_coi_fallback = true;
+    if (discharge_outputs(prob, waig, scratch, sim_scratch, subst, writer,
+                          merges_out, dopts, nullptr, status_out)) {
+      return true;
     }
   }
 
@@ -347,7 +252,7 @@ void print_usage() {
   std::cerr << "usage: cec_sweep_gen <problem.cec2> <hints.ceh2> "
             << "[--mode fraig|mono|empty] [--seed N] [--sim-words N] "
             << "[--sim-max-cut N] [--kitten-tick-cap N] "
-            << "[--merge-budget N] [--out-budget N] [-q|--quiet]\n";
+            << "[--merge-budget N] [--out-budget N] [-j|--jobs N] [-q|--quiet]\n";
 }
 
 bool parse_u64_arg(const char* s, uint64_t& out) {
@@ -414,6 +319,13 @@ int main(int argc, char** argv) {
         std::cerr << "cec_sweep_gen: invalid --out-budget\n";
         return 2;
       }
+    } else if ((arg == "-j" || arg == "--jobs") && i + 1 < argc) {
+      uint64_t jv = 0;
+      if (!parse_u64_arg(argv[++i], jv) || jv == 0 || jv > 128ULL) {
+        std::cerr << "cec_sweep_gen: -j/--jobs expects integer in [1, 128]\n";
+        return 2;
+      }
+      cfg.jobs = static_cast<uint32_t>(jv);
     } else if (!arg.empty() && arg[0] == '-') {
       std::cerr << "cec_sweep_gen: unknown option " << arg << "\n";
       print_usage();

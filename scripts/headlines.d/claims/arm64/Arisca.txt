@@ -1,0 +1,7 @@
+# Headline claims for LeanQbe.Claims.Arm64.Arisca
+LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.ariscaCircuitProp_def
+LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.armFnSpec_def
+LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.ariscaArm64_entry_bound
+LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.module_fnspec
+LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.check_bytes_arm64_correct
+LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.arm64_nonvacuous

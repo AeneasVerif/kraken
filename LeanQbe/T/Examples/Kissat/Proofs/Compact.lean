@@ -16,7 +16,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compacting
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_flush_trail
-import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_mark_live
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_assign_map
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_record_extend
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_binaries
@@ -24,14 +23,13 @@ import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_arena
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_variables
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_queue_sift
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_queue
-import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_heap_sift
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_heap
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact
 
 /-!
 # Canonical Upward-Only Certificate Hub for `Compact` (`Proofs.Compact`)
 
-Assembles `SegCert compactDeps Src.Compact.fns Spec.Compact.specs` over all `13` migrated
+Assembles `SegCert compactDeps Src.Compact.fns Spec.Compact.specs` over all `11` migrated
 Kissat `Compact` functions with `0` `Proof.*` imports, `0` `FullMem`, and `0` `public section`.
 -/
 
@@ -68,7 +66,7 @@ public theorem specs_sigs :
     Spec.Compact.specs.map SpecEntry.sig = Src.Compact.fns.map Fn.sig := by
   decide
 
-/-- Canonical segment certificate covering all `13` functions of `Kissat.Src.Compact`. -/
+/-- Canonical segment certificate covering all `11` functions of `Kissat.Src.Compact`. -/
 public theorem cert : SegCert compactDeps Src.Compact.fns Spec.Compact.specs := by
   intro Γ hDeps hOwn
   have hArena : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by simp [compactDeps, he])
@@ -117,10 +115,9 @@ public theorem cert : SegCert compactDeps Src.Compact.fns Spec.Compact.specs := 
   have hQu := Spec.Compact.has_kissat_compact_queue hOwn
   have hHp := Spec.Compact.has_kissat_compact_heap hOwn
   simp only [Src.Compact.fns, compact_fns, Spec.Compact.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact SpecEntry.Impl.of (kissat_compacting_wp Γ hMul hDiv hFrom hTo)
   · exact SpecEntry.Impl.of (kissat_compact_flush_trail_wp Γ hFlushExt)
-  · exact SpecEntry.Impl.of (kissat_compact_mark_live_wp Γ hNext)
   · exact SpecEntry.Impl.of (kissat_compact_assign_map_wp Γ)
   · exact SpecEntry.Impl.of (kissat_compact_record_extend_wp Γ)
   · exact SpecEntry.Impl.of (kissat_compact_binaries_wp Γ)
@@ -128,7 +125,6 @@ public theorem cert : SegCert compactDeps Src.Compact.fns Spec.Compact.specs := 
   · exact SpecEntry.Impl.of (kissat_compact_variables_wp Γ)
   · exact SpecEntry.Impl.of (kissat_compact_queue_sift_wp Γ)
   · exact SpecEntry.Impl.of (kissat_compact_queue_wp Γ hSiftQ)
-  · exact SpecEntry.Impl.of (kissat_compact_heap_sift_wp Γ)
   · exact SpecEntry.Impl.of (kissat_compact_heap_wp Γ hPushHeap)
   · exact SpecEntry.Impl.of
       (kissat_compact_wp Γ hFl hMp hRe hMarkReasons hBn hDefrag hAr hVr hQu hHp hRewatch)

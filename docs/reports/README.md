@@ -7,6 +7,6 @@
 >
 > For current, CI-checked documentation, see:
 > - [LeanQbe-README.md](../../LeanQbe-README.md) — current architecture, claims, and benchmarks
-> - [docs/claims_manifest.json](../claims_manifest.json) — machine-checked claim index
+> - [docs/claims.d/](../claims.d/) (+ [docs/claims_meta.json](../claims_meta.json)) — machine-checked claim index
 > - [docs/framecalc_guide.md](../framecalc_guide.md) — FrameCalc V2 & `FrameCalcExt` user guide
 > - [docs/c0_spec_porting_guide.md](../c0_spec_porting_guide.md) — C0 specification & proof guide

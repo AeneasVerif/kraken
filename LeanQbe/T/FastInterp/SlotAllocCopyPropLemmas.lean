@@ -337,13 +337,19 @@ private theorem stepMovIPrefix_sound_aux (P' : Prog) (pre : Array Instr) (entry'
         have hstep1 : AVM.step P' s' = .next s1 := by
           simp [AVM.step, hs'_pc, hcode, Instr.sem, AVM.dstep, s1, hs'_fr]
         have ih1 := stepMovIPrefix_sound_aux P' pre entry' ns' hmovI fm (j0 + 1)
-          (pc.setIfInBounds dst.toNat (some imm)) (peKill dst pe)
+          (pc.setIfInBounds dst.toNat (some imm))
+          (if pc.getD dst.toNat none == some imm then pe else peKill dst pe)
           (touched.setIfInBounds dst.toNat true)
           (AVM.frameSet f' dst imm) s1 (by omega) hr_lt
           (by dsimp [s1]; omega) rfl (by simpa [AVM.frameSet] using hf'_len)
-          (by rwa [array_size_setIfInBounds]) (by rwa [peKill_size])
           (by rwa [array_size_setIfInBounds])
-          (fun p q hp hq => hpe_lt p q hp (peKill_get dst pe (hpe_sz ▸ hp) hq).2.2)
+          (by split <;> simp [peKill_size, hpe_sz])
+          (by rwa [array_size_setIfInBounds])
+          (fun p q hp hq => by
+            by_cases heq : (pc.getD dst.toNat none == some imm) = true
+            · simp only [heq, ↓reduceIte] at hq; exact hpe_lt p q hp hq
+            · simp only [heq, Bool.false_eq_true, ↓reduceIte] at hq
+              exact hpe_lt p q hp (peKill_get dst pe (hpe_sz ▸ hp) hq).2.2)
           (fun p c hp hpc => by
             by_cases hpd : p = dst.toNat
             · subst hpd
@@ -352,10 +358,20 @@ private theorem stepMovIPrefix_sound_aux (P' : Prog) (pre : Array Instr) (entry'
             · rw [array_getD_setIfInBounds_ne _ _ _ _ _ hpd] at hpc
               rw [frameSet_getD_ne _ _ _ hpd]; exact hpc_ok p c hp hpc)
           (fun p q hp hpe => by
-            obtain ⟨hpd, hqd, hpe0⟩ := peKill_get dst pe (hpe_sz ▸ hp) hpe
-            rw [frameSet_getD_ne _ _ _ hpd,
-              frameSet_getD_ne _ _ _ (fun h => hqd (UInt16.toNat.inj h))]
-            exact hpe_ok p q hp hpe0)
+            by_cases heq : (pc.getD dst.toNat none == some imm) = true
+            · simp only [heq, ↓reduceIte] at hpe
+              have hpc_d : pc.getD dst.toNat none = some imm := beq_iff_eq.mp heq
+              have hfd : f'.getD dst.toNat 0 = imm := hpc_ok dst.toNat imm hdst_lt hpc_d
+              have hnoop : ∀ w, (AVM.frameSet f' dst imm).getD w 0 = f'.getD w 0 := fun w => by
+                by_cases hw : w = dst.toNat
+                · subst hw; rw [frameSet_getD_eq (hf'_len ▸ hdst_lt), hfd]
+                · exact frameSet_getD_ne _ _ _ hw
+              rw [hnoop p, hnoop q.toNat]; exact hpe_ok p q hp hpe
+            · simp only [heq, Bool.false_eq_true, ↓reduceIte] at hpe
+              obtain ⟨hpd, hqd, hpe0⟩ := peKill_get dst pe (hpe_sz ▸ hp) hpe
+              rw [frameSet_getD_ne _ _ _ hpd,
+                frameSet_getD_ne _ _ _ (fun h => hqd (UInt16.toNat.inj h))]
+              exact hpe_ok p q hp hpe0)
         obtain ⟨m, s'A, hrun, hr1, hApc, hArc, hAmem, hAstk, hAlen, hApc_sz, hApe_sz, hAt_sz,
           hApe_lt, hApc_ok, hApe_ok, hAt_ok⟩ := ih1
         refine ⟨m + 1, s'A, ?_, hr1, hApc, hArc, hAmem, hAstk, hAlen, hApc_sz, hApe_sz, hAt_sz,
@@ -364,7 +380,8 @@ private theorem stepMovIPrefix_sound_aux (P' : Prog) (pre : Array Instr) (entry'
         · by_cases hpd : p = dst.toNat
           · subst hpd
             have hmono := stepMovIPrefix_touched_mono pre fm (j0 + 1)
-              (pc.setIfInBounds dst.toNat (some imm)) (peKill dst pe)
+              (pc.setIfInBounds dst.toNat (some imm))
+              (if pc.getD dst.toNat none == some imm then pe else peKill dst pe)
               (touched.setIfInBounds dst.toNat true) dst.toNat
               (by rw [array_size_setIfInBounds, ht_sz]; exact hdst_lt)
               (array_getD_setIfInBounds_eq _ _ _ _ (ht_sz ▸ hdst_lt))
@@ -524,35 +541,66 @@ public theorem certFrameRel_with_dfPre {ns ns' : Nat} {lr : Array Bool} {row : A
           rw [hfr.vc_ok v hv c1 hvc,
             hpc_ok (row.getD v 0).toNat c2 (hlive_lt v hv hlv) hpc, hce]
 
-public theorem evalConstInstr_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Array (Option UInt64)}
-    {ins : Instr} {c : UInt64} {P : Prog} {s : AVM.State}
-    (hwf : ins.wf fns fn = true) (_hfl : s.frame.length = fn.numSlots.toNat)
-    (hvc : ∀ v c, v < fn.numSlots.toNat → vc.getD v none = some c → s.frame.getD v 0 = c)
-    (hev : evalConstInstr (fun slot => vc.getD slot.toNat none) ins = some c) :
-    ∃ sd0,
-      instrDef0? ins = some sd0 ∧
-      instrDef1? ins = none ∧
-      isTerm ins = false ∧
-      sd0.toNat < fn.numSlots.toNat ∧
-      (∀ e n k, instrSuccs e n k ins = if k + 1 < n then [k + 1] else []) ∧
-      (∀ v, isDefSlot fns ins v = (v == sd0.toNat)) ∧
-      AVM.dstep P ins.sem s =
-        .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame sd0 c } := by
-  have hget : ∀ a : Slot, a.toNat < fn.numSlots.toNat → ∀ x, vc.getD a.toNat none = some x →
-      AVM.frameGet s.frame a = x := fun a ha x hx => hvc a.toNat x ha hx
-  cases ins <;> simp only [evalConstInstr] at hev
-  all_goals try cases hev
-  case mov d a =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-    simp [Instr.sem, AVM.dstep, hget a hwf.2 c hev]
-  case zext d a =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-    simp [Instr.sem, AVM.dstep, hget a hwf.2 c hev]
-  case movI d =>
-    simp only [Instr.wf, decide_eq_true_eq] at hwf
-    exact ⟨d, rfl, rfl, rfl, hwf, fun _ _ _ => rfl, fun _ => rfl, by simp [Instr.sem, AVM.dstep]⟩
+private theorem uint64_allOnes_or (y : UInt64) :
+    (0xffffffffffffffff : UInt64) ||| y = 0xffffffffffffffff := by
+  apply UInt64.toBitVec_inj.mp
+  have h : (0xffffffffffffffff : UInt64).toBitVec = BitVec.allOnes 64 := rfl
+  rw [UInt64.toBitVec_or, h, BitVec.allOnes_or]
+
+private theorem uint64_or_allOnes (x : UInt64) :
+    x ||| (0xffffffffffffffff : UInt64) = 0xffffffffffffffff := by
+  rw [UInt64.or_comm, uint64_allOnes_or]
+
+private theorem evalCmpBool_self (o : CmpCode) (sh : UInt8) (x : UInt64) (ho : o.toNat < 10) :
+    evalCmpBool o sh x x = (o == 0 || o == 3 || o == 5 || o == 7 || o == 9) := by
+  have ho_cases : o.toNat = 0 ∨ o.toNat = 1 ∨ o.toNat = 2 ∨ o.toNat = 3 ∨ o.toNat = 4 ∨
+      o.toNat = 5 ∨ o.toNat = 6 ∨ o.toNat = 7 ∨ o.toNat = 8 ∨ o.toNat = 9 := by omega
+  rcases ho_cases with h | h | h | h | h | h | h | h | h | h
+  · have : o = 0 := UInt8.toNat.inj h; subst this; simp [evalCmpBool]
+  · have : o = 1 := UInt8.toNat.inj h; subst this; simp [evalCmpBool]
+  · have : o = 2 := UInt8.toNat.inj h; subst this; simp [evalCmpBool, UInt64.lt_irrefl]
+  · have : o = 3 := UInt8.toNat.inj h; subst this; simp [evalCmpBool]
+  · have : o = 4 := UInt8.toNat.inj h; subst this; simp [evalCmpBool, UInt64.lt_irrefl]
+  · have : o = 5 := UInt8.toNat.inj h; subst this; simp [evalCmpBool]
+  · have : o = 6 := UInt8.toNat.inj h; subst this; simp [evalCmpBool, Int64.lt_irrefl]
+  · have : o = 7 := UInt8.toNat.inj h; subst this; simp [evalCmpBool]
+  · have : o = 8 := UInt8.toNat.inj h; subst this; simp [evalCmpBool, Int64.lt_irrefl]
+  · have : o = 9 := UInt8.toNat.inj h; subst this; simp [evalCmpBool]
+
+private abbrev EvalConstGoal (fns : Array FnInfo) (fn : FnInfo) (c : UInt64) (P : Prog)
+    (s : AVM.State) (ins : Instr) : Prop :=
+  ∃ sd0,
+    instrDef0? ins = some sd0 ∧
+    instrDef1? ins = none ∧
+    isTerm ins = false ∧
+    sd0.toNat < fn.numSlots.toNat ∧
+    (∀ e n k, instrSuccs e n k ins = if k + 1 < n then [k + 1] else []) ∧
+    (∀ v, isDefSlot fns ins v = (v == sd0.toNat)) ∧
+    AVM.dstep P ins.sem s =
+      .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame sd0 c }
+
+private def isConstUnKind : Instr → Prop
+  | .negM .. | .notM .. | .trunc .. | .sext .. | .clz .. | .ctz .. | .popcnt .. | .bswap ..
+  | .addI .. | .subI .. | .mulI .. | .andI .. | .orI .. | .xorI ..
+  | .shlI .. | .lshrI .. | .ashrI .. | .rotlI .. | .rotrI .. | .cmpI .. => True
+  | _ => False
+
+private def isConstBinKind : Instr → Prop
+  | .addM .. | .subM .. | .mulM .. | .and .. | .or .. | .xor ..
+  | .shlM .. | .lshr .. | .ashr .. | .rotl .. | .rotr ..
+  | .udiv .. | .urem .. | .sdiv .. | .srem .. | .udiv0 .. | .sdiv0 .. | .cmp .. => True
+  | _ => False
+
+private theorem evalConstInstr_spec_un (fns : Array FnInfo) (fn : FnInfo)
+    {vc : Array (Option UInt64)} {ins : Instr} {c : UInt64} {P : Prog} {s : AVM.State}
+    (hwf : ins.wf fns fn = true)
+    (hget : ∀ a : Slot, a.toNat < fn.numSlots.toNat → ∀ x, vc.getD a.toNat none = some x →
+      AVM.frameGet s.frame a = x)
+    (hev : evalConstInstr (fun slot => vc.getD slot.toNat none) ins = some c)
+    (hkind : isConstUnKind ins) :
+    EvalConstGoal fns fn c P s ins := by
+  cases ins <;> simp only [isConstUnKind] at hkind <;>
+    first | contradiction | simp only [evalConstInstr] at hev
   case negM d a m =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     cases ha : vc.getD a.toNat none with
@@ -577,6 +625,163 @@ public theorem evalConstInstr_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Arra
       simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
       refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
       simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
+  case sext d a sh m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha]
+  case clz d a sh =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha]
+  case ctz d a n =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha]
+  case popcnt d a =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
+  case bswap d a sh =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha]
+  case addI d a imm m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
+  case subI d a imm m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
+  case mulI d a imm m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+    by_cases hi0 : imm = 0
+    · subst hi0; simp at hev; subst hev; simp [Instr.sem, AVM.dstep]
+    · simp only [beq_false_of_ne hi0, Bool.false_eq_true, ↓reduceIte] at hev
+      cases ha : vc.getD a.toNat none with
+      | none => simp [ha] at hev
+      | some x =>
+        simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
+  case andI d a imm =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+    by_cases hi0 : imm = 0
+    · subst hi0; simp at hev; subst hev; simp [Instr.sem, AVM.dstep]
+    · simp only [beq_false_of_ne hi0, Bool.false_eq_true, ↓reduceIte] at hev
+      cases ha : vc.getD a.toNat none with
+      | none => simp [ha] at hev
+      | some x =>
+        simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
+  case orI d a imm =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+    by_cases hi1 : imm = 0xffffffffffffffff
+    · subst hi1; simp at hev; subst hev
+      simp [Instr.sem, AVM.dstep, uint64_or_allOnes]
+    · simp only [beq_false_of_ne hi1, Bool.false_eq_true, ↓reduceIte] at hev
+      cases ha : vc.getD a.toNat none with
+      | none => simp [ha] at hev
+      | some x =>
+        simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
+  case xorI d a imm =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
+  case shlI d a amt m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha]
+  case lshrI d a amt =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha]
+  case ashrI d a amt sh m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha]
+  case rotlI d a amt n m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 x ha]
+  case rotrI d a amt n m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 x ha]
+  case cmpI o d a imm sh =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none with
+    | none => simp [ha] at hev
+    | some x =>
+      simp only [ha, hwf.1.2, ↓reduceIte, Option.some.injEq] at hev; subst hev
+      refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 x ha]
+
+private theorem evalConstInstr_spec_bin (fns : Array FnInfo) (fn : FnInfo)
+    {vc : Array (Option UInt64)} {ins : Instr} {c : UInt64} {P : Prog} {s : AVM.State}
+    (hwf : ins.wf fns fn = true)
+    (hget : ∀ a : Slot, a.toNat < fn.numSlots.toNat → ∀ x, vc.getD a.toNat none = some x →
+      AVM.frameGet s.frame a = x)
+    (hev : evalConstInstr (fun slot => vc.getD slot.toNat none) ins = some c)
+    (hkind : isConstBinKind ins) :
+    EvalConstGoal fns fn c P s ins := by
+  cases ins <;> simp only [isConstBinKind] at hkind <;>
+    first | contradiction | simp only [evalConstInstr] at hev
   case addM d a b m =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
@@ -586,11 +791,13 @@ public theorem evalConstInstr_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Arra
     simp [Instr.sem, AVM.dstep, hget a hwf.1.2 _ ha, hget b hwf.2 _ hb]
   case subM d a b m =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
-      simp [ha, hb] at hev
-    subst hev
     refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-    simp [Instr.sem, AVM.dstep, hget a hwf.1.2 _ ha, hget b hwf.2 _ hb]
+    by_cases hab : a = b
+    · subst hab; simp at hev; subst hev; simp [Instr.sem, AVM.dstep]
+    · simp only [beq_false_of_ne hab, Bool.false_eq_true, ↓reduceIte] at hev
+      cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+        simp [ha, hb] at hev
+      subst hev; simp [Instr.sem, AVM.dstep, hget a hwf.1.2 _ ha, hget b hwf.2 _ hb]
   case mulM d a b m =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
@@ -643,138 +850,228 @@ public theorem evalConstInstr_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Arra
           simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha, hget b hwf.2 y hb]
   case or d a b =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
-      simp [ha, hb] at hev
-    subst hev
     refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-    simp [Instr.sem, AVM.dstep, hget a hwf.1.2 _ ha, hget b hwf.2 _ hb]
+    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+      simp only [ha, hb] at hev
+    · simp at hev
+    · next y =>
+      by_cases hy1 : y = 0xffffffffffffffff
+      · subst hy1; simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget b hwf.2 _ hb, uint64_or_allOnes]
+      · simp [hy1] at hev
+    · next x =>
+      by_cases hx1 : x = 0xffffffffffffffff
+      · subst hx1; simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.2 _ ha, uint64_allOnes_or]
+      · simp [hx1] at hev
+    · next x y =>
+      by_cases hx1 : x = 0xffffffffffffffff
+      · subst hx1; simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.2 _ ha, uint64_allOnes_or]
+      · by_cases hy1 : y = 0xffffffffffffffff
+        · subst hy1; simp [hx1] at hev; subst hev
+          simp [Instr.sem, AVM.dstep, hget b hwf.2 _ hb, uint64_or_allOnes]
+        · simp at hev; subst hev
+          simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha, hget b hwf.2 y hb]
   case xor d a b =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
-      simp [ha, hb] at hev
-    subst hev
     refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-    simp [Instr.sem, AVM.dstep, hget a hwf.1.2 _ ha, hget b hwf.2 _ hb]
+    by_cases hab : a = b
+    · subst hab; simp at hev; subst hev; simp [Instr.sem, AVM.dstep]
+    · simp only [beq_false_of_ne hab, Bool.false_eq_true, ↓reduceIte] at hev
+      cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+        simp [ha, hb] at hev
+      subst hev; simp [Instr.sem, AVM.dstep, hget a hwf.1.2 _ ha, hget b hwf.2 _ hb]
   case shlM d a b n m =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
     cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
       simp only [ha, hb] at hev <;> try cases hev
-    refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-    simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 _ ha, hget b hwf.1.2 _ hb]
+    · next x =>
+      by_cases hx0 : x = 0
+      · subst hx0; simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 0 ha]
+      · simp [hx0] at hev
+    · next x y =>
+      by_cases hx0 : x = 0
+      · subst hx0; simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 0 ha]
+      · simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 x ha, hget b hwf.1.2 y hb]
   case lshr d a b n =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+      simp only [ha, hb] at hev <;> try cases hev
+    · next x =>
+      by_cases hx0 : x = 0
+      · subst hx0; simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 0 ha]
+      · simp [hx0] at hev
+    · next x y =>
+      by_cases hx0 : x = 0
+      · subst hx0; simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 0 ha]
+      · simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 x ha, hget b hwf.1.2 y hb]
+  case ashr d a b n m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
       simp only [ha, hb] at hev <;> try cases hev
     refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
     simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 _ ha, hget b hwf.1.2 _ hb]
-  case addI d a imm m =>
+  case rotl d a b n m =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none with
-    | none => simp [ha] at hev
-    | some x =>
-      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
-      refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-      simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
-  case subI d a imm m =>
+    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+      simp only [ha, hb] at hev <;> try cases hev
+    refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+    simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 _ ha, hget b hwf.1.2 _ hb]
+  case rotr d a b n m =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none with
-    | none => simp [ha] at hev
-    | some x =>
-      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
-      refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-      simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
-  case mulI d a imm m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-    by_cases hi0 : imm = 0
-    · subst hi0; simp at hev; subst hev; simp [Instr.sem, AVM.dstep]
-    · simp only [beq_false_of_ne hi0, Bool.false_eq_true, ↓reduceIte] at hev
-      cases ha : vc.getD a.toNat none with
-      | none => simp [ha] at hev
-      | some x =>
-        simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
-        simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
-  case andI d a imm =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-    by_cases hi0 : imm = 0
-    · subst hi0; simp at hev; subst hev; simp [Instr.sem, AVM.dstep]
-    · simp only [beq_false_of_ne hi0, Bool.false_eq_true, ↓reduceIte] at hev
-      cases ha : vc.getD a.toNat none with
-      | none => simp [ha] at hev
-      | some x =>
-        simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
-        simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
-  case orI d a imm =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none with
-    | none => simp [ha] at hev
-    | some x =>
-      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
-      refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-      simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
-  case xorI d a imm =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none with
-    | none => simp [ha] at hev
-    | some x =>
-      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
-      refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-      simp [Instr.sem, AVM.dstep, hget a hwf.2 x ha]
-  case shlI d a amt m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none with
-    | none => simp [ha] at hev
-    | some x =>
-      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
-      refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-      simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha]
-  case lshrI d a amt =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none with
-    | none => simp [ha] at hev
-    | some x =>
-      simp only [ha, Option.map_some, Option.some.injEq] at hev; subst hev
-      refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-      simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha]
-  case cmp o d a b sh =>
+    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+      simp only [ha, hb] at hev <;> try cases hev
+    refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+    simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 _ ha, hget b hwf.1.2 _ hb]
+  case udiv d a b =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
       simp only [ha, hb] at hev <;> try cases hev
     next x y =>
-      cases hcu : evalCmpU o x y with
-      | none => simp [hcu] at hev
-      | some r =>
-        simp only [hcu, Option.map_some, Option.some.injEq] at hev; subst hev
-        refine ⟨d, rfl, rfl, rfl, hwf.1.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-        rw [← evalCmpU_eq_evalCmpBool o sh x y hcu] at *
-        simp [Instr.sem, AVM.dstep, evalCmp, hget a hwf.1.1.1.2 x ha, hget b hwf.1.1.2 y hb]
-  case cmpI o d a imm sh =>
+      by_cases hy0 : y = 0
+      · subst hy0; simp at hev
+      · simp [hy0] at hev; subst hev
+        refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha, hget b hwf.2 y hb, hy0]
+  case urem d a b =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none with
-    | none => simp [ha] at hev
-    | some x =>
-      cases hcu : evalCmpU o x imm with
-      | none => simp [ha, hcu] at hev
-      | some r =>
-        simp only [ha, hcu, Option.map_some, Option.some.injEq] at hev; subst hev
-        refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-        rw [← evalCmpU_eq_evalCmpBool o sh x imm hcu] at *
-        simp [Instr.sem, AVM.dstep, evalCmp, hget a hwf.1.1.2 x ha]
-  case select d cond a b =>
+    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+      simp only [ha, hb] at hev <;> try cases hev
+    next x y =>
+      by_cases hy0 : y = 0
+      · subst hy0; simp at hev
+      · simp [hy0] at hev; subst hev
+        refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha, hget b hwf.2 y hb, hy0]
+  case sdiv d a b sh m =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases hc : vc.getD cond.toNat none with
-    | none => simp [hc] at hev
-    | some cv =>
-      simp only [hc] at hev
+    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+      simp only [ha, hb] at hev <;> try cases hev
+    next x y =>
       refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
-      by_cases hcz : cv = 0
-      · subst hcz; simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at hev
-        simp [Instr.sem, AVM.dstep, hget cond hwf.1.1.2 0 hc, hget b hwf.2 c hev]
-      · have hcnz : (cv != 0) = true := bne_iff_ne.mpr hcz
-        simp only [hcnz, ↓reduceIte] at hev
-        simp only [Instr.sem, AVM.dstep, hget cond hwf.1.1.2 cv hc, hget a hwf.1.2 c hev,
-          hcnz, ↓reduceIte]
+      simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 x ha, hget b hwf.1.2 y hb, hev]
+  case srem d a b sh m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+      simp only [ha, hb] at hev <;> try cases hev
+    next x y =>
+      refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+      simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 x ha, hget b hwf.1.2 y hb, hev]
+  case udiv0 d a b =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨d, rfl, rfl, rfl, hwf.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+      simp only [ha, hb] at hev <;> try cases hev
+    · next y =>
+      by_cases hy0 : y = 0
+      · subst hy0; simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget b hwf.2 0 hb]
+      · simp [hy0] at hev
+    · next x y =>
+      by_cases hy0 : y = 0
+      · subst hy0; simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget b hwf.2 0 hb]
+      · simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.2 x ha, hget b hwf.2 y hb, hy0]
+  case sdiv0 d a b sh m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+      simp only [ha, hb] at hev <;> try cases hev
+    · next y =>
+      by_cases hy0 : y = 0
+      · subst hy0; simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget b hwf.1.2 0 hb, evalSdiv0]
+      · simp [hy0] at hev
+    · next x y =>
+      by_cases hy0 : y = 0
+      · subst hy0; simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget b hwf.1.2 0 hb, evalSdiv0]
+      · simp at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.1.2 x ha, hget b hwf.1.2 y hb]
+  case cmp o d a b sh =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨d, rfl, rfl, rfl, hwf.1.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+    by_cases hab : a = b
+    · subst hab
+      have ho := decide_eq_true hwf.1.2
+      simp only [beq_self_eq_true, ho] at hev
+      cases hev
+      simp [Instr.sem, AVM.dstep, evalCmp, evalCmpBool_self o sh _ hwf.1.2]
+    · simp only [beq_false_of_ne hab, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hev
+      cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+        simp only [ha, hb] at hev <;> try cases hev
+      next x y =>
+        simp only [hwf.1.2, ↓reduceIte, Option.some.injEq] at hev; subst hev
+        simp [Instr.sem, AVM.dstep, hget a hwf.1.1.1.2 x ha, hget b hwf.1.1.2 y hb]
+
+public theorem evalConstInstr_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Array (Option UInt64)}
+    {ins : Instr} {c : UInt64} {P : Prog} {s : AVM.State}
+    (hwf : ins.wf fns fn = true) (_hfl : s.frame.length = fn.numSlots.toNat)
+    (hvc : ∀ v c, v < fn.numSlots.toNat → vc.getD v none = some c → s.frame.getD v 0 = c)
+    (hev : evalConstInstr (fun slot => vc.getD slot.toNat none) ins = some c) :
+    ∃ sd0,
+      instrDef0? ins = some sd0 ∧
+      instrDef1? ins = none ∧
+      isTerm ins = false ∧
+      sd0.toNat < fn.numSlots.toNat ∧
+      (∀ e n k, instrSuccs e n k ins = if k + 1 < n then [k + 1] else []) ∧
+      (∀ v, isDefSlot fns ins v = (v == sd0.toNat)) ∧
+      AVM.dstep P ins.sem s =
+        .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame sd0 c } := by
+  have hget : ∀ a : Slot, a.toNat < fn.numSlots.toNat → ∀ x, vc.getD a.toNat none = some x →
+      AVM.frameGet s.frame a = x := fun a ha x hx => hvc a.toNat x ha hx
+  cases ins
+  case negM | notM | trunc | sext | clz | ctz | popcnt | bswap | addI | subI | mulI | andI | orI
+  | xorI | shlI | lshrI | ashrI | rotlI | rotrI | cmpI =>
+    exact evalConstInstr_spec_un fns fn hwf hget hev trivial
+  case addM | subM | mulM | and | or | xor | shlM | lshr | ashr | rotl | rotr | udiv | urem
+  | sdiv | srem | udiv0 | sdiv0 | cmp =>
+    exact evalConstInstr_spec_bin fns fn hwf hget hev trivial
+  case mov d a =>
+    simp only [evalConstInstr] at hev
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+    simp [Instr.sem, AVM.dstep, hget a hwf.2 c hev]
+  case zext d a =>
+    simp only [evalConstInstr] at hev
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨d, rfl, rfl, rfl, hwf.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+    simp [Instr.sem, AVM.dstep, hget a hwf.2 c hev]
+  case movI d imm =>
+    simp only [evalConstInstr, Option.some.injEq] at hev; subst hev
+    simp only [Instr.wf, decide_eq_true_eq] at hwf
+    exact ⟨d, rfl, rfl, rfl, hwf, fun _ _ _ => rfl, fun _ => rfl, by simp [Instr.sem, AVM.dstep]⟩
+  case select d cond a b =>
+    simp only [evalConstInstr] at hev
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨d, rfl, rfl, rfl, hwf.1.1.1, fun _ _ _ => rfl, fun _ => rfl, ?_⟩
+    by_cases hab : a = b
+    · subst hab; simp only [beq_self_eq_true, ↓reduceIte] at hev
+      by_cases hcz : AVM.frameGet s.frame cond = 0 <;>
+        simp [Instr.sem, AVM.dstep, hget a hwf.2 c hev, hcz]
+    · simp only [beq_false_of_ne hab, Bool.false_eq_true, ↓reduceIte] at hev
+      cases hc : vc.getD cond.toNat none with
+      | none => simp [hc] at hev
+      | some cv =>
+        simp only [hc] at hev
+        by_cases hcz : cv = 0
+        · subst hcz; simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at hev
+          simp [Instr.sem, AVM.dstep, hget cond hwf.1.1.2 0 hc, hget b hwf.2 c hev]
+        · have hcnz : (cv != 0) = true := bne_iff_ne.mpr hcz
+          simp only [hcnz, ↓reduceIte] at hev
+          simp only [Instr.sem, AVM.dstep, hget cond hwf.1.1.2 cv hc, hget a hwf.1.2 c hev,
+            hcnz, ↓reduceIte]
+  all_goals simp only [evalConstInstr] at hev; cases hev
 
 public theorem constBranchDir_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Array (Option UInt64)}
     {ins : Instr} {dir : Bool} {P : Prog} {s : AVM.State}
@@ -803,32 +1100,40 @@ public theorem constBranchDir_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Arra
         by simp [Instr.sem, AVM.dstep, hget c hwf.1 x hc]⟩
   case jeq a b tgt =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
-      simp [ha, hb] at hbr
-    subst hbr
-    exact ⟨rfl, rfl, rfl, (fun _ _ _ h => by cases h), fun _ => rfl, tgt, rfl,
-      by simp [Instr.sem, AVM.dstep, hget a hwf.1.1 _ ha, hget b hwf.1.2 _ hb]⟩
+    refine ⟨rfl, rfl, rfl, (fun _ _ _ h => by cases h), fun _ => rfl, tgt, rfl, ?_⟩
+    by_cases hab : a = b
+    · subst hab; simp at hbr; subst hbr; simp [Instr.sem, AVM.dstep]
+    · simp only [beq_false_of_ne hab, Bool.false_eq_true, ↓reduceIte] at hbr
+      cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+        simp [ha, hb] at hbr
+      subst hbr; simp [Instr.sem, AVM.dstep, hget a hwf.1.1 _ ha, hget b hwf.1.2 _ hb]
   case jne a b tgt =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
-      simp [ha, hb] at hbr
-    subst hbr
-    exact ⟨rfl, rfl, rfl, (fun _ _ _ h => by cases h), fun _ => rfl, tgt, rfl,
-      by simp [Instr.sem, AVM.dstep, hget a hwf.1.1 _ ha, hget b hwf.1.2 _ hb]⟩
+    refine ⟨rfl, rfl, rfl, (fun _ _ _ h => by cases h), fun _ => rfl, tgt, rfl, ?_⟩
+    by_cases hab : a = b
+    · subst hab; simp at hbr; subst hbr; simp [Instr.sem, AVM.dstep]
+    · simp only [beq_false_of_ne hab, Bool.false_eq_true, ↓reduceIte] at hbr
+      cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+        simp [ha, hb] at hbr
+      subst hbr; simp [Instr.sem, AVM.dstep, hget a hwf.1.1 _ ha, hget b hwf.1.2 _ hb]
   case jult a b tgt =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
-      simp [ha, hb] at hbr
-    subst hbr
-    exact ⟨rfl, rfl, rfl, (fun _ _ _ h => by cases h), fun _ => rfl, tgt, rfl,
-      by simp [Instr.sem, AVM.dstep, hget a hwf.1.1 _ ha, hget b hwf.1.2 _ hb]⟩
+    refine ⟨rfl, rfl, rfl, (fun _ _ _ h => by cases h), fun _ => rfl, tgt, rfl, ?_⟩
+    by_cases hab : a = b
+    · subst hab; simp at hbr; subst hbr; simp [Instr.sem, AVM.dstep, UInt64.lt_irrefl]
+    · simp only [beq_false_of_ne hab, Bool.false_eq_true, ↓reduceIte] at hbr
+      cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+        simp [ha, hb] at hbr
+      subst hbr; simp [Instr.sem, AVM.dstep, hget a hwf.1.1 _ ha, hget b hwf.1.2 _ hb]
   case juge a b tgt =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
-    cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
-      simp [ha, hb] at hbr
-    subst hbr
-    exact ⟨rfl, rfl, rfl, (fun _ _ _ h => by cases h), fun _ => rfl, tgt, rfl,
-      by simp [Instr.sem, AVM.dstep, hget a hwf.1.1 _ ha, hget b hwf.1.2 _ hb]⟩
+    refine ⟨rfl, rfl, rfl, (fun _ _ _ h => by cases h), fun _ => rfl, tgt, rfl, ?_⟩
+    by_cases hab : a = b
+    · subst hab; simp at hbr; subst hbr; simp [Instr.sem, AVM.dstep]
+    · simp only [beq_false_of_ne hab, Bool.false_eq_true, ↓reduceIte] at hbr
+      cases ha : vc.getD a.toNat none <;> cases hb : vc.getD b.toNat none <;>
+        simp [ha, hb] at hbr
+      subst hbr; simp [Instr.sem, AVM.dstep, hget a hwf.1.1 _ ha, hget b hwf.1.2 _ hb]
   case jeqI a imm tgt =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     cases ha : vc.getD a.toNat none with
@@ -847,13 +1152,35 @@ public theorem constBranchDir_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Arra
         by simp [Instr.sem, AVM.dstep, hget a hwf.1 x ha]⟩
   case jtst a imm tgt =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨rfl, rfl, rfl, (fun _ _ _ h => by cases h), fun _ => rfl, tgt, rfl, ?_⟩
+    by_cases hi0 : imm = 0
+    · subst hi0; simp at hbr; subst hbr; simp [Instr.sem, AVM.dstep]
+    · simp only [beq_false_of_ne hi0, Bool.false_eq_true, ↓reduceIte] at hbr
+      cases ha : vc.getD a.toNat none with
+      | none => simp [ha] at hbr
+      | some x =>
+        simp only [ha, Option.map_some, Option.some.injEq] at hbr; subst hbr
+        simp [Instr.sem, AVM.dstep, hget a hwf.1 x ha]
+  case jntst a imm tgt =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
+    refine ⟨rfl, rfl, rfl, (fun _ _ _ h => by cases h), fun _ => rfl, tgt, rfl, ?_⟩
+    by_cases hi0 : imm = 0
+    · subst hi0; simp at hbr; subst hbr; simp [Instr.sem, AVM.dstep]
+    · simp only [beq_false_of_ne hi0, Bool.false_eq_true, ↓reduceIte] at hbr
+      cases ha : vc.getD a.toNat none with
+      | none => simp [ha] at hbr
+      | some x =>
+        simp only [ha, Option.map_some, Option.some.injEq] at hbr; subst hbr
+        simp [Instr.sem, AVM.dstep, hget a hwf.1 x ha]
+  case jsgt8 a tgt =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     cases ha : vc.getD a.toNat none with
     | none => simp [ha] at hbr
     | some x =>
       simp only [ha, Option.map_some, Option.some.injEq] at hbr; subst hbr
       exact ⟨rfl, rfl, rfl, (fun _ _ _ h => by cases h), fun _ => rfl, tgt, rfl,
         by simp [Instr.sem, AVM.dstep, hget a hwf.1 x ha]⟩
-  case jntst a imm tgt =>
+  case jslt8 a tgt =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
     cases ha : vc.getD a.toNat none with
     | none => simp [ha] at hbr
@@ -926,11 +1253,19 @@ public theorem nextOutPhys_eq_of_def1 (fns : Array FnInfo) (pc : Array (Option U
     (pe : Array (Option Slot)) {ins' : Instr} {d0 : Slot}
     (h0 : instrDef0? ins' = some d0) (h1 : instrDef1? ins' = none) :
     (∃ imm, ins' = .movI d0 imm ∧
-      nextOutPhys fns pc pe ins' = (pc.setIfInBounds d0.toNat (some imm), peKill d0 pe)) ∨
-    (∃ a', (ins' = .mov d0 a' ∨ ins' = .zext d0 a') ∧
       nextOutPhys fns pc pe ins' =
-        (pc.setIfInBounds d0.toNat (pc.getD a'.toNat none),
-         if d0 == a' then pe else (peKill d0 pe).setIfInBounds d0.toNat (some a'))) ∨
+        (pc.setIfInBounds d0.toNat (some imm),
+         if pc.getD d0.toNat none == some imm then pe else peKill d0 pe)) ∨
+    (∃ a', (ins' = .mov d0 a' ∨ ins' = .zext d0 a') ∧
+      let root := (pe.getD a'.toNat none).getD a'
+      let c? := match pc.getD a'.toNat none with
+        | some c => some c
+        | none => match pc.getD root.toNat none with
+          | some c => some c
+          | none => if d0 == root then pc.getD d0.toNat none else none
+      nextOutPhys fns pc pe ins' =
+        (pc.setIfInBounds d0.toNat c?,
+         if d0 == root then pe else (peKill d0 pe).setIfInBounds d0.toNat (some root))) ∨
     nextOutPhys fns pc pe ins' = (pc.setIfInBounds d0.toNat none, peKill d0 pe) := by
   cases ins' with
   | movI d imm =>
@@ -979,54 +1314,95 @@ public theorem nextOutPhys_set1_ok (fns : Array FnInfo) (pc : Array (Option UInt
     (∀ p q, p < ns' → res.2.getD p none = some q → f'1.getD p 0 = f'1.getD q.toNat 0) := by
   rcases nextOutPhys_eq_of_def1 fns pc pe h0 h1 with
     ⟨imm, him, heq⟩ | ⟨a', hcp, heq⟩ | heq <;> rw [heq] <;> dsimp only
-  · refine ⟨fun p q hp hpe => hpe_lt p q hp (peKill_get d0 pe (hpe_sz ▸ hp) hpe).2.2,
-      fun p c hp hpc => ?_, fun p q hp hpe => ?_⟩
+  · have hnoop_of : pc.getD d0.toNat none = some imm →
+        ∀ w, f'1.getD w 0 = f'A.getD w 0 := fun hpc_d w => by
+      subst hf'1
+      by_cases hw : w = d0.toNat
+      · subst hw; rw [frameSet_getD_eq (hf'A ▸ hd0), hmovI imm him, hpc_ok d0.toNat imm hd0 hpc_d]
+      · exact frameSet_getD_ne _ _ _ hw
+    refine ⟨fun p q hp hpe => ?_, fun p c hp hpc => ?_, fun p q hp hpe => ?_⟩
+    · by_cases heq_c : (pc.getD d0.toNat none == some imm) = true
+      · rw [ite_eq_left heq_c] at hpe; exact hpe_lt p q hp hpe
+      · rw [ite_eq_right heq_c] at hpe
+        exact hpe_lt p q hp (peKill_get d0 pe (hpe_sz ▸ hp) hpe).2.2
     · subst hf'1
       by_cases hpd : p = d0.toNat
       · subst hpd; rw [array_getD_setIfInBounds_eq _ _ _ _ (hpc_sz ▸ hd0)] at hpc
         cases hpc; rw [frameSet_getD_eq (hf'A ▸ hd0), hmovI imm him]
       · rw [array_getD_setIfInBounds_ne _ _ _ _ _ hpd] at hpc
         rw [frameSet_getD_ne _ _ _ hpd]; exact hpc_ok p c hp hpc
-    · obtain ⟨hpd, hqd, hpe0⟩ := peKill_get d0 pe (hpe_sz ▸ hp) hpe
-      subst hf'1
-      rw [frameSet_getD_ne _ _ _ hpd,
-        frameSet_getD_ne _ _ _ (fun h => hqd (UInt16.toNat.inj h))]
-      exact hpe_ok p q hp hpe0
+    · by_cases heq_c : (pc.getD d0.toNat none == some imm) = true
+      · rw [ite_eq_left heq_c] at hpe
+        have hn := hnoop_of (beq_iff_eq.mp heq_c)
+        rw [hn p, hn q.toNat]; exact hpe_ok p q hp hpe
+      · rw [ite_eq_right heq_c] at hpe
+        obtain ⟨hpd, hqd, hpe0⟩ := peKill_get d0 pe (hpe_sz ▸ hp) hpe
+        subst hf'1
+        rw [frameSet_getD_ne _ _ _ hpd,
+          frameSet_getD_ne _ _ _ (fun h => hqd (UInt16.toNat.inj h))]
+        exact hpe_ok p q hp hpe0
   · obtain ⟨ha', hval⟩ := hcopy a' hcp
+    let root := (pe.getD a'.toNat none).getD a'
+    have hroot_lt : root.toNat < ns' := by
+      dsimp only [root]
+      cases hga : pe.getD a'.toNat none with
+      | none => exact ha'
+      | some r => exact hpe_lt a'.toNat r ha' hga
+    have hval_root : val = f'A.getD root.toNat 0 := by
+      dsimp only [root]
+      cases hga : pe.getD a'.toNat none with
+      | none => exact hval
+      | some r => rw [hval]; exact hpe_ok a'.toNat r ha' hga
+    have hnoop_root : d0 = root → ∀ w, f'1.getD w 0 = f'A.getD w 0 := fun hdr w => by
+      subst hf'1
+      by_cases hw : w = d0.toNat
+      · subst hw; rw [frameSet_getD_eq (hf'A ▸ hd0), hval_root, hdr]
+      · exact frameSet_getD_ne _ _ _ hw
     refine ⟨fun p q hp hpe => ?_, fun p c hp hpc => ?_, fun p q hp hpe => ?_⟩
-    · by_cases hda : d0 == a'
-      · rw [ite_eq_left_iff.mpr (fun h => absurd hda h)] at hpe; exact hpe_lt p q hp hpe
-      · rw [ite_eq_right_iff.mpr (fun h => absurd h hda)] at hpe
+    · by_cases hdr : d0 == root
+      · rw [ite_eq_left_iff.mpr (fun h => absurd hdr h)] at hpe; exact hpe_lt p q hp hpe
+      · rw [ite_eq_right_iff.mpr (fun h => absurd h hdr)] at hpe
         by_cases hpd : p = d0.toNat
         · subst hpd
           have hszp : d0.toNat < (peKill d0 pe).size := by rw [peKill_size, hpe_sz]; exact hd0
-          rw [array_getD_setIfInBounds_eq _ _ _ _ hszp] at hpe; cases hpe; exact ha'
+          rw [array_getD_setIfInBounds_eq _ _ _ _ hszp] at hpe; cases hpe; exact hroot_lt
         · rw [array_getD_setIfInBounds_ne _ _ _ _ _ hpd] at hpe
           exact hpe_lt p q hp (peKill_get d0 pe (hpe_sz ▸ hp) hpe).2.2
-    · subst hf'1
-      by_cases hpd : p = d0.toNat
+    · by_cases hpd : p = d0.toNat
       · subst hpd; rw [array_getD_setIfInBounds_eq _ _ _ _ (hpc_sz ▸ hd0)] at hpc
-        rw [frameSet_getD_eq (hf'A ▸ hd0), hval]; exact hpc_ok a'.toNat c ha' hpc
-      · rw [array_getD_setIfInBounds_ne _ _ _ _ _ hpd] at hpc
+        cases hga : pc.getD a'.toNat none with
+        | some ca =>
+          rw [hga] at hpc; cases hpc; subst hf'1
+          rw [frameSet_getD_eq (hf'A ▸ hd0), hval]; exact hpc_ok a'.toNat c ha' hga
+        | none =>
+          rw [hga] at hpc
+          cases hgr : pc.getD root.toNat none with
+          | some cr =>
+            rw [hgr] at hpc; cases hpc; subst hf'1
+            rw [frameSet_getD_eq (hf'A ▸ hd0), hval_root]; exact hpc_ok root.toNat c hroot_lt hgr
+          | none =>
+            rw [hgr] at hpc
+            by_cases hdr : (d0 == root) = true
+            · rw [ite_eq_left hdr] at hpc
+              rw [hnoop_root (beq_iff_eq.mp hdr) d0.toNat]; exact hpc_ok d0.toNat c hd0 hpc
+            · rw [ite_eq_right hdr] at hpc; cases hpc
+      · subst hf'1
+        rw [array_getD_setIfInBounds_ne _ _ _ _ _ hpd] at hpc
         rw [frameSet_getD_ne _ _ _ hpd]; exact hpc_ok p c hp hpc
-    · subst hf'1
-      by_cases hda : d0 = a'
-      · have hdab : (d0 == a') = true := beq_iff_eq.mpr hda
-        simp only [hdab, ↓reduceIte] at hpe
-        have hqlt := hpe_lt p q hp hpe
-        have hnoop : ∀ w, (AVM.frameSet f'A d0 val).getD w 0 = f'A.getD w 0 := fun w => by
-          by_cases hw : w = d0.toNat
-          · subst hw; rw [frameSet_getD_eq (hf'A ▸ hd0), hval, hda]
-          · exact frameSet_getD_ne _ _ _ hw
-        rw [hnoop p, hnoop q.toNat]; exact hpe_ok p q hp hpe
-      · have hdb : (d0 == a') = false := beq_false_of_ne hda
-        simp only [hdb, Bool.false_eq_true, ↓reduceIte] at hpe
+    · by_cases hdr : d0 = root
+      · have hdrb : (d0 == root) = true := beq_iff_eq.mpr hdr
+        dsimp only [root] at hdrb; simp only [hdrb, ↓reduceIte] at hpe
+        have hn := hnoop_root hdr
+        rw [hn p, hn q.toNat]; exact hpe_ok p q hp hpe
+      · have hdb : (d0 == root) = false := beq_false_of_ne hdr
+        dsimp only [root] at hdb; simp only [hdb, Bool.false_eq_true, ↓reduceIte] at hpe
+        subst hf'1
         by_cases hpd : p = d0.toNat
         · subst hpd
           have hszp : d0.toNat < (peKill d0 pe).size := by rw [peKill_size, hpe_sz]; exact hd0
           rw [array_getD_setIfInBounds_eq _ _ _ _ hszp] at hpe; cases hpe
-          have hne : a'.toNat ≠ d0.toNat := fun h => hda (UInt16.toNat.inj h).symm
-          rw [frameSet_getD_eq (hf'A ▸ hd0), frameSet_getD_ne _ _ _ hne, hval]
+          have hne : root.toNat ≠ d0.toNat := fun h => hdr (UInt16.toNat.inj h).symm
+          rw [frameSet_getD_eq (hf'A ▸ hd0), frameSet_getD_ne _ _ _ hne, hval_root]
         · rw [array_getD_setIfInBounds_ne _ _ _ _ _ hpd] at hpe
           obtain ⟨_, hqd, hpe0⟩ := peKill_get d0 pe (hpe_sz ▸ hp) hpe
           rw [frameSet_getD_ne _ _ _ hpd,

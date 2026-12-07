@@ -32,31 +32,120 @@ namespace OptFlatValue
 
 open OptFlatPlanKit
 
-/-! ## 1. Native `TFlat` Constant Folding & Strength Reduction (`foldFlat`) -/
+/-! ## 1. Native `TFlat` Constant Folding, Strength Reduction & Idiom Recognition (`foldFlat`) -/
 
-/-- `SweepKL` specification for `foldFlat`. -/
-def foldSweep : SweepKL (FVal K) Unit where
-  argOut := Arg.fout
-  freshLoad outD _ := FVal.fresh outD outD
-  freshTup ts outD := freshFVals ts (Tup.levels ts outD) outD
-  onLet _ outD {ts} op :=
-    match op.simpAct with
-    | some act => .elim (act.apply op.args) ()
+/-- Bounded straight-line `TFlat` scan matching `peekFlagsExpr`. -/
+def peekFlagsFlat {rs : List Ty}
+    (stepFlags : {sig ts : List Ty} → OpCode sig ts → Tup FKey sig → UInt8) :
+    Nat → Nat → Nat → Trie ((t : Ty) × FVal K t) → TFlat rs → UInt8
+  | 0, _, _, _, _ => 0
+  | fuel + 1, nk, inD, inE, .let_ (ts := ts) op k =>
+    let argsW := resolveEnvArgs inD inE op.args
+    stepFlags op.code (tupMapArg (fun _ => Arg.fkey) argsW) |||
+      peekFlagsFlat stepFlags fuel (nk + ts.length) (inD + ts.length)
+        (insertTupEnv inD inE (dummyFVals ts nk)) k
+  | fuel + 1, nk, inD, inE, .load t _ k =>
+    peekFlagsFlat stepFlags fuel (nk + 1) (inD + 1) (inE.insert inD ⟨t, dummyFVal nk⟩) k
+  | fuel + 1, nk, inD, inE, .store _ _ k =>
+    peekFlagsFlat stepFlags fuel nk inD inE k
+  | fuel + 1, nk, inD, inE, .call _ bs _ k =>
+    peekFlagsFlat stepFlags fuel (nk + bs.length) (inD + bs.length)
+      (insertTupEnv inD inE (dummyFVals bs nk)) k
+  | _, _, _, _, _ => 0
+
+/-- Native `TFlat` companion of `Op.peekWant2`. -/
+def peekWant2Flat {ts rs : List Ty} (op : Op (FVal K) ts) (outD inD : Nat)
+    (inE : Trie ((t : Ty) × FVal K t)) (k : TFlat rs) : Bool :=
+  let ⟨code, args⟩ := op
+  match code, args with
+  | .add (.bits n), (a, b, ()) =>
+    if isWideBitsWidth n then
+      peekFlagsFlat (addCarryFlagStep n (.var outD) a.fkey b.fkey) peekBudget (outD + 1)
+        (inD + 1) (insertTupEnv inD inE (dummyFVals [.bits n] outD)) k != 0
+    else false
+  | .sub (.bits n), (a, b, ()) =>
+    if isWideBitsWidth n then
+      peekFlagsFlat (subBorrowFlagStep n a.fkey b.fkey) peekBudget (outD + 1)
+        (inD + 1) (insertTupEnv inD inE (dummyFVals [.bits n] outD)) k != 0
+    else false
+  | .cmp .ult (.bits n) m h, (a, b, ()) =>
+    match m, h with
+    | .bool, rfl =>
+      if isWideBitsWidth n then
+        (peekFlagsFlat (cmpBorrowFlagStep n (.var outD) a.fkey b.fkey) peekBudget (outD + 1)
+          (inD + 1) (insertTupEnv inD inE (dummyFVals [.bool] outD)) k &&& 3) == 3
+      else false
+  | .cmp .ugt (.bits n) m h, (a, b, ()) =>
+    match m, h with
+    | .bool, rfl =>
+      if isWideBitsWidth n then
+        (peekFlagsFlat (cmpBorrowFlagStep n (.var outD) b.fkey a.fkey) peekBudget (outD + 1)
+          (inD + 1) (insertTupEnv inD inE (dummyFVals [.bool] outD)) k &&& 3) == 3
+      else false
+  | _, _ => false
+
+mutual
+/-- Execute `fold` directly over `TFlat rs`. -/
+def foldFlatRun {rs : List Ty} : TFlat rs → Nat → Trie ((t : Ty) × FVal K t) → Nat → TFlat rs
+  | .let_ (ts := ts) op k, inD, inE, outD =>
+    let opW : Op (FVal K) ts := ⟨op.code, resolveEnvArgs inD inE op.args⟩
+    match opW.simpAct with
+    | some act =>
+      foldFlatRun k (inD + ts.length) (insertTupEnv inD inE (act.apply opW.args)) outD
     | none =>
-      match op.simpProv? with
-      | some res => .elim res ()
+      match opW.simpProv? with
+      | some res =>
+        foldFlatRun k (inD + ts.length) (insertTupEnv inD inE res) outD
       | none =>
-        .emit1 op.foldRewrite (op.foldWrap outD (Tup.levels ts outD)) () (outD + ts.length)
-  onJnz _ c :=
-    match c.fout with
-    | .imm true => .takeT ()
-    | .imm false => .takeF ()
-    | .var v => .emit (.var v) () ()
+        let step := opW.foldEmitCore outD (peekWant2Flat opW outD inD inE k)
+        .let_ ⟨step.op.code, idxArgs outD step.op.args⟩
+          (foldFlatRun k (inD + ts.length)
+            (insertTupEnv inD inE (step.wrap (Tup.levels step.ts' outD)))
+            (outD + step.ts'.length))
+  | .load t a k, inD, inE, outD =>
+    let a' := (resolveEnvArg inD inE a).fout
+    .load t (idxArg outD a')
+      (foldFlatRun k (inD + 1) (inE.insert inD ⟨t, FVal.fresh outD outD⟩) (outD + 1))
+  | .store v a k, inD, inE, outD =>
+    let v' := (resolveEnvArg inD inE v).fout
+    let a' := (resolveEnvArg inD inE a).fout
+    .store (idxArg outD v') (idxArg outD a') (foldFlatRun k inD inE outD)
+  | .call f bs args k, inD, inE, outD =>
+    let args' := mapArgTup Arg.fout (resolveEnvArgs inD inE args)
+    .call f bs (idxArgs outD args')
+      (foldFlatRun k (inD + bs.length)
+        (insertTupEnv inD inE (freshFVals bs (Tup.levels bs outD) outD)) (outD + bs.length))
+  | .jnz c t e, inD, inE, outD =>
+    match (resolveEnvArg inD inE c).fout with
+    | .imm true => foldFlatRun t inD inE outD
+    | .imm false => foldFlatRun e inD inE outD
+    | .var v =>
+      .jnz (idxArg outD (.var v)) (foldFlatRun t inD inE outD) (foldFlatRun e inD inE outD)
+  | .jump j args, inD, inE, outD =>
+    .jump j (idxArgs outD (mapArgTup Arg.fout (resolveEnvArgs inD inE args)))
+  | .ret vs, inD, inE, outD =>
+    .ret (idxArgs outD (mapArgTup Arg.fout (resolveEnvArgs inD inE vs)))
+  | .exit f args, inD, inE, outD =>
+    .exit f (idxArgs outD (mapArgTup Arg.fout (resolveEnvArgs inD inE args)))
+  | .hlt, _, _, _ => .hlt
+  | .group bodies k, inD, inE, outD =>
+    .group (foldFlatRunB bodies inD inE outD) (foldFlatRun k inD inE outD)
 
-/-- Direct `TFlat` constant folding, algebraic simplification, strength reduction, and static
-branch pruning matching `reifyFunc (Func.fold (denoteFunc tf))`. -/
+/-- Block-list companion of `foldFlatRun`. -/
+def foldFlatRunB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig →
+    Nat → Trie ((t : Ty) × FVal K t) → Nat → TBlocks rs sig
+  | _, .nil, _, _, _ => .nil
+  | _, .cons (ts := ts) b bs, inD, inE, outD =>
+    .cons
+      (foldFlatRun b (inD + ts.length)
+        (insertTupEnv inD inE (freshFVals ts (Tup.levels ts outD) outD)) (outD + ts.length))
+      (foldFlatRunB bs inD inE outD)
+end
+
+/-- Direct `TFlat` constant folding, algebraic simplification, strength reduction, idiom
+recognition, and static branch pruning matching `reifyFunc (Func.fold (denoteFunc tf))`. -/
 def foldFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
-  foldSweep.run tf as.length (initEnv FVal.fresh as) as.length ()
+  foldFlatRun tf as.length (initEnv FVal.fresh as) as.length
 
 /-- `TFlatFn` wrapper for `foldFlat`. -/
 def foldFlatFn (f : TFlatFn) : TFlatFn :=

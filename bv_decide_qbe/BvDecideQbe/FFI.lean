@@ -688,7 +688,8 @@ private def mkFraigStepsExpr (steps : Array FraigProofStep) : Expr := Id.run do
     acc := mkApp2 stepCons se acc
   return acc
 
-private def mkFraigProofWitness (words : Array Nat) (propFuel : Nat)
+/-- Build a zero-axiom (`<= std3`) `UnsatWitness` closing via kernel `Cec.verifyBvpFraig`. -/
+def mkFraigProofWitness (words : Array Nat) (propFuel : Nat)
     (steps : Array FraigProofStep) : UnsatWitness :=
   let buildFn := fun (reflectedExpr : Expr) (_axiomDeclRange? : Option Syntax) => do
     let wsExpr := mkNatListExprArray words
@@ -705,6 +706,22 @@ private def mkFraigProofWitness (words : Array Nat) (propFuel : Nat)
     wordsArray := words
     wordCount := words.size
     packed := 0
+    addAxiom := fun _ => return .anonymous
+    addAxiomWithPacked := fun _ => return (.anonymous, mkRawNatLit words.size, mkRawNatLit 0)
+    buildUnsatProof? := some buildFn
+  }
+
+/-- Wrap an externally kernel-checked UNSAT proof builder (such as `LeanQbe.Attest.runExec`
+over `shippedAriscaWasmUnit`) as an `UnsatWitness`. Never mints any `.axiomDecl` here;
+`buildFn` must return a kernel-valid proof of `reflectedExpr.Unsat`. -/
+def mkAttestedWitness (words : Array Nat)
+    (buildFn : (reflectedExpr : Expr) → (axiomDeclRange? : Option Syntax) →
+      MetaM (Name × Expr)) :
+    UnsatWitness :=
+  {
+    wordsArray := words
+    wordCount := words.size
+    packed := packU32WordsArray words
     addAxiom := fun _ => return .anonymous
     addAxiomWithPacked := fun _ => return (.anonymous, mkRawNatLit words.size, mkRawNatLit 0)
     buildUnsatProof? := some buildFn

@@ -62,31 +62,21 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
   , ("uf_fi", ["find", "union", "unionInline"])
   ]
 
-/-- Verified FastInterp `InlPlan` (`InlinePolicy.b5` + `lb_check_prf → lb_rup_check`) for
-`lratBytesModule`. -/
+/-- Verified FastInterp `InlPlan` (`InlinePolicy.b5`) for `lratBytesModule`. -/
 @[expose] public def lratFiPlan : InlPlan :=
-  mergeInlPlan (policyToInlPlan InlinePolicy.b5 lratBytesModule)
-    [("lb_check_prf", ["lb_rup_check"])]
+  policyToInlPlan InlinePolicy.b5 lratBytesModule
 
 /-- Verified FastInterp `InlPlan` for `ariscaFiMod`. -/
 @[expose] public def ariscaFiPlan : InlPlan :=
   mergeInlPlan (policyToInlPlan (InlinePolicy.const 40) ariscaFiMod) ariscaFiExtraPlan
 
-/-- Verified FastInterp `InlPlan` for `bvFiConcreteMod` (default `const 40` +
-`bv_dimacs_write → bv_write_lit` + shared `kissatBackendFiExtra`). -/
+/-- Verified FastInterp `InlPlan` for `bvFiConcreteMod`. -/
 @[expose] public def bvFiPlan : InlPlan :=
-  mergeInlPlan
-    (mergeInlPlan (policyToInlPlan (InlinePolicy.const 40) bvFiConcreteMod)
-      [("bv_dimacs_write", ["bv_write_lit"])])
-    kissatBackendFiExtra
+  mergeInlPlan (policyToInlPlan (InlinePolicy.const 40) bvFiConcreteMod)
+    [("bv_dimacs_write", ["bv_write_lit"])]
 
-/-- Verified FastInterp `InlPlan` for `cecFiConcreteMod` (default `const 40` +
-`bv_dimacs_write → bv_write_lit` + `cec_strash_step → cec_mk_and` +
-shared `kissatBackendFiExtra`). -/
+/-- Verified FastInterp `InlPlan` for `cecFiConcreteMod`. -/
 @[expose] public def cecFiPlan : InlPlan :=
-  mergeInlPlan
-    (mergeInlPlan (policyToInlPlan (InlinePolicy.const 40) cecFiConcreteMod)
-      [("bv_dimacs_write", ["bv_write_lit"]), ("cec_strash_step", ["cec_mk_and"])])
-    kissatBackendFiExtra
+  policyToInlPlan (InlinePolicy.const 40) cecFiConcreteMod
 
 end LeanQbe.T.Examples.FastInterp

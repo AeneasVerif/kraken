@@ -1,0 +1,19 @@
+# Headline claims for LeanQbe.Claims.X64.Compiler
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64Target_Defined_def
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64Target_FnSpec_def
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.Env_ofModule_def
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.legalEnv_def
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.Rega_NoLab_def
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.isEvenVal_def
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64_gprSpec
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64_vecSpec
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64_frameSpec
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64_labelClean
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64Target_toIsa
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64SupportsOp_parity
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.linkedCert_x64_fnSpec
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.isEven_x64_correct
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.tracer_x64_correct
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.isEven_4_x64_nonvacuous
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.recSum_normal_x64_nonvacuous
+LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.tracer_x64_nonvacuous

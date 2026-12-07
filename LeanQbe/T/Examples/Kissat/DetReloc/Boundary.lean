@@ -1126,12 +1126,9 @@ private theorem initWorkspace_canon_reloc_ne0
   have hw2_3456 : 3456 ≤ wInit₂.length := hw_len ▸ hw3456
   have hV₁ := placementOfBuffers_valid hbuf₁ hdj₁ hw3456
   have hV₂ := placementOfBuffers_valid hbuf₂ hdj₂ hw2_3456
-  have hsz : ∀ r < kissatRelocCfg.numRegions, ρ₁.size r = ρ₂.size r := by
-    intro r hr; change r < 3 at hr
-    match r with
-    | 0 => rfl | 1 => rfl
-    | 2 => change wInit₁.length - 3456 = wInit₂.length - 3456; rw [hw_len]
-    | n + 3 => omega
+  have hsz := placementOfBuffers_size_eq hw_len
+    (inPtr₁ := inPtr₁) (workPtr₁ := workPtr₁) (inPtr₂ := inPtr₂) (workPtr₂ := workPtr₂)
+    (inLen := cnfBytes.length)
   have hfit := placementOfBuffers_relocMidFit hbuf₁ hw3456
   have hcal := cal_tbl_solveBytes hV₁ hV₂ hsz hfit rfl rfl
   have hm_rel := memRel_canonWorkInit hbuf₁ hbuf₂ hdj₁ hdj₂ hw_len hw3456 hscal_in
@@ -1284,8 +1281,8 @@ public theorem kissat_solve_bytes_reloc
       exact ⟨wS1, wS2, hwl_s1, hwl_s2, hm_s1, hm_s2, hsc_12, fun hr => absurd hr h10⟩
   · have hw1_lt : wInit₁.length < 3456 := by omega
     have hw2_lt : wInit₂.length < 3456 := by omega
-    have hal1 : workPtr₁.toNat % 8 = 0 := by have := hbuf₁.workAlign64; omega
-    have hal2 : workPtr₂.toNat % 8 = 0 := by have := hbuf₂.workAlign64; omega
+    have hal1 : workPtr₁.toNat % 8 = 0 := by have := hbuf₁.work_align; omega
+    have hal2 : workPtr₂.toNat % 8 = 0 := by have := hbuf₂.work_align; omega
     have hr1 : res₁ = ((0#64, ()), m₁) := kissat_solve_bytes_lt3456_eq hal1 hw1_lt
     have hr2 : res₂ = ((0#64, ()), m₂) := kissat_solve_bytes_lt3456_eq hal2 hw2_lt
     have hdj_1 := bytes_At_inter_empty hbuf₁.in_fit hbuf₁.work_fit hdj₁

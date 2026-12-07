@@ -254,6 +254,8 @@ public theorem cert : SegCert deps Src.Walk.fns Spec.Walk.specs := by
       (e := ⟨"kissat_forward_flush_large", [i64], [], forwardFlushLargeSpec, true⟩)
       (by simp [Spec.Forward.specs]) forwardFlushLargeSpec_xfree
   have hSpRaw := Spec.PropSearch.has_kissat_search_propagate hPS
+  have hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
+    Env.Sat.has hPS Spec.PropSearch.mem_kissat_flush_trail Spec.PropSearch.flushTrailSpec_xfree
   have hSp := searchPropagateWalkRunSpec_of_spec hSpRaw
   have hWm := Spec.Tiers.has_kissat_get_watermark hTi
   have hPush : Γ.Has "kissat_push_watch" Spec.Watch.pushWatchSpec :=
@@ -290,6 +292,6 @@ public theorem cert : SegCert deps Src.Walk.fns Spec.Walk.specs := by
       kissat_walk_run_wp Γ hEd hWl hSp hInit hCol hCb hConn hEffort hPick hFlip hSave⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_warmup_wp hNdv hAssignWarm hProp hBtWarm⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_walk_wp hWarm hRun⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_rephase_wp hBtReph hWalk hNlog hMul hTo⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_rephase_wp hBtReph hFlush hWalk hNlog hMul hTo⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

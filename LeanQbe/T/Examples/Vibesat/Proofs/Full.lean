@@ -8,6 +8,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Vibesat.Src.Full
 public import LeanQbe.T.Examples.Vibesat.Spec.Lib.Wasm
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
+public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality
 public import LeanQbe.T.Examples.Vibesat.Spec.Search
 public import LeanQbe.T.Examples.Kissat.Src.InlPolicy
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
@@ -19,6 +20,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
+import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality
 import LeanQbe.T.Examples.Vibesat.Proofs.Search
 
 /-!
@@ -51,9 +53,10 @@ open Kraken.Bedrock2.Test
 
 /-! ## 1. Canonical Host Specification Table & Environment -/
 
-/-- Canonical `472`-entry specification table matching `Vibesat.Src.Full.vibesatHostFns` 1-to-1. -/
+/-- Canonical `474`-entry specification table matching `Vibesat.Src.Full.vibesatHostFns` 1-to-1. -/
 @[expose] public def vibesatHostSpecs : List SpecEntry :=
-  Kissat.Proofs.Full.fullLeafSpecs ++ Spec.XorGaussWasm.specs ++ Spec.Search.specs
+  Kissat.Proofs.Full.fullLeafSpecs ++ Spec.XorGaussWasm.specs ++ Spec.Cardinality.specs ++
+    Spec.Search.specs
 
 /-- Canonical `SpecEntry` row for the single Wasm extern `vibesat_wasm_xorgauss`. -/
 @[expose] public def vibesatWasmExternRow : SpecEntry :=
@@ -63,7 +66,7 @@ open Kraken.Bedrock2.Test
   , vibesatWasmExternSpec
   , true ⟩
 
-/-- Full `473`-entry specification table (`472` host functions + `vibesat_wasm_xorgauss`). -/
+/-- Full `475`-entry specification table (`474` host functions + `vibesat_wasm_xorgauss`). -/
 @[expose] public def vibesatHostTable : List SpecEntry :=
   vibesatHostSpecs ++ [vibesatWasmExternRow]
 
@@ -75,7 +78,8 @@ open Kraken.Bedrock2.Test
 
 public theorem vibesatHostFns_eq :
     Vibesat.Src.Full.vibesatHostFns =
-      Kissat.Proofs.Full.fullLeafFns ++ XorGaussWasm.fns ++ Vibesat.Src.Search.fns := by
+      Kissat.Proofs.Full.fullLeafFns ++ XorGaussWasm.fns ++ Cardinality.fns ++
+        Vibesat.Src.Search.fns := by
   simp only [Vibesat.Src.Full.vibesatHostFns, Kissat.Proofs.Full.fullLeafFns,
     Kissat.Proofs.FullLeaf.prePropLeafFns, Kissat.Proofs.FullLeaf.postPropLeafFns,
     List.append_assoc]
@@ -85,7 +89,8 @@ public theorem vibesatHostSpecs_sigs :
       Vibesat.Src.Full.vibesatHostFns.map Fn.sig := by
   rw [vibesatHostFns_eq]
   simp only [vibesatHostSpecs, List.map_append,
-    Kissat.Proofs.Full.fullLeafSpecs_sigs, Proofs.XorGaussWasm.specs_sigs, Search.specs_sigs]
+    Kissat.Proofs.Full.fullLeafSpecs_sigs, Proofs.XorGaussWasm.specs_sigs,
+    Proofs.Cardinality.specs_sigs, Search.specs_sigs]
 
 public theorem vibesatHostSpecs_names :
     vibesatHostSpecs.map SpecEntry.name =
@@ -118,7 +123,7 @@ private theorem vibesatHostEnv_sat_xorGaussDeps :
     vibesatHostEnv.Sat Proofs.XorGaussWasm.deps := by
   have hSatAll : vibesatHostEnv.Sat vibesatHostTable :=
     Env.Sat.ofTable_self vibesatHostTable_nodup
-  have hLeaf : vibesatHostEnv.Sat Kissat.Proofs.Full.fullLeafSpecs := hSatAll.left.left.left
+  have hLeaf : vibesatHostEnv.Sat Kissat.Proofs.Full.fullLeafSpecs := hSatAll.left.left.left.left
   have hPre : vibesatHostEnv.Sat Kissat.Proofs.FullLeaf.prePropLeafSpecs := hLeaf.left.left
   have hWasm : vibesatHostEnv.Sat [Proofs.XorGaussWasm.vibesatWasmExternRow] := hSatAll.right
   have hArena : vibesatHostEnv.Sat Spec.Arena.specs := hPre.left.left.left.left.left.left.left.right
@@ -134,36 +139,55 @@ private theorem vibesatHostEnv_sat_xorGaussDeps :
     exact hSearchDeps _ (by simp [Kissat.Proofs.Search.deps])
   exact (((hWasm.append hArena).append hClause).append hProp).append hWatch
 
+private theorem vibesatHostEnv_sat_cardDeps :
+    vibesatHostEnv.Sat Proofs.Cardinality.deps := by
+  have hSatAll : vibesatHostEnv.Sat vibesatHostTable :=
+    Env.Sat.ofTable_self vibesatHostTable_nodup
+  have hLeaf : vibesatHostEnv.Sat Kissat.Proofs.Full.fullLeafSpecs := hSatAll.left.left.left.left
+  have hPre : vibesatHostEnv.Sat Kissat.Proofs.FullLeaf.prePropLeafSpecs := hLeaf.left.left
+  exact hPre.left.left.left.left.left.left.left.right
+
 private theorem vibesatHostEnv_sat_searchDeps :
     vibesatHostEnv.Sat Vibesat.Proofs.Search.deps := by
   have hSatAll : vibesatHostEnv.Sat vibesatHostTable :=
     Env.Sat.ofTable_self vibesatHostTable_nodup
-  have hLeaf : vibesatHostEnv.Sat Kissat.Proofs.Full.fullLeafSpecs := hSatAll.left.left.left
+  have hLeaf : vibesatHostEnv.Sat Kissat.Proofs.Full.fullLeafSpecs := hSatAll.left.left.left.left
   have hPre : vibesatHostEnv.Sat Kissat.Proofs.FullLeaf.prePropLeafSpecs := hLeaf.left.left
   have hInt : vibesatHostEnv.Sat Spec.Internal.fullSpecs := hPre.right
-  have hXg : vibesatHostEnv.Sat Spec.XorGaussWasm.specs := hSatAll.left.left.right
+  have hXg : vibesatHostEnv.Sat Spec.XorGaussWasm.specs := hSatAll.left.left.left.right
+  have hCard : vibesatHostEnv.Sat Spec.Cardinality.specs := hSatAll.left.left.right
   have hKissatSearch := Kissat.Proofs.Full.leafSat_searchDeps hLeaf
   have hTail : vibesatHostEnv.Sat
       [ ⟨"kissat_fixed_bytes", [i64], [i64], Spec.Internal.kissatFixedBytesSpec, true⟩
       , ⟨"vibesat_xorgauss_wasm", [i64, i64], [i64],
-          Spec.XorGaussWasm.vibesatXorgaussWasmSpec, true⟩ ] := by
+          Spec.XorGaussWasm.vibesatXorgaussWasmSpec, true⟩
+      , ⟨"vibesat_card_refute", [i64], [i64],
+          Spec.Cardinality.vibesatCardRefuteSpec, true⟩ ] := by
     intro e he
     simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl
+    rcases he with rfl | rfl | rfl
     · exact hInt _ (by simp [Spec.Internal.fullSpecs])
     · exact hXg _ (by simp [Spec.XorGaussWasm.specs])
+    · exact hCard _ (by simp [Spec.Cardinality.specs])
   exact hKissatSearch.append hTail
 
 private theorem vibesatTailTableImpl :
-    TableImpl vibesatHostEnv (XorGaussWasm.fns ++ Vibesat.Src.Search.fns)
-      (Spec.XorGaussWasm.specs ++ Spec.Search.specs) := by
+    TableImpl vibesatHostEnv (XorGaussWasm.fns ++ Cardinality.fns ++ Vibesat.Src.Search.fns)
+      (Spec.XorGaussWasm.specs ++ Spec.Cardinality.specs ++ Spec.Search.specs) := by
   have hSatAll : vibesatHostEnv.Sat vibesatHostTable :=
     Env.Sat.ofTable_self vibesatHostTable_nodup
   have hXg := Proofs.XorGaussWasm.cert vibesatHostEnv vibesatHostEnv_sat_xorGaussDeps
+    hSatAll.left.left.left.right
+  have hCard := Proofs.Cardinality.cert vibesatHostEnv vibesatHostEnv_sat_cardDeps
     hSatAll.left.left.right
   have hSrch := Vibesat.Proofs.Search.cert vibesatHostEnv vibesatHostEnv_sat_searchDeps
     hSatAll.left.right
-  exact TableImpl.append_sigs hXg Proofs.XorGaussWasm.specs_sigs hSrch
+  have hXgCard := TableImpl.append_sigs hXg Proofs.XorGaussWasm.specs_sigs hCard
+  have hXgCardSigs :
+      (Spec.XorGaussWasm.specs ++ Spec.Cardinality.specs).map SpecEntry.sig =
+      (XorGaussWasm.fns ++ Cardinality.fns).map Fn.sig := by
+    simp only [List.map_append, Proofs.XorGaussWasm.specs_sigs, Proofs.Cardinality.specs_sigs]
+  exact TableImpl.append_sigs hXgCard hXgCardSigs hSrch
 
 private theorem list_eq_append_split {α : Type _} :
     ∀ {a b pre : List α} {x : α} {post : List α},
@@ -211,7 +235,7 @@ end
 private theorem tail_checkCallsOk :
     Module.checkFnsCallsOk [] [XorGaussWasm.vibesat_wasm_extern.sig]
       (Kissat.Proofs.Full.fullLeafFns.map Fn.sig)
-      (XorGaussWasm.fns ++ Vibesat.Src.Search.fns) = true := by
+      (XorGaussWasm.fns ++ Cardinality.fns ++ Vibesat.Src.Search.fns) = true := by
   t_kernel_rfl
 
 private theorem sig_of_mem_sigs_eq :
@@ -264,25 +288,37 @@ private theorem env_full_agree_vibesat_leaf :
   have he_full : e ∈ fullSpecs := by
     rw [fullSpecs]; exact List.mem_append_left _ he_leaf
   have he_host : e ∈ vibesatHostTable :=
-    List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ he_leaf))
+    List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ (List.mem_append_left _ he_leaf)))
   exact env_ofTable_transfer fullSpecs_nodup vibesatHostTable_nodup he_full he_host hnm has hrs
     hfull
 
 public theorem vibesatHostModule_ok :
     ModuleOk vibesatHostEnv Vibesat.Src.Full.vibesatHostModule := by
   have hndTail :
-      ((XorGaussWasm.fns ++ Vibesat.Src.Search.fns).map Fn.name).Nodup := by
+      ((XorGaussWasm.fns ++ Cardinality.fns ++ Vibesat.Src.Search.fns).map Fn.name).Nodup := by
     have hndAll := (List.nodup_append.mp vibesatHostModule_namesNodup).1
     change (Vibesat.Src.Full.vibesatHostFns.map Fn.name).Nodup at hndAll
-    rw [vibesatHostFns_eq, List.append_assoc, List.map_append, List.nodup_append] at hndAll
+    rw [vibesatHostFns_eq,
+      show Kissat.Proofs.Full.fullLeafFns ++ XorGaussWasm.fns ++ Cardinality.fns ++
+        Vibesat.Src.Search.fns =
+        Kissat.Proofs.Full.fullLeafFns ++
+          (XorGaussWasm.fns ++ Cardinality.fns ++ Vibesat.Src.Search.fns) by
+        simp [List.append_assoc],
+      List.map_append, List.nodup_append] at hndAll
     exact hndAll.2.1
   have hwpTail := Env.ofTable_sound hndTail vibesatTailTableImpl
   refine ⟨vibesatHostModule_namesNodup, fun pre fn post hsplit => ?_⟩
   have hmem : fn ∈ Vibesat.Src.Full.vibesatHostModule.fns := hsplit ▸ by simp
+  have hsplit_assoc :
+      Kissat.Proofs.Full.fullLeafFns ++
+        (XorGaussWasm.fns ++ Cardinality.fns ++ Vibesat.Src.Search.fns) =
+      pre ++ fn :: post := by
+    change Vibesat.Src.Full.vibesatHostFns = pre ++ fn :: post at hsplit
+    rw [vibesatHostFns_eq] at hsplit
+    simpa [List.append_assoc] using hsplit
   refine ⟨Vibesat.Src.Full.vibesatHostModule_wf fn hmem, ?_, ?_⟩
-  · change Vibesat.Src.Full.vibesatHostFns = pre ++ fn :: post at hsplit
-    rw [vibesatHostFns_eq, List.append_assoc] at hsplit
-    rcases list_eq_append_split hsplit with ⟨b', hleaf, _⟩ | ⟨a', rfl, htail⟩
+  · rcases list_eq_append_split hsplit_assoc with ⟨b', hleaf, _⟩ | ⟨a', rfl, htail⟩
     · have hkSplit : Kissat.Src.Full.kissatModule.fns =
           pre ++ fn :: (b' ++ Kissat.Src.Search.fns) := by
         rw [kissatFns_split, ← hleaf, List.append_assoc]; rfl
@@ -291,13 +327,12 @@ public theorem vibesatHostModule_ok :
       simp only [Kissat.Src.Full.kissatModule, List.map_nil, List.append_nil] at hleafCalls
       exact expr_callsOk_mono (fun _ hx => List.mem_append_left _ hx) _ hleafCalls
     · have htailCalls := Module.checkFnsCallsOk_ok [] [XorGaussWasm.vibesat_wasm_extern.sig]
-        Kissat.Proofs.Full.fullLeafFns (XorGaussWasm.fns ++ Vibesat.Src.Search.fns) a' fn post
-        tail_checkCallsOk htail
+        Kissat.Proofs.Full.fullLeafFns
+          (XorGaussWasm.fns ++ Cardinality.fns ++ Vibesat.Src.Search.fns)
+        a' fn post tail_checkCallsOk htail
       simpa only [Vibesat.Src.Full.vibesatHostModule, List.map_cons, List.map_nil,
         List.map_append] using htailCalls
-  · change Vibesat.Src.Full.vibesatHostFns = pre ++ fn :: post at hsplit
-    rw [vibesatHostFns_eq, List.append_assoc] at hsplit
-    rcases list_eq_append_split hsplit with ⟨b', hleaf, _⟩ | ⟨a', rfl, htail⟩
+  · rcases list_eq_append_split hsplit_assoc with ⟨b', hleaf, _⟩ | ⟨a', rfl, htail⟩
     · have hkSplit : Kissat.Src.Full.kissatModule.fns =
           pre ++ fn :: (b' ++ Kissat.Src.Search.fns) := by
         rw [kissatFns_split, ← hleaf, List.append_assoc]; rfl
@@ -310,7 +345,8 @@ public theorem vibesatHostModule_ok :
       obtain ⟨e, he_leaf, hnm, has, hrs⟩ :=
         sig_of_mem_sigs_eq Kissat.Proofs.Full.fullLeafSpecs_sigs hsig_leaf
       have he_host : e ∈ vibesatHostTable :=
-        List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ he_leaf))
+        List.mem_append_left _ (List.mem_append_left _
+          (List.mem_append_left _ (List.mem_append_left _ he_leaf)))
       have he_full : e ∈ fullSpecs := by
         rw [fullSpecs]; exact List.mem_append_left _ he_leaf
       have hs_full := env_ofTable_transfer vibesatHostTable_nodup fullSpecs_nodup
@@ -328,19 +364,26 @@ public theorem vibesatHostModule_ok :
         (hwfFn Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as))
         hcalls_leaf (fun _ _ _ hmem => env_full_agree_vibesat_leaf hmem) m
         (hwpFn xs m Q X hs_full)
-    · have hfn_tail : fn ∈ XorGaussWasm.fns ++ Vibesat.Src.Search.fns := htail ▸ by simp
-      have hsig_tail : (Spec.XorGaussWasm.specs ++ Spec.Search.specs).map SpecEntry.sig =
-          (XorGaussWasm.fns ++ Vibesat.Src.Search.fns).map Fn.sig := by
-        simp only [List.map_append, Proofs.XorGaussWasm.specs_sigs, Search.specs_sigs]
+    · have hfn_tail : fn ∈ XorGaussWasm.fns ++ Cardinality.fns ++ Vibesat.Src.Search.fns :=
+        htail ▸ by simp
+      have hsig_tail :
+          (Spec.XorGaussWasm.specs ++ Spec.Cardinality.specs ++
+            Spec.Search.specs).map SpecEntry.sig =
+          (XorGaussWasm.fns ++ Cardinality.fns ++ Vibesat.Src.Search.fns).map Fn.sig := by
+        simp only [List.map_append, Proofs.XorGaussWasm.specs_sigs,
+          Proofs.Cardinality.specs_sigs, Search.specs_sigs]
       have hnd_tailSpecs :
-          ((Spec.XorGaussWasm.specs ++ Spec.Search.specs).map SpecEntry.name).Nodup :=
+          ((Spec.XorGaussWasm.specs ++ Spec.Cardinality.specs ++
+            Spec.Search.specs).map SpecEntry.name).Nodup :=
         (names_eq_of_sigs_eq hsig_tail) ▸ hndTail
       obtain ⟨e, he_tail, hnm, has, hrs⟩ :=
         sig_of_mem_sigs_eq hsig_tail (List.mem_map_of_mem hfn_tail)
       have he_host : e ∈ vibesatHostTable := by
         refine List.mem_append_left _ ?_
-        rcases List.mem_append.mp he_tail with hX | hS
-        · exact List.mem_append_left _ (List.mem_append_right _ hX)
+        rcases List.mem_append.mp he_tail with hXC | hS
+        · rcases List.mem_append.mp hXC with hX | hC
+          · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hX))
+          · exact List.mem_append_left _ (List.mem_append_right _ hC)
         · exact List.mem_append_right _ hS
       intro xs m Q X hs_host
       exact hwpTail fn hfn_tail xs m Q X
@@ -354,9 +397,11 @@ public theorem vibesatHostSpecs_noExit :
   intro e he
   dsimp only [vibesatHostSpecs] at he
   rcases List.mem_append.mp he with h1 | h2
-  · rcases List.mem_append.mp h1 with hL | hX
-    · exact List.all_eq_true.mp Kissat.Proofs.Full.fullLeafSpecs_noExit e hL
-    · exact List.all_eq_true.mp Proofs.XorGaussWasm.specs_noExit e hX
+  · rcases List.mem_append.mp h1 with h1' | hC
+    · rcases List.mem_append.mp h1' with hL | hX
+      · exact List.all_eq_true.mp Kissat.Proofs.Full.fullLeafSpecs_noExit e hL
+      · exact List.all_eq_true.mp Proofs.XorGaussWasm.specs_noExit e hX
+    · exact List.all_eq_true.mp Proofs.Cardinality.specs_noExit e hC
   · exact List.all_eq_true.mp Search.specs_noExit e h2
 
 public theorem vibesatHostEnv_noExit :

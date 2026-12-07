@@ -485,7 +485,9 @@ structure CompactArenaPre (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
   bij : CompactBijOk old_cv.toNat ncv vals ws1 inv
   vals_tri : ∀ l < 2 * old_cv.toNat,
     vals[l]?.getD 0#8 = 0#8 ∨ vals[l]?.getD 0#8 = 1#8 ∨ vals[l]?.getD 0#8 = 0xFF#8
-  false_entails : ∀ l < 2 * old_cv.toNat, vals[l]?.getD 0#8 = 0xFF#8 →
+  false_entails : ∀ l < 2 * old_cv.toNat,
+    (lvl[l / 2]?.getD 0#32).toNat = 0 →
+    vals[l]?.getD 0#8 = 0xFF#8 →
     (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1])
   bins_ok : CompactUnmapBinsOk ncv inv F_cur old_cv.toNat h.wlen.toNat wvec wstk
   reasons_pre : CompactReasonPre old_cv.toNat h.arena_len.toNat ar vals lvl rsns ws1

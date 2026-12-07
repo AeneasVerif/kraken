@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Src.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_simulate
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_solve
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_refine_signatures
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_flip_round
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
@@ -72,8 +71,7 @@ private theorem sim_tailEq_trans {L : KittenLayout} {ks0 ks1 ks2 : KittenState}
 public theorem kissat_sweep_simulate_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
     (hSolve : Γ.Has "kissat_sweep_solve" sweepSolveSpec)
-    (hSig : Γ.Has "kissat_sweep_refine_signatures" sweepRefineSigSpec)
-    (_hFlip : Γ.Has "kissat_sweep_flip_round" sweepFlipRoundSpec) :
+    (hSig : Γ.Has "kissat_sweep_refine_signatures" sweepRefineSigSpec) :
     ∀ args m Q X, sweepSimSpec args m Q X →
       Func.wp Γ kissat_sweep_simulate_body args m Q X := by
   rintro ⟨hp, nv, tick_lim, ⟨⟩⟩ m Q X

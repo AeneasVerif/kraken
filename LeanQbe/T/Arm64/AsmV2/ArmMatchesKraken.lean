@@ -152,6 +152,10 @@ def signedWordDelta (bits raw : Nat) : Int :=
 def signedPairDelta (scale raw : Nat) : Int :=
   ((BitVec.ofNat 7 raw).signExtend 64).toInt * Int.ofNat scale
 
+/-- Signed byte offset decoded from a 9-bit unscaled-offset field (`imm9`, `[-256, 255]`). -/
+def signedUnscaledImm (raw : Nat) : Int :=
+  ((BitVec.ofNat 9 raw).signExtend 64).toInt
+
 /-- PC-relative branch/literal label target matcher. -/
 def pcRelTargetMatches (bits raw pc : Nat) (labels : String → Option Nat) : ConstExpr → Prop
   | .label l =>
@@ -206,6 +210,13 @@ def memScalarMatches (posOp regOp : ArmXmlOp) (w : RegWidth) (scale : Nat)
   dec.width = w ∧ dec.vals.fget .rt = rtCode ∧
   ((dec.op = posOp ∧ memPosMatches scale dec a) ∨
    (dec.op = regOp ∧ memRegMatches scale dec a))
+
+/-- Unscaled-offset (`ldst_unscaled`: `LDUR`/`STUR`/etc.) memory instruction matcher. -/
+def memUnscaledMatches (op : ArmXmlOp) (w : RegWidth) (rtCode : Nat)
+    (u : UnscaledAddrExpr) (dec : ArmXmlDecoded) : Prop :=
+  dec.op = op ∧ dec.width = w ∧ dec.vals.fget .rt = rtCode ∧
+  dec.vals.fget .rn = regSpCode u.base ∧
+  ∃ off, evalConstInt u.imm = .ok off ∧ off = signedUnscaledImm (dec.vals.fget .imm9)
 
 /-- Select the `ArmXmlOp` for `LDP`/`STP` addressing mode (`none`, `.Pre`, `.Post`). -/
 def pairMemOpForIndex (offOp preOp postOp : ArmXmlOp) : Option Index → ArmXmlOp
@@ -350,6 +361,15 @@ def ArmMatchesKraken (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
   | ⟨_, .LDRSW rt (.lit l)⟩ =>
     dec.op = .ldrswLit ∧ dec.width = .W64 ∧ dec.vals.fget .rt = regZrCode rt ∧
     litTargetMatches (dec.vals.fget .imm19) pc labels poolAddr l
+  | ⟨w, .LDUR rt u⟩ => memUnscaledMatches .ldur w (regZrCode rt) u dec
+  | ⟨w, .STUR rt u⟩ => memUnscaledMatches .stur w (regZrCode rt) u dec
+  | ⟨_, .LDURB rt u⟩ => memUnscaledMatches .ldurb .W32 (regZrCode rt) u dec
+  | ⟨_, .STURB rt u⟩ => memUnscaledMatches .sturb .W32 (regZrCode rt) u dec
+  | ⟨w, .LDURSB rt u⟩ => memUnscaledMatches .ldursb w (regZrCode rt) u dec
+  | ⟨_, .LDURH rt u⟩ => memUnscaledMatches .ldurh .W32 (regZrCode rt) u dec
+  | ⟨_, .STURH rt u⟩ => memUnscaledMatches .sturh .W32 (regZrCode rt) u dec
+  | ⟨w, .LDURSH rt u⟩ => memUnscaledMatches .ldursh w (regZrCode rt) u dec
+  | ⟨_, .LDURSW rt u⟩ => memUnscaledMatches .ldursw .W64 (regZrCode rt) u dec
   -- Class 4 (`_s`) & Class 5 (logical shifted)
   | ⟨_, .ADD_s rd rn sr⟩ => shiftRegMatches .addSh false rd rn sr dec
   | ⟨_, .ADDS_s rd rn sr⟩ => shiftRegMatches .addsSh false rd rn sr dec

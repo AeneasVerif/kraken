@@ -23,7 +23,7 @@ equivalence checker (`CecFrontDoor`):
   matching initial states; latch reset values (`latchReset`) are parsed by `parseAigerSeq` but
   not checked by `buildStepMiterOk`, and RMAP `piConsts` are part of the circuit spec
   (`toSeqCircuit rm.piConsts`). For `L > 0`, `10#64` witnesses 1-step miter non-equivalence.
-* Closed `armInit` machine execution witnesses (`cecFd_arm64_nv_{comb,cex,seq}_run`).
+* Closed `armInit` machine execution witnesses live in `Claims/Arm64/CecFrontDoorNv.lean`.
 * Enforces `<= std3` inline via `#guard_msgs in #print axioms` with `0` `LinkedCert`/`ModuleOk`
   hypotheses.
 -/
@@ -301,55 +301,6 @@ theorem cecFd_arm64_cex_sound [hh : _root_.Host] (k₀ : Nat)
   CecFrontDoorCert.cecFd_arm64_cex_sound k₀ hc hu s ra descPtr hintsPtr hintsLen d aig0Bs aig1Bs
     rmapBs hintsBs workBs R hx0 hx1 hx2 hsp hDescNz hA0Len hA1Len hRmLen hHintsLen hWCapLen hmem
 
-/-- Closed `armInit` non-vacuity witness: combinational `L = 0` accept (`X0 = 20#64`). -/
-theorem cecFd_arm64_nv_comb_run :
-    Eventually (armTarget.mach.step FrontDoorLinked.cecFdCert.host)
-      (fun st => armTarget.mach.pc st = armInit.ra0 ∧
-        (st.data.regs.getXReg .X0).toBitVec = fdAccept64 ∧
-        ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
-          parseAigerSeq combGoldBs = some g0 ∧ parseAigerSeq combImplBs = some g1 ∧
-          parseRMap [] g0.I g0.L g1.L = some rm ∧ buildStepMiterProb g0 g1 rm = some p ∧
-          MiterEquiv p.toMiter)
-      (armTarget.mach.mkState
-        (armInit.initState (as := [i64, i64, i64])
-          (FrontDoorLinked.cecFdCert.bound "cec_check_aiger_pair") combNvCase.slabBytes
-          (fdNvDescPtr, combNvCase.hintsPtr, BitVec.ofNat 64 combNvCase.hintsBs.length, ()))
-        (armTarget.mach.labelAddr FrontDoorLinked.cecFdCert.host "cec_check_aiger_pair")) :=
-  CecFrontDoorCert.cecFd_arm64_nv_comb_run
-/-- Closed `armInit` non-vacuity witness: combinational `L = 0` CEX (`X0 = 10#64`). -/
-theorem cecFd_arm64_nv_cex_run :
-    Eventually (armTarget.mach.step FrontDoorLinked.cecFdCert.host)
-      (fun st => armTarget.mach.pc st = armInit.ra0 ∧
-        (st.data.regs.getXReg .X0).toBitVec = fdSat64 ∧
-        ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb),
-          parseAigerSeq combGoldBs = some g0 ∧ parseAigerSeq neImplBs = some g1 ∧
-          parseRMap [] g0.I g0.L g1.L = some rm ∧ buildStepMiterProb g0 g1 rm = some p ∧
-          MiterNonEquiv p.toMiter)
-      (armTarget.mach.mkState
-        (armInit.initState (as := [i64, i64, i64])
-          (FrontDoorLinked.cecFdCert.bound "cec_check_aiger_pair") neNvCase.slabBytes
-          (fdNvDescPtr, neNvCase.hintsPtr, BitVec.ofNat 64 neNvCase.hintsBs.length, ()))
-        (armTarget.mach.labelAddr FrontDoorLinked.cecFdCert.host "cec_check_aiger_pair")) :=
-  CecFrontDoorCert.cecFd_arm64_nv_cex_run
-/-- Closed `armInit` non-vacuity witness: sequential `L = 1` accept (`X0 = 20#64`) with
-explicit `RMAP1`. -/
-theorem cecFd_arm64_nv_seq_run :
-    Eventually (armTarget.mach.step FrontDoorLinked.cecFdCert.host)
-      (fun st => armTarget.mach.pc st = armInit.ra0 ∧
-        (st.data.regs.getXReg .X0).toBitVec = fdAccept64 ∧
-        ∃ (g0 g1 : AigerSeq) (rm : RMap) (p : CecProb) (hrm : rm.Wf g0.I g0.L g1.L),
-          parseAigerSeq seqGoldBs = some g0 ∧ parseAigerSeq seqImplBs = some g1 ∧
-          parseRMap seqRmapBs g0.I g0.L g1.L = some rm ∧ buildStepMiterProb g0 g1 rm = some p ∧
-          g0.I = g1.I ∧ g0.O = g1.O ∧ ∃ (hIn : g1.I = g0.I) (hOut : g1.O = g0.O),
-            TraceEquiv (g0.toSeqCircuit rm.piConsts) (g1.toSeqCircuit rm.piConsts)
-              hIn hOut (rm.toRegCorr g0.L g1.L hrm).Rel)
-      (armTarget.mach.mkState
-        (armInit.initState (as := [i64, i64, i64])
-          (FrontDoorLinked.cecFdCert.bound "cec_check_aiger_pair") seqNvCase.slabBytes
-          (fdNvDescPtr, seqNvCase.hintsPtr, BitVec.ofNat 64 seqNvCase.hintsBs.length, ()))
-        (armTarget.mach.labelAddr FrontDoorLinked.cecFdCert.host "cec_check_aiger_pair")) :=
-  CecFrontDoorCert.cecFd_arm64_nv_seq_run
-
 end
 
 /-! ## Axiom Checks (`<= std3`) -/
@@ -382,17 +333,5 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_cex_sound
-/-- info: 'LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_nv_comb_run' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_nv_comb_run
-/-- info: 'LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_nv_cex_run' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_nv_cex_run
-/-- info: 'LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_nv_seq_run' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_nv_seq_run
 
 end LeanQbe.Claims.Arm64.CecFrontDoor

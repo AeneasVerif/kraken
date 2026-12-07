@@ -29,6 +29,15 @@ namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T
 
+private theorem evalCmpBool_9_56_1 (x : UInt64) : evalCmpBool 9 56 x 1 = isSgt8 x := by
+  rw [← evalCmpBool_8_56 x]
+  simp only [evalCmpBool]
+  apply decide_eq_decide.mpr
+  have h0 : (sext64 56 0).toInt = 0 := by decide
+  have h1 : (sext64 56 1).toInt = 1 := by decide
+  rw [Int64.le_iff_toInt_le, Int64.lt_iff_toInt_lt, h0, h1]
+  omega
+
 /-! ## 1. 3-Instruction Peephole Dispatcher (`tryMatch3_sim`) -/
 
 public theorem tryMatch3_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
@@ -1184,15 +1193,20 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
                       (by simp only [evalCmpBool, beq_true_eq, u64_zero_lt_eq]) hc'_fused
                   · have hc4f : (o == 4 && imm == 0) = false := Bool.eq_false_iff.mpr hc4
                     simp only [hc4f, Bool.false_eq_true, ↓reduceIte] at hf
-                    by_cases hc8 : (o == 8 && imm == 0 && sh == 56) = true
+                    by_cases hc8 :
+                        (((o == 8 && imm == 0) || (o == 9 && imm == 1)) && sh == 56) = true
                     · simp only [hc8, ↓reduceIte] at hf; cases hf
-                      simp only [Bool.and_eq_true, beq_iff_eq] at hc8
-                      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hc8
+                      have hev : evalCmpBool o sh (AVM.frameGet s'.frame a) imm =
+                          isSgt8 (AVM.frameGet s'.frame a) := by
+                        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc8
+                        rcases hc8 with ⟨⟨rfl, rfl⟩ | ⟨rfl, rfl⟩, rfl⟩
+                        · exact evalCmpBool_8_56 (AVM.frameGet s'.frame a)
+                        · exact evalCmpBool_9_56_1 (AVM.frameGet s'.frame a)
                       exact sim2_brcI ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
                         hk0 hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?]))
-                        (p := fun x _ => isSgt8 x) rfl
-                        (by simpa using evalCmpBool_8_56 (AVM.frameGet s'.frame a)) hc'_fused
-                    · have hc8f : (o == 8 && imm == 0 && sh == 56) = false :=
+                        (p := fun x _ => isSgt8 x) rfl (by simpa using hev) hc'_fused
+                    · have hc8f :
+                          (((o == 8 && imm == 0) || (o == 9 && imm == 1)) && sh == 56) = false :=
                         Bool.eq_false_iff.mpr hc8
                       simp only [hc8f, Bool.false_eq_true, ↓reduceIte] at hf
                       by_cases hc6 : (o == 6 && imm == 0 && sh == 56) = true

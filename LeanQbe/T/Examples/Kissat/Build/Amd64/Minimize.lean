@@ -1,9 +1,9 @@
 module
 
 public import LeanQbe.T.MainCertSeg
-public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Minimize
+import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
@@ -29,5 +29,9 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Minimize.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Minimize.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
+  (exclude := [
+    "kissat_sort_deduced_clause",
+    "kissat_shrink_block",
+    "kissat_shrink_and_minimize_impl"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize

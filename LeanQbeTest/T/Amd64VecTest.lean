@@ -109,7 +109,7 @@ theorem x64Vec_evex_sse_parser_rfl :
     ⸨prog| vpsrld $5, %ymm1, %ymm0 ⸩ =
       (x64Vec.vop (.lshr v8i32) (.vec .mm1, .imm (splatV 3 37#32), ())
         (.vec .mm0, ()) .default).get!.1 ∧
-    ⸨prog| movabs $2147483648, %r10; leaq (%rbx, %r10, 1), %r10; vmovdqu32 %xmm0, (%r10) ⸩ =
+    ⸨prog| movabs $2147483648, %r10; leaq (%rbx, %r10, 1), %r10; movups %xmm0, (%r10) ⸩ =
       (x64Vec.vstore v4i32 .mm0 (.baseDisp .rbx 2147483648)).get!.1 := by
   exact ⟨rfl, rfl, rfl⟩
 

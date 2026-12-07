@@ -1,0 +1,10 @@
+# Headline claims for LeanQbe.Claims.Arm64.LcnfRuntime
+LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.boxNat_def
+LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.encSpec1_def
+LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.encSpec2_def
+LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.e2eAddNatArm64_fnSpec
+LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.e2eFactAccArm64_fnSpec
+LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.e2eListSumArm64_fnSpec
+LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.e2eTreeSumArm64_fnSpec
+LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.e2eTreeSizeArm64_fnSpec
+LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.recDemoArm64_listSum_10_20_30_run

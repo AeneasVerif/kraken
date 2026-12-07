@@ -1,0 +1,16 @@
+# Headline claims for LeanQbe.Claims.Arm64.CecFrontDoor19
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_legalSigAll
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_bound_le
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_bound_le_2048
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_bound_eq
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_bounds_le
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_emit_eq
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_obj_sound
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_fnSpec
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_sound_of_host
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_accept_sound
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_comb_sound
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_cex_sound
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_nv_hdr9_run
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_nv_bjf_run
+LeanQbe.Claims.Arm64.CecFrontDoor19 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_nv_rst_run

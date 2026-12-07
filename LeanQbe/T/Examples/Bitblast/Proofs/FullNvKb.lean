@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKbMod
 public import LeanQbe.T.Examples.Kissat.Src.Full
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
 public import LeanQbe.T.NvKit.InterpPin
+import LeanQbe.T.Examples.NvBridgeKit
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 
@@ -36,6 +37,7 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
 
 open Std Std.Sat Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.NvKit LeanQbe.T.BenchmarkCertKit
+open LeanQbe.T.Examples.NvBridgeKit
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
@@ -280,69 +282,16 @@ public theorem bv_solve_bytes_absorp_nv (pkg : KissatUnsatPkg)
 
 /-! ## 4. Arch-Free `BenchAbi` Machine Lift (`bv_solve_bytes_nv_absorp_run_of_plan_cert`) -/
 
-private noncomputable def nvAbsorpPlanEnv (pkg : KissatUnsatPkg) : Env :=
-  fun f as bs xs m Q X =>
-    kbPlanLinkedEnv pkg f as bs xs m Q X ∨ slabEnv kbFlatTbl f as bs xs m Q X
-
-private theorem moduleOk_checkAcyclic {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    M.checkAcyclic = true :=
-  moduleCheckAcyclic_of_moduleOk hM
-
-private theorem moduleOk_wf {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    ∀ f ∈ M.fns, f.Wf := fun f hf => by
-  obtain ⟨pre, post, hsp⟩ := List.append_of_mem hf
-  exact (hM.fnsOk pre f post hsp).1
-
-private theorem kbPlanLinked_wp (pkg : KissatUnsatPkg)
-    (hEntry : pkg.entryFn = "kissat_solve_bytes") (hmod : pkg.mod = kissatModule) :
-    ∀ f ∈ (kbPlanLinkedMod pkg).fns, ∀ xs m Q X,
-      kbPlanLinkedEnv pkg f.name f.as f.rs xs m Q X →
-      Func.wp (kbPlanLinkedEnv pkg) f.body xs m Q X :=
-  fun f hf => by
-    obtain ⟨pre, post, hsp⟩ := List.append_of_mem hf
-    exact ((kbPlanLinked_moduleOk pkg hEntry hmod).fnsOk pre f post hsp).2.2
-
-private theorem nvAbsorpPlanEnv_wp (pkg : KissatUnsatPkg)
-    (hEntry : pkg.entryFn = "kissat_solve_bytes") (hmod : pkg.mod = kissatModule) :
-    ∀ f ∈ (kbPlanLinkedMod pkg).fns, ∀ xs m Q X,
-      nvAbsorpPlanEnv pkg f.name f.as f.rs xs m Q X →
-      Func.wp (nvAbsorpPlanEnv pkg) f.body xs m Q X := by
-  intro f hf xs m Q X h
-  rcases h with hOrig | hSlab
-  · exact Func.spec_env_mono (fun _ _ _ _ _ _ _ hg => Or.inl hg)
-      (kbPlanLinked_wp pkg hEntry hmod f hf xs m Q X hOrig)
-  · have hmok := kbPlanLinked_moduleOk pkg hEntry hmod
-    exact slabEnv_wp_of_mem (List.nodup_append.mp hmok.nodup).1 (kbFlatTbl_in_mod pkg hmod)
-      (fun _ _ _ _ _ _ _ hs => Or.inr hs) f hf xs m Q X hSlab
-
-private theorem nvAbsorpPlanEnv_noExit (pkg : KissatUnsatPkg) :
-    ∀ args m Q X X',
-      nvAbsorpPlanEnv pkg "bv_solve_bytes" [i64, i64, i64, i64, i64] [i64] args m Q X →
-      nvAbsorpPlanEnv pkg "bv_solve_bytes" [i64, i64, i64, i64, i64] [i64] args m Q X' := by
-  intro args m Q X X' h
-  rcases h with h1 | h2
-  · exact Or.inl (bitblastLinkedEnv_noExit pkg _ _ _ _ _ _ _ _ h1)
-  · rcases h2 with ⟨tf, fuel, s, s', res, hl, hrel, hrun, hQ⟩
-    exact Or.inr ⟨tf, fuel, s, s', res, hl, hrel, hrun, hQ⟩
-
-private theorem nvAbsorpPlanEnv_witness (pkg : KissatUnsatPkg) :
-    nvAbsorpPlanEnv pkg "bv_solve_bytes" [i64, i64, i64, i64, i64] [i64]
+private theorem nvAbsorpSlab_witness :
+    slabEnv kbFlatTbl "bv_solve_bytes" [i64, i64, i64, i64, i64] [i64]
       (nvAbsorpProgPtr, nvAbsorpProgLen, nvAbsorpWorkPtr, nvAbsorpWorkCap, nvAbsorpFuel, ())
       nvAbsorpMem
-      (fun rets _ =>
-        rets = (20#64, ()) ∧
-        ∀ prog : BVLogicalExpr, BVProg.parse nvAbsorpBytes = some prog → prog.Unsat)
+      (fun rets _ => rets = (20#64, ()) ∧ True)
       (fun _ _ _ _ => False) := by
   obtain ⟨s', hs⟩ := runSlabAbsorp_eq
-  exact Or.inr (slabEnv_of_runCall_q nvAbsorpSlab_rel hs
-    (fun rets _ =>
-      rets = (20#64, ()) ∧
-      ∀ prog : BVLogicalExpr, BVProg.parse nvAbsorpBytes = some prog → prog.Unsat)
-    (fun _ _ => ⟨rfl, fun prog hp => by
-      rw [nvAbsorpBytes_parse] at hp
-      cases hp
-      exact nvAbsorpExpr_unsat⟩)
-    (fun _ _ _ _ => False))
+  exact slabEnv_of_runCall_q nvAbsorpSlab_rel hs
+    (fun rets _ => rets = (20#64, ()) ∧ True) (fun _ _ => ⟨rfl, trivial⟩)
+    (fun _ _ _ _ => False)
 
 /-- Closed `A.init` machine execution non-vacuity witness returning `20#64` for `nvAbsorpBytes`
 (`bv1Absorp` `¬((x &&& y) ||| x = x)`, `w = 1`, `8,192` B workspace, invoking `kissat_solve_bytes`)
@@ -364,36 +313,18 @@ public theorem bv_solve_bytes_nv_absorp_run_of_plan_cert (A : BenchAbi) [PostPai
           nvAbsorpSlabBytes
           (nvAbsorpProgPtr, nvAbsorpProgLen, nvAbsorpWorkPtr, nvAbsorpWorkCap, nvAbsorpFuel, ()))
         (A.T.mach.labelAddr cert.host "bv_solve_bytes")) := by
-  have hmok := kbPlanLinked_moduleOk pkg hEntry hmod
-  have hfn :=
-    (cert.fnSpec_noExit_of_legalSigAll cert.host (nvAbsorpPlanEnv pkg) 0
-      cert.code_infix_host cert.labelsUnique
-      (moduleOk_checkAcyclic hmok)
-      (moduleOk_wf hmok)
-      hleg (nvAbsorpPlanEnv_wp pkg hEntry hmod) (bvSolveBytesFn_mem_planLinked pkg fullPlan)
-      (nvAbsorpPlanEnv_noExit pkg)).2
-  let args : Tup Val [i64, i64, i64, i64, i64] :=
-    (nvAbsorpProgPtr, nvAbsorpProgLen, nvAbsorpWorkPtr, nvAbsorpWorkCap, nvAbsorpFuel, ())
-  have hargs : (A.T.toIsa.assignArgs [i64, i64, i64, i64, i64]).isSome = true :=
-    A.assignArgs_i64 5 (by decide)
-  have hmem := A.init.mem_entry (cert.bound "bv_solve_bytes") nvAbsorpSlabBytes args hb hlen
-  rw [← A.init.get_sp (cert.bound "bv_solve_bytes") nvAbsorpSlabBytes args] at hmem
   refine eventually_weaken _ _ _ _ ?_
-    (hfn args nvAbsorpMem
-      (fun rets _ =>
-        rets = (20#64, ()) ∧
-        ∀ prog : BVLogicalExpr, BVProg.parse nvAbsorpBytes = some prog → prog.Unsat)
-      (fun _ _ _ _ => False)
-      (nvAbsorpPlanEnv_witness pkg)
-      (A.init.initState (cert.bound "bv_solve_bytes") nvAbsorpSlabBytes args)
-      A.init.ra0 emp
-      (A.init.argsIn _ _ _ hargs)
-      (A.init.raReg _ _ _)
-      (by rw [A.init.get_sp]; exact A.init.spEntry)
-      hmem)
-  rintro st (⟨hpc, _, _, ⟨hret, hu⟩, hrets, _⟩ | ⟨_, _, _, _, hx, _⟩)
-  · subst hret
-    exact ⟨hpc, A.retGpr_eq_of_retsIn hrets, hu⟩
-  · exact hx.elim
+    (nvLinkedCert_run_post_of_legalSigAll A
+      (kbPlanLinked_moduleOk pkg hEntry hmod) (kbFlatTbl_in_mod pkg hmod)
+      cert hleg (bvSolveBytesFn_mem_planLinked pkg fullPlan) rfl rfl rfl
+      (fun xs m Q X X' h => bitblastLinkedEnv_noExit pkg _ _ _ xs m Q X X' h)
+      (A.assignArgs_i64 5 (by decide)) hb nvAbsorpSlabBytes hlen
+      (nvAbsorpProgPtr, nvAbsorpProgLen, nvAbsorpWorkPtr, nvAbsorpWorkCap, nvAbsorpFuel, ())
+      nvAbsorpMem rfl 20#64 (fun _ => True) nvAbsorpSlab_witness)
+  rintro st ⟨hpc, hret, _⟩
+  exact ⟨hpc, hret, fun prog hp => by
+    rw [nvAbsorpBytes_parse] at hp
+    cases hp
+    exact nvAbsorpExpr_unsat⟩
 
 end LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb

@@ -441,9 +441,10 @@ public theorem cec_hyb_check_fi_wp (Γ : Env)
         show (128#64 : BitVec 64).toNat = 128 from rfl]
     have hm_top : (bytes 0#64 bs1 ⋆ (bytes p2 bs2 ⋆ region po n.toNat ⋆ R)) m :=
       sep_cast hm (by ac_rfl)
+    have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
     c0_hstraight
-    refine wp_load_of (v := readU64LE bs1 0)
-      (loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top) ?_
+    refine ⟨readU64LE bs1 0, hld, ?_⟩
+    c0_hstraight
     rw [hyb_wp_group]
     intro Js hJs
     rw [hyb_closed_cons] at hJs
@@ -494,8 +495,9 @@ public theorem cec_hyb_check_fi_wp (Γ : Env)
           have har_nat : arWorkCap.toNat = hostRem.toNat - workCap.toNat := by
             dsimp only [arWorkCap]; rw [BitVec.toNat_sub_of_le hwk_le]
           c0_hstraight
-          refine wp_load_of (v := readU64LE bs1 8)
-            (loadVal_bytes_u64_readU64LE (off := 8) (by omega) (by omega) hm_top) ?_
+          have hld8 := loadVal_bytes_u64_readU64LE (off := 8) (by omega) (by omega) hm_top
+          refine ⟨readU64LE bs1 8, hld8, ?_⟩
+          c0_hstraight
           rw [hyb_wp_group]
           intro JsF hJsF
           rw [hyb_closed_cons] at hJsF
