@@ -855,16 +855,13 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             · ftactic =>
                 refine ⟨?_, rfl⟩
                 have hlt : cur_qn.toNat <
-                    (2 ^ 64 - bump_bv.toNat + h_s.scratch_cap.toNat) % 2 ^ 64 / 2 := hc
+                    (h_s.scratch_cap.toNat - bump_bv.toNat) / 2 := hc
                 omega
             · ftactic =>
                 refine ⟨?_, rfl⟩
                 change rem.toNat = _
-                have hmod_sub :
-                    (2 ^ 64 - bump_bv.toNat + h_s.scratch_cap.toNat) % 2 ^ 64 =
-                      h_s.scratch_cap.toNat - bump_bv.toNat := by omega
                 have hge : (h_s.scratch_cap.toNat - bump_bv.toNat) / 2 ≤ cur_qn.toNat := by
-                  rw [← hmod_sub]; exact hc
+                  exact hc
                 rw [harith.1, hcap32_nat]
                 omega
 

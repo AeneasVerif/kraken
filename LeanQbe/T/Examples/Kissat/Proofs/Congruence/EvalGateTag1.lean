@@ -1345,9 +1345,7 @@ private theorem ev_tag1_dedup_wp (Γ : Env)
                 fsteps_nogrp
                 · ftactic =>
                     have hsi1_eq : (si + 1).toNat = si.toNat + 1 := by bv_omega
-                    have hsi1_lt : si.toNat + 1 < na.toNat := by
-                      have h1 : (si + 1).toNat < na.toNat := by assumption
-                      omega
+                    have hsi1_lt : si.toNat + 1 < na.toNat := by assumption
                     have hget_si1 : tmpd[si.toNat + 1]'(by omega) =
                         tmps[si.toNat + 1]'(by omega) := by
                       have h := htail (si.toNat + 1) (by omega) hsi1_lt
