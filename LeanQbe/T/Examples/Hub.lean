@@ -1014,6 +1014,8 @@ public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
 public import LeanQbe.T.Examples.NvBridgeKit
 public import LeanQbe.T.Examples.Programs
+public import LeanQbe.T.Examples.Quartz.Emit.Cpp
+public import LeanQbe.T.Examples.Quartz.Emit.Sv
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
