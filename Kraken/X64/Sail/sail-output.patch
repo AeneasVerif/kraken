@@ -1,0 +1,402 @@
+diff -ru a/SailX86/Arith.lean b/SailX86/Arith.lean
+--- a/SailX86/Arith.lean
++++ b/SailX86/Arith.lean
+@@ -1,7 +1,10 @@
+ import Sail
+-import SailX86.Defs
+-import SailX86.SpecializationArchSem
+-import SailX86.FakeReal
++import Kraken.X64.Sail.SailX86.Defs
++import Kraken.X64.Sail.SailX86.SpecializationArchSem
++import Kraken.X64.Sail.SailX86.FakeReal
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+diff -ru a/SailX86/Common.lean b/SailX86/Common.lean
+--- a/SailX86/Common.lean
++++ b/SailX86/Common.lean
+@@ -1,7 +1,10 @@
+ import Sail
+-import SailX86.Defs
+-import SailX86.SpecializationArchSem
+-import SailX86.FakeReal
++import Kraken.X64.Sail.SailX86.Defs
++import Kraken.X64.Sail.SailX86.SpecializationArchSem
++import Kraken.X64.Sail.SailX86.FakeReal
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+diff -ru a/SailX86/Decode.lean b/SailX86/Decode.lean
+--- a/SailX86/Decode.lean
++++ b/SailX86/Decode.lean
+@@ -1,8 +1,11 @@
+-import SailX86.Flow
+-import SailX86.Prelude
+-import SailX86.Registers
+-import SailX86.Interface
++import Kraken.X64.Sail.SailX86.Flow
++import Kraken.X64.Sail.SailX86.Prelude
++import Kraken.X64.Sail.SailX86.Registers
++import Kraken.X64.Sail.SailX86.Interface
+ 
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
++
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+ set_option linter.unusedVariables false
+@@ -209,9 +212,6 @@
+                   (decode_prefix_inner instruction_ptr (read_offset +i 1) new_decoded_prefixes
+                     next_prefix (max_iters -i 1)))
+               else (decode_prefix_inner instruction_ptr read_offset decoded_prefixes prev_prefix 0))))
+-termination_by (let (_, _, _, _, max_iters) :=
+-  (instruction_ptr, read_offset, decoded_prefixes, prev_prefix, max_iters)
+-max_iters).toNat
+ 
+ def decode_prefix (instruction_ptr : (BitVec 64)) (decoded_prefixes : decodedPrefixes) : SailM (Int × decodedPrefixes) := do
+   let (read_offset, decoded_prefixes) ← do
+@@ -303,7 +303,7 @@
+ /-- Type quantifiers: operand_size : Nat, read_offset : Int, List.elem operand_size [8, 16, 32, 64] -/
+ def read_imm_operand (instruction_ptr : (BitVec 64)) (read_offset : Int) (operand_size : Nat) : SailM (Int × imm) := do
+   let operand_size_bytes := (Int.tdiv operand_size 8)
+-  assert (operand_size == (8 *i operand_size_bytes)) "decode.sail:244.49-244.50"
++  (assert (operand_size == (8 *i operand_size_bytes)) "decode.sail:244.49-244.50")
+   let imm_value ← do
+     (read_memory operand_size_bytes (BitVec.addInt instruction_ptr read_offset)
+       (create_iFetchAccessDescriptor ()))
+@@ -809,7 +809,7 @@
+                                   (fail_if_lock decoded_prefixes.lock "LEAVE")
+                                   let operand_size :=
+                                     (get_operand_size_ignoring_REX decoded_prefixes 64)
+-                                  assert ((operand_size == 16) || (operand_size == 64)) "tiny-x86.sail:892.50-892.51"
++                                  (assert ((operand_size == 16) || (operand_size == 64)) "tiny-x86.sail:892.50-892.51")
+                                   (pure (some (read_offset, (LEAVE operand_size)))))
+                               | (0xC3, instruction_ptr, read_offset, decoded_prefixes) =>
+                                 (do
+diff -ru a/SailX86/Defs.lean b/SailX86/Defs.lean
+--- a/SailX86/Defs.lean
++++ b/SailX86/Defs.lean
+@@ -1,4 +1,7 @@
+ import Sail
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ open PreSail
+ 
+ set_option maxHeartbeats 1_000_000_000
+diff -ru a/SailX86/FakeReal.lean b/SailX86/FakeReal.lean
+--- a/SailX86/FakeReal.lean
++++ b/SailX86/FakeReal.lean
+@@ -1,5 +1,8 @@
+ import Sail
+-import SailX86.Defs
++import Kraken.X64.Sail.SailX86.Defs
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ namespace SailX86
+ 
+diff -ru a/SailX86/Flow.lean b/SailX86/Flow.lean
+--- a/SailX86/Flow.lean
++++ b/SailX86/Flow.lean
+@@ -1,7 +1,10 @@
+ import Sail
+-import SailX86.Defs
+-import SailX86.SpecializationArchSem
+-import SailX86.FakeReal
++import Kraken.X64.Sail.SailX86.Defs
++import Kraken.X64.Sail.SailX86.SpecializationArchSem
++import Kraken.X64.Sail.SailX86.FakeReal
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+diff -ru a/SailX86/Interface.lean b/SailX86/Interface.lean
+--- a/SailX86/Interface.lean
++++ b/SailX86/Interface.lean
+@@ -1,5 +1,8 @@
+-import SailX86.SailX86
+-import SailX86.Vector
++import Kraken.X64.Sail.SailX86.SailX86
++import Kraken.X64.Sail.SailX86.Vector
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+diff -ru a/SailX86/Operands.lean b/SailX86/Operands.lean
+--- a/SailX86/Operands.lean
++++ b/SailX86/Operands.lean
+@@ -1,6 +1,9 @@
+-import SailX86.Registers
+-import SailX86.Interface
++import Kraken.X64.Sail.SailX86.Registers
++import Kraken.X64.Sail.SailX86.Interface
+ 
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
++
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+ set_option linter.unusedVariables false
+@@ -32,15 +35,15 @@
+   | .IMM8 value => (pure (Sail.BitVec.signExtend value operand_size))
+   | .IMM16 value =>
+     (do
+-      assert (operand_size == 16) "Immediate value size is 16 bits, but operand size is not."
++      (assert (operand_size == 16) "Immediate value size is 16 bits, but operand size is not.")
+       (pure value))
+   | .IMM32 value =>
+     (do
+-      assert (operand_size ≥b 32) "Immediate value size is 32 bits, but operand size is not 32 or 64 bits."
++      (assert (operand_size ≥b 32) "Immediate value size is 32 bits, but operand size is not 32 or 64 bits.")
+       (pure (Sail.BitVec.signExtend value operand_size)))
+   | .IMM64 value =>
+     (do
+-      assert (operand_size == 64) "Immediate value size is 64 bits, but operand size is not."
++      (assert (operand_size == 64) "Immediate value size is 64 bits, but operand size is not.")
+       (pure value))
+ 
+ /-- Type quantifiers: k_ex10101_ : Bool, operand_size : Nat, List.elem operand_size [8, 16, 32, 64] -/
+@@ -54,7 +57,7 @@
+         then (create_atomicReadAccessDescriptor ())
+         else (create_readAccessDescriptor ())
+       let operand_size_bytes := (Int.tdiv operand_size 8)
+-      assert (operand_size == (operand_size_bytes *i 8)) "operands.sail:63.57-63.58"
++      (assert (operand_size == (operand_size_bytes *i 8)) "operands.sail:63.57-63.58")
+       (read_memory operand_size_bytes mem_addr acc_desc))
+ 
+ /-- Type quantifiers: operand_size : Nat, List.elem operand_size [8, 16, 32, 64] -/
+@@ -73,7 +76,7 @@
+         then (create_atomicReadAccessDescriptor ())
+         else (create_readAccessDescriptor ())
+       let operand_size_bytes := (Int.tdiv operand_size 8)
+-      assert (operand_size == (operand_size_bytes *i 8)) "operands.sail:83.57-83.58"
++      (assert (operand_size == (operand_size_bytes *i 8)) "operands.sail:83.57-83.58")
+       (read_memory operand_size_bytes mem_addr acc_desc))
+ 
+ /-- Type quantifiers: operand_size : Nat, List.elem operand_size [8, 16, 32, 64] -/
+@@ -91,7 +94,7 @@
+         then (create_atomicWriteAccessDescriptor ())
+         else (create_writeAccessDescriptor ())
+       let operand_size_bytes := (Int.tdiv operand_size 8)
+-      assert (operand_size == (operand_size_bytes *i 8)) "operands.sail:110.57-110.58"
++      (assert (operand_size == (operand_size_bytes *i 8)) "operands.sail:110.57-110.58")
+       (write_memory operand_size_bytes mem_addr value acc_desc))
+ 
+ /-- Type quantifiers: operand_size : Nat, List.elem operand_size [8, 16, 32, 64] -/
+diff -ru a/SailX86/Option.lean b/SailX86/Option.lean
+--- a/SailX86/Option.lean
++++ b/SailX86/Option.lean
+@@ -1,7 +1,10 @@
+ import Sail
+-import SailX86.Defs
+-import SailX86.SpecializationArchSem
+-import SailX86.FakeReal
++import Kraken.X64.Sail.SailX86.Defs
++import Kraken.X64.Sail.SailX86.SpecializationArchSem
++import Kraken.X64.Sail.SailX86.FakeReal
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+diff -ru a/SailX86/Prelude.lean b/SailX86/Prelude.lean
+--- a/SailX86/Prelude.lean
++++ b/SailX86/Prelude.lean
+@@ -1,8 +1,11 @@
+ import Sail
+-import SailX86.Defs
+-import SailX86.SpecializationArchSem
+-import SailX86.FakeReal
++import Kraken.X64.Sail.SailX86.Defs
++import Kraken.X64.Sail.SailX86.SpecializationArchSem
++import Kraken.X64.Sail.SailX86.FakeReal
+ 
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
++
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+ set_option linter.unusedVariables false
+@@ -34,7 +37,7 @@
+ 
+ /-- Type quantifiers: k_a : Type -/
+ def fail (message : String) : SailM k_a := do
+-  assert false message
++  (assert false message)
+   throw Error.Exit
+ 
+ def flip_bit (bit_to_flip : (BitVec 1)) : (BitVec 1) :=
+diff -ru a/SailX86/ReadWriteV2.lean b/SailX86/ReadWriteV2.lean
+--- a/SailX86/ReadWriteV2.lean
++++ b/SailX86/ReadWriteV2.lean
+@@ -1,7 +1,10 @@
+ import Sail
+-import SailX86.Defs
+-import SailX86.SpecializationArchSem
+-import SailX86.FakeReal
++import Kraken.X64.Sail.SailX86.Defs
++import Kraken.X64.Sail.SailX86.SpecializationArchSem
++import Kraken.X64.Sail.SailX86.FakeReal
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+diff -ru a/SailX86/Registers.lean b/SailX86/Registers.lean
+--- a/SailX86/Registers.lean
++++ b/SailX86/Registers.lean
+@@ -1,6 +1,9 @@
+-import SailX86.SailX86
+-import SailX86.Prelude
++import Kraken.X64.Sail.SailX86.SailX86
++import Kraken.X64.Sail.SailX86.Prelude
+ 
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
++
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+ set_option linter.unusedVariables false
+@@ -144,7 +147,7 @@
+       (pure (Sail.BitVec.extractLsb reg (operand_size -i 1) 0)))
+   | .REG_HIGH_BYTE i =>
+     (do
+-      assert (operand_size == 8) "Register is high byte enabled but operand size is not 8 bits"
++      (assert (operand_size == 8) "Register is high byte enabled but operand size is not 8 bits")
+       let reg ← do (reg_deref (GetElem?.getElem! GPRs i))
+       (pure (Sail.BitVec.extractLsb reg 15 8)))
+ 
+@@ -165,7 +168,7 @@
+           (← (reg_deref (GetElem?.getElem! GPRs i))) (operand_size -i 1) 0 value))
+   | .REG_HIGH_BYTE i =>
+     (do
+-      assert (operand_size == 8) "Register is high byte enabled but operand size is not 8 bits"
++      (assert (operand_size == 8) "Register is high byte enabled but operand size is not 8 bits")
+       writeRegRef (GetElem?.getElem! GPRs i) (Sail.BitVec.updateSubrange
+         (← (reg_deref (GetElem?.getElem! GPRs i))) 15 8 value))
+ 
+diff -ru a/SailX86/Result.lean b/SailX86/Result.lean
+--- a/SailX86/Result.lean
++++ b/SailX86/Result.lean
+@@ -1,7 +1,10 @@
+ import Sail
+-import SailX86.Defs
+-import SailX86.SpecializationArchSem
+-import SailX86.FakeReal
++import Kraken.X64.Sail.SailX86.Defs
++import Kraken.X64.Sail.SailX86.SpecializationArchSem
++import Kraken.X64.Sail.SailX86.FakeReal
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+diff -ru a/SailX86/ReverseEndianness.lean b/SailX86/ReverseEndianness.lean
+--- a/SailX86/ReverseEndianness.lean
++++ b/SailX86/ReverseEndianness.lean
+@@ -1,7 +1,10 @@
+ import Sail
+-import SailX86.Defs
+-import SailX86.SpecializationArchSem
+-import SailX86.FakeReal
++import Kraken.X64.Sail.SailX86.Defs
++import Kraken.X64.Sail.SailX86.SpecializationArchSem
++import Kraken.X64.Sail.SailX86.FakeReal
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+diff -ru a/SailX86/SailX86.lean b/SailX86/SailX86.lean
+--- a/SailX86/SailX86.lean
++++ b/SailX86/SailX86.lean
+@@ -1,7 +1,10 @@
+ import Sail
+-import SailX86.Defs
+-import SailX86.SpecializationArchSem
+-import SailX86.FakeReal
++import Kraken.X64.Sail.SailX86.Defs
++import Kraken.X64.Sail.SailX86.SpecializationArchSem
++import Kraken.X64.Sail.SailX86.FakeReal
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+diff -ru a/SailX86/SpecializationArchSem.lean b/SailX86/SpecializationArchSem.lean
+--- a/SailX86/SpecializationArchSem.lean
++++ b/SailX86/SpecializationArchSem.lean
+@@ -1,5 +1,8 @@
+ import Sail
+-import SailX86.Defs
++import Kraken.X64.Sail.SailX86.Defs
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ open Sail ArchSem
+ 
+diff -ru a/SailX86/String.lean b/SailX86/String.lean
+--- a/SailX86/String.lean
++++ b/SailX86/String.lean
+@@ -1,7 +1,10 @@
+ import Sail
+-import SailX86.Defs
+-import SailX86.SpecializationArchSem
+-import SailX86.FakeReal
++import Kraken.X64.Sail.SailX86.Defs
++import Kraken.X64.Sail.SailX86.SpecializationArchSem
++import Kraken.X64.Sail.SailX86.FakeReal
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+diff -ru a/SailX86/TinyX86.lean b/SailX86/TinyX86.lean
+--- a/SailX86/TinyX86.lean
++++ b/SailX86/TinyX86.lean
+@@ -1,7 +1,10 @@
+-import SailX86.Prelude
+-import SailX86.Registers
+-import SailX86.Operands
+-import SailX86.Decode
++import Kraken.X64.Sail.SailX86.Prelude
++import Kraken.X64.Sail.SailX86.Registers
++import Kraken.X64.Sail.SailX86.Operands
++import Kraken.X64.Sail.SailX86.Decode
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
+diff -ru a/SailX86/Vector.lean b/SailX86/Vector.lean
+--- a/SailX86/Vector.lean
++++ b/SailX86/Vector.lean
+@@ -1,4 +1,7 @@
+-import SailX86.SailX86
++import Kraken.X64.Sail.SailX86.SailX86
++
++set_option autoImplicit true
++set_option relaxedAutoImplicit true
+ 
+ set_option maxHeartbeats 1_000_000_000
+ set_option maxRecDepth 1_000_000
