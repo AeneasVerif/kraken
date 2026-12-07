@@ -876,6 +876,8 @@ public import LeanQbe.T.Examples.FastInterp.VibesatFi
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDet
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDetOrRun
 public import LeanQbe.T.Examples.FastInterp.VibesatFiLemmas
+public import LeanQbe.T.Examples.FiatCrypto.CryptOpt.RlsSearch
+public import LeanQbe.T.Examples.FiatCrypto.CryptOpt.SchedulePerm
 public import LeanQbe.T.Examples.FlatMatElab
 public import LeanQbe.T.Examples.GrindCheckers.AC.Bytes
 public import LeanQbe.T.Examples.GrindCheckers.AC.Elab
