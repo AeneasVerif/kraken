@@ -15,7 +15,7 @@ downstream rebuilds when `*Lemmas*` proofs change.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Amd64
 
@@ -41,13 +41,13 @@ public theorem x64_frameSpec : FrameSpec x64Mach x64Frame x64CondReads x64FrameP
   x64FrameSpec.spec
 
 /-- SysV x64 `FrameTarget` built from public `x64FramePreds` and `x64_frameSpec`. -/
-def x64FrameTarget : FrameTarget x64Mach x64Frame x64CondReads where
+@[expose] def x64FrameTarget : FrameTarget x64Mach x64Frame x64CondReads where
   toFramePreds := x64FramePreds
   spec := x64_frameSpec
 
 /-- Verified SysV x64 `Target` bundling scalar GPR, vector (`xmm`/`ymm`/`zmm`), and stack frame
 specifications. -/
-@[reducible] def x64Target : Target where
+@[expose, reducible] def x64Target : Target where
   toIsa := x64Isa
   mach := x64Mach
   gprSpec := x64_gprSpec
@@ -144,7 +144,9 @@ theorem x64KeepsPacked_iff (t : Ty) :
     simp [LegalTarget.keepsPacked, PackOracle.isPackedPair]
   | pair a b =>
     have hms := matchVecOf_i32_f32_some_iff (.pair a b)
-    simp only [LegalTarget.keepsPacked, x64LegalTarget, LegalTarget.x64,
+    have hpo : x64LegalTarget.oracle = PackOracle.g13 [128, 256, 512] [i32, f32] := rfl
+    have hap : x64LegalTarget.allowPackBridge = true := rfl
+    simp only [LegalTarget.keepsPacked, hpo, hap,
       PackOracle.isPackedPair, PackOracle.g13, x64IsPackedWidth, x64IsVecBits,
       x64IsI32Vec_eq, x64IsF32Vec_eq]
     constructor
