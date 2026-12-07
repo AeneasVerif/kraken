@@ -83,6 +83,16 @@ public import LeanQbe.T.Examples.Arisca.Build.GuestWmS41
 public import LeanQbe.T.Examples.Arisca.Build.GuestWmS42
 public import LeanQbe.T.Examples.Arisca.Build.GuestWmS43
 public import LeanQbe.T.Examples.Arisca.Build.GuestWmS44
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasm
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS00
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS01
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS02
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS03
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS04
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS05
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS06
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS07
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS08
 public import LeanQbe.T.Examples.Arisca.Build.WasmFullFlat
 public import LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge
 public import LeanQbe.T.Examples.Arisca.Proofs.CertBridge
