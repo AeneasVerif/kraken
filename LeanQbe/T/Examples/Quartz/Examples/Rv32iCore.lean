@@ -517,13 +517,6 @@ private theorem qvec_write_eq (regs : QVec (BitVec 32) 32) (rd : BitVec 5) (w : 
   · simp only [writeReg, hnz, Bool.true_and, beq_iff_eq]
     exact qvec_getD_set_eq_ite regs rd w j j.isLt
 
-private theorem ofBool_bne_0 (b : Bool) : (BitVec.ofBool b != 0#1) = b := by
-  cases b <;> rfl
-
-private theorem ite_bv1_eq {α : Type} (c : BitVec 1) (t f : α) :
-    (if c == 0#1 then t else f) = if c != 0#1 then f else t := by
-  rcases QType.bool_cases c with rfl | rfl <;> rfl
-
 private theorem qResetArray_replicate_getD_0 (r : QResetTree (.bits 32)) :
     ∀ {n : Nat} {v : QVec (BitVec 32) (n + 1)},
       QResetArray.matchesState (qResetArrayReplicate r (n + 1)) v →
@@ -689,7 +682,7 @@ private theorem rv32iExecStepBody_interp (st : rv32iCoreStateTy.interp)
     rv32iCoreStateTy, QType.default, QType.defaultStruct,
     hdec, haluFn, hbrFn, halu, hbr, huseImm, hisBr, hisLui, hisAuipc, hisJal,
     hisJalr, hregWe, hrd, hrs1, hrs2, himm, hAndOfBool, hOrOfBool,
-    hNotOfBool, hNegBeq, ofBool_bne_0, Bool.and_assoc]
+    hNotOfBool, hNegBeq, ofBool_bne_zero, Bool.and_assoc]
   cases rst <;> rfl
 
 private theorem rv32iDecodeBody_interp_spec (instr : BitVec 32) :
@@ -779,7 +772,7 @@ theorem rv32iCore_step_equiv_spec (st : rv32iCoreStateTy.interp) (rst : Bool)
     simp only [Rv32iState.stepWithRst, Bool.false_eq_true, ↓reduceIte, Rv32iState.step]
     have hnot : (~~~1#32 : BitVec 32) = 0xFFFFFFFE#32 := by decide
     rw [hnot]
-    simp only [readReg, coreStateToSpec, coreOutToSpec, ofBool_bne_0]
+    simp only [readReg, coreStateToSpec, coreOutToSpec, ofBool_bne_zero]
     by_cases hwe : (decodeInstr instr).regWe = true
     · have hrdNz := decodeInstr_rd_ne_zero instr hwe
       simp only [hwe, ↓reduceIte]
@@ -926,7 +919,7 @@ theorem rv32iFwdCore_bypass_equiv (s : Rv32iState) (_hwf : s.wf)
       Rv32iState.stepWithRst, Rv32iState.step]
     have hnot : (~~~1#32 : BitVec 32) = 0xFFFFFFFE#32 := by decide
     rw [hnot]
-    simp only [coreOutToSpec, ofBool_bne_0]
+    simp only [coreOutToSpec, ofBool_bne_zero]
     refine ⟨trivial, ?_, fun _ => ?_⟩
     · by_cases hwe : (decodeInstr instr).regWe <;> simp [hwe]
     · by_cases hwe : (decodeInstr instr).regWe = true
