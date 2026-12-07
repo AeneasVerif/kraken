@@ -38,6 +38,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemoProof
 public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Passes.PassKit
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.DivModLoops
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.DivModMath
