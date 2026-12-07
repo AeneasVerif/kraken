@@ -278,6 +278,7 @@ structure GraphData where
   slices : Array (Array Nat)
   inMultiSlice : Array Bool
   retSliceBaseWeb : Array (Option Nat)
+  webMaxPcW : Array Nat := #[]
 
 /-- Construct the web interference graph, loop-weighted priorities, multi-slot slices, copy
 candidates, and `Fuse` soft anti-hints. -/
@@ -350,37 +351,44 @@ def buildGraph (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
         let w1 := wrow0.getD v 0
         if w1 > 0 then pc := pc.setIfInBounds (w1 - 1) (some v)
     return pc
-  let webWeight := Id.run do
+  let (webWeight, webMaxPcW) := Id.run do
     let mut wt := Array.replicate numWebs 0
+    let mut mpw := Array.replicate numWebs 0
+    let bump (wt0 mpw0 : Array Nat) (w1 w : Nat) : Array Nat × Array Nat :=
+      if w1 > 0 then
+        let idx := w1 - 1
+        (wt0.setIfInBounds idx (wt0.getD idx 0 + w),
+          mpw0.setIfInBounds idx (max (mpw0.getD idx 0) w))
+      else (wt0, mpw0)
     for k in [:n] do
       let ins := slice.getD k .trap
       let w := pcWeights.getD k 1
       let wrowK := wi.webAt.getD k #[]
       for u in instrUses fns fn ins do
-        let wu1 := wrowK.getD u 0
-        if wu1 > 0 then wt := wt.setIfInBounds (wu1 - 1) (wt.getD (wu1 - 1) 0 + w)
+        let (wt', mpw') := bump wt mpw (wrowK.getD u 0) w
+        wt := wt'; mpw := mpw'
       if k + 1 < n then
         let wrowN := wi.webAt.getD (k + 1) #[]
         match instrDef0? ins with
         | some d0 =>
-          let wd1 := wrowN.getD d0.toNat 0
-          if wd1 > 0 then wt := wt.setIfInBounds (wd1 - 1) (wt.getD (wd1 - 1) 0 + w)
+          let (wt', mpw') := bump wt mpw (wrowN.getD d0.toNat 0) w
+          wt := wt'; mpw := mpw'
         | none => pure ()
         match instrDef1? ins with
         | some d1 =>
-          let wd1 := wrowN.getD d1.toNat 0
-          if wd1 > 0 then wt := wt.setIfInBounds (wd1 - 1) (wt.getD (wd1 - 1) 0 + w)
+          let (wt', mpw') := bump wt mpw (wrowN.getD d1.toNat 0) w
+          wt := wt'; mpw := mpw'
         | none => pure ()
         match ins with
         | .call fnIdx _ retBase =>
           match fns[fnIdx.toNat]? with
           | some callee =>
             for i in [:callee.retCount.toNat] do
-              let wd1 := wrowN.getD (retBase.toNat + i) 0
-              if wd1 > 0 then wt := wt.setIfInBounds (wd1 - 1) (wt.getD (wd1 - 1) 0 + w)
+              let (wt', mpw') := bump wt mpw (wrowN.getD (retBase.toNat + i) 0) w
+              wt := wt'; mpw := mpw'
           | none => pure ()
         | _ => pure ()
-    return wt
+    return (wt, mpw)
   let (adj, prefHints, copies) := Id.run do
     let mut g : Array (Array Nat) := Array.replicate numWebs #[]
     let mut ph : Array (Nat × Nat) := #[]
@@ -521,7 +529,7 @@ def buildGraph (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
                   if wt1 > 0 && wi1 > 0 then g := addEdge g (wt1 - 1) (wi1 - 1)
             | _ => pure ()
     return (g, ph, cps)
-  ⟨numWebs, preColor, webWeight, adj, prefHints, copies, slices, inMultiSlice, retBaseW⟩
+  ⟨numWebs, preColor, webWeight, adj, prefHints, copies, slices, inMultiSlice, retBaseW, webMaxPcW⟩
 
 /-- Result of copy/`zext` coalescing over webs. -/
 structure CoalResult where
@@ -530,6 +538,9 @@ structure CoalResult where
   weight : Array Nat
   adj : Array (Array Nat)
   hints : Array (Array Nat)
+  incHints : Array (Array Nat) := #[]
+  hintWeights : Array (Array (Nat × Nat)) := #[]
+  maxPcW : Array Nat := #[]
 
 /-- Check conservative Briggs pressure guard against a target virtual slot limit `kLim`
 when merging two non-`zext` webs whose source stays live. -/
@@ -693,7 +704,8 @@ def uniteWebRoots
       g1, fc_.setIfInBounds keep nf)
 
 /-- Greedily coalesce weighted `.mov`/`.zext` pairs across the 256-slot file, optionally merging
-multi-slot `call`/`ret` slices with offset and fixed-slot consistency. -/
+multi-slot `call`/`ret` slices with offset and fixed-slot consistency while protecting low slots
+`0..7` from cold fixed-slice or cold entry-arg extensions across hot loops. -/
 def coalesceWebsWith (gd : GraphData) (allowMulti allowFixedSlice : Bool)
     (kLim : Nat) : CoalResult :=
   let (wGrp0, wOff0, mems0, fixed0) := initSliceGroups gd
@@ -701,12 +713,32 @@ def coalesceWebsWith (gd : GraphData) (allowMulti allowFixedSlice : Bool)
     if a.weight != b.weight then a.weight > b.weight
     else if a.isZext != b.isZext then a.isZext
     else a.deadSrc && !b.deadSrc
-  let (par, preC, wt, adj, hints) := Id.run do
+  let maxNbWt (p : Array Nat) (g : Array (Array Nat)) (wts : Array Nat) (w : Nat) : Nat :=
+    Id.run do
+      let mut mx := 0
+      for nb in g.getD w #[] do
+        let nw := wts.getD (ufFind p nb) 0
+        if nw > mx then mx := nw
+      return mx
+  let maxNewNbWt (p : Array Nat) (g : Array (Array Nat)) (wts : Array Nat)
+      (preW other : Nat) : Nat :=
+    Id.run do
+      let mut mx := 0
+      for nb in g.getD other #[] do
+        let rnb := ufFind p nb
+        if rnb != preW && !(hasEdge g preW rnb) then
+          let nw := wts.getD rnb 0
+          if nw > mx then mx := nw
+      return mx
+  let (par, preC, wt, adj, hints, incHints, hintWts, maxPcW) := Id.run do
     let mut p := Array.range gd.numWebs
     let mut pre := gd.preColor
     let mut wts := gd.webWeight
+    let mut mpw := if gd.webMaxPcW.size == gd.numWebs then gd.webMaxPcW else gd.webWeight
     let mut g := gd.adj
     let mut h : Array (Array Nat) := Array.replicate gd.numWebs #[]
+    let mut ih : Array (Array Nat) := Array.replicate gd.numWebs #[]
+    let mut hw : Array (Array (Nat × Nat)) := Array.replicate gd.numWebs #[]
     let mut wGrp := wGrp0
     let mut wOff := wOff0
     let mut gMems := mems0
@@ -721,44 +753,83 @@ def coalesceWebsWith (gd : GraphData) (allowMulti allowFixedSlice : Bool)
         let ov := wOff.getD rv 0
         let mu := gMems.getD gu #[]
         let mv := gMems.getD gv #[]
+        let isMulti := mu.size > 1 || mv.size > 1
         let multiOk :=
           if !allowMulti then
             !(gd.inMultiSlice.getD ru false) && !(gd.inMultiSlice.getD rv false)
           else
             if gu == gv then ou == ov else true
         let hasPre := (fixedC.getD ru none).isSome || (fixedC.getD rv none).isSome
-        let fixedSliceOk := allowFixedSlice || !(hasPre && (mu.size > 1 || mv.size > 1))
+        let fixedSliceOk := allowFixedSlice || !(hasPre && isMulti)
+        -- Avoid gluing an inner-loop web into a multi-slot `call`/`ret` slice via a shallower copy.
+        let hotMultiOk :=
+          !isMulti || c.isZext ||
+          c.weight ≥ max (mpw.getD ru 0) (mpw.getD rv 0)
         let preOk := match pre.getD ru none, pre.getD rv none with
           | some p1, some p2 => p1 == p2
           | _, _ => true
         let noInt := !(hasEdge g ru rv)
         let pressOk := c.isZext || c.deadSrc || briggsOk g p ru rv kLim
-        let plan? :=
-          if !multiOk || !fixedSliceOk || !preOk || !noInt || !pressOk then none
+        let plan0? :=
+          if !multiOk || !fixedSliceOk || !hotMultiOk || !preOk || !noInt || !pressOk then none
           else planSliceCoalesce p g fixedC mu mv ru rv gu gv ou ov
+        -- Guard against pinning cold webs or cold entry-arg copies into low slots `0..7`
+        -- across much hotter loops.
+        let plan? := match plan0? with
+          | none => none
+          | some newFixed =>
+            let lowPinOk := Id.run do
+              if !c.isZext then
+                for (rw, cVal) in newFixed do
+                  if cVal < 8 && (fixedC.getD rw none).isNone then
+                    let r := ufFind p rw
+                    if r == ru && (fixedC.getD rv none).isSome then
+                      let nmx := maxNewNbWt p g wts rv ru
+                      if nmx > 4 * max (wts.getD rv 0 + wts.getD ru 0) c.weight then
+                        return false
+                    else if r == rv && (fixedC.getD ru none).isSome then
+                      let nmx := maxNewNbWt p g wts ru rv
+                      if nmx > 4 * max (wts.getD ru 0 + wts.getD rv 0) c.weight then
+                        return false
+                    else
+                      let nmx := maxNbWt p g wts r
+                      if nmx > 4 * max (wts.getD r 0) c.weight then
+                        return false
+              return true
+            if lowPinOk then some newFixed else none
         match plan? with
         | none =>
           if noInt then
             h := pushAt h ru rv
             h := pushAt h rv ru
+            hw := pushAt hw ru (rv, c.weight)
+            hw := pushAt hw rv (ru, c.weight)
         | some newFixed =>
           for (rw, cVal) in newFixed do
             fixedC := fixedC.setIfInBounds rw (some cVal)
           if gu == gv then
+            let mpMerged := max (mpw.getD ru 0) (mpw.getD rv 0)
             let (p1, pre1, wts1, g1, fc1) := uniteWebRoots (p, pre, wts, g, fixedC) ru rv
             p := p1; pre := pre1; wts := wts1; g := g1; fixedC := fc1
             let keepR := ufFind p ru
+            mpw := mpw.setIfInBounds keepR mpMerged
             let dropR := if keepR == ru then rv else ru
             gMems := gMems.modify gu fun ms =>
               ms.filter fun x => ufFind p x.1 != dropR || x.1 == keepR
           else
             let delta : Int := ou - ov
             let mut st := (p, pre, wts, g, fixedC)
+            let mp0 := max (mpw.getD ru 0) (mpw.getD rv 0)
             st := uniteWebRoots st ru rv
+            mpw := mpw.setIfInBounds (ufFind st.1 ru) mp0
             for (w1, o1) in mu do
               for (w2, o2) in mv do
                 if o1 == o2 + delta then
+                  let r1 := ufFind st.1 w1
+                  let r2 := ufFind st.1 w2
+                  let mpPair := max (mpw.getD r1 0) (mpw.getD r2 0)
                   st := uniteWebRoots st w1 w2
+                  mpw := mpw.setIfInBounds (ufFind st.1 w1) mpPair
             let (p1, pre1, wts1, g1, fc1) := st
             p := p1; pre := pre1; wts := wts1; g := g1; fixedC := fc1
             let mut merged : Array (Nat × Int) := #[]
@@ -787,6 +858,8 @@ def coalesceWebsWith (gd : GraphData) (allowMulti allowFixedSlice : Bool)
       if ru != rv && !(hasEdge g ru rv) then
         h := pushAt h ru rv
         h := pushAt h rv ru
+        ih := pushAt ih ru rv
+        ih := pushAt ih rv ru
     -- Flatten `par` and root-normalize `adj` once so coloring needs zero `ufFind` calls.
     let mut flatP := Array.replicate gd.numWebs 0
     for w in [:gd.numWebs] do
@@ -799,8 +872,8 @@ def coalesceWebsWith (gd : GraphData) (allowMulti allowFixedSlice : Bool)
           let rnb := flatP.getD nb nb
           if rnb != w && !nbs.contains rnb then nbs := nbs.push rnb
         flatG := flatG.setIfInBounds w nbs
-    return (flatP, pre, wts, flatG, h)
-  ⟨par, preC, wt, adj, hints⟩
+    return (flatP, pre, wts, flatG, h, ih, hw, mpw)
+  ⟨par, preC, wt, adj, hints, incHints, hintWts, maxPcW⟩
 
 /-- Greedily coalesce weighted `.mov`/`.zext` pairs using small-to-large adjacency merging. -/
 def coalesceWebs (gd : GraphData) : CoalResult :=
@@ -870,15 +943,20 @@ def baseValid (cr : CoalResult) (colors : Array (Option Nat))
     (cr.adj.getD w #[]).all fun rnb =>
       colors.getD rnb none != some c
 
-/-- Weighted greedy graph coloring with dedicated slots for repeated pure constants
-assigned before non-constant temporaries (`Pass 1.5`) so `pConst` eliminates repeated loads. -/
+/-- Weighted greedy graph coloring packing the hottest loop-weighted non-constant webs into
+hardware-pinnable low slots `0..4` / `0..7` first (`Pass 2`), then assigning dedicated exclusive
+slots for repeated pure constants (`Pass 2.5`) so constants never steal `s0..s7` while preserving
+`pConst` redundant-`movI` elimination and minimal frame size. -/
 def colorUnitsWith (gd : GraphData) (cr : CoalResult) (units : Array ColorUnit)
     (unitConst : Array (Option UInt64)) (useConstPool preferHintsFirst : Bool) :
     Option (Array Nat × UInt64) :=
   let sortedIdx := (Array.range units.size).qsort fun i j =>
     let a := units.getD i ⟨#[], 0, 0, 0⟩
     let b := units.getD j ⟨#[], 0, 0, 0⟩
-    if a.weight != b.weight then a.weight > b.weight
+    let wa := a.weight * max b.members.size 1
+    let wb := b.weight * max a.members.size 1
+    if wa != wb then wa > wb
+    else if a.weight != b.weight then a.weight > b.weight
     else if a.deg != b.deg then a.deg > b.deg
     else a.repId < b.repId
   let hotConsts : Array UInt64 := Id.run do
@@ -907,11 +985,18 @@ def colorUnitsWith (gd : GraphData) (cr : CoalResult) (units : Array ColorUnit)
     for i in [:min 6 sc.size] do
       out := out.push (sc.getD i (0, 0)).2
     return out
+  let isHotConstUnit (ui : Nat) : Bool :=
+    if !useConstPool || hotConsts.isEmpty then false
+    else
+      let u := units.getD ui ⟨#[], 0, 0, 0⟩
+      if u.members.size != 1 then false
+      else match unitConst.getD ui none with
+        | some c => hotConsts.contains c
+        | none => false
   Id.run do
     let mut colors : Array (Option Nat) := Array.replicate gd.numWebs none
-    let mut constSlot : Array (Option UInt64) := Array.replicate 64 none
     let mut constMask : UInt64 := 0
-    let mut preUsedMask : UInt64 := 0
+    let mut usedNonConstMask : UInt64 := 0
     let mut ok := true
     -- Pass 1: assign any unit containing a pre-colored entry argument.
     for ui in sortedIdx do
@@ -934,7 +1019,7 @@ def colorUnitsWith (gd : GraphData) (cr : CoalResult) (units : Array ColorUnit)
           for (w, off) in u.members do
             let c := b + off
             colors := colors.setIfInBounds w (some c)
-            if c < 64 then preUsedMask := preUsedMask ||| (1 <<< UInt64.ofNat c)
+            if c < 64 then usedNonConstMask := usedNonConstMask ||| (1 <<< UInt64.ofNat c)
       | none => pure ()
     if !ok then return none
     let mkMasks (u : ColorUnit) (cs : Array (Option Nat)) : UInt64 × Bool := Id.run do
@@ -950,8 +1035,102 @@ def colorUnitsWith (gd : GraphData) (cr : CoalResult) (units : Array ColorUnit)
               else hh := true
           | none => pure ()
       return (fm, hh)
-    -- Pass 1.5: reserve exclusive low slots for hot repeated `pureConst` units BEFORE Pass 2.
+    -- Pass 2: greedily color all non-hotConst units in descending per-slot weight order,
+    -- packing the hottest live webs into hardware-pinnable low slots `0..4` and `5..7` first.
+    for ui in sortedIdx do
+      let u := units.getD ui ⟨#[], 0, 0, 0⟩
+      let firstW := (u.members.getD 0 (0, 0)).1
+      if (colors.getD firstW none).isNone && !(isHotConstUnit ui) then
+        let mut maxOff := 0
+        for (_, off) in u.members do
+          if off > maxOff then maxOff := off
+        let span := maxOff + 1
+        let mut incPrefs : Array Nat := #[]
+        let mut hotPrefs : Array Nat := #[]
+        let mut coldPrefs : Array Nat := #[]
+        let mut anyHintW := false
+        let mut uMaxPcW := 0
+        for (w, _) in u.members do
+          uMaxPcW := max uMaxPcW (cr.maxPcW.getD w 0)
+        for (w, off) in u.members do
+          for hw in cr.incHints.getD w #[] do
+            let rhw := cr.par.getD hw hw
+            if let some hc := colors.getD rhw none then
+              if hc ≥ off then
+                let b := hc - off
+                if !incPrefs.contains b then incPrefs := incPrefs.push b
+          let hws := cr.hintWeights.getD w #[]
+          if !hws.isEmpty then
+            anyHintW := true
+            for (hw, wt) in hws do
+              let rhw := cr.par.getD hw hw
+              if let some hc := colors.getD rhw none then
+                if hc ≥ off then
+                  let b := hc - off
+                  if wt ≥ uMaxPcW && wt * 8 ≥ u.weight then
+                    if !hotPrefs.contains b then hotPrefs := hotPrefs.push b
+                  else
+                    if !coldPrefs.contains b then coldPrefs := coldPrefs.push b
+          else if !anyHintW then
+            for hw in cr.hints.getD w #[] do
+              let rhw := cr.par.getD hw hw
+              if let some hc := colors.getD rhw none then
+                if hc ≥ off then
+                  let b := hc - off
+                  if !hotPrefs.contains b then hotPrefs := hotPrefs.push b
+        let (forbMask, hasHigh) := mkMasks u colors
+        let isValidB (b : Nat) : Bool :=
+          if b < 64 then (forbMask &&& (1 <<< (UInt64.ofNat b))) == 0
+          else if !hasHigh then true
+          else baseValid cr colors u.members b
+        let bestIn (ps : Array Nat) (maxEnd : Nat) : Option Nat := Id.run do
+          let mut best : Option Nat := none
+          for b in ps do
+            if b + span ≤ maxEnd && isValidB b then
+              match best with
+              | none => best := some b
+              | some b0 => if b < b0 then best := some b
+          return best
+        let lim := gd.numWebs + span + 16
+        let pickBase : Option Nat := Id.run do
+          if let some b := bestIn incPrefs 64 then return some b
+          if preferHintsFirst then
+            if let some b := bestIn hotPrefs 64 then return some b
+            if let some b := bestIn coldPrefs 64 then return some b
+          if let some b := bestIn hotPrefs 5 then return some b
+          if let some b := bestIn coldPrefs 5 then return some b
+          if let some b := bestIn hotPrefs 8 then return some b
+          for b in [:5] do
+            if b + span ≤ 5 && isValidB b then return some b
+          if let some b := bestIn hotPrefs 16 then return some b
+          if let some b := bestIn coldPrefs 8 then return some b
+          for b in [5:8] do
+            if b + span ≤ 8 && isValidB b then return some b
+          if let some b := bestIn coldPrefs 16 then return some b
+          for b in [8:16] do
+            if b + span ≤ 16 && isValidB b then return some b
+          if let some b := bestIn hotPrefs 64 then return some b
+          if let some b := bestIn coldPrefs 64 then return some b
+          for b in [16:64] do
+            if b + span ≤ 64 && isValidB b then return some b
+          if let some b := bestIn hotPrefs lim then return some b
+          if let some b := bestIn coldPrefs lim then return some b
+          for b in [:lim] do
+            if isValidB b then return some b
+          return none
+        match pickBase with
+        | none => ok := false
+        | some b =>
+          for (w, off) in u.members do
+            let c := b + off
+            colors := colors.setIfInBounds w (some c)
+            if c < 64 then usedNonConstMask := usedNonConstMask ||| (1 <<< UInt64.ofNat c)
+    -- Pass 2.5: assign dedicated exclusive slots in `[:64]` for hot repeated `pureConst` units
+    -- AFTER Pass 2, choosing slots disjoint from `usedNonConst` (automatically `>= 8` whenever
+    -- `Pass 2` uses `>= 8` slots, while keeping small frames hole-free and giant `>= 64`-slot
+    -- frames bounded by reusing non-interfering `b >= 8` slots).
     if useConstPool && hotConsts.size > 0 then
+      let mut constSlot : Array (Option UInt64) := Array.replicate 64 none
       for ui in sortedIdx do
         let u := units.getD ui ⟨#[], 0, 0, 0⟩
         let firstW := (u.members.getD 0 (0, 0)).1
@@ -970,67 +1149,24 @@ def colorUnitsWith (gd : GraphData) (cr : CoalResult) (units : Array ColorUnit)
               if picked.isNone then
                 for b in [:64] do
                   if picked.isNone && (constSlot.getD b none).isNone &&
-                      (preUsedMask &&& (1 <<< UInt64.ofNat b)) == 0 && isV b then
+                      (usedNonConstMask &&& (1 <<< UInt64.ofNat b)) == 0 && isV b then
                     picked := some b
-              if let some b := picked then
-                if b < 64 && (constSlot.getD b none).isNone then
+              if picked.isNone then
+                let lim := max 64 (gd.numWebs + 16)
+                for b in [8:lim] do
+                  if picked.isNone && isV b then picked := some b
+                if picked.isNone then
+                  for b in [:8] do
+                    if picked.isNone && isV b then picked := some b
+              match picked with
+              | none => ok := false
+              | some b =>
+                if b < 64 && (constSlot.getD b none).isNone &&
+                    (usedNonConstMask &&& (1 <<< UInt64.ofNat b)) == 0 then
                   constSlot := constSlot.setIfInBounds b (some c)
                   constMask := constMask ||| (1 <<< UInt64.ofNat b)
                 for (w, off) in u.members do
                   colors := colors.setIfInBounds w (some (b + off))
-    -- Pass 2: greedily color remaining non-const / single-use units.
-    for ui in sortedIdx do
-      let u := units.getD ui ⟨#[], 0, 0, 0⟩
-      let firstW := (u.members.getD 0 (0, 0)).1
-      if (colors.getD firstW none).isNone then
-        let mut maxOff := 0
-        for (_, off) in u.members do
-          if off > maxOff then maxOff := off
-        let span := maxOff + 1
-        let mut prefs : Array Nat := #[]
-        for (w, off) in u.members do
-          for hw in cr.hints.getD w #[] do
-            let rhw := cr.par.getD hw hw
-            match colors.getD rhw none with
-            | some hc =>
-              if hc ≥ off then
-                let b := hc - off
-                if !prefs.contains b then prefs := prefs.push b
-            | none => pure ()
-        let (forbMask, hasHigh) := mkMasks u colors
-        let isValidB (b : Nat) : Bool :=
-          if b < 64 then (forbMask &&& (1 <<< (UInt64.ofNat b))) == 0
-          else if !hasHigh then true
-          else baseValid cr colors u.members b
-        let noRes (b : Nat) : Bool :=
-          !useConstPool ||
-          u.members.all fun (_, off) =>
-            let s := b + off
-            s ≥ 64 || (constMask &&& (1 <<< UInt64.ofNat s)) == 0
-        let pickBase : Option Nat := Id.run do
-          if preferHintsFirst then
-            for b in prefs do
-              if b + span ≤ 64 && noRes b && isValidB b then return some b
-          else
-            for b in prefs do
-              if b + span ≤ 16 && noRes b && isValidB b then return some b
-          for b in [:16] do
-            if b + span ≤ 16 && noRes b && isValidB b then return some b
-          for b in prefs do
-            if noRes b && isValidB b then return some b
-          for b in [:64] do
-            if noRes b && isValidB b then return some b
-          for b in prefs do
-            if isValidB b then return some b
-          let lim := gd.numWebs + span + 16
-          for b in [:lim] do
-            if isValidB b then return some b
-          return none
-        match pickBase with
-        | none => ok := false
-        | some b =>
-          for (w, off) in u.members do
-            colors := colors.setIfInBounds w (some (b + off))
     if !ok then return none
     let mut out := Array.replicate gd.numWebs 0
     for w in [:gd.numWebs] do
