@@ -25,8 +25,9 @@ meta import LeanQbe.T.Notation
 /-!
 # FastInterp Slot Allocation Core Differential & Synergy Tests (`SlotAlloc.Core`)
 
-Sharded from `FastInterpSlotAllocTest` (Sections 1, 2, & 3): `collatzFiMod`, multi-fn `scaleMod`,
-and `zext`-elimination + `ld4x`/`incjlt` synergy checks (`zextLoopMod`, `zextBlockProg`) with
+Sharded from `FastInterpSlotAllocTest` (Sections 1, 2, 3, & 3b): `collatzFiMod`, multi-fn
+`scaleMod`, `zext`-elimination + `ld4x`/`incjlt` synergy checks (`zextLoopMod`, `zextBlockProg`),
+and hot-loop low-slot (`0..4` / `0..7`) packing regression tests (`hotConstNoStealProg`) with
 0 Kissat imports.
 -/
 
@@ -58,6 +59,37 @@ private def countIncJlt (code : Array Instr) : Nat :=
 
 private def countLd4x (code : Array Instr) : Nat :=
   code.foldl (fun c ins => match ins with | .ld4x .. => c + 1 | _ => c) 0
+
+private def instrAllSlots (fns : Array FnInfo) (fn : FnInfo) (ins : Instr) : List Nat :=
+  let uses := instrUses fns fn ins
+  let d0 := match instrDef0? ins with | some s => [s.toNat] | none => []
+  let d1 := match instrDef1? ins with | some s => [s.toNat] | none => []
+  let cret := match ins with
+    | .call fnIdx _ retBase =>
+      match fns[fnIdx.toNat]? with
+      | some c => (List.range c.retCount.toNat).map (retBase.toNat + ·)
+      | none => []
+    | _ => []
+  uses ++ d0 ++ d1 ++ cret
+
+/-- Loop-weighted operand slot coverage `(lt5, lt6, lt8, total)` across all functions in `P`. -/
+private def weightedSlotCoverage (P : Prog) : Nat × Nat × Nat × Nat := Id.run do
+  let mut w5 := 0
+  let mut w6 := 0
+  let mut w8 := 0
+  let mut wt := 0
+  for fi in [:P.fns.size] do
+    let fn := P.fns[fi]!
+    let sl := extractSlice P.code fn
+    let pws := computePcWeights fn.entry.toNat sl
+    for k in [:sl.size] do
+      let w := pws.getD k 1
+      for s in instrAllSlots P.fns fn sl[k]! do
+        wt := wt + w
+        if s < 5 then w5 := w5 + w
+        if s < 6 then w6 := w6 + w
+        if s < 8 then w8 := w8 + w
+  return (w5, w6, w8, wt)
 
 /-! ## 1. Differential `collatzFiMod`: Raw vs `slotAlloc` vs `slotAlloc.fuse` -/
 
@@ -349,5 +381,53 @@ private def zextBlockProg : Prog := {
     runRes pSa "zext_loop" [0, 4] == some [100] &&
     runRes pSaF "zext_loop" [0, 4] == some [100]
   | .error _ => false
+
+/-! ## 3b. Hot-Loop Low-Slot (`0..4` / `0..7`) Packing Regression Tests -/
+
+private def hotConstNoStealProg : Prog := {
+  -- `arity = 1` (slot 0 = n). Repeated pure constants `c1..c4` (defined twice outside loop so they
+  -- enter `hotConsts`) must NOT steal `s0..s7` from the 7 live hot loop variables (`v1..v7`).
+  code := #[
+    .movI 10 111, .movI 11 222, .movI 12 333, .movI 13 444,
+    .addM 14 0 10 fullMask64, .addM 14 14 11 fullMask64,
+    .addM 14 14 12 fullMask64, .addM 14 14 13 fullMask64,
+    .movI 1 0, .movI 2 1, .movI 3 2, .movI 4 3, .movI 5 4, .movI 6 5, .movI 7 6,
+    -- Hot loop (PC 15..25): uses/updates `1..7` and compares `1 < 0`.
+    .addM 2 2 1 fullMask64,
+    .xor 3 3 2,
+    .addM 4 4 3 fullMask64,
+    .xor 5 5 4,
+    .addM 6 6 5 fullMask64,
+    .xor 7 7 6,
+    .addI 1 1 1 fullMask64,
+    .jult 1 0 15,
+    -- Second cold use of the same 4 constants after loop so `cnts >= 2`.
+    .movI 20 111, .movI 21 222, .movI 22 333, .movI 23 444,
+    .addM 7 7 20 fullMask64, .addM 7 7 21 fullMask64,
+    .addM 7 7 22 fullMask64, .addM 7 7 23 fullMask64,
+    .addM 7 7 14 fullMask64,
+    .ret 7
+  ]
+  fns := #[⟨0, 33, 1, 1, 24⟩]
+  fnNames := #["hot_const_no_steal"]
+}
+
+#guard
+  let m : Mem 64 := ([] : List UInt8).At 0#64
+  let runRes (P : Prog) (args : List UInt64) : Option (List UInt64) :=
+    match AVM.run P 2000 (AVM.init P "hot_const_no_steal" args m) with
+    | .done vs _ => some vs
+    | _ => none
+  let pSa := FastInterp.slotAlloc hotConstNoStealProg
+  let pSaF := FastInterp.fuse pSa
+  let (w5, _, w8, wt) := weightedSlotCoverage pSaF
+  pSa.wf && pSa.closed &&
+  wt > 0 &&
+  -- All 7 hot loop variables + entry arg `0` fit completely inside `s0..s7` (`>= 95%` `<8`!).
+  w8 * 100 ≥ wt * 95 &&
+  w5 * 100 ≥ wt * 55 &&
+  [0, 1, 5, 10].all fun n =>
+    runRes hotConstNoStealProg [n] == runRes pSa [n] &&
+    runRes hotConstNoStealProg [n] == runRes pSaF [n]
 
 end LeanQbeTest.T.FastInterp.SlotAlloc.Core

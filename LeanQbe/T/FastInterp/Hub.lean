@@ -36,6 +36,8 @@ public import LeanQbe.T.FastInterp.LimbKernelBodyLemmas
 public import LeanQbe.T.FastInterp.LimbKernelLemmas
 public import LeanQbe.T.FastInterp.LimbKernelLoopLemmas
 public import LeanQbe.T.FastInterp.Mem
+public import LeanQbe.T.FastInterp.MemKernel
+public import LeanQbe.T.FastInterp.MemKernelLemmas
 public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.FastInterp.NatDivKernel
 public import LeanQbe.T.FastInterp.NatDivKernelLemmas
@@ -45,6 +47,11 @@ public import LeanQbe.T.FastInterp.OpSimLemmas
 public import LeanQbe.T.FastInterp.Pack64
 public import LeanQbe.T.FastInterp.Pack64Dec
 public import LeanQbe.T.FastInterp.Pack64Lemmas
+public import LeanQbe.T.FastInterp.Pack64LimbLemmas
+public import LeanQbe.T.FastInterp.Pack64NatDiv
+public import LeanQbe.T.FastInterp.Pack64NatDivCodec
+public import LeanQbe.T.FastInterp.Pack64NatDivLemmas
+public import LeanQbe.T.FastInterp.Pack64NatDivLoops
 public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.ParallelCompile

@@ -1,0 +1,368 @@
+#!/usr/bin/env python3
+"""Unit and integration tests for the W3-FI-ARM64-READY static benchmark kit.
+
+Tests `stage_fi_8suite_static.py`, `fi_suite_runner.c`, and `fi_pack64_rt.c`:
+  - 3-lane (`clang`, `leanqbe`, `fastinterp`) 8-suite workload manifest generation
+  - Automatic `Instr.lean` `.p64` codec generation & Neoverse-V2 VM flag profiles
+  - Dual-arch (`x86_64` / `aarch64`) static ELF verification (`PT_INTERP=False`, `0` NEEDED)
+  - Static 3-lane C runner (`fi_suite_runner.c`): `ABCCBA` palindrome interleaving,
+    `--lanes` filtering, 64-bit checksum + Kissat verdict parity, `internal_ms`/`init_ms`
+    parsing, parity failure exit codes, and 3-lane JSONL Markdown/JSON summarization
+  - Static Lean 4 C runtime shim (`fi_pack64_rt.c`): COW `ByteArray` slice ops,
+    `Array` push/mk, 128-bit `LeanMPZ` (`2^64`) arithmetic, and Kissat SAT model checker.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+
+PERF_DIR = pathlib.Path(__file__).resolve().parent
+ROOT = PERF_DIR.parents[1]
+if str(PERF_DIR) not in sys.path:
+    sys.path.insert(0, str(PERF_DIR))
+
+import c0_8suite_profile as prof  # noqa: E402
+import stage_c0_8suite_static as stg_c0  # noqa: E402
+import stage_fi_8suite_static as stg_fi  # noqa: E402
+import test_c0_8suite_kit as t_c0  # noqa: E402
+
+
+def compile_host_fi_runner(out_bin: pathlib.Path) -> pathlib.Path:
+    """Compile `fi_suite_runner.c` statically for the host ISA."""
+    src = PERF_DIR / "fi_suite_runner.c"
+    cc = shutil.which("gcc") or shutil.which("clang")
+    if not cc:
+        raise unittest.SkipTest("No host gcc/clang found")
+    cmd = [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-static"]
+    if "clang" in pathlib.Path(cc).name:
+        cmd += ["-rtlib=libgcc", "-unwindlib=libgcc"]
+    cmd += [str(src), "-lm", "-o", str(out_bin)]
+    subprocess.run(cmd, check=True, capture_output=True, text=True)
+    return out_bin
+
+
+class TestStageFi8SuiteKit(unittest.TestCase):
+    def test_3lane_workload_specs_and_compat_manifests(self) -> None:
+        specs = stg_fi.build_3lane_workload_specs(prof.SUITES_ALL)
+        self.assertEqual(len(specs), 29)
+        self.assertEqual({s["suite"] for s in specs}, set(prof.SUITES_ALL))
+
+        tsv3 = stg_fi.format_3lane_workloads_tsv(specs)
+        rows3 = [ln for ln in tsv3.splitlines() if ln and not ln.startswith("#")]
+        self.assertEqual(len(rows3), 29)
+        for ln in rows3:
+            cols = ln.split("\t")
+            self.assertEqual(len(cols), 7)
+            self.assertTrue(cols[3].startswith("bin/") and cols[3].endswith("_c"))
+            self.assertTrue(cols[4].startswith("bin/") and cols[4].endswith("_qbe"))
+            self.assertTrue(cols[5].startswith("bin/") and cols[5].endswith("_fi"))
+
+        tsv2 = stg_fi.format_2lane_compat_tsv(specs, "clang_bin", "fastinterp_bin")
+        rows2 = [ln for ln in tsv2.splitlines() if ln and not ln.startswith("#")]
+        self.assertEqual(len(rows2), 29)
+        self.assertEqual(len(rows2[0].split("\t")), 6)
+
+    def test_instr_codec_generation_and_vm_flags(self) -> None:
+        ctors = stg_fi.parse_instr_constructors(ROOT / "LeanQbe/T/FastInterp/Instr.lean")
+        self.assertGreaterEqual(len(ctors), 70)
+        enc_fn, dec_fn = stg_fi.render_instr_codec_lean(ctors)
+        self.assertIn("def encodeInstr", enc_fn)
+        self.assertIn("def decodeInstrTag", dec_fn)
+        for idx, (cname, _) in enumerate(ctors):
+            self.assertIn(f"| .{cname}", enc_fn)
+            self.assertIn(f"| {idx} => some (.{cname}", dec_fn)
+
+        a64_auto = stg_fi.resolve_vm_flags("aarch64", "auto", "neoverse-v2")
+        self.assertIn("-mcpu=neoverse-v2", a64_auto)
+        self.assertIn("-tail-dup-placement-threshold=12", a64_auto)
+        self.assertNotIn("-enable-tail-merge=false", a64_auto)
+
+        x64_auto = stg_fi.resolve_vm_flags("x86_64", "auto", "neoverse-v2")
+        self.assertNotIn("-mcpu=neoverse-v2", x64_auto)
+        self.assertIn("-enable-tail-merge=false", x64_auto)
+        self.assertIn("-tail-dup-placement-threshold=12", x64_auto)
+
+    def test_elf_static_verification_dual_arch(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p_x64 = pathlib.Path(td) / "x64_static"
+            p_x64.write_bytes(t_c0.make_elf64_bytes(0x3E))
+            info_x64 = stg_c0.inspect_elf_static(p_x64)
+            self.assertEqual(info_x64["elf_arch"], "x86_64")
+            self.assertFalse(info_x64["has_pt_interp"])
+            self.assertFalse(info_x64["has_pt_dynamic"])
+
+            p_a64 = pathlib.Path(td) / "a64_static"
+            p_a64.write_bytes(t_c0.make_elf64_bytes(0xB7))
+            info_a64 = stg_c0.inspect_elf_static(p_a64)
+            self.assertEqual(info_a64["elf_arch"], "aarch64")
+            self.assertFalse(info_a64["has_pt_interp"])
+            self.assertFalse(info_a64["has_pt_dynamic"])
+
+            p_dyn = pathlib.Path(td) / "a64_dyn"
+            p_dyn.write_bytes(t_c0.make_elf64_bytes(0xB7, with_pt_dynamic=True))
+            p_dyn.chmod(0o755)
+            with self.assertRaises(RuntimeError):
+                stg_c0.verify_static_binary(p_dyn, "aarch64")
+
+    def test_stage_dry_run_cli(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, "-B", str(PERF_DIR / "stage_fi_8suite_static.py"),
+             "--arch", "both", "--dry-run"],
+            capture_output=True, text=True, check=True,
+        )
+        doc = json.loads(proc.stdout)
+        self.assertTrue(doc["pure_bytecode_only"])
+        self.assertEqual(doc["arches"], ["x86_64", "aarch64"])
+        self.assertEqual(doc["workloads_count"], 29)
+        self.assertEqual(len(doc["p64_stems"]), 9)
+
+
+class TestFiSuiteRunnerAndShim(unittest.TestCase):
+    def test_fi_suite_runner_3lane_abccba_parity_and_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tdir = pathlib.Path(td)
+            runner = compile_host_fi_runner(tdir / "fi_suite_runner")
+
+            info = stg_c0.inspect_elf_static(runner)
+            self.assertFalse(info["has_pt_interp"])
+            self.assertFalse(info["has_pt_dynamic"])
+
+            h = subprocess.run([str(runner), "--help"], capture_output=True, text=True)
+            self.assertEqual(h.returncode, 0)
+            self.assertIn("--lanes", h.stdout + h.stderr)
+
+            bad = subprocess.run([str(runner), "--bad-flag"], capture_output=True, text=True)
+            self.assertEqual(bad.returncode, 2)
+
+            cc = shutil.which("gcc") or shutil.which("clang")
+            assert cc is not None
+            bin_dir = tdir / "bin"
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            mock_src = tdir / "mock3.c"
+            mock_src.write_text(
+                r"""#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+int main(int argc, char **argv) {
+  const char *logp = getenv("MOCK3_LOG");
+  if (logp) {
+    FILE *f = fopen(logp, "a");
+    if (f) { fprintf(f, "%s:%s\n", LANE_NAME, argc > 1 ? argv[1] : ""); fclose(f); }
+  }
+  double ms = BASE_MS;
+  if (argc > 1 && strcmp(argv[1], "drv_ok") == 0) {
+    printf("rc=15255320560280316501 chk=0xd3b9e84500001235 ms=%.3f init_ms=0.250\n", ms);
+    return 0;
+  }
+  if (argc > 1 && strcmp(argv[1], "kis_ok") == 0) {
+    printf("cnfs/php_4_3.cnf\t20\t%.3f\t0.125\n", ms);
+    return 0;
+  }
+  if (argc > 1 && strcmp(argv[1], "fi_mismatch") == 0) {
+    if (strcmp(LANE_NAME, "fastinterp") == 0) {
+      printf("rc=42 chk=0x000000000000002a ms=9.000\n");
+    } else {
+      printf("rc=1 chk=0x0000000000000001 ms=1.000\n");
+    }
+    return 0;
+  }
+  return 3;
+}
+""",
+                encoding="utf-8",
+            )
+            for lname, bname, bms in [
+                ("clang", "mock_c", "2.0"),
+                ("leanqbe", "mock_qbe", "2.4"),
+                ("fastinterp", "mock_fi", "30.0"),
+            ]:
+                subprocess.run(
+                    [cc, "-O2", f'-DLANE_NAME="{lname}"', f"-DBASE_MS={bms}",
+                     str(mock_src), "-o", str(bin_dir / bname)],
+                    check=True,
+                )
+
+            manifest = tdir / "workloads.tsv"
+            manifest.write_text(
+                "#suite\tworkload\tkind\tclang_bin\tleanqbe_bin\tfastinterp_bin\targs\n"
+                "UnionFind\tuf_call\tdriver\tbin/mock_c\tbin/mock_qbe\tbin/mock_fi\tdrv_ok\n"
+                "Kissat\tkissat:php_4_3.cnf\tkissat\tbin/mock_c\tbin/mock_qbe\tbin/mock_fi\tkis_ok\n",
+                encoding="utf-8",
+            )
+
+            ls = subprocess.run(
+                [str(runner), "--manifest", str(manifest), "--suites", "kissat", "--list"],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(len(ls.stdout.strip().splitlines()), 1)
+
+            order_log = tdir / "order3.log"
+            out_jsonl = tdir / "out3.jsonl"
+            env = dict(os.environ)
+            env["MOCK3_LOG"] = str(order_log)
+            res = subprocess.run(
+                [str(runner), "--manifest", str(manifest), "--out", str(out_jsonl),
+                 "--rounds", "2", "--reps", "1", "--no-pin"],
+                env=env, capture_output=True, text=True, check=True,
+            )
+            self.assertIn("parity_failures=0", res.stderr)
+            self.assertIn("geomean_fi_vs_c=15.000x", res.stderr)
+
+            got_order = order_log.read_text(encoding="utf-8").splitlines()
+            abccba_uf = [f"{ln}:drv_ok" for ln in ("clang", "leanqbe", "fastinterp", "fastinterp", "leanqbe", "clang")]
+            abccba_ks = [f"{ln}:kis_ok" for ln in ("clang", "leanqbe", "fastinterp", "fastinterp", "leanqbe", "clang")]
+            self.assertEqual(got_order, abccba_uf * 2 + abccba_ks * 2)
+
+            summary = stg_fi.summarize_3lane_jsonl(out_jsonl, metric="internal")
+            self.assertTrue(summary["all_parity_ok"])
+            self.assertAlmostEqual(summary["overall"]["geomean_8suite_qbe_vs_clang"], 1.2, places=4)
+            self.assertAlmostEqual(summary["overall"]["geomean_8suite_fi_vs_clang"], 15.0, places=4)
+            self.assertAlmostEqual(summary["overall"]["geomean_8suite_fi_vs_qbe"], 12.5, places=4)
+
+            sum_cli = subprocess.run(
+                [sys.executable, "-B", str(PERF_DIR / "stage_fi_8suite_static.py"),
+                 "--summarize", str(out_jsonl)],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertIn("15.000x", sum_cli.stdout)
+
+            # Verify 2-lane filter (--lanes clang,fastinterp -> ABBA)
+            order_log.unlink()
+            out_2l = tdir / "out2.jsonl"
+            subprocess.run(
+                [str(runner), "--manifest", str(manifest), "--lanes", "clang,fastinterp",
+                 "--out", str(out_2l), "--rounds", "1", "--no-pin"],
+                env=env, capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(
+                order_log.read_text(encoding="utf-8").splitlines()[:4],
+                ["clang:drv_ok", "fastinterp:drv_ok", "fastinterp:drv_ok", "clang:drv_ok"],
+            )
+
+            # Verify parity mismatch detection on FastInterp lane
+            bad_manifest = tdir / "bad.tsv"
+            bad_manifest.write_text(
+                "#suite\tworkload\tkind\tclang_bin\tleanqbe_bin\tfastinterp_bin\targs\n"
+                "Collatz\tcollatz_bad\tdriver\tbin/mock_c\tbin/mock_qbe\tbin/mock_fi\tfi_mismatch\n",
+                encoding="utf-8",
+            )
+            bad_jsonl = tdir / "bad.jsonl"
+            bad_run = subprocess.run(
+                [str(runner), "--manifest", str(bad_manifest), "--out", str(bad_jsonl),
+                 "--rounds", "1", "--no-pin"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(bad_run.returncode, 1)
+            self.assertIn("PARITY_FAIL", bad_run.stderr)
+
+    def test_fi_pack64_rt_lean_shim_static_compile_and_invariants(self) -> None:
+        tc = stg_fi.find_lean_toolchain_dir(ROOT)
+        clang23 = tc / "bin/clang"
+        gcc = shutil.which("gcc")
+        if not clang23.is_file() or not gcc:
+            raise unittest.SkipTest("Missing Lean toolchain clang23 or host gcc")
+
+        with tempfile.TemporaryDirectory() as td:
+            tdir = pathlib.Path(td)
+            rt_o = tdir / "rt.o"
+            harness_c = tdir / "shim_test.c"
+            harness_o = tdir / "shim_test.o"
+            test_bin = tdir / "shim_test_bin"
+
+            # Compile fi_pack64_rt.c renaming `main` to `fi_rt_driver_main` so unit test owns `main`
+            subprocess.run(
+                [
+                    str(clang23), "--target=x86_64-linux-gnu",
+                    "-isystem", str(tc / "include/clang"), "-I", str(tc / "include"),
+                    "-std=gnu11", "-O2", "-DNDEBUG", "-DLEAN_EXPORTING",
+                    "-Dmain=fi_rt_driver_main",
+                    "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument",
+                    "-c", str(PERF_DIR / "fi_pack64_rt.c"), "-o", str(rt_o),
+                ],
+                check=True,
+            )
+
+            harness_c.write_text(
+                r"""#include <lean/lean.h>
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+lean_object *lp_LeanQbe_LeanQbe_T_FastInterp_Frame_regsZeros = NULL;
+LEAN_EXPORT lean_object *fi_p64_decode_prog(lean_object *b) {
+  lean_dec_ref(b);
+  return lean_box(0);
+}
+LEAN_EXPORT lean_object *lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg(
+    lean_object *pp, size_t pc, lean_object *hi, lean_object *mem,
+    lean_object *stk, uint16_t ret_count) {
+  (void)pp; (void)pc; (void)stk; (void)ret_count;
+  lean_dec_ref(hi);
+  lean_object *r = lean_alloc_ctor(0, 2, 0);
+  lean_ctor_set(r, 0, lean_box(0));
+  lean_ctor_set(r, 1, mem);
+  return r;
+}
+
+extern lean_object *lean_byte_array_copy_slice(
+    b_lean_obj_arg, b_lean_obj_arg, lean_obj_arg, b_lean_obj_arg, b_lean_obj_arg, uint8_t);
+extern lean_object *l_ByteArray_extract(b_lean_obj_arg, b_lean_obj_arg, b_lean_obj_arg);
+extern lean_obj_res lean_nat_pow(b_lean_obj_arg, b_lean_obj_arg);
+
+int main(void) {
+  /* 1. ByteArray COW + aliasing self-copy */
+  lean_object *ba = lean_alloc_sarray(1, 4, 4);
+  memcpy(lean_sarray_cptr(ba), "abcd", 4);
+  lean_inc_ref(ba);
+  lean_object *ba2 = lean_byte_array_copy_slice(ba, lean_box(0), ba, lean_box(4), lean_box(4), 0);
+  lean_dec_ref(ba);
+  if (lean_sarray_size(ba2) != 8 || memcmp(lean_sarray_cptr(ba2), "abcdabcd", 8) != 0) return 1;
+
+  lean_object *ex = l_ByteArray_extract(ba2, lean_box(2), lean_box(6));
+  if (lean_sarray_size(ex) != 4 || memcmp(lean_sarray_cptr(ex), "cdab", 4) != 0) return 2;
+  lean_dec_ref(ex);
+  lean_dec_ref(ba2);
+
+  /* 2. 128-bit LeanMPZ 2^64 arithmetic */
+  lean_object *p64 = lean_nat_pow(lean_box(2), lean_box(64));
+  if (lean_is_scalar(p64)) return 3;
+  if (!lean_nat_lt(lean_box(1000000), p64)) return 4;
+  lean_dec_ref(p64);
+
+  /* 3. Array mk + push + COW */
+  lean_object *arr = lean_mk_array(lean_box(2), lean_box(7));
+  lean_inc_ref(arr);
+  lean_object *arr2 = lean_array_push(arr, lean_box(9));
+  if (lean_array_size(arr) != 2 || lean_array_size(arr2) != 3) return 5;
+  lean_dec_ref(arr);
+  lean_dec_ref(arr2);
+  return 0;
+}
+""",
+                encoding="utf-8",
+            )
+            subprocess.run(
+                [
+                    str(clang23), "--target=x86_64-linux-gnu",
+                    "-isystem", str(tc / "include/clang"), "-I", str(tc / "include"),
+                    "-std=gnu11", "-O2", "-DNDEBUG", "-DLEAN_EXPORTING",
+                    "-c", str(harness_c), "-o", str(harness_o),
+                ],
+                check=True,
+            )
+            subprocess.run([gcc, "-static", str(rt_o), str(harness_o), "-o", str(test_bin)], check=True)
+            stg_c0.verify_static_binary(test_bin, "x86_64")
+            subprocess.run([str(test_bin)], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

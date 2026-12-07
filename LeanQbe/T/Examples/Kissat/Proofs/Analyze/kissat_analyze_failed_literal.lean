@@ -280,7 +280,7 @@ public theorem kissat_analyze_failed_literal_wp_framed (Γ : Env)
     (hBump : ∀ a m Q X, flBumpSpecWith F ExtRel a m Q X →
       Γ "kissat_bump_analyzed" [i64, .bool] [] a m Q X)
     (hBt : ∀ a m Q X, flBacktrack0SpecWith F P_w a m Q X →
-      Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
+      Γ "kissat_backtrack_without_updating_phases" [i64, i64] [] a m Q X)
     (hAssign : ∀ a m Q X, flAssign0SpecWith F a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     (hTick : ∀ a m Q X, flHdrVoidSpecWith F [] a m Q X →
@@ -667,8 +667,8 @@ public theorem kissat_analyze_failed_literal_wp (Γ : Env)
       Γ "kissat_reset_analyzed" [i64] [] a m Q X)
     (hBump : ∀ a m Q X, bumpAnalyzedSpec a m Q X →
       Γ "kissat_bump_analyzed" [i64, .bool] [] a m Q X)
-    (hBt : ∀ a m Q X, btAfterConfl0Spec a m Q X →
-      Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
+    (hBt : ∀ a m Q X, Spec.Backtrack.backtrackWithoutUpdatingPhasesSpec a m Q X →
+      Γ "kissat_backtrack_without_updating_phases" [i64, i64] [] a m Q X)
     (hAssign : ∀ a m Q X, assignAtLevel0Spec a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     (hTick : ∀ a m Q X, hdrScratchVoidSpec [] a m Q X →
@@ -686,7 +686,7 @@ public theorem kissat_analyze_failed_literal_wp (Γ : Env)
       (fun a m Q X hs => hBump a m Q X
         (flBumpSpecWith_of_spec (fun _ _ _ _ _ _ => rfl) a m Q X hs))
       (fun a m Q X hs => hBt a m Q X
-        (flBacktrack0SpecWith_of_spec (fun _ _ _ _ _ _ => rfl) a m Q X hs))
+        (flBacktrack0SpecWith_of_rawSpec (fun _ _ _ _ _ _ => rfl) a m Q X hs))
       (fun a m Q X hs => hAssign a m Q X
         (flAssign0SpecWith_of_spec (fun _ _ _ _ _ _ => rfl) a m Q X hs))
       (fun a m Q X hs => hTick a m Q X

@@ -85,7 +85,7 @@ public theorem uintPrim_mono {rtArg : LArg} {w : Nat} {op : String} {args : List
 
 /-! ## 2. `uintOfNat_wp` and `uintToNat_wp` -/
 
-private theorem uintOfNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+public theorem uintOfNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {w : Nat} {wa : Word} {aArg : LArg}
     {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt : BitVec 64} {σ : HState}
@@ -153,7 +153,7 @@ private theorem uintOfNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty
         lm_pure hekS
         exact hjok J' rArg ρS m' vr (JEnvAgreeBelow.refl _ J') hrEv ⟨σ', hinv', hm', hK⟩
 
-private theorem uintToNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+public theorem uintToNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {w : Nat} {wa : Word} {aArg : LArg}
     {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt : BitVec 64} {σ : HState}
@@ -275,7 +275,7 @@ private theorem isPhase1UintPrim_1_mem {w : Nat} {op : String} {retTy : LcTy}
     (h : isPhase1UintPrim w op 1 retTy = true) :
     op = "complement" ∨ op = "neg" ∨ op = "ofNat" ∨ op = "ofNatLT" ∨ op = "ofBitVec" ∨
     op = "toUInt8" ∨ op = "toUInt16" ∨ op = "toUInt32" ∨ op = "toUInt64" ∨ op = "toUSize" ∨
-    op = "toNat" ∨ op = "toBitVec" := by
+    op = "toNat" ∨ op = "toBitVec" ∨ op = "repr" := by
   unfold isPhase1UintPrim isPhase1UintPrim.match_1 at h
   dsimp only at h
   revert h
@@ -493,6 +493,7 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
     (hΓ : HCallEnvOk m Δ Γ)
     (hw : w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64)
     (hprim : isPhase1UintPrim w op args.length retTy = true)
+    (hneRepr : op ≠ "repr")
     (hrun : (uintPrim rtArg w op args k).run n = .ok (e, n'))
     (hkMono : ∀ r, LMMono (k r))
     (hrt : LArg.eval ρ i64 rtArg = some rt) (hnrt : argIdsBelow rtArg n)
@@ -514,7 +515,7 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
     · have haId : argIdsBelow aArg n := hargsIds aArg List.mem_cons_self
       have haW : EvalWordArg ρ aArg wa := hargsEv.2 (aArg, wa) List.mem_cons_self
       rcases isPhase1UintPrim_1_mem hprim with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-          rfl | rfl | rfl | rfl
+          rfl | rfl | rfl | rfl | rfl
       · -- "complement"
         simp only [HUintPrimWp, uintPure?] at hwp
         cases hwa : wa.toBits? w with
@@ -631,6 +632,8 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
         exact uintToNat_wp hΓ hrun hkMono hrt hnrt haId haW hinv hm hwp fun r ek ρ' J' nr nk vr
           σ' m' hnr hek hr hagr hJagr hrEv hinv' hm' hK =>
           hk r ek ρ' J' nr nk 64 vr σ' m' hnr hek hr hagr hJagr hrEv hinv' hm' hK
+      · -- "repr"
+        exact absurd rfl hneRepr
     · simp [EvalWordArgs] at hargsEv
   · rcases ws with _ | ⟨wa, _ | ⟨wb, _ | _⟩⟩
     · simp [EvalWordArgs] at hargsEv

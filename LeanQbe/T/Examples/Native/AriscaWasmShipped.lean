@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Examples.Arisca.Build.GuestWm
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasm
 public import LeanQbe.T.Examples.Native.AriscaWasm
 public import LeanQbe.T.Examples.Native.AriscaInterp
 import LeanQbe.T.Wasm.OrderAcyclic
@@ -33,6 +34,7 @@ namespace LeanQbe.T.Examples.Native.AriscaWasmShipped
 
 open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Native
 open LeanQbe.T.Examples.Arisca.Build.GuestWm
+open LeanQbe.T.Examples.Arisca.Build.GuestWmWasm
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
@@ -220,5 +222,77 @@ public theorem shippedAriscaWasm_tier0_interpBA_returns (fm : FlatModule)
     shippedAriscaWasmProcTier0.Returns #[bs] { rc := 20#64, outs := #[] } ∧
       ∀ prog : Std.Tactic.BVDecide.BVLogicalExpr, BVProg.parse bs = some prog → prog.Unsat :=
   ariscaWasm_tier0_interpBA_returns shippedAriscaWasmGuestPkg fm href bs fuel hdom hrun
+
+/-! ## 3. Kernel-Checked `.wasm` Binary Decode Provenance (`225,273` B) -/
+
+/-- Canonical `225,273`-byte WebAssembly 1.0/2.0 binary (`.wasm`) for the shipped `310`-fn C++20
+ARiSCA guest (`GuestWm.guestWm`). -/
+@[expose] public def shippedAriscaWasmBytes : ByteArray :=
+  guestWmWasmBytes
+
+/-- Normalization configuration for kernel-verified `decodeNormalizeAndLowerWasm` provenance of
+`shippedAriscaWasmBytes`. -/
+@[expose] public def shippedAriscaWasmNormCfg : WNormConfig :=
+  coreNormCfg
+
+/-- Exact byte size of `shippedAriscaWasmBytes` (`225,273` bytes). -/
+public theorem shippedAriscaWasmBytes_size : shippedAriscaWasmBytes.size = 225273 :=
+  guestWmWasmBytes_size
+
+/-- Kernel-checked core `.wasm` binary provenance witness tying `shippedAriscaWasmBytes` directly
+to `shippedAriscaWasmGuestPkg.wm`. -/
+public theorem shippedAriscaWasm_coreBinaryProv :
+    WasmCoreBinaryProv shippedAriscaWasmBytes shippedAriscaWasmGuestPkg.wm :=
+  guestWmCoreBinaryProv
+
+/-- Kernel-checked normalizing `.wasm` binary provenance witness tying `shippedAriscaWasmBytes`
+directly to `shippedAriscaWasmGuestPkg.wm`. -/
+public theorem shippedAriscaWasm_binaryProv :
+    WasmBinaryGuestProv shippedAriscaWasmNormCfg shippedAriscaWasmBytes
+      shippedAriscaWasmGuestPkg.wm :=
+  guestWmBinaryProv
+
+/-- Kernel-checked core `.wasm` decode equality (`decodeWasmBytes`). -/
+public theorem shippedAriscaWasm_decodeWasmBytes :
+    decodeWasmBytes shippedAriscaWasmBytes = .ok shippedAriscaWasmGuestPkg.wm :=
+  guestWm_decodeWasmBytes
+
+/-- Kernel-checked core `.wasm` decode+validate+lower equality (`decodeAndLowerWasm`). -/
+public theorem shippedAriscaWasm_decodeAndLowerWasm :
+    decodeAndLowerWasm shippedAriscaWasmBytes =
+      .ok (shippedAriscaWasmGuestPkg.wm, shippedAriscaWasmGuestPkg.qm) :=
+  guestWm_decodeAndLowerWasm
+
+/-- Kernel-checked normalizing `.wasm` decode equality (`decodeNormalizeWasm`). -/
+public theorem shippedAriscaWasm_decodeNormalizeWasm :
+    decodeNormalizeWasm shippedAriscaWasmNormCfg shippedAriscaWasmBytes =
+      .ok shippedAriscaWasmGuestPkg.wm :=
+  guestWm_decodeNormalizeWasm
+
+/-- Kernel-checked normalizing `.wasm` decode+validate+lower equality
+(`decodeNormalizeAndLowerWasm`), eliminating `build_wasm.py` from the TCB for guest AST extraction.
+-/
+public theorem shippedAriscaWasm_decodeNormalizeAndLowerWasm :
+    decodeNormalizeAndLowerWasm shippedAriscaWasmNormCfg shippedAriscaWasmBytes =
+      .ok (shippedAriscaWasmGuestPkg.wm, shippedAriscaWasmGuestPkg.qm) :=
+  guestWm_decodeNormalizeAndLowerWasm
+
+/-- Universal `Env.semScc` SFI host-memory safety (`auxBytes = 0`) for `shippedAriscaWasmBytes`
+instantiated via `decodeNormalizeAndLowerWasm_semScc`. -/
+public theorem shippedAriscaWasm_decodeNormalizeAndLowerWasm_semScc (Γext : Env) :
+    ∀ i, Env.le
+      (Env.restrict (WasmSandboxEnv shippedAriscaWasmGuestPkg.wm i)
+        (shippedAriscaWasmGuestPkg.qm.fns.map Fn.sig))
+      (Env.semScc shippedAriscaWasmGuestPkg.qm Γext) :=
+  guestWm_decodeNormalizeAndLowerWasm_semScc Γext
+
+/-- Universal state-general `Env.semScc` SFI safety for `shippedAriscaWasmBytes` instantiated via
+`decodeNormalizeAndLowerWasm_state_semScc`. -/
+public theorem shippedAriscaWasm_decodeNormalizeAndLowerWasm_state_semScc (Γext : Env) :
+    ∀ i, Env.le
+      (Env.restrict (WasmSandboxStateEnv shippedAriscaWasmGuestPkg.wm i)
+        (shippedAriscaWasmGuestPkg.qm.fns.map Fn.sig))
+      (Env.semScc shippedAriscaWasmGuestPkg.qm Γext) :=
+  shippedAriscaWasm_binaryProv.state_semScc Γext
 
 end LeanQbe.T.Examples.Native.AriscaWasmShipped

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Generic 128-way threaded-dispatch C pass for Lean-generated `Pack64VM.c`.
+"""Generic 256/128-way threaded-dispatch C pass for Lean-generated `Pack64VM.c`.
 
 Transforms ONLY Lean's generic `if (lean_uint8_dec_eq(op, k) == 0)` dispatch ladder
-inside `lp_*runPackedLoop___redArg` (or `runPackedLoop`) into an exhaustive 128-way
-`switch ((uint8_t)(op & 127U))` (mapping cold escape `255 -> 127`, zero range check)
-so Clang/LLVM tail-duplicates the indirect jump into every bytecode handler.
+inside `lp_*runPackedLoop___redArg` (or `runPackedLoop`) into an exhaustive 256-way
+`switch ((uint8_t)op)` (zero range check, zero `& 127` mask!) or legacy 128-way
+`switch ((uint8_t)(op & 127U))` so Clang/LLVM tail-duplicates the indirect jump into
+every bytecode handler.
 
 Zero input-program knowledge: operates purely on Lean's generic interpreter loop.
 Fails loudly (`ValueError` / non-zero exit) if the expected dispatch structure does
@@ -25,7 +26,10 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-OPT_MARKER = "/* opt_pack64_c: unified 128-way threaded switch */"
+OPT_MARKER_128 = "/* opt_pack64_c: unified 128-way threaded switch */"
+OPT_MARKER_256 = "/* opt_pack64_c: unified 256-way threaded switch */"
+OPT_MARKER_THREADED_256 = "/* opt_pack64_c: unified 256-way direct-threaded dispatch */"
+OPT_MARKER = OPT_MARKER_THREADED_256
 
 DEFAULT_LEANC_ARGS = [
     "-O3",
@@ -67,6 +71,7 @@ class TransformStats:
     num_arms: int
     has_cold_255: bool
     inlined_jps: int
+    table_size: int = 256
 
 
 def _find_matching_brace(text: str, open_idx: int) -> int:
@@ -260,7 +265,7 @@ def _build_switch_128(op_var: str, arms: dict[int, str], fallback_body: str) -> 
     missing_slots = [k for k in range(127) if k not in mapped]
 
     lines: list[str] = [
-        OPT_MARKER,
+        OPT_MARKER_128,
         f"switch ((uint8_t)({op_var} & 127U)) {{",
     ]
     for k in range(127):
@@ -278,17 +283,103 @@ def _build_switch_128(op_var: str, arms: dict[int, str], fallback_body: str) -> 
     return "\n".join(lines), has_cold_255
 
 
+def _build_switch_256(op_var: str, arms: dict[int, str], fallback_body: str) -> tuple[str, bool]:
+    """Build exhaustive 256-way `switch ((uint8_t)op_var)` from parsed `arms`."""
+    bad = sorted(k for k in arms if k < 0 or k > 255)
+    if bad:
+        raise ValueError(f"opcode(s) {bad} out of 256-way uint8 range (expected 0..255)")
+    has_cold_255 = 255 in arms
+    default_body = fallback_body or "goto _start;"
+    missing_slots = [k for k in range(256) if k not in arms]
+
+    lines: list[str] = [
+        OPT_MARKER_256,
+        f"switch ((uint8_t)({op_var})) {{",
+    ]
+    for k in range(256):
+        if k in arms:
+            lines.append(f"case {k}: {{")
+            lines.append(arms[k])
+            lines.append("} break;")
+    for k in missing_slots:
+        lines.append(f"case {k}:")
+    lines.append("default: {")
+    lines.append(default_body)
+    lines.append("} break;")
+    lines.append("}")
+    return "\n".join(lines), has_cold_255
+
+
+def _build_threaded_256(
+    op_var: str,
+    w_var: str,
+    pc_expr: str,
+    arms: dict[int, str],
+    fallback_body: str,
+) -> tuple[str, bool]:
+    """Build exhaustive 256-way direct-threaded computed-goto dispatch (with ISO C switch fallback)."""
+    bad = sorted(k for k in arms if k < 0 or k > 255)
+    if bad:
+        raise ValueError(f"opcode(s) {bad} out of 256-way uint8 range (expected 0..255)")
+    has_cold_255 = 255 in arms
+    default_body = fallback_body or "goto _start;"
+    missing_slots = [k for k in range(256) if k not in arms]
+    jt_entries = ", ".join(f"&&_p64_op_{k}" if k in arms else "&&_p64_def" for k in range(256))
+
+    lines: list[str] = [
+        OPT_MARKER_THREADED_256,
+        "#if defined(__GNUC__) || defined(__clang__)",
+        "#define _P64_CASE(k) _p64_op_##k:",
+        "#define _P64_DEFAULT _p64_def:",
+        "#define _P64_BREAK",
+        f"#define _P64_DISPATCH() do {{ uint8_t _p64_op = lean_byte_array_uget({w_var}, {pc_expr}); "
+        "goto *_p64_jt[_p64_op]; } while (0)",
+        f"static const void * const _p64_jt[256] = {{ {jt_entries} }};",
+        f"goto *_p64_jt[(uint8_t)({op_var})];",
+        "#else",
+        "#define _P64_CASE(k) case k:",
+        "#define _P64_DEFAULT default:",
+        "#define _P64_BREAK break;",
+        "#define _P64_DISPATCH() goto _start",
+        f"switch ((uint8_t)({op_var})) {{",
+        "#endif",
+    ]
+    for k in range(256):
+        if k in arms:
+            lines.append(f"_P64_CASE({k}) {{")
+            lines.append(arms[k])
+            lines.append("} _P64_BREAK")
+    if missing_slots:
+        lines.append("#if !defined(__GNUC__) && !defined(__clang__)")
+        for k in missing_slots:
+            lines.append(f"case {k}:")
+        lines.append("#endif")
+    lines.append("_P64_DEFAULT {")
+    lines.append(default_body)
+    lines.append("} _P64_BREAK")
+    lines.append("#if !defined(__GNUC__) && !defined(__clang__)")
+    lines.append("}")
+    lines.append("#endif")
+    return "\n".join(lines), has_cold_255
+
+
 def transform_pack64_c(
     src: str,
     *,
     min_arms: int = 64,
     allow_already_transformed: bool = False,
+    mode: str = "256",
 ) -> tuple[str, TransformStats]:
-    """Rewrite `runPackedLoop`'s `if`-ladder into an exhaustive 128-way `switch`."""
-    if OPT_MARKER in src:
+    """Rewrite `runPackedLoop`'s `if`-ladder into 256-way direct-threaded dispatch or switch."""
+    if OPT_MARKER_THREADED_256 in src or OPT_MARKER_256 in src or OPT_MARKER_128 in src:
         if allow_already_transformed:
-            return src, TransformStats("already_transformed", "", 128, True, 0)
+            tsize = 128 if OPT_MARKER_128 in src else 256
+            return src, TransformStats("already_transformed", "", tsize, True, 0, tsize)
         raise ValueError("input C file already contains opt_pack64_c transform marker")
+    if mode not in ("256", "threaded256", "switch256", "128", "auto"):
+        raise ValueError(
+            f"unsupported switch mode `{mode}` (expected 256, threaded256, switch256, 128, or auto)"
+        )
 
     matches = list(FUNC_DEF_RE.finditer(src))
     if not matches:
@@ -313,10 +404,35 @@ def transform_pack64_c(
         known[eqvar] = 0
     fallback_body = _materialize_ladder_consts(fallback_body, known, outer_declared)
 
-    switch_code, has_cold_255 = _build_switch_128(op_var, arms, fallback_body)
+    use_threaded = mode in ("256", "threaded256", "auto")
+    if use_threaded:
+        m_uget = re.search(
+            rf"\b{re.escape(op_var)}\s*=\s*lean_byte_array_uget\(\s*"
+            r"([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([^;()]+)\s*\)\s*;",
+            func_body[:span_start],
+        )
+        if not m_uget:
+            raise ValueError(
+                f"could not locate `{op_var} = lean_byte_array_uget(w, pc)` before dispatch ladder"
+            )
+        w_var, pc_expr = m_uget.group(1).strip(), m_uget.group(2).strip()
+        switch_code, has_cold_255 = _build_threaded_256(op_var, w_var, pc_expr, arms, fallback_body)
+        table_size = 256
+    elif mode == "128":
+        switch_code, has_cold_255 = _build_switch_128(op_var, arms, fallback_body)
+        table_size = 128
+    else:
+        switch_code, has_cold_255 = _build_switch_256(op_var, arms, fallback_body)
+        table_size = 256
 
     new_body = func_body[:span_start] + switch_code + func_body[span_end:]
     new_body, inlined_jps = _inline_shared_tail_jps(new_body)
+    if use_threaded:
+        new_body = re.sub(r"\bgoto\s+_start\s*;", "_P64_DISPATCH();", new_body)
+        new_body = (
+            new_body
+            + "\n#undef _P64_CASE\n#undef _P64_DEFAULT\n#undef _P64_BREAK\n#undef _P64_DISPATCH\n"
+        )
 
     out_src = src[: open_brace + 1] + new_body + src[close_brace:]
     stats = TransformStats(
@@ -325,6 +441,7 @@ def transform_pack64_c(
         num_arms=len(arms),
         has_cold_255=has_cold_255,
         inlined_jps=inlined_jps,
+        table_size=table_size,
     )
     return out_src, stats
 
@@ -424,6 +541,12 @@ def run_cli(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", action="store_true", help="Validate transform without writing")
     ap.add_argument("--root", default=None, help="Repo root (default: parent of scripts/)")
     ap.add_argument("--min-arms", type=int, default=64, help="Minimum expected dispatch arms")
+    ap.add_argument(
+        "--mode",
+        choices=("256", "threaded256", "switch256", "128", "auto"),
+        default="256",
+        help="Dispatch mode: 256-way direct-threaded (default), switch256, or legacy 128-way",
+    )
     args = ap.parse_args(argv)
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parent.parent
@@ -436,7 +559,7 @@ def run_cli(argv: list[str] | None = None) -> int:
 
     src = in_path.read_text(encoding="utf-8")
     try:
-        out_src, stats = transform_pack64_c(src, min_arms=args.min_arms)
+        out_src, stats = transform_pack64_c(src, min_arms=args.min_arms, mode=args.mode)
     except ValueError as exc:
         print(f"ERROR: opt_pack64_c failed on `{in_path}`: {exc}", file=sys.stderr)
         return 1
@@ -444,7 +567,7 @@ def run_cli(argv: list[str] | None = None) -> int:
     if args.check:
         print(
             f"opt_pack64_c: check OK ({stats.func_name}; op_var={stats.op_var}, "
-            f"arms={stats.num_arms}, cold_255={stats.has_cold_255}, "
+            f"arms={stats.num_arms}, table={stats.table_size}, cold_255={stats.has_cold_255}, "
             f"inlined_jps={stats.inlined_jps})"
         )
         return 0
@@ -460,7 +583,7 @@ def run_cli(argv: list[str] | None = None) -> int:
             compile_pack64_vm_obj(opt_c, obj_noexport, root, export_syms=False)
         print(
             f"opt_pack64_c: built {obj_export.name} ({stats.func_name}; "
-            f"arms={stats.num_arms}, cold_255={stats.has_cold_255}, "
+            f"arms={stats.num_arms}, table={stats.table_size}, cold_255={stats.has_cold_255}, "
             f"inlined_jps={stats.inlined_jps})"
         )
         return 0

@@ -119,7 +119,7 @@ private theorem lift_branch_run {hp : PairHost} {k j : Nat} {l : Sym} {c : List 
 
 /-! ## 2. `pairFrameSpec`, `pairGprSpec`, `pairGprSpecExt`, `pairTarget`, `lowerFn_pair_correct` -/
 
-private theorem pairFrameSpec :
+theorem pairFrameSpec :
     FrameSpec pairMach armFrame armGpr.condReads pairFramePreds where
   sp_disj := armTarget.frameSpec.spec.sp_disj
   scratch_disj := armTarget.frameSpec.spec.scratch_disj
@@ -196,7 +196,7 @@ private theorem pairFrameSpec :
       exact pair_fallsTo_of_arm (armLeaveFn_pureB hnd hcs)
         (fun {h k' post'} => armTarget.frameSpec.spec.leaveFn_spec rfl hnd hcs hsp hbd hmem)
 
-private theorem pairGprSpec : GprTarget pairMach armGpr armScratch where
+theorem pairGprSpec : GprTarget pairMach armGpr armScratch where
   negCond_reads := armTarget.gprSpec.negCond_reads
   negCond_eval := armTarget.gprSpec.negCond_eval
   clearFlags_spec := pair_fallsTo_of_arm armClearFlags_pureB armTarget.gprSpec.clearFlags_spec
@@ -325,7 +325,7 @@ private theorem pairGprSpec : GprTarget pairMach armGpr armScratch where
     cases hfn; exact pair_fallsTo_of_arm (armSelectNeg_pureB hs)
       (armTarget.gprSpec.selectNeg_spec rfl hs ha hrx hrd hpc hgx)
 
-private theorem pairGprSpecExt : GprTargetExt pairMach armGpr armScratch where
+theorem pairGprSpecExt : GprTargetExt pairMach armGpr armScratch where
   cmpMemZextIdx_spec hcm hb hi ha hd hgb hgi hm hpb :=
     pair_fallsTo_of_arm (armCmpMemZextIdx_pureB hcm)
       (armTarget.gprSpecExt.cmpMemZextIdx_spec hcm hb hi ha hd hgb hgi hm hpb)
@@ -388,11 +388,11 @@ private theorem pairGprSpecExt : GprTargetExt pairMach armGpr armScratch where
     exact pair_fallsTo_of_arm (armMulAdd_pureB hm)
       (armTarget.gprSpecExt.mulAdd_spec rfl hm hrn hrm hra hrd hgn hgm hga)
 
-private def pairFrameTarget : FrameTarget pairMach armFrame armGpr.condReads where
+def pairFrameTarget : FrameTarget pairMach armFrame armGpr.condReads where
   toFramePreds := pairFramePreds
   spec := pairFrameSpec
 
-private def pairTarget : Target where
+@[reducible] def pairTarget : Target where
   toIsa := armIsa
   mach := pairMach
   gprSpec := pairGprSpec
@@ -474,7 +474,7 @@ private theorem origProg_filterMap_label (hp : PairHost) :
   rw [congrArg (List.filterMap dirLabelOf?) hprog]
   simp only [origProg, List.filterMap_append, List.append_assoc, pairDirs_filterMap_label]
 
-private theorem pair_labelsUnique {hp : PairHost} (hu : armTarget.LabelsUnique hp.base) :
+theorem pair_labelsUnique {hp : PairHost} (hu : armTarget.LabelsUnique hp.base) :
     pairTarget.LabelsUnique hp := by
   intro i j l hi hj; by_cases hne : i = j
   · exact hne
@@ -483,14 +483,14 @@ private theorem pair_labelsUnique {hp : PairHost} (hu : armTarget.LabelsUnique h
     have hle := filterMap_label_le1 (l := l) fun i' j' hi' hj' => hu i' j' l hi' hj'
     rw [← origProg_filterMap_label hp] at hle; omega
 
-private theorem pair_defined_iff {hp : PairHost} {l : Sym} :
+theorem pair_defined_iff {hp : PairHost} {l : Sym} :
     pairTarget.Defined hp l ↔ armTarget.Defined hp.base l := by
   have hf := origProg_filterMap_label hp
   dsimp only [armMach] at hf
   dsimp only [Target.Defined, pairTarget, armTarget, pairMach]
   rw [← filterMap_label_pos, ← filterMap_label_pos, hf]
 
-private theorem pair_fnSpec_of_arm {hp : PairHost} {g : Sym} {as bs : List Ty}
+theorem pair_fnSpec_of_arm {hp : PairHost} {g : Sym} {as bs : List Ty}
     {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat}
     (h : armTarget.FnSpec hp.base g spec n nX) :
     pairTarget.FnSpec hp g spec n nX := by
@@ -511,7 +511,7 @@ private theorem pair_fnSpec_of_arm {hp : PairHost} {g : Sym} {as bs : List Ty}
       · right; exact ⟨sym', cs', xs', m', hX, pair_defined_iff.mpr hdef, rfl, hxa, hxsp,
           PairAddr.real ra', n', F, hle, hbd, hxra, hxmem⟩
 
-private theorem arm_fnSpec_of_pair {hp : PairHost} {g : Sym} {as bs : List Ty}
+theorem arm_fnSpec_of_pair {hp : PairHost} {g : Sym} {as bs : List Ty}
     {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat}
     (h : pairTarget.FnSpec hp g spec n nX) :
     armTarget.FnSpec hp.base g spec n nX := by
@@ -532,7 +532,23 @@ private theorem arm_fnSpec_of_pair {hp : PairHost} {g : Sym} {as bs : List Ty}
       | real a' => right; exact ⟨sym', cs', xs', m', hX, pair_defined_iff.mp hdef, rfl, hxa, hxsp,
           a', n', F, hle, hbd, hxra, hxmem⟩
 
-private theorem lowerFn_pairDirs_ne_nil {hints : armIsa.Hints} {E : Rega.Ext} {f : Fn}
+theorem pairDirs_ne_nil_of_ne_nil {ds : List Directive} (h : ds ≠ []) :
+    pairDirs ds ≠ [] := by
+  cases ds with
+  | nil => exact absurd rfl h
+  | cons d1 tl =>
+    cases tl with
+    | nil => simp [pairDirs]
+    | cons d2 tl' =>
+      cases tl' with
+      | nil => dsimp only [pairDirs]; split <;> simp
+      | cons d3 tl'' =>
+        dsimp only [pairDirs]
+        split
+        · simp
+        · split <;> simp
+
+theorem lowerFn_pairDirs_ne_nil {hints : armIsa.Hints} {E : Rega.Ext} {f : Fn}
     {origCode : List Directive} (hl : Rega.lowerFn armIsa hints E f = .ok origCode) :
     pairDirs origCode ≠ [] := by
   dsimp only [Rega.lowerFn] at hl

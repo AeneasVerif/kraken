@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
-public import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Amd64.AriscaCert
 public import LeanQbe.T.Examples.Native.AriscaCheck
 public import LeanQbe.T.Native.ExecConfig

@@ -440,15 +440,42 @@ def addrCseUses (st : ElideScan) : Trie Nat :=
       else cnt
     | _ => cnt) .empty
 
-/-- Untrusted `addrCse` policy: keep the `addImm64 p c` link (root `p`) only when `p` serves at
-least two memory accesses or is materialized anyway; otherwise fold back to the scaled `addrSum`
-(roots `b`, `i`), which `Rega.tryAddr`/`tryAddrZext` resolve via `addrDefOf`. -/
-def addrCseView (I : Isa) (st : ElideScan) (cnt : Trie Nat) (df : DefFact) : DefFact :=
+/-- Per unscaled byte `addrSum` (`sh = 0`) base `p`: total memory accesses of `[p]` plus
+`addImm64 p c` children (`!GprIsa.addrCse` byte-SIB cap, untrusted policy input). -/
+def addrByteUses (st : ElideScan) : Trie Nat :=
+  let direct (p : Nat) : Nat := (st.addrUses.getD p []).length
+  st.cands.foldl (fun cnt c =>
+    match c.df with
+    | .addImm64 p _ =>
+      let isByte := match st.defs.find? p with
+        | some (.addrSum _ _ 0 _) => true
+        | _ => false
+      if isByte then
+        let u := (st.addrUses.getD c.x []).length + (if st.badVars.getD c.x false then 1 else 0)
+        if u > 0 then cnt.insert p (cnt.getD p (direct p) + u)
+        else cnt
+      else cnt
+    | _ => cnt) .empty
+
+/-- Untrusted `addrCse` / byte-SIB policy:
+* under `I.gpr.addrCse` (Arm64), keep `addImm64 p c` (root `p`) when `sh = 0` or `p` serves ≥ 2
+  memory accesses or is materialized anyway, otherwise fold back to the scaled `addrSum`;
+* when `!I.gpr.addrCse` (x86-64), unfold `addImm64 p c` over an unmaterialized (`!bad.getD p`)
+  `sh = 0` `addrSum b i 0 d` with ≤ 4 memory accesses into `addrSum b i 0 (d + c)`
+  (`disp(%rb, %ri, 1)` SIB), keeping 5+ access unrolled loops in a single `lea` base register. -/
+def addrCseView (I : Isa) (st : ElideScan) (cnt byteCnt : Trie Nat) (bad : Trie Bool)
+    (df : DefFact) : DefFact :=
   match df with
   | .addImm64 p c =>
-    if I.gpr.addrCse && Nat.blt (cnt.getD p 0) 2 && !st.badVars.getD p false then
+    if I.gpr.addrCse then
+      if Nat.blt (cnt.getD p 0) 2 && !st.badVars.getD p false then
+        match st.defs.find? p with
+        | some (.addrSum b i sh d) => if Nat.beq sh 0 then df else .addrSum b i sh (d + c)
+        | _ => df
+      else df
+    else if Nat.blt (byteCnt.getD p 0) 5 && !bad.getD p false then
       match st.defs.find? p with
-      | some (.addrSum b i sh d) => if Nat.beq sh 0 then df else .addrSum b i sh (d + c)
+      | some (.addrSum b i 0 d) => .addrSum b i 0 (d + c)
       | _ => df
     else df
   | _ => df
@@ -525,13 +552,14 @@ returning `(rewrittenTree, elideIps, addrDepsByMemIp)`. -/
     Tree × Trie Bool × Trie (List Nat) :=
   let st := scanElideTree I .empty { z32 := zxInit } t
   let cseCnt := addrCseUses st
+  let byteCnt := if I.gpr.addrCse then .empty else addrByteUses st
   let domCnt := if I.gpr.addrCse then addrDomNzUses I st else .empty
   let exactCnt := if I.gpr.addrCse then addrDomExactUses st else .empty
   let (_, _, eb, eip, letDeps) := st.cands.foldl
     (fun ((bad, used, eb, eip, ldeps) :
         Trie Bool × Trie Bool × Trie (List Nat) × Trie Bool × Trie (List Nat)) c =>
       let ts := st.addrUses.getD c.x []
-      let c := { c with df := addrCseView I st cseCnt c.df }
+      let c := { c with df := addrCseView I st cseCnt byteCnt bad c.df }
       let (okUses, roots) := resolveAddrCand I st.defs st.z32 bad used c ts
       let domActive := match st.domRoot.find? c.x, c.df with
         | some p0, .addrSum _ _ _ d =>
@@ -587,8 +615,9 @@ their loads stay out of compare elision (untrusted). Disabled when `I.addrZextGp
   else
     let st := scanElideTree I .empty {} t
     let cnt := addrCseUses st
+    let byteCnt := if I.gpr.addrCse then .empty else addrByteUses st
     st.cands.foldl (fun z c =>
-      match addrCseView I st cnt c.df with
+      match addrCseView I st cnt byteCnt st.badVars c.df with
       | .addrSum b i sh _ =>
         if (zextAddrSumVar? st.defs b i sh).isSome then z.insert c.x true else z
       | _ => z) .empty
@@ -1160,7 +1189,8 @@ def scanRmwElide (I : Isa) (useCnt : Trie Nat) (addrDeps : Trie (List Nat))
             (match c.aL, a with
              | .var pL, .var pS =>
                elidedVars.getD pL false && elidedVars.getD pS false &&
-                 defs.find? pL == defs.find? pS && (defs.find? pL).isSome
+                 addrDefOf true defs pL == addrDefOf true defs pS &&
+                 (addrDefOf true defs pL).isSome
              | _, _ => false)
           if Nat.beq c.w wS && sameAddr then
             let newEip0 := (eip.insert c.ipL true).insert c.ipA true

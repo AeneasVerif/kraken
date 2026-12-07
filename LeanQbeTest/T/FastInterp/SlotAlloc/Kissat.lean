@@ -19,7 +19,8 @@ meta import LeanQbe.T.Examples.FastInterp.Kit
 
 Sharded from `FastInterpSlotAllocTest` (Section 4 & `Ax.kissatOptDual`): opaque instantiation
 `kissatOptDual_slotAlloc_fuse_sound`, `419/419` non-fallback validation, exact slot/code/superop
-statistics on `kissatFiOptDualMod`, and live `runFastInterpRc` on `php_4_3` and `r3sat_75_320_sat`.
+statistics + loop-weighted low-slot coverage (`<5 ≥ 40%`, `<6 ≥ 47%`, `<8 ≥ 60%`) on
+`kissatFiOptDualMod`, and live `runFastInterpRc` on `php_4_3` and `r3sat_75_320_sat`.
 -/
 
 set_option autoImplicit false
@@ -64,6 +65,37 @@ private def countUdiv (code : Array Instr) : Nat :=
 
 private def countUrem (code : Array Instr) : Nat :=
   code.foldl (fun c ins => match ins with | .urem .. => c + 1 | _ => c) 0
+
+private def instrAllSlots (fns : Array FnInfo) (fn : FnInfo) (ins : Instr) : List Nat :=
+  let uses := instrUses fns fn ins
+  let d0 := match instrDef0? ins with | some s => [s.toNat] | none => []
+  let d1 := match instrDef1? ins with | some s => [s.toNat] | none => []
+  let cret := match ins with
+    | .call fnIdx _ retBase =>
+      match fns[fnIdx.toNat]? with
+      | some c => (List.range c.retCount.toNat).map (retBase.toNat + ·)
+      | none => []
+    | _ => []
+  uses ++ d0 ++ d1 ++ cret
+
+/-- Loop-weighted operand slot coverage `(lt5, lt6, lt8, total)` across all functions in `P`. -/
+private def weightedSlotCoverage (P : Prog) : Nat × Nat × Nat × Nat := Id.run do
+  let mut w5 := 0
+  let mut w6 := 0
+  let mut w8 := 0
+  let mut wt := 0
+  for fi in [:P.fns.size] do
+    let fn := P.fns[fi]!
+    let sl := extractSlice P.code fn
+    let pws := computePcWeights fn.entry.toNat sl
+    for k in [:sl.size] do
+      let w := pws.getD k 1
+      for s in instrAllSlots P.fns fn sl[k]! do
+        wt := wt + w
+        if s < 5 then w5 := w5 + w
+        if s < 6 then w6 := w6 + w
+        if s < 8 then w8 := w8 + w
+  return (w5, w6, w8, wt)
 
 /-- Opaque theorem instantiation proving `Verified6.slotAlloc` + `Verified6.fuse` compose on
 `419`-fn `kissatFiOptDualMod` with zero kernel unfolding (`<= std3`). -/
@@ -182,20 +214,23 @@ private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
     let v0 := kissatFiOptDual_verified6 hc
     let vSa := v0.slotAllocWith Psa rfl
     let vSaF := vSa.fuseWith PsaF rfl
+    let (w5, w6, w8, wt) := weightedSlotCoverage PsaF
     let statsOk :=
       P.fns.size == 419 &&
       noFallbackCheck P Psa &&
-      sumSlots P == 23209 && sumSlots Psa == 7166 &&
+      sumSlots P == 23207 && sumSlots Psa == 7306 &&
       maxSlots P == 275 && maxSlots Psa == 82 &&
-      countLe16 P == 73 && countLe16 Psa == 255 &&
-      countZext P.code == 3862 && countZext Psa.code == 3 &&
-      countMov P.code == 15667 && countMov Psa.code == 2708 &&
-      P.code.size == 112762 && Psa.code.size == 94985 &&
-      Pf.code.size == 85033 && PsaF.code.size == 63277 &&
+      countLe16 P == 73 && countLe16 Psa == 252 &&
+      countZext P.code == 3862 && countZext Psa.code == 1 &&
+      countMov P.code == 15667 && countMov Psa.code == 2946 &&
+      P.code.size == 112721 && Psa.code.size == 95226 &&
+      Pf.code.size == 85002 && PsaF.code.size == 63558 &&
       countUdiv PsaF.code == 13 && countUrem PsaF.code == 2 &&
-      countLdSuper Pf.code == 4445 && countLdSuper PsaF.code == 4444 &&
-      countStSuper Pf.code == 1042 && countStSuper PsaF.code == 1354 &&
-      countIncJlt PsaF.code == 739
+      countLdSuper Pf.code == 4447 && countLdSuper PsaF.code == 4446 &&
+      countStSuper Pf.code == 1042 && countStSuper PsaF.code == 1340 &&
+      countIncJlt PsaF.code == 741 &&
+      wt > 0 &&
+      w5 * 100 ≥ wt * 40 && w6 * 100 ≥ wt * 47 && w8 * 100 ≥ wt * 60
     let phpBs := kissatFiInput1 100000000 (mkPhpDimacs 4 3).toUTF8
     let satBs := kissatFiInput1 100000000 r3sat75_320_sat.toUTF8
     let work := 2 * 1024 * 1024

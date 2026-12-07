@@ -77,6 +77,8 @@ public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Fold
 public import LeanQbe.T.FoldLemmas
+public import LeanQbe.T.FoldLemmas0
+public import LeanQbe.T.FoldLemmas1
 public import LeanQbe.T.FoldSimpKit
 public import LeanQbe.T.GroupLfpLemmas
 public import LeanQbe.T.Gvn
@@ -228,6 +230,7 @@ public import LeanQbe.T.MainCertMeta
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.MainCertSegElab
 public import LeanQbe.T.MainCertSegStaged
 public import LeanQbe.T.MainCertSlices
@@ -290,8 +293,11 @@ public import LeanQbe.T.OptFlatCfg
 public import LeanQbe.T.OptFlatCfgLemmas
 public import LeanQbe.T.OptFlatCfgLemmas0
 public import LeanQbe.T.OptFlatLoadGather
+public import LeanQbe.T.OptFlatLoadGatherCore
+public import LeanQbe.T.OptFlatLoadGatherFlatLemmas
 public import LeanQbe.T.OptFlatLoadGatherLemmas
 public import LeanQbe.T.OptFlatLoadGatherLemmas0
+public import LeanQbe.T.OptFlatLoadGatherLemmas1
 public import LeanQbe.T.OptFlatLoop
 public import LeanQbe.T.OptFlatLoopLemmas
 public import LeanQbe.T.OptFlatLoopLemmas0

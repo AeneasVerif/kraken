@@ -7,9 +7,9 @@ module
 public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Link
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.FullNv
+import LeanQbe.T.Examples.NvBridgeKit
 import LeanQbe.T.NvKit.InterpPin
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 
 /-!
 # Arch-Free AIGER 1.9 Front-Door Linked Certificate Bridge (`Cec.FrontDoor19LinkedBridge`)
@@ -33,6 +33,7 @@ namespace LeanQbe.T.Examples.Cec.FrontDoor19LinkedBridge
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.NvKit LeanQbe.T.BenchmarkCertKit
+open LeanQbe.T.Examples.NvBridgeKit
 open LeanQbe.T.Examples.Cec
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
@@ -54,22 +55,6 @@ open LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.FullNv
   cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
     bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
     bytesMem hintsPtr hintsBs ⋆ bytesMem d.work_ptr workBs
-
-private theorem moduleOk_checkAcyclic {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    M.checkAcyclic = true :=
-  LeanQbe.T.Examples.Kissat.Spec.moduleCheckAcyclic_of_moduleOk hM
-
-private theorem moduleOk_wf {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    ∀ f ∈ M.fns, f.Wf := fun f hf => by
-  obtain ⟨pre, post, hsp⟩ := List.append_of_mem hf
-  exact (hM.fnsOk pre f post hsp).1
-
-private theorem cecFd19Linked_wp :
-    ∀ f ∈ cecFd19LinkedMod.fns, ∀ xs m Q X,
-      cecFd19LinkedEnv f.name f.as f.rs xs m Q X →
-      Func.wp cecFd19LinkedEnv f.body xs m Q X := fun f hf => by
-  obtain ⟨pre, post, hsp⟩ := List.append_of_mem hf
-  exact (cecFd19Linked_moduleOk.fnsOk pre f post hsp).2.2
 
 private theorem fd19PairEnv_spec_intro
     (descPtr hintsPtr hintsLen : BitVec 64) (d : CecPairDescState)
@@ -152,7 +137,7 @@ theorem cec_fd19_fnSpec_of_linked_cert (A : BenchAbi) [PostPairOk A.T] {maxB : N
   cert.fnSpec_noExit_id hh cecFd19LinkedEnv k₀ hc hu
     (moduleOk_checkAcyclic cecFd19Linked_moduleOk)
     (moduleOk_wf cecFd19Linked_moduleOk)
-    cecFd19Linked_wp
+    (moduleOk_wp cecFd19Linked_moduleOk)
     cecFd19LinkedMod_fn_mem
     (legalSig_three_i64 A.legalSig_i64)
     A.legalSig_i64
@@ -376,29 +361,6 @@ theorem cec_fd19_cex_sound_of_linked_cert (A : BenchAbi) [PostPairOk A.T] {maxB 
 
 /-! ## 3. Closed Machine-Code Non-Vacuity Witnesses (`hdr9` / `bjf` / `rst`) -/
 
-private noncomputable def nvFd19PlanEnv : Env :=
-  fun f as bs xs m Q X =>
-    cecFd19LinkedEnv f as bs xs m Q X ∨ slabEnv nvFd19Tbl f as bs xs m Q X
-
-private theorem nvFd19PlanEnv_wp :
-    ∀ f ∈ cecFd19LinkedMod.fns, ∀ xs m Q X,
-      nvFd19PlanEnv f.name f.as f.rs xs m Q X → Func.wp nvFd19PlanEnv f.body xs m Q X := by
-  intro f hf xs m Q X h
-  rcases h with hOrig | hSlab
-  · exact Func.spec_env_mono (fun _ _ _ _ _ _ _ hg => Or.inl hg)
-      (cecFd19Linked_wp f hf xs m Q X hOrig)
-  · exact slabEnv_wp_of_mem (List.nodup_append.mp cecFd19Linked_moduleOk.nodup).1
-      nvFd19Tbl_in_linked (fun _ _ _ _ _ _ _ hs => Or.inr hs) f hf xs m Q X hSlab
-
-private theorem nvFd19PlanEnv_noExit :
-    ∀ f as bs xs m Q X X',
-      nvFd19PlanEnv f as bs xs m Q X → nvFd19PlanEnv f as bs xs m Q X' := by
-  intro f as bs xs m Q X X' h
-  rcases h with h1 | h2
-  · exact Or.inl (cecFd19LinkedEnv_noExit f as bs xs m Q X X' h1)
-  · rcases h2 with ⟨tf, fuel, s, s', res, hl, hrel, hrun, hQ⟩
-    exact Or.inr ⟨tf, fuel, s, s', res, hl, hrel, hrun, hQ⟩
-
 private theorem nvFd19Case_run_witness (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
     (cert : LinkedCert A.T A.L A.lt A.hcl cecFd19LinkedMod [] [] 0 maxB)
     (hb : cert.bound "cec_check_aiger19_pair" ≤ A.maxStack)
@@ -412,50 +374,14 @@ private theorem nvFd19Case_run_witness (A : BenchAbi) [PostPairOk A.T] {maxB : N
       (A.T.mach.mkState
         (A.init.initState (as := [i64, i64, i64]) (cert.bound "cec_check_aiger19_pair")
           c.slabBytes (fd19NvDescPtr, c.hintsPtr, BitVec.ofNat 64 c.hintsBs.length, ()))
-        (A.T.mach.labelAddr cert.host "cec_check_aiger19_pair")) := by
-  have hfn :=
-    (cert.fnSpec_noExit_id cert.host nvFd19PlanEnv 0
-      cert.code_infix_host cert.labelsUnique
-      (moduleOk_checkAcyclic cecFd19Linked_moduleOk)
-      (moduleOk_wf cecFd19Linked_moduleOk)
-      nvFd19PlanEnv_wp
-      cecFd19LinkedMod_fn_mem
-      (legalSig_three_i64 A.legalSig_i64)
-      A.legalSig_i64
-      (fun xs m Q X X' h => nvFd19PlanEnv_noExit _ _ _ xs m Q X X' h)).2
-  let args : Tup Val [i64, i64, i64] :=
+        (A.T.mach.labelAddr cert.host "cec_check_aiger19_pair")) :=
+  nvLinkedCert_run_ret64 A cecFd19Linked_moduleOk nvFd19Tbl_in_linked cert
+    cecFd19LinkedMod_fn_mem rfl rfl rfl (legalSig_three_i64 A.legalSig_i64)
+    (fun xs m Q X X' h => cecFd19LinkedEnv_noExit _ _ _ xs m Q X X' h)
+    (A.assignArgs_i64 3 (by decide)) hb c.slabBytes
+    (by rw [c.slabBytes_len]; exact Nat.le_trans (by decide) A.maxMem_ge)
     (fd19NvDescPtr, c.hintsPtr, BitVec.ofNat 64 c.hintsBs.length, ())
-  have hargs : (A.T.toIsa.assignArgs [i64, i64, i64]).isSome = true :=
-    A.assignArgs_i64 3 (by decide)
-  have hlen : c.slabBytes.length ≤ A.maxMem := by
-    rw [c.slabBytes_len]
-    exact Nat.le_trans (by decide) A.maxMem_ge
-  have hwit : nvFd19PlanEnv "cec_check_aiger19_pair" [i64, i64, i64] [i64]
-      args c.mem (fun rets _ => rets = (retVal, ())) (fun _ _ _ _ => False) := by
-    cases hrc : runCall (as := [i64, i64, i64]) (bs := [i64]) nvFd19Tbl 200000
-        "cec_check_aiger19_pair" args c.slab with
-    | none => rw [hrc] at hrunEq; cases hrunEq
-    | some p =>
-      rcases p with ⟨⟨r, ⟨⟩⟩, s'⟩
-      rw [hrc] at hrunEq
-      simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, and_true] at hrunEq
-      exact Or.inr (slabEnv_of_runCall_q c.slab_rel hrc
-        (fun rets _ => rets = (retVal, ())) (fun _ _ => congrArg (·, ()) hrunEq)
-        (fun _ _ _ _ => False))
-  have hmem := A.init.mem_entry (cert.bound "cec_check_aiger19_pair") c.slabBytes args hb hlen
-  rw [← A.init.get_sp (cert.bound "cec_check_aiger19_pair") c.slabBytes args] at hmem
-  refine eventually_weaken _ _ _ _ ?_
-    (hfn args c.mem (fun rets _ => rets = (retVal, ())) (fun _ _ _ _ => False) hwit
-      (A.init.initState (cert.bound "cec_check_aiger19_pair") c.slabBytes args)
-      A.init.ra0 emp
-      (A.init.argsIn _ _ _ hargs)
-      (A.init.raReg _ _ _)
-      (by rw [A.init.get_sp]; exact A.init.spEntry)
-      hmem)
-  rintro st (⟨hpc, _, _, hret, hrets, _, _⟩ | ⟨_, _, _, _, hx, _⟩)
-  · subst hret
-    exact ⟨hpc, A.retGpr_eq_of_retsIn hrets⟩
-  · exact hx.elim
+    c.mem c.slab rfl c.slab_rel 200000 retVal hrunEq
 
 /-- Closed machine execution non-vacuity witness: `9`-field `0 0 0 0` accept (`ret = 20#64`)
 paired with `fd19_nv_hdr9_equiv`. -/

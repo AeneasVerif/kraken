@@ -23,6 +23,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_compute_failing_cid
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_save_core_to_top
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_solve
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_flip_literal
+import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_shrink_to_clausal_core
+import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_shuffle_clauses
 
 /-!
 # Canonical Upward-Only Certificate Hub for All `16` Kitten Functions (`Proofs.Kitten`)
@@ -104,5 +106,28 @@ public theorem cert : SegCert [] Src.Kitten.fns allSpecs := by
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kitten_solve_full_wp_spec Γ hMaxV hRecIncons hAssign hProp hAna hCompFail⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_flip_literal_full_wp Γ hMaxV hAddTicks⟩
+
+public theorem k3Specs_sigs :
+    k3Specs.map SpecEntry.sig = Src.Kitten.k3_fns.map Fn.sig := rfl
+
+public theorem k3Specs_nodup :
+    (k3Specs.map SpecEntry.name).Nodup := by
+  decide
+
+public theorem k3Specs_noExit :
+    k3Specs.all SpecEntry.noExit = true := rfl
+
+public theorem k3Cert : SegCert allSpecs Src.Kitten.k3_fns k3Specs := by
+  intro Γ hDeps _hOwn
+  have hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec :=
+    Env.Sat.has hDeps (e := ⟨"kitten_max_vars", [i64], [i64], kittenMaxVarsSpec, true⟩)
+      (by simp [allSpecs]) (by xfree)
+  have hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec :=
+    Env.Sat.has hDeps (e := ⟨"kitten_watch_clause", [i64, i32, i32, i32], [],
+      kittenWatchClauseSpec, true⟩) (by simp [allSpecs]) (by xfree)
+  simp only [Src.Kitten.k3_fns, k3Specs]
+  refine ⟨?_, ?_, trivial⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_shrink_to_clausal_core_wp Γ hMaxV hWatch⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_shuffle_clauses_wp Γ hMaxV⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

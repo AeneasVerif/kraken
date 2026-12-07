@@ -177,7 +177,8 @@ theorem PRWp_let_ok {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEn
 theorem PRValWp_nat {env : RcModEnv} {Δr : PResEnv} {ρ : PValEnv} {ty : LcTy}
     {n rem wr rcr : Nat} {K : PResPost} {X : PResXPost}
     (hlt : n < 2 ^ 63) (hk : K (.nat n) rem wr rcr) :
-    PRValWp env Δr ρ ty (.lit (.nat n)) rem wr rcr K X := ⟨hlt, hk⟩
+    PRValWp env Δr ρ ty (.lit (.nat n)) rem wr rcr K X := by
+  simp only [PRValWp, hlt, ↓reduceIte]; exact hk
 
 theorem PRValWp_scalar {env : RcModEnv} {Δr : PResEnv} {ρ : PValEnv} {ty : LcTy}
     {n rem wr rcr : Nat} {K : PResPost} {X : PResXPost}
@@ -303,23 +304,23 @@ theorem PRWp_oset_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PRe
 theorem primResSafe_nat_decEq {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
     primResSafe "Nat.decEq" [.nat a, .nat b] := by
   have hs : splitDot "Nat.decEq" = ["Nat", "decEq"] := rfl
-  simp only [primResSafe, hs]; exact ⟨ha, hb⟩
+  dsimp only [primResSafe]; rw [hs]; exact ⟨ha, hb⟩
 
 theorem primResSafe_nat_sub {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
     primResSafe "Nat.sub" [.nat a, .nat b] := by
   have hs : splitDot "Nat.sub" = ["Nat", "sub"] := rfl
-  simp only [primResSafe, hs]; exact ⟨ha, hb⟩
+  dsimp only [primResSafe]; rw [hs]; exact ⟨ha, hb⟩
 
 theorem primResSafe_nat_add {a b : Nat} (h : a + b < 2 ^ 63) :
     primResSafe "Nat.add" [.nat a, .nat b] := by
   have hs : splitDot "Nat.add" = ["Nat", "add"] := rfl
-  simp only [primResSafe, hs]; exact h
+  dsimp only [primResSafe]; rw [hs]; exact h
 
 theorem primResSafe_nat_mul {a b : Nat}
     (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) (hab : a * b < 2 ^ 63) :
     primResSafe "Nat.mul" [.nat a, .nat b] := by
   have hs : splitDot "Nat.mul" = ["Nat", "mul"] := rfl
-  simp only [primResSafe, hs]; exact ⟨ha, hb, hab⟩
+  dsimp only [primResSafe]; rw [hs]; exact ⟨ha, hb, hab⟩
 
 theorem PRWp_ret_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEnv}
     {jps : List RcJpInfo} {ctx : RcCtx} {J : PResJEnv} {ρ : PValEnv}

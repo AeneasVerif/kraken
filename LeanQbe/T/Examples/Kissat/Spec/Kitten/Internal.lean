@@ -22,6 +22,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_compute_failing_cid
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_save_core_to_top
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_shrink_to_clausal_core
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_shuffle_clauses
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Logic.CanonicalEnv
 
@@ -87,5 +89,13 @@ open LeanQbe.T
     true⟩
   , ⟨"kitten_flip_literal",            [i64, i32],           [.bool], kittenFlipLiteralFullSpec,
     true⟩ ]
+
+/-- Canonical `2`-row `SpecEntry` table for the K3 shrink/shuffle extensions
+(`Src.Kitten.k3_fns`). -/
+@[expose] def k3Specs : List SpecEntry :=
+  [ ⟨"kitten_shrink_to_clausal_core", [i64, i32, i32, i32], [i32],
+      kittenShrinkToClausalCoreSpec, true⟩
+  , ⟨"kitten_shuffle_clauses",        [i64, i64],           [],
+      kittenShuffleClausesSpec,      true⟩ ]
 
 end LeanQbe.T.Examples.Kissat.Spec.Kitten
