@@ -33,7 +33,7 @@ kissat_c0! analyze "#include \"kissat_internal.h\"
 extern void kissat_tick_reluctant(FullHdr *h);
 extern void kissat_update_smooth(FullHdr *h, u64 glue);
 extern void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
-extern void kissat_backtrack_after_conflict(FullHdr *h, u64 target_lvl);
+extern void kissat_backtrack_without_updating_phases(FullHdr *h, u64 target_lvl);
 extern void kissat_update_tier_limits(FullHdr *h);
 extern bool kissat_delaying(FullHdr *h, u64 id);
 extern void kissat_bump_delay(FullHdr *h, u64 id);
@@ -166,18 +166,21 @@ u64 kissat_analyze_failed_literal(FullHdr *h) {
   if (ucnt >= cv) { kissat_reset_analyzed(h); return 0ULL; }
   tmp[ucnt] = not_failed; ucnt = ucnt + 1ULL;
   h->tmp_len = ucnt;
-  kissat_bump_analyzed(h, false);
-  kissat_reset_analyzed(h);
-  kissat_backtrack_after_conflict(h, 0ULL);
+  kissat_backtrack_without_updating_phases(h, 0ULL);
   u64 k = 0ULL;
   while (k < ucnt) {
     u32 u = tmp[k];
     if (vals[u] < (i8)0) {
+      kissat_reset_analyzed(h);
       if (h->probing == 0ULL) { h->conflicts = h->conflicts + 1ULL; }
       return 20ULL;
     }
     if (vals[u] == (i8)0) { kissat_assign_at_level(h, u, 0xFFFFFFFFu, 0u); }
     k = k + 1ULL;
+  }
+  if (h->min_clr_len > 0ULL) {
+    kissat_bump_analyzed(h, false);
+    kissat_reset_analyzed(h);
   }
   if (h->probing == 0ULL) {
     kissat_tick_reluctant(h);
