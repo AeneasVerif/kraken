@@ -8,12 +8,11 @@ public import LeanQbe.T.OptFlatValue
 public import LeanQbe.T.OptFlatMem
 public import LeanQbe.T.OptFlatLoadGather
 public import LeanQbe.T.OptFlatCfg
-public import LeanQbe.T.OptFlatAddrRange
 public import LeanQbe.T.OptFlatPathCond
 public import LeanQbe.T.OptFlatBranch
 public import LeanQbe.T.OptFlatLoop
-public import LeanQbe.T.OptFlatSimplifyGroup
-public import LeanQbe.T.OptFlatPeel
+public import LeanQbe.T.SimplifyGroupPlan
+public import LeanQbe.T.Peel
 
 /-!
 # Staged `TFlat`-Direct Compilation Driver (`MainFlat`)
@@ -24,9 +23,9 @@ Implements first-order `TFlat` equivalents of the mid-end and end-to-end compila
   `TFlat.mergeRets`, `OptFlatValue.{foldFlat,copyFlat,canonFlat,gvnFlat}`,
   `OptFlatMem.{memLoadFlat,assumeBitsFlat,divConstFlat}`,
   `OptFlatCfg.{dcePFlat,deadLoadElimFlat,ifOptFlat}`,
-  `OptFlatAddrRange.addrRangeOptFlat`, `OptFlatPathCond.pathCondOptFlat`,
-  `OptFlatBranch.{condThreadPassFlat,tailDupFlat}`, `OptFlatSimplifyGroup.simplifyGroupPlanFlat`,
-  `OptFlatPeel.peelFlat`, `TFlat.zeroPeelWith`, `licmFlat`, `loopRotateFlat`.
+  `AddrRangeOpt.addrRangeOptFlat`, `OptFlatPathCond.pathCondOptFlat`,
+  `OptFlatBranch.{condThreadPassFlat,tailDupFlat}`, `SgpImpl.simplifyGroupPlanFlat`,
+  `Peel.peelFlat`, `TFlat.zeroPeelWith`, `licmFlat`, `loopRotateFlat`.
 * End-to-end entry points matching `Fn.earlyOpt`, `Fn.midFromEarly`, `compileFn`, and
   `compileModule`: `earlyOptFlat`, `midStageFlat`, `compileFlatFn`, `compileModuleFlat`.
 -/
@@ -43,67 +42,6 @@ namespace LeanQbe.T
 def assumeElimFlat {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   tf.assumeElim
 
-/-- Fresh block-parameter de Bruijn variable indices for `ret (toArgTup r_params)`. -/
-def retIdxs : (ts : List Ty) → Tup (Arg K) ts
-  | [] => ()
-  | _ :: ts => (.var ts.length, retIdxs ts)
-
-/-- Relative de Bruijn offset of constant return tuple `v` inside `consts` (newest-first, matching
-`pushTup`: `c :: cs` places `c` at offset `cs.length`). -/
-def findConstOffset {rs : List Ty} : List (Tup Val rs) → Tup Val rs → Option Nat
-  | [], _ => none
-  | c :: cs, v =>
-    if tupValBeq c v then some cs.length
-    else findConstOffset cs v
-
-/-- Build `TBlocks` for zero-parameter constant-return trampolines `{ jump exitIdx K }`. -/
-def mkConstRetTBlocks (exitIdx : Nat) {rs : List Ty} :
-    (consts : List (Tup Val rs)) → TBlocks rs (constRetSig consts)
-  | [] => .nil
-  | c :: cs => .cons (.jump exitIdx (tupOfImm c)) (mkConstRetTBlocks exitIdx cs)
-
-mutual
-/-- Rewrite every `.ret vs` inside `tf` into a jump to a matching shared constant-return trampoline
-at `baseIdx + off` (when `vs` is all-immediate and in `consts`) or to `baseIdx + consts.length`
-(the shared exit block) otherwise, shifting `baseIdx` across inner `group` binders. -/
-def TFlat.mergeRetsAux (baseIdx : Nat) {rs : List Ty} (consts : List (Tup Val rs)) :
-    TFlat rs → TFlat rs
-  | .let_ op k => .let_ op (k.mergeRetsAux baseIdx consts)
-  | .load t a k => .load t a (k.mergeRetsAux baseIdx consts)
-  | .store v a k => .store v a (k.mergeRetsAux baseIdx consts)
-  | .call f bs args k => .call f bs args (k.mergeRetsAux baseIdx consts)
-  | .jnz c t e => .jnz c (t.mergeRetsAux baseIdx consts) (e.mergeRetsAux baseIdx consts)
-  | .jump j args => .jump j args
-  | .ret vs =>
-    match tupImm? vs with
-    | some v =>
-      match findConstOffset consts v with
-      | some off => .jump (ts := []) (baseIdx + off) ()
-      | none => .jump (baseIdx + consts.length) vs
-    | none => .jump (baseIdx + consts.length) vs
-  | .exit f args => .exit f args
-  | .hlt => .hlt
-  | .group (sig := sig) bodies k =>
-    .group (bodies.mergeRetsAux (baseIdx + sig.length) consts)
-      (k.mergeRetsAux (baseIdx + sig.length) consts)
-
-/-- Block-list companion of `TFlat.mergeRetsAux`. -/
-def TBlocks.mergeRetsAux (baseIdx : Nat) {rs : List Ty} (consts : List (Tup Val rs)) :
-    {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
-  | _, .nil => .nil
-  | _, .cons b bs => .cons (b.mergeRetsAux baseIdx consts) (bs.mergeRetsAux baseIdx consts)
-end
-
-/-- Direct `TFlat` unified epilogue + constant-return trampoline merge matching `Func.mergeRets`. -/
-def TFlat.mergeRets {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
-  if tflatRets tf ≥ 2 then
-    let consts := sharedRetConsts tf
-    .group (sig := rs :: constRetSig consts)
-      (.cons (.ret (retIdxs rs)) (mkConstRetTBlocks consts.length consts))
-      (tf.mergeRetsAux 0 consts)
-  else
-    tf
-
 /-- Direct `TFlat` `mergeRets` entry point. -/
 def mergeRetsFlat {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   tf.mergeRets
@@ -112,7 +50,7 @@ def mergeRetsFlat {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
 `reifyFunc (Func.simplifyGroupFast (denoteFunc tf))`. -/
 def simplifyGroupFastFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   if hasSimpGroup tf then
-    OptFlatSimplifyGroup.simplifyGroupPlanFlat as tf
+    SgpImpl.simplifyGroupPlanFlat as tf
   else tf
 
 /-- Native `TFlat` `peelFastWith` matching
@@ -120,7 +58,7 @@ def simplifyGroupFastFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat 
 def peelFastWithFlat (budget maxSize : Nat) (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
     TFlat rs :=
   if 0 < tflatLoops tf && tflatLoops tf ≤ 1 && tflatSize tf ≤ maxSize then
-    OptFlatPeel.peelFlat as tf budget
+    Peel.peelFlat as tf budget
   else tf
 
 /-- Native `TFlat` `peelFast` matching `reifyFunc (Func.peelFast (denoteFunc tf) budget)`. -/
@@ -151,7 +89,7 @@ def loopRotateFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
 (`addrRangeOptWith`). -/
 def addrRangeOptFlatWith (foldDisp : Bool) (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
     TFlat rs :=
-  OptFlatAddrRange.addrRangeOptFlatWith foldDisp as tf
+  AddrRangeOpt.addrRangeOptFlatWith foldDisp as tf
 
 /-- Native `TFlat` loop-aware address reassociation and range-check collapse (`addrRangeOpt`). -/
 def addrRangeOptFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=

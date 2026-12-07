@@ -1,7 +1,6 @@
 module
 
 import LeanQbe.T.AddrRangeOptLemmas
-import LeanQbe.T.OptFlatAddrRangeLemmas
 import LeanQbe.T.MainFlatLemmas
 import LeanQbe.T.MainLinkReuseCalls
 import LeanQbe.T.FlatLemmas
@@ -9,7 +8,6 @@ import LeanQbe.T.Driver
 import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
 meta import LeanQbe.T.AddrRangeOpt
-meta import LeanQbe.T.OptFlatAddrRange
 meta import LeanQbe.T.Flat
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Arm64.Isa
@@ -222,7 +220,7 @@ meta def arenaAsm : String := armCompile armChainedArenaLoopFn
 
 #print axioms LeanQbe.T.Func.addrRangeOptWith_wf
 #print axioms LeanQbe.T.Func.addrRangeOptWith_spec
-#print axioms LeanQbe.T.denoteFunc_addrRangeOptFlatWith
+#print axioms LeanQbe.T.AddrRangeOpt.denoteFunc_addrRangeOptFlatWith
 #print axioms LeanQbe.T.Func.addrRangeOptWith_callsOk
 
 end LeanQbeTest.T.AddrSameDepthCseTest
