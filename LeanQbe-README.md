@@ -167,7 +167,7 @@ showcases (`scripts/native_ci.sh`), CLI compiler flags, and full `audit_axioms` 
   `shippedAriscaWasmUnit` has no `@[native_realization]` yet).
 - **Side-channel & full-protocol limits:** ChaCha20 (1-block permutation) and Curve25519 limb
   primitives prove functional input/output correctness only — not constant-time execution or full
-  X25519 key exchange. Separately, [FiatCrypto/P256ADX.lean](LeanQbe/T/Examples/FiatCrypto/P256ADX.lean)
+  X25519 key exchange. Separately, [FiatCrypto/P256/P256ADXSpec.lean](LeanQbe/T/Examples/FiatCrypto/P256/P256ADXSpec.lean)
   proves `Func.IsCT` (`ObsSem.ct` noninterference) and `fnIsDoitSafe` for NIST P-256 Montgomery
   `p256_mul`/`p256_sqr` (without full TLS/ECDH protocol proofs).
 - **Platform support:** Native JIT execution supports Linux x86-64 and AArch64; other platforms or

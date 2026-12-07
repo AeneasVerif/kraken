@@ -736,12 +736,21 @@ structure NvSuiteCfg where
   nsName : String
   modImport : String
   openModules : List String := []
+  sigsExtraOpens : List String := []
   srcPrefix : String := "Src."
   modExpr : String
+  modDisp : String := ""
   modWfExpr : String
   sigsName : String := "suiteSigs"
   utblName : String := "suiteUTbl"
+  selfThmName : String := "suiteFns_self"
   title : String := "NvKit Certificate"
+  shortNs : String := ""
+  suiteLabel : String := ""
+  noProofTag : String := ""
+  shardNoProofTag : String := "Proof.*"
+  shardTitlePfx : String := "Checkpointed Shard"
+  runDesc : String := ""
   /-- Optional pre-materialized `TFlatFn` import & symbol prefix (e.g. `ariscaFlatMod.flat.f`)
   to emit 1-line `compileU` leaf definitions instead of literal `UFlat` trees. -/
   flatImport? : Option String := none
@@ -785,7 +794,7 @@ def renderSuiteSigsFile (cfg : NvSuiteCfg) (sigs : List SigEntry)
       (line :: acc).reverse
     | i' + 1 =>
       let mName := modArr[i' + 1]!.1
-      let prevThm := if i' + 1 == lastIdx then "suiteFns_self" else s!"prefix_{i' + 1}"
+      let prevThm := if i' + 1 == lastIdx then cfg.selfThmName else s!"prefix_{i' + 1}"
       let memLine :=
         s!"theorem mem_of_{mName} : ∀ f ∈ {cfg.srcPrefix}{mName}.fns, " ++
         s!"f ∈ {cfg.modExpr}.fns := sub_r {prevThm}"
@@ -794,7 +803,16 @@ def renderSuiteSigsFile (cfg : NvSuiteCfg) (sigs : List SigEntry)
         s!"f ∈ {cfg.modExpr}.fns := sub_l {prevThm}"
       mkMemLines i' (pfxLine :: memLine :: acc)
   let memLines := if nMods == 0 then [] else mkMemLines lastIdx []
-  let openLines := cfg.openModules.map fun m => s!"open {m}"
+  let allOpens := (cfg.sigsExtraOpens ++ cfg.openModules).map fun m => s!"open {m}"
+  let dispMod := if cfg.modDisp.isEmpty then cfg.modExpr else cfg.modDisp
+  let nsTag := if cfg.shortNs.isEmpty then cfg.title else s!"{cfg.shortNs}.Sigs"
+  let docLines :=
+    if cfg.noProofTag.isEmpty then
+      [ s!"# Literal Signature Table & Membership Bridges ({cfg.title})" ]
+    else
+      [ s!"# Literal Signature Table & Membership Bridges for `{dispMod}` (`{nsTag}`)"
+      , ""
+      , s!"Zero `{cfg.noProofTag}` imports (`<= std3`, arch-free)." ]
   let lines : List String :=
     [ nvLicenseHeader
     , "module"
@@ -803,27 +821,29 @@ def renderSuiteSigsFile (cfg : NvSuiteCfg) (sigs : List SigEntry)
     , s!"public import {cfg.modImport}"
     , "import LeanQbe.T.NvKit.SigsCommon"
     , ""
-    , "/-!"
-    , s!"# Literal Signature Table & Membership Bridges ({cfg.title})"
-    , "-/"
+    , "/-!" ] ++ docLines ++
+    [ "-/"
     , ""
     , "set_option autoImplicit false"
     , ""
     , s!"namespace {cfg.nsName}"
     , ""
     , "open LeanQbe.T"
-    , "open LeanQbe.T.NvKit" ] ++ openLines ++
+    , "open LeanQbe.T.NvKit" ] ++ allOpens ++
     [ ""
     , "public section"
     , ""
+    , s!"/-- Literal `{sigs.length}`-entry signature table matching `{dispMod}.fns` 1-to-1. -/"
     , s!"@[expose] def {cfg.sigsName} : List SigEntry :="
     , sigBody
     , "" ] ++ pfxLines ++
     [ ""
-    , s!"private theorem suiteFns_self : ∀ f ∈ pfx_{lastIdx}, f ∈ {cfg.modExpr}.fns :="
+    , s!"private theorem {cfg.selfThmName} : ∀ f ∈ pfx_{lastIdx}, f ∈ {cfg.modExpr}.fns :="
     , "  fun _ hf => hf"
     , "" ] ++ memLines ++
     [ ""
+    , "/-- Certify one `UTblOkAt` leaf from `xs[localIdx]? = some fn` " ++
+        "and a kernel `compileU` check. -/"
     , "theorem utbl_leaf_of_src {xs : List Fn} {localIdx fnId : Nat} {fn : Fn} {uf : UFlat}"
     , s!"    (hsub : ∀ f ∈ xs, f ∈ {cfg.modExpr}.fns)"
     , "    (hget : xs[localIdx]? = some fn)"
@@ -842,7 +862,8 @@ def renderSuiteSigsFile (cfg : NvSuiteCfg) (sigs : List SigEntry)
 def renderSuiteLeafEntry (cfg : NvSuiteCfg) (loc : FnLoc) (uf : UFlat) : String :=
   let body := wrapExpr "  " 99 (renderUFlat uf)
   String.intercalate "\n"
-    [ s!"/-- `UFlat` for `{loc.fn.name}` (id {loc.fnId}, `{loc.modName}[{loc.localIdx}]`). -/"
+    [ s!"/-- `UFlat` for `{loc.fn.name}` (id {loc.fnId}, " ++
+        s!"`{cfg.srcPrefix}{loc.modName}[{loc.localIdx}]`). -/"
     , s!"@[expose] def uf_{loc.fnId} : UFlat :="
     , body
     , ""
@@ -855,6 +876,17 @@ def renderSuiteLeafEntry (cfg : NvSuiteCfg) (loc : FnLoc) (uf : UFlat) : String 
 def renderSuiteLeafFile (cfg : NvSuiteCfg) (sigsImport : String) (partIdx : Nat)
     (entries : List String) : String :=
   let openLines := cfg.openModules.map fun m => s!"open {m}"
+  let lblPfx := if cfg.suiteLabel.isEmpty then "" else s!"{cfg.suiteLabel} "
+  let nsTag := if cfg.shortNs.isEmpty then cfg.title else s!"{cfg.shortNs}.UTblLeaf{partIdx}"
+  let docLines :=
+    if cfg.noProofTag.isEmpty then
+      [ s!"# {lblPfx}`UTbl` Leaf Certification Partition {partIdx} (`{nsTag}`)" ]
+    else
+      [ s!"# {lblPfx}`UTbl` Leaf Certification Partition {partIdx} (`{nsTag}`)"
+      , ""
+      , s!"Certifies {entries.length} pre-compiled `UFlat` leaves via " ++
+          "`utbl_leaf_of_src` + `t_kernel_rfl`"
+      , s!"(`0` `{cfg.noProofTag}` imports, `<= std3`)." ]
   let header : List String :=
     [ nvLicenseHeader
     , "module"
@@ -862,9 +894,8 @@ def renderSuiteLeafFile (cfg : NvSuiteCfg) (sigsImport : String) (partIdx : Nat)
     , s!"public import {sigsImport}"
     , "import LeanQbe.T.FlatLemmas"
     , ""
-    , "/-!"
-    , s!"# `UTbl` Leaf Certification Partition {partIdx} ({cfg.title})"
-    , "-/"
+    , "/-!" ] ++ docLines ++
+    [ "-/"
     , ""
     , "set_option autoImplicit false"
     , ""
@@ -891,6 +922,10 @@ def renderSuiteUTblFile (cfg : NvSuiteCfg) (sigsImport leafModPrefix : String)
   let openLines := cfg.openModules.map fun m => s!"open {m}"
   let utblBody := wrapExpr "  " 99 (renderUTblRef "uf_" tblD 0 utbl)
   let okBody := wrapExpr "  " 99 (renderUTblOkAtProof "ok_" tblD 0 utbl)
+  let dispMod := if cfg.modDisp.isEmpty then cfg.modExpr else cfg.modDisp
+  let nsTag := if cfg.shortNs.isEmpty then cfg.title else s!"{cfg.shortNs}.UTbl"
+  let lblMid := if cfg.suiteLabel.isEmpty then "functions" else s!"{cfg.suiteLabel} functions"
+  let runTail := if cfg.runDesc.isEmpty then "" else s!" executed by {cfg.runDesc}"
   let lines : List String :=
     [ nvLicenseHeader
     , "module"
@@ -898,7 +933,12 @@ def renderSuiteUTblFile (cfg : NvSuiteCfg) (sigsImport leafModPrefix : String)
     , s!"public import {sigsImport}" ] ++ leafImps ++
     [ ""
     , "/-!"
-    , s!"# Certified {numUsed}-Fn 8-Way `UTbl` ({cfg.title})"
+    , s!"# Certified {numUsed}-Fn 8-Way `UTbl` for `{dispMod}` (`{nsTag}`)"
+    , ""
+    , s!"Assembles `{cfg.utblName}` from the {numLeafParts} leaf certification partitions " ++
+        "and proves"
+    , s!"`{cfg.utblName}_compiles : UTblCompiles {cfg.modExpr} {tblD} {cfg.sigsName} " ++
+        s!"{cfg.utblName}` (`<= std3`, `0` hyps)."
     , "-/"
     , ""
     , "set_option autoImplicit false"
@@ -910,13 +950,16 @@ def renderSuiteUTblFile (cfg : NvSuiteCfg) (sigsImport leafModPrefix : String)
     [ ""
     , "public section"
     , ""
+    , s!"/-- Depth-{tblD} 8-way `UTbl` covering all {numUsed} {lblMid}{runTail}. -/"
     , s!"@[expose] def {cfg.utblName} : UTbl :="
     , utblBody
     , ""
+    , s!"/-- Structural `UTblOkAt` proof assembling all {numUsed} certified leaves. -/"
     , s!"theorem {cfg.utblName}_okAt : " ++
         s!"UTblOkAt {cfg.modExpr} {cfg.sigsName} {tblD} 0 {cfg.utblName} :="
     , okBody
     , ""
+    , s!"/-- Zero-hypothesis `UTblCompiles` certificate for `{cfg.utblName}`. -/"
     , s!"theorem {cfg.utblName}_compiles : " ++
         s!"UTblCompiles {cfg.modExpr} {tblD} {cfg.sigsName} {cfg.utblName} :="
     , s!"  utblCompiles_of_okAt {cfg.utblName}_okAt"
@@ -976,7 +1019,10 @@ def renderSuiteShardFile (cfg : NvSuiteCfg) (utblImport shardModPrefix : String)
     , "" ] ++ impLines ++
     [ ""
     , "/-!"
-    , s!"# Checkpointed Shard {sp.id}: `{sp.fnName}` (`{sp.steps}` IR steps, {cfg.title})"
+    , s!"# {cfg.shardTitlePfx} {sp.id}: `{sp.fnName}` (`{sp.steps}` IR steps)"
+    , ""
+    , s!"Kernel-checked `USlabRun` shard (fuel `{sp.fuel}`, deps `{renderNatList sp.deps}`, " ++
+        s!"`<= std3`, `0` `{cfg.shardNoProofTag}`)."
     , "-/"
     , ""
     , "set_option autoImplicit false"
@@ -1009,6 +1055,8 @@ def renderSuiteShardFile (cfg : NvSuiteCfg) (utblImport shardModPrefix : String)
     , s!"      some (shard{sp.id}Rets, shard{sp.id}Out) := by"
     , "  t_kernel_rfl"
     , ""
+    , s!"/-- Certified `USlabRun` witness for `{sp.fnName}` " ++
+        s!"(shard {sp.id}, `{sp.steps}` IR steps). -/"
     , s!"theorem shard{sp.id}_run :"
     , s!"    USlabRun {cfg.modExpr} \"{sp.fnName}\" {asStr} {rsStr}"
     , s!"      shard{sp.id}Args shard{sp.id}In shard{sp.id}Rets shard{sp.id}Out :=" ] ++
@@ -1022,6 +1070,258 @@ def renderSuiteShardFile (cfg : NvSuiteCfg) (utblImport shardModPrefix : String)
     [ { expr := s!"shard{sp.id}In", impMod := thisMod, slab := sp.memIn }
     , { expr := s!"shard{sp.id}Out", impMod := thisMod, slab := sp.memOut } ]
   (String.intercalate "\n" lines ++ "\n", known')
+
+/-- Concrete CDCL header & workspace counters extracted from the final `kissat_solve_bytes`
+post-state `WSlab` for `FullNvCdcl.lean` generation. -/
+structure CdclCounters where
+  conflicts : Nat
+  drState : Nat
+  decisions : Nat
+  learnedLits : Nat
+  searchTicks : Nat
+  probings : Nat
+  inconsistent : Nat
+  preprocInconsistent : Nat
+
+/-- Render `FullNvCdcl.lean` composing the checkpointed Kissat `3v8c` CDCL shards into
+`fullNvCdcl_run`, `cdcl_counters_of_rel`, `cdcl_solve_bytes_nv`, and `cdcl_uSlabRunEnv_witness`. -/
+def renderFullNvCdclFile (tblD numUsed numShards totalSteps maxShardSteps : Nat)
+    (solveLoc : FnLoc) (lastShardId preprocShardId : Nat) (needPreprocImp : Bool)
+    (rootFuel : Nat) (c : CdclCounters) : String :=
+  let preprocImp :=
+    if needPreprocImp then
+      [s!"public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard{preprocShardId}"]
+    else []
+  let drHex := toHex64 c.drState
+  let lines : List String :=
+    [ nvLicenseHeader
+    , "module"
+    , ""
+    , "public import LeanQbe.T.Examples.Kissat.NvCdcl.Input"
+    , s!"public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard{lastShardId}" ] ++ preprocImp ++
+    [ "import LeanQbe.T.FlatLemmas"
+    , ""
+    , "/-!"
+    , "# Sharded Kernel-Verified `3v8c` Genuine-CDCL Non-Vacuity Witness (`NvCdcl.FullNvCdcl`)"
+    , ""
+    , s!"Composes {numShards} checkpointed `NvKit.Shard` shards (`{totalSteps}` IR steps total,"
+    , s!"`<= {maxShardSteps}` steps/shard, `<= 4 GiB` RSS) with the " ++
+        s!"zero-hypothesis {numUsed}-function"
+    , "`cdclUTbl_compiles` certificate to establish a closed, arch-free, `<= std3` CDCL"
+    , "non-vacuity witness for `Src.Full.kissatModule` on `3v8c` (`p cnf 3 8`, `86 B`, `6,144 B`"
+    , "workspace, `0` `Kissat.Proof.*` imports):"
+    , ""
+    , "- **`fullNvCdcl_run`**: `USlabRun kissatModule \"kissat_solve_bytes\" ...` returning `20`."
+    , s!"- **Preprocess non-refutation**: `shard{preprocShardId}_run` " ++
+        "(`kissat_preprocess` returns `1`,"
+    , s!"  with `inconsistent = {c.preprocInconsistent}` at `hdr + 1024`)."
+    , "- **Genuine CDCL counters on `Mem 64` (`cdcl_counters_of_rel`)**:"
+    , s!"  `conflicts = {c.conflicts} ≥ 1` (`hdr + 336`), `decisions = {c.decisions} ≥ 1`"
+    , s!"  (`workBase + 8`, low 56 bits of `M6W_DR_STATE`), `learned_lits = {c.learnedLits} ≥ 1`"
+    , s!"  (`hdr + 344`), `search_ticks = {c.searchTicks}` (`hdr + 600`),"
+    , s!"  `probings = {c.probings}` (`hdr + 984`), and " ++
+        s!"`inconsistent = {c.inconsistent}` (`hdr + 1024`)."
+    , "- **`cdcl_solve_bytes_nv`**: `USlabRun.wp_pin` pinning every `Func.wp` postcondition"
+    , "  under any `ModuleOk Γ kissatModule`."
+    , "- **`cdcl_uSlabRunEnv_witness` & `cdcl_uSlabRunEnv_wp`**: `uSlabRunEnv` +"
+    , "  `uSlabRunEnv_wp_of_mem` witnesses ready for dual-arch x86-64 / AArch64 lifting."
+    , "-/"
+    , ""
+    , "set_option autoImplicit false"
+    , ""
+    , "namespace LeanQbe.T.Examples.Kissat.NvCdcl"
+    , ""
+    , "open Std Std.Sat Std.ExtHashMap"
+    , "open LeanQbe.T"
+    , "open LeanQbe.T.NvKit"
+    , "open LeanQbe.T.Examples.Kissat"
+    , "open LeanQbe.T.Examples.Kissat.Ref"
+    , "open LeanQbe.T.Examples.Kissat.Src.Full"
+    , "open LeanQbe.T.Examples.Kissat.Spec"
+    , ""
+    , "public section"
+    , ""
+    , "/-- Typed `kissat_solve_bytes` entry arguments for `3v8c` (`6,144 B` workspace," ++
+        " `fuel = 1024`). -/"
+    , "@[expose] def cdclArgs : Tup Val [i64, i64, i64, i64, i64] :="
+    , "  (nvM6CnfPtr, BitVec.ofNat 64 cdclBytes.length, cdclWorkPtr, BitVec.ofNat 64 m6NvWorkLen,"
+    , "    1024#64, ())"
+    , ""
+    , "/-- Untyped `Nat` arguments matching `cdclArgs` (`TupValRep`). -/"
+    , "@[expose] def cdclUArgs : List Nat :="
+    , "  [nvM6CnfPtr.toNat, cdclBytes.length, cdclWorkPtr.toNat, m6NvWorkLen, 1024]"
+    , ""
+    , s!"/-- Final post-state `WSlab` of `kissat_solve_bytes` on `3v8c` " ++
+        s!"(identical to `shard{lastShardId}Out`). -/"
+    , s!"@[expose] def cdclOutSlab : WSlab := shard{lastShardId}Out"
+    , ""
+    , s!"private theorem shard{lastShardId + 1}_eval :"
+    , s!"    interpUMemo {tblD} cdclUTbl [shard{lastShardId}Memo] {rootFuel} [] " ++
+        "(pushListRev cdclUArgs [])"
+    , s!"      uf_{solveLoc.fnId} cdclInitSlab = some ([20], cdclOutSlab) := by"
+    , "  t_kernel_rfl"
+    , ""
+    , "/-- Top-level checkpointed `USlabRun` certificate for `kissat_solve_bytes` on `3v8c`,"
+    , s!"`{totalSteps}` IR steps across {numShards} checkpointed shards + 1-step entry wrapper). -/"
+    , "theorem fullNvCdcl_run :"
+    , "    USlabRun kissatModule \"kissat_solve_bytes\" [i64, i64, i64, i64, i64] [i64]"
+    , "      cdclUArgs cdclInitSlab [20] cdclOutSlab := by"
+    , s!"  refine USlabRun.of_interpUMemo cdclUTbl_compiles (cache := [shard{lastShardId}Memo])"
+    , s!"    (fnId := {solveLoc.fnId}) ?_ rfl rfl shard{lastShardId + 1}_eval"
+    , "  intro e he f as bs hsig"
+    , "  simp only [List.mem_cons, List.not_mem_nil, or_false] at he"
+    , "  subst he"
+    , "  cases hsig"
+    , s!"  exact shard{lastShardId}_run"
+    , ""
+    , "private theorem cdcl_out_base : cdclOutSlab.base = nvM6CnfPtr.toNat := by t_kernel_rfl"
+    , "private theorem cdcl_out_len : cdclOutSlab.len = 6230 := by t_kernel_rfl"
+    , ""
+    , "private theorem cdcl_out_bytes :"
+    , "    cdclOutSlab.loadBytes nvM6CnfPtr 86 = some cdclBytes := by"
+    , "  t_kernel_rfl"
+    , ""
+    , "private theorem cdcl_load_conflicts :"
+    , s!"    cdclOutSlab.load 8 (cdclHdrPtr + 336#64).toNat = some {c.conflicts} := by"
+    , "  t_kernel_rfl"
+    , ""
+    , "private theorem cdcl_load_dr_state :"
+    , s!"    cdclOutSlab.load 8 (cdclWorkBase + 8#64).toNat = some {drHex} := by"
+    , "  t_kernel_rfl"
+    , ""
+    , "private theorem cdcl_load_learned_lits :"
+    , s!"    cdclOutSlab.load 8 (cdclHdrPtr + 344#64).toNat = some {c.learnedLits} := by"
+    , "  t_kernel_rfl"
+    , ""
+    , "private theorem cdcl_load_search_ticks :"
+    , s!"    cdclOutSlab.load 8 (cdclHdrPtr + 600#64).toNat = some {c.searchTicks} := by"
+    , "  t_kernel_rfl"
+    , ""
+    , "private theorem cdcl_load_probings :"
+    , s!"    cdclOutSlab.load 8 (cdclHdrPtr + 984#64).toNat = some {c.probings} := by"
+    , "  t_kernel_rfl"
+    , ""
+    , "private theorem cdcl_load_inconsistent :"
+    , s!"    cdclOutSlab.load 8 (cdclHdrPtr + 1024#64).toNat = some {c.inconsistent} := by"
+    , "  t_kernel_rfl"
+    , ""
+    , "private theorem cdcl_preproc_load_inconsistent :"
+    , s!"    shard{preprocShardId}Out.load 8 (cdclHdrPtr + 1024#64).toNat = " ++
+        s!"some {c.preprocInconsistent} := by"
+    , "  t_kernel_rfl"
+    , ""
+    , s!"/-- Preprocessing (`kissat_preprocess`, `shard{preprocShardId}_run`) finishes" ++
+        " with `rc = 1`"
+    , s!"and `inconsistent = {c.preprocInconsistent}`, confirming `3v8c` is NOT refuted by" ++
+        " preprocessing. -/"
+    , s!"theorem cdcl_preprocess_not_inconsistent \{m_pp : Mem 64} " ++
+        s!"(hm : shard{preprocShardId}Out.Rel m_pp) :"
+    , s!"    loadVal m_pp i64 (cdclHdrPtr + 1024#64) = some {c.preprocInconsistent}#64 :="
+    , "  WSlab.loadVal_of_load hm rfl cdcl_preproc_load_inconsistent"
+    , ""
+    , "/-- Extract all concrete Kissat CDCL header counters from any `Mem 64` matching" ++
+        " `cdclOutSlab`:"
+    , s!"`conflicts = {c.conflicts}`, `decisions = {c.decisions}`, " ++
+        s!"`learned_lits = {c.learnedLits}`,"
+    , s!"`search_ticks = {c.searchTicks}`, `probings = {c.probings}`, " ++
+        s!"`inconsistent = {c.inconsistent}`. -/"
+    , "theorem cdcl_counters_of_rel {m' : Mem 64} (hm' : cdclOutSlab.Rel m') :"
+    , s!"    loadVal m' i64 (cdclHdrPtr + 336#64) = some {c.conflicts}#64 ∧"
+    , "    (∃ dr, loadVal m' i64 (cdclWorkBase + 8#64) = some dr ∧"
+    , s!"      (dr &&& 0x00FFFFFFFFFFFFFF#64) = {c.decisions}#64) ∧"
+    , s!"    loadVal m' i64 (cdclHdrPtr + 344#64) = some {c.learnedLits}#64 ∧"
+    , s!"    loadVal m' i64 (cdclHdrPtr + 600#64) = some {c.searchTicks}#64 ∧"
+    , s!"    loadVal m' i64 (cdclHdrPtr + 984#64) = some {c.probings}#64 ∧"
+    , s!"    loadVal m' i64 (cdclHdrPtr + 1024#64) = some {c.inconsistent}#64 :="
+    , "  ⟨WSlab.loadVal_of_load hm' rfl cdcl_load_conflicts,"
+    , s!"   ⟨{drHex}#64, WSlab.loadVal_of_load hm' rfl cdcl_load_dr_state, by decide⟩,"
+    , "   WSlab.loadVal_of_load hm' rfl cdcl_load_learned_lits,"
+    , "   WSlab.loadVal_of_load hm' rfl cdcl_load_search_ticks,"
+    , "   WSlab.loadVal_of_load hm' rfl cdcl_load_probings,"
+    , "   WSlab.loadVal_of_load hm' rfl cdcl_load_inconsistent⟩"
+    , ""
+    , "private theorem cdclArgs_rep : TupValRep cdclArgs cdclUArgs :="
+    , "  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩"
+    , ""
+    , "private theorem cdclRets_rep : TupValRep (ts := [i64]) (20#64, ()) [20] :="
+    , "  ⟨rfl, rfl⟩"
+    , ""
+    , "/-- Canonical `Fn` entry for `\"kissat_solve_bytes\"` in `Src.Full.kissatModule`. -/"
+    , "@[expose] def cdclSolveBytesFn : Fn :="
+    , "  ⟨\"kissat_solve_bytes\", [i64, i64, i64, i64, i64], [i64]," ++
+        " Src.Search.kissat_solve_bytes_body⟩"
+    , ""
+    , "theorem cdclSolveBytesFn_mem : cdclSolveBytesFn ∈ kissatModule.fns :="
+    , s!"  mem_of_{solveLoc.modName} cdclSolveBytesFn"
+    , "    (List.mem_of_getElem? " ++
+        s!"(rfl : Src.{solveLoc.modName}.fns[{solveLoc.localIdx}]? = some cdclSolveBytesFn))"
+    , ""
+    , "/-- Core IR `Func.wp` pin for `kissat_solve_bytes` on `3v8c`: any valid `Func.wp` post"
+    , "under `Env.ofModule kissatModule Γ` MUST hold at `(20#64, m')` with `cdclCnf.Unsat`,"
+    , "preserved `(bytes ⋆ region)` memory, and genuine CDCL counters" ++
+        s!" (`conflicts = {c.conflicts}`,"
+    , s!"`decisions = {c.decisions}`, `learned_lits = {c.learnedLits}`, " ++
+        s!"`inconsistent = {c.inconsistent}`). -/"
+    , "theorem cdcl_solve_bytes_nv {Γ : Env} (hM : ModuleOk Γ kissatModule) :"
+    , "    ∀ (Q : Post [i64]),"
+    , "      Func.wp (Env.ofModule kissatModule Γ) Src.Search.kissat_solve_bytes_body"
+    , "        cdclArgs cdclMem Q (fun _ _ _ _ => False) →"
+    , "      ∃ m' : Mem 64,"
+    , "        Q (20#64, ()) m' ∧"
+    , "        cdclCnf.Unsat ∧"
+    , "        (bytes nvM6CnfPtr cdclBytes ⋆ region cdclWorkPtr m6NvWorkLen ⋆ emp) m' ∧"
+    , s!"        loadVal m' i64 (cdclHdrPtr + 336#64) = some {c.conflicts}#64 ∧"
+    , "        (∃ dr, loadVal m' i64 (cdclWorkBase + 8#64) = some dr ∧"
+    , s!"          (dr &&& 0x00FFFFFFFFFFFFFF#64) = {c.decisions}#64) ∧"
+    , s!"        loadVal m' i64 (cdclHdrPtr + 344#64) = some {c.learnedLits}#64 ∧"
+    , s!"        loadVal m' i64 (cdclHdrPtr + 1024#64) = some {c.inconsistent}#64 := by"
+    , "  intro Q hwp"
+    , "  have hnd : (kissatModule.fns.map Fn.name).Nodup := (List.nodup_append.mp hM.nodup).1"
+    , "  obtain ⟨vrets, m', hvr, hm', hQ⟩ :="
+    , "    USlabRun.wp_pin hM hnd cdclSolveBytesFn_mem fullNvCdcl_run cdclArgs_rep" ++
+        " cdclInitSlab_rel hwp"
+    , "  have hreq : vrets = (20#64, ()) := TupValRep.inj hvr cdclRets_rep"
+    , "  subst hreq"
+    , "  have ⟨hc, hd, hl, _, _, hi⟩ := cdcl_counters_of_rel hm'"
+    , "  exact ⟨m', hQ, cdclCnf_unsat,"
+    , "    cdcl_mem_sep_of_wslab hm' cdcl_out_base cdcl_out_len cdcl_out_bytes,"
+    , "    hc, hd, hl, hi⟩"
+    , ""
+    , "/-- `uSlabRunEnv` witness for `kissat_solve_bytes` on `3v8c` ready for dual-arch x64/Arm64"
+    , "`fullCert.host` machine lifts via `ModuleOk.or_uSlabRunEnv`. -/"
+    , "theorem cdcl_uSlabRunEnv_witness :"
+    , "    uSlabRunEnv kissatModule \"kissat_solve_bytes\" [i64, i64, i64, i64, i64] [i64]"
+    , "      cdclArgs cdclMem"
+    , "      (fun rets m' =>"
+    , "        rets = (20#64, ()) ∧"
+    , "        cdclCnf.Unsat ∧"
+    , "        (bytes nvM6CnfPtr cdclBytes ⋆ region cdclWorkPtr m6NvWorkLen ⋆ emp) m' ∧"
+    , s!"        loadVal m' i64 (cdclHdrPtr + 336#64) = some {c.conflicts}#64 ∧"
+    , "        (∃ dr, loadVal m' i64 (cdclWorkBase + 8#64) = some dr ∧"
+    , s!"          (dr &&& 0x00FFFFFFFFFFFFFF#64) = {c.decisions}#64) ∧"
+    , s!"        loadVal m' i64 (cdclHdrPtr + 344#64) = some {c.learnedLits}#64 ∧"
+    , s!"        loadVal m' i64 (cdclHdrPtr + 1024#64) = some {c.inconsistent}#64)"
+    , "      (fun _ _ _ _ => False) :="
+    , "  uSlabRunEnv_of_run_q cdclArgs_rep cdclRets_rep cdclInitSlab_rel fullNvCdcl_run _"
+    , "    (fun _ hm' =>"
+    , "      let ⟨hc, hd, hl, _, _, hi⟩ := cdcl_counters_of_rel hm'"
+    , "      ⟨rfl, cdclCnf_unsat,"
+    , "       cdcl_mem_sep_of_wslab hm' cdcl_out_base cdcl_out_len cdcl_out_bytes,"
+    , "       hc, hd, hl, hi⟩)"
+    , "    (fun _ _ _ _ => False)"
+    , ""
+    , "/-- Direct `uSlabRunEnv_wp_of_mem` completeness instantiation for `kissatModule`. -/"
+    , "theorem cdcl_uSlabRunEnv_wp {Γ : Env} (hnd : (kissatModule.fns.map Fn.name).Nodup)"
+    , "    (hΓ : ∀ f as bs xs m P E,"
+    , "      uSlabRunEnv kissatModule f as bs xs m P E → Γ f as bs xs m P E) :"
+    , "    ∀ fn ∈ kissatModule.fns, ∀ xs m Q X,"
+    , "      uSlabRunEnv kissatModule fn.name fn.as fn.rs xs m Q X → Func.wp Γ fn.body xs m Q X :="
+    , "  uSlabRunEnv_wp_of_mem hnd hΓ"
+    , ""
+    , "end"
+    , ""
+    , "end LeanQbe.T.Examples.Kissat.NvCdcl" ]
+  String.intercalate "\n" lines ++ "\n"
 
 /-- Render an inline checkpointed shard block inside a single compact certificate module. -/
 def renderInlineShardBlock (cfg : NvSuiteCfg) (runPfx : String) (tblD : Nat)
