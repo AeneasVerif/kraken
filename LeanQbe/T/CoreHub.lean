@@ -355,9 +355,11 @@ public import LeanQbe.T.RegaLemmas3
 public import LeanQbe.T.RegaLemmas3a
 public import LeanQbe.T.RegaLemmas3b
 public import LeanQbe.T.RegaLemmas3c
+public import LeanQbe.T.RegaLemmas3d
 public import LeanQbe.T.RegaLemmas4
 public import LeanQbe.T.RegaLemmas4Base
 public import LeanQbe.T.RegaLemmas4Ccmp
+public import LeanQbe.T.RegaLemmasBitMask
 public import LeanQbe.T.RegaLemmasCmpReuse
 public import LeanQbe.T.RegaLemmasRemat
 public import LeanQbe.T.RegaLemmasZero

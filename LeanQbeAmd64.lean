@@ -368,6 +368,8 @@ public import LeanQbe.T.Amd64.IselLemmas4
 public import LeanQbe.T.Amd64.IselLemmas5
 public import LeanQbe.T.Amd64.IselLemmas6
 public import LeanQbe.T.Amd64.IselLemmasBitcnt
+public import LeanQbe.T.Amd64.IselLemmasMask
+public import LeanQbe.T.Amd64.IselLemmasTestScr
 public import LeanQbe.T.Amd64.IselStepRules
 public import LeanQbe.T.Amd64.IselVec
 public import LeanQbe.T.Amd64.IselVecLemmas1
