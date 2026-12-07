@@ -847,6 +847,11 @@ public import LeanQbe.T.Examples.Cec.WitnessLinkedBridge
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
 public import LeanQbe.T.Examples.Cpc.Audit
+public import LeanQbe.T.Examples.Cpc.SmtLib2.Model
+public import LeanQbe.T.Examples.Cpc.SmtLib2.Ops
+public import LeanQbe.T.Examples.Cpc.SmtLib2.RealField
+public import LeanQbe.T.Examples.Cpc.SmtLib2.Sort
+public import LeanQbe.T.Examples.Cpc.SmtLib2.Value
 public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import LeanQbe.T.Examples.Dimacs.Format
