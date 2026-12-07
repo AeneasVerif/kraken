@@ -504,6 +504,187 @@ theorem sixPredRetLatchLoop_td_wf : (Func.tailDup sixPredRetLatchLoop).Wf :=
 #guard countTFlatBlocks (reifyFunc (Func.tailDup sixPredRetLatchLoop)) == 1
 #guard countTFlatBlocks (reifyFunc (Func.tailDup sixPredRetLatchLoop { maxLatchPreds := 3 })) == 2
 
+/-! ## 5b. Constant-Argument Join Specialization (`constSpec`) -/
+
+/-- Self-recursive `.bool`-tested join block (`.Lar_ttsim.15` pattern): entry jumps with a dynamic
+`flag`, while the two `.jnz` arms inside the loop jump recursively with `.imm true` / `.imm false`.
+Expects `keepOrig = true` (dynamic entry) + two constant-specialized clones where the `flag` check
+and `.bool` `select` fold away. -/
+def ttsimJoinLoop : Func [.bool, i64] [i64] := fun _ _ (initFlag, n, ()) =>
+  .group (sig := [[.bool, i64, i64]])
+    (fun (hdr, ()) =>
+      .cons (fun (flag, i, acc, ()) =>
+        .let_ (op2 (.ne i64) (.var i) (.imm 0)) fun (nz, ()) =>
+        .jnz (.var nz)
+          (.let_ (op2 (.sub i64) (.var i) (.imm 1)) fun (i', ()) =>
+           .let_ (op3 (.select i64) (.var flag) (.imm 10) (.imm 3)) fun (step, ()) =>
+           .let_ (op2 (.add i64) (.var acc) (.var step)) fun (acc', ()) =>
+           .jnz (.var flag)
+             (.jump hdr (.imm false, .var i', .var acc', ()))
+             (.jump hdr (.imm true, .var i', .var acc', ())))
+          (.ret (.var acc, ()))) .nil)
+    (fun (hdr, ()) => .jump hdr (.var initFlag, .var n, .imm 0, ()))
+
+theorem ttsimJoinLoop_wf : ttsimJoinLoop.Wf := by t_wf_reify
+theorem ttsimJoinLoop_td_wf : (Func.tailDup ttsimJoinLoop).Wf :=
+  Func.tailDup_wf ttsimJoinLoop_wf
+
+#guard Func.checkTFlat (Func.tailDup ttsimJoinLoop) == true
+#guard countTFlatBlocks (reifyFunc (Func.tailDup ttsimJoinLoop)) == 3
+
+def ttsimJoinLoopModel : Bool → Nat → BitVec 64
+  | _, 0 => 0
+  | true, k + 1 => 10#64 + ttsimJoinLoopModel false k
+  | false, k + 1 => 3#64 + ttsimJoinLoopModel true k
+
+theorem ttsimJoinLoop_spec (Γ : Env) (flag : Bool) (n : BitVec 64) (m : Mem 64) (X : XPost) :
+    Func.spec Γ ttsimJoinLoop (flag, n, ()) m
+      (fun (r, ()) m' => m' = m ∧ r = ttsimJoinLoopModel flag n.toNat) X := by
+  dsimp only [Func.spec, Func.wp, ttsimJoinLoop]
+  intro (J_hdr, ()) hClosed
+  have hGoal : ∀ (k : Nat) (fl : Bool) (acc : BitVec 64), k < 2 ^ 64 →
+      acc + ttsimJoinLoopModel fl k = ttsimJoinLoopModel flag n.toNat →
+      J_hdr (fl, BitVec.ofNat 64 k, acc, ()) m := by
+    intro k
+    refine Nat.strongRecOn k fun k ih fl acc hk hAcc => ?_
+    apply hClosed.1 (fl, BitVec.ofNat 64 k, acc, ()) m
+    dsimp only [wp, Op.wp, OpCode.wp, op2, op3, vals, Arg.val, liftCmp, lift2,
+      CmpOp.evalBits, Ty.hasFloat, cast_eq]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    cases k with
+    | zero =>
+      constructor
+      · intro h; simp at h
+      · intro _; exact ⟨trivial, by simpa [ttsimJoinLoopModel] using hAcc⟩
+    | succ k' =>
+      have hne0 : BitVec.ofNat 64 (k' + 1) ≠ 0#64 := by
+        intro h0; have := congrArg BitVec.toNat h0; simp [Nat.mod_eq_of_lt hk] at this
+      constructor
+      · intro _
+        rw [bv64_ofNat_sub_one hk]
+        cases fl
+        · constructor
+          · intro hc; cases hc
+          · intro _
+            refine ih k' (Nat.lt_succ_self k') true (acc + 3#64) (by omega) ?_
+            rw [BitVec.add_assoc]; simpa [ttsimJoinLoopModel] using hAcc
+        · constructor
+          · intro _
+            refine ih k' (Nat.lt_succ_self k') false (acc + 10#64) (by omega) ?_
+            rw [BitVec.add_assoc]; simpa [ttsimJoinLoopModel] using hAcc
+          · intro hc; cases hc
+      · intro h; exact absurd hne0 (of_decide_eq_false h)
+  dsimp only [wp, vals, Arg.val]
+  simpa [BitVec.ofNat_toNat] using hGoal n.toNat flag 0#64 n.isLt (by simp)
+
+theorem ttsimJoinLoop_td_wp (Γ : Env) (flag : Bool) (n : BitVec 64) (m : Mem 64) (X : XPost) :
+    Func.wp Γ (Func.tailDup ttsimJoinLoop) (flag, n, ()) m
+      (fun (r, ()) m' => m' = m ∧ r = ttsimJoinLoopModel flag n.toNat) X :=
+  tailDup_wp ttsimJoinLoop_wf defaultConfig (ttsimJoinLoop_spec Γ flag n m X)
+
+/-- All-constant `.bits 64` multi-caller tested join (`.Lcollatz_sweep.3` pattern): 3 preds
+all pass constant `kind` (`1` or `2`), and the join tests `eq kind 1`, so `keepOrig = false` drops
+the unspecialized block and creates 2 clones (`countTFlatBlocks == 2`, `0` runtime `jnz`). -/
+def bitsConstJoin : Func [i64, i64] [i64] := fun _ _ (c, x, ()) =>
+  .group (sig := [[i64, i64]])
+    (fun _ =>
+      .cons (fun (kind, v, ()) =>
+        .let_ (op2 (.eq i64) (.var kind) (.imm 1)) fun (isOne, ()) =>
+        .jnz (.var isOne)
+          (.let_ (op2 (.add i64) (.var v) (.imm 10)) fun (r1, ()) =>
+           .let_ (op2 (.mul i64) (.var r1) (.imm 3)) fun (r2, ()) =>
+           .let_ (op2 (.xor i64) (.var r2) (.imm 5)) fun (r3, ()) =>
+           .ret (.var r3, ()))
+          (.let_ (op2 (.sub i64) (.var v) (.imm 10)) fun (s1, ()) =>
+           .let_ (op2 (.xor i64) (.var s1) (.imm 7)) fun (s2, ()) =>
+           .let_ (op2 (.add i64) (.var s2) (.imm 9)) fun (s3, ()) =>
+           .ret (.var s3, ()))) .nil)
+    (fun (J, ()) =>
+      .let_ (op2 (.eq i64) (.var c) (.imm 0)) fun (c0, ()) =>
+      .jnz (.var c0) (.jump J (.imm 1, .var x, ()))
+        (.let_ (op2 (.eq i64) (.var c) (.imm 1)) fun (c1, ()) =>
+         .jnz (.var c1) (.jump J (.imm 2, .var x, ()))
+           (.jump J (.imm 1, .var x, ()))))
+
+theorem bitsConstJoin_wf : bitsConstJoin.Wf := by t_wf_reify
+theorem bitsConstJoin_td_wf : (Func.tailDup bitsConstJoin).Wf := Func.tailDup_wf bitsConstJoin_wf
+theorem bitsConstJoin_td_callsOk :
+    ((Func.tailDup bitsConstJoin) UnitV (fun _ => Unit) (Tup.units _)).callsOk [] [] :=
+  Func.tailDup_callsOk bitsConstJoin_wf defaultConfig (by
+    simp [bitsConstJoin, Expr.callsOk, Blocks.callsOk])
+
+#guard Func.checkTFlat (Func.tailDup bitsConstJoin) == true
+#guard countTFlatBlocks (reifyFunc (Func.tailDup bitsConstJoin)) == 2
+
+/-- Mixed const + non-const `.bits 64` multi-caller join (`keepOrig = true`): 2 predecessors pass
+`.imm 0` / `.imm 1` and 1 predecessor passes dynamic `.var y`, keeping the original block + adding
+the 2 constant clones (`countTFlatBlocks == 3`). -/
+def mixedBitsConstJoin : Func [i64, i64, i64] [i64] := fun _ _ (c, y, x, ()) =>
+  .group (sig := [[i64, i64]])
+    (fun _ =>
+      .cons (fun (kind, v, ()) =>
+        .let_ (op2 (.ne i64) (.var kind) (.imm 0)) fun (nz, ()) =>
+        .jnz (.var nz)
+          (.let_ (op2 (.add i64) (.var v) (.imm 10)) fun (r1, ()) =>
+           .let_ (op2 (.mul i64) (.var r1) (.imm 3)) fun (r2, ()) =>
+           .let_ (op2 (.xor i64) (.var r2) (.imm 5)) fun (r3, ()) =>
+           .ret (.var r3, ()))
+          (.let_ (op2 (.sub i64) (.var v) (.imm 10)) fun (s1, ()) =>
+           .let_ (op2 (.xor i64) (.var s1) (.imm 7)) fun (s2, ()) =>
+           .let_ (op2 (.add i64) (.var s2) (.imm 9)) fun (s3, ()) =>
+           .ret (.var s3, ()))) .nil)
+    (fun (J, ()) =>
+      .let_ (op2 (.eq i64) (.var c) (.imm 0)) fun (c0, ()) =>
+      .jnz (.var c0) (.jump J (.imm 0, .var x, ()))
+        (.let_ (op2 (.eq i64) (.var c) (.imm 1)) fun (c1, ()) =>
+         .jnz (.var c1) (.jump J (.imm 1, .var x, ()))
+           (.jump J (.var y, .var x, ()))))
+
+theorem mixedBitsConstJoin_wf : mixedBitsConstJoin.Wf := by t_wf_reify
+theorem mixedBitsConstJoin_td_wf : (Func.tailDup mixedBitsConstJoin).Wf :=
+  Func.tailDup_wf mixedBitsConstJoin_wf
+
+#guard Func.checkTFlat (Func.tailDup mixedBitsConstJoin) == true
+#guard countTFlatBlocks (reifyFunc (Func.tailDup mixedBitsConstJoin)) == 3
+
+/-- Negative guard (`plain_isqrt` pattern): self-recursive loop whose entry passes `.imm 0` but
+whose self-recursive back-edge passes a dynamic `.var flag'`, so `selfImm == 0` with
+`keepOrig = true` must NOT clone the loop block. -/
+def entryOnlyLoopSpecGuard : Func [i64] [i64] := fun _ _ (n, ()) =>
+  .group (sig := [[.bool, i64, i64]])
+    (fun (hdr, ()) =>
+      .cons (fun (flag, i, acc, ()) =>
+        .let_ (op2 (.ne i64) (.var i) (.imm 0)) fun (nz, ()) =>
+        .jnz (.var nz)
+          (.let_ (op2 (.sub i64) (.var i) (.imm 1)) fun (i', ()) =>
+           .let_ (op3 (.select i64) (.var flag) (.imm 10) (.imm 3)) fun (step, ()) =>
+           .let_ (op2 (.add i64) (.var acc) (.var step)) fun (acc', ()) =>
+           .let_ (op2 (.eq i64) (.var acc') (.imm 42)) fun (nextFlag, ()) =>
+           .jump hdr (.var nextFlag, .var i', .var acc', ()))
+          (.ret (.var acc, ()))) .nil)
+    (fun (hdr, ()) => .jump hdr (.imm true, .var n, .imm 0, ()))
+
+theorem entryOnlyLoopSpecGuard_keep :
+    reifyFunc (Func.tailDup entryOnlyLoopSpecGuard) = reifyFunc entryOnlyLoopSpecGuard := by
+  t_kernel_rfl
+
+/-- Adversarial invalid `SpecPlan` claiming `keepOrig = false` with only `[false]` when caller
+jumps with `true`. -/
+def badSpecPlan : SpecPlan :=
+  .group [.spec 0 .bool [false] false]
+    (.cons (.node1 .leaf) .nil)
+    .leaf
+
+def oneBlockForBadSpec : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
+  .group (sig := [[.bool, i64]])
+    (fun _ =>
+      .cons (fun (b, v, ()) => .jnz (.var b) (.ret (.var v, ())) (.ret (.imm 0, ()))) .nil)
+    (fun (J, ()) => .jump J (.var c, .var x, ()))
+
+theorem badSpecPlan_rejected :
+    Func.constSpecWithPlan badSpecPlan oneBlockForBadSpec = oneBlockForBadSpec := by
+  t_kernel_rfl
+
 /-! ## 6. Axiom Audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
 #print axioms LeanQbe.T.Func.tailDupWithPlan_wf
@@ -512,6 +693,15 @@ theorem sixPredRetLatchLoop_td_wf : (Func.tailDup sixPredRetLatchLoop).Wf :=
 #print axioms LeanQbe.T.Func.tailDupOnce_wf
 #print axioms LeanQbe.T.Func.tailDupOnce_spec
 #print axioms LeanQbe.T.Func.tailDupOnce_callsOk
+#print axioms LeanQbe.T.Func.constSpecWithPlan_wf
+#print axioms LeanQbe.T.Func.constSpecWithPlan_spec
+#print axioms LeanQbe.T.Func.constSpecWithPlan_callsOk
+#print axioms LeanQbe.T.Func.constSpecOnce_wf
+#print axioms LeanQbe.T.Func.constSpecOnce_spec
+#print axioms LeanQbe.T.Func.constSpecOnce_callsOk
+#print axioms LeanQbe.T.Func.constSpecLoop_wf
+#print axioms LeanQbe.T.Func.constSpecLoop_spec
+#print axioms LeanQbe.T.Func.constSpecLoop_callsOk
 #print axioms LeanQbe.T.Func.tailDup_wf
 #print axioms LeanQbe.T.Func.tailDup_spec
 #print axioms LeanQbe.T.tailDup_wp
@@ -521,6 +711,8 @@ theorem sixPredRetLatchLoop_td_wf : (Func.tailDup sixPredRetLatchLoop).Wf :=
 #print axioms LeanQbe.T.Fn.tailDup_callsOk
 #print axioms LeanQbeTest.T.TailDupTest.retJoinTrampoline_td_wp
 #print axioms LeanQbeTest.T.TailDupTest.loopLatchTrampoline_td_wp
+#print axioms LeanQbeTest.T.TailDupTest.ttsimJoinLoop_td_wp
 #print axioms LeanQbeTest.T.TailDupTest.retJoinTrampoline_td_callsOk
+#print axioms LeanQbeTest.T.TailDupTest.bitsConstJoin_td_callsOk
 
 end LeanQbeTest.T.TailDupTest
