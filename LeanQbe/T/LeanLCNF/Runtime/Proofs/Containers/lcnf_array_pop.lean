@@ -12,14 +12,10 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import Kraken.Separation
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import Kraken.Separation
 
 /-!
 # WP Soundness Proof for `lcnf_array_pop` (`Runtime.Proofs.Containers.lcnf_array_pop`)
@@ -32,7 +28,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -84,14 +79,11 @@ public theorem lcnf_array_pop_wp (Γ : Env)
       · exact (hrcNe1Ok hne).1
       · exact absurd rfl h0
     · rcases hout with ⟨_, hcanPre, _, haddr1, hrc1Br, hrcNeBr⟩
-      lc_hsteps
       let rPre := mkArrObj r 1#32 arrObj.cap arrObj.fields
       let oldKeep := if arrObj.rc = 1#32 then emp
         else lcnfObjMem (arrObj.withRc (decNonExclRc arrObj.rc))
       have hm1Pre : (lcnfObjMem rPre ⋆ (rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m1 := by
         dsimp only [rPre, oldKeep]; exact sep_cast hm1 (by ac_rfl)
-      apply wp_load_of (arr_load_sz_mid hcanPre hm1Pre)
-      simp only [mkArrObj]
       let mid1 := if arrObj.rc = 1#32 then objs.eraseIdx k
         else (incChildrenObjs arrObj.fields (objs.eraseIdx k)).insertIdx k
           (arrObj.withRc (decNonExclRc arrObj.rc))
@@ -119,42 +111,47 @@ public theorem lcnf_array_pop_wp (Γ : Env)
           rw [BitVec.toNat_ofNat, hlenMod] at h1
           have h0n : (0#64 : BitVec 64).toNat = 0 := rfl
           omega
+        let len := arrObj.fields.length
+        let old := arrObj.fields[len - 1]
+        have hsplit : arrObj.fields = arrObj.fields.dropLast ++ [old] :=
+          (arr_dropLast_append_last arrObj.fields hpos).symm
+        have hdlLen : arrObj.fields.dropLast.length = len - 1 := by simp [len]
+        have hm1S := lcnfObjMem_array_elim hcanPre hm1Pre
+        have hhdrEq : (mkArrObj r 1#32 arrObj.cap arrObj.fields).header = arrHeaderWord :=
+          mkArrObj_header r arrObj.cap arrObj.fields
+        rw [hhdrEq] at hm1S
+        simp only [mkArrObj] at hm1S
+        rw [hsplit, array64_append, hdlLen] at hm1S
+        have hs1 : array64 (r + 24#64 + BitVec.ofNat 64 (8 * (len - 1))) [old] =
+            cell64 (r + 24#64 + BitVec.ofNat 64 (8 * (len - 1))) old := by
+          simp [array64, sep_emp]
+        rw [hs1] at hm1S
+        have hlenSplit : (arrObj.fields.dropLast ++ [old]).length = len := by rw [← hsplit]
+        rw [hlenSplit] at hm1S
+        have hmCell8 : (cell64 (r + 8#64) (BitVec.ofNat 64 len) ⋆
+            (cell64 r arrHeaderWord ⋆
+              cell64 (r + 16#64) (BitVec.ofNat 64 arrObj.cap) ⋆
+              array64 (r + 24#64) arrObj.fields.dropLast ⋆
+              cell64 (r + 24#64 + BitVec.ofNat 64 (8 * (len - 1))) old ⋆
+              region (r + BitVec.ofNat 64 (24 + 8 * len)) (8 * (arrObj.cap - len)) ⋆
+              rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m1 :=
+          sep_cast hm1S (by ac_rfl)
+        have hbvSub : BitVec.ofNat 64 len - 1#64 = BitVec.ofNat 64 (len - 1) := by
+          dsimp only [len]; bv_omega
+        obtain ⟨_hstOk, _hm2⟩ := store_cell64 (BitVec.ofNat 64 len - 1#64) hmCell8
+        have hmul8 : 8#64 * BitVec.ofNat 64 (len - 1) = BitVec.ofNat 64 (8 * (len - 1)) := by
+          rw [bv64_8mul_eq_ofNat, BitVec.toNat_ofNat,
+            Nat.mod_eq_of_lt (by dsimp only [len]; omega)]
+        have hptrOld : r + 24#64 + 8#64 * (BitVec.ofNat 64 len - 1#64) =
+            r + 24#64 + BitVec.ofNat 64 (8 * (len - 1)) := by
+          rw [hbvSub, hmul8]
+        clear hm1 hm1Pre hm1S
+        change LeanQbe.T.wp _ _ _ _ _
         sym =>
           fsteps
           tactic =>
-              let len := arrObj.fields.length
-              let old := arrObj.fields[len - 1]
-              have hsplit : arrObj.fields = arrObj.fields.dropLast ++ [old] :=
-                (arr_dropLast_append_last arrObj.fields hpos).symm
-              have hdlLen : arrObj.fields.dropLast.length = len - 1 := by simp [len]
-              have hm1S := lcnfObjMem_array_elim hcanPre hm1Pre
-              have hhdrEq : (mkArrObj r 1#32 arrObj.cap arrObj.fields).header = arrHeaderWord :=
-                mkArrObj_header r arrObj.cap arrObj.fields
-              rw [hhdrEq] at hm1S
-              simp only [mkArrObj] at hm1S
-              rw [hsplit, array64_append, hdlLen] at hm1S
-              have hs1 : array64 (r + 24#64 + BitVec.ofNat 64 (8 * (len - 1))) [old] =
-                  cell64 (r + 24#64 + BitVec.ofNat 64 (8 * (len - 1))) old := by
-                simp [array64, sep_emp]
-              rw [hs1] at hm1S
-              have hlenSplit : (arrObj.fields.dropLast ++ [old]).length = len := by rw [← hsplit]
-              rw [hlenSplit] at hm1S
-              have hmCell8 : (cell64 (r + 8#64) (BitVec.ofNat 64 len) ⋆
-                  (cell64 r arrHeaderWord ⋆
-                    cell64 (r + 16#64) (BitVec.ofNat 64 arrObj.cap) ⋆
-                    array64 (r + 24#64) arrObj.fields.dropLast ⋆
-                    cell64 (r + 24#64 + BitVec.ofNat 64 (8 * (len - 1))) old ⋆
-                    region (r + BitVec.ofNat 64 (24 + 8 * len)) (8 * (arrObj.cap - len)) ⋆
-                    rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m1 :=
-                sep_cast hm1S (by ac_rfl)
-              have hbvSub : BitVec.ofNat 64 len - 1#64 = BitVec.ofNat 64 (len - 1) := by
-                dsimp only [len]; bv_omega
-              obtain ⟨hstOk, hm2⟩ := store_cell64 (BitVec.ofNat 64 len - 1#64) hmCell8
-              lc_hsteps
-              apply wp_store_sep ⟨hstOk, hm2⟩
-              intro m2 hm2'
-              rw [hbvSub] at hm2'
-              lc_hsteps
+              rename_i m2 hmRaw
+              rw [hbvSub] at hmRaw
               have hm2Old : (cell64 (r + 24#64 + BitVec.ofNat 64 (8 * (len - 1))) old ⋆
                   (cell64 (r + 8#64) (BitVec.ofNat 64 (len - 1)) ⋆
                     cell64 r arrHeaderWord ⋆
@@ -162,16 +159,7 @@ public theorem lcnf_array_pop_wp (Γ : Env)
                     array64 (r + 24#64) arrObj.fields.dropLast ⋆
                     region (r + BitVec.ofNat 64 (24 + 8 * len)) (8 * (arrObj.cap - len)) ⋆
                     rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m2 :=
-                sep_cast hm2' (by ac_rfl)
-              have hmul8 : 8#64 * BitVec.ofNat 64 (len - 1) =
-                  BitVec.ofNat 64 (8 * (len - 1)) := by
-                rw [bv64_8mul_eq_ofNat, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by dsimp only [len]; omega)]
-              have hloadOld :
-                  loadVal m2 i64 (r + 24#64 + 8#64 * (BitVec.ofNat 64 len - 1#64)) =
-                  some old := by
-                rw [hbvSub, hmul8]; exact loadVal_cell64 hm2Old
-              apply wp_load_of hloadOld
+                sep_cast hmRaw (by ac_rfl)
               let rObj := mkArrObj r 1#32 arrObj.cap arrObj.fields.dropLast
               have hcanA : arrObj.fields.length ≤ arrObj.cap ∧ arrObj.cap ≤ arrMaxCap :=
                 hcanon.2.2.2.2.2.2
@@ -263,6 +251,10 @@ public theorem lcnf_array_pop_wp (Γ : Env)
                       rObj mid1 mid2 rfl hmMid1A hmMid1B rfl ?_ hm3
                     rw [dite_eq_left hpos]; exact hdec'
       · have hlen0 : arrObj.fields.length = 0 := Nat.eq_zero_of_not_pos hpos
+        have hm1S := lcnfObjMem_array_elim hcanPre hm1Pre
+        dsimp only [rPre, mkArrObj] at hm1S
+        rw [hlen0] at hm1S
+        change LeanQbe.T.wp _ _ _ _ _
         sym =>
           fsteps
           tactic =>

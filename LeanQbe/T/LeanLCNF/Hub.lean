@@ -144,7 +144,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumNv
-public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.ContainersNv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow

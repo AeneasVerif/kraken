@@ -48,85 +48,84 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-@[c0_load] public theorem r2_c0_load_cell64 {a v : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+public theorem r2_c0_load_cell64 {a v : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (cell64 a v ⋆ R) m) : loadVal m i64 a = some v :=
   loadVal_cell64 h
 
-@[c0_store] public theorem r2_c0_store_cell64 {a v0 : BitVec 64} (v : BitVec 64)
+public theorem r2_c0_store_cell64 {a v0 : BitVec 64} (v : BitVec 64)
     {R : Mem 64 → Prop} {m : Mem 64} (h : (cell64 a v0 ⋆ R) m) :
     storeOk m i64 a ∧ (cell64 a v ⋆ R) (storeMem m i64 a v) :=
   store_cell64 v h
 
-@[c0_load] public theorem r2_c0_load_cell64_add8 {a v : BitVec 64} {R : Mem 64 → Prop}
+public theorem r2_c0_load_cell64_add8 {a v : BitVec 64} {R : Mem 64 → Prop}
     {m : Mem 64} (h : (cell64 (a + 8#64) v ⋆ R) m) :
     loadVal m i64 (a + 8#64) = some v :=
   loadVal_cell64 h
 
-@[c0_store] public theorem r2_c0_store_cell64_add8 {a v0 : BitVec 64} (v : BitVec 64)
+public theorem r2_c0_store_cell64_add8 {a v0 : BitVec 64} (v : BitVec 64)
     {R : Mem 64 → Prop} {m : Mem 64} (h : (cell64 (a + 8#64) v0 ⋆ R) m) :
     storeOk m i64 (a + 8#64) ∧ (cell64 (a + 8#64) v ⋆ R) (storeMem m i64 (a + 8#64) v) :=
   store_cell64 v h
 
-@[c0_load] public theorem r2_c0_load_cell64_add16 {a v : BitVec 64} {R : Mem 64 → Prop}
+public theorem r2_c0_load_cell64_add16 {a v : BitVec 64} {R : Mem 64 → Prop}
     {m : Mem 64} (h : (cell64 (a + 16#64) v ⋆ R) m) :
     loadVal m i64 (a + 16#64) = some v :=
   loadVal_cell64 h
 
-@[c0_store] public theorem r2_c0_store_cell64_add16 {a v0 : BitVec 64} (v : BitVec 64)
+public theorem r2_c0_store_cell64_add16 {a v0 : BitVec 64} (v : BitVec 64)
     {R : Mem 64 → Prop} {m : Mem 64} (h : (cell64 (a + 16#64) v0 ⋆ R) m) :
     storeOk m i64 (a + 16#64) ∧ (cell64 (a + 16#64) v ⋆ R) (storeMem m i64 (a + 16#64) v) :=
   store_cell64 v h
 
-@[c0_load] public theorem r2_c0_load_array64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
+public theorem r2_c0_load_array64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (array64 a xs ⋆ R) m) (hi : i.toNat < xs.length) :
     loadVal m i64 (a + 8#64 * i) = some (xs[i.toNat]'hi) :=
   r2_load_array64_mul8 h hi
 
-@[c0_store] public theorem r2_c0_store_array64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
+public theorem r2_c0_store_array64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
     (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (h : (array64 a xs ⋆ R) m) (hi : i.toNat < xs.length) :
     storeOk m i64 (a + 8#64 * i) ∧
       (array64 a (xs.set i.toNat v) ⋆ R) (storeMem m i64 (a + 8#64 * i) v) :=
   r2_store_array64_mul8 v h hi
 
-@[c0_load] public theorem r2_c0_load_array64_add24_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
+public theorem r2_c0_load_array64_add24_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (array64 (a + 24#64) xs ⋆ R) m)
     (hi : i.toNat < xs.length) :
     loadVal m i64 (a + 24#64 + 8#64 * i) = some (xs[i.toNat]'hi) :=
   r2_load_array64_add24_mul8 h hi
 
-@[c0_store] public theorem r2_c0_store_array64_add24_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
+public theorem r2_c0_store_array64_add24_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
     (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (h : (array64 (a + 24#64) xs ⋆ R) m) (hi : i.toNat < xs.length) :
     storeOk m i64 (a + 24#64 + 8#64 * i) ∧
       (array64 (a + 24#64) (xs.set i.toNat v) ⋆ R) (storeMem m i64 (a + 24#64 + 8#64 * i) v) :=
   r2_store_array64_add24_mul8 v h hi
 
-@[c0_load] public theorem r2_c0_load_bytes_bv {a i : BitVec 64} {bs : List UInt8}
+public theorem r2_c0_load_bytes_bv {a i : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes a bs ⋆ R) m)
     (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
     loadVal m i8 (a + i) = some (BitVec.ofNat 8 (bs[i.toNat]'hi).toNat) :=
   r2_load_bytes_bv h hi hlen
 
-@[c0_load] public theorem r2_c0_load_bytes_add24 {a i : BitVec 64} {bs : List UInt8}
+public theorem r2_c0_load_bytes_add24 {a i : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes (a + 24#64) bs ⋆ R) m)
     (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
     loadVal m i8 (a + 24#64 + i) = some (BitVec.ofNat 8 (bs[i.toNat]'hi).toNat) :=
   r2_c0_load_bytes_bv h hi hlen
 
-@[c0_store] public theorem r2_c0_store_bytes_bv {a i : BitVec 64} {bs : List UInt8} (v : BitVec 8)
+public theorem r2_c0_store_bytes_bv {a i : BitVec 64} {bs : List UInt8} (v : BitVec 8)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (bytes a bs ⋆ R) m)
     (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
     storeOk m i8 (a + i) ∧
       (bytes a (bs.set i.toNat (UInt8.ofNat v.toNat)) ⋆ R) (storeMem m i8 (a + i) v) :=
   store_bytes_at_bv v hi hlen hm
 
-@[c0_store] public theorem r2_c0_store_bytes_add24 {a i : BitVec 64} {bs : List UInt8}
+public theorem r2_c0_store_bytes_add24 {a i : BitVec 64} {bs : List UInt8}
     (v : BitVec 8) {R : Mem 64 → Prop} {m : Mem 64} (hm : (bytes (a + 24#64) bs ⋆ R) m)
     (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
     storeOk m i8 (a + 24#64 + i) ∧

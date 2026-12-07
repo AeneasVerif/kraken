@@ -9,7 +9,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_alloc_array
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_alloc
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
-import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -27,7 +26,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
