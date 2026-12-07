@@ -17,7 +17,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyLoop
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -39,7 +40,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -456,10 +456,10 @@ public theorem ar_apply_wp (Γ : T.Env)
   have hhp_len : s.pcap.toNat ≤ (if s.pc.toNat = 0 then pool0 else pool1).length := by
     split <;> assumption
   dsimp only [Func.wp, ar_apply_body]
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   refine wp_call_of_spec _ _ (hSigbit ⟨sym, ⟨⟩⟩ m0 _ X fun bit hbit => ?_)
   subst hbit
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   obtain ⟨restTQ0, hFocTQ0, htqBack0⟩ := tqMem_apply_focus s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1
     pool0 pool1 qm qs ql qh ix ix2 bx vqOff vq vqSkip hpc htc
   let restBx : Mem 64 → Prop :=

@@ -26,7 +26,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -47,7 +48,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
@@ -306,8 +306,8 @@ private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
     dsimp only [Arg.val, Rsp0] at hm3
     dsimp only [Rsp0, d3]; framecalc [-LeanQbe.T.FC.region_open]
   cases ok
-  · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    c0_hstraight
+  · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+    ar_hstraight
     have hdGeom3 : DynGeom s3 top0 s0.qcap.toNat := by
       refine DynGeom.preserve hb.dgeom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hixSw3
         ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> rw [hs3_s0]
@@ -319,8 +319,8 @@ private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
       (by rw [show s3.top = s0.top by rw [hs3_s0], show s3.wlen = s0.wlen by rw [hs3_s0]]
           exact hb.top_le_wlen)
       htGeom3 hm3_ar)
-  · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-    c0_hsteps_nogrp
+  · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+    ar_hsteps_nogrp
     obtain ⟨hSl3, hSort3, hSig3, hTot3, hEv3⟩ := hok3 rfl
     have hMm : wp Γ Q X (cmMainExpr cx aig aigLen art artLen) m3 :=
       main_main_loop_wp Γ hNW hBuildR hApply hCneg hb htLen hdLen3 hs1 hs3_s1 hixSw3
@@ -399,9 +399,9 @@ private theorem aig_check_preflight_wp (Γ : LeanQbe.T.Env)
     have hcol := aigArraysPre_collapse (m := m) (R := arCtxMem cx s ⋆ bytes art artBytes ⋆ R)
       hwFit htop' htle haig hol' (by framecalc)
     framecalc using hcol
-  c0_hsteps_nogrp
-  · c0_hstraight; exact hFail m ⟨s, hm_col⟩
-  · c0_hstraight; exact hFail m ⟨s, hm_col⟩
+  ar_hsteps_nogrp
+  · ar_hstraight; exact hFail m ⟨s, hm_col⟩
+  · ar_hstraight; exact hFail m ⟨s, hm_col⟩
   · have hMg : g.M ≤ 0x3FFFFFF0 := by
       have hcM : ¬ (1073741808#32).toNat < s.M.toNat := by assumption
       have hconst : (1073741808#32 : BitVec 32).toNat = 0x3FFFFFF0 := by decide
@@ -428,7 +428,7 @@ private theorem aig_check_preflight_wp (Γ : LeanQbe.T.Env)
         ∀ j < k.toNat, g.outs.getD j 0 / 2 ≤ g.M) ?_ ?_
     · intro J rem ⟨k, ⟨⟩⟩ mL hrec ⟨hmL, hk_le, _, hk_wf⟩
       subst mL
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       · have hkO : k.toNat < s.O.toNat := hc
         clear hc
         have hk_ol : k.toNat < olit.length := by rw [hAigArr.olit_len, ← hO]; exact hkO
@@ -439,8 +439,8 @@ private theorem aig_check_preflight_wp (Γ : LeanQbe.T.Env)
           framecalc using hm
         refine wp_load_arr32_idx (off := 0) (i := k) (hm := hm_ol) (by simp)
           (by simpa using hk_ol) ?_
-        c0_hsteps_nogrp
-        · c0_hstraight; exact hFail m ⟨s, hm_col⟩
+        ar_hsteps_nogrp
+        · ar_hstraight; exact hFail m ⟨s, hm_col⟩
         · have hle_max : (olit.getD k.toNat 0#32).toNat ≤ 2 * g.M + 1 := by
             have hc' : ¬ (BitVec.toNat (2 : BitVec 32) * s.M.toNat +
                 BitVec.toNat (1 : BitVec 32)) % 2 ^ 32 <
@@ -465,7 +465,7 @@ private theorem aig_check_preflight_wp (Γ : LeanQbe.T.Env)
         clear hc
         have houts_wf : ∀ j < g.outs.length, g.outs.getD j 0 / 2 ≤ g.M := by
           intro j hj; exact hk_wf j (hkO ▸ hj)
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         refine wp_loop_group (fun (rem : Nat) (args : Tup Val [i32]) (mL : Mem 64) =>
             let ⟨k, ⟨⟩⟩ := args
             m = mL ∧ k.toNat ≤ s.A.toNat ∧ rem = s.A.toNat - k.toNat ∧
@@ -474,7 +474,7 @@ private theorem aig_check_preflight_wp (Γ : LeanQbe.T.Env)
               (g.ands.getD j (0, 0)).2 / 2 < g.I + 1 + j) ?_ ?_
         · intro J rem ⟨k, ⟨⟩⟩ mL hrec ⟨hmL, hk_le, _, hk_wf⟩
           subst mL
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · have hkA : k.toNat < s.A.toNat := hc
             clear hc
             have hnd_nat : (s.I + 1#32 + k).toNat = g.I + 1 + k.toNat := by
@@ -485,11 +485,11 @@ private theorem aig_check_preflight_wp (Γ : LeanQbe.T.Env)
               rw [hnd_nat, hAigArr.aig_len]; omega
             have hk_aig64 : (BitVec.setWidth 64 (s.I + 1#32 + k)).toNat < aig.length := by
               rw [bv64_sw_toNat]; exact hk_aig
-            c0_hstraight; c0_hsplit
-            · c0_hstraight; exact hFail m ⟨s, hm_col⟩
+            ar_hstraight; ar_hsplit
+            · ar_hstraight; exact hFail m ⟨s, hm_col⟩
             have hc_lo := hc; clear hc
-            c0_hstraight; c0_hsplit
-            · c0_hstraight; exact hFail m ⟨s, hm_col⟩
+            ar_hstraight; ar_hsplit
+            · ar_hstraight; exact hFail m ⟨s, hm_col⟩
             · let eNd := aig[(BitVec.setWidth 64 (s.I + 1#32 + k)).toNat]'hk_aig64
               have hnd_sw' : (s.I.toNat + BitVec.toNat (1 : BitVec 32) + k.toNat) % 2 ^ 32 =
                   g.I + 1 + k.toNat := by
@@ -551,10 +551,10 @@ private theorem aig_check_preflight_wp (Γ : LeanQbe.T.Env)
             dsimp only [cmAig1, cmJnzF, cmStepB, cmLoad32, cmStep64, cmStep32, cmGrpHere,
               arisca_check_aig_body] at hC
             exact hC
-        · intro J hJ; c0_hsteps_nogrp
+        · intro J hJ; ar_hsteps_nogrp
           exact hJ s.A.toNat (0#32, ⟨⟩) m
             ⟨rfl, Nat.zero_le _, Nat.sub_zero _, fun j hj => absurd hj (Nat.not_lt_zero j)⟩
-    · intro J hJ; c0_hsteps_nogrp
+    · intro J hJ; ar_hsteps_nogrp
       exact hJ s.O.toNat (0#32, ⟨⟩) m
         ⟨rfl, Nat.zero_le _, Nat.sub_zero _, fun j hj => absurd hj (Nat.not_lt_zero j)⟩
 
@@ -581,7 +581,7 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
   refine aig_check_preflight_wp Γ hs1wPos hs1wFit hs1top hs1tlen hs1aig hs1ol hAigArr
     hs1M hs1I hs1A hs1O hm1 (fun m' hs' => hQ false m' (fun h => by cases h) hs')
     (fun hMg hAig => ?_)
-  c0_hstraight
+  ar_hstraight
   apply wp_call_of_spec
   refine hParseArt (cx, art, artLen, ()) _ _ _ ⟨s1, g, aig, olit, artBytes, R,
     hs1wPos, hs1wFit, hs1top, hs1tlen, hs1aig, hs1ol,
@@ -595,11 +595,11 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
       hs2pc, hs2tc, hs2cnr, hs2top, hs2tlen, hs2tg, hs2masks, hBind2,
       lbd, lro, lrn, lpa, lfl, lin, lou, lsn, lsp, lmn, lmv, ldn, lgy, lgl, lgh,
       hfl0, hRep2, hm2⟩
-  · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    c0_hstraight
+  · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+    ar_hstraight
     exact hQ false m2 (fun h => by cases h) ⟨s', by framecalc using hm2⟩
-  · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-    c0_hstraight
+  · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+    ar_hstraight
     let Rsetup : Mem 64 → Prop :=
       aigArraysMem s2 aig olit ⋆
       netTablesMem s2 bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
@@ -626,8 +626,8 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
         lrm, lrl, lrh, lrp, ltm0, ltm1, lts0, ltl0, lth0, lts1, ltl1, lth1,
         lp0, lp1, lqm, lqs, lql, lqh, lix, lix2, lbx, lvqo, lvq, lvqs,
         lrm_, lrl_, lrh_, lrm2, lrl2, lrh2, lrp_, hm3⟩
-    · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-      c0_hstraight
+    · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+      ar_hstraight
       have hm3_col : (aigArraysMem s2 aig olit ⋆
           netTablesMem s2 bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
           gateScratchMem s2 stkN stkP memoN memoV dense gsy gcl gch ⋆
@@ -641,8 +641,8 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
         lsn lsp lmn lmv ldn lgy lgl lgh hm3_col
       rw [hs2w, hs2wl, hs2art] at hm3_t
       exact hQ false m3 (fun h => by cases h) ⟨s', by framecalc using hm3_t⟩
-    · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-      c0_hsteps_nogrp
+    · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+      ar_hsteps_nogrp
       have hs3w : s3.w = s1.w := by rw [hs3_eq, hs2w]
       have hs3wl : s3.wlen = s1.wlen := by rw [hs3_eq, hs2wl]
       have hs3_no : s3.n_out = s2.n_out := by rw [hs3_eq]

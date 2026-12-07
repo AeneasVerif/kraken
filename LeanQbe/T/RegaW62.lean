@@ -634,6 +634,8 @@ def recordDef (defs : Trie DefFact) :
     | _, _ => none
   | _, _, .neg (.bits n), (.var x, ()) =>
     if Nat.ble n 64 then some (.negVar n x) else none
+  | _, _, .ofBool n, (.var b, ()) =>
+    if Nat.blt 0 n && Nat.ble n 64 then some (.ofBoolVar n b) else none
   | _, _, _, _ => none
 
 /-- `recordDef`, except that under `cse` an `x ± c` over a scaled `addrSum` `x` is recorded as

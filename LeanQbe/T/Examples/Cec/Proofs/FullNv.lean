@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Cec.Ref.NvPayloads
 public import LeanQbe.T.Examples.Cec.Proofs.Full
 public import LeanQbe.T.Examples.Cec.KissatLink
 import LeanQbe.T.NvKit.InterpPin
@@ -47,37 +48,7 @@ open LeanQbe.T.Examples.Cec.KissatLink
 
 /-! ## 1. Concrete `CEC2` / `CEH2` Wire Payloads (`NV-0`) -/
 
-/-- Equivalent `CEC2` problem buffer (`n_pi = 1`, `n_gates = 0`, `n_out = 1`, outs `[(2, 2)]`,
-`28` bytes = `7` little-endian `u32` words). -/
-@[expose] public def nvProbBs : List UInt8 :=
-  [ 0x43, 0x45, 0x43, 0x32
-  , 2, 0, 0, 0
-  , 1, 0, 0, 0
-  , 0, 0, 0, 0
-  , 1, 0, 0, 0
-  , 2, 0, 0, 0
-  , 2, 0, 0, 0 ]
-
-/-- Non-equivalent `CEC2` problem buffer (`n_pi = 1`, `n_gates = 0`, `n_out = 1`, outs `[(2, 3)]`,
-`28` bytes = `7` little-endian `u32` words). -/
-@[expose] public def nvBadProbBs : List UInt8 :=
-  [ 0x43, 0x45, 0x43, 0x32
-  , 2, 0, 0, 0
-  , 1, 0, 0, 0
-  , 0, 0, 0, 0
-  , 1, 0, 0, 0
-  , 2, 0, 0, 0
-  , 3, 0, 0, 0 ]
-
-/-- `CEH2` hint stream carrying one `CEC_OP_CEX_PI` record (`n_words = 1`, `bits = [0]`,
-`24` bytes = `6` little-endian `u32` words). -/
-@[expose] public def nvCexHintsBs : List UInt8 :=
-  [ 0x43, 0x45, 0x48, 0x32
-  , 1, 0, 0, 0
-  , 5, 0, 0, 0
-  , 8, 0, 0, 0
-  , 1, 0, 0, 0
-  , 0, 0, 0, 0 ]
+export LeanQbe.T.Examples.Cec.Ref (nvProbBs nvBadProbBs nvCexHintsBs)
 
 /-- Parsed `CecProb` for `nvProbBs`. -/
 @[expose] public def nvProb : CecProb :=

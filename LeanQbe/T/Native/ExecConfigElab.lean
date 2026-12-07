@@ -42,12 +42,13 @@ structure ExecResult where
   mechanism : ExecMechanism := .interp
   deriving Inhabited
 
-/-- Per-call execution overrides for `runExec` and `probeExec`. -/
+/-- Per-call execution overrides for `runExec`, `probeExec`, and batch variants. -/
 structure ExecConfig where
   policy : Option ExecPolicy := none
   interpFuel : Option Nat := none
   realizations : Array Lean.Name := #[]
   interpRealizations : Array Lean.Name := #[]
+  maxJobs : Option Nat := none
   deriving Repr, Inhabited
 
 /-- Attribute registering a native `Realization sem unit` declaration for `runExec`. -/
@@ -84,6 +85,12 @@ register_option leanqbe.exec.policy : String := {
 register_option leanqbe.exec.interpFuel : Nat := {
   defValue := 100000000
   descr := "Default fuel for LeanQbe.Attest verified interpreter execution"
+}
+
+/-- Default maximum concurrent worker tasks for `runExecBatch` / `probeExecBatch`. -/
+register_option leanqbe.exec.jobs : Nat := {
+  defValue := 16
+  descr := "Default maximum parallel tasks for LeanQbe.Attest batch execution"
 }
 
 /-- Entry in the untrusted `@[native_realization]` discovery registry. -/
@@ -235,6 +242,10 @@ def resolvePolicy (opts : Options) (cfg : ExecConfig := {}) : Except String Exec
 /-- Resolve interpreter fuel from `cfg.interpFuel` override or `leanqbe.exec.interpFuel` option. -/
 def resolveFuel (opts : Options) (cfg : ExecConfig := {}) : Nat :=
   cfg.interpFuel.getD (leanqbe.exec.interpFuel.get opts)
+
+/-- Resolve parallel job cap from `cfg.maxJobs` override or `leanqbe.exec.jobs` option. -/
+def resolveJobs (opts : Options) (cfg : ExecConfig := {}) : Nat :=
+  cfg.maxJobs.getD (leanqbe.exec.jobs.get opts)
 
 private def parseNativeAttrArch? : Name → Option NativeArch
   | `x86_64 | `NativeArch.x86_64 => some .x86_64
@@ -408,17 +419,34 @@ def resolvePolicyFuel (cfg : ExecConfig := {}) : MetaM (ExecPolicy × Nat) := do
   | .ok p => return (p, resolveFuel opts cfg)
   | .error msg => throwError "attest: {msg}"
 
+/-- Resolve `(policy, fuel, maxJobs)` in `MetaM`, throwing on invalid options. -/
+def resolveExecOpts (cfg : ExecConfig := {}) : MetaM (ExecPolicy × Nat × Nat) := do
+  let opts ← getOptions
+  match resolvePolicy opts cfg with
+  | .ok p => return (p, resolveFuel opts cfg, resolveJobs opts cfg)
+  | .error msg => throwError "attest: {msg}"
+
+/-- Test whether `proc.dom` is definitionally `nativeArenaDom abiE maxNativeArenaBytes`. -/
+def isLenOnlyDom (env : Environment) (proc abiE : Lean.Expr) : Bool :=
+  let (dom, maxE) := (mkApp (mkConst ``NativeProc.dom) proc, mkConst ``maxNativeArenaBytes)
+  (Kernel.isDefEq env {} dom (mkApp2 (mkConst ``nativeArenaDom) abiE maxE)) matches .ok true
+
+/-- Fail-early domain check on pre-encoded `(bsE, insE)` using precomputed `lenOnly`.
+Untrusted hint: `LeanQbeAttest` immediately checks `hdom` in the kernel via `Std3Guard`. -/
+def kDomCheckWith (env : Environment) (proc abiE bsE insE : Lean.Expr) (lenOnly : Bool) :
+    MetaM Lean.Expr := do
+  let (dom, maxE) := (mkApp (mkConst ``NativeProc.dom) proc, mkConst ``maxNativeArenaBytes)
+  kBoolTrue env "the input is outside the procedure's domain" <|
+    if lenOnly then mkApp3 (mkConst ``nativeArenaDomSized) abiE bsE maxE else mkApp dom insE
+  mkDomProof abiE bsE lenOnly
+
 /-- Fail-early domain check on pre-encoded `(bsE, insE)` (using fast `nativeArenaDomSized` when
 `proc.dom` is definitionally `nativeArenaDom abi maxNativeArenaBytes`) returning `(lenOnly, hdom)`.
 Untrusted hint: `LeanQbeAttest` immediately checks `hdom` in the kernel via `Std3Guard`. -/
 def kDomCheck (env : Environment) (proc abiE bsE insE : Lean.Expr) :
     MetaM (Bool × Lean.Expr) := do
-  let (dom, maxE) := (mkApp (mkConst ``NativeProc.dom) proc, mkConst ``maxNativeArenaBytes)
-  let lenOnly :=
-    (Kernel.isDefEq env {} dom (mkApp2 (mkConst ``nativeArenaDom) abiE maxE)) matches .ok true
-  kBoolTrue env "the input is outside the procedure's domain" <|
-    if lenOnly then mkApp3 (mkConst ``nativeArenaDomSized) abiE bsE maxE else mkApp dom insE
-  return (lenOnly, ← mkDomProof abiE bsE lenOnly)
+  let lenOnly := isLenOnlyDom env proc abiE
+  return (lenOnly, ← kDomCheckWith env proc abiE bsE insE lenOnly)
 
 /-- Construct the zero-axiom `.kernelOnly` proof (`NativeProc.post_of_returns` over
 `interpModule_returns`) for a closed `NativeProc`. Verified in `LeanQbeAttest` via `Kernel.check`
@@ -446,6 +474,80 @@ def mkKernelExec (env : Environment) (proc unit abiE bsE insE : Lean.Expr) (lenO
     (mkApp7 (mkConst ``interpModule_returns) proc insE fuelE obsE
       hext hdom (← mkEqRefl (mkApp (mkConst ``InterpCallResult.ok) obsE)))
   return ({ rc, outputs := outs, mechanism := .kernel }, obsE, prf)
+
+/-- Run `jobs` concurrently across `min jobs.size maxJobs` dedicated `IO.asTask` workers via
+atomic work stealing. Preserves exact index order and always joins every spawned worker before
+rethrowing any error (so per-call `finally munmap` cleanup always runs cleanly). -/
+def runParallelIO {α : Type} (maxJobs : Nat) (jobs : Array (IO α)) : IO (Array α) := do
+  if jobs.size ≤ 1 || maxJobs ≤ 1 then
+    return ← jobs.mapM id
+  let nWorkers := min jobs.size maxJobs
+  let nextIdx ← Std.Mutex.new (0 : Nat)
+  let outRef ← Std.Mutex.new (Array.replicate jobs.size (none : Option α))
+  let errRef ← Std.Mutex.new (none : Option IO.Error)
+  let tasks ← (Array.range nWorkers).mapM fun _ =>
+    IO.asTask (prio := .dedicated) do
+      repeat do
+        if (← errRef.atomically get).isSome then break
+        let idx ← nextIdx.atomically do
+          let i ← get
+          if i < jobs.size then
+            set (i + 1)
+            pure (some i)
+          else
+            pure none
+        let some i := idx | break
+        try
+          let v ← jobs[i]!
+          outRef.atomically (modify (·.set! i (some v)))
+        catch e =>
+          errRef.atomically do
+            if (← get).isNone then set (some e)
+          break
+  let mut waitErr : Option IO.Error := none
+  for t in tasks do
+    match ← IO.wait t with
+    | .ok () => pure ()
+    | .error e => if waitErr.isNone then waitErr := some e
+  if let some e := ← errRef.atomically get then throw e
+  if let some e := waitErr then throw e
+  let out ← outRef.atomically get
+  out.mapM fun
+    | some v => pure v
+    | none => throw (IO.userError "runParallelIO: missing worker result")
+
+/-- Select an untrusted native `Realization` candidate expression for `(pol, hostArch?, real?)`.
+Untrusted hint: `LeanQbeAttest.verifyReal` checks pin, `Realization`, export, and `CodeImage`. -/
+def kSelectNativeCand (env : Environment) (uc : Name) (pol : ExecPolicy)
+    (hostArch? : Option NativeArch) (real? : Option Lean.Expr) (overrides : Array Name) :
+    MetaM (Option Lean.Expr) :=
+  match real?, pol, hostArch? with
+  | some r, _, some _ => some <$> instantiateMVars r
+  | none, .auto, some a | none, .nativeOnly, some a =>
+    pure <| (findNativeRealization? env uc a overrides).map mkConst
+  | some _, _, none | none, .nativeOnly, none =>
+    throwError "attest: unsupported host architecture"
+  | _, _, _ => pure none
+
+/-- Dynamic scratch read-slice descriptors `(scratchIdx, byteOffset, byteLen)` for `probeExec`. -/
+abbrev ProbeSlices := Array (Nat × Nat × Nat)
+
+/-- Optional non-TCB `.interp` backend `(uc, flatNat, fn, abi, inputs) ↦ (rc, outs)`. -/
+abbrev InterpHookFn :=
+  Name → Nat → String → NativeAbi → Array ByteArray → IO (Option (UInt64 × Array ByteArray))
+
+/-- Try an optional non-TCB `.interp` hook on a single invocation before decoding `fnNatE`.
+Returns `.inl res` on hook hit or `.inr flatNat` when the caller should decode & interpret. -/
+def tryInterpHook (h? : Option InterpHookFn) (env : Environment) (uc : Name) (fnNatE : Lean.Expr)
+    (fn : String) (abi : NativeAbi) (inputs : Array ByteArray) :
+    MetaM (Sum ExecResult Nat) := do
+  if uc != .anonymous then
+    if let some (rc, outs) ← h?.elim (pure none) (· uc 0 fn abi inputs) then
+      return .inl { rc, outputs := outs, mechanism := .interp }
+  let n ← kNatLit env fnNatE
+  if let some (rc, outs) ← h?.elim (pure none) (· uc n fn abi inputs) then
+    return .inl { rc, outputs := outs, mechanism := .interp }
+  return .inr n
 
 end LeanQbe.T.Native
 

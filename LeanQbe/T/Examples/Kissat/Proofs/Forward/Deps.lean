@@ -160,7 +160,7 @@ public abbrev unwatchLargeSpec : Spec [i64, i32, i32] [] :=
 public theorem unwatchLargeSpec_xfree : Spec.XFree unwatchLargeSpec := by xfree
 
 /-- Small-footprint `5`-array framed contract for `kissat_flush_binary_watches(h)`
-(for `kissat_forward_dense_roundtrip` overflow fallback). -/
+(for dense-mode roundtrip overflow fallback). -/
 @[expose] public def flushBinaryWatchesSpecWith (F : FwdExtraFrame) : Spec [i64] [] :=
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32))
@@ -208,22 +208,6 @@ public theorem arenaNextSpecWith_emp_of_spec {Γ : Env}
     Γ.Has "kissat_arena_next" (arenaNextSpecWith fwdEmpFrame) := by
   rintro ⟨hp, cref, ⟨⟩⟩ m Q X ⟨hdr, ar, R, hok, hm, hQ⟩
   exact h (hp, cref, ()) m Q X ⟨hdr, ar, R, hok, by simpa only [fwdEmpFrame, sep_emp] using hm, hQ⟩
-
-/-- `F`-framed wrapper for `Spec.Dense.countOccurrencesSpec`. -/
-@[expose] public def countOccurrencesSpecWith (F : FwdExtraFrame) : Spec [i64, i32, i64] [i64] :=
-  fun (hp, lit, _cap, ()) m Q _ =>
-    ∃ (h : FullHdr) (wvec wstk : List (BitVec 32)) (R : Mem 64 → Prop),
-      OccCountOk wvec wstk lit ∧
-      (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
-        array (t := i32) h.watch_stk wstk ⋆ F hp h ⋆ R) m ∧
-      ∀ r : BitVec 64, Q (r, ()) m
-
-public theorem countOccurrencesSpecWith_emp_of_spec {Γ : Env}
-    (h : Γ.Has "kissat_count_occurrences" countOccurrencesSpec) :
-    Γ.Has "kissat_count_occurrences" (countOccurrencesSpecWith fwdEmpFrame) := by
-  rintro ⟨hp, lit, cap, ⟨⟩⟩ m Q X ⟨hdr, wvec, wstk, R, hok, hm, hQ⟩
-  exact h (hp, lit, cap, ()) m Q X
-    ⟨hdr, wvec, wstk, R, hok, by simpa only [fwdEmpFrame, sep_emp] using hm, hQ⟩
 
 /-- `F`-framed wrapper for `Spec.Backbone.countWatchesSpec`. -/
 @[expose] public def countWatchesSpecWith (F : FwdExtraFrame) : Spec [i64, i32] [i64] :=

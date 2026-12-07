@@ -13,7 +13,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.FrameCalc
@@ -35,7 +36,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 open Std
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
@@ -363,7 +363,7 @@ private theorem cone_store_step {Γ : LeanQbe.T.Env}
     hm_store,
     fun okS s' ruleOff' ruleN' rsM' rsL' rsH' rsPool' m'
       hrsn' hrspt' hs'_eq hro' hrn' hrsm' hrsl' hrsh' hrsp' hokS hm' => ?_⟩
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   have hs'_s : ConeSame s s' := by rw [hs'_eq, hsL]
   have hm'_fin : (arCtxMem cx s' ⋆ bytes s'.art artBytes ⋆
       array (t := i32) s'.rule_off ruleOff' ⋆ array (t := i32) s'.rule_n ruleN' ⋆
@@ -565,15 +565,15 @@ private theorem cone_apply_step {Γ : LeanQbe.T.Env}
     · exact Or.inl ⟨h3.trans h2, h4.trans h1⟩
   cases hok_v : okA
   · dsimp only
-    refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    c0_hstraight
+    refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+    ar_hstraight
     have hrsA : sA.rs_n = s.rs_n ∧ sA.rs_ptop = s.rs_ptop := by rw [hsA_s]; exact ⟨rfl, rfl⟩
     exact hQ false sA ruleOff ruleN rsM rsL rsH rsPool aA mA
       hpcA htcA (by rw [hrsA.1]; exact hrsn_le) (by rw [hrsA.2]; exact hrspt_le)
       (fun _ => hposA') (by dsimp only [ConeSame]; rw [hrsA.1, hrsA.2]; exact hsA_s)
       rfl rfl rfl rfl rfl rfl hlenA hixA_s (fun h => by cases h) hmA_repack
   · dsimp only
-    refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+    refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
     obtain ⟨hSlA, hSortedA, hSigA, hTotA, hSyA, hPolyA⟩ := hokA hok_v
     exact hkTrue sA aA mA hpcA htcA htnA' hptA' hposA' hsA_s hlenA hixA_s
       hSlA hSortedA hSigA hTotA (fun hSb => hSyA s.n_nets.toNat (hSyL hSb) (hSyR hSb))
@@ -681,7 +681,7 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
       array (t := i32) sL.rule_off ruleOff ⋆ array (t := i32) sL.rule_n ruleN ⋆
       array (t := i32) sL.partner partnerArr ⋆ rsMem sL rsM rsL rsH rsPool ⋆
       aL.tMemOf sL ⋆ aL.qMemOf sL ⋆ R
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hi_lt : i.toNat < k.toNat := hc; clear hc
       have hip1 := bv32_add1_toNat (by omega : i.toNat + 1 < 2 ^ 32)
       dsimp only [Arg.val]; apply wp_call_of_spec
@@ -695,8 +695,8 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
       cases hokV : okV
       · rw [hokV] at hifV
         dsimp only
-        refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-        c0_hstraight
+        refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+        ar_hstraight
         have hsV_eq : sV = sL := by
           by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hifV
           · cases hifV.1
@@ -718,7 +718,7 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
           (fun h => by cases h) hmV'
       · rw [hokV] at hifV
         dsimp only
-        refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+        refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
         have hpos_ltV : sL.pos.toNat < sL.nw.toNat := by
           by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hifV
           · exact hlt
@@ -761,8 +761,8 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
             (by rw [show s'.ix = sL.ix by rw [hs', hsV_eq],
               show s'.ix2 = sL.ix2 by rw [hs', hsV_eq]]; exact hixL)
             (fun h => by cases h) hm'
-        c0_hstraight
-        c0_hstep
+        ar_hstraight
+        ar_hstep
         · exact hfailV mV sV (by cases sV; rfl) hmV'
         · have hv_lt : v.toNat < s.n_nets.toNat := by
             have h1 : ¬ sV.n_nets.toNat ≤ v.toNat := hc
@@ -772,15 +772,15 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
             rw [bv64_sw_toNat]; omega
           have hv_ro : (BitVec.setWidth 64 v).toNat < ruleOff.length := by
             rw [bv64_sw_toNat]; omega
-          c0_hstraight
-          c0_hstep
+          ar_hstraight
+          ar_hstep
           · exact hfailV mV sV (by cases sV; rfl) hmV'
-          · c0_hstraight
-            c0_hstep
+          · ar_hstraight
+            ar_hstep
             · exact hfailV mV sV (by cases sV; rfl) hmV'
-            c0_hstraight
+            ar_hstraight
             dsimp only
-            c0_hstraight
+            ar_hstraight
             have hv_ne : ruleN.getD v.toNat 0#32 ≠ cNone32 := by
               rw [getD_eq_getElem ruleN 0#32 (by omega)]
               have h1 : ruleN[(BitVec.setWidth 64 v).toNat]'hv_rn ≠ 0xFFFFFFFF#32 := ‹_›
@@ -867,7 +867,6 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
               show sV.rule_n = sAp.rule_n from rfl, show sV.partner = sAp.partner from rfl,
               hrsAp, hqAp, htAp] at hm
             have hsAp_s' : ConeTQSame s sAp := by rw [hsAp_s]
-            dsimp only [Arg.val]
             refine cone_apply_step hApply (by rw [hsAp_s]; exact hpcL) (by rw [hsAp_s]; exact htcL)
               (by rw [hsAp_s]; exact htnL) htcap30 hqcap16 hqcap32
               (by rw [hsAp_s]; exact hptL) hpcap32 hnnets30 h2nnets32 hrsn_le hrspt_le
@@ -901,11 +900,11 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
               (by rw [show sAp.ix = sL.ix by rw [hsAp_s, hsL],
                 show sAp.ix2 = sL.ix2 by rw [hsAp_s, hsL]]; exact hixL)
               (by
-                simp only [ExtHashMap.sep_emp, ConeArrs.tMemOf, ConeArrs.qMemOf] at hm ⊢
+                simp only [ConeArrs.tMemOf, ConeArrs.qMemOf] at hm ⊢
                 framecalc using hm)
               (fun sA aA mA hpcA htcA htnA hptA hposA hsA_s hlenA hixA_s
                 hSlA hSortedA hSigA hTotA hSyA hPolyA hmA => by
-                c0_hstraight
+                ar_hstraight
                 refine hrec (k.toNat - (i + 1).toNat) (true, i + 1, ⟨⟩) mA (by omega)
                   ⟨by omega, rfl, sA, aA, hpcA, htcA, htnA, hptA, hposA, hsA_s, hlenA, hixA_s,
                    hSlA, hSortedA, hSigA, hTotA, hSyA, fun σ hV => ?_, hmA⟩
@@ -917,7 +916,7 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
     · exact cone_store_step hStore hpcL htcL htnL hposL hptL hsL hixL
         htcap30 hpcap32 hrcap30 hrpcap32 hroot_lt hcap0 hlenL
         hTotWords hRsOk hRsSorted ⟨σ0, hV0⟩ hValRep hSlL hSortedL hTotL hSyL hPolyL hmL hQ
-  · intro J hJ; c0_hstraight
+  · intro J hJ; ar_hstraight
     refine hJ k.toNat (true, 0#32, ⟨⟩) m3 ⟨Nat.zero_le _, Nat.sub_zero _, s3, a3,
       by rw [hs3_s]; exact hpc, by rw [hs3_s]; exact htc,
       by rw [hs3_s]; exact htn3, by rw [hs3_s]; exact hpt3,

@@ -264,23 +264,4 @@ end HeadOpLemmas
 
 end FC.Head
 
-namespace LeanQbe.T.C0HeadStep
-
-export FC.Head (head_wp_op1_copy head_wp_op1_neg head_wp_op1_not_bits head_wp_op1_not_bool
-  head_wp_op1_clz head_wp_op1_ctz head_wp_op1_popcnt head_wp_op1_rbit head_wp_op1_zext
-  head_wp_op1_zext_lit head_wp_op1_sext head_wp_op1_sext_lit head_wp_op1_trunc
-  head_wp_op1_trunc_lit head_wp_op1_ofBool head_wp_op2_add head_wp_op2_sub head_wp_op2_mul
-  head_wp_op2_and head_wp_op2_or head_wp_op2_xor head_wp_op2_and_bool head_wp_op2_or_bool
-  head_wp_op2_xor_bool head_wp_op2_shl head_wp_op2_shl_imm head_wp_op2_lshr
-  head_wp_op2_lshr_imm head_wp_op2_ashr head_wp_op2_ashr_imm head_wp_op2_rotl
-  head_wp_op2_rotr head_wp_op2_cmp_bits head_wp_op2_cmp_bool head_wp_op2_cmp_eq
-  head_wp_op2_cmp_ne head_wp_op2_cmp_ult head_wp_op2_cmp_ule head_wp_op2_cmp_ugt
-  head_wp_op2_cmp_uge head_wp_op2_cmp_slt head_wp_op2_cmp_sle head_wp_op2_cmp_sgt
-  head_wp_op2_cmp_sge head_wp_op2_udiv head_wp_op2_urem head_wp_op2_sdiv head_wp_op2_srem
-  head_wp_op2_udiv0 head_wp_op2_sdiv0 head_wp_op2_urem0 head_wp_op2_srem0
-  head_wp_op2_umulw head_wp_op3_select head_wp_op3_addc
-  head_wp_op3_subb)
-
-end LeanQbe.T.C0HeadStep
-
 end

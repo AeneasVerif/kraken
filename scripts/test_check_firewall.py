@@ -532,7 +532,7 @@ class TestModsysFirewalls(unittest.TestCase):
                 "public import LeanQbe.T.Logic.ControlComb\n"
                 "public import Kraken.SeparationTactics\n"
                 "public import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas\n"
-                "import LeanQbe.T.Logic.C0HeadStep\n",
+                "import LeanQbe.T.Logic.ProofKitTactics\n",
             )
             wf(
                 "LeanQbe/T/BadLemmas.lean",
@@ -617,7 +617,7 @@ class TestModsysFirewalls(unittest.TestCase):
                 m4_hits,
             )
             self.assertNotIn(
-                ("LeanQbe/T/Examples/Kissat/Proof/Sub/WpBad.lean", "LeanQbe.T.Logic.C0HeadStep"),
+                ("LeanQbe/T/Examples/Kissat/Proof/Sub/WpBad.lean", "LeanQbe.T.Logic.ProofKitTactics"),
                 m4_hits,
             )
             self.assertIn(

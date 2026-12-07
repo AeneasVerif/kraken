@@ -26,8 +26,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
-meta import LeanQbe.T.Logic.C0HeadStep
 import Kraken.Mem
 import Kraken.Separation
 
@@ -65,7 +63,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref hiding dimacsBound parseDimacs
@@ -1047,40 +1044,51 @@ theorem kissat_export_arena_next_wp (Γ : Env) :
             rw [hp0_bv]
             exact hLoop p0 ⟨hlep, rfl⟩
           · have hplt_lt64 : p < 2 ^ 64 := by omega
-            c0_hsteps
-            · have hc_p : p % 2 ^ 64 < h.arena_len.toNat := ‹p % 2 ^ 64 < h.arena_len.toNat›
-              have hplt := mod64_lt_l hc_p hplt_lt64
-              have hpar : p < ar.length := by omega
-              have hne : ar[p]'hpar ≠ 0xFFFFFFFF#32 := by
-                simpa [Nat.mod_eq_of_lt hplt_lt64] using hc
-              have hstep : arenaSkipShrk ar h.arena_len.toNat (p + 1)
-                  (h.arena_len.toNat - (p + 1)) =
-                  arenaSkipShrk ar h.arena_len.toNat p (h.arena_len.toNat - p) := by
-                have hs : h.arena_len.toNat - p = (h.arena_len.toNat - (p + 1)) + 1 := by omega
-                conv => rhs; rw [hs]; unfold arenaSkipShrk
-                simp [hplt, List.getElem?_eq_getElem hpar, hne]
-              rw [bv64_add_ofNat1]
-              exact hLoop (p + 1) (by omega) ⟨by omega, by rw [hstep, hskip]⟩
-            · have hplt := mod64_lt_l hc hplt_lt64
-              have hpar : p < ar.length := by omega
-              have heq_sent : ar[p]'hpar = 0xFFFFFFFF#32 := by
-                simpa [Nat.mod_eq_of_lt hplt_lt64] using ‹ar[p % 2 ^ 64] = 4294967295›
-              have hstep : arenaSkipShrk ar h.arena_len.toNat p
-                  (h.arena_len.toNat - p) = p + 1 := by
-                have hs : h.arena_len.toNat - p = (h.arena_len.toNat - (p + 1)) + 1 := by omega
-                conv => lhs; rw [hs]; unfold arenaSkipShrk
-                simp [hplt, List.getElem?_eq_getElem hpar, heq_sent]
-              rw [bv64_add_ofNat1, show p + 1 = arenaNextOff ar h.arena_len.toNat
-                cref.toNat by rw [hnext_eq, ← hskip, hstep]]
-              exact hJshrk () trivial
-            · have hge := mod64_le_r hc hplt_lt64
-              have hpe : p = h.arena_len.toNat := by omega
-              have hstep : arenaSkipShrk ar h.arena_len.toNat p
-                  (h.arena_len.toNat - p) = h.arena_len.toNat := by
-                simp [hpe, arenaSkipShrk]
-              rw [show p = arenaNextOff ar h.arena_len.toNat cref.toNat by
-                rw [hnext_eq, ← hskip, hstep, hpe]]
-              exact hJshrk () trivial
+            sym =>
+              fsteps
+              · ftactic =>
+                  have hc_p : p % 2 ^ 64 < h.arena_len.toNat := by assumption
+                  have hplt := mod64_lt_l hc_p hplt_lt64
+                  have hpar : p < ar.length := by omega
+                  refine FC.Head.head_wp_load rfl
+                    (c0_load_array hm_arr
+                      (hi := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hplt_lt64]; exact hpar)
+                      rfl (by decide)) ?_
+                  c0_hstraight
+                  c0_hsplit
+                  · have hne : ar[p]'hpar ≠ 0xFFFFFFFF#32 := by
+                      simpa [Nat.mod_eq_of_lt hplt_lt64] using hc
+                    have hstep : arenaSkipShrk ar h.arena_len.toNat (p + 1)
+                        (h.arena_len.toNat - (p + 1)) =
+                        arenaSkipShrk ar h.arena_len.toNat p (h.arena_len.toNat - p) := by
+                      have hs : h.arena_len.toNat - p =
+                          (h.arena_len.toNat - (p + 1)) + 1 := by omega
+                      conv => rhs; rw [hs]; unfold arenaSkipShrk
+                      simp [hplt, List.getElem?_eq_getElem hpar, hne]
+                    c0_hstraight
+                    rw [bv64_add_ofNat1]
+                    exact hLoop (p + 1) (by omega) ⟨by omega, by rw [hstep, hskip]⟩
+                  · have heq_sent : ar[p]'hpar = 0xFFFFFFFF#32 := by
+                      simpa [Nat.mod_eq_of_lt hplt_lt64] using hc
+                    have hstep : arenaSkipShrk ar h.arena_len.toNat p
+                        (h.arena_len.toNat - p) = p + 1 := by
+                      have hs : h.arena_len.toNat - p =
+                          (h.arena_len.toNat - (p + 1)) + 1 := by omega
+                      conv => lhs; rw [hs]; unfold arenaSkipShrk
+                      simp [hplt, List.getElem?_eq_getElem hpar, heq_sent]
+                    c0_hsteps
+                    rw [bv64_add_ofNat1, show p + 1 = arenaNextOff ar h.arena_len.toNat
+                      cref.toNat by rw [hnext_eq, ← hskip, hstep]]
+                    exact hJshrk () trivial
+              · ftactic =>
+                  have hge := mod64_le_r hc hplt_lt64
+                  have hpe : p = h.arena_len.toNat := by omega
+                  have hstep : arenaSkipShrk ar h.arena_len.toNat p
+                      (h.arena_len.toNat - p) = h.arena_len.toNat := by
+                    simp [hpe, arenaSkipShrk]
+                  rw [show p = arenaNextOff ar h.arena_len.toNat cref.toNat by
+                    rw [hnext_eq, ← hskip, hstep, hpe]]
+                  exact hJshrk () trivial
       · ftactic =>
           have hnoshrk : ar[cref.toNat]'hcref_lt &&& 0x00800000#32 = 0#32 := by
             simpa [hidx0'] using hc
@@ -1355,106 +1363,124 @@ theorem kissat_export_bin_clauses_wp (Γ : Env)
                     have hg := hw0_get
                     rwa [List.getElem?_eq_getElem hp_wstk, Option.some.injEq] at hg
                   have hp_bv : (BitVec.ofNat 64 p).toNat = p := Nat.mod_eq_of_lt hp_lt64
-                  have hw0_at' : vs.watch_stk[(BitVec.ofNat 64 p).toNat]'(by omega) = w0 := by
-                    simpa [hp_bv] using hw0_at
-                  c0_hsteps
-                  · have hflag_ne : (w0 &&& 0x80000000#32) ≠ 0#32 := by
-                      simpa [Nat.mod_eq_of_lt hp_lt64, hw0_at] using
-                        ‹¬ vs.watch_stk[p % 2 ^ 64] &&& 2147483648 = 0›
-                    obtain ⟨hl1_lt, _, hrest_sl⟩ := hbin_st hflag_ne
-                    have hrem_eq : rem = (rem - 1) + 1 := by omega
-                    let l1 := (w0 &&& 0x7FFFFFFF#32).toNat
-                    have hl0_lt_l1 : l0 < l1 := by
-                      simpa [Nat.mod_eq_of_lt hl0_lt64, Nat.mod_eq_of_lt hp_lt64, hw0_at,
-                        nat_land_mod64 w0, l1] using hc
-                    have hslice_eq : exportBinSliceClauses vs.watch_stk l0 p rem =
-                        [l0, l1] :: exportBinSliceClauses vs.watch_stk l0 (p + 1) (rem - 1) := by
-                      conv => lhs; rw [hrem_eq]; unfold exportBinSliceClauses
-                      rw [hw0_get, Option.getD_some, ite_eq_left hflag_ne, ite_eq_left hl0_lt_l1]
-                    rw [hslice_eq] at hsplit
-                    have hdone_len : ((pre0 ++ doneCls).flatMap emitDimacsClauseBytes).length +
-                        (emitDimacsLitBytes l0).length + (emitDimacsLitBytes l1).length + 2 ≤
-                        (pre0.flatMap emitDimacsClauseBytes).length +
-                          (fullSlice.flatMap emitDimacsClauseBytes).length := by
-                      rw [← hsplit]; simp only [List.flatMap_append, List.flatMap_cons,
-                        List.length_append, emitDimacsClauseBytes, List.flatMap_nil,
-                        List.append_nil, List.length_cons, List.length_nil]; omega
-                    have hcnt_step : cnt0 + (pre0 ++ doneCls).length + 1 < 2 ^ 64 := by
-                      have hl : doneCls.length + 1 ≤ fullSlice.length := by rw [← hsplit]; simp
-                      simp only [List.length_append]; omega
-                    have hmi' : (bytes out (writeSlice buf pos0
-                        ((pre0 ++ doneCls).flatMap emitDimacsClauseBytes)) ⋆
-                        (array (t := i32) h.watch_stk vs.watch_stk ⋆
-                          array (t := i32) h.watch_vec vs.watch_vec ⋆
-                          cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆
-                          (Eq (h.At hp) ⋆ R))) mi := by
-                      framecalc using hmi
-                    have hl0_arg : (BitVec.ofNat 64 l0).toNat = l0 := Nat.mod_eq_of_lt hl0_lt64
-                    have hl1_arg : ((w0 &&& (2147483647 : BitVec 32)).setWidth 64).toNat = l1 := by
-                      rw [bv32_setWidth64_toNat]; rfl
-                    refine wp_call_of_spec _ _ (call_emit_lit_at hLit hcap
-                      (by dsimp only [Arg.val]; rw [hl0_arg]; omega) hmi' fun m2 hm2 => ?_)
-                    dsimp only [Arg.val] at hm2 ⊢
-                    refine wp_call_of_spec _ _ (call_emit_lit_at hLit hcap (by
-                      dsimp only [Arg.val]
-                      simp only [List.length_append, hl0_arg, hw0_at', hl1_arg]; omega)
-                      hm2 fun m3 hm3 => ?_)
-                    dsimp only [Arg.val] at hm3 ⊢
-                    refine wp_call_of_spec _ _ (call_emit_byte_at hByte hcap (by
-                      simp only [List.length_append, hl0_arg, hw0_at', hl1_arg]; omega)
-                      hm3 fun m4 hm4 => ?_)
-                    dsimp only [Arg.val] at hm4 ⊢
-                    refine wp_call_of_spec _ _ (call_emit_byte_at hByte hcap
-                      (by simp only [List.length_append, List.length_singleton, hl0_arg,
-                        hw0_at', hl1_arg]; omega) hm4 fun m5 hm5 => ?_)
-                    c0_hsteps_nogrp
-                    dsimp only [Arg.val] at hm5 ⊢
-                    let newCl := [l0, l1]
-                    have hbytes_eq : (pre0 ++ doneCls).flatMap emitDimacsClauseBytes ++
-                        emitDimacsLitBytes (BitVec.ofNat 64 l0).toNat ++
-                        emitDimacsLitBytes ((vs.watch_stk[(BitVec.ofNat 64 p).toNat]'(by omega) &&&
-                          (2147483647 : BitVec 32)).setWidth 64).toNat ++
-                        [UInt8.ofNat (BitVec.toNat (48 : BitVec 64))] ++
-                        [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))] =
-                        (pre0 ++ (doneCls ++ [newCl])).flatMap emitDimacsClauseBytes := by
-                      simp only [hl0_arg, hw0_at', hl1_arg]
-                      simp [newCl, List.append_assoc, List.flatMap_append, emitDimacsClauseBytes]
-                    rw [hbytes_eq] at hm5 ⊢
-                    rw [bv64_add_ofNat1, bv64_add_ofNat1]
-                    have hcnt_eq : cnt0 + (pre0 ++ doneCls).length + 1 =
-                        cnt0 + (pre0 ++ (doneCls ++ [newCl])).length := by
-                      simp [List.length_append, Nat.add_assoc]
-                    rw [hcnt_eq]
-                    exact hIn (p + 1, rem - 1, doneCls ++ [newCl]) m5 (by dsimp only; omega)
-                      ⟨by omega, hrest_sl, by simpa [newCl, List.append_assoc] using hsplit,
-                        by framecalc using hm5⟩
-                  · have hflag_ne : (w0 &&& 0x80000000#32) ≠ 0#32 := by
-                      simpa [Nat.mod_eq_of_lt hp_lt64, hw0_at] using
-                        ‹¬ vs.watch_stk[p % 2 ^ 64] &&& 2147483648 = 0›
-                    obtain ⟨_, _, hrest_sl⟩ := hbin_st hflag_ne
-                    have hrem_eq : rem = (rem - 1) + 1 := by omega
-                    have hnot_lt : ¬ (l0 < (w0 &&& 0x7FFFFFFF#32).toNat) := by
-                      simpa [Nat.mod_eq_of_lt hl0_lt64, Nat.mod_eq_of_lt hp_lt64, hw0_at,
-                        nat_land_mod64 w0] using hc
-                    have hslice_eq : exportBinSliceClauses vs.watch_stk l0 p rem =
-                        exportBinSliceClauses vs.watch_stk l0 (p + 1) (rem - 1) := by
-                      conv => lhs; rw [hrem_eq]; unfold exportBinSliceClauses
-                      rw [hw0_get, Option.getD_some, ite_eq_left hflag_ne, ite_eq_right hnot_lt]
-                    rw [hslice_eq] at hsplit; rw [bv64_add_ofNat1]
-                    exact hIn (p + 1, rem - 1, doneCls) mi (by dsimp only; omega)
-                      ⟨by omega, hrest_sl, hsplit, hmi⟩
-                  · have hflag_z : (w0 &&& 0x80000000#32) = 0#32 := by
-                      simpa [Nat.mod_eq_of_lt hp_lt64, hw0_at] using hc
-                    obtain ⟨hge2, hrest_sl⟩ := hlg_st hflag_z
-                    have hrem_eq : rem = (rem - 2) + 2 := by omega
-                    have hslice_eq : exportBinSliceClauses vs.watch_stk l0 p rem =
-                        exportBinSliceClauses vs.watch_stk l0 (p + 2) (rem - 2) := by
-                      conv => lhs; rw [hrem_eq]; unfold exportBinSliceClauses
-                      rw [hw0_get, Option.getD_some, ite_eq_right (fun h => absurd hflag_z h)]
-                    rw [hslice_eq] at hsplit
-                    rw [show (2 : BitVec 64) = BitVec.ofNat 64 2 from rfl, bv_add_ofNat]
-                    exact hIn (p + 2, rem - 2, doneCls) mi (by dsimp only; omega)
-                      ⟨by omega, hrest_sl, hsplit, hmi⟩
+                  have hp_bv4 : (BitVec.ofNat 64 p * 4#64).toNat / 4 = p := by
+                    simp [BitVec.toNat_mul, hp_bv]
+                    omega
+                  have hp_mod4 : p * 4 % 2 ^ 64 / 4 = p := by omega
+                  have hw0_at' :
+                      vs.watch_stk[(BitVec.ofNat 64 p * 4#64).toNat / 4]'(by omega) = w0 := by
+                    simpa only [hp_bv4] using hw0_at
+                  sym =>
+                    fsteps
+                    · ftactic =>
+                        have hflag_ne : (w0 &&& 0x80000000#32) ≠ 0#32 := by
+                          simpa [hp_mod4, hw0_at] using
+                            (by assumption :
+                              ¬ vs.watch_stk[p % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4] &&&
+                                2147483648 = 0)
+                        obtain ⟨hl1_lt, _, hrest_sl⟩ := hbin_st hflag_ne
+                        have hrem_eq : rem = (rem - 1) + 1 := by omega
+                        let l1 := (w0 &&& 0x7FFFFFFF#32).toNat
+                        have hl0_lt_l1 : l0 < l1 := by
+                          simpa [Nat.mod_eq_of_lt hl0_lt64, hp_mod4, hw0_at,
+                            nat_land_mod64 w0, l1] using hc
+                        have hslice_eq : exportBinSliceClauses vs.watch_stk l0 p rem =
+                            [l0, l1] ::
+                              exportBinSliceClauses vs.watch_stk l0 (p + 1) (rem - 1) := by
+                          conv => lhs; rw [hrem_eq]; unfold exportBinSliceClauses
+                          rw [hw0_get, Option.getD_some, ite_eq_left hflag_ne,
+                            ite_eq_left hl0_lt_l1]
+                        rw [hslice_eq] at hsplit
+                        have hdone_len : ((pre0 ++ doneCls).flatMap emitDimacsClauseBytes).length +
+                            (emitDimacsLitBytes l0).length + (emitDimacsLitBytes l1).length + 2 ≤
+                            (pre0.flatMap emitDimacsClauseBytes).length +
+                              (fullSlice.flatMap emitDimacsClauseBytes).length := by
+                          rw [← hsplit]; simp only [List.flatMap_append, List.flatMap_cons,
+                            List.length_append, emitDimacsClauseBytes, List.flatMap_nil,
+                            List.append_nil, List.length_cons, List.length_nil]; omega
+                        have hcnt_step : cnt0 + (pre0 ++ doneCls).length + 1 < 2 ^ 64 := by
+                          have hl : doneCls.length + 1 ≤ fullSlice.length := by rw [← hsplit]; simp
+                          simp only [List.length_append]; omega
+                        have hmi' : (bytes out (writeSlice buf pos0
+                            ((pre0 ++ doneCls).flatMap emitDimacsClauseBytes)) ⋆
+                            (array (t := i32) h.watch_stk vs.watch_stk ⋆
+                              array (t := i32) h.watch_vec vs.watch_vec ⋆
+                              cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆
+                              (Eq (h.At hp) ⋆ R))) mi := by
+                          framecalc using hmi
+                        have hl0_arg : (BitVec.ofNat 64 l0).toNat = l0 := Nat.mod_eq_of_lt hl0_lt64
+                        have hl1_arg :
+                            ((w0 &&& (2147483647 : BitVec 32)).setWidth 64).toNat = l1 := by
+                          rw [bv32_setWidth64_toNat]; rfl
+                        refine wp_call_of_spec _ _ (call_emit_lit_at hLit hcap
+                          (by dsimp only [Arg.val]; rw [hl0_arg]; omega) hmi' fun m2 hm2 => ?_)
+                        dsimp only [Arg.val] at hm2 ⊢
+                        refine wp_call_of_spec _ _ (call_emit_lit_at hLit hcap (by
+                          dsimp only [Arg.val]
+                          simp only [List.length_append, hl0_arg, hw0_at', hl1_arg]; omega)
+                          hm2 fun m3 hm3 => ?_)
+                        dsimp only [Arg.val] at hm3 ⊢
+                        refine wp_call_of_spec _ _ (call_emit_byte_at hByte hcap (by
+                          simp only [List.length_append, hl0_arg, hw0_at', hl1_arg]; omega)
+                          hm3 fun m4 hm4 => ?_)
+                        dsimp only [Arg.val] at hm4 ⊢
+                        refine wp_call_of_spec _ _ (call_emit_byte_at hByte hcap
+                          (by simp only [List.length_append, List.length_singleton, hl0_arg,
+                            hw0_at', hl1_arg]; omega) hm4 fun m5 hm5 => ?_)
+                        c0_hsteps_nogrp
+                        dsimp only [Arg.val] at hm5 ⊢
+                        let newCl := [l0, l1]
+                        have hbytes_eq : (pre0 ++ doneCls).flatMap emitDimacsClauseBytes ++
+                            emitDimacsLitBytes (BitVec.ofNat 64 l0).toNat ++
+                            emitDimacsLitBytes
+                              ((vs.watch_stk[(BitVec.ofNat 64 p * 4#64).toNat / 4]'(by omega) &&&
+                              (2147483647 : BitVec 32)).setWidth 64).toNat ++
+                            [UInt8.ofNat (BitVec.toNat (48 : BitVec 64))] ++
+                            [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))] =
+                            (pre0 ++ (doneCls ++ [newCl])).flatMap emitDimacsClauseBytes := by
+                          simp only [hl0_arg, hw0_at', hl1_arg]
+                          simp [newCl, List.append_assoc, List.flatMap_append,
+                            emitDimacsClauseBytes]
+                        rw [hbytes_eq] at hm5 ⊢
+                        rw [bv64_add_ofNat1, bv64_add_ofNat1]
+                        have hcnt_eq : cnt0 + (pre0 ++ doneCls).length + 1 =
+                            cnt0 + (pre0 ++ (doneCls ++ [newCl])).length := by
+                          simp [List.length_append, Nat.add_assoc]
+                        rw [hcnt_eq]
+                        exact hIn (p + 1, rem - 1, doneCls ++ [newCl]) m5 (by dsimp only; omega)
+                          ⟨by omega, hrest_sl, by simpa [newCl, List.append_assoc] using hsplit,
+                            by framecalc using hm5⟩
+                    · ftactic =>
+                        have hflag_ne : (w0 &&& 0x80000000#32) ≠ 0#32 := by
+                          simpa [hp_mod4, hw0_at] using
+                            (by assumption :
+                              ¬ vs.watch_stk[p % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4] &&&
+                                2147483648 = 0)
+                        obtain ⟨_, _, hrest_sl⟩ := hbin_st hflag_ne
+                        have hrem_eq : rem = (rem - 1) + 1 := by omega
+                        have hnot_lt : ¬ (l0 < (w0 &&& 0x7FFFFFFF#32).toNat) := by
+                          simpa [Nat.mod_eq_of_lt hl0_lt64, hp_mod4, hw0_at,
+                            nat_land_mod64 w0] using hc
+                        have hslice_eq : exportBinSliceClauses vs.watch_stk l0 p rem =
+                            exportBinSliceClauses vs.watch_stk l0 (p + 1) (rem - 1) := by
+                          conv => lhs; rw [hrem_eq]; unfold exportBinSliceClauses
+                          rw [hw0_get, Option.getD_some, ite_eq_left hflag_ne, ite_eq_right hnot_lt]
+                        rw [hslice_eq] at hsplit; rw [bv64_add_ofNat1]
+                        exact hIn (p + 1, rem - 1, doneCls) mi (by dsimp only; omega)
+                          ⟨by omega, hrest_sl, hsplit, hmi⟩
+                    · ftactic =>
+                        have hflag_z : (w0 &&& 0x80000000#32) = 0#32 := by
+                          simpa [hp_mod4, hw0_at] using hc
+                        obtain ⟨hge2, hrest_sl⟩ := hlg_st hflag_z
+                        have hrem_eq : rem = (rem - 2) + 2 := by omega
+                        have hslice_eq : exportBinSliceClauses vs.watch_stk l0 p rem =
+                            exportBinSliceClauses vs.watch_stk l0 (p + 2) (rem - 2) := by
+                          conv => lhs; rw [hrem_eq]; unfold exportBinSliceClauses
+                          rw [hw0_get, Option.getD_some, ite_eq_right (fun h => absurd hflag_z h)]
+                        rw [hslice_eq] at hsplit
+                        rw [show (2 : BitVec 64) = BitVec.ofNat 64 2 from rfl, bv_add_ofNat]
+                        exact hIn (p + 2, rem - 2, doneCls) mi (by dsimp only; omega)
+                          ⟨by omega, hrest_sl, hsplit, hmi⟩
                 · intro hc
                   simp only [Arg.val] at hc
                   have hge : end0 ≤ p := Nat.le_of_not_lt fun hlt => by

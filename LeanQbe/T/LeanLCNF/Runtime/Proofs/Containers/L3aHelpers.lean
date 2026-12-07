@@ -15,7 +15,7 @@ Provides:
 1. `BaCanon.arrSize_lt_64`, `BaCanon.cap_lt_64`, and `RtC0State.workCap_eq_of_preservesMeta`
    dot-notation helpers in `LeanQbe.T.LeanLCNF`.
 2. `@[c0_load]` / `@[c0_store]` wrappers over `Runtime.Proofs.Lib.Containers` for legacy
-   `c0_step` compatibility (`LcnfC0ContainersProof3`, `LcnfC0StringsProof*`).
+   `lc_hcstep` compatibility (`LcnfC0ContainersProof3`, `LcnfC0StringsProof*`).
 3. Shared `ByteArray` header/field load helpers and `obj_rc_mask_toNat` used across `L3a`
    leaves (`0` `Src` imports, `0` legacy imports, `0` `public section`).
 -/

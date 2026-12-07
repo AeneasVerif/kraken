@@ -76,16 +76,11 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
 @[expose] def vivReestablishArrs : List ArrayFieldTag :=
   vivUnreasonArrs ++ [.arena]
 
-/-- Exact `3`-array footprint of `kissat_vivify_instantiate_check`. -/
-@[expose] def vivInstCheckArrs : List ArrayFieldTag :=
-  [.tmp_lits, .work_stk2, .lit_mark]
-
 /-- Exact `2`-array footprint of `kissat_vivify_sift_counts` and `kissat_vivify_sort_by_counts`. -/
 @[expose] def vivSiftCountsArrs : List ArrayFieldTag :=
   [.tmp_lits, .tarjan_reach]
 
-/-- Exact `21`-array transitive footprint of `kissat_vivify_simplify` and
-`kissat_vivify_root_simplify`. -/
+/-- Exact `21`-array transitive footprint of `kissat_vivify_simplify`. -/
 @[expose] def vivSimplifyArrs : List ArrayFieldTag :=
   vivUnreasonArrs ++
     [.arena, .watch_vec, .watch_stk, .phases, .wsort, .glue_used, .q_prev, .q_next]
@@ -111,14 +106,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
   [.arena, .mark, .lit_mark, .tmp_lits, .level, .reason, .trail, .trail_pos, .frame_trail,
    .min_clr, .values, .work_stk1, .work_stk2]
 
-/-- Exact `3`-array read-only footprint of `kissat_vivify_has_root_lit`. -/
-@[expose] def vivHasL0Arrs : List ArrayFieldTag :=
-  [.arena, .values, .level]
-
-/-- Exact `15`-array footprint of `kissat_vivify_reuse_prefix`. -/
-@[expose] def vivReusePrefixArrs : List ArrayFieldTag :=
-  vivUnreasonArrs ++ [.tmp_lits, .frame_dec]
-
 /-- Exact `32`-array transitive footprint of V2 vivification orchestrators (`instantiate`,
 `finish`, `clause`, `tier`, `vivify`). -/
 @[expose] def vivFullArrs : List ArrayFieldTag :=
@@ -136,7 +123,6 @@ theorem vivSubsumesClArrs_nodup : vivSubsumesClArrs.Nodup := by decide
 theorem vivRecomputeArrs_nodup : vivRecomputeArrs.Nodup := by decide
 theorem vivBestImpliedArrs_nodup : vivBestImpliedArrs.Nodup := by decide
 theorem vivReestablishArrs_nodup : vivReestablishArrs.Nodup := by decide
-theorem vivInstCheckArrs_nodup : vivInstCheckArrs.Nodup := by decide
 theorem vivSiftCountsArrs_nodup : vivSiftCountsArrs.Nodup := by decide
 theorem vivCollectArrs_nodup : vivCollectArrs.Nodup := by decide
 theorem vivSortScheduleArrs_nodup : vivSortScheduleArrs.Nodup := by decide
@@ -144,8 +130,6 @@ theorem vivSortSiftArrs_nodup : vivSortSiftArrs.Nodup := by decide
 theorem vivSimplifyArrs_nodup : vivSimplifyArrs.Nodup := by decide
 theorem vivCommitArrs_nodup : vivCommitArrs.Nodup := by decide
 theorem vivDeduceArrs_nodup : vivDeduceArrs.Nodup := by decide
-theorem vivHasL0Arrs_nodup : vivHasL0Arrs.Nodup := by decide
-theorem vivReusePrefixArrs_nodup : vivReusePrefixArrs.Nodup := by decide
 theorem vivFullArrs_nodup : vivFullArrs.Nodup := by decide
 
 /-! ## 2. Pure Vivification Predicates & Capacity Bounds -/

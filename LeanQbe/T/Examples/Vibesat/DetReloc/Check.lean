@@ -6,8 +6,17 @@ module
 
 public import LeanQbe.T.Det.RelocLockstep
 public import LeanQbe.T.Examples.Kissat.DetReloc.All
-public import LeanQbe.T.Examples.Vibesat.DetReloc.Cfg
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckBase
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckHostS0
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckHostS1
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNames
 public import LeanQbe.T.Examples.Vibesat.Src.Full
+import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S0
+import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S1
+import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S2
+import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S3
+import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S4
+import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S5
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -30,34 +39,10 @@ open LeanQbe.T.Examples.Vibesat.Src
 
 @[expose] public section
 
-/-- All `21` new Vibesat host phase functions (`18` `XorGaussWasm` + `3` `Search`). -/
+/-- All `23` new Vibesat host phase functions (`18` `XorGaussWasm` + `2` `Cardinality` +
+`3` `Search`). -/
 def vibesatHostNewPhaseFns : List Fn :=
-  XorGaussWasm.fns ++ Vibesat.Src.Search.fns.take 3
-
-/-- Top-level `.hdr`-only entry wrapper `vibesat_solve_bytes_wasm`. -/
-abbrev fnVibesatSolveBytesWasm : Fn := Vibesat.Src.Search.fns[3]
-
-/-- Top-level Wasm-carving entry function `vibesat_solve_bytes`. -/
-abbrev fnVibesatSolveBytes : Fn := Vibesat.Src.Search.fns[4]
-
-/-- Minimal block hints for the `21` Vibesat-only host phase functions. -/
-def vibesatHostNewHints : Sym → BlockHints
-  | _ => .empty
-
-/-- Combined `SigLookup` over a caller-supplied lowered Wasm guest table `guestTbl` and
-`vibesatHostPhaseTbl` (`vibesatHostPhaseTbl` takes precedence on host functions and
-`vibesat_wasm_xorgauss`). -/
-def kissatSearch3Names : List Sym :=
-  ["kissat_preprocess", "kissat_simplify", "kissat_search"]
-
-def kissat40PhaseTbl : SigTable :=
-  kissatPhaseTbl.filter fun p => !kissatSearch3Names.contains p.1
-
-def vibesatHostPhaseTbl : SigTable :=
-  vibesatNewPhaseTbl ++ kissat40PhaseTbl
-
-def vibesatFullSigs (guestTbl : SigTable) : SigLookup :=
-  fun f => (vibesatHostPhaseTbl.lookup f).or (guestTbl.lookup f)
+  (XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns.take 3
 
 end
 
@@ -65,29 +50,15 @@ public section
 
 theorem vibesatRelocCfg_fieldRangesScalar : vibesatRelocCfg.fieldRangesScalar = true := rfl
 
-private theorem vibesatNewPhaseTbl_length : vibesatNewPhaseTbl.length = 22 := rfl
+private theorem vibesatNewPhaseTbl_length : vibesatNewPhaseTbl.length = 24 := rfl
 
-private theorem vibesat_xorGauss_relocChecked :
-    fnsRelocChecked vibesatRelocCfg vibesatHostPhaseTbl vibesatHostNewHints
-      XorGaussWasm.fns = true := by
-  t_kernel_rfl
-
-private theorem vibesat_search3_relocChecked :
-    fnsRelocChecked vibesatRelocCfg vibesatHostPhaseTbl vibesatHostNewHints
-      (Vibesat.Src.Search.fns.take 3) = true := by
-  t_kernel_rfl
-
-/-- All `21` Vibesat-only host phase functions pass `fnsRelocChecked` in `vibesatRelocCfg`. -/
+/-- All `23` Vibesat-only host phase functions pass `fnsRelocChecked` in `vibesatRelocCfg`. -/
 theorem vibesatHostNew_relocChecked :
     fnsRelocChecked vibesatRelocCfg vibesatHostPhaseTbl vibesatHostNewHints
       vibesatHostNewPhaseFns = true :=
-  fnsRelocChecked_append vibesat_xorGauss_relocChecked vibesat_search3_relocChecked
-
-/-- Entry wrapper `vibesat_solve_bytes_wasm` passes `.hdr`-only `relocCheckEntry`. -/
-theorem vibesat_solve_bytes_wasm_relocCheckEntry :
-    fnVibesatSolveBytesWasm.relocCheckEntry vibesatRelocCfg vibesatEntryTbl.lookup .empty
-      vibesatSolveBytesWasmSig = true := by
-  t_kernel_rfl
+  fnsRelocChecked_append
+    (fnsRelocChecked_append vibesat_xorGauss_relocChecked vibesat_card_relocChecked)
+    vibesat_search3_relocChecked
 
 /-! ## Soundness-Preserving `sigs` Monotonicity & Composed `CalleeRelocChecked` -/
 
@@ -322,20 +293,6 @@ private theorem sigTable_lookup_filter_fst (p : Sym → Bool) (t : SigTable) (k 
   exact list_lookup_filter_fst p t k hk
 
 mutual
-@[expose] public def tflatCallsPred (keep : Sym → Bool) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k => tflatCallsPred keep k
-  | .call f _ _ k => keep f && tflatCallsPred keep k
-  | .jnz _ t e => tflatCallsPred keep t && tflatCallsPred keep e
-  | .jump _ _ | .ret _ | .hlt | .exit _ _ => true
-  | .group bodies k => tblocksCallsPred keep bodies && tflatCallsPred keep k
-
-@[expose] public def tblocksCallsPred (keep : Sym → Bool) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → Bool
-  | _, .nil => true
-  | _, .cons b bs => tflatCallsPred keep b && tblocksCallsPred keep bs
-end
-
-mutual
 private theorem relocCheckFlatAux_sigs_mono_pred {cfg : RelocCfg} {sigs₁ sigs₂ : SigLookup}
     {keep : Sym → Bool} (hmono : ∀ g sig, keep g = true → sigs₁ g = some sig → sigs₂ g = some sig)
     {hints : BlockHints} {retKinds : List RKind} {rs : List Ty}
@@ -505,10 +462,18 @@ public theorem func_relocCheck_sigs_mono_pred {cfg : RelocCfg} {sigs₁ sigs₂ 
     rw [relocCheckFlatAux_sigs_mono_pred hmono (reifyFunc f) hn haux]; rfl
   · cases h
 
-private theorem kissat40PhaseTbl_names_host :
-    (kissat40PhaseTbl.map Prod.fst).all (fun k =>
-      (Vibesat.Src.Full.vibesatHostFns.map Fn.name).contains k) = true := by
-  t_kernel_rfl
+theorem vibesatHostFns_split :
+    Vibesat.Src.Full.vibesatHostFns =
+      kissat40Fns ++ ((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns) := by
+  simp only [Vibesat.Src.Full.vibesatHostFns, kissat40Fns, List.append_assoc]
+
+private theorem kissat40Fns_eq_shards :
+    kissat40Fns =
+      (((((k40NoS3S0Fns ++ k40NoS3S1Fns) ++ k40NoS3S2Fns) ++ k40NoS3S3Fns) ++
+        k40NoS3S4Fns) ++ k40NoS3S5Fns) := by
+  unfold kissat40Fns k40NoS3S0Fns k40NoS3S1Fns k40NoS3S2Fns k40NoS3S3Fns
+    k40NoS3S4Fns k40NoS3S5Fns
+  simp only [List.append_assoc]
 
 private theorem kissatPhaseTbl_sub_vibesatHost :
     ∀ g sig, (!kissatSearch3Names.contains g) = true →
@@ -533,8 +498,18 @@ private theorem vibesatHostPhaseTbl_mem_host_or_wasm :
       g ∈ Vibesat.Src.Full.vibesatHostFns.map Fn.name ∨ g = "vibesat_wasm_xorgauss" := by
   have hnew : (vibesatNewPhaseTbl.map Prod.fst).all (fun k =>
       k == "vibesat_wasm_xorgauss" ||
-        (Vibesat.Src.Full.vibesatHostFns.map Fn.name).contains k) = true := by
+        (vibesatHostNewPhaseFns.map Fn.name).contains k) = true := by
     t_kernel_rfl
+  have hsub_new : ∀ k ∈ vibesatHostNewPhaseFns.map Fn.name,
+      k ∈ Vibesat.Src.Full.vibesatHostFns.map Fn.name := by
+    intro k hk
+    obtain ⟨fn, hfn, rfl⟩ := List.mem_map.mp hk
+    apply List.mem_map_of_mem
+    rw [vibesatHostFns_split]
+    apply List.mem_append_right
+    rcases List.mem_append.mp hfn with hxc | hs3
+    · exact List.mem_append_left _ hxc
+    · exact List.mem_append_right _ (List.mem_of_mem_take hs3)
   intro g sig hlk
   change (vibesatNewPhaseTbl ++ kissat40PhaseTbl).lookup g = some sig at hlk
   rw [sigTable_lookup_append] at hlk
@@ -542,11 +517,14 @@ private theorem vibesatHostPhaseTbl_mem_host_or_wasm :
   | some _ =>
     have hb := List.all_eq_true.mp hnew g (mem_fst_of_sigTable_lookup h1)
     simp only [Bool.or_eq_true, beq_iff_eq, List.contains_eq_mem, decide_eq_true_eq] at hb
-    exact hb.symm
+    rcases hb with hEq | hMem
+    · exact .inr hEq
+    · exact .inl (hsub_new g hMem)
   | none =>
     rw [h1, Option.none_or] at hlk
-    have hb := List.all_eq_true.mp kissat40PhaseTbl_names_host g (mem_fst_of_sigTable_lookup hlk)
-    exact .inl (by simpa using hb)
+    have hm40 := kissat40PhaseTbl_mem_k40 (mem_fst_of_sigTable_lookup hlk)
+    rw [vibesatHostFns_split, List.map_append]
+    exact .inl (List.mem_append_left _ hm40)
 
 private theorem fullSigs_mono_host (guestTbl : SigTable) :
     ∀ g sig, vibesatHostPhaseTbl.lookup g = some sig → vibesatFullSigs guestTbl g = some sig := by
@@ -579,27 +557,6 @@ private theorem fullSigs_mono_guest {guestTbl : SigTable}
       rw [hg, Option.some.injEq] at hwg'
       rw [Option.some_or, ← hb, hwg']
 
-@[expose] public def kissat40Fns : List Fn :=
-  Kissat.Src.Float64.fns ++ Kissat.Src.Dimacs.fns ++ Kissat.Src.Limits.fns ++
-  Kissat.Src.Arena.fns ++ Kissat.Src.Watch.fns ++ Kissat.Src.Heap.fns ++
-  Kissat.Src.Backtrack.fns ++ Kissat.Src.Clause.fns ++ Kissat.Src.Tiers.fns ++
-  Kissat.Src.Bump.fns ++ Kissat.Src.Internal.fns ++ Kissat.Src.PropSearch.fns ++
-  Kissat.Src.Parse.fns ++ Kissat.Src.Collect.fns ++ Kissat.Src.Compact.fns ++
-  Kissat.Src.Reduce.fns ++ Kissat.Src.Deduce.fns ++ Kissat.Src.Minimize.fns ++
-  Kissat.Src.Learn.fns ++ Kissat.Src.Analyze.fns ++ Kissat.Src.Decide.fns ++
-  Kissat.Src.Restart.fns ++ Kissat.Src.Extend.fns ++ Kissat.Src.Lucky.fns ++
-  Kissat.Src.Vivify.fns ++ Kissat.Src.Backbone.fns ++ Kissat.Src.Transitive.fns ++
-  Kissat.Src.Substitute.fns ++ Kissat.Src.Dense.fns ++ Kissat.Src.Congruence.fns ++
-  Kissat.Src.Kitten.fns ++ Kissat.Src.Sweep.fns ++ Kissat.Src.Forward.fns ++
-  Kissat.Src.Gates.fns ++ Kissat.Src.Definition.fns ++ Kissat.Src.Eliminate.fns ++
-  Kissat.Src.Factor.fns ++ Kissat.Src.Reorder.fns ++ Kissat.Src.Probe.fns ++
-  Kissat.Src.Walk.fns
-
-theorem vibesatHostFns_split :
-    Vibesat.Src.Full.vibesatHostFns =
-      kissat40Fns ++ (XorGaussWasm.fns ++ Vibesat.Src.Search.fns) := by
-  simp only [Vibesat.Src.Full.vibesatHostFns, kissat40Fns, List.append_assoc]
-
 theorem kissat40Fns_sub_kissat {fn : Fn} (h : fn ∈ kissat40Fns) :
     fn ∈ Kissat.Src.Full.kissatModule.fns := by
   change fn ∈ Kissat.Src.Full.kissatFns
@@ -611,7 +568,21 @@ theorem kissat40Fns_sub_kissat {fn : Fn} (h : fn ∈ kissat40Fns) :
 private theorem kissat40_noSearch3 :
     (kissat40Fns.all fun fn =>
       tflatCallsPred (fun g => !kissatSearch3Names.contains g) (reifyFunc fn.body)) = true := by
-  t_kernel_rfl
+  rw [kissat40Fns_eq_shards]
+  simp only [List.all_append, k40_noSearch3_s0, k40_noSearch3_s1, k40_noSearch3_s2,
+    k40_noSearch3_s3, k40_noSearch3_s4, k40_noSearch3_s5, Bool.and_self]
+
+private theorem kissat40_disj_new :
+    (kissat40Fns.map Fn.name).all (fun n => (vibesatNewPhaseTbl.lookup n).isNone) = true := by
+  rw [kissat40Fns_eq_shards]
+  simp only [List.map_append, List.all_append, k40_disj_s0, k40_disj_s1, k40_disj_s2,
+    k40_disj_s3, k40_disj_s4, k40_disj_s5, Bool.and_self]
+
+private theorem kissat40_noSearch3_names :
+    (kissat40Fns.map Fn.name).all (fun n => !kissatSearch3Names.contains n) = true := by
+  rw [kissat40Fns_eq_shards]
+  simp only [List.map_append, List.all_append, k40_noS3Names_s0, k40_noS3Names_s1,
+    k40_noS3Names_s2, k40_noS3Names_s3, k40_noS3Names_s4, k40_noS3Names_s5, Bool.and_self]
 
 /-- Composed `CalleeRelocChecked` for ANY closed linked `M_full = { fns := topoMod.fns ++
 vibesatHostFns, externs := [], exits := [] }` whose guest passes decidable `fnsRelocChecked`,
@@ -630,10 +601,8 @@ theorem vibesat_calleeRelocChecked
   let M_full : Module :=
     { fns := topoMod.fns ++ Vibesat.Src.Full.vibesatHostFns, externs := [], exits := [] }
   have hk_ext := kissat_calleeRelocChecked_extendRegions vibesatExtraRegions
-  have hdisj_k40 : (kissat40Fns.map Fn.name).all
-      (fun n => (vibesatNewPhaseTbl.lookup n).isNone) = true := by t_kernel_rfl
-  have hnoS3_k40 : (kissat40Fns.map Fn.name).all
-      (fun n => !kissatSearch3Names.contains n) = true := by t_kernel_rfl
+  have hdisj_k40 := kissat40_disj_new
+  have hnoS3_k40 := kissat40_noSearch3_names
   have hnone_e1 : (vibesatHostPhaseTbl.lookup fnVibesatSolveBytesWasm.name).isNone = true := by
     t_kernel_rfl
   have hnone_e2 : (vibesatHostPhaseTbl.lookup fnVibesatSolveBytes.name).isNone = true := by

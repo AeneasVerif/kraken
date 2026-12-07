@@ -2352,7 +2352,7 @@ theorem armCmpOp_wp [Host] (o : CmpOp) {n : Nat}
 /-! ## `PureIns` Bounds for Division/Remainder & Compare Ops -/
 
 theorem armDivRemOpIns_pure {k n pa pb d ci cl}
-    (h : armDivRemOpIns k n pa pb d = some (ci, cl)) : PureIns 8 ci := by
+    (h : armDivRemOpIns k n pa pb d = some (ci, cl)) : PureIns 12 ci := by
   dsimp only [armDivRemOpIns] at h; split at h; · cases h
   cases k <;> dsimp only at h <;>
     simp only [ite_true, ite_false, Bool.false_eq_true] at h <;> split at h
@@ -2377,7 +2377,7 @@ macro_rules
   | `(tactic| pure_ins_raw) => `(tactic| (apply armCmpDstScr_pure; assumption; pure_ins_raw))
 
 theorem armCmpOpScrIns_pure {scr o n pa pb dst ci cl scr'}
-    (h : armCmpOpScrIns scr o n pa pb dst = some (ci, cl, scr')) : PureIns 8 ci := by
+    (h : armCmpOpScrIns scr o n pa pb dst = some (ci, cl, scr')) : PureIns 12 ci := by
   dsimp only [armCmpOpScrIns] at h; split at h; · cases h
   cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
   all_goals try cases ‹Reg›
@@ -2385,7 +2385,7 @@ theorem armCmpOpScrIns_pure {scr o n pa pb dst ci cl scr'}
   all_goals pure_ins h
 
 theorem armCmpOpIns_pure {o n pa pb dst ci cl}
-    (h : armCmpOpIns o n pa pb dst = some (ci, cl)) : PureIns 8 ci := by
+    (h : armCmpOpIns o n pa pb dst = some (ci, cl)) : PureIns 12 ci := by
   rcases Option.map_eq_some_iff.mp h with ⟨⟨_, _, _⟩, h1, h2⟩
   cases h2; exact armCmpOpScrIns_pure h1
 

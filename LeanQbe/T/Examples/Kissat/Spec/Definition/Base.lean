@@ -192,16 +192,17 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
 @[expose] def defGateCallArrs : List ArrayFieldTag :=
   [.values, .lit_mark, .arena, .scratch_buf]
 
-/-- Exact `19`-array footprint of `kissat_def_certify_unit` and `kissat_find_definition*`. -/
+/-- Exact `19`-array footprint of `kissat_def_certify_unit` and `kissat_find_definition_dir`. -/
 @[expose] def defUnitArrs : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos, .q_prev, .q_next, .q_stamp, .heap,
    .pos, .score, .tmp_lits, .arena, .phases, .wsort, .tarjan_mark, .glue_used, .scratch_buf]
 
-/-- Exact `20`-array footprint of `kissat_find_gates*` (adds `lit_mark` for gate extractors). -/
+/-- Exact `20`-array footprint of `kissat_find_gates_dir` base (adds `lit_mark` for gate
+extractors). -/
 @[expose] def defGatesArrs : List ArrayFieldTag :=
   .lit_mark :: defUnitArrs
 
-/-- Exact `24`-array footprint of `kissat_find_gates_dir` and `kissat_find_gates` in V2
+/-- Exact `24`-array footprint of `kissat_find_gates_dir` in V2
 (`defGatesArrs` + BVE watch/work arrays `watch_vec`, `watch_stk`, `work_stk1`, `sim_sig`). -/
 @[expose] def defGatesM8Arrs : List ArrayFieldTag :=
   defGatesArrs ++ [.watch_vec, .watch_stk, .work_stk1, .sim_sig]
@@ -340,7 +341,7 @@ inductive DefUnitExt (F : List (List Nat)) (allowLm : Bool) :
   | tail {st1 st2 st3 : FullHdr × ArrVals} :
       DefUnitExt F allowLm st1 st2 → DefUnitStep F allowLm st2 st3 → DefUnitExt F allowLm st1 st3
 
-/-- Header bounds required by V2 `kissat_find_gates` / `kissat_find_gates_dir`
+/-- Header bounds required by V2 `kissat_find_gates_dir`
 (extends `DefHdrBounds` with watch-stack bounds and M8 scratch capacity). -/
 structure DefGatesM8Bounds (h : FullHdr) : Prop where
   hdr : DefHdrBounds h
@@ -355,7 +356,7 @@ structure DefGatesM8Bounds (h : FullHdr) : Prop where
     ¬ ScrMaskNonBinBoth scr np nn (cr + 2) ∧
     ∀ k < (ar[cr + 2]?.getD 0#32).toNat, ¬ ScrMaskNonBinBoth scr np nn (cr + 3 + k)
 
-/-- Single witness-free transition performed by V2 `kissat_find_gates` / `kissat_find_gates_dir`:
+/-- Single witness-free transition performed by V2 `kissat_find_gates_dir`:
 either a `DefUnitStep F true` transition or a `bve_elim_clause` step marking non-binary
 occurrence clauses from `scr0` garbage and updating `flags`/`work_stk1`/`sim_sig`/heap length. -/
 inductive DefGatesM8Step (F : List (List Nat)) (np nn : Nat) (scr0 : List (BitVec 32)) :

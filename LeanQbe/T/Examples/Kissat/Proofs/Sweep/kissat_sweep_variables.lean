@@ -40,16 +40,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 section SwVarsAst
 open LeanQbe.T.Arg (var imm)
-open LeanQbe.T.Expr (load store call jnz jump group ret)
-
-private abbrev swNot64 (a : Arg Val i64) := swL (rs := [i64]) (OpCode.not i64) (a, ())
-private abbrev swOff4_64 (b i : Arg Val i64) (k : Tup Val [i64] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] := swM64 i (imm 4) fun off => swA64 b (var off.1) k
-private abbrev swLoad32_64 (b i : Arg Val i64) (k : Val i32 → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] := swOff4_64 b i fun ptr => load i32 (var ptr.1) k
-private abbrev swOff4S (b : Arg Val i64) (i : Arg Val i32)
-    (k : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  swSext32 i fun s => swM64 (var s.1) (imm 4) fun o => swA64 b (var o.1) k
+open LeanQbe.T.Expr (load store jnz jump group)
 
 private abbrev swVarsClampAst (c0 : Val i32) (k : Tup Val [i32] → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
@@ -74,348 +65,113 @@ private abbrev swVarsActiveUnasgnAst (fl vals : Val i64) (v : Val i32)
   swLoad32 (var fl) (var v) fun ldf => swN32 (var ldf) (imm 1) fun pa =>
     swC32 .ne (var pa.1) (imm 0) fun pne => jnz (var pne.1) (swVarsVal032Ast vals v ky kn) kn
 
-private def swVarsPostEndAst (gu cv fl swept_cnt : Val i64) : Expr Val Cont [i64] :=
-  group (sig := [[i64, i64]]) (fun _ => Blocks.cons (fun st =>
-    group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-      swOff4 (var gu) (imm 32) fun pg32 =>
-        group (sig := [[i32]]) (fun _ => Blocks.cons (fun sw32 =>
-          store (t := i32) (var sw32.1) (var pg32.1) (ret (imm 1, ()))) Blocks.nil) fun Jsw =>
-          swC64 .ugt (var swept_cnt) (imm 4294967295) fun pgt =>
-            jnz (var pgt.1) (jump Jsw.1 (imm 4294967295, ()))
-              (swTr32 (var swept_cnt) fun st32 => jump Jsw.1 (var st32.1, ()))) Blocks.nil)
-      fun Jend => swC64 .eq (var st.2.1) (imm 0) fun peq =>
-        jnz (var peq.1) (swOff4 (var gu) (imm 29) fun pg29 =>
-          store (t := i32) (imm 0) (var pg29.1)
-            (group (sig := [[]]) (fun _ => Blocks.cons (fun _ => jump Jend.1 ()) Blocks.nil)
-              fun Jg => swLoad32 (var gu) (imm 28) fun ld28 =>
-                swC32 .ult (var ld28) (imm 4294967295) fun pu =>
-                  jnz (var pu.1) (swOff4 (var gu) (imm 28) fun pg28 =>
-                    swLoad32 (var gu) (imm 28) fun ldc => swA32 (var ldc) (imm 1) fun pc1 =>
-                    store (t := i32) (var pc1.1) (var pg28.1) (jump Jg.1 ()))
-                    (jump Jg.1 ())))
-          (swOff4 (var gu) (imm 29) fun pg29 =>
-            store (t := i32) (imm 1) (var pg29.1) (jump Jend.1 ()))) Blocks.nil) fun Jia =>
-    group (sig := [[i64]]) (fun Jl => Blocks.cons (fun piv =>
-      swC64 .ult (var piv.1) (var cv) fun pcv => jnz (var pcv.1)
-        (swLoad32_64 (var fl) (var piv.1) fun ldf =>
-          swO32 (imm 1) (imm 1024) fun m1 => swN32 (var ldf) (var m1.1) fun ma =>
-          swO32 (imm 1) (imm 1024) fun m2 => swC32 .eq (var ma.1) (var m2.1) fun peq =>
-          jnz (var peq.1) (swA64 (imm 0) (imm 1) fun o1 => jump Jia.1 (var piv.1, var o1.1, ()))
-            (swA64 (var piv.1) (imm 1) fun iv1 => jump Jl.1 (var iv1.1, ())))
-        (jump Jia.1 (var piv.1, imm 0, ()))) Blocks.nil) fun Jl => jump Jl.1 (imm 0, ())
-
-private def swVarsPostAst (hp gu cv fl vals sw_next swp_sched swept_cnt : Val i64) :
-    Expr Val Cont [i64] :=
-  swA64 (var hp) (imm 1024) fun p => load i64 (var p.1) fun ldi =>
-    swC64 .ne (var ldi) (imm 0) fun pi => jnz (var pi.1) (ret (imm 20, ()))
-      (swLoad32 (var gu) (imm 6) fun cur0 =>
-        group (sig := [[i32, i32]]) (fun Jw => Blocks.cons (fun st =>
-          let nsched := st.1; let cur_s := st.2.1
-          group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-            swOff4 (var gu) (imm 23) fun pg23 =>
-              store (t := i32) (var nsched) (var pg23.1) (swVarsPostEndAst gu cv fl swept_cnt))
-            Blocks.nil) fun Jex =>
-          swC32 .ne (var cur_s) (imm 4294967295) fun pne => jnz (var pne.1)
-            (swZ32 (var nsched) fun ns64 => swA64 (var hp) (imm 768) fun pmv =>
-              load i64 (var pmv.1) fun lmv => swC64 .ule (var ns64.1) (var lmv) fun ple =>
-              jnz (var ple.1) (swLoad32 (var sw_next) (var cur_s) fun nxt =>
-                group (sig := [[i32]]) (fun _ => Blocks.cons (fun ns' =>
-                  jump Jw.1 (var ns'.1, var nxt, ())) Blocks.nil) fun Jstep =>
-                  swVarsActiveUnasgnAst fl vals cur_s
-                    (swOff4 (var swp_sched) (var nsched) fun ps =>
-                      store (t := i32) (var cur_s) (var ps.1)
-                        (swA32 (var nsched) (imm 1) fun ns1 => jump Jstep.1 (var ns1.1, ())))
-                    (jump Jstep.1 (var nsched, ()))) (jump Jex.1 ())) (jump Jex.1 ()))
-          Blocks.nil) fun Jw => jump Jw.1 (imm 0, var cur0, ()))
-
-private def swVarsEqSchedAst (hp cv fl vals rp nlits eqb : Val i64) (neq : Val i32)
-    (J_next : Cont []) : Expr Val Cont [i64] :=
-  group (sig := [[i32]]) (fun Je => Blocks.cons (fun pei =>
-    swC32 .ult (var pei.1) (var neq) fun pe1 => jnz (var pe1.1)
-      (swZ32 (var pei.1) fun ei64 => swC64 .ult (var ei64.1) (var cv) fun pe2 =>
-        jnz (var pe2.1) (swShl32 (var pei.1) (imm 1) fun ps2 =>
-          swLoad32 (var eqb) (var ps2.1) fun lit =>
-            group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-              swA32 (var pei.1) (imm 1) fun ei1 => jump Je.1 (var ei1.1, ())) Blocks.nil)
-              fun Jstep => swZ32 (var lit) fun l64 => swC64 .ult (var l64.1) (var nlits) fun plt =>
-                jnz (var plt.1) (call (as := [i64, i32]) (bs := [i32]) "kissat_congruence_find"
-                  (var rp, var lit, ()) fun rep => swLshr32 (var rep.1) (imm 1) fun rv =>
-                    group (sig := [[]]) (fun _ => Blocks.cons (fun _ => jump Jstep.1 ())
-                      Blocks.nil) fun Jr => swZ32 (var rv.1) fun r64 =>
-                      swC64 .ult (var r64.1) (var cv) fun prc => jnz (var prc.1)
-                        (swVarsActiveUnasgnAst fl vals rv.1
-                          (call (as := [i64, i32]) (bs := []) "kissat_sweep_schedule_inner"
-                            (var hp, var rv.1, ()) fun _ => jump Jr.1 ())
-                          (jump Jr.1 ())) (jump Jr.1 ())) (jump Jstep.1 ()))
-          (jump J_next ())) (jump J_next ())) Blocks.nil) fun Je => jump Je.1 (imm 0, ())
-
-private def swVarsMainBodyAst (hp cv fl vals rp nlits k_ptr eqb rt0 tot_ticks swept_cnt : Val i64)
-    (v : Val i32) (J_loop : Cont [i64, i64]) : Expr Val Cont [i64] :=
-  swVarsClrSweep32Ast fl v (swLoad32 (var fl) (var v) fun ldf =>
-    swN32 (var ldf) (imm 1) fun pa => swC32 .eq (var pa.1) (imm 0) fun peq =>
-    jnz (var peq.1) (jump J_loop (var tot_ticks, var swept_cnt, ()))
-      (swShl32 (var v) (imm 1) fun ps => swZ32 (var ps.1) fun pz =>
-        swA64 (var vals) (var pz.1) fun pva => load i8 (var pva.1) fun ldv =>
-        swTr8 (imm 0) fun z0 => swSx8 (var ldv) fun sld => swSx8 (var z0.1) fun sz =>
-        swC32 .ne (var sld.1) (var sz.1) fun pne =>
-        jnz (var pne.1) (jump J_loop (var tot_ticks, var swept_cnt, ()))
-          (swOff4 (var k_ptr) (imm 11) fun pt => store (t := i32) (imm 0) (var pt.1)
-            (swA64 (var swept_cnt) (imm 1) fun swc1 =>
-              swA64 (var hp) (imm 1080) fun psw => load i64 (var psw.1) fun sw0 =>
-              group (sig := [[i64]]) (fun _ => Blocks.cons (fun rem_t =>
-                call (as := [i64, i32, i64]) (bs := [i64]) "kissat_sweep_variable"
-                  (var hp, var v, var rem_t.1, ()) fun rv =>
-                swC64 .eq (var rv.1) (imm 20) fun pr20 => jnz (var pr20.1) (ret (imm 20, ()))
-                  (group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-                    swLoad32 (var k_ptr) (imm 11) fun ldt => swZ32 (var ldt) fun dt64 =>
-                    swA64 (var tot_ticks) (var dt64.1) fun tot1 =>
-                    group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-                      jump J_loop (var tot1.1, var swc1.1, ())) Blocks.nil) fun J_next =>
-                      swA64 (var hp) (imm 1080) fun psw1 => load i64 (var psw1.1) fun sw1 =>
-                      swC64 .ugt (var sw1) (var sw0) fun pgt => jnz (var pgt.1)
-                        (swLoad32 (var k_ptr) (imm 24) fun neq =>
-                          swVarsEqSchedAst hp cv fl vals rp nlits eqb neq J_next.1)
-                        (jump J_next.1 ())) Blocks.nil) fun Jdp =>
-                    swA64 (var hp) (imm 152) fun ppr => load i64 (var ppr.1) fun lpr =>
-                    swA64 (var hp) (imm 144) fun pte => load i64 (var pte.1) fun lte =>
-                    swC64 .ult (var lpr) (var lte) fun plt => jnz (var plt.1)
-                      (call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate" (var hp, ())
-                        fun ok => jnz (var ok.1) (jump Jdp.1 ()) (ret (imm 20, ())))
-                      (jump Jdp.1 ()))) Blocks.nil) fun Jrem =>
-                swC64 .ult (var tot_ticks) (var rt0) fun plt => jnz (var plt.1)
-                  (swS64 (var rt0) (var tot_ticks) fun rd => jump Jrem.1 (var rd.1, ()))
-                  (jump Jrem.1 (imm 0, ()))))))
-
-private def swVarsMainLoopAst (hp gu cv fl vals sw_next swp_sched rp nlits k_ptr eqb rt0 : Val i64)
-    : Expr Val Cont [i64] :=
-  group (sig := [[i64, i64]]) (fun _ => Blocks.cons (fun st =>
-    swVarsPostAst hp gu cv fl vals sw_next swp_sched st.2.1) Blocks.nil) fun J_post =>
-    group (sig := [[i64, i64]]) (fun J_loop => Blocks.cons (fun st =>
-      let tot_ticks := st.1; let swept_cnt := st.2.1
-      swLoad32 (var gu) (imm 7) fun ld7 => swC32 .ne (var ld7) (imm 4294967295) fun p1 =>
-      jnz (var p1.1) (swSext32 (imm 2) fun s2 => swShl64 (var cv) (var s2.1) fun c4 =>
-        swA64 (var c4.1) (imm 64) fun slim => swC64 .ult (var swept_cnt) (var slim.1) fun p2 =>
-        jnz (var p2.1) (swC64 .ult (var tot_ticks) (var rt0) fun p3 =>
-          jnz (var p3.1) (swA64 (var hp) (imm 760) fun p4 => load i64 (var p4.1) fun loom =>
-            swC64 .eq (var loom) (imm 0) fun p5 => jnz (var p5.1)
-              (swA64 (var hp) (imm 168) fun p6 => load i64 (var p6.1) fun lfl =>
-                swC64 .ugt (var lfl) (imm 0) fun p7 => jnz (var p7.1)
-                  (swA64 (var hp) (imm 1024) fun p8 => load i64 (var p8.1) fun linc =>
-                    swC64 .eq (var linc) (imm 0) fun p9 => jnz (var p9.1)
-                      (call (as := [i64]) (bs := [i32]) "kissat_sweep_next_scheduled" (var hp, ())
-                        fun pv => swC32 .eq (var pv.1) (imm 4294967295) fun peq =>
-                          jnz (var peq.1) (jump J_post.1 (var tot_ticks, var swept_cnt, ()))
-                            (swVarsMainBodyAst hp cv fl vals rp nlits k_ptr eqb rt0 tot_ticks
-                              swept_cnt pv.1 J_loop.1))
-                      (jump J_post.1 (var tot_ticks, var swept_cnt, ())))
-                  (jump J_post.1 (var tot_ticks, var swept_cnt, ())))
-              (jump J_post.1 (var tot_ticks, var swept_cnt, ())))
-          (jump J_post.1 (var tot_ticks, var swept_cnt, ())))
-        (jump J_post.1 (var tot_ticks, var swept_cnt, ())))
-      (jump J_post.1 (var tot_ticks, var swept_cnt, ()))) Blocks.nil) fun J_loop =>
-      jump J_loop.1 (imm 0, imm 0, ())
-
-private def swVarsInitReprAst (hp tlim gu cv fl vals sw_next swp_sched : Val i64) (mv : Val i32) :
-    Expr Val Cont [i64] :=
-  swA64 (var hp) (imm 816) fun prp => load i64 (var prp.1) fun rp =>
-  swSext32 (imm 1) fun s1 => swShl64 (var cv) (var s1.1) fun nlits =>
-  group (sig := [[i64]]) (fun Jl => Blocks.cons (fun pri =>
-    swC64 .ult (var pri.1) (var nlits.1) fun plt => jnz (var plt.1)
-      (swOff4_64 (var rp) (var pri.1) fun pa => swTr32 (var pri.1) fun r32 =>
-        store (t := i32) (var r32.1) (var pa.1)
-          (swA64 (var pri.1) (imm 1) fun ri1 => jump Jl.1 (var ri1.1, ())))
-      (swA64 (var hp) (imm 920) fun psb => load i64 (var psb.1) fun sb =>
-        swShl32 (var mv) (imm 1) fun pm => swA32 (imm 1280) (var pm.1) fun pk =>
-        swOff4 (var sb) (var pk.1) fun k_ptr =>
-        swA64 (var hp) (imm 856) fun peq => load i64 (var peq.1) fun eqb =>
-        group (sig := [[i64]]) (fun _ => Blocks.cons (fun rt0 =>
-          swVarsMainLoopAst hp gu cv fl vals sw_next swp_sched rp nlits.1 k_ptr.1 eqb rt0.1)
-          Blocks.nil) fun Jrt => swC64 .ugt (var tlim) (imm 4294967295) fun pgt =>
-            jnz (var pgt.1) (jump Jrt.1 (imm 4294967295, ())) (jump Jrt.1 (var tlim, ()))))
-    Blocks.nil) fun Jl => jump Jl.1 (imm 0, ())
-
-private def swVarsMarkIncAst (hp tlim gu cv fl vals sw_next swp_sched : Val i64) (mv : Val i32) :
-    Expr Val Cont [i64] :=
-  group (sig := [[i64, i64]]) (fun _ => Blocks.cons (fun st =>
-    group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-      swVarsInitReprAst hp tlim gu cv fl vals sw_next swp_sched mv) Blocks.nil) fun J_after =>
-      swC64 .eq (var st.1) (imm 0) fun peq => jnz (var peq.1)
-        (group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-          swLoad32 (var gu) (imm 6) fun cur0 =>
-            group (sig := [[i32]]) (fun Jw => Blocks.cons (fun pc =>
-              swC32 .ne (var pc.1) (imm 4294967295) fun pne => jnz (var pne.1)
-                (swLoad32 (var sw_next) (var pc.1) fun nxt =>
-                  swOff4 (var fl) (var pc.1) fun pf1 => swLoad32 (var fl) (var pc.1) fun ldf =>
-                  swO32 (var ldf) (imm 1024) fun fv =>
-                  store (t := i32) (var fv.1) (var pf1.1) (jump Jw.1 (var nxt, ())))
-                (swOff4 (var gu) (imm 29) fun pg29 =>
-                  store (t := i32) (imm 1) (var pg29.1) (jump J_after.1 ()))) Blocks.nil)
-              fun Jw => jump Jw.1 (var cur0, ())) Blocks.nil) fun J_mark =>
-          swLoad32 (var gu) (imm 29) fun l29 => swC32 .ne (var l29) (imm 0) fun p29 =>
-            jnz (var p29.1) (swLoad32 (var gu) (imm 28) fun l28 =>
-              swC32 .ult (var l28) (imm 4294967295) fun p28 => jnz (var p28.1)
-                (swOff4 (var gu) (imm 28) fun pg28 => swLoad32 (var gu) (imm 28) fun lc =>
-                  swA32 (var lc) (imm 1) fun c1 =>
-                  store (t := i32) (var c1.1) (var pg28.1) (jump J_mark.1 ()))
-                (jump J_mark.1 ())) (jump J_mark.1 ())) (jump J_after.1 ())) Blocks.nil)
-    fun J_inc => group (sig := [[i64]]) (fun Jl => Blocks.cons (fun piv =>
-      swC64 .ult (var piv.1) (var cv) fun pcv => jnz (var pcv.1)
-        (swLoad32_64 (var fl) (var piv.1) fun ldf =>
-          swO32 (imm 1) (imm 1024) fun m1 => swN32 (var ldf) (var m1.1) fun ma =>
-          swO32 (imm 1) (imm 1024) fun m2 => swC32 .eq (var ma.1) (var m2.1) fun peq =>
-          jnz (var peq.1) (swA64 (imm 0) (imm 1) fun o1 => jump J_inc.1 (var o1.1, var piv.1, ()))
-            (swA64 (var piv.1) (imm 1) fun iv1 => jump Jl.1 (var iv1.1, ())))
-        (jump J_inc.1 (imm 0, var piv.1, ()))) Blocks.nil) fun Jl => jump Jl.1 (imm 0, ())
-
-private def swVarsCollectAst (hp tlim gu cv fl vals sw_next swp_sched : Val i64) (mv : Val i32) :
-    Expr Val Cont [i64] :=
-  call (as := [i64]) (bs := [i32]) "kissat_sweep_collect_candidates" (var hp, ()) fun pnc =>
-  swA64 (var hp) (imm 848) fun pc => load i64 (var pc.1) fun cands =>
-  group (sig := [[i32]]) (fun Jl => Blocks.cons (fun psi =>
-    swC32 .ult (var psi.1) (var pnc.1) fun plt => jnz (var plt.1)
-      (swLoad32 (var cands) (var psi.1) fun v =>
-        call (as := [i64, i32]) (bs := []) "kissat_sweep_schedule_outer" (var hp, var v, ())
-          fun _ => swA32 (var psi.1) (imm 1) fun si1 => jump Jl.1 (var si1.1, ()))
-      (swVarsMarkIncAst hp tlim gu cv fl vals sw_next swp_sched mv)) Blocks.nil) fun Jl =>
-    jump Jl.1 (imm 0, ())
-
-private def swVarsLoadSchedAst (hp tlim gu cv fl vals mo sw_prev sw_next swp_sched : Val i64)
-    (mv slen : Val i32) : Expr Val Cont [i64] :=
-  group (sig := [[i32]]) (fun Jl => Blocks.cons (fun psi =>
-    swC32 .ult (var psi.1) (var slen) fun plt => jnz (var plt.1)
-      (swLoad32 (var swp_sched) (var psi.1) fun v =>
-        group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-          swA32 (var psi.1) (imm 1) fun si1 => jump Jl.1 (var si1.1, ())) Blocks.nil) fun Jc =>
-        swZ32 (var v) fun v64 => swC64 .ult (var v64.1) (var cv) fun pcv => jnz (var pcv.1)
-          (swVarsActiveUnasgnAst fl vals v
-            (group (sig := [[]]) (fun _ => Blocks.cons (fun _ => jump Jc.1 ()) Blocks.nil)
-              fun Jsk => swLoad32 (var sw_prev) (var v) fun lpr =>
-                swC32 .eq (var lpr) (imm 4294967295) fun ppr => jnz (var ppr.1)
-                  (swLoad32 (var sw_next) (var v) fun lnx =>
-                    swC32 .eq (var lnx) (imm 4294967295) fun pnx => jnz (var pnx.1)
-                      (swLoad32 (var gu) (imm 6) fun lf => swC32 .ne (var lf) (var v) fun pnf =>
-                        jnz (var pnf.1)
-                          (swShl32 (var v) (imm 1) fun plp =>
-                            call (as := [i64, i32, i64]) (bs := [i64]) "kissat_count_occurrences"
-                              (var hp, var plp.1, var mo, ()) fun dp =>
-                            swShl32 (var v) (imm 1) fun pln0 =>
-                            swO32 (var pln0.1) (imm 1) fun pln =>
-                            call (as := [i64, i32, i64]) (bs := [i64]) "kissat_count_occurrences"
-                              (var hp, var pln.1, var mo, ()) fun dn =>
-                            group (sig := [[]]) (fun _ => Blocks.cons (fun _ => jump Jsk.1 ())
-                              Blocks.nil) fun Jd =>
-                            group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-                              swVarsClrSweep32Ast fl v (jump Jd.1 ())) Blocks.nil) fun Jcl =>
-                              swC64 .ugt (var dp.1) (imm 0) fun c1 => jnz (var c1.1)
-                                (swC64 .ugt (var dn.1) (imm 0) fun c2 => jnz (var c2.1)
-                                  (swC64 .ule (var dp.1) (var mo) fun c3 => jnz (var c3.1)
-                                    (swC64 .ule (var dn.1) (var mo) fun c4 => jnz (var c4.1)
-                                      (call (as := [i64, i32]) (bs := [])
-                                        "kissat_sweep_schedule_inner" (var hp, var v, ())
-                                        fun _ => jump Jd.1 ())
-                                      (jump Jcl.1 ())) (jump Jcl.1 ())) (jump Jcl.1 ()))
-                                (jump Jcl.1 ())) (jump Jsk.1 ())) (jump Jsk.1 ())) (jump Jsk.1 ()))
-            (jump Jc.1 ())) (jump Jc.1 ()))
-      (swOff4 (var gu) (imm 23) fun pg23 => store (t := i32) (imm 0) (var pg23.1)
-        (swVarsCollectAst hp tlim gu cv fl vals sw_next swp_sched mv))) Blocks.nil) fun Jl =>
-    jump Jl.1 (imm 0, ())
-
-private def swVarsInitSchedAst (hp tlim gu cv fl vals mo : Val i64) (mv : Val i32) :
-    Expr Val Cont [i64] :=
-  swA64 (var hp) (imm 872) fun ptr => load i64 (var ptr.1) fun sw_prev =>
-  swM64 (var cv) (imm 4) fun cv4 => swA64 (var sw_prev) (var cv4.1) fun sw_next =>
-  group (sig := [[i64]]) (fun Jl => Blocks.cons (fun pvi =>
-    swC64 .ult (var pvi.1) (var cv) fun plt => jnz (var plt.1)
-      (swOff4_64 (var sw_prev) (var pvi.1) fun pp =>
-        store (t := i32) (imm 4294967295) (var pp.1)
-          (swOff4_64 (var sw_next.1) (var pvi.1) fun pn =>
-            store (t := i32) (imm 4294967295) (var pn.1)
-              (swA64 (var pvi.1) (imm 1) fun vi1 => jump Jl.1 (var vi1.1, ()))))
-      (swA64 (var hp) (imm 768) fun pmv => load i64 (var pmv.1) fun mv64 =>
-        swA64 (var mv64) (imm 1) fun mp1 => swSext32 (imm 2) fun s2 =>
-        swShl64 (var mp1.1) (var s2.1) fun sh => swA64 (var sh.1) (imm 7) fun a7 =>
-        swNot64 (imm 7) fun n7 => swN64 (var a7.1) (var n7.1) fun ub =>
-        swA64 (var hp) (imm 112) fun par => load i64 (var par.1) fun ar =>
-        swS64 (var ar) (var ub.1) fun swp_sched => swLoad32 (var gu) (imm 23) fun slen =>
-        swVarsLoadSchedAst hp tlim gu cv fl vals mo sw_prev sw_next.1 swp_sched.1 mv slen))
-    Blocks.nil) fun Jl => jump Jl.1 (imm 0, ())
-
-private def swVarsTopAst (hp budget tlim : Val i64) : Expr Val Cont [i64] :=
-  swA64 (var hp) (imm 432) fun pgu => load i64 (var pgu.1) fun gu =>
-  swOff4S (var gu) (imm 0) fun p0 => store (t := i32) (imm 0) (var p0.1)
-  (swOff4S (var gu) (imm 1) fun p1 => store (t := i32) (imm 0) (var p1.1)
-  (swOff4S (var gu) (imm 2) fun p2 => store (t := i32) (imm 0) (var p2.1)
-  (swOff4S (var gu) (imm 3) fun p3 => store (t := i32) (imm 0) (var p3.1)
-  (swOff4S (var gu) (imm 4) fun p4 => store (t := i32) (imm 0) (var p4.1)
-  (swOff4S (var gu) (imm 33) fun p33 => store (t := i32) (imm 4294967295) (var p33.1)
-  (swOff4 (var gu) (imm 32) fun p32 => store (t := i32) (imm 0) (var p32.1)
-  (swOff4 (var gu) (imm 6) fun p6 => store (t := i32) (imm 4294967295) (var p6.1)
-  (swOff4 (var gu) (imm 7) fun p7 => store (t := i32) (imm 4294967295) (var p7.1)
-  (swA64 (var hp) (imm 928) fun psc => load i64 (var psc.1) fun lsc =>
-  call (as := [i64]) (bs := [i64]) "kitten_max_vars" (var lsc, ()) fun pmv =>
-  swTr32 (var pmv.1) fun mv => swC32 .eq (var mv.1) (imm 0) fun pmv0 =>
-  jnz (var pmv0.1) (ret (imm 1, ()))
-    (swC64 .eq (var budget) (imm 0) fun pb0 => jnz (var pb0.1) (ret (imm 1, ()))
-      (swC64 .eq (var tlim) (imm 0) fun pt0 => jnz (var pt0.1) (ret (imm 1, ()))
-        (call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate" (var hp, ()) fun ok =>
-          jnz (var ok.1)
-            (swA64 (var hp) (imm 776) fun pcv => load i64 (var pcv.1) fun cv =>
-              swC64 .eq (var cv) (imm 0) fun pcv0 => jnz (var pcv0.1) (ret (imm 1, ()))
-                (swA64 (var hp) (imm 800) fun pfl => load i64 (var pfl.1) fun fl =>
-                  swA64 (var hp) (imm 64) fun pva => load i64 (var pva.1) fun vals =>
-                  swLoad32 (var gu) (imm 28) fun lc0 => swVarsClampAst lc0 fun comp =>
-                    swShl32 (imm 1024) (var comp.1) fun pm => swZ32 (var pm.1) fun mo =>
-                    swVarsInitSchedAst hp tlim gu cv fl vals mo.1 mv.1))
-            (ret (imm 20, ()))))))))))))))
-
 end SwVarsAst
 
-private theorem vs_e_let {V L rs ts} {op₁ op₂ : Op V ts} {k₁ k₂ : Tup V ts → Expr V L rs}
-    (ho : op₁ = op₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.let_ op₁ k₁ = Expr.let_ op₂ k₂ := by
-  subst ho; exact congrArg (Expr.let_ op₁) (funext hk)
-private theorem vs_e_load {V L rs t} {a₁ a₂ : Arg V i64} {k₁ k₂ : V t → Expr V L rs}
-    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.load t a₁ k₁ = Expr.load t a₂ k₂ := by
-  subst ha; exact congrArg (Expr.load t a₁) (funext hk)
-private theorem vs_e_store {V L rs t} {v₁ v₂ : Arg V t} {a₁ a₂ : Arg V i64}
-    {k₁ k₂ : Expr V L rs} (hv : v₁ = v₂) (ha : a₁ = a₂) (hk : k₁ = k₂) :
-    Expr.store v₁ a₁ k₁ = Expr.store v₂ a₂ k₂ := by subst hv; subst ha; subst hk; rfl
-private theorem vs_e_call {V L rs} (f : Sym) {as bs : List Ty}
-    {a₁ a₂ : Tup (Arg V) as} {k₁ k₂ : Tup V bs → Expr V L rs}
-    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.call f a₁ k₁ = Expr.call f a₂ k₂ := by
-  subst ha; exact congrArg (Expr.call f a₁) (funext hk)
-private theorem vs_e_jnz {V L rs} {c₁ c₂ : Arg V Ty.bool} {t₁ t₂ e₁ e₂ : Expr V L rs}
-    (hc : c₁ = c₂) (ht : t₁ = t₂) (he : e₁ = e₂) : Expr.jnz c₁ t₁ e₁ = Expr.jnz c₂ t₂ e₂ := by
-  subst hc; subst ht; subst he; rfl
-private theorem vs_e_grp {V L rs sig} {b₁ b₂ : Tup L sig → Blocks V L rs sig}
-    {k₁ k₂ : Tup L sig → Expr V L rs} (hb : ∀ j, b₁ j = b₂ j) (hk : ∀ j, k₁ j = k₂ j) :
-    Expr.group b₁ k₁ = Expr.group b₂ k₂ := by rw [funext hb, funext hk]
-private theorem vs_e_cons {V L rs ts sig} {h₁ h₂ : Tup V ts → Expr V L rs}
-    {t₁ t₂ : Blocks V L rs sig} (hh : ∀ x, h₁ x = h₂ x) (ht : t₁ = t₂) :
-    Blocks.cons h₁ t₁ = Blocks.cons h₂ t₂ := by rw [funext hh, ht]
+private c0_subexpr_slice! swVarsTopSlice from kissat_sweep_variables_body at []
+  cut [k at [to_jnz 3, jnzF, to_jnz, jnzT, to_jnz, jnzF, to_group, body 0, letSkip 2]]
+private c0_subexpr! swVarsInitSchedSub from kissat_sweep_variables_body at
+  [to_jnz 3, jnzF, to_jnz, jnzT, to_jnz, jnzF, to_group, body 0, letSkip 2]
+private c0_subexpr_slice! swVarsInitSchedSlice from swVarsInitSchedSub at []
+  cut [k at [to_group, body 0, to_jnz, jnzF, to_group]]
+private c0_subexpr! swVarsLoadSchedSub from swVarsInitSchedSub at [to_group, body 0, to_jnz, jnzF,
+  to_group]
+private c0_subexpr_slice! swVarsLoadSchedSlice from swVarsLoadSchedSub at []
+  cut [k at [body 0, to_jnz, jnzF, to_call "kissat_sweep_collect_candidates"]]
+private c0_subexpr! swVarsCollectSub from swVarsLoadSchedSub at [body 0, to_jnz, jnzF,
+  to_call "kissat_sweep_collect_candidates"]
+private c0_subexpr_slice! swVarsCollectSlice from swVarsCollectSub at []
+  cut [k at [to_group, body 0, to_jnz, jnzF]]
+private c0_subexpr! swVarsMarkIncSub from swVarsCollectSub at [to_group, body 0, to_jnz, jnzF]
+private c0_subexpr_slice! swVarsMarkIncSlice from swVarsMarkIncSub at []
+  cut [k at [body 0, body 0]]
+private c0_subexpr! swVarsInitReprSub from swVarsMarkIncSub at [body 0, body 0]
+private c0_subexpr_slice! swVarsInitReprSlice from swVarsInitReprSub at []
+  cut [k at [to_group, body 0, to_jnz, jnzF, to_group, body 0]]
+private c0_subexpr! swVarsMainLoopSub from swVarsInitReprSub at [to_group, body 0, to_jnz, jnzF,
+  to_group, body 0]
+private c0_subexpr_slice! swVarsMainLoopSlice from swVarsMainLoopSub at []
+  cut [k_post at [body 0],
+       k_body at [entry, body 0, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz,
+         jnzT, to_jnz, jnzT, to_jnz, jnzF]]
+private c0_subexpr! swVarsPostSub from swVarsMainLoopSub at [body 0]
+private c0_subexpr_slice! swVarsPostSlice from swVarsPostSub at []
+  cut [k at [to_jnz, jnzF, to_group, body 0, body 0, to_group]]
+private c0_subexpr! swVarsPostEndSub from swVarsPostSub at [to_jnz, jnzF, to_group, body 0, body 0,
+  to_group]
+private c0_subexpr! swVarsMainBodySub from swVarsMainLoopSub at
+  [entry, body 0, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz,
+    jnzT, to_jnz, jnzF]
+private c0_subexpr_slice! swVarsMainBodySlice from swVarsMainBodySub at []
+  cut [k at [to_jnz 2, jnzF, to_group, body 0, to_jnz, jnzF, body 0, to_group, entry, to_jnz, jnzT,
+    to_group]]
+private c0_subexpr! swVarsEqSchedSub from swVarsMainBodySub at
+  [to_jnz 2, jnzF, to_group, body 0, to_jnz, jnzF, body 0, to_group, entry, to_jnz, jnzT, to_group]
 
-local syntax "vs_p1" : tactic
-local macro_rules
-  | `(tactic| vs_p1) => `(tactic| first
-      | refine vs_e_let rfl (fun _ => ?_) | refine vs_e_load rfl (fun _ => ?_)
-      | refine vs_e_store rfl rfl ?_ | refine vs_e_call _ rfl (fun _ => ?_)
-      | refine vs_e_jnz rfl ?_ ?_ | refine vs_e_grp (fun _ => ?_) (fun _ => ?_)
-      | refine vs_e_cons (fun _ => ?_) ?_ | exact rfl)
-local syntax "vs_p4" : tactic
-local macro_rules | `(tactic| vs_p4) => `(tactic|
-  (all_goals try vs_p1); (all_goals try vs_p1); (all_goals try vs_p1); (all_goals try vs_p1))
-local syntax "vs_p16" : tactic
-local macro_rules | `(tactic| vs_p16) => `(tactic| vs_p4; vs_p4; vs_p4; vs_p4)
-local syntax "vs_p64" : tactic
-local macro_rules | `(tactic| vs_p64) => `(tactic| vs_p16; vs_p16; vs_p16; vs_p16)
+private noncomputable def swVarsPostEndAst (gu cv fl swept_cnt : Val i64) : Expr Val Cont [i64] :=
+  swVarsPostEndSub gu cv fl swept_cnt
+
+private noncomputable def swVarsPostAst (hp gu cv fl vals sw_next swp_sched swept_cnt : Val i64) :
+    Expr Val Cont [i64] :=
+  swVarsPostSlice hp gu fl vals sw_next swp_sched (swVarsPostEndAst gu cv fl swept_cnt)
+
+private noncomputable def swVarsEqSchedAst (hp cv fl vals rp nlits eqb : Val i64) (neq : Val i32)
+    (J_next : Cont []) : Expr Val Cont [i64] :=
+  swVarsEqSchedSub hp cv fl vals rp nlits eqb (J_next, ()) neq
+
+private noncomputable def swVarsMainBodyAst (hp cv fl vals rp nlits k_ptr eqb rt0 tot_ticks
+  swept_cnt : Val i64)
+    (v : Val i32) (J_loop : Cont [i64, i64]) : Expr Val Cont [i64] :=
+  swVarsMainBodySlice hp fl vals k_ptr rt0 (J_loop, ()) tot_ticks swept_cnt v
+    (fun J_next neq => swVarsEqSchedAst hp cv fl vals rp nlits eqb neq J_next.1)
+
+private noncomputable def swVarsMainLoopAst (hp gu cv fl vals sw_next swp_sched rp nlits k_ptr eqb
+  rt0 : Val i64)
+    : Expr Val Cont [i64] :=
+  swVarsMainLoopSlice hp gu cv rt0
+    (fun swept_cnt => swVarsPostAst hp gu cv fl vals sw_next swp_sched swept_cnt)
+    (fun J_loop tot_ticks swept_cnt v =>
+      swVarsMainBodyAst hp cv fl vals rp nlits k_ptr eqb rt0 tot_ticks swept_cnt v J_loop.1)
+
+private noncomputable def swVarsInitReprAst (hp tlim gu cv fl vals sw_next swp_sched : Val i64) (mv
+  : Val i32) :
+    Expr Val Cont [i64] :=
+  swVarsInitReprSlice hp tlim mv cv
+    (fun rp nlits k_ptr eqb rt0 =>
+      swVarsMainLoopAst hp gu cv fl vals sw_next swp_sched rp nlits k_ptr eqb rt0)
+
+private noncomputable def swVarsMarkIncAst (hp tlim gu cv fl vals sw_next swp_sched : Val i64) (mv :
+  Val i32) :
+    Expr Val Cont [i64] :=
+  swVarsMarkIncSlice gu cv fl sw_next (swVarsInitReprAst hp tlim gu cv fl vals sw_next swp_sched mv)
+
+private noncomputable def swVarsCollectAst (hp tlim gu cv fl vals sw_next swp_sched : Val i64) (mv :
+  Val i32) :
+    Expr Val Cont [i64] :=
+  swVarsCollectSlice hp (swVarsMarkIncAst hp tlim gu cv fl vals sw_next swp_sched mv)
+
+private noncomputable def swVarsLoadSchedAst (hp tlim gu cv fl vals mo sw_prev sw_next swp_sched :
+  Val i64)
+    (mv slen : Val i32) : Expr Val Cont [i64] :=
+  swVarsLoadSchedSlice hp gu cv fl vals mo sw_prev sw_next swp_sched slen
+    (swVarsCollectAst hp tlim gu cv fl vals sw_next swp_sched mv)
+
+private noncomputable def swVarsInitSchedAst (hp tlim gu cv fl vals mo : Val i64) (mv : Val i32) :
+    Expr Val Cont [i64] :=
+  swVarsInitSchedSlice hp gu cv
+    (fun sw_prev sw_next swp_sched slen =>
+      swVarsLoadSchedAst hp tlim gu cv fl vals mo sw_prev sw_next swp_sched mv slen)
+
+private noncomputable def swVarsTopAst (hp budget tlim : Val i64) : Expr Val Cont [i64] :=
+  swVarsTopSlice hp budget tlim
+    (fun gu mv cv fl vals mo => swVarsInitSchedAst hp tlim gu cv fl vals mo mv)
 
 private theorem swVarsTopAst_rfl (hp budget tlim : BitVec 64) :
     kissat_sweep_variables_body Val Cont (hp, budget, tlim, ()) =
       swVarsTopAst hp budget tlim := by
-  rw [kissat_sweep_variables_body.eq_def]; dsimp only
   unfold swVarsTopAst swVarsInitSchedAst swVarsLoadSchedAst swVarsCollectAst
     swVarsMarkIncAst swVarsInitReprAst swVarsMainLoopAst swVarsMainBodyAst
     swVarsEqSchedAst swVarsPostAst swVarsPostEndAst
-  vs_p64; vs_p64; vs_p64; vs_p64; vs_p64; vs_p64; vs_p64; vs_p64
+  exact swVarsTopSlice_eq hp budget tlim
 
 attribute [irreducible] swVarsPostEndAst swVarsPostAst swVarsEqSchedAst swVarsMainBodyAst
   swVarsMainLoopAst swVarsInitReprAst swVarsMarkIncAst swVarsCollectAst swVarsLoadSchedAst

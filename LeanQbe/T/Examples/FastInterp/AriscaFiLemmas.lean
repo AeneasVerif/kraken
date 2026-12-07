@@ -10,8 +10,8 @@ public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.Arisca.Proofs.Full
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.arisca_check_bytes
 import LeanQbe.T.Frontend.C0.ProjectElab
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Arisca FastInterp Base-0 Wrapper Proofs (`FastInterp.AriscaFiLemmas`)
@@ -33,7 +33,6 @@ namespace LeanQbe.T.Examples.FastInterp
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src.Module

@@ -10,7 +10,8 @@ public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_do_cone
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -32,7 +33,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
@@ -188,7 +188,7 @@ public theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
       rm, rl, rh, rp, lro, lrn, lpa, lsn, lsp, lmn, lmv, ldn, lgy, lgl, lgh,
       lrm, lrl, lrh, lrp, hsL, hposL, hrsnL, hrsptL, hTotL, hSyL, hOkL, hSortL, hRepL, hmL⟩
     have hng_eq : sL.n_gates = s0.n_gates := by rw [hsL]
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hi_lt : i.toNat < s0.n_gates.toNat := by rw [← hng_eq]; exact hc
       have hip1 := bv32_add1_lt hi_lt
       let Rgate : Mem 64 → Prop :=
@@ -274,8 +274,8 @@ public theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
         rw [show s'.art = s0.art by rw [hs'_s0]] at hm'
         exact sep_cast hm' (by dsimp only [Rgate]; ac_rfl)
       cases ok
-      · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-        c0_hstraight
+      · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+        ar_hstraight
         have htLen' : t'.LenOk g s0 :=
           ⟨htLen.1, htLen.2.1, htLen.2.2.1, lro'.trans lro ▸ htLen.2.2.2.1,
            lrn'.trans lrn ▸ htLen.2.2.2.2.1, lpa'.trans lpa ▸ htLen.2.2.2.2.2.1,
@@ -307,8 +307,8 @@ public theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
           (by rw [show s'.top = s0.top by rw [hs'_s0], show s'.wlen = s0.wlen by rw [hs'_s0]]
               exact hb.top_le_wlen)
           htGeom' hm'_arena)
-      · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-        c0_hstraight
+      · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+        ar_hstraight
         obtain ⟨hTot', hSy', hOk', hSort', hRep'⟩ := hok' rfl
         have hpos'_s0 : s'.pos.toNat ≤ s0.nw.toNat := by
           rw [show sL.nw = s0.nw by rw [hsL]] at hpos'; exact hpos' hposL
@@ -346,7 +346,7 @@ public theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
         rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hmL
       unfold cmConesExpr cmGatesExpr at hExitG
       exact hExitG
-  · intro J hJ; c0_hsteps
+  · intro J hJ; ar_hsteps
     exact hJ s0.n_gates.toNat (0#32, ⟨⟩) m0 ⟨Nat.zero_le _, Nat.sub_zero _, s0,
       t0.ruleOff, t0.ruleN, t0.partnerArr, t0.stkN, t0.stkP, t0.memoN, t0.memoV, t0.dense,
       t0.gsy, t0.gcl, t0.gch, d0.rsM, d0.rsL, d0.rsH, d0.rsPool,
@@ -512,7 +512,7 @@ public theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
       hrm, hrl, hrh, hrm2, hrl2, hrh2, hrp, hsL, hixSw, hpcL, htcL, hposL,
       hrsnL, hrsptL, hTotL, hSyL, hOkL, hSortL, hRepL, hmL⟩
     have hnc_eq : sL.n_cones = s0.n_cones := by rw [hsL, hs1]
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hi_lt : i.toNat < s0.n_cones.toNat := by rw [← hnc_eq]; exact hc
       have hip1 := bv32_add1_lt hi_lt
       let Rcone : Mem 64 → Prop :=
@@ -660,8 +660,8 @@ public theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
         rw [show s'.art = s0.art by rw [hs'_s1, hs1]] at hm'
         exact sep_cast hm' (by dsimp only [Rcone]; ac_rfl)
       cases ok
-      · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-        c0_hstraight
+      · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+        ar_hstraight
         have htLen' : t'.LenOk g s0 :=
           ⟨htLen.1, htLen.2.1, htLen.2.2.1, lro'.trans lro ▸ htLen.2.2.2.1,
            lrn'.trans lrn ▸ htLen.2.2.2.2.1, htLen.2.2.2.2.2⟩
@@ -685,8 +685,8 @@ public theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
           (by rw [show s'.top = s0.top by rw [hs'_s1, hs1],
                   show s'.wlen = s0.wlen by rw [hs'_s1, hs1]]; exact hb.top_le_wlen)
           htGeom' hm'_arena)
-      · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-        c0_hstraight
+      · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+        ar_hstraight
         obtain ⟨hTot', hSy', hOk', hSort', hRep'⟩ := hok' rfl
         have hpos'_s0 : s'.pos.toNat ≤ s0.nw.toNat := by
           rw [show sL.nw = s0.nw by rw [hsL, hs1]] at hpos'; exact hpos' hposL
@@ -708,7 +708,7 @@ public theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
         rfl rfl rfl rfl rfl rfl rfl hrm hrl hrh hrm2 hrl2 hrh2 hrp hmL
       unfold cmSp0Expr cmConesExpr cmGatesExpr at hExitC
       exact hExitC
-  · intro J hJ; c0_hsteps
+  · intro J hJ; ar_hsteps
     exact hJ s0.n_cones.toNat (0#32, ⟨⟩) m1 ⟨Nat.zero_le _, Nat.sub_zero _, s1,
       t1.ruleOff, t1.ruleN, d1, rfl, rfl, hdLen, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
       rfl, Or.inl ⟨by rw [hs1], by rw [hs1]⟩, hpc1, htc1, hpos1, hrsn1, hrspt1,

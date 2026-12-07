@@ -1762,7 +1762,7 @@ theorem armCmpMemZextIdxAddrScr_spec
 /-! ## `PureB` Bounds for `armCmpMem*` -/
 
 private theorem armCmpMemSwapSeq_pure {sgn n pb sq}
-    (h : armCmpMemSwapSeq sgn n pb = some sq) : PureIns 3 sq := by
+    (h : armCmpMemSwapSeq sgn n pb = some sq) : PureIns 5 sq := by
   dsimp only [armCmpMemSwapSeq] at h
   cases pb <;> try (apply empty_elim_pure; assumption)
   all_goals try cases ‹Reg›
@@ -1785,7 +1785,7 @@ macro_rules
 private theorem armCmpMemTailIns_pure {k o n setup addr pb dst ci cl}
     (hs : PureIns k setup) (ha : isPureAddrExpr addr = true)
     (h : armCmpMemTailIns o n setup addr pb dst = some (ci, cl)) :
-    PureIns (k + 5) ci := by
+    PureIns (k + 7) ci := by
   dsimp only [armCmpMemTailIns] at h
   simp only [Bind.bind, Option.bind] at h
   split at h <;> (
@@ -1798,7 +1798,7 @@ private theorem armCmpMemTailIns_pure {k o n setup addr pb dst ci cl}
 
 private theorem armCmpMemAddrScrIns_pure {scr sa o n a pb dst ci cl scr' sa'}
     (h : armCmpMemAddrScrIns scr sa o n a pb dst = some (ci, cl, scr', sa')) :
-    PureIns 8 ci := by
+    PureIns 12 ci := by
   dsimp only [armCmpMemAddrScrIns] at h
   split at h; · cases h
   rcases Option.bind_eq_some_iff.mp h with ⟨scale, _, h⟩
@@ -1824,7 +1824,7 @@ private theorem armCmpMemZextIdxAddrScrIns_pure
     {scr sa o n base idx sc disp pb dst ci cl scr' sa'}
     (h : armCmpMemZextIdxAddrScrIns scr sa o n base idx sc disp pb dst =
       some (ci, cl, scr', sa')) :
-    PureIns 6 ci := by
+    PureIns 8 ci := by
   dsimp only [armCmpMemZextIdxAddrScrIns] at h
   split at h; · cases h
   rcases Option.bind_eq_some_iff.mp h with ⟨_, _, h⟩

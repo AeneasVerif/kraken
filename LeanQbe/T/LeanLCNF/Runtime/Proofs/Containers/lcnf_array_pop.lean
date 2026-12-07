@@ -12,7 +12,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -83,7 +84,7 @@ public theorem lcnf_array_pop_wp (Γ : Env)
       · exact (hrcNe1Ok hne).1
       · exact absurd rfl h0
     · rcases hout with ⟨_, hcanPre, _, haddr1, hrc1Br, hrcNeBr⟩
-      c0_steps
+      lc_hsteps
       let rPre := mkArrObj r 1#32 arrObj.cap arrObj.fields
       let oldKeep := if arrObj.rc = 1#32 then emp
         else lcnfObjMem (arrObj.withRc (decNonExclRc arrObj.rc))
@@ -149,11 +150,11 @@ public theorem lcnf_array_pop_wp (Γ : Env)
               have hbvSub : BitVec.ofNat 64 len - 1#64 = BitVec.ofNat 64 (len - 1) := by
                 dsimp only [len]; bv_omega
               obtain ⟨hstOk, hm2⟩ := store_cell64 (BitVec.ofNat 64 len - 1#64) hmCell8
-              c0_steps
+              lc_hsteps
               apply wp_store_sep ⟨hstOk, hm2⟩
               intro m2 hm2'
               rw [hbvSub] at hm2'
-              c0_steps
+              lc_hsteps
               have hm2Old : (cell64 (r + 24#64 + BitVec.ofNat 64 (8 * (len - 1))) old ⋆
                   (cell64 (r + 8#64) (BitVec.ofNat 64 (len - 1)) ⋆
                     cell64 r arrHeaderWord ⋆

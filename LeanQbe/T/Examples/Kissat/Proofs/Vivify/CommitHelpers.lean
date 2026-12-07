@@ -24,6 +24,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -49,7 +50,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -867,68 +868,14 @@ public theorem viv_commit_prop_ign_call_wp {Γ : Env}
     hpost.hdr.cfg hpost.unowned hm'
   exact hK r ext' h' vs' m' hpost hlen' hun' hm_m
 
-@[expose] public def vivCommitElimCLoopExpr (fl_ptr ar_ptr : Val i64) (cref old_sz : Val i32)
+c0_subexpr! vivCommitNsz12Sub from kissat_vivify_commit_body at [to_jnz 3, jnzT]
+c0_subexpr! vivCommitDecrElimSub from vivCommitNsz12Sub at [body 0, body 0, to_group, entry]
+c0_subexpr! computable vivCommitElimCLoopSub from vivCommitDecrElimSub at
+  [to_jnz, jnzF, body 0, to_group]
+
+public abbrev vivCommitElimCLoopExpr (fl_ptr ar_ptr : Val i64) (cref old_sz : Val i32)
     (Js_out : Cont []) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i32]])
-    (fun Js => Blocks.cons (fun p_k =>
-      Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool (by decide),
-          args := (Arg.var p_k.fst, Arg.var old_sz, PUnit.unit) } fun p_cmp =>
-      Expr.jnz (Arg.var p_cmp.fst)
-        (Expr.let_
-           { sig := [i32], code := OpCode.zext 32 64,
-             args := (Arg.var cref, PUnit.unit) } fun p =>
-         Expr.let_
-           { sig := [i64, i64], code := OpCode.add i64,
-             args := (Arg.var p.fst, Arg.imm 3, PUnit.unit) } fun p =>
-         Expr.let_
-           { sig := [i32], code := OpCode.zext 32 64,
-             args := (Arg.var p_k.fst, PUnit.unit) } fun p_1 =>
-         Expr.let_
-           { sig := [i64, i64], code := OpCode.add i64,
-             args := (Arg.var p.fst, Arg.var p_1.fst, PUnit.unit) } fun p =>
-         Expr.let_
-           { sig := [i64, i64], code := OpCode.mul i64,
-             args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) } fun p =>
-         Expr.let_
-           { sig := [i64, i64], code := OpCode.add i64,
-             args := (Arg.var ar_ptr, Arg.var p.fst, PUnit.unit) } fun p =>
-         Expr.load i32 (Arg.var p.fst) fun ld =>
-         Expr.let_
-           { sig := [i32, i32], code := OpCode.lshr i32,
-             args := (Arg.var ld, Arg.imm 1, PUnit.unit) } fun p =>
-         Expr.let_
-           { sig := [i32], code := OpCode.zext 32 64,
-             args := (Arg.var p.fst, PUnit.unit) } fun p =>
-         Expr.let_
-           { sig := [i64, i64], code := OpCode.mul i64,
-             args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) } fun p =>
-         Expr.let_
-           { sig := [i64, i64], code := OpCode.add i64,
-             args := (Arg.var fl_ptr, Arg.var p.fst, PUnit.unit) } fun p_dst =>
-         Expr.let_
-           { sig := [i32, i32], code := OpCode.lshr i32,
-             args := (Arg.var ld, Arg.imm 1, PUnit.unit) } fun p =>
-         Expr.let_
-           { sig := [i32], code := OpCode.zext 32 64,
-             args := (Arg.var p.fst, PUnit.unit) } fun p =>
-         Expr.let_
-           { sig := [i64, i64], code := OpCode.mul i64,
-             args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) } fun p =>
-         Expr.let_
-           { sig := [i64, i64], code := OpCode.add i64,
-             args := (Arg.var fl_ptr, Arg.var p.fst, PUnit.unit) } fun p_src =>
-         Expr.load i32 (Arg.var p_src.fst) fun ld_fl =>
-         Expr.let_
-           { sig := [i32, i32], code := OpCode.or i32,
-             args := (Arg.var ld_fl, Arg.imm 16, PUnit.unit) } fun p_or =>
-         Expr.store (t := i32) (Arg.var p_or.fst) (Arg.var p_dst.fst)
-           (Expr.let_
-              { sig := [i32, i32], code := OpCode.add i32,
-                args := (Arg.var p_k.fst, Arg.imm 1, PUnit.unit) } fun p_inc =>
-            Expr.jump Js.fst (Arg.var p_inc.fst, PUnit.unit)))
-        (Expr.jump Js_out PUnit.unit)) Blocks.nil)
-    (fun Js => Expr.jump Js.fst (Arg.imm 0, PUnit.unit))
+  vivCommitElimCLoopSub cref ar_ptr old_sz (Js_out, ()) fl_ptr
 
 public theorem viv_commit_elim_c_loop_wp {Γ : Env}
     {fl_ptr ar_ptr : BitVec 64} {cref old_sz : BitVec 32} {Js_out : Cont []}
@@ -1225,67 +1172,9 @@ public theorem viv_commit_nsz0_wp {Γ : Env}
         exact hJs m2 ⟨h2, vs2, hcfg12, hb2, hlen2, hcw2, hcl2, hdm2, hcv2, hal2, hpr2, hfl2,
           htl2, hmcl2, hext2, hdw2, har2, hgu2, hun2, hm2⟩
 
-@[expose] public def vivCommitDecrElimExpr (hp ar_ptr : Val i64)
+public noncomputable abbrev vivCommitDecrElimExpr (hp ar_ptr : Val i64)
     (cref hdr0 old_sz_bv : Val i32) (Js_out : Cont []) : Expr Val Cont [i64] :=
-  Expr.let_
-    { sig := [i32, i32], code := OpCode.and i32,
-      args := (Arg.var hdr0, Arg.imm 4194304, PUnit.unit) } fun p =>
-  Expr.let_
-    { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool (by decide),
-      args := (Arg.var p.fst, Arg.imm 0, PUnit.unit) } fun p =>
-  Expr.jnz (Arg.var p.fst)
-    (Expr.group (sig := [[]])
-      (fun _ => Blocks.cons (fun _ => Expr.jump Js_out PUnit.unit) Blocks.nil) fun Js =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var hp, Arg.imm 496, PUnit.unit) } fun p =>
-      Expr.load i64 (Arg.var p.fst) fun ld =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide),
-          args := (Arg.var ld, Arg.imm 0, PUnit.unit) } fun p =>
-      Expr.jnz (Arg.var p.fst)
-        (Expr.let_
-           { sig := [i64, i64], code := OpCode.add i64,
-             args := (Arg.var hp, Arg.imm 496, PUnit.unit) } fun p =>
-         Expr.load i64 (Arg.var p.fst) fun ld =>
-         Expr.let_
-           { sig := [i64, i64], code := OpCode.sub i64,
-             args := (Arg.var ld, Arg.imm 1, PUnit.unit) } fun p =>
-         Expr.let_
-           { sig := [i64, i64], code := OpCode.add i64,
-             args := (Arg.var hp, Arg.imm 496, PUnit.unit) } fun p_1 =>
-         Expr.store (t := i64) (Arg.var p.fst) (Arg.var p_1.fst)
-           (Expr.jump Js.fst PUnit.unit))
-        (Expr.jump Js.fst PUnit.unit))
-    (Expr.group (sig := [[]])
-      (fun _ => Blocks.cons (fun _ =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var hp, Arg.imm 800, PUnit.unit) } fun p =>
-        Expr.load i64 (Arg.var p.fst) fun ld_fl =>
-        vivCommitElimCLoopExpr ld_fl ar_ptr cref old_sz_bv Js_out) Blocks.nil)
-      fun Js =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var hp, Arg.imm 488, PUnit.unit) } fun p =>
-      Expr.load i64 (Arg.var p.fst) fun ld =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide),
-          args := (Arg.var ld, Arg.imm 0, PUnit.unit) } fun p =>
-      Expr.jnz (Arg.var p.fst)
-        (Expr.let_
-           { sig := [i64, i64], code := OpCode.add i64,
-             args := (Arg.var hp, Arg.imm 488, PUnit.unit) } fun p =>
-         Expr.load i64 (Arg.var p.fst) fun ld =>
-         Expr.let_
-           { sig := [i64, i64], code := OpCode.sub i64,
-             args := (Arg.var ld, Arg.imm 1, PUnit.unit) } fun p =>
-         Expr.let_
-           { sig := [i64, i64], code := OpCode.add i64,
-             args := (Arg.var hp, Arg.imm 488, PUnit.unit) } fun p_1 =>
-         Expr.store (t := i64) (Arg.var p.fst) (Arg.var p_1.fst)
-           (Expr.jump Js.fst PUnit.unit))
-        (Expr.jump Js.fst PUnit.unit))
+  vivCommitDecrElimSub hp cref ar_ptr hdr0 old_sz_bv (Js_out, ())
 
 public theorem viv_commit_decr_elim_wp {Γ : Env}
     {hp ar_ptr : BitVec 64} {cref hdr0 old_sz_bv : BitVec 32} {Js_out : Cont []}
@@ -1522,139 +1411,9 @@ public theorem viv_commit_nsz12_tail_wp {Γ : Env}
           hcv5 hal5 hpr5 hfl5_le hcl5_le htl5 hmcl5 hext5 hdw5 hrefs5 hun5 hgu5
           (Or.inl rfl) (fun h20 => False.elim (by cases h20)) hm5
 
-@[expose] public def vivCommitNsz12Expr (hp ar_ptr ws2_ptr : Val i64)
+public noncomputable abbrev vivCommitNsz12Expr (hp ar_ptr ws2_ptr : Val i64)
     (cref olen hdr0 old_sz_bv : Val i32) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[]])
-    (fun _ => Blocks.cons (fun _ =>
-      Expr.group (sig := [[i64]])
-        (fun _ => Blocks.cons (fun p_br =>
-          Expr.let_
-            { sig := [i32], code := OpCode.zext 32 64,
-              args := (Arg.var cref, PUnit.unit) } fun p =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.mul i64,
-              args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) } fun p =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.add i64,
-              args := (Arg.var ar_ptr, Arg.var p.fst, PUnit.unit) } fun p =>
-          Expr.let_
-            { sig := [i32, i32], code := OpCode.or i32,
-              args := (Arg.var hdr0, Arg.imm 524288, PUnit.unit) } fun p_1 =>
-          Expr.store (t := i32) (Arg.var p_1.fst) (Arg.var p.fst)
-            (Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var hp, Arg.imm 472, PUnit.unit) } fun p =>
-             Expr.load i64 (Arg.var p.fst) fun ld =>
-             Expr.let_
-               { sig := [i64, i64], code := OpCode.add i64,
-                 args := (Arg.var ld, Arg.imm 3, PUnit.unit) } fun p =>
-             Expr.let_
-               { sig := [i32], code := OpCode.zext 32 64,
-                 args := (Arg.var old_sz_bv, PUnit.unit) } fun p_2 =>
-             Expr.let_
-               { sig := [i64, i64], code := OpCode.add i64,
-                 args := (Arg.var p.fst, Arg.var p_2.fst, PUnit.unit) } fun p =>
-             Expr.let_
-               { sig := [i64, i64], code := OpCode.add i64,
-                 args := (Arg.var hp, Arg.imm 472, PUnit.unit) } fun p_3 =>
-             Expr.store (t := i64) (Arg.var p.fst) (Arg.var p_3.fst)
-               (Expr.group (sig := [[]])
-                 (fun _ => Blocks.cons (fun _ =>
-                   Expr.let_
-                     { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                       args := (Arg.var olen, Arg.imm 1, PUnit.unit) } fun p =>
-                   Expr.jnz (Arg.var p.fst)
-                     (Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_propagate_ignore"
-                        (Arg.var hp, Arg.imm 4294967295, PUnit.unit) fun p_up =>
-                      Expr.let_
-                        { sig := [i64, i64],
-                          code := OpCode.cmp CmpOp.eq i64 Ty.bool (by decide),
-                          args := (Arg.var p_up.fst, Arg.imm 1, PUnit.unit) } fun p_1 =>
-                      Expr.jnz (Arg.var p_1.fst)
-                        (Expr.let_
-                           { sig := [i64, i64], code := OpCode.add i64,
-                             args := (Arg.var hp, Arg.imm 1024, PUnit.unit) } fun p =>
-                         Expr.store (t := i64) (Arg.imm 1) (Arg.var p.fst)
-                           (Expr.ret (Arg.imm 20, PUnit.unit)))
-                        (Expr.let_
-                           { sig := [i64, i64],
-                             code := OpCode.cmp CmpOp.eq i64 Ty.bool (by decide),
-                             args := (Arg.var p_up.fst, Arg.imm 2, PUnit.unit) } fun p_2 =>
-                         Expr.jnz (Arg.var p_2.fst) (Expr.ret (Arg.imm 2, PUnit.unit))
-                           (Expr.ret (Arg.imm 1, PUnit.unit))))
-                     (Expr.let_
-                        { sig := [i64, i64],
-                          code := OpCode.cmp CmpOp.eq i64 Ty.bool (by decide),
-                          args := (Arg.var p_br.fst, Arg.imm 20, PUnit.unit) } fun p_1 =>
-                      Expr.jnz (Arg.var p_1.fst) (Expr.ret (Arg.imm 20, PUnit.unit))
-                        (Expr.let_
-                           { sig := [i64, i64],
-                             code := OpCode.cmp CmpOp.eq i64 Ty.bool (by decide),
-                             args := (Arg.var p_br.fst, Arg.imm 2, PUnit.unit) } fun p_2 =>
-                         Expr.jnz (Arg.var p_2.fst) (Expr.ret (Arg.imm 2, PUnit.unit))
-                           (Expr.ret (Arg.imm 1, PUnit.unit))))) Blocks.nil)
-                 fun Js => vivCommitDecrElimExpr hp ar_ptr cref hdr0 old_sz_bv Js.fst)))
-          Blocks.nil)
-        fun Js_br =>
-        Expr.let_
-          { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-            args := (Arg.var olen, Arg.imm 1, PUnit.unit) } fun p =>
-        Expr.jnz (Arg.var p.fst)
-          (Expr.let_
-             { sig := [i32], code := OpCode.sext 32 64,
-               args := (Arg.imm 0, PUnit.unit) } fun p =>
-           Expr.let_
-             { sig := [i64, i64], code := OpCode.mul i64,
-               args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) } fun p =>
-           Expr.let_
-             { sig := [i64, i64], code := OpCode.add i64,
-               args := (Arg.var ws2_ptr, Arg.var p.fst, PUnit.unit) } fun p =>
-           Expr.load i32 (Arg.var p.fst) fun ld =>
-           Expr.call (as := [i64, i32]) (bs := [Ty.bool]) "kissat_assign_unit"
-             (Arg.var hp, Arg.var ld, PUnit.unit) fun p =>
-           Expr.jnz (Arg.var p.fst)
-             (Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var hp, Arg.imm 1032, PUnit.unit) } fun p =>
-              Expr.store (t := i64) (Arg.imm 1) (Arg.var p.fst)
-                (Expr.jump Js_br.fst (Arg.imm 0, PUnit.unit)))
-             (Expr.ret (Arg.imm 20, PUnit.unit)))
-          (Expr.let_
-             { sig := [i32], code := OpCode.sext 32 64,
-               args := (Arg.imm 0, PUnit.unit) } fun p =>
-           Expr.let_
-             { sig := [i64, i64], code := OpCode.mul i64,
-               args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) } fun p =>
-           Expr.let_
-             { sig := [i64, i64], code := OpCode.add i64,
-               args := (Arg.var ws2_ptr, Arg.var p.fst, PUnit.unit) } fun p =>
-           Expr.load i32 (Arg.var p.fst) fun ld =>
-           Expr.let_
-             { sig := [i32], code := OpCode.sext 32 64,
-               args := (Arg.imm 1, PUnit.unit) } fun p =>
-           Expr.let_
-             { sig := [i64, i64], code := OpCode.mul i64,
-               args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) } fun p =>
-           Expr.let_
-             { sig := [i64, i64], code := OpCode.add i64,
-               args := (Arg.var ws2_ptr, Arg.var p.fst, PUnit.unit) } fun p =>
-           Expr.load i32 (Arg.var p.fst) fun ld_1 =>
-           Expr.call (as := [i64, i32, i32]) (bs := [i64])
-             "kissat_new_binary_clause_impl"
-             (Arg.var hp, Arg.var ld, Arg.var ld_1, PUnit.unit) fun p =>
-           Expr.jump Js_br.fst (Arg.var p.fst, PUnit.unit))) Blocks.nil)
-    fun Js =>
-    Expr.let_
-      { sig := [i64, i64], code := OpCode.add i64,
-        args := (Arg.var hp, Arg.imm 160, PUnit.unit) } fun p =>
-    Expr.load i64 (Arg.var p.fst) fun ld =>
-    Expr.let_
-      { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool (by decide),
-        args := (Arg.var ld, Arg.imm 0, PUnit.unit) } fun p =>
-    Expr.jnz (Arg.var p.fst)
-      (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
-        (Arg.var hp, Arg.imm 0, PUnit.unit) fun _ => Expr.jump Js.fst PUnit.unit)
-      (Expr.jump Js.fst PUnit.unit)
+  vivCommitNsz12Sub hp cref olen ar_ptr ws2_ptr hdr0 old_sz_bv
 
 public theorem viv_commit_nsz12_wp {Γ : Env}
     (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)

@@ -11,7 +11,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.SlabChain
 import LeanQbe.T.Logic.SlabLayout
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.FrameCalc
@@ -39,7 +39,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Parse
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC

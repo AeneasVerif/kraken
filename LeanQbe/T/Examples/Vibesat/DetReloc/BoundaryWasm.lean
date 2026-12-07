@@ -20,8 +20,9 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # Vibesat Wasm-Level Boundary & Callee Relocatable Determinism (`Vibesat.DetReloc.BoundaryWasm`)
@@ -40,7 +41,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.C0HeadStep
+open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Kissat
@@ -332,7 +333,8 @@ public theorem vibesat_solve_bytes_early_eq {wm : WModule} (hv : validateModule 
   rw [detOutcome_eq_of_interpFn hrun, hok.1, hok.2]; rfl
 
 private theorem vibesatTailOpsDet :
-    ((XorGaussWasm.fns ++ Vibesat.Src.Search.fns).all Fn.exprOpsDet) = true := by
+    (((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns).all Fn.exprOpsDet) =
+      true := by
   t_kernel_rfl
 
 public theorem vibesatLinkedMod_opsDet {topoMod : Module} (hops_g : topoMod.opsDet = true) :

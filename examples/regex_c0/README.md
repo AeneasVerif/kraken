@@ -51,7 +51,7 @@ theorem ident : (RE.cat (.range 97 122) (.star (.alt (.range 97 122) (.range 48 
 | `RegexC0/Native.lean` | `qbe_realize`: the checked native image |
 | `RegexC0/Decode.lean` | kernel-fast encoders/decoders of the buffers |
 | `RegexC0/Tactic.lean`, `RegexC0Demo.lean` | `regex_c0!`; examples and the axiom audit |
-| `c/cli_match.c`, `scripts/GenMatch.lean` | differential test of the C0 file against `RE.matchesCodes` (see below) |
+| `c/cli_match.c`, `examples/regex_c0/scripts/GenMatch.lean` | differential test of the C0 file against `RE.matchesCodes` (see below) |
 
 ## What is proved
 
@@ -97,11 +97,11 @@ Per goal, `lake lean RegexC0Demo.lean -- -DElab.async=false -Dtrace.profiler=tru
 | all of `RegexC0Demo.lean` (wall clock) | 30 s | 47 s |
 
 Most of this is a fixed cost per execution, not the checker: the machine code takes under 15 ms
-even on 4000 characters. On the native path the attestation hook re-checks the realization on
-every call (`verifyReal` in `attest/LeanQbeAttest.lean`, about 0.67 s); on the interpreter path
-it re-encodes the module in the kernel on every call (`InterpRealization.ofUnit`, about 1.3 s).
-Both costs are shared by every user of `LeanQbe.Attest.runExec`; caching them per realization is
-left to a separate change of `attest/`.
+even on 4000 characters. While `attest/LeanQbeAttest.lean` caches `Code.load` (`loaded`) and
+`decodeFlatModule` (`loadedFlat`), on the native path it still runs `verifyReal` (`Std3Guard`) on
+every call (about 0.67 s), and on the interpreter path it still evaluates `kInterpTarget` (`kNatLit`
+over `InterpRealization.ofUnit`, about 1.3 s). Both per-call kernel check costs are shared by every
+user of `LeanQbe.Attest.runExec`.
 
 Kernel cost of tying the buffers to the goal, from the whole-theorem check:
 
@@ -132,4 +132,4 @@ cc -O2 -Ic -o /tmp/rx_cli_match c/cli_match.c
 lake env lean --run scripts/GenMatch.lean 2000 5 1 | /tmp/rx_cli_match   # cases, length, seed
 ```
 
-`scripts/native_ci.sh` runs the demo in every execution mode.
+Repo-root `scripts/native_ci.sh` runs `RegexDemo.lean` in every execution mode.
