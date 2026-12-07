@@ -239,7 +239,6 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           continue;
         }
         u32 cref = wstk[p + 1ULL];
-        c0_prefetch1(ar + (u64)cref);
         p = p + 2ULL;
         if (vals[w0] > (i8)0) {
           wstk[q] = w0;
@@ -247,6 +246,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           q = q + 2ULL;
           continue;
         }
+        c0_prefetch1(ar + (u64)cref);
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }
@@ -580,7 +580,6 @@ u64 kissat_search_propagate(FullHdr *h) {
           continue;
         }
         u32 cref = wstk[p + 1ULL];
-        c0_prefetch1(ar + (u64)cref);
         p = p + 2ULL;
         if (vals[w0] > (i8)0) {
           wstk[q] = w0;
@@ -588,6 +587,7 @@ u64 kissat_search_propagate(FullHdr *h) {
           q = q + 2ULL;
           continue;
         }
+        c0_prefetch1(ar + (u64)cref);
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }
@@ -927,7 +927,6 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           continue;
         }
         u32 cref = wstk[p + 1ULL];
-        c0_prefetch1(ar + (u64)cref);
         p = p + 2ULL;
         if (vals[w0] > (i8)0) {
           wstk[q] = w0;
@@ -935,6 +934,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           q = q + 2ULL;
           continue;
         }
+        c0_prefetch1(ar + (u64)cref);
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }
