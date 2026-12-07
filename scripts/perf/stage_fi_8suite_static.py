@@ -867,7 +867,7 @@ def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str]
     if "Kissat" in suites:
         need_mods += ["LeanQbe.T.Examples.Kissat.Src.Full", "LeanQbe.T.Examples.Kissat.Src.InlPolicy",
                       "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
-                      "LeanQbe.T.Examples.FastInterp.KissatFiPrepass"]
+                      "LeanQbe.T.Examples.FastInterp.KissatFi"]
 
     lib_dir = root / ".lake/build/lib/lean"
     ir_dir = root / ".lake/build/ir"
