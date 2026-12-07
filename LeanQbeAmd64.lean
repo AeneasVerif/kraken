@@ -431,6 +431,11 @@ public import LeanQbe.T.Amd64.LcnfC0TreeDemoCertX64
 public import LeanQbe.T.Amd64.LinkRec
 public import LeanQbe.T.Amd64.Litmus
 public import LeanQbe.T.Amd64.LratBytes
+public import LeanQbe.T.Amd64.LratBytesBounds
+public import LeanQbe.T.Amd64.LratBytesS0
+public import LeanQbe.T.Amd64.LratBytesS1
+public import LeanQbe.T.Amd64.LratBytesS2
+public import LeanQbe.T.Amd64.LratBytesS3
 public import LeanQbe.T.Amd64.Native.AbiClean
 public import LeanQbe.T.Amd64.Native.ByteSem
 public import LeanQbe.T.Amd64.Native.ByteSemDecode

@@ -1010,6 +1010,7 @@ public import LeanQbe.T.Examples.LitmusProgs
 public import LeanQbe.T.Examples.LitmusProgsLemmas
 public import LeanQbe.T.Examples.LitmusProgsProg
 public import LeanQbe.T.Examples.LratBytes
+public import LeanQbe.T.Examples.LratBytes.Build.Flat
 public import LeanQbe.T.Examples.LratBytes.Proofs.LegacyEnv
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.CheckSound
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsRoundTrip
