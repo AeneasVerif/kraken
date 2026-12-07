@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
+public import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
@@ -30,23 +31,16 @@ namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Pure Helpers Shared with `LfkProofs` -/
 
 public theorem lfk_getElem_getD0 (ws : List (BitVec 64)) (i : Nat) (h : i < ws.length) :
-    ws[i] = ws.getD i 0#64 := by
-  simp [List.getD_eq_getElem?_getD, h]
+    ws[i] = ws.getD i 0#64 :=
+  Common.getElem_eq_getD ws 0#64 h rfl
 
-public theorem bv_shr63_eq (x : BitVec 64) :
-    x >>> (63 : BitVec 64) = 0#64 ∨ x >>> (63 : BitVec 64) = 1#64 := by
-  have h : (x >>> (63 : BitVec 64)).toNat = x.toNat / 2 ^ 63 := by
-    simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  have hlt := x.isLt
-  have hle : (x >>> (63 : BitVec 64)).toNat ≤ 1 := by omega
-  rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hle with h0 | h1
-  · exact Or.inl (BitVec.eq_of_toNat_eq h0)
-  · exact Or.inr (BitVec.eq_of_toNat_eq h1)
+export Common (bv_shr63_eq)
 
 public theorem signedMag_of_raw (x : BitVec 64) :
     let neg := x >>> (63 : BitVec 64)

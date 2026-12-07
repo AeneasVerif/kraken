@@ -5,12 +5,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Proofs
-public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
+public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.Interp
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.SlotAllocLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -41,7 +43,9 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers.BvPoly
 
-open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native LeanQbe.T.FastInterp
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.FastInterp
+open LeanQbe.T.Examples.GrindCheckers.Common
+export Common (bytesOf64_inj)
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Verified `QbeUnit` & `@[interp_realization]` -/
@@ -64,7 +68,7 @@ public theorem bvpoly_check_bytes_mem : bvpoly_check_bytes ∈ bvpoly_module.fns
 
 /-- Zero-copyback 6-arg C ABI for `bvpoly_check_bytes(prob, plen, cert, clen, work, wlen)`. -/
 @[expose] public def bvPolyAbi (workLen : Nat := 65536) : NativeAbi :=
-  NativeAbi.ofArgs #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0] #[workLen]
+  NativeAbi.buf2Work workLen
 
 /-- Decidable length-only arena domain (`prob_len + cert_len + workLen ≤ maxNativeArenaBytes`). -/
 @[expose] public def bvPolyDom (workLen : Nat := 65536) : NativeDom :=
@@ -77,70 +81,17 @@ public theorem bvpoly_check_bytes_mem : bvpoly_check_bytes ∈ bvpoly_module.fns
     ∃ (_ : 0 < ins.size) (ps : List (BitVec 64)) (p : BvPolyProb),
       bytesOf (t := i64) ps = ins[0] ∧ parseProbWords ps = some p ∧ BvPolyValid p)
 
-private theorem len01_le_sum {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
-    xs[0].length + xs[1].length ≤ (xs.map List.length).sum := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, rest⟩⟩
-  · simp at h
-  · simp at h
-  · simp
-
-private theorem toNat_ofNat_len {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 /-- Arch-free `QbeCallSpec` contract for `bvpoly_check_bytes` at any scratch size `workLen`. -/
 public theorem bvPoly_callSpec (workLen : Nat := 65536) :
     QbeCallSpec bvPolyUnit "bvpoly_check_bytes" (bvPolyAbi workLen) (bvPolyDom workLen)
-      bvPolyPost := by
-  refine ⟨bvpoly_check_bytes_body, ?_, rfl, fun _ h => h, ?_⟩
-  · simp [bvPolyUnit, bvpoly_module, bvpoly_fns, bvpoly_check_bytes, nativeSig,
-      bvPolyAbi, NativeAbi.ofArgs]
-  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-  have hdom' : (bvPolyAbi workLen).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (bvPolyAbi workLen).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hsum : (ins.toList.map List.length).sum + workLen ≤ 2 ^ 40 := by
-    have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [bvPolyAbi, NativeAbi.ofArgs, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, bvPolyAbi, NativeAbi.ofArgs] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hinLen2 : 2 ≤ inBufs.length := by omega
-  have hscrLen1 : scrBufs.length = 1 := by simpa [bvPolyAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen2
-  · simp at hinLen2
-  rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-  · simp at hscrLen1
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-    have hb2 : b2.length = workLen := by
-      have := hscrEq 0 (by simp [bvPolyAbi, NativeAbi.ofArgs])
-      simp [bvPolyAbi, NativeAbi.ofArgs] at this
-      rw [this, List.length_replicate]
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
-    have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
-    have hm' : (bytes p0 b0 ⋆ bytes p1 b1 ⋆ bytes p2 b2 ⋆ arenaMem inRest) m := by
-      dsimp only [arenaMem] at hm
-      rw [Std.ExtHashMap.sep_emp] at hm
-      simp only [bytes]
-      framecalc
-    refine bvpoly_check_bytes_wp bvPolyEnv (fun _ _ _ _ h => h) _ m _ _
-      ⟨b0, b1, b2, arenaMem inRest, hm',
-        toNat_ofNat_len (n := b0.length) (by omega),
-        toNat_ofNat_len (n := b1.length) (by omega),
-        toNat_ofNat_len (n := b2.length) (by omega),
-        by omega, by omega, by omega,
-        fun r _ _ _ hr01 _ hok =>
-          ⟨#[], ArenaReadsOuts.empty, hr01, fun h1 => ?_⟩⟩
-    obtain ⟨ps, p, hps, hp, hv⟩ := hok h1
-    rw [hb0] at hps
-    exact ⟨by omega, ps, p, hps, hp, hv⟩
-  · simp at hscrLen1
+      bvPolyPost :=
+  callSpec_of_bytes3_wp (body := bvpoly_check_bytes_body)
+    (by simp [bvPolyUnit, bvpoly_module, bvpoly_fns, bvpoly_check_bytes])
+    (fun _ h => h) fun _ hi _ _ _ _ _ h0 h1 hw _ _ _ hm =>
+      bvpoly_check_bytes_wp bvPolyEnv (fun _ _ _ _ h => h) _ _ _ _
+        ⟨_, _, _, _, hm, h0, h1, hw, by omega, by omega, by omega,
+          fun _ _ _ _ hr01 _ hok => ⟨hr01, fun h1 =>
+            let ⟨ps, p, hps, hp, hv⟩ := hok h1; ⟨by omega, ps, p, hps, hp, hv⟩⟩⟩
 
 /-- Arch-free verified `NativeProc` for `bvpoly_check_bytes` with scratch size `workLen` bytes. -/
 @[expose] public def bvPolyProc (workLen : Nat := 65536) : NativeProc where
@@ -163,12 +114,8 @@ public theorem bvPoly_callSpec (workLen : Nat := 65536) :
 /-- Sufficient arithmetic condition for `bvPolyDom workLen #[a, b] = true`. -/
 public theorem bvPolyDom_of_len_le {workLen : Nat} {a b : List UInt8}
     (h : a.length + b.length + workLen ≤ maxNativeArenaBytes) :
-    bvPolyDom workLen #[a, b] = true := by
-  simp only [bvPolyDom, nativeArenaDom, NativeAbi.guardDom, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, bvPolyAbi, NativeAbi.ofArgs], ?_⟩
-  simp only [bvPolyAbi, NativeAbi.ofArgs, List.toList_toArray,
-    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-  omega
+    bvPolyDom workLen #[a, b] = true :=
+  nativeArenaDom_buf2Work_of_le h
 
 /-- Empty inputs are in `bvPolyDom` for every `workLen ≤ maxNativeArenaBytes`. -/
 public theorem bvPolyDom_empty {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
@@ -255,8 +202,8 @@ public theorem bvPoly_spec6At :
   exact bvPolyModule_ok.ofModule.wp_mem bvpoly_check_bytes_mem
     ⟨List.mem_append_left _ (List.mem_map_of_mem bvpoly_check_bytes_mem),
       bs1, bs2, wb, emp, hm3,
-      toNat_ofNat_len (by omega), toNat_ofNat_len (by omega),
-      (toNat_ofNat_len (by omega)).trans hwbl.symm,
+      toNat_ofNat_lt64 (by omega), toNat_ofNat_lt64 (by omega),
+      (toNat_ofNat_lt64 (by omega)).trans hwbl.symm,
       h1, h2, hwbl ▸ h3,
       fun r _ _ _ hr01 _ hok => ⟨hr01, hok⟩⟩
 
@@ -284,50 +231,7 @@ public theorem bvPoly_fastinterp_rc_valid {P : Prog}
     runFastInterpPackedRc_post (bvPolyVerified6 hc) pp probBA certBA workLen hPre hFit
   exact hok (congrArg UInt64.toBitVec h1)
 
-/-! ## 5. Injectivity of `bytesOf (t := i64)` & Top-Level Soundness Bridges (`<= std3`) -/
-
-private theorem bv64_toInt_take64 (w : BitVec 64) :
-    (w.toInt).take 64 = (w.toNat : Int) := by
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hw := w.isLt
-  cases w.msb
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    exact Int.emod_eq_of_lt (by omega) (by omega)
-  · simp only [↓reduceIte]
-    have hsub : ((w.toNat : Int) - 18446744073709551616) % 18446744073709551616 =
-        (w.toNat : Int) % 18446744073709551616 := Int.sub_emod_right _ _
-    change ((w.toNat : Int) - 18446744073709551616) % 18446744073709551616 = _
-    rw [hsub]
-    exact Int.emod_eq_of_lt (by omega) (by omega)
-
-private theorem toBytes8_bv64_inj {a b : BitVec 64}
-    (h : Int.toBytes 8 a.toInt = Int.toBytes 8 b.toInt) : a = b := by
-  have hof := congrArg Int.ofBytes h
-  rw [ofBytes_toBytes 8 a.toInt, ofBytes_toBytes 8 b.toInt,
-      show 8 * 8 = 64 from rfl, bv64_toInt_take64, bv64_toInt_take64] at hof
-  exact BitVec.eq_of_toNat_eq (Int.ofNat.inj hof)
-
-/-- `bytesOf (t := i64)` is injective on `List (BitVec 64)`. -/
-public theorem bytesOf64_inj : ∀ {xs ys : List (BitVec 64)},
-    bytesOf (t := i64) xs = bytesOf (t := i64) ys → xs = ys
-  | [], [], _ => rfl
-  | _ :: _, [], h => by
-    have hl := congrArg List.length h
-    change (Int.toBytes 8 _ ++ _).length = 0 at hl
-    rw [List.length_append, Int.toBytes_length] at hl
-    omega
-  | [], _ :: _, h => by
-    have hl := congrArg List.length h
-    change 0 = (Int.toBytes 8 _ ++ _).length at hl
-    rw [List.length_append, Int.toBytes_length] at hl
-    omega
-  | x :: xs, y :: ys, h => by
-    change Int.toBytes 8 x.toInt ++ bytesOf (t := i64) xs =
-      Int.toBytes 8 y.toInt ++ bytesOf (t := i64) ys at h
-    have hlen : (Int.toBytes 8 x.toInt).length = (Int.toBytes 8 y.toInt).length := by
-      simp [Int.toBytes_length]
-    obtain ⟨hhd, htl⟩ := List.append_inj h hlen
-    rw [toBytes8_bv64_inj hhd, bytesOf64_inj htl]
+/-! ## 5. Top-Level Soundness Bridges (`<= std3`) -/
 
 /-- **Unified `NativeProc` Mode-0 Ideal-Membership / Equality Soundness (`<= std3`)**:
 if `bvPolyPost ins ⟨1#64, #[]⟩` holds where `ins[0] = bytesOf (t := i64) ws` and

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Program
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
@@ -33,22 +34,21 @@ open scoped LeanQbe.T.FC
 
 private theorem getD0_set_self (ws : List (BitVec 64)) (k : Nat) (v : BitVec 64)
     (hk : k < ws.length) :
-    (ws.set k v).getD k 0#64 = v := by
-  simp [List.getD_eq_getElem?_getD, hk]
+    (ws.set k v).getD k 0#64 = v :=
+  Common.getD_set_self ws k v 0#64 hk
 
 private theorem getD0_set_ne (ws : List (BitVec 64)) (k j : Nat) (v : BitVec 64) (hne : j ≠ k) :
-    (ws.set k v).getD j 0#64 = ws.getD j 0#64 := by
-  simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hne)]
+    (ws.set k v).getD j 0#64 = ws.getD j 0#64 :=
+  Common.getD_set_ne ws k j v 0#64 hne
 
 private theorem getD0_eq_getElem (ws : List (BitVec 64)) (k : Nat) (hk : k < ws.length) :
-    ws.getD k 0#64 = ws[k] := by
-  simp [List.getD_eq_getElem?_getD, hk]
+    ws.getD k 0#64 = ws[k] :=
+  Common.getD_eq_getElem ws k 0#64 hk
 
 private theorem getElem_eq_getD0 (ws : List (BitVec 64)) {i j : Nat}
     (hi : i < ws.length) (hij : i = j) :
-    ws[i] = ws.getD j 0#64 := by
-  subst hij
-  exact (getD0_eq_getElem ws i hi).symm
+    ws[i] = ws.getD j 0#64 :=
+  Common.getElem_eq_getD ws 0#64 hi hij
 
 private theorem list_set_congr {α : Type} {xs ys : List α} {i j : Nat} {v w : α}
     (hxy : xs = ys) (hij : i = j) (hvw : v = w) :
@@ -294,85 +294,22 @@ private theorem bytesOf64_length (ws : List (BitVec 64)) :
     rw [List.length_append, Int.toBytes_length, ih]
     omega
 
-private theorem toBytes8_ofInt64_eq (x : Int) :
-    Int.toBytes 8 (BitVec.ofInt 64 x).toInt = Int.toBytes 8 x := by
-  rw [← Int.toBytes_emod 8, ← Int.toBytes_emod 8 x]
-  congr 1
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hpos : (0 : Int) < 2 ^ 64 := Int.pow_pos (by decide)
-  have hx : ((BitVec.ofInt 64 x).toNat : Int) = x % (2 ^ 64 : Int) := by
-    rw [BitVec.toNat_ofInt]
-    exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
-  rw [hx]
-  cases (BitVec.ofInt 64 x).msb
-  · simp
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ 64 = ((2 ^ 64 : Nat) : Int) from rfl, Int.sub_emod_right, Int.emod_emod]
-
-private theorem exists_words64 :
-    ∀ (k : Nat) (bs : List UInt8),
-      bs.length = 8 * k → ∃ ws : List (BitVec 64), ws.length = k ∧ bytesOf (t := i64) ws = bs
-  | 0, bs, hlen => by
-    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil
-    exact ⟨[], rfl, rfl⟩
-  | k + 1, bs, hlen => by
-    have h8 : 8 ≤ bs.length := by omega
-    have hlen1 : (bs.take 8).length = 8 := List.length_take_of_le h8
-    have hlen2 : (bs.drop 8).length = 8 * k := by rw [List.length_drop, hlen]; omega
-    obtain ⟨ws, hws, hbw⟩ := exists_words64 k (bs.drop 8) hlen2
-    refine ⟨BitVec.ofInt 64 (Int.ofBytes (bs.take 8)) :: ws, by simp [hws], ?_⟩
-    change Int.toBytes 8 (BitVec.ofInt 64 (Int.ofBytes (bs.take 8))).toInt ++
-      bytesOf (t := i64) ws = bs
-    rw [hbw, toBytes8_ofInt64_eq]
-    have htb := Int.toBytes_ofBytes_all (bs.take 8)
-    rw [hlen1] at htb
-    rw [htb]
-    exact List.take_append_drop 8 bs
+private theorem exists_words64 (k : Nat) (bs : List UInt8) (hlen : bs.length = 8 * k) :
+    ∃ ws : List (BitVec 64), ws.length = k ∧ bytesOf (t := i64) ws = bs := by
+  obtain ⟨ws, hwsl, hbw⟩ := Common.exists_words64 k bs hlen
+  exact ⟨ws, hwsl, (Common.bytesOf_i64_eq_bytes64 ws).trans hbw⟩
 
 private theorem array64_eq_bytes (p : BitVec 64) (ws : List (BitVec 64))
     (h : 8 * ws.length ≤ 2 ^ 64) :
     array (t := i64) p ws = bytes p (bytesOf (t := i64) ws) := by
-  funext m
-  apply propext
-  constructor
-  · intro hm
-    exact (array_eq_bytesOf (t := i64) p ws h hm).symm
-  · intro hm
-    rw [← hm]
-    exact array_bytes (t := i64) p ws h
-
-private theorem bytesOf64_append (xs ys : List (BitVec 64)) :
-    bytesOf (t := i64) (xs ++ ys) = bytesOf (t := i64) xs ++ bytesOf (t := i64) ys := by
-  induction xs with
-  | nil => rfl
-  | cons x rest ih =>
-    change Int.toBytes 8 x.toInt ++ bytesOf (t := i64) (rest ++ ys) =
-      (Int.toBytes 8 x.toInt ++ bytesOf (t := i64) rest) ++ bytesOf (t := i64) ys
-    rw [ih, List.append_assoc]
+  rw [← array64_eq_array, Common.bytesOf_i64_eq_bytes64]; exact Common.array64_eq_bytes p ws h
 
 private theorem array64_split (p : BitVec 64) (ws : List (BitVec 64)) (k : Nat)
     (hk : k ≤ ws.length) (hfit : 8 * ws.length ≤ 2 ^ 64) :
     array (t := i64) p ws =
       (array (t := i64) p (ws.take k) ⋆
         array (t := i64) (p + BitVec.ofNat 64 (8 * k)) (ws.drop k)) := by
-  have h1 : 8 * (ws.take k).length ≤ 2 ^ 64 := by rw [List.length_take]; omega
-  have h2 : 8 * (ws.drop k).length ≤ 2 ^ 64 := by rw [List.length_drop]; omega
-  rw [array64_eq_bytes p ws hfit, array64_eq_bytes p (ws.take k) h1,
-      array64_eq_bytes _ (ws.drop k) h2]
-  have hb : bytesOf (t := i64) ws =
-      bytesOf (t := i64) (ws.take k) ++ bytesOf (t := i64) (ws.drop k) := by
-    conv => lhs; rw [← List.take_append_drop k ws]
-    exact bytesOf64_append _ _
-  have hlen : (bytesOf (t := i64) (ws.take k)).length = 8 * k := by
-    rw [bytesOf64_length, List.length_take_of_le hk]
-  have happ := eq_append_At p (bytesOf (t := i64) (ws.take k)) (bytesOf (t := i64) (ws.drop k))
-    (by rw [bytesOf64_length, bytesOf64_length, List.length_take, List.length_drop]; omega)
-  change bytes p (bytesOf (t := i64) ws) =
-    (bytes p (bytesOf (t := i64) (ws.take k)) ⋆
-      bytes (p + BitVec.ofNat 64 (8 * k)) (bytesOf (t := i64) (ws.drop k)))
-  rw [hb, ← hlen]
-  exact happ
+  simp only [← array64_eq_array]; exact Common.array64_split p ws k hk hfit
 
 private theorem array64_split_slice (p : BitVec 64) (ws : List (BitVec 64)) (a b : Nat)
     (hab : a ≤ b) (hb : b ≤ ws.length) (hfit : 8 * ws.length < 2 ^ 64) :

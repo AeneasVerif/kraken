@@ -4,10 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Native.NatBytes
-public import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Examples.Native.Curve25519Limbs
-import LeanQbe.T.Logic.Bytes
+public import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
+public import LeanQbe.T.Examples.GrindCheckers.Common.Encode
 
 /-!
 # `GrindCheckers.CommRing.Wire`: `CRP1` Binary RPN Wire Format & Linear Kernel `denoteExprK`
@@ -39,7 +37,11 @@ namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T LeanQbe.T.Native
-open LeanQbe.T.Examples.Native.Curve25519Limbs
+open LeanQbe.T.Examples.GrindCheckers.Common
+export Common (low64 next64 skip64 wordStream low64_eq_mod next64_eq_div skip64_eq_div
+  low64_lt low64_wordStream_cons next64_wordStream_cons skip64_wordStream wordStream_mod_pow64
+  littleEndian_bytes64_eq low64_mod_ge next64_mod_ge skip64_mod_ge
+  exists_words array64_eq_bytes array64_split pushU64LE)
 
 attribute [local instance] Lean.Grind.Semiring.natCast Lean.Grind.Ring.intCast
 
@@ -60,15 +62,6 @@ def opPow : Nat := 6
 def opPushHyp : Nat := 7
 def opPushStep : Nat := 8
 def opStoreStep : Nat := 9
-
-/-- Low 64-bit word of a little-endian stream `r`. -/
-abbrev low64 (r : Nat) : Nat := Nat.land r 18446744073709551615
-
-/-- Advance a little-endian stream `r` by one 64-bit word. -/
-abbrev next64 (r : Nat) : Nat := Nat.shiftRight r 64
-
-/-- Advance a little-endian stream `r` by `k` 64-bit words. -/
-abbrev skip64 (r k : Nat) : Nat := Nat.shiftRight r (Nat.mul 64 k)
 
 /-- Signed 56-bit two's-complement integer value for `arg < 2^56`. -/
 noncomputable def coef56K (arg : Nat) : Int :=
@@ -201,22 +194,6 @@ theorem shiftRight8_lt_of_lt64 (w : Nat) (hw : w < 2 ^ 64) :
   rw [Nat.shiftRight_eq_div_pow]
   omega
 
-theorem low64_eq_mod (r : Nat) : low64 r = r % 2 ^ 64 := by
-  change r &&& (2 ^ 64 - 1) = r % 2 ^ 64
-  exact Nat.and_two_pow_sub_one_eq_mod r 64
-
-theorem next64_eq_div (r : Nat) : next64 r = r / 2 ^ 64 := by
-  change r >>> 64 = r / 2 ^ 64
-  exact Nat.shiftRight_eq_div_pow r 64
-
-theorem skip64_eq_div (r k : Nat) : skip64 r k = r / 2 ^ (64 * k) := by
-  change r >>> (64 * k) = r / 2 ^ (64 * k)
-  exact Nat.shiftRight_eq_div_pow r (64 * k)
-
-theorem low64_lt (r : Nat) : low64 r < 2 ^ 64 := by
-  rw [low64_eq_mod]
-  exact Nat.mod_lt r (by decide)
-
 theorem rpnStepK_map {α : Type} [Ring α] (ctx : Context α) (w : Nat) (hw : w < 2 ^ 64)
     (stk : List CommRing.Expr) :
     rpnStepK ctx w (stk.map (CommRing.Expr.denote ctx)) =
@@ -313,90 +290,7 @@ noncomputable def denoteGoalLhsK {α : Type} [Ring α] (ctx : Context α) (m n :
 noncomputable def denoteGoalRhsK {α : Type} [Ring α] (ctx : Context α) (m n : Nat) : α :=
   denoteHeadExprK ctx (skipOneExprK (skipExprsK m (probBody n)))
 
-/-! ## 4. Word-Array Bridge (`streamOf`, `bytes64`, `exists_words`, `array64_eq_bytes`) -/
-
-/-- Little-endian `Nat` value of a list of 64-bit words. -/
-def wordStream : List (BitVec 64) → Nat
-  | [] => 0
-  | w :: t => w.toNat + 2 ^ 64 * wordStream t
-
-theorem low64_wordStream_cons (w : BitVec 64) (t : List (BitVec 64)) :
-    low64 (wordStream (w :: t)) = w.toNat := by
-  rw [low64_eq_mod]
-  unfold wordStream
-  rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt w.isLt]
-
-theorem next64_wordStream_cons (w : BitVec 64) (t : List (BitVec 64)) :
-    next64 (wordStream (w :: t)) = wordStream t := by
-  rw [next64_eq_div]
-  change (w.toNat + 2 ^ 64 * wordStream t) / 2 ^ 64 = wordStream t
-  rw [Nat.add_mul_div_left _ _ (by decide), Nat.div_eq_of_lt w.isLt, Nat.zero_add]
-
-theorem skip64_wordStream (ws : List (BitVec 64)) (k : Nat) :
-    skip64 (wordStream ws) k = wordStream (ws.drop k) := by
-  induction k generalizing ws with
-  | zero => simp [skip64]
-  | succ k ih =>
-    cases ws with
-    | nil =>
-      simp only [wordStream, List.drop_nil, skip64_eq_div, Nat.zero_div]
-    | cons w t =>
-      simp only [List.drop_succ_cons, ← ih t]
-      rw [skip64_eq_div, skip64_eq_div, Nat.mul_add, Nat.mul_one, Nat.pow_add,
-        Nat.mul_comm (2 ^ (64 * k)), ← Nat.div_div_eq_div_mul]
-      rw [← next64_eq_div, next64_wordStream_cons]
-
-theorem wordStream_mod_pow64 (ws : List (BitVec 64)) (k : Nat) (h : ws.length ≤ k) :
-    wordStream ws < 2 ^ (64 * k) := by
-  induction ws generalizing k with
-  | nil => simp [wordStream]; exact Nat.pow_pos (by decide)
-  | cons w t ih =>
-    cases k with
-    | zero => simp at h
-    | succ k =>
-      simp only [List.length_cons] at h
-      have ht := ih k (by omega)
-      have hw := w.isLt
-      unfold wordStream
-      rw [Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.mul_comm (2 ^ (64 * k))]
-      have : w.toNat + 2 ^ 64 * wordStream t < 2 ^ 64 + 2 ^ 64 * (2 ^ (64 * k) - 1) := by
-        have h1 : wordStream t ≤ 2 ^ (64 * k) - 1 := by omega
-        have h2 : 2 ^ 64 * wordStream t ≤ 2 ^ 64 * (2 ^ (64 * k) - 1) :=
-          Nat.mul_le_mul_left _ h1
-        omega
-      have hpos : 1 ≤ 2 ^ (64 * k) := Nat.pow_pos (by decide)
-      calc w.toNat + 2 ^ 64 * wordStream t
-          < 2 ^ 64 + 2 ^ 64 * (2 ^ (64 * k) - 1) := this
-        _ = 2 ^ 64 * (1 + (2 ^ (64 * k) - 1)) := by rw [Nat.mul_add, Nat.mul_one]
-        _ = 2 ^ 64 * 2 ^ (64 * k) := by rw [Nat.add_sub_cancel' hpos]
-
-private theorem limbsVal_eq_wordStream (ws : List (BitVec 64)) : limbsVal ws = wordStream ws := by
-  induction ws with
-  | nil => rfl
-  | cons w t ih => show w.toNat + 2 ^ 64 * limbsVal t = _; rw [ih]; rfl
-
-theorem littleEndian_bytes64_eq (ws : List (BitVec 64)) :
-    littleEndian (bytes64 ws) = wordStream ws := by
-  rw [littleEndian_bytes64, limbsVal_eq_wordStream]
-
-theorem low64_mod_ge (r m : Nat) (h : 64 ≤ m) :
-    low64 (r % 2 ^ m) = low64 r := by
-  rw [low64_eq_mod, low64_eq_mod]
-  exact Nat.mod_mod_of_dvd r (Nat.pow_dvd_pow 2 h)
-
-theorem next64_mod_ge (r m : Nat) (h : 64 ≤ m) :
-    next64 (r % 2 ^ m) = next64 r % 2 ^ (m - 64) := by
-  rw [next64_eq_div, next64_eq_div]
-  have hm : m = (m - 64) + 64 := by omega
-  conv => lhs; rw [hm, Nat.pow_add]
-  rw [Nat.mod_mul_left_div_self]
-
-theorem skip64_mod_ge (r k m : Nat) (h : 64 * k ≤ m) :
-    skip64 (r % 2 ^ m) k = skip64 r k % 2 ^ (m - 64 * k) := by
-  rw [skip64_eq_div, skip64_eq_div]
-  have hm : m = (m - 64 * k) + 64 * k := by omega
-  conv => lhs; rw [hm, Nat.pow_add]
-  rw [Nat.mod_mul_left_div_self]
+/-! ## 4. Modulo Invariance of `rpnLoopK` & `denoteExprK` -/
 
 theorem rpnLoopK_mod {α : Type} [Ring α] (ctx : Context α) (len r m : Nat)
     (h : 64 * len ≤ m) (stk : List α) :
@@ -415,108 +309,10 @@ theorem denoteExprK_mod {α : Type} [Ring α] (ctx : Context α) (len r m : Nat)
   unfold denoteExprK
   rw [rpnLoopK_mod ctx len r m h []]
 
-private theorem toBytes_ofInt64_eq (x : Int) :
-    Int.toBytes 8 (BitVec.ofInt 64 x).toInt = Int.toBytes 8 x := by
-  rw [← Int.toBytes_emod 8, ← Int.toBytes_emod 8 x]
-  congr 1
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hpos : (0 : Int) < 2 ^ 64 := Int.pow_pos (by decide)
-  have hx : ((BitVec.ofInt 64 x).toNat : Int) = x % (2 ^ 64 : Int) := by
-    rw [BitVec.toNat_ofInt]
-    exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
-  rw [hx]
-  cases (BitVec.ofInt 64 x).msb
-  · simp
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ 64 = ((2 ^ 64 : Nat) : Int) from rfl, Int.sub_emod_right, Int.emod_emod]
-
-/-- Every byte list of length `8 * k` is `bytes64 ws` for a `k`-word list `ws`. -/
-public theorem exists_words :
-    ∀ (k : Nat) (bs : List UInt8),
-      bs.length = 8 * k → ∃ ws : List (BitVec 64), ws.length = k ∧ bytes64 ws = bs
-  | 0, bs, hlen => by
-    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil
-    exact ⟨[], rfl, rfl⟩
-  | k + 1, bs, hlen => by
-    have h8 : 8 ≤ bs.length := by omega
-    have hlen1 : (bs.take 8).length = 8 := List.length_take_of_le h8
-    have hlen2 : (bs.drop 8).length = 8 * k := by rw [List.length_drop, hlen]; omega
-    obtain ⟨ws, hws, hbw⟩ := exists_words k (bs.drop 8) hlen2
-    refine ⟨BitVec.ofInt 64 (Int.ofBytes (bs.take 8)) :: ws, by simp [hws], ?_⟩
-    change Int.toBytes 8 (BitVec.ofInt 64 (Int.ofBytes (bs.take 8))).toInt ++ bytes64 ws = bs
-    rw [hbw, toBytes_ofInt64_eq]
-    have htb := Int.toBytes_ofBytes_all (bs.take 8)
-    rw [hlen1] at htb
-    rw [htb]
-    exact List.take_append_drop 8 bs
-
-private theorem bytesOf_i64_eq_bytes64 (ws : List (BitVec 64)) :
-    bytesOf (t := i64) ws = bytes64 ws := by
-  induction ws with
-  | nil => rfl
-  | cons w t ih =>
-    change Int.toBytes 8 ((toBits i64 w).setWidth 64).toInt ++ bytesOf (t := i64) t =
-      Int.toBytes 8 w.toInt ++ bytes64 t
-    rw [ih]
-    rfl
-
-/-- An `array64` of words is identical to `bytes` of `bytes64`. -/
-public theorem array64_eq_bytes (p : BitVec 64) (ws : List (BitVec 64))
-    (h : 8 * ws.length ≤ 2 ^ 64) : array64 p ws = bytes p (bytes64 ws) := by
-  funext m
-  apply propext
-  constructor
-  · intro hm
-    rw [array64_eq_array] at hm
-    exact ((array_eq_bytesOf (t := i64) p ws h hm).trans
-      (congrArg (·.At p) (bytesOf_i64_eq_bytes64 ws))).symm
-  · intro hm
-    rw [← hm]
-    exact array64_bytes p ws h
-
-/-- Split an `array64` at word index `k`. -/
-public theorem array64_split (p : BitVec 64) (ws : List (BitVec 64)) (k : Nat)
-    (hk : k ≤ ws.length) (h : 8 * ws.length ≤ 2 ^ 64) :
-    array64 p ws =
-      (array64 p (ws.take k) ⋆ array64 (p + BitVec.ofNat 64 (8 * k)) (ws.drop k)) := by
-  have htake : (ws.take k).length = k := List.length_take_of_le hk
-  have hdrop : (ws.drop k).length = ws.length - k := List.length_drop
-  rw [array64_eq_bytes p ws h,
-    array64_eq_bytes p (ws.take k) (by omega),
-    array64_eq_bytes _ (ws.drop k) (by omega)]
-  have hcat : bytes64 ws = bytes64 (ws.take k) ++ bytes64 (ws.drop k) := by
-    conv => lhs; rw [← List.take_append_drop k ws]
-    clear hk h htake hdrop
-    induction (ws.take k) with
-    | nil => rfl
-    | cons w t ih =>
-      show Int.toBytes 8 w.toInt ++ bytes64 (t ++ ws.drop k) =
-        (Int.toBytes 8 w.toInt ++ bytes64 t) ++ bytes64 (ws.drop k)
-      rw [ih, List.append_assoc]
-  rw [hcat]
-  have hbl : (bytes64 (ws.take k)).length = 8 * k := by rw [bytes64_length, htake]
-  have hbr : (bytes64 (ws.drop k)).length = 8 * (ws.length - k) := by rw [bytes64_length, hdrop]
-  have hsep := eq_append_At p (bytes64 (ws.take k)) (bytes64 (ws.drop k)) (by omega)
-  rw [hbl] at hsep
-  exact hsep
-
 /-! ## 5. Pure-Lean Encoders (`CommRing.Expr` & Cert AST → `ByteArray`) -/
 
-/-- Encode one 64-bit word as 8 little-endian bytes. -/
-def pushU64LE (ba : ByteArray) (w : UInt64) : ByteArray :=
-  ba.push (w.toUInt8)
-    |>.push ((w >>> 8).toUInt8)
-    |>.push ((w >>> 16).toUInt8)
-    |>.push ((w >>> 24).toUInt8)
-    |>.push ((w >>> 32).toUInt8)
-    |>.push ((w >>> 40).toUInt8)
-    |>.push ((w >>> 48).toUInt8)
-    |>.push ((w >>> 56).toUInt8)
-
 /-- Encode a list of `UInt64` words into a little-endian `ByteArray`. -/
-def wordsToBA (ws : Array UInt64) : ByteArray :=
-  ws.foldl pushU64LE (ByteArray.emptyWithCapacity (8 * ws.size))
+abbrev wordsToBA (ws : Array UInt64) : ByteArray := encodeWords64 ws
 
 /-- Encode an `Int` literal into RPN `UInt64` instructions (1 word if `∈ [-2^55, 2^55 - 1]`,
 base-`2^50` Horner decomposition for arbitrary-precision integers). -/

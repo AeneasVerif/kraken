@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Entry
+public import LeanQbe.T.Exec.Core
 public import LeanQbe.T.Inline
 public import LeanQbe.T.InlinePlan
 
@@ -22,27 +23,18 @@ namespace LeanQbe.T.FastInterp.BenchProfile
 open LeanQbe.T
 open LeanQbe.T.FastInterp
 
-/-- Non-inlined `IO` strictness barrier carrying a propositional equality witness so pure
-`compile`, `initMemRaw`, and `VM.runSafe` phases cannot float across `IO.monoNanosNow` calls while
-preserving single-owner `RC = 1` on `ByteArray` linear memory. -/
-@[noinline] public def ioBarrierEq {α : Type} (x : α) : IO { y : α // y = x } :=
-  pure ⟨x, rfl⟩
+/-- Non-inlined `IO` strictness barrier re-exported from `LeanQbe.T.Exec.Core`. -/
+public abbrev ioBarrierEq {α : Type} (x : α) : IO { y : α // y = x } :=
+  LeanQbe.T.Exec.ioBarrierEq x
 
-/-- Non-inlined `IO` strictness barrier applying `f` to `x` inside `IO` so pure passes such as
-`Verified6.fuse` cannot float outside `IO.monoNanosNow` timing brackets. -/
-@[noinline] public def ioApplyBarrierEq {α β : Type} (f : α → β) (x : α) :
+/-- Non-inlined `IO` function-application barrier re-exported from `LeanQbe.T.Exec.Core`. -/
+public abbrev ioApplyBarrierEq {α β : Type} (f : α → β) (x : α) :
     IO { y : β // y = f x } :=
-  pure ⟨f x, rfl⟩
+  LeanQbe.T.Exec.ioApplyBarrierEq f x
 
-/-- Format nanoseconds as fixed-3-decimal milliseconds (e.g. `12.345`). -/
-public def fmtMs (ns : Nat) : String :=
-  let whole := ns / 1000000
-  let frac := (ns % 1000000) / 1000
-  let fracStr :=
-    if frac < 10 then s!"00{frac}"
-    else if frac < 100 then s!"0{frac}"
-    else s!"{frac}"
-  s!"{whole}.{fracStr}"
+/-- Format nanoseconds as fixed-3-decimal milliseconds (`LeanQbe.T.Exec.fmtNsAsMs`). -/
+public abbrev fmtMs (ns : Nat) : String :=
+  LeanQbe.T.Exec.fmtNsAsMs ns
 
 /-! ## 6b. Static & Dynamic FastInterp Profiler (`profile`) -/
 

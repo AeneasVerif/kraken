@@ -22,12 +22,13 @@ public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsBnDvdComb
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsBnDvdTight
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsBnBranch
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsBnCheck
-public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_trim
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_copy
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_zero
@@ -94,7 +95,6 @@ public theorem liaModule_ok : ModuleOk liaEnv liaModule := by
     · exact LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_mul_wp liaEnv
         (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
     · exact LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_divmod_wp liaEnv
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
   · simp only [liaFast_fns, List.mem_cons, List.not_mem_nil, or_false] at hfast
     rcases hfast with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact lia_acc128_mul_add_wp liaEnv
@@ -150,11 +150,12 @@ public theorem liaModule_ok : ModuleOk liaEnv liaModule := by
 
 /-! ## 2. Portable `NativeAbi` / `QbeCallSpec` / `NativeProc` -/
 
+open LeanQbe.T.Exec LeanQbe.T.Examples.GrindCheckers.Common
+
 /-- `lia_check_bytes(prob_ptr, prob_len, cert_ptr, cert_len, work_ptr, work_len)` with one
 zeroed scratch buffer of `workBytes` bytes and zero read-back outputs (`rc = 1` certifies UNSAT). -/
 @[expose] public def liaAbi (workBytes : Nat) : NativeAbi :=
-  NativeAbi.ofArgs #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0]
-    #[workBytes] #[]
+  NativeAbi.buf2Work workBytes
 
 /-- Default length-only arena domain for `lia_check_bytes`. -/
 @[expose] public def liaDom (workBytes : Nat) : NativeDom :=
@@ -168,75 +169,17 @@ encoding of a valid `LIA1` problem whose hypotheses are unsatisfiable under ever
       bytes64 ws = ins[0] ∧ parseProbW ws = some (nVars, hyps) ∧
       ∀ (ctx : Context), ¬ (∀ h ∈ hyps, h.holds ctx)
 
-private theorem len01_le_sum {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
-    xs[0].length + xs[1].length ≤ (xs.map List.length).sum := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, rest⟩⟩
-  · simp at h
-  · simp at h
-  · simp
-
-private theorem toNat_ofNat_len {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 /-- Arch-free contract of `lia_check_bytes` for every scratch budget `workBytes`. -/
 public theorem lia_callSpec (workBytes : Nat) :
-    QbeCallSpec liaUnit "lia_check_bytes" (liaAbi workBytes) (liaDom workBytes) liaPost := by
-  refine ⟨lia_check_bytes_body, ?_, ?_, fun _ h => h, ?_⟩
-  · simp [liaUnit, liaModule, liaFns, liaBn_fns, lia_check_bytes, nativeSig, liaAbi,
-      NativeAbi.ofArgs]
-  · simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed, liaAbi, NativeAbi.ofArgs]
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  have hdom' : (liaAbi workBytes).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (liaAbi workBytes).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hsum : (ins.toList.map List.length).sum + workBytes ≤ 2 ^ 40 := by
-    have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [liaAbi, NativeAbi.ofArgs, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, liaAbi, NativeAbi.ofArgs] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hinLen2 : 2 ≤ inBufs.length := by omega
-  have hscrLen1 : scrBufs.length = 1 := by simpa [liaAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen2
-  · simp at hinLen2
-  rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-  · simp at hscrLen1
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-    have hb2 : b2.length = workBytes := by
-      have := hscrEq 0 (by simp [liaAbi, NativeAbi.ofArgs])
-      simp [liaAbi, NativeAbi.ofArgs] at this
-      rw [this, List.length_replicate]
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
-    have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
-    have hreg : (bytes p0 b0 ⋆ bytes p1 b1 ⋆ region p2 workBytes ⋆ arenaMem inRest) m := by
-      dsimp only [arenaMem] at hm
-      rw [Std.ExtHashMap.sep_emp] at hm
-      have hsub : ∀ m', bytes p2 b2 m' → region p2 workBytes m' := fun _ hm' => ⟨b2, hb2, hm'.symm⟩
-      have hm1 : (bytes p2 b2 ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m := by
-        simp only [bytes]; framecalc
-      exact sep_cast (sep_mono hsub hm1) (by ac_rfl)
-    refine lia_check_bytes_wp liaEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ m _ _
-      ⟨b0, b1, arenaMem inRest,
-        toNat_ofNat_len (n := b0.length) (by omega),
-        toNat_ofNat_len (n := b1.length) (by omega),
-        by omega, by omega,
-        by change (BitVec.ofNat 64 b2.length).toNat < 2 ^ 60
-           rw [hb2, toNat_ofNat_len (by omega)]; omega,
-        by change (bytes p0 b0 ⋆ bytes p1 b1 ⋆ region p2 (BitVec.ofNat 64 b2.length).toNat ⋆
-             arenaMem inRest) m
-           rw [hb2, toNat_ofNat_len (by omega)]; exact hreg,
-        fun r m' _ _ h1 => ?_⟩
-    refine ⟨#[], by simpa [liaAbi, NativeAbi.ofArgs] using ArenaReadsOuts.empty, fun hr1 => ?_⟩
-    obtain ⟨ws, nVars, hyps, hbytes, hparse, hunsat⟩ := h1 hr1
-    exact ⟨by omega, ws, nVars, hyps, hb0 ▸ hbytes, hparse, hunsat⟩
-  · simp at hscrLen1
+    QbeCallSpec liaUnit "lia_check_bytes" (liaAbi workBytes) (liaDom workBytes) liaPost :=
+  callSpec_of_region_wp (body := lia_check_bytes_body)
+    (by simp [liaUnit, liaModule, liaFns, liaBn_fns, lia_check_bytes])
+    (fun _ h => h) fun _ hi _ _ ps _ m h0 h1 hw _ _ _ hm =>
+      lia_check_bytes_wp liaEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ m _ _
+        ⟨_, _, _, h0, h1, by omega, by omega, by rw [hw]; omega, by rw [hw]; exact hm,
+          fun _ _ _ _ h1 hr1 =>
+            let ⟨ws, nVars, hyps, hbytes, hparse, hunsat⟩ := h1 hr1
+            ⟨hi, ws, nVars, hyps, hbytes, hparse, hunsat⟩⟩
 
 /-- The `LIA1` Cutsat checker packaged as a verified arch-free `NativeProc`. -/
 @[expose] public def liaCheckProc (workBytes : Nat) : NativeProc where
@@ -249,50 +192,10 @@ public theorem lia_callSpec (workBytes : Nat) :
 
 /-! ## 3. Kernel-Fast `SizedBytes` Reflection Soundness (`lia_unsat_sound`) -/
 
-private theorem ofBytes_eq_littleEndian (bs : List UInt8) :
-    Int.ofBytes bs = (littleEndian bs : Int) := by
-  induction bs with
-  | nil => rfl
-  | cons b rest ih =>
-    simp only [Int.ofBytes, List.foldr_cons, littleEndian] at ih ⊢
-    rw [ih]
-    omega
-
-private theorem littleEndian_toBytes8 (v : BitVec 64) :
-    littleEndian (Int.toBytes 8 v.toInt) = v.toNat := by
-  have h1 : (littleEndian (Int.toBytes 8 v.toInt) : Int) = Int.ofBytes (Int.toBytes 8 v.toInt) :=
-    (ofBytes_eq_littleEndian _).symm
-  have h2 : Int.ofBytes (Int.toBytes 8 v.toInt) = v.toInt % (2 : Int) ^ (8 * 8) :=
-    ofBytes_toBytes 8 v.toInt
-  have h3 : v.toInt % (2 : Int) ^ (8 * 8) = (v.toNat : Int) := by
-    have hlt := v.isLt
-    rw [BitVec.toInt_eq_msb_cond]
-    split
-    · omega
-    · omega
-  exact Int.ofNat.inj (h1.trans (h2.trans h3))
-
 /-- Exact little-endian identity bridging `bytes64 ws` to `limbsVal ws`. -/
 public theorem littleEndian_bytes64 (ws : List (BitVec 64)) :
-    littleEndian (bytes64 ws) = limbsVal ws := by
-  induction ws with
-  | nil => rfl
-  | cons w rest ih =>
-    simp only [bytes64, List.flatMap_cons, littleEndian_append, Int.toBytes_length,
-      littleEndian_toBytes8, limbsVal]
-    change w.toNat + 2 ^ 64 * littleEndian (bytes64 rest) = w.toNat + 2 ^ 64 * limbsVal rest
-    rw [ih]
-
-private theorem sizedBytes_mod_limbsVal {P : SizedBytes} {ws : List (BitVec 64)}
-    (h : bytes64 ws = P.toList) :
-    P.n % 2 ^ (64 * ws.length) = limbsVal ws := by
-  have hlen : P.len = 8 * ws.length := by
-    have h1 := congrArg List.length h
-    rw [bytes64_length, SizedBytes.toList_length] at h1
-    exact h1.symm
-  have hmod : P.toNat = P.n % 2 ^ (64 * ws.length) := by
-    rw [SizedBytes.toNat, hlen, show 8 * (8 * ws.length) = 64 * ws.length by omega]
-  rw [← hmod, ← SizedBytes.littleEndian_toList, ← h, littleEndian_bytes64]
+    littleEndian (bytes64 ws) = limbsVal ws :=
+  Common.littleEndian_bytes64_limbsVal ws
 
 /-- **Kernel-fast `SizedBytes` implication soundness.** If `lia_check_bytes` returns `1` on
 problem literal `P` and opaque certificate literal `C`, then for every `Int` variable context
@@ -352,12 +255,12 @@ public theorem liaCheck_spec6At :
   refine liaModule_ok.ofModule.wp_mem liaCheckBytes_mem
     ⟨List.mem_append_left _ (List.mem_map_of_mem liaCheckBytes_mem),
      ⟨pb, cb, emp,
-      toNat_ofNat_len (by omega), toNat_ofNat_len (by omega),
+      toNat_ofNat_lt64 (by omega), toNat_ofNat_lt64 (by omega),
       hpbLt, hcbLt,
-      by rw [toNat_ofNat_len (by omega)]; exact hnLt,
-      by rw [toNat_ofNat_len (by omega)]; exact hm,
+      by rw [toNat_ofNat_lt64 (by omega)]; exact hnLt,
+      by rw [toNat_ofNat_lt64 (by omega)]; exact hm,
       fun r m' hr01 hm' h1 => ?_⟩⟩
-  rw [toNat_ofNat_len (by omega), Std.ExtHashMap.sep_emp] at hm'
+  rw [toNat_ofNat_lt64 (by omega), Std.ExtHashMap.sep_emp] at hm'
   exact ⟨hr01, h1, hm'⟩
 
 /-- Runtime-compiled `Verified6` bundle for `liaModule` (`FastInterp`). -/

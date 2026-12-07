@@ -107,6 +107,23 @@ def NativeAbi.buf1 : NativeAbi :=
 def NativeAbi.imms (vs : Array UInt64) : NativeAbi :=
   NativeAbi.ofBufArgs (vs.toList.map .val).toArray
 
+/-- C-convention `(outPtr, in0Ptr, in0Len, workPtr)` 4-argument ABI reading back `outLen` bytes
+from scratch `0` (`scr0Len`) with working scratch `1` (`scr1Len`). -/
+def NativeAbi.buf1_2Scr (scr0Len scr1Len : Nat) (outLen : Nat := scr0Len) : NativeAbi :=
+  NativeAbi.ofBufArgs
+    #[.scratchPtr scr0Len (some outLen), .roPtrLen, .scratchPtr scr1Len none]
+
+/-- C-convention `(outPtr, in0Ptr, in0Len, in1Ptr, in1Len, workPtr)` 6-argument ABI reading back
+`outLen` bytes from scratch `0` (`scr0Len`) with working scratch `1` (`scr1Len`). -/
+def NativeAbi.buf2_2Scr (scr0Len scr1Len : Nat) (outLen : Nat := scr0Len) : NativeAbi :=
+  NativeAbi.ofBufArgs
+    #[.scratchPtr scr0Len (some outLen), .roPtrLen, .roPtrLen, .scratchPtr scr1Len none]
+
+/-- C-convention `(outPtr, workPtr)` 2-argument zero-input ABI reading back `outLen` bytes from
+scratch `0` with private working scratch `1` of size `scrLen`. -/
+def NativeAbi.out1Scr1 (outLen scrLen : Nat) : NativeAbi :=
+  NativeAbi.ofBufArgs #[.scratchPtr outLen (some outLen), .scratchPtr scrLen none]
+
 /-- Convert runtime `ByteArray` inputs to `NativeInputs` (`List UInt8` per buffer). -/
 def baInputs (inputs : Array ByteArray) : NativeInputs :=
   inputs.map (·.data.toList)
@@ -530,6 +547,227 @@ theorem QbeCallSpec.ofBuf1
       exact wp_mono (fun vs _ h => ⟨#[], ArenaReadsOuts.empty, h⟩)
         (fun _ _ _ _ h => h) (body Val Cont _) m htriple
   · simp at hscr0
+
+/-- Arithmetic bound witness for `nativeArenaDom (NativeAbi.buf2Work workLen)` on 2 inputs. -/
+theorem nativeArenaDom_buf2Work_of_le {workLen : Nat} {a b : List UInt8}
+    (h : a.length + b.length + workLen ≤ maxNativeArenaBytes) :
+    nativeArenaDom (NativeAbi.buf2Work workLen) maxNativeArenaBytes #[a, b] = true := by
+  simp only [nativeArenaDom, NativeAbi.guardDom, Bool.and_eq_true, decide_eq_true_eq]
+  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, NativeAbi.buf2Work,
+    NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec, NativeAbi.ofArgs], ?_⟩
+  simp only [NativeAbi.buf2Work, NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec,
+    NativeAbi.ofArgs, List.toList_toArray, List.map_cons, List.map_nil, List.sum_cons,
+    List.sum_nil]
+  omega
+
+/-- Arithmetic bound witness for `nativeArenaDom (NativeAbi.buf2Out scrLen outLen)` on 2 inputs. -/
+theorem nativeArenaDom_buf2Out_of_le {scrLen outLen : Nat} (hout : outLen ≤ scrLen)
+    {a b : List UInt8} (h : a.length + b.length + scrLen ≤ maxNativeArenaBytes) :
+    nativeArenaDom (NativeAbi.buf2Out scrLen outLen) maxNativeArenaBytes #[a, b] = true := by
+  simp only [nativeArenaDom, NativeAbi.guardDom, Bool.and_eq_true, decide_eq_true_eq]
+  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, NativeAbi.buf2Out,
+    NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec, NativeAbi.ofArgs, hout], ?_⟩
+  simp only [NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec,
+    NativeAbi.ofArgs, List.toList_toArray, List.map_cons, List.map_nil, List.sum_cons,
+    List.sum_nil]
+  omega
+
+private theorem arenaMatchesScratch_two
+    {scrBufs : List (BitVec 64 × List UInt8)} {scr0 scr1 : Nat}
+    (hscr : ArenaMatchesScratch scrBufs #[scr0, scr1]) :
+    ∃ ps0 bs0 ps1 bs1, scrBufs = [(ps0, bs0), (ps1, bs1)] ∧
+      bs0 = List.replicate scr0 0 ∧ bs1 = List.replicate scr1 0 := by
+  rcases hscr with ⟨hscrLen, hscrEq⟩
+  have hlen2 : scrBufs.length = 2 := by simpa using hscrLen
+  rcases scrBufs with _ | ⟨⟨ps0, bs0⟩, _ | ⟨⟨ps1, bs1⟩, scrRest⟩⟩
+  · simp at hlen2
+  · simp at hlen2
+  · rcases scrRest with _ | ⟨_, _⟩
+    · exact ⟨ps0, bs0, ps1, bs1, rfl,
+        by simpa using hscrEq 0 (by simp),
+        by simpa using hscrEq 1 (by simp)⟩
+    · simp at hlen2
+
+/-- Build a `QbeCallSpec` for `NativeAbi.out1Scr1 outLen scrLen` (`(outPtr, workPtr)`). -/
+theorem QbeCallSpec.ofOut1Scr1
+    {U : QbeUnit} {fn : Sym} {outLen scrLen : Nat} {dom : NativeDom} {post : NativePost}
+    {body : Func (nativeSig (NativeAbi.out1Scr1 outLen scrLen).args.toList) [i64]}
+    (hmem : (⟨fn, nativeSig (NativeAbi.out1Scr1 outLen scrLen).args.toList, [i64], body⟩ : Fn) ∈
+      U.mod.fns)
+    (hdomImp : ∀ ins, dom ins = true →
+      nativeArenaDom (NativeAbi.out1Scr1 outLen scrLen) maxNativeArenaBytes ins = true)
+    (hwp : ∀ {ins : NativeInputs}, dom ins = true →
+      ∀ (ps0 ps1 : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64),
+        outLen + scrLen ≤ maxNativeArenaBytes →
+        (Eq ((List.replicate outLen 0).At ps0) ⋆
+          Eq ((List.replicate scrLen 0).At ps1) ⋆ R) m →
+        Func.wp U.env body ⟨ps0, ps1, ()⟩ m
+          (fun vs m' => ∃ (outBs : List UInt8) (R' : Mem 64 → Prop),
+            outBs.length = outLen ∧ (Eq (outBs.At ps0) ⋆ R') m' ∧ post ins ⟨vs.1, #[outBs]⟩)
+          (fun _ _ _ _ => False)) :
+    QbeCallSpec U fn (NativeAbi.out1Scr1 outLen scrLen) dom post := by
+  refine ⟨body, hmem, ?_, hdomImp, ?_⟩
+  · simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed, NativeAbi.out1Scr1,
+      NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec, NativeAbi.ofArgs]
+  intro ins hdom inBufs scrBufs _ hscr _ _ m hm
+  have hndom := hdomImp ins hdom
+  have hsum : (ins.toList.map List.length).sum + (outLen + scrLen) ≤ maxNativeArenaBytes := by
+    have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom hndom)
+    simpa [NativeAbi.out1Scr1, NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec,
+      NativeAbi.ofArgs] using hx
+  obtain ⟨ps0, bs0, ps1, bs1, rfl, hbs0, hbs1⟩ := arenaMatchesScratch_two hscr
+  have hm' : (Eq ((List.replicate outLen 0).At ps0) ⋆
+      Eq ((List.replicate scrLen 0).At ps1) ⋆ arenaMem inBufs) m := by
+    have hm1 : (arenaMem inBufs ⋆ (Eq ((List.replicate outLen 0).At ps0) ⋆
+        Eq ((List.replicate scrLen 0).At ps1))) m := by
+      simpa [arenaMem, sep_emp, hbs0, hbs1] using hm
+    exact sep_ac hm1
+  have htriple := hwp hdom ps0 ps1 (arenaMem inBufs) m (by omega) hm'
+  have hargs : nativeArgs inBufs [(ps0, bs0), (ps1, bs1)]
+      (NativeAbi.out1Scr1 outLen scrLen).args.toList = ⟨ps0, ps1, ()⟩ := by
+    simp [nativeArgs, NativeAbi.out1Scr1, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs, evalNativeArg, List.getD]; rfl
+  rw [hargs]
+  refine wp_mono (fun vs m' ⟨outBs, R', houtL, hmOut, hpost⟩ => ?_)
+    (fun _ _ _ _ h => h) (body Val Cont _) m htriple
+  have hle64 : outBs.length ≤ 2 ^ 64 := by unfold maxNativeArenaBytes at hsum; omega
+  have hro : ArenaReadsOuts m' [(ps0, bs0), (ps1, bs1)] #[(0, outLen)] #[outBs] :=
+    ArenaReadsOuts.singleton (by simpa [List.getD, houtL] using loadBytes_sep_At hle64 hmOut)
+  exact ⟨#[outBs], hro, hpost⟩
+
+/-- Build a `QbeCallSpec` for `NativeAbi.buf1_2Scr scr0Len scr1Len outLen`
+(`(outPtr, in0Ptr, in0Len, workPtr)`). -/
+theorem QbeCallSpec.ofBuf1_2Scr
+    {U : QbeUnit} {fn : Sym} {scr0Len scr1Len outLen : Nat} {dom : NativeDom} {post : NativePost}
+    (hout : outLen ≤ scr0Len)
+    {body : Func (nativeSig (NativeAbi.buf1_2Scr scr0Len scr1Len outLen).args.toList) [i64]}
+    (hmem : (⟨fn, nativeSig (NativeAbi.buf1_2Scr scr0Len scr1Len outLen).args.toList,
+      [i64], body⟩ : Fn) ∈ U.mod.fns)
+    (hdomImp : ∀ ins, dom ins = true →
+      nativeArenaDom (NativeAbi.buf1_2Scr scr0Len scr1Len outLen) maxNativeArenaBytes ins = true)
+    (hwp : ∀ {ins : NativeInputs}, dom ins = true →
+      ∀ (hi : 0 < ins.size) (p0 ps0 ps1 : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64),
+        (ins[0]).length ≤ maxNativeArenaBytes →
+        scr0Len + scr1Len ≤ maxNativeArenaBytes →
+        (Eq ((ins[0]).At p0) ⋆ Eq ((List.replicate scr0Len 0).At ps0) ⋆
+          Eq ((List.replicate scr1Len 0).At ps1) ⋆ R) m →
+        Func.wp U.env body
+          ⟨ps0, p0, BitVec.ofNat 64 (ins[0]).length, ps1, ()⟩ m
+          (fun vs m' => ∃ (outBs : List UInt8) (R' : Mem 64 → Prop),
+            outBs.length = outLen ∧ (Eq (outBs.At ps0) ⋆ R') m' ∧ post ins ⟨vs.1, #[outBs]⟩)
+          (fun _ _ _ _ => False)) :
+    QbeCallSpec U fn (NativeAbi.buf1_2Scr scr0Len scr1Len outLen) dom post := by
+  refine ⟨body, hmem, ?_, hdomImp, ?_⟩
+  · simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed, NativeAbi.buf1_2Scr,
+      NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec, NativeAbi.ofArgs, hout]
+  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
+  have hndom := hdomImp ins hdom
+  have hwf := NativeAbi.wellFormed_of_guardDom hndom
+  have hins1 : 1 ≤ ins.size := by
+    simp [NativeAbi.wellFormed, NativeAbi.buf1_2Scr, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs] at hwf; omega
+  have hsum : (ins.toList.map List.length).sum + (scr0Len + scr1Len) ≤ maxNativeArenaBytes := by
+    have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom hndom)
+    simpa [NativeAbi.buf1_2Scr, NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec,
+      NativeAbi.ofArgs] using hx
+  obtain ⟨ps0, bs0, ps1, bs1, rfl, hbs0, hbs1⟩ := arenaMatchesScratch_two hscr
+  rcases hin with ⟨hinLen, hinEq⟩
+  rcases inBufs with _ | ⟨⟨p0, b0⟩, inRest⟩
+  · simp at hinLen; omega
+  · have hb0 : b0 = ins[0]'(Nat.lt_of_lt_of_le (by decide) hins1) :=
+      hinEq 0 (Nat.lt_of_lt_of_le (by decide) hins1)
+    clear hinLen hinEq
+    subst hb0
+    have hlen0 : (ins[0]).length ≤ maxNativeArenaBytes :=
+      array_elem_length_le_of_sum_le (by omega) (by omega)
+    have hm' : (Eq ((ins[0]).At p0) ⋆ Eq ((List.replicate scr0Len 0).At ps0) ⋆
+        Eq ((List.replicate scr1Len 0).At ps1) ⋆ arenaMem inRest) m := by
+      dsimp only [arenaMem] at hm; rw [sep_emp, hbs0, hbs1] at hm; exact sep_ac hm
+    have htriple := hwp hdom (by omega) p0 ps0 ps1 (arenaMem inRest) m hlen0 (by omega) hm'
+    have hargs : nativeArgs ((p0, ins[0]) :: inRest) [(ps0, bs0), (ps1, bs1)]
+        (NativeAbi.buf1_2Scr scr0Len scr1Len outLen).args.toList =
+        ⟨ps0, p0, BitVec.ofNat 64 (ins[0]).length, ps1, ()⟩ := by
+      simp [nativeArgs, NativeAbi.buf1_2Scr, NativeAbi.ofBufArgs, ofBufArgsList,
+        pushScratchSpec, NativeAbi.ofArgs, evalNativeArg, List.getD]; rfl
+    rw [hargs]
+    refine wp_mono (fun vs m' ⟨outBs, R', houtL, hmOut, hpost⟩ => ?_)
+      (fun _ _ _ _ h => h) (body Val Cont _) m htriple
+    have hle64 : outBs.length ≤ 2 ^ 64 := by unfold maxNativeArenaBytes at hsum; omega
+    have hro : ArenaReadsOuts m' [(ps0, bs0), (ps1, bs1)] #[(0, outLen)] #[outBs] :=
+      ArenaReadsOuts.singleton (by simpa [List.getD, houtL] using loadBytes_sep_At hle64 hmOut)
+    exact ⟨#[outBs], hro, hpost⟩
+
+/-- Build a `QbeCallSpec` for `NativeAbi.buf2_2Scr scr0Len scr1Len outLen`
+(`(outPtr, in0Ptr, in0Len, in1Ptr, in1Len, workPtr)` — 6-arg C ABI). -/
+theorem QbeCallSpec.ofBuf2_2Scr
+    {U : QbeUnit} {fn : Sym} {scr0Len scr1Len outLen : Nat} {dom : NativeDom} {post : NativePost}
+    (hout : outLen ≤ scr0Len)
+    {body : Func (nativeSig (NativeAbi.buf2_2Scr scr0Len scr1Len outLen).args.toList) [i64]}
+    (hmem : (⟨fn, nativeSig (NativeAbi.buf2_2Scr scr0Len scr1Len outLen).args.toList,
+      [i64], body⟩ : Fn) ∈ U.mod.fns)
+    (hdomImp : ∀ ins, dom ins = true →
+      nativeArenaDom (NativeAbi.buf2_2Scr scr0Len scr1Len outLen) maxNativeArenaBytes ins = true)
+    (hwp : ∀ {ins : NativeInputs}, dom ins = true →
+      ∀ (hi : 1 < ins.size) (p0 p1 ps0 ps1 : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64),
+        (ins[0]).length ≤ maxNativeArenaBytes →
+        (ins[1]).length ≤ maxNativeArenaBytes →
+        scr0Len + scr1Len ≤ maxNativeArenaBytes →
+        (Eq ((ins[0]).At p0) ⋆ Eq ((ins[1]).At p1) ⋆ Eq ((List.replicate scr0Len 0).At ps0) ⋆
+          Eq ((List.replicate scr1Len 0).At ps1) ⋆ R) m →
+        Func.wp U.env body
+          ⟨ps0, p0, BitVec.ofNat 64 (ins[0]).length, p1, BitVec.ofNat 64 (ins[1]).length,
+            ps1, ()⟩ m
+          (fun vs m' => ∃ (outBs : List UInt8) (R' : Mem 64 → Prop),
+            outBs.length = outLen ∧ (Eq (outBs.At ps0) ⋆ R') m' ∧ post ins ⟨vs.1, #[outBs]⟩)
+          (fun _ _ _ _ => False)) :
+    QbeCallSpec U fn (NativeAbi.buf2_2Scr scr0Len scr1Len outLen) dom post := by
+  refine ⟨body, hmem, ?_, hdomImp, ?_⟩
+  · simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed, NativeAbi.buf2_2Scr,
+      NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec, NativeAbi.ofArgs, hout]
+  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
+  have hndom := hdomImp ins hdom
+  have hwf := NativeAbi.wellFormed_of_guardDom hndom
+  have hins2 : 2 ≤ ins.size := by
+    simp [NativeAbi.wellFormed, NativeAbi.buf2_2Scr, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs] at hwf; omega
+  have hsum : (ins.toList.map List.length).sum + (scr0Len + scr1Len) ≤ maxNativeArenaBytes := by
+    have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom hndom)
+    simpa [NativeAbi.buf2_2Scr, NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec,
+      NativeAbi.ofArgs] using hx
+  obtain ⟨ps0, bs0, ps1, bs1, rfl, hbs0, hbs1⟩ := arenaMatchesScratch_two hscr
+  rcases hin with ⟨hinLen, hinEq⟩
+  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
+  · simp at hinLen; omega
+  · simp at hinLen; omega
+  · have hb0 : b0 = ins[0]'(Nat.lt_of_lt_of_le (by decide) hins2) :=
+      hinEq 0 (Nat.lt_of_lt_of_le (by decide) hins2)
+    have hb1 : b1 = ins[1]'(Nat.lt_of_lt_of_le (by decide) hins2) :=
+      hinEq 1 (Nat.lt_of_lt_of_le (by decide) hins2)
+    clear hinLen hinEq
+    subst hb0; subst hb1
+    have hlen0 : (ins[0]).length ≤ maxNativeArenaBytes :=
+      array_elem_length_le_of_sum_le (by omega) (by omega)
+    have hlen1 : (ins[1]).length ≤ maxNativeArenaBytes :=
+      array_elem_length_le_of_sum_le (by omega) (by omega)
+    have hm' : (Eq ((ins[0]).At p0) ⋆ Eq ((ins[1]).At p1) ⋆
+        Eq ((List.replicate scr0Len 0).At ps0) ⋆ Eq ((List.replicate scr1Len 0).At ps1) ⋆
+        arenaMem inRest) m := by
+      dsimp only [arenaMem] at hm; rw [sep_emp, hbs0, hbs1] at hm; exact sep_ac hm
+    have htriple := hwp hdom (by omega) p0 p1 ps0 ps1 (arenaMem inRest) m hlen0 hlen1
+      (by omega) hm'
+    have hargs : nativeArgs ((p0, ins[0]) :: (p1, ins[1]) :: inRest) [(ps0, bs0), (ps1, bs1)]
+        (NativeAbi.buf2_2Scr scr0Len scr1Len outLen).args.toList =
+        ⟨ps0, p0, BitVec.ofNat 64 (ins[0]).length, p1, BitVec.ofNat 64 (ins[1]).length,
+          ps1, ()⟩ := by
+      simp [nativeArgs, NativeAbi.buf2_2Scr, NativeAbi.ofBufArgs, ofBufArgsList,
+        pushScratchSpec, NativeAbi.ofArgs, evalNativeArg, List.getD]; rfl
+    rw [hargs]
+    refine wp_mono (fun vs m' ⟨outBs, R', houtL, hmOut, hpost⟩ => ?_)
+      (fun _ _ _ _ h => h) (body Val Cont _) m htriple
+    have hle64 : outBs.length ≤ 2 ^ 64 := by unfold maxNativeArenaBytes at hsum; omega
+    have hro : ArenaReadsOuts m' [(ps0, bs0), (ps1, bs1)] #[(0, outLen)] #[outBs] :=
+      ArenaReadsOuts.singleton (by simpa [List.getD, houtL] using loadBytes_sep_At hle64 hmOut)
+    exact ⟨#[outBs], hro, hpost⟩
 
 end
 

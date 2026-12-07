@@ -5,9 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.AC.Bytes
-public import LeanQbe.T.Examples.GrindCheckers.AC.Elab
+public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 
 /-!
 # `GrindCheckers.AC.Program`: Verified C0 Direct AC Normalizer & Rewrite-Chain Checker
@@ -28,10 +29,11 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.GrindCheckers.AC
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
+open LeanQbe.T.Examples.GrindCheckers
 
 @[expose] public section
 
-ac_c0! ac "
+grind_c0! ac "
 u64 ac_copy_u32(u32 *dst, const u32 *src, u64 n) {
   u64 i = 0ULL;
   while (i < n) {

@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.GrindCheckers.CommRing.MonProg
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.GrindCheckers.CommRing.Elab
+import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 
 /-!
 # `GrindCheckers.CommRing.IntProg`: Profile B (General `[CommRing α]` / `Int` + `LcnfC0BigNum`)
@@ -40,7 +40,7 @@ open Std.ExtHashMap
 
 @[expose] public section
 
-crp_c0! crpIntCore "
+grind_c0! crpIntCore "
 extern i64 crp_mon_cmp(u64 *pool, u64 a, u64 b);
 extern u64 crp_mon_mul(u64 *pool, u64 a, u64 b, u64 dst, u64 cap);
 extern void crp_sort_ix(u64 *pool, u64 *tmon, u64 *ix, u64 *ix2, u64 n);

@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.GrindCheckers.Common.Encode
 public import LeanQbe.T.Native.NatBytes
 
 /-!
@@ -602,20 +603,9 @@ public theorem bvPoly_unsat_sound {p : BvPolyProb}
 @[expose] public def encodeCertWords (qs : List (List BvTerm)) : List (BitVec 64) :=
   (qs.map encodePolyWords).flatten
 
-/-- Little-endian 8-byte encoding of a `BitVec 64`. -/
-@[expose] public def bv64ToBytes (w : BitVec 64) : List UInt8 :=
-  [ UInt8.ofNat (w.toNat % 256),
-    UInt8.ofNat ((w.toNat >>> 8) % 256),
-    UInt8.ofNat ((w.toNat >>> 16) % 256),
-    UInt8.ofNat ((w.toNat >>> 24) % 256),
-    UInt8.ofNat ((w.toNat >>> 32) % 256),
-    UInt8.ofNat ((w.toNat >>> 40) % 256),
-    UInt8.ofNat ((w.toNat >>> 48) % 256),
-    UInt8.ofNat ((w.toNat >>> 56) % 256) ]
-
 /-- Encode a list of 64-bit words into a little-endian `ByteArray`. -/
-@[expose] public def encodeWordsBA (ws : List (BitVec 64)) : ByteArray :=
-  ⟨(ws.map bv64ToBytes).flatten.toArray⟩
+public abbrev encodeWordsBA (ws : List (BitVec 64)) : ByteArray :=
+  Common.encodeBv64WordsBA ws
 
 /-- Encode a `BvPolyProb` into a `BVP1` `ByteArray`. -/
 @[expose] public def encodeProbBA (p : BvPolyProb) : ByteArray :=
