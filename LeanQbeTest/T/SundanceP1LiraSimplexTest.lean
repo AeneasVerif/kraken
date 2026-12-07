@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.Sundance.Src.LraSimplex
 import LeanQbe.T.Examples.Sundance.Src.LiraBb
 import LeanQbe.T.Examples.Sundance.Src.FarkasEmit
 import LeanQbe.T.Examples.Sundance.Ref.Wire
+import LeanQbe.T.Examples.Sundance.Spec.StepSound
 import LeanQbe.T.Examples.GrindCheckers.Linarith.Wire
 import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
 import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
@@ -28,6 +29,7 @@ meta import LeanQbe.T.Examples.Sundance.Src.LraSimplex
 meta import LeanQbe.T.Examples.Sundance.Src.LiraBb
 meta import LeanQbe.T.Examples.Sundance.Src.FarkasEmit
 meta import LeanQbe.T.Examples.Sundance.Ref.Wire
+meta import LeanQbe.T.Examples.Sundance.Spec.StepSound
 meta import LeanQbe.T.Examples.GrindCheckers.Linarith.Wire
 meta import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
 meta import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
@@ -74,7 +76,9 @@ open LeanQbe.T.Native
 open LeanQbe.T.Native.Std3Guard
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Frontend.C0.Cpp
+open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Sundance.Ref
+open LeanQbe.T.Examples.Sundance.Spec
 open LeanQbe.T.Examples.Sundance.Src.LiraTableau
 open LeanQbe.T.Examples.Sundance.Src.LraSimplex
 open LeanQbe.T.Examples.Sundance.Src.LiraBb
@@ -346,8 +350,191 @@ extern \"C\" u64 scen_lira_mixed_sat_no(u8 *pool, u64 pool_cap) {
 } // namespace sundance::lira
 "
 
+cpp0_decl! (wf := true, prune_inline := true) lira_regress_scens "
+#include \"sundance_p1_5_farkas.hpp\"
+
+namespace sundance::lira {
+
+// S-1(a): PROB-bound CPCP B&B cert (ASSUME steps + PROB.lits / CERT.litX + fail-closed)
+extern \"C\" u64 scen_s1_prob_bound_cpcp(u8 *pool, u64 pool_cap, u8 *out_buf, u64 out_cap) {
+  u64 h = sundance_lira_ctx_new(pool, pool_cap, 32u, 256u, 8192u);
+  if (h == 0ULL || out_cap < 4096ULL) { return 0ULL; }
+  LiraTableau *tab = reinterpret_cast<LiraBbState *>(h)->tab;
+  u32 *vs = reinterpret_cast<u32 *>(&tab->limb_scr[360u]);
+  i64 *cs = reinterpret_cast<i64 *>(&tab->limb_scr[384u]);
+
+  u32 x = sundance_lira_add_var(h, 1u, 2u, 1u);
+  u32 y = sundance_lira_add_var(h, 1u, 3u, 1u);
+
+  vs[0u] = x; vs[1u] = y; cs[0u] = -2; cs[1u] = -2;
+  u32 h0 = sundance_lira_add_hyp_i64(h, 0u, 2, vs, cs, 2u);
+  vs[0u] = x; vs[1u] = y; cs[0u] = 2; cs[1u] = 2;
+  u32 h1 = sundance_lira_add_hyp_i64(h, 0u, -2, vs, cs, 2u);
+  vs[0u] = x; vs[1u] = y; cs[0u] = -2; cs[1u] = 2;
+  u32 h2 = sundance_lira_add_hyp_i64(h, 0u, -1, vs, cs, 2u);
+  vs[0u] = x; vs[1u] = y; cs[0u] = 2; cs[1u] = -2;
+  u32 h3 = sundance_lira_add_hyp_i64(h, 0u, -1, vs, cs, 2u);
+
+  sundance_lira_set_hyp_assert(h, h0, 0u, 4u);
+  sundance_lira_set_hyp_assert(h, h1, 1u, 5u);
+  sundance_lira_set_hyp_assert(h, h2, 2u, 6u);
+  sundance_lira_set_hyp_assert(h, h3, 3u, 7u);
+
+  sundance_lira_assert_hyp(h, h0);
+  sundance_lira_assert_hyp(h, h1);
+  sundance_lira_assert_hyp(h, h2);
+  sundance_lira_assert_hyp(h, h3);
+
+  if (sundance_lira_check_lira(h) != 20ULL) { return 0ULL; }
+
+  u64 *mags = &tab->limb_scr[416u];
+  u32 nm = sundance_lira_get_bb_split_mags(h, mags, 8u);
+  if (nm != 1u || mags[0u] != 0ULL) { return 0ULL; }
+
+  u64 *prob_lits = &tab->limb_scr[432u];
+  prob_lits[0u] = 2ULL;
+  prob_lits[1u] = 1ULL;
+  prob_lits[2u] = 0ULL;
+
+  // Mode A: split mag 0 is at PROB.lits[2] (require_prob_lits = 1 -> n_lit_x == 0, flit == 2)
+  sundance_lira_set_cpcp_prob(h, 1u, prob_lits, 3u, 1u);
+  u64 clen_a = sundance_lira_emit_cpcp_cert(h, out_buf, 2048ULL, 0u);
+  if (clen_a == 0ULL) { return 0ULL; }
+
+  // Mode B: split mag 0 missing from PROB.lits[0..1] with require_prob_lits = 1 -> fail closed!
+  sundance_lira_set_cpcp_prob(h, 1u, prob_lits, 2u, 1u);
+  if (sundance_lira_emit_cpcp_cert(h, out_buf + 2048ULL, 2048ULL, 0u) != 0ULL) { return 0ULL; }
+
+  // Mode C: split mag 0 missing from PROB.lits[0..1] with require_prob_lits = 0 -> flit == 2!
+  sundance_lira_set_cpcp_prob(h, 1u, prob_lits, 2u, 0u);
+  u64 clen_c = sundance_lira_emit_cpcp_cert(h, out_buf + 2048ULL, out_cap - 2048ULL, 0u);
+  if (clen_c == 0ULL) { return 0ULL; }
+  return (clen_a << 32ULL) | clen_c;
+}
+
+// S-1(b): Multi-limb (> 2^64) B&B floor_bi solved in BigInt; CPCP emitter fails closed (0ULL)
+extern \"C\" u64 scen_s1_multilimb_floor_failclosed(u8 *pool, u64 pool_cap,
+                                                    u8 *out_buf, u64 out_cap) {
+  u64 h = sundance_lira_ctx_new(pool, pool_cap, 16u, 64u, 32768u);
+  if (h == 0ULL) { return 0ULL; }
+  LiraTableau *tab = reinterpret_cast<LiraBbState *>(h)->tab;
+  u32 *vs = reinterpret_cast<u32 *>(&tab->limb_scr[360u]);
+  i64 *cs = reinterpret_cast<i64 *>(&tab->limb_scr[384u]);
+
+  for (u32 i = 0u; i <= 70u; i = i + 1u) {
+    sundance_lira_add_var(h, 0u, 10u + i, 0u);
+  }
+  u32 y = sundance_lira_add_var(h, 1u, 100u, 1u);
+
+  // x_0 = 1, x_{i+1} = 2 * x_i => x_70 = 2^70; 2 * y - x_70 = 1 => y = 2^69 + 1/2 (2 limbs!)
+  vs[0u] = 0u; cs[0u] = 1;
+  sundance_lira_assert_hyp(h, sundance_lira_add_hyp_i64(h, 2u, -1, vs, cs, 1u));
+  for (u32 i = 0u; i < 70u; i = i + 1u) {
+    vs[0u] = i + 1u; vs[1u] = i; cs[0u] = 1; cs[1u] = -2;
+    sundance_lira_assert_hyp(h, sundance_lira_add_hyp_i64(h, 2u, 0, vs, cs, 2u));
+  }
+  vs[0u] = y; vs[1u] = 70u; cs[0u] = 2; cs[1u] = -1;
+  sundance_lira_assert_hyp(h, sundance_lira_add_hyp_i64(h, 2u, -1, vs, cs, 2u));
+
+  u64 rc = sundance_lira_check_lira(h);
+  if (rc != 20ULL) { return 201ULL; }
+  if (sundance_lira_get_bb_split_mags(h, nullptr, 0u) != LIRA_NONE) { return 202ULL; }
+  if (sundance_lira_emit_cpcp_cert(h, out_buf, out_cap, 0u) != 0ULL) { return 203ULL; }
+  return 20ULL;
+}
+
+// S-3: Incremental add_var(is_int=1) after multi-term slack + Nelson-Oppen on var_is_elim
+extern \"C\" u64 scen_s3_post_slack_and_eqelim_no(u8 *pool, u64 pool_cap) {
+  if (pool_cap < 262144ULL) { return 0ULL; }
+  u64 half = pool_cap / 2ULL;
+  u64 h = sundance_lira_ctx_new(pool, half, 32u, 256u, 4096u);
+  if (h == 0ULL) { return 0ULL; }
+  LiraTableau *tab = reinterpret_cast<LiraBbState *>(h)->tab;
+  u32 *vs = reinterpret_cast<u32 *>(&tab->limb_scr[360u]);
+  i64 *cs = reinterpret_cast<i64 *>(&tab->limb_scr[384u]);
+
+  u32 x0 = sundance_lira_add_var(h, 1u, 50u, 1u);
+  u32 x1 = sundance_lira_add_var(h, 1u, 51u, 1u);
+  // Multi-term hyp creates internal slack var_id == 2 (n_slacks == 1, n_rows == 1)
+  vs[0u] = x0; vs[1u] = x1; cs[0u] = 1; cs[1u] = 1;
+  sundance_lira_assert_hyp(h, sundance_lira_add_hyp_i64(h, 0u, -4, vs, cs, 2u));
+
+  // Add integer x2 AFTER slack creation (var_id == 3)!
+  u32 x2 = sundance_lira_add_var(h, 1u, 52u, 1u);
+  if (x2 <= x1 + 1u) { return 301ULL; }
+
+  sundance_lira_push(h);
+  // 2 * x2 >= 1 and 2 * x2 <= 1 => x2 = 1/2 (must branch & return UNSAT, NOT fractional SAT!)
+  vs[0u] = x2; cs[0u] = -2;
+  sundance_lira_assert_hyp(h, sundance_lira_add_hyp_i64(h, 0u, 1, vs, cs, 1u));
+  vs[0u] = x2; cs[0u] = 2;
+  sundance_lira_assert_hyp(h, sundance_lira_add_hyp_i64(h, 0u, -1, vs, cs, 1u));
+  if (sundance_lira_check_lira(h) != 20ULL) { return 302ULL; }
+  sundance_lira_backtrack(h, 0u);
+
+  // Add another post-slack integer var x3, force x0=0, x1=2, x2=1, x3=1
+  u32 x3 = sundance_lira_add_var(h, 1u, 53u, 1u);
+  vs[0u] = x0; cs[0u] = 1;
+  sundance_lira_assert_hyp(h, sundance_lira_add_hyp_i64(h, 2u, 0, vs, cs, 1u));
+  vs[0u] = x1; cs[0u] = 1;
+  sundance_lira_assert_hyp(h, sundance_lira_add_hyp_i64(h, 2u, -2, vs, cs, 1u));
+  vs[0u] = x2; cs[0u] = -1;
+  sundance_lira_assert_hyp(h, sundance_lira_add_hyp_i64(h, 1u, 0, vs, cs, 1u));
+  vs[0u] = x2; cs[0u] = 1;
+  sundance_lira_assert_hyp(h, sundance_lira_add_hyp_i64(h, 1u, -2, vs, cs, 1u));
+  vs[0u] = x3; cs[0u] = 1;
+  sundance_lira_assert_hyp(h, sundance_lira_add_hyp_i64(h, 2u, -1, vs, cs, 1u));
+
+  if (sundance_lira_check_lira(h) != 10ULL) { return 303ULL; }
+  u32 *pairs = reinterpret_cast<u32 *>(&tab->limb_scr[460u]);
+  u32 np = sundance_lira_no_discover(h, pairs, 8u);
+  if (np != 1u || pairs[0u] != x2 || pairs[1u] != x3) { return 304ULL; }
+  u32 *tri = reinterpret_cast<u32 *>(&tab->limb_scr[480u]);
+  if (sundance_lira_no_trichotomy(h, x0, x2, tri) != 1u) { return 305ULL; }
+  // Internal slack var_id == 2 must be rejected by Nelson-Oppen queries!
+  if (sundance_lira_no_implied_eq(h, 2u, x0) != 0u) { return 306ULL; }
+  if (sundance_lira_no_trichotomy(h, 2u, x0, tri) != 0u) { return 307ULL; }
+  vs[0u] = x2; cs[0u] = 1;
+  sundance_lira_assert_hyp(h, sundance_lira_add_hyp_i64(h, 2u, -1, vs, cs, 1u));
+  if (sundance_lira_no_implied_eq(h, x2, x3) != 1u) { return 308ULL; }
+
+  // Part B: var_is_elim in Nelson-Oppen implied_eq & trichotomy
+  u64 h2 = sundance_lira_ctx_new(pool + half, half, 32u, 256u, 4096u);
+  if (h2 == 0ULL) { return 0ULL; }
+  LiraTableau *tab2 = reinterpret_cast<LiraBbState *>(h2)->tab;
+  u32 *vs2 = reinterpret_cast<u32 *>(&tab2->limb_scr[360u]);
+  i64 *cs2 = reinterpret_cast<i64 *>(&tab2->limb_scr[384u]);
+  u32 u = sundance_lira_add_var(h2, 0u, 60u, 1u);
+  u32 v = sundance_lira_add_var(h2, 0u, 61u, 1u);
+  u32 z = sundance_lira_add_var(h2, 0u, 62u, 1u);
+  vs2[0u] = z; vs2[1u] = u; cs2[0u] = 1; cs2[1u] = -1;
+  u32 heq = sundance_lira_add_hyp_i64(h2, 2u, 0, vs2, cs2, 2u);
+  if (sundance_lira_eq_elim(h2, heq) != 1u) { return 309ULL; }
+  if (sundance_lira_no_implied_eq(h2, z, u) != 1u) { return 310ULL; }
+  if (sundance_lira_no_implied_eq(h2, z, v) != 0u) { return 311ULL; }
+  u32 *tri2 = reinterpret_cast<u32 *>(&tab2->limb_scr[480u]);
+  if (sundance_lira_no_trichotomy(h2, u, z, tri2) != 1u) { return 312ULL; }
+  sundance_lira_push(h2);
+  sundance_lira_assert_hyp(h2, tri2[0u]);
+  if (sundance_lira_check_lira(h2) != 20ULL) { return 313ULL; }
+  sundance_lira_backtrack(h2, 0u);
+  sundance_lira_push(h2);
+  sundance_lira_assert_hyp(h2, tri2[2u]);
+  if (sundance_lira_check_lira(h2) != 20ULL) { return 314ULL; }
+  sundance_lira_backtrack(h2, 0u);
+  sundance_lira_push(h2);
+  sundance_lira_assert_hyp(h2, tri2[1u]);
+  if (sundance_lira_check_lira(h2) != 10ULL) { return 315ULL; }
+  return 10ULL;
+}
+
+} // namespace sundance::lira
+"
+
 private def testSuiteMod : LeanQbe.T.Module :=
-  { fns := sundanceLiraFullFns ++ lira_test_scens_fns, externs := [], exits := [] }
+  { fns := sundanceLiraFullFns ++ lira_test_scens_fns ++ lira_regress_scens_fns
+    externs := []
+    exits := [] }
 
 #guard testSuiteMod.checkAcyclic == true
 #guard testSuiteMod.externs.isEmpty
@@ -510,8 +697,20 @@ private def run4BothParity (fn : Sym) (poolCap outCap : Nat) : IO (UInt64 × Byt
   | none => throw (IO.userError "scen_ord1_diff_logic: decodeCertBytes? failed")
   | some cert =>
     unless cert.steps.size == 1 &&
+        cert.steps[0]!.hdr.concl == noneId &&
         routeAuxSubKind cert.steps[0]!.hdr.opc cert.steps[0]!.hdr.flags == some .ord1 do
       throw (IO.userError "scen_ord1_diff_logic: unexpected CPCP step routing")
+    let aux1 := ByteArray.mk cert.aux.toArray
+    let nOrdVars := (readU32LE aux1 4).toNat
+    let ordLen := (cert.steps[0]!.args[1]!).toNat
+    let vmapOff := LeanQbe.T.Examples.Cpc.Wire.align8 ordLen
+    unless nOrdVars == 3 && vmapOff + (nOrdVars + 2) * 4 <= aux1.size &&
+        readU32LE aux1 vmapOff == 0 && readU32LE aux1 (vmapOff + 4) == 0 do
+      throw (IO.userError "scen_ord1_diff_logic: malformed ORD1 vmap in AUX")
+    for ov in [0:nOrdVars] do
+      let tid := readU32LE aux1 (vmapOff + (2 + ov) * 4)
+      unless tid == 10 || tid == 11 || tid == 12 do
+        throw (IO.userError s!"scen_ord1_diff_logic: unexpected ORD1 vmap tid {tid}")
 
   -- 2. Scenario 2: QF_LRA QDelta strict (<) + EqElim + rational LCM -> LFK1 (flags=0)
   let (r2, out2) ← run4BothParity "scen_lra_qdelta_eqelim" poolSz 2048
@@ -548,7 +747,7 @@ private def run4BothParity (fn : Sym) (poolCap outCap : Nat) : IO (UInt64 × Byt
     throw (IO.userError s!"scen_lfk_bignum_chain expected 20, got {r3Flat}")
   verifyWitnessBundle "scen_lfk_bignum_chain(2^105)" out3Flat (some 2) (some 2)
 
-  -- 4. Scenario 4: QF_LIA iterative B&B pruned tree -> CPCP BbTreeNode[] + intTightUb/Lb + LFK1!
+  -- 4. Scenario 4: QF_LIA iterative B&B pruned tree -> CPCP BbTreeNode[] + vmap + LFK1!
   let (r4, out4) ← run4BothParity "scen_lia_bb_pruned_tree" poolSz 4096
   unless (r4 &&& 0xFFFFFFFF) == 20 do
     throw (IO.userError s!"scen_lia_bb_pruned_tree expected 20, got {r4 &&& 0xFFFFFFFF}")
@@ -557,13 +756,13 @@ private def run4BothParity (fn : Sym) (poolCap outCap : Nat) : IO (UInt64 × Byt
   match decodeCertBytes? (out4.extract 2048 (2048 + cpcpLen4)).data.toList with
   | none => throw (IO.userError "scen_lia_bb_pruned_tree: decodeCertBytes? failed")
   | some cert =>
-    unless cert.steps.size >= 3 do
-      throw (IO.userError "scen_lia_bb_pruned_tree: expected intTightUb/Lb + subLia steps")
-    let hasUb := cert.steps.any (fun s => s.hdr.opc == 0x0093)
-    let hasLb := cert.steps.any (fun s => s.hdr.opc == 0x0094)
-    let lastStep := cert.steps[cert.steps.size - 1]!
-    unless hasUb && hasLb && routeAuxSubKind lastStep.hdr.opc lastStep.hdr.flags == some .liaBb do
-      throw (IO.userError "scen_lia_bb_pruned_tree: missing intTightUb/Lb or subLia step")
+    let hasTight := cert.steps.any (fun s => s.hdr.opc == 0x0093 || s.hdr.opc == 0x0094)
+    unless !hasTight && cert.steps.size == 1 do
+      throw (IO.userError "scen_lia_bb_pruned_tree: unexpected standalone TIGHT steps in CPCP")
+    let lastStep := cert.steps[0]!
+    unless lastStep.hdr.concl == noneId &&
+        routeAuxSubKind lastStep.hdr.opc lastStep.hdr.flags == some .liaBb do
+      throw (IO.userError "scen_lia_bb_pruned_tree: bad subLia step header")
     match lastStep.subLiaBbArgs? with
     | none => throw (IO.userError "scen_lia_bb_pruned_tree: bad subLiaBbArgs")
     | some bbArgs =>
@@ -580,9 +779,21 @@ private def run4BothParity (fn : Sym) (poolCap outCap : Nat) : IO (UInt64 × Byt
             let pBA := auxBA.extract nd.w1.toNat (nd.w1.toNat + nd.w2.toNat)
             let cBA := auxBA.extract nd.w3.toNat (nd.w3.toNat + nd.w4.toNat)
             verifyLfk1Bytes s!"cpcp_bb_leaf#{idx}" pBA cBA 1
+            let lfkNVars := (readU32LE pBA 4).toNat
+            let vOff := LeanQbe.T.Examples.Cpc.Wire.align8 (nd.w3.toNat + nd.w4.toNat)
+            unless lfkNVars >= 2 && vOff + (lfkNVars + 1) * 4 <= auxBA.size &&
+                readU32LE auxBA vOff == 0 && readU32LE auxBA (vOff + 4) == 0 do
+              throw (IO.userError s!"scen_lia_bb_pruned_tree: missing/invalid leaf#{idx} vmap")
+            for lv in [1:lfkNVars] do
+              let vtid := readU32LE auxBA (vOff + (1 + lv) * 4)
+              unless vtid == 30 || vtid == 31 do
+                throw (IO.userError s!"scen_lia_bb_pruned_tree: bad leaf vmap tid {vtid}")
           | .splitInt =>
             unless nd.w4.toNat < idx && nd.w5.toNat < idx do
               throw (IO.userError "scen_lia_bb_pruned_tree: non-topological splitInt children!")
+            unless (nd.w1 == 30 || nd.w1 == 31) && nd.w2.toNat < cert.litX.size &&
+                bbSplitBound cert.litX nd == 0 do
+              throw (IO.userError "scen_lia_bb_pruned_tree: splitInt StepSound.bbSplitBound fail")
 
   -- 5. Scenario 5: Mixed QF_LIRA SAT + Nelson-Oppen discovery + SimplexScopeGuard RAII + trichotomy
   let m5 : Mem 64 := (List.replicate (poolSz + 64) (0 : UInt8)).At 0#64
@@ -625,6 +836,147 @@ private def run4BothParity (fn : Sym) (poolCap outCap : Nat) : IO (UInt64 × Byt
   | _ => throw (IO.userError "sundance_lira_solve_smt2: FastInterp failed")
   verifyWitnessBundle "smt2_inst_2_3_unsat" out6Flat none none
 
+/-! ## 3b. S-1, S-2, S-3 Soundness Regression Tests (`FlatInterp` & `FastInterp` Parity) -/
+
+private def runSmt2BothParity (progF : FastInterp.Prog) (label : String)
+    (inBytes : ByteArray) : IO (UInt64 × ByteArray) := do
+  let inBase := 0x100
+  let outBase := 0x2000
+  let outCap := 1024
+  let heapBase := 0x3000
+  let heapCap := 524288
+  let mut memArr : Array UInt8 := Array.replicate (heapBase + heapCap + 64) 0
+  for i in [0:inBytes.size] do memArr := memArr.set! (inBase + i) (inBytes.get! i)
+  let m0 : Mem 64 := memArr.toList.At 0#64
+  let (rcFlat, outFlat) ← match interpModule testSuiteMod 12000000 "sundance_lira_solve_smt2"
+      [i64, i64, i64, i64, i64, i64] [i64]
+      (BitVec.ofNat 64 inBase, BitVec.ofNat 64 inBytes.size,
+       BitVec.ofNat 64 outBase, BitVec.ofNat 64 outCap,
+       BitVec.ofNat 64 heapBase, BitVec.ofNat 64 heapCap, ()) m0 with
+    | .ok (r, ()) m' => pure (r.toNat.toUInt64, extractMemBytes m' outBase outCap)
+    | _ => throw (IO.userError s!"{label}: FlatInterp failed")
+  match FastInterp.AVM.run progF 12000000 (FastInterp.AVM.init progF "sundance_lira_solve_smt2"
+      [inBase.toUInt64, inBytes.size.toUInt64, outBase.toUInt64, outCap.toUInt64,
+       heapBase.toUInt64, heapCap.toUInt64] m0) with
+  | .done [rcFi] m' =>
+    unless rcFi == rcFlat && (extractMemBytes m' outBase outCap).data == outFlat.data do
+      throw (IO.userError s!"{label}: FlatInterp/FastInterp parity mismatch!")
+  | _ => throw (IO.userError s!"{label}: FastInterp failed")
+  return (rcFlat, outFlat)
+
+#eval show IO Unit from do
+  let poolSz := 262144
+  let prog0 ← match FastInterp.compile testSuiteMod with
+    | .ok p => pure p
+    | .error e => throw (IO.userError s!"FastInterp.compile: {repr e}")
+  let progF := FastInterp.fuse prog0
+
+  -- 1. S-1(a): PROB-bound CPCP B&B cert (ASSUME steps + PROB.lits / CERT.litX + bbSplitBound)
+  let (rS1a, outS1a) ← run4BothParity "scen_s1_prob_bound_cpcp" poolSz 4096
+  let clenA := (rS1a >>> 32).toNat
+  let clenC := (rS1a &&& 0xFFFFFFFF).toNat
+  unless clenA >= 64 && clenC >= 64 do
+    throw (IO.userError s!"scen_s1_prob_bound_cpcp failed: clenA={clenA}, clenC={clenC}")
+  match decodeCertBytes? (outS1a.extract 0 clenA).data.toList,
+        decodeCertBytes? (outS1a.extract 2048 (2048 + clenC)).data.toList with
+  | some certA, some certC =>
+    -- certA: split mag 0 resolved in PROB.lits #[2, 1, 0] at index 2 -> nLitX == 0!
+    unless certA.hdr.nLitX == 0 && certA.steps.size == 5 do
+      throw (IO.userError "certA: expected nLitX=0 and 4 ASSUME + 1 SUB_LIA steps")
+    let mut seenMask : Nat := 0
+    for p in [0:4] do
+      let asStep := certA.steps[p]!
+      unless asStep.hdr.opc == StepOp.assume.toUInt16 &&
+          asStep.prems.isEmpty && asStep.args.size == 1 do
+        throw (IO.userError s!"certA: bad ASSUME step {p}")
+      let aidx := asStep.args[0]!.toNat
+      unless aidx < 4 && asStep.hdr.concl.toNat == 4 + aidx do
+        throw (IO.userError s!"certA: bad ASSUME concl/aidx at {p}")
+      seenMask := seenMask ||| (1 <<< aidx)
+    unless seenMask == 0xF do
+      throw (IO.userError s!"certA: expected 4 distinct ASSUME indices, got mask {seenMask}")
+    let subStepA := certA.steps[4]!
+    unless routeAuxSubKind subStepA.hdr.opc subStepA.hdr.flags == some .liaBb &&
+        subStepA.hdr.concl == 1 && subStepA.prems == #[0, 1, 2, 3] do
+      throw (IO.userError "certA: bad SUB_LIA concl/prems")
+    match subStepA.subLiaBbArgs? >>= fun a => decodeBbTree? certA.aux a.treeOff a.nNodes with
+    | none => throw (IO.userError "certA: decodeBbTree? failed")
+    | some nodesA =>
+      let probLitsA : Array UInt64 := #[2, 1, 0]
+      for nd in nodesA do
+        if nd.tag == .splitInt then
+          unless nd.w2 == 2 && bbSplitBound probLitsA nd == 0 &&
+              bbSplitBound (probLitsA ++ certA.litX) nd == 0 do
+            throw (IO.userError "certA: splitInt PROB.lits bbSplitBound mismatch!")
+    -- certC: split mag 0 appended to CERT.litX after PROB.lits #[2, 1] -> nLitX == 1, w2 == 2!
+    unless certC.hdr.nLitX == 1 && certC.litX == #[0] && certC.steps.size == 5 do
+      throw (IO.userError "certC: expected nLitX=1 with litX=#[0]")
+    match certC.steps[4]!.subLiaBbArgs? >>= fun a => decodeBbTree? certC.aux a.treeOff a.nNodes with
+    | none => throw (IO.userError "certC: decodeBbTree? failed")
+    | some nodesC =>
+      let extLitsC : Array UInt64 := #[2, 1] ++ certC.litX
+      for nd in nodesC do
+        if nd.tag == .splitInt then
+          unless nd.w2 == 2 && bbSplitBound extLitsC nd == 0 do
+            throw (IO.userError "certC: splitInt extendDag lits bbSplitBound mismatch!")
+  | _, _ => throw (IO.userError "scen_s1_prob_bound_cpcp: decodeCertBytes? failed")
+
+  -- 2. S-1(b): Multi-limb (> 2^64) floor_bi fails closed on CPCP emission (no mod-2^64 truncation!)
+  let (rS1b, _) ← run4BothParity "scen_s1_multilimb_floor_failclosed" 524288 2048
+  unless rS1b == 20 do
+    throw (IO.userError s!"scen_s1_multilimb_floor_failclosed expected 20, got {rS1b}")
+
+  -- 3. S-3: Incremental post-slack integer B&B + Nelson-Oppen on eliminated variables
+  let mS3 : Mem 64 := (List.replicate (524288 + 64) (0 : UInt8)).At 0#64
+  let rcS3Flat ← match interpModule testSuiteMod 10000000 "scen_s3_post_slack_and_eqelim_no"
+      [i64, i64] [i64] (0#64, BitVec.ofNat 64 524288, ()) mS3 with
+    | .ok (r, ()) _ => pure r.toNat.toUInt64
+    | _ => throw (IO.userError "scen_s3_post_slack_and_eqelim_no: FlatInterp failed")
+  match FastInterp.AVM.run progF 10000000 (FastInterp.AVM.init progF
+      "scen_s3_post_slack_and_eqelim_no" [0, 524288] mS3) with
+  | .done [rcS3Fi] _ =>
+    unless rcS3Flat == 10 && rcS3Fi == 10 do
+      throw (IO.userError s!"scen_s3_post_slack_and_eqelim_no failed: {rcS3Flat} / {rcS3Fi}")
+  | _ => throw (IO.userError "scen_s3_post_slack_and_eqelim_no: FastInterp failed")
+
+  -- 4. S-2(a): (= x y) ∧ (distinct x y) MUST be UNSAT (20), NEVER false SAT (10)!
+  let (rcDist, outDist) ← runSmt2BothParity progF "s2_eq_and_distinct"
+    ("(set-logic QF_LIA)\n(declare-const x Int)\n(declare-const y Int)\n" ++
+     "(assert (and (= x y) (distinct x y)))\n").toUTF8
+  unless rcDist == 20 do
+    throw (IO.userError s!"s2_eq_and_distinct expected UNSAT(20), got {rcDist}")
+  verifyWitnessBundle "s2_eq_and_distinct" outDist none none
+
+  -- 5. S-2(b): Unsupported Int/Real/Bool ops MUST fail closed (0 = UNKNOWN), NEVER false SAT (10)!
+  for (lbl, smt) in
+      [ ("s2_abs_unsat",
+         "(set-logic QF_LIA)\n(declare-const x Int)\n(assert (< (abs x) 0))\n")
+      , ("s2_to_int_unsat",
+         "(set-logic QF_LIRA)\n(declare-const r Real)\n" ++
+         "(assert (and (= r 0.5) (= (to_int r) 5)))\n")
+      , ("s2_ite_unsat",
+         "(set-logic QF_LIA)\n(declare-const c Bool)\n(assert (= (ite c 1 2) 3))\n")
+      , ("s2_bool_uf_unsat",
+         "(set-logic ALL)\n(declare-fun p (Int) Bool)\n" ++
+         "(assert (and (p 0) (not (p 0))))\n") ] do
+    let (rcU, _) ← runSmt2BothParity progF lbl smt.toUTF8
+    unless rcU == 0 do
+      throw (IO.userError s!"{lbl}: expected fail-closed UNKNOWN(0), got {rcU}")
+
+  -- 6. S-2(c): Malformed CPC1 binary PROB with REAL_LIT a1 == 1 MUST fail closed (0), zero OOB!
+  let badSorts : Array SortRec :=
+    #[⟨0, .bool, 0, 0⟩, ⟨1, .int, 0, 0⟩, ⟨2, .real, 0, 0⟩]
+  let badNodes : Array NodeRec :=
+    #[ ⟨0, 0, NodeOp.boolTrue.toUInt16, .inline0, 0⟩
+     , ⟨0, 0, NodeOp.boolFalse.toUInt16, .inline0, 0⟩
+     , ⟨0, 1, NodeOp.realLit.toUInt16, .literal, 2⟩
+     , ⟨2, 2, NodeOp.eq.toUInt16, .inline2, 0⟩ ]
+  let badProb := mkSundanceProb badSorts #[] badNodes #[] #[42] #[3] #[]
+  let badProbBA := ByteArray.mk (encodeProbBytes badProb).toArray
+  let (rcBadReal, _) ← runSmt2BothParity progF "s2_cpc1_reallit_a1_eq_1" badProbBA
+  unless rcBadReal == 0 do
+    throw (IO.userError s!"s2_cpc1_reallit_a1_eq_1: expected fail-closed 0, got {rcBadReal}")
+
 /-! ## 4. `PrintC` C99 + ASan/UBSan + Upstream Corpus + 1,125 Differential Fuzz vs `Fraction` -/
 
 private def dedupFnsKeepFirst (fns : List Fn) : List Fn :=
@@ -632,7 +984,8 @@ private def dedupFnsKeepFirst (fns : List Fn) : List Fn :=
 
 private def combinedLiraC99Mod : LeanQbe.T.Module :=
   { fns := dedupFnsKeepFirst
-      (lfkModule.fns ++ ordC0_module.fns ++ sundanceLiraFullFns ++ lira_test_scens_fns)
+      (lfkModule.fns ++ ordC0_module.fns ++ sundanceLiraFullFns ++
+       lira_test_scens_fns ++ lira_regress_scens_fns)
     externs := []
     exits := [] }
 
@@ -793,6 +1146,70 @@ int main(int argc, char **argv) {
     ASSERT((rk & 0xFFFFFFFFULL) == 20ULL && (rk >> 32) > 24ULL);
     verify_bundle_c(out_buf, rk >> 32, chk_work, 524288ULL, &lfk0_cnt, &lfk1_cnt, &ord1_cnt);
   }
+  {
+    /* S-1, S-2, S-3 ASan+UBSan regression checks */
+    memset(pool, 0, pool_sz);
+    uint64_t r_s1a = scen_s1_prob_bound_cpcp((uint64_t)(uintptr_t)pool, 524288ULL,
+                                             (uint64_t)(uintptr_t)out_buf, 65536ULL);
+    ASSERT((r_s1a >> 32) >= 64ULL && (r_s1a & 0xFFFFFFFFULL) >= 64ULL);
+    memset(pool, 0, pool_sz);
+    uint64_t r_s1b = scen_s1_multilimb_floor_failclosed((uint64_t)(uintptr_t)pool, 524288ULL,
+                                                        (uint64_t)(uintptr_t)out_buf, 65536ULL);
+    ASSERT(r_s1b == 20ULL);
+    memset(pool, 0, pool_sz);
+    ASSERT(scen_s3_post_slack_and_eqelim_no((uint64_t)(uintptr_t)pool, 524288ULL) == 10ULL);
+
+    const char *unsat_smts[] = {
+      \"(set-logic QF_LIA)(declare-const x Int)(declare-const y Int)\"
+      \"(assert (and (= x y) (distinct x y)))\",
+      \"(set-logic QF_UF)(declare-const a Bool)(declare-const b Bool)(declare-const c Bool)\"
+      \"(assert (distinct a b c))\",
+      \"(set-logic QF_LIA)(declare-const x Int)(declare-const y Int)(declare-const z Int)\"
+      \"(assert (and (>= x 0) (<= x 1) (>= y 0) (<= y 1) (>= z 0) (<= z 1) (distinct x y z)))\"
+    };
+    for (size_t ui = 0u; ui < 3u; ui++) {
+      memset(pool, 0, 1048576u);
+      uint64_t rc_u = sundance_lira_solve_smt2((uint64_t)(uintptr_t)unsat_smts[ui],
+                                               (uint64_t)strlen(unsat_smts[ui]),
+                                               (uint64_t)(uintptr_t)out_buf, 65536ULL,
+                                               (uint64_t)(uintptr_t)pool, 1048576ULL);
+      ASSERT(rc_u == 20ULL);
+    }
+    {
+      const char *uf_sat_smt =
+        \"(set-logic QF_UFLIA)(declare-fun f (Int) Int)(declare-const x Int)(declare-const y Int)\"
+        \"(assert (and (= (f x) 3) (= (f y) 4)))\";
+      memset(pool, 0, 1048576u);
+      uint64_t rc_s = sundance_lira_solve_smt2((uint64_t)(uintptr_t)uf_sat_smt,
+                                               (uint64_t)strlen(uf_sat_smt),
+                                               (uint64_t)(uintptr_t)out_buf, 65536ULL,
+                                               (uint64_t)(uintptr_t)pool, 1048576ULL);
+      ASSERT(rc_s == 10ULL);
+    }
+
+    const char *failclosed_smts[] = {
+      \"(set-logic QF_LIA)(declare-const x Int)(assert (< (abs x) 0))\",
+      \"(set-logic QF_LIRA)(declare-const r Real)(assert (and (= r 0.5) (= (to_int r) 5)))\",
+      \"(set-logic QF_LIRA)(declare-const r Real)(assert (and (= r 0.5) (is_int r)))\",
+      \"(set-logic QF_LIA)(declare-const c Bool)(assert (= (ite c 1 2) 3))\",
+      \"(set-logic QF_UF)(declare-sort U 0)(declare-const a U)(declare-const b U)\"
+      \"(assert (and (= a b) (distinct a b)))\",
+      \"(set-logic QF_LIA)(declare-const x Int)(assert (= x (- 9223372036854775808)))\",
+      \"(set-logic QF_LIA)(declare-const x Int)(assert (= x 100000000000000000000))\",
+      \"(set-logic QF_LIA)(declare-const x Int)\"
+      \"(assert (> (* 4000000000 (* 4000000000 x)) 1))\",
+      \"(set-logic ALL)(declare-const x Int)(declare-const y Int)\"
+      \"(assert (= y 0))(assert (= (div x 0) 1))(assert (= (div x y) 2))\"
+    };
+    for (size_t fi = 0u; fi < 9u; fi++) {
+      memset(pool, 0, 1048576u);
+      uint64_t rc_f = sundance_lira_solve_smt2((uint64_t)(uintptr_t)failclosed_smts[fi],
+                                               (uint64_t)strlen(failclosed_smts[fi]),
+                                               (uint64_t)(uintptr_t)out_buf, 65536ULL,
+                                               (uint64_t)(uintptr_t)pool, 1048576ULL);
+      ASSERT(rc_f == 0ULL);
+    }
+  }
 
   uint64_t seed = 0x51A9E1A7C0FFEE15ULL;
   uint32_t sat_tot = 0u, unsat_tot = 0u;
@@ -892,7 +1309,8 @@ int main(int argc, char **argv) {
       verify_bundle_c(out_buf, wlen, chk_work, 524288ULL, &lfk0_cnt, &lfk1_cnt, &ord1_cnt);
       uint64_t clen = sundance_lira_emit_cpcp_cert(h, (uint64_t)(uintptr_t)out_buf,
                                                    65536ULL, allow_ord);
-      ASSERT(clen >= 64ULL && rd_u32(out_buf) == 0x50435043u);
+      ASSERT(clen >= 64ULL && rd_u32(out_buf) == 0x50435043u &&
+             rd_u32(out_buf + 28ULL) == 1u && rd_u32(out_buf + 44ULL) >= 24u);
       fprintf(tf, \"RES 20\\n\");
     }
   }
