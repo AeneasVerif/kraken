@@ -37,15 +37,19 @@ Verifies `PR-FI8b1` (`LeanQbe.T.FastInterp.SlotAlloc`, `SlotAllocWfLemmas`, `Slo
    across raw, `slotAlloc`, `slotAlloc.fuse`, and `fiPrepass + slotAlloc.fuse`.
 3. `zext`-before-`shlI 2` & `incjlt` synergy test confirming `slotAlloc` eliminates `.zext`
    (`zext -> 0`), shrinks `numSlots`, and unlocks `ld4x` + `incjlt` when `fuse (slotAlloc P)` runs.
-4. Real `455`-function `kissatFiOptDualMod`:
+4. Real `419`-function `kissatFiOptDualMod`:
    - Opaque theorem instantiation `kissatOptDual_slotAlloc_fuse_sound` (zero kernel unfolding).
-   - Live `#guard` verifying `455/455` functions pass `allocFn` + `checkFnSlotAlloc`, exact
-     `sumSlots` (`26101 -> 8058`), `maxSlots` (`266 -> 80`), `numSlots ≤ 16` (`75 -> 269`),
-     `.zext` (`4383 -> 9`), `.mov` (`17849 -> 2986`), `SA+FUSE` code size (`98078 -> 73188`),
-     `divConstFlat` reduction (`.udiv = 8`, `.urem = 3`),
-     preserved `ld`/`st` superinstructions + `817` `incjlt`s, and live verified
+   - Live `#guard` verifying `419/419` functions pass `allocFn` + `checkFnSlotAlloc`, exact
+     `sumSlots` (`23207 -> 7306`), `maxSlots` (`275 -> 82`), `numSlots ≤ 16` (`73 -> 252`),
+     `.zext` (`3862 -> 1`), `.mov` (`15667 -> 2946`), `SA+FUSE` code size (`85002 -> 63558`),
+     `divConstFlat` reduction (`.udiv = 13`, `.urem = 2`),
+     preserved `ld`/`st` superinstructions + `741` `incjlt`s, loop-weighted low-slot
+     coverage (`<5 ≥ 40%`, `<6 ≥ 47%`, `<8 ≥ 60%`), and live verified
      `runFastInterpRc` on `php_4_3.cnf -> 20` and `r3sat_75_320_sat.cnf -> 10`.
-5. Single-line `#print axioms` audit (`<= std3`) on EVERY exported theorem/def in
+5. Hot-loop low-slot (`0..4` / `0..7`) packing regression tests confirming repeated `pureConst`
+   slots do not steal `s0..s7` from hot loop webs and cold multi-slot call slices do not drag
+   hot loop webs out of `0..4`.
+6. Single-line `#print axioms` audit (`<= std3`) on EVERY exported theorem/def in
    `SlotAllocWfLemmas` and `SlotAllocLemmas`.
 -/
 
@@ -98,6 +102,37 @@ private def countUdiv (code : Array Instr) : Nat :=
 
 private def countUrem (code : Array Instr) : Nat :=
   code.foldl (fun c ins => match ins with | .urem .. => c + 1 | _ => c) 0
+
+private def instrAllSlots (fns : Array FnInfo) (fn : FnInfo) (ins : Instr) : List Nat :=
+  let uses := instrUses fns fn ins
+  let d0 := match instrDef0? ins with | some s => [s.toNat] | none => []
+  let d1 := match instrDef1? ins with | some s => [s.toNat] | none => []
+  let cret := match ins with
+    | .call fnIdx _ retBase =>
+      match fns[fnIdx.toNat]? with
+      | some c => (List.range c.retCount.toNat).map (retBase.toNat + ·)
+      | none => []
+    | _ => []
+  uses ++ d0 ++ d1 ++ cret
+
+/-- Loop-weighted operand slot coverage `(lt5, lt6, lt8, total)` across all functions in `P`. -/
+private def weightedSlotCoverage (P : Prog) : Nat × Nat × Nat × Nat := Id.run do
+  let mut w5 := 0
+  let mut w6 := 0
+  let mut w8 := 0
+  let mut wt := 0
+  for fi in [:P.fns.size] do
+    let fn := P.fns[fi]!
+    let sl := extractSlice P.code fn
+    let pws := computePcWeights fn.entry.toNat sl
+    for k in [:sl.size] do
+      let w := pws.getD k 1
+      for s in instrAllSlots P.fns fn sl[k]! do
+        wt := wt + w
+        if s < 5 then w5 := w5 + w
+        if s < 6 then w6 := w6 + w
+        if s < 8 then w8 := w8 + w
+  return (w5, w6, w8, wt)
 
 /-! ## 1. Differential `collatzFiMod`: Raw vs `slotAlloc` vs `slotAlloc.fuse` -/
 
@@ -390,10 +425,58 @@ private def zextBlockProg : Prog := {
     runRes pSaF "zext_loop" [0, 4] == some [100]
   | .error _ => false
 
-/-! ## 4. Real `455`-Fn Kissat (`kissatFiOptDualMod`): Opaque Theorem + Live `#guard` -/
+/-! ## 3b. Hot-Loop Low-Slot (`0..4` / `0..7`) Packing Regression Tests -/
+
+private def hotConstNoStealProg : Prog := {
+  -- `arity = 1` (slot 0 = n). Repeated pure constants `c1..c4` (defined twice outside loop so they
+  -- enter `hotConsts`) must NOT steal `s0..s7` from the 7 live hot loop variables (`v1..v7`).
+  code := #[
+    .movI 10 111, .movI 11 222, .movI 12 333, .movI 13 444,
+    .addM 14 0 10 fullMask64, .addM 14 14 11 fullMask64,
+    .addM 14 14 12 fullMask64, .addM 14 14 13 fullMask64,
+    .movI 1 0, .movI 2 1, .movI 3 2, .movI 4 3, .movI 5 4, .movI 6 5, .movI 7 6,
+    -- Hot loop (PC 15..25): uses/updates `1..7` and compares `1 < 0`.
+    .addM 2 2 1 fullMask64,
+    .xor 3 3 2,
+    .addM 4 4 3 fullMask64,
+    .xor 5 5 4,
+    .addM 6 6 5 fullMask64,
+    .xor 7 7 6,
+    .addI 1 1 1 fullMask64,
+    .jult 1 0 15,
+    -- Second cold use of the same 4 constants after loop so `cnts >= 2`.
+    .movI 20 111, .movI 21 222, .movI 22 333, .movI 23 444,
+    .addM 7 7 20 fullMask64, .addM 7 7 21 fullMask64,
+    .addM 7 7 22 fullMask64, .addM 7 7 23 fullMask64,
+    .addM 7 7 14 fullMask64,
+    .ret 7
+  ]
+  fns := #[⟨0, 33, 1, 1, 24⟩]
+  fnNames := #["hot_const_no_steal"]
+}
+
+#guard
+  let m : Mem 64 := ([] : List UInt8).At 0#64
+  let runRes (P : Prog) (args : List UInt64) : Option (List UInt64) :=
+    match AVM.run P 2000 (AVM.init P "hot_const_no_steal" args m) with
+    | .done vs _ => some vs
+    | _ => none
+  let pSa := FastInterp.slotAlloc hotConstNoStealProg
+  let pSaF := FastInterp.fuse pSa
+  let (w5, _, w8, wt) := weightedSlotCoverage pSaF
+  pSa.wf && pSa.closed &&
+  wt > 0 &&
+  -- All 7 hot loop variables + entry arg `0` fit completely inside `s0..s7` (`>= 95%` `<8`!).
+  w8 * 100 ≥ wt * 95 &&
+  w5 * 100 ≥ wt * 55 &&
+  [0, 1, 5, 10].all fun n =>
+    runRes hotConstNoStealProg [n] == runRes pSa [n] &&
+    runRes hotConstNoStealProg [n] == runRes pSaF [n]
+
+/-! ## 4. Real `419`-Fn Kissat (`kissatFiOptDualMod`): Opaque Theorem + Live `#guard` -/
 
 /-- Opaque theorem instantiation proving `Verified6.slotAlloc` + `Verified6.fuse` compose on
-`455`-fn `kissatFiOptDualMod` with zero kernel unfolding (`<= std3`). -/
+`419`-fn `kissatFiOptDualMod` with zero kernel unfolding (`<= std3`). -/
 private theorem kissatOptDual_slotAlloc_fuse_sound {prog : Prog}
     (hc : FastInterp.compile kissatFiOptDualMod = .ok prog)
     (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
@@ -484,7 +567,7 @@ private def r3sat75_320_sat : String :=
   "-48 -56 19 0\n24 34 74 0\n26 -29 32 0\n-45 44 14 0\n"
 
 /-- Verify that every unchanged function in `Psa` genuinely passed `allocFn` + `checkFnSlotAlloc`
-(no silent identity fallback on any of the 455 Kissat functions). -/
+(no silent identity fallback on any of the 419 Kissat functions). -/
 private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
   if P.fns.size != Psa.fns.size then return false
   for i in [:P.fns.size] do
@@ -509,20 +592,23 @@ private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
     let v0 := kissatFiOptDual_verified6 hc
     let vSa := v0.slotAllocWith Psa rfl
     let vSaF := vSa.fuseWith PsaF rfl
+    let (w5, w6, w8, wt) := weightedSlotCoverage PsaF
     let statsOk :=
-      P.fns.size == 455 &&
+      P.fns.size == 419 &&
       noFallbackCheck P Psa &&
-      sumSlots P == 26101 && sumSlots Psa == 8058 &&
-      maxSlots P == 266 && maxSlots Psa == 80 &&
-      countLe16 P == 75 && countLe16 Psa == 269 &&
-      countZext P.code == 4383 && countZext Psa.code == 9 &&
-      countMov P.code == 17849 && countMov Psa.code == 2986 &&
-      P.code.size == 129816 && Psa.code.size == 109507 &&
-      Pf.code.size == 98078 && PsaF.code.size == 73188 &&
-      countUdiv PsaF.code == 8 && countUrem PsaF.code == 3 &&
-      countLdSuper PsaF.code == countLdSuper Pf.code &&
-      countStSuper Pf.code == 1265 && countStSuper PsaF.code == 1596 &&
-      countIncJlt PsaF.code == 817
+      sumSlots P == 23207 && sumSlots Psa == 7306 &&
+      maxSlots P == 275 && maxSlots Psa == 82 &&
+      countLe16 P == 73 && countLe16 Psa == 252 &&
+      countZext P.code == 3862 && countZext Psa.code == 1 &&
+      countMov P.code == 15667 && countMov Psa.code == 2946 &&
+      P.code.size == 112721 && Psa.code.size == 95226 &&
+      Pf.code.size == 85002 && PsaF.code.size == 63558 &&
+      countUdiv PsaF.code == 13 && countUrem PsaF.code == 2 &&
+      countLdSuper Pf.code == 4447 && countLdSuper PsaF.code == 4446 &&
+      countStSuper Pf.code == 1042 && countStSuper PsaF.code == 1340 &&
+      countIncJlt PsaF.code == 741 &&
+      wt > 0 &&
+      w5 * 100 ≥ wt * 40 && w6 * 100 ≥ wt * 47 && w8 * 100 ≥ wt * 60
     let phpBs := kissatFiInput1 100000000 (mkPhpDimacs 4 3).toUTF8
     let satBs := kissatFiInput1 100000000 r3sat75_320_sat.toUTF8
     let work := 2 * 1024 * 1024

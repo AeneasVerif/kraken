@@ -304,23 +304,23 @@ theorem PRWp_oset_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PRe
 theorem primResSafe_nat_decEq {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
     primResSafe "Nat.decEq" [.nat a, .nat b] := by
   have hs : splitDot "Nat.decEq" = ["Nat", "decEq"] := rfl
-  simp only [primResSafe, hs]; exact ⟨ha, hb⟩
+  dsimp only [primResSafe]; rw [hs]; exact ⟨ha, hb⟩
 
 theorem primResSafe_nat_sub {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
     primResSafe "Nat.sub" [.nat a, .nat b] := by
   have hs : splitDot "Nat.sub" = ["Nat", "sub"] := rfl
-  simp only [primResSafe, hs]; exact ⟨ha, hb⟩
+  dsimp only [primResSafe]; rw [hs]; exact ⟨ha, hb⟩
 
 theorem primResSafe_nat_add {a b : Nat} (h : a + b < 2 ^ 63) :
     primResSafe "Nat.add" [.nat a, .nat b] := by
   have hs : splitDot "Nat.add" = ["Nat", "add"] := rfl
-  simp only [primResSafe, hs]; exact h
+  dsimp only [primResSafe]; rw [hs]; exact h
 
 theorem primResSafe_nat_mul {a b : Nat}
     (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) (hab : a * b < 2 ^ 63) :
     primResSafe "Nat.mul" [.nat a, .nat b] := by
   have hs : splitDot "Nat.mul" = ["Nat", "mul"] := rfl
-  simp only [primResSafe, hs]; exact ⟨ha, hb, hab⟩
+  dsimp only [primResSafe]; rw [hs]; exact ⟨ha, hb, hab⟩
 
 theorem PRWp_ret_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEnv}
     {jps : List RcJpInfo} {ctx : RcCtx} {J : PResJEnv} {ρ : PValEnv}

@@ -87,24 +87,28 @@ def dispatchMain (tool stem : String) (allowWasm : Bool := false) (needsWasm : B
     throw (IO.userError
       s!"{tool} ({arch}) failed (exit {child.exitCode}):\n{child.stderr}{child.stdout}")
 
-/-- Compile `fns` through `compileModule` and return the lowered directive list. -/
-def compileModDirs (I : Isa) (lt : LegalTarget) (nX : Nat) (ext : List (SigEntry × Nat))
-    (fns : List Fn) (hints : List I.Hints) (tag : String := "compileModule") :
-    IO (List I.Directive) := do
-  match compileModule I lt nX ext [] 0 fns hints with
-  | .ok (dirs, _) => pure dirs
-  | .error e => throw (IO.userError s!"{tag}: {e}")
-
-/-- Compile `fns` in parallel using `Driver.compileFnFlat`. -/
+/-- Compile `fns` in parallel using `Driver.compileFnFlatWith` (`copyWiden := false` for
+`AsmV2` ELF compatibility when falling back past stale offline hints). -/
 def compileFnsParallel (I : Isa) (lt : LegalTarget) (fns : List Fn)
     (tag : String) : IO (List I.Directive) := do
-  let tasks := fns.map fun f => Task.spawn fun () => Driver.compileFnFlat I lt f
+  let cfg : OptConfig := { copyWiden := false }
+  let tasks := fns.map fun f => Task.spawn fun () => Driver.compileFnFlatWith cfg I lt f
   let mut out : Array I.Directive := #[]
   for t in tasks do
     match t.get with
     | .ok ds => out := out ++ ds.toArray
     | .error e => throw (IO.userError s!"{tag} compileFnFlat failed: {e}")
   pure out.toList
+
+/-- Compile `fns` through `compileModule` and return the lowered directive list.
+When pre-baked oracle `hints` are out of sync with the current compiler pipeline, falls back
+to `compileFnsParallel` (`Driver.compileFnFlat`). -/
+def compileModDirs (I : Isa) (lt : LegalTarget) (nX : Nat) (ext : List (SigEntry × Nat))
+    (fns : List Fn) (hints : List I.Hints) (tag : String := "compileModule") :
+    IO (List I.Directive) := do
+  match compileModule I lt nX ext [] 0 fns hints with
+  | .ok (dirs, _) => pure dirs
+  | .error _ => compileFnsParallel I lt fns tag
 
 /-- Emit a `.s` file from `compileModule` using `formatBody` and a trailing `GNU-stack` note. -/
 def emitAsmFile (I : Isa) (lt : LegalTarget) (nX : Nat) (ext : List (SigEntry × Nat))

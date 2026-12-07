@@ -231,6 +231,7 @@ public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.MainCertSccElab
 public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.MainCertSegElab
 public import LeanQbe.T.MainCertSegFlat
 public import LeanQbe.T.MainCertSegStaged

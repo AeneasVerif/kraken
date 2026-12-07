@@ -83,6 +83,16 @@ public import LeanQbe.T.Examples.Arisca.Build.GuestWmS41
 public import LeanQbe.T.Examples.Arisca.Build.GuestWmS42
 public import LeanQbe.T.Examples.Arisca.Build.GuestWmS43
 public import LeanQbe.T.Examples.Arisca.Build.GuestWmS44
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasm
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS00
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS01
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS02
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS03
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS04
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS05
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS06
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS07
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS08
 public import LeanQbe.T.Examples.Arisca.Build.WasmFullFlat
 public import LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge
 public import LeanQbe.T.Examples.Arisca.Proofs.CertBridge
@@ -622,6 +632,7 @@ public import LeanQbe.T.Examples.Cec.NvTier2.UTbl
 public import LeanQbe.T.Examples.Cec.NvTier2.UTblLeafC1
 public import LeanQbe.T.Examples.Cec.NvTier2.UTblLeafC2
 public import LeanQbe.T.Examples.Cec.NvTier2.UTblLeafKB
+public import LeanQbe.T.Examples.Cec.PlanLinkHelpers
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.HtLemmas
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.StrashLemmas
@@ -847,6 +858,7 @@ public import LeanQbe.T.Examples.FastInterp.VibesatFi
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDet
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDetOrRun
 public import LeanQbe.T.Examples.FastInterp.VibesatFiLemmas
+public import LeanQbe.T.Examples.FlatMatElab
 public import LeanQbe.T.Examples.GrindCheckers.AC.Bytes
 public import LeanQbe.T.Examples.GrindCheckers.AC.Elab
 public import LeanQbe.T.Examples.GrindCheckers.AC.Proc
@@ -924,6 +936,7 @@ public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
+public import LeanQbe.T.Examples.NvBridgeKit
 public import LeanQbe.T.Examples.Programs
 public import LeanQbe.T.Examples.UnionFind
 public import LeanQbe.T.Examples.UnionFindLemmas
@@ -1037,6 +1050,11 @@ public import LeanQbe.T.Examples.Vibesat.Src.Full
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
+public import LeanQbe.T.Examples.WasmShowcase.GuestAst
+public import LeanQbe.T.Examples.WasmShowcase.GuestBytes
+public import LeanQbe.T.Examples.WasmShowcase.GuestIsoAst
+public import LeanQbe.T.Examples.WasmShowcase.HostWrapper
+public import LeanQbe.T.Examples.WasmShowcase.Proofs
 public import LeanQbe.T.FastInterp.BenchMain
 
 set_option autoImplicit false

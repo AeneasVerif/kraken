@@ -34,14 +34,18 @@ namespace LeanQbe.T.Examples.Kissat.Src.InlPolicy
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Src.Full
 
-/-- Exact `154`-entry per-callee PGO override table for `Src.Full.kissatFns` (`418` live fns),
-combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 240`),
-`OPT-9` Arm B (`kissat_forward_scan_literal => 260`, `kissat_update_target_and_best_phases => 95`,
-`kissat_assign_unit => 0`), and live M6/M7/Fidelity PGO budgets in topological order. -/
+/-- Exact `146`-entry per-callee PGO override table for `Src.Full.kissatFns` (`418` live fns),
+combining Step-13 Tier A/B (`kissat_analyze_reason => 480`), `OPT-9` Arm B
+(`kissat_forward_scan_literal => 260`, `kissat_update_target_and_best_phases => 95`,
+`kissat_assign_unit => 0`), `W3-X64-INLINE-GPR` spill-bloat exclusions (`f64u_add => 0`,
+`f64u_msb64 => 0`, `kissat_assign_at_level => 0`, `kissat_set_watermark => 0`,
+`kissat_reset_analyzed => 0`, `kissat_forward_mark_removed_clause => 0`,
+`kissat_walk_break_value => 0`), and live M6/M7/Fidelity PGO budgets in topological order. -/
 @[expose] def kissatPgoOverrides : List (Sym × Nat) :=
-  [ ("f64u_round_pack", 0)
+  [ ("f64u_msb64", 0)
+  , ("f64u_round_pack", 0)
   , ("f64u_add_slow", 0)
-  , ("f64u_add", 165)
+  , ("f64u_add", 0)
   , ("kissat_skip_ws_comments", 45)
   , ("kissat_read_nat", 69)
   , ("kissat_next_lit", 0)
@@ -69,7 +73,7 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_bubble_down", 0)
   , ("kissat_push_heap", 0)
   , ("kissat_pop_heap", 0)
-  , ("kissat_assign_at_level", 180)
+  , ("kissat_assign_at_level", 0)
   , ("kissat_assign", 150)
   , ("kissat_update_target_and_best_phases", 95)
   , ("kissat_backtrack", 64)
@@ -84,7 +88,7 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_bump_delay", 82)
   , ("kissat_reduce_delay", 48)
   , ("kissat_get_watermark", 21)
-  , ("kissat_set_watermark", 21)
+  , ("kissat_set_watermark", 0)
   , ("kissat_decision_rate_init", 60)
   , ("kissat_decision_rate_update", 109)
   , ("kissat_decision_rate_allow", 50)
@@ -110,7 +114,7 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_reducible_sift", 103)
   , ("kissat_analyze_literal", 103)
   , ("kissat_analyze_reason", 480)
-  , ("kissat_reset_analyzed", 30)
+  , ("kissat_reset_analyzed", 0)
   , ("kissat_on_the_fly_subsume", 130)
   , ("kissat_minimize_mark", 0)
   , ("kissat_shrink_lower_literal", 0)
@@ -157,6 +161,7 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_sweep_randomize_phases", 110)
   , ("kissat_sweep_solve", 115)
   , ("kissat_forward_scan_literal", 260)
+  , ("kissat_forward_mark_removed_clause", 0)
   , ("kissat_match_ternary_clause", 115)
   , ("kissat_def_kitten_max_vars", 25)
   , ("kissat_def_kitten_add_ticks", 30)
@@ -180,7 +185,7 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_reorder_sift", 105)
   , ("kissat_walk_fit_cbval", 85)
   , ("kissat_walk_effort", 38)
-  , ("kissat_walk_break_value", 87)
+  , ("kissat_walk_break_value", 0)
   , ("kissat_walk_flip_literal", 0)
   , ("kissat_walk_save_minimum", 108) ]
 
@@ -190,11 +195,12 @@ unlisted symbols; Step-13 `OPT-9` Arm B + Tier A/B budgets for live symbols). -/
   (kissatPgoOverrides.find? (fun p => p.1 == s)).elim 15 Prod.snd
 
 /-- Canonical legacy-free `InlinePolicy` for `Src.Full.kissatModule` (`maxCallerSize := 2800`,
-`leafMax := 165`, `maxCalleeLoops := some 1`, `maxTotalDup := 1500`, `maxCallerCalls := 24`,
-and `OPT-9` Arm B `kissat_assign_unit` kept out of line). -/
+`leafMax := 75`, `maxCalleeLoops := some 1`, `maxTotalDup := 1500`, `maxCallerCalls := 24`,
+`OPT-9` Arm B `kissat_assign_unit` out of line, and `W3-X64-INLINE-GPR` high-pressure
+multi-site/soft-float callees kept out of line). -/
 @[expose] def kissatInlPolicy : InlinePolicy :=
   { budget := kissatPgoBudget
-    leafMax := 165
+    leafMax := 75
     singleSiteMax := 0
     maxCallerSize := 2800
     maxCalleeCalls := 2
@@ -204,20 +210,27 @@ and `OPT-9` Arm B `kissat_assign_unit` kept out of line). -/
     maxCallerCalls := 24
     keepOutOfLine :=
       [ "kissat_assign_unit"
+      , "kissat_assign_at_level"
       , "kissat_tiers_init"
       , "kissat_push_watch_slow"
       , "kissat_push_watch"
       , "kissat_push_heap"
       , "kissat_pop_heap"
       , "kissat_bubble_down"
+      , "kissat_set_watermark"
       , "kissat_flush_delayed_slow"
       , "kissat_flush_delayed_watches"
       , "kissat_propagate_ignore_hot"
+      , "kissat_reset_analyzed"
       , "kitten_init"
       , "kitten_flip_literal"
+      , "kissat_forward_mark_removed_clause"
+      , "kissat_walk_break_value"
       , "kissat_walk_flip_literal"
       , "kissat_next_lit"
+      , "f64u_msb64"
       , "f64u_add_slow"
+      , "f64u_add"
       , "f64u_round_pack"
       , "kissat_minimize_mark"
       , "kissat_shrink_lower_literal" ] }

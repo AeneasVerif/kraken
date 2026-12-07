@@ -2,12 +2,14 @@ module
 
 public import BvDecideQbe
 public import BvDecideQbe.AriscaFFI
+public import BvDecideQbe.AriscaRunExec
 public import BvDecideQbe.FFI
 public import BvDecideQbe.Encode
 public import BvDecideQbe.Prover
 public import BvDecideQbe.Cegar
 public import BvDecideQbeTest.TestCommon
 public meta import BvDecideQbe.AriscaFFI
+public meta import BvDecideQbe.AriscaRunExec
 public meta import BvDecideQbe.FFI
 public meta import BvDecideQbe.Encode
 public meta import BvDecideQbe.Prover
@@ -17,10 +19,11 @@ public meta import BvDecideQbeTest.TestCommon
 /-!
 # End-to-End Bundled ARiSCA Integration & Safety Suite (`BvDecideQbeTest.AriscaTest`)
 
-Verifies the full PR-4 bundled `libarisca_qbe.so` stack in-process:
+Verifies the full bundled ARiSCA + `runExec` (`LeanQbeAttest`) stack in-process:
 1. 8/16/32/64-bit `mul_comm`, `mba_mul`, and radix-4 `booth4` proved via
-   `bv_decide_qbe (arisca := some true) (ariscaProbeMs := some 0) -acNf`, with strict axiom
-   audits (`<= std3 + _leanqbe.bv_solve.ax`).
+   `bv_decide_qbe (arisca := some true) (ariscaProbeMs := some 0) -acNf` routed through
+   `LeanQbe.Attest.runExec` on `shippedAriscaWasmUnit`, with strict axiom audits
+   (`<= std3 + LeanQbeAttest`, ZERO `_leanqbe.bv_solve.ax`).
 2. `set_option bv_decide_qbe.arisca true` ambient toggle & side-condition hypothesis soundness.
 3. Repeated-call `Std.Mutex`-guarded `WasmArena` reuse (identical backing pointers, `0` churn).
 4. Fast nonequivalent design bailout (`simCex` `< 10 ms` CEX + ARiSCA internal `sim_finds_cex`).
@@ -155,14 +158,17 @@ private def runMetaGoal (prop : Expr) (qbeCtx : QbeContext) :
   let tacticCtx := mkQbeTacticContext { acNf := false }
   runPlainGrindM <| bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
 
-private def assertHasBvSolveAxiom (thmName : Name) : CoreM Unit := do
-  assertOnlyAllowedAxioms thmName
+private def assertUsesAttestNotBvSolve (thmName : Name) : CoreM Unit := do
+  assertOnlyAttestOrStd3Axioms thmName
   let axs ← collectAxioms thmName
-  let hasSolverAx := axs.any (fun nm => nm.toString.contains "_leanqbe.bv_solve.ax")
-  assertTrue s!"{thmName}: must use verified _leanqbe.bv_solve.ax (not rfl/acNf)" hasSolverAx
+  let hasAttestAx := axs.any fun nm =>
+    let s := nm.toString
+    s.contains "_interp_obs" || s.contains "_native_obs"
+  assertTrue s!"{thmName}: must use LeanQbeAttest observation axiom (not rfl/acNf)" hasAttestAx
 
 private def runAllCore : CoreM Unit := do
   -- 1. Axiom audit across all 8/16/32/64-bit mul_comm, mba_mul, booth4 theorems
+  --    (0 `_leanqbe.bv_solve.ax` conclusion axioms; strictly `<= std3 + LeanQbeAttest`).
   let thms : Array Name := #[
     ``mul_comm_8, ``mul_comm_16, ``mul_comm_32, ``mul_comm_64,
     ``mba_mul_8, ``mba_mul_16, ``mba_mul_32, ``mba_mul_64,
@@ -170,7 +176,7 @@ private def runAllCore : CoreM Unit := do
     ``mul_comm_16_ambient
   ]
   for nm in thms do
-    assertHasBvSolveAxiom nm
+    assertUsesAttestNotBvSolve nm
   assertOnlyAllowedAxioms ``hyp_guarded_mul_16
 
   -- 2. Repeated-call Std.Mutex WasmArena reuse (zero buffer reallocation across calls)
@@ -225,6 +231,7 @@ private def runAllCore : CoreM Unit := do
         let rhs ← mkAppM ``HAdd.hAdd #[ba, one64]
         mkForallFVars #[a, b] (← mkEq ab rhs)
     let axBefore := countBvSolveAxioms (← getEnv)
+    let attestBefore := countAttestObsAxioms (← getEnv)
     let callsBefore := (← getAriscaStats).calls
     let t0 ← IO.monoNanosNow
     let resBad ← runMetaGoal badMul64Prop {
@@ -236,7 +243,10 @@ private def runAllCore : CoreM Unit := do
     | .error cex =>
       assertTrue "nonequiv 64-bit mul CEX non-empty" (!cex.equations.isEmpty)
     | .ok _ => throwError "nonequiv 64-bit mul unexpectedly proved UNSAT"
-    assertTrue "nonequiv 64-bit mul emitted 0 axioms" (countBvSolveAxioms (← getEnv) == axBefore)
+    assertTrue "nonequiv 64-bit mul emitted 0 bv_solve axioms"
+      (countBvSolveAxioms (← getEnv) == axBefore)
+    assertTrue "nonequiv 64-bit mul emitted 0 attest axioms"
+      (countAttestObsAxioms (← getEnv) == attestBefore)
     assertTrue s!"simCex fast bailout skipped ARiSCA ({(← getAriscaStats).calls} == {callsBefore})"
       ((← getAriscaStats).calls == callsBefore)
     assertTrue s!"simCex fast bailout < 2000 ms (got {dtMs / 1000000} ms)"

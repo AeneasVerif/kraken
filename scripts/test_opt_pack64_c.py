@@ -74,16 +74,51 @@ def _make_synthetic_pack64_c(
 
 
 class OptPack64CTests(unittest.TestCase):
-    def test_transform_128_arms_with_cold_255_and_cse_reuse(self) -> None:
-        opcodes = list(range(41)) + [255] + list(range(41, 127))
+    def test_transform_256_arms_with_macros_and_cse_reuse(self) -> None:
+        opcodes = list(range(41)) + [255] + list(range(41, 127)) + [128, 129]
         src = _make_synthetic_pack64_c(opcodes, with_cse_reuse=True)
         out, stats = opc.transform_pack64_c(src)
         self.assertEqual(stats.func_name, "lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg")
         self.assertEqual(stats.op_var, "v_op")
-        self.assertEqual(stats.num_arms, 128)
+        self.assertEqual(stats.num_arms, 130)
+        self.assertEqual(stats.table_size, 256)
         self.assertTrue(stats.has_cold_255)
         self.assertEqual(stats.inlined_jps, 0)
-        self.assertIn(opc.OPT_MARKER, out)
+        self.assertIn(opc.OPT_MARKER_THREADED_256, out)
+        self.assertIn("_p64_jt[256]", out)
+        self.assertIn("_P64_DISPATCH();", out)
+        self.assertNotIn("goto _start;", out)
+        self.assertNotIn("v_op & 127U", out)
+        self.assertNotIn("lean_uint8_dec_eq(v_op", out)
+        for k in opcodes:
+            self.assertIn(f"_P64_CASE({k})", out)
+        # Re-materialized CSE constants for the last rung (idx=129 -> eqvar=1, prev_eq=0).
+        self.assertIn("const uint8_t v_eq129 = 1;", out)
+        self.assertIn("const uint8_t v_eq128 = 0;", out)
+
+    def test_transform_switch256_mode(self) -> None:
+        opcodes = list(range(41)) + [255] + list(range(41, 127)) + [128, 129]
+        src = _make_synthetic_pack64_c(opcodes, with_cse_reuse=True)
+        out, stats = opc.transform_pack64_c(src, mode="switch256")
+        self.assertEqual(stats.num_arms, 130)
+        self.assertEqual(stats.table_size, 256)
+        self.assertTrue(stats.has_cold_255)
+        self.assertIn(opc.OPT_MARKER_256, out)
+        self.assertIn("switch ((uint8_t)(v_op)) {", out)
+        for k in range(256):
+            self.assertIn(f"case {k}:", out)
+
+    def test_transform_128_mode_with_cold_255_and_cse_reuse(self) -> None:
+        opcodes = list(range(41)) + [255] + list(range(41, 127))
+        src = _make_synthetic_pack64_c(opcodes, with_cse_reuse=True)
+        out, stats = opc.transform_pack64_c(src, mode="128")
+        self.assertEqual(stats.func_name, "lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg")
+        self.assertEqual(stats.op_var, "v_op")
+        self.assertEqual(stats.num_arms, 128)
+        self.assertEqual(stats.table_size, 128)
+        self.assertTrue(stats.has_cold_255)
+        self.assertEqual(stats.inlined_jps, 0)
+        self.assertIn(opc.OPT_MARKER_128, out)
         self.assertIn("switch ((uint8_t)(v_op & 127U)) {", out)
         self.assertNotIn("lean_uint8_dec_eq(v_op", out)
         for k in range(128):
@@ -113,15 +148,20 @@ class OptPack64CTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate opcode 5"):
             opc.transform_pack64_c(src, min_arms=64)
 
-    def test_rejects_both_127_and_255(self) -> None:
+    def test_rejects_both_127_and_255_in_128_mode(self) -> None:
         src = _make_synthetic_pack64_c(list(range(128)) + [255])
         with self.assertRaisesRegex(ValueError, "both opcode 127 and cold escape 255"):
-            opc.transform_pack64_c(src, min_arms=64)
+            opc.transform_pack64_c(src, min_arms=64, mode="128")
 
-    def test_rejects_high_opcode_in_128_254(self) -> None:
+    def test_rejects_high_opcode_in_128_254_in_128_mode(self) -> None:
         src = _make_synthetic_pack64_c(list(range(65)) + [200])
         with self.assertRaisesRegex(ValueError, "out of 128-way range"):
-            opc.transform_pack64_c(src, min_arms=64)
+            opc.transform_pack64_c(src, min_arms=64, mode="128")
+
+    def test_rejects_out_of_u8_range_in_256_mode(self) -> None:
+        src = _make_synthetic_pack64_c(list(range(65)) + [256])
+        with self.assertRaisesRegex(ValueError, "out of 256-way uint8 range"):
+            opc.transform_pack64_c(src, min_arms=64, mode="256")
 
     def test_rejects_already_transformed_by_default(self) -> None:
         src = _make_synthetic_pack64_c(list(range(64)) + [255])
@@ -156,9 +196,11 @@ class OptPack64CTests(unittest.TestCase):
         if not c_path.is_file():
             self.skipTest("Pack64VM.c not built yet")
         out, stats = opc.transform_pack64_c(c_path.read_text(encoding="utf-8"))
-        self.assertEqual(stats.num_arms, 128)
+        self.assertGreaterEqual(stats.num_arms, 128)
+        self.assertEqual(stats.table_size, 256)
         self.assertTrue(stats.has_cold_255)
-        self.assertIn("switch ((uint8_t)(", out)
+        self.assertIn("_p64_jt[256]", out)
+        self.assertIn("_P64_DISPATCH();", out)
 
 
 if __name__ == "__main__":

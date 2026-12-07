@@ -875,7 +875,8 @@ scoped elab_rules : command
 
 private def emitStagedSegChunksPriv (segNm auxNs : Name) (b : CertBaseEnv)
     (runFnsE flatBaseE : Lean.Expr) (fnsFlatEqNm : Name)
-    (flatFnE : Lean.Expr) (sd : EvalStagedFnData) : CommandElabM Unit := do
+    (flatFnE : Lean.Expr) (sd : EvalStagedFnData) : CommandElabM Unit :=
+  withScope (fun sc => { sc with opts := Elab.async.set sc.opts false }) do
   let some ch := sd.md.chunks.head?
     | throwError "emitStagedSegChunksPriv: empty chunk list"
   let tys := mkCertTypes
