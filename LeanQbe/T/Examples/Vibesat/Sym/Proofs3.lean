@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.Sym.Proofs2
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -25,7 +26,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Vibesat.Sym
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.FC
 open LeanQbe.T.C0Step
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Vibesat.Xor

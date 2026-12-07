@@ -23,7 +23,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Vibesat.Xor
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open LeanQbe.T.C0Step LeanQbe.T.C0HeadStep
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref

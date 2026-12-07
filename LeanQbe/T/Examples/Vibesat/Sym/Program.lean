@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Sym.Elab
+import LeanQbe.T.Examples.Vibesat.Sym.Elab
 public import LeanQbe.T.Examples.Vibesat.Sym.Theory
 public import LeanQbe.T.Wasm.Contract
 public import LeanQbe.T.Logic.Mem
