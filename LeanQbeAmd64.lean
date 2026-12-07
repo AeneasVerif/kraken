@@ -239,7 +239,9 @@ public import LeanQbe.T.Amd64.ChaCha
 public import LeanQbe.T.Amd64.DebugAsm
 public import LeanQbe.T.Amd64.Determinism
 public import LeanQbe.T.Amd64.Examples.BenchWindow
+public import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe44
 public import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe51
+public import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe52
 public import LeanQbe.T.Amd64.Examples.NativeAriscaCheck
 public import LeanQbe.T.Amd64.Examples.NativeCec
 public import LeanQbe.T.Amd64.Examples.NativeCec.Check0

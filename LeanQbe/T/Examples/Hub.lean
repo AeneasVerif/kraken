@@ -928,8 +928,14 @@ public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubMath
 public import LeanQbe.T.Examples.FiatCrypto.P256ADX
 public import LeanQbe.T.Examples.FiatCrypto.P256Cert
 public import LeanQbe.T.Examples.FiatCrypto.P256Flat
+public import LeanQbe.T.Examples.FiatCrypto.Poly1305.Fe44
 public import LeanQbe.T.Examples.FiatCrypto.Poly1305.Fe44Math
+public import LeanQbe.T.Examples.FiatCrypto.Poly1305.Fe44Native
+public import LeanQbe.T.Examples.FiatCrypto.Poly1305.Fe44Spec
+public import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52
 public import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52Math
+public import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52Native
+public import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52Spec
 public import LeanQbe.T.Examples.FiatCrypto.WeightStream
 public import LeanQbe.T.Examples.FiatCrypto.WideMath.P384Curve448Math
 public import LeanQbe.T.Examples.FlatMatElab
