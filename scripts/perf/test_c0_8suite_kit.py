@@ -27,6 +27,7 @@ if str(PERF_DIR) not in sys.path:
 import analyze_c0_8suite as ana  # noqa: E402
 import bench_util as bu  # noqa: E402
 import c0_8suite_profile as prof  # noqa: E402
+import link_native  # noqa: E402
 import stage_c0_8suite_static as stg  # noqa: E402
 
 
@@ -128,6 +129,33 @@ class TestStageAndAnalyzeKit(unittest.TestCase):
         self.assertEqual(doc["arches"], ["x86_64", "aarch64"])
         self.assertEqual(len(doc["suites"]), 8)
         self.assertEqual(doc["workloads_count"], 29)
+
+    def test_link_native_includes_transitive_private_imports(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            kir = root / ".lake/build/ir"
+            (root / "LeanQbe").mkdir(parents=True)
+            (kir / "LeanQbe").mkdir(parents=True)
+            (root / "LeanQbe/Leaf.lean").write_text("module\n", encoding="utf-8")
+            (root / "LeanQbe/MetaLeaf.lean").write_text("module\n", encoding="utf-8")
+            (root / "LeanQbe/Hub.lean").write_text(
+                "module\nimport LeanQbe.Leaf\nmeta import LeanQbe.MetaLeaf\n",
+                encoding="utf-8",
+            )
+            (root / "LeanQbe/Root.lean").write_text(
+                "module\npublic import LeanQbe.Hub\n",
+                encoding="utf-8",
+            )
+            # Simulate Lean module-system setup.json omitting transitive private/meta imports.
+            (kir / "LeanQbe/Root.setup.json").write_text(
+                json.dumps({"name": "LeanQbe.Root", "importArts": {"LeanQbe.Hub": []}}),
+                encoding="utf-8",
+            )
+            closure = link_native.resolve_module_closure(root, kir, "LeanQbe.Root", {})
+            self.assertEqual(
+                closure,
+                ["LeanQbe.Leaf", "LeanQbe.MetaLeaf", "LeanQbe.Hub", "LeanQbe.Root"],
+            )
 
     def test_analytics_math_and_dual_arch_report(self) -> None:
         # 6 samples per lane -> trim(0.2) drops 1 min and 1 max, averages middle 4
