@@ -259,6 +259,7 @@ mutual
     | .arrow p fld => pure (.arrow (← lowerIVecExpr p) fld)
     | .index a i => pure (.index (← lowerIVecExpr a) (← lowerIVecExpr i))
     | .call fn isG as => pure (.call fn isG (← as.mapM lowerIVecExpr))
+    | .callExpr c as => pure (.callExpr (← lowerIVecExpr c) (← as.mapM lowerIVecExpr))
     | .methodCall o m as => pure (.methodCall (← lowerIVecExpr o) m (← as.mapM lowerIVecExpr))
     | .arrowMethodCall p m as =>
       pure (.arrowMethodCall (← lowerIVecExpr p) m (← as.mapM lowerIVecExpr))
@@ -1227,6 +1228,7 @@ mutual
     | .reinterpretCast t s =>
       pure (.reinterpretCast (← ensureBoringType curNs usings t) (← monoExpr curNs usings s))
     | .sizeofTy t => pure (.sizeofTy (← ensureBoringType curNs usings t))
+    | .alignofTy t => pure (.alignofTy (← ensureBoringType curNs usings t))
     | .sizeofExpr s => pure (.sizeofExpr (← monoExpr curNs usings s))
     | .offsetof t fld => pure (.offsetof (← ensureBoringType curNs usings t) fld)
     | .unary op s => pure (.unary op (← monoExpr curNs usings s))
@@ -1239,6 +1241,8 @@ mutual
     | .arrow p fld => pure (.arrow (← monoExpr curNs usings p) fld)
     | .index a i => pure (.index (← monoExpr curNs usings a) (← monoExpr curNs usings i))
     | .call fn isG as => pure (.call fn isG (← as.mapM (monoExpr curNs usings)))
+    | .callExpr c as =>
+      pure (.callExpr (← monoExpr curNs usings c) (← as.mapM (monoExpr curNs usings)))
     | .methodCall o m as =>
       pure (.methodCall (← monoExpr curNs usings o) m (← as.mapM (monoExpr curNs usings)))
     | .arrowMethodCall p m as =>

@@ -197,6 +197,7 @@ private partial def substExprVars (sub : Std.HashMap String CppExpr) (e : CppExp
   | .arrow p fld => .arrow (substExprVars sub p) fld
   | .index a i => .index (substExprVars sub a) (substExprVars sub i)
   | .call fn isG as => .call fn isG (as.map (substExprVars sub))
+  | .callExpr c as => .callExpr (substExprVars sub c) (as.map (substExprVars sub))
   | .methodCall o m as => .methodCall (substExprVars sub o) m (as.map (substExprVars sub))
   | .arrowMethodCall p m as =>
     .arrowMethodCall (substExprVars sub p) m (as.map (substExprVars sub))
@@ -527,6 +528,11 @@ mutual
       let c0ty ← qualTypeToLayoutC0Type sym rty
       let (sz, _) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
       pure (Int.ofNat sz)
+    | .alignofTy ty =>
+      let rty ← resolveTypeInScope sym curNs usings ty
+      let c0ty ← qualTypeToLayoutC0Type sym rty
+      let (_, al) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
+      pure (Int.ofNat al)
     | .sizeofExpr sub =>
       evalCppConstInt sym curNs usings {} (.sizeofExpr sub)
     | .offsetof ty fld =>
@@ -810,6 +816,19 @@ private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List 
       out := out ++ [other]
   return (out, consts)
 
+/-- Post-Pass-0.6 C++17 desugaring pipeline (runs after `desugarAnonNamespaces` and
+`monomorphizeTemplates`):
+1. Nested class/enum/alias flattening (`C::Sub`),
+2. Single public inheritance & inheriting constructors (`using Base::Base;`),
+3. Early `constexpr` function folding in constant declarations & enumerators. -/
+def preprocessCxx17PostMono (unit1 : CppUnit) :
+    Except String (CppUnit × ConstexprFnTable) := do
+  let u2 := flattenNestedClassTypes unit1
+  let u3 ← expandSingleInheritance u2
+  let ceFns := collectConstexprFns u3
+  let (decls4, _) := foldPreMangleDecls ceFns [] {} u3.decls
+  pure ({ decls := decls4 }, ceFns)
+
 /-- Pre-Mangle C++17 desugaring pipeline:
 1. Anonymous namespaces `namespace { ... }` -> per-TU internal `static` symbols,
 2. Nested class/enum/alias flattening (`C::Sub`),
@@ -819,11 +838,7 @@ def preprocessCxx17 (src : String) (tuIdx : Nat := 0) (unit0 : CppUnit) :
     Except String (CppUnit × ConstexprFnTable) := do
   let anonName := mkAnonNsName src tuIdx
   let u1 := desugarAnonNamespaces anonName unit0
-  let u2 := flattenNestedClassTypes u1
-  let u3 ← expandSingleInheritance u2
-  let ceFns := collectConstexprFns u3
-  let (decls4, _) := foldPreMangleDecls ceFns [] {} u3.decls
-  pure ({ decls := decls4 }, ceFns)
+  preprocessCxx17PostMono u1
 
 /-! ## 5. Post-Mangle `if constexpr` Dead-Branch Pruning & `static_assert` Checking -/
 

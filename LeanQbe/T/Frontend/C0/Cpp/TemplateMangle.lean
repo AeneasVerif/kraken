@@ -1,0 +1,181 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Frontend.C0.Syntax
+public import LeanQbe.T.Frontend.C0.Cpp.Syntax
+public import LeanQbe.T.Frontend.C0.Cpp.Mangle
+public import LeanQbe.T.Frontend.C0.Cpp.ConstEval
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+
+/-!
+# Collision-Free Canonical Template Mangling (`TemplateMangle`)
+
+Pure (non-`meta`) prefix-free, length-prefixed injective mangling for monomorphized
+C++0 template specializations (`SOUND-P0-9` / `S3-51`):
+* Nominal types are length-prefixed (`N<len><S>`), preventing collisions between
+  `Foo<A_B, C>` (`N3A_B`, `N1C`) and `Foo<A, B_C>` (`N1A`, `N3B_C`).
+* Const qualification is preserved (`K<enc>`) so `Span<const u8>` (`TKu8`) never
+  collides with `Span<u8>` (`Tu8`).
+* Negative signed NTTPs encode as `Vi<w>_n<abs>` (valid C99 identifiers with no `-`).
+* Maintains `instOrigin : HashMap String InstOriginInfo` mapping every instantiated
+  class canonical name back to `(templateCanonPath, canonArgs)` for function template
+  argument deduction, plus `emittedOrigins` collision guards.
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Frontend.C0.Cpp
+
+open LeanQbe.T.Frontend.C0
+
+/-- Canonical, normalized template argument (either a resolved type or a width-normalized NTTP). -/
+inductive CanonTemplateArg : Type
+  | typeArg (ty : QualType)
+  | valArg (ty : QualType) (val : Int)
+  deriving BEq, Inhabited, Repr
+
+/-- Provenance of a monomorphized class template specialization (used for argument deduction). -/
+structure InstOriginInfo : Type where
+  tmplCanonPath : String
+  args : List CanonTemplateArg
+  deriving BEq, Inhabited, Repr
+
+/-- Prefix-free injective encoding of a normalized `QualType` for template mangling. -/
+partial def mangleCanonType (qt : QualType) : String :=
+  let base : String := match qt.ty with
+    | .void => "v"
+    | .bool => "b"
+    | .int false w => s!"u{w}"
+    | .int true w => s!"i{w}"
+    | .f64 => "f64"
+    | .ptr e => s!"P{mangleCanonType e}"
+    | .ref e => s!"R{mangleCanonType e}"
+    | .rvalRef e => s!"RR{mangleCanonType e}"
+    | .array e len? => s!"A{len?.getD 0}_{mangleCanonType e}"
+    | .named p _ | .structTag p _ | .unionTag p _ | .enumTag p _ =>
+      let s := manglePath p
+      s!"N{s.length}{s}"
+    | .anonAggregate _ _ => "N4anon"
+    | .tuple ts => s!"Z{ts.length}{String.join (ts.map mangleCanonType)}"
+    | .optional e => s!"O{mangleCanonType e}"
+    | .expected ok err => s!"E{mangleCanonType ok}{mangleCanonType err}"
+    | .span e => s!"S{mangleCanonType e}"
+    | .uniquePtr e => s!"U{mangleCanonType e}"
+    | .boringArray e => s!"B{mangleCanonType e}"
+    | .inplaceVector e cap => s!"I{cap}_{mangleCanonType e}"
+    | .auto => "Q"
+    | .nullptrTy => "X"
+    | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "W"
+  if qt.isConst && !qt.isAnyRef then s!"K{base}" else base
+
+/-- Prefix-free injective encoding of a single `CanonTemplateArg`. -/
+def mangleCanonArg (arg : CanonTemplateArg) : String :=
+  match arg with
+  | .typeArg ty => s!"T{mangleCanonType ty}"
+  | .valArg ty val =>
+    match ty.ty with
+    | .bool => if val != 0 then "Vb1" else "Vb0"
+    | .int false w => s!"Vu{w}_{val.toNat}"
+    | .int true w =>
+      if val >= 0 then s!"Vi{w}_{val.toNat}"
+      else s!"Vi{w}_n{(-val).toNat}"
+    | .enumTag p _ | .named p _ =>
+      let s := manglePath p
+      let vs := if val >= 0 then s!"{val.toNat}" else s!"n{(-val).toNat}"
+      s!"Ve{s.length}{s}_{vs}"
+    | _ =>
+      if val >= 0 then s!"Vi64_{val.toNat}"
+      else s!"Vi64_n{(-val).toNat}"
+
+/-- Compute deterministic, prefix-free mangled specialization name for `stem` + `args`. -/
+def mangleTemplateInst (stem : String) (args : List CanonTemplateArg) : String :=
+  if args.isEmpty then s!"{stem}__t0"
+  else s!"{stem}__t{args.length}_{String.intercalate "_" (args.map mangleCanonArg)}"
+
+/-- Pretty-print a canonical template argument for diagnostics. -/
+partial def ppCanonQualType (qt : QualType) : String :=
+  let base := match qt.ty with
+    | .void => "void"
+    | .bool => "bool"
+    | .int false w => s!"u{w}"
+    | .int true w => s!"i{w}"
+    | .f64 => "f64"
+    | .ptr e => s!"{ppCanonQualType e}*"
+    | .ref e => s!"{ppCanonQualType e}&"
+    | .rvalRef e => s!"{ppCanonQualType e}&&"
+    | .array e (some n) => s!"{ppCanonQualType e}[{n}]"
+    | .array e none => s!"{ppCanonQualType e}[]"
+    | .named p _ | .structTag p _ | .unionTag p _ | .enumTag p _ => String.intercalate "::" p
+    | .optional e => s!"optional<{ppCanonQualType e}>"
+    | .expected ok err => s!"expected<{ppCanonQualType ok}, {ppCanonQualType err}>"
+    | .span e => s!"span<{ppCanonQualType e}>"
+    | .uniquePtr e => s!"UniquePtr<{ppCanonQualType e}>"
+    | .boringArray e => s!"Array<{ppCanonQualType e}>"
+    | .inplaceVector e cap => s!"InplaceVector<{ppCanonQualType e}, {cap}>"
+    | .tuple ts => s!"({String.intercalate ", " (ts.map ppCanonQualType)})"
+    | .auto => "auto"
+    | .nullptrTy => "nullptr_t"
+    | _ => "<template>"
+  if qt.isConst && !qt.isAnyRef then s!"const {base}" else base
+
+/-- Pretty-print a `CanonTemplateArg` for error messages and instantiation traces. -/
+def ppCanonArg : CanonTemplateArg → String
+  | .typeArg ty => ppCanonQualType ty
+  | .valArg ty v =>
+    match ty.ty with
+    | .bool => if v != 0 then "true" else "false"
+    | _ => toString v
+
+/-- Pretty-print a template instantiation signature `Name<arg1, arg2>`. -/
+def ppInstantiation (tmplName : String) (args : List CanonTemplateArg) : String :=
+  s!"{tmplName}<{String.intercalate ", " (args.map ppCanonArg)}>"
+
+/-- Origin and collision-detection registry for monomorphized template symbols. -/
+structure MangleRegistry : Type where
+  userNames : Std.HashSet String := {}
+  emittedOrigins : Std.HashMap String (String × List CanonTemplateArg) := {}
+  instOrigin : Std.HashMap String InstOriginInfo := {}
+  deriving Inhabited
+
+/-- Register a user-defined non-template canonical name to guard against template collisions. -/
+def MangleRegistry.recordUserName (reg : MangleRegistry) (canon : String) : MangleRegistry :=
+  { reg with userNames := reg.userNames.insert canon }
+
+/-- Check and record that `mangledCanon` uniquely represents `(tmplCanonPath, args)`.
+Fails closed if `mangledCanon` collides with a user-defined identifier or a distinct
+template instantiation! -/
+def MangleRegistry.checkAndRecord (reg : MangleRegistry) (mangledCanon : String)
+    (tmplCanonPath : String) (args : List CanonTemplateArg) (isClass : Bool) :
+    Except String MangleRegistry := do
+  if reg.userNames.contains mangledCanon then
+    let instDesc := ppInstantiation tmplCanonPath args
+    throw (s!"C++0 template mangling collision: instantiation '{instDesc}'"
+      ++ s!" collides with user-defined identifier '{mangledCanon}'")
+  if let some (prevTmpl, prevArgs) := reg.emittedOrigins.get? mangledCanon then
+    if prevTmpl != tmplCanonPath || prevArgs != args then
+      throw (s!"C++0 template mangling collision at '{mangledCanon}': " ++
+        s!"'{ppInstantiation prevTmpl prevArgs}' vs '{ppInstantiation tmplCanonPath args}'")
+    return reg
+  let reg1 := {
+    reg with emittedOrigins := reg.emittedOrigins.insert mangledCanon (tmplCanonPath, args)
+  }
+  if isClass then
+    pure { reg1 with instOrigin := reg1.instOrigin.insert mangledCanon { tmplCanonPath, args } }
+  else
+    pure reg1
+
+/-- Check whether `ty` is a valid C++0 non-type template parameter type (integral, bool, enum). -/
+def isValidNttpType (env : ConstEvalEnv) (qt : QualType) : Bool :=
+  let rqt := resolveConstAlias env qt
+  match rqt.ty with
+  | .bool | .int _ _ | .enumTag _ _ => true
+  | .named p _ => (lookupConstEnumBase? env p).isSome
+  | _ => false
+
+end LeanQbe.T.Frontend.C0.Cpp

@@ -574,6 +574,32 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
     let some ci := ctx.sym.classes.get? clsCanon | return none
     let cands := ci.methods.getD meth []
     if cands.isEmpty then
+      -- Support calling a callable functor data member (`obj.cmp(a, b)` / `ptr->cmp(a, b)`)
+      if let some fi := ci.fields.find? (·.name == meth) then
+        if fi.access == .private_ && ctx.enclosingClass != some ci.canonName then
+          throw s!"cannot access private member '{clsCanon}::{meth}' outside class '{clsCanon}'"
+        if let some fCls := classNameOfQualType? ctx.sym fi.ty.stripRef then
+          if let some fCi := ctx.sym.classes.get? fCls then
+            let callCands := fCi.methods.getD "__op_call" []
+            if !callCands.isEmpty then
+              let fIsConst := recvIsConst || fi.ty.isConst
+              let fExpr :=
+                if isArrow then CppExpr.arrow recv.expr meth else CppExpr.field recv.expr meth
+              let fTe : TypedExpr := {
+                expr := fExpr, ty := { fi.ty with isConst := fIsConst }
+                isLVal := isArrow || recv.isLVal, isMemBacked := isArrow || recv.isMemBacked
+              }
+              let (mi, finalArgs) ← resolveMethodOverload chkDef ctx fCi "__op_call"
+                callCands fIsConst false targs
+              if !mi.isConst && !fTe.isLVal then
+                throw s!"cannot call mutating 'operator()' on rvalue '{fCls}'"
+              if !mi.isConst then ctx.checkNotFrozenExpr fTe.expr
+              return some {
+                expr := .methodCall fTe.expr mi.mangledName finalArgs
+                ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
+              }
+      if meth == "__op_call" then
+        throw s!"class '{clsCanon}' has no 'operator()' member function"
       throw s!"class '{clsCanon}' has no member function '{meth}'"
     let (mi, finalArgs) ← resolveMethodOverload chkDef ctx ci meth cands recvIsConst false targs
     if !isArrow && !mi.isConst && !mi.isStatic then
@@ -680,10 +706,21 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
             expr := .call [mi.mangledName] true finalArgs
             ty := mi.retTy, isLVal := mi.retTy.isRef, isMemBacked := mi.retTy.isRef
           }
+      -- Case B.5: Calling a local/parameter functor variable `f(args...)` via `operator()`
+      if !isG && fnPath.length == 1 then
+        let nm := fnPath.head!
+        if let some lv := ctx.lookupLocal nm then
+          if (classNameOfQualType? ctx.sym lv.ty.stripRef).isSome then
+            let recv : TypedExpr := {
+              expr := .var nm, ty := lv.ty, isLVal := lv.isLVal, isMemBacked := lv.isMemBacked
+            }
+            return ← resolveMethodImpl ctx recv "__op_call" false targs
+          else
+            throw s!"local variable '{nm}' is not callable (requires class with 'operator()')"
       -- Case C: Temporary constructor call `Cls(args...)` / `ns::Cls(args...)`
       if let some clsCanon ← resolveClassInScope ctx.sym ctx.curNs ctx.curUsings fnPath isG then
         return some (← resolveCtorExpr ctx clsCanon targs)
-      -- Case D: Unqualified member call inside a class method/ctor/dtor
+      -- Case D: Unqualified member call (or callable member field) inside a class method/ctor/dtor
       if !isG && fnPath.length == 1 then
         if let some clsCanon := ctx.enclosingClass then
           if let some ci := ctx.sym.classes.get? clsCanon then
@@ -705,6 +742,15 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
                     (.ptr { ty := .structTag [clsCanon] false, isConst := ctx.thisIsConst })
                 }
                 return ← resolveMethodImpl ctx thisRecv methNm true targs
+            else if let some fi := ci.fields.find? (·.name == methNm) then
+              if (ctx.lookupLocal "__cpp_static_method").isSome then
+                throw (s!"cannot access non-static member field '{clsCanon}::{methNm}' " ++
+                  "inside static method")
+              let fty := { fi.ty with isConst := ctx.thisIsConst || fi.ty.isConst }
+              let fieldRecv : TypedExpr := {
+                expr := .arrow .thisExpr methNm, ty := fty, isLVal := true, isMemBacked := true
+              }
+              return ← resolveMethodImpl ctx fieldRecv "__op_call" false targs
       pure none
 
     resolveMethodCall := resolveMethodImpl
@@ -829,7 +875,8 @@ where
     | .binary _ l r | .index l r | .spanMake _ l r => exprHasThis l || exprHasThis r
     | .ternary c t f => exprHasThis c || exprHasThis t || exprHasThis f
     | .call _ _ as | .ctorCall _ as | .stdCall _ _ as | .tupleLit as => as.any exprHasThis
-    | .methodCall o _ as | .arrowMethodCall o _ as => exprHasThis o || as.any exprHasThis
+    | .methodCall o _ as | .arrowMethodCall o _ as | .callExpr o as =>
+      exprHasThis o || as.any exprHasThis
     | .expOk _ _ (some e) | .expErr _ _ e => exprHasThis e
     | _ => false
   lvalHasThis : CppLVal → Bool
@@ -1671,7 +1718,7 @@ where
       else
         pure (preAll ++ [.callStmt tgts fn isG args'] ++ emitTempDtors tempsAll, curId)
     | .retStmt [v] =>
-      let (pre, temps, v', id') ← runMatExpr sym id false v
+      let (pre, temps, v', id') ← runMatExpr sym id (!retTy.isRef) v
       if pre.isEmpty && temps.isEmpty then pure ([.retStmt [v']], id')
       else if retTy.isRef then
         throw "cannot return reference to temporary RAII object"
