@@ -13,7 +13,6 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 import Kraken.Separation
 
 /-!

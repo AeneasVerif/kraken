@@ -19,7 +19,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -49,7 +50,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Arisca.Proofs.FullWf
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.C0Step LeanQbe.T.C0HeadStep LeanQbe.T.ProofKit LeanQbe.T.ProofUtil
+open LeanQbe.T LeanQbe.T.C0Step LeanQbe.T.ProofKit LeanQbe.T.ProofUtil
 open LeanQbe.T.BenchmarkCertKit Kraken
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca
@@ -194,9 +195,9 @@ private theorem preflight_wf_fail (Γ : LeanQbe.T.Env)
     have hcol := aigArraysPre_collapse (m := m) (R := arCtxMem cx s ⋆ bytes art artBytes ⋆ R)
       hwFit htop' htle haig hol' (by framecalc)
     framecalc using hcol
-  c0_hsteps_nogrp
-  · c0_hstraight; exact hFail m ⟨s, hm_col⟩
-  · c0_hstraight; exact hFail m ⟨s, hm_col⟩
+  ar_hsteps_nogrp
+  · ar_hstraight; exact hFail m ⟨s, hm_col⟩
+  · ar_hstraight; exact hFail m ⟨s, hm_col⟩
   · have hMg : g.M ≤ 0x3FFFFFF0 := by
       have hcM : ¬ (1073741808#32).toNat < s.M.toNat := by assumption
       have hconst : (1073741808#32 : BitVec 32).toNat = 0x3FFFFFF0 := by decide
@@ -217,7 +218,7 @@ private theorem preflight_wf_fail (Γ : LeanQbe.T.Env)
         ∀ j < k.toNat, g.outs.getD j 0 / 2 ≤ g.M) ?_ ?_
     · intro J rem ⟨k, ⟨⟩⟩ mL hrec ⟨hmL, hk_le, _, hk_wf⟩
       subst mL
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       · have hkO : k.toNat < s.O.toNat := hc; clear hc
         have hk_ol : k.toNat < olit.length := by rw [hAigArr.olit_len, ← hO]; exact hkO
         have hm_ol : (array (t := i32) s.olit olit ⋆
@@ -226,8 +227,8 @@ private theorem preflight_wf_fail (Γ : LeanQbe.T.Env)
               bytes art artBytes ⋆ R)) m := by framecalc using hm
         refine wp_load_arr32_idx (off := 0) (i := k) (hm := hm_ol) (by simp)
           (by simpa using hk_ol) ?_
-        c0_hsteps_nogrp
-        · c0_hstraight; exact hFail m ⟨s, hm_col⟩
+        ar_hsteps_nogrp
+        · ar_hstraight; exact hFail m ⟨s, hm_col⟩
         · have hle_max : (olit.getD k.toNat 0#32).toNat ≤ 2 * g.M + 1 := by
             have hc' : ¬ (BitVec.toNat (2 : BitVec 32) * s.M.toNat +
                 BitVec.toNat (1 : BitVec 32)) % 2 ^ 32 <
@@ -251,7 +252,7 @@ private theorem preflight_wf_fail (Γ : LeanQbe.T.Env)
         clear hc
         have houts_wf : ∀ j < g.outs.length, g.outs.getD j 0 / 2 ≤ g.M :=
           fun j hj => hk_wf j (hkO ▸ hj)
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         refine wp_loop_group (fun (rem : Nat) (args : Tup Val [i32]) (mL : Mem 64) =>
             let ⟨k, ⟨⟩⟩ := args
             m = mL ∧ k.toNat ≤ s.A.toNat ∧ rem = s.A.toNat - k.toNat ∧
@@ -260,7 +261,7 @@ private theorem preflight_wf_fail (Γ : LeanQbe.T.Env)
               (g.ands.getD j (0, 0)).2 / 2 < g.I + 1 + j) ?_ ?_
         · intro J rem ⟨k, ⟨⟩⟩ mL hrec ⟨hmL, hk_le, _, hk_wf⟩
           subst mL
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · have hkA : k.toNat < s.A.toNat := hc; clear hc
             have hnd_nat : (s.I + 1#32 + k).toNat = g.I + 1 + k.toNat := by
               rw [BitVec.toNat_add, BitVec.toNat_add, hI,
@@ -270,11 +271,11 @@ private theorem preflight_wf_fail (Γ : LeanQbe.T.Env)
               rw [hnd_nat, hAigArr.aig_len]; omega
             have hk_aig64 : (BitVec.setWidth 64 (s.I + 1#32 + k)).toNat < aig.length := by
               rw [bv64_sw_toNat]; exact hk_aig
-            c0_hstraight; c0_hsplit
-            · c0_hstraight; exact hFail m ⟨s, hm_col⟩
+            ar_hstraight; ar_hsplit
+            · ar_hstraight; exact hFail m ⟨s, hm_col⟩
             have hc_lo := hc; clear hc
-            c0_hstraight; c0_hsplit
-            · c0_hstraight; exact hFail m ⟨s, hm_col⟩
+            ar_hstraight; ar_hsplit
+            · ar_hstraight; exact hFail m ⟨s, hm_col⟩
             · let eNd := aig[(BitVec.setWidth 64 (s.I + 1#32 + k)).toNat]'hk_aig64
               have hnd_sw' : (s.I.toNat + BitVec.toNat (1 : BitVec 32) + k.toNat) % 2 ^ 32 =
                   g.I + 1 + k.toNat := by
@@ -325,7 +326,7 @@ private theorem preflight_wf_fail (Γ : LeanQbe.T.Env)
                 aig_len := hAigArr.aig_len, olit_len := hAigArr.olit_len,
                 ands_eq := hAigArr.ands_eq, olit_eq := hAigArr.olit_eq,
                 ands_wf := fun j hj => hk_wf j (hkA ▸ hj), outs_wf := houts_wf }
-            c0_hstraight
+            ar_hstraight
             apply wp_call_of_spec
             refine hParseArt (cx, art, artLen, ()) _ _ _ ⟨s, g, aig, olit, artBytes, R,
               hwPos, hwFit, htop, htle, haig, hol, hAig, hMg, hM, hI, hA, hO,
@@ -334,8 +335,8 @@ private theorem preflight_wf_fail (Γ : LeanQbe.T.Env)
               ⟨rfl, s2, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
                 _, _, _, _, _, _, _, _, _, _, _, hs2spec_w, _, _, _, _, _, _, _, _, _, _, _,
                 _, _, _, _, hBind2, _⟩
-            · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-              c0_hstraight
+            · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+              ar_hstraight
               exact hFail m2 ⟨s', by framecalc using hm2⟩
             · exfalso
               apply hNot
@@ -347,10 +348,10 @@ private theorem preflight_wf_fail (Γ : LeanQbe.T.Env)
               have hob := hBind2.out_bounds
               rw [hmod] at hob
               exact ⟨hi.1, hi.2, hob.1, hob.2⟩
-        · intro J hJ; c0_hsteps_nogrp
+        · intro J hJ; ar_hsteps_nogrp
           exact hJ s.A.toNat (0#32, ⟨⟩) m
             ⟨rfl, Nat.zero_le _, Nat.sub_zero _, fun j hj => absurd hj (Nat.not_lt_zero j)⟩
-    · intro J hJ; c0_hsteps_nogrp
+    · intro J hJ; ar_hsteps_nogrp
       exact hJ s.O.toNat (0#32, ⟨⟩) m
         ⟨rfl, Nat.zero_le _, Nat.sub_zero _, fun j hj => absurd hj (Nat.not_lt_zero j)⟩
 
@@ -391,7 +392,7 @@ private theorem ar_check_main_wf_impl (Γ : LeanQbe.T.Env)
   rintro ⟨cx, aig, aigLen, art, artLen, ⟨⟩⟩ m Q X ⟨s, aigBytes, artBytes, R,
     hwPos, htop, hwlenGe, hwFit, haigLen, hartLen, hartFit,
     hrsn, hrspt, hrscap, hrspcap, hptop, htn, hqn, hpc, htc, hcnr, hm, hQ⟩
-  c0_hstraight
+  ar_hstraight
   apply wp_call_of_spec
   refine hParseAig (cx, aig, aigLen, ()) _ _ _ ⟨s, aigBytes, bytes art artBytes ⋆ R,
     hwPos, htop, hwlenGe, hwFit, haigLen, by framecalc using hm, fun okA m1 hA => ?_⟩
@@ -399,11 +400,11 @@ private theorem ar_check_main_wf_impl (Γ : LeanQbe.T.Env)
     ⟨rfl, g, aigArr, olit, s1, hParseG, hAig, _, hs1w, hs1wl, _, _, _,
       hs1rsn, hs1rspt, hs1rscap, hs1rspcap, hs1ptop, hs1tn, hs1qn, hs1pc, hs1tc, hs1cnr,
       hs1M, hs1I, hs1A, hs1O, hs1aig, hs1ol, hs1top, hs1tlen, hm1⟩
-  · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    c0_hstraight
+  · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+    ar_hstraight
     exact hQ false m1 (fun h => by cases h) ⟨s', by framecalc using hm1⟩
-  · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-    c0_hstraight
+  · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+    ar_hstraight
     have hm1' : (arCtxMem cx s1 ⋆ array64 s1.aig aigArr ⋆
         array (t := i32) s1.olit olit ⋆ region (s1.w + s1.top) (s1.wlen.toNat - s1.top.toNat) ⋆
         bytes art artBytes ⋆ (bytes aig aigBytes ⋆ R)) m1 := by framecalc using hm1
@@ -417,7 +418,7 @@ private theorem ar_check_main_wf_impl (Γ : LeanQbe.T.Env)
       hs1rsn.trans hrsn, hs1rspt.trans hrspt, hs1rscap.trans hrscap, hs1rspcap.trans hrspcap,
       hs1ptop.trans hptop, hs1tn.trans htn, hs1qn.trans hqn, hs1pc.trans hpc, hs1tc.trans htc,
       hs1cnr.trans hcnr, hartLen, hartFit, hm1', fun okC m2 hokC ⟨s', hm2⟩ => ?_⟩
-    c0_hstraight
+    ar_hstraight
     rw [hs1w, hs1wl] at hm2
     exact hQ okC m2 (fun hok => ⟨g, hParseG, hokC hok⟩) ⟨s', by framecalc using hm2⟩
 
@@ -452,30 +453,30 @@ private theorem arisca_check_bytes_wf_impl (Γ : LeanQbe.T.Env)
       Func.wp Γ arisca_check_bytes_body xs m Q X := by
   rintro ⟨aigPtr, aigLen, artPtr, artLen, workPtr, workLen, ⟨⟩⟩ m Q X
     ⟨aigBytes, artBytes, R, haigLen, hartLen, hm, hQ⟩
-  c0_hstraight
-  c0_hsplit
-  · c0_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
-  · clear hc; c0_hstraight; c0_hsplit
-    · c0_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
-    · clear hc; c0_hstraight; c0_hsplit
-      · c0_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
+  ar_hstraight
+  ar_hsplit
+  · ar_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
+  · clear hc; ar_hstraight; ar_hsplit
+    · ar_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
+    · clear hc; ar_hstraight; ar_hsplit
+      · ar_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
       · have hw_ne0 : workPtr ≠ 0#64 := hc; clear hc
         have hw_pos : 0 < workPtr.toNat :=
           Nat.pos_of_ne_zero fun h0 => hw_ne0 (BitVec.eq_of_toNat_eq (by simp [h0]))
-        c0_hstraight
-        refine head_wp_jnz rfl (fun _ => ?_) (fun _ => ?_)
-        · c0_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
-        · c0_hstraight
-          refine head_wp_jnz rfl (fun _ => ?_) (fun hc => ?_)
-          · c0_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
+        ar_hstraight
+        refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun _ => ?_)
+        · ar_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
+        · ar_hstraight
+          refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun hc => ?_)
+          · ar_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
           · have hartFit : artPtr.toNat + artBytes.length < 2 ^ 64 := by
               rw [← hartLen]; exact bv64_ult_sub_max_wf artPtr artLen hc
-            c0_hstraight
-            refine head_wp_jnz rfl (fun _ => ?_) (fun hc => ?_)
-            · c0_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
+            ar_hstraight
+            refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun hc => ?_)
+            · ar_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
             · have hw_fit : workPtr.toNat + workLen.toNat < 2 ^ 64 :=
                 bv64_ult_sub_max_wf workPtr workLen hc
-              c0_hstraight
+              ar_hstraight
               let padNat := (8 - workPtr.toNat % 8) % 8
               have hpad_lt8 : padNat < 8 := Nat.mod_lt _ (by decide)
               have hpad_eq :
@@ -487,8 +488,8 @@ private theorem arisca_check_bytes_wf_impl (Γ : LeanQbe.T.Env)
                     (7 : BitVec 64))) = BitVec.ofNat 64 padNat :=
                 BitVec.eq_of_toNat_eq (by
                   rw [hpad_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
-              c0_hsplit
-              · c0_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
+              ar_hsplit
+              · ar_hstraight; exact hQ 0#64 m (fun h => absurd h (by decide)) hm
               · have hlen_ge : padNat + 776 ≤ workLen.toNat := by
                   have h776 :
                       (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&&
@@ -510,7 +511,7 @@ private theorem arisca_check_bytes_wf_impl (Γ : LeanQbe.T.Env)
                   (R := region (workBase + 776#64) (avail - 776) ⋆
                     bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆ padR)
                   (m := m) hm_sp2
-                c0_hstraight
+                ar_hstraight
                 rw [hpad_bv]
                 have hav_bv : workLen - BitVec.ofNat 64 padNat = BitVec.ofNat 64 avail := by
                   apply BitVec.eq_of_toNat_eq
@@ -530,9 +531,9 @@ private theorem arisca_check_bytes_wf_impl (Γ : LeanQbe.T.Env)
                         region (workBase + 776#64) (avail - 776) ⋆
                         bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆ padR) mL) ?_ ?_
                 · intro J rem ⟨zi, ⟨⟩⟩ mL hrec ⟨hzi_le, _, zs, hzs_len, hzs0_k, hmL⟩
-                  c0_hstraight
-                  refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
-                  · c0_hstraight
+                  ar_hstraight
+                  refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+                  · ar_hstraight
                     simp only [Arg.val, BitVec.ult, decide_eq_true_eq] at hc
                     rw [show ((776 : BitVec 64)).toNat = 776 from rfl] at hc
                     have hzi1 : (zi + 1#64).toNat = zi.toNat + 1 := by
@@ -544,7 +545,7 @@ private theorem arisca_check_bytes_wf_impl (Γ : LeanQbe.T.Env)
                         (BitVec.truncate 8 0#32) (by framecalc using hmL)
                         (by rw [hzs_len]; exact hc))
                       fun m_st hm_st => ?_
-                    c0_hstraight
+                    ar_hstraight
                     rw [show BitVec.truncate 8 0#32 = 0#8 from rfl] at hm_st
                     exact hrec (776 - (zi + 1#64).toNat) (zi + 1#64, ⟨⟩) m_st (by omega)
                       ⟨by omega, by rw [hzi1], zs.set zi.toNat 0#8, by simp [hzs_len],
@@ -574,7 +575,7 @@ private theorem arisca_check_bytes_wf_impl (Γ : LeanQbe.T.Env)
                       (R := region (workBase + 776#64) (avail - 776) ⋆
                         bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆ padR)
                       (m := mL) (by framecalc using hmL)
-                    c0_hsteps_nogrp
+                    ar_hsteps_nogrp
                     let s0 : ArCtxState :=
                       { zeroArCtxState with
                         w := workBase, wlen := BitVec.ofNat 64 avail, top := 776#64 }
@@ -602,13 +603,13 @@ private theorem arisca_check_bytes_wf_impl (Γ : LeanQbe.T.Env)
                       have : padNat + (776 + (avail - 776)) = workLen.toNat := by omega
                       framecalc [→ arCtxMem_to_region]
                     cases ok
-                    · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-                      c0_hstraight
+                    · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+                      ar_hstraight
                       exact hQ 0#64 m' (fun h => absurd h (by decide)) hm'_reg
-                    · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-                      c0_hstraight
+                    · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+                      ar_hstraight
                       exact hQ 20#64 m' (fun _ => hok rfl) hm'_reg
-                · intro J hJ; c0_hsteps_nogrp
+                · intro J hJ; ar_hsteps_nogrp
                   exact hJ 776 (0#64, ⟨⟩) m ⟨Nat.zero_le _, Nat.sub_zero _, zs0, hzs0,
                     fun k hk => absurd hk (Nat.not_lt_zero k), by framecalc using hm_arr⟩
 

@@ -51,12 +51,13 @@ noncomputable abbrev slice2Mod : Module := { fns := fixFns.drop 2 }
 
 linked_seg_cert! x64Cert1Legacy x64Target x64Layout x64LegalTarget x64LabelClean
   legSlice1Mod (hints := live) (chunkSize := 1) (compileExt := true) (pruneExt := true)
+  (staged := false)
 linked_seg_cert! x64Cert1Flat x64Target x64Layout x64LegalTarget x64LabelClean
   slice1Mod (hints := live) (chunkSize := 1) (compileExt := true) (pruneExt := true)
 
 linked_seg_cert! x64Cert2Legacy x64Target x64Layout x64LegalTarget x64LabelClean
   legSlice2Mod (hints := live) (ext := x64Cert1Legacy.exportedExt) (chunkSize := 1)
-  (compileExt := true) (pruneExt := true)
+  (compileExt := true) (pruneExt := true) (staged := false)
 linked_seg_cert! x64Cert2Flat x64Target x64Layout x64LegalTarget x64LabelClean
   slice2Mod (hints := live) (ext := x64Cert1Flat.exportedExt) (chunkSize := 1)
   (compileExt := true) (pruneExt := true)
@@ -77,6 +78,11 @@ noncomputable def x64CertOptFlat :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (fixSrcMod.optInlinePolicy fixPol) [] [] 0 2048 :=
   x64CertFullFlat.castModule fixMod.eq
+
+-- Auto-materialization: `(staged := true)` on raw PHOAS `fixSrcMod` succeeds via private
+-- `TFlatFn` auto-materialization + per-fn `rfl` bridges + staged `compileModuleFlat`.
+linked_seg_cert! x64CertSrcAutoStaged x64Target x64Layout x64LegalTarget x64LabelClean
+  fixSrcMod (hints := live) (chunkSize := 1) (pruneExt := true) (staged := true)
 
 section MetaChecks
 
@@ -119,19 +125,27 @@ private def checkCertPair (legacyPfx flatPfx : Name) (nChunks : Nat) : MetaM Uni
   checkCertPair ``x64Cert2Legacy ``x64Cert2Flat 4
 
 #eval show CommandElabM Unit from do
-  -- Trap T5: `(staged := true)` must fail loudly on unmaterialized `fixSrcMod`.
+  -- Trap T5: `(staged := true)` still fails loudly on non-concrete / unpeelable `Module` exprs.
   let st ← get
   modify fun s => { s with messages := {} }
   let failed ← try
     elabCommand <| ← `(command|
       open scoped LeanQbe.T in
       linked_seg_cert! trapDummy x64Target x64Layout x64LegalTarget x64LabelClean
-        fixSrcMod (hints := live) (staged := true))
+        (⟨(fun x => x) ([] : List Fn), [], []⟩ : Module) (hints := live) (staged := true))
     pure (← get).messages.hasErrors
   catch _ => pure true
   set st
   if !failed then
-    throwError "expected (staged := true) on unmaterialized fixSrcMod to throw"
+    throwError "expected (staged := true) on non-concrete / unpeelable Module to throw"
+  -- Verify `x64CertSrcAutoStaged` used private auto-materialized `TFlatFn` defs (`<= std3`).
+  let env ← getEnv
+  let autoDef := Lean.mkPrivateName env
+    (``x64CertSrcAutoStaged ++ `aux ++ `autoFlat ++ `flat ++ `f0)
+  if !env.contains autoDef then
+    throwError "expected auto-materialized private TFlatFn '{autoDef}'"
+  if !Lean.isNoncomputable env autoDef then
+    throwError "expected auto-materialized TFlatFn '{autoDef}' to be noncomputable"
 
 end
 
@@ -141,6 +155,7 @@ end MetaChecks
 #print axioms x64Cert2Flat
 #print axioms x64CertFullFlat
 #print axioms x64CertOptFlat
+#print axioms x64CertSrcAutoStaged
 #print axioms x64_cert1_code_eq
 #print axioms x64_cert2_code_eq
 

@@ -13,7 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -29,8 +29,8 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.Witness.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
+open LeanQbe.T.FC.RegionBytes
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
 open LeanQbe.T.Examples.Cec.Seq
@@ -42,28 +42,6 @@ open LeanQbe.T.Examples.Cec.Witness.Src.ParseAig
 open LeanQbe.T.Examples.Cec.Witness.Spec
 
 /-! ## 1. Arithmetic & Header Helpers -/
-
-private theorem bv64_no_wrap_of_not_lt {a b : BitVec 64} (h : ¬ a + b < a) :
-    a.toNat + b.toNat < 2 ^ 64 := by
-  have ha := a.isLt; have hb := b.isLt
-  rw [BitVec.lt_def, BitVec.toNat_add] at h
-  by_cases hsum : a.toNat + b.toNat < 2 ^ 64
-  · exact hsum
-  · exfalso; apply h
-    rw [show (a.toNat + b.toNat) % 2 ^ 64 = a.toNat + b.toNat - 2 ^ 64 from by omega]
-    omega
-
-private theorem bv64_mod8_zero_of_and7 {a : BitVec 64} (h : (a &&& 7#64) = 0#64) :
-    a.toNat % 8 = 0 := by
-  have h1 := congrArg BitVec.toNat h
-  simp only [BitVec.toNat_and, BitVec.toNat_ofNat] at h1
-  have h7 : (7 : Nat) % 2 ^ 64 = 7 := by decide
-  have h0 : (0 : Nat) % 2 ^ 64 = 0 := rfl
-  rw [h7, h0] at h1
-  have hmod : a.toNat &&& 7 = a.toNat % 8 := by
-    have := Nat.and_two_pow_sub_one_eq_mod a.toNat 3
-    simpa using this
-  omega
 
 private theorem parseCh_bv_some {bs : List UInt8} (c : UInt8) {p : BitVec 64} {ok : Bool}
     {p' : BitVec 64} {cb : BitVec 8}
@@ -131,26 +109,8 @@ public theorem wc_init_wp (Γ : Env) :
         bv64_no_wrap_of_not_lt ‹_›
       have hWkNw : d.work_ptr.toNat + d.work_cap.toNat < 2 ^ 64 :=
         bv64_no_wrap_of_not_lt ‹_›
-      have hmReg : (region d.work_ptr wcCtxBytesNat ⋆
-          (region (d.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
-            (d.work_cap.toNat - wcCtxBytesNat) ⋆
-            Eq ((toWitDesc d).At descPtr) ⋆ R)) m := by
-        have hm1 : (bytesMem d.work_ptr workBs ⋆ (Eq ((toWitDesc d).At descPtr) ⋆ R)) m := by
-          framecalc using hm
-        rcases sep_iff.mp hm1 with ⟨mW, mRest, hun, hd, hW, hRest⟩
-        have hRegAll : region d.work_ptr d.work_cap.toNat mW :=
-          bytesMem_to_region_len hWorkLen (by omega) hW
-        have hSplit : region d.work_ptr d.work_cap.toNat =
-            region d.work_ptr wcCtxBytesNat ⋆
-            region (d.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
-              (d.work_cap.toNat - wcCtxBytesNat) := by
-          have h := region_split (a := d.work_ptr) (n1 := wcCtxBytesNat)
-            (n2 := d.work_cap.toNat - wcCtxBytesNat) (by omega)
-          rwa [show wcCtxBytesNat + (d.work_cap.toNat - wcCtxBytesNat) =
-            d.work_cap.toNat from by omega] at h
-        rw [hSplit] at hRegAll
-        have hJoin := sep_iff.mpr ⟨mW, mRest, hun, hd, hRegAll, hRest⟩
-        framecalc using hJoin
+      have hmReg := bytesMem_split_prefix_region_frame (m := m) hWorkLen hCap (by omega)
+        (R := Eq ((toWitDesc d).At descPtr) ⋆ R) (by framecalc using hm)
       obtain ⟨s0, hm0⟩ := region_to_wcCtxMem_frame hmReg
       rw [wcCtxMem_eq_At] at hm0
       clear hm hmReg
@@ -488,29 +448,29 @@ public theorem wc_layout_wp (Γ : Env) :
         have hLnxtBv : ((4#64 * BitVec.setWidth 64 s.L + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
             BitVec.ofNat 64 (align8Nat (4 * s.L.toNat)) := by
           rw [show 4#64 * BitVec.setWidth 64 s.L = BitVec.ofNat 64 (4 * s.L.toNat) by
-            apply BitVec.eq_of_toNat_eq; c0_bv_omega [hL]]
+            apply BitVec.eq_of_toNat_eq; wnf; omega]
           exact bv64_align8_eq (by omega)
         have hLrstBv : ((BitVec.setWidth 64 s.L + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
             BitVec.ofNat 64 (align8Nat s.L.toNat) := by
           rw [show BitVec.setWidth 64 s.L = BitVec.ofNat 64 s.L.toNat by
-            apply BitVec.eq_of_toNat_eq; c0_bv_omega [hL]]
+            apply BitVec.eq_of_toNat_eq; wnf; omega]
           exact bv64_align8_eq (by omega)
         have hBadBv : ((4#64 * BitVec.setWidth 64 s.n_bad + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
             BitVec.ofNat 64 (align8Nat (4 * s.n_bad.toNat)) := by
           rw [show 4#64 * BitVec.setWidth 64 s.n_bad = BitVec.ofNat 64 (4 * s.n_bad.toNat) by
-            apply BitVec.eq_of_toNat_eq; c0_bv_omega [hNb]]
+            apply BitVec.eq_of_toNat_eq; wnf; omega]
           exact bv64_align8_eq (by omega)
         have hConsBv : ((4#64 * BitVec.setWidth 64 s.C + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
             BitVec.ofNat 64 (align8Nat (4 * s.C.toNat)) := by
           rw [show 4#64 * BitVec.setWidth 64 s.C = BitVec.ofNat 64 (4 * s.C.toNat) by
-            apply BitVec.eq_of_toNat_eq; c0_bv_omega [hC]]
+            apply BitVec.eq_of_toNat_eq; wnf; omega]
           exact bv64_align8_eq (by omega)
         have hAndsBv : 8#64 * BitVec.setWidth 64 s.A = BitVec.ofNat 64 (8 * s.A.toNat) := by
-          apply BitVec.eq_of_toNat_eq; c0_bv_omega [hA]
+          apply BitVec.eq_of_toNat_eq; wnf; omega
         have hValBv : ((BitVec.setWidth 64 s.M + 8#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
             BitVec.ofNat 64 (align8Nat (s.M.toNat + 1)) := by
           rw [show BitVec.setWidth 64 s.M + 8#64 = BitVec.ofNat 64 (s.M.toNat + 1) + 7#64 by
-            apply BitVec.eq_of_toNat_eq; c0_bv_omega [hMlt]]
+            apply BitVec.eq_of_toNat_eq; wnf; omega]
           exact bv64_align8_eq (by omega)
         have hNeedLe : wcNeedBytes s ≤ s.work_cap.toNat := by
           have hAl1 := align8Nat_le_add7 (4 * s.L.toNat)

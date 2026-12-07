@@ -1,0 +1,6 @@
+(set-logic QF_BV)
+(declare-const x (_ BitVec 64))
+(declare-const y (_ BitVec 64))
+(assert (not (= (bvmul x y) (bvmul y x))))
+(check-sat)
+(get-proof)

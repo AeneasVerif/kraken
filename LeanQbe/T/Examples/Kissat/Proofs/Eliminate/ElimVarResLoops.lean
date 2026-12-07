@@ -6,9 +6,11 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ElimVarResC0Sat
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Src.Eliminate
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
@@ -29,8 +31,9 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Src.Eliminate
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -43,410 +46,76 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Sub-Block Expressions (`@[expose] public def`) -/
 
-@[expose] public def evResUnitBodyExpr (hp vals cv2 rs1 : BitVec 64) (ul : BitVec 32)
-    (J466 : Cont []) : Expr Val Cont [i64] :=
-  Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var ul, ())) fun p1 =>
-  Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i64 Ty.bool rfl) (Arg.var p1.fst, Arg.var cv2, ()))
-    fun p2 => Expr.jnz (Arg.var p2.fst)
-    (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var ul, ())) fun p3 =>
-    Expr.let_ (Op.mk (OpCode.add i64) (Arg.var vals, Arg.var p3.fst, ())) fun p4 =>
-    Expr.load i8 (Arg.var p4.fst) fun ld_v =>
-    Expr.let_ (Op.mk (OpCode.trunc 32 8) (Arg.imm 0, ())) fun p5 =>
-    Expr.let_ (Op.mk (OpCode.sext 8 32) (Arg.var ld_v, ())) fun p6 =>
-    Expr.let_ (Op.mk (OpCode.sext 8 32) (Arg.var p5.fst, ())) fun p7 =>
-    Expr.let_ (Op.mk (OpCode.cmp CmpOp.slt i32 Ty.bool rfl) (Arg.var p6.fst, Arg.var p7.fst, ()))
-      fun p8 => Expr.jnz (Arg.var p8.fst)
-      (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 1144, ())) fun p9 =>
-      Expr.store (t := i64) (Arg.var rs1) (Arg.var p9.fst)
-      (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 1024, ())) fun p10 =>
-      Expr.store (t := i64) (Arg.imm 1) (Arg.var p10.fst) (Expr.ret (Arg.imm 20, ()))))
-      (Expr.group (fun _J481 => Blocks.cons (fun (_b : Tup Val []) =>
-        Expr.jump J466 ()) Blocks.nil) fun J481 =>
-      Expr.let_ (Op.mk (OpCode.trunc 32 8) (Arg.imm 0, ())) fun p9 =>
-      Expr.let_ (Op.mk (OpCode.sext 8 32) (Arg.var ld_v, ())) fun p10 =>
-      Expr.let_ (Op.mk (OpCode.sext 8 32) (Arg.var p9.fst, ())) fun p11 =>
-      Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i32 Ty.bool rfl)
-        (Arg.var p10.fst, Arg.var p11.fst, ())) fun p12 => Expr.jnz (Arg.var p12.fst)
-        (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "kissat_assign_at_level"
-          (Arg.var hp, Arg.var ul, Arg.imm 4294967295, Arg.imm 0, ()) fun _c =>
-          Expr.jump J481.fst ())
-        (Expr.jump J481.fst ())))
-    (Expr.jump J466 ())
+c0_subexpr! computable evResLoopsSub from kissat_eliminate_variable_body at
+  [to_jnz, jnzF, to_group, body 0, body 0, body 0, body 0, body 0, body 0, body 0,
+   to_group, entry, body 0, body 0, to_jnz 2, jnzF, body 0, to_group, body 0, body 0, body 0,
+   to_group, entry, to_jnz, jnzT, to_group, body 0, to_jnz 2, jnzF, to_group]
+c0_subexpr! evResGroupsSub from evResLoopsSub at
+  [body 0, body 0, body 0, body 0, body 0, body 0, body 0, body 0, body 0]
+c0_subexpr! evResMidLoopSub from evResLoopsSub at
+  [body 0, body 0, body 0, body 0, body 0, body 0, body 0, body 0, body 0, body 0,
+   entry, to_jnz, jnzT, to_jnz, jnzT, body 0, body 0, body 0, body 0, body 0, body 0, body 0,
+     body 0]
+c0_subexpr! evResInnerLoopSub from evResMidLoopSub at
+  [body 0, entry, to_jnz, jnzT, to_jnz, jnzT, body 0, entry, to_jnz, jnzT, to_group, body 0]
+c0_subexpr! evResPairSub from evResInnerLoopSub at
+  [entry, body 0, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzF, body 0, entry, to_jnz, jnzT,
+   to_group, body 0, entry, to_jnz, jnzF]
+c0_subexpr! evResUnitBodySub from evResPairSub at
+  [to_group, entry, to_jnz, jnzT, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzT, to_group, entry]
+c0_subexpr! evResCopyBodySub from evResPairSub at
+  [to_group, entry, to_jnz, jnzT, to_jnz 5, jnzF, to_store]
 
-@[expose] public def evResCopyBodyExpr (scr tmp wvec cv2 rlen p_sz : BitVec 64) (sz32 : BitVec 32)
+public noncomputable abbrev evResUnitBodyExpr (hp vals cv2 rs1 : BitVec 64) (ul : BitVec 32)
+    (J466 : Cont []) : Expr Val Cont [i64] :=
+  evResUnitBodySub hp vals cv2 rs1 ul (J466, ())
+
+public noncomputable abbrev evResCopyBodyExpr (scr tmp wvec cv2 rlen p_sz : BitVec 64) (sz32 :
+  BitVec 32)
     (fitO c0sat : Bool) (b433 : Tup Val [i64, i64, i64, i64, i64, i32]) (rc1 cls1 : BitVec 64)
     (J451 : Cont [i64, i64, i64, .bool, i64, .bool, i32]) : Expr Val Cont [i64] :=
-  Expr.store (t := i32) (Arg.var sz32) (Arg.var p_sz)
-  (Expr.group (fun J496 => Blocks.cons (fun (b497 : Tup Val [i64, i32]) =>
-    Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var b497.snd.fst, ())) fun p1 =>
-    Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i64 Ty.bool rfl) (Arg.var p1.fst, Arg.var rlen, ()))
-      fun p2 => Expr.jnz (Arg.var p2.fst)
-      (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var b497.snd.fst, ())) fun p3 =>
-      Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p3.fst, Arg.imm 4, ())) fun p4 =>
-      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var tmp, Arg.var p4.fst, ())) fun p5 =>
-      Expr.load i32 (Arg.var p5.fst) fun ld_l =>
-      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var b433.fst, Arg.imm 1, ())) fun p6 =>
-      Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var b497.snd.fst, ())) fun p7 =>
-      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p6.fst, Arg.var p7.fst, ())) fun p8 =>
-      Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p8.fst, Arg.imm 4, ())) fun p9 =>
-      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr, Arg.var p9.fst, ())) fun p10 =>
-      Expr.store (Arg.var ld_l) (Arg.var p10.fst)
-      (Expr.group (fun _J509 => Blocks.cons (fun (b510 : Tup Val [i64]) =>
-        Expr.let_ (Op.mk (OpCode.add i32) (Arg.var b497.snd.fst, Arg.imm 1, ())) fun p11 =>
-        Expr.jump J496.fst (Arg.var b510.fst, Arg.var p11.fst, ())) Blocks.nil) fun J509 =>
-      Expr.let_ (Op.mk (OpCode.cmp CmpOp.uge i64 Ty.bool rfl) (Arg.var rlen, Arg.imm 2, ()))
-        fun p12 => Expr.jnz (Arg.var p12.fst)
-        (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var ld_l, ())) fun p13 =>
-        Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i64 Ty.bool rfl) (Arg.var p13.fst, Arg.var cv2, ()))
-          fun p14 => Expr.jnz (Arg.var p14.fst)
-          (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var ld_l, ())) fun p15 =>
-          Expr.let_ (Op.mk (OpCode.sext 32 64) (Arg.imm 1, ())) fun p16 =>
-          Expr.let_ (Op.mk (OpCode.shl i64) (Arg.var p15.fst, Arg.var p16.fst, ())) fun p17 =>
-          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p17.fst, Arg.imm 1, ())) fun p18 =>
-          Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p18.fst, Arg.imm 4, ())) fun p19 =>
-          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var wvec, Arg.var p19.fst, ())) fun p20 =>
-          Expr.load i32 (Arg.var p20.fst) fun ld_w =>
-          Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var ld_w, ())) fun p21 =>
-          Expr.let_ (Op.mk (OpCode.sext 32 64) (Arg.imm 1, ())) fun p22 =>
-          Expr.let_ (Op.mk (OpCode.shl i64) (Arg.var p21.fst, Arg.var p22.fst, ())) fun p23 =>
-          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var b497.fst, Arg.var p23.fst, ())) fun p24 =>
-          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p24.fst, Arg.imm 4, ())) fun p25 =>
-          Expr.jump J509.fst (Arg.var p25.fst, ()))
-          (Expr.jump J509.fst (Arg.var b497.fst, ())))
-        (Expr.jump J509.fst (Arg.var b497.fst, ()))))
-      (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var b433.fst, Arg.imm 1, ())) fun p26 =>
-      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p26.fst, Arg.var rlen, ())) fun p27 =>
-      Expr.jump J451 (Arg.var p27.fst, Arg.var rc1, Arg.var b497.fst, Arg.var fitO, Arg.var cls1,
-        Arg.var c0sat, Arg.var b433.snd.snd.snd.snd.snd.fst, ()))) Blocks.nil) fun J496 =>
-  Expr.jump J496.fst (Arg.var b433.snd.snd.fst, Arg.imm 0, ()))
+  evResCopyBodySub scr tmp wvec cv2 fitO c0sat b433.fst b433.snd.snd.fst
+    b433.snd.snd.snd.snd.snd.fst (J451, ()) cls1 rlen rc1 p_sz sz32
 
-@[expose] public def evResPairExpr (hp scap scr vals tmp wvec cv2 lim_cls : BitVec 64)
+public noncomputable abbrev evResPairExpr (hp scap scr vals tmp wvec cv2 lim_cls : BitVec 64)
     (a_lit c0 c1 : BitVec 32) (fitO c0sat : Bool)
     (b433 : Tup Val [i64, i64, i64, i64, i64, i32])
     (J430 : Cont [i64, i64, i64, .bool, i64, i64, .bool, i32])
     (J432 : Cont [i64, i64, i64, i64, i64, i32])
     (J447 : Cont [i64, i64, i64, .bool, i64, i64, .bool, i32]) : Expr Val Cont [i64] :=
-  Expr.let_ (Op.mk (OpCode.add i64) (Arg.var b433.snd.snd.snd.fst, Arg.imm 1, ())) fun p449 =>
-  Expr.call (as := [i64, i32, i32, i32]) (bs := [i32]) "kissat_generate_resolvent_pair_lit"
-    (Arg.var hp, Arg.var a_lit, Arg.var c0, Arg.var c1, ()) fun c450 =>
-  Expr.group (fun _J451 => Blocks.cons (fun (b452 : Tup Val [i64, i64, i64, .bool, i64, .bool, i32])
-    => Expr.jump J447 (Arg.var b452.fst, Arg.var b452.snd.fst, Arg.var b452.snd.snd.fst,
-      Arg.var b452.snd.snd.snd.fst, Arg.var p449.fst, Arg.var b452.snd.snd.snd.snd.fst,
-      Arg.var b452.snd.snd.snd.snd.snd.fst, Arg.var b452.snd.snd.snd.snd.snd.snd.fst, ()))
-    Blocks.nil) fun J451 =>
-  Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne i32 Ty.bool rfl) (Arg.var c450.fst, Arg.imm 0, ()))
-    fun p453 => Expr.jnz (Arg.var p453.fst)
-    (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var b433.snd.snd.snd.snd.fst, Arg.imm 1, ()))
-      fun p454 =>
-    Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool rfl)
-      (Arg.var p454.fst, Arg.var lim_cls, ())) fun p455 => Expr.jnz (Arg.var p455.fst)
-      (Expr.jump J430 (Arg.var b433.fst, Arg.var b433.snd.fst, Arg.var b433.snd.snd.fst,
-        Arg.imm false, Arg.var p449.fst, Arg.var p454.fst, Arg.var c0sat,
-        Arg.var b433.snd.snd.snd.snd.snd.fst, ()))
-      (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 192, ())) fun p456 =>
-      Expr.load i64 (Arg.var p456.fst) fun rlen =>
-      Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool rfl) (Arg.var rlen, Arg.imm 0, ()))
-        fun p458 => Expr.jnz (Arg.var p458.fst)
-        (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 1144, ())) fun p459 =>
-        Expr.store (Arg.var p449.fst) (Arg.var p459.fst)
-        (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 1024, ())) fun p460 =>
-        Expr.store (t := i64) (Arg.imm 1) (Arg.var p460.fst) (Expr.ret (Arg.imm 20, ()))))
-        (Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool rfl) (Arg.var rlen, Arg.imm 1, ()))
-          fun p461 => Expr.jnz (Arg.var p461.fst)
-          (Expr.let_ (Op.mk (OpCode.sext 32 64) (Arg.imm 0, ())) fun p462 =>
-          Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p462.fst, Arg.imm 4, ())) fun p463 =>
-          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var tmp, Arg.var p463.fst, ())) fun p464 =>
-          Expr.load i32 (Arg.var p464.fst) fun ul =>
-          Expr.group (fun _J466 => Blocks.cons (fun (_b : Tup Val []) =>
-            Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i32 Ty.bool rfl)
-              (Arg.var c450.fst, Arg.imm 2, ())) fun p468 => Expr.jnz (Arg.var p468.fst)
-              (Expr.jump J430 (Arg.var b433.fst, Arg.var b433.snd.fst, Arg.var b433.snd.snd.fst,
-                Arg.var fitO, Arg.var p449.fst, Arg.var p454.fst, Arg.imm true,
-                Arg.var b433.snd.snd.snd.snd.snd.fst, ()))
-              (Expr.let_ (Op.mk (OpCode.add i32)
-                (Arg.var b433.snd.snd.snd.snd.snd.fst, Arg.imm 1, ())) fun p469 =>
-              Expr.jump J432 (Arg.var b433.fst, Arg.var b433.snd.fst, Arg.var b433.snd.snd.fst,
-                Arg.var p449.fst, Arg.var p454.fst, Arg.var p469.fst, ()))) Blocks.nil)
-            fun J466 => evResUnitBodyExpr hp vals cv2 p449.fst ul J466.fst)
-          (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var b433.snd.fst, Arg.imm 1, ())) fun p488 =>
-          Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool rfl) (Arg.var rlen, Arg.imm 100, ()))
-            fun p489 => Expr.jnz (Arg.var p489.fst)
-            (Expr.jump J430 (Arg.var b433.fst, Arg.var p488.fst, Arg.var b433.snd.snd.fst,
-              Arg.imm false, Arg.var p449.fst, Arg.var p454.fst, Arg.var c0sat,
-              Arg.var b433.snd.snd.snd.snd.snd.fst, ()))
-            (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var b433.fst, Arg.imm 1, ())) fun p490 =>
-            Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p490.fst, Arg.var rlen, ())) fun p491 =>
-            Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool rfl)
-              (Arg.var p491.fst, Arg.var scap, ())) fun p492 => Expr.jnz (Arg.var p492.fst)
-              (Expr.jump J430 (Arg.var b433.fst, Arg.var p488.fst, Arg.var b433.snd.snd.fst,
-                Arg.imm false, Arg.var p449.fst, Arg.var p454.fst, Arg.var c0sat,
-                Arg.var b433.snd.snd.snd.snd.snd.fst, ()))
-              (Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var b433.fst, Arg.imm 4, ())) fun p493 =>
-              Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr, Arg.var p493.fst, ())) fun p494 =>
-              Expr.let_ (Op.mk (OpCode.trunc 64 32) (Arg.var rlen, ())) fun p495 =>
-              evResCopyBodyExpr scr tmp wvec cv2 rlen p494.fst p495.fst fitO c0sat b433
-                p488.fst p454.fst J451.fst))))))
-    (Expr.jump J451.fst (Arg.var b433.fst, Arg.var b433.snd.fst, Arg.var b433.snd.snd.fst,
-      Arg.var fitO, Arg.var b433.snd.snd.snd.snd.fst, Arg.var c0sat,
-      Arg.var b433.snd.snd.snd.snd.snd.fst, ()))
+  evResPairSub hp scap scr vals tmp wvec cv2 lim_cls a_lit fitO c0 c0sat
+    (J430, ()) (J432, ()) b433.fst b433.snd.fst b433.snd.snd.fst b433.snd.snd.snd.fst
+    b433.snd.snd.snd.snd.fst b433.snd.snd.snd.snd.snd.fst c1 (J447, ())
 
-@[expose] public def evResInnerLoopExpr (hp scap scr vals tmp wvec ar cv2 lim_cls : BitVec 64)
+public noncomputable abbrev evResInnerLoopExpr (hp scap scr vals tmp wvec ar cv2 lim_cls : BitVec
+  64)
     (a_lit b_off b_n b_mask gr c0 : BitVec 32) (gf c0sat : Bool)
     (b413 : Tup Val [i64, i64, i64, .bool, i64, i64, i32])
     (J420 : Cont [i64, i64, i64, .bool, i64, i64]) : Expr Val Cont [i64] :=
-  Expr.group (fun _J430 => Blocks.cons
-    (fun (b431 : Tup Val [i64, i64, i64, .bool, i64, i64, .bool, i32]) =>
-      Expr.jump J420 (Arg.var b431.fst, Arg.var b431.snd.fst, Arg.var b431.snd.snd.fst,
-        Arg.var b431.snd.snd.snd.fst, Arg.var b431.snd.snd.snd.snd.fst,
-        Arg.var b431.snd.snd.snd.snd.snd.fst, ())) Blocks.nil) fun J430 =>
-  Expr.group (fun J432 => Blocks.cons
-    (fun (b433 : Tup Val [i64, i64, i64, i64, i64, i32]) =>
-      Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i32 Ty.bool rfl)
-        (Arg.var b433.snd.snd.snd.snd.snd.fst, Arg.var b_n, ())) fun p434 =>
-      Expr.jnz (Arg.var p434.fst)
-        (Expr.jnz (Arg.var b413.snd.snd.snd.fst)
-          (Expr.jnz (Arg.var c0sat)
-            (Expr.jump J430.fst (Arg.var b433.fst, Arg.var b433.snd.fst, Arg.var b433.snd.snd.fst,
-              Arg.var b413.snd.snd.snd.fst, Arg.var b433.snd.snd.snd.fst,
-              Arg.var b433.snd.snd.snd.snd.fst, Arg.var c0sat,
-              Arg.var b433.snd.snd.snd.snd.snd.fst, ()))
-            (Expr.group (fun _J435 => Blocks.cons (fun (b436 : Tup Val [.bool]) =>
-              Expr.group (fun _J437 => Blocks.cons
-                (fun (b438 : Tup Val [i64, i64, i64, .bool, i64, i64, .bool, i32]) =>
-                  Expr.let_ (Op.mk (OpCode.add i32)
-                    (Arg.var b438.snd.snd.snd.snd.snd.snd.snd.fst, Arg.imm 1, ())) fun p439 =>
-                  Expr.jump J432.fst (Arg.var b438.fst, Arg.var b438.snd.fst,
-                    Arg.var b438.snd.snd.fst, Arg.var b438.snd.snd.snd.snd.fst,
-                    Arg.var b438.snd.snd.snd.snd.snd.fst, Arg.var p439.fst, ())) Blocks.nil)
-                fun J437 =>
-              Expr.jnz (Arg.var b436.fst)
-                (Expr.let_ (Op.mk (OpCode.add i32)
-                  (Arg.var b_off, Arg.var b433.snd.snd.snd.snd.snd.fst, ())) fun p440 =>
-                Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p440.fst, ())) fun p441 =>
-                Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p441.fst, Arg.imm 4, ())) fun p442 =>
-                Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr, Arg.var p442.fst, ())) fun p443 =>
-                Expr.load i32 (Arg.var p443.fst) fun c1 =>
-                Expr.group (fun _J445 => Blocks.cons (fun (b446 : Tup Val [.bool]) =>
-                  Expr.group (fun _J447 => Blocks.cons
-                    (fun (b448 : Tup Val [i64, i64, i64, .bool, i64, i64, .bool, i32]) =>
-                      Expr.jump J437.fst (Arg.var b448.fst, Arg.var b448.snd.fst,
-                        Arg.var b448.snd.snd.fst, Arg.var b448.snd.snd.snd.fst,
-                        Arg.var b448.snd.snd.snd.snd.fst, Arg.var b448.snd.snd.snd.snd.snd.fst,
-                        Arg.var b448.snd.snd.snd.snd.snd.snd.fst,
-                        Arg.var b448.snd.snd.snd.snd.snd.snd.snd.fst, ())) Blocks.nil) fun J447 =>
-                  Expr.jnz (Arg.var b446.fst)
-                    (Expr.jump J447.fst (Arg.var b433.fst, Arg.var b433.snd.fst,
-                      Arg.var b433.snd.snd.fst, Arg.var b413.snd.snd.snd.fst,
-                      Arg.var b433.snd.snd.snd.fst, Arg.var b433.snd.snd.snd.snd.fst,
-                      Arg.var c0sat, Arg.var b433.snd.snd.snd.snd.snd.fst, ()))
-                    (evResPairExpr hp scap scr vals tmp wvec cv2 lim_cls a_lit c0 c1
-                      b413.snd.snd.snd.fst c0sat b433 J430.fst J432.fst J447.fst)) Blocks.nil)
-                  fun J445 =>
-                Expr.let_ (Op.mk (OpCode.and i32) (Arg.var c1, Arg.imm 2147483648, ())) fun p529 =>
-                Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i32 Ty.bool rfl)
-                  (Arg.var p529.fst, Arg.imm 0, ())) fun p530 => Expr.jnz (Arg.var p530.fst)
-                  (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var c1, ())) fun p531 =>
-                  Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p531.fst, Arg.imm 4, ())) fun p532 =>
-                  Expr.let_ (Op.mk (OpCode.add i64) (Arg.var ar, Arg.var p532.fst, ())) fun p533 =>
-                  Expr.load i32 (Arg.var p533.fst) fun hdr1 =>
-                  Expr.let_ (Op.mk (OpCode.and i32) (Arg.var hdr1, Arg.imm 524288, ())) fun p535 =>
-                  Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne i32 Ty.bool rfl)
-                    (Arg.var p535.fst, Arg.imm 0, ())) fun p536 => Expr.jnz (Arg.var p536.fst)
-                    (Expr.jump J445.fst (Arg.imm true, ()))
-                    (Expr.jump J445.fst (Arg.imm false, ())))
-                  (Expr.jump J445.fst (Arg.imm false, ())))
-                (Expr.jump J437.fst (Arg.var b433.fst, Arg.var b433.snd.fst,
-                  Arg.var b433.snd.snd.fst, Arg.var b413.snd.snd.snd.fst,
-                  Arg.var b433.snd.snd.snd.fst, Arg.var b433.snd.snd.snd.snd.fst,
-                  Arg.var c0sat, Arg.var b433.snd.snd.snd.snd.snd.fst, ()))) Blocks.nil)
-              fun J435 =>
-            Expr.jnz (Arg.var gf)
-              (Expr.let_ (Op.mk (OpCode.lshr i32)
-                (Arg.var b433.snd.snd.snd.snd.snd.fst, Arg.imm 5, ())) fun p537 =>
-              Expr.let_ (Op.mk (OpCode.add i32) (Arg.var b_mask, Arg.var p537.fst, ())) fun p538 =>
-              Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p538.fst, ())) fun p539 =>
-              Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p539.fst, Arg.imm 4, ())) fun p540 =>
-              Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr, Arg.var p540.fst, ())) fun p541 =>
-              Expr.load i32 (Arg.var p541.fst) fun ld542 =>
-              Expr.let_ (Op.mk (OpCode.and i32)
-                (Arg.var b433.snd.snd.snd.snd.snd.fst, Arg.imm 31, ())) fun p543 =>
-              Expr.let_ (Op.mk (OpCode.lshr i32) (Arg.var ld542, Arg.var p543.fst, ())) fun p544 =>
-              Expr.let_ (Op.mk (OpCode.and i32) (Arg.var p544.fst, Arg.imm 1, ())) fun p545 =>
-              Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne i32 Ty.bool rfl)
-                (Arg.var p545.fst, Arg.imm 0, ())) fun p546 =>
-              Expr.group (fun _J547 => Blocks.cons (fun (b548 : Tup Val [i32]) =>
-                Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne i32 Ty.bool rfl)
-                  (Arg.var b548.fst, Arg.imm 0, ())) fun p549 =>
-                Expr.jump J435.fst (Arg.var p549.fst, ())) Blocks.nil) fun J547 =>
-              Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i32 Ty.bool rfl)
-                (Arg.var gr, Arg.imm 2, ())) fun p550 => Expr.jnz (Arg.var p550.fst)
-                (Expr.let_ (Op.mk (OpCode.ofBool 32) (Arg.var p546.fst, ())) fun p551 =>
-                Expr.jump J547.fst (Arg.var p551.fst, ()))
-                (Expr.let_ (Op.mk (OpCode.not Ty.bool) (Arg.var p546.fst, ())) fun p552 =>
-                Expr.let_ (Op.mk (OpCode.ofBool 32) (Arg.var p552.fst, ())) fun p553 =>
-                Expr.jump J547.fst (Arg.var p553.fst, ())))
-              (Expr.jump J435.fst (Arg.imm true, ()))))
-          (Expr.jump J430.fst (Arg.var b433.fst, Arg.var b433.snd.fst, Arg.var b433.snd.snd.fst,
-            Arg.var b413.snd.snd.snd.fst, Arg.var b433.snd.snd.snd.fst,
-            Arg.var b433.snd.snd.snd.snd.fst, Arg.var c0sat,
-            Arg.var b433.snd.snd.snd.snd.snd.fst, ())))
-        (Expr.jump J430.fst (Arg.var b433.fst, Arg.var b433.snd.fst, Arg.var b433.snd.snd.fst,
-          Arg.var b413.snd.snd.snd.fst, Arg.var b433.snd.snd.snd.fst,
-          Arg.var b433.snd.snd.snd.snd.fst, Arg.var c0sat,
-          Arg.var b433.snd.snd.snd.snd.snd.fst, ()))) Blocks.nil) fun J432 =>
-  Expr.jump J432.fst (Arg.var b413.fst, Arg.var b413.snd.fst, Arg.var b413.snd.snd.fst,
-    Arg.var b413.snd.snd.snd.snd.fst, Arg.var b413.snd.snd.snd.snd.snd.fst, Arg.imm 0, ())
+  evResInnerLoopSub hp scap scr vals tmp wvec cv2 lim_cls gf ar gr a_lit b_off b_n b_mask
+    b413.fst b413.snd.fst b413.snd.snd.fst b413.snd.snd.snd.fst b413.snd.snd.snd.snd.fst
+    b413.snd.snd.snd.snd.snd.fst (J420, ()) c0 c0sat
 
-@[expose] public def evResMidLoopExpr (hp scap scr vals tmp wvec ar cv2 lim_cls : BitVec 64)
+public noncomputable abbrev evResMidLoopExpr (hp scap scr vals tmp wvec ar cv2 lim_cls : BitVec 64)
     (a_off a_n a_mask a_lit b_off b_n b_mask : BitVec 32) (gf : Bool)
     (b391 : Tup Val [i64, i64, i64, .bool, i64, i64, i32])
     (J390 : Cont [i64, i64, i64, .bool, i64, i64, i32]) : Expr Val Cont [i64] :=
-  Expr.group (fun J412 => Blocks.cons
-    (fun (b413 : Tup Val [i64, i64, i64, .bool, i64, i64, i32]) =>
-      Expr.group (fun _J414 => Blocks.cons (fun (_b : Tup Val []) =>
-        Expr.let_ (Op.mk (OpCode.add i32)
-          (Arg.var b391.snd.snd.snd.snd.snd.snd.fst, Arg.imm 1, ())) fun p416 =>
-        Expr.jump J390 (Arg.var b413.fst, Arg.var b413.snd.fst, Arg.var b413.snd.snd.fst,
-          Arg.var b413.snd.snd.snd.fst, Arg.var b413.snd.snd.snd.snd.fst,
-          Arg.var b413.snd.snd.snd.snd.snd.fst, Arg.var p416.fst, ())) Blocks.nil) fun J414 =>
-      Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i32 Ty.bool rfl)
-        (Arg.var b413.snd.snd.snd.snd.snd.snd.fst, Arg.var a_n, ())) fun p417 =>
-      Expr.jnz (Arg.var p417.fst)
-        (Expr.jnz (Arg.var b413.snd.snd.snd.fst)
-          (Expr.group (fun _J418 => Blocks.cons (fun (b419 : Tup Val [.bool]) =>
-            Expr.group (fun _J420 => Blocks.cons
-              (fun (b421 : Tup Val [i64, i64, i64, .bool, i64, i64]) =>
-                Expr.let_ (Op.mk (OpCode.add i32)
-                  (Arg.var b413.snd.snd.snd.snd.snd.snd.fst, Arg.imm 1, ())) fun p422 =>
-                Expr.jump J412.fst (Arg.var b421.fst, Arg.var b421.snd.fst,
-                  Arg.var b421.snd.snd.fst, Arg.var b421.snd.snd.snd.fst,
-                  Arg.var b421.snd.snd.snd.snd.fst, Arg.var b421.snd.snd.snd.snd.snd.fst,
-                  Arg.var p422.fst, ())) Blocks.nil)
-              fun J420 =>
-            Expr.jnz (Arg.var b419.fst)
-              (Expr.let_ (Op.mk (OpCode.add i32)
-                (Arg.var a_off, Arg.var b413.snd.snd.snd.snd.snd.snd.fst, ())) fun p423 =>
-              Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p423.fst, ())) fun p424 =>
-              Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p424.fst, Arg.imm 4, ())) fun p425 =>
-              Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr, Arg.var p425.fst, ())) fun p426 =>
-              Expr.load i32 (Arg.var p426.fst) fun c0 =>
-              Expr.group (fun _J428 => Blocks.cons (fun (b429 : Tup Val [.bool]) =>
-                evResInnerLoopExpr hp scap scr vals tmp wvec ar cv2 lim_cls a_lit b_off b_n b_mask
-                  b391.snd.snd.snd.snd.snd.snd.fst c0 gf b429.fst b413 J420.fst) Blocks.nil)
-                fun J428 => evResC0SatExpr hp ar vals scr a_lit c0 J428.fst)
-              (Expr.jump J420.fst (Arg.var b413.fst, Arg.var b413.snd.fst,
-                Arg.var b413.snd.snd.fst, Arg.var b413.snd.snd.snd.fst,
-                Arg.var b413.snd.snd.snd.snd.fst, Arg.var b413.snd.snd.snd.snd.snd.fst, ())))
-            Blocks.nil) fun J418 =>
-          Expr.jnz (Arg.var gf)
-            (Expr.let_ (Op.mk (OpCode.lshr i32)
-              (Arg.var b413.snd.snd.snd.snd.snd.snd.fst, Arg.imm 5, ())) fun p688 =>
-            Expr.let_ (Op.mk (OpCode.add i32) (Arg.var a_mask, Arg.var p688.fst, ())) fun p689 =>
-            Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p689.fst, ())) fun p690 =>
-            Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p690.fst, Arg.imm 4, ())) fun p691 =>
-            Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr, Arg.var p691.fst, ())) fun p692 =>
-            Expr.load i32 (Arg.var p692.fst) fun ld693 =>
-            Expr.let_ (Op.mk (OpCode.and i32)
-              (Arg.var b413.snd.snd.snd.snd.snd.snd.fst, Arg.imm 31, ())) fun p694 =>
-            Expr.let_ (Op.mk (OpCode.lshr i32) (Arg.var ld693, Arg.var p694.fst, ())) fun p695 =>
-            Expr.let_ (Op.mk (OpCode.and i32) (Arg.var p695.fst, Arg.imm 1, ())) fun p696 =>
-            Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne i32 Ty.bool rfl)
-              (Arg.var p696.fst, Arg.imm 0, ())) fun p697 => Expr.jnz (Arg.var p697.fst)
-              (Expr.jump J418.fst (Arg.imm true, ())) (Expr.jump J418.fst (Arg.imm false, ())))
-            (Expr.jump J418.fst (Arg.imm true, ())))
-          (Expr.jump J414.fst ()))
-        (Expr.jump J414.fst ())) Blocks.nil) fun J412 =>
-  Expr.jump J412.fst (Arg.var b391.fst, Arg.var b391.snd.fst, Arg.var b391.snd.snd.fst,
-    Arg.var b391.snd.snd.snd.fst, Arg.var b391.snd.snd.snd.snd.fst,
-    Arg.var b391.snd.snd.snd.snd.snd.fst, Arg.imm 0, ())
+  evResMidLoopSub hp scap scr vals tmp wvec cv2 lim_cls gf ar (J390, ())
+    b391.fst b391.snd.fst b391.snd.snd.fst b391.snd.snd.snd.fst b391.snd.snd.snd.snd.fst
+    b391.snd.snd.snd.snd.snd.fst b391.snd.snd.snd.snd.snd.snd.fst
+    a_off a_n a_mask a_lit b_off b_n b_mask
 
-@[expose] public def evResGroupsExpr (hp scap scr vals tmp wvec ar res_sz0 r_off cv2
+public noncomputable abbrev evResGroupsExpr (hp scap scr vals tmp wvec ar res_sz0 r_off cv2
     lim_cls : BitVec 64) (a0_off a0_n a0_mask a0_lit b0_off b0_n b0_mask b0_lit ngroups : BitVec 32)
     (fit0 gf : Bool) (Jtail : Cont [i64, i64, i64, .bool]) : Expr Val Cont [i64] :=
-  Expr.group (fun J390 => Blocks.cons
-    (fun (b391 : Tup Val [i64, i64, i64, .bool, i64, i64, i32]) =>
-      Expr.group (fun _J392 => Blocks.cons (fun (_b : Tup Val []) =>
-        Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 1144, ())) fun p394 =>
-        Expr.store (Arg.var b391.snd.snd.snd.snd.fst) (Arg.var p394.fst)
-        (Expr.jump Jtail (Arg.var b391.fst, Arg.var b391.snd.fst, Arg.var b391.snd.snd.fst,
-          Arg.var b391.snd.snd.snd.fst, ()))) Blocks.nil) fun J392 =>
-      Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i32 Ty.bool rfl)
-        (Arg.var b391.snd.snd.snd.snd.snd.snd.fst, Arg.var ngroups, ())) fun p395 =>
-      Expr.jnz (Arg.var p395.fst)
-        (Expr.jnz (Arg.var b391.snd.snd.snd.fst)
-          (Expr.group (fun _J396 => Blocks.cons (fun (b397 : Tup Val [.bool]) =>
-            Expr.group (fun _J398 => Blocks.cons (fun (b399 : Tup Val [i32]) =>
-              Expr.group (fun _J400 => Blocks.cons (fun (b401 : Tup Val [i32]) =>
-                Expr.group (fun _J402 => Blocks.cons (fun (b403 : Tup Val [i32]) =>
-                  Expr.group (fun _J404 => Blocks.cons (fun (b405 : Tup Val [i32]) =>
-                    Expr.group (fun _J406 => Blocks.cons (fun (b407 : Tup Val [i32]) =>
-                      Expr.group (fun _J408 => Blocks.cons (fun (b409 : Tup Val [i32]) =>
-                        Expr.group (fun _J410 => Blocks.cons (fun (b411 : Tup Val [i32]) =>
-                          evResMidLoopExpr hp scap scr vals tmp wvec ar cv2 lim_cls
-                            b399.fst b401.fst b403.fst b405.fst b407.fst b409.fst b411.fst gf
-                            b391 J390.fst) Blocks.nil) fun J410 =>
-                        Expr.jnz (Arg.var b397.fst) (Expr.jump J410.fst (Arg.var a0_mask, ()))
-                          (Expr.jump J410.fst (Arg.var b0_mask, ()))) Blocks.nil) fun J408 =>
-                      Expr.jnz (Arg.var b397.fst) (Expr.jump J408.fst (Arg.var a0_n, ()))
-                        (Expr.jump J408.fst (Arg.var b0_n, ()))) Blocks.nil) fun J406 =>
-                    Expr.jnz (Arg.var b397.fst) (Expr.jump J406.fst (Arg.var a0_off, ()))
-                      (Expr.jump J406.fst (Arg.var b0_off, ()))) Blocks.nil) fun J404 =>
-                  Expr.jnz (Arg.var b397.fst) (Expr.jump J404.fst (Arg.var b0_lit, ()))
-                    (Expr.jump J404.fst (Arg.var a0_lit, ()))) Blocks.nil) fun J402 =>
-                Expr.jnz (Arg.var b397.fst) (Expr.jump J402.fst (Arg.var b0_mask, ()))
-                  (Expr.jump J402.fst (Arg.var a0_mask, ()))) Blocks.nil) fun J400 =>
-              Expr.jnz (Arg.var b397.fst) (Expr.jump J400.fst (Arg.var b0_n, ()))
-                (Expr.jump J400.fst (Arg.var a0_n, ()))) Blocks.nil) fun J398 =>
-            Expr.jnz (Arg.var b397.fst) (Expr.jump J398.fst (Arg.var b0_off, ()))
-              (Expr.jump J398.fst (Arg.var a0_off, ()))) Blocks.nil) fun J396 =>
-          Expr.jnz (Arg.var gf)
-            (Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i32 Ty.bool rfl)
-              (Arg.var b391.snd.snd.snd.snd.snd.snd.fst, Arg.imm 1, ())) fun p698 =>
-            Expr.jnz (Arg.var p698.fst)
-              (Expr.jump J396.fst (Arg.imm true, ())) (Expr.jump J396.fst (Arg.imm false, ())))
-            (Expr.jump J396.fst (Arg.imm false, ())))
-          (Expr.jump J392.fst ()))
-        (Expr.jump J392.fst ())) Blocks.nil) fun J390 =>
-  Expr.jump J390.fst (Arg.var r_off, Arg.imm 0, Arg.imm 0, Arg.var fit0, Arg.var res_sz0,
-    Arg.imm 0, Arg.imm 0, ())
+  evResGroupsSub hp scap r_off scr vals tmp wvec cv2 fit0 lim_cls (Jtail, ()) gf res_sz0 ar
+    a0_off a0_n a0_mask a0_lit b0_off b0_n b0_mask b0_lit ngroups
 
-@[expose] public def evResLoopsExpr (hp scap scr vals tmp wvec ar res_sz0 r_off cv2
+public abbrev evResLoopsExpr (hp scap scr vals tmp wvec ar res_sz0 r_off cv2
     lim_cls : BitVec 64) (pl nl np nn neg_off pos_mask neg_mask : BitVec 32)
     (fit0 swap0 gf rg : Bool) (Jtail : Cont [i64, i64, i64, .bool]) : Expr Val Cont [i64] :=
-  Expr.group (fun _J372 => Blocks.cons (fun (b373 : Tup Val [i32]) =>
-    Expr.group (fun _J374 => Blocks.cons (fun (b375 : Tup Val [i32]) =>
-      Expr.group (fun _J376 => Blocks.cons (fun (b377 : Tup Val [i32]) =>
-        Expr.group (fun _J378 => Blocks.cons (fun (b379 : Tup Val [i32]) =>
-          Expr.group (fun _J380 => Blocks.cons (fun (b381 : Tup Val [i32]) =>
-            Expr.group (fun _J382 => Blocks.cons (fun (b383 : Tup Val [i32]) =>
-              Expr.group (fun _J384 => Blocks.cons (fun (b385 : Tup Val [i32]) =>
-                Expr.group (fun _J386 => Blocks.cons (fun (b387 : Tup Val [i32]) =>
-                  Expr.group (fun _J388 => Blocks.cons (fun (b389 : Tup Val [i32]) =>
-                    evResGroupsExpr hp scap scr vals tmp wvec ar res_sz0 r_off cv2 lim_cls
-                      b373.fst b375.fst b377.fst b379.fst b381.fst b383.fst b385.fst b387.fst
-                      b389.fst fit0 gf Jtail) Blocks.nil) fun J388 =>
-                  Expr.jnz (Arg.var gf)
-                    (Expr.group (fun _J699 => Blocks.cons (fun (b700 : Tup Val [i32]) =>
-                      Expr.jump J388.fst (Arg.var b700.fst, ())) Blocks.nil) fun J699 =>
-                    Expr.jnz (Arg.var rg) (Expr.jump J699.fst (Arg.imm 3, ()))
-                      (Expr.jump J699.fst (Arg.imm 2, ())))
-                    (Expr.jump J388.fst (Arg.imm 1, ()))) Blocks.nil) fun J386 =>
-                Expr.jnz (Arg.var swap0) (Expr.jump J386.fst (Arg.var pl, ()))
-                  (Expr.jump J386.fst (Arg.var nl, ()))) Blocks.nil) fun J384 =>
-              Expr.jnz (Arg.var swap0) (Expr.jump J384.fst (Arg.var pos_mask, ()))
-                (Expr.jump J384.fst (Arg.var neg_mask, ()))) Blocks.nil) fun J382 =>
-            Expr.jnz (Arg.var swap0) (Expr.jump J382.fst (Arg.var np, ()))
-              (Expr.jump J382.fst (Arg.var nn, ()))) Blocks.nil) fun J380 =>
-          Expr.jnz (Arg.var swap0) (Expr.jump J380.fst (Arg.imm 0, ()))
-            (Expr.jump J380.fst (Arg.var neg_off, ()))) Blocks.nil) fun J378 =>
-        Expr.jnz (Arg.var swap0) (Expr.jump J378.fst (Arg.var nl, ()))
-          (Expr.jump J378.fst (Arg.var pl, ()))) Blocks.nil) fun J376 =>
-      Expr.jnz (Arg.var swap0) (Expr.jump J376.fst (Arg.var neg_mask, ()))
-        (Expr.jump J376.fst (Arg.var pos_mask, ()))) Blocks.nil) fun J374 =>
-    Expr.jnz (Arg.var swap0) (Expr.jump J374.fst (Arg.var nn, ()))
-      (Expr.jump J374.fst (Arg.var np, ()))) Blocks.nil) fun J372 =>
-  Expr.jnz (Arg.var swap0) (Expr.jump J372.fst (Arg.var neg_off, ()))
-    (Expr.jump J372.fst (Arg.imm 0, ()))
+  evResLoopsSub hp scap neg_off pos_mask neg_mask r_off scr vals tmp wvec cv2 pl nl np nn
+    fit0 lim_cls (Jtail, ()) swap0 gf rg res_sz0 ar
 
 /-! ## 2. Pure Helpers, Unit-Resolvent & Copy Sub-Proofs -/
 
@@ -959,7 +628,7 @@ private theorem ev_res_pair_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
                 have hr_hiI := hstI.r_hi
                 unfold dimacsBound at hsc0_lt; omega
               rw [htlP]
-              refine ev_res_copy_wp (rsI := rsI) (clsI := clsI) hstP
+              refine ev_res_copy_wp (rcI := rcI) (rsI := rsI) (clsI := clsI) hstP
                 (by rw [← hstI.cv]; exact hrl_le) hrl_le100 hrp_fit hbhi_lt_r
                 (by rw [← hstI.cv]; exact htmp_lt) htmp_nd htmp_ent ?_
               intro rp' we' vs' m' hst' har' hval'
@@ -1356,7 +1025,7 @@ private theorem ev_res_mid_loop_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFra
                           vsS.arena vsS.values a_lit c0)) ?_ ?_
                   · rintro _ ⟨sat, hS, vsS⟩ mS ⟨hstS, hc0S⟩
                     rw [Blocks.get_here]; dsimp only
-                    exact ev_res_inner_loop_wp hF hGP hAsn hsb hstS hc0S hQ
+                    exact ev_res_inner_loop_wp (i := i) hF hGP hAsn hsb hstS hc0S hQ
                       fun rp' rc' we' fit' rs' cls' h' vs' m' hst' =>
                         hJ420 (rp', rc', we', fit', rs', cls', h', vs') m' hst'
                   · intro _ hJ428

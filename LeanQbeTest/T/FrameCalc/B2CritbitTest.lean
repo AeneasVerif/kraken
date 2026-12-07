@@ -8,8 +8,6 @@ import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0HeadStep
-
 /-!
 # framecalc v2: Bedrock2 `critbit.v` node functions and wrappers (memory safety + frame)
 

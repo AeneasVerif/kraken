@@ -31,7 +31,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -39,6 +38,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Shared Helpers for `L2c` (`Runtime.Proofs.BigNum.L2cHelpers`)
@@ -1024,7 +1025,7 @@ public abbrev BnMaxJnz (Γ : Env) : Prop :=
             (Expr.jump J (Arg.var (BitVec.ofNat 64 nb), ()))) m
 
 public theorem bn_max_jnz (Γ : Env) : BnMaxJnz Γ := by
-  intro na nb hna hnb m J hJ Q X; c0_let_simp
+  intro na nb hna hnb m J hJ Q X; c0_hstraight
   by_cases hgt : nb < na
   · have hugt : BitVec.ofNat 64 nb < BitVec.ofNat 64 na := by
       change (BitVec.ofNat 64 nb).toNat < (BitVec.ofNat 64 na).toNat

@@ -776,6 +776,69 @@ class GenBuildSegsTest(unittest.TestCase):
                 1,
             )
 
+    def test_repo_twin_manifests_check_and_drift_detection(self) -> None:
+        self.assertEqual(
+            gbs.main(["--root", str(REPO_ROOT), "--out-dir", str(REPO_ROOT), "--all-twins", "--check"]),
+            0,
+        )
+        manifests = sorted((REPO_ROOT / "scripts" / "manifests").glob("*.json"))
+        self.assertEqual([m.name for m in manifests], [
+            "arisca_certs.json",
+            "cec_build.json",
+            "lcnf_c0_full_certs.json",
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "out"
+            rc_missing = gbs.main([
+                "--root", str(REPO_ROOT),
+                "--out-dir", str(out_dir),
+                "--manifest", str(REPO_ROOT / "scripts/manifests/arisca_certs.json"),
+                "--check",
+            ])
+            self.assertEqual(rc_missing, 1)
+            rc_write = gbs.main([
+                "--root", str(REPO_ROOT),
+                "--out-dir", str(out_dir),
+                "--all-twins",
+            ])
+            self.assertEqual(rc_write, 0)
+            self.assertEqual(len(list(out_dir.rglob("*.lean"))), 76)
+            rc_ok = gbs.main([
+                "--root", str(REPO_ROOT),
+                "--out-dir", str(out_dir),
+                "--all-twins",
+                "--check",
+            ])
+            self.assertEqual(rc_ok, 0)
+            target = out_dir / "LeanQbe/T/Amd64/AriscaCertS0.lean"
+            target.write_text(target.read_text(encoding="utf-8") + "\n-- drift\n", encoding="utf-8")
+            rc_drift = gbs.main([
+                "--root", str(REPO_ROOT),
+                "--out-dir", str(out_dir),
+                "--all-twins",
+                "--check",
+            ])
+            self.assertEqual(rc_drift, 1)
+
+    def test_twin_manifest_rejects_hints_or_spill(self) -> None:
+        bad_manifest = {
+            "kind": "dual_arch_twins",
+            "items": [
+                {
+                    "kind": "emit_data",
+                    "module": "LeanQbeTest.T.{dir_name}.Bad",
+                    "namespace": "LeanQbeTest.T.{dir_name}.Bad",
+                    "title": "Bad",
+                    "public_imports": ["LeanQbe.T.MainHints"],
+                    "decls": [{"name": "x", "type": "Nat", "doc": "x", "body": ["0"]}],
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            mpath = Path(tmp) / "bad.json"
+            mpath.write_text(json.dumps(bad_manifest), encoding="utf-8")
+            self.assertEqual(gbs.main(["--manifest", str(mpath), "--dry-run"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

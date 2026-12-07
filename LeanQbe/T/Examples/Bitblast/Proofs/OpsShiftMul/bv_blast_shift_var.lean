@@ -18,7 +18,6 @@ import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.ShiftHelpers
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -32,7 +31,6 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Ref

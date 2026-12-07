@@ -1,0 +1,6 @@
+(set-logic QF_BV)
+(declare-const x (_ BitVec 64))
+(assert (= x #x000000000000002a))
+(assert (not (= (bvmul #x0000000000000002 x) #x0000000000000054)))
+(check-sat)
+(get-proof)

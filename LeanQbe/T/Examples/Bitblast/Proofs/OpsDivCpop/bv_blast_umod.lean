@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.bv_blast_umod
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.bv_blast_udiv_umod
 public import LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # WP Soundness Proof for `bv_blast_umod` (`Proofs.OpsDivCpop.bv_blast_umod`)

@@ -1075,7 +1075,7 @@ public theorem phase1_reserve {Γ : Env} {F0 : Std.Sat.CNF Nat} {F_cur : List (L
                 have hcv_le := hc1.bounds.toDenseHdrBounds.cur_vars_le
                 have hmv_lt := hc1.bounds.toDenseHdrBounds.max_vars_lt
                 simp only [Ref.dimacsBound] at hmv_lt
-                refine C0HeadStep.head_wp_call
+                refine FC.Head.head_wp_call
                   (vs := (h.wsort, h1.cur_vars, 0#64, PUnit.unit)) rfl (hFill32 _ _ _ _ ?_)
                 refine ⟨vs1.wsort, _, by omega, by omega, by omega, by framecalc, ?_⟩
                 intro ws' m4 hlen' _ _ hm4
@@ -1093,7 +1093,7 @@ public theorem phase1_reserve {Γ : Env} {F0 : Std.Sat.CNF Nat} {F_cur : List (L
         fsteps_nogrp
         · ftactic =>
             have hm_arr := commitMem_to_arrSet rfl (fun _ _ _ => rfl) hm1
-            refine C0HeadStep.head_wp_call (vs := (hp, ())) rfl (hDefragArr _ _ _ _ ?_)
+            refine FC.Head.head_wp_call (vs := (hp, ())) rfl (hDefragArr _ _ _ _ ?_)
             refine ⟨h, vs, R, by decide, by decide, watchHdrBounds_of_factor hcState.bounds,
               hcState.lens, hcState.wit.watches.layout, hm_arr, ?_⟩
             intro wvec' wstk' wsort' wlen' m2 _ _ hwb hlens' hlay _ hsl hm2
@@ -1333,7 +1333,7 @@ public theorem epilogue_common_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
               have hmv_lt := st2.bounds.toDenseHdrBounds.max_vars_lt
               simp only [Ref.dimacsBound] at hmv_lt
               rw [hws, ← hws2]
-              refine C0HeadStep.head_wp_call
+              refine FC.Head.head_wp_call
                 (vs := (h2.wsort, h2.cur_vars, 0#64, ())) rfl (hFill32 _ _ _ _ ?_)
               refine ⟨vs.wsort, _, by omega, by omega, by omega, by framecalc, ?_⟩
               intro ws' m3 hlen' _ _ hm3

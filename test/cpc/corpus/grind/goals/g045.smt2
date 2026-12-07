@@ -1,0 +1,8 @@
+(set-logic ALL)
+(declare-const a Int)
+(declare-const c Int)
+(assert (= (+ c (* 3 a)) 0))
+(assert (= (+ c (* 3 a)) 1))
+(assert (not false))
+(check-sat)
+(get-proof)

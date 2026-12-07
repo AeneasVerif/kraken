@@ -20,7 +20,6 @@ import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -36,7 +35,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -1319,7 +1317,7 @@ public theorem cec_check_aiger_pair_wp (Γ : Env)
             rw [hSplit1, hSplit2, hProbTake, hPadTake, hPtrOff] at hm
             have hWorkTailLen : workTail.length = (d.work_cap - off).toNat := by
               dsimp only [workTail]
-              rw [List.length_drop, hWLen, BitVec.toNat_sub_of_le (by c0_bv_omega)]
+              rw [List.length_drop, hWLen, BitVec.toNat_sub_of_le (by bv_omega)]
             have hmCheck : (bytesMem d.work_ptr probBs ⋆ bytesMem hintsPtr hintsBs ⋆
                 bytesMem (d.work_ptr + off) workTail ⋆
                 (bytesMem (d.work_ptr + BitVec.ofNat 64 cec2Len.toNat) padBs ⋆

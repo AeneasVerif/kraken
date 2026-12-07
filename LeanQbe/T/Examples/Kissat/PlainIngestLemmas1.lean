@@ -3,9 +3,9 @@ module
 public import LeanQbe.T.Examples.Kissat.PlainSpec
 import LeanQbe.T.Examples.Kissat.DimacsLemmas
 import LeanQbe.T.Examples.Dimacs.RoundTrip
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.PlainStepTactics
 meta import Lean.Elab.Tactic
-meta import LeanQbe.T.Logic.C0Step
+meta import LeanQbe.T.Examples.Kissat.PlainStepTactics
 
 /-!
 # Soundness Proofs for Kissat `D-Plain` Clause Addition, Skip & Ingestion (`Stage 3`, Part 1)

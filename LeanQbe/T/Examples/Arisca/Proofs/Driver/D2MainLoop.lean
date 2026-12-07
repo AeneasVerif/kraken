@@ -15,7 +15,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -36,7 +37,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca
@@ -299,10 +299,10 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
       dsimp only [dR]
       exact sep_cast hmR' (by ac_rfl))
   cases hokR_v : okR
-  · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    c0_hstraight
+  · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+    ar_hstraight
     exact main_fail_collapse hb htLen hs1_eq lfl hdLenR hsR_s1 hixSwR hmR_ar hFail
-  · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+  · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
     obtain hR_cases := hokR hokR_v
     dsimp only [Arg.val] at hR_cases
     have hsw_v : (BitVec.setWidth 64 v).toNat = v.toNat := by
@@ -346,7 +346,7 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
           (hR_cases.imp id (fun ⟨h1, h2, h3, h4, _, h5⟩ => ⟨h1, h2, h3, h4, h5⟩))
           hmR_ar hFail hkJ)
       (fun Js hJs => by
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · refine hJs _ mR ⟨?_, rfl⟩
           have hc' : flL.getD v.toNat 0#8 ≠ 0#8 := by
             intro h
@@ -549,15 +549,15 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
       ⟨hi_le, _, sL, flL, dL, lfl, hdL, hrsm_eq, hrsl_eq, hrsh_eq, hrsp_eq,
        hsL, hixSw, hpcL, htcL, htnL, hptL, hposL, hSlL, hSortL, hSigL, hTotL, hEvL, hmL⟩
     have hnm_eq : sL.n_main = s0.n_main := by rw [hsL, hs1_eq]
-    c0_hstraight
-    c0_hstep
+    ar_hstraight
+    ar_hstep
     · have hi_lt : i.toNat < s0.n_main.toNat := by rw [← hnm_eq]; exact hc
       have hip1 := bv32_add1_lt hi_lt
       let tL : CmTabArrs := { t with flippedArr := flL }
       have hmL_nw : (arCtxMem cx sL ⋆ bytes sL.art artBytes ⋆
           (cmArenaMem sL s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R)) mL := by
         rw [show sL.art = s0.art by rw [hsL, hs1_eq]]; exact sep_cast hmL (by ac_rfl)
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       dsimp only [Arg.val]; apply wp_call_of_spec
       refine hNW _ _ _ _ ⟨sL, artBytes, cmArenaMem sL s0 top0 tL dL ⋆ bytes aig aigBytes ⋆ R,
         by rw [show sL.art = s0.art by rw [hsL, hs1_eq]]; exact hb.art_fit,
@@ -565,8 +565,8 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
         fun ok1 op s1' m1' hif1 hm1' => ?_⟩
       cases hok1 : ok1
       · rw [hok1] at hif1; dsimp only
-        refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-        c0_hstraight
+        refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+        ar_hstraight
         have hs1'_eq : s1' = sL := by
           by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hif1
           · cases hif1.1
@@ -579,7 +579,7 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
           (by rw [show s1'.ix = sL.ix by rw [hs1'_eq], show s1'.ix2 = sL.ix2 by rw [hs1'_eq]]
               exact hixSw) hm1_ar hFail
       · rw [hok1] at hif1; dsimp only
-        refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+        refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
         have hpos_lt : sL.pos.toNat < sL.nw.toNat := by
           by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hif1
           · exact hlt
@@ -604,8 +604,8 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
             (s1'.ix = s0.ix2 ∧ s1'.ix2 = s0.ix) := by
           rw [show s1'.ix = sL.ix by rw [hs1'_eq], show s1'.ix2 = sL.ix2 by rw [hs1'_eq]]
           exact hixSw
-        c0_hstraight
-        c0_hstep
+        ar_hstraight
+        ar_hstep
         · exact main_fail_collapse hb htLen hs1_eq lfl hdL hs1'_s1 hixSw1' hm1_ar hFail
         · let v := op >>> 1#32
           have hv_lt : v.toNat < s0.n_nets.toNat := by
@@ -622,9 +622,9 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
           have hRep1' := main_rulesRep_step hs2_eq hs1'_s1 hrsm_eq hrsl_eq hrsh_eq hrsp_eq hRep
           have hs1'_L : s1'.pc = sL.pc ∧ s1'.tc = sL.tc ∧ s1'.tn = sL.tn ∧
               s1'.ptop = sL.ptop := by simp [hs1'_eq]
-          c0_hstep
-          c0_hstraight
-          c0_hstep
+          ar_hstep
+          ar_hstraight
+          ar_hstep
           · -- Even (`APPLY`) branch (`(op & 1) == 0`)
             let Rbr : Mem 64 → Prop :=
               aigArraysMem s1' tL.aig tL.olit ⋆ arrayPad i32 s1'.bind tL.bindArr ⋆
@@ -652,8 +652,8 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                 array (t := i32) s1'.ix dL.ix ⋆ array (t := i32) s1'.ix2 dL.ix2 ⋆ Rbr) m1' := by
               rw [arena_unpack_buildR] at hm1_ar
               exact sep_cast hm1_ar (by dsimp only [Rbr]; ac_rfl)
-            c0_hstraight
-            c0_hstep
+            ar_hstraight
+            ar_hstep
             · exact main_fail_collapse hb htLen hs1_eq lfl hdL hs1'_s1 hixSw1' hm1_ar hFail
             · have hv_ne : t.ruleN.getD v.toNat 0#32 ≠ cNone32 := by
                 rw [getD_eq_getElem t.ruleN 0#32 (by have := htLen.2.2.2.2.1; omega)]
@@ -674,7 +674,7 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                 rfl hm_br hFail ?_
               intro sB dB mB hdB hrsM hrsL hrsH hrsP hsB_s1 hixB hpcB htcB htnB hptB
                 hposB hSlB hSortB hSigB hTotB hEvB hmB_ar
-              c0_hstraight
+              ar_hstraight
               exact hrec (s0.n_main.toNat - (i + 1#32).toNat) (i + 1#32, ⟨⟩) mB (by omega)
                 ⟨by omega, by rw [hip1], sB, flL, dB, lfl, hdB,
                   hrsM, hrsL, hrsH, hrsP, hsB_s1, hixB, hpcB, htcB, htnB, hptB,
@@ -711,8 +711,8 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                 arrayPad_u32_unfold s1'.rm dL.rm,
                 arrayPad_u32_unfold s1'.rpool dL.rpool] at hm1_ar
               exact sep_cast hm1_ar (by dsimp only [Rflip0]; ac_rfl)
-            c0_hstraight
-            c0_hstep
+            ar_hstraight
+            ar_hstep
             · exact main_fail_collapse hb htLen hs1_eq lfl hdL hs1'_s1 hixSw1' hm1_ar hFail
             · let Rbase : Mem 64 → Prop :=
                 array (t := i8) s1'.flipped flL ⋆ array (t := i32) s1'.partner t.partnerArr ⋆
@@ -720,25 +720,25 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                   dL.pool0 dL.pool1 ⋆
                 qMem s1' dL.qm dL.qs dL.ql dL.qh dL.ix dL.ix2 dL.bx dL.vqOff dL.vq dL.vqSkip ⋆
                 Rflip0 ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               refine wp_store_arr32_abs (base := s1'.rpool) (xs := dL.rpool) (idx := 0#64)
                 (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rm dL.rm ⋆ array64 s1'.rl dL.rl ⋆
                   array64 s1'.rh dL.rh ⋆ Rbase)
                 rfl rfl (by simp only [BitVec.toNat_ofNat]; omega)
                 (sep_cast ‹_› (by dsimp only [Rbase]; ac_rfl)) fun _ _ => ?_
-              c0_hstraight; refine wp_store_arr32_abs (base := s1'.rpool)
+              ar_hstraight; refine wp_store_arr32_abs (base := s1'.rpool)
                 (xs := dL.rpool.set 0 0#32) (idx := 1#64)
                 (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rm dL.rm ⋆ array64 s1'.rl dL.rl ⋆
                   array64 s1'.rh dL.rh ⋆ Rbase)
                 rfl rfl (by simp only [List.length_set, BitVec.toNat_ofNat]; omega)
                 ‹_› fun _ _ => ?_
-              c0_hstraight; refine wp_store_arr32_abs (base := s1'.rpool)
+              ar_hstraight; refine wp_store_arr32_abs (base := s1'.rpool)
                 (xs := (dL.rpool.set 0 0#32).set 1 1#32) (idx := 2#64)
                 (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rm dL.rm ⋆ array64 s1'.rl dL.rl ⋆
                   array64 s1'.rh dL.rh ⋆ Rbase)
                 rfl rfl (by simp only [List.length_set, BitVec.toNat_ofNat]; omega)
                 ‹_› fun _ hm_rp2 => ?_
-              c0_hstraight
+              ar_hstraight
               let rpF := ((dL.rpool.set 0 0#32).set 1 1#32).set 2 (2#32 * v + 1#32)
               refine wp_store_arr32_abs (base := s1'.rm) (xs := dL.rm) (idx := 0#64)
                 (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rpool rpF ⋆
@@ -748,26 +748,26 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                     dsimp only [Arg.val, v, rpF] at hm_rp2 ⊢
                     rw [show (2 : BitVec 32) = 2#32 from rfl] at hm_rp2
                     exact sep_cast hm_rp2 (by ac_rfl)) fun _ _ => ?_
-              c0_hstraight; refine wp_store_arr64_abs (base := s1'.rl) (xs := dL.rl) (idx := 0#64)
+              ar_hstraight; refine wp_store_arr64_abs (base := s1'.rl) (xs := dL.rl) (idx := 0#64)
                 (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rpool rpF ⋆
                   array (t := i32) s1'.rm (dL.rm.set 0 0#32) ⋆ array64 s1'.rh dL.rh ⋆ Rbase)
                 rfl rfl (by simp only [BitVec.toNat_ofNat]; omega)
                 (sep_cast ‹_› (by ac_rfl)) fun _ _ => ?_
-              c0_hstraight
+              ar_hstraight
               let rlF0 := dL.rl.set 0 (1#64 &&& s1'.mlo)
               refine wp_store_arr64_abs (base := s1'.rh) (xs := dL.rh) (idx := 0#64)
                 (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rpool rpF ⋆
                   array (t := i32) s1'.rm (dL.rm.set 0 0#32) ⋆ array64 s1'.rl rlF0 ⋆ Rbase)
                 rfl rfl (by simp only [BitVec.toNat_ofNat]; omega)
                 (sep_cast ‹_› (by dsimp only [rlF0]; ac_rfl)) fun _ _ => ?_
-              c0_hstraight
+              ar_hstraight
               let rhF0 := dL.rh.set 0 0#64
               refine wp_store_arr32_abs (base := s1'.rm) (xs := dL.rm.set 0 0#32) (idx := 1#64)
                 (R := arCtxMem cx s1' ⋆ array (t := i32) s1'.rpool rpF ⋆
                   array64 s1'.rl rlF0 ⋆ array64 s1'.rh rhF0 ⋆ Rbase)
                 rfl rfl (by simp only [List.length_set, BitVec.toNat_ofNat]; omega)
                 (sep_cast ‹_› (by dsimp only [rhF0]; ac_rfl)) fun _ hm_rm1 => ?_
-              c0_hstraight
+              ar_hstraight
               let rmF := (dL.rm.set 0 0#32).set 1 1#32
               let Rcneg : Mem 64 → Prop := array (t := i32) s1'.rm rmF ⋆
                 array64 s1'.rl rlF0 ⋆ array64 s1'.rh rhF0 ⋆
@@ -781,7 +781,7 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                        show s1'.mlo = s0.mlo by rw [hs1'_s1, hs1_eq],
                        show s1'.mhi = s0.mhi by rw [hs1'_s1, hs1_eq]]; exact hb.masks,
                 sep_cast ‹_› (by dsimp only [Rbase, Rcneg, rmF]; ac_rfl), fun nl nh hcneg => ?_⟩
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               let RcnegTail : Mem 64 → Prop :=
                 array (t := i32) s1'.rm rmF ⋆ array (t := i32) s1'.rpool rpF ⋆ Rbase
               refine wp_store_arr64_abs (base := s1'.rl) (xs := rlF0) (idx := 1#64)
@@ -791,12 +791,12 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                     dsimp only [Arg.val] at hm_rm1
                     exact sep_cast hm_rm1 (by dsimp only [Rbase, RcnegTail, rmF]; ac_rfl))
                 fun _ _ => ?_
-              c0_hstraight
+              ar_hstraight
               refine wp_store_arr64_abs (base := s1'.rh) (xs := rhF0) (idx := 1#64)
                 (R := arCtxMem cx s1' ⋆ array64 s1'.rl (rlF0.set 1 nl) ⋆ RcnegTail)
                 rfl rfl (by simp only [rhF0, List.length_set, BitVec.toNat_ofNat]; omega)
                 (sep_cast ‹_› (by ac_rfl)) fun _ hm_rh1 => ?_
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               dsimp only [Arg.val]
               refine main_odd_flip_apply Γ hApply hb htLen hdL lfl
                 hrsm_eq hrsl_eq hrsh_eq hrsp_eq hs1_eq hs1'_s1 hixSw1'
@@ -833,27 +833,27 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                 hFail ?_
               intro sB flB dB mB lflB hdB hrsM hrsL hrsH hrsP hsB_s1 hixB
                 hpcB htcB htnB hptB hposB hSlB hSortB hSigB hTotB hEvB hmB_ar
-              c0_hstraight
+              ar_hstraight
               exact hrec (s0.n_main.toNat - (i + 1#32).toNat) (i + 1#32, ⟨⟩) mB (by omega)
                 ⟨by omega, by rw [hip1], sB, flB, dB, lflB, hdB,
                   hrsM, hrsL, hrsH, hrsP, hsB_s1, hixB, hpcB, htcB, htnB, hptB,
                   by rw [hposB]; exact hs1'_pos, hSlB, hSortB, hSigB, hTotB, hEvB, hmB_ar⟩
     · have hc1 := hc
-      c0_hstraight
-      refine head_wp_jnz rfl (fun _ => ?_) (fun _ => ?_)
-      · c0_hstraight
+      ar_hstraight
+      refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun _ => ?_)
+      · ar_hstraight
         exact main_fail_collapse hb htLen hs1_eq lfl hdL hsL hixSw hmL hFail
-      · c0_hstraight
-        refine head_wp_jnz rfl (fun _ => ?_) (fun hc_tn => ?_)
-        · c0_hstraight
+      · ar_hstraight
+        refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun hc_tn => ?_)
+        · ar_hstraight
           exact main_fail_collapse hb htLen hs1_eq lfl hdL hsL hixSw hmL hFail
-        · c0_hstraight
+        · ar_hstraight
           have htn0 : sL.tn = 0#32 := by
             dsimp only [Arg.val] at hc_tn
             simp only [Bool.eq_false_iff, bne_iff_ne, ne_eq] at hc_tn
             exact Classical.not_not.mp hc_tn
           exact main_loop_exit_ok hb htLen lfl hdL hs1_eq hsL hixSw htn0 hEvL hmL hTrue
-  · intro J hJ; c0_hsteps
+  · intro J hJ; ar_hsteps
     exact hJ s0.n_main.toNat (0#32, ⟨⟩) m2 ⟨Nat.zero_le _, Nat.sub_zero _, s2,
       t.flippedArr, d0, rfl, hdLen, rfl, rfl, rfl, rfl, hs2_eq, hixSw2, hpc2, htc2,
       htn2, hpt2, hpos2, hSl2, hSort2, hSig2, hTot2, hEv2, hm2⟩

@@ -1,0 +1,7 @@
+(set-logic ALL)
+(declare-const A Int)
+(declare-const B Int)
+(assert (< 0 (* A B)))
+(assert (not (< 0 (* 8 (* A B)))))
+(check-sat)
+(get-proof)

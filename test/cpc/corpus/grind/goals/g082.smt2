@@ -1,0 +1,6 @@
+(set-logic ALL)
+(declare-const _u03b5 Int)
+(assert (> _u03b5 0))
+(assert (not (and (<= (- _u03b5 2) (+ (+ (div _u03b5 3) (div _u03b5 2)) (div _u03b5 2))) (<= (+ (+ (div _u03b5 3) (div _u03b5 4)) (div _u03b5 5)) _u03b5))))
+(check-sat)
+(get-proof)

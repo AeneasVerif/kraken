@@ -12,7 +12,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 
 /-!
 # WP Soundness Proof for `ar_msig` (`Arisca.Proofs.Poly.ar_msig`)
@@ -27,7 +28,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Proofs.Lib
@@ -50,15 +50,15 @@ public theorem ar_msig_wp (Γ : T.Env)
           ∀ t, 1 ≤ t → t < i.toNat → (g &&& sigBit (xs.getD (off + t) 0#32)) ≠ 0#64) ?_ ?_
       · intro J rem ⟨g, i, ⟨⟩⟩ m' hrec ⟨hm', hi1, hile, hrem, hsig⟩
         subst hm'
-        c0_hsteps
+        ar_hsteps
         · have hilt : i.toNat ≤ (xs.getD off 0#32).toNat := by
             rw [getD_eq_getElem xs 0#32 hM0]; simpa using hc
           have hlt_m : off + i.toNat < xs.length := by have := hM.2; omega
-          try c0_hsteps
+          try ar_hsteps
           · exact wp_load_arr32_idx (base := base) (off := off) (i := i) rfl hlt_m hm (by
-              c0_hsteps
+              ar_hsteps
               refine wp_call_of_spec _ _ (hSig _ _ _ _ (fun ret hret => ?_))
-              c0_hsteps
+              ar_hsteps
               have hip1 : (i + 1).toNat = i.toNat + 1 := by
                 rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
                   Nat.mod_eq_of_lt (by omega : i.toNat + 1 < 2 ^ 32)]

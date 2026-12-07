@@ -11,12 +11,13 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.L1Helpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.ProofKit
@@ -280,7 +281,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
       cell64 (f + 8#64) fc.funId ⋆ array64 (f + 24#64) fc.fields ⋆
       region (f + BitVec.ofNat 64 (24 + 8 * nfix)) (fc.csSz - (24 + 8 * nfix)) ⋆
       rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R) m := by framecalc using hm
-  c0_hsteps_nogrp
+  lc_hsteps_nogrp
   have hcloAr : fc.cloMeta &&& 65535#64 = BitVec.ofNat 64 fc.arity := fc_cloMeta_arity fc harity
   have hcloNf : (fc.cloMeta >>> (OfNat.ofNat 16 : BitVec 64)) &&& 65535#64 =
       BitVec.ofNat 64 nfix := by
@@ -289,7 +290,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
   dsimp only; erw [hcloAr, hcloNf]
   refine wp_join_group (fun _ _ => False) (fun _ _ _ hf => False.elim hf) ?_
   intro _J0 _hJ0
-  c0_hsteps_nogrp; dsimp only
+  lc_hsteps_nogrp; dsimp only
   have hv9 : BitVec.ofNat 64 nfix + k = BitVec.ofNat 64 (nfix + k.toNat) := by bv_omega
   have hv11 : 24#64 + 8#64 * (BitVec.ofNat 64 nfix + k) = BitVec.ofNat 64 sz := by
     rw [hv9]; bv_omega
@@ -327,10 +328,10 @@ public theorem lcnf_clo_under_wp (Γ : Env)
     let cHdr : BitVec 64 :=
       1#64 ||| BitVec.ofNat 64 sz <<< 32 ||| BitVec.ofNat 64 closureTag <<< 56
     let cMeta : BitVec 64 := cloMetaWord fc.arity (nfix + k.toNat)
-    iterate 6 c0_hstep; dsimp only
+    iterate 6 lc_hstep; dsimp only
     have hcHdrEq : (1#64 ||| BitVec.ofNat 64 sz <<< (OfNat.ofNat 32 : BitVec 64) |||
         245#64 <<< (OfNat.ofNat 56 : BitVec 64)) = cHdr := by dsimp [cHdr]; congr 1
-    erw [hcHdrEq]; c0_hsteps_nogrp
+    erw [hcHdrEq]; lc_hsteps_nogrp
     have hcMetaEq : (BitVec.ofNat 64 fc.arity |||
         (BitVec.ofNat 64 nfix + k) <<< (OfNat.ofNat 16 : BitVec 64)) = cMeta := by
       dsimp [cMeta, cloMetaWord]; rw [hv9]
@@ -348,16 +349,16 @@ public theorem lcnf_clo_under_wp (Γ : Env)
         (array64 (c + 24#64) curDst ⋆ array64 (f + 24#64) fc.fields ⋆ F_L1) curM)
       (fun _ hJ1 => hJ1 (0, dst) m ⟨Nat.zero_le _, hdstLen, by simp, hm4⟩)
       (fun J1 (i, curDst) mL1 ⟨hiLe, hDstLen, hTakeEq, hmL1⟩ hIH1 => by
-        dsimp; c0_hsteps_nogrp
+        dsimp; lc_hsteps_nogrp
         · have hiLt : i < nfix := by
             rw [Nat.mod_eq_of_lt (by omega : i < 2 ^ 64),
               Nat.mod_eq_of_lt (by omega : nfix < 2 ^ 64)] at hc; exact hc
-          c0_hsteps_nogrp
+          lc_hsteps_nogrp
           have hiNat : (BitVec.ofNat 64 i).toNat = i := Nat.mod_eq_of_lt (by omega)
           erw [show BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) by bv_omega]
           refine hIH1 (i + 1, curDst.set i fc.fields[i]) _ (by omega)
             ⟨by omega, by simp [hDstLen], list_take_set_succ (by omega) hiLt hTakeEq, ?_⟩
-          simp only [hiNat, sep_emp] at hm; rw [sep_assoc]; exact hm
+          simp only [hiNat] at hm; rw [sep_assoc]; exact hm
         · have hiEq : i = nfix := by
             rw [Nat.mod_eq_of_lt (by omega : i < 2 ^ 64),
               Nat.mod_eq_of_lt (by omega : nfix < 2 ^ 64)] at hc; omega
@@ -371,11 +372,11 @@ public theorem lcnf_clo_under_wp (Γ : Env)
               lcnfHeap objs ⋆ R) mL1 := by
             have h1 := hmL1_pack; rw [lcnfObjMem_eq_header_body fc, hfcAddr] at h1
             exact sep_cast h1 (by ac_rfl)
-          c0_hsteps_nogrp
+          lc_hsteps_nogrp
           rw [LcnfObj.header_rc fc hfcWf.2.2.2.1 hfcWf.2.2.2.2.1 hfcWf.2.2.2.2.2.1]
           refine wp_join_group (fun _ m2 => Q (c, ()) m2)
             (fun _ _ m2 hQ => by dsimp; exact hQ) ?_
-          intro J2 hJ2; c0_hsteps_nogrp
+          intro J2 hJ2; lc_hsteps_nogrp
           · have hrc1 : fc.rc = 1#32 := by have := fc.rc.isLt; bv_omega
             have hFreePre : (rtC0Inv rt st' ⋆ freeObjLayout f fc.totalBytes fc.header ⋆
                 ((C_mem ⋆ lcnfHeap objs) ⋆ R)) mL1 := by
@@ -407,7 +408,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
               (fun _ hJ3 => hJ3 (0, objs) mL1 ⟨Nat.zero_le _, cloUnderIncRel_init hObjsWf hObjsCl,
                 by dsimp [F_L3]; exact sep_cast hmL1_pack (by ac_rfl)⟩)
               (fun J3 (j, curObjs) mL3 ⟨hjLe, hRel, hmL3⟩ hIH3 => by
-                dsimp; c0_hsteps_nogrp
+                dsimp; lc_hsteps_nogrp
                 · have hjLt : j < nfix := by
                     rw [Nat.mod_eq_of_lt (by omega : j < 2 ^ 64),
                       Nat.mod_eq_of_lt (by omega : nfix < 2 ^ 64)] at hc; exact hc
@@ -416,17 +417,17 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                         cell64 (f + 16#64) fc.cloMeta ⋆
                         region (f + BitVec.ofNat 64 (24 + 8 * nfix)) (fc.csSz - (24 + 8 * nfix)) ⋆
                         lcnfHeap curObjs ⋆ F_L3)) mL3 := by framecalc using hmL3
-                  c0_hsteps_nogrp
+                  lc_hsteps_nogrp
                   simp only [show (BitVec.ofNat 64 j).toNat = j from Nat.mod_eq_of_lt (by omega)]
                   let p : BitVec 64 := fc.fields[j]
                   refine wp_join_state0 (fun (curObjs' : List LcnfObj) (curM4 : Mem 64) =>
                       CloUnderIncRel (fc.fields.take (j + 1)) objs curObjs' ∧
                       (lcnfHeap curObjs' ⋆ (lcnfObjMem fc ⋆ F_L3)) curM4)
                     (fun _ curObjs' m4 ⟨hRel', hm4'⟩ => by
-                      c0_hsteps_nogrp
+                      lc_hsteps_nogrp
                       erw [show BitVec.ofNat 64 j + 1#64 = BitVec.ofNat 64 (j + 1) by bv_omega]
                       exact hIH3 (j + 1, curObjs') m4 (by omega) ⟨by omega, hRel', hm4'⟩) ?_
-                  intro J4 hJ4; c0_hsteps_nogrp
+                  intro J4 hJ4; lc_hsteps_nogrp
                   · obtain ⟨o0, ho0Mem, ho0Addr⟩ := hFieldsMem p (List.getElem_mem hjLt) ‹_›
                     rw [List.mem_iff_getElem] at ho0Mem
                     obtain ⟨idx, hidx0, rfl⟩ := ho0Mem
@@ -440,7 +441,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                         j' ≠ idx → curObjs[j'].addr ≠ p := fun j' hj' hji => by
                       rw [← hCurAddrP]; exact (lcnfHeap_addr_ne hmL3 hidx hj' hji.symm).symm
                     refine wp_load_of (hCurAddrP ▸ lcnfHeap_load_header hidx hmL3) ?_
-                    c0_hsteps_nogrp
+                    lc_hsteps_nogrp
                     rw [LcnfObj.header_rc curObjs[idx] hCurWf.2.2.2.1 hCurWf.2.2.2.2.1
                       hCurWf.2.2.2.2.2.1]
                     refine wp_join_state0 (fun (curObjs' : List LcnfObj) (curM5 : Mem 64) =>
@@ -455,7 +456,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                           simpa [p] using list_count_take_lt fc.fields hjLt
                         have hB := hRcBound objs[idx] (List.getElem_mem hidx0) hpos0
                         rw [ho0Addr] at hB; rw [hrcSum, ho0Addr]; omega
-                    c0_hsteps_nogrp
+                    lc_hsteps_nogrp
                     · have hRcNz32 : curObjs[idx].rc ≠ 0#32 := fun h0 =>
                         ‹¬BitVec.ofNat 64 curObjs[idx].rc.toNat = 0#64› (by rw [h0]; rfl)
                       have hst := lcnfHeap_store_rc hidx (curObjs[idx].rc + 1#32) hmL3
@@ -487,7 +488,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                     rwa [List.take_of_length_le (Nat.le_refl _)] at hRel
                   refine wp_join_group (fun _ m6 => Q (c, ()) m6)
                     (fun _ _ m6 hQ => hJ2 () m6 hQ) ?_
-                  intro J6 hJ6; c0_hsteps_nogrp
+                  intro J6 hJ6; lc_hsteps_nogrp
                   · have hlt := objWf_rc_lt hfcWf
                     have hgt1 : 1 < fc.rc.toNat := by
                       have hprev := ‹1 % 2 ^ 64 < fc.rc.toNat % 2 ^ 64›

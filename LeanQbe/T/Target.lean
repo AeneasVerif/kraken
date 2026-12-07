@@ -589,6 +589,14 @@ structure GprIsa (Reg VReg Cond Directive : Type) where
   opZ? : Option ((Reg → Bool) → {sig rs : List Ty} → OpCode sig rs →
     Tup (PArg Reg VReg Cond) sig → Tup (PDst Reg VReg Cond) rs → VariantHint →
     Option (List Directive × FlagMask)) := none
+  /-- Scratch-constant-tracking fused `(va &&& vb) ==/!= 0` bit-test lowering. -/
+  testOpScr? : Option (List (Reg × BitVec 64) → (w : Nat) → (neg : Bool) →
+    PArg Reg VReg Cond (.bits w) → PArg Reg VReg Cond (.bits w) → PDst Reg VReg Cond .bool →
+    Option (List Directive × FlagMask × List (Reg × BitVec 64))) := none
+  /-- Scratch-constant-tracking fused `(load (.bits w) addr &&& vb) ==/!= 0` bit-test lowering. -/
+  testMemScr? : Option (List (Reg × BitVec 64) → (w : Nat) → (neg : Bool) → AddrArg Reg →
+    PArg Reg VReg Cond (.bits w) → PDst Reg VReg Cond .bool →
+    Option (List Directive × FlagMask × List (Reg × BitVec 64))) := none
 
 structure VecIsa (Reg VReg Cond Directive : Type) where
   vecScratch : List VReg
@@ -1955,6 +1963,39 @@ structure GprTargetExt {R V C D : Type} [DecidableEq R] (M : Machine R V C D)
       (fun s' => AbiGprHolds (M.getGpr s' rd) .bool
           ((if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb_arg) 0#w) ∧
         M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  testOpScr_spec :
+    ∀ {fn h k scr w neg pa pb pd c clob scrOut va vb s post},
+    g.testOpScr? = some fn →
+    fn scr w neg pa pb pd = some (c, clob, scrOut) →
+    (∀ r ∈ pa.gprs ++ pb.gprs, r ∉ scratch) → (∀ r ∈ pd.gprs, r ∉ scratch) →
+    ScrOk M scratch scr s →
+    M.PArgHolds s (.bits w) pa va → M.PArgHolds s (.bits w) pb vb →
+    M.FallsTo g.condReads h k c (pd.gprs ++ scratch) [] clob s
+      (fun s' =>
+        let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb) 0#w
+        M.PDstHolds s' .bool pd res ∧
+        (g.hasTestFlags = true → clob ≠ FlagMask.none →
+          ∀ cc, g.condOfCmp? (if neg then .ne else .eq) = some cc → M.evalCond s' cc = res) ∧
+        (g.zeroExtBoolCmp = true → ∀ rd, pd = .gpr rd → AbiGprHolds (M.getGpr s' rd) .bool res) ∧
+        M.mem s' = M.mem s ∧ ScrOk M scratch scrOut s') post :=
+    by intros; contradiction
+  testMemScr_spec :
+    ∀ {fn h k scr w neg a pb pd c clob scrOut va vb s post},
+    g.testMemScr? = some fn →
+    fn scr w neg a pb pd = some (c, clob, scrOut) →
+    (∀ r ∈ a.regs ++ pb.gprs, r ∉ scratch) → (∀ r ∈ pd.gprs, r ∉ scratch) →
+    ScrOk M scratch scr s →
+    loadVal (M.mem s) (.bits w) (a.eval (M.getGpr s)) = some va →
+    M.PArgHolds s (.bits w) pb vb →
+    M.FallsTo g.condReads h k c (pd.gprs ++ scratch) [] clob s
+      (fun s' =>
+        let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& vb) 0#w
+        M.PDstHolds s' .bool pd res ∧
+        (g.hasTestFlags = true → clob ≠ FlagMask.none →
+          ∀ cc, g.condOfCmp? (if neg then .ne else .eq) = some cc → M.evalCond s' cc = res) ∧
+        (g.zeroExtBoolCmp = true → ∀ rd, pd = .gpr rd → AbiGprHolds (M.getGpr s' rd) .bool res) ∧
+        M.mem s' = M.mem s ∧ ScrOk M scratch scrOut s') post :=
     by intros; contradiction
 
 structure Target extends Isa where

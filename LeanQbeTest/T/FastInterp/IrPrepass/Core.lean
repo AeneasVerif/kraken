@@ -9,7 +9,8 @@ import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.IrPrepassLemmas
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.Native.Collatz
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Notation
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.FastInterp.IrPrepass
@@ -31,7 +32,6 @@ namespace LeanQbeTest.T.FastInterp.IrPrepass.Core
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp
 open LeanQbe.T.Examples.Native.Collatz

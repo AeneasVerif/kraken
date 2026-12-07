@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -33,7 +32,6 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Spec
@@ -43,6 +41,8 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
+
+attribute [local framecalc] bvHdrMem_eq_bytes
 
 @[local framecalc ←] private theorem bytes_append_fc (a : BitVec 64) (xs ys : List UInt8)
     (hfit : FC.Later (xs.length + ys.length ≤ 2 ^ 64)) (m : Mem 64)
@@ -147,53 +147,22 @@ private theorem list_set_replicate_drop_zero (xs : List UInt8) (k : Nat) (hk : k
   simp only [h1, ↓reduceIte, h2, List.drop_eq_getElem_cons hk, List.set_cons_zero]
   rw [List.replicate_succ', List.append_assoc, List.singleton_append]
 
-@[local c0_load] private theorem c0_load_bvHdr_aig_len {h : BitVec 64} {hdr : BVHdrState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (bvHdrMem h hdr ⋆ R) m) :
-    loadVal m i32 (h + 100#64) = some hdr.aig_len := by
-  have hm' : (array (t := i32) (h + 80#64) hdr.u32s ⋆ (array64 h hdr.u64s ⋆ R)) m := by
-    unfold bvHdrMem at hm; framecalc
-  have heq : h + 100#64 = (h + 80#64) + BitVec.ofNat 64 (i32.bytes * 5) := by
-    change h + 100#64 = (h + 80#64) + 20#64; bv_omega
-  rw [heq]
-  simpa [BVHdrState.u32s] using
-    loadVal_array (i := 5) (by decide) (by simp [BVHdrState.u32s]) hm'
-
-@[local c0_load] private theorem c0_load_bvHdr_num_atoms {h : BitVec 64} {hdr : BVHdrState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (bvHdrMem h hdr ⋆ R) m) :
-    loadVal m i32 (h + 96#64) = some hdr.num_atoms := by
-  have hm' : (array (t := i32) (h + 80#64) hdr.u32s ⋆ (array64 h hdr.u64s ⋆ R)) m := by
-    unfold bvHdrMem at hm; framecalc
-  have heq : h + 96#64 = (h + 80#64) + BitVec.ofNat 64 (i32.bytes * 4) := by
-    change h + 96#64 = (h + 80#64) + 16#64; bv_omega
-  rw [heq]
-  simpa [BVHdrState.u32s] using
-    loadVal_array (i := 4) (by decide) (by simp [BVHdrState.u32s]) hm'
-
-@[local c0_load] private theorem c0_load_bvHdr_aig_ptr {h : BitVec 64} {hdr : BVHdrState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (bvHdrMem h hdr ⋆ R) m) :
-    loadVal m i64 (h + 24#64) = some hdr.aig_ptr := by
-  have hm' : (array64 h hdr.u64s ⋆ (array (t := i32) (h + 80#64) hdr.u32s ⋆ R)) m := by
-    unfold bvHdrMem at hm; framecalc
-  rw [show h + 24#64 = h + BitVec.ofNat 64 (8 * 3) from by bv_omega]
-  simpa [BVHdrState.u64s] using
-    loadVal_array64 (i := 3) (by simp [BVHdrState.u64s]) hm'
-
-@[local c0_load] private theorem c0_load_bvHdr_marks_ptr {h : BitVec 64} {hdr : BVHdrState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (bvHdrMem h hdr ⋆ R) m) :
-    loadVal m i64 (h + 64#64) = some hdr.marks_ptr := by
-  have hm' : (array64 h hdr.u64s ⋆ (array (t := i32) (h + 80#64) hdr.u32s ⋆ R)) m := by
-    unfold bvHdrMem at hm; framecalc
-  rw [show h + 64#64 = h + BitVec.ofNat 64 (8 * 8) from by bv_omega]
-  simpa [BVHdrState.u64s] using
-    loadVal_array64 (i := 8) (by simp [BVHdrState.u64s]) hm'
-
-@[local c0_load] private theorem c0_load_bytes_u32 {a : BitVec 64} {i : BitVec 32}
+private theorem load_bytes_u32 {a : BitVec 64} {i : BitVec 32}
     {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes a bs ⋆ R) m) (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
     loadVal m i8 (a + i.setWidth 64) = some (BitVec.ofNat 8 bs[i.toNat].toNat) := by
   have heq : i.setWidth 64 = BitVec.ofNat 64 i.toNat := BitVec.eq_of_toNat_eq <| by
     have := i.isLt; simp
   rw [heq]; exact load_bytes_at hi hlen hm
+
+private theorem load_array64_u32_mul8_coi {a : BitVec 64} {i : BitVec 32}
+    {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array64 a xs ⋆ R) m) (hi : i.toNat < xs.length) :
+    loadVal m i64 (a + i.setWidth 64 * 8#64) = some (xs[i.toNat]'hi) := by
+  have heq : i.setWidth 64 * 8#64 = BitVec.ofNat 64 (8 * i.toNat) := BitVec.eq_of_toNat_eq <| by
+    have := i.isLt
+    simp [BitVec.toNat_mul, Nat.mod_eq_of_lt (by omega : 8 * i.toNat < 2 ^ 64), Nat.mul_comm]
+  rw [heq]; exact loadVal_array64 hi hm
 
 private theorem cur_sub_one_eq (A k : Nat) (hlt : A + 1 + (k + 1) < 2 ^ 32) :
     BitVec.ofNat 32 (A + 1 + (k + 1)) - (1 : BitVec 32) = BitVec.ofNat 32 (A + 1 + k) := by
@@ -206,15 +175,6 @@ private theorem cur_sub_one_eq (A k : Nat) (hlt : A + 1 + (k + 1) < 2 ^ 32) :
     BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   omega
 
-@[local c0_load] private theorem c0_load_array64_u32_mul8_coi {a : BitVec 64} {i : BitVec 32}
-    {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (array64 a xs ⋆ R) m) (hi : i.toNat < xs.length) :
-    loadVal m i64 (a + i.setWidth 64 * 8#64) = some (xs[i.toNat]'hi) := by
-  have heq : i.setWidth 64 * 8#64 = BitVec.ofNat 64 (8 * i.toNat) := BitVec.eq_of_toNat_eq <| by
-    have := i.isLt
-    simp [BitVec.toNat_mul, Nat.mod_eq_of_lt (by omega : 8 * i.toNat < 2 ^ 64), Nat.mul_comm]
-  rw [heq]; exact loadVal_array64 hi hm
-
 /-- WP soundness proof for `bv_coi_mark` against `bvCoiMarkSpec`. -/
 public theorem bv_coi_mark_wp (Γ : Env) :
     ∀ xs m Q X, bvCoiMarkSpec xs m Q X → Func.wp Γ bv_coi_mark_body xs m Q X := by
@@ -225,200 +185,215 @@ public theorem bv_coi_mark_wp (Γ : Env) :
     intro hz
     have h0 : hdr.aig_len.toNat = 0 := by rw [hz]; rfl
     omega
-  c0_hstraight
-  refine wp_jnz_false (decide_eq_false haig_len_pos) ?_
-  c0_hstraight
-  refine wp_jnz_false (decide_eq_false hmptr_ne) ?_
-  c0_hstraight
-  refine wp_while_state1 (α := Nat) (fun k => BitVec.ofNat 32 k)
-    (fun k => hdr.aig_len.toNat - k)
-    (fun k m' => k ≤ hdr.aig_len.toNat ∧
-      (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigUsed ⋆
-        bytes hdr.marks_ptr (List.replicate k (0 : UInt8) ++ ms0.drop k) ⋆ R) m')
-    (fun J hJ => hJ 0 m ⟨Nat.zero_le _, by simpa using hm⟩)
-    (fun J k m1 ⟨hk_le, hm1⟩ ih => ?_)
-  c0_hstraight
-  have hk_mod : (BitVec.ofNat 32 k).toNat = k :=
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hk_le hdr.aig_len.isLt)
-  refine wp_jnz_decide (k < hdr.aig_len.toNat)
-    (by
-      change decide ((BitVec.ofNat 32 k).toNat < hdr.aig_len.toNat) = _
-      rw [hk_mod])
-    (fun hlt => ?_) (fun hge => ?_)
-  · have hlt_ms : k < ms0.length := hms0_l ▸ hlt
-    have hlen_rep :
-        (List.replicate k (0 : UInt8) ++ ms0.drop k).length = hdr.aig_len.toNat := by
-      simp [hms0_l]; omega
-    dsimp only at *
-    exact wp_setMarkByte h hdr aigUsed _ R m1 _ 0#32 hlen_rep (by simpa [hk_mod] using hlt) hm1
-      fun m2 hm2 => by
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+        refine wp_while_state1 (α := Nat) (fun k => BitVec.ofNat 32 k)
+          (fun k => hdr.aig_len.toNat - k)
+          (fun k m' => k ≤ hdr.aig_len.toNat ∧
+            (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigUsed ⋆
+              bytes hdr.marks_ptr (List.replicate k (0 : UInt8) ++ ms0.drop k) ⋆ R) m')
+          (fun J hJ => hJ 0 m ⟨Nat.zero_le _, by simpa using hm⟩)
+          (fun J k m1 ⟨hk_le, hm1⟩ ih => ?_)
         c0_hstraight
-        change J (BitVec.ofNat 32 k + 1#32, ()) m2
-        rw [show BitVec.ofNat 32 k + 1#32 = BitVec.ofNat 32 (k + 1) from
-          (BitVec.ofNat_add k 1).symm]
-        exact ih (k + 1) m2 (by omega) ⟨by omega, by
-          simpa [hk_mod, show UInt8.ofBitVec (BitVec.setWidth 8 0#32) = 0 from rfl,
-            list_set_replicate_drop_zero ms0 k hlt_ms] using hm2⟩
-  · have hk_eq : k = hdr.aig_len.toNat := by omega
-    subst hk_eq
-    have hdrop : ms0.drop hdr.aig_len.toNat = [] := List.drop_of_length_le (by omega)
-    simp only [hdrop, List.append_nil] at hm1
-    c0_hstraight
-    refine wp_markIfInBounds h hdr aigUsed (List.replicate hdr.aig_len.toNat 0) R m1
-      (root >>> 1#32) (by simp) hm1 _ fun m2 hm2 => ?_
-    c0_hstraight
-    have hbd_lt : hdr.aig_len.toNat < 2 ^ 31 := by
-      have : bvDimacsBound ≤ 2 ^ 31 := by decide
-      omega
-    have ha_lt : g.A + 1 + g.nodes.size < 2 ^ 31 := hlen ▸ hbd_lt
-    have haig_eq : hdr.aig_len = BitVec.ofNat 32 (g.A + 1 + g.nodes.size) :=
-      BitVec.eq_of_toNat_eq (by rw [hlen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
-    rw [haig_eq]
-    refine wp_while_state1 (α := Nat) (fun rem => BitVec.ofNat 32 (g.A + 1 + rem))
-      (fun rem => rem)
-      (fun rem m' => rem ≤ g.nodes.size ∧ ∃ ms : List UInt8,
-        ms.length = hdr.aig_len.toNat ∧
-        coiMarkLoop g rem (marksToBool ms) = coiMark g { toBitVec := root } ∧
-        (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigUsed ⋆
-          bytes hdr.marks_ptr ms ⋆ R) m')
-      (fun J hJ => hJ g.nodes.size m2 ⟨Nat.le_refl _, _, by simp, by
-        change coiMarkLoop g g.nodes.size (marksToBool (markSet _ _)) = _
-        rw [marksToBool_markSet, marksToBool_replicate_false, hlen]; rfl, hm2⟩)
-      (fun J rem m3 ⟨hrem_le, ms, hms_l, hcoi_eq, hm3⟩ ih => ?_)
-    c0_hstraight
-    cases rem with
-    | zero =>
-      have hcond0 : decide ((hdr.num_atoms + 1#32).toNat <
-          (BitVec.ofNat 32 (g.A + 1 + 0)).toNat) = false := by
-        have h1 : (BitVec.ofNat 32 (g.A + 1 + 0)).toNat = g.A + 1 := Nat.mod_eq_of_lt (by omega)
-        have h2 : (hdr.num_atoms + 1#32).toNat = g.A + 1 := by
-          rw [BitVec.toNat_add, hnum, show (1#32).toNat = 1 from rfl]
-          exact Nat.mod_eq_of_lt (by omega)
-        rw [h1, h2]; simp
-      refine wp_jnz_false hcond0 ?_
-      c0_hstraight
-      refine hpost ms m3 hms_l ?_ hm3
-      simpa [coiMarkLoop] using hcoi_eq
-    | succ k =>
-      have hk : k < g.nodes.size := by omega
-      have hcond1 : decide ((hdr.num_atoms + 1#32).toNat <
-          (BitVec.ofNat 32 (g.A + 1 + (k + 1))).toNat) = true := by
-        have h1 : (BitVec.ofNat 32 (g.A + 1 + (k + 1))).toNat = g.A + 1 + (k + 1) :=
-          Nat.mod_eq_of_lt (by omega)
-        have h2 : (hdr.num_atoms + 1#32).toNat = g.A + 1 := by
-          rw [BitVec.toNat_add, hnum, show (1#32).toNat = 1 from rfl]
-          exact Nat.mod_eq_of_lt (by omega)
-        rw [h1, h2]; exact decide_eq_true (by omega)
-      refine wp_jnz_true hcond1 ?_
-      c0_hstraight
-      have hcur_eq := cur_sub_one_eq g.A k (by omega)
-      dsimp only at *
-      rw [hcur_eq]
-      refine wp_join0
-        (fun m' => ∃ ms' : List UInt8, ms'.length = hdr.aig_len.toNat ∧
-          coiMarkLoop g k (marksToBool ms') = coiMark g { toBitVec := root } ∧
-          (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigUsed ⋆
-            bytes hdr.marks_ptr ms' ⋆ R) m')
-        (fun _ m' ⟨ms', hms'_l, hcoi', hm'⟩ => by
+        have hk_mod : (BitVec.ofNat 32 k).toNat = k :=
+          Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hk_le hdr.aig_len.isLt)
+        refine wp_jnz_decide (k < hdr.aig_len.toNat)
+          (by
+            change decide ((BitVec.ofNat 32 k).toNat < hdr.aig_len.toNat) = _
+            rw [hk_mod])
+          (fun hlt => ?_) (fun hge => ?_)
+        · have hlt_ms : k < ms0.length := hms0_l ▸ hlt
+          have hlen_rep :
+              (List.replicate k (0 : UInt8) ++ ms0.drop k).length = hdr.aig_len.toNat := by
+            simp [hms0_l]; omega
+          dsimp only at *
+          exact wp_setMarkByte h hdr aigUsed _ R m1 _ 0#32 hlen_rep (by simpa [hk_mod] using hlt)
+            hm1 fun m2 hm2 => by
+              c0_hstraight
+              change J (BitVec.ofNat 32 k + 1#32, ()) m2
+              rw [show BitVec.ofNat 32 k + 1#32 = BitVec.ofNat 32 (k + 1) from
+                (BitVec.ofNat_add k 1).symm]
+              exact ih (k + 1) m2 (by omega) ⟨by omega, by
+                simpa [hk_mod, show UInt8.ofBitVec (BitVec.setWidth 8 0#32) = 0 from rfl,
+                  list_set_replicate_drop_zero ms0 k hlt_ms] using hm2⟩
+        · have hk_eq : k = hdr.aig_len.toNat := by omega
+          subst hk_eq
+          have hdrop : ms0.drop hdr.aig_len.toNat = [] := List.drop_of_length_le (by omega)
+          simp only [hdrop, List.append_nil] at hm1
           c0_hstraight
-          exact ih k m' (by omega) ⟨by omega, ms', hms'_l, hcoi', hm'⟩)
-        (fun Jstep hJstep => ?_)
-      have hk_idx : (BitVec.ofNat 32 (g.A + 1 + k)).toNat = g.A + 1 + k :=
-        Nat.mod_eq_of_lt (by omega)
-      have hk_lt_ms : (BitVec.ofNat 32 (g.A + 1 + k)).toNat < ms.length := by
-        rw [hk_idx, hms_l, hlen]; omega
-      have hms_len64 : ms.length ≤ 2 ^ 64 := by omega
-      c0_hstraight
-      have hne_cond : decide (((BitVec.ofNat 8
-          ms[(BitVec.ofNat 32 (g.A + 1 + k)).toNat].toNat).setWidth 32) ≠
-          (BitVec.setWidth 8 0#32).setWidth 32) =
-          (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega) != 0) := by
-        have hlt_b := (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega)).toNat_lt
-        have hlt32 : (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega)).toNat < 2 ^ 32 :=
-          Nat.lt_trans hlt_b (by decide)
-        have hb : (BitVec.ofNat 8 ms[(BitVec.ofNat 32 (g.A + 1 + k)).toNat].toNat).setWidth 32 =
-            BitVec.ofNat 32 (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega)).toNat := by
-          apply BitVec.eq_of_toNat_eq
-          simp [hk_idx, BitVec.toNat_ofNat]
-        have hz : (BitVec.setWidth 8 0#32).setWidth 32 = 0#32 := rfl
-        rw [hb, hz]
-        apply Bool.eq_iff_iff.mpr
-        simp only [decide_eq_true_eq, bne_iff_ne]
-        constructor
-        · intro hne hzu
-          apply hne; apply BitVec.eq_of_toNat_eq
-          have hzu0 : (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega)).toNat = 0 := by
-            rw [hzu]; rfl
-          simp [BitVec.toNat_ofNat, hzu0]
-        · intro hne hzb
-          apply hne; apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-          have hzb0 : (BitVec.ofNat 32
-              (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega)).toNat).toNat = 0 := by
-            rw [hzb]; rfl
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt32] at hzb0
-          simpa using hzb0
-      refine wp_jnz_bool (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega) != 0) hne_cond
-        (fun hmk_true => ?_) (fun hmk_false => ?_)
-      · have hk_idx64 : (BitVec.setWidth 64 (BitVec.ofNat 32 (g.A + 1 + k))).toNat =
-            g.A + 1 + k := by
-          simp [hk_idx]
-        c0_hstraight
-        have hgate := haig_w.gate_eq k hk
-        have hgate' : aigUsed[(BitVec.setWidth 64 (BitVec.ofNat 32 (g.A + 1 + k))).toNat]'(by
-            rw [hk_idx64, haig_l, hlen]; omega) =
-            packAigGate (g.nodes[k]'hk).1 (g.nodes[k]'hk).2 := by
-          simpa [hk_idx64] using hgate
-        simp only [hgate', BitVec.ofNat_eq_ofNat, packAigGate_lo, packAigGate_hi]
-        refine wp_detectIteExpr Γ Q X hdr.aig_ptr hdr.num_atoms g aigUsed
-          (bvHdrMem h hdr ⋆ bytes hdr.marks_ptr ms ⋆ R) m3 k hk hnum hwf haig_w (haig_l.trans hlen)
-          (by framecalc) _ (fun c t f hd => ?_) (fun hd => ?_)
-        · refine wp_join0
-            (fun m' => ∃ ms' : List UInt8, ms'.length = hdr.aig_len.toNat ∧
-              coiMarkLoop g k (marksToBool ms') = coiMark g { toBitVec := root } ∧
-              (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigUsed ⋆
-                bytes hdr.marks_ptr ms' ⋆ R) m')
-            (fun _ m' hm' => hJstep m' hm') (fun _ hJ2 => ?_)
-          c0_hstraight
-          refine wp_jnz_true ?_ ?_
-          · decide
-          c0_hstraight
-          simp only [← haig_eq]
-          refine wp_markIfInBounds h hdr aigUsed ms R m3 _ hms_l hm3 _ fun m4 hm4 => ?_
-          c0_hstraight
-          refine wp_markIfInBounds h hdr aigUsed _ R m4 _
-            (by simp [hms_l]) hm4 _ fun m5 hm5 => ?_
-          c0_hstraight
-          refine wp_markIfInBounds h hdr aigUsed _ R m5 _
-            (by simp [hms_l]) hm5 _ fun m6 hm6 => ?_
-          refine hJ2 m6 ⟨_, by simp [hms_l], ?_, hm6⟩
-          have hmk_g : (marksToBool ms).getD (g.A + 1 + k) false = true := by
-            rw [marksToBool_getD ms (by rw [hms_l, hlen]; omega)]; exact hmk_true
-          simp only [marksToBool_markSet, ushift1_toNat]
-          rw [← hcoi_eq, coiMarkLoop_succ hk, hmk_g]; simp [hd]
-        · refine wp_join0
-            (fun m' => ∃ ms' : List UInt8, ms'.length = hdr.aig_len.toNat ∧
-              coiMarkLoop g k (marksToBool ms') = coiMark g { toBitVec := root } ∧
-              (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigUsed ⋆
-                bytes hdr.marks_ptr ms' ⋆ R) m')
-            (fun _ m' hm' => hJstep m' hm') (fun _ hJ2 => ?_)
-          c0_hstraight
-          refine wp_jnz_false ?_ ?_
-          · decide
-          c0_hstraight
-          simp only [← haig_eq]
-          refine wp_markIfInBounds h hdr aigUsed ms R m3 _ hms_l hm3 _ fun m4 hm4 => ?_
-          c0_hstraight
-          refine wp_markIfInBounds h hdr aigUsed _ R m4 _
-            (by simp [hms_l]) hm4 _ fun m5 hm5 => ?_
-          refine hJ2 m5 ⟨_, by simp [hms_l], ?_, hm5⟩
-          have hmk_g : (marksToBool ms).getD (g.A + 1 + k) false = true := by
-            rw [marksToBool_getD ms (by rw [hms_l, hlen]; omega)]; exact hmk_true
-          simp only [marksToBool_markSet, ushift1_toNat]
-          rw [← hcoi_eq, coiMarkLoop_succ hk, hmk_g]; simp [hd]
-      · refine hJstep m3 ⟨ms, hms_l, ?_, hm3⟩
-        have hmk_g : (marksToBool ms).getD (g.A + 1 + k) false = false := by
-          rw [marksToBool_getD ms (by rw [hms_l, hlen]; omega)]; exact hmk_false
-        rw [← hcoi_eq, coiMarkLoop_succ hk, hmk_g]
-        simp
+          refine wp_markIfInBounds h hdr aigUsed (List.replicate hdr.aig_len.toNat 0) R m1
+            (root >>> 1#32) (by simp) hm1 _ fun m2 hm2 => ?_
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              have hbd_lt : hdr.aig_len.toNat < 2 ^ 31 := by
+                have : bvDimacsBound ≤ 2 ^ 31 := by decide
+                omega
+              have ha_lt : g.A + 1 + g.nodes.size < 2 ^ 31 := hlen ▸ hbd_lt
+              have haig_eq : hdr.aig_len = BitVec.ofNat 32 (g.A + 1 + g.nodes.size) :=
+                BitVec.eq_of_toNat_eq
+                  (by rw [hlen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
+              rw [haig_eq]
+              refine wp_while_state1 (α := Nat) (fun rem => BitVec.ofNat 32 (g.A + 1 + rem))
+                (fun rem => rem)
+                (fun rem m' => rem ≤ g.nodes.size ∧ ∃ ms : List UInt8,
+                  ms.length = hdr.aig_len.toNat ∧
+                  coiMarkLoop g rem (marksToBool ms) = coiMark g { toBitVec := root } ∧
+                  (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigUsed ⋆
+                    bytes hdr.marks_ptr ms ⋆ R) m')
+                (fun J hJ => hJ g.nodes.size m2 ⟨Nat.le_refl _, _, by simp, by
+                  change coiMarkLoop g g.nodes.size (marksToBool (markSet _ _)) = _
+                  rw [marksToBool_markSet, marksToBool_replicate_false, hlen]; rfl, hm2⟩)
+                (fun J rem m3 ⟨hrem_le, ms, hms_l, hcoi_eq, hm3⟩ ih => ?_)
+              c0_hstraight
+              cases rem with
+              | zero =>
+                have hcond0 : decide ((hdr.num_atoms + 1#32).toNat <
+                    (BitVec.ofNat 32 (g.A + 1 + 0)).toNat) = false := by
+                  have h1 : (BitVec.ofNat 32 (g.A + 1 + 0)).toNat = g.A + 1 :=
+                    Nat.mod_eq_of_lt (by omega)
+                  have h2 : (hdr.num_atoms + 1#32).toNat = g.A + 1 := by
+                    rw [BitVec.toNat_add, hnum, show (1#32).toNat = 1 from rfl]
+                    exact Nat.mod_eq_of_lt (by omega)
+                  rw [h1, h2]; simp
+                refine wp_jnz_false hcond0 ?_
+                c0_hstraight
+                refine hpost ms m3 hms_l ?_ hm3
+                simpa [coiMarkLoop] using hcoi_eq
+              | succ k =>
+                have hk : k < g.nodes.size := by omega
+                have hcond1 : decide ((hdr.num_atoms + 1#32).toNat <
+                    (BitVec.ofNat 32 (g.A + 1 + (k + 1))).toNat) = true := by
+                  have h1 : (BitVec.ofNat 32 (g.A + 1 + (k + 1))).toNat = g.A + 1 + (k + 1) :=
+                    Nat.mod_eq_of_lt (by omega)
+                  have h2 : (hdr.num_atoms + 1#32).toNat = g.A + 1 := by
+                    rw [BitVec.toNat_add, hnum, show (1#32).toNat = 1 from rfl]
+                    exact Nat.mod_eq_of_lt (by omega)
+                  rw [h1, h2]; exact decide_eq_true (by omega)
+                refine wp_jnz_true hcond1 ?_
+                c0_hstraight
+                have hcur_eq := cur_sub_one_eq g.A k (by omega)
+                dsimp only at *
+                rw [hcur_eq]
+                refine wp_join0
+                  (fun m' => ∃ ms' : List UInt8, ms'.length = hdr.aig_len.toNat ∧
+                    coiMarkLoop g k (marksToBool ms') = coiMark g { toBitVec := root } ∧
+                    (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigUsed ⋆
+                      bytes hdr.marks_ptr ms' ⋆ R) m')
+                  (fun _ m' ⟨ms', hms'_l, hcoi', hm'⟩ => by
+                    c0_hstraight
+                    exact ih k m' (by omega) ⟨by omega, ms', hms'_l, hcoi', hm'⟩)
+                  (fun Jstep hJstep => ?_)
+                have hk_idx : (BitVec.ofNat 32 (g.A + 1 + k)).toNat = g.A + 1 + k :=
+                  Nat.mod_eq_of_lt (by omega)
+                have hk_lt_ms : (BitVec.ofNat 32 (g.A + 1 + k)).toNat < ms.length := by
+                  rw [hk_idx, hms_l, hlen]; omega
+                have hms_len64 : ms.length ≤ 2 ^ 64 := by omega
+                c0_hstraight
+                refine FC.Head.head_wp_load rfl
+                  (load_bytes_u32 (by framecalc using hm3) hk_lt_ms hms_len64) ?_
+                c0_hstraight
+                have hne_cond : decide (((BitVec.ofNat 8
+                    ms[(BitVec.ofNat 32 (g.A + 1 + k)).toNat].toNat).setWidth 32) ≠
+                    (BitVec.setWidth 8 0#32).setWidth 32) =
+                    (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega) != 0) := by
+                  have hlt_b := (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega)).toNat_lt
+                  have hlt32 : (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega)).toNat < 2 ^ 32 :=
+                    Nat.lt_trans hlt_b (by decide)
+                  have hb :
+                      (BitVec.ofNat 8 ms[(BitVec.ofNat 32 (g.A + 1 + k)).toNat].toNat).setWidth
+                          32 =
+                        BitVec.ofNat 32 (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega)).toNat := by
+                    apply BitVec.eq_of_toNat_eq
+                    simp [hk_idx, BitVec.toNat_ofNat]
+                  have hz : (BitVec.setWidth 8 0#32).setWidth 32 = 0#32 := rfl
+                  rw [hb, hz]
+                  apply Bool.eq_iff_iff.mpr
+                  simp only [decide_eq_true_eq, bne_iff_ne]
+                  constructor
+                  · intro hne hzu
+                    apply hne; apply BitVec.eq_of_toNat_eq
+                    have hzu0 : (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega)).toNat = 0 := by
+                      rw [hzu]; rfl
+                    simp [BitVec.toNat_ofNat, hzu0]
+                  · intro hne hzb
+                    apply hne; apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+                    have hzb0 : (BitVec.ofNat 32
+                        (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega)).toNat).toNat = 0 := by
+                      rw [hzb]; rfl
+                    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt32] at hzb0
+                    simpa using hzb0
+                refine wp_jnz_bool (ms[g.A + 1 + k]'(by rw [hms_l, hlen]; omega) != 0) hne_cond
+                  (fun hmk_true => ?_) (fun hmk_false => ?_)
+                · have hk_idx64 : (BitVec.setWidth 64 (BitVec.ofNat 32 (g.A + 1 + k))).toNat =
+                      g.A + 1 + k := by
+                    simp [hk_idx]
+                  have haig_lt : (BitVec.ofNat 32 (g.A + 1 + k)).toNat < aigUsed.length := by
+                    rw [hk_idx, haig_l, hlen]; omega
+                  c0_hstraight
+                  refine FC.Head.head_wp_load rfl
+                    (load_array64_u32_mul8_coi (by framecalc using hm3) haig_lt) ?_
+                  c0_hstraight
+                  have hgate := haig_w.gate_eq k hk
+                  have hgate' :
+                      aigUsed[(BitVec.ofNat 32 (g.A + 1 + k)).toNat]'(by
+                        rw [hk_idx, haig_l, hlen]; omega) =
+                      packAigGate (g.nodes[k]'hk).1 (g.nodes[k]'hk).2 := by
+                    simpa [hk_idx] using hgate
+                  simp only [hgate', BitVec.ofNat_eq_ofNat, packAigGate_lo, packAigGate_hi]
+                  refine wp_detectIteExpr (rs := []) Γ Q X hdr.aig_ptr hdr.num_atoms g aigUsed
+                    (bvHdrMem h hdr ⋆ bytes hdr.marks_ptr ms ⋆ R) m3 k hk hnum hwf haig_w
+                    (haig_l.trans hlen) (by framecalc) _ (fun c t f hd => ?_) (fun hd => ?_)
+                  · refine wp_join0
+                      (fun m' => ∃ ms' : List UInt8, ms'.length = hdr.aig_len.toNat ∧
+                        coiMarkLoop g k (marksToBool ms') = coiMark g { toBitVec := root } ∧
+                        (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigUsed ⋆
+                          bytes hdr.marks_ptr ms' ⋆ R) m')
+                      (fun _ m' hm' => hJstep m' hm') (fun _ hJ2 => ?_)
+                    c0_hstraight
+                    refine wp_jnz_true ?_ ?_
+                    · decide
+                    c0_hstraight
+                    simp only [← haig_eq]
+                    refine wp_markIfInBounds h hdr aigUsed ms R m3 _ hms_l hm3 _
+                      fun m4 hm4 => ?_
+                    c0_hstraight
+                    refine wp_markIfInBounds h hdr aigUsed _ R m4 _
+                      (by simp [hms_l]) hm4 _ fun m5 hm5 => ?_
+                    c0_hstraight
+                    refine wp_markIfInBounds h hdr aigUsed _ R m5 _
+                      (by simp [hms_l]) hm5 _ fun m6 hm6 => ?_
+                    refine hJ2 m6 ⟨_, by simp [hms_l], ?_, hm6⟩
+                    have hmk_g : (marksToBool ms).getD (g.A + 1 + k) false = true := by
+                      rw [marksToBool_getD ms (by rw [hms_l, hlen]; omega)]; exact hmk_true
+                    simp only [marksToBool_markSet, ushift1_toNat]
+                    rw [← hcoi_eq, coiMarkLoop_succ hk, hmk_g]; simp [hd]
+                  · refine wp_join0
+                      (fun m' => ∃ ms' : List UInt8, ms'.length = hdr.aig_len.toNat ∧
+                        coiMarkLoop g k (marksToBool ms') = coiMark g { toBitVec := root } ∧
+                        (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aigUsed ⋆
+                          bytes hdr.marks_ptr ms' ⋆ R) m')
+                      (fun _ m' hm' => hJstep m' hm') (fun _ hJ2 => ?_)
+                    c0_hstraight
+                    refine wp_jnz_false ?_ ?_
+                    · decide
+                    c0_hstraight
+                    simp only [← haig_eq]
+                    refine wp_markIfInBounds h hdr aigUsed ms R m3 _ hms_l hm3 _
+                      fun m4 hm4 => ?_
+                    c0_hstraight
+                    refine wp_markIfInBounds h hdr aigUsed _ R m4 _
+                      (by simp [hms_l]) hm4 _ fun m5 hm5 => ?_
+                    refine hJ2 m5 ⟨_, by simp [hms_l], ?_, hm5⟩
+                    have hmk_g : (marksToBool ms).getD (g.A + 1 + k) false = true := by
+                      rw [marksToBool_getD ms (by rw [hms_l, hlen]; omega)]; exact hmk_true
+                    simp only [marksToBool_markSet, ushift1_toNat]
+                    rw [← hcoi_eq, coiMarkLoop_succ hk, hmk_g]; simp [hd]
+                · refine hJstep m3 ⟨ms, hms_l, ?_, hm3⟩
+                  have hmk_g : (marksToBool ms).getD (g.A + 1 + k) false = false := by
+                    rw [marksToBool_getD ms (by rw [hms_l, hlen]; omega)]; exact hmk_false
+                  rw [← hcoi_eq, coiMarkLoop_succ hk, hmk_g]
+                  simp
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Tseitin

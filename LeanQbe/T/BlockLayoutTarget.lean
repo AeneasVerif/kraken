@@ -872,6 +872,12 @@ private theorem layoutGprSpecExt (S : LayoutHostSpec T ops) :
   testMemZextIdx_zext hz := fun hfn htm h1 h2 h3 h4 h5 h6 h7 h8 =>
     S.lift_fallsTo (S.labelClean.testMemZextIdx _ _ _ _ _ _ _ _ _ _ _ hfn htm)
       (fun _ _ _ => T.gprSpecExt.testMemZextIdx_zext hz hfn htm h1 h2 h3 h4 h5 h6 h7 h8)
+  testOpScr_spec hfn hto h1 h2 h3 h4 h5 :=
+    S.lift_fallsTo (S.labelClean.testOpScr _ _ _ _ _ _ _ _ _ _ hfn hto)
+      (fun _ _ _ => T.gprSpecExt.testOpScr_spec hfn hto h1 h2 h3 h4 h5)
+  testMemScr_spec hfn htm h1 h2 h3 h4 h5 :=
+    S.lift_fallsTo (S.labelClean.testMemScr _ _ _ _ _ _ _ _ _ _ hfn htm)
+      (fun _ _ _ => T.gprSpecExt.testMemScr_spec hfn htm h1 h2 h3 h4 h5)
 
 @[reducible] private def layoutTarget (S : LayoutHostSpec T ops) : Target where
   toIsa := T.toIsa

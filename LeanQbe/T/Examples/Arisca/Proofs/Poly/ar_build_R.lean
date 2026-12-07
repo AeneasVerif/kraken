@@ -17,7 +17,8 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RSort
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -40,7 +41,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -390,7 +390,7 @@ public theorem buildR_pass1_wp (Γ : T.Env)
       array (t := i32) s.ix2 ix2 ⋆ R) m := by
     have h' := hm; rw [rsMem_unfold] at h'; framecalc using h'
   dsimp only [Func.wp, ar_build_R_body]
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   have hfv_eq : (BitVec.setWidth 32 (flippedArr[v.toNat]'hv_fl) != BitVec.ofNat 32 0) = fv_b := by
     dsimp only [fv_b, fv]; rw [← getD_eq_getElem flippedArr 0#8 hv_fl]
     by_cases h0 : flippedArr.getD v.toNat 0#8 = 0#8
@@ -424,7 +424,7 @@ public theorem buildR_pass1_wp (Γ : T.Env)
         ?_ ?_
       · intro Ji rem ⟨any, bt, bw, i, ⟨⟩⟩ m1 hrec
           ⟨hm1, hi_le, hrem, hany_eq, hmax_lt, hbt_eq, hbw_eq⟩
-        cases hm1; c0_hsplit
+        cases hm1; ar_hsplit
         · have hi_lt : i.toNat < cnt.toNat := hc; clear hc
           have hidx_rsn : off.toNat + i.toNat < s.rs_n.toNat := by omega
           have hidx_rs : (off + i).toNat = off.toNat + i.toNat := by
@@ -444,7 +444,7 @@ public theorem buildR_pass1_wp (Γ : T.Env)
             hRsSyms (off.toNat + i.toNat) hidx_rsn
           have hmOff_elem' : rsM[off.toNat + i.toNat]'(by omega) = mOffBv := by
             rw [← getD_eq_getElem rsM 0#32 (by omega)]
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           simp only [bv64_zext32, hidx_rs]; rw [hmOff_elem']
           let RrsP := arCtxMem cx s ⋆ array (t := i32) s.rule_off ruleOff ⋆
             array (t := i32) s.rule_n ruleN ⋆ array (t := i8) s.flipped flippedArr ⋆
@@ -460,7 +460,7 @@ public theorem buildR_pass1_wp (Γ : T.Env)
               rw [bv64_zext32]; simpa using hmOff_lt_pool) = mlenBv := by
             rw [← getD_eq_getElem rsPool 0#32, bv64_zext32,
               show (0#32).toNat = 0 from rfl, Nat.add_zero]
-          rw [hmlen_at]; c0_hsteps_nogrp
+          rw [hmlen_at]; ar_hsteps_nogrp
           refine wp_loop_group (fun remF ⟨fF, jF, ⟨⟩⟩ mF =>
               mF = m ∧ 1 ≤ jF.toNat ∧ jF.toNat ≤ mlenBv.toNat + 1 ∧
               remF = mlenBv.toNat + 1 - jF.toNat ∧
@@ -470,7 +470,7 @@ public theorem buildR_pass1_wp (Γ : T.Env)
             subst mF
             have hfF_le : fF.toNat ≤ jF.toNat - 1 := by
               rw [hfF]; exact Nat.le_trans (flipCount_le_length _ _) (by simp [Nat.min_le_left])
-            c0_hsplit
+            ar_hsplit
             · have hjF_le_m : jF.toNat ≤ mlenBv.toNat := hc
               have hmF_lt : mOffBv.toNat + jF.toNat < rsPool.length := by omega
               have hxj_eq : (rsPool[mOffBv.toNat + jF.toNat]'hmF_lt).toNat =
@@ -488,7 +488,7 @@ public theorem buildR_pass1_wp (Γ : T.Env)
                   ← hxj_eq]
               have hxj_half : (rsPool[mOffBv.toNat + jF.toNat]'hmF_lt).toNat / 2 <
                   flippedArr.length := Nat.lt_of_lt_of_le (hxs_bd _ hxj_mem) hfl_len
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               let xF := rsPool[(BitVec.setWidth 64 mOffBv).toNat +
                 (BitVec.setWidth 64 jF).toNat]'(by simp only [bv64_zext32]; exact hmF_lt)
               have hxF_eq : xF = rsPool[mOffBv.toNat + jF.toNat]'hmF_lt := by
@@ -499,14 +499,14 @@ public theorem buildR_pass1_wp (Γ : T.Env)
               refine wp_join_group (fun ⟨fF', ⟨⟩⟩ mF' =>
                   mF' = m ∧ fF'.toNat = flipCount flippedArr
                     ((symListAt rsPool mOffBv.toNat).take jF.toNat)) ?_ ?_
-              · rintro Jfc ⟨fF', ⟨⟩⟩ mF' ⟨hmF', hfF'⟩; subst mF'; c0_hsteps_nogrp
+              · rintro Jfc ⟨fF', ⟨⟩⟩ mF' ⟨hmF', hfF'⟩; subst mF'; ar_hsteps_nogrp
                 exact hrecF (mlenBv.toNat + 1 - (jF + 1#32).toNat) (fF', jF + 1#32, ⟨⟩) m
                   (by omega) ⟨rfl, by omega, by omega, rfl, by
                     rw [hjF1_nat, Nat.add_sub_cancel]; exact hfF'⟩
               · intro Jfc hJfc
-                c0_hsplit
+                ar_hsplit
                 · have hx1_0 : xF &&& 1#32 = 0#32 := by simpa [hxF_eq] using hc
-                  c0_hsteps_nogrp
+                  ar_hsteps_nogrp
                   · have hfl_cond := flipCond_true_bv flippedArr xF hxF_half hx1_0 (by assumption)
                     have hfF_add1 : (fF + 1).toNat = fF.toNat + 1 := bv32_succ_toNat (by omega)
                     sym =>
@@ -539,7 +539,7 @@ public theorem buildR_pass1_wp (Γ : T.Env)
                 simp only [symListAt, ← hmlen_eq, List.length_map, List.length_range, le_refl]
               have hfF_eq : fF.toNat = flipCount flippedArr (symListAt rsPool mOffBv.toNat) := by
                 rw [hfF, htake_all]
-              c0_hsplit
+              ar_hsplit
               · exact hQ_false
               · have hfF_le24 : fF.toNat ≤ arRMaxF := Nat.le_of_not_lt hc
                 have hf_tgt : flipCount flippedArr (symListAt rsPool mOffBv.toNat) ≤ arRMaxF := by
@@ -557,7 +557,7 @@ public theorem buildR_pass1_wp (Γ : T.Env)
                   hbt_eq hbw_eq hrs_ptop hrsp_32
                 refine wp_join_group (fun ⟨any1, _⟩ mA =>
                     mA = m ∧ any1 = (any || (fF != 0#32))) ?_ ?_
-                · rintro Ja ⟨any1, ⟨⟩⟩ mA ⟨hmA, hany1⟩; subst mA; c0_hsteps_nogrp
+                · rintro Ja ⟨any1, ⟨⟩⟩ mA ⟨hmA, hany1⟩; subst mA; ar_hsteps_nogrp
                   change wp Γ Q X (Expr.jump (Ji, ()).fst
                     (Arg.var any1,
                      Arg.var (bt + (1#64 : BitVec 64) <<< ((BitVec.setWidth 64 fF).toNat % 64)),
@@ -579,10 +579,10 @@ public theorem buildR_pass1_wp (Γ : T.Env)
                   · rw [pass1_bv64_bw_step hfF_le24 hbw_lt64, hip1, ruleBw8_succ, hbw_eq, hfF_eq]
                     dsimp only [mlenBv, mOffBv]; omega
                 · intro Ja hJa
-                  c0_hsplit
-                  · c0_hsteps_nogrp; refine hJa (true, ⟨⟩) m ⟨rfl, ?_⟩
+                  ar_hsplit
+                  · ar_hsteps_nogrp; refine hJa (true, ⟨⟩) m ⟨rfl, ?_⟩
                     have hne0 : (fF != 0#32) = true := bne_iff_ne.mpr hc; simp [hne0]
-                  · c0_hsteps_nogrp; refine hJa (any, ⟨⟩) m ⟨rfl, ?_⟩
+                  · ar_hsteps_nogrp; refine hJa (any, ⟨⟩) m ⟨rfl, ?_⟩
                     have h0 : fF = 0#32 := hc; simp [h0]
           · intro Jf hJf
             sym =>
@@ -605,21 +605,22 @@ public theorem buildR_pass1_wp (Γ : T.Env)
           · intro Jfull hJfull
             by_cases hany_b : any
             · subst hany_b; dsimp only
-              exact head_wp_jnz (vc := true) rfl (fun _ => hJfull ⟨⟩ m rfl) (fun h => by cases h)
+              exact FC.Head.head_wp_jnz (vc := true) rfl
+                (fun _ => hJfull ⟨⟩ m rfl) (fun h => by cases h)
             · have hany_f : any = false := Bool.eq_false_iff.mpr hany_b
               subst hany_f; dsimp only
-              refine head_wp_jnz (vc := false) rfl (fun h => by cases h) (fun _ => ?_)
+              refine FC.Head.head_wp_jnz (vc := false) rfl (fun h => by cases h) (fun _ => ?_)
               by_cases hfv_c : fv_b
               · have hfv_t : fv_b = true := by simp [hfv_c]
                 simp only [hfv_t]
-                refine head_wp_jnz (vc := true) rfl (fun _ => ?_) (fun h => by cases h)
+                refine FC.Head.head_wp_jnz (vc := true) rfl (fun _ => ?_) (fun h => by cases h)
                 exact hJfull ⟨⟩ m rfl
               · have hfv_f : fv_b = false := Bool.eq_false_iff.mpr hfv_c
                 have hfv_zero : flippedArr.getD v.toNat 0#8 = 0#8 := by
                   dsimp only [fv_b, fv] at hfv_f; simpa using hfv_f
-                refine head_wp_jnz (vc := false) (by simp [hfv_c]) (fun h => by cases h)
+                refine FC.Head.head_wp_jnz (vc := false) (by simp [hfv_c]) (fun h => by cases h)
                   (fun _ => ?_)
-                c0_hsteps_nogrp
+                ar_hsteps_nogrp
                 have h4off : BitVec.setWidth 64 off * 4 = BitVec.ofNat 64 (4 * off.toNat) := by
                   apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm]
                 have h8off : BitVec.setWidth 64 off * 8 = BitVec.ofNat 64 (8 * off.toNat) := by
@@ -641,24 +642,24 @@ public theorem buildR_pass1_wp (Γ : T.Env)
     · intro Jbt hJbt
       by_cases hfv : fv_b
       · have hfv_t : fv_b = true := by simp [hfv]
-        refine head_wp_jnz (vc := true) hfv_t (fun _ => ?_) (fun h => by cases h)
+        refine FC.Head.head_wp_jnz (vc := true) hfv_t (fun _ => ?_) (fun h => by cases h)
         sym =>
           fsteps_nogrp
           ftactic => exact ⟨rfl, by simp [hfv_t]⟩
       · have hfv_f : fv_b = false := Bool.eq_false_iff.mpr hfv
-        refine head_wp_jnz (vc := false) hfv_f (fun h => by cases h) (fun _ => ?_)
+        refine FC.Head.head_wp_jnz (vc := false) hfv_f (fun h => by cases h) (fun _ => ?_)
         sym =>
           fsteps_nogrp
           ftactic => exact ⟨rfl, by simp [hfv_f]⟩
   · intro Jbw hJbw
     by_cases hfv : fv_b
     · have hfv_t : fv_b = true := by simp [hfv]
-      refine head_wp_jnz (vc := true) hfv_t (fun _ => ?_) (fun h => by cases h)
+      refine FC.Head.head_wp_jnz (vc := true) hfv_t (fun _ => ?_) (fun h => by cases h)
       sym =>
         fsteps_nogrp
         ftactic => exact ⟨rfl, by simp [hfv_t]⟩
     · have hfv_f : fv_b = false := Bool.eq_false_iff.mpr hfv
-      refine head_wp_jnz (vc := false) hfv_f (fun h => by cases h) (fun _ => ?_)
+      refine FC.Head.head_wp_jnz (vc := false) hfv_f (fun h => by cases h) (fun _ => ?_)
       sym =>
         fsteps_nogrp
         ftactic => exact ⟨rfl, by simp [hfv_f]⟩

@@ -6,8 +6,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.MemLemmas
+meta import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # framecalc: Bedrock2 `stackalloc` examples (C0 ports), memory safety + frame

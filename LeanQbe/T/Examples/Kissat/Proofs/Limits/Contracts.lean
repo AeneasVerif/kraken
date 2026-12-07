@@ -46,9 +46,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Limits
 /-- Exact `2`-array footprint of `kissat_mark_added_literal`. -/
 @[expose] public def markAddedArrs : List ArrayFieldTag := [.flags, .glue_used]
 
-public theorem guArrs_nodup : guArrs.Nodup := by decide
-public theorem markAddedArrs_nodup : markAddedArrs.Nodup := by decide
-
 private theorem guArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h guArrs vs = array (t := i32) h.glue_used vs.glue_used := by
   simp only [guArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp]
@@ -92,11 +89,7 @@ public theorem decClauseCountC_le : decClauseCountC.toSpec.Le decClauseCountSpec
   refine hPost () (decClauseCountHdr h hdr) vs m' ⟨decClauseCountHdr_cfg h hdr, rfl⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem decClauseCountC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (decClauseCountC.onFootprint big F W).Le decClauseCountSpec := by
-  arr_widen decClauseCountC using decClauseCountC_le
+arr_contract_bundle0! decClauseCountC for decClauseCountSpec
 
 /-- Canonical `ArrContract` for `kissat_tick_reluctant(h)` (`0` arrays). -/
 @[expose] public def tickReluctantC : ArrContract [i64] [] Unit where
@@ -113,11 +106,7 @@ public theorem tickReluctantC_le : tickReluctantC.toSpec.Le tickReluctantSpec :=
   refine hPost () (tickReluctantHdr h) vs m' ⟨tickReluctantHdr_cfg h, rfl⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem tickReluctantC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (tickReluctantC.onFootprint big F W).Le tickReluctantSpec := by
-  arr_widen tickReluctantC using tickReluctantC_le
+arr_contract_bundle0! tickReluctantC for tickReluctantSpec
 
 /-- Canonical `ArrContract` for `kissat_update_smooth(h, glue)` (`0` arrays). -/
 @[expose] public def updateSmoothC : ArrContract [i64, i64] [] Unit where
@@ -147,11 +136,7 @@ public theorem updateSmoothC_le : updateSmoothC.toSpec.Le updateSmoothSpec := by
   · simp only [hst, ne_eq, not_false_eq_true, ↓reduceIte]
     exact hNoop () hst
 
-public theorem updateSmoothC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (updateSmoothC.onFootprint big F W).Le updateSmoothSpec := by
-  arr_widen updateSmoothC using updateSmoothC_le
+arr_contract_bundle0! updateSmoothC for updateSmoothSpec
 
 /-- Canonical `ArrContract` for `kissat_scale_delta(h, delta)` (`0` arrays, read-only). -/
 @[expose] public def scaleDeltaC : ArrContract [i64, i64] [i64] Unit where
@@ -168,11 +153,7 @@ public theorem scaleDeltaC_le : scaleDeltaC.toSpec.Le scaleDeltaSpec := by
   intro r
   exact hNoop (r, ()) trivial
 
-public theorem scaleDeltaC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (scaleDeltaC.onFootprint big F W).Le scaleDeltaSpec := by
-  arr_widen scaleDeltaC using scaleDeltaC_le
+arr_contract_bundle0! scaleDeltaC for scaleDeltaSpec
 
 /-- Canonical `ArrContract` for `kissat_scale_delta_probe(h, delta)` (`0` arrays, read-only). -/
 @[expose] public def scaleDeltaProbeC : ArrContract [i64, i64] [i64] Unit := scaleDeltaC
@@ -180,11 +161,7 @@ public theorem scaleDeltaC_widen {big : List ArrayFieldTag}
 public theorem scaleDeltaProbeC_le : scaleDeltaProbeC.toSpec.Le scaleDeltaProbeSpec :=
   scaleDeltaC_le
 
-public theorem scaleDeltaProbeC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (scaleDeltaProbeC.onFootprint big F W).Le scaleDeltaProbeSpec :=
-  scaleDeltaC_widen hnd hF
+arr_contract_bundle0! scaleDeltaProbeC for scaleDeltaProbeSpec
 
 /-- Canonical `ArrContract` for `kissat_lcg_next(h)` (`0` arrays). -/
 @[expose] public def lcgNextC : ArrContract [i64] [i64] Unit where
@@ -207,11 +184,7 @@ public theorem lcgNextC_le : lcgNextC.toSpec.Le lcgNextSpec := by
     vs m' ⟨hcfg _, rfl, rfl⟩ ?_
   exact sep_cast hm' (by simp only [sep_emp])
 
-public theorem lcgNextC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (lcgNextC.onFootprint big F W).Le lcgNextSpec := by
-  arr_widen lcgNextC using lcgNextC_le
+arr_contract_bundle0! lcgNextC for lcgNextSpec
 
 /-- Canonical `M6ArrContract` for `kissat_elim_delta_ticks(h, initial)` (`0` arrays + `M6`). -/
 @[expose] public def elimDeltaTicksC : M6ArrContract [i64, .bool] [i64] Unit where
@@ -228,12 +201,7 @@ public theorem elimDeltaTicksC_le : elimDeltaTicksC.toSpec.Le elimDeltaTicksSpec
   refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
   exact hNoop (elimDeltaTicksVal h ext initial, ()) rfl
 
-public theorem elimDeltaTicksC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (elimDeltaTicksC.onFootprint big F W).Le elimDeltaTicksSpec := by
-  m6_arr_widen elimDeltaTicksC using elimDeltaTicksC_le
+m6_arr_contract_bundle0! elimDeltaTicksC for elimDeltaTicksSpec
 
 /-! ## 3. `glue_used` & `flags` Limits Contracts -/
 
@@ -252,11 +220,7 @@ public theorem extGet64C_le : extGet64C.toSpec.Le extGet64Spec := by
   rw [guArrSet_eq] at hm
   exact ⟨h, vs.glue_used, R, hgu, sep_cast hm (by ac_rfl), hNoop _ rfl⟩
 
-public theorem extGet64C_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : guArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (extGet64C.onFootprint big F W).Le extGet64Spec := by
-  arr_widen extGet64C using extGet64C_le
+arr_contract_bundle! extGet64C for extGet64Spec
 
 /-- Canonical `ArrContract` for `kissat_ext_set64(h, idx, val)` (`1` array). -/
 @[expose] public def extSet64C : ArrContract [i64, i64, i64] [] Unit where
@@ -279,11 +243,7 @@ public theorem extSet64C_le : extSet64C.toSpec.Le extSet64Spec := by
   rw [guArrSet_eq]
   exact sep_cast hm' (by ac_rfl)
 
-public theorem extSet64C_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : guArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (extSet64C.onFootprint big F W).Le extSet64Spec := by
-  arr_widen extSet64C using extSet64C_le
+arr_contract_bundle! extSet64C for extSet64Spec
 
 /-- Canonical `ArrContract` for `kissat_mode_state_init(h)` (`1` array). -/
 @[expose] public def modeStateInitC : ArrContract [i64] [] Unit where
@@ -303,11 +263,7 @@ public theorem modeStateInitC_le : modeStateInitC.toSpec.Le modeStateInitSpec :=
   rw [guArrSet_eq]
   exact sep_cast hm' (by ac_rfl)
 
-public theorem modeStateInitC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : guArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (modeStateInitC.onFootprint big F W).Le modeStateInitSpec := by
-  arr_widen modeStateInitC using modeStateInitC_le
+arr_contract_bundle! modeStateInitC for modeStateInitSpec
 
 /-- Canonical `ArrContract` for `kissat_swap_averages(h, old_m, new_m)` (`1` array). -/
 @[expose] public def swapAveragesC : ArrContract [i64, i64, i64] [] Unit where
@@ -334,11 +290,7 @@ public theorem swapAveragesC_le : swapAveragesC.toSpec.Le swapAveragesSpec := by
   rw [guArrSet_eq]
   exact sep_cast hm' (by ac_rfl)
 
-public theorem swapAveragesC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : guArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (swapAveragesC.onFootprint big F W).Le swapAveragesSpec := by
-  arr_widen swapAveragesC using swapAveragesC_le
+arr_contract_bundle! swapAveragesC for swapAveragesSpec
 
 /-- Canonical `ArrContract` for `kissat_mark_added_literal(h, lit)` (`2` arrays). -/
 @[expose] public def markAddedLiteralC : ArrContract [i64, i32] [] Unit where
@@ -381,10 +333,6 @@ public theorem markAddedLiteralC_le : markAddedLiteralC.toSpec.Le markAddedLiter
     rw [markAddedArrSet_eq]
     exact sep_cast hm' (by simp only [v, fv, fbit, fl', gu']; ac_rfl)
 
-public theorem markAddedLiteralC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : markAddedArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (markAddedLiteralC.onFootprint big F W).Le markAddedLiteralSpec := by
-  arr_widen markAddedLiteralC using markAddedLiteralC_le
+arr_contract_bundle! markAddedLiteralC for markAddedLiteralSpec
 
 end LeanQbe.T.Examples.Kissat.Proofs.Limits

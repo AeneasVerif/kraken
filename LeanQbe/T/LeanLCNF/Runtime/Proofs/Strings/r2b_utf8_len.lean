@@ -6,7 +6,8 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_len
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 
 /-!
 # WP Soundness Proof for `r2b_utf8_len` (`Runtime.Proofs.Strings.r2b_utf8_len`)
@@ -20,7 +21,7 @@ open LeanQbe.T
 open LeanQbe.T.C0Step
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
-local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
+local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
 
 /-- `Γ`-parametric WP soundness proof for `r2b_utf8_len` against `r2bUtf8LenSpec`. -/
 public theorem r2b_utf8_len_wp (Γ : Env) :
