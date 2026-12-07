@@ -6,6 +6,9 @@ module
 
 public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
+public import LeanQbe.T.Examples.Cpc.SmtLib2.Ops
+public import LeanQbe.T.Examples.Cpc.Script.Print
+public import LeanQbe.T.Examples.Cpc.Wire.EncodeProb
 meta import Lean
 meta import LeanQbe.T.Native.Std3GuardElab
 
@@ -198,7 +201,20 @@ run_cmd liftCoreM <| runCpcAudit [
   ``LeanQbe.T.Examples.Cpc.Wire.StepOp.ofUInt16?_toUInt16,
   ``LeanQbe.T.Examples.Cpc.Wire.StepOp.toUInt16_injective,
   ``LeanQbe.T.Examples.Cpc.Wire.RareOp.ofUInt8?_toUInt8,
-  ``LeanQbe.T.Examples.Cpc.Wire.RareOp.toUInt8_injective
+  ``LeanQbe.T.Examples.Cpc.Wire.RareOp.toUInt8_injective,
+  ``LeanQbe.T.Examples.Cpc.Wire.decodeProb_toBytes,
+  ``LeanQbe.T.Examples.Cpc.Wire.toBytes_of_decodeProb,
+  ``LeanQbe.T.Examples.Cpc.Wire.decodeProb_eq_some_iff,
+  ``LeanQbe.T.Examples.Cpc.Wire.splitIn0_append,
+  ``LeanQbe.T.Examples.Cpc.Wire.eq_append_of_splitIn0,
+  ``LeanQbe.T.Examples.Cpc.Wire.decodeCert_toBytes,
+  ``LeanQbe.T.Examples.Cpc.Wire.toBytes_of_decodeCert,
+  ``LeanQbe.T.Examples.Cpc.Wire.decodeCert_eq_some_iff,
+  ``LeanQbe.T.Examples.Cpc.Wire.decodeProbWf_eq_some_iff,
+  ``LeanQbe.T.Examples.Cpc.Wire.decodeCertWf_eq_some_iff,
+  ``LeanQbe.T.Examples.Cpc.Wire.compileProblem_sound,
+  ``LeanQbe.T.Examples.Cpc.Wire.encodeProb_spec,
+  ``LeanQbe.T.Examples.Cpc.Wire.decodeProbWfBytes_encodeProb
 ]
 
 end LeanQbe.T.Examples.Cpc.Audit

@@ -862,8 +862,11 @@ public import LeanQbe.T.Examples.Cpc.Stage1.Holes
 public import LeanQbe.T.Examples.Cpc.Stage1.Lexer
 public import LeanQbe.T.Examples.Cpc.Stage1.Lower
 public import LeanQbe.T.Examples.Cpc.Stage1.SExpr
+public import LeanQbe.T.Examples.Cpc.Wire.Decode
+public import LeanQbe.T.Examples.Cpc.Wire.EncodeProb
 public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
+public import LeanQbe.T.Examples.Cpc.Wire.Wf
 public import LeanQbe.T.Examples.Dimacs.Format
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Examples.FastInterp.AriscaFi
