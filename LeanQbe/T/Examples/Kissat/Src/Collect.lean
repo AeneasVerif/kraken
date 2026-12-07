@@ -120,16 +120,20 @@ bool kissat_rewatch_clauses_range(FullHdr *h, u64 start, u64 dst) {
   while (p < dst) {
     u32 sz = ar[p + 2ULL];
     if (sz >= 3u) {
-      u32 i0 = 0u; u64 r0 = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL]);
       u32 i = 1u;
-      while (i < sz) {
-        u64 rk = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL + (u64)i]);
-        if (rk > r0) { r0 = rk; i0 = i; }
-        i = i + 1u;
-      }
-      if (i0 != 0u) {
-        u32 t = ar[p + 3ULL]; ar[p + 3ULL] = ar[p + 3ULL + (u64)i0];
-        ar[p + 3ULL + (u64)i0] = t;
+      if (vals[ar[p + 3ULL]] != (i8)0) {
+        u32 i0 = 0u; u64 r0 = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL]);
+        while (i < sz) {
+          u32 li = ar[p + 3ULL + (u64)i];
+          if (vals[li] == (i8)0) { i0 = i; break; }
+          u64 rk = kissat_collect_lit_rank(vals, lvl, li);
+          if (rk > r0) { r0 = rk; i0 = i; }
+          i = i + 1u;
+        }
+        if (i0 != 0u) {
+          u32 t = ar[p + 3ULL]; ar[p + 3ULL] = ar[p + 3ULL + (u64)i0];
+          ar[p + 3ULL + (u64)i0] = t;
+        }
       }
       bool sie1 = (vals[ar[p + 3ULL]] >= (i8)0);
       u32 i1 = 1u;
@@ -174,16 +178,20 @@ void kissat_watch_large_clauses(FullHdr *h) {
     u32 sz = ar[p + 2ULL];
     u64 np = (u64)kissat_arena_next(h, (u32)p);
     if ((hdr & PH_GARB) == 0u && sz >= 3u && p + 3ULL + (u64)sz <= h->arena_len) {
-      u32 i0 = 0u; u64 r0 = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL]);
       u32 i = 1u;
-      while (i < sz) {
-        u64 rk = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL + (u64)i]);
-        if (rk > r0) { r0 = rk; i0 = i; }
-        i = i + 1u;
-      }
-      if (i0 != 0u) {
-        u32 t = ar[p + 3ULL]; ar[p + 3ULL] = ar[p + 3ULL + (u64)i0];
-        ar[p + 3ULL + (u64)i0] = t;
+      if (vals[ar[p + 3ULL]] != (i8)0) {
+        u32 i0 = 0u; u64 r0 = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL]);
+        while (i < sz) {
+          u32 li = ar[p + 3ULL + (u64)i];
+          if (vals[li] == (i8)0) { i0 = i; break; }
+          u64 rk = kissat_collect_lit_rank(vals, lvl, li);
+          if (rk > r0) { r0 = rk; i0 = i; }
+          i = i + 1u;
+        }
+        if (i0 != 0u) {
+          u32 t = ar[p + 3ULL]; ar[p + 3ULL] = ar[p + 3ULL + (u64)i0];
+          ar[p + 3ULL + (u64)i0] = t;
+        }
       }
       bool sie1 = (vals[ar[p + 3ULL]] >= (i8)0);
       u32 i1 = 1u;
