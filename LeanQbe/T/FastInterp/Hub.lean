@@ -31,6 +31,8 @@ public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
 public import LeanQbe.T.FastInterp.LayoutLemmas
+public import LeanQbe.T.FastInterp.LimbAddKernel
+public import LeanQbe.T.FastInterp.LimbAddKernelLemmas
 public import LeanQbe.T.FastInterp.LimbKernel
 public import LeanQbe.T.FastInterp.LimbKernelBodyLemmas
 public import LeanQbe.T.FastInterp.LimbKernelLemmas
@@ -61,6 +63,10 @@ public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.ParallelCompile
 public import LeanQbe.T.FastInterp.ProgClosed
 public import LeanQbe.T.FastInterp.RelLemmas
+public import LeanQbe.T.FastInterp.ScanKernel
+public import LeanQbe.T.FastInterp.ScanKernelDecLemmas
+public import LeanQbe.T.FastInterp.ScanKernelLemmas
+public import LeanQbe.T.FastInterp.ScanKernelRefLemmas
 public import LeanQbe.T.FastInterp.SlotAlloc
 public import LeanQbe.T.FastInterp.SlotAllocCopyProp
 public import LeanQbe.T.FastInterp.SlotAllocCopyPropLemmas
