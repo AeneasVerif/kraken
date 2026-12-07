@@ -899,6 +899,14 @@ public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProofs
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Proc
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Wire
+public import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectFlat
+public import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectProc
+public import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.GuestBytes
+public import LeanQbe.T.Examples.GrindCheckers.WasmHost.FlatElab
+public import LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose
+public import LeanQbe.T.Examples.GrindCheckers.WasmHost.HostProgram
+public import LeanQbe.T.Examples.GrindCheckers.WasmHost.HostProofs
+public import LeanQbe.T.Examples.GrindCheckers.WasmHost.WasmElab
 public import LeanQbe.T.Examples.LinkRec
 public import LeanQbe.T.Examples.LitmusProgs
 public import LeanQbe.T.Examples.LitmusProgsLemmas
