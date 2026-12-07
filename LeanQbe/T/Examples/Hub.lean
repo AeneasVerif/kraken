@@ -1047,6 +1047,10 @@ public import LeanQbe.T.Examples.Quartz.Emit.Sv
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
+public import LeanQbe.T.Examples.Sundance.Src.Arena
+public import LeanQbe.T.Examples.Sundance.Src.Cnf
+public import LeanQbe.T.Examples.Sundance.Src.Header
+public import LeanQbe.T.Examples.Sundance.Src.Parser
 public import LeanQbe.T.Examples.UnionFind
 public import LeanQbe.T.Examples.UnionFindLemmas
 public import LeanQbe.T.Examples.UnionFindProg
