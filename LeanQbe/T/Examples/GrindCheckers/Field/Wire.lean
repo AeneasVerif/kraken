@@ -6,7 +6,7 @@ module
 
 public import Init.Grind.FieldNormNum
 public import Init.Grind.Ring.FieldSolver
-public import LeanQbe.T.Native.NatBytes
+public import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -30,6 +30,8 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.GrindCheckers.Field.Wire
 
 open Lean.Grind Lean.Grind.CommRing Lean.Grind.Field.NormNum LeanQbe.T.Native
+open LeanQbe.T.Examples.GrindCheckers.Common
+export Common (mask64 i64WordK signedMagK i64WordK_eq signedMagK_eq)
 
 public section
 
@@ -37,64 +39,15 @@ attribute [local instance] Lean.Grind.Semiring.natCast Lean.Grind.Ring.intCast
 
 /-! ## 1. Magic Headers, Word Constants & Kernel Primitives -/
 
-/-- `u64` all-ones bitmask (`2^64 - 1`). -/
-@[expose] def mask64 : Nat := 18446744073709551615
-
 /-- Mode-0 `FRAT1` magic (`version = 1`, `mode = 0` RPN rational equality). -/
 @[expose] def fratMagicRpn : Nat := 0x0000000154415246
 
 /-- Mode-1 `FRAT1` magic (`version = 1`, `mode = 1` PolyQ common-denominator equality). -/
 @[expose] def fratMagicPolyQ : Nat := 0x0001000154415246
 
-/-- Two's-complement `Int` value of a `64`-bit word `w < 2^64`. -/
-@[expose] noncomputable def i64WordK (w : Nat) : Int :=
-  Bool.rec (Int.negSucc (Nat.sub mask64 w)) (Int.ofNat w) (Nat.blt w 9223372036854775808)
-
-/-- Signed `Int` from `(sign : Bool)` (`true` iff negative) and magnitude. -/
-@[expose] noncomputable def signedMagK (isNeg : Bool) (mag : Nat) : Int :=
-  Bool.rec (Int.ofNat mag)
-    (Bool.rec (Int.negSucc (Nat.sub mag 1)) (Int.ofNat 0) (Nat.beq mag 0))
-    isNeg
-
 /-- Extract low `k` `64`-bit little-endian words as one `Nat` via a single GMP mask. -/
 abbrev lowWordsK (s k : Nat) : Nat :=
   Nat.land s (Nat.sub (Nat.shiftLeft 1 (Nat.mul 64 k)) 1)
-
-theorem i64WordK_eq (w : Nat) (hw : w < 2 ^ 64) :
-    i64WordK w = (BitVec.ofNat 64 w).toInt := by
-  unfold i64WordK mask64 BitVec.toInt
-  simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw]
-  by_cases hlt : w < 9223372036854775808
-  · have hb : Nat.blt w 9223372036854775808 = true := by
-      simp [Nat.blt_eq, hlt]
-    rw [hb]; dsimp only
-    split
-    · rfl
-    · omega
-  · have hb : Nat.blt w 9223372036854775808 = false :=
-      Bool.eq_false_iff.mpr (fun h => hlt (Nat.blt_eq.mp h))
-    rw [hb]; dsimp only
-    split
-    · omega
-    · change Int.negSucc (18446744073709551615 - w) = (w : Int) - 2 ^ 64
-      rw [Int.negSucc_eq]
-      omega
-
-theorem signedMagK_eq (neg : Bool) (mag : Nat) :
-    signedMagK neg mag = if neg then -(mag : Int) else (mag : Int) := by
-  unfold signedMagK
-  cases neg
-  · dsimp only; rfl
-  · dsimp only
-    cases mag with
-    | zero =>
-      have hb : Nat.beq 0 0 = true := rfl
-      rw [hb]; dsimp only; simp
-    | succ m =>
-      have hb : Nat.beq (m + 1) 0 = false := by
-        simp [Nat.beq]
-      rw [hb]; dsimp only
-      simp [Int.negSucc_eq]
 
 private theorem lowWordsK_eq_mod (s k : Nat) :
     lowWordsK s k = s % 2 ^ (64 * k) := by
@@ -107,9 +60,8 @@ private theorem lowWordsK_eq_mod (s k : Nat) :
   exact Nat.and_two_pow_sub_one_eq_mod s (64 * k)
 
 private theorem land_mask64_eq_mod (s : Nat) :
-    s &&& mask64 = s % 2 ^ 64 := by
-  rw [show mask64 = 2 ^ 64 - 1 by decide]
-  exact Nat.and_two_pow_sub_one_eq_mod s 64
+    s &&& mask64 = s % 2 ^ 64 :=
+  Common.land_mask64 s
 
 /-! ## 2. Mode 0: Kernel-Fast RPN Field Denotation (`Nat.rec` / `Bool.rec` / `List.rec`) -/
 

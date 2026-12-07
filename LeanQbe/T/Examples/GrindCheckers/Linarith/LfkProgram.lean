@@ -18,7 +18,7 @@ public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
-meta import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 
 /-!
 # `GrindCheckers.Linarith.LfkProgram`: Verified C0 `Linarith` Monolithic Farkas Checker (`LFK1`)
@@ -45,13 +45,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 
 @[expose] public section
 
-local elab "lfk_c0! " pfx:ident src:str : command => do
-  let srcId := Lean.mkIdent (pfx.getId.appendAfter "_src")
-  Lean.Elab.Command.elabCommand (← `(def $srcId : String := $src))
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitWf := true)
-
-lfk_c0! lfkCore "
+grind_c0! lfkCore "
 extern u64 bn_trim(u64 buf, u64 n);
 extern void bn_copy(u64 dst, u64 src, u64 n);
 extern void bn_zero(u64 dst, u64 n);

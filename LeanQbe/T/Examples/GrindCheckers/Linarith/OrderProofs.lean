@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -28,24 +29,8 @@ open scoped LeanQbe.T.FC
 
 private theorem toInt_add_of_no_ov (a b : BitVec 64)
     (h : (((a ^^^ (a + b)) &&& (b ^^^ (a + b))) >>> (63 : BitVec 64)) = 0#64) :
-    (a + b).toInt = a.toInt + b.toInt := by
-  have hbit : (((a ^^^ (a + b)) &&& (b ^^^ (a + b))).getLsbD 63) = false := by
-    have h0 := congrArg (fun x : BitVec 64 => x.getLsbD 0) h
-    simpa [BitVec.getLsbD_ushiftRight] using h0
-  have hmsb : ((a.msb ^^ (a + b).msb) && (b.msb ^^ (a + b).msb)) = false := by
-    simpa [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_and, BitVec.getLsbD_xor] using hbit
-  have ha := BitVec.toInt_eq_msb_cond a
-  have hb := BitVec.toInt_eq_msb_cond b
-  have hs := BitVec.toInt_eq_msb_cond (a + b)
-  have hadd : (a + b).toNat = (a.toNat + b.toNat) % 2 ^ 64 := BitVec.toNat_add a b
-  have ha_lt := a.isLt
-  have hb_lt := b.isLt
-  have hs_lt := (a + b).isLt
-  have ha_msb : a.msb = decide (2 ^ 63 ≤ a.toNat) := BitVec.msb_eq_decide a
-  have hb_msb : b.msb = decide (2 ^ 63 ≤ b.toNat) := BitVec.msb_eq_decide b
-  have hs_msb : (a + b).msb = decide (2 ^ 63 ≤ (a + b).toNat) := BitVec.msb_eq_decide (a + b)
-  cases h1 : a.msb <;> cases h2 : b.msb <;> cases h3 : (a + b).msb <;>
-    simp_all [Bool.xor] <;> omega
+    (a + b).toInt = a.toInt + b.toInt :=
+  Common.bv64_add_no_ovf_toInt a b h
 
 private theorem decodeEdges_length (ws : List (BitVec 64)) :
     ∀ (off n : Nat), (decodeEdges ws off n).length = n

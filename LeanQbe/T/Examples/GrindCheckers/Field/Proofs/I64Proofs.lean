@@ -34,7 +34,7 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.ProofKit
-open LeanQbe.T.C0HeadStep
+open FC.Head
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.Examples.GrindCheckers.Field

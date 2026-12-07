@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.WasmHost.HostProofs
 public import LeanQbe.T.Wasm.Safety
 public import LeanQbe.T.ModuleLink
-public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
@@ -15,6 +15,7 @@ public import LeanQbe.T.FastInterp.SlotAllocLemmas
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
 public import LeanQbe.T.Opt
 public import LeanQbe.T.Inline
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.InlineLemmas
 import LeanQbe.T.Logic.Bytes
@@ -45,7 +46,8 @@ namespace LeanQbe.T.Examples.GrindCheckers.WasmHost
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Wasm.HostGuestLink
-open LeanQbe.T.Native LeanQbe.T.FastInterp
+open LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.FastInterp
+open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC
 
 public section
@@ -279,7 +281,7 @@ public theorem grindWasmEntry_ofModule_wp {wm : WModule} {checkerMod : Module} {
 
 /-- Zero-copyback 6-arg ABI `(prob, plen, aux, alen, work, wlen)` (`outs = #[]`). -/
 @[expose] public def grindWasmAbi (workLen : Nat) : NativeAbi :=
-  NativeAbi.ofArgs #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0] #[workLen]
+  NativeAbi.buf2Work workLen
 
 /-- Length-only arena domain for zero-copyback `grindWasmAbi workLen`. -/
 @[expose] public def grindWasmDom (workLen : Nat) : NativeDom :=
@@ -293,25 +295,6 @@ public theorem grindWasmEntry_ofModule_wp {wm : WModule} {checkerMod : Module} {
 @[expose] public def grindWasmPost (PostProp : List UInt8 → Prop) : NativePost :=
   fun ins obs => obs.rc = 1#64 → (h : 0 < ins.size) → PostProp ins[0]
 
-private theorem len01_le_sum {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
-    xs[0].length + xs[1].length ≤ (xs.map List.length).sum := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, rest⟩⟩
-  · simp at h
-  · simp at h
-  · simp
-
-private theorem toNat_ofNat_64 {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-private theorem arena_3buf_bytes {p0 p1 p2 : BitVec 64} {b0 b1 b2 : List UInt8}
-    {inRest : List (BitVec 64 × List UInt8)} {m : Mem 64}
-    (hm : (arenaMem ((p0, b0) :: (p1, b1) :: inRest) ⋆ arenaMem [(p2, b2)]) m) :
-    (bytes p0 b0 ⋆ bytes p1 b1 ⋆ bytes p2 b2 ⋆ arenaMem inRest) m := by
-  dsimp only [arenaMem] at hm
-  rw [Std.ExtHashMap.sep_emp] at hm
-  simp only [bytes]
-  framecalc using hm
-
 /-- Generic arch-free `QbeCallSpec` under zero-copyback `grindWasmAbi workLen` (for `LeanQbeNative`
 W^X JIT realization!). -/
 public theorem grindWasm_callSpec {wm : WModule} {checkerMod : Module} {checkerEnv : Env}
@@ -319,45 +302,13 @@ public theorem grindWasm_callSpec {wm : WModule} {checkerMod : Module} {checkerE
     (H : GrindWasmHyps wm checkerMod checkerEnv entryName guestName checkerName PostProp)
     (workLen : Nat) :
     QbeCallSpec (grindWasmUnit H) entryName (grindWasmAbi workLen)
-      (grindWasmDom workLen) (grindWasmPost PostProp) := by
-  refine ⟨(mkGrindWasmHostFn entryName guestName checkerName).body, ?_, rfl, fun _ h => h, ?_⟩
-  · exact grindWasmEntry_mem wm checkerMod entryName guestName checkerName
-  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-  have hdom' : (grindWasmAbi workLen).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (grindWasmAbi workLen).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hsum : (ins.toList.map List.length).sum + workLen ≤ 2 ^ 40 := by
-    have hx := _root_.of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [grindWasmAbi, NativeAbi.ofArgs, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, grindWasmAbi, NativeAbi.ofArgs] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hscrLen1 : scrBufs.length = 1 := by simpa [grindWasmAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen; omega
-  · simp at hinLen; omega
-  rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-  · simp at hscrLen1
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-    have hb2 : b2.length = workLen := by
-      have := hscrEq 0 (by simp [grindWasmAbi, NativeAbi.ofArgs])
-      simp [grindWasmAbi, NativeAbi.ofArgs] at this; rw [this, List.length_replicate]
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
-    have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
-    refine grindWasmEntry_wp H
-      ⟨b0, b1, b2, arenaMem inRest, arena_3buf_bytes hm,
-        toNat_ofNat_64 (n := b0.length) (by omega),
-        toNat_ofNat_64 (n := b1.length) (by omega),
-        toNat_ofNat_64 (n := b2.length) (by omega),
-        by omega, by omega, by omega, fun rc _ _ _ _ hrc =>
-          ⟨#[], ArenaReadsOuts.empty, fun h1 _ => by rw [← hb0]; exact hrc h1⟩⟩
-  · simp at hscrLen1
+      (grindWasmDom workLen) (grindWasmPost PostProp) :=
+  callSpec_of_bytes3_wp (body := (mkGrindWasmHostFn entryName guestName checkerName).body)
+    (grindWasmEntry_mem wm checkerMod entryName guestName checkerName)
+    (fun _ h => h) fun _ _ _ _ _ _ _ h0 h1 hw _ _ _ hm =>
+      grindWasmEntry_wp H
+        ⟨_, _, _, _, hm, h0, h1, hw, by omega, by omega, by omega,
+          fun _ _ _ _ _ hrc h1 _ => hrc h1⟩
 
 /-- Generic arch-free `QbeCallSpec` under `canon3BufAbi workLen`. -/
 public theorem grindWasm_callSpec_canon3Buf {wm : WModule} {checkerMod : Module}
@@ -365,54 +316,13 @@ public theorem grindWasm_callSpec_canon3Buf {wm : WModule} {checkerMod : Module}
     (H : GrindWasmHyps wm checkerMod checkerEnv entryName guestName checkerName PostProp)
     (workLen : Nat) :
     QbeCallSpec (grindWasmUnit H) entryName (canon3BufAbi workLen)
-      (grindWasmCanon3Dom workLen) (grindWasmPost PostProp) := by
-  refine ⟨(mkGrindWasmHostFn entryName guestName checkerName).body, ?_, ?_, fun _ h => h, ?_⟩
-  · exact grindWasmEntry_mem wm checkerMod entryName guestName checkerName
-  · simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed, canon3BufAbi]
-  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-  have hdom' : (canon3BufAbi workLen).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (canon3BufAbi workLen).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hsum : (ins.toList.map List.length).sum + workLen ≤ 2 ^ 40 := by
-    have hx := _root_.of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [canon3BufAbi, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, canon3BufAbi] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hscrLen1 : scrBufs.length = 1 := by simpa [canon3BufAbi] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen; omega
-  · simp at hinLen; omega
-  rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-  · simp at hscrLen1
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-    have hb2 : b2.length = workLen := by
-      have := hscrEq 0 (by simp [canon3BufAbi])
-      simp [canon3BufAbi] at this; rw [this, List.length_replicate]
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
-    have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
-    refine grindWasmEntry_wp H
-      ⟨b0, b1, b2, arenaMem inRest, arena_3buf_bytes hm,
-        toNat_ofNat_64 (n := b0.length) (by omega),
-        toNat_ofNat_64 (n := b1.length) (by omega),
-        toNat_ofNat_64 (n := b2.length) (by omega),
-        by omega, by omega, by omega, fun rc wb' m' hwb' hm' hrc => ?_⟩
-    have hm_wb : (bytes p2 wb' ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m' := by
-      simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-        Option.getD_some] at hm'
-      framecalc using hm'
-    have hld := loadBytes_sep_At (a := p2) (bs := wb') (by omega) hm_wb
-    rw [hwb', hb2] at hld
-    have hro : ArenaReadsOuts m' [(p2, b2)] (canon3BufAbi workLen).outs #[wb'] :=
-      ArenaReadsOuts.singleton (by simpa [canon3BufAbi, List.getD] using hld)
-    exact ⟨#[wb'], hro, fun h1 _ => by rw [← hb0]; exact hrc h1⟩
-  · simp at hscrLen1
+      (grindWasmCanon3Dom workLen) (grindWasmPost PostProp) :=
+  callSpec_buf2Out_of_bytes3_wp (body := (mkGrindWasmHostFn entryName guestName checkerName).body)
+    (grindWasmEntry_mem wm checkerMod entryName guestName checkerName)
+    (fun _ h => h) fun _ _ _ _ _ _ _ h0 h1 hw _ _ _ hm =>
+      grindWasmEntry_wp H
+        ⟨_, _, _, _, hm, h0, h1, hw, by omega, by omega, by omega,
+          fun _ wb' _ hwb' hm' hrc => ⟨wb', by simpa using hwb', hm', fun h1 _ => hrc h1⟩⟩
 
 /-- Zero-copyback `NativeProc` for any `GrindWasmHyps` instantiation (`LeanQbeNative` W^X JIT). -/
 @[expose] public def grindWasmProc {wm : WModule} {checkerMod : Module} {checkerEnv : Env}
@@ -441,23 +351,14 @@ public theorem grindWasm_callSpec_canon3Buf {wm : WModule} {checkerMod : Module}
 /-- Decidable domain witness helper for `grindWasmDom`. -/
 public theorem grindWasmDom_of_le {w : Nat} {a b : List UInt8}
     (h : a.length + b.length + w ≤ maxNativeArenaBytes) :
-    grindWasmDom w #[a, b] = true := by
-  simp only [grindWasmDom, nativeArenaDom, NativeAbi.guardDom,
-    Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, grindWasmAbi,
-    NativeAbi.ofArgs], ?_⟩
-  simp only [grindWasmAbi, NativeAbi.ofArgs, List.toList_toArray,
-    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
+    grindWasmDom w #[a, b] = true :=
+  nativeArenaDom_buf2Work_of_le h
 
 /-- Decidable domain witness helper for `grindWasmCanon3Dom`. -/
 public theorem grindWasmCanon3Dom_of_le {w : Nat} {a b : List UInt8}
     (h : a.length + b.length + w ≤ maxNativeArenaBytes) :
-    grindWasmCanon3Dom w #[a, b] = true := by
-  simp only [grindWasmCanon3Dom, nativeArenaDom, NativeAbi.guardDom,
-    Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, canon3BufAbi], ?_⟩
-  simp only [canon3BufAbi, List.toList_toArray,
-    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
+    grindWasmCanon3Dom w #[a, b] = true :=
+  nativeArenaDom_buf2Out_of_le (Nat.le_refl w) h
 
 /-! ## 4. Direct Arbitrary-`workLen` `FastInterp` `Verified6` (`SlotAlloc` + `Fuse` + `Pack64`) -/
 
@@ -491,8 +392,8 @@ public theorem grindWasm_spec6At {wm : WModule} {checkerMod : Module} {checkerEn
   exact grindWasmEntry_ofModule_wp H
     (Q := fun r m' => GrindWasmFiPost PostProp bs1 bs2 n r.1 m')
     ⟨bs1, bs2, wb, emp, hm3,
-      toNat_ofNat_64 (by omega), toNat_ofNat_64 (by omega),
-      (toNat_ofNat_64 (by omega)).trans hwbl.symm,
+      toNat_ofNat_lt64 (by omega), toNat_ofNat_lt64 (by omega),
+      (toNat_ofNat_lt64 (by omega)).trans hwbl.symm,
       h1, h2, hwbl ▸ h3, fun _ _ _ _ _ hok => hok⟩
 
 /-- Unoptimized `Verified6` bundle for `grindWasmLinkedMod`. -/
@@ -537,11 +438,11 @@ public theorem grindWasm_fastinterp_rc_sound {wm : WModule} {checkerMod : Module
 
 /-! ## 5. `Fn.renorm` / Materialized `TFlatFn` Module Bridges (For Staged Native `LinkedCert`) -/
 
-private theorem map_renorm_append_split :
+private theorem map_fn_append_split (g : Fn → Fn) :
     ∀ (l : List Fn) (pre : List Fn) (a : Fn) (post : List Fn),
-      l.map Fn.renorm = pre ++ a :: post →
+      l.map g = pre ++ a :: post →
       ∃ pre₀ a₀ post₀, l = pre₀ ++ a₀ :: post₀ ∧
-        pre = pre₀.map Fn.renorm ∧ a = Fn.renorm a₀ ∧ post = post₀.map Fn.renorm
+        pre = pre₀.map g ∧ a = g a₀ ∧ post = post₀.map g
   | [], [], _, _, h => by simp at h
   | [], _ :: _, _, _, h => by simp at h
   | x :: xs, [], a, post, h => by
@@ -549,7 +450,7 @@ private theorem map_renorm_append_split :
     exact ⟨[], x, xs, rfl, rfl, h.1.symm, h.2.symm⟩
   | x :: xs, p :: ps, a, post, h => by
     simp only [List.map_cons, List.cons_append, List.cons.injEq] at h
-    obtain ⟨pre₀, a₀, post₀, hl, hpre, ha, hpost⟩ := map_renorm_append_split xs ps a post h.2
+    obtain ⟨pre₀, a₀, post₀, hl, hpre, ha, hpost⟩ := map_fn_append_split g xs ps a post h.2
     exact ⟨x :: pre₀, a₀, post₀, by simp [hl], by simp [h.1, hpre], ha, hpost⟩
 
 /-- AST renormalization (`Fn.renorm`) preserves `ModuleOk Γ` for any acyclic verified module. -/
@@ -561,7 +462,7 @@ public theorem moduleOk_renorm {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     show ({ M with fns := M.fns.map Fn.renorm } : Module).names.Nodup
     exact hnames ▸ hM.nodup
   · obtain ⟨pre₀, fn₀, post₀, hl, hpre, rfl, _⟩ :=
-      map_renorm_append_split M.fns pre fn post hsplit
+      map_fn_append_split Fn.renorm M.fns pre fn post hsplit
     obtain ⟨hwf₀, hcalls₀, hspec₀⟩ := hM.fnsOk pre₀ fn₀ post₀ hl
     have hsig : pre.map Fn.sig = pre₀.map Fn.sig := by
       rw [hpre, List.map_map]; congr 1
@@ -600,21 +501,6 @@ public theorem qbeCallSpec_renorm {U : QbeUnit} {M' : Module}
 @[expose] public def fnRenormNil (fn : Fn) : Fn :=
   Fn.renorm (fn.inline [])
 
-private theorem map_renormNil_append_split :
-    ∀ (l : List Fn) (pre : List Fn) (a : Fn) (post : List Fn),
-      l.map fnRenormNil = pre ++ a :: post →
-      ∃ pre₀ a₀ post₀, l = pre₀ ++ a₀ :: post₀ ∧
-        pre = pre₀.map fnRenormNil ∧ a = fnRenormNil a₀ ∧ post = post₀.map fnRenormNil
-  | [], [], _, _, h => by simp at h
-  | [], _ :: _, _, _, h => by simp at h
-  | x :: xs, [], a, post, h => by
-    simp only [List.map_cons, List.nil_append, List.cons.injEq] at h
-    exact ⟨[], x, xs, rfl, rfl, h.1.symm, h.2.symm⟩
-  | x :: xs, p :: ps, a, post, h => by
-    simp only [List.map_cons, List.cons_append, List.cons.injEq] at h
-    obtain ⟨pre₀, a₀, post₀, hl, hpre, ha, hpost⟩ := map_renormNil_append_split xs ps a post h.2
-    exact ⟨x :: pre₀, a₀, post₀, by simp [hl], by simp [h.1, hpre], ha, hpost⟩
-
 /-- `fnRenormNil` preserves `ModuleOk Γ` for any acyclic verified module. -/
 public theorem moduleOk_renormNil {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     ModuleOk Γ { M with fns := M.fns.map fnRenormNil } := by
@@ -624,7 +510,7 @@ public theorem moduleOk_renormNil {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     show ({ M with fns := M.fns.map fnRenormNil } : Module).names.Nodup
     exact hnames ▸ hM.nodup
   · obtain ⟨pre₀, fn₀, post₀, hl, hpre, rfl, _⟩ :=
-      map_renormNil_append_split M.fns pre fn post hsplit
+      map_fn_append_split fnRenormNil M.fns pre fn post hsplit
     obtain ⟨hwf₀, hcalls₀, hspec₀⟩ := hM.fnsOk pre₀ fn₀ post₀ hl
     have hsig : pre.map Fn.sig = pre₀.map Fn.sig := by
       rw [hpre, List.map_map]

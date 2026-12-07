@@ -126,13 +126,9 @@ public theorem toNat_shr2 (x : BitVec 64) : (x >>> 2#64).toNat = x.toNat / 4 := 
   change (x >>> (2 : Nat)).toNat = x.toNat / 4
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
-private theorem length_bytesOf32 :
-    ∀ ws : List (BitVec 32), (bytesOf (t := i32) ws).length = 4 * ws.length
-  | [] => rfl
-  | w :: rest => by
-    change (Int.toBytes 4 w.toInt ++ bytesOf (t := i32) rest).length = _
-    rw [List.length_append, Int.toBytes_length, length_bytesOf32 rest, List.length_cons]
-    omega
+public theorem length_bytesOf32 (l : List (BitVec 32)) :
+    (bytesOf (t := i32) l).length = 4 * l.length := by
+  simpa [Ty.bytes, Ty.size, i32, Nat.mul_comm] using bytesOf_length (t := i32) l
 
 public theorem eq_of_find_roots {R : Nat → Nat → Prop} (hR : EquivRel R)
     {a b ra rb : Nat} (ha : R a ra) (hb : R b rb) (heq : ra = rb) : R a b :=
@@ -143,36 +139,27 @@ private theorem soundUF_set_ge_and {R : Nat → Nat → Prop} {n mask h : BitVec
     SoundUFRel R n.toNat (ws.set (10 * n.toNat + (h &&& mask).toNat) v) :=
   soundUF_set_ge huf (by omega)
 
-private theorem idx_6_4_mul4 (k : BitVec 64) (hk : k.toNat < 2 ^ 32) (j : Nat) (hj : j ≤ 3) :
+public theorem idx_6_4_mul4 (k : BitVec 64) (hk : k.toNat < 2 ^ 32) (j : Nat) (hj : j ≤ 3) :
     ((6#64 + 4#64 * k + BitVec.ofNat 64 j) * 4#64).toNat / 4 = 6 + 4 * k.toNat + j := by
   have h1 : (4#64 * k).toNat = 4 * k.toNat := by bv_omega
   have h2 : (6#64 + 4#64 * k + BitVec.ofNat 64 j).toNat = 6 + 4 * k.toNat + j := by
     rw [BitVec.toNat_add, BitVec.toNat_add, h1]
     have hj64 : (BitVec.ofNat 64 j).toNat = j := Nat.mod_eq_of_lt (by omega)
-    rw [hj64]
-    have h6 : (6#64 : BitVec 64).toNat = 6 := rfl
-    rw [h6]
-    omega
-  rw [BitVec.toNat_mul, h2]
-  have h4 : (4#64 : BitVec 64).toNat = 4 := rfl
-  rw [h4, Nat.mod_eq_of_lt (by omega)]
-  omega
+    rw [hj64, show (6#64 : BitVec 64).toNat = 6 from rfl]; omega
+  rw [BitVec.toNat_mul, h2, show (4#64 : BitVec 64).toNat = 4 from rfl,
+    Nat.mod_eq_of_lt (by omega)]; omega
 
-private theorem sep_swap12 {P Q R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Q ⋆ (P ⋆ R)) m) : (P ⋆ Q ⋆ R) m := by
-  framecalc using h
+public theorem sep_swap12 {P Q R : Mem 64 → Prop} {m : Mem 64}
+    (h : (Q ⋆ (P ⋆ R)) m) : (P ⋆ Q ⋆ R) m := by framecalc using h
 
-private theorem sep_swap12_rev {P Q R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ Q ⋆ R) m) : (Q ⋆ (P ⋆ R)) m := by
-  framecalc using h
+public theorem sep_swap12_rev {P Q R : Mem 64 → Prop} {m : Mem 64}
+    (h : (P ⋆ Q ⋆ R) m) : (Q ⋆ (P ⋆ R)) m := by framecalc using h
 
-private theorem mod64_6_4_mul4_div4 (k j : Nat) (hk : k < 2 ^ 32) (hj : j ≤ 3) :
-    (6 + 4 % 2 ^ 64 * k + j) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 6 + 4 * k + j := by
-  omega
+public theorem mod64_6_4_mul4_div4 (k j : Nat) (hk : k < 2 ^ 32) (hj : j ≤ 3) :
+    (6 + 4 % 2 ^ 64 * k + j) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 6 + 4 * k + j := by omega
 
-private theorem mod64_6_4_mul4_div4_0 (k : Nat) (hk : k < 2 ^ 32) :
-    (6 + 4 % 2 ^ 64 * k) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 6 + 4 * k := by
-  omega
+public theorem mod64_6_4_mul4_div4_0 (k : Nat) (hk : k < 2 ^ 32) :
+    (6 + 4 % 2 ^ 64 * k) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 6 + 4 * k := by omega
 
 private theorem idx_c_mul4 (c : Nat) (hc : c ≤ 8) (n k : BitVec 64)
     (hn : n.toNat < 2 ^ 32) (hk : k.toNat < 2 ^ 32) :
@@ -189,7 +176,7 @@ private theorem idx_c_mul4 (c : Nat) (hc : c ≤ 8) (n k : BitVec 64)
     Nat.mod_eq_of_lt (by omega)]
   omega
 
-private theorem idx_6_4_mul4_0 (k : BitVec 64) (hk : k.toNat < 2 ^ 32) :
+public theorem idx_6_4_mul4_0 (k : BitVec 64) (hk : k.toNat < 2 ^ 32) :
     ((6#64 + 4#64 * k) * 4#64).toNat / 4 = 6 + 4 * k.toNat := by
   simpa using idx_6_4_mul4 k hk 0 (Nat.zero_le 3)
 

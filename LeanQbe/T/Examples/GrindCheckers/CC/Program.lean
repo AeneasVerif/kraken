@@ -10,7 +10,7 @@ public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
-meta import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 
 /-!
 # `GrindCheckers.CC.Program`: Verified C0 Direct Multi-Sorted Congruence Closure (`CC1`)
@@ -37,16 +37,11 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
+open LeanQbe.T.Examples.GrindCheckers
 
 @[expose] public section
 
-local elab "cc_c0! " pfx:ident src:str : command => do
-  let srcId := Lean.mkIdent (pfx.getId.appendAfter "_src")
-  Lean.Elab.Command.elabCommand (← `(def $srcId : String := $src))
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitWf := true)
-
-cc_c0! cc "
+grind_c0! cc "
 void cc_init_arrays(u32 *work, u64 n, u64 cap) {
   u64 i = 0ULL;
   while (i < n) {
