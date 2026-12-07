@@ -9,12 +9,9 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Shared Copy-on-Write Combinators (`Runtime.Proofs.Lib.Cow`)
@@ -38,18 +35,12 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
+open LeanQbe.T.FC.Ext
 open LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
-
-local macro "cow_steps" : tactic =>
-  `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
-
-local macro "cow_call" h:term : tactic =>
-  `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))
 
 /-! ## 1. Shared Memory and RC Helpers -/
 
@@ -297,43 +288,58 @@ public theorem ensureExclCore_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
         (BitVec.ofNat 64 (ensureCapGen init maxc sz cap expand), ())) m) :
     wp Γ Q X (ensureExclCore (BitVec.ofNat 64 init) (BitVec.ofNat 64 maxc) rt a expand rcv
       (BitVec.ofNat 64 sz) (BitVec.ofNat 64 cap) copy) m := by
-  have hc0 : BitVec.ofNat 64 cap = 0 ↔ cap = 0 := bv64_ofNat_eq_zero_iff (by omega)
+  have hc0 : BitVec.ofNat 64 cap = 0#64 ↔ cap = 0 := bv64_ofNat_eq_zero_iff (by omega)
   unfold ensureExclCore
   apply wp_join_group (P := fun _ m' => m' = m ∧ (rcv ≠ 1#64 ∨ (expand ≠ 0#64 ∧ cap ≤ sz)))
   · intro _ ⟨⟩ m' ⟨hm', hslow'⟩
-    rw [hm']
-    change LeanQbe.T.wp _ _ _ _ _
+    subst m'
+    dsimp only [Blocks.get_here]
     by_cases hp : expand ≠ 0#64 ∧ cap ≤ sz ∧ maxc ≤ cap
     · apply wp_join_group (P := fun _ _ => False)
       · intro _ _ _ hFalse; exact hFalse.elim
       · intro J _
         unfold ensureNewCapExpr panicExit
-        cow_steps <;> exact hpanic hp
+        sym =>
+          fsteps
+          all_goals ftactic =>
+            first
+              | exact hp
+              | exact hpanic hp
+              | (exfalso; c0_grind)
     · apply wp_join_group (P := fun (xs : Tup Val [i64]) m1 => match xs with
           | (nc, PUnit.unit) =>
             m1 = m ∧ nc = BitVec.ofNat 64 (ensureCapGen init maxc sz cap expand))
       · intro J ⟨nc, ⟨⟩⟩ m1 ⟨hm1, hnc⟩
-        rw [hm1, hnc]
-        exact hslow hslow' hp J
+        rw [hm1, hnc]; exact hslow hslow' hp J
       · intro Jnc hJnc
         unfold ensureNewCapExpr panicExit
-        by_cases hex : expand = 0#64 <;> cow_steps <;> first
-          | exact absurd hex ‹¬expand = 0›
-          | exact absurd ‹expand = 0› hex
-          | (try simp only [val_toNat_two, hc0] at *
-             first
-             | (exfalso; omega)
-             | (refine hJnc _ _ ⟨rfl, ?_⟩
-                simp only [ensureCapGen, hex, ↓reduceIte]
-                all_goals (repeat' split) <;> bv_omega))
+        by_cases hex : expand = 0#64
+        · subst hex
+          sym =>
+            fsteps
+            all_goals ftactic =>
+              first
+                | (exfalso; c0_grind)
+                | (refine ⟨rfl, ?_⟩; simp [ensureCapGen])
+        · sym =>
+            fsteps
+            all_goals ftactic =>
+              first
+                | (exfalso; c0_grind)
+                | (refine ⟨rfl, ?_⟩
+                   simp only [ensureCapGen, hex, ↓reduceIte]
+                   (repeat' split) <;> c0_grind)
   · intro J hJ
     unfold ensureFastExpr
-    cow_steps
-    all_goals first
-      | exact hfast ‹_› (Or.inl ‹_›)
-      | exact hJ _ _ ⟨rfl, Or.inl ‹_›⟩
-      | exact hfast ‹_› (Or.inr (by omega))
-      | exact hJ _ _ ⟨rfl, Or.inr ⟨‹_›, by omega⟩⟩
+    sym =>
+      fsteps
+      all_goals ftactic =>
+        first
+          | c0_grind
+          | exact Or.inl (by c0_grind)
+          | exact Or.inr (by c0_grind)
+          | exact ⟨rfl, Or.inl (by c0_grind)⟩
+          | exact ⟨rfl, Or.inr ⟨by c0_grind, by c0_grind⟩⟩
 
 /-- Header initialization shared by `r2_alloc_sarray` / `r2_alloc_array`: store `hdr`, `size`,
 `cap` at `p`, `p + 8`, `p + 16` and return `p`. -/
@@ -375,46 +381,55 @@ public theorem cowTail_wp {Γ : Env} (hfree : Γ.Has "lcnf_free_obj" lcnfFreeObj
   have h0 := hwf.2.2.1
   rw [BitVec.toInt_eq_toNat_cond] at h0
   unfold cowTailExpr
-  cow_steps
-  · have hrc1 := ba_rc_of_mask_eq1 hwf (by assumption)
-    have hnotAnd : ¬ (o.addr &&& 1#64) ≠ 0#64 := by simp [bv64_and1_zero_of_mod8 hwf.2.1]
-    cow_call hfree
-    dsimp only [lcnfFreeObjSpec, vals, Tup.map, Arg.val]
-    rw [ite_eq_right hnotAnd]
-    refine ⟨st, o.header, o.totalBytes, _, hwf.1, hwf.2.1, hwf.2.2.2.2.2.2.1,
-      hwf.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.1,
-      by framecalc [→ lcnfObjMem_to_freeObjLayout], ?_⟩
-    intro st2 m3 hpr2 hrem2 _ hm3
-    cow_steps
-    refine hk st2 m3 hpr2 (Nat.le_of_eq hrem2) ?_
-    rw [ite_eq_left hrc1]; framecalc using hm3
-  · have hrcNe1 := ba_rc_ne1_of_mask hwf (by assumption)
-    have hgt1 : 1 < o.rc.toNat := by
-      have hc1 : 1 < (o.header &&& 4294967295#64).toNat := by assumption
-      rwa [hmaskTo] at hc1
-    have hgtInt : 1 < o.rc.toInt := by
-      have hc2 : (o.header &&& 4294967295#64).toNat < 2147483648 := by assumption
-      rw [hmaskTo] at hc2
-      rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
-    obtain ⟨hok, hm3⟩ := lcnfObjMem_store_rc (o.rc - 1#32) hm
-    rw [← lcnfObjHeader_sub1 o hwf hgt1] at hm3
-    apply wp_store_sep ⟨hok, hm3⟩
-    intro m3 hm3'
-    cow_steps
-    refine hk st m3 (RtC0State.PreservesMeta.refl st) (Nat.le_refl _) ?_
-    rw [ite_eq_right hrcNe1]
-    simp only [decNonExclRc, hgtInt, ↓reduceIte]
-    framecalc using hm3'
-  · have hrcNe1 := ba_rc_ne1_of_mask hwf (by assumption)
-    have hnot : ¬ 1 < (o.header &&& 4294967295#64).toNat := hc
-    rw [hmaskTo] at hnot
-    have hrc0 : o.rc = 0#32 := by bv_omega
-    cow_steps
-    refine hk st m (RtC0State.PreservesMeta.refl st) (Nat.le_refl _) ?_
-    rw [ite_eq_right hrcNe1]
-    have hwid : o.withRc (decNonExclRc o.rc) = o := by
-      rw [show decNonExclRc o.rc = o.rc by simp [decNonExclRc, hrc0]]
-      cases o; rfl
-    rw [hwid]; framecalc using hm
+  refine wp_join0 (fun m' => ∃ st', st'.PreservesMeta st ∧ st'.rem ≤ st.rem ∧
+      (rtC0Inv rt st' ⋆
+        (if o.rc = 1#32 then emp else lcnfObjMem (o.withRc (decNonExclRc o.rc))) ⋆ F) m')
+    (fun _ m' ⟨st', hpr, hrem, hm'⟩ => by
+      dsimp only [Blocks.get_here]; sym => fsteps; ftactic => exact hk st' m' hpr hrem hm') ?_
+  intro J hJ
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hrc1 := ba_rc_of_mask_eq1 hwf (by assumption)
+        have hnotAnd : ¬ (o.addr &&& 1#64) ≠ 0#64 := by simp [bv64_and1_zero_of_mod8 hwf.2.1]
+        refine wp_call_of_spec _ _ (hfree _ _ _ _ ?_)
+        dsimp only [lcnfFreeObjSpec, vals, Tup.map, Arg.val]
+        rw [ite_eq_right hnotAnd]
+        refine ⟨st, o.header, o.totalBytes, _, hwf.1, hwf.2.1, hwf.2.2.2.2.2.2.1,
+          hwf.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.1,
+          by framecalc [→ lcnfObjMem_to_freeObjLayout], ?_⟩
+        intro st2 m3 hpr2 hrem2 _ hm3
+        exact hJ m3 ⟨st2, hpr2, Nat.le_of_eq hrem2, by rw [ite_eq_left hrc1]; framecalc using hm3⟩
+    · ftactic =>
+        have hrcNe1 := ba_rc_ne1_of_mask hwf (by assumption)
+        refine wp_join0 (fun m' =>
+            (rtC0Inv rt st ⋆ lcnfObjMem (o.withRc (decNonExclRc o.rc)) ⋆ F) m')
+          (fun _ m' hm' => hJ m' ⟨st, RtC0State.PreservesMeta.refl st, Nat.le_refl _,
+            by rw [ite_eq_right hrcNe1]; exact hm'⟩) ?_
+        intro J' hJ'
+        obtain ⟨body, hbody, hbodyRc⟩ := lcnfObjMem_header_body o
+        rw [hbody] at hm
+        sym =>
+          fsteps
+          · ftactic =>
+              have hgt1 : 1 < o.rc.toNat := by c0_grind
+              have hgtInt : 1 < o.rc.toInt := by
+                rw [BitVec.toInt_eq_toNat_cond]; split <;> c0_grind
+              simp only [decNonExclRc, hgtInt, ↓reduceIte]
+              have hhdr := lcnfObjHeader_sub1 o hwf hgt1
+              rw [LcnfObj.withRc] at hhdr ⊢
+              rw [hbodyRc, ← hhdr]
+              framecalc
+          · ftactic =>
+              exfalso
+              have hnn := hwf.2.2.1
+              rw [BitVec.toInt_eq_toNat_cond] at hnn
+              split at hnn <;> c0_grind
+          · ftactic =>
+              have hrc0 : o.rc = 0#32 := by c0_grind
+              have hwid : o.withRc (decNonExclRc o.rc) = o := by
+                rw [show decNonExclRc o.rc = o.rc by simp [decNonExclRc, hrc0]]
+                cases o; rfl
+              rw [hwid, hbody]; framecalc using hm [-FC.cell64_eq_bytes]
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib

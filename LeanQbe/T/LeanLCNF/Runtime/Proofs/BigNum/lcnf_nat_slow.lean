@@ -46,8 +46,7 @@ public theorem lcnf_nat_slow_wp (Γ : Env)
   rintro ⟨rt, op, a, b, ⟨⟩⟩ m Q X ⟨st, scr, scrLimbs, objs, R, hWf, hm, hOp⟩
   dsimp only [Func.wp, lcnf_nat_slow, lcnf_nat_slow_body]
   fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∈ [1, 2, 3, 4, 5, 6, 7, 8, 17])
-  · next m' hm' =>
-    rcases hm' with ⟨hm', hop⟩
+  · rename_i m' hmEq hop
     subst m'
     simp only [hop, ↓reduceIte] at hOp
     rcases hOp with ⟨aVal, bVal, ha, hb, hOk, hPost⟩
@@ -57,8 +56,7 @@ public theorem lcnf_nat_slow_wp (Γ : Env)
       ftactic =>
         exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› (by framecalc)
   · fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∉ [1, 2, 3, 4, 5, 6, 7, 8])
-    · next m1 hm1 =>
-      rcases hm1 with ⟨hm1, hop18⟩
+    · rename_i m1 hmEq hop18
       subst m1
       sym =>
         fsteps_nogrp
@@ -75,8 +73,7 @@ public theorem lcnf_nat_slow_wp (Γ : Env)
             simp only [hnotArith, ↓reduceIte] at hOp
             fjoin0 (fun (m' : Mem 64) =>
                 m' = m ∧ op.toNat ∈ [9, 10, 11, 12, 13, 14, 15, 19])
-            · next m2 hm2 =>
-              rcases hm2 with ⟨hm2, hopB⟩
+            · rename_i m2 hmEq hopB
               subst m2
               simp only [hopB, ↓reduceIte] at hOp
               rcases hOp with ⟨aVal, ha, hOk, hPost⟩
@@ -87,8 +84,7 @@ public theorem lcnf_nat_slow_wp (Γ : Env)
                   exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› (by framecalc)
             · fjoin0 (fun (m' : Mem 64) =>
                   m' = m ∧ op.toNat ∉ [9, 10, 11, 12, 13, 14, 15])
-              · next m2 hm2 =>
-                rcases hm2 with ⟨hm2, _⟩
+              · rename_i m2 hmEq hnotB
                 subst m2
                 sym =>
                   fsteps_nogrp
