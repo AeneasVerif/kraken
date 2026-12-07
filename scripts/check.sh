@@ -229,22 +229,9 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
     python3 -B -m unittest discover -s "$ROOT/scripts" -p 'test_*.py' \
     >"$TMP/scripts_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/scripts_unittest.log"; err "scripts unit tests failed (unittest discover)"; }
-  timeout 180 env PYTHONDONTWRITEBYTECODE=1 CHECK_NO_LAKE_TESTS=1 \
-    python3 -B -m unittest discover -s "$ROOT/scripts/perf" -p 'test_*.py' \
-    >"$TMP/scripts_perf_unittest.log" 2>&1 \
-    || { tail -n 30 "$TMP/scripts_perf_unittest.log"; err "scripts/perf unit tests failed (unittest discover)"; }
-  timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
-    python3 -B -m unittest discover -s "$ROOT/bench/kissat" -p 'test_*.py' \
-    >"$TMP/bench_kissat_unittest.log" 2>&1 \
-    || { tail -n 30 "$TMP/bench_kissat_unittest.log"; err "bench/kissat unit tests failed (unittest discover)"; }
-  timeout 60 env PYTHONDONTWRITEBYTECODE=1 \
-    python3 -B -m unittest discover -s "$ROOT/bv_decide_qbe/scripts" -p 'test_*.py' \
-    >"$TMP/bvdq_unittest.log" 2>&1 \
-    || { tail -n 30 "$TMP/bvdq_unittest.log"; err "bv_decide_qbe/scripts unit tests failed (unittest discover)"; }
-  timeout 60 env PYTHONDONTWRITEBYTECODE=1 \
-    python3 -B -m unittest discover -s "$ROOT/tools/cec" -p 'test_*.py' \
-    >"$TMP/tools_cec_unittest.log" 2>&1 \
-    || { tail -n 30 "$TMP/tools_cec_unittest.log"; err "tools/cec unit tests failed (unittest discover)"; }
+  CHECK_NO_LAKE_TESTS=1 bash "$ROOT/scripts/run_py_tests.sh" \
+    >"$TMP/run_py_tests.log" 2>&1 \
+    || { tail -n 60 "$TMP/run_py_tests.log"; err "run_py_tests.sh failed"; }
   timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref \
     || err "incrementality firewall check failed (check_firewall.py)"
   timeout 60 python3 -B "$ROOT/scripts/sync_hubs.py" --root "$ROOT" --check --strict \
@@ -354,13 +341,23 @@ run_cgroup --mem "$ACTIVE_MEM_MAX" --unit-prefix leanqbe-check \
 leanqbe_print_build_summary "$TMP/build.log"
 [ $rc -eq 0 ] || err "lake build exited with $rc (124 = timeout); full log: rerun 'lake build --wfail ${TARGETS[*]}'"
 
-if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -qx 'scripts/GenKissatNvCdcl\.lean'; then
-  if [ -f "$ROOT/scripts/GenKissatNvCdcl.lean" ]; then
-    echo "== 1b. standalone script typecheck (scripts/GenKissatNvCdcl.lean)"
-    timeout "$LEAN_TIMEOUT" lake env lean -DwarningAsError=true "$ROOT/scripts/GenKissatNvCdcl.lean" \
-      || err "scripts/GenKissatNvCdcl.lean failed typecheck (--wfail)"
+STANDALONE_LEAN_SCRIPTS=(
+  scripts/GenKissatNvCdcl.lean
+  scripts/KissatEmitSmokeX64.lean
+  test/asm_elf64/emit_m0_test.lean
+  test/asm_elf64/emit_x64_m0_test.lean
+  test/cec/emit_cec_cpp.lean
+  test/wasm_spec/wasm_lean_bridge.lean
+)
+for script in "${STANDALONE_LEAN_SCRIPTS[@]}"; do
+  if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -qxF "$script"; then
+    if [ -f "$ROOT/$script" ]; then
+      echo "== 1b. standalone script typecheck ($script)"
+      timeout "$LEAN_TIMEOUT" lake env lean -DwarningAsError=true "$ROOT/$script" \
+        || err "$script failed typecheck (--wfail)"
+    fi
   fi
-fi
+done
 
 echo "== 2. sorry"
 if leanqbe_has_sorry_in_log "$TMP/build.log"; then
@@ -402,33 +399,31 @@ if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^
     >"$TMP/scripts_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/scripts_unittest.log"; err "scripts unit tests failed (unittest discover)"; }
 fi
-if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -qE '^(scripts/perf/|bench/kissat/)'; then
-  echo "== 3c1. scripts/perf unit tests (unittest discover)"
-  timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
-    python3 -B -m unittest discover -s "$ROOT/scripts/perf" -p 'test_*.py' \
-    >"$TMP/scripts_perf_unittest.log" 2>&1 \
-    || { tail -n 30 "$TMP/scripts_perf_unittest.log"; err "scripts/perf unit tests failed (unittest discover)"; }
-fi
-if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^bench/kissat/'; then
-  echo "== 3c2. bench/kissat unit tests (unittest discover)"
-  timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
-    python3 -B -m unittest discover -s "$ROOT/bench/kissat" -p 'test_*.py' \
-    >"$TMP/bench_kissat_unittest.log" 2>&1 \
-    || { tail -n 30 "$TMP/bench_kissat_unittest.log"; err "bench/kissat unit tests failed (unittest discover)"; }
-fi
-if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^bv_decide_qbe/scripts/'; then
-  echo "== 3c3. bv_decide_qbe/scripts unit tests (unittest discover)"
-  timeout 60 env PYTHONDONTWRITEBYTECODE=1 \
-    python3 -B -m unittest discover -s "$ROOT/bv_decide_qbe/scripts" -p 'test_*.py' \
-    >"$TMP/bvdq_unittest.log" 2>&1 \
-    || { tail -n 30 "$TMP/bvdq_unittest.log"; err "bv_decide_qbe/scripts unit tests failed (unittest discover)"; }
-fi
-if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^tools/cec/'; then
-  echo "== 3c4. tools/cec unit tests (unittest discover)"
-  timeout 60 env PYTHONDONTWRITEBYTECODE=1 \
-    python3 -B -m unittest discover -s "$ROOT/tools/cec" -p 'test_*.py' \
-    >"$TMP/tools_cec_unittest.log" 2>&1 \
-    || { tail -n 30 "$TMP/tools_cec_unittest.log"; err "tools/cec unit tests failed (unittest discover)"; }
+if [ "$RESOLVED_SCOPE" = "full" ]; then
+  echo "== 3c1. fast Python unit suites (run_py_tests.sh)"
+  bash "$ROOT/scripts/run_py_tests.sh" \
+    >"$TMP/run_py_tests.log" 2>&1 \
+    || { tail -n 60 "$TMP/run_py_tests.log"; err "run_py_tests.sh failed"; }
+else
+  py_suites=()
+  if printf '%s\n' "$CHANGED_FILES" | grep -qE '^(scripts/perf/|bench/kissat/)'; then
+    py_suites+=(--suite perf)
+  fi
+  if printf '%s\n' "$CHANGED_FILES" | grep -q '^bench/kissat/'; then
+    py_suites+=(--suite kissat)
+  fi
+  if printf '%s\n' "$CHANGED_FILES" | grep -q '^bv_decide_qbe/scripts/'; then
+    py_suites+=(--suite bv_decide)
+  fi
+  if printf '%s\n' "$CHANGED_FILES" | grep -q '^tools/cec/'; then
+    py_suites+=(--suite cec)
+  fi
+  if [ "${#py_suites[@]}" -gt 0 ]; then
+    echo "== 3c1. incremental Python unit suites (${py_suites[*]})"
+    bash "$ROOT/scripts/run_py_tests.sh" "${py_suites[@]}" \
+      >"$TMP/run_py_tests.log" 2>&1 \
+      || { tail -n 60 "$TMP/run_py_tests.log"; err "run_py_tests.sh (${py_suites[*]}) failed"; }
+  fi
 fi
 
 echo "== 4. axiom & isUnsafe audit"
