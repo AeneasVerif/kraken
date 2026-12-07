@@ -439,6 +439,7 @@ public import LeanQbe.T.Amd64.SemExt
 public import LeanQbe.T.Amd64.Targ
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Amd64.UnionFind
+public import LeanQbe.T.Amd64.WasmBulkOracle
 public import LeanQbe.T.Examples.Arisca.Build.Amd64.WasmFullWrappers
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.Ext
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.Hints

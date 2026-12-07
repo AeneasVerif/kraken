@@ -93,6 +93,19 @@ REQUIRED_BOTH_ISA: dict[str, tuple[str, ...]] = {
         "fid_ARCH_obj_sound",
         "fid_ARCH_obj_sound_aligned",
     ),
+    "WasmSfiBulk.lean": (
+        "step1_def",
+        "ARCHBulkCert_chunks",
+        "ARCHBulkCert_bound_le",
+        "ARCH_bm_legalSig",
+        "ARCH_bm_fnspec",
+        "ARCH_bm_host",
+        "ARCH_bm_size",
+        "ARCH_bm_grow",
+        "ARCH_bm_fill",
+        "ARCH_bm_copy",
+        "ARCH_bm_oob",
+    ),
 }
 
 # Explicit, documented allowlist for ISA-asymmetric declarations (keyed by filename).

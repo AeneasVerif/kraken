@@ -915,6 +915,7 @@ public import LeanQbe.T.Examples.LratTrimProg
 public import LeanQbe.T.Examples.Native.AriscaCheck
 public import LeanQbe.T.Examples.Native.AriscaInterp
 public import LeanQbe.T.Examples.Native.AriscaWasm
+public import LeanQbe.T.Examples.Native.AriscaWasmShipped
 public import LeanQbe.T.Examples.Native.BvSolve
 public import LeanQbe.T.Examples.Native.BvWordsEncode
 public import LeanQbe.T.Examples.Native.CecCircuit

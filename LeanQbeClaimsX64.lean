@@ -3,6 +3,7 @@ module
 public import LeanQbe.Claims.X64.Machine
 public import LeanQbe.Claims.X64.Compiler
 public import LeanQbe.Claims.X64.WasmSfi
+public import LeanQbe.Claims.X64.WasmSfiBulk
 public import LeanQbe.Claims.X64.AsmV2
 public import LeanQbe.Claims.X64.ByteSem
 public import LeanQbe.Claims.X64.KissatFidelity

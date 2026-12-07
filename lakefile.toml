@@ -107,6 +107,7 @@ globs = [
   "LeanQbe.T.Amd64.Targ",
   "LeanQbe.T.Amd64.TargLemmas",
   "LeanQbe.T.Amd64.UnionFind",
+  "LeanQbe.T.Amd64.WasmBulkOracle",
 ]
 
 # Non-cert AArch64 backend modules (0 Kissat cert/spec modules).
@@ -181,6 +182,7 @@ globs = [
   "LeanQbe.T.Arm64.Targ",
   "LeanQbe.T.Arm64.TargLemmas",
   "LeanQbe.T.Arm64.UnionFind",
+  "LeanQbe.T.Arm64.WasmBulkOracle",
 ]
 
 # Dual-arch fail-closed Kissat preflight compile guards (`#eval IO` leaves).
