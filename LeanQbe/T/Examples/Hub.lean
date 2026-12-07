@@ -865,6 +865,10 @@ public import LeanQbe.T.Examples.Cpc.Stage1.Lower
 public import LeanQbe.T.Examples.Cpc.Stage1.SExpr
 public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
+public import LeanQbe.T.Examples.Crypto.DataKernels.Cert
+public import LeanQbe.T.Examples.Crypto.DataKernels.Program
+public import LeanQbe.T.Examples.Crypto.DataKernels.Proofs
+public import LeanQbe.T.Examples.Crypto.DataKernels.Spec
 public import LeanQbe.T.Examples.Dimacs.Format
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Examples.FastInterp.AriscaFi
