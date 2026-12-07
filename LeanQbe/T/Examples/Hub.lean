@@ -844,6 +844,12 @@ public import LeanQbe.T.Examples.Cec.Witness.Src.ParseAig
 public import LeanQbe.T.Examples.Cec.WitnessLinkedBridge
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
+public import LeanQbe.T.Examples.Crypto.AesBitsliced.Algebra
+public import LeanQbe.T.Examples.Crypto.AesBitsliced.Cert
+public import LeanQbe.T.Examples.Crypto.AesBitsliced.Functional
+public import LeanQbe.T.Examples.Crypto.AesBitsliced.Program
+public import LeanQbe.T.Examples.Crypto.AesBitsliced.Proofs
+public import LeanQbe.T.Examples.Crypto.AesBitsliced.Spec
 public import LeanQbe.T.Examples.Dimacs.Format
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Examples.FastInterp.AriscaFi
