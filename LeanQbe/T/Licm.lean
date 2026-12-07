@@ -58,6 +58,7 @@ hoisting it before a `.group` is unconditionally sound in `wp` and preserves `su
   | _, _, .trunc m n => Nat.ble n m
   | _, _, .ofBool _ => true
   | _, _, .addc _ | _, _, .subb _ | _, _, .umulw _ | _, _, .smulw _ => true
+  | _, _, .udiv0 _ | _, _, .sdiv0 _ | _, _, .urem0 _ | _, _, .srem0 _ => true
   | _, _, .bitcast t u _ => !t.hasFloat && !u.hasFloat
   | _, _, .shufd t _ | _, _, .shufb t | _, _, .alignr t _ | _, _, .blendw t _ =>
     !t.hasFloat && t.size != 0 && t.size % 128 == 0
