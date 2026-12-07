@@ -100,7 +100,7 @@ public section
   | "String" :: ["propagateMark"] => ty.needsRc
   | ["System", "Platform", "getNumBits"] => ty == .tobject || ty == .tagged
   | ["getObjTagNat"] => ty == .tobject || ty == .tagged
-  | ["outOfBounds", "_redArg"] => true
+  | ["outOfBounds", "_redArg"] => ty.needsRc || ty == .tagged
   | [u, op] =>
     match uintWidth? u with
     | some w =>
@@ -292,6 +292,20 @@ scalar/non-scalar representations. -/
         ty == .tobject || match as.getLast? with
           | some (.var y) => match ctx.get? y with | some vy => vy.ty == .object | none => false
           | _ => false
+      else if f == "outOfBounds._redArg" then
+        ty == .tobject || match as with
+          | [.erased] => ty == .tagged
+          | [.var y] => match ctx.get? y with | some vy => vy.ty == ty | none => false
+          | _ => false
+      else true) &&
+      (if f == "outOfBounds._redArg" then
+        argsNoExclBorrow ctx as [true] &&
+        (ctx.sharedPreds.all fun (b, tgt) =>
+          match ctx.get? b, ctx.get? tgt with
+          | some vb, some vt =>
+            if !vb.isLive || vt.noRc || vt.persistent || vt.owned == 0 then true
+            else as.all (· != .var tgt)
+          | _, _ => true)
       else true) &&
       (match primRcSig f as.length with
       | some (borrows, _) => argsNoSharedTarget ctx as borrows
@@ -601,7 +615,9 @@ abbrev PResJEnv := Nat → List PVal → Nat → Nat → Nat → Prop
     | none => False
     | some vs =>
       if f == "outOfBounds._redArg" then
-        vs.length == 1 ∧ X panicOob rem wr rcr
+        match vs with
+        | [dv] => 1 ≤ rcr ∧ K dv rem wr (rcr - 1)
+        | _ => False
       else if (env.decls.find? (·.1 == f)).isSome then
         ∃ P E, Δr f vs rem wr rcr P E ∧
           (∀ r rem' wr' rcr', P r rem' wr' rcr' → K r rem' wr' rcr') ∧
@@ -613,12 +629,13 @@ abbrev PResJEnv := Nat → List PVal → Nat → Nat → Nat → Prop
         | none => False
   | _ => False
 
-/-- Predicate ensuring `.dec x n` stays off the `DecColdRel` cascade (tagged/persistent/guarded). -/
+/-- Predicate ensuring `.dec x n` stays safe under Perceus ownership (non-cold or cold drop). -/
 @[expose] def safeNonColdDec (ctx : RcCtx) (ρ : PValEnv) (x n : Nat) : Prop :=
   match ctx.get? x, ρ x with
   | some v, some pv =>
     v.noRc = true ∨ v.persistent = true ∨ isTaggedPVal pv = true ∨
-    n < v.owned ∨ ∃ b, (b, x) ∈ ctx.sharedPreds ∧ (ρ b).bind PVal.tag? = some 1
+    n < v.owned ∨ (∃ b, (b, x) ∈ ctx.sharedPreds ∧ (ρ b).bind PVal.tag? = some 1) ∨
+    (v.borrowed = false ∧ n ≤ v.owned)
   | _, _ => False
 
 mutual

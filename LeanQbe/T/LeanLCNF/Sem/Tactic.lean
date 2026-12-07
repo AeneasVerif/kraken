@@ -364,6 +364,7 @@ macro_rules
            | exact Or.inl (decide_eq_true_iff.mpr (by omega))
            | exact Or.inl (by omega)
            | exact ⟨_, by simp, rfl⟩
+           | exact ⟨rfl, by omega⟩
            | refine Or.inr ?_))
       | grind))
 

@@ -583,7 +583,7 @@ abbrev PValEnv : Type := Nat → Option PVal
   | _, _ => none
 
 /-- Top-level pure primitive evaluator mirroring `Lower.externPrim`.
-(`outOfBounds._redArg` panics with `panicOob` and is routed to `X` in `PVal.wp`/`PEval`.) -/
+(`outOfBounds._redArg` returns `dv` at Tier P and calls `lcnf_oob` at Tier H.) -/
 @[expose] def primP (name : String) (as : List PVal) : Option PVal :=
   match splitDot name with
   | ["Nat", op] => primNatP op as
@@ -673,7 +673,9 @@ decreasing_by
     | none => False
     | some vs =>
       if f == "outOfBounds._redArg" then
-        if vs.length == 1 then X panicOob else False
+        match vs with
+        | [dv] => K dv
+        | _ => False
       else if pIsPrimName f then
         match primP f vs with
         | some r => K r
@@ -845,7 +847,9 @@ decreasing_by
   | .fap f as =>
     (ρ.evalArgs as).bind fun vs =>
       if f == "outOfBounds._redArg" then
-        if vs.length == 1 then some (.panic panicOob) else none
+        match vs with
+        | [dv] => some (.ret dv)
+        | _ => none
       else if pIsPrimName f then (primP f vs).map .ret
       else callFn f vs
   | .pap f as =>

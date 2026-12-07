@@ -314,7 +314,7 @@ theorem listGet?_gl_of_lT {h : Host} {symName : Sym0 → Sym} {post : MachineSta
       info ∈ mCur.gl ∧ info.lbl = listGetU32 cur.lenv j ∧ info.pts = pts ∧
       LblInfoOk0 esc st ctrl info ∧ listGet? ls j.toNat = some lentry ∧
       GlEntrySem0 h symName post ns s0 ra0 n Rf esc st cur mCur vs fnIdx info lentry := by
-  obtain ⟨_, _, _, _, hllen, hgl_len, hgi, _, _, _, _, _, _, hinfo_ok, _, _, _⟩ := htm
+  obtain ⟨_, _, _, _, hllen, hgl_len, hgi, _, _, _, _, _, hinfo_ok, _, _, _⟩ := htm
   rw [listGetSig0_eq_listGet?] at hlg
   have hjn : j.toNat < mCur.lT.length := Nat.lt_of_not_le fun hge => False.elim <| by
     have hnone : ∀ (xs : List (List Ty0)) (k : Nat), xs.length ≤ k → listGet? xs k = none := by
@@ -641,7 +641,7 @@ theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
   have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
   have hcur_ok_cp := hcur_ok
-  obtain ⟨hpn, _, hvlen, hvlt, _, _, _, hwf, hfit, _, _, hpool, hnxt_nv, hinfo_ok,
+  obtain ⟨hpn, _, hvlen, hvlt, _, _, _, hwf, hfit, _, hpool, hnxt_nv, hinfo_ok,
     _, _, hlive⟩ := hcur_ok
   rw [hnd] at hwf hfit
   have ⟨pts, hlg, hcargs⟩ : ∃ pts, listGetSig0 mCur.lT j = some pts ∧
@@ -982,7 +982,7 @@ theorem stepRet0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : Le
     x64ScalarMach.Run h k s (fnPost0 h rs Q X s0 ra0 n nX Rf) := by
   have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _, _⟩ := hcur_ok
+  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _⟩ := hcur_ok
   rw [hnd] at hwf
   have hcargs : checkArgs0 mCur.vT rs vs' = true := by
     cases hwf; rwa [← hctx_rs]
@@ -1175,7 +1175,7 @@ theorem stepTail0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
     x64ScalarMach.Run h k s (fnPost0 h rs Q X s0 ra0 n nX Rf) := by
   have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _, _⟩ := hcur_ok
+  obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _⟩ := hcur_ok
   have ⟨has_le, hcargs⟩ : as.length ≤ 6 ∧ checkArgs0 mCur.vT as args = true := by
     cases isExit <;> simp only [Bool.false_eq_true, ↓reduceIte] at hnd <;> rw [hnd] at hwf <;>
       cases hwf <;> exact ⟨‹_›, ‹_›⟩
@@ -1670,7 +1670,7 @@ theorem stepLinear_bind_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx :
     x64ScalarMach.Run h k s1 (fnPost0 h rs Q X s0 ra0 n nX Rf) := by
   have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨hpn, hpv, hvlen, hvlt, _, _, _, hwf, hfit, _, _, hpool, hnxt_nv, hinfo_ok,
+  obtain ⟨hpn, hpv, hvlen, hvlt, _, _, _, hwf, hfit, _, hpool, hnxt_nv, hinfo_ok,
     _, _, hlive⟩ := hcur_ok
   obtain ⟨hret_7, hret_cnt⟩ := linRetTys0_length_le hwf hlin hnj hng
   let st0 := regaPrependLbl0 cur st ctrl
@@ -1937,7 +1937,7 @@ theorem stepLinear_bind_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx :
   have hnj_p : ∀ c t e, curPre.node ≠ .jnz c t e := fun c t e h => hnj c t e (hpn ▸ h)
   have hng_p : ∀ bs k, curPre.node ≠ .group bs k := fun bs k h => hng bs k (hpn ▸ h)
   have hp_inv := hinv.pre_inv.items_ok curPre List.mem_cons_self
-  obtain ⟨vT', lT', hvlen', hvlt', hwf', hfit', hsbg', hnb'⟩ := hp_inv
+  obtain ⟨vT', lT', hvlen', hvlt', hwf', hfit', hnb'⟩ := hp_inv
   have hst1 := preNoteNode0_spec curPre.scope curPre.venv curPre.node preSt
     hinv.pre_inv.defScope_sz hinv.pre_inv.uses_sz hinv.pre_inv.escaped_sz hvlt'
     (hvlen' ▸ wfNode0_nodeArgsInVenv0 hwf')

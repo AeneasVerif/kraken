@@ -125,9 +125,10 @@ theorem PVal.wp_conseq {ar : PArity} {Δ₁ Δ₂ : PEnv} {ρ : PValEnv} {ty : L
       simp only [has] at h ⊢
       by_cases hoob : (f == "outOfBounds._redArg") = true
       · rw [ite_eq_left hoob] at h ⊢
-        by_cases hlen : (vs.length == 1) = true
-        · rw [ite_eq_left hlen] at h ⊢; exact hX _ h
-        · rw [ite_eq_right hlen] at h; exact False.elim h
+        rcases vs with _ | ⟨dv, _ | _⟩
+        · exact False.elim h
+        · exact hK dv h
+        · exact False.elim h
       · rw [ite_eq_right hoob] at h ⊢
         by_cases hp : pIsPrimName f = true
         · rw [ite_eq_left hp] at h ⊢
@@ -737,9 +738,10 @@ private theorem PWp_sound_go {m : LcModule} {shared : Bool} {Δ : PEnv} {k : Nat
         simp only [has, Option.bind_some] at hwp hev
         by_cases hoob : (f == "outOfBounds._redArg") = true
         · rw [ite_eq_left hoob] at hwp hev
-          by_cases hlen : (vs.length == 1) = true
-          · rw [ite_eq_left hlen] at hwp hev; cases hev; exact hwp
-          · rw [ite_eq_right hlen] at hwp; exact False.elim hwp
+          rcases vs with _ | ⟨dv, _ | _⟩
+          · exact False.elim hwp
+          · exact PWp_sound_go ihCall ihJmp kcode jps J (ρ.set x dv) Q X hJ hwp out hev
+          · exact False.elim hwp
         · rw [ite_eq_right hoob] at hwp hev
           by_cases hp : pIsPrimName f = true
           · rw [ite_eq_left hp] at hwp hev

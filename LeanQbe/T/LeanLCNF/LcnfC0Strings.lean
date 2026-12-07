@@ -13,7 +13,8 @@ Pure acyclic C0 implementation of the 13 remaining non-float `Lower.rtCalls` ent
 (`lcnf_str_alloc`, `lcnf_nat_to_str`, `lcnf_char_op`, `lcnf_string_*`, `lcnf_ba_data`,
 `lcnf_array_{mk,to_list,replicate}`), compiled from `c0/lcnf_c0_strings.c` with strict
 C99 alignment, wrap-free UTF-8 decode bounds, saturating `inc_obj`, early `lcnf_string_cmp_op`
-tag/op guard, alloc-before-dec `"0"` fast path, and `.exit` panic.
+tag/op guard, alloc-before-dec `"0"` fast path, Lean 4.27 `String.Pos.Raw` semantics (`'A'`
+fallback, BigNat/UTF-8 `next`, continuation-aware `extract`), and `.exit` panic.
 -/
 
 set_option autoImplicit false

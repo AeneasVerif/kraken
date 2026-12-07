@@ -394,7 +394,7 @@ theorem specNorm_rtC0CoreEnv_check :
   · exact fun _ _ _ _ h => lcnfNatAllocSpec_le_rtC0CoreEnv h
   · exact fun _ _ _ _ h => lcnfIntConvSpec_le_rtC0CoreEnv h
   · exact fun _ _ _ _ h => lcnfNatArithSpec_le_rtC0CoreEnv h
-  · exact fun _ _ h => natRep_to_natInHeap h (fun _ ho => by cases ho)
+  · exact fun _ _ h => natRep_to_natInHeap h
   · exact fun _ _ htag h => natInHeap_to_natRep_small htag h
 
 end
