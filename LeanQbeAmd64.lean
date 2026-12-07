@@ -442,6 +442,11 @@ public import LeanQbe.T.Amd64.Native.AbiClean
 public import LeanQbe.T.Amd64.Native.ByteSem
 public import LeanQbe.T.Amd64.Native.ByteSemDecode
 public import LeanQbe.T.Amd64.Native.ByteSemInterp
+public import LeanQbe.T.Amd64.Native.CtCheck
+public import LeanQbe.T.Amd64.Native.CtEnv
+public import LeanQbe.T.Amd64.Native.CtInstrSound
+public import LeanQbe.T.Amd64.Native.CtOpSound
+public import LeanQbe.T.Amd64.Native.CtSem
 public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.Native.RealizeElab
 public import LeanQbe.T.Amd64.PrintATTAlign
