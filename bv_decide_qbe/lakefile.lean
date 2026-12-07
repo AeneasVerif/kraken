@@ -10,6 +10,7 @@ package bv_decide_qbe where
   restoreAllArtifacts := true
 
 require LeanQbe from ".."
+require leanqbe_attest from "../attest"
 
 lean_lib EmitCommon where
   srcDir := "c"
@@ -296,6 +297,13 @@ lean_lib BvDecideQbe where
     `BvDecideQbe.FastParse,
     `BvDecideQbe.Tactic,
     `BvDecideQbe.FFIProof
+  ]
+
+lean_lib BvDecideQbeAriscaRunExec where
+  roots := #[]
+  globs := #[
+    `BvDecideQbe.AriscaRunExecBridge,
+    `BvDecideQbe.AriscaRunExec
   ]
 
 lean_lib BvDecideQbeTest where
