@@ -537,7 +537,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
       by rw [hnvBvNat]; exact hidL, ?_⟩)
   intro rLoad suppG permG mG hsuppGL hpermGL hrLoad01 hmG hloadOk
   clear hml
-  c0_let_simp
+  c0_hstraight
   refine wp_jnz_of (fun _ => rollback_reset_copy_wp ctx.hReset ctx.hCopy
     ⟨hlL.1, hlL.2.1, hlL.2.2.1, hsuppGL.trans hlL.2.2.2.1,
       hpermGL.trans hlL.2.2.2.2.1, hlL.2.2.2.2.2.1, hlL.2.2.2.2.2.2⟩
@@ -569,7 +569,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
     ⟨hlL.1, hlL.2.1, hlL.2.2.1, hsuppGL.trans hlL.2.2.2.1,
       hpermGL.trans hlL.2.2.2.2.1, hlL.2.2.2.2.2.1,
       hseenGL.trans hlL.2.2.2.2.2.2⟩
-  c0_let_simp
+  c0_hstraight
   refine wp_jnz_of (fun _ => rollback_reset_copy_wp ctx.hReset ctx.hCopy
     hlGB hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat
     (by unfold Vsb1WorkSlices; framecalc using hmB) ctx.hQ) (fun _ => ?_)
@@ -586,7 +586,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
   have hlGC : Vsb1SliceLens outL offsWs ord1 suppG permG markG seenG :=
     ⟨hlGB.1, hlGB.2.1, hlGB.2.2.1, hlGB.2.2.2.1, hlGB.2.2.2.2.1,
       hmarkGL16, hlGB.2.2.2.2.2.2⟩
-  c0_let_simp
+  c0_hstraight
   refine wp_jnz_of (fun _ => rollback_reset_copy_wp ctx.hReset ctx.hCopy
     hlGC hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat hmC ctx.hQ) (fun hcC => ?_)
   have hrCls1 : rCls = 1#64 := by
@@ -608,7 +608,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
       by rw [hlGC.2.2.1]; decide, hcert60,
       by rw [hlGC.2.2.2.1]; decide, ctx.hordBnd, hidG, ?_⟩)
   intro rPref hrPref01 hprefOk
-  c0_let_simp
+  c0_hstraight
   refine wp_jnz_of (fun _ => rollback_reset_copy_wp ctx.hReset ctx.hCopy
     hlGC hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat hmC ctx.hQ) (fun hcP => ?_)
   have hrPref1 : rPref = 1#64 := by
@@ -632,7 +632,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
   have hlGE : Vsb1SliceLens outNext offsWs ord1 suppG permG markG seenG :=
     ⟨houtNextL, hlGC.2.1, hlGC.2.2.1, hlGC.2.2.2.1,
       hlGC.2.2.2.2.1, hlGC.2.2.2.2.2.1, hlGC.2.2.2.2.2.2⟩
-  c0_let_simp
+  c0_hstraight
   refine wp_jnz_of (fun _ => rollback_reset_copy_wp ctx.hReset ctx.hCopy
     hlGE hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat
     (by unfold Vsb1WorkSlices; framecalc using hmE) ctx.hQ) (fun hcE => ?_)
@@ -659,7 +659,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
   clear hmE
   have hg1 : (g + 1).toNat = g.toNat + 1 :=
     bv64_add_p3 g 1 (by show g.toNat + 1 < 2 ^ 64; omega)
-  c0_let_simp
+  c0_hstraight
   refine ih (_, _, ()) mN (by dsimp only; omega) ?_
   rw [hnvBvNat] at hidN
   let pairs := decodeSbpPairs ord1 certs permG iposBv.toNat sbpLenBv.toNat
@@ -1100,7 +1100,7 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
                               by rw [hentry.hlens.2.2.2.2.1]; decide, ?_⟩)
                           intro supp1 perm1 m2 hsupp1L hperm1L hid1 hm2
                           clear hm1
-                          c0_let_simp
+                          c0_hstraight
                           refine wp_call_of_spec _ _ (hentry.hZero
                             (work + 327680#64, nvBv * 2#64, ()) m2 _ X
                             ⟨markWs,
@@ -1116,7 +1116,7 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
                               by rw [hentry.hlens.2.2.2.2.2.1]; decide, ?_⟩)
                           intro mark1 m3 hmark1L hmark1Z hm3
                           clear hm2
-                          c0_let_simp
+                          c0_hstraight
                           rw [h2nvEq] at hmark1Z; rw [hnvBvNat] at hid1
                           have hctx : Vsb1GenCtx Γ cnf cert work nvBv nClsBv totWBv nOrdBv nGensBv
                               cs certs offsWs ord1 nv0 F0 R Q X :=
@@ -1523,7 +1523,7 @@ public theorem vsb1_symbreak_bytes_wp (Γ : Env)
                             by framecalc using hm2c, htotWin, htotIn,
                             by rw [hwIn0L]; decide, by omega, ?_⟩)
                         intro wIn1 m3 hwIn1L _ _ hm3
-                        c0_let_simp
+                        c0_hstraight
                         have hwInReg := array16384_to_region (a := memBase + 16384#64)
                           (m := m3) (hwIn1L.trans hwIn0L)
                           (R := region memBase 16384 ⋆
@@ -1670,7 +1670,7 @@ public theorem vsb1_symbreak_bytes_wp (Γ : Env)
                               have hmFinal := uncarve_cert_and_work_tail (by omega) (by omega)
                                 (by omega) hwcapLe rfl (by omega) hcertWsL (by omega) hinBytes
                                 hlensF hm5
-                              c0_let_simp
+                              c0_hstraight
                               exact hQ 1#64 m5 (Or.inr rfl)
                                 (fun h => absurd h (by decide))
                                 (fun _ => ⟨by omega, inWs, outF, inNv, outNv,

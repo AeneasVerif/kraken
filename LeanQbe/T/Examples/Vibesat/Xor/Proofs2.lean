@@ -486,18 +486,18 @@ private theorem vxg2_base_xor_unit_tail_wp {Γ : Env}
                  exact ⟨ulitBv.toNat, List.mem_singleton_self _,
                    by rw [hulitNat]; exact huEnt α hα⟩, ?_⟩)
           intro _ out1 mE hout1L _ hinvE hmE
-          c0_msteps
+          c0_hsteps
           exact hctx.hQ 1#64 out1 vals1 poolW tmp1 mE
             ⟨hout1L, hctx.hlens.2.1, hvals1L16, hpoolWL,
               hctx.hlens.2.2.2.2.1, hctx.hlens.2.2.2.2.2.1, htmp1L16⟩
             (Or.inr (Or.inl rfl)) hvals1Snd hinvE (fun _ => hpoolOk1)
             (fun h => absurd h (by decide))
             (hmMerge out1 vals1 poolW tmp1 mE (by unfold Vxg2WorkSlices; framecalc using hmE))
-  · c0_mstep
+  · c0_hstep; c0_hstraight
     refine wp_jnz_of
       (fun h1true => absurd (by simpa [CmpOp.evalBits] using h1true) hkEq1)
       (fun _ => ?_)
-    c0_msteps
+    c0_hsteps
     exact hctx.hQ 1#64 outWs valsWs poolW tmpWs ml3
       ⟨hctx.hlens.1, hctx.hlens.2.1, hctx.hlens.2.2.1, hpoolWL,
         hctx.hlens.2.2.2.2.1, hctx.hlens.2.2.2.2.2.1, hctx.hlens.2.2.2.2.2.2⟩
@@ -607,13 +607,13 @@ private theorem vxg2_base_xor_pool_loop_wp {Γ : Env}
           array (t := i32) (work + 196608#64) poolW ⋆ R_pool) ml3)
     (fun (w, ()) _ => 6 - w.toNat)
     (fun J3 hJ3 => ?_) (fun J3 (w, ()) ml3 h3 ih3 => ?_)
-  · c0_let_simp
+  · c0_hstraight
     exact hJ3 _ _ ⟨pool1, hpool1L16, Nat.zero_le _, hpool1Pre, hpool1_0,
       hpool1_1, fun _ h => by simp at h, hmP1⟩
   · clear pool1 hpool1L16 hpool1Pre hpool1_0 hpool1_1 hmP1
     rcases h3 with ⟨poolW, hpoolWL, hwLe, hpreW, h0W, h1W, hvsW, hml3⟩
     dsimp only [Blocks.get]
-    c0_let_simp
+    c0_hstraight
     refine wp_jnz_of (fun hwTrue => ?_) (fun hwFalse => ?_)
     · have hwLt : w.toNat < 6 := by simpa [CmpOp.evalBits, BitVec.ult] using hwTrue
       have hidxPw : ((nXors * 8#64 + 2#64 + w) * 4#64).toNat / 4 =
@@ -624,8 +624,8 @@ private theorem vxg2_base_xor_pool_loop_wp {Γ : Env}
       have hstW : ((nXors * 8#64 + 2#64 + w) * 4#64).toNat / 4 < poolW.length := by omega
       have hw1 : (w + 1 : BitVec 64).toNat = w.toNat + 1 :=
         bv64_add_x w 1 (by show w.toNat + 1 < 2 ^ 64; omega)
-      c0_let_simp
-      c0_mstep
+      c0_hstraight
+      c0_hstep; c0_hstraight
       refine wp_jnz_of (fun hwkT => ?_) (fun hwkF => ?_)
       · have hwk : w.toNat < kBv.toNat := by
           have hlt : w.toNat < (BitVec.setWidth 64 kBv).toNat := by
@@ -767,7 +767,7 @@ public theorem vxg2_step_base_xor_wp (Γ : Env)
           ∀ j < t.toNat, (certs.getD (cpos.toNat + 3 + j) 0#32).toNat < nv)
         (fun (_, t, ()) _ => kBv.toNat - t.toNat)
         (fun J1 hJ1 => ?_) (fun J1 (prevV, t, ()) ml1 h1 ih1 => ?_)
-      · c0_let_simp
+      · c0_hstraight
         exact hJ1 _ _ ⟨rfl, Nat.zero_le _, fun _ h => by simp at h⟩
       · rcases h1 with ⟨rfl, htLe, hvarLt⟩
         by_cases htLt : t.toNat < kBv.toNat
@@ -829,22 +829,21 @@ public theorem vxg2_step_base_xor_wp (Γ : Env)
                     ∀ α : Nat → Bool, ClausesSat α F0 → ClauseSat α (xorMaskClause varList j))
                 (fun (_, _, m, ()) _ => 2 ^ kBv.toNat - m.toNat)
                 (fun J2 hJ2 => ?_) (fun J2 (evIdx, gotMask, m, ()) ml2 h2 ih2 => ?_)
-              · c0_let_simp
+              · c0_hstraight
                 exact hJ2 _ _ ⟨rfl, Nat.zero_le _,
                   ⟨parityCountBefore kBv.toNat (rhsBv != 0#32) 0, Nat.zero_add _⟩,
                   fun j _ hbit => by
-                    dsimp only [Arg.val] at hbit
                     have hz : (0 : BitVec 64).getLsbD j = false := BitVec.getLsbD_zero
                     rw [hz] at hbit; nomatch hbit⟩
               · rcases h2 with ⟨rfl, hmLe, hevEq, hgotOk⟩
                 dsimp only [Blocks.get]
-                c0_let_simp
+                c0_hstraight
                 refine wp_jnz_of (fun hmTrue => ?_) (fun _ => ?_)
                 · have hmLt : m.toNat < 2 ^ kBv.toNat := by
                     have hlt : m.toNat < ((1#32 : BitVec 32) <<< (kBv.toNat % 32)).toNat := by
                       simpa [CmpOp.evalBits, BitVec.ult] using hmTrue
                     rwa [hlim2] at hlt
-                  c0_mstep
+                  c0_hstep; c0_hstraight
                   refine wp_call_of_spec _ _ (hctx.hPop (m, ()) ml2 _ X ?_)
                   unfold vxg2Popcnt32Spec; dsimp only
                   have hm1 : (m + 1#32).toNat = m.toNat + 1 := by
@@ -857,7 +856,7 @@ public theorem vxg2_step_base_xor_wp (Γ : Env)
                       maskParity kBv.toNat m.toNat = !(rhsBv != 0#32) := by
                     simpa only [hmOf] using popcnt_and1_eq_rhs_xor1_iff hkBv6 hmLt hrhsBvNat
                   generalize hvpop : vxg2Popcnt32 m = popVal at hpopIff ⊢
-                  c0_let_simp
+                  c0_hstraight
                   refine wp_jnz_of (fun hparB => ?_) (fun hparF => ?_)
                   · have hpar : (popVal &&& 1#32) = (rhsBv ^^^ 1#32) := by
                       simpa [CmpOp.evalBits] using hparB
@@ -904,6 +903,7 @@ public theorem vxg2_step_base_xor_wp (Γ : Env)
                                 4#64).toNat / 4) 0#32).toNat :=
                             congrArg (fun idx => (certs.getD idx 0#32).toNat)
                               (by rw [hidxEv]; omega)
+                          simp only [Nat.reduceDiv] at hlt
                           omega
                         have hnClsLe : (cs.getD 2 0#32).toNat ≤ 16384 := by
                           obtain ⟨_, _, _, _, htot4, htotLe, offsD, hoffsDL, hscanD⟩ := hctx.hdecCs
@@ -963,10 +963,9 @@ public theorem vxg2_step_base_xor_wp (Γ : Env)
                                 by rw [hctx.hlens.2.2.1]; omega,
                                 by omega, by rw [hctx.hlens.2.2.1]; decide, by omega, ?_⟩)
                             intro rSub hrSub01 hsubOk
-                            c0_let_simp
+                            c0_hstraight
                             refine wp_jnz_of (fun _ => hret0) (fun hc => ?_)
-                            c0_msteps
-                            dsimp only [vals, Arg.val]
+                            c0_hsteps
                             have hrSub1 : rSub = 1#64 := by
                               rcases hrSub01 with rfl | rfl
                               · simp at hc
@@ -998,8 +997,7 @@ public theorem vxg2_step_base_xor_wp (Γ : Env)
                               · have hjm := beq_iff_eq.mp hcur; subst hjm; exact hclEnt
                   · have hpar : ¬ (popVal &&& 1#32) = (rhsBv ^^^ 1#32) := by
                       simpa [CmpOp.evalBits] using hparF
-                    c0_msteps
-                    dsimp only [vals, Arg.val]
+                    c0_hsteps
                     refine ih2 _ ml2 (by dsimp only; rw [hm1']; omega)
                       ⟨rfl, by rw [hm1']; omega, ?_, hgotOk⟩
                     rcases hevEq with ⟨c0, hc0⟩
@@ -1011,7 +1009,7 @@ public theorem vxg2_step_base_xor_wp (Γ : Env)
                     simp only [Bool.false_eq_true, ↓reduceIte]; omega
                 · refine wp_call_of_spec _ _ (hctx.hMask (kBv, rhsBv, ()) ml2 _ X ?_)
                   unfold vxg2ExpectedMask64Spec; dsimp only
-                  c0_let_simp
+                  c0_hstraight
                   refine wp_jnz_of (fun _ => hret0) (fun hc => ?_)
                   have hgotEq : gotMask = parityMask64 kBv.toNat (rhsBv != 0#32) := by
                     simpa [CmpOp.evalBits] using hc

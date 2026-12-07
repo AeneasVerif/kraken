@@ -117,12 +117,12 @@ private theorem wp_vxg2_st_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
           (.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 .bool (by decide),
                    args := (Arg.var st, Arg.imm 2, ()) } fun p2 =>
             .jnz (Arg.var p2.fst) (.ret (Arg.imm 20, ())) k)) m := by
-  c0_let_simp
-  refine wp_jnz_of (fun _ => by c0_msteps; exact hret1) (fun hne0B => ?_)
-  c0_let_simp
+  c0_hstraight
+  refine wp_jnz_of (fun _ => by c0_hsteps; exact hret1) (fun hne0B => ?_)
+  c0_hstraight
   refine wp_jnz_of (fun h2B => ?_) (fun hne2B => ?_)
   · have h2 : st = 2#64 := by simpa [CmpOp.evalBits] using h2B
-    c0_msteps; exact hret20 h2
+    c0_hsteps; exact hret20 h2
   · have hne0 : st ≠ 0#64 := by simpa [CmpOp.evalBits] using hne0B
     have hne2 : st ≠ 2#64 := by simpa [CmpOp.evalBits] using hne2B
     rcases hst with rfl | rfl | rfl
@@ -241,15 +241,15 @@ private theorem vxg2_bcp_apply_tail_wp {Γ : Env}
     wp Γ Q X (vxg2BcpApplyTailExpr work cpos nXors rBcp ulitBv Jstep) ml := by
   unfold vxg2BcpApplyTailExpr
   have hnv8192 := hctx.hnv8192
-  c0_let_simp
-  refine wp_jnz_of (fun _ => by c0_msteps; exact hret1Cur) (fun hrBcpNe0 => ?_)
+  c0_hstraight
+  refine wp_jnz_of (fun _ => by c0_hsteps; exact hret1Cur) (fun hrBcpNe0 => ?_)
   have hrBcp1 : rBcp = 1#64 := by
     have hne0 : rBcp ≠ 0#64 := by simpa [CmpOp.evalBits] using hrBcpNe0
     rcases hrBcp01 with rfl | rfl
     · exact absurd rfl hne0
     · rfl
   have hother := hrBcpOk hrBcp1
-  c0_let_simp
+  c0_hstraight
   refine wp_jnz_of (fun hulEqF => ?_) (fun hulNeF => ?_)
   · have hulF : ulitBv = 0xFFFFFFFF#32 := by simpa [CmpOp.evalBits] using hulEqF
     have hunsat : ¬SatExists F0 := by
@@ -258,7 +258,7 @@ private theorem vxg2_bcp_apply_tail_wp {Γ : Env}
       · have hlt := hcBnd l hl; rw [hulF] at heqU
         change l = 4294967295 at heqU; omega
       · exact hnz
-    c0_msteps
+    c0_hsteps
     exact hctx.hQ 20#64 outL valsL poolL mrkL tqL tmpL ml hlL (Or.inr rfl) hml
       (fun _ => hunsat) (fun h => absurd h (by decide))
   · have hulNe : ulitBv ≠ 0xFFFFFFFF#32 := by simpa [CmpOp.evalBits] using hulNeF
@@ -327,7 +327,7 @@ private theorem vxg2_bcp_apply_tail_wp {Γ : Env}
               by intro α hα; rw [show (1#64).toNat = 1 from rfl, htmp1Tk]
                  exact ⟨ulitBv.toNat, List.mem_singleton_self _, huEnt α hα⟩, ?_⟩)
           intro _ out1 mBcp2 hout1L _ ⟨Facc1, hdec1, hinv1⟩ hmBcp2
-          c0_msteps
+          c0_hsteps
           exact hNext out1 vals1 tmp1 Facc1 mBcp2 hout1L hvals1L16 htmp1L16
             hdec1 hinv1 hvals1Snd (by unfold Vxg2WorkSlices; framecalc using hmBcp2)
 
@@ -591,7 +591,7 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
                 array (t := i32) (work + 393216#64) tmpWs ⋆ R,
                 by unfold Vxg2WorkSlices at hm0w; framecalc using hm0w,
                 h2nvLeVals, by rw [hlens.2.2.1]; decide, ?_⟩)
-            intro vals0 m1 hvals0L hvals0Z hm1; clear hm0w; c0_let_simp
+            intro vals0 m1 hvals0L hvals0Z hm1; clear hm0w; c0_hstraight
             refine wp_call_of_spec _ _ (hctx.hZero (work + 262144#64, nvBv, ()) m1 _ X
               ⟨mrkWs, array (t := i32) (work + 131072#64) vals0 ⋆
                 array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
@@ -636,14 +636,14 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
                 hctx.hQ 1#64 outL valsL poolL mrkL tqL tmpL ml hlL (Or.inl rfl) hml
                   (fun h => absurd h (by decide))
                   (fun _ => ⟨Facc, hdecL, vxg2StreamInv_equisat hinvL⟩)
-              dsimp only [Blocks.get]; c0_let_simp
-              refine wp_jnz_of (fun hsTrue => ?_) (fun _ => by c0_msteps; exact hret1Cur)
+              dsimp only [Blocks.get]; c0_hstraight
+              refine wp_jnz_of (fun hsTrue => ?_) (fun _ => by c0_hsteps; exact hret1Cur)
               have hsLt : s.toNat < nSteps32.toNat := by
                 simpa [CmpOp.evalBits, BitVec.ult] using hsTrue
               have hs1 : (s + 1 : BitVec 64).toNat = s.toNat + 1 :=
                 bv64_add_x s 1 (by show s.toNat + 1 < 2 ^ 64; omega)
-              c0_let_simp
-              refine wp_jnz_of (fun _ => by c0_msteps; exact hret1Cur) (fun hcposLtB => ?_)
+              c0_hstraight
+              refine wp_jnz_of (fun _ => by c0_hsteps; exact hret1Cur) (fun hcposLtB => ?_)
               have hcposLt : cpos.toNat < certs.length := by
                 have h1 : cpos.toNat < cwords.toNat := by
                   simpa [CmpOp.evalBits, BitVec.ule] using hcposLtB
@@ -670,16 +670,16 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
                         (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
                           Vxg2WorkSlices work outN offsWs valsN poolN mrkN tqN tmpN ⋆ R) ml')
                     (fun _ ⟨nXors', cpos'⟩ ml' hNext => ?_) (fun Jstep hJstep => ?_)
-                  · simp only [Blocks.get_here]; c0_let_simp; dsimp only [wp, vals]
+                  · simp only [Blocks.get_here]; c0_hstraight; try dsimp only [wp, vals]
                     rcases hNext with ⟨outN, valsN, poolN, mrkN, tqN, tmpN, FaccN,
                       hlN, hdecN, hinvN, hvalsN, hpoolN, hmrkNZ, hml'⟩
                     exact ihLoop (nXors', cpos', s + 1, ()) ml' (by dsimp only; rw [hs1]; omega)
                       ⟨outN, valsN, poolN, mrkN, tqN, tmpN, FaccN,
                         hlN, by rw [hs1]; omega, hdecN, hinvN, hvalsN, hpoolN, hmrkNZ, hml'⟩
-                  · c0_let_simp
+                  · c0_hstraight
                     refine wp_jnz_of (fun _ => ?_) (fun _ => ?_)
-                    · c0_let_simp
-                      refine wp_jnz_of (fun _ => by c0_msteps; exact hret1Cur) (fun hrem3B => ?_)
+                    · c0_hstraight
+                      refine wp_jnz_of (fun _ => by c0_hsteps; exact hret1Cur) (fun hrem3B => ?_)
                       have hrem3 : cpos.toNat + 3 ≤ certs.length := by
                         have h1 : ¬ (cwords - cpos).toNat < (3#64).toNat := by
                           simpa [CmpOp.evalBits, BitVec.ult] using hrem3B
@@ -711,9 +711,9 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
                               (ulitBv = 0xFFFFFFFF#32 ∨ ulitBv.toNat < 2 * nv0))
                             (fun _ () _ ⟨hmEqB, hulitCase⟩ => ?_) (fun Jul hJul => ?_)
                           rotate_left
-                          · c0_let_simp; refine wp_jnz_of (fun _ => ?_) (fun heqF => ?_)
-                            · c0_let_simp
-                              refine wp_jnz_of (fun _ => by c0_msteps; exact hret1Cur)
+                          · c0_hstraight; refine wp_jnz_of (fun _ => ?_) (fun heqF => ?_)
+                            · c0_hstraight
+                              refine wp_jnz_of (fun _ => by c0_hsteps; exact hret1Cur)
                                 (fun hlt2nvB => ?_)
                               have hulLt : ulitBv.toNat < 2 * nv0 := by
                                 have h1 : ulitBv.toNat <
@@ -775,9 +775,9 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
                                         ⟨hout1L, hlL.2.1, hvals1L, hlL.2.2.2.1,
                                           hlL.2.2.2.2.1, hlL.2.2.2.2.2.1, htmp1L⟩,
                                         hdec1, hinv1, hvals1Snd, hpoolL, hmrkLZ, hmBcp2⟩
-                    · c0_mstep; refine wp_jnz_of (fun _ => ?_) (fun _ => ?_)
-                      · c0_let_simp
-                        refine wp_jnz_of (fun _ => by c0_msteps; exact hret1Cur) (fun hrem4B => ?_)
+                    · c0_hstep; c0_hstraight; refine wp_jnz_of (fun _ => ?_) (fun _ => ?_)
+                      · c0_hstraight
+                        refine wp_jnz_of (fun _ => by c0_hsteps; exact hret1Cur) (fun hrem4B => ?_)
                         have hrem4 : cpos.toNat + 4 ≤ certs.length := by
                           have h1 : ¬ (cwords - cpos).toNat < (4#64).toNat := by
                             simpa [CmpOp.evalBits, BitVec.ult] using hrem4B
@@ -817,13 +817,13 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
                               hpoolL hrem4 hk1 hk6 hneedFit hml
                               fun out2 vals2 pool2 tmp2 Facc2 mBase hl2 hdec2 hinv2 hvals2
                                 hpoolOk1 hmBase => ?_
-                            c0_msteps
+                            c0_hsteps
                             exact hJstep (nXors + 1#64, _) mBase
                               ⟨out2, vals2, pool2, mrkL, tqL, tmp2, Facc2,
                                 hl2, hdec2, hinv2, hvals2, hpoolOk1, hmrkLZ, hmBase⟩
-                      · c0_mstep; refine wp_jnz_of (fun _ => ?_) (fun _ => ?_)
-                        · c0_let_simp
-                          refine wp_jnz_of (fun _ => by c0_msteps; exact hret1Cur)
+                      · c0_hstep; c0_hstraight; refine wp_jnz_of (fun _ => ?_) (fun _ => ?_)
+                        · c0_hstraight
+                          refine wp_jnz_of (fun _ => by c0_hsteps; exact hret1Cur)
                             (fun hrem5B => ?_)
                           have hrem5 : cpos.toNat + 5 ≤ certs.length := by
                             have h1 : ¬ (cwords - cpos).toNat < (5#64).toNat := by
@@ -865,14 +865,14 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
                                 hpoolL hmrkLZ hrem5 hcombFit hml
                                 fun out3 vals3 pool3 mrk3 tq3 tmp3 Facc3 mComb hl3 hdec3 hinv3
                                   hvals3 hpoolOk1 hmrk3Z hmCombF => ?_
-                              c0_msteps
+                              c0_hsteps
                               exact hJstep (nXors + 1#64, _) mComb
                                 ⟨out3, vals3, pool3, mrk3, tq3, tmp3, Facc3,
                                   hl3, hdec3, hinv3, hvals3, hpoolOk1, hmrk3Z, hmCombF⟩
-                        · c0_let_simp
-                          refine wp_jnz_of (fun _ => ?_) (fun _ => by c0_msteps; exact hret1Cur)
-                          c0_let_simp
-                          refine wp_jnz_of (fun _ => by c0_msteps; exact hret1Cur)
+                        · c0_hstraight
+                          refine wp_jnz_of (fun _ => ?_) (fun _ => by c0_hsteps; exact hret1Cur)
+                          c0_hstraight
+                          refine wp_jnz_of (fun _ => by c0_hsteps; exact hret1Cur)
                             (fun hrem4B => ?_)
                           have hrem4 : cpos.toNat + 4 ≤ certs.length := by
                             have h1 : ¬ (cwords - cpos).toNat < (4#64).toNat := by
@@ -914,7 +914,7 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
                                 hpoolL hmrkLZ hrem4 hcertFit hml
                                 fun out4 vals4 mrk4 tq4 tmp4 Facc4 mCert hl4 hdec4 hinv4
                                   hvals4 hmrk4Z hmCertF => ?_
-                              c0_msteps
+                              c0_hsteps
                               exact hJstep (nXors, _) mCert
                                 ⟨out4, vals4, poolL, mrk4, tq4, tmp4, Facc4,
                                   hl4, hdec4, hinv4, hvals4, hpoolL, hmrk4Z, hmCertF⟩
@@ -1287,7 +1287,7 @@ public theorem vxg2_gauss_bytes_wp (Γ : Env)
                             by framecalc using hm2c, htotWin, htotIn,
                             by rw [hwIn0L]; decide, by omega, ?_⟩)
                         intro wIn1 m3 hwIn1L _ _ hm3
-                        c0_let_simp
+                        c0_hstraight
                         have hwInReg := array16384_to_region_x (a := memBase + 16384#64)
                           (m := m3) (hwIn1L.trans hwIn0L)
                           (R := region memBase 16384 ⋆
@@ -1434,7 +1434,7 @@ public theorem vxg2_gauss_bytes_wp (Γ : Env)
                               have hmFinal := uncarve_cert_and_work_tail_x (by omega) (by omega)
                                 (by omega) hwcapLe rfl (by omega) hcertWsL (by omega) hinBytes
                                 hlensF hm5
-                              c0_msteps
+                              c0_hsteps
                               rcases hrVer with rfl | rfl
                               · obtain ⟨outCls, houtDecF, heqF⟩ := hequisat1 rfl
                                 exact hQ 1#64 m5 (Or.inr (Or.inl rfl))
