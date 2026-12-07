@@ -847,6 +847,14 @@ public import LeanQbe.T.Examples.Cec.Witness.Src.ParseAig
 public import LeanQbe.T.Examples.Cec.WitnessLinkedBridge
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
+public import LeanQbe.T.Examples.Codecs.Cert
+public import LeanQbe.T.Examples.Codecs.Program
+public import LeanQbe.T.Examples.Codecs.Proofs
+public import LeanQbe.T.Examples.Codecs.ProofsCrc
+public import LeanQbe.T.Examples.Codecs.ProofsLz4
+public import LeanQbe.T.Examples.Codecs.ProofsLz4Comp
+public import LeanQbe.T.Examples.Codecs.ProofsUtf8
+public import LeanQbe.T.Examples.Codecs.Spec
 public import LeanQbe.T.Examples.Cpc.Audit
 public import LeanQbe.T.Examples.Cpc.Dag.Eval
 public import LeanQbe.T.Examples.Cpc.Dag.Sound
