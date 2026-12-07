@@ -29,18 +29,20 @@ verifying the Hare Core PHOAS-to-PHOAS compiler across all 7 Hare Core program s
 
 1. **Architecture-Isolation Guard:** verifies zero `Kraken.{X64,AArch64}` and
    `LeanQbe.T.{Amd64,Arm64}` imports.
-2. **`ClosedModule.toT_ok` & `Func.toModule_ok`:** verifies `ModuleOk` for `harePipelineMod.toT`
-   and standalone compiled Hare modules (`wrapAddOne`, `shlSigned`, `sliceSum`, `checkedDiv`,
-   `deferScopedYield`, `deferAbort`).
+2. **`ClosedModule.toT_ok` & `Func.toModule_ok`:** verifies `ModuleOk` for `harePipelineMod.toT`,
+   `deferNeverCallMod.toT` (`HF-01`), and standalone compiled Hare modules (`runeRoundTripStore`,
+   `wrapAddOne`, `shlSigned`, `sliceSum`, `sliceStoreOobBeforeRhs`, `checkedDiv`,
+   `deferScopedYield`, `deferAbort`, `uintptrToPtr`).
 3. **`FlatInterp` Concrete Execution & `interpModule_sound`:** kernel-checked and runtime `#guard`
-   runs covering normal outputs, exact `Mem 64` LIFO `defer` traces (`0→2→25→259`, `*log = 1`),
-   exact `.exit "hare_abort" [code]` for ALL 5 `AbortReason`s (`1, 3, 4, 6, 7`), and symbolic
-   `harePipeline_interpModule_sound` via `ClosedModule.toT_ok` + `ModuleOk.env_sound`.
+   runs covering normal outputs, surrogate `rune` round-trip (`HF-04`), `sliceStore` OOB before RHS
+   (`HF-02`), exact `Mem 64` LIFO `defer` traces (`0→2→25→259`, `0→2→21` before `never` call,
+   `*log = 1`), exact `.exit "hare_abort" [code]` for `AbortReason`s (`1, 2, 3, 4, 6, 7`), and
+   symbolic `harePipeline_interpModule_sound` + `deferNeverCall_interpModule_sound`.
 4. **`FastInterp` Execution & Verified VM Soundness (`compile_wf`, `compile_sound`, `AVM.run`):**
    compiles compiled Hare modules to `FastInterp.Prog`, proves `Prog.wf = true`, and proves
    `AVM.run` soundness via `FastInterp.compile_sound`.
 5. **`PrintC` C99 + Header Emission & Multi-Target IL Legality (`x64`, `aarch64`, `scalar64`):**
-   verifies `ppTModule` / `ppTHeader` across all 21 compiled Hare modules (dual-arch native
+   verifies `ppTModule` / `ppTHeader` across all 27 compiled Hare modules (dual-arch native
    `compileModule` and closed host-free `byteSem` proofs live in `HareCompileX64Test` and
    `HareCompileArm64Test`).
 6. **`#assert_std3` Kernel Axiom Audit** on every headline compiler theorem and test theorem.
@@ -71,6 +73,10 @@ open Std.ExtHashMap
 
 /-! ## 1. Standalone `Func.toModule_ok` Instantiations (`<= std3`) -/
 
+theorem runeRoundTripStoreMod_ok :
+    ModuleOk (fnEnv "rune_roundtrip_store" runeRoundTripStoreFn.wp) runeRoundTripStoreMod :=
+  runeRoundTripStoreFn.toModule_ok "rune_roundtrip_store" (by hare_wf) (fun _ _ _ _ h => h)
+
 theorem wrapAddOneMod_ok : ModuleOk (fnEnv "wrap_add_one" wrapAddOneFn.wp) wrapAddOneMod :=
   wrapAddOneFn.toModule_ok "wrap_add_one" (by hare_wf) (fun _ _ _ _ h => h)
 
@@ -79,6 +85,12 @@ theorem shlSignedMod_ok : ModuleOk (fnEnv "shl_i32" shlSignedFn.wp) shlSignedMod
 
 theorem sliceSumMod_ok : ModuleOk (fnEnv "slice_sum" sliceSumFn.wp) sliceSumMod :=
   sliceSumFn.toModule_ok "slice_sum" (by hare_wf) (fun _ _ _ _ h => h)
+
+theorem sliceStoreOobBeforeRhsMod_ok :
+    ModuleOk (fnEnv "slice_store_oob_before_rhs" sliceStoreOobBeforeRhsFn.wp)
+      sliceStoreOobBeforeRhsMod :=
+  sliceStoreOobBeforeRhsFn.toModule_ok "slice_store_oob_before_rhs" (by hare_wf)
+    (fun _ _ _ _ h => h)
 
 theorem checkedDivMod_ok : ModuleOk (fnEnv "checked_div" checkedDivFn.wp) checkedDivMod :=
   checkedDivFn.toModule_ok "checked_div" (by hare_wf) (fun _ _ _ _ h => h)
@@ -90,6 +102,10 @@ theorem deferScopedYieldMod_ok :
 theorem deferAbortMod_ok :
     ModuleOk (fnEnv "defer_abort" deferAbortFn.wp) deferAbortMod :=
   deferAbortFn.toModule_ok "defer_abort" (by hare_wf) (fun _ _ _ _ h => h)
+
+theorem uintptrToPtrMod_ok :
+    ModuleOk (fnEnv "uintptr_to_ptr" uintptrToPtrFn.wp) uintptrToPtrMod :=
+  uintptrToPtrFn.toModule_ok "uintptr_to_ptr" (by hare_wf) (fun _ _ _ _ h => h)
 
 /-! ## 2. `FlatInterp` Execution & End-to-End `interpModule_sound` -/
 
@@ -145,6 +161,18 @@ private theorem interpFn_of_checkOk {M : QMod} {fuel : Nat} {fn : Fn} {args : Tu
 private def readU64? (m : Mem 64) (addr : BitVec 64) : Option (BitVec 64) :=
   LeanQbe.T.loadVal m LeanQbe.T.i64 addr
 
+private def mkCell32Mem (addr : BitVec 64) (v : BitVec 32) : Mem 64 :=
+  LeanQbe.T.storeMem (∅ : Mem 64) qi32 addr v
+
+private def readU32? (m : Mem 64) (addr : BitVec 64) : Option (BitVec 32) :=
+  LeanQbe.T.loadVal m LeanQbe.T.i32 addr
+
+-- HF-04: `rune` surrogate `0xD800` cast + store + load + cast round-trip without UB
+#guard checkInterpOk runeRoundTripStoreMod 50
+  (runeRoundTripStoreFn.toFn "rune_roundtrip_store")
+  (0x2000#64, 0xD800#32, ()) (mkCell32Mem 0x2000#64 0#32) (0xD800#32, ())
+  (fun m' => readU32? m' 0x2000#64 == some 0xD800#32)
+
 -- Program 1: wrapping math + §6.7.39 negative shift flip
 theorem flat_wrapAddOne_intMax :
     checkInterpOk wrapAddOneMod 50 (wrapAddOneFn.toFn "wrap_add_one")
@@ -176,6 +204,25 @@ theorem flat_sliceGetAtLen_aborts_indexOob :
 theorem flat_subsliceBad_aborts_sliceOob :
     checkInterpAbort subsliceBadMod 50 (subsliceBadFn.toFn "subslice_bad")
       (0x1000#64, 4#64, 4#64, ()) ∅ .sliceOob = true := by decide
+
+theorem flat_subsliceCap_harec_cap :
+    checkInterpOk subsliceCapMod 50 (subsliceCapFn.toFn "subslice_cap")
+      (0x1000#64, 3#64, 5#64, ()) ∅ (0x1010#64, 1#64, 3#64, ()) = true := by decide
+
+-- HF-02: `s[len(s)] = r?` aborts with `.indexOob` BEFORE `r?` propagates `errZero`!
+theorem flat_sliceStoreOobBeforeRhs_aborts_indexOob :
+    checkInterpAbort sliceStoreOobBeforeRhsMod 50
+      (sliceStoreOobBeforeRhsFn.toFn "slice_store_oob_before_rhs")
+      (0x1000#64, 4#64, 4#64, false, 0#64, ()) ∅ .indexOob = true := by decide
+
+-- In-bounds `s[1] = r?`: propagates `errZero` when `r` is error, writes `777` when `r` is ok
+theorem flat_sliceStoreAt_inbounds_err :
+    checkInterpOk sliceStoreAtMod 50 (sliceStoreAtFn.toFn "slice_store_at")
+      (0x1000#64, 4#64, 4#64, 1#64, false, 0#64, ()) ∅ (false, ()) = true := by decide
+
+#guard checkInterpOk sliceStoreAtMod 50 (sliceStoreAtFn.toFn "slice_store_at")
+  (0x1000#64, 4#64, 4#64, 1#64, true, 777#64, ()) sampleArrMem (true, ())
+  (fun m' => readU64? m' 0x1008#64 == some 777#64)
 
 -- Program 3: tagged union `checkedDiv`, `classifyDivRes`, `propagateDiv` (`?`), `assertDiv` (`!`)
 theorem flat_checkedDiv_ok :
@@ -255,6 +302,52 @@ theorem flat_deferAbort_aborts_assertFail :
   (0x2000#64, false, 0#64, ()) (mkCellMem 0x2000#64 55#64) (false, 0#64, ())
   (fun m' => readU64? m' 0x2000#64 == some 77#64)
 
+-- HF-01: `never`-returning call evaluates args (`0→2`), unwinds `defer` (`2→21`), then aborts!
+private def deferNeverCallerFn : Fn :=
+  deferNeverCallTMod.fns[1]'(by decide)
+
+#guard checkInterpAbort deferNeverCallTMod 100 deferNeverCallerFn
+  (0x2000#64, ()) (mkCellMem 0x2000#64 0#64) .abortCall
+  (fun m' => readU64? m' 0x2000#64 == some 21#64)
+
+/-- Symbolic `HF-01` soundness transfer across `deferNeverCallMod.toT_ok` + `interpModule_sound`:
+`caller(p)` evaluates args (`0 → 2`), unwinds `defer` (`2 → 21`) before entering `never` callee
+`die`, never UBs or returns normally, and exits at `"hare_abort"` with `.abortCall` at `*p = 21`. -/
+theorem deferNeverCall_interpModule_sound
+    {p : NonNullPtr} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (cell64 p.addr 0#64 ⋆ R) m) (fuel : Nat) :
+    LeanQbe.T.InterpOk
+      (fun _ _ => False)
+      (abortToXPost fun a m' => a = .abortCall ∧ (cell64 p.addr 21#64 ⋆ R) m')
+      (interpModule deferNeverCallTMod fuel "caller" [qi64] [] (p.addr, ()) m) := by
+  obtain ⟨Γ, hModOk, hExps⟩ := deferNeverCallMod_toT_ok
+  have hEnv := hModOk.env_sound rfl
+  rcases hExps with _ | ⟨hCallerOk, _⟩
+  have hmemCaller : deferNeverCallerFn ∈ deferNeverCallTMod.fns := List.getElem_mem _
+  have hlook : LeanQbe.T.lookupFn deferNeverCallTMod "caller" [qi64] [] =
+      some deferNeverCallerFn.body :=
+    lookupFn_of_mem hModOk.nodup hmemCaller
+  rcases List.mem_iff_append.mp hmemCaller with ⟨pre, post, hsplit⟩
+  have ⟨hwfCaller, _, hwpCaller⟩ := hModOk.ofModule.fnsOk pre deferNeverCallerFn post hsplit
+  have hrel : ValRelList [.ptr .u64] (p, ()) (p.addr, ()) := ⟨rfl, trivial⟩
+  have hspec : neverCallerSpec (p, ()) m (fun _ _ => False)
+      (fun a m' => a = .abortCall ∧ (cell64 p.addr 21#64 ⋆ R) m') :=
+    ⟨R, hm, fun _ hm' => ⟨rfl, hm'⟩⟩
+  have hΓ := hCallerOk _ _ m _ _ hrel hspec
+  have hSigMem : ("caller", [qi64], []) ∈ deferNeverCallTMod.sigs := by
+    have hmSig : deferNeverCallerFn.sig ∈ deferNeverCallTMod.sigs := by
+      simp [LeanQbe.T.Module.sigs, hsplit]
+    exact hmSig
+  have hwpRun := hwpCaller (p.addr, ()) m _ _ ⟨hSigMem, hΓ⟩
+  have hres := interpModule_sound deferNeverCallTMod
+    (LeanQbe.T.Env.ofModule deferNeverCallTMod Γ) hEnv "caller" [qi64] []
+    (p.addr, ()) m _ _ deferNeverCallerFn.body hlook hwfCaller hwpRun fuel
+  refine LeanQbe.T.InterpOk.mono ?_ ?_ hres
+  · intro _ _ ⟨_, _, hF⟩
+    exact hF.elim
+  · intro _ _ _ _ hx
+    exact hx
+
 -- Program 6: `nullable *T`, `matchNull`, & `as *T` null-cast abort (`.nullCastFail = 6`)
 theorem flat_nullableDerefOr_null :
     checkInterpOk nullableDerefOrMod 50 (nullableDerefOrFn.toFn "nullable_deref_or")
@@ -266,6 +359,11 @@ theorem flat_nullableDerefOr_null :
 theorem flat_castNonNullDeref_aborts_nullCastFail :
     checkInterpAbort castNonNullDerefMod 50 (castNonNullDerefFn.toFn "cast_nonnull_deref")
       (0#64, ()) ∅ .nullCastFail = true := by decide
+
+-- HF-03: `uintptr -> *u64` is a zero-cost cast (no runtime null-abort branch!)
+theorem flat_uintptrToPtr_nonzero :
+    checkInterpOk uintptrToPtrMod 50 (uintptrToPtrFn.toFn "uintptr_to_ptr")
+      (0x2000#64, ()) ∅ (0x2000#64, ()) = true := by decide
 
 -- Program 7: 3-function `harePipelineMod.toT` (`entry` in-bounds AND OOB `?` + `defer`)
 private def pipelineMem : Mem 64 :=
@@ -366,6 +464,16 @@ private def checkFastOk (M : QMod) (fn : Sym) {as rs : List Ty}
   (as := [qi64]) (rs := [qi64])
   (0x2000#64, ()) (mkCellMem 0x2000#64 0#64) (10#64, ())
   (fun m' => readU64? m' 0x2000#64 == some 259#64)
+
+#guard checkFastOk runeRoundTripStoreMod "rune_roundtrip_store"
+  (as := [qi64, qi32]) (rs := [qi32])
+  (0x2000#64, 0xD800#32, ()) (mkCell32Mem 0x2000#64 0#32) (0xD800#32, ())
+  (fun m' => readU32? m' 0x2000#64 == some 0xD800#32)
+
+#guard checkFastOk sliceStoreAtMod "slice_store_at"
+  (as := [qi64, qi64, qi64, qi64, .bool, qi64]) (rs := [.bool])
+  (0x1000#64, 4#64, 4#64, 1#64, true, 777#64, ()) sampleArrMem (true, ())
+  (fun m' => readU64? m' 0x1008#64 == some 777#64)
 
 theorem fast_harePipeline_sound_forall :
     ∀ (m m' : Mem 64) (args : Tup QVal pipelineEntryFn.as) (res : Tup QVal pipelineEntryFn.rs),
@@ -499,22 +607,31 @@ theorem legalSig_all_x64_and_arm64 :
 #assert_std3 LeanQbe.T.Frontend.Hare.ClosedModule.toT_ok
 
 -- Fixture & end-to-end verified tests (ModuleOk, FlatInterp, FastInterp, IL Legality)
+#assert_std3 LeanQbeTest.T.HareCompileFixture.deferNeverCallMod_toT_ok
 #assert_std3 LeanQbeTest.T.HareCompileFixture.harePipelineMod_toT_ok
 #assert_std3 LeanQbeTest.T.HareCompileFixture.hareCount64Mod_ok
+#assert_std3 LeanQbeTest.T.HareCompileSoundTest.deferNeverCall_interpModule_sound
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.harePipeline_interpModule_sound
+#assert_std3 LeanQbeTest.T.HareCompileSoundTest.runeRoundTripStoreMod_ok
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.wrapAddOneMod_ok
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.shlSignedMod_ok
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.sliceSumMod_ok
+#assert_std3 LeanQbeTest.T.HareCompileSoundTest.sliceStoreOobBeforeRhsMod_ok
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.checkedDivMod_ok
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.deferScopedYieldMod_ok
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.deferAbortMod_ok
+#assert_std3 LeanQbeTest.T.HareCompileSoundTest.uintptrToPtrMod_ok
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.flat_wrapAddOne_intMax
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.flat_shlSigned_neg_flips_arith
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.flat_sliceGetAtLen_aborts_indexOob
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.flat_subsliceBad_aborts_sliceOob
+#assert_std3 LeanQbeTest.T.HareCompileSoundTest.flat_subsliceCap_harec_cap
+#assert_std3 LeanQbeTest.T.HareCompileSoundTest.flat_sliceStoreOobBeforeRhs_aborts_indexOob
+#assert_std3 LeanQbeTest.T.HareCompileSoundTest.flat_sliceStoreAt_inbounds_err
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.flat_assertDiv_ok_and_abort
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.flat_deferAbort_aborts_assertFail
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.flat_castNonNullDeref_aborts_nullCastFail
+#assert_std3 LeanQbeTest.T.HareCompileSoundTest.flat_uintptrToPtr_nonzero
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.fast_harePipeline_sound_forall
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.fast_sliceSum_sound_forall
 #assert_std3 LeanQbeTest.T.HareCompileSoundTest.fast_deferScopedYield_sound_forall

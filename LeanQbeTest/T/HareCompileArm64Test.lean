@@ -61,6 +61,11 @@ open LeanQbeTest.T.HareCompileFixture
 /-! ## 1. Spliced Literal Hints & AAPCS64 AArch64 `checkCompile` (`exits := ["hare_abort"]`) -/
 
 splice_module_hints armPipelineHints (armTarget.toIsa) armLegalTarget harePipelineTMod.fns
+splice_module_hints armDeferNeverHints (armTarget.toIsa) armLegalTarget deferNeverCallTMod.fns
+splice_module_hints armSliceStoreOobHints (armTarget.toIsa) armLegalTarget
+  sliceStoreOobBeforeRhsMod.fns
+splice_module_hints armRuneStoreHints (armTarget.toIsa) armLegalTarget runeRoundTripStoreMod.fns
+splice_module_hints armUintptrToPtrHints (armTarget.toIsa) armLegalTarget uintptrToPtrMod.fns
 splice_module_hints armSliceSumHints (armTarget.toIsa) armLegalTarget sliceSumMod.fns
 splice_module_hints armDeferYieldHints (armTarget.toIsa) armLegalTarget deferScopedYieldMod.fns
 splice_module_hints armShlSignedHints (armTarget.toIsa) armLegalTarget shlSignedMod.fns
@@ -70,6 +75,26 @@ splice_module_hints armIterHints (armTarget.toIsa) armLegalTarget iterCountdownM
 theorem arm64_checkCompile_harePipeline :
     checkCompile armTarget armLayout armLegalTarget [] [hareAbortSym] 0
       harePipelineTMod.fns armPipelineHints 2048 = true := by
+  t_kernel_rfl
+
+theorem arm64_checkCompile_deferNeverCall :
+    checkCompile armTarget armLayout armLegalTarget [] [hareAbortSym] 0
+      deferNeverCallTMod.fns armDeferNeverHints 2048 = true := by
+  t_kernel_rfl
+
+theorem arm64_checkCompile_sliceStoreOobBeforeRhs :
+    checkCompile armTarget armLayout armLegalTarget [] [hareAbortSym] 0
+      sliceStoreOobBeforeRhsMod.fns armSliceStoreOobHints 2048 = true := by
+  t_kernel_rfl
+
+theorem arm64_checkCompile_runeRoundTripStore :
+    checkCompile armTarget armLayout armLegalTarget [] [hareAbortSym] 0
+      runeRoundTripStoreMod.fns armRuneStoreHints 2048 = true := by
+  t_kernel_rfl
+
+theorem arm64_checkCompile_uintptrToPtr :
+    checkCompile armTarget armLayout armLegalTarget [] [hareAbortSym] 0
+      uintptrToPtrMod.fns armUintptrToPtrHints 2048 = true := by
   t_kernel_rfl
 
 theorem arm64_checkCompile_sliceSum :
@@ -125,6 +150,10 @@ theorem hareCount64_arm64_byteSem_break :
 /-! ## 3. Kernel `#assert_std3` Axiom Audit (`<= std3`, `0` sorry, `0` unsafe) -/
 
 #assert_std3 LeanQbeTest.T.HareCompileArm64Test.arm64_checkCompile_harePipeline
+#assert_std3 LeanQbeTest.T.HareCompileArm64Test.arm64_checkCompile_deferNeverCall
+#assert_std3 LeanQbeTest.T.HareCompileArm64Test.arm64_checkCompile_sliceStoreOobBeforeRhs
+#assert_std3 LeanQbeTest.T.HareCompileArm64Test.arm64_checkCompile_runeRoundTripStore
+#assert_std3 LeanQbeTest.T.HareCompileArm64Test.arm64_checkCompile_uintptrToPtr
 #assert_std3 LeanQbeTest.T.HareCompileArm64Test.arm64_checkCompile_sliceSum
 #assert_std3 LeanQbeTest.T.HareCompileArm64Test.arm64_checkCompile_deferScopedYield
 #assert_std3 LeanQbeTest.T.HareCompileArm64Test.arm64_checkCompile_shlSigned

@@ -49,6 +49,21 @@ private theorem unwindT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPos
   | _ + 1, _ :: _, _ :: _, .cons hd hds, _, _, hnext, _, hw =>
       hd _ _ (fun _ hw' => unwindT_wp hds hnext hw') _ hw
 
+private theorem unwindIfNeverT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    (r : HareTy) {dsH : List DeferWp}
+    {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
+    (hds : ListRel (DeferSim Γ Qret X) dsH dsT)
+    {K : Mem 64 → Prop} {next : QExpr QVal Cont rs}
+    (hnext : ∀ m, K m → LeanQbe.T.wp Γ Qret X next m)
+    {m : Mem 64} (hw : unwindIfNever r dsH K m) :
+    LeanQbe.T.wp Γ Qret X (unwindIfNeverT r dsT next) m := by
+  cases r with
+  | never =>
+      dsimp only [unwindIfNever, unwindIfNeverT] at hw ⊢
+      rw [← hds.length_eq]
+      exact unwindT_wp hds hnext hw
+  | _ => exact hnext m hw
+
 mutual
   /-- **Main Expression Compiler Correctness Theorem (`Expr.Sim.toT_wp`).**
   Transfers any `Hare.Expr.Wp` derivation across `compileExpr` to `LeanQbe.T.wp`, preserving
@@ -164,24 +179,23 @@ mutual
               exact hA .indexOob m₂ hw2) hret hA hw1) hret hA hw
     | _, _, _, _, .sliceStore (t := elemTy) hs hi hv => fun hds hk hret hA hw =>
         hs.toT_wp hds (fun s (xd, xl, _, ()) _ hxs hw1 =>
-          hi.toT_wp hds (fun idx (xi, ()) _ hxi hw2 =>
-            hv.toT_wp hds (fun v xv m₃ hxv hw3 => by
-              have hidx : xi.val = idx := hxi
-              have hlen : xl.val = s.len := hxs.2.1
-              have hdat : xd.val = s.dataAddr := hxs.1
-              refine wp_cmp_ult_jnz xi xl _ _ (fun hlt' => ?_) (fun hnlt' => ?_)
-              · have hlt : idx.toNat < s.len.toNat := by rwa [hidx, hlen] at hlt'
-                simp only [hlt, ↓reduceIte] at hw3
-                obtain ⟨p, hp, hok, hq⟩ := hw3
+          hi.toT_wp hds (fun idx (xi, ()) m₂ hxi hw2 => by
+            have hidx : xi.val = idx := hxi
+            have hlen : xl.val = s.len := hxs.2.1
+            have hdat : xd.val = s.dataAddr := hxs.1
+            refine wp_cmp_ult_jnz xi xl _ _ (fun hlt' => ?_) (fun hnlt' => ?_)
+            · have hlt : idx.toNat < s.len.toNat := by rwa [hidx, hlen] at hlt'
+              simp only [hlt, ↓reduceIte] at hw2
+              exact hv.toT_wp hds (fun v xv m₃ hxv ⟨p, hp, hok, hq⟩ => by
                 have haddr : xd.val + xi.val * BitVec.ofNat 64 elemTy.stride =
                     p.addr + BitVec.ofNat 64 (idx.toNat * elemTy.stride) := by
                   rw [hdat, SliceVal.dataAddr, hp, nullablePtrAddr, hidx, mul_stride_eq]
                 exact emitStoreHare_wp elemTy
                   (.var (xd.val + xi.val * BitVec.ofNat 64 elemTy.stride))
-                  hxv (haddr.symm ▸ hok) (haddr.symm ▸ hk () () _ trivial hq)
-              · have hnotlt : ¬ idx.toNat < s.len.toNat := by rwa [hidx, hlen] at hnlt'
-                simp only [hnotlt, ↓reduceIte] at hw3
-                exact hA .indexOob m₃ hw3) hret hA hw2) hret hA hw1) hret hA hw
+                  hxv (haddr.symm ▸ hok) (haddr.symm ▸ hk () () _ trivial hq)) hret hA hw2
+            · have hnotlt : ¬ idx.toNat < s.len.toNat := by rwa [hidx, hlen] at hnlt'
+              simp only [hnotlt, ↓reduceIte] at hw2
+              exact hA .indexOob m₂ hw2) hret hA hw1) hret hA hw
     | _, .slice elemTy, _, _, .subslice hs hlo hhi => fun hds hk hret hA hw =>
         hs.toT_wp hds (fun s (xd, xl, xc, ()) _ hxs hw1 =>
           hlo.toT_wp hds (fun lo (xlo, ()) _ hxlo hw2 =>
@@ -327,28 +341,31 @@ mutual
         he.toT_wp hds (fun v _ _ _ => nomatch v) hret hA hw
     | _, _, _, _, .defer_ hc hb => fun hds hk hret hA hw =>
         let dSim : DeferSim Γ Qret X
-            (fun K m' => Expr.Wp [] (fun _ => K) (fun _ => K) _ _ m')
+            (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost _ _ m')
             (fun next => withJoinUnit next fun jAfter =>
-              compileExpr [] (fun _ => jAfter) (fun _ => jAfter) _) :=
+              compileExpr [] (fun _ => jAfter) (fun _ => .hlt) _) :=
           fun K next hnext _ hcw =>
             withJoinUnit_wp fun j hj =>
               hc.toT_wp .nil
                 (fun _ _ m'' _ hK => hj m'' (hnext m'' hK))
-                (fun _ _ m'' _ hK => hj m'' (hnext m'' hK))
+                (fun rv => nomatch rv)
                 hA hcw
         hb.toT_wp (.cons dSim hds)
           (fun v xv _ hxv hd => dSim _ _ (fun m'' hq => hk v xv m'' hxv hq) _ hd)
           hret hA hw
     | _, r, _, _, .call hf hes => fun hds hk hret hA hw =>
         hes.toT_wp hds
-          (fun argVals argTup m' hargs ⟨P, E, hcall, hP, hE⟩ =>
-            ⟨fun rv m'' => ∃ v, ValRel r v rv ∧ P v m'',
-             abortToXPost E,
-             hf argVals (vals (joinArgTup argTup)) m' P E (valRelList_of_trel hargs) hcall,
-             fun rv m'' ⟨v, hrv, hp⟩ =>
-               hk v (tupVarsToArgs rv) m'' (varRel_tupVarsToArgs hrv) (hP v m'' hp),
-             fun _ _ _ _ hx =>
-               abortToXPost_elim (fun a m'' he => hA a m'' (hE a m'' he)) hx⟩)
+          (fun argVals argTup m' hargs hunw =>
+            unwindIfNeverT_wp r hds
+              (fun m₁ ⟨P, E, hcall, hP, hE⟩ =>
+                ⟨fun rv m'' => ∃ v, ValRel r v rv ∧ P v m'',
+                 abortToXPost E,
+                 hf argVals (vals (joinArgTup argTup)) m₁ P E (valRelList_of_trel hargs) hcall,
+                 fun rv m'' ⟨v, hrv, hp⟩ =>
+                   hk v (tupVarsToArgs rv) m'' (varRel_tupVarsToArgs hrv) (hP v m'' hp),
+                 fun _ _ _ _ hx =>
+                   abortToXPost_elim (fun a m'' he => hA a m'' (hE a m'' he)) hx⟩)
+              hunw)
           hret hA hw
 
   /-- Strict left-to-right soundness for `ExprList`. -/

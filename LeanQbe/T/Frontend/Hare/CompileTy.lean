@@ -174,7 +174,7 @@ mutual
   def encodeVal : (t : HareTy) → Val t → Tup LeanQbe.T.Val t.toQbeTys
     | .int _, v => (v, ())
     | .bool, b => (b, ())
-    | .rune, r => (r.bits, ())
+    | .rune, r => (r, ())
     | .void, () => ()
     | .done, () => ()
     | .never, v => nomatch v
@@ -227,7 +227,7 @@ mutual
   def ValRel : (t : HareTy) → Val t → Tup LeanQbe.T.Val t.toQbeTys → Prop
     | .int _, v, (x, ()) => x = v
     | .bool, b, (x, ()) => x = b
-    | .rune, r, (x, ()) => x = r.bits
+    | .rune, r, (x, ()) => x = r
     | .void, (), () => True
     | .done, (), () => True
     | .never, v, () => nomatch v
@@ -283,16 +283,21 @@ def VarRel (t : HareTy) (v : Val t) (a : HVar QVal t) : Prop :=
 
 /-! ## 5. Collision-Free Symbol Disambiguation (`freshSym`) -/
 
-/-- Maximum string length in a list of symbols. -/
+/-- Maximum UTF-8 byte size in a list of symbols. -/
 def maxSymLen : List Sym → Nat
   | [] => 0
-  | s :: ss => max s.length (maxSymLen ss)
+  | s :: ss => max s.utf8ByteSize (maxSymLen ss)
+
+/-- Append `n` ASCII `'_'` bytes to `s` without `String.ofList` / `String.chars` iterators. -/
+def padUnderscores : Sym → Nat → Sym
+  | s, 0 => s
+  | s, n + 1 => padUnderscores s n ++ "_"
 
 /-- Return `base` unchanged when not in `seen`; otherwise append `'_'` padding exceeding every
-existing symbol length in `seen` (guaranteeing `freshSym seen base ∉ seen`). -/
+existing symbol byte size in `seen` (guaranteeing `freshSym seen base ∉ seen`). -/
 def freshSym (seen : List Sym) (base : Sym) : Sym :=
   if !seen.contains base then base
-  else base ++ String.ofList (List.replicate (maxSymLen seen + 1) '_')
+  else padUnderscores base (maxSymLen seen + 1)
 
 end
 
@@ -484,9 +489,16 @@ theorem valRelList_tup_ofTup :
       exact ⟨h.1, valRelList_tup_ofTup h.2⟩
 
 private theorem len_le_maxSymLen :
-    ∀ {seen : List Sym} {s : Sym}, s ∈ seen → s.length ≤ maxSymLen seen
+    ∀ {seen : List Sym} {s : Sym}, s ∈ seen → s.utf8ByteSize ≤ maxSymLen seen
   | _ :: _, _, .head _ => Nat.le_max_left _ _
   | _ :: _, _, .tail _ hm => Nat.le_trans (len_le_maxSymLen hm) (Nat.le_max_right _ _)
+
+private theorem utf8ByteSize_padUnderscores (s : Sym) :
+    ∀ n : Nat, (padUnderscores s n).utf8ByteSize = s.utf8ByteSize + n
+  | 0 => rfl
+  | n + 1 => by
+      simp only [padUnderscores, String.utf8ByteSize_append, utf8ByteSize_padUnderscores s n]
+      rfl
 
 theorem freshSym_not_mem (seen : List Sym) (base : Sym) : freshSym seen base ∉ seen := by
   unfold freshSym
@@ -496,7 +508,7 @@ theorem freshSym_not_mem (seen : List Sym) (base : Sym) : freshSym seen base ∉
       exact h
   · intro hm
     have hle := len_le_maxSymLen hm
-    simp only [String.length_append, String.length_ofList, List.length_replicate] at hle
+    rw [utf8ByteSize_padUnderscores] at hle
     omega
 
 end

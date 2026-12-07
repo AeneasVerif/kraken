@@ -389,7 +389,7 @@ theorem emitCastOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b : HareTy} (op
   | intCast src dst =>
       exact emitIntWidthCast_wf src.isSigned src.width dst.width (trel_singleton_inv hx)
         fun hG hr => hk hG (fun _ hp => hp) (.cons hr .nil)
-  | uintptrToPtr _ | nullableToPtr _ =>
+  | nullableToPtr _ =>
       have hx' := trel_singleton_inv hx
       refine .let_ (.mk _ (.cons hx' (.cons (ArgRel.imm (t := qi64) 0#64) .nil)))
         fun (_, ()) (_, ()) =>
@@ -445,7 +445,7 @@ mutual
         · exact .jnz hx (hn (fun _ hp => hp)) (he (fun _ hp => hp))
         · exact .jnz hx (he (fun _ hp => hp)) (hn (fun _ hp => hp))
     | .rune, _, _, (_, ()), (_, ()), pat, _, _, _, _, .cons hx .nil, he, hn =>
-        .let_ (.mk _ (.cons hx (.cons (ArgRel.imm (t := qi32) pat.bits) .nil))) fun _ _ =>
+        .let_ (.mk _ (.cons hx (.cons (ArgRel.imm (t := qi32) pat) .nil))) fun _ _ =>
           .jnz (.var List.mem_cons_self)
             (he (fun _ hp => List.mem_cons_of_mem _ hp))
             (hn (fun _ hp => List.mem_cons_of_mem _ hp))
@@ -815,39 +815,27 @@ private theorem sliceIndexBody_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {elemT
           (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ q))) (fun _ q => q)))
     (emitAbort_wf .indexOob)
 
-private theorem sliceStoreBody_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {elemTy : HareTy}
-    {d₁ l₁ i₁ : Arg V₁ qi64} {d₂ l₂ i₂ : Arg V₂ qi64}
+private theorem sliceStoreWrite_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {elemTy : HareTy}
+    {d₁ i₁ : Arg V₁ qi64} {d₂ i₂ : Arg V₂ qi64}
     {v₁ : HVar V₁ elemTy} {v₂ : HVar V₂ elemTy}
-    (hd : ArgRel G qi64 d₁ d₂) (hl : ArgRel G qi64 l₁ l₂) (hi : ArgRel G qi64 i₁ i₂)
+    (hd : ArgRel G qi64 d₁ d₂) (hi : ArgRel G qi64 i₁ i₂)
     (hv : TRel (ArgRel G) v₁ v₂)
     {k₁ : HVar V₁ .void → QExpr V₁ L₁ rs} {k₂ : HVar V₂ .void → QExpr V₂ L₂ rs}
     (hk : ContWf G D .void k₁ k₂) :
     LeanQbe.T.Wf G D
-      (.let_ (op2 (.cmp .ult qi64) i₁ l₁) fun (inB, ()) =>
-       .jnz (.var inB)
-         (.let_ (op2 (.mul qi64) i₁ (.imm (BitVec.ofNat 64 elemTy.stride))) fun (off, ()) =>
-          .let_ (op2 (.add qi64) d₁ (.var off)) fun (ea, ()) =>
-            emitStoreHare elemTy (.var ea) v₁ (k₁ ()))
-         (emitAbort .indexOob))
-      (.let_ (op2 (.cmp .ult qi64) i₂ l₂) fun (inB, ()) =>
-       .jnz (.var inB)
-         (.let_ (op2 (.mul qi64) i₂ (.imm (BitVec.ofNat 64 elemTy.stride))) fun (off, ()) =>
-          .let_ (op2 (.add qi64) d₂ (.var off)) fun (ea, ()) =>
-            emitStoreHare elemTy (.var ea) v₂ (k₂ ()))
-         (emitAbort .indexOob)) :=
-  .let_ (.mk _ (.cons hi (.cons hl .nil))) fun _ _ =>
-  .jnz (.var List.mem_cons_self)
-    (.let_ (.mk _ (.cons (hi.weaken (fun _ q => List.mem_cons_of_mem _ q))
-        (.cons (ArgRel.imm (t := qi64) _) .nil))) fun _ _ =>
-     .let_ (.mk _ (.cons (hd.weaken (fun _ q =>
-          List.mem_cons_of_mem _ (List.mem_cons_of_mem _ q)))
-        (.cons (.var List.mem_cons_self) .nil))) fun _ _ =>
-      emitStoreHare_wf elemTy (.var List.mem_cons_self)
-        (TRel.argRel_weaken (fun _ q => List.mem_cons_of_mem _
-          (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ q))) hv)
-        fun hG hD => hk (fun _ q => hG _ (List.mem_cons_of_mem _
-          (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ q)))) hD .nil)
-    (emitAbort_wf .indexOob)
+      (.let_ (op2 (.mul qi64) i₁ (.imm (BitVec.ofNat 64 elemTy.stride))) fun (off, ()) =>
+       .let_ (op2 (.add qi64) d₁ (.var off)) fun (ea, ()) =>
+         emitStoreHare elemTy (.var ea) v₁ (k₁ ()))
+      (.let_ (op2 (.mul qi64) i₂ (.imm (BitVec.ofNat 64 elemTy.stride))) fun (off, ()) =>
+       .let_ (op2 (.add qi64) d₂ (.var off)) fun (ea, ()) =>
+         emitStoreHare elemTy (.var ea) v₂ (k₂ ())) :=
+  .let_ (.mk _ (.cons hi (.cons (ArgRel.imm (t := qi64) _) .nil))) fun _ _ =>
+  .let_ (.mk _ (.cons (hd.weaken (fun _ q => List.mem_cons_of_mem _ q))
+      (.cons (.var List.mem_cons_self) .nil))) fun _ _ =>
+    emitStoreHare_wf elemTy (.var List.mem_cons_self)
+      (TRel.argRel_weaken (fun _ q => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ q)) hv)
+      fun hG hD => hk (fun _ q => hG _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ q)))
+        hD .nil
 
 private theorem subsliceBody_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {elemTy : HareTy}
     {d₁ l₁ c₁ lo₁ hi₁ : Arg V₁ qi64} {d₂ l₂ c₂ lo₂ hi₂ : Arg V₂ qi64}
@@ -921,6 +909,20 @@ theorem unwindT_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} :
   | _ + 1, [], [], .nil, _, _, he => he
   | _ + 1, _ :: _, _ :: _, .cons hd hds, _, _, he =>
       hd (fun _ hp => hp) (fun _ hp => hp) (unwindT_wf hds he)
+
+theorem unwindIfNeverT_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (r : HareTy)
+    {ds₁ : List (QExpr V₁ L₁ rs → QExpr V₁ L₁ rs)}
+    {ds₂ : List (QExpr V₂ L₂ rs → QExpr V₂ L₂ rs)}
+    (hds : ListRel (DeferWf G D) ds₁ ds₂)
+    {e₁ : QExpr V₁ L₁ rs} {e₂ : QExpr V₂ L₂ rs}
+    (he : LeanQbe.T.Wf G D e₁ e₂) :
+    LeanQbe.T.Wf G D (unwindIfNeverT r ds₁ e₁) (unwindIfNeverT r ds₂ e₂) := by
+  cases r with
+  | never =>
+      dsimp only [unwindIfNeverT]
+      rw [hds.length_eq]
+      exact unwindT_wf hds he
+  | _ => exact he
 
 /-! ## 4. Main Structural `Wf` Theorem for `compileExpr` -/
 
@@ -1053,17 +1055,28 @@ mutual
             hGf (deferWfList_weaken hcds hG1 hD1)
             (fun hG2 hD2 hxi =>
               let hi' := trel_singleton_inv hxi
-              compileExpr_wf hv
-                (fun p hp' => TRel.argRel_weaken (fun _ q => hG2 _ (hG1 _ q)) (hGv p hp'))
-                (fun p hp' => ⟨(hGl p hp').1, hD2 _ (hD1 _ (hGl p hp').2)⟩)
-                hGf (deferWfList_weaken hcds (fun _ q => hG2 _ (hG1 _ q))
-                  (fun _ q => hD2 _ (hD1 _ q)))
-                (fun hG3 hD3 hxv =>
-                  sliceStoreBody_wf (hd.weaken (fun _ q => hG3 _ (hG2 _ q)))
-                    (hl.weaken (fun _ q => hG3 _ (hG2 _ q))) (hi'.weaken hG3) hxv
-                    (hk.weaken (fun _ q => hG3 _ (hG2 _ (hG1 _ q)))
-                      (fun _ q => hD3 _ (hD2 _ (hD1 _ q)))))
-                (hret.weaken (fun _ q => hG2 _ (hG1 _ q)) (fun _ q => hD2 _ (hD1 _ q))))
+              .let_ (.mk _ (.cons hi' (.cons (hl.weaken hG2) .nil))) fun _ _ =>
+              .jnz (.var List.mem_cons_self)
+                (compileExpr_wf hv
+                  (fun p hp' => TRel.argRel_weaken
+                    (fun _ q => List.mem_cons_of_mem _ (hG2 _ (hG1 _ q))) (hGv p hp'))
+                  (fun p hp' => ⟨(hGl p hp').1, hD2 _ (hD1 _ (hGl p hp').2)⟩)
+                  hGf
+                  (deferWfList_weaken hcds
+                    (fun _ q => List.mem_cons_of_mem _ (hG2 _ (hG1 _ q)))
+                    (fun _ q => hD2 _ (hD1 _ q)))
+                  (fun hG3 hD3 hxv =>
+                    sliceStoreWrite_wf
+                      (hd.weaken (fun _ q => hG3 _ (List.mem_cons_of_mem _ (hG2 _ q))))
+                      (hi'.weaken (fun _ q => hG3 _ (List.mem_cons_of_mem _ q)))
+                      hxv
+                      (hk.weaken
+                        (fun _ q => hG3 _ (List.mem_cons_of_mem _ (hG2 _ (hG1 _ q))))
+                        (fun _ q => hD3 _ (hD2 _ (hD1 _ q)))))
+                  (hret.weaken
+                    (fun _ q => List.mem_cons_of_mem _ (hG2 _ (hG1 _ q)))
+                    (fun _ q => hD2 _ (hD1 _ q))))
+                (emitAbort_wf .indexOob))
             (hret.weaken hG1 hD1)) hret
     | _, _, _, _, _, _, _, .subslice hs hlo hhi => fun hGv hGl hGf hcds hk hret =>
         compileExpr_wf hs hGv hGl hGf hcds (fun hG1 hD1 hxs =>
@@ -1250,29 +1263,31 @@ mutual
     | _, _, _, _, _, _, _, .abort r => fun _ _ _ _ _ _ => emitAbort_wf r
     | _, _, _, _, _, _, _, .absurd he => fun hGv hGl hGf hcds _ hret =>
         compileExpr_wf he hGv hGl hGf hcds (fun _ _ _ => .hlt) hret
-    | _, _, _, _, _, _, _, .defer_ hc hb => fun hGv hGl hGf hcds hk hret =>
+    | _, _, _, _, _, _, _, .defer_ _ _ hc hb => fun hGv hGl hGf hcds hk hret =>
         have hdwf : DeferWf _ _
             (fun next => withJoinUnit next fun jAfter =>
-              compileExpr [] (fun _ => jAfter) (fun _ => jAfter) _)
+              compileExpr [] (fun _ => jAfter) (fun _ => .hlt) _)
             (fun next => withJoinUnit next fun jAfter =>
-              compileExpr [] (fun _ => jAfter) (fun _ => jAfter) _) := by
+              compileExpr [] (fun _ => jAfter) (fun _ => .hlt) _) := by
           intro G' D' e₁ e₂ hG' hD' he
           exact withJoinUnit_wf he fun _ _ =>
             compileExpr_wf hc
               (fun p hp => TRel.argRel_weaken hG' (hGv p hp))
               (fun _ hp => nomatch hp) hGf .nil
               (fun _ hD'' _ => .jump (hD'' _ List.mem_cons_self) .nil)
-              (fun _ hD'' _ => .jump (hD'' _ List.mem_cons_self) .nil)
+              (fun _ _ _ => .hlt)
         compileExpr_wf hb hGv hGl hGf (.cons hdwf hcds)
           (fun hG' hD' hv => hdwf hG' hD' (hk hG' hD' hv)) hret
-    | _, _, _, _, _, _, _, .call hm hes => fun hGv hGl hGf hcds hk hret =>
+    | _, r, _, _, _, _, _, .call hm hes => fun hGv hGl hGf hcds hk hret =>
         compileExprList_wf hes hGv hGl hGf hcds
           (fun hG1 hD1 hargs => by
             have hf := hGf _ hm
             dsimp only at hf
             rw [hf]
-            exact .call _ (trel_joinArgTup hargs) fun xs₁ xs₂ =>
-              hk (fun _ q => List.mem_append_right _ (hG1 _ q)) hD1 (trel_tupVarsToArgs xs₁ xs₂))
+            exact unwindIfNeverT_wf r (deferWfList_weaken hcds hG1 hD1)
+              (.call _ (trel_joinArgTup hargs) fun xs₁ xs₂ =>
+                hk (fun _ q => List.mem_append_right _ (hG1 _ q)) hD1
+                  (trel_tupVarsToArgs xs₁ xs₂)))
           hret
 
   theorem compileExprList_wf :

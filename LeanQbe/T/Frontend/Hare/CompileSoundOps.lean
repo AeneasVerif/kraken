@@ -499,8 +499,8 @@ theorem emitBinOp_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost} {m 
       exact hop _ (by cases x1.val <;> cases y1.val <;> rfl)
   | runeCmp o =>
       rcases x with ⟨x1, ⟨⟩⟩; rcases y with ⟨y1, ⟨⟩⟩
-      have hx' : x1.val = vx.bits := hx; have hy' : y1.val = vy.bits := hy
-      exact hop _ (by rw [hx', hy']; exact hareCmp_eq_qbeCmp false o vx.bits vy.bits)
+      have hx' : x1.val = vx := hx; have hy' : y1.val = vy := hy
+      exact hop _ (by rw [hx', hy']; exact hareCmp_eq_qbeCmp false o vx vy)
   | ptrEq _ =>
       rcases x with ⟨x1, ⟨⟩⟩; rcases y with ⟨y1, ⟨⟩⟩
       have hx' : x1.val = vx.addr := hx; have hy' : y1.val = vy.addr := hy
@@ -565,9 +565,7 @@ theorem emitCastOp_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost} {m
       rw [← hx'] at hop
       exact emitIntWidthCast_wp src.isSigned src.width dst.width x1 fun r hr => hop (r, ()) hr
   | runeToU32 => exact hop x hx
-  | u32ToRune =>
-      obtain ⟨_, hq⟩ := hop
-      exact hq x hx
+  | u32ToRune => exact hop x hx
   | ptrToUintptr _ => exact hop x hx
   | nullablePtrToUintptr _ => exact hop x hx
   | uintptrToNullablePtr _ =>
@@ -577,18 +575,8 @@ theorem emitCastOp_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost} {m
       show x1.val = nullablePtrAddr (nullablePtrOfAddr vx)
       rw [hx', nullablePtrAddr_ofAddr]
   | uintptrToPtr _ =>
-      rcases x with ⟨x1, ⟨⟩⟩
-      have hx' : x1.val = vx := hx
-      dsimp only [CastOp.wp] at hop
-      exact wp_cmp_eq_jnz x1 (.imm 0#64) _ _
-        (fun heq => by
-          have h0 : vx = 0#64 := hx'.symm.trans heq
-          simp only [h0, ↓reduceDIte] at hop
-          exact hop)
-        (fun hne => by
-          have h0 : vx ≠ 0#64 := fun h => hne (hx'.trans h)
-          simp only [h0, ↓reduceDIte] at hop
-          exact hop (x1, ()) hx')
+      obtain ⟨_, hq⟩ := hop
+      exact hq x hx
   | ptrToNullable _ => exact hop x hx
   | nullToNullable _ => exact hop (.imm 0#64, ()) rfl
   | nullableToPtr _ =>
@@ -654,11 +642,11 @@ mutual
         · refine ⟨fun ht => heq ?_, fun hf => hne ?_⟩
           · exact hx.symm.trans ht
           · rw [← hx, hf]; decide
-    | .rune, ⟨bits, _⟩, (x1, ()), ⟨pbits, _⟩, _, _, hrel, heq, hne => by
-        have hx : x1.val = bits := hrel
-        exact wp_cmp_eq_jnz x1 (.imm pbits) _ _
-          (fun ht => by have hb : bits = pbits := hx.symm.trans ht; subst hb; exact heq rfl)
-          (fun hf => hne fun h => by cases h; exact hf hx)
+    | .rune, _, (x1, ()), pat, _, _, hrel, heq, hne => by
+        have hx : x1.val = _ := hrel
+        exact wp_cmp_eq_jnz x1 (.imm pat) _ _
+          (fun ht => heq (hx.symm.trans ht))
+          (fun hf => hne fun h => hf (hx.trans h))
     | .void, (), (), (), _, _, _, heq, _ => heq rfl
     | .done, (), (), (), _, _, _, heq, _ => heq rfl
     | .never, _, (), pat, _, _, _, _, _ => nomatch pat
@@ -775,12 +763,7 @@ mutual
         LeanQbe.T.wp Γ Qret X (emitLoadHare t a k) m
     | .int _, _, v, _, hload, hk => ⟨v, hload, hk _ rfl⟩
     | .bool, _, v, _, hload, hk => ⟨v, hload, hk _ rfl⟩
-    | .rune, _, v, _, hload, hk => by
-        simp only [loadHare, Option.bind_eq_some_iff] at hload
-        obtain ⟨bits, hl, hv⟩ := hload
-        split at hv
-        · cases hv; exact ⟨bits, hl, hk _ rfl⟩
-        · cases hv
+    | .rune, _, v, _, hload, hk => ⟨v, hload, hk _ rfl⟩
     | .void, _, (), _, _, hk => hk () trivial
     | .done, _, (), _, _, hk => hk () trivial
     | .never, _, v, _, _, _ => nomatch v

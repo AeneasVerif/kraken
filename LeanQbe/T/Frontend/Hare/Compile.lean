@@ -21,16 +21,19 @@ operator, expression, function, and acyclic `ClosedModule` into `LeanQbe.T.Modul
   * Two's-complement wrapping `+`, `-`, `*`, unary `-`; bitwise `&`/`|`/`^`/`~`;
   * Exact §6.7.37 `/` and `%` (`sdiv`/`udiv`/`srem`/`urem`);
   * Exact §6.7.39 `<<` and `>>` with signed negative-count direction flipping;
-  * All 16 `CastOp`s including runtime null checks (`.exit "hare_abort" [6#32]`) and
-    checked tagged-union narrowing (`.exit "hare_abort" [5#32]`).
+  * All 16 `CastOp`s: zero-cost `:` type casts (`uintptrToPtr`, `u32ToRune`, etc., §6.7.36.3)
+    plus checked `as` assertions (`nullableToPtr` `.exit "hare_abort" [6#32]` and
+    `taggedNarrow` `.exit "hare_abort" [5#32]`, §6.7.36.14).
 - **Exact LP64 `Mem 64` load/store & bounds-checked slices:**
-  `deref`, `store`, `sliceIndex` (`.indexOob = 3`), `sliceStore` (`.indexOob = 3`),
-  and `subslice` (`.sliceOob = 4`), matching `loadHare`/`storeMemHare` bit-for-bit.
+  `deref`, `store`, `sliceIndex` (`.indexOob = 3`), `sliceStore` (`.indexOob = 3` before RHS
+  evaluation, §6.7.26.6 / §6.7.47.12), and `subslice` (`.sliceOob = 4`), matching
+  `loadHare`/`storeMemHare` bit-for-bit.
 - **Exact control flow & lexical block-scoped LIFO `defer_`:**
   Strict left-to-right evaluation; join-point sharing (`withJoin`) preventing exponential
   code duplication across `if_`/`switch_`/`match_`/`matchNull`/`block`/`loop`; LIFO
-  unwinding on normal completion, `return`, `yield`, `break`, `continue`, and `?`;
-  immediate `.exit "hare_abort" [code]` skipping all `defer`s on `abort` / `assert` / `!`.
+  unwinding on normal completion, `return`, `yield`, `break`, `continue`, `?`, and calls to
+  `never`-returning functions (§6.7.49.9); immediate `.exit "hare_abort" [code]` skipping
+  all `defer`s on runtime aborts (`harec` `gen_fixed_abort`).
 - **Acyclic module compilation (`ClosedModule.toT`):**
   Emits a `LeanQbe.T.Module` with `externs := []`, `exits := ["hare_abort"]`, and
   collision-free function names preserving distinct source names verbatim.
@@ -215,9 +218,7 @@ def emitCastOp {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | _, _, .ptrToUintptr _, x, k => k x
   | _, _, .nullablePtrToUintptr _, x, k => k x
   | _, _, .uintptrToNullablePtr _, x, k => k x
-  | _, _, .uintptrToPtr _, (addr, ()), k =>
-      .let_ (op2 (.cmp .eq qi64) addr (.imm 0#64)) fun (isNull, ()) =>
-      .jnz (.var isNull) (emitAbort .nullCastFail) (k (addr, ()))
+  | _, _, .uintptrToPtr _, x, k => k x
   | _, _, .ptrToNullable _, x, k => k x
   | _, _, .nullToNullable _, (), k => k (.imm 0#64, ())
   | _, _, .nullableToPtr _, (addr, ()), k =>
@@ -253,7 +254,7 @@ mutual
     | .bool, (x, ()), pat, onEq, onNe =>
         if pat then .jnz x onEq onNe else .jnz x onNe onEq
     | .rune, (x, ()), pat, onEq, onNe =>
-        .let_ (op2 (.cmp .eq qi32) x (.imm pat.bits)) fun (b, ()) => .jnz (.var b) onEq onNe
+        .let_ (op2 (.cmp .eq qi32) x (.imm pat)) fun (b, ()) => .jnz (.var b) onEq onNe
     | .void, (), (), onEq, _ => onEq
     | .done, (), (), onEq, _ => onEq
     | .never, (), pat, _, _ => nomatch pat
@@ -456,6 +457,15 @@ def unwindT {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | _ + 1, [], next => next
   | n + 1, d :: ds, next => d (unwindT n ds next)
 
+/-- Unwind active `cds` before `next` iff callee return type `r` is `.never` (§6.7.49.9–10). -/
+@[reducible] def unwindIfNeverT {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (r : HareTy) (cds : List (QExpr V L rs → QExpr V L rs))
+    (next : QExpr V L rs) : QExpr V L rs :=
+  match r with
+  | .never => unwindT cds.length cds next
+  | .int _ | .bool | .rune | .void | .done | .null | .ptr _ | .nullablePtr _
+  | .slice _ | .err _ | .alias _ _ | .tuple _ | .struct _ _ _ | .tagged _ => next
+
 mutual
   /-- Structural PHOAS-to-PHOAS compiler for Hare Core expressions. -/
   def compileExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
@@ -514,13 +524,13 @@ mutual
     | _, _, cds, k, retK, .sliceStore (t := elemTy) eS eI eV =>
         compileExpr (t := .slice elemTy) cds (fun (d, l, _, ()) =>
           compileExpr (t := .size) cds (fun (idx, ()) =>
-            compileExpr cds (fun v =>
-              .let_ (op2 (.cmp .ult qi64) idx l) fun (inB, ()) =>
-              .jnz (.var inB)
-                (.let_ (op2 (.mul qi64) idx (.imm (BitVec.ofNat 64 elemTy.stride))) fun (off, ()) =>
-                 .let_ (op2 (.add qi64) d (.var off)) fun (ea, ()) =>
-                   emitStoreHare elemTy (.var ea) v (k ()))
-                (emitAbort .indexOob)) retK eV) retK eI) retK eS
+            .let_ (op2 (.cmp .ult qi64) idx l) fun (inB, ()) =>
+            .jnz (.var inB)
+              (compileExpr cds (fun v =>
+                .let_ (op2 (.mul qi64) idx (.imm (BitVec.ofNat 64 elemTy.stride))) fun (off, ()) =>
+                .let_ (op2 (.add qi64) d (.var off)) fun (ea, ()) =>
+                  emitStoreHare elemTy (.var ea) v (k ())) retK eV)
+              (emitAbort .indexOob)) retK eI) retK eS
     | _, .slice elemTy, cds, k, retK, .subslice eS eLo eHi =>
         compileExpr (t := .slice elemTy) cds (fun (d, l, c, ()) =>
           compileExpr (t := .size) cds (fun (lo, ()) =>
@@ -579,12 +589,13 @@ mutual
     | _, _, cds, k, retK, .defer_ cleanup body =>
         let runCleanup : QExpr V L rs → QExpr V L rs := fun next =>
           withJoinUnit next fun jAfter =>
-            compileExpr [] (fun _ => jAfter) (fun _ => jAfter) cleanup
+            compileExpr [] (fun _ => jAfter) (fun _ => .hlt) cleanup
         compileExpr (runCleanup :: cds) (fun v => runCleanup (k v)) retK body
     | _, r, cds, k, retK, .call (as := as) f args =>
         compileExprList cds (fun argTup =>
-          .call f (as := HareTy.toQbeTysList as) (bs := r.toQbeTys) (joinArgTup argTup)
-            fun res => k (tupVarsToArgs res)) retK args
+          unwindIfNeverT r cds
+            (.call f (as := HareTy.toQbeTysList as) (bs := r.toQbeTys) (joinArgTup argTup)
+              fun res => k (tupVarsToArgs res))) retK args
 
   /-- Strict left-to-right compiler for ordered argument / tuple-element expression lists. -/
   def compileExprList {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :

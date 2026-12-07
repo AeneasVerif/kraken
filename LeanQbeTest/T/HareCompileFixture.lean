@@ -44,6 +44,13 @@ def errOvf : HareTy := .alias "err_overflow" (.err .void)
 def errNeg : HareTy := .alias "err_neg" (.err .void)
 def errOob : HareTy := .alias "err_oob" (.err .void)
 
+-- HF-04 (§6.6.9.1, §6.7.36.3): `rune` as 32-bit `u32` codepoint without surrogate/range UB
+def runeRoundTripStoreFn : Func [.ptr .rune, .u32] .u32 :=
+  fun _ _ _ (p, x, ()) =>
+    letₕ r := .cast .u32ToRune (.var x);
+    .store (.var p) (.var r) ;ₕ
+    .cast .runeToU32 (.deref (.var p))
+
 -- Program 1: Wrapping arithmetic & §6.7.39 negative-shift flip
 def wrapAddOneFn : Func [.i32] .i32 :=
   fun _ _ _ (x, ()) => .var x +ₕ i32 1#32
@@ -66,6 +73,28 @@ def sliceGetAtLenFn : Func [.slice .u64] .u64 :=
 
 def subsliceBadFn : Func [.slice .u64] (.slice .u64) :=
   fun _ _ _ (s, ()) => .subslice (.var s) (size 2#64) (size 1#64)
+
+-- HF-06: `harec`-matching sub-slice capacity `s.cap - lo`
+def subsliceCapFn : Func [.slice .u64] (.slice .u64) :=
+  fun _ _ _ (s, ()) => .subslice (.var s) (size 2#64) (size 3#64)
+
+-- HF-02 (§6.7.26.6, §6.7.47.12): `s[i] = v` bounds-checks `s[i]` BEFORE evaluating RHS `v`
+abbrev VoidOrZeroErrTy : HareTy := .tagged [.void, errZero]
+
+def storeOobRhsPart : ErrPartition [.u64, errZero] [.u64] VoidOrZeroErrTy :=
+  .ok rfl (.err rfl (.union (.there .here)) .nil)
+
+def sliceStoreOobBeforeRhsFn :
+    Func [.slice .u64, .tagged [.u64, errZero]] VoidOrZeroErrTy :=
+  fun _ _ _ (s, r, ()) =>
+    .sliceStore (.var s) (.sliceLen (.var s)) (Expr.tryProp storeOobRhsPart (.var r)) ;ₕ
+    .mkTagged .here Expr.voidLit
+
+def sliceStoreAtFn :
+    Func [.slice .u64, .size, .tagged [.u64, errZero]] VoidOrZeroErrTy :=
+  fun _ _ _ (s, i, r, ()) =>
+    .sliceStore (.var s) (.var i) (Expr.tryProp storeOobRhsPart (.var r)) ;ₕ
+    .mkTagged .here Expr.voidLit
 
 -- Program 3: Tagged unions, `!T` errors, `match`, `?` propagation, & `!` assertion
 abbrev DivResTy : HareTy := .tagged [.i32, errZero, errOvf]
@@ -176,13 +205,29 @@ def deferTryPropFn : Func [.ptr .u64, TryDeferTy] TryDeferTy :=
     letₕ v := Expr.tryProp tryDeferPart (.var r);
     .mkTagged .here (.var v +ₕ u64 1#64)
 
--- Program 6: `nullable *T`, `matchNull`, & `as *T` abort
+-- HF-01 (§6.7.49.9): calling a `never`-returning function unwinds active `defer`s after args
+def deferNeverCallMod : ClosedModule [([.ptr .u64], .void)] :=
+  fun _ _ _ =>
+    .letFn (as := [.u64]) (r := .never) "die"
+      (fun (_, ()) => .abort .abortCall)
+      fun fDie =>
+    .letFn (as := [.ptr .u64]) (r := .void) "caller"
+      (fun (p, ()) =>
+        deferₕ logDigit p 1#64;
+        .absurd (call1 fDie (logDigit p 2#64 ;ₕ u64 0#64)))
+      fun fCaller =>
+    .export_ (fCaller, ())
+
+-- Program 6: `nullable *T`, `matchNull`, `as *T` abort, & `HF-03` `uintptr -> *T` UB cast
 def nullableDerefOrFn : Func [.nullablePtr .u64, .u64] .u64 :=
   fun _ _ _ (p, d, ()) =>
     .matchNull (.var p) (.var d) (fun q => .deref (.var q))
 
 def castNonNullDerefFn : Func [.nullablePtr .u64] .u64 :=
   fun _ _ _ (p, ()) => .deref (.cast (.nullableToPtr .u64) (.var p))
+
+def uintptrToPtrFn : Func [.uintptr] (.ptr .u64) :=
+  fun _ _ _ (a, ()) => .cast (.uintptrToPtr .u64) (.var a)
 
 -- Program 7: 3-function acyclic `ClosedModule` (`safe_read` → `read_and_log` → `entry`)
 abbrev ReadResTy : HareTy := .tagged [.u64, errOob]
@@ -237,12 +282,17 @@ def hareCount64Fn : Func [.u64, .u64] .u64 :=
 
 /-! ## 2. Compiled `LeanQbe.T.Module`s -/
 
+def runeRoundTripStoreMod : QMod := runeRoundTripStoreFn.toModule "rune_roundtrip_store"
 def wrapAddOneMod : QMod := wrapAddOneFn.toModule "wrap_add_one"
 def shlSignedMod : QMod := shlSignedFn.toModule "shl_i32"
 def shlUnsignedMod : QMod := shlUnsignedBySignedFn.toModule "shl_u32_by_i32"
 def sliceSumMod : QMod := sliceSumFn.toModule "slice_sum"
 def sliceGetAtLenMod : QMod := sliceGetAtLenFn.toModule "slice_get_at_len"
 def subsliceBadMod : QMod := subsliceBadFn.toModule "subslice_bad"
+def subsliceCapMod : QMod := subsliceCapFn.toModule "subslice_cap"
+def sliceStoreOobBeforeRhsMod : QMod :=
+  sliceStoreOobBeforeRhsFn.toModule "slice_store_oob_before_rhs"
+def sliceStoreAtMod : QMod := sliceStoreAtFn.toModule "slice_store_at"
 def checkedDivMod : QMod := checkedDivFn.toModule "checked_div"
 def classifyDivResMod : QMod := classifyDivResFn.toModule "classify_div_res"
 def propagateDivMod : QMod := propagateDivFn.toModule "propagate_div"
@@ -254,8 +304,10 @@ def deferReturnOrderMod : QMod := deferReturnOrderFn.toModule "defer_return_orde
 def deferScopedYieldMod : QMod := deferScopedYieldFn.toModule "defer_scoped_yield"
 def deferAbortMod : QMod := deferAbortFn.toModule "defer_abort"
 def deferTryPropMod : QMod := deferTryPropFn.toModule "defer_try_prop"
+def deferNeverCallTMod : QMod := deferNeverCallMod.toT
 def nullableDerefOrMod : QMod := nullableDerefOrFn.toModule "nullable_deref_or"
 def castNonNullDerefMod : QMod := castNonNullDerefFn.toModule "cast_nonnull_deref"
+def uintptrToPtrMod : QMod := uintptrToPtrFn.toModule "uintptr_to_ptr"
 def harePipelineTMod : QMod := harePipelineMod.toT
 
 def hareCount64T : Fn := hareCount64Fn.toFn "hare_count"
@@ -263,11 +315,18 @@ def hareCount64Mod : QMod := ⟨[hareCount64T], [], []⟩
 def hareCount64Env : LeanQbe.T.Env := fnEnv "hare_count" hareCount64Fn.wp
 
 def allCompiledHareMods : List QMod :=
-  [ wrapAddOneMod, shlSignedMod, shlUnsignedMod, sliceSumMod, sliceGetAtLenMod,
-    subsliceBadMod, checkedDivMod, classifyDivResMod, propagateDivMod, assertDivMod,
-    switchClassifyMod, iterCountdownMod, deferLifoNormalMod, deferReturnOrderMod,
-    deferScopedYieldMod, deferAbortMod, deferTryPropMod, nullableDerefOrMod,
-    castNonNullDerefMod, harePipelineTMod, hareCount64Mod ]
+  [ runeRoundTripStoreMod, wrapAddOneMod, shlSignedMod, shlUnsignedMod, sliceSumMod,
+    sliceGetAtLenMod, subsliceBadMod, subsliceCapMod, sliceStoreOobBeforeRhsMod, sliceStoreAtMod,
+    checkedDivMod, classifyDivResMod, propagateDivMod, assertDivMod, switchClassifyMod,
+    iterCountdownMod, deferLifoNormalMod, deferReturnOrderMod, deferScopedYieldMod, deferAbortMod,
+    deferTryPropMod, deferNeverCallTMod, nullableDerefOrMod, castNonNullDerefMod, uintptrToPtrMod,
+    harePipelineTMod, hareCount64Mod ]
+
+def neverCallerSpec : FnSpec [.ptr .u64] .void :=
+  fun (p, ()) m _ A =>
+    ∃ (R : Mem 64 → Prop),
+      (cell64 p.addr 0#64 ⋆ R) m ∧
+      (∀ m', (cell64 p.addr 21#64 ⋆ R) m' → A .abortCall m')
 
 def entrySpec : FnSpec [.slice .u64, .size, .ptr .u64] .u64 :=
   fun (s, i, log, ()) m Q _ =>
@@ -308,7 +367,45 @@ private def readAndLogSpec : FnSpec [.slice .u64, .size, .ptr .u64] ReadResTy :=
         else
           Q (ValTagged.inj (ts := [.u64, errOob]) (.there .here) ()) m')
 
+private def dieSpec : FnSpec [.u64] .never :=
+  fun (_, ()) m _ A => A .abortCall m
+
 public section
+
+theorem deferNeverCallMod_wf : deferNeverCallMod.Wf := by
+  hare_wf <;> (dsimp only; first | exact .nil | simp)
+
+theorem deferNeverCallMod_wp : deferNeverCallMod.Wp (neverCallerSpec, ()) := by
+  unfold ClosedModule.Wp deferNeverCallMod Module.Wp
+  refine ⟨dieSpec, ?_, neverCallerSpec, ?_, ?_⟩
+  · rintro ⟨_, ⟨⟩⟩ m _ A hA
+    exact hA
+  · rintro ⟨p, ⟨⟩⟩ m Q A ⟨R, hm, hA⟩
+    unfold Func.wpBody logDigit
+    dsimp only [Expr.Wp, ExprList.Wp, Expr.seq, BinOp.wp, unwindIfNever, unwind]
+    refine ⟨0#64, loadHare_cell64 hm, ?_⟩
+    obtain ⟨hok1, hm1⟩ := store_cell64 (0#64 * 10#64 + 2#64) hm
+    refine ⟨hok1, ?_⟩
+    refine ⟨2#64, loadHare_cell64 (by simpa using hm1), ?_⟩
+    obtain ⟨hok2, hm2⟩ := store_cell64 (2#64 * 10#64 + 1#64) hm1
+    refine ⟨hok2, ?_⟩
+    dsimp only [unwind, dieSpec]
+    exact ⟨neverPost, fun a m'' => a = .abortCall ∧ (cell64 p.addr 21#64 ⋆ R) m'',
+      ⟨rfl, by simpa using hm2⟩, fun v _ _ => Empty.elim v,
+      fun _ m'' ⟨ha, hm''⟩ => ha ▸ hA m'' hm''⟩
+  · exact TRel.cons
+      (f := fun sig : FnSig => FnSpec sig.1 sig.2)
+      (g := fun sig : FnSig => FnSpec sig.1 sig.2)
+      (a := ([.ptr .u64], .void)) (as := [])
+      (fun _ _ _ _ h => h) .nil
+
+/-- `ClosedModule.toT_ok` instantiation on `deferNeverCallMod` (`HF-01` + `HF-07`). -/
+theorem deferNeverCallMod_toT_ok :
+    ∃ Γ : LeanQbe.T.Env,
+      ModuleOk Γ deferNeverCallTMod ∧
+      TRel (fun sig spec sym => FnOk Γ sig.1 sig.2 spec sym)
+        (neverCallerSpec, ()) deferNeverCallMod.exportSyms :=
+  deferNeverCallMod.toT_ok deferNeverCallMod_wf deferNeverCallMod_wp
 
 theorem harePipelineMod_wf : harePipelineMod.Wf := by
   hare_wf <;> (dsimp only; first | exact .nil | simp)

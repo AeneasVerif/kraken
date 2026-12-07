@@ -147,7 +147,7 @@ private theorem emitCastOp_callsOk (hex : hareAbortSym ∈ exits) {a b : HareTy}
   | intCast src dst =>
       exact emitIntWidthCast_callsOk allowed exits src.isSigned src.width dst.width x.1
         fun r => hk (r, ())
-  | uintptrToPtr _ | nullableToPtr _ => exact ⟨hex, hk _⟩
+  | nullableToPtr _ => exact ⟨hex, hk _⟩
   | taggedNarrow m => exact emitTaggedNarrow_callsOk allowed exits hex m x hk
   | _ => exact hk _
 
@@ -333,6 +333,15 @@ private theorem unwindT_callsOk :
       hds d List.mem_cons_self _
         (unwindT_callsOk (fun d' hd' => hds d' (List.mem_cons_of_mem _ hd')) he)
 
+private theorem unwindIfNeverT_callsOk (r : HareTy)
+    {ds : List (QExpr UV UL rs → QExpr UV UL rs)}
+    (hds : ∀ d ∈ ds, DeferCallsOk allowed exits d)
+    {e : QExpr UV UL rs} (he : e.callsOk allowed exits) :
+    (unwindIfNeverT r ds e).callsOk allowed exits := by
+  cases r with
+  | never => exact unwindT_callsOk allowed exits hds he
+  | _ => exact he
+
 /-! ## 2. Expression `callsOk` Theorem -/
 
 mutual
@@ -400,9 +409,9 @@ mutual
     | _, _, _, _, _, _, _, .sliceStore (t := elemTy) hs hi hv => fun hGf hcds hk hret =>
         compileExpr_callsOk hex hs hGf hcds (fun _ =>
           compileExpr_callsOk hex hi hGf hcds (fun _ =>
-            compileExpr_callsOk hex hv hGf hcds
-              (fun v => ⟨emitStoreHare_callsOk allowed exits elemTy _ v (hk ()), hex⟩) hret) hret)
-          hret
+            ⟨compileExpr_callsOk hex hv hGf hcds
+              (fun v => emitStoreHare_callsOk allowed exits elemTy _ v (hk ())) hret,
+             hex⟩) hret) hret
     | _, _, _, _, _, _, _, .subslice hs hlo hhi => fun hGf hcds hk hret =>
         compileExpr_callsOk hex hs hGf hcds (fun _ =>
           compileExpr_callsOk hex hlo hGf hcds (fun _ =>
@@ -448,10 +457,10 @@ mutual
     | _, _, _, _, _, _, _, .abort _ => fun _ _ _ _ => hex
     | _, _, _, _, _, _, _, .absurd he => fun hGf hcds _ hret =>
         compileExpr_callsOk hex he hGf hcds (fun _ => trivial) hret
-    | _, _, _, _, _, _, _, .defer_ hc hb => fun hGf hcds hk hret =>
+    | _, _, _, _, _, _, _, .defer_ _ _ hc hb => fun hGf hcds hk hret =>
         have hdok : DeferCallsOk allowed exits (fun next =>
             withJoinUnit next fun jAfter =>
-              compileExpr [] (fun _ => jAfter) (fun _ => jAfter) _) := fun next hnext =>
+              compileExpr [] (fun _ => jAfter) (fun _ => .hlt) _) := fun next hnext =>
           withJoinUnit_callsOk allowed exits hnext <|
             compileExpr_callsOk hex hc hGf (fun _ h => nomatch h) (fun _ => trivial)
               (fun _ => trivial)
@@ -461,8 +470,9 @@ mutual
             | head => exact hdok
             | tail _ hd' => exact hcds d hd')
           (fun v => hdok _ (hk v)) hret
-    | _, _, _, _, _, _, _, .call hm hes => fun hGf hcds hk hret =>
-        compileExprList_callsOk hex hes hGf hcds (fun _ => ⟨hGf _ hm, hk _⟩) hret
+    | _, r, _, _, _, _, _, .call hm hes => fun hGf hcds hk hret =>
+        compileExprList_callsOk hex hes hGf hcds
+          (fun _ => unwindIfNeverT_callsOk allowed exits r hcds ⟨hGf _ hm, hk _⟩) hret
 
   private theorem compileExprList_callsOk (hex : hareAbortSym ∈ exits) :
       {retTy : HareTy} → {ts : List HareTy} →
