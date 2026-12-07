@@ -501,7 +501,11 @@ public theorem prog_unsat_of_dimacs_unsat {progBytes : List UInt8} {vars : BinTr
         (UInt32.ofBitVec (sliceOffs.getD (u32At progBytes 5) 0#32)))) = some cnf ∧ cnf.Unsat) :
     ∀ prog' : BVLogicalExpr, BVProg.parse progBytes = some prog' → prog'.Unsat := by
   obtain ⟨cnf, hparse, hunsat⟩ := hkissat
-  rw [parseDimacs_encodeDimacs hvalid] at hparse
+  have hrt : parseDimacs (encodeDimacs (tseitin g marks
+      (UInt32.ofBitVec (sliceOffs.getD (u32At progBytes 5) 0#32)))) =
+      some (tseitin g marks (UInt32.ofBitVec (sliceOffs.getD (u32At progBytes 5) 0#32))) :=
+    Dimacs.parseDimacs_encodeDimacs hvalid
+  rw [hrt] at hparse
   injection hparse with heq
   subst heq
   exact prog_unsat_of_root_false hp hroot (tseitin_sound g hwf marks _ hunsat)

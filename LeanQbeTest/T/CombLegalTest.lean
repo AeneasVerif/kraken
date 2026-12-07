@@ -6,7 +6,9 @@ import LeanQbe.T.LegalCheck1
 import LeanQbe.T.LegalWfBaseLemmas1
 import LeanQbe.T.LegalWpBaseLemmas1
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Examples.LratBytesDimacsLemmas
+import LeanQbe.T.Examples.Dimacs.RoundTrip
+import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
+import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
 import LeanQbe.T.Logic.MemLemmas
 
 /-!

@@ -3,8 +3,7 @@ module
 public import Std.Sat.CNF
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.LratBytes
-public import LeanQbe.T.Examples.LratBytesDimacsLemmas
-import LeanQbe.T.Examples.Dimacs.RoundTrip
+public import LeanQbe.T.Examples.Dimacs.RoundTrip
 
 /-!
 # Pure Backward-Sweep COI, Per-Clause `tseitin_sound`, and DIMACS Bridge (`Bitblast.Ref.Tseitin`)
@@ -553,6 +552,6 @@ theorem parseDimacs_encodeDimacs_tseitin {g : Aig} (hwf : g.Wf) (marks : Array B
     (hvar : g.A + 1 + g.nodes.size < dimacsBound)
     (hcls : 4 * g.nodes.size + 1 < dimacsBound) :
     parseDimacs (encodeDimacs (tseitin g marks root)) = some (tseitin g marks root) :=
-  parseDimacs_encodeDimacs (validDimacs_tseitin hwf marks hroot hvar hcls)
+  Dimacs.parseDimacs_encodeDimacs (validDimacs_tseitin hwf marks hroot hvar hcls)
 
 end LeanQbe.T.Examples.Bitblast.Ref.Tseitin

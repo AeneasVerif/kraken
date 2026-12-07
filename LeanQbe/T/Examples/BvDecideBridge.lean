@@ -2,7 +2,7 @@ module
 
 public import Std.Tactic.BVDecide.Reflect
 public import LeanQbe.T.Examples.LratBytes
-public import LeanQbe.T.Examples.LratBytesDimacsLemmas
+public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
@@ -146,7 +146,10 @@ theorem unsat_of_verifyBVExprWith (solve : ByteArray → UInt64 → UInt64)
   have hv : ValidDimacsCnf ((AIG.toCNF bv.bitblast.relabelNat).relabel (· + 1)) :=
     (validDimacsB_iff _).mp hvalid
   obtain ⟨cnf', hparse, hunsat⟩ := hsound _ fuel hsolve
-  rw [encodeDimacsBA_toList, parseDimacs_encodeDimacs hv] at hparse
+  have hrt : parseDimacs (encodeDimacs ((AIG.toCNF bv.bitblast.relabelNat).relabel (· + 1))) =
+      some ((AIG.toCNF bv.bitblast.relabelNat).relabel (· + 1)) :=
+    Dimacs.parseDimacs_encodeDimacs hv
+  rw [encodeDimacsBA_toList, hrt] at hparse
   cases hparse
   have hunsat0 : (AIG.toCNF bv.bitblast.relabelNat).Unsat :=
     (CNF.unsat_relabel_iff (fun _ _ heq => Nat.succ.inj heq)).mp hunsat

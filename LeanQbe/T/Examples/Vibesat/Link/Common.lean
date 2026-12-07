@@ -125,7 +125,7 @@ private theorem inlSeg_allFns_append : ∀ (xs ys : List InlSeg),
   | [], _ => rfl
   | x :: xs, ys => by simp [InlSeg.allFns, inlSeg_allFns_append xs ys]
 
-private theorem inlineFnsPlan_nil_plan : ∀ (cands fs : List Fn),
+public theorem inlineFnsPlan_nil_plan : ∀ (cands fs : List Fn),
     inlineFnsPlan [] cands fs = fs.map (fun f => (Fn.inline [] f).renorm)
   | _, [] => rfl
   | cands, f :: fs => by
