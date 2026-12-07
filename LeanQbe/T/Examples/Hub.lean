@@ -846,6 +846,9 @@ public import LeanQbe.T.Examples.Cec.Witness.Src.ParseAig
 public import LeanQbe.T.Examples.Cec.WitnessLinkedBridge
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
+public import LeanQbe.T.Examples.Cpc.Audit
+public import LeanQbe.T.Examples.Cpc.Wire.Format
+public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import LeanQbe.T.Examples.Dimacs.Format
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Examples.FastInterp.AriscaFi

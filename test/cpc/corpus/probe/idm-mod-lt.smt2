@@ -1,0 +1,5 @@
+(set-logic QF_NIA)
+(declare-const x Int)
+(assert (< (mod x 2) (- x (* 2 (div x 2)))))
+(check-sat)
+(get-proof)
