@@ -1021,7 +1021,7 @@ def lowerOpBody (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : L
       (c, cl, false, isZ, z32, killFlags I cl st1.flags, none, [], none)) <|>
     ((tryAluMemVar I st1 opN.code opN.args dsts).map fun (c, cl, z32) =>
       (c, cl, false, z32, z32, killFlags I cl st1.flags, none, [], none)) <|>
-    (pickPArgsCode I st1 (tupDstFlags dsts) opN.code opN.args fun pas =>
+    (pickPArgsCode I st1 (tupDstFlags dsts) opN.code 0 opN.args fun pas =>
       if dstVecs.isEmpty && (tupArgVecs pas).isEmpty then
         ((lowerOpAddrScr I st1 vh opN.code pas dsts).map fun (c, cl, scr, sa) =>
           let (fl, ex) := cmpOpFlags? I st1 opN.code opN.args pas dsts nv cl
@@ -1410,10 +1410,15 @@ def jnzSetup {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nl ipT ipE : Nat
     fuseJnzChoice I h fn nl ipT ipE st1 t e ft (fun inv l =>
       I.gpr.cmpZeroJcc (if inv then co.neg else co) w r l) fwd
   | .cmpZeroMem co w x aa cc =>
+    fuseJnzChoice I h fn nl ipT ipE st1 t e ft (fun inv l =>
+      I.gpr.cmpZeroMemJcc?.bind fun f => f (if inv then co.neg else co) w aa l) fwd <|>
     (I.gpr.cmpMem co w aa (.imm 0#w) (.flag cc)).map fun (cmpCode, cl) =>
       let fl := (cmpMemRes I st1 co w (.var x) (.immBits w 0#64) (.flag cc) cmpCode cl).2.2.1
       finishCmpJnz I h fn nl ipT ipE st1 t e ft fwd cc cmpCode cl fl
   | .cmpZeroMemZext co w x rb ri sc d cc =>
+    fuseJnzChoice I h fn nl ipT ipE st1 t e ft (fun inv l =>
+      I.gpr.cmpZeroMemZextIdxJcc?.bind fun f => f (if inv then co.neg else co) w rb ri sc d l)
+      fwd <|>
     (I.gpr.cmpMemZextIdx co w rb ri sc d (.imm 0#w) (.flag cc)).map fun (cmpCode, cl) =>
       let fl := (cmpMemRes I st1 co w (.var x) (.immBits w 0#64) (.flag cc) cmpCode cl).2.2.1
       finishCmpJnz I h fn nl ipT ipE st1 t e ft fwd cc cmpCode cl fl
@@ -1684,8 +1689,12 @@ def deferJnzNext {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nv nl ip : N
           match findJnzCond I h.nslots stAfter nv with
           | some (.flag _) => true
           | some (.cmpZero co w r) => (I.gpr.cmpZeroJcc co w r (lname fn nl)).isSome
-          | some (.cmpZeroMem _ _ _ _ cc)
-          | some (.cmpZeroMemZext _ _ _ _ _ _ _ cc)
+          | some (.cmpZeroMem co w _ aa cc) =>
+            h.dest.find? nv != some (.flag cc) ||
+              (I.gpr.cmpZeroMemJcc?.bind fun f => f co w aa (lname fn nl)).isSome
+          | some (.cmpZeroMemZext co w _ rb ri sc d cc) =>
+            h.dest.find? nv != some (.flag cc) ||
+              (I.gpr.cmpZeroMemZextIdxJcc?.bind fun f => f co w rb ri sc d (lname fn nl)).isSome
           | some (.cmpZeroFlag _ _ _ _ cc) => h.dest.find? nv != some (.flag cc)
           | some (.testImm neg w r mask) => (I.gpr.testJcc neg w r mask (lname fn nl)).isSome
           | _ => false

@@ -1670,13 +1670,21 @@ private theorem jnzSetup_clean (hcl : LabelClean I) {h : I.Hints} {fn : Sym} {nl
     dsimp only [jnzSetup] at hj
     exact fuseJnzChoice_clean (fun _ _ _ _ he => hcl.cmpZeroJcc _ _ _ _ _ _ he) hj
   | cmpZeroMem co w x aa cc =>
-    simp only [jnzSetup] at hj
+    simp only [jnzSetup, Option.orElse_eq_orElse, Option.orElse_eq_or] at hj
+    rcases Option.or_eq_some_iff.mp hj with hj | ⟨-, hj⟩
+    · refine fuseJnzChoice_clean (fun _ _ _ _ he => ?_) hj
+      obtain ⟨f, hf, he⟩ := Option.bind_eq_some_iff.mp he
+      exact hcl.cmpZeroMemJcc _ _ _ _ _ _ _ hf he
     obtain ⟨⟨c0, cl0⟩, hcm, he⟩ := Option.map_eq_some_iff.mp hj
     simp only [finishCmpJnz, Prod.mk.injEq] at he; rw [← he.2.2.1]
     exact fun l hl => (List.mem_append.mp hl).elim
       (hcl.cmpMem _ _ _ _ _ _ _ hcm l) (hcl.jcc _ _ l)
   | cmpZeroMemZext co w x rb ri sc d cc =>
-    simp only [jnzSetup] at hj
+    simp only [jnzSetup, Option.orElse_eq_orElse, Option.orElse_eq_or] at hj
+    rcases Option.or_eq_some_iff.mp hj with hj | ⟨-, hj⟩
+    · refine fuseJnzChoice_clean (fun _ _ _ _ he => ?_) hj
+      obtain ⟨f, hf, he⟩ := Option.bind_eq_some_iff.mp he
+      exact hcl.cmpZeroMemZextIdxJcc _ _ _ _ _ _ _ _ _ _ hf he
     obtain ⟨⟨c0, cl0⟩, hcm, he⟩ := Option.map_eq_some_iff.mp hj
     simp only [finishCmpJnz, Prod.mk.injEq] at he; rw [← he.2.2.1]
     exact fun l hl => (List.mem_append.mp hl).elim

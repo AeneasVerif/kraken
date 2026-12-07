@@ -261,14 +261,14 @@ theorem tryArg_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MDat
 theorem pickPArgsCode_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) {α : Type} {pref : List T.Cond}
     {sig₀ rs₀ : List Ty} (code : OpCode sig₀ rs₀) :
-    ∀ {sig : List Ty} {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
+    ∀ {idx : Nat} {sig : List Ty} {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
       {k : Tup (PArg T.Reg T.VReg T.Cond) sig → Option α} {res : α},
-    TRel (ArgRel G) args₁ args → pickPArgsCode T.toIsa st pref code args k = some res →
+    TRel (ArgRel G) args₁ args → pickPArgsCode T.toIsa st pref code idx args k = some res →
     ∃ pas, k pas = some res ∧ (∀ r ∈ tupArgGprs pas, r ∉ T.frame.scratch) ∧
       (∀ v ∈ tupArgVecs pas, v ∉ T.vec.vecScratch) ∧ TRel (T.mach.PArgHolds s) pas (vals args₁) :=
           by
-  intro sig args₁ args k res hrel h
-  induction hrel generalizing res with
+  intro idx sig args₁ args k res hrel h
+  induction hrel generalizing idx res with
   | nil => exact ⟨(), h, by simp [tupArgGprs], by simp [tupArgVecs], .nil⟩
   | cons ha _ ih =>
     simp only [pickPArgsCode] at h

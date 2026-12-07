@@ -2221,4 +2221,16 @@ def armPreferRegImm : {sig rs : List Ty} → OpCode sig rs → Nat → BitVec 64
 def armPreferStoreRegImm (n : Nat) (c64 : BitVec 64) : Bool :=
   c64.setWidth n != 0#n
 
+/-- Operand-position-aware `armPreferRegImm`: additionally prefers a live GPR for a constant
+shift LHS (argument `0`, e.g. `1 <<< x`, which otherwise needs a `MOV` into `.X16` before
+`LSLV`/`LSRV`/`ASRV`) and for the `select` constant `1` (`select c 1 (-1)` otherwise `MOV`s
+`1` into a scratch register for `CSNEG`). -/
+def armPreferRegImmArg {sig rs : List Ty} (code : OpCode sig rs) (idx n : Nat)
+    (c64 : BitVec 64) : Bool :=
+  armPreferRegImm code n c64 ||
+    match sig, rs, code with
+    | _, _, .shl (.bits _) | _, _, .lshr (.bits _) | _, _, .ashr (.bits _) => idx == 0
+    | _, _, .select (.bits _) => c64.setWidth n == 1#n
+    | _, _, _ => false
+
 end LeanQbe.T.Arm64

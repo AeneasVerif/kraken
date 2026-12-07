@@ -1093,24 +1093,6 @@ theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
 
 /-! ## 3. Struct-Cluster Anchoring (`pairAnchorCluster?`) Soundness -/
 
-theorem mkAddImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineData)
-    (p : Std.Rco Int64) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
-    (post : MachineState → Prop) :
-    ((mkAddImm64 rd rn imm).interp s p next jmp).All post ↔
-      (next (wr s rd ((s.regs.getXReg rn).toBitVec + BitVec.ofInt 64 imm.toInt))).All post := by
-  simp only [mkAddImm64, _root_.Directive.interp, Instr.interp, Operation.interp,
-    ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
-    Reg64s.getRegOrSp_reg64, RegWidth.bits, Effects.All, wr]
-
-theorem mkSubImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineData)
-    (p : Std.Rco Int64) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
-    (post : MachineState → Prop) :
-    ((mkSubImm64 rd rn imm).interp s p next jmp).All post ↔
-      (next (wr s rd ((s.regs.getXReg rn).toBitVec - BitVec.ofInt 64 imm.toInt))).All post := by
-  simp only [mkSubImm64, _root_.Directive.interp, Instr.interp, Operation.interp,
-    ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
-    Reg64s.getRegOrSp_reg64, RegWidth.bits, Effects.All, wr]
-
 private theorem shiftAnchor_addr_eq (xbv : BitVec 64) (o anchor : Int64) :
     BitVec.ofInt 64 ((xbv + BitVec.ofInt 64 anchor.toInt).signed + (o - anchor).toInt) =
       BitVec.ofInt 64 (xbv.signed + o.toInt) := by

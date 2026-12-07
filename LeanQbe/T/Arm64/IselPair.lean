@@ -19,6 +19,8 @@ Pure syntax peephole over `List Directive` (`Kraken.Directive Instr ConstExpr`) 
      (`MOVZ`/`MOVN`/`ORR_i` into `.W64` `Xd`), hoisted ahead of the fused `STP`.
    - Adjacent `LDR` pair separated by 1 non-conflicting unindexed `LDR`, or adjacent `STR` pair
      separated by 1 disjoint same-base unindexed `STR`, hoisted ahead of the fused `LDP`/`STP`.
+   - `ADD rd, rb, #imm; STR/LDR t1, [rd]; STR/LDR t2, [rb, #o3]` (`rd ≠ rb`) into
+     `[ADD rd, rb, #imm, STP/LDP t1, t2, [rb, #lo]]`, rebasing the first access to `[rb, #imm]`.
 
 Constraints enforced symmetrically with `Arm64.Asm.Encode.resolvePairOffset` and AArch64 hardware
 semantics:
@@ -287,14 +289,38 @@ def pairStep3Mem? (d1 d2 d3 : Directive) : Option (Directive × Directive) :=
     else none
   | _, _, _ => none
 
-/-- Combined `3 -> 2` peephole matcher (`indexed`, `movImm` hoist, and commuting `LDR`/`STR`). -/
+/-- Extract `(rd, rn, imm)` when `d` is the flag-free `ADD rd, rn, #imm` built by `mkAddImm64`. -/
+def addImm64? : Directive → Option (XReg × XReg × Int64)
+  | .instr ⟨.W64, .ADD_e (.low (.reg rd) .W64) (.low (.reg rn) .W64)
+      (.imm { imm := .int64 imm, shift := .S0 })⟩ => some (rd, rn, imm)
+  | _ => none
+
+/-- Match `ADD rd, rb, #imm; STR/LDR t1, [rd]; STR/LDR t2, [rb, #o3]` (`rd ≠ rb`) ->
+`[d1, STP/LDP [rb, #lo]]` by pairing the rebased first access `[rb, #imm]` with `[rb, #o3]`. -/
+def pairStep3Add? (d1 d2 d3 : Directive) : Option (Directive × Directive) :=
+  match addImm64? d1, pairCand? d2 with
+  | some (rd, rb, imm), some (.store w t1 b2 o2) =>
+    if rd ≠ rb ∧ b2 = .low (.reg rd) .W64 ∧ o2 = 0 then
+      (pairStep? (PairCand.store w t1 (.low (.reg rb) .W64) imm).toDir d3).map (d1, ·)
+    else none
+  | some (rd, rb, imm), some (.load w t1 b2 o2) =>
+    if rd ≠ rb ∧ b2 = .low (.reg rd) .W64 ∧ o2 = 0 then
+      (pairStep? (PairCand.load w t1 (.low (.reg rb) .W64) imm).toDir d3).map (d1, ·)
+    else none
+  | _, _ => none
+
+/-- Combined `3 -> 2` peephole matcher (`indexed`, `movImm` hoist, commuting `LDR`/`STR`, and
+`ADD`-rebased pairs). -/
 def pairStep3? (d1 d2 d3 : Directive) : Option (Directive × Directive) :=
   match pairStep3Idx? d1 d2 d3 with
   | some p => some p
   | none =>
     match pairStep3Mov? d1 d2 d3 with
     | some p => some p
-    | none => pairStep3Mem? d1 d2 d3
+    | none =>
+      match pairStep3Mem? d1 d2 d3 with
+      | some p => some p
+      | none => pairStep3Add? d1 d2 d3
 
 /-! ## Generalized Commuting Scan (`k ≤ 6`), Indexed-Addr CSE, and Struct-Cluster Anchoring -/
 
@@ -1238,8 +1264,8 @@ theorem pairChunks_paired (ds : List Directive) :
     (pairChunks ds).flatMap PairChunk.out = pairDirs ds := by
   cases ds with | nil => rfl | cons d rest => exact pairChunksAux_paired _ _
 
-/-- True iff `d` can be a memory operand (`d1`/`d2` of `pairStep?`, `d1`/`d3` of `pairStep3?`,
-or the final directive of `pairBlock?`). -/
+/-- True iff `d` can be a memory operand (`d1`/`d2` of `pairStep?`, `d1`/`d3` of `pairStep3?` or
+`d2` after an `ADD` in `pairStep3Add?`, or the final directive of `pairBlock?`). -/
 def isPairMemDir : Directive → Bool
   | .instr ⟨.W32, .STR _ _⟩ | .instr ⟨.W64, .STR _ _⟩
   | .instr ⟨.W32, .LDR _ (.addr _)⟩ | .instr ⟨.W64, .LDR _ (.addr _)⟩ => true
@@ -1319,6 +1345,15 @@ theorem pairCand_isPairMemDir {d : Directive} {c : PairCand} (h : pairCand? d = 
   cases c with
   | store w _ _ _ => cases w <;> rfl
   | load w _ _ _ => cases w <;> rfl
+
+private theorem pairCand_props {d : Directive} {c : PairCand}
+    (h : pairCand? d = some c) :
+    (∃ i, d = .instr i) ∧ isPairMidDir d = true ∧ isPairMemDir d = true := by
+  have hd := pairCand_toDir h
+  rw [hd]
+  cases c with
+  | store w _ _ _ => cases w <;> exact ⟨⟨_, rfl⟩, rfl, rfl⟩
+  | load w _ _ _ => cases w <;> exact ⟨⟨_, rfl⟩, rfl, rfl⟩
 
 private theorem pairStoreAux_isInstr {w : RegWidth} {s1 s2 : RegOrZr w}
     {b1 b2 : RegOrSp .W64} {o1 o2 : Int64} {dp : Directive}
@@ -1536,25 +1571,68 @@ private theorem pairStep3Mem_props {d1 d2 d3 dp1 dp2 : Directive}
         rcases hdp with ⟨rfl, hip2⟩
         exact ⟨hi1, hi2, hi3, hi2, hip2, hm1, hm2, hm3⟩
 
+theorem addImm64_eq {d : Directive} {rd rn : XReg} {imm : Int64}
+    (h : addImm64? d = some (rd, rn, imm)) : d = mkAddImm64 rd rn imm := by
+  revert h
+  fun_cases addImm64? d <;> intro h
+  · simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h; rfl
+  · contradiction
+
+private theorem pairStep3Add_props {d1 d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3Add? d1 d2 d3 = some (dp1, dp2)) :
+    (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
+    (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) ∧
+    isPairMidDir d1 = true ∧ isPairMemDir d2 = true ∧ isPairMidDir d2 = true ∧
+    isPairMemDir d3 = true := by
+  dsimp only [pairStep3Add?] at h
+  cases ha : addImm64? d1 with
+  | none => simp [ha] at h
+  | some a =>
+    rcases a with ⟨rd, rb, imm⟩
+    cases hc2 : pairCand? d2 with
+    | none => simp [ha, hc2] at h
+    | some c2 =>
+      obtain ⟨hi2, hmid2, hmem2⟩ := pairCand_props hc2
+      simp only [ha, hc2] at h
+      cases c2 <;> dsimp only at h <;> split at h <;> try cases h
+      all_goals
+        obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp h
+        simp only [Prod.mk.injEq] at heq; obtain ⟨rfl, rfl⟩ := heq
+        rw [addImm64_eq ha]
+        exact ⟨⟨_, rfl⟩, hi2, (pairStep_isInstr hq).2.1, ⟨_, rfl⟩, (pairStep_isInstr hq).2.2, rfl,
+          hmem2, hmid2, (pairStep_isPairMemDir hq).2⟩
+
 theorem pairStep3_props {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) :
     (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
     (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) ∧
-    isPairMemDir d1 = true ∧ isPairMidDir d2 = true ∧ isPairMemDir d3 = true := by
+    (isPairMemDir d1 = true ∨ isPairMidDir d1 = true ∧ isPairMemDir d2 = true) ∧
+    isPairMidDir d2 = true ∧ isPairMemDir d3 = true := by
   dsimp only [pairStep3?] at h
   cases h1 : pairStep3Idx? d1 d2 d3 with
   | some p =>
     simp only [h1, Option.some.injEq] at h; subst h
-    exact pairStep3Idx_props h1
+    obtain ⟨hi1, hi2, hi3, hp1, hp2, hm1, hm2, hm3⟩ := pairStep3Idx_props h1
+    exact ⟨hi1, hi2, hi3, hp1, hp2, .inl hm1, hm2, hm3⟩
   | none =>
     simp only [h1] at h
     cases h2 : pairStep3Mov? d1 d2 d3 with
     | some p =>
       simp only [h2, Option.some.injEq] at h; subst h
-      exact pairStep3Mov_props h2
+      obtain ⟨hi1, hi2, hi3, hp1, hp2, hm1, hm2, hm3⟩ := pairStep3Mov_props h2
+      exact ⟨hi1, hi2, hi3, hp1, hp2, .inl hm1, hm2, hm3⟩
     | none =>
       simp only [h2] at h
-      exact pairStep3Mem_props h
+      cases h3 : pairStep3Mem? d1 d2 d3 with
+      | some p =>
+        simp only [h3, Option.some.injEq] at h; subst h
+        obtain ⟨hi1, hi2, hi3, hp1, hp2, hm1, hm2, hm3⟩ := pairStep3Mem_props h3
+        exact ⟨hi1, hi2, hi3, hp1, hp2, .inl hm1, hm2, hm3⟩
+      | none =>
+        simp only [h3] at h
+        obtain ⟨hi1, hi2, hi3, hp1, hp2, hm1, hM2, hm2, hm3⟩ := pairStep3Add_props h
+        exact ⟨hi1, hi2, hi3, hp1, hp2, .inr ⟨hm1, hM2⟩, hm2, hm3⟩
 
 theorem pairStep3_isInstr {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) :
@@ -1624,15 +1702,6 @@ private theorem otherLoadRW_props {d : Directive} {p : List XRegOrSp × Option X
       | addr _ => exact ⟨⟨_, rfl⟩, rfl⟩
     | _ =>
       first | (simp [otherLoadRW?] at h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
-
-private theorem pairCand_props {d : Directive} {c : PairCand}
-    (h : pairCand? d = some c) :
-    (∃ i, d = .instr i) ∧ isPairMidDir d = true ∧ isPairMemDir d = true := by
-  have hd := pairCand_toDir h
-  rw [hd]
-  cases c with
-  | store w _ _ _ => cases w <;> exact ⟨⟨_, rfl⟩, rfl, rfl⟩
-  | load w _ _ _ => cases w <;> exact ⟨⟨_, rfl⟩, rfl, rfl⟩
 
 private theorem dirCommutesWithCand_props {c : PairCand} {d : Directive}
     (h : dirCommutesWithCand c d = true) : (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
@@ -2353,140 +2422,5 @@ theorem pairBlock_props {orig out : List Directive} (h : pairBlock? orig = some 
         | none =>
           simp only [h4] at h
           exact pairWindow_props h
-
-/-- Extract the label name if a directive is `.label l`. -/
-def dirLabelOf? : Directive → Option String
-  | .label l => some l
-  | _ => none
-
-private theorem filterMap_dirLabel_nil_of_instrs {ds : List Directive}
-    (h : ∀ d ∈ ds, ∃ i, d = .instr i) : ds.filterMap dirLabelOf? = [] := by
-  induction ds with
-  | nil => rfl
-  | cons d rest ih =>
-    obtain ⟨i, rfl⟩ := h d List.mem_cons_self
-    simp only [List.filterMap_cons, dirLabelOf?]
-    exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
-
-private theorem chunkList_filterMap_label (cs : List PairChunk) :
-    (cs.flatMap PairChunk.out).filterMap dirLabelOf? =
-      (cs.flatMap PairChunk.orig).filterMap dirLabelOf? := by
-  induction cs with
-  | nil => rfl
-  | cons c cs ih =>
-    simp only [List.flatMap_cons, List.filterMap_append]
-    cases c with
-    | single d =>
-      cases d <;> simp [PairChunk.out, PairChunk.orig, dirLabelOf?, ih]
-    | paired d1 d2 dp h =>
-      obtain ⟨⟨i1, rfl⟩, ⟨i2, rfl⟩, ⟨ip, rfl⟩⟩ := pairStep_isInstr h
-      simp only [PairChunk.out, PairChunk.orig, List.filterMap_cons, List.filterMap_nil,
-        dirLabelOf?, List.nil_append, ih]
-    | paired3 d1 d2 d3 dp1 dp2 h =>
-      obtain ⟨⟨i1, rfl⟩, ⟨i2, rfl⟩, ⟨i3, rfl⟩, ⟨ip1, rfl⟩, ⟨ip2, rfl⟩⟩ := pairStep3_isInstr h
-      simp only [PairChunk.out, PairChunk.orig, List.filterMap_cons, List.filterMap_nil,
-        dirLabelOf?, List.nil_append, ih]
-    | block orig out h =>
-      obtain ⟨_, _, horig, hout, _⟩ := pairBlock_props h
-      simp only [PairChunk.out, PairChunk.orig,
-        filterMap_dirLabel_nil_of_instrs (fun d hd => (horig d hd).1),
-        filterMap_dirLabel_nil_of_instrs hout, List.nil_append, ih]
-
-theorem pairDirs_filterMap_label (ds : List Directive) :
-    (pairDirs ds).filterMap dirLabelOf? = ds.filterMap dirLabelOf? := by
-  rw [← pairChunks_paired ds]
-  have h1 := chunkList_filterMap_label (pairChunks ds)
-  rw [pairChunks_orig ds] at h1
-  exact h1
-
-theorem label_mem_pairDirs_iff (ds : List Directive) (l : String) :
-    Kraken.Directive.label l ∈ pairDirs ds ↔ Kraken.Directive.label l ∈ ds := by
-  have h1 : Kraken.Directive.label l ∈ pairDirs ds ↔
-      l ∈ (pairDirs ds).filterMap dirLabelOf? := by
-    simp only [List.mem_filterMap, dirLabelOf?]
-    constructor
-    · intro hl; exact ⟨.label l, hl, rfl⟩
-    · rintro ⟨d, hd, hdl⟩; cases d <;> simp_all
-  have h2 : Kraken.Directive.label l ∈ ds ↔ l ∈ ds.filterMap dirLabelOf? := by
-    simp only [List.mem_filterMap, dirLabelOf?]
-    constructor
-    · intro hl; exact ⟨.label l, hl, rfl⟩
-    · rintro ⟨d, hd, hdl⟩; cases d <;> simp_all
-  rw [h1, h2, pairDirs_filterMap_label ds]
-
-private theorem filterMap_dirLabel_pos {xs : List Directive} {l : String} :
-    0 < (xs.filterMap dirLabelOf?).count l ↔
-      ∃ (k : Nat), xs[k]? = some (Kraken.Directive.label l) := by
-  rw [List.count_pos_iff, List.mem_filterMap]
-  constructor
-  · rintro ⟨d, hd, hdl⟩
-    cases d with
-    | label s =>
-      simp only [dirLabelOf?, Option.some.injEq] at hdl; subst hdl
-      exact List.getElem?_of_mem hd
-    | _ => cases hdl
-  · rintro ⟨k, hk⟩; exact ⟨.label l, List.mem_of_getElem? hk, rfl⟩
-
-private theorem filterMap_dirLabel_ge2 {xs : List Directive} {i j : Nat} {l : String}
-    (hi : xs[i]? = some (Kraken.Directive.label l))
-    (hj : xs[j]? = some (Kraken.Directive.label l)) (hne : i ≠ j) :
-    2 ≤ (xs.filterMap dirLabelOf?).count l := by
-  induction xs generalizing i j with
-  | nil => simp at hi
-  | cons d ds ih =>
-    cases i with
-    | zero =>
-      cases j with
-      | zero => exact absurd rfl hne
-      | succ j' =>
-        simp only [List.getElem?_cons_zero, Option.some.injEq] at hi; rcases hi with rfl
-        have hpos := filterMap_dirLabel_pos.mpr ⟨j', hj⟩
-        simp only [List.filterMap_cons, dirLabelOf?, List.count_cons, beq_self_eq_true, ↓reduceIte]
-        omega
-    | succ i' =>
-      cases j with
-      | zero =>
-        simp only [List.getElem?_cons_zero, Option.some.injEq] at hj; rcases hj with rfl
-        have hpos := filterMap_dirLabel_pos.mpr ⟨i', hi⟩
-        simp only [List.filterMap_cons, dirLabelOf?, List.count_cons, beq_self_eq_true, ↓reduceIte]
-        omega
-      | succ j' =>
-        simp only [List.getElem?_cons_succ] at hi hj
-        have := ih hi hj (fun h => hne (congrArg Nat.succ h))
-        cases d <;> simp only [List.filterMap_cons, dirLabelOf?, List.count_cons] <;> omega
-
-private theorem filterMap_dirLabel_le1 {xs : List Directive} {l : String}
-    (hu : ∀ (i j : Nat), xs[i]? = some (Kraken.Directive.label l) →
-      xs[j]? = some (Kraken.Directive.label l) → i = j) :
-    (xs.filterMap dirLabelOf?).count l ≤ 1 := by
-  induction xs with
-  | nil => simp
-  | cons d ds ih =>
-    cases d with
-    | label s =>
-      by_cases hs : s = l
-      · subst hs
-        by_cases hnz : (ds.filterMap dirLabelOf?).count s = 0
-        · simp [dirLabelOf?, hnz]
-        · rcases filterMap_dirLabel_pos.mp (Nat.pos_of_ne_zero hnz) with ⟨k, hk⟩
-          exact absurd (hu 0 (k + 1) rfl hk) (Nat.zero_ne_add_one k)
-      · have ih' := ih fun i j hi hj => Nat.succ.inj (hu (i + 1) (j + 1) hi hj)
-        simp [dirLabelOf?, List.count_cons, beq_false_of_ne hs, ih']
-    | _ =>
-      exact (by simpa [List.filterMap_cons, dirLabelOf?] using ih fun i j hi hj =>
-        Nat.succ.inj (hu (i + 1) (j + 1) hi hj))
-
-theorem pairDirs_labelsUnique (ds : List Directive)
-    (hu : ∀ (i j : Nat) (l : String), ds[i]? = some (Kraken.Directive.label l) →
-      ds[j]? = some (Kraken.Directive.label l) → i = j) :
-    ∀ (i j : Nat) (l : String), (pairDirs ds)[i]? = some (Kraken.Directive.label l) →
-      (pairDirs ds)[j]? = some (Kraken.Directive.label l) → i = j := by
-  intro i j l hi hj
-  by_cases hne : i = j
-  · exact hne
-  · have hge := filterMap_dirLabel_ge2 hi hj hne
-    have hle := filterMap_dirLabel_le1 (l := l) fun i' j' hi' hj' => hu i' j' l hi' hj'
-    rw [pairDirs_filterMap_label ds] at hge
-    omega
 
 end LeanQbe.T.Arm64
