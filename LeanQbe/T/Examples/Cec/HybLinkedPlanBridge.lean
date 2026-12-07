@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.Wasm.HostGuestLink
 public import LeanQbe.T.Examples.Cec.HybLink
+import LeanQbe.T.Examples.Cec.PlanLinkHelpers
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -46,20 +47,8 @@ open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Spec.ArtBridge
 open LeanQbe.T.Examples.Cec.Proofs.HybFull
 open LeanQbe.T.Examples.Cec.HybLink
+open LeanQbe.T.Examples.Cec.PlanLinkHelpers (ofTable_elim_nodup)
 open Kraken
-
-private theorem ofTable_elim_nodup {tbl : List SpecEntry} {e : SpecEntry}
-    (he : e ∈ tbl) (hnd : (tbl.map SpecEntry.name).Nodup)
-    {xs : Tup Val e.as} {m : Mem 64} {Q : Post e.rs} {X : XPost}
-    (h : Env.ofTable tbl e.name e.as e.rs xs m Q X) : e.eff xs m Q X := by
-  induction tbl with
-  | nil => nomatch he
-  | cons e' es ih =>
-    rw [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.mp he with rfl | hmem
-    · exact (Env.ofTable_cons_self _ _ _ _ _ _).mp h
-    · have hne : e'.name ≠ e.name := fun h' => hnd.1 (h' ▸ List.mem_map_of_mem hmem)
-      exact ih hmem hnd.2 ((Env.ofTable_cons_ne hne _ _ _ _).mp h)
 
 private theorem cecHybPlanLinkedEnv_elim_wasmGuest
     {xs : Tup Val [i64, i64, i32, i32, i32]} {m : Mem 64} {Q : Post [i32, i64, i32]} {X : XPost}
