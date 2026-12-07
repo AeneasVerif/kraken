@@ -874,6 +874,11 @@ public import LeanQbe.T.Examples.Crypto.Blake3.Cert
 public import LeanQbe.T.Examples.Crypto.Blake3.Program
 public import LeanQbe.T.Examples.Crypto.Blake3.Proofs
 public import LeanQbe.T.Examples.Crypto.Blake3.Spec
+public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Cert
+public import LeanQbe.T.Examples.Crypto.ChaChaPoly.CoreProofs
+public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Program
+public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Proofs
+public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Spec
 public import LeanQbe.T.Examples.Crypto.DataKernels.Cert
 public import LeanQbe.T.Examples.Crypto.DataKernels.Program
 public import LeanQbe.T.Examples.Crypto.DataKernels.Proofs
