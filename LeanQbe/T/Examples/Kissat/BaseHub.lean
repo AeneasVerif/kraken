@@ -1357,6 +1357,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_read_nat
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws1
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
+public import LeanQbe.T.Examples.Kissat.Spec.DimacsDoc
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_collect_occurrences
