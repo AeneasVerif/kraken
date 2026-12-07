@@ -4,6 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Std.Alloc.Spec.Base
+
 /-!
 # Verified 23-Class `mallocng`-Style Single-Page Slab Size Classes (`SizeClass`)
 
@@ -44,11 +46,7 @@ namespace LeanQbe.T.Std.Alloc.Spec
 
 /-! ## 1. Core Constants and Size-Class Tables -/
 
-/-- Number of small slab size classes (`0..22`). -/
-abbrev numClasses : Nat := 23
-
-/-- Slab page size in bytes (`4 KiB`). -/
-abbrev pageSize : Nat := 4096
+-- `numClasses` (23) and `pageSize` (4096) are inherited from `LeanQbe.T.Std.Alloc.Spec.Base`.
 
 /-- Maximum byte request served by the small slab front-end (`2 KiB`). -/
 abbrev maxSmallSize : Nat := 2048
