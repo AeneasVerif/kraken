@@ -878,6 +878,12 @@ public import LeanQbe.T.Examples.Crypto.DataKernels.Cert
 public import LeanQbe.T.Examples.Crypto.DataKernels.Program
 public import LeanQbe.T.Examples.Crypto.DataKernels.Proofs
 public import LeanQbe.T.Examples.Crypto.DataKernels.Spec
+public import LeanQbe.T.Examples.Crypto.X25519.Cert
+public import LeanQbe.T.Examples.Crypto.X25519.Program
+public import LeanQbe.T.Examples.Crypto.X25519.Proofs
+public import LeanQbe.T.Examples.Crypto.X25519.Proofs1
+public import LeanQbe.T.Examples.Crypto.X25519.Proofs2
+public import LeanQbe.T.Examples.Crypto.X25519.Spec
 public import LeanQbe.T.Examples.Dimacs.Format
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Examples.FastInterp.AriscaFi
