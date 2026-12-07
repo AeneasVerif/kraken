@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Logic.Bytes
-public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 public import Kraken.Mem
 public import Kraken.Separation
 import LeanQbe.T.Frontend.C0.RecordBytesElab

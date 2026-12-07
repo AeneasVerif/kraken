@@ -4,12 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Logic.FrameCalc.Std.Addr
-public import LeanQbe.T.Logic.FrameCalc.Std.List
 public import Kraken.SeparationMem
 public import LeanQbe.T.Logic.Mem
-meta import LeanQbe.T.Logic.FrameCalc.Std.Addr
-meta import LeanQbe.T.Logic.FrameCalc.Std.List
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
 

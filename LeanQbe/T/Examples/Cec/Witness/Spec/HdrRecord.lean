@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Examples.Cec.Witness.Src.Header
 
