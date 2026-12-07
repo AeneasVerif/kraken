@@ -908,6 +908,10 @@ public import LeanQbe.T.Examples.Crypto.Sha256.Cert
 public import LeanQbe.T.Examples.Crypto.Sha256.Program
 public import LeanQbe.T.Examples.Crypto.Sha256.Proofs
 public import LeanQbe.T.Examples.Crypto.Sha256.Spec
+public import LeanQbe.T.Examples.Crypto.Sha512.Cert
+public import LeanQbe.T.Examples.Crypto.Sha512.Program
+public import LeanQbe.T.Examples.Crypto.Sha512.Proofs
+public import LeanQbe.T.Examples.Crypto.Sha512.Spec
 public import LeanQbe.T.Examples.Crypto.X25519.Cert
 public import LeanQbe.T.Examples.Crypto.X25519.Program
 public import LeanQbe.T.Examples.Crypto.X25519.Proofs
