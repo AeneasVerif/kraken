@@ -82,7 +82,7 @@ public theorem vg_commit_tail_wp {Γ : Env}
       (r = 1#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
       (r = 10#64 → h'.extend_len.toNat ≤ h'.extend_cap.toNat) →
       (SearchPrepMem hp h' ext' vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' → Q (r, ()) m') :
-    wp Γ Q X (vgCommitTailSub hp 0#64 0#64 0#32 0#32) m := by
+    wp Γ Q X (vgCommitTailSub hp) m := by
   refine FC.Ext.wp_join0 (fun mJ =>
       ∃ hJ extJ vsJ, M6Geom hp extJ ∧ h.CfgEq hJ ∧ SearchHdrBounds hJ ∧
         ArrLensOk hJ preprocessArrs vsJ ∧ SearchSparseInvW F0 F_cur hJ vsJ ∧
@@ -171,7 +171,7 @@ public theorem vg_commit_case_unit_wp {Γ : Env}
       M6Geom hp ext' → F0.Unsat →
       (SearchPrepMem hp h' ext' vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' → Q (20#64, ()) m') :
     wp Γ Q X
-      (vgCommitUnitSub hp 0#64 0#64 0#32 0#32 (BitVec.setWidth 32 rhs) ovAddr (J, ())) m := by
+      (vgCommitUnitSub hp (BitVec.setWidth 32 rhs) ovAddr (J, ())) m := by
   have hmW : (wasmMemBytes memBase wmem ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m := by
     framecalc
   rw [wp_load]
@@ -313,7 +313,7 @@ public theorem vg_commit_case_bin_wp {Γ : Env}
       (r = 20#64 → F0.Unsat) →
       (SearchPrepMem hp h' ext' vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X
-      (vgCommitBinSub hp 0#64 0#64 0#32 0#32 (BitVec.setWidth 32 rhs) ovAddr (J, ())) m := by
+      (vgCommitBinSub hp (BitVec.setWidth 32 rhs) ovAddr (J, ())) m := by
   have hmW : (wasmMemBytes memBase wmem ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m := by
     framecalc
   rw [wp_load]
@@ -343,16 +343,14 @@ public theorem vg_commit_case_bin_wp {Γ : Env}
         fsteps_nogrp
         ftactic =>
           fjoin (fun xs m_ => m = m_ ∧ xs.fst = rBv1)
-          · rename_i _u xs m_ hInv1
-            rcases xs with ⟨p2, ⟨⟩⟩
-            rcases hInv1 with ⟨rfl, rfl⟩
+          · rename_i _u m_ hm_eq hp2_eq
+            subst hm_eq; subst hp2_eq
             sym =>
               fsteps_nogrp
               ftactic =>
-                fjoin (fun xs m_ => m = m_ ∧ xs.fst = rBv2)
-                · rename_i _u2 xs2 m_2 hInv2
-                  rcases xs2 with ⟨p7, ⟨⟩⟩
-                  rcases hInv2 with ⟨rfl, rfl⟩
+                fjoin (fun xs2 m_ => m = m_ ∧ xs2.fst = rBv2)
+                · rename_i _u2 m_2 hm_eq2 hp7_eq
+                  subst hm_eq2; subst hp7_eq
                   sym =>
                     fsteps_nogrp
                     ftactic =>
@@ -361,8 +359,7 @@ public theorem vg_commit_case_bin_wp {Γ : Env}
                           XgHdrInv F0 F_cur hp h1 ext vs1 ∧
                           (SearchPrepMem hp h1 ext vs1 ⋆
                             wasmMemBytes memBase wmem ⋆ R) m1)
-                      · rename_i _u3 _xs3 m1 hInv3
-                        rcases hInv3 with ⟨h1, vs1, hcfg1, hcv1, hfl1, hx1, hm1⟩
+                      · rename_i _u3 m1 h1 vs1 hcfg1 hcv1 hfl1 hx1 hm1
                         sym =>
                           fsteps_nogrp
                           ftactic =>
@@ -371,8 +368,7 @@ public theorem vg_commit_case_bin_wp {Γ : Env}
                                 XgHdrInv F0 F_cur hp h2 ext vs2 ∧
                                 (SearchPrepMem hp h2 ext vs2 ⋆
                                   wasmMemBytes memBase wmem ⋆ R) m2)
-                            · rename_i _u4 _xs4 m2 hInv4
-                              rcases hInv4 with ⟨h2, vs2, hcfg2, hcv2, hfl2, hx2, hm2⟩
+                            · rename_i _u4 m2 h2 vs2 hcfg2 hcv2 hfl2 hx2 hm2
                               sym =>
                                 fsteps_nogrp
                                 ftactic => exact hJ h2 vs2 m2 hcfg2 hcv2 hfl2 hx2 hm2
@@ -491,9 +487,8 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
       fsteps_nogrp
       ftactic =>
         exact hJk (vs.tmp_lits, 0) m ⟨Nat.zero_le _, rfl, fun _ h => by omega⟩ hRestInv
-  · rename_i Jk st mCur hInv hmCur hRec
+  · rename_i Jk st mCur hmCur hRec hKLe hTmpLenCur hValsCur
     rcases st with ⟨tmpCur, k⟩
-    rcases hInv with ⟨hKLe, hTmpLenCur, hValsCur⟩
     dsimp only at *
     rw [hOutK32]
     sym =>
@@ -624,7 +619,7 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
       M6Geom hp ext' → SearchSparseInv F0 h' vs' →
       (SearchPrepMem hp h' ext' vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' → Q (1#64, ()) m') :
     wp Γ Q X
-      (vgCommitClauseLoopSub hp 0#64 0#64 0#32 0#32 h.tmp_lits outK32 rhs32 ovAddr (J, ())
+      (vgCommitClauseLoopSub hp h.tmp_lits outK32 rhs32 ovAddr (J, ())
         limit32) m := by
   have hMaxV : h.max_vars.toNat < 2 * dimacsBound := hx.bounds.dense.max_vars_lt
   have hMaxV' : h.max_vars.toNat < 2 * 2 ^ 28 := by simpa [dimacsBound] using hMaxV
@@ -648,9 +643,8 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
       fsteps_nogrp
       ftactic =>
         exact hJm (h, vs, 0) m ⟨rfl, rfl, rfl, Nat.zero_le _, hx⟩ (by framecalc using hm)
-  · rename_i Jm st mCur hInv hmCur hRec
+  · rename_i Jm st mCur hmCur hRec hcfgCur hcvCur hflCur hMLe hxCur
     rcases st with ⟨hCur, vsCur, mIdx⟩
-    rcases hInv with ⟨hcfgCur, hcvCur, hflCur, hMLe, hxCur⟩
     dsimp only at *
     rw [hLimVal]
     sym =>

@@ -1124,10 +1124,10 @@ public theorem vg_deriv_srcs_loop_wp {Γ : Env}
                                     (SearchPrepMem hp h ext (vs.set .mark mrk') ⋆
                                       wasmMemBytes memBase wmem' ⋆ R) mNext
                                 fjoin InvNext
-                                · rename_i _u xs mNext hInv
-                                  rcases hInv with ⟨p8', tc', mrk', wmem', rfl, hp8', hxor',
-                                    hwLen', htcLe', hwPresC', hwPres0', htqLt', hmLen', hmDom',
-                                    hmZ', hmT', hmNext⟩
+                                · rename_i _u xs mNext p8' tc' mrk' wmem' hxs_eq hp8' hxor'
+                                    hwLen' htcLe' hwPresC' hwPres0' htqLt' hmLen' hmDom' hmZ'
+                                    hmT' hmNext
+                                  subst hxs_eq
                                   have hsi_succ : BitVec.ofNat 32 si + 1#32 =
                                       BitVec.ofNat 32 (si + 1) := by wnf_omega
                                   have hsc_nat :

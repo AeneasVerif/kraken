@@ -121,7 +121,7 @@ private theorem cpop_alloc_rel_oom {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 private theorem cpop_copy_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hΓ_rel : Γ.Has "bv_lits_release" bvLitsReleaseSpec)
-    {h : BitVec 64} {a_off w buf0 curIn curOut : BitVec 32}
+    {h : BitVec 64} {a_off w buf0 curIn : BitVec 32}
     {hdr hdr3 hdrH : BVHdrState} {g gH : Aig} {awH : List (BitVec 64)}
     {htH lp lpk lpH : List (BitVec 32)} {R : Mem 64 → Prop} {mH : Mem 64}
     (ho : hdr.oom = 0#32) (hoH : hdrH.oom = 0#32)
@@ -146,8 +146,8 @@ private theorem cpop_copy_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hmH : (bvHdrMem h hdrH ⋆ array64 hdrH.aig_ptr awH ⋆
       array (t := i32) hdrH.ht_ptr htH ⋆ array (t := i32) hdrH.lits_ptr lpH ⋆ R) mH)
     (hpost : CpopPostFn h a_off w hdr g lp R Q) :
-    wp Γ Q X (cpopCopySub h a_off w hdr.lits_len hdr.lits_ptr (hdr.lits_len + w)
-      curIn curOut (BitVec.ofNat 32 1)) mH := by
+    wp Γ Q X (cpopCopySub h w hdr.lits_len hdr.lits_ptr (hdr.lits_len + w)
+      curIn) mH := by
   have hw_lt32 : w.toNat < 2 ^ 32 := w.isLt
   have hlptrH : hdrH.lits_ptr = hdr.lits_ptr := by rw [hfH.lits_ptr, hf03.lits_ptr]
   dsimp only [cpopCopySub]
@@ -215,7 +215,7 @@ private theorem cpop_halve_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hk_m : (bvHdrMem h hdr3 ⋆ array64 hdr3.aig_ptr aw ⋆
       array (t := i32) hdr3.ht_ptr ht ⋆ array (t := i32) hdr3.lits_ptr lpk ⋆ R) mk_m)
     (hpost : CpopPostFn h a_off w hdr g lp R Q) :
-    wp Γ Q X (cpopHalveSub h a_off w hdr.lits_len hdr.lits_len hdr.lits_ptr
+    wp Γ Q X (cpopHalveSub h w hdr.lits_len hdr.lits_len hdr.lits_ptr
       (hdr.lits_len + w) buf0 buf1) mk_m := by
   have hw_lt32 : w.toNat < 2 ^ 32 := w.isLt
   dsimp only [cpopHalveSub]

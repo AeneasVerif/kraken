@@ -164,9 +164,8 @@ public theorem cec_check_equiv_sat_wp (Γ : Env)
         have htarget_gt : s.n_pi.toNat < target.toNat := by bv_omega
         have htarget_lt : target.toNat < s.cur.toNat := by bv_omega
         fjoin (fun (_tickLim, ()) ml0 => ml0 = m)
-        · rename_i _J0 st0 ml0 hml0
-          rcases st0 with ⟨_tickLim, ⟨⟩⟩
-          dsimp only at hml0; symm at hml0; subst hml0
+        · rename_i _tickLim ml0 hml0
+          symm at hml0; subst hml0
           sym =>
             fsteps_nogrp
             tactic =>
@@ -175,9 +174,7 @@ public theorem cec_check_equiv_sat_wp (Γ : Env)
                 (((flags &&& 1#32) = 0#32 ∧ (refLit >>> 1).toNat < s.new_len.toNat) ∨
                  ((flags &&& 1#32) = 1#32 ∧ (refLit >>> 1).toNat < s.cur.toNat)) ∧
                 ml = m)
-              · rename_i _J st ml hpack
-                rcases st with ⟨rwLit, ⟨⟩⟩
-                rcases hpack with ⟨hrw_bd, hflg, hml_eq⟩
+              · rename_i rwLit ml hrw_bd hflg hml_eq
                 symm at hml_eq; subst hml_eq
                 have hrc_pre : (cecCtxMem s.work_base s ⋆ array (t := i32) s.cone_buf cone ⋆
                     bytesMem s.hints_ptr hintsBs ⋆
@@ -493,9 +490,8 @@ public theorem cec_check_equiv_sat_wp (Γ : Env)
             · tactic => rfl
             · tactic =>
                 fjoin (fun (_t2, ()) m2 => m2 = m)
-                · rename_i st2 _m2 hm2
-                  rcases st2 with ⟨_t2, ⟨⟩⟩
-                  dsimp only at hm2; subst hm2
+                · rename_i _t2 _m2 hm2
+                  subst hm2
                   sym =>
                     fsteps
                     tactic => rfl

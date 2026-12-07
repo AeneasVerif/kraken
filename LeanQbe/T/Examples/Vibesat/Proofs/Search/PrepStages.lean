@@ -142,7 +142,7 @@ c0_subexpr! prepSweepSub from vibesat_preprocess_m6_body at [
 
 public noncomputable abbrev vibesatPrepSweepExpr
     (hp iu : Val i64) (J3 : Cont []) : Expr Val Cont [i64] :=
-  prepSweepSub hp 0#64 iu 0#64 (J3, ())
+  prepSweepSub hp iu (J3, ())
 
 public theorem vibesat_prep_sweep_wp {Γ : Env}
     (hSparse : Γ.Has "kissat_sparse_collect" sparseCollectSpec)
@@ -288,7 +288,7 @@ c0_subexpr! prepTailSub from vibesat_preprocess_m6_body at [
   body 0]
 
 public noncomputable abbrev vibesatPrepTailExpr (hp : Val i64) : Expr Val Cont [i64] :=
-  prepTailSub hp 0#64
+  prepTailSub hp
 
 public theorem vibesat_prep_tail_wp {Γ : Env}
     (hScale : Γ.Has "kissat_scale_delta_probe" scaleDeltaProbeSpec)
