@@ -35,10 +35,10 @@ open Std Std.ExtHashMap
 
 /-- Any `Target` with `Isa.postPair? = none` satisfies `PostPairOk` via `Rega.lowerFn_correct`. -/
 instance (priority := low) postPairOk_id (T : Target) : PostPairOkAux T false where
-  label_mem h ds _ := by
+  label_mem h ds _ hm := by
     dsimp [Isa.hasPostPair, Isa.postPair] at h ⊢
     cases hp : T.toIsa.postPair? with
-    | none => exact Iff.rfl
+    | none => exact hm
     | some _ => rw [hp] at h; cases h
   lowerFn_correct h host hints E f Γ n nX bound {_ _} hwf hl hc hu hfr hn hcal hex := by
     dsimp [Isa.hasPostPair, Isa.postPair] at h hc
@@ -48,15 +48,43 @@ instance (priority := low) postPairOk_id (T : Target) : PostPairOkAux T false wh
       exact Rega.lowerFn_correct T host hints E f Γ n nX bound hwf hl hc hu hfr hn hcal hex
     | some _ => rw [hp] at h; cases h
 
+/-- Every successfully lowered function starts with its entry label `I.frame.label f.name`. -/
+private theorem lowerFn_head_eq {I : Isa} {h : I.Hints} {E : Rega.Ext} {f : Fn}
+    {c : List I.Directive} (hl : Rega.lowerFn I h E f = .ok c) :
+    c.head? = some (I.frame.label f.name) := by
+  unfold Rega.lowerFn at hl
+  split at hl
+  · cases hl
+  · cases hal : I.assignArgs f.as with
+    | none => simp [hal] at hl
+    | some argLocs =>
+      cases hrl : I.assignRets f.rs with
+      | none => simp [hal, hrl] at hl
+      | some _ =>
+        simp only [hal, hrl] at hl
+        cases hb : Rega.bindAbiParams I argLocs 0
+            { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } with
+        | none => simp [hb] at hl
+        | some st0 =>
+          simp only [hb] at hl
+          cases hle : Rega.lowerExpr I h E f.name
+              (f.body Rega.VNat Rega.LNat (Tup.levels f.as 0)) f.as.length 0 0 st0 none with
+          | error _ => simp [hle] at hl
+          | ok _ =>
+            simp only [hle, Except.ok.injEq] at hl
+            subst hl; rfl
+
 /-- Lift `Rega.lowerFn_label_mem` across `I.postPair` using `Rega.LabelClean.postPair_label_mem`. -/
 theorem lowerFn_postPair_label_mem {I : Isa} (hcl : Rega.LabelClean I)
     {h : I.Hints} {E : Rega.Ext} {f : Fn} {c : List I.Directive}
     (hl : Rega.lowerFn I h E f = .ok c) :
     ∀ (i : Nat) (l : Sym), (I.postPair c)[i]? = some (I.frame.label l) →
       l = f.name ∨ ∃ a, l = Rega.lname f.name a := fun _ l hi => by
-  have hmem : I.frame.label l ∈ c := (hcl.postPair_label_mem c l).mp (List.mem_of_getElem? hi)
-  obtain ⟨j, hj⟩ := List.getElem?_of_mem hmem
-  exact Rega.lowerFn_label_mem hcl hl hj
+  rcases hcl.postPair_label_mem c f.name l (lowerFn_head_eq hl) (List.mem_of_getElem? hi) with
+    hmem | hsyn
+  · obtain ⟨j, hj⟩ := List.getElem?_of_mem hmem
+    exact Rega.lowerFn_label_mem hcl hl hj
+  · exact Or.inr hsyn
 
 /-- Lift `Rega.lowerFn_labelsUnique` across `I.postPair` using
 `Rega.LabelClean.postPair_labelsUnique`. -/
@@ -1164,7 +1192,7 @@ theorem defined_of_lowerFn_postPair {T : Target} [PostPairOk T] {host : T.mach.H
               subst hl
               exact List.mem_cons_self
   have hmem : T.frame.label f.name ∈ T.toIsa.postPair origCode :=
-    (PostPairOk.label_mem (T := T) origCode f.name).mpr hmem0
+    PostPairOk.label_mem (T := T) origCode f.name hmem0
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hmem
   have hilt : i < (T.toIsa.postPair origCode).length := by
     cases Nat.lt_or_ge i (T.toIsa.postPair origCode).length with

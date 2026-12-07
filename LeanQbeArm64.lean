@@ -201,6 +201,7 @@ public import LeanQbe.T.Arm64.BitblastFidelityParam
 public import LeanQbe.T.Arm64.BitblastKbNv
 public import LeanQbe.T.Arm64.BitblastKbNvCdcl
 public import LeanQbe.T.Arm64.BitblastPlanFidelity
+public import LeanQbe.T.Arm64.BlockLayout
 public import LeanQbe.T.Arm64.CecCert
 public import LeanQbe.T.Arm64.CecCertKitten
 public import LeanQbe.T.Arm64.CecFrontDoor19Cert

@@ -226,6 +226,8 @@ public import LeanQbe.T.Amd64.BitblastFidelityParam
 public import LeanQbe.T.Amd64.BitblastKbNv
 public import LeanQbe.T.Amd64.BitblastKbNvCdcl
 public import LeanQbe.T.Amd64.BitblastPlanFidelity
+public import LeanQbe.T.Amd64.BlockLayout
+public import LeanQbe.T.Amd64.BlockLayoutLemmas
 public import LeanQbe.T.Amd64.CecCert
 public import LeanQbe.T.Amd64.CecCertKitten
 public import LeanQbe.T.Amd64.CecFrontDoor19Cert
