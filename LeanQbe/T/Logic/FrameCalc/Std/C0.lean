@@ -377,8 +377,45 @@ theorem bv32_and_7fffffff_toNat (x : BitVec 32) :
   rw [BitVec.toNat_and, show (0x7FFFFFFF#32).toNat = 2 ^ 31 - 1 from rfl,
     Nat.and_two_pow_sub_one_eq_mod]
 
+theorem bv32_zeroExtend64_toNat (x : BitVec 32) :
+    (BitVec.zeroExtend 64 x).toNat = x.toNat := by
+  rw [BitVec.zeroExtend_eq_setWidth]
+  exact bv32_setWidth64_toNat x
+
+theorem bv64_and_not3_toNat (x : BitVec 64) :
+    (x &&& ~~~3#64).toNat = x.toNat - x.toNat % 4 := by
+  grind
+
+theorem bv64_and_not7_toNat (x : BitVec 64) :
+    (x &&& ~~~7#64).toNat = x.toNat - x.toNat % 8 := by
+  grind
+
+theorem bv64_and_not15_toNat (x : BitVec 64) :
+    (x &&& ~~~15#64).toNat = x.toNat - x.toNat % 16 := by
+  grind
+
+theorem bv64_and_not31_toNat (x : BitVec 64) :
+    (x &&& ~~~31#64).toNat = x.toNat - x.toNat % 32 := by
+  grind
+
+theorem bv64_and_not63_toNat (x : BitVec 64) :
+    (x &&& ~~~63#64).toNat = x.toNat - x.toNat % 64 := by
+  grind
+
+/-- Every byte list of length `4 * k` decodes to `k` little-endian `BitVec 32` words. -/
+theorem exists_words32 (k : Nat) (bs : List UInt8) (hlen : bs.length = 4 * k) :
+    ∃ ws : List (BitVec 32), ws.length = k ∧ bytesOf (t := i32) ws = bs :=
+  exists_words32_flatMap k bs hlen
+
+/-- Every byte list of length `8 * k` decodes to `k` little-endian `BitVec 64` words. -/
+theorem exists_words64 (k : Nat) (bs : List UInt8) (hlen : bs.length = 8 * k) :
+    ∃ ws : List (BitVec 64), ws.length = k ∧ bytes64 ws = bs :=
+  exists_words64_flatMap k bs hlen
+
 attribute [scoped grind hom]
-  bv32_setWidth64_toNat
+  bv32_setWidth64_toNat bv32_zeroExtend64_toNat BitVec.toNat_ofBool
+  bv64_and_not3_toNat bv64_and_not7_toNat bv64_and_not15_toNat
+  bv64_and_not31_toNat bv64_and_not63_toNat
   bv32_setWidth64_mul2_toNat bv32_mul2_setWidth64_toNat
   bv32_setWidth64_mul4_toNat bv32_mul4_setWidth64_toNat
   bv32_setWidth64_mul_ofNat4_toNat bv32_mul_ofNat4_setWidth64_toNat

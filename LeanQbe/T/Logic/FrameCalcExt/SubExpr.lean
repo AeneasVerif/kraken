@@ -137,6 +137,13 @@ syntax (name := c0SubexprSliceCompCmd)
   ppSpace &"cut" ppSpace "[" c0SubexprCut,* "]" : command
 syntax (name := fsplitWpTac) "fsplit_wp " term : tactic
 syntax (name := grindFsplitWp) "fsplit_wp " term : grind
+/-- Prove deep C0 / PHOAS `Expr` and `Blocks` equalities in `O(depth / 16)` chunks without
+triggering `maxRecDepth`. -/
+syntax (name := c0AstRflTac) "c0_ast_rfl" : tactic
+/-- Prove deep C0 / PHOAS `Expr` and `Blocks` equalities in `O(depth / 16)` chunks, optionally
+applying head equational lemmas `[eq₁, eq₂, ...]` along the walk without `simp` recursion
+blowup. -/
+syntax (name := c0AstEqTac) "c0_ast_eq" (" [" term,* "]")? : tactic
 
 end
 
@@ -937,20 +944,29 @@ private def buildRawEqBinders (rawBs : Array Lean.Expr)
       | none => out := out.push fv
     return out
 
+private def tryDefEqRefl (a b : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  if a == b then
+    return some (← mkEqRefl a)
+  let ok ← withoutModifyingState do
+    try isDefEq a b catch _ => return false
+  if ok then
+    return some (← mkExpectedTypeHint (← mkEqRefl b) (← mkEq a b))
+  return none
+
+private def applyWrapRange (wfs : Array Lean.Expr) (lo hi : Nat) (e : Lean.Expr) : Lean.Expr :=
+  Id.run do
+    let mut acc := e
+    for i in [lo:hi] do
+      acc := mkApp wfs[i]! acc
+    return acc
+
 /-- Try to build an `O(1)` (`Eq.refl`) or `O(depth / 16)` chunked `Eq.refl` proof of `lhs = rhs`
 instead of an `O(depth × AST)` step-by-step `congrArg` chain. Falls back to `pfFallback` if
 any step is polymorphic (cannot reduce via `isDefEq`). -/
 private def buildCompactEqProof (tr : WalkTrace) (froms tos : Array Lean.Expr)
     (lhsSubst rhs pfFallback : Lean.Expr) : MetaM Lean.Expr := do
-  let tryRefl (a b : Lean.Expr) : MetaM (Option Lean.Expr) := do
-    let ok ← withoutModifyingState do
-      try isDefEq a b catch _ => return false
-    if ok then
-      return some (← mkExpectedTypeHint (← mkEqRefl b) (← mkEq a b))
-    else
-      return none
   if tr.wrapFns.size ≤ 20 then
-    if let some pf ← tryRefl lhsSubst rhs then
+    if let some pf ← tryDefEqRefl lhsSubst rhs then
       return pf
     return pfFallback
   -- Chunk every 16 wrappers: avoids `maxRecDepth` while shrinking proof term size ~16x.
@@ -958,41 +974,36 @@ private def buildCompactEqProof (tr : WalkTrace) (froms tos : Array Lean.Expr)
   let mut prevCur : Lean.Expr := lhsSubst
   let mut prevIdx : Nat := 0
   let wfsSubst := tr.wrapFns.map (·.replaceFVars froms tos)
-  let applyRange (lo hi : Nat) (e : Lean.Expr) : Lean.Expr := Id.run do
-    let mut acc := e
-    for i in [lo:hi] do
-      acc := mkApp wfsSubst[i]! acc
-    return acc
   for (lhsCkpt, curCkpt, ckIdx) in tr.ckpts do
     let lhsC := lhsCkpt.replaceFVars froms tos
     let curC := curCkpt.replaceFVars froms tos
     match curPf? with
     | none =>
-      let some pf0 ← tryRefl lhsC curC | return pfFallback
+      let some pf0 ← tryDefEqRefl lhsC curC | return pfFallback
       curPf? := some pf0
     | some pfPrev =>
-      let chunkLhs := applyRange prevIdx ckIdx prevCur
-      let some pfChunk ← tryRefl chunkLhs curC | return pfFallback
+      let chunkLhs := applyWrapRange wfsSubst prevIdx ckIdx prevCur
+      let some pfChunk ← tryDefEqRefl chunkLhs curC | return pfFallback
       let exprTy ← inferType prevCur
       let wrapLam ← withLocalDeclD `_e exprTy fun ev =>
-        mkLambdaFVars #[ev] (applyRange prevIdx ckIdx ev)
+        mkLambdaFVars #[ev] (applyWrapRange wfsSubst prevIdx ckIdx ev)
       let pfLift ← mkCongrArg wrapLam pfPrev
       curPf? := some (← mkEqTrans pfLift pfChunk)
     prevCur := curC
     prevIdx := ckIdx
   match curPf? with
   | none =>
-    if let some pf ← tryRefl lhsSubst rhs then return pf
+    if let some pf ← tryDefEqRefl lhsSubst rhs then return pf
     return pfFallback
   | some pfPrev =>
-    let tailLhs := applyRange prevIdx wfsSubst.size prevCur
-    let some pfTail ← tryRefl tailLhs rhs | return pfFallback
+    let tailLhs := applyWrapRange wfsSubst prevIdx wfsSubst.size prevCur
+    let some pfTail ← tryDefEqRefl tailLhs rhs | return pfFallback
     if prevIdx == wfsSubst.size then
       mkEqTrans pfPrev pfTail
     else
       let exprTy ← inferType prevCur
       let wrapLam ← withLocalDeclD `_e exprTy fun ev =>
-        mkLambdaFVars #[ev] (applyRange prevIdx wfsSubst.size ev)
+        mkLambdaFVars #[ev] (applyWrapRange wfsSubst prevIdx wfsSubst.size ev)
       let pfLift ← mkCongrArg wrapLam pfPrev
       mkEqTrans pfLift pfTail
 
@@ -1221,6 +1232,258 @@ private def fsplitWpCore (mvarId : MVarId) (hStx : TSyntax `term) : TermElabM (L
   let parent := (← goal.mvarId.getDecl).lctx
   let gs ← fsplitWpCore goal.mvarId h
   Lean.Elab.Tactic.Grind.replaceMainGoal (← FC.C0Stepper.childGoals goal parent gs)
+
+/-! ## 16-Step Chunked C0 AST Equality Prover (`c0_ast_rfl` / `c0_ast_eq`) -/
+
+private structure AstRwRule where
+  proof   : Lean.Expr
+  type    : Lean.Expr
+  lhsHead : Option Name
+  rhsHead : Option Name
+
+private def buildAstRwRules (terms : Array Lean.Expr) : MetaM (Array AstRwRule) := do
+  let mut out : Array AstRwRule := #[]
+  for pf in terms do
+    let ty ← instantiateMVars (← inferType pf)
+    let concl := (stripForalls ty).consumeMData
+    if let some (_, l, r) := concl.eq? then
+      out := out.push {
+        proof := pf, type := ty,
+        lhsHead := l.consumeMData.getAppFn.constName?,
+        rhsHead := r.consumeMData.getAppFn.constName?
+      }
+  return out
+
+private def tryHeadRw? (rules : Array AstRwRule) (e : Lean.Expr) :
+    MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  if rules.isEmpty then return none
+  let some hd := e.consumeMData.getAppFn.constName? | return none
+  for rule in rules do
+    if rule.lhsHead == some hd then
+      let res? ← withoutModifyingState do
+        let saved ← saveState
+        let (mvs, _, concl) ← forallMetaTelescopeReducing rule.type
+        if let some (_, pat, rhs) := concl.consumeMData.eq? then
+          let ok ← try isDefEq pat e catch _ => pure false
+          if ok && !(← mvs.anyM fun mv => return !(← mv.mvarId!.isAssigned)) then
+            let rhsI ← instantiateMVars rhs
+            let pfI ← instantiateMVars (mkAppN rule.proof mvs)
+            let pfTyped ← mkExpectedTypeHint pfI (← mkEq e rhsI)
+            return some (rhsI, pfTyped)
+        restoreState saved
+        return none
+      if res?.isSome then return res?
+    if rule.rhsHead == some hd then
+      let res? ← withoutModifyingState do
+        let saved ← saveState
+        let (mvs, _, concl) ← forallMetaTelescopeReducing rule.type
+        if let some (_, lhs, pat) := concl.consumeMData.eq? then
+          let ok ← try isDefEq pat e catch _ => pure false
+          if ok && !(← mvs.anyM fun mv => return !(← mv.mvarId!.isAssigned)) then
+            let lhsI ← instantiateMVars lhs
+            let pfI ← mkEqSymm (← instantiateMVars (mkAppN rule.proof mvs))
+            let pfTyped ← mkExpectedTypeHint pfI (← mkEq e lhsI)
+            return some (lhsI, pfTyped)
+        restoreState saved
+        return none
+      if res?.isSome then return res?
+  return none
+
+private def mkFunextChain (xs : Array Lean.Expr) (bodyL bodyR hBody : Lean.Expr) :
+    MetaM Lean.Expr := do
+  let mut curL := bodyL
+  let mut curR := bodyR
+  let mut curPf := hBody
+  for revI in [:xs.size] do
+    let x := xs[xs.size - 1 - revI]!
+    let fL ← mkLambdaFVars #[x] curL
+    let fR ← mkLambdaFVars #[x] curR
+    let hLam ← mkLambdaFVars #[x] curPf
+    curPf ← mkAppM ``funext #[hLam]
+    curL := fL
+    curR := fR
+  return curPf
+
+private def sameStraightLinePayloads (pL pR : Lean.Expr) :
+    MetaM (Option (Nat × Option (Name × Lean.Expr))) := do
+  if pL.isAppOfArity ``LeanQbe.T.Expr.store 7 && pR.isAppOfArity ``LeanQbe.T.Expr.store 7 then
+    if (← tryDefEqRefl (pL.getArg! 3) (pR.getArg! 3)).isSome &&
+       (← tryDefEqRefl (pL.getArg! 4) (pR.getArg! 4)).isSome &&
+       (← tryDefEqRefl (pL.getArg! 5) (pR.getArg! 5)).isSome then
+      return some (6, none)
+    return none
+  let contSpec? :=
+    if pL.isAppOfArity ``LeanQbe.T.Expr.let_ 6 && pR.isAppOfArity ``LeanQbe.T.Expr.let_ 6 then
+      some (5, `p, #[3, 4])
+    else if pL.isAppOfArity ``LeanQbe.T.Expr.load 6 && pR.isAppOfArity ``LeanQbe.T.Expr.load 6 then
+      some (5, `ld, #[3, 4])
+    else if pL.isAppOfArity ``LeanQbe.T.Expr.call 8 && pR.isAppOfArity ``LeanQbe.T.Expr.call 8 then
+      some (7, `r, #[3, 4, 5, 6])
+    else none
+  let some (kIdx, fallbackNm, checkIdxs) := contSpec? | return none
+  for idx in checkIdxs do
+    if (← tryDefEqRefl (pL.getArg! idx) (pR.getArg! idx)).isNone then
+      return none
+  let kL := pL.getArg! kIdx
+  let kR := pR.getArg! kIdx
+  let .forallE nL dL _ _ ← withDefault (whnf (← inferType kL)) | return none
+  let .forallE _ dR _ _ ← withDefault (whnf (← inferType kR)) | return none
+  let okDom ← withoutModifyingState do try isDefEq dL dR catch _ => return false
+  unless okDom do return none
+  let nm := if nL.isAnonymous then fallbackNm else nL
+  return some (kIdx, some (nm, dR))
+
+private def betaContAt (kE x : Lean.Expr) : Lean.Expr :=
+  match kE.consumeMData.headBeta with
+  | .lam _ _ b _ => b.instantiate1 x
+  | kC => mkApp kC x
+
+mutual
+
+private partial def proveAstChunkSteps (rules : Array AstRwRule) (rem : Nat)
+    (curL curR : Lean.Expr) (xs : Array Lean.Expr)
+    (rebuild : Lean.Expr → MetaM Lean.Expr) :
+    MetaM (Option (Lean.Expr × Lean.Expr × Lean.Expr)) := do
+  -- Returns `(ctxLam_applied_lamL, ctxLam_applied_lamR, hMid)` when `rem < 16` steps taken.
+  let finishChunk : MetaM (Option (Lean.Expr × Lean.Expr × Lean.Expr)) := do
+    let some hSub ← proveAstEqCore rules curL curR | return none
+    let hLam ← mkFunextChain xs curL curR hSub
+    let lamL ← mkLambdaFVars xs curL
+    let lamR ← mkLambdaFVars xs curR
+    let holeTy ← inferType lamR
+    let ctxLam ← withLocalDeclD `_hole holeTy fun hole => do
+      let inner ← rebuild (mkAppN hole xs)
+      mkLambdaFVars #[hole] inner
+    let hMid ← mkCongrArg ctxLam hLam
+    return some (mkApp ctxLam lamL, mkApp ctxLam lamR, hMid)
+  if curL == curR || rem == 0 then
+    return ← finishChunk
+  if rem < 16 then
+    if (← tryHeadRw? rules curL).isSome || (← tryHeadRw? rules curR).isSome then
+      return ← finishChunk
+  let pL ← peelHeadExpr curL
+  let pR ← peelHeadExpr curR
+  let some (kIdx, binder?) ← sameStraightLinePayloads pL pR | do
+    if rem == 16 then return none
+    return ← finishChunk
+  match binder? with
+  | none =>
+    let rebuild' := fun inner => do
+      let node := mkAppN pR.getAppFn (pR.getAppArgs.set! kIdx inner)
+      rebuild node
+    proveAstChunkSteps rules (rem - 1) (pL.getArg! kIdx) (pR.getArg! kIdx) xs rebuild'
+  | some (nm, domTy) =>
+    withLocalDeclD nm domTy fun x => do
+      let nextL := betaContAt (pL.getArg! kIdx) x
+      let nextR := betaContAt (pR.getArg! kIdx) x
+      let rebuild' := fun inner => do
+        let lam ← mkLambdaFVars #[x] inner
+        let node := mkAppN pR.getAppFn (pR.getAppArgs.set! kIdx lam)
+        rebuild node
+      proveAstChunkSteps rules (rem - 1) nextL nextR (xs.push x) rebuild'
+
+private partial def proveBlocksEqCore (rules : Array AstRwRule) (lhs0 rhs0 : Lean.Expr) :
+    MetaM (Option Lean.Expr) := do
+  if lhs0 == rhs0 then return some (← mkEqRefl lhs0)
+  let pL ← peelBlocksCons lhs0
+  let pR ← peelBlocksCons rhs0
+  if pL.isAppOfArity ``LeanQbe.T.Blocks.nil 3 && pR.isAppOfArity ``LeanQbe.T.Blocks.nil 3 then
+    return ← tryDefEqRefl lhs0 rhs0
+  if pL.isAppOfArity ``LeanQbe.T.Blocks.cons 7 && pR.isAppOfArity ``LeanQbe.T.Blocks.cons 7 then
+    if (← tryDefEqRefl (pL.getArg! 3) (pR.getArg! 3)).isSome &&
+       (← tryDefEqRefl (pL.getArg! 4) (pR.getArg! 4)).isSome then
+      let some hB ← proveAstEqCore rules (pL.getArg! 5) (pR.getArg! 5) | return none
+      let some hRest ← proveBlocksEqCore rules (pL.getArg! 6) (pR.getArg! 6) | return none
+      let pre := mkAppN pR.getAppFn (pR.getAppArgs.extract 0 5)
+      let pLAligned := mkApp2 pre (pL.getArg! 5) (pL.getArg! 6)
+      let some hPeelL ← tryDefEqRefl lhs0 pLAligned | return none
+      let some hPeelR ← tryDefEqRefl pR rhs0 | return none
+      let hCons ← mkCongr (← mkCongrArg pre hB) hRest
+      return some (← mkEqTrans hPeelL (← mkEqTrans hCons hPeelR))
+  tryDefEqRefl lhs0 rhs0
+
+private partial def proveAstEqCore (rules : Array AstRwRule) (lhs0 rhs0 : Lean.Expr)
+    (rwBudget : Nat := 32) : MetaM (Option Lean.Expr) := do
+  if lhs0 == rhs0 then return some (← mkEqRefl lhs0)
+  if rwBudget > 0 then
+    if let some (lhs1, hRwL) ← tryHeadRw? rules lhs0 then
+      let some hRest ← proveAstEqCore rules lhs1 rhs0 (rwBudget - 1) | return none
+      return some (← mkEqTrans hRwL hRest)
+    if let some (rhs1, hRwR) ← tryHeadRw? rules rhs0 then
+      let some hRest ← proveAstEqCore rules lhs0 rhs1 (rwBudget - 1) | return none
+      return some (← mkEqTrans hRest (← mkEqSymm hRwR))
+  let ty ← withDefault (whnf (← inferType rhs0))
+  if let .forallE n d _ bi := ty then
+    let nm := if n.isAnonymous then `_x else n
+    return ← withLocalDecl nm bi d fun x => do
+      let appL := betaContAt lhs0 x
+      let appR := betaContAt rhs0 x
+      let some hBody ← proveAstEqCore rules appL appR rwBudget | return none
+      let fL ← mkLambdaFVars #[x] appL
+      let fR ← mkLambdaFVars #[x] appR
+      let hFun ← mkAppM ``funext #[← mkLambdaFVars #[x] hBody]
+      let some hEtaL ← tryDefEqRefl lhs0 fL | return none
+      let some hEtaR ← tryDefEqRefl fR rhs0 | return none
+      return some (← mkEqTrans hEtaL (← mkEqTrans hFun hEtaR))
+  if ty.isAppOfArity ``LeanQbe.T.Blocks 4 then
+    return ← proveBlocksEqCore rules lhs0 rhs0
+  if ty.isAppOfArity ``LeanQbe.T.Expr 3 then
+    if let some (midL, midR, hMid) ← proveAstChunkSteps rules 16 lhs0 rhs0 #[] pure then
+      let some hLeft ← tryDefEqRefl lhs0 midL | return none
+      let some hRight ← tryDefEqRefl midR rhs0 | return none
+      return some (← mkEqTrans hLeft (← mkEqTrans hMid hRight))
+    let pL ← peelHeadExpr lhs0
+    let pR ← peelHeadExpr rhs0
+    if pL.isAppOfArity ``LeanQbe.T.Expr.jnz 6 && pR.isAppOfArity ``LeanQbe.T.Expr.jnz 6 then
+      if (← tryDefEqRefl (pL.getArg! 3) (pR.getArg! 3)).isSome then
+        let some hT ← proveAstEqCore rules (pL.getArg! 4) (pR.getArg! 4) rwBudget | return none
+        let some hE ← proveAstEqCore rules (pL.getArg! 5) (pR.getArg! 5) rwBudget | return none
+        let pre := mkAppN pR.getAppFn (pR.getAppArgs.extract 0 4)
+        let pLAligned := mkApp2 pre (pL.getArg! 4) (pL.getArg! 5)
+        let some hPeelL ← tryDefEqRefl lhs0 pLAligned | return none
+        let some hPeelR ← tryDefEqRefl pR rhs0 | return none
+        let hJnz ← mkCongr (← mkCongrArg pre hT) hE
+        return some (← mkEqTrans hPeelL (← mkEqTrans hJnz hPeelR))
+    if pL.isAppOfArity ``LeanQbe.T.Expr.group 6 && pR.isAppOfArity ``LeanQbe.T.Expr.group 6 then
+      if (← tryDefEqRefl (pL.getArg! 3) (pR.getArg! 3)).isSome then
+        let some hB ← proveAstEqCore rules (pL.getArg! 4) (pR.getArg! 4) rwBudget | return none
+        let some hK ← proveAstEqCore rules (pL.getArg! 5) (pR.getArg! 5) rwBudget | return none
+        let pre := mkAppN pR.getAppFn (pR.getAppArgs.extract 0 4)
+        let pLAligned := mkApp2 pre (pL.getArg! 4) (pL.getArg! 5)
+        let some hPeelL ← tryDefEqRefl lhs0 pLAligned | return none
+        let some hPeelR ← tryDefEqRefl pR rhs0 | return none
+        let hGrp ← mkCongr (← mkCongrArg pre hB) hK
+        return some (← mkEqTrans hPeelL (← mkEqTrans hGrp hPeelR))
+  tryDefEqRefl lhs0 rhs0
+
+end
+
+private def runC0AstEqTac (mvarId : MVarId) (rwStxs : Array (TSyntax `term)) :
+    TacticM Unit := do
+  let (_, g) ← mvarId.intros
+  g.withContext do
+    let rwTerms ← rwStxs.mapM fun stx => do
+      let e ← Tactic.elabTerm stx none
+      Term.synthesizeSyntheticMVarsNoPostponing
+      instantiateMVars e
+    let rules ← buildAstRwRules rwTerms
+    let tgt := (← instantiateMVars (← g.getType)).consumeMData
+    let some (_, lhs, rhs) := tgt.eq?
+      | throwError "c0_ast_eq: expected equality goal, got{indentExpr tgt}"
+    let some pf ← proveAstEqCore rules lhs rhs
+      | throwError "c0_ast_eq: failed to prove AST equality"
+    let pfTyped ← mkExpectedTypeHint pf tgt
+    g.assign pfTyped
+    replaceMainGoal []
+
+@[tactic c0AstRflTac] public def evalC0AstRflTac : Tactic := fun stx => do
+  let `(tactic| c0_ast_rfl) := stx | throwUnsupportedSyntax
+  runC0AstEqTac (← getMainGoal) #[]
+
+@[tactic c0AstEqTac] public def evalC0AstEqTac : Tactic := fun stx => do
+  let `(tactic| c0_ast_eq $[ [ $rws?:term,* ] ]?) := stx | throwUnsupportedSyntax
+  let rwArr := rws?.map (·.getElems) |>.getD #[]
+  runC0AstEqTac (← getMainGoal) rwArr
 
 end
 

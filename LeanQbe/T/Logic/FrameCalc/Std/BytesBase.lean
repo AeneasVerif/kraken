@@ -31,8 +31,11 @@ open Std Std.ExtHashMap LeanQbe.T
 address offsets (`a + (Int.toBytes 8 v).length = a + 8`) are decided by the solver alone. Users
 extend this by tagging their own length lemmas `[grind hom]`. -/
 
-attribute [scoped grind hom] Int.toBytes_length UInt64.toBytes_length UInt32.toBytes_length
-  UInt16.toBytes_length UInt8.toBytes_length
+attribute [scoped grind hom] Int.toBytes_length Nat.toBytes_length
+  UInt64.toBytes_length UInt32.toBytes_length UInt16.toBytes_length UInt8.toBytes_length
+  ofBytes_toBytes Int.ofBytes_cons Nat.ofBytes_cons Nat.ofBytes_toBytes
+
+attribute [scoped grind hom_pred] Int.ofBytes_ge_zero Int.ofBytes_lt
 
 /-- `List.getD` distributes over `List.drop` (`[scoped grind hom]`). -/
 theorem getD_drop {α : Type _} (bs : List α) (i j : Nat) (d : α) :
@@ -352,6 +355,115 @@ theorem nested_whole_slice_replace {α : Type _} (l inner' vBytes l' : List α)
     (hSetOuter : l.take outerOff ++ inner' ++ l.drop (outerOff + outerW) = l') :
     l.take outerOff ++ vBytes ++ l.drop (outerOff + outerW) = l' := by
   rw [hInner, hSetOuter]
+
+@[scoped grind hom]
+theorem toBytes_ofInt_eq (n : Nat) (x : Int) :
+    Int.toBytes n (BitVec.ofInt (8 * n) x).toInt = Int.toBytes n x :=
+  (int_toBytes_eq_bv_toInt n x).symm
+
+@[scoped grind hom]
+theorem toBytes_ofInt_1_eq (x : Int) :
+    Int.toBytes 1 (BitVec.ofInt 8 x).toInt = Int.toBytes 1 x :=
+  toBytes_ofInt_eq 1 x
+
+@[scoped grind hom]
+theorem toBytes_ofInt_2_eq (x : Int) :
+    Int.toBytes 2 (BitVec.ofInt 16 x).toInt = Int.toBytes 2 x :=
+  toBytes_ofInt_eq 2 x
+
+@[scoped grind hom]
+theorem toBytes_ofInt_4_eq (x : Int) :
+    Int.toBytes 4 (BitVec.ofInt 32 x).toInt = Int.toBytes 4 x :=
+  toBytes_ofInt_eq 4 x
+
+@[scoped grind hom]
+theorem toBytes_ofInt_8_eq (x : Int) :
+    Int.toBytes 8 (BitVec.ofInt 64 x).toInt = Int.toBytes 8 x :=
+  toBytes_ofInt_eq 8 x
+
+@[scoped grind hom]
+theorem ofInt_ofBytes_toBytes_1 (x : BitVec 8) :
+    BitVec.ofInt 8 (Int.ofBytes (Int.toBytes 1 x.toInt)) = x :=
+  BitVec.ofInt_ofBytes_toBytes 8 1 rfl x
+
+@[scoped grind hom]
+theorem ofInt_ofBytes_toBytes_2 (x : BitVec 16) :
+    BitVec.ofInt 16 (Int.ofBytes (Int.toBytes 2 x.toInt)) = x :=
+  BitVec.ofInt_ofBytes_toBytes 16 2 rfl x
+
+@[scoped grind hom]
+theorem ofInt_ofBytes_toBytes_4 (x : BitVec 32) :
+    BitVec.ofInt 32 (Int.ofBytes (Int.toBytes 4 x.toInt)) = x :=
+  BitVec.ofInt_ofBytes_toBytes 32 4 rfl x
+
+@[scoped grind hom]
+theorem ofInt_ofBytes_toBytes_8 (x : BitVec 64) :
+    BitVec.ofInt 64 (Int.ofBytes (Int.toBytes 8 x.toInt)) = x :=
+  BitVec.ofInt_ofBytes_toBytes 64 8 rfl x
+
+@[scoped grind hom]
+theorem toNat_ofInt_ofBytes_toBytes_1 (x : BitVec 8) :
+    (BitVec.ofInt 8 (Int.ofBytes (Int.toBytes 1 x.toInt))).toNat = x.toNat :=
+  congrArg BitVec.toNat (ofInt_ofBytes_toBytes_1 x)
+
+@[scoped grind hom]
+theorem toNat_ofInt_ofBytes_toBytes_2 (x : BitVec 16) :
+    (BitVec.ofInt 16 (Int.ofBytes (Int.toBytes 2 x.toInt))).toNat = x.toNat :=
+  congrArg BitVec.toNat (ofInt_ofBytes_toBytes_2 x)
+
+@[scoped grind hom]
+theorem toNat_ofInt_ofBytes_toBytes_4 (x : BitVec 32) :
+    (BitVec.ofInt 32 (Int.ofBytes (Int.toBytes 4 x.toInt))).toNat = x.toNat :=
+  congrArg BitVec.toNat (ofInt_ofBytes_toBytes_4 x)
+
+@[scoped grind hom]
+theorem toNat_ofInt_ofBytes_toBytes_8 (x : BitVec 64) :
+    (BitVec.ofInt 64 (Int.ofBytes (Int.toBytes 8 x.toInt))).toNat = x.toNat :=
+  congrArg BitVec.toNat (ofInt_ofBytes_toBytes_8 x)
+
+/-- Every byte list of length `4 * k` decodes to `k` little-endian `BitVec 32` words. -/
+theorem exists_words32_flatMap :
+    ∀ (k : Nat) (bs : List UInt8),
+      bs.length = 4 * k →
+      ∃ ws : List (BitVec 32),
+        ws.length = k ∧ ws.flatMap (fun v => Int.toBytes 4 v.toInt) = bs
+  | 0, bs, hlen => by
+    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
+    subst hnil; exact ⟨[], rfl, rfl⟩
+  | k + 1, bs, hlen => by
+    have h4 : 4 ≤ bs.length := by omega
+    have hlen1 : (bs.take 4).length = 4 := List.length_take_of_le h4
+    have hlen2 : (bs.drop 4).length = 4 * k := by rw [List.length_drop, hlen]; omega
+    obtain ⟨ws, hws, hbw⟩ := exists_words32_flatMap k (bs.drop 4) hlen2
+    refine ⟨BitVec.ofInt 32 (Int.ofBytes (bs.take 4)) :: ws, by simp [hws], ?_⟩
+    simp only [List.flatMap_cons, hbw]
+    rw [toBytes_ofInt_eq 4]
+    have htb := Int.toBytes_ofBytes_all (bs.take 4)
+    rw [hlen1] at htb
+    rw [htb]
+    exact List.take_append_drop 4 bs
+
+/-- Every byte list of length `8 * k` decodes to `k` little-endian `BitVec 64` words. -/
+theorem exists_words64_flatMap :
+    ∀ (k : Nat) (bs : List UInt8),
+      bs.length = 8 * k →
+      ∃ ws : List (BitVec 64),
+        ws.length = k ∧ ws.flatMap (fun v => Int.toBytes 8 v.toInt) = bs
+  | 0, bs, hlen => by
+    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
+    subst hnil; exact ⟨[], rfl, rfl⟩
+  | k + 1, bs, hlen => by
+    have h8 : 8 ≤ bs.length := by omega
+    have hlen1 : (bs.take 8).length = 8 := List.length_take_of_le h8
+    have hlen2 : (bs.drop 8).length = 8 * k := by rw [List.length_drop, hlen]; omega
+    obtain ⟨ws, hws, hbw⟩ := exists_words64_flatMap k (bs.drop 8) hlen2
+    refine ⟨BitVec.ofInt 64 (Int.ofBytes (bs.take 8)) :: ws, by simp [hws], ?_⟩
+    simp only [List.flatMap_cons, hbw]
+    rw [toBytes_ofInt_eq 8]
+    have htb := Int.toBytes_ofBytes_all (bs.take 8)
+    rw [hlen1] at htb
+    rw [htb]
+    exact List.take_append_drop 8 bs
 
 end LeanQbe.T.FC
 
