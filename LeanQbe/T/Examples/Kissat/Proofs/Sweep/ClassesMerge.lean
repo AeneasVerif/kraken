@@ -14,7 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_save_core_to_top
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_raw
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.PartHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.DriverHelpers
@@ -174,7 +174,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
     (Arg.var hp, Arg.var c0_off, Arg.var c0_cnt, ()) fun ok1 =>
     Expr.jnz (Arg.var ok1.1)
       (swX32 (Arg.var go) (Arg.imm 1) fun go1 =>
-        Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause"
+        Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause_raw"
           (Arg.var hp, Arg.var gl, Arg.var go1.1, ()) fun ab1 =>
           swC64 .eq (Arg.var ab1.1) (Arg.imm 20) fun c20 => Expr.jnz (Arg.var c20.1)
             (Expr.ret (Arg.imm 20, ()))
@@ -185,7 +185,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
                 (Arg.var hp, Arg.var c1_off, Arg.var c1_cnt, ()) fun ok2 =>
                 Expr.jnz (Arg.var ok2.1)
                   (swX32 (Arg.var gl) (Arg.imm 1) fun gl1 =>
-                    Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause"
+                    Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause_raw"
                       (Arg.var hp, Arg.var gl1.1, Arg.var go, ()) fun ab2 =>
                       swC64 .eq (Arg.var ab2.1) (Arg.imm 20) fun c20b => Expr.jnz (Arg.var c20b.1)
                         (Expr.ret (Arg.imm 20, ()))
@@ -800,15 +800,12 @@ public theorem classes_applyBinPair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     sym =>
       fsteps_nogrp
       ftactic =>
-        refine classes_addBin_wp E.hAddBin hu1 (hu1.cv ▸ hu.cv ▸ hgl) hgo1_lt
+        refine classes_addBinRaw_wp E.hAddBin hu1 (hu1.cv ▸ hu.cv ▸ hgl) hgo1_lt
           (by simpa only [bv32_lit_xor1] using hent1) hm1 _
-          fun ab1 h2 vs2 m2 hu2 hr2 h20_2 _ hinc2 hscr2 hsig2 hm2 => ?_
+          fun ab1 h2 vs2 m2 hu2 hr2 _ hinc2 hscr2 hsig2 hm2 => ?_
         dsimp only [swC64, swA64]
         sym =>
           fsteps_nogrp
-          · ftactic =>
-              exact classes_finish_post E hu2 20#64 (Or.inr rfl)
-                (fun c => absurd c (by decide)) (fun _ => (h20_2 (by assumption)).2) hm2
           · ftactic =>
               let h2' := h2.set_oom 1#64
               have hu2' := classesInv_set_cfg_same (h' := h2') hu2 rfl
@@ -816,8 +813,7 @@ public theorem classes_applyBinPair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 rfl (Nat.le_refl _) (sweepHdrBounds_set_oom hu2.bounds 1#64) rfl rfl rfl rfl
                 hu2.dense.witness.inconsistent_sound
               exact classes_finish_post E hu2' 1#64 (Or.inl rfl)
-                (fun _ => (hinc2 (by assumption)).trans (hs1 rfl))
-                (fun c => absurd c (by decide))
+                (fun _ => hinc2.trans (hs1 rfl)) (fun c => absurd c (by decide))
                 (by rw [ArrSet.congr_hdr (h := h2') (h' := h2) rfl]; framecalc)
           · ftactic =>
               have hsc2 : h2.scratch_cap = h.scratch_cap :=
@@ -840,15 +836,12 @@ public theorem classes_applyBinPair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    refine classes_addBin_wp E.hAddBin hu3 hgl1_lt (hu3.cv ▸ hu.cv ▸ hgo)
+                    refine classes_addBinRaw_wp E.hAddBin hu3 hgl1_lt (hu3.cv ▸ hu.cv ▸ hgo)
                       (by simpa only [bv32_lit_xor1] using hent2) hm3 _
-                      fun ab2 h4 vs4 m4 hu4 hr4 h20_4 _ hinc4 hscr4 hsig4 hm4 => ?_
+                      fun ab2 h4 vs4 m4 hu4 hr4 _ hinc4 hscr4 hsig4 hm4 => ?_
                     dsimp only [swC64, swA64]
                     sym =>
                       fsteps_nogrp
-                      · ftactic =>
-                          exact classes_finish_post E hu4 20#64 (Or.inr rfl)
-                            (fun c => absurd c (by decide)) (fun _ => (h20_4 (by assumption)).2) hm4
                       · ftactic =>
                           let h4' := h4.set_oom 1#64
                           have hu4' := classesInv_set_cfg_same (h' := h4') hu4 rfl
@@ -856,8 +849,7 @@ public theorem classes_applyBinPair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             rfl (Nat.le_refl _) (sweepHdrBounds_set_oom hu4.bounds 1#64) rfl rfl rfl
                             rfl hu4.dense.witness.inconsistent_sound
                           exact classes_finish_post E hu4' 1#64 (Or.inl rfl)
-                            (fun _ => (hinc4 (by assumption)).trans (hs3 rfl))
-                            (fun c => absurd c (by decide))
+                            (fun _ => hinc4.trans (hs3 rfl)) (fun c => absurd c (by decide))
                             (by rw [ArrSet.congr_hdr (h := h4') (h' := h4) rfl]; framecalc)
                       · ftactic =>
                           have heq_gl_go : LitEquiv (cnfOfClauses F_cur) gl.toNat go.toNat :=
