@@ -961,7 +961,18 @@ scratch-free `sbb` / `setcc + neg` idioms for `{-1, 0, 1}` bitmask selects (`mas
     some (moviI rd (ca.setWidth 64) :: regImm rd cb)
   | _, _ => none
 
-/-- Lower `.addc w.bits` (`w ∈ {.W32, .W64}`), supporting `.default` (`adc`), `.adcx`, `.adox`. -/
+/-- Rewrite `adc` instructions to plain `add` (used when `addc` carry-in is `.imm false`). -/
+@[expose] def adcToAddI : Instr → Instr
+  | .regular aw w (.adc dst src) => .regular aw w (.add dst src)
+  | ins => ins
+
+/-- Rewrite `sbb` instructions to plain `sub` (used when `subb` borrow-in is `.imm false`). -/
+@[expose] def sbbToSubI : Instr → Instr
+  | .regular aw w (.sbb dst src) => .regular aw w (.sub dst src)
+  | ins => ins
+
+/-- Lower `.addc w.bits` (`w ∈ {.W32, .W64}`), supporting `.default` (`add`/`adc`), `.adcx`,
+and `.adox`. When `pc = .imm false`, emits plain `add` with zero flag-clear setup (`X3a`). -/
 @[expose] def opAddcIns (w : Width)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (pc : PArg Reg64 RegMm CondCode .bool)
     (dsum : PDst Reg64 RegMm CondCode (.bits w.bits)) (dc : PDst Reg64 RegMm CondCode .bool)
@@ -985,15 +996,16 @@ scratch-free `sbb` / `setcc + neg` idioms for `{-1, 0, 1}` bitmask selects (`mas
           | .gpr rc    =>
             some [x64InsI .W8 (.mov (.reg (b8 .r10)) (.reg (b8 rc))),
                   x64InsI .W8 (.neg (.reg (b8 .r10)))]
-          | .imm false => some [x64InsI .W32 (.xor (.reg (d .r10)) (.reg (d .r10)))]
+          | .imm false => some []
           | .imm true  => some [moviI .r10 1, x64InsI .W8 (.neg (.reg (b8 .r10)))]
           | .vec _     => none
         let core ← carryCoreIns w true
           (fun dst src => x64InsI w (.adc (.reg (regW w dst)) (.reg (regW w src))))
           (fun dst imm => x64InsI w (.adc (.reg (regW w dst)) (immBitsOp w imm)))
           true pa pb rd
+        let core' := match pc with | .imm false => core.map adcToAddI | _ => core
         let tail ← coutSeq .c
-        some (setupCf ++ core ++ tail, maskAll)
+        some (setupCf ++ core' ++ tail, maskAll)
       match vh with
       | .adcx =>
         match pc with
@@ -1018,7 +1030,7 @@ scratch-free `sbb` / `setcc + neg` idioms for `{-1, 0, 1}` bitmask selects (`mas
       | _ => adcFallback
   | .vec _ => none
 
-/-- Lower `.subb w.bits` (`w ∈ {.W32, .W64}`) via `sbb`. -/
+/-- Lower `.subb w.bits` (`w ∈ {.W32, .W64}`) via `sub` (`pc = .imm false`, `X3a`) or `sbb`. -/
 @[expose] def opSubbIns (w : Width)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (pc : PArg Reg64 RegMm CondCode .bool)
     (ddiff : PDst Reg64 RegMm CondCode (.bits w.bits)) (db : PDst Reg64 RegMm CondCode .bool) :
@@ -1036,21 +1048,49 @@ scratch-free `sbb` / `setcc + neg` idioms for `{-1, 0, 1}` bitmask selects (`mas
         | .gpr rc    =>
           some [x64InsI .W8 (.mov (.reg (b8 .r10)) (.reg (b8 rc))),
                 x64InsI .W8 (.neg (.reg (b8 .r10)))]
-        | .imm false => some [x64InsI .W32 (.xor (.reg (d .r10)) (.reg (d .r10)))]
+        | .imm false => some []
         | .imm true  => some [moviI .r10 1, x64InsI .W8 (.neg (.reg (b8 .r10)))]
         | .vec _     => none
       let core ← carryCoreIns w false
         (fun dst src => x64InsI w (.sbb (.reg (regW w dst)) (.reg (regW w src))))
         (fun dst imm => x64InsI w (.sbb (.reg (regW w dst)) (immBitsOp w imm)))
         true pa pb rd
+      let core' := match pc with | .imm false => core.map sbbToSubI | _ => core
       let tail ←
         match db with
         | .flag .c => some []
         | .flag _  => none
         | .gpr rb  => some (setccMoveIns rb .c)
         | .vec _   => none
-      some (setupCf ++ core ++ tail, maskAll)
+      some (setupCf ++ core' ++ tail, maskAll)
   | .vec _ => none
+
+/-- Lower unsigned `.umulw` (`w ∈ {.W32, .W64}`) with `.mulxFast` (`maskNone`, `X2`), coalescing
+when either operand is already in `%rdx` (1–2 insns, zero `saveRdx`), avoiding `%r11` copies
+for GPR sources, and skipping `%rdx` save/restore when `%rdx` is a destination. -/
+@[expose] def opMulwFastIns (w : Width)
+    (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rlo rhi : Reg64) :
+    Option (List Instr × FlagMask) :=
+  let mulxOf (src : Reg64) : Instr :=
+    x64InsI w (.mulx (regW w rhi) (regW w rlo) (.reg (regW w src)))
+  let saveRdx := if rlo == .rdx || rhi == .rdx then [] else [movI .r10 .rdx]
+  let restRdx := if rlo == .rdx || rhi == .rdx then [] else [movI .rdx .r10]
+  match pa, pb with
+  | .gpr ra, .gpr rb =>
+    if ra == .rdx then some ([mulxOf rb], maskNone)
+    else if rb == .rdx then some ([mulxOf ra], maskNone)
+    else some (saveRdx ++ [movWI w .rdx rb, mulxOf ra] ++ restRdx, maskNone)
+  | .gpr ra, .imm cb =>
+    if ra == .rdx then some ([moviI .r11 (cb.setWidth 64), mulxOf .r11], maskNone)
+    else some (saveRdx ++ [moviI .rdx (cb.setWidth 64), mulxOf ra] ++ restRdx, maskNone)
+  | .imm ca, .gpr rb =>
+    if rb == .rdx then some ([moviI .r11 (ca.setWidth 64), mulxOf .r11], maskNone)
+    else some (saveRdx ++ [moviI .rdx (ca.setWidth 64), mulxOf rb] ++ restRdx, maskNone)
+  | .imm ca, .imm cb =>
+    let lo64 := (ca * cb).setWidth 64
+    let hi64 := (BitVec.ofNat w.bits (ca.toNat * cb.toNat / 2 ^ w.bits)).setWidth 64
+    some ([moviI rlo lo64, moviI rhi hi64], maskNone)
+  | _, _ => none
 
 /-- Lower `.umulw w.bits` / `.smulw w.bits` (`w ∈ {.W32, .W64}`), supporting `.mulxFast`. -/
 @[expose] def opMulwIns (w : Width) (isSigned : Bool)
@@ -1060,16 +1100,8 @@ scratch-free `sbb` / `setcc + neg` idioms for `{-1, 0, 1}` bitmask selects (`mas
   match dlo, dhi with
   | .gpr rlo, .gpr rhi =>
     if rlo == rhi then none
-    else if !isSigned && vh == .mulxFast then do
-      let da ← argToBitsI w .r11 pa
-      let saveRdx := if rlo == .rdx || rhi == .rdx then [] else [movI .r10 .rdx]
-      let loadB ←
-        match pb with
-        | .gpr .rdx => some []
-        | _ => do let db ← argToBitsI w .rdx pb; some [db]
-      let mulxDir := x64InsI w (.mulx (regW w rhi) (regW w rlo) (.reg (regW w .r11)))
-      let restRdx := if rlo == .rdx || rhi == .rdx then [] else [movI .rdx .r10]
-      some ([da] ++ saveRdx ++ loadB ++ [mulxDir] ++ restRdx, maskNone)
+    else if !isSigned && vh == .mulxFast then
+      opMulwFastIns w pa pb rlo rhi
     else do
       let da ← argToBitsI w .r10 pa
       let db ← argToBitsI w .r11 pb
@@ -1098,6 +1130,28 @@ scratch-free `sbb` / `setcc + neg` idioms for `{-1, 0, 1}` bitmask selects (`mas
       some (seq, maskAll)
   | _, _ => none
 
+/-- Fast immediate-count `shrd`/`shld` sequence (`X4`): 1 insn when `dstArg == .gpr rd`,
+2 insns when `srcArg != .gpr rd` (zero scratch clobbers), 3 insns via `.r11` when
+`srcArg == .gpr rd` (preserving `.r10`), and 4-insn fallback for two-immediate inputs. -/
+@[expose] def funnelImmSeq (w : Width) (isRight : Bool)
+    (dstArg srcArg : PArg Reg64 RegMm CondCode (.bits w.bits))
+    (dDst dSrc : Instr) (cnt : ShiftCountExpr) (rd : Reg64) : List Instr :=
+  let mkSh (d s : Reg64) : Instr :=
+    x64InsI w (if isRight then .shrd (.reg (regW w d)) (regW w s) cnt
+                          else .shld (.reg (regW w d)) (regW w s) cnt)
+  match dstArg, srcArg with
+  | .gpr rDst, .gpr rSrc =>
+    if rDst == rd then [mkSh rd rSrc]
+    else if rSrc != rd then [movWI w rd rDst, mkSh rd rSrc]
+    else [movWI w .r11 rDst, mkSh .r11 rSrc, movWI w rd .r11]
+  | .imm cDst, .gpr rSrc =>
+    if rSrc != rd then [moviI rd (cDst.setWidth 64), mkSh rd rSrc]
+    else [moviI .r11 (cDst.setWidth 64), mkSh .r11 rSrc, movWI w rd .r11]
+  | .gpr rDst, .imm cSrc =>
+    let pre := if rDst == rd then [] else [movWI w rd rDst]
+    pre ++ [moviI .r10 (cSrc.setWidth 64), mkSh rd .r10]
+  | _, _ => [dDst, dSrc, mkSh .r11 .r10, movWI w rd .r11]
+
 /-- Lower `.fshl w.bits` / `.fshr w.bits` (`w ∈ {.W32, .W64}`) via `shld`/`shrd`.
 Note `shld dst src` computes high bits of `(dst ++ src) <<< c`; `shrd dst src` computes low
 bits of `(src ++ dst) >>> c`, so `fshr` passes `dst := lo`, `src := hi`. -/
@@ -1116,7 +1170,8 @@ bits of `(src ++ dst) >>> c`, so `fshr` passes `dst := lo`, `src := hi`. -/
     else do
       let dDst ← argToBitsI w .r11 dstArg
       let dSrc ← argToBitsI w .r10 srcArg
-      some ([dDst, dSrc, mkShift (.imm8 (.int64 (Int64.ofNat cnt))), movWI w rd .r11], maskAll)
+      let immCnt := ShiftCountExpr.imm8 (.int64 (Int64.ofNat cnt))
+      some (funnelImmSeq w isRight dstArg srcArg dDst dSrc immCnt rd, maskAll)
   | .gpr rc => do
     let dDst ← argToBitsI w .r11 dstArg
     let dSrc ← argToBitsI w .r10 srcArg
