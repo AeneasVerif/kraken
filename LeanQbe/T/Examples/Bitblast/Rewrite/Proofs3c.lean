@@ -9,7 +9,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `Bitblast.Rewrite.Proofs3c`: WP Proof for `rw_opt_eq`

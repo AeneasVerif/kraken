@@ -11,7 +11,6 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `Bitblast.PropSls.Proofs4`: Verified `bvp1_eval_model_bytes`, Paradigm-C `bvprop_solve_bytes`,

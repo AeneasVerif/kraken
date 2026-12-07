@@ -9,7 +9,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `Bitblast.Rewrite.Proofs3b`: WP Proofs for `rw_opt_bnot`, `rw_opt_gate`, `rw_opt_ite`,

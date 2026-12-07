@@ -11,7 +11,6 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `Bitblast.PropSls.Proofs3`: Verified C0 `ev_node_val` Across All `32` `BVP1` Opcodes

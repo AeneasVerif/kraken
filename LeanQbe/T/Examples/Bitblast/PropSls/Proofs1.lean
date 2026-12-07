@@ -10,7 +10,6 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `Bitblast.PropSls.Proofs1`: WP Proofs for `PropSls.Host` Helpers, Validator & `BVM1` Loader
