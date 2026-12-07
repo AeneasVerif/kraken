@@ -28,7 +28,7 @@ open LeanQbe.T.Examples.Cec.Src.Module
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.KissatLink
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Cec.LinkedPlanBridge
 open LeanQbe.T.Examples.Cec.KittenPlanBridge
 open LeanQbe.T.Examples.Cec.Proofs.FullNv

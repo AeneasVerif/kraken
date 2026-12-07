@@ -33,6 +33,7 @@ namespace LeanQbeTest.T.FastInterp.Parallel.Kissat
 open LeanQbe.T
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp
+open LeanQbe.T.Examples.Kissat.Src.Full (kissatModule)
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 
 private def extractKissatModelFromMem (len1 len2 : Nat) (mem' : ByteArray) : ByteArray :=
@@ -74,7 +75,7 @@ private def mkPhpDimacs (pigeons holes : Nat) : String :=
   let Mser := fiPrepass kissatFiPlan kissatFiMod
   let Mpar := fiPrepassPar kissatFiPlan kissatFiMod defaultParWorkers defaultParThreshold
   let sameMeta :=
-    Mpar.fns.length == 419 &&
+    Mpar.fns.length == kissatModule.fns.length + 1 &&
     Mpar.fns.length == Mser.fns.length &&
     Mpar.fns.map Fn.name == Mser.fns.map Fn.name
   match hC : compilePar Mpar defaultParWorkers defaultParThreshold,

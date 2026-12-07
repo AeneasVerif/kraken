@@ -172,6 +172,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Extend
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Factor
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Float64
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Forward
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Heap
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Internal
