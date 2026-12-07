@@ -856,9 +856,12 @@ public import LeanQbe.T.Examples.Cpc.Dag.View
 public import LeanQbe.T.Examples.Cpc.Outer.Lep
 public import LeanQbe.T.Examples.Cpc.Rare.Bytecode
 public import LeanQbe.T.Examples.Cpc.Rare.BytecodeLemmas
+public import LeanQbe.T.Examples.Cpc.Rare.Dsl
 public import LeanQbe.T.Examples.Cpc.Rare.Match
 public import LeanQbe.T.Examples.Cpc.Rare.Pat
 public import LeanQbe.T.Examples.Cpc.Rare.Rom
+public import LeanQbe.T.Examples.Cpc.Rare.Sem
+public import LeanQbe.T.Examples.Cpc.Rare.Tactics
 public import LeanQbe.T.Examples.Cpc.Ref.Check
 public import LeanQbe.T.Examples.Cpc.Ref.Replay
 public import LeanQbe.T.Examples.Cpc.Ref.Validate
