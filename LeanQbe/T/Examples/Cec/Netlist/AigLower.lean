@@ -1890,7 +1890,7 @@ theorem initLitMapFast_eq (nl : ElabNetlist) : initLitMapFast nl = initLitMap nl
       | some j => rfl
       | none => simp
 
-@[csimp] theorem initLitMap_csimp : @initLitMap = @initLitMapFast :=
+theorem initLitMap_csimp : @initLitMap = @initLitMapFast :=
   funext fun nl => (initLitMapFast_eq nl).symm
 
 /-- Tail-recursive array-indexed flop lowering avoiding `nl.flops.toList` allocation. -/
