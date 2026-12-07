@@ -43,21 +43,25 @@ class AigerMeta:
     po_names: dict[int, str]
 
 
-def _parse_header_line(line: bytes) -> tuple[str, int, int, int, int, int]:
+def _parse_header_line(line: bytes) -> tuple[str, int, int, int, int, int, int, int, int, int]:
     try:
         text = line.decode("ascii")
     except UnicodeDecodeError as exc:
         raise ValueError("AIGER header is not valid ASCII") from exc
     parts = text.strip().split()
-    if len(parts) != 6 or parts[0] not in ("aig", "aag"):
-        raise ValueError(f"expected 'aig|aag M I L O A', got {text!r}")
+    if not (6 <= len(parts) <= 10) or parts[0] not in ("aag", "aig"):
+        raise ValueError(f"expected 'aig|aag M I L O A [B C J F]', got {text!r}")
     try:
-        M, I, L, O, A = (int(tok, 10) for tok in parts[1:])
+        nums = [int(tok, 10) for tok in parts[1:]]
     except ValueError as exc:
         raise ValueError(f"non-integer AIGER header counts: {text!r}") from exc
-    if min(M, I, L, O, A) < 0 or M != I + L + A:
-        raise ValueError(f"invalid AIGER header counts: {(M, I, L, O, A)}")
-    return parts[0], M, I, L, O, A
+    M, I, L, O, A = nums[:5]
+    B, C, J, F = (nums[5:] + [0, 0, 0, 0])[:4]
+    if min(M, I, L, O, A, B, C, J, F) < 0 or M != I + L + A:
+        raise ValueError(f"invalid AIGER header counts: {(M, I, L, O, A, B, C, J, F)}")
+    if C != 0:
+        raise ValueError(f"AIGER invariant constraints (C={C}) are not supported")
+    return parts[0], M, I, L, O, A, B, C, J, F
 
 
 def _parse_sym_lines(
@@ -129,17 +133,41 @@ def _read_line(data: bytes, pos: int) -> tuple[bytes, int]:
 
 
 def parse_aiger_meta(data: bytes) -> AigerMeta:
-    """Parse AIGER header counts and symbol table from binary .aig or ASCII .aag bytes."""
+    """Parse AIGER 1.0/1.9 header counts and symbol table from binary .aig or ASCII .aag bytes."""
     hdr_line, pos = _read_line(data, 0)
-    fmt, M, I, L, O, A = _parse_header_line(hdr_line)
+    fmt, M, I, L, O, A, B, C, J, F = _parse_header_line(hdr_line)
     if fmt == "aig":
-        for _ in range(L + O):
+        for _ in range(L + O + B + C):
+            _, pos = _read_line(data, pos)
+        j_sizes: list[int] = []
+        for _ in range(J):
+            ln, pos = _read_line(data, pos)
+            try:
+                sz = int(ln.decode("ascii").strip(), 10)
+            except (UnicodeDecodeError, ValueError) as exc:
+                raise ValueError("invalid AIGER 1.9 justice size") from exc
+            if sz < 0:
+                raise ValueError(f"negative AIGER 1.9 justice size {sz}")
+            j_sizes.append(sz)
+        for _ in range(sum(j_sizes) + F):
             _, pos = _read_line(data, pos)
         for _ in range(2 * A):
             pos = _skip_uleb128(data, pos)
         pi_names, latch_names, po_names = _parse_sym_lines(data[pos:], I, L, O)
     else:
-        for _ in range(I + L + O + A):
+        for _ in range(I + L + O + B + C):
+            _, pos = _read_line(data, pos)
+        j_sizes = []
+        for _ in range(J):
+            ln, pos = _read_line(data, pos)
+            try:
+                sz = int(ln.decode("ascii").strip().split()[0], 10)
+            except (IndexError, UnicodeDecodeError, ValueError) as exc:
+                raise ValueError("invalid AIGER 1.9 justice size") from exc
+            if sz < 0:
+                raise ValueError(f"negative AIGER 1.9 justice size {sz}")
+            j_sizes.append(sz)
+        for _ in range(sum(j_sizes) + F + A):
             _, pos = _read_line(data, pos)
         pi_names, latch_names, po_names = _parse_sym_lines(data[pos:], I, L, O)
     return AigerMeta(

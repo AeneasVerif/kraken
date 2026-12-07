@@ -1938,8 +1938,8 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
     (hbij : CompactBijOk old_cv.toNat ncv vals ws1 inv)
     (hdom : ∀ l < 2 * old_cv.toNat,
       vals[l]?.getD 0#8 = 0#8 ∨ vals[l]?.getD 0#8 = 1#8 ∨ vals[l]?.getD 0#8 = 0xFF#8)
-    (hfent : ∀ l < 2 * old_cv.toNat, vals[l]?.getD 0#8 = 0xFF#8 →
-      (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]))
+    (hfent : ∀ l < 2 * old_cv.toNat, (lvl[l / 2]?.getD 0#32).toNat = 0 →
+      vals[l]?.getD 0#8 = 0xFF#8 → (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]))
     (hd_le : dst.toNat ≤ src.toNat)
     (hfit_src : src.toNat + 3 + old_sz.toNat ≤ h.arena_len.toNat)
     (hol_eq : olits = arenaClauseLits ar_orig src.toNat)
@@ -2214,7 +2214,7 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
                                         exact (bv8_sext32_slt0_iff hdom_l).mp hslt
                                       have hent_neg : (cnfOfClauses F_cur).EntailsClause
                                           (cnfClause [lit.toNat ^^^ 1]) :=
-                                        hfent lit.toNat hlit_lt_cv hff
+                                        hfent lit.toNat hlit_lt_cv hl0 hff
                                       obtain ⟨hjl, hndK, hcovK, hsubK, hri⟩ := hsatI
                                       refine hLoopI ⟨stI.new_sz, stI.forced_v, stI.other_old,
                                         stI.i + 1, by rw [hi1_val_1]; omega,

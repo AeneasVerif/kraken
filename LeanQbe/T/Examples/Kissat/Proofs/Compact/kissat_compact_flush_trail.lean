@@ -54,7 +54,9 @@ public theorem kissat_compact_flush_trail_wp_framed (Γ : Env)
         | exact hQ 1#64 h ext vs m hg (hExtRefl ext) (DenseHdrFrame.refl h) hb hlen
             hw hwat hnd hdm rfl (Nat.le_refl _) (Or.inr (Or.inl rfl)) (Nat.le_refl _)
             (fun h20 => absurd h20 (by decide))
-            (fun _ => ⟨by bv_omega, by bv_omega, by bv_omega, by bv_omega⟩) rfl hm
+            (fun _ => ⟨by bv_omega,
+              BitVec.eq_of_toNat_eq (Nat.le_antisymm hb.propagated_le (by bv_omega)),
+              by bv_omega, fun hcl0 => by bv_omega⟩) rfl hm
 
 /-- Canonical FrameCalc WP proof for `kissat_compact_flush_trail`. -/
 public theorem kissat_compact_flush_trail_wp (Γ : Env)

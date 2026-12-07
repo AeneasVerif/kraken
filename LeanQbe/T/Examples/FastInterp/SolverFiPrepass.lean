@@ -8,7 +8,7 @@ public import LeanQbe.T.Inline
 public import LeanQbe.T.InlinePlan
 public import LeanQbe.T.Examples.FastInterp.SolverInstances
 public import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
-public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
+public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKbMod
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
 
 /-!
@@ -26,11 +26,17 @@ open LeanQbe.T
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
+open LeanQbe.T.Examples.Cec
+open LeanQbe.T.Examples.Cec.KissatLink
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 
 /-- Concrete `519`-fn base-0 Bitblast module instantiated with `kissatUnsatPkg`. -/
 @[expose] public def bvFiConcreteMod : Module :=
   bvFiModOf (kbPlanLinkedMod kissatUnsatPkg)
+
+/-- Concrete `557`-fn base-0 CEC v2 module instantiated with `cecPlanLinkedMod`. -/
+@[expose] public def cecFiConcreteMod : Module :=
+  cecFiModOf cecPlanLinkedMod
 
 /-- Extra small single-caller Arisca leaf-inlining targets added on top of `InlinePolicy.const 40`.
 -/
@@ -49,6 +55,13 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
   , ("arisca_check_aig", ["ar_next_word"])
   ]
 
+/-- Verified FastInterp `InlPlan` for `ufFiMod` (`union → find`,
+`uf_fi → find/union/unionInline`). -/
+@[expose] public def ufFiPlan : InlPlan :=
+  [ ("union", ["find"])
+  , ("uf_fi", ["find", "union", "unionInline"])
+  ]
+
 /-- Verified FastInterp `InlPlan` (`InlinePolicy.b5`) for `lratBytesModule`. -/
 @[expose] public def lratFiPlan : InlPlan :=
   policyToInlPlan InlinePolicy.b5 lratBytesModule
@@ -61,5 +74,9 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
 @[expose] public def bvFiPlan : InlPlan :=
   mergeInlPlan (policyToInlPlan (InlinePolicy.const 40) bvFiConcreteMod)
     [("bv_dimacs_write", ["bv_write_lit"])]
+
+/-- Verified FastInterp `InlPlan` for `cecFiConcreteMod`. -/
+@[expose] public def cecFiPlan : InlPlan :=
+  policyToInlPlan (InlinePolicy.const 40) cecFiConcreteMod
 
 end LeanQbe.T.Examples.FastInterp

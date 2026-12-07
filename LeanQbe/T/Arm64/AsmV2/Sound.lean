@@ -606,7 +606,7 @@ public theorem encodeInstr_sound
     | UBFM rd rn immr imms =>
       refine selectBitfield_sound (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩) hsel
     | EXTR rd rn rm lsb =>
-      simp only [selectEncoding, bind, Except.bind] at hsel
+      dsimp only [selectEncoding, bind, Except.bind] at hsel
       split at hsel
       · contradiction
       · rename_i hrg
@@ -624,7 +624,7 @@ public theorem encodeInstr_sound
             by simp [FieldEnv.fget], by simp [FieldEnv.fget],
             by simp [RegWidth.bits, MemWidth.bits]; omega⟩
     | ADR dst tgt =>
-      simp only [selectEncoding, bind, Except.bind] at hsel
+      dsimp only [selectEncoding, bind, Except.bind] at hsel
       cases ht : resolveAdrTarget resolveLabel tgt with
       | error _ => simp [ht] at hsel
       | ok raw =>
@@ -636,7 +636,7 @@ public theorem encodeInstr_sound
           rfl
         exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simpa [FieldEnv.fget] using hm⟩
     | ADRP dst tgt =>
-      simp only [selectEncoding, bind, Except.bind] at hsel
+      dsimp only [selectEncoding, bind, Except.bind] at hsel
       cases ht : resolveAdrpTarget tgt with
       | error _ => simp [ht] at hsel
       | ok raw =>
@@ -648,7 +648,7 @@ public theorem encodeInstr_sound
           rfl
         exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simpa [FieldEnv.fget] using hm⟩
     | B tgt =>
-      simp only [selectEncoding, bind, Except.bind] at hsel
+      dsimp only [selectEncoding, bind, Except.bind] at hsel
       cases ht : resolveTarget "B" 26 resolveLabel tgt with
       | error _ => simp [ht] at hsel
       | ok imm26 =>
@@ -657,7 +657,7 @@ public theorem encodeInstr_sound
         have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
         exact ⟨_, hdec, rfl, by simpa [FieldEnv.fget] using hm⟩
     | BL tgt =>
-      simp only [selectEncoding, bind, Except.bind] at hsel
+      dsimp only [selectEncoding, bind, Except.bind] at hsel
       cases ht : resolveTarget "BL" 26 resolveLabel tgt with
       | error _ => simp [ht] at hsel
       | ok imm26 =>
@@ -666,7 +666,7 @@ public theorem encodeInstr_sound
         have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
         exact ⟨_, hdec, rfl, by simpa [FieldEnv.fget] using hm⟩
     | B_cond cc tgt =>
-      simp only [selectEncoding, bind, Except.bind] at hsel
+      dsimp only [selectEncoding, bind, Except.bind] at hsel
       cases ht : resolveTarget "B_cond" 19 resolveLabel tgt with
       | error _ => simp [ht] at hsel
       | ok imm19 =>
@@ -675,7 +675,7 @@ public theorem encodeInstr_sound
         have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
         exact ⟨_, hdec, rfl, by simp [FieldEnv.fget], by simpa [FieldEnv.fget] using hm⟩
     | CBZ rt tgt =>
-      simp only [selectEncoding, bind, Except.bind] at hsel
+      dsimp only [selectEncoding, bind, Except.bind] at hsel
       cases ht : resolveTarget "CBZ" 19 resolveLabel tgt with
       | error _ => simp [ht] at hsel
       | ok imm19 =>
@@ -685,7 +685,7 @@ public theorem encodeInstr_sound
           have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
           exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simpa [FieldEnv.fget] using hm⟩)
     | CBNZ rt tgt =>
-      simp only [selectEncoding, bind, Except.bind] at hsel
+      dsimp only [selectEncoding, bind, Except.bind] at hsel
       cases ht : resolveTarget "CBNZ" 19 resolveLabel tgt with
       | error _ => simp [ht] at hsel
       | ok imm19 =>
@@ -699,11 +699,11 @@ public theorem encodeInstr_sound
     | TBNZ rt bit tgt =>
       refine selectTbz_sound .tbnz ⟨_, rfl, rfl, rfl, rfl, rfl⟩ hLbl hsel
     | BR rn | BLR rn | RET rn =>
-      simp only [selectEncoding] at hsel
+      dsimp only [selectEncoding] at hsel
       have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
       exact ⟨_, hdec, rfl, by simp [FieldEnv.fget]⟩
     | NOP =>
-      simp only [selectEncoding] at hsel
+      dsimp only [selectEncoding] at hsel
       have hdec := emitRow_decode_ok (r := _) rfl hsel SlotsFit.nil rfl
       exact ⟨_, hdec, rfl⟩
     | LDR rt src =>
@@ -714,7 +714,7 @@ public theorem encodeInstr_sound
           (by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
           (by cases w <;> decide) (regZrCode_lt32 rt) hsel
       | lit l =>
-        simp only [selectEncoding, bind, Except.bind] at hsel
+        dsimp only [selectEncoding, bind, Except.bind] at hsel
         cases ht : resolveLitTarget resolveLabel resolvePool l with
         | error _ => simp [ht] at hsel
         | ok imm19 =>
@@ -773,7 +773,7 @@ public theorem encodeInstr_sound
           ⟨_, rfl, rfl, rfl, rfl, rfl⟩ ⟨_, rfl, rfl, rfl, rfl, rfl⟩
           (by decide) (regZrCode_lt32 rt) hsel
       | lit l =>
-        simp only [selectEncoding, bind, Except.bind] at hsel
+        dsimp only [selectEncoding, bind, Except.bind] at hsel
         cases ht : resolveLitTarget resolveLabel resolvePool l with
         | error _ => simp [ht] at hsel
         | ok imm19 =>
@@ -815,7 +815,7 @@ public theorem encodeInstr_sound
     | LSLV rd rn rm | LSRV rd rn rm | ASRV rd rn rm | RORV rd rn rm =>
       refine selectDp3Reg_sound (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩) hsel
     | CCMP_reg rn rm nzcv cc =>
-      simp only [selectEncoding, bind, Except.bind] at hsel
+      dsimp only [selectEncoding, bind, Except.bind] at hsel
       split at hsel
       · contradiction
       · rename_i hrg
@@ -824,7 +824,7 @@ public theorem encodeInstr_sound
           exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
             by simp [FieldEnv.fget], by simp [FieldEnv.fget], by omega⟩)
     | CCMP_imm rn imm5 nzcv cc | CCMN_imm rn imm5 nzcv cc =>
-      simp only [selectEncoding, bind, Except.bind] at hsel
+      dsimp only [selectEncoding, bind, Except.bind] at hsel
       split at hsel
       · contradiction
       · rename_i hrg
@@ -846,11 +846,15 @@ public theorem encodeInstr_sound
     | UMADDL rd rn rm ra =>
       refine selectDp4Reg_sound .umaddl .W64 ⟨_, rfl, rfl, rfl, rfl, rfl⟩ hsel
     | SMULH rd rn rm | UMULH rd rn rm =>
-      simp only [selectEncoding] at hsel
+      dsimp only [selectEncoding] at hsel
       have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
       exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
         by simp [FieldEnv.fget]⟩
-    | _ => simp [selectEncoding] at hsel
+    | LDPSW _ _ _ | ADC _ _ _ | SBC _ _ _ | SMSUBL _ _ _ _
+    | UMSUBL _ _ _ _ | BIC_s _ _ _ | EON_s _ _ _ | BICS_s _ _ _ | BFM _ _ _ _ | REV32 _ _
+    | CCMN_reg _ _ _ _ | NEON _ =>
+      dsimp only [selectEncoding] at hsel
+      cases hsel
 
 /-! ## 6. Pass 1 & Pass 2 Invariants and End-to-End `assembleArm64_sound` -/
 

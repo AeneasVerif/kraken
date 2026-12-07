@@ -43,11 +43,13 @@ SUITE_ORDER: tuple[str, ...] = (
     "python3 -B ./test/asm_elf64/verify_x64_m0.py",
     "python3 -B ./test/asm_elf64/verify_arm64_m0.py",
     "./test/kraken_isa/run.sh",
+    "./test/compiler/run.sh",
     "./native/check.sh",
     "./bv_decide_qbe/scripts/check.sh",
     "./tools/cec/test_cec_tools.sh",
     "./tools/cec/test_cec_pair_tools.sh",
     "./tools/cec/test_cec_hybrid_tools.sh",
+    "python3 -B ./tools/vibebv/test_vibebv.py",
     "./examples/native_cec/check.sh",
     "./scripts/native_ci.sh",
 )
@@ -75,6 +77,11 @@ RUNTIME_TEST_GEN_SUITES: dict[str, str] = {
     "LeanQbeTest/T/PrintCTest.lean": "./test/c/run.sh",
     "LeanQbeTest/T/PrintCppTest.lean": "./test/cpp/run.sh",
     "LeanQbeTest/T/LratBytesTest.lean": "./test/t_lrat/run.sh",
+    "LeanQbeTest/T/IRFuzzGen.lean": "./test/compiler/run.sh",
+    "LeanQbeTest/T/IRFuzzDiffTest.lean": "./test/compiler/run.sh",
+    "LeanQbeTest/T/IRFuzzCli.lean": "./test/compiler/run.sh",
+    "LeanQbeTest/T/IRFuzzX64Test.lean": "./test/compiler/run.sh",
+    "LeanQbeTest/T/IRFuzzArm64Test.lean": "./test/compiler/run.sh",
 }
 
 EXEC_DECL_RE = re.compile(
@@ -140,6 +147,9 @@ def select_suites(
         f = raw.strip()
         if not f:
             continue
+        if f == "scripts/native_ci.sh":
+            selected.add("./scripts/native_ci.sh")
+            continue
         if DOC_ONLY_RE.fullmatch(f) or SCRIPT_ONLY_RE.fullmatch(f):
             continue
         if f in RUNTIME_TEST_GEN_SUITES:
@@ -168,12 +178,15 @@ def select_suites(
             selected.add("./test/binary_layout/run_arisca_full.sh")
         elif f in (
             "LeanQbe/T/BinaryLayout.lean",
+            "LeanQbe/T/BinaryLayoutArch.lean",
             "LeanQbe/T/BinaryLayoutElab.lean",
             "LeanQbe/T/MainCertBinaryHost.lean",
             "LeanQbe/T/Amd64/BinaryLayout.lean",
             "LeanQbe/T/Arm64/BinaryLayout.lean",
         ) or f.startswith("test/binary_layout/"):
             selected.add("./test/binary_layout/run.sh")
+        elif f.startswith("test/compiler/"):
+            selected.add("./test/compiler/run.sh")
         elif f.startswith("test/kraken_isa/"):
             selected.add("./test/kraken_isa/run.sh")
         elif f.startswith(("LeanQbe/T/Wasm/", "test/wasm_spec/")):
@@ -209,6 +222,8 @@ def select_suites(
             selected.add("./native/check.sh")
         elif f.startswith("bv_decide_qbe/"):
             selected.add("./bv_decide_qbe/scripts/check.sh")
+        elif f.startswith("tools/vibebv/"):
+            selected.add("python3 -B ./tools/vibebv/test_vibebv.py")
         elif f.startswith("examples/native_cec/") or re.match(
             r"^LeanQbe/T/(?:Amd64|Arm64)/Examples/NativeCec", f
         ):

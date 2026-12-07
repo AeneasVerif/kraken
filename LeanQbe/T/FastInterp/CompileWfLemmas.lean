@@ -81,8 +81,8 @@ theorem instr_nonCall_wf_of_reqSlots (fnMeta : Array (Nat × Nat)) (caller : FnI
     (hok : instrSideOk fnMeta caller ins) :
     instrWfMeta fnMeta caller ins = true := by
   cases ins <;>
-    simp only [instrWfMeta, Instr.wf, instrReqSlots, Bool.and_eq_true, decide_eq_true_eq]
-      at hreq ⊢
+    dsimp only [instrWfMeta, Instr.wf, instrReqSlots] at hreq ⊢ <;>
+    try simp only [Bool.and_eq_true, decide_eq_true_eq] at hreq ⊢
   case jmp => exact hok
   case jnz | jeq | jne | jult | juge | jeqI | jneI | jtst | jntst
      | jvgt | jvge | jsgt8 | jslt8 | incjlt =>
@@ -427,7 +427,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
       apply emitBinComm_wfMeta fnMeta caller depth a b _ _ _ _ hmem hreq
       · intro _ _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
       · intro _ _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | sub t =>
     rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
@@ -442,7 +442,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
       apply emitBinNonComm_wfMeta fnMeta caller depth a b _ _ _ _ hmem hreq
       · intro _ _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
       · intro _ _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | mul t =>
     rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
@@ -457,7 +457,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
       apply emitBinComm_wfMeta fnMeta caller depth a b _ _ _ _ hmem hreq
       · intro _ _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
       · intro _ _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | neg t =>
     rcases args with ⟨a, ⟨⟩⟩
     cases t with
@@ -466,7 +466,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
       change ins ∈ emitUnary depth a (fun d sa => .negM d sa (widthMask n)) at hmem
       apply emitUnary_wfMeta fnMeta caller depth a _ _ hmem hreq
       intro _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | and t | or t | xor t =>
     rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
@@ -474,7 +474,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
       apply emitBinComm_wfMeta fnMeta caller depth a b _ _ _ _ hmem hreq
       · intro _ _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
       · intro _ _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | not t =>
     rcases args with ⟨a, ⟨⟩⟩
     cases t with
@@ -486,13 +486,13 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
       change ins ∈ emitUnary depth a (fun d sa => .notM d sa (widthMask n)) at hmem
       apply emitUnary_wfMeta fnMeta caller depth a _ _ hmem hreq
       intro _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | shl t =>
     rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool => exact emitMoveArg_wfMeta fnMeta caller depth a hmem hreq
     | bits n =>
-      simp only [opCodeFiSupported, tyFiSupported, decide_eq_true_eq] at hsup
+      dsimp only [opCodeFiSupported, tyFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
       change ins ∈ emitShift depth n a b
         (fun d sa sb => .shlM d sa sb (UInt8.ofNat n) (widthMask n))
         (fun d sa amt => .shlI d sa amt (widthMask n)) at hmem
@@ -503,13 +503,13 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
         rw [u8_ofNat_eq hsup]; exact ⟨hn0, hsup⟩
       · intro _ _ _ amt hamt hr
         exact instr_nonCall_wf_of_reqSlots fnMeta caller hr (by change amt.toNat < 64; omega)
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | lshr t =>
     rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool => exact emitMoveArg_wfMeta fnMeta caller depth a hmem hreq
     | bits n =>
-      simp only [opCodeFiSupported, tyFiSupported, decide_eq_true_eq] at hsup
+      dsimp only [opCodeFiSupported, tyFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
       change ins ∈ emitShift depth n a b
         (fun d sa sb => .lshr d sa sb (UInt8.ofNat n)) .lshrI at hmem
       apply emitShift_wfMeta fnMeta caller depth n a b _ _ _ _ hmem hreq
@@ -519,13 +519,13 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
         rw [u8_ofNat_eq hsup]; exact ⟨hn0, hsup⟩
       · intro _ _ _ amt hamt hr
         exact instr_nonCall_wf_of_reqSlots fnMeta caller hr (by change amt.toNat < 64; omega)
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | ashr t =>
     rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool => exact emitMoveArg_wfMeta fnMeta caller depth a hmem hreq
     | bits n =>
-      simp only [opCodeFiSupported, tyFiSupported, decide_eq_true_eq] at hsup
+      dsimp only [opCodeFiSupported, tyFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
       change ins ∈ emitShift depth n a b
         (fun d sa sb => .ashr d sa sb (UInt8.ofNat n) (widthMask n))
         (fun d sa amt => .ashrI d sa amt (UInt8.ofNat (64 - n)) (widthMask n)) at hmem
@@ -538,13 +538,13 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
         apply instr_nonCall_wf_of_reqSlots fnMeta caller hr
         change amt.toNat + (UInt8.ofNat (64 - n)).toNat < 64
         rw [UInt8.toNat_ofNat']; have := Nat.mod_le (64 - n) 256; omega
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | rotl t =>
     rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool => exact emitMoveArg_wfMeta fnMeta caller depth a hmem hreq
     | bits n =>
-      simp only [opCodeFiSupported, tyFiSupported, decide_eq_true_eq] at hsup
+      dsimp only [opCodeFiSupported, tyFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
       change ins ∈ emitShift depth n a b
         (fun d sa sb => .rotl d sa sb (UInt8.ofNat n) (widthMask n))
         (fun d sa amt => .rotlI d sa amt (UInt8.ofNat n) (widthMask n)) at hmem
@@ -558,13 +558,13 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
         change 1 ≤ (UInt8.ofNat n).toNat ∧ (UInt8.ofNat n).toNat ≤ 64 ∧
           amt.toNat < (UInt8.ofNat n).toNat
         rw [u8_ofNat_eq hsup]; exact ⟨hn0, hsup, hamt⟩
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | rotr t =>
     rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool => exact emitMoveArg_wfMeta fnMeta caller depth a hmem hreq
     | bits n =>
-      simp only [opCodeFiSupported, tyFiSupported, decide_eq_true_eq] at hsup
+      dsimp only [opCodeFiSupported, tyFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
       change ins ∈ emitShift depth n a b
         (fun d sa sb => .rotr d sa sb (UInt8.ofNat n) (widthMask n))
         (fun d sa amt => .rotrI d sa amt (UInt8.ofNat n) (widthMask n)) at hmem
@@ -578,7 +578,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
         change 1 ≤ (UInt8.ofNat n).toNat ∧ (UInt8.ofNat n).toNat ≤ 64 ∧
           amt.toNat < (UInt8.ofNat n).toNat
         rw [u8_ofNat_eq hsup]; exact ⟨hn0, hsup, hamt⟩
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | bswap t =>
     rcases args with ⟨a, ⟨⟩⟩
     cases t with
@@ -587,7 +587,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
       simp only [List.mem_singleton] at hmem; subst hmem
       exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
     | bits n =>
-      simp only [opCodeFiSupported, tyFiSupported, decide_eq_true_eq] at hsup
+      dsimp only [opCodeFiSupported, tyFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
       change ins ∈ (if n % 8 != 0 then [.trap] else if n == 0 then _ else _) at hmem
       split at hmem
       · simp only [List.mem_singleton] at hmem; subst hmem
@@ -600,10 +600,10 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
           apply emitUnary_wfMeta fnMeta caller depth a _ _ hmem hreq
           intro _ _ hr
           exact instr_nonCall_wf_of_reqSlots fnMeta caller hr (u8_sub64_lt hn0 hsup)
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | clz n =>
     rcases args with ⟨a, ⟨⟩⟩
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     change ins ∈ (if n == 0 then _ else _) at hmem
     split at hmem
     · simp only [List.mem_singleton] at hmem; subst hmem
@@ -615,7 +615,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
       exact instr_nonCall_wf_of_reqSlots fnMeta caller hr (u8_sub64_lt hn0 hsup)
   | ctz n =>
     rcases args with ⟨a, ⟨⟩⟩
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     change ins ∈ (if n == 0 then _ else _) at hmem
     split at hmem
     · simp only [List.mem_singleton] at hmem; subst hmem
@@ -640,13 +640,13 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
     cases t with
     | bool => exact emitCmp_wfMeta fnMeta caller depth o 63 (by decide) a b hmem hreq
     | bits n =>
-      simp only [opCodeFiSupported, tyFiSupported, decide_eq_true_eq] at hsup
+      dsimp only [opCodeFiSupported, tyFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
       have hsh : (if n == 0 then (0 : UInt8) else UInt8.ofNat (64 - n)).toNat < 64 := by
         split
         · decide
         · rename_i hne0; exact u8_sub64_lt (Nat.pos_of_ne_zero (by simpa using hne0)) hsup
       exact emitCmp_wfMeta fnMeta caller depth o _ hsh a b hmem hreq
-    | float _ | pair _ _ => simp [opCodeFiSupported, tyFiSupported] at hsup
+    | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | select t =>
     rcases args with ⟨c, a, b, ⟨⟩⟩
     cases t <;> (
@@ -668,7 +668,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
       exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
   | sext m n =>
     rcases args with ⟨a, ⟨⟩⟩
-    simp only [opCodeFiSupported, Bool.and_eq_true, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [Bool.and_eq_true, decide_eq_true_eq] at hsup
     change ins ∈ (if !(m ≤ n) then [.trap] else if m == 0 then _ else _) at hmem
     split at hmem
     · simp only [List.mem_singleton] at hmem; subst hmem
@@ -696,7 +696,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
     intro _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
   | addc n =>
     rcases args with ⟨a, b, c0, ⟨⟩⟩
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     change ins ∈ emitTern2 depth a b c0
       (fun d0 d1 sa sb sc => .addc d0 d1 sa sb sc (UInt8.ofNat n) (widthMask n)) at hmem
     apply emitTern2_wfMeta fnMeta caller depth a b c0 _ _ hmem hreq
@@ -712,7 +712,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
     intro _ _ _ _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
   | umulw n =>
     rcases args with ⟨a, b, ⟨⟩⟩
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     change ins ∈ (if n == 0 then [_, _] else _) at hmem
     split at hmem
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
@@ -726,7 +726,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
       rw [u8_ofNat_eq hsup]; exact ⟨hn0, hsup⟩
   | smulw n =>
     rcases args with ⟨a, b, ⟨⟩⟩
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     change ins ∈ (if n == 0 then [_, _] else _) at hmem
     split at hmem
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
@@ -750,7 +750,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
       intro _ _ _ hr; exact instr_nonCall_wf_of_reqSlots fnMeta caller hr trivial
   | sdiv n | srem n | sdiv0 n =>
     rcases args with ⟨a, b, ⟨⟩⟩
-    simp only [opCodeFiSupported, decide_eq_true_eq] at hsup
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     change ins ∈ (if n == 0 then [_] else _) at hmem
     split at hmem
     · simp only [List.mem_singleton] at hmem; subst hmem
@@ -771,7 +771,7 @@ theorem emitOp_wfMeta (fnMeta : Array (Nat × Nat)) (caller : FnInfo)
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
   | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
   | urem0 _ | srem0 _ =>
-    simp [opCodeFiSupported] at hsup
+    dsimp only [opCodeFiSupported] at hsup; cases hsup
 
 theorem tgtInRange_of_bounds {caller : FnInfo} {pc : Nat}
     (h1 : caller.entry.toNat ≤ pc)

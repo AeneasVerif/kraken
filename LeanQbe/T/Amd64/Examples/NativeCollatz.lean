@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
-public import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.MainCertSeg

@@ -8,7 +8,7 @@ public import LeanQbe.T.Main
 public import LeanQbe.T.Flat
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
 meta import Lean
-meta import LeanQbe.T.MainCertInline
+meta import LeanQbe.T.Examples.FlatMatElab
 meta import LeanQbe.T.Examples.Arisca.WasmFull.Module
 
 /-!
@@ -32,34 +32,10 @@ public section
 
 meta section
 
-open Lean Elab Command
-
 run_cmd do
-  let ns ← getCurrNamespace
-  let pfx := ns ++ `wasmFullFlatMod
-  let srcFnsE := Lean.mkConst ``LeanQbe.T.Examples.Arisca.WasmFull.fullHostFns
-  let tfs : List TFlatFn :=
-    fullHostFns.map fun fn => ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
-  let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
-  let fnTy := Lean.mkConst ``LeanQbe.T.Fn
-  let listFlatTy := mkApp (Lean.mkConst ``List [.zero]) flatTy
-  let listFnTy := mkApp (Lean.mkConst ``List [.one]) fnTy
-  let modTy := Lean.mkConst ``LeanQbe.T.Module
-  liftCoreM do
-    let (flatConsts, fnConsts) ← InlineMeta.emitMatFnDefs pfx tfs false
-    let fnsNm := ns ++ `wasmFullFlatFns
-    addCertDef fnsNm listFlatTy (InlineMeta.mkListLit .zero flatTy flatConsts) false
-    let modNm := ns ++ `wasmFullFlatMod
-    let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
-      (InlineMeta.mkListLit .one fnTy fnConsts)
-      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Extern))
-      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Sym))
-    addCertDef modNm modTy modVal false
-    let flatModFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) (Lean.mkConst modNm)
-    let mapFlatE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])
-      flatTy fnTy (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) (Lean.mkConst fnsNm)
-    addKernelEqThm (ns ++ `wasmFullFlatMod_fns_flat_eq) listFnTy flatModFnsE mapFlatE .one
-    addKernelEqThm (ns ++ `wasmFullFlatMod_fns_eq) listFnTy flatModFnsE srcFnsE .one
+  LeanQbe.T.Examples.FlatMatElab.materializeFlatFns
+    `wasmFullFlatMod `wasmFullFlatFns fullHostFns
+    (Lean.mkConst ``LeanQbe.T.Examples.Arisca.WasmFull.fullHostFns)
 
 end
 

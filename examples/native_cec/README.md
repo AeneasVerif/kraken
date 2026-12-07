@@ -6,7 +6,7 @@ Checking (CEC)** via `LeanQbe.Attest.runExec` over `cecProc` (`LeanQbe.T.Example
 
 ## Architecture
 
-- **`CecHost`** (`host/x64`, `host/arm64`, `host/none`): selects the host `@[native_realization]`
+- **`CecHost`** (`examples/_common`, `host/{x64,arm64,none}`): selects the host `@[native_realization]`
   (`cecRealX64` on Linux x86-64, `cecRealArm64` on Linux AArch64, or empty shim on `none`).
 - **`NativeCecDemo.lean`**: defines pure-Lean AIG circuit builders and the `native_cec_equiv` /
   `native_cec_nonequiv` tactics, proving:
@@ -26,7 +26,7 @@ Checking (CEC)** via `LeanQbe.Attest.runExec` over `cecProc` (`LeanQbe.T.Example
   4. `elab_add2_eq`: combinational `ElabNetlist` gate-level equivalence (`evalNetlistOut`).
   5. `buggy8_rejected` & `good8_ne_buggy8`: negative rejection (`0` axioms) & certified SAT
      counterexample (`rc = 10#64`, `piMask = 0x0808`) on a carry-broken 8-bit adder.
-- **`CecFdHost`** (`host/x64`, `host/arm64`, `host/none`): selects the `544`-function
+- **`CecFdHost`** (`examples/_common`, `host/{x64,arm64,none}`): selects the `544`-function
   `CecFrontDoorProc` host `@[native_realization]` (`cecFdRealX64` on Linux x86-64,
   `cecFdRealArm64` on Linux AArch64, or empty shim on `none`).
 - **`NativeCecFdDemo.lean`**: runs `LeanQbe.T.Examples.Native.CecFrontDoorProc` (`544` fns,

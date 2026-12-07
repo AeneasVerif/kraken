@@ -229,6 +229,10 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
     python3 -B -m unittest discover -s "$ROOT/scripts" -p 'test_*.py' \
     >"$TMP/scripts_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/scripts_unittest.log"; err "scripts unit tests failed (unittest discover)"; }
+  timeout 180 env PYTHONDONTWRITEBYTECODE=1 CHECK_NO_LAKE_TESTS=1 \
+    python3 -B -m unittest discover -s "$ROOT/scripts/perf" -p 'test_*.py' \
+    >"$TMP/scripts_perf_unittest.log" 2>&1 \
+    || { tail -n 30 "$TMP/scripts_perf_unittest.log"; err "scripts/perf unit tests failed (unittest discover)"; }
   timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
     python3 -B -m unittest discover -s "$ROOT/bench/kissat" -p 'test_*.py' \
     >"$TMP/bench_kissat_unittest.log" 2>&1 \
@@ -237,6 +241,10 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
     python3 -B -m unittest discover -s "$ROOT/bv_decide_qbe/scripts" -p 'test_*.py' \
     >"$TMP/bvdq_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/bvdq_unittest.log"; err "bv_decide_qbe/scripts unit tests failed (unittest discover)"; }
+  timeout 60 env PYTHONDONTWRITEBYTECODE=1 \
+    python3 -B -m unittest discover -s "$ROOT/tools/cec" -p 'test_*.py' \
+    >"$TMP/tools_cec_unittest.log" 2>&1 \
+    || { tail -n 30 "$TMP/tools_cec_unittest.log"; err "tools/cec unit tests failed (unittest discover)"; }
   timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref \
     || err "incrementality firewall check failed (check_firewall.py)"
   timeout 60 python3 -B "$ROOT/scripts/sync_hubs.py" --root "$ROOT" --check --strict \
@@ -346,6 +354,14 @@ run_cgroup --mem "$ACTIVE_MEM_MAX" --unit-prefix leanqbe-check \
 leanqbe_print_build_summary "$TMP/build.log"
 [ $rc -eq 0 ] || err "lake build exited with $rc (124 = timeout); full log: rerun 'lake build --wfail ${TARGETS[*]}'"
 
+if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -qx 'scripts/GenKissatNvCdcl\.lean'; then
+  if [ -f "$ROOT/scripts/GenKissatNvCdcl.lean" ]; then
+    echo "== 1b. standalone script typecheck (scripts/GenKissatNvCdcl.lean)"
+    timeout "$LEAN_TIMEOUT" lake env lean -DwarningAsError=true "$ROOT/scripts/GenKissatNvCdcl.lean" \
+      || err "scripts/GenKissatNvCdcl.lean failed typecheck (--wfail)"
+  fi
+fi
+
 echo "== 2. sorry"
 if leanqbe_has_sorry_in_log "$TMP/build.log"; then
   err "sorry in the build"
@@ -386,6 +402,13 @@ if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^
     >"$TMP/scripts_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/scripts_unittest.log"; err "scripts unit tests failed (unittest discover)"; }
 fi
+if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -qE '^(scripts/perf/|bench/kissat/)'; then
+  echo "== 3c1. scripts/perf unit tests (unittest discover)"
+  timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
+    python3 -B -m unittest discover -s "$ROOT/scripts/perf" -p 'test_*.py' \
+    >"$TMP/scripts_perf_unittest.log" 2>&1 \
+    || { tail -n 30 "$TMP/scripts_perf_unittest.log"; err "scripts/perf unit tests failed (unittest discover)"; }
+fi
 if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^bench/kissat/'; then
   echo "== 3c2. bench/kissat unit tests (unittest discover)"
   timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
@@ -399,6 +422,13 @@ if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^
     python3 -B -m unittest discover -s "$ROOT/bv_decide_qbe/scripts" -p 'test_*.py' \
     >"$TMP/bvdq_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/bvdq_unittest.log"; err "bv_decide_qbe/scripts unit tests failed (unittest discover)"; }
+fi
+if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^tools/cec/'; then
+  echo "== 3c4. tools/cec unit tests (unittest discover)"
+  timeout 60 env PYTHONDONTWRITEBYTECODE=1 \
+    python3 -B -m unittest discover -s "$ROOT/tools/cec" -p 'test_*.py' \
+    >"$TMP/tools_cec_unittest.log" 2>&1 \
+    || { tail -n 30 "$TMP/tools_cec_unittest.log"; err "tools/cec unit tests failed (unittest discover)"; }
 fi
 
 echo "== 4. axiom & isUnsafe audit"

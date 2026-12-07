@@ -5,12 +5,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Arm64.AsmV2.ImageCheck
-public import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
+import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Arm64.Native.AbiClean
 public import LeanQbe.T.Arm64.Native.ByteSemDecode
 public import LeanQbe.T.Arm64.Examples.NativeCec.Chunks
-public import LeanQbe.T.Arm64.Examples.NativeCec.Meta
-public import LeanQbe.T.Arm64.Examples.NativeCec.Enc0
+import LeanQbe.T.Arm64.Examples.NativeCec.Meta
+import LeanQbe.T.Arm64.Examples.NativeCec.Enc0
 public import LeanQbe.T.Arm64.Examples.NativeCec.Lit
 import LeanQbe.T.FlatLemmas
 meta import Lean

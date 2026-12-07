@@ -438,6 +438,7 @@ public import LeanQbe.T.Amd64.PrintAsm0Lemmas
 public import LeanQbe.T.Amd64.ScalarTarg
 public import LeanQbe.T.Amd64.SemExt
 public import LeanQbe.T.Amd64.Targ
+public import LeanQbe.T.Amd64.TargLegal
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Amd64.UnionFind
 public import LeanQbe.T.Amd64.WasmBulkOracle

@@ -68,6 +68,7 @@ struct ArtDetectConfig {
   uint64_t pre_art_merge_budget = 4000ULL;
   uint32_t pre_art_cut_limit = 8192u;
   uint32_t pre_art_max_supp = 12u;
+  uint32_t jobs = 1u;
   std::string spec_path;
   bool verbose = false;
 };
@@ -1083,112 +1084,19 @@ struct PreArtSwept {
     }
 
     // 3. Build `pre_waig` and sweep narrow-support / mux-select upstream cones.
-    constexpr uint32_t kBaseWords = 6u;
-    std::vector<uint64_t> new_sim((n_pi + 1u) * kBaseWords, 0ULL);
-    if (orig_sim != nullptr && sim_words >= kBaseWords &&
-        orig_sim->size() >= static_cast<size_t>(n_pi + 1u) * sim_words) {
-      for (uint32_t i = 1u; i <= n_pi; ++i) {
-        for (uint32_t w = 0u; w < kBaseWords; ++w) {
-          new_sim[static_cast<size_t>(i) * kBaseWords + w] =
-              (*orig_sim)[static_cast<size_t>(i) * sim_words + w];
-        }
-      }
-    } else {
-      uint64_t rng = 0x5EED2026ULL;
-      for (uint32_t i = 1u; i <= n_pi; ++i) {
-        uint64_t* row = &new_sim[static_cast<size_t>(i) * kBaseWords];
-        for (uint32_t w = 0u; w < kBaseWords; ++w) {
-          uint64_t v = splitmix64_art(rng);
-          if (w == 0u) {
-            v &= ~1ULL;
-            v |= 2ULL;
-          }
-          row[w] = v;
-        }
-      }
-      const uint32_t walk0 = std::min(n_pi, 62u);
-      for (uint32_t k = 0u; k < walk0; ++k) {
-        const uint32_t p = 2u + k;
-        for (uint32_t j = 0u; j < walk0; ++j) {
-          uint64_t* rj = &new_sim[static_cast<size_t>(j + 1u) * kBaseWords];
-          if (j == k) rj[0] |= (1ULL << p);
-          else rj[0] &= ~(1ULL << p);
-        }
-      }
-      if (n_pi > 62u) {
-        const uint32_t walk1 = std::min(n_pi, 126u);
-        for (uint32_t k = 62u; k < walk1; ++k) {
-          const uint32_t p = k - 62u;
-          for (uint32_t j = 62u; j < walk1; ++j) {
-            uint64_t* rj = &new_sim[static_cast<size_t>(j + 1u) * kBaseWords];
-            if (j == k) rj[1] |= (1ULL << p);
-            else rj[1] &= ~(1ULL << p);
-          }
-        }
-      }
-    }
+    SimTable sim_tbl;
+    sim_tbl.init(n_pi, sim_words, orig_sim, sim_words);
 
     std::vector<uint32_t> waig_origin(n_pi + 1u, 0u);
     for (uint32_t i = 1u; i <= n_pi; ++i) {
       waig_origin[i] = 2u * i;
     }
-    std::vector<uint64_t> cex_sim(n_pi + 1u, 0ULL);
-    uint64_t cex_mask = 0ULL;
-    uint32_t cex_slot = 0u;
+    CexSimState cex_state;
+    cex_state.init(n_pi);
 
     auto append_new_sim = [&](uint32_t nid, uint32_t l, uint32_t r) {
-      if (new_sim.size() < static_cast<size_t>(nid + 1u) * kBaseWords) {
-        new_sim.resize(static_cast<size_t>(nid + 1u) * kBaseWords, 0ULL);
-      }
-      const uint64_t ml = (l & 1u) ? ~0ULL : 0ULL;
-      const uint64_t mr = (r & 1u) ? ~0ULL : 0ULL;
-      const uint64_t* sl = &new_sim[static_cast<size_t>(l >> 1) * kBaseWords];
-      const uint64_t* sr = &new_sim[static_cast<size_t>(r >> 1) * kBaseWords];
-      uint64_t* dst = &new_sim[static_cast<size_t>(nid) * kBaseWords];
-      for (uint32_t w = 0u; w < kBaseWords; ++w) {
-        dst[w] = (sl[w] ^ ml) & (sr[w] ^ mr);
-      }
-      if (cex_sim.size() < nid + 1u) cex_sim.resize(nid + 1u, 0ULL);
-      if (cex_mask != 0ULL) {
-        cex_sim[nid] = (cex_sim[l >> 1] ^ ((l & 1u) ? cex_mask : 0ULL)) &
-                       (cex_sim[r >> 1] ^ ((r & 1u) ? cex_mask : 0ULL));
-      }
-    };
-
-    auto record_pi_cex = [&](const std::vector<uint8_t>& pi_bits) {
-      const uint32_t b = cex_slot & 63u;
-      ++cex_slot;
-      const uint64_t bit = 1ULL << b;
-      cex_mask |= bit;
-      cex_sim[0] &= ~bit;
-      for (uint32_t i = 0u; i < n_pi; ++i) {
-        if (pi_bits[i]) cex_sim[i + 1u] |= bit;
-        else cex_sim[i + 1u] &= ~bit;
-      }
-      for (uint32_t nid = n_pi + 1u; nid < pre_waig.new_len(); ++nid) {
-        const auto [l0, l1] = pre_waig.gate(nid);
-        const uint64_t v0 = ((cex_sim[l0 >> 1] >> b) & 1ULL) ^ (l0 & 1u);
-        const uint64_t v1 = ((cex_sim[l1 >> 1] >> b) & 1ULL) ^ (l1 & 1u);
-        if (v0 & v1) cex_sim[nid] |= bit;
-        else cex_sim[nid] &= ~bit;
-      }
-    };
-
-    auto norm_key = [&](uint32_t lit, uint32_t& out_pol) -> SigKey {
-      const uint32_t nd = lit >> 1;
-      const uint32_t p0 = static_cast<uint32_t>(
-          new_sim[static_cast<size_t>(nd) * kBaseWords] & 1ULL);
-      out_pol = (lit & 1u) ^ p0;
-      const uint64_t flip = out_pol ? ~0ULL : 0ULL;
-      SigKey k{};
-      for (uint32_t w = 0u; w < kBaseWords; ++w) {
-        k.w[w] = new_sim[static_cast<size_t>(nd) * kBaseWords + w] ^ flip;
-      }
-      return k;
-    };
-
-    auto cex_val = [&](uint32_t lit) -> uint64_t {
-      return cex_sim[lit >> 1] ^ ((lit & 1u) ? cex_mask : 0ULL);
+      sim_tbl.append(nid, l, r);
+      cex_state.ensure_gate(nid, l, r);
     };
 
     auto lit_to_orig = [&](uint32_t wlit) -> uint32_t {
@@ -1201,10 +1109,10 @@ struct PreArtSwept {
     sig_map.reserve(prob.n_gates / 2u + n_pi + 16u);
     {
       uint32_t p = 0u;
-      sig_map[norm_key(0u, p)].push_back(0u);
+      sig_map[sim_tbl.norm_key(0u, p)].push_back(0u);
       for (uint32_t i = 1u; i <= n_pi; ++i) {
         const uint32_t lit = 2u * i;
-        SigKey k = norm_key(lit, p);
+        SigKey k = sim_tbl.norm_key(lit, p);
         sig_map[k].push_back(lit ^ p);
       }
     }
@@ -1263,16 +1171,11 @@ struct PreArtSwept {
 
       const bool has_forced = (force_map[g] != kCecNone);
       const bool hfo_budget_ok = (high_fo_unknown_sat < 16u);
-      const bool small_cone =
-          (do_normal_sweep && hfo_budget_ok && fanout_B[g] >= 2u &&
-           is_small_orig_cone(g, 768u));
-      const bool high_fo_small = (small_cone && fanout_B[g] >= 4u);
       const bool can_sweep_std =
           do_normal_sweep && !is_core_arith[g] &&
           (supp_sz[g] <= cfg.pre_art_max_supp || is_mux_node[g]);
-      const bool can_sweep_base = can_sweep_std || high_fo_small;
-      const bool probe_existing_small = (!can_sweep_base && small_cone);
-      if (!has_forced && !can_sweep_base && !probe_existing_small) continue;
+      const bool hfo_cand = (do_normal_sweep && hfo_budget_ok && fanout_B[g] >= 2u);
+      if (!has_forced && !can_sweep_std && !hfo_cand) continue;
 
       bool merged = false;
       auto try_direct_target = [&](uint32_t target_orig_lit) {
@@ -1280,7 +1183,7 @@ struct PreArtSwept {
         const uint32_t r_w = pre_subst[target_orig_lit >> 1] ^ (target_orig_lit & 1u);
         if (r_w == t_w) {
           merged = true;
-        } else if (cex_mask == 0ULL || cex_val(t_w) == cex_val(r_w)) {
+        } else if (!cex_state.mismatch(t_w, r_w)) {
           auto res = verify_equiv_sat(pre_waig, scratch, t_w, r_w,
                                       cfg.pre_art_cut_limit, cfg.pre_art_merge_budget, true);
           if (res.status == SatStatus::Unsat) {
@@ -1288,20 +1191,29 @@ struct PreArtSwept {
             pre_merges.push_back({g, lit_to_orig(r_w)});
             merged = true;
           } else if (res.status == SatStatus::Sat && res.has_cex) {
-            record_pi_cex(res.pi_bits);
+            cex_state.record(pre_waig, res.pi_bits);
           }
         }
       };
 
       if (has_forced) try_direct_target(force_map[g]);
 
-      if (!merged && (can_sweep_base || probe_existing_small)) {
+      if (!merged && (can_sweep_std || hfo_cand)) {
         uint32_t t_pol = 0u;
-        const SigKey key = norm_key(t_w, t_pol);
+        const SigKey key = sim_tbl.norm_key(t_w, t_pol);
         auto it_b = sig_map.find(key);
+        bool can_sweep_base = can_sweep_std;
+        bool probe_existing_small = false;
+        if (!can_sweep_base) {
+          if (fanout_B[g] >= 4u) {
+            can_sweep_base = is_small_orig_cone(g, 768u);
+          } else if (it_b != sig_map.end()) {
+            probe_existing_small = is_small_orig_cone(g, 768u);
+          }
+        }
+        if (!can_sweep_base && !probe_existing_small) continue;
         if (!can_sweep_base && it_b == sig_map.end()) continue;
         auto& bucket = can_sweep_base ? sig_map[key] : it_b->second;
-        const uint64_t t_cex = cex_val(t_w);
         const bool is_hfo_only = !can_sweep_std;
         for (uint32_t cand_norm : bucket) {
           const uint32_t r_w = cand_norm ^ t_pol;
@@ -1309,7 +1221,8 @@ struct PreArtSwept {
             merged = true;
             break;
           }
-          if (cex_mask != 0ULL && t_cex != cex_val(r_w)) continue;
+          if (!sim_tbl.extra_words_match(t_w, r_w)) continue;
+          if (cex_state.mismatch(t_w, r_w)) continue;
           const bool fast_pre = is_hfo_only
                                     ? (high_fo_unknown_sat >= 4u)
                                     : (pre_unknown_sat >= 4u);
@@ -1327,7 +1240,7 @@ struct PreArtSwept {
             break;
           }
           if (res.status == SatStatus::Sat && res.has_cex) {
-            record_pi_cex(res.pi_bits);
+            cex_state.record(pre_waig, res.pi_bits);
           } else if (res.status == SatStatus::Unknown) {
             if (is_hfo_only) ++high_fo_unknown_sat;
             else ++pre_unknown_sat;

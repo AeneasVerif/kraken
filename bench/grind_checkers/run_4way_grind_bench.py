@@ -895,8 +895,218 @@ def render_4way_table(title: str, rows: List[RowResult]) -> str:
     return "\n".join(lines)
 
 
+def _bounded_cmd_prefix(mem_max: str = "8G", jobs: int = 2) -> List[str]:
+    """Wrap command in systemd-run slice when available for bounded bench execution."""
+    base = [
+        "env",
+        "LAKE_ARTIFACT_CACHE=true",
+        "LAKE_RESTORE_ARTIFACTS=true",
+        f"LEAN_NUM_THREADS={jobs}",
+    ]
+    if shutil.which("systemd-run") is not None:
+        probe = subprocess.run(
+            ["systemd-run", "--user", "--scope", "true"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if probe.returncode == 0:
+            return [
+                "systemd-run", "--user", "--scope", "--quiet",
+                "--slice=leanqbe-builds.slice",
+                f"-p", f"MemoryMax={mem_max}",
+                "-p", "MemorySwapMax=0",
+                "-p", "OOMPolicy=kill",
+                *base,
+            ]
+    return base
+
+
+def run_standalone_lfk(cpu: Optional[int], cc: str, timeout_sec: int) -> int:
+    """Run the standalone G1 Linarith+Order 4-way benchmark (`BenchExec` + `BenchKernel`)."""
+    bench_dir = pathlib.Path(__file__).resolve().parent
+    prefix = _bounded_cmd_prefix("8G", 2)
+    with tempfile.TemporaryDirectory(prefix="leanqbe-lfk-bench.") as td:
+        tdir = pathlib.Path(td)
+        ref_bin = tdir / "lfk_order_ref"
+        subprocess.run(
+            [cc, "-O3", "-Wall", "-Wextra", "-o", str(ref_bin), str(bench_dir / "lfk_order_ref.c")],
+            check=True,
+        )
+        subprocess.run(
+            ["timeout", "900", *prefix, "lake", "build", "--wfail", "bench_exec", "BenchKernel"],
+            cwd=str(bench_dir),
+            check=True,
+        )
+        exec_bin = bench_dir / ".lake" / "build" / "bin" / "bench_exec"
+        exec_res = subprocess.run(
+            wrap_pinned([str(exec_bin), str(ref_bin)], cpu),
+            cwd=str(bench_dir),
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=300,
+        )
+        exec_rows: Dict[str, Tuple[float, float, float, float]] = {}
+        order: List[str] = []
+        setup_line = ""
+        for line in exec_res.stdout.splitlines():
+            parts = line.strip().split("\t")
+            if parts and parts[0] == "SETUP":
+                setup_line = "  ".join(parts[1:])
+            elif parts and parts[0] == "ROW" and len(parts) >= 6:
+                _, lbl, enc, fi, jit, c_ms = parts[:6]
+                exec_rows[lbl] = (float(enc), float(fi), float(jit), float(c_ms))
+                order.append(lbl)
+
+        k_cases: List[Tuple[str, str, str]] = (
+            [(f"runLfkCycleDenk {n}", f"runLfkCycleGrind {n}", f"lin_cycle_{n}") for n in (6, 12, 20, 30, 35, 50)]
+            + [(f"runLfkChainDenk {k}", f"runLfkChainGrind {k}", f"lin_bigchain3_{k}") for k in (10, 40, 85)]
+            + [(f"runOrdCycleDenk {n}", f"runOrdCycleGrind {n}", f"ord_cycle_{n}") for n in (20, 50, 100)]
+        )
+        den_rows: Dict[str, float] = {}
+        grind_rows: Dict[str, Tuple[str, str]] = {}
+        k_timeout = max(timeout_sec, 45)
+        for denk_expr, grind_expr, label in k_cases:
+            d_res = subprocess.run(
+                wrap_pinned(["timeout", str(k_timeout), "lake", "env", "lean", "--stdin"], cpu),
+                cwd=str(bench_dir),
+                input=f"import BenchKernel\n#eval {denk_expr}\n",
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            for ln in d_res.stdout.splitlines():
+                ps = ln.strip().split("\t")
+                if ps and ps[0] == "DENK" and len(ps) >= 3:
+                    den_rows[ps[1]] = float(ps[2])
+            g_res = subprocess.run(
+                wrap_pinned(["timeout", str(k_timeout), "lake", "env", "lean", "--stdin"], cpu),
+                cwd=str(bench_dir),
+                input=f"import BenchKernel\n#eval {grind_expr}\n",
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            for ln in g_res.stdout.splitlines():
+                ps = ln.strip().split("\t")
+                if ps and ps[0] == "GRIND" and len(ps) >= 4 and ps[1] not in grind_rows:
+                    grind_rows[ps[1]] = (ps[2], ps[3])
+            if label not in grind_rows and g_res.returncode != 0:
+                grind_rows[label] = ("TIMEOUT", "TIMEOUT")
+
+        def _fmt_ms_cell(x: object) -> str:
+            if isinstance(x, str):
+                return x
+            if x is None:
+                return "FAIL"
+            val = float(x)
+            return f"{val * 1000:.2f}µs" if val < 0.01 else f"{val:.2f}"
+
+        def _fmt_sp_cell(a: object, b: float) -> str:
+            if isinstance(a, str) or a is None or b <= 0.0:
+                return f"∞ ({a})"
+            return f"{float(a) / b:.1f}×"
+
+        print(f"One-time setup: {setup_line}\n")
+        print(
+            "| Benchmark | grind tac (ms) | grind kern (ms) | grind tot (ms) | encode (ms) | "
+            "FI run (ms) | JIT run (ms) | clang -O3 | kern denoteK (ms) | FI tot (ms) | "
+            "JIT tot (ms) | FI vs gKern | JIT vs gKern | FI vs gTot | JIT vs gTot |"
+        )
+        print("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+        for lbl in order:
+            enc, fi, jit, c_ms = exec_rows[lbl]
+            den = den_rows.get(lbl, 0.0)
+            gt_raw, gk_raw = grind_rows.get(lbl, ("FAIL", "FAIL"))
+            gt = gt_raw if gt_raw in ("FAIL", "TIMEOUT") else float(gt_raw)
+            gk = gk_raw if gk_raw in ("FAIL", "TIMEOUT") else float(gk_raw)
+            gtot: object = (float(gt) + float(gk)) if (isinstance(gt, float) and isinstance(gk, float)) else gt_raw
+            fitot = enc + fi + den
+            jittot = enc + jit + den
+            print(
+                f"| {lbl} | {_fmt_ms_cell(gt)} | {_fmt_ms_cell(gk)} | {_fmt_ms_cell(gtot)} | "
+                f"{_fmt_ms_cell(enc)} | {_fmt_ms_cell(fi)} | {_fmt_ms_cell(jit)} | {_fmt_ms_cell(c_ms)} | "
+                f"{_fmt_ms_cell(den)} | {_fmt_ms_cell(fitot)} | {_fmt_ms_cell(jittot)} | "
+                f"{_fmt_sp_cell(gk, fitot)} | {_fmt_sp_cell(gk, jittot)} | "
+                f"{_fmt_sp_cell(gtot, fitot)} | {_fmt_sp_cell(gtot, jittot)} |"
+            )
+    return 0
+
+
+def run_standalone_ac(cpu: Optional[int], cc: str) -> int:
+    """Run the standalone G3 AC 4-way benchmark (`AcBench` + `AcFiBench` + `ac_bench.c`)."""
+    bench_dir = pathlib.Path(__file__).resolve().parent
+    prefix = _bounded_cmd_prefix("8G", 2)
+    with tempfile.TemporaryDirectory(prefix="leanqbe-ac-bench.") as td:
+        tdir = pathlib.Path(td)
+        subprocess.run(
+            [str(ROOT / "scripts" / "build_bounded.sh"), "-j", "2", "-m", "8G", "-t", "900",
+             "LeanQbeTest.T.GrindCheckersACX64"],
+            cwd=str(ROOT),
+            check=True,
+        )
+        subprocess.run(
+            ["timeout", "900", *prefix, "lake", "build", "--wfail", "LeanQbeAttest"],
+            cwd=str(ATTEST_DIR),
+            check=True,
+        )
+        ac_c_bin = tdir / "ac_bench_c"
+        subprocess.run(
+            [cc, "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing", "-Wall", "-Wextra", "-Werror",
+             str(bench_dir / "ac_bench.c"), "-o", str(ac_c_bin)],
+            check=True,
+        )
+        fi_pkg = tdir / "fi_pkg"
+        fi_pkg.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / "lean-toolchain", fi_pkg / "lean-toolchain")
+        shutil.copy2(bench_dir / "AcFiBench.lean", fi_pkg / "AcFiBench.lean")
+        (fi_pkg / "lakefile.toml").write_text(
+            f"""name = "ac_fi_bench_pkg"
+version = "0.1.0"
+defaultTargets = ["ac_fi_bench"]
+requiresModuleSystem = true
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "LeanQbe"
+path = "{ROOT}"
+
+[[lean_exe]]
+name = "ac_fi_bench"
+root = "AcFiBench"
+""",
+            encoding="utf-8",
+        )
+        subprocess.run(
+            ["timeout", "900", *prefix, "lake", "build", "--wfail", "ac_fi_bench"],
+            cwd=str(fi_pkg),
+            check=True,
+        )
+        run_env = os.environ.copy()
+        run_env["AC_FI_BENCH_BIN"] = str(fi_pkg / ".lake" / "build" / "bin" / "ac_fi_bench")
+        run_env["AC_BENCH_C_BIN"] = str(ac_c_bin)
+        run_env["AC_BENCH_TMP"] = str(tdir)
+        subprocess.run(
+            wrap_pinned(["timeout", "900", *prefix, "lake", "lean", str(bench_dir / "AcBench.lean")], cpu),
+            cwd=str(ATTEST_DIR),
+            env=run_env,
+            check=True,
+        )
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument(
+        "--standalone",
+        choices=("lfk", "ac"),
+        default=None,
+        help="Run standalone G1 (`lfk`: BenchExec+BenchKernel) or G3 (`ac`: AcBench+AcFiBench) 4-way benchmark",
+    )
     ap.add_argument(
         "--suite",
         default="all",
@@ -912,6 +1122,16 @@ def main() -> int:
     ap.add_argument("--output", type=pathlib.Path, default=None, help="Optional Markdown file output")
     args = ap.parse_args()
 
+    cpu = None if args.no_pin else pick_idle_cpu()
+    if args.standalone is not None:
+        cc = shutil.which(args.clang) or shutil.which("gcc")
+        if not cc:
+            sys.stderr.write("ERROR: no C compiler found on PATH\n")
+            return 2
+        if args.standalone == "lfk":
+            return run_standalone_lfk(cpu, cc, args.timeout_sec)
+        return run_standalone_ac(cpu, cc)
+
     if args.suite == "all":
         active_ids = list(SUITE_SPECS.keys())
     else:
@@ -922,7 +1142,6 @@ def main() -> int:
             return 2
 
     suites = [SUITE_SPECS[sid] for sid in active_ids]
-    cpu = None if args.no_pin else pick_idle_cpu()
     plugs = detect_available_plugins(args.plug)
 
     report_parts: List[str] = [

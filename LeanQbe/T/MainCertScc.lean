@@ -3,13 +3,9 @@ module
 public import LeanQbe.T.MainLinkScc
 public import LeanQbe.T.MainCertCore
 public import LeanQbe.T.MainCertProof
-public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Scc
-import LeanQbe.T.MainFlatLemmas
-import LeanQbe.T.RegaFlatLemmas
 public meta import Lean
 public meta import LeanQbe.T.MainCertMeta
-meta import LeanQbe.T.MainFlat
 public meta import LeanQbe.T.LinkBudgetCore
 public meta import LeanQbe.T.Scc
 
@@ -116,121 +112,6 @@ theorem supportsAll_of_compileModuleBudgetRecAuxSupp {I : Isa} {lt : LegalTarget
       .ok code) :
     ∀ bfn ∈ bfs, (bfn.toFn.earlyOpt).body.supportsSource lt = true :=
   (budgetRecAuxSupp_spec h).2
-
-/-- First-order `TFlatFn` bundle mirroring `BudgetFn` without PHOAS closures. -/
-structure FlatBudgetFn where
-  toFlat : TFlatFn
-  maxFrame : Nat
-  minEntry : Nat := maxFrame
-
-/-- Denotes a `FlatBudgetFn` back to a PHOAS `BudgetFn` (`toFlat.toFn`). -/
-@[expose] def FlatBudgetFn.toBudgetFn (b : FlatBudgetFn) : BudgetFn :=
-  ⟨b.toFlat.toFn, b.maxFrame, b.minEntry⟩
-
-/-- First-order mirror of `compileModuleBudgetRecAuxSupp` executing `MainFlat` passes. -/
-@[expose] def compileModuleBudgetRecAuxFlat (I : Isa) (lt : LegalTarget) (raBytes : Nat)
-    (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat))
-    (exits : List Sym) (nX : Nat) :
-    List FlatBudgetFn → List I.Hints → Except String (List I.Directive)
-  | [], [] => .ok []
-  | bf :: bfs, h :: hs =>
-    let f := bf.toFlat
-    if !f.wfCheck then .error s!"{f.name}: wfCheck failed"
-    else
-      let ef := earlyOptFlat f
-      if ef.supportsSource lt then
-        let mf := midStageFlat lt ef
-        let ext := TFlat.ext mf.body
-        let fakeBfn : BudgetFn :=
-          { toFn := ⟨f.name, [], [], fun _ _ _ => .hlt⟩
-            maxFrame := bf.maxFrame
-            minEntry := bf.minEntry }
-        match Rega.lowerFlatFn I h ext mf,
-              checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX h ext fakeBfn with
-        | .ok c, true =>
-          match compileModuleBudgetRecAuxFlat I lt raBytes recSigs extCallees exits nX bfs hs with
-          | .ok cs => .ok (I.postPair c ++ cs) | .error e => .error e
-        | .error e, _ => .error s!"{f.name}: {e}"
-        | _, false => .error s!"{f.name}: budget check failed"
-      else .error s!"{f.name}: unsupported source op for target"
-  | _, _ => .error "compileModuleBudgetRec: fn/hints length mismatch"
-
-section FlatBridge
-attribute [local irreducible] earlyOptFlat midStageFlat
-
-private theorem compileModuleBudgetRecAuxSupp_of_flat (I : Isa) (lt : LegalTarget)
-    (raBytes : Nat) (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat))
-    (exits : List Sym) (nX : Nat) :
-    ∀ (fbfs : List FlatBudgetFn) (hs : List I.Hints) (code : List I.Directive),
-      compileModuleBudgetRecAuxFlat I lt raBytes recSigs extCallees exits nX fbfs hs =
-        .ok code →
-      compileModuleBudgetRecAuxSupp I lt raBytes recSigs extCallees exits nX
-        (fbfs.map FlatBudgetFn.toBudgetFn) hs = .ok code
-  | [], [], _, h => h
-  | [], _ :: _, _, h | _ :: _, [], _, h => by
-      dsimp only [compileModuleBudgetRecAuxFlat] at h; cases h
-  | bf :: fbfs, h :: hs, code, hok => by
-      dsimp only [compileModuleBudgetRecAuxFlat] at hok
-      cases hwf : bf.toFlat.wfCheck
-      · simp only [hwf, Bool.not_false, ↓reduceIte] at hok; cases hok
-      · simp only [hwf, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hok
-        have heowf := earlyOptFlat_wfCheck bf.toFlat hwf
-        have heoto := earlyOptFlat_toFn bf.toFlat hwf
-        have hsupp_eq : (bf.toFlat.toFn.earlyOpt).body.supportsSource lt =
-            (earlyOptFlat bf.toFlat).supportsSource lt := by
-          rw [← heoto]; exact TFlatFn.supportsSource_eq lt (earlyOptFlat bf.toFlat) heowf
-        cases hsup : (earlyOptFlat bf.toFlat).supportsSource lt
-        · simp only [hsup, Bool.false_eq_true, ↓reduceIte] at hok; cases hok
-        · simp only [hsup, ↓reduceIte] at hok
-          have hmwf := midStageFlat_wfCheck lt (earlyOptFlat bf.toFlat) heowf
-          have hmto := midStageFlat_toFn lt (earlyOptFlat bf.toFlat) heowf
-          let ef := earlyOptFlat bf.toFlat
-          let mf := midStageFlat lt ef
-          have hext : TFlat.ext mf.body = Fn.ext (Fn.midFromEarly lt bf.toFlat.toFn.earlyOpt) := by
-            rw [TFlat.ext_eq_fn_ext mf hmwf, hmto, heoto]
-          have hlow : Rega.lowerFlatFn I h (TFlat.ext mf.body) mf =
-              Rega.lowerFn I h (Fn.ext (Fn.midFromEarly lt bf.toFlat.toFn.earlyOpt))
-                (Fn.midFromEarly lt bf.toFlat.toFn.earlyOpt) := by
-            rw [hext]
-            have h1 := Rega.lowerFlatFn_eq_lowerFn I h
-              (Fn.ext (Fn.midFromEarly lt bf.toFlat.toFn.earlyOpt)) mf hmwf
-            rwa [hmto, heoto] at h1
-          have hchk : checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX h
-                (TFlat.ext mf.body) ⟨⟨bf.toFlat.name, [], [], fun _ _ _ => .hlt⟩,
-                  bf.maxFrame, bf.minEntry⟩ =
-              checkAndBoundBudgetRecExt I raBytes recSigs extCallees exits nX h
-                (Fn.ext (Fn.midFromEarly lt bf.toFlat.toFn.earlyOpt))
-                { toFn := bf.toFlat.toFn, maxFrame := bf.maxFrame, minEntry := bf.minEntry } := by
-            rw [← hext]; rfl
-          dsimp only [List.map, compileModuleBudgetRecAuxSupp]
-          simp only [FlatBudgetFn.toBudgetFn, hsupp_eq, hsup, ↓reduceIte]
-          rw [← hlow, ← hchk]
-          split at hok
-          · rename_i c _ hlowOk hcbOk
-            split at hok
-            · rename_i cs hrest
-              rw [hlowOk, hcbOk]
-              dsimp only
-              have ih := compileModuleBudgetRecAuxSupp_of_flat I lt raBytes recSigs extCallees
-                exits nX fbfs hs cs hrest
-              rw [ih]; exact hok
-            · simp at hok
-          · cases hok
-          · cases hok
-
-theorem compileModuleBudgetRecAuxSupp_of_flat_eq {I : Isa} {lt : LegalTarget} {raBytes : Nat}
-    {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
-    {bfs : List BudgetFn} {fbfs : List FlatBudgetFn} {hs : List I.Hints}
-    {code : List I.Directive}
-    (hbfs : bfs = fbfs.map FlatBudgetFn.toBudgetFn)
-    (hok : compileModuleBudgetRecAuxFlat I lt raBytes recSigs extCallees exits nX fbfs hs =
-      .ok code) :
-    compileModuleBudgetRecAuxSupp I lt raBytes recSigs extCallees exits nX bfs hs = .ok code := by
-  subst hbfs
-  exact compileModuleBudgetRecAuxSupp_of_flat I lt raBytes recSigs extCallees exits nX
-    fbfs hs code hok
-
-end FlatBridge
 
 /-- Accumulated signature list produced by threading `checkChunksCalls` across `chunks`. -/
 @[expose] def sccChunksSigAcc {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat} :
@@ -1331,35 +1212,6 @@ private def splitRecSubchunks {I : Isa} (k maxDirs startIdx : Nat) (isEndAfter :
         go fuel (idx + grp.length) rest' (leaf :: out)
   go (xs.length + 1) startIdx xs []
 
-mutual
-private def tflatCalleesAux {rs : List Ty} : TFlat rs → List SigEntry → List SigEntry
-  | .let_ _ k, cs | .load _ _ k, cs | .store _ _ k, cs => tflatCalleesAux k cs
-  | .call f (as := as) bs _ k, cs =>
-      tflatCalleesAux k (addCalleeEntry (f, as, bs) cs)
-  | .jnz _ t e, cs => tflatCalleesAux e (tflatCalleesAux t cs)
-  | .jump _ _, cs | .ret _, cs | .exit _ _, cs | .hlt, cs => cs
-  | .group bodies k, cs => tblocksCalleesAux bodies (tflatCalleesAux k cs)
-
-private def tblocksCalleesAux {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → List SigEntry → List SigEntry
-  | _, .nil, cs => cs
-  | _, .cons b bs, cs => tblocksCalleesAux bs (tflatCalleesAux b cs)
-end
-
-mutual
-private def tflatExitsOk (exits : List Sym) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatExitsOk exits k
-  | .jnz _ t e => tflatExitsOk exits t && tflatExitsOk exits e
-  | .jump _ _ | .ret _ | .hlt => true
-  | .exit f _ => exits.any (· == f)
-  | .group bodies k => tblocksExitsOk exits bodies && tflatExitsOk exits k
-
-private def tblocksExitsOk (exits : List Sym) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → Bool
-  | _, .nil => true
-  | _, .cons b bs => tflatExitsOk exits b && tblocksExitsOk exits bs
-end
-
 private def evalSccEmpty (I : Isa) (ext0 : List (SigEntry × Nat))
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] : EvalSccModuleData :=
   let extLit := Lean.toExpr ext0
@@ -1450,48 +1302,23 @@ def evalLinkedBudgetSccChunks (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.H
   evalSccItemsCore I lt hintsOf raBytes ext0 extSigs0 exits nX bfs chunkSize maxBound maxDirs
     exportBounds
 
-private def evalOneFnStage1Flat (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints)
-    (f : TFlatFn) : Except String (Sym × I.Hints × TFlatFn × Rega.Ext) :=
-  if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
-  else
-    let ef := earlyOptFlat f
-    if !ef.supportsSource lt then .error s!"{f.name}: unsupported source op for target"
-    else
-      let mf := midStageFlat lt ef
-      .ok (f.name, hintsOf mf.toFn, mf, TFlat.ext mf.body)
-
-private def spawnLowerFlatItems {α β : Type _} (I : Isa) (lt : LegalTarget)
-    (hintsOf : Fn → I.Hints) (xs : List α) (getFn : α → TFlatFn)
-    (mkOut : Sym → I.Hints → List I.Directive → TFlatFn → Rega.Ext → α → β) :
-    Except String (List β) :=
-  let tasks := xs.map fun x => Task.spawn fun () =>
-    match evalOneFnStage1Flat I lt hintsOf (getFn x) with
-    | .error e => .error e
-    | .ok (nm, h, mf, ext) =>
-      match Rega.lowerFlatFn I h ext mf with
-      | .ok c => .ok (mkOut nm h (I.postPair c) mf ext x)
-      | .error e => .error s!"{nm}: {e}"
-  let rec collect : List (Task (Except String β)) → Except String (List β)
-    | [] => .ok []
-    | t :: ts => do let v ← t.get; .ok (v :: (← collect ts))
-  collect tasks
-
-/-- Flat `TFlatFn` meta evaluator mirroring `evalLinkedBudgetSccChunks` via `MainFlat`. -/
-def evalLinkedBudgetSccChunksFlat (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints)
+/-- Flat `TFlatFn` meta evaluator parameterized by a `MainCertSccElab.evalLowerFlatSccItems`
+lowerer so `MainCertScc` carries zero `MainFlat` import. -/
+def evalLinkedBudgetSccChunksFlatFrom (I : Isa)
     (raBytes : Nat) (ext0 : List (SigEntry × Nat)) (extSigs0 : List SigEntry)
     (exits : List Sym) (nX chunkSize maxBound maxDirs : Nat) (exportBounds : List (Sym × Nat))
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)]
+    (lowerItems : List (TFlatFn × Nat × Nat) →
+      Except String (List (Sym × SigEntry × SigEntry × I.Hints × List I.Directive ×
+        Rega.Ext × List SigEntry × Bool × Nat × Nat)))
     (items : List (TFlatFn × Nat × Nat)) :
     Except String EvalSccModuleData := do
   if items.isEmpty then
     pure (evalSccEmpty I ext0)
   else
-    let allItems ← spawnLowerFlatItems I lt hintsOf items (·.1)
-        fun nm h c mf ext it =>
-      let (tf, maxFrame, minEntry) := it
-      let cals := (tflatCalleesAux tf.body []).reverse
-      SccItem.mk nm (tf.name, tf.as, tf.rs) (mf.name, mf.as, mf.rs) h c ext cals
-        (tflatExitsOk exits tf.body) (maxFrame, minEntry)
+    let rawItems ← lowerItems items
+    let allItems := rawItems.map fun (nm, srcSig, legSig, h, c, ext, cals, exOk, bnds) =>
+      SccItem.mk nm srcSig legSig h c ext cals exOk bnds
     evalSccItemsFromList I raBytes ext0 extSigs0 exits nX chunkSize maxBound maxDirs
       exportBounds allItems
 
@@ -1565,11 +1392,17 @@ def elabAndEvalSccChunks (targT layoutT ltT clT modT : Term) (chunkSize : Nat)
         let flatItemTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) flatTy natPairTy
         let listFlatItemTy := mkApp (Lean.mkConst ``List [.zero]) flatItemTy
         let runnerTy := Lean.mkForall `_ .default listFlatItemTy outTy
+        let lowerNm := `LeanQbe.T.evalLowerFlatSccItems
+        unless (← getEnv).contains lowerNm do
+          throwError "compile_linked_budget_scc!: (flat := true) requires \
+            `import LeanQbe.T.MainCertSccElab`"
+        let lowerE ← instantiateMVars <|
+          mkAppN (Lean.mkConst lowerNm) #[b.isaE, b.ltE, hintsE, b.exitsE]
         let callE ← instantiateMVars <|
-          mkAppN (Lean.mkConst ``LeanQbe.T.evalLinkedBudgetSccChunksFlat)
-            #[b.isaE, b.ltE, hintsE, b.raE, b.ext0E, extSigsE, b.exitsE, b.nXE,
+          mkAppN (Lean.mkConst ``LeanQbe.T.evalLinkedBudgetSccChunksFlatFrom)
+            #[b.isaE, b.raE, b.ext0E, extSigsE, b.exitsE, b.nXE,
               mkNatLit chunkSize, b.maxBE, b.maxDirsE, exportBoundsE,
-              b.toExprHintsInst, b.toExprDirInst]
+              b.toExprHintsInst, b.toExprDirInst, lowerE]
         let runner ← unsafe evalExpr
           (List (TFlatFn × Nat × Nat) → Except String EvalSccModuleData) runnerTy callE
         pure (runner flatItems, some (flatBfsListE, bfsEqProof, flatFnsListE, fnsEqProof))
@@ -1604,6 +1437,32 @@ private inductive EmittedChunkMeta where
   | recBudget (extNm recSigsNm scsNm chkNm chunkNm : Name) (leaves : Array EmittedLeafNames)
   deriving Inhabited
 
+private def addPrivFlatDef (declNm : Name) (ty val : Lean.Expr) : CoreM Name :=
+  withCurrHeartbeats do
+    let env ← getEnv
+    if env.isExporting then
+      let pnm := Lean.mkPrivateName env declNm
+      let decl := Declaration.defnDecl {
+        name := pnm, levelParams := [], type := ty, value := val,
+        hints := .abbrev, safety := .safe }
+      addDecl decl
+      modifyEnv (Lean.addNoncomputable · pnm)
+      return pnm
+    else
+      addCertDef declNm ty val false
+      return declNm
+
+private def privNameIfExporting (declNm : Name) : CoreM Name := do
+  let env ← getEnv
+  return if env.isExporting then Lean.mkPrivateName env declNm else declNm
+
+private def privatizeSccAcyc (ac : AcycChunkNames) : CoreM AcycChunkNames := do
+  let env ← getEnv
+  if env.isExporting then
+    return { ac with cmFlatNm? := ac.cmFlatNm?.map (Lean.mkPrivateName env) }
+  else
+    return ac
+
 private def elabCompileLinkedBudgetScc (certId : Ident)
     (targT layoutT ltT clT modT : Term) (chunkSize : Nat)
     (optKeys : TSyntaxArray `ident) (optVals : TSyntaxArray `term) : CommandElabM Unit := do
@@ -1620,23 +1479,24 @@ private def elabCompileLinkedBudgetScc (certId : Ident)
     | some (flatBfsListE, bfsEqProof, flatFnsListE, fnsEqProof) =>
       let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
       let listFlatTy := mkApp (Lean.mkConst ``List [.zero]) flatTy
-      let flatBfnTy := Lean.mkConst ``LeanQbe.T.FlatBudgetFn
+      let flatBfnTy := Lean.mkConst `LeanQbe.T.FlatBudgetFn
       let listFlatBfnTy := mkApp (Lean.mkConst ``List [.zero]) flatBfnTy
-      let flatBfsNm := auxNs ++ `flatBfs; let bfsFlatEqNm := auxNs ++ `bfs_flat_eq
-      let flatBfsConstE := Lean.mkConst flatBfsNm
-      let bfsRhsE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])
-        flatBfnTy bfnTy (Lean.mkConst ``LeanQbe.T.FlatBudgetFn.toBudgetFn) flatBfsConstE
-      let bfsEqTy := mkApp3 (Lean.mkConst ``Eq [2]) listBfnTy inp.bfsBaseE bfsRhsE
       let flatFnsNm := auxNs ++ `flatFns; let fnsFlatEqNm := auxNs ++ `fns_flat_eq
       let flatFnsConstE := Lean.mkConst flatFnsNm
       let fnsRhsE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])
         flatTy tys.fnTy (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) flatFnsConstE
       let fnsEqTy := mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy fnsBaseE fnsRhsE
-      liftCoreM do
-        addCertDef flatBfsNm listFlatBfnTy flatBfsListE false
+      let (flatBfsConstE, bfsFlatEqNm) ← liftCoreM do
+        let flatBfsNm ← addPrivFlatDef (auxNs ++ `flatBfs) listFlatBfnTy flatBfsListE
+        let bfsFlatEqNm ← privNameIfExporting (auxNs ++ `bfs_flat_eq)
+        let flatBfsConstE := Lean.mkConst flatBfsNm
+        let bfsRhsE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])
+          flatBfnTy bfnTy (Lean.mkConst `LeanQbe.T.FlatBudgetFn.toBudgetFn) flatBfsConstE
+        let bfsEqTy := mkApp3 (Lean.mkConst ``Eq [2]) listBfnTy inp.bfsBaseE bfsRhsE
         addCertThm bfsFlatEqNm bfsEqTy bfsEqProof
         addCertDef flatFnsNm listFlatTy flatFnsListE false
         addCertThm fnsFlatEqNm fnsEqTy fnsEqProof
+        return (flatBfsConstE, bfsFlatEqNm)
       pure (some (flatBfnTy, flatBfsConstE, bfsFlatEqNm),
         some (fnsBaseE, flatFnsConstE, fnsFlatEqNm))
     | none => pure (none, none)
@@ -1648,17 +1508,19 @@ private def elabCompileLinkedBudgetScc (certId : Ident)
       let nm := fun s => auxNs ++ Name.mkSimple s!"{pfx}_s{sj}_{s}"
       let fnsNm := nm "fns"; let hintsNm := nm "hints"; let codeNm := nm "code"
       let sliceE := mkSliceExpr bfnTy inp.bfsBaseE lf.startIdx lf.fnCount lf.isModuleLast
-      let flatNm? := flatBfsCtx?.map fun _ => nm "flat"
-      let cmFlatNm? := flatBfsCtx?.map fun _ => nm "cm_flat"
-      liftCoreM do
+      let (flatNm?, cmFlatNm?) ← liftCoreM do
         addCertDef fnsNm listBfnTy sliceE b.compileCert
         addCertDef hintsNm b.listHintsTy lf.hintsLit b.compileCert
         addCertDef codeNm b.listDirTy lf.codeLit b.compileCert
-        if let (some (flatBfnTy, flatBfsConstE, _), some flatNm) := (flatBfsCtx?, flatNm?) then
+        match flatBfsCtx? with
+        | some (flatBfnTy, flatBfsConstE, _) =>
           let listFlatBfnTy := mkApp (Lean.mkConst ``List [.zero]) flatBfnTy
           let flatSliceE :=
             mkSliceExpr flatBfnTy flatBfsConstE lf.startIdx lf.fnCount lf.isModuleLast .zero
-          addCertDef flatNm listFlatBfnTy flatSliceE false
+          let flatNm ← addPrivFlatDef (nm "flat") listFlatBfnTy flatSliceE
+          let cmFlatNm ← privNameIfExporting (nm "cm_flat")
+          return (some flatNm, some cmFlatNm)
+        | none => return (none, none)
       leafArr := leafArr.push {
         leaf := lf, fnsNm, hintsNm, codeNm, cmAuxNm := nm "cm", subNm := nm "sub",
         flatNm?, cmFlatNm? }
@@ -1679,8 +1541,9 @@ private def elabCompileLinkedBudgetScc (certId : Ident)
     let pfx := s!"c{ci}"
     emitted := emitted.push <| ← match ch with
       | .acyc startIdx fnCount isLast extLit hintsLit codeLit boundsLit =>
-        .acyc <$> emitAcycChunkDefs auxNs pfx b.compileCert fnsBaseE b.listHintsTy b.listDirTy
+        let ac0 ← emitAcycChunkDefs auxNs pfx b.compileCert fnsBaseE b.listHintsTy b.listDirTy
           ⟨startIdx, fnCount, isLast, extLit, hintsLit, codeLit, boundsLit⟩ flatFnsBaseE?
+        .acyc <$> liftCoreM (privatizeSccAcyc ac0)
       | .recBudgetSCC extLit recSigsLit leaves =>
         emitRec pfx extLit recSigsLit leaves
     ci := ci + 1
@@ -1699,23 +1562,23 @@ private def elabCompileLinkedBudgetScc (certId : Ident)
           (Lean.mkConst ``String) b.listDirTy (Lean.mkConst lfn.codeNm)
         match flatBfsCtx?, lfn.flatNm?, lfn.cmFlatNm? with
         | some (flatBfnTy, flatBfsConstE, bfsFlatEqNm), some flatNm, some cmFlatNm =>
-          let cmFlatLhs := mkAppN (Lean.mkConst ``LeanQbe.T.compileModuleBudgetRecAuxFlat)
+          let cmFlatLhs := mkAppN (Lean.mkConst `LeanQbe.T.compileModuleBudgetRecAuxFlat)
             #[b.isaE, b.ltE, b.raE, Lean.mkConst recSigsNm, Lean.mkConst extNm, b.exitsE, b.nXE,
               Lean.mkConst flatNm, Lean.mkConst lfn.hintsNm]
           liftCoreM do
             addKernelEqThm cmFlatNm budgetExcTy cmFlatLhs cmRhs .zero
             let sliceEqPf := if lfn.leaf.isModuleLast then
-              mkAppN (Lean.mkConst ``LeanQbe.T.map_drop_eq [.zero, .one])
-                #[flatBfnTy, bfnTy, Lean.mkConst ``LeanQbe.T.FlatBudgetFn.toBudgetFn,
+              mkAppN (Lean.mkConst `LeanQbe.T.map_drop_eq [.zero, .one])
+                #[flatBfnTy, bfnTy, Lean.mkConst `LeanQbe.T.FlatBudgetFn.toBudgetFn,
                   inp.bfsBaseE, flatBfsConstE, Lean.mkConst bfsFlatEqNm,
                   mkNatLit lfn.leaf.startIdx]
             else
-              mkAppN (Lean.mkConst ``LeanQbe.T.map_slice_eq [.zero, .one])
-                #[flatBfnTy, bfnTy, Lean.mkConst ``LeanQbe.T.FlatBudgetFn.toBudgetFn,
+              mkAppN (Lean.mkConst `LeanQbe.T.map_slice_eq [.zero, .one])
+                #[flatBfnTy, bfnTy, Lean.mkConst `LeanQbe.T.FlatBudgetFn.toBudgetFn,
                   inp.bfsBaseE, flatBfsConstE, Lean.mkConst bfsFlatEqNm,
                   mkNatLit lfn.leaf.startIdx, mkNatLit lfn.leaf.fnCount]
             let cmTy := mkApp3 (Lean.mkConst ``Eq [.succ .zero]) budgetExcTy cmLhs cmRhs
-            let cmVal := mkAppN (Lean.mkConst ``LeanQbe.T.compileModuleBudgetRecAuxSupp_of_flat_eq)
+            let cmVal := mkAppN (Lean.mkConst `LeanQbe.T.compileModuleBudgetRecAuxSupp_of_flat_eq)
               #[b.isaE, b.ltE, b.raE, Lean.mkConst recSigsNm, Lean.mkConst extNm, b.exitsE,
                 b.nXE, Lean.mkConst lfn.fnsNm, Lean.mkConst flatNm, Lean.mkConst lfn.hintsNm,
                 Lean.mkConst lfn.codeNm, sliceEqPf, Lean.mkConst cmFlatNm]

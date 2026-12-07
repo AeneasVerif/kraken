@@ -356,6 +356,41 @@ class TestFirewallRuleGroups(unittest.TestCase):
                 },
             )
 
+    def test_m3_forbids_public_elab_import_outside_elab_and_hub(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/Amd64/Examples/NativeLeak.lean": (
+                        "module\n"
+                        "public import LeanQbe.T.Amd64.AsmV2.ImageCheckElab\n"
+                        "import LeanQbe.T.Amd64.AsmV2.OtherElab\n"
+                    ),
+                    "LeanQbe/T/Amd64/Native/WrapperElab.lean": (
+                        "module\npublic import LeanQbe.T.Amd64.AsmV2.ImageCheckElab\n"
+                    ),
+                    "LeanQbe/T/Amd64/Examples/CustomHub.lean": (
+                        "module\npublic import LeanQbe.T.Amd64.AsmV2.ImageCheckElab\n"
+                    ),
+                    "LeanQbe/T/Amd64/Examples/CleanNative.lean": (
+                        "module\n"
+                        "import LeanQbe.T.Amd64.AsmV2.ImageCheckElab\n"
+                        "meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab\n"
+                    ),
+                },
+            )
+            by_id = _by_id(fw.run_audit(root, modsys=True))
+            self.assertEqual(
+                [(v.file, v.kind, v.module) for v in by_id["M3"].violations],
+                [
+                    (
+                        "LeanQbe/T/Amd64/Examples/NativeLeak.lean",
+                        "m3-public-elab-import",
+                        "LeanQbe.T.Amd64.AsmV2.ImageCheckElab",
+                    )
+                ],
+            )
+
     def test_cli_wrapper_parity_flags_and_json(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = _write_files(

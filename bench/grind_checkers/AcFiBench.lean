@@ -9,8 +9,8 @@ import LeanQbe.T.Examples.GrindCheckers.AC.Proc
 /-!
 # Compiled `FastInterp` (`SlotAlloc` + `Fuse` + `Pack64`) Micro-Runner for `ac_check_bytes`
 
-Compiled to native Lean C code by `bench/grind_checkers/run_ac_bench.sh` so `Pack64VM` runs at full
-compiled speed (never inside Lean's `MetaM` bytecode interpreter).
+Compiled to native Lean C code by `bench/grind_checkers/run_4way_grind_bench.py --standalone ac`
+so `Pack64VM` runs at full compiled speed (never inside Lean's `MetaM` bytecode interpreter).
 
 Modes:
 - `ac_fi_bench --setup`: prints one-time `compile + slotAlloc + fuse + pack64` wall-clock ms.

@@ -4,6 +4,7 @@ public import LeanQbe.T.Amd64.LcnfC0FullCertX64
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.LeanLCNF.LcnfC0RecDemoProof
 public import LeanQbe.T.MainCertScc
+import LeanQbe.T.MainCertSccElab
 meta import Lean
 meta import LeanQbe.T.MainCertScc
 meta import LeanQbe.T.Amd64.Isa

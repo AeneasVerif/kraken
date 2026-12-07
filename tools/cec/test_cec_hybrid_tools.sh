@@ -43,6 +43,17 @@ C
 timeout 30 gcc -std=c99 -O2 -Wall -Wextra -Werror \
   "$ROOT/tools/cec/cec_hyb_cli.c" "$TMP/hyb_stub.c" -o "$TMP/cec_hyb_cli_stub"
 timeout 30 "$TMP/cec_hyb_cli_stub" -h >/dev/null
+bash -n "$ROOT/tools/cec/build_cec_cli.sh" "$ROOT/tools/cec/build_cec_hyb_cli.sh"
+timeout 15 bash "$ROOT/tools/cec/build_cec_hyb_cli.sh" -h >/dev/null
+timeout 15 bash "$ROOT/tools/cec/build_cec_hyb_cli.sh" --arch x64 --dry-run >"$TMP/hyb_dry_x64.txt"
+grep -q 'HybEmitData' "$TMP/hyb_dry_x64.txt"
+timeout 15 bash "$ROOT/tools/cec/build_cec_hyb_cli.sh" --arch arm64 --debug --wasm "$TMP/mock.wasm" --dry-run \
+  >"$TMP/hyb_dry_arm64.txt" 2>/dev/null
+grep -q 'emitArm64DebugAsm' "$TMP/hyb_dry_arm64.txt"
+if [ "${TEST_BUILD_HYB_CLI:-0}" = "1" ] && [ -z "${CEC_HYB_CLI:-}" ]; then
+  timeout 900 bash "$ROOT/tools/cec/build_cec_hyb_cli.sh" -o "$TMP/cec_hyb_cli"
+  export CEC_HYB_CLI="$TMP/cec_hyb_cli"
+fi
 
 echo "== [2/5] Generate general-purpose multiplier/MAC/mid-circuit miters & mutants =="
 mkdir -p "$TMP/cases"
@@ -1171,6 +1182,28 @@ def emit_outer_xor_peel_16(name: str, bug: bool = False) -> None:
 
 emit_outer_xor_peel_16("mul_outer_xor_peel_16", bug=False)
 emit_outer_xor_peel_16("mul_outer_xor_peel_16_bug", bug=True)
+
+# (p6) Signedness-muxed 16x16 multiplier with 2 control bits collapsing via b_sgn = (~c0) & c1 (34 -> 33 PIs)
+def emit_signed_mux_b_sgn_16(name: str, bug: bool = False) -> None:
+    w = 16
+    g = Aig(2 * w + 2)
+    xs = [g.pi(i) for i in range(w)]
+    ys = [g.pi(w + i) for i in range(w)]
+    c0, c1 = g.pi(2 * w), g.pi(2 * w + 1)
+    b_sgn_l = g.mk_and(c0 ^ 1, c1)
+    b_sgn_r = g.mk_or(c0, c1 ^ 1) ^ 1
+    xs_l = xs + [g.mk_and(b_sgn_l, xs[-1])] * w
+    ys_l = ys + [g.mk_and(b_sgn_l, ys[-1])] * w
+    xs_r = xs + [g.mk_and(b_sgn_r, xs[-1])] * w
+    ys_r = ys + [g.mk_and(b_sgn_r, ys[-1])] * w
+    o0 = mul_array(g, xs_l, ys_l, 2 * w)
+    o1 = mul_booth_r4(g, xs_r, ys_r, 2 * w, bug=bug)
+    (tmp / "cases" / f"{name}.cec2").write_bytes(
+        a2c.encode_cec2(g.n_pi, g.gates, list(zip(o0, o1)))
+    )
+
+emit_signed_mux_b_sgn_16("mul_signed_mux_b_sgn_16", bug=False)
+emit_signed_mux_b_sgn_16("mul_signed_mux_b_sgn_16_bug", bug=True)
 PY
 
 echo "== [3/5] Validate cec_hyb_gen + CEH2 ArtBridge invariants + --no-art-cut A/B =="
@@ -1419,6 +1452,7 @@ eq_cases = [
     ("mul_internal_xor_add_16", 1),
     ("mul_two_internal_dag_16", 2),
     ("mul_outer_xor_peel_16", 1),
+    ("mul_signed_mux_b_sgn_16", 1),
     ("trivial_w2_no_art", 0),
     ("add_eq_64", 0),
 ]
@@ -1471,7 +1505,8 @@ for name, min_arts in eq_cases:
         assert widths == [32, 32, 32, 32], f"expected [32, 32, 32, 32], got {widths}"
         assert dt < 20.0, f"mul_four_lanes_hold_mux_32 took {dt:.2f}s >= 20s"
     if name in ("mul_hfo_pre_adder_16", "mul_pre_no_shrink_16",
-                "mul_internal_xor_add_16", "mul_outer_xor_peel_16"):
+                "mul_internal_xor_add_16", "mul_outer_xor_peel_16",
+                "mul_signed_mux_b_sgn_16"):
         assert "status=UNSAT_ART_STRASH" in res.stdout, res.stdout
         assert widths == [32], f"{name}: expected [32], got {widths}"
         assert dt < 15.0, f"{name} took {dt:.2f}s >= 15s"
@@ -1700,7 +1735,8 @@ for name in ("mul_bug_pp_16", "mul_bug_booth_32", "mul_muxed_operands_32_bug",
              "mul_two_lanes_clean_vs_swept_32_34_bug",
              "mul_fused_pp_lut4_16_bug", "mul_upper_lcu_16_bug",
              "mul_hfo_pre_adder_16_bug", "mul_internal_xor_add_16_bug",
-             "mul_two_internal_dag_16_bug", "mul_outer_xor_peel_16_bug"):
+             "mul_two_internal_dag_16_bug", "mul_outer_xor_peel_16_bug",
+             "mul_signed_mux_b_sgn_16_bug"):
     prob = tmp / "cases" / f"{name}.cec2"
     ceh2 = tmp / "cases" / f"{name}.ceh2"
     res = subprocess.run([hyb_gen, str(prob), str(ceh2)], capture_output=True, text=True, check=True)
@@ -1758,6 +1794,8 @@ asan_pids+=($!)
 timeout 180 "$ASAN_HYB_GEN" "$TMP/cases/mul_pre_no_shrink_16.cec2" "$TMP/cases/asan_noshrink16.ceh2" &
 asan_pids+=($!)
 timeout 180 "$ASAN_HYB_GEN" "$TMP/cases/mul_outer_xor_peel_16.cec2" "$TMP/cases/asan_xorpeel16.ceh2" &
+asan_pids+=($!)
+timeout 180 "$ASAN_HYB_GEN" "$TMP/cases/mul_signed_mux_b_sgn_16.cec2" "$TMP/cases/asan_bsgn16.ceh2" &
 asan_pids+=($!)
 for pid in "${asan_pids[@]}"; do
   wait "$pid"
@@ -1840,5 +1878,23 @@ grep -q "MOCK_HYB_CLI .*shard_0001.cec2" "$MOCK_LOG" || {
   exit 1
 }
 echo "PASS: cec_shard.py --hybrid smart dispatch (adder->cec_cli, mul->cec_hyb_cli)"
+
+: > "$MOCK_LOG"
+set +e
+timeout 120 python3 -B "$ROOT/tools/cec/cec_shard.py" run \
+  "$TMP/cases/mixed_add_mul.cec2" \
+  --sweeper "$HYB_GEN" \
+  --cec-cli "$TMP/mock_cec_cli.sh" \
+  --cec-hyb-cli "$TMP/mock_hyb_cli.sh" \
+  --hybrid --art-cut --auto-shards --shards 2 --jobs 2 --trim-coi
+rc_auto=$?
+set -e
+[ "$rc_auto" -eq 20 ] || { echo "FAIL: auto-shards hybrid expected rc=20, got $rc_auto" >&2; exit 1; }
+grep -q "MOCK_CEC_CLI" "$MOCK_LOG" && grep -q "MOCK_HYB_CLI" "$MOCK_LOG" || {
+  echo "FAIL: --auto-shards should separate adder and multiplier into distinct hybrid/plain shards" >&2
+  cat "$MOCK_LOG" >&2
+  exit 1
+}
+echo "PASS: cec_shard.py --hybrid --auto-shards (auto COI clusters adder->cec_cli, mul->cec_hyb_cli)"
 
 echo "== test_cec_hybrid_tools.sh: ALL PASSED =="

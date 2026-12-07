@@ -901,6 +901,69 @@ theorem denoteFunc_lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat r
   rw [Func.lateTailClean_eq]
   exact denoteFunc_lateTailCleanFlatWithCfg {} none as tf hwf
 
+private theorem synthesizePathCondCrossFlat_snd_eq (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
+    (synthesizePathCondCrossFlat as tf).2 = OptFlatPathCond.pathCondOptFlat as tf := by
+  dsimp only [synthesizePathCondCrossFlat, OptFlatPathCond.pathCondOptFlat,
+    OptFlatPathCond.crossOptOnceFlat]
+  split <;> rfl
+
+/-- `lateTailCleanSynthesizeCrossFlatWithCfg` produces the exact same `TFlat` as
+`lateTailCleanFlatWithCfg cfg none`. -/
+theorem lateTailCleanSynthesizeCrossFlatWithCfg_snd_eq (cfg : OptConfig)
+    (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
+    (lateTailCleanSynthesizeCrossFlatWithCfg cfg as tf).2 =
+      lateTailCleanFlatWithCfg cfg none as tf := by
+  dsimp only [lateTailCleanSynthesizeCrossFlatWithCfg, lateTailCleanFlatWithCfg,
+    OptFlatPathCond.pathCondOptFlatWith]
+  cases (tflatLoops tf > 0 || tflatSize tf ≥ cfg.lateTailMinSize : Bool)
+  · rfl
+  · simp only [↓reduceIte]
+    cases (cfg.pathCond && tflatLoops tf > 0 && tflatSize tf ≥ cfg.pathCondMinSize : Bool)
+    · rfl
+    · simp only [↓reduceIte, synthesizePathCondCrossFlat_snd_eq]
+
+private theorem midStageSynthesizeCrossFlat_fst_aux (cfg : OptConfig) (lt : LegalTarget)
+    (emitCross : Bool) (ef : TFlatFn) (tf4 : TFlat (lt.legalSig ef.rs))
+    (hlate : cfg.enableLate = true) :
+    (midStageSynthesizeCrossFlat cfg lt emitCross ef tf4).1 =
+      ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs,
+        let as' := lt.legalSig ef.as
+        let tf5a := if cfg.condThread then condThreadLateOptFlatWith none as' tf4 else tf4
+        let tf5b := OptFlatValue.foldFlat as' tf5a
+        let tf5c := dcePFlatCfg cfg as' tf5b
+        let tf5d :=
+          if cfg.tailDup && (!cfg.skipLeafLoopPasses || hasAnyGroup tf5c) then
+            tailDupFlat as' tf5c
+          else tf5c
+        let tf5e := lateTailCleanFlatWithCfg cfg none as' tf5d
+        if cfg.mergeRets then mergeRetsFlat tf5e else tf5e⟩ := by
+  dsimp only [midStageSynthesizeCrossFlat]
+  rw [hlate]
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  cases hc : (emitCross && cfg.condThread && CondThreadOpt.tflatHasGroup tf4)
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+  · have h1 := Bool.and_eq_true_iff.mp hc
+    have hct : cfg.condThread = true := (Bool.and_eq_true_iff.mp h1.1).2
+    have hhg : CondThreadOpt.tflatHasGroup tf4 = true := h1.2
+    simp only [hct, ↓reduceIte, condThreadLateOptFlatWith,
+      OptFlatPathCond.pathCondOptFlatWith, OptFlatPathCond.pathCondOptFlat,
+      OptFlatPathCond.crossOptOnceFlat, hhg,
+      lateTailCleanSynthesizeCrossFlatWithCfg_snd_eq]
+
+/-- `midStagePreCrossFlat` + `midStageSynthesizeCrossFlat` produces the exact same `TFlatFn` as
+`midStageFlatCore cfg lt none none ef` regardless of `emitCross`, preventing oracle pipeline
+drift. -/
+theorem midStageSynthesizeCrossFlat_fst_eq (cfg : OptConfig) (lt : LegalTarget)
+    (emitCross : Bool) (ef : TFlatFn) :
+    (midStageSynthesizeCrossFlat cfg lt emitCross ef (midStagePreCrossFlat cfg lt ef)).1 =
+      midStageFlatCore cfg lt none none ef := by
+  cases hlate : cfg.enableLate
+  · dsimp only [midStageSynthesizeCrossFlat, midStagePreCrossFlat, midStageFlatCore]
+    simp only [hlate, Bool.not_false, ↓reduceIte]
+  · rw [midStageSynthesizeCrossFlat_fst_aux cfg lt emitCross ef _ hlate]
+    dsimp only [midStagePreCrossFlat, midStageFlatCore]
+    simp only [hlate, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+
 attribute [local irreducible]
   OptFlatValue.foldFlat OptFlatValue.copyFlat OptFlatValue.canonFlat OptFlatValue.gvnFlat
   OptFlatMem.memLoadFlat OptFlatMem.assumeBitsFlat OptFlatMem.divConstFlat

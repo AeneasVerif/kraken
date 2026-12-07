@@ -284,29 +284,29 @@ public theorem instr_interp_eq_of_normInstr
   rcases ins with ⟨w, op⟩
   cases op with
   | ADD_e rd rn rhs | ADDS_e rd rn rhs | SUB_e rd rn rhs | SUBS_e rd rn rhs =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases hrhs : normExtOrImmReg rhs with
     | none => rw [hrhs] at hnorm; cases hnorm
     | some rhs' =>
       rw [hrhs] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      simp only [_root_.Instr.interp, Operation.interp,
-        extOrImmReg_interp_eq (labels := labels) (dummy := dummy) w s.regs p hrhs]
+      dsimp only [_root_.Instr.interp, Operation.interp]
+      rw [extOrImmReg_interp_eq (labels := labels) (dummy := dummy) w s.regs p hrhs]
   | AND_i rd rn c | ORR_i rd rn c | EOR_i rd rn c | ANDS_i rd rn c =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases hc : normLogImmExpr w c with
     | none => rw [hc] at hnorm; cases hnorm
     | some c' =>
       rw [hc] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      simp only [_root_.Instr.interp, Operation.interp,
-        logImm_bv_eq (labels := labels) (dummy := dummy) p w hc]
+      dsimp only [_root_.Instr.interp, Operation.interp]
+      rw [logImm_bv_eq (labels := labels) (dummy := dummy) p w hc]
   | MOVN rd c sh | MOVZ rd c sh | MOVK rd c sh =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases hc : normConstExpr c with
     | none => rw [hc] at hnorm; cases hnorm
     | some c' =>
       rw [hc] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      simp only [_root_.Instr.interp, Operation.interp,
-        constExpr_interp_eq_of_norm (labels := labels) (dummy := dummy) p hc]
+      dsimp only [_root_.Instr.interp, Operation.interp]
+      rw [constExpr_interp_eq_of_norm (labels := labels) (dummy := dummy) p hc]
   | SBFM _ _ _ _ | UBFM _ _ _ _ | EXTR _ _ _ _
   | ADD_s _ _ _ | ADDS_s _ _ _ | SUB_s _ _ _ | SUBS_s _ _ _
   | AND_s _ _ _ | ORR_s _ _ _ | ORN_s _ _ _ | EOR_s _ _ _ | ANDS_s _ _ _
@@ -317,15 +317,17 @@ public theorem instr_interp_eq_of_normInstr
   | MADD _ _ _ _ | MSUB _ _ _ _ | SMADDL _ _ _ _ | UMADDL _ _ _ _
   | SMULH _ _ _ | UMULH _ _ _
   | BR _ | BLR _ | RET _ =>
-    simp only [normInstr, Option.some.injEq] at hnorm
+    dsimp only [normInstr] at hnorm
+    simp only [Option.some.injEq] at hnorm
     subst hnorm
     rfl
   | NOP =>
-    simp only [normInstr, Option.some.injEq] at hnorm
+    dsimp only [normInstr] at hnorm
+    simp only [Option.some.injEq] at hnorm
     subst hnorm
-    simp only [_root_.Instr.interp, Operation.interp]
+    rfl
   | ADR dst tgt =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases ht : normBranchTarget off labelsNat tgt with
     | none => rw [ht] at hnorm; cases hnorm
     | some tgt' =>
@@ -351,161 +353,163 @@ public theorem instr_interp_eq_of_normInstr
           simp only [ConstExpr.evalBranchTarget]
           change BitVec.ofInt 64 (@ConstExpr.interp ⟨lbls⟩ _ p).toBitVec.toInt = _
           exact BitVec.ofInt_toInt
-      simp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [_root_.Instr.interp, Operation.interp]
       congr 1; funext _; congr 1
       exact (h1 labels tgt).trans ((congrArg Int64.toBitVec hbt).trans (h1 dummy tgt').symm)
   | ADRP dst tgt =>
     cases tgt with
     | int64 i =>
-      simp only [normInstr, Option.some.injEq] at hnorm
+      dsimp only [normInstr] at hnorm
+      simp only [Option.some.injEq] at hnorm
       subst hnorm
       rfl
-    | _ => simp [normInstr] at hnorm
+    | label _ | before_current_instruction | after_current_instruction | add _ _ | sub _ _
+    | pg_hi21 _ | lo12 _ =>
+      dsimp only [normInstr] at hnorm; cases hnorm
   | B tgt =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases ht : normBranchTarget off labelsNat tgt with
     | none => rw [ht] at hnorm; cases hnorm
     | some tgt' =>
       rw [ht] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      simp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [_root_.Instr.interp, Operation.interp]
       rw [evalBranchTarget_eq hlab ht]
   | BL tgt =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases ht : normBranchTarget off labelsNat tgt with
     | none => rw [ht] at hnorm; cases hnorm
     | some tgt' =>
       rw [ht] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      simp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [_root_.Instr.interp, Operation.interp]
       rw [evalBranchTarget_eq hlab ht]
   | B_cond cc tgt =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases ht : normBranchTarget off labelsNat tgt with
     | none => rw [ht] at hnorm; cases hnorm
     | some tgt' =>
       rw [ht] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      simp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [_root_.Instr.interp, Operation.interp]
       rw [evalBranchTarget_eq hlab ht]
   | CBZ rt tgt | CBNZ rt tgt =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases ht : normBranchTarget off labelsNat tgt with
     | none => rw [ht] at hnorm; cases hnorm
     | some tgt' =>
       rw [ht] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      simp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [_root_.Instr.interp, Operation.interp]
       rw [evalBranchTarget_eq hlab ht]
   | TBZ rt bit tgt =>
-    simp only [normInstr] at hnorm
+    dsimp only [normInstr] at hnorm
     cases ht : normBranchTarget off labelsNat tgt with
     | none => rw [ht] at hnorm; cases hnorm
     | some tgt' =>
       rw [ht] at hnorm; injection hnorm with hi; subst hi
       rcases rt with ⟨rx, _⟩
       have hbit : w = .W32 → bit < 32 := fun hw => by subst hw; exact htbz.1 rfl
-      simp only [_root_.Instr.interp, Operation.interp, RegOrZr.base]
+      dsimp only [_root_.Instr.interp, Operation.interp, RegOrZr.base]
       rw [getRegOrZr_low64_getLsbD s.regs rx w bit hbit,
         @evalBranchTarget_eq base off labelsNat labels dummy hlab tgt tgt' ht]
-      rfl
   | TBNZ rt bit tgt =>
-    simp only [normInstr] at hnorm
+    dsimp only [normInstr] at hnorm
     cases ht : normBranchTarget off labelsNat tgt with
     | none => rw [ht] at hnorm; cases hnorm
     | some tgt' =>
       rw [ht] at hnorm; injection hnorm with hi; subst hi
       rcases rt with ⟨rx, _⟩
       have hbit : w = .W32 → bit < 32 := fun hw => by subst hw; exact htbz.2 rfl
-      simp only [_root_.Instr.interp, Operation.interp, RegOrZr.base]
+      dsimp only [_root_.Instr.interp, Operation.interp, RegOrZr.base]
       rw [getRegOrZr_low64_getLsbD s.regs rx w bit hbit,
         @evalBranchTarget_eq base off labelsNat labels dummy hlab tgt tgt' ht]
-      rfl
   | LDR rt src =>
     cases src with
     | addr a =>
-      simp only [normInstr, bind, Option.bind] at hnorm
+      dsimp only [normInstr, bind, Option.bind] at hnorm
       cases ha : normAddrExpr a with
       | none => rw [ha] at hnorm; cases hnorm
       | some a' =>
         rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-        simp only [_root_.Instr.interp, Operation.interp, AddrOrLit.interpLoad]
+        dsimp only [_root_.Instr.interp, Operation.interp, AddrOrLit.interpLoad]
         rw [addrExpr_interpLoad_eq s p ha]
     | lit l =>
-      simp only [normInstr, bind, Option.bind] at hnorm
+      dsimp only [normInstr, bind, Option.bind] at hnorm
       cases hl : normLiteral l with
       | none => rw [hl] at hnorm; cases hnorm
       | some l' =>
         rw [hl] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-        simp only [_root_.Instr.interp, Operation.interp, AddrOrLit.interpLoad]
+        dsimp only [_root_.Instr.interp, Operation.interp, AddrOrLit.interpLoad]
         rw [literal_interpLoad_eq s p hl]
   | LDRSW rt src =>
     cases src with
     | addr a =>
-      simp only [normInstr, bind, Option.bind] at hnorm
+      dsimp only [normInstr, bind, Option.bind] at hnorm
       cases ha : normAddrExpr a with
       | none => rw [ha] at hnorm; cases hnorm
       | some a' =>
         rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-        simp only [_root_.Instr.interp, Operation.interp, AddrOrLit.interpLoad]
+        dsimp only [_root_.Instr.interp, Operation.interp, AddrOrLit.interpLoad]
         rw [addrExpr_interpLoad_eq s p ha]
     | lit l =>
-      simp only [normInstr, bind, Option.bind] at hnorm
+      dsimp only [normInstr, bind, Option.bind] at hnorm
       cases hl : normLiteral l with
       | none => rw [hl] at hnorm; cases hnorm
       | some l' =>
         rw [hl] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-        simp only [_root_.Instr.interp, Operation.interp, AddrOrLit.interpLoad]
+        dsimp only [_root_.Instr.interp, Operation.interp, AddrOrLit.interpLoad]
         rw [literal_interpLoad_eq s p hl]
   | STR rt a | STRB rt a | STRH rt a =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases ha : normAddrExpr a with
     | none => rw [ha] at hnorm; cases hnorm
     | some a' =>
       rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      simp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [_root_.Instr.interp, Operation.interp]
       rw [addrExpr_interpStore_eq s p ha]
   | LDRB rt a | LDRSB rt a | LDRH rt a | LDRSH rt a =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases ha : normAddrExpr a with
     | none => rw [ha] at hnorm; cases hnorm
     | some a' =>
       rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      simp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [_root_.Instr.interp, Operation.interp]
       rw [addrExpr_interpLoad_eq s p ha]
   | LDP rt1 rt2 a | STP rt1 rt2 a =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases ha : normAddrExpr a with
     | none => rw [ha] at hnorm; cases hnorm
     | some a' =>
       rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
       obtain ⟨hb, hev⟩ := addrExpr_eval_eq (labels := labels) (dummy := dummy) s p ha
-      simp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [_root_.Instr.interp, Operation.interp]
       rw [addrExpr_checkSP_eq s hb]
       congr 1; funext _; rw [hev]
   | PRFM prfop a =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases ha : normAddrExpr a with
     | none => rw [ha] at hnorm; cases hnorm
     | some a' =>
       rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
       rfl
   | LDUR rt u | LDURB rt u | LDURSB rt u | LDURH rt u | LDURSH rt u | LDURSW rt u =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases hu : normUnscaledAddrExpr u with
     | none => rw [hu] at hnorm; cases hnorm
     | some u' =>
       rw [hu] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      simp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [_root_.Instr.interp, Operation.interp]
       rw [unscaledAddrExpr_interpLoad_eq s p hu]
   | STUR rt u | STURB rt u | STURH rt u =>
-    simp only [normInstr, bind, Option.bind] at hnorm
+    dsimp only [normInstr, bind, Option.bind] at hnorm
     cases hu : normUnscaledAddrExpr u with
     | none => rw [hu] at hnorm; cases hnorm
     | some u' =>
       rw [hu] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      simp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [_root_.Instr.interp, Operation.interp]
       rw [unscaledAddrExpr_interpStore_eq s p hu]
   | LDPSW _ _ _ | ADC _ _ _ | SBC _ _ _ | SMSUBL _ _ _ _
   | UMSUBL _ _ _ _ | BIC_s _ _ _ | EON_s _ _ _ | BICS_s _ _ _ | BFM _ _ _ _ | REV32 _ _
   | CCMN_reg _ _ _ _ | NEON _ =>
-    simp [normInstr] at hnorm
+    dsimp only [normInstr] at hnorm
+    cases hnorm
 
 /-- Any instruction witnessing `ArmXmlKrakenDecodeRel` at `[off, off + 4)` in a sound image
 decodes constructively via `decodeWord (readU32LE text off)` and `decodeToKraken text off` to a

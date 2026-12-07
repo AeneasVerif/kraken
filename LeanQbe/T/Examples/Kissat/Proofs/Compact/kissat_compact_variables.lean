@@ -1414,24 +1414,20 @@ private theorem vars_swp_wp (Γ : Env) (Q : Post [])
         refine hJ_swp guL m0 rfl ?_ hm0
         rw [hslen, Option.getD_some, hslen0]; exact Nat.zero_le _
 
-private def vars_post_cl_expr (hp old_cv ncv tgt bst n_unass wk1 fl : Val i64) : Expr Val Cont [] :=
-  Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun (pq : Tup Val [i64]) =>
-    veStHp hp 624 (Arg.var pq.fst) (veStHp hp 512 (Arg.imm 0) (veStHp hp 176 (Arg.imm 0xFFFFFFFF)
-    (veStHp hp 528 (Arg.imm 0) (veStHp hp 648 (Arg.var tgt) (veStHp hp 656 (Arg.var bst)
-    (veLdHp hp 432 fun gu => veZext (Arg.imm 23) fun z => veIdx4 gu (Arg.var z) fun a =>
-    Expr.load i32 (Arg.var a) fun slen => Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-      veStHp hp 776 (Arg.var ncv) (veStHp hp 792 (Arg.var n_unass)
-      (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.ret ()) Blocks.nil)
-      fun Jr => Expr.load i64 (Arg.var hp) fun ld =>
-      veCmp64 .ult (Arg.var ncv) (Arg.var ld) fun c => Expr.jnz (Arg.var c)
-        (Expr.store (t := i64) (Arg.var ncv) (Arg.var hp) (veLdHp hp 768 fun ld =>
-          Expr.let_ ⟨OpCode.sub i64, (Arg.var ld, Arg.var ncv, ())⟩ fun p =>
-          veStHp hp 784 (Arg.var p.fst) (Expr.jump Jr.fst ()))) (Expr.jump Jr.fst ())))) Blocks.nil)
-    fun Js => vars_swp_expr hp gu wk1 fl old_cv ncv slen Js.fst))))))) Blocks.nil)
-  fun Jq => veLdHp hp 624 fun ld => veCmp64 .ult (Arg.var ld) (Arg.var old_cv) fun c =>
-  Expr.jnz (Arg.var c) (veLdHp hp 624 fun ld => veIdx4 wk1 (Arg.var ld) fun p =>
-    Expr.load i32 (Arg.var p) fun ld => veZext (Arg.var ld) fun p =>
-    Expr.jump Jq.fst (Arg.var p, ())) (Expr.jump Jq.fst (Arg.imm 0xFFFFFFFF, ()))
+private def vars_post_cl_expr (hp qsi_new old_cv ncv tgt bst n_unass wk1 fl : Val i64) :
+    Expr Val Cont [] :=
+  veStHp hp 624 (Arg.var qsi_new) (veStHp hp 512 (Arg.imm 0) (veStHp hp 176 (Arg.imm 0xFFFFFFFF)
+  (veStHp hp 528 (Arg.imm 0) (veStHp hp 648 (Arg.var tgt) (veStHp hp 656 (Arg.var bst)
+  (veLdHp hp 432 fun gu => veZext (Arg.imm 23) fun z => veIdx4 gu (Arg.var z) fun a =>
+  Expr.load i32 (Arg.var a) fun slen => Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
+    veStHp hp 776 (Arg.var ncv) (veStHp hp 792 (Arg.var n_unass)
+    (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.ret ()) Blocks.nil)
+    fun Jr => Expr.load i64 (Arg.var hp) fun ld =>
+    veCmp64 .ult (Arg.var ncv) (Arg.var ld) fun c => Expr.jnz (Arg.var c)
+      (Expr.store (t := i64) (Arg.var ncv) (Arg.var hp) (veLdHp hp 768 fun ld =>
+        Expr.let_ ⟨OpCode.sub i64, (Arg.var ld, Arg.var ncv, ())⟩ fun p =>
+        veStHp hp 784 (Arg.var p.fst) (Expr.jump Jr.fst ()))) (Expr.jump Jr.fst ())))) Blocks.nil)
+  fun Js => vars_swp_expr hp gu wk1 fl old_cv ncv slen Js.fst))))))
 
 private theorem vars_post_cl_tail_wp (Γ : Env) (Q : Post [])
     (X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop)
@@ -1450,7 +1446,7 @@ private theorem vars_post_cl_tail_wp (Γ : Env) (Q : Post [])
       bst).toBytes.At hp) ⋆ array (t := i32) h_cl.glue_used guL' ⋆
       array (t := i32) h_cl.flags flL ⋆ array (t := i32) h_cl.work_stk1 wk1L ⋆
       swpSchedRegion h_cl ⋆ R_post) m_j)
-    (hQ_post : ∀ (qsi' : BitVec 64) (guL' : List (BitVec 32)) (m' : Mem 64),
+    (hQ_post : ∀ (guL' : List (BitVec 32)) (m' : Mem 64),
       guL'.length = guL.length → (guL'[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1 →
       (Eq ((compactVarsUpdHdr h ncv tgt bst n_unass qsi').toBytes.At hp) ⋆
         array (t := i32) h.glue_used guL' ⋆ array (t := i32) h.flags flL ⋆
@@ -1474,7 +1470,7 @@ private theorem vars_post_cl_tail_wp (Γ : Env) (Q : Post [])
       · rintro _ _ m_r hm_r
         rw [Blocks.get_here]
         sym => fsteps; ftactic =>
-          exact hQ_post qsi' guL' m_r hlen_gu hgu23
+          exact hQ_post guL' m_r hlen_gu hgu23
             (by rw [hgu_eq, hfl_eq, hwk_eq, hswp_eq] at hm_r; exact hm_r)
       · intro Jr hJr
         let R_t : Mem 64 → Prop :=
@@ -1502,7 +1498,7 @@ private theorem vars_post_cl_tail_wp (Γ : Env) (Q : Post [])
 
 private theorem vars_post_cl_wp (Γ : Env) (Q : Post [])
     (X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop)
-    (hp old_cv ncv tgt bst n_unass : BitVec 64) (h h_cl : FullHdr)
+    (hp qsi' old_cv ncv tgt bst n_unass : BitVec 64) (h h_cl : FullHdr)
     (wk1L flL guL : List (BitVec 32)) (R_post : Mem 64 → Prop) (m0 : Mem 64)
     (hmax_bd32 : h.max_vars.toNat < 2 ^ 31) (hmax_bd' : h.max_vars.toNat < 2 ^ 60)
     (hold_le : old_cv.toNat ≤ h.max_vars.toNat) (hncv_le : ncv.toNat ≤ old_cv.toNat)
@@ -1513,12 +1509,12 @@ private theorem vars_post_cl_wp (Γ : Env) (Q : Post [])
     (hm0 : (Eq (h_cl.toBytes.At hp) ⋆ array (t := i32) h.glue_used guL ⋆
       array (t := i32) h.flags flL ⋆ array (t := i32) h.work_stk1 wk1L ⋆
       swpSchedRegion h ⋆ R_post) m0)
-    (hQ_post : ∀ (qsi' : BitVec 64) (guL' : List (BitVec 32)) (m' : Mem 64),
+    (hQ_post : ∀ (guL' : List (BitVec 32)) (m' : Mem 64),
       guL'.length = guL.length → (guL'[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1 →
       (Eq ((compactVarsUpdHdr h ncv tgt bst n_unass qsi').toBytes.At hp) ⋆
         array (t := i32) h.glue_used guL' ⋆ array (t := i32) h.flags flL ⋆
         array (t := i32) h.work_stk1 wk1L ⋆ swpSchedRegion h ⋆ R_post) m' → Q () m') :
-    wp Γ Q X (vars_post_cl_expr hp old_cv ncv tgt bst n_unass h.work_stk1 h.flags) m0 := by
+    wp Γ Q X (vars_post_cl_expr hp qsi' old_cv ncv tgt bst n_unass h.work_stk1 h.flags) m0 := by
   have hgu_eq : h_cl.glue_used = h.glue_used := by rw [hh_cl]
   have hfl_eq : h_cl.flags = h.flags := by rw [hh_cl]
   have hwk_eq : h_cl.work_stk1 = h.work_stk1 := by rw [hh_cl]
@@ -1526,70 +1522,183 @@ private theorem vars_post_cl_wp (Γ : Env) (Q : Post [])
   have hswp_eq : swpSchedRegion h_cl = swpSchedRegion h :=
     swpSchedRegion_congr (by rw [hh_cl]) hmv_eq
   dsimp only [vars_post_cl_expr, veAdd, veMul, veZext, veIdx4, veStHp, veLdHp, veCmp64]
-  refine wp_join_state (fun qsi' : BitVec 64 => (qsi', ()))
-    (fun qsi' m_q => (Eq (h_cl.toBytes.At hp) ⋆ array (t := i32) h_cl.glue_used guL ⋆
-      array (t := i32) h_cl.flags flL ⋆ array (t := i32) h_cl.work_stk1 wk1L ⋆
-      swpSchedRegion h_cl ⋆ R_post) m_q) ?_ ?_
-  · rintro _ qsi' m_q hm_q
-    rw [Blocks.get_here]; dsimp only
-    have hgu23_eq : (BitVec.setWidth 64 (23#32 : BitVec 32) * 4#64).toNat / 4 = 23 := by grind
-    have hgu_bd : (BitVec.setWidth 64 (23#32 : BitVec 32) * 4#64).toNat / 4 < guL.length := by omega
-    have hgu_mod : (BitVec.setWidth 64 (23#32 : BitVec 32) * 4#64).toNat % 4 = 0 := by decide
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        refine wp_join_state (ts := []) (fun _ : List (BitVec 32) => ())
-          (fun guL' m_j => guL'.length = guL.length ∧
-            (guL'[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1 ∧
-            (Eq (((((((h_cl.set_q_search_idx qsi').set_unflushed 0#64).set_confl_ref
-              0xFFFFFFFF#64).set_confl_type 0#64).set_target_assigned tgt).set_best_assigned
-              bst).toBytes.At hp) ⋆ array (t := i32) h_cl.glue_used guL' ⋆
-              array (t := i32) h_cl.flags flL ⋆ array (t := i32) h_cl.work_stk1 wk1L ⋆
-              swpSchedRegion h_cl ⋆ R_post) m_j) ?_ ?_
-        · rintro _ guL' m_j ⟨hlen_gu, hgu23, hm_j⟩
-          rw [Blocks.get_here]
-          exact vars_post_cl_tail_wp Γ Q X hp ncv tgt bst n_unass qsi' h h_cl wk1L flL guL guL'
-            R_post m_j hgu_eq hfl_eq hwk_eq hmv_eq hswp_eq hh_cl hlen_gu hgu23 hm_j hQ_post
-        · intro Js hJs
-          rename_i m_ld hm_ld
-          obtain ⟨h_cl2, hcl2_eq⟩ : ∃ h_cl2 : FullHdr,
-              ((((((h_cl.set_q_search_idx qsi').set_unflushed 0#64).set_confl_ref
-                4294967295#64).set_confl_type 0#64).set_target_assigned tgt).set_best_assigned
-                bst) = h_cl2 := ⟨{ h_cl with
-              q_search_idx := qsi', unflushed := 0#64, confl_ref := 4294967295#64
-              confl_type := 0#64, target_assigned := tgt, best_assigned := bst }, rfl⟩
-          have h_cl2_g : h_cl2.glue_used = h_cl.glue_used := by rw [← hcl2_eq]; rfl
-          have h_cl2_f : h_cl2.flags = h_cl.flags := by rw [← hcl2_eq]; rfl
-          have h_cl2_w : h_cl2.work_stk1 = h_cl.work_stk1 := by rw [← hcl2_eq]; rfl
-          have h_cl2_s : swpSchedRegion h_cl2 = swpSchedRegion h_cl := by rw [← hcl2_eq]; rfl
-          have h_cl2_mv : h_cl2.max_vars = h_cl.max_vars := by rw [← hcl2_eq]; rfl
-          rw [hcl2_eq] at hm_ld
-          rw [← h_cl2_g, ← (h_cl2_w.trans hwk_eq), ← (h_cl2_f.trans hfl_eq)]
-          have hm_ld' : (Eq (h_cl2.toBytes.At hp) ⋆ array (t := i32) h_cl2.glue_used guL ⋆
-              array (t := i32) h_cl2.flags flL ⋆ array (t := i32) h_cl2.work_stk1 wk1L ⋆
-              swpSchedRegion h_cl2 ⋆ R_post) m_ld := by
-            rw [h_cl2_g, h_cl2_f, h_cl2_w, h_cl2_s]
-            simpa only [Std.ExtHashMap.sep_assoc] using hm_ld
-          exact vars_swp_wp Γ Q X hp old_cv ncv _ h_cl2 wk1L flL guL R_post m_ld Js
-            (by rwa [h_cl2_mv, hmv_eq]) (by rwa [h_cl2_mv, hmv_eq])
-            (by rwa [h_cl2_mv, hmv_eq]) hncv_le
-            (by rwa [h_cl2_mv, hmv_eq]) (by rwa [h_cl2_mv, hmv_eq]) hgu
-            (List.getElem?_eq_getElem (by omega)) hm_ld'
-            fun guL' m' h1 h2 hm' => by
-              rw [h_cl2_g, h_cl2_f, h_cl2_w, h_cl2_s, ← hcl2_eq] at hm'
-              exact hJs guL' m' ⟨h1, by rwa [← hmv_eq, ← h_cl2_mv],
-                by simpa only [Std.ExtHashMap.sep_assoc] using hm'⟩
-  · intro Jq hJq
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hqsi_lt : h_cl.q_search_idx.toNat < old_cv.toNat := hc
-          have hm4q := vars_mul48_bd h_cl.q_search_idx (by omega); have _ := hm4q.2.1
-          have hqsi_wk : (h_cl.q_search_idx * 4#64).toNat / 4 < wk1L.length := by rw [hm4q.1]; omega
-          sym =>
-            fsteps_nogrp
-            · ftactic => rw [hwk_eq]; framecalc
-      · ftactic => rw [hwk_eq]; framecalc
+  have hgu23_eq : (BitVec.setWidth 64 (23#32 : BitVec 32) * 4#64).toNat / 4 = 23 := by grind
+  have hgu_bd : (BitVec.setWidth 64 (23#32 : BitVec 32) * 4#64).toNat / 4 < guL.length := by omega
+  have hgu_mod : (BitVec.setWidth 64 (23#32 : BitVec 32) * 4#64).toNat % 4 = 0 := by decide
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_join_state (ts := []) (fun _ : List (BitVec 32) => ())
+        (fun guL' m_j => guL'.length = guL.length ∧
+          (guL'[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1 ∧
+          (Eq (((((((h_cl.set_q_search_idx qsi').set_unflushed 0#64).set_confl_ref
+            0xFFFFFFFF#64).set_confl_type 0#64).set_target_assigned tgt).set_best_assigned
+            bst).toBytes.At hp) ⋆ array (t := i32) h_cl.glue_used guL' ⋆
+            array (t := i32) h_cl.flags flL ⋆ array (t := i32) h_cl.work_stk1 wk1L ⋆
+            swpSchedRegion h_cl ⋆ R_post) m_j) ?_ ?_
+      · rintro _ guL' m_j ⟨hlen_gu, hgu23, hm_j⟩
+        rw [Blocks.get_here]
+        exact vars_post_cl_tail_wp Γ Q X hp ncv tgt bst n_unass qsi' h h_cl wk1L flL guL guL'
+          R_post m_j hgu_eq hfl_eq hwk_eq hmv_eq hswp_eq hh_cl hlen_gu hgu23 hm_j hQ_post
+      · intro Js hJs
+        rename_i m_ld hm_ld
+        obtain ⟨h_cl2, hcl2_eq⟩ : ∃ h_cl2 : FullHdr,
+            ((((((h_cl.set_q_search_idx qsi').set_unflushed 0#64).set_confl_ref
+              4294967295#64).set_confl_type 0#64).set_target_assigned tgt).set_best_assigned
+              bst) = h_cl2 := ⟨{ h_cl with
+            q_search_idx := qsi', unflushed := 0#64, confl_ref := 4294967295#64
+            confl_type := 0#64, target_assigned := tgt, best_assigned := bst }, rfl⟩
+        have h_cl2_g : h_cl2.glue_used = h_cl.glue_used := by rw [← hcl2_eq]; rfl
+        have h_cl2_f : h_cl2.flags = h_cl.flags := by rw [← hcl2_eq]; rfl
+        have h_cl2_w : h_cl2.work_stk1 = h_cl.work_stk1 := by rw [← hcl2_eq]; rfl
+        have h_cl2_s : swpSchedRegion h_cl2 = swpSchedRegion h_cl := by rw [← hcl2_eq]; rfl
+        have h_cl2_mv : h_cl2.max_vars = h_cl.max_vars := by rw [← hcl2_eq]; rfl
+        rw [hcl2_eq] at hm_ld
+        rw [← h_cl2_g, ← (h_cl2_w.trans hwk_eq), ← (h_cl2_f.trans hfl_eq)]
+        have hm_ld' : (Eq (h_cl2.toBytes.At hp) ⋆ array (t := i32) h_cl2.glue_used guL ⋆
+            array (t := i32) h_cl2.flags flL ⋆ array (t := i32) h_cl2.work_stk1 wk1L ⋆
+            swpSchedRegion h_cl2 ⋆ R_post) m_ld := by
+          rw [h_cl2_g, h_cl2_f, h_cl2_w, h_cl2_s, hgu_eq, hfl_eq, hwk_eq, hswp_eq]
+          simpa only [Std.ExtHashMap.sep_assoc] using hm_ld
+        exact vars_swp_wp Γ Q X hp old_cv ncv _ h_cl2 wk1L flL guL R_post m_ld Js
+          (by rwa [h_cl2_mv, hmv_eq]) (by rwa [h_cl2_mv, hmv_eq])
+          (by rwa [h_cl2_mv, hmv_eq]) hncv_le
+          (by rwa [h_cl2_mv, hmv_eq]) (by rwa [h_cl2_mv, hmv_eq]) hgu
+          (List.getElem?_eq_getElem (by omega)) hm_ld'
+          fun guL' m' h1 h2 hm' => by
+            rw [h_cl2_g, h_cl2_f, h_cl2_w, h_cl2_s, ← hcl2_eq] at hm'
+            exact hJs guL' m' ⟨h1, by rwa [← hmv_eq, ← h_cl2_mv],
+              by simpa only [Std.ExtHashMap.sep_assoc] using hm'⟩
+
+private theorem vars_qsi_wp (Γ : Env) (Q : Post [])
+    (X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop)
+    (hp old_cv : BitVec 64) (h : FullHdr) (qnL wk1L : List (BitVec 32))
+    (R_q : Mem 64 → Prop) (m : Mem 64) (Jq : Cont [i64])
+    (hmax_bd' : h.max_vars.toNat < 2 ^ 60) (hold_le : old_cv.toNat ≤ h.max_vars.toNat)
+    (hqn : h.max_vars.toNat ≤ qnL.length) (hwk1 : h.max_vars.toNat ≤ wk1L.length)
+    (hm : (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.q_next qnL ⋆
+      array (t := i32) h.work_stk1 wk1L ⋆ R_q) m)
+    (hJq : ∀ (qsi_new : BitVec 64) (m0 : Mem 64), m0 = m → Jq (qsi_new, ()) m0) :
+    wp Γ Q X
+      (veLdHp hp 624 fun ld => veCmp64 .ult (Arg.var ld) (Arg.var old_cv) fun c =>
+      Expr.jnz (Arg.var c) (veLdHp hp 624 fun srch0 => veLdHp hp 608 fun qcur0 =>
+        Expr.group (sig := [[i64, i64, i64, i64]]) (fun Js_1 => Blocks.cons (fun p =>
+          Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
+            Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p_f =>
+              Expr.jump Jq (Arg.var p_f.fst, ())) Blocks.nil)
+            fun Js_3 => veCmp64 .eq (Arg.var p.fst) (Arg.imm 0xFFFFFFFF) fun ce =>
+            Expr.jnz (Arg.var ce)
+              (veLdHp hp 624 fun qold => veIdx4 h.work_stk1 (Arg.var qold) fun pa =>
+                Expr.load i32 (Arg.var pa) fun qv => veZext (Arg.var qv) fun qz =>
+                Expr.jump Js_3.fst (Arg.var qz, ()))
+              (Expr.jump Js_3.fst (Arg.var p.fst, ()))) Blocks.nil)
+          fun Js_2 =>
+            veCmp64 .ult (Arg.var p.snd.snd.fst) (Arg.var old_cv) fun c1 =>
+            Expr.jnz (Arg.var c1)
+              (veCmp64 .ult (Arg.var p.snd.snd.snd.fst) (Arg.var old_cv) fun c2 =>
+              Expr.jnz (Arg.var c2)
+                (veIdx4 h.work_stk1 (Arg.var p.snd.snd.fst) fun pa =>
+                Expr.load i32 (Arg.var pa) fun mv_q =>
+                Expr.group (sig := [[i64, i64]]) (fun _ => Blocks.cons (fun p_5 =>
+                  veIdx4 h.q_next (Arg.var p.snd.snd.fst) fun pna =>
+                  Expr.load i32 (Arg.var pna) fun qnv =>
+                  veZext (Arg.var qnv) fun qnz =>
+                  veAdd (Arg.var p.snd.snd.snd.fst) (Arg.imm 1) fun qst1 =>
+                  Expr.jump Js_1.fst (Arg.var p_5.fst, Arg.var p_5.snd.fst, Arg.var qnz,
+                    Arg.var qst1, ())) Blocks.nil)
+                fun Js =>
+                  veCmp32 .ne (Arg.var mv_q) (Arg.imm 0xFFFFFFFF) fun cm =>
+                  Expr.jnz (Arg.var cm)
+                    (veCmp64 .eq (Arg.var p.snd.snd.fst) (Arg.var p.snd.fst) fun cs =>
+                    Expr.jnz (Arg.var cs)
+                      (veZext (Arg.var mv_q) fun mz =>
+                        Expr.jump Js.fst (Arg.var mz, Arg.var mz, ()))
+                      (Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, ())))
+                    (Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, ())))
+                (Expr.jump Js_2.fst ()))
+              (Expr.jump Js_2.fst ())) Blocks.nil)
+        fun Js_1 => Expr.jump Js_1.fst (Arg.imm 0xFFFFFFFF, Arg.var srch0, Arg.var qcur0,
+          Arg.imm 0, ()))
+        (Expr.jump Jq (Arg.imm 0xFFFFFFFF, ()))) m := by
+  dsimp only [veLdHp, veCmp64, veCmp32, veIdx4, veAdd, veMul, veZext]
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hqsi_lt : h.q_search_idx.toNat < old_cv.toNat := hc
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_while_state
+              (fun st : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 =>
+                (st.1, st.2.1, st.2.2.1, st.2.2.2, ()))
+              (fun st => old_cv.toNat - st.2.2.2.toNat)
+              (fun st m0 => m0 = m ∧ st.2.2.2.toNat ≤ old_cv.toNat) ?_ ?_
+            · intro Js_1 hJs_1
+              exact hJs_1 (0xFFFFFFFF#64, h.q_search_idx, h.q_first, 0#64) m
+                ⟨rfl, Nat.zero_le _⟩
+            · rintro Js_1 ⟨qsi, srch, qcur, qst⟩ m0 ⟨hm0, hqst_le⟩ hstep
+              rw [Blocks.get_here]
+              refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ m1 => m1 = m) ?_ ?_
+              · rintro _ _ m1 hm1
+                rw [Blocks.get_here]; dsimp only
+                refine wp_join_state (fun qf : BitVec 64 => (qf, ()))
+                  (fun _ m2 => m2 = m) ?_ ?_
+                · rintro _ qf m2 hm2
+                  rw [Blocks.get_here]; sym => fstep; exact hJq qf m2 hm2
+                · intro Js_3 hJs_3
+                  have hm1' : (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.q_next qnL ⋆
+                      array (t := i32) h.work_stk1 wk1L ⋆ R_q) m1 := hm1 ▸ hm
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        have h4q := vars_mul48_bd h.q_search_idx (by omega); have _ := h4q.2.1
+                        have hwk_q : (h.q_search_idx * 4#64).toNat / 4 < wk1L.length := by
+                          rw [h4q.1]; omega
+                        sym =>
+                          fsteps_nogrp
+                          ftactic => exact hm1
+                    · ftactic => exact hm1
+              · intro Js_2 hJs_2
+                have hm0' : (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.q_next qnL ⋆
+                    array (t := i32) h.work_stk1 wk1L ⋆ R_q) m0 := hm0 ▸ hm
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      have hqc_lt : qcur.toNat < old_cv.toNat := by assumption
+                      have hqs_lt : qst.toNat < old_cv.toNat := by assumption
+                      have h4c := vars_mul48_bd qcur (by omega); have _ := h4c.2.1
+                      have hwk_c : (qcur * 4#64).toNat / 4 < wk1L.length := by
+                        rw [h4c.1]; omega
+                      have hqn_c : (qcur * 4#64).toNat / 4 < qnL.length := by
+                        rw [h4c.1]; omega
+                      sym =>
+                        fsteps_nogrp
+                        ftactic =>
+                          refine wp_join_state
+                            (fun x : BitVec 64 × BitVec 64 => (x.1, x.2, ()))
+                            (fun _ m1 => m1 = m) ?_ ?_
+                          · rintro _ ⟨qsi', srch'⟩ m1 hm1
+                            rw [Blocks.get_here]; dsimp only
+                            have hqst1 : (qst + 1#64).toNat = qst.toNat + 1 :=
+                              bv64_add1_toNat (by omega)
+                            have hm1' : (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.q_next qnL ⋆
+                                array (t := i32) h.work_stk1 wk1L ⋆ R_q) m1 := hm1 ▸ hm
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                exact hstep (qsi', srch',
+                                  BitVec.setWidth 64 qnL[(qcur * 4#64).toNat / 4],
+                                  qst + 1#64) m1 (by dsimp only; rw [hqst1]; omega)
+                                  ⟨hm1, by dsimp only; rw [hqst1]; omega⟩
+                          · intro Js hJs
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic => exact hJs (_, _) m0 hm0
+                              · ftactic => exact hJs (_, _) m0 hm0
+                              · ftactic => exact hJs (_, _) m0 hm0
+                  · ftactic => exact hJs_2 PUnit.unit m0 hm0
+                  · ftactic => exact hJs_2 PUnit.unit m0 hm0
+    · ftactic => rfl
 
 public theorem kissat_compact_variables_wp (Γ : Env) : ∀ a m Q X, compactVarsSpec a m Q X →
       Func.wp Γ kissat_compact_variables_body a m Q X := by
@@ -1603,22 +1712,30 @@ public theorem kissat_compact_variables_wp (Γ : Env) : ∀ a m Q X, compactVars
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine wp_join_state (fun stMF : VarsMfSt vs ncv.toNat old_cv.toNat =>
-          (stMF.mf_nv, stMF.mf_val, stMF.nv_exit, ()))
-        (fun _ m0 => (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
-          array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.level vs.level ⋆
-          array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
-          array (t := i32) h.trail_pos vs.trail_pos ⋆
-          array (t := i32) h.frame_trail vs.frame_trail ⋆
-          array (t := i32) h.frame_dec vs.frame_dec ⋆ array (t := i8) h.phases vs.phases ⋆
-          array (t := i8) h.phases_target vs.phases_target ⋆
-          array (t := i8) h.phases_best vs.phases_best ⋆
-          array (t := i8) h.walk_best vs.walk_best ⋆ array64 h.score vs.score ⋆
-          array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.q_prev vs.q_prev ⋆
-          array (t := i32) h.q_next vs.q_next ⋆ array (t := i32) h.pos vs.pos ⋆
-          array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.work_stk2 vs.work_stk2 ⋆
-          array (t := i32) h.glue_used vs.glue_used ⋆ swpSchedRegion h ⋆ R) m0) ?_ ?_
-      · rintro _ stMF m0 hm0
+      refine wp_join_state (fun qsi' : BitVec 64 => (qsi', ()))
+        (fun _ m0 => m0 = m) ?body ?qsi
+      case body =>
+        rintro _ qsi' m0 hm0
+        rw [hm0, Blocks.get_here]; dsimp only
+        rw [wp_let_trunc_eq]; refine ⟨by decide, ?_⟩
+        refine wp_join_state (fun stMF : VarsMfSt vs ncv.toNat old_cv.toNat =>
+            (stMF.mf_nv, stMF.mf_val, stMF.nv_exit, ()))
+          (fun _ m1 => (Eq (h.toBytes.At hp) ⋆ array (t := i8) h.values vs.values ⋆
+            array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.level vs.level ⋆
+            array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
+            array (t := i32) h.trail_pos vs.trail_pos ⋆
+            array (t := i32) h.frame_trail vs.frame_trail ⋆
+            array (t := i32) h.frame_dec vs.frame_dec ⋆ array (t := i8) h.phases vs.phases ⋆
+            array (t := i8) h.phases_target vs.phases_target ⋆
+            array (t := i8) h.phases_best vs.phases_best ⋆
+            array (t := i8) h.walk_best vs.walk_best ⋆ array64 h.score vs.score ⋆
+            array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.q_prev vs.q_prev ⋆
+            array (t := i32) h.q_next vs.q_next ⋆ array (t := i32) h.pos vs.pos ⋆
+            array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.work_stk2 vs.work_stk2 ⋆
+            array (t := i32) h.glue_used vs.glue_used ⋆ swpSchedRegion h ⋆ R) m1)
+          ?mf_body ?mf_loop
+        {
+        rintro _ stMF m0 hm0
         rw [Blocks.get_here]; dsimp only; let R_l2 : Mem 64 → Prop :=
           array (t := i32) h.trail vs.trail ⋆ array (t := i32) h.trail_pos vs.trail_pos ⋆
           array (t := i32) h.frame_trail vs.frame_trail ⋆
@@ -1860,14 +1977,14 @@ public theorem kissat_compact_variables_wp (Γ : Env) : ∀ a m Q X, compactVars
                         R_mid
                       have hmax_bd32 : h.max_vars.toNat < 2 ^ 31 := by
                         have := hmax_bd; unfold Ref.dimacsBound at this; omega
-                      refine vars_post_cl_wp Γ Q X hp old_cv ncv st2.tgt_asg st2.bst_asg
+                      refine vars_post_cl_wp Γ Q X hp qsi' old_cv ncv st2.tgt_asg st2.bst_asg
                         st2.n_unass h { h with trail_end := x.trl_end', propagated := x.prop' }
                         vs.work_stk1 st3.mid.flagsL vs.glue_used R_post m'
                         hmax_bd32 hmax_bd' hold_le hncv_le hL.work_stk1
                         (by rw [st3.mid.hflags]; exact hL.flags) hL.glue_used
                         (by rw [x.htrl_end_eq, x.hprop_eq])
                         (by dsimp only [R_cl] at hm'; dsimp only [R_post]; framecalc)
-                        fun qsi' guL' m_fin hlen_gu hgu23 hm_fin => ?_
+                        fun guL' m_fin hlen_gu hgu23 hm_fin => ?_
                       let vs' := st3.mid.apply vs x.trlL x.tposL ft1 x.fdecL guL'
                       have hlens' : ArrLensOk h compactVarsArrs vs' :=
                         vars_apply_lensOk (mid := st3.mid) hlens x.htrl x.htpos hlen_ft x.hfdec
@@ -1921,8 +2038,29 @@ public theorem kissat_compact_variables_wp (Γ : Env) : ∀ a m Q X, compactVars
                                 simp only [hcl0, FullHdr.set_trail_end,
                                   FullHdr.set_propagated] at hm_cl
                                 framecalc)
-      · intro J_mf hJ_mf
-        let R_mf : Mem 64 → Prop := Eq (h.toBytes.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆
+        }
+        { intro J_mf hJ_mf
+          let R_mf : Mem 64 → Prop := Eq (h.toBytes.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆
+            array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
+            array (t := i32) h.trail_pos vs.trail_pos ⋆
+            array (t := i32) h.frame_trail vs.frame_trail ⋆
+            array (t := i32) h.frame_dec vs.frame_dec ⋆ array (t := i8) h.phases vs.phases ⋆
+            array (t := i8) h.phases_target vs.phases_target ⋆
+            array (t := i8) h.phases_best vs.phases_best ⋆
+            array (t := i8) h.walk_best vs.walk_best ⋆
+            array64 h.score vs.score ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
+            array (t := i32) h.q_prev vs.q_prev ⋆ array (t := i32) h.q_next vs.q_next ⋆
+            array (t := i32) h.pos vs.pos ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+            array (t := i32) h.glue_used vs.glue_used ⋆ swpSchedRegion h ⋆ R
+          exact vars_mf_loop_wp Γ Q X h vs old_cv ncv R_mf m J_mf hmax_bd'
+            hold_le hncv_le hL hstk_lt
+            (by dsimp only [R_mf]; framecalc)
+            fun stMF m' hm' => hJ_mf stMF m' (by dsimp only [R_mf] at hm'; framecalc)
+        }
+      case qsi =>
+        intro Jq hJq
+        let R_q : Mem 64 → Prop := array (t := i8) h.values vs.values ⋆
+          array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.level vs.level ⋆
           array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
           array (t := i32) h.trail_pos vs.trail_pos ⋆
           array (t := i32) h.frame_trail vs.frame_trail ⋆
@@ -1930,11 +2068,10 @@ public theorem kissat_compact_variables_wp (Γ : Env) : ∀ a m Q X, compactVars
           array (t := i8) h.phases_target vs.phases_target ⋆
           array (t := i8) h.phases_best vs.phases_best ⋆ array (t := i8) h.walk_best vs.walk_best ⋆
           array64 h.score vs.score ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
-          array (t := i32) h.q_prev vs.q_prev ⋆ array (t := i32) h.q_next vs.q_next ⋆
-          array (t := i32) h.pos vs.pos ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-          array (t := i32) h.glue_used vs.glue_used ⋆ swpSchedRegion h ⋆ R
-        exact vars_mf_loop_wp Γ Q X h vs old_cv ncv R_mf m J_mf hmax_bd' hold_le hncv_le hL hstk_lt
-          (by dsimp only [R_mf]; framecalc)
-          fun stMF m' hm' => hJ_mf stMF m' (by dsimp only [R_mf] at hm'; framecalc)
+          array (t := i32) h.q_prev vs.q_prev ⋆ array (t := i32) h.pos vs.pos ⋆
+          array (t := i32) h.work_stk2 vs.work_stk2 ⋆ array (t := i32) h.glue_used vs.glue_used ⋆
+          swpSchedRegion h ⋆ R
+        exact vars_qsi_wp Γ Q X hp old_cv h vs.q_next vs.work_stk1 R_q m Jq
+          hmax_bd' hold_le hL.q_next hL.work_stk1 (by dsimp only [R_q]; framecalc) hJq
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

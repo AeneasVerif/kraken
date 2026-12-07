@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Full
 public import LeanQbe.T.Examples.Cec.KissatLinkMod
 public import LeanQbe.T.Examples.Cec.KissatLinkSpec
 import LeanQbe.T.Examples.Kissat.Proofs.Full
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Cec.Src.Module
 public import LeanQbe.T.Examples.Cec.Proofs.Full
@@ -39,7 +39,7 @@ namespace LeanQbe.T.Examples.Cec.KissatLink
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Bitblast.Src.Split
 open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Cec.Ref

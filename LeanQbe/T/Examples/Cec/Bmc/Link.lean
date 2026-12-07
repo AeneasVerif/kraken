@@ -9,6 +9,7 @@ public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.Seq.AigerBmc
 public import LeanQbe.T.Examples.Cec.Bmc.Proofs.Full
+import LeanQbe.T.Examples.Cec.PlanLinkHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.C0StepRules
 
@@ -37,12 +38,13 @@ open LeanQbe.T.Examples.Cec.Spec (bytesMem)
 open LeanQbe.T.Examples.Cec.Spec.Driver (cecCheckBytesSpec)
 open LeanQbe.T.Examples.Cec.Proofs.Full (cecCheckBytesFn)
 open LeanQbe.T.Examples.Cec.KissatLink
+open LeanQbe.T.Examples.Cec.PlanLinkHelpers
 open LeanQbe.T.Examples.Cec.Bmc.Src.Bmc
 open LeanQbe.T.Examples.Cec.Bmc.Src.Module
 open LeanQbe.T.Examples.Cec.Bmc.Spec
 open LeanQbe.T.Examples.Cec.Bmc.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 
 /-! ## 1. Closed `580`-Fn Linked Module & Environment -/
 
@@ -56,17 +58,9 @@ open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 
 /-- `aigBmcLinkedMod` contains exactly `544` functions (`520` base + `24` BMC). -/
 public theorem aigBmcLinkedMod_fns_length : aigBmcLinkedMod.fns.length = 544 := by
-  have hInlLen : (kissatModule.inlinePlan fullPlan).fns.length = kissatModule.fns.length := by
-    have hs := congrArg List.length (Module.inlinePlan_sigs kissatModule fullPlan)
-    simp only [Module.sigs, Module.inlinePlan, kissatModule, List.map_nil, List.append_nil,
-      List.length_map] at hs
-    exact hs
-  have hK : kissatModule.fns.length = 418 := by t_kernel_rfl
-  have hB : LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule.fns.length = 63 := rfl
-  have hC : LeanQbe.T.Examples.Cec.Src.Module.cecCoreModule.fns.length = 39 := rfl
   have hF : aigBmcModule.fns.length = 24 := rfl
-  simp only [aigBmcLinkedMod, cecPlanLinkedMod, cecLinkedModOf, cecKbCoreModOf,
-    Module.link, List.length_append, hInlLen, hK, hB, hC, hF]
+  simp only [aigBmcLinkedMod, Module.link, List.length_append,
+    cecPlanLinkedMod_fns_length, hF]
 
 /-- `aigBmcLinkedMod` is closed (`externs = []`). -/
 public theorem aigBmcLinkedMod_noExterns : aigBmcLinkedMod.externs = [] := rfl
@@ -74,68 +68,28 @@ public theorem aigBmcLinkedMod_noExterns : aigBmcLinkedMod.externs = [] := rfl
 /-- `aigBmcLinkedMod` has no exit calls (`exits = []`). -/
 public theorem aigBmcLinkedMod_noExits : aigBmcLinkedMod.exits = [] := rfl
 
-/-! ## 2. Name Disjointness & Extern Refinement -/
-
-private theorem ofTable_elim_nodup {tbl : List SpecEntry} {e : SpecEntry}
-    (he : e ∈ tbl) (hnd : (tbl.map SpecEntry.name).Nodup)
-    {xs : Tup Val e.as} {m : Mem 64} {Q : Post e.rs} {X : XPost}
-    (h : Env.ofTable tbl e.name e.as e.rs xs m Q X) : e.eff xs m Q X := by
-  induction tbl with
-  | nil => nomatch he
-  | cons a rest ih =>
-    rw [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.mp he with rfl | hmem
-    · rcases h with ⟨_, hs⟩ | ⟨hne, _⟩
-      · exact hs
-      · exact absurd ⟨rfl, rfl, rfl⟩ hne
-    · have hne : a.name ≠ e.name := fun h' => hnd.1 (h' ▸ List.mem_map_of_mem hmem)
-      rcases h with ⟨hnm, _⟩ | ⟨_, htail⟩
-      · exact absurd hnm.1 hne
-      · exact ih hmem hnd.2 htail
+/-! ## 2. Closed `ModuleOk` & Top-Level `Func.wp` Soundness -/
 
 private theorem bmc_planLinked_disjoint_bool :
     (aigBmcModule.fns.map Fn.name).all
       (fun s => !cecPlanLinkedMod.names.elem s) = true := by
   t_kernel_rfl
 
-private theorem bmc_planLinked_disjoint :
-    ∀ s ∈ aigBmcModule.fns.map Fn.name, s ∉ cecPlanLinkedMod.names := by
-  intro s hs hmem
-  have hall := List.all_eq_true.mp bmc_planLinked_disjoint_bool s hs
-  have hel : cecPlanLinkedMod.names.elem s = true := List.elem_eq_true_of_mem hmem
-  rw [hel] at hall
-  cases hall
-
-private theorem bmc_extern_sub :
-    ∀ s ∈ aigBmcModule.externs.map Extern.sig, s ∈ cecPlanLinkedMod.sigs := by
-  intro s hs
-  rcases List.mem_singleton.mp hs with rfl
-  have hmem := cecCheckBytesFn_mem_linked (kissatModule.inlinePlan fullPlan)
-  change cecCheckBytesFn.sig ∈ cecPlanLinkedMod.sigs
-  exact List.mem_append_left _ (List.mem_map_of_mem hmem)
-
-private theorem bmc_extern_ref :
-    ∀ e ∈ aigBmcModule.externs, ∀ xs m Q X,
-      aigBmcEnv e.name e.as e.rs xs m Q X →
-      cecPlanLinkedEnv e.name e.as e.rs xs m Q X := by
-  intro e he xs m Q X h
-  rcases List.mem_singleton.mp he with rfl
-  change aigBmcEnv "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] xs m Q X at h
-  change cecPlanLinkedEnv "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] xs m Q X
-  let row : SpecEntry :=
-    ⟨"cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], cecCheckBytesSpec, true⟩
-  have heff := ofTable_elim_nodup (e := row)
-    (List.mem_of_getElem? (i := 24) (by rfl)) aigBmcSpecs_nodup h
-  dsimp only [row, SpecEntry.eff] at heff
-  have hspec : cecCheckBytesSpec xs m Q X := heff
-  exact cecLinkedEnvOf_cecCheckBytesSpec (kissatModule.inlinePlan fullPlan) hspec
-
-/-! ## 3. Closed `ModuleOk` & Top-Level `Func.wp` Soundness -/
-
-/-- Closed `ModuleOk` certificate for `aigBmcLinkedMod` (`580` fns, `0` externs, `0` exits). -/
+/-- Closed `ModuleOk` certificate for `aigBmcLinkedMod` (`544` fns, `0` externs, `0` exits). -/
 public theorem aigBmcLinked_moduleOk : ModuleOk aigBmcLinkedEnv aigBmcLinkedMod :=
-  ModuleOk.link cecPlanLinked_moduleOk aigBmc_moduleOk rfl rfl
-    bmc_planLinked_disjoint bmc_extern_sub bmc_extern_ref
+  cecPlanLinked_link_cecCheckBytes_ok aigBmc_moduleOk rfl rfl
+    bmc_planLinked_disjoint_bool aigBmcSpecs_nodup (List.mem_of_getElem? (i := 24) (by rfl))
+
+private theorem aigBmcSpecs_noExit_bool :
+    aigBmcSpecs.all (fun e => e.noExit) = true := by
+  rfl
+
+/-- Exit-insensitivity of `aigBmcLinkedEnv`. -/
+public theorem aigBmcLinkedEnv_noExit :
+    ∀ f as bs xs m Q X X',
+      aigBmcLinkedEnv f as bs xs m Q X →
+      aigBmcLinkedEnv f as bs xs m Q X' :=
+  cecPlanLinked_link_noExit aigBmcSpecs_noExit_bool
 
 /-- `aigBmcFn` lies in `aigBmcLinkedMod.fns`. -/
 public theorem aigBmcLinkedMod_fn_mem : aigBmcFn ∈ aigBmcLinkedMod.fns :=
