@@ -1006,24 +1006,117 @@ end
   | 0 => .jump (ts := [ivTy]) 0 (.var 0, ())
   | u + 1 => inlineJumpTarget (mkUnrollChain stepBody ivTy u) ivTy 0 0 stepBody
 
-/-- Build `u×`-unrolled loop body + entry guard (`label 0` = unrolled, `label 1` = scalar tail). -/
+/-- Build `u×`-unrolled loop body + entry guard (`label 0` = unrolled, `label 1` = scalar tail),
+precomputing `limit = bound - u` once outside the loop so the inner latch is `i ≤u limit`. -/
 @[expose] def mkUnrollWrapper {rs : List Ty} (w : Nat) (isLt : Bool)
     (initArg bound : Arg K (.bits w)) (body : TFlat rs) (u : Nat) : TFlat rs :=
   let hMw : (Ty.bits w).mask = Ty.bool := rfl
   let cmpOp : CmpOp := if isLt then .ult else .ule
   let stepBody := stripJnzTrue body
-  let chain := .let_ (op1 (.copy (.bits w)) (.var 2))
-    (shiftTFlat 1 3 (mkUnrollChain stepBody (.bits w) u))
+  let chain := .let_ (op1 (.copy (.bits w)) (.var 1))
+    (shiftTFlat 1 6 (mkUnrollChain stepBody (.bits w) u))
   let wb : TFlat rs :=
-    .let_ (op2 (.sub (.bits w)) (tArgShift 1 bound) (.var 0))
-      (.let_ (op2 (.cmp .uge (.bits w) .bool hMw) (.var 0) (.imm (BitVec.ofNat w u)))
-        (.jnz (.var 0) chain (.jump (ts := [.bits w]) 1 (.var 2, ()))))
-  let kCheck : TFlat rs :=
-    .let_ (op2 (.cmp cmpOp (.bits w) .bool hMw) initArg bound)
-      (.jnz (.var 0)
-        (.jump (ts := [.bits w]) 0 (tArgShift 1 initArg, ()))
-        (.jump (ts := [.bits w]) 1 (tArgShift 1 initArg, ())))
-  .group (sig := [[.bits w]]) (.cons wb .nil) kCheck
+    .let_ (op2 (.cmp .ule (.bits w) .bool hMw) (.var 0) (.var 1))
+      (.jnz (.var 0) chain (.jump (ts := [.bits w]) 1 (.var 1, ())))
+  .let_ (op2 (.cmp cmpOp (.bits w) .bool hMw) initArg bound)
+    (.jnz (.var 0)
+      (.let_ (op2 (.sub (.bits w)) (tArgShift 1 bound) (tArgShift 1 initArg))
+        (.let_ (op2 (.cmp .uge (.bits w) .bool hMw) (.var 0) (.imm (BitVec.ofNat w u)))
+          (.jnz (.var 0)
+            (.let_ (op2 (.sub (.bits w)) (tArgShift 3 bound) (.imm (BitVec.ofNat w u)))
+              (.group (sig := [[.bits w]]) (.cons wb .nil)
+                (.jump (ts := [.bits w]) 0 (tArgShift 4 initArg, ()))))
+            (.jump (ts := [.bits w]) 0 (tArgShift 3 initArg, ())))))
+      (.jump (ts := [.bits w]) 0 (tArgShift 1 initArg, ())))
+
+/-- Check if `tf` is the true arm of a `CopyWiden`-eligible 1-IV `u32`/`u64` copy loop (`1..4`
+copy streams, plus optional constant `u32` poison store to `srcAddr` when single `u32` stream)
+ending in `jump 0 (loopI + 1)`. -/
+@[expose] def isCopyLikeTail (is32 : Bool) (env : Array SymExt)
+    (loaded : Array (Option (Bool × Arg K i64 × Option (Arg K i64))))
+    (nStreams : Nat) (singleU32Src? : Option (Arg K i64 × Option (Arg K i64)))
+    (hasPoison : Bool) {rs : List Ty} : TFlat rs → Bool
+  | .let_ (ts := ts) op k =>
+    if isTotalPureOp op.code then
+      let syms := (evalSymOpExt is32 env op).toArray
+      let lds := match ts, op with
+        | [_], ⟨.copy t, (a, ())⟩ =>
+          if t == i32 || t == i64 then
+            match a with
+            | .var idx =>
+              if idx < loaded.size then #[loaded[loaded.size - 1 - idx]!] else #[none]
+            | .imm _ => #[none]
+          else #[none]
+        | _, _ => (ts.map fun _ => none).toArray
+      isCopyLikeTail is32 (env ++ syms) (loaded ++ lds) nStreams singleU32Src? hasPoison k
+    else false
+  | .load t a k =>
+    if hasPoison then false
+    else if t == i32 then
+      match matchAddrExt is32 2 (argToSym is32 env a) with
+      | some addr =>
+        isCopyLikeTail is32 (env.push .other) (loaded.push (some (false, addr)))
+          nStreams singleU32Src? false k
+      | none => false
+    else if t == i64 then
+      match matchAddrExt is32 3 (argToSym is32 env a) with
+      | some addr =>
+        isCopyLikeTail is32 (env.push .other) (loaded.push (some (true, addr)))
+          nStreams singleU32Src? false k
+      | none => false
+    else false
+  | .store (t := t) v a k =>
+    if hasPoison then false
+    else
+      let poisonOk : Bool :=
+        if t == i32 && nStreams == 1 then
+          match singleU32Src?, argToSym is32 env v, matchAddrExt is32 2 (argToSym is32 env a) with
+          | some srcAddr, .const32 _, some pAddr => pAddr == srcAddr
+          | _, _, _ => false
+        else false
+      if poisonOk then
+        isCopyLikeTail is32 env loaded nStreams singleU32Src? true k
+      else match v with
+        | .var idx =>
+          if idx < loaded.size then
+            match loaded[loaded.size - 1 - idx]! with
+            | some (is64, srcAddr) =>
+              if nStreams < 4 && t == (if is64 then i64 else i32) &&
+                  (matchAddrExt is32 (if is64 then 3 else 2) (argToSym is32 env a)).isSome then
+                let sSrc? := if nStreams == 0 && !is64 then some srcAddr else none
+                isCopyLikeTail is32 env loaded (nStreams + 1) sSrc? false k
+              else false
+            | none => false
+          else false
+        | .imm _ => false
+  | .jump (ts := [.bits w]) 0 (nextArg, ()) =>
+    nStreams ≥ 1 && w == (if is32 then 32 else 64) && matchInc1Ext is32 (argToSym is32 env nextArg)
+  | _ => false
+
+/-- Check if `body` is a `CopyWiden`-eligible 1-IV `u32`/`u64` copy loop body. -/
+@[expose] def isCopyLikeBody (is32 : Bool) (env : Array SymExt) {rs : List Ty} : TFlat rs → Bool
+  | .let_ op k =>
+    if isTotalPureOp op.code then
+      isCopyLikeBody is32 (env ++ (evalSymOpExt is32 env op).toArray) k
+    else false
+  | .jnz c t _ =>
+    match argToSym is32 env c with
+    | .cmpU32 _ _ =>
+      if is32 then isCopyLikeTail true env (Array.replicate env.size none) 0 none false t else false
+    | .cmpU64 _ _ =>
+      if !is32 then isCopyLikeTail false env (Array.replicate env.size none) 0 none false t
+      else false
+    | _ => false
+  | _ => false
+
+/-- True iff single-block group `(ts0, body, k)` is a `CopyWiden`-eligible 1-IV copy (or
+copy+poison) loop that `ZeroPeel.unrollCountedSingle` / `peelSingle` must leave untouched for
+`CopyWiden`. -/
+@[expose] def isCopyLikeSingle {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) : Bool :=
+  match ts0, k with
+  | [.bits 32], .jump (ts := [.bits 32]) 0 _ => isCopyLikeBody true #[] body
+  | [.bits 64], .jump (ts := [.bits 64]) 0 _ => isCopyLikeBody false #[] body
+  | _, _ => false
 
 /-- Maximum `zpSize (stripJnzTrue body)` eligible for `2×` unrolling of pure read-only
 single-block counted loops (`!hasStore step`). -/
@@ -1751,18 +1844,21 @@ mutual
             match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
             | some g => g
             | none =>
-              match unrollCountedSingle cfg.unrollN ts0 body k' with
-              | some g => g
-              | none =>
-                match tryPeelSwitchPrefix cfg constEnv ts0 body k' with
+              if isCopyLikeSingle ts0 body k' then
+                .group (sig := [ts0]) (.cons body .nil) k'
+              else
+                match unrollCountedSingle cfg.unrollN ts0 body k' with
                 | some g => g
                 | none =>
-                  match unrollBoundedStep cfg constEnv ts0 body k' with
+                  match tryPeelSwitchPrefix cfg constEnv ts0 body k' with
                   | some g => g
                   | none =>
-                    match peelSingle cfg ts0 body k' with
+                    match unrollBoundedStep cfg constEnv ts0 body k' with
                     | some g => g
-                    | none => .group (sig := [ts0]) (.cons body .nil) k'
+                    | none =>
+                      match peelSingle cfg ts0 body k' with
+                      | some g => g
+                      | none => .group (sig := [ts0]) (.cons body .nil) k'
     | _, _ => .group bs' k'
 
 /-- Block-list companion of `zpeelTFAux`. -/

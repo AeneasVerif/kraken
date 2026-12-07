@@ -149,7 +149,7 @@ def k6Loop1Shape : Func [i64, i64, i64, i64, i64, i64, i32] [i32] :=
     Examples.Kissat.Plain.plain_rephase_body with
   | .ok optAsm =>
     countAsmLines optAsm "str xzr," >= 4 &&
-    countAsmLines optAsm "stp x17, x17," >= 8 &&
+    (countAsmLines optAsm "stp x15, x15," + countAsmLines optAsm "stp x17, x17,") >= 8 &&
     countWideStores optAsm >= 24
   | .error _ => false
 

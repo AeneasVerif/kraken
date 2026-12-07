@@ -279,6 +279,43 @@ public theorem storeOk_of_dom {m1 m2 : Mem 64}
     storeOk m1 t a ↔ storeOk m2 t a := by
   simp only [storeOk_iff_forall_mem, hdom]
 
+/-- Little-endian 4-byte representation of a 32-bit constant. -/
+@[expose] public def u32Bytes (c : BitVec 32) : List UInt8 :=
+  Int.toBytes 4 c.toInt
+
+public theorem u32Bytes_length (c : BitVec 32) : (u32Bytes c).length = 4 := rfl
+
+public theorem storeMem_i32_eq_u32Bytes (m : Mem 64) (a : BitVec 64) (c : BitVec 32) :
+    storeMem m i32 a c = m.storeBytes a (u32Bytes c) := by
+  rw [storeMem_eq_storeBytes]
+  rfl
+
+public theorem splatU32To64_eq_or (c : BitVec 32) :
+    splatU32To64 c = c.setWidth 64 ||| (c.setWidth 64 <<< 32) := by
+  apply BitVec.eq_of_getLsbD_eq; intro i
+  simp only [splatU32To64, BitVec.getLsbD_append, BitVec.getLsbD_or,
+    BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
+  by_cases h64 : i < 64
+  · by_cases h32 : i < 32
+    · simp [h64, h32]
+    · have hge : 32 ≤ i := by omega
+      have hlt : i - 32 < 32 := by omega
+      have hlt64 : i - 32 < 64 := by omega
+      simp [h64, h32, hge, hlt, hlt64]
+  · have h32 : ¬(i < 32) := by omega
+    simp [h64, h32]
+
+public theorem storeMem_i64_splatU32 (m : Mem 64) (a : BitVec 64) (c : BitVec 32) :
+    storeMem m i64 a (splatU32To64 c) = m.storeBytes a (u32Bytes c ++ u32Bytes c) := by
+  rw [storeMem_eq_storeBytes, splatU32To64_eq_or]
+  have hsp := (ZeroPeel.splatVal64_spec (t := i32) c (shift := 2)
+    (fill64 := c.setWidth 64 ||| (c.setWidth 64 <<< 32)) rfl).2.2.2
+  rw [show (8 >>> 2) = 2 from rfl, List.replicate_succ, List.replicate_succ, List.replicate_zero,
+    List.flatten_cons, List.flatten_cons, List.flatten_nil, List.append_nil] at hsp
+  change m.storeBytes a (Int.toBytes 8 (c.setWidth 64 ||| (c.setWidth 64 <<< 32)).toInt) = _
+  rw [hsp]
+  rfl
+
 /-! ## Section 2: Concrete Copy-Stream Semantics & Wide-Step Equivalence -/
 
 public structure ConcCopyStream where
@@ -522,6 +559,24 @@ public theorem copyDisjInv_step2 {w : Nat} {isTwo : Bool} {ivs : Tup Val (ivSig 
     match m0.loadBytes (s.srcPtr w isTwo ivs) s.elemBytes with
     | some bs => applyCopyBytes w isTwo ivs m0 rest (m.storeBytes (s.dstPtr w isTwo ivs) bs)
     | none => applyCopyBytes w isTwo ivs m0 rest m
+
+/-- Apply one scalar iteration of copy streams followed by optional single-stream `u32` poison. -/
+@[expose] public def applyCopyPoisonBytes (w : Nat) (isTwo : Bool) (ivs : Tup Val (ivSig w isTwo))
+    (m0 : Mem 64) (streams : List ConcCopyStream) (poison? : Option (BitVec 32)) (m : Mem 64) :
+    Mem 64 :=
+  let m1 := applyCopyBytes w isTwo ivs m0 streams m
+  match streams, poison? with
+  | [s], some c => m1.storeBytes (s.srcPtr w isTwo ivs) (u32Bytes c)
+  | _, _ => m1
+
+public theorem applyCopyPoisonBytes_none (w : Nat) (isTwo : Bool) (ivs : Tup Val (ivSig w isTwo))
+    (m0 : Mem 64) (streams : List ConcCopyStream) (m : Mem 64) :
+    applyCopyPoisonBytes w isTwo ivs m0 streams none m =
+      applyCopyBytes w isTwo ivs m0 streams m := by
+  dsimp only [applyCopyPoisonBytes]
+  cases streams with
+  | nil => rfl
+  | cons _ r => cases r <;> rfl
 
 @[expose] public def applyWideCopyBytes (w : Nat) (isTwo : Bool) (ivs : Tup Val (ivSig w isTwo))
     (m0 : Mem 64) : List ConcCopyStream → Mem 64 → Mem 64
@@ -1495,44 +1550,84 @@ private theorem evalCopyStreams_append_singleton {vsOuter : List ((t : Ty) × Va
         simp [List.cons_append, evalCopyStreams, hx, ih hr]
 
 private theorem matchCopyTail_prefix {rs : List Ty} {is32 isTwo : Bool} :
-    ∀ {env : Array SymCopy} {acc : List CopyStream} {tf : TFlat rs} {sts : List CopyStream},
-      matchCopyTail is32 isTwo env acc tf = some sts → ∃ tl, sts = acc.reverse ++ tl
-  | env, acc, .let_ op k, sts, hm => by
+    ∀ {env : Array SymCopy} {acc : List CopyStream} {pIn : Option (BitVec 32)} {tf : TFlat rs}
+      {sts : List CopyStream} {pOut : Option (BitVec 32)},
+      matchCopyTail is32 isTwo env acc pIn tf = some (sts, pOut) →
+      (∃ tl, sts = acc.reverse ++ tl) ∧ (pIn.isSome = true → sts = acc.reverse ∧ pOut = pIn)
+  | env, acc, pIn, .let_ op k, sts, pOut, hm => by
     dsimp only [matchCopyTail] at hm
     split at hm
     · exact matchCopyTail_prefix hm
     · cases hm
-  | env, acc, .load t a k, sts, hm => by
+  | env, acc, pIn, .load t a k, sts, pOut, hm => by
     dsimp only [matchCopyTail] at hm
     split at hm
-    · cases h1 : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
-      | none => rw [h1] at hm; cases hm
-      | some _ => rw [h1] at hm; exact matchCopyTail_prefix hm
-    · split at hm
-      · cases h1 : matchAddr is32 3 (argToSym is32 (numIVs isTwo) env a) with
+    · cases hm
+    · next hnp =>
+      have hnp' : pIn.isSome = false := Bool.eq_false_iff.mpr hnp
+      split at hm
+      · cases h1 : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
         | none => rw [h1] at hm; cases hm
-        | some _ => rw [h1] at hm; exact matchCopyTail_prefix hm
-      · cases hm
-  | env, acc, .store (t := t) v a k, sts, hm => by
+        | some _ =>
+          rw [h1] at hm
+          exact ⟨(matchCopyTail_prefix hm).1, fun h => by rw [hnp'] at h; cases h⟩
+      · split at hm
+        · cases h1 : matchAddr is32 3 (argToSym is32 (numIVs isTwo) env a) with
+          | none => rw [h1] at hm; cases hm
+          | some _ =>
+            rw [h1] at hm
+            exact ⟨(matchCopyTail_prefix hm).1, fun h => by rw [hnp'] at h; cases h⟩
+        · cases hm
+  | env, acc, pIn, .store (t := t) v a k, sts, pOut, hm => by
     unfold matchCopyTail at hm; dsimp only at hm
     split at hm
     · cases hm
-    · cases h1 : argToSym is32 (numIVs isTwo) env v with
+    · next hnp =>
+      have hnp' : pIn.isSome = false := Bool.eq_false_iff.mpr hnp
+      cases h1 : argToSym is32 (numIVs isTwo) env v with
       | loaded is64 sA =>
-        rw [h1] at hm
-        by_cases ht : (t == if is64 then i64 else i32) = true
+        rw [h1] at hm; dsimp only at hm
+        by_cases hlen : acc.length ≥ 4
+        · simp only [hlen, ↓reduceIte] at hm; cases hm
+        · simp only [hlen, ↓reduceIte] at hm
+          by_cases ht : (t == if is64 then i64 else i32) = true
+          · simp only [ht, ↓reduceIte] at hm
+            cases h2 : matchAddr is32 (if is64 then 3 else
+              2) (argToSym is32 (numIVs isTwo) env a) with
+            | none => rw [h2] at hm; cases hm
+            | some dA =>
+              rw [h2] at hm
+              obtain ⟨tl, htl⟩ := (matchCopyTail_prefix hm).1
+              exact ⟨⟨{ is64, src := sA, dst := dA } :: tl, by
+                simpa [List.reverse_cons, List.append_assoc] using htl⟩,
+                fun h => by rw [hnp'] at h; cases h⟩
+          · simp only [ht, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
+      | const32 c =>
+        rw [h1] at hm; dsimp only at hm
+        by_cases ht : (t == i32) = true
         · simp only [ht, ↓reduceIte] at hm
-          cases h2 : matchAddr is32 (if is64 then 3 else
-            2) (argToSym is32 (numIVs isTwo) env a) with
-          | none => rw [h2] at hm; cases hm
-          | some dA =>
-            rw [h2] at hm
-            obtain ⟨tl, htl⟩ := matchCopyTail_prefix hm
-            exact ⟨{ is64, src := sA, dst := dA } :: tl, by
-              simpa [List.reverse_cons, List.append_assoc] using htl⟩
+          cases acc with
+          | nil => cases hm
+          | cons st rest =>
+            cases rest with
+            | cons _ _ => cases hm
+            | nil =>
+              dsimp only at hm
+              by_cases his : (!st.is64) = true
+              · simp only [his, ↓reduceIte] at hm
+                cases h2 : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
+                | none => rw [h2] at hm; cases hm
+                | some pA =>
+                  rw [h2] at hm; dsimp only at hm
+                  by_cases hp : (pA == st.src) = true
+                  · simp only [hp, ↓reduceIte] at hm
+                    have ⟨hEq, _⟩ := (matchCopyTail_prefix hm).2 rfl
+                    exact ⟨⟨[], by simpa using hEq⟩, fun h => by rw [hnp'] at h; cases h⟩
+                  · simp only [hp, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
+              · simp only [his, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
         · simp only [ht, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
       | _ => rw [h1] at hm; cases hm
-  | env, acc, .jump j args, sts, hm => by
+  | env, acc, pIn, .jump j args, sts, pOut, hm => by
     cases j with
     | zero =>
       unfold matchCopyTail at hm
@@ -1540,15 +1635,16 @@ private theorem matchCopyTail_prefix {rs : List Ty} {is32 isTwo : Bool} :
       · simp only [hemp, ↓reduceIte] at hm; cases hm
       · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hm
         by_cases hinc : checkJump0Inc is32 isTwo env args = true
-        · simp only [hinc, ↓reduceIte] at hm; cases hm; exact ⟨[], by simp⟩
+        · simp only [hinc, ↓reduceIte] at hm; cases hm
+          exact ⟨⟨[], by simp⟩, fun _ => ⟨rfl, rfl⟩⟩
         · simp only [hinc, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
     | succ _ => unfold matchCopyTail at hm; cases hm
-  | _, _, .call .., _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, .jnz .., _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, .ret _, _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, .exit .., _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, .hlt, _, hm => by unfold matchCopyTail at hm; cases hm
-  | _, _, .group .., _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, .call .., _, _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, .jnz .., _, _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, .ret _, _, _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, .exit .., _, _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, .hlt, _, _, hm => by unfold matchCopyTail at hm; cases hm
+  | _, _, _, .group .., _, _, hm => by unfold matchCopyTail at hm; cases hm
 
 /-- Per-step scalar load/store well-definedness for all streams in `csts` at `ivs` in `m0`. -/
 @[expose] public def Step1Ok (w : Nat) (isTwo : Bool) (ivs : Tup Val (ivSig w isTwo))
@@ -1562,25 +1658,27 @@ private theorem matchCopyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     {is32 isTwo : Bool}
     {JLoop : Cont (ivSig (if is32 then 32 else 64) isTwo)}
     {ivs : Tup Val (ivSig (if is32 then 32 else 64) isTwo)}
-    {m0 : Mem 64} {cAll : List ConcCopyStream}
+    {m0 : Mem 64} {cAll : List ConcCopyStream} {pOut : Option (BitVec 32)}
     (hAllDisj : ∀ s ∈ cAll, RangeDisjFrom (stepDstRanges (if is32 then 32 else 64) isTwo ivs cAll)
       (s.srcPtr (if is32 then 32 else 64) isTwo ivs) s.elemBytes) :
     ∀ {vsLocal : List ((t : Ty) × Val t)} {env : Array SymCopy} {acc : List CopyStream}
-      {cAcc : List ConcCopyStream} {tf : TFlat rs} {streams : List CopyStream} {m : Mem 64},
+      {cAcc : List ConcCopyStream} {pIn : Option (BitVec 32)} {tf : TFlat rs}
+      {streams : List CopyStream} {m : Mem 64},
       SymEnvMatch vsOuter is32 isTwo ivs m0 (stepDstRanges _ isTwo ivs cAll) vsLocal env →
       evalCopyStreams vsOuter streams = some cAll →
       evalCopyStreams vsOuter acc.reverse = some cAcc →
       (∃ cTail, cAll = cAcc ++ cTail) →
-      m = applyCopyBytes _ isTwo ivs m0 cAcc m0 →
-      MemAgreesOutside (stepDstRanges _ isTwo ivs cAll) m0 m →
+      m = applyCopyPoisonBytes _ isTwo ivs m0 cAcc pIn m0 →
+      (pIn = none → MemAgreesOutside (stepDstRanges _ isTwo ivs cAll) m0 m) →
       (∀ q, (m.get? q).isSome = (m0.get? q).isSome) →
       Step1Ok _ isTwo ivs m0 cAcc →
-      matchCopyTail is32 isTwo env acc tf = some streams →
+      matchCopyTail is32 isTwo env acc pIn tf = some (streams, pOut) →
       wp Γ Q X (denote Val Cont tf (vsLocal ++ pushTup ivs vsOuter)
         (⟨ivSig (if is32 then 32 else 64) isTwo, JLoop⟩ :: lsOuter)) m →
       Step1Ok _ isTwo ivs m0 cAll ∧
-      JLoop (ivTupAdd _ isTwo ivs (BitVec.ofNat _ 1)) (applyCopyBytes _ isTwo ivs m0 cAll m0)
-  | vsLocal, env, acc, cAcc, .let_ (ts := ts) op k, streams, m,
+      JLoop (ivTupAdd _ isTwo ivs (BitVec.ofNat _ 1))
+        (applyCopyPoisonBytes _ isTwo ivs m0 cAll pOut m0)
+  | vsLocal, env, acc, cAcc, pIn, .let_ (ts := ts) op k, streams, m,
       henv, hcAll, hcAcc, hpre, hmEq, hagr, hdom, hokAcc, hm, hwp => by
     dsimp only [matchCopyTail] at hm
     split at hm
@@ -1596,146 +1694,245 @@ private theorem matchCopyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         rw [hpush] at hres
         exact matchCopyTail_spec hAllDisj henv' hcAll hcAcc hpre hmEq hagr hdom hokAcc hm hres
     · cases hm
-  | vsLocal, env, acc, cAcc, .load t a k, streams, m,
+  | vsLocal, env, acc, cAcc, pIn, .load t a k, streams, m,
       henv, hcAll, hcAcc, hpre, hmEq, hagr, hdom, hokAcc, hm, hwp => by
     dsimp only [matchCopyTail] at hm
-    rw [denote_load_eq] at hwp
-    cases hda : denoteArg (vsLocal ++ pushTup ivs vsOuter) a with
-    | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
-    | some va =>
-      rw [hda] at hwp; dsimp only [wp] at hwp
-      obtain ⟨v, hlv, hk⟩ := hwp
-      have hStep : ∀ (is64 : Bool) (addr : AddrSpec),
-          t = (if is64 then i64 else i32) →
-          matchAddr is32 (if is64 then 3 else 2) (argToSym is32 (numIVs isTwo) env a) = some addr →
-          matchCopyTail is32 isTwo (env.push (.loaded is64 addr)) acc k = some streams →
-          Step1Ok _ isTwo ivs m0 cAll ∧
-          JLoop (ivTupAdd _ isTwo ivs (BitVec.ofNat
-            _ 1)) (applyCopyBytes _ isTwo ivs m0 cAll m0) := by
-        intro is64 addr htEq hma hm'
-        subst htEq
-        obtain ⟨sb, so, hev, hptr⟩ := matchAddr_correct (argToSym_correct henv a hda) hma
-        have hnb : (if is64 then i64 else i32) ≠ .bool := by cases is64 <;> decide
-        have hsz : (if is64 then i64 else i32).size = 8 * (if is64 then i64 else i32).bytes := by
-          cases is64 <;> decide
-        obtain ⟨bs, hlb, hlen, hstEq⟩ := loadVal_nonBool_spec hnb hsz hlv
-        have heb : (if is64 then i64 else i32).bytes = (if is64 then 8 else 4) := by
-          cases is64 <;> rfl
-        have hloaded : SymValOk vsOuter is32 isTwo ivs m0 (stepDstRanges _ isTwo ivs cAll)
-            (.loaded is64 addr) ⟨if is64 then i64 else i32, v⟩ := by
-          refine ⟨sb, so, v, hev, rfl, fun hdisj => ?_⟩
-          have hlb0 : m0.loadBytes
-              (sb + ((ivTupVal64 (if is32 then 32 else 64) isTwo ivs addr.ivIdx + so) <<<
-                (if is64 then 3 else 2))) (if is64 then 8 else 4) = some bs := by
-            rw [← loadBytes_eq_of_agreesOutside hagr hdisj, ← hptr, ← heb]; exact hlb
-          exact ⟨bs, hlb0, heb ▸ hlen, hstEq⟩
-        exact matchCopyTail_spec hAllDisj (symEnvMatch_push1 henv hloaded) hcAll hcAcc hpre
-          hmEq hagr hdom hokAcc hm' hk
-      by_cases ht32 : (t == i32) = true
-      · simp only [ht32, ↓reduceIte] at hm
-        cases hma : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
-        | none => rw [hma] at hm; cases hm
-        | some addr => rw [hma] at hm; exact hStep false addr (beq_iff_eq.mp ht32) hma hm
-      · simp only [ht32, Bool.false_eq_true, ↓reduceIte] at hm
-        by_cases ht64 : (t == i64) = true
-        · simp only [ht64, ↓reduceIte] at hm
-          cases hma : matchAddr is32 3 (argToSym is32 (numIVs isTwo) env a) with
+    split at hm
+    · cases hm
+    · next hnp =>
+      have hpNone : pIn = none := by cases pIn with | none => rfl | some _ => exact absurd rfl hnp
+      subst hpNone
+      rw [denote_load_eq] at hwp
+      cases hda : denoteArg (vsLocal ++ pushTup ivs vsOuter) a with
+      | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
+      | some va =>
+        rw [hda] at hwp; dsimp only [wp] at hwp
+        obtain ⟨v, hlv, hk⟩ := hwp
+        have hStep : ∀ (is64 : Bool) (addr : AddrSpec),
+            t = (if is64 then i64 else i32) →
+            matchAddr is32 (if is64 then 3 else 2) (argToSym is32 (numIVs isTwo) env a) =
+              some addr →
+            matchCopyTail is32 isTwo (env.push (.loaded is64 addr)) acc none k =
+              some (streams, pOut) →
+            Step1Ok _ isTwo ivs m0 cAll ∧
+            JLoop (ivTupAdd _ isTwo ivs (BitVec.ofNat _ 1))
+              (applyCopyPoisonBytes _ isTwo ivs m0 cAll pOut m0) := by
+          intro is64 addr htEq hma hm'
+          subst htEq
+          obtain ⟨sb, so, hev, hptr⟩ := matchAddr_correct (argToSym_correct henv a hda) hma
+          have hnb : (if is64 then i64 else i32) ≠ .bool := by cases is64 <;> decide
+          have hsz : (if is64 then i64 else i32).size = 8 * (if is64 then i64 else i32).bytes := by
+            cases is64 <;> decide
+          obtain ⟨bs, hlb, hlen, hstEq⟩ := loadVal_nonBool_spec hnb hsz hlv
+          have heb : (if is64 then i64 else i32).bytes = (if is64 then 8 else 4) := by
+            cases is64 <;> rfl
+          have hloaded : SymValOk vsOuter is32 isTwo ivs m0 (stepDstRanges _ isTwo ivs cAll)
+              (.loaded is64 addr) ⟨if is64 then i64 else i32, v⟩ := by
+            refine ⟨sb, so, v, hev, rfl, fun hdisj => ?_⟩
+            have hlb0 : m0.loadBytes
+                (sb + ((ivTupVal64 (if is32 then 32 else 64) isTwo ivs addr.ivIdx + so) <<<
+                  (if is64 then 3 else 2))) (if is64 then 8 else 4) = some bs := by
+              rw [← loadBytes_eq_of_agreesOutside (hagr rfl) hdisj, ← hptr, ← heb]; exact hlb
+            exact ⟨bs, hlb0, heb ▸ hlen, hstEq⟩
+          exact matchCopyTail_spec hAllDisj (symEnvMatch_push1 henv hloaded) hcAll hcAcc hpre
+            hmEq hagr hdom hokAcc hm' hk
+        by_cases ht32 : (t == i32) = true
+        · simp only [ht32, ↓reduceIte] at hm
+          cases hma : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
           | none => rw [hma] at hm; cases hm
-          | some addr => rw [hma] at hm; exact hStep true addr (beq_iff_eq.mp ht64) hma hm
-        · simp only [ht64, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
-  | vsLocal, env, acc, cAcc, .store (t := t) v a k, streams, m,
+          | some addr => rw [hma] at hm; exact hStep false addr (beq_iff_eq.mp ht32) hma hm
+        · simp only [ht32, Bool.false_eq_true, ↓reduceIte] at hm
+          by_cases ht64 : (t == i64) = true
+          · simp only [ht64, ↓reduceIte] at hm
+            cases hma : matchAddr is32 3 (argToSym is32 (numIVs isTwo) env a) with
+            | none => rw [hma] at hm; cases hm
+            | some addr => rw [hma] at hm; exact hStep true addr (beq_iff_eq.mp ht64) hma hm
+          · simp only [ht64, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
+  | vsLocal, env, acc, cAcc, pIn, .store (t := t) v a k, streams, m,
       henv, hcAll, hcAcc, hpre, hmEq, hagr, hdom, hokAcc, hm, hwp => by
     unfold matchCopyTail at hm; dsimp only at hm
     split at hm
     · cases hm
-    · cases hv : argToSym is32 (numIVs isTwo) env v with
+    · next hnp =>
+      have hpNone : pIn = none := by cases pIn with | none => rfl | some _ => exact absurd rfl hnp
+      subst hpNone
+      have hmEq0 : m = applyCopyBytes _ isTwo ivs m0 cAcc m0 := by
+        simpa [applyCopyPoisonBytes] using hmEq
+      cases hv : argToSym is32 (numIVs isTwo) env v with
       | loaded is64 srcAddr =>
-        rw [hv] at hm
-        by_cases ht : (t == if is64 then i64 else i32) = true
+        rw [hv] at hm; dsimp only at hm
+        by_cases hlen : acc.length ≥ 4
+        · simp only [hlen, ↓reduceIte] at hm; cases hm
+        · simp only [hlen, ↓reduceIte] at hm
+          by_cases ht : (t == if is64 then i64 else i32) = true
+          · simp only [ht, ↓reduceIte] at hm
+            have htEq : t = (if is64 then i64 else i32) := beq_iff_eq.mp ht
+            cases hma : matchAddr is32 (if is64 then 3 else
+              2) (argToSym is32 (numIVs isTwo) env a) with
+            | none => rw [hma] at hm; cases hm
+            | some dstAddr =>
+              rw [hma] at hm
+              rw [denote_store_eq] at hwp
+              cases hdv : denoteArg (vsLocal ++ pushTup ivs vsOuter) v with
+              | none => rw [hdv] at hwp; exact False.elim (wp_hlt_false hwp)
+              | some vv =>
+                rw [hdv] at hwp
+                cases hda : denoteArg (vsLocal ++ pushTup ivs vsOuter) a with
+                | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
+                | some va =>
+                  rw [hda] at hwp; dsimp only [wp] at hwp
+                  obtain ⟨hStOk, hk⟩ := hwp
+                  have hvOk := argToSym_correct henv v hdv
+                  rw [hv] at hvOk
+                  rcases hvOk with ⟨sb, so, val, hsrcEv, hvEq, hloadImp⟩
+                  obtain ⟨db, doff, hdstEv, hdstPtr⟩ :=
+                    matchAddr_correct (argToSym_correct henv a hda) hma
+                  let st : CopyStream := { is64, src := srcAddr, dst := dstAddr }
+                  let cst : ConcCopyStream :=
+                    { is64, srcBase := sb, srcOff := so, srcIvIdx := srcAddr.ivIdx,
+                      dstBase := db, dstOff := doff, dstIvIdx := dstAddr.ivIdx }
+                  have hcstEv : evalCopyStream vsOuter st = some cst := by
+                    simp [evalCopyStream, st, cst, hsrcEv, hdstEv]
+                  have hcAcc' : evalCopyStreams vsOuter (st :: acc).reverse =
+                      some (cAcc ++ [cst]) := by
+                    rw [List.reverse_cons]
+                    exact evalCopyStreams_append_singleton hcAcc hcstEv
+                  have hPref : ∃ cTail', cAll = (cAcc ++ [cst]) ++ cTail' := by
+                    obtain ⟨tail', htail'⟩ := (matchCopyTail_prefix hm).1
+                    rw [htail'] at hcAll
+                    obtain ⟨cA', cR', hA', _, hEq'⟩ := evalCopyStreams_append_inv hcAll
+                    rw [hcAcc'] at hA'; cases hA'
+                    exact ⟨cR', hEq'⟩
+                  have hcstIn : cst ∈ cAll := by
+                    obtain ⟨cT, hcT⟩ := hPref; rw [hcT]; simp
+                  have hdisjCst := hAllDisj cst hcstIn
+                  obtain ⟨bs, hlb0, hlenBs, hstMem⟩ := hloadImp hdisjCst
+                  have hlb0' : m0.loadBytes (cst.srcPtr (if is32 then 32 else 64) isTwo ivs)
+                      cst.elemBytes = some bs := hlb0
+                  have hlenBs' : bs.length = cst.elemBytes := hlenBs
+                  have hvvEq : storeMem m t va.val vv.val =
+                      m.storeBytes (cst.dstPtr _ isTwo ivs) bs := by
+                    subst htEq
+                    have hvVal : vv.val = val := sigma_val_eq hvEq
+                    rw [hvVal, hstMem, hdstPtr]; rfl
+                  have hdstIn : (cst.dstPtr _ isTwo ivs,
+                      bs.length) ∈ stepDstRanges _ isTwo ivs cAll := by
+                    rw [hlenBs']
+                    exact List.mem_map.mpr ⟨cst, hcstIn, rfl⟩
+                  have hStOk0 : ∀ j < cst.elemBytes,
+                      (m0.get? (cst.dstPtr _ isTwo ivs + BitVec.ofNat 64 j)).isSome = true := by
+                    rw [storeOk_of_dom hdom, storeOk_iff_forall_mem] at hStOk
+                    intro j hj
+                    have htb : t.bytes = cst.elemBytes := by subst htEq; cases is64 <;> rfl
+                    have hdstEq : cst.dstPtr (if is32 then 32 else 64) isTwo ivs = va.val :=
+                      hdstPtr.symm
+                    rw [hdstEq]
+                    exact hStOk j (htb ▸ hj)
+                  have hdom' : ∀ q, ((storeMem m t va.val vv.val).get? q).isSome =
+                      (m0.get? q).isSome := by
+                    intro q; rw [hvvEq, storeBytes_preserves_dom m _ bs (fun j hj => by
+                      rw [hdom]; exact hStOk0 j (hlenBs' ▸ hj)), hdom]
+                  have hagr' : MemAgreesOutside (stepDstRanges _ isTwo ivs cAll) m0 (storeMem m t
+                      va.val vv.val) := by
+                    rw [hvvEq]; exact memAgreesOutside_storeBytes (hagr rfl) hdstIn
+                  have hmEq' : storeMem m t va.val vv.val =
+                      applyCopyPoisonBytes _ isTwo ivs m0 (cAcc ++ [cst]) none m0 := by
+                    rw [applyCopyPoisonBytes_none, applyCopyBytes_append, ← hmEq0, hvvEq]
+                    dsimp only [applyCopyBytes]; rw [hlb0']
+                  have hokAcc' : Step1Ok _ isTwo ivs m0 (cAcc ++ [cst]) := by
+                    intro s hs; rw [List.mem_append, List.mem_singleton] at hs
+                    rcases hs with h1 | rfl
+                    · exact hokAcc s h1
+                    · exact ⟨by rw [hlb0']; rfl, hStOk0⟩
+                  exact matchCopyTail_spec hAllDisj henv hcAll hcAcc' hPref hmEq' (fun _ => hagr')
+                    hdom' hokAcc' hm hk
+          · simp only [ht, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
+      | const32 c =>
+        rw [hv] at hm; dsimp only at hm
+        by_cases ht : (t == i32) = true
         · simp only [ht, ↓reduceIte] at hm
-          have htEq : t = (if is64 then i64 else i32) := beq_iff_eq.mp ht
-          cases hma : matchAddr is32 (if is64 then 3 else
-            2) (argToSym is32 (numIVs isTwo) env a) with
-          | none => rw [hma] at hm; cases hm
-          | some dstAddr =>
-            rw [hma] at hm
-            rw [denote_store_eq] at hwp
-            cases hdv : denoteArg (vsLocal ++ pushTup ivs vsOuter) v with
-            | none => rw [hdv] at hwp; exact False.elim (wp_hlt_false hwp)
-            | some vv =>
-              rw [hdv] at hwp
-              cases hda : denoteArg (vsLocal ++ pushTup ivs vsOuter) a with
-              | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
-              | some va =>
-                rw [hda] at hwp; dsimp only [wp] at hwp
-                obtain ⟨hStOk, hk⟩ := hwp
-                have hvOk := argToSym_correct henv v hdv
-                rw [hv] at hvOk
-                rcases hvOk with ⟨sb, so, val, hsrcEv, hvEq, hloadImp⟩
-                obtain ⟨db, doff, hdstEv, hdstPtr⟩ :=
-                  matchAddr_correct (argToSym_correct henv a hda) hma
-                let st : CopyStream := { is64, src := srcAddr, dst := dstAddr }
-                let cst : ConcCopyStream :=
-                  { is64, srcBase := sb, srcOff := so, srcIvIdx := srcAddr.ivIdx,
-                    dstBase := db, dstOff := doff, dstIvIdx := dstAddr.ivIdx }
-                have hcstEv : evalCopyStream vsOuter st = some cst := by
-                  simp [evalCopyStream, st, cst, hsrcEv, hdstEv]
-                have hcAcc' : evalCopyStreams vsOuter (st :: acc).reverse = some (cAcc ++ [cst]) :=
-                  by
-                  rw [List.reverse_cons]
-                  exact evalCopyStreams_append_singleton hcAcc hcstEv
-                have hPref : ∃ cTail', cAll = (cAcc ++ [cst]) ++ cTail' := by
-                  obtain ⟨tail', htail'⟩ := matchCopyTail_prefix hm
-                  rw [htail'] at hcAll
-                  obtain ⟨cA', cR', hA', _, hEq'⟩ := evalCopyStreams_append_inv hcAll
-                  rw [hcAcc'] at hA'; cases hA'
-                  exact ⟨cR', hEq'⟩
-                have hcstIn : cst ∈ cAll := by
-                  obtain ⟨cT, hcT⟩ := hPref; rw [hcT]; simp
-                have hdisjCst := hAllDisj cst hcstIn
-                obtain ⟨bs, hlb0, hlenBs, hstMem⟩ := hloadImp hdisjCst
-                have hlb0' : m0.loadBytes (cst.srcPtr (if is32 then 32 else 64) isTwo ivs)
-                    cst.elemBytes = some bs := hlb0
-                have hlenBs' : bs.length = cst.elemBytes := hlenBs
-                have hvvEq : storeMem m t va.val vv.val =
-                  m.storeBytes (cst.dstPtr _ isTwo ivs) bs := by
-                  subst htEq
-                  have hvVal : vv.val = val := sigma_val_eq hvEq
-                  rw [hvVal, hstMem, hdstPtr]; rfl
-                have hdstIn : (cst.dstPtr _ isTwo ivs,
-                  bs.length) ∈ stepDstRanges _ isTwo ivs cAll := by
-                  rw [hlenBs']
-                  exact List.mem_map.mpr ⟨cst, hcstIn, rfl⟩
-                have hStOk0 : ∀ j < cst.elemBytes,
-                    (m0.get? (cst.dstPtr _ isTwo ivs + BitVec.ofNat 64 j)).isSome = true := by
-                  rw [storeOk_of_dom hdom, storeOk_iff_forall_mem] at hStOk
-                  intro j hj
-                  have htb : t.bytes = cst.elemBytes := by subst htEq; cases is64 <;> rfl
-                  have hdstEq : cst.dstPtr (if is32 then 32 else 64) isTwo ivs = va.val :=
-                    hdstPtr.symm
-                  rw [hdstEq]
-                  exact hStOk j (htb ▸ hj)
-                have hdom' : ∀ q, ((storeMem m t va.val vv.val).get? q).isSome =
-                  (m0.get? q).isSome := by
-                  intro q; rw [hvvEq, storeBytes_preserves_dom m _ bs (fun j hj => by
-                    rw [hdom]; exact hStOk0 j (hlenBs' ▸ hj)), hdom]
-                have hagr' : MemAgreesOutside (stepDstRanges _ isTwo ivs cAll) m0 (storeMem m t
-                  va.val vv.val) := by
-                  rw [hvvEq]; exact memAgreesOutside_storeBytes hagr hdstIn
-                have hmEq' : storeMem m t va.val vv.val =
-                  applyCopyBytes _ isTwo ivs m0 (cAcc ++ [cst]) m0 := by
-                  rw [applyCopyBytes_append, ← hmEq, hvvEq]
-                  dsimp only [applyCopyBytes]; rw [hlb0']
-                have hokAcc' : Step1Ok _ isTwo ivs m0 (cAcc ++ [cst]) := by
-                  intro s hs; rw [List.mem_append, List.mem_singleton] at hs
-                  rcases hs with h1 | rfl
-                  · exact hokAcc s h1
-                  · exact ⟨by rw [hlb0']; rfl, hStOk0⟩
-                exact matchCopyTail_spec hAllDisj henv hcAll hcAcc' hPref hmEq' hagr' hdom' hokAcc'
-                  hm hk
+          have htEq : t = i32 := beq_iff_eq.mp ht
+          cases acc with
+          | nil => cases hm
+          | cons st rest =>
+            cases rest with
+            | cons _ _ => cases hm
+            | nil =>
+              dsimp only at hm
+              by_cases his : (!st.is64) = true
+              · simp only [his, ↓reduceIte] at hm
+                have hisF : st.is64 = false := by cases h : st.is64 <;> simp [h] at his ⊢
+                cases hma : matchAddr is32 2 (argToSym is32 (numIVs isTwo) env a) with
+                | none => rw [hma] at hm; cases hm
+                | some pAddr =>
+                  rw [hma] at hm; dsimp only at hm
+                  by_cases hp : (pAddr == st.src) = true
+                  · simp only [hp, ↓reduceIte] at hm
+                    have hpEq : pAddr = st.src := beq_iff_eq.mp hp
+                    rw [denote_store_eq] at hwp
+                    cases hdv : denoteArg (vsLocal ++ pushTup ivs vsOuter) v with
+                    | none => rw [hdv] at hwp; exact False.elim (wp_hlt_false hwp)
+                    | some vv =>
+                      rw [hdv] at hwp
+                      cases hda : denoteArg (vsLocal ++ pushTup ivs vsOuter) a with
+                      | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
+                      | some va =>
+                        rw [hda] at hwp; dsimp only [wp] at hwp
+                        obtain ⟨hStOk, hk⟩ := hwp
+                        have hvOk := argToSym_correct henv v hdv
+                        rw [hv] at hvOk
+                        obtain ⟨pb, po, hpEv, hpPtr⟩ :=
+                          matchAddr_correct (argToSym_correct henv a hda) hma
+                        -- Unpack cAcc = [cst] from evalCopyStreams vsOuter [st] = some cAcc
+                        simp only [List.reverse_singleton, evalCopyStreams,
+                          Option.bind_eq_bind] at hcAcc
+                        cases hcs : evalCopyStream vsOuter st with
+                        | none => simp [hcs] at hcAcc
+                        | some cst =>
+                          rw [hcs] at hcAcc
+                          simp only [Option.bind_some, Option.some.injEq] at hcAcc
+                          subst hcAcc
+                          -- Show pb, po match cst.srcBase, cst.srcOff
+                          dsimp only [evalCopyStream] at hcs
+                          rw [← hpEq, hpEv] at hcs
+                          simp only [Option.bind_eq_bind, Option.bind_some] at hcs
+                          cases hds : evalAddrSpec vsOuter st.dst with
+                          | none => simp [hds] at hcs
+                          | some dpair =>
+                            rw [hds] at hcs; simp only [Option.bind_some, Option.some.injEq] at hcs
+                            have hCstSrc :
+                                cst.srcPtr (if is32 then 32 else 64) isTwo ivs = va.val := by
+                              subst hcs; dsimp only [ConcCopyStream.srcPtr, ConcCopyStream.shift]
+                              rw [hisF]; exact hpPtr.symm
+                            have hStoreEq : storeMem m t va.val vv.val =
+                                m.storeBytes (cst.srcPtr (if is32 then 32 else 64) isTwo ivs)
+                                  (u32Bytes c) := by
+                              subst htEq
+                              have hvVal : vv.val = c := sigma_val_eq hvOk
+                              rw [hvVal, hCstSrc, storeMem_i32_eq_u32Bytes]
+                            have hdom' : ∀ q, ((storeMem m t va.val vv.val).get? q).isSome =
+                                (m0.get? q).isSome := by
+                              intro q
+                              rw [hStoreEq, storeBytes_preserves_dom m _ (u32Bytes c)
+                                (fun j hj => by
+                                rw [hCstSrc]
+                                rw [storeOk_iff_forall_mem] at hStOk
+                                have htb : t.bytes = 4 := by subst htEq; rfl
+                                rw [u32Bytes_length] at hj
+                                exact hStOk j (htb.symm ▸ hj)), hdom]
+                            have hmEq' : storeMem m t va.val vv.val =
+                                applyCopyPoisonBytes _ isTwo ivs m0 [cst] (some c) m0 := by
+                              dsimp only [applyCopyPoisonBytes]
+                              rw [hStoreEq, ← hmEq0]
+                            exact matchCopyTail_spec hAllDisj henv hcAll
+                              (by simp [evalCopyStreams, evalCopyStream,
+                                ← hpEq, hpEv, hds, ← hcs])
+                              hpre hmEq' (fun h => by cases h) hdom' hokAcc hm hk
+                  · simp only [hp, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
+              · simp only [his, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
         · simp only [ht, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
       | _ => rw [hv] at hm; cases hm
-  | vsLocal, env, acc, cAcc, .jump j args, streams, m,
+  | vsLocal, env, acc, cAcc, pIn, .jump j args, streams, m,
       henv, hcAll, hcAcc, _, hmEq, _, _, hokAcc, hm, hwp => by
     cases j with
     | zero =>
@@ -1765,22 +1962,22 @@ private theorem matchCopyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
             exact ⟨hokAcc, hwp⟩
         · simp only [hinc, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
     | succ _ => unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .call .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
+  | _, _, _, _, _, .call .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
     unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .jnz .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
+  | _, _, _, _, _, .jnz .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
     unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .ret _, _, _, _, _, _, _, _, _, _, _, hm, _ => by
+  | _, _, _, _, _, .ret _, _, _, _, _, _, _, _, _, _, _, hm, _ => by
     unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .exit .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
+  | _, _, _, _, _, .exit .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
     unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .hlt, _, _, _, _, _, _, _, _, _, _, hm, _ => by
+  | _, _, _, _, _, .hlt, _, _, _, _, _, _, _, _, _, _, hm, _ => by
     unfold matchCopyTail at hm; cases hm
-  | _, _, _, _, .group .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
+  | _, _, _, _, _, .group .., _, _, _, _, _, _, _, _, _, _, hm, _ => by
     unfold matchCopyTail at hm; cases hm
 
 /-- Main scalar-body step extraction: given `wp` of a matched copy-loop body at `ivs` with
 `cond(iv_c, bnd) = true` and `src ⊥ dst` disjointness for `cAll`, extracts `Step1Ok` and
-`JLoop (ivs + 1) (applyCopyBytes ... cAll m0)`. -/
+`JLoop (ivs + 1) (applyCopyPoisonBytes ... cAll poison? m0 m0)`. -/
 public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
     {is32 isTwo isLt : Bool} {ivIdx : Nat}
@@ -1788,7 +1985,7 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     {ivs : Tup Val (ivSig (if is32 then 32 else 64) isTwo)}
     {bnd : Arg K (.bits (if is32 then 32 else 64))} {bndA : Arg Val (.bits (if is32 then 32 else
       64))}
-    {m0 : Mem 64} {cAll : List ConcCopyStream}
+    {m0 : Mem 64} {cAll : List ConcCopyStream} {poison? : Option (BitVec 32)}
     (hBnd : denoteArg vsOuter bnd = some bndA)
     (hCond : (if isLt then decide (ivTupVal _ isTwo ivs ivIdx < bndA.val)
               else decide (ivTupVal _ isTwo ivs ivIdx ≤ bndA.val)) = true)
@@ -1798,11 +1995,12 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       {tf : TFlat rs} {streams : List CopyStream},
       SymEnvMatch vsOuter is32 isTwo ivs m0 (stepDstRanges _ isTwo ivs cAll) vsLocal env →
       evalCopyStreams vsOuter streams = some cAll →
-      matchCopyBody is32 isTwo env tf = some (mkCopyBound is32 isLt ivIdx bnd, streams) →
+      matchCopyBody is32 isTwo env tf = some (mkCopyBound is32 isLt ivIdx bnd, streams, poison?) →
       wp Γ Q X (denote Val Cont tf (vsLocal ++ pushTup ivs vsOuter)
         (⟨ivSig (if is32 then 32 else 64) isTwo, JLoop⟩ :: lsOuter)) m0 →
       Step1Ok _ isTwo ivs m0 cAll ∧
-      JLoop (ivTupAdd _ isTwo ivs (BitVec.ofNat _ 1)) (applyCopyBytes _ isTwo ivs m0 cAll m0)
+      JLoop (ivTupAdd _ isTwo ivs (BitVec.ofNat _ 1))
+        (applyCopyPoisonBytes _ isTwo ivs m0 cAll poison? m0)
   | vsLocal, env, .let_ (ts := ts) op k, streams, henv, hcAll, hm, hwp => by
     dsimp only [matchCopyBody] at hm
     split at hm
@@ -1832,7 +2030,7 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         · simp only [hcondB, ↓reduceIte] at hm
           have hisT : is32 = true := (Bool.and_eq_true_iff.mp hcondB).1
           subst hisT
-          rcases Option.map_eq_some_iff.mp hm with ⟨sts, htail, heq⟩
+          rcases Option.map_eq_some_iff.mp hm with ⟨⟨sts, p?⟩, htail, heq⟩
           cases heq
           rcases hcOk with ⟨bA', _, hbA', hvEq⟩
           rw [hBnd] at hbA'; cases hbA'
@@ -1848,7 +2046,7 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
             rw [hv, hsw32]; exact hCond
           rw [hvc] at hwp
           exact matchCopyTail_spec hAllDisj henv hcAll rfl ⟨cAll, rfl⟩ rfl
-            (fun _ _ => rfl) (fun _ => rfl) (fun _ h => by cases h) htail (hwp.1 rfl)
+            (fun _ _ _ => rfl) (fun _ => rfl) (fun _ h => by cases h) htail (hwp.1 rfl)
         · simp only [hcondB, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
       | cmpU64 isLt' ivIdx' b' =>
         rw [hcSym] at hm hcOk; dsimp only at hm
@@ -1857,7 +2055,7 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
           have hisF : is32 = false := by
             have := (Bool.and_eq_true_iff.mp hcondB).1; cases is32 <;> simp_all
           subst hisF
-          rcases Option.map_eq_some_iff.mp hm with ⟨sts, htail, heq⟩
+          rcases Option.map_eq_some_iff.mp hm with ⟨⟨sts, p?⟩, htail, heq⟩
           cases heq
           rcases hcOk with ⟨bA', _, hbA', hvEq⟩
           rw [hBnd] at hbA'; cases hbA'
@@ -1870,7 +2068,7 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
             rw [hv, hsw64]; exact hCond
           rw [hvc] at hwp
           exact matchCopyTail_spec hAllDisj henv hcAll rfl ⟨cAll, rfl⟩ rfl
-            (fun _ _ => rfl) (fun _ => rfl) (fun _ h => by cases h) htail (hwp.1 rfl)
+            (fun _ _ _ => rfl) (fun _ => rfl) (fun _ h => by cases h) htail (hwp.1 rfl)
         · simp only [hcondB, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
       | _ => rw [hcSym] at hm; cases hm
   | _, _, .load .., _, _, _, hm, _ => by unfold matchCopyBody at hm; cases hm

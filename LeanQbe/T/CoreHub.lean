@@ -42,6 +42,7 @@ public import LeanQbe.T.CopyWiden
 public import LeanQbe.T.CopyWidenLemmas
 public import LeanQbe.T.CopyWidenLemmas0
 public import LeanQbe.T.CopyWidenLemmas1
+public import LeanQbe.T.CopyWidenLemmas2
 public import LeanQbe.T.Dce
 public import LeanQbe.T.DceLemmas
 public import LeanQbe.T.DceParam
