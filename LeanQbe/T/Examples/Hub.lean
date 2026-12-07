@@ -910,6 +910,8 @@ public import LeanQbe.T.Examples.FiatCrypto.Core.Expr
 public import LeanQbe.T.Examples.FiatCrypto.Core.LowerK
 public import LeanQbe.T.Examples.FiatCrypto.Core.LowerKSpec
 public import LeanQbe.T.Examples.FiatCrypto.Core.Positional
+public import LeanQbe.T.Examples.FiatCrypto.CryptOpt.RlsSearch
+public import LeanQbe.T.Examples.FiatCrypto.CryptOpt.SchedulePerm
 public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe51
 public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe51Native
 public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe51Spec
