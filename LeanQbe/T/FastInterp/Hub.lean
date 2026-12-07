@@ -36,6 +36,8 @@ public import LeanQbe.T.FastInterp.LimbKernelBodyLemmas
 public import LeanQbe.T.FastInterp.LimbKernelLemmas
 public import LeanQbe.T.FastInterp.LimbKernelLoopLemmas
 public import LeanQbe.T.FastInterp.Mem
+public import LeanQbe.T.FastInterp.MemKernel
+public import LeanQbe.T.FastInterp.MemKernelLemmas
 public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.FastInterp.NatDivKernel
 public import LeanQbe.T.FastInterp.NatDivKernelLemmas
