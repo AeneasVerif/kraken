@@ -741,7 +741,226 @@ theorem s5_16_scalar_overwrites_vector_rejected :
     (modulePortLayout badScalarOverVecAst).isOk = false := by
   decide
 
-/-! ## 6. Kernel `#assert_std3` Audit Across `Cec.Netlist` Soundness Theorems -/
+/-! ## 6. `S-5` Residual Soundness Fixes: Single-Clock-Domain Enforcement,
+    Blackbox/PI Collision Rejection & `ClockTraceProofs` Fidelity -/
+
+-- Negative 6a: mixed `posedge` + `negedge` flops on the same `rootClock` (`DFF` + `DFF_NEG` on
+-- `clk`, and `DFF` on `clk` + `DFF` on `INV(clk)`) MUST be rejected by `elaborateModule`,
+-- `elaborateModuleWithBlackboxOracle`, `lowerNetlist`, and `lowerNetlistToAiger19` (even though
+-- legacy `checkSingleRootClock` accepts a shared `rootClock`).
+private def mixedEdgeSameClkSrc : String := "
+module mixed_edge_same_clk (input clk, input d0, input d1, output q0, output q1);
+  DFF u_pos (.CLK(clk), .D(d0), .Q(q0), .QN());
+  DFF_NEG u_neg (.CLK(clk), .D(d1), .Q(q1), .QN());
+endmodule
+"
+
+private def mixedEdgeViaInvClkSrc : String := "
+module mixed_edge_inv_clk (input clk, input d0, input d1, output q0, output q1);
+  wire clk_n;
+  INV u_cinv (.A(clk), .Y(clk_n));
+  DFF u_pos (.CLK(clk), .D(d0), .Q(q0), .QN());
+  DFF u_inv (.CLK(clk_n), .D(d1), .Q(q1), .QN());
+endmodule
+"
+
+#guard
+  match parseModule mixedEdgeSameClkSrc with
+  | .ok m =>
+    let rootOnlyOk :=
+      match traceModuleClocks m genericCellLib with
+      | .ok rpt => (checkSingleRootClock rpt).isOk && !(checkSingleClockDomain rpt).isOk
+      | .error _ => false
+    rootOnlyOk &&
+      !(elaborateModule m genericCellLib).isOk &&
+      !(elaborateModuleWithBlackboxOracle m genericCellLib).isOk &&
+      !(lowerNetlist m genericCellLib).isOk &&
+      !(lowerNetlistToAiger19 m genericCellLib).isOk &&
+      (lowerNetlistDomains m genericCellLib).isOk
+  | .error _ => false
+
+#guard
+  match parseModule mixedEdgeViaInvClkSrc with
+  | .ok m =>
+    !(elaborateModule m genericCellLib).isOk &&
+      !(lowerNetlist m genericCellLib).isOk &&
+      !(lowerNetlistToAiger19 m genericCellLib).isOk &&
+      (lowerNetlistDomains m genericCellLib).isOk
+  | .error _ => false
+
+-- Negative 6b: hierarchical mixed-edge across sibling submodules and inside top-level glue
+-- MUST be rejected by `lowerHierDesign`, `flattenAndLowerDesign`, and `flattenAndLowerToAiger19`.
+private def hierSiblingMixedEdgeSrc : String := "
+module sub_pos (input clk, input d, output q);
+  DFF u0 (.CLK(clk), .D(d), .Q(q), .QN());
+endmodule
+module sub_neg (input clk, input d, output q);
+  DFF_NEG u0 (.CLK(clk), .D(d), .Q(q), .QN());
+endmodule
+module top_hier_mixed (input clk, input d, output q);
+  wire w;
+  sub_pos u_p (.clk(clk), .d(d), .q(w));
+  sub_neg u_n (.clk(clk), .d(w), .q(q));
+endmodule
+"
+
+private def hierGlueMixedEdgeSrc : String := "
+module sub_buf (input a, output y);
+  BUF u0 (.A(a), .Y(y));
+endmodule
+module top_glue_mixed (input clk, input d, output q0, output q1);
+  wire w;
+  sub_buf u_b (.a(d), .y(w));
+  DFF u_p (.CLK(clk), .D(w), .Q(q0), .QN());
+  DFF_NEG u_n (.CLK(clk), .D(w), .Q(q1), .QN());
+endmodule
+"
+
+#guard (parseAndLowerHier hierSiblingMixedEdgeSrc "top_hier_mixed").isOk == false
+#guard (parseAndFlattenLower hierSiblingMixedEdgeSrc "top_hier_mixed").isOk == false
+#guard
+  match Hier.parseDesign hierSiblingMixedEdgeSrc with
+  | .ok d => !(flattenAndLowerToAiger19 d "top_hier_mixed" genericCellLib).isOk
+  | .error _ => false
+
+#guard (parseAndLowerHier hierGlueMixedEdgeSrc "top_glue_mixed").isOk == false
+#guard (parseAndFlattenLower hierGlueMixedEdgeSrc "top_glue_mixed").isOk == false
+
+-- Positive 6c: `DFF` on `clk` + `DFF_NEG` on `INV(clk)` both resolve to `(clk, .posedge)` and
+-- succeed in `lowerNetlist` and `lowerNetlistToAiger19`!
+#guard
+  match parseModule "
+module cancel_inv_neg_ok (input clk, input d0, input d1, output q0, output q1);
+  wire clk_n;
+  INV u_cinv (.A(clk), .Y(clk_n));
+  DFF u_p (.CLK(clk), .D(d0), .Q(q0), .QN());
+  DFF_NEG u_n (.CLK(clk_n), .D(d1), .Q(q1), .QN());
+endmodule
+" with
+  | .ok m => (lowerNetlist m genericCellLib).isOk && (lowerNetlistToAiger19 m genericCellLib).isOk
+  | .error _ => false
+
+-- Negative 6d: `.blackbox` output colliding with a module `input` port or shared across two
+-- blackbox outputs MUST be rejected by `elaborateModuleWithBlackboxOracle` and
+-- `lowerNetlistDomains ... (allowBlackboxOracle := true)`.
+#guard
+  match parseModule "
+module bb_drives_pi (input [1:0] x, output y);
+  wire r1;
+  BB_PAIR u0 (.IN2(x), .OUT2({r1, x[0]}));
+  assign y = r1;
+endmodule
+" with
+  | .ok m =>
+    !(elaborateModuleWithBlackboxOracle m testBbLib).isOk &&
+      !(lowerNetlistDomains m testBbLib true).isOk
+  | .error _ => false
+
+#guard
+  match parseModule "
+module bb_shared_out (input [1:0] x, output [1:0] y);
+  wire a, b, shared_w;
+  BB_PAIR u0 (.IN2(x), .OUT2({a, shared_w}));
+  BB_PAIR u1 (.IN2(x), .OUT2({b, shared_w}));
+  assign y = {a, b};
+endmodule
+" with
+  | .ok m =>
+    !(elaborateModuleWithBlackboxOracle m testBbLib).isOk &&
+      !(lowerNetlistDomains m testBbLib true).isOk
+  | .error _ => false
+
+-- Positive 6e: `ClockTraceProofs` preset + scan-enable polarity tracing & two-frame `evalIcgOutput`
+#guard
+  match parseModule "
+module preset_scan_trace (
+  input clk, input rst_n, input set_hi, input se_n, input si, input [1:0] d,
+  output [1:0] q
+);
+  wire set_n, se_hi;
+  INV u_sinv (.A(set_hi), .Y(set_n));
+  INV u_seinv (.A(se_n), .Y(se_hi));
+  SDFF_ARST_N_ASET_N u_f0 (
+    .CLK(clk), .RST_N(rst_n), .SET_N(set_n), .SE(se_hi), .SI(si), .D(d[0]), .Q(q[0]), .QN()
+  );
+  SDFF_MB2 u_f12 (
+    .CLK(clk), .SE(se_hi), .SI(q[0]), .D0(d[0]), .D1(d[1]),
+    .Q0(), .Q1(q[1]), .QN0(), .QN1()
+  );
+endmodule
+" with
+  | .ok m =>
+    match traceModuleClocks m genericCellLib with
+    | .ok rpt =>
+      match rpt.flops with
+      | [f0, f1, f2] =>
+        f0.presetKind == .async &&
+        f0.presetNet == some (.net { name := "set_hi", bit := 0 }, .high, true) &&
+        f0.scanNet ==
+          some (.net { name := "se_n", bit := 0 }, .low, .net { name := "si", bit := 0 }) &&
+        f1.scanNet ==
+          some (.net { name := "se_n", bit := 0 }, .low, .net { name := "q", bit := 0 }) &&
+        f2.scanNet == some (.net { name := "se_n", bit := 0 }, .low, .net f1.qBit) &&
+        evalIcgOutput .posedge true false == false &&
+        evalIcgOutput .negedge false false == true
+      | _ => false
+    | .error _ => false
+  | .error _ => false
+
+-- Universal kernel-proved (`<= std3`) `S-5` theorems:
+-- (1) Any module `m` whose clock trace contains two flops with mismatched `(rootClock, polarity)`
+--     (including `posedge` vs `negedge` on the exact same `rootClock`) is universally rejected
+--     by `elaborateModule`, `lowerNetlist`, and `lowerNetlistToAiger19`.
+theorem s5_mixed_edge_rejected (m : NetlistModule) (lib : CellLib) (rpt : ClockTraceReport)
+    (hTr : traceModuleClocks m lib = .ok rpt)
+    (f₁ f₂ : TracedFlop) (hf₁ : f₁ ∈ rpt.flops) (hf₂ : f₂ ∈ rpt.flops)
+    (hMismatch : f₁.rootClock ≠ f₂.rootClock ∨ f₁.polarity ≠ f₂.polarity) :
+    (elaborateModule m lib).isOk = false ∧
+      (lowerNetlist m lib).isOk = false ∧
+      (lowerNetlistToAiger19 m lib).isOk = false := by
+  have hNoElab : ∀ p, elaborateModule m lib ≠ .ok p := by
+    rintro ⟨nl, report⟩ hOk
+    obtain ⟨hTr2, hDom⟩ := elaborateModule_singleClockDomain hOk
+    rw [hTr] at hTr2
+    cases hTr2
+    obtain ⟨hRc, hPol⟩ := checkSingleClockDomain_pairwise hDom f₁ hf₁ f₂ hf₂
+    rcases hMismatch with hNeRc | hNePol
+    · exact hNeRc hRc
+    · exact hNePol hPol
+  have hElabFalse : (elaborateModule m lib).isOk = false := by
+    cases hE : elaborateModule m lib with
+    | error _ => rfl
+    | ok p => exact False.elim (hNoElab p hE)
+  have hLowFalse : (lowerNetlist m lib).isOk = false := by
+    unfold lowerNetlist
+    cases hE : elaborateModule m lib with
+    | error _ => rfl
+    | ok p => exact False.elim (hNoElab p hE)
+  have hAigFalse : (lowerNetlistToAiger19 m lib).isOk = false := by
+    unfold lowerNetlistToAiger19
+    cases hL : lowerNetlist m lib with
+    | error _ => rfl
+    | ok lc => rw [hL] at hLowFalse; cases hLowFalse
+  exact ⟨hElabFalse, hLowFalse, hAigFalse⟩
+
+-- (2) Any two-flop `ClockTraceReport` sharing one `rootClock` with `.posedge` and `.negedge`
+--     passes legacy `checkSingleRootClock` yet is strictly rejected by `checkSingleClockDomain`.
+theorem s5_same_root_mixed_pol_separated (modName : String) (rc : Signal)
+    (fPos fNeg : TracedFlop)
+    (hRcPos : fPos.rootClock = rc) (hRcNeg : fNeg.rootClock = rc)
+    (hPolPos : fPos.polarity = .posedge) (hPolNeg : fNeg.polarity = .negedge) :
+    let rpt : ClockTraceReport :=
+      { moduleName := modName, flops := [fPos, fNeg]
+      , asyncResetCount := 0, syncResetCount := 0, noResetCount := 2 }
+    checkSingleRootClock rpt = .ok () ∧ (checkSingleClockDomain rpt).isOk = false := by
+  intro rpt
+  have hSameRc : (fNeg.rootClock != fPos.rootClock) = false := by
+    rw [hRcPos, hRcNeg]; exact bne_self_eq_false rc
+  refine ⟨?_, ?_⟩
+  · simp [rpt, checkSingleRootClock, hSameRc]
+  · simp [rpt, checkSingleClockDomain, hSameRc, hPolPos, hPolNeg, Except.isOk, Except.toBool]
+
+/-! ## 7. Kernel `#assert_std3` Audit Across `Cec.Netlist` Soundness Theorems -/
 
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.evalDrivers_fixpoint
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.lowerElabToAig_sound
@@ -749,6 +968,9 @@ theorem s5_16_scalar_overwrites_vector_rejected :
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.checkAllNetsDrivenFast_implies_checkAllNetsDriven
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.allNetsDriven_no_floating
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.lowerNetlist_allNetsDriven
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.checkSingleClockDomain_pairwise
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.elaborateModule_singleClockDomain
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.lowerNetlist_singleClockDomain
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.lower_step_sound
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.loweredCircuit_toAiger19_sound
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.lowerNetlistToAiger19_sound
@@ -758,15 +980,20 @@ theorem s5_16_scalar_overwrites_vector_rejected :
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.traceClockSignal_sound
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.traceClockSignalFast_sound
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.traceClockCached_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.evalClockEdge_icgOutput
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.ClockNetActive.eq_evalClockEdge
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.clockTrace_sound
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.Hier.lowerHier_fieldAcyclic_sound
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.Hier.lowerHier_traceEquiv
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.Hier.lowerHier_reuse_traceEquiv
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.Hier.flattenAndLowerDesign_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.Hier.flattenAndLowerDesign_singleClockDomain
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.Hier.flattenAndLowerToAiger19_sound
 #assert_std3 s5_12_module_hash_rejected
 #assert_std3 s5_12_inst_hash_rejected
 #assert_std3 s5_16_scalar_overwrites_vector_rejected
+#assert_std3 s5_mixed_edge_rejected
+#assert_std3 s5_same_root_mixed_pol_separated
 
 end
 

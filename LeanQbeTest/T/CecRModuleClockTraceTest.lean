@@ -56,11 +56,12 @@ Exercises all phases (`<= std3`, `0` sorry, `0` warnings, M6 private imports):
    (exhaustive direct-vs-folded evaluation agreement + `#assert_std3`).
 2. **Leaf netlist soundness guards & Phase 3 multi-clock domains:**
    - Flat `lowerNetlist` rejects silent-`false` `.blackbox` outputs; oracle-PI lifting
-     (`elaborateModuleWithBlackboxOracle`) lifts connected blackbox outputs into `piIds`.
-   - Single-clock `lowerNetlist` rejects distinct multi-clock roots (`clkA` vs `clkB`), and
-     strict `lowerNetlistSingleDomain` also rejects mixed posedge/negedge on one clock.
-   - Multi-clock `lowerNetlistDomains` / `lowerElabToAigDomains` succeeds on 2 clock domains
-     (`clkA`, `clkB`), ticks each domain independently, preserves async reset when both clocks
+     (`elaborateModuleWithBlackboxOracle`) lifts connected blackbox outputs into `piIds` while
+     rejecting collisions with module primary inputs or other blackbox outputs.
+   - Single-clock `lowerNetlist`, `lowerNetlistToAiger19`, and `lowerNetlistSingleDomain` reject
+     both distinct multi-clock roots (`clkA` vs `clkB`) and mixed posedge/negedge on one clock.
+   - Multi-clock `lowerNetlistDomains` / `lowerElabToAigDomains` succeeds on multi-root and
+     mixed-edge clock domains, ticks each domain independently, preserves async reset when clocks
      are quiet, and reduces to `evalNetlistNext` when `nDomains = 1`.
 3. **3-level nested `(A ‖ B) ‖ C`** with bidirectional `valid`/`ready` handshake false cycles
    and selective internal wire hiding (`RModule.hide`), verified with `par_refines_congr` and
@@ -184,22 +185,55 @@ module top_bb_flat (input clk, input [1:0] addr, output [1:0] y);
 endmodule
 "
 
+private def bbCollidePiSrc : String := "
+module top_bb_pi_collide (input clk, input [1:0] addr, output y);
+  wire r0;
+  BB_SRAM u_mem (.CLK(clk), .ADDR(addr), .RDATA({r0, addr[0]}));
+  assign y = r0;
+endmodule
+"
+
+private def bbCollideTwoBbSrc : String := "
+module top_bb_two_collide (input clk, input [1:0] addr, output [1:0] y);
+  wire [1:0] rdata;
+  wire r_dup;
+  BB_SRAM u_m0 (.CLK(clk), .ADDR(addr), .RDATA(rdata));
+  BB_SRAM u_m1 (.CLK(clk), .ADDR(addr), .RDATA({r_dup, rdata[0]}));
+  assign y = {r_dup, rdata[1]};
+endmodule
+"
+
 /-- Flat `lowerNetlist` MUST reject `.blackbox` instances with connected output nets
 (eliminating the silent-`false` default hazard), while `elaborateModuleWithBlackboxOracle`
-lifts the 2-bit blackbox output into explicit oracle PIs (`piIds.size = 3 + 2 = 5`). -/
+lifts the 2-bit blackbox output into explicit oracle PIs (`piIds.size = 3 + 2 = 5`) and rejects
+any blackbox output colliding with a module primary input or another blackbox output. -/
 private def checkBlackboxSilentFalseBlocked : Bool :=
-  match parseModule flatBbConnectedSrc with
-  | .error _ => false
-  | .ok m =>
-    let flatRejected :=
-      match lowerNetlist m libWithBb with
-      | .error _ => true
-      | .ok _ => false
-    let oracleOk :=
-      match elaborateModuleWithBlackboxOracle m libWithBb with
-      | .ok (nl, _) => nl.piIds.size == 5 && nl.poSigs.size == 2 && nl.blackboxes.length == 1
-      | .error _ => false
-    flatRejected && oracleOk
+  let baseOk :=
+    match parseModule flatBbConnectedSrc with
+    | .error _ => false
+    | .ok m =>
+      let flatRejected :=
+        match lowerNetlist m libWithBb with
+        | .error _ => true
+        | .ok _ => false
+      let oracleOk :=
+        match elaborateModuleWithBlackboxOracle m libWithBb with
+        | .ok (nl, _) => nl.piIds.size == 5 && nl.poSigs.size == 2 && nl.blackboxes.length == 1
+        | .error _ => false
+      flatRejected && oracleOk
+  let collidePiRejected :=
+    match parseModule bbCollidePiSrc with
+    | .error _ => false
+    | .ok m =>
+      (elaborateModuleWithBlackboxOracle m libWithBb).isOk == false &&
+        (lowerNetlistDomains m libWithBb true).isOk == false
+  let collideTwoRejected :=
+    match parseModule bbCollideTwoBbSrc with
+    | .error _ => false
+    | .ok m =>
+      (elaborateModuleWithBlackboxOracle m libWithBb).isOk == false &&
+        (lowerNetlistDomains m libWithBb true).isOk == false
+  baseOk && collidePiRejected && collideTwoRejected
 
 #guard checkBlackboxSilentFalseBlocked
 
@@ -221,21 +255,40 @@ endmodule
 "
 
 /-- Verify:
-1. `lowerNetlist` and `lowerNetlistSingleDomain` reject `dual_clk_demo` (2 distinct root clocks).
-2. `lowerNetlistSingleDomain` also rejects `mixed_edge` (posedge vs negedge on same root clock).
+1. `lowerNetlist`, `lowerNetlistToAiger19`, and `lowerNetlistSingleDomain` reject BOTH
+   `dual_clk_demo` (2 distinct root clocks) AND `mixed_edge` (posedge vs negedge on same clock).
+2. `lowerNetlistDomains` succeeds on `mixed_edge` with `domains.size == 2` (`(clk, posedge)` and
+   `(clk, negedge)`), ticking posedge and negedge flops independently!
 3. `lowerNetlistDomains` succeeds on `dual_clk_demo` with `domains.size == 2`, ticking `clkA`
    and `clkB` independently and firing async `rst_n` even when both ticks are `false`! -/
 private def checkMultiClockDomainLowering : Bool :=
   let rejectDual :=
     match parseModule twoClockDomainSrc with
     | .ok m =>
-      (match lowerNetlist m genericCellLib with | .error _ => true | .ok _ => false) &&
-      (match lowerNetlistSingleDomain m genericCellLib with | .error _ => true | .ok _ => false)
+      (lowerNetlist m genericCellLib).isOk == false &&
+      (lowerNetlistToAiger19 m genericCellLib).isOk == false &&
+      (lowerNetlistSingleDomain m genericCellLib).isOk == false
     | .error _ => false
-  let rejectMixedEdge :=
+  let rejectAndSplitMixedEdge :=
     match parseModule mixedEdgeSingleRootSrc with
     | .ok m =>
-      match lowerNetlistSingleDomain m genericCellLib with | .error _ => true | .ok _ => false
+      let flatRej :=
+        (lowerNetlist m genericCellLib).isOk == false &&
+        (lowerNetlistToAiger19 m genericCellLib).isOk == false &&
+        (lowerNetlistSingleDomain m genericCellLib).isOk == false
+      let domOk :=
+        match lowerNetlistDomains m genericCellLib with
+        | .error _ => false
+        | .ok ldc =>
+          let c := ldc.toSeqCircuit
+          -- domains: [clk/pos, clk/neg]; PIs: clk, d0, d1 => nIn = 2 + 3 = 5
+          let st0 : Bits c.nReg := bitsOfList [false, false]
+          let inPosOnly : Bits c.nIn := bitsOfList [true, false, false, true, true]
+          let inNegOnly : Bits c.nIn := bitsOfList [false, true, false, true, true]
+          ldc.domains.size == 2 && c.nIn == 5 &&
+            bitsToList (c.nextState inPosOnly st0) == [true, false] &&
+            bitsToList (c.nextState inNegOnly st0) == [false, true]
+      flatRej && domOk
     | .error _ => false
   let domainsOk :=
     match parseModule twoClockDomainSrc >>= (lowerNetlistDomains · genericCellLib) with
@@ -257,7 +310,7 @@ private def checkMultiClockDomainLowering : Bool :=
       let inQuietRst : Bits c.nIn := bitsOfList [false, false, false, false, false, true, false]
       let nxtQuiet := bitsToList (c.nextState inQuietRst st11)
       szOk && nxtA == [true, false] && nxtB == [false, true] && nxtQuiet == [false, true]
-  rejectDual && rejectMixedEdge && domainsOk
+  rejectDual && rejectAndSplitMixedEdge && domainsOk
 
 #guard checkMultiClockDomainLowering
 
@@ -1469,7 +1522,13 @@ theorem quartz_vs_netlist_compositional_refines :
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.traceClockSignal_sound
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.traceClockSignalFast_sound
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.traceClockCached_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.evalClockEdge_icgOutput
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.ClockNetActive.eq_evalClockEdge
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.clockTrace_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.checkSingleClockDomain_pairwise
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.elaborateModule_singleClockDomain
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.lowerNetlist_singleClockDomain
+#assert_std3 LeanQbe.T.Examples.Cec.Netlist.Hier.flattenAndLowerDesign_singleClockDomain
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.evalNetlistNextDomains_single_eq
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.lowerElabToAigDomains_sound
 #assert_std3 LeanQbe.T.Examples.Cec.Netlist.lowerNetlistSingleDomain_sound

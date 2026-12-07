@@ -1552,7 +1552,7 @@ def elaborateGlueModule (topMod : NetModule) (subPls : List ModulePortLayout)
   let leafMod := topMod.toLeafModule
   let drvMap ← buildTraceDriverMap leafMod lib
   let report ← traceModuleClocks leafMod lib
-  checkSingleRootClock report
+  checkSingleClockDomain report
   let (topPiIds, topPoSigs, st0) ← collectModulePorts topMod.raw decls {}
   let mut topPiSet : Std.HashSet NetId := {}
   for id in topPiIds do topPiSet := topPiSet.insert id
@@ -1723,20 +1723,6 @@ def elaborateGlueModule (topMod : NetModule) (subPls : List ModulePortLayout)
     , flops := flops, drivers := sortedDrivers, blackboxes := [] }
   if checkElabWfFast nl && checkAllNetsDrivenFast nl then .ok (nl, report)
   else .error s!"glue netlist `{topMod.name}` failed structural well-formedness check"
-
-/-- Lower a parsed multi-module structural Verilog design (`design` from `parseDesign`)
-starting from top-level glue module `topName` into a `LoweredHier` (`FieldHierSpec` +
-`Compose.HierSystem`), automatically extracting `PortLayout`s, AIG per-field dependencies,
-constant-tied pin assumptions, and acyclic field ranks. -/
-def lowerHierDesign (design : Array NetModule) (topName : String)
-    (lib : CellLib := genericCellLib) (ranks? : Option (Array Nat) := none) :
-    Except String LoweredHier := do
-  let some topMod := findNetModule? design topName
-    | .error s!"top module `{topName}` not found in design"
-  let topPl ← modulePortLayoutFast topMod.raw
-  let (slots, subPls) ← Detail.buildElabSlotsCached design lib topMod.subInsts
-  let (glueElab, _) ← elaborateGlueModule topMod subPls lib
-  lowerElabHier topName topPl glueElab slots ranks?
 
 /-! ## 6. Linear `O(N)` Multi-Level Hierarchical Flattening & `Aiger19` Lowering -/
 
@@ -2052,6 +2038,24 @@ def flattenDesign (design : Array NetModule) (topName : String)
       .error s!"undriven submodule output net `{nb.name}[{nb.bit}]`"
   .ok (flatMod, flatLib)
 
+/-- Lower a parsed multi-module structural Verilog design (`design` from `parseDesign`)
+starting from top-level glue module `topName` into a `LoweredHier` (`FieldHierSpec` +
+`Compose.HierSystem`), enforcing a single `(rootClock, polarity)` clock domain across top glue
+and all child instances and automatically extracting `PortLayout`s, AIG per-field dependencies,
+constant-tied pin assumptions, and acyclic field ranks. -/
+def lowerHierDesign (design : Array NetModule) (topName : String)
+    (lib : CellLib := genericCellLib) (ranks? : Option (Array Nat) := none) :
+    Except String LoweredHier := do
+  let some topMod := findNetModule? design topName
+    | .error s!"top module `{topName}` not found in design"
+  let (flatMod, flatLib) ← flattenDesign design topName lib
+  let flatReport ← traceModuleClocks flatMod flatLib
+  checkSingleClockDomain flatReport
+  let topPl ← modulePortLayoutFast topMod.raw
+  let (slots, subPls) ← Detail.buildElabSlotsCached design lib topMod.subInsts
+  let (glueElab, _) ← elaborateGlueModule topMod subPls lib
+  lowerElabHier topName topPl glueElab slots ranks?
+
 /-- Flatten an arbitrarily deep hierarchical design and lower it to a `LoweredCircuit` in
 linear `O(N)` time. -/
 def flattenAndLowerDesign (design : Array NetModule) (topName : String)
@@ -2110,6 +2114,23 @@ theorem flattenAndLowerToAiger19_sound (design : Array NetModule) (topName : Str
     rcases hs with ⟨hwf, hcons, lc, hlc, hI, hL, hO, heval⟩
     refine ⟨hwf, hcons, lc, ?_, hI, hL, hO, heval⟩
     simp [flattenAndLowerDesign, hfl, bind, Except.bind, hlc]
+
+end
+
+public section
+
+/-- Every hierarchical design lowered via `flattenAndLowerDesign` satisfies
+`checkSingleClockDomain` across all flattened leaf and submodule flops (`<= std3`). -/
+theorem flattenAndLowerDesign_singleClockDomain (design : Array NetModule) (topName : String)
+    (lib : CellLib) (blackboxMods : Std.HashSet String) (lc : LoweredCircuit)
+    (h : flattenAndLowerDesign design topName lib blackboxMods = .ok lc) :
+    checkSingleClockDomain lc.trace = .ok () := by
+  unfold flattenAndLowerDesign at h
+  cases hfl : flattenDesign design topName lib blackboxMods with
+  | error _ => simp [hfl, bind, Except.bind] at h
+  | ok pair =>
+    simp only [hfl, bind, Except.bind] at h
+    exact lowerNetlist_singleClockDomain h
 
 end
 
