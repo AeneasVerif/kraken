@@ -15,7 +15,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -32,7 +31,6 @@ namespace LeanQbe.T.Examples.Cec.IndInv.Proofs
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Ref
@@ -87,7 +85,7 @@ private theorem iiGateAddr_c0 (ix : IndInvCtxState) {nd : BitVec 32}
   congr 1
   apply BitVec.eq_of_toNat_eq
   have hSub : (nd - ix.n_pi - 1).toNat = nd.toNat - ix.n_pi.toNat - 1 := by
-    have := nd.isLt; c0_bv_omega [hGe]
+    have := nd.isLt; wnf; omega
   have hSubLt : (nd - ix.n_pi - 1).toNat < 2 ^ 32 := (nd - ix.n_pi - 1).isLt
   rw [BitVec.toNat_mul, BitVec.toNat_setWidth, hSub, BitVec.toNat_ofNat,
     show (8 : BitVec 64).toNat = 8 from rfl,
@@ -179,15 +177,15 @@ public theorem ii_copy_ands_wp (Γ : Env) :
     · fsteps_nogrp
       · tactic =>
           have hjA : j.toNat < ands.size := by omega
-          have h2j : (2#32 * j).toNat = 2 * j.toNat := by c0_bv_omega [hc, hA]
+          have h2j : (2#32 * j).toNat = 2 * j.toNat := by wnf; omega
           have h2j1 : (2#32 * j + 1#32).toNat = 2 * j.toNat + 1 := by
-            c0_bv_omega [hc, hA, h2j]
+            wnf; omega
           have hLt0 : (2#32 * j).toNat < (wcAndsFlat ands).length := by
             rw [wcAndsFlat_length, h2j]; omega
           have hLt1 : (2#32 * j + 1#32).toNat < (wcAndsFlat ands).length := by
             rw [wcAndsFlat_length, h2j1]; omega
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := s.A.isLt; c0_bv_omega [hc]
+            have := s.A.isLt; wnf; omega
           sym =>
             fsteps
             ftactic =>
@@ -254,12 +252,12 @@ public theorem ii_emit_cur_clause_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Sp
           have hjLt : j.toNat < len.toNat := ‹_›
           obtain ⟨hPos4, hRdEq, hLitLt⟩ := hGet j.toNat hjLt
           have hOff : (pos + 4#64 * BitVec.setWidth 64 j).toNat = pos.toNat + 4 * j.toNat := by
-            have := pos.isLt; have := j.isLt; c0_bv_omega [hPos4, hInvFit]
-          have h2j : (2#32 * j).toNat = 2 * j.toNat := by c0_bv_omega [hjLt, hNdFit]
+            have := pos.isLt; have := j.isLt; wnf; omega
+          have h2j : (2#32 * j).toNat = 2 * j.toNat := by wnf; omega
           have h2j1 : (2#32 * j + 1#32).toNat = 2 * j.toNat + 1 := by
-            c0_bv_omega [hjLt, hNdFit, h2j]
+            wnf; omega
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := len.isLt; c0_bv_omega [hjLt]
+            have := len.isLt; wnf; omega
           sym =>
             fsteps_nogrp
             fcall hRd
@@ -355,7 +353,7 @@ public theorem ii_emit_cur_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
             simp only [List.length_cons, IndInv.totalLitsList] at hL; omega
           have hPos4 : pos.toNat + 4 ≤ invBs.length := by omega
           have hP4 : (pos + 4).toNat = pos.toNat + 4 := by
-            have := pos.isLt; c0_bv_omega [hPos4, hInvFit]
+            have := pos.isLt; wnf; omega
           have hDp : ix.gate0 + 8 * BitVec.setWidth 64 (nd - ix.n_pi - 1) =
               iiGateAddr ix nd.toNat := iiGateAddr_c0 ix (by omega)
           have hRemGe : 2 * cl.length + 2 ≤ remDst.length := by
@@ -402,7 +400,7 @@ public theorem ii_emit_cur_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                   subst_vars
                   try simp only [Nat.reduceDiv, List.set_cons_zero, List.set_cons_succ] at *
                   have hRAdd : (r + 1).toNat = r.toNat + 1 := by
-                    have := ix.n_clauses.isLt; c0_bv_omega [hrLt]
+                    have := ix.n_clauses.isLt; wnf; omega
                   have hNd1 : (nd + len32.toBitVec).toNat = nd.toNat + cl.length := by
                     simp only [BitVec.toNat_add, UInt32.toNat_toBitVec]
                     rw [← hClLen, Nat.mod_eq_of_lt (by omega)]
@@ -558,11 +556,11 @@ public theorem ii_emit_cons_bad_wp (Γ : Env) :
       · tactic =>
           have hjC : j.toNat < cons.size := by omega
           have hjLt : j.toNat < (wcU32List cons).length := by rw [wcU32List_length]; omega
-          have h2j : (2#32 * j).toNat = 2 * j.toNat := by c0_bv_omega [hc, hNdFit]
+          have h2j : (2#32 * j).toNat = 2 * j.toNat := by wnf; omega
           have h2j1 : (2#32 * j + 1#32).toNat = 2 * j.toNat + 1 := by
-            c0_bv_omega [hc, hNdFit, h2j]
+            wnf; omega
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := s.C.isLt; c0_bv_omega [hc]
+            have := s.C.isLt; wnf; omega
           sym =>
             fsteps
             ftactic =>
@@ -587,9 +585,9 @@ public theorem ii_emit_cons_bad_wp (Γ : Env) :
       · tactic =>
           have hJC : j.toNat = s.C.toNat := by omega
           have hPb : ix.prop.toNat < (wcU32List bad).length := by rw [wcU32List_length]; omega
-          have h2C : (2#32 * s.C).toNat = 2 * s.C.toNat := by c0_bv_omega [hNdFit]
+          have h2C : (2#32 * s.C).toNat = 2 * s.C.toNat := by wnf; omega
           have h2C1 : (2#32 * s.C + 1#32).toNat = 2 * s.C.toNat + 1 := by
-            c0_bv_omega [hNdFit, h2C]
+            wnf; omega
           obtain ⟨o0, o1, rfl⟩ : ∃ o0 o1, out0 = [o0, o1] := by
             match out0, hOut0 with | [o0, o1], _ => exact ⟨o0, o1, rfl⟩
           sym =>
@@ -668,12 +666,12 @@ public theorem ii_emit_nxt_clause_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Sp
           have hjLt : j.toNat < len.toNat := ‹_›
           obtain ⟨hPos4, hRdEq, hLitLt⟩ := hGet j.toNat hjLt
           have hOff : (pos + 4#64 * BitVec.setWidth 64 j).toNat = pos.toNat + 4 * j.toNat := by
-            have := pos.isLt; have := j.isLt; c0_bv_omega [hPos4, hInvFit]
-          have h2j : (2#32 * j).toNat = 2 * j.toNat := by c0_bv_omega [hjLt, hNdFit]
+            have := pos.isLt; have := j.isLt; wnf; omega
+          have h2j : (2#32 * j).toNat = 2 * j.toNat := by wnf; omega
           have h2j1 : (2#32 * j + 1#32).toNat = 2 * j.toNat + 1 := by
-            c0_bv_omega [hjLt, hNdFit, h2j]
+            wnf; omega
           have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-            have := len.isLt; c0_bv_omega [hjLt]
+            have := len.isLt; wnf; omega
           sym =>
             fsteps_nogrp
             fcall hRd
@@ -793,7 +791,7 @@ public theorem ii_emit_nxt_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
             simp only [IndInv.totalLitsList] at hL; omega
           have hPos4 : pos.toNat + 4 ≤ invBs.length := by omega
           have hP4 : (pos + 4).toNat = pos.toNat + 4 := by
-            have := pos.isLt; c0_bv_omega [hPos4, hInvFit]
+            have := pos.isLt; wnf; omega
           have hDp : ix.gate0 + 8 * BitVec.setWidth 64 (nd - ix.n_pi - 1) =
               iiGateAddr ix nd.toNat := iiGateAddr_c0 ix (by omega)
           have hRemGe : 2 * cl.length ≤ remDst.length := by
@@ -834,7 +832,7 @@ public theorem ii_emit_nxt_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                 rw [ptr_add_ofNat_assoc]
                 congr 1; apply BitVec.eq_of_toNat_eq
                 have h2r : (2 * (1 + r) : BitVec 32).toNat = 2 * (1 + r.toNat) := by
-                  c0_bv_omega [hrLt, hClsLen, hOutFit]
+                  wnf; omega
                 rw [BitVec.toNat_mul, BitVec.toNat_setWidth, h2r, BitVec.toNat_ofNat,
                   show (4 : BitVec 64).toNat = 4 from rfl]
                 omega
@@ -846,7 +844,7 @@ public theorem ii_emit_nxt_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                   subst_vars
                   try simp only [Nat.reduceDiv, List.set_cons_zero, List.set_cons_succ] at *
                   have hRAdd : (r + 1).toNat = r.toNat + 1 := by
-                    have := ix.n_clauses.isLt; c0_bv_omega [hrLt]
+                    have := ix.n_clauses.isLt; wnf; omega
                   have hNdNext : (nd + len32.toBitVec).toNat = nd.toNat + cl.length := by
                     simp only [BitVec.toNat_add, UInt32.toNat_toBitVec]
                     rw [← hClLen, Nat.mod_eq_of_lt (by omega)]

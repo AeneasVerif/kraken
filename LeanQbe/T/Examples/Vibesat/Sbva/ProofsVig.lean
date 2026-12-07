@@ -12,7 +12,11 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Logic.ControlComb
+meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # FrameCalc WP Proofs for SBVA 3-Hop VIG Helpers (`Vibesat.Sbva.ProofsVig`)
@@ -35,100 +39,55 @@ namespace LeanQbe.T.Examples.Vibesat.Sbva.Proofs
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+open LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+  LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
-open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec.Arena
-open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec.Dense
-open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec.Factor
 open LeanQbe.T.Examples.Vibesat.Sbva.Src
 open LeanQbe.T.Examples.Vibesat.Sbva.Spec
 
-/-! ## 1. Pure BitVec & Framing Helpers -/
-
-private theorem bv32_xor1_lt {x : Nat} {a : BitVec 32}
-    (ha : a.toNat < 2 * x) :
-    (a ^^^ 1#32).toNat < 2 * x := by
-  rw [BitVec.toNat_xor]
-  have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-  rw [h1]
-  have hsh : (a.toNat ^^^ 1) >>> 1 = a.toNat >>> 1 := by
-    rw [Nat.shiftRight_xor_distrib]
-    simp
-  simp only [Nat.shiftRight_eq_div_pow, Nat.pow_one] at hsh
-  omega
-
-private theorem bv64_shl1_or1_toNat {x : BitVec 64} (hx : 2 * x.toNat + 1 < 2 ^ 64) :
-    ((x <<< (1 : Nat)) ||| 1#64).toNat = 2 * x.toNat + 1 := by
-  have hsh : (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [BitVec.toNat_or, hsh]
-  have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
-  rw [h1]
-  have hdiv : (2 * x.toNat ||| 1) >>> 1 = x.toNat := by
-    rw [Nat.shiftRight_or_distrib]
-    simp only [Nat.shiftRight_eq_div_pow, Nat.pow_one]
-    have h0 : 1 / 2 = 0 := rfl
-    have hv : 2 * x.toNat / 2 = x.toNat := by omega
-    rw [h0, hv, Nat.or_zero]
-  have hmod : (2 * x.toNat ||| 1) % 2 = 1 := by
-    have := Nat.testBit_or (2 * x.toNat) 1 0
-    simp only [Nat.testBit_zero] at this
-    simp
-  simp only [Nat.shiftRight_eq_div_pow, Nat.pow_one] at hdiv
-  omega
-
-private theorem bv32_shl1_or_lt {v m : Nat} {v1 p2 : BitVec 32}
-    (hv1 : v1.toNat < v) (hp2 : p2.toNat < 2) (hvm : v ≤ m) (hm : 2 * m < 2 ^ 32) :
-    ((v1 <<< (1 : Nat)) ||| p2).toNat < 2 * v := by
-  have hsh : (v1 <<< (1 : Nat)).toNat = 2 * v1.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [BitVec.toNat_or, hsh]
-  have hdiv : (2 * v1.toNat ||| p2.toNat) >>> 1 = v1.toNat := by
-    rw [Nat.shiftRight_or_distrib]
-    simp only [Nat.shiftRight_eq_div_pow, Nat.pow_one]
-    have hp0 : p2.toNat / 2 = 0 := by omega
-    have hv0 : 2 * v1.toNat / 2 = v1.toNat := by omega
-    rw [hp0, hv0, Nat.or_zero]
-  simp only [Nat.shiftRight_eq_div_pow, Nat.pow_one] at hdiv
-  omega
+/-! ## 1. Pure BitVec & `StateLens` Framing Helpers -/
 
 private theorem bv64_dv_mul_csz_ne_zero (d0 d1 csz : BitVec 32)
     (hlo : 2 ≤ csz.toNat) (hhi : csz.toNat ≤ 8) :
     (BitVec.setWidth 64 d0 + BitVec.setWidth 64 d1 + 1#64) * BitVec.setWidth 64 csz ≠ 0#64 := by
   intro h0
-  have hd0 := d0.isLt
-  have hd1 := d1.isLt
+  have hd0 := d0.isLt; have hd1 := d1.isLt
   have hdv : (BitVec.setWidth 64 d0 + BitVec.setWidth 64 d1 + 1#64).toNat =
-      d0.toNat + d1.toNat + 1 := by
-    simp only [BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-    omega
-  have hcsz : (BitVec.setWidth 64 csz).toNat = csz.toNat := by
-    simp only [BitVec.toNat_setWidth]; omega
+      d0.toNat + d1.toNat + 1 := by c0_grind
+  have hcsz : (BitVec.setWidth 64 csz).toNat = csz.toNat := by c0_grind
   have hmul : ((BitVec.setWidth 64 d0 + BitVec.setWidth 64 d1 + 1#64) *
       BitVec.setWidth 64 csz).toNat = (d0.toNat + d1.toNat + 1) * csz.toNat := by
     rw [BitVec.toNat_mul, hdv, hcsz, Nat.mod_eq_of_lt]
-    have hle : (d0.toNat + d1.toNat + 1) * csz.toNat ≤ (2 ^ 32 + 2 ^ 32) * 8 :=
-      Nat.mul_le_mul (by omega) hhi
-    omega
+    have := Nat.mul_le_mul (by omega : d0.toNat + d1.toNat + 1 ≤ 2 ^ 32 + 2 ^ 32) hhi; omega
   have hz := congrArg BitVec.toNat h0
   rw [hmul] at hz
-  have hpos : 0 < (d0.toNat + d1.toNat + 1) * csz.toNat := Nat.mul_pos (by omega) (by omega)
-  simp only [BitVec.toNat_ofNat] at hz
-  omega
+  have : 0 < (d0.toNat + d1.toNat + 1) * csz.toNat := Nat.mul_pos (by omega) (by omega)
+  simp only [BitVec.toNat_ofNat] at hz; omega
+
+private c0_state_lens! Vig3BuildWs (h : FullHdr) where
+  [wvec : u32 at h.watch_vec, deg : u32 at h.repr, ar : u32 at h.arena,
+   wstk : u32 at h.watch_stk, w2 : u32 at h.work_stk2]
+
+private abbrev vig3BuildWsOf (wvec deg ar wstk w2 : List (BitVec 32)) : Vig3BuildWs :=
+  ⟨fun | .wvec => wvec | .deg => deg | .ar => ar | .wstk => wstk | .w2 => w2⟩
 
 private abbrev Vig3BuildMem (hp : BitVec 64) (h : FullHdr)
-    (wvec deg ar wstk w2 : List (BitVec 32)) : Mem 64 → Prop :=
-  Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.repr deg ⋆
-    array (t := i32) h.arena ar ⋆ array (t := i32) h.watch_stk wstk ⋆
-    array (t := i32) h.work_stk2 w2
+    (wvec deg ar wstk w2 : List (BitVec 32)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Vig3BuildWs.At h (vig3BuildWsOf wvec deg ar wstk w2) ⋆ (Eq (h.At hp) ⋆ R)
 
 fc_unfold Vig3BuildMem
+
+private theorem vig3BuildWs_at_eq (h : FullHdr) (vs : ArrVals) :
+    Vig3BuildWs.At h (vig3BuildWsOf vs.watch_vec vs.repr vs.arena vs.watch_stk vs.work_stk2) =
+      ArrSet h sbvaVig3BuildArrs vs := by
+  simp [Vig3BuildWs.At, Ws.At, Vig3BuildWs.lens, SetLens.toStateLens, Vig3BuildWs.Tag.all,
+    Ws.sepL, Vig3BuildWs.pred, Vig3BuildWs.get,
+    sbvaVig3BuildArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
 
 private abbrev Vig3EvalMem (hp : BitVec 64) (h : FullHdr)
     (wvec ar wstk w2 : List (BitVec 32)) : Mem 64 → Prop :=
@@ -140,18 +99,17 @@ fc_unfold Vig3EvalMem
 private theorem vig3BuildMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h sbvaVig3BuildArrs vs ⋆ R) m) :
-    (Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk vs.work_stk2 ⋆ R) m := by
-  unfold Vig3BuildMem
-  simp only [sbvaVig3BuildArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
-  framecalc using hm
+    Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk vs.work_stk2 R m := by
+  unfold Vig3BuildMem; rw [vig3BuildWs_at_eq]; exact sep_cast hm (by ac_rfl)
 
 private theorem vig3BuildMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {w2' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2' ⋆ R) m) :
+    (hm : Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2' R m) :
     (Eq (h.At hp) ⋆ ArrSet h sbvaVig3BuildArrs (vs.set .work_stk2 w2') ⋆ R) m := by
-  unfold Vig3BuildMem at hm
-  simp only [sbvaVig3BuildArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
-  framecalc using hm
+  have heq : Vig3BuildWs.At h (vig3BuildWsOf vs.watch_vec vs.repr vs.arena vs.watch_stk w2') =
+      ArrSet h sbvaVig3BuildArrs (vs.set .work_stk2 w2') := by
+    simpa [ArrVals.set] using vig3BuildWs_at_eq h (vs.set .work_stk2 w2')
+  unfold Vig3BuildMem at hm; rw [heq] at hm; exact sep_cast hm (by ac_rfl)
 
 private theorem vig3EvalMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -163,13 +121,223 @@ private theorem vig3EvalMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
 
 /-! ## 2. `vibesat_sbva_vig3_hop1_lit`, `hop2_lit`, and `build` WP Proofs -/
 
-set_option maxHeartbeats 400000 in
 private abbrev Vig3Inv (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
     (R : Mem 64 → Prop) (m : Mem 64) : Prop :=
   ∃ w2 : List (BitVec 32), w2.length = vs.work_stk2.length ∧
-    (Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2 ⋆ R) m
+    Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2 R m
 
-set_option maxHeartbeats 400000 in
+private theorem vig3Inv_of_ws_at {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
+    {s : Vig3BuildWs} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Vig3BuildWs.At h s ⋆ (Eq (h.At hp) ⋆ R)) m)
+    (hlen : (s.fn .w2).length = vs.work_stk2.length := by
+      simp [Vig3BuildWs.lens, Vig3BuildWs.set]; omega)
+    (h1 : s.fn .wvec = vs.watch_vec := by simp [Vig3BuildWs.lens, Vig3BuildWs.set])
+    (h2 : s.fn .deg = vs.repr := by simp [Vig3BuildWs.lens, Vig3BuildWs.set])
+    (h3 : s.fn .ar = vs.arena := by simp [Vig3BuildWs.lens, Vig3BuildWs.set])
+    (h4 : s.fn .wstk = vs.watch_stk := by simp [Vig3BuildWs.lens, Vig3BuildWs.set]) :
+    Vig3Inv hp h vs R m := by
+  refine ⟨s.fn .w2, hlen, ?_⟩
+  have hs : s = vig3BuildWsOf vs.watch_vec vs.repr vs.arena vs.watch_stk (s.fn .w2) := by
+    cases s; congr 1; funext t; cases t <;> first | exact h1 | exact h2 | exact h3 | exact h4 | rfl
+  rwa [hs] at hm
+
+private c0_subexpr! hop1ClauseSub from vibesat_sbva_vig3_hop1_lit_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+   to_group, body 0, to_group, body 0, to_jnz, jnzT, to_group, entry, to_jnz, jnzF]
+
+private c0_subexpr! hop2ClauseSub from vibesat_sbva_vig3_hop2_lit_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+   to_group, body 0, to_group, body 0, to_jnz, jnzT, to_group, entry, to_jnz, jnzF]
+
+private theorem hop1_clause_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
+    {v0 n1a w0 : BitVec 32} {w2a : List (BitVec 32)} {m1 : Mem 64}
+    {Jwb : Cont [i32]}
+    (hdeg_len : vs.repr.length = 2 * h.max_vars.toNat)
+    (har_len : vs.arena.length = h.arena_cap.toNat)
+    (hw2_len : vs.work_stk2.length = 2 * h.max_vars.toNat)
+    (_hmx_lt : h.max_vars.toNat < 2 * 268435456)
+    (hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat)
+    (_hac_lt : h.arena_cap.toNat < 2 * 268435456)
+    (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hw2a : w2a.length = vs.work_stk2.length)
+    (hm1 : Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2a R m1)
+    (hJwb : ∀ (n1c : BitVec 32) (m2 : Mem 64), Vig3Inv hp h vs R m2 → Jwb (n1c, ()) m2) :
+    wp Γ Q X (hop1ClauseSub v0 h.cur_vars h.arena h.repr h.work_stk2 h.arena_len n1a w0 (Jwb, ()))
+      m1 := by
+  unfold hop1ClauseSub
+  apply wp_join_state (id : Tup Val [i32] → _) (fun _ m2 => Vig3Inv hp h vs R m2)
+  · intro Jcl ⟨n1c, ⟨⟩⟩ m2 h2
+    dsimp only [id_eq]; rw [Blocks.get]; exact hJwb n1c m2 h2
+  · intro Jcl hJcl
+    have hm1_u := hm1
+    dsimp only [Vig3BuildMem] at hm1
+    focus_slice .ar at hm1
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          apply wp_join_state (id : Tup Val [i32] → _) (fun _ m2 => Vig3Inv hp h vs R m2)
+          · intro Jcl2 ⟨n1c, ⟨⟩⟩ m2 h2
+            dsimp only [id_eq]; rw [Blocks.get]; exact hJcl (n1c, ()) m2 h2
+          · intro Jcl2 hJcl2
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  apply wp_while_state (id : Tup Val [i32, i32] → _)
+                    (fun st => 8 - st.2.1.toNat) (fun _ m2 => Vig3Inv hp h vs R m2)
+                  · intro Jc hJc
+                    exact hJc (n1a, 0#32, ()) m1 ⟨w2a, hw2a, hm1_u⟩
+                  · intro Jc ⟨n1c, j, ⟨⟩⟩ m2 ⟨w2c, hw2c, hm2⟩ hrecc
+                    dsimp only [id_eq] at hrecc ⊢; rw [Blocks.get]
+                    have hm2_u := hm2
+                    dsimp only [Vig3BuildMem] at hm2
+                    focus_slice [.ar, .deg, .w2] at hm2
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          apply wp_join_state (id : Tup Val [i32] → _)
+                            (fun _ m3 => Vig3Inv hp h vs R m3)
+                          · intro Jcb ⟨n1d, ⟨⟩⟩ m3 ⟨w2d, hw2d, hm3⟩
+                            dsimp only [id_eq]; rw [Blocks.get]
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  have hj_lt : j.toNat < 8 := by bv_omega
+                                  bv_omega
+                              · ftactic => exact ⟨w2d, hw2d, hm3⟩
+                          · intro Jcb hJcb
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  exact bv64_dv_mul_csz_ne_zero _ _ _ (by bv_omega) (by bv_omega)
+                              · ftactic =>
+                                  apply wp_join_state_pure (id : Tup Val [i32] → _) (fun _ => True)
+                                  · intro Jadd ⟨add32, ⟨⟩⟩ _
+                                    dsimp only [id_eq]; rw [Blocks.get]
+                                    apply wp_join_state (id : Tup Val [i32] → _)
+                                      (fun _ m3 => Vig3Inv hp h vs R m3)
+                                    · intro Jn1k ⟨n1e, ⟨⟩⟩ m3 ⟨w2e, hw2e, hm3⟩
+                                      dsimp only [id_eq]; rw [Blocks.get]
+                                      dsimp only [Vig3BuildMem] at hm3
+                                      focus_slice .w2 at hm3
+                                      sym => fsteps_nogrp; ftactic =>
+                                      apply wp_join_state_pure (id : Tup Val [i32] → _)
+                                        (fun _ => True)
+                                      · intro Jsat ⟨nv, ⟨⟩⟩ _
+                                        dsimp only [id_eq]; rw [Blocks.get]
+                                        sym => fsteps_nogrp; ftactic =>
+                                        rename_i hm3'
+                                        unfocus_slice at hm3'
+                                        exact vig3Inv_of_ws_at hm3'
+                                      · intro Jsat hJsat
+                                        sym =>
+                                          fsteps_nogrp
+                                          · ftactic => trivial
+                                          · ftactic => trivial
+                                    · intro Jn1k hJn1k
+                                      sym =>
+                                        fsteps_nogrp
+                                        · ftactic =>
+                                            rename_i hm2'
+                                            unfocus_slice at hm2'
+                                            exact vig3Inv_of_ws_at hm2'
+                                        · ftactic => exact ⟨w2c, hw2c, hm2_u⟩
+                                        · ftactic => exact ⟨w2c, hw2c, hm2_u⟩
+                                        · ftactic => exact ⟨w2c, hw2c, hm2_u⟩
+                                  · intro Jadd hJadd
+                                    sym =>
+                                      fsteps_nogrp
+                                      · ftactic => trivial
+                                      · ftactic => trivial
+                              · ftactic => exact ⟨w2c, hw2c, hm2_u⟩
+                              · ftactic => exact ⟨w2c, hw2c, hm2_u⟩
+                      · ftactic => exact ⟨w2c, hw2c, hm2_u⟩
+              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+      · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+
+private theorem hop2_clause_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
+    {v0 v1 w1 w0 : BitVec 32} {w2a : List (BitVec 32)} {m1 : Mem 64}
+    {Jwb : Cont []}
+    (hdeg_len : vs.repr.length = 2 * h.max_vars.toNat)
+    (har_len : vs.arena.length = h.arena_cap.toNat)
+    (hw2_len : vs.work_stk2.length = 2 * h.max_vars.toNat)
+    (_hmx_lt : h.max_vars.toNat < 2 * 268435456)
+    (hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat)
+    (_hac_lt : h.arena_cap.toNat < 2 * 268435456)
+    (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hw2a : w2a.length = vs.work_stk2.length)
+    (hm1 : Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2a R m1)
+    (hJwb : ∀ (m2 : Mem 64), Vig3Inv hp h vs R m2 → Jwb () m2) :
+    wp Γ Q X (hop2ClauseSub v0 v1 w1 h.cur_vars h.arena h.repr h.work_stk2 h.arena_len w0 (Jwb, ()))
+      m1 := by
+  unfold hop2ClauseSub
+  apply wp_join0 (Vig3Inv hp h vs R)
+  · rintro _ m2 h2; exact hJwb m2 h2
+  · intro Jcl hJcl
+    have hm1_u := hm1
+    dsimp only [Vig3BuildMem] at hm1
+    focus_slice .ar at hm1
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          apply wp_join0 (Vig3Inv hp h vs R)
+          · rintro _ m2 h2; exact hJcl m2 h2
+          · intro Jcl2 hJcl2
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  apply wp_while_state (id : Tup Val [i32] → _)
+                    (fun st => 8 - st.1.toNat) (fun _ m2 => Vig3Inv hp h vs R m2)
+                  · intro Jc hJc
+                    exact hJc (0#32, ()) m1 ⟨w2a, hw2a, hm1_u⟩
+                  · intro Jc ⟨j, ⟨⟩⟩ m2 ⟨w2c, hw2c, hm2⟩ hrecc
+                    dsimp only [id_eq] at hrecc ⊢; rw [Blocks.get]
+                    have hm2_u := hm2
+                    dsimp only [Vig3BuildMem] at hm2
+                    focus_slice [.ar, .deg, .w2] at hm2
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          apply wp_join0 (Vig3Inv hp h vs R)
+                          · rintro _ m3 ⟨w2d, hw2d, hm3⟩
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  have hj_lt : j.toNat < 8 := by bv_omega
+                                  bv_omega
+                              · ftactic => exact ⟨w2d, hw2d, hm3⟩
+                          · intro Jcb hJcb
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  exact bv64_dv_mul_csz_ne_zero _ _ _ (by bv_omega) (by bv_omega)
+                              · ftactic =>
+                                  apply wp_join_state_pure (id : Tup Val [i32] → _) (fun _ => True)
+                                  · intro Jsat ⟨nv, ⟨⟩⟩ _
+                                    dsimp only [id_eq]; rw [Blocks.get]
+                                    sym => fsteps_nogrp; ftactic =>
+                                    rename_i hm2'
+                                    unfocus_slice at hm2'
+                                    exact vig3Inv_of_ws_at hm2'
+                                  · intro Jsat hJsat
+                                    sym =>
+                                      fsteps_nogrp
+                                      · ftactic => trivial
+                                      · ftactic => trivial
+                              · ftactic => exact ⟨w2c, hw2c, hm2_u⟩
+                              · ftactic => exact ⟨w2c, hw2c, hm2_u⟩
+                              · ftactic => exact ⟨w2c, hw2c, hm2_u⟩
+                      · ftactic => exact ⟨w2c, hw2c, hm2_u⟩
+              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+      · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+
 public theorem vibesat_sbva_vig3_hop1_lit_wp (Γ : Env) :
     ∀ a m Q X, sbvaVig3Hop1Spec a m Q X → Func.wp Γ vibesat_sbva_vig3_hop1_lit_body a m Q X := by
   rintro ⟨hp, sl, v0, n1_0, ⟨⟩⟩ m Q X ⟨h, vs, R, hb, hlen, hm_raw, hQ⟩
@@ -190,6 +358,8 @@ public theorem vibesat_sbva_vig3_hop1_lit_wp (Γ : Env) :
     rw [hset]; exact hm_raw)
   clear hm_raw
   unfold Func.wp vibesat_sbva_vig3_hop1_lit_body
+  dsimp only [Vig3BuildMem] at hm
+  focus_slice .wvec at hm
   sym =>
     fsteps_nogrp
     · ftactic => exact hret0
@@ -198,6 +368,7 @@ public theorem vibesat_sbva_vig3_hop1_lit_wp (Γ : Env) :
     · ftactic => exact hret0
     · ftactic => exact hret0
     · ftactic =>
+        unfocus_slice at hm
         have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.cur_vars_le
         have hsl_lt : sl.toNat < 2 * h.cur_vars.toNat := by bv_omega
         apply wp_join_state_pure (id : Tup Val [i64] → _)
@@ -208,24 +379,22 @@ public theorem vibesat_sbva_vig3_hop1_lit_wp (Γ : Env) :
           rw [Blocks.get]
           apply wp_while_state (id : Tup Val [i32, i64] → _)
             (fun st => lim.toNat - st.2.1.toNat)
-            (fun st m1 => st.2.1.toNat ≤ lim.toNat ∧
-              ∃ w2 : List (BitVec 32), w2.length = vs.work_stk2.length ∧
-                (Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2 ⋆ R) m1)
+            (fun st m1 => st.2.1.toNat ≤ lim.toNat ∧ Vig3Inv hp h vs R m1)
           · intro Jw hJw
             exact hJw (n1_0, 0#64, ()) m ⟨Nat.zero_le _, vs.work_stk2, rfl, hm⟩
           · intro Jw ⟨n1a, wi, ⟨⟩⟩ m1 ⟨hwi_le, w2a, hw2a, hm1⟩ hrecw
             dsimp only [id_eq] at hwi_le hrecw ⊢
             rw [Blocks.get]
+            dsimp only [Vig3BuildMem] at hm1
+            focus_slice .wstk at hm1
             sym =>
               fsteps_nogrp
               · ftactic =>
+                  unfocus_slice at hm1
                   apply wp_join_state (id : Tup Val [i32] → _)
-                    (fun _ m2 =>
-                      ∃ w2 : List (BitVec 32), w2.length = vs.work_stk2.length ∧
-                        (Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2 ⋆ R) m2)
+                    (fun _ m2 => Vig3Inv hp h vs R m2)
                   · intro Jwb ⟨n1b, ⟨⟩⟩ m2 ⟨w2b, hw2b, hm2⟩
-                    dsimp only [id_eq]
-                    rw [Blocks.get]
+                    dsimp only [id_eq]; rw [Blocks.get]
                     sym =>
                       fsteps_nogrp
                       · ftactic => bv_omega
@@ -239,6 +408,8 @@ public theorem vibesat_sbva_vig3_hop1_lit_wp (Γ : Env) :
                           · intro Jbin ⟨n1c, ⟨⟩⟩ m2 h2
                             dsimp only [id_eq]; rw [Blocks.get]; exact hJwb (n1c, ()) m2 h2
                           · intro Jbin hJbin
+                            have hm1_u := hm1
+                            focus_slice [.deg, .w2] at hm1
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
@@ -246,13 +417,17 @@ public theorem vibesat_sbva_vig3_hop1_lit_wp (Γ : Env) :
                                     (fun _ m2 => Vig3Inv hp h vs R m2)
                                   · intro Jpush ⟨n1c, ⟨⟩⟩ m2 ⟨w2c, hw2c, hm2⟩
                                     dsimp only [id_eq]; rw [Blocks.get]
+                                    dsimp only [Vig3BuildMem] at hm2
+                                    focus_slice .w2 at hm2
                                     sym => fsteps_nogrp; ftactic =>
                                     apply wp_join_state_pure (id : Tup Val [i32] → _)
                                       (fun _ => True)
                                     · intro Jsat ⟨nv, ⟨⟩⟩ _
                                       dsimp only [id_eq]; rw [Blocks.get]
                                       sym => fsteps_nogrp; ftactic =>
-                                      refine ⟨_, ?_, by framecalc⟩; omega
+                                      rename_i hm2'
+                                      unfocus_slice at hm2'
+                                      exact vig3Inv_of_ws_at hm2'
                                     · intro Jsat hJsat
                                       sym =>
                                         fsteps_nogrp
@@ -261,102 +436,21 @@ public theorem vibesat_sbva_vig3_hop1_lit_wp (Γ : Env) :
                                   · intro Jpush hJpush
                                     sym =>
                                       fsteps_nogrp
-                                      · ftactic => refine ⟨_, ?_, by framecalc⟩; omega
-                                      · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                                      · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                                      · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                              · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                              · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                      · ftactic =>
-                          apply wp_join_state (id : Tup Val [i32] → _)
-                            (fun _ m2 => Vig3Inv hp h vs R m2)
-                          · intro Jcl ⟨n1c, ⟨⟩⟩ m2 h2
-                            dsimp only [id_eq]; rw [Blocks.get]; exact hJwb (n1c, ()) m2 h2
-                          · intro Jcl hJcl
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  apply wp_join_state (id : Tup Val [i32] → _)
-                                    (fun _ m2 => Vig3Inv hp h vs R m2)
-                                  · intro Jcl2 ⟨n1c, ⟨⟩⟩ m2 h2
-                                    dsimp only [id_eq]; rw [Blocks.get]; exact hJcl (n1c, ()) m2 h2
-                                  · intro Jcl2 hJcl2
-                                    sym =>
-                                      fsteps_nogrp
                                       · ftactic =>
-                                          apply wp_while_state (id : Tup Val [i32, i32] → _)
-                                            (fun st => 8 - st.2.1.toNat)
-                                            (fun _ m2 => Vig3Inv hp h vs R m2)
-                                          · intro Jc hJc
-                                            exact hJc (n1a, 0#32, ()) m1 ⟨w2a, hw2a, hm1⟩
-                                          · intro Jc ⟨n1c, j, ⟨⟩⟩ m2 ⟨w2c, hw2c, hm2⟩ hrecc
-                                            dsimp only [id_eq] at hrecc ⊢; rw [Blocks.get]
-                                            sym =>
-                                              fsteps_nogrp
-                                              · ftactic =>
-                                                  apply wp_join_state (id : Tup Val [i32] → _)
-                                                    (fun _ m3 => Vig3Inv hp h vs R m3)
-                                                  · intro Jcb ⟨n1d, ⟨⟩⟩ m3 ⟨w2d, hw2d, hm3⟩
-                                                    dsimp only [id_eq]; rw [Blocks.get]
-                                                    sym =>
-                                                      fsteps_nogrp
-                                                      · ftactic =>
-                                                          have hj_lt : j.toNat < 8 := by bv_omega
-                                                          bv_omega
-                                                      · ftactic => exact ⟨w2d, hw2d, hm3⟩
-                                                  · intro Jcb hJcb
-                                                    sym =>
-                                                      fsteps_nogrp
-                                                      · ftactic =>
-                                                          exact bv64_dv_mul_csz_ne_zero _ _ _
-                                                            (by bv_omega) (by bv_omega)
-                                                      · ftactic =>
-                                                          apply wp_join_state_pure
-                                                            (id : Tup Val [i32] → _) (fun _ => True)
-                                                          · intro Jadd ⟨add32, ⟨⟩⟩ _
-                                                            dsimp only [id_eq]; rw [Blocks.get]
-                                                            apply wp_join_state
-                                                              (id : Tup Val [i32] → _)
-                                                              (fun _ m3 => Vig3Inv hp h vs R m3)
-                                                            · intro Jn1k ⟨n1e, ⟨⟩⟩ m3
-                                                                ⟨w2e, hw2e, hm3⟩
-                                                              dsimp only [id_eq]; rw [Blocks.get]
-                                                              sym => fsteps_nogrp; ftactic =>
-                                                              apply wp_join_state_pure
-                                                                (id : Tup Val [i32] → _)
-                                                                (fun _ => True)
-                                                              · intro Jsat ⟨nv, ⟨⟩⟩ _
-                                                                dsimp only [id_eq]; rw [Blocks.get]
-                                                                sym => fsteps_nogrp; ftactic =>
-                                                                refine ⟨_, ?_, by framecalc⟩; omega
-                                                              · intro Jsat hJsat
-                                                                sym =>
-                                                                  fsteps_nogrp
-                                                                  · ftactic => trivial
-                                                                  · ftactic => trivial
-                                                            · intro Jn1k hJn1k
-                                                              sym =>
-                                                                fsteps_nogrp
-                                                                · ftactic =>
-                                                                    refine ⟨_, ?_, by framecalc⟩
-                                                                    omega
-                                                                · ftactic => exact ⟨w2c, hw2c, hm2⟩
-                                                                · ftactic => exact ⟨w2c, hw2c, hm2⟩
-                                                                · ftactic => exact ⟨w2c, hw2c, hm2⟩
-                                                          · intro Jadd hJadd
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              · ftactic => trivial
-                                                              · ftactic => trivial
-                                                      · ftactic => exact ⟨w2c, hw2c, hm2⟩
-                                                      · ftactic => exact ⟨w2c, hw2c, hm2⟩
-                                              · ftactic => exact ⟨w2c, hw2c, hm2⟩
-                                      · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                                      · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                                      · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                                      · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                              · ftactic => exact ⟨w2a, hw2a, hm1⟩
-              · ftactic => exact hQ n1a w2a m1 hw2a (vig3BuildMem_to_arrSet hm1)
+                                          rename_i hm1'
+                                          unfocus_slice at hm1'
+                                          exact vig3Inv_of_ws_at hm1'
+                                      · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+                                      · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+                                      · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+                              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+                              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+                      · ftactic =>
+                          exact hop1_clause_wp hdeg_len har_len hw2_len hmx_lt hal_le hac_lt
+                            hcv_le hw2a hm1 (fun n1c m2 h2 => hJwb (n1c, ()) m2 h2)
+              · ftactic =>
+                unfocus_slice at hm1
+                exact hQ n1a w2a m1 hw2a (vig3BuildMem_to_arrSet hm1)
         · intro Jlim hJlim
           have h16 : (16 : BitVec 64).toNat = 16 := rfl
           sym =>
@@ -371,7 +465,6 @@ public theorem vibesat_sbva_vig3_hop1_lit_wp (Γ : Env) :
                   rw [← h16]; simpa [BitVec.toNat_setWidth] using hc
                 exact ⟨by rw [h16]; omega, by decide⟩
 
-set_option maxHeartbeats 400000 in
 public theorem vibesat_sbva_vig3_hop2_lit_wp (Γ : Env) :
     ∀ a m Q X, sbvaVig3Hop2Spec a m Q X → Func.wp Γ vibesat_sbva_vig3_hop2_lit_body a m Q X := by
   rintro ⟨hp, l1, v0, v1, w1, ⟨⟩⟩ m Q X ⟨h, vs, R, hb, hlen, hm_raw, hQ⟩
@@ -392,6 +485,8 @@ public theorem vibesat_sbva_vig3_hop2_lit_wp (Γ : Env) :
     rw [hset]; exact hm_raw)
   clear hm_raw
   unfold Func.wp vibesat_sbva_vig3_hop2_lit_body
+  dsimp only [Vig3BuildMem] at hm
+  focus_slice .wvec at hm
   sym =>
     fsteps_nogrp
     · ftactic => exact hret0
@@ -400,6 +495,7 @@ public theorem vibesat_sbva_vig3_hop2_lit_wp (Γ : Env) :
     · ftactic => exact hret0
     · ftactic => exact hret0
     · ftactic =>
+        unfocus_slice at hm
         have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.cur_vars_le
         have hl1_lt : l1.toNat < 2 * h.cur_vars.toNat := by bv_omega
         apply wp_join_state_pure (id : Tup Val [i64] → _)
@@ -410,20 +506,19 @@ public theorem vibesat_sbva_vig3_hop2_lit_wp (Γ : Env) :
           rw [Blocks.get]
           apply wp_while_state (id : Tup Val [i64] → _)
             (fun st => lim.toNat - st.1.toNat)
-            (fun st m1 => st.1.toNat ≤ lim.toNat ∧
-              ∃ w2 : List (BitVec 32), w2.length = vs.work_stk2.length ∧
-                (Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2 ⋆ R) m1)
+            (fun st m1 => st.1.toNat ≤ lim.toNat ∧ Vig3Inv hp h vs R m1)
           · intro Jw hJw
             exact hJw (0#64, ()) m ⟨Nat.zero_le _, vs.work_stk2, rfl, hm⟩
           · intro Jw ⟨wi, ⟨⟩⟩ m1 ⟨hwi_le, w2a, hw2a, hm1⟩ hrecw
             dsimp only [id_eq] at hwi_le hrecw ⊢
             rw [Blocks.get]
+            dsimp only [Vig3BuildMem] at hm1
+            focus_slice .wstk at hm1
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  apply wp_join0 (fun m2 =>
-                    ∃ w2 : List (BitVec 32), w2.length = vs.work_stk2.length ∧
-                      (Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2 ⋆ R) m2)
+                  unfocus_slice at hm1
+                  apply wp_join0 (Vig3Inv hp h vs R)
                   · rintro _ m2 ⟨w2b, hw2b, hm2⟩
                     sym =>
                       fsteps_nogrp
@@ -436,6 +531,8 @@ public theorem vibesat_sbva_vig3_hop2_lit_wp (Γ : Env) :
                           apply wp_join0 (Vig3Inv hp h vs R)
                           · rintro _ m2 h2; exact hJwb m2 h2
                           · intro Jbin hJbin
+                            have hm1_u := hm1
+                            focus_slice [.deg, .w2] at hm1
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
@@ -443,74 +540,23 @@ public theorem vibesat_sbva_vig3_hop2_lit_wp (Γ : Env) :
                                   · intro Jsat ⟨nv, ⟨⟩⟩ _
                                     dsimp only [id_eq]; rw [Blocks.get]
                                     sym => fsteps_nogrp; ftactic =>
-                                    refine ⟨_, ?_, by framecalc⟩; omega
+                                    rename_i hm1'
+                                    unfocus_slice at hm1'
+                                    exact vig3Inv_of_ws_at hm1'
                                   · intro Jsat hJsat
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic => trivial
                                       · ftactic => trivial
-                              · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                              · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                              · ftactic => exact ⟨w2a, hw2a, hm1⟩
+                              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+                              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
+                              · ftactic => exact ⟨w2a, hw2a, hm1_u⟩
                       · ftactic =>
-                          apply wp_join0 (Vig3Inv hp h vs R)
-                          · rintro _ m2 h2; exact hJwb m2 h2
-                          · intro Jcl hJcl
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  apply wp_join0 (Vig3Inv hp h vs R)
-                                  · rintro _ m2 h2; exact hJcl m2 h2
-                                  · intro Jcl2 hJcl2
-                                    sym =>
-                                      fsteps_nogrp
-                                      · ftactic =>
-                                          apply wp_while_state (id : Tup Val [i32] → _)
-                                            (fun st => 8 - st.1.toNat)
-                                            (fun _ m2 => Vig3Inv hp h vs R m2)
-                                          · intro Jc hJc
-                                            exact hJc (0#32, ()) m1 ⟨w2a, hw2a, hm1⟩
-                                          · intro Jc ⟨j, ⟨⟩⟩ m2 ⟨w2c, hw2c, hm2⟩ hrecc
-                                            dsimp only [id_eq] at hrecc ⊢; rw [Blocks.get]
-                                            sym =>
-                                              fsteps_nogrp
-                                              · ftactic =>
-                                                  apply wp_join0 (Vig3Inv hp h vs R)
-                                                  · rintro _ m3 ⟨w2d, hw2d, hm3⟩
-                                                    sym =>
-                                                      fsteps_nogrp
-                                                      · ftactic =>
-                                                          have hj_lt : j.toNat < 8 := by bv_omega
-                                                          bv_omega
-                                                      · ftactic => exact ⟨w2d, hw2d, hm3⟩
-                                                  · intro Jcb hJcb
-                                                    sym =>
-                                                      fsteps_nogrp
-                                                      · ftactic =>
-                                                          exact bv64_dv_mul_csz_ne_zero _ _ _
-                                                            (by bv_omega) (by bv_omega)
-                                                      · ftactic =>
-                                                          apply wp_join_state_pure
-                                                            (id : Tup Val [i32] → _) (fun _ => True)
-                                                          · intro Jsat ⟨nv, ⟨⟩⟩ _
-                                                            dsimp only [id_eq]; rw [Blocks.get]
-                                                            sym => fsteps_nogrp; ftactic =>
-                                                            refine ⟨_, ?_, by framecalc⟩; omega
-                                                          · intro Jsat hJsat
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              · ftactic => trivial
-                                                              · ftactic => trivial
-                                                      · ftactic => exact ⟨w2c, hw2c, hm2⟩
-                                                      · ftactic => exact ⟨w2c, hw2c, hm2⟩
-                                                      · ftactic => exact ⟨w2c, hw2c, hm2⟩
-                                              · ftactic => exact ⟨w2c, hw2c, hm2⟩
-                                      · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                                      · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                                      · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                                      · ftactic => exact ⟨w2a, hw2a, hm1⟩
-                              · ftactic => exact ⟨w2a, hw2a, hm1⟩
-              · ftactic => exact hQ w2a m1 hw2a (vig3BuildMem_to_arrSet hm1)
+                          exact hop2_clause_wp hdeg_len har_len hw2_len hmx_lt hal_le hac_lt
+                            hcv_le hw2a hm1 hJwb
+              · ftactic =>
+                unfocus_slice at hm1
+                exact hQ w2a m1 hw2a (vig3BuildMem_to_arrSet hm1)
         · intro Jlim hJlim
           have h8 : (8 : BitVec 64).toNat = 8 := rfl
           sym =>
@@ -554,21 +600,23 @@ public theorem vibesat_sbva_vig3_build_wp (Γ : Env)
         have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.cur_vars_le
         apply wp_while_state (id : Tup Val [i64] → _)
           (fun st => h.cur_vars.toNat - st.1.toNat)
-          (fun st m1 => st.1.toNat ≤ h.cur_vars.toNat ∧
-            ∃ w2 : List (BitVec 32), w2.length = vs.work_stk2.length ∧
-              (Vig3BuildMem hp h vs.watch_vec vs.repr vs.arena vs.watch_stk w2 ⋆ R) m1)
+          (fun st m1 => st.1.toNat ≤ h.cur_vars.toNat ∧ Vig3Inv hp h vs R m1)
         · intro J0 hJ0
           exact hJ0 (0#64, ()) m ⟨Nat.zero_le _, vs.work_stk2, rfl, hm⟩
         · intro J0 ⟨vi, ⟨⟩⟩ m1 ⟨hvi_le, w2_0, hw2_0, hm1⟩ hrec0
           dsimp only [id_eq] at hvi_le hrec0 ⊢
           rw [Blocks.get]
+          dsimp only [Vig3BuildMem] at hm1
+          focus_slice .w2 at hm1
           sym =>
             fsteps_nogrp
             · ftactic => bv_omega
             · ftactic =>
-                refine ⟨by bv_omega, _, ?_, by framecalc⟩
-                omega
+                rename_i hm1'
+                unfocus_slice at hm1'
+                exact ⟨by bv_omega, vig3Inv_of_ws_at hm1'⟩
             · ftactic =>
+                unfocus_slice at hm1
                 refine wp_call_of_spec _ _
                   (hHop1 (hp, f0, f0 >>> (1 : Nat), 0#32, ()) m1 _ X
                     ⟨h, vs.set .work_stk2 w2_0, R, hb, hlen_set w2_0 hw2_0,
@@ -607,6 +655,9 @@ public theorem vibesat_sbva_vig3_build_wp (Γ : Env)
                             exact hJh (0#32, ()) m3 ⟨Nat.zero_le _, w2_2, hw2_2', hm3⟩
                           · intro Jh ⟨hi, ⟨⟩⟩ m4 ⟨hhi_le, w2_3, hw2_3, hm4⟩ hrech
                             dsimp only [id_eq] at hhi_le hrech ⊢; rw [Blocks.get]
+                            have hm4_u := hm4
+                            dsimp only [Vig3BuildMem] at hm4
+                            focus_slice .w2 at hm4
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
@@ -630,7 +681,7 @@ public theorem vibesat_sbva_vig3_build_wp (Γ : Env)
                                                     (hHop2 _ m4 _ X
                                                       ⟨h, vs.set .work_stk2 w2_3, R, hb,
                                                        hlen_set w2_3 hw2_3,
-                                                       vig3BuildMem_to_arrSet hm4, ?_⟩)
+                                                       vig3BuildMem_to_arrSet hm4_u, ?_⟩)
                                                   intro w2_4 m5 hw2_4 hm5_a
                                                   have hw2_4' :
                                                       w2_4.length = vs.work_stk2.length :=
@@ -656,9 +707,9 @@ public theorem vibesat_sbva_vig3_build_wp (Γ : Env)
                                                   rw [hsi5] at hm6_a
                                                   exact hJw1 m6
                                                     ⟨w2_5, hw2_5', vig3BuildMem_of_arrSet hm6_a⟩
-                                              · ftactic => exact ⟨w2_3, hw2_3, hm4⟩
-                                      · ftactic => exact ⟨w2_3, hw2_3, hm4⟩
-                              · ftactic => exact hQ n1d w2_3 m4 hw2_3 (vig3BuildMem_to_arrSet hm4)
+                                              · ftactic => exact ⟨w2_3, hw2_3, hm4_u⟩
+                                      · ftactic => exact ⟨w2_3, hw2_3, hm4_u⟩
+                              · ftactic => exact hQ n1d w2_3 m4 hw2_3 (vig3BuildMem_to_arrSet hm4_u)
                         · intro Jc2 hJc2
                           sym =>
                             fsteps_nogrp

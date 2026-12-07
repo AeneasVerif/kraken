@@ -163,6 +163,11 @@ theorem getLsbD_bitsToBitVec (w : Nat) (f : Fin w → Bool) (i : Nat) :
   rw [BitVec.getLsbD_ofNat, bitsToNat_testBit]
   by_cases h : i < w <;> simp [h]
 
+theorem bitsToBitVec_getLsbD {w : Nat} (v : BitVec w) :
+    bitsToBitVec w (fun i : Fin w => v.getLsbD i.val) = v := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [getLsbD_bitsToBitVec]; simp [hi]
+
 theorem bitsToNat_getLsbD {w : Nat} (v : BitVec w) :
     bitsToNat w (fun i : Fin w => v.getLsbD i.val) = v.toNat := by
   have hlt : bitsToNat w (fun i : Fin w => v.getLsbD i.val) < 2 ^ w := by
@@ -175,10 +180,7 @@ theorem bitsToNat_getLsbD {w : Nat} (v : BitVec w) :
         have := ih (fun i => f ⟨i.val + 1, Nat.succ_lt_succ i.isLt⟩)
         rw [Nat.pow_succ]; cases f ⟨0, Nat.zero_lt_succ n⟩ <;> simp <;> omega
     exact hb w _
-  have hbv : bitsToBitVec w (fun i : Fin w => v.getLsbD i.val) = v := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    rw [getLsbD_bitsToBitVec]; simp [hi]
-  have hnat := congrArg BitVec.toNat hbv
+  have hnat := congrArg BitVec.toNat (bitsToBitVec_getLsbD v)
   unfold bitsToBitVec at hnat
   rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] at hnat
 
@@ -234,14 +236,16 @@ theorem unpackBits_injective {ws : List Nat} {a b : Bits ws.sum}
   have := congrArg packBits h
   simpa [packBits_unpackBits] using this
 
-private theorem array_ofFn_getD_lt_bp {α : Type} {n : Nat} (f : Fin n → α) (d : α)
+theorem array_getD_eq_getElem {α : Type} (a : Array α) (d : α) {i : Nat} (hi : i < a.size) :
+    a.getD i d = a[i]'hi := by
+  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hi]; rfl
+
+theorem array_ofFn_getD_lt {α : Type} {n : Nat} (f : Fin n → α) (d : α)
     {j : Nat} (hj : j < n) :
     (Array.ofFn f).getD j d = f ⟨j, hj⟩ := by
-  have hsz : j < (Array.ofFn f).size := by simp [hj]
-  change (if h : j < (Array.ofFn f).size then (Array.ofFn f)[j] else d) = _
-  simp only [hsz, ↓reduceDIte, Array.getElem_ofFn]
+  rw [array_getD_eq_getElem _ _ (by simp [hj]), Array.getElem_ofFn]
 
-private theorem array_append_getD_bp {α : Type} (a b : Array α) (d : α) (i : Nat) :
+theorem array_append_getD {α : Type} (a b : Array α) (d : α) (i : Nat) :
     (a ++ b).getD i d = if i < a.size then a.getD i d else b.getD (i - a.size) d := by
   rw [Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?]
   by_cases hi : i < a.size
@@ -278,12 +282,12 @@ theorem ResetSpec.toLatchResets_initOk :
     constructor
     · intro h j
       have h' := h ⟨w + j.val, by simp [List.sum_cons]⟩
-      rw [ResetSpec.toLatchResets, array_append_getD_bp, Array.size_replicate] at h'
+      rw [ResetSpec.toLatchResets, array_append_getD, Array.size_replicate] at h'
       have hnot : ¬ (w + j.val < w) := by omega
       simp only [hnot, ↓reduceIte, Nat.add_sub_cancel_left] at h'
       exact h'
     · intro h i
-      rw [ResetSpec.toLatchResets, array_append_getD_bp, Array.size_replicate]
+      rw [ResetSpec.toLatchResets, array_append_getD, Array.size_replicate]
       by_cases hlt : i.val < w
       · simp only [hlt, ↓reduceIte]
         have hrep : (Array.replicate w LatchReset.undef).getD i.val .undef = .undef := by
@@ -311,19 +315,19 @@ theorem ResetSpec.toLatchResets_initOk :
         rw [getLsbD_bitsToBitVec]
         simp only [hj, ↓reduceDIte]
         have h' := h ⟨j, by simp [List.sum_cons]; omega⟩
-        rw [ResetSpec.toLatchResets, array_append_getD_bp, Array.size_ofFn] at h'
-        simp only [hj, ↓reduceIte, array_ofFn_getD_lt_bp _ _ hj] at h'
+        rw [ResetSpec.toLatchResets, array_append_getD, Array.size_ofFn] at h'
+        simp only [hj, ↓reduceIte, array_ofFn_getD_lt _ _ hj] at h'
         cases hv : v.getLsbD j <;> simpa [hv, LatchReset.ofBool] using h'
       · have h' := h ⟨w + j.val, by simp [List.sum_cons]⟩
-        rw [ResetSpec.toLatchResets, array_append_getD_bp, Array.size_ofFn] at h'
+        rw [ResetSpec.toLatchResets, array_append_getD, Array.size_ofFn] at h'
         have hnot : ¬ (w + j.val < w) := by omega
         simp only [hnot, ↓reduceIte, Nat.add_sub_cancel_left] at h'
         exact h'
     · rintro ⟨hvEq, hrest⟩ i
-      rw [ResetSpec.toLatchResets, array_append_getD_bp, Array.size_ofFn]
+      rw [ResetSpec.toLatchResets, array_append_getD, Array.size_ofFn]
       by_cases hlt : i.val < w
       · simp only [hlt, ↓reduceIte]
-        rw [array_ofFn_getD_lt_bp _ _ hlt]
+        rw [array_ofFn_getD_lt _ _ hlt]
         have hbit : s i = v.getLsbD i.val := by
           have := congrArg (fun bv : BitVec w => bv.getLsbD i.val) hvEq
           rw [getLsbD_bitsToBitVec] at this
