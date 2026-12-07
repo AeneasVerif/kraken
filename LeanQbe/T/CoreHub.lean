@@ -261,6 +261,8 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Native.Arena
 public import LeanQbe.T.Native.CertBridge
+public import LeanQbe.T.Native.CtMem
+public import LeanQbe.T.Native.CtTrace
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Native.ExecConfigElab
 public import LeanQbe.T.Native.Image
