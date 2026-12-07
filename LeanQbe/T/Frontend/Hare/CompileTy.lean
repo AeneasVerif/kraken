@@ -342,14 +342,10 @@ theorem vals_tupVarsToArgs :
   | [], () => rfl
   | _ :: _, (_, xs) => congrArg (Prod.mk _) (vals_tupVarsToArgs xs)
 
-theorem vals_tupValsToImms :
+private theorem vals_tupValsToImms :
     ∀ {ts : List Ty} (xs : Tup LeanQbe.T.Val ts), vals (tupValsToImms xs) = xs
   | [], () => rfl
   | _ :: _, (_, xs) => congrArg (Prod.mk _) (vals_tupValsToImms xs)
-
-theorem vals_defaultArgs (ts : List Ty) :
-    vals (defaultArgs (V := LeanQbe.T.Val) ts) = defaultVals ts :=
-  vals_tupValsToImms (defaultVals ts)
 
 theorem valRel_projTupleArgs :
     ∀ {ts : List HareTy} {t : HareTy} (m : Member t ts)
@@ -398,7 +394,7 @@ theorem valRel_injectTaggedArgs :
       exact ⟨rfl, valRel_injectTaggedArgs m h⟩
 
 mutual
-  theorem valRel_encodeVal : ∀ (t : HareTy) (v : Val t), ValRel t v (encodeVal t v)
+  private theorem valRel_encodeVal : ∀ (t : HareTy) (v : Val t), ValRel t v (encodeVal t v)
     | .int _, _ => rfl
     | .bool, _ => rfl
     | .rune, _ => rfl
@@ -415,7 +411,7 @@ mutual
     | .struct _ _ fs, vs => valRelStruct_encodeStruct fs vs
     | .tagged ms, v => valRelTagged_encodeTagged ms v
 
-  theorem valRelTuple_encodeTuple :
+  private theorem valRelTuple_encodeTuple :
       ∀ (ts : List HareTy) (vs : ValTuple ts), ValRelTuple ts vs (encodeTuple ts vs)
     | [], () => trivial
     | t :: ts, (v, vs) => by
@@ -423,7 +419,7 @@ mutual
         rw [tupSplit_tupAppend]
         exact ⟨valRel_encodeVal t v, valRelTuple_encodeTuple ts vs⟩
 
-  theorem valRelStruct_encodeStruct :
+  private theorem valRelStruct_encodeStruct :
       ∀ (fs : StructFields) (vs : ValStruct fs), ValRelStruct fs vs (encodeStruct fs vs)
     | [], () => trivial
     | (_, t) :: fs, (v, vs) => by
@@ -431,7 +427,7 @@ mutual
         rw [tupSplit_tupAppend]
         exact ⟨valRel_encodeVal t v, valRelStruct_encodeStruct fs vs⟩
 
-  theorem valRelTagged_encodeTagged :
+  private theorem valRelTagged_encodeTagged :
       ∀ (ms : List HareTy) (v : ValTagged ms), ValRelTagged ms v (encodeTagged ms v)
     | [], v => nomatch v
     | [t], .inl v => valRel_encodeVal t v

@@ -716,7 +716,7 @@ private theorem fn_ctx_rel_cons {RF : ∀ as r, F₁ as r → F₂ as r → Prop
   | head => exact hf
   | tail _ hp' => exact hGf p hp'
 
-private theorem trel_zip_all {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop} :
+theorem trel_zip_all {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop} :
     ∀ {as : List α} {xs : Tup f as} {ys : Tup g as},
       TRel R xs ys → ∀ p ∈ Tup.zip xs ys, R p.1 p.2.1 p.2.2
   | [], _, _, .nil, _, hp => nomatch hp

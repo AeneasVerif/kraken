@@ -87,14 +87,6 @@ namespace IntTy
 /-- Corresponding `LeanQbe.T.Ty` bitvector type. -/
 @[reducible] def toQbeTy (it : IntTy) : LeanQbe.T.Ty := .bits it.width
 
-/-- Exact minimum representable mathematical integer. -/
-def minInt (it : IntTy) : Int :=
-  if it.isSigned then -(2 ^ (it.width - 1) : Int) else 0
-
-/-- Exact maximum representable mathematical integer. -/
-def maxInt (it : IntTy) : Int :=
-  if it.isSigned then (2 ^ (it.width - 1) : Int) - 1 else (2 ^ it.width : Int) - 1
-
 /-- Canonical type tag string used in FNV-1a Type ID hashing. -/
 def tagName : IntTy → String
   | .u8 => "u8"
@@ -466,18 +458,6 @@ def HareTy.stride (t : HareTy) : Nat := alignUp t.byteSize t.align
 
 /-- Payload byte offset for constituent `t` inside a tagged union (§6.6.15.3). -/
 def HareTy.taggedPayloadOffset (t : HareTy) : Nat := alignUp 4 t.align
-
-/-- Byte offset of element `m` inside a tuple starting from byte cursor `cursor`. -/
-def HareTy.tupleOffsetFrom (cursor : Nat) :
-    {ts : List HareTy} → {t : HareTy} → Member t ts → Nat
-  | t :: _, _, .here => alignUp cursor t.align
-  | hd :: _, _, .there m =>
-      let off := alignUp cursor hd.align
-      HareTy.tupleOffsetFrom (off + hd.byteSize) m
-
-/-- Byte offset of element `m` inside a tuple. -/
-def HareTy.tupleOffset {ts : List HareTy} {t : HareTy} (m : Member t ts) : Nat :=
-  HareTy.tupleOffsetFrom 0 m
 
 /-- Byte offset of field `m` inside a struct starting from byte cursor `cursor`. -/
 def HareTy.fieldOffsetFrom (packed : Bool) (cursor : Nat) :
