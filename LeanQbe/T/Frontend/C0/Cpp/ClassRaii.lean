@@ -358,6 +358,9 @@ private def matchParamRank (sym : SymbolTable) (paramTy : QualType) (arg : Typed
       | .ref inner =>
         let iTy := unwrapUnscopedEnumCR sym inner.ty
         sTy == iTy && (inner.isConst || !sVal.isConst)
+      | .rvalRef inner =>
+        let iTy := unwrapUnscopedEnumCR sym inner.ty
+        !arg.isLVal && sTy == iTy && (inner.isConst || !sVal.isConst)
       | .ptr pIn =>
         match sTy with
         | .ptr sIn => pIn.ty == sIn.ty && pIn.isConst == sIn.isConst
@@ -385,14 +388,24 @@ private def checkClassDtorAccessible (ctx : CheckCtx) (clsCanon : String) : Exce
         throw s!"cannot access private destructor '~{clsCanon}' outside class '{clsCanon}'"
 
 private def checkClassCopyableImpl (ctx : CheckCtx) (qt : QualType) : Except String Unit := do
-  if qt.isRef then return ()
+  if qt.isAnyRef then return ()
   if let some clsCanon := classNameOfQualType? ctx.sym qt then
     if let some ci := ctx.sym.classes.get? clsCanon then
+      if ci.hasMoveCtor then
+        return ()
       if ci.needsDtor then
         throw (s!"class '{clsCanon}' has a destructor and is non-copyable in C++0 " ++
           "(pass by 'T &' / 'T *' instead of copying by value)")
       if ci.ctors.any fun c => c.isDeleted && isCopyCtorSig clsCanon c.params then
         throw s!"class '{clsCanon}' has a deleted copy constructor and cannot be copied"
+
+private def ctorDominatesRVal (psA psB : List ParamDecl) (targs : List TypedExpr) : Bool :=
+  let pairs := (psA.take targs.length).zip ((psB.take targs.length).zip targs)
+  let noWorse := pairs.all fun (pa, (pb, a)) =>
+    if !a.isLVal then !(pb.ty.isRValRef && pa.ty.isRef) else true
+  let better := pairs.any fun (pa, (pb, a)) =>
+    !a.isLVal && pa.ty.isRValRef && pb.ty.isRef && pb.ty.stripRef.isConst
+  noWorse && better
 
 /-- Resolve the unique best-matching constructor in `ci` for `targs` (supporting default args,
 overloaded ctors, implicit default ctor, visibility, and `= delete`). -/
@@ -419,7 +432,9 @@ private def resolveCtorCall (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo
     throw (s!"no matching constructor for class '{ci.canonName}' with " ++
       s!"{targs.length} argument(s)")
   let bestRank := ranked.foldl (fun acc (r, _) => Nat.min acc r) 99
-  let winners := ranked.filter (·.1 == bestRank) |>.map (·.2)
+  let rawWinners := ranked.filter (·.1 == bestRank) |>.map (·.2)
+  let winners := rawWinners.filter fun c =>
+    !rawWinners.any fun other => ctorDominatesRVal other.params c.params targs
   let ctor ← match winners with
     | [w] => pure w
     | _ => throw s!"ambiguous constructor call for class '{ci.canonName}'"
@@ -466,7 +481,9 @@ private def resolveMethodOverload (chk : CheckExprFn) (ctx : CheckCtx) (ci : Cla
     throw (s!"no matching overload for method '{ci.canonName}::{methNm}' with " ++
       s!"{targs.length} argument(s)")
   let bestRank := ranked.foldl (fun acc (r, _) => Nat.min acc r) 99
-  let winners := ranked.filter (·.1 == bestRank) |>.map (·.2)
+  let rawWinners := ranked.filter (·.1 == bestRank) |>.map (·.2)
+  let winners := rawWinners.filter fun m =>
+    !rawWinners.any fun other => ctorDominatesRVal other.params m.params targs
   let winner ← match winners with
     | [w] => pure w
     | [w1, w2] =>
@@ -755,7 +772,8 @@ private partial def stmtHasThisExpr : CppStmt → Bool
   | .staticAssertStmt e _ | .tryStmt _ _ e | .tryVoidStmt e => exprHasThis e
   | .callStmt tgts _ _ args =>
     args.any exprHasThis || tgts.any fun | .lval lv => lvalHasThis lv | _ => false
-  | .ifStmt c t e? => exprHasThis c || stmtHasThisExpr t || (e?.map stmtHasThisExpr |>.getD false)
+  | .ifStmt c t e? | .ifConstexprStmt c t e? =>
+    exprHasThis c || stmtHasThisExpr t || (e?.map stmtHasThisExpr |>.getD false)
   | .whileStmt c b | .doWhileStmt b c => exprHasThis c || stmtHasThisExpr b
   | .forStmt i? c? st? b =>
     (i?.map stmtHasThisExpr |>.getD false) || (c?.map exprHasThis |>.getD false) ||
@@ -768,7 +786,7 @@ where
   exprHasThis : CppExpr → Bool
     | .thisExpr => true
     | .cast _ e | .staticCast _ e | .reinterpretCast _ e | .sizeofExpr e
-    | .unary _ e | .field e _ | .arrow e _ | .optSome _ e => exprHasThis e
+    | .unary _ e | .field e _ | .arrow e _ | .optSome _ e | .stdMove e => exprHasThis e
     | .binary _ l r | .index l r | .spanMake _ l r => exprHasThis l || exprHasThis r
     | .ternary c t f => exprHasThis c || exprHasThis t || exprHasThis f
     | .call _ _ as | .ctorCall _ as | .stdCall _ _ as | .tupleLit as => as.any exprHasThis
@@ -785,15 +803,21 @@ private def checkSigNoDtorByVal (sym : SymbolTable) (fnDesc : String) (params : 
     (retTy : QualType) : Except String Unit := do
   let dummyCtx : CheckCtx := { sym }
   for p in params do
-    if !p.ty.isRef then
+    if !p.ty.isAnyRef then
       checkClassCopyableImpl dummyCtx p.ty
       if let some cls := classNameOfQualType? sym p.ty then
         if let some ci := sym.classes.get? cls then
-          if !(ci.kind matches .regHandle _) then
+          let okByVal := (ci.kind matches .regHandle _) ||
+            ((ci.kind matches .sroa _) && ci.hasMoveCtor)
+          if !okByVal then
             throw (s!"parameter '{p.name.getD "_"}' of '{fnDesc}' cannot pass >8B class " ++
               s!"'{cls}' by value (use 'const {cls} &' or '{cls} &')")
-  if !retTy.isRef then
+  if !retTy.isAnyRef then
     checkClassCopyableImpl dummyCtx retTy
+    if let some cls := classNameOfQualType? sym retTy then
+      if let some ci := sym.classes.get? cls then
+        if ci.kind == .memOnly then
+          throw (s!"function '{fnDesc}' cannot return non-SROA class '{cls}' by value")
 
 private def mkMethodInitLocals (sym : SymbolTable) (fnDesc : String) (params : List ParamDecl)
     (isStatic : Bool) : Except String (List LocalVarInfo) := do
@@ -1043,6 +1067,7 @@ private partial def renameExpr (ren : Std.HashMap String String) (e : CppExpr) :
   | .methodCall o m as => .methodCall (renameExpr ren o) m (as.map (renameExpr ren))
   | .arrowMethodCall p m as => .arrowMethodCall (renameExpr ren p) m (as.map (renameExpr ren))
   | .ctorCall ty as => .ctorCall ty (as.map (renameExpr ren))
+  | .stdMove s => .stdMove (renameExpr ren s)
   | .stdCall fn ts as => .stdCall fn ts (as.map (renameExpr ren))
   | .optSome t v => .optSome t (renameExpr ren v)
   | .expOk t1 t2 v? => .expOk t1 t2 (v?.map (renameExpr ren))

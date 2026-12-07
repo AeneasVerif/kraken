@@ -18,6 +18,9 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
+public import LeanQbe.T.Frontend.C0.Cpp.Cxx17Sugar
+public import LeanQbe.T.Frontend.C0.Cpp.BoringContainers
+public import LeanQbe.T.Frontend.C0.Cpp.MoveSem
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -641,40 +644,58 @@ def mergeC0TranslationUnits (tus : List TranslationUnit) : Except String Transla
 
 /-! ## Public 7-Pass Compilation Entry Points -/
 
-/-- Run the complete 7-pass C++0 → `C0.TranslationUnit` compiler pipeline, uniting:
-* Pass 0: `Lexer` + `Parser`
-* Pass 1: `Mangle.resolveNamespacesAndCollect` + `ClassRaii.collectClasses` +
-  `ClassRaii.resolveAndMergeClasses` + `OverloadStd.collectOperators`
-* Pass 2: `StdTypes.expandSugar` (`TRY`, `TRY_VOID`, range-`for`, `std::swap`)
-* Pass 3: `ConstRef.checkAndResolveBodies` + `ClassRaii.checkClassBodies` with `fullHooks`
-* Pass 4: `ClassRaii.insertRaiiDtors` (all 8 deterministic lexical RAII exit paths)
-* Pass 5: `ClassRaiiLower.lowerClassesAndSroa` + `StdTypes.lowerStdTypesWithSym`
-* Pass 6: `ConstRef.lowerRefsAndEmitC0` (two-tier `T&` / `const T&` ABI) -/
-def compileCpp0ToC0 (src : String) (headers : Std.HashMap String String := {})
+private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
+    (headers : Std.HashMap String String := {})
     (extraHooks : ResolveHooks := {}) : Except String TranslationUnit := do
   -- Pass 0: Lex + Parse
   let unit0 ← parseCpp0 src headers
-  -- Pass 1: Namespaces + Classes + Overloads/Operators
-  let (unit1, sym1) ← resolveNamespacesAndCollect unit0
+  -- Pass 0.5: C++17 ergonomics (`namespace { }`, nested `C::Sub`, `using Base::Base`, constexpr)
+  let (unit0b, ceFns) ← preprocessCxx17 src tuIdx unit0
+  -- Pass 1a: Preliminary namespaces, aliases, constexprs & struct layouts
+  let (unit1a, sym1a) ← resolveNamespacesAndCollect unit0b
+  -- Pass 1b: Prune `if constexpr` dead branches & check `static_assert`s before typechecking
+  let unit1b ← pruneConstexprAndAsserts sym1a ceFns unit1a
+  -- Pass 1c: Unroll local `InplaceVector<T, N>` & monomorphize `UniquePtr<T>` / `Array<T>`
+  let (unit1, sym1, boringReg) ← lowerBoringContainers sym1a unit1b
+  -- Pass 1d: Classes + Move Semantics metadata + Overloads/Operators
   let sym2 ← collectClasses unit1 sym1
   let unit1m ← resolveAndMergeClasses sym2 unit1
-  let (unit1c, sym3) ← collectOperators unit1m sym2
-  -- Pass 2: Sugar expansion BEFORE Pass 3 & Pass 4 RAII
+  let (unit1mv, sym2b, moveTbl) ← collectMoveSemantics unit1m sym2
+  let (unit1c, sym3) ← collectOperators unit1mv sym2b
+  -- Pass 2: Sugar expansion (`TRY`, `TRY_VOID`, range-`for`, `std::swap`) BEFORE Pass 3 & 4 RAII
   let unit2 ← expandSugar sym3 unit1c
-  -- Pass 3: Unified bottom-up checking & resolution
-  let hooks := buildFullHooks extraHooks
+  -- Pass 3: Unified bottom-up checking, linear use-after-move verification & move lowering
+  let bHooks := buildBoringHooks boringReg
+  let hooks := (bHooks.compose moveHooks).compose (buildFullHooks extraHooks)
   let unit3a ← checkAndResolveBodies hooks sym3 unit2
   let unit3b ← checkClassBodies hooks sym3 unit3a
-  -- Pass 4: Deterministic lexical-scope RAII destructors
-  let unit4 ← insertRaiiDtors sym3 unit3b
+  let (unit3c, sym3b) ← checkAndLowerMoves hooks sym3 moveTbl unit3b
+  -- Pass 4: Deterministic lexical-scope RAII destructors + moved-from destructor suppression
+  let unit4a ← insertRaiiDtors sym3b unit3c
+  let unit4 := pruneMovedDtors sym3b unit4a
   -- Pass 5a: Lower classes, methods, ctors, dtors & SROA class locals (shielding std exprs)
   let (unit4Sh, shieldTbl) := shieldStdExprs unit4
-  let unit5aSh ← lowerClassesAndSroa sym3 unit4Sh
+  let (unit5aSh, sym4a) ← lowerClassesAndSroaWithSym sym3b unit4Sh
   let unit5a ← unshieldStdExprs shieldTbl unit5aSh
   -- Pass 5b: Lower optional/expected/span SROA tuples, wrapper structs & lazy std helpers
-  let (unit5b, sym5) ← lowerStdTypesWithSym sym3 unit5a
+  let (unit5b, sym5) ← lowerStdTypesWithSym sym4a unit5a
   -- Pass 6: Lower two-tier T& / const T& references & emit pure C0.TranslationUnit
   lowerRefsAndEmitC0 sym5 unit5b
+
+/-- Run the complete 7-pass C++0 → `C0.TranslationUnit` compiler pipeline, uniting:
+* Pass 0: `Lexer` + `Parser` + `Cxx17Sugar` (`namespace { }`, `constexpr` fns, `if constexpr`,
+  nested `C::Sub`, `using Base::Base`, `static_assert`)
+* Pass 1: `Mangle.resolveNamespacesAndCollect` + `BoringContainers.lowerBoringContainers` +
+  `ClassRaii.collectClasses` + `MoveSem.collectMoveSemantics` + `OverloadStd.collectOperators`
+* Pass 2: `StdTypes.expandSugar` (`TRY`, `TRY_VOID`, range-`for`, `std::swap`)
+* Pass 3: `ConstRef.checkAndResolveBodies` + `ClassRaii.checkClassBodies` +
+  `MoveSem.checkAndLowerMoves` (`checkMoveUseAfterMove` linear ownership checker)
+* Pass 4: `ClassRaii.insertRaiiDtors` + `MoveSem.pruneMovedDtors`
+* Pass 5: `ClassRaiiLower.lowerClassesAndSroaWithSym` + `StdTypes.lowerStdTypesWithSym`
+* Pass 6: `ConstRef.lowerRefsAndEmitC0` (two-tier `T&` / `const T&` ABI) -/
+def compileCpp0ToC0 (src : String) (headers : Std.HashMap String String := {})
+    (extraHooks : ResolveHooks := {}) : Except String TranslationUnit :=
+  compileCpp0ToC0AtIdx 0 src headers extraHooks
 
 /-- Separately compile multiple C++0 translation units `(source, headers)` through the full 7-pass
 pipeline and link them into a single `C0.TranslationUnit`. -/
@@ -682,7 +703,8 @@ def compileCpp0MultiToC0 (units : List (String × Std.HashMap String String))
     (extraHooks : ResolveHooks := {}) : Except String TranslationUnit := do
   if units.isEmpty then
     throw "compileCpp0MultiToC0: expected at least one C++0 translation unit"
-  let tus ← units.mapM fun (src, hdrs) => compileCpp0ToC0 src hdrs extraHooks
+  let tus ← units.zipIdx.mapM fun ((src, hdrs), idx) =>
+    compileCpp0ToC0AtIdx idx src hdrs extraHooks
   mergeC0TranslationUnits tus
 
 /-- Compile C++0 source with the full 7-pass pipeline and pretty-print desugared C0 source. -/
