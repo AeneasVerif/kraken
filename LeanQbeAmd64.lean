@@ -1,6 +1,8 @@
 module
 
 public import LeanQbe.T.CoreHub
+public import LeanQbe.T.Amd64.AigerBmcCert
+public import LeanQbe.T.Amd64.AigerWitnessCert
 public import LeanQbe.T.Amd64.Arisca
 public import LeanQbe.T.Amd64.AriscaCert
 public import LeanQbe.T.Amd64.AriscaCertFnApply
@@ -226,6 +228,7 @@ public import LeanQbe.T.Amd64.BitblastKbNvCdcl
 public import LeanQbe.T.Amd64.BitblastPlanFidelity
 public import LeanQbe.T.Amd64.CecCert
 public import LeanQbe.T.Amd64.CecCertKitten
+public import LeanQbe.T.Amd64.CecFrontDoor19Cert
 public import LeanQbe.T.Amd64.CecFrontDoorCert
 public import LeanQbe.T.Amd64.CecHybCert
 public import LeanQbe.T.Amd64.CecHybGuestCert
@@ -483,17 +486,27 @@ public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Art
 public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Core
 public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.KEntry
 public import LeanQbe.T.Examples.Cec.Build.Amd64.Art
+public import LeanQbe.T.Examples.Cec.Build.Amd64.Bmc
+public import LeanQbe.T.Examples.Cec.Build.Amd64.BmcEmitData
+public import LeanQbe.T.Examples.Cec.Build.Amd64.BmcLinked
 public import LeanQbe.T.Examples.Cec.Build.Amd64.Core
 public import LeanQbe.T.Examples.Cec.Build.Amd64.EmitData
 public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoor
+public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoor19
+public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoor19EmitData
+public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoor19Linked
 public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoorEmitData
 public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoorLinked
 public import LeanQbe.T.Examples.Cec.Build.Amd64.HybEmitData
 public import LeanQbe.T.Examples.Cec.Build.Amd64.HybLinked
 public import LeanQbe.T.Examples.Cec.Build.Amd64.Linked
+public import LeanQbe.T.Examples.Cec.Build.Amd64.Witness
 public import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.Art
+public import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.Bmc
 public import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.Core
 public import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.FrontDoor
+public import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.FrontDoor19
+public import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.Witness
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Arena
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone

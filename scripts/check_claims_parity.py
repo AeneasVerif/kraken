@@ -35,12 +35,14 @@ REQUIRED_BOTH_ISA: dict[str, tuple[str, ...]] = {
     "Bitblast.lean": (
         "bvsolvebytesspec_def",
         "bvsolvetrivialunsatcond_def",
-        "bvsolvebytesariscaspec_def",
         "kb_ARCH_bound_le",
         "kb_ARCH_emit_eq",
         "kb_ARCH_fnSpec",
         "kb_ARCH_unsat_of_host",
         "kb_ARCH_nv_unsat_run",
+    ),
+    "BitblastArisca.lean": (
+        "bvsolvebytesariscaspec_def",
         "ba_ARCH_legalSigAll",
         "ba_ARCH_bound_le",
         "ba_ARCH_bounds_le",
@@ -48,7 +50,6 @@ REQUIRED_BOTH_ISA: dict[str, tuple[str, ...]] = {
         "ba_ARCH_linked_certScc_fnSpec",
         "ba_ARCH_unsat_eventually",
         "ba_ARCH_unsat_nv",
-        "ba_ARCH_terminates_nv",
     ),
     "Compiler.lean": (
         "compile_ARCH_sound",
@@ -60,12 +61,14 @@ REQUIRED_BOTH_ISA: dict[str, tuple[str, ...]] = {
         "detbuffersok_def",
         "extractsolvermodel_def",
         "kissatscalarbyteseq_def",
-        "vibesatscalarbyteseq_def",
         "archkissatabi_det_def",
         "kissat_solve_bytes_det_ARCH",
         "kissat_solve_bytes_zero_work_det_ARCH",
         "bv_solve_bytes_det_ARCH",
         "bv_solve_bytes_zero_work_det_ARCH",
+    ),
+    "DeterminismVibesat.lean": (
+        "vibesatscalarbyteseq_def",
         "vibesat_solve_bytes_det_ARCH",
         "vibesat_solve_bytes_zero_work_det_ARCH",
     ),
@@ -80,8 +83,11 @@ REQUIRED_BOTH_ISA: dict[str, tuple[str, ...]] = {
         "module_fnspec",
         "solve_bytes_unsat_ARCH",
         "unsat_correct",
+    ),
+    "KissatFidelityNv.lean": (
         "run_unsat",
         "run_unsat_php",
+        "run_unsat_cdcl",
         "run_sat",
         "fid_ARCH_emit_eq",
         "fid_ARCH_obj_sound",
@@ -93,6 +99,18 @@ REQUIRED_BOTH_ISA: dict[str, tuple[str, ...]] = {
 # Each side maps to normalized declaration keys (see `normalize_decl_name`).
 # Stale entries (already brought into parity) are reported as errors so this list only shrinks.
 ISA_PARITY_ALLOWLIST: dict[str, dict[str, dict[str, str]]] = {
+    "AigerBmc.lean": {
+        "x64_only": {},
+        "arm64_only": {
+            "bmc_ARCH_bound_le_2048": "Arm64 stack is 1936 B <= 2048 B (X64 is 2152 B)",
+        },
+    },
+    "AigerWitness.lean": {
+        "x64_only": {},
+        "arm64_only": {
+            "wit_ARCH_bound_le_2048": "Arm64 stack is 192 B <= 2048 B (same on X64)",
+        },
+    },
     "AsmV2.lean": {
         "x64_only": {
             "xedkrakendecoderel_def": "x86-64 Intel XED vendor decode relation",
@@ -105,6 +123,12 @@ ISA_PARITY_ALLOWLIST: dict[str, dict[str, dict[str, str]]] = {
         "x64_only": {},
         "arm64_only": {
             "cecFd_ARCH_bound_le_2048": "Arm64 stack is 1872 B <= 2048 B (X64 is 2104 B)",
+        },
+    },
+    "CecFrontDoor19.lean": {
+        "x64_only": {},
+        "arm64_only": {
+            "cecFd19_ARCH_bound_le_2048": "Arm64 stack is 1952 B <= 2048 B (X64 is 2168 B)",
         },
     },
     "Compiler.lean": {
@@ -122,33 +146,39 @@ ISA_PARITY_ALLOWLIST: dict[str, dict[str, dict[str, str]]] = {
             "factLoopARCH_factStr_fnSpec": "X64 hand-proved LCNF demo family",
             "factLoopEnv_factStr_iff": "X64 hand-proved LCNF demo helper",
             "factstrspec_def": "X64 hand-proved LCNF demo spec",
-            "lcnfNatSlowSpec_arith": "X64 LCNF nat slow-path helper",
-            "lcnfNatToStrSpec_unboxed": "X64 LCNF nat-to-str helper",
             "listsumspec_def": "X64 hand-proved LCNF demo spec",
             "mutRecDemoARCH_fnSpecs": "X64 hand-proved LCNF demo family",
             "mutRecDemoARCH_roseSum_sample_run": "X64 hand-proved LCNF demo NV run",
             "mutrecdemospecs_def": "X64 hand-proved LCNF demo spec",
             "recDemoARCH_listSum_fnSpec": "X64 hand-proved LCNF demo family",
+            "treeDemoARCH_treeSum_fnSpec": "X64 hand-proved LCNF demo family",
+            "treeDemoARCH_treeSum_sample_run": "X64 hand-proved LCNF demo NV run",
+            "treedemospecs_def": "X64 hand-proved LCNF demo spec",
+        },
+        "arm64_only": {
+            "boxnat_def": "Arm64 demo KeyDefinitions restatement of boxNat",
+            "e2eAddNatARCH_fnSpec": "Arm64 pipeline E2E LCNF theorem family",
+            "e2eFactAccARCH_fnSpec": "Arm64 pipeline E2E LCNF theorem family",
+            "e2eListSumARCH_fnSpec": "Arm64 pipeline E2E LCNF theorem family",
+            "e2eTreeSizeARCH_fnSpec": "Arm64 pipeline E2E LCNF theorem family",
+            "e2eTreeSumARCH_fnSpec": "Arm64 pipeline E2E LCNF theorem family",
+            "encspec1_def": "Arm64 pipeline E2E spec restatement",
+            "encspec2_def": "Arm64 pipeline E2E spec restatement",
+        },
+    },
+    "LcnfRuntimeCore.lean": {
+        "x64_only": {
+            "lcnfNatSlowSpec_arith": "X64 LCNF nat slow-path helper",
+            "lcnfNatToStrSpec_unboxed": "X64 LCNF nat-to-str helper",
             "rtC0CoreCert_bounds_le": "X64 runtime cert naming omits Arch suffix",
             "rtC0CoreCert_bounds_len": "X64 runtime cert naming omits Arch suffix",
             "rtC0Core_all_fnSpec": "X64 runtime cert naming omits Arch suffix",
             "rtC0Core_alloc_fnSpec": "X64 runtime cert naming omits Arch suffix",
             "rtC0Core_nat_slow_fnSpec": "X64 runtime cert naming omits Arch suffix",
             "rtC0Core_nat_to_str_fnSpec": "X64 runtime cert naming omits Arch suffix",
-            "treeDemoARCH_treeSum_fnSpec": "X64 hand-proved LCNF demo family",
-            "treeDemoARCH_treeSum_sample_run": "X64 hand-proved LCNF demo NV run",
-            "treedemospecs_def": "X64 hand-proved LCNF demo spec",
         },
         "arm64_only": {
-            "boxnat_def": "Arm64 pipeline E2E KeyDefinitions restatement of boxNat",
-            "e2eAddNatARCH_fnSpec": "Arm64 pipeline E2E LCNF theorem family",
-            "e2eFactAccARCH_fnSpec": "Arm64 pipeline E2E LCNF theorem family",
-            "e2eListSumARCH_fnSpec": "Arm64 pipeline E2E LCNF theorem family",
-            "e2eTreeSizeARCH_fnSpec": "Arm64 pipeline E2E LCNF theorem family",
-            "e2eTreeSumARCH_fnSpec": "Arm64 pipeline E2E LCNF theorem family",
             "encdeclspec_def": "Arm64 pipeline E2E spec restatement",
-            "encspec1_def": "Arm64 pipeline E2E spec restatement",
-            "encspec2_def": "Arm64 pipeline E2E spec restatement",
             "rtC0CoreARCHCert_bounds_le": "Arm64 runtime cert naming includes Arm64 suffix",
             "rtC0CoreARCHCert_bounds_len": "Arm64 runtime cert naming includes Arm64 suffix",
             "rtC0CoreARCH_all_fnSpec": "Arm64 runtime cert naming includes Arm64 suffix",

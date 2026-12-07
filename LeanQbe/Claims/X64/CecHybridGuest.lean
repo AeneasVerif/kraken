@@ -159,9 +159,9 @@ theorem cecHyb_x64_guest_sound_of_host [hh : Host] (k_g k_h : Nat)
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" + 8) ⋆ R))
       ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
-  LeanQbe.T.Amd64.CecHybGuestCert.cecHyb_x64_guest_sound_of_host k_g k_h hc_g hc_h hu probPtr probLen
-    hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap m Rm R s ra hplen hhlen
-    hwlen hm hrdi hrsi hrdx hrcx hr8 hr9 hsp hmemS
+  LeanQbe.T.Amd64.CecHybGuestCert.cecHyb_x64_guest_sound_of_host k_g k_h hc_g hc_h hu probPtr
+    probLen hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap m Rm R s ra
+    hplen hhlen hwlen hm hrdi hrsi hrdx hrcx hr8 hr9 hsp hmemS
 
 /-- Closed arbitrary-`Host` SysV x64 accept soundness (`%rax = 20#64 → MiterEquiv`) + framing. -/
 theorem cecHyb_x64_guest_accept_sound [hh : Host] (k_g k_h : Nat)

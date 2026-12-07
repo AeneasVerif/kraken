@@ -1,7 +1,6 @@
 # Headline claims for LeanQbe.Claims.X64.Vibesat
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesatX64GuestBound_def
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesatWasmExtSig_def
-LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesatClosedHost_labelsUnique
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.x64Target_Defined_def
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.x64Target_FnSpec_def
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesatWasmExternSpec_def
@@ -13,7 +12,3 @@ LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesat_x64_entry_bound
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesat_x64_entry_bound_le
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesat_x64_linked_certScc_fnSpec
 LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesat_x64_linked_fnSpec
-LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesat_x64_closed_linked_fnSpec
-LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesat_x64_solve_bytes_unsat
-LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesat_x64_unsat_correct
-LeanQbe.Claims.X64.Vibesat LeanQbe.Claims.X64.Vibesat.vibesat_x64_run_unsat

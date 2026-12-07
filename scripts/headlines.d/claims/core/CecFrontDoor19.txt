@@ -1,0 +1,9 @@
+# Headline claims for LeanQbe.Claims.Core.CecFrontDoor19
+LeanQbe.Claims.Core.CecFrontDoor19 LeanQbe.Claims.Core.CecFrontDoor19.ResetCompat_def
+LeanQbe.Claims.Core.CecFrontDoor19 LeanQbe.Claims.Core.CecFrontDoor19.cecFd19Pair_moduleOk
+LeanQbe.Claims.Core.CecFrontDoor19 LeanQbe.Claims.Core.CecFrontDoor19.cecFd19Linked_moduleOk
+LeanQbe.Claims.Core.CecFrontDoor19 LeanQbe.Claims.Core.CecFrontDoor19.cecFd19LinkedMod_fns_length
+LeanQbe.Claims.Core.CecFrontDoor19 LeanQbe.Claims.Core.CecFrontDoor19.cec_check_aiger19_pair_linked_sound
+LeanQbe.Claims.Core.CecFrontDoor19 LeanQbe.Claims.Core.CecFrontDoor19.cec_fd19_hdr9_accept_nv
+LeanQbe.Claims.Core.CecFrontDoor19 LeanQbe.Claims.Core.CecFrontDoor19.cec_fd19_bjf_accept_nv
+LeanQbe.Claims.Core.CecFrontDoor19 LeanQbe.Claims.Core.CecFrontDoor19.cec_fd19_rst_mismatch_reject_nv

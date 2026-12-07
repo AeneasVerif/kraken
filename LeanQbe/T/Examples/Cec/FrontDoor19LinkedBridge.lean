@@ -516,7 +516,7 @@ theorem cec_fd19_nv_bjf_run_of_linked_cert (A : BenchAbi) [PostPairOk A.T] {maxB
   refine eventually_weaken _ _ _ _ ?_
     (nvFd19Case_run_witness A cert hb bjfNvCase fdAccept64 bjfNvCase_run)
   rintro st ⟨hpc, hret⟩
-  obtain ⟨h0, h1, rm, p, hB, hJ, hF, hC0, hC1, hP0, hP1, hrmp, hRst, hprob, hmit⟩ :=
+  obtain ⟨h0, h1, rm, p, hP0, hP1, hB, hJ, hF, hC0, hC1, hrmp, hRst, hprob, hmit⟩ :=
     fd19_nv_bjf_seq_equiv
   have hrmWf := parseRMap_wf hrmp
   obtain ⟨hI, hO⟩ := buildStepMiterProb_io hprob

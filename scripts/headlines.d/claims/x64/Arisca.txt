@@ -1,19 +1,10 @@
 # Headline claims for LeanQbe.Claims.X64.Arisca
 LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaCircuitProp_def
-LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.WasmMemInv_def
 LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.x64Target_Defined_def
 LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.x64Target_FnSpec_def
-LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaFullSolveAndCheckBytesSpec_def
 LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaCheckBytesSpec_def
 LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64_entry_bound
 LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.module_fnspec
 LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.check_bytes_x64_correct
 LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.check_bytes_x64_sound
 LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.x64_nonvacuous
-LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmFull_bounds_len
-LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmFull_bytes_bound_le
-LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmFull_linked_certScc_fnSpec
-LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmFull_bytes_eventually
-LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmGuest_stack_bound
-LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmGuest_linked_fnSpec
-LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmGuest_bytes_eventually

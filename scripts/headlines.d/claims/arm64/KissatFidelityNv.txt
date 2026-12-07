@@ -1,0 +1,9 @@
+# Headline claims for LeanQbe.Claims.Arm64.KissatFidelityNv
+LeanQbe.Claims.Arm64.KissatFidelityNv LeanQbe.Claims.Arm64.KissatFidelityNv.run_unsat
+LeanQbe.Claims.Arm64.KissatFidelityNv LeanQbe.Claims.Arm64.KissatFidelityNv.run_unsat_maxB
+LeanQbe.Claims.Arm64.KissatFidelityNv LeanQbe.Claims.Arm64.KissatFidelityNv.fid_arm64_emit_eq
+LeanQbe.Claims.Arm64.KissatFidelityNv LeanQbe.Claims.Arm64.KissatFidelityNv.fid_arm64_obj_sound
+LeanQbe.Claims.Arm64.KissatFidelityNv LeanQbe.Claims.Arm64.KissatFidelityNv.fid_arm64_obj_sound_aligned
+LeanQbe.Claims.Arm64.KissatFidelityNv LeanQbe.Claims.Arm64.KissatFidelityNv.run_unsat_php
+LeanQbe.Claims.Arm64.KissatFidelityNv LeanQbe.Claims.Arm64.KissatFidelityNv.run_unsat_cdcl
+LeanQbe.Claims.Arm64.KissatFidelityNv LeanQbe.Claims.Arm64.KissatFidelityNv.run_sat
