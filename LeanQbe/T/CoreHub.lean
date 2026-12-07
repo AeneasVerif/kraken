@@ -382,6 +382,8 @@ public import LeanQbe.T.SpillFast
 public import LeanQbe.T.SpillFlags
 public import LeanQbe.T.SpillRemat
 public import LeanQbe.T.SpillW62
+public import LeanQbe.T.Std.Alloc.Proofs.Lib.Bitmap256
+public import LeanQbe.T.Std.Alloc.Spec.SizeClass
 public import LeanQbe.T.StepSimp
 public import LeanQbe.T.TFlatShiftKit
 public import LeanQbe.T.TFlatShiftKitLemmas
