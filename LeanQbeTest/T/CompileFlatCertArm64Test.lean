@@ -47,12 +47,13 @@ noncomputable abbrev slice2Mod : Module := { fns := fixFns.drop 2 }
 
 linked_seg_cert! armCert1Legacy armTarget armLayout armLegalTarget armLabelClean
   legSlice1Mod (hints := live) (chunkSize := 1) (compileExt := true) (pruneExt := true)
+  (staged := false)
 linked_seg_cert! armCert1Flat armTarget armLayout armLegalTarget armLabelClean
   slice1Mod (hints := live) (chunkSize := 1) (compileExt := true) (pruneExt := true)
 
 linked_seg_cert! armCert2Legacy armTarget armLayout armLegalTarget armLabelClean
   legSlice2Mod (hints := live) (ext := armCert1Legacy.exportedExt) (chunkSize := 1)
-  (compileExt := true) (pruneExt := true)
+  (compileExt := true) (pruneExt := true) (staged := false)
 linked_seg_cert! armCert2Flat armTarget armLayout armLegalTarget armLabelClean
   slice2Mod (hints := live) (ext := armCert1Flat.exportedExt) (chunkSize := 1)
   (compileExt := true) (pruneExt := true)

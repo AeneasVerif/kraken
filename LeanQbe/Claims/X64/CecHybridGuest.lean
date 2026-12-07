@@ -5,12 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Amd64.CecHybGuestCert
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasm
 
 /-!
 # Closed Hybrid CEC v2 + 310-fn Wasm32 Guest Certificate on x86-64 (`CecHybridGuest`)
 
 **Assurance Level:** **Assembly** (Kraken SysV x86-64 assembly-level, layout-polymorphic over
-directives) composing the zero-recompilation `620`-fn host certificate `HybLinked.cecHybCert`
+directives) composing the zero-recompilation `584`-fn host certificate `HybLinked.cecHybCert`
 (`31120` B entry stack) with the closed `310`-fn compiled-C++ Wasm guest `guestX64CertScc`
 (`6352 B ≤ 30720 B` stack, `0` `ModuleOk` and `0` `decodeNormalizeAndLowerWasm` hypotheses).
 
@@ -23,6 +24,9 @@ directives) composing the zero-recompilation `620`-fn host certificate `HybLinke
    `"cec_check_bytes_hybrid"` terminates at `ra` with restored callee-saved registers / `rsp + 8`
    and hybrid/Wasm SFI framing, proving `%rax = 20#64 → MiterEquiv` and `%rax = 10#64 →
    MiterNonEquiv` with zero parametric guest hypotheses.
+3. `cecHyb_x64_guest_wasmBytes_decode` (`cecHyb_x64_guest_wasmBytes_size`): Kernel-proved
+   (`≤ std3`) `.wasm` provenance showing `guestWmWasmBytes` (`225,273` B) decodes, normalizes,
+   and lowers to `guestWm` (C++20→`.wasm` via `build_wasm.py` sits outside Lean).
 
 ## Trusted Definitions (TCB)
 * `Aig`, `CecMiter`, `MiterEquiv`, `MiterNonEquiv`, `CecProb`, `parseCecProb`, `bytesMem`,
@@ -42,6 +46,7 @@ namespace LeanQbe.Claims.X64.CecHybridGuest
 open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64
 open LeanQbe.T.Amd64.CecHybCert LeanQbe.T.Amd64.CecHybGuestCert
 open LeanQbe.T.Amd64.AriscaCertWasmFull LeanQbe.T.Amd64.AriscaCertWasmGuest
+open LeanQbe.T.Examples.Arisca.Build.GuestWm LeanQbe.T.Examples.Arisca.Build.GuestWmWasm
 open LeanQbe.T.Examples.Cec.Ref LeanQbe.T.Examples.Cec.Spec LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Spec.ArtBridge LeanQbe.T.Examples.Cec.Build.Amd64
 
@@ -246,6 +251,18 @@ theorem cecHyb_x64_guest_cex_sound [hh : Host] (k_g k_h : Nat)
   LeanQbe.T.Amd64.CecHybGuestCert.cecHyb_x64_guest_cex_sound k_g k_h hc_g hc_h hu probPtr probLen
     hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap m Rm R s ra hplen hhlen
     hwlen hm hrdi hrsi hrdx hrcx hr8 hr9 hsp hmemS
+
+/-- Kernel-checked `.wasm` binary provenance (`≤ std3`): `guestWmWasmBytes` (`225,273` B)
+decodes, normalizes, and lowers directly to `guestWm` (`guestX64CertScc`). -/
+theorem cecHyb_x64_guest_wasmBytes_decode :
+    decodeNormalizeAndLowerWasm coreNormCfg guestWmWasmBytes =
+      .ok (guestWm, lowerModule guestWm) :=
+  guestWm_decodeNormalizeAndLowerWasm
+
+/-- Exact canonical `.wasm` binary size (`225,273` bytes) for `guestWmWasmBytes`. -/
+theorem cecHyb_x64_guest_wasmBytes_size :
+    guestWmWasmBytes.size = 225273 :=
+  guestWmWasmBytes_size
 end
 
 /-- info: 'LeanQbe.Claims.X64.CecHybridGuest.x64Target_Defined_def' depends on axioms:
@@ -284,4 +301,12 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.X64.CecHybridGuest.cecHyb_x64_guest_cex_sound
+/-- info: 'LeanQbe.Claims.X64.CecHybridGuest.cecHyb_x64_guest_wasmBytes_decode'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.X64.CecHybridGuest.cecHyb_x64_guest_wasmBytes_decode
+/-- info: 'LeanQbe.Claims.X64.CecHybridGuest.cecHyb_x64_guest_wasmBytes_size'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.X64.CecHybridGuest.cecHyb_x64_guest_wasmBytes_size
 end LeanQbe.Claims.X64.CecHybridGuest

@@ -16,7 +16,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dLoop
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -254,7 +255,7 @@ private theorem nat_to_str_after_dec_wp (Γ : Env)
       StrCanon sObj → (rtC0Inv rt st' ⋆ lcnfObjMem sObj ⋆ R) m' → Q (s, ()) m') :
     wp Γ Q X (afterDecExpr rt tmp cnBv) m := by
   unfold afterDecExpr
-  c0_let_simp
+  lc_hstraight
   have h20mul : (20 * cnBv).toNat = 20 * cnBv.toNat := by
     rw [BitVec.toNat_mul, show (20 : BitVec 64).toNat = 20 from rfl,
       Nat.mod_eq_of_lt (by unfold mpzMaxLimbsNat at hcnLeMax; omega)]
@@ -297,7 +298,7 @@ private theorem nat_to_str_after_dec_wp (Γ : Env)
   refine nat_to_str_outer_div_wp Γ hcnPos hcnLeMax (by omega) hbufBs0L hlast hmOuter
     fun dlenBv tmpXsF bufBsF m5 hdlenEq hdlenPos hdlenMax htmpFL hbufFL hbufTake hm5 => ?_
   rw [hval] at hdlenEq hbufTake
-  c0_let_simp
+  lc_hstraight
   have hmStoreLen : (cell64 (buf + 8#64) 0#64 ⋆
       (rtC0Inv rt st3 ⋆ cell64 buf baHeaderWord ⋆ cell64 (buf + 16#64) (20#64 * cnBv) ⋆
         region (buf + 24#64 + BitVec.ofNat 64 (20 * cnBv.toNat))
@@ -307,7 +308,7 @@ private theorem nat_to_str_after_dec_wp (Γ : Env)
     framecalc [-FC.cell64_eq_bytes, -FC.region_open]
   have hstLen := store_cell64 dlenBv hmStoreLen
   rw [show (8 : BitVec 64) = 8#64 from rfl, wp_store]; dsimp only [Arg.val_var]
-  refine ⟨hstLen.1, ?_⟩; c0_let_simp
+  refine ⟨hstLen.1, ?_⟩; lc_hstraight
   apply wp_call_of_spec; apply hstr
   dsimp only [r2bStrAllocCapSpec, vals, Arg.val_var]
   have hadd1D : (dlenBv + 1#64).toNat = dlenBv.toNat + 1 := by
@@ -584,7 +585,7 @@ public theorem lcnf_nat_to_str_wp (Γ : Env)
       clear hm hmHeap
       rw [hfocusN, r2b_lcnfObjMem_mpz_eq hmpzTag, hnAddr] at hm'
       framecalc [-FC.cell64_eq_bytes]
-    c0_let_simp
+    lc_hstraight
     have hldMeta := loadVal_cell64 (a := n + 8#64) hmemLoad
     rw [show (8 : BitVec 64) = 8#64 from rfl]
     apply wp_load_of (v := nObj.mpzMeta) (by simpa [Arg.val_var] using hldMeta)

@@ -8,7 +8,8 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cpow2
 public import LeanQbe.T.Examples.Arisca.Src.Header
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 
@@ -57,7 +58,7 @@ private theorem coeff128_pow2_hi (n : Nat) (e : BitVec 32) (hge64 : 64 ≤ e.toN
 public theorem ar_cpow2_wp (Γ : Env) :
     ∀ xs m Q X, arCpow2Spec xs m Q X → Func.wp Γ ar_cpow2_body xs m Q X := by
   rintro ⟨cx, e, ⟨⟩⟩ m Q X ⟨s, R, hmasks, hm, hQ⟩
-  c0_hsteps
+  ar_hsteps
   · refine hQ _ _ ?_
     have hlt : e.toNat < 64 := hc
     have hlt128 : e.toNat < 128 := by omega

@@ -1,0 +1,5 @@
+(set-logic ALL)
+(declare-const x (_ BitVec 8))
+(assert (not (= (bvmul (bvsub x (_ bv16 8)) (bvadd x (_ bv16 8))) (bvmul x x))))
+(check-sat)
+(get-proof)

@@ -19,7 +19,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -41,7 +42,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -214,7 +214,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
   have hbj_arr : (wV + jV).toNat < outRefArr.length := by have := hBind.out_len; omega
   have hbj_ol : (wV + jV).toNat < olit.length := by omega
   dsimp only [sp0MiterBExpr]
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   have hmA_out : (array (t := i32) s.out_ref outRefArr ⋆
       (arCtxMem cx (Sp0LoopState s ptA qnA) ⋆ array (t := i32) s.bind bindArr ⋆
         array (t := i32) s.in_net inNetArr ⋆ array (t := i32) s.partner partnerArr ⋆
@@ -226,7 +226,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
   refine wp_load_arr32_idx (off := 0) (i := wV + jV) (hm := hmA_out) ?_ ?_ ?_
   · dsimp only [Sp0LoopState]; simp
   · simpa using hbj_arr
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let rfB := outRefArr[0 + (wV + jV).toNat]'(by simpa using hbj_arr)
   have hrfB_eq : rfB = outRefArr.getD (w + jV.toNat) 0#32 := by
     dsimp only [rfB]
@@ -242,7 +242,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
     intro hconstB
     refine hJ_thenB () mA ?_
     refine wp_unroll_group fun _ hEndB => ?_
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     have hmA_ol : (array (t := i32) s.olit olit ⋆
         (arCtxMem cx (Sp0LoopState s ptA qnA) ⋆ array (t := i32) s.bind bindArr ⋆
           array (t := i32) s.in_net inNetArr ⋆ array (t := i32) s.out_ref outRefArr ⋆
@@ -255,7 +255,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
     refine wp_load_arr32_idx (off := 0) (i := wV + jV) (hm := hmA_ol) ?_ ?_ ?_
     · dsimp only [Sp0LoopState]; simp
     · simpa using hbj_ol
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hlit1 : g.litVal (fun _ => false) (g.outs.getD (w + jV.toNat) 0) = true := by
         rw [hBind.miterOut_bit (fun _ => false) (hbj_toNat ▸ hbj_out) hconstB]
         have hol := holit_eq (w + jV.toNat) (by omega)
@@ -271,7 +271,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
         (fun h => by cases h) hWA hmA hFail
         (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
           hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1 hW1 hEv1 hm1 => by
-          c0_hsteps
+          ar_hsteps
           refine hRecStep (jV + 1#32) pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1 hjp1
             hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1 hW1 ?_ hm1
           intro ρ; refine miter_add_B (hEvA ρ) ?_
@@ -308,7 +308,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
         have h0 : g.outs.getD (w + jV.toNat) 0 = 0 := by omega
         rw [h0]; decide
       rw [hlit0]; simp [bv, BitVec.add_zero]
-  c0_hsplit
+  ar_hsplit
   · exact hToThenB (Or.inl (hrfB_eq ▸ hc))
   · have hrfB_ne : outRefArr.getD (w + jV.toNat) 0#32 ≠ cNone32 := hrfB_eq ▸ hc
     have hrfB_lt := ((hBind.out_ok (w + jV.toNat) (hbj_toNat ▸ hbj_out)).resolve_left
@@ -319,7 +319,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
       refine wp_unroll_group fun _ hEndB => ?_
       have hshB : (rfB >>> (1 : Nat)).toNat = rfB.toNat / 2 := by
         rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       · have hodd : (rfB &&& 1#32) ≠ 0#32 := hc
         refine sp0_call_addQ_wp Γ hAddQ 0 0 0 rfl rfl rfl rfl hptA hqnA hpc htc hqcap32 hpcap32
           hnnets hnn2 hp0A hp1A hp0_len hp1_len hqmA hqsA hqlA hqhA
@@ -327,7 +327,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
           (fun h => by cases h) hWA hmA hFail
           (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
             hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1 hW1 hEv1 hm1 => by
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             refine sp0_call_addQ_wp Γ hAddQ 1 (2 * (rfB >>> (1 : Nat)).toNat) 0 rfl
               (by change (2#32 * (rfB >>> 1#32)).toNat = 2 * (rfB >>> (1 : Nat)).toNat
                   rw [BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl,
@@ -340,7 +340,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
               (fun pt2 qn2 pool0_2 pool1_2 qm2 qs2 ql2 qh2 m2
                 hpt2 hqn2 hp0_2 hp1_2 hqm2 hqs2 hql2 hqh2 hSl2 hSorted2 hSig2
                 hW2 hEv2 hm2 => by
-                c0_hsteps
+                ar_hsteps
                 refine hRecStep (jV + 1#32) pt2 qn2 pool0_2 pool1_2 qm2 qs2 ql2 qh2 m2 hjp1
                   hpt2 hqn2 hp0_2 hp1_2 hqm2 hqs2 hql2 hqh2 hSl2 hSorted2 hSig2 hW2 ?_ hm2
                 intro ρ; refine miter_add_B (hEvA ρ) ?_
@@ -364,7 +364,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
           (fun h => by cases h) hWA hmA hFail
           (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
             hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1 hW1 hEv1 hm1 => by
-            c0_hsteps
+            ar_hsteps
             refine hRecStep (jV + 1#32) pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1 hjp1
               hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1 hW1 ?_ hm1
             intro ρ; refine miter_add_B (hEvA ρ) ?_
@@ -373,7 +373,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
             rw [hEv1', sp0_out_step_even_gen (-BitVec.ofNat w (2 ^ jV.toNat))
               (cSig g ρ bindArr) rfB heven hnlnh', hrfB_eq,
               hBind.out_sig ρ (hbj_toNat ▸ hbj_out) hrfB_ne])
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     have hmA_ol : (array (t := i32) s.olit olit ⋆
         (arCtxMem cx (Sp0LoopState s ptA qnA) ⋆ array (t := i32) s.bind bindArr ⋆
           array (t := i32) s.in_net inNetArr ⋆ array (t := i32) s.out_ref outRefArr ⋆
@@ -386,7 +386,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
     refine wp_load_arr32_idx (off := 0) (i := wV + jV) (hm := hmA_ol) ?_ ?_ ?_
     · dsimp only [Sp0LoopState]; simp
     · simpa using hbj_ol
-    c0_hsplit
+    ar_hsplit
     · have hncB : (olit.getD (w + jV.toNat) 0#32).toNat ≤ 1 := by
         rw [getD_eq_getElem olit 0#32 (by omega)]
         simpa [hw_eq, Nat.zero_add, Nat.mod_eq_of_lt hbj_32] using hc
@@ -399,11 +399,11 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
             array64 s.qh qhA ⋆ restQ ⋆
             (array (t := i32) s.olit olit ⋆ R))) mA := by
         framecalc using hmA
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       refine wp_load_arr32_idx (off := 0) (i := rfB >>> 1#32) (hm := hmA_rn)
         (by dsimp only [Sp0LoopState, rfB]; simp [Nat.zero_add, hbj_toNat])
         (by rw [← hrfB_eq] at hrfB_lt; simpa using Nat.lt_of_lt_of_le hrfB_lt hruleN_len) ?_
-      c0_hsplit
+      ar_hsplit
       · refine hToThenB (Or.inr ?_)
         have hol := holit_eq (w + jV.toNat) (by omega)
         omega
@@ -523,7 +523,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
   have hnout_eq : s.n_out.toNat = g.outs.length := hBind.out_eq
   dsimp only [ar_build_sp0_body]
   simp only [sp0FindTrue, sp0StepStraight]
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   refine wp_loop_group (fun (rem : Nat) (args : Tup Val [i32]) (mL : Mem 64) =>
       let ⟨jV, ⟨⟩⟩ := args
       jV.toNat ≤ w ∧ rem = w - jV.toNat ∧
@@ -554,7 +554,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
   · intro J1 rem ⟨jV, ⟨⟩⟩ mL hrec1
       ⟨hj_le, _, pt, qn, pool0C, pool1C, qmC, qsC, qlC, qhC,
         hpt, hqn, hp0C, hp1C, hqmC, hqsC, hqlC, hqhC, hSl, hSorted, hSig, hW, hEv, hmL⟩
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hj_lt : jV.toNat < w := by rw [hs_modW, ← hBind.out_eq]; simpa [Sp0LoopState] using hc
       have hj_out : jV.toNat < s.n_out.toNat := by omega
       have hj_arr : jV.toNat < outRefArr.length := by have := hBind.out_len; omega
@@ -580,7 +580,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
       have hnlnh' : coeff128 w nl nh = -BitVec.ofNat w (2 ^ jV.toNat) := by
         change coeff128 s.modW nl nh = -coeff128 s.modW l0 h0 at hnlnh
         rw [hw, hnlnh, ← hw, hlh0']
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       have hmL_out : (array (t := i32) s.out_ref outRefArr ⋆
           (arCtxMem cx (Sp0LoopState s pt qn) ⋆ array (t := i32) s.bind bindArr ⋆
             array (t := i32) s.in_net inNetArr ⋆ array (t := i32) s.partner partnerArr ⋆
@@ -591,7 +591,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
       refine wp_load_arr32_idx (off := 0) (i := jV) (hm := hmL_out) ?_ ?_ ?_
       · dsimp only [Sp0LoopState]; simp
       · simpa using hj_arr
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let rfA := outRefArr[0 + jV.toNat]'(by simpa using hj_arr)
       have hrfA_eq : rfA = outRefArr.getD jV.toNat 0#32 := by
         dsimp only [rfA]
@@ -642,7 +642,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
           intro hconstA
           refine hJ_thenA () mL ?_
           refine wp_unroll_group fun _ hEndA => ?_
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           have hmL_ol : (array (t := i32) s.olit olit ⋆
               (arCtxMem cx (Sp0LoopState s pt qn) ⋆ array (t := i32) s.bind bindArr ⋆
                 array (t := i32) s.in_net inNetArr ⋆ array (t := i32) s.out_ref outRefArr ⋆
@@ -655,7 +655,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
           refine wp_load_arr32_idx (off := 0) (i := jV) (hm := hmL_ol) ?_ ?_ ?_
           · dsimp only [Sp0LoopState]; simp
           · simpa using hj_ol
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · have hlit1 : g.litVal (fun _ => false) (g.outs.getD jV.toNat 0) = true := by
               rw [hBind.miterOut_bit (fun _ => false) hj_out hconstA]
               have hol := holit_eq jV.toNat (by omega)
@@ -671,7 +671,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
               (fun h => by cases h) hW hmL hFail
               (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
                 hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1 hW1 hEv1 hm1 => by
-                c0_hsteps
+                ar_hsteps
                 refine hJA () m1 ⟨pt1, qn1, pool0_1, pool1_1, qm1, qs1, ql1, qh1,
                   hpt1, hqn1, hp0_1, hp1_1, hqm1, hqs1, hql1, hqh1, hSl1, hSorted1, hSig1,
                   hW1, ?_, hm1⟩
@@ -704,7 +704,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
               have h0 : g.outs.getD jV.toNat 0 = 0 := by omega
               rw [h0]; decide
             rw [hlit0]; simp [bv, BitVec.add_zero]
-        c0_hsplit
+        ar_hsplit
         · exact hToThenA (Or.inl (hrfA_eq ▸ hc))
         · have hrfA_ne : outRefArr.getD jV.toNat 0#32 ≠ cNone32 := hrfA_eq ▸ hc
           have hrfA_lt := ((hBind.out_ok jV.toNat hj_out).resolve_left
@@ -713,7 +713,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
           have hToElseA : J_elseA () mL := by
             refine hJ_elseA () mL ?_
             refine wp_unroll_group fun _ hEndA => ?_
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             · have hodd : (rfA &&& 1#32) ≠ 0#32 := hc
               have hshA : (rfA >>> 1#32).toNat = rfA.toNat / 2 := by
                 change (rfA >>> (1 : Nat)).toNat = rfA.toNat / 2
@@ -724,7 +724,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
                 (fun h => by cases h) hW hmL hFail
                 (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
                   hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1 hW1 hEv1 hm1 => by
-                  c0_hsteps_nogrp
+                  ar_hsteps_nogrp
                   refine sp0_call_addQ_wp Γ hAddQ 1 (2 * (rfA >>> (1 : Nat)).toNat) 0 rfl
                     (by change (2#32 * (rfA >>> 1#32)).toNat = 2 * (rfA >>> (1 : Nat)).toNat
                         rw [BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl,
@@ -736,7 +736,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
                     (fun pt2 qn2 pool0_2 pool1_2 qm2 qs2 ql2 qh2 m2
                       hpt2 hqn2 hp0_2 hp1_2 hqm2 hqs2 hql2 hqh2 hSl2 hSorted2 hSig2
                       hW2 hEv2 hm2 => by
-                      c0_hsteps
+                      ar_hsteps
                       refine hJA () m2 ⟨pt2, qn2, pool0_2, pool1_2, qm2, qs2, ql2, qh2,
                         hpt2, hqn2, hp0_2, hp1_2, hqm2, hqs2, hql2, hqh2, hSl2, hSorted2, hSig2,
                         hW2, ?_, hm2⟩
@@ -763,7 +763,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
                 (fun h => by cases h) hW hmL hFail
                 (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
                   hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1 hW1 hEv1 hm1 => by
-                  c0_hsteps
+                  ar_hsteps
                   refine hJA () m1 ⟨pt1, qn1, pool0_1, pool1_1, qm1, qs1, ql1, qh1,
                     hpt1, hqn1, hp0_1, hp1_1, hqm1, hqs1, hql1, hqh1, hSl1, hSorted1, hSig1,
                     hW1, ?_, hm1⟩
@@ -773,7 +773,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
                   rw [hEv1', sp0_out_step_even_gen (BitVec.ofNat w (2 ^ jV.toNat))
                     (cSig g ρ bindArr) rfA heven hlh0', hrfA_eq,
                     hBind.out_sig ρ hj_out hrfA_ne])
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           have hmL_ol : (array (t := i32) s.olit olit ⋆
               (arCtxMem cx (Sp0LoopState s pt qn) ⋆ array (t := i32) s.bind bindArr ⋆
                 array (t := i32) s.in_net inNetArr ⋆ array (t := i32) s.out_ref outRefArr ⋆
@@ -786,7 +786,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
           refine wp_load_arr32_idx (off := 0) (i := jV) (hm := hmL_ol) ?_ ?_ ?_
           · dsimp only [Sp0LoopState]; simp
           · simpa using hj_ol
-          c0_hsplit
+          ar_hsplit
           · have hncA : (olit[0 + jV.toNat]'(by simpa using hj_ol)).toNat ≤ 1 := by
               simpa using hc
             have hmL_rn : (array (t := i32) s.rule_n ruleN ⋆
@@ -798,11 +798,11 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
                   array64 s.qh qhC ⋆ restQ ⋆
                   (array (t := i32) s.olit olit ⋆ R))) mL := by
               dsimp only [R0] at hmL; framecalc using hmL
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             refine wp_load_arr32_idx (off := 0) (i := rfA >>> 1#32) (hm := hmL_rn)
               (by dsimp only [Sp0LoopState, rfA]; simp)
               (by rw [← hrfA_eq] at hrfA_lt; simpa using Nat.lt_of_lt_of_le hrfA_lt hruleN_len) ?_
-            c0_hsplit
+            ar_hsplit
             · refine hToThenA (Or.inr ?_)
               have hol := holit_eq jV.toNat (by omega)
               have helem : olit[0 + jV.toNat]'(by simpa using hj_ol) =
@@ -835,7 +835,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
             simp only [sp0TargetEval, hspec2, ↓reduceIte])
           hqBack hmL hExitQ
   · intro J1 hJ1
-    c0_hsteps
+    ar_hsteps
     refine hJ1 w (0#32, ⟨⟩) m
       ⟨Nat.zero_le _, rfl, 0, 0, pool0, pool1, qm, qs, ql, qh,
         Nat.zero_le _, Nat.zero_le _, rfl, rfl, rfl, rfl, rfl, rfl,

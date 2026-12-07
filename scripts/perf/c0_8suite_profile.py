@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import datetime
+import hashlib
 import json
 import math
 import os
@@ -104,6 +105,7 @@ def _run(cmd: list[str], cwd: pathlib.Path | None = None, env: dict[str, str] | 
         cmd,
         cwd=str(cwd) if cwd else None,
         env=env,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         timeout=timeout,
@@ -115,6 +117,43 @@ def _run(cmd: list[str], cwd: pathlib.Path | None = None, env: dict[str, str] | 
             f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}"
         )
     return res
+
+
+def _csrc_digest(csrc: pathlib.Path) -> str:
+    return hashlib.sha256(csrc.read_bytes()).hexdigest()
+
+
+def _csrc_needs_cc(csrc: pathlib.Path, ko: pathlib.Path) -> tuple[bool, str]:
+    """Return `(needs_compile, sha256)` using content hash (immune to Lake hardlink mtimes)."""
+    digest = _csrc_digest(csrc)
+    stamp = ko.with_suffix(".o.sha256")
+    if ko.is_file() and stamp.is_file():
+        try:
+            if stamp.read_text(encoding="utf-8").strip() == digest:
+                return False, digest
+        except OSError:
+            pass
+    return True, digest
+
+
+def _compile_csrc_o1(
+    leanc_bin: str,
+    csrc: pathlib.Path,
+    ko: pathlib.Path,
+    digest: str,
+    root: pathlib.Path,
+    env: dict[str, str],
+    timeout: float = 600.0,
+) -> None:
+    tmp_o = ko.with_suffix(".o.tmp")
+    _run(
+        [leanc_bin, "-c", "-O1", "-DLEAN_EXPORTING", str(csrc), "-o", str(tmp_o)],
+        cwd=root,
+        env=env,
+        timeout=timeout,
+    )
+    os.replace(tmp_o, ko)
+    ko.with_suffix(".o.sha256").write_text(digest + "\n", encoding="utf-8")
 
 
 def _build_clang_suite_objs(
@@ -252,14 +291,20 @@ def _emit_leanqbe_sources(
     for s in SUITES_ALL:
         build_targets.extend(suite_mods[s])
 
-    lib_root = root / ".lake/build/lib/lean"
-    missing_oleans = [
-        m for m in dict.fromkeys(build_targets)
-        if not (lib_root / f"{m.replace('.', '/')}.olean").is_file()
-    ]
-    if missing_oleans:
+    unique_targets = list(dict.fromkeys(build_targets))
+    need_build = False
+    for arch in arches:
+        eb = (
+            emit_bin_cache.parent / f"{emit_bin_cache.name}_{arch}"
+            if emit_bin_cache is not None
+            else work_dir / "bin" / f"EmitCensus_{arch}"
+        )
+        if not eb.is_file():
+            need_build = True
+            break
+    if need_build:
         _run(
-            ["bash", str(root / "scripts/build_bounded.sh"), "-j", str(jobs), "-m", "24G", "-t", "1200", "--wfail", *missing_oleans],
+            ["bash", str(root / "scripts/build_bounded.sh"), "-j", str(jobs), "-m", "24G", "-t", "1200", "--wfail", *unique_targets],
             cwd=root,
             timeout=1200.0,
         )
@@ -471,28 +516,26 @@ def main (args : List String) : IO Unit := do
             ])
             probe_lean.write_text(probe_src, encoding="utf-8")
 
-            closure_out = _run(["lake", "env", "lean", str(probe_lean)], cwd=root, timeout=180.0).stdout
+            closure_out = _run(["lake", "env", "lean", str(probe_lean)], cwd=root, timeout=600.0).stdout
             mods = [ln[4:].strip() for ln in closure_out.splitlines() if ln.startswith("MOD ")]
             kir = root / ".lake/build/ir"
 
             emit_objs: list[str] = []
-            cc_jobs: list[tuple[pathlib.Path, pathlib.Path]] = []
+            cc_jobs: list[tuple[pathlib.Path, pathlib.Path, str]] = []
             missing_ir: list[str] = []
             for m in mods:
                 if not m.startswith(("LeanQbe", "Kraken")):
                     continue
                 rel = m.replace(".", "/")
-                oexp = kir / f"{rel}.c.o.export"
                 csrc = kir / f"{rel}.c"
-                if oexp.is_file():
-                    emit_objs.append(str(oexp))
-                elif csrc.is_file():
+                if csrc.is_file():
                     ko = emit_obj_dir / f"{m.replace('.', '_')}.o"
                     emit_objs.append(str(ko))
-                    if not ko.is_file():
-                        cc_jobs.append((csrc, ko))
+                    needs, digest = _csrc_needs_cc(csrc, ko)
+                    if needs:
+                        cc_jobs.append((csrc, ko, digest))
                 else:
-                    missing_ir.append(f"+{m}:o")
+                    missing_ir.append(f"+{m}:c")
 
             if missing_ir:
                 _run(
@@ -506,28 +549,28 @@ def main (args : List String) : IO Unit := do
                     if not m.startswith(("LeanQbe", "Kraken")):
                         continue
                     rel = m.replace(".", "/")
-                    oexp = kir / f"{rel}.c.o.export"
                     csrc = kir / f"{rel}.c"
-                    if oexp.is_file():
-                        emit_objs.append(str(oexp))
-                    else:
-                        ko = emit_obj_dir / f"{m.replace('.', '_')}.o"
-                        emit_objs.append(str(ko))
-                        if not ko.is_file():
-                            cc_jobs.append((csrc, ko))
+                    ko = emit_obj_dir / f"{m.replace('.', '_')}.o"
+                    emit_objs.append(str(ko))
+                    needs, digest = _csrc_needs_cc(csrc, ko)
+                    if needs:
+                        cc_jobs.append((csrc, ko, digest))
 
             if cc_jobs:
                 clean_env = {k: v for k, v in os.environ.items() if k not in ("CC", "LEAN_CC")}
                 with ThreadPoolExecutor(max_workers=jobs) as ex:
                     futs = [
                         ex.submit(
-                            _run,
-                            ["leanc", "-c", "-O2", "-DLEAN_EXPORTING", str(csrc), "-o", str(ko)],
-                            cwd=root,
-                            env=clean_env,
-                            timeout=120.0,
+                            _compile_csrc_o1,
+                            "leanc",
+                            csrc,
+                            ko,
+                            digest,
+                            root,
+                            clean_env,
+                            600.0,
                         )
-                        for csrc, ko in cc_jobs
+                        for csrc, ko, digest in cc_jobs
                     ]
                     for fut in futs:
                         fut.result()
@@ -535,9 +578,9 @@ def main (args : List String) : IO Unit := do
             emit_c = emit_obj_dir / f"EmitCensus_{arch}.c"
             emit_o = emit_obj_dir / f"EmitCensus_{arch}.o"
             clean_env = {k: v for k, v in os.environ.items() if k not in ("CC", "LEAN_CC")}
-            _run(["lake", "env", "lean", "-R", str(work_dir), "-c", str(emit_c), str(emit_lean)], cwd=root, timeout=180.0)
-            _run(["leanc", "-c", "-O2", str(emit_c), "-o", str(emit_o)], cwd=root, env=clean_env, timeout=120.0)
-            _run(["leanc", "-o", str(emit_bin), *emit_objs, str(emit_o)], cwd=root, env=clean_env, timeout=180.0)
+            _run(["lake", "env", "lean", "-R", str(work_dir), "-c", str(emit_c), str(emit_lean)], cwd=root, timeout=600.0)
+            _run(["leanc", "-c", "-O1", str(emit_c), "-o", str(emit_o)], cwd=root, env=clean_env, timeout=600.0)
+            _run(["leanc", "-o", str(emit_bin), *emit_objs, str(emit_o)], cwd=root, env=clean_env, timeout=600.0)
 
         _run([
             str(emit_bin),
@@ -546,7 +589,7 @@ def main (args : List String) : IO Unit := do
             "no-loop-align" if no_loop_align else "align",
             lrat_policy,
             str(qbe_dir / arch),
-        ], cwd=root, timeout=300.0)
+        ], cwd=root, timeout=900.0)
 
         for s in suites:
             out[arch][s] = qbe_dir / arch / f"{s.lower()}_qbe.s"

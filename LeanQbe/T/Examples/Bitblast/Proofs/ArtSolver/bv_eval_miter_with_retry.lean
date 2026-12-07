@@ -10,12 +10,12 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Driver.bv_eval_program
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
@@ -34,7 +34,6 @@ open Std Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
@@ -251,12 +250,14 @@ public theorem bv_eval_miter_with_retry_wp (Γ : Env)
               simpa [BitVec.ult, BitVec.toNat_ofNat] using hc
             clear hc
             c0_hstraight
+            refine FC.Head.head_wp_store rfl rfl
+              (c0_store_array8 (0#8 : BitVec 8) hmz (by omega)) fun mz' hmz' => ?_
+            c0_hstraight
             have hzi1 : (zi + 1#64).toNat = zi.toNat + 1 := by
               rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
                 Nat.mod_eq_of_lt (by omega)]
-            refine ihz (zi + 1#64) _ (by rw [hzi1]; omega)
-              ⟨by rw [hzi1]; omega, zs.set zi.toNat 0#8, by simp [hzs_len], ?_⟩
-            simpa using hm
+            refine ihz (zi + 1#64) mz' (by rw [hzi1]; omega)
+              ⟨by rw [hzi1]; omega, zs.set zi.toNat 0#8, by simp [hzs_len], hmz'⟩
           · clear hc
             have hreg_z : (region workBase 128 ⋆ Rzero) mz :=
               sep_mono (fun _ hx => by
@@ -317,14 +318,14 @@ public theorem bv_eval_miter_with_retry_wp (Γ : Env)
                   exact ih (bb <<< (1 : BitVec 64)) mj (by rw [hshl_nat]; omega)
                     ⟨by rw [hshl_nat]; omega, fun _ => by rw [hshl_nat]; omega, hmj⟩
             · intro Js hJs
-              c0_call hInit
+              c0_hcall hInit
               refine ⟨progBytes, vars, cwords, nodes, prog,
                 region (workBase + bb) (maxBbAvail.toNat - bb.toNat) ⋆ R,
                 rfl, hp, hprog_fit, by omega, hm_split, ?_, ?_⟩
               · intro _ cfg hdr ab so aw ht lp m1 hcfg_wb hcfg_av hoom1 hinv1 hm1
                 c0_hsplit
                 · clear hc
-                  c0_call hEval
+                  c0_hcall hEval
                   refine ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr,
                     ⟨countAtoms progBytes cfg.n_vars - 1, #[]⟩, ab, so, aw, ht, lp,
                     region (workBase + bb) (maxBbAvail.toNat - bb.toNat) ⋆ R,
@@ -348,7 +349,7 @@ public theorem bv_eval_miter_with_retry_wp (Γ : Env)
                 · intro cfg hdr ab so aw ht lp m1 hcfg_wb hcfg_av hoom1 hinv1 hm1
                   c0_hsplit
                   · clear hc
-                    c0_call hEval
+                    c0_hcall hEval
                     refine ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr,
                       ⟨countAtoms progBytes cfg.n_vars - 1, #[]⟩, ab, so, aw, ht, lp,
                       region (workBase + bb) (maxBbAvail.toNat - bb.toNat) ⋆ R,

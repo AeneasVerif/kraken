@@ -11,7 +11,6 @@ public import LeanQbe.T.Examples.Cec.Src.ConeSat
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.ConeGate
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -34,7 +33,6 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Ref.Tseitin

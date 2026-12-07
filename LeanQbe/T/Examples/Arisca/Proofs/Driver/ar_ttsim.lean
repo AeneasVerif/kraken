@@ -12,7 +12,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.FrameCalc
@@ -30,7 +31,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 open Std
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC
@@ -274,21 +274,21 @@ private theorem ar_ttsim_exit {Γ : LeanQbe.T.Env}
       array (t := i32) s.stk_p stkP ⋆ array (t := i32) s.memo_n memoN ⋆
       array64 s.memo_v memoV ⋆ Rrest)) m := by framecalc using hm
   have hlens := arCtxLengths_of_mem hm'
-  have hlnode_len := hlens.g_lnode; have hlmask_len := hlens.g_lmask; c0_hsteps_nogrp
+  have hlnode_len := hlens.g_lnode; have hlmask_len := hlens.g_lmask; ar_hsteps_nogrp
   refine wp_loop_group (fun rem ⟨fV, vV, jV, ⟨⟩⟩ m1 =>
       jV.toNat ≤ nleaf.toNat ∧ rem = nleaf.toNat - jV.toNat ∧ m1 = m ∧
       (fV = true → NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all (lit >>> 1).toNat vV)) ?_ ?_
-  · intro J1 rem ⟨fV, vV, jV, ⟨⟩⟩ m1 hrec1 ⟨hj_le, _, hm1, hf1⟩; subst m1; c0_hsteps_nogrp
+  · intro J1 rem ⟨fV, vV, jV, ⟨⟩⟩ m1 hrec1 ⟨hj_le, _, hm1, hf1⟩; subst m1; ar_hsteps_nogrp
     · have hj_lt : jV.toNat < nleaf.toNat := hc
       have hjp1 := bv32_add1_toNat (by omega : jV.toNat + 1 < 2 ^ 32)
       refine wp_join_group (fun ⟨f', v', ⟨⟩⟩ m2 => m2 = m ∧
           (f' = true → NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all (lit >>> 1).toNat v'))
         (fun _ ⟨f', v', ⟨⟩⟩ m2 ⟨hm2, hf'⟩ => by
-          subst m2; c0_hsteps
+          subst m2; ar_hsteps
           exact hrec1 (nleaf.toNat - (jV + 1).toNat) (f', v', jV + 1, ⟨⟩) m
             (by omega) ⟨by omega, rfl, rfl, hf'⟩)
         (fun Jj hJj => by
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · exact hJj (fV, vV, ⟨⟩) m ⟨rfl, hf1⟩
           · exact hJj (true, s.g_lmask[jV.toNat]'(by omega), ⟨⟩) m
               ⟨rfl, fun _ => nodeMaskOk_lnode_idx hj_lt (by omega) (by omega) hc⟩
@@ -296,22 +296,22 @@ private theorem ar_ttsim_exit {Γ : LeanQbe.T.Env}
     · refine wp_join_group (fun ⟨f2, v2, ⟨⟩⟩ m2 => m2 = m ∧
           (f2 = true → NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all (lit >>> 1).toNat v2))
         (fun _ ⟨f2, v2, ⟨⟩⟩ m2 ⟨hm2, hf2⟩ => by
-          subst m2; c0_hsteps_nogrp
+          subst m2; ar_hsteps_nogrp
           refine wp_loop_group (fun rem2 ⟨fM, vM, jM, ⟨⟩⟩ m3 =>
               jM.toNat ≤ nm.toNat ∧ rem2 = nm.toNat - jM.toNat ∧ m3 = m ∧ (fM = true →
                 NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all (lit >>> 1).toNat vM)) ?_ ?_
           · intro J2 rem2 ⟨fM, vM, jM, ⟨⟩⟩ m3 hrec2 ⟨hjM_le, _, hm3, hfM⟩; subst m3
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             · have hjM_lt : jM.toNat < nm.toNat := hc
               have hjMp1 := bv32_add1_toNat (by omega : jM.toNat + 1 < 2 ^ 32)
               refine wp_join_group (fun ⟨f', v', ⟨⟩⟩ m4 => m4 = m ∧ (f' = true →
                     NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all (lit >>> 1).toNat v'))
                 (fun _ ⟨f', v', ⟨⟩⟩ m4 ⟨hm4, hf'⟩ => by
-                  subst m4; c0_hsteps
+                  subst m4; ar_hsteps
                   exact hrec2 (nm.toNat - (jM + 1).toNat) (f', v', jM + 1, ⟨⟩) m
                     (by omega) ⟨by omega, rfl, rfl, hf'⟩)
                 (fun Jj2 hJj2 => by
-                  c0_hsteps_nogrp
+                  ar_hsteps_nogrp
                   · exact hJj2 (fM, vM, ⟨⟩) m ⟨rfl, hfM⟩
                   · have hmn_j : (BitVec.setWidth 64 jM).toNat < memoN.length := by
                       rw [bv64_sw_toNat]; omega
@@ -327,11 +327,11 @@ private theorem ar_ttsim_exit {Γ : LeanQbe.T.Env}
                         g.nodeVal ρ (s.g_lnode.getD j 0#32).toNat) →
                     vOut.toNat.testBit t = g.litVal ρ lit.toNat)
                 (fun _ ⟨vOut, ⟨⟩⟩ m4 ⟨hm4, hvOut⟩ => by
-                  subst m4; c0_hsteps; rw [hRrest] at hm
+                  subst m4; ar_hsteps; rw [hRrest] at hm
                   exact hQ true vOut stkN stkP memoN memoV m hsn hsp hmn hmv (fun _ => hvOut)
                     (ttsim_repack_mem hsn hsp hmn hm))
                 (fun Jo hJo => by
-                  c0_hsteps_nogrp
+                  ar_hsteps_nogrp
                   · refine hJo (~~~vM &&& all, ⟨⟩) m ⟨rfl, fun t ρ ht hall hleaf => ?_⟩
                     have hl := litVal_cond_mask g ρ lit vM all ht hall
                       (hfM hfM_t t ρ ht hall hleaf)
@@ -345,14 +345,14 @@ private theorem ar_ttsim_exit {Γ : LeanQbe.T.Env}
             · rw [hRrest] at hm
               exact hQ false 0#64 stkN stkP memoN memoV m hsn hsp hmn hmv (fun h => by cases h)
                 (ttsim_repack_mem hsn hsp hmn hm)
-          · intro J2 hJ2; c0_hsteps
+          · intro J2 hJ2; ar_hsteps
             exact hJ2 nm.toNat (f2, v2, 0#32, ⟨⟩) m ⟨Nat.zero_le _, rfl, rfl, hf2⟩)
         (fun J0 hJ0 => by
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · exact hJ0 (fV, vV, ⟨⟩) m ⟨rfl, hf1⟩
           · exact hJ0 (true, 0#64, ⟨⟩) m ⟨rfl, fun _ => by rw [hc]; exact nodeMaskOk_zero⟩
           · exact hJ0 (fV, vV, ⟨⟩) m ⟨rfl, hf1⟩)
-  · intro J1 hJ1; c0_hsteps
+  · intro J1 hJ1; ar_hsteps
     exact hJ1 nleaf.toNat (false, 0#64, 0#32, ⟨⟩) m
       ⟨Nat.zero_le _, rfl, rfl, fun h => by cases h⟩
 
@@ -488,7 +488,7 @@ private theorem ar_ttsim_memo {Γ : LeanQbe.T.Env}
   let b0 : BitVec 32 := (entry >>> ((32#64 : BitVec 64).toNat % 64)).setWidth 32
   have ha0_eq : a0 = aigLo32 entry := aigLo32_mask entry
   have hb0_eq : b0 = aigHi32 entry := aigHi32_shr entry
-  let an := a0 >>> 1; let bn := b0 >>> 1; c0_hsteps_nogrp
+  let an := a0 >>> 1; let bn := b0 >>> 1; ar_hsteps_nogrp
   refine wp_loop_group (fun remm (xs : Tup Val [i32, i64, i64, Ty.bool, Ty.bool]) mm =>
       match xs with
       | (jm, vaM, vbM, faM, fbM, PUnit.unit) =>
@@ -496,13 +496,13 @@ private theorem ar_ttsim_memo {Γ : LeanQbe.T.Env}
         (faM = true → NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all an.toNat vaM) ∧
         (fbM = true → NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all bn.toNat vbM)) ?_ ?_
   · intro Jm remm ⟨jm, vaM, vbM, faM, fbM, ⟨⟩⟩ mm hrecm ⟨hjm_le, _, hmm, hfaM, hfbM⟩
-    subst mm; c0_hsteps_nogrp
+    subst mm; ar_hsteps_nogrp
     · have hjm_lt : jm.toNat < nmV.toNat := hc
       have hjmp1 := bv32_add1_toNat (by omega : jm.toNat + 1 < 2 ^ 32)
       refine wp_join_group (TtsimNmInv g nleaf s all an.toNat ms) ?_ ?_
       · rintro _ ⟨va', fa', ⟨⟩⟩ m3 ⟨hm3, hfa'⟩; subst m3
         refine wp_join_group (TtsimNmInv g nleaf s all bn.toNat ms) ?_ ?_
-        · rintro _ ⟨vb', fb', ⟨⟩⟩ m4 ⟨hm4, hfb'⟩; subst m4; c0_hsteps
+        · rintro _ ⟨vb', fb', ⟨⟩⟩ m4 ⟨hm4, hfb'⟩; subst m4; ar_hsteps
           exact hrecm (nmV.toNat - (jm + 1).toNat) (jm + 1, va', vb', fa', fb', ⟨⟩) ms
             (by omega) ⟨by omega, rfl, rfl, hfa', hfb'⟩
         · intro Jmb hJmb
@@ -510,7 +510,7 @@ private theorem ar_ttsim_memo {Γ : LeanQbe.T.Env}
             rw [bv64_sw_toNat]; omega
           have hmv_j : (BitVec.setWidth 64 jm).toNat < memoV.length := by
             rw [bv64_sw_toNat]; omega
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · exact hJmb (vbM, fbM, ⟨⟩) ms ⟨rfl, hfbM⟩
           · exact hJmb (memoV[(BitVec.setWidth 64 jm).toNat]'hmv_j, true, ⟨⟩) ms
               ⟨rfl, fun _ => nodeMaskOk_memo_sw hmemo hjm_lt hmn_j hmv_j hc⟩
@@ -520,7 +520,7 @@ private theorem ar_ttsim_memo {Γ : LeanQbe.T.Env}
           rw [bv64_sw_toNat]; omega
         have hmv_j : (BitVec.setWidth 64 jm).toNat < memoV.length := by
           rw [bv64_sw_toNat]; omega
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · exact hJma (vaM, faM, ⟨⟩) ms ⟨rfl, hfaM⟩
         · exact hJma (memoV[(BitVec.setWidth 64 jm).toNat]'hmv_j, true, ⟨⟩) ms
             ⟨rfl, fun _ => nodeMaskOk_memo_sw hmemo hjm_lt hmn_j hmv_j hc⟩
@@ -536,7 +536,7 @@ private theorem ar_ttsim_memo {Γ : LeanQbe.T.Env}
             match xs with
             | (vbF, PUnit.unit) =>
               m4 = ms ∧ vbF = if b0 &&& 1 ≠ 0#32 then ~~~vbM &&& all else vbM) ?_ ?_
-        · rintro _ ⟨vbF, ⟨⟩⟩ m4 ⟨hm4, hvbF⟩; subst m4; c0_hsteps_nogrp
+        · rintro _ ⟨vbF, ⟨⟩⟩ m4 ⟨hm4, hvbF⟩; subst m4; ar_hsteps_nogrp
           · rw [hRrest] at hms
             exact hQ false 0#64 stkN stkP memoN memoV ms hsn hsp hmn hmv
               (fun h => by cases h) (ttsim_repack_mem hsn hsp hmn hms)
@@ -548,7 +548,7 @@ private theorem ar_ttsim_memo {Γ : LeanQbe.T.Env}
               rw [bv64_sw_toNat]; omega
             have hmv_nm : (BitVec.setWidth 64 nmV).toNat < memoV.length := by
               rw [bv64_sw_toNat]; omega
-            c0_hsteps
+            ar_hsteps
             refine hG28 (spV - 1, nmV + 1, nexpV, jm, ⟨⟩) _
               ⟨by rw [hspm1]; omega, by rw [hnmp1]; omega, hnexp_le, by rw [hspm1]; omega,
                stkN, stkP, memoN.set (BitVec.setWidth 64 nmV).toNat nd,
@@ -561,10 +561,10 @@ private theorem ar_ttsim_memo {Γ : LeanQbe.T.Env}
             exact nodeMaskOk_and ha hnd_gt hnd_le
               (by rw [← hentry, ← ha0_eq]; exact hfaM hfaT)
               (by rw [← hentry, ← hb0_eq]; exact hfbM hfbT)
-        · intro Jb2 hJb2; c0_hsteps_nogrp
+        · intro Jb2 hJb2; ar_hsteps_nogrp
           · exact hJb2 (~~~vbM &&& all, ⟨⟩) ms ⟨rfl, ttsim_neg_branch_t hc⟩
           · exact hJb2 (vbM, ⟨⟩) ms ⟨rfl, ttsim_neg_branch_f hc⟩
-      · intro Ja2 hJa2; c0_hsteps_nogrp
+      · intro Ja2 hJa2; ar_hsteps_nogrp
         · exact hJa2 (~~~vaM &&& all, ⟨⟩) ms ⟨rfl, ttsim_neg_branch_t hc⟩
         · exact hJa2 (vaM, ⟨⟩) ms ⟨rfl, ttsim_neg_branch_f hc⟩
     · rw [hRrest] at hms
@@ -573,7 +573,7 @@ private theorem ar_ttsim_memo {Γ : LeanQbe.T.Env}
     · rw [hRrest] at hms
       exact hQ false 0#64 stkN stkP memoN memoV ms hsn hsp hmn hmv
         (fun h => by cases h) (ttsim_repack_mem hsn hsp hmn hms)
-  · intro Jm hJm; c0_hsteps
+  · intro Jm hJm; ar_hsteps
     exact hJm nmV.toNat (0#32, va1, vb1, fa1, fb1, ⟨⟩) ms
       ⟨Nat.zero_le _, rfl, rfl,
        fun h => by dsimp only [an]; rw [ha0_eq]; exact hfa1 h,
@@ -623,13 +623,13 @@ private theorem ar_ttsim_eval {Γ : LeanQbe.T.Env}
         (fa = true → NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all an.toNat va) ∧
         (fb = true → NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all bn.toNat vb)) ?_ ?_
   · intro Je reme ⟨jE, va, vb, fa, fb, ⟨⟩⟩ me hrece ⟨hjE_le, _, hme, hfa, hfb⟩
-    subst me; c0_hsteps_nogrp
+    subst me; ar_hsteps_nogrp
     · have hjE_lt : jE.toNat < nleaf.toNat := hc
       have hjEp1 := bv32_add1_toNat (by omega : jE.toNat + 1 < 2 ^ 32)
       refine wp_join_group (TtsimNmInv g nleaf s all an.toNat ms) ?_ ?_
       · rintro _ ⟨va', fa', ⟨⟩⟩ m1 ⟨hm1, hfa'⟩; subst m1
         refine wp_join_group (TtsimNmInv g nleaf s all bn.toNat ms) ?_ ?_
-        · rintro _ ⟨vb', fb', ⟨⟩⟩ m2 ⟨hm2, hfb'⟩; subst m2; c0_hsteps
+        · rintro _ ⟨vb', fb', ⟨⟩⟩ m2 ⟨hm2, hfb'⟩; subst m2; ar_hsteps
           exact hrece (nleaf.toNat - (jE + 1).toNat)
             (jE + 1, va', vb', fa', fb', ⟨⟩) ms (by omega) ⟨by omega, rfl, rfl, hfa', hfb'⟩
         · intro Jb hJb
@@ -637,7 +637,7 @@ private theorem ar_ttsim_eval {Γ : LeanQbe.T.Env}
             rw [bv64_sw_toNat]; omega
           have hjE_lm : (BitVec.setWidth 64 jE).toNat < s.g_lmask.length := by
             rw [bv64_sw_toNat]; omega
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · exact hJb (vb, fb, ⟨⟩) ms ⟨rfl, hfb⟩
           · exact hJb (s.g_lmask[jE.toNat]'(by omega), true, ⟨⟩) ms
               ⟨rfl, fun _ => nodeMaskOk_lnode_idx hjE_lt (by omega) (by omega) hc⟩
@@ -647,7 +647,7 @@ private theorem ar_ttsim_eval {Γ : LeanQbe.T.Env}
           rw [bv64_sw_toNat]; omega
         have hjE_lm : (BitVec.setWidth 64 jE).toNat < s.g_lmask.length := by
           rw [bv64_sw_toNat]; omega
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · exact hJa (va, fa, ⟨⟩) ms ⟨rfl, hfa⟩
         · exact hJa (s.g_lmask[jE.toNat]'(by omega), true, ⟨⟩) ms
             ⟨rfl, fun _ => nodeMaskOk_lnode_idx hjE_lt (by omega) (by omega) hc⟩
@@ -661,17 +661,17 @@ private theorem ar_ttsim_eval {Γ : LeanQbe.T.Env}
           exact ar_ttsim_memo hRrest ha hmn_len hmv_len hsn hsp hmn hmv hsp_pos hsp_le
             hnm_le hnexp_le hnd_gt hnd_le hentry hmemo
             (fun h => ha0_eq ▸ hfa1 h) (fun h => hb0_eq ▸ hfb1 h) hms hQ hG28
-        · intro Jb0 hJb0; c0_hsteps_nogrp
+        · intro Jb0 hJb0; ar_hsteps_nogrp
           · exact hJb0 (vb, fb, ⟨⟩) ms ⟨rfl, hfb⟩
           · have hbn0 : bn = 0#32 := hc
             exact hJb0 (0#64, true, ⟨⟩) ms ⟨rfl, fun _ => by rw [hbn0]; exact nodeMaskOk_zero⟩
           · exact hJb0 (vb, fb, ⟨⟩) ms ⟨rfl, hfb⟩
-      · intro Ja0 hJa0; c0_hsteps_nogrp
+      · intro Ja0 hJa0; ar_hsteps_nogrp
         · exact hJa0 (va, fa, ⟨⟩) ms ⟨rfl, hfa⟩
         · have han0 : an = 0#32 := hc
           exact hJa0 (0#64, true, ⟨⟩) ms ⟨rfl, fun _ => by rw [han0]; exact nodeMaskOk_zero⟩
         · exact hJa0 (va, fa, ⟨⟩) ms ⟨rfl, hfa⟩
-  · intro Je hJe; c0_hsteps
+  · intro Je hJe; ar_hsteps
     exact hJe nleaf.toNat (0#32, 0#64, 0#64, false, false, ⟨⟩) ms
       ⟨Nat.zero_le _, rfl, rfl, (fun h => by cases h), (fun h => by cases h)⟩
 
@@ -696,7 +696,7 @@ public theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
     rw [show (BitVec.signExtend 64 0#32).toNat = 0 from rfl]; omega
   have h0_sp : (BitVec.signExtend 64 0#32).toNat < stkP0.length := by
     rw [show (BitVec.signExtend 64 0#32).toNat = 0 from rfl]; omega
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   refine wp_loop_group (fun rem ⟨spV, nmV, nexpV, ⟨⟩⟩ ms =>
       spV.toNat ≤ 160 ∧ nmV.toNat ≤ 64 ∧ nexpV.toNat ≤ 64 ∧
       rem = 3 * (64 - nexpV.toNat) + spV.toNat ∧
@@ -708,25 +708,25 @@ public theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
           array (t := i32) s.memo_n memoN ⋆ array64 s.memo_v memoV ⋆ Rrest) ms) ?_ ?_
   · intro Jw rem ⟨spV, nmV, nexpV, ⟨⟩⟩ ms hrec
       ⟨hsp_le, hnm_le, hnexp_le, hrem_eq, stkN, stkP, memoN, memoV, hsn, hsp, hmn, hmv, hmemo, hms⟩
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hsp_pos : 0 < spV.toNat := hc; have hspm1 := bv32_sub1_toNat hsp_pos
       have hsn_sp : (BitVec.setWidth 64 (spV - 1)).toNat < stkN.length := by
         rw [bv64_sw_toNat, hspm1]; omega
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let nd := stkN[(BitVec.setWidth 64 (spV - 1)).toNat]'hsn_sp
       refine wp_loop_group (fun remk ⟨known, j, ⟨⟩⟩ mk =>
           j.toNat ≤ nleaf.toNat ∧ remk = nleaf.toNat - j.toNat ∧ mk = ms) ?_ ?_
-      · intro Jk remk ⟨known, j, ⟨⟩⟩ mk hreck ⟨hj_le, _, hmk⟩; subst mk; c0_hsteps_nogrp
+      · intro Jk remk ⟨known, j, ⟨⟩⟩ mk hreck ⟨hj_le, _, hmk⟩; subst mk; ar_hsteps_nogrp
         · have hj_lt : j.toNat < nleaf.toNat := hc
           have hjp1 := bv32_add1_toNat (by omega : j.toNat + 1 < 2 ^ 32)
           have hj6 : (BitVec.setWidth 64 j).toNat < 6 := by rw [bv64_sw_toNat]; omega
           refine wp_join_group (fun ⟨_known', ⟨⟩⟩ mk' => mk' = ms)
             (fun _ ⟨known', ⟨⟩⟩ mk' hmk' => by
-              subst mk'; c0_hsteps
+              subst mk'; ar_hsteps
               exact hreck (nleaf.toNat - (j + 1).toNat) (known', j + 1, ⟨⟩) ms
                 (by omega) ⟨by omega, rfl, rfl⟩)
             (fun Jj hJj => by
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               · exact hJj (true, ⟨⟩) ms rfl
               · exact hJj (known, ⟨⟩) ms rfl)
         · refine wp_join_group (fun (_ : Tup Val [Ty.bool]) mk' => mk' = ms)
@@ -735,7 +735,7 @@ public theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
               refine wp_join_group (fun (_ : Tup Val [Ty.bool, i32]) mk'' => mk'' = ms)
                 (fun _ (xs2 : Tup Val [Ty.bool, i32]) mk'' hmk'' => by
                   rcases xs2 with ⟨known'', _j2, ⟨⟩⟩
-                  subst mk''; c0_hsteps_nogrp
+                  subst mk''; ar_hsteps_nogrp
                   · exact hrec (3 * (64 - nexpV.toNat) + (spV - 1).toNat)
                       (spV - 1, nmV, nexpV, ⟨⟩) ms (by omega)
                       ⟨by omega, hnm_le, hnexp_le, rfl, stkN, stkP, memoN, memoV,
@@ -760,7 +760,7 @@ public theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
                       rw [bv64_sw_toNat, ha.aig_len]; have := ha.m_eq; omega
                     have hsp_p : (BitVec.setWidth 64 (spV - 1)).toNat < stkP.length := by
                       rw [bv64_sw_toNat, hspm1]; omega
-                    c0_hsteps_nogrp
+                    ar_hsteps_nogrp
                     refine wp_join_group (fun (xs28 : Tup Val [i32, i32, i32, i32]) m2 =>
                         match xs28 with
                         | (sp2, nm2, nexp2, _u2, PUnit.unit) =>
@@ -776,14 +776,14 @@ public theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
                               Rrest) m2) ?_ ?_
                     · intro _ xs28 m2 h28
                       rcases xs28 with ⟨sp2, nm2, nexp2, _u2, ⟨⟩⟩
-                      rcases h28 with ⟨h1, h2, h3, hlt, rest⟩; c0_hsteps
+                      rcases h28 with ⟨h1, h2, h3, hlt, rest⟩; ar_hsteps
                       exact hrec (3 * (64 - nexp2.toNat) + sp2.toNat) (sp2, nm2, nexp2, ⟨⟩)
                         m2 hlt ⟨h1, h2, h3, rfl, rest⟩
                     · intro G28 hG28
                       have hstkP_set :
                           (stkP.set (BitVec.setWidth 64 (spV - 1)).toNat 1).length =
                             stkP0.length := by simp [hsp]
-                      c0_hsteps_nogrp
+                      ar_hsteps_nogrp
                       · exact hQ false 0#64 stkN
                           (stkP.set (BitVec.setWidth 64 (spV - 1)).toNat 1) memoN memoV m
                           hsn hstkP_set hmn hmv (fun h => by cases h)
@@ -820,7 +820,7 @@ public theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
                             ((stkP.set (BitVec.setWidth 64 (spV - 1)).toNat 1).set
                               (BitVec.setWidth 64 spV).toNat 0).length := by
                           rw [List.length_set, List.length_set, bv64_sw_toNat, hspp1]; omega
-                        c0_hsteps
+                        ar_hsteps
                         let stkN2 := (stkN.set (BitVec.setWidth 64 spV).toNat
                           (aNd >>> 1)).set (BitVec.setWidth 64 (spV + 1)).toNat (bNd >>> 1)
                         let stkP2 := ((stkP.set (BitVec.setWidth 64 (spV - 1)).toNat 1).set
@@ -843,39 +843,39 @@ public theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
                             rcases xs with ⟨sp2, nm2, nexp2, u2, ⟨⟩⟩; rw [← hrem_eq] at hxs
                             exact hG28 (sp2, nm2, nexp2, u2, ⟨⟩) m2 hxs))
                 (fun Jm hJm => by
-                  c0_hsteps_nogrp
+                  ar_hsteps_nogrp
                   · exact hJm (known', _, ⟨⟩) ms rfl
                   · refine wp_loop_group (fun remm ⟨knm, jm, ⟨⟩⟩ mm =>
                         jm.toNat ≤ nmV.toNat ∧ remm = nmV.toNat - jm.toNat ∧ mm = ms) ?_ ?_
                     · intro Jm2 remm ⟨knm, jm, ⟨⟩⟩ mm hrecm2 ⟨hjm_le, _, hmm⟩
-                      subst mm; c0_hsteps_nogrp
+                      subst mm; ar_hsteps_nogrp
                       · have hjm_lt : jm.toNat < nmV.toNat := hc
                         have hjmp1 := bv32_add1_toNat (by omega : jm.toNat + 1 < 2 ^ 32)
                         have hmn_j : (BitVec.setWidth 64 jm).toNat < memoN.length := by
                           rw [bv64_sw_toNat]; omega
                         refine wp_join_group (fun ⟨_kn', ⟨⟩⟩ mm' => mm' = ms)
                           (fun _ ⟨kn', ⟨⟩⟩ mm' hmm' => by
-                            subst mm'; c0_hsteps
+                            subst mm'; ar_hsteps
                             exact hrecm2 (nmV.toNat - (jm + 1).toNat) (kn', jm + 1, ⟨⟩) ms
                               (by omega) ⟨by omega, rfl, rfl⟩)
                           (fun Jj3 hJj3 => by
-                            c0_hsteps_nogrp
+                            ar_hsteps_nogrp
                             · exact hJj3 (true, ⟨⟩) ms rfl
                             · exact hJj3 (knm, ⟨⟩) ms rfl)
                       · exact hJm (knm, jm, ⟨⟩) ms rfl
-                    · intro Jm2 hJm2; c0_hsteps
+                    · intro Jm2 hJm2; ar_hsteps
                       exact hJm2 nmV.toNat (known', 0#32, ⟨⟩) ms ⟨Nat.zero_le _, rfl, rfl⟩))
             (fun J0 hJ0 => by
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               · exact hJ0 (known, ⟨⟩) ms rfl
               · exact hJ0 (true, ⟨⟩) ms rfl
               · exact hJ0 (known, ⟨⟩) ms rfl)
-      · intro Jk hJk; c0_hsteps
+      · intro Jk hJk; ar_hsteps
         exact hJk nleaf.toNat (false, 0#32, ⟨⟩) ms ⟨Nat.zero_le _, rfl, rfl⟩
     · change wp Γ Q X (ttsimExit cx lit nleaf all s.stk_n s.stk_p s.memo_n s.memo_v
           spV nmV nexpV) ms
       exact ar_ttsim_exit hRrest hnl hmn_len hmv_len hsn hsp hmn hmv hnm_le hmemo hms hQ
-  · intro Jw hJw; have hsn_0 : (BitVec.signExtend 64 0#32 * 4#64).toNat = 0 := rfl; c0_hsteps
+  · intro Jw hJw; have hsn_0 : (BitVec.signExtend 64 0#32 * 4#64).toNat = 0 := rfl; ar_hsteps
     refine hJw (3 * 64 + 1) (1#32, 0#32, 0#32, ⟨⟩) _
       ⟨by decide, by decide, by decide, rfl,
        stkN0.set 0 (lit >>> 1), stkP0.set 0 0, memoN0, memoV0,

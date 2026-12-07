@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectProc
-public import LeanQbe.T.Examples.GrindCheckers.WasmHost.FlatElab
+import LeanQbe.T.Examples.GrindCheckers.WasmHost.FlatElab
 meta import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectProc
 meta import LeanQbe.T.Examples.GrindCheckers.WasmHost.FlatElab
 

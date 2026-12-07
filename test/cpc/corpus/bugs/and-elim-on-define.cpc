@@ -1,0 +1,12 @@
+; `and_elim` applied to a conjunction that arrived from a *step* rather than an
+; `assume`.  cvc5 does this whenever the conjunction is a shared subterm:
+;   (define @t31 () (and @t28 @t20))
+; and the hypothesis for @t31 is stored as the `defn` atom, so `Tm.conjuncts`
+; sees one conjunct instead of two.
+; Fix: head-unfold the premise in Cpc/Check.lean's `.andElim` arm.
+(define @t0 () (>= 0 0))
+(define @t2 () (and (not @t0) @t0))
+(assume @a (not @t0))
+(assume @b @t0)
+(step @p1 @t2 :rule and_intro :premises (@a @b))
+(step @p2 @t0 :rule and_elim :premises (@p1) :args (1))

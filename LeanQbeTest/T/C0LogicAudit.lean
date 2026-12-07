@@ -6,7 +6,9 @@ meta import LeanQbe.T.Frontend.C0.ToFlat
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.SepTree
 import LeanQbe.T.Logic.SlabChain
 meta import LeanQbe.T.Logic.SlabChain
@@ -21,7 +23,7 @@ section
 # Audit Specification: C0 Frontend & Separation-Logic Proof Tooling
 
 This file exposes an auditor-facing summary of the C0 frontend elaboration guarantees,
-program-logic (`Func.wp` / `Prog`) rules, symbolic stepper (`C0Step` / `C0HeadStep` /
+program-logic (`Func.wp` / `Prog`) rules, symbolic stepper (`C0Step` / `FrameCalc.HeadCore` /
 `C0StepAttr`), separation-tree and slab layout automation (`SepTree` /
 `SlabChain`), and legality-preserving control/emission combinators
 (`ControlComb` / `LegalEmit`).
@@ -46,7 +48,7 @@ Every theorem here uses standard Lean logic without trust assumptions beyond
      `Func.spec_mono`, `wp_env_mono`), mutual-block closure (`closed_iff`), call-spec rule
      (`wp_call_of_spec`), group loop/join rules (`wp_loop_group`, `wp_join_group`), and
      array load/store separation rules (`wp_load_array`, `wp_store_array`).
-2. **C0 Frontend, `C0Step`, `C0HeadStep`, & `C0StepAttr`:**
+2. **C0 Frontend, `C0Step`, `FrameCalc.HeadCore`, & `C0StepAttr`:**
    - Every elaborated `TFlatFn` produces a well-formed `Fn` (`TFlatFn.toFn_wf`).
    - `Env.ofTable` tables satisfy `ModuleOk` via per-function `SpecEntry.Impl` proofs and
      propagate `noExit` uniformly (`Env.ofTable_moduleOk`, `Env.ofTable_of_mem`,
@@ -150,7 +152,7 @@ theorem audit_wp_store_arr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (.store v a k) m :=
   wp_store_array hb heq hi hm hk
 
-/-! ## 2. C0 Frontend, `C0Step`, `C0HeadStep`, & `C0StepAttr` -/
+/-! ## 2. C0 Frontend, `C0Step`, `FrameCalc.HeadCore`, & `C0StepAttr` -/
 
 #guard (Frontend.C0.compileC0Source [] "int64_t inc(int64_t x) { return x + 1; }").isOk
 #guard
@@ -189,16 +191,16 @@ theorem audit_specEntry_impl {Γ : Env} {fn : Fn} {spec : Spec fn.as fn.rs}
 
 theorem audit_hwp_add {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
-    {k : C0HeadStep.K1 rs (.bits n)} (ha : a.val = va) (hb : b.val = vb)
+    {k : FC.Head.K1 rs (.bits n)} (ha : a.val = va) (hb : b.val = vb)
     (h : wp Γ Q X (k (va + vb, ())) m) :
     wp Γ Q X (.let_ (Op.mk (OpCode.add (.bits n)) (a, b, ())) k) m :=
-  C0HeadStep.head_wp_add ha hb h
+  FC.Head.head_wp_add ha hb h
 
 theorem audit_hwp_load {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {t : Ty} {a : Arg Val i64} {addr : BitVec 64} {k : Val t → Expr Val Cont rs} {v : Val t}
     (ha : a.val = addr) (hl : loadVal m t addr = some v) (hk : wp Γ Q X (k v) m) :
     wp Γ Q X (.load t a k) m :=
-  C0HeadStep.head_wp_load ha hl hk
+  FC.Head.head_wp_load ha hl hk
 
 theorem audit_hwp_store {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {t : Ty} {v : Arg Val t} {a : Arg Val i64} {val : Val t} {addr : BitVec 64}
@@ -207,19 +209,19 @@ theorem audit_hwp_store {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m :
     (hstep : storeOk m t addr ∧ (P ⋆ R) (storeMem m t addr val))
     (hk : ∀ m', (P ⋆ R) m' → wp Γ Q X k m') :
     wp Γ Q X (.store v a k) m :=
-  C0HeadStep.head_wp_store hv ha hstep hk
+  FC.Head.head_wp_store hv ha hstep hk
 
 theorem audit_hwp_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {c : Arg Val .bool} {vc : Bool} {e₁ e₂ : Expr Val Cont rs}
     (hc : c.val = vc) (h₁ : vc = true → wp Γ Q X e₁ m)
     (h₂ : vc = false → wp Γ Q X e₂ m) :
     wp Γ Q X (.jnz c e₁ e₂) m :=
-  C0HeadStep.head_wp_jnz hc h₁ h₂
+  FC.Head.head_wp_jnz hc h₁ h₂
 
 theorem audit_hwp_ret {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {args : Tup (Arg Val) rs} {vs : Tup Val rs} (hvs : vals args = vs) (h : Q vs m) :
     wp Γ Q X (.ret args) m :=
-  C0HeadStep.head_wp_ret hvs h
+  FC.Head.head_wp_ret hvs h
 
 /-- Smoke verification that `c0_hsteps!` discharges a concrete straight-line `wp` goal
     over an `.add` + `.ret` residual automatically. -/

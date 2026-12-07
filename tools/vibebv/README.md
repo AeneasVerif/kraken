@@ -7,10 +7,15 @@ LeanQbe, wiring:
    hash-consed DAG lowerer, `BVP1` binary wire-format codec, and independent
    arbitrary-width `QF_BV` reference evaluator / SAT model checker.
 2. `build_vibebv_cli.sh` + `vibebv_bvp1_cli.c` — native ELF64 object builder
-   and guarded-`mmap` C99 runner linking LeanQbe's verified `Bitblast + Kissat`
+   and guarded-`mmap` C99 runner compiling LeanQbe's verified `Bitblast + Kissat`
    (`bv_solve_bytes`) and verified `Bitblast + WasmFull ARiSCA`
-   (`bv_solve_bytes_arisca`) kernels into `/tmp` (no binaries written into the
-   repository).
+   (`bv_solve_bytes_arisca`) IR kernels into `/tmp` (no binaries written into
+   the repository). Note that `build_vibebv_cli.sh` compiles the verified IR
+   dynamically via `Driver.compileFnFlatWith { copyWiden := false }` +
+   `AsmV2.emitElf64` rather than the pre-checked `KEmitData`/`AEmitData`
+   certificates, and `smt2_to_bvp1.py`, `vibebv_bvp1_cli.c`, ELF64 container
+   serialization, and host linking sit outside kernel proofs (every `sat` model
+   is checked at runtime against the original SMT-LIB2 AST).
 3. `vibebv.py` — end-to-end SMT-LIB2 `QF_BV` CLI supporting `--mode auto`
    (polynomial miter fast-path via `ARiSCA` with automatic fallback to
    `Bitblast + Kissat`), `--mode kissat`, `--mode arisca`, `--model`,

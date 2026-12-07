@@ -36,7 +36,7 @@ python3 -B tools/leanqbe_run/leanqbe_run.py run sumto 100
 
 Lists and smoke-runs the five curated newcomer packages under `examples/`:
 
-1. `wordloop` (`examples/wordloop`) — ~1,000-line 64-bit word language, PHOAS program logic,
+1. `wordloop` (`examples/wordloop`) — ~1,160-line 64-bit word language, PHOAS program logic,
    total interpreter, and zero-axiom `word_exec` Collatz proof.
 2. `collatz_onefile` (`examples/collatz_onefile`) — single-file QBE-IR Collatz specification,
    WP proof, `qbe_realize` native image, and `qbe_exec` proof tactic.
@@ -73,8 +73,10 @@ Supported `<INPUT>` forms:
   lowers to target assembly or ELF64.
 - **Built-in programs:** fast path via `leanqbe` / `leanqbe-arm64` (`--list-builtins` lists all).
 
-`--format asm` emits GNU/AT&T x86-64 or AArch64 assembly (`.s`); `--format elf` lowers directives
-through the pure-Lean vendor-table assemblers (`AsmV2`) to a verified ELF64 relocatable `.o`.
+`--format asm` emits GNU/AT&T x86-64 or AArch64 assembly (`.s`); `--format elf` emits an ELF64
+relocatable `.o` using `AsmV2`'s pure-Lean vendor-table instruction encoders (`Elf64` container
+serialization, live `Driver` passes, relocations `relocs ≠ []`, and unverified input
+parsing/elaboration sit outside per-binary kernel certificates).
 
 ### `wasm-check`
 
@@ -87,7 +89,7 @@ Decodes `<INPUT.wasm>` through `LeanQbe.T.Wasm` (strict core decoder or normaliz
 verifies `validateModule = true`, reports the SFI host-memory and auxiliary-state isolation
 contract (`WasmMemInv` / `WasmStateMemInv` and backing `LeanQbe.Claims.Core.WasmSfi` theorem),
 checks both direct `Module.checkAcyclic` and topological `wasmOrderAcyclic`, and optionally emits
-verified x86-64 or AArch64 assembly.
+x86-64 or AArch64 assembly via `Driver`.
 
 ### `verify-claims`
 

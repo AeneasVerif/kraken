@@ -13,12 +13,12 @@ public import LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proof for `bv_blast_add_into` (`Proofs.OpsDivCpop.bv_blast_add_into`)
@@ -40,6 +40,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
+
+attribute [local framecalc] bvHdrMem_eq_bytes
 
 section
 
@@ -596,61 +598,68 @@ public theorem bv_blast_add_into_wp (Γ : Env)
       out_off.toNat + w.toNat ≤ hdr.lits_len.toNat))
   apply wp_join_state0 FailP
   · intro _ _ ml ⟨hml, hbad⟩
-    simp only [Std.ExtHashMap.sep_assoc] at hml
-    c0_hfast_nogrp
-    let hdr' : BVHdrState := { hdr with oom := 1#32 }
-    have hoom' : hdr'.oom ≠ 0#32 := by dsimp [hdr']; decide
-    refine hpost false hdr' g aw ht litsPool m hdr_with_oom_aigFrame
-      (Aig.extends_rfl g) (by omega) (aigInv_with_lits_len_oom hinv hdr.lits_len 1#32) rfl
-      (fun _ _ => rfl) (fun _ => hoom') ⟨fun h => absurd h (by decide), fun hz => absurd hz hoom'⟩
-      (fun ho hl hc ha hb ho' _ _ => by
-        exfalso
-        rcases hbad with hne | hnot
-        · exact hne ho
-        · exact hnot ⟨hl, hc, ha, hb, ho'⟩)
-      (fun h => absurd h (by decide))
-      (by simpa only [← Std.ExtHashMap.sep_assoc, ofNat_1_32, hdr'] using hm)
+    clear hm
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        let hdr' : BVHdrState := { hdr with oom := 1#32 }
+        have hoom' : hdr'.oom ≠ 0#32 := by dsimp [hdr']; decide
+        refine hpost false hdr' g aw ht litsPool _ hdr_with_oom_aigFrame
+          (Aig.extends_rfl g) (by omega) (aigInv_with_lits_len_oom hinv hdr.lits_len 1#32) rfl
+          (fun _ _ => rfl) (fun _ => hoom')
+          ⟨fun h => absurd h (by decide), fun hz => absurd hz hoom'⟩
+          (fun ho hl hc ha hb ho' _ _ => by
+            exfalso
+            rcases hbad with hne | hnot
+            · exact hne ho
+            · exact hnot ⟨hl, hc, ha, hb, ho'⟩)
+          (fun h => absurd h (by decide)) (by framecalc)
   · intro J hJ
-    have hmr : (bvHdrMem h hdr ⋆ (array64 hdr.aig_ptr aw ⋆
-        (array (t := i32) hdr.ht_ptr ht ⋆ (array (t := i32) hdr.lits_ptr litsPool ⋆ R)))) m := by
-      framecalc
-    c0_hfast_nogrp
-    · exact hJ () m ⟨hm, Or.inl hc⟩
-    · have ho : hdr.oom = 0#32 := hc
-      clear hc
-      c0_hcall hΓ_ok
-      refine ⟨hdr, _, by framecalc using hmr, ?_⟩
-      dsimp only
-      c0_hsplit
-      · have hok_a := hc; clear hc
-        c0_hcall hΓ_ok
-        refine ⟨hdr, _, by framecalc using hmr, ?_⟩
-        dsimp only
-        c0_hsplit
-        · have hok_b := hc; clear hc
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hne : hdr.oom ≠ 0#32 := by bv_omega
+          c0_hfast_nogrp
+          exact hJ () m ⟨hm, Or.inl hne⟩
+      · ftactic =>
+          have ho : hdr.oom = 0#32 := by bv_omega
           c0_hcall hΓ_ok
-          refine ⟨hdr, _, by framecalc using hmr, ?_⟩
+          refine ⟨hdr, _, by framecalc, ?_⟩
           dsimp only
           c0_hsplit
-          · have hok_o := hc; clear hc
-            have hlencap : hdr.lits_len.toNat ≤ hdr.lits_cap.toNat := hok_a.1
-            have hptr : 0 < w.toNat → hdr.lits_ptr ≠ 0#64 := hok_a.2.1
-            have haw : a_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
-            have hbw : b_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
-            have how : out_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
-            obtain ⟨hwf_a, hwf_b, hdisj_a, hdisj_b⟩ := hwf ho hlencap hptr haw hbw how
-            c0_hstraight
-            exact bv_add_loop_wp Γ hΓ_xor hΓ_and hΓ_or hinv rfl hlcap ho hlencap haw hbw how
-              hwf_a hwf_b hdisj_a hdisj_b hm hpost
+          · have hok_a := hc; clear hc
+            c0_hcall hΓ_ok
+            refine ⟨hdr, _, by framecalc, ?_⟩
+            dsimp only
+            c0_hsplit
+            · have hok_b := hc; clear hc
+              c0_hcall hΓ_ok
+              refine ⟨hdr, _, by framecalc, ?_⟩
+              dsimp only
+              c0_hsplit
+              · have hok_o := hc; clear hc
+                have hlencap : hdr.lits_len.toNat ≤ hdr.lits_cap.toNat := hok_a.1
+                have hptr : 0 < w.toNat → hdr.lits_ptr ≠ 0#64 := hok_a.2.1
+                have haw : a_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
+                have hbw : b_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
+                have how : out_off.toNat + w.toNat ≤ hdr.lits_len.toNat := by omega
+                obtain ⟨hwf_a, hwf_b, hdisj_a, hdisj_b⟩ := hwf ho hlencap hptr haw hbw how
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    exact bv_add_loop_wp Γ hΓ_xor hΓ_and hΓ_or hinv rfl hlcap ho hlencap
+                      haw hbw how hwf_a hwf_b hdisj_a hdisj_b hm hpost
+              · have hno := hc; clear hc
+                c0_hfast_nogrp
+                exact hJ () m ⟨hm, Or.inr (fun ⟨_, _, _, _, h⟩ =>
+                  hno ⟨hok_a.1, hok_a.2.1, by omega⟩)⟩
+            · have hno := hc; clear hc
+              c0_hfast_nogrp
+              exact hJ () m ⟨hm, Or.inr (fun ⟨_, _, _, h, _⟩ =>
+                hno ⟨hok_a.1, hok_a.2.1, by omega⟩)⟩
           · have hno := hc; clear hc
             c0_hfast_nogrp
-            exact hJ () m ⟨hm, Or.inr (fun ⟨_, _, _, _, h⟩ => hno ⟨hok_a.1, hok_a.2.1, by omega⟩)⟩
-        · have hno := hc; clear hc
-          c0_hfast_nogrp
-          exact hJ () m ⟨hm, Or.inr (fun ⟨_, _, _, h, _⟩ => hno ⟨hok_a.1, hok_a.2.1, by omega⟩)⟩
-      · have hno := hc; clear hc
-        c0_hfast_nogrp
-        exact hJ () m ⟨hm, Or.inr (fun ⟨h1, h2, h3, _, _⟩ => hno ⟨h1, h2, by omega⟩)⟩
+            exact hJ () m ⟨hm, Or.inr (fun ⟨h1, h2, h3, _, _⟩ => hno ⟨h1, h2, by omega⟩)⟩
 
 end
 

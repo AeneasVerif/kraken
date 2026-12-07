@@ -4,8 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cec.Proofs.Full
-public import LeanQbe.T.Examples.Cec.KissatLink
+public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Cec.Spec.Core
 
 /-!
 # CEC v2 Miter, Parser & Module Definitions (`LeanQbe/Claims/Core/CecDefs.lean`)
@@ -19,14 +19,10 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Core.CecDefs
 
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
-open LeanQbe.T.Examples.Cec.Src.Module
 open LeanQbe.T.Examples.Cec.Spec
-open LeanQbe.T.Examples.Cec.Proofs.Full
-open LeanQbe.T.Examples.Cec.KissatLink
 
 public section
 

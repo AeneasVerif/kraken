@@ -17,7 +17,7 @@ meta import CecHost
 
 Unified Combinational Equivalence Checking (`CEC2`) showcase running on `LeanQbe.Attest.runExec`
 (`attest/LeanQbeAttest.lean`), written once with zero ISA / `LeanQbeNative` imports:
-1. `cecProc` (`LeanQbe.T.Examples.Native.CecProc`) is arch-free (`<= std3`, `523` functions:
+1. `cecProc` (`LeanQbe.T.Examples.Native.CecProc`) is arch-free (`<= std3`, `520` functions:
    Kissat 4.0.4 + Kitten + Bitblast Core + CEC v2 Core).
 2. `CecHost` optionally registers `@[native_realization]` for the host architecture on Linux
    x86-64 / AArch64 (`host/none` registers nothing, falling back seamlessly to `.interp`).

@@ -8,7 +8,7 @@ public import Kraken.Separation
 # Attributes for the C0 proof-scaling toolkit (`c0_load`, `c0_store`, `bv_c0`)
 
 Lean only allows an attribute to be used in modules that import the module registering it, so the
-attributes used by `LeanQbe.T.Logic.C0Step`, `LeanQbe.T.Logic.C0HeadStep`, and `c0_layout_lemmas!`
+attributes used by `LeanQbe.T.Logic.C0Step`, and `c0_layout_lemmas!`
 live here:
 
 * `@[c0_load]` / `@[c0_store]`: memory access lemmas of the shape

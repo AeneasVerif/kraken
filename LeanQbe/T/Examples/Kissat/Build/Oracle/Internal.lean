@@ -12,9 +12,8 @@ open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
   ("kissat_calc_max_vars", ["kissat_fixed_bytes"]),
-  ("kissat_init_arenas", ["kissat_init_ptrs"]),
   ("kissat_init_state_impl", ["kissat_calc_extend_cap", "kissat_calc_scratch_cap",
-      "kissat_fixed_bytes", "kissat_calc_max_vars", "kissat_zero_tables_part2"]),
+      "kissat_fixed_bytes"]),
   ("kissat_init_workspace", ["kissat_init_state"]),
   ("kissat_classify", ["kissat_get_watermark4", "kissat_set_watermark4"])
 ]

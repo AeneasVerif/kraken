@@ -13,7 +13,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -121,9 +122,9 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
   have hmHdr : (lcnfObjMem arrObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap childObjs ⋆ R)) m :=
     sep_cast hm (by ac_rfl)
   apply wp_load_of (r2_lcnfObjMem_load_header hmHdr)
-  c0_steps
+  lc_hsteps
   apply wp_load_of (arr_load_sz_mid hcanon hmHdr)
-  c0_steps
+  lc_hsteps
   apply wp_load_of (arr_load_cap_mid hcanon hmHdr)
   refine ensureExclCore_wp (init := 4) (maxc := arrMaxCap) (by decide) (by decide) (by decide)
     hcanon.2.2.2.2.2.2.1 hcanon.2.2.2.2.2.2.2 (fun hrc hfast => ?_)
@@ -198,9 +199,8 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
       have hiTo : (BitVec.ofNat 64 i).toNat = i := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi64]
       dsimp [Blocks.get]
-      c0_let_simp
-      refine wp_jnz_of (fun hc => ?_) (fun hc => ?_) <;>
-        (try simp only [Arg.val_var] at hc; c0_cond hc)
+      lc_hstraight
+      lc_hstep
       · have hcLt : i % 2 ^ 64 < arrObj.fields.length % 2 ^ 64 := by assumption
         have hlt : i < n := by rwa [Nat.mod_eq_of_lt hi64, hlenMod] at hcLt
         have hmArrMid : (lcnfObjMem arrObj ⋆
@@ -231,7 +231,7 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
               cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
               rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap (curChilds i) ⋆ R)) mL :=
           sep_cast hmSlot0 (by ac_rfl)
-        c0_steps
+        lc_hsteps
         try rw [bv64_8mul_eq_ofNat, Nat.mod_eq_of_lt hi64]
         apply wp_load_of hloadElem
         apply wp_join_group

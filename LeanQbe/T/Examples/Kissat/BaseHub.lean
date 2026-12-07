@@ -104,7 +104,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS81
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS82
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Decide
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Deduce
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Deduce.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Definition
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Dense
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports
@@ -312,6 +311,7 @@ public import LeanQbe.T.Examples.Kissat.PlainSearchLemmas1
 public import LeanQbe.T.Examples.Kissat.PlainSpec
 public import LeanQbe.T.Examples.Kissat.PlainSpec1
 public import LeanQbe.T.Examples.Kissat.PlainSpec2
+public import LeanQbe.T.Examples.Kissat.PlainStepTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.AnalyzeCoreSteps
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Basic

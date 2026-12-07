@@ -42,14 +42,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 
-/-! ## 1. Nodup Witnesses -/
-
-public theorem watchBaseArrs_nodup : watchBaseArrs.Nodup := by decide
-public theorem watchPushArrs_nodup : watchPushArrs.Nodup := by decide
-public theorem deleteBinaryArrs_nodup : deleteBinaryArrs.Nodup := by decide
-public theorem prioBinArrs_nodup : prioBinArrs.Nodup := by decide
-public theorem hasTernaryArrs_nodup : hasTernaryArrs.Nodup := by decide
-
 /-! ## 2. Push, Pop & Defragment Contracts -/
 
 /-- Canonical `ArrContract` for `kissat_push_watch(h, lit, w0, w1, cnt)` (`3` arrays). -/
@@ -104,11 +96,7 @@ public theorem pushWatchC_le : pushWatchC.toSpec.Le pushWatchSpec := by
   exact hPost (ok, ()) h' vs' m'
     ⟨rfl, ⟨wlen', wu', rfl⟩, hb', hlen', hsl', hoth, hok, hno⟩ hm'
 
-public theorem pushWatchC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchPushArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (pushWatchC.onFootprint big F W).Le pushWatchSpec := by
-  arr_widen pushWatchC using pushWatchC_le
+arr_contract_bundle! pushWatchC for pushWatchSpec
 
 /-- Canonical `ArrContract` for `kissat_push_watch_impl(h, lit, w0, w1, cnt)`. -/
 @[expose] public def pushWatchImplC : ArrContract [i64, i32, i32, i32, i32] [.bool] Unit :=
@@ -117,11 +105,7 @@ public theorem pushWatchC_widen {big : List ArrayFieldTag}
 public theorem pushWatchImplC_le : pushWatchImplC.toSpec.Le pushWatchImplSpec :=
   pushWatchC_le
 
-public theorem pushWatchImplC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchPushArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (pushWatchImplC.onFootprint big F W).Le pushWatchImplSpec :=
-  pushWatchC_widen hsub hnd hF
+arr_contract_bundle! pushWatchImplC for pushWatchImplSpec
 
 /-- Canonical `ArrContract` for `kissat_push_watch_slow(h, lit, w0, w1, cnt)`. -/
 @[expose] public def pushWatchSlowC : ArrContract [i64, i32, i32, i32, i32] [.bool] Unit :=
@@ -130,11 +114,7 @@ public theorem pushWatchImplC_widen {big : List ArrayFieldTag}
 public theorem pushWatchSlowC_le : pushWatchSlowC.toSpec.Le pushWatchSlowSpec :=
   pushWatchC_le
 
-public theorem pushWatchSlowC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchPushArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (pushWatchSlowC.onFootprint big F W).Le pushWatchSlowSpec :=
-  pushWatchC_widen hsub hnd hF
+arr_contract_bundle! pushWatchSlowC for pushWatchSlowSpec
 
 /-- Canonical `ArrContract` for `kissat_pop_watch(h, lit, cnt)` (`2` arrays). -/
 @[expose] public def popWatchC : ArrContract [i64, i32, i32] [] Unit where
@@ -172,11 +152,7 @@ public theorem popWatchC_le : popWatchC.toSpec.Le popWatchSpec := by
   intro wvec' wstk' wu' m' h' vs' hlen' hsl' hoth hoff hsz hslice hm'
   exact hPost () h' vs' m' ⟨rfl, ⟨wu', rfl⟩, hlen', hsl', hoth, hoff, hsz, hslice⟩ hm'
 
-public theorem popWatchC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchBaseArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (popWatchC.onFootprint big F W).Le popWatchSpec := by
-  arr_widen popWatchC using popWatchC_le
+arr_contract_bundle! popWatchC for popWatchSpec
 
 /-- Canonical `ArrContract` for `kissat_defrag_vectors(h)` (`3` arrays). -/
 @[expose] public def defragVectorsC : ArrContract [i64] [] Unit where
@@ -206,11 +182,7 @@ public theorem defragVectorsC_le : defragVectorsC.toSpec.Le defragVectorsSpec :=
   intro wvec' wstk' wsort' wlen' m' h' vs' hb' hlen' hsl' hpos hpres hm'
   exact hPost () h' vs' m' ⟨rfl, ⟨wlen', rfl⟩, hb', hlen', hsl', hpos, hpres⟩ hm'
 
-public theorem defragVectorsC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchPushArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (defragVectorsC.onFootprint big F W).Le defragVectorsSpec := by
-  arr_widen defragVectorsC using defragVectorsC_le
+arr_contract_bundle! defragVectorsC for defragVectorsSpec
 
 /-- Canonical `ArrContract` for `kissat_defrag_vectors_impl(h)`. -/
 @[expose] public def defragVectorsImplC : ArrContract [i64] [] Unit := defragVectorsC
@@ -218,11 +190,7 @@ public theorem defragVectorsC_widen {big : List ArrayFieldTag}
 public theorem defragVectorsImplC_le : defragVectorsImplC.toSpec.Le defragVectorsImplSpec :=
   defragVectorsC_le
 
-public theorem defragVectorsImplC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchPushArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (defragVectorsImplC.onFootprint big F W).Le defragVectorsImplSpec :=
-  defragVectorsC_widen hsub hnd hF
+arr_contract_bundle! defragVectorsImplC for defragVectorsImplSpec
 
 /-! ## 3. Read-Only Query Contracts (`has_binary`, `has_ternary`) -/
 
@@ -252,11 +220,7 @@ public theorem hasBinaryC_le : hasBinaryC.toSpec.Le hasBinarySpec := by
   intro ok hok
   exact hNoop (ok, ()) hok
 
-public theorem hasBinaryC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchBaseArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (hasBinaryC.onFootprint big F W).Le hasBinarySpec := by
-  arr_widen hasBinaryC using hasBinaryC_le
+arr_contract_bundle! hasBinaryC for hasBinarySpec
 
 /-- Canonical `ArrContract` for `kissat_has_ternary(h, a, b, c)` (`4` arrays, read-only). -/
 @[expose] public def hasTernaryC :
@@ -285,11 +249,7 @@ public theorem hasTernaryC_le : hasTernaryC.toSpec.Le hasTernarySpec := by
   intro ok hok
   exact hNoop (ok, ()) hok
 
-public theorem hasTernaryC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : hasTernaryArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (hasTernaryC.onFootprint big F W).Le hasTernarySpec := by
-  arr_widen hasTernaryC using hasTernaryC_le
+arr_contract_bundle! hasTernaryC for hasTernarySpec
 
 /-! ## 4. Deletion, Removal, Reordering & Factor Contracts -/
 
@@ -338,11 +298,7 @@ public theorem unwatchLargeC_le : unwatchLargeC.toSpec.Le unwatchLargeSpec := by
   intro wvec' wstk' wu' m' h' vs' hlen' hsl' hmw hsub hrm hm'
   exact hPost () h' vs' m' ⟨rfl, ⟨wu', rfl⟩, hlen', hsl', hmw, hsub, hrm⟩ hm'
 
-public theorem unwatchLargeC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchBaseArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (unwatchLargeC.onFootprint big F W).Le unwatchLargeSpec := by
-  arr_widen unwatchLargeC using unwatchLargeC_le
+arr_contract_bundle! unwatchLargeC for unwatchLargeSpec
 
 /-- Canonical `ArrContract` for `kissat_delete_binary(h, a, b)` (`3` arrays). -/
 @[expose] public def deleteBinaryC : ArrContract [i64, i32, i32] [] Unit where
@@ -372,11 +328,7 @@ public theorem deleteBinaryC_le : deleteBinaryC.toSpec.Le deleteBinarySpec := by
   intro flags' wvec' wstk' wu' nb' m' h' vs' hlen' hsl' hmw hm'
   exact hPost () h' vs' m' ⟨rfl, ⟨wu', nb', rfl⟩, hlen', hsl', hmw⟩ hm'
 
-public theorem deleteBinaryC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : deleteBinaryArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (deleteBinaryC.onFootprint big F W).Le deleteBinarySpec := by
-  arr_widen deleteBinaryC using deleteBinaryC_le
+arr_contract_bundle! deleteBinaryC for deleteBinarySpec
 
 /-- Canonical `ArrContract` for `kissat_remove_binary_watch(h, lit, other)` (`2` arrays). -/
 @[expose] public def removeBinaryWatchC : ArrContract [i64, i32, i32] [] Unit where
@@ -436,11 +388,7 @@ public theorem removeBinaryWatchC_le :
   exact hPost () h' vs' m'
     ⟨rfl, ⟨wu', rfl⟩, hlen', hlit, hoth, hout, hws, hdws, hsl, hmw, hsub⟩ hm'
 
-public theorem removeBinaryWatchC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchBaseArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (removeBinaryWatchC.onFootprint big F W).Le removeBinaryWatchSpec := by
-  arr_widen removeBinaryWatchC using removeBinaryWatchC_le
+arr_contract_bundle! removeBinaryWatchC for removeBinaryWatchSpec
 
 /-- Canonical `ArrContract` for `kissat_prioritize_binaries(h)` (`3` arrays). -/
 @[expose] public def prioritizeBinariesC :
@@ -455,6 +403,7 @@ public theorem removeBinaryWatchC_widen {big : List ArrayFieldTag}
   post := fun _ (F_cur, alen, ar) h vs _ h' vs' =>
     h.CfgEq h' ∧
     h' = h ∧
+    vs'.watch_vec = vs.watch_vec ∧
     ArrLensOk h prioBinArrs vs' ∧
     WatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat ar vs.watch_vec vs'.watch_stk ∧
     (∀ l < 2 * h.cur_vars.toNat,
@@ -469,13 +418,9 @@ public theorem prioritizeBinariesC_le :
   dsimp [prioritizeBinariesC] at hm hPost
   refine ⟨h, F_cur, alen, ar, vs, R, hb, hlen, hdm, hw, hm, ?_⟩
   intro ok wstk' scr' m' vs' hlen' hw' hlp hm'
-  exact hPost (ok, ()) h vs' m' ⟨rfl, rfl, hlen', hw', hlp⟩ hm'
+  exact hPost (ok, ()) h vs' m' ⟨rfl, rfl, rfl, hlen', hw', hlp⟩ hm'
 
-public theorem prioritizeBinariesC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : prioBinArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (prioritizeBinariesC.onFootprint big F W).Le prioritizeBinariesSpec := by
-  arr_widen prioritizeBinariesC using prioritizeBinariesC_le
+arr_contract_bundle! prioritizeBinariesC for prioritizeBinariesSpec
 
 /-- Canonical `ArrContract` for `kissat_sort_binary_watches(h)` (`2` arrays). -/
 @[expose] public def sortBinaryWatchesC : ArrContract [i64] [] Unit where
@@ -507,11 +452,7 @@ public theorem sortBinaryWatchesC_le :
   intro wstk' m' vs' hlen' hsl' hperm hm'
   exact hPost () h vs' m' ⟨rfl, rfl, hlen', hsl', hperm⟩ hm'
 
-public theorem sortBinaryWatchesC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchBaseArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (sortBinaryWatchesC.onFootprint big F W).Le sortBinaryWatchesSpec := by
-  arr_widen sortBinaryWatchesC using sortBinaryWatchesC_le
+arr_contract_bundle! sortBinaryWatchesC for sortBinaryWatchesSpec
 
 /-- Canonical `ArrContract` for `kissat_factor_unwatch_large(h, lit, cref)` (`2` arrays). -/
 @[expose] public def factorUnwatchLargeC : ArrContract [i64, i32, i32] [] Unit where
@@ -553,11 +494,7 @@ public theorem factorUnwatchLargeC_le :
   intro wvec' wstk' wu' m' h' vs' hlen' hsl' hoth hlit hfw hm'
   exact hPost () h' vs' m' ⟨rfl, ⟨wu', rfl⟩, hlen', hsl', hoth, hlit, hfw⟩ hm'
 
-public theorem factorUnwatchLargeC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchBaseArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (factorUnwatchLargeC.onFootprint big F W).Le factorUnwatchLargeSpec := by
-  arr_widen factorUnwatchLargeC using factorUnwatchLargeC_le
+arr_contract_bundle! factorUnwatchLargeC for factorUnwatchLargeSpec
 
 /-- Canonical `ArrContract` for `kissat_factor_flush_large(h)` (`3` arrays). -/
 @[expose] public def factorFlushLargeC : ArrContract [i64] [] Unit where
@@ -587,10 +524,6 @@ public theorem factorFlushLargeC_le :
   intro wvec' wstk' wsort' wlen' wu' m' h' vs' hb' hlen' hsl' hbin hm'
   exact hPost () h' vs' m' ⟨rfl, ⟨wlen', wu', rfl⟩, hb', hlen', hsl', hbin⟩ hm'
 
-public theorem factorFlushLargeC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : watchPushArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (factorFlushLargeC.onFootprint big F W).Le factorFlushLargeSpec := by
-  arr_widen factorFlushLargeC using factorFlushLargeC_le
+arr_contract_bundle! factorFlushLargeC for factorFlushLargeSpec
 
 end LeanQbe.T.Examples.Kissat.Proofs.Watch

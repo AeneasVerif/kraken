@@ -17,7 +17,8 @@ import LeanQbe.T.Logic.SlabChain
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.Arith
@@ -47,7 +48,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Arisca.Proofs.Module
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.C0Step LeanQbe.T.C0HeadStep
+open LeanQbe.T LeanQbe.T.C0Step
 open LeanQbe.T.ProofKit LeanQbe.T.ProofUtil LeanQbe.T.Wasm
 open LeanQbe.T.Frontend.C0
 open scoped LeanQbe.T.FC
@@ -650,7 +651,7 @@ public theorem full_copy_to_wasm_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs}
                 rw [← BitVec.add_assoc] at hmL_st
                 rw [wp_store_]
                 refine ⟨hmL_st.1, ?_⟩
-                simp only [Arg.val]; c0_hstraight
+                simp only [Arg.val]; ar_hstraight
                 exact hrec (ki + 1#64) _ (by bv_omega) ⟨by bv_omega, hmL_st.2⟩
         · tactic =>
             refine wp_while_state1 (fun kj : BitVec 32 => kj) (fun kj => O.toNat - kj.toNat)
@@ -676,7 +677,7 @@ public theorem full_copy_to_wasm_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs}
                         dsimp only [off2]; ac_rfl] at hmL2_st
                       rw [wp_store_]
                       refine ⟨hmL2_st.1, ?_⟩
-                      simp only [Arg.val]; c0_hstraight
+                      simp only [Arg.val]; ar_hstraight
                       exact hrec2 (kj + 1#32) _ (by bv_omega) ⟨by bv_omega, hmL2_st.2⟩
               · tactic => exact hk mL2 hmL2
 

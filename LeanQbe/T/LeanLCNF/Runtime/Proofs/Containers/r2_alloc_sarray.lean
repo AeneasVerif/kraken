@@ -9,7 +9,8 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_alloc_sarray
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_alloc
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import Kraken.Separation
 
 /-!
@@ -38,7 +39,7 @@ public theorem r2_alloc_sarray_wp (Γ : Env)
   by_cases hvalid : size.toNat ≤ cap.toNat ∧ cap.toNat ≤ baMaxCap
   · rw [ite_eq_left_of_eq_true _ _ (eq_true hvalid)] at hPre
     rcases hPre with ⟨st, R, hav, hm, hk⟩
-    c0_steps
+    lc_hsteps
     · exfalso
       have hc : 268435416 < cap.toNat := by assumption
       unfold baMaxCap at hvalid; omega
@@ -65,7 +66,7 @@ public theorem r2_alloc_sarray_wp (Γ : Env)
         refine headerStores_wp (hdr := baHeaderWord) (p := p) hge24 hfit24 hm1' fun m4 hm4 => ?_
         exact hk p st' m4 hp0 hp8 hpr hrem hrem2 (sep_cast hm4 (by ac_rfl))
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hvalid)] at hPre
-    c0_steps <;> first
+    lc_hsteps <;> first
       | exact hPre
       | (exfalso
          have h1 : ¬ 268435416 < cap.toNat := by assumption

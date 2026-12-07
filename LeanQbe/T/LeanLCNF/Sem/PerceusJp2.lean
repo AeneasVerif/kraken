@@ -17,12 +17,6 @@ open LeanQbe.T
 
 section HelpersAndBaseCtx
 
-private theorem except_bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}
-    (h : (x >>= f) = Except.ok b) : ∃ a, x = Except.ok a ∧ f a = Except.ok b := by
-  cases x with
-  | error e => simp [bind, Except.bind] at h
-  | ok a => exact ⟨a, rfl, h⟩
-
 /-- `(ctx.get? id).isSome = true` iff `id ∈ ctx.vars.map RcVar.id`. -/
 public theorem get?_isSome_iff_mem_map_id (ctx : RcCtx) (id : Nat) :
     (ctx.get? id).isSome = true ↔ id ∈ ctx.vars.map RcVar.id := by

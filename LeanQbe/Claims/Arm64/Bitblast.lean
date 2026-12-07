@@ -21,7 +21,7 @@ public import LeanQbe.T.Arm64.BitblastPlanFidelity
 * **`kbCert` is UNSAT-only (`step1` directives)**: Proves `X0 = 20#64 → prog.Unsat` at Kraken
   assembly level (not SAT models, not `stepB`); `kb_arm64_nv_unsat_run` runs `BCONST false`.
 * **`bv_decide_qbe` gaps**: Mints `_leanqbe.bv_solve.ax` outside `kbCert`'s cone; `.aot` omits
-  digest checks; `emit_obj_arm64.lean` passes `bindDefinedGlobalsLocally = true`.
+  digest checks; `bv_decide_qbe/c/EmitArm64.lean` passes `bindDefinedGlobalsLocally = true`.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
   `#guard_msgs in #print axioms`.
 -/

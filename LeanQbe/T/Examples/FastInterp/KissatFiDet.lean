@@ -13,6 +13,8 @@ import LeanQbe.T.FastInterp.LayoutLemmas
 import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # Theorem B Agreement Bridge for Kissat FastInterp (`FastInterp.KissatFiDet`)
