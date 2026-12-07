@@ -896,6 +896,9 @@ public import LeanQbe.T.Examples.FastInterp.VibesatFi
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDet
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDetOrRun
 public import LeanQbe.T.Examples.FastInterp.VibesatFiLemmas
+public import LeanQbe.T.Examples.FiatCrypto.Barrett.RidiculousFish
+public import LeanQbe.T.Examples.FiatCrypto.BarrettByInvCert
+public import LeanQbe.T.Examples.FiatCrypto.ByInv.Divstep
 public import LeanQbe.T.Examples.FiatCrypto.Core.Assoc
 public import LeanQbe.T.Examples.FiatCrypto.Core.Bounds
 public import LeanQbe.T.Examples.FiatCrypto.Core.Expr
