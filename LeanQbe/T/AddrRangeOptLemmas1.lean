@@ -722,7 +722,9 @@ theorem tryAddrSameDispOne_wf {Γ' : List Ty} {outD n : Nat}
           rw [had] at hst; dsimp only at hst
           split at hst
           · split at hst
-            · injection hst with heq; subst heq; exact ⟨hao, hbo⟩
+            · split at hst
+              · cases hst
+              · injection hst with heq; subst heq; exact ⟨hao, hbo⟩
             · injection hst with heq; subst heq; exact ⟨hao, hbp⟩
           · cases hst
         | some ad1 =>
@@ -731,8 +733,10 @@ theorem tryAddrSameDispOne_wf {Γ' : List Ty} {outD n : Nat}
           all_goals
             split at hst
             · split at hst
-              · injection hst with heq; subst heq
-                first | exact ⟨hap, hbo⟩ | exact ⟨hao, hbo⟩
+              · split at hst
+                · cases hst
+                · injection hst with heq; subst heq
+                  first | exact ⟨hap, hbo⟩ | exact ⟨hao, hbo⟩
               · injection hst with heq; subst heq
                 first | exact ⟨hap, hbp⟩ | exact ⟨hao, hbp⟩
             · cases hst

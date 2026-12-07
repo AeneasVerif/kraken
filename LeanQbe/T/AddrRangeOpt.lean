@@ -641,7 +641,9 @@ inductive ARStep (V : Ty → Type) : List Ty → Type
 
 /-- Try reassociating `(base + d1) + ((idx <<< sh) + d2)` into `(base + (idx <<< sh)) + (d1 + d2)`
 for `1 ≤ sh ≤ 3` and positive in-range AArch64 scaled offset `d1 + d2`, exposing `base + idx<<sh`
-for `Gvn` and backend `addrCse` across multiple displacements. -/
+for `Gvn` and backend `addrCse` across multiple displacements. Suppresses folding `(base + d1) +
+(idx <<< sh)` when `d2 = 0` and `base.depth < idx.depth` so LICM hoists outer-invariant `base + d1`
+on AArch64. -/
 @[expose] def tryAddrSameDispOne {V : Ty → Type} {n : Nat}
     (a b : Arg (ARVal V) (.bits n)) : Option (ARStep V [.bits n]) :=
   if a.arOut.imm?.isSome || b.arOut.imm?.isSome then none
@@ -656,7 +658,8 @@ for `Gvn` and backend `addrCse` across multiple displacements. -/
         if armDispFits sh disp then
           let outD := Nat.max bd id
           if d2 == 0#n then
-            some (.addrAddDisp n base b.arOut outD disp)
+            if Nat.blt bd id then none
+            else some (.addrAddDisp n base b.arOut outD disp)
           else
             some (.addrShlDisp n base idx outD sh hsh disp)
         else none

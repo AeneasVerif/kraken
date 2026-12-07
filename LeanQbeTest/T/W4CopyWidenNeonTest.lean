@@ -287,7 +287,7 @@ private def firstInnerGroupBody? {rs : List Ty} : TFlat rs → Option (TFlat rs)
   | some ub => !hasSubOp ub
   | none => false
 
--- Stride, multi-stream `rem ≥ 4` threshold, and symmetric alias-pair deduplication
+-- Stride, multi-stream `rem ≥ 16/32` threshold, and symmetric alias-pair deduplication
 private def dummyAddr : CopyWiden.AddrSpec := { base := .imm 0#64, off? := none, ivIdx := 0 }
 private def stU32 : CopyWiden.CopyStream := { is64 := false, src := dummyAddr, dst := dummyAddr }
 private def stU64 : CopyWiden.CopyStream := { is64 := true, src := dummyAddr, dst := dummyAddr }
@@ -296,9 +296,9 @@ private def stU64 : CopyWiden.CopyStream := { is64 := true, src := dummyAddr, ds
 #guard CopyWiden.copyStride [stU64] == 4
 #guard CopyWiden.copyStride [stU64, stU64] == 2
 #guard CopyWiden.copyMinTrip [stU32] == 8
-#guard CopyWiden.copyMinTrip [stU64, stU64] == 2
-#guard CopyWiden.copyMinTrip [stU32, stU64, stU64] == 4
-#guard CopyWiden.copyMinTrip [stU32, stU64, stU64, stU64] == 4
+#guard CopyWiden.copyMinTrip [stU64, stU64] == 16
+#guard CopyWiden.copyMinTrip [stU32, stU64, stU64] == 32
+#guard CopyWiden.copyMinTrip [stU32, stU64, stU64, stU64] == 32
 #guard (CopyWiden.dedupIntervalPairs
   [((1, 2), (3, 4)), ((3, 4), (1, 2)), ((5, 6), (1, 2))]).length == 2
 

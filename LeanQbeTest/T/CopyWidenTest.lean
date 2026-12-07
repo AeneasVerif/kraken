@@ -202,9 +202,10 @@ private def countLoadTyB {rs : List Ty} (ty : Ty) : {sig : List (List Ty)} → T
 end
 
 #guard tflatLoops (TFlat.copyWidenWith { useVec16 := true } (reifyFunc copy1U32)) == 2
-#guard countLoadTy i64 (TFlat.copyWidenWith { useVec16 := true } (reifyFunc copy1U32)) == 4
+#guard countLoadTy i64
+  (TFlat.copyWidenWith { useVec16 := true, useVec16U32 := false } (reifyFunc copy1U32)) == 4
 #guard countLoadTy v4i32
-  (TFlat.copyWidenWith { useVec16 := true, useVec16U32 := true } (reifyFunc copy1U32)) == 2
+  (TFlat.copyWidenWith { useVec16 := true } (reifyFunc copy1U32)) == 2
 #guard Func.checkTFlat (Func.copyWidenWith { useVec16 := true } copy1U32) == true
 
 #guard tflatLoops (TFlat.copyWidenWith { useVec16 := true } (reifyFunc copy2U64)) == 2

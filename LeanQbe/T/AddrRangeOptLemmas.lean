@@ -982,14 +982,16 @@ private theorem tryAddrSameDispOne_mapARArg (vs' : List ((t : Ty) × Val t)) {n 
                     (base : Arg K (.bits n)) (bd : Nat) (d1 : BitVec n),
                     (if armDispFits sh (d1 + d2) then
                       if d2 == 0#n then
-                        some (.addrAddDisp n base (.var blvl) (Nat.max bd id) (d1 + d2))
+                        if Nat.blt bd id then none
+                        else some (.addrAddDisp n base (.var blvl) (Nat.max bd id) (d1 + d2))
                       else
                         some (.addrShlDisp n base idx (Nat.max bd id) sh hsh (d1 + d2))
                     else none) = some st' →
                     (lhs =
                       if armDispFits sh (d1 + d2) then
                         if d2 == 0#n then
-                          some (.addrAddDisp n (evalKArg vs' base) (evalKArg vs' (.var blvl))
+                          if Nat.blt bd id then none
+                          else some (.addrAddDisp n (evalKArg vs' base) (evalKArg vs' (.var blvl))
                             (Nat.max bd id) (d1 + d2))
                         else
                           some (.addrShlDisp n (evalKArg vs' base) (evalKArg vs' idx)
@@ -1013,8 +1015,13 @@ private theorem tryAddrSameDispOne_mapARArg (vs' : List ((t : Ty) × Val t)) {n 
                     cases hd20 : (d2 == 0#n) with
                     | true =>
                       rw [hd20] at hst'; simp only [↓reduceIte] at hst'
-                      injection hst' with heq; subst heq
-                      simp only [hgoal, hcond, hd20, ↓reduceIte]
+                      cases hlt : Nat.blt bd id with
+                      | true =>
+                        rw [hlt] at hst'; simp only [↓reduceIte] at hst'; cases hst'
+                      | false =>
+                        rw [hlt] at hst'; simp only [Bool.false_eq_true, ↓reduceIte] at hst'
+                        injection hst' with heq; subst heq
+                        simp only [hgoal, hcond, hd20, hlt, Bool.false_eq_true, ↓reduceIte]
                     | false =>
                       rw [hd20] at hst'; simp only [Bool.false_eq_true, ↓reduceIte] at hst'
                       injection hst' with heq; subst heq

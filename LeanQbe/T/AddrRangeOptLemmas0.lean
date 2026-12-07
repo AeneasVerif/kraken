@@ -971,7 +971,8 @@ private theorem sameDisp_step_sound {n : Nat} {a₂ b₂ : Arg Val (.bits n)}
     (had : b₂.val = (idx.val <<< sh) + d2)
     (hEq : (if armDispFits sh (d1 + d2) = true then
         if (d2 == 0#n) = true then
-          some (ARStep.addrAddDisp n base scaled (Nat.max bd id) (d1 + d2))
+          if Nat.blt bd id = true then none
+          else some (ARStep.addrAddDisp n base scaled (Nat.max bd id) (d1 + d2))
         else
           some (ARStep.addrShlDisp n base idx (Nat.max bd id) sh hsh (d1 + d2))
        else none) = some st) :
@@ -982,11 +983,15 @@ private theorem sameDisp_step_sound {n : Nat} {a₂ b₂ : Arg Val (.bits n)}
     rw [hfit] at hEq; simp only [↓reduceIte] at hEq
     cases hd2 : (d2 == 0#n) with
     | true =>
-      rw [hd2] at hEq; simp only [↓reduceIte] at hEq; cases hEq
-      have hd2' : d2 = 0#n := eq_of_beq hd2
-      subst hd2'
-      simp only [SameDispPost, BitVec.add_zero]
-      rw [hbv, ← hbase]; grind
+      rw [hd2] at hEq; simp only [↓reduceIte] at hEq
+      cases hlt : Nat.blt bd id with
+      | true => rw [hlt] at hEq; simp at hEq
+      | false =>
+        rw [hlt] at hEq; simp only [Bool.false_eq_true, ↓reduceIte] at hEq; cases hEq
+        have hd2' : d2 = 0#n := eq_of_beq hd2
+        subst hd2'
+        simp only [SameDispPost, BitVec.add_zero]
+        rw [hbv, ← hbase]; grind
     | false =>
       rw [hd2] at hEq; simp only [Bool.false_eq_true, ↓reduceIte] at hEq; cases hEq
       simp only [SameDispPost]
