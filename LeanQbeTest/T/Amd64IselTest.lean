@@ -414,12 +414,9 @@ theorem hints_and_wide_ops_rfl :
     x64Gpr.op (.addc 64) (.gpr .rbx, .gpr .rdi, .flag .o, ()) (.gpr .rbx, .flag .o, ()) .adox =
       some ([ins (.adox (q .rbx) (.reg (q .rdi)))], maskOF) ∧
     x64Gpr.op (.umulw 64) (.gpr .rax, .gpr .rdx, ()) (.gpr .r8, .gpr .r9, ()) .mulxFast =
-      some ([movW .W64 .r11 .rax, movD .r10 .rdx,
-             ins (.mulx (q .r9) (q .r8) (.reg (q .r11))), movD .rdx .r10], maskNone) ∧
+      some ([ins (.mulx (q .r9) (q .r8) (.reg (q .rax)))], maskNone) ∧
     x64Gpr.op (.fshl 64) (.gpr .rax, .gpr .rsi, .imm 8#64, ()) (.gpr .rax, ()) .default =
-      some ([movW .W64 .r11 .rax, movW .W64 .r10 .rsi,
-             ins (.shld (.reg (q .r11)) (q .r10) (.imm8 (.int64 8))),
-             movW .W64 .rax .r11], maskAll) ∧
+      some ([ins (.shld (.reg (q .rax)) (q .rsi) (.imm8 (.int64 8)))], maskAll) ∧
     x64Gpr.load i64 .rax (.baseDisp .rdi 24) =
       some ([ins (.mov (.reg (q .rax)) (.mem (atDisp .rdi 24)))], maskNone) ∧
     x64Gpr.store i32 (.imm 7#32) (.baseDisp .rdi 0) =

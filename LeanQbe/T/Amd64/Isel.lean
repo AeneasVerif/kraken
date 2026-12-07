@@ -247,6 +247,25 @@ store constants and preserves untouched scratch registers across loads/stores. -
     some (mv ++ [x64InsI w (bmiOp (regW w rd) (.reg (regW w rx)) (regW w rb))], maskNone, scr1)
   | _, _, _, _ => (opShiftIns w sk pa pb rd).map fun (c, cl) => (c, cl, if keep then scr else [])
 
+/-- Scratch registers preserved across immediate-count `opFunnelIns` (`X4`). -/
+@[expose] def x64FunnelImmScr {n : Nat} (isRight : Bool)
+    (pa pb pc : PArg Reg64 RegMm CondCode (.bits n)) (rd : Reg64)
+    (scr : List (Reg64 × BitVec 64)) : List (Reg64 × BitVec 64) :=
+  match pc with
+  | .imm c =>
+    if c.toNat % n == 0 then scr
+    else
+      let dstArg := if isRight then pb else pa
+      let srcArg := if isRight then pa else pb
+      match dstArg, srcArg with
+      | .gpr rDst, .gpr rSrc =>
+        if rDst == rd || rSrc != rd then scr else x64ScrKill [.r11] scr
+      | .imm _, .gpr rSrc =>
+        if rSrc != rd then scr else x64ScrKill [.r11] scr
+      | .gpr _, .imm _ => x64ScrKill [.r10] scr
+      | _, _ => []
+  | _ => []
+
 /-- Scratch-constant-aware `x64Op` (`OPT-7b`) caching `[.r10, .r11]` across scalar ops. -/
 @[expose] def x64OpScr (scr : List (Reg64 × BitVec 64)) {sig rs : List Ty} (code : OpCode sig rs)
     (pas : Tup (PArg Reg64 RegMm CondCode) sig) (dsts : Tup (PDst Reg64 RegMm CondCode) rs)
@@ -319,6 +338,8 @@ store constants and preserves untouched scratch registers across loads/stores. -
         | .bitcast _ _ _, _, _ | .bswap _, _, _ | .clz _, _, _ | .ctz _, _, _ | .popcnt _, _, _ =>
           scr
         | .rotl _, (_, .imm _, _), _ | .rotr _, (_, .imm _, _), _ => scr
+        | .fshl _, (pa, pb, pc, ()), (.gpr rd, ()) => x64FunnelImmScr false pa pb pc rd scr
+        | .fshr _, (pa, pb, pc, ()), (.gpr rd, ()) => x64FunnelImmScr true pa pb pc rd scr
         | .and .bool, (.gpr _, .gpr _, ()), _ | .or .bool, (.gpr _, .gpr _, ()), _
         | .xor .bool, (.gpr _, .gpr _, ()), _
         | .and .bool, (.imm _, .imm _, ()), _ | .or .bool, (.imm _, .imm _, ()), _
