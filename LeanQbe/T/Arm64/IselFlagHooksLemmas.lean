@@ -1235,8 +1235,10 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
         have ⟨hpa, hpb⟩ := trel2_inv hrel
         dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
         exact (armOpAddrScr_binFlags .add (code := .add (.bits n)) d vh hfast hargs hd hscr hsa hpa
-          hpb hwp (armAddrScr_pa_ok .add pa pb sa) ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq fun _ ⟨⟨rvs, hp, htr, hz⟩, hm, hs, hsa'⟩
-            _ => ⟨⟨rvs, hp, htr, fun {t0 ht rd} hdr hz' => by
+          hpb hwp (armAddrScr_pa_ok .add pa pb sa)
+          ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq
+            fun _ ⟨⟨rvs, hp, htr, hz⟩, hm, hs, hsa'⟩ _ =>
+              ⟨⟨rvs, hp, htr, fun {t0 ht rd} hdr hz' => by
               rcases rvs with ⟨rv0, ⟨⟩⟩; cases ht; cases hdr; rcases htr with _ | ⟨hgh, _⟩
               have hza := hz hz'; rw [← hgh.2, hza.toGprHolds.2]; exact hza,
               fun {_ _ _ _ _ _ _ h2} => by cases h2⟩, hm, hs, hsa'⟩
@@ -1253,8 +1255,10 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
         have ⟨hpa, hpb⟩ := trel2_inv hrel
         dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
         exact (armOpAddrScr_binFlags .sub (code := .sub (.bits n)) d vh hfast hargs hd hscr hsa hpa
-          hpb hwp (armAddrScr_pa_ok .sub pa pb sa) ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq fun _ ⟨⟨rvs, hp, htr, hz⟩, hm, hs, hsa'⟩
-            _ => ⟨⟨rvs, hp, htr, fun {t0 ht rd} hdr hz' => by
+          hpb hwp (armAddrScr_pa_ok .sub pa pb sa)
+          ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq
+            fun _ ⟨⟨rvs, hp, htr, hz⟩, hm, hs, hsa'⟩ _ =>
+              ⟨⟨rvs, hp, htr, fun {t0 ht rd} hdr hz' => by
               rcases rvs with ⟨rv0, ⟨⟩⟩; cases ht; cases hdr; rcases htr with _ | ⟨hgh, _⟩
               have hza := hz hz'; rw [← hgh.2, hza.toGprHolds.2]; exact hza,
               fun {_ _ _ _ _ _ _ h2} => by cases h2⟩, hm, hs, hsa'⟩
@@ -1271,8 +1275,10 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
         have ⟨hpa, hpb⟩ := trel2_inv hrel
         dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
         exact (armOpAddrScr_binFlags .and (code := .and (.bits n)) d vh hfast hargs hd hscr hsa hpa
-          hpb hwp (armAddrScr_pa_ok .and pa pb sa) ⟨(fun _ => rfl), (fun h => by cases h)⟩).conseq fun _ ⟨⟨rvs, hp, htr, hz⟩, hm, hs, hsa'⟩
-            _ => ⟨⟨rvs, hp, htr, fun {t0 ht rd} hdr hz' => by
+          hpb hwp (armAddrScr_pa_ok .and pa pb sa)
+          ⟨(fun _ => rfl), (fun h => by cases h)⟩).conseq
+            fun _ ⟨⟨rvs, hp, htr, hz⟩, hm, hs, hsa'⟩ _ =>
+              ⟨⟨rvs, hp, htr, fun {t0 ht rd} hdr hz' => by
               rcases rvs with ⟨rv0, ⟨⟩⟩; cases ht; cases hdr; rcases htr with _ | ⟨hgh, _⟩
               have hza := hz hz'; rw [← hgh.2, hza.toGprHolds.2]; exact hza,
               fun {_ _ _ _ _ _ _ h2} => by cases h2⟩, hm, hs, hsa'⟩
@@ -1301,7 +1307,9 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
               | gpr rb => cases rb with
                 | reg ry => exact .inr (.inl ⟨rfl, ry, rfl, rfl⟩)
                 | SP => exact .inr (.inr rfl)
-              | _ => exact .inr (.inr rfl)) ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq fun _ ⟨⟨rvs, hp, htr, hz⟩, hm, hs, hsa'⟩ _ =>
+              | _ => exact .inr (.inr rfl))
+          ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq
+            fun _ ⟨⟨rvs, hp, htr, hz⟩, hm, hs, hsa'⟩ _ =>
             ⟨⟨rvs, hp, htr, fun {t0 ht rd} hdr hz' => by
               rcases rvs with ⟨rv0, ⟨⟩⟩; cases ht; cases hdr; rcases htr with _ | ⟨hgh, _⟩
               have hza := hz hz'; rw [← hgh.2, hza.toGprHolds.2]; exact hza,
@@ -1319,7 +1327,9 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
         have ⟨hpa, hpb⟩ := trel2_inv hrel
         dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
         exact (armOpAddrScr_bin .or (code := .or (.bits n)) d hfast hargs hd hscr hsa hpa hpb hwp
-          (armAddrScr_pa_ok .or pa pb sa) ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq fun _ ⟨⟨rvs, hp, htr, hz⟩, hm, hs, hsa'⟩ _ =>
+          (armAddrScr_pa_ok .or pa pb sa)
+          ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq
+            fun _ ⟨⟨rvs, hp, htr, hz⟩, hm, hs, hsa'⟩ _ =>
             ⟨⟨rvs, hp, htr, fun {t0 ht rd} hdr hz' => by
               rcases rvs with ⟨rv0, ⟨⟩⟩; cases ht; cases hdr; rcases htr with _ | ⟨hgh, _⟩
               have hza := hz hz'; rw [← hgh.2, hza.toGprHolds.2]; exact hza,
@@ -1337,7 +1347,9 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
         have ⟨hpa, hpb⟩ := trel2_inv hrel
         dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
         exact (armOpAddrScr_bin .xor (code := .xor (.bits n)) d hfast hargs hd hscr hsa hpa hpb hwp
-          (armAddrScr_pa_ok .xor pa pb sa) ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq fun _ ⟨⟨rvs, hp, htr, hz⟩, hm, hs, hsa'⟩ _ =>
+          (armAddrScr_pa_ok .xor pa pb sa)
+          ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq
+            fun _ ⟨⟨rvs, hp, htr, hz⟩, hm, hs, hsa'⟩ _ =>
             ⟨⟨rvs, hp, htr, fun {t0 ht rd} hdr hz' => by
               rcases rvs with ⟨rv0, ⟨⟩⟩; cases ht; cases hdr; rcases htr with _ | ⟨hgh, _⟩
               have hza := hz hz'; rw [← hgh.2, hza.toGprHolds.2]; exact hza,

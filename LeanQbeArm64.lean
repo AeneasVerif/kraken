@@ -336,10 +336,15 @@ public import LeanQbe.T.Arm64.IselExtOpsLemmas
 public import LeanQbe.T.Arm64.IselFlagHooks
 public import LeanQbe.T.Arm64.IselFlagHooksLemmas
 public import LeanQbe.T.Arm64.IselLemmas1
+public import LeanQbe.T.Arm64.IselLemmas1a
 public import LeanQbe.T.Arm64.IselLemmas2
+public import LeanQbe.T.Arm64.IselLemmas2a
 public import LeanQbe.T.Arm64.IselLemmas3
 public import LeanQbe.T.Arm64.IselLemmas30
+public import LeanQbe.T.Arm64.IselLemmas30a
 public import LeanQbe.T.Arm64.IselLemmas31
+public import LeanQbe.T.Arm64.IselLemmas31a
+public import LeanQbe.T.Arm64.IselLemmas3a
 public import LeanQbe.T.Arm64.IselLemmas4
 public import LeanQbe.T.Arm64.IselNarrow
 public import LeanQbe.T.Arm64.IselNarrowLemmas

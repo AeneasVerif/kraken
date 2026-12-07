@@ -882,9 +882,13 @@ private theorem armBinOpScr_logicImm_pure {scr : List (Reg × BitVec 64)} {k : A
              maskNone, scr'')) = some (ci, cl, scr')) : PureIns 9 ci := by
   dsimp only at h
   split at h
-  · cases k <;> cases h <;> first | exact (armMovImmI_pure _ _).mono (by decide) | exact (PureIns.single (by generalize armWidthOf n = w; cases w <;> rfl)).mono (by decide)
+  · cases k <;> cases h <;> first
+      | exact (armMovImmI_pure _ _).mono (by decide)
+      | exact (PureIns.single (by generalize armWidthOf n = w; cases w <;> rfl)).mono (by decide)
   · split at h
-    · cases k <;> cases h <;> first | exact (armMovImmI_pure _ _).mono (by decide) | exact (PureIns.single (by generalize armWidthOf n = w; cases w <;> rfl)).mono (by decide)
+    · cases k <;> cases h <;> first
+        | exact (armMovImmI_pure _ _).mono (by decide)
+        | exact (PureIns.single (by generalize armWidthOf n = w; cases w <;> rfl)).mono (by decide)
     · split at h
       · rcases Option.bind_eq_some_iff.mp h with ⟨dir, hd, hs⟩; cases hs
         exact (PureIns.single (armLogicImmDirI_pure hd)).mono (by decide)
