@@ -32,6 +32,7 @@ open LeanQbe.T
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp
 open LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Examples.Kissat.Src.Full (kissatModule)
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 
 private def sumSlots (P : Prog) : Nat :=
@@ -216,7 +217,7 @@ private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
     let vSaF := vSa.fuseWith PsaF rfl
     let (w5, w6, w8, wt) := weightedSlotCoverage PsaF
     let statsOk :=
-      P.fns.size == 419 &&
+      P.fns.size == kissatModule.fns.length + 1 &&
       noFallbackCheck P Psa &&
       sumSlots P == 23207 && sumSlots Psa == 7306 &&
       maxSlots P == 275 && maxSlots Psa == 82 &&

@@ -7,6 +7,7 @@ public import LeanQbe.T.AddrRangeOptLemmas0
 public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Asm.Elf64
 public import LeanQbe.T.Asm.EmitElf
+public import LeanQbe.T.AsmV2.Elf64Sound
 public import LeanQbe.T.AsmV2.ImageCheckElabCore
 public import LeanQbe.T.AssumeBits
 public import LeanQbe.T.AssumeBitsLemmas

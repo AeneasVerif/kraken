@@ -341,6 +341,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_init_workspace_bytes
 public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_solve_bytes
 public import LeanQbe.T.Examples.Bitblast.Proofs.Full
 public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
+public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKbMod
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Driver0Helpers
@@ -725,6 +726,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_read_cone
 public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_subst_lit
 public import LeanQbe.T.Examples.Cec.Proofs.HybFull
 public import LeanQbe.T.Examples.Cec.Ref.Miter
+public import LeanQbe.T.Examples.Cec.Ref.NvPayloads
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19
@@ -745,6 +747,7 @@ public import LeanQbe.T.Examples.Cec.Seq.StepMiter
 public import LeanQbe.T.Examples.Cec.Seq.SubAig
 public import LeanQbe.T.Examples.Cec.Seq.TernaryLogic
 public import LeanQbe.T.Examples.Cec.Seq.TernaryX
+public import LeanQbe.T.Examples.Cec.ShardCover
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash.Base
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_aig_or
@@ -899,6 +902,14 @@ public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProofs
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Proc
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Wire
+public import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectFlat
+public import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectProc
+public import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.GuestBytes
+public import LeanQbe.T.Examples.GrindCheckers.WasmHost.FlatElab
+public import LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose
+public import LeanQbe.T.Examples.GrindCheckers.WasmHost.HostProgram
+public import LeanQbe.T.Examples.GrindCheckers.WasmHost.HostProofs
+public import LeanQbe.T.Examples.GrindCheckers.WasmHost.WasmElab
 public import LeanQbe.T.Examples.LinkRec
 public import LeanQbe.T.Examples.LitmusProgs
 public import LeanQbe.T.Examples.LitmusProgsLemmas

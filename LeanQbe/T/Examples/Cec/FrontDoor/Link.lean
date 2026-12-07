@@ -44,7 +44,7 @@ open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
 open LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 
 /-! ## 1. Closed `576`-Fn Linked Module & Environment -/
 

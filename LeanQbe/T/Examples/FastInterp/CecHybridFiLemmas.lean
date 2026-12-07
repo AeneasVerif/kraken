@@ -53,7 +53,7 @@ open LeanQbe.T.Examples.Bitblast.Proofs.AriscaFull
 open LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Src.HybModule
 open LeanQbe.T.Examples.Cec.Spec

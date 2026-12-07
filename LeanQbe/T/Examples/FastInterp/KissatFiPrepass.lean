@@ -8,7 +8,7 @@ public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
 public import LeanQbe.T.Examples.FastInterp.SolverInstances
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
 
 /-!
@@ -39,7 +39,7 @@ open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 
 /-! ## 1. Parametric Kissat Dual IR-Prepass Wiring -/
 
@@ -105,7 +105,7 @@ preserving `base` order so `planFor` finds the merged callee list on the first m
 /-- Additional FastInterp-tuned inlining edges atop `fullPlan` (purely under `W0i` flat
 `ByteArray` frames, leaving native `FullInlPolicy` / `Kissat/Src` untouched). Measured on
 18-CNF Kissat: inlining integer-only Kitten (`kitten_move_to_front`, `kitten_propagate`,
-`kitten_analyze`) and Minimize (`kissat_minimize_mark`, `kissat_shrink_lower_literal`) leaves
+`kitten_analyze`) and Minimize (`kissat_minimize_mark`, `kissat_shrink_lower_literal`)
 keeps `compile_ms` neutral while cutting `runSafe_ms`, whereas `f64u_*` callees are kept
 out-of-line (bloating code without improving `runSafe_ms` absent a 64-bit constant pool). -/
 @[expose] public def kissatFiExtraPlan : InlPlan :=
