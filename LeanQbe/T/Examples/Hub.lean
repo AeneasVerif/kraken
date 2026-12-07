@@ -848,11 +848,17 @@ public import LeanQbe.T.Examples.Cec.WitnessLinkedBridge
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
 public import LeanQbe.T.Examples.Cpc.Audit
+public import LeanQbe.T.Examples.Cpc.Outer.Lep
 public import LeanQbe.T.Examples.Cpc.Rare.Bytecode
 public import LeanQbe.T.Examples.Cpc.Rare.BytecodeLemmas
 public import LeanQbe.T.Examples.Cpc.Rare.Match
 public import LeanQbe.T.Examples.Cpc.Rare.Pat
 public import LeanQbe.T.Examples.Cpc.Rare.Rom
+public import LeanQbe.T.Examples.Cpc.Ref.Check
+public import LeanQbe.T.Examples.Cpc.Ref.Replay
+public import LeanQbe.T.Examples.Cpc.Ref.Validate
+public import LeanQbe.T.Examples.Cpc.Rules.Proof
+public import LeanQbe.T.Examples.Cpc.Rules.RefSound
 public import LeanQbe.T.Examples.Cpc.Script.Ast
 public import LeanQbe.T.Examples.Cpc.Script.Parse
 public import LeanQbe.T.Examples.Cpc.Script.Print
