@@ -239,6 +239,7 @@ public import LeanQbe.T.Amd64.ChaCha
 public import LeanQbe.T.Amd64.DebugAsm
 public import LeanQbe.T.Amd64.Determinism
 public import LeanQbe.T.Amd64.Examples.BenchWindow
+public import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe51
 public import LeanQbe.T.Amd64.Examples.NativeAriscaCheck
 public import LeanQbe.T.Amd64.Examples.NativeCec
 public import LeanQbe.T.Amd64.Examples.NativeCec.Check0
@@ -361,9 +362,11 @@ public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.Amd64.FrameLemmas
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.Isel
+public import LeanQbe.T.Amd64.IselCore
 public import LeanQbe.T.Amd64.IselLemmas1
 public import LeanQbe.T.Amd64.IselLemmas2
 public import LeanQbe.T.Amd64.IselLemmas3
+public import LeanQbe.T.Amd64.IselLemmas3a
 public import LeanQbe.T.Amd64.IselLemmas4
 public import LeanQbe.T.Amd64.IselLemmas5
 public import LeanQbe.T.Amd64.IselLemmas6

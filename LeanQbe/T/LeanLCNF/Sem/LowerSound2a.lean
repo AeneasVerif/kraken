@@ -397,242 +397,109 @@ theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       have haW : EvalWordArg ρ aArg wa := hargsEv.2 (aArg, wa) List.mem_cons_self
       have hbW : EvalWordArg ρ bArg wb :=
         hargsEv.2 (bArg, wb) (List.mem_cons_of_mem _ List.mem_cons_self)
+      by_cases hpow : op = "pow"
+      · subst hpow; exact natPrim_pow_wp hΓ hrun hrt hnrt haId hbId haW hbW hinv hm hwp hk
+      by_cases hgcd : op = "gcd"
+      · subst hgcd; exact natPrim_gcd_wp hΓ hrun hrt hnrt haId hbId haW hbW hinv hm hwp hk
+      cases hwa : wa.toBV64?
+      · revert hwp
+        rcases isPhase1NatPrim_2_mem hprim with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+          first
+          | exact fun _ => absurd rfl hpow
+          | exact fun _ => absurd rfl hgcd
+          | simp [HNatPrimWp, natBinSlowInfo?, hwa]
+      cases hwb : wb.toBV64?
+      · revert hwp
+        rcases isPhase1NatPrim_2_mem hprim with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+          first
+          | exact fun _ => absurd rfl hpow
+          | exact fun _ => absurd rfl hgcd
+          | simp [HNatPrimWp, natBinSlowInfo?, hwa, hwb]
+      rename_i va vb
       rcases isPhase1NatPrim_2_mem hprim with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            exact natPrim_add_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
-              (hbW.toBV64? hwb) hbId hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            exact natPrim_sub_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
-              (hbW.toBV64? hwb) hbId hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            exact natPrim_mul_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
-              (hbW.toBV64? hwb) hbId hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            exact natPrim_div_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
-              (hbW.toBV64? hwb) hbId hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            exact natPrim_mod_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
-              (hbW.toBV64? hwb) hbId hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            exact natPrim_shr_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
-              (hbW.toBV64? hwb) hbId hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some va =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some vb =>
-            rw [hwa, hwb] at hwp
-            dsimp only at hwp
-            dsimp only [natPrim, natBin, natOpCode] at hrun
-            refine tagBin_wp (R := R) (K := K) hΓ hrun
-              (fun _ _ _ => and64_mono fun _ => pure_mono _) hkMono
-              hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId ?_ ?_ ?_
-            · intro hsc0
-              have hnone : natBinFast? "land" va vb = none := by simp [natBinFast?, hsc0]
-              rw [hnone] at hwp
-              exact natBitsSlow_specR0 (by decide) hinv hm hwp
-            · intro hsc j _ _ _ J' ρ2 _ _ _ hbody _ ha2 hb2 _ _ _ hj
-              refine and64_wp hbody ha2 hb2 ?_
-              intro rArg ek1 ρ1 hek1 _ _ hrEv
-              rw [lm_pure_run] at hek1; injection hek1 with hp
-              have hej : j rArg = ek1 := congrArg Prod.fst hp; subst hej
-              have hsome : natBinFast? "land" va vb = some (Word.i64 (va &&& vb)) := by
-                simp [natBinFast?, hsc]
-              rw [hsome] at hwp
-              exact hj J' rArg ρ1 mem (va &&& vb) σ
-                (JEnvAgreeBelow.refl _ J') hrEv hinv hm hwp
-            · intro r ek ρ' J' nr nk vr σ' m' hnr hek hr hagr hJagr hrEv hinv' hm' hK
-              exact hk r ek ρ' J' nr nk 64 vr σ' m' (by omega) hek hr hagr hJagr hrEv
-                hinv' hm' hK
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some va =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some vb =>
-            rw [hwa, hwb] at hwp
-            dsimp only at hwp
-            dsimp only [natPrim, natBin, natOpCode] at hrun
-            refine tagBin_wp (R := R) (K := K) hΓ hrun
-              (fun _ _ _ => or64_mono fun _ => pure_mono _) hkMono
-              hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId ?_ ?_ ?_
-            · intro hsc0
-              have hnone : natBinFast? "lor" va vb = none := by simp [natBinFast?, hsc0]
-              rw [hnone] at hwp
-              exact natBitsSlow_specR0 (by decide) hinv hm hwp
-            · intro hsc j _ _ _ J' ρ2 _ _ _ hbody _ ha2 hb2 _ _ _ hj
-              refine or64_wp hbody ha2 hb2 ?_
-              intro rArg ek1 ρ1 hek1 _ _ hrEv
-              rw [lm_pure_run] at hek1; injection hek1 with hp
-              have hej : j rArg = ek1 := congrArg Prod.fst hp; subst hej
-              have hsome : natBinFast? "lor" va vb = some (Word.i64 (va ||| vb)) := by
-                simp [natBinFast?, hsc]
-              rw [hsome] at hwp
-              exact hj J' rArg ρ1 mem (va ||| vb) σ
-                (JEnvAgreeBelow.refl _ J') hrEv hinv hm hwp
-            · intro r ek ρ' J' nr nk vr σ' m' hnr hek hr hagr hJagr hrEv hinv' hm' hK
-              exact hk r ek ρ' J' nr nk 64 vr σ' m' (by omega) hek hr hagr hJagr hrEv
-                hinv' hm' hK
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some va =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some vb =>
-            rw [hwa, hwb] at hwp
-            dsimp only at hwp
-            dsimp only [natPrim, natBin, natOpCode] at hrun
-            refine tagBin_wp (R := R) (K := K) hΓ hrun
-              (fun _ _ _ => op1_mono fun _ => or64_mono fun _ => pure_mono _) hkMono
-              hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId ?_ ?_ ?_
-            · intro hsc0
-              have hnone : natBinFast? "xor" va vb = none := by simp [natBinFast?, hsc0]
-              rw [hnone] at hwp
-              exact natBitsSlow_specR0 (by decide) hinv hm hwp
-            · intro hsc j _ n2 _ J' ρ2 _ _ _ hbody _ ha2 hb2 _ _ _ hj
-              refine op1_wp hbody (evalArgs_cons ha2 (evalArgs_cons hb2 (evalArgs_nil ρ2))) ?_
-              intro ek1 hek1 _
-              rw [OpCode.wp_xor]
-              simp only [lift2]
-              refine or64_wp hek1
-                (LArg.eval_vArg_set_self ρ2 { id := n2, name := "", ty := i64 } _)
-                (LArg.eval_imm_self _ i64 1#64) ?_
-              intro rArg ek2 ρ3 hek2 _ _ hrEv
-              rw [lm_pure_run] at hek2; injection hek2 with hp
-              have hej : j rArg = ek2 := congrArg Prod.fst hp; subst hej
-              have hsome : natBinFast? "xor" va vb = some (Word.i64 ((va ^^^ vb) ||| 1#64)) := by
-                simp [natBinFast?, hsc]
-              rw [hsome] at hwp
-              exact hj J' rArg ρ3 mem ((va ^^^ vb) ||| 1#64) σ
-                (JEnvAgreeBelow.refl _ J') hrEv hinv hm hwp
-            · intro r ek ρ' J' nr nk vr σ' m' hnr hek hr hagr hJagr hrEv hinv' hm' hK
-              exact hk r ek ρ' J' nr nk 64 vr σ' m' (by omega) hek hr hagr hJagr hrEv
-                hinv' hm' hK
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            exact natPrim_shl_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
-              (hbW.toBV64? hwb) hbId hinv hm hwp hk
-      · exact natPrim_pow_wp hΓ hrun hrt hnrt haId hbId haW hbW hinv hm hwp hk
-      · exact natPrim_gcd_wp hΓ hrun hrt hnrt haId hbId haW hbW hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            dsimp only [natPrim, natBin, natOpCode] at hrun
-            exact tagBin_cmp_wp hΓ (by decide) (fun h => by simp [natBinFast?, h]) hrun hkMono
-              hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            dsimp only [natPrim, natBin, natOpCode] at hrun
-            exact tagBin_cmp_wp hΓ (by decide) (fun h => by simp [natBinFast?, h]) hrun hkMono
-              hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            dsimp only [natPrim, natBin, natOpCode] at hrun
-            exact tagBin_cmp_wp hΓ (by decide) (fun h => by simp [natBinFast?, h, BitVec.lt_def])
-              hrun hkMono hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            dsimp only [natPrim, natBin, natOpCode] at hrun
-            exact tagBin_cmp_wp hΓ (by decide) (fun h => by simp [natBinFast?, h, BitVec.lt_def])
-              hrun hkMono hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            dsimp only [natPrim, natBin, natOpCode] at hrun
-            exact tagBin_cmp_wp hΓ (by decide) (fun h => by simp [natBinFast?, h, BitVec.le_def])
-              hrun hkMono hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
-        cases hwa : wa.toBV64? with
-        | none => rw [hwa] at hwp; exact False.elim hwp
-        | some _ =>
-          cases hwb : wb.toBV64? with
-          | none => rw [hwa, hwb] at hwp; exact False.elim hwp
-          | some _ =>
-            rw [hwa, hwb] at hwp
-            dsimp only [natPrim, natBin, natOpCode] at hrun
-            exact tagBin_cmp_wp hΓ (by decide) (fun h => by simp [natBinFast?, h, BitVec.le_def])
-              hrun hkMono hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId hinv hm hwp hk
+          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        first
+        | exact False.elim (hpow rfl)
+        | exact False.elim (hgcd rfl)
+        | simp only [HNatPrimWp, natBinSlowInfo?, hwa, hwb] at hwp
+      · exact natPrim_add_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
+          (hbW.toBV64? hwb) hbId hinv hm hwp hk
+      · exact natPrim_sub_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
+          (hbW.toBV64? hwb) hbId hinv hm hwp hk
+      · exact natPrim_mul_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
+          (hbW.toBV64? hwb) hbId hinv hm hwp hk
+      · exact natPrim_div_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
+          (hbW.toBV64? hwb) hbId hinv hm hwp hk
+      · exact natPrim_mod_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
+          (hbW.toBV64? hwb) hbId hinv hm hwp hk
+      · exact natPrim_shr_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
+          (hbW.toBV64? hwb) hbId hinv hm hwp hk
+      · dsimp only [natPrim, natBin, natOpCode] at hrun
+        refine tagBin_wp (R := R) (K := K) hΓ hrun
+          (fun _ _ _ => and64_mono fun _ => pure_mono _) hkMono
+          hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId
+          (fun hsc0 => by
+            rw [show natBinFast? "land" va vb = none by simp [natBinFast?, hsc0]] at hwp
+            exact natBitsSlow_specR0 (by decide) hinv hm hwp)
+          (fun hsc j _ _ _ J' ρ2 _ _ _ hbody _ ha2 hb2 _ _ _ hj => by
+            refine and64_wp hbody ha2 hb2 fun rArg ek1 ρ1 hek1 _ _ hrEv => ?_
+            rw [lm_pure_run] at hek1; injection hek1 with hp
+            have hej : j rArg = ek1 := congrArg Prod.fst hp; subst hej
+            rw [show natBinFast? "land" va vb = some (Word.i64 (va &&& vb)) by
+              simp [natBinFast?, hsc]] at hwp
+            exact hj J' rArg ρ1 mem (va &&& vb) σ (JEnvAgreeBelow.refl _ J') hrEv hinv hm hwp)
+          fun r ek ρ' J' nr nk vr σ' m' _ hek hr hagr hJagr hrEv hinv' hm' hK =>
+            hk r ek ρ' J' nr nk 64 vr σ' m' (by omega) hek hr hagr hJagr hrEv hinv' hm' hK
+      · dsimp only [natPrim, natBin, natOpCode] at hrun
+        refine tagBin_wp (R := R) (K := K) hΓ hrun
+          (fun _ _ _ => or64_mono fun _ => pure_mono _) hkMono
+          hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId
+          (fun hsc0 => by
+            rw [show natBinFast? "lor" va vb = none by simp [natBinFast?, hsc0]] at hwp
+            exact natBitsSlow_specR0 (by decide) hinv hm hwp)
+          (fun hsc j _ _ _ J' ρ2 _ _ _ hbody _ ha2 hb2 _ _ _ hj => by
+            refine or64_wp hbody ha2 hb2 fun rArg ek1 ρ1 hek1 _ _ hrEv => ?_
+            rw [lm_pure_run] at hek1; injection hek1 with hp
+            have hej : j rArg = ek1 := congrArg Prod.fst hp; subst hej
+            rw [show natBinFast? "lor" va vb = some (Word.i64 (va ||| vb)) by
+              simp [natBinFast?, hsc]] at hwp
+            exact hj J' rArg ρ1 mem (va ||| vb) σ (JEnvAgreeBelow.refl _ J') hrEv hinv hm hwp)
+          fun r ek ρ' J' nr nk vr σ' m' _ hek hr hagr hJagr hrEv hinv' hm' hK =>
+            hk r ek ρ' J' nr nk 64 vr σ' m' (by omega) hek hr hagr hJagr hrEv hinv' hm' hK
+      · dsimp only [natPrim, natBin, natOpCode] at hrun
+        refine tagBin_wp (R := R) (K := K) hΓ hrun
+          (fun _ _ _ => op1_mono fun _ => or64_mono fun _ => pure_mono _) hkMono
+          hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId
+          (fun hsc0 => by
+            rw [show natBinFast? "xor" va vb = none by simp [natBinFast?, hsc0]] at hwp
+            exact natBitsSlow_specR0 (by decide) hinv hm hwp)
+          (fun hsc j _ n2 _ J' ρ2 _ _ _ hbody _ ha2 hb2 _ _ _ hj => by
+            refine op1_wp hbody (evalArgs_cons ha2 (evalArgs_cons hb2 (evalArgs_nil ρ2))) ?_
+            intro ek1 hek1 _; rw [OpCode.wp_xor]; simp only [lift2]
+            refine or64_wp hek1 (LArg.eval_vArg_set_self ρ2 { id := n2, name := "", ty := i64 } _)
+              (LArg.eval_imm_self _ i64 1#64) fun rArg ek2 ρ3 hek2 _ _ hrEv => ?_
+            rw [lm_pure_run] at hek2; injection hek2 with hp
+            have hej : j rArg = ek2 := congrArg Prod.fst hp; subst hej
+            rw [show natBinFast? "xor" va vb = some (Word.i64 ((va ^^^ vb) ||| 1#64)) by
+              simp [natBinFast?, hsc]] at hwp
+            exact hj J' rArg ρ3 mem ((va ^^^ vb) ||| 1#64) σ (JEnvAgreeBelow.refl _ J') hrEv hinv
+              hm hwp)
+          fun r ek ρ' J' nr nk vr σ' m' _ hek hr hagr hJagr hrEv hinv' hm' hK =>
+            hk r ek ρ' J' nr nk 64 vr σ' m' (by omega) hek hr hagr hJagr hrEv hinv' hm' hK
+      · exact natPrim_shl_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
+          (hbW.toBV64? hwb) hbId hinv hm hwp hk
+      all_goals (
+        dsimp only [natPrim, natBin, natOpCode] at hrun
+        try rw [show natBinFast? "beq" va vb = natBinFast? "decEq" va vb from rfl] at hwp
+        try rw [show natBinFast? "blt" va vb = natBinFast? "decLt" va vb from rfl] at hwp
+        try rw [show natBinFast? "ble" va vb = natBinFast? "decLe" va vb from rfl] at hwp
+        exact tagBin_cmp_wp hΓ (by decide)
+          (fun h => by
+            simp [natBinFast?, CmpOp.evalBits, BitVec.ult, BitVec.ule, BitVec.lt_def,
+              BitVec.le_def, h])
+          hrun hkMono hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId hinv hm hwp hk)
     · simp [EvalWordArgs] at hargsEv
   · simp [isPhase1NatPrim] at hprim
 

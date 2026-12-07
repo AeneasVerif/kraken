@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
@@ -190,283 +191,209 @@ public theorem kissat_on_the_fly_subsume_wp (Γ : Env) :
               exact list_set_congr hcr_mul4 (congrArg (· ||| 524288#32)
                 (list_idx_congr (by rw [har_len]; omega) (by omega) hcr_mul4))
             rw [hval_ag, har_pk] at hmem_ag
-            refine wp_join_group (ts := []) (fun () mj => Q () mj) ?_ ?_
-            · rintro _ ⟨⟩ mj hmj
-              rw [Blocks.get_here]
-              sym =>
+          fjoin0 (fun mj => Q () mj)
+          · fsteps_nogrp
+            ftactic => assumption
+          · fsteps_nogrp
+            · fjoin0 (fun mnr =>
+                ∃ nr1 : BitVec 64,
+                  (Eq ((otfsSubsumeHdr h ag1 nr1 h.num_irred).At hp) ⋆
+                    array (t := i32) h.arena ar1 ⋆ R) mnr)
+              · ftactic => rename_i mnr nr1 hmnr
                 fsteps_nogrp
-                ftactic => exact hmj
-            · intro _ hJtop
-              sym =>
-                fsteps_nogrp
+                fjoin0 (fun mj2 => Q () mj2)
+                · fsteps_nogrp
+                  ftactic => assumption
+                · fsteps_nogrp
+                  · ftactic => exact hdone h.num_irred nr1 mnr hmnr
+                  · ftactic =>
+                      have hnc_ref := hnew_ref (by assumption)
+                      have := hw.arena.refs_wf new_confl.toNat hnc_ref
+                      have hnc_bd : new_confl.toNat < ar1.length := by rw [har1_len]; omega
+                      have hnc_ref1 : new_confl.toNat ∈ arenaClauseRefs h1 ar1 := by
+                        rw [hrefs1]; exact hnc_ref
+                      have hnc_z : (new_confl.setWidth 64).toNat = new_confl.toNat :=
+                        bv32_setWidth64_toNat new_confl
+                      have hnc_mul4 : (new_confl.setWidth 64 * 4#64).toNat / 4 =
+                          new_confl.toNat := by
+                        rw [BitVec.toNat_mul, hnc_z,
+                          show (4#64 : BitVec 64).toNat = 4 from rfl,
+                          Nat.mod_eq_of_lt (by omega)]; omega
+                    fsteps_nogrp
+                    fjoin0 (fun mj3 => Q () mj3)
+                    · fsteps_nogrp
+                      ftactic => assumption
+                    · fsteps_nogrp
+                      · fjoin0 (fun mj4 => Q () mj4)
+                        · fsteps_nogrp
+                          ftactic => assumption
+                        · fsteps_nogrp
+                          · ftactic =>
+                              rename_i pk_gl hpk_gl _ hmem_gl
+                              subst pk_gl
+                              let chdr := ar1[new_confl.toNat]'hnc_bd
+                              let dg : BitVec 32 := dhdr &&& phGlueMask
+                              let hdr2 := (chdr &&& ~~~phGlueMask) ||| dg
+                              let ar2 := ar1.set new_confl.toNat hdr2
+                              have hchdr_eq : arenaHdr ar1 new_confl.toNat = chdr := by
+                                unfold arenaHdr
+                                rw [List.getElem?_eq_getElem hnc_bd, Option.getD_some]
+                              have hdg_lt : dg.toNat < 2 ^ 19 := bv32_and_glue19_lt dhdr
+                              let h2 := otfsSubsumeHdr h ag1 nr1 h.num_irred
+                              have hsg := setGlue_preserves_cutCore (h := h2) (h' := h2)
+                                (vs := { vs with arena := ar1 }) (cref := new_confl.toNat)
+                                (deduceCutCoreInvW_with_hdr hw1 rfl rfl rfl rfl rfl rfl rfl)
+                                (by rw [har1_len]; exact har_le)
+                                rfl rfl rfl rfl rfl rfl rfl hnc_ref1 hdg_lt
+                              dsimp only at hsg
+                              rw [hchdr_eq] at hsg
+                              obtain ⟨hw2, hrefs2, hprops2⟩ := hsg
+                              have hrefs12 : arenaClauseRefs h2 ar2 =
+                                  arenaClauseRefs h vs.arena := by
+                                rw [hrefs2]
+                                unfold arenaClauseRefs at hrefs1 ⊢
+                                rwa [show h2.arena_len = h1.arena_len from by cases h; rfl]
+                              refine hQ ar2 ag1 h.num_irred nr1 _
+                                (otfsSubsumeOk_upd hok (by simp [ar2, har1_len]))
+                                hw2 hrefs12 (fun r hr => by
+                                  have hr1 : r ∈ arenaClauseRefs h1 ar1 := by
+                                    rw [hrefs1]; exact hr
+                                  have hr2 : r ∈ arenaClauseRefs h2 ar1 := by
+                                    unfold arenaClauseRefs at hr1 ⊢
+                                    rwa [show h2.arena_len = h1.arena_len from by cases h; rfl]
+                                  refine ⟨(hprops2 r hr2).2.1.trans (hprops1 r hr).2.1,
+                                    fun hne => (hprops2 r hr2).2.2.trans
+                                      ((hprops1 r hr).2.2 (hne rfl))⟩) ?_
+                              rw [otfsSubsume_arrSet_eq]
+                              have hdhdr_c : vs.arena[(old_cref * 4#64).toNat / 4]'
+                                  (by rw [hcr_mul4]; omega) = dhdr :=
+                                list_idx_congr (by rw [hcr_mul4]; omega) (by omega) hcr_mul4
+                              rw [hdhdr_c] at hmem_gl
+                              dsimp only [ar2, hdr2, chdr, dg, phGlueMask]
+                              framecalc
+                          · ftactic => exact hdone h.num_irred nr1 _ (by framecalc)
+                      · ftactic => exact hdone h.num_irred nr1 _ (by framecalc)
+              · fsteps_nogrp
                 · ftactic =>
-                    refine wp_join_group (ts := []) (fun () mnr =>
-                      ∃ nr1 : BitVec 64,
-                        (Eq ((otfsSubsumeHdr h ag1 nr1 h.num_irred).At hp) ⋆
-                          array (t := i32) h.arena ar1 ⋆ R) mnr) ?_ ?_
-                    · rintro _ ⟨⟩ mnr ⟨nr1, hmnr⟩
-                      rw [Blocks.get_here]
-                      sym =>
+                    refine ⟨h.num_redundant - 1#64, ?_⟩
+                    have hheq : otfsSubsumeHdr h ag1 (h.num_redundant - 1#64) h.num_irred =
+                        (h.set_arena_garbage ag1).set_num_redundant
+                          (h.num_redundant - 1#64) := by cases h; rfl
+                    rw [hheq]
+                    dsimp only [ag1, dhdr] at *
+                    framecalc
+                · ftactic =>
+                    refine ⟨h.num_redundant, ?_⟩
+                    have hheq : otfsSubsumeHdr h ag1 h.num_redundant h.num_irred =
+                        h.set_arena_garbage ag1 := by cases h; rfl
+                    rw [hheq]
+                    dsimp only [ag1, dhdr] at *
+                    framecalc
+            · fjoin0 (fun mni =>
+                ∃ ni1 : BitVec 64,
+                  (Eq ((otfsSubsumeHdr h ag1 h.num_redundant ni1).At hp) ⋆
+                    array (t := i32) h.arena ar1 ⋆ R) mni)
+              · ftactic => rename_i mni ni1 hmni
+                fsteps_nogrp
+                fjoin0 (fun mj2 => Q () mj2)
+                · fsteps_nogrp
+                  ftactic => assumption
+                · fsteps_nogrp
+                  · ftactic => exact hdone ni1 h.num_redundant mni hmni
+                  · ftactic =>
+                      have hnc_ref := hnew_ref (by assumption)
+                      have := hw.arena.refs_wf new_confl.toNat hnc_ref
+                      have hnc_bd : new_confl.toNat < ar1.length := by rw [har1_len]; omega
+                      have hnc_ref1 : new_confl.toNat ∈ arenaClauseRefs h1 ar1 := by
+                        rw [hrefs1]; exact hnc_ref
+                      have hnc_z : (new_confl.setWidth 64).toNat = new_confl.toNat :=
+                        bv32_setWidth64_toNat new_confl
+                      have hnc_mul4 : (new_confl.setWidth 64 * 4#64).toNat / 4 =
+                          new_confl.toNat := by
+                        rw [BitVec.toNat_mul, hnc_z,
+                          show (4#64 : BitVec 64).toNat = 4 from rfl,
+                          Nat.mod_eq_of_lt (by omega)]; omega
+                    fsteps_nogrp
+                    · ftactic =>
+                        rename_i pk_red hpk_red _ hmem_red
+                        subst pk_red
+                        let chdr := ar1[new_confl.toNat]'hnc_bd
+                        let hdr2 := chdr &&& ~~~phRed
+                        let ar2 := ar1.set new_confl.toNat hdr2
+                        have hchdr_eq : arenaHdr ar1 new_confl.toNat = chdr := by
+                          unfold arenaHdr
+                          rw [List.getElem?_eq_getElem hnc_bd, Option.getD_some]
+                        let h2 := otfsSubsumeHdr h ag1 h.num_redundant ni1
+                        have hcr := clearRed_preserves_cutCore (h := h2) (h' := h2)
+                          (vs := { vs with arena := ar1 }) (cref := new_confl.toNat)
+                          (deduceCutCoreInvW_with_hdr hw1 rfl rfl rfl rfl rfl rfl rfl)
+                          (by rw [har1_len]; exact har_le) rfl rfl rfl rfl rfl rfl rfl hnc_ref1
+                        dsimp only at hcr
+                        rw [hchdr_eq] at hcr
+                        obtain ⟨hw2, hrefs2, hprops2⟩ := hcr
+                        have hchdr_c :
+                            ar1[(new_confl.setWidth 64 * 4#64).toNat / 4]'
+                              (by rw [hnc_mul4]; exact hnc_bd) = chdr :=
+                          list_idx_congr (by rw [hnc_mul4]; exact hnc_bd) hnc_bd hnc_mul4
+                        have hstep_red (ni2 nr2 : BitVec 64) (ml : Mem 64)
+                            (hml : (Eq ((otfsSubsumeHdr h ag1 nr2 ni2).At hp) ⋆
+                              array (t := i32) h.arena ar2 ⋆ R) ml) : Q () ml := by
+                          refine hQ ar2 ag1 ni2 nr2 ml
+                            (otfsSubsumeOk_upd hok (by simp [ar2, har1_len]))
+                            (deduceCutCoreInvW_with_hdr hw2 rfl rfl rfl rfl rfl rfl rfl)
+                            (hrefs2.trans hrefs1) (fun r hr => by
+                              have hr1 : r ∈ arenaClauseRefs h1 ar1 := by rw [hrefs1]; exact hr
+                              refine ⟨(hprops2 r hr1).2.1.trans (hprops1 r hr).2.1,
+                                fun hne => (hprops2 r hr1).2.2.trans
+                                  ((hprops1 r hr).2.2 (hne rfl))⟩) ?_
+                          rw [otfsSubsume_arrSet_eq]; exact hml
+                      fjoin0 (fun mnr =>
+                        ∃ nr2 : BitVec 64,
+                          (Eq ((otfsSubsumeHdr h ag1 nr2 ni1).At hp) ⋆
+                            array (t := i32) h.arena ar2 ⋆ R) mnr)
+                      · ftactic => rename_i mnr nr2 hmnr
                         fsteps_nogrp
                         ftactic =>
-                          refine wp_join_group (ts := []) (fun () mj2 => Q () mj2) ?_ ?_
-                          · rintro _ ⟨⟩ mj2 hmj2
-                            rw [Blocks.get_here]
-                            sym =>
-                              fsteps_nogrp
-                              ftactic => exact hmj2
-                          · intro _ hJred
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic => exact hdone h.num_irred nr1 mnr hmnr
-                              · ftactic =>
-                                  have hnc_ref := hnew_ref (by assumption)
-                                  have hnc_wf := hw.arena.refs_wf new_confl.toNat hnc_ref
-                                  have hnc_bd : new_confl.toNat < ar1.length := by
-                                    rw [har1_len]; omega
-                                  have hnc_ref1 : new_confl.toNat ∈ arenaClauseRefs h1 ar1 := by
-                                    rw [hrefs1]; exact hnc_ref
-                                  have hnc_z : (new_confl.setWidth 64).toNat = new_confl.toNat :=
-                                    bv32_setWidth64_toNat new_confl
-                                  have hnc_mul4 : (new_confl.setWidth 64 * 4#64).toNat / 4 =
-                                      new_confl.toNat := by
-                                    rw [BitVec.toNat_mul, hnc_z,
-                                      show (4#64 : BitVec 64).toNat = 4 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]; omega
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic =>
-                                      refine wp_join_group (ts := []) (fun () mj3 => Q () mj3)
-                                        ?_ ?_
-                                      · rintro _ ⟨⟩ mj3 hmj3
-                                        rw [Blocks.get_here]
-                                        sym =>
-                                          fsteps_nogrp
-                                          ftactic => exact hmj3
-                                      · intro _ hJglue
-                                        sym =>
-                                          fsteps_nogrp
-                                          · ftactic =>
-                                              refine wp_join_group (ts := [])
-                                                (fun () mj4 => Q () mj4) ?_ ?_
-                                              · rintro _ ⟨⟩ mj4 hmj4
-                                                rw [Blocks.get_here]
-                                                sym =>
-                                                  fsteps_nogrp
-                                                  ftactic => exact hmj4
-                                              · intro _ hJst
-                                                sym =>
-                                                  fsteps_nogrp
-                                                  · ftactic =>
-                                                      rename_i pk_gl hpk_gl _ hmem_gl
-                                                      subst pk_gl
-                                                      let chdr := ar1[new_confl.toNat]'hnc_bd
-                                                      let dg : BitVec 32 := dhdr &&& phGlueMask
-                                                      let hdr2 := (chdr &&& ~~~phGlueMask) ||| dg
-                                                      let ar2 := ar1.set new_confl.toNat hdr2
-                                                      have hchdr_eq : arenaHdr ar1 new_confl.toNat =
-                                                          chdr := by
-                                                        unfold arenaHdr
-                                                        rw [List.getElem?_eq_getElem hnc_bd,
-                                                          Option.getD_some]
-                                                      have hdg_lt : dg.toNat < 2 ^ 19 :=
-                                                        bv32_and_glue19_lt dhdr
-                                                      let h2 := otfsSubsumeHdr h ag1 nr1 h.num_irred
-                                                      have hsg := setGlue_preserves_cutCore
-                                                        (h := h2) (h' := h2)
-                                                        (vs := { vs with arena := ar1 })
-                                                        (cref := new_confl.toNat)
-                                                        (deduceCutCoreInvW_with_hdr hw1 rfl rfl rfl
-                                                          rfl rfl rfl rfl)
-                                                        (by rw [har1_len]; exact har_le)
-                                                        rfl rfl rfl rfl rfl rfl rfl hnc_ref1 hdg_lt
-                                                      dsimp only at hsg
-                                                      rw [hchdr_eq] at hsg
-                                                      obtain ⟨hw2, hrefs2, hprops2⟩ := hsg
-                                                      have hrefs12 : arenaClauseRefs h2 ar2 =
-                                                          arenaClauseRefs h vs.arena := by
-                                                        rw [hrefs2]
-                                                        unfold arenaClauseRefs at hrefs1 ⊢
-                                                        rwa [show h2.arena_len = h1.arena_len
-                                                          from by cases h; rfl]
-                                                      refine hQ ar2 ag1 h.num_irred nr1 _
-                                                        (otfsSubsumeOk_upd hok
-                                                          (by simp [ar2, har1_len]))
-                                                        hw2 hrefs12 (fun r hr => by
-                                                          have hr1 : r ∈ arenaClauseRefs h1 ar1 :=
-                                                            by rw [hrefs1]; exact hr
-                                                          have hr2 : r ∈ arenaClauseRefs h2 ar1 :=
-                                                            by
-                                                              unfold arenaClauseRefs at hr1 ⊢
-                                                              rwa [show h2.arena_len = h1.arena_len
-                                                                from by cases h; rfl]
-                                                          refine ⟨(hprops2 r hr2).2.1.trans
-                                                            (hprops1 r hr).2.1,
-                                                            fun hne => (hprops2 r hr2).2.2.trans
-                                                              ((hprops1 r hr).2.2 (hne rfl))⟩) ?_
-                                                      rw [otfsSubsume_arrSet_eq]
-                                                      have hdhdr_c : vs.arena[(old_cref *
-                                                          4#64).toNat / 4]'
-                                                          (by rw [hcr_mul4]; omega) = dhdr :=
-                                                        list_idx_congr (by rw [hcr_mul4]; omega)
-                                                          (by omega) hcr_mul4
-                                                      rw [hdhdr_c] at hmem_gl
-                                                      dsimp only [ar2, hdr2, chdr, dg, phGlueMask]
-                                                      framecalc
-                                                  · ftactic =>
-                                                      exact hdone h.num_irred nr1 _ (by framecalc)
-                                          · ftactic =>
-                                              exact hdone h.num_irred nr1 _ (by framecalc)
-                    · intro _ hJnr
-                      sym =>
-                        fsteps_nogrp
+                          refine hstep_red (ni1 + 1#64) nr2 _ ?_
+                          have hheq : otfsSubsumeHdr h ag1 nr2 (ni1 + 1#64) =
+                              (otfsSubsumeHdr h ag1 nr2 ni1).set_num_irred
+                                (ni1 + 1#64) := by cases h; rfl
+                          have hni1_eq : (otfsSubsumeHdr h ag1 nr2 ni1).num_irred = ni1 := by
+                            cases h; rfl
+                          rw [hheq, ← hni1_eq]
+                          framecalc
+                      · fsteps_nogrp
                         · ftactic =>
                             refine ⟨h.num_redundant - 1#64, ?_⟩
-                            have hheq : otfsSubsumeHdr h ag1 (h.num_redundant - 1#64) h.num_irred =
-                                (h.set_arena_garbage ag1).set_num_redundant
+                            have hheq : otfsSubsumeHdr h ag1 (h.num_redundant - 1#64) ni1 =
+                                (otfsSubsumeHdr h ag1 h.num_redundant ni1).set_num_redundant
                                   (h.num_redundant - 1#64) := by cases h; rfl
-                            rw [hheq]
-                            dsimp only [ag1, dhdr] at *
+                            have hnr_eq : (otfsSubsumeHdr h ag1 h.num_redundant ni1).num_redundant =
+                                h.num_redundant := by cases h; rfl
+                            rw [hheq, ← hnr_eq]
+                            dsimp only [ar2, hdr2, chdr, phRed]
                             framecalc
                         · ftactic =>
                             refine ⟨h.num_redundant, ?_⟩
-                            have hheq : otfsSubsumeHdr h ag1 h.num_redundant h.num_irred =
-                                h.set_arena_garbage ag1 := by cases h; rfl
-                            rw [hheq]
-                            dsimp only [ag1, dhdr] at *
+                            dsimp only [ar2, hdr2, chdr, phRed]
                             framecalc
+                    · ftactic => exact hdone ni1 h.num_redundant _ (by framecalc)
+              · fsteps_nogrp
                 · ftactic =>
-                    refine wp_join_group (ts := []) (fun () mni =>
-                      ∃ ni1 : BitVec 64,
-                        (Eq ((otfsSubsumeHdr h ag1 h.num_redundant ni1).At hp) ⋆
-                          array (t := i32) h.arena ar1 ⋆ R) mni) ?_ ?_
-                    · rintro _ ⟨⟩ mni ⟨ni1, hmni⟩
-                      rw [Blocks.get_here]
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          refine wp_join_group (ts := []) (fun () mj2 => Q () mj2) ?_ ?_
-                          · rintro _ ⟨⟩ mj2 hmj2
-                            rw [Blocks.get_here]
-                            sym =>
-                              fsteps_nogrp
-                              ftactic => exact hmj2
-                          · intro _ hJir
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic => exact hdone ni1 h.num_redundant mni hmni
-                              · ftactic =>
-                                  have hnc_ref := hnew_ref (by assumption)
-                                  have hnc_wf := hw.arena.refs_wf new_confl.toNat hnc_ref
-                                  have hnc_bd : new_confl.toNat < ar1.length := by
-                                    rw [har1_len]; omega
-                                  have hnc_ref1 : new_confl.toNat ∈ arenaClauseRefs h1 ar1 := by
-                                    rw [hrefs1]; exact hnc_ref
-                                  have hnc_z : (new_confl.setWidth 64).toNat = new_confl.toNat :=
-                                    bv32_setWidth64_toNat new_confl
-                                  have hnc_mul4 : (new_confl.setWidth 64 * 4#64).toNat / 4 =
-                                      new_confl.toNat := by
-                                    rw [BitVec.toNat_mul, hnc_z,
-                                      show (4#64 : BitVec 64).toNat = 4 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]; omega
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        rename_i pk_red hpk_red _ hmem_red
-                                        subst pk_red
-                                        let chdr := ar1[new_confl.toNat]'hnc_bd
-                                        let hdr2 := chdr &&& ~~~phRed
-                                        let ar2 := ar1.set new_confl.toNat hdr2
-                                        have hchdr_eq : arenaHdr ar1 new_confl.toNat = chdr := by
-                                          unfold arenaHdr
-                                          rw [List.getElem?_eq_getElem hnc_bd, Option.getD_some]
-                                        let h2 := otfsSubsumeHdr h ag1 h.num_redundant ni1
-                                        have hcr := clearRed_preserves_cutCore (h := h2) (h' := h2)
-                                          (vs := { vs with arena := ar1 })
-                                          (cref := new_confl.toNat)
-                                          (deduceCutCoreInvW_with_hdr hw1 rfl rfl rfl rfl rfl rfl
-                                            rfl)
-                                          (by rw [har1_len]; exact har_le) rfl rfl rfl rfl rfl rfl
-                                          rfl hnc_ref1
-                                        dsimp only at hcr
-                                        rw [hchdr_eq] at hcr
-                                        obtain ⟨hw2, hrefs2, hprops2⟩ := hcr
-                                        have hchdr_c :
-                                            ar1[(new_confl.setWidth 64 * 4#64).toNat / 4]'
-                                              (by rw [hnc_mul4]; exact hnc_bd) = chdr :=
-                                          list_idx_congr (by rw [hnc_mul4]; exact hnc_bd) hnc_bd
-                                            hnc_mul4
-                                        have hstep_red (ni2 nr2 : BitVec 64) (ml : Mem 64)
-                                            (hml : (Eq ((otfsSubsumeHdr h ag1 nr2 ni2).At hp) ⋆
-                                              array (t := i32) h.arena ar2 ⋆ R) ml) : Q () ml := by
-                                          refine hQ ar2 ag1 ni2 nr2 ml
-                                            (otfsSubsumeOk_upd hok (by simp [ar2, har1_len]))
-                                            (deduceCutCoreInvW_with_hdr hw2 rfl rfl rfl rfl rfl rfl
-                                              rfl)
-                                            (hrefs2.trans hrefs1) (fun r hr => by
-                                              have hr1 : r ∈ arenaClauseRefs h1 ar1 := by
-                                                rw [hrefs1]; exact hr
-                                              refine ⟨(hprops2 r hr1).2.1.trans (hprops1 r hr).2.1,
-                                                fun hne => (hprops2 r hr1).2.2.trans
-                                                  ((hprops1 r hr).2.2 (hne rfl))⟩) ?_
-                                          rw [otfsSubsume_arrSet_eq]; exact hml
-                                        refine wp_join_group (ts := []) (fun () mnr =>
-                                          ∃ nr2 : BitVec 64,
-                                            (Eq ((otfsSubsumeHdr h ag1 nr2 ni1).At hp) ⋆
-                                              array (t := i32) h.arena ar2 ⋆ R) mnr) ?_ ?_
-                                        · rintro _ ⟨⟩ mnr ⟨nr2, hmnr⟩
-                                          rw [Blocks.get_here]
-                                          sym =>
-                                            fsteps_nogrp
-                                            ftactic =>
-                                              refine hstep_red (ni1 + 1#64) nr2 _ ?_
-                                              have hheq : otfsSubsumeHdr h ag1 nr2 (ni1 + 1#64) =
-                                                  (otfsSubsumeHdr h ag1 nr2 ni1).set_num_irred
-                                                    (ni1 + 1#64) := by cases h; rfl
-                                              have hni1_eq :
-                                                  (otfsSubsumeHdr h ag1 nr2 ni1).num_irred =
-                                                  ni1 := by cases h; rfl
-                                              rw [hheq, ← hni1_eq]
-                                              framecalc
-                                        · intro _ hJnr2
-                                          sym =>
-                                            fsteps_nogrp
-                                            · ftactic =>
-                                                refine ⟨h.num_redundant - 1#64, ?_⟩
-                                                have hheq : otfsSubsumeHdr h ag1
-                                                    (h.num_redundant - 1#64) ni1 =
-                                                    (otfsSubsumeHdr h ag1 h.num_redundant
-                                                      ni1).set_num_redundant
-                                                      (h.num_redundant - 1#64) := by cases h; rfl
-                                                have hnr_eq : (otfsSubsumeHdr h ag1
-                                                    h.num_redundant ni1).num_redundant =
-                                                    h.num_redundant := by cases h; rfl
-                                                rw [hheq, ← hnr_eq]
-                                                dsimp only [ar2, hdr2, chdr, phRed]
-                                                framecalc
-                                            · ftactic =>
-                                                refine ⟨h.num_redundant, ?_⟩
-                                                dsimp only [ar2, hdr2, chdr, phRed]
-                                                framecalc
-                                    · ftactic => exact hdone ni1 h.num_redundant _ (by framecalc)
-                    · intro _ hJni
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            refine ⟨h.num_irred - 1#64, ?_⟩
-                            have hheq : otfsSubsumeHdr h ag1 h.num_redundant (h.num_irred - 1#64) =
-                                (h.set_arena_garbage ag1).set_num_irred
-                                  (h.num_irred - 1#64) := by cases h; rfl
-                            rw [hheq]
-                            dsimp only [ag1, dhdr] at *
-                            framecalc
-                        · ftactic =>
-                            refine ⟨h.num_irred, ?_⟩
-                            have hheq : otfsSubsumeHdr h ag1 h.num_redundant h.num_irred =
-                                h.set_arena_garbage ag1 := by cases h; rfl
-                            rw [hheq]
-                            dsimp only [ag1, dhdr] at *
-                            framecalc
+                    refine ⟨h.num_irred - 1#64, ?_⟩
+                    have hheq : otfsSubsumeHdr h ag1 h.num_redundant (h.num_irred - 1#64) =
+                        (h.set_arena_garbage ag1).set_num_irred
+                          (h.num_irred - 1#64) := by cases h; rfl
+                    rw [hheq]
+                    dsimp only [ag1, dhdr] at *
+                    framecalc
+                · ftactic =>
+                    refine ⟨h.num_irred, ?_⟩
+                    have hheq : otfsSubsumeHdr h ag1 h.num_redundant h.num_irred =
+                        h.set_arena_garbage ag1 := by cases h; rfl
+                    rw [hheq]
+                    dsimp only [ag1, dhdr] at *
+                    framecalc
   · unfold kissat_on_the_fly_subsume_body Func.wp
     sym =>
       fsteps_nogrp

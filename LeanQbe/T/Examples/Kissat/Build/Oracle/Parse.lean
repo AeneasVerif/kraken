@@ -11,7 +11,6 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Parse
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("kissat_parse_clause", ["kissat_assign_at_level"]),
   ("kissat_parse_dimacs_body_impl", ["kissat_defrag_vectors", "kissat_skip_clause",
       "kissat_tumble_finish", "kissat_skip_ws_comments"])
 ]

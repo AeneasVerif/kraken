@@ -271,8 +271,48 @@ theorem test_fcall_v2_arrSet_merge_unconstrained_vs (Γ : Env) (X : XPost)
   fsteps
   framecalc
 
+theorem test_arrVals_coe_eq_get_dsimp_simp_grind (vs : ArrVals)
+    (r t : List (BitVec 32))
+    (rVal : List (Val ArrayFieldTag.repr.elemTy))
+    (tVal : List (Val ArrayFieldTag.tarjan_reach.elemTy))
+    (f : (a : ArrayFieldTag) → List (Val a.elemTy))
+    (a b : ArrayFieldTag) (hne : b ≠ a) (xs : List (Val a.elemTy)) :
+    (vs .heap = vs.get .heap) ∧
+    ((vs.set a xs) a = xs) ∧
+    ((vs.set a xs) b = vs.get b) ∧
+    (((vs.set .repr rVal).set .tarjan_reach tVal).get .repr = rVal) ∧
+    (((vs.set .repr r).set .tarjan_reach t) .heap = vs .heap) ∧
+    ((ArrVals.ofFn f).get .heap = f .heap) ∧
+    ((ArrVals.ofFn f) .repr = f .repr) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · dsimp only [ArrVals.coe_eq_get]
+  · simp
+  · simp [hne]
+  · simp (discharger := decide)
+  · grind
+  · simp
+  · simp
+
+theorem test_fcall_v2_repackPostHeap_hides_extracted_let (Γ : Env) (X : XPost)
+    (hCall : Γ.Has "mut_two" TwoArrMutSpec)
+    (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h ArrayFieldTag.all vs ⋆ R) m) :
+    wp Γ (rs := [])
+      (fun _ m' => ∃ (h' : FullHdr) (vs' vsM : ArrVals),
+        h.CfgEq h' ∧ vsM .mark = vs' .mark ∧ vsM .heap = vs .heap ∧
+        (Eq (h'.At hp) ⋆ ArrSet h' ArrayFieldTag.all vsM ⋆ R) m') X
+      (Expr.call (as := [i64]) (bs := []) "mut_two"
+        (Arg.var hp, ()) fun _ => Expr.ret (rs := []) ()) m := by
+  fcall!
+  rename_i h' vs' m' hcfg
+  sym =>
+    fsteps
+    framecalc
+
 #print axioms test_fcall_v2_restoreBumpMem_preserve_merge
 #print axioms test_fcall_v2_arrSet_merge_unconstrained_vs
+#print axioms test_arrVals_coe_eq_get_dsimp_simp_grind
+#print axioms test_fcall_v2_repackPostHeap_hides_extracted_let
 
 end AutomationTests
 

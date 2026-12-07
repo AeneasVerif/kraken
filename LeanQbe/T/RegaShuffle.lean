@@ -947,11 +947,20 @@ def breakVecCycle (I : Isa) (nslots : Nat) (saved : List I.Reg) (allowBorrow : B
             (mvSafe I nslots saved true st targets pend mv1 false true seen).map ([mv1], ·)
   vecPend.findSome? fun (sa, vd) => tryVmov sa vd
 
+/-- Structurally recursive insertion sort (kernel-reducible under `t_kernel_rfl`). -/
+def insSort {α : Type} (le : α → α → Bool) : List α → List α
+  | [] => []
+  | x :: xs =>
+    let rec ins (x : α) : List α → List α
+      | [] => [x]
+      | y :: ys => if le x y then x :: y :: ys else y :: ins x ys
+    ins x (insSort le xs)
+
 def breakSlotCycle (I : Isa) (nslots : Nat) (saved : List I.Reg) (allowBorrow : Bool)
     (st : SymState I) (targets pend : List (SymArg × I.Loc)) (seen : ShufSeen I := []) :
     Option (List (ShufMove I.Reg I.VReg I.Cond) × SymState I) :=
-  let blockedSlots := pend.filterMap fun (_, loc) =>
-    match loc with | .slot i w => some (i, w) | _ => none
+  let blockedSlots := insSort (fun a b => Nat.ble a.1 b.1) (pend.filterMap fun (_, loc) =>
+    match loc with | .slot i w => some (i, w) | _ => none)
   let gs := (nonScrGprCands I saved).filter (canWriteTmpGpr I nslots allowBorrow st targets pend)
   let vs := (nonScrVecCands I).filter (canWriteTmpVec I nslots allowBorrow st targets pend)
   if gs.isEmpty && vs.isEmpty then none
@@ -1083,7 +1092,10 @@ def nextShufSteps (I : Isa) (nslots : Nat) (saved : List I.Reg) (st : SymState I
         else none
       | _ => none
   let directStore :=
-    pend.findSome? fun (sa, loc) =>
+    let slotCands := insSort (fun a b =>
+        match a.2, b.2 with | .slot i1 _, .slot i2 _ => Nat.ble i1 i2 | _, _ => true)
+      (pend.filter fun (_, loc) => match loc with | .slot _ _ => true | _ => false)
+    slotCands.findSome? fun (sa, loc) =>
       match loc with
       | .slot i w =>
         if locBlocked I nslots st pend (.slot i w) then none
@@ -1092,17 +1104,30 @@ def nextShufSteps (I : Isa) (nslots : Nat) (saved : List I.Reg) (st : SymState I
             ([.base mv], ·)
       | _ => none
   let directVarReg (allowNewBlk : Bool) :=
-    pend.findSome? fun (sa, loc) =>
+    let cands := pend.filterMap fun (sa, loc) =>
       if !isVarSymArg sa || locBlocked I nslots st pend loc then none
-      else (moveForDirectGprVec I nslots saved st sa loc).bind fun mv =>
-        (mvSafe I nslots saved false st targets pend mv allowNewBlk true seen).map ([mv], ·)
+      else (moveForDirectGprVec I nslots saved st sa loc).map fun mv => (sa, loc, mv)
+    let nonLd := cands.filter fun (_, _, mv) =>
+      match mv with | .base (.ld _ _) | .base (.vld _ _ _) => false | _ => true
+    let ldsRaw := cands.filter fun (_, _, mv) =>
+      match mv with | .base (.ld _ _) | .base (.vld _ _ _) => true | _ => false
+    let lds := insSort (fun a b =>
+        let slotOf : ShufMove I.Reg I.VReg I.Cond → Nat
+          | .base (.ld _ i) | .base (.vld _ _ i) => i
+          | _ => 0
+        Nat.ble (slotOf a.2.2) (slotOf b.2.2)) ldsRaw
+    (nonLd ++ lds).findSome? fun (_, _, mv) =>
+      (mvSafe I nslots saved false st targets pend mv allowNewBlk true seen).map ([mv], ·)
   let directImmReg (allowNewBlk : Bool) :=
     pend.findSome? fun (sa, loc) =>
       if isVarSymArg sa || locBlocked I nslots st pend loc then none
       else (moveForDirectGprVec I nslots saved st sa loc).bind fun mv =>
         (mvSafe I nslots saved false st targets pend mv allowNewBlk true seen).map ([mv], ·)
   let prepSlot (allowBorrow : Bool) :=
-    pend.findSome? fun (sa, loc) =>
+    let slotCands := insSort (fun a b =>
+        match a.2, b.2 with | .slot i1 _, .slot i2 _ => Nat.ble i1 i2 | _, _ => true)
+      (pend.filter fun (_, loc) => match loc with | .slot _ _ => true | _ => false)
+    slotCands.findSome? fun (sa, loc) =>
       match loc with
       | .slot i w =>
         if locBlocked I nslots st pend (.slot i w) then none

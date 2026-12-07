@@ -62,7 +62,7 @@ open LeanQbe.T
 
 /-- Concatenated whole-module inline plan across all subsystems (re-exported from
 `Build.Oracle.FullPlan`). -/
-@[expose] abbrev fullPlan : InlPlan :=
+abbrev fullPlan : InlPlan :=
   LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan.fullPlan
 
 /-- Ordered list of per-subsystem materialized `InlSeg` certificates. -/
@@ -512,13 +512,10 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   InlSeg.forall_mem_nil,
   InlSeg.forall_mem_nil,
   depR Heap.inl.exports_sub,
-  depE (depR Backtrack.inl.exports_sub) <|
   depE (depL <| depL <| depR Watch.inl.exports_sub) <|
   depL <| depL <| depL <| depR Arena.inl.exports_sub,
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Float64.inl.exports_sub,
   depE (depR Tiers.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Float64.inl.exports_sub) <|
   depL <| depL <| depL <| depR Heap.inl.exports_sub,
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
   Float64.inl.exports_sub,
@@ -529,9 +526,7 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   Float64.inl.exports_sub,
   depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
     Dimacs.inl.exports_sub) <|
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Watch.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depR Backtrack.inl.exports_sub,
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depR Backtrack.inl.exports_sub) <|
+  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Watch.inl.exports_sub,
   depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
     Arena.inl.exports_sub) <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Watch.inl.exports_sub,
@@ -540,7 +535,6 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
     Watch.inl.exports_sub) <|
   depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
     Arena.inl.exports_sub) <|
-  depE (depL <| depL <| depR PropSearch.inl.exports_sub) <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
   depL <| depR Float64.inl.exports_sub,
   depE (depL <| depL <| depL <| depL <| depR Internal.inl.exports_sub) <|
@@ -564,19 +558,12 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
     Watch.inl.exports_sub) <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub,
   InlSeg.forall_mem_nil,
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Backtrack.inl.exports_sub) <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
   depL <| depR Watch.inl.exports_sub,
   depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
     Tiers.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depR Backtrack.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depR Limits.inl.exports_sub) <|
-  depL <| depL <| depR Deduce.inl.exports_sub,
+  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
+  depL <| depL <| depL <| depL <| depR Limits.inl.exports_sub,
   depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
     Tiers.inl.exports_sub) <|
   depE (
@@ -617,25 +604,16 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   depR PropSearch.inl.exports_sub,
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depR PropSearch.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depR Float64.inl.exports_sub) <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
   depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub,
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depR PropSearch.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
     Watch.inl.exports_sub) <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
   depL <| depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depR PropSearch.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub) <|
@@ -654,19 +632,12 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   depL <| depL <| depL <| depL <| depR Extend.inl.exports_sub,
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Backtrack.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depR Limits.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depR Arena.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depR PropSearch.inl.exports_sub) <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
   depL <| depL <| depR Collect.inl.exports_sub,
   depE (
@@ -689,12 +660,8 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
   Clause.inl.exports_sub,
   InlSeg.forall_mem_nil,
-  depE (depL <| depR Congruence.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Clause.inl.exports_sub) <|
   depE (depL <| depL <| depR Dense.inl.exports_sub) <|
+  depE (depL <| depR Congruence.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
@@ -704,7 +671,6 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depR Clause.inl.exports_sub) <|
-  depE (depL <| depL <| depL <| depR Dense.inl.exports_sub) <|
   depE (depL <| depL <| depL <| depL <| depL <| depL <| depR Backbone.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
@@ -718,10 +684,6 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depR Limits.inl.exports_sub) <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Backbone.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depR Backtrack.inl.exports_sub) <|
   depL <| depL <| depL <| depR Kitten.inl.exports_sub,
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
@@ -734,16 +696,8 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
     Float64.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depR Tiers.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
     Collect.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depR Backtrack.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
@@ -780,11 +734,6 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depR Float64.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Heap.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
@@ -794,10 +743,6 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
   depL <| depL <| depL <| depR Bump.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depR PropSearch.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
@@ -811,7 +756,8 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depR PropSearch.inl.exports_sub) <|
+    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
+    depL <| depL <| depR Float64.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
@@ -826,11 +772,6 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depR Float64.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
@@ -850,16 +791,13 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depR Internal.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depR PropSearch.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub) <|
   depE (depL <| depL <| depR Reorder.inl.exports_sub) <|
   depE (depL <| depL <| depL <| depL <| depR Eliminate.inl.exports_sub) <|
+  depE (
+    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
+    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
+    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
+    depL <| depR Limits.inl.exports_sub) <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
   depL <| depL <| depR Collect.inl.exports_sub,

@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.ZeroPeel
+public import LeanQbe.T.ZeroPeelLemmasBase
 public import LeanQbe.T.TFlatShiftKitLemmas
 public import LeanQbe.T.Wf
 public import LeanQbe.T.FlatLemmas

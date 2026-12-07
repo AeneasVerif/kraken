@@ -7,6 +7,7 @@ module
 import LeanQbe.T.OptFlatLoadGather
 import LeanQbe.T.OptFlatLoadGatherLemmas
 import LeanQbe.T.FastInterp.IrPrepassLemmas
+import LeanQbe.T.FastInterp.LoadGatherPass
 import LeanQbe.T.MainFlat
 import LeanQbe.T.FlatDirect
 import LeanQbe.T.Examples.Bitblast.Src.Full

@@ -30,6 +30,7 @@ public import LeanQbe.T.FastInterp.FuseStepLemmas
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
+public import LeanQbe.T.FastInterp.KernelProofBase
 public import LeanQbe.T.FastInterp.LayoutLemmas
 public import LeanQbe.T.FastInterp.Leb128Kernel
 public import LeanQbe.T.FastInterp.Leb128KernelLemmas
@@ -39,7 +40,12 @@ public import LeanQbe.T.FastInterp.LimbKernel
 public import LeanQbe.T.FastInterp.LimbKernelBodyLemmas
 public import LeanQbe.T.FastInterp.LimbKernelLemmas
 public import LeanQbe.T.FastInterp.LimbKernelLoopLemmas
+public import LeanQbe.T.FastInterp.LoadGatherPass
 public import LeanQbe.T.FastInterp.Mem
+public import LeanQbe.T.FastInterp.MemBitKernel
+public import LeanQbe.T.FastInterp.MemBitKernelBase
+public import LeanQbe.T.FastInterp.MemBitKernelLemmas
+public import LeanQbe.T.FastInterp.MemBitKernelStepLemmas
 public import LeanQbe.T.FastInterp.MemKernel
 public import LeanQbe.T.FastInterp.MemKernelLemmas
 public import LeanQbe.T.FastInterp.MemLemmas

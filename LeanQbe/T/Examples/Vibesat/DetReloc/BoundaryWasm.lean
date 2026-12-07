@@ -333,7 +333,8 @@ public theorem vibesat_solve_bytes_early_eq {wm : WModule} (hv : validateModule 
   rw [detOutcome_eq_of_interpFn hrun, hok.1, hok.2]; rfl
 
 private theorem vibesatTailOpsDet :
-    ((XorGaussWasm.fns ++ Vibesat.Src.Search.fns).all Fn.exprOpsDet) = true := by
+    (((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns).all Fn.exprOpsDet) =
+      true := by
   t_kernel_rfl
 
 public theorem vibesatLinkedMod_opsDet {topoMod : Module} (hops_g : topoMod.opsDet = true) :
