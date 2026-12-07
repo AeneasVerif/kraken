@@ -1,0 +1,1681 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Cpc.Rare.Sem
+public meta import Lean
+import Init.Omega
+import Init.Data.BitVec.Lemmas
+
+/-!
+# Proof Automation for Verified RARE Rules (`Cpc.Rare.Tactics`)
+
+Exports theorem-level unpacking lemmas and bounded `TacticM` proof automation
+for `Rule.Sound` and `RewriteRule.Sound` goals (`<= std3`, `[M3]` firewall clean):
+
+1. `rare_unpack` — decomposes `Rule.Sound` / `RewriteRule.Sound`, unfolds `SemGuardHolds`,
+   `PatDenotes`, `PatListDenotes`, `AppvItemsDenotes`, and `evalPatPureOp?` / `AppvSemOp`,
+   unifies shared `SemInst` registers (`terms`/`wilds`/`lists`/`nums`), and reduces to pure
+   domain goals over `Prop`, `BitVec w`, `Int`, or generic `Value`.
+2. `rare_bool` — closes Boolean, Equality, and ITE RARE rules (fixed-arity and variadic).
+3. `rare_bv` — closes width-polymorphic, indexed, arithmetic, comparison, and variadic BV rules.
+4. `rare_arith` — closes integer arithmetic and comparison RARE rules.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Cpc.Rare
+
+open LeanQbe.T.Examples.Cpc.SmtLib2
+open LeanQbe.T.Examples.Cpc.Wire
+
+/-! ## 1. Concrete Operator & Algebra Lemmas for Unpacking -/
+
+public section
+
+theorem patDenotes_app_op_iff {tm : TheoryModel} {si : SemInst tm}
+    (op : NodeOp) (args : List Pat) (v : DynVal tm.R tm.U tm.D) :
+    PatDenotes tm si (.app op.toUInt16 args) v ↔
+      isRarePureOp op = true ∧
+      ∃ childDvs, PatListDenotes tm si args childDvs ∧ evalPatPureOp? tm op childDvs = some v := by
+  constructor
+  · rintro ⟨sop, childDvs, h1, h2, h3, h4⟩
+    rw [NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at h1
+    subst h1; exact ⟨h2, childDvs, h3, h4⟩
+  · rintro ⟨hp, childDvs, hlist, hev⟩
+    exact ⟨op, childDvs, NodeOp.ofUInt16?_toUInt16 op, hp, hlist, hev⟩
+
+theorem patDenotes_appv_op_iff {tm : TheoryModel} {si : SemInst tm}
+    (op : NodeOp) (se : Bool) (items : List Pat) (v : DynVal tm.R tm.U tm.D) :
+    PatDenotes tm si (.appv op.toUInt16 se items) v ↔
+      isVariadicOp op = true ∧
+      ∃ childDvs, AppvItemsDenotes tm si items childDvs ∧ AppvSemOp tm op se childDvs v := by
+  constructor
+  · rintro ⟨sop, childDvs, h1, h2, h3, h4⟩
+    rw [NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at h1
+    subst h1; exact ⟨h2, childDvs, h3, h4⟩
+  · rintro ⟨hv, childDvs, hitems, hev⟩
+    exact ⟨op, childDvs, NodeOp.ofUInt16?_toUInt16 op, hv, hitems, hev⟩
+
+theorem patDenotes_const_op_iff {tm : TheoryModel} {si : SemInst tm}
+    (op : NodeOp) (v : DynVal tm.R tm.U tm.D) :
+    PatDenotes tm si (.const op.toUInt16) v ↔
+      isRareConstOp op = true ∧ evalPatPureOp? tm op [] = some v := by
+  simp [PatDenotes, NodeOp.ofUInt16?_toUInt16]
+
+theorem append_eq_map {α β : Type} {f : α → β} :
+    ∀ {xs ys : List β} {zs : List α}, xs ++ ys = zs.map f →
+      ∃ as bs : List α, zs = as ++ bs ∧ xs = as.map f ∧ ys = bs.map f
+  | [], ys, zs, h => ⟨[], zs, rfl, rfl, h⟩
+  | _ :: _, _, [], h => by cases h
+  | x :: xs, ys, z :: zs, h => by
+    simp only [List.cons_append, List.map_cons, List.cons.injEq] at h
+    rcases append_eq_map h.2 with ⟨as, bs, rfl, rfl, rfl⟩
+    exact ⟨z :: as, bs, rfl, by simp [h.1], rfl⟩
+
+theorem cons_eq_map {α β : Type} {f : α → β} {y : β} {ys : List β} {zs : List α}
+    (h : y :: ys = zs.map f) :
+    ∃ z zs', zs = z :: zs' ∧ y = f z ∧ ys = zs'.map f := by
+  cases zs with
+  | nil => cases h
+  | cons z zs' =>
+    simp only [List.map_cons, List.cons.injEq] at h
+    exact ⟨z, zs', rfl, h.1, h.2⟩
+
+theorem nil_eq_map_iff {α β : Type} (f : α → β) (zs : List α) :
+    [] = zs.map f ↔ zs = [] := by
+  cases zs <;> simp
+
+theorem appvSemOp_bool_false_iff {tm : TheoryModel} {sop : NodeOp}
+    (hsop : sop = .and ∨ sop = .or ∨ sop = .xor)
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm sop false dvs v ↔
+      ∃ ps : List Prop, dvs = ps.map (fun Q => ⟨.bool, Q⟩) ∧
+        v = ⟨.bool, boolVariadicFold sop ps⟩ := by
+  rcases v with ⟨σv, valV⟩
+  have hsort : AppvSemOp tm sop false dvs ⟨σv, valV⟩ → σv = .bool := by
+    intro h
+    rcases h with ⟨_, hnil⟩ | ⟨hf, _⟩ | ⟨_, hev⟩
+    · rcases hsop with rfl | rfl | rfl <;>
+        · simp only [IsVariadicNil] at hnil; exact (Sigma.mk.inj hnil).1
+    · cases hf
+    · have hp : isRarePureOp sop = true := by rcases hsop with rfl | rfl | rfl <;> rfl
+      have hn : isIndexedBvOp sop = false := by rcases hsop with rfl | rfl | rfl <;> rfl
+      rw [← evalPatPureOp?_eq_evalTheoryOp? hn .bool hp] at hev
+      rcases (evalPatPureOp?_bool_nary_iff hsop).mp hev with ⟨_, _, hv⟩
+      exact (Sigma.mk.inj hv).1
+  constructor
+  · intro h
+    obtain rfl : σv = .bool := hsort h
+    exact (appvSemOp_bool_iff hsop).mp h
+  · rintro ⟨ps, h1, h2⟩
+    have hvEq : σv = .bool := (Sigma.mk.inj h2).1
+    subst hvEq
+    exact (appvSemOp_bool_iff hsop).mpr ⟨ps, h1, h2⟩
+
+theorem appvSemOp_bv_false_iff {tm : TheoryModel} {sop : NodeOp}
+    (hsop : isBvVariadicOp sop = true)
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm sop false dvs v ↔
+      ∃ (w : Nat) (xs : List (BitVec w)), dvs = xs.map (fun b => ⟨.bv w, b⟩) ∧
+        (xs = [] → 0 < w) ∧ v = ⟨.bv w, bvVariadicFold sop xs⟩ := by
+  rcases v with ⟨σv, valV⟩
+  have hsort : AppvSemOp tm sop false dvs ⟨σv, valV⟩ → ∃ w, σv = .bv w := by
+    intro h
+    rcases h with ⟨_, hnil⟩ | ⟨hf, _⟩ | ⟨_, hev⟩
+    · cases sop <;> try (simp [isBvVariadicOp] at hsop; done)
+      all_goals (rcases hnil with ⟨w', _, hv⟩; exact ⟨w', (Sigma.mk.inj hv).1⟩)
+    · cases hf
+    · have hvar : isVariadicOp sop = true := by
+        cases sop <;> first | exact rfl | simp [isBvVariadicOp] at hsop
+      rw [← evalPatPureOp?_eq_evalTheoryOp? (isIndexedBvOp_false_of_isVariadicOp hvar)
+        .bool (isRarePureOp_of_isVariadicOp hvar), evalPatPureOp?_bv_nary_iff hsop] at hev
+      rcases hev with ⟨w', _, _, _, hv⟩
+      exact ⟨w', (Sigma.mk.inj hv).1⟩
+  constructor
+  · intro h
+    rcases hsort h with ⟨w, rfl⟩
+    rcases (appvSemOp_bv_iff hsop).mp h with ⟨xs, h1, h2, h3⟩
+    exact ⟨w, xs, h1, h2, congrArg (Sigma.mk (SmtSort.bv w)) h3⟩
+  · rintro ⟨w, xs, h1, h2, h3⟩
+    rcases (Sigma.mk.inj h3).1 with rfl
+    exact (appvSemOp_bv_iff hsop).mpr ⟨xs, h1, h2, dynVal_bv_inj h3⟩
+
+theorem appvSemOp_int_false_iff {tm : TheoryModel} {sop : NodeOp}
+    (hsop : isIntVariadicOp sop = true)
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm sop false dvs v ↔
+      ∃ ns : List Int, dvs = ns.map (fun z => ⟨.int, z⟩) ∧
+        v = ⟨.int, intVariadicFold sop ns⟩ := by
+  rcases v with ⟨σv, valV⟩
+  have hsort : AppvSemOp tm sop false dvs ⟨σv, valV⟩ → σv = .int := by
+    intro h
+    rcases h with ⟨_, hnil⟩ | ⟨hf, _⟩ | ⟨_, hev⟩
+    · cases sop <;> try (simp [isIntVariadicOp] at hsop; done)
+      all_goals (simp only [IsVariadicNil] at hnil; exact (Sigma.mk.inj hnil).1)
+    · cases hf
+    · have hvar : isVariadicOp sop = true := by
+        cases sop <;> first | exact rfl | simp [isIntVariadicOp] at hsop
+      rw [← evalPatPureOp?_eq_evalTheoryOp? (isIndexedBvOp_false_of_isVariadicOp hvar)
+        .bool (isRarePureOp_of_isVariadicOp hvar), evalPatPureOp?_int_nary_iff hsop] at hev
+      rcases hev with ⟨_, _, hv⟩
+      exact (Sigma.mk.inj hv).1
+  constructor
+  · intro h
+    obtain rfl : σv = .int := hsort h
+    exact (appvSemOp_int_iff hsop).mp h
+  · rintro ⟨ns, h1, h2⟩
+    have hvEq : σv = .int := (Sigma.mk.inj h2).1
+    subst hvEq
+    exact (appvSemOp_int_iff hsop).mpr ⟨ns, h1, h2⟩
+
+theorem bvOfNat_ones_eq_allOnes {w : Nat} :
+    BitVec.ofNat w (((2 : Int) ^ w - 1).toNat) = BitVec.allOnes w := by
+  apply BitVec.eq_of_toNat_eq
+  have h2 : (1 : Nat) ≤ 2 ^ w := Nat.one_le_two_pow
+  have hpowCast : (2 : Int) ^ w = ((2 ^ w : Nat) : Int) := by simp
+  have hpow : (((2 : Int) ^ w - 1 : Int).toNat) = 2 ^ w - 1 := by rw [hpowCast]; omega
+  rw [BitVec.toNat_ofNat, BitVec.toNat_allOnes, hpow, Nat.mod_eq_of_lt (by omega)]
+
+theorem intAdd_assoc (a b c : Int) :
+    Ops.Ints.intAdd (Ops.Ints.intAdd a b) c = Ops.Ints.intAdd a (Ops.Ints.intAdd b c) := by
+  unfold Ops.Ints.intAdd; omega
+
+theorem intAdd_zero_left (a : Int) : Ops.Ints.intAdd 0 a = a := by
+  unfold Ops.Ints.intAdd; omega
+
+theorem intAdd_zero_right (a : Int) : Ops.Ints.intAdd a 0 = a := by
+  unfold Ops.Ints.intAdd; omega
+
+theorem intMul_assoc (a b c : Int) :
+    Ops.Ints.intMul (Ops.Ints.intMul a b) c = Ops.Ints.intMul a (Ops.Ints.intMul b c) :=
+  Int.mul_assoc a b c
+
+theorem intMul_one_left (a : Int) : Ops.Ints.intMul 1 a = a := Int.one_mul a
+
+theorem intMul_one_right (a : Int) : Ops.Ints.intMul a 1 = a := Int.mul_one a
+
+theorem boolVariadicFold_and_append (xs ys : List Prop) :
+    boolVariadicFold .and (xs ++ ys) =
+      Ops.Core.smtAnd (boolVariadicFold .and xs) (boolVariadicFold .and ys) :=
+  foldLeft1_append Ops.Core.smtAnd True smtAnd_assoc smtAnd_true_left smtAnd_true_right xs ys
+
+theorem boolVariadicFold_or_append (xs ys : List Prop) :
+    boolVariadicFold .or (xs ++ ys) =
+      Ops.Core.smtOr (boolVariadicFold .or xs) (boolVariadicFold .or ys) :=
+  foldLeft1_append Ops.Core.smtOr False smtOr_assoc smtOr_false_left smtOr_false_right xs ys
+
+theorem boolVariadicFold_xor_append (xs ys : List Prop) :
+    boolVariadicFold .xor (xs ++ ys) =
+      Ops.Core.smtXor (boolVariadicFold .xor xs) (boolVariadicFold .xor ys) :=
+  foldLeft1_append Ops.Core.smtXor False smtXor_assoc smtXor_false_left smtXor_false_right xs ys
+
+theorem boolVariadicFold_cons (sop : NodeOp) (hsop : sop = .and ∨ sop = .or ∨ sop = .xor)
+    (a : Prop) (xs : List Prop) :
+    boolVariadicFold sop (a :: xs) =
+      match sop with
+      | .and => Ops.Core.smtAnd a (boolVariadicFold .and xs)
+      | .or => Ops.Core.smtOr a (boolVariadicFold .or xs)
+      | .xor => Ops.Core.smtXor a (boolVariadicFold .xor xs)
+      | _ => False := by
+  rcases hsop with rfl | rfl | rfl <;> simp only [boolVariadicFold]
+  · exact foldLeft1_prepend _ _ smtAnd_assoc smtAnd_true_left smtAnd_true_right xs a
+  · exact foldLeft1_prepend _ _ smtOr_assoc smtOr_false_left smtOr_false_right xs a
+  · exact foldLeft1_prepend _ _ smtXor_assoc smtXor_false_left smtXor_false_right xs a
+
+theorem bvVariadicFold_append {w : Nat} (sop : NodeOp) (hsop : isBvVariadicOp sop = true)
+    (xs ys : List (BitVec w)) :
+    bvVariadicFold sop (xs ++ ys) =
+      match sop with
+      | .bvand => Ops.Bv.bvand (bvVariadicFold .bvand xs) (bvVariadicFold .bvand ys)
+      | .bvor => Ops.Bv.bvor (bvVariadicFold .bvor xs) (bvVariadicFold .bvor ys)
+      | .bvxor => Ops.Bv.bvxor (bvVariadicFold .bvxor xs) (bvVariadicFold .bvxor ys)
+      | .bvadd => Ops.Bv.bvadd (bvVariadicFold .bvadd xs) (bvVariadicFold .bvadd ys)
+      | .bvmul => Ops.Bv.bvmul (bvVariadicFold .bvmul xs) (bvVariadicFold .bvmul ys)
+      | _ => 0#w := by
+  cases sop <;> try (simp [isBvVariadicOp] at hsop; done)
+  · exact foldLeft1_append _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs ys
+  · exact foldLeft1_append _ _ bvor_assoc bvor_zero_left bvor_zero_right xs ys
+  · exact foldLeft1_append _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs ys
+  · exact foldLeft1_append _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs ys
+  · exact foldLeft1_append _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs ys
+
+theorem bvVariadicFold_cons {w : Nat} (sop : NodeOp) (hsop : isBvVariadicOp sop = true)
+    (a : BitVec w) (xs : List (BitVec w)) :
+    bvVariadicFold sop (a :: xs) =
+      match sop with
+      | .bvand => Ops.Bv.bvand a (bvVariadicFold .bvand xs)
+      | .bvor => Ops.Bv.bvor a (bvVariadicFold .bvor xs)
+      | .bvxor => Ops.Bv.bvxor a (bvVariadicFold .bvxor xs)
+      | .bvadd => Ops.Bv.bvadd a (bvVariadicFold .bvadd xs)
+      | .bvmul => Ops.Bv.bvmul a (bvVariadicFold .bvmul xs)
+      | _ => 0#w := by
+  cases sop <;> try (simp [isBvVariadicOp] at hsop; done)
+  · exact foldLeft1_prepend _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs a
+  · exact foldLeft1_prepend _ _ bvor_assoc bvor_zero_left bvor_zero_right xs a
+  · exact foldLeft1_prepend _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs a
+  · exact foldLeft1_prepend _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs a
+  · exact foldLeft1_prepend _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs a
+
+theorem intVariadicFold_append (sop : NodeOp) (hsop : isIntVariadicOp sop = true)
+    (xs ys : List Int) :
+    intVariadicFold sop (xs ++ ys) =
+      match sop with
+      | .intAdd => Ops.Ints.intAdd (intVariadicFold .intAdd xs) (intVariadicFold .intAdd ys)
+      | .intMul => Ops.Ints.intMul (intVariadicFold .intMul xs) (intVariadicFold .intMul ys)
+      | _ => 0 := by
+  cases sop <;> try (simp [isIntVariadicOp] at hsop; done)
+  · exact foldLeft1_append _ _ intAdd_assoc intAdd_zero_left intAdd_zero_right xs ys
+  · exact foldLeft1_append _ _ intMul_assoc intMul_one_left intMul_one_right xs ys
+
+theorem intVariadicFold_cons (sop : NodeOp) (hsop : isIntVariadicOp sop = true)
+    (a : Int) (xs : List Int) :
+    intVariadicFold sop (a :: xs) =
+      match sop with
+      | .intAdd => Ops.Ints.intAdd a (intVariadicFold .intAdd xs)
+      | .intMul => Ops.Ints.intMul a (intVariadicFold .intMul xs)
+      | _ => 0 := by
+  cases sop <;> try (simp [isIntVariadicOp] at hsop; done)
+  · exact foldLeft1_prepend _ _ intAdd_assoc intAdd_zero_left intAdd_zero_right xs a
+  · exact foldLeft1_prepend _ _ intMul_assoc intMul_one_left intMul_one_right xs a
+
+theorem bvudiv_self_of_ne_zero {w : Nat} {x : BitVec w} (hx : x ≠ 0#w) :
+    Ops.Bv.bvudiv x x = BitVec.ofNat w 1 := by
+  cases w with
+  | zero => exact absurd (Subsingleton.elim x (0#0)) hx
+  | succ k =>
+    rw [Ops.Bv.bvudiv_of_ne_zero x hx]
+    apply BitVec.eq_of_toNat_eq
+    have hxPos : 0 < x.toNat := by
+      have hne : x.toNat ≠ 0 := fun h => hx (BitVec.eq_of_toNat_eq (by simpa using h))
+      omega
+    have hlt : 1 < 2 ^ (k + 1) := Nat.one_lt_two_pow (Nat.succ_ne_zero k)
+    rw [BitVec.toNat_udiv, BitVec.toNat_ofNat, Nat.div_self hxPos, Nat.mod_eq_of_lt hlt]
+
+theorem bvurem_self {w : Nat} (x : BitVec w) : Ops.Bv.bvurem x x = 0#w := by
+  apply BitVec.eq_of_toNat_eq; simp [Ops.Bv.bvurem]
+
+theorem bvcomp_self {w : Nat} (x : BitVec w) : Ops.Bv.bvcomp x x = 1#1 := by
+  simp [Ops.Bv.bvcomp]
+
+theorem bvzeroExtend_zero {w : Nat} (x : BitVec w) :
+    Ops.Bv.bvzeroExtend 0 x = (x.cast (Nat.add_zero w).symm) := by
+  apply BitVec.eq_of_toNat_eq; simp [Ops.Bv.bvzeroExtend]
+
+theorem bvrotateLeft_zero {w : Nat} (x : BitVec w) : Ops.Bv.bvrotateLeft 0 x = x := by
+  apply BitVec.eq_of_toNat_eq; simp [Ops.Bv.bvrotateLeft]
+  rw [Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt x.isLt, Nat.or_zero]
+
+theorem bvrotateRight_zero {w : Nat} (x : BitVec w) : Ops.Bv.bvrotateRight 0 x = x := by
+  apply BitVec.eq_of_toNat_eq; simp [Ops.Bv.bvrotateRight]
+  rw [Nat.shiftLeft_eq, Nat.mul_mod_left, Nat.or_zero]
+
+theorem bvcomp_eq_one_iff {w : Nat} (x y : BitVec w) :
+    Ops.Bv.bvcomp x y = 1#1 ↔ x = y := by
+  unfold Ops.Bv.bvcomp
+  cases h : x == y <;> simp_all
+
+theorem evalPatPureOp?_and_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .and dvs = some v ↔
+      ∃ ps : List Prop, dvs = ps.map (fun P => ⟨.bool, P⟩) ∧
+        v = ⟨.bool, boolVariadicFold .and ps⟩ := evalPatPureOp?_bool_nary_iff (.inl rfl)
+
+theorem evalPatPureOp?_or_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .or dvs = some v ↔
+      ∃ ps : List Prop, dvs = ps.map (fun P => ⟨.bool, P⟩) ∧
+        v = ⟨.bool, boolVariadicFold .or ps⟩ := evalPatPureOp?_bool_nary_iff (.inr (.inl rfl))
+
+theorem evalPatPureOp?_xor_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .xor dvs = some v ↔
+      ∃ ps : List Prop, dvs = ps.map (fun P => ⟨.bool, P⟩) ∧
+        v = ⟨.bool, boolVariadicFold .xor ps⟩ := evalPatPureOp?_bool_nary_iff (.inr (.inr rfl))
+
+theorem evalPatPureOp?_bvnot_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvnot dvs = some v ↔
+      ∃ (w : Nat) (x : BitVec w), dvs = [⟨.bv w, x⟩] ∧ v = ⟨.bv w, Ops.Bv.bvnot x⟩ :=
+  evalPatPureOp?_bv_un_iff (.inl rfl)
+
+theorem evalPatPureOp?_bvneg_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvneg dvs = some v ↔
+      ∃ (w : Nat) (x : BitVec w), dvs = [⟨.bv w, x⟩] ∧ v = ⟨.bv w, Ops.Bv.bvneg x⟩ :=
+  evalPatPureOp?_bv_un_iff (.inr rfl)
+
+theorem appvSemOp_and_iff {tm : TheoryModel} {se : Bool}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {P : Prop} :
+    AppvSemOp tm .and se dvs ⟨.bool, P⟩ ↔
+      ∃ ps : List Prop, dvs = ps.map (fun Q => ⟨.bool, Q⟩) ∧
+        (⟨.bool, P⟩ : DynVal tm.R tm.U tm.D) = ⟨.bool, boolVariadicFold .and ps⟩ :=
+  appvSemOp_bool_iff (.inl rfl)
+
+theorem appvSemOp_or_iff {tm : TheoryModel} {se : Bool}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {P : Prop} :
+    AppvSemOp tm .or se dvs ⟨.bool, P⟩ ↔
+      ∃ ps : List Prop, dvs = ps.map (fun Q => ⟨.bool, Q⟩) ∧
+        (⟨.bool, P⟩ : DynVal tm.R tm.U tm.D) = ⟨.bool, boolVariadicFold .or ps⟩ :=
+  appvSemOp_bool_iff (.inr (.inl rfl))
+
+theorem appvSemOp_xor_iff {tm : TheoryModel} {se : Bool}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {P : Prop} :
+    AppvSemOp tm .xor se dvs ⟨.bool, P⟩ ↔
+      ∃ ps : List Prop, dvs = ps.map (fun Q => ⟨.bool, Q⟩) ∧
+        (⟨.bool, P⟩ : DynVal tm.R tm.U tm.D) = ⟨.bool, boolVariadicFold .xor ps⟩ :=
+  appvSemOp_bool_iff (.inr (.inr rfl))
+
+theorem appvSemOp_and_false_iff {tm : TheoryModel}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm .and false dvs v ↔ ∃ ps : List Prop,
+      dvs = ps.map (fun Q => ⟨.bool, Q⟩) ∧ v = ⟨.bool, boolVariadicFold .and ps⟩ :=
+  appvSemOp_bool_false_iff (.inl rfl)
+
+theorem appvSemOp_or_false_iff {tm : TheoryModel}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm .or false dvs v ↔ ∃ ps : List Prop,
+      dvs = ps.map (fun Q => ⟨.bool, Q⟩) ∧ v = ⟨.bool, boolVariadicFold .or ps⟩ :=
+  appvSemOp_bool_false_iff (.inr (.inl rfl))
+
+theorem appvSemOp_xor_false_iff {tm : TheoryModel}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm .xor false dvs v ↔ ∃ ps : List Prop,
+      dvs = ps.map (fun Q => ⟨.bool, Q⟩) ∧ v = ⟨.bool, boolVariadicFold .xor ps⟩ :=
+  appvSemOp_bool_false_iff (.inr (.inr rfl))
+
+theorem appvSemOp_bvand_false_iff {tm : TheoryModel}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm .bvand false dvs v ↔
+      ∃ (w : Nat) (xs : List (BitVec w)), dvs = xs.map (fun b => ⟨.bv w, b⟩) ∧
+        (xs = [] → 0 < w) ∧ v = ⟨.bv w, bvVariadicFold .bvand xs⟩ :=
+  appvSemOp_bv_false_iff rfl
+
+theorem appvSemOp_bvor_false_iff {tm : TheoryModel}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm .bvor false dvs v ↔
+      ∃ (w : Nat) (xs : List (BitVec w)), dvs = xs.map (fun b => ⟨.bv w, b⟩) ∧
+        (xs = [] → 0 < w) ∧ v = ⟨.bv w, bvVariadicFold .bvor xs⟩ :=
+  appvSemOp_bv_false_iff rfl
+
+theorem appvSemOp_bvxor_false_iff {tm : TheoryModel}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm .bvxor false dvs v ↔
+      ∃ (w : Nat) (xs : List (BitVec w)), dvs = xs.map (fun b => ⟨.bv w, b⟩) ∧
+        (xs = [] → 0 < w) ∧ v = ⟨.bv w, bvVariadicFold .bvxor xs⟩ :=
+  appvSemOp_bv_false_iff rfl
+
+theorem appvSemOp_bvadd_false_iff {tm : TheoryModel}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm .bvadd false dvs v ↔
+      ∃ (w : Nat) (xs : List (BitVec w)), dvs = xs.map (fun b => ⟨.bv w, b⟩) ∧
+        (xs = [] → 0 < w) ∧ v = ⟨.bv w, bvVariadicFold .bvadd xs⟩ :=
+  appvSemOp_bv_false_iff rfl
+
+theorem appvSemOp_bvmul_false_iff {tm : TheoryModel}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm .bvmul false dvs v ↔
+      ∃ (w : Nat) (xs : List (BitVec w)), dvs = xs.map (fun b => ⟨.bv w, b⟩) ∧
+        (xs = [] → 0 < w) ∧ v = ⟨.bv w, bvVariadicFold .bvmul xs⟩ :=
+  appvSemOp_bv_false_iff rfl
+
+theorem appvSemOp_intAdd_false_iff {tm : TheoryModel}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm .intAdd false dvs v ↔
+      ∃ ns : List Int, dvs = ns.map (fun z => ⟨.int, z⟩) ∧
+        v = ⟨.int, intVariadicFold .intAdd ns⟩ :=
+  appvSemOp_int_false_iff rfl
+
+theorem appvSemOp_intMul_false_iff {tm : TheoryModel}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
+    AppvSemOp tm .intMul false dvs v ↔
+      ∃ ns : List Int, dvs = ns.map (fun z => ⟨.int, z⟩) ∧
+        v = ⟨.int, intVariadicFold .intMul ns⟩ :=
+  appvSemOp_int_false_iff rfl
+
+theorem evalPatPureOp?_bv_nary_simp {tm : TheoryModel} {op : NodeOp}
+    (hop : isBvVariadicOp op = true) {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm op dvs = some v ↔
+      ∃ (w : Nat) (x0 : BitVec w) (xs : List (BitVec w)),
+        dvs = (x0 :: xs).map (fun x => ⟨.bv w, x⟩) ∧ v = ⟨.bv w, bvVariadicFold op (x0 :: xs)⟩ :=
+  evalPatPureOp?_bv_nary_iff hop
+
+theorem evalPatPureOp?_bvZeroExtend_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvZeroExtend dvs = some v ↔ ∃ (k w : Nat) (x : BitVec w),
+      dvs = [⟨.int, Int.ofNat k⟩, ⟨.bv w, x⟩] ∧ v = ⟨.bv (w + k), Ops.Bv.bvzeroExtend k x⟩ :=
+  evalPatPureOp?_bv_indexed1_iff (.inl rfl)
+
+theorem evalPatPureOp?_bvSignExtend_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvSignExtend dvs = some v ↔ ∃ (k w : Nat) (x : BitVec w),
+      dvs = [⟨.int, Int.ofNat k⟩, ⟨.bv w, x⟩] ∧ v = ⟨.bv (w + k), Ops.Bv.bvsignExtend k x⟩ :=
+  evalPatPureOp?_bv_indexed1_iff (.inr (.inl rfl))
+
+theorem evalPatPureOp?_bvRepeat_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvRepeat dvs = some v ↔ ∃ (k w : Nat) (x : BitVec w),
+      dvs = [⟨.int, Int.ofNat k⟩, ⟨.bv w, x⟩] ∧ v = ⟨.bv (w * k), Ops.Bv.bvrepeat k x⟩ :=
+  evalPatPureOp?_bv_indexed1_iff (.inr (.inr (.inl rfl)))
+
+theorem evalPatPureOp?_bvRotateLeft_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvRotateLeft dvs = some v ↔ ∃ (k w : Nat) (x : BitVec w),
+      dvs = [⟨.int, Int.ofNat k⟩, ⟨.bv w, x⟩] ∧ v = ⟨.bv w, Ops.Bv.bvrotateLeft k x⟩ :=
+  evalPatPureOp?_bv_indexed1_iff (.inr (.inr (.inr (.inl rfl))))
+
+theorem evalPatPureOp?_bvRotateRight_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvRotateRight dvs = some v ↔ ∃ (k w : Nat) (x : BitVec w),
+      dvs = [⟨.int, Int.ofNat k⟩, ⟨.bv w, x⟩] ∧ v = ⟨.bv w, Ops.Bv.bvrotateRight k x⟩ :=
+  evalPatPureOp?_bv_indexed1_iff (.inr (.inr (.inr (.inr rfl))))
+
+theorem evalPatPureOp?_bvand_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvand dvs = some v ↔ ∃ (w : Nat) (x0 : BitVec w) (xs : List (BitVec w)),
+      dvs = (x0 :: xs).map (fun x => ⟨.bv w, x⟩) ∧ v = ⟨.bv w, bvVariadicFold .bvand (x0 :: xs)⟩ :=
+  evalPatPureOp?_bv_nary_iff rfl
+
+theorem evalPatPureOp?_bvor_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvor dvs = some v ↔ ∃ (w : Nat) (x0 : BitVec w) (xs : List (BitVec w)),
+      dvs = (x0 :: xs).map (fun x => ⟨.bv w, x⟩) ∧ v = ⟨.bv w, bvVariadicFold .bvor (x0 :: xs)⟩ :=
+  evalPatPureOp?_bv_nary_iff rfl
+
+theorem evalPatPureOp?_bvxor_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvxor dvs = some v ↔ ∃ (w : Nat) (x0 : BitVec w) (xs : List (BitVec w)),
+      dvs = (x0 :: xs).map (fun x => ⟨.bv w, x⟩) ∧ v = ⟨.bv w, bvVariadicFold .bvxor (x0 :: xs)⟩ :=
+  evalPatPureOp?_bv_nary_iff rfl
+
+theorem evalPatPureOp?_bvadd_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvadd dvs = some v ↔ ∃ (w : Nat) (x0 : BitVec w) (xs : List (BitVec w)),
+      dvs = (x0 :: xs).map (fun x => ⟨.bv w, x⟩) ∧ v = ⟨.bv w, bvVariadicFold .bvadd (x0 :: xs)⟩ :=
+  evalPatPureOp?_bv_nary_iff rfl
+
+theorem evalPatPureOp?_bvmul_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvmul dvs = some v ↔ ∃ (w : Nat) (x0 : BitVec w) (xs : List (BitVec w)),
+      dvs = (x0 :: xs).map (fun x => ⟨.bv w, x⟩) ∧ v = ⟨.bv w, bvVariadicFold .bvmul (x0 :: xs)⟩ :=
+  evalPatPureOp?_bv_nary_iff rfl
+
+theorem evalPatPureOp?_bvsub_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvsub dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bv w, Ops.Bv.bvsub x y⟩ :=
+  evalPatPureOp?_bv_bin_iff rfl
+
+theorem evalPatPureOp?_bvudiv_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvudiv dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bv w, Ops.Bv.bvudiv x y⟩ :=
+  evalPatPureOp?_bv_bin_iff rfl
+
+theorem evalPatPureOp?_bvurem_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvurem dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bv w, Ops.Bv.bvurem x y⟩ :=
+  evalPatPureOp?_bv_bin_iff rfl
+
+theorem evalPatPureOp?_bvult_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvult dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bool, Ops.Bv.bvult x y⟩ :=
+  evalPatPureOp?_bv_cmp_iff rfl
+
+theorem evalPatPureOp?_bvule_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvule dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bool, Ops.Bv.bvule x y⟩ :=
+  evalPatPureOp?_bv_cmp_iff rfl
+
+theorem evalPatPureOp?_bvslt_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvslt dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bool, Ops.Bv.bvslt x y⟩ :=
+  evalPatPureOp?_bv_cmp_iff rfl
+
+theorem evalPatPureOp?_bvugt_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvugt dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bool, Ops.Bv.bvugt x y⟩ :=
+  evalPatPureOp?_bv_cmp_iff rfl
+
+theorem evalPatPureOp?_bvuge_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvuge dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bool, Ops.Bv.bvuge x y⟩ :=
+  evalPatPureOp?_bv_cmp_iff rfl
+
+theorem evalPatPureOp?_bvsgt_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvsgt dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bool, Ops.Bv.bvsgt x y⟩ :=
+  evalPatPureOp?_bv_cmp_iff rfl
+
+theorem evalPatPureOp?_bvsge_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvsge dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bool, Ops.Bv.bvsge x y⟩ :=
+  evalPatPureOp?_bv_cmp_iff rfl
+
+theorem evalPatPureOp?_bvnand_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvnand dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bv w, Ops.Bv.bvnand x y⟩ :=
+  evalPatPureOp?_bv_bin_iff rfl
+
+theorem evalPatPureOp?_bvnor_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvnor dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bv w, Ops.Bv.bvnor x y⟩ :=
+  evalPatPureOp?_bv_bin_iff rfl
+
+theorem evalPatPureOp?_bvxnor_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvxnor dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bv w, Ops.Bv.bvxnor x y⟩ :=
+  evalPatPureOp?_bv_bin_iff rfl
+
+theorem evalPatPureOp?_bvshl_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvshl dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bv w, Ops.Bv.bvshl x y⟩ :=
+  evalPatPureOp?_bv_bin_iff rfl
+
+theorem evalPatPureOp?_bvlshr_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvlshr dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bv w, Ops.Bv.bvlshr x y⟩ :=
+  evalPatPureOp?_bv_bin_iff rfl
+
+theorem evalPatPureOp?_bvashr_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvashr dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bv w, Ops.Bv.bvashr x y⟩ :=
+  evalPatPureOp?_bv_bin_iff rfl
+
+theorem appvSemOp_bvand_iff {tm : TheoryModel} {se : Bool}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {w : Nat} {x : BitVec w} :
+    AppvSemOp tm .bvand se dvs ⟨.bv w, x⟩ ↔
+      ∃ xs : List (BitVec w), dvs = xs.map (fun b => ⟨.bv w, b⟩) ∧
+        (xs = [] → 0 < w) ∧ x = bvVariadicFold .bvand xs :=
+  appvSemOp_bv_iff rfl
+
+theorem appvSemOp_bvor_iff {tm : TheoryModel} {se : Bool}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {w : Nat} {x : BitVec w} :
+    AppvSemOp tm .bvor se dvs ⟨.bv w, x⟩ ↔
+      ∃ xs : List (BitVec w), dvs = xs.map (fun b => ⟨.bv w, b⟩) ∧
+        (xs = [] → 0 < w) ∧ x = bvVariadicFold .bvor xs :=
+  appvSemOp_bv_iff rfl
+
+theorem appvSemOp_bvxor_iff {tm : TheoryModel} {se : Bool}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {w : Nat} {x : BitVec w} :
+    AppvSemOp tm .bvxor se dvs ⟨.bv w, x⟩ ↔
+      ∃ xs : List (BitVec w), dvs = xs.map (fun b => ⟨.bv w, b⟩) ∧
+        (xs = [] → 0 < w) ∧ x = bvVariadicFold .bvxor xs :=
+  appvSemOp_bv_iff rfl
+
+theorem appvSemOp_bvadd_iff {tm : TheoryModel} {se : Bool}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {w : Nat} {x : BitVec w} :
+    AppvSemOp tm .bvadd se dvs ⟨.bv w, x⟩ ↔
+      ∃ xs : List (BitVec w), dvs = xs.map (fun b => ⟨.bv w, b⟩) ∧
+        (xs = [] → 0 < w) ∧ x = bvVariadicFold .bvadd xs :=
+  appvSemOp_bv_iff rfl
+
+theorem appvSemOp_bvmul_iff {tm : TheoryModel} {se : Bool}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {w : Nat} {x : BitVec w} :
+    AppvSemOp tm .bvmul se dvs ⟨.bv w, x⟩ ↔
+      ∃ xs : List (BitVec w), dvs = xs.map (fun b => ⟨.bv w, b⟩) ∧
+        (xs = [] → 0 < w) ∧ x = bvVariadicFold .bvmul xs :=
+  appvSemOp_bv_iff rfl
+
+theorem appvSemOp_intAdd_iff {tm : TheoryModel} {se : Bool}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {n : Int} :
+    AppvSemOp tm .intAdd se dvs ⟨.int, n⟩ ↔
+      ∃ ns : List Int, dvs = ns.map (fun z => ⟨.int, z⟩) ∧
+        (⟨.int, n⟩ : DynVal tm.R tm.U tm.D) = ⟨.int, intVariadicFold .intAdd ns⟩ :=
+  appvSemOp_int_iff rfl
+
+theorem appvSemOp_intMul_iff {tm : TheoryModel} {se : Bool}
+    {dvs : List (DynVal tm.R tm.U tm.D)} {n : Int} :
+    AppvSemOp tm .intMul se dvs ⟨.int, n⟩ ↔
+      ∃ ns : List Int, dvs = ns.map (fun z => ⟨.int, z⟩) ∧
+        (⟨.int, n⟩ : DynVal tm.R tm.U tm.D) = ⟨.int, intVariadicFold .intMul ns⟩ :=
+  appvSemOp_int_iff rfl
+
+theorem evalPatPureOp?_bvsle_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .bvsle dvs = some v ↔ ∃ (w : Nat) (x y : BitVec w),
+      dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧ v = ⟨.bool, Ops.Bv.bvsle x y⟩ :=
+  evalPatPureOp?_bv_cmp_iff rfl
+
+theorem evalPatPureOp?_intNeg_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .intNegOp dvs = some v ↔
+      ∃ a : Int, dvs = [⟨.int, a⟩] ∧ v = ⟨.int, Ops.Ints.intNeg a⟩ :=
+  evalPatPureOp?_int_un_iff rfl
+
+theorem evalPatPureOp?_intAbs_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .intAbs dvs = some v ↔
+      ∃ a : Int, dvs = [⟨.int, a⟩] ∧ v = ⟨.int, Ops.Ints.intAbs a⟩ :=
+  evalPatPureOp?_int_un_iff rfl
+
+theorem evalPatPureOp?_intSub_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .intSub dvs = some v ↔
+      ∃ a b : Int, dvs = [⟨.int, a⟩, ⟨.int, b⟩] ∧ v = ⟨.int, Ops.Ints.intSub a b⟩ :=
+  evalPatPureOp?_int_bin_iff rfl
+
+theorem evalPatPureOp?_intLe_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .intLe dvs = some v ↔
+      ∃ a b : Int, dvs = [⟨.int, a⟩, ⟨.int, b⟩] ∧ v = ⟨.bool, Ops.Ints.intLe a b⟩ :=
+  evalPatPureOp?_int_cmp_iff rfl
+
+theorem evalPatPureOp?_intLt_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .intLt dvs = some v ↔
+      ∃ a b : Int, dvs = [⟨.int, a⟩, ⟨.int, b⟩] ∧ v = ⟨.bool, Ops.Ints.intLt a b⟩ :=
+  evalPatPureOp?_int_cmp_iff rfl
+
+theorem evalPatPureOp?_intGe_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .intGe dvs = some v ↔
+      ∃ a b : Int, dvs = [⟨.int, a⟩, ⟨.int, b⟩] ∧ v = ⟨.bool, Ops.Ints.intGe a b⟩ :=
+  evalPatPureOp?_int_cmp_iff rfl
+
+theorem evalPatPureOp?_intGt_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .intGt dvs = some v ↔
+      ∃ a b : Int, dvs = [⟨.int, a⟩, ⟨.int, b⟩] ∧ v = ⟨.bool, Ops.Ints.intGt a b⟩ :=
+  evalPatPureOp?_int_cmp_iff rfl
+
+theorem evalPatPureOp?_intAdd_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .intAdd dvs = some v ↔ ∃ ns : List Int,
+      dvs = ns.map (fun z => ⟨.int, z⟩) ∧ v = ⟨.int, intVariadicFold .intAdd ns⟩ :=
+  evalPatPureOp?_int_nary_iff rfl
+
+theorem evalPatPureOp?_intMul_iff {tm : TheoryModel} {dvs : List (DynVal tm.R tm.U tm.D)}
+    {v : DynVal tm.R tm.U tm.D} :
+    evalPatPureOp? tm .intMul dvs = some v ↔ ∃ ns : List Int,
+      dvs = ns.map (fun z => ⟨.int, z⟩) ∧ v = ⟨.int, intVariadicFold .intMul ns⟩ :=
+  evalPatPureOp?_int_nary_iff rfl
+
+theorem bvOfNat_zero_getLsbD (w i : Nat) : (BitVec.ofNat w 0).getLsbD i = false := by
+  simp
+
+theorem bvOfNat_zero_toNat (w : Nat) : (BitVec.ofNat w 0).toNat = 0 := by
+  simp
+
+theorem map_dyn_bool_eq_iff {R : Type} {U D : Nat → Type} {xs ys : List Prop} :
+    xs.map (fun Q => (⟨.bool, Q⟩ : DynVal R U D)) = ys.map (fun Q => ⟨.bool, Q⟩) ↔ xs = ys := by
+  refine ⟨fun h => ?_, congrArg _⟩
+  induction xs generalizing ys with
+  | nil => cases ys with | nil => rfl | cons => cases h
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases h
+    | cons y ys =>
+      simp only [List.map_cons, List.cons.injEq] at h
+      exact congr (congrArg List.cons (eq_of_heq (Sigma.mk.inj h.1).2)) (ih h.2)
+
+theorem map_dyn_bv_eq_iff {R : Type} {U D : Nat → Type} {w : Nat} {xs ys : List (BitVec w)} :
+    xs.map (fun x => (⟨.bv w, x⟩ : DynVal R U D)) = ys.map (fun x => ⟨.bv w, x⟩) ↔ xs = ys := by
+  refine ⟨fun h => ?_, congrArg _⟩
+  induction xs generalizing ys with
+  | nil => cases ys with | nil => rfl | cons => cases h
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases h
+    | cons y ys =>
+      simp only [List.map_cons, List.cons.injEq] at h
+      exact congr (congrArg List.cons (dynVal_bv_inj h.1)) (ih h.2)
+
+theorem map_dyn_int_eq_iff {R : Type} {U D : Nat → Type} {xs ys : List Int} :
+    xs.map (fun z => (⟨.int, z⟩ : DynVal R U D)) = ys.map (fun z => ⟨.int, z⟩) ↔ xs = ys := by
+  refine ⟨fun h => ?_, congrArg _⟩
+  induction xs generalizing ys with
+  | nil => cases ys with | nil => rfl | cons => cases h
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases h
+    | cons y ys =>
+      simp only [List.map_cons, List.cons.injEq] at h
+      exact congr (congrArg List.cons (eq_of_heq (Sigma.mk.inj h.1).2)) (ih h.2)
+
+theorem boolVariadicFold_and_nil : boolVariadicFold .and [] = True := by
+  simp [boolVariadicFold, foldLeft1_nil]
+theorem boolVariadicFold_or_nil : boolVariadicFold .or [] = False := by
+  simp [boolVariadicFold, foldLeft1_nil]
+theorem boolVariadicFold_xor_nil : boolVariadicFold .xor [] = False := by
+  simp [boolVariadicFold, foldLeft1_nil]
+
+theorem boolVariadicFold_and_cons (a : Prop) (xs : List Prop) :
+    boolVariadicFold .and (a :: xs) = Ops.Core.smtAnd a (boolVariadicFold .and xs) :=
+  boolVariadicFold_cons .and (.inl rfl) a xs
+
+theorem boolVariadicFold_or_cons (a : Prop) (xs : List Prop) :
+    boolVariadicFold .or (a :: xs) = Ops.Core.smtOr a (boolVariadicFold .or xs) :=
+  boolVariadicFold_cons .or (.inr (.inl rfl)) a xs
+
+theorem boolVariadicFold_xor_cons (a : Prop) (xs : List Prop) :
+    boolVariadicFold .xor (a :: xs) = Ops.Core.smtXor a (boolVariadicFold .xor xs) :=
+  boolVariadicFold_cons .xor (.inr (.inr rfl)) a xs
+
+theorem bvVariadicFold_bvand_nil {w : Nat} : bvVariadicFold .bvand [] = BitVec.allOnes w := by
+  simp [bvVariadicFold, foldLeft1_nil]
+theorem bvVariadicFold_bvor_nil {w : Nat} : bvVariadicFold .bvor [] = 0#w := by
+  simp [bvVariadicFold, foldLeft1_nil]
+theorem bvVariadicFold_bvxor_nil {w : Nat} : bvVariadicFold .bvxor [] = 0#w := by
+  simp [bvVariadicFold, foldLeft1_nil]
+theorem bvVariadicFold_bvadd_nil {w : Nat} : bvVariadicFold .bvadd [] = 0#w := by
+  simp [bvVariadicFold, foldLeft1_nil]
+theorem bvVariadicFold_bvmul_nil {w : Nat} : bvVariadicFold .bvmul [] = BitVec.ofNat w 1 := by
+  simp [bvVariadicFold, foldLeft1_nil]
+
+theorem bvVariadicFold_bvand_cons {w : Nat} (a : BitVec w) (xs : List (BitVec w)) :
+    bvVariadicFold .bvand (a :: xs) = Ops.Bv.bvand a (bvVariadicFold .bvand xs) :=
+  bvVariadicFold_cons .bvand rfl a xs
+
+theorem bvVariadicFold_bvor_cons {w : Nat} (a : BitVec w) (xs : List (BitVec w)) :
+    bvVariadicFold .bvor (a :: xs) = Ops.Bv.bvor a (bvVariadicFold .bvor xs) :=
+  bvVariadicFold_cons .bvor rfl a xs
+
+theorem bvVariadicFold_bvxor_cons {w : Nat} (a : BitVec w) (xs : List (BitVec w)) :
+    bvVariadicFold .bvxor (a :: xs) = Ops.Bv.bvxor a (bvVariadicFold .bvxor xs) :=
+  bvVariadicFold_cons .bvxor rfl a xs
+
+theorem bvVariadicFold_bvadd_cons {w : Nat} (a : BitVec w) (xs : List (BitVec w)) :
+    bvVariadicFold .bvadd (a :: xs) = Ops.Bv.bvadd a (bvVariadicFold .bvadd xs) :=
+  bvVariadicFold_cons .bvadd rfl a xs
+
+theorem bvVariadicFold_bvmul_cons {w : Nat} (a : BitVec w) (xs : List (BitVec w)) :
+    bvVariadicFold .bvmul (a :: xs) = Ops.Bv.bvmul a (bvVariadicFold .bvmul xs) :=
+  bvVariadicFold_cons .bvmul rfl a xs
+
+theorem bvVariadicFold_bvand_append {w : Nat} (xs ys : List (BitVec w)) :
+    bvVariadicFold .bvand (xs ++ ys) =
+      Ops.Bv.bvand (bvVariadicFold .bvand xs) (bvVariadicFold .bvand ys) :=
+  bvVariadicFold_append .bvand rfl xs ys
+
+theorem bvVariadicFold_bvor_append {w : Nat} (xs ys : List (BitVec w)) :
+    bvVariadicFold .bvor (xs ++ ys) =
+      Ops.Bv.bvor (bvVariadicFold .bvor xs) (bvVariadicFold .bvor ys) :=
+  bvVariadicFold_append .bvor rfl xs ys
+
+theorem bvVariadicFold_bvxor_append {w : Nat} (xs ys : List (BitVec w)) :
+    bvVariadicFold .bvxor (xs ++ ys) =
+      Ops.Bv.bvxor (bvVariadicFold .bvxor xs) (bvVariadicFold .bvxor ys) :=
+  bvVariadicFold_append .bvxor rfl xs ys
+
+theorem bvVariadicFold_bvadd_append {w : Nat} (xs ys : List (BitVec w)) :
+    bvVariadicFold .bvadd (xs ++ ys) =
+      Ops.Bv.bvadd (bvVariadicFold .bvadd xs) (bvVariadicFold .bvadd ys) :=
+  bvVariadicFold_append .bvadd rfl xs ys
+
+theorem bvVariadicFold_bvmul_append {w : Nat} (xs ys : List (BitVec w)) :
+    bvVariadicFold .bvmul (xs ++ ys) =
+      Ops.Bv.bvmul (bvVariadicFold .bvmul xs) (bvVariadicFold .bvmul ys) :=
+  bvVariadicFold_append .bvmul rfl xs ys
+
+theorem intVariadicFold_intAdd_nil : intVariadicFold .intAdd [] = 0 := by
+  simp [intVariadicFold, foldLeft1_nil]
+theorem intVariadicFold_intMul_nil : intVariadicFold .intMul [] = 1 := by
+  simp [intVariadicFold, foldLeft1_nil]
+
+theorem intVariadicFold_intAdd_cons (a : Int) (xs : List Int) :
+    intVariadicFold .intAdd (a :: xs) = Ops.Ints.intAdd a (intVariadicFold .intAdd xs) :=
+  intVariadicFold_cons .intAdd rfl a xs
+
+theorem intVariadicFold_intMul_cons (a : Int) (xs : List Int) :
+    intVariadicFold .intMul (a :: xs) = Ops.Ints.intMul a (intVariadicFold .intMul xs) :=
+  intVariadicFold_cons .intMul rfl a xs
+
+theorem intVariadicFold_intAdd_append (xs ys : List Int) :
+    intVariadicFold .intAdd (xs ++ ys) =
+      Ops.Ints.intAdd (intVariadicFold .intAdd xs) (intVariadicFold .intAdd ys) :=
+  intVariadicFold_append .intAdd rfl xs ys
+
+theorem intVariadicFold_intMul_append (xs ys : List Int) :
+    intVariadicFold .intMul (xs ++ ys) =
+      Ops.Ints.intMul (intVariadicFold .intMul xs) (intVariadicFold .intMul ys) :=
+  intVariadicFold_append .intMul rfl xs ys
+
+theorem patDenotes_var_iff {tm : TheoryModel} {si : SemInst tm} (r : Nat)
+    (v : DynVal tm.R tm.U tm.D) :
+    PatDenotes tm si (.var r) v ↔ si.terms r = some v := Iff.rfl
+
+theorem patDenotes_wild_iff {tm : TheoryModel} {si : SemInst tm} (w : Nat)
+    (v : DynVal tm.R tm.U tm.D) :
+    PatDenotes tm si (.wild w) v ↔ si.wilds w = some v := Iff.rfl
+
+theorem patDenotes_num_iff {tm : TheoryModel} {si : SemInst tm} (r : Nat)
+    (v : DynVal tm.R tm.U tm.D) :
+    PatDenotes tm si (.num r) v ↔ ∃ z : Int, v = ⟨.int, z⟩ ∧ si.terms r = some v := Iff.rfl
+
+theorem patDenotes_numx_iff {tm : TheoryModel} {si : SemInst tm} (e : List ExprOp)
+    (v : DynVal tm.R tm.U tm.D) :
+    PatDenotes tm si (.numx e) v ↔
+      ∃ n : Nat, evalExpr si.nums e = some n ∧ v = ⟨.int, Int.ofNat n⟩ := Iff.rfl
+
+theorem patDenotes_bvlit_iff {tm : TheoryModel} {si : SemInst tm} (rv rw : Nat)
+    (v : DynVal tm.R tm.U tm.D) :
+    PatDenotes tm si (.bvlit rv rw) v ↔
+      ∃ (w : Nat) (z : Int), 0 < w ∧ w < u64Limit ∧ 0 ≤ z ∧ z < 2 ^ w ∧
+        v = ⟨.bv w, BitVec.ofNat w z.toNat⟩ ∧ si.terms rv = some v ∧ si.nums rw = some w := Iff.rfl
+
+theorem patDenotes_bvx_iff {tm : TheoryModel} {si : SemInst tm} (k : BvxKind)
+    (e1 e2 : List ExprOp) (v : DynVal tm.R tm.U tm.D) :
+    PatDenotes tm si (.bvx k e1 e2) v ↔
+      ∃ (w : Nat) (z : Int), evalBvx si.nums k e1 e2 = some (w, z) ∧
+        v = ⟨.bv w, BitVec.ofNat w z.toNat⟩ := Iff.rfl
+
+theorem patDenotes_withGuard_iff {tm : TheoryModel} {si : SemInst tm} (g : Guard)
+    (body : Pat) (v : DynVal tm.R tm.U tm.D) :
+    PatDenotes tm si (.withGuard g body) v ↔
+      SemGuardHolds tm si g ∧ PatDenotes tm si body v := Iff.rfl
+
+theorem patDenotes_list_iff {tm : TheoryModel} {si : SemInst tm} (l : Nat)
+    (v : DynVal tm.R tm.U tm.D) :
+    PatDenotes tm si (.list l) v ↔ False := Iff.rfl
+
+theorem semGuardHolds_sort_bool_iff {tm : TheoryModel} {si : SemInst tm} (r : Nat) :
+    SemGuardHolds tm si (.sort r .bool) ↔
+      ∃ v, si.terms r = some v ∧ v.1 = .bool := Iff.rfl
+
+theorem semGuardHolds_sort_int_iff {tm : TheoryModel} {si : SemInst tm} (r : Nat) :
+    SemGuardHolds tm si (.sort r .int) ↔
+      ∃ v, si.terms r = some v ∧ v.1 = .int := Iff.rfl
+
+theorem semGuardHolds_sort_real_iff {tm : TheoryModel} {si : SemInst tm} (r : Nat) :
+    SemGuardHolds tm si (.sort r .real) ↔
+      ∃ v, si.terms r = some v ∧ v.1 = .real := Iff.rfl
+
+theorem semGuardHolds_sort_seq_iff {tm : TheoryModel} {si : SemInst tm} (r : Nat) :
+    SemGuardHolds tm si (.sort r .seq) ↔
+      ∃ v, si.terms r = some v ∧ ∃ elem, v.1 = .seq elem := Iff.rfl
+
+theorem semGuardHolds_sort_bv_iff {tm : TheoryModel} {si : SemInst tm} (r rw : Nat) :
+    SemGuardHolds tm si (.sort r (.bv rw)) ↔
+      ∃ v, si.terms r = some v ∧
+        ∃ w, si.nums rw = some w ∧ 0 < w ∧ w < u64Limit ∧ v.1 = .bv w := Iff.rfl
+
+theorem semGuardHolds_sort_same_iff {tm : TheoryModel} {si : SemInst tm} (r1 r2 : Nat) :
+    SemGuardHolds tm si (.sort r1 (.same r2)) ↔
+      ∃ v, si.terms r1 = some v ∧ ∃ v2, si.terms r2 = some v2 ∧
+        sortTagOfSmtSort v.1 = sortTagOfSmtSort v2.1 ∧
+        smtBvWidth v.1 = smtBvWidth v2.1 := Iff.rfl
+
+theorem semGuardHolds_numv_iff {tm : TheoryModel} {si : SemInst tm} (rn r : Nat) :
+    SemGuardHolds tm si (.numv rn r) ↔
+      ∃ dv n, si.terms r = some dv ∧ si.nums rn = some n ∧
+        n < u64Limit ∧ SemNumVal n dv := Iff.rfl
+
+theorem semGuardHolds_width_iff {tm : TheoryModel} {si : SemInst tm} (rn r : Nat) :
+    SemGuardHolds tm si (.width rn r) ↔
+      ∃ (w : Nat) (x : BitVec w), si.terms r = some ⟨.bv w, x⟩ ∧
+        si.nums rn = some w ∧ 0 < w ∧ w < u64Limit := Iff.rfl
+
+theorem semGuardHolds_gnum_iff {tm : TheoryModel} {si : SemInst tm} (rel : NumRel)
+    (e1 e2 : List ExprOp) :
+    SemGuardHolds tm si (.gnum rel e1 e2) ↔
+      ∃ v1 v2, evalExpr si.nums e1 = some v1 ∧ evalExpr si.nums e2 = some v2 ∧
+        evalNumRel rel v1 v2 = true := Iff.rfl
+
+theorem semGuardHolds_glit_iff {tm : TheoryModel} {si : SemInst tm} (pred : LitPred)
+    (r : Nat) (e : List ExprOp) :
+    SemGuardHolds tm si (.glit pred r e) ↔
+      ∃ dv w z, si.terms r = some dv ∧ SemLitVal w z dv ∧
+        evalLitPred si.nums pred w z e = true := Iff.rfl
+
+theorem bvzeroExtend_dyn_zero {R : Type} {U D : Nat → Type} {w : Nat} (x : BitVec w) :
+    (⟨.bv (w + 0), Ops.Bv.bvzeroExtend 0 x⟩ : DynVal R U D) = ⟨.bv w, x⟩ := by
+  rw [bvzeroExtend_zero]
+  have h : ∀ {n : Nat} (heq : n = w),
+      (⟨.bv n, x.cast heq.symm⟩ : DynVal R U D) = ⟨.bv w, x⟩ := by
+    intro n heq; subst heq; rfl
+  exact h (Nat.add_zero w)
+
+theorem uInt64_ofNat_toNat_zero : (UInt64.ofNat 0).toNat = 0 := rfl
+
+theorem uInt64_ofNat_toNat_one : (UInt64.ofNat 1).toNat = 1 := rfl
+
+theorem int_ofNat_inj_iff {a b : Nat} : Int.ofNat a = Int.ofNat b ↔ a = b :=
+  ⟨Int.ofNat.inj, congrArg Int.ofNat⟩
+
+theorem int_ofNat_eq_zero_iff {a : Nat} : Int.ofNat a = (0 : Int) ↔ a = 0 :=
+  ⟨Int.ofNat.inj, fun h => h ▸ rfl⟩
+
+theorem zero_eq_int_ofNat_iff {a : Nat} : (0 : Int) = Int.ofNat a ↔ 0 = a :=
+  ⟨Int.ofNat.inj, fun h => h ▸ rfl⟩
+
+theorem uInt64_ofNat_toNat_of_lt {n : Nat} (h : n < u64Limit) : (UInt64.ofNat n).toNat = n := by
+  have hMod : n % 2 ^ 64 = n := Nat.mod_eq_of_lt h
+  simpa [UInt64.toNat_ofNat'] using hMod
+
+theorem evalExpr_pushi_singleton (nums : Nat → Option Nat) (imm : UInt64) :
+    evalExpr nums [.pushi imm] = some imm.toNat := by
+  simp [evalExpr, evalExprGo, evalExprStep, maxRpnDepth]
+
+theorem evalExpr_pushr_eq_some_iff (nums : Nat → Option Nat) (rn v : Nat) :
+    evalExpr nums [.pushr rn] = some v ↔
+      rn < maxNumRegs ∧ nums rn = some v ∧ v < u64Limit := by
+  simp only [evalExpr, evalExprGo, evalExprStep, maxRpnDepth, List.length_nil]
+  by_cases hlt : rn < maxNumRegs
+  · simp only [hlt, decide_true, Nat.zero_lt_succ, Bool.true_and, ↓reduceIte, true_and]
+    cases hnum : nums rn with
+    | none => simp
+    | some x =>
+      by_cases hx : x < u64Limit
+      · simp only [hx, ↓reduceIte, evalExprGo, Option.some.injEq]
+        exact ⟨fun h => ⟨h, h ▸ hx⟩, fun ⟨h1, _⟩ => h1⟩
+      · simp only [hx, ↓reduceIte, reduceCtorEq, false_iff, not_and]
+        rintro h1 hv
+        exact hx ((Option.some.inj h1).symm ▸ hv)
+  · simp [hlt]
+
+theorem evalBvx_zero_iff (nums : Nat → Option Nat) (e1 e2 : List ExprOp)
+    {w : Nat} {z : Int} :
+    evalBvx nums .zero e1 e2 = some (w, z) ↔
+      evalExpr nums e2 = some w ∧ 0 < w ∧ z = 0 := by
+  unfold evalBvx
+  cases he2 : evalExpr nums e2 with
+  | none => simp
+  | some w2 =>
+    by_cases hw : 0 < w2
+    · constructor
+      · intro h
+        simp only [hw, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl⟩
+        exact ⟨rfl, hw, rfl⟩
+      · rintro ⟨hwEq, _, rfl⟩
+        simp only [Option.some.injEq] at hwEq
+        subst hwEq; simp [hw]
+    · constructor
+      · intro h; simp [hw] at h
+      · rintro ⟨hwEq, hwPos, _⟩
+        simp only [Option.some.injEq] at hwEq
+        subst hwEq; exact absurd hwPos hw
+
+theorem evalBvx_ones_iff (nums : Nat → Option Nat) (e1 e2 : List ExprOp)
+    {w : Nat} {z : Int} :
+    evalBvx nums .ones e1 e2 = some (w, z) ↔
+      evalExpr nums e2 = some w ∧ 0 < w ∧ z = (2 : Int) ^ w - 1 := by
+  unfold evalBvx
+  cases he2 : evalExpr nums e2 with
+  | none => simp
+  | some w2 =>
+    by_cases hw : 0 < w2
+    · constructor
+      · intro h
+        simp only [hw, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl⟩
+        exact ⟨rfl, hw, rfl⟩
+      · rintro ⟨hwEq, _, rfl⟩
+        simp only [Option.some.injEq] at hwEq
+        subst hwEq; simp [hw]
+    · constructor
+      · intro h; simp [hw] at h
+      · rintro ⟨hwEq, hwPos, _⟩
+        simp only [Option.some.injEq] at hwEq
+        subst hwEq; exact absurd hwPos hw
+
+theorem evalBvx_val_iff (nums : Nat → Option Nat) (e1 e2 : List ExprOp)
+    {w : Nat} {z : Int} :
+    evalBvx nums .val e1 e2 = some (w, z) ↔
+      evalExpr nums e2 = some w ∧ 0 < w ∧
+      ∃ v, evalExpr nums e1 = some v ∧ Int.ofNat v < (2 : Int) ^ w ∧ z = Int.ofNat v := by
+  unfold evalBvx
+  cases he2 : evalExpr nums e2 with
+  | none => simp
+  | some w2 =>
+    by_cases hw : 0 < w2
+    · simp only [hw, ↓reduceIte]
+      cases he1 : evalExpr nums e1 with
+      | none => simp
+      | some v =>
+        by_cases hv : Int.ofNat v < (2 : Int) ^ w2
+        · constructor
+          · intro h
+            simp only [hv, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl⟩
+            exact ⟨rfl, hw, v, rfl, hv, rfl⟩
+          · rintro ⟨hwEq, _, v', he1', _, rfl⟩
+            simp only [Option.some.injEq] at hwEq he1'
+            subst hwEq; subst he1'
+            simp only [hv, ↓reduceIte]
+        · constructor
+          · intro h
+            simp only [hv, ↓reduceIte, reduceCtorEq] at h
+          · rintro ⟨hwEq, _, v', he1', hv', _⟩
+            simp only [Option.some.injEq] at hwEq he1'
+            subst hwEq; subst he1'; exact absurd hv' hv
+    · constructor
+      · intro h; simp [hw] at h
+      · rintro ⟨hwEq, hwPos, _⟩
+        simp only [Option.some.injEq] at hwEq
+        subst hwEq; exact absurd hwPos hw
+
+/-- Unpack a RARE `Rule.Sound` or `RewriteRule.Sound` obligation into pure theory equations. -/
+syntax (name := rareUnpackTac) "rare_unpack" : tactic
+
+/-- Discharge Bool, Equality, and ITE RARE soundness goals (`<= std3`). -/
+syntax (name := rareBoolTac) "rare_bool" : tactic
+
+/-- Discharge BitVector RARE soundness goals (width-polymorphic, indexed, and variadic). -/
+syntax (name := rareBvTac) "rare_bv" : tactic
+
+/-- Discharge Integer arithmetic RARE soundness goals (`<= std3`). -/
+syntax (name := rareArithTac) "rare_arith" : tactic
+
+end
+
+/-! ## 2. Bounded `TacticM` Implementation (`[M3]` Allowlisted `"Tactics"` Stem) -/
+
+public meta section
+
+namespace Detail
+
+open Lean Elab Meta Tactic
+
+private def isRareAstType (ty : Expr) : Bool :=
+  match ty.getAppFn with
+  | .const ``Rule _ | .const ``RewriteRule _ | .const ``Pat _ | .const ``Guard _
+  | .const ``ExprOp _ | .const ``BvxKind _ | .const ``SortGuard _
+  | .const ``NumRel _ | .const ``LitPred _ => true
+  | .const ``List _ =>
+    if ty.getAppNumArgs == 1 then
+      match (ty.getArg! 0).getAppFn with
+      | .const ``Pat _ | .const ``Guard _ | .const ``ExprOp _ => true
+      | _ => false
+    else false
+  | _ => false
+
+private def isCanonicalRareHead (e : Expr) : Bool :=
+  match e.getAppFn with
+  | .const ``Rule.mk _ | .const ``RewriteRule.mk _
+  | .const ``Pat.var _ | .const ``Pat.wild _ | .const ``Pat.const _ | .const ``Pat.num _
+  | .const ``Pat.numx _ | .const ``Pat.bvlit _ | .const ``Pat.bvx _ | .const ``Pat.withGuard _
+  | .const ``Pat.list _ | .const ``Pat.app _ | .const ``Pat.appv _
+  | .const ``Guard.sort _ | .const ``Guard.numv _ | .const ``Guard.width _
+  | .const ``Guard.gnum _ | .const ``Guard.glit _
+  | .const ``SortGuard.bool _ | .const ``SortGuard.int _ | .const ``SortGuard.real _
+  | .const ``SortGuard.seq _ | .const ``SortGuard.bv _ | .const ``SortGuard.same _
+  | .const ``BvxKind.val _ | .const ``BvxKind.zero _ | .const ``BvxKind.ones _
+  | .const ``BvxKind.pow2 _ | .const ``BvxKind.negpow2 _
+  | .const ``NumRel.eq _ | .const ``NumRel.ne _ | .const ``NumRel.lt _ | .const ``NumRel.le _
+  | .const ``LitPred.zero _ | .const ``LitPred.one _ | .const ``LitPred.ones _
+  | .const ``LitPred.pow2 _ | .const ``LitPred.pos _ | .const ``LitPred.neg _
+  | .const ``LitPred.odd _ | .const ``LitPred.eqnum _
+  | .const ``ExprOp.pushr _ | .const ``ExprOp.pushi _ | .const ``ExprOp.add _
+  | .const ``ExprOp.sub _ | .const ``ExprOp.mul _ | .const ``ExprOp.pow2 _
+  | .const ``ExprOp.div _ | .const ``ExprOp.mod _
+  | .const ``List.nil _ | .const ``List.cons _ => true
+  | _ => false
+
+private partial def reduceRareAst (e : Expr) : MetaM Expr :=
+  Meta.transform e (pre := fun sub => do
+    if sub.isFVar || sub.isMVar || sub.isSort || sub.isBVar || sub.isLit then
+      return .done sub
+    if isCanonicalRareHead sub then
+      return .continue sub
+    let ty ← inferType sub
+    if isRareAstType ty then
+      let sub' ← whnf sub
+      return .continue sub'
+    return .continue sub)
+
+private def reduceRareAstGoal (mvarId : MVarId) : MetaM MVarId :=
+  mvarId.withContext do
+    let tgt ← instantiateMVars (← mvarId.getType)
+    let tgt' ← reduceRareAst tgt
+    let mut g := mvarId
+    if tgt' != tgt then
+      g ← g.replaceTargetDefEq tgt'
+    let mut updates : Array (FVarId × Expr) := #[]
+    for ldecl in ← getLCtx do
+      if ldecl.isImplementationDetail then continue
+      let ty ← instantiateMVars ldecl.type
+      let ty' ← reduceRareAst ty
+      if ty' != ty then
+        updates := updates.push (ldecl.fvarId, ty')
+    for (fv, ty') in updates do
+      g ← g.replaceLocalDeclDefEq fv ty'
+    return g
+
+private partial def introAllNamed (mvarId : MVarId) (idx : Nat := 0) : MetaM MVarId :=
+  mvarId.withContext do
+    let ty ← whnf (← mvarId.getType)
+    if ty.isForall then
+      let nm := Name.mkSimple s!"_rareH{idx}"
+      let (_, mvarId') ← mvarId.intro nm
+      introAllNamed mvarId' (idx + 1)
+    else
+      return mvarId
+
+private def runSimpUnpack : TacticM Unit := do
+  evalTactic (← `(tactic|
+    try simp (disch := first
+      | rfl
+      | exact Or.inl rfl
+      | exact Or.inr (Or.inl rfl)
+      | exact Or.inr (Or.inr rfl)) only [
+      patDenotes_var_iff, patDenotes_wild_iff, patDenotes_num_iff, patDenotes_numx_iff,
+      patDenotes_bvlit_iff, patDenotes_bvx_iff, patDenotes_withGuard_iff, patDenotes_list_iff,
+      patDenotes_app_op_iff, patDenotes_appv_op_iff, patDenotes_const_op_iff,
+      semGuardHolds_sort_bool_iff, semGuardHolds_sort_int_iff, semGuardHolds_sort_real_iff,
+      semGuardHolds_sort_seq_iff, semGuardHolds_sort_bv_iff, semGuardHolds_sort_same_iff,
+      semGuardHolds_numv_iff, semGuardHolds_width_iff, semGuardHolds_gnum_iff,
+      semGuardHolds_glit_iff,
+      PatListDenotes, AppvItemsDenotes, dynHolds,
+      NodeOp.ofUInt16?_toUInt16, isRarePureOp, isVariadicOp, isRareConstOp,
+      isBvBinOp, isBvCmpOp, isBvVariadicOp, isIntUnOp, isIntBinTotalOp, isIntCmpOp,
+      isIntVariadicOp,
+      evalPatPureOp?_boolTrue_iff, evalPatPureOp?_boolFalse_iff,
+      evalPatPureOp?_not_iff, evalPatPureOp?_implies_iff,
+      evalPatPureOp?_eq_pair_iff, evalPatPureOp?_distinct_pair_iff, evalPatPureOp?_ite_iff,
+      evalPatPureOp?_and_iff, evalPatPureOp?_or_iff, evalPatPureOp?_xor_iff,
+      evalPatPureOp?_bvnot_iff, evalPatPureOp?_bvneg_iff,
+      evalPatPureOp?_bvand_iff, evalPatPureOp?_bvor_iff, evalPatPureOp?_bvxor_iff,
+      evalPatPureOp?_bvadd_iff, evalPatPureOp?_bvmul_iff,
+      evalPatPureOp?_bvsub_iff, evalPatPureOp?_bvudiv_iff, evalPatPureOp?_bvurem_iff,
+      evalPatPureOp?_bvnand_iff, evalPatPureOp?_bvnor_iff, evalPatPureOp?_bvxnor_iff,
+      evalPatPureOp?_bvshl_iff, evalPatPureOp?_bvlshr_iff, evalPatPureOp?_bvashr_iff,
+      evalPatPureOp?_bvult_iff, evalPatPureOp?_bvule_iff,
+      evalPatPureOp?_bvugt_iff, evalPatPureOp?_bvuge_iff,
+      evalPatPureOp?_bvslt_iff, evalPatPureOp?_bvsle_iff,
+      evalPatPureOp?_bvsgt_iff, evalPatPureOp?_bvsge_iff,
+      evalPatPureOp?_bv_bin_iff, evalPatPureOp?_bv_cmp_iff, evalPatPureOp?_bv_nary_simp,
+      evalPatPureOp?_bvcomp_iff, evalPatPureOp?_ubvToInt_iff, evalPatPureOp?_sbvToInt_iff,
+      evalPatPureOp?_bvextract_iff, evalPatPureOp?_intToBv_iff,
+      evalPatPureOp?_bvZeroExtend_iff, evalPatPureOp?_bvSignExtend_iff,
+      evalPatPureOp?_bvRepeat_iff, evalPatPureOp?_bvRotateLeft_iff,
+      evalPatPureOp?_bvRotateRight_iff, evalPatPureOp?_bvconcat_pair_iff,
+      evalPatPureOp?_intNeg_iff, evalPatPureOp?_intAbs_iff, evalPatPureOp?_intSub_iff,
+      evalPatPureOp?_intLe_iff, evalPatPureOp?_intLt_iff,
+      evalPatPureOp?_intGe_iff, evalPatPureOp?_intGt_iff,
+      evalPatPureOp?_intAdd_iff, evalPatPureOp?_intMul_iff,
+      evalPatPureOp?_int_un_iff, evalPatPureOp?_int_bin_iff, evalPatPureOp?_int_cmp_iff,
+      evalPatPureOp?_int_nary_iff,
+      appvSemOp_and_false_iff, appvSemOp_or_false_iff, appvSemOp_xor_false_iff,
+      appvSemOp_bvand_false_iff, appvSemOp_bvor_false_iff, appvSemOp_bvxor_false_iff,
+      appvSemOp_bvadd_false_iff, appvSemOp_bvmul_false_iff,
+      appvSemOp_intAdd_false_iff, appvSemOp_intMul_false_iff,
+      appvSemOp_bv_false_iff, appvSemOp_int_false_iff,
+      evalExpr_pushi_singleton, evalExpr_pushr_eq_some_iff,
+      evalBvx_zero_iff, evalBvx_ones_iff, evalBvx_val_iff,
+      uInt64_ofNat_toNat_zero, uInt64_ofNat_toNat_one,
+      Int.toNat_zero, Int.ofNat_zero,
+      int_ofNat_inj_iff, int_ofNat_eq_zero_iff, zero_eq_int_ofNat_iff,
+      maxNumRegs, maxTermRegs, maxWildSlots, maxListRegs, u64Limit,
+      evalNumRel, evalLitPred, SemNumVal, SemLitVal, sortTagOfSmtSort, smtBvWidth,
+      Option.some.injEq, List.cons.injEq, List.map_cons, List.map_nil, nil_eq_map_iff,
+      List.append_nil, map_dyn_bool_eq_iff, map_dyn_bv_eq_iff, map_dyn_int_eq_iff,
+      true_and, and_true, exists_eq_left', exists_and_left
+    ] at *
+  ))
+
+private def tryTac (t : TacticM Unit) : TacticM Bool := do
+  let s ← saveState
+  try
+    t
+    return true
+  catch _ =>
+    restoreState s
+    return false
+
+private def introSoundGoal : TacticM Unit := do
+  let ty ← withMainContext do instantiateMVars (← (← getMainGoal).getType)
+  if ty.isAppOfArity ``RewriteRule.Sound 1 then
+    evalTactic (← `(tactic| unfold RewriteRule.Sound))
+  else if ty.isAppOfArity ``Rule.Sound 1 then
+    evalTactic (← `(tactic| unfold Rule.Sound))
+  liftMetaTactic fun m => do
+    let m1 ← reduceRareAstGoal m
+    return [← introAllNamed m1]
+  evalTactic (← `(tactic|
+    try simp only [List.mem_cons, List.not_mem_nil, or_false,
+      forall_eq_or_imp, forall_eq, List.forall_mem_nil] at *))
+
+private def isSemInstApp (e : Expr) : Bool :=
+  e.isAppOfArity ``SemInst.terms 3 ||
+  e.isAppOfArity ``SemInst.wilds 3 ||
+  e.isAppOfArity ``SemInst.lists 3 ||
+  e.isAppOfArity ``SemInst.nums 3
+
+private def freshIdent (pfx : String) (step : Nat) (sub : Nat) : Ident :=
+  mkIdent (Name.mkSimple s!"_rare_{pfx}_{step}_{sub}")
+
+private def isListAppendExpr (e : Expr) : Bool :=
+  e.isAppOfArity ``List.append 3 || e.isAppOfArity ``HAppend.hAppend 6
+
+private def stepDestructAndExists (step : Nat) : TacticM Bool := withMainContext do
+  let lctx ← getLCtx
+  let mut k := 0
+  for ldecl in lctx do
+    k := k + 1
+    if ldecl.isImplementationDetail then continue
+    let ty := (← instantiateMVars ldecl.type).consumeMData
+    if ty.isAppOfArity ``Exists 2 || ty.isAppOfArity ``And 2 then
+      let nm := mkIdent ldecl.userName
+      let a := freshIdent "a" step k
+      let b := freshIdent "b" step k
+      let ok ← tryTac do
+        evalTactic (← `(tactic| rcases $nm:ident with ⟨$a:ident, $b:ident⟩))
+      if ok then return true
+    if ty.isAppOfArity ``Eq 3 then
+      let lhs := (ty.getArg! 1).consumeMData
+      let rhs := (ty.getArg! 2).consumeMData
+      if isListAppendExpr lhs && rhs.isAppOfArity ``List.map 4 then
+        let nm := mkIdent ldecl.userName
+        let asId := freshIdent "as" step k
+        let bsId := freshIdent "bs" step k
+        let hzId := freshIdent "hz" step k
+        let hxId := freshIdent "hx" step k
+        let hyId := freshIdent "hy" step k
+        let ok ← tryTac do
+          evalTactic (← `(tactic|
+            (have _hApp := append_eq_map $nm:ident
+             clear $nm:ident
+             rcases _hApp with ⟨$asId:ident, $bsId:ident, $hzId:ident, $hxId:ident, $hyId:ident⟩)))
+        if ok then return true
+      if lhs.isAppOfArity ``List.map 4 && isListAppendExpr rhs then
+        let nm := mkIdent ldecl.userName
+        let asId := freshIdent "as" step k
+        let bsId := freshIdent "bs" step k
+        let hzId := freshIdent "hz" step k
+        let hxId := freshIdent "hx" step k
+        let hyId := freshIdent "hy" step k
+        let ok ← tryTac do
+          evalTactic (← `(tactic|
+            (have _hApp := append_eq_map ($nm:ident).symm
+             clear $nm:ident
+             rcases _hApp with ⟨$asId:ident, $bsId:ident, $hzId:ident, $hxId:ident, $hyId:ident⟩)))
+        if ok then return true
+      if lhs.isAppOfArity ``List.cons 3 && rhs.isAppOfArity ``List.map 4 then
+        let nm := mkIdent ldecl.userName
+        let zId := freshIdent "z" step k
+        let zsId := freshIdent "zs" step k
+        let hzId := freshIdent "hz" step k
+        let hxId := freshIdent "hx" step k
+        let hyId := freshIdent "hy" step k
+        let ok ← tryTac do
+          evalTactic (← `(tactic|
+            (have _hCons := cons_eq_map $nm:ident
+             clear $nm:ident
+             rcases _hCons with ⟨$zId:ident, $zsId:ident, $hzId:ident, $hxId:ident, $hyId:ident⟩)))
+        if ok then return true
+      if lhs.isAppOfArity ``List.map 4 && rhs.isAppOfArity ``List.cons 3 then
+        let nm := mkIdent ldecl.userName
+        let zId := freshIdent "z" step k
+        let zsId := freshIdent "zs" step k
+        let hzId := freshIdent "hz" step k
+        let hxId := freshIdent "hx" step k
+        let hyId := freshIdent "hy" step k
+        let ok ← tryTac do
+          evalTactic (← `(tactic|
+            (have _hCons := cons_eq_map ($nm:ident).symm
+             clear $nm:ident
+             rcases _hCons with ⟨$zId:ident, $zsId:ident, $hzId:ident, $hxId:ident, $hyId:ident⟩)))
+        if ok then return true
+  return false
+
+private def stepPairSemInst : TacticM Bool := withMainContext do
+  let lctx ← getLCtx
+  let mut eqs : Array (Name × Expr × Bool) := #[]
+  for ldecl in lctx do
+    if ldecl.isImplementationDetail then continue
+    let ty := (← instantiateMVars ldecl.type).consumeMData
+    if ty.isAppOfArity ``Eq 3 then
+      let lhs := (ty.getArg! 1).consumeMData
+      let rhs := (ty.getArg! 2).consumeMData
+      if isSemInstApp lhs && rhs.isAppOfArity ``Option.some 2 then
+        eqs := eqs.push (ldecl.userName, lhs, true)
+      else if isSemInstApp rhs && lhs.isAppOfArity ``Option.some 2 then
+        eqs := eqs.push (ldecl.userName, rhs, false)
+  for i in [:eqs.size] do
+    for j in [i + 1 : eqs.size] do
+      let (n1, l1, isLhs1) := eqs[i]!
+      let (n2, l2, _) := eqs[j]!
+      if (← isDefEq l1 l2) then
+        let id1 := mkIdent n1
+        let id2 := mkIdent n2
+        let ok ← tryTac do
+          if isLhs1 then
+            evalTactic (← `(tactic|
+              (rw [$id1:ident] at $id2:ident
+               simp only [Option.some.injEq] at $id2:ident)))
+          else
+            evalTactic (← `(tactic|
+              (rw [← $id1:ident] at $id2:ident
+               simp only [Option.some.injEq] at $id2:ident)))
+        if ok then return true
+  return false
+
+private def stepElimEq : TacticM Bool := withMainContext do
+  let lctx ← getLCtx
+  for ldecl in lctx do
+    if ldecl.isImplementationDetail then continue
+    let ty := (← instantiateMVars ldecl.type).consumeMData
+    if ty.isAppOfArity ``Eq 3 then
+      let lhs := (ty.getArg! 1).consumeMData
+      let rhs := (ty.getArg! 2).consumeMData
+      let nm := mkIdent ldecl.userName
+      if lhs.isAppOfArity ``Sigma.mk 4 && rhs.isAppOfArity ``Sigma.mk 4 then
+        let s1 := (lhs.getArg! 2).consumeMData
+        let s2 := (rhs.getArg! 2).consumeMData
+        let ok ← tryTac do
+          if s1.isAppOfArity ``SmtSort.bv 1 && s2.isAppOfArity ``SmtSort.bv 1 then
+            evalTactic (← `(tactic|
+              (have _hwEq := SmtSort.bv.inj (Sigma.mk.inj $nm:ident).1
+               try subst _hwEq
+               try have _hvEq := dynVal_bv_inj $nm:ident
+               try clear $nm:ident)))
+          else
+            evalTactic (← `(tactic|
+              first
+              | (cases $nm:ident; done)
+              | (have _hs := (Sigma.mk.inj $nm:ident).1
+                 try subst _hs
+                 have _hv := eq_of_heq (Sigma.mk.inj $nm:ident).2
+                 clear $nm:ident
+                 try subst _hv)
+              | (cases (Sigma.mk.inj $nm:ident).1)))
+        if ok then return true
+      if lhs.getAppFn.isConstOf ``List.map && rhs.getAppFn.isConstOf ``List.map then
+        let ok ← tryTac do
+          evalTactic (← `(tactic|
+            first
+            | rw [map_dyn_bool_eq_iff] at $nm:ident
+            | rw [map_dyn_bv_eq_iff] at $nm:ident
+            | rw [map_dyn_int_eq_iff] at $nm:ident))
+        if ok then return true
+      if lhs.isFVar || rhs.isFVar then
+        if !(← isDefEq lhs rhs) then
+          let ok ← tryTac do
+            evalTactic (← `(tactic| subst $nm:ident))
+          if ok then return true
+  return false
+
+private def elimMapDynEqs : TacticM Unit := do
+  for _ in [:16] do
+    if (← getGoals).isEmpty then return
+    let did ← withMainContext do
+      let lctx ← getLCtx
+      for ldecl in lctx do
+        if ldecl.isImplementationDetail then continue
+        let ty := (← instantiateMVars ldecl.type).consumeMData
+        if ty.isAppOfArity ``Eq 3 then
+          let lhs := (ty.getArg! 1).consumeMData
+          let rhs := (ty.getArg! 2).consumeMData
+          if lhs.getAppFn.isConstOf ``List.map && rhs.getAppFn.isConstOf ``List.map then
+            let nm := mkIdent ldecl.userName
+            let ok ← tryTac do
+              evalTactic (← `(tactic|
+                first
+                | rw [map_dyn_bool_eq_iff] at $nm:ident
+                | rw [map_dyn_bv_eq_iff] at $nm:ident
+                | rw [map_dyn_int_eq_iff] at $nm:ident))
+            if ok then return true
+      return false
+    if !did then break
+
+private def extractSigmaFstFVar? (e : Expr) : Option FVarId :=
+  match e with
+  | .proj _ 0 (.fvar fv) => some fv
+  | _ =>
+    if e.isAppOfArity ``Sigma.fst 3 then
+      match e.getArg! 2 with
+      | .fvar fv => some fv
+      | _ => none
+    else none
+
+private def isConcreteSmtSort (e : Expr) : Bool :=
+  match e.getAppFn with
+  | .const ``SmtSort.bool _ | .const ``SmtSort.int _ | .const ``SmtSort.real _
+  | .const ``SmtSort.seq _ | .const ``SmtSort.bv _ => true
+  | _ => false
+
+private def stepRewriteValEqs (step : Nat) : TacticM Bool := withMainContext do
+  let lctx ← getLCtx
+  let mut k := 0
+  for ldecl in lctx do
+    k := k + 1
+    if ldecl.isImplementationDetail then continue
+    let ty ← instantiateMVars ldecl.type
+    if ty.isAppOfArity ``Eq 3 then
+      let lhs := ty.getArg! 1
+      let rhs := ty.getArg! 2
+      if (ty.getArg! 0).isConstOf ``SmtSort then
+        if let some fv := extractSigmaFstFVar? lhs then
+          if isConcreteSmtSort rhs then
+            let fvNm := mkIdent (lctx.get! fv).userName
+            let sId := freshIdent "sf" step k
+            let vId := freshIdent "sv" step k
+            let ok ← tryTac do
+              evalTactic (← `(tactic| rcases $fvNm:ident with ⟨$sId:ident, $vId:ident⟩))
+            if ok then return true
+        if let some fv := extractSigmaFstFVar? rhs then
+          if isConcreteSmtSort lhs then
+            let fvNm := mkIdent (lctx.get! fv).userName
+            let sId := freshIdent "sf" step k
+            let vId := freshIdent "sv" step k
+            let ok ← tryTac do
+              evalTactic (← `(tactic| rcases $fvNm:ident with ⟨$sId:ident, $vId:ident⟩))
+            if ok then return true
+      if lhs.isFVar && rhs.isAppOfArity ``Sigma.mk 4 then
+        let nm := mkIdent ldecl.userName
+        if rhs.containsFVar lhs.fvarId! then
+          let fvNm := mkIdent ((← getLCtx).get! lhs.fvarId!).userName
+          let sId := freshIdent "sf" step k
+          let vId := freshIdent "sv" step k
+          let ok ← tryTac do
+            evalTactic (← `(tactic| rcases $fvNm:ident with ⟨$sId:ident, $vId:ident⟩))
+          if ok then return true
+        let ok ← tryTac do
+          evalTactic (← `(tactic| subst $nm:ident))
+        if ok then return true
+      if rhs.isFVar && lhs.isAppOfArity ``Sigma.mk 4 then
+        let nm := mkIdent ldecl.userName
+        if lhs.containsFVar rhs.fvarId! then
+          let fvNm := mkIdent ((← getLCtx).get! rhs.fvarId!).userName
+          let sId := freshIdent "sf" step k
+          let vId := freshIdent "sv" step k
+          let ok ← tryTac do
+            evalTactic (← `(tactic| rcases $fvNm:ident with ⟨$sId:ident, $vId:ident⟩))
+          if ok then return true
+        let ok ← tryTac do
+          evalTactic (← `(tactic| subst $nm:ident))
+        if ok then return true
+  return false
+
+private def stepElimSortEqHyps : TacticM Unit := withMainContext do
+  let lctx ← getLCtx
+  for ldecl in lctx do
+    if ldecl.isImplementationDetail then continue
+    let ty ← instantiateMVars ldecl.type
+    if ty.isAppOfArity ``Eq 3 && (ty.getArg! 0).isConstOf ``SmtSort then
+      let nm := mkIdent ldecl.userName
+      let _ ← tryTac do
+        evalTactic (← `(tactic|
+          first
+          | cases $nm:ident
+          | (try dsimp only at $nm:ident
+             try have _hw := SmtSort.bv.inj $nm:ident
+             try subst _hw)))
+
+private def unpackLoop : TacticM Unit := do
+  for step in [:64] do
+    if (← getGoals).isEmpty then return
+    runSimpUnpack
+    if (← getGoals).isEmpty then return
+    let mut didDestruct := false
+    for inner in [:16] do
+      if (← stepDestructAndExists (step * 16 + inner)) then
+        didDestruct := true
+      else
+        break
+    if didDestruct then continue
+    if (← stepRewriteValEqs step) then continue
+    if (← stepPairSemInst) then continue
+    if (← stepElimEq) then continue
+    break
+  if !(← getGoals).isEmpty then
+    stepElimSortEqHyps
+  evalTactic (← `(tactic|
+    all_goals
+      (try simp only [bvOfNat_ones_eq_allOnes, Int.toNat_zero] at *
+       try simp only [dynHolds]
+       try simp only [bvzeroExtend_dyn_zero]
+       try (
+         apply congrArg (Sigma.mk _)
+         skip))))
+
+@[tactic rareUnpackTac]
+def elabRareUnpack : Tactic := fun _ => do
+  introSoundGoal
+  unpackLoop
+
+private def splitBoolPropFVars : TacticM Unit := do
+  for _ in [:6] do
+    if (← getGoals).isEmpty then return
+    let picked ← withMainContext do
+      let lctx ← getLCtx
+      let g ← getMainGoal
+      let gTy ← instantiateMVars (← g.getType)
+      let mut res : Option Name := none
+      for ldecl in lctx do
+        if ldecl.isImplementationDetail then continue
+        let ty ← instantiateMVars ldecl.type
+        if ty == mkSort Level.zero then
+          if gTy.containsFVar ldecl.fvarId then
+            res := some ldecl.userName
+            break
+      return res
+    match picked with
+    | none => break
+    | some n =>
+      let id := mkIdent n
+      evalTactic (← `(tactic|
+        all_goals
+          (by_cases _hc : $id:ident <;>
+           simp_all [Ops.Core.smtNot, Ops.Core.smtAnd, Ops.Core.smtOr, Ops.Core.smtXor,
+             Ops.Core.smtImp, Ops.Core.smtIte, Ops.Core.smtEq, Ops.Core.smtDistinct,
+             List.pairwise_cons, ite_self])))
+
+@[tactic rareBoolTac]
+def elabRareBool : Tactic := fun _ => do
+  evalTactic (← `(tactic| rare_unpack))
+  elimMapDynEqs
+  if (← getGoals).isEmpty then return
+  evalTactic (← `(tactic|
+    all_goals (
+      try simp only [
+        boolVariadicFold_and_append, boolVariadicFold_or_append,
+        boolVariadicFold_xor_append,
+        boolVariadicFold_and_cons, boolVariadicFold_or_cons, boolVariadicFold_xor_cons,
+        boolVariadicFold_and_nil, boolVariadicFold_or_nil, boolVariadicFold_xor_nil,
+        smtAnd_assoc, smtAnd_true_left, smtAnd_true_right,
+        smtOr_assoc, smtOr_false_left, smtOr_false_right,
+        smtXor_assoc, smtXor_false_left, smtXor_false_right] at *
+      try simp only [appvSemOp_and_iff, appvSemOp_or_iff, appvSemOp_xor_iff] at *
+      try rw [Sigma.mk.inj_iff]
+      try (apply congrArg (Sigma.mk _))
+      try apply propext
+      try exact eq_comm
+      try exact ne_comm
+      try simp_all [Ops.Core.smtNot, Ops.Core.smtAnd, Ops.Core.smtOr, Ops.Core.smtXor,
+        Ops.Core.smtImp, Ops.Core.smtIte, Ops.Core.smtEq, Ops.Core.smtDistinct,
+        List.pairwise_cons, ite_self])))
+  if (← getGoals).isEmpty then return
+  splitBoolPropFVars
+
+@[tactic rareBvTac]
+def elabRareBv : Tactic := fun _ => do
+  evalTactic (← `(tactic| rare_unpack))
+  if (← getGoals).isEmpty then return
+  elimMapDynEqs
+  if (← getGoals).isEmpty then return
+  evalTactic (← `(tactic|
+    all_goals (
+      try simp only [
+        appvSemOp_bvand_iff, appvSemOp_bvor_iff, appvSemOp_bvxor_iff,
+        appvSemOp_bvadd_iff, appvSemOp_bvmul_iff] at *
+      try simp only [
+        bvVariadicFold_bvand_append, bvVariadicFold_bvor_append,
+        bvVariadicFold_bvxor_append, bvVariadicFold_bvadd_append, bvVariadicFold_bvmul_append,
+        bvVariadicFold_bvand_cons, bvVariadicFold_bvor_cons,
+        bvVariadicFold_bvxor_cons, bvVariadicFold_bvadd_cons, bvVariadicFold_bvmul_cons,
+        bvVariadicFold_bvand_nil, bvVariadicFold_bvor_nil,
+        bvVariadicFold_bvxor_nil, bvVariadicFold_bvadd_nil, bvVariadicFold_bvmul_nil,
+        bvand_assoc, bvand_allOnes_left, bvand_allOnes_right,
+        bvor_assoc, bvor_zero_left, bvor_zero_right,
+        bvxor_assoc, bvxor_zero_left, bvxor_zero_right,
+        bvadd_assoc, bvadd_zero_left, bvadd_zero_right,
+        bvmul_assoc, bvmul_one_left, bvmul_one_right,
+        bvOfNat_ones_eq_allOnes, Int.toNat_zero] at *)))
+  if (← getGoals).isEmpty then return
+  evalTactic (← `(tactic|
+    all_goals (
+      first
+      | (simp_all [Ops.Bv.bvnot, Ops.Bv.bvand, Ops.Bv.bvor, Ops.Bv.bvxor,
+          Ops.Bv.bvnand, Ops.Bv.bvnor, Ops.Bv.bvxnor, Ops.Bv.bvneg, Ops.Bv.bvadd,
+          Ops.Bv.bvsub, Ops.Bv.bvmul, Ops.Bv.bvudiv, Ops.Bv.bvurem, Ops.Bv.bvcomp,
+          Ops.Bv.bvzeroExtend, Ops.Bv.bvrotateLeft, Ops.Bv.bvrotateRight,
+          bvzeroExtend_zero, bvrotateLeft_zero, bvrotateRight_zero, bvcomp_self, bvurem_self]; done)
+      | (apply BitVec.eq_of_getLsbD_eq; intros
+         simp_all [Ops.Bv.bvnot, Ops.Bv.bvand, Ops.Bv.bvor, Ops.Bv.bvxor,
+           Ops.Bv.bvnand, Ops.Bv.bvnor, Ops.Bv.bvxnor,
+           BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_xor, BitVec.getLsbD_not,
+           BitVec.getLsbD_zero, BitVec.getLsbD_allOnes, bvOfNat_zero_getLsbD,
+           Bool.and_not_self, Bool.xor_self]; done)
+      | (apply BitVec.eq_of_toNat_eq
+         simp_all [Ops.Bv.bvadd, Ops.Bv.bvsub, Ops.Bv.bvmul, Ops.Bv.bvneg,
+           BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_mul, BitVec.toNat_neg,
+           BitVec.toNat_ofNat, bvOfNat_zero_toNat]
+         (try omega); done)
+      | (try apply propext
+         simp_all [Ops.Bv.bvult, Ops.Bv.bvule, Ops.Bv.bvugt, Ops.Bv.bvuge,
+           Ops.Bv.bvslt, Ops.Bv.bvsle, Ops.Bv.bvsgt, Ops.Bv.bvsge, Ops.Bv.bvcomp,
+           BitVec.ult, BitVec.ule, BitVec.slt, BitVec.sle, bvcomp_eq_one_iff]
+         try omega))))
+
+@[tactic rareArithTac]
+def elabRareArith : Tactic := fun _ => do
+  evalTactic (← `(tactic| rare_unpack))
+  if (← getGoals).isEmpty then return
+  elimMapDynEqs
+  if (← getGoals).isEmpty then return
+  evalTactic (← `(tactic|
+    all_goals (
+      try simp only [appvSemOp_intAdd_iff, appvSemOp_intMul_iff] at *
+      try simp only [
+        intVariadicFold_intAdd_append, intVariadicFold_intMul_append,
+        intVariadicFold_intAdd_cons, intVariadicFold_intMul_cons,
+        intVariadicFold_intAdd_nil, intVariadicFold_intMul_nil,
+        intAdd_assoc, intAdd_zero_left, intAdd_zero_right,
+        intMul_assoc, intMul_one_left, intMul_one_right,
+        Int.ofNat_zero] at *)))
+  if (← getGoals).isEmpty then return
+  evalTactic (← `(tactic|
+    all_goals (
+      try apply propext
+      try simp_all [Ops.Ints.intNeg, Ops.Ints.intAbs, Ops.Ints.intAdd, Ops.Ints.intSub,
+        Ops.Ints.intMul, Ops.Ints.intDivTotal, Ops.Ints.intModTotal,
+        Ops.Ints.intLe, Ops.Ints.intLt, Ops.Ints.intGe, Ops.Ints.intGt,
+        Ops.Ints.intPow2, Ops.Ints.intLog2, Ops.Ints.intAbs_eq_ite])))
+  if (← getGoals).isEmpty then return
+  evalTactic (← `(tactic| all_goals (try omega)))
+
+end Detail
+
+end
+
+end LeanQbe.T.Examples.Cpc.Rare
