@@ -930,16 +930,15 @@ match i with
     src.interp s p (checkAlign := true) (fun abef s =>
     dst.interp s p (fun cdgh s =>
       let wk := s.zmms.get (AvxReg.xmm .mm0)
-      let r := Sha256.rounds2 (cdgh.setWidth 128) (abef.setWidth 128) wk
-      s.setAvxLegacy dst (r.setWidth _) p next))
+      s.setAvxLegacy dst (Sha256.rounds2 cdgh abef wk) p next))
   | .sha256msg1 dst src =>
     src.interp s p (checkAlign := true) (fun w4 s =>
     dst.interp s p (fun w0123 s =>
-      s.setAvxLegacy dst ((Sha256.msg1 (w0123.setWidth 128) (w4.setWidth 128)).setWidth _) p next))
+      s.setAvxLegacy dst (Sha256.msg1 w0123 w4) p next))
   | .sha256msg2 dst src =>
     src.interp s p (checkAlign := true) (fun w s =>
     dst.interp s p (fun sums s =>
-      s.setAvxLegacy dst ((Sha256.msg2 (sums.setWidth 128) (w.setWidth 128)).setWidth _) p next))
+      s.setAvxLegacy dst (Sha256.msg2 sums w) p next))
   -- VEX and EVEX forms clear the destination's bits above the operation width.
   | .vmovdqu32 dst src => src.interp s p (fun val s => s.setAvx dst val p next)
   | .vmovdqa32 dst src =>
