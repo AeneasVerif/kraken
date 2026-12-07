@@ -239,7 +239,8 @@ private theorem arrayReplicate_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} 
   have hsig : ("lcnf_array_replicate", [i64, i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt (argIdsBelow_list2_g hnId hvId)
     (evalRtArgs_cons hnEv (evalRtArgs_cons hvEv (evalRtArgs_nil ρ)))
-    (hΓ.rt hsig (Runtime.Spec.Strings.has_lcnf_array_replicate rtC0CoreEnv_sat_strings _ _ _ _ hspec))
+    (hΓ.rt hsig
+      (Runtime.Spec.Strings.has_lcnf_array_replicate rtC0CoreEnv_sat_strings _ _ _ _ hspec))
     (fun _ _ _ _ h => h) ?_
   intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
@@ -322,7 +323,8 @@ private theorem arrayGetUnboxed_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env}
     (argIdsBelow_list4_g (argIdsBelow_imm _ _ _) harrId hidxId (argIdsBelow_imm _ _ _))
     (evalRtArgs_cons (evalRtArg_imm64 ρ 1) (evalRtArgs_cons harrEv
       (evalRtArgs_cons hidxEv (evalRtArgs_cons (evalRtArg_imm64 ρ mode) (evalRtArgs_nil ρ)))))
-    (hΓ.rt hsig (Runtime.Spec.Containers.has_lcnf_array_get rtC0CoreEnv_sat_containers _ _ _ _ hspec))
+    (hΓ.rt hsig
+      (Runtime.Spec.Containers.has_lcnf_array_get rtC0CoreEnv_sat_containers _ _ _ _ hspec))
     (fun _ _ _ _ h => h) ?_
   intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
@@ -383,7 +385,8 @@ private theorem arrayUset_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs :
     (argIdsBelow_list4_g harrId hidxId hvId (argIdsBelow_imm _ _ _))
     (evalRtArgs_cons harrEv (evalRtArgs_cons hidxEv
       (evalRtArgs_cons hvEv (evalRtArgs_cons (evalRtArg_imm64 ρ 1) (evalRtArgs_nil ρ)))))
-    (hΓ.rt hsig (Runtime.Spec.Containers.has_lcnf_array_set rtC0CoreEnv_sat_containers _ _ _ _ hspec))
+    (hΓ.rt hsig
+      (Runtime.Spec.Containers.has_lcnf_array_set rtC0CoreEnv_sat_containers _ _ _ _ hspec))
     (fun _ _ _ _ hf => False.elim hf) ?_
   intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
@@ -453,7 +456,8 @@ private theorem arrayPop_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : 
   have hsig : ("lcnf_array_pop", [i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt (by simp [haId])
     (evalRtArgs_cons haEv (evalRtArgs_nil ρ))
-    (hΓ.rt hsig (Runtime.Spec.Containers.has_lcnf_array_pop rtC0CoreEnv_sat_containers _ _ _ _ hspec))
+    (hΓ.rt hsig
+      (Runtime.Spec.Containers.has_lcnf_array_pop rtC0CoreEnv_sat_containers _ _ _ _ hspec))
     (fun _ _ _ _ hf => False.elim hf) ?_
   intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
@@ -556,7 +560,8 @@ private theorem arraySwap_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs :
     (argIdsBelow_list4_g harrId hiId hjId (argIdsBelow_imm _ _ _))
     (evalRtArgs_cons harrEv (evalRtArgs_cons hiEv
       (evalRtArgs_cons hjEv (evalRtArgs_cons (evalRtArg_imm64 ρ cb) (evalRtArgs_nil ρ)))))
-    (hΓ.rt hsig (Runtime.Spec.Containers.has_lcnf_array_swap rtC0CoreEnv_sat_containers _ _ _ _ hspec))
+    (hΓ.rt hsig
+      (Runtime.Spec.Containers.has_lcnf_array_swap rtC0CoreEnv_sat_containers _ _ _ _ hspec))
     (fun _ _ _ _ h => h) ?_
   intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
@@ -608,7 +613,8 @@ theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
   by_cases h3 : op = "replicate"
   · subst h3
     rcases ws with _ | ⟨w0, _ | ⟨wn, _ | ⟨wv, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-    rcases args with _ | ⟨a0, _ | ⟨nArg, _ | ⟨vArg, _ | _⟩⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+    rcases args with _ | ⟨a0, _ | ⟨nArg, _ | ⟨vArg, _ | _⟩⟩⟩
+      <;> try (have hl := hargsEv.1; simp at hl; done)
     have hnId := hargsIds nArg (List.mem_cons_of_mem _ List.mem_cons_self)
     have hvId := hargsIds vArg
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
@@ -715,7 +721,8 @@ theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     · rw [dite_eq_right hlt] at hbody ⊢; exact hbody
   by_cases h8 : op = "uset"
   · subst h8
-    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨wv, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩ <;> try exact False.elim hwp
+    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨wv, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩
+      <;> try exact False.elim hwp
     rcases args with _ | ⟨a0, _ | ⟨arrArg, _ | ⟨iArg, _ | ⟨vArg, _ | ⟨a4, _ | _⟩⟩⟩⟩⟩ <;>
       try (have hl := hargsEv.1; simp at hl; done)
     have haId := hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self)
@@ -770,7 +777,8 @@ theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     cases hwj : wj.toBV64? with | none => simp [hwa, hwi, hwj] at hwp | some vj =>
     simp only [hwa, hwi, hwj] at hwp
     unfold arrayPrim at hrun
-    exact arraySwap_rtCall1_wp (checkBounds := false) hΓ rfl hrun hrt hnrt haId (haW.toRtArgBV64 hwa)
+    exact arraySwap_rtCall1_wp (checkBounds := false) hΓ rfl hrun hrt hnrt haId
+      (haW.toRtArgBV64 hwa)
       hiId (hiW.toRtArgBV64 hwi) hjId (hjW.toRtArgBV64 hwj) hinv hm hX hwp
       fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
       hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
@@ -889,7 +897,8 @@ private theorem externPrim_uint_reduce_ext {rtArg : LArg} {name p0 p1 : String}
         match ws with
         | [wa] =>
           HUintPrimWp rt w "toNat" [wa]
-            (fun nw σ1 => match nw.toBV64? with | some n => HNatReprFastWp n K X σ1 | none => False) σ
+            (fun nw σ1 =>
+              match nw.toBV64? with | some n => HNatReprFastWp n K X σ1 | none => False) σ
         | _ => False
       else HUintPrimWp rt w p1 ws K σ)) := by
   rcases uintWidth?_tags_g hu with rfl | rfl | rfl | rfl | rfl <;>

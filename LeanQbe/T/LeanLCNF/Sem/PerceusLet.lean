@@ -1244,7 +1244,8 @@ theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
         Nat.le_trans (by omega) hres.2.1, hrc.1.1.2.1, hrc.1.1.2.2.1,
         fun p st' objs' hmeta hwc hle_rem hlb_rem hstr_ex hor => ?_⟩
       obtain ⟨op, hop_m, hop_a, hop_wf, hop_can, hop_rc0, hop_pay, hop_len⟩ := hstr_ex
-      have hstr_rep : ObjRep (.str s) p objs' := ⟨op, hop_m, hop_a, hop_wf, hop_can, hop_pay, hop_len⟩
+      have hstr_rep : ObjRep (.str s) p objs'
+        := ⟨op, hop_m, hop_a, hop_wf, hop_can, hop_pay, hop_len⟩
       have hsteps := bind_onceCell_step_invs (ty := ty) (pv := .str s)
         (bytes := strAllocBytes (s.toUTF8.toList.length + 1))
         hrc hcl hpo hno hpcb hsth hhih hep hsbp hex hsh

@@ -366,17 +366,6 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in #print axioms x64WeakSccCert
 
-/--
-info: '_private.LeanQbeTest.T.LcnfC0ExternF1Test.0.LeanQbeTest.T.LcnfC0ExternF1Test.x64ComposedSccCert'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in #print axioms x64ComposedSccCert
-
-/--
-info: '_private.LeanQbeTest.T.LcnfC0ExternF1Test.0.LeanQbeTest.T.LcnfC0ExternF1Test.x64ExtraExitSccCert'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in #print axioms x64ExtraExitSccCert
 
 /--
 info: 'LeanQbeTest.T.LcnfC0ExternF1Test.demoTfs_lower' depends on axioms:
@@ -403,3 +392,20 @@ info: 'LeanQbe.T.LeanLCNF.lowerModuleWithExts_nil' depends on axioms:
 #guard_msgs (whitespace := lax) in #print axioms LeanQbe.T.LeanLCNF.lowerModuleWithExts_nil
 
 end LeanQbeTest.T.LcnfC0ExternF1Test
+
+private noncomputable def x64ComposedSccCert_ax :=
+  LeanQbeTest.T.LcnfC0ExternF1Test.x64ComposedSccCert
+private noncomputable def x64ExtraExitSccCert_ax :=
+  LeanQbeTest.T.LcnfC0ExternF1Test.x64ExtraExitSccCert
+
+/--
+info: '_private.LeanQbeTest.T.LcnfC0ExternF1Test.0.x64ComposedSccCert_ax'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms x64ComposedSccCert_ax
+
+/--
+info: '_private.LeanQbeTest.T.LcnfC0ExternF1Test.0.x64ExtraExitSccCert_ax'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms x64ExtraExitSccCert_ax

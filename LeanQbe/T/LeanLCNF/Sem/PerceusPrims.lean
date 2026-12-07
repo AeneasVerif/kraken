@@ -939,7 +939,8 @@ public theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
               have hwf' := hwf
               unfold perceusPrimWf at hwf'
               rw [hsp] at hwf'
-              rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+              rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+                | ⟨rfl, rfl⟩ <;>
                 · revert hwf'
                   by_cases hr : r1 = "repr"
                   · subst hr; simp [uintWidth?]

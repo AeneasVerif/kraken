@@ -136,7 +136,8 @@ private theorem hArrayPrimWp_mem {op : String} {as : List LArg} {ws : List Word}
     · exact False.elim h
     · exact False.elim h
     · exact False.elim h
-    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, hlen⟩))))))))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr (Or.inl ⟨rfl, hlen⟩))))))))
     · exact False.elim h
   by_cases h10 : op = "set!"
   · subst h10; rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | _⟩⟩⟩⟩
@@ -144,7 +145,8 @@ private theorem hArrayPrimWp_mem {op : String} {as : List LArg} {ws : List Word}
     · exact False.elim h
     · exact False.elim h
     · exact False.elim h
-    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, hlen⟩)))))))))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr (Or.inl ⟨rfl, hlen⟩)))))))))
     · exact False.elim h
   by_cases h11 : op = "set"
   · subst h11; rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩
@@ -153,7 +155,8 @@ private theorem hArrayPrimWp_mem {op : String} {as : List LArg} {ws : List Word}
     · exact False.elim h
     · exact False.elim h
     · exact False.elim h
-    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, hlen⟩)))))))))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr ⟨rfl, hlen⟩)))))))))
     · exact False.elim h
   simp [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11] at h
 

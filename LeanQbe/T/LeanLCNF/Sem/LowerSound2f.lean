@@ -125,7 +125,8 @@ private theorem baEmpty_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
         hpost p st' hp0 hp8 hpm hrem hba⟩
   have hsig : ("lcnf_ba_empty", [i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt (fun _ h => by cases h) (evalRtArgs_nil ρ)
-    (hΓ.rt hsig (Runtime.Spec.Containers.has_lcnf_ba_empty rtC0CoreEnv_sat_containers _ _ _ _ hspec))
+    (hΓ.rt hsig
+      (Runtime.Spec.Containers.has_lcnf_ba_empty rtC0CoreEnv_sat_containers _ _ _ _ hspec))
     (fun _ _ _ _ hf => False.elim hf) ?_
   intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
@@ -180,7 +181,8 @@ private theorem baMkEmpty_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs :
   have hsig : ("lcnf_ba_mk_empty", [i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt (by simp [hcapId])
     (evalRtArgs_cons hcapEv (evalRtArgs_nil ρ))
-    (hΓ.rt hsig (Runtime.Spec.Containers.has_lcnf_ba_mk_empty rtC0CoreEnv_sat_containers _ _ _ _ hspec))
+    (hΓ.rt hsig
+      (Runtime.Spec.Containers.has_lcnf_ba_mk_empty rtC0CoreEnv_sat_containers _ _ _ _ hspec))
     (fun _ _ _ _ h => h) ?_
   intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
@@ -421,7 +423,8 @@ private theorem baCmpOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
     (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem)
     (hpre : ∃ aObj ∈ σ.objs, ∃ bObj ∈ σ.objs,
       aObj.addr = va ∧ bObj.addr = vb ∧ BaCanon aObj ∧ BaCanon bObj ∧
-      K (Word.i8 ((baCmpOpVal (BitVec.ofNat 64 code) va vb aObj.scalarData bObj.scalarData).setWidth 8)) σ)
+      K (Word.i8
+        ((baCmpOpVal (BitVec.ofNat 64 code) va vb aObj.scalarData bObj.scalarData).setWidth 8)) σ)
     (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (nr : Nat)
         (res : BitVec 8) (σ' : HState) (m' : Mem 64),
       n ≤ nr → (k r).run nr = .ok (ek, n') → argIdsBelow r nr → VEnvAgreeBelow n ρ' ρ →
@@ -481,7 +484,8 @@ theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
         unfold byteArrayPrim at hrun
         exact baEmpty_rtCall1_wp hΓ hrun hrt hnrt hinv hm hwp
           fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-          hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+          hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr
+            (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
       · have hl := hargsEv.1; simp at hl
     · simp only [byteArrayPrim] at hrun; cases hrun
   by_cases h2 : op = "emptyWithCapacity"
@@ -500,7 +504,8 @@ theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
           unfold byteArrayPrim at hrun
           exact baMkEmpty_rtCall1_wp hΓ hrun hrt hnrt hcId (hcW.toRtArgBV64 hwc) hinv hm hX hwp
             fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-            hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+            hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr
+              (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
       · have hl := hargsEv.1; simp at hl
     · simp only [byteArrayPrim] at hrun; cases hrun
   by_cases h3 : op = "mk"
@@ -519,7 +524,8 @@ theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
           unfold byteArrayPrim at hrun
           exact baMk_rtCall1_wp hΓ hrun hrt hnrt haId (haW.toRtArgBV64 hwa) hinv hm hwp
             fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-            hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+            hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr
+              (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
       · have hl := hargsEv.1; simp at hl
     · simp only [byteArrayPrim] at hrun; cases hrun
   by_cases h4 : op = "data"
@@ -538,7 +544,8 @@ theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
           unfold byteArrayPrim at hrun
           exact baData_rtCall1_wp hΓ hrun hrt hnrt hbaId (hbaW.toRtArgBV64 hwba) hinv hm hX hwp
             fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-            hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+            hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr
+              (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
       · have hl := hargsEv.1; simp at hl
     · simp only [byteArrayPrim] at hrun; cases hrun
   by_cases h5 : op = "uget"
@@ -722,7 +729,8 @@ private theorem stringToList_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {r
   have hsig : ("lcnf_string_to_list", [i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt (by simp [hsId])
     (evalRtArgs_cons hsEv (evalRtArgs_nil ρ))
-    (hΓ.rt hsig (Runtime.Spec.Strings.has_lcnf_string_to_list rtC0CoreEnv_sat_strings _ _ _ _ hspec))
+    (hΓ.rt hsig
+      (Runtime.Spec.Strings.has_lcnf_string_to_list rtC0CoreEnv_sat_strings _ _ _ _ hspec))
     (fun _ _ _ _ hf => False.elim hf) ?_
   intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
@@ -868,10 +876,12 @@ private theorem stringPush_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
               then σ.objs[idx].cap
               else strGrowCap 1#32 σ.objs[idx].cap
                 ((strPayload σ.objs[idx] ++ utf8EncodeBytes c.toNat).length + 1))
-            (strPayload σ.objs[idx] ++ utf8EncodeBytes c.toNat) ((σ.objs[idx].strLen + 1) % 2 ^ 64))]
+            (strPayload σ.objs[idx] ++ utf8EncodeBytes c.toNat)
+              ((σ.objs[idx].strLen + 1) % 2 ^ 64))]
           exact sep_cast hmObj (by ac_rfl)
         · simp only [hrc1, false_and, ↓reduceIte] at hmObj ⊢
-          rw [lcnfHeap.eq_2, lcnfHeap_set σ.objs hidx (σ.objs[idx].withRc (decNonExclRc σ.objs[idx].rc))]
+          rw [lcnfHeap.eq_2, lcnfHeap_set σ.objs hidx
+            (σ.objs[idx].withRc (decNonExclRc σ.objs[idx].rc))]
           exact sep_cast hmObj (by ac_rfl)
       exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost, hpost r st' hr0 hr8 hpm hrem hIn hcan⟩
   have hsig : ("lcnf_string_push", [i64, i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
@@ -1055,7 +1065,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
   unfold HStringPrimExtWp at hwp
   have hpos2 : ∀ (op rw : Nat) (hop : op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 ∨ op = 4 ∨ op = 5)
       (sArg iArg : LArg) (ws0 wi : Word),
-      (rtCall1 rtArg "lcnf_string_pos_op" [imm64 op, sArg, iArg, imm64 0] rw k).run n = .ok (e, n') →
+      (rtCall1 rtArg "lcnf_string_pos_op"
+        [imm64 op, sArg, iArg, imm64 0] rw k).run n = .ok (e, n') →
       argIdsBelow sArg n → argIdsBelow iArg n →
       EvalWordArg ρ sArg ws0 → EvalWordArg ρ iArg wi →
       (match ws0.toBV64?, wi.toBV64?, (Word.i64 0#64).toBV64? with
@@ -1129,7 +1140,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       by_cases h3 : p1 = "push"
       · subst h3
         rcases ws with _ | ⟨ws0, _ | ⟨wc, _ | _⟩⟩ <;> try exact False.elim hwp
-        rcases args with _ | ⟨sArg, _ | ⟨cArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+        rcases args with _ | ⟨sArg, _ | ⟨cArg, _ | _⟩⟩
+          <;> try (have hl := hargsEv.1; simp at hl; done)
         have hsId := hargsIds sArg List.mem_cons_self
         have hcId := hargsIds cArg (List.mem_cons_of_mem _ List.mem_cons_self)
         have hsW := hargsEv.2 (sArg, ws0) List.mem_cons_self
@@ -1147,7 +1159,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       by_cases h4 : p1 = "compare"
       · subst h4
         rcases ws with _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩ <;> try exact False.elim hwp
-        rcases args with _ | ⟨s1Arg, _ | ⟨s2Arg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+        rcases args with _ | ⟨s1Arg, _ | ⟨s2Arg, _ | _⟩⟩
+          <;> try (have hl := hargsEv.1; simp at hl; done)
         have hs1Id := hargsIds s1Arg List.mem_cons_self
         have hs2Id := hargsIds s2Arg (List.mem_cons_of_mem _ List.mem_cons_self)
         have hs1W := hargsEv.2 (s1Arg, w1) List.mem_cons_self
@@ -1164,7 +1177,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       by_cases h5 : p1 = "get" ∨ p1 = "get!"
       · rcases h5 with rfl | rfl <;> (
           rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-          rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+          rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩
+            <;> try (have hl := hargsEv.1; simp at hl; done)
           unfold stringPrim at hrun
           exact hpos2 0 32 (Or.inl rfl) sArg iArg ws0 wi hrun
             (hargsIds sArg List.mem_cons_self)
@@ -1174,7 +1188,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       by_cases h6 : p1 = "get'" ∨ p1 = "decodeChar"
       · rcases h6 with rfl | rfl <;> (
           rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-          rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+          rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩
+            <;> try (have hl := hargsEv.1; simp at hl; done)
           unfold stringPrim at hrun
           exact hpos2 0 32 (Or.inl rfl) sArg iArg ws0 wi hrun
             (hargsIds sArg List.mem_cons_self)
@@ -1184,7 +1199,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       by_cases h7 : p1 = "next"
       · subst h7
         rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-        rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+        rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩
+          <;> try (have hl := hargsEv.1; simp at hl; done)
         unfold stringPrim at hrun
         exact hpos2 1 64 (Or.inr (Or.inl rfl)) sArg iArg ws0 wi hrun
           (hargsIds sArg List.mem_cons_self)
@@ -1194,7 +1210,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       by_cases h8 : p1 = "atEnd"
       · subst h8
         rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-        rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+        rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩
+          <;> try (have hl := hargsEv.1; simp at hl; done)
         unfold stringPrim at hrun
         exact hpos2 2 8 (Or.inr (Or.inr (Or.inl rfl))) sArg iArg ws0 wi hrun
           (hargsIds sArg List.mem_cons_self)
@@ -1204,25 +1221,29 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       by_cases h9 : p1 = "extract"
       · subst h9
         rcases ws with _ | ⟨ws0, _ | ⟨wb, _ | ⟨we, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-        rcases args with _ | ⟨sArg, _ | ⟨bArg, _ | ⟨eArg, _ | _⟩⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+        rcases args with _ | ⟨sArg, _ | ⟨bArg, _ | ⟨eArg, _ | _⟩⟩⟩
+          <;> try (have hl := hargsEv.1; simp at hl; done)
         cases hws : ws0.toBV64? with | none => simp [hws] at hwp | some s =>
         cases hwb : wb.toBV64? with | none => simp [hws, hwb] at hwp | some bv =>
         cases hwe : we.toBV64? with | none => simp [hws, hwb, hwe] at hwp | some ev =>
         simp only [hws, hwb, hwe] at hwp
         unfold stringPrim at hrun
         exact stringPosOp_rtCall1_wp hΓ (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) hrun hrt hnrt
-          (hargsIds sArg List.mem_cons_self) ((hargsEv.2 (sArg, ws0) List.mem_cons_self).toRtArgBV64 hws)
+          (hargsIds sArg List.mem_cons_self)
+            ((hargsEv.2 (sArg, ws0) List.mem_cons_self).toRtArgBV64 hws)
           (hargsIds bArg (List.mem_cons_of_mem _ List.mem_cons_self))
           ((hargsEv.2 (bArg, wb) (List.mem_cons_of_mem _ List.mem_cons_self)).toRtArgBV64 hwb)
           (hargsIds eArg (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
           ((hargsEv.2 (eArg, we)
             (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))).toRtArgBV64 hwe)
           hinv hm hwp fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-          hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+          hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr
+            (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
       by_cases h10 : p1 = "getUTF8Byte" ∨ p1 = "getUtf8Byte"
       · rcases h10 with rfl | rfl <;> (
           rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-          rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+          rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩
+            <;> try (have hl := hargsEv.1; simp at hl; done)
           unfold stringPrim at hrun
           exact hpos2 4 8 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))) sArg iArg ws0 wi hrun
             (hargsIds sArg List.mem_cons_self)
@@ -1243,7 +1264,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
           by_cases h1 : p2 = "get"
           · subst h1
             rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-            rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+            rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩
+              <;> try (have hl := hargsEv.1; simp at hl; done)
             unfold stringPrim at hrun
             exact hpos2 0 32 (Or.inl rfl) sArg iArg ws0 wi hrun
               (hargsIds sArg List.mem_cons_self)
@@ -1253,7 +1275,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
           by_cases h2 : p2 = "next"
           · subst h2
             rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-            rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+            rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩
+              <;> try (have hl := hargsEv.1; simp at hl; done)
             unfold stringPrim at hrun
             exact hpos2 1 64 (Or.inr (Or.inl rfl)) sArg iArg ws0 wi hrun
               (hargsIds sArg List.mem_cons_self)
@@ -1263,7 +1286,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
           by_cases h3 : p2 = "atEnd"
           · subst h3
             rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-            rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+            rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩
+              <;> try (have hl := hargsEv.1; simp at hl; done)
             unfold stringPrim at hrun
             exact hpos2 2 8 (Or.inr (Or.inr (Or.inl rfl))) sArg iArg ws0 wi hrun
               (hargsIds sArg List.mem_cons_self)
@@ -1273,26 +1297,30 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
           by_cases h4 : p2 = "extract"
           · subst h4
             rcases ws with _ | ⟨ws0, _ | ⟨wb, _ | ⟨we, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-            rcases args with _ | ⟨sArg, _ | ⟨bArg, _ | ⟨eArg, _ | _⟩⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+            rcases args with _ | ⟨sArg, _ | ⟨bArg, _ | ⟨eArg, _ | _⟩⟩⟩
+              <;> try (have hl := hargsEv.1; simp at hl; done)
             cases hws : ws0.toBV64? with | none => simp [hws] at hwp | some s =>
             cases hwb : wb.toBV64? with | none => simp [hws, hwb] at hwp | some bv =>
             cases hwe : we.toBV64? with | none => simp [hws, hwb, hwe] at hwp | some ev =>
             simp only [hws, hwb, hwe] at hwp
             unfold stringPrim at hrun
             exact stringPosOp_rtCall1_wp hΓ (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) hrun hrt hnrt
-              (hargsIds sArg List.mem_cons_self) ((hargsEv.2 (sArg, ws0) List.mem_cons_self).toRtArgBV64 hws)
+              (hargsIds sArg List.mem_cons_self)
+                ((hargsEv.2 (sArg, ws0) List.mem_cons_self).toRtArgBV64 hws)
               (hargsIds bArg (List.mem_cons_of_mem _ List.mem_cons_self))
               ((hargsEv.2 (bArg, wb) (List.mem_cons_of_mem _ List.mem_cons_self)).toRtArgBV64 hwb)
               (hargsIds eArg (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
               ((hargsEv.2 (eArg, we)
-                (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))).toRtArgBV64 hwe)
+                (List.mem_cons_of_mem _
+                  (List.mem_cons_of_mem _ List.mem_cons_self))).toRtArgBV64 hwe)
               hinv hm hwp fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
               hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv
                 hinv' hm' hK
           by_cases h5 : p2 = "getUTF8Byte"
           · subst h5
             rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-            rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+            rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩
+              <;> try (have hl := hargsEv.1; simp at hl; done)
             unfold stringPrim at hrun
             exact hpos2 4 8 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))) sArg iArg ws0 wi hrun
               (hargsIds sArg List.mem_cons_self)
@@ -1305,7 +1333,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
         by_cases hp : p1 = "Pos" ∧ p2 = "next"
         · rcases hp with ⟨rfl, rfl⟩
           rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-          rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+          rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩
+            <;> try (have hl := hargsEv.1; simp at hl; done)
           unfold stringPrim at hrun
           exact hpos2 1 64 (Or.inr (Or.inl rfl)) sArg iArg ws0 wi hrun
             (hargsIds sArg List.mem_cons_self)
@@ -1325,7 +1354,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
             by_cases h1 : p3 = "get" ∨ p3 = "get!"
             · rcases h1 with rfl | rfl <;> (
                 rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-                rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+                rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩
+                  <;> try (have hl := hargsEv.1; simp at hl; done)
                 unfold stringPrim at hrun
                 exact hpos2 0 32 (Or.inl rfl) sArg iArg ws0 wi hrun
                   (hargsIds sArg List.mem_cons_self)
@@ -1335,7 +1365,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
             by_cases h2 : p3 = "get'"
             · subst h2
               rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-              rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+              rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩
+                <;> try (have hl := hargsEv.1; simp at hl; done)
               unfold stringPrim at hrun
               exact hpos2 0 32 (Or.inl rfl) sArg iArg ws0 wi hrun
                 (hargsIds sArg List.mem_cons_self)
@@ -1345,7 +1376,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
             by_cases h3 : p3 = "next"
             · subst h3
               rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-              rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+              rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩
+                <;> try (have hl := hargsEv.1; simp at hl; done)
               unfold stringPrim at hrun
               exact hpos2 1 64 (Or.inr (Or.inl rfl)) sArg iArg ws0 wi hrun
                 (hargsIds sArg List.mem_cons_self)
@@ -1355,7 +1387,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
             by_cases h4 : p3 = "next'"
             · subst h4
               rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-              rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+              rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩
+                <;> try (have hl := hargsEv.1; simp at hl; done)
               unfold stringPrim at hrun
               exact hpos2 1 64 (Or.inr (Or.inl rfl)) sArg iArg ws0 wi hrun
                 (hargsIds sArg List.mem_cons_self)
@@ -1365,7 +1398,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
             by_cases h5 : p3 = "atEnd"
             · subst h5
               rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-              rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+              rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩
+                <;> try (have hl := hargsEv.1; simp at hl; done)
               unfold stringPrim at hrun
               exact hpos2 2 8 (Or.inr (Or.inr (Or.inl rfl))) sArg iArg ws0 wi hrun
                 (hargsIds sArg List.mem_cons_self)
@@ -1375,7 +1409,8 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
             by_cases h6 : p3 = "isValid"
             · subst h6
               rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-              rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+              rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩
+                <;> try (have hl := hargsEv.1; simp at hl; done)
               unfold stringPrim at hrun
               exact hpos2 5 8 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))) sArg iArg ws0 wi hrun
                 (hargsIds sArg List.mem_cons_self)
@@ -1385,19 +1420,22 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
             by_cases h7 : p3 = "extract"
             · subst h7
               rcases ws with _ | ⟨ws0, _ | ⟨wb, _ | ⟨we, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-              rcases args with _ | ⟨sArg, _ | ⟨bArg, _ | ⟨eArg, _ | _⟩⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+              rcases args with _ | ⟨sArg, _ | ⟨bArg, _ | ⟨eArg, _ | _⟩⟩⟩
+                <;> try (have hl := hargsEv.1; simp at hl; done)
               cases hws : ws0.toBV64? with | none => simp [hws] at hwp | some s =>
               cases hwb : wb.toBV64? with | none => simp [hws, hwb] at hwp | some bv =>
               cases hwe : we.toBV64? with | none => simp [hws, hwb, hwe] at hwp | some ev =>
               simp only [hws, hwb, hwe] at hwp
               unfold stringPrim at hrun
               exact stringPosOp_rtCall1_wp hΓ (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) hrun hrt hnrt
-                (hargsIds sArg List.mem_cons_self) ((hargsEv.2 (sArg, ws0) List.mem_cons_self).toRtArgBV64 hws)
+                (hargsIds sArg List.mem_cons_self)
+                  ((hargsEv.2 (sArg, ws0) List.mem_cons_self).toRtArgBV64 hws)
                 (hargsIds bArg (List.mem_cons_of_mem _ List.mem_cons_self))
                 ((hargsEv.2 (bArg, wb) (List.mem_cons_of_mem _ List.mem_cons_self)).toRtArgBV64 hwb)
                 (hargsIds eArg (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
                 ((hargsEv.2 (eArg, we)
-                  (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))).toRtArgBV64 hwe)
+                  (List.mem_cons_of_mem _
+                    (List.mem_cons_of_mem _ List.mem_cons_self))).toRtArgBV64 hwe)
                 hinv hm hwp fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
                 hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv
                   hinv' hm' hK

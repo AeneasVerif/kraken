@@ -1224,7 +1224,8 @@ public theorem hArrayPrimWp_retTy {op : String} {ws : List Word}
           exact hArraySetWp_retTy (beq_iff_eq.mp hp) hwp
   by_cases h11 : op = "set"
   · subst h11
-    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨wv, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩ <;> try exact False.elim hwp
+    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨wv, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩
+      <;> try exact False.elim hwp
     unfold isPhase1ArrayPrim at hp
     cases ha : wa.toBV64? with
     | none => simp [ha] at hwp

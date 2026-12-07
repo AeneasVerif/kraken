@@ -1199,7 +1199,8 @@ public theorem bind_onceCell_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
   have hrf1_eq : rf' = rf1 := by dsimp only [rf', rf1]; rw [hvx_eq]
   have hvarX : VarInv vx rf1 σ'.objs := by
     intro _
-    refine ⟨pv, Word.i64 p, by simp [rf1, vx, PValEnv.set], by simp [rf1, vx, HValEnv.set], hval_rep,
+    refine ⟨pv, Word.i64 p, by simp [rf1, vx, PValEnv.set], by simp
+      [rf1, vx, HValEnv.set], hval_rep,
       fun _ => ⟨p, rfl, fun h => by simp [vx] at h,
         fun _ _ => ⟨op, hop_m, hop_a, hop_rc0⟩,
         fun h => by simp [vx] at h, fun _ h => by simp [vx] at h⟩⟩
@@ -1224,7 +1225,8 @@ public theorem bind_onceCell_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     exact backed_mono_rc_pos
       (fun o ho howf => ⟨o, hmem_mono o ho, rfl, rfl, id, fun h0 h => by rw [h] at h0; simp at h0⟩)
       hwf_all (fun _ hr => hr) hbv
-  have hback_frame : ∀ bv, Backed σ.objs (frameHandles rf) bv → Backed σ'.objs (frameHandles rf1) bv := by
+  have hback_frame
+    : ∀ bv, Backed σ.objs (frameHandles rf) bv → Backed σ'.objs (frameHandles rf1) bv := by
     intro bv hbv
     refine backed_mono_roots (fun r hr => ?_) (hback_step (frameHandles rf) bv hbv)
     have hp_loc : (localHandles (rf.ctx.put vx) (rf.envH.set x vx.ty (Word.i64 p))).Perm
@@ -1239,7 +1241,8 @@ public theorem bind_onceCell_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
       exact hp.trans (localHandlesExcept_fresh_perm hnd hfr)
     rcases List.mem_append.mp hr with h1 | h2
     · rcases List.mem_append.mp h1 with hloc | hext
-      · exact List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inl (hp_loc.symm.mem_iff.mp hloc))))
+      · exact List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inl
+        (hp_loc.symm.mem_iff.mp hloc))))
       · exact List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inr hext)))
     · exact List.mem_append.mpr (Or.inr h2)
   have hsh : SharedPredInv rf1 σ'.objs := by
@@ -1292,7 +1295,8 @@ public theorem bind_onceCell_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     obtain ⟨⟨hlive, hnp, o, ho, howf, hoa, hrc1⟩, hop⟩ := hep.2.1 a ha hiso0
     have hp_ne : p ≠ a := by
       intro hpa
-      have heq := obj_eq_of_addr_nodup hheap'.2 hop_m (hmem_mono o ho) (hop_a.trans (hpa.trans hoa.symm))
+      have heq := obj_eq_of_addr_nodup hheap'.2 hop_m (hmem_mono o ho) (hop_a.trans
+        (hpa.trans hoa.symm))
       rw [heq, hrc1] at hop_rc0
       cases hop_rc0
     have hnp' : nonPersistRefs σ'.objs a = 0 := by

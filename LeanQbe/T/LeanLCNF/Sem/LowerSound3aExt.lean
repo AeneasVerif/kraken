@@ -352,7 +352,8 @@ public theorem hByteArrayPrimExtWp_retTy {op : String} {ws : List Word}
              ∀ r st',
                r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
                (baObj.rc = 1#32 → r = ba ∧ st' = σ.st) →
-               let rObj := mkBaObj r 1#32 baObj.cap (baObj.scalarData.set iNat (UInt8.ofNat b.toNat))
+               let rObj := mkBaObj r 1#32 baObj.cap
+                 (baObj.scalarData.set iNat (UInt8.ofNat b.toNat))
                BaCanon rObj →
                let objs' :=
                  if baObj.rc = 1#32 then σ.objs.set k rObj
@@ -374,7 +375,8 @@ public theorem hByteArrayPrimExtWp_retTy {op : String} {ws : List Word}
              ∀ r st',
                r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
                (baObj.rc = 1#32 → r = ba ∧ st' = σ.st) →
-               let rObj := mkBaObj r 1#32 baObj.cap (baObj.scalarData.set iNat (UInt8.ofNat b.toNat))
+               let rObj := mkBaObj r 1#32 baObj.cap
+                 (baObj.scalarData.set iNat (UInt8.ofNat b.toNat))
                BaCanon rObj →
                let objs' :=
                  if baObj.rc = 1#32 then σ.objs.set k rObj
@@ -669,7 +671,8 @@ public theorem hArrayPrimExtWp_retTy {op : String} {ws : List Word}
     · rw [dite_eq_right hlt] at hif ⊢; exact hif
   by_cases h8 : op = "uset"
   · subst h8
-    rcases ws with _ | ⟨_, _ | ⟨wa, _ | ⟨wi, _ | ⟨wv, _ | ⟨_, _ | _⟩⟩⟩⟩⟩ <;> try exact False.elim hwp
+    rcases ws with _ | ⟨_, _ | ⟨wa, _ | ⟨wi, _ | ⟨wv, _ | ⟨_, _ | _⟩⟩⟩⟩⟩
+      <;> try exact False.elim hwp
     unfold isPhase1ArrayPrim at hp
     have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
     cases ha : wa.toBV64? with | none => simp [ha] at hwp | some _ =>
@@ -980,7 +983,8 @@ private theorem hPrim_wp_uint_eq {rt : BitVec 64} {name ty op : String} {ws : Li
         match ws with
         | [wa] =>
           HUintPrimWp rt w "toNat" [wa]
-            (fun nw σ1 => match nw.toBV64? with | some n => HNatReprFastWp n K X σ1 | none => False) σ
+            (fun nw σ1 =>
+              match nw.toBV64? with | some n => HNatReprFastWp n K X σ1 | none => False) σ
         | _ => False
       else HUintPrimWp rt w op ws K σ) := by
   rcases uintWidth?_tags hu with rfl | rfl | rfl | rfl | rfl <;>

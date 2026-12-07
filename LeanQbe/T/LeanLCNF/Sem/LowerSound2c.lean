@@ -343,7 +343,8 @@ public theorem stringCmpOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
     (hs2Id : argIdsBelow s2Arg n) (hs2Ev : EvalRtArg ρ s2Arg s2)
     (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem)
     (hpre : if s1 = s2 then
-        K (Word.i8 (if code = 0 then 1#8 else if code = 1 then 0#8 else (strCmpOpVal 2#64 [] []).setWidth 8)) σ
+        K (Word.i8 (if code = 0 then 1#8 else if code = 1 then 0#8 else (strCmpOpVal 2#64 []
+          []).setWidth 8)) σ
       else ∃ s1Obj ∈ σ.objs, s1Obj.addr = s1 ∧ StrCanon s1Obj ∧
         ∃ s2Obj ∈ σ.objs, s2Obj.addr = s2 ∧ StrCanon s2Obj ∧
           K (Word.i8 ((strCmpOpVal (BitVec.ofNat 64 code)

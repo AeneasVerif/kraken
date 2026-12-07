@@ -221,7 +221,8 @@ private theorem int_conv_post_lift {rt scr : BitVec 64} {resW : Nat}
     (hk : ∀ res st' scrLimbs' objs',
       st'.PreservesMeta st → st'.rem ≤ st.rem → BigNumRtWf rt st' scr scrLimbs' →
       P4 res objs' → P5 objs' →
-      K ⟨.bits resW, res.setWidth resW⟩ { st := st', objs := objs', scr := scr, scrLimbs := scrLimbs' }) :
+      K ⟨.bits resW, res.setWidth resW⟩ { st := st', objs := objs', scr := scr, scrLimbs
+        := scrLimbs' }) :
     ∀ res st' scrLimbs' objs' m',
       st'.PreservesMeta st → st'.rem ≤ st.rem → BigNumRtWf rt st' scr scrLimbs' →
       P4 res objs' → P5 objs' →
@@ -632,7 +633,8 @@ theorem int64Prim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
   by_cases h2 : op = "decEq" ∨ op = "decLt" ∨ op = "decLe"
   · rcases h2 with rfl | rfl | rfl <;> (
       rcases ws with _ | ⟨wa, _ | ⟨wb, _ | _⟩⟩ <;> try (simp at hwp; done)
-      rcases args with _ | ⟨aArg, _ | ⟨bArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+      rcases args with _ | ⟨aArg, _ | ⟨bArg, _ | _⟩⟩
+        <;> try (have hl := hargsEv.1; simp at hl; done)
       cases ha : wa.toBits? 64 with | none => simp [ha] at hwp | some av =>
       cases hb : wb.toBits? 64 with | none => simp [ha, hb] at hwp | some bv =>
       simp only [ha, hb] at hwp
@@ -659,7 +661,8 @@ theorem int64Prim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       · unfold isPhase1Int64Prim at hprim
         unfold isPhase1UintPrim
         rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp at hprim ⊢ <;> exact hprim
-    have hner : op ≠ "repr" := by rcases h3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    have hner : op ≠ "repr" := by rcases h3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      <;> decide
     have hrun' : (uintPrim rtArg 64 op args k).run n = .ok (e, n') := by
       rcases h3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact hrun
     have hwp' : HUintPrimWp rt 64 op ws K σ := by
@@ -1102,7 +1105,8 @@ theorem intPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
   by_cases h3 : op = "decEq" ∨ op = "decLt" ∨ op = "decLe"
   · rcases h3 with rfl | rfl | rfl <;> (
       rcases ws with _ | ⟨wa, _ | ⟨wb, _ | _⟩⟩ <;> try (simp at hwp; done)
-      rcases args with _ | ⟨aArg, _ | ⟨bArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+      rcases args with _ | ⟨aArg, _ | ⟨bArg, _ | _⟩⟩
+        <;> try (have hl := hargsEv.1; simp at hl; done)
       have haId := hargsIds aArg List.mem_cons_self
       have hbId := hargsIds bArg (List.mem_cons_of_mem _ List.mem_cons_self)
       have haW := hargsEv.2 (aArg, wa) List.mem_cons_self
@@ -1170,7 +1174,8 @@ theorem intPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
   by_cases h6 : op = "mul" ∨ op = "ediv" ∨ op = "emod" ∨ op = "tdiv" ∨ op = "tmod"
   · rcases h6 with rfl | rfl | rfl | rfl | rfl <;> (
       rcases ws with _ | ⟨wa, _ | ⟨wb, _ | _⟩⟩ <;> try (simp at hwp; done)
-      rcases args with _ | ⟨aArg, _ | ⟨bArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+      rcases args with _ | ⟨aArg, _ | ⟨bArg, _ | _⟩⟩
+        <;> try (have hl := hargsEv.1; simp at hl; done)
       have haId := hargsIds aArg List.mem_cons_self
       have hbId := hargsIds bArg (List.mem_cons_of_mem _ List.mem_cons_self)
       have haW := hargsEv.2 (aArg, wa) List.mem_cons_self
