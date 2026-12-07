@@ -864,11 +864,11 @@ private theorem match_rstKind_ok {α : Type} {kind : ResetKind}
   | none => exact Or.inr (Or.inr h)
 
 private theorem step_qnPin {R : Type} {decls : NetDeclTable} {inst : CellInst}
-    {lane : DffLaneSpec} {k : Option NetBit → Except String R} {r : R}
+    {lane : DffLaneSpec} {w : String → Nat} {k : Option NetBit → Except String R} {r : R}
     (h : (have __do_jp := k;
       match lane.qnPin with
       | none => (Except.ok none : Except String (Option NetBit)) >>= __do_jp
-      | some qnP => findPortSignal? decls inst.conns qnP lane.qnBit >>= fun
+      | some qnP => findPortSignal? decls inst.conns qnP lane.qnBit (w qnP) >>= fun
         | none => (Except.ok none : Except String (Option NetBit)) >>= __do_jp
         | some (.net nb) => (Except.ok (some nb) : Except String (Option NetBit)) >>= __do_jp
         | some (.const _) =>
@@ -1143,12 +1143,10 @@ theorem clockTrace_sound (m : NetlistModule) (lib : CellLib) (report : ClockTrac
                     obtain ⟨scanNet?, hSN, hLStep⟩ := except_bind_eq_ok hLStep; cases hSN
                     rcases match_rstKind_ok hLStep with h1 | h2 | h3 <;>
                       exact hSolveYield none none _ rc' _ _ _ hRC' hRstSnd ‹_›
-                · obtain ⟨siOpt, _, hLStep⟩ := except_bind_eq_ok hLStep
-                  cases siOpt <;>
-                    (obtain ⟨siSig, _, hLStep⟩ := except_bind_eq_ok hLStep
-                     obtain ⟨scanNet?, hSN, hLStep⟩ := except_bind_eq_ok hLStep; cases hSN
-                     rcases match_rstKind_ok hLStep with h1 | h2 | h3 <;>
-                       exact hSolveYield none none _ rc' _ _ _ hRC' hRstSnd ‹_›)
+                · obtain ⟨siSig, _, hLStep⟩ := except_bind_eq_ok hLStep
+                  obtain ⟨scanNet?, hSN, hLStep⟩ := except_bind_eq_ok hLStep; cases hSN
+                  rcases match_rstKind_ok hLStep with h1 | h2 | h3 <;>
+                    exact hSolveYield none none _ rc' _ _ _ hRC' hRstSnd ‹_›
             · obtain ⟨_, hErr, _⟩ := except_bind_eq_ok hLStep; cases hErr
             · obtain ⟨pSig, _, hLStep⟩ := except_bind_eq_ok hLStep
               obtain ⟨⟨pOrig, rc2⟩, hPTr, hLStep⟩ := except_bind_eq_ok hLStep
@@ -1176,12 +1174,10 @@ theorem clockTrace_sound (m : NetlistModule) (lib : CellLib) (report : ClockTrac
                     obtain ⟨scanNet?, hSN, hLStep⟩ := except_bind_eq_ok hLStep; cases hSN
                     rcases match_rstKind_ok hLStep with h1 | h2 | h3 <;>
                       exact hSolveYield none _ _ rc' _ _ _ hRC' hRstSnd ‹_›
-                · obtain ⟨siOpt, _, hLStep⟩ := except_bind_eq_ok hLStep
-                  cases siOpt <;>
-                    (obtain ⟨siSig, _, hLStep⟩ := except_bind_eq_ok hLStep
-                     obtain ⟨scanNet?, hSN, hLStep⟩ := except_bind_eq_ok hLStep; cases hSN
-                     rcases match_rstKind_ok hLStep with h1 | h2 | h3 <;>
-                       exact hSolveYield none _ _ rc' _ _ _ hRC' hRstSnd ‹_›)
+                · obtain ⟨siSig, _, hLStep⟩ := except_bind_eq_ok hLStep
+                  obtain ⟨scanNet?, hSN, hLStep⟩ := except_bind_eq_ok hLStep; cases hSN
+                  rcases match_rstKind_ok hLStep with h1 | h2 | h3 <;>
+                    exact hSolveYield none _ _ rc' _ _ _ hRC' hRstSnd ‹_›
           · obtain ⟨_, hErr, _⟩ := except_bind_eq_ok hLStep; cases hErr
           · obtain ⟨rSig, hRReq, hLStep⟩ := except_bind_eq_ok hLStep
             obtain ⟨⟨rOrig, rc1⟩, hRTr, hLStep⟩ := except_bind_eq_ok hLStep
@@ -1227,12 +1223,10 @@ theorem clockTrace_sound (m : NetlistModule) (lib : CellLib) (report : ClockTrac
                     obtain ⟨scanNet?, hSN, hLStep⟩ := except_bind_eq_ok hLStep; cases hSN
                     rcases match_rstKind_ok hLStep with h1 | h2 | h3 <;>
                       exact hSolveYield _ none _ rc' _ _ _ hRC' hRstSnd ‹_›
-                · obtain ⟨siOpt, _, hLStep⟩ := except_bind_eq_ok hLStep
-                  cases siOpt <;>
-                    (obtain ⟨siSig, _, hLStep⟩ := except_bind_eq_ok hLStep
-                     obtain ⟨scanNet?, hSN, hLStep⟩ := except_bind_eq_ok hLStep; cases hSN
-                     rcases match_rstKind_ok hLStep with h1 | h2 | h3 <;>
-                       exact hSolveYield _ none _ rc' _ _ _ hRC' hRstSnd ‹_›)
+                · obtain ⟨siSig, _, hLStep⟩ := except_bind_eq_ok hLStep
+                  obtain ⟨scanNet?, hSN, hLStep⟩ := except_bind_eq_ok hLStep; cases hSN
+                  rcases match_rstKind_ok hLStep with h1 | h2 | h3 <;>
+                    exact hSolveYield _ none _ rc' _ _ _ hRC' hRstSnd ‹_›
             · obtain ⟨_, hErr, _⟩ := except_bind_eq_ok hLStep; cases hErr
             · obtain ⟨pSig, _, hLStep⟩ := except_bind_eq_ok hLStep
               obtain ⟨⟨pOrig, rc2⟩, hPTr, hLStep⟩ := except_bind_eq_ok hLStep
@@ -1260,12 +1254,10 @@ theorem clockTrace_sound (m : NetlistModule) (lib : CellLib) (report : ClockTrac
                     obtain ⟨scanNet?, hSN, hLStep⟩ := except_bind_eq_ok hLStep; cases hSN
                     rcases match_rstKind_ok hLStep with h1 | h2 | h3 <;>
                       exact hSolveYield _ _ _ rc' _ _ _ hRC' hRstSnd ‹_›
-                · obtain ⟨siOpt, _, hLStep⟩ := except_bind_eq_ok hLStep
-                  cases siOpt <;>
-                    (obtain ⟨siSig, _, hLStep⟩ := except_bind_eq_ok hLStep
-                     obtain ⟨scanNet?, hSN, hLStep⟩ := except_bind_eq_ok hLStep; cases hSN
-                     rcases match_rstKind_ok hLStep with h1 | h2 | h3 <;>
-                       exact hSolveYield _ _ _ rc' _ _ _ hRC' hRstSnd ‹_›)
+                · obtain ⟨siSig, _, hLStep⟩ := except_bind_eq_ok hLStep
+                  obtain ⟨scanNet?, hSN, hLStep⟩ := except_bind_eq_ok hLStep; cases hSN
+                  rcases match_rstKind_ok hLStep with h1 | h2 | h3 <;>
+                    exact hSolveYield _ _ _ rc' _ _ _ hRC' hRstSnd ‹_›
         exact ⟨hClkC', hLInv.1, hLInv.2⟩
   exact hInv.2.2
 
