@@ -2146,10 +2146,10 @@ private def repackPostHeap (g : Meta.Grind.Goal) (parent : LocalContext)
         restoreState b
     if let some (pf', ty') := repacked? then
       let preRepackLCtx := (← cur.mvarId.getDecl).lctx
-      let (mNext, addedLets) ← cur.mvarId.withContext do
+      let (mNext, extractedLetFVs) ← cur.mvarId.withContext do
         let mut mCur := cur.mvarId
         let mut tyCur := ty'
-        let mut addedLets := false
+        let mut extractedLetFVs : Array FVarId := #[]
         if v2 then
           let letTargets := (← FC.postHeapLetExtractHookRef.get) tyCur
           for (lName, lVal) in letTargets do
@@ -2159,7 +2159,7 @@ private def repackPostHeap (g : Meta.Grind.Goal) (parent : LocalContext)
             let (lFv, mIntroLet) ← mDef.intro1P
             tyCur := tyCur.replace fun sub => if sub == lVal then some (.fvar lFv) else none
             mCur := mIntroLet
-            addedLets := true
+            extractedLetFVs := extractedLetFVs.push lFv
         let mAssert ← mCur.assert `hm tyCur pf'
         let (_, mIntro) ← mAssert.intro1P
         let dIntro ← mIntro.getDecl
@@ -2167,12 +2167,25 @@ private def repackPostHeap (g : Meta.Grind.Goal) (parent : LocalContext)
         let mClean ← mkFreshExprMVarAt lctx' dIntro.localInstances dIntro.type
           .syntheticOpaque dIntro.userName
         mIntro.assign mClean
-        return (mClean.mvarId!, addedLets)
+        return (mClean.mvarId!, extractedLetFVs)
       cur := { cur with mvarId := mNext }
-      if addedLets then
+      if !extractedLetFVs.isEmpty then
         let dNext ← mNext.getDecl
         cur ← Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run' cur <|
           withLCtx dNext.lctx dNext.localInstances (FC.internaliseDecls dNext.lctx preRepackLCtx)
+        -- Hide extracted `let` binders after internalising so `grind` learns them without
+        -- shifting `rename_i` binder counts across call sites.
+        let mHidden ← cur.mvarId.withContext do
+          if ← cur.mvarId.isAssigned then
+            return cur.mvarId
+          let dNow ← cur.mvarId.getDecl
+          let lctx' := extractedLetFVs.foldl
+            (fun lc fv => if lc.contains fv then lc.setKind fv .implDetail else lc) dNow.lctx
+          let mClean ← mkFreshExprMVarAt lctx' dNow.localInstances dNow.type
+            .syntheticOpaque dNow.userName
+          cur.mvarId.assign mClean
+          return mClean.mvarId!
+        cur := { cur with mvarId := mHidden }
   return cur
 
 def runFcallGoal (g : Meta.Grind.Goal) (spec? : Option Expr) (using? : Option Expr)

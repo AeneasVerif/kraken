@@ -50,7 +50,7 @@ public theorem ArrVals.patch_cons (a : ArrayFieldTag) (as : List ArrayFieldTag)
   | [], h => nomatch h
   | b :: bs, h => by
     by_cases hab : a = b
-    · subst hab; simp [ArrVals.patch, ArrVals.get_set_self]
+    · subst hab; simp [ArrVals.patch]
     · simp only [ArrVals.patch, ArrVals.get_set_ne _ hab]
       exact ArrVals.patch_get_of_mem (List.mem_of_ne_of_mem hab h)
 
