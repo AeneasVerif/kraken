@@ -1415,6 +1415,20 @@ private def promoteHotLoopSlots (I : Isa) (isWide : Bool) (tys : Trie Ty)
                 bodyRegs touchedVars0 curEntry (max 1 extHdrEntries)
               let effEn := max 1 extHdrEntries
               let maxEv := if isWide then 2 else 1
+              let rec tryEvict (ce : Trie (Entry I.Reg I.VReg I.Cond)) (ns : Nat)
+                  (esMap : Std.HashMap Nat Nat) (uCnt : Nat) (hasRl : Bool) (v sv : Nat) :
+                  List (I.Reg × Nat × Bool × Nat) →
+                  Option (Trie (Entry I.Reg I.VReg I.Cond) × Nat × Std.HashMap Nat Nat ×
+                    List (I.Reg × Nat × Bool × Nat))
+                | [] => none
+                | (er, x, inS, nEx) :: evRest =>
+                  let maxEx := if isWide && uCnt >= 3 then 3 else 1
+                  let ok := (inS || (effEn == 1 && nEx <= maxEx)) && (hasRl || inS)
+                  if !ok then tryEvict ce ns esMap uCnt hasRl v sv evRest
+                  else
+                    let (ce1, ns1, es1) := evictRegInLoop loopBlks er x inS ns esMap ce
+                    let ce2 := addRegLiveInLoop loopBlks (.var v) er (slotLiveZOf · v sv) ce1
+                    some (ce2, ns1, es1, evRest)
               let rec go (ce : Trie (Entry I.Reg I.VReg I.Cond)) (ns evUsed : Nat)
                   (esMap : Std.HashMap Nat Nat) (fr : List I.Reg)
                   (evs : List (I.Reg × Nat × Bool × Nat)) :
@@ -1423,36 +1437,18 @@ private def promoteHotLoopSlots (I : Isa) (isWide : Bool) (tys : Trie Ty)
                 | [] => (ce, ns, esMap)
                 | (uCnt, hasRl, v, sv) :: rest =>
                   -- Prefer spare GPR (on wide targets any free reg; on narrow >= 1 headroom).
-                  match fr with
-                  | r :: frRest =>
-                    if isWide || !frRest.isEmpty then
-                      let ce1 := addRegLiveInLoop loopBlks (.var v) r (slotLiveZOf · v sv) ce
-                      go ce1 ns evUsed esMap frRest evs rest
-                    else
-                      if evUsed >= maxEv || (!hasRl && !isWide) then (ce, ns, esMap)
-                      else match evs with
-                        | [] => (ce, ns, esMap)
-                        | (er, x, inS, nEx) :: evRest =>
-                          let maxEx := if isWide && uCnt >= 3 then 3 else 1
-                          let ok := (inS || (effEn == 1 && nEx <= maxEx)) && (hasRl || inS)
-                          if !ok then go ce ns evUsed esMap fr evRest ((uCnt, hasRl, v, sv) :: rest)
-                          else
-                            let (ce1, ns1, es1) := evictRegInLoop loopBlks er x inS ns esMap ce
-                            let ce2 :=
-                              addRegLiveInLoop loopBlks (.var v) er (slotLiveZOf · v sv) ce1
-                            go ce2 ns1 (evUsed + 1) es1 fr evRest rest
-                  | [] =>
+                  match (match fr with
+                    | r :: frRest => if isWide || !frRest.isEmpty then some (r, frRest) else none
+                    | [] => none) with
+                  | some (r, frRest) =>
+                    let ce1 := addRegLiveInLoop loopBlks (.var v) r (slotLiveZOf · v sv) ce
+                    go ce1 ns evUsed esMap frRest evs rest
+                  | none =>
                     if evUsed >= maxEv || (!hasRl && !isWide) then (ce, ns, esMap)
-                    else match evs with
-                      | [] => (ce, ns, esMap)
-                      | (er, x, inS, nEx) :: evRest =>
-                        let maxEx := if isWide && uCnt >= 3 then 3 else 1
-                        let ok := (inS || (effEn == 1 && nEx <= maxEx)) && (hasRl || inS)
-                        if !ok then go ce ns evUsed esMap [] evRest ((uCnt, hasRl, v, sv) :: rest)
-                        else
-                          let (ce1, ns1, es1) := evictRegInLoop loopBlks er x inS ns esMap ce
-                          let ce2 := addRegLiveInLoop loopBlks (.var v) er (slotLiveZOf · v sv) ce1
-                          go ce2 ns1 (evUsed + 1) es1 [] evRest rest
+                    else match tryEvict ce ns esMap uCnt hasRl v sv evs with
+                      | none => (ce, ns, esMap)
+                      | some (ce2, ns1, es1, evRest) =>
+                        go ce2 ns1 (evUsed + 1) es1 fr evRest rest
               go curEntry curNs 0 curEvs freePool evCands slotCands)
     (entry0, nslots0, evSlots0)
   (eOut, nsOut)

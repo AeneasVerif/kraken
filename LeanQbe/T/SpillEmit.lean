@@ -1121,38 +1121,40 @@ def blkHasCall : Tree → Bool
   | .jnz _ _ _ _ t e => blkHasCall t || blkHasCall e
   | .jump .. | .ret .. | .exit .. | .stop _ => false
 
-private def blkCallCount : Tree → Nat
+def blkCallCount : Tree → Nat
   | .call _ _ _ _ _ _ _ k => 1 + blkCallCount k
   | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
   | .skip _ _ k | .group _ _ k => blkCallCount k
   | .jnz _ _ _ _ t e => blkCallCount t + blkCallCount e
   | .jump .. | .ret .. | .exit .. | .stop _ => 0
 
-private def blkVarUseSites {I : Isa} (c : Ctx I) (x : Nat) : Tree → Nat
+def blkVarUseSitesWith (addrDepsOf rmwDepsOf : Nat → Option (List Nat)) (x : Nat) : Tree → Nat
   | .let_ _ ip _ _ op k =>
-    (if natMem x (c.addrDeps.getD ip (opVarIds op)) then 1 else 0) + blkVarUseSites c x k
+    let ops := (addrDepsOf ip).getD (opVarIds op)
+    (if natMem x ops then 1 else 0) + blkVarUseSitesWith addrDepsOf rmwDepsOf x k
   | .load _ ip _ _ a k =>
-    (if natMem x (c.addrDeps.getD ip (argVarIds a)) then 1 else 0) + blkVarUseSites c x k
+    let ops := (addrDepsOf ip).getD (argVarIds a)
+    (if natMem x ops then 1 else 0) + blkVarUseSitesWith addrDepsOf rmwDepsOf x k
   | .store _ ip _ v a k =>
-    let ops := storeVarIds c.addrDeps c.rmwDeps ip v a
-    (if natMem x ops then 1 else 0) + blkVarUseSites c x k
+    let ops := (rmwDepsOf ip).getD (dedup (argVarIds v ++ (addrDepsOf ip).getD (argVarIds a)))
+    (if natMem x ops then 1 else 0) + blkVarUseSitesWith addrDepsOf rmwDepsOf x k
   | .call _ _ _ _ _ _ args k =>
-    (if natMem x (tupVarIds args) then 1 else 0) + blkVarUseSites c x k
+    (if natMem x (tupVarIds args) then 1 else 0) + blkVarUseSitesWith addrDepsOf rmwDepsOf x k
   | .jnz _ _ cx _ t e =>
     let c0 := if Nat.beq x cx then 1 else 0
-    let ct := blkVarUseSites c x t
-    let ce := blkVarUseSites c x e
+    let ct := blkVarUseSitesWith addrDepsOf rmwDepsOf x t
+    let ce := blkVarUseSitesWith addrDepsOf rmwDepsOf x e
     c0 + (if ct > 0 && ce > 0 then max ct ce else ct + ce)
-  | .skip _ _ k | .group _ _ k => blkVarUseSites c x k
+  | .skip _ _ k | .group _ _ k => blkVarUseSitesWith addrDepsOf rmwDepsOf x k
   | .jump _ _ _ _ args | .ret _ _ _ args | .exit _ _ _ _ args =>
     if natMem x (tupVarIds args) then 1 else 0
   | .stop _ => 0
 
-private def blkCallWeight {I : Isa} (c : Ctx I) : Tree → Nat
-  | .call _ ip _ _ _ _ _ k => c.ipW.getD ip 0 + blkCallWeight c k
+def blkCallWeightWith (ipWOf : Nat → Nat) : Tree → Nat
+  | .call _ ip _ _ _ _ _ k => ipWOf ip + blkCallWeightWith ipWOf k
   | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
-  | .skip _ _ k | .group _ _ k => blkCallWeight c k
-  | .jnz _ _ _ _ t e => blkCallWeight c t + blkCallWeight c e
+  | .skip _ _ k | .group _ _ k => blkCallWeightWith ipWOf k
+  | .jnz _ _ _ _ t e => blkCallWeightWith ipWOf t + blkCallWeightWith ipWOf e
   | .jump .. | .ret .. | .exit .. | .stop _ => 0
 
 /-- Loop-scoped register residency (`cfg.loopRegIn`, `D1`): for each loop header `l` (innermost
@@ -1184,7 +1186,7 @@ def addLoopRegIn {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : Lis
         if !hasCall then 0
         else loopBlks.foldl (fun s b =>
           match blkMap.get? b with
-          | some (_, body) => s + blkCallWeight c body
+          | some (_, body) => s + blkCallWeightWith (c.ipW.getD · 0) body
           | none => s) 0
       let pool :=
         if !hasCall then c.gAlloc ++ usedCs
@@ -1303,11 +1305,11 @@ def addLoopRegIn {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : Lis
                   else actBlks.foldl (fun (cw, cc) b =>
                     match blkMap.get? b with
                     | some (_, body) =>
-                      (cw + blkCallWeight c body, cc + blkCallCount body)
+                      (cw + blkCallWeightWith (c.ipW.getD · 0) body, cc + blkCallCount body)
                     | none => (cw, cc)) (0, 0)
                 let nLoads := useBlksX.foldl (fun s b =>
                   match blkMap.get? b with
-                  | some (_, body) => s + blkVarUseSites c x body
+                  | some (_, body) => s + blkVarUseSitesWith c.addrDeps.find? c.rmwDeps.find? x body
                   | none => s) 0
                 let okW :=
                   if hasCall && Nat.blt r c.nGpr then
