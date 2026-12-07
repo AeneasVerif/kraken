@@ -93,6 +93,9 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.Leb128Kernel",
     "LeanQbe.T.FastInterp.MemBitKernel",
     "LeanQbe.T.FastInterp.NatGcdKernel",
+    "LeanQbe.T.FastInterp.IndirectScanKernel",
+    "LeanQbe.T.FastInterp.SortShiftKernel",
+    "LeanQbe.T.FastInterp.Pack64Float64",
 ]
 
 VM_ENGINE_CHOICES: tuple[str, ...] = ("v6", "v6-zen5", "v6-arm64-v2", "v6-arm64", "v6-arm64-k8", "threaded256")
@@ -847,8 +850,12 @@ def stageCecMod : Module :=
     if "Kissat" in suites:
         wrappers.append("""
 def stageKissatExtraPlan : InlPlan :=
-  [ ("kitten_analyze", ["kitten_move_to_front"])
-  , ("kitten_solve", ["kitten_propagate", "kitten_analyze"])
+  [ ("kitten_add_clause", ["kitten_watch_clause"])
+  , ("kitten_propagate", ["kitten_assign"])
+  , ("kitten_analyze", ["kitten_move_to_front", "kitten_analyze_clause"])
+  , ("kitten_solve", ["kitten_propagate", "kitten_analyze", "kitten_assign", "kitten_backtrack"])
+  , ("kissat_new_clause", ["kissat_push_watch"])
+  , ("kissat_parse_clause", ["kissat_next_lit"])
   , ("kissat_minimize_literal", ["kissat_minimize_mark"])
   , ("kissat_shrink_lower_literal", ["kissat_minimize_mark"])
   , ("kissat_shrink_block", ["kissat_minimize_mark", "kissat_shrink_lower_literal"])
