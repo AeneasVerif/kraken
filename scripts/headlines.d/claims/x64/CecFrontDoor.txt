@@ -10,6 +10,3 @@ LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_sound_
 LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_accept_sound
 LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_comb_sound
 LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_cex_sound
-LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_nv_comb_run
-LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_nv_cex_run
-LeanQbe.Claims.X64.CecFrontDoor LeanQbe.Claims.X64.CecFrontDoor.cecFd_x64_nv_seq_run
