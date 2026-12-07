@@ -51,10 +51,6 @@ public abbrev BackboneExtraFrame := BitVec 64 → FullHdr → Mem 64 → Prop
 /-- Empty extra frame for pure canonical `Spec.Backbone` proofs. -/
 @[expose] public def backboneEmpFrame : BackboneExtraFrame := fun _ _ => emp
 
-public theorem backboneEmpFrame_pres :
-    ∀ {hp h1 h2}, BbHdrFrame h1 h2 → backboneEmpFrame hp h1 = backboneEmpFrame hp h2 :=
-  fun _ => rfl
-
 public theorem bbHdrFrame_refl (h : FullHdr) : BbHdrFrame h h :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -63,11 +59,6 @@ public theorem bbHdrFrame_trans {h1 h2 h3 : FullHdr}
   ⟨h12.cfg.trans h23.cfg, h23.cur_vars.trans h12.cur_vars, h23.tmp_len.trans h12.tmp_len,
    h23.min_clr_len.trans h12.min_clr_len, h23.extend_len.trans h12.extend_len,
    h23.d_cur.trans h12.d_cur, h23.d_val.trans h12.d_val⟩
-
-public theorem bbHdrFrame_of_roundRel {h h' : FullHdr} (hr : BbRoundHdrRel h h') :
-    BbHdrFrame h h' := by
-  rcases hr with ⟨asz', c0', c1', rsz', st', rfl⟩
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem denseM6CapBounds_of_cfg {h h' : FullHdr} (hc : h.CfgEq h')
     (hb : DenseM6CapBounds h) : DenseM6CapBounds h' := by
@@ -178,8 +169,6 @@ public theorem bbSearchPropSpec_xfree : Spec.XFree bbSearchPropSpec := by xfree
 public abbrev bbPrioritizeBinSpec : Spec [i64] [.bool] :=
   bbPrioritizeBinSpecWith backboneEmpFrame
 
-public theorem bbPrioritizeBinSpec_xfree : Spec.XFree bbPrioritizeBinSpec := by xfree
-
 /-- Canonical `enterDenseArrs` + `DenseM6CapBounds` contract for `kissat_prioritize_binaries(h)`. -/
 @[expose] public def bbPrioritizeBinCapSpec : Spec [i64] [.bool] :=
   fun (hp, ()) m Q _ =>
@@ -195,8 +184,6 @@ public theorem bbPrioritizeBinSpec_xfree : Spec.XFree bbPrioritizeBinSpec := by 
         ArrLensOk h enterDenseArrs vs' → CoreWitnessInv F0 F_cur h vs' →
         DenseWatchLargeOk h vs' →
         (Eq (h.At hp) ⋆ ArrSet h enterDenseArrs vs' ⋆ R) m' → Q (ok, ()) m'
-
-public theorem bbPrioritizeBinCapSpec_xfree : Spec.XFree bbPrioritizeBinCapSpec := by xfree
 
 /-- Framed `enterDenseArrs` contract for root-level sparse `kissat_assign_unit(h, lit)`. -/
 @[expose] public def bbAssignUnitSpecWith (F : BackboneExtraFrame) : Spec [i64, i32] [.bool] :=
@@ -290,30 +277,5 @@ public abbrev bbFlushTrailSpec : Spec [i64] [i64] :=
   bbFlushTrailSpecWith backboneEmpFrame
 
 public theorem bbFlushTrailSpec_xfree : Spec.XFree bbFlushTrailSpec := by xfree
-
-/-! ## 3. Framed Top-Level Contract for `kissat_binary_clauses_backbone` -/
-
-/-- Frame-parameterized contract for `kissat_binary_clauses_backbone(h, tick_lim)`, specialized at
-`backboneEmpFrame` in `Proofs.Backbone` and at legacy `denseExtraFrame` in `Proof.Backbone.Shim`.
--/
-@[expose] public def binaryClausesBackboneSpecWith (F : BackboneExtraFrame) :
-    Spec [i64, i64] [i64] :=
-  fun (hp, _tick_lim, ()) m Q _ =>
-    ∃ (h : FullHdr) (F0 : CNF Nat) (ext : List (BitVec 64)) (vs : ArrVals)
-      (R : Mem 64 → Prop),
-      BbTopOk hp h F0 ext vs ∧
-      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h bbTopArrs vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
-        (m' : Mem 64),
-        BbTopPost hp h h' F0 ext ext' vs vs' r →
-        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' bbTopArrs vs' ⋆
-          F hp h' ⋆ R) m' → Q (r, ()) m'
-
-public theorem binaryClausesBackboneSpecWith_le_emp :
-    (binaryClausesBackboneSpecWith backboneEmpFrame).Le binaryClausesBackboneSpec := by
-  rintro ⟨hp, tick_lim, ⟨⟩⟩ m Q X ⟨h, F0, ext, vs, R, hok, hm, hQ⟩
-  simp only [backboneEmpFrame, sep_emp] at hm
-  refine ⟨h, F0, ext, vs, R, hok, hm, fun r h' ext' vs' m' hpost hm' => ?_⟩
-  exact hQ r h' ext' vs' m' hpost (by simpa only [backboneEmpFrame, sep_emp] using hm')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Backbone

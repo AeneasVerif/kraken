@@ -31,8 +31,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 /-- Exact `1`-array footprint of `Arena` operations (`[.arena]`). -/
 @[expose] public def arenaArrs : List ArrayFieldTag := [.arena]
 
-public theorem arenaArrs_nodup : arenaArrs.Nodup := by decide
-
 private theorem arenaArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h arenaArrs vs = array (t := i32) h.arena vs.arena := by
   simp only [arenaArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp]
@@ -71,12 +69,7 @@ public theorem allocClauseC_le : allocClauseC.toSpec.Le allocClauseSpec := by
     rw [arenaArrSet_eq]
     exact hm'
 
-public theorem allocClauseC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : arenaArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (allocClauseC.onFootprint big F W).Le allocClauseSpec :=
-  allocClauseC.widen_le allocClauseC_le hsub hnd arenaArrs_nodup
-    (fun _ _ _ _ _ _ _ hp => hp.1) hF
+arr_contract_bundle! allocClauseC for allocClauseSpec
 
 /-- Canonical `ArrContract` for `kissat_arena_next(h, cref)`. -/
 @[expose] public def arenaNextC : ArrContract [i64, i32] [i32] Unit where
@@ -93,10 +86,6 @@ public theorem arenaNextC_le : arenaNextC.toSpec.Le arenaNextSpec := by
   rw [arenaArrSet_eq] at hm
   exact ⟨h, vs.arena, R, hok, hm, hNoop _ rfl⟩
 
-public theorem arenaNextC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : arenaArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (arenaNextC.onFootprint big F W).Le arenaNextSpec := by
-  arr_widen arenaNextC using arenaNextC_le
+arr_contract_bundle! arenaNextC for arenaNextSpec
 
 end LeanQbe.T.Examples.Kissat.Proofs.Arena

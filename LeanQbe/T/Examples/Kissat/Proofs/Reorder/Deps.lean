@@ -10,34 +10,27 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder_sift
 public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder_impl
 public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Local Callee Contracts & Extra-Frame Bridges for `Proofs.Reorder` (`Proofs.Reorder.Deps`)
 
 Defines:
-1. Canonical small-footprint local contract `rescaleScoresSpec` for `kissat_rescale_scores`
-   (`Bump` migrates concurrently in `fc-k-bump`).
+1. Canonical small-footprint local contract `rescaleScoresSpec` for `kissat_rescale_scores`.
 2. Parametric extra-frame wrappers (`ReorderExtraFrame`, `reorderEmpFrame`,
-   `rescaleScoresSpecWith`, `reorderSiftSpecWith`, `reorderImplSpecWith`, `reorderSpecWith`) so
-   `Proofs.Reorder` specializes at `reorderEmpFrame` while `Proof.Reorder.Shim` supplies the
-   legacy `FullMem` hole for `Bump.Spec.rescaleSpec` and `Proof.Reorder.Spec.siftSpec`.
-
-Zero `Proof.*` imports, zero `Src.*` imports, zero `FullMem`, zero `public section`.
+   `rescaleScoresSpecWith`, `reorderSiftSpecWith`, `reorderImplSpecWith`, `reorderSpecWith`)
+   with `sep_cast` / `ArrContractLemmas` (`0` `FrameCalc`, `0` `Proof.*` / `Src.*`, `0` `FullMem`).
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Reorder
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Bump
 open LeanQbe.T.Examples.Kissat.Spec.Reorder
 
@@ -49,10 +42,6 @@ public abbrev ReorderExtraFrame := BitVec 64 → FullHdr → Mem 64 → Prop
 
 /-- Empty extra frame for pure canonical `Spec.Reorder` proofs. -/
 @[expose] public def reorderEmpFrame : ReorderExtraFrame := fun _ _ => emp
-
-public theorem reorderEmpFrame_pres :
-    ∀ hp h1 h2, ReorderHdrPres h1 h2 → reorderEmpFrame hp h1 = reorderEmpFrame hp h2 :=
-  fun _ _ _ _ => rfl
 
 /-- Canonical small-footprint local contract for `kissat_rescale_scores(h)`: mutates only
 `h.scinc` and `score[0 ..< cur_vars)` while preserving `score.length`. -/
@@ -147,72 +136,82 @@ public theorem rescaleScoresSpec_xfree : rescaleScoresSpec.XFree := by xfree
 public theorem rescaleScoresSpecWith_le_emp :
     (rescaleScoresSpecWith reorderEmpFrame).Le rescaleScoresSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vs, R, hok, _, hm, hQ⟩
-  simp only [ReorderMem, ArrSet, reorderArrs, reorderReadArrs, reorderMutArrs,
-    List.cons_append, List.nil_append, List.map_cons, List.map_nil, ArrSet.sepL, arrAtom,
-    reorderEmpFrame] at hm
-  refine ⟨h, vs.score,
-    array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags vs.flags ⋆
-    array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
-    array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort ⋆
-    array (t := i32) h.q_prev vs.q_prev ⋆ array (t := i32) h.q_next vs.q_next ⋆
-    array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
-    array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆ array (t := i32) h.heap vs.heap ⋆
-    array (t := i32) h.pos vs.pos ⋆ R,
-    hok.score_len, by framecalc, fun scinc' sc' m' hsc' hm' => ?_⟩
-  refine hQ scinc' sc' m' hsc' ?_
-  dsimp only [ReorderMem, reorderEmpFrame]
-  rw [ArrSet.congr_hdr (h := h.set_scinc scinc') (h' := h) rfl]
-  simp only [ArrSet, reorderArrs, reorderReadArrs, reorderMutArrs,
-    List.cons_append, List.nil_append, List.map_cons, List.map_nil, ArrSet.sepL, arrAtom]
-  framecalc
+  have hm1 := ArrSet.carve_mem (by decide : [.score] ⊆ reorderArrs) reorderArrs_nodup (by decide)
+    hp h vs (by
+      dsimp only [ReorderMem, reorderEmpFrame] at hm
+      simpa only [sep_emp, emp_sep, sep_assoc] using hm :
+        (Eq (h.At hp) ⋆ ArrSet h reorderArrs vs ⋆ R) m)
+  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm1
+  refine ⟨h, vs.score, ArrSet h (reorderArrs.filter (· ∉ [.score])) vs ⋆ R, hok.score_len, hm1,
+    fun scinc' sc' m' hsc' hm' => ?_⟩
+  let h' := h.set_scinc scinc'
+  let vs' := vs.set .score sc'
+  have hm_sub : (Eq (h'.At hp) ⋆ ArrSet h' [.score] vs' ⋆
+      (ArrSet h (reorderArrs.filter (· ∉ [.score])) vs ⋆ R)) m' := by
+    rw [ArrSet.congr_hdr (h := h') (h' := h) (rfl : h'.CfgEq h)]
+    simp only [ArrSet.cons, ArrSet.nil, arrAtom, ArrVals.set, vs', sep_emp]
+    exact hm'
+  have hm_out := ArrSet.merge_eq_mem (by decide : [.score] ⊆ reorderArrs) reorderArrs_nodup
+    (by decide) hp (rfl : h.CfgEq h')
+    (fun _ hn => ArrVals.get_set_of_not_mem (a := .score) (by decide) hn) hm_sub
+  exact hQ scinc' sc' m' hsc' (by
+    dsimp only [ReorderMem, reorderEmpFrame]
+    simpa only [ArrVals.set, sep_emp, emp_sep, sep_assoc] using hm_out)
 
 public theorem reorderSiftSpecWith_le_emp :
     (reorderSiftSpecWith reorderEmpFrame).Le reorderSiftSpec := by
   rintro ⟨hp, start, n, ⟨⟩⟩ m Q X
     ⟨h, vs0, ws, qp, qn, qs, wl, wr, sc, hpA, psA, R, hok, hwb, _, hm, hQ⟩
-  dsimp only [reorderEmpFrame] at hm
+  dsimp only [ReorderFlatMem, reorderEmpFrame] at hm
   refine ⟨h, ws, wl, qs,
     array (t := i8) h.values vs0.values ⋆ array (t := i32) h.flags vs0.flags ⋆
     array (t := i32) h.arena vs0.arena ⋆ array (t := i32) h.watch_vec vs0.watch_vec ⋆
     array (t := i32) h.watch_stk vs0.watch_stk ⋆ array (t := i32) h.q_prev qp ⋆
     array (t := i32) h.q_next qn ⋆ array64 h.tarjan_reach wr ⋆
     array64 h.score sc ⋆ array (t := i32) h.heap hpA ⋆ array (t := i32) h.pos psA ⋆ R,
-    hok, hwb, by dsimp only [SiftMem]; framecalc, fun ws' m' hlen hwb' hpres hm' => ?_⟩
+    hok, hwb,
+    by dsimp only [SiftMem]; exact sep_cast hm (by simp only [sep_emp, sep_assoc]; ac_rfl),
+    fun ws' m' hlen hwb' hpres hm' => ?_⟩
   refine hQ ws' m' hlen hwb' hpres ?_
   dsimp only [SiftMem] at hm'
   dsimp only [ReorderFlatMem, reorderEmpFrame]
-  framecalc
+  exact sep_cast hm' (by simp only [sep_emp, sep_assoc]; ac_rfl)
 
 public theorem moveToFrontSpecWith_le_emp :
     (moveToFrontSpecWith reorderEmpFrame).Le moveToFrontSpec := by
   rintro ⟨hp, v, ⟨⟩⟩ m Q X
     ⟨h, vs0, ws, qp, qn, qs, wl, wr, sc, hpA, psA, R, hok, _, hm, hQ⟩
-  dsimp only [reorderEmpFrame] at hm
+  dsimp only [ReorderFlatMem, reorderEmpFrame] at hm
   refine ⟨h, qp, qn, qs, vs0.values,
     array (t := i32) h.flags vs0.flags ⋆ array (t := i32) h.arena vs0.arena ⋆
     array (t := i32) h.watch_vec vs0.watch_vec ⋆ array (t := i32) h.watch_stk vs0.watch_stk ⋆
     array (t := i32) h.wsort ws ⋆ array64 h.tarjan_mark wl ⋆ array64 h.tarjan_reach wr ⋆
     array64 h.score sc ⋆ array (t := i32) h.heap hpA ⋆ array (t := i32) h.pos psA ⋆ R,
-    hok, by dsimp only [ReorderFlatMem] at hm; framecalc,
+    hok, sep_cast hm (by simp only [sep_emp, sep_assoc]; ac_rfl),
     fun qp' qn' qs' qf' ql' qcs' qsi' qss' m' hqp hqn hqs hm' => ?_⟩
   refine hQ qp' qn' qs' qf' ql' qcs' qsi' qss' m' hqp hqn hqs ?_
-  dsimp only [ReorderFlatMem, reorderEmpFrame, queueHdrSet]
+  dsimp only [ReorderFlatMem, reorderEmpFrame]
+  let h' := queueHdrSet h qf' ql' qcs' qsi' qss'
   have hpt :
-      let h' := queueHdrSet h qf' ql' qcs' qsi' qss'
       h'.values = h.values ∧ h'.flags = h.flags ∧ h'.arena = h.arena ∧
       h'.watch_vec = h.watch_vec ∧ h'.watch_stk = h.watch_stk ∧ h'.wsort = h.wsort ∧
       h'.q_prev = h.q_prev ∧ h'.q_next = h.q_next ∧ h'.q_stamp = h.q_stamp ∧
       h'.tarjan_mark = h.tarjan_mark ∧ h'.tarjan_reach = h.tarjan_reach ∧
       h'.score = h.score ∧ h'.heap = h.heap ∧ h'.pos = h.pos := by
-    cases h
-    simp [queueHdrSet, FullHdr.set_q_first, FullHdr.set_q_last, FullHdr.set_q_cur_stamp,
-      FullHdr.set_q_search_idx, FullHdr.set_q_search_stamp]
-  dsimp only [queueHdrSet] at hpt
+    cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  change (Eq (h'.At hp) ⋆ array (t := i8) h'.values vs0.values ⋆
+    array (t := i32) h'.flags vs0.flags ⋆
+    array (t := i32) h'.arena vs0.arena ⋆ array (t := i32) h'.watch_vec vs0.watch_vec ⋆
+    array (t := i32) h'.watch_stk vs0.watch_stk ⋆ array (t := i32) h'.wsort ws ⋆
+    array (t := i32) h'.q_prev qp' ⋆ array (t := i32) h'.q_next qn' ⋆
+    array (t := i32) h'.q_stamp qs' ⋆ array64 h'.tarjan_mark wl ⋆ array64 h'.tarjan_reach wr ⋆
+    array64 h'.score sc ⋆ array (t := i32) h'.heap hpA ⋆ array (t := i32) h'.pos psA ⋆
+    emp ⋆ R) m'
   rw [hpt.1, hpt.2.1, hpt.2.2.1, hpt.2.2.2.1, hpt.2.2.2.2.1, hpt.2.2.2.2.2.1,
     hpt.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.1,
     hpt.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.2.1,
     hpt.2.2.2.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.2.2.2]
-  framecalc
+  exact sep_cast hm' (by simp only [sep_emp, sep_assoc]; ac_rfl)
 
 public theorem reorderImplSpec_le_emp :
     reorderImplSpec.Le (reorderImplSpecWith reorderEmpFrame) := by
