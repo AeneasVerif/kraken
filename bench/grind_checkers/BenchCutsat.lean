@@ -2,12 +2,15 @@
 Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import Lean
-import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule
-import LeanQbe.T.Examples.GrindCheckers.Cutsat.CertGen
-import LeanQbe.T.Amd64.Targ
-import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
-import LeanQbe.T.MainHints
+module
+
+public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule
+public meta import Lean
+public meta import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule
+public meta import LeanQbe.T.Examples.GrindCheckers.Cutsat.CertGen
+public meta import LeanQbe.T.Amd64.Isa
+public meta import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
+public meta import LeanQbe.T.MainHints
 
 /-!
 # 4-Way Empirical Benchmark Driver for `GrindCheckers.Cutsat` (`BenchCutsat.lean`)
@@ -22,6 +25,8 @@ ms)
 -/
 
 set_option autoImplicit false
+
+public meta section
 
 open Lean Meta Elab Tactic
 open LeanQbe.T LeanQbe.T.FastInterp LeanQbe.T.Native
@@ -358,3 +363,5 @@ end CutsatBench
 
 elab "#run_cutsat_bench" dir:str : command => do
   Elab.Command.liftTermElabM (CutsatBench.runBench dir.getString)
+
+end
