@@ -797,6 +797,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Init
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2SaveCore
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Solve
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2SolvePrelude
+public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K3Shrink
+public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K3Shuffle
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_add_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_add_ticks
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_analyze
@@ -811,6 +813,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_move_to_front
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_propagate
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_record_inconsistent_cid
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_save_core_to_top
+public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_shrink_to_clausal_core
+public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_shuffle_clauses
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_solve
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_watch_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn
@@ -1472,6 +1476,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_move_to_front
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_propagate
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_record_inconsistent_cid
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_save_core_to_top
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_shrink_to_clausal_core
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_shuffle_clauses
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_watch_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Learn
