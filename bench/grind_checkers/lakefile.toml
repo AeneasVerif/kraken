@@ -1,0 +1,26 @@
+name = "grind_checkers_bench"
+version = "0.1.0"
+defaultTargets = ["bench_exec"]
+requiresModuleSystem = true
+enableArtifactCache = true
+restoreAllArtifacts = true
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "LeanQbe"
+path = "../.."
+
+[[require]]
+name = "leanqbe_native"
+path = "../../native"
+
+[[lean_lib]]
+name = "BenchKernel"
+roots = ["BenchKernel"]
+
+[[lean_exe]]
+name = "bench_exec"
+root = "BenchExec"
