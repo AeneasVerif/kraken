@@ -289,6 +289,9 @@ public import LeanQbe.T.OptFlatBranchLemmas0
 public import LeanQbe.T.OptFlatCfg
 public import LeanQbe.T.OptFlatCfgLemmas
 public import LeanQbe.T.OptFlatCfgLemmas0
+public import LeanQbe.T.OptFlatLoadGather
+public import LeanQbe.T.OptFlatLoadGatherLemmas
+public import LeanQbe.T.OptFlatLoadGatherLemmas0
 public import LeanQbe.T.OptFlatLoop
 public import LeanQbe.T.OptFlatLoopLemmas
 public import LeanQbe.T.OptFlatLoopLemmas0
