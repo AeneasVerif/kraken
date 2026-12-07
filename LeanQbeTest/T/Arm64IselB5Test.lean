@@ -77,7 +77,8 @@ theorem armMovImm_u32max_rfl :
 #guard (armMovImmI .X0 0xFFFF_FFFF_0000_0000#64).length == 1
 #guard (armMovImmI .X0 0x0F0F_0F0F_0F0F_0F0F#64).length == 1
 #guard (armMovImmI .X0 0x5555_5555_5555_5555#64).length == 1
-#guard (armMovImmI .X0 0x1234_5678_9ABC_DEF0#64).all fun i => isLdrPoolDir (.instr i)
+#guard (armMovImmI .X0 0x1234_5678_9ABC_DEF0#64).length == 4
+#guard (armMovImmI .X0 0x1234_5678_9ABC_DEF0#64).all fun i => !isLdrPoolDir (.instr i)
 
 #guard match armGpr.op (.add i64) (.gpr (.reg .X1), .imm (-42#64), ())
     (.gpr (.reg .X0), ()) .default with
@@ -212,7 +213,7 @@ meta def storeConstsFn : Fn :=
 
 #guard armChk [negSub0Fn]
 #guard countDirs isMovz0Dir (armCode [negSub0Fn]) == 0
-#guard countDirs isSubsZrDir (armCode [negSub0Fn]) == 2
+#guard countDirs isSubZrDir (armCode [negSub0Fn]) == 2
 
 #guard armChk [storeConstsFn]
 #guard countDirs isMovnDir (armCode [storeConstsFn]) == 1
