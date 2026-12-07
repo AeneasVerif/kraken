@@ -352,6 +352,9 @@ public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.IselShift
 public import LeanQbe.T.Arm64.IselShiftLemmas
 public import LeanQbe.T.Arm64.IselStepRules
+public import LeanQbe.T.Arm64.IselVec
+public import LeanQbe.T.Arm64.IselVecLemmas1
+public import LeanQbe.T.Arm64.IselVecLemmas2
 public import LeanQbe.T.Arm64.KissatAbi
 public import LeanQbe.T.Arm64.KissatFidelity
 public import LeanQbe.T.Arm64.KissatFidelityNvCdcl
@@ -414,6 +417,8 @@ public import LeanQbe.T.Arm64.SemExt
 public import LeanQbe.T.Arm64.Targ
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.UnionFind
+public import LeanQbe.T.Arm64.VecTarg
+public import LeanQbe.T.Arm64.VecTargLemmas
 public import LeanQbe.T.Arm64.WasmBulkOracle
 public import LeanQbe.T.Examples.Arisca.Build.Arm64.WasmFullWrappers
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Ext
