@@ -730,6 +730,7 @@ public import LeanQbe.T.Examples.Cec.Seq.StepMiter
 public import LeanQbe.T.Examples.Cec.Seq.SubAig
 public import LeanQbe.T.Examples.Cec.Seq.TernaryLogic
 public import LeanQbe.T.Examples.Cec.Seq.TernaryX
+public import LeanQbe.T.Examples.Cec.ShardCover
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash.Base
 public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_aig_or
