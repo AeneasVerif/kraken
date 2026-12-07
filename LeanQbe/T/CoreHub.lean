@@ -442,6 +442,16 @@ public import LeanQbe.T.Std.BigNum.Src.BigRat
 public import LeanQbe.T.Std.Containers.GenContainers
 public import LeanQbe.T.Std.Containers.GenMap
 public import LeanQbe.T.Std.Containers.GenVec
+public import LeanQbe.T.Std.Containers.Proofs.Arena
+public import LeanQbe.T.Std.Containers.Proofs.Cert
+public import LeanQbe.T.Std.Containers.Proofs.HashMap
+public import LeanQbe.T.Std.Containers.Proofs.Vec
+public import LeanQbe.T.Std.Containers.Spec.Arena
+public import LeanQbe.T.Std.Containers.Spec.HashMap
+public import LeanQbe.T.Std.Containers.Spec.Vec
+public import LeanQbe.T.Std.Containers.Src.Arena
+public import LeanQbe.T.Std.Containers.Src.HashMap
+public import LeanQbe.T.Std.Containers.Src.Vec
 public import LeanQbe.T.StepSimp
 public import LeanQbe.T.TFlatShiftKit
 public import LeanQbe.T.TFlatShiftKitLemmas
