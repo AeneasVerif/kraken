@@ -78,7 +78,7 @@ open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 @[expose] public def ctCheckOp (scrSizes : List Nat) (frameBound : Nat) (env : CtEnv)
     {w : RegWidth} (op : Operation w) : Option InstrStepResult :=
   match op with
-  | .SDIV .. | .UDIV .. | .BLR .. | .BR .. => none
+  | .SDIV .. | .UDIV .. | .BLR .. | .BR .. | .NEON .. => none
   | .LDR dst (.lit (.addr _)) | .LDRSW dst (.lit (.addr _)) =>
     let _ := dst; none
   | .LDR dst (.lit (.pool _)) | .LDRSW dst (.lit (.pool _)) =>
@@ -230,8 +230,8 @@ private theorem immDelta_interp {ie : ImmExpr} {delta : Int64}
   unfold immDelta at h
   cases hi : ie.imm <;> cases hs : ie.shift <;> rw [hi, hs] at h <;>
     simp only [Option.some.injEq, reduceCtorEq] at h
-  · subst h; simp [ExtOrImmReg.interp, hi, hs, ConstExpr.interp]
-  · subst h; simp [ExtOrImmReg.interp, hi, hs, ConstExpr.interp]
+  · subst h; simp [ExtOrImmReg.interp, hi, hs, ConstExpr.interp!]
+  · subst h; simp [ExtOrImmReg.interp, hi, hs, ConstExpr.interp!]
 
 private theorem extOrImm_eq_of_isPub {w : RegWidth} (src2 : ExtOrImmReg)
     (hlow : CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env d₁ d₂)
@@ -774,7 +774,7 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
       (op.interp p d₂ (fun d => .done ⟨d, p.upper⟩) (fun t d => .done ⟨d, t⟩))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   cases op with
-  | SDIV _ _ _ | UDIV _ _ _ | BLR _ | BR _ => simp [ctCheckOp] at hchk
+  | SDIV _ _ _ | UDIV _ _ _ | BLR _ | BR _ | NEON _ => simp [ctCheckOp] at hchk
   | LDR dst src =>
     dsimp only [Operation.interp, AddrOrLit.interpLoad] at htr₁ htr₂
     cases src with

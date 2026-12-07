@@ -271,7 +271,7 @@ public theorem ctCheckAdd_sound {w : Width} {dst : Dst w} {src : Operand w} {res
         | int64 d =>
           dsimp only [ctCheckAdd] at hchk
           dsimp only [Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
-            MachineData.setReg, Reg64s.set, ConstExpr.interp] at htr₁ htr₂
+            MachineData.setReg, Reg64s.set, ConstExpr.interp!] at htr₁ htr₂
           have htrun : d.toBitVec.truncate 64 = d.toBitVec := BitVec.eq_of_toNat_eq (by simp)
           rw [reg64s_get_low64, htrun] at htr₁ htr₂
           cases hg : env.gpr r with
@@ -444,7 +444,7 @@ public theorem ctCheckSub_sound {w : Width} {dst : Dst w} {src : Operand w} {res
         | int64 d =>
           dsimp only [ctCheckSub] at hchk
           dsimp only [Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
-            MachineData.setReg, Reg64s.set, ConstExpr.interp] at htr₁ htr₂
+            MachineData.setReg, Reg64s.set, ConstExpr.interp!] at htr₁ htr₂
           have htrun : d.toBitVec.truncate 64 = d.toBitVec := BitVec.eq_of_toNat_eq (by simp)
           rw [reg64s_get_low64, htrun] at htr₁ htr₂
           cases hg : env.gpr r with

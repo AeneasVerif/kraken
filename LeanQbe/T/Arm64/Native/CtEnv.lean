@@ -575,7 +575,7 @@ public theorem checkUnscaledAddr_sound [Labels]
     cases himm : a.imm with
     | int64 d =>
       rw [himm] at hchk; simp only [Option.some.injEq] at hchk; subst hchk
-      simpa [UnscaledAddrExpr.eval, himm, ConstExpr.interp] using offsetTaint_sound d hbt hpub
+      simpa [UnscaledAddrExpr.eval, himm, ConstExpr.interp!] using offsetTaint_sound d hbt hpub
     | _ =>
       rw [himm] at hchk; simp only [Option.some.injEq] at hchk; subst hchk
       have heq : d₁.regs.getRegOrSp a.base = d₂.regs.getRegOrSp a.base :=
@@ -621,11 +621,11 @@ public theorem checkAddr_sound [Labels]
       rw [hoff] at hchk; dsimp only at hchk
       let sumT := match i.imm with | .int64 d => offsetTaint (env.readRegOrSp a.base) d | _ => .pub
       let sumV (d : MachineData) : BitVec 64 :=
-        BitVec.ofInt 64 ((d.regs.getRegOrSp a.base).signed + (i.imm.interp p).toInt)
+        BitVec.ofInt 64 ((d.regs.getRegOrSp a.base).signed + (i.imm.interp! p).toInt)
       have hsum : TaintVal sp₀ scrBases curRa sumT (sumV d₁) (sumV d₂) ∧ sumV d₁ = sumV d₂ := by
         cases himm : i.imm with
         | int64 d =>
-          simpa [sumT, sumV, himm, ConstExpr.interp] using offsetTaint_sound d hbt hpub
+          simpa [sumT, sumV, himm, ConstExpr.interp!] using offsetTaint_sound d hbt hpub
         | _ =>
           have heq : sumV d₁ = sumV d₂ := by dsimp only [sumV]; rw [hbEq]
           simpa [sumT, himm, TaintVal] using heq

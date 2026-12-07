@@ -234,7 +234,9 @@ private theorem host_addrOf_ne_ra_of_instr {img : CodeImage} {baseAddr ra : Int6
   have htotSize : Kraken.Executable.sizeBefore (@Host.exe h) h.prog.length = img.text.size :=
     href.1.symm
   have hrefK := href.2.2 k hklt; simp only [hdk] at hrefK
-  have hsz4 : @Kraken.Layout.size _ _ h.layout (.instr ins) k = 4 := (hrefK.2.2 []).1
+  have hszEq : h.layout.size k = h.layout.toSpec.size (.instr ins) k := by
+    unfold Kraken.Layout.size Kraken.LayoutSpec.size; rw [hpk]
+  have hsz4 : h.layout.size k = 4 := hszEq.trans (hrefK.2.2 []).1
   have hcProg : (Kraken.Executable.program (@Host.exe h))[k]? =
       some { directive := .instr ins, size := 4 } := by
     have hhk := @Host.exe_getElem? h k; rw [hpk] at hhk; simpa [hsz4] using hhk
@@ -258,13 +260,9 @@ private theorem host_addrOf_ne_ra_of_instr {img : CodeImage} {baseAddr ra : Int6
 
 private theorem host_addrOf_succ_label {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     {k : Nat} {lbl : Kraken.Label}
-    (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
+    (_hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
     (hpk : h.prog[k]? = some (.label lbl)) : @Host.addrOf h (k + 1) = @Host.addrOf h k := by
-  have hklt : k < h.prog.length := (List.getElem?_eq_some_iff.mp hpk).1
-  have hdk : h.prog[k] = .label lbl := (List.getElem?_eq_some_iff.mp hpk).2
-  rcases hload.refines_prog with ⟨_, _, _, href⟩
-  have hsz0 : @Kraken.Layout.size _ _ h.layout (.label lbl) k = 0 := by
-    simpa [hdk] using href.2.2 k hklt
+  have hsz0 : h.layout.size k = 0 := by unfold Kraken.Layout.size; rw [hpk]
   have hcProg : (Kraken.Executable.program (@Host.exe h))[k]? =
       some { directive := .label lbl, size := 0 } := by
     have := @Host.exe_getElem? h k; rw [hpk] at this; simpa [hsz0] using this
@@ -280,7 +278,9 @@ private theorem host_addrOf_succ_instr {img : CodeImage} {baseAddr : Int64} {h :
   have hdk : h.prog[k] = .instr ins := (List.getElem?_eq_some_iff.mp hpk).2
   rcases hload.refines_prog with ⟨_, _, _, href⟩
   have hrefK := href.2.2 k hklt; simp only [hdk] at hrefK
-  have hsz4 : @Kraken.Layout.size _ _ h.layout (.instr ins) k = 4 := (hrefK.2.2 []).1
+  have hszEq : h.layout.size k = h.layout.toSpec.size (.instr ins) k := by
+    unfold Kraken.Layout.size Kraken.LayoutSpec.size; rw [hpk]
+  have hsz4 : h.layout.size k = 4 := hszEq.trans (hrefK.2.2 []).1
   have hcProg : (Kraken.Executable.program (@Host.exe h))[k]? =
       some { directive := .instr ins, size := 4 } := by
     have := @Host.exe_getElem? h k; rw [hpk] at this; simpa [hsz4] using this
@@ -426,7 +426,7 @@ private theorem ctCheckWalk_sound {img : CodeImage} {baseAddr topRa : Int64} {h 
               | none => rw [hci] at hwalk; cases hwalk
               | some res =>
                 rw [hci] at hwalk
-                have hlblEq : (⟨arm64LabelsOf (@Host.exe h)⟩ : Labels) =
+                have hlblEq : (_root_.Executable.labels (@Host.exe h) : Labels) =
                   (inferInstance : Labels) := rfl
                 obtain ⟨htrEq, hpost⟩ := ctCheckInstr_sound hspEq hdepth hdisjScr hslotsIn hlow hci
                   ⟨st₁.pc, st₁.pc + Int64.ofNat 4⟩ hstep1 hstep2
@@ -455,7 +455,7 @@ private theorem ctCheckWalk_sound {img : CodeImage} {baseAddr topRa : Int64} {h 
                     obtain ⟨j, hpj, hinvSlots, hinvWalk⟩ := hInvOk fn tgt invEnv hfnMem hlu
                     have hpjH := prefix_getElem? hpref hpj
                     rcases hpost with ⟨hp1, hp2, hlow', _, hpres⟩
-                    have htgtPc : (@Labels.label ⟨arm64LabelsOf (@Host.exe h)⟩ tgt) =
+                    have htgtPc : (@Labels.label (_root_.Executable.labels (@Host.exe h)) tgt) =
                         @Host.addrOf h (j + 1) := by
                       rw [hlblEq,
                         @Host.label_eq_addrOf_of_unique h hload.labels_unique tgt j hpjH,
@@ -479,7 +479,7 @@ private theorem ctCheckWalk_sound {img : CodeImage} {baseAddr topRa : Int64} {h 
                     rcases hpost with ⟨⟨hp1, hp2, hlowT, _⟩ | ⟨hp1, hp2, hlowF, hsinF⟩, hpres⟩
                     · obtain ⟨j, hpj, hinvSlots, hinvWalk⟩ := hInvOk fn tgt invEnv hfnMem hlu
                       have hpjH := prefix_getElem? hpref hpj
-                      have htgtPc : (@Labels.label ⟨arm64LabelsOf (@Host.exe h)⟩ tgt) =
+                      have htgtPc : (@Labels.label (_root_.Executable.labels (@Host.exe h)) tgt) =
                           @Host.addrOf h (j + 1) := by
                         rw [hlblEq,
                           @Host.label_eq_addrOf_of_unique h hload.labels_unique tgt j hpjH,
@@ -534,7 +534,8 @@ private theorem ctCheckWalk_sound {img : CodeImage} {baseAddr topRa : Int64} {h 
                       simp only [Bool.and_eq_true, List.all_eq_true] at hcalEntryChk
                       have hpjH : h.prog[j]? = some (.label calSpec.name) :=
                         prefix_getElem? hpref (findLabelIdx_getElem? hidx)
-                      have hcalPc : (@Labels.label ⟨arm64LabelsOf (@Host.exe h)⟩ callee) =
+                      have hcalPc :
+                          (@Labels.label (_root_.Executable.labels (@Host.exe h)) callee) =
                           @Host.addrOf h (j + 1) := by
                         rw [← hcalName, hlblEq,
                           @Host.label_eq_addrOf_of_unique h hload.labels_unique _ j hpjH,
